@@ -1546,3 +1546,17 @@ pushes until the user is back.
      owned state is touched from the wrong side (PR-b; never in guest or while parked). Left with reasons: toggle-only flags,
      editor/debug paths, CS_DCLF=0-only code; render-thread engine reads noted for their owners. The lab cannot exercise
      these races (no ENB preset, location weather, authored storms or sunlit interior). Merge check 9/9, no ThreadSide line.
+
+## 2026-11-28: the tonemap owner per render frame; handoff document (post-ghost, post-handoff; director accepted)
+
+262. **The tonemap owner is resolved per render frame from that frame's menus** (`post-ghost.md`, PG-a). The game thread's
+     Post Processing capture read the render side's cached owner (`State::GetTonemapOwner`, cleared after Present); after a
+     load hold the main thread cached the vanilla owner from the hold's loading menu, so the render thread's first render ran
+     no Post Processing chain and the vanilla bloom drew a bright blurred ghost of the hold's view. The capture calls
+     `State::TonemapOwnerFor(menus it captured)` (no cache), and the render cache is keyed on `Snapshot::Render().frame`;
+     guest had the same one-frame wrong owner after a menu change. The player missing on the next renders after a load is
+     the engine's camera turning to the player's heading once the loading menu closes (PG-b). Merge check 10/10.
+263. **The render-thread work has a handoff document**: `docs/development/render-thread-handoff.md` (architecture, file map,
+     a routed update step by step, the rules with their decisions, testing and debugging, performance, open items), linked
+     from AGENTS.md, the docs index and the roadmap; the roadmap shows phases 0-7 and the after-phase-7 steps done. Stale
+     comments it found are fixed (PrepareRouted, the cadence switch text, the snapshot retire wording).
