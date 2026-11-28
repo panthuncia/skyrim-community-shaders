@@ -1519,3 +1519,30 @@ pushes until the user is back.
      416 bytes); a render that drew no DCLF work keeps the history of the one before. The GPU portal programs publication
      reads `PortalViews::FramePrograms()` like the CPU path; `PortalViews::Encoded()` and `CasterBoards::portals` are gone.
      Merge check 10/10 (D3D12 quick on a rerun after a harness slot-lock error).
+
+## 2026-11-28: the render-thread device loss is fixed; the interim wait is deleted (snap7-devloss8, post-corrupt; director accepted)
+
+260. **The device loss was the animated material row copy read past the rows its render wrote** (`snap7-devloss8.md`).
+     Draws with an animated material row read it from the frame's `animated-material-rows` copy, at the row the material
+     header names; nothing checks it. The texture-transform pools were kicked on the game half against the list the render
+     thread had installed at that moment, so after any payload change (load-hold release, graph switch, resize clear, new
+     cells after a teleport) the render's material rows used the new numbering while the copy was planned and sized for the
+     old list: rows past the old count were never written and fresh backings held other frame values (placements, tree
+     wind: the float "heap indices" of decision 248). Per-render texture-transform rows (decision 255, PC-c) fix it, and the
+     interim wait (decisions 229, 254) is deleted (DV8-a); no bounds check in the shaders (DV8-b: it would only hide a future
+     mismatch). No device loss in 31 world runs without the wait (resize 5/5); fps the same on Vulkan (143.6 -> 143.3),
+     D3D12 88.7 -> 91.0 (Dev-Fast, CPUs busy). The render thread now runs fully asynchronously in routed frames.
+     Broad suite without the wait: 21/22, no device loss; menu-scenes hung once (game thread in `GraphHost::Async::
+     WaitTicket` on an unrouted frame, host thread with one unread message, render thread parked; 2 reruns passed: post-hang).
+
+## 2026-11-28: cross-thread feature state swept (post-race; director accepted)
+
+261. **Six more CS-state races between the game and render threads fixed** (`post-race.md`, with a thread map): Effects11's
+     common data (refilled by game-thread sky hooks under render readers: now render-side only; PR-a: in native the game side
+     grades the sky with the render side's last Effects11 factors), WeatherManager's location weather map (published whole),
+     Interior Sun's shadow cull arrays (cleared at the game-side capture, PR-c), Physical Sky's storm replacement (an
+     immutable object published with the light colours), Skylighting/Dynamic Cubemaps load-end resets (atomics), the sun
+     shadow mask (built locally, stored once). `Utils/ThreadSide` (`ExpectRender`/`ExpectGame`) logs once per call site when
+     owned state is touched from the wrong side (PR-b; never in guest or while parked). Left with reasons: toggle-only flags,
+     editor/debug paths, CS_DCLF=0-only code; render-thread engine reads noted for their owners. The lab cannot exercise
+     these races (no ENB preset, location weather, authored storms or sunlit interior). Merge check 9/9, no ThreadSide line.
