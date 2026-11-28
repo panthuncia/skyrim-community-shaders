@@ -102,6 +102,8 @@ namespace DCLF::Direct
 			bool armed = false, everArmed = false, observer = false;
 		};
 		Arm arm;  // render thread
+		// MainStampBefore's last two distinct stamps. Render owner.
+		std::uint32_t lastMainStamp = kNoPreviousStamp, mainStampBefore = kNoPreviousStamp;
 		std::atomic<std::uint32_t> cpuStatesFrame{ ~0u };
 		struct RowStash
 		{
@@ -343,7 +345,7 @@ namespace DCLF::Direct
 			const auto& eye = a_frame.fadeEye;
 			if (!serviced && (a_flags & kLaneFadeTest) && a_fadeDistance != 0.0f && eye[3] != 0.0f && a_object < a_frame.fadeNode.size()) {
 				const std::uint32_t previous = stamps.Load(a_object);
-				const bool wasInView = (previous & kStampMask) == ((a_frame.stamp - 1) & kStampMask);
+				const bool wasInView = (previous & kStampMask) == a_frame.previousStamp;
 				const bool wasHidden = wasInView && (previous & kStampFadeHidden);
 				const auto& node = a_frame.fadeNode[a_object];
 				const float dx = node[0] - eye[0], dy = node[1] - eye[1], dz = node[2] - eye[2];
@@ -552,6 +554,14 @@ namespace DCLF::Direct
 		arm.frame = Scene::FrameView::Get().SceneStep();
 		arm.armed = arm.set != nullptr;
 		arm.observer = a_observer;
+	}
+
+	std::uint32_t MainStampBefore(std::uint32_t a_stamp)
+	{
+		a_stamp &= kStampMask;
+		if (a_stamp != lastMainStamp)
+			mainStampBefore = std::exchange(lastMainStamp, a_stamp);
+		return mainStampBefore;
 	}
 
 	CpuFrameArm TakeCpuFrameArm()

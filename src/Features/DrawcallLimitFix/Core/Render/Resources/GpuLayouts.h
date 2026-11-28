@@ -398,6 +398,10 @@ namespace DCLF::Draws
 		// Buffer view refs for the material rows and the frame's animated rows.
 		RenderGraph::BufferRef materialRowsRef;
 		RenderGraph::BufferRef animatedRowsRef;
+		// Depth segment: the stamp of the last render whose main camera stamped before this one, as "in view last frame".
+		// Render steps share one counter with native's game half, so it is often not visibilityStamp - 1. ~0u matches none.
+		std::uint32_t previousVisibilityStamp = ~0u;
+		std::uint32_t latchPad[3]{};
 	};
 	// focusRoot for a target that is not a listed root, so no input matches.
 	constexpr std::uint32_t kFocusRootNone = 0xFFFFFFFFu;
@@ -407,7 +411,7 @@ namespace DCLF::Draws
 	constexpr std::uint32_t kLatchFadeRootBoundsOffset = 344;
 	// Byte offset that CullEye.hlsli reads as kLatchCullEye.
 	constexpr std::uint32_t kLatchCullEyeOffset = 368;
-	static_assert(sizeof(BuildDrawsLatch) == 400 && offsetof(BuildDrawsLatch, materialRowsRef) == 384 && offsetof(BuildDrawsLatch, animatedRowsRef) == 392 &&
+	static_assert(sizeof(BuildDrawsLatch) == 416 && offsetof(BuildDrawsLatch, previousVisibilityStamp) == 400 && offsetof(BuildDrawsLatch, materialRowsRef) == 384 && offsetof(BuildDrawsLatch, animatedRowsRef) == 392 &&
 				  offsetof(BuildDrawsLatch, cullEye) == kLatchCullEyeOffset && offsetof(BuildDrawsLatch, animatedRowsLo) == 348 && offsetof(BuildDrawsLatch, frameRowsRef) == 356 && offsetof(BuildDrawsLatch, fadeRootBoundsIndex) == kLatchFadeRootBoundsOffset && offsetof(BuildDrawsLatch, slotLayoutsOffset) == 336 && offsetof(BuildDrawsLatch, minCasterRadius) == 340 && offsetof(BuildDrawsLatch, portalProgramsIndex) == kLatchPortalProgramsOffset &&
 				  offsetof(BuildDrawsLatch, lightContextsIndex) == 324 && offsetof(BuildDrawsLatch, strictContext) == 332 && offsetof(BuildDrawsLatch, terrainNear) == 304 && offsetof(BuildDrawsLatch, classTableOffset) == 292 &&
 				  offsetof(BuildDrawsLatch, classMapOffset) == 296 && offsetof(BuildDrawsLatch, focusRoot) == 268 && offsetof(BuildDrawsLatch, fadeSeedsIndex) == 288 && offsetof(BuildDrawsLatch, inputsIndex) == 256 &&

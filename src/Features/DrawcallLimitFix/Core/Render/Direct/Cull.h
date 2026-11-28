@@ -78,11 +78,23 @@ namespace DCLF::Direct
 		kRootLodShift = 8,  // bits 8-9: the LOD level, min(+0x152 & 0xF, 3), 0 without state
 	};
 
+	/** @brief A previous stamp for a render with no render before it that stamped. It matches no stamp. */
+	inline constexpr std::uint32_t kNoPreviousStamp = ~0u;
+	/**
+	 * @brief Render owner, once per render whose main camera stamps, CPU or GPU path: records a_stamp and returns the stamp of the
+	 * last render that stamped before it, which StampFrustum reads as "in view last frame". Render steps share one counter with
+	 * native's game half, so a_stamp - 1 is often not that render. A path's words never hold the other path's stamps, so after a
+	 * switch of path nothing was in view last frame. A second call with the same stamp returns the same answer.
+	 */
+	std::uint32_t MainStampBefore(std::uint32_t a_stamp);
+
 	/** @brief The CPU state every cull of the frame reads. Published once a frame by the CPU fade stage and immutable after that. */
 	struct CullFrame
 	{
 		std::uint32_t sceneFrame = 0;
 		std::uint32_t stamp = 0;  // sceneFrame's low 28 bits
+		// The last render that stamped before this one (MainStampBefore), which StampFrustum reads as "in view last frame".
+		std::uint32_t previousStamp = kNoPreviousStamp;
 		std::uint64_t frameValuesSeq = 0;
 		std::shared_ptr<const ViewBatchSet> set;
 		// By object slot, the sampled sun entry sphere (row 7) and fade node (row 8).

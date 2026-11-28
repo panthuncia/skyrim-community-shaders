@@ -9,7 +9,6 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
 
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
-#include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Engine/Engine.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Local/FocusViews.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Local/LightViews.h"
@@ -269,7 +268,6 @@ namespace DCLF::Features::Shadows::Native
 			set->boards.sun = std::make_shared<const Sun::SunFrame>(Sun::SunBoard());
 			set->boards.lights = std::make_shared<const Local::LightFrame>(Local::LightsBoard());
 			set->boards.focus = std::make_shared<const Local::FocusFrame>(Local::FocusBoard());
-			set->boards.portals = PortalViews::Get().MainContext();
 		}
 		MadeSet(std::move(set));
 	}

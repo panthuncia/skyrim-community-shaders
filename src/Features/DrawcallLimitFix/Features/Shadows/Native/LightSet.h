@@ -31,11 +31,6 @@ namespace DCLF
 	class ShadowViews;
 }
 
-namespace DCLF::Portals
-{
-	struct Context;
-}
-
 namespace DCLF::Features::Shadows::Sun
 {
 	struct SunFrame;
@@ -140,7 +135,7 @@ namespace DCLF::Features::Shadows::Native
 
 	/**
 	 * @brief What the caster selection left for the render side, as copies made at the end of the game half: DCLF's shadow view
-	 * list (no coverage), the selection's frame, the shadow cameras' boards and the main camera's portal programs. The render half reads these instead of the
+	 * list (no coverage), the selection's frame, and the shadow cameras' boards. The render half reads these instead of the
 	 * selection's working storage, which the next game half rewrites.
 	 */
 	struct CasterBoards
@@ -150,7 +145,6 @@ namespace DCLF::Features::Shadows::Native
 		std::shared_ptr<const Sun::SunFrame> sun;
 		std::shared_ptr<const Local::LightFrame> lights;
 		std::shared_ptr<const Local::FocusFrame> focus;
-		std::shared_ptr<const DCLF::Portals::Context> portals;  // the main camera's portal programs (PortalViews::MainContext)
 	};
 
 	/** @brief The frame's kept shadow lights, in shadowLightsAccum's walk (each light once, in slot order), with the masks' settings. */
