@@ -1589,3 +1589,14 @@ pushes until the user is back.
      the epoch. Merge check 9/10: land-cocs hung with the decision-264 signature (a CS worker spinning in the NVIDIA driver's
      `vkResetCommandBuffer` while every queue's progress is complete; none of post-hang's pending-reset or timeline lines
      fired, so ORG did not reset a pending list: post-hang2).
+
+## 2026-11-28: face tint copies hold their textures; fault reports name placed images (post-tint; director accepted)
+
+266. **The face-tint bake holds references to the textures it copies** (`post-tint.md`). The bake kept raw
+     `ID3D11Texture2D*` from the game-side capture and the render side copied between them a frame or more later; a released
+     and recycled handle could name a smaller texture and write out of bounds (fits the one menu-loading invalid-write loss,
+     run 1128-120126, not proven: 0 losses in 10 runs). Both are `winrt::com_ptr` now; the tint copy checks shapes and is
+     fatal on a mismatch (PT-b); `NativeDevice::RecordCopyRhi` drops and logs an image copy whose region falls outside a
+     subresource, as D3D11 does (PT-a). BasicRHI (branch post/tint) lists, at a fault, the live images placed in the memory
+     holding the address (image or unbound gap, nearest below/above) and any recently destroyed image that covered it.
+     Merge check 8/8.
