@@ -63,7 +63,8 @@ in progress (the builder can read the old build while the host's thread already 
 | Repo | Commit | What |
 |---|---|---|
 | ORG (`extern/OpenRenderGraph`, branch post/epoch) | b8a7d99 | fix(host): attach rebuilt epochs at the hold's end |
-| CS (post/epoch) | see git log | chore: ORG pointer to b8a7d99; this file |
+| CS (post/epoch) | 2d38c195d | fix(org): attach rebuilt epochs at the hold's end (ORG pointer to b8a7d99, this file) |
+| CS (post/epoch) | next commit | docs: the clean runs below |
 
 ## 6. Runs (stage post-epoch)
 
@@ -73,3 +74,27 @@ in progress (the builder can read the old build while the host's thread already 
 | post-epoch-w-repro3 | native-vulkan+cadence-drop-cells | old + gap + 25 ms take throttle | passed |
 | post-epoch-w-repro4 | native-vulkan+cadence-drop-cells | old + gap + 150 ms take throttle | **the fatal, reproduced** (then hung) |
 | post-epoch-x-fixwip1 | native-vulkan+cadence-drop-cells | fix + the same hooks | passed, 0 drops while paused |
+| post-epoch-y-cdc1, z-cdc2, z-cdc3 | native-vulkan+cadence-drop-cells | fix (2d38c195d) | passed 3 |
+| post-epoch-z-cdcburn1, z-cdcburn2 | native-vulkan+cadence-drop-cells, burn.py 15 workers | fix | passed 2 |
+| post-epoch-z-gs | native-vulkan+graph-switches | fix | passed (other leads' builds at 13.6 of 16 CPUs too) |
+| post-epoch-z-lc | native-vulkan+land-cocs | fix | passed |
+| post-epoch-z-ni | native-interior | fix | passed |
+| post-epoch-z-nq, z-gq, z-xq | native-vulkan+quick, guest+quick, native-d3d12-quick | fix | passed |
+
+The clean cadence runs only show nothing broke: without the hooks the gap is too rare to hit in five runs. The proof is the
+pair w-repro4 / x-fixwip1.
+
+## 7. Open items
+
+- No ORG unit test: the gap can't be forced without hooks in the host's loop. A test that posted requests around attaches
+  would pass by luck on the old code too.
+- An attach made inside another hold (`StageEpochGraph` or `AttachStagedEpochGraphs` while `holding`) swaps the graph
+  without detaching the epoch, so the host's thread keeps the old generation until the next attach. I did not see it in
+  these runs and did not change it.
+
+Proposed decision-log entry: "The uncovered-epoch tap error after a staged DCLF attach came from ORG's GraphHost. A hold
+released the host's thread before the Attach message was posted. A recording request taken in that gap saw its epoch paused
+and was dropped, even when it was for the staged build that had just attached. DCLF keeps a drop until its inputs change,
+and staging then attaching one build leaves them alike, so those epochs went without recordings (post-epoch). The host's
+thread now takes the rebuilt generations back right as the hold ends. Reproduced with a slowed host thread, fixed under the
+same hooks."
