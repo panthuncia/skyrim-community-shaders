@@ -3146,6 +3146,15 @@ namespace RenderGraph::Engine::Native
 			return a_shape.blocks ? (a_texels + 3u) & ~3u : a_texels;
 		}
 
+		/** @brief Whether a region lies inside one mip of a_shape. Block-compressed extents count in whole blocks. */
+		bool RegionInside(const Shape& a_shape, uint32_t a_mip, uint32_t a_x, uint32_t a_y, uint32_t a_z, uint32_t a_width, uint32_t a_height, uint32_t a_depth)
+		{
+			const uint32_t block = a_shape.BlockSize();
+			const auto fits = [](uint64_t a_start, uint64_t a_size, uint64_t a_limit) { return a_start + a_size <= a_limit; };
+			return fits(a_x, a_width, uint64_t(a_shape.Rows(a_shape.Width(a_mip))) * block) && fits(a_y, a_height, uint64_t(a_shape.Rows(a_shape.Height(a_mip))) * block) &&
+			       fits(a_z, a_depth, a_shape.Depth(a_mip));
+		}
+
 		/** @brief The regions of one subresource copy between two images. A null a_box copies the whole source subresource. */
 		std::pair<rhi::TextureCopyRegion, rhi::TextureCopyRegion> ImageCopyRegions(const NativeResource& a_destination, rhi::ResourceHandle a_destinationHandle,
 			uint32_t a_destinationSub, uint32_t a_x, uint32_t a_y, uint32_t a_z, const NativeResource& a_source, rhi::ResourceHandle a_sourceHandle,
@@ -3255,6 +3264,21 @@ namespace RenderGraph::Engine::Native
 			const uint32_t depth = a_box ? a_box->back - a_box->front : sourceShape.Depth(sourceMip);
 			if (a_source.kind == Kind::Image && a_destination.kind == Kind::Image) {
 				const auto [to, from] = ImageCopyRegions(a_destination, a_destinationHandle, a_destinationSub, a_x, a_y, a_z, a_source, a_sourceHandle, a_sourceSub, a_box);
+				// A region past either subresource would read or write past its image, and a write there loses the device. D3D11's
+				// runtime drops such a copy. Formats of different block sizes copy in blocks, which this check does not cover.
+				if (sourceShape.blocks == destinationShape.blocks &&
+					(!RegionInside(sourceShape, from.mip, from.x, from.y, from.z, from.width, from.height, from.depth) ||
+						!RegionInside(destinationShape, to.mip, to.x, to.y, to.z, to.width, to.height, to.depth))) {
+					static std::atomic<uint32_t> logged{ 0 };
+					if (logged.fetch_add(1, std::memory_order_relaxed) < 32)
+						logger::error(
+							"[ORG native] a copy from \"{}\" ({}x{}x{}, mip {}) to \"{}\" ({}x{}x{}, mip {}) of {}x{}x{} at ({}, {}, {}) is outside a "
+							"subresource; dropped as D3D11 drops it",
+							a_source.name, sourceShape.Width(from.mip), sourceShape.Height(from.mip), sourceShape.Depth(from.mip), from.mip, a_destination.name,
+							destinationShape.Width(to.mip), destinationShape.Height(to.mip), destinationShape.Depth(to.mip), to.mip, from.width, from.height,
+							from.depth, to.x, to.y, to.z);
+					return false;
+				}
 				a_list.CopyTextureRegion(to, from);
 				return true;
 			}

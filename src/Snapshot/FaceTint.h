@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include <winrt/base.h>
+
 struct ID3D11ShaderResourceView;
 struct ID3D11Texture2D;
 
@@ -46,8 +48,10 @@ namespace Snapshot::FaceTint
 		std::array<ID3D11ShaderResourceView*, 16> views{};     // their views (unwrapped), null for an unset or depth slot
 		RenderGraph::Engine::ImageSpace::TintRows rows;        // ISAlphaBlend's pixel rows from the job's param
 		EngineRef head;                                        // the head's NiSourceTexture, which keeps its texture alive
-		ID3D11Texture2D* destination = nullptr;                // the head's texture (unwrapped), the result
-		ID3D11Texture2D* source = nullptr;                     // kPLAYER_FACEGEN_TINT's texture (unwrapped)
+		// The head's texture (unwrapped), the result, and kPLAYER_FACEGEN_TINT's texture (unwrapped). Each holds a reference: the
+		// render side copies between them a frame or more after the capture, and a released handle can name another texture by then.
+		winrt::com_ptr<ID3D11Texture2D> destination;
+		winrt::com_ptr<ID3D11Texture2D> source;
 	};
 
 	struct Block

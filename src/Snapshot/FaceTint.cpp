@@ -112,8 +112,8 @@ namespace Snapshot::FaceTint
 				desc.MipLevels != 1 || desc.ArraySize != 1)
 				RenderGraph::Fatal("face tint", fmt::format("a head's tint texture ({}x{}, format {}, {} mips) is not kPLAYER_FACEGEN_TINT's {}x{} RGBA8, or one is missing",
 													desc.Width, desc.Height, static_cast<int>(desc.Format), desc.MipLevels, properties.width, properties.height));
-			bake->destination = destination;
-			bake->source = Tripwire::Unwrap(source);
+			bake->destination.copy_from(destination);
+			bake->source.copy_from(Tripwire::Unwrap(source));
 			return bake;
 		}
 
@@ -192,7 +192,15 @@ namespace Snapshot::FaceTint
 		// The bake drawn in an earlier frame: that frame's start stage is submitted, so the copy reads what it drew.
 		if (render.staged && frame > render.stagedFrame) {
 			if (const auto* bake = find(render.staged)) {
-				globals::d3d::context->CopyResource(bake->destination, bake->source);
+				// The copy's extent is the source's, so a smaller destination would be written past its end.
+				D3D11_TEXTURE2D_DESC to{}, from{};
+				bake->destination->GetDesc(&to);
+				bake->source->GetDesc(&from);
+				if (to.Width != from.Width || to.Height != from.Height || to.Format != from.Format || to.MipLevels != from.MipLevels || to.ArraySize != from.ArraySize)
+					RenderGraph::Fatal("face tint", fmt::format("bake {}: the head's texture ({}x{}, format {}, {} mips) does not match kPLAYER_FACEGEN_TINT's ({}x{}, format {}, {} mips)",
+														bake->serial, to.Width, to.Height, static_cast<int>(to.Format), to.MipLevels, from.Width, from.Height,
+														static_cast<int>(from.Format), from.MipLevels));
+				globals::d3d::context->CopyResource(bake->destination.get(), bake->source.get());
 				stats.copied.fetch_add(1, std::memory_order_relaxed);
 			}
 			render.done = std::exchange(render.staged, 0);
