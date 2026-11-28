@@ -3,6 +3,7 @@
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
 #include "State.h"
+#include "Utils/ThreadSide.h"
 #include "Utils/VersionedRelocation.h"
 
 #include "PhysicalSky.h"
@@ -99,17 +100,19 @@ void InteriorSun::Capture(Snapshot::Builder& a_builder)
 		block.cellHasSun = CellHasSun(tes->interiorCell);
 	}
 	a_builder.Set(block);
+	// The replacement job arrays belong to the shadow cull, on the game side; out of a sunlit interior they let go of its rooms here.
+	auto& singleton = globals::features::interiorSun;
+	if (!IsInteriorWithSun(block.interior, block.cellHasSun) && !singleton.arraysCleared) {
+		singleton.ClearArrays();
+		singleton.currentCell = nullptr;
+		singleton.currentPortalGraph = nullptr;
+	}
 }
 
 void InteriorSun::EarlyPrepass()
 {
 	const Block* frame = Snapshot::CurrentBlock<Block>();
 	isInteriorWithSun = frame && IsInteriorWithSun(frame->interior, frame->cellHasSun);
-	if (!isInteriorWithSun && !arraysCleared) {
-		ClearArrays();
-		currentCell = nullptr;
-		currentPortalGraph = nullptr;
-	}
 }
 
 bool InteriorSun::CellHasSun(const RE::TESObjectCELL* cell)
@@ -159,7 +162,8 @@ void InteriorSun::DirShadowLightCulling::thunk(RE::BSShadowDirectionalLight* dir
 	const auto cell = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton())->interiorCell;
 	auto* passedJobArrays = &jobArrays;
 
-	if (cell && singleton.isInteriorWithSun && !jobArrays.empty()) {
+	// The cull's own cell decides, not isInteriorWithSun: in native the render side sets that from the snapshot it draws.
+	if (cell && IsInteriorWithSun(cell) && !jobArrays.empty()) {
 		const auto* loadedData = cell->GetRuntimeData().loadedData;
 		const auto portalGraph = loadedData ? loadedData->portalGraph : nullptr;
 		if (portalGraph) {
@@ -197,6 +201,7 @@ RE::BSEventNotifyControl InteriorSun::MenuOpenCloseEventHandler::ProcessEvent(co
 
 void InteriorSun::ClearArrays()
 {
+	ThreadSide::ExpectGame("Interior Sun's replacement job arrays");
 	currentCellRoomsAndPortals.clear();
 
 	for (auto& jobArray : replacementJobArrays)
@@ -213,6 +218,7 @@ void InteriorSun::PopulateReplacementJobArrays(RE::TESObjectCELL* cell, const RE
 		currentPortalGraph = portalGraph;
 	}
 
+	ThreadSide::ExpectGame("Interior Sun's replacement job arrays");
 	const auto jobArraySize = jobArrays.size();
 
 	if (replacementJobArrays.size() != jobArraySize)
