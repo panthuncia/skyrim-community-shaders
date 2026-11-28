@@ -1029,10 +1029,10 @@ std::optional<RE::RENDER_TARGET> PostProcessing::PreProcess(RE::RENDER_TARGET a_
 	return std::nullopt;
 }
 
-bool PostProcessing::WantsTonemapOwnership() const
+bool PostProcessing::WantsTonemapOwnership(bool a_mainOrLoadingOpen) const
 {
 	if (globals::features::linearLighting.IsLinearLightingActive())
-		return !globals::state->IsMainOrLoadingMenuOpen();
+		return !a_mainOrLoadingOpen;
 	return !bypass;
 }
 
@@ -1133,7 +1133,8 @@ void PostProcessing::Capture(Snapshot::Builder& a_builder)
 		                         (float)graphicsState->screenWidth / (float)graphicsState->screenHeight :
 		                         16.0f / 9.0f;
 		const auto& menus = a_builder.Built().menus;
-		const bool runnable = self.IsPipelineRunning() && !menus.main && !menus.loading;
+		// The captured menus, not the render frame's owner: the render side resolves that from its own frame's menus.
+		const bool runnable = !self.bypass && !menus.main && !menus.loading && globals::state->TonemapOwnerFor(false) == State::TonemapOwner::kPostProcessing;
 		self.cinematicCamera.Update(runnable, aspect);
 		if (const auto* state = self.cinematicCamera.GetState()) {
 			block.cameraValid = true;

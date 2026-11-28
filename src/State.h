@@ -139,7 +139,7 @@ public:
 	};
 
 	/**
-	 * @brief Resolves the tonemap owner for the current frame (cached once per frame).
+	 * @brief Resolves the tonemap owner for the current render frame (cached once per render frame, from its adopted menus).
 	 *
 	 * Effects11 wins when both features want the pass, because it applies a whole-preset
 	 * look that degrades badly when partially applied. The choice is surfaced in both
@@ -159,6 +159,12 @@ public:
 	 * changes nothing.
 	 */
 	TonemapOwner PeekTonemapOwner() const;
+
+	/**
+	 * @brief The owner the tonemap would have with the main or loading menu open or not. Caches nothing and tells no feature. The
+	 * snapshot capture asks with the menus it captured: the cached owner is the render frame's, resolved with that frame's menus.
+	 */
+	TonemapOwner TonemapOwnerFor(bool a_mainOrLoadingOpen) const;
 
 	/**
 	 * @brief Dispatches the HDR tonemap pass to the resolved owner.
@@ -730,6 +736,7 @@ private:
 	nlohmann::json savedCore;
 
 	std::optional<TonemapOwner> tonemapOwner;
+	std::uint64_t tonemapOwnerFrame = 0;  // the render frame tonemapOwner was resolved in (Snapshot::Render().frame)
 	bool postProcessingFallback = false;
 	inline static SharedDataCB sharedData{};
 	uint historyResetFrame = UINT_MAX;

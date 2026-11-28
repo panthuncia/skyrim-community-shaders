@@ -1161,9 +1161,9 @@ bool Effects11::WantsTonemapOwnership()
 		return false;
 
 	// Post Processing tonemapping and Effects 11 tonemapping cannot share the frame; when PP
-	// wants ownership, this preset yields (avoids a black screen).
+	// wants ownership, this preset yields (avoids a black screen). Only asked with no main or loading menu open.
 	auto& postProcessing = globals::features::postProcessing;
-	if (postProcessing.loaded && postProcessing.WantsTonemapOwnership())
+	if (postProcessing.loaded && postProcessing.WantsTonemapOwnership(false))
 		return false;
 
 	return enableEffect && !SettingManager::GetSingleton().GetValue<bool>("UseOriginalPostProcessing", "EFFECT");

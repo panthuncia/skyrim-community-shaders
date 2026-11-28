@@ -330,27 +330,31 @@ void State::Debug()
 
 State::TonemapOwner State::GetTonemapOwner()
 {
-	if (tonemapOwner)
+	// The owner belongs to the render frame whose menus it was resolved with (AdoptMenus).
+	const auto frame = Snapshot::Render().frame;
+	if (tonemapOwner && tonemapOwnerFrame == frame)
 		return *tonemapOwner;
+	tonemapOwner = TonemapOwnerFor(IsMainOrLoadingMenuOpen());
+	tonemapOwnerFrame = frame;
+	globals::features::postProcessing.UpdateVanillaEffects(*tonemapOwner == TonemapOwner::kPostProcessing);
+	return *tonemapOwner;
+}
+
+State::TonemapOwner State::TonemapOwnerFor(bool a_mainOrLoadingOpen) const
+{
 	auto& effects11 = globals::features::effects11;
 	auto& postProcessing = globals::features::postProcessing;
-
 	// Effects11 does not run over the main menu or loading screen: those composite UI and
 	// scene into one buffer, so an ENB preset would grade the menu itself. It must not claim
 	// ownership there either, or Post Processing would lose its tonemap to a pass that never
 	// renders.
-	const bool effects11CanRender = !IsMainOrLoadingMenuOpen();
-
 	// Effects11 wins ties: its effects form a complete ENB preset (tonemap, bloom, lens,
 	// adaptation) that looks wrong when only partially applied.
-	if (effects11.loaded && effects11CanRender && effects11.WantsTonemapOwnership())
-		tonemapOwner = TonemapOwner::kEffects11;
-	else if (postProcessing.loaded && postProcessing.WantsTonemapOwnership())
-		tonemapOwner = TonemapOwner::kPostProcessing;
-	else
-		tonemapOwner = TonemapOwner::kVanilla;
-	postProcessing.UpdateVanillaEffects(*tonemapOwner == TonemapOwner::kPostProcessing);
-	return *tonemapOwner;
+	if (effects11.loaded && !a_mainOrLoadingOpen && effects11.WantsTonemapOwnership())
+		return TonemapOwner::kEffects11;
+	if (postProcessing.loaded && postProcessing.WantsTonemapOwnership(a_mainOrLoadingOpen))
+		return TonemapOwner::kPostProcessing;
+	return TonemapOwner::kVanilla;
 }
 
 void State::SetPostProcessingFallback(bool fallback)
@@ -368,15 +372,9 @@ void State::SetPostProcessingFallback(bool fallback)
 
 State::TonemapOwner State::PeekTonemapOwner() const
 {
-	if (tonemapOwner)
+	if (tonemapOwner && tonemapOwnerFrame == Snapshot::Render().frame)
 		return *tonemapOwner;
-	auto& effects11 = globals::features::effects11;
-	auto& postProcessing = globals::features::postProcessing;
-	if (effects11.loaded && !IsMainOrLoadingMenuOpen() && effects11.WantsTonemapOwnership())
-		return TonemapOwner::kEffects11;
-	if (postProcessing.loaded && postProcessing.WantsTonemapOwnership())
-		return TonemapOwner::kPostProcessing;
-	return TonemapOwner::kVanilla;
+	return TonemapOwnerFor(IsMainOrLoadingMenuOpen());
 }
 
 bool State::HandlePostProcessing(RE::RENDER_TARGET a_input, RE::RENDER_TARGET a_output)
