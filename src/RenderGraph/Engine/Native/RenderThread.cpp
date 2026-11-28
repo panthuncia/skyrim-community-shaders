@@ -6,7 +6,6 @@
 
 #include "Features/DrawcallLimitFix.h"
 #include "Features/Upscaling/Streamline.h"
-#include "RenderGraph/Async/Retirement.h"
 #include "RenderGraph/Engine/Native/EngineAccess.h"
 #include "RenderGraph/Engine/Native/Native.h"
 #include "RenderGraph/Engine/Scaleform/Scaleform.h"
@@ -55,8 +54,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 			bool started = false;
 			bool parkAsked = false;  // a producer asked the render thread to stop after its frame
 			bool parked = false;     // the render thread stopped (or has not rendered yet)
-			// The GPU point of what the game thread submitted while the render thread was parked, set when it releases the park.
-			std::optional<::org::GraphHost::GpuPoint> parkedRenders;
 			std::atomic<bool> running{ false };
 			// Parks by producer since the last line, and the producers' wait.
 			std::uint64_t parks = 0;
@@ -69,9 +66,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 			static auto* thread = new Thread;  // never destroyed: the thread runs until the process ends
 			return *thread;
 		}
-
-		/** @brief Render thread. The GPU point of the last render's submissions, until a commit waits for it. */
-		thread_local std::optional<::org::GraphHost::GpuPoint> t_lastRender;
 
 		void Loop()
 		{
@@ -90,15 +84,9 @@ namespace RenderGraph::Engine::Native::RenderThread
 						thread.changed.wait(lock, [&] { return !thread.parkAsked; });
 						thread.parked = false;
 						thread.running.store(true, std::memory_order_release);
-						// The game thread's renders while parked are the last renders before this one: the first depth commit waits
-						// for them as it waits for this thread's own last render.
-						if (thread.parkedRenders)
-							t_lastRender = std::move(thread.parkedRenders);
-						thread.parkedRenders.reset();
 					}
 				}
 				RenderHalf();
-				t_lastRender = ::RenderGraph::Frame::Retirement::SubmittedGpuPoint();
 			}
 		}
 
@@ -486,19 +474,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 			globals::features::drawcallLimitFix.ExpectNativeTicket(payload->prepared.sceneTicket);
 	}
 
-	void WaitForLastRender()
-	{
-		if (!t_lastRender)
-			return;
-		ZoneScopedN("CS.Native.WaitForLastRender");
-		const auto start = std::chrono::steady_clock::now();
-		const bool waited = t_lastRender->Wait();
-		CountWait(Wait::LastRender, std::chrono::steady_clock::now() - start);
-		if (!waited)
-			RenderGraph::Fatal("native render thread", "the wait for the last render's GPU work failed");
-		t_lastRender.reset();
-	}
-
 	void InstallHooks()
 	{
 		if (REL::Module::IsVR() || !Native::Requested())
@@ -524,8 +499,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 		}
 		if (thread.parkAsked) {
 			thread.parkAsked = false;
-			if (thread.parked)
-				thread.parkedRenders = ::RenderGraph::Frame::Retirement::SubmittedGpuPoint();
 			thread.changed.notify_all();
 		}
 	}
@@ -592,7 +565,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		const double adoptMs = perFresh(g_stats.adoptUs), endMs = perFresh(g_stats.endUs);
 		std::string waits;
 		static constexpr std::array<const char*, static_cast<std::size_t>(Wait::Count)> kWaitNames{ "update cap", "frame jobs", "Reflex sleep",
-			"Renderer::Lock", "last render's GPU work" };
+			"Renderer::Lock" };
 		for (std::size_t i = 0; i < kWaitNames.size(); ++i)
 			waits += fmt::format("{}{} {:.1f} ms (at most {:.2f})", i ? ", " : "", kWaitNames[i], static_cast<double>(g_stats.waitUs[i].exchange(0)) / 1000.0,
 				static_cast<double>(g_stats.waitMaxUs[i].exchange(0)) / 1000.0);
