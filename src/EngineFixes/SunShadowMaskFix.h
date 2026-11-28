@@ -2,6 +2,8 @@
 
 #include "EngineFix.h"
 
+#include <atomic>
+
 /**
  * @brief Gives the sun shadow to geometry the main world cull would otherwise build without it.
  *
@@ -22,15 +24,15 @@ struct SunShadowMaskFix : EngineFix
 	static void Update();
 
 private:
-	/** @brief Light mask bits the sun shadow light occupies, zero when the fix is inactive. */
-	inline static uint32_t sunLightMask = 0;
+	/** @brief Light mask bits the sun shadow light occupies, zero when the fix is inactive. Update stores it whole. */
+	inline static std::atomic<uint32_t> sunLightMask = 0;
 
 	inline static RE::BSShaderAccumulator** mainAccumulator = nullptr;
 	inline static const uint8_t* sunShadowSkipped = nullptr;
 	inline static const float* shadowDistance = nullptr;
 
-	/** @brief Whether the property's sun bits should be set for this geometry. */
-	static bool ShouldSetSunBits(const RE::BSLightingShaderProperty* property, const RE::BSGeometry* geometry, uint32_t renderMode, const RE::BSShaderAccumulator* accumulator);
+	/** @brief The sun bits to set on the property for this geometry, zero for none. */
+	static uint32_t SunBitsToSet(const RE::BSLightingShaderProperty* property, const RE::BSGeometry* geometry, uint32_t renderMode, const RE::BSShaderAccumulator* accumulator);
 
 	struct BSLightingShaderProperty_GetRenderPasses
 	{
