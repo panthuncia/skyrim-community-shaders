@@ -355,11 +355,9 @@ Status as of 2026-11-28. Names in brackets are the lead notes with the detail.
    untested in game.
 7. **B3: the player drawn solid up close after a teleport** (decision 243): the GPU judged the fade root out of view; stopped
    reproducing. Seen in guest too.
-8. **Repeat flicker through foliage** (native-interior load-out f169, decision 261): fixed by post-stamp (decision 259); native-interior's
-   load bursts have been clean in every run since.
-12. **Face-tint copy device loss** (decision 266, [plans/post-tint.md](plans/post-tint.md)): one invalid write copying
-    `kPLAYER_FACEGEN_TINT` at menu-loading's held frame; the raw-handle hazard is fixed, not proven to be the cause. The fault report
-    now names the placed image or gap and any recently destroyed image.
+8. **Face-tint copy device loss** (decision 266, [plans/post-tint.md](plans/post-tint.md)): one invalid write copying
+   `kPLAYER_FACEGEN_TINT` at menu-loading's held frame; the raw-handle hazard is fixed, not proven to be the cause. The fault report
+   now names the placed image or gap and any recently destroyed image.
 9. **The debug camera path** (MenuControls 52210/52211) is not ported: such updates go through Main::DrawFrame (TH-g).
 10. **Frame generation on the split build**: PCL markers use the snapshot id and the render frame (decisions 85, 233); a DLSS-G run
     on the split build was not recorded. DLSS-G needs the foreground.
