@@ -8,6 +8,7 @@
 #include "Utils/Climate.h"
 #include "Utils/Game.h"
 #include "Utils/GameThread.h"
+#include "Utils/ThreadSide.h"
 
 #define I18N_KEY_PREFIX "feature.sky_sync."
 
@@ -426,6 +427,8 @@ void SkySync::PreparePendingTransitions()
 
 bool SkySync::Update(const RE::Sky* sky)
 {
+	// Game-side state: Capture copies it into the block the render side reads.
+	ThreadSide::ExpectGame("Sky Sync's sky state");
 	std::fill(std::begin(rawDirections), std::end(rawDirections), RE::NiPoint3{});
 	active = false;
 	currentDim = 1.0f;

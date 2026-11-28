@@ -110,10 +110,11 @@ namespace Snapshot
 		a_builder.Set(core);
 	}
 
-	const CoreFrame& Core()
+	const CoreFrame& Core(std::source_location a_where)
 	{
 		static const CoreFrame empty{};
-		const auto* core = CurrentBlock<CoreFrame>();
+		// The caller's line, so the off-thread check names the reader, not this wrapper.
+		const auto* core = CurrentBlock<CoreFrame>(a_where);
 		return core ? *core : empty;
 	}
 }
