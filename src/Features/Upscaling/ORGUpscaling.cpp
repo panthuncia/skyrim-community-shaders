@@ -616,7 +616,8 @@ namespace
 				.program = CopyProgram(impl, impl.inputs.mainFormat),
 				.bindings = { Bind::Srv(*impl.upscaled) },
 				.target = impl.inputs.main,
-				.viewport = { .width = a_key.display.width, .height = a_key.display.height },
+				// The whole of the kMAIN version each preparation binds: the upscaled texture follows the display size in the same
+				// revision, so the two always have one size.
 				.gate = kCopyEntry });
 		}
 		const bool depth = a_key.depth && impl.inputs.DepthComplete();

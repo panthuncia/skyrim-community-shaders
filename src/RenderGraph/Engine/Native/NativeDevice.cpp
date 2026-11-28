@@ -4439,6 +4439,13 @@ namespace RenderGraph::Engine::Native
 		return g_device ? g_device->format : DXGI_FORMAT_UNKNOWN;
 	}
 
+	void ResizeSwapChain(std::uint32_t a_width, std::uint32_t a_height)
+	{
+		// The engine's ResizeBuffers path at the size given: kept count and format.
+		if (FAILED(SwapChainResizeBuffers(0, a_width, a_height, DXGI_FORMAT_UNKNOWN, 0)))
+			RenderGraph::Fatal("native device", fmt::format("the swap chain could not take the window's size {}x{}", a_width, a_height));
+	}
+
 	bool EngineSwapChainExtent(std::uint32_t& a_width, std::uint32_t& a_height)
 	{
 		const std::uint64_t extent = g_engineExtent.load(std::memory_order_acquire);

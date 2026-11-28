@@ -1271,6 +1271,31 @@ namespace Testing
 				});
 				return true;
 			});
+			// "cursor": <x>,<y>, the menu cursor moved to that fraction of its bounds (MenuCursor::SetPosition, SE 80430 / AE 82542, which
+			// sends the movies a mouse move), with its bounds and the engine's screen size logged. A shot then shows where the cursor
+			// is drawn and what the open menu takes as hovered.
+			RegisterCommand("cursor", [](const std::string& a_arg, std::string& a_error) {
+				float x = 0.0f, y = 0.0f;
+				if (std::sscanf(a_arg.c_str(), "%f,%f", &x, &y) != 2 || x < 0.0f || x > 1.0f || y < 0.0f || y > 1.0f) {
+					a_error = fmt::format("'{}' is not <x>,<y> as fractions of the cursor's bounds", a_arg);
+					return false;
+				}
+				AddTask([x, y] {
+					auto* cursor = RE::MenuCursor::GetSingleton();
+					const auto* graphics = RE::BSGraphics::State::GetSingleton();
+					if (!cursor || !graphics)
+						return;
+					auto& data = cursor->GetRuntimeData();
+					const float left = data.safeZoneX, top = data.safeZoneY, right = data.screenWidthX, bottom = data.screenWidthY;
+					using SetPosition = void (*)(RE::MenuCursor*, float, float);
+					static REL::Relocation<SetPosition> setPosition{ REL::RelocationID(80430, 82542) };
+					setPosition(cursor, left + x * (right - left), top + y * (bottom - top));
+					logger::info("[TEST] cursor: at ({:.0f}, {:.0f}) in bounds ({:.0f}, {:.0f})-({:.0f}, {:.0f}); engine screen {}x{}, frame buffer viewport {}x{}",
+						data.cursorPosX, data.cursorPosY, left, top, right, bottom, graphics->screenWidth, graphics->screenHeight, graphics->frameBufferViewport[0],
+						graphics->frameBufferViewport[1]);
+				});
+				return true;
+			});
 			// "save": <name>; "load": <name>|recent. Through the save manager: the console's save and load do nothing as a compiled script.
 			RegisterCommand("save", [](const std::string& a_arg, std::string& a_error) {
 				auto* manager = RE::BGSSaveLoadManager::GetSingleton();

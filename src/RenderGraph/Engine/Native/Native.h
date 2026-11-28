@@ -110,6 +110,12 @@ namespace RenderGraph::Engine::Native
 	DXGI_FORMAT DeclaredBackBufferFormat();
 
 	/**
+	 * @brief A native window resize (RenderThread::ApplyWindowResize): the swap chain takes a_width x a_height on the submission thread
+	 * after the presents queued so far, as for the engine's ResizeBuffers. Render owner. Fatal on failure.
+	 */
+	void ResizeSwapChain(std::uint32_t a_width, std::uint32_t a_height);
+
+	/**
 	 * @brief The size the engine's last swap chain resize asked for, once the set owns the back buffer. False before that. The
 	 * engine reads its size from GetBuffer's description, which is kFRAMEBUFFER's adopted one, so the set writes this into the
 	 * engine's size state at a later set. Any thread.

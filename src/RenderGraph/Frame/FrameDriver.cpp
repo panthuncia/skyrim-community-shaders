@@ -252,7 +252,7 @@ namespace RenderGraph::Frame::Driver
 		{
 			static void thunk(RE::BSGraphics::Renderer* a_renderer, std::uint32_t a_flags)
 			{
-				StartRendererFrame(a_renderer);
+				StartRendererFrame();
 				func(a_renderer, a_flags);
 				// Native: the face tint bakes' render half, where Main::DrawFrame called FaceGen::UpdatePending.
 				Snapshot::FaceTint::RenderFrame();
@@ -261,7 +261,7 @@ namespace RenderGraph::Frame::Driver
 		};
 	}
 
-	void StartRendererFrame(RE::BSGraphics::Renderer* a_renderer)
+	void StartRendererFrame()
 	{
 		ZoneScopedN("CS.Frame.RendererBegin");
 		if (Engine::GraphMode())
@@ -273,10 +273,10 @@ namespace RenderGraph::Frame::Driver
 			Snapshot::CaptureFrame(*source);
 		Snapshot::Adopt();
 		Engine::Native::RenderThread::OnAdopted();
-		// Native: a window resize reaches the renderer as the adopted snapshot's event, at the frame's start. The engine's
-		// Begin resizes as it did when its window proc set the request directly.
+		// Native: a window resize is the adopted snapshot's event, applied at the frame's start with CS's resources. The engine's
+		// resize never runs.
 		if (std::uint32_t width = 0, height = 0; Snapshot::WindowResizeToApply(width, height))
-			a_renderer->RequestWindowResize(width, height);
+			Engine::Native::RenderThread::ApplyWindowResize(width, height);
 		// The menu states the frame reads are the snapshot's.
 		globals::state->AdoptMenus(Snapshot::Current()->menus);
 		// The description (PostChain) and the upscaler read the window state the frame starts with.

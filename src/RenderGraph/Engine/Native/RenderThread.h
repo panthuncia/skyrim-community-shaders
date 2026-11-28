@@ -23,8 +23,9 @@ namespace Snapshot
 * the render half a FramePayload, which the snapshot carries. The render half (RenderHalf) draws it from the payload alone: Begin's CS
 * part (adoption and frame start) and the part of its body a routed render needs, DCLF's render half from the payload's ticket and the
 * driver's render half, the UI point's replay and Renderer::End (CS's Present hook: the render side's frame end only), all without
-* Renderer::Lock. Only a render that runs engine code (a window change in Begin's body, volumetric lighting, the interface drawn
-* inline) takes the lock, around the engine's Begin body and around that code and End. A repeated render draws the same payload again.
+* Renderer::Lock. Only a render that runs engine code (volumetric lighting, the interface drawn inline) takes the lock, around the
+* engine's Begin body and around that code and End. A window resize runs no engine code (ApplyWindowResize). A repeated render draws
+* the same payload again.
 *
 * The render half runs on CS's render thread, created at the first routed update's publish. Its loop renders the newest published
 * snapshot, or the adopted one again when none is new, and never waits for the game. A producer that must render on its own thread
@@ -90,6 +91,20 @@ namespace RenderGraph::Engine::Native::RenderThread
 
 	/** @brief Whether the calling thread is CS's render thread. */
 	bool OnRenderThread();
+
+	/**
+	* @brief Game thread, the engine's WindowProc asking for a resize (Hooks.cpp). Native never runs the engine's resize. This takes the
+	* window's client size, writes what game code reads of it (the render target manager's screen size) and puts the size in the next
+	* snapshot (Events::windowSize). A minimized window (an empty client area) keeps its size.
+	*/
+	void NoteWindowResize(RE::BSGraphics::Renderer* a_renderer);
+
+	/**
+	* @brief Render owner, at the frame start that adopts a snapshot's resize event (Frame::Driver::StartRendererFrame): the render side
+	* of the engine's resize, with CS's own resources. The engine target set takes the new size (Targets::Resize; the next revision makes
+	* the versions) and the swap chain follows. Nothing at the size the set already has. No engine code and no Renderer::Lock.
+	*/
+	void ApplyWindowResize(std::uint32_t a_width, std::uint32_t a_height);
 
 	/** @brief Renderer::Begin's detour, right after the adoption: a routed render names its payload's DCLF ticket. */
 	void OnAdopted();

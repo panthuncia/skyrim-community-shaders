@@ -33,6 +33,21 @@ namespace RenderGraph::Engine::Targets
 	bool OwnsSets();
 
 	/**
+	* @brief Whether DeclareSet is running the engine's set to check native resize sizes (Resize). The create detours then only note
+	* each size, and BSShaderRenderTargets::Create's hook only calls the engine's function. Main thread.
+	*/
+	bool Probing();
+
+	/**
+	* @brief Native, a window resize to a_width x a_height: the set's part of the engine's resize, without the engine's set. Every
+	* target takes the size BSShaderRenderTargets::Create gives it at that screen (checked against the engine at DeclareSet), the
+	* shape variables are raised so the next revision makes the new versions, and the engine's own mip-generating targets and their
+	* level count are made again now. False, doing nothing, outside native or at the size the set already has. Render owner. Fatal on
+	* any failure.
+	*/
+	bool Resize(std::uint32_t a_width, std::uint32_t a_height);
+
+	/**
 	* @brief Puts tripwire handles in the fields once the guest device and context exist (guest mode: the Renderer::Init state
 	* setup hook; native mode: DeclareSet itself). Fills Identify's map. Once; later calls do nothing.
 	*/

@@ -39,11 +39,12 @@ namespace RenderGraph::Frame::Driver
 	void OnBegin();
 
 	/**
-	* @brief Renderer::Begin's CS part: the render owner's claim, the snapshot's adoption, its resize event, menus and window state, then
-	* OnBegin. The detour runs it before the engine's body. Native's render thread runs it alone, without Renderer::Lock, and the
-	* engine's body only when it needs it (RenderThread). The other producers park the render thread first, so Begins never overlap.
+	* @brief Renderer::Begin's CS part: the render owner's claim, the snapshot's adoption, its resize event (native: applied with CS's
+	* resources, RenderThread::ApplyWindowResize), menus and window state, then OnBegin. The detour runs it before the engine's body.
+	* Native's render thread runs it alone, without Renderer::Lock, and the engine's body only when it needs it (RenderThread). The
+	* other producers park the render thread first, so Begins never overlap.
 	*/
-	void StartRendererFrame(RE::BSGraphics::Renderer* a_renderer);
+	void StartRendererFrame();
 
 	/** @brief The engine's own Renderer::Begin body, without the detour's CS part. Under Renderer::Lock. */
 	void EngineBegin(RE::BSGraphics::Renderer* a_renderer, std::uint32_t a_flags);
