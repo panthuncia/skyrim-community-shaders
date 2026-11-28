@@ -1560,3 +1560,17 @@ pushes until the user is back.
      a routed update step by step, the rules with their decisions, testing and debugging, performance, open items), linked
      from AGENTS.md, the docs index and the roadmap; the roadmap shows phases 0-7 and the after-phase-7 steps done. Stale
      comments it found are fixed (PrepareRouted, the cadence switch text, the snapshot retire wording).
+
+## 2026-11-28: the menu-scene hang is a driver-side reset wait; diagnostics added (post-hang; director accepted)
+
+264. **The one menu-scene hang (1 in ~14 runs) is a three-way wait ending in the NVIDIA driver** (`post-hang.md`). The game
+     thread waited in `GraphHost::Async::WaitTicket`; the host thread was blocked on the persistent sequencer mutex
+     (`SynchronousAdmission::PrepareFrame`), not asleep; the submission thread held the sequencer while recording an inline
+     late batch and spun 15 s in `vkResetCommandBuffer` because the driver still saw the list's last submission as pending,
+     while the GPU was idle and every host timeline complete. Not the deleted interim wait (render-thread only), not a missed
+     wake, not ownership, not the copy-queue stall. Not reproduced in 19 runs, so no fix (PH-a: no guessed wait). BasicRHI
+     (branch post/hang) now keeps a 64-entry submit log per queue, logs a critical line when a list is reset or resubmitted
+     while its last submission is pending (a reached signal counts as complete) and when a timeline signal does not rise,
+     and the hang report lists each queue's pending submissions with "NO SIGNAL SUBMITTED" waits (PH-b/c: log only, always
+     on). None fired in 16 runs. Also seen: an intermittent invalid-write device loss at menu-loading's held frame copying
+     `kPLAYER_FACEGEN_TINT` to a native texture (post-tint). Merge check 8/8.
