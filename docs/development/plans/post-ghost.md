@@ -99,9 +99,9 @@ Skipped: native-d3d12-quick (no ORG, BasicRHI or device change; native-d3d12-tou
 unsJ8-104255-post-ghost-native-vulkan-cadence-drop-cells-post-ghost-a-cdc3`.
 - **One dark fresh frame after a coc out** (`post-ghost-b-lc`, load-out-0 f128, a fresh render): the whole frame's mean drops
   from 65.1 to 54.3 for one frame during the fade-in. This is post-corrupt's "fresh frame without sunlight", which post-sun
-  owns. Sent to post-sun.
+  owns. post-sun fixed it on post/sun (55a35f41a: Sky Sync's light colours published once, under a lock).
 - **menu-scenes exit-inventory** (`post-ghost-b-ms`, f57, spike 33): the guard's attack moves his shield a long way in one frame.
-  Real motion; post-sun's run failed the same burst. Like the save's fight (post-corrupt PC-a), this burst may need to avoid it.
+  Real motion; post-sun's run failed the same burst. post-sun fixed the config on post/sun (a24c74d5f AI and combat off after the world shot, 524c5a921 a 180-frame wait).
 - **The fade's progress at the hold's release varies.** In most runs the first renders after the release are black (the fade
   from black), and the camera swing (section 3) happens under them. In the director's run the world was already part lit at
   the first render. Not chased: it only exposes the engine's camera swing.
