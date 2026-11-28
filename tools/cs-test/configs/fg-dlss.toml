@@ -15,8 +15,40 @@ CS_VK_DRIVER_TRACE = "1"
 [features]
 ExponentialHeightFog = false
 
+# The autoload save is a guard fight that can open the Health Low tutorial, which pauses the game and keeps frame
+# generation off: god mode, AI and combat off, health back, the tutorial closed before the first shot.
 [[steps]]
 at = "world-ready"
+frames = 0
+do = "console"
+arg = "tgm"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "tai"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "tcai"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "player.restoreav health 1000"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "menu"
+arg = "Tutorial Menu=hide"
+
+[[steps]]
+at = "previous"
 frames = 60
 do = "shot"
 arg = "before"

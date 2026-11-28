@@ -354,8 +354,10 @@ Status as of 2026-11-28. Names in brackets are the lead notes with the detail.
    `kPLAYER_FACEGEN_TINT` at menu-loading's held frame; the raw-handle hazard is fixed, not proven to be the cause. The fault report
    now names the placed image or gap and any recently destroyed image.
 9. **The debug camera path** (MenuControls 52210/52211) is not ported: such updates go through Main::DrawFrame (TH-g).
-10. **Frame generation on the split build**: PCL markers use the snapshot id and the render frame (decisions 85, 233); a DLSS-G run
-    on the split build was not recorded. DLSS-G needs the foreground.
+10. **Frame generation on the split build**: PCL markers use the snapshot id and the render frame (decisions 85, 233); still no valid
+    DLSS-G run on the split build. The 2026-11-28 `fg-dlss` runs never had the foreground (`[FGTEST] ... unusable true` every
+    second; PresentMon presents = rendered): cs-test's one `SwitchToThisWindow` at launch is refused while someone uses the desktop.
+    Check `unusable false` in the `[FGTEST]` lines before reading a frame-generation run.
 11. **Lock waits on the game thread** are not counted in process; only the sampler shows them (snap7-lock).
 
 ### Ports still incomplete (native)
