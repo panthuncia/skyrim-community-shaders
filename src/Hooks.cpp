@@ -917,6 +917,9 @@ struct BSShaderRenderTargets_Create
 
 	static void thunk()
 	{
+		// DeclareSet checking native resize sizes: the engine's set alone, recording sizes only.
+		if (RenderGraph::Engine::Targets::Probing())
+			return func();
 		static int calls = 0;
 		// Graph modes: after the first set CS owns the targets. A later set only records shapes, and the set's declarations follow.
 		const bool laterSet = RenderGraph::Engine::Targets::OwnsSets();
@@ -1176,15 +1179,15 @@ namespace Hooks
 	};
 
 	/**
-	 * @brief The engine's WindowProc asking the renderer for a new client size (WM_SIZE, WM_WINDOWPOSCHANGED; SE 35635 +0xA1,
-	 * AE 36649 +0xA5). Native only: the request travels in the next snapshot (Events::windowSize), and the render side asks the
-	 * renderer for it at its frame start (RenderGraph/Frame/FrameDriver.cpp), where Renderer::Begin acts on it as before.
+	 * @brief The engine's WindowProc asking the renderer for a new client size (WM_SIZE, WM_WINDOWPOSCHANGED, WM_DPICHANGED; SE 35635
+	 * +0xA1, AE 36649 +0xA5). Native only: the engine's resize never runs. The game thread takes the window's client size and
+	 * writes what game code reads of it; the render side resizes CS's resources from the snapshot's event (RenderThread).
 	 */
 	struct WindowProc_RequestWindowResize
 	{
-		static void thunk(RE::BSGraphics::Renderer*, std::uint32_t a_width, std::uint32_t a_height)
+		static void thunk(RE::BSGraphics::Renderer* a_renderer, std::uint32_t, std::uint32_t)
 		{
-			Snapshot::NoteWindowResize(a_width, a_height);
+			RenderGraph::Engine::Native::RenderThread::NoteWindowResize(a_renderer);
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
 	};

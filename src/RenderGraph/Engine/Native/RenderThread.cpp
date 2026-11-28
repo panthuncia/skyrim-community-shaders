@@ -9,6 +9,7 @@
 #include "RenderGraph/Engine/Native/EngineAccess.h"
 #include "RenderGraph/Engine/Native/Native.h"
 #include "RenderGraph/Engine/Scaleform/Scaleform.h"
+#include "RenderGraph/Engine/Targets/EngineTargets.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "Snapshot/FaceTint.h"
@@ -102,9 +103,10 @@ namespace RenderGraph::Engine::Native::RenderThread
 		};
 
 		/**
-		 * @brief The window calls of the engine's window apply (SE 75454 / AE 77239), which Renderer::Begin makes after a resize. On the
-		 * render thread they would send to the game thread's window and wait for it, while the game thread may wait for Renderer::Lock,
-		 * which the render thread holds: a deadlock (snap7-devloss5). There they are posted to the window's thread instead.
+		 * @brief The window calls of the engine's window apply (SE 75454 / AE 77239), which Renderer::Begin's body makes in full screen
+		 * when the swap chain is not (always in native, which presents borderless), in renders that run engine code. On the render
+		 * thread they would send to the game thread's window and wait for it, while the game thread may wait for Renderer::Lock, which
+		 * the render thread holds: a deadlock (snap7-devloss5). There they are posted to the window's thread instead.
 		 */
 		struct WindowShow
 		{
@@ -145,7 +147,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 		/** @brief Why a render runs engine code and takes Renderer::Lock. */
 		enum class EngineReason : std::uint8_t
 		{
-			Window,              // Begin's body changes the window: a resize, full screen, the screen size
 			VolumetricLighting,  // the console's TVL flags
 			Interface,           // the interface drawn inline, on the producer
 			Count
@@ -208,68 +209,22 @@ namespace RenderGraph::Engine::Native::RenderThread
 
 	namespace
 	{
-		using Access::Field;
-
 		/**
 		* @brief Renderer::Begin's body (SE 75460, AE 77245) as a routed render needs it, without Renderer::Lock. The engine code that
 		* takes the lock on other threads (BGSDecalManager's update, the task pool's texture purge, the save screenshot, cell purges)
 		* touches the engine's context, its targets and its device. A routed render touches none of them, so it needs no lock. A render
-		* that runs engine code (a resize, volumetric lighting, the interface drawn inline) takes the lock and the engine's own bodies.
-		* Begin's fields, the same on SE and AE: +0x30 full screen, +0x34 a resize asked, +0x58 the first window's handle, +0x70 its swap
-		* chain, +0xA68 and +0xA70 copies of the current window's +0x30 and +0x38.
+		* that runs engine code (volumetric lighting, the interface drawn inline) takes the lock and the engine's own bodies. A window
+		* resize never reaches Begin's body in native: NoteWindowResize and ApplyWindowResize do its work.
 		*/
 		namespace Bodies
 		{
-			std::byte*& CurrentWindow() { return Global<std::byte*>(524730, 411349); }
 			bool& InFrame() { return Global<bool>(525009, 411490); }
-
-			/** @brief The render target manager's screen size, which Begin sets from the window's client area. */
-			struct ScreenSize
-			{
-				std::uint32_t width, height, format;
-				bool flag;
-			};
-
-			/** @brief The size Begin would set: the window's client area, or the default size for an empty one (minimized). */
-			ScreenSize ClientSize(HWND a_window)
-			{
-				RECT rect{};
-				::GetClientRect(a_window, &rect);
-				return { rect.right ? static_cast<std::uint32_t>(rect.right) : Global<const std::uint32_t>(525002, 411483),
-					rect.bottom ? static_cast<std::uint32_t>(rect.bottom) : Global<const std::uint32_t>(525003, 411484), 0x1C, false };
-			}
-
-			/**
-			* @brief Whether Begin's body would change engine render state beyond what Begin() below writes: a resize, a return to full
-			* screen, a window other than the first, or a screen size that differs from the window's. Then the engine's body runs under
-			* the lock.
-			*/
-			bool BeginChanges(RE::BSGraphics::Renderer* a_renderer)
-			{
-				auto* base = reinterpret_cast<std::byte*>(a_renderer);
-				auto* window = CurrentWindow();
-				auto* swapChain = Field<IDXGISwapChain*>(a_renderer, 0x70);
-				if (Field<bool>(a_renderer, 0x34) || window != base + 0x58 || !swapChain)
-					return true;
-				const auto handle = Field<HWND>(a_renderer, 0x58);
-				if (Field<bool>(a_renderer, 0x30)) {
-					BOOL fullScreen = FALSE;
-					swapChain->GetFullscreenState(&fullScreen, nullptr);
-					if (!fullScreen && ::GetForegroundWindow() == handle)
-						return true;
-				}
-				if (Field<std::uint64_t>(a_renderer, 0xA68) != Field<std::uint64_t>(window, 0x30) || Field<std::uint64_t>(a_renderer, 0xA70) != Field<std::uint64_t>(window, 0x38))
-					return true;
-				const auto& size = Global<const ScreenSize>(524970, 411451);
-				const auto client = ClientSize(handle);
-				return size.width != client.width || size.height != client.height || size.format != client.format || size.flag != client.flag;
-			}
 
 			/**
 			* @brief Begin's body without the lock: the frame flag, the jitter call (CS's Main_UpdateJitter hooks sit on it: Upscaling's or
 			* HDR's frame start, CS's jitter and the frame camera) and the shadow state's reset. Left out: the context's ClearState and its
 			* constant buffer 12, since a routed render draws nothing through the engine's context (a render that does runs the engine's
-			* body), and the window and screen size, which BeginChanges found unchanged.
+			* body), and the current window and screen size, which only a resize changes (NoteWindowResize).
 			*/
 			void Begin()
 			{
@@ -386,19 +341,18 @@ namespace RenderGraph::Engine::Native::RenderThread
 		static REL::Relocation<End> end{ REL::RelocationID(75461, 77246) };
 		// CS's frame start: claim, adoption, OnAdopted, OnBegin. Without Renderer::Lock: the other producers park the render thread
 		// before they begin a frame, so Begins never overlap.
-		Frame::Driver::StartRendererFrame(renderer);
+		Frame::Driver::StartRendererFrame();
 		const auto adopted = std::chrono::steady_clock::now();
 		const auto& snapshot = Snapshot::Current();
 		const auto* payload = snapshot ? PayloadOf(*snapshot) : nullptr;
 		if (!payload)
 			RenderGraph::Fatal("native render half", fmt::format("the adopted snapshot {} has no routed frame payload", snapshot ? snapshot->id : 0));
-		// Renderer::Lock covers only renders that run engine code: a resize or another window change in Begin's body, volumetric
-		// lighting and the interface drawn inline. The engine code that takes the lock on other threads (BGSDecalManager's update, AE
-		// 15220, the task pool) then waits for at most Begin's body and the frame's end. Every other render takes no lock.
-		const auto engineReason = Bodies::BeginChanges(renderer) ? EngineReason::Window :
-		                          payload->volumetricLighting     ? EngineReason::VolumetricLighting :
-		                          payload->interfaceInline        ? EngineReason::Interface :
-		                                                            EngineReason::Count;
+		// Renderer::Lock covers only renders that run engine code: volumetric lighting and the interface drawn inline. The engine code
+		// that takes the lock on other threads (BGSDecalManager's update, AE 15220, the task pool) then waits for at most Begin's body and
+		// the frame's end. Every other render takes no lock, a resize's included (ApplyWindowResize).
+		const auto engineReason = payload->volumetricLighting ? EngineReason::VolumetricLighting :
+		                          payload->interfaceInline    ? EngineReason::Interface :
+		                                                        EngineReason::Count;
 		const bool engineCode = engineReason != EngineReason::Count;
 		if (engineCode) {
 			g_stats.engineRenders[static_cast<std::size_t>(engineReason)].fetch_add(1, std::memory_order_relaxed);
@@ -462,6 +416,29 @@ namespace RenderGraph::Engine::Native::RenderThread
 		const auto* fresh = PayloadOf(a_fresh);
 		if (old && fresh)
 			globals::features::drawcallLimitFix.NativeTicketSuperseded(old->prepared.sceneTicket, fresh->prepared.sceneTicket);
+	}
+
+	void NoteWindowResize(RE::BSGraphics::Renderer* a_renderer)
+	{
+		RECT client{};
+		if (!::GetClientRect(Access::Field<HWND>(a_renderer, 0x58), &client) || client.right <= 0 || client.bottom <= 0)
+			return;
+		const auto width = static_cast<std::uint32_t>(client.right), height = static_cast<std::uint32_t>(client.bottom);
+		// The render target manager's screen size (SE 524970, AE 411451), which Begin's body set from the client area. Game code reads
+		// it: SceneGraph::SetFOV takes the world camera's aspect ratio from it.
+		struct ScreenSize
+		{
+			std::uint32_t width, height, format;
+			bool flag;
+		};
+		Global<ScreenSize>(524970, 411451) = { width, height, 0x1C, false };
+		Snapshot::NoteWindowResize(width, height);
+	}
+
+	void ApplyWindowResize(std::uint32_t a_width, std::uint32_t a_height)
+	{
+		if (Targets::Resize(a_width, a_height))
+			ResizeSwapChain(a_width, a_height);
 	}
 
 	void OnAdopted()
@@ -577,11 +554,11 @@ namespace RenderGraph::Engine::Native::RenderThread
 		return fmt::format(
 			"[ORG native] routed updates: {} routed (CS's game frame, render half from the payload), {} on Main::DrawFrame, {} with the "
 			"interface drawn by the producer; {} routed renders ({} of fresh snapshots, {} repeats; render halves {:.1f} ms in all; {} took "
-			"Renderer::Lock for engine code (window {}, volumetric lighting {}, interface {}), held {:.1f} ms, at most {:.2f} at once); publish to "
+			"Renderer::Lock for engine code (volumetric lighting {}, interface {}), held {:.1f} ms, at most {:.2f} at once); publish to "
 			"adoption {:.2f} ms average (at most {:.2f}), to the render's end {:.2f} ms (at most {:.2f}); waits: {}; render thread parked {} "
 			"times ({}), the producers waited {:.2f} ms in all, at most {:.2f} ms",
 			g_stats.routed.exchange(0), g_stats.unrouted.exchange(0), g_stats.interfaceInline.exchange(0), renders, fresh, renders > fresh ? renders - fresh : 0,
-			static_cast<double>(g_stats.renderUs.exchange(0)) / 1000.0, locked, lockedBy[0], lockedBy[1], lockedBy[2], static_cast<double>(g_stats.heldUs.exchange(0)) / 1000.0,
+			static_cast<double>(g_stats.renderUs.exchange(0)) / 1000.0, locked, lockedBy[0], lockedBy[1], static_cast<double>(g_stats.heldUs.exchange(0)) / 1000.0,
 			static_cast<double>(g_stats.heldMaxUs.exchange(0)) / 1000.0, adoptMs, static_cast<double>(g_stats.adoptMaxUs.exchange(0)) / 1000.0, endMs,
 			static_cast<double>(g_stats.endMaxUs.exchange(0)) / 1000.0, waits, parks, byReason, waitMs, maxMs);
 	}

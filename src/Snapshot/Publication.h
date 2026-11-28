@@ -142,14 +142,14 @@ namespace Snapshot
 	bool InGameUpdate();
 
 	/**
-	* @brief The window proc (game thread): the renderer is asked for a new client size. Native publishes it with the next
-	* snapshot (Events::windowSize) instead of letting the engine flag it at once.
+	* @brief The window proc (game thread, RenderThread::NoteWindowResize): the window's new client size. Native publishes it with the
+	* next snapshot (Events::windowSize); the engine's own resize never runs.
 	*/
 	void NoteWindowResize(std::uint32_t a_width, std::uint32_t a_height);
 
 	/**
 	* @brief After Adopt, render owner. True once for each new resize request the adopted snapshot carries, with its size: the
-	* render side asks the renderer for it at its frame start.
+	* render side applies it at its frame start (RenderThread::ApplyWindowResize).
 	*/
 	bool WindowResizeToApply(std::uint32_t& a_width, std::uint32_t& a_height);
 
