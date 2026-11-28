@@ -9,9 +9,10 @@
 #include "Feature.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/ORGCloudShadows.h"
+#include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
+#include "Features/InteriorSun.h"
 #include "Features/TerrainShadows.h"
 #include "Features/TerrainShadows/ORGTerrainShadows.h"
-#include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/VolumetricLighting.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
@@ -409,7 +410,13 @@ namespace
 	{
 		auto& game = Game();
 		Block block;
+		// The engine's VL switch, or with the feature on CS's own: native never gives the engine its settings (EarlyPrepass).
 		block.enabled = Global<bool>(527940, 414913);
+		if (auto& feature = globals::features::volumetricLighting; feature.loaded) {
+			const auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
+			const auto* cell = tes ? tes->interiorCell : nullptr;
+			block.enabled = feature.NativeEnabled(cell != nullptr, cell && InteriorSun::CellHasSun(cell));
+		}
 		// The VL render's test: off while DrawWorld +0x51 and an INI switch are both set, or while 415052 is set.
 		static REL::Relocation<const std::uint8_t* (*)()> drawWorld{ REL::RelocationID(100403, 107121) };
 		const auto* world = drawWorld();

@@ -189,6 +189,8 @@ namespace Snapshot
 		WaterPort,    // Features/DrawcallLimitFix/Features/Water/Port/WaterPort.h, DCLF::Features::Water::Port::GameBlock
 		// The post (snap3-post)
 		VolumetricLightingRender,  // Features/VolumetricLighting/ORGVolumetricLighting.h, ORGVolumetricLighting::Block
+		// Characters (rel-writes)
+		SkinWetness,  // Features/Skin.h, Skin::WetnessBlock
 		Count
 	};
 

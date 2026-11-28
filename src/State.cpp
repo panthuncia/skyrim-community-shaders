@@ -422,7 +422,6 @@ void State::Reset()
 	globals::profiler->EndFrame();
 
 	Feature::ForEachLoadedFeature("Reset", [](Feature* feature) { feature->Reset(); });
-	LandscapeSeamsFix::GetInstance().Reset();
 	// Native makes CS's per-update engine writes on the game side, after the capture (Snapshot/SideEffects).
 	const bool gameSideWrites = Snapshot::SideEffects::Installed();
 	if (!gameSideWrites)
@@ -444,6 +443,8 @@ void State::Reset()
 
 void State::WriteCsEngineState(float a_gameStep)
 {
+	// Landscape Seams Fix releases land geometry the engine dropped (DecRefCount runs engine destructors).
+	LandscapeSeamsFix::GetInstance().Reset();
 	// The ring center and the sun's mask bits for this update's draws.
 	LODBlendRingFix::GetInstance().Update(a_gameStep);
 	SunShadowMaskFix::Update();

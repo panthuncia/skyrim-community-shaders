@@ -8,6 +8,7 @@
 #include "TruePBR.h"
 #include "Utils/D3D.h"
 #include "Utils/Game.h"
+#include "Utils/ThreadSide.h"
 
 namespace
 {
@@ -626,6 +627,7 @@ void LandscapeSeamsFix::TESObjectLAND_SetupMaterial(RE::TESObjectLAND* a_land)
 
 void LandscapeSeamsFix::Reset()
 {
+	ThreadSide::ExpectGame("Landscape Seams Fix's geometry release");
 	std::vector<RE::BSGeometry*> released;
 	std::vector<std::shared_ptr<Resources>> releasedResources;
 	{

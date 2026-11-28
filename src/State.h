@@ -106,9 +106,9 @@ public:
 	void Reset();
 
 	/**
-	 * @brief CS's own engine writes, once per game update: the LOD blend ring for a_gameStep, the sun's shadow mask bits,
-	 * reflections on water only and the "improved" snow shader off. Guest makes them in Reset, native on the game side after
-	 * the capture (Snapshot/SideEffects).
+	 * @brief CS's own engine writes, once per game update: Landscape Seams Fix's geometry release, the LOD blend ring for
+	 * a_gameStep, the sun's shadow mask bits, reflections on water only and the "improved" snow shader off. Guest makes them
+	 * in Reset, native on the game side after the capture (Snapshot/SideEffects).
 	 */
 	static void WriteCsEngineState(float a_gameStep);
 

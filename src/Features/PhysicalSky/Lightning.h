@@ -3,7 +3,9 @@
 #include "Buffer.h"
 #include "LightningPulse.h"
 
+#include <array>
 #include <atomic>
+#include <memory>
 
 struct PhysicalSky;
 
@@ -53,15 +55,33 @@ private:
 		Preparing,
 		Flashing
 	};
+	/** @brief A thunder the render side times. Its sound plays on the game thread (PlayThunder in Lightning.cpp). */
 	struct Thunder
 	{
-		RE::BSSoundHandle sound;
 		RE::FormID descriptor = 0;
 		RE::NiPoint3 position;
 		double time = 0;
 		float volume = 1.f;
 		bool played = false;
 	};
+	/** @brief A grounded strike's ground candidates, picked on the game thread. */
+	struct GroundPickRequest
+	{
+		uint32_t generation = 0;
+		float3 source = {};
+		float bottomZ = 0;
+		std::array<float2, 8> candidates = {};
+	};
+	/** @brief The pick's result: how many candidates it tried, and the ground height of the last if it hit. Immutable once published. */
+	struct GroundPick
+	{
+		uint32_t generation = 0;
+		uint32_t attempts = 0;
+		bool hit = false;
+		float z = 0;
+	};
+	std::atomic<std::shared_ptr<const GroundPick>> groundPick;
+	bool thunderPlayed = false;
 	std::atomic_bool ownsWeather = false;
 	Phase phase = Phase::Idle;
 	// The pending source owns the other mask lane, but never contributes light or sound.
@@ -96,5 +116,11 @@ private:
 	void SelectSource(PhysicalSky& sky, const float4* positions);
 	void PromoteSource(PhysicalSky& sky);
 	void BuildChannel(float bottomZ);
+	/** @brief Posts the pending source's ground pick to the game thread. Render side. */
+	void RequestGroundPick(float bottomZ);
+	/** @brief The Havok picks BuildChannel's ground needs. Game thread. */
+	static GroundPick PickGround(const GroundPickRequest& a_request);
+	/** @brief Whether the pending source can be promoted: it needs no ground, or the game thread's pick for it arrived. */
+	bool GroundPickReady() const;
 	void StartFlash(const PhysicalSky& physicalSky);
 };

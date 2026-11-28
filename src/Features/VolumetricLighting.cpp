@@ -5,10 +5,12 @@
 #include "Features/VolumetricLighting/ORGVolumetricLighting.h"
 #include "I18n/I18n.h"
 #include "InteriorSun.h"
+#include "RenderGraph/Engine/Native/Native.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "ShaderCache.h"
 #include "State.h"
 #include "Utils/Game.h"
+#include "Utils/ThreadSide.h"
 
 #define I18N_KEY_PREFIX "feature.volumetric_lighting."
 
@@ -221,6 +223,10 @@ void VolumetricLighting::EarlyPrepass()
 	inInterior = frame->interior;
 	inInteriorWithSun = InteriorSun::IsInteriorWithSun(frame->interior, frame->cellHasSun);
 
+	// Native gives the engine nothing: CS draws the volume, and the game side's capture takes VL on or off from CS's settings
+	// (NativeEnabled). Writing the engine's VL globals here raced the capture's reads of them.
+	if (RenderGraph::Engine::Native::Requested())
+		return;
 	// The engine makes its volume at the size it is given here. On the graph that must be the declared volume's size, so the
 	// adopted values are given, from the Begin that adopts them.
 	const auto wanted = WantedEngineVL();
@@ -248,6 +254,12 @@ VolumetricLighting::EngineVL VolumetricLighting::WantedEngineVL() const
 	}
 	vl.highSize = static_cast<Quality>(vl.quality) == Quality::Custom ? custom : defaultSizeHigh;
 	return vl;
+}
+
+bool VolumetricLighting::NativeEnabled(bool a_interior, bool a_cellHasSun) const
+{
+	ThreadSide::ExpectGame("Volumetric Lighting's native on/off");
+	return a_interior ? settings.InteriorEnabled.Adopted() && InteriorSun::IsInteriorWithSun(true, a_cellHasSun) : settings.ExteriorEnabled.Adopted();
 }
 
 void VolumetricLighting::ApplyEngineVL(const EngineVL& a_vl)

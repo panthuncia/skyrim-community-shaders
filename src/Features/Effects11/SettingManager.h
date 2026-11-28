@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <optional>
 #include <shared_mutex>
 #include <string_view>
@@ -189,6 +190,37 @@ public:
 	bool IsWeatherSystemEnabled() const;
 	void SetWeatherBlendFactors(uint32_t currentWeatherID, uint32_t lastWeatherID, float blendFactor);
 
+	/** @brief What weather-aware and time-of-day reads blend by: SetTimeOfDayData's and SetWeatherBlendFactors' values. */
+	struct Factors
+	{
+		std::array<float, 4> timeOfDay1{};
+		std::array<float, 4> timeOfDay2{};
+		uint32_t currentWeatherID = 0;
+		uint32_t lastWeatherID = 0;
+		float weatherBlend = 0.0f;
+	};
+
+	/**
+	 * @brief Makes reads on this thread blend by a_factors for its lifetime instead of the shared ones. Native's game side grades
+	 * the sky with the factors of the snapshot it last built, while the render side sets the shared ones for the snapshot it
+	 * renders. a_factors must outlive the scope.
+	 */
+	class ScopedFactors
+	{
+	public:
+		explicit ScopedFactors(const Factors& a_factors) :
+			previous(threadFactors)
+		{
+			threadFactors = &a_factors;
+		}
+		~ScopedFactors() { threadFactors = previous; }
+		ScopedFactors(const ScopedFactors&) = delete;
+		ScopedFactors& operator=(const ScopedFactors&) = delete;
+
+	private:
+		const Factors* previous;
+	};
+
 	/**
 	 * @brief Pins weather-aware reads on this thread to a fixed blend between the last (0) and current (1)
 	 * weather for its lifetime, so a weather's colours can be graded with that weather's own preset values.
@@ -262,6 +294,7 @@ private:
 	uint32_t lastWeatherID = 0;
 	float weatherBlendFactor = 0.0f;
 	static inline thread_local float threadWeatherBlend = -1.0f;
+	static inline thread_local const Factors* threadFactors = nullptr;
 	uint32_t multipleWeathersSettingID = 0xFFFFFFFF;
 
 	float timeOfDay1[4] = { 0, 0, 0, 0 };

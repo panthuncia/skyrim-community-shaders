@@ -62,7 +62,8 @@ public:
 	virtual void SetupResources() override;
 	/**
 	 * @brief Updates screen dimensions, writes the Interior frame variable, and gives the engine its VL quality. On the render
-	 * graph the quality is the adopted revision's, so the engine's volume size matches the declared volume.
+	 * graph the quality is the adopted revision's, so the engine's volume size matches the declared volume. Native gives the
+	 * engine nothing.
 	 */
 	virtual void EarlyPrepass() override;
 
@@ -143,6 +144,12 @@ public:
 	 * declares its volume with it.
 	 */
 	TextureSize VolumeSizeFor(int32_t a_quality, const TextureSize& a_custom) const;
+
+	/**
+	 * @brief Native: whether CS's volumetric lighting runs at a location, from the adopted settings. It takes the place of the
+	 * engine's VL switch, which native never writes. a_interior and a_cellHasSun are the capture's. Game thread.
+	 */
+	bool NativeEnabled(bool a_interior, bool a_cellHasSun) const;
 
 private:
 	struct VolumetricLightingDescriptor

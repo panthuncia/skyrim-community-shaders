@@ -1,10 +1,11 @@
 #include "Features/Skin.h"
 
 #include "CSEditor/EditorWindow.h"
+#include "Globals.h"
 #include "RenderGraph/Engine/Native/Native.h"
 #include "Snapshot/Publication.h"
-#include "Globals.h"
 #include "State.h"
+#include "Utils/ThreadSide.h"
 
 #include <cmath>
 
@@ -88,11 +89,32 @@ void Skin::PostPostLoad()
 	Snapshot::RegisterCapture(&Skin::Capture);
 }
 
-void Skin::Capture(Snapshot::Builder&)
+void Skin::Capture(Snapshot::Builder& a_builder)
 {
-	// Native: the owners are checked on the game side, once per update. Guest checks them at Prepass, as before.
-	if (RenderGraph::Engine::Native::Active())
-		globals::features::skin.RevalidateOwners();
+	auto& skin = globals::features::skin;
+	if (!skin.loaded)
+		return;
+	std::lock_guard lock(skin.mutex);
+	skin.CaptureWetness(a_builder);
+	// Native: the owners are checked and the old entries pruned on the game side, once per update. Guest does both at Prepass.
+	if (RenderGraph::Engine::Native::Active()) {
+		skin.RevalidateOwners();
+		skin.PruneGeometries();
+	}
+}
+
+void Skin::PruneGeometries()
+{
+	// Entries hold references on engine geometry, so the last release runs engine destructors: game side in native.
+	ThreadSide::ExpectGame("Advanced Skin's geometry entries release");
+	const auto frame = globals::state->frameCountAtomic.load(std::memory_order_relaxed);
+	if (frame - lastPrune < 120)
+		return;
+	lastPrune = frame;
+	std::erase_if(geometries, [frame, this](const auto& item) {
+		return frame - item.second.frame > 600 &&
+		       std::none_of(editor.surfaces.begin(), editor.surfaces.end(), [&](const auto& surface) { return surface.geometry.get() == item.first; });
+	});
 }
 
 void Skin::RevalidateOwners()
@@ -296,13 +318,11 @@ void Skin::Prepass()
 			++preparedRevision;
 		}
 	}
+	if (!native)
+		PruneGeometries();
 	const auto frame = globals::state->frameCount;
-	if (frame - lastPrune >= 120) {
-		lastPrune = frame;
-		std::erase_if(geometries, [frame, this](const auto& item) {
-			return frame - item.second.frame > 600 &&
-			       std::none_of(editor.surfaces.begin(), editor.surfaces.end(), [&](const auto& surface) { return surface.geometry.get() == item.first; });
-		});
+	if (frame - lastTexturePrune >= 120) {
+		lastTexturePrune = frame;
 		std::erase_if(textures, [](const auto& item) { return item.second.use_count() == 1; });
 	}
 }

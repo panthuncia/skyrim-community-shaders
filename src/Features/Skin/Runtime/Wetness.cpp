@@ -3,6 +3,9 @@
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
 #include "State.h"
+#include "Utils/ThreadSide.h"
+
+#include <algorithm>
 #include <cmath>
 
 // By PO3
@@ -11,7 +14,7 @@ float Skin::GetWaterHeight(const RE::TESObjectREFR* a_ref, const RE::NiPoint3& a
 {
 	float waterHeight = -RE::NI_INFINITY;
 
-	if (const auto waterManager = CS_ENGINE_READ(Water, RecordTime, RE::TESWaterSystem::GetSingleton())) {
+	if (const auto waterManager = CS_ENGINE_READ(Water, CapturePoint, RE::TESWaterSystem::GetSingleton())) {
 		waterHeight = a_ref->GetWaterHeight();
 
 		if (waterHeight != -RE::NI_INFINITY) {
@@ -47,21 +50,39 @@ float Skin::GetWaterHeight(const RE::TESObjectREFR* a_ref, const RE::NiPoint3& a
 
 float4 Skin::GetWetness(RE::BSGeometry* geometry)
 {
-	float4 wetness = float4(0.0f, 0.0f, 0.0f, 0.0f);
-	auto userData = geometry->GetUserData();
-	if (userData && userData->IsActor()) {
-		auto actor = static_cast<RE::Character*>(userData);
-		const uint32_t actorFormID = userData->formID;
-		const uint currentFrame = globals::state->frameCount;
+	// The capture took every loaded actor's wetness for the snapshot (CaptureWetness). The owner is only a key here. DCLF asks
+	// from its game half in native (the frame values' inputs), which reads the snapshot it is building; the render side reads
+	// the adopted one.
+	const auto& snapshot = ThreadSide::GameSideOfRunningSplit() ? Snapshot::Building() : Snapshot::Current();
+	const auto* block = snapshot ? snapshot->Block<WetnessBlock>() : nullptr;
+	const auto* owner = geometry ? geometry->GetUserData() : nullptr;
+	if (!block || !owner)
+		return float4(0.0f, 0.0f, 0.0f, 0.0f);
+	const auto& actors = block->actors;
+	const auto it = std::ranges::lower_bound(actors, owner, std::less{}, &WetnessBlock::Entry::actor);
+	return it != actors.end() && it->actor == owner ? it->wetness : float4(0.0f, 0.0f, 0.0f, 0.0f);
+}
 
-		// Drop actors not seen since the last frame; clearing everything would reset the wetness fade of actors still in view.
-		if (actorWetnessMap.size() > 1024) {
-			std::erase_if(actorWetnessMap, [currentFrame](const auto& entry) {
-				return currentFrame - entry.second.frameCount > 1;
-			});
-		}
+void Skin::CaptureWetness(Snapshot::Builder& a_builder)
+{
+	ThreadSide::ExpectGame("Advanced Skin's wetness fades");
+	const std::uint32_t capture = ++wetnessCaptures;
+	// The fade is game time: once per update, by the update's game delta (0 while paused).
+	const float fadeStep = a_builder.Built().gameDelta / std::max(settings.WetFadeTime, 0.001f);
+	// The two sliders are independent, so order them before building the ramp.
+	const float sweatStart = std::max(settings.StartSweat, settings.FullSweat);
+	const float sweatFull = std::min(settings.StartSweat, settings.FullSweat);
+	const float sweatRange = sweatStart - sweatFull;
 
-		auto [it, inserted] = actorWetnessMap.try_emplace(actorFormID);
+	// Drop actors not seen since the last capture; clearing everything would reset the wetness fade of actors still loaded.
+	if (actorWetnessMap.size() > 1024)
+		std::erase_if(actorWetnessMap, [capture](const auto& entry) { return capture - entry.second.capture > 1; });
+
+	WetnessBlock block;
+	const auto add = [&](RE::Actor* actor) {
+		if (!actor || !actor->Is3DLoaded())
+			return;
+		auto [it, inserted] = actorWetnessMap.try_emplace(actor->GetFormID());
 		auto& cached = it->second;
 		// A form ID can name another actor object after a reload, so its entry starts again.
 		if (!inserted && cached.actor != actor) {
@@ -69,11 +90,11 @@ float4 Skin::GetWetness(RE::BSGeometry* geometry)
 			inserted = true;
 		}
 		cached.actor = actor;
-		if (!inserted && cached.frameCount == currentFrame) {
-			return cached.wetness;
-		}
-		cached.frameCount = currentFrame;
+		if (!inserted && cached.capture == capture)
+			return;
+		cached.capture = capture;
 
+		float4 wetness = float4(0.0f, 0.0f, 0.0f, 0.0f);
 		const float positionZ = actor->GetPositionZ();
 		wetness.z = positionZ;
 		const float stamina = actor->AsActorValueOwner()->GetActorValue(RE::ActorValue::kStamina);
@@ -81,28 +102,19 @@ float4 Skin::GetWetness(RE::BSGeometry* geometry)
 		const float temporaryStamina = actor->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kStamina);
 		const float maxStamina = std::max(permanentStamina + temporaryStamina, 1.0f);
 		const float staminaPercentage = actor->IsDead() ? 1.0f : (stamina / maxStamina);
-		// The two sliders are independent, so order them before building the ramp.
-		const float sweatStart = std::max(settings.StartSweat, settings.FullSweat);
-		const float sweatFull = std::min(settings.StartSweat, settings.FullSweat);
-		const float sweatRange = sweatStart - sweatFull;
 		wetness.x = (sweatRange < 1e-5f)              ? 0.0f :
 		            (staminaPercentage >= sweatStart) ? 0.0f :
 		            (staminaPercentage <= sweatFull)  ? 1.0f :
 		                                                (sweatStart - staminaPercentage) / sweatRange;
 		if (actor->IsInWater()) {
 			wetness.y = 2.0f;
-			const float waterHeight = GetWaterHeight(userData, actor->GetPosition());
+			const float waterHeight = GetWaterHeight(actor, actor->GetPosition());
 			wetness.w = std::max(0.0f, waterHeight - positionZ);
-		} else {
-			wetness.y = 0.0f;
-			wetness.w = 0.0f;
 		}
 
 		if (inserted) {
 			cached.wetness = wetness;
 		} else {
-			// The fade is game time: it steps once per new snapshot (0 on a repeated render).
-			const float fadeStep = Snapshot::GameStep() / std::max(settings.WetFadeTime, 0.001f);
 			if (cached.wetness.x < wetness.x) {
 				cached.wetness.x = wetness.x;
 			} else if (cached.wetness.x > wetness.x) {
@@ -137,6 +149,15 @@ float4 Skin::GetWetness(RE::BSGeometry* geometry)
 			}
 			cached.wetness = wetness;
 		}
-	}
-	return wetness;
+		block.actors.push_back({ actor, cached.wetness });
+	};
+	if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton()))
+		add(player);
+	if (auto* lists = CS_ENGINE_READ(Data, CapturePoint, RE::ProcessLists::GetSingleton()))
+		lists->ForAllActors([&](RE::Actor* a_actor) {
+			add(a_actor);
+			return RE::BSContainer::ForEachResult::kContinue;
+		});
+	std::ranges::sort(block.actors, std::less{}, &WetnessBlock::Entry::actor);
+	a_builder.Set(std::move(block));
 }

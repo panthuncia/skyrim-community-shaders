@@ -179,13 +179,11 @@ void CloudStormManager::Update(TextureManager& textures, ID3D11ShaderResourceVie
 			if (!node.empty())
 				next->nodes.emplace_back(node);
 		sources.push_back({ corePattern, maps.height, maps.modeling, coreMaps.height, coreMaps.modeling });
-		const auto formID = instance.replacementReference.empty() ? 0 : Util::SpidToFormId(instance.replacementReference);
-		next->references.push_back(formID ? RE::TESForm::LookupByID<RE::TESObjectREFR>(formID) : nullptr);
-		for (const auto& referenceID : instance.replacementReferences) {
-			const auto form = Util::SpidToFormId(referenceID);
-			if (auto* ref = form ? RE::TESForm::LookupByID<RE::TESObjectREFR>(form) : nullptr)
-				next->references.push_back(ref);
-		}
+		if (const auto formID = instance.replacementReference.empty() ? 0 : Util::SpidToFormId(instance.replacementReference))
+			next->referenceIds.push_back(formID);
+		for (const auto& referenceID : instance.replacementReferences)
+			if (const auto form = Util::SpidToFormId(referenceID))
+				next->referenceIds.push_back(form);
 		for (const auto& texture : instance.replacementTextures)
 			if (!texture.empty())
 				next->textures.push_back(texture);

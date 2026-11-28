@@ -68,10 +68,12 @@ static_assert(sizeof(CloudStormData) == 1824);
 struct CloudStormManager
 {
 	/// What the active storms hide of the engine's sky. Built whole on the render side and never changed, so the culls (in native
-	/// the game thread's shadow cull) can hold one while the next is built.
+	/// the game thread's shadow cull) can hold one while the next is built. The render side names references by form id; the
+	/// game side looks them up (PhysicalSky::ResolveSkyReplacement), so the render side never reads the form table.
 	struct Replacement
 	{
-		std::vector<RE::TESObjectREFR*> references;
+		std::vector<RE::FormID> referenceIds;
+		std::vector<RE::TESObjectREFR*> references;  // referenceIds' references, filled on the game side
 		std::vector<RE::BSFixedString> nodes;
 		std::vector<std::string> textures;
 		bool Replaces(const RE::BSGeometry* geometry) const;
