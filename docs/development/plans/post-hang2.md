@@ -94,9 +94,10 @@ at startup, and no critical line was logged.
 | e-d3d12 | native-d3d12-quick | no | passed (no resets while recording on D3D12's path) |
 | e-guest | guest+quick | no | passed |
 
-Run-count argument: the hang showed in 2 of roughly 40 native land-cocs/menu-scenes runs today across all leads (about 1 in
-20). 14 clean runs here (post-hang's 11 menu-scenes too) say little either way: at 1 in 20, 14 clean runs happen about half
-the time by chance. This round does not show the hang is gone.
+Run-count argument: the hang is known from two runs (sample 1 in 1 of 3 director menu-scenes runs, sample 2 in a director
+land-cocs run under heavy build load). post-hang then ran 11 menu-scenes and this round 10 land-cocs/menu-scenes (4 under
+load) plus 5 other native runs, all clean. If the rate were 1 in 10, 21 clean runs in a row would happen about 1 time in 9;
+at 1 in 20, about 1 time in 3. This round does not show the hang is gone.
 
 ## 6. Decisions to confirm
 
