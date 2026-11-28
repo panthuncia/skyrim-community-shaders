@@ -1495,7 +1495,7 @@
 			"choices": [],
 			"kind": "test",
 			"family": "cs",
-			"description": "repeat:N|drop:N (N 2-16), native only: the cadence test mode; with the render thread, repeat:N holds each routed snapshot until it was rendered N times; drop:N renders one update in N"
+			"description": "repeat:N|drop:N (N 2-16), native only: the cadence test mode. repeat:N: the render thread keeps each routed snapshot until it rendered it N times, then takes the newest publish; an unrouted update runs Main::DrawFrame N times. drop:N: one update in N renders; the game thread publishes one routed update in N (the others' events go to the next one) and runs Main::DrawFrame for one unrouted update in N"
 		},
 		{
 			"name": "CS_SNAPSHOT_DETECT",
