@@ -333,17 +333,21 @@ Status as of 2026-11-28. Names in brackets are the lead notes with the detail.
 
 ### Render thread and correctness
 
-1. **Menu-scenes hang** (post-hang, in progress at the time of writing): the game thread in `GraphHost::Async::WaitTicket` on an
-   unrouted frame, the host thread with one unread message, the render thread parked. Seen once in the broad suite (decision 260).
-2. **"Uncovered epoch" tap error fatal** (post-epoch, in progress at the time of writing): during a load hold on the main thread,
-   the Z-prepass, reflection and first-person depth epochs had no recording for the adopted build after a revision that changed
-   only `Setting.Observed.Effects11.FxRuntime.Targets` ([plans/post-ghost.md](plans/post-ghost.md) section 6,
-   [plans/post-fatals.md](plans/post-fatals.md)). The message now names each epoch's state.
+1. **Driver-side reset hang** (decisions 264, 267; [plans/post-hang.md](plans/post-hang.md),
+   [plans/post-hang2.md](plans/post-hang2.md)): seen twice (menu-scenes, land-cocs) in ~40 runs. A thread spins inside the
+   NVIDIA driver's `vkResetCommandBuffer` while every queue's progress is complete; the host thread blocks behind the submission
+   thread's sequencer and the frame waits in `GraphHost::Async::WaitTicket`. Ruled out: pending-list resets, falling timelines,
+   command pool thread safety, the deleted interim wait. Both began 0.1-0.2 s after GraphHost tore down replaced graphs on its
+   deleter thread right after staged builds attached: log each teardown's start and end with the resets that overlap it next.
+   BasicRHI ends a recording list before resetting it (NVIDIA's confirmed race) and logs any reuse of a pending list. If it
+   recurs with every check silent, report it to NVIDIA with the dump.
+2. **An attach inside another GraphHost hold** (decision 265): `StageEpochGraph` or `AttachStagedEpochGraphs` while `holding`
+   swaps the graph without detaching the epoch, so the host's thread keeps the old generation. Not seen; the "uncovered epoch"
+   fatal from the plain hold/attach gap is fixed.
 3. **Resize on the render thread** (package R, TH-j): the resize still runs in the engine's Begin body under the lock. BasicRHI
    clips render areas to their attachments; the passes should draw at their targets' size instead (decision 239). Mouse mapping in
    menus after a resize is unchecked (decision 238).
-4. **Feature `Reset` steps that write values the game thread reads** were not swept as a whole (post-sun). Known engine writes on
-   the render thread: Volumetric Lighting's `ApplyEngineVL`, Unified Water's `BSWaterShader_SetupGeometry` globals, Physical Sky's
+4. **Engine writes on the render thread** remain after post-race swept the features' CS state (decision 261): Volumetric Lighting's `ApplyEngineVL`, Unified Water's `BSWaterShader_SetupGeometry` globals, Physical Sky's
    thunder and `LookupByID` in `Reset`, Landscape Seams Fix's `Reset` ([plans/post-race.md](plans/post-race.md)).
 5. **`Skin::GetWetness` reads live actor state at draw time** on the render thread; it should be a per-actor block, and the
    live-read detector should count it (post-race).
@@ -351,8 +355,11 @@ Status as of 2026-11-28. Names in brackets are the lead notes with the detail.
    untested in game.
 7. **B3: the player drawn solid up close after a teleport** (decision 243): the GPU judged the fade root out of view; stopped
    reproducing. Seen in guest too.
-8. **Repeat flicker through foliage** (native-interior load-out f169, decision 261): likely fixed by post-stamp (decision 259), not
-   confirmed by a run.
+8. **Repeat flicker through foliage** (native-interior load-out f169, decision 261): fixed by post-stamp (decision 259); native-interior's
+   load bursts have been clean in every run since.
+12. **Face-tint copy device loss** (decision 266, [plans/post-tint.md](plans/post-tint.md)): one invalid write copying
+    `kPLAYER_FACEGEN_TINT` at menu-loading's held frame; the raw-handle hazard is fixed, not proven to be the cause. The fault report
+    now names the placed image or gap and any recently destroyed image.
 9. **The debug camera path** (MenuControls 52210/52211) is not ported: such updates go through Main::DrawFrame (TH-g).
 10. **Frame generation on the split build**: PCL markers use the snapshot id and the render frame (decisions 85, 233); a DLSS-G run
     on the split build was not recorded. DLSS-G needs the foreground.
