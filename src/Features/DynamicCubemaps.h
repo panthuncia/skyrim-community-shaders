@@ -109,7 +109,8 @@ public:
 	bool activeReflections = false;
 	bool fakeReflections = false;
 
-	bool resetCapture[2] = { true, true };
+	// Set by the game thread's menu event (the end of a load) and by the render side, taken by the render side's next capture.
+	std::atomic<bool> resetCapture[2] = { true, true };
 	bool cubemapValid[2] = {};
 	bool recompileFlag = false;
 	float previousHoursPassed = 0.0f;

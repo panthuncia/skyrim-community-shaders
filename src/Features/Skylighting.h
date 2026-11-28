@@ -126,7 +126,8 @@ public:
 	static constexpr uint COVERAGE_UNKNOWN = 2;
 
 	// cached variables
-	bool queuedResetSkylighting = true;
+	// Set by the game thread's menu event (the end of a load), taken by the render side.
+	std::atomic<bool> queuedResetSkylighting = true;
 	// Raised by each reset on the render graph: the probe volumes are declared on it, so a reset is a new version of each.
 	// Not a saved setting.
 	CS::Setting<std::uint32_t> resets = 0;

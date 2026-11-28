@@ -330,9 +330,8 @@ DynamicCubemaps::UpdateCubemapCB DynamicCubemaps::NextCaptureConstants(bool a_re
 	updateData.CaptureIndex = index;
 	// Game time: a repeated snapshot adds nothing to the capture's blend, a dropped one adds all its time.
 	updateData.CaptureDeltaTime = std::max(0.0f, globals::state->Timer() - previousCaptureTime[index]);
-	updateData.ResetCapture = resetCapture[index];
+	updateData.ResetCapture = resetCapture[index].exchange(false);
 	previousCaptureTime[index] = globals::state->Timer();
-	resetCapture[index] = false;
 
 	auto eyePosition = Util::GetEyePosition();
 
