@@ -74,9 +74,9 @@ struct PostProcessing : Feature
 	virtual void ApplyContextualDefaults(json& a_defaults) const override;
 
 	/**
-	 * @brief Whether Post Processing wants to replace the vanilla tonemap this frame.
+	 * @brief Whether Post Processing wants to replace the vanilla tonemap, with the main or loading menu open or not.
 	 */
-	bool WantsTonemapOwnership() const;
+	bool WantsTonemapOwnership(bool a_mainOrLoadingOpen) const;
 
 	/**
 	 * @brief Whether the sub-feature pipeline runs this frame: Post Processing mode and owner of the tonemap.
