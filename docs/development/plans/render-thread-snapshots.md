@@ -1,15 +1,24 @@
 # Native rendering on its own thread: roadmap
 
-Status (2026-11-26, night): phases 0, 1 and 2 done. Phase 3 done: native world frames make 1 engine render call
-(Main::DrawFrame, CS's hook; 74 at the baseline), CS drives the frame skeleton (`snap3-skeleton.md`); all the snap3-*
-notes cover the steps. Phase 4 done in-frame (`snap0-ui.md`, `snap4-ui2.md`). Phase 5: ImageSpace, frame kinds, and the
-menu scenes for stats, main menu, loading model (loading frames 0 calls), inventory and lockpicking are native
-(`snap5-*.md`); the book (fatal in native today), the local map and the image-based lens flares are left. Phase 6 done
-(`snap6-life.md`, `snap6-dclf.md`). Phase 7 is prepared and planned (`snap7-prep.md`); what is left in DrawFrame
-(Renderer Lock/Begin/End and UI helpers) goes with it.
-Every decision since the roadmap, with the
-side-effect fates, is in [render-thread-decisions.md](render-thread-decisions.md); add new ones there. It follows round 3
-of the render-thread work (`render-thread-window.md`) and the fully native direction.
+Status (2026-11-28): phases 0 to 7 done, and the three steps after phase 7 done. **Start from the handoff document,
+[../render-thread-handoff.md](../render-thread-handoff.md)**: the architecture as built, where it lives, the rules, testing and
+the open items.
+
+- Phases 0-2 done. Phase 3 done: native world frames make 1 engine render call (Main::DrawFrame, CS's hook; 74 at the
+  baseline), CS drives the frame skeleton (`snap3-skeleton.md`). Phase 4 done (`snap0-ui.md`, `snap4-ui2.md`).
+- Phase 5 done: ImageSpace, frame kinds and every menu scene with a 3D scene are native (`snap5-*.md`), the book and the local
+  map included (decisions 202, 225). Left on purpose: the image-based lens flares (forced off, decision 79), the book's page
+  copies and the local map's frozen-world copy (engine calls).
+- Phase 6 done (`snap6-life.md`, `snap6-dclf.md`).
+- Phase 7 done: routed world updates render on CS's render thread (decision 226, `snap7-thread.md`), lock-free in steady play
+  (decision 246), and fully asynchronous since the interim GPU wait was deleted (decision 260). Unrouted frames (pausing menus, the
+  map, main menu, loading screen, Bink) still render on their producing thread with the render thread parked.
+- After phase 7: item 1, cleanup, done in two rounds (decisions 230, 231, `post-cleanup.md`). Item 2, performance, done
+  (decision 233, `post-perf.md`; its design decisions D-1 to D-6 and their status are in the handoff document). Item 3, the
+  handoff document, done (`docs/development/render-thread-handoff.md`).
+
+Every decision since the roadmap, with the side-effect fates, is in [render-thread-decisions.md](render-thread-decisions.md);
+add new ones there. It follows round 3 of the render-thread work (`render-thread-window.md`) and the fully native direction.
 
 > The round notes, older handoffs and plans this file cites (`render-thread-window.md`, `perf2-*.md`, `perf3-*.md`,
 > `handoff-2026-11-25.md`, `org-native-frame-graph.md`, `org-full-port.md`, ...) were removed from the tree in the docs
@@ -261,6 +270,10 @@ Done when the engine-render detector reads zero in every native frame kind.
 
 ### Phase 7: the thread split (native)
 
+Status: done as below, with two differences. Only unpaused world updates render on the render thread; other frame kinds render on
+their producer with the render thread parked (decision 226, post-perf D-4). The render thread still calls Renderer::Begin/End, but
+takes Renderer::Lock only for renders that run engine code (decision 246).
+
 - **The render thread.** CS creates it. It owns ORG's host, the swapchain and present, and the frame's submission. ORG's
   stream and submission threads already exist; `ClaimRenderOwnership`/`MoveOwnerThread` (`FrameAnchors.cpp:1955-1975`,
   `RenderGraphRuntime.cpp:2708-2716`) and the loading-screen thread are the precedent for moving ownership.
@@ -350,7 +363,8 @@ ViewAtmosphere 12. DCLF's are mostly at capture points by design.
 
 ## After phase 7 (user, 2026-11-27)
 
-These follow the thread split, in this order.
+These follow the thread split, in this order. Status (2026-11-28): all three done (items 1 and 2: decisions 230, 231 and 233;
+item 3: [../render-thread-handoff.md](../render-thread-handoff.md)).
 
 1. **Cleanup pass over the render-thread work.** Review every change made for this roadmap (the snap0-* to snap7-*
    branches; `render-thread-decisions.md` names them). Find code that is suboptimal, and code with the same intent added
