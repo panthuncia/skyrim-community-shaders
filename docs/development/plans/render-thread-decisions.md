@@ -1600,3 +1600,15 @@ pushes until the user is back.
      subresource, as D3D11 does (PT-a). BasicRHI (branch post/tint) lists, at a fault, the live images placed in the memory
      holding the address (image or unbound gap, nearest below/above) and any recently destroyed image that covered it.
      Merge check 8/8.
+
+## 2026-11-28: command pool use audited; a recording list is ended before its reset (post-hang2; director accepted)
+
+267. **The driver-side reset hang is not a command pool threading violation** (`post-hang2.md`). Sample 2 (land-cocs) had a CS
+     worker spinning in the NVIDIA driver's `vkResetCommandBuffer` with every queue's progress complete and none of post-hang's
+     checks firing. The audit found `org::CommandListPool`, the copy uploader, DCLF's preprocess pool and D3D12's allocators
+     externally synchronized as the spec requires; a thread-safety validation run logged nothing. BasicRHI (branch post/hang2)
+     ends a recording list before resetting it (NVIDIA's confirmed race on resetting a buffer still recording; DCLF's
+     preprocess lists hit it four times at startup), and logs frees of pending lists, secondary/primary misuse and timelines
+     destroyed while named by a pending submission (PH2-a: log only, always on; PH2-c: no wait or retry). Not reproduced in 21
+     runs. Lead: both samples began 0.1-0.2 s after GraphHost's deleter thread tore down replaced graphs right after staged
+     builds attached. The handoff document's open items carry the final status. Merge check 9/9.
