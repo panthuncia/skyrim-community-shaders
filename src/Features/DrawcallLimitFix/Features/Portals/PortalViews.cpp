@@ -1285,17 +1285,15 @@ namespace DCLF
 		return verdict.visible;
 	}
 
-	void PortalViews::NoteWalkRead(const char* a_what) const
+	void PortalViews::NoteWalkRead() const
 	{
 		const auto walker = walkThread.load(std::memory_order_relaxed);
 		if (walker == std::thread::id{} || walker == std::this_thread::get_id())
 			return;
-		static std::atomic<bool> encodedLogged{ false }, contextLogged{ false };
-		auto& logged = std::string_view(a_what) == "Encoded" ? encodedLogged : contextLogged;
+		static std::atomic<bool> logged{ false };
 		if (!logged.exchange(true, std::memory_order_relaxed))
-			logger::error("[DCLF] portals: PortalViews::{} read on another thread than its walk's, which rewrites it meanwhile; read the frame's context "
-						  "(FrameContext) instead",
-				a_what);
+			logger::error("[DCLF] portals: PortalViews::MainContext read on another thread than its walk's, which rewrites it meanwhile; read the frame's "
+						  "context (FrameContext) instead");
 	}
 
 	const Portals::Context* PortalViews::FrameContext() const
@@ -1382,13 +1380,12 @@ namespace DCLF
 
 	void PortalViews::AfterBuild()
 	{
-		Encode(encoded);
 		auto context = std::make_shared<Portals::Context>();
+		Encode(context->programs);
 		context->frame = frame.sceneFrame;
 		context->generation = ++contextGeneration;
 		context->roomsGeneration = graphVersion;
 		context->rooms = roomIndex;
-		context->programs = encoded;
 		mainContext = std::move(context);
 		if (!publishVisible.load(std::memory_order_acquire))
 			return;

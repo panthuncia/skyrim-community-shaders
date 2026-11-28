@@ -64,16 +64,10 @@ namespace DCLF
 		const Program* RoomProgram(const void* a_room) const;
 		/** @brief Encodes this frame's programs as FadeStateCS and BuildDraws read them (PortalPrograms.h). */
 		void Encode(std::vector<std::uint32_t>& a_words) const;
-		/** @brief This frame's Encode, made at Build so the GPU copy and the CPU checks read the same words. */
-		const std::vector<std::uint32_t>& Encoded() const
-		{
-			NoteWalkRead("Encoded");
-			return encoded;
-		}
 		/** @brief Owned main-view context, independent of mutable walk scratch. Render thread. */
 		Portals::ContextHold MainContext() const
 		{
-			NoteWalkRead("MainContext");
+			NoteWalkRead();
 			return mainContext;
 		}
 		/**
@@ -263,15 +257,14 @@ namespace DCLF
 		Program temp;                                                        // the engine's temp frustum (0x14332a710)
 		const void* edgeGraph = nullptr;                                     // the graph edgeFlags are for
 		/**
-		 * @brief Logs, once per accessor, a read of the walk's own state from another thread than the walk's. Its next walk rewrites
+		 * @brief Logs, once, a read of the walk's own state from another thread than the walk's. Its next walk rewrites
 		 * that state meanwhile; other threads read a context (FrameContext). Cheap: one thread id compare.
 		 */
-		void NoteWalkRead(const char* a_what) const;
+		void NoteWalkRead() const;
 		std::atomic<std::thread::id> walkThread{};  // Build's thread
 		std::shared_ptr<const Portals::RoomIndex> roomIndex;                 // room -> index, for the walk's contexts
 		std::uint64_t graphVersion = 0;                                      // bumped with every new graph
 		std::atomic<std::uint64_t> structure{ 0 };                           // NoteStructure
-		std::vector<std::uint32_t> encoded;                                  // Encoded
 		Portals::ContextHold mainContext;
 		std::uint64_t contextGeneration = 0;
 		std::atomic<bool> visibleUnbound{ true };  // VisibleUnbound (the engine entry's initial value)

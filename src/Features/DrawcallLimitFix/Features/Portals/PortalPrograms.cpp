@@ -9,7 +9,6 @@
 #include "Features/DrawcallLimitFix/Features/Portals/PortalPrograms.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Portals.h"
-#include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 
 #include "Features/DrawcallLimitFix/Core/Extensions/Commits.h"
 #include "Features/DrawcallLimitFix/Core/Extensions/CullInputs.h"
@@ -133,15 +132,15 @@ namespace DCLF::Features::Portals
 		/** @brief Publishes the frame's encoding into a backing sized to it. An unchanged encoding keeps the last one. Render thread. */
 		std::shared_ptr<const Publication> Publish(ProgramsScene& a_scene, Draws::CommitUploads& a_uploads)
 		{
-			// Native's render side: the programs its light set carries; the game thread's walk rewrites PortalViews' own.
-			const auto* boards = Features::Shadows::Native::AdoptedBoards();
-			const auto& encoded = boards && boards->portals ? boards->portals->programs : PortalViews::Get().Encoded();
+			// The frame's walk, as the CPU path reads it: on native's render side its ticket's, since the game thread's next walk
+			// rewrites PortalViews' own. The root programs come from the same walk.
+			const auto encoded = PortalViews::Get().FramePrograms();
 			if (encoded.size() < kPortalHeaderBytes / 4)
 				return nullptr;
-			if (a_scene.current && a_scene.current->words == encoded)
+			if (a_scene.current && std::ranges::equal(a_scene.current->words, encoded))
 				return a_scene.current;
 			auto publication = std::make_shared<Publication>();
-			publication->words = encoded;
+			publication->words.assign(encoded.begin(), encoded.end());
 			org::services::BackingPool::AcquireInfo acquired;
 			auto lease = std::make_shared<org::services::BackingLease>(a_scene.pool->Acquire(
 				{ .capacityClass = std::bit_ceil(std::max<std::uint64_t>(64, encoded.size())), .stride = 4, .name = "cs.dclf.portal-programs.encoding" },
