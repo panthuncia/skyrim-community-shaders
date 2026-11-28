@@ -67,6 +67,16 @@ static_assert(sizeof(CloudStormData) == 1824);
 /// World-placed storm instances and supercell NDF generation.
 struct CloudStormManager
 {
+	/// What the active storms hide of the engine's sky. Built whole on the render side and never changed, so the culls (in native
+	/// the game thread's shadow cull) can hold one while the next is built.
+	struct Replacement
+	{
+		std::vector<RE::TESObjectREFR*> references;
+		std::vector<RE::BSFixedString> nodes;
+		std::vector<std::string> textures;
+		bool Replaces(const RE::BSGeometry* geometry) const;
+	};
+
 	void LoadInstances();
 	void SetupResources();
 	void CompileShaders(Util::AsyncShaderSet& a_shaders);
@@ -76,7 +86,8 @@ struct CloudStormManager
 	/// Rebuilds instance scattering calibration only when albedo or phase changes.
 	void UpdateLighting(float dropletDiameter);
 	void DrawSettings();
-	bool Replaces(const RE::BSGeometry* geometry) const;
+	/// The active storms' replacement, none without one. Render side.
+	std::shared_ptr<const Replacement> CurrentReplacement() const { return replacement; }
 	/// Conservative low-resolution pixel rectangle, including local light probes.
 	std::array<uint32_t, 4> ScreenRect(float bottomZ, uint32_t width, uint32_t height, float2 weatherAltitude, float curvatureRadius) const;
 	bool VolcanicOnly() const
@@ -110,9 +121,7 @@ private:
 	};
 	std::vector<WindState> wind;
 	void UpdatePlume(CloudStormData& instance, WindState& motion, float2 lowWind, float2 highWind, float lowAltitude, float highAltitude, double time);
-	std::vector<RE::TESObjectREFR*> references;
-	std::vector<RE::BSFixedString> replacementNodes;
-	std::vector<std::string> replacementTextures;
+	std::shared_ptr<const Replacement> replacement;
 	float2 altitude = {};
 	eastl::unique_ptr<ConstantBuffer> generatorCb;
 	eastl::unique_ptr<StructuredBuffer> data;
