@@ -333,26 +333,21 @@ Status as of 2026-11-28. Names in brackets are the lead notes with the detail.
 
 ### Render thread and correctness
 
-1. **Driver-side reset hang** (decisions 264, 267; [plans/post-hang.md](plans/post-hang.md),
-   [plans/post-hang2.md](plans/post-hang2.md)): seen twice (menu-scenes, land-cocs) in ~40 runs. A thread spins inside the
-   NVIDIA driver's `vkResetCommandBuffer` while every queue's progress is complete; the host thread blocks behind the submission
-   thread's sequencer and the frame waits in `GraphHost::Async::WaitTicket`. Ruled out: pending-list resets, falling timelines,
-   command pool thread safety, the deleted interim wait. Both began 0.1-0.2 s after GraphHost tore down replaced graphs on its
-   deleter thread right after staged builds attached: log each teardown's start and end with the resets that overlap it next.
-   BasicRHI ends a recording list before resetting it (NVIDIA's confirmed race) and logs any reuse of a pending list. If it
-   recurs with every check silent, report it to NVIDIA with the dump.
-2. **An attach inside another GraphHost hold** (decision 265): `StageEpochGraph` or `AttachStagedEpochGraphs` while `holding`
-   swaps the graph without detaching the epoch, so the host's thread keeps the old generation. Not seen; the "uncovered epoch"
-   fatal from the plain hold/attach gap is fixed.
+1. **Driver-side reset hang** (decisions 264, 267, 270; [plans/post-hang.md](plans/post-hang.md),
+   [plans/post-hang2.md](plans/post-hang2.md), [plans/rel-hang.md](plans/rel-hang.md)): seen twice (menu-scenes, land-cocs),
+   then 34 clean runs. A thread spins inside the NVIDIA driver's `vkResetCommandBuffer` while every queue's progress is
+   complete. No CS-side ordering cause found: teardowns only free their own lists under their pools' claims. Both samples began
+   in the first frame after a render ownership change. On the next hang, read the hang report's long-reset line (names the
+   list and its last submission), then send the NVIDIA draft in rel-hang section 4.
 3. **Resize on the render thread** (package R, TH-j): the resize still runs in the engine's Begin body under the lock. BasicRHI
    clips render areas to their attachments; the passes should draw at their targets' size instead (decision 239). Mouse mapping in
    menus after a resize is unchecked (decision 238).
-4. **Engine writes on the render thread** remain after post-race swept the features' CS state (decision 261): Volumetric Lighting's `ApplyEngineVL`, Unified Water's `BSWaterShader_SetupGeometry` globals, Physical Sky's
-   thunder and `LookupByID` in `Reset`, Landscape Seams Fix's `Reset` ([plans/post-race.md](plans/post-race.md)).
-5. **`Skin::GetWetness` reads live actor state at draw time** on the render thread; it should be a per-actor block, and the
-   live-read detector should count it (post-race).
-6. **Effects11 grading lags one snapshot** in native (PR-a, decision 261). The lab has no ENB preset, so the Effects11 races are
-   untested in game.
+4. **Render-side reads left after rel-writes** (decision 269): Skin's `Observe` walks a geometry's parents on the render side,
+   Horizon Fix reads `farWaterDistanceFn` per frame, and debug panels (TerrainShadows, WetnessEffects, CS Editor's first data
+   load) read live engine state in ImGui. The Effects11 races other than the grading lag are reviewed in code only (no ENB
+   preset in the lab).
+5. **Dim sun after a load** (decision 269): after a coc the world draws with the weather's sunlight until Physical Sky's light
+   arrives, normally 4-5 updates; once 78 updates under CPU load (a cadence-drop-cells flicker failure).
 7. **B3: the player drawn solid up close after a teleport** (decision 243): the GPU judged the fade root out of view; stopped
    reproducing. Seen in guest too.
 8. **Face-tint copy device loss** (decision 266, [plans/post-tint.md](plans/post-tint.md)): one invalid write copying
@@ -382,12 +377,10 @@ Status as of 2026-11-28. Names in brackets are the lead notes with the detail.
 
 ### Tooling
 
-21. The per-file Release build failed in `ShadowEpochs.cpp` when post-perf built it (the unity Dev-Fast build hides it). Check it
-    before a Release build.
-22. Tracy CS zones in a `TRACY_SUPPORT` Dev-Fast build captured only startup zones; ORG zones work (post-perf).
-23. The `CS_SNAPSHOT_CADENCE` switch description (`src/Testing/SwitchRegistry.cpp`, `switches.json`) still says "Main::DrawFrame
-    runs N times, still on one thread". With the render thread, `repeat:N` keeps a routed snapshot until it rendered N times and
-    `drop:N` publishes one routed update in N.
+21. A fresh worktree needs `extern/dxvk` and `extern/Streamline` initialised recursively, plus Streamline's plugin DLLs, before
+    a Release AIO build (decision 268).
+22. Tracy CS zones in a `TRACY_SUPPORT` Dev-Fast /O2 unity build captured only startup zones (post-perf); a Release build
+    captured them normally (decision 268). Not rechecked on that build.
 
 ## 8. Further reading
 

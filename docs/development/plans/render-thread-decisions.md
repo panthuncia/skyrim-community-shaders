@@ -1612,3 +1612,40 @@ pushes until the user is back.
      destroyed while named by a pending submission (PH2-a: log only, always on; PH2-c: no wait or retry). Not reproduced in 21
      runs. Lead: both samples began 0.1-0.2 s after GraphHost's deleter thread tore down replaced graphs right after staged
      builds attached. The handoff document's open items carry the final status. Merge check 9/9.
+
+## 2026-11-28: the per-file Release build is clean again (rel-relbuild; director accepted)
+
+268. **`ShadowEpochs.h` includes DCLF's shadow `Internal.h`** (`rel-relbuild.md`). `ShadowPayload.h` is not self-contained:
+     `Internal.h` includes it after the types it needs. `ShadowEpochs.h` included it directly, so the per-file Release build
+     parsed it without them (the unity Dev-Fast build hid it). The whole AIO target now builds in the Release preset at /W4
+     /WX with LTCG; the Release DLL passed native-vulkan+quick, guest+quick and native-d3d12-quick. A fresh worktree needs
+     `extern/dxvk` and `extern/Streamline` initialised recursively, plus Streamline's plugin DLLs, before a Release AIO build.
+     `CS_SNAPSHOT_CADENCE`'s description now says what it does with the render thread. The Tracy "startup zones only" report
+     did not reproduce on the Release build (457 CS zone names in a 6 s capture). Merge check 1/1.
+
+## 2026-11-28: native's render side makes no engine writes (rel-writes; director accepted)
+
+269. **The engine writes and calls left on native's render side moved to the game side or became CS state**
+     (`rel-writes.md`). Volumetric Lighting: native never runs `ApplyEngineVL`; the capture takes on/off from CS settings
+     (RW-a: the console's TVL path renders at the INI quality). Unified Water: the `BSWaterShader_SetupGeometry` hook writes
+     nothing in native (DCLF's water port computes the values). Physical Sky: thunder sounds through `GameThread::Run`;
+     storm replacements carry form ids resolved in the capture; the lightning ground pick (a Havok query) runs on the game
+     thread from the same seed (RW-d). Landscape Seams Fix's `Reset` runs in `State::WriteCsEngineState`. Advanced Skin's
+     geometry prune runs at the capture; Horizon Fix's plugin setters are posted. Skin wetness is a snapshot block
+     (`BlockId::SkinWetness`) filled by the capture; its only native caller was DCLF's game half, which had read live actors
+     and render-side state (RW-b: guest reads the same block; a fade starts when the actor enters the process lists).
+     Native's Sky::Update hooks grade from `Building()` through a thread-local factor scope (RW-c), which removes the
+     one-snapshot Effects11 lag; the other Effects11 races were reviewed in code only. Open: a dim sun for some updates after a
+     load (seen 78 updates once under CPU load, 4-5 normally), Skin's `Observe` parent walk and Horizon Fix's far-water read
+     on the render side, live engine reads in debug panels.
+
+## 2026-11-28: attaches inside a GraphHost hold throw; reset-hang diagnostics (rel-hang; director accepted)
+
+270. **The reset hang has no CS-side ordering cause found; attaches inside a hold are forbidden** (`rel-hang.md`). Teardowns
+     now log the driver calls made on every thread while they run: over 434 teardowns they freed 14,780 lists under their
+     pools' claims while other threads made 15,476 resets in other pools, which is legal; no structural change (RH-a). Both
+     hang samples began in the first frame after a render ownership change; only one was near a teardown. BasicRHI (branch
+     rel/hang) names any `vkResetCommandBuffer` running 1 s or more in the hang report, with its list's last submission (RH-c:
+     always on). `StageEpochGraph`, `AttachEpochGraph` and `AttachStagedEpochGraphs` throw inside a hold, and the in-place swap
+     branches are gone (RH-b; decision 265's open item), with a unit test. 34 clean menu-scenes/land-cocs-class runs across
+     post-hang, post-hang2 and rel-hang. Next hang: read the long-reset line, then send the NVIDIA draft (rel-hang section 4).
