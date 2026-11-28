@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <source_location>
 
 namespace Snapshot
 {
@@ -73,5 +74,5 @@ namespace Snapshot
 	void CaptureCore(Builder& a_builder);
 
 	/** @brief The adopted snapshot's core block, or a default block before the first snapshot. Render owner. */
-	const CoreFrame& Core();
+	const CoreFrame& Core(std::source_location a_where = std::source_location::current());
 }

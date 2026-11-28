@@ -725,9 +725,12 @@ struct PhysicalSky final : public Feature
 	std::uint64_t steppedSnapshot = 0;  ///< the snapshot Reset last stepped for
 	/// Resolves the worldspace-scoped storm and rejects invalid authored parameters.
 	void UpdateCloudStorm(const std::string& worldspace);
-	/// Identifies geometry owned by the configured reference while its cloud replacement is ready.
+	/// Identifies geometry owned by the configured reference while its cloud replacement is ready. Any thread: the culls call it.
 	bool IsReplacedSkyGeometry(const RE::BSGeometry* geometry) const;
 	CloudStormManager cloudStormManager;
+	/// The storm replacement while the sky draws, none otherwise. Reset (render side) publishes it once a frame, whole, for the
+	/// culls' hooks, which run on the game thread in native.
+	std::atomic<std::shared_ptr<const CloudStormManager::Replacement>> skyReplacement;
 	VoxelCloudManager voxelCloudManager;
 	void RenderVolumetricClouds(VolumetricCloudPass a_pass);
 	/// Rebuilds the low-cloud slab preview used by DrawCloudLayerProfile().

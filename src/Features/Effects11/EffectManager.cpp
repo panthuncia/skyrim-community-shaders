@@ -20,6 +20,7 @@
 #include "SettingManager.h"
 #include "TextureManager.h"
 #include "Utils/Logging.h"
+#include "Utils/ThreadSide.h"
 #include "WeatherManager.h"
 
 #include <d3dcompiler.h>
@@ -767,6 +768,7 @@ void EffectManager::CreateColorCorrectionShader()
 
 void EffectManager::UpdateCommonData()
 {
+	ThreadSide::ExpectRender("Effects11's common data");
 	commonData = {};
 	currentWeatherID = previousWeatherID = 0;
 

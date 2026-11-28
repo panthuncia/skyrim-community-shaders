@@ -1,6 +1,8 @@
 #pragma once
 
+#include <atomic>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -44,7 +46,9 @@ private:
 	std::unordered_map<uint32_t, std::string> weatherIDMap;
 
 	// Location weather: worldSpaceID -> (locationID -> fakeWeatherID)
-	std::unordered_map<uint32_t, std::unordered_map<uint32_t, uint32_t>> locationWeatherMap;
+	// Worldspace -> location -> weather. The editor's reload (render side) replaces it whole while the game thread's capture reads it.
+	using LocationWeatherMap = std::unordered_map<uint32_t, std::unordered_map<uint32_t, uint32_t>>;
+	std::atomic<std::shared_ptr<const LocationWeatherMap>> locationWeatherMap;
 
 	void ParseWeatherIDs(const std::string& weatherIDsStr, std::vector<uint32_t>& weatherIDs);
 	uint32_t ParseHexID(const std::string& hexStr);

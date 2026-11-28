@@ -55,11 +55,12 @@ void Skylighting::ResetSkylighting()
 {
 	zenithValid = false;
 	zenithEyePending = false;
+	// Taken first: a load's end (the game thread's menu event) during this reset queues another.
+	queuedResetSkylighting.store(false);
 
 	// While the probe update runs on the render graph, the next revision gives the volumes new versions and their first run clears them.
 	if (ORGSkylighting::Get().QueueReset(*this)) {
 		probeGridBottomZ = -FLT_MAX;
-		queuedResetSkylighting = false;
 		return;
 	}
 
@@ -69,8 +70,10 @@ void Skylighting::ResetSkylighting()
 	auto* accumFrames = uav(texAccumFramesArray);
 	auto* shadowBitmask = uav(texShadowBitmask);
 	auto* shadowVisibility = uav(texShadowVisibility);
-	if (!probeArray || !accumFrames || !shadowBitmask || !shadowVisibility)
+	if (!probeArray || !accumFrames || !shadowBitmask || !shadowVisibility) {
+		queuedResetSkylighting.store(true);
 		return;
+	}
 
 	// Unit SH (fully unoccluded), matching Skylighting::UNIT_SH; probes the occlusion map does not reach would otherwise keep the previous location's values
 	const float unitSH[4] = { std::sqrt(4.0f * std::numbers::pi_v<float>), 0.0f, 0.0f, 0.0f };
@@ -92,7 +95,6 @@ void Skylighting::ResetSkylighting()
 
 	// Grid bottom is stale until the next in-world buffer update, so don't cull this frame
 	probeGridBottomZ = -FLT_MAX;
-	queuedResetSkylighting = false;
 }
 
 void Skylighting::DrawSettings()
@@ -1045,7 +1047,7 @@ RE::BSEventNotifyControl Skylighting::MenuOpenCloseEventHandler::ProcessEvent(co
 	// When entering a new cell through a loadscreen, update every frame until completion
 	if (a_event->menuName == RE::LoadingMenu::MENU_NAME) {
 		if (!a_event->opening)
-			globals::features::skylighting.queuedResetSkylighting = true;
+			globals::features::skylighting.queuedResetSkylighting.store(true);
 	}
 
 	return RE::BSEventNotifyControl::kContinue;

@@ -29,6 +29,7 @@
 #include "Utils/D3D.h"
 #include "Utils/Game.h"
 #include "Utils/Moon.h"
+#include "Utils/ThreadSide.h"
 
 #include <mutex>
 
@@ -474,10 +475,10 @@ void Effects11::PostPostLoad()
 	Snapshot::RegisterCapture(&Effects11::Capture);
 }
 
-const Effects11::Block& Effects11::FrameBlock()
+const Effects11::Block& Effects11::FrameBlock(std::source_location a_where)
 {
 	static const Block empty{};
-	const Block* block = Snapshot::CurrentBlock<Block>();
+	const Block* block = Snapshot::CurrentBlock<Block>(a_where);
 	return block ? *block : empty;
 }
 
@@ -1049,6 +1050,10 @@ void Effects11::CheckCommonData()
 		enableEffect = false;
 		return;
 	}
+	// The common data is the render side's. Native's game side (the Sky::Update hooks) runs while the render thread renders and reads
+	// what the render side last made: updating it there cleared and refilled it under the render thread's readers (post-race.md).
+	if (ThreadSide::GameSideOfRunningSplit())
+		return;
 
 	static Util::FrameChecker checker;
 	if (checker.IsNewFrame()) {

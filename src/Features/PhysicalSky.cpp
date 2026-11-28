@@ -35,6 +35,7 @@
 #define I18N_KEY_PREFIX "feature.physical_sky."
 #include "Util.h"
 #include "Utils/DebugSection.h"
+#include "Utils/ThreadSide.h"
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	PhysicalSky::WorldspaceInfo,
@@ -1987,6 +1988,7 @@ void PhysicalSky::Capture(Snapshot::Builder& a_builder)
 
 void PhysicalSky::Reset()
 {
+	ThreadSide::ExpectRender("Physical Sky's frame state");
 	UpdateShaders();
 	// The adopted snapshot is Reset's only game input. Lightning and the cloud wind step by its game time once, the first time
 	// Reset sees it: a repeated snapshot holds them, a dropped one does not lose time.
@@ -2031,13 +2033,19 @@ void PhysicalSky::Reset()
 	auto& skySync = globals::features::skySync;
 	// The light colours are published once, at the end, never cleared in between: the game side's Sky::Update reads them while this
 	// runs on the render thread in native, and a cleared value there lit one snapshot with the weather's sunlight (post-sun.md).
+	// The storm replacement the culls read is published at the end the same way.
 	std::optional<std::array<RE::NiColor, 3>> lightColors;
 	struct Publish
 	{
+		PhysicalSky& sky;
 		SkySync& skySync;
 		const std::optional<std::array<RE::NiColor, 3>>& colors;
-		~Publish() { skySync.PublishWorkingLightColors(colors); }
-	} publish{ skySync, lightColors };
+		~Publish()
+		{
+			skySync.PublishWorkingLightColors(colors);
+			sky.skyReplacement.store(sky.cbData.enabled ? sky.cloudStormManager.CurrentReplacement() : nullptr, std::memory_order_release);
+		}
+	} publish{ *this, skySync, lightColors };
 
 	auto& linearLighting = globals::features::linearLighting;
 

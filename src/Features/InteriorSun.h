@@ -43,6 +43,7 @@ public:
 
 	Settings settings;
 
+	// The render side's: set at EarlyPrepass from the snapshot it draws. The shadow cull (game side) tests its own cell.
 	std::atomic<bool> isInteriorWithSun = false;
 
 	/** @brief Hook that intercepts world space queries to enable/disable interior sun based on cell flags. */
@@ -146,6 +147,7 @@ private:
 	float* gInteriorShadowDistance = nullptr;
 	uint32_t* rasterStateCullMode = nullptr;
 
+	// The shadow cull's (game side) cell, rooms and replacement job arrays.
 	RE::TESObjectCELL* currentCell = nullptr;
 	RE::NiPointer<RE::BSPortalGraph> currentPortalGraph = nullptr;
 

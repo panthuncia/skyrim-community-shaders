@@ -87,9 +87,7 @@ void CloudStormManager::CompileShaders(Util::AsyncShaderSet& a_shaders)
 	key.clear();
 	active.clear();
 	wind.clear();
-	references.clear();
-	replacementNodes.clear();
-	replacementTextures.clear();
+	replacement.reset();
 	a_shaders.Add(program, L"Data\\Shaders\\PhysicalSky\\StormNdf.cs.hlsl");
 }
 
@@ -100,9 +98,7 @@ void CloudStormManager::Update(TextureManager& textures, ID3D11ShaderResourceVie
 	if (!enabled || (!graph && !program) || !generatorCb || !sampler || !pattern) {
 		active.clear();
 		wind.clear();
-		references.clear();
-		replacementNodes.clear();
-		replacementTextures.clear();
+		replacement.reset();
 		key.clear();
 		altitude = {};
 		return;
@@ -112,10 +108,9 @@ void CloudStormManager::Update(TextureManager& textures, ID3D11ShaderResourceVie
 		return;
 	active.clear();
 	wind.clear();
-	references.clear();
-	replacementNodes.clear();
-	replacementTextures.clear();
+	replacement.reset();
 	altitude = { FLT_MAX, -FLT_MAX };
+	auto next = std::make_shared<Replacement>();
 	std::vector<std::array<ID3D11ShaderResourceView*, 5>> sources;
 	for (const auto& [id, instance] : instances) {
 		if (!instance.enabled || instance.worldspace.empty() || instance.worldspace != worldspace)
@@ -182,22 +177,24 @@ void CloudStormManager::Update(TextureManager& textures, ID3D11ShaderResourceVie
 			.influence = instance.mode == "Volcanic" ? std::clamp(instance.windInfluence, 0.f, 2.f) : 0.f });
 		for (const auto& node : instance.replacementNodes)
 			if (!node.empty())
-				replacementNodes.emplace_back(node);
+				next->nodes.emplace_back(node);
 		sources.push_back({ corePattern, maps.height, maps.modeling, coreMaps.height, coreMaps.modeling });
 		const auto formID = instance.replacementReference.empty() ? 0 : Util::SpidToFormId(instance.replacementReference);
-		references.push_back(formID ? RE::TESForm::LookupByID<RE::TESObjectREFR>(formID) : nullptr);
+		next->references.push_back(formID ? RE::TESForm::LookupByID<RE::TESObjectREFR>(formID) : nullptr);
 		for (const auto& referenceID : instance.replacementReferences) {
 			const auto form = Util::SpidToFormId(referenceID);
 			if (auto* ref = form ? RE::TESForm::LookupByID<RE::TESObjectREFR>(form) : nullptr)
-				references.push_back(ref);
+				next->references.push_back(ref);
 		}
 		for (const auto& texture : instance.replacementTextures)
 			if (!texture.empty())
-				replacementTextures.push_back(texture);
+				next->textures.push_back(texture);
 		altitude.x = std::min(altitude.x, gpu.altitudeMotion.x);
 		altitude.y = std::max(altitude.y, gpu.altitudeMotion.x + gpu.altitudeMotion.y);
 	}
 	key = nextKey;
+	if (!active.empty())
+		replacement = std::move(next);
 	if (active.empty()) {
 		altitude = {};
 		return;
@@ -439,24 +436,24 @@ void CloudStormManager::CommitMotion()
 		wind[index].history = active[index].parcels;
 }
 
-bool CloudStormManager::Replaces(const RE::BSGeometry* geometry) const
+bool CloudStormManager::Replacement::Replaces(const RE::BSGeometry* geometry) const
 {
-	if (!geometry || active.empty())
+	if (!geometry)
 		return false;
 	for (const RE::NiAVObject* node = geometry; node; node = node->parent) {
-		if (std::ranges::find(replacementNodes, node->name) != replacementNodes.end())
+		if (std::ranges::find(nodes, node->name) != nodes.end())
 			return true;
 		for (const auto* reference : references)
 			if (reference && node == reference->Get3D())
 				return true;
 	}
-	if (!replacementTextures.empty()) {
+	if (!textures.empty()) {
 		auto* property = geometry->GetGeometryRuntimeData().shaderProperty.get();
 		auto* material = property ? property->GetBaseMaterial() : nullptr;
 		if (material && material->GetType() == RE::BSShaderMaterial::Type::kEffect) {
 			const auto* effect = static_cast<const RE::BSEffectShaderMaterial*>(material);
 			const std::string_view actual = effect->sourceTexturePath.c_str();
-			for (const auto& expected : replacementTextures) {
+			for (const auto& expected : textures) {
 				const auto normalize = [](char c) { return c == '/' ? '\\' : static_cast<char>(std::tolower(static_cast<unsigned char>(c))); };
 				if (actual.size() == expected.size() && std::equal(actual.begin(), actual.end(), expected.begin(),
 															[&](char a, char b) { return normalize(a) == normalize(b); }))
@@ -539,7 +536,10 @@ void PhysicalSky::UpdateCloudStorm(const std::string& worldspace)
 
 bool PhysicalSky::IsReplacedSkyGeometry(const RE::BSGeometry* geometry) const
 {
-	return loaded && cbData.enabled && cloudStormManager.Replaces(geometry);
+	if (!loaded)
+		return false;
+	const auto replacement = skyReplacement.load(std::memory_order_acquire);
+	return replacement && replacement->Replaces(geometry);
 }
 
 void PhysicalSky::Hooks::BSCullingProcess_AppendVirtual::thunk(RE::BSCullingProcess* process, RE::BSGeometry& geometry, std::int32_t alphaGroupIndex)

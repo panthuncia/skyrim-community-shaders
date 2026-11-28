@@ -19,7 +19,13 @@ void SunShadowMaskFix::Install()
 
 void SunShadowMaskFix::Update()
 {
-	sunLightMask = 0;
+	// Built here and stored once, so a cull reading it meanwhile sees the last mask or this one, never a cleared one.
+	uint32_t mask = 0;
+	struct Store
+	{
+		uint32_t& mask;
+		~Store() { sunLightMask.store(mask, std::memory_order_relaxed); }
+	} store{ mask };
 
 	const auto* state = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
 	const auto* shadowSceneNode = state->shadowSceneNode[0];
@@ -36,30 +42,31 @@ void SunShadowMaskFix::Update()
 	const uint32_t count = std::min(shadowLights.size(), LightMaskBits);
 	for (uint32_t slot = 0; slot < count; ++slot) {
 		if (shadowLights[slot] == sunLight)
-			sunLightMask |= 1u << slot;
+			mask |= 1u << slot;
 	}
 }
 
-bool SunShadowMaskFix::ShouldSetSunBits(const RE::BSLightingShaderProperty* property, const RE::BSGeometry* geometry, uint32_t renderMode, const RE::BSShaderAccumulator* accumulator)
+uint32_t SunShadowMaskFix::SunBitsToSet(const RE::BSLightingShaderProperty* property, const RE::BSGeometry* geometry, uint32_t renderMode, const RE::BSShaderAccumulator* accumulator)
 {
 	using enum RE::BSShaderProperty::EShaderPropertyFlag;
 
-	if (!sunLightMask || !geometry || renderMode != static_cast<uint32_t>(RE::BSShaderAccumulator::RENDER_MODE::kNormal) || accumulator != *mainAccumulator)
-		return false;
+	const uint32_t sunMask = sunLightMask.load(std::memory_order_relaxed);
+	if (!sunMask || !geometry || renderMode != static_cast<uint32_t>(RE::BSShaderAccumulator::RENDER_MODE::kNormal) || accumulator != *mainAccumulator)
+		return 0;
 
 	const auto* lightData = property->lightData;
 	// LOD and cloud geometry take their light from the sun light, not the sun shadow slots.
-	if (!lightData || (lightData->activeLightMask & sunLightMask) || !property->flags.all(kReceiveShadows) || property->flags.any(kLODLandscape, kLODObjects, kCloudLOD, kHDLODObjects))
-		return false;
+	if (!lightData || (lightData->activeLightMask & sunMask) || !property->flags.all(kReceiveShadows) || property->flags.any(kLODLandscape, kLODObjects, kCloudLOD, kHDLODObjects))
+		return 0;
 
 	const auto& bound = geometry->worldBound;
-	return (bound.center - accumulator->GetRuntimeData()->eyePosition).Length() - bound.radius < *shadowDistance;
+	return (bound.center - accumulator->GetRuntimeData()->eyePosition).Length() - bound.radius < *shadowDistance ? sunMask : 0;
 }
 
 RE::BSShaderProperty::RenderPassArray* SunShadowMaskFix::BSLightingShaderProperty_GetRenderPasses::thunk(RE::BSLightingShaderProperty* property, RE::BSGeometry* geometry, uint32_t renderMode, RE::BSShaderAccumulator* accumulator)
 {
-	if (ShouldSetSunBits(property, geometry, renderMode, accumulator))
+	if (const uint32_t sunMask = SunBitsToSet(property, geometry, renderMode, accumulator))
 		// Atomic so this worker write cannot drop bits the render thread's cascade cull sets concurrently.
-		std::atomic_ref(property->lightData->activeLightMask).fetch_or(sunLightMask);
+		std::atomic_ref(property->lightData->activeLightMask).fetch_or(sunMask);
 	return func(property, geometry, renderMode, accumulator);
 }
