@@ -487,6 +487,7 @@ namespace WeatherExtensions
 		static void thunk(Effects11::DirectionalAmbientColors& DirectionalAmbientColors, RE::NiColor* AmbientSpecularTint, float AmbientSpecularFresnel)
 		{
 			if (globals::features::effects11.loaded) {
+				const Effects11::GameSideFactors factors;
 				globals::features::effects11.CheckCommonData();
 				if (globals::features::effects11.enableEffect) {
 					// The engine passes Sky's own cube by reference, so overriding in place would

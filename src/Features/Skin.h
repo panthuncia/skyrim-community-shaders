@@ -8,13 +8,10 @@
 #include "Skin/Persistence/Characters.h"
 #include "Skin/Runtime/Surfaces.h"
 #include "Skin/Runtime/Textures.h"
+#include "Snapshot/FrameSnapshot.h"
 
 #include <mutex>
-
-namespace Snapshot
-{
-	class Builder;
-}
+#include <vector>
 
 struct Skin : Feature
 {
@@ -54,11 +51,26 @@ struct Skin : Feature
 	void BSLightingShader_SetupGeometry(RE::BSRenderPass* a_pass);
 	void RestoreSampler();
 	/**
-	 * @brief Per-geometry wetness (sweat, water submersion, fade) of the actor that owns a geometry. Public for Drawcall
-	 * Limit Fix, which fills the per-geometry value for the draws it records. Render thread.
-	 * @return (sweat, waterWetness, positionZ, waterDepth); zero for a geometry no actor owns.
+	 * @brief Per-geometry wetness (sweat, water submersion, fade) of the actor that owns a geometry, from the adopted snapshot's
+	 * WetnessBlock (native's game half reads the snapshot it builds). Public for Drawcall Limit Fix, which fills the per-geometry
+	 * value for the draws it records: from its game half in native, at SetupGeometry and the frame start in guest.
+	 * @return (sweat, waterWetness, positionZ, waterDepth); zero for a geometry no captured actor owns.
 	 */
 	float4 GetWetness(RE::BSGeometry* a_geometry);
+
+	/** @brief Every loaded actor's wetness for the update, taken on the game side (CaptureWetness). Sorted by actor. */
+	struct WetnessBlock
+	{
+		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::SkinWetness;
+		struct Entry
+		{
+			const RE::TESObjectREFR* actor = nullptr;  // identity only: the render side never dereferences it
+			float4 wetness{ 0, 0, 0, 0 };
+			bool operator==(const Entry&) const = default;
+		};
+		std::vector<Entry> actors;
+		bool operator==(const WetnessBlock&) const = default;
+	};
 
 	struct Settings
 	{
@@ -167,15 +179,24 @@ private:
 	 * reads properties, so it is game-side work. Native runs it at the snapshot capture, guest at Prepass.
 	 */
 	void RevalidateOwners();
+	/** @brief Drops entries no draw observed for 600 render frames. Game side in native (the capture), Prepass in guest. Locked. */
+	void PruneGeometries();
 	/** @brief Whether a_entry is stale: its actor no longer owns a_geometry, or its property is not compatible. Game-side reads, no lock. */
 	static bool IsStale(RE::BSGeometry* a_geometry, const GeometryEntry& a_entry);
 	static void Capture(Snapshot::Builder& a_builder);
+	/**
+	 * @brief Fills WetnessBlock: reads each loaded actor's stamina, water and position, and steps its fades by the update's game
+	 * time. Game side, under the lock.
+	 */
+	void CaptureWetness(Snapshot::Builder& a_builder);
+	/** @brief An actor's fading wetness. Game side. */
 	struct ActorWetnessCacheEntry
 	{
 		const RE::TESObjectREFR* actor = nullptr;  // identity check only; never dereferenced from the cache
 		float4 wetness{ 0, 0, 0, 0 };
-		uint32_t frameCount = 0;
+		uint32_t capture = 0;  // the wetness capture that last saw the actor
 	};
+	uint32_t wetnessCaptures = 0;
 	struct Editor
 	{
 		struct Surface
@@ -261,7 +282,8 @@ private:
 	} materialInputs;
 	uint64_t materialRevision = 0;
 	bool texturesDirty = false;
-	uint32_t lastPrune = 0;
+	uint32_t lastPrune = 0;         ///< the render frame of the last geometry prune
+	uint32_t lastTexturePrune = 0;  ///< the render frame of the last texture prune
 
 	void Invalidate(bool a_resources = false);
 	std::shared_ptr<TextureEntry> RequestTexture(const std::string& a_path);

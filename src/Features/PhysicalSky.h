@@ -728,9 +728,14 @@ struct PhysicalSky final : public Feature
 	/// Identifies geometry owned by the configured reference while its cloud replacement is ready. Any thread: the culls call it.
 	bool IsReplacedSkyGeometry(const RE::BSGeometry* geometry) const;
 	CloudStormManager cloudStormManager;
-	/// The storm replacement while the sky draws, none otherwise. Reset (render side) publishes it once a frame, whole, for the
-	/// culls' hooks, which run on the game thread in native.
+	/// The storm replacement while the sky draws, none otherwise. Reset (render side) publishes it once a frame, whole, with its
+	/// references as form ids.
+	std::atomic<std::shared_ptr<const CloudStormManager::Replacement>> skyReplacementSpec;
+	/// skyReplacementSpec with its references looked up, for the culls' hooks (on the game thread in native). Published whole.
 	std::atomic<std::shared_ptr<const CloudStormManager::Replacement>> skyReplacement;
+	std::shared_ptr<const CloudStormManager::Replacement> resolvedSpec;  ///< the spec skyReplacement was made from. Game side.
+	/// Looks up the newest spec's references and publishes skyReplacement when the spec changed. Game side, at the capture.
+	void ResolveSkyReplacement();
 	VoxelCloudManager voxelCloudManager;
 	void RenderVolumetricClouds(VolumetricCloudPass a_pass);
 	/// Rebuilds the low-cloud slab preview used by DrawCloudLayerProfile().

@@ -1,4 +1,5 @@
 #include "Effects11.h"
+#include "Snapshot/CoreFrame.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
@@ -1146,8 +1147,44 @@ void Effects11::BlendGradedAmbient(RE::Sky* a_sky, DirectionalAmbientColors& a_g
 	}
 }
 
+const SettingManager::Factors* Effects11::GameFactors()
+{
+	if (!ThreadSide::GameSideOfRunningSplit())
+		return nullptr;
+	const auto& building = Snapshot::Building();
+	if (!building)
+		return nullptr;
+	if (building->id != gameFactorsSnapshot) {
+		gameFactorsSnapshot = building->id;
+		static const Block empty{};
+		const Block* frame = building->Block<Block>();
+		if (!frame)
+			frame = &empty;
+		const auto* core = building->Block<Snapshot::CoreFrame>();
+		// The render side's UpdateCommonData makes the same from the snapshot it renders.
+		EffectManager::CommonVariableData data{};
+		EffectManager::GetSingleton().TimeOfDayInto(*frame, core ? core->noSky : true, data);
+		std::copy(std::begin(data.timeOfDay1), std::end(data.timeOfDay1), gameFactors.timeOfDay1.begin());
+		std::copy(std::begin(data.timeOfDay2), std::end(data.timeOfDay2), gameFactors.timeOfDay2.begin());
+		gameFactors.currentWeatherID = frame->hasSky ? frame->currentWeather : 0;
+		gameFactors.lastWeatherID = frame->hasSky ? frame->previousWeather : 0;
+		gameFactors.weatherBlend = frame->hasSky ? frame->weatherPct : 0.0f;
+	}
+	return &gameFactors;
+}
+
+Effects11::GameSideFactors::GameSideFactors()
+{
+	auto& effects11 = globals::features::effects11;
+	if (!effects11.IsActive())
+		return;
+	if (const auto* factors = effects11.GameFactors())
+		scope.emplace(*factors);
+}
+
 void Effects11::OnSkyUpdateColors(RE::Sky* a_sky)
 {
+	const GameSideFactors factors;
 	CheckCommonData();
 	if (enableEffect)
 		OverrideWeather(a_sky);

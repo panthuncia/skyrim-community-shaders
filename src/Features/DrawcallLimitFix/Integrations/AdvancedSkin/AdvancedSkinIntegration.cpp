@@ -1,4 +1,4 @@
-// Advanced Skin's wetness field: its membership hook and its capture at the frame's start. Render thread. Its material table is in SkinMaterials.cpp.
+// Advanced Skin's wetness field: its membership hook and its capture with the frame values' inputs (native's game half). Its material table is in SkinMaterials.cpp.
 
 #include "Features/DrawcallLimitFix/Integrations/AdvancedSkin/AdvancedSkin.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Zones.h"
@@ -37,9 +37,8 @@ namespace DCLF::Integrations::AdvancedSkin
 
 		void Capture(Api::ShadingFieldCapture& a_capture)
 		{
-			// Skin::GetWetness advances each actor's fade once a frame on its first call, and later calls return the same value.
-			// Calling it here for every actor advances every fade once a frame, whether or not the engine draws it.
-			// Its cache is not thread-safe, so this must run on the render thread at the frame's start.
+			// Skin::GetWetness reads the adopted snapshot's wetness block: the game side took every loaded actor's wetness and
+			// stepped its fades once per update.
 			DCLF_ZONE("CS.DCLF.Capture.Wetness");
 			auto& skin = globals::features::skin;
 			const bool wetness = skin.loaded && skin.settings.EnableSkin;

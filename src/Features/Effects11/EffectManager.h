@@ -8,6 +8,7 @@
 #include "Effects/ENBEffect.h"
 #include "Effects/ENBEffectPostPass.h"
 #include "Effects/ENBLens.h"
+#include "Features/Effects11.h"
 #include "Profiler.h"
 
 enum class TimeOfDay1Index : int
@@ -117,6 +118,11 @@ public:
 	uint32_t frameCount = 0;
 
 	void UpdateCommonData();
+	/**
+	 * @brief The time-of-day factors (timeOfDay1, timeOfDay2, eNightDayFactor, eInteriorFactor) for a snapshot's sky. Any thread:
+	 * native's game side computes its own from the snapshot it last built.
+	 */
+	void TimeOfDayInto(const Effects11::Block& a_frame, bool a_interior, CommonVariableData& a_out) const;
 
 	struct SettingIDs
 	{

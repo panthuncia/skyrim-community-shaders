@@ -7,6 +7,7 @@
 #include "ExponentialHeightFog.h"
 #include "Globals.h"
 #include "I18n/I18n.h"
+#include "Utils/GameThread.h"
 
 #define I18N_KEY_PREFIX "feature.horizon_fix."
 
@@ -218,6 +219,9 @@ void HorizonFix::SyncPlugin()
 		return;
 
 	const bool overriding = userSettings.OverrideHorizonFixSettings;
+	// The plugin rebuilds its band and water skirt in the world: its setters run on the game thread (at once where the game
+	// thread renders, posted from native's render side).
+	const auto post = [](std::function<void()> a_call) { GameThread::Run("Horizon Fix's plugin settings", std::move(a_call)); };
 
 	if (setHorizonBandEnabledFn) {
 		// Hidden while the fog does the band's job or an override turns it off; otherwise the
@@ -225,9 +229,9 @@ void HorizonFix::SyncPlugin()
 		const bool hideBand = IsHeightFogActive() || (overriding && !userSettings.HorizonBlendBand);
 		if (appliedBandHidden != hideBand) {
 			if (hideBand)
-				setHorizonBandEnabledFn(false);
+				post([fn = setHorizonBandEnabledFn] { fn(false); });
 			else
-				resetHorizonBandFn();
+				post([fn = resetHorizonBandFn] { fn(); });
 			appliedBandHidden = hideBand;
 		}
 	}
@@ -240,9 +244,9 @@ void HorizonFix::SyncPlugin()
 			degrees = userSettings.HorizonBlendDegrees == iniBlendDegrees ? iniBlendDegrees : std::clamp(userSettings.HorizonBlendDegrees, 0.0f, kMaxBlendDegrees);
 		if (degrees != appliedBlendDegrees) {
 			if (degrees)
-				setHorizonBlendDegreesFn(*degrees);
+				post([fn = setHorizonBlendDegreesFn, value = *degrees] { fn(value); });
 			else
-				resetHorizonBlendDegreesFn();
+				post([fn = resetHorizonBlendDegreesFn] { fn(); });
 			appliedBlendDegrees = degrees;
 		}
 	}
@@ -256,9 +260,9 @@ void HorizonFix::SyncPlugin()
 			radius = userSettings.WaterSkirtRadius == iniSkirtRadius ? iniSkirtRadius : std::clamp(userSettings.WaterSkirtRadius, kMinSkirtRadius, kMaxSkirtRadius);
 		if (radius != appliedSkirtRadius) {
 			if (radius)
-				setWaterSkirtRadiusFn(static_cast<float>(*radius));
+				post([fn = setWaterSkirtRadiusFn, value = static_cast<float>(*radius)] { fn(value); });
 			else
-				resetWaterSkirtRadiusFn();
+				post([fn = resetWaterSkirtRadiusFn] { fn(); });
 			appliedSkirtRadius = radius;
 		}
 	}
@@ -269,9 +273,9 @@ void HorizonFix::SyncPlugin()
 			quality = std::clamp(userSettings.WaterSkirtRimQuality, 0, kMaxRimQuality);
 		if (quality != appliedRimQuality) {
 			if (quality)
-				setWaterSkirtRimQualityFn(*quality);
+				post([fn = setWaterSkirtRimQualityFn, value = *quality] { fn(value); });
 			else
-				resetWaterSkirtRimQualityFn();
+				post([fn = resetWaterSkirtRimQualityFn] { fn(); });
 			appliedRimQuality = quality;
 		}
 	}

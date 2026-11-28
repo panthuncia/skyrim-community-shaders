@@ -1955,10 +1955,30 @@ bool PhysicalSky::SetLocalCloudState(const LocalNdfState& state)
 	return true;
 }
 
+void PhysicalSky::ResolveSkyReplacement()
+{
+	ThreadSide::ExpectGame("Physical Sky's storm replacement lookup");
+	auto spec = skyReplacementSpec.load(std::memory_order_acquire);
+	if (spec == resolvedSpec)
+		return;
+	resolvedSpec = spec;
+	if (!spec) {
+		skyReplacement.store(nullptr, std::memory_order_release);
+		return;
+	}
+	auto resolved = std::make_shared<CloudStormManager::Replacement>(*spec);
+	for (const auto formID : spec->referenceIds)
+		if (auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(formID))
+			resolved->references.push_back(reference);
+	skyReplacement.store(std::move(resolved), std::memory_order_release);
+}
+
 void PhysicalSky::Capture(Snapshot::Builder& a_builder)
 {
 	if (!globals::features::physicalSky.loaded)
 		return;
+	// The culls after this capture (the shadow casters' in native, DrawFrame's in guest) read the replacement Reset published.
+	globals::features::physicalSky.ResolveSkyReplacement();
 	Block block{};
 	block.worldspace = GetCurrentWorldspaceEditorID();
 	if (const auto* graphicsState = CS_ENGINE_READ(GraphicsState, CapturePoint, globals::game::graphicsState)) {
@@ -2043,7 +2063,7 @@ void PhysicalSky::Reset()
 		~Publish()
 		{
 			skySync.PublishWorkingLightColors(colors);
-			sky.skyReplacement.store(sky.cbData.enabled ? sky.cloudStormManager.CurrentReplacement() : nullptr, std::memory_order_release);
+			sky.skyReplacementSpec.store(sky.cbData.enabled ? sky.cloudStormManager.CurrentReplacement() : nullptr, std::memory_order_release);
 		}
 	} publish{ *this, skySync, lightColors };
 

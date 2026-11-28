@@ -816,139 +816,141 @@ void EffectManager::UpdateCommonData()
 		}
 	}
 
-	// Update time of day
-	{
-		auto& settingManager = SettingManager::GetSingleton();
-
-		// Clamp current time to valid range
-		float currentTime = frame.hasSky ? std::clamp(frame.gameHour, 0.0f, 24.0f) : 12.0f;
-
-		// Load time of day settings using cached IDs
-		const float nightTime = settingManager.GetValue<float>(ids.nightTime);
-		const float sunriseTime = settingManager.GetValue<float>(ids.sunriseTime);
-		const float dawnDuration = settingManager.GetValue<float>(ids.dawnDuration);
-		const float dayTime = settingManager.GetValue<float>(ids.dayTime);
-		const float sunsetTime = settingManager.GetValue<float>(ids.sunsetTime);
-		const float duskDuration = settingManager.GetValue<float>(ids.duskDuration);
-
-		commonData.eInteriorFactor = Util::IsInterior();
-
-		// Initialize and set factors
-		float factors[static_cast<int>(TimeOfDayFactorIndex::Count)] = { 0.0f };
-
-		if (!commonData.eInteriorFactor) {
-			// Calculate transition points
-			const float dawnStart = sunriseTime - dawnDuration;
-			const float dawnMid = sunriseTime - (dawnDuration * 0.5f);
-			const float duskMid = sunsetTime + (duskDuration * 0.5f);
-			const float duskEnd = sunsetTime + duskDuration;
-
-			// Time points array with 24h wraparound
-			const float timePoints[] = {
-				nightTime, dawnStart, dawnMid, sunriseTime, dayTime, sunsetTime, duskMid, duskEnd,
-				nightTime + 24.0f, dawnStart + 24.0f, dawnMid + 24.0f, sunriseTime + 24.0f,
-				dayTime + 24.0f, sunsetTime + 24.0f, duskMid + 24.0f, duskEnd + 24.0f
-			};
-
-			// Find current and next time periods
-			int currentIdx = 0, nextIdx = 0;
-			float currentPeriodTime = 0.0f, nextPeriodTime = 24.0f;
-
-			for (int i = 0; i < 16; i++) {
-				const float t = timePoints[i];
-				if (currentTime >= t && t >= currentPeriodTime) {
-					currentIdx = i;
-					currentPeriodTime = t;
-				}
-				if (t > currentTime && nextPeriodTime >= t) {
-					nextIdx = i;
-					nextPeriodTime = t;
-				}
-			}
-
-			// Map time point indices to time of day factors
-			constexpr int factorMapping[] = {
-				static_cast<int>(TimeOfDayFactorIndex::Night),
-				static_cast<int>(TimeOfDayFactorIndex::Night),
-				static_cast<int>(TimeOfDayFactorIndex::Dawn),
-				static_cast<int>(TimeOfDayFactorIndex::Sunrise),
-				static_cast<int>(TimeOfDayFactorIndex::Day),
-				static_cast<int>(TimeOfDayFactorIndex::Sunset),
-				static_cast<int>(TimeOfDayFactorIndex::Dusk),
-				static_cast<int>(TimeOfDayFactorIndex::Night)
-			};
-			const int currentFactor = factorMapping[currentIdx % 8];
-			const int nextFactor = factorMapping[nextIdx % 8];
-
-			// Calculate blend weight
-			float timeDiff = std::abs(nextPeriodTime - currentPeriodTime);
-			if (timeDiff == 0.0f)
-				timeDiff = 1.0f;
-
-			const float blend = std::abs(currentTime - currentPeriodTime) / timeDiff;
-
-			if (currentFactor == nextFactor) {
-				factors[currentFactor] = 1.0f;
-			} else {
-				factors[currentFactor] = std::clamp(1.0f - blend, 0.0f, 1.0f);
-				factors[nextFactor] = std::clamp(blend, 0.0f, 1.0f);
-			}
-
-			constexpr float dayPowerCurve = 0.6f;
-			float powDay = std::pow(factors[static_cast<int>(TimeOfDayFactorIndex::Day)], dayPowerCurve);
-			powDay = std::clamp(powDay, 0.0f, 1.0f);
-
-			if (powDay > FLT_MIN) {
-				const float complement = 1.0f - powDay;
-
-				if (factors[static_cast<int>(TimeOfDayFactorIndex::Sunrise)] > FLT_MIN) {
-					factors[static_cast<int>(TimeOfDayFactorIndex::Sunrise)] = std::clamp(complement, 0.0f, 1.0f);
-				}
-
-				if (factors[static_cast<int>(TimeOfDayFactorIndex::Sunset)] > FLT_MIN) {
-					factors[static_cast<int>(TimeOfDayFactorIndex::Sunset)] = std::clamp(complement, 0.0f, 1.0f);
-				}
-			}
-
-			factors[static_cast<int>(TimeOfDayFactorIndex::Day)] = powDay;
-
-			// Assign to output arrays
-			commonData.timeOfDay1[static_cast<int>(TimeOfDay1Index::Dawn)] = factors[static_cast<int>(TimeOfDayFactorIndex::Dawn)];
-			commonData.timeOfDay1[static_cast<int>(TimeOfDay1Index::Sunrise)] = factors[static_cast<int>(TimeOfDayFactorIndex::Sunrise)];
-			commonData.timeOfDay1[static_cast<int>(TimeOfDay1Index::Day)] = factors[static_cast<int>(TimeOfDayFactorIndex::Day)];
-			commonData.timeOfDay1[static_cast<int>(TimeOfDay1Index::Sunset)] = factors[static_cast<int>(TimeOfDayFactorIndex::Sunset)];
-			commonData.timeOfDay2[static_cast<int>(TimeOfDay2Index::Dusk)] = factors[static_cast<int>(TimeOfDayFactorIndex::Dusk)];
-			commonData.timeOfDay2[static_cast<int>(TimeOfDay2Index::Night)] = factors[static_cast<int>(TimeOfDayFactorIndex::Night)];
-		}
-
-		// Calculate distance to night time (handling 24h wraparound)
-		float distToNight = std::abs(currentTime - nightTime);
-		if (distToNight > 12.0f) {
-			distToNight = 24.0f - distToNight;
-		}
-
-		// Calculate distance to day time (handling 24h wraparound)
-		float distToDay = std::abs(currentTime - dayTime);
-		if (distToDay > 12.0f) {
-			distToDay = 24.0f - distToDay;
-		}
-
-		// Night/day factor: 0.0 = pure night, 1.0 = pure day
-		// Based on relative proximity to day vs night times
-		if (distToNight + distToDay > 0.0f) {
-			commonData.eNightDayFactor = distToNight / (distToNight + distToDay);
-		} else {
-			commonData.eNightDayFactor = 0.5f;  // Fallback if both distances are 0
-		}
-
-		commonData.timeOfDay2[static_cast<int>(TimeOfDay2Index::InteriorDay)] = commonData.eInteriorFactor * commonData.eNightDayFactor;
-		commonData.timeOfDay2[static_cast<int>(TimeOfDay2Index::InteriorNight)] = commonData.eInteriorFactor * (1.0f - commonData.eNightDayFactor);
-	}
+	TimeOfDayInto(frame, Util::IsInterior(), commonData);
 
 	commonData.fieldOfView = frame.worldFOV;
 
 	UpdateCursorData();
 	UpdateLightParameters();
+}
+
+void EffectManager::TimeOfDayInto(const Effects11::Block& a_frame, bool a_interior, CommonVariableData& a_out) const
+{
+	auto& settingManager = SettingManager::GetSingleton();
+
+	// Clamp current time to valid range
+	float currentTime = a_frame.hasSky ? std::clamp(a_frame.gameHour, 0.0f, 24.0f) : 12.0f;
+
+	// Load time of day settings using cached IDs
+	const float nightTime = settingManager.GetValue<float>(ids.nightTime);
+	const float sunriseTime = settingManager.GetValue<float>(ids.sunriseTime);
+	const float dawnDuration = settingManager.GetValue<float>(ids.dawnDuration);
+	const float dayTime = settingManager.GetValue<float>(ids.dayTime);
+	const float sunsetTime = settingManager.GetValue<float>(ids.sunsetTime);
+	const float duskDuration = settingManager.GetValue<float>(ids.duskDuration);
+
+	a_out.eInteriorFactor = a_interior;
+
+	// Initialize and set factors
+	float factors[static_cast<int>(TimeOfDayFactorIndex::Count)] = { 0.0f };
+
+	if (!a_out.eInteriorFactor) {
+		// Calculate transition points
+		const float dawnStart = sunriseTime - dawnDuration;
+		const float dawnMid = sunriseTime - (dawnDuration * 0.5f);
+		const float duskMid = sunsetTime + (duskDuration * 0.5f);
+		const float duskEnd = sunsetTime + duskDuration;
+
+		// Time points array with 24h wraparound
+		const float timePoints[] = {
+			nightTime, dawnStart, dawnMid, sunriseTime, dayTime, sunsetTime, duskMid, duskEnd,
+			nightTime + 24.0f, dawnStart + 24.0f, dawnMid + 24.0f, sunriseTime + 24.0f,
+			dayTime + 24.0f, sunsetTime + 24.0f, duskMid + 24.0f, duskEnd + 24.0f
+		};
+
+		// Find current and next time periods
+		int currentIdx = 0, nextIdx = 0;
+		float currentPeriodTime = 0.0f, nextPeriodTime = 24.0f;
+
+		for (int i = 0; i < 16; i++) {
+			const float t = timePoints[i];
+			if (currentTime >= t && t >= currentPeriodTime) {
+				currentIdx = i;
+				currentPeriodTime = t;
+			}
+			if (t > currentTime && nextPeriodTime >= t) {
+				nextIdx = i;
+				nextPeriodTime = t;
+			}
+		}
+
+		// Map time point indices to time of day factors
+		constexpr int factorMapping[] = {
+			static_cast<int>(TimeOfDayFactorIndex::Night),
+			static_cast<int>(TimeOfDayFactorIndex::Night),
+			static_cast<int>(TimeOfDayFactorIndex::Dawn),
+			static_cast<int>(TimeOfDayFactorIndex::Sunrise),
+			static_cast<int>(TimeOfDayFactorIndex::Day),
+			static_cast<int>(TimeOfDayFactorIndex::Sunset),
+			static_cast<int>(TimeOfDayFactorIndex::Dusk),
+			static_cast<int>(TimeOfDayFactorIndex::Night)
+		};
+		const int currentFactor = factorMapping[currentIdx % 8];
+		const int nextFactor = factorMapping[nextIdx % 8];
+
+		// Calculate blend weight
+		float timeDiff = std::abs(nextPeriodTime - currentPeriodTime);
+		if (timeDiff == 0.0f)
+			timeDiff = 1.0f;
+
+		const float blend = std::abs(currentTime - currentPeriodTime) / timeDiff;
+
+		if (currentFactor == nextFactor) {
+			factors[currentFactor] = 1.0f;
+		} else {
+			factors[currentFactor] = std::clamp(1.0f - blend, 0.0f, 1.0f);
+			factors[nextFactor] = std::clamp(blend, 0.0f, 1.0f);
+		}
+
+		constexpr float dayPowerCurve = 0.6f;
+		float powDay = std::pow(factors[static_cast<int>(TimeOfDayFactorIndex::Day)], dayPowerCurve);
+		powDay = std::clamp(powDay, 0.0f, 1.0f);
+
+		if (powDay > FLT_MIN) {
+			const float complement = 1.0f - powDay;
+
+			if (factors[static_cast<int>(TimeOfDayFactorIndex::Sunrise)] > FLT_MIN) {
+				factors[static_cast<int>(TimeOfDayFactorIndex::Sunrise)] = std::clamp(complement, 0.0f, 1.0f);
+			}
+
+			if (factors[static_cast<int>(TimeOfDayFactorIndex::Sunset)] > FLT_MIN) {
+				factors[static_cast<int>(TimeOfDayFactorIndex::Sunset)] = std::clamp(complement, 0.0f, 1.0f);
+			}
+		}
+
+		factors[static_cast<int>(TimeOfDayFactorIndex::Day)] = powDay;
+
+		// Assign to output arrays
+		a_out.timeOfDay1[static_cast<int>(TimeOfDay1Index::Dawn)] = factors[static_cast<int>(TimeOfDayFactorIndex::Dawn)];
+		a_out.timeOfDay1[static_cast<int>(TimeOfDay1Index::Sunrise)] = factors[static_cast<int>(TimeOfDayFactorIndex::Sunrise)];
+		a_out.timeOfDay1[static_cast<int>(TimeOfDay1Index::Day)] = factors[static_cast<int>(TimeOfDayFactorIndex::Day)];
+		a_out.timeOfDay1[static_cast<int>(TimeOfDay1Index::Sunset)] = factors[static_cast<int>(TimeOfDayFactorIndex::Sunset)];
+		a_out.timeOfDay2[static_cast<int>(TimeOfDay2Index::Dusk)] = factors[static_cast<int>(TimeOfDayFactorIndex::Dusk)];
+		a_out.timeOfDay2[static_cast<int>(TimeOfDay2Index::Night)] = factors[static_cast<int>(TimeOfDayFactorIndex::Night)];
+	}
+
+	// Calculate distance to night time (handling 24h wraparound)
+	float distToNight = std::abs(currentTime - nightTime);
+	if (distToNight > 12.0f) {
+		distToNight = 24.0f - distToNight;
+	}
+
+	// Calculate distance to day time (handling 24h wraparound)
+	float distToDay = std::abs(currentTime - dayTime);
+	if (distToDay > 12.0f) {
+		distToDay = 24.0f - distToDay;
+	}
+
+	// Night/day factor: 0.0 = pure night, 1.0 = pure day
+	// Based on relative proximity to day vs night times
+	if (distToNight + distToDay > 0.0f) {
+		a_out.eNightDayFactor = distToNight / (distToNight + distToDay);
+	} else {
+		a_out.eNightDayFactor = 0.5f;  // Fallback if both distances are 0
+	}
+
+	a_out.timeOfDay2[static_cast<int>(TimeOfDay2Index::InteriorDay)] = a_out.eInteriorFactor * a_out.eNightDayFactor;
+	a_out.timeOfDay2[static_cast<int>(TimeOfDay2Index::InteriorNight)] = a_out.eInteriorFactor * (1.0f - a_out.eNightDayFactor);
 }
 
 void EffectManager::UpdateCursorData()

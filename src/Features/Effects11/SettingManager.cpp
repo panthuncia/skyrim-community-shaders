@@ -384,7 +384,8 @@ T SettingManager::GetValueInternal(uint32_t id, bool rawValue, float weatherBlen
 
 	if (setting.hasWeatherSupport && IsWeatherSystemEnabledInternal()) {
 		const auto& categorySettings = categories.at(setting.category);
-		bool isInterior = (timeOfDay2[2] + timeOfDay2[3]) > 0.5f;
+		const float* tod2 = threadFactors ? threadFactors->timeOfDay2.data() : timeOfDay2;
+		bool isInterior = (tod2[2] + tod2[3]) > 0.5f;
 		bool shouldIgnoreWeather = isInterior ?
 		                               categorySettings.ignoreWeatherSystemInterior :
 		                               categorySettings.ignoreWeatherSystem;
@@ -393,14 +394,17 @@ T SettingManager::GetValueInternal(uint32_t id, bool rawValue, float weatherBlen
 			return safeGet(setting.currentValue);
 		}
 
-		auto currentIt = weatherData.find(currentWeatherID);
-		auto lastIt = weatherData.find(lastWeatherID);
+		const uint32_t current = threadFactors ? threadFactors->currentWeatherID : currentWeatherID;
+		const uint32_t last = threadFactors ? threadFactors->lastWeatherID : lastWeatherID;
+		auto currentIt = weatherData.find(current);
+		auto lastIt = weatherData.find(last);
 
 		if (currentIt != weatherData.end() || lastIt != weatherData.end()) {
-			SettingValue currentValue = ResolveWeatherValue(currentWeatherID, id);
-			SettingValue lastValue = ResolveWeatherValue(lastWeatherID, id);
+			SettingValue currentValue = ResolveWeatherValue(current, id);
+			SettingValue lastValue = ResolveWeatherValue(last, id);
 
-			const float liveBlend = threadWeatherBlend >= 0.0f ? threadWeatherBlend : weatherBlendFactor;
+			const float sharedBlend = threadFactors ? threadFactors->weatherBlend : weatherBlendFactor;
+			const float liveBlend = threadWeatherBlend >= 0.0f ? threadWeatherBlend : sharedBlend;
 			const float blend = weatherBlendOverride >= 0.0f ? weatherBlendOverride : liveBlend;
 			if (rawValue) {
 				return safeGet(blend > 0.5f ? currentValue : lastValue);
@@ -994,21 +998,25 @@ SettingValue SettingManager::InterpolateValues(const SettingValue& a, const Sett
 
 float SettingManager::ComputeTimeOfDayInterpolation(const TimeOfDayValue& value) const
 {
-	return timeOfDay1[0] * value.values[TimeOfDayValue::Dawn] +
-	       timeOfDay1[1] * value.values[TimeOfDayValue::Sunrise] +
-	       timeOfDay1[2] * value.values[TimeOfDayValue::Day] +
-	       timeOfDay1[3] * value.values[TimeOfDayValue::Sunset] +
-	       timeOfDay2[0] * value.values[TimeOfDayValue::Dusk] +
-	       timeOfDay2[1] * value.values[TimeOfDayValue::Night] +
-	       timeOfDay2[2] * value.values[TimeOfDayValue::InteriorDay] +
-	       timeOfDay2[3] * value.values[TimeOfDayValue::InteriorNight];
+	const float* tod1 = threadFactors ? threadFactors->timeOfDay1.data() : timeOfDay1;
+	const float* tod2 = threadFactors ? threadFactors->timeOfDay2.data() : timeOfDay2;
+	return tod1[0] * value.values[TimeOfDayValue::Dawn] +
+	       tod1[1] * value.values[TimeOfDayValue::Sunrise] +
+	       tod1[2] * value.values[TimeOfDayValue::Day] +
+	       tod1[3] * value.values[TimeOfDayValue::Sunset] +
+	       tod2[0] * value.values[TimeOfDayValue::Dusk] +
+	       tod2[1] * value.values[TimeOfDayValue::Night] +
+	       tod2[2] * value.values[TimeOfDayValue::InteriorDay] +
+	       tod2[3] * value.values[TimeOfDayValue::InteriorNight];
 }
 
 float3 SettingManager::ComputeColorTimeOfDayInterpolation(const ColorTimeOfDayValue& value, bool hdrWeighting) const
 {
 	static const float3 rec709Luminance{ 0.2126f, 0.7152f, 0.0722f };
-	const float periodWeights[ColorTimeOfDayValue::Total] = { timeOfDay1[0], timeOfDay1[1], timeOfDay1[2], timeOfDay1[3],
-		timeOfDay2[0], timeOfDay2[1], timeOfDay2[2], timeOfDay2[3] };
+	const float* tod1 = threadFactors ? threadFactors->timeOfDay1.data() : timeOfDay1;
+	const float* tod2 = threadFactors ? threadFactors->timeOfDay2.data() : timeOfDay2;
+	const float periodWeights[ColorTimeOfDayValue::Total] = { tod1[0], tod1[1], tod1[2], tod1[3],
+		tod2[0], tod2[1], tod2[2], tod2[3] };
 
 	float3 blended{};
 	float weightSum = 0.0f;

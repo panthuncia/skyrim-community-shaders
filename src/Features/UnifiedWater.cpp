@@ -855,7 +855,9 @@ void UnifiedWater::BSWaterShader_SetupGeometry::thunk(RE::BSShader* waterShader,
 {
 	auto& singleton = globals::features::unifiedWater;
 
-	if (FrameExteriorActive() && singleton.flowmap && pass && pass->geometry) {
+	// Native never draws through the engine's water shader: DCLF's water port computes these values from GetFlowRewrite, and the
+	// game side's capture reads the globals this writes. Native leaves them alone.
+	if (!RenderGraph::Engine::Native::Requested() && FrameExteriorActive() && singleton.flowmap && pass && pass->geometry) {
 		// ObjectUV.xyz below, xy contains width and height, z contains mesh scale
 		// Previously flowmap size was in x, yz contained flowmap offset for water displacement mesh
 		*singleton.gFlowMapSize = singleton.flowmap->GetWidth();                                            // ObjectUV.x

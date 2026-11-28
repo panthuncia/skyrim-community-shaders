@@ -97,7 +97,10 @@ struct LandscapeSeamsFix : EngineFix
 		std::array<std::array<uint8_t, GridVertices>, MaxLayers> weights{};
 	};
 
-	/** @brief Releases land geometry the engine has dropped. Runs every frame, also outside the world or with the shader cache off. */
+	/**
+	 * @brief Releases land geometry the engine has dropped. Game side, once per update (State::WriteCsEngineState: guest at each
+	 * frame's end, native after the capture), also outside the world or with the shader cache off.
+	 */
 	void Reset();
 	/** @brief True when this land quad geometry has blend resources and should draw with the seams permutation. */
 	bool IsBlended(RE::BSGeometry* a_geometry);

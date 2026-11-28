@@ -2,6 +2,7 @@
 
 #include "Buffer.h"
 #include "Effects11/SceneHandoff.h"
+#include "Effects11/SettingManager.h"
 #include "Snapshot/FrameSnapshot.h"
 #include "Utils/Setting.h"
 
@@ -360,6 +361,22 @@ public:
 	void OnSkyUpdateColors(RE::Sky* a_sky);
 	void OverrideWeather(RE::Sky* a_sky);
 	void CheckCommonData();
+
+	/**
+	 * @brief For its lifetime, Effects11's settings read on native's game side (the Sky::Update hooks, while the render thread
+	 * renders) blend by the time of day and weather of the snapshot the game side last built, as guest's game side does. The
+	 * render side keeps the factors of the snapshot it renders. Does nothing anywhere else.
+	 */
+	class GameSideFactors
+	{
+	public:
+		GameSideFactors();
+		GameSideFactors(const GameSideFactors&) = delete;
+		GameSideFactors& operator=(const GameSideFactors&) = delete;
+
+	private:
+		std::optional<SettingManager::ScopedFactors> scope;
+	};
 	void OverridePointLightColor(float3& a_color);
 
 	struct DirectionalAmbientColors
@@ -417,6 +434,12 @@ private:
 
 	uint tonemapReplacedFrame = UINT32_MAX;  ///< frameCount when the effect chain last wrote the tonemap output
 	std::array<bool, static_cast<size_t>(E11Handoff::Feature::Count)> handedOff{};
+
+	/** @brief The game side's factors (GameSideFactors), for Snapshot::Building()'s id. Game side. */
+	std::uint64_t gameFactorsSnapshot = 0;
+	SettingManager::Factors gameFactors;
+	/** @brief gameFactors for the newest built snapshot, or null off native's game side. */
+	const SettingManager::Factors* GameFactors();
 
 	/** @brief Point light settings, resolved once per frame in CheckCommonData since OverridePointLightColor runs per light. */
 	struct PointLightingParams
