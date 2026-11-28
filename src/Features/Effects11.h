@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <source_location>
 #include <winrt/base.h>
 
 // C4324: the aligned PerFrame cache member pads the struct
@@ -316,7 +317,7 @@ public:
 	static void Capture(Snapshot::Builder& a_builder);
 
 	/** @brief The adopted snapshot's block, or a default one (no sky) before the first. */
-	static const Block& FrameBlock();
+	static const Block& FrameBlock(std::source_location a_where = std::source_location::current());
 	virtual void SetupResources() override;
 	virtual void PostSetupResources() override;
 	virtual void Reset() override;
