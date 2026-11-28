@@ -155,8 +155,8 @@ Render thread (`RenderThread::RenderHalf`), in a loop:
 6. Renderer::End through CS's Present hook (`RenderFrameEnd`): DCLF's BeforePresent, present, seal, `State::Reset`, the harness's
    render side. Then dynamic resolution's scale for the next frame.
 
-`Renderer::Lock` is taken only for renders that run engine code: a window change in Begin's body, volumetric lighting under the
-console's TVL flags, an inline interface (decision 246). In steady play the render thread never takes it.
+`Renderer::Lock` is taken only for renders that run engine code: volumetric lighting under the console's TVL flags and an
+inline interface (decisions 246, 271). In steady play the render thread never takes it.
 
 ## 4. The rules that keep it correct
 
@@ -320,7 +320,7 @@ Design decisions recorded for later (post-perf section 7):
 
 | Id | Decision | Status |
 |---|---|---|
-| D-1 | Port Renderer::Begin's and End's bodies so the render side never takes the engine lock. | Mostly done (snap7-lock, decision 246): steady play is lock-free. Left: resizes and full-screen changes (engine Begin body, holds up to 13 ms), TVL volumetric lighting and the inline interface. |
+| D-1 | Port Renderer::Begin's and End's bodies so the render side never takes the engine lock. | Mostly done (decisions 246, 271): steady play and resizes are lock-free. Left: TVL volumetric lighting and the inline interface. |
 | D-2 | Repeats never idle the render thread; consider a display-rate cap when no frame generation needs the extra renders. | Open. Repeats cost the game about a fifth of its CPU when the machine is saturated (decision 241). Keep the never-wait rule. |
 | D-3 | DCLF's animated fade batch was shared; the game thread waited in `WaitAnimatedDrain`. | Done (decision 237): a ticket part with a fold. |
 | D-4 | Render non-world frame kinds (menus over the world, map, loading screen) on the render thread. | Open. Needs the inline interface (`interfaceInline`) ported first. Parks were 0 in steady-play windows. |
@@ -339,9 +339,9 @@ Status as of 2026-11-28. Names in brackets are the lead notes with the detail.
    complete. No CS-side ordering cause found: teardowns only free their own lists under their pools' claims. Both samples began
    in the first frame after a render ownership change. On the next hang, read the hang report's long-reset line (names the
    list and its last submission), then send the NVIDIA draft in rel-hang section 4.
-3. **Resize on the render thread** (package R, TH-j): the resize still runs in the engine's Begin body under the lock. BasicRHI
-   clips render areas to their attachments; the passes should draw at their targets' size instead (decision 239). Mouse mapping in
-   menus after a resize is unchecked (decision 238).
+3. **Resize follow-ups** (decision 271, [plans/rel-resize.md](plans/rel-resize.md)): a resize that needs a target the startup
+   set did not make is fatal (1080p to 4K adds a luminance step); native's post chain output is sized to the old build and still
+   relies on BasicRHI's clip. A menu open across a resize keeps its old layout until reopened.
 4. **Render-side reads left after rel-writes** (decision 269): Skin's `Observe` walks a geometry's parents on the render side,
    Horizon Fix reads `farWaterDistanceFn` per frame, and debug panels (TerrainShadows, WetnessEffects, CS Editor's first data
    load) read live engine state in ImGui. The Effects11 races other than the grading lag are reviewed in code only (no ENB

@@ -1649,3 +1649,18 @@ pushes until the user is back.
      always on). `StageEpochGraph`, `AttachEpochGraph` and `AttachStagedEpochGraphs` throw inside a hold, and the in-place swap
      branches are gone (RH-b; decision 265's open item), with a unit test. 34 clean menu-scenes/land-cocs-class runs across
      post-hang, post-hang2 and rel-hang. Next hang: read the long-reset line, then send the NVIDIA draft (rel-hang section 4).
+
+## 2026-11-28: native resizes run no engine code and take no lock (rel-resize; director accepted)
+
+271. **A native window resize is CS's port, not the engine's Begin body** (`rel-resize.md`; D-1, TH-j). The WindowProc hook
+     notes the client size on the game thread (`RenderThread::NoteWindowResize`), writes the render target manager's entry 0
+     for the camera aspect and puts the size in the snapshot; a minimized window is not a resize (RZ-d). The render side's
+     resize event resizes the swapchain and CS's targets from `SizesFor`, a port of `BSShaderRenderTargets::Create` (RZ-a),
+     rebuilds kSAO_CAMERAZ and its mips, and writes the manager's property tables (RZ-b). Engine screen size and the frame
+     buffer viewport reach the game thread at the revision's adoption (RZ-e). `BeginChanges` and the "window" lock reason are
+     gone: window-resize-stress went from 8-12 locked renders (up to 99 ms) to 0 on Vulkan and D3D12. Every native launch
+     compares the port's sizes with the engine's at the startup size and six probes, fatal on a difference. Menus follow the
+     new size: cursor bounds, position and speed are updated in the same game-thread task (RZ-c; decision 238 was a real bug;
+     new cs-test step `cursor`). `cs.upscaling.copy-to-main` draws its whole target; the post chain's output and guest's
+     latched passes still rely on BasicRHI's clip (rel-resize2 follows up, with targets the startup set did not make).
+     Merge check 5/5.
