@@ -1574,3 +1574,18 @@ pushes until the user is back.
      and the hang report lists each queue's pending submissions with "NO SIGNAL SUBMITTED" waits (PH-b/c: log only, always
      on). None fired in 16 runs. Also seen: an intermittent invalid-write device loss at menu-loading's held frame copying
      `kPLAYER_FACEGEN_TINT` to a native texture (post-tint). Merge check 8/8.
+
+## 2026-11-28: GraphHost attaches rebuilt epochs at the hold's end (post-epoch; director accepted)
+
+265. **The "uncovered epoch" tap error after a staged DCLF attach came from ORG's GraphHost** (`post-epoch.md`; ORG branch
+     post/epoch). `ReplaceAsyncInstances` held the host's thread with a Detach, swapped in the staged graph, released the
+     hold and only then posted an Attach with the new generation; a recording request the host took from its queue in that
+     gap saw its epoch paused with no staged graph and was dropped, even for the build that had just attached. DCLF keeps a
+     drop until its inputs change (`KeepUntilNewKey`), and staging then attaching one build leaves the generation sum alike,
+     so those epochs sealed with "recording none". The owner now writes the rebuilt instances and generations into
+     `Async::attachAtRelease` while the host's thread holds; the host applies them in the Detach handler right after the
+     release, before reading anything else; the Attach message kind is gone. Reproduced with host-slowing hooks (old code:
+     the exact fatal; fix: 102 detaches, no drop). Open: an attach made inside another hold swaps the graph without detaching
+     the epoch. Merge check 9/10: land-cocs hung with the decision-264 signature (a CS worker spinning in the NVIDIA driver's
+     `vkResetCommandBuffer` while every queue's progress is complete; none of post-hang's pending-reset or timeline lines
+     fired, so ORG did not reset a pending list: post-hang2).
