@@ -2,6 +2,7 @@
 // and uploads the depth commit's scene streams.
 #include "Features/DrawcallLimitFix/Core/Render/Internal.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Zones.h"
+#include "Features/DrawcallLimitFix/Core/Render/Direct/Cull.h"
 #include "Features/DrawcallLimitFix/Core/Render/Direct/Direct.h"
 #include "Features/DrawcallLimitFix/Core/Render/Direct/Sites.h"
 #include "Features/DrawcallLimitFix/Core/Render/Epochs/GraphConditions.h"
@@ -362,6 +363,9 @@ namespace DCLF
 			a_latch.viewBits = depthOnly ? kDepthViewBits : kColourViewBits;
 			// The depth segment publishes and the colour segment reads within one frame.
 			a_latch.visibilityStamp = frameNumber & 0x0FFFFFFFu;  // 28 bits: BuildDrawsCS keeps flags below it
+			// Depth phase 1 stamps the main camera, and "in view last frame" is the last render that stamped.
+			if (depthOnly)
+				a_latch.previousVisibilityStamp = Direct::MainStampBefore(frameNumber);
 			if (resources->hzb && shape.width && shape.height) {
 				// Mip 0 covers twice its size in source pixels. Image UVs scale by the rendered share to reach the HZB.
 				const auto scale = [](std::uint32_t a_rendered, std::uint32_t a_covered) {

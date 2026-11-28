@@ -187,6 +187,8 @@ static uint CullFlags;
 // A word without the current stamp counts as visible to the colour segment. A needless draw fails its EQUAL test, while a stale
 // "hidden" would drop an object that has depth and nothing else to shade it.
 static uint VisibilityStamp;
+// Depth segment: the stamp of the last render that stamped before this one, as "in view last frame". 0xFFFFFFFF matches none.
+static uint PreviousVisibilityStamp;
 // The HZB covers a larger power-of-two area, so this is the image-to-HZB UV ratio, 16-bit fixed point.
 // Without it the test samples the far-plane padding and the HZB looks empty.
 static uint HzbUvScalePacked;
@@ -273,6 +275,7 @@ void LoadViewLatch()
 	DrawCount = head.x;
 	CullFlags = (head.y & ~0xF0u) | (PhaseBits & 0xF0u);
 	VisibilityStamp = head.z;
+	PreviousVisibilityStamp = latch.Load(LatchOffset + 400);
 	HzbUvScalePacked = head.w;
 	CullPlaneMask = latch.Load(LatchOffset + 28);
 	[unroll] for (uint p = 0; p < 6; ++p)
@@ -985,10 +988,11 @@ bool StampFrustum(ByteAddressBuffer a_inputs, uint a_inputOffset, uint a_flags, 
 		}
 	}
 	// OnVisible snaps the fade of a root not in view last frame to 0 past its fade-out distance, so the draw is dropped.
+	// Last frame is the last render that stamped, not stamp - 1: repeat renders and the game half share the step counter.
 	const float4 fade = float4(ObjectRow(a_objectIndex, kObjectFadeNodeRow).xyz, asfloat(a_inputs.Load(a_inputOffset + 60)));
 	if (!serviced && (a_flags & kObjectFadeTest) != 0 && fade.w != 0.0 && FadeEye.w != 0.0) {
 		const uint previous = frustumStamps.Load(a_objectIndex * 4);
-		const bool wasInView = (previous & kFrustumStampMask) == ((VisibilityStamp - 1) & kFrustumStampMask);
+		const bool wasInView = (previous & kFrustumStampMask) == PreviousVisibilityStamp;
 		const bool wasHidden = wasInView && (previous & kFrustumFadeHidden) != 0;
 		// FUN_14147b110 scales the distance by the camera's LOD factor for a positive fade distance, or by a constant for a negative one.
 		const float distance = length(fade.xyz - FadeEye.xyz) * (fade.w > 0.0 ? FadeEye.w : 1.0);

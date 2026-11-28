@@ -53,6 +53,7 @@ namespace DCLF::Features::Fades
 		{
 			std::shared_ptr<const Direct::ViewBatchSet> set;
 			std::uint32_t sceneFrame = 0;
+			std::uint32_t previousStamp = Direct::kNoPreviousStamp;
 			bool visibilityReset = false;
 			std::uint64_t publication = 0;
 			std::shared_ptr<const void> retirement;
@@ -224,6 +225,9 @@ namespace DCLF::Features::Fades
 			input->observer = arm.observer;
 			input->set = std::move(arm.set);
 			input->sceneFrame = arm.sceneFrame;
+			// An observer's culls stamp nothing; the GPU's depth commit stamps its frame.
+			if (!arm.observer)
+				input->previousStamp = Direct::MainStampBefore(arm.sceneFrame);
 			input->visibilityReset = arm.visibilityReset;
 			input->candidates = view.GetSunCandidates();
 			input->publication = view.InstalledSequence();
@@ -452,6 +456,7 @@ namespace DCLF::Features::Fades
 			auto& s = *a_storage;
 			frame->sceneFrame = a_input.sceneFrame;
 			frame->stamp = a_input.sceneFrame & 0x0FFFFFFFu;
+			frame->previousStamp = a_input.previousStamp;
 			frame->frameValuesSeq = a_seq;
 			frame->set = a_input.set;
 			frame->sunEntry = s.sunEntry;
