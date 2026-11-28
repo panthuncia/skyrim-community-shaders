@@ -1508,3 +1508,14 @@ pushes until the user is back.
      cs-test takes `[expect.flicker.bursts.<name>]` limits: cadence-drop-cells' load-riverwood gets 35 for real camera
      settling (the missing mist it guards scored 57-79; PS-b); menu-scenes stops the guard fight and waits out the swing.
      The second CS-state race in a day: post-race sweeps the features for more. Merge check 8/8.
+
+## 2026-11-28: "last frame" is the last render that stamped; GPU portal programs from the frame walk (post-stamp; director accepted)
+
+259. **"In view last frame" for the main-camera fade test is the last render whose main camera stamped** (`post-stamp.md`).
+     Both culls took it as stamp - 1, but render steps share the game half's counter, so in 19% of renders the previous
+     render was not stamp - 1 and every far fade-tested lane without a serviced root verdict was hidden (staying hidden via
+     `wasHidden` until back within fade distance). `Direct::MainStampBefore(stamp)` tracks it on the render owner; the CPU
+     cull carries it in `CullFrame::previousStamp`, the GPU path in `BuildDrawsLatch::previousVisibilityStamp` (latch 400 ->
+     416 bytes); a render that drew no DCLF work keeps the history of the one before. The GPU portal programs publication
+     reads `PortalViews::FramePrograms()` like the CPU path; `PortalViews::Encoded()` and `CasterBoards::portals` are gone.
+     Merge check 10/10 (D3D12 quick on a rerun after a harness slot-lock error).
