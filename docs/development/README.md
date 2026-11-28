@@ -17,6 +17,7 @@
 - **[ORG extension API notes](./org-extension-api-notes.md)** - What external mods will need from an ORG extension API, collected while porting
 - **[Skyrim engine notes](./skyrim-engine-notes.md)** - What the decompiled game binary does, where features depend on it
 - **[Engine ports](./engine/)** - The engine subsystems the render graph took over (Scaleform, ImageSpace, menus, sky, water, Bink, loading screen, shadow mask, the guest context, buffers and textures): the RE behind each and how the code drives it
+- **[Render thread handoff](./render-thread-handoff.md)** - Start here for native mode's render thread: frame snapshots, the game and render halves, where each part lives, the rules that keep it correct, how to test it, and what is open
 - **[Render thread roadmap](./plans/render-thread-snapshots.md)** - The plan for native rendering on its own thread from published frame snapshots, with the decisions taken
 - **[Testing](./testing.md)** - How CS is tested: cs-test, the lab slots, configs and what a run checks
 - **[DCLF hot reload](./dclf-hot-reload.md)** - How a shader edit reaches the render graph's live pipelines without a restart

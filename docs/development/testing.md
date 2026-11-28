@@ -35,6 +35,7 @@ save = "autoload"             # "autoload" (the save the autoload mod picks) or 
 autoload_mod = "Start On Save"   # the MO2 mod that loads a save at the main menu; turned off when save names one
 cell = ""                     # if set, a coc to this cell once the save is loaded
 mods_off = ["Skyrim Engine Telemetry"]
+uncapped = false              # true: SSE Display Tweaks' frame limit off for the run, which then runs exclusive (timing runs)
 
 [features]                    # short names; false disables the feature at boot, true loads it even when the saved settings disable it
 Upscaling = false
@@ -70,7 +71,7 @@ do = "exit"
 reach = "world-ready"
 shots = ["start"]
 no_log = ["device fault"]     # substrings that fail the run if they are logged
-live_frames = 30              # base's: two shots this many frames apart at the exit must differ (0: off)
+live_frames = 30              # two shots this many frames apart at the exit must differ (0: off, base's default)
 ```
 
 `cs-test run a+b --set dclf.cull=frustum --set org.backend=d3d12` merges `a`, then `b`, then each `--set` in order. A `--set` always wins over the files. A key that isn't in `tools/cs-test/switches.json` is an error before launch.
@@ -110,7 +111,7 @@ The harness writes this file. All keys are present; empty means none.
   `burst.json` (each frame's Present, render frame, snapshot and repeat flag, the skipped frames, the frame time before the burst),
   `grid.bin` (a 240x135 grid of cell lumas per frame, 16-bit, luma times 256) and a PNG per frame unless `grid`. The harness scores
   them for flicker and checks `expect.flicker` (tools/cs-test/README.md, Bursts and flicker).
-- **`expect.live_frames`** (base sets 30): when the `exit` step runs in the world phase, the game first takes `_live-a.png`, then
+- **`expect.live_frames`** (off in base, `0`, since its D3D11 fallback shots read black in guest; a config may set it): when the `exit` step runs in the world phase, the game first takes `_live-a.png`, then
   `_live-b.png` that many frames later, then exits. In a run that expects `world-ready`, the harness fails the run when the two have
   the same pixels (a frozen final target: the screen kept one frame) or are missing. `result.json`'s `live_image` holds what it found.
   A config whose last steps leave a still image on screen (a menu that pauses the world) sets it to 0.
@@ -186,13 +187,16 @@ The game rewrites this file about once a second and at every milestone and outco
 | `failed` | game | the `exit` step ran and an expectation failed, a step failed, or a wait timed out (see `reason`) |
 | `config-error` | game or harness | an unknown key or switch, or a malformed configuration |
 | `never-loaded` | game or harness | a phase timeout ran out; `reason` names the last milestone reached |
+| `no-progress` | game | the `exit` step ran with no failure, but in a native run with a `mark` step the render thread never ran between world-ready and the exit (the world stayed on Main::DrawFrame, for example under a menu that stayed open), so the marked window's numbers are not valid |
 | `device-lost` | game | the GPU device was lost; `fault` holds the fault address and crash markers. The game exits two seconds later. |
 | `crashed` | game or harness | an unhandled exception, or the process ended without an outcome |
 | `hang` | game or harness | the hang watchdog fired, or the status file was not rewritten for `run.stall_s` (harness) |
 | `never-launched` | harness | no status file within `timeouts.launch` |
 | `timeout` | harness | `run.timeout_s` ran out with no other outcome |
 
-The harness writes the final `result.json` in the run folder. It holds the outcome, the reason, the milestones, the stage manifest, the resolved configuration, the shots, the first error and the error counts by message kind.
+The harness writes the final `result.json` in the run folder. It holds the outcome, the reason, the milestones, the stage manifest, the resolved configuration, the shots, the first error and the error counts by message kind. It also has the harness's own checks: `shot_refs` (reference shots), `flicker` (bursts), `live_image`, `graph_frames`, `detectors` (the snapshot detectors' summary) and `cpu_load` (seconds in the world when other processes saturated the CPUs). See `tools/cs-test/README.md`.
+
+Native renders routed world updates on its own render thread (`docs/development/render-thread-handoff.md`). Steps still run on the game thread and count game updates; shots and bursts are taken on the render side and name the snapshot they rendered, so a step that asks for a picture gets the first render of the next game update or later.
 
 ## `CommunityShaders-Switches.json` (switch dump)
 

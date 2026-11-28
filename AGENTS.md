@@ -12,6 +12,9 @@ This file provides guidance for AI assistants working with the Skyrim Community 
 - Project conventions (D3D11 resource naming, UI constants, i18n)
 - Commit and branch rules
 
+**For native mode's render thread** (frame snapshots, the game/render split, the rules that keep it race-free, testing), start
+with `docs/development/render-thread-handoff.md`.
+
 ## Quick Reference
 
 ### Project Type

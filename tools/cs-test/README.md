@@ -89,7 +89,8 @@ The shipped configs:
 | `skylighting-reset` | coc into Dragonsreach and back out to Whiterun: each loading screen resets Skylighting's probe volumes as new versions in a frame revision; compose it, `native-vulkan+skylighting-reset` |
 | `dclf-family` | Riverwood in cloudy weather with a melee bandit: screen blood in first person, blood decals in third, then HDR on and off with shots of the blood and the sky: the DCLF family clients (sky, decal occlusion, blood, shadow mask) declared on frame variables; compose it, `native-vulkan+dclf-family` |
 | `screen-blood` | the autoloaded save in first person, health raised, a melee bandit placed at the player, the splatters made to last, then two shots looking down: the screen blood (native draws it from game data); compose it, `native-vulkan+screen-blood` |
-| `window-resize-stress` | six window resizes in one run with a shot after each: reproduces the native device loss after a resize within two cycles (needs Light Limit Fix); compose it, `native-vulkan+window-resize-stress` |
+| `window-resize-stress` | six window resizes in one run with a shot after each (it first reproduced the Light Limit Fix grid device loss after a resize, fixed by decision 111); compose it, `native-vulkan+window-resize-stress` |
+| `window-resize-stress-taa` | `window-resize-stress` with TAA (render size equal to display size), with reference shots for native, guest and d3d11: the old-size draws, the DCLF bindings that kept old targets, the HUD layout and the river after a resize; compose it, `native-vulkan+window-resize-stress-taa`, `guest+window-resize-stress-taa` |
 | `bink` | BGS_Logo.bik played through the `bink` step in SDR, then again with HDR on: Bink's client declared on its targets' variables; compose it, `native-vulkan+bink` |
 
 | `imagespace-transitions` | Whiterun, Dragonsreach and Whiterun again by coc, each with a loading screen, a shot after each settles: ImageSpace's step groups must lag across the shape changes, never raise a tap error; compose it, `guest+imagespace-transitions`, `native-vulkan+imagespace-transitions` |
@@ -113,7 +114,17 @@ The shipped configs:
 | `dclf-toggles` | DCLF's cull mode (frustum, off, occlusion) and then its pipeline (CPU, GPU) changed during play, a shot after each (`wait = "settled"`): each change rebuilds DCLF's epochs, staged and attached with the snapshot recorded on them at a Begin, with no frame-start wait (plan step 10a); compose it, `native-vulkan+dclf-toggles` |
 | `sao-cs`, `sao-cs-downscaled` | the engine's compute SAO (`bSAO_CS_Enable`, then also `bSAO_CS_Downscaled`, set through `[prefs_ini]`), a shot in third and first person: its four dispatches are post chain steps; compose it, `guest+sao-cs`, `native-vulkan+sao-cs` |
 | `rain` | Riverwood's river in a forced rain storm (`fw`), two shots while it falls; compose it, `native-vulkan+rain`, `guest+rain` |
-| `cadence-repeat`, `cadence-drop` | the snapshot cadence test mode (`snapshot.cadence`, native only): the render half runs three times per game update, or for one update in three; a shot after settling, after a turn and once settled again; compose them, `native-vulkan+cadence-repeat` |
+| `cadence-repeat`, `cadence-drop` | the snapshot cadence test mode (`snapshot.cadence`, native only): each game update is rendered at least three times (`repeat:3`; the render thread keeps a routed snapshot until it rendered it three times), or one update in three is published (`drop:3`; the others' events merge into the next); a shot after settling, after a turn and once settled again; compose them, `native-vulkan+cadence-repeat` |
+| `cadence-drop-cells` | `drop:3` through three cocs into new cells (Whiterun, Dragonsreach, Riverwood), a shot and a burst after each load, pinned scene and references: the game-side side effects under skipped snapshots; compose it, `native-vulkan+cadence-drop-cells` |
+| `update-cap30`, `update-cap240` | the update-rate cap ("Update Rate Cap", Advanced) at 30 or 240: the game runs slower or faster than the render thread; a shot once settled, one three updates after a turn and one once settled, a burst; pinned scene and references; compose them, `native-vulkan+update-cap30` |
+| `mvec-turn` | the player turning at cap 30, shots mid-turn with TAA then DLSS: a repeated render must draw nothing moving (no smear); compare `native-vulkan+mvec-turn` with `guest+mvec-turn` and `d3d11+mvec-turn` |
+| `native-interior` | Dragonsreach: two shots, then Volumetric Lighting's size changes and a coc back out, a shot after each, bursts after the loads; native Vulkan, pinned scene and references |
+| `first-person-switch` | pov switches back and forth, then first person in an interior, with sun and interior shadow shots; Improved Camera off in every mode; compose it, `guest+first-person-switch`, `native-vulkan+first-person-switch` |
+| `land-cocs` | five rounds of Dragonsreach and a coc back out, then frustum and occlusion culling: wrong placement rows after cocs (the frame audit names them); native Vulkan |
+| `graph-switches` | twelve cocs between Dragonsreach (DCLF's CPU pipeline) and Whiterun (GPU-driven), each attaching staged DCLF graphs at a load hold's release; no shots; `native-vulkan+graph-switches` |
+| `menu-scenes`, `menu-scenes-features-off` | the menu scenes in a load and in the world (loading model, inventory item, journal, stats), a shot in each; `-features-off` turns Terrain Blending and Dynamic Cubemaps off at boot, so menu draws must wait for shaders compiled on demand; compose them with `native-vulkan` or `guest` |
+| `menu-main`, `menu-main-load`, `menu-loading`, `menu-loadscreens`, `menu-items`, `menu-lockpick`, `menu-book`, `menu-ui`, `map`, `map-local`, `facegen` | the other menus and frame kinds: the main menu, its load, every load screen model, inventory items, lockpicking, a book, the CS menu (`cs-ui-expect`), the world and local maps, RaceMenu's face |
+| `perf-taa`, `perf-dragonsreach` | frame-rate samples between `mark` steps (`start`, `end`); set `game.uncapped = true` for timing; read the `[Perf]` lines and the render thread's stats line; compose them with a mode |
 | `flicker-scenes` | a 60-frame burst (see Bursts and flicker) in each pinned still scene: the autoloaded save (grass, trees, shadows), the sky above it, Riverwood's river down and along it (water), Whiterun (shadows) and Dragonsreach (an interior), with `expect.flicker` limits; compose it, `d3d11+flicker-scenes` (the reference), `guest+flicker-scenes`, `native-vulkan+flicker-scenes`, `native-vulkan+flicker-scenes+cap30`, and with `--set game.uncapped=true` |
 | `flicker`, `flicker-taa`, `flicker-dlss`, `flicker-none` | a 120-frame burst at the pinned save scene, with that upscale method; `native-flicker*` and `native-d3d12-flicker*` compose them with a mode |
 | `river-flicker` | 120-frame bursts down at Riverwood's river and along it |
@@ -122,6 +133,15 @@ The shipped configs:
 | `cadence-still` | the cadence shot comparison's steps: god mode, AI off, time stopped, a shot in Dragonsreach and one in Whiterun once each settled; `cadence.py` (below) runs it with the cadence off and on |
 | `latch-census-short`, `vram-all`, `native-tour`, `native-d3d12-tour`, `native-validation` | ORG tours |
 | `rx6600-*`, `sky-river-org1` | the perf and sky scenarios |
+
+**Pinned scenes.** The autoloaded save is a guard fight, so shots used to depend on timing. The suite configs pin the scene
+before their shots (`update-cap30.toml` and `first-person-switch.toml` show the steps): god mode (`tgm`), AI and combat off (`tai`,
+`tcai`), the player back at the save's position and heading, health restored and the Health Low tutorial closed, 13:00 with
+timescale 0, and the weather locked (rain, cloud-shadows, sky-native and screen-blood keep their own weather, hours or fight). Two
+native runs then agree closely enough for reference shots. A new config with shots should pin its scene the same way.
+
+**Timing runs.** `game.uncapped = true` turns SSE Display Tweaks' frame limit off for the run (a slot-only override) and makes the
+run exclusive. Dev-Fast builds are /Od: say so when quoting their frame rates.
 
 The converted scenarios map old frame N to world-ready + (N - 100) for their first command, then each command at `previous` plus the old gap.
 A step after a coc or a `load` is anchored at that load's `world-ready` instead (see Steps).
@@ -172,7 +192,7 @@ and every run passed).
 
 ```toml
 [expect]
-shot_refs = ["start"]   # quick, native-d3d12-quick; facegen: racemenu; native-interior: all four; menu-scenes: all but loading-model
+shot_refs = ["start"]   # about 30 configs set it (grep shot_refs configs/); menu-main has none (random mist)
 ```
 
 - The reference is per run name and shot: `native-vulkan+quick/start` and `guest+quick/start` are separate. `refs.json`
@@ -393,7 +413,7 @@ off TressFXSSE there (`game.mods_off`): it crashed the game at start-up. Add `*T
    build (under the stage's lock). Writes the run-only files into the slot: `game.uncapped`'s SSE Display Tweaks override and
    `[saved_settings]`. Copies the shared shader cache into the slot when it changed. Writes the home.
 4. Waits for the launch lock, then starts `skse64_loader.exe` in the slot with `CS_TEST_LAB_HOME` and `SteamAppId`. Steam must be
-   running. It keeps the displays on. It sets `CS_UPSCALE_UNFOCUSED=1` unless the config sets it, except for a focused exclusive
+   running. It keeps the system awake (see Power). It sets `CS_UPSCALE_UNFOCUSED=1` unless the config sets it, except for a focused exclusive
    run: Upscaling stops while another process has the foreground, so an unfocused run would never run DLSS, FSR or XeSS.
 5. Watches the slot's `CommunityShaders-Test.status.json` and the slot's game, found by its image path, until an outcome: the
    game's own, or `never-launched`, `crashed`, `never-loaded`, `hang` (a stalled status file) or `timeout`. The launch lock goes
