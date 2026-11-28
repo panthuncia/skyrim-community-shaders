@@ -111,7 +111,7 @@ namespace DCLF
 		 */
 		void SceneFrameStart();
 		/**
-		 * @brief Native, game thread: a routed update's game half (Native::Scene::PrepareFrame, at the SetupSunAndSky point). Takes DCLF's
+		 * @brief Native, game thread: a routed update's game half (Native::Scene::PrepareRouted, at the SetupSunAndSky point). Takes DCLF's
 		 * newest posted scene fragment into a new ticket and installs its claims (none new: the publication the render side adopted
 		 * last). The render half renders the ticket later (SceneRenderStart).
 		 */

@@ -29,7 +29,7 @@
 *   The render side's frame kind is the adopted snapshot's kind.
 *
 * - Retired: the render side never lets a snapshot go itself. It hands the one it rendered last to the retire queue
-*   (Snapshot/Retire.h), which lets it go on the main thread once the GPU finished that frame. Producers let go only on the main
+*   (Snapshot/Retire.h), whose engine lane lets it go on the main thread at MainTick, after the frame-job wait. Producers let go only on the main
 *   thread too. So engine references a block holds (Snapshot::EngineRef) are always released where the engine allows it.
 *
 * Game identity (id, gameTime, gameDelta) is the snapshot's. Render identity (render frame index, render delta) is the render

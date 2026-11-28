@@ -1495,7 +1495,7 @@
 			"choices": [],
 			"kind": "test",
 			"family": "cs",
-			"description": "repeat:N|drop:N (N 2-16), native only: the cadence test mode; the render half (Main::DrawFrame) runs N times for each game update, or for one update in N, still on one thread"
+			"description": "repeat:N|drop:N (N 2-16), native only: the cadence test mode; with the render thread, repeat:N holds each routed snapshot until it was rendered N times; drop:N renders one update in N"
 		},
 		{
 			"name": "CS_SNAPSHOT_DETECT",
