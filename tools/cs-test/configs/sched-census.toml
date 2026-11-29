@@ -1,0 +1,163 @@
+# CPU scheduling census (cpu-scheduling.md): three segments marked for tools/cs-test/threads.py and stall.py: standing still
+# in the pinned scene ("still"), a steady look turn ("turn") and the stall-walk route across the tundra ("walk-start" to
+# "walk-end"; cells load). No frame limit or vsync (game.uncapped). Record the census beside the run:
+#   python tools/cs-test/threads.py record <out.jsonl> &   (it waits for the game, ends with it)
+# then threads.py report <out.jsonl> --run <run folder>. Turn on the stall probe for the marks and the update and render rates:
+# --set env.CS_STALL_PROBE=1. Compose it with a mode and a cap: native-vulkan+sched-census (uncapped updates with
+# --set 'saved_settings.Advanced."Update Rate Cap"=0'), native-vulkan+sched-census (cap 60 is the default here), guest+sched-census, d3d11+sched-census.
+extends = ["base"]
+
+[run]
+timeout_s = 600
+exclusive = true
+
+[game]
+uncapped = true
+
+[[steps]]
+at = "world-ready"
+frames = 0
+do = "console"
+arg = "tgm"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "tai"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "tcai"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "set timescale to 0"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "set gamehour to 13"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "weather"
+arg = "SkyrimClear"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "player.restoreav health 1000"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "menu"
+arg = "Tutorial Menu=hide"
+
+# Standing still in the pinned scene: about 40 s at cap 60, 10-15 s uncapped (steps count game updates).
+[[steps]]
+at = "previous"
+frames = 600
+do = "mark"
+arg = "still"
+
+# A steady turn, 15 mouse counts a poll (latency-look's turn).
+[[steps]]
+at = "previous"
+frames = 2400
+do = "mark"
+arg = "turn"
+
+[[steps]]
+at = "previous"
+frames = 0
+do = "look"
+arg = "15"
+
+[[steps]]
+at = "previous"
+frames = 2400
+do = "look"
+arg = "0"
+
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "player.setpos x 22997"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "player.setpos y -27309"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "player.setpos z -1276"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "player.setangle x 0"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "player.setangle z 296"
+
+# Three times the speed, so the run crosses a cell (4096 units) in about four seconds. The carry weight change applies it.
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "player.setav speedmult 300"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "player.modav carryweight 1"
+
+# The cells around the new place load before the walk starts.
+[[steps]]
+at = "previous"
+frames = 600
+do = "mark"
+arg = "walk-start"
+
+[[steps]]
+at = "previous"
+frames = 0
+do = "route"
+arg = "1:1300,-16900;-5997,-12870"
+
+[[steps]]
+at = "previous"
+frames = 0
+wait = "signal:1"
+wait_s = 180
+do = "mark"
+arg = "walk-end"
+
+[[steps]]
+at = "previous"
+frames = 60
+do = "exit"
+arg = ""
+
+[expect]
+reach = "world-ready"
