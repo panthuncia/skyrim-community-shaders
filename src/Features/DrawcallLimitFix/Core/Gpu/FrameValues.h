@@ -191,6 +191,11 @@ namespace DCLF
 		bool SampledKicked() const;
 		/** @brief Any thread. Whether the newest sampling job kicked has started. */
 		bool SampleStarted() const;
+		/**
+		 * @brief The kicking thread (the game thread), inside the engine-read window, where it would otherwise wait for the newest sampling
+		 * job: runs that job here when no frame-critical runner has taken it. True when it ran it.
+		 */
+		bool RunSampleIfUnstarted();
 		/** @brief The newest kicked sampling job's hops on the steady clock (ns), 0 for one it has not reached. A diagnostic. */
 		struct SampleTimes
 		{

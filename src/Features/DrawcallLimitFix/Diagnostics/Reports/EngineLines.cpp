@@ -47,10 +47,12 @@ namespace DCLF::Reports
 			const auto mean = [](double a_sum, std::uint64_t a_n) { return a_n ? a_sum / static_cast<double>(a_n) : 0.0; };
 			sampling = fmt::format(
 				"; sampling at the close: {} done before, {} running ({:.0f} us waited a close), {} not started ({:.0f} us waited a close); sampling hops (us, mean / max over {}): "
-				"kick to start {:.0f} / {:.0f} ({} over 500), start to chain turn {:.0f} / {:.0f}, turn to sampled {:.0f} / {:.0f}, kick to close {:.0f}",
+				"kick to start {:.0f} / {:.0f} ({} over 500), start to chain turn {:.0f} / {:.0f}, turn to sampled {:.0f} / {:.0f}, kick to close {:.0f}; "
+				"run by the game thread: {} at the UI job wait ({:.0f} us a run), {} at the close ({:.0f} us a run), {} leases",
 				c.sampledBefore.closes, c.runningAtClose.closes, mean(c.runningAtClose.waitedUs, c.runningAtClose.closes), c.queuedAtClose.closes,
 				mean(c.queuedAtClose.waitedUs, c.queuedAtClose.closes), timed, mean(c.kickToStartUs, timed), c.kickToStartMaxUs, c.kickToStartOver500Us,
-				mean(c.startToTurnUs, timed), c.startToTurnMaxUs, mean(c.turnToSampledUs, timed), c.turnToSampledMaxUs, mean(c.kickToCloseUs, timed));
+				mean(c.startToTurnUs, timed), c.startToTurnMaxUs, mean(c.turnToSampledUs, timed), c.turnToSampledMaxUs, mean(c.kickToCloseUs, timed),
+				c.helped[0], mean(c.helpedUs[0], c.helped[0]), c.helped[1], mean(c.helpedUs[1], c.helped[1]), c.windowJobLeases);
 		}
 		return fmt::format(
 			"[DCLF] engine-read window: {} closes, {} of them waited for the frame values' sampling ({:.1f} us in all, max {:.1f} us), {} for items in flight "

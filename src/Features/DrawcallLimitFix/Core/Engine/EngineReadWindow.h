@@ -49,10 +49,22 @@ namespace DCLF
 		/** @brief Main thread, DCLF's game half: the engine only reads its scene graph from here, so workers may read. */
 		static void Open();
 		/**
-		 * @brief Main thread, game side, before the next update's game logic. Waits for the window's frame values sampling to finish, then
-		 * refuses new leases and returns once the leases in flight are released.
+		 * @brief Main thread, game side, before the next update's game logic. Finishes the window's frame values sampling (running it here
+		 * when no worker has started it), then refuses new leases and returns once the leases in flight are released.
 		 */
 		static void Close();
+		/** @brief Where the game thread runs the window's sampling job itself. */
+		enum class HelpPoint : std::uint8_t
+		{
+			UiJobWait,  // a routed game frame, after its wait for the UI jobs
+			Close,      // the window's close
+			kCount
+		};
+		/**
+		 * @brief Game thread, inside the window, where it would otherwise wait: runs the window's frame values sampling here when no
+		 * frame-critical runner has started it. The job is the game half's own, so its leases count as game-side (WindowJob).
+		 */
+		static void HelpSampling(HelpPoint a_point);
 		/**
 		 * @brief Guest's Present: the engine's next update jobs start here. Closes as Close does, but only inside a game update (a
 		 * loading screen's Present on the serving thread is outside one). Native closes at the end of the update's renders instead.
@@ -84,6 +96,23 @@ namespace DCLF
 			bool held = false;
 		};
 
+		/**
+		 * @brief Marks the game thread while it runs the game half's own window job (the frame values sampling it kicked): its leases are
+		 * game-side, not the render side's that the main-thread count catches.
+		 */
+		class WindowJob
+		{
+		public:
+			WindowJob() :
+				outer(std::exchange(windowJobHere, true)) {}
+			~WindowJob() { windowJobHere = outer; }
+			WindowJob(const WindowJob&) = delete;
+			WindowJob& operator=(const WindowJob&) = delete;
+
+		private:
+			bool outer;
+		};
+
 		/** @brief Set on threads running DCLF's scene work. */
 		static inline thread_local bool sceneWork = false;
 		/** @brief Marks the thread as running a job the render side kicked. A lease asked for on it is counted: the render side takes none. */
@@ -110,6 +139,9 @@ namespace DCLF
 		struct Counters
 		{
 			std::uint64_t closes = 0, closesWaited = 0, suspends = 0, suspendsWaited = 0, refused = 0, unleased = 0, mainThreadLeases = 0, renderSideJobLeases = 0;
+			std::uint64_t windowJobLeases = 0;  // leases of the sampling job the game thread ran (HelpSampling)
+			std::array<std::uint64_t, static_cast<std::size_t>(HelpPoint::kCount)> helped{};  // sampling jobs the game thread ran, per point
+			std::array<double, static_cast<std::size_t>(HelpPoint::kCount)> helpedUs{};
 			std::uint64_t samplingWaits = 0;  // closes that waited for the window's sampling job
 			double waitedUs = 0.0, waitedMaxUs = 0.0, suspendWaitedUs = 0.0, suspendWaitedMaxUs = 0.0, samplingWaitedUs = 0.0, samplingWaitedMaxUs = 0.0;
 			const char* unleasedFirst = nullptr;
@@ -129,7 +161,7 @@ namespace DCLF
 				std::uint64_t closes = 0;
 				double waitedUs = 0.0;
 			};
-			SamplingAtClose sampledBefore, runningAtClose, queuedAtClose;  // finished, started, not started
+			SamplingAtClose sampledBefore, runningAtClose, queuedAtClose;  // finished, started, not started (the close ran it)
 			// The sampling job's hops, summed over the closes that had one (sampleTimed), in microseconds: kick to start, start to its
 			// chain turn, the turn to its engine reads' end, and kick to the close's start. Maxes too.
 			std::uint64_t sampleTimed = 0, kickToStartOver500Us = 0;
@@ -185,6 +217,11 @@ namespace DCLF
 		// Leases asked for on a thread inside a RenderSideJob. Any is a defect.
 		static inline thread_local bool renderSideJob = false;
 		static inline std::atomic<std::uint64_t> renderSideJobLeases{ 0 };
+		static inline thread_local bool windowJobHere = false;
+		static inline std::atomic<std::uint64_t> windowJobLeases{ 0 };
+		static inline std::array<std::atomic<std::uint64_t>, static_cast<std::size_t>(HelpPoint::kCount)> helped{}, helpedNs{};
+		/** @brief HelpSampling's run: true when this thread ran the job. Counts it at a_point. */
+		static bool RunSamplingHere(HelpPoint a_point);
 		// The closing thread adds, the reports take. Waits in nanoseconds.
 		static inline std::atomic<std::uint64_t> closes{ 0 }, closesWaited{ 0 }, waitedNs{ 0 }, waitedMaxNs{ 0 };
 		static inline std::atomic<std::uint64_t> samplingWaits{ 0 }, samplingWaitedNs{ 0 }, samplingWaitedMaxNs{ 0 };

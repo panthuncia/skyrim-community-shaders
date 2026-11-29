@@ -859,6 +859,17 @@ namespace DCLF
 		void EndTurn(std::uint64_t a_chain);
 		void RunSample(Job& a_job);
 		void RunUpload(Job& a_job);
+		/** @brief A kicked sampling job. The first to set claimed runs it: a frame-critical runner or the kicking thread. */
+		struct PendingSample
+		{
+			Job job;
+			std::uint64_t snapshotId = 0;
+			std::atomic<bool> claimed{ false };
+		};
+		// The newest kicked job, on the kicking thread (the game thread) only, until it claims it or a newer kick replaces it.
+		std::shared_ptr<PendingSample> pendingSample;
+		void DispatchSample(std::shared_ptr<PendingSample> a_pending);
+		void RunPendingSample(PendingSample& a_pending);
 		void Sample(const Job& a_job);
 		void ApplyPlans(const Job& a_job);
 		void TrackSphere(std::uint64_t a_seq, std::uint32_t a_slot, const BindlessPlacement& a_row);
@@ -2984,27 +2995,57 @@ namespace DCLF
 		// The stall probe's movement table: the rows this job reads belong to the snapshot being built.
 		const auto& building = Snapshot::Building();
 		const std::uint64_t snapshotId = StallProbe::On() && building ? building->id : 0;
-		if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(SceneScheduler::Scope(), "frame values sampling", [&s, snapshotId, job = std::move(job)](const auto&) mutable {
-				if (snapshotId)
-					StallProbe::OnLookHop(StallProbe::LookHop::SampleIn, 0.0f, 0.0f, snapshotId);
-				s.RunSample(job);
-				if (snapshotId)
-					StallProbe::OnLookHop(StallProbe::LookHop::SampleOut, 0.0f, 0.0f, snapshotId);
-				if (!job.refusedShading.empty()) {
-					std::vector<ShadingItem> refused;
-					refused.reserve(job.refusedShading.size());
-					for (const auto i : job.refusedShading)
-						refused.push_back(std::move(job.shadingItems[i]));
-					s.PushRefusedShading(std::move(refused));
-				}
-				// Engine references go to the render thread, never dropped on this worker.
-				for (auto& item : job.shadingItems)
-					if (item.property)  // a refused item's went back with it
-						EngineReleases::Push(RE::NiPointer<RE::NiRefObject>(std::move(item.property)));
+		// The job runs once, on whichever comes first: a frame-critical runner, or the kicking thread when it would otherwise wait for it
+		// (RunSampleIfUnstarted, at the game frame's UI job wait and at the window's close).
+		auto pending = std::make_shared<Impl::PendingSample>();
+		pending->job = std::move(job);
+		pending->snapshotId = snapshotId;
+		s.pendingSample = pending;
+		s.DispatchSample(std::move(pending));
+		return seq;
+	}
+
+	void FrameValues::Impl::DispatchSample(std::shared_ptr<PendingSample> a_pending)
+	{
+		if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(SceneScheduler::Scope(), "frame values sampling", [this, pending = std::move(a_pending)](const auto&) {
+				if (!pending->claimed.exchange(true, std::memory_order_acq_rel))
+					RunPendingSample(*pending);
 			}))
 			::RenderGraph::Fatal("Drawcall Limit Fix", "the frame values' sampling was refused by DCLF's executor");
+	}
 
-		return seq;
+	void FrameValues::Impl::RunPendingSample(PendingSample& a_pending)
+	{
+		auto& job = a_pending.job;
+		const auto snapshotId = a_pending.snapshotId;
+		if (snapshotId)
+			StallProbe::OnLookHop(StallProbe::LookHop::SampleIn, 0.0f, 0.0f, snapshotId);
+		RunSample(job);
+		if (snapshotId)
+			StallProbe::OnLookHop(StallProbe::LookHop::SampleOut, 0.0f, 0.0f, snapshotId);
+		if (!job.refusedShading.empty()) {
+			std::vector<ShadingItem> refusedItems;
+			refusedItems.reserve(job.refusedShading.size());
+			for (const auto i : job.refusedShading)
+				refusedItems.push_back(std::move(job.shadingItems[i]));
+			PushRefusedShading(std::move(refusedItems));
+		}
+		// Engine references go to the render thread, never dropped on a worker.
+		for (auto& item : job.shadingItems)
+			if (item.property)  // a refused item's went back with it
+				EngineReleases::Push(RE::NiPointer<RE::NiRefObject>(std::move(item.property)));
+	}
+
+	bool FrameValues::RunSampleIfUnstarted()
+	{
+		auto& s = *impl;
+		const auto pending = std::exchange(s.pendingSample, nullptr);
+		if (!pending || pending->claimed.exchange(true, std::memory_order_acq_rel))
+			return false;
+		// The game half's own job, on the thread that kicked it: its leases are not render-side ones.
+		const EngineReadWindow::WindowJob scope;
+		s.RunPendingSample(*pending);
+		return true;
 	}
 
 	bool FrameValues::Kick(std::shared_ptr<const FrameGlobals> a_globals, std::uint64_t a_ticketSample)
