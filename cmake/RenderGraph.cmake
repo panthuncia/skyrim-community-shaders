@@ -94,12 +94,12 @@ endif()
 # The render-graph compute passes compile their HLSL at runtime through ORGModuleServices' programs
 # (ORGModuleServices/Programs/ComputeProgram.h), like Drawcall Limit Fix's Lighting builds; the sources ship with the other shaders.
 target_link_libraries(${PROJECT_NAME} PRIVATE OpenRenderGraph::OpenRenderGraph OpenRenderGraph::ScheduleUI OpenRenderGraph::MemoryUI BasicRHI::BasicRHI)
-# Unbounded lock-free queues (tbb::concurrent_queue): the render graph's compute submitter. Static, as DCLF's executor's.
+# Unbounded lock-free queues (tbb::concurrent_queue): the render graph's compute submitter. Static, as CS's scheduler's.
 if(NOT TARGET TBB::tbb)
     find_package(TBB CONFIG REQUIRED)
 endif()
 target_link_libraries(${PROJECT_NAME} PRIVATE TBB::tbb)
-# CS's executor, OMS's org::async::Executor (src/RenderGraph/Async/Lanes.h): the frame's lanes, graph and program builds, and
+# CS's executor, OMS's org::async::TbbScheduler (src/RenderGraph/Async/Lanes.h): the frame's lanes, graph and program builds, and
 # DCLF's jobs run on it.
 include(${CMAKE_CURRENT_LIST_DIR}/FrameExecutor.cmake)
 target_link_libraries(${PROJECT_NAME} PRIVATE FrameExecutor)

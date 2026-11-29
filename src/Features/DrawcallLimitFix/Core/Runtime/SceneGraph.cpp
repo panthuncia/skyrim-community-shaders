@@ -23,7 +23,8 @@ namespace DCLF::Runtime
 		{
 			org::async::StateGraphHooks<org::async::DefaultStateGraphTypes> hooks;
 			hooks.scheduling = ::RenderGraph::Frame::Executor::Layout;
-			hooks.producerDispatch = { org::async::TaskDispatch::Controlled, org::async::TaskDispatch::Cpu, org::async::TaskDispatch::Controlled, org::async::TaskDispatch::Cpu };  // per domain: coordinator, preparation, scene, streaming
+			hooks.producerDispatch = { org::async::TaskDispatch::Controlled, org::async::TaskDispatch::Cpu, org::async::TaskDispatch::Controlled, org::async::TaskDispatch::Cpu,
+				org::async::TaskDispatch::Cpu };  // per domain: coordinator, preparation, scene, streaming, background
 			static_assert(static_cast<std::size_t>(SceneArtifact::Count) <= org::async::DefaultStateGraphTypes::kArtifactKindCount);
 			// The scene's revisions are its events, in order, so none is replaced by a later one.
 			hooks.artifactPolicies[static_cast<std::size_t>(SceneArtifact::SceneState)].allowCoalescing = false;

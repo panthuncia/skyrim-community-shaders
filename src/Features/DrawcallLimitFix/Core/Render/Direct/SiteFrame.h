@@ -245,7 +245,6 @@ namespace DCLF::Direct::detail
 		// The resources and frame targets were last checked for. Images change only at a frame boundary, so later runs reuse them.
 		const Draws::Resources* targetsFor = nullptr;
 		std::uint64_t targetsFrame = ~0ull;
-		std::atomic<std::uint32_t> nextWorker{ 0 };
 		WindowCounters window;
 		bool loggedNotAdopted = false, loggedNoLatePass = false, loggedExternal = false;
 		rhi::CommandSignaturePtr indirectSignature;  // one indexed draw at IndirectDraw's stride, read past its instance word

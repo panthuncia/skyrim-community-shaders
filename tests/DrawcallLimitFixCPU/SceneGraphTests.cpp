@@ -26,7 +26,7 @@ int main()
 	auto scheduler = std::make_shared<Executor>();
 	org::async::StateGraphHooks<org::async::DefaultStateGraphTypes> hooks;
 	hooks.scheduling = Executor::Layout;
-	hooks.producerDispatch = { org::async::TaskDispatch::Controlled, org::async::TaskDispatch::Cpu, org::async::TaskDispatch::Controlled };
+	hooks.producerDispatch = { org::async::TaskDispatch::Controlled, org::async::TaskDispatch::Cpu, org::async::TaskDispatch::Controlled, org::async::TaskDispatch::Cpu, org::async::TaskDispatch::Cpu };
 	Graph graph(scheduler, "DCLF isolated parity test", hooks);
 	std::array<std::promise<void>, 2> started, release;
 	std::array<std::future<void>, 2> startedResults{ started[0].get_future(), started[1].get_future() };

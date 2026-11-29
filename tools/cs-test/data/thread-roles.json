@@ -24,11 +24,9 @@
 		{ "role": "OMS shader store saver", "owner": "OMS", "class": "background", "match": { "name": "OMS shader store saver", "creator": "*ShaderStore::Impl::Impl*" } },
 		{ "role": "OMS service task", "owner": "OMS", "class": "background", "match": { "name": "OMS service task", "creator": "*LaunchServiceTask*" } },
 
-		{ "role": "CS coordinator", "owner": "CS", "class": "worker", "match": { "name": "CS coordinator" } },
-		{ "role": "CS worker", "owner": "CS", "class": "worker", "match": { "name": "CS worker *" } },
-		{ "role": "CS serial lane", "owner": "CS", "class": "worker", "match": { "name": "CS serial lane" } },
-		{ "role": "CS frame worker", "owner": "CS", "class": "worker", "match": { "name": "CS frame worker *" } },
+		{ "role": "CS task worker", "owner": "OMS", "class": "worker", "match": { "name": "CS task worker *" } },
 		{ "role": "CS blocking worker", "owner": "CS", "class": "blocked", "match": { "name": "CS blocking worker *" } },
+		{ "role": "CS scheduler timer", "owner": "OMS", "class": "blocked", "match": { "name": "CS scheduler timer" } },
 		{ "role": "CS ORG compute submit", "owner": "CS", "class": "blocked", "match": { "name": "CS ORG compute submit" } },
 		{ "role": "CS ORG copy submit", "owner": "CS", "class": "blocked", "match": { "name": "CS ORG copy submit" } },
 		{ "role": "CS texture streaming", "owner": "CS", "class": "background", "match": { "name": "CS texture streaming" } },

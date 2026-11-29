@@ -57,13 +57,12 @@ namespace DCLF::Reports
 			for (const auto& now : ::RenderGraph::Frame::SharedExecutor().GetParallelForStatistics(true)) {
 				auto& before = last[now.name];
 				if (now.calls != before.calls)
-					line += fmt::format("{}{}: {} calls, {} chunks ({} by helpers), {} blocked {:.3f} ms/frame (peak {:.0f} us), {} boosts, {} idle helpers",
-						line.empty() ? "" : "; ", now.name, now.calls - before.calls, now.chunks - before.chunks, now.helperChunks - before.helperChunks,
-						now.blocked - before.blocked, double(now.blockedNanoseconds - before.blockedNanoseconds) / 1e6 / Interval(),
-						double(now.maxBlockedNanoseconds) / 1e3, now.boosts - before.boosts, now.idleHelpers - before.idleHelpers);
+					line += fmt::format("{}{}: {} calls, {} chunks ({} by helpers), {} blocked {:.3f} ms/frame (peak {:.0f} us)", line.empty() ? "" : "; ", now.name,
+						now.calls - before.calls, now.chunks - before.chunks, now.helperChunks - before.helperChunks, now.blocked - before.blocked,
+						double(now.blockedNanoseconds - before.blockedNanoseconds) / 1e6 / Interval(), double(now.maxBlockedNanoseconds) / 1e3);
 				before = now;
 			}
-			return line.empty() ? line : "[DCLF] parallel-for waits (W7: callers blocked on claimed chunks): " + line;
+			return line.empty() ? line : "[DCLF] parallel-for waits (W7: callers waiting after their last chunk): " + line;
 		}
 
 		std::string PlacementLine(Scene::Coordinator& s)

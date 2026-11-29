@@ -82,7 +82,7 @@ namespace RenderGraph::Programs
 		// Never destroyed: Stop stops it before the device goes.
 		static auto* s_service = [] {
 			auto* made = new org::services::ProgramService({
-				.executor = &Frame::SharedExecutor(),
+				.scheduler = &Frame::SharedExecutor(),
 				.taskClass = Frame::Executor::Preparation,
 				// DCLF's build pump runs the builds' compiles on the preparation pool.
 				.compileDomain = Frame::Executor::Preparation.domain,

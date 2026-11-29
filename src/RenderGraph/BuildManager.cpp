@@ -61,7 +61,7 @@ namespace RenderGraph
 	std::unique_ptr<BuildManager> MakeBuildManager(BuildManager::Desc a_desc)
 	{
 		// One build at a time, in request order, on the shared executor's preparation pool.
-		a_desc.executor = &Frame::SharedExecutor();
+		a_desc.scheduler = &Frame::SharedExecutor();
 		a_desc.lane = Frame::FatalOnRefusal({ "CS graph builds", Frame::Executor::Preparation, org::async::TaskDispatch::Cpu });
 		// The recipe check reads the schedule on the build thread and takes it at the attach.
 		auto* host = a_desc.host;

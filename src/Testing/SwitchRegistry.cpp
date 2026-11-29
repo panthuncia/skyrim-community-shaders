@@ -146,6 +146,7 @@ namespace Testing::SwitchRegistry
 			{ .name = "CS_RENDERDOC_DLL" },
 			{ .name = "CS_RENDERDOC_REF_ALL" },
 			{ .name = "CS_RHI_CENSUS" },
+			{ .name = "CS_SCHED_STATS", .key = "cs.sched_stats", .type = Bool, .defaultValue = "0", .kind = Diagnostic, .description = "1: every 10 s the log gives how long enqueues into the scheduler's arenas from threads outside them took (p50, p99, max), for cpu-scheduling.md's Q-4 (a launcher thread only if p99 passes 0.1 ms)" },
 			{ .name = "CS_SHADER_DXC", .key = "cs.shader_dxc", .description = "a regular expression on <path>:<target>:<descriptor>: the shaders that build with DXC; empty: every shader with FXC" },
 			{ .name = "CS_SL_VERBOSE" },
 			{ .name = "CS_SNAPSHOT_CADENCE", .key = "snapshot.cadence", .kind = Test, .description = "repeat:N|drop:N (N 2-16), native only: the cadence test mode. repeat:N: the render thread keeps each routed snapshot until it rendered it N times, then takes the newest publish; an unrouted update runs Main::DrawFrame N times. drop:N: one update in N renders; the game thread publishes one routed update in N (the others' events go to the next one) and runs Main::DrawFrame for one unrouted update in N" },

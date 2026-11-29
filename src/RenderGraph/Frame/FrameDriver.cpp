@@ -4,6 +4,7 @@
 #include "Globals.h"
 #include "State.h"
 
+#include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/BuildManager.h"
 #include "RenderGraph/Engine/Bink/Bink.h"
 #include "RenderGraph/Engine/ImageSpace/ImageSpace.h"
@@ -278,7 +279,10 @@ namespace RenderGraph::Frame::Driver
 		if (std::uint32_t width = 0, height = 0; Snapshot::WindowResizeToApply(width, height))
 			Engine::Native::RenderThread::ApplyWindowResize(width, height);
 		// The menu states the frame reads are the snapshot's.
-		globals::state->AdoptMenus(Snapshot::Current()->menus);
+		const auto& adopted = *Snapshot::Current();
+		globals::state->AdoptMenus(adopted.menus);
+		// Background jobs may take every worker while no world frame renders (cpu-scheduling.md, Q-2).
+		SharedExecutor().SetBackgroundWide(!adopted.worldLoaded || adopted.menus.main || adopted.menus.loading);
 		// The description (PostChain) and the upscaler read the window state the frame starts with.
 		Upscaling::LatchWindowState();
 		OnBegin();
