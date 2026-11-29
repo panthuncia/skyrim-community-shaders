@@ -367,7 +367,39 @@ What the counts say for step two:
   Run in a loop, and each call stops at the unmet sync and returns. That is Skyrim's helping wait spinning through RJI;
   step two's Wait blocks on progress instead. Inferred from the counts and the code, not traced per caller.
 - Stale sign-ups (0x20) are common (up to one in four): ring tokens left after a list finished.
-- SE was checked in Ghidra only. The lab's game is AE; no run covered SE's three RJI sites.
+- SE: see "SE 1.5.97" below.
+
+### SE 1.5.97 (the Director's follow-up)
+
+cs-test targets SE with the README's recipe, no hand launch: `CS_TEST_MO2="D:\MO2 installations\MO2 1.5.97 Dev"
+CS_TEST_LAB=D:\CSLab-SE CS_TEST_DOCUMENTS=D:\CSLab-SE\documents`, staged with `--base-aio` the SE instance's `CS AB p3-se`
+(plus DXVK and Streamline DLLs copied from `CS AB nfg`), `--set game.save=SETest` (Riverwood, in Tamriel, so stall-walk's
+`setpos` route runs as is), `game.mods_off` with `TressFXSSE` (and `ImprovedCameraSE` for native), and `*TerrainHelper.esp`
+added to the SE profile's `plugins.txt` for the runs and removed after. For these runs the hook also counts RJI calls per
+call site (`[EngineJobs] RunJobsInternal calls by site`).
+
+| Config | Label | Result | Lists | Rounds | Jobs + markers | Sign-offs | RJI calls: inline / worker loop / ThreadProc |
+|---|---|---|---|---|---|---|---|
+| `d3d11+quick` | sched-p3-se-d3d11-quick | passed (before the site counters) | 25 | 2,716 | 207,436 + 2,716 | 416,858 | - |
+| `d3d11+quick` | sched-p3-se-d3d11-quick2 | passed | 25 | 2,744 | 209,547 + 2,744 | 161,402 | 0 / 76,980 / 104,513 |
+| `d3d11+stall-walk` (probe on) | sched-p3-se-d3d11-walk | passed | 25 | 122,665 | 8,857,516 + 122,664 | 8,223,763 | 0 / 4,019,640 / 5,699,858 |
+| `native-vulkan+quick` | sched-p3-se-nvk-quick | hang after a DCLF tap error | | | | | |
+| `native-vulkan+stall-walk` | sched-p3-se-nvk-walk | hang after the same tap error | | | | | |
+| `native-vulkan+quick`, base build (stage `dir`, org_integration eeb630dd9, no EngineJobs) | sched-p3-se-base-nvk-quick | the same hang | | | | | |
+
+- Every SE round matched; no EngineJobs mismatch in any SE run, the native ones included (the hook logged its install, 3
+  RJI sites, 16 JobThreads, null callbacks).
+- Both JobThread sites count on SE: the ThreadProc's (the inlined worker loop, SE only) and the worker loop's, which on SE
+  only Wait's helping reaches (76,980 calls in the quick run: that is the helping waiter, much of it TES::CellAnimations'
+  stalls, about 750 a round here too). **Submit's inline site counted 0 on both runtimes**: no list in these runs asks for
+  no workers or is forced inline. Its hook is installed and byte-checked; no run exercised it.
+- SE native fails in this lab with `frame tap error ... a Drawcall Limit Fix draw's inputs were incomplete ... frame buffer
+  t98 (1 elements of 272 bytes) is not filled` about 1,700-2,100 frames in, then the hang. The base build without this
+  branch fails the same way, so it is not this change: an SE native defect for the DCLF owner.
+- The frame-job comparison does not run on SE (the stall probe's job thunks are AE only).
+- SE's walk differs from AE's: UpdateParticles ran 0.5 million jobs (AE 17.5 million) and PathRequests none. The SE profile
+  has a different mod list and the save's weather and place differ, so the per-list counts are not comparable across
+  runtimes.
 
 Cost: a few atomic increments per entry (Dev-Fast; not timed). Step one is a correctness check; frame rates were not
 compared with a baseline.
@@ -403,13 +435,16 @@ RunJobsInternal call; SE makes 16 JobThreads, AE 8). `Scheduling::EngineJobs` co
 entries run, sign-offs, stalls, stale states. Each round must match the engine's claim cursor, entry count and signal
 counts, and with the stall probe each frame-job thunk's calls must match the jobs the hook saw. Installed at plugin load in
 every mode (not VR, AE 1.6.1170 and SE 1.5.97 only), bytes checked, fatal on a mismatch. d3d11, guest and native quick,
-both stall walks and a ragdoll fight passed with no mismatch (up to 30.5 million jobs and 3,934 frame-job checks a run).
+both stall walks and a ragdoll fight passed with no mismatch (up to 30.5 million jobs and 3,934 frame-job checks a run);
+on SE 1.5.97, d3d11 quick and stall-walk passed with every round matched and both JobThread RJI sites counting (SE native
+fails on a DCLF tap error that the base build shares).
 The arena observer sets up the scrap heap and the Havok router (0x32000 stack, through BSThreadEvent) and is fatal on a
 JobThread start callback. Step two's design (tasks per list, re-enqueue at syncs with a bound, Wait helps on its own list
 then blocks on progress) is in the notes.
 
 ## Open items
 
-- SE is checked in Ghidra only; a run on the SE instance should come before step two merges.
+- SE native fails with a DCLF tap error (frame buffer t98 not filled) on the base build too: for the DCLF owner.
+- Submit's inline RJI site never ran in any run; step two's inline path stays the engine's.
 - Six workers wake for every list whatever its size (sign-offs far above jobs); step two can size the task count by entries.
 - The attribution of TES::CellAnimations' stalls to a helping waiter is inferred, not traced.

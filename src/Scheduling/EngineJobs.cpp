@@ -75,6 +75,15 @@ namespace Scheduling::EngineJobs
 		std::atomic<std::uint32_t> g_watchedCount{ 0 };
 		std::uint64_t g_frameChecks = 0;
 		std::uint64_t g_frameChecksSkipped = 0;
+		// RunJobsInternal calls by call site: Submit's inline run, the worker loop, SE's JobThread::ThreadProc.
+		enum Site : std::uint32_t
+		{
+			kInline,
+			kWorkerLoop,
+			kThreadProc,
+			kSites
+		};
+		std::array<std::atomic<std::uint64_t>, kSites> g_siteCalls{};
 
 		// The signal and sync markers' data pointers, the engine's functions the hooks call on.
 		std::uintptr_t g_signal = 0;
@@ -253,6 +262,21 @@ namespace Scheduling::EngineJobs
 		{
 			if (auto* slot = Find(a_list))
 				++slot->inlined;
+			++g_siteCalls[kInline];
+			return RunJobs(a_list, a_thread, a_state, a_limit);
+		}
+
+		/** @brief The worker loop's RunJobsInternal call: every JobThread on AE, only Wait's helping on SE. */
+		std::uint32_t RunFromWorkerLoop(List* a_list, std::uintptr_t a_thread, void* a_state, std::uintptr_t a_limit)
+		{
+			++g_siteCalls[kWorkerLoop];
+			return RunJobs(a_list, a_thread, a_state, a_limit);
+		}
+
+		/** @brief SE's JobThread::ThreadProc, which inlines the worker loop and calls RunJobsInternal itself. */
+		std::uint32_t RunFromThreadProc(List* a_list, std::uintptr_t a_thread, void* a_state, std::uintptr_t a_limit)
+		{
+			++g_siteCalls[kThreadProc];
 			return RunJobs(a_list, a_thread, a_state, a_limit);
 		}
 
@@ -330,6 +354,8 @@ namespace Scheduling::EngineJobs
 			// The line cs-test reads.
 			logger::info("[EngineJobs] {} lists, {} rounds, {} jobs and {} markers, {} sign-offs, {} stale; every round matched the engine's bookkeeping; frame-job checks {} ({} skipped while the serving thread ran)",
 				used.size(), rounds, ran - markers, markers, signOffs, stale, g_frameChecks, g_frameChecksSkipped);
+			logger::info("[EngineJobs] RunJobsInternal calls by site: Submit inline {}, worker loop {}, JobThread::ThreadProc {}", g_siteCalls[kInline].load(),
+				g_siteCalls[kWorkerLoop].load(), g_siteCalls[kThreadProc].load());
 			::Testing::SetReport("engine_jobs", { { "lists", std::move(lists) }, { "rounds", rounds }, { "jobs", ran - markers }, { "markers", markers }, { "sign_offs", signOffs },
 													{ "stale", stale }, { "frame_checks", g_frameChecks } });
 		}
@@ -452,9 +478,9 @@ namespace Scheduling::EngineJobs
 		std::ignore = trampoline.write_branch<5>(beginJumpB, &Begin);
 		std::ignore = trampoline.write_call<5>(submitRun, &RunInline);
 		std::ignore = trampoline.write_call<5>(submitNotify, &Dispatch);
-		std::ignore = trampoline.write_call<5>(workerRun, &RunJobs);
+		std::ignore = trampoline.write_call<5>(workerRun, &RunFromWorkerLoop);
 		if (threadRun)
-			std::ignore = trampoline.write_call<5>(threadRun, &RunJobs);
+			std::ignore = trampoline.write_call<5>(threadRun, &RunFromThreadProc);
 		std::ignore = trampoline.write_call<5>(waitClear, &ClearAfterWait);
 		// Its entry's 5 bytes end inside test rcx,rcx; the rest is never reached, so the boundary check is skipped.
 		std::ignore = trampoline.write_branch<5>(callClear, &CallClear, true);
