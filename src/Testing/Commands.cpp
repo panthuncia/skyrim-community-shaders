@@ -91,11 +91,11 @@ namespace Testing
 			else if (angle)
 				digits = a_arg.substr(6);
 			std::int32_t x = 0, y = 0;
-			const char* const last = digits.data() + digits.size();
-			auto result = std::from_chars(digits.data(), last, x);
-			if (result.ec == std::errc{} && result.ptr != last && *result.ptr == ',' && !angle)
-				result = std::from_chars(result.ptr + 1, last, y);
-			if (result.ec != std::errc{} || result.ptr != last) {
+			const char* const digitsEnd = digits.data() + digits.size();
+			auto result = std::from_chars(digits.data(), digitsEnd, x);
+			if (result.ec == std::errc{} && result.ptr != digitsEnd && *result.ptr == ',' && !angle)
+				result = std::from_chars(result.ptr + 1, digitsEnd, y);
+			if (result.ec != std::errc{} || result.ptr != digitsEnd) {
 				a_error = fmt::format("'{}' is not <x>[,<y>], step:<x>[,<y>] or angle:<counts>", a_arg);
 				return false;
 			}
