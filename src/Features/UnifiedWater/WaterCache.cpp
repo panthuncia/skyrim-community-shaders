@@ -281,7 +281,9 @@ bool WaterCache::GenerateCaches()
 	// Use P-core logical count on Intel hybrid CPUs; falls back to hardware_concurrency() on non-hybrid.
 	const unsigned hw = Util::GetPerformanceCoreCount();
 	const unsigned threads = std::max(1u, hw > 4 ? hw - 4 : (hw * 3) / 4);
-	async.pool = std::make_unique<BS::thread_pool<>>(threads);
+	async.pool = std::make_unique<BS::thread_pool<>>(threads, [](std::size_t a_index) {
+		SetThreadDescription(GetCurrentThread(), std::format(L"CS water cache {}", a_index).c_str());
+	});
 
 	async.failed.store(false);
 	buildProgress.Start(static_cast<uint32_t>(worldSpaces.size()));
@@ -313,6 +315,7 @@ bool WaterCache::GenerateCaches()
 	}
 
 	async.monitor = std::jthread([this](const std::stop_token& st) {
+		SetThreadDescription(GetCurrentThread(), L"CS water cache monitor");
 		using namespace std::chrono_literals;
 		while (!st.stop_requested()) {
 			const auto bp = this->GetBuildProgressSnapshot();

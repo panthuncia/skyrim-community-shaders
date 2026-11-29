@@ -22,6 +22,7 @@
 #include "Utils/LogTee.h"
 #include "CrashDump.h"
 #include "HangWatchdog.h"
+#include "Scheduling/EngineThreads.h"
 #include "Testing/Testing.h"
 
 #define DLLEXPORT __declspec(dllexport)
@@ -173,6 +174,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				globals::OnDataLoaded();
 				// The render thread's watchdog, from the first Present after the data loaded (HangWatchdog.h).
 				HangWatchdog::Start();
+				Scheduling::EngineThreads::RaiseServingThread();
 				EngineFix::InstallOnDataLoadedFixes();
 				FrameAnnotations::OnDataLoaded();
 

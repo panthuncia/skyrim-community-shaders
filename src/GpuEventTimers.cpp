@@ -600,6 +600,7 @@ RWTexture2D<float> Out : register(u0);
 
 		void SamplerThread(DWORD a_thread)
 		{
+			SetThreadDescription(GetCurrentThread(), L"CS pass sampler");
 			timeBeginPeriod(1);
 			HANDLE target = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, a_thread);
 			std::vector<Sampled> samples;

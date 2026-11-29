@@ -340,7 +340,7 @@ void GrassBucketStore::QueueEvent(PendingEvent event)
 	preparing = true;
 
 	if (!preparation)
-		preparation = std::make_unique<BS::thread_pool<>>(1);
+		preparation = std::make_unique<BS::thread_pool<>>(1, [] { SetThreadDescription(GetCurrentThread(), L"CS grass preparation"); });
 
 	preparation->detach_task([this] { PreparePending(); });
 }
