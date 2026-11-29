@@ -1826,3 +1826,21 @@ pushes until the user is back.
      may be full (unconfirmed; it needs a driver setting, left to the user). Director: the `dir` stage is an accepted census
      baseline. Follow-ups go to phase 4: the uploader waits on the GPU only when it needs a page or `WaitIdle` waits, the deleter
      takes one post per frame, and sched-census's "still" mark starts a fixed time after world-ready.
+
+## 2026-11-29: CPU scheduling phase 3 step one, Skyrim's job lists counted (sched-p3; director accepted)
+
+286. **Phase 3, step one** ([sched-p3.md](sched-p3.md)): `src/Scheduling/EngineJobs` counts every Skyrim job list round at
+     dispatch, at each RunJobsInternal call site and at the job call (a stub with unwind data), in every mode, on AE 1.6.1170 and SE
+     1.5.97 (other runtimes log and skip; VR skipped). A round must match the engine's bookkeeping (entries run = entries = the
+     engine's current job, end marker present, signal counts 0, no worker at the round's version still inside), and at Main::Update's
+     return the stall probe's frame-job thunks (AE) must equal the hook's counts; any mismatch is fatal. No mismatch in 6 AE runs (up
+     to 30.5M jobs: quick in three modes, stall-walk native and d3d11, a ragdoll fight) and 3 SE runs (d3d11 quick, d3d11
+     stall-walk 8.9M jobs). Submit's inline site is hooked but no run reached it. It stays on as phase 3's proof; the per-job cost is
+     one shared atomic increment beside the engine's own CAS. Ghidra (AE and SE): every id phase 3 uses, including SE Wait 68009; SE
+     inlines the worker loop (3 RJI sites against 2) and starts one JobThread per logical CPU; `iMaxJobThreads = 0` means 32, so step
+     two uses 1. The arena observer, from BSThread's whole start path: GetThreadScrapHeap, a Havok router with a 0x32000 stack, and
+     BSThreadEvent start/stop through the engine's source; a non-null JobThread start callback is fatal. No SKSE plugin in the
+     modlist hooks the job system. The counts show six workers waking for every list and TES::CellAnimations stalling at a sync about
+     700 times a round. Director: the agent's decisions are confirmed (rounds close at Clear, frame-job compare only while the
+     serving thread idles, observer through BSThreadEvent). Step two (lists as frame-arena tasks, waiters help then block) waits for
+     phase 2. Found on the way: SE native hangs after a DCLF frame tap error on the base build too (handoff open item 18).

@@ -375,19 +375,21 @@ Status as of 2026-11-28. Names in brackets are the lead notes with the detail.
 15. **`RenderSnowSSS`** (improved snow only) stays an engine call (decision 125).
 16. **Improved Camera** is incompatible with native; native runs turn it off (decision 200).
 17. **Native's brighter river water** is accepted in the references for now (decision 236).
+18. **SE native hangs after a DCLF frame tap error** (`frame buffer t98 ... is not filled`, 1,700-2,100 frames into
+    `native-vulkan+quick` on SE 1.5.97); org_integration's base build fails the same way (decision 286).
 
 ### Guest and shared code
 
-18. Guest's lens flare visibility pass writes channel 5, native the rotating channel (decision 173).
-19. Guest does not refresh NPC tint jobs for NPCs without FaceGen files (decision 166).
-20. Linear Lighting: lit Effect light colours are unchecked; menu models in the ORG build lack Linear Lighting where D3D11 has it
+19. Guest's lens flare visibility pass writes channel 5, native the rotating channel (decision 173).
+20. Guest does not refresh NPC tint jobs for NPCs without FaceGen files (decision 166).
+21. Linear Lighting: lit Effect light colours are unchecked; menu models in the ORG build lack Linear Lighting where D3D11 has it
     (decisions 161, 221).
 
 ### Tooling
 
-21. A fresh worktree needs `extern/dxvk` and `extern/Streamline` initialised recursively, plus Streamline's plugin DLLs, before
+22. A fresh worktree needs `extern/dxvk` and `extern/Streamline` initialised recursively, plus Streamline's plugin DLLs, before
     a Release AIO build (decision 268).
-22. Tracy CS zones in a `TRACY_SUPPORT` Dev-Fast /O2 unity build captured only startup zones (post-perf); a Release build
+23. Tracy CS zones in a `TRACY_SUPPORT` Dev-Fast /O2 unity build captured only startup zones (post-perf); a Release build
     captured them normally (decision 268). Not rechecked on that build.
 
 ## 8. Further reading
