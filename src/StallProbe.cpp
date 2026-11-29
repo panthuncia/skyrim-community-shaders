@@ -1,5 +1,6 @@
 #include "StallProbe.h"
 
+#include "PoseWatch.h"
 #include "RenderGraph/Engine/Native/Native.h"
 #include "RenderGraph/Switches.h"
 #include "Snapshot/Publication.h"
@@ -457,6 +458,7 @@ namespace StallProbe
 		if (s.updateCount < kUpdateRecords)
 			s.updates[s.updateCount++] = std::move(record);
 		OnLookHop(LookHop::UpdateEnd, 0.0f);
+		PoseWatch::Sample(PoseWatch::Point::UpdateEnd);
 	}
 
 	void Mark(const std::string& a_name)
@@ -529,6 +531,7 @@ namespace StallProbe
 		chain.pitch = a_pitch;
 		chain.id.store(a_snapshot, std::memory_order_release);
 		OnLookHop(LookHop::Capture, a_yaw, 0.0f, a_snapshot);
+		PoseWatch::Sample(PoseWatch::Point::Capture);
 	}
 
 	void OnPublish(std::int64_t a_publishedNs) noexcept

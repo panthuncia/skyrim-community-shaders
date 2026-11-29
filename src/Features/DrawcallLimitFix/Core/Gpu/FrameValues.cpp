@@ -42,6 +42,7 @@
 #include <unordered_map>
 
 #include "Features/DrawcallLimitFix/Core/Gpu/FrameValueMoves.h"
+#include "PoseWatch.h"
 #include "Features/DrawcallLimitFix/Core/Gpu/PooledBackings.h"
 #include "Features/DrawcallLimitFix/Core/Engine/Capture/SceneEvents.h"
 #include "Features/DrawcallLimitFix/Core/Engine/Capture/SkinPartitionWatch.h"
@@ -1357,8 +1358,12 @@ namespace DCLF
 				owedNodes.clear();
 			}
 		}
-		for (const void* key : drainedKeys)
+		for (const void* key : drainedKeys) {
+			PoseWatch::OnMoveKey(key, PoseWatch::KeyStep::Drained);
+			if (const auto it = keyIndex.find(key); it != keyIndex.end() && !it->second.movers.empty())
+				PoseWatch::OnMoveKey(key, PoseWatch::KeyStep::Mapped);
 			markKey(key);
+		}
 		// The ticket shows or hides the player's third-person body: every row under it changes, moved or not.
 		static const FrameGlobals kNoGlobals;
 		const auto& globals = a_job.globals ? *a_job.globals : kNoGlobals;
@@ -1658,6 +1663,11 @@ namespace DCLF
 	// First-person items are sampled by the render thread, except palette rows class items.
 	void FrameValues::Impl::ListItem(const Plan::Item& a_item, bool a_settles, bool a_mover, std::size_t a_rows, std::size_t a_blocks, std::vector<Listed>& a_items)
 	{
+		if (a_item.boneRows && a_item.geometry && PoseWatch::On()) {
+			PoseWatch::OnItem(a_item.geometry.get(), a_mover ? PoseWatch::ItemStep::DueMover : PoseWatch::ItemStep::Written);
+			if (a_item.slot < a_rows && listed[a_item.slot])
+				PoseWatch::OnItem(a_item.geometry.get(), PoseWatch::ItemStep::SlotTaken);
+		}
 		if ((a_item.firstPerson && a_item.itemClass == Api::FrameValueItemClass::None) || a_item.slot >= a_rows || !a_item.geometry || listed[a_item.slot])
 			return;
 		// An old write or settling item can outlive its skin while the palette block is reused by another actor.
@@ -1684,6 +1694,8 @@ namespace DCLF
 			paletteContinued = blockOwner[a_item.boneOffset] == a_item.geometry.get();
 			blockOwner[a_item.boneOffset] = a_item.geometry.get();
 		}
+		if (!palette && a_item.boneRows)
+			PoseWatch::OnItem(a_item.geometry.get(), PoseWatch::ItemStep::NoPalette);
 		a_items.push_back({ &a_item, palette, a_settles, a_mover, continued, paletteContinued });
 	}
 
@@ -1857,6 +1869,8 @@ namespace DCLF
 		// A first-person class item reads no engine memory and never settles.
 		const bool firstPerson = item.firstPerson;
 		if (!firstPerson && !a_leased) {
+			if (item.boneRows)
+				PoseWatch::OnItem(item.geometry.get(), EngineReadWindow::IsOpen() ? PoseWatch::ItemStep::Refused : PoseWatch::ItemStep::Closed);
 			++a_refused;
 			if (settles)
 				a_mine.settling.push_back(&item);  // the next producer takes it
@@ -2047,6 +2061,8 @@ namespace DCLF
 			return false;
 		}
 		++a_mine.skins;
+		PoseWatch::OnPaletteSampled(geometry, current, item.boneRows);
+		PoseWatch::OnItem(&geometry, PoseWatch::ItemStep::Sampled);
 		return WritePalette(a_out, item.boneOffset, item.boneRows, a_continued, current, previous, a_mine.blocks, a_mine.paletteRuns);
 	}
 	void FrameValues::Impl::SampleRoots(const SampleOut& a_out, std::vector<std::vector<std::uint32_t>>& a_rootChanged, std::vector<std::uint8_t>& a_rootRefused,

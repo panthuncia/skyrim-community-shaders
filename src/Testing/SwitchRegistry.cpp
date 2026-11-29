@@ -142,6 +142,7 @@ namespace Testing::SwitchRegistry
 			{ .name = "CS_PASS_ROUNDS", .type = Int },
 			{ .name = "CS_PASS_SAMPLE", .type = Bool },
 			{ .name = "CS_PASS_SKIP" },
+			{ .name = "CS_POSE_WATCH", .key = "cs.pose_watch", .type = Bool, .defaultValue = "0", .kind = Diagnostic, .description = "1, with the stall probe on: every second the log gives the game updates and how many changed the player's and a nearby NPC's animated pose (three bones' local transforms, and their world transforms relative to the actor's 3D root), at the capture and at Main::Update's return, with the longest time without a change (PoseWatch.h, rel-playeranim.md)" },
 			{ .name = "CS_PROFILER_LOG" },
 			{ .name = "CS_RENDERDOC_DLL" },
 			{ .name = "CS_RENDERDOC_REF_ALL" },

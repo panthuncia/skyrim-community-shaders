@@ -3,6 +3,7 @@
 // FrameValues' own move events. The same hooks that feed the scene pass push into these queues too.
 // FrameValues' producer is their one consumer. Neither side drains the other's queues.
 
+#include "PoseWatch.h"
 #include "RenderGraph/Async/EventQueue.h"
 
 namespace DCLF::FrameValueMoves
@@ -19,8 +20,10 @@ namespace DCLF::FrameValueMoves
 	/** @brief Any thread. */
 	inline void PushKey(const void* a_key)
 	{
-		if (a_key)
+		if (a_key) {
+			PoseWatch::OnMoveKey(a_key, PoseWatch::KeyStep::Pushed);
 			keys.Push(a_key);
+		}
 	}
 
 	/** @brief Any thread. */
