@@ -757,8 +757,9 @@ namespace RenderGraph::Frame::Driver
 	{
 		auto& state = Get();
 		const std::lock_guard lock(state.mutex);
+		// By the name's text: a literal may have two addresses in a build without string pooling.
 		for (auto& [host, count] : state.hosted)
-			if (host == a_host) {
+			if (std::string_view(host) == a_host) {
 				count += a_count;
 				return;
 			}
