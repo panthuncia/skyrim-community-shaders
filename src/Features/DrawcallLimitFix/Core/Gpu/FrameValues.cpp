@@ -23,6 +23,8 @@
 #include "Features/DrawcallLimitFix/Core/Render/Direct/Cull.h"
 #include "Features/DrawcallLimitFix/Core/Render/Direct/Direct.h"
 #include "Snapshot/FrameCamera.h"
+#include "Snapshot/Publication.h"
+#include "StallProbe.h"
 #include "Features/DrawcallLimitFix/Core/Render/Direct/Recorder.h"
 #include "Features/DrawcallLimitFix/Core/Gpu/PlacementRows/BillboardRow.h"
 #include "Features/DrawcallLimitFix/Core/Handoff/ShadowViews.h"
@@ -2939,8 +2941,15 @@ namespace DCLF
 			s.plans.emplace_back(seq, s.plan);
 		job.chain = s.chainKicked.fetch_add(1, std::memory_order_acq_rel) + 1;
 		DCLF_ZONE("CS.DCLF.FV.K.DispatchSample");
-		if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(SceneScheduler::Scope(), "frame values sampling", [&s, job = std::move(job)](const auto&) mutable {
+		// The stall probe's movement table: the rows this job reads belong to the snapshot being built.
+		const auto& building = Snapshot::Building();
+		const std::uint64_t snapshotId = StallProbe::On() && building ? building->id : 0;
+		if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(SceneScheduler::Scope(), "frame values sampling", [&s, snapshotId, job = std::move(job)](const auto&) mutable {
+				if (snapshotId)
+					StallProbe::OnLookHop(StallProbe::LookHop::SampleIn, 0.0f, 0.0f, snapshotId);
 				s.RunSample(job);
+				if (snapshotId)
+					StallProbe::OnLookHop(StallProbe::LookHop::SampleOut, 0.0f, 0.0f, snapshotId);
 				if (!job.refusedShading.empty()) {
 					std::vector<ShadingItem> refused;
 					refused.reserve(job.refusedShading.size());

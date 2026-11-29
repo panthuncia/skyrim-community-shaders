@@ -450,7 +450,9 @@ namespace Snapshot
 				{
 					const SideEffects::RenderHalfScope scope;
 					for (; rendered < renders && g_loadEpoch.load(std::memory_order_acquire) == epoch; ++rendered) {
+						StallProbe::OnLookHop(StallProbe::LookHop::DrawIn, 0.0f, 0.0f, fresh->id);
 						func(a_main);
+						StallProbe::OnLookHop(StallProbe::LookHop::DrawOut, 0.0f, 0.0f, fresh->id);
 					}
 				}
 				// The update's game side ends here: the job stages below start the engine's next update jobs, so no DCLF worker may be
