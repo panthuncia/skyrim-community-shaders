@@ -1717,3 +1717,12 @@ pushes until the user is back.
      Release and incremental builds made before the 20:56 reconfigure render correctly. Not a merge, not the shared caches or lab
      state: a CS translation unit compiled at /Od. Under investigation (rel-white). Until fixed, merge checks use an /O2 build of
      the main checkout (`build/Opt`, `-DSC_DEVFAST_OPTS=OFF`), and land-cocs exteriors need a look (no references).
+
+## 2026-11-29: a Camera Latency Fix core feature with early poll and late look (user)
+
+278. **Both camera latency fixes ship in CS as one core feature, "Camera Latency Fix"** (user). It holds the early input poll
+     (decision 276: poll at the start of the player update, saves one update) and render-side late look (the snapshot camera
+     rotated by look input the snapshot does not contain yet, decided in decoupled-input-streaming.md and rel-latency.md). A new
+     feature under `src/Features/`, bundled (CORE), with user toggles. Director's defaults, to confirm: the early poll works in
+     every mode (it is an engine-side change that helps any renderer), late look is native only (it needs the render thread);
+     the feature enters at Beta 0-2-0.
