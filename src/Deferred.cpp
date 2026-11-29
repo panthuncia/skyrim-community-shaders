@@ -228,6 +228,8 @@ void Deferred::SetupResources()
 		delete directionalShadowLights;
 		directionalShadowLights = new Buffer(sbDesc, nullptr, "Deferred::DirectionalShadowLights");
 		directionalShadowLights->CreateSRV(srvDesc);
+		// DCLF copies t98 from its CPU mirror. Watched before the first write, so the first frame's record is in the mirror too.
+		DrawcallLimitFix::MirrorFrameBuffer(directionalShadowLights->resource.get());
 	}
 
 	// The composite on the render graph, in graph mode.
