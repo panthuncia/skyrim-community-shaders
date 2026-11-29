@@ -1844,3 +1844,25 @@ pushes until the user is back.
      700 times a round. Director: the agent's decisions are confirmed (rounds close at Clear, frame-job compare only while the
      serving thread idles, observer through BSThreadEvent). Step two (lists as frame-arena tasks, waiters help then block) waits for
      phase 2. Found on the way: SE native hangs after a DCLF frame tap error on the base build too (handoff open item 18).
+
+## 2026-11-29: CPU scheduling phase 2, the OMS scheduler on oneTBB (sched-p2; director accepted)
+
+287. **Phase 2** ([sched-p2.md](sched-p2.md)): `org::async::TbbScheduler` (OMS) replaces the Executor behind `GraphScheduler`;
+     W = P - H workers (`global_control` W + 1), H from `Engine::GraphMode()` (2 in graph mode, 1 in d3d11). Arenas narrowed
+     from the plan's three W-wide ones after the census showed their search cost: frame-critical max(2, W/4); Coordinator and
+     Scene as one-slot FIFO strands (order kept exactly); Preparation max(2, W/2); Background narrow (W/4) and wide (W), wide while
+     no world frame renders (Q-2, `FrameDriver` sets it each frame); ParallelFor arenas of 1, 3, 7... and W at high and normal
+     priority, simple partitioner grain 1 (exact chunks), isolated; Streaming is the 2-thread blocking lane. Observers set
+     priority and name workers `CS task worker N`; `leave_policy::fast` through oneTBB 2022.3's parallel-phase preview (overlay
+     port `cmake/ports/tbb`, static). One timer thread that only enqueues; `CS_SCHED_STATS=1` is a diagnostic. ORG's
+     `CommandListPool` takes over a queued reset. Deleted: the executor's 21 threads, WorkerBoost, WaitBoost, the frame-critical
+     raise, ExecutorTaskService, the 20 ms wait; no switch brings the executor back. Census against phase 1 (/O2): main thread
+     ready 11-15% to 2.6-3.7% at 4 CPUs uncapped and 13-18% to 6-9% at cap 60 on 4 CPUs; updates at 4 CPUs 156-223 to 187-300 a
+     second; render and submission 0-3% ready, renders 166-175 a second. **I-1 got worse on 16 CPUs uncapped (8-11% to 17-22% of
+     samples over P)**: idle oneTBB workers searching after each wake burn 2.7-2.9 cores against the executor's 1.1. Director:
+     accepted, with that cost taken up after phase 3, which puts Skyrim's lists on these workers and changes the census. External
+     enqueue p99 under 64 us, so no launcher thread (Q-4). perf-taa: guest 143 (base 142.6), native Vulkan 146-148. Native D3D12,
+     director's same-day /O2 pair on quiet CPUs: base 9e9ab537a 85.6 fps, branch 156.5 fps. Phase 2 is not slower; the base's
+     D3D12 number is low against 88.7 on 2026-11-28 builds, and why phase 2 lifts it is not explained. Merge check
+     (Dev-Fast, with phase 3 step one): native-vulkan, guest and d3d11 quick passed with the census on, no thread outside the
+     inventory. The agent's decisions are confirmed as listed in the notes.
