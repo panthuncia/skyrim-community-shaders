@@ -93,7 +93,8 @@ namespace Scheduling::EngineJobs
 			std::atomic<std::uint64_t> requeues{ 0 };
 			std::atomic<std::uint64_t> late{ 0 };  // tasks that started after their round closed and ran nothing
 			std::atomic<std::uint64_t> waits{ 0 };
-			std::atomic<std::uint64_t> blocks{ 0 };  // waits on progress
+			std::atomic<std::uint64_t> hostWaits{ 0 };  // waits from host threads, which help
+			std::atomic<std::uint64_t> blocks{ 0 };     // waits on progress
 			std::atomic<std::uint64_t> blockedNanoseconds{ 0 };
 			// Begin's and the closer's thread.
 			std::uint64_t rounds = 0;
@@ -103,6 +104,7 @@ namespace Scheduling::EngineJobs
 			std::uint64_t tasks = 0;
 			std::uint64_t maxRoundRequeues = 0;
 			std::uint32_t maxEntries = 0;
+			std::uint8_t priority = 0;  // the list's overallPriority at its last Begin
 		};
 
 		constexpr std::size_t kSlots = 4096;  // Hash's 12 bits
@@ -291,6 +293,7 @@ namespace Scheduling::EngineJobs
 			const auto entries = a_list->jobArray.size();
 			slot.expected = entries - ((entries && (a_list->flags & kEndMarker)) ? 1 : 0);
 			slot.maxEntries = std::max(slot.maxEntries, slot.expected);
+			slot.priority = a_list->overallPriority;
 			slot.ranAtOpen = slot.ran.load();
 			slot.signOffsAtOpen = slot.signOffs.load();
 			slot.roundTasks = 0;
@@ -366,12 +369,12 @@ namespace Scheduling::EngineJobs
 
 		void RunTask(const ListTask& a_task);
 
-		void Enqueue(const ListTask& a_task)
+		void Enqueue(const ListTask& a_task, ::RenderGraph::Frame::Executor::HostOrder a_order = ::RenderGraph::Frame::Executor::HostOrder::Last)
 		{
 			auto& executor = ::RenderGraph::Frame::SharedExecutor();
 			// Never cancelled: the scheduler is never shut down.
 			static const auto scope = executor.CreateScope("Skyrim job lists");
-			if (!executor.DispatchHostJob(scope, "Skyrim job list", [a_task](const org::async::TaskContext&) { RunTask(a_task); }))
+			if (!executor.DispatchHostJob(scope, "Skyrim job list", [a_task](const org::async::TaskContext&) { RunTask(a_task); }, a_order))
 				Fail("the scheduler refused a job list's task");
 		}
 
@@ -394,8 +397,9 @@ namespace Scheduling::EngineJobs
 				Fail(fmt::format("list '{}' (round {}): {} tasks re-enqueued at its sync points, more than the bound of {} ({} sync points, {} tasks, {} waits)",
 					a_slot.name, a_slot.rounds, requeued, bound, syncs, a_slot.roundTasks, a_slot.roundWaits.load()));
 			a_slot.requeues += stalled;
+			// Ahead of the queued lists: the list is under way and someone waits for it, as a JobThread's re-push runs it before new lists.
 			for (auto n = stalled; n; --n)
-				Enqueue({ &a_slot, a_round, a_state.version, a_state.entry, a_state.signal });
+				Enqueue({ &a_slot, a_round, a_state.version, a_state.entry, a_state.signal }, ::RenderGraph::Frame::Executor::HostOrder::First);
 		}
 
 		/**
@@ -557,6 +561,8 @@ namespace Scheduling::EngineJobs
 			// Some jobs branch on the main thread (they do the work at once there, else queue it), so only the threads that run jobs
 			// help.
 			const bool helps = ::RenderGraph::Frame::Executor::OnHostThread();
+			if (helps)
+				++slot->hostWaits;
 			while (LastSignalCount(*a_list) > 0) {
 				const auto seen = slot->progress.load();
 				if (helps) {
@@ -637,14 +643,15 @@ namespace Scheduling::EngineJobs
 				blockedNanoseconds += slot->blockedNanoseconds.load();
 				logger::info(
 					"[EngineJobs] list '{}': {} rounds ({} dispatched as {} tasks for {} asked workers, {} inline), {} jobs and {} markers, {} sign-offs, {} stalls, {} stall "
-					"wakes, {} re-enqueued (at most {} a round), {} late tasks, {} stale; {} waits, {} blocked for {:.1f} ms; up to {} entries",
+					"wakes, {} re-enqueued (at most {} a round), {} late tasks, {} stale; {} waits ({} on host threads), {} blocked for {:.1f} ms; up to {} entries, "
+					"priority {}",
 					slot->name, slot->rounds, slot->dispatched, slot->tasks, slot->wakes, slot->inlined, slotRan - slotMarkers, slotMarkers, slotSignOffs, slot->stalls.load(),
-					slot->stallWakes.load(), slot->requeues.load(), slot->maxRoundRequeues, slot->late.load(), slot->stale.load(), slot->waits.load(), slot->blocks.load(),
-					slot->blockedNanoseconds.load() / 1e6, slot->maxEntries);
+					slot->stallWakes.load(), slot->requeues.load(), slot->maxRoundRequeues, slot->late.load(), slot->stale.load(), slot->waits.load(), slot->hostWaits.load(),
+					slot->blocks.load(), slot->blockedNanoseconds.load() / 1e6, slot->maxEntries, slot->priority);
 				lists.push_back({ { "name", slot->name }, { "rounds", slot->rounds }, { "dispatched", slot->dispatched }, { "tasks", slot->tasks }, { "wakes", slot->wakes },
 					{ "inline", slot->inlined }, { "jobs", slotRan - slotMarkers }, { "markers", slotMarkers }, { "sign_offs", slotSignOffs }, { "stalls", slot->stalls.load() },
 					{ "stall_wakes", slot->stallWakes.load() }, { "requeues", slot->requeues.load() }, { "max_round_requeues", slot->maxRoundRequeues }, { "late", slot->late.load() },
-					{ "stale", slot->stale.load() }, { "waits", slot->waits.load() }, { "blocks", slot->blocks.load() }, { "blocked_ms", slot->blockedNanoseconds.load() / 1e6 } });
+					{ "stale", slot->stale.load() }, { "waits", slot->waits.load() }, { "host_waits", slot->hostWaits.load() }, { "blocks", slot->blocks.load() }, { "blocked_ms", slot->blockedNanoseconds.load() / 1e6 } });
 			}
 			// The line cs-test reads.
 			logger::info(
@@ -860,8 +867,9 @@ namespace Scheduling::EngineJobs
 
 	unsigned HostThreads(unsigned a_workers) noexcept
 	{
-		// Half the workers, rounded up, at most the six the lists ask for.
-		return g_installed ? std::clamp((a_workers + 1) / 2, 1u, kListThreads) : 0u;
+		// Half the workers, at least two (the main thread does not help, and one thread made 4 CPUs lose a fifth of their updates)
+		// and at most the six the lists ask for.
+		return g_installed ? std::clamp(a_workers / 2, 2u, kListThreads) : 0u;
 	}
 
 	bool InJob() noexcept { return t_depth != 0; }

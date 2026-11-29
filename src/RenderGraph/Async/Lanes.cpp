@@ -72,8 +72,11 @@ namespace RenderGraph::Frame
 			Executor::Desc desc;
 			desc.hotThreads = HotThreads();
 			desc.namePrefix = "CS";
-			// Skyrim's job lists (Scheduling::EngineJobs) run on host threads, a fixed set out of the workers.
-			desc.hostThreads = Scheduling::EngineJobs::HostThreads(Executor::DefaultWorkers(desc.hotThreads));
+			// Skyrim's job lists (Scheduling::EngineJobs) run on host threads, a fixed set out of the workers. Two workers stay at
+			// least: a frame values job waits for its turn behind another frame job, so one worker deadlocks (4 CPUs, 2026-11-29).
+			const unsigned free = Executor::DefaultWorkers(desc.hotThreads);
+			desc.hostThreads = Scheduling::EngineJobs::HostThreads(free);
+			desc.workers = (std::max)(2u, free - desc.hostThreads);
 			auto* made = new Executor(std::move(desc));
 			logger::info(
 				"[Scheduler] oneTBB: {} workers ({} hot threads); at once: {} frame-critical, {} preparation, {} background ({} while no world frame "

@@ -29,8 +29,8 @@ namespace Scheduling::EngineJobs
 	inline constexpr unsigned kListThreads = 6;
 
 	/**
-	* @brief The scheduler's host threads for a_workers workers (before the host threads come out of them): half, rounded up, at
-	* least 1 and at most kListThreads; 0 when Install wrote nothing. Any thread, after Install.
+	* @brief The scheduler's host threads for a_workers workers (before the host threads come out of them): half, at least 2 and
+	* at most kListThreads; 0 when Install wrote nothing. Any thread, after Install.
 	*/
 	unsigned HostThreads(unsigned a_workers) noexcept;
 
