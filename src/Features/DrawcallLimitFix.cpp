@@ -1095,6 +1095,12 @@ void DrawcallLimitFix::OnUnmap(ID3D11Resource* a_resource)
 		mirror.OnUnmap(a_resource);
 }
 
+void DrawcallLimitFix::MirrorFrameBuffer(ID3D11Buffer* a_buffer)
+{
+	if (globals::features::drawcallLimitFix.installed)
+		DCLF::ConstantMirror::Get().Watch(a_buffer);
+}
+
 void DrawcallLimitFix::OnUpdateSubresource(ID3D11Resource* a_resource, const D3D11_BOX* a_box, const void* a_data)
 {
 	if (auto& mirror = DCLF::ConstantMirror::Get(); mirror.Any())

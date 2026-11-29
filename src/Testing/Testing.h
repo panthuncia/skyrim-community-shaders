@@ -152,6 +152,12 @@ namespace Testing
 	/** @brief The hang watchdog's thread, after its report: writes the outcome hang and ends the process in a test run. */
 	void ReportHang(double a_seconds);
 
+	/**
+	 * @brief Any thread, at a fatal error: in a test run, writes the outcome failed with a_reason and ends the process, so no message
+	 * box holds the game until the hang watchdog fires. Returns outside a test run, or when the run already has its outcome.
+	 */
+	void ReportFatal(std::string_view a_reason);
+
 	/** @brief Any thread: the shader compiler's progress, for the status file and the watchdog. */
 	struct CompileProgress
 	{

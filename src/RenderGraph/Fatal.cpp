@@ -1,6 +1,7 @@
 #include "RenderGraph/Fatal.h"
 
 #include "RenderGraph/RenderGraphRuntime.h"
+#include "Testing/Testing.h"
 
 namespace RenderGraph
 {
@@ -8,6 +9,8 @@ namespace RenderGraph
 	{
 		logger::critical("[ORG] fatal: {}: {}", a_area, a_why);
 		spdlog::default_logger()->flush();
+		// A test run ends here with the outcome failed. The message box would hold the game until the hang watchdog.
+		Testing::ReportFatal(fmt::format("{}: {}", a_area, a_why));
 		stl::report_and_fail(fmt::format("Community Shaders: {}: {}", a_area, a_why));
 	}
 
