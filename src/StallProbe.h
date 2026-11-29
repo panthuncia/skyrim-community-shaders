@@ -146,8 +146,11 @@ namespace StallProbe
 	/** @brief The thread that renders: a_mark happened now. The Camera mark also notes the newest published snapshot. */
 	void MarkRender(RenderMark a_mark) noexcept;
 
+	/** @brief The thread that renders: the camera this render draws (late look may have turned the snapshot's). */
+	void OnDrawnCamera(float a_yaw, float a_pitch) noexcept;
+
 	/** @brief The "look" test command's step: a_counts mouse counts went into the poll now. Any thread. */
-	void OnLookStep(std::int32_t a_counts) noexcept;
+	void OnLookStep(std::int32_t a_counts, std::int32_t a_countsY = 0) noexcept;
 
 	/** @brief The engine points the look hops (rel-enginelat.md) mark. */
 	enum class LookHop : std::uint8_t
@@ -166,13 +169,10 @@ namespace StallProbe
 	};
 
 	/**
-	* @brief Diagnostic: hooks the engine points LookHop names (AE and SE, not VR), and installs CS_LOOK_SAME_UPDATE's experiment. Each logs its time, thread, the player's yaw
+	* @brief Diagnostic: hooks the engine points LookHop names (AE and SE, not VR). Each logs its time, thread, the player's yaw
 	* (data.angle.z), the world camera's yaw and up to two values to stall-hops.csv. Only with the stall probe on.
 	*/
 	void InstallLookHops();
-
-	/** @brief Game thread, at the start of CS's Main::DrawFrame thunk: CS_LOOK_SAME_UPDATE bit 2 runs PlayerCamera::Update again. */
-	void BeforeCapture();
 
 	/** @brief Logs one look hop with the world camera's yaw. Any thread. */
 	void OnLookHop(LookHop a_hop, float a_value, float a_value2 = 0.0f) noexcept;

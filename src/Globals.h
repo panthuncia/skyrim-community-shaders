@@ -12,6 +12,7 @@ struct DrawcallLimitFix;
 struct GrassOptimizations;
 struct HairSpecular;
 struct HorizonFix;
+struct CameraLatencyFix;
 struct IBL;
 struct LightLimitFix;
 struct LinearLighting;
@@ -114,6 +115,7 @@ namespace globals
 		extern GrassOptimizations grassOptimizations;
 		extern HairSpecular hairSpecular;
 		extern HorizonFix horizonFix;
+		extern CameraLatencyFix cameraLatencyFix;
 		extern IBL ibl;
 		extern LightLimitFix lightLimitFix;
 		extern LinearLighting linearLighting;

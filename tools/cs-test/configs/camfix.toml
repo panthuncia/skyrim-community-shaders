@@ -1,0 +1,8 @@
+# Camera Latency Fix on (it is a Beta core feature, off by default), early poll and late look with their defaults. Compose it after a
+# scenario: native-vulkan+latency-look+camfix. Turn a part off with --set 'saved_settings.Camera Latency Fix.LateLook=false'.
+[features]
+CameraLatencyFix = true
+
+[saved_settings."Camera Latency Fix"]
+EarlyPoll = true
+LateLook = true

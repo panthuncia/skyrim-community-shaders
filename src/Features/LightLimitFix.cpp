@@ -1611,8 +1611,8 @@ bool LightLimitFix::TrackLocalShadowCasters()
 	if (const auto& prepared = RenderGraph::Engine::Native::Scene::Current(); prepared.valid && prepared.pointLights && prepared.pointLights->casterInputs) {
 		actors = &prepared.pointLights->actors;
 		shadowLights = &prepared.pointLights->shadowLights;
-		const auto& snapshot = Snapshot::Current();
-		if (const auto* view = snapshot ? &snapshot->cameras.Current(Snapshot::ViewId::Main) : nullptr; view && view->valid) {
+		// The render frame's camera: the snapshot's, turned by late look.
+		if (const auto* view = &Snapshot::FrameCamera::View(); view->valid) {
 			hasCamera = true;
 			cameraWorld.rotate = view->rotation;
 			cameraWorld.translate = view->position;

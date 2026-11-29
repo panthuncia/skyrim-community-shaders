@@ -423,7 +423,6 @@ namespace Snapshot
 		{
 			static void thunk(RE::Main* a_main)
 			{
-				StallProbe::BeforeCapture();
 				auto fresh = [] {
 					const StallProbe::Scope probe(StallProbe::CsPart::Capture);
 					return Build();

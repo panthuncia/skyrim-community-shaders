@@ -1292,13 +1292,10 @@ namespace DCLF::Features::Sky::Native
 			return a_atBatch;
 		}
 
-		/** @brief The adopted snapshot's main camera as a world transform and frustum. False when it has none. */
+		/** @brief The render frame's main camera (late look's turn of the snapshot's) as a world transform and frustum. False when it has none. */
 		bool MainCamera(RE::NiTransform& a_world, RE::NiFrustum& a_frustum, RE::NiPoint3& a_eye)
 		{
-			const auto& snapshot = Snapshot::Current();
-			if (!snapshot)
-				return false;
-			const auto& view = snapshot->cameras.Current(Snapshot::ViewId::Main);
+			const auto& view = Snapshot::FrameCamera::View();
 			if (!view.valid)
 				return false;
 			a_world.rotate = view.rotation;
