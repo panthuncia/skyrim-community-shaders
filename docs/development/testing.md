@@ -184,7 +184,7 @@ The game rewrites this file about once a second and at every milestone and outco
 | Outcome | Set by | When |
 |---|---|---|
 | `passed` | game | the `exit` step ran and every expectation held |
-| `failed` | game | the `exit` step ran and an expectation failed, a step failed, or a wait timed out (see `reason`) |
+| `failed` | game | the `exit` step ran and an expectation failed, a step failed, a wait timed out, or a fatal error stopped the game (`reason` starts with `fatal:`; no message box in a test run) |
 | `config-error` | game or harness | an unknown key or switch, or a malformed configuration |
 | `never-loaded` | game or harness | a phase timeout ran out; `reason` names the last milestone reached |
 | `no-progress` | game | the `exit` step ran with no failure, but in a native run with a `mark` step the render thread never ran between world-ready and the exit (the world stayed on Main::DrawFrame, for example under a menu that stayed open), so the marked window's numbers are not valid |

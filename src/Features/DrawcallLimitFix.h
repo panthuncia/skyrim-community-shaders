@@ -162,7 +162,7 @@ struct DrawcallLimitFix : Feature
 	/** @brief A descriptor the engine loaded for a_shader. Builds the engine draw families' ORG stages and keeps the shader object for their defines. */
 	static void PrecompileFamilyStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor);
 	/**
-	 * @brief DCLF's Lighting and Utility stages for a descriptor, queued on Community Shaders' compile pool. For descriptors no
+	 * @brief DCLF's Lighting and Utility stages for a descriptor, queued as Community Shaders' compile jobs. For descriptors no
 	 * Community Shaders compile task hands to PrecompileShader (background compilation on, or no disk cache).
 	 */
 	static void QueueProgramStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor);
@@ -172,6 +172,11 @@ struct DrawcallLimitFix : Feature
 	static void OnMap(ID3D11Resource* a_resource, void* a_data);
 	static void OnUnmap(ID3D11Resource* a_resource);
 	static void OnUpdateSubresource(ID3D11Resource* a_resource, const D3D11_BOX* a_box, const void* a_data);
+	/**
+	 * @brief At a CS buffer's creation, before its first write: a CPU-written structured buffer that DCLF's passes copy as a frame
+	 * buffer (t16 and up). The mirror watches it from here, so it holds the buffer's first write. Immediate-context thread.
+	 */
+	static void MirrorFrameBuffer(ID3D11Buffer* a_buffer);
 	/**
 	 * @brief Render thread. One of DCLF's epochs failed to build or prepare. Graph mode draws the world through DCLF, so this is fatal.
 	 */

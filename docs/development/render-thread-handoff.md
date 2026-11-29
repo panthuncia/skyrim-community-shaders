@@ -197,6 +197,8 @@ When you add a feature or a capture:
 - If state is written on one thread and read on the other, publish it whole once, and add a `ThreadSide` check.
 - A new CS, ORG or OMS thread gets an OS name at its creation site and a row in `tools/cs-test/data/thread-roles.json`;
   `sched-census` fails on a thread without one (decision 284).
+- A CPU-written buffer DCLF reads (t16 or above) calls `DrawcallLimitFix::MirrorFrameBuffer` when it is created, so its
+  mirror records every write; a watch that starts at the first read misses that frame's write (decision 288).
 
 ## 5. Testing and debugging
 
@@ -218,6 +220,10 @@ When you add a feature or a capture:
 - **Thread census.** `--set run.census=true` records the game's threads beside the run and writes the CPU invariant (I-1 to I-4)
   into `result.json`'s `sched`; `sched-census` turns it on, `+sched-invariant` adds the limits. `run.affinity = N` limits the game
   to its first N CPUs to simulate a smaller machine. See [cpu-scheduling.md](plans/cpu-scheduling.md).
+- **A fatal in a test run** ends the process at once with outcome `failed` and reason `fatal: <area>: <why>`; outside a test
+  run the message box still shows (decision 288).
+- **SE 1.5.97 runs:** the recipe is in [sched-p3.md](plans/sched-p3.md); pass `--set 'expect.shot_refs=[]'`, since the
+  references are AE's.
 - **`no-progress`** outcome: a native run with a `mark` step whose render thread never ran between world-ready and exit (the world
   stayed on Main::DrawFrame, for example under an open menu). Its perf numbers are invalid.
 - **Timing:** Dev-Fast is /Od. Say so when you quote it. `game.uncapped = true` turns off SSE Display Tweaks' limiter and makes the
@@ -375,21 +381,19 @@ Status as of 2026-11-28. Names in brackets are the lead notes with the detail.
 15. **`RenderSnowSSS`** (improved snow only) stays an engine call (decision 125).
 16. **Improved Camera** is incompatible with native; native runs turn it off (decision 200).
 17. **Native's brighter river water** is accepted in the references for now (decision 236).
-18. **SE native hangs after a DCLF frame tap error** (`frame buffer t98 ... is not filled`, 1,700-2,100 frames into
-    `native-vulkan+quick` on SE 1.5.97); org_integration's base build fails the same way (decision 286).
 
 ### Guest and shared code
 
-19. Guest's lens flare visibility pass writes channel 5, native the rotating channel (decision 173).
-20. Guest does not refresh NPC tint jobs for NPCs without FaceGen files (decision 166).
-21. Linear Lighting: lit Effect light colours are unchecked; menu models in the ORG build lack Linear Lighting where D3D11 has it
+18. Guest's lens flare visibility pass writes channel 5, native the rotating channel (decision 173).
+19. Guest does not refresh NPC tint jobs for NPCs without FaceGen files (decision 166).
+20. Linear Lighting: lit Effect light colours are unchecked; menu models in the ORG build lack Linear Lighting where D3D11 has it
     (decisions 161, 221).
 
 ### Tooling
 
-22. A fresh worktree needs `extern/dxvk` and `extern/Streamline` initialised recursively, plus Streamline's plugin DLLs, before
+21. A fresh worktree needs `extern/dxvk` and `extern/Streamline` initialised recursively, plus Streamline's plugin DLLs, before
     a Release AIO build (decision 268).
-23. Tracy CS zones in a `TRACY_SUPPORT` Dev-Fast /O2 unity build captured only startup zones (post-perf); a Release build
+22. Tracy CS zones in a `TRACY_SUPPORT` Dev-Fast /O2 unity build captured only startup zones (post-perf); a Release build
     captured them normally (decision 268). Not rechecked on that build.
 
 ## 8. Further reading

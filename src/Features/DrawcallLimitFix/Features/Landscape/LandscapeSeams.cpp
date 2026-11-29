@@ -124,7 +124,7 @@ namespace DCLF::Features::Landscape
 		}
 
 		/**
-		 * @brief The seam textures' bindings. An import can take milliseconds, so the capture never imports: it asks the import thread
+		 * @brief The seam textures' bindings. An import can take milliseconds, so the capture never imports: it asks the import lane
 		 * (GpuTextures::Request) and a quad stays without its seams (its row's valid flag off) until every texture is bound, as a quad
 		 * whose texture is still streaming in does. The view is held so its address, the key, is not reused while cached.
 		 */
@@ -145,11 +145,11 @@ namespace DCLF::Features::Landscape
 		};
 		ViewBindings& Bindings()
 		{
-			static auto* bindings = new ViewBindings;  // the import thread may answer while the process ends
+			static auto* bindings = new ViewBindings;  // the import lane may answer while the process ends
 			return *bindings;
 		}
 
-		/** @brief Takes the import thread's answers. A failed import leaves the binding invalid, and the quad draws without seams. */
+		/** @brief Takes the import lane's answers. A failed import leaves the binding invalid, and the quad draws without seams. */
 		void DrainReplies()
 		{
 			auto& state = Bindings();

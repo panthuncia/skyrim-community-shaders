@@ -111,7 +111,7 @@ namespace RenderGraph::UndeclaredAccess
 				return fmt::format("in epoch \"{}\"", t_epoch);
 			if (FrameAnchors::IsRenderOwner())
 				return "at capture (render thread, outside any epoch)";
-			return "on another thread (scene workers, the import thread or the graph host's recording)";
+			return "on another thread (scene workers, the import lane or the graph host's recording)";
 		}
 
 		std::string NameOf(ID3D11DeviceChild* a_object)

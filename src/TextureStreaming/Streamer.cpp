@@ -5,6 +5,7 @@
 #include "Features/TextureStreaming.h"
 #include "Globals.h"
 #include "Policy.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/DxvkOrgInterop.h"
 #include "RenderGraph/Engine/Native/Native.h"
 #include "TextureStreaming/ORGWindows.h"
@@ -159,7 +160,7 @@ namespace TextureStreaming
 			std::vector<std::byte> fillBytes;  // while DXVK uploads a storage fill
 			std::vector<D3D11_SUBRESOURCE_DATA> fillData;
 
-			// The worker's alone.
+			// The tick's alone.
 			Policy::Pace pace;
 			std::uint64_t lastBinds = 0;
 			std::uint32_t nativeTicks = 0;
@@ -183,10 +184,10 @@ namespace TextureStreaming
 		std::mutex g_retiredMutex;
 		std::vector<TextureId> g_retired;
 		std::mutex g_directMutex;
-		std::vector<std::pair<TextureId, std::uint32_t>> g_direct;  // builds with no scheduler: the worker runs them
+		std::vector<std::pair<TextureId, std::uint32_t>> g_direct;  // builds with no scheduler: the tick runs them
 
 		std::atomic<int> g_forceTop{ -1 };
-		std::atomic<bool> g_workerStarted{ false };
+		std::atomic<bool> g_ticking{ false };
 
 		std::atomic<std::uint64_t> g_cardBytes{ 0 }, g_driverBudgetBytes{ 0 }, g_budgetBytes{ 0 }, g_usedBytes{ 0 }, g_overflowBytes{ 0 }, g_otherBytes{ 0 }, g_outsideBytes{ 0 }, g_allowanceBytes{ 0 }, g_visibleBytes{ 0 };
 		std::atomic<float> g_distancePullback{ 0.0f }, g_visiblePullback{ 0.0f };
@@ -673,7 +674,7 @@ namespace TextureStreaming
 			return block;
 		}
 
-		// The worker's sink: the finest footprint each texture was noted with this tick.
+		// The tick's sink: the finest footprint each texture was noted with this tick.
 		class Sink final : public DemandSink
 		{
 		public:
@@ -688,7 +689,7 @@ namespace TextureStreaming
 			std::uint64_t noted = 0;
 		};
 
-		// What the worker keeps between ticks.
+		// What the tick keeps between ticks.
 		struct Controller
 		{
 			Policy::Pullback pullback;
@@ -1097,19 +1098,24 @@ namespace TextureStreaming
 			WriteDump(textures);
 		}
 
-		void StartWorker()
+		// The tick reads files (direct builds) and waits on the texture locks, so it runs on the blocking lane. Each tick posts the next
+		// one kTick after it ends, so ticks never overlap and the controller is theirs alone.
+		void ScheduleTick()
 		{
-			if (g_workerStarted.exchange(true))
+			const bool posted = ::RenderGraph::Frame::DetachAfter(kTick, ::RenderGraph::Frame::Executor::Streaming, "texture streaming tick", [] {
+				static Controller controller;
+				Tick(controller);
+				ScheduleTick();
+			});
+			if (!posted)
+				logger::error("[TextureStreaming] the scheduler refused the tick: no more windows are loaded or released");
+		}
+
+		void StartTicks()
+		{
+			if (g_ticking.exchange(true))
 				return;
-			std::thread([] {
-				SetThreadDescription(GetCurrentThread(), L"CS texture streaming");
-				SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
-				Controller controller;
-				for (;;) {
-					std::this_thread::sleep_for(kTick);
-					Tick(controller);
-				}
-			}).detach();
+			ScheduleTick();
 		}
 
 		// Shells need a renderer that schedules their windows and holds objects back until a base exists. Without one (DCLF off or forced off),
@@ -1129,7 +1135,7 @@ namespace TextureStreaming
 			{
 				if (a_device && a_out && a_arg5 == 0 && a_arg6 == 0 && Dxvk() && HasRenderer()) {
 					if (auto* block = MakeShell(a_device, a_stream, a_header)) {
-						StartWorker();
+						StartTicks();
 						*a_out = block;
 						return S_OK;
 					}

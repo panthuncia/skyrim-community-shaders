@@ -176,7 +176,6 @@ add_dependencies(${PROJECT_NAME} CommunityShadersCrashDump)
 # #######################################################################################################################
 # # Find dependencies
 # #######################################################################################################################
-find_path(BSHOSHANY_THREAD_POOL_INCLUDE_DIRS "BS_thread_pool.hpp")
 find_package(magic_enum CONFIG REQUIRED)
 find_package(xbyak CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
@@ -299,7 +298,6 @@ endforeach()
 target_include_directories(
     ${PROJECT_NAME}
     PRIVATE
-        ${BSHOSHANY_THREAD_POOL_INCLUDE_DIRS}
         ${CLIB_UTIL_INCLUDE_DIRS}
         "${CMAKE_SOURCE_DIR}/package/Shaders"
         "${CMAKE_SOURCE_DIR}/extern/sk_hdr_png/include"

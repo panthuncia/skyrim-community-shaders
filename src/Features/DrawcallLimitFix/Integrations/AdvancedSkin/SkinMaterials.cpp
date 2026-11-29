@@ -127,7 +127,7 @@ namespace DCLF::Integrations::AdvancedSkin
 			std::uint64_t revision = 0;  // Skin::MaterialRevision at the last resolve
 		};
 
-		// Render thread only, apart from the replies the import thread pushes.
+		// Render thread only, apart from the replies the import lane pushes.
 		// Captures a freed row waits before it is reused. Renders lag the captures by at most FrameValues' staged tickets (8), so a row
 		// freed this long ago is named by no ticket a render can still draw.
 		constexpr std::uint32_t kRowReuseCaptures = 16;

@@ -1866,3 +1866,17 @@ pushes until the user is back.
      D3D12 number is low against 88.7 on 2026-11-28 builds, and why phase 2 lifts it is not explained. Merge check
      (Dev-Fast, with phase 3 step one): native-vulkan, guest and d3d11 quick passed with the census on, no thread outside the
      inventory. The agent's decisions are confirmed as listed in the notes.
+
+## 2026-11-29: SE native's t98 tap error was a mirror ordering bug; fatals end test runs (rel-sedclf; director accepted)
+
+288. **DCLF mirrors Deferred's sun cascade buffer (t98) from its creation** ([rel-sedclf.md](rel-sedclf.md)). `ConstantMirror`
+     recorded writes only after a reader started watching, and the one-time empty exemption goes to the first watcher. In SE's
+     test save the reflection cube faces read t98 first in the first world frame, after `Deferred::CopyShadowLightData` had already
+     written it unwatched: the faces read zeros and the main colour commit hit the "frame buffer t98 is not filled" tap error. AE's
+     save draws no cube faces in that frame; any AE scene that does would fail the same way. Not an SE address or layout. Fix at the
+     producer: `Deferred::SetupResources` calls the new `DrawcallLimitFix::MirrorFrameBuffer` (rules 19, 21 kept). A probe build
+     without the fix brought the error back. **The hang** was `RenderGraph::Fatal`'s modal message box in test runs (the watchdog
+     fired 15 s later); `Testing::ReportFatal` now records `failed` with a `fatal:` reason and ends the process in a test run,
+     unchanged outside one. Runs: SE native-vulkan quick (world reached, no tap error; only AE's reference shot differs) and
+     stall-walk passed; AE native-vulkan and guest quick passed. Closes handoff open item 18. Left: a view epoch still reads zeros
+     silently when the exemption applies; any new CPU-written buffer DCLF reads must call `MirrorFrameBuffer` (handoff section 4).

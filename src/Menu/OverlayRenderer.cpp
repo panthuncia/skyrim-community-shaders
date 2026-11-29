@@ -23,6 +23,7 @@
 #include "Menu/ImGuiRenderer.h"
 #include "Menu/SettingsTabRenderer.h"
 #include "Presets/UnifiedPresetCatalog.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "ShaderCache.h"
 #include "State.h"
 #include "Util.h"
@@ -453,8 +454,8 @@ void OverlayRenderer::RenderShaderCompilationStatus(const std::function<const ch
 		ImGui::TextUnformatted(progressTitle.c_str());
 		ImGui::ProgressBar(percent, ImVec2(0.0f, 0.0f), progressOverlay.c_str());
 		if (state->IsDeveloperMode()) {
-			int32_t threadLimit = shaderCache->backgroundCompilation ? shaderCache->backgroundCompilationThreadCount : shaderCache->compilationThreadCount;
-			int compilationRunning = (int)shaderCache->compilationPool.get_tasks_running();
+			const auto threadLimit = static_cast<int>(SIE::ShaderCache::GetCompilationJobLimit());
+			const auto compilationRunning = static_cast<int>(shaderCache->GetCompilationJobs());
 			int heavyInFlight = shaderCache->GetHeavyTasksInFlight();
 			int heavyLimit = static_cast<int>(Util::GetPerformanceCoreCount());
 			uint64_t slow = shaderCache->GetSlowTasks();
@@ -464,7 +465,7 @@ void OverlayRenderer::RenderShaderCompilationStatus(const std::function<const ch
 				threadLimit,
 				heavyInFlight,
 				heavyLimit,
-				(int)shaderCache->compilationPool.get_thread_count());
+				static_cast<int>(RenderGraph::Frame::SharedExecutor().Workers()));
 			if (slow > 0) {
 				ImGui::Text(T("overlay.slow_shaders", "Slow shaders: %llu (very slow: %llu)"), slow, verySlow);
 			}

@@ -1,6 +1,6 @@
 #pragma once
 
-// The coordinator's material texture bindings. Scene lane only, except the replies queue, which the import thread fills.
+// The coordinator's material texture bindings. Scene lane only, except the replies queue, which the import lane fills.
 
 #include <cstdint>
 #include <memory>
@@ -33,7 +33,7 @@ namespace DCLF
 		};
 		struct Stats
 		{
-			std::uint64_t requested = 0;  // views asked of the import thread
+			std::uint64_t requested = 0;  // views asked of the import lane
 			std::uint64_t answered = 0;   // their answers drained
 			std::uint64_t rejected = 0;   // of which the view was rejected
 			std::uint64_t stale = 0;      // answers to a request made before a reset

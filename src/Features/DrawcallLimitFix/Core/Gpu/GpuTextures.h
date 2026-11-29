@@ -22,7 +22,7 @@ namespace DCLF
 	 * Every index handed to a draw comes with ownership of its descriptor and view until the GPU is done with it.
 	 *
 	 * An import can take milliseconds while the game streams textures, because it waits on DXVK's CS thread and the driver.
-	 * So Request never imports on the calling thread. The import thread answers it, and a draw still waiting stays the engine's.
+	 * So Request never imports on the calling thread. The import lane answers it, and a draw still waiting stays the engine's.
 	 * ResolveBinding imports inline for the frame's own textures, whose draws cannot be deferred.
 	 *
 	 * With pinless imports DXVK may move an image. Each import is registered with Relocation::DxvkSource. A move supersedes the old
@@ -50,16 +50,16 @@ namespace DCLF
 			std::array<std::uint32_t, static_cast<std::size_t>(Reject::Count)> rejected{};
 			std::uint32_t samplers = 0;
 			std::uint32_t unsupportedLayouts = 0;  // images in a layout BasicRHI cannot import
-			std::uint64_t importedAsync = 0;   // imports the import thread made
+			std::uint64_t importedAsync = 0;       // imports the import lane made
 			std::uint32_t requestsPending = 0;
 			std::uint64_t requestsAnswered = 0;
 			std::uint64_t superseded = 0;        // pinless: imports a relocation superseded
 			std::uint32_t pinned = 0;            // pinless: imports DXVK pinned all the same (images the GPU writes)
 		};
-		/** @brief CS_DCLF_STATS: the import thread's times since the last take, in ms. */
+		/** @brief CS_DCLF_STATS: the import lane's times since the last take, in ms. */
 		struct ImportTimes
 		{
-			float queuedMax = 0;  // a request's wait for the import thread
+			float queuedMax = 0;  // a request's wait for the import lane
 			float answerMax = 0;  // one answer's work
 			std::vector<std::string> slowest;  // answers of 20 ms or more, with their steps
 		};
@@ -170,7 +170,7 @@ namespace DCLF
 		 */
 		void Request(ID3D11ShaderResourceView* a_view, std::uint32_t a_sourceTag, Replies& a_replies, std::uint64_t a_cookie);
 
-		/** @brief Render thread, outside an epoch. Publishes what the import thread imports with, and the fixed bindings. */
+		/** @brief Render thread, outside an epoch. Publishes what the import lane imports with, and the fixed bindings. */
 		void PublishImportContext();
 
 		/** @brief Any thread. The fixed bindings last published, or null before the first. */

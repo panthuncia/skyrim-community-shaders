@@ -67,10 +67,13 @@ frames = 30
 do = "menu"
 arg = "Tutorial Menu=hide"
 
-# Standing still in the pinned scene: about 40 s at cap 60, 10-15 s uncapped (steps count game updates).
+# Standing still in the pinned scene, from 20 s after the scene is set: the driver's shader compile burst after world-ready
+# (5-17 s, sched-p5.md, Q-7) is over by then. About 40 s at cap 60, 8-10 s uncapped (the turn's mark counts game updates).
 [[steps]]
 at = "previous"
-frames = 600
+frames = 0
+wait = "elapsed"
+wait_s = 20
 do = "mark"
 arg = "still"
 

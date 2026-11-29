@@ -88,14 +88,14 @@ def test_census_config(tmp_path):
 
 def test_roles_match_names_creators_and_skyrim_procedures():
     roles = threads.load_roles()
-    named = {1: {"tid": 1, "created": 0, "name": ""}, 2: {"tid": 2, "created": 5, "name": "CS worker 3"},
+    named = {1: {"tid": 1, "created": 0, "name": ""}, 2: {"tid": 2, "created": 5, "name": "CS task worker 3"},
              3: {"tid": 3, "created": 6, "name": ""}, 4: {"tid": 4, "created": 7, "name": ""},
              5: {"tid": 5, "created": 8, "name": "", "start": "ucrtbase.dll+0x2cd00"}}
     ident = {3: {"outer": ["ucrtbase!wcsrchr", "CommunityShaders!std::thread::_Invoke<std::tuple<`org::GraphHost::StartAsync'::`2'::<lambda_1>>"]},
              4: {"outer": ["SkyrimSE!+0xcd0dbd", "SkyrimSE!+0x5fc900"]},
              5: {"outer": ["ucrtbase!wcsrchr", "CommunityShaders!std::thread::_Invoke<std::tuple<`Foo::Bar'::`2'::<lambda_1>>"]}}
     role = lambda tid: (threads.role_of(tid, named, ident, 1, roles) or {}).get("role")
-    assert [role(t) for t in (1, 2, 3, 4, 5)] == ["Skyrim main thread", "CS worker", "ORG async-epoch host thread",
+    assert [role(t) for t in (1, 2, 3, 4, 5)] == ["Skyrim main thread", "CS task worker", "ORG async-epoch host thread",
                                                   "Skyrim JobListManager serving thread", None]
     assert threads.cs_owned(5, named, ident) and not threads.cs_owned(4, named, ident)
     # A BSThread whose stack walk ended in CS's code is still Skyrim's.

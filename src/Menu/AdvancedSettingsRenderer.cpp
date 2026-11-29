@@ -8,7 +8,7 @@
 #include <future>
 #include <imgui.h>
 #include <imgui_stdlib.h>
-#include <thread>
+#include <memory>
 
 #include "CSEditor/EditorWindow.h"
 #include "FeatureIssues.h"
@@ -29,6 +29,7 @@
 #include "Vram/Debug.h"
 #include "Vram/VramLedger.h"
 
+#include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/MemoryWindow.h"
 
 namespace
@@ -38,8 +39,6 @@ namespace
 	// Setting labels the Settings page search matches, per section; keep in step with the widgets below
 	constexpr SettingsSearchEntry kSearchIndex[] = {
 		// Shaders & Cache (compiler controls)
-		{ Ids::kShadersCache, "menu.advanced.compiler_threads", "Compiler Threads" },
-		{ Ids::kShadersCache, "menu.advanced.background_compiler_threads", "Background Compiler Threads" },
 		{ Ids::kShadersCache, "menu.advanced.dump_shaders", "Dump Shaders" },
 		{ Ids::kShadersCache, "menu.advanced.clear_shader_cache", "Clear Shader Cache" },
 		// Developer
@@ -83,7 +82,8 @@ namespace
 	/// Location and size of the shader store, with its size limit.
 	void DrawShaderStoreDetails(SIE::ShaderCache* a_cache)
 	{
-		// Measuring walks the whole store, so it runs on a worker every few seconds instead of in the frame.
+		// Measuring walks the whole store, so it runs on the blocking lane every few seconds instead of in the frame. The result
+		// is shared with the job, which nothing waits for.
 		static SIE::ShaderCache::ShaderStoreUsage usage;
 		static std::future<SIE::ShaderCache::ShaderStoreUsage> pendingUsage;
 		static double lastRefresh = -kStoreUsageRefreshSeconds;
@@ -91,7 +91,11 @@ namespace
 		if (pendingUsage.valid() && pendingUsage.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
 			usage = pendingUsage.get();
 		if (!pendingUsage.valid() && now - lastRefresh >= kStoreUsageRefreshSeconds) {
-			pendingUsage = std::async(std::launch::async, [a_cache] { return a_cache->GetShaderStoreUsage(); });
+			const auto measuring = std::make_shared<std::promise<SIE::ShaderCache::ShaderStoreUsage>>();
+			pendingUsage = measuring->get_future();
+			if (!RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Streaming, "shader store usage",
+					[a_cache, promise = measuring] { promise->set_value(a_cache->GetShaderStoreUsage()); }))
+				pendingUsage = {};
 			lastRefresh = now;
 		}
 
@@ -125,30 +129,6 @@ void AdvancedSettingsRenderer::RenderCompilerSection()
 	auto shaderCache = globals::shaderCache;
 	Util::SectionCard card("##ShaderCompiler", ICON_TI_SETTINGS, T("menu.settings.section_compiler", "Compiler"));
 
-	// Startup and in-game thread counts side by side
-	{
-		Util::SettingColumns columns("##CompilerThreadColumns");
-		const char* threadsLabel = T("menu.advanced.compiler_threads", "Compiler Threads");
-		Util::FitNextItemWithLabel(threadsLabel);
-		ImGui::SliderInt(threadsLabel, &shaderCache->compilationThreadCount, 1, static_cast<int32_t>(std::thread::hardware_concurrency()), "%d", ImGuiSliderFlags_AlwaysClamp);
-		Util::HoverTip(T("menu.advanced.compiler_threads_tooltip",
-			"Number of threads used to compile shaders at startup. "
-			"Defaults to all logical cores minus one for OS headroom (E-cores included). "
-			"Higher values finish compilation faster but may make the system less responsive."));
-		Util::SettingHint(T("menu.advanced.compiler_threads_hint", "Used at startup. More finishes sooner but leaves less for the rest of the system."), false);
-
-		columns.Next();
-		const char* backgroundLabel = T("menu.advanced.background_compiler_threads", "Background Compiler Threads");
-		Util::FitNextItemWithLabel(backgroundLabel);
-		ImGui::SliderInt(backgroundLabel, &shaderCache->backgroundCompilationThreadCount, 1, static_cast<int32_t>(std::thread::hardware_concurrency()), "%d", ImGuiSliderFlags_AlwaysClamp);
-		Util::HoverTip(T("menu.advanced.background_compiler_threads_tooltip",
-			"Number of threads used to compile shaders during gameplay. "
-			"Defaults to half of performance cores to avoid impacting the render thread. "
-			"Higher values finish compilation faster but may cause stuttering."));
-		Util::SettingHint(T("menu.advanced.background_compiler_threads_hint", "Used while playing. More finishes sooner but can stutter."), false);
-	}
-
-	ImGui::Spacing();
 	bool useDump = shaderCache->IsDump();
 	if (ImGui::Checkbox(T("menu.advanced.dump_shaders", "Dump Shaders"), &useDump)) {
 		shaderCache->SetDump(useDump);

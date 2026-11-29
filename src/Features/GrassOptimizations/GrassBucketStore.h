@@ -6,6 +6,7 @@
 #include "Buffer.h"
 #include "GrassBucket.h"
 #include "GrassShared/GrassMeshLibrary.h"
+#include "RenderGraph/Async/Lanes.h"
 
 /** @brief Retains a captured group and its resources until the render thread admits it. */
 struct PendingCapture
@@ -219,7 +220,9 @@ private:
 	FrameParams frameParams;
 	uint32_t argsCapacity = 0;
 	std::unordered_set<GrassBucket*> pendingUploads;
-	std::unique_ptr<BS::thread_pool<>> allocator;
+	// Buffer creations and slice releases, one at a time in order, on the blocking lane (a large D3D11 buffer's creation can
+	// stall). Made at the first and never destroyed: the store lives as long as the process.
+	RenderGraph::Frame::JobLane<std::function<void()>>* allocator = nullptr;
 
 	std::vector<PendingCapture> pendingCaptures;
 	std::vector<PendingEvent> readyEvents;
@@ -263,5 +266,4 @@ private:
 
 	std::shared_ptr<GrassPoolGrowth> instancePoolGrowth;
 	std::shared_ptr<GrassPoolGrowth> groupPoolGrowth;
-	std::unique_ptr<BS::thread_pool<>> preparation;
 };

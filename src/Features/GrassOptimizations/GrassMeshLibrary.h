@@ -1,8 +1,9 @@
 #pragma once
 
-#include <BS_thread_pool.hpp>
+#include <functional>
 
 #include "Buffer.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "TruePBR.h"
 
 struct GrassDrawResources;
@@ -93,7 +94,7 @@ private:
 	static bool FindLODShape(RE::NiAVObject* object, RE::BSTriShape*& shape);
 	static std::string StemOf(const char* path);
 
-	/** @brief Loads one tier's .nif into an entry. Runs on the loader thread. */
+	/** @brief Loads one tier's .nif into an entry. Runs on the loader lane. */
 	static void LoadLODMesh(LODMesh& entry, const std::string& stem, LODTier tier);
 
 	ID3D11ComputeShader* GetDetectCS();
@@ -109,7 +110,9 @@ private:
 	std::mutex meshMutex;
 	std::mutex resultMutex;
 	std::vector<LODLoadResult> results;
-	std::unique_ptr<BS::thread_pool<>> loader;
+	// The .nif loads, one at a time in request order, on the blocking lane (they read files). Made at the first request and
+	// never destroyed: the library lives as long as the process.
+	RenderGraph::Frame::JobLane<std::function<void()>>* loader = nullptr;
 
 	// Buckets own texture references, so cache entries remain valid until their last bucket is removed.
 	struct TextureClassification

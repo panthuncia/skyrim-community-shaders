@@ -3,25 +3,24 @@
 #include "Feature.h"
 #include "Features/Screenshot/Burst.h"
 #include "Features/Screenshot/ORGScreenshot.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "Utils/Subrect.h"
 #include <DirectXTex.h>
 #include <array>
 #include <atomic>
-#include <condition_variable>
 #include <filesystem>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <queue>
 #include <string>
-#include <thread>
 #include <vector>
 
 class Texture2D;
 
 struct ScreenshotFeature : public Feature
 {
-	/** @brief Stops the background screenshot worker thread on destruction. */
+	/** @brief The screenshot lane is never destroyed: nothing is waited for here. */
 	virtual ~ScreenshotFeature();
 	virtual std::string GetName() override { return "Screenshot"; }
 	virtual std::string GetDisplayName() override { return T("feature.screenshot.name", "Screenshot"); }
@@ -44,7 +43,7 @@ struct ScreenshotFeature : public Feature
 
 	/** @brief Captures a screenshot from the current back buffer and enqueues it for async encoding and save. */
 	void Capture();
-	/** @brief Hands finished GPU readbacks to the worker, then executes Capture() if one is pending. Render thread only; call before the wrapped buffers are cleared. */
+	/** @brief Hands finished GPU readbacks to the screenshot lane, then executes Capture() if one is pending. Render thread only; call before the wrapped buffers are cleared. */
 	void ProcessCaptureRequest();
 	/** @brief Copies the scene before the HUD draws when an SDR capture is pending, so screenshots exclude the HUD and menu blur. */
 	void SnapshotCleanScene();
@@ -114,22 +113,21 @@ private:
 		// Suppress the game's own PrintScreen capture by clearing bAllowScreenShot in memory.
 		bool disableVanillaScreenshot = true;
 		bool notify = true;  // the in-game "saved" message (not for RequestCapture's)
-		// A render-graph readback (ORGScreenshot) of the whole source, which the worker crops at cropX, cropY.
+		// A render-graph readback (ORGScreenshot) of the whole source, which the lane crops at cropX, cropY.
 		ORGScreenshot::Pixels readback;
 		uint32_t cropX = 0;
 		uint32_t cropY = 0;
-		// A burst's frame (saved as a PNG only when the burst asks), or with burstEnd its end: the worker writes its files.
+		// A burst's frame (saved as a PNG only when the burst asks), or with burstEnd its end: the lane writes its files.
 		std::shared_ptr<ScreenshotBurst::Burst> burst;
 		ScreenshotBurst::Frame burstFrame;
 		bool burstEnd = false;
 	};
 
-	std::mutex screenshotQueueMutex;
-	std::condition_variable screenshotQueueCV;
-	std::queue<PendingScreenshot> screenshotQueue;
-	std::thread screenshotWorker;
-	bool screenshotWorkerRunning = false;
-	// Render thread only: the worker never touches the immediate context.
+	// The encodes and saves, one at a time in capture order, as background tasks. Made at the first capture and never destroyed:
+	// the feature lives as long as the process.
+	RenderGraph::Frame::JobLane<PendingScreenshot>* screenshotLane = nullptr;
+	std::once_flag screenshotLaneMade;
+	// Render thread only: the screenshot lane never touches the immediate context.
 	std::vector<PendingScreenshot> pendingReadbacks;
 	Util::Subrect::Controller subrect;
 	// bAllowScreenShot as loaded from Skyrim.ini, captured before we first override it.
@@ -165,17 +163,17 @@ private:
 	bool CaptureInto(const std::shared_ptr<ScreenshotBurst::Burst>& a_burst, std::string* a_why);
 	/** @brief Once a Present: the active burst's next capture, its start, or its end. */
 	void StepBurst();
-	/** @brief The worker's part of a burst: a frame's grid (and PNG), or the files at its end. */
+	/** @brief The lane's part of a burst: a frame's grid (and PNG), or the files at its end. */
 	void ProcessBurstEntry(PendingScreenshot& a_screenshot);
 
 	/** @brief Polls in-flight staging copies without stalling and enqueues the finished ones for encoding. */
 	void ProcessPendingReadbacks();
 	/** @brief Writes bAllowScreenShot:Display in memory from disableVanillaScreenshot, restoring the ini value when off. */
 	void ApplyVanillaScreenshotSetting();
-	void EnsureWorkerThread();
-	void StopWorkerThread();
+	/** @brief Hands a capture to the lane. Any thread. */
 	void EnqueueScreenshot(PendingScreenshot&& screenshot);
-	void ScreenshotWorkerLoop();
+	/** @brief The lane's job: a capture's crop, encode and save, or a burst's entry. */
+	void ProcessScreenshot(PendingScreenshot& a_screenshot);
 	void EnsurePreviewCache(ID3D11Texture2D* sourceTexture);
 	static void ShowInGameNotification(std::string message);
 };
