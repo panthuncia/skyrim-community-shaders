@@ -4,6 +4,7 @@
 #include "RenderGraph/Engine/Engine.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Switches.h"
+#include "Scheduling/EngineJobs.h"
 
 #include <ORGModuleServices/Async/SchedulerTaskService.h>
 #include <Render/Runtime/ITaskService.h>
@@ -71,11 +72,13 @@ namespace RenderGraph::Frame
 			Executor::Desc desc;
 			desc.hotThreads = HotThreads();
 			desc.namePrefix = "CS";
+			// Skyrim's job lists (Scheduling::EngineJobs) run on host threads, a fixed set out of the workers.
+			desc.hostThreads = Scheduling::EngineJobs::HostThreads(Executor::DefaultWorkers(desc.hotThreads));
 			auto* made = new Executor(std::move(desc));
 			logger::info(
-				"[Scheduler] oneTBB: {} workers ({} hot threads); at once: {} frame-critical, {} preparation, {} background ({} while no world "
-				"frame renders) jobs; {} blocking threads",
-				made->Workers(), HotThreads(), made->FrameJobs(), made->Workers(Executor::Preparation.domain), made->BackgroundLimit(), made->Workers(),
+				"[Scheduler] oneTBB: {} workers ({} hot threads); at once: {} frame-critical, {} preparation, {} background ({} while no world frame "
+				"renders) jobs; {} host threads for Skyrim's job lists; {} blocking threads",
+				made->Workers(), HotThreads(), made->FrameJobs(), made->Workers(Executor::Preparation.domain), made->BackgroundLimit(), made->Workers(), made->HostJobs(),
 				made->Workers(Executor::Streaming.domain));
 			if (Switches::On("CS_SCHED_STATS"))
 				ReportExternalEnqueues(*made, made->CreateScope("scheduler statistics"));

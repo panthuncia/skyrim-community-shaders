@@ -5,6 +5,7 @@
 #include "Features/DrawcallLimitFix/Diagnostics/Observation.h"
 #include "Features/DrawcallLimitFix/Core/Engine/EngineReadWindow.h"
 #include "RenderGraph/Async/Lanes.h"
+#include "Scheduling/EngineJobs.h"
 
 #include <array>
 #include <cstring>
@@ -36,7 +37,8 @@ namespace DCLF
 	{
 		if (!a_object)
 			return;
-		if (EngineReadWindow::sceneWork || ::RenderGraph::Frame::OnExecutorThread())
+		// Skyrim's job lists run on the scheduler's workers too; their releases are the engine's own.
+		if (EngineReadWindow::sceneWork || (::RenderGraph::Frame::OnExecutorThread() && !Scheduling::EngineJobs::InJob()))
 			Note(a_object);
 		// The scalar deleting destructor, vtable slot 0, called with 1 to delete.
 		using Destroy = void (*)(void*, std::uint32_t);

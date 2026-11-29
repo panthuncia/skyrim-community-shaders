@@ -25,6 +25,7 @@
 		{ "role": "OMS service task", "owner": "OMS", "class": "background", "match": { "name": "OMS service task", "creator": "*LaunchServiceTask*" } },
 
 		{ "role": "CS task worker", "owner": "OMS", "class": "worker", "match": { "name": "CS task worker *" } },
+		{ "role": "CS host worker", "owner": "OMS", "class": "worker", "match": { "name": "CS host worker *" } },
 		{ "role": "CS blocking worker", "owner": "CS", "class": "blocked", "match": { "name": "CS blocking worker *" } },
 		{ "role": "CS scheduler timer", "owner": "OMS", "class": "blocked", "match": { "name": "CS scheduler timer" } },
 		{ "role": "CS ORG compute submit", "owner": "CS", "class": "blocked", "match": { "name": "CS ORG compute submit" } },
