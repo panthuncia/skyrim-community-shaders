@@ -1769,3 +1769,13 @@ pushes until the user is back.
      Release /W4 /WX build clean after a C4459 fix, Release runs 2/2. To confirm with the user: C-1 no third-person chase model
      (flicks above about 570 deg/s bounded by the limit), C-3 pitch learned (no pitch correction before the first vertical move),
      C-5 auto-off sticky until toggled, C-7 Beta off by default. Not tested with camera mods (SmoothCam, TDM, IFPV).
+
+## 2026-11-29: Camera Latency Fix on by default; uncapped updates measured (user; director)
+
+282. **Camera Latency Fix ships enabled** (user): promoted to release (1-0-0, Beta removed). **An uncapped default update rate** (user)
+     is held back on branch `hold/uncapped-default` (user, after these measurements): the cores are contended (native, /O2, quiet CPUs, latency-look). Look input to
+     Present p50: uncapped with the fix 7.3 ms (1.9-31), uncapped without 12.3 ms, cap 60 with the fix 5.5 ms (1.2-8.8), cap 60
+     without 36.2 ms. Uncapped, the game runs about 230-300 updates a second in the look segments and the render rate falls from
+     about 176 to 88-170 renders a second; `native-vulkan+quick`'s shot lands mid fade-in after the load 3 of 3 times uncapped
+     (lightness 41-47, reference 125) and passes with cap 60. Physics at uncapped rates is untested. Next: one scheduler for the game's jobs, CS's tasks and CS's threads
+     (decision 283).
