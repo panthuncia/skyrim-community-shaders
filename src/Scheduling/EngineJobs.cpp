@@ -1,9 +1,11 @@
 #include "Scheduling/EngineJobs.h"
 
+#include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Fatal.h"
 #include "Testing/Testing.h"
 
-// Addresses and layouts: docs/development/plans/sched-p3.md (Ghidra, AE 1.6.1170 and SE 1.5.97).
+// Addresses and layouts: docs/development/plans/sched-p3.md (Ghidra, AE 1.6.1170 and SE 1.5.97). The task dispatch and the wait:
+// docs/development/plans/sched-p3b.md.
 
 namespace Scheduling::EngineJobs
 {
@@ -12,27 +14,53 @@ namespace Scheduling::EngineJobs
 		using List = RE::BSJobs::JobListLocal;
 
 		// RunJobsInternal's result bits (RJI, SE 68010 / AE 69378).
+		constexpr std::uint32_t kRan = 0x1;           // ran at least one entry
 		constexpr std::uint32_t kDone = 0x2;          // reached the end marker or ran the last job
 		constexpr std::uint32_t kStalled = 0x4;       // stopped at a sync point whose signal count was not zero
 		constexpr std::uint32_t kWakeStalled = 0x10;  // passed a sync point other workers stalled at: they are pushed again
 		constexpr std::uint32_t kStale = 0x20;        // the worker's list state is of an older version: nothing ran
-		// The list's flags (+0xD0): the end marker is in the job array.
+		// The list's flags (+0xD0): done (Wait or Clear ran), and the end marker is in the job array.
+		constexpr std::uint32_t kFlagDone = 0x2;
 		constexpr std::uint32_t kEndMarker = 0x8;
 		constexpr std::int64_t kNoRound = INT64_MIN;
 
-		// A list's raw fields (CommonLib's BSJobs::JobListLocal).
-		std::int64_t Load64(const List& a_list, std::size_t a_offset)
+		// A list's atomic fields (CommonLib's BSJobs::JobListLocal).
+		std::atomic_ref<std::int64_t> Atomic(const RE::BSTAtomicValue<std::int64_t>& a_value)
 		{
-			auto* field = reinterpret_cast<std::int64_t*>(reinterpret_cast<std::uintptr_t>(&a_list) + a_offset);
-			return std::atomic_ref(*field).load();
+			return std::atomic_ref(*reinterpret_cast<std::int64_t*>(const_cast<RE::BSTAtomicValue<std::int64_t>*>(&a_value)));
 		}
-		std::int64_t CurrentJob(const List& a_list) { return Load64(a_list, offsetof(List, currentJob)); }
-		std::int32_t Version(const List& a_list) { return static_cast<std::int32_t>(Load64(a_list, offsetof(List, version))); }
-		// A worker's list state (ThreadJobListState): the version it runs at +0x8, the entry it runs at +0x10.
-		std::int32_t StateVersion(const void* a_state) { return *reinterpret_cast<const std::int32_t*>(reinterpret_cast<std::uintptr_t>(a_state) + 0x8); }
-		std::uint32_t StateEntry(const void* a_state) { return *reinterpret_cast<const std::uint32_t*>(reinterpret_cast<std::uintptr_t>(a_state) + 0x10); }
+		std::int64_t CurrentJob(const List& a_list) { return Atomic(a_list.currentJob).load(); }
+		std::int32_t Version(const List& a_list) { return static_cast<std::int32_t>(Atomic(a_list.version).load()); }
+		// The last signal group's count: the list is done when it reaches zero.
+		std::int64_t LastSignalCount(const List& a_list)
+		{
+			const auto& signals = a_list.signalJobCountArray;
+			return signals.empty() ? 0 : Atomic(signals[signals.size() - 1]).load();
+		}
+		// How many workers stalled at the sync point after signal group a_group (the high bit marks it passed).
+		std::uint32_t StalledCount(const List& a_list, std::uint32_t a_group)
+		{
+			auto& count = const_cast<RE::BSTAtomicValue<std::uint32_t>&>(a_list.stalledJobCountArray[a_group]);
+			return std::atomic_ref(*reinterpret_cast<std::uint32_t*>(&count)).load() & 0x7FFFFFFF;
+		}
 
-		/** @brief One job list's counts and its open round. */
+		/** @brief A worker's list state (ThreadJobListState, 0x20). RunJobsInternal reads +0x8, +0xC and +0x10 and writes +0x14. */
+		struct State
+		{
+			const void* list = nullptr;
+			std::int32_t version = 0;
+			std::uint32_t signal = 0;  // the signal group it is in: the signal markers it passed
+			std::uint32_t entry = 0;   // the entry it looks at next
+			std::uint32_t claimSnapshot = 0;
+			bool singleThreaded = false;
+			std::uint8_t priority = 0;
+			std::uint8_t pad[6]{};
+		};
+		static_assert(sizeof(State) == 0x20 && offsetof(State, version) == 0x8 && offsetof(State, entry) == 0x10);
+		std::int32_t StateVersion(const void* a_state) { return static_cast<const State*>(a_state)->version; }
+		std::uint32_t StateEntry(const void* a_state) { return static_cast<const State*>(a_state)->entry; }
+
+		/** @brief One job list's counts, its open round, its tasks and its waiters. */
 		struct Slot
 		{
 			std::atomic<const List*> list{ nullptr };
@@ -43,6 +71,17 @@ namespace Scheduling::EngineJobs
 			std::uint64_t ranAtOpen = 0;
 			std::uint64_t signOffsAtOpen = 0;
 			std::atomic<std::int64_t> version{ kNoRound };
+			// The tasks: the round they may join (0: none), how many are inside the list, and whether a closer waits for them to leave.
+			std::atomic<std::uint64_t> taskRound{ 0 };
+			std::atomic<std::int32_t> joined{ 0 };
+			std::atomic<bool> retiring{ false };
+			// The waiters: a count bumped when a sync point is passed or the last signal group reaches zero, and who waits on it.
+			std::atomic<std::uint32_t> progress{ 0 };
+			std::atomic<std::uint32_t> waiters{ 0 };
+			// The open round's tasks at its dispatch, re-enqueued tasks and waits, for the re-enqueue bound.
+			std::uint32_t roundTasks = 0;
+			std::atomic<std::uint64_t> roundRequeues{ 0 };
+			std::atomic<std::uint32_t> roundWaits{ 0 };
 			// Any thread.
 			std::atomic<std::uint64_t> ran{ 0 };      // entries run: jobs and markers
 			std::atomic<std::uint64_t> markers{ 0 };  // signal and sync markers among them
@@ -51,12 +90,21 @@ namespace Scheduling::EngineJobs
 			std::atomic<std::uint64_t> stalls{ 0 };
 			std::atomic<std::uint64_t> stallWakes{ 0 };
 			std::atomic<std::int64_t> inside{ 0 };  // workers in RunJobsInternal at the round's version
-			// Begin's thread.
+			std::atomic<std::uint64_t> requeues{ 0 };
+			std::atomic<std::uint64_t> late{ 0 };  // tasks that started after their round closed and ran nothing
+			std::atomic<std::uint64_t> waits{ 0 };
+			std::atomic<std::uint64_t> hostWaits{ 0 };  // waits from host threads, which help
+			std::atomic<std::uint64_t> blocks{ 0 };     // waits on progress
+			std::atomic<std::uint64_t> blockedNanoseconds{ 0 };
+			// Begin's and the closer's thread.
 			std::uint64_t rounds = 0;
 			std::uint64_t dispatched = 0;
 			std::uint64_t inlined = 0;
-			std::uint64_t wakes = 0;
+			std::uint64_t wakes = 0;  // the workers the dispatched rounds asked for
+			std::uint64_t tasks = 0;
+			std::uint64_t maxRoundRequeues = 0;
 			std::uint32_t maxEntries = 0;
+			std::uint8_t priority = 0;  // the list's overallPriority at its last Begin
 		};
 
 		constexpr std::size_t kSlots = 4096;  // Hash's 12 bits
@@ -75,15 +123,16 @@ namespace Scheduling::EngineJobs
 		std::atomic<std::uint32_t> g_watchedCount{ 0 };
 		std::uint64_t g_frameChecks = 0;
 		std::uint64_t g_frameChecksSkipped = 0;
-		// RunJobsInternal calls by call site: Submit's inline run, the worker loop, SE's JobThread::ThreadProc.
+		// RunJobsInternal calls by caller: Submit's inline run, the tasks, the waiters.
 		enum Site : std::uint32_t
 		{
 			kInline,
-			kWorkerLoop,
-			kThreadProc,
+			kTask,
+			kWaiter,
 			kSites
 		};
 		std::array<std::atomic<std::uint64_t>, kSites> g_siteCalls{};
+		std::atomic<std::uint32_t> g_workers{ 0 };
 
 		// The signal and sync markers' data pointers, the engine's functions the hooks call on.
 		std::uintptr_t g_signal = 0;
@@ -91,10 +140,11 @@ namespace Scheduling::EngineJobs
 		using SubmitFn = void (*)(List*, List*, std::uintptr_t);
 		using RunFn = std::uint32_t (*)(List*, std::uintptr_t, void*, std::uintptr_t);
 		using ListFn = void (*)(List*);
+		using InitThreadsFn = void (*)(void*, std::uint32_t, std::uint32_t);
 		SubmitFn g_submit = nullptr;
 		RunFn g_run = nullptr;
-		ListFn g_notify = nullptr;
 		ListFn g_clear = nullptr;
+		InitThreadsFn g_initThreads = nullptr;
 		bool g_installed = false;
 
 		// Per thread: the RunJobsInternal calls it is in, and the entries the innermost one ran.
@@ -118,11 +168,7 @@ namespace Scheduling::EngineJobs
 			return nullptr;
 		}
 
-		const char* NameOf(const List& a_list)
-		{
-			const auto* name = reinterpret_cast<const RE::BSFixedString*>(reinterpret_cast<std::uintptr_t>(&a_list) + offsetof(List, name));
-			return name->empty() ? "(unnamed)" : name->c_str();
-		}
+		const char* NameOf(const List& a_list) { return a_list.name.empty() ? "(unnamed)" : a_list.name.c_str(); }
 
 		Slot& Insert(const List* a_list)
 		{
@@ -140,9 +186,51 @@ namespace Scheduling::EngineJobs
 			Fail(fmt::format("more than {} job lists began; the count table is full", kSlots));
 		}
 
+		void Leave(Slot& a_slot)
+		{
+			if (a_slot.joined.fetch_sub(1) == 1 && a_slot.retiring.load())
+				a_slot.joined.notify_all();
+		}
+
+		// A task joins its round's list only while the round is open; a closer retires the round and waits for the tasks inside
+		// to leave, so no task touches a list after its Wait or Clear (the list may be freed then).
+		bool Join(Slot& a_slot, std::uint64_t a_round)
+		{
+			a_slot.joined.fetch_add(1);
+			if (a_slot.taskRound.load() == a_round)
+				return true;
+			Leave(a_slot);
+			return false;
+		}
+
+		/** @brief Closes the list to its tasks and waits for those inside to leave. They are past their last entry by then. */
+		void Retire(Slot& a_slot)
+		{
+			a_slot.taskRound.store(0);
+			a_slot.retiring.store(true);
+			for (auto inside = a_slot.joined.load(); inside; inside = a_slot.joined.load())
+				a_slot.joined.wait(inside);
+			a_slot.retiring.store(false);
+		}
+
+		void Progress(Slot& a_slot)
+		{
+			a_slot.progress.fetch_add(1);
+			if (a_slot.waiters.load())
+				a_slot.progress.notify_all();
+		}
+
+		void SignUp(List& a_list) { Atomic(a_list.numThreadsSignedUp).fetch_add(1); }
+
+		void SignOff(List& a_list)
+		{
+			if (Atomic(a_list.numThreadsSignedUp).fetch_sub(1) == 1)
+				::SetEvent(a_list.threadSignOffEvent.event);
+		}
+
 		enum class Closer
 		{
-			Wait,   // Wait's Clear: the list is done and every worker signed off
+			Wait,   // our Wait: the list is done and every worker signed off
 			Clear,  // CallClear on a list that was not waited for
 			Begin   // the next Begin on a list that was neither waited for nor cleared
 		};
@@ -176,23 +264,23 @@ namespace Scheduling::EngineJobs
 				why = fmt::format("the list has {} entries with its end marker, {} were expected", entries, a_slot.expected + 1);
 			else {
 				const auto& signals = a_list.signalJobCountArray;
-				for (std::uint32_t i = 0; i < signals.size() && why.empty(); ++i) {
-					auto* count = reinterpret_cast<std::int64_t*>(const_cast<RE::BSTAtomicValue<std::int64_t>*>(&signals[i]));
-					if (const auto left = std::atomic_ref(*count).load())
+				for (std::uint32_t i = 0; i < signals.size() && why.empty(); ++i)
+					if (const auto left = Atomic(signals[i]).load())
 						why = fmt::format("signal {} of {} still counts {} jobs", i, signals.size(), left);
-				}
 			}
 			if (why.empty() && a_closer == Closer::Wait) {
-				// Wait saw the engine's sign-up count at zero. Workers with an older ring descriptor may sign up after that; they
-				// see the new version and run nothing, so only the workers at the round's version are counted here.
+				// No JobThread holds a ring descriptor now, so the engine's sign-up count is final at the wait too.
 				const auto signOffs = a_slot.signOffs.load() - a_slot.signOffsAtOpen;
 				if (const auto inside = a_slot.inside.load())
 					why = fmt::format("{} workers are still in RunJobsInternal", inside);
+				else if (const auto signedUp = Atomic(a_list.numThreadsSignedUp).load())
+					why = fmt::format("the engine counts {} workers still signed up", signedUp);
 				else if (a_slot.expected && !signOffs)
 					why = "no worker signed off";
 			}
 			if (!why.empty())
 				Fail(fmt::format("list '{}' (round {}, version {}) at {}: {}", a_slot.name, a_slot.rounds, a_slot.version.load(), CloserName(a_closer), why));
+			a_slot.maxRoundRequeues = std::max(a_slot.maxRoundRequeues, a_slot.roundRequeues.load());
 			a_slot.version.store(kNoRound);
 		}
 
@@ -200,31 +288,26 @@ namespace Scheduling::EngineJobs
 		void Begin(List* a_list, List* a_waitFor, std::uintptr_t a_force)
 		{
 			auto& slot = Insert(a_list);
+			Retire(slot);
 			Close(slot, *a_list, Closer::Begin);
 			const auto entries = a_list->jobArray.size();
 			slot.expected = entries - ((entries && (a_list->flags & kEndMarker)) ? 1 : 0);
 			slot.maxEntries = std::max(slot.maxEntries, slot.expected);
+			slot.priority = a_list->overallPriority;
 			slot.ranAtOpen = slot.ran.load();
 			slot.signOffsAtOpen = slot.signOffs.load();
+			slot.roundTasks = 0;
+			slot.roundRequeues.store(0);
+			slot.roundWaits.store(0);
 			++slot.rounds;
 			slot.version.store(Version(*a_list));
 			g_submit(a_list, a_waitFor, a_force);
 		}
 
-		/** @brief The dispatch point (Submit's call to NotifyJobThreadForBegin): counts the list's wakes and passes it on. */
-		void Dispatch(List* a_list)
+		/** @brief Every RunJobsInternal call: one sign-up and its sign-off. Wakes the list's waiters when it made progress. */
+		std::uint32_t RunJobs(List* a_list, Site a_site, void* a_state)
 		{
-			auto* slot = Find(a_list);
-			if (!slot || slot->version.load() != Version(*a_list))
-				Fail(fmt::format("list '{}' was dispatched outside a counted Begin", NameOf(*a_list)));
-			++slot->dispatched;
-			slot->wakes += a_list->usedThreads;
-			g_notify(a_list);
-		}
-
-		/** @brief Every RunJobsInternal call: one sign-up and its sign-off. */
-		std::uint32_t RunJobs(List* a_list, std::uintptr_t a_thread, void* a_state, std::uintptr_t a_limit)
-		{
+			++g_siteCalls[a_site];
 			auto* slot = Find(a_list);
 			if (!slot)
 				Fail(fmt::format("list '{}' ran before any counted Begin", NameOf(*a_list)));
@@ -235,7 +318,8 @@ namespace Scheduling::EngineJobs
 			const auto outer = t_ran;
 			t_ran = 0;
 			++t_depth;
-			const auto status = g_run(a_list, a_thread, a_state, a_limit);
+			// No batch limit: the engine's limit only interleaves the lists one JobThread holds.
+			const auto status = g_run(a_list, 0, a_state, 0);
 			--t_depth;
 			const auto ran = t_ran;
 			t_ran = outer;
@@ -254,30 +338,352 @@ namespace Scheduling::EngineJobs
 			}
 			if (current)
 				--slot->inside;
+			if (!(status & kStale) && ((status & kWakeStalled) || LastSignalCount(*a_list) <= 0))
+				Progress(*slot);
 			return status;
 		}
 
 		/** @brief Submit's inline run (a list asking for no workers, or forced): the Begin thread runs it alone. */
-		std::uint32_t RunInline(List* a_list, std::uintptr_t a_thread, void* a_state, std::uintptr_t a_limit)
+		std::uint32_t RunInline(List* a_list, std::uintptr_t, void* a_state, std::uintptr_t)
 		{
 			if (auto* slot = Find(a_list))
 				++slot->inlined;
-			++g_siteCalls[kInline];
-			return RunJobs(a_list, a_thread, a_state, a_limit);
+			return RunJobs(a_list, kInline, a_state);
 		}
 
-		/** @brief The worker loop's RunJobsInternal call: every JobThread on AE, only Wait's helping on SE. */
-		std::uint32_t RunFromWorkerLoop(List* a_list, std::uintptr_t a_thread, void* a_state, std::uintptr_t a_limit)
+		/** @brief The JobThreads' RunJobsInternal calls (the worker loop; SE's ThreadProc). No list reaches a JobThread now. */
+		[[noreturn]] std::uint32_t RunOnJobThread(List* a_list, std::uintptr_t, void*, std::uintptr_t)
 		{
-			++g_siteCalls[kWorkerLoop];
-			return RunJobs(a_list, a_thread, a_state, a_limit);
+			Fail(fmt::format("a JobThread ran list '{}': every list runs as tasks, so none should reach the JobThreads' rings", NameOf(*a_list)));
 		}
 
-		/** @brief SE's JobThread::ThreadProc, which inlines the worker loop and calls RunJobsInternal itself. */
-		std::uint32_t RunFromThreadProc(List* a_list, std::uintptr_t a_thread, void* a_state, std::uintptr_t a_limit)
+		/** @brief What a task carries: its list's slot and round, and where in the list it starts. */
+		struct ListTask
 		{
-			++g_siteCalls[kThreadProc];
-			return RunJobs(a_list, a_thread, a_state, a_limit);
+			Slot* slot = nullptr;
+			std::uint64_t round = 0;
+			std::int32_t version = 0;
+			std::uint32_t entry = 0;
+			std::uint32_t signal = 0;
+		};
+
+		void RunTask(const ListTask& a_task);
+
+		void Enqueue(const ListTask& a_task, ::RenderGraph::Frame::Executor::HostOrder a_order = ::RenderGraph::Frame::Executor::HostOrder::Last)
+		{
+			auto& executor = ::RenderGraph::Frame::SharedExecutor();
+			// Never cancelled: the scheduler is never shut down.
+			static const auto scope = executor.CreateScope("Skyrim job lists");
+			if (!executor.DispatchHostJob(scope, "Skyrim job list", [a_task](const org::async::TaskContext&) { RunTask(a_task); }, a_order))
+				Fail("the scheduler refused a job list's task");
+		}
+
+		/**
+		* @brief A state passed a sync point that others stalled at (0x10): enqueues a task for each of them from where it is, as the
+		* engine's worker loop pushes the list back into its ring. Fatal past the round's bound.
+		*/
+		void Requeue(Slot& a_slot, const List& a_list, const State& a_state, std::uint64_t a_round)
+		{
+			const auto stalled = StalledCount(a_list, a_state.signal - 1);
+			if (!stalled)
+				return;
+			// Each stall ends a task and each pass enqueues one per stall, so the tasks alive stay at the dispatched ones plus the
+			// waiters' stalls, and a waiter stalls at most once per sync point passed plus once. Over the list's sync points that
+			// bounds the round's re-enqueues.
+			const std::uint64_t syncs = a_list.numSyncs;
+			const auto bound = syncs * a_slot.roundTasks + syncs * (syncs + 1) * a_slot.roundWaits.load();
+			const auto requeued = a_slot.roundRequeues.fetch_add(stalled) + stalled;
+			if (requeued > bound)
+				Fail(fmt::format("list '{}' (round {}): {} tasks re-enqueued at its sync points, more than the bound of {} ({} sync points, {} tasks, {} waits)",
+					a_slot.name, a_slot.rounds, requeued, bound, syncs, a_slot.roundTasks, a_slot.roundWaits.load()));
+			a_slot.requeues += stalled;
+			// Ahead of the queued lists: the list is under way and someone waits for it, as a JobThread's re-push runs it before new lists.
+			for (auto n = stalled; n; --n)
+				Enqueue({ &a_slot, a_round, a_state.version, a_state.entry, a_state.signal }, ::RenderGraph::Frame::Executor::HostOrder::First);
+		}
+
+		/**
+		* @brief Runs a_state on a_list until the list is done for it or it stalls at a sync point, re-enqueueing the tasks of the
+		* sync points it passes. Returns the last status.
+		*/
+		std::uint32_t RunState(Slot& a_slot, List& a_list, State& a_state, Site a_site, std::uint64_t a_round)
+		{
+			for (;;) {
+				const auto status = RunJobs(&a_list, a_site, &a_state);
+				if (status & kWakeStalled)
+					Requeue(a_slot, a_list, a_state, a_round);
+				if (status & (kDone | kStalled | kStale))
+					return status;
+				if (!(status & (kRan | kWakeStalled)))
+					Fail(fmt::format("list '{}': RunJobsInternal ran nothing and did not stop (status {:#x}, entry {}, claimed {})", a_slot.name, status, a_state.entry,
+						CurrentJob(a_list)));
+			}
+		}
+
+		/**
+		* @brief The per-thread state a JobThread has before its first job (sched-p3.md, BSThread's start path), set up on a host
+		* thread before its first Skyrim job: the scrap heap, and a stand-in BSThread whose start event installs Havok's memory router
+		* (pre-registered with the JobThreads' 0x32000 stack). The stop event goes out when the thread exits.
+		*/
+		struct Worker
+		{
+			struct StandIn  // BSThread's layout (CommonLib's RE::BSThread)
+			{
+				std::uintptr_t vtable = 0;
+				::CRITICAL_SECTION lock{};
+				HANDLE thread = nullptr;
+				HANDLE ownerThread = nullptr;
+				DWORD threadID = 0;
+				DWORD ownerThreadID = 0;
+				bool initialized = false;
+			};
+			static_assert(sizeof(StandIn) == sizeof(RE::BSThread) && offsetof(StandIn, thread) == 0x30 && offsetof(StandIn, threadID) == 0x40 &&
+						  offsetof(StandIn, initialized) == 0x48);
+
+			std::unique_ptr<StandIn> standIn;
+
+			// The engine's BSThreadEvent source, or 0 before it is made.
+			static std::uintptr_t Source() { return *reinterpret_cast<const std::uintptr_t*>(REL::RelocationID(523670, 410209).address()); }
+
+			// BSThreadEvent: the thread, 0 at its start and 1 at its stop, sent through the engine's source as BSThread's entry does.
+			static void Send(std::uintptr_t a_source, StandIn* a_thread, std::uint32_t a_type)
+			{
+				struct
+				{
+					void* thread;
+					std::uint32_t type;
+				} event{ a_thread, a_type };
+				using SendFn = void (*)(std::uintptr_t, void*);
+				static REL::Relocation<SendFn> send{ REL::RelocationID(67164, 68462) };
+				send(a_source + 8, &event);
+			}
+
+			void Prepare()
+			{
+				if (standIn)
+					return;
+				if (const auto onStart = *reinterpret_cast<const std::uintptr_t*>(REL::RelocationID(523798, 410358).address()))
+					Fail(fmt::format("the JobThread start callback is set ({:#x}); it expects a JobThread, and Skyrim's jobs run on the scheduler's host threads", onStart));
+				const auto source = Source();
+				if (!source)
+					Fail("the engine's BSThread event source is not made yet, so a worker cannot set up Havok's thread memory");
+				std::ignore = RE::MemoryManager::GetSingleton()->GetThreadScrapHeap();
+				auto made = std::make_unique<StandIn>();
+				made->vtable = RE::VTABLE_BSThread[0].address();
+				::InitializeCriticalSection(&made->lock);
+				if (!::DuplicateHandle(::GetCurrentProcess(), ::GetCurrentThread(), ::GetCurrentProcess(), &made->thread, 0, FALSE, DUPLICATE_SAME_ACCESS))
+					Fail(fmt::format("a worker's thread handle could not be duplicated ({})", ::GetLastError()));
+				made->threadID = ::GetCurrentThreadId();
+				made->initialized = true;
+				using PreRegisterFn = void (*)(void*, std::uint32_t);
+				static REL::Relocation<PreRegisterFn> preRegister{ REL::RelocationID(77203, 79091) };
+				preRegister(made.get(), 0x32000);
+				Send(source, made.get(), 0);
+				standIn = std::move(made);
+				++g_workers;
+			}
+
+			~Worker()
+			{
+				if (!standIn)
+					return;
+				if (const auto source = Source())
+					Send(source, standIn.get(), 1);
+				::CloseHandle(standIn->thread);
+				::DeleteCriticalSection(&standIn->lock);
+			}
+		};
+		thread_local Worker t_worker;
+
+		/** @brief One task: joins its list's round, signs up, runs the list from its start and signs off. A host thread. */
+		void RunTask(const ListTask& a_task)
+		{
+			t_worker.Prepare();
+			auto& slot = *a_task.slot;
+			if (!Join(slot, a_task.round)) {
+				++slot.late;
+				return;
+			}
+			auto& list = *const_cast<List*>(slot.list.load());
+			SignUp(list);
+			State state;
+			state.version = a_task.version;
+			state.signal = a_task.signal;
+			state.entry = state.claimSnapshot = a_task.entry;
+			state.priority = list.overallPriority;
+			RunState(slot, list, state, kTask, a_task.round);
+			SignOff(list);
+			Leave(slot);
+		}
+
+		/**
+		* @brief The dispatch point (Submit's call to NotifyJobThreadForBegin): the list becomes tasks on the scheduler's host threads,
+		* as many as it asks for workers, at most one per entry and one per host thread.
+		*/
+		void Dispatch(List* a_list)
+		{
+			auto* slot = Find(a_list);
+			if (!slot || slot->version.load() != Version(*a_list))
+				Fail(fmt::format("list '{}' was dispatched outside a counted Begin", NameOf(*a_list)));
+			if (a_list->waitForGuard)
+				Fail(fmt::format("list '{}' waits for another list (Begin's second argument); no engine caller does that and the task dispatch does not", slot->name));
+			const auto tasks = std::min({ a_list->usedThreads, slot->expected, ::RenderGraph::Frame::SharedExecutor().HostJobs() });
+			++slot->dispatched;
+			slot->wakes += a_list->usedThreads;
+			slot->tasks += tasks;
+			slot->roundTasks = tasks;
+			const auto round = slot->rounds;
+			slot->taskRound.store(round);
+			for (auto n = tasks; n; --n)
+				Enqueue({ slot, round, Version(*a_list), 0, 0 });
+		}
+
+		/**
+		* @brief JobList::Finish's wait (Wait, replaced whole). A host thread (a job waiting on a list it began) runs the list's
+		* unclaimed entries itself, as a JobThread helps; any other thread, the main thread among them, runs none, as before. Then it
+		* blocks on the list's progress until the last signal group is done. It never runs another list's entries and never spins.
+		*/
+		void Wait(List* a_list)
+		{
+			// The engine's early returns, in its order.
+			if (a_list->jobArray.empty()) {
+				a_list->flags |= kFlagDone;
+				return;
+			}
+			if ((a_list->flags & kFlagDone) || a_list->signalJobCountArray.empty())
+				return;
+			auto* slot = Find(a_list);
+			if (!slot)
+				Fail(fmt::format("list '{}' was waited for before any counted Begin", NameOf(*a_list)));
+			++slot->waits;
+			slot->roundWaits.fetch_add(1);
+			slot->waiters.fetch_add(1);
+			// Some jobs branch on the main thread (they do the work at once there, else queue it), so only the threads that run jobs
+			// help.
+			const bool helps = ::RenderGraph::Frame::Executor::OnHostThread();
+			if (helps)
+				++slot->hostWaits;
+			while (LastSignalCount(*a_list) > 0) {
+				const auto seen = slot->progress.load();
+				if (helps) {
+					// From the claim cursor, in the signal group the markers before it open, as the engine's helping waiter starts.
+					State state;
+					state.version = Version(*a_list);
+					state.entry = state.claimSnapshot = static_cast<std::uint32_t>(CurrentJob(*a_list));
+					for (std::uint32_t i = 0; i < state.entry; ++i)
+						if (reinterpret_cast<std::uintptr_t>(a_list->jobArray[i].data) == g_signal)
+							++state.signal;
+					state.priority = a_list->overallPriority;
+					SignUp(*a_list);
+					RunState(*slot, *a_list, state, kWaiter, slot->taskRound.load());
+					SignOff(*a_list);
+					if (LastSignalCount(*a_list) <= 0)
+						break;
+				}
+				// Entries other threads hold, or a sync point they have to pass first.
+				const auto start = std::chrono::steady_clock::now();
+				slot->progress.wait(seen);
+				++slot->blocks;
+				slot->blockedNanoseconds += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count());
+			}
+			slot->waiters.fetch_sub(1);
+			Retire(*slot);
+			Atomic(a_list->version).fetch_add(1);
+			// Nobody else signs up now; the engine's own wait, kept as it is.
+			while (Atomic(a_list->numThreadsSignedUp).load() > 0)
+				::WaitForSingleObjectEx(a_list->threadSignOffEvent.event, INFINITE, FALSE);
+			Close(*slot, *a_list, Closer::Wait);
+			g_clear(a_list);
+			a_list->flags |= kFlagDone;
+		}
+
+		/** @brief JobList::CallClear's body: clears a list without waiting for it. */
+		void CallClear(RE::BSJobs::JobList* a_list)
+		{
+			auto* list = a_list->jobList;
+			if (!list)
+				return;
+			if (auto* slot = Find(list)) {
+				Retire(*slot);
+				Close(*slot, *list, Closer::Clear);
+			}
+			g_clear(list);
+		}
+
+		/** @brief Main's init makes the JobThreads (JobThread init, iMaxJobThreads as its count): one, which no list reaches. */
+		void InitJobThreads(void* a_priorities, std::uint32_t a_prioritiesCount, std::uint32_t a_maxThreads)
+		{
+			logger::info("[EngineJobs] JobThread init asked for {} (iMaxJobThreads); it makes 1: the job lists run as tasks", a_maxThreads);
+			g_initThreads(a_priorities, a_prioritiesCount, 1);
+		}
+
+		void Report()
+		{
+			if (!g_installed)
+				return;
+			std::vector<const Slot*> used;
+			for (const auto& slot : g_slots)
+				if (slot.list.load() && slot.rounds)
+					used.push_back(&slot);
+			std::ranges::sort(used, [](const Slot* a, const Slot* b) { return a->ran.load() > b->ran.load(); });
+			std::uint64_t ran = 0, markers = 0, signOffs = 0, rounds = 0, stale = 0, tasks = 0, requeues = 0, late = 0, waits = 0, blocks = 0, blockedNanoseconds = 0;
+			nlohmann::json lists = nlohmann::json::array();
+			for (const auto* slot : used) {
+				const auto slotRan = slot->ran.load(), slotMarkers = slot->markers.load(), slotSignOffs = slot->signOffs.load();
+				ran += slotRan;
+				markers += slotMarkers;
+				signOffs += slotSignOffs;
+				rounds += slot->rounds;
+				stale += slot->stale.load();
+				tasks += slot->tasks;
+				requeues += slot->requeues.load();
+				late += slot->late.load();
+				waits += slot->waits.load();
+				blocks += slot->blocks.load();
+				blockedNanoseconds += slot->blockedNanoseconds.load();
+				logger::info(
+					"[EngineJobs] list '{}': {} rounds ({} dispatched as {} tasks for {} asked workers, {} inline), {} jobs and {} markers, {} sign-offs, {} stalls, {} stall "
+					"wakes, {} re-enqueued (at most {} a round), {} late tasks, {} stale; {} waits ({} on host threads), {} blocked for {:.1f} ms; up to {} entries, "
+					"priority {}",
+					slot->name, slot->rounds, slot->dispatched, slot->tasks, slot->wakes, slot->inlined, slotRan - slotMarkers, slotMarkers, slotSignOffs, slot->stalls.load(),
+					slot->stallWakes.load(), slot->requeues.load(), slot->maxRoundRequeues, slot->late.load(), slot->stale.load(), slot->waits.load(), slot->hostWaits.load(),
+					slot->blocks.load(), slot->blockedNanoseconds.load() / 1e6, slot->maxEntries, slot->priority);
+				lists.push_back({ { "name", slot->name }, { "rounds", slot->rounds }, { "dispatched", slot->dispatched }, { "tasks", slot->tasks }, { "wakes", slot->wakes },
+					{ "inline", slot->inlined }, { "jobs", slotRan - slotMarkers }, { "markers", slotMarkers }, { "sign_offs", slotSignOffs }, { "stalls", slot->stalls.load() },
+					{ "stall_wakes", slot->stallWakes.load() }, { "requeues", slot->requeues.load() }, { "max_round_requeues", slot->maxRoundRequeues }, { "late", slot->late.load() },
+					{ "stale", slot->stale.load() }, { "waits", slot->waits.load() }, { "host_waits", slot->hostWaits.load() }, { "blocks", slot->blocks.load() }, { "blocked_ms", slot->blockedNanoseconds.load() / 1e6 } });
+			}
+			// The line cs-test reads.
+			logger::info(
+				"[EngineJobs] {} lists, {} rounds, {} jobs and {} markers, {} sign-offs, {} stale; every round matched the engine's bookkeeping; frame-job checks {} ({} skipped while "
+				"the serving thread ran)",
+				used.size(), rounds, ran - markers, markers, signOffs, stale, g_frameChecks, g_frameChecksSkipped);
+			logger::info(
+				"[EngineJobs] {} tasks on {} workers, {} re-enqueued at sync points, {} late; {} waits, {} blocked for {:.1f} ms; RunJobsInternal calls: Submit inline {}, tasks {}, "
+				"waiters {}",
+				tasks, g_workers.load(), requeues, late, waits, blocks, blockedNanoseconds / 1e6, g_siteCalls[kInline].load(), g_siteCalls[kTask].load(), g_siteCalls[kWaiter].load());
+			::Testing::SetReport("engine_jobs", { { "lists", std::move(lists) }, { "rounds", rounds }, { "jobs", ran - markers }, { "markers", markers }, { "sign_offs", signOffs },
+													{ "stale", stale }, { "frame_checks", g_frameChecks }, { "tasks", tasks }, { "workers", g_workers.load() }, { "requeues", requeues },
+													{ "late", late }, { "waits", waits }, { "blocks", blocks }, { "blocked_ms", blockedNanoseconds / 1e6 } });
+		}
+
+		/** @brief Fatal unless a_site is a call or jump (a_opcode) to a_target. */
+		void RequireBranch(std::string_view a_what, std::uintptr_t a_site, std::uint8_t a_opcode, std::uintptr_t a_target)
+		{
+			const auto* bytes = reinterpret_cast<const std::uint8_t*>(a_site);
+			const auto base = REL::Module::get().base();
+			if (bytes[0] != a_opcode)
+				Fail(fmt::format("{} at {:#x} is not the engine's code (byte {:#04x}, another mod patched it)", a_what, a_site - base, bytes[0]));
+			const auto target = a_site + 5 + *reinterpret_cast<const std::int32_t*>(a_site + 1);
+			if (target != a_target)
+				Fail(fmt::format("{} at {:#x} goes to {:#x}, not the engine's {:#x} (another mod patched it)", a_what, a_site - base, target - base, a_target - base));
+		}
+
+		/** @brief Fatal unless a_site holds a_bytes. */
+		void RequireBytes(std::string_view a_what, std::uintptr_t a_site, std::span<const std::uint8_t> a_bytes)
+		{
+			if (std::memcmp(reinterpret_cast<const void*>(a_site), a_bytes.data(), a_bytes.size()) != 0)
+				Fail(fmt::format("{} at {:#x} is not the engine's code (another mod patched it)", a_what, a_site - REL::Module::get().base()));
 		}
 
 		/** @brief Called by the job stub after each entry RunJobsInternal ran. Any thread. */
@@ -305,78 +711,6 @@ namespace Scheduling::EngineJobs
 						break;
 					}
 			}
-		}
-
-		/** @brief Wait's call to Clear: the list is done and signed off. */
-		void ClearAfterWait(List* a_list)
-		{
-			if (auto* slot = Find(a_list))
-				Close(*slot, *a_list, Closer::Wait);
-			g_clear(a_list);
-		}
-
-		/** @brief JobList::CallClear's body: clears a list without waiting for it. */
-		void CallClear(RE::BSJobs::JobList* a_list)
-		{
-			auto* list = a_list->jobList;
-			if (!list)
-				return;
-			if (auto* slot = Find(list))
-				Close(*slot, *list, Closer::Clear);
-			g_clear(list);
-		}
-
-		void Report()
-		{
-			if (!g_installed)
-				return;
-			std::vector<const Slot*> used;
-			for (const auto& slot : g_slots)
-				if (slot.list.load() && slot.rounds)
-					used.push_back(&slot);
-			std::ranges::sort(used, [](const Slot* a, const Slot* b) { return a->ran.load() > b->ran.load(); });
-			std::uint64_t ran = 0, markers = 0, signOffs = 0, rounds = 0, stale = 0;
-			nlohmann::json lists = nlohmann::json::array();
-			for (const auto* slot : used) {
-				const auto slotRan = slot->ran.load(), slotMarkers = slot->markers.load(), slotSignOffs = slot->signOffs.load();
-				ran += slotRan;
-				markers += slotMarkers;
-				signOffs += slotSignOffs;
-				rounds += slot->rounds;
-				stale += slot->stale.load();
-				logger::info("[EngineJobs] list '{}': {} rounds ({} dispatched with {} wakes, {} inline), {} jobs and {} markers, {} sign-offs, {} stalls, {} stall wakes, {} stale, up to {} entries",
-					slot->name, slot->rounds, slot->dispatched, slot->wakes, slot->inlined, slotRan - slotMarkers, slotMarkers, slotSignOffs, slot->stalls.load(), slot->stallWakes.load(),
-					slot->stale.load(), slot->maxEntries);
-				lists.push_back({ { "name", slot->name }, { "rounds", slot->rounds }, { "dispatched", slot->dispatched }, { "wakes", slot->wakes }, { "inline", slot->inlined },
-					{ "jobs", slotRan - slotMarkers }, { "markers", slotMarkers }, { "sign_offs", slotSignOffs }, { "stalls", slot->stalls.load() },
-					{ "stall_wakes", slot->stallWakes.load() }, { "stale", slot->stale.load() } });
-			}
-			// The line cs-test reads.
-			logger::info("[EngineJobs] {} lists, {} rounds, {} jobs and {} markers, {} sign-offs, {} stale; every round matched the engine's bookkeeping; frame-job checks {} ({} skipped while the serving thread ran)",
-				used.size(), rounds, ran - markers, markers, signOffs, stale, g_frameChecks, g_frameChecksSkipped);
-			logger::info("[EngineJobs] RunJobsInternal calls by site: Submit inline {}, worker loop {}, JobThread::ThreadProc {}", g_siteCalls[kInline].load(),
-				g_siteCalls[kWorkerLoop].load(), g_siteCalls[kThreadProc].load());
-			::Testing::SetReport("engine_jobs", { { "lists", std::move(lists) }, { "rounds", rounds }, { "jobs", ran - markers }, { "markers", markers }, { "sign_offs", signOffs },
-													{ "stale", stale }, { "frame_checks", g_frameChecks } });
-		}
-
-		/** @brief Fatal unless a_site is a call or jump (a_opcode) to a_target. */
-		void RequireBranch(std::string_view a_what, std::uintptr_t a_site, std::uint8_t a_opcode, std::uintptr_t a_target)
-		{
-			const auto* bytes = reinterpret_cast<const std::uint8_t*>(a_site);
-			const auto base = REL::Module::get().base();
-			if (bytes[0] != a_opcode)
-				Fail(fmt::format("{} at {:#x} is not the engine's code (byte {:#04x}, another mod patched it)", a_what, a_site - base, bytes[0]));
-			const auto target = a_site + 5 + *reinterpret_cast<const std::int32_t*>(a_site + 1);
-			if (target != a_target)
-				Fail(fmt::format("{} at {:#x} goes to {:#x}, not the engine's {:#x} (another mod patched it)", a_what, a_site - base, target - base, a_target - base));
-		}
-
-		/** @brief Fatal unless a_site holds a_bytes. */
-		void RequireBytes(std::string_view a_what, std::uintptr_t a_site, std::span<const std::uint8_t> a_bytes)
-		{
-			if (std::memcmp(reinterpret_cast<const void*>(a_site), a_bytes.data(), a_bytes.size()) != 0)
-				Fail(fmt::format("{} at {:#x} is not the engine's code (another mod patched it)", a_what, a_site - REL::Module::get().base()));
 		}
 
 		/**
@@ -428,7 +762,8 @@ namespace Scheduling::EngineJobs
 			return;
 		const auto version = REL::Module::get().version();
 		if (version != REL::Version(1, 6, 1170, 0) && version != REL::Version(1, 5, 97, 0)) {
-			logger::info("[EngineJobs] the job sites are checked for AE 1.6.1170 and SE 1.5.97 only; this runtime is {}, so the job counts are off", version.string());
+			logger::info("[EngineJobs] the job sites are checked for AE 1.6.1170 and SE 1.5.97 only; this runtime is {}, so Skyrim's JobThreads run its job lists",
+				version.string());
 			return;
 		}
 		const bool se = !REL::Module::IsAE();
@@ -443,6 +778,7 @@ namespace Scheduling::EngineJobs
 		const auto notify = REL::RelocationID(68047, 69398).address();
 		const auto clear = REL::RelocationID(68054, 69404).address();
 		const auto callClear = REL::RelocationID(67994, 69355).address();
+		const auto initThreads = REL::RelocationID(67999, 69362).address();
 		g_signal = REL::RelocationID(523799, 410353).address();
 		g_sync = REL::RelocationID(523800, 410354).address();
 
@@ -452,8 +788,9 @@ namespace Scheduling::EngineJobs
 		const auto workerRun = run + REL::Relocate(0x22C, 0x35C);
 		// SE's JobThread::ThreadProc inlines the worker loop and calls RunJobsInternal itself; AE's calls the loop.
 		const auto threadRun = se ? REL::ID(68058).address() + 0x313 : 0;
-		const auto waitClear = wait + REL::Relocate(0xFD, 0xDF);
 		const auto jobCall = runJobs + REL::Relocate(0xC0, 0xC7);
+		// Main's init: mov r8d,[iMaxJobThreads]; xor edx,edx; xor ecx,ecx; call JobThread init.
+		const auto initCall = REL::RelocationID(35548, 36547).address() + REL::Relocate(0x642, 0x9B2);
 		RequireBranch("JobList::Begin's first jump to Submit", beginJumpA, 0xE9, submit);
 		RequireBranch("JobList::Begin's second jump to Submit", beginJumpB, 0xE9, submit);
 		RequireBranch("Submit's inline RunJobsInternal call", submitRun, 0xE8, runJobs);
@@ -461,7 +798,9 @@ namespace Scheduling::EngineJobs
 		RequireBranch("the worker loop's RunJobsInternal call", workerRun, 0xE8, runJobs);
 		if (threadRun)
 			RequireBranch("JobThread::ThreadProc's RunJobsInternal call", threadRun, 0xE8, runJobs);
-		RequireBranch("Wait's Clear call", waitClear, 0xE8, clear);
+		RequireBranch("Main's init's JobThread init call", initCall, 0xE8, initThreads);
+		// push rbx; sub rsp,0x20; cmp dword [rcx+0x10],0
+		RequireBytes("JobList's Wait", wait, std::array<std::uint8_t, 10>{ 0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x83, 0x79, 0x10, 0x00 });
 		// mov rcx,[rcx]; test rcx,rcx; jnz Clear; ret
 		RequireBytes("JobList::CallClear", callClear, std::array<std::uint8_t, 8>{ 0x48, 0x8B, 0x09, 0x48, 0x85, 0xC9, 0x0F, 0x85 });
 		if (callClear + 12 + *reinterpret_cast<const std::int32_t*>(callClear + 8) != clear || *reinterpret_cast<const std::uint8_t*>(callClear + 12) != 0xC3)
@@ -472,17 +811,20 @@ namespace Scheduling::EngineJobs
 
 		g_submit = reinterpret_cast<SubmitFn>(submit);
 		g_run = reinterpret_cast<RunFn>(runJobs);
-		g_notify = reinterpret_cast<ListFn>(notify);
 		g_clear = reinterpret_cast<ListFn>(clear);
+		g_initThreads = reinterpret_cast<InitThreadsFn>(initThreads);
 		std::ignore = trampoline.write_branch<5>(beginJumpA, &Begin);
 		std::ignore = trampoline.write_branch<5>(beginJumpB, &Begin);
 		std::ignore = trampoline.write_call<5>(submitRun, &RunInline);
 		std::ignore = trampoline.write_call<5>(submitNotify, &Dispatch);
-		std::ignore = trampoline.write_call<5>(workerRun, &RunFromWorkerLoop);
+		std::ignore = trampoline.write_call<5>(workerRun, &RunOnJobThread);
 		if (threadRun)
-			std::ignore = trampoline.write_call<5>(threadRun, &RunFromThreadProc);
-		std::ignore = trampoline.write_call<5>(waitClear, &ClearAfterWait);
-		// Its entry's 5 bytes end inside test rcx,rcx; the rest is never reached, so the boundary check is skipped.
+			std::ignore = trampoline.write_call<5>(threadRun, &RunOnJobThread);
+		std::ignore = trampoline.write_call<5>(initCall, &InitJobThreads);
+		// Wait is replaced whole: Finish jumps to it and the list's destructor calls it. Its entry's 5 bytes end inside sub; the
+		// rest is never reached, so the boundary check is skipped.
+		std::ignore = trampoline.write_branch<5>(wait, &Wait, true);
+		// Its entry's 5 bytes end inside test rcx,rcx; the rest is never reached either.
 		std::ignore = trampoline.write_branch<5>(callClear, &CallClear, true);
 		// The job call becomes a call to the stub, padded with an 8-byte and a 4-byte NOP.
 		const auto stub = PlaceJobStub(trampoline);
@@ -494,9 +836,17 @@ namespace Scheduling::EngineJobs
 		std::memcpy(patch.data() + 1, &rel32, 4);
 		REL::safe_write(jobCall, patch.data(), patch.size());
 
+		// Its waits block now instead of spinning on SwitchToThread, so the main thread may run above the workers it waits for
+		// (cpu-scheduling.md, the director's review). Plugin load runs on the main thread.
+		if (!::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL))
+			logger::warn("[EngineJobs] raising the main thread failed ({})", ::GetLastError());
+
 		g_installed = true;
 		::Testing::RegisterExitReport(Report);
-		logger::info("[EngineJobs] counting Skyrim's job lists at Begin, the dispatch, {} RunJobsInternal calls, each entry and the clears ({})", threadRun ? 3 : 2, se ? "SE" : "AE");
+		logger::info(
+			"[EngineJobs] Skyrim's job lists run as tasks on the scheduler and their waits help, then block ({}); counted at Begin, each RunJobsInternal call, each entry and the "
+			"clears; the main thread (thread {}) runs above normal",
+			se ? "SE" : "AE", ::GetCurrentThreadId());
 	}
 
 	void LogEngineState()
@@ -509,8 +859,20 @@ namespace Scheduling::EngineJobs
 		const auto maxThreads = static_cast<std::uint32_t>(read(REL::RelocationID(508784, 380745).address() + 8));
 		const auto onCreate = read(REL::RelocationID(523797, 410357).address());
 		const auto onStart = read(REL::RelocationID(523798, 410358).address());
-		logger::info("[EngineJobs] {} JobThreads (iMaxJobThreads {}); JobThread callbacks: create {:#x}, start {:#x}", threads, maxThreads, onCreate, onStart);
+		logger::info("[EngineJobs] {} JobThreads (iMaxJobThreads {}); JobThread callbacks: create {:#x}, start {:#x}; lists run on {} host threads", threads, maxThreads, onCreate,
+			onStart, ::RenderGraph::Frame::SharedExecutor().HostJobs());
+		if (threads != 1)
+			Fail(fmt::format("Main's init made {} JobThreads, not 1", threads));
 	}
+
+	unsigned HostThreads(unsigned a_workers) noexcept
+	{
+		// Half the workers, at least two (the main thread does not help, and one thread made 4 CPUs lose a fifth of their updates)
+		// and at most the six the lists ask for.
+		return g_installed ? std::clamp(a_workers / 2, 2u, kListThreads) : 0u;
+	}
+
+	bool InJob() noexcept { return t_depth != 0; }
 
 	void WatchFrameJob(std::uintptr_t a_thunk, const std::atomic<std::uint64_t>* a_calls, const char* a_name)
 	{

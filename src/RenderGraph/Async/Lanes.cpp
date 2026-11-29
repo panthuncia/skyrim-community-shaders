@@ -4,6 +4,7 @@
 #include "RenderGraph/Engine/Engine.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Switches.h"
+#include "Scheduling/EngineJobs.h"
 
 #include <ORGModuleServices/Async/SchedulerTaskService.h>
 #include <Render/Runtime/ITaskService.h>
@@ -71,14 +72,19 @@ namespace RenderGraph::Frame
 			Executor::Desc desc;
 			desc.hotThreads = HotThreads();
 			desc.namePrefix = "CS";
+			// Skyrim's job lists (Scheduling::EngineJobs) run on host threads, a fixed set out of the workers. Two workers stay at
+			// least: a frame values job waits for its turn behind another frame job, so one worker deadlocks (4 CPUs, 2026-11-29).
+			const unsigned free = Executor::DefaultWorkers(desc.hotThreads);
+			desc.hostThreads = Scheduling::EngineJobs::HostThreads(free);
+			desc.workers = (std::max)(2u, free - desc.hostThreads);
 			auto* made = new Executor(std::move(desc));
 			// No world frame renders before the first one does: the startup compiles may take every worker (Q-2). FrameDriver sets it
 			// from each render frame's snapshot from then on.
 			made->SetBackgroundWide(true);
 			logger::info(
-				"[Scheduler] oneTBB: {} workers ({} hot threads); at once: {} frame-critical, {} preparation, {} background ({} while no world "
-				"frame renders) jobs; {} blocking threads",
-				made->Workers(), HotThreads(), made->FrameJobs(), made->Workers(Executor::Preparation.domain), made->BackgroundLimit(), made->Workers(),
+				"[Scheduler] oneTBB: {} workers ({} hot threads); at once: {} frame-critical, {} preparation, {} background ({} while no world frame "
+				"renders) jobs; {} host threads for Skyrim's job lists; {} blocking threads",
+				made->Workers(), HotThreads(), made->FrameJobs(), made->Workers(Executor::Preparation.domain), made->BackgroundLimit(), made->Workers(), made->HostJobs(),
 				made->Workers(Executor::Streaming.domain));
 			if (Switches::On("CS_SCHED_STATS"))
 				ReportExternalEnqueues(*made, made->CreateScope("scheduler statistics"));

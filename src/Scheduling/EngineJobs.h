@@ -3,30 +3,50 @@
 #include <atomic>
 #include <cstdint>
 
-// Skyrim's job lists, counted at their dispatch (docs/development/plans/cpu-scheduling.md, phase 3, step one;
-// docs/development/plans/sched-p3.md).
+// Skyrim's job lists as tasks on CS's scheduler (docs/development/plans/cpu-scheduling.md, phase 3;
+// docs/development/plans/sched-p3.md, docs/development/plans/sched-p3b.md).
 //
 // The engine's job system is id Tech 5's job lists: JobList::Begin hands a list to Submit, which runs it inline or
-// pushes it to the JobThreads' rings (NotifyJobThreadForBegin). A worker signs up, runs RunJobsInternal, which claims
-// entries one at a time and calls fn(data), and signs off. JobList::Finish waits for the list and clears it.
+// dispatches it (NotifyJobThreadForBegin). A worker signs up, runs RunJobsInternal, which claims entries one at a time and
+// calls fn(data), and signs off. JobList::Finish waits for the list and clears it.
 //
-// This file hooks those points and counts, per list, the entries run and the sign-offs. Each list round (Begin to its
-// Clear) is checked against the engine's own bookkeeping: every entry before the end marker claimed and run once, every
-// signal count at zero, every sign-up signed off. With the stall probe on (AE), the probe's frame-job thunks are
-// compared with the dispatch hook's counts at each update's end. A mismatch is fatal.
+// Dispatch makes a list into tasks on the scheduler's host threads: each signs up, runs the list and signs off, and a task that
+// passes a sync point others stalled at enqueues one task for each of them, within a bound per round. The host threads are a
+// fixed set, because the engine keeps per-thread state in tables of fixed size (TES's per-thread task queues hold 10, AE 13238),
+// so the oneTBB workers, any of which may take any task, cannot run the lists. The wait is replaced whole: a host thread runs
+// the list's unclaimed entries, as a JobThread helps, then every waiter blocks on the list's progress, never spinning. Main's
+// init makes one JobThread, which no list reaches. Host threads get the scrap heap and Havok's thread memory before their first
+// job.
 //
-// Jobs still run on Skyrim's JobThreads: the hooks only count and pass through. Installed in every mode, not in VR.
+// Every list round (Begin to its Clear) is still counted and checked against the engine's own bookkeeping: every entry before
+// the end marker claimed and run once, every signal count at zero, every sign-up signed off. With the stall probe on (AE), the
+// probe's frame-job thunks are compared with the hook's counts at each update's end. A mismatch is fatal. Installed in every
+// mode, not in VR.
 
 namespace Scheduling::EngineJobs
 {
+	/** @brief The most threads a list runs on: Skyrim's frame and dynamic lists ask for 6 workers (AE 0x142011e48). */
+	inline constexpr unsigned kListThreads = 6;
+
 	/**
-	* @brief Writes the hooks. Main thread, at plugin load, before Main's init makes the JobThreads. Fatal when a site's
-	* bytes are not the engine's. Installs nothing on runtimes other than AE 1.6.1170 and SE 1.5.97, or in VR.
+	* @brief The scheduler's host threads for a_workers workers (before the host threads come out of them): half, at least 2 and
+	* at most kListThreads; 0 when Install wrote nothing. Any thread, after Install.
+	*/
+	unsigned HostThreads(unsigned a_workers) noexcept;
+
+	/**
+	* @brief Writes the hooks and raises the main thread above normal. Main thread, at plugin load, before Main's init makes the
+	* JobThreads. Fatal when a site's bytes are not the engine's. Installs nothing on runtimes other than AE 1.6.1170 and SE
+	* 1.5.97, or in VR: there the JobThreads run the lists.
 	*/
 	void Install();
 
-	/** @brief Logs the job threads' count, iMaxJobThreads and the JobThread callbacks. Main thread, at kDataLoaded. */
+	/** @brief Logs the job threads' count, iMaxJobThreads and the JobThread callbacks; fatal unless one JobThread was made. Main
+	* thread, at kDataLoaded. */
 	void LogEngineState();
+
+	/** @brief Whether the calling thread runs a Skyrim job list's entries now (scheduler workers run them too). Any thread. */
+	bool InJob() noexcept;
 
 	/**
 	* @brief The stall probe's frame-job thunk a_thunk (EngineZones), named a_name for as long as the process runs: a_calls
