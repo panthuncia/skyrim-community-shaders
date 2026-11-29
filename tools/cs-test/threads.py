@@ -537,9 +537,13 @@ def role_of(tid, threads, ident, main_tid, roles):
 
 
 def cs_owned(tid, threads, ident):
-    """Whether CommunityShaders.dll (CS, ORG, OMS) started the thread: its start address or its outermost frames."""
-    if threads.get(tid, {}).get("start", "").lower().startswith("communityshaders"):
+    """Whether CommunityShaders.dll (CS, ORG, OMS) started the thread: its start address or its outermost frames. A thread
+    that starts in Skyrim (a BSThread) is Skyrim's, whatever a broken stack walk found."""
+    start = threads.get(tid, {}).get("start", "").lower()
+    if start.startswith("communityshaders"):
         return True
+    if start.startswith("skyrimse"):
+        return False
     return any(f.startswith("CommunityShaders!") and "tracy::" not in f for f in ident.get(tid, {}).get("outer", [])[:3])
 
 

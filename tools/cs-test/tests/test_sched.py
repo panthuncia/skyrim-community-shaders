@@ -98,6 +98,10 @@ def test_roles_match_names_creators_and_skyrim_procedures():
     assert [role(t) for t in (1, 2, 3, 4, 5)] == ["Skyrim main thread", "CS worker", "ORG async-epoch host thread",
                                                   "Skyrim JobListManager serving thread", None]
     assert threads.cs_owned(5, named, ident) and not threads.cs_owned(4, named, ident)
+    # A BSThread whose stack walk ended in CS's code is still Skyrim's.
+    named[4]["start"] = "SkyrimSE.exe+0xcca100"
+    ident[4] = {"outer": ["CommunityShaders!org::runtime::EventQueue<void const *,4096,1>::Push", "?!0x78"]}
+    assert not threads.cs_owned(4, named, ident)
 
 
 def test_report_from_a_census(tmp_path):
