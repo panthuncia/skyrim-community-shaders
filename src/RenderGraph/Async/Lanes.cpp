@@ -28,19 +28,26 @@ namespace RenderGraph::Frame
 
 		/**
 		 * @brief CS_SCHED_STATS=1: every 10 s, how long the enqueues from threads outside the arenas took (cpu-scheduling.md, Q-4: a
-		 * launcher thread only if their 99th percentile passes 0.1 ms). A delayed job on the scheduler, so it adds no thread.
+		 * launcher thread only if their 99th percentile passes 0.1 ms), how busy the workers and host threads were, how often work
+		 * waited while a thread that could take it idled (the timer thread samples it every millisecond), and each job class's runs
+		 * and waits. A delayed job on the scheduler, so it adds no thread.
 		 */
-		void ReportExternalEnqueues(Executor& a_executor, org::async::Scope a_scope)
+		void Report(Executor& a_executor, org::async::Scope a_scope)
 		{
-			static std::array<std::uint64_t, Executor::kEnqueueBuckets> last{};
-			const auto stats = a_executor.GetStatistics();
+			// The statistics at the last report; zero before the first.
+			static Executor::Statistics last = [] {
+				Executor::Statistics zero;
+				for (auto* row : { &zero.runs, &zero.runNanoseconds, &zero.waitNanoseconds, &zero.maxWaitNanoseconds, &zero.runnerStarts })
+					row->assign(Executor::kRows, 0);
+				return zero;
+			}();
+			auto stats = a_executor.GetStatistics();
 			std::array<std::uint64_t, Executor::kEnqueueBuckets> delta{};
 			std::uint64_t total = 0;
 			for (std::size_t b = 0; b < delta.size(); ++b) {
-				delta[b] = stats.externalEnqueues[b] - last[b];
+				delta[b] = stats.externalEnqueues[b] - last.externalEnqueues[b];
 				total += delta[b];
 			}
-			last = stats.externalEnqueues;
 			// The upper bound of the bucket that holds a percentile: bucket b is under 2^b microseconds.
 			const auto percentile = [&](double a_share) {
 				std::uint64_t seen = 0;
@@ -54,8 +61,39 @@ namespace RenderGraph::Frame
 			if (total)
 				logger::info("[Scheduler] external enqueues in 10 s: {}, p50 under {} us, p99 under {} us, max since start {:.1f} us", total,
 					percentile(0.5), percentile(0.99), static_cast<double>(stats.maxExternalEnqueueNanoseconds) / 1000.0);
+			constexpr double kWindow = 10e9;
+			const auto cores = [&](std::uint64_t a_now, std::uint64_t a_then) { return static_cast<double>(a_now - a_then) / kWindow; };
+			const auto& o = stats.occupancy;
+			const auto& lo = last.occupancy;
+			const double samples = static_cast<double>(o.samples - lo.samples);
+			const auto share = [&](std::uint64_t a_now, std::uint64_t a_then) { return samples > 0 ? 100.0 * static_cast<double>(a_now - a_then) / samples : 0.0; };
+			const auto mean = [&](std::uint64_t a_now, std::uint64_t a_then) { return samples > 0 ? static_cast<double>(a_now - a_then) / samples : 0.0; };
+			logger::info(
+				"[Scheduler] 10 s: workers in jobs {:.2f} cores of {} (sampled mean {:.2f} busy); host threads in host jobs {:.2f} cores, in Preparation "
+				"jobs {:.2f} cores ({} jobs; sampled {:.2f} / {:.2f}); waiting jobs (sampled mean): frame-critical and Preparation {:.2f}, host {:.2f}; "
+				"of {:.0f} samples, host jobs waited beside an idle worker {:.1f}%, frame-critical or Preparation jobs beside an idle worker {:.1f}%, "
+				"Preparation jobs beside an idle host thread that may take them {:.1f}%",
+				cores(stats.workerBusyNanoseconds, last.workerBusyNanoseconds), a_executor.Workers(), mean(o.workersBusy, lo.workersBusy),
+				cores(stats.hostJobNanoseconds, last.hostJobNanoseconds), cores(stats.hostPreparationNanoseconds, last.hostPreparationNanoseconds),
+				stats.hostPreparationJobs - last.hostPreparationJobs, mean(o.hostsInHostJobs, lo.hostsInHostJobs), mean(o.hostsInPreparation, lo.hostsInPreparation),
+				mean(o.jobsWaiting, lo.jobsWaiting), mean(o.hostJobsWaiting, lo.hostJobsWaiting), samples, share(o.hostJobsWaitWorkerIdle, lo.hostJobsWaitWorkerIdle),
+				share(o.jobsWaitWorkerIdle, lo.jobsWaitWorkerIdle), share(o.preparationWaitsHostIdle, lo.preparationWaitsHostIdle));
+			static constexpr std::array<const char*, Executor::kRows> kRowNames{ "Coordinator", "Preparation", "Scene", "Streaming", "Background", "frame-critical", "host" };
+			std::string rows;
+			for (std::size_t r = 0; r < Executor::kRows; ++r) {
+				const auto runs = stats.runs[r] - last.runs[r];
+				if (!runs)
+					continue;
+				const double run = static_cast<double>(stats.runNanoseconds[r] - last.runNanoseconds[r]) / static_cast<double>(runs) / 1000.0;
+				const double wait = static_cast<double>(stats.waitNanoseconds[r] - last.waitNanoseconds[r]) / static_cast<double>(runs) / 1000.0;
+				rows += fmt::format("{}{} {} runs, {:.0f} us run, {:.0f} us wait (max since start {:.1f} ms), {} runners started", rows.empty() ? "" : "; ",
+					kRowNames[r], runs, run, wait, static_cast<double>(stats.maxWaitNanoseconds[r]) / 1e6, stats.runnerStarts[r] - last.runnerStarts[r]);
+			}
+			if (!rows.empty())
+				logger::info("[Scheduler] 10 s jobs (mean per job): {}", rows);
+			last = std::move(stats);
 			if (!a_executor.ScheduleAfter(a_scope, std::chrono::seconds(10), Executor::Preparation.lane, Executor::Preparation.domain,
-					"scheduler statistics", [&a_executor, a_scope](const org::async::TaskContext&) { ReportExternalEnqueues(a_executor, a_scope); }))
+					"scheduler statistics", [&a_executor, a_scope](const org::async::TaskContext&) { Report(a_executor, a_scope); }))
 				RenderGraph::Fatal("scheduler", "the statistics report was refused");
 		}
 	}
@@ -72,22 +110,25 @@ namespace RenderGraph::Frame
 			Executor::Desc desc;
 			desc.hotThreads = HotThreads();
 			desc.namePrefix = "CS";
-			// Skyrim's job lists (Scheduling::EngineJobs) run on host threads, a fixed set out of the workers. Two workers stay at
-			// least: a frame values job waits for its turn behind another frame job, so one worker deadlocks (4 CPUs, 2026-11-29).
+			// Skyrim's job lists (Scheduling::EngineJobs) run on host threads, a fixed set out of the workers, which take Preparation
+			// jobs while no list waits (one stays free for the lists). Two workers stay at least: a frame values job waits for its turn
+			// behind another frame job, which can only start on a second worker (4 CPUs, 2026-11-29).
 			const unsigned free = Executor::DefaultWorkers(desc.hotThreads);
 			desc.hostThreads = Scheduling::EngineJobs::HostThreads(free);
-			desc.workers = (std::max)(2u, free - desc.hostThreads);
+			desc.workers = free > desc.hostThreads + 2 ? free - desc.hostThreads : 2u;
+			desc.sampleOccupancy = Switches::On("CS_SCHED_STATS");
 			auto* made = new Executor(std::move(desc));
 			// No world frame renders before the first one does: the startup compiles may take every worker (Q-2). FrameDriver sets it
 			// from each render frame's snapshot from then on.
 			made->SetBackgroundWide(true);
+			// cs-test reads the CPU count from this line and checks it against the run's affinity.
 			logger::info(
-				"[Scheduler] oneTBB: {} workers ({} hot threads); at once: {} frame-critical, {} preparation, {} background ({} while no world frame "
-				"renders) jobs; {} host threads for Skyrim's job lists; {} blocking threads",
-				made->Workers(), HotThreads(), made->FrameJobs(), made->Workers(Executor::Preparation.domain), made->BackgroundLimit(), made->Workers(), made->HostJobs(),
-				made->Workers(Executor::Streaming.domain));
+				"[Scheduler] oneTBB: {} CPUs, {} workers ({} hot threads); at once: {} frame-critical, {} preparation, {} background ({} while no world "
+				"frame renders) jobs; {} host threads for Skyrim's job lists, which also take preparation jobs (all but one); {} blocking threads",
+				Executor::ProcessCpus(), made->Workers(), HotThreads(), made->FrameJobs(), made->Workers(Executor::Preparation.domain), made->BackgroundLimit(),
+				made->Workers(), made->HostJobs(), made->Workers(Executor::Streaming.domain));
 			if (Switches::On("CS_SCHED_STATS"))
-				ReportExternalEnqueues(*made, made->CreateScope("scheduler statistics"));
+				Report(*made, made->CreateScope("scheduler statistics"));
 			return made;
 		}();
 		return *executor;

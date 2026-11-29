@@ -8,6 +8,7 @@ vcpkg_from_github(
     SHA512 fdc50589785b1949ca1dd4429bbcedb180be4b8966da5243ddd1f8e9f97310dd603681e0bb83c1d6c2d3e27932f577ef6739e4e82f3c54af147f4d6d906b39f1
     HEAD_REF master
     PATCHES
+        worker-yields.patch
 )
 
 vcpkg_check_features(
@@ -15,6 +16,7 @@ vcpkg_check_features(
     INVERTED_FEATURES
         hwloc TBB_DISABLE_HWLOC_AUTOMATIC_SEARCH)
 
+# worker-yields.patch: an idle worker yields 10 times, not 100, before it sleeps (docs/development/plans/sched-p6.md).
 # CS's scheduler (OMS TbbScheduler) uses the parallel-phase preview: arenas whose workers leave as soon as they run out of
 # work (task_arena::leave_policy::fast) instead of yielding for a millisecond first. Consumers define the same macro.
 string(APPEND VCPKG_C_FLAGS " -D__TBB_PREVIEW_PARALLEL_PHASE=1")
