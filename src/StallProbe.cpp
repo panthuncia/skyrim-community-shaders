@@ -1,0 +1,383 @@
+#include "StallProbe.h"
+
+#include "RenderGraph/Switches.h"
+#include "Snapshot/Publication.h"
+#include "Testing/Testing.h"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+namespace StallProbe
+{
+	namespace
+	{
+		constexpr auto kParts = static_cast<std::size_t>(CsPart::kCount);
+		constexpr const char* kPartNames[kParts] = { "cs.capture", "cs.game_frame", "cs.pace_wait", "cs.main_tick" };
+		constexpr auto kRenderParts = static_cast<std::size_t>(RenderPart::kCount);
+		constexpr const char* kRenderPartNames[kRenderParts] = { "park", "reflex", "adopt", "begin", "record", "pace", "interface", "end" };
+		// About nine minutes of updates at 60 per second, and of renders at 240 per second.
+		constexpr std::size_t kUpdateRecords = 1 << 15;
+		constexpr std::size_t kRenderRecords = 1 << 17;
+		// A gap at least this long between two updates' starts is logged as it happens.
+		constexpr std::int64_t kLiveLogNs = 100'000'000;
+
+		struct UpdateRecord
+		{
+			std::int64_t endNs = 0;
+			std::uint32_t durUs = 0;
+			std::uint32_t loadEpoch = 0;
+			std::uint8_t kind = 0;
+			bool paused = false;
+			bool interior = false;
+			float x = 0.0f, y = 0.0f;
+			std::array<std::uint32_t, kParts> partUs{};
+			std::array<std::uint32_t, kMaxSlots> siteUs{};
+			std::array<std::uint16_t, kMaxSlots> siteCalls{};
+			std::string slow;  // CS's steps of 4 ms or more (SlowScope)
+			std::string mark;  // the test marks given since the last update
+		};
+
+		struct RenderRecord
+		{
+			std::int64_t presentNs = 0;
+			std::int64_t publishedNs = 0;
+			std::uint64_t snapshot = 0;
+			std::array<std::uint32_t, kRenderParts> partUs{};
+		};
+
+		struct State
+		{
+			std::array<std::atomic<std::int64_t>, kMaxSlots> siteTicks{};
+			std::array<std::atomic<std::uint32_t>, kMaxSlots> siteThread{};
+			std::array<std::atomic<std::uint32_t>, kMaxSlots> siteCalls{};
+			std::array<bool, kMaxSlots> siteCounted{};
+			std::array<const char*, kMaxSlots> siteNames{};
+			std::array<std::int64_t, kParts> partTicks{};  // game thread
+			std::string slow;							  // game thread: this update's SlowScope steps of 4 ms or more
+			std::mutex markMutex;
+			std::string mark;  // under markMutex
+			std::unique_ptr<UpdateRecord[]> updates = std::make_unique<UpdateRecord[]>(kUpdateRecords);
+			std::size_t updateCount = 0;  // main thread
+			std::unique_ptr<RenderRecord[]> renders = std::make_unique<RenderRecord[]>(kRenderRecords);
+			std::atomic<std::size_t> renderCount{ 0 };
+			std::uint32_t mainThread = 0;
+			std::int64_t lastStartNs = 0;
+			std::uint32_t loadEpoch = 0;  // one more for each update that ends with the loading menu open
+		};
+
+		State* g_state = nullptr;
+		// The render parts of the thread that renders: the time since the last Present, and each open part's start.
+		thread_local std::array<std::int64_t, kRenderParts> t_renderTicks{};
+		thread_local std::array<std::int64_t, kRenderParts> t_renderOpen{};
+
+		std::int64_t Frequency() noexcept
+		{
+			static const std::int64_t frequency = [] {
+				LARGE_INTEGER f{};
+				::QueryPerformanceFrequency(&f);
+				return f.QuadPart;
+			}();
+			return frequency;
+		}
+
+		/** @brief QPC ticks to nanoseconds, as MSVC's steady_clock counts them, so the two clocks compare. */
+		std::int64_t ToNs(std::int64_t a_ticks) noexcept
+		{
+			const auto f = Frequency();
+			return (a_ticks / f) * 1'000'000'000 + (a_ticks % f) * 1'000'000'000 / f;
+		}
+
+		std::uint32_t ToUs(std::int64_t a_ticks) noexcept
+		{
+			return static_cast<std::uint32_t>(std::clamp<std::int64_t>(ToNs(a_ticks) / 1000, 0, UINT32_MAX));
+		}
+
+		/** @brief The nearest-rank percentile of sorted values. */
+		double Percentile(const std::vector<double>& a_sorted, double a_p)
+		{
+			if (a_sorted.empty())
+				return 0.0;
+			const auto rank = static_cast<std::size_t>(std::ceil(a_p * static_cast<double>(a_sorted.size())));
+			return a_sorted[std::clamp<std::size_t>(rank, 1, a_sorted.size()) - 1];
+		}
+
+		nlohmann::json GapSummary(std::vector<double> a_gaps, std::string& a_line)
+		{
+			std::sort(a_gaps.begin(), a_gaps.end());
+			const auto over = [&a_gaps](double a_ms) { return static_cast<std::size_t>(a_gaps.end() - std::upper_bound(a_gaps.begin(), a_gaps.end(), a_ms)); };
+			const double maxMs = a_gaps.empty() ? 0.0 : a_gaps.back();
+			a_line = fmt::format("{} gaps, p50 {:.1f} ms, p99 {:.1f}, p99.9 {:.1f}, max {:.1f}; over 50 ms {}, over 100 {}, over 250 {}", a_gaps.size(),
+				Percentile(a_gaps, 0.5), Percentile(a_gaps, 0.99), Percentile(a_gaps, 0.999), maxMs, over(50), over(100), over(250));
+			return { { "count", a_gaps.size() }, { "p50", Percentile(a_gaps, 0.5) }, { "p99", Percentile(a_gaps, 0.99) }, { "p999", Percentile(a_gaps, 0.999) },
+				{ "max", maxMs }, { "over50", over(50) }, { "over100", over(100) }, { "over250", over(250) } };
+		}
+
+		/** @brief Writes both tables and the summary. At exit, on the exit step's thread; the threads that record may still run. */
+		void Report()
+		{
+			auto& s = *g_state;
+			auto directory = Testing::RunDirectory();
+			if (directory.empty())
+				directory = logger::log_directory().value_or(std::filesystem::path{});
+			std::uint32_t slots = 0;
+			while (slots < kMaxSlots && s.siteNames[slots])
+				++slots;
+			const auto updates = s.updateCount;
+			const auto renders = std::min(s.renderCount.load(std::memory_order_acquire), kRenderRecords);
+			{
+				std::ofstream out(directory / "stall-updates.csv");
+				out << "end_ns,dur_us,load_epoch,kind,paused,interior,x,y";
+				for (const auto* name : kPartNames)
+					out << ',' << name;
+				for (std::uint32_t k = 0; k < slots; ++k)
+					out << ",\"" << s.siteNames[k] << '"';
+				for (std::uint32_t k = 0; k < slots; ++k)
+					if (s.siteCounted[k])
+						out << ",\"#" << s.siteNames[k] << '"';
+				out << ",cs_slow,mark\n";
+				for (std::size_t i = 0; i < updates; ++i) {
+					const auto& r = s.updates[i];
+					out << r.endNs << ',' << r.durUs << ',' << r.loadEpoch << ',' << int(r.kind) << ',' << int(r.paused) << ',' << int(r.interior) << ','
+						<< r.x << ',' << r.y;
+					for (const auto us : r.partUs)
+						out << ',' << us;
+					for (std::uint32_t k = 0; k < slots; ++k)
+						out << ',' << r.siteUs[k];
+					for (std::uint32_t k = 0; k < slots; ++k)
+						if (s.siteCounted[k])
+							out << ',' << r.siteCalls[k];
+					out << ",\"" << r.slow << "\",\"" << r.mark << "\"\n";
+				}
+			}
+			{
+				std::ofstream out(directory / "stall-renders.csv");
+				out << "present_ns,published_ns,snapshot";
+				for (const auto* name : kRenderPartNames)
+					out << ",r." << name;
+				out << '\n';
+				for (std::size_t i = 0; i < renders; ++i) {
+					const auto& r = s.renders[i];
+					out << r.presentNs << ',' << r.publishedNs << ',' << r.snapshot;
+					for (const auto us : r.partUs)
+						out << ',' << us;
+					out << '\n';
+				}
+			}
+			// Gaps between update starts and between Presents, leaving out any that spans a load.
+			std::vector<double> updateGaps, renderGaps;
+			for (std::size_t i = 1; i < updates; ++i) {
+				const auto& a = s.updates[i - 1];
+				const auto& b = s.updates[i];
+				if (a.loadEpoch == b.loadEpoch && !a.paused && !b.paused)
+					updateGaps.push_back(static_cast<double>((b.endNs - b.durUs * 1000ll) - (a.endNs - a.durUs * 1000ll)) / 1e6);
+			}
+			for (std::size_t i = 1; i < renders; ++i)
+				renderGaps.push_back(static_cast<double>(s.renders[i].presentNs - s.renders[i - 1].presentNs) / 1e6);
+			std::string updateLine, renderLine;
+			auto updateJson = GapSummary(std::move(updateGaps), updateLine);
+			auto renderJson = GapSummary(std::move(renderGaps), renderLine);
+			logger::info("[StallProbe] updates: {}", updateLine);
+			logger::info("[StallProbe] renders: {}", renderLine);
+			for (std::uint32_t k = 0; k < slots; ++k) {
+				const auto thread = s.siteThread[k].load(std::memory_order_relaxed);
+				logger::info("[StallProbe] site {}: {} ({})", k, s.siteNames[k], !thread ? "never ran" : thread == s.mainThread ? "main thread" : fmt::format("thread {}", thread));
+			}
+			logger::info("[StallProbe] wrote {} updates and {} renders to {}", updates, renders, directory.string());
+			Testing::SetReport("stall", { { "updates", std::move(updateJson) }, { "renders", std::move(renderJson) } });
+		}
+
+		/** @brief Logs one long gap with its update's biggest parts. */
+		void LogGap(const UpdateRecord& a_record, double a_gapMs)
+		{
+			auto& s = *g_state;
+			std::vector<std::pair<std::uint32_t, const char*>> parts;
+			for (std::size_t p = 0; p < kParts; ++p)
+				parts.emplace_back(a_record.partUs[p], kPartNames[p]);
+			for (std::uint32_t k = 0; k < kMaxSlots && s.siteNames[k]; ++k)
+				parts.emplace_back(a_record.siteUs[k], s.siteNames[k]);
+			std::sort(parts.begin(), parts.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+			std::string top;
+			for (std::size_t i = 0; i < std::min<std::size_t>(parts.size(), 6) && parts[i].first; ++i)
+				top += fmt::format("{}{} {:.1f}", top.empty() ? "" : ", ", parts[i].second, parts[i].first / 1000.0);
+			logger::info("[StallProbe] update gap {:.1f} ms (update {:.1f} ms) at ({:.0f}, {:.0f}): {}", a_gapMs, a_record.durUs / 1000.0, a_record.x, a_record.y, top);
+		}
+	}
+
+	bool On() noexcept
+	{
+		static const bool on = [] {
+			if (!Switches::On("CS_STALL_PROBE"))
+				return false;
+			g_state = new State();
+			Testing::RegisterExitReport(&Report);
+			logger::info("[StallProbe] on: game updates, their parts and Presents are timed (stall-updates.csv, stall-renders.csv at exit)");
+			return true;
+		}();
+		return on;
+	}
+
+	std::int64_t Now() noexcept
+	{
+		LARGE_INTEGER t{};
+		::QueryPerformanceCounter(&t);
+		return t.QuadPart;
+	}
+
+	Scope::Scope(CsPart a_part) noexcept :
+		start(On() ? Now() : 0), part(a_part)
+	{
+	}
+
+	Scope::~Scope()
+	{
+		if (start)
+			g_state->partTicks[static_cast<std::size_t>(part)] += Now() - start;
+	}
+
+	RenderScope::RenderScope(RenderPart a_part) noexcept :
+		on(On()), part(a_part)
+	{
+		if (on)
+			t_renderOpen[static_cast<std::size_t>(part)] = Now();
+	}
+
+	RenderScope::~RenderScope()
+	{
+		if (!on)
+			return;
+		auto& open = t_renderOpen[static_cast<std::size_t>(part)];
+		t_renderTicks[static_cast<std::size_t>(part)] += Now() - open;
+		open = 0;
+	}
+
+	SlowScope::SlowScope(const char* a_what, const void* a_fn) noexcept :
+		start(On() ? Now() : 0), what(a_what), fn(a_fn)
+	{
+	}
+
+	SlowScope::~SlowScope()
+	{
+		if (!start)
+			return;
+		const auto us = ToUs(Now() - start);
+		if (us < 4000)
+			return;
+		// Quotes and commas would break the table's cell.
+		std::string name = what;
+		std::replace_if(name.begin(), name.end(), [](char a_c) { return a_c == '"' || a_c == ',' || a_c == ';'; }, ' ');
+		if (g_state->slow.size() < 400)
+			g_state->slow += fmt::format("{}{} {:.1f}", g_state->slow.empty() ? "" : "; ", name, us / 1000.0);
+		if (us < 8000)
+			return;
+		static const auto base = reinterpret_cast<std::uintptr_t>(::GetModuleHandleW(L"CommunityShaders.dll"));
+		if (fn)
+			logger::info("[StallProbe] slow {}: CommunityShaders.dll+{:#x} {:.1f} ms", what, reinterpret_cast<std::uintptr_t>(fn) - base, us / 1000.0);
+		else
+			logger::info("[StallProbe] slow {}: {:.1f} ms", what, us / 1000.0);
+	}
+
+	void NameSlot(std::uint32_t a_slot, const char* a_name, bool a_counted) noexcept
+	{
+		if (On() && a_slot < kMaxSlots) {
+			g_state->siteNames[a_slot] = a_name;
+			g_state->siteCounted[a_slot] = a_counted;
+		}
+	}
+
+	void SiteTime(std::uint32_t a_slot, std::int64_t a_ticks) noexcept
+	{
+		auto& s = *g_state;
+		s.siteTicks[a_slot].fetch_add(a_ticks, std::memory_order_relaxed);
+		s.siteCalls[a_slot].fetch_add(1, std::memory_order_relaxed);
+		// The first call names the site's thread, so a sampler can be pointed at the serving thread.
+		if (!s.siteThread[a_slot].exchange(::GetCurrentThreadId(), std::memory_order_relaxed))
+			logger::info("[StallProbe] site {} first ran on thread {}", s.siteNames[a_slot], ::GetCurrentThreadId());
+	}
+
+	void UpdateEnd(std::int64_t a_end, std::int64_t a_ticks) noexcept
+	{
+		auto& s = *g_state;
+		s.mainThread = ::GetCurrentThreadId();
+		UpdateRecord record;
+		record.endNs = ToNs(a_end);
+		record.durUs = ToUs(a_ticks);
+		for (std::size_t p = 0; p < kParts; ++p)
+			record.partUs[p] = ToUs(std::exchange(s.partTicks[p], 0));
+		for (std::uint32_t k = 0; k < kMaxSlots; ++k) {
+			record.siteUs[k] = ToUs(s.siteTicks[k].exchange(0, std::memory_order_relaxed));
+			record.siteCalls[k] = static_cast<std::uint16_t>(std::min<std::uint32_t>(s.siteCalls[k].exchange(0, std::memory_order_relaxed), UINT16_MAX));
+		}
+		// Plain D3D11 builds no snapshots, so loads are told by the loading menu in every mode.
+		if (const auto& snapshot = Snapshot::Building()) {
+			record.kind = static_cast<std::uint8_t>(snapshot->kind);
+			record.interior = snapshot->interior;
+		}
+		if (auto* ui = RE::UI::GetSingleton()) {
+			record.paused = ui->GameIsPaused();
+			s.loadEpoch += ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME) ? 1 : 0;
+		}
+		record.loadEpoch = s.loadEpoch;
+		if (const auto* player = RE::PlayerCharacter::GetSingleton()) {
+			const auto position = player->GetPosition();
+			record.x = position.x;
+			record.y = position.y;
+		}
+		const auto startNs = record.endNs - static_cast<std::int64_t>(record.durUs) * 1000;
+		const auto gapNs = s.lastStartNs ? startNs - s.lastStartNs : 0;
+		s.lastStartNs = startNs;
+		if (gapNs >= kLiveLogNs && !record.paused)
+			LogGap(record, static_cast<double>(gapNs) / 1e6);
+		record.slow = std::move(s.slow);
+		s.slow.clear();
+		{
+			std::scoped_lock lock(s.markMutex);
+			record.mark = std::move(s.mark);
+			s.mark.clear();
+		}
+		if (s.updateCount < kUpdateRecords)
+			s.updates[s.updateCount++] = std::move(record);
+	}
+
+	void Mark(const std::string& a_name)
+	{
+		if (!On())
+			return;
+		std::scoped_lock lock(g_state->markMutex);
+		g_state->mark += g_state->mark.empty() ? a_name : " " + a_name;
+	}
+
+	void OnPresent() noexcept
+	{
+		if (!On())
+			return;
+		auto& s = *g_state;
+		const auto at = s.renderCount.fetch_add(1, std::memory_order_acq_rel);
+		if (at >= kRenderRecords)
+			return;
+		RenderRecord record;
+		record.presentNs = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+		// This render's parts, with the open ones (End's) up to now.
+		const auto now = Now();
+		for (std::size_t p = 0; p < kRenderParts; ++p) {
+			if (t_renderOpen[p]) {
+				t_renderTicks[p] += now - t_renderOpen[p];
+				t_renderOpen[p] = now;
+			}
+			record.partUs[p] = ToUs(std::exchange(t_renderTicks[p], 0));
+		}
+		if (const auto& snapshot = Snapshot::Current()) {
+			record.snapshot = snapshot->id;
+			record.publishedNs = std::chrono::duration_cast<std::chrono::nanoseconds>(snapshot->published.time_since_epoch()).count();
+		}
+		s.renders[at] = record;
+	}
+}

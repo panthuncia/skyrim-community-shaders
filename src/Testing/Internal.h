@@ -152,6 +152,9 @@ namespace Testing
 	/** @brief Carries the player a_units forward along its heading, on the main thread. */
 	void MovePlayer(float a_units);
 
+	/** @brief The running route's steering: the heading at its next point, on the main thread (the "route" command). */
+	void SteerRoute();
+
 	/** @brief Waits: whether a_condition holds. a_known is false for a name no one registered. Render thread. */
 	bool WaitHolds(const std::string& a_condition, bool& a_known);
 
