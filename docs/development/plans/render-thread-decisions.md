@@ -1750,3 +1750,22 @@ pushes until the user is back.
      game logic); a companion engine-fix mod could limit the pull-in rate (risk: brief clipping into thin obstacles; camera mods
      that replace the cast opt out). The earlier "vanilla" conclusion was not written down anywhere. The stall probe now records
      player and camera positions per update and render (`tools/cs-test/judder.py`, `judder-walk`).
+
+## 2026-11-29: Camera Latency Fix (rel-camfix; director accepted; user decisions pending)
+
+281. **Camera Latency Fix brings look input to Present from 38 / 68 ms to 4 / 9 ms at cap 60 / 30** (`rel-camfix.md`, decision
+     278; /O2, p50). A core feature (`src/Features/CameraLatencyFix*`, `features/Camera Latency Fix/`, Beta 0-2-0, off by default)
+     with EarlyPoll, LateLook, AutoDisable and MaxCorrectionDegrees. Early poll (every mode): input polled at the start of
+     `PlayerCharacter::Update` in updates that run frame jobs; the Poll controls job (SE 35575 / AE 36578 +0x23) skips its poll, so
+     there is one poll per update; the `CS_LOOK_SAME_UPDATE` experiment is deleted. Late look (native): a detour on
+     `BSWin32MouseDevice::Poll`'s GetDeviceState is the only mouse reader; a `LookCamera` snapshot block carries what the snapshot
+     consumed (yaw through the previous update's poll, pitch through this one's), the game's gains (yaw from INI and the movement
+     agent, pitch learned) and lock conditions (menus, non-player camera states, kill moves, animated camera, disabled controls);
+     `FrameCamera` builds the drawn camera once per render (third person orbits the pivot), previous camera stays the last drawn,
+     the portal walk widens by the correction limit, `HistoryBreak` renders draw uncorrected; a residual monitor turns late look off
+     above 50% residual over 60 updates. The right stick counts as mouse counts. DCLF: first person draws with the first-person
+     camera block the game half took (`OwnsFrameConstants` for every view), which ends the 15 px arm swim with the world; shots
+     match d3d11. Merge check 10/11 on Dev-Fast (d3d11+first-person-switch waits for a native-only held frame; its shots match),
+     Release /W4 /WX build clean after a C4459 fix, Release runs 2/2. To confirm with the user: C-1 no third-person chase model
+     (flicks above about 570 deg/s bounded by the limit), C-3 pitch learned (no pitch correction before the first vertical move),
+     C-5 auto-off sticky until toggled, C-7 Beta off by default. Not tested with camera mods (SmoothCam, TDM, IFPV).
