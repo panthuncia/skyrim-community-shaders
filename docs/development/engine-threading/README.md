@@ -15,3 +15,7 @@ Library ids, written SE / AE. Each claim in the maps is marked verified (Ghidra,
 | [render-effects.md](render-effects.md) | map-render | render-side state game code writes or reads (stage events, frame counters, fades, decals, particles, sky, grass) |
 
 A map that is not in the tree yet is still being written.
+
+Tools: `tools/re/sgids.py` maps addresses to Address Library ids and back for both runtimes. Ghidra over HTTP (GhidraMCP,
+127.0.0.1:8089) has `read_memory`, `decompile_function`, `disassemble_function` and `get_xrefs_to`. Trap: the AE program sometimes
+reports a function about 0x20 bytes from its Address Library entry, because it decompiles the containing function. Trust the ids.

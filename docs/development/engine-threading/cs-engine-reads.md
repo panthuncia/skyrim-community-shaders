@@ -138,7 +138,7 @@ shadow pass take before the first skinned draw. The engine relies on timing here
 | SE | AE | What |
 |---|---|---|
 | +0x281 | +0x29F | `StartFrameJobs` (SE 34555 / AE 35408): the serving thread starts the seven lists |
-| | +0x2A7 | Main::UpdatePlayer (SE 35581 / AE 36581): `PlayerCharacter::Update`, the camera; sets main event 2 (AE 0x140733d99) |
+| | +0x2A7 | Main::UpdatePlayer (SE 35578 / AE 36581): `PlayerCharacter::Update`, the camera; sets main event 2 (AE 0x140733d99) |
 | +0x2CC | +0x2E7 | `WaitForJobTask(0, 0x18)`: job event 0x18, set by "TES animation" (list 1) |
 | +0x485..+0x4AF | +0x82F..+0x859 | `SetJobTaskEvent(1..4)` on the main thread's stage set: lists 1-3 may end |
 | +0x509 | +0x8B3 | `WaitForJobTask(0, 1)`: job event 1, set by list 1's end (`Job_JobListEnd`, SE 38091 / AE 39046) |

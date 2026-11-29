@@ -243,6 +243,37 @@ are timed by game time and the registered-update timers, which step once per Mai
   wait on game logic in vanilla. CS's routed game frame keeps that wait ("the frame jobs and the UI jobs' wait",
   render-thread-handoff.md section 3 step 4).
 
+### 1.8 Where SKSE's AddTask runs: the hook sites match [V-ghidra + V-code]
+
+SKSE64 replaces two calls of the engine's task-queue processor (`ProcessTaskQueue_HookTarget`). In the 1.7.x checkout they are
+"function +0xBAE" and "function +0x1C". AE 1.6.1170 has exactly two callers of the processor AE 36891: **Main::Update +0xB9C**
+(0x140646a3c, the paused branch; that SKSE's first site is Main::Update is inferred from the shape, the offset differs by 0x12) and **AE 36588 +0x1C** (0x1406479fc, the "Post
+process" job's body). The second offset is identical. So:
+
+- **Unpaused play: `AddTask` delegates run inside the "Post process" job**, on whichever thread runs that job (a JobThread in
+  vanilla, a `CS host worker` with CS's sched phase 3), holding the render-unsafe mask, after "Non render-safe AI" (0:14).
+- **Paused or frozen updates: they run on the main thread** at Main::Update's end.
+- Plugins that treat `AddTask` as "run on the main thread" are already wrong in vanilla during play; what they actually get is
+  "run once per update at the engine's 3D-safe point". That point is the contract a decoupled loop must keep.
+- Remaining check [open]: a runtime thread-id log inside an `AddTask` delegate with SKSE loaded (static reading cannot see
+  SKSE's patch).
+
+### 1.9 SE 1.5.97 parity [V-ghidra]
+
+- SE's serving tables are byte-for-byte the same order (SE 0x141dee210 .. 0x141dee6a0, 76 rows; dumped with `read_memory`).
+  SE job addresses: TES animation 0x14063fd50, Actor update 0x14063fe70, Wait Player Update 1 0x14063fe40, UI 0x14063fcb0,
+  Wait For Shadow Culling 0x140640130, Cell animations 0x140640300, VM update 0x140640600, VM render-safe 0x1406405c0,
+  IO 0x140640970, Non render-safe AI 0x140640b20, Animated cell object update 0x140640fc0, Post process 0x140640db0,
+  Poll controls 0x140640d90. Markers SE 0x140575190 (signal+sync), 0x140575170 (signal), 0x140575180 (sync).
+- SE end functions wait for the same events: list 1 0x14063fdd0 (set 0:1, wait 1:1), list 2 0x14063ff10 (1:3), list 3
+  0x1406402e0 (1:4), list 4 0x1406407a0 (1:6 or 1:8 by SE's freeze test 0x140ebe310), list 5 0x140640e90 (1:7), list 6
+  0x140640eb0 (1:8, 1:9). "Wait Player Update 1" waits 0:3 then 1:2; "UI" sets 0:2; "Post process" waits 0:14 and sets 0:16.
+- SE Main::Update (SE 35565, 0x1405b2ff0) has the same order. It factors parts into helpers the AE build inlines: SE 35569 /
+  35568 (the ProcessLists group and the housekeeping), SE 35571 (the cull, AE 13409/13408 inline), SE 35572, SE 35566 (paused
+  IO step). UpdatePlayer is SE 35578, DrawFrame SE 35556, UpdateTimeManager SE 35574, the UI pump SE 79945 / 79946.
+- SE differences that matter here: 16 JobThreads on 16 logical CPUs (AE: physical cores), not relevant once CS's host threads run
+  the lists; the mask and its bit counter are SE 0x142f3a2c0 / 0x141df02b8.
+
 ## 2. One update: the timeline with every wait
 
 (pending)

@@ -14,11 +14,34 @@ Conventions:
   waits for it.
 - "The render-unsafe mask" is the global AE 0x14319aec0 (AE id 404075). Section 2 says what it means.
 
-(Work in progress: sections are filled as findings are verified.)
-
 ## 1. Summary
 
-(filled at the end)
+- The engine runs its frame as a pipeline. The serving thread's job lists wait for stage events that DrawFrame raises after each
+  render stage: 5 after the shadow casters, 6 after the world, 7 after first person, 8 after the interface, 9 after unlock. Each list
+  changes only what that stage has finished reading. "Non render-safe AI" (actor and player 3D) runs after event 7 and holds the
+  render-unsafe mask (AE 0x14319aec0) so other threads queue their 3D edits. `Main::Update` joins every list at `WaitForFrameJobs`
+  before the next update. That join is the lockstep (section 2; main-loop.md 1.4 has the mask in depth).
+- Render-side writers in this area fall into three groups (section 3):
+  1. **Main thread, before the capture, once per iteration:** the camera (`PlayerCamera::Update`, port, FOV), the ImageSpace blend
+     (`ISM+0xC8`), the temp effects (shader and model reference effects, decals' fades, weapon blood: SE 40376 / AE 41390), the
+     decal manager (SE 15033 / AE 15207). These already run at the main rate and need no change.
+  2. **Job threads after CS's game half, joined before the next capture:** Cell animations (controllers, emitters, effect colours),
+     Particles (list 10), Non render-safe AI (actor 3D, lights on actors), Animated cell object update, and the post-render list:
+     `Sky::Update` (weather, clouds, sun, moons, precipitation, aurora, the ImageSpace base, wind), Shared particles, Update grass,
+     Post reset (master particles). Their next capture reads finished values only because of the join.
+  3. **Render-half functions with game-visible effects that CS now runs in its capture:** `TESWaterSystem::Update` (SE 31383 /
+     AE 32174, only called from RenderWaterEffects), `ProcessAllQueuedLights` (SE 99703 / AE 106337), the shadow caster selection,
+     the flow-map ring drain, the decal acceptance, the world camera globals and the frame counter. They run at the capture rate.
+- CS's render thread is already decoupled from all of it: it reads only snapshot blocks, the payload and the `LightSet`. DCLF's
+  particles are already decoupled on the write side too (`ParticleSnapshots`: a triple buffer filled by a thunk after each update
+  slot).
+- To let the main thread iterate without joining the heavy lists (section 5): split per-iteration side effects from per-capture
+  ones (5.1, cheap, needed first); run `Sky::Update`, grass fade and shared particles on the main thread per iteration, since
+  `Sky::Update` already has nine main-thread callers (5.4); publish values on the writer side only where that is not possible
+  (master particle removal, controller outputs, actor-attached lights; 5.2). The render-unsafe mask is the blocker this area
+  inherits: a main iteration overlapping "Non render-safe AI" sends both threads' 3D edits to the task queue (5.5, inferred).
+- Correction for another doc: Main::UpdatePlayer is SE 35578 / AE 36581. SE 35581 is the ImageSpace and ScreenSplatter helper
+  (decoupled-input-streaming.md 2.1 pairs it wrongly).
 
 ## 2. The lockstep the engine relies on: job stages and the render-unsafe mask
 
@@ -236,3 +259,200 @@ already renders at its own rate: it repeats or skips snapshots).
 | `BSShaderManager::State+0x219` | `RenderWaterEffects` around the water update (verified) | water shaders | game thread | per water update |
 | Sky colours the lighting shader keeps; SAO and snow helpers | engine: RenderPlayerView; native: `CopySkyColours` in the game half | shaders | game half | per capture |
 | Render targets, jitter, dynamic resolution, camera data (S25a) | the render side only (CS) | the renderer | render side | none |
+
+## 4. Call-order map relative to Main::Update (native, routed update)
+
+Main thread unless marked [job]. "N" is this update, "N+1" the next. The stage events and job lists are in
+[main-loop.md](main-loop.md) section 1 in more depth; this map keeps only the render-side writers and CS's reads.
+
+```
+Main::Update N (SE 35565 / AE 36564)
+  +0x29F StartFrameJobs ............................ serving thread starts the job table; lists gated by events
+  +0x2A7 Main::UpdatePlayer (SE 35578 / AE 36581)
+           PlayerCharacter::Update -> PlayerCamera::Update (SE 49852 / AE 50784)      camera state, camera node
+  ...    ImageSpace blend: ISM begin (SE 99036 / AE 105687), modifier instances (TES+0x108), end (SE 99039 / AE 105690)
+                                                     ISM+0xC8 from base ISM+0xA8 (set by Sky::Update of N-1)
+  ...    SE: ScreenSplatter update (SE 16173)       screen blood
+  +0x741 ProcessLists interface effects (AE 41391)
+  +0x825 TES grid update (SE 13148 / AE 13288)      cell attach, flow-map producer (S16)
+  +0x82F SetJobTaskEvent 1, 2, 3
+         BGSDecalManager (SE 15033 / AE 15207)      places decals CS accepted at N-1's capture (S17)
+         SetJobTaskEvent 4
+         world camera port +0x174, SetFOV (SE 100409 / AE 107127)
+         WaitForJobTask(0, 1)
+  +0x8E6 ProcessLists temp effects (SE 40376 / AE 41390)    shader/model reference effects, decals' fade, weapon blood
+         Projectile manager, TES (AE 13292)
+  +0x951 scene cull with the world camera; CS PortalViews::Build
+  +0xA97 Main::DrawFrame -> CS MainUpdate_DrawFrame
+           capture: CoreFrame (sun, DALC, sky flags), cameras, feature blocks (Sky*, PhysicalSky, ImageSpace,
+                    ScreenBlood, SunQuery, WaterPort, VolumetricLighting, ...), WaterEffects::Capture
+                    (TESWaterSystem::Update SE 31383 / AE 32174 runs here in native)
+           SideEffects::AfterCapture: CS engine writes, decal acceptance (S17), actor pre-cull
+           RenderThread::GameFrame: DCLF GameFrameStart (ticket; engine-read window opens),
+                    list process cameras, ProcessAllQueuedLights (SE 99703 / AE 106337),
+                    shadow caster selection -> LightSet, LLF CaptureLights, first-person shift and camera,
+                    CopySkyColours, Prepared values, frame jobs + UI jobs wait, ProduceUi (UI stream)
+           engine-read window closes (waits for the frame values sampling, decision 292)
+           SideEffects::AfterRenderHalf: events 5..9, render-unsafe bit cleared, fades
+           publish; PaceGameUpdate (the update-rate cap wait)
+             [job] list "Main render scene": wait 5; Cell animations (controllers, emitters, effect colours);
+                   Ragdoll post physics; IO (3D finishes); end waits 6
+             [job] list post-world: Havok; Particles (list 10: manager systems, temp effect 3D) -> ParticleSnapshots;
+                   end waits 7
+             [job] list post-first-person: Non render-safe AI (list 9: actor 3D, player 3D root, lights on actors);
+                   Animated cell object update; Post process (task queue drain); Poll controls; end waits 8, 9
+             [job] post-render: Face morphing; Sky (Sky::Update SE 25682 / AE 26229: weather, clouds, sun, moons,
+                   precipitation, aurora, ISM base, wind); Shared particles; Update grass; Post reset (master particles)
+  +0xAA8 UpdateTimeManager
+  +0xAAD WaitForFrameJobs (SE 34554 / AE 35409)     joins everything above; CS MainTick (retire queue engine lane)
+Main::Update N+1: its capture reads the sky, grass, particles and actor 3D that N's jobs wrote
+
+render thread, any time: adopts the newest snapshot and payload; reads only them (handoff rule 4)
+```
+
+What the map shows for this area:
+
+- Every render-side writer that runs on job threads (Cell animations, Particles, Non render-safe AI, Animated cell object update,
+  Sky, Shared particles, Update grass, Post reset) starts after CS's game half in native, because CS raises events 5-9 after the
+  window closes. They finish before the next capture because `WaitForFrameJobs` joins them. **That join is the only thing that
+  makes the next capture read finished values.**
+- The writers on the main thread (camera, ImageSpace blend, temp effects, decal manager, FOV and port) run before the capture in
+  the same iteration. They need no join.
+- The water update and the queued-light processing are render-half functions in the engine that CS now runs in the capture. They
+  have game-visible effects and run at the capture rate.
+- The render thread is already decoupled from all of it.
+
+## 5. Decoupling options
+
+The goal: the main thread iterates (input, camera, publish) without waiting for the heavy job lists. For this area that means the
+capture of iteration N+1 can start while some of iteration N's job lists still run. Then the join no longer guarantees finished
+values, and each writer in section 3 needs its own answer.
+
+### 5.1 Split "per main iteration" from "per capture" side effects (needed by every option)
+
+Today one capture happens per main iteration, so CS runs these per capture. If the two rates separate, these must run every main
+iteration whether or not a snapshot is published:
+
+| Item | Why per iteration |
+|---|---|
+| Decal acceptance (S17) | the decal manager runs every iteration; unaccepted decals wait |
+| Flow-map ring drain (S16) | the cell loader spins when the pool is empty |
+| `TESWaterSystem::Update`'s game half (S20, underwater state) | player water state and audio |
+| Frame counter (S2) | the animation rate test compares per-actor stamps against it |
+| World camera globals (S14) | HUD markers and HUD mods follow the camera |
+| Stage events 5-9 and the render-unsafe clear (S1, S4) | the job lists wait on them; see 5.4 |
+
+Cost: low. Risk: low. Blockers: none in this area; the split is CS code only (`SideEffects`, `WaterEffects::Capture`).
+
+### 5.2 Writer-side publication (the ParticleSnapshots pattern)
+
+Make each job-thread writer publish a value copy when it finishes, and make the capture read the newest copy instead of live
+engine memory. DCLF's particles already work this way (3.4): a thunk after each update slot fills a triple buffer, the reader
+takes the newest, neither waits.
+
+| Writer | What to publish | Hook point | Cost / risk |
+|---|---|---|---|
+| `Sky::Update` (post-render) | what SkyNative, SkySync, PhysicalSky, CoreFrame and the ImageSpace base read: sky node world transforms and pass lists, colours, wind, weather percent, cloud layer values, precipitation particles | a detour on the Sky job thunk (AE 0x1406d3180 / SE 0x140640a90) after `Sky::Update` returns; the inline callers on the main thread publish too | medium: the sky capture walks scene nodes today (`SkyNative.cpp:1106`); it would walk them at the end of `Sky::Update` instead. The sky runs once per job pass, so between passes the capture reuses the last publication |
+| Update grass, Shared particles, Post reset | grass fades per cell; the shared particle root's children; master particle arrival | after each job | low each; master removal needs a hook on the plain store at 0x140e2a589 (no vfunc), or DCLF must hold its own reference |
+| Cell animations, Animated cell object update | controller outputs (effect falloff and colours, transforms) | SWF's writer hooks already see these writes (`SWF_HOOK_EFFECT_*_CONTROLLER_UPDATE`, `SWF_HOOK_HAVOK_NODE_TRANSFORM`) | map-scenegraph / map-animation's area; DCLF's frame values sampling is the reader today and needs the window (decision 292) |
+| Non render-safe AI (actor 3D, lights on actors, the player's root) | transforms and palettes, light world positions | map-animation's area | high; the light transforms ride with it |
+
+Blocker: every capture that walks engine nodes would have to be rewritten to read publications. The largest are DCLF's (cs-engine-reads.md
+covers them), then SkyNative, GrassTables and the water port.
+
+### 5.3 CS owns the visual step (render-side or capture-side computation)
+
+Some writers produce only visuals that are cheap to compute from a few game inputs. CS can compute them itself from values the
+capture takes on the main thread, at the main rate or the render rate, and stop reading the engine's result:
+
+- **Sky motion and colours:** PhysicalSky already computes the sun and sky from game time. Cloud scrolling, star rotation and moon
+  phase are functions of game time and the weather pair. Wind can be taken from the weather and stepped by game time instead of the
+  engine's per-call random walk. Visual-only animation already steps by `VisualDelta()` (handoff rule 8).
+- **ImageSpace:** the blended data is a main-thread value (2.3.1); it can also be interpolated between two snapshots on repeats.
+- **Particles:** already sampled into CS rows; extrapolating by velocity per render is possible (the velocities are in
+  `NiPSysData::particleInfo`).
+
+Cost: medium to high per subsystem (a port). Risk: parity drift with mods that edit sky objects (SkySync, Lightning, Effects11,
+ProceduralAurora, WeatherTransition and Unified Water write sky and water objects at `Sky::Update` and the water update; see
+render-side-effects.md section 11). Benefit: the sky and weather stop depending on the post-render list entirely.
+
+### 5.4 Run the cheap post-render writers on the main thread, per iteration
+
+`Sky::Update` already has nine inline callers on the main thread (2.3.2), so it is safe there. Grass fade and the shared particles
+are short loops. CS could run them itself at the start of each main iteration (or right before the capture) and turn their job
+thunks into no-ops. The capture would then always read finished sky and grass values, at the main rate, with no publication layer.
+
+Cost: low. Risk: medium: the post-render list's order relative to `Face morphing` and `Post reset` changes; mods that hook
+`Sky::Update` would see it on the main thread (they see that already for weather changes). Cost on the main thread: `Sky::Update`
+is small (measure; not measured here). Blocker: the job table is static; skipping a job means patching its thunk (rule 18: check the
+original bytes).
+
+### 5.5 What does not decouple in this area
+
+- **The render-unsafe mask (2.2).** If the main thread iterates while "Non render-safe AI" runs, both threads hold a bit, so each
+  sees the other's bit and `ShouldUseTaskQueue` sends both their 3D edits to the task queue, which only "Post process" and the
+  end of Main::Update drain. That is safe but changes timing for every 3D edit (inferred from the mask code in 2.2; not run). This is map-mainloop's and map-animation's
+  blocker; the render-side state here inherits it through light transforms and actor-attached effects.
+- **Menus and the map** (3.9): unrouted frames still draw on the main thread (handoff D-4).
+- **The player body versus its camera** (3.8): one job pass apart in every mode (decision 280). Decoupling does not fix or worsen it.
+
+### 5.6 Recommendation for this area
+
+1. 5.1 first: it is needed by any change of the iteration/capture ratio and is cheap.
+2. 5.4 for the sky, grass and shared particles: the cheapest way to make their capture independent of the job pipeline.
+3. 5.2 only where 5.4 is not possible (master particle removal, Cell animations' controller outputs), sharing the mechanism with
+   map-animation and map-scenegraph.
+4. 5.3 as a later quality step for sky and weather once 5.4 has removed the coupling.
+
+### SE and AE differences
+
+- The job tables are identical in content and order (verified: AE 0x142011970.., SE 0x141dee210..; the function addresses differ).
+- SE keeps the ImageSpace blend and a ScreenSplatter call in a helper, SE 35581 (0x1405b4330); AE inlines the blend into
+  Main::Update. **SE 35581 is not Main::UpdatePlayer.** Main::UpdatePlayer is SE 35578 (0x1405b3fd0) / AE 36581 (0x1406474c0), the
+  same body (verified: both open with the `PlayerCamera+0x28 == +0xD0` test). decoupled-input-streaming.md 2.1 pairs SE 35581 with
+  AE 36581; that pair is wrong.
+- SE calls a `ScreenSplatter` update (SE 16173) from Main::Update; on AE the matching call was not found inline (open).
+- All offsets used in section 3 (Sky, ProcessLists, ISM, TESWaterSystem, BGSAutoWater) match on both runtimes where CS uses them
+  through `RelocationID` pairs; no SE/AE layout difference was found in this area.
+
+## 6. Open questions
+
+1. Where AE updates `ScreenSplatter` (SE 16173's AE twin). Search AE Main::Update's helpers for the `ScreenSplatter` singleton.
+2. How long `Sky::Update`, "Update grass" and "Shared particles" take per update (for 5.4). Measure with the stall probe or Tracy
+   on the job thunks.
+3. Whether any SKSE plugin reads `Sky` objects or the grass fade on another thread and relies on the post-render list's timing.
+4. The sun shadow smoothing in the light camera's port (3.1): confirm it steps per selection call, and whether it should step by
+   game time when captures and iterations separate.
+5. Whether the "Combat and magic" job (list "Actors Update" side) adds `magicEffects` entries concurrently with the main thread's
+   temp effects update; the spinlock +0x120 suggests yes (inferred).
+6. Whether `FUN_1402c74e0` (master particle creation, Post reset) can run safely on the main thread for 5.4.
+
+## Appendix: raw notes
+
+Ghidra reads this round (read-only; AE program `/skyrim/ae/SkyrimSE.exe.unpacked.exe`, SE `/skyrim/se/...`):
+
+- Job table dump: AE 0x142011970-0x142011db0 and SE 0x141dee210-0x141dee6a0 (`{function, name}` pairs; scratch script read the
+  pairs with `read_memory`).
+- Small thunks disassembled with capstone from `read_memory`: AE 0x1406d2800 (`mov edx,5; lea ecx,[rdx-4]; jmp 0x140cfd410` =
+  `WaitForJobTask(1,5)`), 0x1406d3640 (`(1,7)`), 0x1406d29b0 (`(1,4)`), 0x1406d3660 (`(1,8)` then `(1,9)`), 0x1406d3180 (`mov
+  rcx,[Main]; jmp 0x140647830`), 0x1406d3720 (`jmp 0x1402678e0`), 0x1406d3730 (`mov rcx,[TES]; jmp 0x1401a2e20`), 0x1406d3160
+  (`jmp 0x140644270`, music and sound), 0x1406d3490 (`jmp 0x140647410`, poll).
+- Decompiled (AE): 0x1406d31a0 Job_Particles; 0x1406d34b0 Job_Post_process; 0x1406d3210 Job_Non_render_safe_AI (events 0x13, 0x17,
+  0x14; job list 9; `FUN_1407394b0(player)`, `FUN_14070e250(player+0xF8)`, `Main::PostAIJobUpdate`); 0x1406d3750 Job_Post_reset;
+  0x1406d1ee0 / 0x1406d1f00 ShouldUseTaskQueue; 0x1406d1f90 the mask set/clear helper; 0x1406479e0 the task-queue drain;
+  0x140647830 the Sky job body; 0x14040ab40 Sky::Update; 0x1402678e0 shared particles; 0x1401a2e20 grass fade; 0x140644270 post
+  swap; 0x140648950 / 0x1402c76c0 particle queueing; 0x141482a80 / 0x141482ba0 / 0x141482c90 ISM; 0x1414cb5e0 FOV;
+  0x140772150 / 0x140772290 ProcessLists temp effects; 0x14076b220 / 0x14076b360 (sync position queues, not effects);
+  0x140644f60 Main::RenderWaterEffects (calls `TESWaterSystem::Update` at 0x140645049, drains BGSAutoWater's ring); 0x140645ea0
+  Main::Update; 0x1406474c0 Main::UpdatePlayer.
+- Decompiled (SE): 0x1405b2ff0 Main::Update; 0x1405b4330 (SE 35581, ImageSpace helper); 0x1405b3fd0 (SE 35578, UpdatePlayer).
+- Xrefs (AE): `TESWaterSystem::Update` 0x140521c80 <- 0x140645049 (RenderWaterEffects) only, plus a data ref; RenderWaterEffects
+  0x140644f60 <- Main::Draw 0x140644622; `Sky::Update` 0x14040ab40 <- 0x140647863 (Sky job), 0x1406137aa (save load), 0x1406106d8,
+  0x140736b21, 0x1404115eb, 0x14040d917, 0x140988f99, 0x140988dc9, 0x140410f0c; ISM base setter 0x141482a80 <- Sky::Update
+  0x14040ae52, 0x14074c7dc (AE 40744), 0x1402a1330 (AE 18647).
+- Ids from addresses with the Address Library bins (`BethesdaGhidraScripts/addresslibrary/sse`): AE 0x1406d31a0 = 39088,
+  0x140648950 = 36593, 0x1402c76c0 = 19210, 0x141482ba0 = 105687, 0x141482c90 = 105690, 0x141482a80 = 105683, 0x1414cb5e0 =
+  107127, 0x140772150 = 41390, 0x140772290 = 41391, 0x14076b360 = 41315, 0x14076b220 = 41314, 0x14074c0d0 = 40744, 0x1402a1270 =
+  18647, 0x1406474c0 = 36581; SE 0x1405b4330 = 35581, 0x1405b3fd0 = 35578, 0x1406dd530 = 40376, 0x1406dd670 = 40377, 0x1412e20b0 =
+  100409, 0x1401ad900 = 15033, 0x1401fa360 = 16173, 0x141298260 = 99036, 0x141298350 = 99039.
+- No measurements were taken this round.
