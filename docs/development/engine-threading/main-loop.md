@@ -149,6 +149,100 @@ Small job bodies (AE, disassembly):
 - "Animated cell object update" 0x1406d3770: fills dynamic list 6, Begin/Finish/Clear, then TES AE 0x14019c490.
 - "Post reset" 0x1406d3750: AE 0x1402c74e0, ProcessLists AE 0x1407711e0.
 
+### 1.4 The render-unsafe thread mask: the engine's "non-render-safe" rule [V-ghidra]
+
+This is the mechanism behind the job name "Non render-safe AI".
+
+- Mask: a 32-bit global, SE 517486 / AE 404075 (AE 0x14319aec0, SE 0x142f3a2c0). Each thread gets one bit on first use: TLS
+  dword +0x688 = `1 << ((counter + 1) & 31)`, counter AE 0x142013ae0 / SE 0x141df02b8, incremented and **never given back**.
+  The 33rd thread that touches the mask reuses a bit (bit 1 again after 31 threads, bit 0 is never used). sched-p3b already met
+  the same counter as "Job_IO hands each thread one bit of a 32-bit mask". Host-thread counts must stay well under 31 threads that
+  ever run such jobs.
+- Set or clear the caller's bit: SE 38080 / AE 39034 (AE 0x1406d1f90), `fn(bool set)`, atomic or/and-not.
+- Scoped claim: SE 38082 / AE 39036 (ctor: remembers whether the bit was already set, sets it) and SE 38083 / AE 39037 (dtor:
+  restores). The jobs inline the same pattern: Actor animation, Cell animations, Ragdoll post physics, IO, Non render-safe AI,
+  Post process; also Main::Update's paused branch and the TaskQueueInterface pump.
+- The test, `TaskQueueInterface::ShouldUseTaskQueue` (SE 38079 / AE 39033, AE 0x1406d1ee0):
+  ```c
+  bool ShouldUseTaskQueue() {
+    if (!ServingStateIs(1)) return false;                  // AE 35406: frame jobs not running -> do it now
+    return (mask & ~myBit) != 0;                           // another thread holds the mask -> defer to the task queue
+  }
+  ```
+- Who holds it in vanilla: the **main thread from Main::Update's start** (AE 39034(1) at AE Main::Update +0xC4, 0x140645f64; SE 38080 in SE Main::Update) **until Main::Draw has drawn the world** (AE 39034(0), RenderPlayerView, SE 35560 +0xA01 / AE 36559 +0xA0F per
+  `EngineZones.cpp:139`); and each of the jobs above while it runs.
+- Callers of the test: **131 call sites** in AE (xrefs of 0x1406d1ee0). Scene-graph and 3D changes: `TESObjectCELL` attach
+  reference 3D and attach to multibound/portal graph, `TESObjectREFR::MoveRefToNewSpace` (6), `BipedAnim` (3),
+  `Explosion::Set3D`, `AIProcess::Update3DModel_Impl`, `Actor::SetLifeState`, `Actor::RemoveWeapon`, `PlayerCharacter::PickUpObject`,
+  the ragdoll and flight animation-event handlers (`RagdollStartHandler`, `GetUpStartHandler`, `Flight*Handler`), magic effects
+  (`SummonCreatureEffect::Finish`, `SpawnHazardEffect::Start`, `ParalysisEffect::Start`, `ShaderReferenceEffect::DetachImpl`),
+  and Papyrus natives (`papyrus::WEAPON::Fire`, `papyrus::ObjectReference::Delete`, `SkyrimScript::DamageObjectFunctor`).
+  Each one, when the test says so, posts its work to the TaskQueueInterface instead of doing it.
+- Meaning: the mask is the set of threads that are "inside a render-unsafe phase" (reading or writing the live scene graph
+  under the engine's own ordering). Code on any other thread that wants to change 3D while the mask is held queues the change.
+  The queue is drained by a mask holder later in the same update (the "Post process" job, below). So in vanilla a 3D change
+  made by game logic during the frame lands **within the same update, after the world draw**.
+- CS today [V-code]: native skips Main::Draw's clear (`SkipRenderUnsafeClear`, `SideEffects.cpp:161`) and clears the main
+  thread's bit in `SideEffects::AfterRenderHalf` (`SideEffects.cpp:610-615`), after CS's game frame (routed) or after
+  Main::DrawFrame (unrouted). Decision 14: once every render input comes from snapshots the mask only guards the capture.
+
+### 1.5 Papyrus in the update [V-ghidra]
+
+Papyrus is not on the main thread in unpaused play. It runs in three places inside the serving thread's lists:
+
+1. **"VM update"** (list 3, AE 0x1406d2cd0): `SkyrimVM::ProcessRegisteredUpdates` (SE 53115 / AE 53926; RegisterForUpdate
+   timers, budget `fUpdateBudgetMS:Papyrus`, Setting AE 0x142019478, value 0x142019480, default 1.2), then the VM's
+   `IVirtualMachine` (SkyrimVM +0x200) fills **dynamic job list 0** through vfunc +0x90, and the job runs Begin/Finish/Clear on it.
+   So script stacks run as parallel jobs [I: vfunc +0x90 named from its use, not from a symbol].
+2. **"VM render-safe"** (list 4, AE 0x1406d2c90 -> AE 53928, 0x1409c0af0, budget argument 0.0): swaps and pumps the VM's
+   double-buffered queue at SkyrimVM +0x88C8 (lock) / +0x88D0 / +0x88D8 under a `BSSpinLock`, through AE 0x1409d0180. A budget of
+   0 or less becomes `fUpdateBudgetMS * 0.05` (AE 0x1417743ec).
+3. **"Post process"** (list 6): AE 53929 (0x1409c0bd0) pumps the second queue at +0x88E0 / +0x88E8 / +0x88F0 with budget 0.5
+   (AE 0x141ad285c), then the VM fills **dynamic job list 1** (vfunc +0x90) and runs it.
+
+Paused or frozen updates run the same pieces inline on the main thread (AE Main::Update +0x533: `BGSStoryTeller`,
+`ProcessRegisteredUpdates`, `SkyrimVM::ProcessExtraTasklet`; +0xB75: AE 53929 with 0, then the task queues at +0xB90..+0xBA8). SE: SE 53118 (0x140922ba0) with 0, SE 53115 / 53116 in the paused branch.
+
+What Papyrus needs: a game state that does not move under it while a stack runs (it reads and writes forms, references and 3D
+through natives). The natives that touch 3D use ShouldUseTaskQueue (1.4). Latent natives (Wait, animation events, OnUpdate)
+are timed by game time and the registered-update timers, which step once per Main::Update.
+
+### 1.6 Task queues: TaskQueueInterface and BSTaskPool [V-ghidra]
+
+- Singleton AE 0x1431993a0 (`TaskQueueInterface`, CommonLib's `BSTaskPool`). Its +8 object has a semaphore at +0x28 and a
+  count at +0x30, used as an owner lock:
+  - AE 36889 (0x140654710; SE 35914): `WaitForSingleObject(sem, INFINITE)`, count -1. Take.
+  - AE 36891 (0x140654880; SE 35916): the pump. Claims the render-unsafe mask (AE 39036 scope), then a spin lock with owner
+    thread id (AE 0x1431993d8 / 0x1431993dc, `Sleep(0)` then `Sleep(1)` after 10,000 tries), then runs the queued tasks.
+  - AE 36887 (0x1406546b0; SE 35912): `ReleaseSemaphore(sem, 1)`, count +1. Give back.
+  - `BSTaskPool_HandleTask` (SE 36016 / AE 36991, AE 0x140656f30) is the per-task switch; at +0xBCE it waits
+    `WaitForJobTask(0,0x17)` (an event "Non render-safe AI" raises) for one task kind.
+- Only two places run the pump in AE (xrefs of 36889, 36891, 36887): **AE 36588 (0x1406479e0), called only from the "Post
+  process" job**, and Main::Update's paused branch (+0xB90..+0xBA8). AE 36588 also runs AE 21919 (0x14033fa30; SE 21434):
+  queued reference enables and 3D completions under a critical section.
+- So in unpaused play **every queued 3D task and every task posted by SKSE's `AddTask` runs on a job thread** (whichever
+  thread runs "Post process": a JobThread in vanilla, a CS host worker after sched phase 3), while that thread holds the mask,
+  between event 0:14 (Non render-safe AI's signal) and 0:16. Not on the main thread. [V-ghidra for the engine side; SKSE below]
+- SKSE64 (`external_refs/skse64/skse64/Hooks_Threads.cpp`, a 1.7.x checkout, offsets not valid for 1.6.1170): `AddTask` pushes
+  into SKSE's own `std::queue` under a critical section; SKSE replaces two calls of `ProcessTaskQueue_HookTarget` inside BSTaskPool's
+  processing with `BSTaskPool::ProcessTasks`, which calls the original and then drains SKSE's queue. So SKSE tasks run where the
+  engine pumps its task queue (above). [V-code for SKSE's mechanism; the hooked call inside AE 36891 is I]
+- `AddUITask` (`Hooks_UI.cpp`): queued into `UIManager`'s command queue, drained by a hook in the UI's message processing
+  (`ProcessEventQueue_HookTarget`). That is AE 82082 (below), which runs in the "UI" job in unpaused play and on the main thread
+  otherwise. [V-code for SKSE; the hook site's AE address I]
+
+### 1.7 The UI message queue [V-ghidra]
+
+- AE 82082 (0x140fa3fa0; SE 79945, 0x140ebe630) is the UI's message pump (menu open/close messages, Scaleform callbacks; SKSE's UI
+  tasks follow it). AE 82083 (0x140fa4c90; SE 79946) follows it, then AE 52950 -> 52952 (SE 52063 -> 52065).
+- Unpaused: the "UI" job (list 4) runs 82082, 82083, 52950/52952, then raises 0:2. **Main::DrawFrame waits for 0:2** before
+  DrawInterface (AE 82084, 0x140fa4f00) when the serving state is 1.
+- Main::Update also calls 82082 directly at +0xA8A (0x14064692a), right before Main::DrawFrame, when the serving thread is
+  idle (state 0: paused, frozen or no frame jobs), and 82083 + 52950/52952 in its paused branch.
+- So menu state changes reach the frame through a job that runs beside the render, and the interface draw is the one render-side
+  wait on game logic in vanilla. CS's routed game frame keeps that wait ("the frame jobs and the UI jobs' wait",
+  render-thread-handoff.md section 3 step 4).
+
 ## 2. One update: the timeline with every wait
 
 (pending)
