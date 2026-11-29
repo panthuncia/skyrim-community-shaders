@@ -191,6 +191,8 @@ namespace Snapshot
 		VolumetricLightingRender,  // Features/VolumetricLighting/ORGVolumetricLighting.h, ORGVolumetricLighting::Block
 		// Characters (rel-writes)
 		SkinWetness,  // Features/Skin.h, Skin::WetnessBlock
+		// Camera Latency Fix (rel-camfix)
+		LookCamera,  // Features/CameraLatencyFix/LateLook.h, CameraLatency::LateLook::LookCamera
 		Count
 	};
 

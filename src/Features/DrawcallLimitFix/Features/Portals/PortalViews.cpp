@@ -4,6 +4,7 @@
 
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Zones.h"
+#include "Features/CameraLatencyFix/LateLook.h"
 
 #include "Features/DrawcallLimitFix/Core/Engine/EngineAccess.h"
 #include "Features/DrawcallLimitFix/Core/Render/Shadow/ShadowCameras.h"
@@ -1011,8 +1012,17 @@ namespace DCLF
 		// The process's planes (NiCullingProcess::SetFrustum through the camera) and FUN_140e16f70's camera-relative copy.
 		camera.camera = cam;
 		const auto& world = *reinterpret_cast<const RE::NiTransform*>(cam + kCameraRotation);
-		const auto& frustum = *reinterpret_cast<const RE::NiFrustum*>(cam + kCameraFrustum);
-		camera.eye = { world.translate.x, world.translate.y, world.translate.z };
+		auto frustum = *reinterpret_cast<const RE::NiFrustum*>(cam + kCameraFrustum);
+		// Camera Latency Fix's late look turns the drawn view up to its guard angle ahead of this camera: the walk takes a frustum that
+		// much wider, so rooms at the edge of a turned view have their programs. A turn about the eye keeps the portals' planes valid.
+		if (const float guard = CameraLatency::LateLook::GuardAngle(); guard > 0.0f && !frustum.bOrtho) {
+			const auto widen = [guard](float a_tangent, float a_sign) { return std::tan(std::clamp(std::atan(a_tangent) + a_sign * guard, -1.5f, 1.5f)); };
+			frustum.fLeft = widen(frustum.fLeft, -1.0f);
+			frustum.fRight = widen(frustum.fRight, 1.0f);
+			frustum.fBottom = widen(frustum.fBottom, -1.0f);
+			frustum.fTop = widen(frustum.fTop, 1.0f);
+		}
+		camera.eye ={ world.translate.x, world.translate.y, world.translate.z };
 		ShadowCameras::Planes planes;
 		ShadowCameras::FrustumPlanes(frustum, world, planes);
 		camera.view = {};

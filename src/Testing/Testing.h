@@ -49,11 +49,20 @@ namespace Testing
 	 */
 	void OnGameUpdate();
 
-	/** @brief The input poll's event dispatch (Hooks.cpp), serving thread: the "look" command's mouse counts for this poll. */
-	std::int32_t TakeLookCounts();
+	/** @brief Mouse counts of the "look" command, x right and y down. */
+	struct LookCounts
+	{
+		std::int32_t x = 0, y = 0;
+	};
 
-	/** @brief The same, after the dispatch: a_counts join the player's look vector, which the next player update reads. */
-	void ApplyLook(std::int32_t a_counts);
+	/** @brief The input poll's event dispatch (Hooks.cpp), serving thread: the "look" command's mouse counts for this poll. */
+	LookCounts TakeLookCounts();
+
+	/**
+	* @brief The same, after the dispatch: a_counts join the player's look vector as the mouse would set it, which the next player update
+	* reads. With Camera Latency Fix's input tap they are consumed through it, so late look sees them as the game does.
+	*/
+	void ApplyLook(LookCounts a_counts);
 
 	/** @brief PlayerCharacter::Update's start (the stall probe's look hops): the "look angle:<counts>" step, taken once. */
 	std::int32_t TakeLookAngle();

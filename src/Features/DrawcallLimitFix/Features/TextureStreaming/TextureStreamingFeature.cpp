@@ -45,12 +45,12 @@ namespace DCLF::Features::Streaming
 		// The render thread's only part in the demand: a position, a direction and two ratios a frame, read by the worker.
 		void Commit(const Api::CommitContext&)
 		{
-			// The world camera: native's from the adopted snapshot, guest's read now.
+			// The world camera: native's the render frame's (the adopted snapshot's, turned by late look), guest's read now.
 			RE::NiPoint3 position;
 			RE::NiMatrix3 rotation;
 			RE::NiFrustum frustum;
 			const auto& snapshot = Snapshot::Current();
-			if (const auto* view = snapshot && Snapshot::FrameCamera::Owned() ? &snapshot->cameras.Current(Snapshot::ViewId::Main) : nullptr) {
+			if (const auto* view = snapshot && Snapshot::FrameCamera::Owned() ? &Snapshot::FrameCamera::View() : nullptr) {
 				if (!view->valid)
 					return;
 				position = view->position;

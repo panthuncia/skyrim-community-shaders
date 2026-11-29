@@ -86,6 +86,14 @@ namespace Snapshot::FrameCamera
 	*/
 	std::array<float, 2> ViewportRatios();
 
+	/**
+	* @brief The render frame's main camera as a view: the adopted snapshot's, turned by late look in native (Camera Latency Fix). What
+	* the frame is drawn with, for render-side readers that cull or place by the camera (frustum planes, view direction). Its position
+	* is where the camera is; the per-frame block keeps the snapshot's eye as CameraPosAdjust and carries any move in its view matrix.
+	* Guest and plain D3D11: the adopted snapshot's camera. Render owner.
+	*/
+	const CameraView& View();
+
 	/** @brief A per-frame block matrix (stored transposed) as the engine's row-major camera data holds it. */
 	std::array<float, 16> RowMajor(const void* a_blockMatrix);
 

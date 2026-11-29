@@ -16,6 +16,7 @@
 #include "Features/DrawcallLimitFix/Features/Water/Port/WaterPort.h"
 #include "Features/DrawcallLimitFix/Features/Water/Scene/WaterScene.h"
 #include "Features/DrawcallLimitFix/Features/Water/WaterNative.h"
+#include "Snapshot/FrameCamera.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
 
@@ -732,15 +733,15 @@ namespace DCLF::Features::Water::Native
 
 		/**
 		 * @brief The passes the main camera's registration would hold in a batch's range and group: each water shape of the frame ticket
-		 * DCLF's epochs do not draw this frame (refused, or not claimed yet) in the adopted snapshot's main frustum, with GetRenderPasses'
-		 * passes, in the batch's draw order (technique, then sub-group). False, with a_why, without a snapshot main camera.
+		 * DCLF's epochs do not draw this frame (refused, or not claimed yet) in the render frame's main frustum (the snapshot's camera,
+		 * turned by late look), with GetRenderPasses' passes, in the batch's draw order (technique, then sub-group). False, with a_why,
+		 * without a main camera.
 		 */
 		bool ScenePasses(const SceneShapes& a_scene, const BatchInputs& a_inputs, const Port::FrameInputs& a_port, std::vector<ScenePass>& a_out, std::string& a_why)
 		{
 			a_out.clear();
-			const auto& snapshot = Snapshot::Current();
-			const auto* view = snapshot ? &snapshot->cameras.Current(Snapshot::ViewId::Main) : nullptr;
-			if (!view || !view->valid) {
+			const auto* view = &Snapshot::FrameCamera::View();
+			if (!view->valid) {
 				a_why = "the adopted snapshot has no main camera";
 				return false;
 			}

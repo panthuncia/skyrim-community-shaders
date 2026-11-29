@@ -5,6 +5,7 @@
 #include "Snapshot/Publication.h"
 #include "StallProbe.h"
 
+#include "Features/CameraLatencyFix/LateLook.h"
 #include "Features/DrawcallLimitFix/Core/Render/Shadow/ShadowCameras.h"
 #include "Globals.h"
 #include "RenderGraph/Engine/Native/Native.h"
@@ -29,6 +30,8 @@ namespace Snapshot::FrameCamera
 			// What the last render frame drew: the previous camera of the next one.
 			Previous last{};
 			bool haveLast = false;
+			// The render frame's main camera: the snapshot's, turned by late look (Camera Latency Fix). Taken once a render frame.
+			CameraView drawn{};
 		};
 
 		RenderCamera& Render()
@@ -144,19 +147,52 @@ namespace Snapshot::FrameCamera
 
 	namespace
 	{
-		/** @brief Writes a_out from the adopted snapshot's main camera. False when it has none. */
-		bool WriteMain(std::array<float, 2> a_jitter, const Ratios& a_ratios, const Previous& a_last, bool a_haveLast, globals::FrameBufferCache& a_out)
+		/**
+		* @brief Takes the render frame's main camera: the adopted snapshot's, turned by late look. Once a render frame, so every block of
+		* the frame and every reader of View() see one camera.
+		*/
+		void TakeDrawn(CameraView& a_drawn)
 		{
+			a_drawn = {};
 			const auto& snapshot = Current();
 			if (!snapshot)
-				return false;
+				return;
 			const auto& view = snapshot->cameras.Current(ViewId::Main);
+			a_drawn = view;
 			if (!view.valid)
+				return;
+			CameraView turned;
+			if (CameraLatency::LateLook::Correct(*snapshot, HistoryBreak(), view, turned))
+				a_drawn = turned;
+			if (StallProbe::On()) {
+				const auto& r = a_drawn.rotation.entry;
+				StallProbe::OnDrawnCamera(std::atan2(r[0][0], r[1][0]), std::asin(std::clamp(r[2][0], -1.0f, 1.0f)));
+			}
+		}
+
+		/** @brief Writes a_out from the render frame's main camera. False when it has none. */
+		bool WriteMain(const CameraView& a_drawn, std::array<float, 2> a_jitter, const Ratios& a_ratios, const Previous& a_last, bool a_haveLast, globals::FrameBufferCache& a_out)
+		{
+			const auto& snapshot = Current();
+			if (!snapshot || !a_drawn.valid)
 				return false;
+			// The eye (CameraPosAdjust) stays the snapshot's: the frame's camera-relative positions are formed from it. A late look orbit
+			// moves the camera, so the move goes into the view matrix as a translation.
+			const auto& eye = snapshot->cameras.Current(ViewId::Main).position;
+			auto view = a_drawn.view;
+			auto viewProj = a_drawn.viewProj;
+			if (a_drawn.position != eye) {
+				const auto& r = a_drawn.rotation.entry;
+				const RE::NiPoint3 d = a_drawn.position - eye;
+				view[12] = -(d.x * r[0][2] + d.y * r[1][2] + d.z * r[2][2]);
+				view[13] = -(d.x * r[0][1] + d.y * r[1][1] + d.z * r[2][1]);
+				view[14] = -(d.x * r[0][0] + d.y * r[1][0] + d.z * r[2][0]);
+				viewProj = DCLF::ShadowCameras::Multiply(view, a_drawn.proj);
+			}
 			auto* out = reinterpret_cast<float*>(&a_out.data);
 			// The first render has no previous camera: its own, so it starts without motion.
-			const Previous self{ view.viewProj, view.position };
-			WriteCamera(view.view, view.proj, view.viewProj, view.position, a_jitter, a_haveLast ? &a_last : &self, out);
+			const Previous self{ viewProj, eye };
+			WriteCamera(view, a_drawn.proj, viewProj, eye, a_jitter, a_haveLast ? &a_last : &self, out);
 			WriteRatios(a_ratios, Core().drClampOffset, out);
 			// FrameParams (c42): the inverse of fGamma in x, 1 in y for the world view (0 in first person), z and w zero.
 			a_out.data.FrameParams = { Core().inverseGamma, 1.0f, 0.0f, 0.0f };
@@ -168,6 +204,8 @@ namespace Snapshot::FrameCamera
 		{
 			auto& render = Render();
 			const auto frame = Snapshot::Render().frame;
+			if (!render.built || render.builtFrame != frame)
+				TakeDrawn(render.drawn);
 			if (render.built && render.builtFrame != frame && render.wrote) {
 				const auto& drawn = render.main.data;
 				render.last.viewProjUnjittered = RowMajor(&drawn.CameraViewProjUnjittered);
@@ -179,9 +217,9 @@ namespace Snapshot::FrameCamera
 			render.jitter = a_jitter;
 			render.ratios = a_ratios;
 			render.fullResolution = false;
-			render.wrote = WriteMain(a_jitter, a_ratios, render.last, render.haveLast, render.main);
+			render.wrote = WriteMain(render.drawn, a_jitter, a_ratios, render.last, render.haveLast, render.main);
 			if (render.wrote)
-				WriteMain({}, a_ratios, render.last, render.haveLast, render.post);
+				WriteMain(render.drawn, {}, a_ratios, render.last, render.haveLast, render.post);
 		}
 
 		/**
@@ -233,6 +271,15 @@ namespace Snapshot::FrameCamera
 		if (Owned())
 			return Built().post;
 		return CS_ENGINE_READ(BoundState, BoundState, globals::game::frameBufferCached);
+	}
+
+	const CameraView& View()
+	{
+		if (Owned())
+			return Built().drawn;
+		static const CameraView none{};
+		const auto& snapshot = Current();
+		return snapshot ? snapshot->cameras.Current(ViewId::Main) : none;
 	}
 
 	std::array<float, 16> RowMajor(const void* a_blockMatrix)

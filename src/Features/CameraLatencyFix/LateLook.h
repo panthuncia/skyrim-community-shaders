@@ -1,0 +1,106 @@
+#pragma once
+
+#include "Features/CameraLatencyFix/InputTap.h"
+#include "Snapshot/FrameSnapshot.h"
+
+#include <array>
+#include <cstdint>
+
+/**
+* @brief Camera Latency Fix's late look (native only; notes: docs/development/plans/rel-camfix.md).
+*
+* Each render rotates the snapshot's main camera by the look input the snapshot does not hold yet: the input tap's counts since the
+* poll the snapshot's camera was latched at (UpdateChain), times the game's own gains. The game consumes the same counts at its next
+* updates, so the next snapshot lands where the render side already is. Nothing is written back to the game.
+*
+* The game half captures a LookCamera block: whether the game drives the camera from look input now, the latched counts, the gains,
+* the pitch limits and third person's orbit pivot. The render side reads only that block, the snapshot and the tap.
+* A residual monitor compares each new snapshot's camera with the one predicted from the previous snapshot and the counts between
+* their latches; a steady mismatch (a camera mod that reshapes look input) turns the correction off.
+*/
+namespace CameraLatency::LateLook
+{
+	/** @brief Why a snapshot carries no correction. */
+	enum class LookLock : std::uint8_t
+	{
+		None,      // the game drives the camera from look input
+		Off,       // the setting is off
+		NotWorld,  // not a world frame, or paused
+		Menu,      // a menu that takes input, or the console
+		Chain,     // PlayerCharacter::Update did not run in this update or the one before (latch unknown)
+		Camera,    // a camera state that does not follow look input (vanity, furniture, killcam, free camera, transitions)
+		Input,     // the player's controls or looking are disabled (scenes, dialogue, scripts)
+		Count
+	};
+
+	/** @brief The camera's look state at the capture. A snapshot block; values only. */
+	struct LookCamera
+	{
+		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::LookCamera;
+
+		LookLock lock = LookLock::Off;
+		bool thirdPerson = false;
+		bool freeRotation = false;                              // third person's free rotation: the camera state applies look input itself
+		bool orbit = false;                                     // third person: rotate around the pivot, not the eye
+		bool pitchUpBlocked = false, pitchDownBlocked = false;  // the last pitch input in that direction moved nothing: the game's limit
+		InputTap::TapCounts consumed{};                         // the counts the snapshot's camera holds: x for yaw, y for pitch
+		float yawPerCount = 0.0f;                               // radians of heading a count of x (positive turns right)
+		float pitchPerCount = 0.0f;                             // radians of elevation a count of y (learned from the game; 0 until known)
+		float yaw = 0.0f, elevation = 0.0f;                     // the snapshot camera's, for the residual monitor
+		float maxCorrection = 0.0f;                             // radians, for yaw and pitch each
+		bool autoDisable = true;
+		std::array<float, 3> pivot{};
+
+		bool operator==(const LookCamera&) const = default;
+	};
+
+	/** @brief The game's look gains from its settings. Game thread. */
+	struct LookGains
+	{
+		float sensitivity = 0.0125f, xScale = 0.02f, yScale = 0.85f, freeRotationSpeed = 3.0f, horseMult = 1.0f;
+		bool invertY = false;
+		bool mounted = false;
+	};
+	LookGains ReadGains();
+
+	/** @brief Registers the capture. Native only, at load. */
+	void Install();
+
+	/**
+	* @brief The game's poll dispatched its events: the gamepad's look, as the counts that would turn as far, is consumed now. Game
+	* poll, after PlayerControls set the look vector.
+	*/
+	void OnPollDispatched(RE::InputEvent* const* a_events);
+
+	/**
+	* @brief The "look" test command's counts at a poll: added to the look vector as LookHandler and PlayerControls would set it for
+	* that mouse motion, and consumed through the tap so the render side sees them as the game does. Game poll, after the dispatch.
+	*/
+	void ApplyTestLook(std::int32_t a_x, std::int32_t a_y);
+
+	/**
+	* @brief The drawn main camera for this render: a_snapshot's main camera turned by the unconsumed input. Returns false (a_out
+	* untouched) when there is nothing to correct. Render owner, once a render frame.
+	*/
+	bool Correct(const Snapshot::FrameSnapshot& a_snapshot, bool a_historyBreak, const Snapshot::CameraView& a_view, Snapshot::CameraView& a_out);
+
+	/** @brief The angle the game half's portal walk widens its frustum by while late look is on (radians, 0 otherwise). Game thread. */
+	float GuardAngle();
+
+	/** @brief Turns an automatic disable back off. Any thread (the Debug section's button). */
+	void ClearAutoDisable();
+
+	/** @brief Late look's counters for the Debug section. Any thread. */
+	struct LateLookStats
+	{
+		std::uint64_t renders = 0, corrected = 0, historyResets = 0;
+		std::array<std::uint64_t, static_cast<std::size_t>(LookLock::Count)> locked{};
+		double meanCorrectionDeg = 0.0, maxCorrectionDeg = 0.0;
+		std::uint64_t residualUpdates = 0;
+		double meanResidualDeg = 0.0, maxResidualDeg = 0.0;
+		double windowRatio = 0.0;  // the last window's residual over predicted turn
+		bool autoDisabled = false;
+		float pitchPerCount = 0.0f;
+	};
+	LateLookStats GetStats();
+}

@@ -1,4 +1,5 @@
 #include "Hooks.h"
+#include "Features/CameraLatencyFix/LateLook.h"
 #include "Snapshot/EngineReads.h"
 
 #include "CSEditor/EditorWindow.h"
@@ -1025,6 +1026,7 @@ struct BSInputDeviceManager_PollInputDevices
 		}
 
 		func(a_dispatcher, a_events);
+		CameraLatency::LateLook::OnPollDispatched(a_events);
 		Testing::ApplyLook(look);
 		if (StallProbe::On())
 			if (const auto* controls = RE::PlayerControls::GetSingleton())

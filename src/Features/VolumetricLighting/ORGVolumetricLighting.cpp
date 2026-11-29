@@ -992,8 +992,8 @@ struct ORGVolumetricLighting::Impl
 		const auto* block = Snapshot::CurrentBlock<Block>();
 		if (!block || !block->enabled || !block->active || !volume)
 			return;
-		const auto& snapshot = Snapshot::Current();
-		const auto& camera = snapshot->cameras.Current(Snapshot::ViewId::Main);
+		// The render frame's camera (the snapshot's, turned by late look): the volume follows the drawn view.
+		const auto& camera = Snapshot::FrameCamera::View();
 		if (!camera.valid)
 			Fatal("a world frame's snapshot has no main camera");
 		auto& rendered = Rendered();

@@ -62,6 +62,8 @@ namespace StallProbe
 			std::int64_t newestAtCameraNs = 0, newestAtPresentNs = 0;
 			std::int64_t pollNs = 0, updatePlayerStartNs = 0, updatePlayerEndNs = 0, captureNs = 0;
 			float yaw = 0.0f, pitch = 0.0f;
+			// The camera the render drew: the snapshot's, or late look's turn of it (Camera Latency Fix).
+			float drawnYaw = 0.0f, drawnPitch = 0.0f;
 		};
 
 		/** @brief One game update's latency chain, by snapshot id in a ring. Written on the game thread, read at Present. */
@@ -83,6 +85,7 @@ namespace StallProbe
 			std::uint64_t id = 0;
 			// The movement table: data.location, the third-person root, its root bone, the character controller, the world camera.
 			RE::NiPoint3 location, root, bone, controller, cameraAt;
+			float pitch = 0.0f, cameraPitch = 0.0f;  // the player's data.angle.x and the world camera's elevation
 		};
 		// About nine minutes at 60 updates a second with ten hops an update.
 		constexpr std::size_t kHops = 1 << 19;
@@ -117,7 +120,7 @@ namespace StallProbe
 			std::unique_ptr<Chain[]> chains = std::make_unique<Chain[]>(kChains);
 			std::atomic<std::int64_t> newestNs{ 0 };
 			std::mutex lookMutex;
-			std::vector<std::pair<std::int64_t, std::int32_t>> looks;  // under lookMutex: the look steps' poll times and counts
+			std::vector<std::tuple<std::int64_t, std::int32_t, std::int32_t>> looks;  // under lookMutex: the look steps' poll times and counts (x, y)
 			std::unique_ptr<Hop[]> hops = std::make_unique<Hop[]>(kHops);
 			std::atomic<std::size_t> hopCount{ 0 };
 			// The player's root bone, found on the main thread; every one found is held to the end, so any thread may read it.
@@ -132,6 +135,7 @@ namespace StallProbe
 		thread_local std::array<std::int64_t, kRenderParts> t_renderOpen{};
 		thread_local std::array<std::int64_t, kRenderMarks> t_renderMarks{};
 		thread_local std::int64_t t_newestAtCamera = 0;
+		thread_local float t_drawnYaw = 0.0f, t_drawnPitch = 0.0f;
 
 		std::int64_t SteadyNs() noexcept
 		{
@@ -224,7 +228,7 @@ namespace StallProbe
 					out << ",r." << name;
 				for (const auto* name : kRenderMarkNames)
 					out << ",m." << name;
-				out << ",newest_camera_ns,newest_present_ns,poll_ns,up_start_ns,up_end_ns,capture_ns,yaw,pitch\n";
+				out << ",newest_camera_ns,newest_present_ns,poll_ns,up_start_ns,up_end_ns,capture_ns,yaw,pitch,drawn_yaw,drawn_pitch\n";
 				for (std::size_t i = 0; i < renders; ++i) {
 					const auto& r = s.renders[i];
 					out << r.presentNs << ',' << r.publishedNs << ',' << r.snapshot;
@@ -233,7 +237,8 @@ namespace StallProbe
 					for (const auto ns : r.markNs)
 						out << ',' << ns;
 					out << ',' << r.newestAtCameraNs << ',' << r.newestAtPresentNs << ',' << r.pollNs << ',' << r.updatePlayerStartNs << ','
-						<< r.updatePlayerEndNs << ',' << r.captureNs << ',' << r.yaw << ',' << r.pitch << '\n';
+						<< r.updatePlayerEndNs << ',' << r.captureNs << ',' << r.yaw << ',' << r.pitch << ',' << r.drawnYaw << ','
+						<< r.drawnPitch << '\n';
 				}
 			}
 			{
@@ -251,10 +256,10 @@ namespace StallProbe
 			}
 			{
 				std::ofstream out(directory / "stall-looks.csv");
-				out << "poll_ns,counts\n";
+				out << "poll_ns,counts,counts_y\n";
 				std::scoped_lock lock(s.lookMutex);
-				for (const auto& [ns, counts] : s.looks)
-					out << ns << ',' << counts << '\n';
+				for (const auto& [ns, counts, countsY] : s.looks)
+					out << ns << ',' << counts << ',' << countsY << '\n';
 			}
 			// Gaps between update starts and between Presents, leaving out any that spans a load.
 			std::vector<double> updateGaps, renderGaps;
@@ -483,6 +488,8 @@ namespace StallProbe
 		}
 		record.markNs = std::exchange(t_renderMarks, {});
 		record.newestAtCameraNs = std::exchange(t_newestAtCamera, 0);
+		record.drawnYaw = t_drawnYaw;
+		record.drawnPitch = t_drawnPitch;
 		record.newestAtPresentNs = s.newestNs.load(std::memory_order_acquire);
 		if (const auto& snapshot = Snapshot::Current()) {
 			record.snapshot = snapshot->id;
@@ -539,12 +546,18 @@ namespace StallProbe
 			t_newestAtCamera = g_state->newestNs.load(std::memory_order_acquire);
 	}
 
-	void OnLookStep(std::int32_t a_counts) noexcept
+	void OnDrawnCamera(float a_yaw, float a_pitch) noexcept
+	{
+		t_drawnYaw = a_yaw;
+		t_drawnPitch = a_pitch;
+	}
+
+	void OnLookStep(std::int32_t a_counts, std::int32_t a_countsY) noexcept
 	{
 		if (!On())
 			return;
 		std::scoped_lock lock(g_state->lookMutex);
-		g_state->looks.emplace_back(SteadyNs(), a_counts);
+		g_state->looks.push_back({ SteadyNs(), a_counts, a_countsY });
 	}
 
 	void OnLookHop(LookHop a_hop, float a_value, float a_value2, std::uint64_t a_id) noexcept
@@ -557,10 +570,11 @@ namespace StallProbe
 			return;
 		const auto* player = RE::PlayerCharacter::GetSingleton();
 		// The world camera's yaw as CS's capture computes it (the rotation's first column).
-		float camera = 0.0f;
+		float camera = 0.0f, cameraPitch = 0.0f;
 		if (const auto* worldCamera = RE::Main::WorldRootCamera()) {
 			const auto& rotation = worldCamera->world.rotate;
 			camera = std::atan2(rotation.entry[0][0], rotation.entry[1][0]);
+			cameraPitch = std::asin(std::clamp(rotation.entry[2][0], -1.0f, 1.0f));
 		}
 		// The third-person state's targetYaw when it is the current state, and the yaw of the player's current 3D root (first person:
 		// the first-person skeleton) as the world rotation's first column.
@@ -575,6 +589,8 @@ namespace StallProbe
 				}
 		}
 		Hop hop{ SteadyNs(), ::GetCurrentThreadId(), a_hop, player ? player->data.angle.z : 0.0f, a_value, a_value2, camera, target, node, a_id };
+		hop.pitch = player ? player->data.angle.x : 0.0f;
+		hop.cameraPitch = cameraPitch;
 		if (const auto* worldCamera = RE::Main::WorldRootCamera())
 			hop.cameraAt = worldCamera->world.translate;
 		if (player) {
@@ -604,44 +620,11 @@ namespace StallProbe
 
 	namespace
 	{
-		/** @brief CS_LOOK_SAME_UPDATE's bits: 1 polls input at PlayerCharacter::Update's start, 2 runs the camera again before capture. */
-		std::uint64_t LookSameUpdate()
-		{
-			static const auto mode = Switches::Number("CS_LOOK_SAME_UPDATE");
-			return mode;
-		}
-
-		using PollInputDevices_t = void(RE::BSInputDeviceManager*, float);
-
-		void PollInputDevices(RE::BSInputDeviceManager* a_manager, float a_delta)
-		{
-			static REL::Relocation<PollInputDevices_t> poll{ REL::RelocationID(67315, 68617) };
-			poll(a_manager, a_delta);
-		}
-
-		// The serving thread's "Poll controls" job body (SE 35575, AE 36578) ends in a tail jump to PollInputDevices at +0x23.
-		// With CS_LOOK_SAME_UPDATE bit 1 the poll moved to PlayerCharacter::Update's start, so the job skips it.
-		struct PollControlsJob
-		{
-			static void thunk(RE::BSInputDeviceManager* a_manager, float a_delta)
-			{
-				if (!(LookSameUpdate() & 1))
-					PollInputDevices(a_manager, a_delta);
-			}
-		};
-
-		// The look hops' hooks (with the stall probe) and CS_LOOK_SAME_UPDATE's early poll.
+		// The look hops' hooks (with the stall probe).
 		struct PlayerUpdate
 		{
 			static void thunk(RE::PlayerCharacter* a_player, float a_delta)
 			{
-				// The experiment: this update's input, polled on the main thread before the player's update reads it. The job's
-				// frame delta (SE 523661, AE 410200), as the job passes it.
-				if (LookSameUpdate() & 1) {
-					static REL::Relocation<float*> pollDelta{ REL::RelocationID(523661, 410200) };
-					if (auto* manager = RE::BSInputDeviceManager::GetSingleton())
-						PollInputDevices(manager, *pollDelta);
-				}
 				// The "look" command's angle step: straight into the player's yaw, before this update reads it.
 				if (const auto counts = Testing::TakeLookAngle()) {
 					OnLookStep(counts);
@@ -730,38 +713,17 @@ namespace StallProbe
 		};
 	}
 
-	void BeforeCapture()
-	{
-		if (LookSameUpdate() & 2)
-			if (auto* camera = RE::PlayerCamera::GetSingleton())
-				camera->Update();
-	}
-
 	void InstallLookHops()
 	{
-		if (REL::Module::IsVR())
+		if (REL::Module::IsVR() || !On())
 			return;
-		const auto mode = LookSameUpdate();
-		if (mode)
-			logger::info("[StallProbe] CS_LOOK_SAME_UPDATE={}: early poll {}, camera again before capture {}", mode, (mode & 1) != 0, (mode & 2) != 0);
-		if (mode & 1) {
-			const auto jump = REL::RelocationID(35575, 36578).address() + 0x23;
-			if (*reinterpret_cast<const std::uint8_t*>(jump) != 0xE9)
-				SKSE::stl::report_and_fail("CS_LOOK_SAME_UPDATE: the Poll controls job has no tail jump at +0x23");
-			SKSE::GetTrampoline().write_branch<5>(jump, PollControlsJob::thunk);
-		}
 		// The player's third-person 3D update in the Non render-safe AI job (AE only: the call's place is known there).
-		if (REL::Module::IsAE() && On()) {
+		if (REL::Module::IsAE()) {
 			const auto call = REL::ID(40522).address() + 0x94;
 			if (*reinterpret_cast<const std::uint8_t*>(call) != 0xE8)
 				SKSE::stl::report_and_fail("rel-judder: AE 40522 has no call at +0x94");
 			stl::write_thunk_call<PlayerThirdPersonUpdate>(call);
 			logger::info("[StallProbe] the player's third-person 3D update (AE 40522 +0x94) is hooked");
-		}
-		if (!On()) {
-			if (mode & 1)
-				stl::write_vfunc<0xAD, PlayerUpdate>(RE::VTABLE_PlayerCharacter[0]);
-			return;
 		}
 		if (!RenderGraph::Engine::Native::Requested())
 			stl::detour_thunk<StageEvent>(REL::RelocationID(68165, 69514));

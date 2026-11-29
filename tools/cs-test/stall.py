@@ -139,7 +139,32 @@ def look_steps(run, renders):
               f" step's in {sum(x['consumed_poll_is_step'] for x in results)} of {len(results)}")
     elif looks:
         print(f"== look steps: none of {len(looks)} turned the camera")
+    drawn_steps(looks, renders)
     return results
+
+
+def drawn_steps(looks, renders):
+    """Each "look" step to the first Present whose drawn camera turned (Camera Latency Fix's late look turns renders, not snapshots)."""
+    if not renders or "drawn_yaw" not in renders[0]:
+        return
+    rs = sorted(renders, key=lambda r: r["present_ns"])
+    times = []
+    for poll, counts in looks:
+        if not counts:
+            continue
+        before = [r for r in rs if r["present_ns"] < poll]
+        if not before:
+            continue
+        base = before[-1]["drawn_yaw"]
+        for r in rs:
+            if r["present_ns"] <= poll:
+                continue
+            if abs((r["drawn_yaw"] - base + 3.14159265) % 6.2831853 - 3.14159265) > 0.004:
+                times.append((r["present_ns"] - poll) / 1e6)
+                break
+    if times:
+        print(f"== look steps, drawn camera: {len(times)} turned; step's poll -> Present ms p50 / min / max:"
+              f" {percentile(times, 0.5):.1f} / {min(times):.1f} / {max(times):.1f}")
 
 
 def load(run):
@@ -159,7 +184,7 @@ def load(run):
     renders = []
     with open(run / "stall-renders.csv", newline="") as f:
         for r in csv.DictReader(f):
-            renders.append({k: float(v) if k in ("yaw", "pitch") else int(v) for k, v in r.items()})
+            renders.append({k: float(v) if k in ("yaw", "pitch", "drawn_yaw", "drawn_pitch") else int(v) for k, v in r.items()})
     parts = [h for h in header[FIXED:] if not h.startswith("#") and h not in ("cs_slow", "mark")]
     counted = {h[1:] for h in header[FIXED:] if h.startswith("#")}
     return updates, renders, parts, counted

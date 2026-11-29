@@ -1,5 +1,6 @@
 // The command and wait registries, and the generic commands, which work with every feature off. A step names a command by "do" and
 // passes "arg". Features register their own (DCLF's under "dclf:").
+#include "Features/CameraLatencyFix/LateLook.h"
 #include "Snapshot/EngineReads.h"
 #include "Testing/Internal.h"
 
@@ -67,14 +68,15 @@ namespace Testing
 		Motion moving, turning;
 
 		// The "look" command's mouse counts: a steady amount each input poll, and a one-poll step. Any thread.
-		std::atomic<std::int32_t> g_lookSteady{ 0 };
-		std::atomic<std::int32_t> g_lookStep{ 0 };
+		std::atomic<std::int32_t> g_lookSteady{ 0 }, g_lookSteadyY{ 0 };
+		std::atomic<std::int32_t> g_lookStep{ 0 }, g_lookStepY{ 0 };
 		std::atomic<std::int32_t> g_lookAngle{ 0 };
 
 		/**
-		 * @brief "look": <counts> each input poll from now on (0 stops), or step:<counts> in the next poll only. Horizontal mouse counts
-		 * added to the look vector the poll's events left (an unfocused game drops its mouse events), so the next player update turns
-		 * the player or the camera by its own rules. Background-safe: no OS input.
+		 * @brief "look": <x>[,<y>] each input poll from now on (0 stops), or step:<x>[,<y>] in the next poll only. Mouse counts (x right,
+		 * y down) added to the look vector the poll's events left (an unfocused game drops its mouse events), as the mouse would set it,
+		 * so the next player update turns the player or the camera by its own rules. With Camera Latency Fix's late look they go
+		 * through its input tap, so the render side sees them as the game does. Background-safe: no OS input.
 		 * The stall probe logs each step's poll time (stall-looks.csv), so stall.py can time the step to the first Present that shows it.
 		 * angle:<counts> adds the same counts' yaw (0.00025 radians a count) straight to the player's angle at the next
 		 * PlayerCharacter::Update's start; it needs the stall probe's look hops.
@@ -83,22 +85,29 @@ namespace Testing
 		{
 			const bool step = a_arg.starts_with("step:");
 			const bool angle = a_arg.starts_with("angle:");
-			auto* target = &g_lookSteady;
 			std::string digits = a_arg;
-			if (step) {
-				target = &g_lookStep;
+			if (step)
 				digits = a_arg.substr(5);
-			} else if (angle) {
-				target = &g_lookAngle;
+			else if (angle)
 				digits = a_arg.substr(6);
-			}
-			std::int32_t counts = 0;
-			const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), counts);
-			if (error != std::errc{} || end != digits.data() + digits.size()) {
-				a_error = fmt::format("'{}' is not <counts>, step:<counts> or angle:<counts>", a_arg);
+			std::int32_t x = 0, y = 0;
+			const char* const last = digits.data() + digits.size();
+			auto result = std::from_chars(digits.data(), last, x);
+			if (result.ec == std::errc{} && result.ptr != last && *result.ptr == ',' && !angle)
+				result = std::from_chars(result.ptr + 1, last, y);
+			if (result.ec != std::errc{} || result.ptr != last) {
+				a_error = fmt::format("'{}' is not <x>[,<y>], step:<x>[,<y>] or angle:<counts>", a_arg);
 				return false;
 			}
-			target->store(counts, std::memory_order_release);
+			if (angle) {
+				g_lookAngle.store(x, std::memory_order_release);
+			} else if (step) {
+				g_lookStepY.store(y, std::memory_order_release);
+				g_lookStep.store(x, std::memory_order_release);
+			} else {
+				g_lookSteadyY.store(y, std::memory_order_release);
+				g_lookSteady.store(x, std::memory_order_release);
+			}
 			return true;
 		}
 
@@ -1749,12 +1758,13 @@ namespace Testing
 		});
 	}
 
-	std::int32_t TakeLookCounts()
+	LookCounts TakeLookCounts()
 	{
 		const auto step = g_lookStep.exchange(0, std::memory_order_acq_rel);
-		if (step)
-			StallProbe::OnLookStep(step);
-		return g_lookSteady.load(std::memory_order_acquire) + step;
+		const auto stepY = g_lookStepY.exchange(0, std::memory_order_acq_rel);
+		if (step || stepY)
+			StallProbe::OnLookStep(step, stepY);
+		return { g_lookSteady.load(std::memory_order_acquire) + step, g_lookSteadyY.load(std::memory_order_acquire) + stepY };
 	}
 
 	std::int32_t TakeLookAngle()
@@ -1762,14 +1772,9 @@ namespace Testing
 		return g_lookAngle.exchange(0, std::memory_order_acq_rel);
 	}
 
-	void ApplyLook(std::int32_t a_counts)
+	void ApplyLook(LookCounts a_counts)
 	{
-		if (!a_counts)
-			return;
-		// PlayerControls::ProcessEvent cleared the look vector and set it from this poll's events. It is a rate: the player's update
-		// multiplies it by its frame time. 0.015 a count is the default mouse yaw (0.0125 * 0.02 radians a count) at 60 updates a second.
-		if (auto* controls = RE::PlayerControls::GetSingleton())
-			controls->data.lookInputVec.x += static_cast<float>(a_counts) * 0.015f;
+		CameraLatency::LateLook::ApplyTestLook(a_counts.x, a_counts.y);
 	}
 
 	void TickCommands()
