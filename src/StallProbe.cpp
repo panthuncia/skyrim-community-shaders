@@ -14,6 +14,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace StallProbe
@@ -24,6 +25,8 @@ namespace StallProbe
 		constexpr const char* kPartNames[kParts] = { "cs.capture", "cs.game_frame", "cs.pace_wait", "cs.main_tick" };
 		constexpr auto kRenderParts = static_cast<std::size_t>(RenderPart::kCount);
 		constexpr const char* kRenderPartNames[kRenderParts] = { "park", "reflex", "adopt", "begin", "record", "pace", "interface", "end" };
+		constexpr auto kRenderMarks = static_cast<std::size_t>(RenderMark::kCount);
+		constexpr const char* kRenderMarkNames[kRenderMarks] = { "adopted", "camera", "recorded" };
 		// About nine minutes of updates at 60 per second, and of renders at 240 per second.
 		constexpr std::size_t kUpdateRecords = 1 << 15;
 		constexpr std::size_t kRenderRecords = 1 << 17;
@@ -52,7 +55,23 @@ namespace StallProbe
 			std::int64_t publishedNs = 0;
 			std::uint64_t snapshot = 0;
 			std::array<std::uint32_t, kRenderParts> partUs{};
+			// The latency chain: the render's marks, the newest published snapshot at its camera and at its Present, and the drawn
+			// snapshot's chain (its poll, Main::UpdatePlayer, capture, camera angles). steady_clock ns; 0 when unknown.
+			std::array<std::int64_t, kRenderMarks> markNs{};
+			std::int64_t newestAtCameraNs = 0, newestAtPresentNs = 0;
+			std::int64_t pollNs = 0, updatePlayerStartNs = 0, updatePlayerEndNs = 0, captureNs = 0;
+			float yaw = 0.0f, pitch = 0.0f;
 		};
+
+		/** @brief One game update's latency chain, by snapshot id in a ring. Written on the game thread, read at Present. */
+		struct Chain
+		{
+			std::atomic<std::uint64_t> id{ 0 };
+			std::int64_t pollNs = 0, updatePlayerStartNs = 0, updatePlayerEndNs = 0, captureNs = 0;
+			float yaw = 0.0f, pitch = 0.0f;
+		};
+		constexpr std::size_t kChains = 1024;
+		constexpr const char* kUpdatePlayerSite = "Main::UpdatePlayer (in Main::Update)";
 
 		struct State
 		{
@@ -72,12 +91,27 @@ namespace StallProbe
 			std::uint32_t mainThread = 0;
 			std::int64_t lastStartNs = 0;
 			std::uint32_t loadEpoch = 0;  // one more for each update that ends with the loading menu open
+			// The latency chain. The poll is any thread's; the rest the game thread's.
+			std::atomic<std::int64_t> lastPollNs{ 0 };
+			std::uint32_t updatePlayerSlot = kMaxSlots;
+			std::int64_t updatePlayerPollNs = 0, updatePlayerStartNs = 0, updatePlayerEndNs = 0;  // game thread: the latest call
+			std::unique_ptr<Chain[]> chains = std::make_unique<Chain[]>(kChains);
+			std::atomic<std::int64_t> newestNs{ 0 };
+			std::mutex lookMutex;
+			std::vector<std::pair<std::int64_t, std::int32_t>> looks;  // under lookMutex: the look steps' poll times and counts
 		};
 
 		State* g_state = nullptr;
 		// The render parts of the thread that renders: the time since the last Present, and each open part's start.
 		thread_local std::array<std::int64_t, kRenderParts> t_renderTicks{};
 		thread_local std::array<std::int64_t, kRenderParts> t_renderOpen{};
+		thread_local std::array<std::int64_t, kRenderMarks> t_renderMarks{};
+		thread_local std::int64_t t_newestAtCamera = 0;
+
+		std::int64_t SteadyNs() noexcept
+		{
+			return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+		}
 
 		std::int64_t Frequency() noexcept
 		{
@@ -163,14 +197,26 @@ namespace StallProbe
 				out << "present_ns,published_ns,snapshot";
 				for (const auto* name : kRenderPartNames)
 					out << ",r." << name;
-				out << '\n';
+				for (const auto* name : kRenderMarkNames)
+					out << ",m." << name;
+				out << ",newest_camera_ns,newest_present_ns,poll_ns,up_start_ns,up_end_ns,capture_ns,yaw,pitch\n";
 				for (std::size_t i = 0; i < renders; ++i) {
 					const auto& r = s.renders[i];
 					out << r.presentNs << ',' << r.publishedNs << ',' << r.snapshot;
 					for (const auto us : r.partUs)
 						out << ',' << us;
-					out << '\n';
+					for (const auto ns : r.markNs)
+						out << ',' << ns;
+					out << ',' << r.newestAtCameraNs << ',' << r.newestAtPresentNs << ',' << r.pollNs << ',' << r.updatePlayerStartNs << ','
+						<< r.updatePlayerEndNs << ',' << r.captureNs << ',' << r.yaw << ',' << r.pitch << '\n';
 				}
+			}
+			{
+				std::ofstream out(directory / "stall-looks.csv");
+				out << "poll_ns,counts\n";
+				std::scoped_lock lock(s.lookMutex);
+				for (const auto& [ns, counts] : s.looks)
+					out << ns << ',' << counts << '\n';
 			}
 			// Gaps between update starts and between Presents, leaving out any that spans a load.
 			std::vector<double> updateGaps, renderGaps;
@@ -290,6 +336,8 @@ namespace StallProbe
 		if (On() && a_slot < kMaxSlots) {
 			g_state->siteNames[a_slot] = a_name;
 			g_state->siteCounted[a_slot] = a_counted;
+			if (std::string_view(a_name) == kUpdatePlayerSite)
+				g_state->updatePlayerSlot = a_slot;
 		}
 	}
 
@@ -298,6 +346,12 @@ namespace StallProbe
 		auto& s = *g_state;
 		s.siteTicks[a_slot].fetch_add(a_ticks, std::memory_order_relaxed);
 		s.siteCalls[a_slot].fetch_add(1, std::memory_order_relaxed);
+		// Main::UpdatePlayer (main thread): the poll it consumed is the newest one before it started.
+		if (a_slot == s.updatePlayerSlot) {
+			s.updatePlayerEndNs = SteadyNs();
+			s.updatePlayerStartNs = s.updatePlayerEndNs - ToNs(a_ticks);
+			s.updatePlayerPollNs = s.lastPollNs.load(std::memory_order_acquire);
+		}
 		// The first call names the site's thread, so a sampler can be pointed at the serving thread.
 		if (!s.siteThread[a_slot].exchange(::GetCurrentThreadId(), std::memory_order_relaxed))
 			logger::info("[StallProbe] site {} first ran on thread {}", s.siteNames[a_slot], ::GetCurrentThreadId());
@@ -374,10 +428,68 @@ namespace StallProbe
 			}
 			record.partUs[p] = ToUs(std::exchange(t_renderTicks[p], 0));
 		}
+		record.markNs = std::exchange(t_renderMarks, {});
+		record.newestAtCameraNs = std::exchange(t_newestAtCamera, 0);
+		record.newestAtPresentNs = s.newestNs.load(std::memory_order_acquire);
 		if (const auto& snapshot = Snapshot::Current()) {
 			record.snapshot = snapshot->id;
 			record.publishedNs = std::chrono::duration_cast<std::chrono::nanoseconds>(snapshot->published.time_since_epoch()).count();
+			const auto& chain = s.chains[snapshot->id % kChains];
+			if (chain.id.load(std::memory_order_acquire) == snapshot->id) {
+				record.pollNs = chain.pollNs;
+				record.updatePlayerStartNs = chain.updatePlayerStartNs;
+				record.updatePlayerEndNs = chain.updatePlayerEndNs;
+				record.captureNs = chain.captureNs;
+				record.yaw = chain.yaw;
+				record.pitch = chain.pitch;
+			}
 		}
 		s.renders[at] = record;
+	}
+
+	void OnInputPoll() noexcept
+	{
+		if (On())
+			g_state->lastPollNs.store(SteadyNs(), std::memory_order_release);
+	}
+
+	void OnCapture(std::uint64_t a_snapshot, float a_yaw, float a_pitch) noexcept
+	{
+		if (!On())
+			return;
+		auto& s = *g_state;
+		auto& chain = s.chains[a_snapshot % kChains];
+		chain.id.store(0, std::memory_order_relaxed);
+		std::atomic_thread_fence(std::memory_order_release);
+		chain.pollNs = s.updatePlayerPollNs;
+		chain.updatePlayerStartNs = s.updatePlayerStartNs;
+		chain.updatePlayerEndNs = s.updatePlayerEndNs;
+		chain.captureNs = SteadyNs();
+		chain.yaw = a_yaw;
+		chain.pitch = a_pitch;
+		chain.id.store(a_snapshot, std::memory_order_release);
+	}
+
+	void OnPublish(std::int64_t a_publishedNs) noexcept
+	{
+		if (On())
+			g_state->newestNs.store(a_publishedNs, std::memory_order_release);
+	}
+
+	void MarkRender(RenderMark a_mark) noexcept
+	{
+		if (!On())
+			return;
+		t_renderMarks[static_cast<std::size_t>(a_mark)] = SteadyNs();
+		if (a_mark == RenderMark::Camera)
+			t_newestAtCamera = g_state->newestNs.load(std::memory_order_acquire);
+	}
+
+	void OnLookStep(std::int32_t a_counts) noexcept
+	{
+		if (!On())
+			return;
+		std::scoped_lock lock(g_state->lookMutex);
+		g_state->looks.emplace_back(SteadyNs(), a_counts);
 	}
 }

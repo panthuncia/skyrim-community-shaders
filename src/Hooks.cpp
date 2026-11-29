@@ -990,6 +990,10 @@ struct BSInputDeviceManager_PollInputDevices
 			Streamline::GetSingleton()->SetPCLMarker(Streamline::PclMarker::SimulationStart);
 		}
 
+		// The stall probe's latency chain: the devices were just read. A test's "look" mouse counts join the poll here.
+		StallProbe::OnInputPoll();
+		const auto look = Testing::TakeLookCounts();
+
 		bool blockedDevice = true;
 
 		auto menu = globals::menu;
@@ -1021,6 +1025,7 @@ struct BSInputDeviceManager_PollInputDevices
 		}
 
 		func(a_dispatcher, a_events);
+		Testing::ApplyLook(look);
 		globals::features::screenshotFeature.SuppressVanillaMultiScreenshot();
 	}
 	static inline REL::Relocation<decltype(thunk)> func;

@@ -358,6 +358,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 			const StallProbe::RenderScope probe(StallProbe::RenderPart::Adopt);
 			Frame::Driver::StartRendererFrame();
 		}
+		StallProbe::MarkRender(StallProbe::RenderMark::Adopted);
 		const auto adopted = std::chrono::steady_clock::now();
 		const auto& snapshot = Snapshot::Current();
 		const auto* payload = snapshot ? PayloadOf(*snapshot) : nullptr;
@@ -388,6 +389,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		}
 		part.emplace(StallProbe::RenderPart::Record);
 		Scene::RecordRouted(payload->prepared);
+		StallProbe::MarkRender(StallProbe::RenderMark::Recorded);
 		// The present's pacing waits for the GPU. Wait before the lock, so game-thread engine code that takes it does not wait too.
 		part.emplace(StallProbe::RenderPart::Pace);
 		Native::PacePresent();

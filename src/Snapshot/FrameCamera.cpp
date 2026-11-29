@@ -3,6 +3,7 @@
 #include "Snapshot/CoreFrame.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
+#include "StallProbe.h"
 
 #include "Features/DrawcallLimitFix/Core/Render/Shadow/ShadowCameras.h"
 #include "Globals.h"
@@ -199,6 +200,7 @@ namespace Snapshot::FrameCamera
 	void BeginRender(std::array<float, 2> a_jitter, const Ratios& a_ratios)
 	{
 		Build(a_jitter, a_ratios);
+		StallProbe::MarkRender(StallProbe::RenderMark::Camera);
 	}
 
 	void OnFullResolution()

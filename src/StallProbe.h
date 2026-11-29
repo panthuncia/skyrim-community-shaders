@@ -12,6 +12,10 @@
 * (serving-thread jobs joined at WaitForFrameJobs land in the update that joined them). Each Present adds a render record. At exit
 * the records go to stall-updates.csv and stall-renders.csv in the run folder (the log folder outside a test run), with a summary
 * in the log and the status report ("stall"). tools/cs-test/stall.py reads them.
+*
+* The latency chain (rel-latency.md): each render record also carries the drawn snapshot's input poll (the one its
+* Main::UpdatePlayer consumed), that call, its camera capture and angles, the render's adoption, camera and record marks and the
+* newest published snapshot at its camera and Present. The "look" test command's steps go to stall-looks.csv.
 */
 namespace StallProbe
 {
@@ -109,6 +113,36 @@ namespace StallProbe
 
 	/** @brief The thread that presented, right after each Present: a render record. */
 	void OnPresent() noexcept;
+
+	/**
+	* @brief The serving thread's input poll (CS's dispatch hook in BSInputDeviceManager::PollInputDevices): the devices were just
+	* read. The next Main::UpdatePlayer turns this poll into the player's angle and camera. Any thread.
+	*/
+	void OnInputPoll() noexcept;
+
+	/**
+	* @brief Game thread, right after a game update's camera capture: the latency chain of snapshot a_snapshot (the poll its
+	* Main::UpdatePlayer consumed, that call's start and end, the capture) and the drawn camera's yaw and pitch in radians.
+	*/
+	void OnCapture(std::uint64_t a_snapshot, float a_yaw, float a_pitch) noexcept;
+
+	/** @brief Game thread, at a snapshot's publish: its publish time (steady_clock, ns), the newest published from now on. */
+	void OnPublish(std::int64_t a_publishedNs) noexcept;
+
+	/** @brief The points of a native render the latency chain marks, on the thread that renders. */
+	enum class RenderMark : std::uint8_t
+	{
+		Adopted,   // CS's frame start adopted the snapshot (or kept it: a repeat)
+		Camera,    // the frame camera's per-frame block was built (FrameCamera::BeginRender)
+		Recorded,  // the scene's record ended, before the present's pacing
+		kCount
+	};
+
+	/** @brief The thread that renders: a_mark happened now. The Camera mark also notes the newest published snapshot. */
+	void MarkRender(RenderMark a_mark) noexcept;
+
+	/** @brief The "look" test command's step: a_counts mouse counts went into the poll now. Any thread. */
+	void OnLookStep(std::int32_t a_counts) noexcept;
 
 	/** @brief QueryPerformanceCounter. */
 	std::int64_t Now() noexcept;

@@ -28,6 +28,7 @@
 #include <atomic>
 #include <charconv>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -376,6 +377,7 @@ namespace Snapshot
 				Retire::LetGo(std::move(dropped));
 			}
 			a_fresh->published = std::chrono::steady_clock::now();
+			StallProbe::OnPublish(std::chrono::duration_cast<std::chrono::nanoseconds>(a_fresh->published.time_since_epoch()).count());
 			std::shared_ptr<const FrameSnapshot> published = std::move(a_fresh);
 			Retire::LetGo(std::exchange(Game().previous, published));
 			Slot().Post(std::make_unique<std::shared_ptr<const FrameSnapshot>>(std::move(published)));
@@ -571,6 +573,12 @@ namespace Snapshot
 			{
 				const StallProbe::SlowScope slow("capture: core fields");
 				FillCore(*fresh, previous, game);
+			}
+			// The stall probe's latency chain: the update's camera is taken. The view direction is the rotation's first column.
+			if (StallProbe::On()) {
+				const auto& rotation = fresh->cameras.Current(ViewId::Main).rotation;
+				const float x = rotation.entry[0][0], y = rotation.entry[1][0], z = rotation.entry[2][0];
+				StallProbe::OnCapture(fresh->id, std::atan2(x, y), std::asin(std::clamp(z, -1.0f, 1.0f)));
 			}
 			// Native: the update's UI stream, set once its DrawInterface finished it (Snapshot/UiCommandStream.h).
 			static const bool native = RenderGraph::Engine::Native::Requested();
