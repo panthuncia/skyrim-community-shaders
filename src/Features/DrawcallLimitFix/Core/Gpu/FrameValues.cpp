@@ -657,8 +657,21 @@ namespace DCLF
 		std::atomic<std::uint64_t> sampledSeq{ 0 };
 		void MarkSampled(std::uint64_t a_seq)
 		{
+			HopNow(a_seq).sampled.store(SteadyNs(), std::memory_order_relaxed);
 			sampledSeq.store(a_seq, std::memory_order_release);
 			sampledSeq.notify_all();
+		}
+		// The sampling jobs' hops (the engine-read window's report), a ring by sequence. A job's are complete once it is sampled.
+		struct SampleHops
+		{
+			std::atomic<std::uint64_t> kick{ 0 }, start{ 0 }, turn{ 0 }, sampled{ 0 };
+		};
+		std::array<SampleHops, 4> sampleHops{};
+		std::atomic<std::uint64_t> startedSeq{ 0 };
+		SampleHops& HopNow(std::uint64_t a_seq) { return sampleHops[a_seq % sampleHops.size()]; }
+		static std::uint64_t SteadyNs()
+		{
+			return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
 		}
 
 		// Since the last report.
@@ -918,7 +931,10 @@ namespace DCLF
 	{
 		DCLF_ZONE("CS.DCLF.FrameValues.SampleJob");
 		const auto queued = std::chrono::steady_clock::now();
+		HopNow(a_job.seq).start.store(SteadyNs(), std::memory_order_relaxed);
+		startedSeq.store(a_job.seq, std::memory_order_release);
 		WaitTurn(a_job.chain);
+		HopNow(a_job.seq).turn.store(SteadyNs(), std::memory_order_relaxed);
 		NoteLongWait(queued, "the sampling job's wait for its chain turn", a_job.seq);
 		pendingFieldValues.insert(pendingFieldValues.end(), a_job.fieldValues.begin(), a_job.fieldValues.end());
 		// Game-side pools' builds open at the floors the last upload leased at.
@@ -1097,7 +1113,7 @@ namespace DCLF
 		}
 		if (mover.item.firstPerson)
 			return;
-		EngineReadWindow::Lease lease;
+		EngineReadWindow::Lease lease{ EngineReadWindow::LeaseUser::SampleKeys };
 		if (!lease) {
 			unkeyedMovers.push_back(a_mover);
 			return;
@@ -1126,7 +1142,7 @@ namespace DCLF
 	void FrameValues::Impl::KeyRoot(std::uint32_t a_root)
 	{
 		auto& root = keptRoots[a_root];
-		EngineReadWindow::Lease lease;
+		EngineReadWindow::Lease lease{ EngineReadWindow::LeaseUser::SampleKeys };
 		if (!lease) {
 			unkeyedRoots.push_back(a_root);
 			return;
@@ -1343,7 +1359,7 @@ namespace DCLF
 		moveNodes += FrameValueMoves::nodes.Drain([&](RE::NiPointer<RE::NiAVObject>&& a_node) { owedNodes.push_back(std::move(a_node)); });
 		// One lease for all of them. If refused, they wait for the next producer.
 		if (!owedNodes.empty()) {
-			EngineReadWindow::Lease lease;
+			EngineReadWindow::Lease lease{ EngineReadWindow::LeaseUser::SampleKeys };
 			if (lease) {
 				for (auto& owed : owedNodes) {
 					const RE::NiAVObject* node = owed.get();
@@ -1387,7 +1403,7 @@ namespace DCLF
 			if (!mover.live || mover.keyed)
 				return true;
 			MarkMover(a_mover);
-			EngineReadWindow::Lease lease;
+			EngineReadWindow::Lease lease{ EngineReadWindow::LeaseUser::SampleKeys };
 			if (!lease)
 				return false;
 			KeysOf(*mover.item.geometry, mover.keys);
@@ -1401,7 +1417,7 @@ namespace DCLF
 			if (!root.live || root.keyed)
 				return true;
 			MarkRoot(a_root);
-			EngineReadWindow::Lease lease;
+			EngineReadWindow::Lease lease{ EngineReadWindow::LeaseUser::SampleKeys };
 			if (!lease)
 				return false;
 			KeysOf(*root.root, root.keys);
@@ -1845,7 +1861,7 @@ namespace DCLF
 			std::optional<EngineReadWindow::Lease> lease;
 			for (std::size_t i = a_begin; i < a_end; ++i) {
 				if (!lease && !a_items[i].item->firstPerson)
-					lease.emplace();
+					lease.emplace(EngineReadWindow::LeaseUser::SampleItems);
 				SampleListed(a_items[i], a_runs, a_out, a_mine, scratch, lease && *lease, a_refused);
 			}
 		}
@@ -2072,7 +2088,7 @@ namespace DCLF
 		::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.FrameValues.Roots", dueRoots.size(), 16, [&](std::size_t a_begin, std::size_t a_end) {
 			DCLF_ZONE("CS.DCLF.FrameValues.Roots");
 			// One lease per chunk. If refused, each of its roots is.
-			EngineReadWindow::Lease lease;
+			EngineReadWindow::Lease lease{ EngineReadWindow::LeaseUser::SampleRoots };
 			for (std::size_t r = a_begin; r < a_end; ++r) {
 				const auto& root = keptRoots[dueRoots[r]];
 				if (!lease) {
@@ -2178,7 +2194,7 @@ namespace DCLF
 			FrameGlobals::Scope scope(a_job.globals);
 			auto& mine = changed[a_begin / kGrain];
 			// One lease per chunk. If refused, its items go back to the next frame's producer.
-			EngineReadWindow::Lease lease;
+			EngineReadWindow::Lease lease{ EngineReadWindow::LeaseUser::SampleShading };
 			for (std::size_t i = a_begin; i < a_end; ++i) {
 				const auto& item = *items[i];
 				if (!lease) {
@@ -2915,6 +2931,14 @@ namespace DCLF
 			s.plans.pop_front();
 		static const Plan kEmpty{};
 		const std::uint64_t seq = ++s.sampleSeq;
+		{
+			// Cleared before the kick is visible, so a reader of this sequence never sees an older job's hops.
+			auto& hops = s.HopNow(seq);
+			hops.start.store(0, std::memory_order_relaxed);
+			hops.turn.store(0, std::memory_order_relaxed);
+			hops.sampled.store(0, std::memory_order_relaxed);
+			hops.kick.store(Impl::SteadyNs(), std::memory_order_relaxed);
+		}
 		s.sampleKicked.store(seq, std::memory_order_release);
 		Impl::Job job;
 		job.seq = seq;
@@ -3220,6 +3244,27 @@ namespace DCLF
 	{
 		const auto& s = *impl;
 		return s.sampledSeq.load(std::memory_order_acquire) >= s.sampleKicked.load(std::memory_order_acquire);
+	}
+
+	bool FrameValues::SampleStarted() const
+	{
+		const auto& s = *impl;
+		return s.startedSeq.load(std::memory_order_acquire) >= s.sampleKicked.load(std::memory_order_acquire);
+	}
+
+	FrameValues::SampleTimes FrameValues::NewestSampleTimes() const
+	{
+		auto& s = *impl;
+		SampleTimes t;
+		t.seq = s.sampleKicked.load(std::memory_order_acquire);
+		if (!t.seq)
+			return t;
+		const auto& hops = s.HopNow(t.seq);
+		t.kickNs = hops.kick.load(std::memory_order_relaxed);
+		t.startNs = hops.start.load(std::memory_order_relaxed);
+		t.turnNs = hops.turn.load(std::memory_order_relaxed);
+		t.sampledNs = hops.sampled.load(std::memory_order_relaxed);
+		return t;
 	}
 
 	void FrameValues::NoteRefused()

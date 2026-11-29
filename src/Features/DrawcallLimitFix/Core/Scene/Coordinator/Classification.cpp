@@ -311,7 +311,7 @@ namespace DCLF::Scene
 				a_tracked.entryRoot = static_cast<const RE::NiAVObject*>(entry);
 				return;
 			}
-			const EngineReadWindow::Lease lease;
+			const EngineReadWindow::Lease lease{ EngineReadWindow::LeaseUser::Classification };
 			a_tracked.entryRoot = LiveSunEntry(a_geometry);
 		}
 	}
@@ -599,7 +599,7 @@ namespace DCLF::Scene
 					return static_cast<const RE::NiAVObject*>(root);
 				return a_tracked.entryRoot && !CategoryNodeOwn(a_tracked.entryRoot) ? a_tracked.entryRoot : nullptr;
 			}
-			const EngineReadWindow::Lease lease;
+			const EngineReadWindow::Lease lease{ EngineReadWindow::LeaseUser::Classification };
 			bool liveActor = false;
 			const RE::NiAVObject* live = LiveLightRoot(a_geometry, category, liveActor);
 			if (liveActor)
