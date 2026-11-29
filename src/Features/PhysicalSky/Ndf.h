@@ -9,7 +9,7 @@ namespace Util
 	class AsyncShaderSet;
 }
 
-struct TextureManager
+struct NdfTextureManager
 {
 	std::string name;
 	uint64_t revision = 0;
@@ -43,8 +43,8 @@ struct TextureManager
 
 namespace nlohmann
 {
-	void to_json(json&, const TextureManager&);
-	void from_json(const json&, TextureManager&);
+	void to_json(json&, const NdfTextureManager&);
+	void from_json(const json&, NdfTextureManager&);
 }
 
 struct TexNdfSettings
@@ -188,19 +188,19 @@ struct NdfManager
 	static const char* GetSettingsHint(const NdfSettings& settings);
 
 	/// Global map source: procedural versus texture pair, plus the texture pair slots.
-	static void DrawNdfSource(NdfSettings& settings, TextureManager& textures);
+	static void DrawNdfSource(NdfSettings& settings, NdfTextureManager& textures);
 
 	/// Scene-authorable weather shape: coverage, types, heights and remap intervals.
 	static void DrawNdfShape(NdfGenerationParameters& parameters);
 
 	/// The repeating global overlay and the scene-authorable local influence weights.
-	static void DrawNdfOverlay(NdfSettings& settings, TextureManager& textures);
+	static void DrawNdfOverlay(NdfSettings& settings, NdfTextureManager& textures);
 
 	/// Global noise slots that feed the weather shape.
-	static void DrawNdfNoise(NdfSettings& settings, TextureManager& textures);
+	static void DrawNdfNoise(NdfSettings& settings, NdfTextureManager& textures);
 
-	bool UpdateNdf(const NdfSettings& settings, TextureManager& textures);
-	NdfTextureSet GetNdf(const NdfSettings& settings, TextureManager& textures);
+	bool UpdateNdf(const NdfSettings& settings, NdfTextureManager& textures);
+	NdfTextureSet GetNdf(const NdfSettings& settings, NdfTextureManager& textures);
 
 	const std::array<ID3D11ShaderResourceView*, 4>& GetNoiseInputs() const { return noiseInputs; }
 	uint64_t GetRevision() const { return generatedRevision; }
@@ -218,7 +218,7 @@ struct NdfManager
 	static bool IsTexturePair(NdfTextureSet maps);
 
 private:
-	static NdfTextureSet QueryTextures(const TexNdfSettings& settings, TextureManager& textures);
+	static NdfTextureSet QueryTextures(const TexNdfSettings& settings, NdfTextureManager& textures);
 	eastl::unique_ptr<ConstantBuffer> generatorCb;
 	eastl::unique_ptr<ConstantBuffer> noiseCb;
 	winrt::com_ptr<ID3D11SamplerState> sampler;
@@ -382,9 +382,9 @@ struct MidCloudMapManager
 	/// Queue the generation shader and invalidate the cached output.
 	void CompileShaders(Util::AsyncShaderSet& a_shaders);
 	/// Regenerate changed scene/noise inputs; returns true when the map changes.
-	bool Update(const MidCloudSettings& settings, TextureManager& textures, const NdfManager& ndf);
+	bool Update(const MidCloudSettings& settings, NdfTextureManager& textures, const NdfManager& ndf);
 	/// Draw middle-layer and scene weather controls.
-	static void DrawSettings(MidCloudSettings& settings, TextureManager& textures);
+	static void DrawSettings(MidCloudSettings& settings, NdfTextureManager& textures);
 	/// Return the generated map, or null when generation is unavailable.
 	ID3D11ShaderResourceView* Weather() const { return valid ? output.get() : nullptr; }
 
@@ -400,7 +400,7 @@ private:
 	};
 	static_assert(sizeof(Parameters) == 192);
 	/** @brief Update's render graph path: the weather states as graph steps. False when the graph did not take them. */
-	bool UpdateGraph(const MidCloudSettings& settings, TextureManager& textures, const NdfManager& ndf,
+	bool UpdateGraph(const MidCloudSettings& settings, NdfTextureManager& textures, const NdfManager& ndf,
 		const std::vector<std::pair<MidCloudWeatherState, float>>& states);
 	std::array<eastl::unique_ptr<Texture2D>, 2> maps;
 	eastl::unique_ptr<ConstantBuffer> parameters;
@@ -433,8 +433,8 @@ struct CirrusMapManager
 	void SetupResources();
 	void CompileShaders(Util::AsyncShaderSet& a_shaders);
 	bool ShadersReady(const CirrusSettings& settings) const;
-	static void DrawSettings(CirrusSettings& settings, CloudLightingSettings& lighting, TextureManager& textures);
-	bool Update(const CirrusSettings& settings, TextureManager& textures, const NdfManager& ndf);
+	static void DrawSettings(CirrusSettings& settings, CloudLightingSettings& lighting, NdfTextureManager& textures);
+	bool Update(const CirrusSettings& settings, NdfTextureManager& textures, const NdfManager& ndf);
 	CirrusTextureSet GetTextures() const;
 
 private:
@@ -452,7 +452,7 @@ private:
 	};
 	static_assert(sizeof(GenerationParameters) == 96);
 	/** @brief Update's render graph path: the weather states as graph steps, then the mips. False when the graph did not take them. */
-	bool UpdateGraph(const std::vector<CirrusWeatherState>& states, const std::vector<float>& weights, float2 wind, TextureManager& textures,
+	bool UpdateGraph(const std::vector<CirrusWeatherState>& states, const std::vector<float>& weights, float2 wind, NdfTextureManager& textures,
 		const NdfManager& ndf);
 	std::array<eastl::unique_ptr<Texture2D>, 2> texWeather;
 	eastl::unique_ptr<ConstantBuffer> generationCb;

@@ -91,7 +91,7 @@ void CloudStormManager::CompileShaders(Util::AsyncShaderSet& a_shaders)
 	a_shaders.Add(program, L"Data\\Shaders\\PhysicalSky\\StormNdf.cs.hlsl");
 }
 
-void CloudStormManager::Update(TextureManager& textures, ID3D11ShaderResourceView* pattern, uint64_t noiseRevision, const std::string& worldspace, bool enabled)
+void CloudStormManager::Update(NdfTextureManager& textures, ID3D11ShaderResourceView* pattern, uint64_t noiseRevision, const std::string& worldspace, bool enabled)
 {
 	// The graph modes generate on the render graph, never with the D3D11 program.
 	const bool graph = ORGCloudMaps::On();

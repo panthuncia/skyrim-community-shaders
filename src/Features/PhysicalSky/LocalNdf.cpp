@@ -107,7 +107,7 @@ NdfTextureSet LocalNdfManager::GetTextures() const
 	return { height ? height->srv.get() : nullptr, modeling ? modeling->srv.get() : nullptr };
 }
 
-bool LocalNdfManager::Update(const NdfSettings& settings, TextureManager& textures, const std::string& worldspace)
+bool LocalNdfManager::Update(const NdfSettings& settings, NdfTextureManager& textures, const std::string& worldspace)
 {
 	// The graph modes generate on the render graph, never with the D3D11 program.
 	const bool graph = ORGCloudMaps::On();
@@ -480,7 +480,7 @@ void LocalNdfManager::DrawSettings(NdfSettings& settings, const std::string& wor
 		ImGui::TextWrapped("%s: %s", T(TKEY("local_ndf_rejected"), "Rejected local cloud asset"), asset.c_str());
 }
 
-void LocalNdfManager::DrawDebug(TextureManager& textures, float scale)
+void LocalNdfManager::DrawDebug(NdfTextureManager& textures, float scale)
 {
 	if (!ImGui::TreeNode(T(TKEY("local_ndf_debug"), "Local NDF resources")))
 		return;
