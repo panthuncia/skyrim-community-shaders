@@ -1937,3 +1937,16 @@ pushes until the user is back.
      with updates uncapped: 74-79% over, walk-end segment 250-272 updates/s, so the lead's single 218-243 walk sample was noise.
      Open: Skyrim jobs still wait beside idle oneTBB workers at 4-6 CPUs (engine TLS limit); K is for phase 7 on real 4- and
      6-core machines; the oneTBB patch must be carried on upgrades; CBPC is third party.
+
+## 2026-11-29: native drew the player with stale poses; the read window waits for its frame values sampling (rel-playeranim; director accepted)
+
+292. **The engine-read window waits for its frame values sampling before it closes** ([rel-playeranim.md](rel-playeranim.md)). In
+     native the player's body was drawn with a new pose about once a second at 4 CPUs (85% of updates at 16 CPUs), NPCs on 75%: the
+     game animated it every update, but a routed update closed the window right after its game frame, before the sampling job it
+     kicked had started, so that job's late chunks were refused and owed to the next window, which refused them again. The race
+     existed since the window closes before the publish; from phase 2 the sampling started after the close in most updates.
+     `EngineReadWindow::Close` now waits for the window's sampling job (0.3-1.2 ms on average at 4 CPUs); the player and NPC palettes
+     are sampled in every update. Cost: uncapped, standing and turning run 10-15% fewer updates at 4 CPUs and 4-10% at 16; capped
+     runs are unchanged; shortening the job's start is the follow-up. `CS_POSE_WATCH=1` (with the stall probe) counts pose changes per update on the game and drawn sides.
+     Director merge check: native-vulkan, guest and d3d11 quick passed. Follow-up lead: start the sampling sooner, and measure
+     the other lease users' refusals (primary cull, classification, fade seeds and bounds, light cull, frame requests).
