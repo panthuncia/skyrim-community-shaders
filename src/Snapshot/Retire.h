@@ -3,10 +3,13 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <typeinfo>
 
 namespace RE
 {
 	class NiRefObject;
+	template <class T>
+	class NiPointer;
 }
 
 /**
@@ -41,11 +44,35 @@ namespace Snapshot
 			Render,  // let go on the render side, at its frame start
 		};
 
+		/** @brief Push's body. a_kind names the object's type for the stall probe. */
+		void PushKind(Lane a_lane, std::shared_ptr<const void> a_object, std::uint64_t a_afterFrame, const std::type_info& a_kind);
+
+		/** @brief The newest render frame begun (on the render side, the one running now). */
+		std::uint64_t NewestFrame();
+
 		/** @brief Any thread. Keeps a_object until the GPU finished render frame a_afterFrame (0: none), then lets it go on a_lane's drain. */
-		void Push(Lane a_lane, std::shared_ptr<const void> a_object, std::uint64_t a_afterFrame);
+		template <class T>
+		void Push(Lane a_lane, std::shared_ptr<T> a_object, std::uint64_t a_afterFrame)
+		{
+			PushKind(a_lane, std::move(a_object), a_afterFrame, typeid(T));
+		}
 
 		/** @brief Any thread. Keeps a_object until the GPU finished the newest render frame begun (on the render side, the one running now). */
-		void AfterThisFrame(Lane a_lane, std::shared_ptr<const void> a_object);
+		template <class T>
+		void AfterThisFrame(Lane a_lane, std::shared_ptr<T> a_object)
+		{
+			PushKind(a_lane, std::move(a_object), NewestFrame(), typeid(T));
+		}
+
+		/**
+		* @brief Main thread, in the engine lane's drain: drops one reference to a_object. A node's last reference first hands its
+		* children back to the lane, so a detached subtree is let go over several drains. With the stall probe on, a last reference's
+		* release (the engine's destructors) is timed by the object's type.
+		*/
+		void ReleaseEngine(RE::NiRefObject* a_object);
+
+		/** @brief ReleaseEngine for a smart pointer, which it empties. */
+		void ReleaseEngine(RE::NiPointer<RE::NiRefObject>& a_reference);
 
 		/**
 		* @brief The render side retires the snapshot it rendered last in a_lastFrame: its UI stream goes to the render lane, the rest

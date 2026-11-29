@@ -1,6 +1,7 @@
 // The shading fields' entries, the published entry classes, and the frame start's calls into the fields.
 
 #include "Features/DrawcallLimitFix/Core/Extensions/ShadingFields.h"
+#include "StallProbe.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Zones.h"
 #include "Features/DrawcallLimitFix/Core/Extensions/ObjectContributors.h"
 #include "Features/DrawcallLimitFix/Core/Scene/FrameView/FrameView.h"
@@ -94,6 +95,7 @@ namespace DCLF::Extensions
 		for (const auto& entry : ShadingFieldsState().fields) {
 			DCLF_ZONE("CS.DCLF.ShadingField");
 			ZoneText(entry.name.data(), entry.name.size());
+			const StallProbe::SlowScope slow(entry.contribution.name.data(), nullptr, 1000);
 			Api::ShadingFieldCapture capture{ entry.contribution.field, geometry, values, changedObjects };
 			// Zero slots that left the class first. A slot that left and rejoined then takes its new owner's value from the capture.
 			if (entry.contribution.members != Api::EntryClass::None)

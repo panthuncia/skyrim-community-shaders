@@ -259,9 +259,19 @@ namespace StallProbe
 		open = 0;
 	}
 
-	SlowScope::SlowScope(const char* a_what, const void* a_fn) noexcept :
-		start(On() ? Now() : 0), what(a_what), fn(a_fn)
+	SlowScope::SlowScope(const char* a_what, const void* a_fn, std::uint32_t a_minUs) noexcept :
+		start(On() ? Now() : 0), what(a_what), fn(a_fn), minUs(a_minUs)
 	{
+	}
+
+	void NoteSlow(std::string_view a_text)
+	{
+		if (!On())
+			return;
+		std::string text(a_text);
+		std::replace_if(text.begin(), text.end(), [](char a_c) { return a_c == '"' || a_c == ',' || a_c == ';'; }, ' ');
+		if (g_state->slow.size() < 1600)
+			g_state->slow += fmt::format("{}{}", g_state->slow.empty() ? "" : "; ", text);
 	}
 
 	SlowScope::~SlowScope()
@@ -269,12 +279,12 @@ namespace StallProbe
 		if (!start)
 			return;
 		const auto us = ToUs(Now() - start);
-		if (us < 4000)
+		if (us < minUs)
 			return;
 		// Quotes and commas would break the table's cell.
 		std::string name = what;
 		std::replace_if(name.begin(), name.end(), [](char a_c) { return a_c == '"' || a_c == ',' || a_c == ';'; }, ' ');
-		if (g_state->slow.size() < 400)
+		if (g_state->slow.size() < 1600)
 			g_state->slow += fmt::format("{}{} {:.1f}", g_state->slow.empty() ? "" : "; ", name, us / 1000.0);
 		if (us < 8000)
 			return;

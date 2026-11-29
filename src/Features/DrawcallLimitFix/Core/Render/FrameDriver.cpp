@@ -1,6 +1,7 @@
 // FrameDriver: the render thread's DCLF work at each engine point of the frame.
 
 #include "Features/DrawcallLimitFix/Core/Render/FrameDriver.h"
+#include "StallProbe.h"
 #include "Features/DrawcallLimitFix/Core/Render/FrameTicket.h"
 #include "RenderGraph/Engine/Native/Native.h"
 #include "RenderGraph/Engine/Native/RenderThread.h"
@@ -63,6 +64,9 @@ namespace DCLF
 {
 	namespace
 	{
+		// The stall probe records the game half's parts from 1 ms (StallProbe::SlowScope).
+		constexpr std::uint32_t kPartUs = 1000;
+
 		double MillisecondsSince(std::chrono::steady_clock::time_point a_start)
 		{
 			return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a_start).count();
@@ -355,6 +359,7 @@ namespace DCLF
 
 	void FrameDriver::SceneGameStart()
 	{
+		const StallProbe::SlowScope slow("dclf: game start", nullptr, kPartUs);
 		ScenePassWakeBatch wakes;
 		MakeTicket(Snapshot::LastGameId(), true);
 		// The rest of the driver's game half reads the update's globals, not the render side's adopted ones.
@@ -410,7 +415,10 @@ namespace DCLF
 	void FrameDriver::MakeTicket(std::uint64_t a_snapshot, bool a_takeScene)
 	{
 		auto previous = std::move(gameTicket);
-		gameTicket = GameFrameStart(a_snapshot, a_takeScene);
+		{
+			const StallProbe::SlowScope slow("dclf: ticket", nullptr, kPartUs);
+			gameTicket = GameFrameStart(a_snapshot, a_takeScene);
+		}
 		ticketsMade.fetch_add(1, std::memory_order_relaxed);
 		if (!previous)
 			return;
@@ -443,6 +451,7 @@ namespace DCLF
 		ScopedPerfEvent event("CS DCLF: scene tables");
 		{
 			DCLF_ZONE("CS.DCLF.BF.ViewBeginFrame");
+			const StallProbe::SlowScope slow("dclf: view begin frame", nullptr, kPartUs);
 			RenderThreadBudget::Part captures(RenderThreadBudget::Bucket::SceneCaptures);
 			view.BeginFrame();
 		}
@@ -463,6 +472,7 @@ namespace DCLF
 			// A routed update runs before its render's Begin: it takes the newest posted fragment into the ticket, whose render adopts it,
 			// and installs its publication (none new: the publication the render side adopted last).
 			DCLF_ZONE("CS.DCLF.BF.Adopt");
+			const StallProbe::SlowScope slow("dclf: hand over", nullptr, kPartUs);
 			RenderThreadBudget::Part exchange(RenderThreadBudget::Bucket::Exchange);
 			std::shared_ptr<const void> publication;
 			if (a_takeScene) {
@@ -474,11 +484,15 @@ namespace DCLF
 		}
 		t->publication = view.InstalledSequence();
 		// The views' game work: what they read of the engine, for the render half's view start (a ticket part).
-		RunViewWork(Api::ViewPoint::FrameStartGame);
+		{
+			const StallProbe::SlowScope slow("dclf: view work", nullptr, kPartUs);
+			RunViewWork(Api::ViewPoint::FrameStartGame);
+		}
 		// Entries changed since the sun exclusion's snapshot leave it, and the engine culls them.
 		Extensions::ShadowExclusionFrameStart();
 		{
 			DCLF_ZONE("CS.DCLF.BF.Claims");
+			const StallProbe::SlowScope slow("dclf: claims", nullptr, kPartUs);
 			// While DCLF draws, the installed publication's claims install. The first installation, and the first after a stop, waits for a
 			// render whose coverage of DCLF's claims epochs passed, after the last stop: until then the engine draws everything. The render
 			// half checks coverage.
@@ -493,6 +507,7 @@ namespace DCLF
 		// Serve what the coordinator asked of the frame start, outside load screens. Switch catch-ups write engine memory, so they go before the culls.
 		{
 			const auto eventsStart = std::chrono::steady_clock::now();
+			const StallProbe::SlowScope slow("dclf: frame requests", nullptr, kPartUs);
 			if (!view.NoteLoadingScreen(t->loading))
 				view.ServeFrameRequests();
 			counters.timing.eventsMs += MillisecondsSince(eventsStart);
@@ -500,32 +515,45 @@ namespace DCLF
 		// Native answers the scene's material requests here, on the game side (guest at EarlyPrepass).
 		if (RenderGraph::Engine::Native::Active()) {
 			DCLF_ZONE("CS.DCLF.BF.ServeMaterialRequests");
+			const StallProbe::SlowScope slow("dclf: material requests", nullptr, kPartUs);
 			view.ServeMaterialRequests();
 		}
 		TracyCZoneN(bfFamilies, "CS.DCLF.BF.SourcesAndFamilies", true);
 		{
 			DCLF_ZONE("CS.DCLF.BF.ShadowSourcesFrameStart");
+			const StallProbe::SlowScope slow("dclf: shadow sources", nullptr, kPartUs);
 			Extensions::ShadowSourcesFrameStart(view.SceneStep());
 		}
 		{
 			DCLF_ZONE("CS.DCLF.BF.RefreshMainRenderers");
+			const StallProbe::SlowScope slow("dclf: main renderers", nullptr, kPartUs);
 			PassCapture::Get().RefreshMainRenderers();
 		}
 		// Draw families decide before the main camera's cull registers its passes, and before the frame values' inputs are taken.
 		{
 			DCLF_ZONE("CS.DCLF.BF.DecideDrawFamilies");
+			const StallProbe::SlowScope slow("dclf: draw families", nullptr, kPartUs);
 			draws.DecideDrawFamilies(view.SceneStep());
 		}
 		{
 			DCLF_ZONE("CS.DCLF.BF.PublishListFilter");
+			const StallProbe::SlowScope slow("dclf: list filter", nullptr, kPartUs);
 			PrimaryCull::Get().PublishListFilter();
 		}
 		TracyCZoneEnd(bfFamilies);
 		{
 			DCLF_ZONE("CS.DCLF.BF.TakeFrameValueInputs");
+			const StallProbe::SlowScope slow("dclf: frame value inputs", nullptr, kPartUs);
 			// The capture reads the shading changes the take empties.
-			auto fields = Extensions::CaptureShadingFields(view);
-			t->latePlan = LatePoses::PrepareFrame();
+			std::vector<Api::ShadingFieldValue> fields;
+			{
+				const StallProbe::SlowScope slowPart("dclf: shading fields", nullptr, kPartUs);
+				fields = Extensions::CaptureShadingFields(view);
+			}
+			{
+				const StallProbe::SlowScope slowPart("dclf: late poses", nullptr, kPartUs);
+				t->latePlan = LatePoses::PrepareFrame();
+			}
 			auto plans = view.TakePlacementPlans();
 			auto shading = view.TakeShadingItems();
 			// First person's rows and palettes must be taken before Main::Draw moves the skeleton into its root's space. Sampled whether
@@ -534,17 +562,25 @@ namespace DCLF
 			for (std::uint32_t i = 0; i < Extensions::Views().rootCount; ++i)
 				rootViews = rootViews || Extensions::ViewRegistered(Extensions::Views().rootViews[i]);
 			const auto claims = rootViews ? view.FrameClaims() : nullptr;
-			auto samples = FrameValues::Get().TakeRootViews(plans, claims.get());
+			std::shared_ptr<FrameValues::RootViews> samples;
+			{
+				const StallProbe::SlowScope slowPart("dclf: root views", nullptr, kPartUs);
+				samples = FrameValues::Get().TakeRootViews(plans, claims.get());
+			}
 			// The ticket's sampling job, rendered or not. Every render's upload job comes after it on the frame values' chain.
+			const StallProbe::SlowScope slowKick("dclf: kick sample", nullptr, kPartUs);
 			t->valuesSample = FrameValues::Get().KickSample(std::move(plans), std::move(shading), std::move(fields), t->globals, std::move(samples));
 		}
 		// Native's game half: what it installed, for its renders.
-		if (Scene::FrameView::InGameHalf())
+		if (Scene::FrameView::InGameHalf()) {
+			const StallProbe::SlowScope slow("dclf: installed frame", nullptr, kPartUs);
 			t->installed = view.TakeInstalledFrame();
+		}
 		// The features' values the render half reads instead of the engine.
 		for (std::size_t part = 0; part < kTicketParts; ++part)
 			if (const auto take = s_ticketParts[part]) {
 				DCLF_ZONE("CS.DCLF.BF.TicketParts");
+				const StallProbe::SlowScope slow("dclf: ticket part", nullptr, kPartUs);
 				t->parts[part] = take();
 			}
 		return t;

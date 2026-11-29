@@ -313,8 +313,28 @@ namespace DCLF::Scene
 			unpublishedFrame = batch->oldestFrame;
 		}
 		// Its events hold detached subtrees a published table may still name, so it is retired through the chain.
-		if (batch->head || !batch->switches.empty())
-			retirement.Open().owners.push_back(std::move(batch));
+		if (batch->head || !batch->switches.empty()) {
+			// Its events' references go to the batch's references, in their order, and each event becomes its own owner, so the retire
+			// queue lets go of a cell's teardown over several updates (EngineReleases::PushRetired) instead of in one release.
+			auto& retiring = retirement.Open();
+			for (auto* event = std::exchange(batch->head, nullptr); event;) {
+				if (event->node)
+					retiring.references.emplace_back(std::move(event->node));
+				for (auto& pin : event->pins)
+					retiring.references.emplace_back(std::move(pin));
+				event->pins.clear();
+				if (event->captured) {
+					for (auto& pin : event->captured->pins)
+						retiring.references.emplace_back(std::move(pin));
+					event->captured->pins.clear();
+				}
+				auto* next = std::exchange(event->next, nullptr);
+				retiring.owners.push_back(std::shared_ptr<SceneTracker::Event>(event, [](SceneTracker::Event* a_event) { SceneTracker::FreeEvents(a_event); }));
+				event = next;
+			}
+			batch->tail = nullptr;
+			retiring.owners.push_back(std::move(batch));
+		}
 		// No reference is made from the pins after the apply. Let go rather than cleared, or every pass of a burst would clear the buckets again.
 		batchPins = {};
 		channels.categoryPinsReleased.store(categoryPinsGeneration, std::memory_order_release);

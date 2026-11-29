@@ -2,8 +2,10 @@
 
 #include "Snapshot/Retire.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <vector>
 
@@ -24,12 +26,22 @@ namespace DCLF::EngineReleases
 	/** @brief Any thread. */
 	inline void Push(RE::NiPointer<RE::NiRefObject>&& a_reference)
 	{
-		if (a_reference)
-			Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Engine, std::make_shared<const RE::NiPointer<RE::NiRefObject>>(std::move(a_reference)));
+		/** @brief One engine reference, let go by the engine lane's drain. */
+		struct Reference
+		{
+			RE::NiPointer<RE::NiRefObject> object;
+			~Reference() { Snapshot::Retire::ReleaseEngine(object); }
+		};
+		if (!a_reference)
+			return;
+		auto reference = std::make_shared<Reference>();
+		reference->object = std::move(a_reference);
+		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Engine, std::move(reference));
 	}
 
 	/** @brief Any thread. An owner whose last release may run the engine's destructors. */
-	inline void PushOwner(std::shared_ptr<void>&& a_owner)
+	template <class T>
+	void PushOwner(std::shared_ptr<T>&& a_owner)
 	{
 		if (a_owner)
 			Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Engine, std::move(a_owner));
@@ -37,32 +49,50 @@ namespace DCLF::EngineReleases
 
 	/**
 	 * @brief Any thread. A retired batch's engine references and owners. a_stamp was the last publication that held its node: once
-	 * they are let go, releasedThrough covers it.
+	 * any of them is let go, releasedThrough covers it. The batch goes to the lane in slices (one owner or kReferenceSlice
+	 * references each), so the lane's budget can spread a detached cell's teardown over updates: an owner can be a whole event batch.
+	 * The first slice moves releasedThrough before it lets go of anything, and the lane lets go of a batch's slices in order.
 	 */
 	inline void PushRetired(std::uint64_t a_stamp, std::vector<RE::NiPointer<RE::NiRefObject>>&& a_references, std::vector<std::shared_ptr<void>>&& a_owners)
 	{
-		/** @brief Lets go of its references, then marks its publication released. Destroyed by the engine lane's drain. */
+		constexpr std::size_t kReferenceSlice = 64;
+		/** @brief Moves releasedThrough (the first slice), then lets go of its owners and references. Destroyed by the engine lane's drain. */
 		struct Retired
 		{
-			std::uint64_t stamp = 0;
+			std::uint64_t stamp = 0;  // the first slice's
 			std::vector<RE::NiPointer<RE::NiRefObject>> references;
 			std::vector<std::shared_ptr<void>> owners;
 
 			~Retired()
 			{
-				owners.clear();
-				references.clear();
 				std::uint64_t at = releasedThrough.load(std::memory_order_relaxed);
 				while (at < stamp && !releasedThrough.compare_exchange_weak(at, stamp, std::memory_order_release, std::memory_order_relaxed)) {}
+				owners.clear();
+				for (auto& reference : references)
+					Snapshot::Retire::ReleaseEngine(reference);
 			}
 		};
 		std::uint64_t at = pushedThrough.load(std::memory_order_relaxed);
 		while (at < a_stamp && !pushedThrough.compare_exchange_weak(at, a_stamp, std::memory_order_release, std::memory_order_relaxed)) {}
-		auto retired = std::make_shared<Retired>();
-		retired->references = std::move(a_references);
-		retired->owners = std::move(a_owners);
-		retired->stamp = a_stamp;
-		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Engine, std::move(retired));
+		const auto afterFrame = Snapshot::Retire::NewestFrame();
+		auto slice = std::make_shared<Retired>();
+		slice->stamp = a_stamp;
+		const auto push = [&] {
+			Snapshot::Retire::Push(Snapshot::Retire::Lane::Engine, std::move(slice), afterFrame);
+			slice = std::make_shared<Retired>();
+		};
+		for (auto& owner : a_owners) {
+			slice->owners.push_back(std::move(owner));
+			push();
+		}
+		for (std::size_t next = 0; next < a_references.size(); next += kReferenceSlice) {
+			const std::size_t end = std::min(a_references.size(), next + kReferenceSlice);
+			slice->references.assign(std::make_move_iterator(a_references.begin() + next), std::make_move_iterator(a_references.begin() + end));
+			push();
+		}
+		// An empty batch still moves releasedThrough.
+		if (slice->stamp)
+			push();
 	}
 
 	/**

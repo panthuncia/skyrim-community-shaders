@@ -27,6 +27,7 @@
 #include "Snapshot/EngineReads.h"
 #include "RenderGraph/Engine/Native/Native.h"
 #include "RenderGraph/Engine/Native/WorldPass.h"
+#include "StallProbe.h"
 
 namespace DCLF::Scene
 {
@@ -526,6 +527,7 @@ namespace DCLF::Scene
 		RenderThreadBudget::Part budget(RenderThreadBudget::Bucket::SceneCaptures);
 		// Engine writes, before the culls. The requests' references are dropped here on the render thread.
 		{
+			const StallProbe::SlowScope slow("dclf: switch catch-ups", nullptr, 1000);
 			std::vector<std::shared_ptr<SwitchCatchUp>> requests;
 			channels.switchCatchUps.Drain([&requests](std::shared_ptr<SwitchCatchUp>&& a_request) {
 				if (a_request)
@@ -556,14 +558,20 @@ namespace DCLF::Scene
 				frameStartJob = std::make_unique<FrameStartJob>();
 				// Forced after a detach, which can take a category node before the signature sees its cell go, or after a load.
 				const bool detached = channels.categoryDetachSeen.exchange(false, std::memory_order_acq_rel);
-				CaptureCategories(std::exchange(categoryCapturePending, false) || detached);
+				{
+					const StallProbe::SlowScope slow("dclf: category capture", nullptr, 1000);
+					CaptureCategories(std::exchange(categoryCapturePending, false) || detached);
+				}
 				ServeFadeNodeRequests();
 				if (frameStartJob->Empty())
 					frameStartJob.reset();
 				else
 					DispatchFrameStartJob(*frameStartJob);
 			}
-			CaptureMirrorRequests();
+			{
+				const StallProbe::SlowScope slow("dclf: mirror requests", nullptr, 1000);
+				CaptureMirrorRequests();
+			}
 			Diagnostics::Notify<Diagnostics::ScenePoint::MirrorProbePoint>();
 		}
 		// Native's game half leaves the draw families' mirrors to its renders (FrameDriver::BeginFrame): their commits read them.

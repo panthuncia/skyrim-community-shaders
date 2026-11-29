@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 /**
 * @brief The stall probe (CS_STALL_PROBE=1): times each game update and its parts, and each Present, so a test run can tell what
@@ -75,13 +76,13 @@ namespace StallProbe
 
 	/**
 	* @brief Logs a step of CS's game half that took 8 ms or more, by name, or by its function's address in the plugin (a_fn) for
-	* the steps a list runs (the snapshot's feature captures). Steps of 4 ms or more also go to their update's record (cs_slow).
-	* Game thread.
+	* the steps a list runs (the snapshot's feature captures). Steps of a_minUs (4 ms) or more also go to their update's record
+	* (cs_slow). Game thread.
 	*/
 	class SlowScope
 	{
 	public:
-		explicit SlowScope(const char* a_what, const void* a_fn = nullptr) noexcept;
+		explicit SlowScope(const char* a_what, const void* a_fn = nullptr, std::uint32_t a_minUs = 4000) noexcept;
 		~SlowScope();
 		SlowScope(const SlowScope&) = delete;
 		SlowScope& operator=(const SlowScope&) = delete;
@@ -90,7 +91,11 @@ namespace StallProbe
 		std::int64_t start = 0;
 		const char* what;
 		const void* fn;
+		std::uint32_t minUs;
 	};
+
+	/** @brief Adds a_text to this update's record (cs_slow), as a step. Game thread; does nothing with the switch off. */
+	void NoteSlow(std::string_view a_text);
 
 	/**
 	* @brief EngineZones' timed sites and frame jobs: one slot each, numbered at install. a_name lives as long as the process. A counted
