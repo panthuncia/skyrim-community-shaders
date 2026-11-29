@@ -144,15 +144,15 @@ Game thread, inside Main::Update's call of Main::DrawFrame (`MainUpdate_DrawFram
 
 Render thread (`RenderThread::RenderHalf`), in a loop:
 
-1. Reflex sleep (when on), so the render takes the newest snapshot when it wakes.
+1. Present pacing (`Native::PacePresent`, decision 275), then the Reflex sleep (when on), so the render takes the newest
+   snapshot when it wakes.
 2. `Frame::Driver::StartRendererFrame`: adopt the newest snapshot or keep the current one (a repeat), apply a resize event, take the
    menus, adopt revisions, run the frame clock. The previous snapshot goes to the retire queue. Then the ported part of Begin's body
    and the face tint bakes' render frame.
 3. `RecordRouted(payload.prepared)`: DCLF's `BeginFrame` from the ticket, water work, then the driver's render half (shadow maps
    from the light set, world, post chain).
-4. Present pacing (`Native::PacePresent`), before any lock.
-5. The UI point: `Scaleform::ReplaySnapshotUi(snapshot)`.
-6. Renderer::End through CS's Present hook (`RenderFrameEnd`): DCLF's BeforePresent, present, seal, `State::Reset`, the harness's
+4. The UI point: `Scaleform::ReplaySnapshotUi(snapshot)`.
+5. Renderer::End through CS's Present hook (`RenderFrameEnd`): DCLF's BeforePresent, present, seal, `State::Reset`, the harness's
    render side. Then dynamic resolution's scale for the next frame.
 
 `Renderer::Lock` is taken only for renders that run engine code: volumetric lighting under the console's TVL flags and an
@@ -174,7 +174,7 @@ only show in native, often only on repeats or after loads.
 | 7 | Game identity and render identity are separate. "A new game frame" keys on the snapshot id; slots and counters key on the render frame. | 26, 35, 49 | One update can render several times or not at all. |
 | 8 | World state steps once per snapshot (`GameStep()`, `StepOnce`); visual-only animation steps by render delta (`VisualDelta()`). | 23, 27, 49 | A repeat must hold the world still; a skipped snapshot must lose no time. |
 | 9 | Previous-frame inputs (transforms, palettes, cameras, histories) come from the last render, not the last update. A repeat draws still what did not move. | 41, 43, 245, 252 | Otherwise TAA smears moving objects on repeats and motion vectors jump after skipped updates. |
-| 10 | Each render draws exactly its ticket's object state. Rows reach the GPU only through staged records applied in ticket order. | 252, 260 | An upload that sent a later ticket's rows drew objects one update ahead of the camera, and a row numbering mismatch read past written rows (the device loss). |
+| 10 | Each render draws exactly its ticket's object state. Rows reach the GPU only through staged records applied in ticket order. | 252, 260 | An upload that sent a later ticket's rows drew objects one update ahead of the camera, and a row numbering mismatch read past written rows (the device loss). Visibility that pairs with the camera is per ticket too: first person through its ticket part, the third-person body through its rows (decision 274). |
 | 11 | Anything a repeat reads that the game half can change goes in per-render pools or ticket copies, never the newest installed list. | 255, 260 | Texture-transform rows sampled from the newest list caused purple fires and the device loss. |
 | 12 | Events of skipped snapshots merge into the next one; a cut resets histories even if its snapshot was never rendered. | 50, 71 | `HistoryBreak()` and `Events::MergeOlder`. |
 | 13 | A ticket that retires unrendered returns its scene fragment (`ReturnPostedFragment`) or hands it to the next ticket. Ticket parts with per-update values fold. | 251, TH-o, 237 | A lost fragment stalls the next frame revision forever (DCLF drew the exterior with the interior camera). |
@@ -302,7 +302,8 @@ interim wait was deleted (decision 260).
 - **The render thread does not wait on the game.** Its rate follows the GPU: 146-149 fps in perf-taa at any cap, 137 fps with the
   game thread saturated by 40 extra actors.
 - **Repeats:** 1.4-2.8 renders per update at cap 60. At cap 240 about 42% of updates are never rendered (newest wins).
-- **Latency** (publish to the render's end, CPU side): 6.5-9.9 ms at 1080p, Dev-Fast.
+- **Latency** (decisions 275, 276): a look poll reaches the camera two updates later in the engine; CS adds about 6 ms
+  (poll to Present 41.8 ms at cap 60, 71.1 at cap 30, /O2). Snapshot age at Present 9.3 ms at cap 60, 17.7 at cap 30.
 - **Render thread CPU:** 1.2-1.9 ms per render in an optimized build. These scenes are GPU-bound on Vulkan.
 - **Lock:** `Renderer::Lock` is held 0 in steady play since snap7-lock (decision 246); before, 2-3.4 s per 10 s.
 - **After the interim wait went:** Vulkan 143.6 -> 143.3 fps, D3D12 88.7 -> 91.0 fps (Dev-Fast, CPUs busy).

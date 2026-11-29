@@ -1664,3 +1664,56 @@ pushes until the user is back.
      new cs-test step `cursor`). `cs.upscaling.copy-to-main` draws its whole target; the post chain's output and guest's
      latched passes still rely on BasicRHI's clip (rel-resize2 follows up, with targets the startup set did not make).
      Merge check 5/5.
+
+## 2026-11-28: walking stalls attributed; an exterior cell step is no teleport (rel-stall, director; director accepted)
+
+272. **Stalls while walking are measured with the stall probe; a cell crossing no longer resets histories**
+     ([stall-attribution.md](stall-attribution.md), `rel-stall.md`). `CS_STALL_PROBE=1` times each update's engine and CS parts,
+     every serving-thread frame job and each Present's render parts; `route` walks a fixed route (`stall-walk`). On quiet CPUs no
+     mode has an update gap over 100 ms while walking; the engine's worst are the Partial Terrain Manager Update job (17-48 ms,
+     waited on as WaitForJobTask #2) and grid shifts (12-19 ms). The render thread's 40-70 ms gaps were SSGI history rebuilds:
+     `Publication.cpp` added `Event::Teleport` on every cell change. Now a cell change counts only when the player enters an
+     interior or another worldspace; a jump inside a worldspace still shows as distance. Walk render gaps p99 15.8 ms, one of
+     58 ms. Engine-side fixes (terrain job, land vertex preload, spread attach) belong in a companion engine-fix mod.
+
+## 2026-11-28: game-thread spikes: seam imports off the game thread, retire lane budgeted (rel-install; director accepted)
+
+273. **The DCLF spike was Landscape Seams Fix's inline texture imports; the retire lane stays on the main thread with a budget**
+     (`rel-install.md`). Seam textures go through `GpuTextures::Request` on the import thread with a per-view binding cache; a
+     quad draws without seams until bound (rule 19). Ghidra: collision-object and node destructors touch engine globals and the
+     Havok world unlocked, so rule 14 holds and nothing moved to a worker. The engine lane drains within 2 ms per update, with
+     floors (1/64 of the backlog, anything 240 drains old), drains fully while the loading menu is open, slices batches (one
+     owner, 64 references per entry) and frees a subtree one level per drain. `cs.game_frame` max 22 -> 4.9 ms walking; the
+     lane after a coc 65.5 -> 2.0 ms. Retire stats stay flat over 12 loads.
+
+## 2026-11-28: the third-person body's visibility is per ticket; pacing before adoption (rel-pov, rel-latency; director accepted)
+
+274. **The player's third-person root hidden bit travels with the ticket** (`rel-pov.md`). It reached the draws only through the
+     frame revision, so a pov switch hid the body 3-4 updates late and showed it up to 10 late. `FrameSnapshot::thirdPersonShown`
+     is captured with `firstPersonShown`; FrameGlobals carries the root per ticket; `ClassifyFrame` keeps its members resident;
+     the ticket's sampling job writes `kHiddenBoundRadius` (-1) into rows under the hidden root and `MarkDue` resamples on a flip;
+     `BuildDrawsCS` and the CPU lane test drop negative radii (P-1..P-3 to confirm). Rule 10 now covers visibility that pairs
+     with the camera.
+275. **Native present pacing runs before snapshot adoption** (`rel-latency.md`, `rel-pov.md`). It ran after the record, so every
+     render drew a snapshot taken before a 4.6 ms wait. Snapshot age at Present 14.0 -> 9.3 ms at cap 60 and 23.5 -> 17.7 ms at
+     cap 30; record end to Present 4.9 -> 0.8 ms. A camera side channel (1.7-2.5 ms, breaks rule 10), adopting later in the
+     frame (about 0) and a GPU late latch were measured or judged and not taken. Merge check 10/10 (/O2 build).
+
+## 2026-11-28: the engine's look input lag is two updates (rel-enginelat; director accepted)
+
+276. **A look poll reaches the camera two updates later, for two reasons** (`rel-enginelat.md`). The "Poll controls" frame job
+     (AE 36578) runs after Main::UpdatePlayer, so it feeds the next update; there `PlayerCharacter::Update` builds the camera
+     before the movement agent (`MovementHandlerAgentPlayerControls`) turns `lookInputVec` into yaw, so the camera shows it one
+     update later still (third person chases `targetYaw` at `fChaseCameraSpeed`; first person follows the first-person root).
+     Measured the same in native, guest and d3d11. Poll to Present: 41.8 ms at cap 60, 71.1 at cap 30; CS's share about 6 ms.
+     Polling at the player update's start (`CS_LOOK_SAME_UPDATE=1`, a diagnostic experiment) saves one update (41.8 -> 29.3 ms);
+     re-running the camera before capture was rejected. Render-side late look is the fix for the rest; its latch is the poll two
+     updates before the snapshot's UpdatePlayer. Product choices (early poll in CS or a companion mod; late look next) are the
+     user's.
+
+## 2026-11-28: Dev-Fast builds render exteriors unshaded (rel-white; open)
+
+277. **Fresh Dev-Fast builds render DCLF's GPU-driven exterior pipeline unshaded (white albedo, flat normals, AO only)**; /O2,
+     Release and incremental builds made before the 20:56 reconfigure render correctly. Not a merge, not the shared caches or lab
+     state: a CS translation unit compiled at /Od. Under investigation (rel-white). Until fixed, merge checks use an /O2 build of
+     the main checkout (`build/Opt`, `-DSC_DEVFAST_OPTS=OFF`), and land-cocs exteriors need a look (no references).
