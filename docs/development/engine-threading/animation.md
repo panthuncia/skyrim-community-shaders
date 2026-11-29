@@ -273,3 +273,51 @@ The world transforms come later, in "Main render scene":
   unequips (`FUN_14070e250` -> `ActorEquipManager::EquipObject/UnequipObject`); a shader-state refresh for actors flagged at
   actor +0xE8 bit 20 [V]. The name "Anim SG" = the animation scene-graph pass: structural 3D edits, not transforms.
 
+### F7. FaceGen morphs (AE) [V unless marked]
+
+- `BSFaceGenNiNode::UpdateDownwardPass` (0x140432230) calls `FUN_1404330c0(node, updateData)` (TLS memory context 0x54): unless the
+  node is hidden (`+0xF4` bit 0) or has no animation data (`node +0x150`, a `BSFaceGenAnimationData`), it stores the update time
+  (`+0x158`), steps the expression/phoneme keyframes (`FUN_14041d750(data, frameDelta, ...)`) and, when they changed, appends the
+  node to the global morph queue (`0x14313fa18`, count `0x14313fa28`) [V for the calls and queue reads; the step's meaning I from
+  the names `BSFaceGenKeyframeMultiple::TransitionUpdate`/`Interpolate`].
+- So the facegen animation steps **inside the scene-graph world pass** (Cell animations' Dynamic-node pass for NPCs, the player's
+  3D update in Non render-safe AI) [I: follows from F6].
+- `Job_Face_morphing` (SE 38139 / AE 39096, "Main post render", the last list) -> `impl_Job_Face_morphing` 0x140432f90: one job
+  per queued node, `FUN_1404334e0` -> `FUN_140432550(node, flag)`: the morph applied to the head's dynamic vertices
+  (`BSDynamicTriShape`; I). The queue is cleared after queuing [V]. When paused, Main::Update calls `FUN_140432550` inline
+  (0x140646a8a) [V call; I that it is the paused path].
+- Rate coupling: morphs computed in update N's post render list are drawn by the renders of update N+1. In native, DCLF samples the
+  dynamic vertices in the window (snap3-facegen.md, snap3-facenoise.md; not re-read here).
+
+### F8. Render-side inputs the animation reads (render -> game feedback) [V]
+
+`ModifyAnimationUpdateData` and the graph update read three values that the renderer produced:
+
+| Input | Written by (vanilla) | In CS native | Effect on animation |
+| --- | --- | --- | --- |
+| 3D `kNotVisible` (flags bit 20) | `HighActorCuller::Operate` (AE 40335 / SE 39262) from Main::Draw's camera setup (`Main::SetupSunAndSky` AE 36561 / SE 35562) | `SideEffects::DecideActorPreCull` on the game thread at the capture (decision 12, render-side-effects.md S6) | update data +0x2C isVisible; invisible -> FLT_MAX distance -> 0.25 s graph interval |
+| skin `BSShaderProperty::lastAccumulatedFrameCount` (+0x80) vs `gFrameCounter` (AE 411489 / SE 525008) | the accumulators' pass registration (0x1414b2a60 etc.) in the render | `ActorRate.cpp` stamps actors in last frame's shadow views at Main::Update; CS increments `gFrameCounter` once per update in `AfterRenderHalf` (decision 35) | a culled actor that casts a shadow counts as visible only with a stamp of **the same frame** (`fMaxFrameCounterDifferenceToConsiderVisible` 0.0667) |
+| camera position | `Main::WorldRootCamera()` world translate (+0xA0), moved by `PlayerCamera::Update` on the main thread | the same live node, read by the animation jobs | anim-interp distance; bones LOD table |
+
+If game updates and renders run at different rates, the stamp test is what couples: "this frame" means "this game update" only
+because CS moved the counter to once per update (decision 35). Any scheme that runs animation at its own rate must keep the stamp
+and the counter on the same clock.
+
+### F9. CS native's position in this order [V from CS source; times measured, section 4]
+
+- Routed update: Main::DrawFrame is not called. CS's thunk at Main::Update's DrawFrame call (`MainUpdate_DrawFrame`,
+  `Snapshot/Publication.cpp`) captures, runs the game half (DCLF `GameFrameStart` opens the engine-read window and kicks the frame
+  values sampling job `FrameValues::KickSample`, which samples placements and **skin palettes from bone world transforms**), closes
+  the window (`EngineReadWindow::Close`, which since decision 292 first waits for that sampling job), then
+  `SideEffects::AfterRenderHalf`: the S7 writes, the 3D mask clear (`setRenderUnsafe(false)` = AE 39034 / SE 38080), `gFrameCounter`
+  +1, and **stage events 5 to 9 in order** (the `SetJobTaskEvent` detour drops the engine's own 5-9 inside the render half). Then the
+  publish and `PaceGameUpdate`, then UpdateTimeManager and `WaitForFrameJobs`.
+- So in native, "Main render scene" (Cell animations: the Havok step and the NPCs' world transforms; Ragdoll post physics),
+  "render 1st person", "render end" (Non render-safe AI: model swaps, equips, the player's 3D update) and "post render" (face
+  morphing) all start only when the game half is done. They run while the main thread sits in the update-cap wait (capped) or
+  straight into `WaitForFrameJobs` (uncapped).
+- `WindowWriters` (DCLF) makes Cell animations (SE 38111 / AE 39067) and Animated cell object update (SE 38143 / AE 39100) wait for
+  the sampling job and suspend the window while they write.
+- In guest and d3d11 the engine's own order holds: Main::Draw sets 5 after the sun cull, so Cell animations' world pass runs beside
+  the main view's culls and draw (F6), and DCLF samples at the game half's start, before it.
+

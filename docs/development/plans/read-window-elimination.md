@@ -31,8 +31,9 @@ window's sampling job (decision 292), then for leases in flight. Details: cs-eng
 2. **The window opens too early.** The window's premise is "the engine only reads from here". It does not hold at Open: the
    engine's list 3 (actor movement and animation) and the first part of list 4 (UI, Process lists) are still running when CS's
    capture runs in about 99% of updates. At 4 CPUs the sampling job starts before actor animation ends in 2-3% of updates, and
-   before Process lists ends in 8-9% [V, measured from the rpa-fix runs' stall-hops.csv; cs-engine-reads.md 4.2]. In those
-   updates DCLF runs the engine's palette update on bones the animation job is still writing.
+   before Process lists ends in 8-9% [V, measured from the rpa-fix runs' stall-hops.csv; cs-engine-reads.md 4.2]. The poses are
+   safe (the animation job writes bone locals; the world pass that palettes read runs after Close, animation.md F6), but the
+   animation job's equipment attaches run beside DCLF's structure walks.
 3. **Close's wait is on the main thread.** It costs 0.3-1.2 ms per update on average at 4 CPUs, and 10-15% of the uncapped
    update rate standing still (rel-playeranim.md section 6) [V].
 4. **The engine relies on timing too.** Vanilla Main::DrawFrame starts rendering before actor animation ends in 99% of updates

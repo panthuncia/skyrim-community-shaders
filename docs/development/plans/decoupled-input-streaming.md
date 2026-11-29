@@ -45,7 +45,7 @@ only when paused or in a menu.
 |---|---|---|
 | +0x3E | 0x140cfd280 | BSThreadStagesManager frame start |
 | +0x9A | 0x1406130b0 (35772 AE) | BGSSaveLoadManager update (save/load processing) |
-| +0x29A..+0x29F | 0x1405fc260, `StartFrameJobs` 0x1405fc180 (SE 34555 / AE 35408) | clears the 13 job lists, signals the serving thread to run the frame jobs |
+| +0x29A..+0x29F | 0x1405fc260, `StartFrameJobs` 0x1405fc180 (SE 34553 / AE 35408; SE 34555 is the list clear) | clears the 13 job lists, signals the serving thread to run the frame jobs |
 | +0x2A7 | **Main::UpdatePlayer** 0x1406474c0 (SE 35578 / AE 36581; SE 35581 is the ImageSpace and ScreenSplatter helper) | calls `PlayerCharacter::Update` (Actor vfunc 0xAD, +0x568) with the frame delta, then checks the player's cell and calls the TES grid update on a cell change |
 | +0x2D6 | 0x140437d40 | BSTreeManager |
 | +0x2E7 | `WaitForJobTask(0, 0x18)` | joins a serving-thread stage |
@@ -485,7 +485,7 @@ Questions for the user:
 | Main::Update | 35565 | 36564 | 0x140645ea0 |
 | Main::DrawFrame (CS hooks its call in Main::Update at +0x5D2 / +0xA97) | 35556 | 36555 | 0x140643c00 |
 | Main::UpdatePlayer | 35578 | 36581 | 0x1406474c0 |
-| StartFrameJobs / WaitForFrameJobs | 34555 / 34554 | 35408 / 35409 | 0x1405fc180 / 0x1405fc210 |
+| StartFrameJobs / WaitForFrameJobs | 34553 / 34554 | 35408 / 35409 | 0x1405fc180 / 0x1405fc210 |
 | Serving-thread job table | | | 0x142011c00 |
 | Poll controls job (thunk -> body) | verify | 36578 | 0x1406d3490 -> 0x140647410 |
 | Post process job body | verify | 36588 | 0x1406479e0 |

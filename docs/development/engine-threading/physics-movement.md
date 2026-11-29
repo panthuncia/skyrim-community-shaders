@@ -45,8 +45,8 @@ Call chain (AE, SE in brackets):
    cell's `ExtraHavok` world (`ExtraDataList::GetHavokWorld`, cell+0x48) is stepped, then event 0xD, then the cell's animated
    references.
 4. `UpdateExteriorWorldJob`: `(*bhkWorld_global)->vtbl[0x32](world, 0)` (the global is **AE 400440 0x1420f8928 / SE 514280
-   0x141ec0a48**, a pointer to the exterior `bhkWorld*`), then `SetJobTaskEvent(0xD)` unless the thread's TLS +0x880 says
-   otherwise.
+   0x141ec0a48**, a pointer to the exterior `bhkWorld*`), then `SetJobTaskEvent(0xD)` only when the calling thread's event set (TLS +0x880) is 0, i.e. on a JobThread
+   (the interior path AE 18889 does the same).
 5. `bhkWorld` vtable slot 0x32 (CommonLib `Unk_32`): **the step, AE 77851 0x140e85310 / SE 76018 0x140da64e0**. Same slot in
    `bhkWorld` (AE vtbl 0x1419e1990, SE 0x141798a28) and `bhkWorldM` (AE 0x1419e7d58, SE 0x14179eef8).
 

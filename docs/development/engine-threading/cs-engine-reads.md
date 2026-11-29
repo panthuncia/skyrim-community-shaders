@@ -107,10 +107,14 @@ So:
 
 - CS's snapshot capture runs before the engine's animation jobs end in about 99% of updates, in every set. The capture reads
   the previous update's poses for whatever it reads of actors' 3D, and anything list 3 or 4 writes races it.
-- At 4 CPUs, the window's sampling job starts before actor animation has finished in 2-3% of updates. In those updates it runs
-  the engine's palette update on bone world transforms that the animation job is still writing. The palette update stamps
-  the skin with the frame counter, so nothing recomputes it in that update: the drawn palette can mix two poses [I for the
-  visible effect, V-code for the stamp]. At 16 CPUs the overlap is 0%.
+- At 4 CPUs, the window's sampling job starts before actor animation has finished in 2-3% of updates. The palettes are not
+  torn by it: the animation job writes bone **local** transforms only, and NPC bone **world** transforms are propagated later,
+  in list 4's Cell animations (the Dynamic category node's selective downward pass), the player's in list 6's Non render-safe AI
+  (animation.md F6) [V-doc, map-animation]. Both run after Close in native, so the sampling reads the previous update's world
+  pose, consistently. What the animation job does write beside the window is structural: per actor it runs pending biped and
+  armour 3D attaches with an `Update` (`FUN_1402f75f0`, animation.md F4) [V-doc]. Those race the window's structure walks
+  (L5, L8-L11), not the palettes. Process lists (8-9%) and UI (12-14%) run beside the sampling too; what they write of the scene
+  graph is not mapped [I]. At 16 CPUs the overlap is 0%.
 - The pose watch's "game pose changed" count at the capture (rel-playeranim section 3) is consistent with this: it counts the
   previous update's pose changing every update.
 
@@ -127,7 +131,8 @@ shadow pass take before the first skinned draw. The engine relies on timing here
   writers, uncounted. Fix: skip the walk and leave the entry unresolved on refusal (as the mirror path does), or move the walk
   under the frame-start captures.
 - **D2.** The window opens before the engine's list 3 has finished (4.2). The window's own premise ("the engine only reads its
-  scene graph from here") is false at Open in 2-14% of updates at 4 CPUs, depending on the job.
+  scene graph from here") is false at Open in 2-14% of updates at 4 CPUs, depending on the job. The exposed reads are the
+  structure walks beside the animation job's equipment attaches; the poses themselves are safe (4.2).
 
 ## 5. The engine's update order: who writes what, when
 
@@ -137,7 +142,7 @@ shadow pass take before the first skinned draw. The engine relies on timing here
 
 | SE | AE | What |
 |---|---|---|
-| +0x281 | +0x29F | `StartFrameJobs` (SE 34555 / AE 35408): the serving thread starts the seven lists |
+| +0x286 | +0x29F | `StartFrameJobs` (SE 34553 / AE 35408; SE 34555 at +0x281 is the list clear): the serving thread starts the seven lists |
 | | +0x2A7 | Main::UpdatePlayer (SE 35578 / AE 36581): `PlayerCharacter::Update`, the camera; sets main event 2 (AE 0x140733d99) |
 | +0x2CC | +0x2E7 | `WaitForJobTask(0, 0x18)`: job event 0x18, set by "TES animation" (list 1) |
 | +0x485..+0x4AF | +0x82F..+0x859 | `SetJobTaskEvent(1..4)` on the main thread's stage set: lists 1-3 may end |
