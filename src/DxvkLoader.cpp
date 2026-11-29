@@ -7,7 +7,10 @@
 #include "RenderGraph/Switches.h"
 #include "Vram/Debug.h"
 
+#include <bit>
 #include <filesystem>
+#include <fstream>
+#include <thread>
 
 namespace DxvkLoader
 {
@@ -71,6 +74,60 @@ namespace DxvkLoader
 				logger::warn("[DXVK] GetProcAddress({}) is interposed: it returns {} in {} instead of DXVK's {}; calling DXVK directly",
 					a_name, fmt::ptr(viaLoader), viaLoader ? ModuleNameAt(viaLoader) : "<null>", fmt::ptr(direct));
 			return direct;
+		}
+
+		// The environment as it is now: the RenderDoc feature may have set DXVK_CONFIG since the switches were read.
+		std::string Environment(const char* a_name)
+		{
+			const DWORD size = ::GetEnvironmentVariableA(a_name, nullptr, 0);
+			if (size == 0)
+				return {};
+			std::string value(size, '\0');
+			value.resize(::GetEnvironmentVariableA(a_name, value.data(), size));
+			return value;
+		}
+
+		bool NamesCompilerThreads(std::string_view a_text)
+		{
+			std::string lower(a_text);
+			std::ranges::transform(lower, lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+			return lower.find("numcompilerthreads") != std::string::npos;
+		}
+
+		/**
+		 * @brief Sizes DXVK's pipeline compiler threads to the background budget of cpu-scheduling.md: B = max(1, W / 4), at
+		 * most 8, where W = P - 2 workers on the P CPUs the process may use (guest's hot threads are the main thread and
+		 * dxvk-cs). DXVK starts one per CPU otherwise. A count the user set, in DXVK_CONFIG or in dxvk.conf, wins.
+		 */
+		void LimitCompilerThreads()
+		{
+			std::string config = Environment("DXVK_CONFIG");
+			if (NamesCompilerThreads(config)) {
+				logger::info("[DXVK] DXVK_CONFIG sets the compiler thread count; leaving it");
+				return;
+			}
+			auto file = Environment("DXVK_CONFIG_FILE");
+			if (file.empty())
+				file = "dxvk.conf";
+			if (std::ifstream stream{ file }) {
+				const std::string text{ std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>() };
+				if (NamesCompilerThreads(text)) {
+					logger::info("[DXVK] {} sets the compiler thread count; leaving it", file);
+					return;
+				}
+			}
+			DWORD_PTR process = 0, systemMask = 0;
+			const auto cpus = ::GetProcessAffinityMask(::GetCurrentProcess(), &process, &systemMask) && process ?
+			                      static_cast<std::uint32_t>(std::popcount(static_cast<std::uint64_t>(process))) :
+			                      (std::max)(1u, std::thread::hardware_concurrency());
+			const std::uint32_t workers = cpus > 2 ? cpus - 2 : 1;
+			const std::uint32_t threads = std::clamp(workers / 4, 1u, 8u);
+			config += fmt::format("{}dxvk.numCompilerThreads = {}", config.empty() ? "" : "; ", threads);
+			if (!::SetEnvironmentVariableA("DXVK_CONFIG", config.c_str())) {
+				logger::warn("[DXVK] Failed to set DXVK's compiler thread count (error {})", ::GetLastError());
+				return;
+			}
+			logger::info("[DXVK] {} compiler threads on {} CPUs (the background budget)", threads, cpus);
 		}
 	}
 
@@ -140,6 +197,8 @@ namespace DxvkLoader
 		// CS's crash markers and detailed checkpoints follow it. It serialises concurrent command recording, so it is opt-in.
 		if (Switches::Equals("DXVK_DEBUG", "hang"))
 			logger::info("[DXVK] DXVK_DEBUG=hang: device faults, GPU checkpoints and CS's crash markers on");
+
+		LimitCompilerThreads();
 
 		const auto dir = GetRuntimeDir();
 		if (dir.empty()) {
