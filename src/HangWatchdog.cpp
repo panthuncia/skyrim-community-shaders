@@ -199,6 +199,7 @@ namespace HangWatchdog
 
 		void Watch()
 		{
+			SetThreadDescription(GetCurrentThread(), L"CS hang watchdog");
 			int reports = 0;
 			bool stalled = false;  // the current stall was reported (or found, past the report limit)
 			bool rendersUnfocused = false;

@@ -119,7 +119,8 @@ The shipped configs:
 | `update-cap30`, `update-cap240` | the update-rate cap ("Update Rate Cap", Advanced) at 30 or 240: the game runs slower or faster than the render thread; a shot once settled, one three updates after a turn and one once settled, a burst; pinned scene and references; compose them, `native-vulkan+update-cap30` |
 | `mvec-turn` | the player turning at cap 30, shots mid-turn with TAA then DLSS: a repeated render must draw nothing moving (no smear); compare `native-vulkan+mvec-turn` with `guest+mvec-turn` and `d3d11+mvec-turn` |
 | `judder-walk` | backward steps while walking (rel-judder.md): `stall-walk`'s route with the stall probe on and three bursts; `judder.py <run>` prints, per walking update, which update's location the body holds at the capture, DCLF's sampling job and the engine's draw, backward steps of the location, root, root bone, character controller and camera, the camera's one-update jumps towards the body with the third-person camera's collision snaps, and the drawn snapshot per Present; compose it, `native-vulkan+judder-walk`, `guest+judder-walk`, `d3d11+judder-walk`, add `cap30` |
-| `sched-census` | the CPU scheduling census (cpu-scheduling.md): standing still, a steady look turn and the stall-walk route, uncapped frame rate; record `threads.py record <out.jsonl>` beside the run and read `threads.py report <out.jsonl> --run <run folder>` (with `--set env.CS_STALL_PROBE=1` for the marks): runnable threads against CPUs, and per thread its CPU, running and ready shares (`--affinity N` for a low-core simulation); compose it, `native-vulkan+sched-census`, `guest+sched-census`, `d3d11+sched-census` |
+| `sched-census` | the CPU scheduling census (cpu-scheduling.md): standing still, a steady look turn and the stall-walk route, uncapped frame rate, with `run.census` and the stall probe on (see Census); compose it, `native-vulkan+sched-census`, `guest+sched-census`, `d3d11+sched-census`; uncapped updates with `--set 'saved_settings.Advanced={"Update Rate Cap"=0}'`, fewer CPUs with `--set run.affinity=4` |
+| `sched-invariant` | the invariant's limits for the census (`expect.sched`: I-1 and I-2); compose it after `sched-census` |
 | `latency-look` | look latency: the `look` command (mouse counts added at the input poll, background-safe) steps and turns in third and first person, pinned scene; with `--set env.CS_STALL_PROBE=1`, `stall.py` prints the chain from the input poll to the Present and each step to its first turned Present; compose it, `native-vulkan+latency-look`, add `cap30` |
 | `camfix` | Camera Latency Fix on (a Beta core feature, off by default) with early poll and late look; compose it after a scenario, `native-vulkan+latency-look+camfix`; `--set 'saved_settings.Camera Latency Fix.LateLook=false'` leaves the early poll alone. The `look` command's counts (`<x>[,<y>]`, `step:<x>[,<y>]`) go through its input tap, so late look sees them as the game does, and `stall.py` also times each step to the first Present whose drawn camera turned |
 | `camfix-turn` | late look while turning: a steady `look` turn with bursts mid-turn and at the stop, third then first person, then pitch steps; look at the bursts (arms locked to the screen, no jitter or snap-back at the stop); compose it, `native-vulkan+camfix-turn+camfix+cap30` |
@@ -172,6 +173,35 @@ A step after a coc or a `load` is anchored at that load's `world-ready` instead 
 - `do = "call"` runs a feature's registered test command (`Testing::RegisterFeatureCommand` in the game). Its `arg` is
   `<owner>.<name>` or `<owner>.<name>=<arg>`; owner and name are letters, digits, `_` and `-`. The render graph's commands
   have owner `org`: `call org.rebuild`, `call org.reload-shaders=all`. They are also steps of their own, `do = "org:rebuild"`.
+
+### Census
+
+`run.census = true` records the CPU scheduling census beside the run (`threads.py record --pid`, from the watch's first sight
+of the game until it exits; about half a CPU) into `census.jsonl` in the run folder. A census run is exclusive. After the run,
+`threads.py report` splits it at the test marks (the stall probe's `stall-updates.csv`, so turn on `cs.stall_probe`) and
+`result.json`'s `sched` has, per segment:
+
+- `i1`: the game's runnable threads at its class's normal priority or above against the CPUs it may use (`cpus`): mean,
+  95th percentile, the worst second's 95th percentile, and the share of samples above the CPUs;
+- `i2`: the ready share (runnable, waiting for a CPU) of each frame-critical role, and of Skyrim's serving thread;
+- `top`: the busiest threads.
+
+Over the whole run, `i3` lists the CS, ORG and OMS threads with 0.01 cores or more that match no row of
+`data/thread-roles.json` (the inventory's roles: by name, by the creating frames the identification pass found, or by
+Skyrim's thread procedure), and the busy threads nothing identified. `i4` is `cpu_load`: quiet when no second was
+saturated by other processes. The summary line gets a clause with the worst over-subscription, the worst frame-critical
+thread and the unknown threads. The report as text is `census-report.txt`.
+
+`[expect.sched]` fails a passed run that breaks a limit: `over_share` (I-1's share of samples above the CPUs),
+`p95_over_cpus` (how far the worst second's 95th percentile may be above them), `ready` (I-2, per frame-critical thread),
+`unknown_threads = true` (I-3), `min_segment_s` (shorter segments are reported, not checked; default 5). When only I-1 or I-2
+limits broke and other processes saturated the CPUs, the outcome is `inconclusive`, not `failed`.
+
+`run.affinity = N` limits the game to its first N logical CPUs from the watch's first poll (a low-core simulation: the
+game's pools keep the sizes they took from the whole machine). It works without the census too.
+
+A new CS, ORG or OMS thread needs a name (`SetThreadDescription`, or `org::NameCurrentThread`) and a row in
+`data/thread-roles.json`.
 
 ### Graph frames
 

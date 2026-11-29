@@ -7,7 +7,7 @@ import zlib
 import pytest
 from conftest import FIXTURES
 
-from cstest import collect, lab as lab_mod, procs, runner
+from cstest import collect, lab as lab_mod, procs, runner, sched
 from cstest.paths import STATUS_FILE, TEST_FILE
 
 
@@ -343,3 +343,26 @@ def test_uncapped_is_exclusive_and_takes_every_slot(fake, game):
 def test_format_diff_shows_await():
     steps = [{"at": "world-ready", "frames": 5, "do": "call", "arg": "org.rebuild", "await": "adopted"}]
     assert runner.format_diff([("steps", [], steps)]) == ["  steps: 0 -> 1: world-ready+5 call org.rebuild await adopted"]
+
+
+def test_run_with_the_census(fake, game, monkeypatch):
+    started = []
+
+    class FakeRecorder:
+        def __init__(self, pid, run_dir):
+            started.append(pid)
+
+        def finish(self):
+            return 0
+
+    report = {"segments": {}, "i3": {"min_cores": 0.01, "unknown": [{"label": "CS thread: Foo", "cores": 0.1}], "unidentified": []}}
+    monkeypatch.setattr(sched, "Recorder", FakeRecorder)
+    monkeypatch.setattr(sched, "report", lambda run_dir: (report, ""))
+    limited = []
+    monkeypatch.setattr(runner.procs, "limit_cpus", lambda pid, n: limited.append((pid, n)) or True)
+    result = runner.run(fake, "guest+quick", ["run.census=true", "run.affinity=4", "expect.sched={unknown_threads=true}"], stage="p35",
+                        log=lambda *_: None)
+    assert started == [111] and limited == [(111, 4)]
+    assert result["outcome"] == "failed" and "I-3" in result["reason"]
+    assert result["sched"]["i3"]["unknown"][0]["label"] == "CS thread: Foo"
+    assert "sched: " in result["summary"]

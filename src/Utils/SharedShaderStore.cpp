@@ -19,6 +19,7 @@ namespace Util
 		void RemoveOldCacheFiles()
 		{
 			std::thread([] {
+				SetThreadDescription(GetCurrentThread(), L"CS shader store cleanup");
 				std::error_code ec;
 				uint64_t removed = 0, bytes = 0;
 				for (const auto& entry : std::filesystem::directory_iterator(L"Data/ShaderCache", ec)) {

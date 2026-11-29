@@ -135,6 +135,7 @@ namespace VkDriverTrace
 
 		void Report()
 		{
+			SetThreadDescription(GetCurrentThread(), L"CS Vulkan driver trace");
 			uint64_t last = 0;
 			for (;;) {
 				std::this_thread::sleep_for(std::chrono::seconds(5));

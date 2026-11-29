@@ -287,7 +287,7 @@ void GrassBucketStore::RequestPoolGrowth(const GrassPool& pool, std::shared_ptr<
 	growth = job;
 
 	if (!allocator)
-		allocator = std::make_unique<BS::thread_pool<>>(1);
+		allocator = std::make_unique<BS::thread_pool<>>(1, [] { SetThreadDescription(GetCurrentThread(), L"CS grass allocator"); });
 
 	// Creating a large buffer can stall, so it happens on the allocation thread.
 	allocator->detach_task([job = std::move(job), create] {
@@ -323,7 +323,7 @@ void GrassBucketStore::RetireSlices(std::vector<std::unique_ptr<GrassInstanceSli
 		return;
 
 	if (!allocator)
-		allocator = std::make_unique<BS::thread_pool<>>(1);
+		allocator = std::make_unique<BS::thread_pool<>>(1, [] { SetThreadDescription(GetCurrentThread(), L"CS grass allocator"); });
 	allocator->detach_task([retired = std::move(slices)] {});
 }
 

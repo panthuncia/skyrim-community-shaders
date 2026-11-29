@@ -395,6 +395,7 @@ namespace DCLF::Capture
 			DetachTee(s);
 			phase = Phase::Packaging;
 			std::thread([a_session] {
+				SetThreadDescription(GetCurrentThread(), L"CS DCLF capture packaging");
 				std::string error;
 				std::filesystem::path result;
 				try {

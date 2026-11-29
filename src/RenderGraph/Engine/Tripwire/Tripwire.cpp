@@ -326,6 +326,7 @@ namespace RenderGraph::Engine::Tripwire
 
 		void ReportLoop(std::stop_token a_stop, std::chrono::seconds a_interval)
 		{
+			SetThreadDescription(GetCurrentThread(), L"CS tripwire report");
 			auto& reporter = GetReporter();
 			for (;;) {
 				{
