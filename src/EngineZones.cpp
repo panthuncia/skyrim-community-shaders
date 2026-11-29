@@ -5,6 +5,7 @@
 #include "RenderGraph/Frame/FrameDescription.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Switches.h"
+#include "Scheduling/EngineJobs.h"
 #include "Snapshot/EngineReads.h"
 #include "StallProbe.h"
 #include "Testing/Testing.h"
@@ -571,6 +572,7 @@ namespace EngineZones
 			using Fn = void (*)(void*, void*, void*, void*);
 			std::array<Fn, kMax> g_original{};
 			std::array<std::uint32_t, kMax> g_slot{};
+			std::array<std::atomic<std::uint64_t>, kMax> g_calls{};  // each thunk's calls, for the engine jobs' count check
 			std::deque<std::string> g_names;
 			bool g_installed = false;
 
@@ -580,6 +582,7 @@ namespace EngineZones
 				const auto start = StallProbe::Now();
 				g_original[N](a_1, a_2, a_3, a_4);
 				StallProbe::SiteTime(g_slot[N], StallProbe::Now() - start);
+				++g_calls[N];
 			}
 
 			template <std::size_t... N>
@@ -622,7 +625,9 @@ namespace EngineZones
 								continue;
 							g_original[k] = reinterpret_cast<Fn>(fn);
 							g_slot[k] = g_timedSlots;
-							StallProbe::NameSlot(g_timedSlots++, g_names.emplace_back(fmt::format("job {}: {}", l, named->second)).c_str(), false);
+							const char* name = g_names.emplace_back(fmt::format("job {}: {}", l, named->second)).c_str();
+							StallProbe::NameSlot(g_timedSlots++, name, false);
+							Scheduling::EngineJobs::WatchFrameJob(reinterpret_cast<std::uintptr_t>(kThunks[k]), &g_calls[k], name);
 							++thunks;
 						}
 						std::atomic_ref(fn).store(reinterpret_cast<std::uintptr_t>(kThunks[k]), std::memory_order_release);
@@ -668,6 +673,7 @@ namespace EngineZones
 				if (g_closesUpdate[frame.site]) {
 					if (!Jobs::g_installed)
 						Jobs::Install();
+					Scheduling::EngineJobs::OnUpdateEnd();
 					StallProbe::UpdateEnd(now, now - frame.start);
 				}
 			}

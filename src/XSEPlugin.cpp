@@ -22,6 +22,7 @@
 #include "Utils/LogTee.h"
 #include "CrashDump.h"
 #include "HangWatchdog.h"
+#include "Scheduling/EngineJobs.h"
 #include "Scheduling/EngineThreads.h"
 #include "Testing/Testing.h"
 
@@ -175,6 +176,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				// The render thread's watchdog, from the first Present after the data loaded (HangWatchdog.h).
 				HangWatchdog::Start();
 				Scheduling::EngineThreads::RaiseServingThread();
+				Scheduling::EngineJobs::LogEngineState();
 				EngineFix::InstallOnDataLoadedFixes();
 				FrameAnnotations::OnDataLoaded();
 
@@ -318,6 +320,8 @@ bool Load()
 		// RenderDoc patches the D3D imports, so load it before capturing the IAT originals.
 		globals::features::renderDoc.Load();
 		Hooks::InstallEarlyHooks();
+		// Before Main's init makes the JobThreads, so every job list is counted from its first Begin.
+		Scheduling::EngineJobs::Install();
 		logger::info("Calling feature Load methods");
 		Feature::ForEachLoadedFeature("Load", [](Feature* feature) { feature->Load(); });
 	}

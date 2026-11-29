@@ -60,6 +60,7 @@ The shipped configs:
 | `guest`, `native-vulkan`, `native-d3d12` | the three modes; guest and native run every port |
 | `d3d11` | plain D3D11 mode, the render graph off (`CS_ORG=0`); compose it, `d3d11+quick` |
 | `quick` | god mode, a shot 60 frames after world-ready, then exit; compose it, `native-vulkan+quick` |
+| `ragdolls` | Havok-heavy (sched-p3.md): the save's guard fight with AI and combat on for ten seconds, then `killall`, a shot 300 frames later; the engine job counts check every list; compose it, `d3d11+ragdolls`, `native-vulkan+ragdolls` |
 | `guest-quick`, `native-quick`, `native-d3d12-quick` | the old quick scenarios |
 | `boot` | exits at shaders-ready (`--set build.shader_cache=cold` for a cold compile) |
 | `resize` | Exponential Height Fog turned on, its grid settings changed (`setting` steps) and upscale method switches: graph textures that take a new size mid-session; compose it, `native-vulkan+resize` |
