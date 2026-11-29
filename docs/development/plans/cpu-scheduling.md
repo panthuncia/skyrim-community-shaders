@@ -508,6 +508,8 @@ wave 3 is phases 3 and 4 in parallel; then phase 6 by evidence and phase 7.
 - **Phase 3: done** (step one decision 286, [sched-p3.md](sched-p3.md); step two decision 290, [sched-p3b.md](sched-p3b.md)).
   Skyrim's lists run on scheduler-owned host threads, not oneTBB workers (engine TLS table limit). Follow-up: idle host threads
   take engine-safe tasks, or K adapts.
-- **Phase 2: done** (decision 287, [sched-p2.md](sched-p2.md)). Open: idle workers' search cost (I-1 on 16 CPUs), next.
+- **Phase 2: done** (decision 287, [sched-p2.md](sched-p2.md)). The idle search cost was cut in decision 291.
 - **Phase 4: done** (decision 289, [sched-p4.md](sched-p4.md)). Open: one-worker machines (a compile can starve the normal
   arena), the shader file watcher and the Streamline prewarm `std::async`.
+- **Shared budget, prompt sleep, launch-time affinity: done** (decision 291, [sched-p6.md](sched-p6.md)). Phase 6 not needed
+  (the engine's other pools are uncontended). I-1 at 16 CPUs fails on CBPC alone. Next: phase 7.

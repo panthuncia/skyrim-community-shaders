@@ -1920,3 +1920,20 @@ pushes until the user is back.
      at 16 CPUs (CBPC's 18 threads, oneTBB's search); 4 CPUs over-subscribes by two at full load; cs-test sets affinity after
      the scheduler sizes itself (check the `[Scheduler]` line in affinity runs, or set affinity at launch); unknown fixed-size
      per-thread tables in plugins.
+
+## 2026-11-29: CPU scheduling, one budget for lists and tasks, prompt sleep, launch-time affinity (sched-p6; director accepted)
+
+291. **One budget for Skyrim's lists and CS's tasks; idle workers sleep sooner; cs-test affinity at launch** ([sched-p6.md](sched-p6.md)).
+     Host threads take Preparation jobs when no worker is free (one kept free for the lists), so the fixed K no longer idles
+     CPUs and a compile waiting for a stage cannot starve it (decision 289's one-worker case). Each job class has one FIFO and
+     one-slot runner arenas, so a job wakes at most one oneTBB worker (an idle arena called in all its slots) and dispatch order
+     is exact; oneTBB is patched so an idle worker yields 10 times, not 100, before it sleeps. The worker count no longer
+     underflows at 3 CPUs or fewer. cs-test starts the game on its affinity and checks the `[Scheduler]` line's CPU count; the
+     census attributes over-subscribed samples by role. 16 CPUs uncapped: oneTBB workers 1.9 to 1.0 cores, the game 1.3-1.7
+     cores less at the same update rates; I-1 still fails there on CBPC alone (about 15 of its threads runnable in over samples,
+     CS's about 6). 6 CPUs: 17-24% over (p3b 31-38%), more updates. 4 CPUs: 74-75% over (base 79-86%); cap 60 on 4 CPUs 25-29%
+     (43-46%). Phase 6 not needed: serving thread, tasklets and Havok uncontended.
+     Director merge check: native-vulkan, guest, d3d11, native-d3d12 and 3-CPU quick passed (Dev-Fast); /O2 4-CPU census twice
+     with updates uncapped: 74-79% over, walk-end segment 250-272 updates/s, so the lead's single 218-243 walk sample was noise.
+     Open: Skyrim jobs still wait beside idle oneTBB workers at 4-6 CPUs (engine TLS limit); K is for phase 7 on real 4- and
+     6-core machines; the oneTBB patch must be carried on upgrades; CBPC is third party.
