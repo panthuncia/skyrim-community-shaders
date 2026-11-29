@@ -400,6 +400,13 @@ namespace Testing
 		Finish("hang", fmt::format("the render thread did not present for {:.1f} s", a_seconds), 0u);
 	}
 
+	void ReportFatal(std::string_view a_reason)
+	{
+		if (!Configured())
+			return;
+		Finish("failed", fmt::format("fatal: {}", a_reason), 0u);
+	}
+
 	namespace Holds
 	{
 		void Set(std::string_view a_name, bool a_active)
