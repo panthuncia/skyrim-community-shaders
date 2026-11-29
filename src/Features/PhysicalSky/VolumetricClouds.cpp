@@ -325,7 +325,7 @@ void PhysicalSky::LoadCloudTextures()
 	cloudAmbientValid = false;
 	auto loadDDS = [&](const wchar_t* path, winrt::com_ptr<ID3D11ShaderResourceView>& srv, bool required = false) {
 		srv = nullptr;
-		const auto key = TextureManager::Key(path);
+		const auto key = NdfTextureManager::Key(path);
 		std::error_code error;
 		if (!std::filesystem::exists(path, error) && !error && !required) {
 			if (ndfTexManager.texList.erase(key))

@@ -712,7 +712,8 @@ namespace Snapshot
 			{
 				std::scoped_lock guard(lock);
 				const std::pair<const char*, std::uint32_t> site{ a_where.file_name(), a_where.line() };
-				if (std::find(seen.begin(), seen.end(), site) != seen.end())
+				// By the file name's text: the same name may have two addresses in a build without string pooling.
+				if (std::ranges::any_of(seen, [&](const auto& a_seen) { return std::string_view(a_seen.first) == site.first && a_seen.second == site.second; }))
 					return;
 				seen.push_back(site);
 			}

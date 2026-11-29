@@ -6,9 +6,9 @@ struct LocalNdfManager
 {
 	void SetupResources();
 	void CompileShaders(Util::AsyncShaderSet& a_shaders);
-	bool Update(const NdfSettings& settings, TextureManager& textures, const std::string& worldspace);
+	bool Update(const NdfSettings& settings, NdfTextureManager& textures, const std::string& worldspace);
 	void DrawSettings(NdfSettings& settings, const std::string& worldspace, float2 cameraMeters);
-	void DrawDebug(TextureManager& textures, float scale);
+	void DrawDebug(NdfTextureManager& textures, float scale);
 	void RefreshAssets();
 	static std::filesystem::path AssetPath(const std::string& asset);
 	float4 GetRect() const { return rect; }
