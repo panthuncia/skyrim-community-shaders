@@ -17,30 +17,28 @@ namespace org::runtime
 namespace RenderGraph::Frame
 {
 	/**
-	 * @brief CS's one executor. The frame's lanes, the graph and program builds, and the features' jobs run on it.
-	 * Made on first use and never destroyed, because joining threads in a DLL's static destruction is unreliable.
-	 * The coordinator and serial threads run above normal priority, the preparation pool below normal, the blocking threads lowest.
-	 * The preparation pool has hardware threads - 2, at least 1. The frame-critical threads are a quarter of the pool, at least 2.
+	 * @brief CS's one executor: OMS's oneTBB scheduler (cpu-scheduling.md, phase 2). Made on first use and never destroyed, because
+	 * joining threads in a DLL's static destruction is unreliable. Its workers are the process's CPUs less the hot threads (the main
+	 * thread, and the render thread or DXVK's command-stream thread in graph mode). Frame-critical jobs and the Coordinator and Scene
+	 * strands run in the frame arena, Preparation in the normal arena, Background in the background arena (a quarter of the workers,
+	 * all while no world frame renders), Streaming on two blocking threads at the lowest priority.
 	 */
 	Executor& SharedExecutor();
 
 	/**
 	 * @brief ORG's task service (org::Runtime::Desc::tasks) over the shared executor, so ORG starts no threads of its own.
-	 * OMS's org::async::CreateExecutorTaskService: frame-critical work goes to the frame-critical queue, everything else to the
-	 * preparation pool, never to the blocking threads. A task that throws is fatal. Made on first use and never destroyed.
+	 * OMS's org::async::CreateSchedulerTaskService: frame-critical work goes to the frame arena, everything else to Preparation,
+	 * never to the blocking lane. A task that throws is fatal. Made on first use and never destroyed.
 	 */
 	std::shared_ptr<org::runtime::ITaskService> OrgTaskService();
 
-	/** @brief The shared executor's preparation threads. */
+	/** @brief The shared executor's workers. */
 	unsigned PreparationWorkers();
-
-	/** @brief The shared executor's frame-critical threads. */
-	unsigned FrameCriticalWorkers();
 
 	/** @brief Any thread. Whether the calling thread is one of the shared executor's. */
 	bool OnExecutorThread();
 
-	/** @brief Any thread. Whether the calling thread is one of the shared executor's in a_class's domain. */
+	/** @brief Any thread. Whether the calling thread runs a job of a_class. */
 	bool OnExecutorThread(org::async::TaskClass a_class);
 
 	/** @brief What a lane runs on. An empty refusal callback is fatal on CS's lanes. */

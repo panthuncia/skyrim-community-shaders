@@ -1,129 +1,104 @@
-// Lanes: CS's shared executor, its threads' names and priorities, and the lanes that run on it.
+// Lanes: CS's shared scheduler and the lanes that run on it.
 #include "RenderGraph/Async/Lanes.h"
 
+#include "RenderGraph/Engine/Engine.h"
 #include "RenderGraph/Fatal.h"
+#include "RenderGraph/Switches.h"
 
-#include <ORGModuleServices/Async/ExecutorTaskService.h>
+#include <ORGModuleServices/Async/SchedulerTaskService.h>
 #include <Render/Runtime/ITaskService.h>
-#include <Windows.h>
 
-#include <algorithm>
+#include <array>
+#include <chrono>
 #include <string>
 #include <string_view>
-#include <thread>
 
 namespace RenderGraph::Frame
 {
 	namespace
 	{
-		// The domain of the executor thread this is, or none.
-		constexpr std::uint32_t kNotExecutor = ~0u;
-		thread_local std::uint32_t t_executorDomain = kNotExecutor;
-
-		// The coordinator, serial and frame-critical threads run above the engine's job threads.
-		constexpr int kRaised = THREAD_PRIORITY_ABOVE_NORMAL;
-
-		// The blocking threads: texture streaming's window reads and program builds.
-		constexpr unsigned kStreamingWorkers = 2;
-
-		// A worker running an above-normal caller's ParallelFor chunk is raised to its priority, so the engine's job threads cannot preempt it.
-		// A frame-critical job runs at the coordinator's priority. While a thread waits for the executor's work (a scope's Wait), every
-		// worker runs at least at that thread's priority: a below-normal worker under busy normal threads otherwise gets the CPU only from
-		// Windows' starvation boost, every few seconds (the 35-41 s graph installs, 2026-11-25).
-		Executor::ThreadPriority WorkerBoost()
+		// The threads outside the scheduler that run most of the time (cpu-scheduling.md, S-5): the main thread, and in graph mode
+		// the native render thread or guest's DXVK command-stream thread. GraphMode is read once and is set at plugin load, before
+		// the scheduler's first use.
+		unsigned HotThreads()
 		{
-			Executor::ThreadPriority priority{ [] { return GetThreadPriority(GetCurrentThread()); },
-				[](int a_priority) { SetThreadPriority(GetCurrentThread(), a_priority); }, kRaised };
-			// The executor is never destroyed, so its workers' handles are never closed.
-			priority.thread = [] {
-				return reinterpret_cast<std::uintptr_t>(OpenThread(THREAD_SET_LIMITED_INFORMATION | THREAD_QUERY_LIMITED_INFORMATION, FALSE, GetCurrentThreadId()));
-			};
-			priority.setThread = [](std::uintptr_t a_thread, int a_priority) {
-				if (a_thread)
-					SetThreadPriority(reinterpret_cast<HANDLE>(a_thread), a_priority);
-			};
-			return priority;
+			return Engine::GraphMode() ? 2u : 1u;
 		}
 
-		void NameThread(const std::wstring& a_name) { SetThreadDescription(GetCurrentThread(), a_name.c_str()); }
-
-		void StartThread(org::async::TaskClass a_class, unsigned a_index)
+		/**
+		 * @brief CS_SCHED_STATS=1: every 10 s, how long the enqueues from threads outside the arenas took (cpu-scheduling.md, Q-4: a
+		 * launcher thread only if their 99th percentile passes 0.1 ms). A delayed job on the scheduler, so it adds no thread.
+		 */
+		void ReportExternalEnqueues(Executor& a_executor, org::async::Scope a_scope)
 		{
-			t_executorDomain = a_class.domain;
-			const int raised = kRaised;
-			if (a_class.domain == Executor::Scene.domain) {
-				// Serial work such as a scene pass. The render thread waits for it only at Present.
-				NameThread(L"CS serial lane");
-				SetThreadPriority(GetCurrentThread(), raised);
-				return;
+			static std::array<std::uint64_t, Executor::kEnqueueBuckets> last{};
+			const auto stats = a_executor.GetStatistics();
+			std::array<std::uint64_t, Executor::kEnqueueBuckets> delta{};
+			std::uint64_t total = 0;
+			for (std::size_t b = 0; b < delta.size(); ++b) {
+				delta[b] = stats.externalEnqueues[b] - last[b];
+				total += delta[b];
 			}
-			if (a_class.domain == Executor::Coordinator.domain) {
-				// The engine's job threads run at normal priority and the render thread joins the frame's jobs, so the coordinator goes above them.
-				NameThread(L"CS coordinator");
-				SetThreadPriority(GetCurrentThread(), raised);
-				return;
-			}
-			if (a_class.domain == Executor::FrameCriticalThread.domain) {
-				// Waits at frame-critical priority, so a frame-critical job starts even while the engine's threads hold every core.
-				NameThread(L"CS frame worker " + std::to_wstring(a_index));
-				SetThreadPriority(GetCurrentThread(), raised);
-				return;
-			}
-			if (a_class.domain == Executor::Streaming.domain) {
-				NameThread(L"CS blocking worker " + std::to_wstring(a_index));
-				SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
-				return;
-			}
-			NameThread(L"CS worker " + std::to_wstring(a_index));
-			SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+			last = stats.externalEnqueues;
+			// The upper bound of the bucket that holds a percentile: bucket b is under 2^b microseconds.
+			const auto percentile = [&](double a_share) {
+				std::uint64_t seen = 0;
+				for (std::size_t b = 0; b < delta.size(); ++b) {
+					seen += delta[b];
+					if (static_cast<double>(seen) >= a_share * static_cast<double>(total))
+						return std::uint64_t(1) << b;
+				}
+				return std::uint64_t(1) << (delta.size() - 1);
+			};
+			if (total)
+				logger::info("[Scheduler] external enqueues in 10 s: {}, p50 under {} us, p99 under {} us, max since start {:.1f} us", total,
+					percentile(0.5), percentile(0.99), static_cast<double>(stats.maxExternalEnqueueNanoseconds) / 1000.0);
+			if (!a_executor.ScheduleAfter(a_scope, std::chrono::seconds(10), Executor::Preparation.lane, Executor::Preparation.domain,
+					"scheduler statistics", [&a_executor, a_scope](const org::async::TaskContext&) { ReportExternalEnqueues(a_executor, a_scope); }))
+				RenderGraph::Fatal("scheduler", "the statistics report was refused");
 		}
 	}
 
 	unsigned PreparationWorkers()
 	{
-		static const unsigned workers = [] {
-			const unsigned hardware = std::thread::hardware_concurrency();
-			return hardware > 3 ? hardware - 2 : 1u;
-		}();
-		return workers;
-	}
-
-	unsigned FrameCriticalWorkers()
-	{
-		static const unsigned workers = (std::max)(2u, PreparationWorkers() / 4);
-		return workers;
+		return SharedExecutor().Workers();
 	}
 
 	Executor& SharedExecutor()
 	{
 		// Never destroyed, because joining threads in a DLL's static destruction, under the loader lock after ExitProcess ended them, is unreliable.
 		static auto* executor = [] {
-			auto desc = Executor::DefaultDesc(PreparationWorkers(), kStreamingWorkers);
-			desc.onThreadStart = StartThread;
-			desc.priority = WorkerBoost();
-			desc.frameCriticalWorkers = FrameCriticalWorkers();
-			return new Executor(std::move(desc));
+			Executor::Desc desc;
+			desc.hotThreads = HotThreads();
+			desc.namePrefix = "CS";
+			auto* made = new Executor(std::move(desc));
+			logger::info("[Scheduler] oneTBB: {} workers ({} hot threads), {} background jobs at once ({} while no world frame renders), {} blocking threads",
+				made->Workers(), HotThreads(), made->BackgroundLimit(), made->Workers(), made->Workers(Executor::Streaming.domain));
+			if (Switches::On("CS_SCHED_STATS"))
+				ReportExternalEnqueues(*made, made->CreateScope("scheduler statistics"));
+			return made;
 		}();
 		return *executor;
 	}
 
 	bool OnExecutorThread()
 	{
-		return t_executorDomain != kNotExecutor;
+		return Executor::OnSchedulerThread();
 	}
 
 	bool OnExecutorThread(org::async::TaskClass a_class)
 	{
-		return t_executorDomain == a_class.domain;
+		const auto current = Executor::CurrentClass();
+		return current && current->domain == a_class.domain;
 	}
 
 	std::shared_ptr<org::runtime::ITaskService> OrgTaskService()
 	{
-		// Never destroyed, as the executor it runs on.
-		// A task that throws is fatal. ORG's tasks never go to the blocking threads: their jobs may wait on the graph's locks (a texture
+		// Never destroyed, as the scheduler it runs on.
+		// A task that throws is fatal. ORG's tasks never go to the blocking lane: its jobs may wait on the graph's locks (a texture
 		// window's immediate submission waits for the sequencer), and an ORG task behind them, such as a command-list pool's reset that a
 		// submission waits for while it holds the sequencer, deadlocked the render thread (2026-11-21).
-		static auto* service = new std::shared_ptr<org::runtime::ITaskService>(org::async::CreateExecutorTaskService(SharedExecutor(),
+		static auto* service = new std::shared_ptr<org::runtime::ITaskService>(org::async::CreateSchedulerTaskService(SharedExecutor(),
 			{ [](std::string_view a_error) { RenderGraph::Fatal("ORG task", a_error); } }));
 		return *service;
 	}
@@ -143,4 +118,3 @@ namespace RenderGraph::Frame
 		return org::async::MakeLane(SharedExecutor(), FatalOnRefusal(std::move(a_desc)), std::move(a_drain));
 	}
 }
-

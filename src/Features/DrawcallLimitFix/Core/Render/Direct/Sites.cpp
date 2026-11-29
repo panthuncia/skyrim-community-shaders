@@ -90,22 +90,17 @@ namespace DCLF::Direct::detail
 		return state;
 	}
 
-	/** @brief The calling pool worker's index, assigned at its first cull. The pool's threads are fixed. */
-	std::uint32_t WorkerIndex()
-	{
-		thread_local std::uint32_t index = ~0u;
-		if (index == ~0u)
-			index = S().nextWorker.fetch_add(1, std::memory_order_relaxed);
-		return index;
-	}
-
+	/**
+	 * @brief The calling thread's cull arena: the one of its slot in the scheduler's frame arena, where culls run. One thread holds a
+	 * slot at a time, so no two culls write one arena at once.
+	 */
 	CullArena& WorkerOf(FrameSlot& a_slot)
 	{
-		const std::uint32_t index = WorkerIndex();
-		if (index >= a_slot.recording.Workers())
-			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("a CPU-pipeline cull ran on thread {} of a pool of {} (not a preparation worker)", index,
-				a_slot.recording.Workers()));
-		return a_slot.recording.Arena(index);
+		const auto slot = ::RenderGraph::Frame::Executor::CurrentArenaSlot();
+		if (!slot || *slot >= a_slot.recording.Workers())
+			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("a CPU-pipeline cull ran outside the frame arena's {} slots (slot {})", a_slot.recording.Workers(),
+														   slot ? static_cast<std::int64_t>(*slot) : -1));
+		return a_slot.recording.Arena(*slot);
 	}
 
 	/** @brief Render thread. The main resources' RTVs and DSV, made once per resources. Older ones stay alive while frames in flight use them. */
@@ -1124,7 +1119,7 @@ namespace DCLF::Direct::detail
 		{
 			auto slot = std::make_unique<FrameSlot>();
 			slot->index = a_index;
-			slot->recording = SlotRecording(::RenderGraph::Frame::PreparationWorkers() + ::RenderGraph::Frame::FrameCriticalWorkers());  // threads a cull runs on
+			slot->recording = SlotRecording(::RenderGraph::Frame::SharedExecutor().FrameArenaSlots());  // the slots a cull runs in
 			return slot;
 		}
 

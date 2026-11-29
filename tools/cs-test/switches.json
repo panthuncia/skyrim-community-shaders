@@ -1469,6 +1469,16 @@
 			"description": ""
 		},
 		{
+			"name": "CS_SCHED_STATS",
+			"key": "cs.sched_stats",
+			"type": "bool",
+			"default": "0",
+			"choices": [],
+			"kind": "diagnostic",
+			"family": "cs",
+			"description": "1: every 10 s the log gives how long enqueues into the scheduler's arenas from threads outside them took (p50, p99, max), for cpu-scheduling.md's Q-4 (a launcher thread only if p99 passes 0.1 ms)"
+		},
+		{
 			"name": "CS_SHADER_DXC",
 			"key": "cs.shader_dxc",
 			"type": "string",
