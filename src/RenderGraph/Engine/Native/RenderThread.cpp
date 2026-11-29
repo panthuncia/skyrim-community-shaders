@@ -5,7 +5,6 @@
 #include "RenderGraph/Engine/Native/RenderThread.h"
 
 #include "Features/DrawcallLimitFix.h"
-#include "Features/DrawcallLimitFix/Core/Engine/EngineReadWindow.h"
 #include "Features/Upscaling/Streamline.h"
 #include "RenderGraph/Engine/Native/EngineAccess.h"
 #include "RenderGraph/Engine/Native/Native.h"
@@ -297,9 +296,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 			waitForJobTask(0, 2);
 			CountWait(Wait::FrameJobs, std::chrono::steady_clock::now() - start);
 		}
-		// This thread has nothing to do but wait for the sampling from here to the window's close: if no runner has started it yet (the
-		// frame-critical runners busy with other jobs), it runs it now. After the UI job wait the engine's list 3 (animation) is done.
-		DCLF::EngineReadWindow::HelpSampling(DCLF::EngineReadWindow::HelpPoint::UiJobWait);
 		// The interface: recorded alone, without render state. A menu the UI jobs opened that pauses or shows the map draws engine work
 		// in its displays, so the render half calls DrawInterface itself, on the render owner.
 		if (Scaleform::RecordsUiOnly(a_snapshot)) {

@@ -2996,7 +2996,7 @@ namespace DCLF
 		const auto& building = Snapshot::Building();
 		const std::uint64_t snapshotId = StallProbe::On() && building ? building->id : 0;
 		// The job runs once, on whichever comes first: a frame-critical runner, or the kicking thread when it would otherwise wait for it
-		// (RunSampleIfUnstarted, at the game frame's UI job wait and at the window's close).
+		// (RunSampleIfUnstarted, at the window's close).
 		auto pending = std::make_shared<Impl::PendingSample>();
 		pending->job = std::move(job);
 		pending->snapshotId = snapshotId;

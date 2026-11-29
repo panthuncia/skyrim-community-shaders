@@ -67,22 +67,14 @@ namespace DCLF
 		for (auto max = waitedMaxNs.load(std::memory_order_relaxed); ns > max && !waitedMaxNs.compare_exchange_weak(max, ns, std::memory_order_relaxed);) {}
 	}
 
-	bool EngineReadWindow::RunSamplingHere(HelpPoint a_point)
+	bool EngineReadWindow::RunSamplingHere()
 	{
 		const auto start = SteadyNowNs();
 		if (!FrameValues::Get().RunSampleIfUnstarted())
 			return false;
-		const auto p = static_cast<std::size_t>(a_point);
-		helped[p].fetch_add(1, std::memory_order_relaxed);
-		helpedNs[p].fetch_add(SteadyNowNs() - start, std::memory_order_relaxed);
+		ranAtClose.fetch_add(1, std::memory_order_relaxed);
+		ranAtCloseNs.fetch_add(SteadyNowNs() - start, std::memory_order_relaxed);
 		return true;
-	}
-
-	void EngineReadWindow::HelpSampling(HelpPoint a_point)
-	{
-		// Only inside the window: closed, the job's leases would be refused, and its items owed again.
-		if (IsOpen())
-			RunSamplingHere(a_point);
 	}
 
 	void EngineReadWindow::WaitWindowSampling()
@@ -96,7 +88,7 @@ namespace DCLF
 		const bool sampledBefore = values.SampledKicked();
 		// Not started: the frame-critical runners may be busy with other jobs, and this thread would only wait. It runs the job itself (a
 		// runner that takes it later finds it claimed). Started: it waits for the runner. Either way the close is counted as a wait.
-		const bool started = sampledBefore || values.SampleStarted() || !RunSamplingHere(HelpPoint::Close);
+		const bool started = sampledBefore || values.SampleStarted() || !RunSamplingHere();
 		if (!sampledBefore) {
 			if (!values.SampledKicked())
 				values.WaitSampled();
@@ -228,10 +220,8 @@ namespace DCLF
 		c.mainThreadLeases = mainThreadLeases.exchange(0, std::memory_order_relaxed);
 		c.renderSideJobLeases = renderSideJobLeases.exchange(0, std::memory_order_relaxed);
 		c.windowJobLeases = windowJobLeases.exchange(0, std::memory_order_relaxed);
-		for (std::size_t p = 0; p < helped.size(); ++p) {
-			c.helped[p] = helped[p].exchange(0, std::memory_order_relaxed);
-			c.helpedUs[p] = static_cast<double>(helpedNs[p].exchange(0, std::memory_order_relaxed)) / 1000.0;
-		}
+		c.ranAtClose = ranAtClose.exchange(0, std::memory_order_relaxed);
+		c.ranAtCloseUs = static_cast<double>(ranAtCloseNs.exchange(0, std::memory_order_relaxed)) / 1000.0;
 		c.closes = closes.exchange(0, std::memory_order_relaxed);
 		c.closesWaited = closesWaited.exchange(0, std::memory_order_relaxed);
 		c.waitedUs = static_cast<double>(waitedNs.exchange(0, std::memory_order_relaxed)) / 1000.0;
