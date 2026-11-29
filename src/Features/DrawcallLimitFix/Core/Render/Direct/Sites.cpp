@@ -91,14 +91,14 @@ namespace DCLF::Direct::detail
 	}
 
 	/**
-	 * @brief The calling thread's cull arena: the one of its slot in the scheduler's frame arena, where culls run. One thread holds a
-	 * slot at a time, so no two culls write one arena at once.
+	 * @brief The calling thread's cull arena: the one of its slot in the scheduler's frame-job arena, where culls run. One thread holds
+	 * a slot at a time, so no two culls write one arena at once.
 	 */
 	CullArena& WorkerOf(FrameSlot& a_slot)
 	{
 		const auto slot = ::RenderGraph::Frame::Executor::CurrentArenaSlot();
 		if (!slot || *slot >= a_slot.recording.Workers())
-			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("a CPU-pipeline cull ran outside the frame arena's {} slots (slot {})", a_slot.recording.Workers(),
+			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("a CPU-pipeline cull ran outside the frame-job arena's {} slots (slot {})", a_slot.recording.Workers(),
 														   slot ? static_cast<std::int64_t>(*slot) : -1));
 		return a_slot.recording.Arena(*slot);
 	}
@@ -1119,7 +1119,7 @@ namespace DCLF::Direct::detail
 		{
 			auto slot = std::make_unique<FrameSlot>();
 			slot->index = a_index;
-			slot->recording = SlotRecording(::RenderGraph::Frame::SharedExecutor().FrameArenaSlots());  // the slots a cull runs in
+			slot->recording = SlotRecording(::RenderGraph::Frame::SharedExecutor().FrameJobs());  // the frame-job arena's slots, where culls run
 			return slot;
 		}
 

@@ -72,8 +72,10 @@ namespace RenderGraph::Frame
 			desc.hotThreads = HotThreads();
 			desc.namePrefix = "CS";
 			auto* made = new Executor(std::move(desc));
-			logger::info("[Scheduler] oneTBB: {} workers ({} hot threads), {} background jobs at once ({} while no world frame renders), {} blocking threads",
-				made->Workers(), HotThreads(), made->BackgroundLimit(), made->Workers(), made->Workers(Executor::Streaming.domain));
+			logger::info("[Scheduler] oneTBB: {} workers ({} hot threads); at once: {} frame-critical, {} preparation, {} background ({} while no world "
+						 "frame renders) jobs; {} blocking threads",
+				made->Workers(), HotThreads(), made->FrameJobs(), made->Workers(Executor::Preparation.domain), made->BackgroundLimit(), made->Workers(),
+				made->Workers(Executor::Streaming.domain));
 			if (Switches::On("CS_SCHED_STATS"))
 				ReportExternalEnqueues(*made, made->CreateScope("scheduler statistics"));
 			return made;
