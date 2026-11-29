@@ -248,7 +248,8 @@ namespace Testing
 				if (waitStart < 0.0)
 					waitStart = Now();
 				bool known = true;
-				const bool holds = WaitHolds(step.wait, known);
+				// "elapsed" is a pause: it holds once wait_s seconds have passed since the step began waiting.
+				const bool holds = step.wait == "elapsed" ? Now() - waitStart >= step.waitSeconds : WaitHolds(step.wait, known);
 				if (!known) {
 					Finish("failed", fmt::format("step {}: no wait condition '{}'", index, step.wait), 0u);
 					return;

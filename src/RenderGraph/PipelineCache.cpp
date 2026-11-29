@@ -1,6 +1,7 @@
 // The render graph device's on-disk pipeline cache: its file and its saves.
 #include "RenderGraph/PipelineCache.h"
 
+#include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Switches.h"
 #include "Utils/SharedShaderStore.h"
 
@@ -85,9 +86,8 @@ namespace RenderGraph::PipelineCache
 			return;
 		saveAsked.store(false);
 		savedChanges = changes;
-		std::thread([device = a_device, hits = stats.hits, misses = stats.misses] {
-			SetThreadDescription(GetCurrentThread(), L"CS pipeline cache save");
-			SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+		// The driver's serialization and the file write: the blocking lane.
+		const bool posted = Frame::Detach(Frame::Executor::Streaming, "pipeline cache save", [device = a_device, hits = stats.hits, misses = stats.misses] {
 			const auto result = (*device)->SavePipelineCache();
 			rhi::PipelineCacheStats after{};
 			(void)(*device)->GetPipelineCacheStats(after);
@@ -98,7 +98,12 @@ namespace RenderGraph::PipelineCache
 					after.binarySavedBytes >> 10, after.binaryEntries, after.binaryStored, after.binaryPruned, after.binaryHits, after.binaryMisses);
 			saving.store(false);
 			saving.notify_all();
-		}).detach();
+		});
+		if (!posted) {
+			logger::warn("[ORG] the scheduler refused the pipeline cache save");
+			saving.store(false);
+			saving.notify_all();
+		}
 	}
 
 	void RequestSave()

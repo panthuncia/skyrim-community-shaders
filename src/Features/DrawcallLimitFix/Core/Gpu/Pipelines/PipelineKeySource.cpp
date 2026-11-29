@@ -2,6 +2,7 @@
 
 #include "Features/DrawcallLimitFix/Core/Gpu/Pipelines/PipelineKeySource.h"
 
+#include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Backend.h"
 #include "Utils/SharedShaderStore.h"
 
@@ -13,7 +14,6 @@
 #include <format>
 #include <fstream>
 #include <sstream>
-#include <thread>
 
 namespace DCLF
 {
@@ -192,14 +192,15 @@ namespace DCLF
 		// One save at a time. Keys recorded during a save are written by the next one.
 		if (saveQueued.exchange(true))
 			return;
-		std::thread([this] {
-			SetThreadDescription(GetCurrentThread(), L"CS DCLF manifest save");
-			SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
-			// Keys come in bursts after a load, so a save waits a moment to take the rest of the burst.
-			std::this_thread::sleep_for(std::chrono::seconds(2));
+		// Keys come in bursts after a load, so a save waits a moment to take the rest of the burst. It writes a file: the blocking lane.
+		const bool posted = ::RenderGraph::Frame::DetachAfter(std::chrono::seconds(2), ::RenderGraph::Frame::Executor::Streaming, "DCLF manifest save", [this] {
 			saveQueued.store(false);
 			Save();
-		}).detach();
+		});
+		if (!posted) {
+			logger::warn("[DCLF] {}: the scheduler refused the save", label);
+			saveQueued.store(false);
+		}
 	}
 
 	void PipelineManifest::Save()

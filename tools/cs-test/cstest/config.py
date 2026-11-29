@@ -15,7 +15,7 @@ from .paths import CONFIG_DIR
 from .schema import ConfigError
 
 MILESTONES = ["plugin", "data-loaded", "shaders-ready", "main-menu", "load-start", "loading-screen", "held-frame", "world-ready"]
-WAITS = ("settled", "shaders", "reload", "nvperf")
+WAITS = ("settled", "shaders", "reload", "nvperf", "elapsed")
 DEFAULT_TIMEOUTS = {"launch": 60, "compile": 600, "load": 120, "step_wait": 60}
 
 # Tables with fixed fields, and each field's type.
@@ -220,6 +220,8 @@ def check_steps(steps):
         wait = step.get("wait")
         if wait is not None and wait not in WAITS and not (wait.startswith("signal:") and wait[7:].isdigit()):
             raise ConfigError(f"step {i + 1}: wait takes {', '.join(WAITS)} or signal:<n>, not {wait!r}")
+        if wait == "elapsed" and not step.get("wait_s"):
+            raise ConfigError(f"step {i + 1}: wait 'elapsed' is a pause of wait_s seconds; give wait_s")
         awaited = step.get("await")
         if awaited is not None and awaited not in AWAITS:
             raise ConfigError(f"step {i + 1}: await takes {', '.join(AWAITS)}, not {awaited!r}")

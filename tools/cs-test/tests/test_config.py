@@ -150,6 +150,10 @@ def test_step_rules(configs):
         r("base", configs, ['steps=[{at="world-ready", do="shot", wait="forever"}]'])
     contract, _ = r("base", configs, ['steps=[{at="world-ready", do="shot", wait="signal:3", wait_s=10}]'])
     assert contract["steps"][0]["wait"] == "signal:3"
+    with pytest.raises(ConfigError, match="give wait_s"):
+        r("base", configs, ['steps=[{at="world-ready", do="mark", arg="still", wait="elapsed"}]'])
+    contract, _ = r("base", configs, ['steps=[{at="world-ready", do="mark", arg="still", wait="elapsed", wait_s=20}]'])
+    assert contract["steps"][0]["wait"] == "elapsed" and contract["steps"][0]["wait_s"] == 20
 
 
 def test_contract_shape(configs):

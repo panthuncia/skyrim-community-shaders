@@ -1,6 +1,6 @@
 #pragma once
 
-#include <BS_thread_pool.hpp>
+#include <ORGModuleServices/Async/GraphScheduler.h>
 #include <atomic>
 #include <deque>
 #include <efsw/efsw.hpp>
@@ -262,24 +262,25 @@ namespace SIE
 			completionTime.store(0, std::memory_order_relaxed);
 		}
 
-		/** @brief Blocks until a dispatch slot and some work (a queued permutation-matrix
-		 *  task, or -- only once the matrix is empty -- a queued aux closure) are both
-		 *  available, or the stop token is signalled. The matrix always wins admission
-		 *  over aux when both are ready, preserving LPT priority ordering. */
-		std::optional<std::variant<ShaderCompilationTask, std::function<void()>>> TryTakeNext(std::stop_token stoken);
+		/** @brief A compile job's work, taken when the job starts: a queued permutation-matrix task, or -- only once the matrix is
+		 *  empty -- a queued aux closure. None when nothing is queued. The matrix always wins over aux, preserving LPT priority
+		 *  ordering. Under compilationMutex. */
+		std::optional<std::variant<ShaderCompilationTask, std::function<void()>>> TakeNextLocked();
+		/** @brief Under compilationMutex: how much is queued for compile jobs to take. */
+		size_t QueuedWorkLocked() const { return directTasks.size() + availableTasks.size() + demandedTasks.size() + pendingAuxTasks.size(); }
+		/** @brief Queues a job the compile jobs take before the matrix (ShaderCache::RunCompileJob). */
+		void EnqueueDirect(std::function<void()> work);
 		/** @brief Enqueues a task for compilation. */
 		void Add(const ShaderCompilationTask& task);
 		/** @brief Marks a task as finished and records its timing metrics. */
 		void Complete(const ShaderCompilationTask& task);
-		/** @brief Frees a dispatch slot and wakes TryTakeNext(). Call even on a stale-generation
-		 *  task -- it still held a real slot, and nothing else wakes a waiter blocked on it. */
-		void ReleaseDispatchSlot();
+		/** @brief A compile job ended, or was dropped before it started (a_started false): frees its slot and dispatches what the
+		 *  slot lets run. */
+		void ReleaseDispatchSlot(bool a_started);
 		/** @brief Queues a compile closure that isn't a ShaderCompilationTask (currently:
 		 *  standalone compute-shader compiles from PostProcessFeature::CompileComputeShadersAsync)
-		 *  to share the same dispatchedTasksInFlight budget as the main permutation matrix,
-		 *  instead of being submitted to compilationPool independently of it. Wakes TryTakeNext(). */
+		 *  to share the same dispatchedTasksInFlight budget as the main permutation matrix. Dispatches a job for it. */
 		void EnqueueAux(std::function<void()> work);
-		void NotifyPoolProgress() { conditionVariable.notify_one(); }
 		/** @brief Resets all task queues and counters for a fresh compilation pass. */
 		void Clear();
 		/** @brief Formats a millisecond duration into a human-readable time string. */
@@ -291,7 +292,8 @@ namespace SIE
 		std::atomic<uint64_t> completedTasks = 0;
 		std::atomic<uint64_t> totalTasks = 0;
 		std::atomic<uint64_t> failedTasks = 0;
-		std::atomic<uint32_t> dispatchedTasksInFlight = 0;  // Admission budget enforced by TryTakeNext()
+		std::atomic<uint32_t> dispatchedTasksInFlight = 0;  // compile jobs queued or running: at most the background arena's width
+		uint32_t jobsNotStarted = 0;                        // of those, the ones queued; under compilationMutex
 		std::atomic<uint64_t> cacheHitTasks = 0;            // number of compiles of a previously seen shader combo
 		std::atomic<uint64_t> diskHitTasks = 0;             // tasks resolved from disk cache rather than compiled
 		std::atomic<uint64_t> diskHitPriorityWeight = 0;    // cumulative priority weight of disk-hit tasks
@@ -349,8 +351,8 @@ namespace SIE
 		std::set<ShaderCompilationTask, TaskPriorityLess> demandedTasks;
 		std::set<ShaderCompilationTask, TaskPriorityLess> tasksInProgress;
 		std::set<ShaderCompilationTask, TaskPriorityLess> processedTasks;  // completed or failed
-		std::deque<std::function<void()>> pendingAuxTasks;                 // see EnqueueAux/TryTakeNext
-		std::condition_variable_any conditionVariable;
+		std::deque<std::function<void()>> pendingAuxTasks;                 // see EnqueueAux/TakeNextLocked
+		std::deque<std::function<void()>> directTasks;                     // see EnqueueDirect
 	};
 
 	struct ShaderCacheResult
@@ -413,7 +415,11 @@ namespace SIE
 
 		/** @brief Returns true if any shader compilation tasks are in progress. */
 		bool IsCompiling();
-		void NotifyPoolProgress() { compilationSet.NotifyPoolProgress(); }
+		/**
+		 * @brief Queues a compile job outside the permutation matrix (Drawcall Limit Fix's stage precompiles). Compile jobs take it
+		 * before the matrix's tasks, within the same width. It counts toward IsCompiling until it returns. Any thread.
+		 */
+		void RunCompileJob(std::function<void()> a_job);
 		/** Gets whether the shader cache is enabled. */
 		bool IsEnabled() const;
 		/** Sets whether the shader cache is enabled. */
@@ -656,26 +662,16 @@ namespace SIE
 
 		ShaderFileDependencyTracker* GetDependencyTracker() { return dependencyTracker.get(); }
 
-		static constexpr int32_t kLowCoreCompilationThreadThreshold = 8;
-		static constexpr int32_t kLowCoreReservedCompilationThreads = 1;
-		static constexpr int32_t kDefaultReservedCompilationThreads = 2;
-
-		static int32_t GetDefaultCompilationThreadCount()
-		{
-			const auto threadCount = static_cast<int32_t>(std::thread::hardware_concurrency());
-			const auto reservedThreads = threadCount <= kLowCoreCompilationThreadThreshold ? kLowCoreReservedCompilationThreads : kDefaultReservedCompilationThreads;
-			return std::max(threadCount - reservedThreads, 1);
-		}
-
-		// Reserve fewer threads on low-core systems to avoid overly slow startup compilation.
-		// Management and file watcher run on dedicated jthreads, not pool slots.
-		// Background (in-game): half of P-cores only, to avoid starving the render thread.
-		int32_t compilationThreadCount = GetDefaultCompilationThreadCount();
-		int32_t backgroundCompilationThreadCount = std::max(static_cast<int32_t>(Util::GetPerformanceCoreCount()) / 2, 1);
-		BS::thread_pool<> compilationPool{ static_cast<std::size_t>(compilationThreadCount), [](std::size_t a_index) {
-											  SetThreadDescription(GetCurrentThread(), std::format(L"CS shader compile {}", a_index).c_str());
-										  } };
-		std::jthread managementJthread;  // dedicated thread for ManageCompilationSet (not in pool)
+		/**
+		 * @brief Starts compile jobs for what is queued, while fewer run than the scheduler's background arena allows: every worker
+		 * while no world frame renders, a quarter of them in the world (cpu-scheduling.md, Q-2). Each job takes the best queued task
+		 * when it starts. Any thread, without compilationMutex.
+		 */
+		void DispatchCompilations();
+		/** @brief Compile jobs queued or running. */
+		uint32_t GetCompilationJobs() const { return compilationSet.dispatchedTasksInFlight.load(std::memory_order_relaxed); }
+		/** @brief How many compile jobs may run at once now: the background arena's width, less the normal arena's. */
+		static uint32_t GetCompilationJobLimit();
 		/** @brief Switches compilation mode, dropping unstarted precompiles when entering background mode, and wakes the dispatcher. */
 		void SetBackgroundCompilation(bool value);
 		std::atomic_bool backgroundCompilation{ false };
@@ -909,8 +905,6 @@ namespace SIE
 		void ResetFrameShaderTracking();
 		std::vector<ActiveShaderInfo> GetActiveShaders() const;
 
-		HANDLE managementThread = nullptr;
-
 	private:
 		struct hlslRecord
 		{
@@ -925,8 +919,7 @@ namespace SIE
 			}
 		};
 		ShaderCache();
-		void ManageCompilationSet(std::stop_token stoken);
-		void ProcessCompilationSet(std::stop_token stoken, SIE::ShaderCompilationTask task);
+		void ProcessCompilationSet(const org::async::TaskContext& a_context, SIE::ShaderCompilationTask task);
 
 		~ShaderCache();
 
@@ -952,6 +945,10 @@ namespace SIE
 		std::mutex pixelShadersMutex;
 		std::mutex computeShadersMutex;
 		CompilationSet compilationSet;
+		// The compile jobs' scope, made at the first dispatch. StopCompilation and Reload cancel it; Reload makes a new one. Under
+		// compilationSet.compilationMutex, with compilationStopped.
+		org::async::Scope compileScope;
+		bool compilationStopped = false;
 		ankerl::unordered_dense::map<std::string, ShaderCacheResult> shaderMap{};
 		std::mutex mapMutex;                                                                      // guard for shaderMap
 		std::condition_variable mapCV;                                                            // signalled when a Pending entry transitions to Completed/Failed

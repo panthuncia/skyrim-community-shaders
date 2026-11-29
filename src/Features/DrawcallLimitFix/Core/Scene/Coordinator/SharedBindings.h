@@ -1,7 +1,7 @@
 #pragma once
 
 // The coordinator's shared texture bindings: projected textures, technique shadow masks and shadow textures.
-// Scene lane only, except projectedPosted, which the render thread posts, and the replies queue, which the import thread fills.
+// Scene lane only, except projectedPosted, which the render thread posts, and the replies queue, which the import lane fills.
 
 #include <array>
 #include <atomic>
@@ -61,7 +61,7 @@ namespace DCLF
 		};
 		struct Stats
 		{
-			std::array<std::uint64_t, kKinds> requested{};  // views asked of the import thread, by the first kind that asked
+			std::array<std::uint64_t, kKinds> requested{};  // views asked of the import lane, by the first kind that asked
 			std::array<std::uint64_t, kKinds> answered{};   // their answers drained, by every kind that waited on the view
 			std::array<std::uint64_t, kKinds> rejected{};
 			std::array<std::uint64_t, kKinds> cached{};     // views served from an answer kept (this one's or the material bindings')
