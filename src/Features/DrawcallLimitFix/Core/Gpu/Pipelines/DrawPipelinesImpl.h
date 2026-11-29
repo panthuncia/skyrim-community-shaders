@@ -423,14 +423,19 @@ namespace DCLF
 				std::vector<std::pair<const char*, std::uint64_t>> left, right;
 				StateFields(a_left.variants[v], [&](const char* a_name, std::uint64_t a_value) { left.emplace_back(a_name, a_value); });
 				StateFields(a_right.variants[v], [&](const char* a_name, std::uint64_t a_value) { right.emplace_back(a_name, a_value); });
-				if (left == right)
+				// Names by their text. They are string literals, and each StateFields instantiation may hold its own copy of them
+				// (a build without string pooling, /Od), so comparing their pointers made every pipeline a state class of its own.
+				const auto sameValue = [](const auto& a_a, const auto& a_b) {
+					return std::string_view(a_a.first) == std::string_view(a_b.first) && a_a.second == a_b.second;
+				};
+				if (std::ranges::equal(left, right, sameValue))
 					continue;
 				same = false;
 				if (!a_fields)
 					break;
 				const std::size_t common = std::min(left.size(), right.size());
 				for (std::size_t f = 0; f < common; ++f)
-					if (left[f] != right[f])
+					if (!sameValue(left[f], right[f]))
 						a_fields->Field(fmt::format("{}: {}", v == kDepthVariant ? "depth" : "colour", left[f].first).c_str(), left[f].second, right[f].second);
 				if (left.size() != right.size())
 					a_fields->Field(v == kDepthVariant ? "depth: fields" : "colour: fields", left.size(), right.size());
