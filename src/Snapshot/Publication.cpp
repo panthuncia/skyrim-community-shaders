@@ -89,6 +89,7 @@ namespace Snapshot
 			std::shared_ptr<const FrameSnapshot> dropped;   // a routed update the cadence test mode dropped, not published
 			std::uint64_t nextId = 1;
 			RE::FormID previousCell = 0;  // the player's cell at the previous update, by form id (an address can be reused)
+			RE::FormID previousWorld = 0;  // its worldspace, 0 for an interior
 			RE::NiPoint3 previousPlayer{};
 			bool havePlayer = false;
 			std::uint64_t updates = 0;  // game updates seen by the cadence mode
@@ -287,6 +288,8 @@ namespace Snapshot
 			const bool has3D = player && player->Get3D2();
 			const auto* cell = player ? player->GetParentCell() : nullptr;
 			const RE::FormID cellId = cell ? cell->GetFormID() : 0;
+			const auto* world = cell && !cell->IsInteriorCell() ? cell->GetRuntimeData().worldSpace : nullptr;
+			const RE::FormID worldId = world ? world->GetFormID() : 0;
 			a_snapshot.interior = cell && cell->IsInteriorCell();
 			a_snapshot.worldLoaded = has3D && cell;
 			// Taken before the water update (WaterEffects::Capture), as RenderPlayerView takes it before SetupSunAndSky: in first
@@ -324,11 +327,15 @@ namespace Snapshot
 			if (player && has3D) {
 				const auto position = player->GetPosition();
 				const bool moved = a_game.havePlayer && DistanceSquared(position, a_game.previousPlayer) > kTeleportDistance * kTeleportDistance;
-				const bool cellChanged = a_game.havePlayer && cellId != a_game.previousCell;
+				// Walking into the next exterior cell of the same worldspace is not a teleport: it would reset every history at
+				// each border. A jump inside the worldspace still shows as distance.
+				const bool sameWorld = worldId != 0 && worldId == a_game.previousWorld;
+				const bool cellChanged = a_game.havePlayer && cellId != a_game.previousCell && !sameWorld;
 				if (!loadEnded && !events.Has(Event::LoadStarted) && (moved || cellChanged))
 					events.Add(Event::Teleport);
 				a_game.previousPlayer = position;
 				a_game.previousCell = cellId;
+				a_game.previousWorld = worldId;
 				a_game.havePlayer = true;
 			}
 		}

@@ -61,7 +61,7 @@ namespace Snapshot
 		CameraCut = 1u << 0,        // the main camera jumped (position or direction): histories reset
 		LoadStarted = 1u << 1,      // a loading screen began
 		FirstAfterLoad = 1u << 2,   // the first snapshot captured after a loading screen ended
-		Teleport = 1u << 3,         // the player moved further than a step, or changed cell, without a loading screen
+		Teleport = 1u << 3,         // the player jumped further than a step, or entered another interior or worldspace, without a loading screen
 	};
 
 	constexpr Event operator|(Event a, Event b) { return static_cast<Event>(static_cast<std::uint32_t>(a) | static_cast<std::uint32_t>(b)); }
