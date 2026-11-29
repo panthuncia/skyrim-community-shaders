@@ -1135,6 +1135,9 @@ void BuildInput(uint draw, DrawInputWords a_words)
 	if (FocusRoot == 0 && (input.w & kObjectFocusOnly) == kObjectFocusOnly)
 		return;
 	const uint objectIndex = a_words.words[2].x;
+	// A row its ticket hides (LightingConstants.h's kHiddenBoundRadius): every view leaves it out.
+	if (ObjectRow(objectIndex, kObjectBoundRow).w < 0.0)
+		return;
 	// A shadow view's key and rows words are its family's key and the shadow row.
 	const uint keyWord = KeyWord();
 	const uint drawKey = keyWord != 0 ? a_words.words[1][keyWord] : input.x;

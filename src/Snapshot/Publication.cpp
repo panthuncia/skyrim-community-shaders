@@ -290,10 +290,12 @@ namespace Snapshot
 			const RE::FormID cellId = cell ? cell->GetFormID() : 0;
 			a_snapshot.interior = cell && cell->IsInteriorCell();
 			a_snapshot.worldLoaded = has3D && cell;
-			// Taken before the water update (WaterEffects::Capture), as RenderPlayerView takes it before SetupSunAndSky: in first
-			// person the reflection cube's update hides the root and leaves it to the first-person block to show again.
+			// Both roots' bits are taken before the water update (WaterEffects::Capture), as RenderPlayerView takes them before
+			// SetupSunAndSky: the reflection cube's update hides the player's current root and leaves the frame to show it again.
 			const auto* firstPersonRoot = player ? player->Get3D1(true) : nullptr;
 			a_snapshot.firstPersonShown = firstPersonRoot && !firstPersonRoot->GetFlags().any(RE::NiAVObject::Flag::kHidden);
+			const auto* thirdPersonRoot = player ? player->Get3D1(false) : nullptr;
+			a_snapshot.thirdPersonShown = thirdPersonRoot && !thirdPersonRoot->GetFlags().any(RE::NiAVObject::Flag::kHidden);
 			a_snapshot.kind = MainThreadKind(menus, has3D);
 			a_snapshot.loadEpoch = g_loadEpoch.load(std::memory_order_acquire);
 			a_snapshot.engine = CaptureEngineValues();

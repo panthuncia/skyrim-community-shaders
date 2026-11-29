@@ -972,6 +972,8 @@ namespace DCLF::Scene
 			return Ineligible::UnsupportedParent;
 
 		const bool actors = Extensions::ParentAdmits(Api::EngineParent::Actor, Api::ParentLeaves::AllLeaves);
+		// The player's third-person root's bit is the ticket's (its rows hide the members, kHiddenBoundRadius), so its members stay.
+		const void* thirdPersonRoot = FrameGlobals::Current().thirdPersonRoot;
 		const void* child = nullptr;
 		const void* key = a_tracked.geometry.get();
 		std::uint32_t depth = 0;
@@ -980,7 +982,7 @@ namespace DCLF::Scene
 			// switch). The chain stops before it.
 			if (ViewRootOf(key) != Api::EngineView::Count)
 				break;
-			if (HiddenForWalk(key, *record)) {
+			if (key != thirdPersonRoot && HiddenForWalk(key, *record)) {
 				// Diagnostic only. Pointers are never dereferenced.
 				if (Diagnostics::Armed<Diagnostics::RootViewHidden>() && FirstViewRoot()) {
 					const auto& globals = FrameGlobals::Current();

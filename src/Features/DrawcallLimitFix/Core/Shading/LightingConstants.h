@@ -308,6 +308,9 @@ namespace DCLF
 		float forwardSort[4];
 	};
 	static_assert(sizeof(BindlessPlacement) == 160);
+	// A placement's bound radius while its ticket hides it (the player's third-person body after a pov switch to first person). Every
+	// view's cull drops the row: BuildDrawsCS's BuildInput and the CPU pipeline's lane test.
+	inline constexpr float kHiddenBoundRadius = -1.0f;
 	// Must match the shaders' float4 row indices.
 	static_assert(offsetof(BindlessPlacement, bound) == 6 * 16 && offsetof(BindlessPlacement, sunEntry) == 7 * 16 && offsetof(BindlessPlacement, lodFadeNode) == 8 * 16 &&
 				  offsetof(BindlessPlacement, forwardSort) == 9 * 16);

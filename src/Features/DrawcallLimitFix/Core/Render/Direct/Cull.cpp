@@ -768,6 +768,9 @@ namespace DCLF::Direct
 			// A focus-only caster, such as a hidden actor part, is drawn by focus views alone.
 			if (a_view.focusRoot == 0 && (lane.flags & kLaneFocusOnly))
 				return;
+			// A row its ticket hides (kHiddenBoundRadius): no view draws it.
+			if (lane.bound[3] < 0.0f)
+				return;
 			const bool keep = mainCamera ? MainCameraKept(a_view, a_frame, lane, pass[i] != 0, portalBatch ? &portalRejected[i] : nullptr) :
 			                               ViewKept(a_view, a_frame, lane, pass[i] != 0, parabolicDecided);
 			if (!keep)

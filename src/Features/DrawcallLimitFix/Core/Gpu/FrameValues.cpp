@@ -272,6 +272,15 @@ namespace DCLF
 				a_points.pop_front();
 		}
 
+		/** @brief Whether a_node is on a_object's parent chain. Call under an engine-read lease. a_node is never dereferenced. */
+		bool Under(const RE::NiAVObject& a_object, const void* a_node)
+		{
+			for (const RE::NiAVObject* at = &a_object; at; at = at->parent)
+				if (at == a_node)
+					return true;
+			return false;
+		}
+
 		/** @brief SampleRow for a_item, and its layer's row. False when the row's PreviousWorld is a billboard's base, not a transform. */
 		bool SampleItem(const Plan::Item& a_item, BindlessPlacement& a_row, BindlessPlacement& a_layer)
 		{
@@ -634,6 +643,8 @@ namespace DCLF
 		std::vector<RE::NiPointer<RE::NiAVObject>> owedNodes;
 		std::vector<std::uint8_t> moverDue, rootDue;
 		std::vector<std::uint32_t> dueMovers, dueRoots;
+		// The third-person root the last sampling job hid (FrameGlobals::thirdPersonHidden), null for none. A change resamples its movers.
+		const void* hiddenRoot = nullptr;
 		std::vector<const void*> watchedList;
 		ankerl::unordered_dense::set<const void*> watchedPartitions;
 		std::atomic<std::uint64_t> done{ 0 };
@@ -754,6 +765,7 @@ namespace DCLF
 			std::vector<PaletteRow>& paletteOut;
 			std::vector<std::uint8_t>& rowPrevious;  // Impl::rowPrevious
 			bool native = false;  // the drawn rows take previous values from what was drawn
+			const void* hiddenRoot = nullptr;  // the ticket hides the rows under this node (kHiddenBoundRadius)
 		};
 		/**
 		 * @brief Writes a skin's palette block if it changes: a_current and a_previous. Lists the block in a_blocks, natively with a
@@ -1345,6 +1357,12 @@ namespace DCLF
 		}
 		for (const void* key : drainedKeys)
 			markKey(key);
+		// The ticket shows or hides the player's third-person body: every row under it changes, moved or not.
+		static const FrameGlobals kNoGlobals;
+		const auto& globals = a_job.globals ? *a_job.globals : kNoGlobals;
+		const void* hidden = globals.thirdPersonHidden ? globals.thirdPersonRoot : nullptr;
+		if (hidden != std::exchange(hiddenRoot, hidden))
+			markKey(globals.thirdPersonOwner);
 		for (const void* key : lastKeys)
 			markKey(key);
 		for (const void* key : owedKeys)
@@ -1470,7 +1488,7 @@ namespace DCLF
 		TracyCZoneEnd(sList);
 		TracyCZoneN(sRoots0, "CS.DCLF.FV.S.MarkRootsAndRootView", true);
 		MarkSampledRoots();
-		const SampleOut sampleOut{ out, paletteOut, rowPrevious, Snapshot::FrameCamera::Owned() };
+		const SampleOut sampleOut{ out, paletteOut, rowPrevious, Snapshot::FrameCamera::Owned(), hiddenRoot };
 		std::uint64_t rootViewMarked = 0, rootViewPaletteMarked = 0;
 		ApplyRootViewSamples(a_job, sampleOut, rootViewMarked, rootViewPaletteMarked);
 		auto& changed = sampleChanged;
@@ -1849,8 +1867,11 @@ namespace DCLF
 		bool previousTransform = false;
 		if (firstPerson)
 			row = out[item.slot];
-		else
+		else {
 			previousTransform = SampleItem(item, row, layer);
+			if (a_out.hiddenRoot && Under(*item.geometry, a_out.hiddenRoot))
+				row.bound[3] = layer.bound[3] = kHiddenBoundRadius;
+		}
 		// Native: the drawn rows take the previous transform the last render drew for the object, not the engine's previous update, so a
 		// repeated snapshot draws without motion and a render after skipped updates moves from what was really drawn. LOD keeps its current
 		// transform. The sampled row keeps the engine's, so settling works as in guest.
