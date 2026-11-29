@@ -1810,3 +1810,19 @@ pushes until the user is back.
      uncapped at 4 CPUs the serving thread went from 28-45% to 0-1.2%. Over-subscription (I-1) and the main thread's waits are
      unchanged, as expected before phases 2-3. Director: the agent's decisions are confirmed as listed in the notes; a new thread
      needs a name and a roles row (handoff section 4).
+
+## 2026-11-29: CPU scheduling phase 5, polling threads retired (sched-p5, sched-p5b; director accepted)
+
+285. **Phase 5 of the CPU scheduling roadmap** ([sched-p5.md](sched-p5.md)). ORG's uploader waits on its timeline instead of a 1 ms
+     poll; one process-wide below-normal `ORG deleter` (`org::runtime::Deleter`) replaces the resource cleanup queue and the runtime
+     deleter; guest's copy kind aliases graphics, so its copy submitter thread is gone (`WaitForPoints` deleted); DXVK's
+     `numCompilerThreads` is `clamp((P-2)/4, 1, 8)`. Census, uncapped, 16 CPUs: the uploader wakes more (about 1,150 against 820
+     switches a second) because it now wakes on every submission and completion, at 0.065 cores; the deleter is one thread at
+     0.003-0.008 cores. Guest perf-taa 146.9 against 147.0 fps. Warm loads take the same 34.6 s with 3 or 16 DXVK compiler threads;
+     the cold case is not measured (the shared driver cache would go cold for everyone), and phase 2's background arena widening
+     to W during loads covers it. **Q-7 closed, not CS:** the busy NVIDIA thread is the driver's own shader compiler (`nvgpucomp64`)
+     in bursts after world-ready, 16-26 CPU-seconds per run whatever the update rate; it looked rate-bound because the uncapped
+     "still" segment is short and falls inside the first burst. The driver's DXCache (4.1 GB) has written nothing since 01:46 and
+     may be full (unconfirmed; it needs a driver setting, left to the user). Director: the `dir` stage is an accepted census
+     baseline. Follow-ups go to phase 4: the uploader waits on the GPU only when it needs a page or `WaitIdle` waits, the deleter
+     takes one post per frame, and sched-census's "still" mark starts a fixed time after world-ready.

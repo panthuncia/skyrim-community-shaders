@@ -503,4 +503,6 @@ wave 3 is phases 3 and 4 in parallel; then phase 6 by evidence and phase 7.
 
 - **Phases 0 and 1: done** (2026-11-29, decision 284, [sched-p01.md](sched-p01.md)). The census is a cs-test run option; every
   thread is named; render, submission and serving threads are above normal.
-- Phase 5: in progress (sched-p5). Phase 2: in progress (sched-p2).
+- **Phase 5: done** (2026-11-29, decision 285, [sched-p5.md](sched-p5.md)). Follow-ups (uploader and deleter wakes, the census's
+  "still" mark) go to phase 4.
+- Phase 2: in progress (sched-p2).
