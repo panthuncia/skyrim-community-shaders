@@ -134,6 +134,23 @@ def fgtest_rates(path):
     return {"fgtest_seconds": len(rows), "rendered_fps_median": fps[len(fps) // 2], "fsrfg_presents_median": presents[len(presents) // 2]}
 
 
+SCHEDULER_CPUS = re.compile(r"\[Scheduler\] oneTBB: (\d+) CPUs")
+
+
+def scheduler_cpus(path):
+    """The CPUs CS's scheduler sized itself for (its "[Scheduler] oneTBB: N CPUs" line), or None: no such line (an older
+    build, or no log)."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                found = SCHEDULER_CPUS.search(line)
+                if found:
+                    return int(found.group(1))
+    except OSError:
+        pass
+    return None
+
+
 def log_contains(path, needles):
     """Which of the substrings appear in the log."""
     found = set()

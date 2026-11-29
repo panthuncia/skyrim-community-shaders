@@ -41,6 +41,9 @@ if IS_WINDOWS:
     _kernel32.GetCurrentProcess.restype = wintypes.HANDLE
     _kernel32.SetPriorityClass.argtypes = (wintypes.HANDLE, wintypes.DWORD)
     _kernel32.SetProcessAffinityMask.argtypes = (wintypes.HANDLE, ctypes.c_size_t)
+    _kernel32.GetProcessAffinityMask.argtypes = (wintypes.HANDLE, ctypes.POINTER(ctypes.c_size_t), ctypes.POINTER(ctypes.c_size_t))
+    _ntdll = ctypes.WinDLL("ntdll")
+    _ntdll.NtResumeProcess.argtypes = (wintypes.HANDLE,)
 
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 PROCESS_SET_INFORMATION = 0x0200
@@ -113,15 +116,36 @@ def raise_priority(pid):
         _kernel32.CloseHandle(handle)
 
 
-def limit_cpus(pid, count):
-    """Lets a process run on its first count logical CPUs only. Returns whether it worked."""
-    if not IS_WINDOWS or not pid or count <= 0:
-        return False
-    handle = _kernel32.OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+CREATE_SUSPENDED = 0x00000004
+
+
+def start_on_cpus(args, count, **popen):
+    """Starts a process on its first count logical CPUs (0: every CPU), from its first instruction: it is created suspended,
+    limited, then resumed. Its children inherit the limit. Returns the Popen, or raises OSError when the limit cannot be set."""
+    if not IS_WINDOWS or count <= 0:
+        return subprocess.Popen(args, **popen)
+    process = subprocess.Popen(args, creationflags=popen.pop("creationflags", 0) | CREATE_SUSPENDED, **popen)
+    handle = int(process._handle)
+    if not _kernel32.SetProcessAffinityMask(handle, (1 << count) - 1):
+        error = ctypes.get_last_error()
+        process.kill()
+        raise OSError(f"could not limit {args[0]} to {count} CPUs (error {error})")
+    _ntdll.NtResumeProcess(handle)
+    return process
+
+
+def cpus_of(pid):
+    """How many logical CPUs a process may run on (its affinity mask), or 0 when it cannot be read."""
+    if not IS_WINDOWS or not pid:
+        return 0
+    handle = _kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
     if not handle:
-        return False
+        return 0
     try:
-        return bool(_kernel32.SetProcessAffinityMask(handle, (1 << count) - 1))
+        mask, system = ctypes.c_size_t(), ctypes.c_size_t()
+        if not _kernel32.GetProcessAffinityMask(handle, ctypes.byref(mask), ctypes.byref(system)):
+            return 0
+        return bin(mask.value).count("1")
     finally:
         _kernel32.CloseHandle(handle)
 

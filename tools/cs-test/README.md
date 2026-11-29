@@ -200,8 +200,11 @@ thread and the unknown threads. The report as text is `census-report.txt`.
 `unknown_threads = true` (I-3), `min_segment_s` (shorter segments are reported, not checked; default 5). When only I-1 or I-2
 limits broke and other processes saturated the CPUs, the outcome is `inconclusive`, not `failed`.
 
-`run.affinity = N` limits the game to its first N logical CPUs from the watch's first poll (a low-core simulation: the
-game's pools keep the sizes they took from the whole machine). It works without the census too.
+`run.affinity = N` limits the game to its first N logical CPUs from its start (a low-core simulation): the loader starts
+suspended, limited and then resumed, and the game inherits the limit, so CS's scheduler, which sizes itself at Main's init,
+sees N CPUs. Every passed run also checks the CPU count in the log's `[Scheduler] oneTBB: N CPUs` line against the affinity
+(or the machine's CPUs): a scheduler sized for other CPUs fails the run. Other pools that read the machine's CPU count
+(`hardware_concurrency`) still see every CPU. It works without the census too.
 
 A new CS, ORG or OMS thread needs a name (`SetThreadDescription`, or `org::NameCurrentThread`) and a row in
 `data/thread-roles.json`.

@@ -38,9 +38,11 @@ class FakeGame:
         self.report = None  # the status file's exit report, when set
         self.seen_settings = None
         self.stopped = []
+        self.log_extra = ""  # more lines for the game's log
 
-    def launch(self, slot, log=print):
+    def launch(self, slot, log=print, affinity=0):
         self.slot = slot
+        self.affinity = affinity
         contract = json.loads((slot.skse / TEST_FILE).read_text())
         self.seen_test_file = contract
         self.seen_plugins = (slot.local / "plugins.txt").read_text()
@@ -59,7 +61,7 @@ class FakeGame:
             status["report"] = self.report
         if not self.die:
             (slot.skse / STATUS_FILE).write_text(json.dumps(status))
-        (slot.skse / "CommunityShaders.log").write_text("[15:22:16.927] [1] [I] CommunityShaders v1-9-0-0\n")
+        (slot.skse / "CommunityShaders.log").write_text("[15:22:16.927] [1] [I] CommunityShaders v1-9-0-0\n" + self.log_extra)
         for shot in self.shots:
             (self.paths.runs / contract["run_id"] / "shots" / f"{shot}.png").write_bytes(b"png")
         if self.live:
@@ -358,11 +360,21 @@ def test_run_with_the_census(fake, game, monkeypatch):
     report = {"segments": {}, "i3": {"min_cores": 0.01, "unknown": [{"label": "CS thread: Foo", "cores": 0.1}], "unidentified": []}}
     monkeypatch.setattr(sched, "Recorder", FakeRecorder)
     monkeypatch.setattr(sched, "report", lambda run_dir: (report, ""))
-    limited = []
-    monkeypatch.setattr(runner.procs, "limit_cpus", lambda pid, n: limited.append((pid, n)) or True)
     result = runner.run(fake, "guest+quick", ["run.census=true", "run.affinity=4", "expect.sched={unknown_threads=true}"], stage="p35",
                         log=lambda *_: None)
-    assert started == [111] and limited == [(111, 4)]
+    # The affinity is set at launch, so the game's scheduler sizes itself from it.
+    assert started == [111] and game.affinity == 4
     assert result["outcome"] == "failed" and "I-3" in result["reason"]
     assert result["sched"]["i3"]["unknown"][0]["label"] == "CS thread: Foo"
     assert "sched: " in result["summary"]
+
+
+def test_scheduler_sized_for_the_run_cpus(fake, game):
+    # The scheduler's line names the CPUs it sized itself for: the run's affinity, else the machine's.
+    game.log_extra = "[15:22:17.000] [1] [I] [Scheduler] oneTBB: 16 CPUs, 8 workers (2 hot threads); at once: ...\n"
+    result = runner.run(fake, "guest+quick", ["run.affinity=4"], stage="p35", log=lambda *_: None)
+    assert result["outcome"] == "failed" and "sized itself for 16 CPUs, the run had 4" in result["reason"]
+    assert game.affinity == 4
+    game.log_extra = "[15:22:17.000] [1] [I] [Scheduler] oneTBB: 4 CPUs, 2 workers (2 hot threads); at once: ...\n"
+    result = runner.run(fake, "guest+quick", ["run.affinity=4"], stage="p35", log=lambda *_: None)
+    assert result["outcome"] == "passed", result["reason"]

@@ -147,9 +147,10 @@ def _watch_loop(slot, contract, harness, log, clock, sleep, watcher, status_path
             raised.add(pid)
             if procs.raise_priority(pid):
                 log(f"  game {pid}: above-normal priority")
-            # run.affinity: a low-core simulation. The game's pools keep the sizes they took from the whole machine.
-            if harness.get("affinity") and procs.limit_cpus(pid, harness["affinity"]):
-                log(f"  game {pid}: limited to its first {harness['affinity']} CPUs")
+            # run.affinity: a low-core simulation. The loader started on those CPUs and the game inherited them, so the game sized
+            # its pools from them (the scheduler at Main's init, before any poll here could set them).
+            if harness.get("affinity"):
+                log(f"  game {pid}: on {procs.cpus_of(pid)} CPUs (run.affinity {harness['affinity']})")
         if gate:
             gate.check(games, watcher.game_seen)
         _start_presentmon(contract, harness, games, log)
@@ -175,12 +176,16 @@ def _watch_loop(slot, contract, harness, log, clock, sleep, watcher, status_path
             return final, status
 
 
-def check_expectations(contract, run_dir, status, final, refs=None, bursts=None, sched=None):
-    """The harness's own checks, after a passed run: shots on disk, forbidden log lines, the milestone reached, the graph
-    frames, the reference shots (refs, from shotref.check_run), the bursts (from flicker.check_run) and the census's limits
-    (sched, from sched.evaluate: inconclusive when only CPU-load limits broke while other processes saturated the CPUs)."""
+def check_expectations(contract, run_dir, status, final, refs=None, bursts=None, sched=None, cpus=0):
+    """The harness's own checks, after a passed run: the CPUs CS's scheduler sized itself for (cpus: the run's affinity, else
+    the machine's), shots on disk, forbidden log lines, the milestone reached, the graph frames, the reference shots (refs,
+    from shotref.check_run), the bursts (from flicker.check_run) and the census's limits (sched, from sched.evaluate:
+    inconclusive when only CPU-load limits broke while other processes saturated the CPUs)."""
     if final.outcome != "passed":
         return final
+    sized = collect.scheduler_cpus(Path(run_dir) / LOG_FILE)
+    if cpus and sized is not None and sized != cpus:
+        return Final("failed", f"CS's scheduler sized itself for {sized} CPUs, the run had {cpus} (harness)", "harness")
     expect = contract["expect"]
     shots = collect.shots_in(run_dir)
     missing = [s for s in expect.get("shots", []) if s not in shots]
@@ -392,7 +397,7 @@ def run(paths, spec, sets=(), label=None, stage=None, dry_run=False, wait_lock=0
         started = time.time()
         launched = True
         log(f"{run_id}: launching slot {slot.number}")
-        lab_mod.launch(slot, log=log)
+        lab_mod.launch(slot, log=log, affinity=harness.get("affinity", 0))
         procs.keep_display_awake(True)
         if not background:
             procs.nudge_mouse()
@@ -446,7 +451,7 @@ def run(paths, spec, sets=(), label=None, stage=None, dry_run=False, wait_lock=0
     cpu = watch.cpu.result() if watch.cpu else None
     sched = census_result(run_dir, harness, cpu, log) if watch.census else None
     watch.census = None
-    final = check_expectations(contract, run_dir, status, final, refs, bursts, sched)
+    final = check_expectations(contract, run_dir, status, final, refs, bursts, sched, harness.get("affinity") or os.cpu_count() or 0)
     scan = collect.scan_log(run_dir / LOG_FILE)
     fault = ((status or {}).get("fault") or {}).get("address") or scan["fault_address"]
     shots = collect.shots_in(run_dir)

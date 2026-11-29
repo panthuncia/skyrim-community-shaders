@@ -584,15 +584,17 @@ def kill_orphans(slot, log=print):
             time.sleep(1)
 
 
-def launch(slot, log=print):
-    """Starts skse64_loader.exe in the slot, with the slot's home. Returns the loader's process."""
+def launch(slot, log=print, affinity=0):
+    """Starts skse64_loader.exe in the slot, with the slot's home, on its first affinity CPUs (0: every CPU) from its start, so
+    the game it starts inherits the limit before any of its code runs. Returns the loader's process."""
     import subprocess
 
     env = dict(os.environ)
     env["CS_TEST_LAB_HOME"] = str(slot.home)
     env["SteamAppId"] = APP_ID
     env["SteamGameId"] = APP_ID
-    return subprocess.Popen([str(slot.game / LOADER)], cwd=str(slot.game), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return procs.start_on_cpus([str(slot.game / LOADER)], affinity, cwd=str(slot.game), env=env, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL)
 
 
 def helper_marker(slot):

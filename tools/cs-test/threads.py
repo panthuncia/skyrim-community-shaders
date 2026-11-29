@@ -363,7 +363,9 @@ def record(args):
     t0 = time.monotonic()
     interval = args.interval_ms / 1000.0
     second_start = time.perf_counter_ns()
-    acc = {}  # tid -> [samples by state class: running, ready, waiting, other]
+    acc = {}  # tid -> [samples by state class: running, ready, waiting, other; samples runnable at I-1's priority while over the CPUs]
+    over_samples = 0  # samples in which the game had more runnable threads at I-1's priority than CPUs
+    over_cpus = args.affinity or ncpu  # the CPUs I-1 compares with, from the affinity mask once a second
     hist = np.zeros(129, dtype=np.int64)  # machine-wide runnable counts
     hist_hi = np.zeros(129, dtype=np.int64)  # the same at priority 8 and above
     game_hist = np.zeros(129, dtype=np.int64)
@@ -389,17 +391,22 @@ def record(args):
         states = game["state"]
         game_mask = np.isin(states, RUNNABLE)
         game_runnable = int(game_mask.sum())
-        game_runnable_hi = int((game_mask & (game["base_priority"] >= game_base)).sum())
+        hi_mask = game_mask & (game["base_priority"] >= game_base)
+        game_runnable_hi = int(hi_mask.sum())
+        over = game_runnable_hi > over_cpus
+        over_samples += over
         hist[min(runnable, 128)] += 1
         hist_hi[min(runnable_hi, 128)] += 1
         game_hist[min(game_runnable, 128)] += 1
         game_hist_hi[min(game_runnable_hi, 128)] += 1
         others_runnable += runnable - game_runnable
-        for tid, state in zip(game["tid"].tolist(), states.tolist()):
+        for tid, state, hi in zip(game["tid"].tolist(), states.tolist(), hi_mask.tolist()):
             a = acc.get(tid)
             if a is None:
-                a = acc[tid] = [0, 0, 0, 0]
+                a = acc[tid] = [0, 0, 0, 0, 0]
             a[0 if state == 2 else 1 if state in READY else 2 if state == 5 else 3] += 1
+            if over and hi:
+                a[4] += 1
         now_ns = time.perf_counter_ns()
         if now_ns - second_start >= 1_000_000_000:
             rows = []
@@ -417,17 +424,19 @@ def record(args):
                         modules_at = now_m
                     out.write(json.dumps({"kind": "thread", "tid": tid, "name": names[tid], "start": modules.name(starts[tid]),
                                           "created": int(rec["create"]), "base_priority": int(rec["base_priority"])}) + "\n")
-                a = acc.get(tid, [0, 0, 0, 0])
+                a = acc.get(tid, [0, 0, 0, 0, 0])
                 rows.append([tid, (cpu - prev[0]) if prev else 0, (int(rec["switches"]) - prev[1]) if prev else 0,
                              int(rec["priority"]), *a])
+            second_cpus = affinity_cpus(pid)
+            over_cpus = second_cpus or over_cpus
             nz = np.nonzero(hist)[0]
             gz = np.nonzero(game_hist)[0]
             hz = np.nonzero(hist_hi)[0]
             ghz = np.nonzero(game_hist_hi)[0]
             out.write(json.dumps({"kind": "second", "t_ns": now_ns, "start_ns": second_start, "samples": samples,
                                   "hist": {int(i): int(hist[i]) for i in nz}, "hist_hi": {int(i): int(hist_hi[i]) for i in hz}, "game_hist": {int(i): int(game_hist[i]) for i in gz},
-                                  "game_hist_hi": {int(i): int(game_hist_hi[i]) for i in ghz}, "cpus": affinity_cpus(pid),
-                                  "others_runnable": others_runnable, "threads": rows}) + "\n")
+                                  "game_hist_hi": {int(i): int(game_hist_hi[i]) for i in ghz}, "cpus": second_cpus,
+                                  "others_runnable": others_runnable, "over_samples": over_samples, "threads": rows}) + "\n")
             out.flush()
             second_start = now_ns
             acc = {}
@@ -436,6 +445,7 @@ def record(args):
             game_hist[:] = 0
             game_hist_hi[:] = 0
             others_runnable = 0
+            over_samples = 0
             samples = 0
         # Symbol loads take seconds: identification runs in a second process, so sampling goes on. After the first pass, threads
         # made later are identified in further passes, one at a time, every 10 s.
@@ -618,9 +628,11 @@ def summarize(seconds, threads, ident, cpus, roles=()):
     worst_p95 = max((hist_stats({int(k): v for k, v in s["game_hist_hi"].items()}, cpus)["p95"] for s in seconds if s.get("game_hist_hi")),
                     default=0)
     per = {}
+    over_samples = sum(s.get("over_samples", 0) for s in seconds)
     for s in seconds:
-        for tid, cpu, cs, pri, run_n, ready_n, wait_n, other_n in s["threads"]:
-            p = per.setdefault(tid, {"cpu": 0, "cs": 0, "run": 0, "ready": 0, "wait": 0, "n": 0, "pri": pri})
+        for tid, cpu, cs, pri, run_n, ready_n, wait_n, other_n, *rest in s["threads"]:
+            p = per.setdefault(tid, {"cpu": 0, "cs": 0, "run": 0, "ready": 0, "wait": 0, "n": 0, "pri": pri, "over": 0})
+            p["over"] += rest[0] if rest else 0
             p["cpu"] += cpu
             p["cs"] += cs
             p["run"] += run_n
@@ -638,14 +650,16 @@ def summarize(seconds, threads, ident, cpus, roles=()):
                      "identified": tid in ident or bool(threads.get(tid, {}).get("name")),
                      "cores": round(p["cpu"] / 1e7 / max(wall, 1e-9), 3),
                      "running": round(p["run"] / n, 4), "ready": round(p["ready"] / n, 4), "switches_s": round(p["cs"] / max(wall, 1e-9)),
+                     "in_over": round(p["over"] / over_samples, 4) if over_samples else 0.0,
                      "priority": p["pri"], "start": threads.get(tid, {}).get("start", ""),
                      "creator": ident.get(tid, {}).get("outer", [])[:4], "top": ident.get(tid, {}).get("top", [])[:2]})
     rows.sort(key=lambda r: -(r["cores"] + r["ready"]))
     groups = {}
     for r in rows:
         key = r["role"] or r["label"].rstrip("0123456789 ")
-        g = groups.setdefault(key, {"group": key, "threads": 0, "cores": 0.0, "ready_max": 0.0, "ready_sum": 0.0})
+        g = groups.setdefault(key, {"group": key, "threads": 0, "cores": 0.0, "ready_max": 0.0, "ready_sum": 0.0, "in_over": 0.0})
         g["threads"] += 1
+        g["in_over"] = round(g["in_over"] + r["in_over"], 3)
         g["cores"] = round(g["cores"] + r["cores"], 3)
         g["ready_max"] = max(g["ready_max"], r["ready"])
         g["ready_sum"] = round(g["ready_sum"] + r["ready"], 4)
@@ -719,10 +733,11 @@ def report(args):
         print(f"   I-1 (normal priority and above): mean {i1['runnable_mean']}, p95 {i1['runnable_p95']}, worst second's p95 "
               f"{i1['worst_second_p95']}, over {cpus} in {i1['over_share'] * 100:.1f}%")
         print("   I-2 ready: " + ", ".join(f"{role} {c['ready'] * 100:.1f}%" for role, c in summary["sched"]["i2"].items()))
-        print(f"   by role: {'threads':>7} {'cores':>6} {'ready (sum of shares)':>21} {'max ready%':>10}")
+        # "runnable when over": how many of the role's threads were runnable, on average, in the samples where I-1 was over the CPUs.
+        print(f"   by role: {'threads':>7} {'cores':>6} {'ready (sum of shares)':>21} {'max ready%':>10} {'runnable when over':>18}")
         for grp in summary["groups"][: args.top]:
             if grp["cores"] >= 0.005 or grp["ready_sum"] >= 0.005:
-                print(f"   {grp['threads']:16d} {grp['cores']:6.2f} {grp['ready_sum']:21.3f} {grp['ready_max'] * 100:10.1f}  {grp['group']}")
+                print(f"   {grp['threads']:16d} {grp['cores']:6.2f} {grp['ready_sum']:21.3f} {grp['ready_max'] * 100:10.1f} {grp.get('in_over', 0.0):18.2f}  {grp['group']}")
         print(f"   {'cores':>6} {'run%':>5} {'ready%':>6} {'cs/s':>6} {'pri':>3}  thread")
         for r in summary["threads"][: args.top]:
             print(f"   {r['cores']:6.3f} {r['running'] * 100:5.1f} {r['ready'] * 100:6.1f} {r['switches_s']:6d} {r['priority']:3d}  "
