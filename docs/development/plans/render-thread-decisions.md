@@ -1726,3 +1726,14 @@ pushes until the user is back.
      feature under `src/Features/`, bundled (CORE), with user toggles. Director's defaults, to confirm: the early poll works in
      every mode (it is an engine-side change that helps any renderer), late look is native only (it needs the render thread);
      the feature enters at Beta 0-2-0.
+
+## 2026-11-29: the Dev-Fast whiteout was a string-literal pointer compare (rel-white; director accepted; closes 277)
+
+279. **Nothing compares or keys by string-literal pointer; compare by text** (`rel-white.md`). DCLF's `SameState`
+     (`DrawPipelinesImpl.h`) compared `(const char* name, value)` field lists including the name pointers, each list from its own
+     `StateFields` lambda instantiation. /O2 pools literals (/GF), Dev-Fast's /Od does not, so every pipeline became its own state
+     class (2048 instead of 64) and exterior GPU-driven Lighting draws wrote nothing to the G-buffer (white albedo, flat normals,
+     AO only); interiors use the CPU pipeline. Fresh Dev-Fast builds of every revision failed; incremental builds hid it until the
+     20:56 reconfigure. Names now compare by text with the values. The sweep fixed three diagnostic dedupes the same way;
+     PhysicalSky's global `TextureManager` is now `NdfTextureManager` (a one-definition clash with Effects11's, exit-only). Merge
+     check 5/5 on Dev-Fast. Open: land-cocs needs shot references (it passed while white).
