@@ -8,9 +8,13 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameClock.h"
+#include "StallProbe.h"
 
+#include <algorithm>
 #include <array>
+#include <deque>
 #include <atomic>
+#include <unordered_map>
 #include <vector>
 
 namespace Snapshot
@@ -21,14 +25,65 @@ namespace Snapshot
 		{
 			std::shared_ptr<const void> object;
 			std::uint64_t afterFrame = 0;
+			const std::type_info* kind = nullptr;
+			std::uint64_t doneSince = 0;  // the drain that first found its GPU work done
 		};
+
+		// The engine lane's time per game update. What is left waits for the next update (the main thread, rule 14: engine destructors
+		// touch Havok and renderer state unlocked, so they cannot move to a worker). A load screen's updates drain everything.
+		constexpr std::int64_t kEngineBudgetUs = 2000;
+		// A done entry waits at most this many drains for the budget; then it is let go whatever the time.
+		constexpr std::uint64_t kMostCarries = 240;
+		// Each drain lets go of at least this share of what waits, so a backlog shrinks geometrically whatever the budget.
+		constexpr std::size_t kLeastShare = 64;
+
+		/** @brief The stall probe's release times in one drain, by type. Main thread. */
+		struct ReleaseTimes
+		{
+			struct Row
+			{
+				std::uint32_t count = 0;
+				std::int64_t ticks = 0;
+			};
+			std::unordered_map<const std::type_info*, Row> entries, engine;
+
+			/** @brief The rows of 0.5 ms or more, longest first, into the update's record. */
+			static void Note(const char* a_what, std::unordered_map<const std::type_info*, Row>& a_rows, bool a_raw)
+			{
+				std::vector<std::pair<const std::type_info*, Row>> rows(a_rows.begin(), a_rows.end());
+				a_rows.clear();
+				std::sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.second.ticks > b.second.ticks; });
+				LARGE_INTEGER frequency{};
+				::QueryPerformanceFrequency(&frequency);
+				std::string text;
+				for (std::size_t i = 0; i < rows.size() && i < 6; ++i) {
+					const double ms = static_cast<double>(rows[i].second.ticks) * 1000.0 / static_cast<double>(frequency.QuadPart);
+					if (ms < 0.5)
+						break;
+					// A local type's name spells its function out; the part after the last scope is enough.
+					std::string_view name = a_raw ? rows[i].first->raw_name() : rows[i].first->name();
+					if (const auto scope = name.rfind("::"); scope != std::string_view::npos)
+						name.remove_prefix(scope + 2);
+					text += fmt::format(" {} x{} {:.1f}", name, rows[i].second.count, ms);
+				}
+				if (!text.empty())
+					StallProbe::NoteSlow(fmt::format("{}:{}", a_what, text));
+			}
+		};
+
+		ReleaseTimes& Times()
+		{
+			static auto* times = new ReleaseTimes;
+			return *times;
+		}
 
 		/** @brief One lane: any thread pushes; its one drainer keeps what the GPU still uses. */
 		struct LaneState
 		{
 			RenderGraph::Frame::EventQueue<Entry> queue;
-			std::vector<Entry> waiting;  // the drainer's
-			std::atomic<std::uint64_t> pushed{ 0 }, retired{ 0 }, mostWaiting{ 0 };
+			std::deque<Entry> waiting;  // the drainer's, in push order
+			std::uint64_t drains = 0;   // the drainer's
+			std::atomic<std::uint64_t> pushed{ 0 }, retired{ 0 }, mostWaiting{ 0 }, mostLeft{ 0 };
 		};
 
 		constexpr std::size_t kLanes = 2;
@@ -52,14 +107,63 @@ namespace Snapshot
 			return a_frame == 0 || !graph || RenderGraph::FrameClock::GpuCompleted() >= a_frame;
 		}
 
-		void Drain(LaneState& a_lane)
+		/**
+		* @brief Lets go of the entries whose GPU work is done, in push order. With a budget (QPC ticks, 0: none) it stops at the first
+		* done entry past the budget, and what is left waits for the next drain. Every drain lets go of at least a 1/kLeastShare share of
+		* what waits, and of every done entry that already waited kMostCarries drains, so the lane never grows without bound. a_timed:
+		* the stall probe times each release.
+		*/
+		void Drain(LaneState& a_lane, std::int64_t a_budget, bool a_timed)
 		{
-			a_lane.queue.Drain([&](Entry&& a_entry) { a_lane.waiting.push_back(std::move(a_entry)); });
-			const auto before = a_lane.waiting.size();
-			std::erase_if(a_lane.waiting, [](const Entry& a_entry) { return GpuDone(a_entry.afterFrame); });
-			a_lane.retired.fetch_add(before - a_lane.waiting.size(), std::memory_order_relaxed);
-			const std::uint64_t waiting = a_lane.waiting.size();
-			for (auto most = a_lane.mostWaiting.load(std::memory_order_relaxed); waiting > most && !a_lane.mostWaiting.compare_exchange_weak(most, waiting);) {}
+			auto& waiting = a_lane.waiting;
+			a_lane.queue.Drain([&](Entry&& a_entry) { waiting.push_back(std::move(a_entry)); });
+			const std::uint64_t drain = ++a_lane.drains;
+			const auto start = StallProbe::Now();
+			const std::size_t least = std::max<std::size_t>(1, waiting.size() / kLeastShare);
+			auto& times = Times();
+			std::vector<Entry> gpuBusy;  // in order, put back in front
+			std::size_t released = 0;
+			while (!waiting.empty()) {
+				auto& entry = waiting.front();
+				if (!GpuDone(entry.afterFrame)) {
+					gpuBusy.push_back(std::move(entry));
+					waiting.pop_front();
+					continue;
+				}
+				if (!entry.doneSince)
+					entry.doneSince = drain;
+				const bool overdue = drain - entry.doneSince >= kMostCarries;
+				if (a_budget && released >= least && !overdue && StallProbe::Now() - start >= a_budget)
+					break;
+				auto object = std::move(entry.object);
+				const auto* kind = entry.kind;
+				waiting.pop_front();
+				++released;
+				if (!a_timed) {
+					object.reset();
+					continue;
+				}
+				const auto at = StallProbe::Now();
+				object.reset();
+				auto& row = times.entries[kind];
+				++row.count;
+				row.ticks += StallProbe::Now() - at;
+			}
+			const std::size_t left = waiting.size();
+			for (auto it = gpuBusy.rbegin(); it != gpuBusy.rend(); ++it)
+				waiting.push_front(std::move(*it));
+			a_lane.retired.fetch_add(released, std::memory_order_relaxed);
+			if (a_timed) {
+				ReleaseTimes::Note("retire entries", times.entries, false);
+				ReleaseTimes::Note("retire engine last refs", times.engine, true);
+				if (left)
+					StallProbe::NoteSlow(fmt::format("retire left {} for later", left));
+			}
+			const auto most = [](std::atomic<std::uint64_t>& a_most, std::uint64_t a_value) {
+				for (auto at = a_most.load(std::memory_order_relaxed); a_value > at && !a_most.compare_exchange_weak(at, a_value);) {}
+			};
+			most(a_lane.mostWaiting, gpuBusy.size());
+			most(a_lane.mostLeft, left);
 		}
 
 		void RequireMainThread(const char* a_what)
@@ -71,18 +175,67 @@ namespace Snapshot
 
 	namespace Retire
 	{
-		void Push(Lane a_lane, std::shared_ptr<const void> a_object, std::uint64_t a_afterFrame)
+		void PushKind(Lane a_lane, std::shared_ptr<const void> a_object, std::uint64_t a_afterFrame, const std::type_info& a_kind)
 		{
 			if (!a_object)
 				return;
 			auto& lane = LaneOf(a_lane);
 			lane.pushed.fetch_add(1, std::memory_order_relaxed);
-			lane.queue.Push(Entry{ std::move(a_object), a_afterFrame });
+			lane.queue.Push(Entry{ std::move(a_object), a_afterFrame, &a_kind });
 		}
 
-		void AfterThisFrame(Lane a_lane, std::shared_ptr<const void> a_object)
+		std::uint64_t NewestFrame()
 		{
-			Push(a_lane, std::move(a_object), RenderGraph::FrameClock::BeginFrame());
+			return RenderGraph::FrameClock::BeginFrame();
+		}
+
+		void ReleaseEngine(RE::NiRefObject* a_object)
+		{
+			if (!a_object)
+				return;
+			if (a_object->GetRefCount() != 1) {
+				a_object->DecRefCount();
+				return;
+			}
+			// The last reference to a node with children would free its whole subtree at once: a detached cell's 3D is tens of ms.
+			// Its children are held here and go back to the lane, so the subtree is let go a level at a time, within the budget.
+			// The node's destructor clears their parent; nothing else holds them.
+			if (auto* node = skyrim_cast<RE::NiNode*>(a_object); node && !node->GetChildren().empty()) {
+				struct Children
+				{
+					std::vector<RE::NiPointer<RE::NiRefObject>> objects;
+					~Children()
+					{
+						for (auto& object : objects)
+							ReleaseEngine(object);
+					}
+				};
+				auto children = std::make_shared<Children>();
+				for (const auto& child : node->GetChildren())
+					if (child)
+						children->objects.emplace_back(child.get());
+				Push(Lane::Engine, std::move(children), 0);
+			}
+			if (!StallProbe::On()) {
+				a_object->DecRefCount();
+				return;
+			}
+			const auto* kind = &typeid(*a_object);
+			const auto start = StallProbe::Now();
+			a_object->DecRefCount();
+			auto& row = Times().engine[kind];
+			++row.count;
+			row.ticks += StallProbe::Now() - start;
+		}
+
+		void ReleaseEngine(RE::NiPointer<RE::NiRefObject>& a_reference)
+		{
+			if (auto* object = a_reference.get(); object && StallProbe::On()) {
+				object->IncRefCount();
+				a_reference.reset();
+				ReleaseEngine(object);
+			} else
+				a_reference.reset();
 		}
 
 		void RenderedSnapshot(std::shared_ptr<const FrameSnapshot>&& a_snapshot, std::uint64_t a_lastFrame)
@@ -91,7 +244,7 @@ namespace Snapshot
 				return;
 			// The render side never renders a snapshot again once it adopted a newer one, so its stream can go now.
 			if (a_snapshot->ui)
-				Push(Lane::Render, a_snapshot->ui->Take(), a_lastFrame);
+				Push(Lane::Render, std::shared_ptr<const void>(a_snapshot->ui->Take()), a_lastFrame);
 			Push(Lane::Engine, std::move(a_snapshot), a_lastFrame);
 		}
 
@@ -104,20 +257,28 @@ namespace Snapshot
 		void DrainEngine()
 		{
 			RequireMainThread("the engine lane drained");
-			Drain(LaneOf(Lane::Engine));
+			// The loading screen hides a long update, and a load leaves the most to let go.
+			auto* ui = RE::UI::GetSingleton();
+			const bool loading = ui && ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME);
+			static const std::int64_t budget = [] {
+				LARGE_INTEGER frequency{};
+				::QueryPerformanceFrequency(&frequency);
+				return frequency.QuadPart * kEngineBudgetUs / 1'000'000;
+			}();
+			Drain(LaneOf(Lane::Engine), loading ? 0 : budget, StallProbe::On());
 		}
 
 		void DrainRender()
 		{
-			Drain(LaneOf(Lane::Render));
+			Drain(LaneOf(Lane::Render), 0, false);
 		}
 
 		std::string TakeStatsLine()
 		{
 			const auto lane = [](Lane a_lane) {
 				auto& state = LaneOf(a_lane);
-				return fmt::format("{} retired, {} queued, at most {} waiting for the GPU", state.retired.exchange(0), state.pushed.exchange(0),
-					state.mostWaiting.exchange(0));
+				return fmt::format("{} retired, {} queued, at most {} waiting for the GPU, at most {} left for later drains", state.retired.exchange(0),
+					state.pushed.exchange(0), state.mostWaiting.exchange(0), state.mostLeft.exchange(0));
 			};
 			return fmt::format("[Snapshot] lifetimes: {} snapshots alive, {} engine references held; engine lane {}; render lane {}", g_snapshots.load(),
 				g_engineRefs.load(), lane(Lane::Engine), lane(Lane::Render));
@@ -184,6 +345,6 @@ namespace Snapshot
 			return;
 		RequireMainThread("an engine reference let go");
 		g_engineRefs.fetch_sub(1, std::memory_order_relaxed);
-		std::exchange(object, nullptr)->DecRefCount();
+		Retire::ReleaseEngine(std::exchange(object, nullptr));
 	}
 }
