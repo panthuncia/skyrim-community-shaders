@@ -1508,6 +1508,16 @@
 			"description": "1: the snapshot detectors' tables in the log, at each load and at exit: live engine reads by site, feature and category (Snapshot/EngineReads.h), and engine render calls by site and frame kind (EngineZones.h)"
 		},
 		{
+			"name": "CS_STALL_PROBE",
+			"key": "cs.stall_probe",
+			"type": "bool",
+			"default": "0",
+			"choices": [],
+			"kind": "diagnostic",
+			"family": "cs",
+			"description": "1: the stall probe (StallProbe.h): each game update's parts (engine call sites in Main::Update, the grid update and its per-cell parts, and each serving-thread frame job, AE 1.6.1170 only; CS's capture, game frame, cap wait and main tick, with its steps of 4 ms or more) and each Present with the native render half's parts are timed, long update gaps and CS steps of 8 ms or more are logged, and stall-updates.csv and stall-renders.csv go to the run folder at exit (tools/cs-test/stall.py)"
+		},
+		{
 			"name": "CS_STREAMLINE_DLSS",
 			"key": "",
 			"type": "bool",

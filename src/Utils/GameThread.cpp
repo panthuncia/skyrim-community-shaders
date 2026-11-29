@@ -1,5 +1,7 @@
 #include "Utils/GameThread.h"
 
+#include "StallProbe.h"
+
 #include "RenderGraph/Engine/MainTick.h"
 #include "RenderGraph/Fatal.h"
 #include "Snapshot/EngineReads.h"
@@ -43,6 +45,7 @@ namespace GameThread
 		void RunTask(Task& a_task)
 		{
 			++t_taskDepth;
+			const StallProbe::SlowScope slow(a_task.what.c_str());
 			a_task.run();
 			--t_taskDepth;
 		}

@@ -1,0 +1,156 @@
+# Stall measurement (rel-stall.md): the player runs north-west across the Whiterun tundra on the game's own auto-move (the
+# `route` command, which steers at its points), so the exterior grid shifts and cells load as with a held key. The route is the
+# same at any frame or update rate: about 32,400 units through 11 cells, south of a rock at (1150, -16250) that stops a straight
+# run. Then a coc to Whiterun (a fast-travel style load), a coc into Dragonsreach (an interior load, as through its door) and a
+# coc back out. Background-safe: no OS input.
+# Turn on the stall probe to time each update's parts and each Present: --set env.CS_STALL_PROBE=1, then
+# tools/cs-test/stall.py <run folder>. Compose it with a mode: native-vulkan+stall-walk, guest+stall-walk, d3d11+stall-walk;
+# add cap30 for the update cap at 30. Guest and plain D3D11 update once per render: for about 60 updates a second there, add
+# --set 'saved_settings.Upscaling={frameRateLimitDivisor=3}' (57 a second on the lab's 170 Hz display; plain D3D11
+# holds about 42 there whatever the limit).
+extends = ["base"]
+
+[run]
+timeout_s = 600
+
+# The suite's pinned scene (native-tour): god mode, AI and combat off (the save is a guard fight), 13:00 with time stopped, the
+# weather locked, the Health Low tutorial closed, the save's place, then facing west.
+[[steps]]
+at = "world-ready"
+frames = 0
+do = "console"
+arg = "tgm"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "tai"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "tcai"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "set timescale to 0"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "set gamehour to 13"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "weather"
+arg = "SkyrimClear"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "player.restoreav health 1000"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "menu"
+arg = "Tutorial Menu=hide"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "player.setpos x 22997"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "player.setpos y -27309"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "player.setpos z -1276"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "player.setangle x 0"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "player.setangle z 296"
+
+# Three times the speed, so the run crosses a cell (4096 units) in about four seconds. The carry weight change applies it.
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "player.setav speedmult 300"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "player.modav carryweight 1"
+
+# The cells around the new place load before the walk starts.
+[[steps]]
+at = "previous"
+frames = 600
+do = "mark"
+arg = "walk-start"
+
+[[steps]]
+at = "previous"
+frames = 0
+do = "route"
+arg = "1:1300,-16900;-5997,-12870"
+
+[[steps]]
+at = "previous"
+frames = 0
+wait = "signal:1"
+wait_s = 180
+do = "mark"
+arg = "walk-end"
+
+# A load with a loading screen to Whiterun, an interior load and a load back out.
+[[steps]]
+at = "previous"
+frames = 60
+do = "console"
+arg = "coc Whiterun"
+
+[[steps]]
+at = "world-ready"
+frames = 300
+do = "console"
+arg = "coc WhiterunDragonsreach"
+
+[[steps]]
+at = "world-ready"
+frames = 300
+do = "console"
+arg = "coc Whiterun"
+
+[[steps]]
+at = "world-ready"
+frames = 300
+do = "exit"
+arg = ""
+
+[expect]
+reach = "world-ready"

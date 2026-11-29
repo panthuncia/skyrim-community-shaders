@@ -1,5 +1,7 @@
 #include "RenderGraph/Engine/MainTick.h"
 
+#include "StallProbe.h"
+
 #include <mutex>
 #include <string>
 #include <vector>
@@ -35,10 +37,13 @@ namespace RenderGraph::Engine::MainTick
 			static void thunk()
 			{
 				func();
+				const StallProbe::Scope probe(StallProbe::CsPart::MainTick);
 				auto& ticks = Get();
 				std::scoped_lock lock(ticks.mutex);
-				for (const auto& callback : ticks.callbacks)
+				for (const auto& callback : ticks.callbacks) {
+					const StallProbe::SlowScope slow(callback.name.c_str());
 					callback.run();
+				}
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};

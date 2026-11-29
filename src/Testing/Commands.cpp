@@ -18,6 +18,7 @@
 #include "RenderGraph/Frame/Recipe.h"
 #include "ShaderCache.h"
 #include "Snapshot/Publication.h"
+#include "StallProbe.h"
 #include "State.h"
 #include "Utils/Climate.h"
 #include "Utils/GameThread.h"
@@ -28,9 +29,12 @@
 #include "Features/DrawcallLimitFix/Diagnostics/Capture/Capture.h"
 #include "Features/DrawcallLimitFix/Diagnostics/TelemetryProfile.h"
 
+#include <atomic>
 #include <bit>
 #include <charconv>
+#include <cmath>
 #include <set>
+#include <sstream>
 
 namespace Testing
 {
@@ -61,6 +65,77 @@ namespace Testing
 			float amount = 0.0f;
 		};
 		Motion moving, turning;
+
+		void AddTask(std::function<void()> a_task);
+
+		// The "route" command's run: its points (x, y), on the main thread once started. One steering task is queued at a time.
+		struct RouteRun
+		{
+			std::vector<std::pair<float, float>> points;
+			std::string signal;  // given at the last point
+			std::size_t next = 0;
+			float distance = 0.0f;
+			RE::NiPoint3 last{};
+			bool started = false;
+			std::chrono::steady_clock::time_point logged{};
+			// Stuck on a rock: less than 100 units in a second steers 90 degrees right of the point for a second.
+			std::chrono::steady_clock::time_point checked{}, sidestepUntil{};
+			RE::NiPoint3 checkedAt{};
+			std::atomic<bool> active{ false };
+			std::atomic<bool> posted{ false };
+		};
+		RouteRun& Route()
+		{
+			static RouteRun route;
+			return route;
+		}
+		// How near a route's point counts as reached.
+		constexpr float kRouteReach = 300.0f;
+
+		/**
+		 * @brief "route": <signal>:x,y;x,y;... The player runs through the points on the game's auto-move, steering at the next one, and
+		 * stops at the last, which gives the signal (wait = "signal:<signal>"). The same path and distance at any frame or update rate.
+		 */
+		bool StartRoute(const std::string& a_arg, std::string& a_error)
+		{
+			auto& route = Route();
+			if (route.active.load(std::memory_order_acquire)) {
+				a_error = "a route is still running";
+				return false;
+			}
+			const auto colon = a_arg.find(':');
+			if (colon == std::string::npos || colon == 0) {
+				a_error = fmt::format("'{}' is not <signal>:x,y;x,y;...", a_arg);
+				return false;
+			}
+			std::vector<std::pair<float, float>> points;
+			std::stringstream list(a_arg.substr(colon + 1));
+			for (std::string point; std::getline(list, point, ';');) {
+				float x = 0.0f, y = 0.0f;
+				if (std::sscanf(point.c_str(), "%f,%f", &x, &y) != 2) {
+					a_error = fmt::format("'{}' is not <signal>:x,y;x,y;...", a_arg);
+					return false;
+				}
+				points.emplace_back(x, y);
+			}
+			if (points.empty()) {
+				a_error = "a route needs a point";
+				return false;
+			}
+			// The main thread owns the run once it starts; no steering task is queued while no route runs.
+			AddTask([points = std::move(points), signal = a_arg.substr(0, colon)]() mutable {
+				auto& run = Route();
+				run.points = std::move(points);
+				run.signal = std::move(signal);
+				run.next = 0;
+				run.distance = 0.0f;
+				run.started = false;
+				run.checked = {};
+				run.sidestepUntil = {};
+				run.active.store(true, std::memory_order_release);
+			});
+			return true;
+		}
 
 		/**
 		 * @brief "window drag:<W>x<H>:<frames>": a frame drag as Windows sends it. WM_ENTERSIZEMOVE, then one SetWindowPos a frame from
@@ -892,6 +967,7 @@ namespace Testing
 			RegisterCommand("cast", Cast::Start);
 			RegisterCommand("move", [](const std::string& a_arg, std::string& a_error) { return ParseMotion(a_arg, moving, a_error); });
 			RegisterCommand("turn", [](const std::string& a_arg, std::string& a_error) { return ParseMotion(a_arg, turning, a_error); });
+			RegisterCommand("route", StartRoute);
 			RegisterCommand("signal", [](const std::string& a_arg, std::string&) {
 				auto& registry = Commands();
 				std::scoped_lock lock(registry.mutex);
@@ -900,6 +976,7 @@ namespace Testing
 			});
 			RegisterCommand("mark", [](const std::string& a_arg, std::string&) {
 				MemProbe::Mark(a_arg, Run().frame);
+				StallProbe::Mark(a_arg);
 				return true;
 			});
 			RegisterCommand("vram-json", [](const std::string&, std::string&) {
@@ -1582,6 +1659,59 @@ namespace Testing
 		});
 	}
 
+	void SteerRoute()
+	{
+		AddTask([] {
+			auto& route = Route();
+			route.posted.store(false, std::memory_order_release);
+			auto* controls = RE::PlayerControls::GetSingleton();
+			auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+			if (!controls || !player || !route.active.load(std::memory_order_acquire))
+				return;
+			const auto position = player->GetPosition();
+			if (route.started)
+				route.distance += std::hypot(position.x - route.last.x, position.y - route.last.y);
+			route.started = true;
+			route.last = position;
+			const auto& target = route.points[route.next];
+			if (std::hypot(target.first - position.x, target.second - position.y) < kRouteReach) {
+				logger::info("[Testing] route: point {} of {} reached at ({:.0f}, {:.0f}, {:.0f}), {:.0f} units run", route.next + 1, route.points.size(), position.x,
+					position.y, position.z, route.distance);
+				if (++route.next == route.points.size()) {
+					controls->data.autoMove = false;
+					route.active.store(false, std::memory_order_release);
+					auto& registry = Commands();
+					std::scoped_lock lock(registry.mutex);
+					registry.signals.insert(route.signal);
+					return;
+				}
+			}
+			if (const auto now = std::chrono::steady_clock::now(); now - route.logged > std::chrono::seconds(2)) {
+				route.logged = now;
+				logger::info("[Testing] route: at ({:.0f}, {:.0f}, {:.0f}), heading for point {} of {}, {:.0f} units run", position.x, position.y, position.z,
+					route.next + 1, route.points.size(), route.distance);
+			}
+			// The game's own auto-move: the movement handler's path, so the character controller, animation and camera run as with a
+			// held key, and cells load as the grid shifts. The heading points at the next point, so the path does not depend on the
+			// frame rate.
+			const auto& point = route.points[route.next];
+			const auto now = std::chrono::steady_clock::now();
+			if (now - route.checked > std::chrono::seconds(1)) {
+				if (route.checked != std::chrono::steady_clock::time_point{} && now > route.sidestepUntil &&
+					std::hypot(position.x - route.checkedAt.x, position.y - route.checkedAt.y) < 100.0f) {
+					route.sidestepUntil = now + std::chrono::seconds(1);
+					logger::info("[Testing] route: stuck at ({:.0f}, {:.0f}), stepping right", position.x, position.y);
+				}
+				route.checked = now;
+				route.checkedAt = position;
+			}
+			controls->data.autoMove = true;
+			controls->data.running = true;
+			const float sidestep = now < route.sidestepUntil ? 1.5707964f : 0.0f;
+			player->SetHeading(std::atan2(point.first - position.x, point.second - position.y) + sidestep);
+		});
+	}
+
 	void TickCommands()
 	{
 		Cast::OnFrame();
@@ -1595,5 +1725,7 @@ namespace Testing
 			--turning.frames;
 			TurnPlayer(turning.amount * 0.017453292f);
 		}
+		if (Route().active.load(std::memory_order_acquire) && !Route().posted.exchange(true, std::memory_order_acq_rel))
+			SteerRoute();
 	}
 }

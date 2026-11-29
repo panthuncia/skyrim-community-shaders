@@ -17,6 +17,7 @@
 #include "RenderGraph/GpuTimingSource.h"
 #include "ShaderTools/BSShaderHooks.h"
 #include "ShaderTools/LegacyGraphicsCompatibility.h"
+#include "StallProbe.h"
 #include "Testing/Testing.h"
 #include "Utils/ExternalEmittance.h"
 #include "Utils/GameThread.h"
@@ -762,6 +763,7 @@ struct IDXGISwapChain_Present
 		// The test runner's render side: the render frame count, the live-image shots, the exit. Not a feature's: it runs with every
 		// feature off.
 		Testing::OnFrameEnd();
+		StallProbe::OnPresent();
 
 		FrameRecorder::OnPresentEnd();
 

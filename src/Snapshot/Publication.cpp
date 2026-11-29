@@ -9,6 +9,7 @@
 #include "Snapshot/Retire.h"
 #include "Snapshot/SideEffects.h"
 #include "Snapshot/UiCommandStream.h"
+#include "StallProbe.h"
 #include "State.h"
 #include "Testing/Testing.h"
 
@@ -411,7 +412,10 @@ namespace Snapshot
 		{
 			static void thunk(RE::Main* a_main)
 			{
-				auto fresh = Build();
+				auto fresh = [] {
+					const StallProbe::Scope probe(StallProbe::CsPart::Capture);
+					return Build();
+				}();
 				// The test steps count game frames: one per update.
 				Testing::OnGameUpdate();
 				// Native: the render half's game-visible side effects come from the game side (Snapshot/SideEffects.h).
@@ -462,7 +466,10 @@ namespace Snapshot
 			static void RoutedUpdate(RE::Main* a_main, std::shared_ptr<FrameSnapshot> a_fresh, std::uint32_t a_renders)
 			{
 				namespace Routed = RenderGraph::Engine::Native::RenderThread;
-				a_fresh->nativeFrame = Routed::GameFrame(a_main, *a_fresh);
+				{
+					const StallProbe::Scope probe(StallProbe::CsPart::GameFrame);
+					a_fresh->nativeFrame = Routed::GameFrame(a_main, *a_fresh);
+				}
 				// The update's game side ends here: the job stages below start the engine's next update jobs, so no DCLF worker may be in
 				// engine memory past this point.
 				DCLF::EngineReadWindow::Close();
@@ -561,19 +568,30 @@ namespace Snapshot
 			const FrameSnapshot* previous = game.previous.get();
 			auto fresh = std::make_shared<FrameSnapshot>();
 			fresh->id = game.nextId++;
-			FillCore(*fresh, previous, game);
+			{
+				const StallProbe::SlowScope slow("capture: core fields");
+				FillCore(*fresh, previous, game);
+			}
 			// Native: the update's UI stream, set once its DrawInterface finished it (Snapshot/UiCommandStream.h).
 			static const bool native = RenderGraph::Engine::Native::Requested();
 			if (native)
 				fresh->ui = std::make_shared<const UiCommandStream>();
 			Builder builder(*fresh, previous);
 			// The core block first: feature captures may read it through Builder::Built().
-			CaptureCore(builder);
+			{
+				const StallProbe::SlowScope slow("capture: core block");
+				CaptureCore(builder);
+			}
 			// Native: RenderWaterEffects' game half, before the feature captures read what the water update sets (the underwater state and
 			// effects, the water shader's globals).
-			RenderGraph::Engine::Native::WaterEffects::Capture(*fresh);
-			for (const auto capture : game.captures)
+			{
+				const StallProbe::SlowScope slow("capture: water effects");
+				RenderGraph::Engine::Native::WaterEffects::Capture(*fresh);
+			}
+			for (const auto capture : game.captures) {
+				const StallProbe::SlowScope slow("capture: feature", reinterpret_cast<const void*>(capture));
 				capture(builder);
+			}
 			auto& stats = Counters();
 			stats.blocksShared.fetch_add(builder.shared, std::memory_order_relaxed);
 			stats.blocksMade.fetch_add(builder.made, std::memory_order_relaxed);
@@ -780,6 +798,7 @@ namespace Snapshot
 			next = now;
 		if (now < next) {
 			ZoneScopedN("CS.Snapshot.UpdateRateWait");
+			const StallProbe::Scope probe(StallProbe::CsPart::PaceWait);
 			static const HANDLE timer = [] {
 				const HANDLE made = ::CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
 				if (!made)

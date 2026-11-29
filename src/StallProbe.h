@@ -1,0 +1,118 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+/**
+* @brief The stall probe (CS_STALL_PROBE=1): times each game update and its parts, and each Present, so a test run can tell what
+* stalls the game thread and how stale the drawn frame is. Off by default; with the switch off every call returns at once.
+*
+* The engine's parts are timed call sites in Main::Update, TES's grid update and the serving thread's frame jobs (EngineZones'
+* stubs, AE 1.6.1170 only). CS's parts are scopes in its game half. Each update's times go to one record when Main::Update returns
+* (serving-thread jobs joined at WaitForFrameJobs land in the update that joined them). Each Present adds a render record. At exit
+* the records go to stall-updates.csv and stall-renders.csv in the run folder (the log folder outside a test run), with a summary
+* in the log and the status report ("stall"). tools/cs-test/stall.py reads them.
+*/
+namespace StallProbe
+{
+	/** @brief Whether CS_STALL_PROBE=1. Any thread. */
+	bool On() noexcept;
+
+	/** @brief CS's own parts of a game update, timed on the game thread. */
+	enum class CsPart : std::uint8_t
+	{
+		Capture,   // the snapshot's build at Main::DrawFrame's call
+		GameFrame, // native: CS's game frame for a routed update (the game half)
+		PaceWait,  // native: the update-rate cap's wait
+		MainTick,  // CS's callbacks after the frame-job wait (retire queue, game-thread tasks)
+		kCount
+	};
+
+	/** @brief Times a CS part from construction to destruction. Game thread. */
+	class Scope
+	{
+	public:
+		explicit Scope(CsPart a_part) noexcept;
+		~Scope();
+		Scope(const Scope&) = delete;
+		Scope& operator=(const Scope&) = delete;
+
+	private:
+		std::int64_t start = 0;
+		CsPart part;
+	};
+
+	/** @brief The parts of a native render half, timed on the thread that renders it. */
+	enum class RenderPart : std::uint8_t
+	{
+		Park,	   // the render thread parked by a producer
+		Reflex,	 // Reflex's sleep before the adoption
+		Adopt,	  // CS's frame start: claim, adoption, revision installs, OnBegin
+		Begin,	  // Renderer::Begin's body, the face tint bakes
+		Record,	 // the scene's record
+		Pace,	   // the present's pacing wait for the GPU
+		Interface,  // the interface replay or draw
+		End,		// Renderer::End up to the Present
+		kCount
+	};
+
+	/**
+	* @brief Times a render part from construction to destruction. The Present's record takes the time of the parts still open (End's
+	* up to the Present), so each render record holds its own render's parts. The thread that renders.
+	*/
+	class RenderScope
+	{
+	public:
+		explicit RenderScope(RenderPart a_part) noexcept;
+		~RenderScope();
+		RenderScope(const RenderScope&) = delete;
+		RenderScope& operator=(const RenderScope&) = delete;
+
+	private:
+		bool on;
+		RenderPart part;
+	};
+
+	/**
+	* @brief Logs a step of CS's game half that took 8 ms or more, by name, or by its function's address in the plugin (a_fn) for
+	* the steps a list runs (the snapshot's feature captures). Steps of 4 ms or more also go to their update's record (cs_slow).
+	* Game thread.
+	*/
+	class SlowScope
+	{
+	public:
+		explicit SlowScope(const char* a_what, const void* a_fn = nullptr) noexcept;
+		~SlowScope();
+		SlowScope(const SlowScope&) = delete;
+		SlowScope& operator=(const SlowScope&) = delete;
+
+	private:
+		std::int64_t start = 0;
+		const char* what;
+		const void* fn;
+	};
+
+	/**
+	* @brief EngineZones' timed sites and frame jobs: one slot each, numbered at install. a_name lives as long as the process. A counted
+	* slot also gets its calls per update (a per-cell part).
+	*/
+	void NameSlot(std::uint32_t a_slot, const char* a_name, bool a_counted) noexcept;
+
+	/** @brief Any thread: a timed site's call took a_ticks (QPC ticks). */
+	void SiteTime(std::uint32_t a_slot, std::int64_t a_ticks) noexcept;
+
+	/** @brief Main thread: Main::Update returned at a_end after a_ticks. Closes the update's record. */
+	void UpdateEnd(std::int64_t a_end, std::int64_t a_ticks) noexcept;
+
+	/** @brief A test step's mark (the "mark" command): the next update's record carries a_name (its mark column). Any thread. */
+	void Mark(const std::string& a_name);
+
+	/** @brief The thread that presented, right after each Present: a render record. */
+	void OnPresent() noexcept;
+
+	/** @brief QueryPerformanceCounter. */
+	std::int64_t Now() noexcept;
+
+	/** @brief The most timed sites and jobs EngineZones may number. */
+	inline constexpr std::uint32_t kMaxSlots = 160;
+}

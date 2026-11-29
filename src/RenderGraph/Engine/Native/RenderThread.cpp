@@ -15,6 +15,7 @@
 #include "Snapshot/FaceTint.h"
 #include "Snapshot/FrameSnapshot.h"
 #include "Snapshot/Publication.h"
+#include "StallProbe.h"
 
 #include "Globals.h"
 #include "Utils/VersionedRelocation.h"
@@ -79,6 +80,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 				{
 					std::unique_lock lock(thread.mutex);
 					if (thread.parkAsked) {
+						const StallProbe::RenderScope probe(StallProbe::RenderPart::Park);
 						thread.parked = true;
 						thread.running.store(false, std::memory_order_release);
 						thread.changed.notify_all();
@@ -260,7 +262,10 @@ namespace RenderGraph::Engine::Native::RenderThread
 		// The menus' PreDisplay (SE 79948, AE 82085): UI game logic.
 		using PreDisplay = void (*)(RE::UI*);
 		static REL::Relocation<PreDisplay> preDisplay{ REL::RelocationID(79948, 82085) };
-		preDisplay(ui);
+		{
+			const StallProbe::SlowScope slow("game frame: menus' PreDisplay");
+			preDisplay(ui);
+		}
 		// The world branch: no menu freezes the background (the snapshot's kind) and the player has 3D.
 		Global<bool>(516934, 403436) = false;  // gIsInMenuMode2
 		{
@@ -269,6 +274,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 			using SetScreenCamera = void (*)(RE::NiCamera*);
 			static REL::Relocation<SetScreenCamera> setScreenCamera{ REL::RelocationID(50744, 51639) };
 			setScreenCamera(RE::Main::WorldRootCamera());
+			const StallProbe::SlowScope slow("game frame: scene prepare");
 			payload->prepared = Scene::PrepareRouted(a_main, a_snapshot);
 		}
 		// Volumetric lighting's RenderEffect (the console's TVL flags) and its target, read here; the render half draws it.
@@ -283,15 +289,17 @@ namespace RenderGraph::Engine::Native::RenderThread
 		static REL::Relocation<WaitForJobTask> waitForJobTask{ REL::RelocationID(68167, 69516) };
 		if (frameJobs(true)) {
 			ZoneScopedN("CS.Native.GameFrame.JobWait");
+			const StallProbe::SlowScope slow("game frame: UI job wait");
 			const auto start = std::chrono::steady_clock::now();
 			waitForJobTask(0, 2);
 			CountWait(Wait::FrameJobs, std::chrono::steady_clock::now() - start);
 		}
 		// The interface: recorded alone, without render state. A menu the UI jobs opened that pauses or shows the map draws engine work
 		// in its displays, so the render half calls DrawInterface itself, on the render owner.
-		if (Scaleform::RecordsUiOnly(a_snapshot))
+		if (Scaleform::RecordsUiOnly(a_snapshot)) {
+			const StallProbe::SlowScope slow("game frame: interface record");
 			Scaleform::ProduceUi(ui);
-		else {
+		} else {
 			payload->interfaceInline = true;
 			g_stats.interfaceInline.fetch_add(1, std::memory_order_relaxed);
 		}
@@ -305,7 +313,10 @@ namespace RenderGraph::Engine::Native::RenderThread
 		// The world scene graph's upkeep (SE 74986, AE 76748) and the render passes' returns (SE 100722, AE 107502).
 		using SceneGraphUpkeep = void (*)(RE::NiNode*);
 		static REL::Relocation<SceneGraphUpkeep> sceneGraphUpkeep{ REL::RelocationID(74986, 76748) };
-		sceneGraphUpkeep(RE::Main::WorldRootNode());
+		{
+			const StallProbe::SlowScope slow("game frame: scene graph upkeep");
+			sceneGraphUpkeep(RE::Main::WorldRootNode());
+		}
 		using ReturnPasses = void (*)();
 		static REL::Relocation<ReturnPasses> returnPasses{ REL::RelocationID(100722, 107502) };
 		returnPasses();
@@ -334,14 +345,19 @@ namespace RenderGraph::Engine::Native::RenderThread
 		};
 		// Reflex's sleep paces renders (the frame limit, low-latency mode) and comes before the adoption, so the render takes the newest
 		// snapshot when it wakes.
-		if (t_renderThread)
+		if (t_renderThread) {
+			const StallProbe::RenderScope probe(StallProbe::RenderPart::Reflex);
 			Streamline::GetSingleton()->ReflexSleepRender();
+		}
 		const auto start = std::chrono::steady_clock::now();
 		using End = void (*)(RE::BSGraphics::Renderer*);
 		static REL::Relocation<End> end{ REL::RelocationID(75461, 77246) };
 		// CS's frame start: claim, adoption, OnAdopted, OnBegin. Without Renderer::Lock: the other producers park the render thread
 		// before they begin a frame, so Begins never overlap.
-		Frame::Driver::StartRendererFrame();
+		{
+			const StallProbe::RenderScope probe(StallProbe::RenderPart::Adopt);
+			Frame::Driver::StartRendererFrame();
+		}
 		const auto adopted = std::chrono::steady_clock::now();
 		const auto& snapshot = Snapshot::Current();
 		const auto* payload = snapshot ? PayloadOf(*snapshot) : nullptr;
@@ -354,6 +370,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		                          payload->interfaceInline    ? EngineReason::Interface :
 		                                                        EngineReason::Count;
 		const bool engineCode = engineReason != EngineReason::Count;
+		std::optional<StallProbe::RenderScope> part(std::in_place, StallProbe::RenderPart::Begin);
 		if (engineCode) {
 			g_stats.engineRenders[static_cast<std::size_t>(engineReason)].fetch_add(1, std::memory_order_relaxed);
 			lock(renderer);
@@ -369,9 +386,12 @@ namespace RenderGraph::Engine::Native::RenderThread
 			g_stats.fresh.fetch_add(1, std::memory_order_relaxed);
 			AddMax(g_stats.adoptUs, g_stats.adoptMaxUs, Micros(adopted - snapshot->published));
 		}
+		part.emplace(StallProbe::RenderPart::Record);
 		Scene::RecordRouted(payload->prepared);
 		// The present's pacing waits for the GPU. Wait before the lock, so game-thread engine code that takes it does not wait too.
+		part.emplace(StallProbe::RenderPart::Pace);
 		Native::PacePresent();
+		part.emplace(StallProbe::RenderPart::Interface);
 		if (engineCode) {
 			lock(renderer);
 			if (payload->volumetricLighting) {
@@ -385,15 +405,18 @@ namespace RenderGraph::Engine::Native::RenderThread
 				drawInterface(RE::UI::GetSingleton());
 			} else
 				Scaleform::ReplaySnapshotUi(*snapshot);
+			part.emplace(StallProbe::RenderPart::End);
 			end(renderer);
 			release(renderer);
 		} else {
 			Scaleform::ReplaySnapshotUi(*snapshot);
+			part.emplace(StallProbe::RenderPart::End);
 			// Renderer::End without the lock. Its body touches only render-owned memory: its frame timer, bLockFramerate's sleep (which
 			// plugins such as SSE Display Tweaks patch, so it stays the engine's), the present through CS's Present hook and the frame
 			// flag Begin set. The frame counter's increment is removed (SideEffects).
 			end(renderer);
 		}
+		part.reset();
 		const auto ended = std::chrono::steady_clock::now();
 		g_stats.renderUs.fetch_add(Micros(ended - start), std::memory_order_relaxed);
 		if (fresh)

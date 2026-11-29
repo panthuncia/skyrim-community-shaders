@@ -19,6 +19,7 @@
 #include "RenderGraph/Fatal.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
+#include "StallProbe.h"
 #include "Utils/Logging.h"
 
 #include "Globals.h"
@@ -234,7 +235,10 @@ namespace RenderGraph::Engine::Native::Scene
 		Prepared PrepareFrame(RE::Main* a_main, RE::PlayerCharacter& a_player, RE::NiCamera* a_camera, const Snapshot::FrameSnapshot& a_snapshot)
 		{
 			ZoneScopedN("CS.Native.RenderScene.Game");
-			globals::features::drawcallLimitFix.OnNativeGameHalfStart();
+			{
+				const StallProbe::SlowScope slow("scene prepare: DCLF game half start");
+				globals::features::drawcallLimitFix.OnNativeGameHalfStart();
+			}
 			Prepared p;
 			p.valid = true;
 			p.camera = a_camera;
@@ -244,24 +248,35 @@ namespace RenderGraph::Engine::Native::Scene
 			SetListProcessCameras(a_camera);
 			// +0xD3, Main::SetupSunAndSky: DCLF's frame start (the ticket). Its result (the capture's) holds the node the shadow casters
 			// skip in first person.
-			const auto sky = Point<std::uintptr_t (*)(RE::Main*)>(0xD3, 0xD3, "SetupSunAndSky")(a_main);
+			const auto sky = [&] {
+				const StallProbe::SlowScope slow("scene prepare: SetupSunAndSky (DCLF frame start)");
+				return Point<std::uintptr_t (*)(RE::Main*)>(0xD3, 0xD3, "SetupSunAndSky")(a_main);
+			}();
 			if (t_routedGameHalf)
 				p.sceneTicket = globals::features::drawcallLimitFix.NativeGameTicket();
 			if (firstPersonRoot)
 				Flags(firstPersonRoot) |= kHidden;
-			ProcessQueuedLights(firstPersonRoot);
+			{
+				const StallProbe::SlowScope slow("scene prepare: queued lights");
+				ProcessQueuedLights(firstPersonRoot);
+			}
 			// +0x1C4, the shadow casters, with the sky result's node hidden in first person.
 			RE::NiAVObject* skipped = p.firstPerson && sky ? Field<RE::NiAVObject*>(reinterpret_cast<void*>(sky), 0x18) : nullptr;
 			const bool skippedHidden = skipped && (Flags(skipped) & kHidden);
 			if (skipped)
 				Flags(skipped) |= kHidden;
-			Point<void (*)(RE::NiCamera*)>(0x1C4, 0x1C4, "CalculateAndDrawShadowCasterLights")(a_camera);
+			{
+				const StallProbe::SlowScope slow("scene prepare: shadow casters");
+				Point<void (*)(RE::NiCamera*)>(0x1C4, 0x1C4, "CalculateAndDrawShadowCasterLights")(a_camera);
+			}
 			if (skipped && !skippedHidden)
 				Flags(skipped) &= ~kHidden;
 			p.shadowLights = DCLF::Features::Shadows::Native::LastSet();
 			// Light Limit Fix's scene lights, after the queued lights (added and removed above) and the casters' mask channels.
-			if (globals::features::lightLimitFix.loaded)
+			if (globals::features::lightLimitFix.loaded) {
+				const StallProbe::SlowScope slow("scene prepare: LLF light capture");
 				p.pointLights = globals::features::lightLimitFix.CaptureLights();
+			}
 			// The first-person depth epoch takes the camera the shift placed, before the port below (as RenderDepth saw it).
 			if (p.firstPerson) {
 				ShiftFirstPerson(a_player, false);
@@ -309,7 +324,10 @@ namespace RenderGraph::Engine::Native::Scene
 				p.dofFar = frustum.fFar;
 			}
 			// DCLF confirms the late poses with the scene graph as the render half sees it.
-			globals::features::drawcallLimitFix.OnNativeGameHalfEnd();
+			{
+				const StallProbe::SlowScope slow("scene prepare: DCLF game half end");
+				globals::features::drawcallLimitFix.OnNativeGameHalfEnd();
+			}
 			// +0xA78, Main::Draw's tail (SE 100425, AE 107143): the sun's occlusion query flag, the engine's per-frame releases (an
 			// accumulator's pass list, a frozen ImageSpace texture, the batch renderer's last state), and the fade enable count (S5, CS's).
 			// Nothing in a native world frame fills what it releases, so it ends the game half.
