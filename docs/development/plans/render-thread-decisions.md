@@ -1737,3 +1737,16 @@ pushes until the user is back.
      20:56 reconfigure. Names now compare by text with the values. The sweep fixed three diagnostic dedupes the same way;
      PhysicalSky's global `TextureManager` is now `NdfTextureManager` (a one-definition clash with Effects11's, exit-only). Merge
      check 5/5 on Dev-Fast. Open: land-cocs needs shot references (it passed while white).
+
+## 2026-11-29: the backward flicker while walking is the engine's camera collision (rel-judder; director accepted)
+
+280. **A one-frame backward flicker of the player while walking is the third-person camera's collision, not CS**
+     (`rel-judder.md`). Over walks in native (cap 60 and 30), guest and d3d11, no game position (location, 3D root, root bone,
+     character controller, camera) ever stepped back, and the drawn body was never from a different update than its camera: the
+     camera is built in `PlayerCharacter::Update` from the 3D root, and the engine moves the root later (the "Non render-safe AI"
+     job, AE 40522), after the world view; native samples rows before that. The flicker caught in a burst: running past a thin
+     tree, the collision cast (AE 0x1408e8640, from `ThirdPersonState::Update`) snaps the camera 42 units in one update and eases
+     it out over about 60 ms. Path-dependent (1.8/min in one route, 0 in others). Not CS's to smooth (decision 8: the camera is
+     game logic); a companion engine-fix mod could limit the pull-in rate (risk: brief clipping into thin obstacles; camera mods
+     that replace the cast opt out). The earlier "vanilla" conclusion was not written down anywhere. The stall probe now records
+     player and camera positions per update and render (`tools/cs-test/judder.py`, `judder-walk`).
