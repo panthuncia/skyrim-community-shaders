@@ -168,3 +168,108 @@ Settings (AE value addresses; `Setting {vtbl, value +8, name +0x10}`): `fAnimInt
 0x142022530, `iMinBonesToGenerateWhileSitting` 0x142013848, `bUseSPUGenerate` 0x142013830,
 `fMaxFrameCounterDifferenceToConsiderVisible` 0x142013818 [V].
 
+### F5. How the serving lists run, and the stage events (AE) [V]
+
+Correction to F1's "in order": `FUN_1405fc5c0` (AE 0x1405fc5c0, called by `SetupJobLists` 0x1405faf00 once per serving list)
+builds **one idParallelJobList per serving list** and `QueueJob`s every entry. The entries of a list therefore run **in
+parallel on the JobThreads**, separated only by three marker "functions" (each is a `ret 0` stub; the builder compares pointers):
+
+| Marker | AE | Meaning in the builder |
+| --- | --- | --- |
+| `*signal/sync` (most) | 0x1405fadb0 | `AddSyncPoint(list, 1)` then `(list, 2)`: signal, then wait for everything before it |
+| `Player Anim signal` | 0x1405fad90 | signal only |
+| `Player Anim sync` | 0x1405fada0 | sync only |
+
+The `JobListEnd` entry is not queued: its function is stored at list +0x10 and run by the serving thread after the list's done
+event. The serving thread then starts the next list. List names as built: "Main update cells", "Main update player", "Main prepare
+render", "Main render scene", "Main render 1st person", "Main render end", "Main post render". The thread count for every serving
+and dynamic list is `0x142011e40` (6) [V]. Dynamic lists made beside them: ActorCombat (0x80 jobs), DynamicPreRender (0x200),
+DynamicActorUpdate, DynamicActorMovement, **DynamicActorAnim** (0x80 each), DynamicCellNode (0x400), PathRequests [V names;
+which `GetJobListByIndex(n)` each is: I].
+
+So in "Main prepare render": [Actor update end, Actor movement] -> sync -> [**Player animation**, then signal; Animation files,
+Movement avoid box, Detection, Pick reference, Auto aim run beside it] -> sync on the player's signal -> [**Actor animation**] ->
+sync -> [**Ragdoll animation**, VM update] -> sync -> [ClonePools, Combat and magic, Destructible] -> end. The player's animation
+always finishes before any NPC's starts, and Ragdoll animation waits for every NPC's [V from the table and the builder].
+
+**Stage events.** `SetJobTaskEvent(n)` (SE 68165 / AE 69514, 0x140cfd370) sets event `n` of **the calling thread's group**
+(TLS +0x880 picks the group in `BSThreadStagesManager +8`); `WaitForJobTask(group, n)` (SE 68167 / AE 69516, 0x140cfd410) is a plain
+`WaitForSingleObject(INFINITE)`. The main thread is group 1, the serving thread and JobThreads group 0 (from who sets and waits) [I
+for the TLS assignment, V for every site below]. `SetupJobLists` makes 0x1A group-0 events and 10 group-1 events [V].
+
+Group 0 (job-side) events and their setters: 1 list 1 end; 2 `Job_UI`; 3 `Job_Combat_manager`; 4 `Job_Actor_update`; **7
+`Job_Actor_animation`**; **9 `Job_Ragdoll_animation`**; 0xA/0xB `Job_Combat_and_magic`; **0xD the Havok world step**
+(`UpdateExteriorWorldJob` 0x1402b1d30, or `FUN_1402b3ae0` for an interior); **0xE `Job_Cell_animations`**; 0xF `Job_Ragdoll_post_physics`;
+0x10 `Job_Garbage`; 0x13/0x17/0x14 `Job_Non_render_safe_AI`; 0x18 `Job_TES_animation` [V].
+
+Group 1 (main-side) events: 1-4 Main::Update (AE 0x1406466cf..f9) after the TES grid update; 2 also by the camera helper
+`FUN_140733d10` (from `PlayerCharacter::Update`); 5 `CalculateAndDrawShadowCasterLights` (AE 0x1414cbcd4, after the sun cull); 6/7
+Main::Draw and Main::DrawFrame (6 after the world view, 7 after first person or at once without it); 8 after DrawInterface
+(DrawFrame 0x1406441e4); 9 after Renderer::Unlock [V sites; meanings from render-side-effects.md S1].
+
+**Who waits on what** (every `WaitForJobTask` caller, 14 sites) [V]:
+
+| Waiter | Waits for | Meaning |
+| --- | --- | --- |
+| Main::Update 0x140646187 | (0, 0x18) | TES animation (cells' non-actor `UpdateAnimationJob`) done; main thread |
+| Main::Update 0x140646753 | (0, 1) | list 1 "Main update cells" done; main thread |
+| Main::DrawFrame 0x140643f43 | (0, 2) | `Job_UI` done (list 4): **after** the world draw, before the interface |
+| `Job_Wait_Player_Update_1` | (0, 3), (1, 2) | list 2 waits for the player's update on the main thread |
+| list 1 end `Job_JobListEnd` | (1, 1) | list 2 starts after main event 1 |
+| list 2 end 0x1406d25e0 | (1, 3) | |
+| list 3 end 0x1406d29b0 | (1, 4) | "prepare render" ends no earlier than main event 4 |
+| `Wait For Shadow Culling` 0x1406d2800 | (1, 5) | **"render scene" (cell animations, the Havok step, ragdoll post physics) starts after the sun's shadow cull** |
+| `Job_Ragdoll_post_physics` | (0, 0xD) | after the Havok step |
+| list 4 end 0x1406d2e80 | (1, 6, or 8 in a pausing menu) | |
+| list 5 end 0x1406d3640 | (1, 7) | |
+| `FUN_1407394b0` (player 3D update, in Non render-safe AI) | (1, 7) | first-person update after the first-person draw |
+| list 6 end 0x1406d3660 | (1, 8), (1, 9) | |
+| `Job_Post_process` | (0, 0x14) | |
+| `BSTaskPool_HandleTask` (0x140657afe) | (0, 0x17) | task pool waits for Non render-safe AI's actor pass |
+
+And at the end of Main::Update, `JobListManager::WaitForFrameJobs` (SE 34554 / AE 35409, 0x1405fc210) waits for the serving
+thread's whole cycle (its done event, `ServingThread +0x60`).
+
+**Consequence:** the main thread **never waits for the actor animation lists by event**. It waits for them through ordering:
+in d3d11/guest, Main::DrawFrame's (0, 2) wait sits in list 4, which starts only after list 3 (all animation) ended; and in every
+mode, `WaitForFrameJobs` joins everything. In CS native (routed), Main::DrawFrame is not called, so the only joins are
+`WaitForFrameJobs` and CS's own (the engine-read window close; F8).
+
+### F6. Where the skeleton's world transforms and physics are written (AE) [V unless marked]
+
+`FUN_140bc2fe0` (the generate's write) stores each bone's **local** transform: a quaternion turned into the 3x3 at `node +0x48`
+and the translation at `node +0x6C` (NiAVObject local), or, for a `BSFlattenedBoneTree` bone without a node, its entry's local
+(entries of 0x80 bytes at tree +0x130; entry +0x70 the node, entry +0x34 the entry's world) [V]. Nothing in the animation job
+propagates world transforms [V: no `NiAVObject::Update` or `UpdateDownwardPass` call in `RunOneActorAnimationUpdateJob`'s tree,
+only the biped items' own graphs through `FUN_140212310` -> `UpdateAnimationGraphManager` 0x14054ede0].
+
+The world transforms come later, in "Main render scene":
+
+- `Job_Cell_animations` (0x1406d29d0; sets its 3D-mask bit) -> `FUN_14019c0f0(TES, Main::QFrameAnimTime)` [V]:
+  - `DAT_1420f6a40 += delta`: **the global animation clock** that every `NiUpdateData.time` of these passes uses (the player's
+    3D update and `TES 0x14019c3e0` read it) [V].
+  - Under the cell-animation spin lock `DAT_1420f7628` (recursive, owner thread id) [V].
+  - Exterior: job list `TES_CellAnimations`: `UpdateExteriorWorldJob` (0x1402b1d30: **the Havok world step**, `bhkWorld` vfunc
+    +400 with 0 [I: that +400 is the step], then `SetJobTaskEvent(0xD)`), sync, the sky cell's animated references
+    (`FUN_1402b40f0`), sync, `Pre_UpdateManagedNodesJob`, the grid cells (`FUN_140221e60`), Begin, Finish. Interior:
+    `FUN_1402b3ae0(cell, clock)` inline.
+  - `FUN_1402b3ae0` (per cell; AE id 18889 per SWF's table): the Havok world step for an attached interior (`cell +0x44 == 7`),
+    event 0xD, then **`cell3D->children[4]` (the Dynamic category node, where actors' 3D roots live) `UpdateSelectedDownwardPass`
+    (vfunc +0x168)** with `{time, flags 2}`, then the task-queue follow-ups (`FUN_140654d00`, `FUN_140655060`) [V]. SWF calls this
+    `SWF_MOVE_SELECTIVE_UPDATE` (`selectiveUpdateCalls` 18889 +0xF5 and 18894 +0x11A).
+  - So **NPC bone world transforms are propagated here**, after main event 5, on JobThreads, while Main::Draw renders in vanilla
+    [V for the call; I that the selective pass is what reaches the skeletons: the actors' 3D carry selective-update flags; not
+    traced for the exterior grid-cell path through `FUN_140221e60`].
+- `Job_Ragdoll_post_physics` (after 0xD): per high actor `UpdateRagdollPostPhysics`: ragdoll/keyframed bodies back into the bones.
+- **The player** is different: its 3D is updated in `Job_Non_render_safe_AI` -> `FUN_1407394b0` (AE id 40522):
+  third-person `NiAVObject::Update(root, {clock, 0x2001})`, `WaitForJobTask(1, 7)`, then the first-person root the same way,
+  vfunc 0x2A8, `FUN_1406a2690` (movement type sync). A mounted player's mount goes first (`FUN_140771520(mount, 1)`) [V].
+- Main::Update 0x14064679e: `FUN_14019c3e0` (AE 13292): `NiAVObject::Update(TES +0x98, {clock, 1})` on the main thread [V; which
+  root +0x98 is: I].
+- `ProcessActorAnimSG` (0x1407766c0, queued per high actor by `FUN_140771220` into Non render-safe AI's list 9) ->
+  `FUN_140771520(handle, recursing)`: mount first; then `Actor::UpdateNonRenderSafe` (vfunc 0x588, 0x14066aa10:
+  `AIProcess::Update3DModel_Impl` = **model swaps and attaches**, magic caster follow-up, the fade step `FUN_1406eb630`); when the
+  3D is visible (not `kNotVisible`, or `Main::IsRoomVisible`), the light/stealth level (`FUN_140713710`); queued equips and
+  unequips (`FUN_14070e250` -> `ActorEquipManager::EquipObject/UnequipObject`); a shader-state refresh for actors flagged at
+  actor +0xE8 bit 20 [V]. The name "Anim SG" = the animation scene-graph pass: structural 3D edits, not transforms.
+

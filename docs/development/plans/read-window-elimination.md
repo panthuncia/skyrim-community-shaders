@@ -136,6 +136,22 @@ stage 5 until the group is done, which replaces `WindowWriters`.
   `first-person-switch`, menu configs (menu frames end list 4 at event 8).
 - Effort: 3-5 days. Risk: medium; a stage set twice is harmless (manual-reset events), a stage never set hangs the update at
   `WaitForFrameJobs`, so the group must signal on every path, including failure (like the upload's timeline signal).
+- **The other side effects move with the stages.** `SideEffects::AfterRenderHalf` (`Snapshot/SideEffects.cpp:603`) does more
+  than signal [V-code]. Each item must come after the group, so each moves into the group's completion, in today's order:
+  - S7 `WriteAnimatedVisibility`: sets `kAccumulated` on animated roots and steps their fades (`StepFade`). The group's fade
+    seeds read those fade nodes, so this write after the group is required. It uses atomic flag writes and may run on the
+    finishing thread.
+  - S4, the main thread's render-unsafe bit: the engine's helper (SE 38080 / AE 39034) clears the calling thread's bit, so the
+    group clears the main thread's bit by value (read once from the main thread's TLS +0x688, animation.md F3) with the same
+    atomic AND. Until then job threads keep queueing structural edits, which is the safe direction.
+  - S2, the frame counter: the palette update's frame stamp compares against it, so an increment inside the group would let a
+    second palette update of a shared skin run again and copy current to previous (broken motion vectors) [I from the update's
+    logic, skyrim-engine-notes "Skinning"]. It moves after the group.
+  - S1, stage events 5-9.
+  - The current camera write (SE 527667 / AE 414580) stays on the main thread; nothing in the group reads it [I].
+  The main thread's later engine work in the update must not run beside the group either: DCLF's `UpdateEnd`
+  (`LatePoses::CheckAtPresent`) and the test steps (`Testing::OnGamePresent`, which can run console commands such as `coc`).
+  They move to the update's end after `WaitForFrameJobs` (the MainTick hook), which the group always precedes.
 
 **A5 (optional). Producer-side palettes.** Compute an actor's palettes at the end of its animation job (`RunOneActorAnimationUpdateJob`,
 animation.md F4) on the job's own thread, into a per-update buffer the group then only collects. Removes the palette part of
