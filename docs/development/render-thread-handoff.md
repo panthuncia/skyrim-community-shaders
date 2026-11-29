@@ -195,6 +195,8 @@ When you add a feature or a capture:
 - If a value steps with game time, use `StepOnce` or `GameStep()`. If it needs a "previous", take it from what this render side
   drew last.
 - If state is written on one thread and read on the other, publish it whole once, and add a `ThreadSide` check.
+- A new CS, ORG or OMS thread gets an OS name at its creation site and a row in `tools/cs-test/data/thread-roles.json`;
+  `sched-census` fails on a thread without one (decision 284).
 
 ## 5. Testing and debugging
 
@@ -213,6 +215,9 @@ When you add a feature or a capture:
 - **CPU saturation.** Other processes that keep every CPU busy starve the game to 2-4 updates per second in every mode. The game
   runs above normal priority; `result.json` `cpu_load` and a summary clause report saturation (decision 241). Do not build while
   timing.
+- **Thread census.** `--set run.census=true` records the game's threads beside the run and writes the CPU invariant (I-1 to I-4)
+  into `result.json`'s `sched`; `sched-census` turns it on, `+sched-invariant` adds the limits. `run.affinity = N` limits the game
+  to its first N CPUs to simulate a smaller machine. See [cpu-scheduling.md](plans/cpu-scheduling.md).
 - **`no-progress`** outcome: a native run with a `mark` step whose render thread never ran between world-ready and exit (the world
   stayed on Main::DrawFrame, for example under an open menu). Its perf numbers are invalid.
 - **Timing:** Dev-Fast is /Od. Say so when you quote it. `game.uncapped = true` turns off SSE Display Tweaks' limiter and makes the
