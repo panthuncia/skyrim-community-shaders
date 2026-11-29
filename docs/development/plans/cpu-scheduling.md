@@ -477,3 +477,24 @@ phase builds on.
   CBPC's pool scales with the update rate.
 - **Q-9. Havok's `iNumThreads` (default 1) and the tasklet manager's 6 threads?** Recommended: leave them until phase 6; the
   census shows the tasklets idle (0.01 cores) and Havok's pool is one thread.
+
+## Director's review (2026-11-29, decision 283)
+
+Accepted, with these changes:
+
+- **S-1 to S-11 accepted.** Q-1 to Q-4 and Q-6 to Q-9 as recommended.
+- **Phase 1 does not raise the main thread.** Today the main thread spins on `SwitchToThread()` in `JobList::Finish` while
+  normal-priority JobThreads run the list; above normal on 4 CPUs that spin can starve the workers it waits for. Phase 1 raises
+  the render thread, ORG's submission thread and Skyrim's serving thread only. The main thread is raised in phase 3, in the same
+  change as the Finish hook that removes the spin.
+- **Phase 3 proves no job is lost before it lowers `iMaxJobThreads`.** Step one routes lists through the dispatch hook with
+  per-list counts of jobs run and sign-offs, compared with the engine's own list bookkeeping (and the stall probe's frame-job
+  table) in d3d11, guest and native; any mismatch is fatal. Only then does `iMaxJobThreads` go to 1. Every SE id the phase uses is
+  checked in Ghidra first, and the arena observer is built from a full reading of `BSThread`'s start path (every TLS slot and
+  per-thread object a job can touch), not only the scrap heap and Havok memory.
+- **Q-5 (hybrid CPUs) moves to phase 7.** No hybrid machine is available; no untested core-type code lands before then.
+- **The wasted updates uncapped** (280-370 updates for 167 renders) are D-2's question (a display-rate cap), taken up after
+  phase 3 with the census.
+
+Lead order: wave 1 is phase 0 + 1 (one lead) and phase 5 (one lead); wave 2 is phase 2 (one lead, alone on the scheduler);
+wave 3 is phases 3 and 4 in parallel; then phase 6 by evidence and phase 7.

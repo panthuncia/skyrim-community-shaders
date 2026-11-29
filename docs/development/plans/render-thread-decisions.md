@@ -1779,3 +1779,20 @@ pushes until the user is back.
      about 176 to 88-170 renders a second; `native-vulkan+quick`'s shot lands mid fade-in after the load 3 of 3 times uncapped
      (lightness 41-47, reference 125) and passes with cap 60. Physics at uncapped rates is untested. Next: one scheduler for the game's jobs, CS's tasks and CS's threads
      (decision 283).
+
+## 2026-11-29: one CPU scheduler for Skyrim's jobs and CS's work (user direction; sched-plan; director accepted)
+
+283. **Skyrim's job lists and all of CS's CPU work run on one oneTBB scheduler; CS's threads become tasks** ([cpu-scheduling.md](cpu-scheduling.md),
+     `sched-plan.md`). User direction: a combined scheduler (Skyrim's jobs through TBB), not a worker cap or split, which is wrong
+     on every machine but the one it was tuned on. The census (`tools/cs-test/threads.py`, no in-process thread) found about 208
+     threads in native; uncapped on 16 CPUs the game ran 6.5-7.5 cores and was over-subscribed in 14-17% of samples, at 4 CPUs
+     95-97%; pools are sized from the CPU count as if each owned the machine; TBB never schedules today. Skyrim's job system is id
+     Tech 5's job lists with one dispatch point (`NotifyJobThreadForBegin`, AE 69398 / SE 68047) and jobs that carry no thread
+     index; non-worker waiters spin on `SwitchToThread` in `JobList::Finish`. Target: W = P - H workers (H: main and render in
+     native, main and `dxvk-cs` in guest, main in d3d11), three arenas (frame high, normal, background low capped at max(1, W/4),
+     raised to W while no world frame renders), Skyrim's lists dispatched into the frame arena, waiters help then block, the OMS
+     executor replaced behind `GraphScheduler`, ORG's submission thread dedicated and outside the count, a 2-thread blocking lane.
+     Invariants I-1 to I-4 (runnable threads at most P at p95; main, render and submission ready under 2%; every CS thread in the
+     inventory; void when the machine is saturated by others). Director's changes: the main thread is raised only with phase 3's
+     Finish hook; phase 3 proves every job runs before `iMaxJobThreads` goes to 1 and checks every SE id and `BSThread`'s whole
+     start path; hybrid-CPU arenas wait for phase 7. The uncapped default stays held (decision 282) until phase 3 passes the census.
