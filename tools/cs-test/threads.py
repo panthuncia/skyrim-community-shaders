@@ -303,6 +303,14 @@ def identify(pid, tids, frames_kept=8):
     return out
 
 
+def take_identified(out, path, done):
+    """Copies an identification pass's stacks into the census."""
+    if path and Path(path).exists():
+        for tid, frames in json.loads(Path(path).read_text()).items():
+            out.write(json.dumps({"kind": "identify", "tid": int(tid), **frames}) + "\n")
+        out.flush()
+
+
 def record(args):
     exe = args.exe.lower()
     me = os.getpid()
@@ -344,8 +352,7 @@ def record(args):
     others_runnable = 0
     samples = 0
     last_cpu = {}
-    identified = False
-    ident_proc, ident_path = None, None
+    ident_proc, ident_path, ident_done, ident_at = None, None, set(), 0.0
     own_cpu0 = time.process_time()
     rng = random.Random(1)
     while True:
@@ -404,11 +411,20 @@ def record(args):
             game_hist[:] = 0
             others_runnable = 0
             samples = 0
-        if not identified and args.identify_at_s and time.monotonic() - t0 >= args.identify_at_s:
-            # Symbol loads take seconds: in a second process, so sampling goes on.
-            identified = True
-            ident_path = str(args.out) + ".identify.json"
-            ident_proc = subprocess.Popen([sys.executable, __file__, "identify", str(pid), ident_path])
+        # Symbol loads take seconds: identification runs in a second process, so sampling goes on. After the first pass, threads
+        # made later are identified in further passes, one at a time, every 10 s.
+        if args.identify_at_s and time.monotonic() - t0 >= args.identify_at_s and time.monotonic() - ident_at >= 10:
+            if ident_proc is None or ident_proc.poll() is not None:
+                if ident_proc is not None:
+                    take_identified(out, ident_path, ident_done)
+                todo = [int(t) for t in game["tid"] if int(t) not in ident_done]
+                if todo:
+                    ident_path = f"{args.out}.identify{len(ident_done)}.json"
+                    ident_proc = subprocess.Popen([sys.executable, __file__, "identify", str(pid), ident_path, *map(str, todo)])
+                    ident_done.update(todo)
+                else:
+                    ident_proc = None
+                ident_at = time.monotonic()
         rest = interval - (time.perf_counter() - t_sample)
         if rest > 0:
             time.sleep(rest)
@@ -623,6 +639,7 @@ def main():
     i = sub.add_parser("identify")
     i.add_argument("pid", type=int)
     i.add_argument("out")
+    i.add_argument("tids", nargs="*", type=int)
     p = sub.add_parser("report")
     p.add_argument("census")
     p.add_argument("--run")
@@ -634,7 +651,8 @@ def main():
     elif args.cmd == "identify":
         snap = Snapshot()
         _, _, game = snap.runnable(args.pid, os.getpid())
-        found = identify(args.pid, [int(t) for t in game["tid"]]) if game is not None else {}
+        live = [int(t) for t in game["tid"]] if game is not None else []
+        found = identify(args.pid, [t for t in live if not args.tids or t in args.tids])
         Path(args.out).write_text(json.dumps(found))
     else:
         report(args)
