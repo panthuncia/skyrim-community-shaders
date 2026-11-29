@@ -11,6 +11,9 @@ Prints, per segment (the run split at each load and at each test mark, so the wa
   (cs_slow) follow;
 - the top render gaps with their render parts (native) and the update that ran meanwhile;
 - the mean part times over the updates behind gaps of 50 ms or more, against the median update.
+- the latency chain (native, rel-latency.md): per stage, from the input poll the drawn snapshot's Main::UpdatePlayer consumed to the
+  Present, and how much newer the newest published snapshot was at the render's camera and at its Present;
+- the "look" test command's steps: from the poll that carried a step to the first Present whose camera turned.
 Gaps that span a load (the loading menu open at either update's end), the two updates at each end of a segment, and pauses
 are left out. Then each load's length: from the last update before it to the first after it.
 """
@@ -52,6 +55,93 @@ def line(s):
             f"  >50 {s['over50']:3d}  >100 {s['over100']:3d}  >250 {s['over250']:3d}")
 
 
+def pct(values):
+    if not values:
+        return "     -"
+    return f"{percentile(values, 0.5):6.1f} {percentile(values, 0.99):6.1f}"
+
+
+def latency(rs):
+    """The latency chain over a segment's renders (ms). Prints p50 and p99 per stage; returns the medians."""
+    rs = [r for r in rs if r.get("poll_ns") and r.get("m.camera")]
+    if not rs:
+        return {}
+    ms = lambda a, b: (a - b) / 1e6
+    fresh, seen = [], set()
+    for r in rs:
+        if r["snapshot"] not in seen:
+            seen.add(r["snapshot"])
+            fresh.append(r)
+    rows = [
+        ("poll -> UpdatePlayer start (game input age)", [ms(r["up_start_ns"], r["poll_ns"]) for r in fresh]),
+        ("UpdatePlayer end -> capture", [ms(r["capture_ns"], r["up_end_ns"]) for r in fresh]),
+        ("capture -> publish (game frame)", [ms(r["published_ns"], r["capture_ns"]) for r in fresh]),
+        ("publish -> adoption (fresh renders)", [ms(r["m.adopted"], r["published_ns"]) for r in fresh]),
+        ("adoption -> camera", [ms(r["m.camera"], r["m.adopted"]) for r in rs]),
+        ("camera -> record end", [ms(r["m.recorded"], r["m.camera"]) for r in rs if r.get("m.recorded")]),
+        ("record end -> Present (pace, UI, End)", [ms(r["present_ns"], r["m.recorded"]) for r in rs if r.get("m.recorded")]),
+        ("  of which pace", [r["r.pace"] / 1000 for r in rs]),
+        ("  Reflex sleep before adoption", [r["r.reflex"] / 1000 for r in rs]),
+        ("poll -> Present, all renders", [ms(r["present_ns"], r["poll_ns"]) for r in rs]),
+        ("poll -> Present, fresh renders", [ms(r["present_ns"], r["poll_ns"]) for r in fresh]),
+        ("UpdatePlayer end -> Present, all", [ms(r["present_ns"], r["up_end_ns"]) for r in rs]),
+        ("publish -> camera (snapshot age at camera)", [ms(r["m.camera"], r["published_ns"]) for r in rs]),
+        ("publish -> Present (snapshot age at Present)", [ms(r["present_ns"], r["published_ns"]) for r in rs]),
+    ]
+    newer_cam = [ms(r["newest_camera_ns"], r["published_ns"]) for r in rs if r["newest_camera_ns"] > r["published_ns"]]
+    newer_pre = [ms(r["newest_present_ns"], r["published_ns"]) for r in rs if r["newest_present_ns"] > r["published_ns"]]
+    print(f"  latency chain over {len(rs)} renders ({len(fresh)} fresh), ms p50 p99:")
+    out = {}
+    for name, values in rows:
+        print(f"    {name:46s} {pct(values)}")
+        out[name.strip()] = percentile(values, 0.5) if values else None
+    print(f"    newer snapshot published by the camera: {len(newer_cam)}/{len(rs)} renders, newer by {pct(newer_cam)}")
+    print(f"    newer snapshot published by the Present: {len(newer_pre)}/{len(rs)} renders, newer by {pct(newer_pre)}")
+    out["newer_at_camera"] = (len(newer_cam) / len(rs), percentile(newer_cam, 0.5) if newer_cam else 0.0)
+    out["newer_at_present"] = (len(newer_pre) / len(rs), percentile(newer_pre, 0.5) if newer_pre else 0.0)
+    return out
+
+
+def look_steps(run, renders):
+    """Each "look" step: the poll that carried it, the first snapshot whose camera turned and that snapshot's first Present."""
+    path = Path(run) / "stall-looks.csv"
+    if not path.exists():
+        return []
+    with open(path, newline="") as f:
+        looks = [(int(r["poll_ns"]), int(r["counts"])) for r in csv.DictReader(f)]
+    snaps, first = [], {}
+    for r in renders:
+        if r.get("capture_ns") and r["snapshot"] not in first:
+            first[r["snapshot"]] = r
+            snaps.append(r)
+    snaps.sort(key=lambda r: r["capture_ns"])
+    results = []
+    for poll, counts in looks:
+        before = [r for r in snaps if r["capture_ns"] < poll]
+        if not before:
+            continue
+        base = before[-1]["yaw"]
+        for r in snaps:
+            if r["capture_ns"] <= poll:
+                continue
+            turn = abs((r["yaw"] - base + 3.14159265) % 6.2831853 - 3.14159265)
+            if turn > 0.004:
+                results.append({"counts": counts, "turn_deg": turn * 57.29578, "to_up": (r["up_start_ns"] - poll) / 1e6,
+                                "to_capture": (r["capture_ns"] - poll) / 1e6, "to_publish": (r["published_ns"] - poll) / 1e6,
+                                "to_present": (r["present_ns"] - poll) / 1e6, "consumed_poll_is_step": r["poll_ns"] >= poll})
+                break
+    if results:
+        print(f"== look steps: {len(results)} of {len(looks)} turned the camera; from the step's poll, ms p50 / min / max:")
+        for k in ("to_up", "to_capture", "to_publish", "to_present"):
+            v = [x[k] for x in results]
+            print(f"  {k:12s} {percentile(v, 0.5):6.1f} / {min(v):6.1f} / {max(v):6.1f}")
+        print(f"  turn per step {percentile([x['turn_deg'] for x in results], 0.5):.2f} deg; the turning snapshot's consumed poll is the"
+              f" step's in {sum(x['consumed_poll_is_step'] for x in results)} of {len(results)}")
+    elif looks:
+        print(f"== look steps: none of {len(looks)} turned the camera")
+    return results
+
+
 def load(run):
     run = Path(run)
     with open(run / "stall-updates.csv", newline="") as f:
@@ -69,7 +159,7 @@ def load(run):
     renders = []
     with open(run / "stall-renders.csv", newline="") as f:
         for r in csv.DictReader(f):
-            renders.append({k: int(v) for k, v in r.items()})
+            renders.append({k: float(v) if k in ("yaw", "pitch") else int(v) for k, v in r.items()})
     parts = [h for h in header[FIXED:] if not h.startswith("#") and h not in ("cs_slow", "mark")]
     counted = {h[1:] for h in header[FIXED:] if h.startswith("#")}
     return updates, renders, parts, counted
@@ -144,7 +234,7 @@ def main():
         durs = [u["dur_us"] / 1000 for u in seg]
         print(f"  update duration: p50 {percentile(durs, 0.5):.1f}  p99 {percentile(durs, 0.99):.1f}  max {max(durs):.1f} ms")
         seg_out = {"label": label, "updates": us, "renders": rsum, "age": asum, "duration_p50": percentile(durs, 0.5), "path": path, "cells": cells,
-                   "top": [], "render_top": []}
+                   "top": [], "render_top": [], "latency": latency(rs)}
         gap_recs.sort(key=lambda t: -t[0])
         for g, u in gap_recs[: a.top]:
             items, desc = describe(u, parts, counted)
@@ -193,6 +283,7 @@ def main():
         g = (first["start_ns"] - last["end_ns"]) / 1e9
         print(f"== load at ({last['x']:.0f}, {last['y']:.0f}) -> ({first['x']:.0f}, {first['y']:.0f}): {g:.2f} s, interior={int(first['interior'])}")
         out["loads"].append({"seconds": g, "interior": int(first["interior"])})
+    out["looks"] = look_steps(a.run, renders)
     if a.json:
         Path(a.json).write_text(json.dumps(out, indent=1))
 

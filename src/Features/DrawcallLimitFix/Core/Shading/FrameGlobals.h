@@ -99,6 +99,12 @@ namespace DCLF
 		std::uint64_t cullHiddenSequence = 0;
 		// Geometry keys under the first-person root as the frame's start walked them. Sorted. Used by a diagnostic.
 		std::vector<const RE::NiAVObject*> firstPersonGeometry;
+		// The player's third-person root and its reference (keys, never dereferenced), and whether the update's snapshot hides the
+		// root. The walk keeps the root's members whatever its bit, and the ticket's rows hide them (kHiddenBoundRadius), so a pov
+		// switch shows or hides the body with the camera of the same update.
+		const RE::NiAVObject* thirdPersonRoot = nullptr;
+		const void* thirdPersonOwner = nullptr;
+		bool thirdPersonHidden = false;
 		std::uint32_t membershipWitness = 0;
 		TechniqueInputs technique;
 		// A reference on technique.shadowMask. The technique rows name it and the scene work requests its binding, so it must outlive the request.

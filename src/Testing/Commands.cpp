@@ -66,6 +66,30 @@ namespace Testing
 		};
 		Motion moving, turning;
 
+		// The "look" command's mouse counts: a steady amount each input poll, and a one-poll step. Any thread.
+		std::atomic<std::int32_t> g_lookSteady{ 0 };
+		std::atomic<std::int32_t> g_lookStep{ 0 };
+
+		/**
+		 * @brief "look": <counts> each input poll from now on (0 stops), or step:<counts> in the next poll only. Horizontal mouse counts
+		 * added to the look vector the poll's events left (an unfocused game drops its mouse events), so the next player update turns
+		 * the player or the camera by its own rules. Background-safe: no OS input.
+		 * The stall probe logs each step's poll time (stall-looks.csv), so stall.py can time the step to the first Present that shows it.
+		 */
+		bool StartLook(const std::string& a_arg, std::string& a_error)
+		{
+			const bool step = a_arg.starts_with("step:");
+			const std::string digits = step ? a_arg.substr(5) : a_arg;
+			std::int32_t counts = 0;
+			const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), counts);
+			if (error != std::errc{} || end != digits.data() + digits.size()) {
+				a_error = fmt::format("'{}' is not <counts> or step:<counts>", a_arg);
+				return false;
+			}
+			(step ? g_lookStep : g_lookSteady).store(counts, std::memory_order_release);
+			return true;
+		}
+
 		void AddTask(std::function<void()> a_task);
 
 		// The "route" command's run: its points (x, y), on the main thread once started. One steering task is queued at a time.
@@ -967,6 +991,7 @@ namespace Testing
 			RegisterCommand("cast", Cast::Start);
 			RegisterCommand("move", [](const std::string& a_arg, std::string& a_error) { return ParseMotion(a_arg, moving, a_error); });
 			RegisterCommand("turn", [](const std::string& a_arg, std::string& a_error) { return ParseMotion(a_arg, turning, a_error); });
+			RegisterCommand("look", StartLook);
 			RegisterCommand("route", StartRoute);
 			RegisterCommand("signal", [](const std::string& a_arg, std::string&) {
 				auto& registry = Commands();
@@ -1710,6 +1735,24 @@ namespace Testing
 			const float sidestep = now < route.sidestepUntil ? 1.5707964f : 0.0f;
 			player->SetHeading(std::atan2(point.first - position.x, point.second - position.y) + sidestep);
 		});
+	}
+
+	std::int32_t TakeLookCounts()
+	{
+		const auto step = g_lookStep.exchange(0, std::memory_order_acq_rel);
+		if (step)
+			StallProbe::OnLookStep(step);
+		return g_lookSteady.load(std::memory_order_acquire) + step;
+	}
+
+	void ApplyLook(std::int32_t a_counts)
+	{
+		if (!a_counts)
+			return;
+		// PlayerControls::ProcessEvent cleared the look vector and set it from this poll's events. It is a rate: the player's update
+		// multiplies it by its frame time. 0.015 a count is the default mouse yaw (0.0125 * 0.02 radians a count) at 60 updates a second.
+		if (auto* controls = RE::PlayerControls::GetSingleton())
+			controls->data.lookInputVec.x += static_cast<float>(a_counts) * 0.015f;
 	}
 
 	void TickCommands()

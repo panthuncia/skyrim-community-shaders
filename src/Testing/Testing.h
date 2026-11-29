@@ -49,6 +49,12 @@ namespace Testing
 	 */
 	void OnGameUpdate();
 
+	/** @brief The input poll's event dispatch (Hooks.cpp), serving thread: the "look" command's mouse counts for this poll. */
+	std::int32_t TakeLookCounts();
+
+	/** @brief The same, after the dispatch: a_counts join the player's look vector, which the next player update reads. */
+	void ApplyLook(std::int32_t a_counts);
+
 	/** @brief Whether a test configuration was read: this run is a test run. */
 	bool Configured();
 

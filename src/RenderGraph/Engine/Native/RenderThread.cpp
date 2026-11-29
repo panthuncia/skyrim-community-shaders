@@ -343,6 +343,13 @@ namespace RenderGraph::Engine::Native::RenderThread
 			unlock(a_renderer);
 			AddMax(g_stats.heldUs, g_stats.heldMaxUs, Micros(std::chrono::steady_clock::now() - locked));
 		};
+		// The present's pacing waits for the GPU (the previous present, the frame latency's work). It runs before the adoption, so the
+		// render takes the newest snapshot once the GPU has room for it, and before any lock, so game-thread engine code that takes the
+		// lock does not wait too. The present's own pacing then finds nothing left to wait for.
+		{
+			const StallProbe::RenderScope probe(StallProbe::RenderPart::Pace);
+			Native::PacePresent();
+		}
 		// Reflex's sleep paces renders (the frame limit, low-latency mode) and comes before the adoption, so the render takes the newest
 		// snapshot when it wakes.
 		if (t_renderThread) {
@@ -358,6 +365,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 			const StallProbe::RenderScope probe(StallProbe::RenderPart::Adopt);
 			Frame::Driver::StartRendererFrame();
 		}
+		StallProbe::MarkRender(StallProbe::RenderMark::Adopted);
 		const auto adopted = std::chrono::steady_clock::now();
 		const auto& snapshot = Snapshot::Current();
 		const auto* payload = snapshot ? PayloadOf(*snapshot) : nullptr;
@@ -388,9 +396,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		}
 		part.emplace(StallProbe::RenderPart::Record);
 		Scene::RecordRouted(payload->prepared);
-		// The present's pacing waits for the GPU. Wait before the lock, so game-thread engine code that takes it does not wait too.
-		part.emplace(StallProbe::RenderPart::Pace);
-		Native::PacePresent();
+		StallProbe::MarkRender(StallProbe::RenderMark::Recorded);
 		part.emplace(StallProbe::RenderPart::Interface);
 		if (engineCode) {
 			lock(renderer);

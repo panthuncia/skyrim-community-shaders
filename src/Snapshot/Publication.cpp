@@ -28,6 +28,7 @@
 #include <atomic>
 #include <charconv>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -292,10 +293,12 @@ namespace Snapshot
 			const RE::FormID worldId = world ? world->GetFormID() : 0;
 			a_snapshot.interior = cell && cell->IsInteriorCell();
 			a_snapshot.worldLoaded = has3D && cell;
-			// Taken before the water update (WaterEffects::Capture), as RenderPlayerView takes it before SetupSunAndSky: in first
-			// person the reflection cube's update hides the root and leaves it to the first-person block to show again.
+			// Both roots' bits are taken before the water update (WaterEffects::Capture), as RenderPlayerView takes them before
+			// SetupSunAndSky: the reflection cube's update hides the player's current root and leaves the frame to show it again.
 			const auto* firstPersonRoot = player ? player->Get3D1(true) : nullptr;
 			a_snapshot.firstPersonShown = firstPersonRoot && !firstPersonRoot->GetFlags().any(RE::NiAVObject::Flag::kHidden);
+			const auto* thirdPersonRoot = player ? player->Get3D1(false) : nullptr;
+			a_snapshot.thirdPersonShown = thirdPersonRoot && !thirdPersonRoot->GetFlags().any(RE::NiAVObject::Flag::kHidden);
 			a_snapshot.kind = MainThreadKind(menus, has3D);
 			a_snapshot.loadEpoch = g_loadEpoch.load(std::memory_order_acquire);
 			a_snapshot.engine = CaptureEngineValues();
@@ -383,6 +386,7 @@ namespace Snapshot
 				Retire::LetGo(std::move(dropped));
 			}
 			a_fresh->published = std::chrono::steady_clock::now();
+			StallProbe::OnPublish(std::chrono::duration_cast<std::chrono::nanoseconds>(a_fresh->published.time_since_epoch()).count());
 			std::shared_ptr<const FrameSnapshot> published = std::move(a_fresh);
 			Retire::LetGo(std::exchange(Game().previous, published));
 			Slot().Post(std::make_unique<std::shared_ptr<const FrameSnapshot>>(std::move(published)));
@@ -578,6 +582,12 @@ namespace Snapshot
 			{
 				const StallProbe::SlowScope slow("capture: core fields");
 				FillCore(*fresh, previous, game);
+			}
+			// The stall probe's latency chain: the update's camera is taken. The view direction is the rotation's first column.
+			if (StallProbe::On()) {
+				const auto& rotation = fresh->cameras.Current(ViewId::Main).rotation;
+				const float x = rotation.entry[0][0], y = rotation.entry[1][0], z = rotation.entry[2][0];
+				StallProbe::OnCapture(fresh->id, std::atan2(x, y), std::asin(std::clamp(z, -1.0f, 1.0f)));
 			}
 			// Native: the update's UI stream, set once its DrawInterface finished it (Snapshot/UiCommandStream.h).
 			static const bool native = RenderGraph::Engine::Native::Requested();

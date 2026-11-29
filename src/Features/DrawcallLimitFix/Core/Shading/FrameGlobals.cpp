@@ -8,6 +8,7 @@
 #include "Features/DrawcallLimitFix/Core/Shading/MaterialPort.h"
 #include "Features/DrawcallLimitFix/Core/Engine/Walkers.h"
 #include "Snapshot/EngineReads.h"
+#include "Snapshot/Publication.h"
 
 #include "Features/DrawcallLimitFix/Core/Settings/Toggles.h"
 #include "Features/DrawcallLimitFix/Core/Extensions/Views.h"
@@ -372,6 +373,13 @@ namespace DCLF
 				// The root view's diagnostics, with the membership just synced.
 				NoteSubtreeSynced("at the frame's start", true);
 			}
+		}
+		// The snapshot's bit, taken before the water update hides the player's current root for its faces.
+		if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton())) {
+			g->thirdPersonRoot = player->Get3D1(false);
+			g->thirdPersonOwner = g->thirdPersonRoot ? g->thirdPersonRoot->GetUserData() : nullptr;
+			const auto& snapshot = ::Snapshot::Building();
+			g->thirdPersonHidden = g->thirdPersonRoot && snapshot && !snapshot->thirdPersonShown;
 		}
 		g->membershipWitness = PrimaryCull::MembershipWitness(*g);
 		g->technique = SampleTechniqueInputs();
