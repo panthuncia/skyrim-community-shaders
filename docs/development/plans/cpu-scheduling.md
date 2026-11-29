@@ -498,3 +498,9 @@ Accepted, with these changes:
 
 Lead order: wave 1 is phase 0 + 1 (one lead) and phase 5 (one lead); wave 2 is phase 2 (one lead, alone on the scheduler);
 wave 3 is phases 3 and 4 in parallel; then phase 6 by evidence and phase 7.
+
+## Progress
+
+- **Phases 0 and 1: done** (2026-11-29, decision 284, [sched-p01.md](sched-p01.md)). The census is a cs-test run option; every
+  thread is named; render, submission and serving threads are above normal.
+- Phase 5: in progress (sched-p5). Phase 2: in progress (sched-p2).

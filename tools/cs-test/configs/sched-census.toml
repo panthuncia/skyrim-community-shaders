@@ -1,15 +1,20 @@
-# CPU scheduling census (cpu-scheduling.md): three segments marked for tools/cs-test/threads.py and stall.py: standing still
-# in the pinned scene ("still"), a steady look turn ("turn") and the stall-walk route across the tundra ("walk-start" to
-# "walk-end"; cells load). No frame limit or vsync (game.uncapped). Record the census beside the run:
-#   python tools/cs-test/threads.py record <out.jsonl> &   (it waits for the game, ends with it)
-# then threads.py report <out.jsonl> --run <run folder>. Turn on the stall probe for the marks and the update and render rates:
-# --set env.CS_STALL_PROBE=1. Compose it with a mode and a cap: native-vulkan+sched-census (uncapped updates with
-# --set 'saved_settings.Advanced."Update Rate Cap"=0'), native-vulkan+sched-census (cap 60 is the default here), guest+sched-census, d3d11+sched-census.
+# CPU scheduling census (cpu-scheduling.md): run.census records every thread's state beside the run (threads.py) and
+# result.json's "sched" has, per segment, the invariant's numbers (I-1: the game's runnable threads against its CPUs; I-2:
+# the frame-critical threads' ready shares; the busiest threads), I-3 over the run, and I-4 from cpu_load. Three segments,
+# marked by the stall probe: standing still in the pinned scene ("still"), a steady look turn ("turn") and the stall-walk
+# route across the tundra ("walk-start" to "walk-end"; cells load). No frame limit or vsync (game.uncapped). It fails on a
+# CS, ORG or OMS thread outside the inventory (data/thread-roles.json); compose sched-invariant for the invariant's limits.
+# Compose it with a mode: native-vulkan+sched-census, guest+sched-census, d3d11+sched-census. Uncapped updates:
+# --set 'saved_settings.Advanced={"Update Rate Cap"=0}'; fewer CPUs: --set run.affinity=4.
 extends = ["base"]
 
 [run]
 timeout_s = 600
 exclusive = true
+census = true
+
+[cs]
+stall_probe = true
 
 [game]
 uncapped = true
@@ -161,3 +166,6 @@ arg = ""
 
 [expect]
 reach = "world-ready"
+
+[expect.sched]
+unknown_threads = true

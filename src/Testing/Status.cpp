@@ -268,6 +268,7 @@ namespace Testing
 			}
 			WriteStatus();
 			std::thread([] {
+				SetThreadDescription(GetCurrentThread(), L"CS test status");
 				auto lastWrite = std::chrono::steady_clock::now();
 				for (;;) {
 					std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -306,6 +307,7 @@ namespace Testing
 		if (*a_exitAfterMs == 0)
 			EndProcess(a_outcome);
 		std::thread([outcome = std::string(a_outcome), ms = *a_exitAfterMs] {
+			SetThreadDescription(GetCurrentThread(), L"CS test exit timer");
 			Sleep(ms);
 			logger::info("[TEST] ending the process ({})", outcome);
 			EndProcess(outcome);

@@ -3194,6 +3194,7 @@ namespace SIE
 	void ShaderCache::ManageCompilationSet(std::stop_token stoken)
 	{
 		managementThread = GetCurrentThread();
+		SetThreadDescription(managementThread, L"CS shader cache manager");
 		SetThreadPriority(managementThread, THREAD_PRIORITY_BELOW_NORMAL);
 		while (!stoken.stop_requested()) {
 			auto next = compilationSet.TryTakeNext(stoken);
@@ -3892,6 +3893,7 @@ namespace SIE
 
 	void UpdateListener::processQueue()
 	{
+		SetThreadDescription(GetCurrentThread(), L"CS shader file watcher");
 		SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
 		std::unique_lock lock(actionMutex, std::defer_lock);
 		auto cache = globals::shaderCache;

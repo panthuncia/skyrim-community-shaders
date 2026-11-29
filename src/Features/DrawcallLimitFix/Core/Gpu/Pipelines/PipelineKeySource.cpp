@@ -193,6 +193,7 @@ namespace DCLF
 		if (saveQueued.exchange(true))
 			return;
 		std::thread([this] {
+			SetThreadDescription(GetCurrentThread(), L"CS DCLF manifest save");
 			SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
 			// Keys come in bursts after a load, so a save waits a moment to take the rest of the burst.
 			std::this_thread::sleep_for(std::chrono::seconds(2));

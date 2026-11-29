@@ -73,6 +73,8 @@ namespace RenderGraph::Engine::Native::RenderThread
 		{
 			t_renderThread = true;
 			::SetThreadDescription(::GetCurrentThread(), L"CS native render thread");
+			// Above normal: it is the frame's critical path and outranks the preparation workers (cpu-scheduling.md, phase 1).
+			::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
 			// Its Begins adopt the newest published snapshot and publish no frame-only one.
 			const Frame::Driver::GameSnapshotRenderScope scope;
 			auto& thread = Get();

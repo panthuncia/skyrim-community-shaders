@@ -134,6 +134,7 @@ namespace MemProbe
 					std::fputs("epochMs,frame,label,localMiB,budgetMiB,nonLocalMiB,privateMiB,workingSetMiB\n", file);
 			}
 			std::thread([] {
+				SetThreadDescription(GetCurrentThread(), L"CS memory probe");
 				for (;;) {
 					Row("");
 					std::this_thread::sleep_for(std::chrono::seconds(1));

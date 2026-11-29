@@ -1796,3 +1796,17 @@ pushes until the user is back.
      inventory; void when the machine is saturated by others). Director's changes: the main thread is raised only with phase 3's
      Finish hook; phase 3 proves every job runs before `iMaxJobThreads` goes to 1 and checks every SE id and `BSThread`'s whole
      start path; hybrid-CPU arenas wait for phase 7. The uncapped default stays held (decision 282) until phase 3 passes the census.
+
+## 2026-11-29: CPU scheduling phases 0 and 1, census and thread names (sched-p01; director accepted)
+
+284. **Phases 0 and 1 of the CPU scheduling roadmap** ([sched-p01.md](sched-p01.md)). cs-test's `run.census` records the thread
+     census beside a run and writes I-1 to I-4 into `result.json`'s `sched`; `expect.sched` holds the limits, with the new outcome
+     `inconclusive` when only I-1 or I-2 limits break on a machine other processes saturate (I-3 always fails). Roles are data
+     (`tools/cs-test/data/thread-roles.json`); `run.affinity` simulates fewer CPUs. `sched-census` fails only on I-3; the I-1/I-2
+     limits sit in the composable `sched-invariant` until phase 7 sets release thresholds. Every CS, ORG and OMS thread is named at
+     its creation site (ORG's public `ThreadIdentity.h`); the native render thread, ORG's submission thread and Skyrim's serving
+     thread (raised at kDataLoaded in every mode, VR skipped) run above normal; the main thread waits for phase 3. At 4 CPUs, cap
+     60 (both sets quiet): render 4.4-5.3% ready to 0.2-0.9%, submission 3.3-5.1% to 0.7-2.3%, serving 11-15% to 0-0.2%;
+     uncapped at 4 CPUs the serving thread went from 28-45% to 0-1.2%. Over-subscription (I-1) and the main thread's waits are
+     unchanged, as expected before phases 2-3. Director: the agent's decisions are confirmed as listed in the notes; a new thread
+     needs a name and a roles row (handoff section 4).

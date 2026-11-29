@@ -1,0 +1,12 @@
+# The CPU scheduling invariant's limits (cpu-scheduling.md, The invariant): compose it with sched-census, as in
+# native-vulkan+sched-census+sched-invariant. I-1: the game's runnable threads at normal priority or above stay within its
+# CPUs (the worst second's 95th percentile at most the CPUs, above them in under 1% of samples); I-2: the main, render,
+# submission threads (and dxvk-cs in guest) ready under 2%. Today's builds break both; phase 7 sets the release thresholds.
+
+[run]
+census = true
+
+[expect.sched]
+over_share = 0.01
+p95_over_cpus = 0
+ready = 0.02

@@ -672,7 +672,9 @@ namespace SIE
 		// Background (in-game): half of P-cores only, to avoid starving the render thread.
 		int32_t compilationThreadCount = GetDefaultCompilationThreadCount();
 		int32_t backgroundCompilationThreadCount = std::max(static_cast<int32_t>(Util::GetPerformanceCoreCount()) / 2, 1);
-		BS::thread_pool<> compilationPool{ static_cast<std::size_t>(compilationThreadCount) };
+		BS::thread_pool<> compilationPool{ static_cast<std::size_t>(compilationThreadCount), [](std::size_t a_index) {
+											  SetThreadDescription(GetCurrentThread(), std::format(L"CS shader compile {}", a_index).c_str());
+										  } };
 		std::jthread managementJthread;  // dedicated thread for ManageCompilationSet (not in pool)
 		/** @brief Switches compilation mode, dropping unstarted precompiles when entering background mode, and wakes the dispatcher. */
 		void SetBackgroundCompilation(bool value);

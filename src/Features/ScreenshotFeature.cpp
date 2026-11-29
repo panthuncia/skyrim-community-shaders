@@ -1051,6 +1051,7 @@ void ScreenshotFeature::EnqueueScreenshot(PendingScreenshot&& screenshot)
 
 void ScreenshotFeature::ScreenshotWorkerLoop()
 {
+	SetThreadDescription(GetCurrentThread(), L"CS screenshot");
 	CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 	while (true) {
 		PendingScreenshot screenshot;
