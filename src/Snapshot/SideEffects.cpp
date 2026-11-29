@@ -3,6 +3,7 @@
 #include "Features/SubsurfaceScattering.h"
 #include "Globals.h"
 #include "Snapshot/EngineReads.h"
+#include "StallProbe.h"
 #include "State.h"
 
 #include "Snapshot/FaceTint.h"
@@ -150,6 +151,8 @@ namespace Snapshot::SideEffects
 					return;
 				}
 				func(a_stage);
+				if (a_stage >= 5 && a_stage <= 9)
+					StallProbe::OnLookHop(StallProbe::LookHop::Stage, static_cast<float>(a_stage));
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};

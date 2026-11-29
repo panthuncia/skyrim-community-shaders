@@ -161,7 +161,15 @@ namespace StallProbe
 		PlayerOut,    // PlayerCharacter::Update ended
 		CameraState,  // the third- or first-person camera state's Update started (1 third, 2 first)
 		Capture,      // CS captured the update's camera (camera yaw)
-		CameraOut,    // the camera state's Update ended (third person: currentYaw, and targetYaw as the second value)
+		CameraOut,    // the camera state's Update ended (third person: currentYaw, and the collision blend as the second value)
+		SampleIn,     // DCLF's sampling job for a ticket started (the ticket's snapshot as the id)
+		SampleOut,    // that job ended: the rows it read are the ticket's
+		DrawIn,       // an unrouted Main::DrawFrame started (the engine draws there in plain D3D11)
+		DrawOut,      // it ended
+		UpdateEnd,    // Main::Update returned (the frame jobs are joined)
+		JobEnd,       // a timed frame job ended, on its thread (its slot as the value)
+		PlayerMoved,  // the Non render-safe AI job updated the player's third-person 3D (AE 40522): the drawn body moves here
+		Stage,        // a render stage event 5-9 was set (its number as the value): 6 after the world view, 7 after the first-person view
 		kCount
 	};
 
@@ -174,8 +182,12 @@ namespace StallProbe
 	/** @brief Game thread, at the start of CS's Main::DrawFrame thunk: CS_LOOK_SAME_UPDATE bit 2 runs PlayerCamera::Update again. */
 	void BeforeCapture();
 
-	/** @brief Logs one look hop with the world camera's yaw. Any thread. */
-	void OnLookHop(LookHop a_hop, float a_value, float a_value2 = 0.0f) noexcept;
+	/**
+	* @brief Logs one look hop with the world camera's yaw, and the positions the movement table needs (the player's data.location,
+	* third-person root, root bone and character controller, and the world camera): stall-moves.csv. a_id names a snapshot when the
+	* hop belongs to one. Any thread.
+	*/
+	void OnLookHop(LookHop a_hop, float a_value, float a_value2 = 0.0f, std::uint64_t a_id = 0) noexcept;
 
 	/** @brief QueryPerformanceCounter. */
 	std::int64_t Now() noexcept;

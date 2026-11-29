@@ -1,5 +1,6 @@
 #include "StallProbe.h"
 
+#include "RenderGraph/Engine/Native/Native.h"
 #include "RenderGraph/Switches.h"
 #include "Snapshot/Publication.h"
 #include "Testing/Testing.h"
@@ -79,11 +80,15 @@ namespace StallProbe
 			std::uint32_t thread = 0;
 			LookHop hop = LookHop::kCount;
 			float yaw = 0.0f, value = 0.0f, value2 = 0.0f, camera = 0.0f, target = 0.0f, node = 0.0f;
+			std::uint64_t id = 0;
+			// The movement table: data.location, the third-person root, its root bone, the character controller, the world camera.
+			RE::NiPoint3 location, root, bone, controller, cameraAt;
 		};
 		// About nine minutes at 60 updates a second with ten hops an update.
 		constexpr std::size_t kHops = 1 << 19;
 		constexpr const char* kHopNames[static_cast<std::size_t>(LookHop::kCount)] = { "poll", "agent_in", "agent_out", "delta_in",
-			"delta_out", "player_in", "player_out", "camera_state", "capture", "camera_out" };
+			"delta_out", "player_in", "player_out", "camera_state", "capture", "camera_out", "sample_in", "sample_out", "draw_in", "draw_out",
+			"update_end", "job_end", "player_moved", "stage" };
 		constexpr const char* kUpdatePlayerSite = "Main::UpdatePlayer (in Main::Update)";
 
 		struct State
@@ -92,6 +97,7 @@ namespace StallProbe
 			std::array<std::atomic<std::uint32_t>, kMaxSlots> siteThread{};
 			std::array<std::atomic<std::uint32_t>, kMaxSlots> siteCalls{};
 			std::array<bool, kMaxSlots> siteCounted{};
+			std::array<bool, kMaxSlots> siteJob{};  // a serving-thread frame job's slot
 			std::array<const char*, kMaxSlots> siteNames{};
 			std::array<std::int64_t, kParts> partTicks{};  // game thread
 			std::string slow;							  // game thread: this update's SlowScope steps of 4 ms or more
@@ -114,6 +120,10 @@ namespace StallProbe
 			std::vector<std::pair<std::int64_t, std::int32_t>> looks;  // under lookMutex: the look steps' poll times and counts
 			std::unique_ptr<Hop[]> hops = std::make_unique<Hop[]>(kHops);
 			std::atomic<std::size_t> hopCount{ 0 };
+			// The player's root bone, found on the main thread; every one found is held to the end, so any thread may read it.
+			std::atomic<RE::NiAVObject*> bone{ nullptr };
+			const RE::NiAVObject* boneRoot = nullptr;              // main thread
+			std::vector<RE::NiPointer<RE::NiAVObject>> bonesHeld;  // main thread
 		};
 
 		State* g_state = nullptr;
@@ -228,11 +238,15 @@ namespace StallProbe
 			}
 			{
 				std::ofstream out(directory / "stall-hops.csv");
-				out << "ns,thread,hop,yaw,value,value2,camera,target,node\n";
+				out << "ns,thread,hop,yaw,value,value2,camera,target,node,id,loc_x,loc_y,loc_z,root_x,root_y,root_z,bone_x,bone_y,bone_z,cc_x,"
+					   "cc_y,cc_z,cam_x,cam_y,cam_z\n";
 				const auto hops = std::min(s.hopCount.load(std::memory_order_acquire), kHops);
 				for (std::size_t i = 0; i < hops; ++i) {
 					const auto& h = s.hops[i];
-					out << h.ns << ',' << h.thread << ',' << kHopNames[static_cast<std::size_t>(h.hop)] << ',' << h.yaw << ',' << h.value << ',' << h.value2 << ',' << h.camera << ',' << h.target << ',' << h.node << '\n';
+					out << h.ns << ',' << h.thread << ',' << kHopNames[static_cast<std::size_t>(h.hop)] << ',' << h.yaw << ',' << h.value << ',' << h.value2 << ',' << h.camera << ',' << h.target << ',' << h.node << ',' << h.id;
+					for (const auto* p : { &h.location, &h.root, &h.bone, &h.controller, &h.cameraAt })
+						out << ',' << p->x << ',' << p->y << ',' << p->z;
+					out << '\n';
 				}
 			}
 			{
@@ -370,6 +384,7 @@ namespace StallProbe
 		if (On() && a_slot < kMaxSlots) {
 			g_state->siteNames[a_slot] = a_name;
 			g_state->siteCounted[a_slot] = a_counted;
+			g_state->siteJob[a_slot] = std::string_view(a_name).starts_with("job ");
 			if (std::string_view(a_name) == kUpdatePlayerSite)
 				g_state->updatePlayerSlot = a_slot;
 		}
@@ -386,6 +401,9 @@ namespace StallProbe
 			s.updatePlayerStartNs = s.updatePlayerEndNs - ToNs(a_ticks);
 			s.updatePlayerPollNs = s.lastPollNs.load(std::memory_order_acquire);
 		}
+		// The movement table: the player's positions as each frame job ends, so the job that moves the body is named.
+		if (s.siteJob[a_slot])
+			OnLookHop(LookHop::JobEnd, static_cast<float>(a_slot));
 		// The first call names the site's thread, so a sampler can be pointed at the serving thread.
 		if (!s.siteThread[a_slot].exchange(::GetCurrentThreadId(), std::memory_order_relaxed))
 			logger::info("[StallProbe] site {} first ran on thread {}", s.siteNames[a_slot], ::GetCurrentThreadId());
@@ -433,6 +451,7 @@ namespace StallProbe
 		}
 		if (s.updateCount < kUpdateRecords)
 			s.updates[s.updateCount++] = std::move(record);
+		OnLookHop(LookHop::UpdateEnd, 0.0f);
 	}
 
 	void Mark(const std::string& a_name)
@@ -502,7 +521,7 @@ namespace StallProbe
 		chain.yaw = a_yaw;
 		chain.pitch = a_pitch;
 		chain.id.store(a_snapshot, std::memory_order_release);
-		OnLookHop(LookHop::Capture, a_yaw);
+		OnLookHop(LookHop::Capture, a_yaw, 0.0f, a_snapshot);
 	}
 
 	void OnPublish(std::int64_t a_publishedNs) noexcept
@@ -528,7 +547,7 @@ namespace StallProbe
 		g_state->looks.emplace_back(SteadyNs(), a_counts);
 	}
 
-	void OnLookHop(LookHop a_hop, float a_value, float a_value2) noexcept
+	void OnLookHop(LookHop a_hop, float a_value, float a_value2, std::uint64_t a_id) noexcept
 	{
 		if (!On())
 			return;
@@ -555,7 +574,32 @@ namespace StallProbe
 					node = std::atan2(rotation.entry[0][0], rotation.entry[1][0]);
 				}
 		}
-		s.hops[at] = { SteadyNs(), ::GetCurrentThreadId(), a_hop, player ? player->data.angle.z : 0.0f, a_value, a_value2, camera, target, node };
+		Hop hop{ SteadyNs(), ::GetCurrentThreadId(), a_hop, player ? player->data.angle.z : 0.0f, a_value, a_value2, camera, target, node, a_id };
+		if (const auto* worldCamera = RE::Main::WorldRootCamera())
+			hop.cameraAt = worldCamera->world.translate;
+		if (player) {
+			hop.location = player->data.location;
+			// The root bone is looked up on the main thread only (the walk is not safe beside a 3D change) and held.
+			auto* third = const_cast<RE::PlayerCharacter*>(player)->Get3D(false);
+			if (third && third != s.boneRoot && s.mainThread && ::GetCurrentThreadId() == s.mainThread) {
+				s.boneRoot = third;
+				if (auto* found = third->GetObjectByName("NPC Root [Root]")) {
+					s.bonesHeld.emplace_back(found);
+					s.bone.store(found, std::memory_order_release);
+				}
+			}
+			if (third)
+				hop.root = third->world.translate;
+			if (const auto* bone = s.bone.load(std::memory_order_acquire))
+				hop.bone = bone->world.translate;
+			if (const auto* controller = player->GetCharController()) {
+				RE::hkVector4 position;
+				controller->GetPosition(position, false);
+				const float scale = RE::bhkWorld::GetWorldScaleInverse();
+				hop.controller = { position.quad.m128_f32[0] * scale, position.quad.m128_f32[1] * scale, position.quad.m128_f32[2] * scale };
+			}
+		}
+		s.hops[at] = hop;
 	}
 
 	namespace
@@ -645,11 +689,42 @@ namespace StallProbe
 				OnLookHop(LookHop::CameraState, static_cast<float>(Kind));
 				func(a_state, a_next);
 				if constexpr (Kind == 1) {
+					// The second value is the collision blend (collisionPosValid, written by AE 0x1408e8640): 0 when the camera caster hit
+					// this update (the camera snapped in), rising to 1 as it eases back out, FLT_MAX when no blend runs.
 					const auto* third = static_cast<const RE::ThirdPersonState*>(a_state);
-					OnLookHop(LookHop::CameraOut, third->currentYaw, third->targetYaw);
+					OnLookHop(LookHop::CameraOut, third->currentYaw, third->collisionPosValid);
 				} else {
 					OnLookHop(LookHop::CameraOut, 0.0f);
 				}
+			}
+			static inline REL::Relocation<decltype(thunk)> func;
+		};
+
+		/**
+		* The Non render-safe AI job's player part (AE 40522) updates the third-person 3D at +0x94, then waits for stage event 7 and
+		* updates the first-person 3D. Its job list starts after stage event 6 (the world view drawn).
+		*/
+		struct PlayerThirdPersonUpdate
+		{
+			static void thunk(RE::NiAVObject* a_root, RE::NiUpdateData* a_data)
+			{
+				func(a_root, a_data);
+				OnLookHop(LookHop::PlayerMoved, 0.0f);
+			}
+			static inline REL::Relocation<decltype(thunk)> func;
+		};
+	}
+
+	namespace
+	{
+		/** @brief SetJobTaskEvent (SE 68165, AE 69514) outside native (native's side effects detour it and log the hop there). */
+		struct StageEvent
+		{
+			static void thunk(std::uint32_t a_stage)
+			{
+				func(a_stage);
+				if (a_stage >= 5 && a_stage <= 9)
+					OnLookHop(LookHop::Stage, static_cast<float>(a_stage));
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -675,11 +750,21 @@ namespace StallProbe
 				SKSE::stl::report_and_fail("CS_LOOK_SAME_UPDATE: the Poll controls job has no tail jump at +0x23");
 			SKSE::GetTrampoline().write_branch<5>(jump, PollControlsJob::thunk);
 		}
+		// The player's third-person 3D update in the Non render-safe AI job (AE only: the call's place is known there).
+		if (REL::Module::IsAE() && On()) {
+			const auto call = REL::ID(40522).address() + 0x94;
+			if (*reinterpret_cast<const std::uint8_t*>(call) != 0xE8)
+				SKSE::stl::report_and_fail("rel-judder: AE 40522 has no call at +0x94");
+			stl::write_thunk_call<PlayerThirdPersonUpdate>(call);
+			logger::info("[StallProbe] the player's third-person 3D update (AE 40522 +0x94) is hooked");
+		}
 		if (!On()) {
 			if (mode & 1)
 				stl::write_vfunc<0xAD, PlayerUpdate>(RE::VTABLE_PlayerCharacter[0]);
 			return;
 		}
+		if (!RenderGraph::Engine::Native::Requested())
+			stl::detour_thunk<StageEvent>(REL::RelocationID(68165, 69514));
 		logger::info(
 			"[StallProbe] look hops: hooking PlayerCharacter::Update, the player-controls movement agent, the player's transform "
 			"delta sink and the camera states' Update");
