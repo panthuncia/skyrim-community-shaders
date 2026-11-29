@@ -2448,21 +2448,12 @@ namespace SIE
 		// ORG requests retained before renderer initialization also run in this pool.
 		// Keep the initial compilation gate up until those stage futures have completed.
 		return (compilationSet.totalTasks && compilationSet.completedTasks + compilationSet.failedTasks < compilationSet.totalTasks) ||
-		       compilationSet.dispatchedTasksInFlight.load(std::memory_order_relaxed) != 0 || directJobs.load(std::memory_order_relaxed) != 0;
+		       compilationSet.dispatchedTasksInFlight.load(std::memory_order_relaxed) != 0;
 	}
 
-	void ShaderCache::RunCompileJob(std::string_view a_name, std::function<void()> a_job)
+	void ShaderCache::RunCompileJob(std::function<void()> a_job)
 	{
-		// Counted until the job goes, also when the scheduler drops it unstarted.
-		struct Count
-		{
-			std::atomic<uint32_t>& jobs;
-			~Count() { jobs.fetch_sub(1, std::memory_order_relaxed); }
-		};
-		directJobs.fetch_add(1, std::memory_order_relaxed);
-		auto count = std::make_shared<Count>(directJobs);
-		if (!RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Background, a_name, [count, job = std::move(a_job)] { job(); }))
-			logger::warn("The scheduler refused the compile job {}", a_name);
+		compilationSet.EnqueueDirect(std::move(a_job));
 	}
 
 	void ShaderCache::StopCompilation()
@@ -3210,7 +3201,11 @@ namespace SIE
 
 	uint32_t ShaderCache::GetCompilationJobLimit()
 	{
-		return RenderGraph::Frame::SharedExecutor().BackgroundLimit();
+		// A compile job may wait for work in the normal arena (DCLF's stages build there while its precompile holds the job), and a
+		// waiting job holds its worker. So the jobs leave the normal arena its width.
+		const auto& executor = RenderGraph::Frame::SharedExecutor();
+		const unsigned workers = executor.Workers(), preparation = executor.Workers(RenderGraph::Frame::Executor::Preparation.domain);
+		return (std::min)(executor.BackgroundLimit(), (std::max)(1u, workers > preparation ? workers - preparation : 1u));
 	}
 
 	void ShaderCache::DispatchCompilations()
@@ -3237,7 +3232,7 @@ namespace SIE
 			if (!compileScope)
 				compileScope = executor.CreateScope("CS shader compiles");
 			scope = compileScope;
-			const uint32_t limit = executor.BackgroundLimit();
+			const uint32_t limit = GetCompilationJobLimit();
 			const size_t queued = compilationSet.QueuedWorkLocked();
 			while (compilationSet.dispatchedTasksInFlight.load(std::memory_order_relaxed) < limit && compilationSet.jobsNotStarted < queued) {
 				compilationSet.dispatchedTasksInFlight.fetch_add(1, std::memory_order_relaxed);
@@ -3494,6 +3489,12 @@ namespace SIE
 
 	std::optional<std::variant<ShaderCompilationTask, std::function<void()>>> CompilationSet::TakeNextLocked()
 	{
+		// Direct jobs first: they ran on the pool at once, beside the matrix's tasks.
+		if (!directTasks.empty()) {
+			auto work = std::move(directTasks.front());
+			directTasks.pop_front();
+			return std::variant<ShaderCompilationTask, std::function<void()>>(std::in_place_index<1>, std::move(work));
+		}
 		// Matrix tasks are checked before aux so queued shader work always wins
 		// admission over standalone compute-shader work when both are ready.
 		if (!availableTasks.empty() || !demandedTasks.empty()) {
@@ -3530,6 +3531,15 @@ namespace SIE
 			if (!a_started)
 				--jobsNotStarted;
 			dispatchedTasksInFlight.fetch_sub(1, std::memory_order_relaxed);
+		}
+		globals::shaderCache->DispatchCompilations();
+	}
+
+	void CompilationSet::EnqueueDirect(std::function<void()> work)
+	{
+		{
+			std::scoped_lock lock(compilationMutex);
+			directTasks.push_back(std::move(work));
 		}
 		globals::shaderCache->DispatchCompilations();
 	}

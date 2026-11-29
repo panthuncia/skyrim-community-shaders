@@ -267,7 +267,9 @@ namespace SIE
 		 *  ordering. Under compilationMutex. */
 		std::optional<std::variant<ShaderCompilationTask, std::function<void()>>> TakeNextLocked();
 		/** @brief Under compilationMutex: how much is queued for compile jobs to take. */
-		size_t QueuedWorkLocked() const { return availableTasks.size() + demandedTasks.size() + pendingAuxTasks.size(); }
+		size_t QueuedWorkLocked() const { return directTasks.size() + availableTasks.size() + demandedTasks.size() + pendingAuxTasks.size(); }
+		/** @brief Queues a job the compile jobs take before the matrix (ShaderCache::RunCompileJob). */
+		void EnqueueDirect(std::function<void()> work);
 		/** @brief Enqueues a task for compilation. */
 		void Add(const ShaderCompilationTask& task);
 		/** @brief Marks a task as finished and records its timing metrics. */
@@ -350,6 +352,7 @@ namespace SIE
 		std::set<ShaderCompilationTask, TaskPriorityLess> tasksInProgress;
 		std::set<ShaderCompilationTask, TaskPriorityLess> processedTasks;  // completed or failed
 		std::deque<std::function<void()>> pendingAuxTasks;                 // see EnqueueAux/TakeNextLocked
+		std::deque<std::function<void()>> directTasks;                     // see EnqueueDirect
 	};
 
 	struct ShaderCacheResult
@@ -413,10 +416,10 @@ namespace SIE
 		/** @brief Returns true if any shader compilation tasks are in progress. */
 		bool IsCompiling();
 		/**
-		 * @brief Runs a compile job outside the permutation queue, as a background task (Drawcall Limit Fix's stage precompiles). It
-		 * counts toward IsCompiling until it returns. Any thread.
+		 * @brief Queues a compile job outside the permutation matrix (Drawcall Limit Fix's stage precompiles). Compile jobs take it
+		 * before the matrix's tasks, within the same width. It counts toward IsCompiling until it returns. Any thread.
 		 */
-		void RunCompileJob(std::string_view a_name, std::function<void()> a_job);
+		void RunCompileJob(std::function<void()> a_job);
 		/** Gets whether the shader cache is enabled. */
 		bool IsEnabled() const;
 		/** Sets whether the shader cache is enabled. */
@@ -665,8 +668,9 @@ namespace SIE
 		 * when it starts. Any thread, without compilationMutex.
 		 */
 		void DispatchCompilations();
-		/** @brief Compile jobs queued or running, and how many may run at once now. */
+		/** @brief Compile jobs queued or running. */
 		uint32_t GetCompilationJobs() const { return compilationSet.dispatchedTasksInFlight.load(std::memory_order_relaxed); }
+		/** @brief How many compile jobs may run at once now: the background arena's width, less the normal arena's. */
 		static uint32_t GetCompilationJobLimit();
 		/** @brief Switches compilation mode, dropping unstarted precompiles when entering background mode, and wakes the dispatcher. */
 		void SetBackgroundCompilation(bool value);
@@ -945,7 +949,6 @@ namespace SIE
 		// compilationSet.compilationMutex, with compilationStopped.
 		org::async::Scope compileScope;
 		bool compilationStopped = false;
-		std::atomic<uint32_t> directJobs{ 0 };  // RunCompileJob's, queued or running
 		ankerl::unordered_dense::map<std::string, ShaderCacheResult> shaderMap{};
 		std::mutex mapMutex;                                                                      // guard for shaderMap
 		std::condition_variable mapCV;                                                            // signalled when a Pending entry transitions to Completed/Failed

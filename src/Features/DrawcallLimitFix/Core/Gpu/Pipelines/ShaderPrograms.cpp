@@ -907,7 +907,7 @@ namespace DCLF
 			DetachDerivedStages(*derivedUtility);
 		auto remaining = std::make_shared<std::atomic<std::size_t>>(pending.size());
 		for (const auto request : pending)
-			SIE::ShaderCache::Instance().RunCompileJob("DCLF shader precompile", [this, request, remaining] {
+			SIE::ShaderCache::Instance().RunCompileJob([this, request, remaining] {
 				try { Precompile(*request.shader, request.pixel, request.descriptor); }
 				catch (const std::exception& e) { logger::warn("[DCLF] ORG shader precompile failed: {}", e.what()); }
 
@@ -926,7 +926,7 @@ namespace DCLF
 				return;
 			}
 		}
-		SIE::ShaderCache::Instance().RunCompileJob("DCLF shader precompile", [this, shader = &a_shader, pixel = a_pixel, descriptor = a_descriptor] {
+		SIE::ShaderCache::Instance().RunCompileJob([this, shader = &a_shader, pixel = a_pixel, descriptor = a_descriptor] {
 			try { Precompile(*shader, pixel, descriptor); }
 			catch (const std::exception& e) { logger::warn("[DCLF] ORG shader precompile failed: {}", e.what()); }
 		});
@@ -945,7 +945,7 @@ namespace DCLF
 
 	void ShaderPrograms::DetachDerivedStages(const RE::BSShader& a_utility)
 	{
-		SIE::ShaderCache::Instance().RunCompileJob("DCLF derived stages", [this, utility = &a_utility] {
+		SIE::ShaderCache::Instance().RunCompileJob([this, utility = &a_utility] {
 			try { RunDerivedStages(*utility); }
 			catch (const std::exception& e) { logger::warn("[DCLF] derived Utility stage batch failed: {}", e.what()); }
 		});

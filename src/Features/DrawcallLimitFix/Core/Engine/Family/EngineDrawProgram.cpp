@@ -586,7 +586,7 @@ namespace DCLF::Family
 		}
 		// As CS's compile jobs, so neither the engine's shader load nor ShaderCompilationTask waits on a compile here.
 		for (const auto& [family, request] : now)
-			SIE::ShaderCache::Instance().RunCompileJob("DCLF engine draw stage", [family, shader = &a_shader, request] { CompileStageRequest(*family, *shader, request); });
+			SIE::ShaderCache::Instance().RunCompileJob([family, shader = &a_shader, request] { CompileStageRequest(*family, *shader, request); });
 	}
 
 	void StartStagePrecompile()
@@ -603,7 +603,7 @@ namespace DCLF::Family
 		if (!pending.empty())
 			logger::info("[DCLF] engine draw programs: {} stage builds kept from the engine's shader load start now", pending.size());
 		for (const auto& request : pending)
-			SIE::ShaderCache::Instance().RunCompileJob("DCLF engine draw stage", [request] {
+			SIE::ShaderCache::Instance().RunCompileJob([request] {
 				CompileStageRequest(*std::get<0>(request), *std::get<1>(request), std::get<2>(request));
 			});
 	}
