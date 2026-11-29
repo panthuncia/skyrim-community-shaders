@@ -86,7 +86,7 @@ DXVK creates queues it never submits to, for ORG's off-stream kinds:
     it under `dxvkLockQueueSubmissions`, not DXVK's submission lock (below, "Frame generation"), as do the copy submitter and
     the uploader on theirs. Guest mode leaves it unused by default.
 -   `DxvkOrgInteropDeviceInfo::copyQueue` (interop version 5), a spare queue of the transfer-only family, is ORG's copy queue.
-    Without one, ORG's copy queue shares the uploader's (`uploadQueue`). With neither queue it aliases the graphics one.
+    Without one it aliases the graphics one: graph copies run in DXVK's stream (below, "Not the uploader's queue").
 
 **The queue topology is ORG's.** Features declare a pass's logical queue (DCLF's would-be async passes prefer
 `QueueKind::Compute`) and never look at the hardware. DXVK exports a compute queue only where nothing else submits to it: a
@@ -133,16 +133,17 @@ A pass that touches a resource only DXVK's families may use (an exclusive import
     reached), the compute and copy submissions not done with what they and the earlier ones on their queue wait for, and a
     ring of the last events: off-stream submissions, external commands, enqueued submissions, flushes and segments signalled
     unexecuted. Each semaphore is named (`streamPoint`, `computeExit`, `copyExit`, `frameWait`, `t<index>` for the host's
-    timelines) and marked `PENDING` while not reached. The hang watchdog logs it (`[HANG] render graph stream order:`), and so
-    does a shared copy queue's 0.5 s wait (`[ORG] stream order at the copy queue's wait:`).
+    timelines) and marked `PENDING` while not reached. The hang watchdog logs it (`[HANG] render graph stream order:`).
 -   **Submission.** Each queue's submissions go through one thread of its own (`ComputeSubmitter`), under DXVK's submission
     lock.
--   **Sharing the uploader's queue.** Nothing on a shared queue may block it:
+-   **Not the uploader's queue.** Until 2026-11-29 the copy queue shared the uploader's when DXVK had no spare transfer queue:
     -   Graph copies wait for DXVK's stream, the uploader's batches wait for frames in flight, and the stream waits for both.
     -   A batch blocked on the queue holds back whatever is behind it. A graph copy ahead of the frame values' signal
         deadlocked the GPU (seen on 2026-11-01).
-    -   So both threads wait for a submission's points on the CPU (`WaitForPoints`), and it reaches the queue with nothing left
-        to wait for. Only a shared queue does this.
+    -   So both threads waited for a submission's points on the CPU (`WaitForPoints`) before submitting.
+    -   Guest's copy submitter then had almost nothing to submit (0-1 context switches a second in the 2026-11-29 census), so
+        the copy kind now aliases the graphics queue there instead (sched-p5.md): no CPU waits, no shared queue, one thread
+        fewer. With a spare transfer queue the copy submitter submits with the batch's waits, for the GPU.
 -   **Which queues can be the copy queue.** The RTX 5080's transfer family has two queues, DXVK's and the uploader's.
     -   DXVK's cannot be shared: its relocation barrier (`setSubmissionBarrier`) blocks that queue on the graphics queue.
     -   Never a compute family: a 256 MB upload took 144 ms during a 150 ms dispatch there, and 4.8 ms on the transfer family.

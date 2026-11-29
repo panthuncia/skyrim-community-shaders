@@ -354,12 +354,13 @@ struct RenderGraphRuntime::Impl
 	// its presents, and frame generation's present waits there for the frame's GPU work, which may wait for a compute batch
 	// or an upload still to be submitted (render-graph.md, "Frame generation").
 	PFN_dxvkLockQueueSubmissions lockQueueSubmissions = nullptr;
-	// BasicRHI's copy queue. DXVK's spare transfer queue, else the shared upload queue. A blocked batch here can deadlock the GPU,
-	// so each submission waits for its points on the CPU first. DXVK's own transfer queue cannot be shared at all.
+	// BasicRHI's copy queue: DXVK's spare transfer queue, the graph's alone, or null (the copy kind aliases the graphics queue).
+	// Never shared with the uploader, where a batch waiting on the GPU would hold back the uploads behind it. DXVK's own
+	// transfer queue cannot be shared at all.
 	VkQueue copyQueue = VK_NULL_HANDLE;
 	// DXVK's upload queue, offered to BasicRHI for ORG's upload service. It needs no order against DXVK's stream,
-	// because it only writes resources that become current after its copies complete. The uploader and, when the copy
-	// queue shares it, the copy submitter submit to it (SubmitOwnQueue).
+	// because it only writes resources that become current after its copies complete. Only the uploader submits to it
+	// (SubmitOwnQueue).
 	VkQueue uploadQueue = VK_NULL_HANDLE;
 
 	// A submission to one of ORG's own queues: under DXVK's lock around its submissions, which also orders ORG's own threads.
@@ -744,78 +745,6 @@ struct RenderGraphRuntime::Impl
 		return out;
 	}
 
-	/** Each unreached point a shared copy queue submission waits for, and whether the seal covers it. */
-	std::string DescribeUnsealed(std::span<const VkSemaphore> a_semaphores, std::span<const std::uint64_t> a_values)
-	{
-		static const auto counterValue = deviceProcAddr ? reinterpret_cast<PFN_vkGetSemaphoreCounterValue>(deviceProcAddr(adoptedDevice, "vkGetSemaphoreCounterValue")) : nullptr;
-		std::vector<std::pair<VkSemaphore, std::uint64_t>> sealed;
-		std::vector<std::uint32_t> sealedIndex;  // each sealed timeline's BasicRHI index: t<index> in GraphHost::DescribeAsyncState
-		if (host)
-			for (const auto& [timeline, value] : host->PassedSealedPoint().points) {
-				rhi::VulkanTimelineInfo info{};
-				if (timeline && *timeline && rhi::QueryNativeTimeline(timeline->Get(), rhi::RHI_IID_VK_TIMELINE, &info, sizeof(info))) {
-					sealed.emplace_back(static_cast<VkSemaphore>(info.timeline), value);
-					sealedIndex.push_back((*timeline)->GetHandle().index);
-				}
-			}
-		std::string out;
-		for (std::size_t i = 0; i < a_semaphores.size(); ++i) {
-			std::uint64_t reached = 0;
-			if (counterValue)
-				counterValue(vkDevice, a_semaphores[i], &reached);
-			if (reached >= a_values[i])
-				continue;
-			const auto known = std::ranges::find(sealed, a_semaphores[i], &std::pair<VkSemaphore, std::uint64_t>::first);
-			const char* state = known == sealed.end() ? "not in the seal" : a_values[i] > known->second ? "newer than the seal: a cycle if the frame waits for this queue" : "sealed";
-			std::string name = a_semaphores[i] == streamPoint ? " streamPoint" : a_semaphores[i] == computeExit ? " computeExit" : a_semaphores[i] == copyExit ? " copyExit" : "";
-			if (known != sealed.end())
-				name += fmt::format(" t{}", sealedIndex[static_cast<std::size_t>(known - sealed.begin())]);
-			out += fmt::format("{}{}{} wants {}, at {} ({}; sealed at {})", out.empty() ? "" : "; ", static_cast<const void*>(a_semaphores[i]), name, a_values[i], reached, state,
-				known == sealed.end() ? 0 : known->second);
-		}
-		return out;
-	}
-
-	/**
-	* Waits on the CPU until every point is reached. Bounded, so a stalled device is reported by the next submission.
-	* a_rhiLocked means a BasicRHI submission holds the timeline lock, so telemetry must not read timelines through the RHI.
-	*/
-	void WaitForPoints(const VkSemaphoreSubmitInfo* a_points, std::uint32_t a_count, bool a_rhiLocked = false)
-	{
-		if (a_count == 0)
-			return;
-		ZoneScopedN("CS.ORG.WaitForPoints");
-		std::vector<VkSemaphore> semaphores(a_count);
-		std::vector<std::uint64_t> values(a_count);
-		for (std::uint32_t i = 0; i < a_count; ++i) {
-			semaphores[i] = a_points[i].semaphore;
-			values[i] = a_points[i].value;
-		}
-		VkSemaphoreWaitInfo wait{ VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO };
-		wait.semaphoreCount = a_count;
-		wait.pSemaphores = semaphores.data();
-		wait.pValues = values.data();
-		// Half a second first. A point newer than the seal may only reach the device once the frame presents. The first few are named.
-		if (waitSemaphores(vkDevice, &wait, 500'000'000ull) == VK_SUCCESS)
-			return;
-		static std::atomic<std::uint32_t> warned = 0;
-		const bool named = warned.fetch_add(1, std::memory_order_relaxed) < 4;
-		if (named) {
-			logger::error("[ORG] A shared queue's submission has waited 0.5 s for {}", DescribeUnsealed(semaphores, values));
-			// What the host submitted and what each run waits for, the other side of the stall.
-			logger::error("[ORG] DXVK stream at the copy queue's wait: {} graph submissions enqueued, {} submitted", streamEnqueued.load(std::memory_order_acquire),
-				streamSubmitted.load(std::memory_order_acquire));
-			if (host)
-				logger::error("[ORG] host state at the copy queue's wait: {}", host->DescribeAsyncState(!a_rhiLocked));
-			logger::error("[ORG] stream order at the copy queue's wait: {}", DescribeStreamOrder(64));
-		}
-		if (waitSemaphores(vkDevice, &wait, 9'500'000'000ull) != VK_SUCCESS) {
-			logger::warn("[ORG] A shared queue's submission went ahead after 10 s without its waits: {}", DescribeUnsealed(semaphores, values));
-			if (named && host)
-				logger::warn("[ORG] host state after 10 s: {}", host->DescribeAsyncState(!a_rhiLocked));
-		}
-	}
-
 	/**
 	* Submits a queue's batches on a thread of its own, since vkQueueSubmit2 costs the render thread microseconds per call.
 	* A failure disables the graph at the next epoch.
@@ -835,10 +764,10 @@ struct RenderGraphRuntime::Impl
 		std::atomic<VkResult> failure{ VK_SUCCESS };
 		std::thread thread;
 
-		// a_waitOnCpu: each batch's waits are reached before it is submitted (a shared queue, see copyQueue).
-		void Start(Impl& a_impl, const wchar_t* a_name, bool a_waitOnCpu)
+		// Each batch carries its waits: the GPU waits, never this thread. The queue is the graph's alone.
+		void Start(Impl& a_impl, const wchar_t* a_name)
 		{
-			thread = std::thread([this, &a_impl, a_name, a_waitOnCpu] {
+			thread = std::thread([this, &a_impl, a_name] {
 				SetThreadDescription(GetCurrentThread(), a_name);
 				SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
 				for (;;) {
@@ -848,8 +777,6 @@ struct RenderGraphRuntime::Impl
 						continue;
 					if (batch.stop)
 						return;
-					if (a_waitOnCpu)
-						a_impl.WaitForPoints(batch.waits.data(), static_cast<std::uint32_t>(batch.waits.size()));
 					VkSubmitInfo2 submit{ VK_STRUCTURE_TYPE_SUBMIT_INFO_2 };
 					submit.waitSemaphoreInfoCount = static_cast<uint32_t>(batch.waits.size());
 					submit.pWaitSemaphoreInfos = batch.waits.data();
@@ -1590,11 +1517,10 @@ struct RenderGraphRuntime::Impl
 	{
 		auto* self = static_cast<Impl*>(a_user);
 		// The compute and copy queues are the graph's alone. Timeline waits on values still in DXVK's stream are legal.
-		// The host's submission thread finishes the epochs' tickets, so on a copy queue shared with the uploader only its
-		// submissions are the graph's.
+		// The host's submission thread finishes the epochs' tickets.
 		auto* host = self->finishingHost.load(std::memory_order_acquire);
 		const bool finishing = host && host->OnSubmissionThread();
-		const bool copy = a_queue == self->copyQueue && (a_queue != self->uploadQueue || finishing);
+		const bool copy = a_queue == self->copyQueue;
 		if (copy || a_queue == self->computeQueue) {
 			ZoneScopedN("CS.ORG.OffStreamSubmit");
 			// The ticket's epoch: its place in DXVK's stream is the entry point this queue's first submission of it waits for.
@@ -1641,8 +1567,6 @@ struct RenderGraphRuntime::Impl
 			return VK_ERROR_UNKNOWN;
 		}
 		if (a_queue == self->uploadQueue) {
-			if (a_queue == self->copyQueue)
-				self->WaitForPoints(a_submit.pWaitSemaphoreInfos, a_submit.waitSemaphoreInfoCount, true);
 			return self->SubmitOwnQueue(a_queue, a_submit);
 		}
 		if (::GetCurrentThreadId() == self->streamThread.load(std::memory_order_relaxed)) {
@@ -1952,11 +1876,11 @@ bool RenderGraphRuntime::Initialize()
 			// The compute queue's work may wait for stream points DXVK has not submitted yet, so nothing may wait for the whole
 			// device while holding DXVK's submissions back (perf3-fg.md).
 			const bool takeCompute = info.computeQueue != VK_NULL_HANDLE;
-			// Graph copies move off DXVK's stream to a transfer-only queue, DXVK's spare or the shared uploader's. Never the compute
-			// queue, where a copy waits behind a running dispatch.
-			const bool uploadOffered = adopt.submissionHooks.submit && info.uploadQueue;
-			const bool sharedCopy = !info.copyQueue && uploadOffered;
-			const bool takeCopy = info.copyQueue || sharedCopy;
+			// Graph copies move off DXVK's stream to DXVK's spare transfer-only queue. Never the compute queue, where a copy waits
+			// behind a running dispatch, and never the uploader's: a batch waiting there on the GPU would hold back the uploader's
+			// batches behind it, which the stream may wait for (a cycle). Without a spare queue the copy kind aliases the graphics
+			// queue, and ORG folds copy passes into DXVK's stream.
+			const bool takeCopy = info.copyQueue != VK_NULL_HANDLE;
 			if ((takeCompute || takeCopy) && getDeviceProcAddr) {
 				const auto createSemaphore = reinterpret_cast<PFN_vkCreateSemaphore>(getDeviceProcAddr(info.device, "vkCreateSemaphore"));
 				state->destroySemaphore = reinterpret_cast<PFN_vkDestroySemaphore>(getDeviceProcAddr(info.device, "vkDestroySemaphore"));
@@ -1970,14 +1894,13 @@ bool RenderGraphRuntime::Initialize()
 					state->vkDevice = info.device;
 					if (takeCompute && createSemaphore(info.device, &create, nullptr, &state->computeExit) == VK_SUCCESS) {
 						state->computeQueue = info.computeQueue;
-						state->computeSubmitter.Start(*state, L"CS ORG compute submit", false);
+						state->computeSubmitter.Start(*state, L"CS ORG compute submit");
 						adopt.queues[1] = { info.computeQueue, info.computeQueueFamily, info.computeQueueIndex };
 					}
 					if (takeCopy && createSemaphore(info.device, &create, nullptr, &state->copyExit) == VK_SUCCESS) {
-						state->copyQueue = sharedCopy ? info.uploadQueue : info.copyQueue;
-						adopt.queues[2] = sharedCopy ? rhi::vulkan::AdoptedQueue{ info.uploadQueue, info.uploadQueueFamily, info.uploadQueueIndex } :
-						                               rhi::vulkan::AdoptedQueue{ info.copyQueue, info.copyQueueFamily, info.copyQueueIndex };
-						state->copySubmitter.Start(*state, L"CS ORG copy submit", sharedCopy);
+						state->copyQueue = info.copyQueue;
+						adopt.queues[2] = { info.copyQueue, info.copyQueueFamily, info.copyQueueIndex };
+						state->copySubmitter.Start(*state, L"CS ORG copy submit");
 					}
 				}
 			}
@@ -1993,7 +1916,7 @@ bool RenderGraphRuntime::Initialize()
 		logger::info("[ORG] Queues: graphics {}:{}, compute {}, upload {}, copy {}", info.graphicsQueueFamily, info.graphicsQueueIndex,
 			state->computeQueue ? fmt::format("{}:{}", info.computeQueueFamily, info.computeQueueIndex) : std::string("shared with graphics"),
 			state->uploadQueue ? fmt::format("{}:{}", info.uploadQueueFamily, info.uploadQueueIndex) : std::string("none"),
-			!state->copyQueue ? std::string("shared with graphics") : state->copyQueue == state->uploadQueue ? std::string("shared with upload") : fmt::format("{}:{}", info.copyQueueFamily, info.copyQueueIndex));
+			!state->copyQueue ? std::string("shared with graphics") : fmt::format("{}:{}", info.copyQueueFamily, info.copyQueueIndex));
 		if (rhi::vulkan::AdoptVulkanDevice(adopt, *state->device) != rhi::Result::Ok || !*state->device)
 			return disable("BasicRHI could not adopt DXVK's Vulkan device");
 		// Before any of the graph's pipelines. The native devices open theirs at creation.
