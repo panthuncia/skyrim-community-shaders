@@ -1377,6 +1377,7 @@ namespace DCLF::Direct
 				if (!cs && !std::exchange(searchStarted, true) && !RenderGraph::Engine::Native::Active()) {
 					// DXVK's device exists before the first frame, so the first try normally finds it.
 					std::thread([] {
+						SetThreadDescription(GetCurrentThread(), L"CS DCLF dxvk-cs finder");
 						for (int i = 0; i < 30; ++i) {
 							if (const HANDLE h = FindCsThread()) {
 								searchResult.store(h, std::memory_order_release);

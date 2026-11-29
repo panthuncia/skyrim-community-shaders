@@ -10,6 +10,7 @@ import tomllib
 from pathlib import Path
 
 from .flicker import check_expect
+from .sched import check_limits
 from .paths import CONFIG_DIR
 from .schema import ConfigError
 
@@ -20,13 +21,16 @@ DEFAULT_TIMEOUTS = {"launch": 60, "compile": 600, "load": 120, "step_wait": 60}
 # Tables with fixed fields, and each field's type.
 FIXED = {
     # run.exclusive: the run takes every lab slot, so no other game runs beside it (timing, frame generation, focus).
-    "run": {"timeout_s": int, "label": str, "stall_s": int, "exclusive": bool},
+    # run.census: the CPU scheduling census beside the run (sched.py), exclusive; run.affinity: the game runs on its first N
+    # CPUs (a low-core simulation; 0: all).
+    "run": {"timeout_s": int, "label": str, "stall_s": int, "exclusive": bool, "census": bool, "affinity": int},
     "build": {"stage": str, "shader_cache": str},
     "game": {"save": str, "cell": str, "mods_off": list, "autoload_mod": str, "uncapped": bool},
     "timeouts": {"launch": int, "compile": int, "load": int, "step_wait": int},
     # expect.shot_refs: the shots compared with their kept references after a passed run (shotref.py); expect.flicker: the
-    # bursts' limits (flicker.py). Both the harness's, not the game's.
-    "expect": {"reach": str, "shots": list, "no_log": list, "live_frames": int, "graph_frames": dict, "shot_refs": list, "flicker": dict},
+    # bursts' limits (flicker.py); expect.sched: the census's limits (sched.py). All the harness's, not the game's.
+    "expect": {"reach": str, "shots": list, "no_log": list, "live_frames": int, "graph_frames": dict, "shot_refs": list, "flicker": dict,
+               "sched": dict},
     # fg.presentmon: the game's presents per second from the PresentMon service, next to the [FGTEST] lines (presentmon.py).
     "fg": {"presentmon": bool},
 }
@@ -152,6 +156,15 @@ def check_fixed(merged):
     flicker_error = check_expect(merged.get("expect", {}).get("flicker", {}))
     if flicker_error:
         raise ConfigError(flicker_error)
+    sched = merged.get("expect", {}).get("sched", {})
+    sched_error = check_limits(sched)
+    if sched_error:
+        raise ConfigError(sched_error)
+    if sched and not merged.get("run", {}).get("census", False):
+        raise ConfigError("expect.sched needs the census: set run.census = true")
+    affinity = merged.get("run", {}).get("affinity", 0)
+    if affinity < 0:
+        raise ConfigError(f"run.affinity takes a whole number of at least 0 (0: every CPU), not {affinity!r}")
     saved = merged.get("saved_settings", {})
     if not isinstance(saved, dict):
         raise ConfigError("[saved_settings] must be a table")
@@ -319,14 +332,17 @@ def flatten(merged, schema, name):
         mods_off.append(autoload_mod)
     uncapped = bool(game.get("uncapped", False))
     presentmon = bool(merged.get("fg", {}).get("presentmon", False))
+    census = bool(run.get("census", False))
     harness = {
         "stage": build.get("stage", ""),
         "shader_cache": build.get("shader_cache", "warm"),
         "mods_off": mods_off,
         "uncapped": uncapped,
         "presentmon": presentmon,
-        # A timing run (uncapped, PresentMon) is exclusive too: other games would take GPU time from it.
-        "exclusive": bool(run.get("exclusive", False)) or uncapped or presentmon,
+        # A timing run (uncapped, PresentMon, the census) is exclusive too: other games would take GPU and CPU time from it.
+        "exclusive": bool(run.get("exclusive", False)) or uncapped or presentmon or census,
+        "census": census,
+        "affinity": run.get("affinity", 0),
         "autoload_off": autoload_mod if autoload_off else "",
         "saved_settings": copy.deepcopy(merged.get("saved_settings", {})),
         "prefs_ini": copy.deepcopy(merged.get("prefs_ini", {})),
@@ -335,6 +351,7 @@ def flatten(merged, schema, name):
         "label": run.get("label", ""),
         "shot_refs": list(expect.get("shot_refs", [])),
         "flicker": dict(expect.get("flicker", {})),
+        "sched": dict(expect.get("sched", {})),
         "origin": dict(sorted(origin.items())),
     }
     return contract, harness

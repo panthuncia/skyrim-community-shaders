@@ -26,6 +26,7 @@ import argparse
 import bisect
 import csv
 import ctypes as C
+import fnmatch
 import ctypes.wintypes as W
 import json
 import os
@@ -81,13 +82,15 @@ class Snapshot:
         return memoryview(self.buf)  # the ctypes buffer itself, no copy
 
     def runnable(self, pid, skip):
-        """(runnable threads of the machine without the idle process and `skip`, the thread records of `pid` or None)."""
+        """(runnable threads of the machine without the idle process and `skip`, the same at priority 8 and above, the thread
+        records of `pid` or None, `pid`'s base priority)."""
         self.take()
         raw = self.buf
         words = np.frombuffer(raw, dtype="<u4")
         offset = 0
         starts, counts = [], []
         game = None
+        game_base = 0
         while True:
             head = words[offset // 4: offset // 4 + 22]
             next_off, count = int(head[0]), int(head[1])
@@ -97,6 +100,7 @@ class Snapshot:
                 counts.append(count)
             if p == pid and count:
                 game = np.frombuffer(raw, dtype=THREAD_DTYPE, count=count, offset=offset + PROC_HEADER).copy()
+                game_base = int(head[18])  # BasePriority: the process's class
             if not next_off:
                 break
             offset += next_off
@@ -108,7 +112,7 @@ class Snapshot:
         priorities = words[(index - 12) // 4].view("<i4")
         runnable = (states == 1) | (states == 2) | (states == 3) | (states == 7)
         # The band that competes with normal-priority work: priority 8 (normal in a normal class) and above.
-        return int(runnable.sum()), int((runnable & (priorities >= 8)).sum()), game
+        return int(runnable.sum()), int((runnable & (priorities >= 8)).sum()), game, game_base
 
     def processes(self):
         """(pid, image name, numpy thread records) for every process."""
@@ -128,6 +132,20 @@ class Snapshot:
             if not next_off:
                 break
             offset += next_off
+
+
+def affinity_cpus(pid):
+    """How many CPUs the process may run on (its affinity mask), or 0."""
+    h = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return 0
+    try:
+        mask, system = C.c_size_t(), C.c_size_t()
+        if not k32.GetProcessAffinityMask(W.HANDLE(h), C.byref(mask), C.byref(system)):
+            return 0
+        return bin(mask.value).count("1")
+    finally:
+        k32.CloseHandle(W.HANDLE(h))
 
 
 def thread_name(tid):
@@ -319,7 +337,7 @@ def record(args):
     snap = Snapshot()
     ncpu = k32.GetActiveProcessorCount(0xFFFF)
     deadline = time.monotonic() + args.wait_s
-    pid = None
+    pid = args.pid or None
     while pid is None:
         for p, name, _ in snap.processes():
             if name.lower() == exe:
@@ -349,6 +367,8 @@ def record(args):
     hist = np.zeros(129, dtype=np.int64)  # machine-wide runnable counts
     hist_hi = np.zeros(129, dtype=np.int64)  # the same at priority 8 and above
     game_hist = np.zeros(129, dtype=np.int64)
+    # The game's runnable threads at its class's normal priority or above (the invariant's I-1).
+    game_hist_hi = np.zeros(129, dtype=np.int64)
     others_runnable = 0
     samples = 0
     last_cpu = {}
@@ -362,15 +382,18 @@ def record(args):
         while time.perf_counter() < spin_until:
             pass
         t_sample = time.perf_counter()
-        runnable, runnable_hi, game = snap.runnable(pid, me)
+        runnable, runnable_hi, game, game_base = snap.runnable(pid, me)
         if game is None or (args.max_s and time.monotonic() - t0 > args.max_s):
             break
         samples += 1
         states = game["state"]
-        game_runnable = int(np.isin(states, RUNNABLE).sum())
+        game_mask = np.isin(states, RUNNABLE)
+        game_runnable = int(game_mask.sum())
+        game_runnable_hi = int((game_mask & (game["base_priority"] >= game_base)).sum())
         hist[min(runnable, 128)] += 1
         hist_hi[min(runnable_hi, 128)] += 1
         game_hist[min(game_runnable, 128)] += 1
+        game_hist_hi[min(game_runnable_hi, 128)] += 1
         others_runnable += runnable - game_runnable
         for tid, state in zip(game["tid"].tolist(), states.tolist()):
             a = acc.get(tid)
@@ -400,8 +423,10 @@ def record(args):
             nz = np.nonzero(hist)[0]
             gz = np.nonzero(game_hist)[0]
             hz = np.nonzero(hist_hi)[0]
+            ghz = np.nonzero(game_hist_hi)[0]
             out.write(json.dumps({"kind": "second", "t_ns": now_ns, "start_ns": second_start, "samples": samples,
                                   "hist": {int(i): int(hist[i]) for i in nz}, "hist_hi": {int(i): int(hist_hi[i]) for i in hz}, "game_hist": {int(i): int(game_hist[i]) for i in gz},
+                                  "game_hist_hi": {int(i): int(game_hist_hi[i]) for i in ghz}, "cpus": affinity_cpus(pid),
                                   "others_runnable": others_runnable, "threads": rows}) + "\n")
             out.flush()
             second_start = now_ns
@@ -409,6 +434,7 @@ def record(args):
             hist[:] = 0
             hist_hi[:] = 0
             game_hist[:] = 0
+            game_hist_hi[:] = 0
             others_runnable = 0
             samples = 0
         # Symbol loads take seconds: identification runs in a second process, so sampling goes on. After the first pass, threads
@@ -472,28 +498,62 @@ def marks_from_run(run):
     return out
 
 
-# Skyrim's thread procedures by the frame under BSThread's entry (AE 1.6.1170 offsets; cpu-scheduling.md, Skyrim's threads).
-SKYRIM_THREADS = [
-    (0xCF6150, 0xCF6240, "Skyrim JobThread"),
-    (0xD00E10, 0xD01100, "Skyrim tasklet worker"),
-    (0x5FC870, 0x5FCC00, "Skyrim JobListManager serving thread"),
-    (0xDFD000, 0xDFF000, "Skyrim IOManager task thread"),
-    (0x18F800, 0x190000, "Skyrim BackgroundProcessThread"),
-    (0xCB5F50, 0xCB7500, "Skyrim audio update thread"),
-    (0xCE3D00, 0xCE6C00, "Skyrim HID input thread"),
-    (0xF1F530, 0xF1F900, "Havok worker thread"),
-]
+# The thread inventory's roles (data/thread-roles.json).
+ROLES_PATH = Path(__file__).resolve().parent / "data" / "thread-roles.json"
 DRIVER_MODULES = ("nvoglv64", "nvwgf2umx", "nvcuda64", "nvdiagclt64", "NvMessageBus", "NvTelemetryAPI64", "amdihk64", "amdvlk64",
                   "amdxx64", "D3D12Core", "nvgpucomp64", "XAudio2_7", "DSOUND", "inputhost", "sl.", "nvngx", "bink2w64",
                   "graphics-hook64", "gameoverlayrenderer64", "CRYPT32")
+# I-3 counts threads with at least this much CPU.
+I3_MIN_CORES = 0.01
+SERVING_ROLE = "Skyrim JobListManager serving thread"
 
 
-def label(tid, threads, ident, main_tid=None):
-    """A readable role: the thread's name, CS's lambda, Skyrim's thread procedure, or the module that started it."""
+def load_roles(path=ROLES_PATH):
+    return json.loads(Path(path).read_text(encoding="utf-8"))["roles"]
+
+
+def _patterns(value):
+    return [value] if isinstance(value, str) else list(value or [])
+
+
+def role_of(tid, threads, ident, main_tid, roles):
+    """The first inventory row with a key that matches the thread, or None."""
+    name = threads.get(tid, {}).get("name") or ""
+    frames = ident.get(tid, {}).get("outer", [])
+    offsets = [int(f.split("+0x", 1)[1], 16) for f in frames if f.startswith("SkyrimSE!+0x")]
+    for row in roles:
+        match = row["match"]
+        if match.get("main") and tid == main_tid:
+            return row
+        if name and any(fnmatch.fnmatchcase(name, p) for p in _patterns(match.get("name"))):
+            return row
+        if any(fnmatch.fnmatchcase(f, p) for p in _patterns(match.get("creator")) for f in frames):
+            return row
+        if "skyrim" in match:
+            lo, hi = (int(x, 16) for x in match["skyrim"])
+            if any(lo <= o < hi for o in offsets):
+                return row
+    return None
+
+
+def cs_owned(tid, threads, ident):
+    """Whether CommunityShaders.dll (CS, ORG, OMS) started the thread: its start address or its outermost frames. A thread
+    that starts in Skyrim (a BSThread) is Skyrim's, whatever a broken stack walk found."""
+    start = threads.get(tid, {}).get("start", "").lower()
+    if start.startswith("communityshaders"):
+        return True
+    if start.startswith("skyrimse"):
+        return False
+    return any(f.startswith("CommunityShaders!") and "tracy::" not in f for f in ident.get(tid, {}).get("outer", [])[:3])
+
+
+def label(tid, threads, ident, main_tid=None, roles=()):
+    """A readable role: the inventory's, the thread's name, CS's lambda, Skyrim's thread procedure, or the module that started it."""
+    row = role_of(tid, threads, ident, main_tid, roles)
+    if row:
+        return row["role"]
     t = threads.get(tid, {})
     name = t.get("name") or ""
-    if tid == main_tid:
-        return "Skyrim main thread"
     if name:
         return name
     frames = ident.get(tid, {}).get("outer", [])
@@ -501,13 +561,6 @@ def label(tid, threads, ident, main_tid=None):
         if "std::thread::_Invoke<std::tuple<`" in f:
             inner = f.split("std::thread::_Invoke<std::tuple<`", 1)[1]
             return "CS thread: " + inner.split("'", 1)[0]
-        if "std::thread::_Invoke<std::tuple<" in f and "CommunityShaders!" in f:
-            continue
-        if f.startswith("SkyrimSE!+0x"):
-            offset = int(f.split("+0x", 1)[1], 16)
-            for lo, hi, role in SKYRIM_THREADS:
-                if lo <= offset < hi:
-                    return role
     for f in frames:
         if f.startswith("SkyrimSE!+0x") and not f.startswith("SkyrimSE!+0xcd0d"):
             return "Skyrim thread " + f.split("!", 1)[1]
@@ -530,33 +583,40 @@ def label(tid, threads, ident, main_tid=None):
     return f"plugin: {module}"
 
 
-def summarize(seconds, threads, ident, cpus):
+def hist_stats(h, cpus):
+    total = sum(h.values()) or 1
+    mean = sum(k * v for k, v in h.items()) / total
+    over = sum(v for k, v in h.items() if k > cpus) / total
+    acc, p95 = 0, 0
+    for k in sorted(h):
+        acc += h[k]
+        if acc >= 0.95 * total:
+            p95 = k
+            break
+    return {"mean": round(mean, 2), "over_cpus": round(over, 4), "p95": p95}
+
+
+def merged(seconds, key):
+    out = {}
+    for s in seconds:
+        for k, v in s.get(key, {}).items():
+            out[int(k)] = out.get(int(k), 0) + v
+    return out
+
+
+def segment_cpus(seconds, header):
+    """The CPUs the game could use in these seconds: the fewest its affinity mask allowed, else the header's."""
+    seen = [s["cpus"] for s in seconds if s.get("cpus")]
+    return min(seen) if seen else (header.get("affinity") or header["cpus"])
+
+
+def summarize(seconds, threads, ident, cpus, roles=()):
     main_tid = min(threads.values(), key=lambda t: t["created"])["tid"] if threads else None
     samples = sum(s["samples"] for s in seconds)
     wall = (seconds[-1]["t_ns"] - seconds[0]["start_ns"]) / 1e9 if seconds else 0
-    hist = {}
-    hist_hi = {}
-    game_hist = {}
-    for s in seconds:
-        for k, v in s["hist"].items():
-            hist[int(k)] = hist.get(int(k), 0) + v
-        for k, v in s.get("hist_hi", {}).items():
-            hist_hi[int(k)] = hist_hi.get(int(k), 0) + v
-        for k, v in s["game_hist"].items():
-            game_hist[int(k)] = game_hist.get(int(k), 0) + v
-
-    def stats(h):
-        total = sum(h.values()) or 1
-        mean = sum(k * v for k, v in h.items()) / total
-        over = sum(v for k, v in h.items() if k > cpus) / total
-        acc, p95 = 0, 0
-        for k in sorted(h):
-            acc += h[k]
-            if acc >= 0.95 * total:
-                p95 = k
-                break
-        return {"mean": round(mean, 2), "over_cpus": round(over, 4), "p95": p95}
-
+    # I-1 holds over every 1-second window: the worst second's 95th percentile.
+    worst_p95 = max((hist_stats({int(k): v for k, v in s["game_hist_hi"].items()}, cpus)["p95"] for s in seconds if s.get("game_hist_hi")),
+                    default=0)
     per = {}
     for s in seconds:
         for tid, cpu, cs, pri, run_n, ready_n, wait_n, other_n in s["threads"]:
@@ -571,56 +631,108 @@ def summarize(seconds, threads, ident, cpus):
     rows = []
     for tid, p in per.items():
         n = p["n"] or 1
-        rows.append({"tid": tid, "label": label(tid, threads, ident, main_tid), "cores": round(p["cpu"] / 1e7 / max(wall, 1e-9), 3),
+        row = role_of(tid, threads, ident, main_tid, roles)
+        rows.append({"tid": tid, "label": label(tid, threads, ident, main_tid, roles), "role": row["role"] if row else None,
+                     "owner": row["owner"] if row else ("CS" if cs_owned(tid, threads, ident) else None),
+                     "critical": bool(row and row.get("critical")),
+                     "identified": tid in ident or bool(threads.get(tid, {}).get("name")),
+                     "cores": round(p["cpu"] / 1e7 / max(wall, 1e-9), 3),
                      "running": round(p["run"] / n, 4), "ready": round(p["ready"] / n, 4), "switches_s": round(p["cs"] / max(wall, 1e-9)),
                      "priority": p["pri"], "start": threads.get(tid, {}).get("start", ""),
                      "creator": ident.get(tid, {}).get("outer", [])[:4], "top": ident.get(tid, {}).get("top", [])[:2]})
     rows.sort(key=lambda r: -(r["cores"] + r["ready"]))
     groups = {}
     for r in rows:
-        key = r["label"].rstrip("0123456789 ")
+        key = r["role"] or r["label"].rstrip("0123456789 ")
         g = groups.setdefault(key, {"group": key, "threads": 0, "cores": 0.0, "ready_max": 0.0, "ready_sum": 0.0})
         g["threads"] += 1
         g["cores"] = round(g["cores"] + r["cores"], 3)
         g["ready_max"] = max(g["ready_max"], r["ready"])
         g["ready_sum"] = round(g["ready_sum"] + r["ready"], 4)
-    return {"groups": sorted(groups.values(), key=lambda g: -g["cores"]),"wall_s": round(wall, 1), "samples": samples, "machine": stats(hist), "machine_hi": stats(hist_hi), "game": stats(game_hist),
-            "game_cores": round(sum(r["cores"] for r in rows), 2), "threads": rows}
+    game_hi = hist_stats(merged(seconds, "game_hist_hi"), cpus)
+    # I-2: the frame-critical roles, and the serving thread's for comparison (phase 1 raises it).
+    watched = {}
+    for r in rows:
+        if r["critical"] or r["role"] == SERVING_ROLE:
+            c = watched.setdefault(r["role"], {"critical": r["critical"], "threads": 0, "ready": 0.0, "running": 0.0, "cores": 0.0})
+            c["threads"] += 1
+            c["ready"] = max(c["ready"], r["ready"])
+            c["running"] = max(c["running"], r["running"])
+            c["cores"] = round(c["cores"] + r["cores"], 3)
+    sched = {
+        "cpus": cpus,
+        "i1": {"runnable_mean": game_hi["mean"], "runnable_p95": game_hi["p95"], "worst_second_p95": worst_p95,
+               "over_share": game_hi["over_cpus"]},
+        "i2": watched,
+        "top": [{k: r[k] for k in ("label", "cores", "running", "ready", "priority")} for r in rows[:5]],
+    }
+    return {"groups": sorted(groups.values(), key=lambda g: -g["cores"]), "wall_s": round(wall, 1), "samples": samples,
+            "machine": hist_stats(merged(seconds, "hist"), cpus), "machine_hi": hist_stats(merged(seconds, "hist_hi"), cpus),
+            "game": hist_stats(merged(seconds, "game_hist"), cpus), "game_cores": round(sum(r["cores"] for r in rows), 2),
+            "sched": sched, "threads": rows}
+
+
+def inventory_check(summary):
+    """I-3 over a whole recording: CS threads with CPU that match no inventory row, and busy threads nothing could identify."""
+    busy = [r for r in summary["threads"] if r["cores"] >= I3_MIN_CORES]
+    unknown = [{"label": r["label"], "cores": r["cores"], "start": r["start"], "creator": r["creator"][:2]} for r in busy
+               if r["role"] is None and r["owner"] == "CS"]
+    unidentified = [{"label": r["label"], "cores": r["cores"], "start": r["start"]} for r in busy if r["role"] is None and not r["identified"]]
+    return {"min_cores": I3_MIN_CORES, "unknown": unknown, "unidentified": unidentified}
+
+
+def segments_of(seconds, run):
+    """(name, seconds) per test mark when the run folder has the stall probe's table, else one segment, "all"."""
+    marks = marks_from_run(run) if run else []
+    if not marks:
+        return [("all", seconds)]
+    out = []
+    bounds = marks + [(1 << 62, "end")]
+    for (start, name), (stop, _) in zip(bounds, bounds[1:]):
+        inside = [s for s in seconds if s["start_ns"] >= start and s["t_ns"] <= stop]
+        if inside:
+            out.append((name, inside))
+    return out
+
+
+def build_report(census, run=None, roles_path=ROLES_PATH):
+    """The report: per segment its summary with the invariant's numbers ("sched"), and I-3 over the whole recording."""
+    header, threads, seconds, ident, end = load(census)
+    roles = load_roles(roles_path)
+    out = {"cpus": header["cpus"], "affinity": header.get("affinity", 0), "sampler": end, "segments": {}}
+    for name, secs in segments_of(seconds, run):
+        out["segments"][name] = summarize(secs, threads, ident, segment_cpus(secs, header), roles)
+    whole = summarize(seconds, threads, ident, segment_cpus(seconds, header), roles) if seconds else {"threads": []}
+    out["i3"] = inventory_check(whole)
+    return out
 
 
 def report(args):
-    header, threads, seconds, ident, end = load(args.census)
-    cpus = header["affinity"] or header["cpus"]
-    segments = [("all", seconds)]
-    if args.run:
-        marks = marks_from_run(args.run)
-        if marks:
-            segments = []
-            bounds = marks + [(1 << 62, "end")]
-            for (start, name), (stop, _) in zip(bounds, bounds[1:]):
-                inside = [s for s in seconds if s["start_ns"] >= start and s["t_ns"] <= stop]
-                if inside:
-                    segments.append((name, inside))
-    out = {"cpus": cpus, "sampler": end, "segments": {}}
-    for name, secs in segments:
-        summary = summarize(secs, threads, ident, cpus)
-        out["segments"][name] = summary
-        m, h, g = summary["machine"], summary["machine_hi"], summary["game"]
+    out = build_report(args.census, args.run)
+    for name, summary in out["segments"].items():
+        cpus = summary["sched"]["cpus"]
+        m, h, g, i1 = summary["machine"], summary["machine_hi"], summary["game"], summary["sched"]["i1"]
         print(f"== {name}: {summary['wall_s']} s, {summary['samples']} samples; {cpus} CPUs")
         print(f"   machine runnable mean {m['mean']}, p95 {m['p95']}, over {cpus} in {m['over_cpus'] * 100:.1f}% of samples; "
               f"at priority 8+: mean {h['mean']}, p95 {h['p95']}, over in {h['over_cpus'] * 100:.1f}%")
-        print(f"  "
-              f"game runnable mean {g['mean']}, p95 {g['p95']}; game CPU {summary['game_cores']} cores")
+        print(f"   game runnable mean {g['mean']}, p95 {g['p95']}; game CPU {summary['game_cores']} cores")
+        print(f"   I-1 (normal priority and above): mean {i1['runnable_mean']}, p95 {i1['runnable_p95']}, worst second's p95 "
+              f"{i1['worst_second_p95']}, over {cpus} in {i1['over_share'] * 100:.1f}%")
+        print("   I-2 ready: " + ", ".join(f"{role} {c['ready'] * 100:.1f}%" for role, c in summary["sched"]["i2"].items()))
         print(f"   by role: {'threads':>7} {'cores':>6} {'ready (sum of shares)':>21} {'max ready%':>10}")
-        for g in summary["groups"][: args.top]:
-            if g["cores"] >= 0.005 or g["ready_sum"] >= 0.005:
-                print(f"   {g['threads']:16d} {g['cores']:6.2f} {g['ready_sum']:21.3f} {g['ready_max'] * 100:10.1f}  {g['group']}")
+        for grp in summary["groups"][: args.top]:
+            if grp["cores"] >= 0.005 or grp["ready_sum"] >= 0.005:
+                print(f"   {grp['threads']:16d} {grp['cores']:6.2f} {grp['ready_sum']:21.3f} {grp['ready_max'] * 100:10.1f}  {grp['group']}")
         print(f"   {'cores':>6} {'run%':>5} {'ready%':>6} {'cs/s':>6} {'pri':>3}  thread")
         for r in summary["threads"][: args.top]:
             print(f"   {r['cores']:6.3f} {r['running'] * 100:5.1f} {r['ready'] * 100:6.1f} {r['switches_s']:6d} {r['priority']:3d}  "
                   f"{r['tid']:>6} {r['label'][:110]}")
-    if end:
-        print(f"sampler CPU {end['sampler_cpu_s']:.1f} s over {end['wall_s']:.0f} s")
+    i3 = out["i3"]
+    print(f"I-3: {len(i3['unknown'])} CS threads outside the inventory" + "".join(f"\n   {u['cores']:.3f} {u['label']}" for u in i3["unknown"]))
+    if i3["unidentified"]:
+        print(f"   {len(i3['unidentified'])} busy threads not identified: " + ", ".join(u["label"] for u in i3["unidentified"]))
+    if out["sampler"]:
+        print(f"sampler CPU {out['sampler']['sampler_cpu_s']:.1f} s over {out['sampler']['wall_s']:.0f} s")
     if args.json:
         Path(args.json).write_text(json.dumps(out, indent=1))
 
@@ -636,6 +748,7 @@ def main():
     r.add_argument("--identify-at-s", type=float, default=90.0)
     r.add_argument("--affinity", type=int, default=0)
     r.add_argument("--max-s", type=float, default=0.0)
+    r.add_argument("--pid", type=int, default=0, help="the game's process (else the first one named --exe)")
     i = sub.add_parser("identify")
     i.add_argument("pid", type=int)
     i.add_argument("out")
@@ -650,7 +763,7 @@ def main():
         record(args)
     elif args.cmd == "identify":
         snap = Snapshot()
-        _, _, game = snap.runnable(args.pid, os.getpid())
+        _, _, game, _ = snap.runnable(args.pid, os.getpid())
         live = [int(t) for t in game["tid"]] if game is not None else []
         found = identify(args.pid, [t for t in live if not args.tids or t in args.tids])
         Path(args.out).write_text(json.dumps(found))

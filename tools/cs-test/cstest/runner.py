@@ -9,7 +9,7 @@ import signal
 import time
 from pathlib import Path
 
-from . import collect, cpuload, flicker, lab as lab_mod, locks, mo2, presentmon, procs, shotref
+from . import collect, cpuload, flicker, lab as lab_mod, locks, mo2, presentmon, procs, sched as sched_mod, shotref
 from .config import diff, resolve
 from .outcome import Final, Watcher, frames_after, read_status, summary_line
 from .paths import CONFIG_DIR, LOG_FILE, STATUS_FILE
@@ -87,6 +87,7 @@ def watch(slot, contract, harness, gate=None, background=True, log=print, clock=
     """Watches the slot's status file and game until the run is over. Returns (Final, last status, the game PIDs seen)."""
     watcher = Watcher(contract, harness)
     watch.cpu = cpuload.CpuLoad()
+    watch.census = None
     status_path = slot.skse / STATUS_FILE
     start = clock()
     seen = set()
@@ -103,6 +104,8 @@ def watch(slot, contract, harness, gate=None, background=True, log=print, clock=
 watch.sampler = None
 # The machine's CPU load during the run being watched (cpuload.py).
 watch.cpu = None
+# run.census's recorder for the run being watched (sched.py). It ends with the game.
+watch.census = None
 
 
 def _start_presentmon(contract, harness, games, log):
@@ -118,6 +121,14 @@ def _start_presentmon(contract, harness, games, log):
     except presentmon.PresentMonError as error:
         log(f"  PresentMon: {error}")
         harness["presentmon"] = False
+
+
+def _start_census(contract, harness, games, log):
+    """run.census: the thread census of the game from its first poll on."""
+    if not harness.get("census") or watch.census or not games:
+        return
+    watch.census = sched_mod.Recorder(games[0], Path(contract["run_dir"]))
+    log(f"  census: recording process {games[0]}")
 
 
 def _watch_loop(slot, contract, harness, log, clock, sleep, watcher, status_path, start, gate, background, seen):
@@ -136,9 +147,13 @@ def _watch_loop(slot, contract, harness, log, clock, sleep, watcher, status_path
             raised.add(pid)
             if procs.raise_priority(pid):
                 log(f"  game {pid}: above-normal priority")
+            # run.affinity: a low-core simulation. The game's pools keep the sizes they took from the whole machine.
+            if harness.get("affinity") and procs.limit_cpus(pid, harness["affinity"]):
+                log(f"  game {pid}: limited to its first {harness['affinity']} CPUs")
         if gate:
             gate.check(games, watcher.game_seen)
         _start_presentmon(contract, harness, games, log)
+        _start_census(contract, harness, games, log)
         fresh = read_status(status_path, contract["run_id"])
         if fresh is not None:
             status = fresh
@@ -160,9 +175,10 @@ def _watch_loop(slot, contract, harness, log, clock, sleep, watcher, status_path
             return final, status
 
 
-def check_expectations(contract, run_dir, status, final, refs=None, bursts=None):
+def check_expectations(contract, run_dir, status, final, refs=None, bursts=None, sched=None):
     """The harness's own checks, after a passed run: shots on disk, forbidden log lines, the milestone reached, the graph
-    frames, the reference shots (refs, from shotref.check_run) and the bursts (from flicker.check_run)."""
+    frames, the reference shots (refs, from shotref.check_run), the bursts (from flicker.check_run) and the census's limits
+    (sched, from sched.evaluate: inconclusive when only CPU-load limits broke while other processes saturated the CPUs)."""
     if final.outcome != "passed":
         return final
     expect = contract["expect"]
@@ -186,7 +202,23 @@ def check_expectations(contract, run_dir, status, final, refs=None, bursts=None)
         return Final("failed", "; ".join(refs["failures"]) + " (harness)", "harness")
     if bursts and bursts.get("failures"):
         return Final("failed", "; ".join(bursts["failures"]) + " (harness)", "harness")
+    if sched and sched.get("failures"):
+        outcome = "inconclusive" if sched.get("inconclusive") else "failed"
+        return Final(outcome, "; ".join(sched["failures"]) + (" while other processes saturated the CPUs" if outcome == "inconclusive" else "")
+                     + " (harness)", "harness")
     return final
+
+
+def census_result(run_dir, harness, cpu, log=print):
+    """run.census: the census report checked against expect.sched (sched.evaluate), or {"error": ...}."""
+    full, error = sched_mod.report(Path(run_dir))
+    if full is None:
+        log(f"census: {error}")
+        result = {"error": error}
+        if harness["sched"]:
+            result["failures"] = [f"census: {error}"]
+        return result
+    return sched_mod.evaluate(full, harness["sched"], cpu)
 
 
 def deep_merge(into, layer):
@@ -389,6 +421,8 @@ def run(paths, spec, sets=(), label=None, stage=None, dry_run=False, wait_lock=0
         # deletes them, so the slot is free only once every game it saw is gone.
         if pids and not procs.wait_gone(pids, 60):
             log(f"Slot {slot.number}: game {pids} still shutting down after 60 s")
+        if watch.census:
+            watch.census.finish()
         if launched:
             lab_mod.merge_cache(lab, slot, clean=not killed and final is not None and final.outcome != "interrupted", log=log)
         if active:
@@ -409,7 +443,10 @@ def run(paths, spec, sets=(), label=None, stage=None, dry_run=False, wait_lock=0
     for name, found in bursts["bursts"].items():
         for text_line in flicker.lines(name, found):
             log(text_line)
-    final = check_expectations(contract, run_dir, status, final, refs, bursts)
+    cpu = watch.cpu.result() if watch.cpu else None
+    sched = census_result(run_dir, harness, cpu, log) if watch.census else None
+    watch.census = None
+    final = check_expectations(contract, run_dir, status, final, refs, bursts, sched)
     scan = collect.scan_log(run_dir / LOG_FILE)
     fault = ((status or {}).get("fault") or {}).get("address") or scan["fault_address"]
     shots = collect.shots_in(run_dir)
@@ -425,9 +462,10 @@ def run(paths, spec, sets=(), label=None, stage=None, dry_run=False, wait_lock=0
         line += f" ({collect.detectors_text(detected)})"
     if flicker.text(bursts):
         line += f" ({flicker.text(bursts)})"
-    cpu = watch.cpu.result() if watch.cpu else None
     if cpuload.text(cpu):
         line += f"; {cpuload.text(cpu)}"
+    if sched_mod.text(sched):
+        line += f"; {sched_mod.text(sched)}"
     result = {
         "run_id": contract["run_id"],
         "name": contract["name"],
@@ -458,6 +496,7 @@ def run(paths, spec, sets=(), label=None, stage=None, dry_run=False, wait_lock=0
         "collected": collected,
         "presents": presents,
         "cpu_load": cpu,
+        "sched": sched,
         "summary": line,
     }
     (run_dir / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")

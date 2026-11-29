@@ -178,7 +178,7 @@ void GrassMeshLibrary::EnsureLODMeshes(RegisteredMesh& mesh)
 
 		entry.state = LoadState::kQueued;
 		if (!loader)
-			loader = std::make_unique<BS::thread_pool<>>(1);
+			loader = std::make_unique<BS::thread_pool<>>(1, [] { SetThreadDescription(GetCurrentThread(), L"CS grass loader"); });
 
 		loader->detach_task([this, target = &mesh, tier = (LODTier)tier] {
 			LODLoadResult result{ target, tier, {} };

@@ -207,6 +207,7 @@ namespace CrashDump
 				const int seconds = std::max(1, std::atoi(test));
 				logger::warn("[CRASH] CS_TEST_CRASH: a deliberate access violation in {} s", seconds);
 				std::thread([seconds] {
+					SetThreadDescription(GetCurrentThread(), L"CS crash test");
 					std::this_thread::sleep_for(std::chrono::seconds(seconds));
 					*static_cast<volatile int*>(nullptr) = 0;
 				}).detach();

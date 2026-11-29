@@ -855,9 +855,7 @@ namespace DCLF
 
 		static void RunImporter(Importer& a_importer)
 		{
-#if defined(TRACY_ENABLE)
-			tracy::SetThreadName("CS DCLF texture import");
-#endif
+			SetThreadDescription(GetCurrentThread(), L"CS DCLF texture import");
 			// Requests that came before a context was published.
 			std::vector<Work> parked;
 			for (;;) {

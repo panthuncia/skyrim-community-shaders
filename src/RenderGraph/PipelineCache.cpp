@@ -86,6 +86,7 @@ namespace RenderGraph::PipelineCache
 		saveAsked.store(false);
 		savedChanges = changes;
 		std::thread([device = a_device, hits = stats.hits, misses = stats.misses] {
+			SetThreadDescription(GetCurrentThread(), L"CS pipeline cache save");
 			SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
 			const auto result = (*device)->SavePipelineCache();
 			rhi::PipelineCacheStats after{};
