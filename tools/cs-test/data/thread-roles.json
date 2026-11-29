@@ -16,6 +16,7 @@
 		{ "role": "ORG submission thread", "owner": "ORG", "class": "blocked", "critical": true, "match": { "name": "ORG submission", "creator": ["*GraphHost::GraphHost*", "*GraphHost::RunSubmitThread*", "*RenderGraph::SubmitPersistentTicket*"] } },
 		{ "role": "ORG async-epoch host thread", "owner": "ORG", "class": "blocked", "match": { "name": "ORG async epochs", "creator": "*GraphHost::StartAsync*" } },
 		{ "role": "ORG frame placement", "owner": "ORG", "class": "background", "match": { "name": "ORG frame placement", "creator": "*FramePlacement::*" } },
+		{ "role": "ORG deleter", "owner": "ORG", "class": "blocked", "match": { "name": "ORG deleter" } },
 		{ "role": "ORG runtime deleter", "owner": "ORG", "class": "blocked", "match": { "name": "ORG runtime deleter", "creator": "*Runtime::Deleter::Deleter*" } },
 		{ "role": "ORG resource cleanup", "owner": "ORG", "class": "blocked", "match": { "name": "ORG resource cleanup", "creator": "*ResourceCleanupQueue::Create*" } },
 		{ "role": "ORG copy-queue submitter", "owner": "ORG", "class": "blocked", "match": { "name": "ORG copy-queue submit", "creator": "*CopyQueueUploadService::Initialize*" } },
