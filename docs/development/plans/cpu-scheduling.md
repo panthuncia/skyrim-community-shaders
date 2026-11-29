@@ -505,8 +505,9 @@ wave 3 is phases 3 and 4 in parallel; then phase 6 by evidence and phase 7.
   thread is named; render, submission and serving threads are above normal.
 - **Phase 5: done** (2026-11-29, decision 285, [sched-p5.md](sched-p5.md)). Follow-ups (uploader and deleter wakes, the census's
   "still" mark) go to phase 4.
-- **Phase 3 step one: done** (decision 286, [sched-p3.md](sched-p3.md)): the counting hook and the Ghidra groundwork. Step two
-  waits for phase 2.
-- **Phase 2: done** (decision 287, [sched-p2.md](sched-p2.md)). Open: idle workers' search cost (I-1 on 16 CPUs), after phase 3.
+- **Phase 3: done** (step one decision 286, [sched-p3.md](sched-p3.md); step two decision 290, [sched-p3b.md](sched-p3b.md)).
+  Skyrim's lists run on scheduler-owned host threads, not oneTBB workers (engine TLS table limit). Follow-up: idle host threads
+  take engine-safe tasks, or K adapts.
+- **Phase 2: done** (decision 287, [sched-p2.md](sched-p2.md)). Open: idle workers' search cost (I-1 on 16 CPUs), next.
 - **Phase 4: done** (decision 289, [sched-p4.md](sched-p4.md)). Open: one-worker machines (a compile can starve the normal
   arena), the shader file watcher and the Streamline prewarm `std::async`.

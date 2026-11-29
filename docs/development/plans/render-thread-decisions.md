@@ -1898,3 +1898,25 @@ pushes until the user is back.
      world-ready about 2-3 s faster. Merge check: native-vulkan, guest and d3d11 quick passed. Open: with 3 or fewer CPUs (one
      worker) a waiting compile can still starve the normal arena; the shader file watcher's loop (developer-only) and BasicRHI's
      Streamline prewarm `std::async` remain threads.
+
+## 2026-11-29: CPU scheduling phase 3 step two, Skyrim's job lists run on scheduler host threads (sched-p3b; director accepted)
+
+290. **Skyrim's job lists run as tasks on CS's scheduler, on host threads it owns** ([sched-p3b.md](sched-p3b.md)). A oneTBB
+     arena cannot run them: any worker takes any task, and the engine keeps per-thread state in a fixed-size TLS table (capacity
+     10 in TES); with 14 workers running jobs, guest and native loads crashed in Job_IO (AE 13238). So the scheduler owns
+     K = clamp(W/2, 2, 6) `CS host worker` threads (normal priority, FIFO) inside the same budget, and oneTBB keeps
+     max(2, W - K) workers (one oneTBB worker deadlocked DCLF's frame-values upload; one host thread lost a fifth of the updates
+     at 4 CPUs). Each list becomes min(usedThreads, entries, K) tasks that join a round only while it is open; stalled tasks
+     re-enqueue ahead of the queue within a per-round bound (fatal above it). Wait is replaced: host threads help, other waiters
+     block on a progress counter. The main thread does not help (it never ran entries, and some jobs branch on the main
+     thread), reversing step one's design; it runs above normal. The observer runs at a host thread's first Skyrim job.
+     iMaxJobThreads is forced to 1 through Main's JobThread init call; kDataLoaded checks one JobThread exists. A list that
+     waits for another list is fatal (no caller passes one). Every round matched the engine's bookkeeping on AE and SE (up to
+     200M jobs per run). Census against phase 2, uncapped: over-share 17-22% to 10-17% (16 CPUs), 71-79% to 31-38% (6),
+     91-93% to 79-84% (4); main thread ready at most 1.7% everywhere, 0.3-0.8% at a 60 cap on 4 CPUs (was 6.2-8.6%); update
+     rates and WaitForFrameJobs unchanged within noise. Merge check: native-vulkan, guest, d3d11 and native-d3d12 quick passed.
+     **Director note:** K is a fixed share, which the user's preference warns against. Follow-up before phase 6: idle host
+     threads take engine-safe scheduler tasks, or K adapts to load, so neither side idles while the other has work. Open: I-1
+     at 16 CPUs (CBPC's 18 threads, oneTBB's search); 4 CPUs over-subscribes by two at full load; cs-test sets affinity after
+     the scheduler sizes itself (check the `[Scheduler]` line in affinity runs, or set affinity at launch); unknown fixed-size
+     per-thread tables in plugins.
