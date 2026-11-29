@@ -40,6 +40,7 @@ if IS_WINDOWS:
     _kernel32.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
     _kernel32.GetCurrentProcess.restype = wintypes.HANDLE
     _kernel32.SetPriorityClass.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+    _kernel32.SetProcessAffinityMask.argtypes = (wintypes.HANDLE, ctypes.c_size_t)
 
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 PROCESS_SET_INFORMATION = 0x0200
@@ -108,6 +109,19 @@ def raise_priority(pid):
         return False
     try:
         return bool(_kernel32.SetPriorityClass(handle, ABOVE_NORMAL_PRIORITY_CLASS))
+    finally:
+        _kernel32.CloseHandle(handle)
+
+
+def limit_cpus(pid, count):
+    """Lets a process run on its first count logical CPUs only. Returns whether it worked."""
+    if not IS_WINDOWS or not pid or count <= 0:
+        return False
+    handle = _kernel32.OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+    if not handle:
+        return False
+    try:
+        return bool(_kernel32.SetProcessAffinityMask(handle, (1 << count) - 1))
     finally:
         _kernel32.CloseHandle(handle)
 
