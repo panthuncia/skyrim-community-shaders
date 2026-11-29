@@ -162,7 +162,7 @@ struct DrawcallLimitFix : Feature
 	/** @brief A descriptor the engine loaded for a_shader. Builds the engine draw families' ORG stages and keeps the shader object for their defines. */
 	static void PrecompileFamilyStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor);
 	/**
-	 * @brief DCLF's Lighting and Utility stages for a descriptor, queued on Community Shaders' compile pool. For descriptors no
+	 * @brief DCLF's Lighting and Utility stages for a descriptor, queued as Community Shaders' compile jobs. For descriptors no
 	 * Community Shaders compile task hands to PrecompileShader (background compilation on, or no disk cache).
 	 */
 	static void QueueProgramStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor);

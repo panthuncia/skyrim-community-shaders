@@ -22,6 +22,7 @@
 #include "IconsTabler.h"
 #include "Menu.h"
 #include "MenuIcons.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "ShaderCache.h"
 #include "ShaderCacheStatusWidget.h"
 #include "State.h"
@@ -707,11 +708,11 @@ void SettingsTabRenderer::RenderShadersSection()
 			ShaderCacheStatusWidget::DrawBreakdownLegend();
 			if (globals::state->IsDeveloperMode()) {
 				MenuFonts::FontRoleGuard subtext(Menu::FontRole::Subtext);
-				ImGui::TextDisabled(T("menu.settings.shader_thread_summary", "Threads: %d compile, %d background, %d pool | P-cores: %d"),
-					(int)shaderCache->compilationThreadCount,
-					(int)shaderCache->backgroundCompilationThreadCount,
-					(int)shaderCache->compilationPool.get_thread_count(),
-					(int)Util::GetPerformanceCoreCount());
+				ImGui::TextDisabled(T("menu.settings.shader_compile_summary", "Compile jobs: %d of %d at once | scheduler workers: %d | P-cores: %d"),
+					static_cast<int>(shaderCache->GetCompilationJobs()),
+					static_cast<int>(SIE::ShaderCache::GetCompilationJobLimit()),
+					static_cast<int>(RenderGraph::Frame::SharedExecutor().Workers()),
+					static_cast<int>(Util::GetPerformanceCoreCount()));
 			}
 		}
 

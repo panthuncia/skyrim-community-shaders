@@ -1,9 +1,10 @@
-// The texture registry, the import thread and the samplers.
+// The texture registry, the import lane and the samplers.
 
 
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
+#include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/DxvkImageImport.h"
 #include "RenderGraph/ImageRegistry.h"
@@ -46,7 +47,6 @@
 #include <format>
 #include <map>
 #include <set>
-#include <thread>
 #include <vector>
 
 namespace DCLF
@@ -266,7 +266,7 @@ namespace DCLF
 				}
 			}
 		};
-		// Written by both the import thread and the render thread.
+		// Written by both the import lane and the render thread.
 		struct Counters
 		{
 			std::array<std::atomic<std::uint32_t>, static_cast<std::size_t>(Reject::Count)> rejected{};
@@ -277,7 +277,7 @@ namespace DCLF
 			float queuedMax = 0, answerMax = 0;
 			std::vector<std::pair<float, std::string>> slowest;
 		};
-		// The import thread's step times in ms for the answer in progress. Only that thread touches it.
+		// The import lane's step times in ms for the answer in progress, on the thread that runs its pass.
 		struct ImportSteps
 		{
 			float window = 0, track = 0, wrap = 0, view = 0;
@@ -315,12 +315,16 @@ namespace DCLF
 			std::shared_ptr<Counters> counters;
 			std::shared_ptr<const FixedBindings> fixed;  // never null
 		};
-		// The thread shares this, so the last owner only signals it and never joins.
+		// The import lane shares this, so the last owner only stops it and never waits.
 		struct Importer
 		{
 			RenderGraph::Frame::EventQueue<Work, 1024> queue;
-			std::atomic<std::uint64_t> wake{ 0 };
+			// The lane: one drain at a time on the blocking lane (imports read files when a base window is missing, and wait on DXVK's
+			// locks). Wakes coalesce. Never destroyed, as the drain may still be queued when the last owner goes.
+			org::async::SerializedTaskPump* lane = nullptr;
 			std::atomic<bool> stop{ false };
+			// Requests that came before a context was published. The drain's alone.
+			std::vector<Work> parked;
 			std::atomic<std::shared_ptr<const Published>> published;
 			std::atomic<std::uint32_t> requestsPending{ 0 };
 			std::atomic<std::uint64_t> requestsAnswered{ 0 };
@@ -328,8 +332,8 @@ namespace DCLF
 			enum class Stage : std::uint8_t
 			{
 				Gated,     // waiting for the streamed texture's base window
-				Queued,    // waiting for the import thread
-				Importing  // the import thread is on it
+				Queued,    // waiting for the import lane
+				Importing  // the import lane is on it
 			};
 			struct Waiting
 			{
@@ -354,8 +358,7 @@ namespace DCLF
 
 			void Notify()
 			{
-				wake.fetch_add(1, std::memory_order_release);
-				wake.notify_one();
+				(void)lane->Notify();
 			}
 		};
 		enum class Found
@@ -765,7 +768,7 @@ namespace DCLF
 			a_importer.requestsAnswered.fetch_add(1, std::memory_order_relaxed);
 		}
 
-		// The registry only holds a pending entry for the import this thread is doing.
+		// The registry only holds a pending entry for the import the lane is doing.
 		static void Answer(Importer& a_importer, Work& a_work, const Published& a_published)
 		{
 			DCLF_ZONE("CS.DCLF.Texture.Answer");
@@ -853,33 +856,24 @@ namespace DCLF
 			Answered(a_importer, a_work.serial, *a_work.replies, key, a_work.cookie, std::move(binding));
 		}
 
-		static void RunImporter(Importer& a_importer)
+		// One pass of the import lane: what was parked once a context is published, then what is queued.
+		static void DrainImports(Importer& a_importer)
 		{
-			SetThreadDescription(GetCurrentThread(), L"CS DCLF texture import");
-			// Requests that came before a context was published.
-			std::vector<Work> parked;
-			for (;;) {
-				const std::uint64_t observed = a_importer.wake.load(std::memory_order_acquire);
-				if (a_importer.stop.load(std::memory_order_acquire))
-					return;
-				const auto published = a_importer.published.load(std::memory_order_acquire);
-				bool worked = false;
-				if (published && !parked.empty()) {
-					for (auto& work : parked)
-						Answer(a_importer, work, *published);
-					parked.clear();
-					worked = true;
-				}
-				// References the requests held are let go here, on the import thread.
-				worked |= a_importer.queue.Drain([&](Work&& a_work) {
-					if (published)
-						Answer(a_importer, a_work, *published);
-					else
-						parked.push_back(std::move(a_work));
-				}) != 0;
-				if (!worked)
-					a_importer.wake.wait(observed, std::memory_order_acquire);
+			if (a_importer.stop.load(std::memory_order_acquire))
+				return;
+			const auto published = a_importer.published.load(std::memory_order_acquire);
+			if (published && !a_importer.parked.empty()) {
+				for (auto& work : a_importer.parked)
+					Answer(a_importer, work, *published);
+				a_importer.parked.clear();
 			}
+			// References the requests held are let go here, on the lane.
+			a_importer.queue.Drain([&](Work&& a_work) {
+				if (published)
+					Answer(a_importer, a_work, *published);
+				else
+					a_importer.parked.push_back(std::move(a_work));
+			});
 		}
 
 		void Queue(Work&& a_work)
@@ -896,7 +890,8 @@ namespace DCLF
 		impl->samplerFailed.fill(false);
 		// Started up front so Request never races a lazy start.
 		impl->importer = std::make_shared<Impl::Importer>();
-		std::thread([state = impl->importer] { Impl::RunImporter(*state); }).detach();
+		impl->importer->lane = &RenderGraph::Frame::MakeLane({ "DCLF texture import", RenderGraph::Frame::Executor::Streaming, org::async::TaskDispatch::Cpu },
+			[state = impl->importer] { Impl::DrainImports(*state); });
 	}
 
 	GpuTextures::~GpuTextures() = default;
@@ -1040,7 +1035,7 @@ namespace DCLF
 			const auto reject = Impl::Import(*entry, context, *impl->counters, a_sourceTag);
 			Impl::Settle(*entry, reject, *impl->counters);
 			{
-				// The import thread may have imported the view meanwhile. Both results are valid.
+				// The import lane may have imported the view meanwhile. Both results are valid.
 				DCLF_ZONE("CS.DCLF.Texture.Import.Register");
 				std::scoped_lock lock(registry->mutex);
 				entry->serial = ++registry->nextSerial;
@@ -1161,7 +1156,7 @@ namespace DCLF
 			why = "GpuTextures rejected it (see its reject counts in the status)";
 			break;
 		case ResolveFailure::Pending:
-			why = "the import thread is importing it (a later batch takes it)";
+			why = "the import lane is importing it (a later batch takes it)";
 			break;
 		case ResolveFailure::StreamedWindow:
 			why = "a streamed texture without its full window yet (asked for; a later batch takes it)";
@@ -1434,7 +1429,7 @@ namespace DCLF
 	std::string GpuTextures::DescribeWaiting(std::size_t a_max) const
 	{
 		auto& importer = *impl->importer;
-		static constexpr const char* kStages[] = { "waiting for its base window", "queued for the import thread", "being imported" };
+		static constexpr const char* kStages[] = { "waiting for its base window", "queued for the import lane", "being imported" };
 		const auto now = std::chrono::steady_clock::now();
 		std::array<std::size_t, 3> byStage{};
 		std::string listed;

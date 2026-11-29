@@ -1,5 +1,7 @@
 #include "GrassBucketStore.h"
 
+#include "RenderGraph/Async/Lanes.h"
+
 #include <numbers>
 #include <thread>
 
@@ -16,9 +18,6 @@ GrassBucketStore::~GrassBucketStore()
 
 		retainedShapes.swap(shapes);
 	}
-
-	preparation.reset();
-	allocator.reset();
 
 	publishedSnapshot.store(nullptr, std::memory_order_release);
 	cullSnapshot.reset();
@@ -339,10 +338,11 @@ void GrassBucketStore::QueueEvent(PendingEvent event)
 
 	preparing = true;
 
-	if (!preparation)
-		preparation = std::make_unique<BS::thread_pool<>>(1, [] { SetThreadDescription(GetCurrentThread(), L"CS grass preparation"); });
-
-	preparation->detach_task([this] { PreparePending(); });
+	// One preparation job at a time: it takes what is pending until nothing is.
+	if (!RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Preparation, "grass preparation", [this] { PreparePending(); })) {
+		logger::error("[GRASS OPTIMIZATIONS] the scheduler refused the instance preparation");
+		preparing = false;
+	}
 }
 
 void GrassBucketStore::PreparePending()

@@ -1,11 +1,9 @@
 #include "GrassMeshLibrary.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Engine/Tripwire/Tripwire.h"
 #include "TruePBR/BSLightingShaderMaterialPBR.h"
 
-GrassMeshLibrary::~GrassMeshLibrary()
-{
-	loader.reset();
-}
+GrassMeshLibrary::~GrassMeshLibrary() = default;
 
 std::string GrassMeshLibrary::StemOf(const char* path)
 {
@@ -178,9 +176,10 @@ void GrassMeshLibrary::EnsureLODMeshes(RegisteredMesh& mesh)
 
 		entry.state = LoadState::kQueued;
 		if (!loader)
-			loader = std::make_unique<BS::thread_pool<>>(1, [] { SetThreadDescription(GetCurrentThread(), L"CS grass loader"); });
+			loader = new RenderGraph::Frame::JobLane<std::function<void()>>({ "grass loader", RenderGraph::Frame::Executor::Streaming },
+				[](std::function<void()>& a_job) { a_job(); });
 
-		loader->detach_task([this, target = &mesh, tier = (LODTier)tier] {
+		loader->Post([this, target = &mesh, tier = (LODTier)tier] {
 			LODLoadResult result{ target, tier, {} };
 			LoadLODMesh(result.mesh, target->stem, tier);
 			std::scoped_lock lock(resultMutex);

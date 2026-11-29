@@ -26,6 +26,7 @@
 #include "Features/RenderDoc.h"
 #include "Features/TreeWind.h"
 #include "Features/DrawcallLimitFix.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Engine/Engine.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 
@@ -2081,17 +2082,11 @@ namespace SIE
 	{
 		Clear();
 		StopFileWatcher();
-		// Signal management thread to stop dispatching; pool workers observe the same
-		// stop token and will not pick up new tasks after current compilations finish.
-		HANDLE managementHandle = managementJthread.native_handle();
-		managementJthread.request_stop();
-		// Purge unstarted tasks so we only wait for compilations already in flight.
-		compilationPool.purge();
-		if (!compilationPool.wait_for(std::chrono::milliseconds(1000))) {
-			logger::info("Tasks still running despite request to stop; killing management thread {}!", GetThreadId(managementHandle));
-			WaitForSingleObject(managementHandle, 1000);
-			TerminateThread(managementHandle, 0);
-		}
+		// Static destruction at process exit: the scheduler's threads have ended, so nothing is waited for. Queued jobs never run.
+		std::scoped_lock lock{ compilationSet.compilationMutex };
+		compilationStopped = true;
+		if (compileScope)
+			compileScope->Cancel();
 	}
 
 	void ShaderCache::Reload(const std::function<void()>& activate)
@@ -2099,13 +2094,22 @@ namespace SIE
 		const bool watch = UseFileWatcher();
 		if (watch)
 			StopFileWatcher();
-		managementJthread.request_stop();
-		if (managementJthread.joinable())
-			managementJthread.join();
-		compilationPool.wait();
+		// Queued compile jobs are dropped and running ones finish without completing their task.
+		org::async::Scope stopped;
+		{
+			std::scoped_lock lock{ compilationSet.compilationMutex };
+			compilationStopped = true;
+			stopped = std::exchange(compileScope, {});
+		}
+		if (stopped)
+			stopped->CancelAndWait();
 		activate();
 		Clear();
-		managementJthread = std::jthread([this](std::stop_token token) { ManageCompilationSet(token); });
+		{
+			std::scoped_lock lock{ compilationSet.compilationMutex };
+			compilationStopped = false;
+		}
+		DispatchCompilations();
 		if (watch) {
 			useFileWatcher = true;
 			StartFileWatcher();
@@ -2444,7 +2448,21 @@ namespace SIE
 		// ORG requests retained before renderer initialization also run in this pool.
 		// Keep the initial compilation gate up until those stage futures have completed.
 		return (compilationSet.totalTasks && compilationSet.completedTasks + compilationSet.failedTasks < compilationSet.totalTasks) ||
-		       compilationPool.get_tasks_total() != 0;
+		       compilationSet.dispatchedTasksInFlight.load(std::memory_order_relaxed) != 0 || directJobs.load(std::memory_order_relaxed) != 0;
+	}
+
+	void ShaderCache::RunCompileJob(std::string_view a_name, std::function<void()> a_job)
+	{
+		// Counted until the job goes, also when the scheduler drops it unstarted.
+		struct Count
+		{
+			std::atomic<uint32_t>& jobs;
+			~Count() { jobs.fetch_sub(1, std::memory_order_relaxed); }
+		};
+		directJobs.fetch_add(1, std::memory_order_relaxed);
+		auto count = std::make_shared<Count>(directJobs);
+		if (!RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Background, a_name, [count, job = std::move(a_job)] { job(); }))
+			logger::warn("The scheduler refused the compile job {}", a_name);
 	}
 
 	void ShaderCache::StopCompilation()
@@ -2452,8 +2470,14 @@ namespace SIE
 		if (IsCompiling()) {
 			logger::info("Stopping {} remaining shader compilation tasks", compilationSet.totalTasks - compilationSet.completedTasks - compilationSet.failedTasks);
 		}
-		ssource.request_stop();            // signals any legacy stop_token users
-		managementJthread.request_stop();  // stops management thread + in-flight compilations
+		ssource.request_stop();  // signals any legacy stop_token users
+		{
+			// No more compile jobs start; running ones finish without completing their task.
+			std::scoped_lock lock{ compilationSet.compilationMutex };
+			compilationStopped = true;
+			if (compileScope)
+				compileScope->Cancel();
+		}
 		compilationSet.Clear();
 	}
 
@@ -2565,7 +2589,7 @@ namespace SIE
 				}
 			}
 		}
-		compilationSet.conditionVariable.notify_one();
+		DispatchCompilations();
 	}
 
 	void ShaderCache::DeleteDiskCache()
@@ -2588,13 +2612,6 @@ namespace SIE
 	ShaderCache::ShaderCache()
 	{
 		dependencyTracker = std::make_unique<ShaderFileDependencyTracker>();
-		logger::debug("ShaderCache initialized: {} startup threads, {} background threads, {} pool threads",
-			(int)compilationThreadCount, (int)backgroundCompilationThreadCount, (int)compilationPool.get_thread_count());
-		// Management thread runs on a dedicated jthread, not in the compilation pool,
-		// so it doesn't consume a pool slot that could be used for shader compilation.
-		managementJthread = std::jthread([this](std::stop_token stoken) {
-			ManageCompilationSet(stoken);
-		});
 	}
 
 	bool ShaderCache::UseFileWatcher() const
@@ -3191,45 +3208,87 @@ namespace SIE
 		return result;
 	}
 
-	void ShaderCache::ManageCompilationSet(std::stop_token stoken)
+	uint32_t ShaderCache::GetCompilationJobLimit()
 	{
-		managementThread = GetCurrentThread();
-		SetThreadDescription(managementThread, L"CS shader cache manager");
-		SetThreadPriority(managementThread, THREAD_PRIORITY_BELOW_NORMAL);
-		while (!stoken.stop_requested()) {
-			auto next = compilationSet.TryTakeNext(stoken);
-			if (!next.has_value()) {
-				if (stoken.stop_requested())
-					break;  // exit because thread told to end
-				continue;   // spurious wake or lost a race; re-check
+		return RenderGraph::Frame::SharedExecutor().BackgroundLimit();
+	}
+
+	void ShaderCache::DispatchCompilations()
+	{
+		// Frees the job's slot when the job goes, also when the scheduler drops it unstarted (a cancelled scope).
+		struct Slot
+		{
+			CompilationSet& set;
+			bool started = false;
+			bool refused = false;
+			~Slot()
+			{
+				if (!refused)
+					set.ReleaseDispatchSlot(started);
 			}
-			std::visit([this, stoken](auto&& work) {
-				using T = std::decay_t<decltype(work)>;
-				if constexpr (std::is_same_v<T, ShaderCompilationTask>) {
-					compilationPool.detach_task([this, stoken, t = work] { ProcessCompilationSet(stoken, t); });
-				} else {
-					compilationPool.detach_task([this, work = std::move(work)]() mutable {
-						const SKSE::stl::scope_exit releaseSlot([this]() noexcept { compilationSet.ReleaseDispatchSlot(); });
-						work();
-					});
+		};
+		auto& executor = RenderGraph::Frame::SharedExecutor();
+		org::async::Scope scope;
+		uint32_t count = 0;
+		{
+			std::scoped_lock lock{ compilationSet.compilationMutex };
+			if (compilationStopped)
+				return;
+			if (!compileScope)
+				compileScope = executor.CreateScope("CS shader compiles");
+			scope = compileScope;
+			const uint32_t limit = executor.BackgroundLimit();
+			const size_t queued = compilationSet.QueuedWorkLocked();
+			while (compilationSet.dispatchedTasksInFlight.load(std::memory_order_relaxed) < limit && compilationSet.jobsNotStarted < queued) {
+				compilationSet.dispatchedTasksInFlight.fetch_add(1, std::memory_order_relaxed);
+				++compilationSet.jobsNotStarted;
+				++count;
+			}
+		}
+		// Outside the lock: a slot that goes releases itself under it.
+		for (uint32_t i = 0; i < count; ++i) {
+			auto slot = std::make_shared<Slot>(compilationSet);
+			const bool accepted = executor.Dispatch(scope, RenderGraph::Frame::Executor::Background, org::async::TaskDispatch::Cpu, "CS shader compile",
+				[this, slot](const org::async::TaskContext& a_context) {
+					auto next = [&] {
+						std::scoped_lock lock{ compilationSet.compilationMutex };
+						slot->started = true;
+						--compilationSet.jobsNotStarted;
+						return compilationSet.TakeNextLocked();
+					}();
+					if (!next)
+						return;
+					std::visit([&](auto&& work) {
+						using T = std::decay_t<decltype(work)>;
+						if constexpr (std::is_same_v<T, ShaderCompilationTask>)
+							ProcessCompilationSet(a_context, std::move(work));
+						else
+							work();
+					},
+						std::move(*next));
+				});
+			if (!accepted) {
+				// Only while the process shuts down: the slots this call took and did not hand on go back.
+				slot->refused = true;
+				const uint32_t left = count - i;
+				{
+					std::scoped_lock lock{ compilationSet.compilationMutex };
+					compilationSet.dispatchedTasksInFlight.fetch_sub(left, std::memory_order_relaxed);
+					compilationSet.jobsNotStarted -= left;
 				}
-			},
-				std::move(*next));
+				logger::warn("The scheduler refused {} shader compile jobs", left);
+				return;
+			}
 		}
 	}
 
-	void ShaderCache::ProcessCompilationSet(std::stop_token stoken, SIE::ShaderCompilationTask task)
+	void ShaderCache::ProcessCompilationSet(const org::async::TaskContext& a_context, SIE::ShaderCompilationTask task)
 	{
-		const SKSE::stl::scope_exit releaseSlot([this]() noexcept { compilationSet.ReleaseDispatchSlot(); });
-
-		if (stoken.stop_requested()) {
+		if (a_context.StopRequested()) {
 			return;
 		}
 
 		const auto taskKey = task.GetString();
-
-		// Run all shader compilation work at below-normal priority.
-		SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
 
 		LARGE_INTEGER start, end, freq;
 		QueryPerformanceFrequency(&freq);
@@ -3303,7 +3362,7 @@ namespace SIE
 				elapsedMs, queueWaitMs, remaining, descriptorComplexity, sourceBytes, task.GetPriority(), taskKey);
 		}
 
-		if (stoken.stop_requested()) {
+		if (a_context.StopRequested()) {
 			return;
 		}
 
@@ -3433,28 +3492,8 @@ namespace SIE
 		return priority;
 	}
 
-	std::optional<std::variant<ShaderCompilationTask, std::function<void()>>> CompilationSet::TryTakeNext(std::stop_token stoken)
+	std::optional<std::variant<ShaderCompilationTask, std::function<void()>>> CompilationSet::TakeNextLocked()
 	{
-		std::unique_lock lock(compilationMutex);
-		auto shaderCache = globals::shaderCache;
-		if (!conditionVariable.wait(
-				lock, stoken,
-				[this, &shaderCache]() { return (!availableTasks.empty() || !demandedTasks.empty() || !pendingAuxTasks.empty()) &&
-			                                    // Count matrix and auxiliary tasks; ReleaseDispatchSlot()
-			                                    // decrements under this mutex before notifying the waiter.
-			                                    static_cast<int32_t>(dispatchedTasksInFlight.load(std::memory_order_relaxed)) <
-			                                        (!shaderCache->backgroundCompilation ? shaderCache->compilationThreadCount : shaderCache->backgroundCompilationThreadCount); })) {
-			/*Woke up because of a stop request. */
-			return std::nullopt;
-		}
-		// Session clock is now managed by CompilationSet::Add(); this branch is kept
-		// as a safety net but will not trigger because totalTasks is incremented
-		// before the conditionVariable notification.
-		if (!shaderCache->IsCompiling()) {
-			QueryPerformanceCounter(&lastReset);
-			lastCalculation = lastReset;
-		}
-
 		// Matrix tasks are checked before aux so queued shader work always wins
 		// admission over standalone compute-shader work when both are ready.
 		if (!availableTasks.empty() || !demandedTasks.empty()) {
@@ -3472,28 +3511,27 @@ namespace SIE
 			}
 
 			tasksInProgress.insert(task);
-			dispatchedTasksInFlight.fetch_add(1, std::memory_order_relaxed);
 			return std::variant<ShaderCompilationTask, std::function<void()>>(std::in_place_index<0>, task);
 		}
 
 		if (!pendingAuxTasks.empty()) {
 			auto work = std::move(pendingAuxTasks.front());
 			pendingAuxTasks.pop_front();
-			dispatchedTasksInFlight.fetch_add(1, std::memory_order_relaxed);
 			return std::variant<ShaderCompilationTask, std::function<void()>>(std::in_place_index<1>, std::move(work));
 		}
 
 		return std::nullopt;
 	}
 
-	void CompilationSet::ReleaseDispatchSlot()
+	void CompilationSet::ReleaseDispatchSlot(bool a_started)
 	{
 		{
-			// Unlocked, this could race TryTakeNext()'s predicate check and lose the notify.
 			std::scoped_lock lock(compilationMutex);
+			if (!a_started)
+				--jobsNotStarted;
 			dispatchedTasksInFlight.fetch_sub(1, std::memory_order_relaxed);
 		}
-		conditionVariable.notify_one();
+		globals::shaderCache->DispatchCompilations();
 	}
 
 	void CompilationSet::EnqueueAux(std::function<void()> work)
@@ -3502,7 +3540,7 @@ namespace SIE
 			std::scoped_lock lock(compilationMutex);
 			pendingAuxTasks.push_back(std::move(work));
 		}
-		conditionVariable.notify_one();
+		globals::shaderCache->DispatchCompilations();
 	}
 
 	void CompilationSet::Add(const ShaderCompilationTask& task)
@@ -3538,10 +3576,7 @@ namespace SIE
 			}
 			bool batchStarted = false;
 			if (wasAdded) {
-				// Increment counters inside the lock so that TryTakeNext, which reads
-				// IsCompiling() after waking up, sees the updated totalTasks and
-				// does NOT incorrectly treat the new work as a "fresh start" and
-				// reset the session clock via its !IsCompiling() branch.
+				// Counted inside the lock, with the task, so that IsCompiling() never reads the new work as done.
 				const uint64_t doneTasks = completedTasks.load(std::memory_order_relaxed) +
 				                           failedTasks.load(std::memory_order_relaxed);
 				const uint64_t prevTotal = totalTasks.load(std::memory_order_relaxed);
@@ -3574,7 +3609,7 @@ namespace SIE
 			if (batchStarted)
 				logger::info("Compilation started");
 			if (wasAdded) {
-				conditionVariable.notify_one();
+				globals::shaderCache->DispatchCompilations();
 			}
 		}
 	}
@@ -3688,8 +3723,6 @@ namespace SIE
 			}
 #endif
 		}
-
-		conditionVariable.notify_one();
 	}
 
 	void CompilationSet::Clear()

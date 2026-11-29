@@ -1,6 +1,6 @@
 // Screenshot Feature
 // Non-blocking screenshot tool. GPU copy and readback run on the
-// render thread; encoding and disk I/O run on a dedicated worker thread so
+// render thread; encoding and disk I/O run on the screenshot lane (background tasks) so
 // capture does not stall the frame.
 
 #include "Features/ScreenshotFeature.h"
@@ -608,10 +608,7 @@ namespace
 
 }
 
-ScreenshotFeature::~ScreenshotFeature()
-{
-	StopWorkerThread();
-}
+ScreenshotFeature::~ScreenshotFeature() = default;
 
 bool ScreenshotFeature::IsInMenu() const
 {
@@ -982,7 +979,7 @@ void ScreenshotFeature::ProcessCaptureRequest()
 			}
 		}
 	}
-	// The render graph's readbacks: finished ones go to the worker.
+	// The render graph's readbacks: finished ones go to the screenshot lane.
 	ORGScreenshot::Get().Poll();
 }
 
@@ -1007,126 +1004,96 @@ void ScreenshotFeature::ProcessPendingReadbacks()
 				++screenshot.burst->handed;
 			// Throwing out of the predicate would leave moved-from entries in pendingReadbacks.
 			try {
-				EnsureWorkerThread();
 				EnqueueScreenshot(std::move(screenshot));
 			} catch (const std::exception& e) {
-				logger::error("Screenshot failed: could not hand off to worker thread: {}", e.what());
+				logger::error("Screenshot failed: could not hand off to the screenshot lane: {}", e.what());
 			}
 		}
 		return true;
 	});
 }
 
-void ScreenshotFeature::EnsureWorkerThread()
+void ScreenshotFeature::EnqueueScreenshot(PendingScreenshot&& screenshot)
 {
-	if (screenshotWorker.joinable()) {
+	// An encode is long CPU work; the file write is its tail.
+	std::call_once(screenshotLaneMade, [this] {
+		screenshotLane = new RenderGraph::Frame::JobLane<PendingScreenshot>({ "screenshot", RenderGraph::Frame::Executor::Background },
+			[this](PendingScreenshot& a_screenshot) { ProcessScreenshot(a_screenshot); });
+	});
+	if (!screenshotLane->Post(std::move(screenshot)))
+		throw std::runtime_error("the screenshot lane stopped");
+}
+
+void ScreenshotFeature::ProcessScreenshot(PendingScreenshot& a_screenshot)
+{
+	// WIC needs COM on the thread that encodes. A thread already in another apartment keeps it.
+	const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+	const struct ComScope
+	{
+		HRESULT result;
+		~ComScope()
+		{
+			if (SUCCEEDED(result))
+				CoUninitialize();
+		}
+	} comScope{ com };
+	auto& screenshot = a_screenshot;
+	if (screenshot.burst) {
+		ProcessBurstEntry(screenshot);
 		return;
 	}
 
-	screenshotWorkerRunning = true;
-	screenshotWorker = std::thread(&ScreenshotFeature::ScreenshotWorkerLoop, this);
-}
-
-void ScreenshotFeature::StopWorkerThread()
-{
-	{
-		std::lock_guard<std::mutex> lock(screenshotQueueMutex);
-		screenshotWorkerRunning = false;
-	}
-	screenshotQueueCV.notify_all();
-
-	if (screenshotWorker.joinable()) {
-		screenshotWorker.join();
-	}
-}
-
-void ScreenshotFeature::EnqueueScreenshot(PendingScreenshot&& screenshot)
-{
-	{
-		std::lock_guard<std::mutex> lock(screenshotQueueMutex);
-		screenshotQueue.push(std::move(screenshot));
-	}
-	screenshotQueueCV.notify_one();
-}
-
-void ScreenshotFeature::ScreenshotWorkerLoop()
-{
-	SetThreadDescription(GetCurrentThread(), L"CS screenshot");
-	CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-	while (true) {
-		PendingScreenshot screenshot;
-		{
-			std::unique_lock<std::mutex> lock(screenshotQueueMutex);
-			screenshotQueueCV.wait(lock, [this] {
-				return !screenshotQueue.empty() || !screenshotWorkerRunning;
-			});
-
-			if (!screenshotWorkerRunning && screenshotQueue.empty()) {
-				break;
-			}
-
-			screenshot = std::move(screenshotQueue.front());
-			screenshotQueue.pop();
-		}
-
-		if (screenshot.burst) {
-			ProcessBurstEntry(screenshot);
-			continue;
-		}
-
-		// A render-graph readback (ORGScreenshot): its crop into the image here, off the render thread.
-		if (!screenshot.readback.data.empty()) {
-			const bool copied = ORGScreenshot::Crop(screenshot.readback, screenshot.cropX, screenshot.cropY, screenshot.width, screenshot.height,
-				screenshot.format, screenshot.image);
-			const auto readbackWidth = screenshot.readback.width;
-			const auto readbackHeight = screenshot.readback.height;
-			screenshot.readback = {};
-			if (!copied) {
-				logger::error("Screenshot failed: the render graph's readback ({}x{}) does not hold the {}x{} capture at {},{}.",
-					readbackWidth, readbackHeight, screenshot.width, screenshot.height, screenshot.cropX, screenshot.cropY);
-				ShowInGameNotification("Screenshot failed - see CommunityShaders.log");
-				continue;
-			}
-		}
-
-		Util::FileHelpers::EnsureDirectoryExists(screenshot.outputPath.parent_path());
-
-		const bool saveOk = SaveScreenshotToDisk(
-			screenshot.image,
-			screenshot.outputPath,
-			screenshot.format,
-			screenshot.hdrPngBitDepth,
-			screenshot.saveAsHdrPng,
-			screenshot.saveAsHdrAvif,
-			screenshot.saveAsSdrPng);
-		if (!saveOk) {
-			logger::error(
-				"Failed to save {} screenshot.",
-				screenshot.saveAsHdrAvif ? "HDR AVIF" : (screenshot.saveAsHdrPng ? "HDR PNG" : "SDR"));
-		}
-
-		if (saveOk && screenshot.saveAsHdrPng && screenshot.fixDiscordHdr && !StripPngCicpChunk(screenshot.outputPath)) {
-			logger::warn("Failed to strip cICP chunk from HDR PNG for Discord.");
-		}
-
-		if (saveOk) {
-			CopySavedPathToClipboard(screenshot.copyToClipboard, screenshot.outputPath);
-		}
-
-		if (!saveOk) {
+	// A render-graph readback (ORGScreenshot): its crop into the image here, off the render thread.
+	if (!screenshot.readback.data.empty()) {
+		const bool copied = ORGScreenshot::Crop(screenshot.readback, screenshot.cropX, screenshot.cropY, screenshot.width, screenshot.height,
+			screenshot.format, screenshot.image);
+		const auto readbackWidth = screenshot.readback.width;
+		const auto readbackHeight = screenshot.readback.height;
+		screenshot.readback = {};
+		if (!copied) {
+			logger::error("Screenshot failed: the render graph's readback ({}x{}) does not hold the {}x{} capture at {},{}.",
+				readbackWidth, readbackHeight, screenshot.width, screenshot.height, screenshot.cropX, screenshot.cropY);
 			ShowInGameNotification("Screenshot failed - see CommunityShaders.log");
-		} else {
-			logger::info("Saved screenshot to {}", screenshot.outputPath.string());
-			// A scripted capture's notification would show in the next one.
-			if (screenshot.notify)
-				ShowInGameNotification(std::format("Screenshot saved: {}",
-					screenshot.outputPath.filename().string()));
+			return;
 		}
-		// A scripted capture is done (saved or failed): the file is whole or absent.
-		if (!screenshot.notify && scriptedInFlight.load(std::memory_order_acquire) != 0)
-			scriptedInFlight.fetch_sub(1, std::memory_order_acq_rel);
 	}
-	CoUninitialize();
+
+	Util::FileHelpers::EnsureDirectoryExists(screenshot.outputPath.parent_path());
+
+	const bool saveOk = SaveScreenshotToDisk(
+		screenshot.image,
+		screenshot.outputPath,
+		screenshot.format,
+		screenshot.hdrPngBitDepth,
+		screenshot.saveAsHdrPng,
+		screenshot.saveAsHdrAvif,
+		screenshot.saveAsSdrPng);
+	if (!saveOk) {
+		logger::error(
+			"Failed to save {} screenshot.",
+			screenshot.saveAsHdrAvif ? "HDR AVIF" : (screenshot.saveAsHdrPng ? "HDR PNG" : "SDR"));
+	}
+
+	if (saveOk && screenshot.saveAsHdrPng && screenshot.fixDiscordHdr && !StripPngCicpChunk(screenshot.outputPath)) {
+		logger::warn("Failed to strip cICP chunk from HDR PNG for Discord.");
+	}
+
+	if (saveOk) {
+		CopySavedPathToClipboard(screenshot.copyToClipboard, screenshot.outputPath);
+	}
+
+	if (!saveOk) {
+		ShowInGameNotification("Screenshot failed - see CommunityShaders.log");
+	} else {
+		logger::info("Saved screenshot to {}", screenshot.outputPath.string());
+		// A scripted capture's notification would show in the next one.
+		if (screenshot.notify)
+			ShowInGameNotification(std::format("Screenshot saved: {}",
+				screenshot.outputPath.filename().string()));
+	}
+	// A scripted capture is done (saved or failed): the file is whole or absent.
+	if (!screenshot.notify && scriptedInFlight.load(std::memory_order_acquire) != 0)
+		scriptedInFlight.fetch_sub(1, std::memory_order_acq_rel);
 }
 
 void ScreenshotFeature::ShowInGameNotification(std::string message)
@@ -1229,7 +1196,7 @@ bool ScreenshotFeature::CaptureInto(const std::shared_ptr<ScreenshotBurst::Burst
 			.repeat = render.repeat };
 	}
 
-	// The render graph's readback, in graph mode: the whole source is copied, and the worker crops it.
+	// The render graph's readback, in graph mode: the whole source is copied, and the screenshot lane crops it.
 	if (ORGScreenshot::Get().IsActive()) {
 		screenshot.cropX = copyX;
 		screenshot.cropY = copyY;
@@ -1241,10 +1208,9 @@ bool ScreenshotFeature::CaptureInto(const std::shared_ptr<ScreenshotBurst::Burst
 			}
 			shared->readback = std::move(a_pixels);
 			try {
-				EnsureWorkerThread();
 				EnqueueScreenshot(std::move(*shared));
 			} catch (const std::exception& e) {
-				logger::error("Screenshot failed: could not hand off to worker thread: {}", e.what());
+				logger::error("Screenshot failed: could not hand off to the screenshot lane: {}", e.what());
 			}
 		};
 		const bool onGraph = ORGScreenshot::Get().Capture(OrgSource(src), std::move(onPixels), a_burst != nullptr);
@@ -1327,7 +1293,7 @@ void ScreenshotFeature::StepBurst()
 	if (DCLF::LoadHold::PresentsHeld() && !globals::features::upscaling.IsFrameGenerationActive())
 		return;
 	// Every capture asked (a frame skipped for each that could not be taken, at most as many as the count): once each is handed to
-	// the worker, the worker writes the files after them. A capture the render graph lost is given up after 600 frames.
+	// the lane, the lane writes the files after them. A capture the render graph lost is given up after 600 frames.
 	if (burst.asked == burst.count || burst.attempts >= 2 * burst.count) {
 		if (burst.handed < burst.asked && ++burst.idle < 600)
 			return;
@@ -1337,10 +1303,9 @@ void ScreenshotFeature::StepBurst()
 		end.burst = std::exchange(activeBurst, nullptr);
 		end.burstEnd = true;
 		try {
-			EnsureWorkerThread();
 			EnqueueScreenshot(std::move(end));
 		} catch (const std::exception& e) {
-			logger::error("[TEST] burst: could not hand off to the worker thread: {}", e.what());
+			logger::error("[TEST] burst: could not hand off to the screenshot lane: {}", e.what());
 			scriptedInFlight.fetch_sub(1, std::memory_order_acq_rel);
 		}
 		return;

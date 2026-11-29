@@ -2135,6 +2135,10 @@ bool RenderGraphRuntime::Initialize()
 		else if (::GetModuleFileNameW(d3d11, dxvkPath, MAX_PATH))
 			compilerDirectory = std::filesystem::path(dxvkPath).parent_path();
 		impl->shaderCompiler = std::make_unique<org::services::ShaderCompiler>(std::filesystem::path{}, compilerDirectory, Util::SharedShaderStore());
+		// Compiles are long CPU work: the background arena. DCLF points it at its build pump once it compiles stages.
+		impl->shaderCompiler->Configure([](org::services::ServiceTask a_task) {
+			return RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Background, "ORG shader compile", std::move(a_task));
+		});
 		// A reload means files may have changed, so the store must read them again. This listener also runs after a publish, which changes no files.
 		PipelineRegistry()->AddListener([sourcesGeneration = PipelineRegistry()->SourcesGeneration()]() mutable {
 			const auto current = PipelineRegistry()->SourcesGeneration();
@@ -2484,6 +2488,9 @@ void RenderGraphRuntime::NoteFrameBegin(std::uint64_t a_frame)
 	if (!impl)
 		return;
 	auto& state = *impl;
+	// The deleter takes the frame's posts in one pass.
+	if (state.orgRuntime)
+		state.orgRuntime->WakeDeleter();
 	RenderGraph::PipelineCache::Tick(state.device);
 	FollowProfilerTimestamps(state);
 	const auto completed = RenderGraph::FrameClock::GpuCompleted();
@@ -2994,7 +3001,14 @@ org::services::ShaderCompiler* RenderGraphRuntime::ShaderCompiler()
 org::services::PipelineRegistry* RenderGraphRuntime::PipelineRegistry()
 {
 	// Never destroyed: a rebuild may complete while the process tears down (Shutdown releases what it holds of the device's).
-	static auto* registry = new org::services::PipelineRegistry;
+	static auto* registry = [] {
+		auto* made = new org::services::PipelineRegistry;
+		// A reload's task only starts each rebuild in turn; their compiles go through the compiler's submitter.
+		made->Configure([](org::services::ServiceTask a_task) {
+			return RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Preparation, "ORG pipeline reload", std::move(a_task));
+		});
+		return made;
+	}();
 	return registry;
 }
 

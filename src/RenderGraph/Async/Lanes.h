@@ -5,8 +5,10 @@
 #include <ORGModuleServices/Async/Lanes.h>
 #include <ORGModuleServices/Async/SerializedTaskPump.h>
 
+#include <chrono>
 #include <functional>
 #include <memory>
+#include <string_view>
 #include <utility>
 
 namespace org::runtime
@@ -40,6 +42,16 @@ namespace RenderGraph::Frame
 
 	/** @brief Any thread. Whether the calling thread runs a job of a_class. */
 	bool OnExecutorThread(org::async::TaskClass a_class);
+
+	/**
+	 * @brief Runs a_job once on the shared executor in a_class, in a scope that is never cancelled or waited for: work nothing joins,
+	 * such as a save, a one-shot cleanup or a periodic tick (each tick posts the next). Blocking file or lock work goes to Streaming.
+	 * False when the executor refused it.
+	 */
+	bool Detach(org::async::TaskClass a_class, std::string_view a_name, std::function<void()> a_job);
+
+	/** @brief Detach, after a_delay. */
+	bool DetachAfter(std::chrono::steady_clock::duration a_delay, org::async::TaskClass a_class, std::string_view a_name, std::function<void()> a_job);
 
 	/** @brief What a lane runs on. An empty refusal callback is fatal on CS's lanes. */
 	using LaneDesc = org::async::LaneDesc;

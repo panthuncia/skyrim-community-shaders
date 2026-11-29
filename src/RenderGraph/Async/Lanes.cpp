@@ -72,6 +72,9 @@ namespace RenderGraph::Frame
 			desc.hotThreads = HotThreads();
 			desc.namePrefix = "CS";
 			auto* made = new Executor(std::move(desc));
+			// No world frame renders before the first one does: the startup compiles may take every worker (Q-2). FrameDriver sets it
+			// from each render frame's snapshot from then on.
+			made->SetBackgroundWide(true);
 			logger::info(
 				"[Scheduler] oneTBB: {} workers ({} hot threads); at once: {} frame-critical, {} preparation, {} background ({} while no world "
 				"frame renders) jobs; {} blocking threads",
@@ -104,6 +107,27 @@ namespace RenderGraph::Frame
 		static auto* service = new std::shared_ptr<org::runtime::ITaskService>(org::async::CreateSchedulerTaskService(SharedExecutor(),
 			{ [](std::string_view a_error) { RenderGraph::Fatal("ORG task", a_error); } }));
 		return *service;
+	}
+
+	namespace
+	{
+		const org::async::Scope& DetachedScope()
+		{
+			// Never cancelled or waited for, as the executor is never destroyed.
+			static const auto* scope = new org::async::Scope(SharedExecutor().CreateScope("CS detached work"));
+			return *scope;
+		}
+	}
+
+	bool Detach(org::async::TaskClass a_class, std::string_view a_name, std::function<void()> a_job)
+	{
+		return SharedExecutor().Dispatch(DetachedScope(), a_class, org::async::TaskDispatch::Cpu, a_name,
+			[job = std::move(a_job)](const org::async::TaskContext&) { job(); });
+	}
+
+	bool DetachAfter(std::chrono::steady_clock::duration a_delay, org::async::TaskClass a_class, std::string_view a_name, std::function<void()> a_job)
+	{
+		return SharedExecutor().DispatchAfter(DetachedScope(), a_delay, a_class, a_name, [job = std::move(a_job)](const org::async::TaskContext&) { job(); });
 	}
 
 	LaneDesc FatalOnRefusal(LaneDesc a_desc)

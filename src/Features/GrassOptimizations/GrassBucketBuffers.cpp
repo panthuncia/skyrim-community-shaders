@@ -287,10 +287,11 @@ void GrassBucketStore::RequestPoolGrowth(const GrassPool& pool, std::shared_ptr<
 	growth = job;
 
 	if (!allocator)
-		allocator = std::make_unique<BS::thread_pool<>>(1, [] { SetThreadDescription(GetCurrentThread(), L"CS grass allocator"); });
+		allocator = new RenderGraph::Frame::JobLane<std::function<void()>>({ "grass allocator", RenderGraph::Frame::Executor::Streaming },
+			[](std::function<void()>& a_job) { a_job(); });
 
-	// Creating a large buffer can stall, so it happens on the allocation thread.
-	allocator->detach_task([job = std::move(job), create] {
+	// Creating a large buffer can stall, so it happens on the allocation lane.
+	allocator->Post([job = std::move(job), create] {
 		// A sole reference means the store no longer needs this buffer.
 		if (job.use_count() > 1)
 			job->buffer = create(job->capacity);
@@ -323,8 +324,10 @@ void GrassBucketStore::RetireSlices(std::vector<std::unique_ptr<GrassInstanceSli
 		return;
 
 	if (!allocator)
-		allocator = std::make_unique<BS::thread_pool<>>(1, [] { SetThreadDescription(GetCurrentThread(), L"CS grass allocator"); });
-	allocator->detach_task([retired = std::move(slices)] {});
+		allocator = new RenderGraph::Frame::JobLane<std::function<void()>>({ "grass allocator", RenderGraph::Frame::Executor::Streaming },
+			[](std::function<void()>& a_job) { a_job(); });
+	// Shared, since a lane's job must be copyable: the slices go when the job does, on the lane.
+	allocator->Post([retired = std::make_shared<std::vector<std::unique_ptr<GrassInstanceSlice>>>(std::move(slices))] {});
 }
 
 std::unique_ptr<Buffer> GrassBucketStore::CreateStructuredBuffer(uint32_t count, uint32_t stride, const char* name)

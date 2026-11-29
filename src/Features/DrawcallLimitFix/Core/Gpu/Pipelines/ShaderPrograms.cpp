@@ -907,14 +907,13 @@ namespace DCLF
 			DetachDerivedStages(*derivedUtility);
 		auto remaining = std::make_shared<std::atomic<std::size_t>>(pending.size());
 		for (const auto request : pending)
-			SIE::ShaderCache::Instance().compilationPool.detach_task([this, request, remaining] {
+			SIE::ShaderCache::Instance().RunCompileJob("DCLF shader precompile", [this, request, remaining] {
 				try { Precompile(*request.shader, request.pixel, request.descriptor); }
 				catch (const std::exception& e) { logger::warn("[DCLF] ORG shader precompile failed: {}", e.what()); }
 
 				// The last task saves the index and reports the batch's cost.
 				if (remaining->fetch_sub(1) == 1)
 					Util::FinishShaderStoreBatch("DCLF precompile");
-				SIE::ShaderCache::Instance().NotifyPoolProgress();
 			});
 	}
 
@@ -927,10 +926,9 @@ namespace DCLF
 				return;
 			}
 		}
-		SIE::ShaderCache::Instance().compilationPool.detach_task([this, shader = &a_shader, pixel = a_pixel, descriptor = a_descriptor] {
+		SIE::ShaderCache::Instance().RunCompileJob("DCLF shader precompile", [this, shader = &a_shader, pixel = a_pixel, descriptor = a_descriptor] {
 			try { Precompile(*shader, pixel, descriptor); }
 			catch (const std::exception& e) { logger::warn("[DCLF] ORG shader precompile failed: {}", e.what()); }
-			SIE::ShaderCache::Instance().NotifyPoolProgress();
 		});
 	}
 
@@ -947,10 +945,9 @@ namespace DCLF
 
 	void ShaderPrograms::DetachDerivedStages(const RE::BSShader& a_utility)
 	{
-		SIE::ShaderCache::Instance().compilationPool.detach_task([this, utility = &a_utility] {
+		SIE::ShaderCache::Instance().RunCompileJob("DCLF derived stages", [this, utility = &a_utility] {
 			try { RunDerivedStages(*utility); }
 			catch (const std::exception& e) { logger::warn("[DCLF] derived Utility stage batch failed: {}", e.what()); }
-			SIE::ShaderCache::Instance().NotifyPoolProgress();
 		});
 	}
 
@@ -969,7 +966,7 @@ namespace DCLF
 		std::vector<Requested> requested;
 		requested.reserve(derived.techniques.size() * 2);
 		std::uint32_t unavailable = 0;
-		// Every request first, so DCLF's pool compiles them side by side. Then wait, which holds this compile pool worker.
+		// Every request first, so DCLF's pool compiles them side by side. Then wait, which holds this background worker.
 		for (const std::uint32_t technique : derived.techniques) {
 			for (const auto& spec : ShadowStages(technique)) {
 				bool created = false;

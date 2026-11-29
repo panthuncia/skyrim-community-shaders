@@ -31,6 +31,7 @@
 #include "I18n/I18n.h"
 #include "Menu.h"
 #include "Menu/MenuIcons.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "State.h"
 #include "Utils/FileSystem.h"
 #include "Utils/LogTee.h"
@@ -394,8 +395,8 @@ namespace DCLF::Capture
 			logger::info("[DCLF] capture {}: packaging {}", s.id, s.dir.string());
 			DetachTee(s);
 			phase = Phase::Packaging;
-			std::thread([a_session] {
-				SetThreadDescription(GetCurrentThread(), L"CS DCLF capture packaging");
+			// Packaging writes the capture's files: the blocking lane.
+			const bool posted = ::RenderGraph::Frame::Detach(::RenderGraph::Frame::Executor::Streaming, "DCLF capture packaging", [a_session] {
 				std::string error;
 				std::filesystem::path result;
 				try {
@@ -412,7 +413,12 @@ namespace DCLF::Capture
 				logger::info("[DCLF] capture {}: written to {}{}", a_session->id, result.string(), error.empty() ? "" : " (" + error + ")");
 				packagingDone.store(true, std::memory_order_release);
 				phase = Phase::Idle;
-			}).detach();
+			});
+			if (!posted) {
+				logger::error("[DCLF] capture {}: the scheduler refused its packaging; the files stay in {}", s.id, s.dir.string());
+				packagingDone.store(true, std::memory_order_release);
+				phase = Phase::Idle;
+			}
 			session.reset();
 		}
 	}

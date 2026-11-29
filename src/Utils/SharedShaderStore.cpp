@@ -3,6 +3,7 @@
 #include <ORGModuleServices/ShaderStore.h>
 
 #include "Globals.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "ShaderCache.h"
 #include "State.h"
 
@@ -14,12 +15,11 @@ namespace Util
 
 		/**
 		 * @brief Deletes what the old cache left in Data/ShaderCache: everything except the store's own folder.
-		 * This can be thousands of files, so it runs on its own thread, and a later start finishes what an exit interrupted.
+		 * This can be thousands of files, so it runs on the blocking lane, and a later start finishes what an exit interrupted.
 		 */
 		void RemoveOldCacheFiles()
 		{
-			std::thread([] {
-				SetThreadDescription(GetCurrentThread(), L"CS shader store cleanup");
+			const bool posted = RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Streaming, "old shader cache cleanup", [] {
 				std::error_code ec;
 				uint64_t removed = 0, bytes = 0;
 				for (const auto& entry : std::filesystem::directory_iterator(L"Data/ShaderCache", ec)) {
@@ -41,7 +41,9 @@ namespace Util
 				}
 				if (removed)
 					logger::info("Deleted {} files ({} MB) of the old shader cache", removed, bytes >> 20);
-			}).detach();
+			});
+			if (!posted)
+				logger::warn("The scheduler refused the old shader cache's cleanup; the next start does it");
 		}
 	}
 
@@ -55,6 +57,10 @@ namespace Util
 			options.cacheDirectory = std::filesystem::path(L"Data/ShaderCache") / kShaderStoreDirName;
 			options.persistent = SIE::ShaderCache::Instance().IsDiskCache();
 			options.maxBytes = static_cast<uint64_t>(globals::state->shaderStoreMaxMB.load(std::memory_order_relaxed)) << 20;
+			// The periodic index save writes a file: the blocking lane.
+			options.scheduleAfter = [](std::chrono::milliseconds a_delay, std::function<void()> a_save) {
+				return RenderGraph::Frame::DetachAfter(a_delay, RenderGraph::Frame::Executor::Streaming, "shader store save", std::move(a_save));
+			};
 			const bool persistent = options.persistent;
 			auto created = std::make_shared<org::services::ShaderStore>(std::move(options));
 			if (!created->OwnsIndex())

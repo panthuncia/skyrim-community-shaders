@@ -1,9 +1,9 @@
 #include "WaterCache.h"
 #include "Snapshot/EngineReads.h"
 
-#include <BS_thread_pool.hpp>
 #include <cmath>
 
+#include "RenderGraph/Async/Lanes.h"
 #include "Utils/WinApi.h"
 
 namespace
@@ -278,18 +278,13 @@ bool WaterCache::GenerateCaches()
 		}
 	}
 
-	// Use P-core logical count on Intel hybrid CPUs; falls back to hardware_concurrency() on non-hybrid.
-	const unsigned hw = Util::GetPerformanceCoreCount();
-	const unsigned threads = std::max(1u, hw > 4 ? hw - 4 : (hw * 3) / 4);
-	async.pool = std::make_unique<BS::thread_pool<>>(threads, [](std::size_t a_index) {
-		SetThreadDescription(GetCurrentThread(), std::format(L"CS water cache {}", a_index).c_str());
-	});
-
 	async.failed.store(false);
 	buildProgress.Start(static_cast<uint32_t>(worldSpaces.size()));
 	async.running.store(true);
+	async.remaining.store(1, std::memory_order_relaxed);
 
-	logger::info("[Unified Water] [Cache] Starting async disk cache build for {} WorldSpaces on {} threads", buildProgress.total.load(), threads);
+	// Each world space is a job on the blocking lane: a build seeks and reads the plugin files.
+	logger::info("[Unified Water] [Cache] Starting async disk cache build for {} WorldSpaces on the blocking lane", buildProgress.total.load());
 
 	for (auto& worldSpace : worldSpaces) {
 		const char* editorID = worldSpace && worldSpace->editorID.c_str() ? worldSpace->editorID.c_str() : "";
@@ -299,7 +294,8 @@ bool WaterCache::GenerateCaches()
 			continue;
 		}
 
-		async.pool->detach_task([this, worldSpace, editorID] {
+		async.remaining.fetch_add(1, std::memory_order_relaxed);
+		const bool posted = RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Streaming, "water cache build", [this, worldSpace, editorID] {
 			DiskCache cache = {};
 			const auto name = std::format("{}_cache.wc", editorID);
 			const auto success = BuildDiskCache(worldSpace, cache) && TryWriteCacheToFile(name, cache.header, cache.instructions);
@@ -311,30 +307,36 @@ bool WaterCache::GenerateCaches()
 			}
 
 			buildProgress.Done(success);
+			FinishBuildJob();
 		});
-	}
-
-	async.monitor = std::jthread([this](const std::stop_token& st) {
-		SetThreadDescription(GetCurrentThread(), L"CS water cache monitor");
-		using namespace std::chrono_literals;
-		while (!st.stop_requested()) {
-			const auto bp = this->GetBuildProgressSnapshot();
-			if (bp.done >= bp.total)
-				break;
-			std::this_thread::sleep_for(50ms);
+		if (!posted) {
+			logger::error("[Unified Water] [Cache] {} generation was refused by the scheduler", editorID);
+			async.failed.store(true, std::memory_order_relaxed);
+			buildProgress.Done(false);
+			FinishBuildJob();
 		}
+	}
+	// The dispatch's own count: the caches load once every job is done, here when none ran.
+	FinishBuildJob();
 
-		if (async.pool)
-			async.pool->wait();
+	return true;
+}
 
+void WaterCache::FinishBuildJob()
+{
+	if (async.remaining.fetch_sub(1, std::memory_order_acq_rel) != 1)
+		return;
+	// The last job, or the dispatch when every job ended first. Loading reads the files, so it stays on the blocking lane.
+	const bool posted = RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Streaming, "water cache load", [this] {
 		buildProgress.Stop();
-
 		logger::info("[Unified Water] [Cache] Disk caches generated in {} ms  ({} / {} complete - {} failed)", buildProgress.ElapsedMs(), buildProgress.completed.load(), buildProgress.total.load(), buildProgress.failed.load());
 		LoadCaches();
 		async.running.store(false);
 	});
-
-	return true;
+	if (!posted) {
+		buildProgress.Stop();
+		async.running.store(false);
+	}
 }
 
 void WaterCache::BuildPreCache(RE::TESWorldSpace* worldSpace, PreCache& cache)
