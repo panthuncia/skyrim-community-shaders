@@ -96,6 +96,7 @@ namespace Testing::SwitchRegistry
 			{ .name = "CS_GPU_TIMERS" },
 			{ .name = "CS_GRASS_COLLISION_STATS", .type = Bool },
 			{ .name = "CS_HANG_WATCHDOG", .key = "cs.hang_watchdog", .type = Int, .description = "seconds without progress before the hang watchdog writes its report (default 15)" },
+			{ .name = "CS_LOOK_SAME_UPDATE", .key = "cs.look_same_update", .type = Int, .defaultValue = "0", .kind = Diagnostic, .description = "1, 2 or 3 (bits), an experiment (rel-enginelat.md): 1 polls input at PlayerCharacter::Update's start instead of in the serving thread's Poll controls job; 2 runs PlayerCamera::Update again right before CS's camera capture; 3 both" },
 			{ .name = "CS_NATIVE_D3D11" },
 			{ .name = "CS_NVPERF_BASELINE" },
 			{ .name = "CS_NVPERF_HALF_WIDTH" },

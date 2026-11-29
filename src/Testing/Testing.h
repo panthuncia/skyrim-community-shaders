@@ -55,6 +55,9 @@ namespace Testing
 	/** @brief The same, after the dispatch: a_counts join the player's look vector, which the next player update reads. */
 	void ApplyLook(std::int32_t a_counts);
 
+	/** @brief PlayerCharacter::Update's start (the stall probe's look hops): the "look angle:<counts>" step, taken once. */
+	std::int32_t TakeLookAngle();
+
 	/** @brief Whether a test configuration was read: this run is a test run. */
 	bool Configured();
 

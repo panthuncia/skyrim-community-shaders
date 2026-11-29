@@ -1,0 +1,252 @@
+# Look hops (rel-enginelat.md): where a look step waits inside the engine. Needs the stall probe (--set env.CS_STALL_PROBE=1), whose
+# look hops log the input poll, the player-controls movement agent, the player's transform delta sink, PlayerCharacter::Update and the
+# camera state's Update with the player's yaw to stall-hops.csv. In the pinned scene, third person then first person: 6 steps of
+# 200 counts into the look vector (look step:), then 6 steps of the same yaw straight into the player's angle at the next
+# PlayerCharacter::Update (look angle:). Read it with tools/cs-test/hops.py <run folder>. Compose it with a mode and a cap.
+extends = ["base"]
+
+[run]
+timeout_s = 300
+
+# The suite's pinned scene: god mode, AI and combat off, 13:00 with time stopped, the weather locked, the Health Low tutorial closed.
+[[steps]]
+at = "world-ready"
+frames = 0
+do = "console"
+arg = "tgm"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "tai"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "tcai"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "set timescale to 0"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "set gamehour to 13"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "weather"
+arg = "SkyrimClear"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "player.restoreav health 1000"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "menu"
+arg = "Tutorial Menu=hide"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "pov"
+arg = "third"
+
+[[steps]]
+at = "previous"
+frames = 240
+do = "mark"
+arg = "third-look"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "look"
+arg = "step:200"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "look"
+arg = "step:200"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "look"
+arg = "step:200"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "look"
+arg = "step:200"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "look"
+arg = "step:200"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "look"
+arg = "step:200"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "mark"
+arg = "third-angle"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "look"
+arg = "angle:200"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "look"
+arg = "angle:200"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "look"
+arg = "angle:200"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "look"
+arg = "angle:200"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "look"
+arg = "angle:200"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "look"
+arg = "angle:200"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "pov"
+arg = "first"
+
+[[steps]]
+at = "previous"
+frames = 120
+do = "mark"
+arg = "first-look"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "look"
+arg = "step:200"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "look"
+arg = "step:200"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "look"
+arg = "step:200"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "look"
+arg = "step:200"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "look"
+arg = "step:200"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "look"
+arg = "step:200"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "mark"
+arg = "first-angle"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "look"
+arg = "angle:200"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "look"
+arg = "angle:200"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "look"
+arg = "angle:200"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "look"
+arg = "angle:200"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "look"
+arg = "angle:200"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "look"
+arg = "angle:200"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "mark"
+arg = "end"
+
+[[steps]]
+at = "previous"
+frames = 10
+do = "exit"
+
+[expect]
+reach = "world-ready"

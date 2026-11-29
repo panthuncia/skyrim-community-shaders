@@ -1026,6 +1026,9 @@ struct BSInputDeviceManager_PollInputDevices
 
 		func(a_dispatcher, a_events);
 		Testing::ApplyLook(look);
+		if (StallProbe::On())
+			if (const auto* controls = RE::PlayerControls::GetSingleton())
+				StallProbe::OnLookHop(StallProbe::LookHop::Poll, controls->data.lookInputVec.x);
 		globals::features::screenshotFeature.SuppressVanillaMultiScreenshot();
 	}
 	static inline REL::Relocation<decltype(thunk)> func;
@@ -1616,6 +1619,7 @@ namespace Hooks
 		// This input hook also drives per-frame Reflex update (see BSInputDeviceManager_PollInputDevices::thunk).
 		logger::info("Hooking BSInputDeviceManager::PollInputDevices");
 		stl::write_thunk_call<BSInputDeviceManager_PollInputDevices>(REL::RelocationID(67315, 68617).address() + REL::Relocate(0x7B, 0x7B));
+		StallProbe::InstallLookHops();
 
 		logger::info("Hooking BSShader::LoadShaders");
 		stl::detour_thunk<BSShader_LoadShaders>(REL::RelocationID(101339, 108326));

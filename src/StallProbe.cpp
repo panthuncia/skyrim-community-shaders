@@ -71,6 +71,19 @@ namespace StallProbe
 			float yaw = 0.0f, pitch = 0.0f;
 		};
 		constexpr std::size_t kChains = 1024;
+
+		/** @brief One look hop (LookHop): when, on which thread, the player's yaw then and the hop's value. */
+		struct Hop
+		{
+			std::int64_t ns = 0;
+			std::uint32_t thread = 0;
+			LookHop hop = LookHop::kCount;
+			float yaw = 0.0f, value = 0.0f, value2 = 0.0f, camera = 0.0f, target = 0.0f, node = 0.0f;
+		};
+		// About nine minutes at 60 updates a second with ten hops an update.
+		constexpr std::size_t kHops = 1 << 19;
+		constexpr const char* kHopNames[static_cast<std::size_t>(LookHop::kCount)] = { "poll", "agent_in", "agent_out", "delta_in",
+			"delta_out", "player_in", "player_out", "camera_state", "capture", "camera_out" };
 		constexpr const char* kUpdatePlayerSite = "Main::UpdatePlayer (in Main::Update)";
 
 		struct State
@@ -99,6 +112,8 @@ namespace StallProbe
 			std::atomic<std::int64_t> newestNs{ 0 };
 			std::mutex lookMutex;
 			std::vector<std::pair<std::int64_t, std::int32_t>> looks;  // under lookMutex: the look steps' poll times and counts
+			std::unique_ptr<Hop[]> hops = std::make_unique<Hop[]>(kHops);
+			std::atomic<std::size_t> hopCount{ 0 };
 		};
 
 		State* g_state = nullptr;
@@ -209,6 +224,15 @@ namespace StallProbe
 						out << ',' << ns;
 					out << ',' << r.newestAtCameraNs << ',' << r.newestAtPresentNs << ',' << r.pollNs << ',' << r.updatePlayerStartNs << ','
 						<< r.updatePlayerEndNs << ',' << r.captureNs << ',' << r.yaw << ',' << r.pitch << '\n';
+				}
+			}
+			{
+				std::ofstream out(directory / "stall-hops.csv");
+				out << "ns,thread,hop,yaw,value,value2,camera,target,node\n";
+				const auto hops = std::min(s.hopCount.load(std::memory_order_acquire), kHops);
+				for (std::size_t i = 0; i < hops; ++i) {
+					const auto& h = s.hops[i];
+					out << h.ns << ',' << h.thread << ',' << kHopNames[static_cast<std::size_t>(h.hop)] << ',' << h.yaw << ',' << h.value << ',' << h.value2 << ',' << h.camera << ',' << h.target << ',' << h.node << '\n';
 				}
 			}
 			{
@@ -468,6 +492,7 @@ namespace StallProbe
 		chain.yaw = a_yaw;
 		chain.pitch = a_pitch;
 		chain.id.store(a_snapshot, std::memory_order_release);
+		OnLookHop(LookHop::Capture, a_yaw);
 	}
 
 	void OnPublish(std::int64_t a_publishedNs) noexcept
@@ -491,5 +516,167 @@ namespace StallProbe
 			return;
 		std::scoped_lock lock(g_state->lookMutex);
 		g_state->looks.emplace_back(SteadyNs(), a_counts);
+	}
+
+	void OnLookHop(LookHop a_hop, float a_value, float a_value2) noexcept
+	{
+		if (!On())
+			return;
+		auto& s = *g_state;
+		const auto at = s.hopCount.fetch_add(1, std::memory_order_relaxed);
+		if (at >= kHops)
+			return;
+		const auto* player = RE::PlayerCharacter::GetSingleton();
+		// The world camera's yaw as CS's capture computes it (the rotation's first column).
+		float camera = 0.0f;
+		if (const auto* worldCamera = RE::Main::WorldRootCamera()) {
+			const auto& rotation = worldCamera->world.rotate;
+			camera = std::atan2(rotation.entry[0][0], rotation.entry[1][0]);
+		}
+		// The third-person state's targetYaw when it is the current state, and the yaw of the player's current 3D root (first person:
+		// the first-person skeleton) as the world rotation's first column.
+		float target = 0.0f, node = 0.0f;
+		if (auto* playerCamera = RE::PlayerCamera::GetSingleton()) {
+			if (playerCamera->IsInThirdPerson())
+				target = static_cast<const RE::ThirdPersonState*>(playerCamera->currentState.get())->targetYaw;
+			if (player)
+				if (const auto* root = const_cast<RE::PlayerCharacter*>(player)->Get3D(playerCamera->IsInFirstPerson())) {
+					const auto& rotation = root->world.rotate;
+					node = std::atan2(rotation.entry[0][0], rotation.entry[1][0]);
+				}
+		}
+		s.hops[at] = { SteadyNs(), ::GetCurrentThreadId(), a_hop, player ? player->data.angle.z : 0.0f, a_value, a_value2, camera, target, node };
+	}
+
+	namespace
+	{
+		/** @brief CS_LOOK_SAME_UPDATE's bits: 1 polls input at PlayerCharacter::Update's start, 2 runs the camera again before capture. */
+		std::uint64_t LookSameUpdate()
+		{
+			static const auto mode = Switches::Number("CS_LOOK_SAME_UPDATE");
+			return mode;
+		}
+
+		using PollInputDevices_t = void(RE::BSInputDeviceManager*, float);
+
+		void PollInputDevices(RE::BSInputDeviceManager* a_manager, float a_delta)
+		{
+			static REL::Relocation<PollInputDevices_t> poll{ REL::RelocationID(67315, 68617) };
+			poll(a_manager, a_delta);
+		}
+
+		// The serving thread's "Poll controls" job body (SE 35575, AE 36578) ends in a tail jump to PollInputDevices at +0x23.
+		// With CS_LOOK_SAME_UPDATE bit 1 the poll moved to PlayerCharacter::Update's start, so the job skips it.
+		struct PollControlsJob
+		{
+			static void thunk(RE::BSInputDeviceManager* a_manager, float a_delta)
+			{
+				if (!(LookSameUpdate() & 1))
+					PollInputDevices(a_manager, a_delta);
+			}
+		};
+
+		// The look hops' hooks (with the stall probe) and CS_LOOK_SAME_UPDATE's early poll.
+		struct PlayerUpdate
+		{
+			static void thunk(RE::PlayerCharacter* a_player, float a_delta)
+			{
+				// The experiment: this update's input, polled on the main thread before the player's update reads it. The job's
+				// frame delta (SE 523661, AE 410200), as the job passes it.
+				if (LookSameUpdate() & 1) {
+					static REL::Relocation<float*> pollDelta{ REL::RelocationID(523661, 410200) };
+					if (auto* manager = RE::BSInputDeviceManager::GetSingleton())
+						PollInputDevices(manager, *pollDelta);
+				}
+				// The "look" command's angle step: straight into the player's yaw, before this update reads it.
+				if (const auto counts = Testing::TakeLookAngle()) {
+					OnLookStep(counts);
+					a_player->data.angle.z += static_cast<float>(counts) * 0.00025f;
+				}
+				OnLookHop(LookHop::PlayerIn, a_delta);
+				func(a_player, a_delta);
+				OnLookHop(LookHop::PlayerOut, 0.0f);
+			}
+			static inline REL::Relocation<decltype(thunk)> func;
+		};
+
+		// MovementHandlerAgentPlayerControls (SE 0x1406fba80, AE 0x140791120): reads the look vector's x and writes the rotation
+		// speed into the movement data (a_data[1] + 0x18).
+		struct PlayerControlsAgent
+		{
+			static void thunk(void* a_agent, std::uintptr_t* a_data)
+			{
+				const auto* controls = RE::PlayerControls::GetSingleton();
+				OnLookHop(LookHop::AgentIn, controls ? controls->data.lookInputVec.x : 0.0f);
+				func(a_agent, a_data);
+				OnLookHop(LookHop::AgentOut, *reinterpret_cast<const float*>(a_data[1] + 0x18));
+			}
+			static inline REL::Relocation<decltype(thunk)> func;
+		};
+
+		// The player's BSTEventSink<BSTransformDeltaEvent> (SE 0x14060afa0, AE 0x14069ef20): the animation's root motion.
+		struct TransformDelta
+		{
+			static std::uint64_t thunk(void* a_sink, void* a_event, void* a_source)
+			{
+				OnLookHop(LookHop::DeltaIn, 0.0f);
+				const auto result = func(a_sink, a_event, a_source);
+				OnLookHop(LookHop::DeltaOut, 0.0f);
+				return result;
+			}
+			static inline REL::Relocation<decltype(thunk)> func;
+		};
+
+		template <int Kind>
+		struct CameraStateUpdate
+		{
+			static void thunk(RE::TESCameraState* a_state, RE::BSTSmartPointer<RE::TESCameraState>& a_next)
+			{
+				OnLookHop(LookHop::CameraState, static_cast<float>(Kind));
+				func(a_state, a_next);
+				if constexpr (Kind == 1) {
+					const auto* third = static_cast<const RE::ThirdPersonState*>(a_state);
+					OnLookHop(LookHop::CameraOut, third->currentYaw, third->targetYaw);
+				} else {
+					OnLookHop(LookHop::CameraOut, 0.0f);
+				}
+			}
+			static inline REL::Relocation<decltype(thunk)> func;
+		};
+	}
+
+	void BeforeCapture()
+	{
+		if (LookSameUpdate() & 2)
+			if (auto* camera = RE::PlayerCamera::GetSingleton())
+				camera->Update();
+	}
+
+	void InstallLookHops()
+	{
+		if (REL::Module::IsVR())
+			return;
+		const auto mode = LookSameUpdate();
+		if (mode)
+			logger::info("[StallProbe] CS_LOOK_SAME_UPDATE={}: early poll {}, camera again before capture {}", mode, (mode & 1) != 0, (mode & 2) != 0);
+		if (mode & 1) {
+			const auto jump = REL::RelocationID(35575, 36578).address() + 0x23;
+			if (*reinterpret_cast<const std::uint8_t*>(jump) != 0xE9)
+				SKSE::stl::report_and_fail("CS_LOOK_SAME_UPDATE: the Poll controls job has no tail jump at +0x23");
+			SKSE::GetTrampoline().write_branch<5>(jump, PollControlsJob::thunk);
+		}
+		if (!On()) {
+			if (mode & 1)
+				stl::write_vfunc<0xAD, PlayerUpdate>(RE::VTABLE_PlayerCharacter[0]);
+			return;
+		}
+		logger::info(
+			"[StallProbe] look hops: hooking PlayerCharacter::Update, the player-controls movement agent, the player's transform "
+			"delta sink and the camera states' Update");
+		stl::write_vfunc<0xAD, PlayerUpdate>(RE::VTABLE_PlayerCharacter[0]);
+		stl::write_vfunc<0x2, PlayerControlsAgent>(RE::VTABLE_MovementHandlerAgentPlayerControls[1]);
+		stl::write_vfunc<0x1, TransformDelta>(RE::VTABLE_PlayerCharacter[7]);
+		stl::write_vfunc<0x3, CameraStateUpdate<1>>(RE::VTABLE_ThirdPersonState[0]);
+		stl::write_vfunc<0x3, CameraStateUpdate<2>>(RE::VTABLE_FirstPersonState[0]);
 	}
 }
