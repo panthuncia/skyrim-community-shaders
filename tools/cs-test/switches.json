@@ -965,6 +965,16 @@
 			"description": "seconds without progress before the hang watchdog writes its report (default 15)"
 		},
 		{
+			"name": "CS_LOOK_SAME_UPDATE",
+			"key": "cs.look_same_update",
+			"type": "int",
+			"default": "0",
+			"choices": [],
+			"kind": "diagnostic",
+			"family": "cs",
+			"description": "1, 2 or 3 (bits), an experiment (rel-enginelat.md): 1 polls input at PlayerCharacter::Update's start instead of in the serving thread's Poll controls job; 2 runs PlayerCamera::Update again right before CS's camera capture; 3 both"
+		},
+		{
 			"name": "CS_NATIVE_D3D11",
 			"key": "",
 			"type": "string",

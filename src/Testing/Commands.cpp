@@ -69,24 +69,36 @@ namespace Testing
 		// The "look" command's mouse counts: a steady amount each input poll, and a one-poll step. Any thread.
 		std::atomic<std::int32_t> g_lookSteady{ 0 };
 		std::atomic<std::int32_t> g_lookStep{ 0 };
+		std::atomic<std::int32_t> g_lookAngle{ 0 };
 
 		/**
 		 * @brief "look": <counts> each input poll from now on (0 stops), or step:<counts> in the next poll only. Horizontal mouse counts
 		 * added to the look vector the poll's events left (an unfocused game drops its mouse events), so the next player update turns
 		 * the player or the camera by its own rules. Background-safe: no OS input.
 		 * The stall probe logs each step's poll time (stall-looks.csv), so stall.py can time the step to the first Present that shows it.
+		 * angle:<counts> adds the same counts' yaw (0.00025 radians a count) straight to the player's angle at the next
+		 * PlayerCharacter::Update's start; it needs the stall probe's look hops.
 		 */
 		bool StartLook(const std::string& a_arg, std::string& a_error)
 		{
 			const bool step = a_arg.starts_with("step:");
-			const std::string digits = step ? a_arg.substr(5) : a_arg;
+			const bool angle = a_arg.starts_with("angle:");
+			auto* target = &g_lookSteady;
+			std::string digits = a_arg;
+			if (step) {
+				target = &g_lookStep;
+				digits = a_arg.substr(5);
+			} else if (angle) {
+				target = &g_lookAngle;
+				digits = a_arg.substr(6);
+			}
 			std::int32_t counts = 0;
 			const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), counts);
 			if (error != std::errc{} || end != digits.data() + digits.size()) {
-				a_error = fmt::format("'{}' is not <counts> or step:<counts>", a_arg);
+				a_error = fmt::format("'{}' is not <counts>, step:<counts> or angle:<counts>", a_arg);
 				return false;
 			}
-			(step ? g_lookStep : g_lookSteady).store(counts, std::memory_order_release);
+			target->store(counts, std::memory_order_release);
 			return true;
 		}
 
@@ -1743,6 +1755,11 @@ namespace Testing
 		if (step)
 			StallProbe::OnLookStep(step);
 		return g_lookSteady.load(std::memory_order_acquire) + step;
+	}
+
+	std::int32_t TakeLookAngle()
+	{
+		return g_lookAngle.exchange(0, std::memory_order_acq_rel);
 	}
 
 	void ApplyLook(std::int32_t a_counts)

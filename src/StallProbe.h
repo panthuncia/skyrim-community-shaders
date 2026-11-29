@@ -149,6 +149,34 @@ namespace StallProbe
 	/** @brief The "look" test command's step: a_counts mouse counts went into the poll now. Any thread. */
 	void OnLookStep(std::int32_t a_counts) noexcept;
 
+	/** @brief The engine points the look hops (rel-enginelat.md) mark. */
+	enum class LookHop : std::uint8_t
+	{
+		Poll,         // the input poll's dispatch ended (look vector x)
+		AgentIn,      // MovementHandlerAgentPlayerControls read the look vector (its x)
+		AgentOut,     // the agent wrote the player's rotation speed (that speed)
+		DeltaIn,      // the player's BSTransformDeltaEvent sink started (the delta's yaw input is not read)
+		DeltaOut,     // the sink ended
+		PlayerIn,     // PlayerCharacter::Update started (frame delta)
+		PlayerOut,    // PlayerCharacter::Update ended
+		CameraState,  // the third- or first-person camera state's Update started (1 third, 2 first)
+		Capture,      // CS captured the update's camera (camera yaw)
+		CameraOut,    // the camera state's Update ended (third person: currentYaw, and targetYaw as the second value)
+		kCount
+	};
+
+	/**
+	* @brief Diagnostic: hooks the engine points LookHop names (AE and SE, not VR), and installs CS_LOOK_SAME_UPDATE's experiment. Each logs its time, thread, the player's yaw
+	* (data.angle.z), the world camera's yaw and up to two values to stall-hops.csv. Only with the stall probe on.
+	*/
+	void InstallLookHops();
+
+	/** @brief Game thread, at the start of CS's Main::DrawFrame thunk: CS_LOOK_SAME_UPDATE bit 2 runs PlayerCamera::Update again. */
+	void BeforeCapture();
+
+	/** @brief Logs one look hop with the world camera's yaw. Any thread. */
+	void OnLookHop(LookHop a_hop, float a_value, float a_value2 = 0.0f) noexcept;
+
 	/** @brief QueryPerformanceCounter. */
 	std::int64_t Now() noexcept;
 
