@@ -174,27 +174,162 @@ vanilla's pairing of camera and poses.
 
 ## 3. Stage B: the engine's own split
 
-This section is the synthesis of the five subsystem maps. It is filled as they land. What is known now:
+Synthesis of the five maps: [main-loop.md](../engine-threading/main-loop.md), [animation.md](../engine-threading/animation.md),
+[scenegraph-culling.md](../engine-threading/scenegraph-culling.md), [physics-movement.md](../engine-threading/physics-movement.md)
+(still being finished when this was written), [render-effects.md](../engine-threading/render-effects.md). Section numbers below
+point into them.
 
-### 3.1 Why the main thread's rate depends on the engine's other work
+### 3.1 What "non-render-safe" is
 
-- Main::Update joins all seven lists every update (`WaitForFrameJobs`, SE 34554 / AE 35409), and lists 1-3 wait for the main
-  thread's stage events 1-4 [V]. So an update cannot end before every NPC's animation, movement and AI job has finished, and the
-  next update's player update cannot start before that.
-- Lists 5-7 wait for the render's stage events 6-9. In native the render does not run on the main thread, and CS signals them
-  right after its game frame, so the coupling there is only to CS's copy (Stage A removes the wait).
-- The "3D-work mask" (animation.md F3) makes a thread's structural scene graph edits queue to the task queue while another
-  thread holds the scene graph; the main thread drains that queue at the update's end [V, animation.md].
+The maps agree on two mechanisms and one contract [V, all five maps]:
 
-### 3.2 The direction
+1. **Stage events.** The serving thread's lists wait for the main thread's events. 1:1-1:4 are game-logic progress; 1:5-1:9 are
+   the render's progress (shadow casters, world, first person, interface, unlock). Each list after 1:5 changes only what that
+   render stage has finished reading. The Havok world step is in "Cell animations" (list 4, after 1:5) (physics 2); NPC bone world
+   transforms are propagated in the same job (animation F6); the player's 3D in "Non render-safe AI" after 1:7.
+2. **The render-unsafe mask** (SE 517486 / AE 404075). One bit per thread that currently owns the scene graph.
+   `ShouldUseTaskQueue` (SE 38079 / AE 39033, about 100-130 call sites) sends a structural edit (attach, detach, model swap,
+   Havok add or remove) to `BSTaskPool` when any other thread holds a bit. The pool drains once, in "Post process" (list 6)
+   (scenegraph 1.1-1.2, main-loop 1.4, 1.6). The scene graph itself has no locks; only reference counts are atomic
+   (scenegraph 1.3).
+3. **The one-step contract.** One Main::Update is one simulation step: StartFrameJobs to `WaitForFrameJobs`. Papyrus runs in
+   three jobs of it, every SKSE `AddTask` delegate and the task pool drain in Post process, UI messages and `AddUITask` in the UI
+   job, IO completions in the IO job (main-loop 1.5-1.8). Mods assume one of each per update.
 
-The engine's game state and its scene graph would need to be produced for update N while the main thread already runs update
-N+1. That means, per subsystem: the output of the subsystem is double-buffered (or snapshotted), every reader reads the
-published copy, and the subsystem's work can straddle the update boundary. Maps pending: main-loop.md (joins and queues),
-animation.md (pose and bone ownership), scenegraph-culling.md (world updates, attaches, culls), physics-movement.md (Havok's
-step and its locks), render-effects.md (render-side state game code reads).
+In native the render side is already free of all three: the render thread reads only snapshots, and CS raises 1:5-1:9 and clears
+the main thread's bit right after its capture window (decisions 9, 14, 34). What still ties the main thread's rate to NPC work is
+the contract: the main thread waits for lists 2-3 at W3 (the UI job) and for lists 4-7 at W6 (`WaitForFrameJobs`), and both grow
+with the NPC count (main-loop 2). In native, lists 4-7 (the Havok step, NPC world transforms, Non render-safe AI, face morphs)
+cannot even start until CS's game frame has closed its window, so CS's own game frame sits on that path too.
 
-(Dependencies, order, blockers and the staged plan follow when the maps are in.)
+### 3.2 The goal, stated against the maps
+
+The user's goal: the main thread iterates (input, player, camera, UI, CS's publish) at its own rate, while NPC animation, AI and
+Havok run at theirs. main-loop.md 4.5 recommends keeping the step whole because of mod compatibility. This plan takes that risk
+as a blocker to mitigate, not a stop. The path has to provide four things:
+
+- **N1. Readers never see a half-written world.** Game logic on the main thread reads NPC transforms (detection, line of sight,
+  head tracking, VATS, dialogue camera) (scenegraph 5.4). While NPC work runs beside it, they need a complete earlier version.
+- **N2. Writers have a home that is not the main iteration.** NPC AI, movement, animation, the world pass, ragdolls and the
+  Havok step run on a **simulation lane** at their own rate.
+- **N3. Structural edits and plugin callbacks have one defined point.** The task pool drain, SKSE tasks, Papyrus' pumps and IO
+  completions run at a **sync point** where the lane and the main thread meet, once per lane step.
+- **N4. The coupling inputs keep one clock.** The animation's visibility stamp compares `gFrameCounter` with a per-skin stamp
+  (animation F8, `Actor::ModifyAnimationUpdateData` AE 38054 / 0x1406a3750); timers and fades step by it (render-effects
+  table). The counter must step once per lane step, not per main iteration or per render.
+
+### 3.3 The staged plan
+
+Each stage is useful on its own, and each is a prerequisite of the next unless marked.
+
+**B0. Stage A** (section 2). CS reads no live engine memory outside the copy group, and the group releases the engine's later
+writers. Required by everything below: while CS's copy depends on when the engine writes, nothing can move the writers.
+
+**B1. Measure the crowd.** Split W3 and W6 per list and per job with about 40 placed actors and `CS_STALL_PROBE=1`
+(main-loop Q1, scenegraph Q2). map-animation has a crowd run in progress (`map-animation-crowd-nv`, 2026-11-29 14:12). This
+sizes everything below: if Havok and AI are small and animation dominates, the lane can start with animation alone. Effort: a
+day. Risk: none.
+
+**B2. Shrink the joins, inside the current contract** (low risk, moderate gain).
+
+- Release 1:5-1:9 and the mask clear at the copy group's end (Stage A's A4, which is scenegraph 5.2 and decision 34's plan).
+  Lists 4-7 then overlap CS's UI record and publish.
+- Feed the engine's own rate reductions: CS's pre-cull (S6) and shadow stamps (S9) mark NPCs out of CS's views as hidden, so
+  their graphs update at the 0.25 s interval (animation F4: anim interp 4-12 Hz by distance, FLT_MAX distance when hidden).
+- Split per-iteration side effects from per-capture ones (render-effects 5.1), so the later stages can run a main iteration
+  without a capture and a capture without a full step. Run `Sky::Update`, grass fade and shared particles on the main thread per
+  iteration (render-effects 5.4: `Sky::Update` already has nine main-thread callers).
+- Host thread count for crowds (sched-p3b's K) after B1 shows the lists' width.
+- Effort: 1-2 weeks after Stage A. Removes: CS's game frame from W6's path; part of the crowd cost.
+
+**B3. Writers publish** (scenegraph 5.3, render-effects 5.2). At each writer's end, copy what CS draws into a CS-owned
+buffer tagged with the lane step: per actor at the end of its subtree's world pass (Cell animations' Dynamic node pass, the
+player's in Non render-safe AI), Havok node transforms (CS already hooks `FUN_140ea55a0`), controller outputs of Cell animations,
+actor-attached lights, master particle removal. CS's copy group then only collects. Removes: the last CS read of live engine
+memory; CS no longer cares when the engine writes, so the lane may run at any time relative to CS's capture. Blockers: inline
+writers CS does not hook (FlameProjectile's local store, plugins that write `local` and call `Update`); mitigation: a dirty
+check of hooked roots against their published copy in observe mode before switching (the sky and water ports' method).
+Effort: 3-5 weeks. Risk: medium-high (hook coverage).
+
+**B4. Versioned NPC state for game logic** (N1). The engine reads `world` at fixed offsets in hundreds of places, so readers
+cannot be redirected. Invert it: the live skeleton stays the **front** copy that the main thread reads; the lane writes a
+**back** copy. Two choke points carry almost all pose writes (animation F4, F6):
+
+- the generate's write of bone locals (`FUN_140bc2fe0`), and
+- the world pass over actor subtrees (`UpdateSelectedDownwardPass` on the Dynamic category node from AE 18889 / SE 18458, and
+  the exterior grid-cell path through `FUN_140221e60`, not traced yet).
+
+Redirect both into a per-actor back buffer (locals and worlds of the skeleton's bones, about 80 x 0x80 bytes per actor, so
+under 0.5 MB for 40 actors). At the sync point, copy back to front for every actor the lane stepped (a memcpy per actor, about
+50-100 us for 40 actors [I]). Main iterations between sync points read a complete, older pose. Structural edits on the lane
+(the animation job's equipment attaches, `FUN_1402f75f0`; model swaps in Non render-safe AI) already go through
+`ShouldUseTaskQueue` when another thread holds a bit; the lane holds its bit for its whole step, so they queue to the sync
+point. Blockers: Havok bodies keyframed from bones (does hit detection read a body that follows the front or the back copy?),
+physics plugins that hook the bone update (HDT-SMP) or read bones after animation (CBPC), IK mods on the graph. Effort: 1-2
+months. Risk: high.
+
+**B5. The simulation lane** (N2, N3). Split Main::Update in two, using the paused update as the template (main-loop 4.4):
+
+- **Main iteration**, at the main thread's rate: the input poll, `PlayerCharacter::Update` and the camera, the UI job's work for
+  the player's menus, CS's capture and publish, `GameThread::Post` tasks. It reads NPC state only from the front copy.
+- **Lane step**, at its own rate on the host threads: lists 2-7 for NPCs (actor update, movement, animation, ragdolls, Cell
+  animations with the NPC world pass, Non render-safe AI's NPC part, face morphing), ending at the sync point.
+- **Sync point**, once per lane step, on the main thread between two iterations: the back-to-front copy (B4), the `BSTaskPool`
+  drain, SKSE tasks, Papyrus' pumps and IO completions, `gFrameCounter` +1 (N4), the stage reset for the lane's next step, and
+  a new SKSE message, "simulation step published", so plugins can do their NPC work there.
+- The stage events become the lane's internal phase markers. CS's scheduler already runs every list on its host threads and
+  checks every round (decision 290), so CS can raise 1:5-1:9 for the lane from the lane's own progress. With no render on the
+  main thread they no longer mean "the render has read this". They stay as ordering inside the lane.
+- The mask stays as the deferral mechanism: it is what makes cross-thread structural edits safe without locks. Its meaning
+  changes from "the renderer is reading" to "another thread is in its scene-graph phase". The main iteration holds its bit while
+  it runs the player's 3D update; the lane holds its bit for its step.
+
+Blockers and mitigations:
+
+- **Havok.** The player's character controller and the NPCs' share one world, stepped inside Cell animations (physics 2).
+  First version: keep the Havok step and NPC movement in the main iteration, at its rate, under the world lock the engine already
+  has (`bUseWorldLock:HAVOK`, default 1: the step takes `LockForWrite`, physics 2). NPC bodies keyframed from bones read the
+  front copy. Only animation, the NPC world pass, AI and face morphs go to the lane. Second version, if B1 shows Havok matters: a
+  lane-owned fixed-step world, with the player's controller queries under the read lock.
+- **AI reads the player.** "Wait Player Update 1" orders NPC AI after the player's movement (main-loop 3). The lane takes a
+  player snapshot (position, actor values, combat target) at its sync point and AI reads that. NPC reactions are then up to one
+  lane step late; at a 60 Hz lane and a 120-240 Hz main iteration, that is what the engine already does for far NPCs.
+- **Animation events into game logic** (attack hit frames, footsteps, `SendAnimationEvent` replies) are produced by the lane's
+  graph update and consumed by game logic. They queue and dispatch at the sync point, where mods already see them once per
+  update.
+- **Papyrus** stays at the sync point (budgeted by `fUpdateBudgetMS`), never beside the main iteration's game logic.
+- **SKSE plugins**, three groups. (a) `AddTask` and `AddUITask` already run at a 3D-safe point once per update; they move to
+  the sync point unchanged. (b) Hooks on the player's or the main thread's functions: unchanged. (c) Hooks inside actor update,
+  animation or physics (HDT-SMP, CBPC, IK and look-at mods) already run on job threads today, but would now also run beside the
+  main iteration. Mitigations: a **lockstep compatibility mode** (the lane joined every main iteration, which is today's
+  behaviour), on by default when a known-incompatible DLL is loaded (detected at kPostLoad, as Improved Camera is today, decision
+  200); the published sync-point message for plugin authors; and a per-NPC rule: NPCs in combat, in dialogue, in a scripted scene
+  or within the player's interaction radius stay in lockstep, and only the rest run on the lane.
+- **The mask's thread limit.** Bits are never returned and the mask has 31 (main-loop Q6). Count bits in a long run before
+  adding lane threads.
+
+Effort: 2-4 months, staged by actor class (far NPCs first). Risk: high. SE and AE share the tables, events and order (verified
+by every mapper); every hook site needs both ids.
+
+**B6. A fast main loop for CS-owned work only** (optional, independent of B3-B5; main-loop 4.4's safe subset): input
+accumulation and the render handoff inside W3, W5 and W6. Little gain over late look (decision 281), which already moves the
+camera at the render rate. Do only if B5 is not taken.
+
+### 3.4 Order and dependencies
+
+```
+Stage A (A1-A4) -> B2 (B2's release at the group's end is A4)
+B1 (measure)    -> sizes B2's thread work; decides B5's first version (animation only, or with Havok)
+B3 (publish)    -> B4 (back buffers reuse the same choke points) -> B5 (lane)
+B2's per-iteration split (render-effects 5.1) -> B5 (a main iteration without a step)
+```
+
+### 3.5 What not to do
+
+- Pipeline whole updates (main-loop 4.2: start N+1 while N's lists run). It overlaps all game state, not only NPCs', with no
+  versioning. B5's lane versions only what it owns.
+- Run the engine's UI pump, input events, Papyrus or task queues in a fast loop (main-loop 4.4's unsafe part).
+- Remove the mask. It is the only thing that makes cross-thread structural edits safe. It changes meaning; it stays.
 
 ## 4. Open questions
 
@@ -215,4 +350,9 @@ step and its locks), render-effects.md (render-side state game code reads).
 | A3 | 1-2 weeks | medium | leases, refusals, owed items |
 | A4 | 3-5 days | medium | Close's wait, WindowWriters, Suspend; the uncapped update loss |
 | A5 | 1 week | medium-high | the palette part of the group's length (optional) |
-| Stage B | pending the maps | | |
+| B1 | a day | none | guesswork about what scales with NPCs |
+| B2 | 1-2 weeks | low | CS's game frame on W6's path; part of the crowd cost |
+| B3 | 3-5 weeks | medium-high | CS's last live engine read |
+| B4 | 1-2 months | high | half-written NPC poses for main-thread readers once writers move |
+| B5 | 2-4 months | high | the main thread's wait for NPC animation, AI and face morphs (W3, W6) |
+| B6 | 1 week | low | nothing B5 does not; optional |

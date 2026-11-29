@@ -17,11 +17,17 @@ Mapper `map-animation`, 2026-11-29. Skyrim SE 1.5.97 and AE 1.6.1170. Ghidra (AE
 
 ### F1. The serving thread's job table (AE 0x142011920, 16-byte `{fn, name}` entries) [V]
 
-Read with Ghidra `read_memory` (AE 1.6.1170). Each `JobListEnd` closes one serving list. The serving thread (JobListManager,
-AE id 35423, SE id 34567, below normal priority) runs the lists in order; inside a list the entries run in order on the serving
-thread, and an entry that builds a job list (`GetJobListByIndex(n)`, `QueueJob`, `Begin`, `Finish`) fans out to the JobThreads and
-waits for them. The list names (`Main update cells`, `update player`, `prepare render`, `render scene`, `render 1st person`,
-`render end`, `post render`) are from skyrim-engine-notes.md.
+Read with Ghidra `read_memory` (AE 1.6.1170; the SE table at 0x141dee210 has the same entries in the same order, SE ids below).
+Each `JobListEnd` closes one serving list. The serving thread (JobListManager, AE id 35423, SE id 34567, below normal priority)
+runs the lists one after another. The entries of one list are jobs that run in parallel on the JobThreads between sync markers
+(F5). An entry that builds its own job list (`GetJobListByIndex(n)`, `QueueJob`, `Begin`, `Finish`) fans out again and waits for
+it, helping. List names as `SetupJobLists` builds them: "Main update cells", "Main update player", "Main prepare render", "Main
+render scene", "Main render 1st person", "Main render end", "Main post render".
+
+SE / AE ids of the entries used below: Actor update 38094 / 39050, Actor movement 38097 / 39053, Actor animation 38098 / 39054,
+Player animation 38099 / 39055, Ragdoll animation 38108 / 39064, Cell animations 38111 / 39067, Ragdoll post physics 38112 / 39068,
+Non render-safe AI 38133 / 39089, Face morphing 38139 / 39096, Animated cell object update 38143 / 39100; the signal/sync marker
+34545 / 0x1405fadb0 [V].
 
 | Serving list | Entries (function, AE address) |
 | --- | --- |
@@ -170,7 +176,7 @@ Settings (AE value addresses; `Setting {vtbl, value +8, name +0x10}`): `fAnimInt
 
 ### F5. How the serving lists run, and the stage events (AE) [V]
 
-Correction to F1's "in order": `FUN_1405fc5c0` (AE 0x1405fc5c0, called by `SetupJobLists` 0x1405faf00 once per serving list)
+`FUN_1405fc5c0` (AE 0x1405fc5c0, called by `SetupJobLists` 0x1405faf00 once per serving list)
 builds **one idParallelJobList per serving list** and `QueueJob`s every entry. The entries of a list therefore run **in
 parallel on the JobThreads**, separated only by three marker "functions" (each is a `ret 0` stub; the builder compares pointers):
 
