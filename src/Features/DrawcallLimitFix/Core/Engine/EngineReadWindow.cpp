@@ -2,6 +2,7 @@
 
 #include "Features/DrawcallLimitFix/Core/Engine/EngineReadWindow.h"
 
+#include "Features/DrawcallLimitFix/Core/Gpu/FrameValues.h"
 #include "Features/DrawcallLimitFix/Core/Settings/Switches.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "Snapshot/Publication.h"
@@ -30,8 +31,27 @@ namespace DCLF
 		for (auto max = waitedMaxNs.load(std::memory_order_relaxed); ns > max && !waitedMaxNs.compare_exchange_weak(max, ns, std::memory_order_relaxed);) {}
 	}
 
+	void EngineReadWindow::WaitWindowSampling()
+	{
+		// The window's sampling job reads the poses and rows of this update. It starts on a scheduler worker some time after the game
+		// half kicked it, and a routed game frame can end first. A close before it ran would refuse its items, and they would wait for
+		// the next window, which can refuse them again: a skin sampled late every update was never drawn moving (rel-playeranim.md).
+		auto& values = FrameValues::Get();
+		if (!values.SampledKicked()) {
+			const auto start = std::chrono::steady_clock::now();
+			values.WaitSampled();
+			const auto ns = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count());
+			samplingWaits.fetch_add(1, std::memory_order_relaxed);
+			samplingWaitedNs.fetch_add(ns, std::memory_order_relaxed);
+			for (auto max = samplingWaitedMaxNs.load(std::memory_order_relaxed); ns > max && !samplingWaitedMaxNs.compare_exchange_weak(max, ns, std::memory_order_relaxed);) {}
+		}
+	}
+
 	void EngineReadWindow::Close()
 	{
+		if (!IsOpen())
+			return;
+		WaitWindowSampling();
 		const std::uint32_t before = state.fetch_and(~kOpen, std::memory_order_acq_rel);
 		if (!(before & kOpen))
 			return;
@@ -119,6 +139,9 @@ namespace DCLF
 		c.closesWaited = closesWaited.exchange(0, std::memory_order_relaxed);
 		c.waitedUs = static_cast<double>(waitedNs.exchange(0, std::memory_order_relaxed)) / 1000.0;
 		c.waitedMaxUs = static_cast<double>(waitedMaxNs.exchange(0, std::memory_order_relaxed)) / 1000.0;
+		c.samplingWaits = samplingWaits.exchange(0, std::memory_order_relaxed);
+		c.samplingWaitedUs = static_cast<double>(samplingWaitedNs.exchange(0, std::memory_order_relaxed)) / 1000.0;
+		c.samplingWaitedMaxUs = static_cast<double>(samplingWaitedMaxNs.exchange(0, std::memory_order_relaxed)) / 1000.0;
 		c.any = c.closes || c.unleased || c.suspends || c.mainThreadLeases || c.renderSideJobLeases;
 		if (c.any)
 			c.refused = refused.exchange(0, std::memory_order_relaxed);

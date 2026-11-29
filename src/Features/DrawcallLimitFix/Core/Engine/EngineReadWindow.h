@@ -16,8 +16,9 @@ namespace DCLF
 	 * stages (Close), and at the latest the end of Main::Update's call of Main::DrawFrame (Close). Before the game half, DrawFrame writes
 	 * the scene graph (the decal manager's attaches). The render side never takes a lease: it reads publications and DCLF's ticket. A worker takes a
 	 * Lease per item or bounded chunk, and a refused lease means the window closed, so it leaves the rest for the next window. Closing
-	 * waits for leases in flight, so the engine writes after it never run beside a worker in engine memory. One atomic word holds the
-	 * open bit, the writers' suspensions and the lease count, so no lease can be taken after a close has seen the count.
+	 * first waits for the window's frame values sampling (so no update's rows and poses are left out), then for leases in flight, so the
+	 * engine writes after it never run beside a worker in engine memory. One atomic word holds the open bit, the writers' suspensions
+	 * and the lease count, so no lease can be taken after a close has seen the count.
 	 */
 	class EngineReadWindow
 	{
@@ -25,8 +26,8 @@ namespace DCLF
 		/** @brief Main thread, DCLF's game half: the engine only reads its scene graph from here, so workers may read. */
 		static void Open();
 		/**
-		 * @brief Main thread, game side, before the next update's game logic. Refuses new leases and returns once the leases in flight are
-		 * released.
+		 * @brief Main thread, game side, before the next update's game logic. Waits for the window's frame values sampling to finish, then
+		 * refuses new leases and returns once the leases in flight are released.
 		 */
 		static void Close();
 		/**
@@ -86,7 +87,8 @@ namespace DCLF
 		struct Counters
 		{
 			std::uint64_t closes = 0, closesWaited = 0, suspends = 0, suspendsWaited = 0, refused = 0, unleased = 0, mainThreadLeases = 0, renderSideJobLeases = 0;
-			double waitedUs = 0.0, waitedMaxUs = 0.0, suspendWaitedUs = 0.0, suspendWaitedMaxUs = 0.0;
+			std::uint64_t samplingWaits = 0;  // closes that waited for the window's sampling job
+			double waitedUs = 0.0, waitedMaxUs = 0.0, suspendWaitedUs = 0.0, suspendWaitedMaxUs = 0.0, samplingWaitedUs = 0.0, samplingWaitedMaxUs = 0.0;
 			const char* unleasedFirst = nullptr;
 			bool any = false;  // a close or an unleased access since the last Take
 		};
@@ -106,6 +108,8 @@ namespace DCLF
 		static constexpr std::uint32_t kLeases = kSuspendUnit - 1;
 		/** @brief Counts a close and its wait. */
 		static void NoteClose(std::uint32_t a_before);
+		/** @brief Close's first step: returns once the frame values sampling kicked in this window has read the engine. */
+		static void WaitWindowSampling();
 		static inline thread_local std::uint32_t heldHere = 0;  // the leases this thread holds
 		static inline std::atomic<std::uint64_t> unleased{ 0 };
 		static inline std::atomic<const char*> unleasedFirst{ nullptr };
@@ -118,6 +122,7 @@ namespace DCLF
 		static inline std::atomic<std::uint64_t> renderSideJobLeases{ 0 };
 		// The closing thread adds, the reports take. Waits in nanoseconds.
 		static inline std::atomic<std::uint64_t> closes{ 0 }, closesWaited{ 0 }, waitedNs{ 0 }, waitedMaxNs{ 0 };
+		static inline std::atomic<std::uint64_t> samplingWaits{ 0 }, samplingWaitedNs{ 0 }, samplingWaitedMaxNs{ 0 };
 		// The writer's thread. Waits are in whole microseconds.
 		static inline std::atomic<std::uint64_t> suspends{ 0 }, suspendsWaited{ 0 }, suspendWaitedUs{ 0 }, suspendWaitedMaxUs{ 0 };
 	};

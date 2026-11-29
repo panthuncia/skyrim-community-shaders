@@ -3216,6 +3216,12 @@ namespace DCLF
 			s.sampledSeq.wait(sampled, std::memory_order_acquire);
 	}
 
+	bool FrameValues::SampledKicked() const
+	{
+		const auto& s = *impl;
+		return s.sampledSeq.load(std::memory_order_acquire) >= s.sampleKicked.load(std::memory_order_acquire);
+	}
+
 	void FrameValues::NoteRefused()
 	{
 		++impl->refused;

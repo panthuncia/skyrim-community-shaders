@@ -187,6 +187,8 @@ namespace DCLF
 		 * Engine writers inside the window call this. Uploads may still run.
 		 */
 		void WaitSampled() const;
+		/** @brief Any thread. Whether the newest sampling job kicked has finished reading engine memory. */
+		bool SampledKicked() const;
 		/** @brief A pool's sample counts its refused engine-read lease here. */
 		void NoteRefused();
 
