@@ -1880,3 +1880,21 @@ pushes until the user is back.
      unchanged outside one. Runs: SE native-vulkan quick (world reached, no tap error; only AE's reference shot differs) and
      stall-walk passed; AE native-vulkan and guest quick passed. Closes handoff open item 18. Left: a view epoch still reads zeros
      silently when the exemption applies; any new CPU-written buffer DCLF reads must call `MirrorFrameBuffer` (handoff section 4).
+
+## 2026-11-29: CPU scheduling phase 4, CS threads become scheduler tasks (sched-p4; director accepted)
+
+289. **CS's async threads are scheduler tasks** ([sched-p4.md](sched-p4.md)). File and lock work (texture streaming's tick, the
+     DCLF importer, water cache builds, grass loading, the cache and manifest saves) runs on the Streaming lane; shader compiles,
+     DCLF compile submissions, screenshots and ORG's compiler submitter run in the Background arena; grass preparation and
+     registry reloads in Preparation; ORG's frame placement on its task service. The compile manager and its 14-thread pool,
+     CompletionFlight's fallback thread, the two compiler-thread settings (old values are ignored) and the bshoshany pool are
+     gone; OMS services with no submitter refuse work instead of starting a thread. Compile admission is min(background width,
+     workers less the normal arena's width), at least 1: without the cap, compiles waiting on DCLF stages took every worker and
+     startup never finished. The uploader waits on the GPU only when a completion is needed, including any ticket with a
+     subscriber (without that, loads hung with no revision adopted); the deleter wakes once a frame from CS's frame begin. The
+     census's "still" mark is 20 s after the scene is set (`wait = "elapsed"`). Census, uncapped, /O2: threads 205 to 174 (16
+     CPUs) and 175 to 141 (4 CPUs); CS/ORG/OMS threads 56 to 24 and 45 to 12; main thread ready at most 1.0% on 16 CPUs; I-1
+     still fails on 16 CPUs uncapped for decision 287's reason. Cold shader cache 6:06 to 6:27 (+5.7%, the admission cap); warm
+     world-ready about 2-3 s faster. Merge check: native-vulkan, guest and d3d11 quick passed. Open: with 3 or fewer CPUs (one
+     worker) a waiting compile can still starve the normal arena; the shader file watcher's loop (developer-only) and BasicRHI's
+     Streamline prewarm `std::async` remain threads.

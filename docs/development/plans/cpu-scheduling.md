@@ -508,3 +508,5 @@ wave 3 is phases 3 and 4 in parallel; then phase 6 by evidence and phase 7.
 - **Phase 3 step one: done** (decision 286, [sched-p3.md](sched-p3.md)): the counting hook and the Ghidra groundwork. Step two
   waits for phase 2.
 - **Phase 2: done** (decision 287, [sched-p2.md](sched-p2.md)). Open: idle workers' search cost (I-1 on 16 CPUs), after phase 3.
+- **Phase 4: done** (decision 289, [sched-p4.md](sched-p4.md)). Open: one-worker machines (a compile can starve the normal
+  arena), the shader file watcher and the Streamline prewarm `std::async`.
