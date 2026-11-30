@@ -15,6 +15,7 @@
 #include "Utils/CompileDedupe.h"
 #include "Utils/D3D.h"
 #include "Utils/Logging.h"
+#include "Utils/ShaderCompileFlags.h"
 #include "Utils/ShaderContentStore.h"
 
 #include "Features/DynamicCubemaps.h"
@@ -173,11 +174,6 @@ namespace SIE
 				return ComputeShaderProfile;
 			}
 			return nullptr;
-		}
-
-		uint32_t GetTechnique(uint32_t descriptor)
-		{
-			return 0x3F & (descriptor >> 24);
 		}
 
 		static void GetLightingShaderDefines(uint32_t descriptor, std::span<D3D_SHADER_MACRO> defines)
@@ -1840,6 +1836,11 @@ namespace SIE
 			}
 			if (globals::state->enableAvoidFlowControl.load(std::memory_order_relaxed)) {
 				flags |= D3DCOMPILE_AVOID_FLOW_CONTROL;
+			}
+			if (Util::ShaderCompileFlags::SkipsOptimization(
+					shaderClass == ShaderClass::Pixel && type == RE::BSShader::Type::Lighting, debugCompile,
+					(flags & D3DCOMPILE_PARTIAL_PRECISION) != 0, (flags & D3DCOMPILE_AVOID_FLOW_CONTROL) != 0)) {
+				flags = (flags & ~D3DCOMPILE_OPTIMIZATION_LEVEL3) | D3DCOMPILE_SKIP_OPTIMIZATION;
 			}
 			if (useDiskCache) {
 				flags |= D3DCOMPILE_SKIP_VALIDATION;
@@ -3740,7 +3741,7 @@ namespace SIE
 
 		// Known heavy Lighting techniques and flags from straggler analysis
 		if (type == RE::BSShader::Type::Lighting) {
-			const auto technique = static_cast<ShaderCache::LightingShaderTechniques>(0x3F & (descriptor >> 24));
+			const auto technique = ShaderCache::GetLightingTechnique(descriptor);
 
 			// LANDSCAPE techniques (MTLand, MTLandLODBlend) are among the heaviest
 			// due to multi-texture blending codegen — regularly 60-130s compile times
