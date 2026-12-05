@@ -1530,7 +1530,6 @@ void Upscaling::PostDisplay()
 	globals::game::renderer->UpdateViewPort(0, 0, 1);
 	UpdateCameraData();
 
-	globals::state->UpdateSharedData(false, false);
 }
 
 /*
