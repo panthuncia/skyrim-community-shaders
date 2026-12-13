@@ -112,6 +112,19 @@
             }
         },
         {
+            "name": "csbuild",
+            "inherits": "Dev-Fast",
+            "description": "Generate the Windows dependency graph for the csbuild Linux cross-compiler",
+            "cacheVariables": {
+                "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+                "CMAKE_DISABLE_PRECOMPILE_HEADERS": "ON",
+                "CMAKE_CXX_SCAN_FOR_MODULES": "OFF",
+                "AFTERMATH": "OFF",
+                "SC_UNITY_BUILD": "OFF",
+                "AUTO_PLUGIN_DEPLOYMENT": "OFF"
+            }
+        },
+        {
             "name": "Dev-Fast",
             "description": "Fast dev iteration: Ninja, no LTO, /Od, /Z7, incremental link, full PDB. Never ship these binaries.",
             "cacheVariables": {

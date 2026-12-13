@@ -711,8 +711,8 @@ bool Deferred::GetDirectionalShadowLightData(DirectionalShadowLightData& a_out)
 		if (!set->sun.light)
 			return false;
 		DirectionalShadowLightData dd{};
-		dd.EndSplitDistances = { set->sun.end[0], set->sun.end[1] };
-		dd.StartSplitDistances = { set->sun.start[0], set->sun.start[1] };
+		dd.EndSplitDistances = float2{ set->sun.end[0], set->sun.end[1] };
+		dd.StartSplitDistances = float2{ set->sun.start[0], set->sun.start[1] };
 		const auto count = std::min(set->sun.descriptors.size(), std::size(dd.ShadowProj));
 		for (std::size_t i = 0; i < count; i++) {
 			const auto proj = DirectX::XMLoadFloat4x4(reinterpret_cast<const DirectX::XMFLOAT4X4*>(set->sun.descriptors[i].lightTransform.data()));
@@ -732,8 +732,8 @@ bool Deferred::GetDirectionalShadowLightData(DirectionalShadowLightData& a_out)
 
 	DirectionalShadowLightData dd{};
 	auto& dirData = sunShadowLight->GetShadowDirectionalLightRuntimeData();
-	dd.EndSplitDistances = { dirData.endSplitDistances[0], dirData.endSplitDistances[1] };
-	dd.StartSplitDistances = { dirData.startSplitDistances[0], dirData.startSplitDistances[1] };
+	dd.EndSplitDistances = float2{ dirData.endSplitDistances[0], dirData.endSplitDistances[1] };
+	dd.StartSplitDistances = float2{ dirData.startSplitDistances[0], dirData.startSplitDistances[1] };
 
 	SetShadowCascadeParameters(sunShadowLight->GetRuntimeData(), dd);
 	a_out = dd;
