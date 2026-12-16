@@ -30,6 +30,7 @@
 #include "Features/RainRefraction.h"
 #include "Features/RemoteControl.h"
 #include "Features/RenderDoc.h"
+#include "Features/RuntimeDynamicLOD.h"
 #include "Features/ScreenSpaceGI.h"
 #include "Features/ScreenSpaceShadows.h"
 #include "Features/ScreenshotFeature.h"
@@ -118,6 +119,7 @@ namespace globals
 		SceneManager sceneManager{};
 		PostProcessing postProcessing{};
 		ProceduralAurora proceduralAurora{};
+		RuntimeDynamicLOD runtimeDynamicLOD{};
 
 		namespace llf
 		{

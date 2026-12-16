@@ -20,6 +20,7 @@ struct InteriorSun;
 struct PhysicalSky;
 struct ProceduralSun;
 struct RainRefraction;
+struct RuntimeDynamicLOD;
 struct ScreenSpaceGI;
 struct ScreenSpaceShadows;
 struct Skylighting;
@@ -153,6 +154,7 @@ namespace globals
 		extern SceneManager sceneManager;
 		extern PostProcessing postProcessing;
 		extern ProceduralAurora proceduralAurora;
+		extern RuntimeDynamicLOD runtimeDynamicLOD;
 
 	}
 

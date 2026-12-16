@@ -28,6 +28,7 @@
 #include "Features/ProceduralAurora.h"
 #include "Features/ProceduralSun.h"
 #include "Features/RainRefraction.h"
+#include "Features/RuntimeDynamicLOD.h"
 #include "Features/ScreenSpaceGI.h"
 #include "Features/ScreenSpaceShadows.h"
 #include "Features/ScreenshotFeature.h"
@@ -290,7 +291,8 @@ const std::vector<Feature*>& Feature::GetFeatureList()
 		&globals::features::physicalSky,
 		&globals::features::skin,
 		&globals::features::postProcessing,
-		&globals::features::proceduralAurora
+		&globals::features::proceduralAurora,
+		&globals::features::runtimeDynamicLOD
 	};
 
 	return features;
