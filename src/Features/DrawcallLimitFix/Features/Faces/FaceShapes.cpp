@@ -5,10 +5,11 @@
 #include "Features/DrawcallLimitFix/Features/Faces/Faces.h"
 #include "Features/DrawcallLimitFix/Features/Faces/FaceSnapshots.h"
 
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Scene/Model/SceneMirror.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/Shading/LightingDescriptors.h"
 
 #include <ankerl/unordered_dense.h>
 
@@ -283,12 +284,12 @@ namespace DCLF::Features::Faces
 						return;
 					for (const void* child : record->children) {
 						const auto* g = child ? mirror.Geometry(child) : nullptr;
-						if (!g || g->type != static_cast<std::uint8_t>(RE::BSGeometry::Type::kDynamicTriShape))
+						if (!g || !DynamicGeometryType(g->type))
 							continue;
 						auto* geometry = a_context.TrackedGeometry(child);
 						if (!geometry)
 							continue;
-						a_out.push_back({ static_cast<RE::BSDynamicTriShape*>(geometry), g->vertexCount });
+						a_out.push_back({ geometry, g->vertexCount });
 					}
 				});
 			}

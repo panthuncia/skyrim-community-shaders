@@ -55,8 +55,6 @@ namespace DCLF::Features::Effects
 			// by Features/Precipitation.
 			a_context.RegisterObjectClass({ .objectClass = Api::ObjectClass::Effect, .categoryRoots = &GatherRoots });
 			a_context.RegisterObjectClass({ .objectClass = Api::ObjectClass::OpaqueEffect });
-			// Needed by name, because the integrations install after the features.
-			NeedLightLimitFix(a_context);
 			// Must register after the object class.
 			RegisterPort(a_context);
 			RegisterPrograms(a_context);

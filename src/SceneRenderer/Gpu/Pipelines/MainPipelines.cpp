@@ -868,6 +868,7 @@ namespace SceneRenderer
 			plain.depth = a_colour.depth;
 			plain.blend = a_colour.blend;
 			plain.targets = a_colour.targets;
+			plain.topology = a_colour.topology;
 			plain.Create(a_device, a_built.*a_into, fmt::format("{} pulled {}", a_name, a_into == &Built::pulledColour ? "color" : "depth"));
 		} catch (const std::exception& e) {
 			// Without device-generated commands plain draws are the only colour path, so the key fails and stays native.
@@ -909,6 +910,8 @@ namespace SceneRenderer
 			PipelineDesc desc(a_layout, a_program->vertex, a_program->pixel, a_targets.depth);
 			desc.flags.flags = DrawPipelines::Get().IndirectBindable() ? rhi::PipelineFlags_IndirectBindable : rhi::PipelineFlags_None;
 			desc.raster.rs.cull = (a_key.rasterFlags & kRasterTwoSided) ? rhi::CullMode::None : rhi::CullMode::Back;
+			desc.raster.rs.fill = RasterWireframe(a_key.rasterFlags) ? rhi::FillMode::Wireframe : rhi::FillMode::Solid;
+			desc.Lines(RasterLines(a_key.rasterFlags));
 			desc.raster.rs.frontCCW = a_frontCCW;
 			auto& depth = desc.depth.ds;
 			depth.depthWrite = !depthOnly && write;
@@ -989,6 +992,7 @@ namespace SceneRenderer
 			const bool depthOnly = variant == kDepthVariant;
 			PipelineDesc desc(a_layout, a_program->vertex, depthOnly ? a_program->depthPixel : a_program->pixel, a_targets.depth);
 			desc.flags.flags = DrawPipelines::Get().IndirectBindable() ? rhi::PipelineFlags_IndirectBindable : rhi::PipelineFlags_None;
+			desc.Lines(RasterLines(a_key.rasterFlags));
 			auto& raster = desc.raster.rs;
 			raster.cull = (a_key.rasterFlags & kRasterTwoSided) ? rhi::CullMode::None : rhi::CullMode::Back;
 			// An execution set's pipelines must share depth bias, so a biased decal gets its own state class.
@@ -1050,11 +1054,13 @@ namespace SceneRenderer
 			zKey.depthBiasClamp = std::bit_cast<std::uint32_t>(raster.depthBiasClamp);
 			zKey.slopeScaledDepthBias = std::bit_cast<std::uint32_t>(raster.slopeScaledDepthBias);
 			zKey.terrainNear = terrainGroup == 1 ? 1u : 0u;
+			zKey.topology = static_cast<std::uint32_t>(desc.topology);
 			PipelineDesc pulled(a_zLayout, zVertex, pulledPixel ? std::span<const std::byte>(a_program->pulledDepthPixel) : std::span<const std::byte>{}, a_targets.depth);
 			pulled.raster = desc.raster;
 			pulled.depth = desc.depth;
 			pulled.blend = desc.blend;
 			pulled.targets = desc.targets;
+			pulled.topology = desc.topology;
 			pulled.Create(a_device, built->pulledDepth, fmt::format("{} pulled depth", keyName));
 			built->pulledDepthStage = zVertex;
 			built->pulledDepthRaster = pulled.raster;

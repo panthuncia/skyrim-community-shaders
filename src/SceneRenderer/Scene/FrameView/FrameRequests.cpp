@@ -18,6 +18,7 @@
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
+#include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
@@ -297,12 +298,16 @@ namespace SceneRenderer::Scene
 		 */
 		void GatherUnheldRoots(CategoryCapture& a_capture)
 		{
-			ForEachUnheldRoot([&](RE::NiNode* a_root) {
+			const auto add = [&](RE::NiNode* a_root) {
 				a_capture.nodes.insert(a_root);
 				a_capture.roots.try_emplace(a_root, CategoryCapture::Root{ {}, a_root, a_root });
 				a_capture.unheld.insert(a_root);
 				a_capture.pins.emplace_back(a_root);
-			});
+			};
+			ForEachUnheldRoot(add);
+			a_capture.geometryRoots = GeometryRoots::Take();
+			for (const auto& root : a_capture.geometryRoots)
+				add(root.get());
 		}
 
 		/** @brief Must run inside UnheldRootsScope. */
@@ -414,8 +419,12 @@ namespace SceneRenderer::Scene
 			const SceneCapture::SequenceHold hold;  // until the captures' pushes
 			std::vector<const void*> roots;
 			roots.reserve(currentRoots.size());
+			const auto followed = [&](const RE::NiAVObject* a_root) {
+				return std::ranges::contains(a_capture.geometryRoots, a_root, [](const auto& a_held) -> const RE::NiAVObject* { return a_held.get(); });
+			};
 			for (const auto& [root, entry] : currentRoots)
-				roots.push_back(root);
+				if (!followed(root))
+					roots.push_back(root);
 			SceneCapture::SetDrawnRoots(roots);
 			if (a_previous)
 				for (const auto& [root, entry] : a_previous->roots)
@@ -427,7 +436,7 @@ namespace SceneRenderer::Scene
 						tracker.PushCaptured(event);
 					}
 			for (const auto& [root, entry] : currentRoots)
-				if (!a_previous || !a_previous->roots.contains(root))
+				if ((!a_previous || !a_previous->roots.contains(root)) && !followed(root))
 					if (auto records = SceneCapture::CaptureAttached(*root)) {
 						a_records += records->nodes.size();
 						++a_captures;
@@ -551,8 +560,12 @@ namespace SceneRenderer::Scene
 		SceneTracker::RetireCategoryNodes();
 		// The coordinator let go of its copy before moving the generation, so these engine references are released here on the render thread.
 		const std::uint64_t applied = channels.categoryAppliedGeneration.load(std::memory_order_acquire);
-		while (categoryCapturesHeld.size() > 1 && categoryCapturesHeld.front()->generation < applied)
+		while (categoryCapturesHeld.size() > 1 && categoryCapturesHeld.front()->generation < applied) {
+			// Perhaps the last reference to a geometry's root and the meshes under it, which are freed on the main thread.
+			if (!categoryCapturesHeld.front()->geometryRoots.empty())
+				SceneRenderer::EngineReleases::PushOwner(std::move(categoryCapturesHeld.front()));
 			categoryCapturesHeld.pop_front();
+		}
 		// Otherwise every node under the captured cells would be held until the next cell change.
 		const std::uint64_t pinsReleased = channels.categoryPinsReleased.load(std::memory_order_acquire);
 		for (const auto& held : categoryCapturesHeld)

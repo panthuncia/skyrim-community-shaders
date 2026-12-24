@@ -260,13 +260,19 @@ namespace SceneRenderer::Scene
 
 	namespace
 	{
-		/** @brief What a skin draws of its merged mesh (Records.h's kRange bits), 0 for a shape without one. */
-		std::uint16_t SkinRangesOf(const SceneCapture::LeafView& a_leaf)
+		/** @brief What a skin draws of its merged mesh, or a shape with levels of its own (Records.h's kRange bits). 0 for any other shape. */
+		std::uint16_t LevelRangesOf(const SceneCapture::LeafView& a_leaf, std::uint32_t a_list = 0)
 		{
 			const auto& g = *a_leaf.geometry;
-			if (!g.mesh)
+			std::array<std::uint32_t, 3> ends{};
+			if (g.mesh) {
+				const auto meshEnds = g.mesh->EndsOf(g.shown);
+				std::ranges::copy(meshEnds, ends.begin());
+			} else if (LevelGeometryType(g.type)) {
+				ends = { g.levelEnds[a_list][0], g.levelEnds[a_list][1], a_list ? g.altPrimCount : g.triangleCount };
+			} else {
 				return 0;
-			const auto ends = g.mesh->EndsOf(g.shown);
+			}
 			if (!ends.back())
 				return static_cast<std::uint16_t>(kRangeChain);
 			// Every other shape draws the engine's row 3, its whole list. A kMeshLOD one draws its fade node's level, which the GPU knows.
@@ -280,14 +286,15 @@ namespace SceneRenderer::Scene
 	{
 		const auto& g = *leaf.geometry;
 		// A ranged geometry type's drawn ranges, such as object LOD's. Resolved again at each ranges event.
-		const auto* shapeRanges = Extensions::GeometryTypeRanged(g.type) ? EntryRangesOf(geometry) : nullptr;
+		// A skin's partitions are drawn whole, whatever the shape's type.
+		const auto* shapeRanges = Extensions::GeometryTypeRanged(g.type) && !g.mesh ? EntryRangesOf(geometry) : nullptr;
 		const bool lodChain = shapeRanges && !shapeRanges->empty() && !Api::EntryRangesWhole(g.triangleCount, *shapeRanges);
 		if (shapeRanges && shapeRanges->empty())
 			a_out.drawnRanges = static_cast<std::uint16_t>(kRangeChain);
 		else if (lodChain)
 			a_out.drawnRanges = static_cast<std::uint16_t>(kRangeChain | std::min<std::size_t>(shapeRanges->size(), kRangeChainCount));
 		else
-			a_out.drawnRanges = SkinRangesOf(leaf);
+			a_out.drawnRanges = LevelRangesOf(leaf);
 		a_out.lodChain = lodChain;
 		if (leaf.Skinned() && Extensions::ObjectClassOn(Api::ObjectClass::Skinned)) {
 			a_out.skinCandidate = true;
@@ -671,7 +678,8 @@ namespace SceneRenderer::Scene
 		ComponentsSlotWritten(slot);
 		tables.objectIdentity[slot] = a_tracked.identity;
 		tables.objectGroup[slot] = a_tracked.groupIdentity;
-		ComponentsRewritten(slot, true, 0u, 0u);  // a layer has no ranges
+		const std::uint16_t ranges = LevelRangesOf(a_leaf, 1);
+		ComponentsRewritten(slot, true, tables.drawnRanges[slot], ranges);
 		tables.layerBase[slot] = a_base;
 		// Replayed by slot only when noted, and the base's write may note no change.
 		if (std::exchange(tables.layerOf[a_base], slot) != slot)
@@ -691,7 +699,7 @@ namespace SceneRenderer::Scene
 			tables.featureBits[slot] = 0;
 		}
 		tables.SetClassMembers(slot, Api::EntryClass::None, 0, a_tracked.identity);
-		tables.drawnRanges[slot] = 0;
+		tables.drawnRanges[slot] = ranges;
 		tables.draws[slot] = DrawTemplateOf(tables.geometries[geometrySlot], keepMember ? keptPipeline : 0);
 		IndexObjectHead(slot, geometrySlot);
 		if (same)
@@ -747,7 +755,8 @@ namespace SceneRenderer::Scene
 		source.indexBuffer = a_geometry.indexBuffer;
 		source.vertexDesc = a_geometry.vertexDesc;
 		source.vertexCount = a_geometry.vertexCount;
-		source.indexCount = a_geometry.triangleCount * 3u;
+		source.indexCount = a_geometry.triangleCount * (LineGeometryType(a_geometry.type) ? 2u : 3u);
+		source.lodEnds = { a_geometry.levelEnds[0][0] * 3u, a_geometry.levelEnds[0][1] * 3u };
 		source.detail = a_geometry.detail;
 		return ResolveGeometrySource(source, a_timer);
 	}
@@ -803,6 +812,7 @@ namespace SceneRenderer::Scene
 		source.vertexDesc = a_geometry.vertexDesc;
 		source.vertexCount = a_geometry.vertexCount;
 		source.indexCount = a_geometry.altPrimCount * 3;
+		source.lodEnds = { a_geometry.levelEnds[1][0] * 3u, a_geometry.levelEnds[1][1] * 3u };
 		source.detail = a_geometry.detail;
 		source.layer = true;
 		return ResolveGeometrySource(source, a_timer);

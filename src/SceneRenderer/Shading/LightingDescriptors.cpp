@@ -77,7 +77,7 @@ namespace SceneRenderer
 
 	RE::BSShaderProperty* LayerPropertyOf(const RE::BSGeometry& a_geometry)
 	{
-		if (const_cast<RE::BSGeometry&>(a_geometry).GetType().get() != RE::BSGeometry::Type::kMultiIndexTriShape)
+		if (!MultiIndexGeometryType(static_cast<std::uint8_t>(const_cast<RE::BSGeometry&>(a_geometry).GetType().get())))
 			return nullptr;
 		const auto& data = static_cast<const RE::BSMultiIndexTriShape&>(a_geometry).GetMultiIndexTrishapeRuntimeData();
 		if (!data.altIndexBuffer || !*reinterpret_cast<ID3D11Buffer* const*>(data.altIndexBuffer) || data.altPrimCount == 0)
@@ -442,8 +442,11 @@ namespace SceneRenderer
 		const bool blending = a_leaf.AlphaBlending();
 		if (const Ineligible reason = DeriveDecalGroup(a_property, a_leaf, a_out, a_layer, f, blending); reason != Ineligible::None)
 			return reason;
-		// kSkinned selects the SKINNED permutation, whose palette comes from the skin instance. Without one, stay native.
-		if ((f & Bit(Flag::kSkinned)) && !(Extensions::ObjectClassOn(Api::ObjectClass::Skinned) && a_leaf.Skinned()))
+		// kSkinned selects the SKINNED permutation, whose palette comes from the skin instance. A shape flagged without one has no bones:
+		// the engine draws it with the last skin's. Here it is a rigid shape, drawn where its node puts it.
+		if (!a_leaf.Skinned())
+			f &= ~Bit(Flag::kSkinned);
+		else if ((f & Bit(Flag::kSkinned)) && !Extensions::ObjectClassOn(Api::ObjectClass::Skinned))
 			return Ineligible::Skinned;
 		if (const Ineligible reason = DeriveHeldGroup(a_out, f); reason != Ineligible::None)
 			return reason;

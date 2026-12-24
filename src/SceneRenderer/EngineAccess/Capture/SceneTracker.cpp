@@ -3,6 +3,7 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
 #include "Snapshot/Holders.h"
 #include "SceneRenderer/EngineAccess/Capture/AlwaysRender.h"
+#include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedCheck.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
@@ -97,7 +98,11 @@ namespace SceneRenderer
 		void OnChildDetached(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			const auto& event = *reinterpret_cast<const SWF_ChildEvent*>(a_event);
-			ScenePublish::NoteDetached(*static_cast<const RE::NiAVObject*>(event.child), *static_cast<const RE::NiAVObject*>(event.parent));
+			const auto& child = *static_cast<const RE::NiAVObject*>(event.child);  // lifetime-ok: in its hook
+			ScenePublish::NoteDetached(child, *static_cast<const RE::NiAVObject*>(event.parent));
+			// A child in a portal graph's always-render list stays in the world without its parent.
+			if (!child.parent && AlwaysRender::Listed(&child))
+				GeometryRoots::JoinedUnder(child);
 		}
 
 		void OnChildrenCompacted(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
@@ -304,6 +309,8 @@ namespace SceneRenderer
 			if (const auto* parent = a_child->parent)  // lifetime-ok: in the attach's hook
 				event->update = SceneCapture::CaptureChildEdit(*parent, *a_child, event->captured->sequence);
 		}
+		// The nodes the captured geometries draw join after this event: the geometries are in the world then.
+		const auto rootOwners = event->captured ? GeometryRoots::OwnersIn(*event->captured) : std::vector<const RE::BSGeometry*>{};
 		// The child's parent now, or for a parentless root the node whose array took it. A category edit is counted after the push, so a
 		// category capture that sees it is taken after the event is on the stack, and the pass that applies the capture has the event.
 		bool categoryEdit = false;
@@ -323,6 +330,7 @@ namespace SceneRenderer
 				PushChain(detach.oldest, event, wakes);
 				if (categoryEdit)
 					CountCategoryEdit();
+				GeometryRoots::Joined(rootOwners);
 				return;
 			}
 			PushChain(detach.oldest, detach.newest, 1u << static_cast<std::uint32_t>(SceneWake::Detach));
@@ -330,6 +338,7 @@ namespace SceneRenderer
 		Push(event);
 		if (categoryEdit)
 			CountCategoryEdit();
+		GeometryRoots::Joined(rootOwners);
 	}
 
 	void SceneTracker::PushDetached(RE::NiAVObject* a_child, const RE::NiAVObject* a_parent)
@@ -343,6 +352,8 @@ namespace SceneRenderer
 			LoadedCheck::NoteChildEdit(a_child, a_parent);
 		// Before the engine's detach, so the child's parent is still the node it leaves.
 		const bool inWorld = SceneCapture::InWorld(a_child);
+		if (inWorld)
+			GeometryRoots::Leaving(*a_child);
 		const bool unheldExit = NoteEdit(a_child, a_parent ? a_parent : a_child->parent, inWorld, false, 0);
 		// Name each watched key it takes away before the engine can free any of them.
 		if (const auto* root = watchedRoot.load(std::memory_order_acquire); root && a_child != root && Under(a_child, root))
@@ -557,6 +568,11 @@ namespace SceneRenderer
 	void SceneTracker::WatchUnheldOwner(const RE::NiAVObject* a_owner)
 	{
 		unheldOwner.store(a_owner, std::memory_order_release);
+	}
+
+	void SceneTracker::CountUnheldEdit()
+	{
+		unheldEdits.fetch_add(1, std::memory_order_release);
 	}
 
 	std::uint64_t SceneTracker::UnheldEdits()

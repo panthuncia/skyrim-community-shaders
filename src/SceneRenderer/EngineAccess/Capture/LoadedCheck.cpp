@@ -2,6 +2,7 @@
 
 #include "SceneRenderer/EngineAccess/Capture/LoadedCheck.h"
 
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedTable.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
@@ -12,8 +13,8 @@
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
+#include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
-#include "RenderGraph/Fatal.h"
 #include "Testing/Testing.h"
 #include "Utils/Switches.h"
 
@@ -196,7 +197,7 @@ namespace SceneRenderer::LoadedCheck
 					add(alphas, data.alphaProperty.get());
 					if (const void* skin = data.skinInstance.get())
 						key(skin);
-					if (geometry->GetType().get() == RE::BSGeometry::Type::kMultiIndexTriShape)
+					if (MultiIndexGeometryType(static_cast<std::uint8_t>(geometry->GetType().get())))
 						add(properties, static_cast<RE::BSShaderProperty*>(
 											static_cast<RE::BSMultiIndexTriShape*>(geometry)->GetMultiIndexTrishapeMaterialData().additionalShaderProperty.get()));
 				}

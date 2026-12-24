@@ -103,6 +103,8 @@ namespace SceneRenderer::Api
 		virtual void RegisterObjectClass(const ObjectClassContribution& a_class) = 0;
 		/** @brief Registers the one unheld roots contribution. */
 		virtual void RegisterUnheldRoots(const UnheldRootsContribution& a_roots) = 0;
+		/** @brief Registers a geometry class that draws a parentless node of its own. */
+		virtual void RegisterGeometryRoot(const GeometryRootContribution& a_root) = 0;
 		/** @brief Lists a family's claim on geometry it draws outside the entries. Any number per feature. */
 		virtual void RegisterGeometryClaim(const GeometryClaimContribution& a_claim) = 0;
 		/** @brief Registers an owner entry class. ownMotion requires everyFrame. */

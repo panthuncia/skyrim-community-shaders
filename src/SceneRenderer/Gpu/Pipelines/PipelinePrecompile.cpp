@@ -585,8 +585,8 @@ namespace SceneRenderer
 			kRefractionIdentityWords, kLastBlendFactor, kLastBlendOp, kLastCullMode, kRasterTwoSided, kRasterDecalGroupShift, kRasterDecalNudge, kRasterDepthBiasShift,
 			kRasterBlendModeShift, kRasterAlphaToCoverage, kRasterWriteModeShift, kRasterBlendExtra, kRasterEffect, kRasterWater, kRasterParticleShader,
 			kRasterSourceAlphaBlend, kRasterHairNormalFlow, kRasterLightingSpareShift, kRasterTerrainGroupShift, kRasterForward, kRasterForwardDepthTest,
-			kRasterForwardDepthWrite, kRasterRefraction, kRasterRefractionFalloff, kRasterRefractionClamp, ForwardPipelineKey::kForwardTwoSided,
-			ForwardPipelineKey::kForwardTreeLod };
+			kRasterForwardDepthWrite, kRasterRefraction, kRasterRefractionFalloff, kRasterRefractionClamp, kRasterWireframe, kRasterLines, ForwardPipelineKey::kForwardTwoSided,
+			ForwardPipelineKey::kForwardTreeLod, ForwardPipelineKey::kForwardLines };
 		std::uint64_t hash = 14695981039346656037ull;
 		for (const std::uint64_t value : kMeaning)
 			hash = (hash ^ value) * 1099511628211ull;

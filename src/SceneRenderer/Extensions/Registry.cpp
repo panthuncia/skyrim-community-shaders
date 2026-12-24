@@ -126,6 +126,7 @@ namespace SceneRenderer::Extensions
 			CategoryRoots categoryRoots{};
 			CategoryRootGathers categoryRootGathers{};
 			Api::UnheldRootsContribution unheldRoots{};
+			std::vector<std::pair<const void*, Api::GeometryRootContribution>> geometryRoots;  // by class
 			std::vector<Api::GeometryClaimContribution> geometryClaims;
 			std::vector<ShadingContributionEntry> shadingContributions;
 			std::vector<FrameGlobalsEntry> frameGlobals;
@@ -918,6 +919,16 @@ namespace SceneRenderer::Extensions
 				lists.unheldRoots = a_roots;
 			}
 
+			void RegisterGeometryRoot(const Api::GeometryRootContribution& a_root) override
+			{
+				const void* rtti = a_root.rtti ? a_root.rtti() : nullptr;
+				if (!rtti || !a_root.rootOf)
+					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete geometry root contribution", feature));
+				if (std::ranges::contains(lists.geometryRoots, rtti, &std::pair<const void*, Api::GeometryRootContribution>::first))
+					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes a geometry root of a class another has", feature));
+				lists.geometryRoots.emplace_back(rtti, a_root);
+			}
+
 			void RegisterGeometryClaim(const Api::GeometryClaimContribution& a_claim) override
 			{
 				if (a_claim.family.empty() || !a_claim.claims)
@@ -1373,6 +1384,14 @@ namespace SceneRenderer::Extensions
 	const CategoryRoots& RegisteredCategoryRoots() { return Registered().categoryRoots; }
 	const CategoryRootGathers& RegisteredCategoryRootGathers() { return Registered().categoryRootGathers; }
 	const Api::UnheldRootsContribution& RegisteredUnheldRoots() { return Registered().unheldRoots; }
+	const Api::GeometryRootContribution* GeometryRootOf(const void* a_rtti)
+	{
+		for (const auto& [rtti, contribution] : Registered().geometryRoots)
+			if (rtti == a_rtti)
+				return &contribution;
+		return nullptr;
+	}
+	bool GeometryRootsRegistered() { return !Registered().geometryRoots.empty(); }
 
 	std::string_view ClaimedBy(const Api::GeometryClaimFacts& a_facts)
 	{

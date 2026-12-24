@@ -1,10 +1,11 @@
 // The tripwire's device context handle: the methods CS and the engine call on it.
 
+#include "EnginePorts/Buffers/EngineBuffers.h"
+#include "EnginePorts/Buffers/PluginGeometry.h"
 #include "EnginePorts/Tripwire/GuestDevice.h"
 #include "EnginePorts/Tripwire/PluginGaps.h"
 #include "EnginePorts/Tripwire/TripwireHandles.h"
 #include "EnginePorts/Tripwire/TripwireInternal.h"
-#include "EnginePorts/Buffers/EngineBuffers.h"
 #include "Snapshot/EngineReads.h"
 
 #include <d3d11_4.h>
@@ -145,9 +146,22 @@ namespace RenderGraph::Engine::Tripwire
 		D3D11_MAPPED_SUBRESOURCE* a_out)
 	{
 		TW_CONTEXT_SITE(Map);
+		const auto plugin = [&](HRESULT a_result) {
+			if (SUCCEEDED(a_result) && a_out)
+				Buffers::PluginGeometry::Mapped(a_resource, a_type, *a_out);
+			return a_result;
+		};
 		if (HRESULT twForeignResult = E_FAIL; ForeignDraws::Map(twCaller, a_resource, a_subresource, a_type, a_flags, a_out, twForeignResult))
-			return twForeignResult;
-		TW_FOREIGN_IMMEDIATE(Detail::Zero(a_out); return E_INVALIDARG, Map(a_resource, a_subresource, a_type, a_flags, a_out), a_resource);
+			return plugin(twForeignResult);
+		if (auto* const side = twNative ? ForeignDraws::NativeImmediate(twCaller) : nullptr) {
+			if (ForeignDraws::AnyHandle({ a_resource })) {
+				NoteDropped(twCaller, twSite.method);
+				Detail::Zero(a_out);
+				return E_INVALIDARG;
+			}
+			ForeignDraws::RunCompute();
+			return plugin(side->Map(a_resource, a_subresource, a_type, a_flags, a_out));
+		}
 		if (DropsUnbacked("Map", false, { a_resource })) {
 			Detail::Zero(a_out);
 			return E_INVALIDARG;
@@ -165,6 +179,8 @@ namespace RenderGraph::Engine::Tripwire
 	void STDMETHODCALLTYPE DeviceContextHandle::Unmap(ID3D11Resource* a_resource, UINT a_subresource)
 	{
 		TW_CONTEXT_SITE(Unmap);
+		if (a_resource && ForeignDraws::IsForeign(twCaller))
+			Buffers::PluginGeometry::Unmapping(a_resource);
 		if (ForeignDraws::Unmap(a_resource, a_subresource))
 			return;
 		const ForeignDraws::SideWrite twWrite(twNative && ForeignDraws::NativeImmediate(twCaller) ? a_resource : nullptr);
@@ -237,13 +253,15 @@ namespace RenderGraph::Engine::Tripwire
 			TW_CONTEXT_FORWARD(UpdateSubresource, Detail::UnwrapAt(a_resource, twSite), a_subresource, a_box, a_data, a_rowPitch, a_depthPitch);
 			return;
 		}
-		// A plugin's own static buffer has a copy in the geometry pool, which the graph draws. The write below updates only the plugin's.
+		// A plugin's own mesh buffer has a copy in the geometry pool, which the graph draws. The write below updates only the plugin's.
 		if (a_resource && a_data && !IsHandle(a_resource) && ForeignDraws::IsForeign(twCaller) && StaticGeometryBuffer(a_resource)) {
 			auto* const buffer = static_cast<ID3D11Buffer*>(a_resource);
 			D3D11_BUFFER_DESC desc{};
 			buffer->GetDesc(&desc);
 			const std::uint64_t from = a_box ? a_box->left : 0;
-			Buffers::WriteGeometry(buffer, from, a_data, a_box ? std::uint64_t(a_box->right) - a_box->left : desc.ByteWidth);
+			const std::uint64_t size = a_box ? std::uint64_t(a_box->right) - a_box->left : desc.ByteWidth;
+			if (!Buffers::WriteGeometry(buffer, from, a_data, size))
+				Buffers::PluginGeometry::Updated(buffer, from, a_data, size);
 		}
 		TW_FOREIGN_ORDERED(a_resource, nullptr, Update(a_subresource, a_box, a_data, a_rowPitch, a_depthPitch));
 		TW_FOREIGN_GUEST_WRITE(return, a_resource);

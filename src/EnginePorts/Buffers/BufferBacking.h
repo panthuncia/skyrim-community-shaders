@@ -55,11 +55,17 @@ namespace RenderGraph::Engine::Buffers::detail
 		DynamicFromMemory,   // SE 75482 / AE 77269: the same from memory (Utility::CreateDynamicTriShape)
 		SharedVertexBuffer,  // SE 75502 / AE 77293: a skin partition set's VB, and the weight-blended actor parts
 		IndexBuffer,         // SE 75503 / AE 77294: the shared land IB, and effect particle geometry's IB
-		Plugin,              // no engine function: another plugin's own CreateBuffer of a static VB or IB
+		Plugin,              // no engine function: another plugin's own VB or IB
 		SkinMesh,            // no engine function: DCLF's own buffers of a skin (SceneRenderer/EngineAccess/SkinMesh.h)
 		kCount
 	};
 	inline constexpr std::size_t kCreators = static_cast<std::size_t>(Creator::kCount);
+
+	/**
+	* @brief Gives another plugin's buffer a copy of a_contents in the geometry pool, which GeometryOf finds on it. Null while the graph has
+	* no pool. a_maker: the plugin's code, for reports, 0 when unknown. Any thread.
+	*/
+	std::shared_ptr<org::RangeItem> MakePluginItem(ID3D11Buffer* a_buffer, const D3D11_BUFFER_DESC& a_desc, const void* a_contents, std::uintptr_t a_maker = 0);
 
 	/** @brief The engine's name for each creator, for logs. */
 	const char* CreatorName(Creator a_creator);

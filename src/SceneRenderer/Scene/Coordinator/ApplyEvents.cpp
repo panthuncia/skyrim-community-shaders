@@ -128,6 +128,8 @@ namespace SceneRenderer::Scene
 			}
 			if (a_held->snapshot.port == 0 && a_held->snapshot.size >= kMaterialAlpha + sizeof(float))
 				alphaWritten.push_back({ material, a_held->snapshot.At<float>(kMaterialAlpha), a_held->sequence });
+			else if (const auto port = a_held->snapshot.port; port && Extensions::PortRules(port).materialAlpha != ~0u)
+				alphaWritten.push_back({ material, Extensions::PortMaterialAlpha(port, reinterpret_cast<const std::byte*>(a_held->snapshot.bytes.data())), a_held->sequence });
 			// A capture equal to the held one changes no record. One whose frame-owned bytes alone moved is only counted while a feature
 			// patches them every frame. Unpatched, those bytes belong to the record, so it is rewritten.
 			auto change = MaterialPort::SnapshotChange::Fields;

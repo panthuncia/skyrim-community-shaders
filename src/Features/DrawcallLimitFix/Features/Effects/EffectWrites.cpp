@@ -88,7 +88,14 @@ namespace DCLF::Features::Effects
 			const bool moved = material && (Extensions::FrameVSVariablePatched() ?
 												   Extensions::DifferOutsideFrameSpans(kMaterialKindEffect, before.data(), after.data(), kEffectWrittenFirst, kEffectWrittenEnd) :
 												   std::memcmp(after.data(), before.data(), after.size()) != 0);
-			if ((swapped || moved) && property->material)
+			// An alpha that crosses 1 makes the object a blended one or an opaque one, which its record says.
+			const auto belowOne = [](const EffectWritten& a_bytes) {
+				float value;
+				std::memcpy(&value, a_bytes.data() + (kEffectBaseAlpha - kEffectWrittenFirst), sizeof(value));
+				return value < 1.0f;
+			};
+			const bool crossed = material && belowOne(before) != belowOne(after);
+			if ((swapped || moved || crossed) && property->material)
 				Api::NoteMaterialWritten(property->material);
 			// The shading reads only the base colour's alpha from these bytes, and the whole colour with its scale for an effect that lights.
 			const auto alpha = kEffectBaseAlpha - kEffectWrittenFirst;

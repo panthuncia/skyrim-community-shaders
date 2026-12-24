@@ -70,31 +70,22 @@ namespace SceneRenderer::Eligibility
 			return Ineligible::NotTriShape;
 		const auto& g = *a_leaf.geometry;
 		// A taken entry class such as a face shape gets the same checks. Its positions come from its component, bound as the second stream.
-		const auto type = static_cast<RE::BSGeometry::Type>(g.type);
 		const auto entryClass = a_leaf.parent ? Extensions::EntryClassOf(g.type, a_leaf.parent->kind) : Api::EntryClass::None;
 		const bool entryShape = entryClass != Api::EntryClass::None && Extensions::EntryClassTaken(entryClass);
-		// A BSMultiIndexTriShape draws every pass as a tri-shape except its main-pass layer (hint 12), which draws from the second index list
+		// A multi-index shape draws every pass as a tri-shape except its main-pass layer (hint 12), which draws from the second index list
 		// as DCLF's layer object. Shadow modes register only the main property's passes (FUN_1414b2a60), so it casts as a tri-shape.
-		const bool multiIndex = type == RE::BSGeometry::Type::kMultiIndexTriShape;
-		// A geometry type a contribution takes by its property flags, such as object LOD's BSSubIndexTriShape drawn by visible segment runs,
-		// or without them under the contribution's class root, such as DynDOLOD's tree LOD in the same blocks.
-		bool flaggedShape = false;
+		const bool multiIndex = MultiIndexGeometryType(g.type);
+		// A shape of a type a contribution takes by its property flags, such as object LOD's BSSubIndexTriShape, or without them under the
+		// contribution's class root, such as DynDOLOD's tree LOD in the same blocks, waits for the contribution. Any other shape of the
+		// type is drawn as it is.
 		if (const auto& flagged = Extensions::GeometryTypeContributionOf(g.type); flagged.propertyFlags) {
 			const auto* flaggedProperty = SceneCapture::LeafView::Lighting(a_leaf.property);
 			if (flaggedProperty && ((flaggedProperty->flags & flagged.propertyFlags) || a_rootAdmitted)) {
 				if (!flagged.ported)
 					return Ineligible::Lod;
-				flaggedShape = true;
 			}
 		}
-		// A ranged type's leaf whose property is a port's that takes it, such as terrain LOD water's BSSubIndexTriShape, whose segments the
-		// terrain manager disables over loaded cells. It is drawn over its ranges like object LOD.
-		bool portRanged = false;
-		if (!flaggedShape && Extensions::GeometryTypeRanged(g.type)) {
-			const auto* port = SceneCapture::LeafView::Port(a_leaf.property);
-			portRanged = port && Extensions::PortTakesRanged(port->port);
-		}
-		if (type != RE::BSGeometry::Type::kTriShape && !multiIndex && !flaggedShape && !portRanged) {
+		if (!IndexedGeometryType(g.type)) {
 			// A particle geometry with a material port's property is that port's to classify. It has no renderer data, its vertices come from
 			// its palette block: ParticleSnapshots, or a type that sizes its own block (GeometryTypeContribution::paletteUnits).
 			if ((ParticleGeometryType(g.type) || Extensions::GeometryTypeContributionOf(g.type).paletteUnits) && Extensions::GeometryTypeOn(g.type)) {
@@ -122,8 +113,9 @@ namespace SceneRenderer::Eligibility
 			const auto* port = SceneCapture::LeafView::Port(a_leaf.property);
 			if (!port || !Extensions::PortOn(port->port))
 				return Ineligible::NotLightingShader;
-			if (type != RE::BSGeometry::Type::kTriShape && !portRanged)
-				return Ineligible::EffectVariant;
+			// The layer of a multi-index shape under a port's property is not drawn, so the shape would show without it.
+			if (g.Layer())
+				return Ineligible::MultiIndex;
 			LightingDescriptors descriptors;
 			const Ineligible reason = Extensions::DerivePort(port->port, *port, a_leaf, descriptors);
 			if (a_descriptors && reason == Ineligible::None)
@@ -136,7 +128,10 @@ namespace SceneRenderer::Eligibility
 			return Ineligible::AlphaBlend;
 
 		LightingDescriptors descriptors;
-		const Ineligible reason = DeriveLightingDescriptors(*property, a_leaf, a_accumulated, descriptors);
+		Ineligible reason = DeriveLightingDescriptors(*property, a_leaf, a_accumulated, descriptors);
+		// The refraction pass has no line pipeline.
+		if (reason == Ineligible::None && descriptors.refraction && LineGeometryType(g.type))
+			reason = Ineligible::NotTriShape;
 		if (a_descriptors) {
 			if (reason == Ineligible::None) {
 				*a_descriptors = descriptors;

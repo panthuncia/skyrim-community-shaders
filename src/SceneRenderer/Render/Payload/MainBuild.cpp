@@ -38,10 +38,13 @@ namespace SceneRenderer::Draws
 			return hash.Value();
 		}
 
-		std::int32_t ProjectedSlot(bool a_projectedPipeline, std::uint32_t a_slot)
+		/** @brief Which projected texture a pipeline reads at a pixel slot, or -1. a_noiseSlot is its family's projectedNoiseSlot. */
+		std::int32_t ProjectedSlot(bool a_projectedPipeline, std::uint32_t a_noiseSlot, std::uint32_t a_slot)
 		{
 			if (!a_projectedPipeline)
 				return -1;
+			if (a_noiseSlot != ~0u)
+				return a_slot == a_noiseSlot ? Scene::FrameView::ProjectedTextures::kNoise : -1;
 			for (std::size_t i = 0; i < Scene::FrameView::ProjectedTextures::kSlots.size(); ++i) {
 				if (Scene::FrameView::ProjectedTextures::kSlots[i] == a_slot)
 					return static_cast<std::int32_t>(i);
@@ -278,7 +281,7 @@ namespace SceneRenderer::Draws
 			void PackMaterialRow(std::uint32_t m, std::uint32_t p, const PipelineBlocks& blocks, const std::array<std::uint32_t, 8>& a_key, MainRows::MaterialState& a_state,
 				MaterialRow& a_row) const;
 			void PackMaterialBlocks(std::uint32_t p, const MaterialRecord& a_material, const PipelineBlocks& blocks, MainRows::MaterialState& a_state, MaterialRow& a_row) const;
-			void PackMaterialTextures(std::uint32_t m, bool a_projected, const Lookups::Material* a_lookup, const MaterialRecord& a_material, MainRows::MaterialState& a_state,
+			void PackMaterialTextures(std::uint32_t m, bool a_projected, std::uint32_t a_noiseSlot, const Lookups::Material* a_lookup, const MaterialRecord& a_material, MainRows::MaterialState& a_state,
 				MaterialRowHeader& a_header) const;
 			void PackMaterialSamplers(std::uint32_t p, bool a_projected, const MaterialRecord& a_material, MainRows::MaterialState& a_state, MaterialRowHeader& a_header) const;
 			/** @brief Whether a material row packed for one pipeline gives another every PerMaterial variable where that one reads it. */
@@ -719,7 +722,7 @@ namespace SceneRenderer::Draws
 	{
 		// The technique's bindings matter for filter modes a material leaves unwritten.
 		const Lookups::Material* lookup = m < lookups.materials.size() ? &lookups.materials[m] : nullptr;
-		// An effect key has no ProjectedUV bit. Its bit 15 is Membrane's, which is not ported.
+		// Bit 15 is ProjectedUV on a Lighting key and Membrane on an effect key, so the family names its bit.
 		const bool projected = (tables.pipelines[p].passDescriptor & Extensions::FamilyRules(tables.pipelines[p].rasterFlags).projectedPassBit) != 0;
 		return { m < tables.materialVersion.size() ? tables.materialVersion[m] : 0u, m < tables.materialFrameVersion.size() ? tables.materialFrameVersion[m] : 0u,
 			lookup ? lookup->version : ~0u, lookups.sharedVersion, tables.TechniqueOf(p).bindingVersion, projected ? 1u : 0u, static_cast<std::uint32_t>(blocks.tables),
@@ -814,7 +817,7 @@ namespace SceneRenderer::Draws
 		}
 	}
 
-	void MainBuild::PackMaterialTextures(std::uint32_t m, bool projected, const Lookups::Material* lookup, const MaterialRecord& material, MainRows::MaterialState& state,
+	void MainBuild::PackMaterialTextures(std::uint32_t m, bool projected, std::uint32_t noiseSlot, const Lookups::Material* lookup, const MaterialRecord& material, MainRows::MaterialState& state,
 		MaterialRowHeader& header) const
 	{
 		header.feedbackSlot = m;
@@ -836,7 +839,7 @@ namespace SceneRenderer::Draws
 					break;
 				}
 				index = lookup->textureIndex[t];
-			} else if (const auto slot = ProjectedSlot(projected, t); slot >= 0) {
+			} else if (const auto slot = ProjectedSlot(projected, noiseSlot, t); slot >= 0) {
 				index = lookups.projectedTextures[slot];
 			}
 			if (t == kShadowMaskSlot)
@@ -863,6 +866,7 @@ namespace SceneRenderer::Draws
 	void MainBuild::PackMaterialSamplers(std::uint32_t p, bool projected, const MaterialRecord& material, MainRows::MaterialState& state, MaterialRowHeader& header) const
 	{
 		const auto& technique = tables.TechniqueOf(p).value;
+		const std::uint32_t noiseSlot = Extensions::FamilyRules(tables.pipelines[p].rasterFlags).projectedNoiseSlot;
 		// The material's sampler modes, using the technique's filter where unwritten.
 		for (std::uint32_t sampler = 0; sampler < kSamplerRegisters; ++sampler) {
 			if (sampler == kShadowMaskSlot)
@@ -871,7 +875,7 @@ namespace SceneRenderer::Draws
 			if ((material.textureWritten >> sampler) & 1) {
 				address = material.addressModes[sampler];
 				filter = material.filterModes[sampler] != kUnwrittenFilterMode ? material.filterModes[sampler] : technique.filterModes[sampler];
-			} else if (ProjectedSlot(projected, sampler) >= 0) {
+			} else if (ProjectedSlot(projected, noiseSlot, sampler) >= 0) {
 				address = 3;  // SetupGeometry: wrap, anisotropic (engine notes: samplers)
 				filter = 1;
 			} else if (material.filterModes[sampler] != kUnwrittenFilterMode) {
@@ -897,7 +901,7 @@ namespace SceneRenderer::Draws
 		PackMaterialBlocks(p, material, blocks, state, row);
 		auto& header = HeaderOf(row);
 		header.animatedRow = ~0u;
-		PackMaterialTextures(m, projected, lookup, material, state, header);
+		PackMaterialTextures(m, projected, Extensions::FamilyRules(tables.pipelines[p].rasterFlags).projectedNoiseSlot, lookup, material, state, header);
 		PackMaterialSamplers(p, projected, material, state, header);
 		state.tables = blocks.tables;
 		state.packedFor = p;

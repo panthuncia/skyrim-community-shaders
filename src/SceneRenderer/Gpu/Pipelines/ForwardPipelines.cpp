@@ -205,8 +205,9 @@ namespace SceneRenderer
 		const std::string id = familyKey ? fmt::format("dclf.forward.{}", Extensions::DrawFamilyOf(family).keyName) :
 		                        fmt::format("dclf.forward.{:08X}.{:08X}.{:X}.{:08X}.{:08X}", a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.flags, a_key.runtimeVertex,
 									a_key.runtimePixel);
-		const auto build = [device = device, zLayout = zLayout->GetHandle(), forwardTargets, cull, frontCCW = *input->frontCCW](const ShaderPrograms::ForwardProgram& a_program) {
-			return BuildForward(device, zLayout, &a_program, forwardTargets, cull, frontCCW);
+		const auto build = [device = device, zLayout = zLayout->GetHandle(), forwardTargets, cull, frontCCW = *input->frontCCW,
+							   lines = (a_key.flags & ForwardPipelineKey::kForwardLines) != 0](const ShaderPrograms::ForwardProgram& a_program) {
+			return BuildForward(device, zLayout, &a_program, forwardTargets, cull, frontCCW, lines);
 		};
 		const RE::BSShader* shader = source;
 		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*shader), *program,
@@ -276,7 +277,7 @@ namespace SceneRenderer
 	}
 
 	org::services::PipelinePayload DrawPipelines::Impl::BuildForward(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const ShaderPrograms::ForwardProgram* a_program,
-		ForwardTargets a_targets, rhi::CullMode a_cull, bool a_frontCCW)
+		ForwardTargets a_targets, rhi::CullMode a_cull, bool a_frontCCW, bool a_lines)
 	{
 		auto stages = Parse<2>({ a_program->vertex, a_program->pixel });
 		CheckPulledBindings(stages[0], false);
@@ -285,6 +286,7 @@ namespace SceneRenderer
 		PipelineDesc desc(a_zLayout, a_program->vertex, a_program->pixel, a_targets.depth);
 		desc.raster.rs.cull = a_cull;
 		desc.raster.rs.frontCCW = a_frontCCW;
+		desc.Lines(a_lines);
 		// The engine's depth mode 3 for the face's LOD: test and write, LESS_EQUAL.
 		desc.depth.ds.depthEnable = true;
 		desc.depth.ds.depthWrite = true;

@@ -2,6 +2,7 @@
 
 #include "Features/DrawcallLimitFix/Features/Particles/Particles.h"
 #include "Features/DrawcallLimitFix/Features/Particles/MasterParticles.h"
+#include "Features/DrawcallLimitFix/Features/Particles/MeshParticles.h"
 #include "SceneRenderer/Settings/Switches.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
@@ -21,6 +22,7 @@ namespace DCLF::Features::Particles
 			RegisterRows(a_context);
 			RegisterStripRows(a_context);
 			MasterParticles::Install(a_context);
+			MeshParticles::Install(a_context);
 			RegisterReport(a_context);
 		}
 	}

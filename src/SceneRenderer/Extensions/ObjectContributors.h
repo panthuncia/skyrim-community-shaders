@@ -101,6 +101,11 @@ namespace SceneRenderer::Extensions
 		return a_technique < techniques.size() ? techniques[a_technique].extras : Api::ObjectExtras::None;
 	}
 
+	/** @brief Any thread, after InstallFeatures. The contribution of exactly the class a_rtti, or null. */
+	const Api::GeometryRootContribution* GeometryRootOf(const void* a_rtti);
+	/** @brief Any thread, after InstallFeatures. */
+	bool GeometryRootsRegistered();
+
 	/** @brief Number of geometry type slots a contribution may name. */
 	inline constexpr std::uint32_t kGeometryTypeSlots = 16;
 	using GeometryTypesPorted = std::array<bool, kGeometryTypeSlots>;

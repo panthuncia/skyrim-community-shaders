@@ -260,6 +260,8 @@ cbuffer DCLFFrameFog : register(b13)
 	float4 FogParam : packoffset(c0);
 	float4 FogNearColor : packoffset(c1);
 	float4 FogFarColor : packoffset(c2);
+	// The ProjectedUV projection (row vectors), the one a Lighting draw's projected textures use (Lighting.hlsl, DCLFTextureProjOf).
+	row_major float4x4 DCLFExtrasProjection : packoffset(c4);
 };
 #	else
 cbuffer PerTechnique : register(b0)
@@ -282,8 +284,8 @@ cbuffer PerGeometry : register(b2)
 #	if !defined(DCLF_BINDLESS)
 	row_major float3x4 World : packoffset(c0);
 	row_major float3x4 PreviousWorld : packoffset(c3);
-#	endif  // !DCLF_BINDLESS
 	float4 MatProj[3] : packoffset(c6);
+#	endif  // !DCLF_BINDLESS
 	float4 EyePosition : packoffset(c12);
 	float4 PosAdjust : packoffset(c13);
 	float4 TexcoordOffsetMembrane : packoffset(c14);
@@ -337,6 +339,18 @@ static float4 EyePosition = float4(mul(-float3(World[0].w, World[1].w, World[2].
 #	endif  // DCLF_BINDLESS || EFFECT_ORG_OBJECT_ROWS
 
 #	if defined(PROJECTED_UV)
+#		if defined(DCLF_BINDLESS)
+// Row a_row of the object's projection, from its model space. The engine takes these rows from past the end of a plain shape's data, so
+// they are whatever memory holds there. This uses the projection the engine gives a Lighting draw: aligned to the world, one texture
+// coordinate a unit, with row 2 the world's up.
+float3 EffectProjectionRow(uint a_row)
+{
+	const float3 axis = float3(DCLFExtrasProjection[0][a_row], DCLFExtrasProjection[1][a_row], DCLFExtrasProjection[2][a_row]);
+	return mul(axis, (float3x3)World);
+}
+#		else
+float3 EffectProjectionRow(uint a_row) { return MatProj[a_row].xyz; }
+#		endif
 float GetProjectedU(float3 worldPosition, float4 texCoordOffset)
 {
 	float projUvTmp = min(abs(worldPosition.x), abs(worldPosition.y)) *
@@ -591,7 +605,7 @@ VS_OUTPUT main(VS_INPUT input)
 
 #	if defined(PROJECTED_UV)
 #		if defined(NORMALS) && !defined(MEMBRANE)
-	texCoord.x = dot(MatProj[0].xyz, inputPosition.xyz);
+	texCoord.x = dot(EffectProjectionRow(0), inputPosition.xyz);
 #		else
 	texCoord.x = GetProjectedU(worldPosition.xyz, texCoordOffset);
 #		endif
@@ -607,7 +621,7 @@ VS_OUTPUT main(VS_INPUT input)
 #	endif
 #	if defined(PROJECTED_UV)
 #		if defined(NORMALS) && !defined(MEMBRANE)
-	texCoord.y = dot(MatProj[1].xyz, inputPosition.xyz);
+	texCoord.y = dot(EffectProjectionRow(1), inputPosition.xyz);
 #		else
 	texCoord.y = GetProjectedV(worldPosition.xyz);
 #		endif
@@ -694,13 +708,18 @@ VS_OUTPUT main(VS_INPUT input)
 #	endif
 
 #	if defined(LIGHTING)
+#		if defined(EFFECT_ORG_OBJECT_ROWS)
+	// A scene object's lights are given less the eye, as a skinned draw's: only the placement row knows its model space.
+	vsout.MSPosition = worldPosition.xyz;
+#		else
 	vsout.MSPosition = viewPosition;
+#		endif
 #	endif
 
 	vsout.FogAlpha.x = FogNearColor.w;
 
 #	if defined(PROJECTED_UV) && defined(NORMALS) && !defined(MEMBRANE)
-	vsout.TBN1.xyz = MatProj[2].xyz;
+	vsout.TBN1.xyz = EffectProjectionRow(2);
 #	endif
 
 	vsout.WorldPosition = worldPosition;
@@ -1016,8 +1035,8 @@ static const float4 PropertyColor = float4(DCLFShading[DCLFObjectIndex].EmitColo
 	DCLFShading[DCLFObjectIndex].MaterialData.z * DCLFAlphaFade(DCLFObjectIndex, (DCLFObjectWord & 0x40000000u) != 0));
 #		endif
 // The Lighting variant's DLightColor is the frame's (DCLFFrameLighting c18, or c20 for a kCloudLOD property, whose shading row's
-// MaterialData.w is 1); its point lights are Light Limit Fix's clusters (the PLight variables above are read only outside the world,
-// which a DCLF draw never is: a Lighting effect without Light Limit Fix stays the engine's).
+// MaterialData.w is 1); its point lights are Light Limit Fix's clusters, or without it the frame's table (DCLFPointLights.hlsli). The
+// PLight variables above are one pass's, so no DCLF draw reads them.
 #		if defined(DCLF_PULLED)
 static float4 DLightColor;  // the pulled main's
 #		else
@@ -1034,6 +1053,11 @@ static const bool DCLFSuppressExternalEmittance = (DCLFObjects[DCLFObjectIndex].
 
 #	if defined(LIGHT_LIMIT_FIX)
 #		include "LightLimitFix/LightLimitFix.hlsli"
+#	endif
+
+#	if defined(DCLF_BINDLESS_DRAW) && defined(LIGHTING) && !defined(LIGHT_LIMIT_FIX) && !defined(EFFECT_ORG)
+#		define DCLF_POINT_LIGHTS
+#		include "Common/DCLFPointLights.hlsli"
 #	endif
 
 #	define LinearSampler SampBaseSampler
@@ -1106,7 +1130,12 @@ float3 GetLightingColor(float3 msPosition, float3 worldPosition, float2 screenPo
 	float unusedSurfaceShadow;
 	float dirShadow = 1.0;
 
+#		if defined(EFFECT_ORG)
+	// The frame's shadow record is not bound here. A lit membrane takes the sun unshadowed, as the engine lights it.
+	const bool inWorld = false;
+#		else
 	const bool inWorld = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld);
+#		endif
 
 	if (inWorld && ShadowSampling::HasDirectionalShadows())
 		dirShadow = ShadowSampling::Get3DFilteredShadow(worldPosition.xyz, viewDirection, screenPosition, unusedSurfaceShadow);
@@ -1143,6 +1172,29 @@ float3 GetLightingColor(float3 msPosition, float3 worldPosition, float2 screenPo
 	if (!(Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld))
 #		endif
 	{
+#		if defined(DCLF_POINT_LIGHTS)
+		// Every light of the frame's table that reaches the pixel, as with Light Limit Fix. The engine picks each pass's nearest four.
+#			if defined(EFFECTS11)
+		const float tableScale = SharedData::enbSettings.Enable ? SharedData::enbSettings.ParticlePointLightingInfluence : 1.0;
+#			else
+		const float tableScale = 1.0;
+#			endif
+		const float3 absolutePosition = worldPosition + FrameBuffer::CameraPosAdjust.xyz;
+		const uint tableLights = min(DCLFPointLightCounts.x, kDCLFMaxPointLights);
+		[loop] for (uint lightIndex = 0; lightIndex < tableLights; lightIndex++)
+		{
+			const DCLFPointLight light = DCLFPointLightTable[lightIndex];
+			const float3 offset = light.PositionRadius.xyz - absolutePosition;
+			float fade = 1.0 - saturate(dot(offset, offset) / max(light.PositionRadius.w * light.PositionRadius.w, 1e-6));
+			[branch] if (fade > 0.0)
+			{
+#			if defined(ENABLE_LL)
+				fade = pow(fade, TransferFunctions::GAME_GAMMA);
+#			endif
+				color += Color::PointLight(light.Color) * fade * Color::EffectLightingScale * tableScale;
+			}
+		}
+#		else
 		float4 lightDistanceSquared = (PLightPositionX[0] - msPosition.xxxx) * (PLightPositionX[0] - msPosition.xxxx) + (PLightPositionY[0] - msPosition.yyyy) * (PLightPositionY[0] - msPosition.yyyy) + (PLightPositionZ[0] - msPosition.zzzz) * (PLightPositionZ[0] - msPosition.zzzz);
 		float4 lightFadeMul = 1.0.xxxx - saturate(PLightingRadiusInverseSquared * lightDistanceSquared);
 #		if defined(ENABLE_LL)
@@ -1156,6 +1208,7 @@ float3 GetLightingColor(float3 msPosition, float3 worldPosition, float2 screenPo
 		color.x += dot(Color::PointLight(PLightColorR.xxx).x * lightFadeMul * Color::EffectLightingScale, 1.0.xxxx) * pointScale;
 		color.y += dot(Color::PointLight(PLightColorG.xxx).x * lightFadeMul * Color::EffectLightingScale, 1.0.xxxx) * pointScale;
 		color.z += dot(Color::PointLight(PLightColorB.xxx).x * lightFadeMul * Color::EffectLightingScale, 1.0.xxxx) * pointScale;
+#		endif  // DCLF_POINT_LIGHTS
 	}
 
 	return color;

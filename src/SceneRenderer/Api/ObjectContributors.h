@@ -224,6 +224,20 @@ namespace SceneRenderer::Api
 	};
 
 	/**
+	 * @brief A geometry class that draws a parentless node of its own, such as a mesh particle system's node of meshes.
+	 * The node joins and leaves the world with the geometry, is hidden while the geometry is, and what is under it is drawn as any object is.
+	 * The geometry itself has nothing to draw. The feature reports the node's moves.
+	 *
+	 * - rtti: the class. One contribution per class.
+	 * - rootOf: the node, or null. In the hooks that hold the geometry. The geometry keeps the node alive, and the same one, while it is in the world.
+	 */
+	struct GeometryRootContribution
+	{
+		const void* (*rtti)() = nullptr;
+		RE::NiNode* (*rootOf)(const RE::BSGeometry& a_geometry) = nullptr;
+	};
+
+	/**
 	 * @brief What a family claim is asked about one engine geometry that no Lighting or Effect entry draws. Read from the mirror or,
 	 * in the coverage check's walk, from the live scene graph on the render thread.
 	 *
@@ -350,13 +364,17 @@ namespace SceneRenderer::Api
 		std::uint32_t passEnumBase = 0;       // Engine pass enum minus the pass descriptor. Gives the order key.
 		std::uint32_t deferredPixelBit = 0;   // G-buffer bit in the pixel descriptor, dropped for a forward decal
 		std::uint32_t projectedPassBit = 0;   // ProjectedUV bit in the pass descriptor, or 0
+		// The pixel slot a ProjectedUV pass reads the projected noise at, when that is the only projected texture it reads.
+		std::uint32_t projectedNoiseSlot = ~0u;
 		std::uint32_t frameVSVariable = ~0u;  // VS variable a record takes from the frame
+		// Offset of the material's alpha, a float that blends the object below 1, or ~0. A writer that takes it across 1 reports the
+		// material as written.
+		std::uint32_t materialAlpha = ~0u;
 		bool techniqueRows = true;            // false: keys read technique row 0
 		bool rawPermutation = false;          // permutation is the raw VS and PS bits with no feature bits
 		bool signatureComponents = true;      // false: no signature-sourced components
 		bool emissiveAlwaysListed = false;    // emissive colour is listed whatever the property flags
 		bool particleGeometry = false;        // particle geometry leaves with this property belong to this port
-		bool rangedGeometry = false;          // leaves of a ranged geometry type with this property belong to this port, drawn over their ranges
 		// The port's "material" is the property itself: Core snapshots, keys and holds the property (materialVtable is the
 		// property's vtable), takes no material database lock and lets go of it through the engine lane (EngineReleases).
 		bool propertySnapshot = false;

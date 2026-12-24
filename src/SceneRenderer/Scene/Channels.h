@@ -83,6 +83,8 @@ namespace SceneRenderer::Scene
 		std::array<const RE::NiNode*, static_cast<std::size_t>(Api::ObjectClass::Count)> classRoots{};
 		// Unheld roots such as the particle manager's masters, held by key alone. The capture pins each only until the coordinator applied it.
 		ankerl::unordered_dense::set<const RE::NiAVObject*> unheld;
+		// Of the unheld, the nodes geometries draw, held as long as the capture: their own events bring them to the mirror and take them out.
+		std::vector<RE::NiPointer<RE::NiNode>> geometryRoots;  // holder: DCLF.FrameView.CategoryCaptures
 	};
 
 	/** @brief Applied only where the slot still holds its key. */

@@ -148,7 +148,9 @@ namespace SceneRenderer
 
 		/** @brief Render thread. The unheld roots' owner, whose child edits count UnheldEdits instead of CategoryEdits. */
 		static void WatchUnheldOwner(const RE::NiAVObject* a_owner);
-		/** @brief Any thread. The unheld roots owner's child edits since the start. */
+		/** @brief Any thread. A parentless root came or went apart from the owner's child edits (GeometryRoots). After its event's push. */
+		static void CountUnheldEdit();
+		/** @brief Any thread. The unheld roots owner's child edits and the edits CountUnheldEdit counted, since the start. */
 		static std::uint64_t UnheldEdits();
 
 		/** @brief Any thread. Held detaches PushCaptured pushed ahead of a capture of their root since the last call. */
