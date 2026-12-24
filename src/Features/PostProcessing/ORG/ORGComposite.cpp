@@ -65,11 +65,11 @@ namespace ORGPostChain
 			}
 		}
 
-		// As ColorGrading::SetupResources: the grading's output, which the graded Composite writes.
+		// The grading's output, which the graded Composite writes.
 		constexpr DXGI_FORMAT kGradedFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 
 		/**
-		* @brief Composite::Draw on the graph. A contributor whose published outputs are missing is left out. With none the image passes
+		* @brief A contributor whose published outputs are missing is left out. With none the image passes
 		* through, unless linear lighting stores the scene pre-exposed: then the draw still divides the pre-exposure out.
 		* Physical Lens's permutation is built whenever it published, and its parts are switched per frame by the constants.
 		*/
@@ -90,7 +90,7 @@ namespace ORGPostChain
 					physicalLens = lens->orgComposite.cameraMap;
 				}
 				auto data = composite.Constants(size, hasBloom, hasFlare, physicalFlare, physicalLens);
-				// The size of the image Lens Flare published, not of its D3D11 texture.
+				// The size of the image Lens Flare published.
 				if (hasFlare) {
 					data.FlareSize[0] = flareSize.x;
 					data.FlareSize[1] = flareSize.y;
@@ -116,7 +116,7 @@ namespace ORGPostChain
 		{
 			bool bloom = false, flare = false, glare = false, exposure = false, localExposure = false, physical = false, preExposed = false;
 
-			/** @brief Nothing to add or resolve, so nothing is drawn, as Composite::Draw. The chain counts on this draw to resolve exposure. */
+			/** @brief Nothing to add or resolve, so nothing is drawn. The chain counts on this draw to resolve exposure. */
 			bool Drawn() const { return bloom || flare || glare || exposure || localExposure || physical || preExposed; }
 
 			static Contributors Of(const ProgramSource& a_chain)
@@ -135,7 +135,7 @@ namespace ORGPostChain
 			}
 		};
 
-		/** @brief As Composite::SetupResources: the resolved exposure can exceed FP16 before the tone mapper. */
+		/** @brief The resolved exposure can exceed FP16 before the tone mapper. */
 		DXGI_FORMAT CompositeFormat(const Contributors& a_contributors)
 		{
 			return a_contributors.preExposed ? DXGI_FORMAT_R32G32B32A32_FLOAT : DXGI_FORMAT_R16G16B16A16_FLOAT;
@@ -283,4 +283,3 @@ namespace ORGPostChain
 
 	std::unique_ptr<Effect> MakeComposite() { return std::make_unique<CompositeEffect>(); }
 }
-

@@ -23,7 +23,7 @@ namespace ORGPostChain
 	namespace
 	{
 		constexpr const char* kShader = "PostProcessing/DoF/dof.cs.hlsl";
-		// As DoF::SetupResources: CoC in R16F, tiles in RGBA16F, focus distance in R32F.
+		// CoC in R16F, tiles in RGBA16F, focus distance in R32F.
 		// The setup colour and the near layer carry near coverage in alpha, so they are RGBA16F too.
 		// A scene format such as R11G11B10F drops alpha and reads 1, and the near layer then covers every pixel.
 		constexpr DXGI_FORMAT kLayerFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
@@ -82,8 +82,9 @@ namespace ORGPostChain
 		class DoFRun final : public Run
 		{
 		public:
-			DoFRun(DoFEffect& a_effect, DoFShape a_shape, LatchRegion<DoFLatch> a_constants, LatchRegion<SampleTable> a_samples) :
-				effect(a_effect), shape(a_shape), constants(a_constants), samples(a_samples) {}
+			DoFRun(DoFEffect& a_effect, DoFShape a_shape, LatchRegion<DoFLatch> a_constants, LatchRegion<SampleTable> a_samples,
+				std::shared_ptr<GraphResources::Texture2D> a_boundShape) :
+				effect(a_effect), shape(a_shape), constants(a_constants), samples(a_samples), boundShape(std::move(a_boundShape)) {}
 
 			void Commit(const CommitContext& a_commit, PostProcessFeature& a_feature) override;
 
@@ -92,14 +93,15 @@ namespace ORGPostChain
 			DoFShape shape;
 			LatchRegion<DoFLatch> constants;
 			LatchRegion<SampleTable> samples;
+			std::shared_ptr<GraphResources::Texture2D> boundShape;  // the custom aperture, held while the build runs
 		};
 
 		/**
-		* @brief DoF::Draw on the graph, 11 to 18 dispatches. Only what changes the pass list is in the key: the gather settings and the
+		* @brief 11 to 18 dispatches. Only what changes the pass list is in the key: the gather settings and the
 		* bokeh mode from the revision (CS::Setting variables), and what is no variable yet (a Cinematic Camera lens, post smoothing,
-		* the custom aperture's import) observed by Update. The rest, including the sample table, is latched, so a blade or shape
-		* change needs no build. The focus history stays on the GPU in a 1x1 texture owned here. The custom aperture textures stay
-		* BokehResources' D3D11 textures, imported by name.
+		* the custom aperture's texture) observed by Update. The rest, including the sample table, is latched, so a blade or shape
+		* change needs no build. The focus history stays on the GPU in a 1x1 texture owned here. The custom aperture textures are
+		* BokehResources' graph textures.
 		* The ring count is a define (GATHER_RING_COUNT). Its programs are listed in Programs and built on the programs lane.
 		*/
 		class DoFEffect final : public Effect
@@ -127,28 +129,23 @@ namespace ORGPostChain
 				depth = SceneDepth();
 				if (!depth)
 					return "the main depth cannot be imported";
-				// As DoF::Draw, sized for the image the chain draws: the display's adopted size. kMAIN_COPY, which DoF::Draw sizes by, is
-				// a world target, at the render size in native mode.
+				// Sized for the image the chain draws: the display's adopted size.
 				const auto display = RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::DisplaySize());
 				if (!display.width || !display.height)
 					return "the display size is not known yet";
 				// Target Focus without a target still gives whole constants: a 1 mm lens and no near blur, so the image barely changes.
 				frame = dof.PrepareFrame(static_cast<float>(display.width), static_cast<float>(display.height));
 
-				FrameAnchors::Texture custom;
+				std::shared_ptr<GraphResources::Texture2D> custom;
 				if (frame.constants.BokehMode == 1) {
-					const auto& texture = dof.owner->bokehResources.texBokehShapes[frame.customShapeIndex];
-					custom = texture ? FrameAnchors::ImportTexture(std::format("cs.d3d11.PostProcessing::BokehShape{}", frame.customShapeIndex),
-										   { .texture = texture->resource.get(), .srv = texture->srv.get(), .immutable = true }) :
-					                   nullptr;
-					if (!custom)
-						return "its custom aperture cannot be imported";
+					// PrepareFrame names only a loaded shape.
+					custom = dof.owner->bokehResources.GetShape(frame.customShapeIndex);
 					shape = custom;
 				}
 
 				// The settings come from the revision (Key). These are not frame variables. The depth's slot is stable, so it is not one.
 				for (const std::uint64_t word : { std::uint64_t(frame.cameraLens), std::uint64_t(frame.postSmoothing),
-						 std::uint64_t(reinterpret_cast<std::uintptr_t>(custom.Key())) })
+						 std::uint64_t(reinterpret_cast<std::uintptr_t>(custom.get())) })
 					a_key.push_back(word);
 				return nullptr;
 			}
@@ -170,7 +167,7 @@ namespace ORGPostChain
 				}
 				const DoFShape built = Built(a_inputs);
 				if (!sampler) {
-					// DoF::linearSampler: linear, mirrored, every mip.
+					// Linear, mirrored, every mip.
 					sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearMirror);
 					if (!sampler) {
 						a_builder.Fail("its sampler could not be made");
@@ -193,7 +190,7 @@ namespace ORGPostChain
 				a_builder.Publish(Published::kDoFFocus, Image{ focus->Graph(), kFocusFormat });
 
 				const auto& size = a_builder.GetShape();
-				const DXGI_FORMAT colorFormat = size.mainCopyFormat;  // kMAIN_COPY's, as DoF::SetupResources
+				const DXGI_FORMAT colorFormat = size.mainCopyFormat;  // kMAIN_COPY's
 				const std::uint32_t width = size.width, height = size.height;
 				const std::uint32_t halfWidth = Half(width), halfHeight = Half(height);
 				const std::uint32_t tileWidth = (std::max)(1u, (halfWidth + 7) / 8), tileHeight = (std::max)(1u, (halfHeight + 7) / 8);
@@ -241,7 +238,10 @@ namespace ORGPostChain
 					bindings.push_back(Bind::Latch(samples));
 					a_builder.Dispatch({ .name = a_name, .program = std::move(a_program), .bindings = std::move(bindings), .groups = { a_groupsX, a_groupsY, 1 } });
 				};
-				const Bind shapeBind = built.customShape ? Bind::Srv(shape) : Bind::Unused();
+				const auto boundShape = built.customShape ? shape : nullptr;
+				if (boundShape)
+					a_builder.Register(*boundShape);
+				const Bind shapeBind = boundShape ? Bind::Srv(*boundShape) : Bind::Unused();
 				const auto gatherInputs = [&](Slots& a_slots) {
 					if (!built.adaptiveGather)
 						return;
@@ -310,7 +310,7 @@ namespace ORGPostChain
 						Groups(width), Groups(height));
 				}
 				a_builder.SetCurrent(output);
-				return std::make_shared<DoFRun>(*this, built, constants, samples);
+				return std::make_shared<DoFRun>(*this, built, constants, samples, boundShape);
 			}
 
 		private:
@@ -369,7 +369,7 @@ namespace ORGPostChain
 			}
 
 			FrameAnchors::Texture depth;
-			FrameAnchors::Texture shape;  // the last custom aperture imported. Kept while none is used, since a build may be for older words
+			std::shared_ptr<GraphResources::Texture2D> shape;  // the last custom aperture. Kept while none is used, since a build may be for older words
 			// Focus distance in km, updated in place each frame. It is no declared texture: Physical Lens reads it as a plain
 			// resource (its focus readback), and it never changes size.
 			std::unique_ptr<GraphResources::Texture2D> focus;
@@ -387,7 +387,7 @@ namespace ORGPostChain
 				frame.constants.BokehMode = 0;
 				frame.constants.HighlightShape = 0;
 			}
-			// As DoF::Draw: the focus snaps when DoF did not run the previous frame or the history resets.
+			// The focus snaps when DoF did not run the previous frame or the history resets.
 			const bool resetFocus = !effect.focusHistory.Valid();
 			effect.focusHistory.Written();
 			a_commit.Write(constants, DoFLatch{ .cb = frame.constants, .resetFocus = resetFocus ? 1u : 0u });
@@ -397,4 +397,3 @@ namespace ORGPostChain
 
 	std::unique_ptr<Effect> MakeDoF() { return std::make_unique<DoFEffect>(); }
 }
-
