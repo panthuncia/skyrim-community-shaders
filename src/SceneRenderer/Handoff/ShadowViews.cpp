@@ -3,8 +3,9 @@
 #include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
-#include "SceneRenderer/Shading/FrameGlobals.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
+#include "SceneRenderer/Shading/FrameGlobals.h"
+#include "SceneRenderer/Shading/LightingDescriptors.h"
 
 #include <algorithm>
 #include <bit>
@@ -31,7 +32,7 @@ namespace SceneRenderer
 
 	const char* ShadowRejectName(ShadowReject a_reason)
 	{
-		constexpr const char* kNames[] = { "eligible", "not-lighting", "decl-0", "faded", "refraction", "alpha-blended", "decal-no-zwrite", "no-cast-shadows", "volumetric-only", "decal-point-light", "layer", "lod" };
+		constexpr const char* kNames[] = { "eligible", "not-lighting", "decl-0", "faded", "refraction", "alpha-blended", "decal-no-zwrite", "no-cast-shadows", "volumetric-only", "decal-point-light", "layer", "lod", "lines" };
 		static_assert(std::size(kNames) == static_cast<std::size_t>(ShadowReject::Count));
 		const auto index = static_cast<std::size_t>(a_reason);
 		return index < std::size(kNames) ? kNames[index] : "?";
@@ -69,6 +70,9 @@ namespace SceneRenderer
 	{
 		if (IsLodObject(a_flags, a_type) || IsLodLand(a_flags, a_type))
 			return ShadowReject::Lod;
+		// The shadow pipelines draw triangles.
+		if (LineGeometryType(a_type))
+			return ShadowReject::Lines;
 		const bool decal = (a_flags & (Bit(26) | Bit(27))) != 0;
 		const bool decalLike = decal && (a_flags & Bit(18));
 		if (decal && !(decalLike && (a_flags & Bit(32)) && a_blended))
@@ -96,6 +100,8 @@ namespace SceneRenderer
 		const std::uint64_t flags = lighting->flags;
 		if (IsLodObject(flags, a_leaf.Type()) || IsLodLand(flags, a_leaf.Type()))
 			return true;  // Lod
+		if (LineGeometryType(a_leaf.Type()))
+			return true;  // Lines
 		const bool blended = a_leaf.AlphaBlending();
 		const bool decal = (flags & (Bit(26) | Bit(27))) != 0;
 		const bool decalLike = decal && (flags & Bit(18));
@@ -115,7 +121,9 @@ namespace SceneRenderer
 		const auto* lighting = SceneCapture::LeafView::Lighting(a_leaf.property);
 		if (!lighting || !a_leaf.geometry)
 			return 0;
-		return ShadowUtilityTechnique(lighting->flags, a_leaf.AlphaTesting());
+		// kSkinned without a skin instance: a rigid shape, as in the main view (DeriveLightingDescriptors).
+		constexpr std::uint64_t kSkinnedFlag = 0x2;
+		return ShadowUtilityTechnique(a_leaf.Skinned() ? lighting->flags : lighting->flags & ~kSkinnedFlag, a_leaf.AlphaTesting());
 	}
 
 	std::uint32_t ShadowUtilityTechnique(std::uint64_t a_flags, bool a_alphaTesting)

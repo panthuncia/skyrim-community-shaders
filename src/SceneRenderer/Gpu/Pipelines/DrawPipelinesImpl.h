@@ -1445,7 +1445,7 @@ namespace SceneRenderer
 		/** @brief Initialize's command signatures. False when a required one could not be made. */
 		bool CreateDrawSignatures();
 
-		/** @brief A triangle-list pipeline description with no vertex input. Create throws on failure. */
+		/** @brief A pipeline description with no vertex input, for a triangle list unless Lines says otherwise. Create throws on failure. */
 		// The build thread's code request, while it repeats a build for one: Create adds each colour pipeline's code.
 		static inline thread_local std::vector<PipelineCodeRequest::Code>* t_codes = nullptr;
 		struct PipelineDesc
@@ -1474,7 +1474,10 @@ namespace SceneRenderer
 			rhi::SubobjDSV depthFormat;
 			rhi::SubobjInputLayout input{};  // always empty, the vertex stages pull their attributes
 			rhi::SubobjFlags flags{};
+			rhi::PrimitiveTopology topology = rhi::PrimitiveTopology::TriangleList;
 
+			/** @brief Whether the draws' indices are a line list. Binding the pipeline sets the list's topology. */
+			void Lines(bool a_lines) { topology = a_lines ? rhi::PrimitiveTopology::LineList : rhi::PrimitiveTopology::TriangleList; }
 			/** @brief Adds a colour target, blended per its index's blend attachment. */
 			void Colour(DXGI_FORMAT a_format)
 			{
@@ -1495,7 +1498,7 @@ namespace SceneRenderer
 				state.blend = blend.bs;
 				state.targets = targets.rt;
 				state.depthFormat = depthFormat.dsv;
-				state.topology = rhi::PrimitiveTopology::TriangleList;
+				state.topology = topology;
 				state.flags = flags.flags;
 				state.hasPixel = hasPixel;
 				if (hasPixel) {
@@ -1508,10 +1511,19 @@ namespace SceneRenderer
 			}
 			void Create(rhi::Device a_device, rhi::PipelinePtr& a_out, std::string_view a_what) const
 			{
-				const rhi::SubobjPrimitiveTopology topology{ rhi::PrimitiveTopology::TriangleList };
+				const rhi::SubobjPrimitiveTopology list{ topology };
 				const rhi::PipelineStreamItem items[] = {
-					rhi::Make(layout), rhi::Make(vertex), rhi::Make(raster), rhi::Make(depth), rhi::Make(blend), rhi::Make(targets), rhi::Make(depthFormat),
-					rhi::Make(topology), rhi::Make(input), rhi::Make(flags), rhi::Make(pixel),
+					rhi::Make(layout),
+					rhi::Make(vertex),
+					rhi::Make(raster),
+					rhi::Make(depth),
+					rhi::Make(blend),
+					rhi::Make(targets),
+					rhi::Make(depthFormat),
+					rhi::Make(list),
+					rhi::Make(input),
+					rhi::Make(flags),
+					rhi::Make(pixel),
 				};
 				// DXVK_PIPELINE_STATS logs statistics under this name.
 				const std::string label = fmt::format("DCLF {}", a_what);
@@ -1587,7 +1599,7 @@ namespace SceneRenderer
 
 		/** @brief A forward pipeline. A second target for first-person motion vectors is written unblended, since those members are opaque. */
 		static org::services::PipelinePayload BuildForward(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const ShaderPrograms::ForwardProgram* a_program,
-			ForwardTargets a_targets, rhi::CullMode a_cull, bool a_frontCCW);
+			ForwardTargets a_targets, rhi::CullMode a_cull, bool a_frontCCW, bool a_lines);
 
 		/**
 		 * @brief A forward or decal key's pipelines. An attachment the pixel stage does not output keeps its contents, as DXVK builds the

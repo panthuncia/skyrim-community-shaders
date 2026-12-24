@@ -1045,6 +1045,8 @@ namespace SceneRenderer::Scene
 			rasterFlags |= ((decalBiasMode[descriptors.forwardDecalGroup & 3] & 15u) << kRasterDepthBiasShift) | kRasterDecalNudge;
 		if (descriptors.refraction)
 			rasterFlags |= PackRefractionRasterFlags(descriptors.refractionFalloff, descriptors.refractionClamp);
+		else
+			rasterFlags |= (descriptors.wireframe ? kRasterWireframe : 0u) | (LineGeometryType(r.leaf.Type()) ? kRasterLines : 0u);
 		// A refraction key never draws its Lighting pipeline.
 		if (!descriptors.port && !descriptors.refraction)
 			rasterFlags |= Extensions::LightingKeyBitsOf(view) << kRasterLightingSpareShift;

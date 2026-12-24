@@ -12,8 +12,9 @@
 #include "SceneRenderer/Shading/EngineShaders.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
 
-#include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Observe/ReportSchedule.h"
+#include "SceneRenderer/Runtime/SceneScheduler.h"
+#include "SceneRenderer/Shading/LightingDescriptors.h"
 
 #include <cmath>
 #include <optional>
@@ -491,7 +492,7 @@ namespace SceneRenderer::Scene
 			rows[kExtraRowLandBlend * 4 + 1] = property->landBlend[1];
 		}
 		if (object.flags & kObjectProjectedUV) {
-			const bool multiIndex = leaf.Type() == static_cast<std::uint8_t>(RE::BSGeometry::Type::kMultiIndexTriShape);
+			const bool multiIndex = MultiIndexGeometryType(leaf.Type());
 			const auto& m = leaf.geometry->multiParams;
 			const std::uint32_t technique = (tables.pipelines[object.pipelineIndex].passDescriptor >> 24) & 0x3f;
 			if (!(object.flags & kObjectLandBlend))

@@ -350,13 +350,14 @@ namespace SceneRenderer::Api
 		std::uint32_t passEnumBase = 0;       // Engine pass enum minus the pass descriptor. Gives the order key.
 		std::uint32_t deferredPixelBit = 0;   // G-buffer bit in the pixel descriptor, dropped for a forward decal
 		std::uint32_t projectedPassBit = 0;   // ProjectedUV bit in the pass descriptor, or 0
+		// The pixel slot a ProjectedUV pass reads the projected noise at, when that is the only projected texture it reads.
+		std::uint32_t projectedNoiseSlot = ~0u;
 		std::uint32_t frameVSVariable = ~0u;  // VS variable a record takes from the frame
 		bool techniqueRows = true;            // false: keys read technique row 0
 		bool rawPermutation = false;          // permutation is the raw VS and PS bits with no feature bits
 		bool signatureComponents = true;      // false: no signature-sourced components
 		bool emissiveAlwaysListed = false;    // emissive colour is listed whatever the property flags
 		bool particleGeometry = false;        // particle geometry leaves with this property belong to this port
-		bool rangedGeometry = false;          // leaves of a ranged geometry type with this property belong to this port, drawn over their ranges
 		// The port's "material" is the property itself: Core snapshots, keys and holds the property (materialVtable is the
 		// property's vtable), takes no material database lock and lets go of it through the engine lane (EngineReleases).
 		bool propertySnapshot = false;

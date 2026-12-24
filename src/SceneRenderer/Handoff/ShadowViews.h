@@ -47,6 +47,7 @@ namespace SceneRenderer
 		Layer,
 		// Object and terrain LOD. No shadow cull reaches the LOD root, and no shadow mode registers either.
 		Lod,
+		Lines,  // a line list. The shadow pipelines draw triangles
 		Count
 	};
 	const char* ShadowRejectName(ShadowReject a_reason);

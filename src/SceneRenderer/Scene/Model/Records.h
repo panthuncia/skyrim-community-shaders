@@ -303,6 +303,11 @@ namespace SceneRenderer
 		kRasterRefraction = 1u << 29,
 		kRasterRefractionFalloff = 1u << 30,
 		kRasterRefractionClamp = 1u << 31,
+		// The same bit on a key without kRasterRefraction: the triangles' edges alone. Not an engine state index, so RasterStateBits
+		// leaves it out.
+		kRasterWireframe = kRasterRefractionFalloff,
+		// Likewise: the index list holds lines, not triangles.
+		kRasterLines = kRasterRefractionClamp,
 	};
 	inline constexpr std::uint32_t kRasterLightingSpareMask = 7u << kRasterLightingSpareShift;
 
@@ -311,7 +316,13 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t RasterBlendMode(std::uint32_t a_flags) { return (a_flags >> kRasterBlendModeShift) & 7u; }
 	inline constexpr std::uint32_t RasterWriteMode(std::uint32_t a_flags) { return (a_flags >> kRasterWriteModeShift) & 15u; }
 	inline constexpr std::uint32_t RasterTerrainGroup(std::uint32_t a_flags) { return (a_flags >> kRasterTerrainGroupShift) & 3u; }
-	inline constexpr std::uint32_t RasterStateBits(std::uint32_t a_flags) { return a_flags & ~(kRasterTwoSided | kRasterLightingSpareMask | kRasterEffect | kRasterWater | kRasterParticleShader | kRasterSourceAlphaBlend | kRasterDecalNudge); }
+	inline constexpr bool RasterWireframe(std::uint32_t a_flags) { return (a_flags & (kRasterRefraction | kRasterWireframe)) == kRasterWireframe; }
+	inline constexpr bool RasterLines(std::uint32_t a_flags) { return (a_flags & (kRasterRefraction | kRasterLines)) == kRasterLines; }
+	inline constexpr std::uint32_t RasterStateBits(std::uint32_t a_flags)
+	{
+		return a_flags & ~(kRasterTwoSided | kRasterLightingSpareMask | kRasterEffect | kRasterWater | kRasterParticleShader | kRasterSourceAlphaBlend | kRasterDecalNudge |
+							 ((a_flags & kRasterRefraction) ? 0u : kRasterWireframe | kRasterLines));
+	}
 	inline constexpr std::uint32_t RasterLightingSpare(std::uint32_t a_flags) { return (a_flags & kRasterLightingSpareMask) >> kRasterLightingSpareShift; }
 
 	inline constexpr std::uint32_t PackDecalRasterFlags(std::uint32_t a_group, std::uint32_t a_depthBiasMode, std::uint32_t a_blendMode,

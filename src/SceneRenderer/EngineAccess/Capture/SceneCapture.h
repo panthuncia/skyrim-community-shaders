@@ -150,7 +150,9 @@ namespace SceneRenderer::SceneCapture
 		std::uint64_t vertexDesc = 0;
 		// The geometry's own VertexDesc (+0x148). A skinned shape's renderer data is another TriShape or none.
 		std::uint64_t shapeVertexDesc = 0;
-		std::uint32_t vertexCount = 0, triangleCount = 0;
+		std::uint32_t vertexCount = 0, triangleCount = 0;  // for a line list, its lines
+		// Where the first two levels of a shape with its own levels end, in triangles, for each index list (LevelGeometryType).
+		std::array<std::array<std::uint32_t, 2>, 2> levelEnds{};
 		const void* skin = nullptr;
 		const void* skinRtti = nullptr;
 		const void* skinPartition = nullptr;

@@ -14,15 +14,16 @@
 #include "SceneRenderer/Gpu/MeshDetail.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
 
+#include "Globals.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "Snapshot/CopyGroup.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/NodeCaptures.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
-#include "SceneRenderer/Settings/Toggles.h"
-#include "SceneRenderer/Shading/MaterialPort.h"
 #include "SceneRenderer/Scene/Model/Records.h"
-#include "Globals.h"
+#include "SceneRenderer/Settings/Toggles.h"
+#include "SceneRenderer/Shading/LightingDescriptors.h"
+#include "SceneRenderer/Shading/MaterialPort.h"
+#include "Snapshot/CopyGroup.h"
 #include "Utils/D3D.h"
 
 #include <atomic>
@@ -98,10 +99,31 @@ namespace SceneRenderer::SceneCapture
 			a_out.fadeDoor = At<std::uint8_t>(&a_node, 0x154);
 		}
 
+		/** @brief Whether a type keeps BSTriShape's vertex and primitive counts. A line list has its own in the same place. */
 		bool TriShapeType(std::uint8_t a_type)
 		{
 			using Type = RE::BSGeometry::Type;
-			return a_type >= static_cast<std::uint8_t>(Type::kTriShape) && a_type <= static_cast<std::uint8_t>(Type::kParticleShaderDynamicTriShape);
+			return (a_type >= static_cast<std::uint8_t>(Type::kTriShape) && a_type <= static_cast<std::uint8_t>(Type::kParticleShaderDynamicTriShape)) ||
+			       LineGeometryType(a_type);
+		}
+
+		// The triangle counts of a shape's levels: level l of BSMeshLODTriShape, and level l of index list i of BSLODMultiIndexTriShape
+		// (its lists' counts alternate). The base classes have one size on SE and AE.
+		constexpr std::size_t kMeshLodCounts = 0x160, kMultiIndexLodCounts = 0x1D8;
+		constexpr std::uint32_t kShapeLevels = 3;
+
+		/** @brief The levels of an index list as the engine draws them: each level is the ones before it and its own triangles. Returns all. */
+		std::uint32_t CaptureLevels(const RE::BSGeometry& a_geometry, std::uint8_t a_type, std::uint32_t a_list, std::array<std::uint32_t, 2>& a_ends)
+		{
+			const bool lists = MultiIndexGeometryType(a_type);
+			const auto count = [&](std::uint32_t a_level) {
+				return lists ? At<std::uint32_t>(&a_geometry, kMultiIndexLodCounts + (a_level * 2 + a_list) * sizeof(std::uint32_t)) :
+				               At<std::uint32_t>(&a_geometry, kMeshLodCounts + a_level * sizeof(std::uint32_t));
+			};
+			static_assert(kShapeLevels == 3);
+			a_ends[0] = count(0);
+			a_ends[1] = a_ends[0] + count(1);
+			return a_ends[1] + count(2);
 		}
 
 		void Visit(const RE::NiAVObject& a_root, Records& a_out)
@@ -152,7 +174,7 @@ namespace SceneRenderer::SceneCapture
 		d |= (type != a_o.type || ownBuffers != a_o.ownBuffers) ? kType : 0u;
 		d |= (rendererData != a_o.rendererData || vertexBuffer != a_o.vertexBuffer || indexBuffer != a_o.indexBuffer || vertexDesc != a_o.vertexDesc ||
 				 shapeVertexDesc != a_o.shapeVertexDesc ||
-				 vertexCount != a_o.vertexCount || triangleCount != a_o.triangleCount || particles != a_o.particles ||
+				 vertexCount != a_o.vertexCount || triangleCount != a_o.triangleCount || levelEnds != a_o.levelEnds || particles != a_o.particles ||
 				 (copyTaken && a_o.copyTaken && !Api::SameCopies(copy, a_o.copy))) ?
 		         kRenderer :
 		         0u;
@@ -275,6 +297,7 @@ namespace SceneRenderer::SceneCapture
 			shapeVertexDesc = a_o.shapeVertexDesc;
 			vertexCount = a_o.vertexCount;
 			triangleCount = a_o.triangleCount;
+			levelEnds = a_o.levelEnds;
 			particles = a_o.particles;
 			copy = a_o.copy;
 			detail = a_o.detail;
@@ -507,7 +530,7 @@ namespace SceneRenderer::SceneCapture
 		if (TriShapeType(r.type)) {
 			const auto& shape = static_cast<const RE::BSTriShape&>(a_geometry).GetTrishapeRuntimeData();
 			r.vertexCount = shape.vertexCount;
-			r.triangleCount = shape.triangleCount;
+			r.triangleCount = LevelGeometryType(r.type) ? CaptureLevels(a_geometry, r.type, 0, r.levelEnds[0]) : shape.triangleCount;
 		}
 		// A particle geometry builds its vertices from the particle data at each draw (FUN_1414f2ad0). Its particles are ParticleSnapshots'.
 		if (r.type == static_cast<std::uint8_t>(RE::BSGeometry::Type::kParticles) || r.type == static_cast<std::uint8_t>(RE::BSGeometry::Type::kStripParticles)) {
@@ -561,12 +584,12 @@ namespace SceneRenderer::SceneCapture
 		}
 		r.property = data.shaderProperty.get();
 		r.alpha = data.alphaProperty.get();
-		if (r.type == static_cast<std::uint8_t>(RE::BSGeometry::Type::kMultiIndexTriShape)) {
+		if (MultiIndexGeometryType(r.type)) {
 			const auto& multi = static_cast<const RE::BSMultiIndexTriShape&>(a_geometry).GetMultiIndexTrishapeRuntimeData();
 			r.altIndexList = multi.altIndexBuffer;
 			r.altIndexBuffer = multi.altIndexBuffer ? *reinterpret_cast<ID3D11Buffer* const*>(multi.altIndexBuffer) : nullptr;
 			r.altIndexHeld.copy_from(r.altIndexBuffer);
-			r.altPrimCount = multi.altPrimCount;
+			r.altPrimCount = LevelGeometryType(r.type) ? CaptureLevels(a_geometry, r.type, 1, r.levelEnds[1]) : multi.altPrimCount;
 			const auto& material = static_cast<const RE::BSMultiIndexTriShape&>(a_geometry).GetMultiIndexTrishapeMaterialData();
 			r.layerProperty = material.additionalShaderProperty.get();
 			std::memcpy(r.multiParams.data(), &multi.materialProjection, 16 * sizeof(float));

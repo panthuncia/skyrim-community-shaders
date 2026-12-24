@@ -10,7 +10,6 @@
 namespace RE
 {
 	class NiRefObject;
-	class BSDynamicTriShape;
 	class NiNode;
 	class BSGeometry;
 }
@@ -21,7 +20,7 @@ namespace DCLF::Features::Faces
 	 * @brief Dynamic shapes' positions: an NPC's face shapes, copied out by hooks in the engine's own face morph job, and the dynamic
 	 * shapes under any other node, such as RaceMenu's face overlays.
 	 *
-	 * This way no draw or upload reads BSDynamicTriShape::dynamicData. One hook runs after each head's whole morph job
+	 * This way no draw or upload reads a shape's dynamic data. One hook runs after each head's whole morph job
 	 * (0x1404334e0), so it also copies what other plugins' hooks on the morph call wrote. Another runs after the stage join
 	 * (0x1406d36fd), for the shapes no morph job writes. The first snapshot is the scene walk's, when it adds the shapes: the morph
 	 * stage does not run while a load's hold pauses the game, and never queues some heads.
@@ -87,7 +86,7 @@ namespace DCLF::Features::Faces
 		void BeginWalk(std::vector<const RE::NiNode*>& a_published, std::vector<const RE::NiNode*>& a_stale);
 		struct ShapeInput
 		{
-			RE::BSDynamicTriShape* shape = nullptr;  // the caller holds a reference
+			RE::BSGeometry* shape = nullptr;         // of a dynamic type (DynamicGeometryType). The caller holds a reference
 			std::uint32_t vertexCount = 0;           // 0: the shape's data tells (DataVertices)
 		};
 		/**

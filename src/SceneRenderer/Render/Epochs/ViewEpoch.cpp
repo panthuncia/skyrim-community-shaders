@@ -55,14 +55,15 @@ namespace SceneRenderer
 			const auto& pipelineKey = a_tables.pipelines[a_slot];
 			if ((a_leftOut >> ((pipelineKey.passDescriptor >> 24) & 0x3f)) & 1)
 				return false;
-			const std::uint32_t twoSided = (pipelineKey.rasterFlags & kRasterTwoSided) ? ForwardPipelineKey::kForwardTwoSided : 0u;
+			const std::uint32_t raster = ((pipelineKey.rasterFlags & kRasterTwoSided) ? ForwardPipelineKey::kForwardTwoSided : 0u) |
+			                             (RasterLines(pipelineKey.rasterFlags) ? ForwardPipelineKey::kForwardLines : 0u);
 			// The pixel descriptor drops Deferred because view sets draw forward. The set's rule then decides whether and with what it draws the slot.
 			const auto& entry = Extensions::ViewEntryOf(a_kind);
 			Api::ViewSetPipeline pipeline{ pipelineKey.vertexDescriptor, pipelineKey.pixelDescriptor & ~kLightingPixelDeferred };
 			if (entry.pipelines &&
 				!entry.pipelines({ pipelineKey.vertexDescriptor, pipelineKey.pixelDescriptor, pipelineKey.rasterFlags, pipelineKey.passDescriptor }, pipeline))
 				return false;
-			a_key = ForwardPipelineKey{ pipeline.vertexDescriptor, pipeline.pixelDescriptor, entry.keys.keyFlags | twoSided, pipelineKey.runtimeVertex,
+			a_key = ForwardPipelineKey{ pipeline.vertexDescriptor, pipeline.pixelDescriptor, entry.keys.keyFlags | raster, pipelineKey.runtimeVertex,
 				pipelineKey.runtimePixel };
 			return true;
 		}

@@ -10,6 +10,7 @@
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
+#include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "Testing/Testing.h"
 #include "Utils/Switches.h"
@@ -168,7 +169,7 @@ namespace SceneRenderer::LoadedCapture
 				if (const auto* skin = data.skinInstance.get())
 					keys.structure.push_back(keyOf(skin));
 				addProperty(data.shaderProperty.get());
-				if (geometry->GetType().get() == RE::BSGeometry::Type::kMultiIndexTriShape)
+				if (MultiIndexGeometryType(static_cast<std::uint8_t>(geometry->GetType().get())))
 					addProperty(static_cast<RE::BSMultiIndexTriShape*>(geometry)->GetMultiIndexTrishapeMaterialData().additionalShaderProperty.get());  // lifetime-ok: a live geometry's field
 				if (auto* alpha = data.alphaProperty.get(); alpha && std::ranges::find(keys.alphas, static_cast<const void*>(alpha), &Keys::Key::key) == keys.alphas.end()) {
 					keys.alphas.push_back(keyOf(alpha));

@@ -97,6 +97,7 @@ namespace SceneRenderer
 		bool forward = false;
 		std::uint32_t forwardBlendMode = 0;
 		bool forwardDepthTest = false, forwardDepthWrite = false;
+		bool wireframe = false;  // only the triangles' edges (kRasterWireframe)
 		// The key draws both faces whatever the property's kTwoSided, for a port whose quads always face the camera.
 		bool twoSided = false;
 		// A first-person effect decal drawn forward, with its decal group.
@@ -306,6 +307,19 @@ namespace SceneRenderer
 
 	/** @brief Whether a geometry type is a particle type, kParticles or kStripParticles. */
 	inline constexpr bool ParticleGeometryType(std::uint8_t a_type) { return a_type == 1 || a_type == 2; }
+	/** @brief kMultiIndexTriShape or kLODMultiIndexTriShape: a second index list and property for the layer. */
+	inline constexpr bool MultiIndexGeometryType(std::uint8_t a_type) { return a_type == 6 || a_type == 7; }
+	/** @brief kMeshLODTriShape or kLODMultiIndexTriShape: a triangle count for each of three levels, stored on the shape. */
+	inline constexpr bool LevelGeometryType(std::uint8_t a_type) { return a_type == 5 || a_type == 6; }
+	/** @brief kLines or kDynamicLines: a line list. */
+	inline constexpr bool LineGeometryType(std::uint8_t a_type) { return a_type == 12 || a_type == 13; }
+	/** @brief kDynamicTriShape or kDynamicLines: the positions are the shape's own CPU data, beside a static vertex buffer. */
+	inline constexpr bool DynamicGeometryType(std::uint8_t a_type) { return a_type == 4 || a_type == 13; }
+	/**
+	 * @brief Whether the engine draws a_type from the vertex and index buffer of its renderer data and nothing else: every triangle
+	 * shape but the dynamic ones, whose positions come from elsewhere, and the instanced ones, and the line lists.
+	 */
+	inline constexpr bool IndexedGeometryType(std::uint8_t a_type) { return a_type == 3 || (a_type >= 5 && a_type <= 9) || a_type == 12; }
 	/**
 	 * @brief The palette rows class of a member's block. Only a skinless leaf whose capture is a complete particle system qualifies:
 	 * an NiParticleSystem with particle data, an NiPSysData with velocities for aspect flags (FUN_140e51320), and a capacity.

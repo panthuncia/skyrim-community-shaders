@@ -135,7 +135,7 @@ namespace SceneRenderer::Extensions
 		/** @brief The view for forward keys without view bits. Fails the install for bits that clash, or a second view with none. */
 		void DeriveForwardKeyViews(ViewSet& a_set)
 		{
-			constexpr std::uint32_t coreBits = ForwardPipelineKey::kForwardTwoSided | ForwardPipelineKey::kForwardTreeLod;
+			constexpr std::uint32_t coreBits = ForwardPipelineKey::kForwardTwoSided | ForwardPipelineKey::kForwardTreeLod | ForwardPipelineKey::kForwardLines;
 			std::uint32_t claimed = coreBits;
 			for (std::size_t v = 0; v < a_set.views.size(); ++v) {
 				const auto& entry = a_set.views[v];

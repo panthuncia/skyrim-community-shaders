@@ -288,7 +288,7 @@ namespace SceneRenderer
 	struct ForwardPipelineKey
 	{
 		// Core's bits. A view's own bits sit above them and name its targets and culling.
-		static constexpr std::uint32_t kForwardTwoSided = 1, kForwardTreeLod = 2;
+		static constexpr std::uint32_t kForwardTwoSided = 1, kForwardTreeLod = 2, kForwardLines = 1u << 31;
 		std::uint32_t vertexDescriptor = 0, pixelDescriptor = 0;
 		std::uint32_t flags = 0;
 		// A Lighting key's runtime descriptors, as its main PipelineKey's. The pulled pixel stage is compiled for them.

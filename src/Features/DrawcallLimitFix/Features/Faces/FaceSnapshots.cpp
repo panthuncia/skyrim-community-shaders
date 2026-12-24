@@ -4,12 +4,13 @@
 #include "Features/DrawcallLimitFix/Features/Faces/FaceSnapshots.h"
 #include "Snapshot/Holders.h"
 
-#include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
-#include "SceneRenderer/EngineAccess/Walkers.h"
-#include "SceneRenderer/EngineAccess/HookSites.h"
-#include "SceneRenderer/Settings/Switches.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
+#include "SceneRenderer/EngineAccess/EngineAccess.h"
+#include "SceneRenderer/EngineAccess/HookSites.h"
+#include "SceneRenderer/EngineAccess/Walkers.h"
+#include "SceneRenderer/Settings/Switches.h"
+#include "SceneRenderer/Shading/LightingDescriptors.h"
 #include <ORGModuleServices/Async/LeasedArraySlots.h>
 
 #include <algorithm>
@@ -37,13 +38,33 @@ namespace DCLF::Features::Faces
 		bool hooksInstalled = false;
 
 		/**
-		 * @brief The vertices in a shape's dynamic data, one float4 each. RaceMenu's overlays have the data of the shape they cover but
-		 * leave vertexCount at 0.
+		 * @brief A shape's positions as the engine keeps them, one float4 a vertex. BSDynamicLines has BSDynamicTriShape's fields in
+		 * another order (its own lock and unlock, AE FUN_141504630 and FUN_141504700; the class is laid out the same on SE).
 		 */
-		std::uint32_t DataVertices(RE::BSDynamicTriShape& a_shape)
+		struct DynamicData
 		{
-			const std::uint32_t count = a_shape.GetTrishapeRuntimeData().vertexCount;
-			return count ? count : a_shape.GetDynamicTrishapeRuntimeData().dataSize / 16u;
+			const void* data = nullptr;
+			std::uint32_t size = 0;
+			RE::BSSpinLock* lock = nullptr;
+		};
+
+		DynamicData DynamicDataOf(RE::BSGeometry& a_shape)
+		{
+			if (a_shape.GetType() == RE::BSGeometry::Type::kDynamicLines) {
+				constexpr std::size_t kSize = 0x160, kLock = 0x164, kData = 0x170;
+				auto* const bytes = reinterpret_cast<std::byte*>(&a_shape);
+				return { *reinterpret_cast<void**>(bytes + kData), *reinterpret_cast<std::uint32_t*>(bytes + kSize), reinterpret_cast<RE::BSSpinLock*>(bytes + kLock) };
+			}
+			auto& dynamic = static_cast<RE::BSDynamicTriShape&>(a_shape).GetDynamicTrishapeRuntimeData();
+			return { dynamic.dynamicData, dynamic.dataSize, &dynamic.lock };
+		}
+
+		/** @brief The vertices in a shape's dynamic data. RaceMenu's overlays have the data of the shape they cover but leave vertexCount at 0. */
+		std::uint32_t DataVertices(RE::BSGeometry& a_shape)
+		{
+			// A line list keeps its vertex count where a triangle shape does.
+			const std::uint32_t count = static_cast<RE::BSTriShape&>(a_shape).GetTrishapeRuntimeData().vertexCount;
+			return count ? count : DynamicDataOf(a_shape).size / 16u;
 		}
 
 		std::size_t HashOf(const void* a_pointer)
@@ -62,7 +83,7 @@ namespace DCLF::Features::Faces
 		{
 			struct Shape
 			{
-				RE::NiPointer<RE::BSDynamicTriShape> shape;
+				RE::NiPointer<RE::BSGeometry> shape;
 				std::uint32_t offset = 0;  // in floats
 				std::uint32_t vertexCount = 0;
 			};
@@ -207,17 +228,17 @@ namespace DCLF::Features::Faces
 			const auto held = a_record.storage.Acquire(a_record.publishedSlot);
 			for (std::size_t i = 0; i < a_record.shapes.size(); ++i) {
 				const auto& shape = a_record.shapes[i];
-				auto& dynamic = shape.shape->GetDynamicTrishapeRuntimeData();
+				const auto dynamic = DynamicDataOf(*shape.shape);
 				std::optional<RE::BSSpinLockGuard> guard;
 				if (a_locked)
-					guard.emplace(dynamic.lock);
-				if (dynamic.dynamicData != a_record.publishedData[i] || DataVertices(*shape.shape) != shape.vertexCount)
+					guard.emplace(*dynamic.lock);
+				if (dynamic.data != a_record.publishedData[i] || DataVertices(*shape.shape) != shape.vertexCount)
 					return true;
 				// Overlays of one head share its data: compared once.
 				const auto first = a_record.publishedData.begin();
-				if (std::find(first, first + static_cast<std::ptrdiff_t>(i), dynamic.dynamicData) != first + static_cast<std::ptrdiff_t>(i))
+				if (std::find(first, first + static_cast<std::ptrdiff_t>(i), dynamic.data) != first + static_cast<std::ptrdiff_t>(i))
 					continue;
-				if (dynamic.dynamicData && std::memcmp(held->data() + shape.offset, dynamic.dynamicData, std::size_t(shape.vertexCount) * 16) != 0)
+				if (dynamic.data && std::memcmp(held->data() + shape.offset, dynamic.data, std::size_t(shape.vertexCount) * 16) != 0)
 					return true;
 			}
 			return false;
@@ -230,18 +251,18 @@ namespace DCLF::Features::Faces
 			data.clear();
 			for (const auto& shape : a_record.shapes) {
 				auto* geometry = shape.shape.get();
-				auto& dynamic = geometry->GetDynamicTrishapeRuntimeData();
+				const auto dynamic = DynamicDataOf(*geometry);
 				std::optional<RE::BSSpinLockGuard> guard;
 				if (a_locked)
-					guard.emplace(dynamic.lock);
+					guard.emplace(*dynamic.lock);
 				const std::uint32_t count = DataVertices(*geometry);
-				if (!dynamic.dynamicData || count != shape.vertexCount || dynamic.dataSize < count * 16u) {
+				if (!dynamic.data || count != shape.vertexCount || dynamic.size < count * 16u) {
 					mismatches.fetch_add(1, std::memory_order_relaxed);
 					a_record.stale.store(true, std::memory_order_relaxed);
 					return false;
 				}
-				std::memcpy(out + shape.offset, dynamic.dynamicData, std::size_t(count) * 16);
-				data.push_back(dynamic.dynamicData);
+				std::memcpy(out + shape.offset, dynamic.data, std::size_t(count) * 16);
+				data.push_back(dynamic.data);
 			}
 			a_record.publishedSlot = a_record.writeSlot;
 			a_record.slotGeneration[a_record.writeSlot] = generation.fetch_add(1, std::memory_order_relaxed) + 1;
@@ -395,7 +416,7 @@ namespace DCLF::Features::Faces
 
 	void FaceSnapshots::Retake(const RE::BSGeometry& a_shape)
 	{
-		if (!const_cast<RE::BSGeometry&>(a_shape).AsDynamicTriShape() || !a_shape.parent)
+		if (!DynamicGeometryType(static_cast<std::uint8_t>(a_shape.GetType().get())) || !a_shape.parent)
 			return;
 		auto& d = *impl;
 		d.retaking.fetch_add(1, std::memory_order_relaxed);
@@ -469,7 +490,7 @@ namespace DCLF::Features::Faces
 				const std::uint32_t vertices = input.vertexCount ? input.vertexCount : DataVertices(*input.shape);
 				if (!vertices)
 					continue;
-				d.scratch.push_back({ RE::NiPointer<RE::BSDynamicTriShape>(input.shape), offset, vertices });
+				d.scratch.push_back({ RE::NiPointer<RE::BSGeometry>(input.shape), offset, vertices });
 				offset += vertices * 4;
 			}
 			d.inputs.clear();
