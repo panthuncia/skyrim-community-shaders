@@ -2,7 +2,6 @@
 
 #include "Compat/Compat.h"
 
-#include <SimpleIni.h>
 
 #include <algorithm>
 #include <cmath>
