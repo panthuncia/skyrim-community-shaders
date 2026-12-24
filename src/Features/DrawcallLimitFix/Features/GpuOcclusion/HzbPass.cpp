@@ -33,9 +33,10 @@ namespace DCLF::Features::GpuOcclusion
 	namespace
 	{
 		// The HZB holds raw NDC depth. Skyrim's z_ndc = A - B/w grows with distance and the test only compares order, so
-		// linearising would add a step that can go wrong for no gain. Each level keeps the maximum, the farthest surface under it,
-		// and padding loads as the far plane. That keeps the test conservative, since a footprint with some sky never culls.
-		constexpr float kHzbFarPlane = 1.0f;
+		// linearising would add a step that can go wrong for no gain. Each level keeps the maximum, the farthest surface under it, so
+		// a footprint with some sky never culls. Padding loads as 0, the maximum's identity, so a coarse texel across the image's
+		// edge holds the farthest surface of its part inside. HzbTest.hlsli's tests stop at the image's last texel.
+		constexpr float kHzbPadding = 0.0f;
 
 		const SetupPrograms::Compute kHzbProgram{ "DCLF HZB",
 			[] { return ComputeProgram::Desc{ .source = org::services::kHzbShader, .constantWords = org::services::kHzbConstantWords }; } };
@@ -64,7 +65,7 @@ namespace DCLF::Features::GpuOcclusion
 			desc.hzb = resources->hzb;
 			desc.counter = resources->hzbScratch;
 			desc.layout = { resources->hzbWidth, resources->hzbHeight, resources->hzbMips };
-			desc.farValue = kHzbFarPlane;
+			desc.farValue = kHzbPadding;
 			// The frame's render size. The depth image can be larger than the viewport.
 			desc.source = [resources, segment](const org::PassPrepareContext& a_preparation) -> org::services::HzbSource {
 				const auto frame = Draws::CurrentFrame(a_preparation, segment);

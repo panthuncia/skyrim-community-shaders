@@ -1606,7 +1606,8 @@ occlusion) seeds the live toggle.
     plane. The tests are on homogeneous coordinates before any divide, so corners behind the eye count, and an object wholly behind
     the camera fails the near plane. A view's world-space cull planes (`CullPlaneMask`) are tested first; `MainFrustumRejected`
     then applies the portal program the root is culled through ([Portals](#portals)).
--   **DCLF projects with the engine's jittered ViewProj, bit for bit** (identical to the native main pass's b12).
+-   **The cull projects with the camera's unjittered ViewProj** (`Uploads.cpp`), so its verdicts do not follow the subpixel offset.
+    The draws use the engine's jittered one, bit for bit (identical to the native main pass's b12).
 -   **Final verdicts in phase 1.** Past its fade-out distance and not in view last frame, an object's draw is dropped
     (`FadeDistanceOf`, `kObjectFadeTest`; frustum-stamp bit 31, `kFrustumFadeHidden`, keeps it dropped while it stays past the
     distance); a tree above the frame's height limit draws nothing (`kObjectHeightTest`, as `BSTreeNode::OnVisible`); a member
@@ -1644,17 +1645,19 @@ rebuilds the graph there, so a frame's passes always match its conditions.
 **The HZB** (Features/GpuOcclusion: `HzbPass.cpp`, over OMS `Passes/HzbPass` and its `Hzb.hlsl`; the test is OMS's
 `ORGModuleServices/HzbTest.hlsli`, shared by BuildDrawsCS, GrassCullCS and TreeLodCullCS):
 -   Raw NDC depth, max reduction (the farthest surface). Mip 0 is half the next power of two of the depth. Texels past the rendered
-    area read far (1.0); outside the domain or a level read 0 (the reduction's identity). UVs are scaled for the padding
-    (`HzbView::UvScale`).
+    area read 0, the reduction's identity, so a coarse texel across the image's edge holds the farthest surface of its part inside.
+    Every test therefore stops at the image's last texel (`HzbTexels`). UVs are scaled for the padding (`HzbView::UvScale`).
 -   Built in one dispatch by AMD's FidelityFX SPD (`ffx_spd.h`, vendored unchanged): one group per 64x64 tile writes mips 0-5, and
     the last group (counter `cs.dclf.hzb-counter`) carries on to the end; a domain wider than 4096 texels splits into dispatches of
     six levels. 44 us against 97-98 us for per-mip dispatches.
 -   BuildDrawsCS (the main view and the two-pass view sets) uses `HzbTestSphere`: the exact screen extent of the bound's sphere, and
-    every texel under it at the finest mip where it spans at most 4x4. The extent stops at the image's last texel, so the far
-    padding does not keep a bound that crosses the right or bottom edge. The sphere is 2% larger than the engine's bound
-    (`kOcclusionBoundScale`), because wind and skinning move vertices past it.
+    every texel under it at the finest mip where it spans at most 4x4. The sphere is 5% larger than the engine's bound
+    (`kOcclusionBoundScale`), an allowance for the wind and skinning that move vertices past it.
 -   The grass and tree LOD culls test many small bounds and use the cheaper `HzbTest`: the bound's cube, and a mip whose four taps
-    cover it. Tree LOD's bound is a box, and Grass Optimizations' tightness is set for the cube.
+    cover it. Tree LOD's bound is a box, grown by the farthest the frame's wind can sway it, and Grass Optimizations' tightness is
+    set for the cube.
+-   Both tests widen the extent by a quarter of a mip 0 texel, because the depth has the frame's subpixel offset and the cull's
+    matrix does not.
 -   Both compare with `kDepthMargin = 1e-4`, because the HZB holds stored depth under the viewport range while the bound is in raw
     clip space. A bound that reaches w <= 1e-4 or the near plane is kept.
 -   A forward draw whose pipeline tests no depth shows through walls, so its input (`kInputNoDepthTest`) skips the test.

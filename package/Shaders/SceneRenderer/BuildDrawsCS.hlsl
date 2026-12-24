@@ -999,9 +999,9 @@ bool ParabolicRejected(float3 a_centre, float a_radius)
 	return back ? (code & 2u) == 0 : (code & 1u) == 0;
 }
 
-// Wind and skinning can move vertices a little past the engine's bound. The HZB test follows the sphere closely, so it gets a
-// slightly larger one.
-static const float kOcclusionBoundScale = 1.02;
+// The engine's bound can be a little too small: a skinned bound may miss parts of a pose, and leaf animation and tree wind move
+// vertices in the vertex shader. Neither has a known limit here, so 5% is an allowance and no proof.
+static const float kOcclusionBoundScale = 1.05;
 
 // Occlusion against the HZB, with diagnostic counters. Depth phase 1 projects with the camera that drew the HZB when its latch
 // names one, so the bound and the depths it is tested against are in the same view.
