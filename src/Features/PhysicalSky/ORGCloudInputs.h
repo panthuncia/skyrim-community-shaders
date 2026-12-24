@@ -12,8 +12,8 @@ struct PhysicalSky;
 * @brief The cloud renderer's inputs that Physical Sky's managers make: file textures and generated maps.
 *
 * The generators run in cs.physical-sky.cloud-maps at Prepass, ahead of cs.physical-sky.clouds, which reads these.
-* Each field is the texture the D3D11 code binds at the named register this frame, as a graph handle: a twin of a generated
-* map, or an immutable ImportTexture of a file texture. Null means D3D11 binds null there.
+* Each field is the texture the shaders name, as a graph handle: a twin of a generated map, or an import of a file texture. An
+* empty one reads zero.
 * A change of any field registers the cloud renderer again, so compare whole structs. Render thread.
 */
 namespace ORGCloudInputs

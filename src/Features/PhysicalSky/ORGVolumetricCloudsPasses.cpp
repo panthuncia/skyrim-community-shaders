@@ -15,17 +15,6 @@ namespace
 
 	namespace AnchorPasses = RenderGraph::AnchorPasses;
 
-	/** @brief The twin a D3D11 member names, or null when it is a D3D11 texture. */
-	template <class Wrapper>
-	const GraphResources::Resource* CloudTwinOf(const eastl::unique_ptr<Wrapper>& a_member)
-	{
-		if (!a_member)
-			return nullptr;
-		const auto& twins = Twins().byWrapper;
-		const auto found = twins.find(static_cast<const void*>(a_member.get()));
-		return found == twins.end() ? nullptr : found->second;
-	}
-
 	/**
 	* @brief What Impl::Make's steps share: the client state, the key, the builder, the cloud targets as graph handles and
 	* the pass helpers. Each step adds its passes to the builder, so the steps run in Make's order.
@@ -71,15 +60,14 @@ namespace
 		std::array<std::array<FrameAnchors::Texture, 2>, PhysicalSky::kCloudAmbientCascadeCount> ambientSource;
 		std::array<FrameAnchors::Texture, PhysicalSky::kCloudAmbientCascadeCount> ambientView;
 
-		// A member's twin as a graph handle. A member without one fails the builder.
-		FrameAnchors::Texture tex(const auto& a_member, const char* a_name)
+		// A member's texture as a graph handle. A member that was not made fails the builder.
+		FrameAnchors::Texture tex(const GraphResources::Resource* a_member, const char* a_name)
 		{
-			const auto* twin = CloudTwinOf(a_member);
-			if (!twin) {
-				builder.Fail(std::format("{} is not a graph twin", a_name));
+			if (!a_member) {
+				builder.Fail(std::format("{} was not made", a_name));
 				return {};
 			}
-			return AnchorPasses::TextureOf(*twin);
+			return AnchorPasses::TextureOf(*a_member);
 		}
 
 		auto srv(const FrameAnchors::Texture& a_texture)
@@ -120,23 +108,23 @@ namespace
 			const std::array<float, 4> value{ a_value[0], a_value[1], a_value[2], a_value[3] };
 			builder.Add(AnchorPasses::Clear{ .name = std::move(a_name), .target = a_target, .value = value, .gate = a_entry });
 		}
-		// A gated copy of a whole texture of the twin's shape.
+		// A gated copy of a whole texture of the given shape.
 		auto copy(std::string a_name, const FrameAnchors::Texture& a_source, const FrameAnchors::Texture& a_target, std::uint32_t a_entry,
 			std::uint32_t a_width, std::uint32_t a_height, std::uint32_t a_depth = 1, std::uint32_t a_slices = 1)
 		{
 			builder.Add(AnchorPasses::Copy{ .name = std::move(a_name), .source = a_source, .target = a_target, .width = a_width, .height = a_height, .gate = a_entry, .depth = a_depth, .slices = a_slices });
 		}
-		static auto size2D(const eastl::unique_ptr<Texture2D>& a_member)
+		static auto size2D(const GraphResources::Texture2D* a_member)
 		{
-			return std::array<std::uint32_t, 2>{ a_member->desc.Width, a_member->desc.Height };
+			return std::array<std::uint32_t, 2>{ a_member->Desc().Width, a_member->Desc().Height };
 		}
 		auto copy2D(std::string a_name, const FrameAnchors::Texture& a_source, const FrameAnchors::Texture& a_target, std::uint32_t a_entry,
-			const eastl::unique_ptr<Texture2D>& a_shape)
+			const GraphResources::Texture2D* a_shape)
 		{
 			const auto size = size2D(a_shape);
-			copy(std::move(a_name), a_source, a_target, a_entry, size[0], size[1], 1, a_shape->desc.ArraySize);
+			copy(std::move(a_name), a_source, a_target, a_entry, size[0], size[1], 1, a_shape->Desc().ArraySize);
 		}
-		// A copy between two screen targets, at the extent this key's revision binds. Their wrappers still hold the adopted one.
+		// A copy between two screen targets, at the extent this key's revision binds. Their Desc() is still the adopted one's.
 		auto copyScreen(std::string a_name, const FrameAnchors::Texture& a_source, const FrameAnchors::Texture& a_target, std::uint32_t a_entry)
 		{
 			copy(std::move(a_name), a_source, a_target, a_entry, a_clientKey.screen[0], a_clientKey.screen[1]);
@@ -151,7 +139,7 @@ namespace
 		void ImportTargets();
 		/** @brief The neutral clears, before everything else of the run. */
 		void DeclareNeutralClears();
-		/** @brief The table both D3D11 passes start from. */
+		/** @brief The table the shadow volume and the main view start from. */
 		CloudTable BaseTable();
 		/** @brief The shadow volume pass: the volume, its history copy, the resample and the mean. */
 		void DeclareShadowVolume(const CloudTable& base);
@@ -250,7 +238,6 @@ void CloudPassBuilder::ImportTargets()
 
 void CloudPassBuilder::DeclareNeutralClears()
 {
-	// The neutral clears (ClearVolumetricToNeutral and SetupVolumetricResources' clears), before everything else of the run.
 	{
 		std::uint32_t i = 0;
 		for (const auto& target : { volTr, lowTr, historyTr, filteredTr, cubeTr })
@@ -267,7 +254,7 @@ void CloudPassBuilder::DeclareNeutralClears()
 
 CloudTable CloudPassBuilder::BaseTable()
 {
-	// What D3D11 binds for both passes (RenderVolumetricClouds' srvs, samplers, the managers' maps and the voxel bindings).
+	// The LUTs, the depth, the managers' maps, the voxel textures and the samplers.
 	CloudTable base(null);
 	base.Set(Slot::TexTransmittance, Bind::Published(ORGPhysicalSky::kTransmittanceLutId));
 	base.Set(Slot::TexAerialPerspective, Bind::Published(ORGPhysicalSky::kApLutId));
@@ -311,7 +298,7 @@ void CloudPassBuilder::DeclareShadowVolume(const CloudTable& base)
 			{ CloudProgram::ShadowVolume, kShadowVolume } } };
 		for (const auto& [variant, entry] : variants)
 			dispatch(std::format("shadow-volume.{}", entry), variant, entry, shadow.With({ { Slot::RWShadowVolume, Bind::Uav(shadowRaw) } }));
-		// The last frame's filtered volume becomes the history the resample blends toward, in place of D3D11's swap.
+		// The last frame's filtered volume becomes the history the resample blends toward.
 		copy("shadow-volume.history", shadowVolume, shadowHistory, kShadowHistoryCopy, PhysicalSky::kShadowVolW, PhysicalSky::kShadowVolH,
 			PhysicalSky::kShadowVolD);
 		CloudTable resample = shadow;
@@ -361,8 +348,7 @@ void CloudPassBuilder::DeclareBounds(CloudTable& main)
 			.program = middleBoundsReduce.Get(),
 			.bindings = { null, Bind::Srv(middleBoundsTex, mip - 1), Bind::Uav(middleBoundsTex, mip) },
 			.gate = kMiddleBounds + mip });
-	// D3D11 binds them while the middle layer is on, and the upper sun depth on frames that render it. Programs read them
-	// only then, so they are in the table whenever the layer's maps are.
+	// Programs read them only while the layer is on, so they are in the table whenever the layer's maps are.
 	if (in.middleWeather)
 		main.Set(Slot::TexMiddleBounds, Bind::Srv(middleBoundsTex));
 	dispatch("upper-sun-depth", CloudProgram::UpperSunDepth, kUpperSunDepth, main.With({ { Slot::RWUpperSunDepth, Bind::Uav(upperSunDepth) } }));
@@ -410,10 +396,10 @@ void CloudPassBuilder::DeclareAmbientTransport(CloudTable& main)
 		for (std::uint32_t i = 0; i < PhysicalSky::kCloudAmbientCascadeCount; ++i) {
 			dispatch(std::format("ambient.project{}", i), CloudProgram::AmbientProject, kAmbientProject + i,
 				transport.With({ { Slot::RWCloudAmbientSource, Bind::Uav(ambientSource[i][1]) } }));
-			const auto& shape = sourceDesc[i][1]->desc;
+			const auto shape = sourceDesc[i][1]->Desc();
 			copy(std::format("ambient.source{}", i), ambientSource[i][1], ambientSource[i][0], kAmbientSourceCopy + i, shape.Width, shape.Height, shape.Depth);
 		}
-		// D3D11 unbinds t41 to t49 before the layout update, so it reads only its own UAV.
+		// The layout update reads only its own UAV.
 		const auto layoutSize = size2D(f.texCloudAmbientLayout[0]);
 		copy("ambient.layout-in", ambientLayout[0], ambientLayout[1], kAmbientLayoutIn, layoutSize[0], layoutSize[1]);
 		CloudTable layout = main;
@@ -518,8 +504,8 @@ void CloudPassBuilder::DeclareMainView(const CloudTable& main)
 		dispatch("voxel-view", CloudProgram::VoxelView, kVoxelView, apSecond.With(outputs), kVoxelRectOffset);
 		dispatch("voxel-view.single", CloudProgram::VoxelViewSingle, kVoxelViewSingle, apSecond.With(outputs), kVoxelRectOffset);
 		copyBack("voxel-view", kVoxelCopy);
-		// The classification also writes the hidden tiles' pixels (the trace without the upper layers), as D3D11 binds the
-		// second set of targets for it too. Left unbound, the copy back would carry unwritten texels into the trace.
+		// The classification also writes the hidden tiles' pixels (the trace without the upper layers), so it
+		// has the second set of targets too. Without them, the copy back would carry unwritten texels into the trace.
 		dispatch("upper.tiles", CloudProgram::UpperTiles, kUpperTiles,
 			second.With({ { Slot::RWUpperTiles, Bind::Uav(upperTiles) }, { Slot::RWTexTr, Bind::Uav(voxelTr) }, { Slot::RWTexLum, Bind::Uav(voxelLum) },
 				{ Slot::RWTexAux, Bind::Uav(voxelAux) }, { Slot::RWLightningMask, Bind::Uav(voxelLightning) }, { Slot::RWStormMotion, Bind::Uav(voxelMotion) } }));
@@ -629,7 +615,7 @@ void CloudPassBuilder::DeclareCubemap(const CloudTable& main)
 
 void CloudPassBuilder::DeclareHistories()
 {
-	// The next frame's cube histories, in place of D3D11's pointer swaps.
+	// The next frame's cube histories.
 	copy2D("history.cube-tr", cubeTr, cubeHistoryTr, kHistories, f.texVolCubeTr);
 	copy2D("history.cube-lum", cubeLum, cubeHistoryLum, kHistories, f.texVolCubeLum);
 	copy2D("history.cube-aux", cubeAux, cubeHistoryAux, kHistories, f.texVolCubeAux);
@@ -655,8 +641,7 @@ bool ORGVolumetricClouds::Impl::Make(const PhysicalSky& a_feature, const CloudCl
 	CloudTable base = passes.BaseTable();
 	passes.DeclareShadowVolume(base);
 
-	// The main view pass. Its start sees what the shadow pass's cleanup left: the base, without the local NDF and storm maps,
-	// which it binds again after the ambient SH.
+	// The main view starts from the base again. It gets the local NDF and storm maps after the ambient SH, which reads none.
 	CloudTable main = base;
 	passes.DeclareAmbientSH(main);
 	passes.DeclareBounds(main);
@@ -680,7 +665,7 @@ bool ORGVolumetricClouds::Impl::Make(const PhysicalSky& a_feature, const CloudCl
 		for (const auto& [_, screen] : Twins().screens)
 			screen.twin->Register(a_graph);
 		for (const auto& [_, trace] : Twins().traces)
-			trace.twin->Register(a_graph);
+			trace->Register(a_graph);
 		if (state->candidates)
 			state->candidates->Register(a_graph);
 		if (state->reflectionLower)

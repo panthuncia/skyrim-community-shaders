@@ -82,8 +82,6 @@ struct CloudStormManager
 	};
 
 	void LoadInstances();
-	void SetupResources();
-	void CompileShaders(Util::AsyncShaderSet& a_shaders);
 	/// Applies the resolved scene selection and advances interrupted or instantaneous transitions.
 	void Update(NdfTextureManager& textures, ID3D11ShaderResourceView* pattern, uint64_t noiseRevision,
 		const std::string& worldspace, bool enabled, const SceneBlend& selection, double time, float transitionSeconds);
@@ -106,11 +104,8 @@ struct CloudStormManager
 	float2 Altitude() const { return altitude; }
 	ID3D11ShaderResourceView* Height() const { return height ? height->srv.get() : nullptr; }
 	ID3D11ShaderResourceView* Modeling() const { return modeling ? modeling->srv.get() : nullptr; }
-	ID3D11ShaderResourceView* Data() const { return data ? data->SRV() : nullptr; }
-	/// Constant data for the single-instance view shader, updated with the motion data.
-	ID3D11Buffer* SingleData() const { return Count() == 1 && generatorCb ? generatorCb->CB() : nullptr; }
 	uint64_t Revision() const { return revision; }
-	/// The instances' data as Data() holds it, for the render graph's latch (ORGVolumetricClouds).
+	/// The instances' data, for the cloud renderer's latch (ORGVolumetricClouds).
 	const std::vector<CloudStormData>& Instances() const { return active; }
 
 private:
@@ -143,10 +138,5 @@ private:
 	void UpdatePlume(CloudStormData& instance, WindState& motion, float2 lowWind, float2 highWind, float lowAltitude, float highAltitude, double time);
 	std::shared_ptr<const Replacement> replacement;
 	float2 altitude = {};
-	eastl::unique_ptr<ConstantBuffer> generatorCb;
-	eastl::unique_ptr<StructuredBuffer> data;
 	eastl::unique_ptr<Texture2D> height, modeling;
-	std::vector<std::array<winrt::com_ptr<ID3D11UnorderedAccessView>, 2>> targets;
-	winrt::com_ptr<ID3D11ComputeShader> program;
-	winrt::com_ptr<ID3D11SamplerState> sampler;
 };
