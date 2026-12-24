@@ -106,6 +106,10 @@ namespace VanillaBinding
 
 	void BindGrassResources()
 	{
+		// The graph modes draw no grass through the engine.
+		if (RenderGraph::Engine::GraphMode())
+			return;
+
 		auto* state = globals::state;
 		auto* context = globals::d3d::context;
 
