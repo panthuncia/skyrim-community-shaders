@@ -92,6 +92,10 @@ namespace SceneRenderer::Api
 		float world[12]{};
 		float bound[4]{};
 		bool placed = false;
+		// Out, first person: the rows are in the space of world, so a render may draw world between two samples, as it does the arms
+		// that carry the item. False: the rows' own positions hold the motion (world space particles), and a render draws the newest world.
+		// Either way a render moves world and bound with the first-person view it draws.
+		bool blends = false;
 		// Out, only where the chunk's renderExpands allows it: an immutable copy of what the block is expanded from. palette is then
 		// left unwritten, and every render's upload hands the copy to the class's expand. Null: the rows written to palette stand.
 		// It holds no engine reference: it is released on DCLF's pool.
@@ -135,13 +139,17 @@ namespace SceneRenderer::Api
 		float rotation[9]{};
 		float eye[3]{};
 		bool valid = false;
+
+		bool operator==(const PaletteRowsCamera&) const = default;
 	};
 
 	/** @brief A block a render expands: the copy its latest write handed over, and its rows. */
 	struct PaletteRowsExpandWrite
 	{
 		const void* held = nullptr;  // the class's copy, valid for the call
-		bool firstPerson = false;    // the render thread owns the item's row
+		// The camera its rows face, valid for the call: the render's drawn one. A first-person block's is its sample's first-person anchor:
+		// the render moves the placement row from that anchor to the view it draws, and the quads' facing and order go with it.
+		const PaletteRowsCamera* camera = nullptr;
 		std::uint32_t rows = 0;
 		float* palette = nullptr;  // rows float4s, the block's drawn rows
 		// In: the rows past which the block's drawn rows are all zero (rows when not known). Out: the same once written. The class
@@ -150,14 +158,12 @@ namespace SceneRenderer::Api
 	};
 
 	/**
-	 * @brief What expand gets: the render's drawn camera, the frame globals of the render's ticket (null when none were captured), and the
-	 * blocks to write. Upload job, render half: it reads no engine memory. The camera is invalid when the render has none.
+	 * @brief What expand gets: the blocks to write. Upload job, render half: it reads no engine memory. A block's camera is invalid
+	 * when the render has none.
 	 */
 	class PaletteRowsExpand
 	{
 	public:
-		const PaletteRowsCamera& camera;
-		const FrameGlobals* globals = nullptr;
 		std::span<PaletteRowsExpandWrite> writes;
 	};
 }

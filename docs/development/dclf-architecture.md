@@ -2541,7 +2541,9 @@ Effect-shaded `NiParticleSystem`s are drawn in the forward sort (Features/Partic
     (`kSlotVertexDesc`: the texcoord stream alone; NiParticles' own puts position on stream 1, which DCLF reserves for face streams).
 -   **Draw**: `Effect.hlsl` `PARTICLES` under `DCLF_PARTICLE_PULL`: no vertex input but `SV_VertexID`, corners pulled
     (`DCLFParticleInput`). A forward object culled with the snapshot's bound and sorted by its centre.
--   First-person particle members are expanded faced to the first-person eye.
+-   First-person particle members face the first-person eye of their sample, and their placement row is relative to that eye: every render
+    moves it to the first-person view it draws, late look included, as it does the arms' rows. A system in its own space is also
+    blended between its last two samples. World space particles draw their newest sample, since their positions hold the motion.
 -   **Strip particle systems** (`BSStripParticleSystem`, `StripRows.cpp`): a second store (`ParticleSnapshots::Strips`) with the same
     writer, and a palette rows class of its own. The writer turns each strip's ring of points into five rows a point: the point's
     four vertices with the packed colour, the texture's u and two packed normals beside them, then v and the strip's place in the
@@ -3367,6 +3369,10 @@ decals on its entries draw in its forward part).
     one run of its site, recorded by two late passes (`SitePart`).
     Both epochs use the viewport depth range [0, `f1stPersonFarDepthRange`]. First-person forward keys carry
     `kForwardKeyFirstPerson`: two attachments, every channel written.
+-   **Soft effects**: the depth an effect fades against (`Effect.hlsl`, `SOFT`) holds the arms, in the view's part of the depth range.
+    The view's camera block gives that range (`CameraPosAdjust.w`, 0 in every other view), and the fade takes a depth inside it as
+    the first-person camera's. With the world camera's planes the arms would be at its near plane, and a spell would fade to nothing
+    over the hand. The range is not in the frame rows of PS b13: this view reads the main view's.
 -   **Membranes** (hit shaders, enchantment glows, plugins' tints; `first-person.membranes`, Features/MenuViews): the ones on parts under the
     first-person skeleton, computed as the world's are, from this frame's first-person block, eyes and depth range
     (`SampleFirstPersonInputs`), and reading each part's placement and palettes by slot. Computed before the epoch is submitted

@@ -141,6 +141,7 @@ namespace DCLF::Features::Particles
 			float worldBound[4]{};
 			float modelCentre[3]{};
 			float fadeDistances[4]{};
+			bool worldSpace = false;
 			bool rotations = false;
 			bool aligned = false;
 			// The data's aspect flags (FUN_140e51320, without rotations). +0x88 aligns the long axis with the projected velocity, and +0x89
@@ -172,6 +173,7 @@ namespace DCLF::Features::Particles
 		std::uint32_t sameRuns = 0;
 		// Hold's copy of the snapshot with this sequence, handed out again while the snapshot is unchanged.
 		std::shared_ptr<const Slot> held;
+		bool heldBlends = false;  // Hold's a_blends for it
 	};
 
 	/** @brief An immutable open-addressed table of the followed records, by the system's address. */
@@ -345,6 +347,7 @@ namespace DCLF::Features::Particles
 				}
 			}
 			a_slot.world = a_system.world;
+			a_slot.worldSpace = a_system.GetParticleSystemRuntimeData().isWorldspace;
 			const auto& bound = a_system.worldBound;
 			a_slot.worldBound[0] = bound.center.x;
 			a_slot.worldBound[1] = bound.center.y;
@@ -665,6 +668,7 @@ namespace DCLF::Features::Particles
 				a_out.world[row * 4 + 3] = (r[row][0] * c[0] + r[row][1] * c[1] + r[row][2] * c[2]) * scale + t[row];
 			}
 			std::copy_n(a_slot.worldBound, 4, a_out.bound);
+			a_out.worldSpace = a_slot.worldSpace;
 		}
 
 		/** @brief Expands a_slot faced to a_camera into a_rows, back to front, as FUN_140e51320 does. True for aligned quads. */
@@ -743,7 +747,7 @@ namespace DCLF::Features::Particles
 		expandedParticles.fetch_add(a_out.particles, std::memory_order_relaxed);
 	}
 
-	std::shared_ptr<const void> ParticleSnapshots::Hold(Record& a_record, std::uint32_t a_quads, Expanded& a_out)
+	std::shared_ptr<const void> ParticleSnapshots::Hold(Record& a_record, std::uint32_t a_quads, bool a_blends, Expanded& a_out)
 	{
 		a_out = {};
 		holds.fetch_add(1, std::memory_order_relaxed);
@@ -755,11 +759,15 @@ namespace DCLF::Features::Particles
 			return nullptr;
 		}
 		// The writer reuses the slot once the reader gives it back, so the renders expand a copy of their own.
-		if (!a_record.held || a_record.held->sequence != slot.sequence) {
-			a_record.held = std::make_shared<const Record::Slot>(slot);
+		if (!a_record.held || a_record.held->sequence != slot.sequence || a_record.heldBlends != a_blends) {
+			auto copy = std::make_shared<Record::Slot>(slot);
+			if (a_blends && !slot.worldSpace)
+				std::ranges::fill(copy->modelCentre, 0.0f);
+			a_record.held = std::move(copy);
+			a_record.heldBlends = a_blends;
 			copies.fetch_add(1, std::memory_order_relaxed);
 		}
-		PlacementOf(slot, a_out);
+		PlacementOf(*a_record.held, a_out);
 		a_out.particles = std::min<std::uint32_t>(static_cast<std::uint32_t>(slot.particles.size()), a_quads);
 		a_out.snapshot = true;
 		a_record.sameRuns = slot.sequence == a_record.expandedSequence ? a_record.sameRuns + 1 : 0;

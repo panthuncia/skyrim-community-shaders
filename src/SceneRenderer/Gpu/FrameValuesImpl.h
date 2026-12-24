@@ -341,6 +341,8 @@ namespace SceneRenderer
 			kClockMask = 3,
 			kFirstPersonRow = 4,
 			kPlayerBody = 8,
+			// With kFirstPersonRow: placed by the drawn first-person eye and never blended (PaletteRowsWrite::blends false).
+			kNewestOnly = 16,
 		};
 		static std::uint8_t RowClockOf(Simulation::Publication::Clock a_clock)
 		{
@@ -408,6 +410,13 @@ namespace SceneRenderer
 			camera.e[0] = a_eye.x;
 			camera.e[1] = a_eye.y;
 			camera.e[2] = a_eye.z;
+			return camera;
+		}
+		static Api::PaletteRowsCamera PaletteCameraOf(const BlendCamera& a_camera)
+		{
+			Api::PaletteRowsCamera camera{ .valid = true };
+			std::copy_n(a_camera.r, 9, camera.rotation);
+			std::copy_n(a_camera.e, 3, camera.eye);
 			return camera;
 		}
 		/** @brief A sampling job's sample times: its Main and Lane source seconds (0 unknown) and its snapshot's first-person anchor. */
@@ -529,20 +538,22 @@ namespace SceneRenderer
 			std::vector<std::pair<std::uint32_t, std::uint32_t>> movingBlocks, drawnMovingBlocks;
 		} drawn;
 		std::atomic<std::uint64_t> stillRows{ 0 }, stillBlocks{ 0 }, staleBlocks{ 0 }, aheadUploads{ 0 }, heldBack{ 0 };
-		// The class blocks the render half expands, by block offset: the newest applied ticket's copy, and the copy and camera the drawn
-		// rows were last expanded from. Chain owned.
+		// The class blocks the render half expands, by block offset: the newest applied ticket's copy with its first-person anchor, and
+		// the copy and camera the drawn rows were last expanded from. Chain owned.
 		struct HeldEntry
 		{
 			std::uint32_t rows = 0;
 			std::uint8_t paletteClass = 0;
 			bool firstPerson = false;
 			std::shared_ptr<const void> copy;
+			// First person: the anchor of the copy's sample, which its placement row is moved from. Invalid when the ticket had none.
+			Api::PaletteRowsCamera anchor;
 			// The copy the drawn rows were expanded from, null when they hold none. Held, so no newer copy can take its address.
 			std::shared_ptr<const void> expanded;
+			Api::PaletteRowsCamera expandedCamera;
 			std::uint32_t liveRows = 0;  // after an expansion, the rows past which the drawn rows are zero
 		};
 		std::map<std::uint32_t, HeldEntry> heldBlocks;
-		Api::PaletteRowsCamera heldCamera;  // the camera of the last expansion
 		std::vector<Api::PaletteRowsExpandWrite> heldWrites;
 		static constexpr std::size_t kExpandGrain = 32;  // blocks per expand call once a render's expansion fans out
 		std::vector<std::uint32_t> heldOffsets;

@@ -28,10 +28,8 @@ namespace SceneRenderer
 			return;
 		DCLF_ZONE("CS.DCLF.FrameValues.ExpandHeld");
 		const auto start = std::chrono::steady_clock::now();
-		const auto& camera = a_job.drawnCamera;
-		const bool sameCamera = camera.valid == heldCamera.valid && std::memcmp(camera.rotation, heldCamera.rotation, sizeof(camera.rotation)) == 0 &&
-		                        std::memcmp(camera.eye, heldCamera.eye, sizeof(camera.eye)) == 0;
-		heldCamera = camera;
+		// First-person blocks of a ticket without an anchor: their placement rows are the sampled ones, and they face the drawn eye.
+		const auto unanchored = a_job.havePlace ? PaletteCameraOf(a_job.place) : a_job.drawnCamera;
 		std::vector<PaletteRow>* out = nullptr;
 		std::uint64_t blocks = 0, rowCount = 0, skipped = 0;
 		for (std::uint8_t c = 0; c < Api::kPaletteRowsClasses; ++c) {
@@ -46,32 +44,34 @@ namespace SceneRenderer
 				const auto at = PaletteRowsOf(offset, held.rows);
 				if (std::size_t(at.current) + held.rows > drawn.palettes.Size())
 					continue;
-				// A frozen system seen from where it was last expanded draws the rows it has.
-				if (sameCamera && held.expanded == held.copy) {
+				const auto& camera = !held.firstPerson ? a_job.drawnCamera : held.anchor.valid ? held.anchor : unanchored;
+				// A frozen system seen from where it was last expanded draws the rows it has, and so does a first-person one between two
+				// samples: its anchor stays, and the placement row alone follows the drawn view.
+				if (held.expanded == held.copy && held.expandedCamera == camera) {
 					++skipped;
 					continue;
 				}
 				if (!out)
 					out = &drawn.palettes.Mutable();
 				// Until its first expansion the block's drawn rows hold what was there before: all of them are written.
-				heldWrites.push_back({ held.copy.get(), held.firstPerson, held.rows, (*out)[at.current].v, held.expanded ? std::min(held.liveRows, held.rows) : held.rows });
+				heldWrites.push_back({ held.copy.get(), &camera, held.rows, (*out)[at.current].v, held.expanded ? std::min(held.liveRows, held.rows) : held.rows });
 				heldOffsets.push_back(offset);
 			}
 			if (heldWrites.empty())
 				continue;
 			// Blocks are independent. Past a few dozen they spread over DCLF's pool, as the sampling job's chunks do.
 			const auto expand = entry->contribution.expand;
-			const auto* globals = a_job.globals.get();
 			if (heldWrites.size() <= kExpandGrain)
-				expand({ camera, globals, heldWrites });
+				expand({ heldWrites });
 			else
 				::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.FrameValues.ExpandHeld", heldWrites.size(), kExpandGrain,
-					[&](std::size_t a_begin, std::size_t a_end) { expand({ camera, globals, std::span(heldWrites).subspan(a_begin, a_end - a_begin) }); });
+					[&](std::size_t a_begin, std::size_t a_end) { expand({ std::span(heldWrites).subspan(a_begin, a_end - a_begin) }); });
 			for (std::size_t w = 0; w < heldWrites.size(); ++w) {
 				auto& held = heldBlocks[heldOffsets[w]];
 				const std::uint32_t before = held.expanded ? std::min(held.liveRows, held.rows) : held.rows;
 				const std::uint32_t written = std::min(std::max(before, heldWrites[w].liveRows), held.rows);
 				held.expanded = held.copy;
+				held.expandedCamera = *heldWrites[w].camera;
 				held.liveRows = heldWrites[w].liveRows;
 				if (written)
 					drawn.palettes.MarkRange(PaletteRowsOf(heldOffsets[w], held.rows).current, written);
@@ -145,7 +145,7 @@ namespace SceneRenderer
 	Blend::Drawn FrameValues::Impl::Blending::At(Blend::Track<S>& a_track) const
 	{
 		const bool firstPerson = a_track.clock & kFirstPersonRow;
-		if (reset && a_track.count > 1)
+		if ((reset || (a_track.clock & kNewestOnly)) && a_track.count > 1)
 			a_track.DropOldest(a_track.count - 1u, firstPerson);
 		return a_track.At(job.present.present[(a_track.clock & kClockMask) - 1], job.present.active, firstPerson);
 	}

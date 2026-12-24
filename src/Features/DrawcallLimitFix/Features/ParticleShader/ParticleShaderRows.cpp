@@ -118,6 +118,9 @@ namespace DCLF::Features::ParticleShader
 				item.state = snapshots.Follow(item.geometry);
 		}
 
+		/** @brief Whether the particles lie in world space: the geometry's world does not carry them. */
+		bool WorldSpace(const Snapshots::Slot& a_slot) { return Field<std::uint8_t>(a_slot.property.data(), 0x88 - kPropertyStart) != 0; }
+
 		/** @brief The header rows from the snapshot's property values, as SetupGeometry writes its constants. */
 		void WriteHeader(const Snapshots::Slot& a_slot, const FrameInput& a_input, float* a_rows)
 		{
@@ -130,7 +133,7 @@ namespace DCLF::Features::ParticleShader
 				row[2] = a_z;
 				row[3] = a_w;
 			};
-			const bool worldSpace = Field<std::uint8_t>(a_slot.property.data(), 0x88 - kPropertyStart) != 0;
+			const bool worldSpace = WorldSpace(a_slot);
 			const float* w = a_slot.world;  // row-major 3x4, rotation times scale
 			set(0, 0.0f, P(0x8C), P(0x94), P(0x9C));
 			set(1, P(0xF4), P(0xF8), P(0xFC), 0.0f);
@@ -175,6 +178,7 @@ namespace DCLF::Features::ParticleShader
 				std::memcpy(write.world, slot->world, sizeof(write.world));
 				std::memcpy(write.bound, slot->bound, sizeof(write.bound));
 				write.placed = true;
+				write.blends = !WorldSpace(*slot);
 			}
 		}
 

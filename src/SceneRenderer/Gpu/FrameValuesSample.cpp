@@ -1174,13 +1174,16 @@ namespace SceneRenderer
 					HideRow(row);
 			}
 			bool changes = deferred.layerChanged;
-			if (std::memcmp(&out[item.slot], &row, sizeof(row)) != 0) {
+			// A first-person row is relative to its sample's eye, so it is staged with every sample: the eye moves while the row stays.
+			const bool anchored = item.firstPerson && write.placed;
+			const bool differs = std::memcmp(&out[item.slot], &row, sizeof(row)) != 0;
+			if (differs || anchored) {
 				out[item.slot] = row;
 				a_out.rowPrevious[item.slot] = kSampledPrevious;
-				a_out.rowClock[item.slot] = kNoClock;
+				a_out.rowClock[item.slot] = anchored ? kMainClock | kFirstPersonRow | (write.blends ? 0 : kNewestOnly) : kNoClock;
 				a_out.rowTurn[item.slot] = {};
 				a_mine.slots.insert(a_mine.slots.begin() + static_cast<std::ptrdiff_t>(deferred.slotsAt), item.slot);
-				changes = true;
+				changes |= differs;
 			}
 			// A block whose write handed a copy is expanded by every render's upload, and its sampled rows are left as they were. A write
 			// that could have and did not drops the block's earlier copy, and its rows are staged even when the sampled ones match them:

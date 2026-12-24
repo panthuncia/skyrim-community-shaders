@@ -24,6 +24,8 @@ namespace DCLF::Features::FirstPerson
 		// f1stPersonFarDepthRange and its ControlDriven variant, picked by RenderDepth's second argument.
 		constexpr Engine::Offset kFarDepthRange{ { 388994 }, { 512174 } }, kFarDepthRangeControlDriven{ { 388997 }, { 512176 } };
 
+		constexpr std::size_t kDepthRangeOffset = 40 * 16 + 3 * sizeof(float);  // CameraPosAdjust.w in VS_PerFrame
+
 		using ViewSubmit = IndirectDraws::ViewSubmit;
 
 		// Builds VS_PerFrame (b12) for the first-person camera: the world camera's rotation at the first-person eye (DrawWorld +0x00, the
@@ -63,6 +65,10 @@ namespace DCLF::Features::FirstPerson
 			const Draws::PreviousCamera current{ view.viewProj, eye };
 			f.perFrame.fill(std::byte{ 0 });
 			Draws::PerFrameBlock(view, Draws::FrameBlockNow(), true, f.havePrevious ? &f.previous : &current, f.perFrame.data());
+			// CameraPosAdjust.w: the largest depth of the view's viewport, for the effects' soft fade (Effect.hlsl). The view reads the main
+			// view's frame rows, so its camera block is the only place for a value of its own.
+			const float depthRange = IndirectDraws::Get().ViewDepthRange(gView);
+			std::memcpy(f.perFrame.data() + kDepthRangeOffset, &depthRange, sizeof(depthRange));
 			f.viewProj = view.viewProj;
 			f.eye = eye;
 			f.previous = current;

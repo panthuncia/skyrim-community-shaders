@@ -108,6 +108,7 @@ namespace DCLF::Features::Particles
 			float world[12]{};
 			float bound[4]{};
 			std::uint32_t particles = 0;
+			bool worldSpace = false;  // its particles lie in world space: the snapshot's world does not carry them
 			bool snapshot = false;  // false: no snapshot yet (the block is all degenerate quads, the placement the engine's)
 		};
 		/** @brief Expands a record's newest snapshot faced to a_camera into a_rows, back to front. One thread per record. */
@@ -118,8 +119,10 @@ namespace DCLF::Features::Particles
 		 * @brief A record's newest snapshot as an immutable copy for the renders to expand (ExpandHeld), and its placement in a_out
 		 * (world, bound and particles; no rows). The record hands out one copy while its snapshot is unchanged. Null, with
 		 * a_out.snapshot false, before the record's first snapshot. One thread per record.
+		 * @param a_blends a render may draw the placement between two snapshots' (PaletteRowsWrite::blends). The copy of a system in its own
+		 * space then has its quads relative to the system, not to the bound's centre, which moves with the particles.
 		 */
-		std::shared_ptr<const void> Hold(Record& a_record, std::uint32_t a_quads, Expanded& a_out);
+		std::shared_ptr<const void> Hold(Record& a_record, std::uint32_t a_quads, bool a_blends, Expanded& a_out);
 		/**
 		 * @brief Expands a copy Hold made, faced to a_camera, into a_rows (a block of a_quads quads) as Expand does, and returns the quads
 		 * it wrote. a_rows' quads from a_liveQuads on are zero already: past the quads it writes, it zeroes only those before
