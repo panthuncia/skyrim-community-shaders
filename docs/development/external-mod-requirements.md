@@ -44,6 +44,9 @@ There are two calls:
   engine's loader leaves them; otherwise the shape is not drawn, and the log says why. Any number of partitions works, and up to 256
   bones. A new index list or vertex buffer needs a new `NiSkinPartition`: the mesh is kept as long as its partition set and vertex
   buffer stay the same.
+- `SWF_FIELD_MATERIAL` on a shader property covers its material's values and textures, and a `BSEffectShaderData` the plugin puts on it to
+  tint or highlight an object. No report is needed for that data when the plugin uses the engine's setter, or asks `AcceptsEffectData`
+  first on the main thread, as CommonLib's `TintScenegraph` does.
 - `Write(kind, object, value)` makes the store for the plugin and reports it (`SWF_WRITE_HIDDEN`, `SWF_WRITE_SHADER_PROPERTY`,
   `SWF_WRITE_ALPHA_PROPERTY`, `SWF_WRITE_ALPHA_FLAGS`). Prefer it where a `kind` exists. It reports nothing when the field
   already holds the value, so it cannot report a store made before it.
