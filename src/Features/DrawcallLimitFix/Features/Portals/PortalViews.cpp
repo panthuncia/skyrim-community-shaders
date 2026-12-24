@@ -1241,7 +1241,7 @@ namespace DCLF
 		crossed.clear();
 		states.clear();  // FUN_1401a4a00, before the walk
 		boxes.clear();
-		const auto nearPoint = SetCamera(cam);
+		nearPoint = SetCamera(cam);
 		if (dump.active)
 			DumpHeader(nearPoint, At<float>(cam, kCameraFrustum + 0x10));
 		WalkFrom(graph, nearPoint);
@@ -1323,6 +1323,15 @@ namespace DCLF
 	bool PortalViews::IsPortal(const void* a_plane) const
 	{
 		return copy ? copy->IsPortal(a_plane) : RttiIs(a_plane, "BSPortal");
+	}
+
+	const void* PortalViews::CameraRoom(const void* a_previous) const
+	{
+		if (!frame.valid)
+			return nullptr;
+		if (a_previous && roomIndex && roomIndex->contains(a_previous) && RoomHolds(a_previous, nearPoint))
+			return a_previous;
+		return frame.cameraRoom;
 	}
 
 	bool PortalViews::RoomHolds(const void* a_room, const RE::NiPoint3& a_point) const

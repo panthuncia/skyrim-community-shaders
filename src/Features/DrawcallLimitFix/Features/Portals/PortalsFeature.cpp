@@ -32,8 +32,8 @@ namespace DCLF::Features::Portals
 
 		/**
 		 * The engine's main camera walk in native. Its products are covered: CS answers Main::IsRoomVisible from PortalViews, native
-		 * builds no scene lists from the walk's map, and the list processes take the camera in the game half. So native skips the
-		 * walk, and the world bound refreshes of the rooms (in the setup) and of the cells' multibound nodes (in the walk's function)
+		 * builds no scene lists from the walk's map, the list processes take the camera in the game half, and WriteCameraRoom keeps the
+		 * camera's room for the sky. So native skips the walk, and the world bound refreshes of the rooms (in the setup) and of the cells' multibound nodes (in the walk's function)
 		 * that race the overlapped tail's writers. The rest runs as before: the occluder resets, the planes' judgement (AE 106380),
 		 * the frustums, the multibound results the tree loop reads, the land fade ramp and the distant objects' cull.
 		 */
@@ -114,6 +114,26 @@ namespace DCLF::Features::Portals
 				return true;
 			}
 
+			/**
+			 * @brief The camera's room in the process's portal entry, which the skipped walk sets. Sky::Update reads it (AE 36616, SE 35606) for
+			 * the room's lighting template: an interior's ambient, directional and fog colours. Main thread, after PortalViews' walk, through
+			 * the engine's setter (AE 76116, SE 74392), which moves the references. Without a graph the engine leaves the room as it was.
+			 */
+			void WriteCameraRoom(void* a_process)
+			{
+				constexpr std::size_t kProcessEntry = 0x30190, kEntryCameraRoom = 0x30;
+				const auto& views = PortalViews::Get();
+				void* const entry = a_process ? Engine::At<void*>(static_cast<const std::byte*>(a_process), kProcessEntry) : nullptr;
+				if (!entry || !views.Current().valid)
+					return;
+				const void* const previous = Engine::At<const void*>(static_cast<const std::byte*>(entry), kEntryCameraRoom);
+				const void* const room = views.CameraRoom(previous);
+				if (room == previous)
+					return;
+				static REL::Relocation<void (*)(void*, void*)> setCameraRoom{ REL::RelocationID(74392, 76116) };
+				setCameraRoom(entry, const_cast<void*>(room));
+			}
+
 			void Report()
 			{
 				const auto setupCount = setups.load(), walkCount = walks.load();
@@ -184,6 +204,8 @@ namespace DCLF::Features::Portals
 				// Only with the entry ownership installed (written once at PostPostLoad), which needs this thunk.
 				if (Extensions::EntryOwnershipInstalled())
 					PortalViews::Get().Build();
+				if (EngineWalk::skip.load(std::memory_order_relaxed))
+					EngineWalk::WriteCameraRoom(a_process);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
