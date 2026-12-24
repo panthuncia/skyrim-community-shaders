@@ -5,7 +5,7 @@
 // - The builds: the scene lane posts each resident shape's bend data build (TreeShapes::BuildBendData) to one background lane, which
 //   keeps the LOD blocks' trunk cards, grouped crowns and trunk segments, and frees the positions. A shape that follows its block (a
 //   crown built before its trunks, a tree-mod or grouped LOD4 crown, a trunk with segments) is built again from its units when the
-//   block gains more, as the engine draws' BendWeights does.
+//   block gains more.
 // - The family: a shape gets rows in the tree LOD wind buffer once its data is built, as many as the data takes, so the buffer's size
 //   follows the publications. The object records' word 6 names the first row, for every slot that draws a part of the shape.
 // - The buffer (t99): rows 0-4 the frame's TreeWindCB, latched by the depth commit, so the Z-prepass and the colour pass read the same
@@ -276,7 +276,7 @@ namespace DCLF::Features::TreeWind
 				source.triangleCount = shape.facts.triangleCount;
 				source.worldScale = shape.facts.worldScale;
 				source.treeName = shape.facts.treeName;
-				// Keyed by vertex buffer, as the engine draws' builds are, so a shape captured again adds its trunk cards once.
+				// Keyed by vertex buffer, so a shape captured again adds its trunk cards once.
 				result.built = TreeShapes::BuildBendData(a_block->cards, shape.vertexBuffer, source, shape.kind, shape.treeMods, *data, shape.units);
 				shape.positions = {};
 				shape.indices = {};
@@ -542,7 +542,7 @@ namespace DCLF::Features::TreeWind
 
 		/**
 		 * @brief Every main commit sends the bend data the adopted publication lists and the adopted version lacks. The depth commit
-		 * also latches the frame's wind, set in TreeWind::Reset like the engine draws' b3.
+		 * also latches the frame's wind, set in TreeWind::Reset.
 		 */
 		void LodCommit(const Api::CommitContext& a_commit)
 		{
@@ -648,7 +648,7 @@ namespace DCLF::Features::TreeWind
 		const bool treeMods = (mode & kModeTreeMods) != 0;
 		if (!facts.vertexCount || TreeShapes::Classify(facts, treeMods) == Kind::None)
 			return nullptr;
-		// Positions must be full-precision floats at offset 0, as the engine draws' BendWeights reads them.
+		// Positions must be full-precision floats at offset 0.
 		auto& desc = renderer->vertexDesc;
 		const std::uint32_t stride = desc.GetSize();
 		if (stride < 16 || desc.GetAttributeOffset(RE::BSGraphics::Vertex::Attribute::VA_TEXCOORD0) != 16)

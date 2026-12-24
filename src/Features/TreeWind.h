@@ -2,17 +2,14 @@
 
 #include "Buffer.h"
 #include "Feature.h"
-#include "Snapshot/FrameSnapshot.h"
 #include "Snapshot/PresentationClock.h"
-#include "TreeWind/TreeShapes.h"
 
 /**
  * @brief Wind sway for DynDOLOD tree LOD.
  *
- * Keeps a wind clock that follows the weather and binds it to the vertex shader (b3) for Lighting and
- * Utility draws. The TREE_WIND define adds the matching vertex offset to Lighting.hlsl and Utility.hlsl,
- * so the colour, depth and shadow passes move together. The object LOD vertex shaders cannot tell tree
- * LOD apart at compile time, so each draw gets either the swaying (on) or the still (off) buffer.
+ * Keeps a wind clock that follows the weather. The TREE_WIND define adds the matching vertex offset to
+ * Lighting.hlsl and Utility.hlsl, so the colour, depth and shadow passes move together. Drawcall Limit Fix's
+ * records give each tree LOD shape its wind and bend data.
  */
 struct TreeWind : Feature
 {
@@ -91,38 +88,17 @@ public:
 
 	/** @brief Stands down when the old Windswept Tree LOD plugin is installed, which sways the same trees. */
 	virtual void PostPostLoad() override;
-	virtual void SetupResources() override;
 
-	/** @brief Advances the wind clock once per new snapshot and uploads the on and off buffers, once per render frame. */
+	/** @brief Advances the wind clock once per new snapshot and sets the wind block, once per render frame. */
 	virtual void Reset() override;
 
-	/** @brief Binds the wind buffer, and the bend data for a tree LOD draw, for the current Lighting, Utility or DistantTree draw when they differ from what is bound. Called from State::Draw for draws only. */
-	void SetShaderResources(ID3D11DeviceContext* a_context);
-
-	/** @brief The frame's wind block as the DistantTree draws read it, set in Reset. Drawcall Limit Fix copies it into its tree LOD rows. Render thread. */
+	/** @brief The frame's wind block set in Reset. Drawcall Limit Fix copies it into its tree LOD rows. Render thread. */
 	const WindCB& FrameWind() const { return frameWind; }
 
 	void ApplyPreset(Preset a_preset);
 
-	/** @brief Picks out the tree LOD draws between SetupGeometry and RestoreGeometry of the Lighting and Utility shaders. */
-	void BeginDraw(RE::BSRenderPass* a_pass);
-	void EndDraw();
-
-	struct Hooks;
-
 private:
-	std::unique_ptr<ConstantBuffer> windOnCB;
-	std::unique_ptr<ConstantBuffer> windOffCB;
 	WindCB frameWind{};
-
-	TreeShapes::BendWeights bendWeights;
-	// Bend data of the tree LOD shape being drawn, nullptr for every other draw
-	ID3D11ShaderResourceView* drawBendWeights = nullptr;
-	// What Tree Wind last bound at VS b3 and t120 this frame: nothing else binds those slots, so a draw that
-	// needs the same buffer skips the call. Cleared every frame in Reset, so each frame binds afresh.
-	ID3D11Buffer* boundWindCB = nullptr;
-	ID3D11ShaderResourceView* boundBendWeights = nullptr;
-	bool swayActive = false;  // set once per frame in Reset: sway on and no map menu open
 
 	double phase = 0.0;
 	double prevPhase = 0.0;
@@ -132,7 +108,4 @@ private:
 	float statusWind = 0.0f;
 	float statusStorminess = 0.0f;
 	float statusGust = 0.0f;
-
-	// Bend data built with the other tree-mod setting is freed
-	bool bendWeightsTreeModSupport = true;
 };

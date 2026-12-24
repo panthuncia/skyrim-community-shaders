@@ -4232,7 +4232,6 @@
     "feature.tree_wind.presets": "Пресеты",
     "feature.tree_wind.presets_tooltip": "Задаёт значения раскачивания, скорости, трепетания и порывов. Дистанции и пороги погоды остаются как есть.",
     "feature.tree_wind.status": "Ветер погоды {:.2f}   штормовость {:.2f}   сила порыва {:.2f}",
-    "feature.tree_wind.status_shapes": "Формы LOD деревьев с данными изгиба: {}",
     "feature.tree_wind.sway": "Раскачивание",
     "feature.tree_wind.tree_mod_support": "Поддержка модов деревьев",
     "feature.tree_wind.tree_mod_support_tooltip": "Также раскачивает 3D-LOD деревьев из модов деревьев, созданных иначе, чем собственные модели DynDOLOD, например Happy Little Trees, Nature of the Wild Lands и Ulvenwald.",

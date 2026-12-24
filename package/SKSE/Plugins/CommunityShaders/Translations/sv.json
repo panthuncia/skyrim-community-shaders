@@ -4231,7 +4231,6 @@
     "feature.tree_wind.presets": "Förinställningar",
     "feature.tree_wind.presets_tooltip": "Ange värdena för gungning, hastighet, fladder och byar. Avstånd och vädertrösklar förblir oförändrade.",
     "feature.tree_wind.status": "Vädervind {:.2f}   stormighet {:.2f}   byarnas styrka {:.2f}",
-    "feature.tree_wind.status_shapes": "Former för träd-LOD med böjdata: {}",
     "feature.tree_wind.sway": "Gunga",
     "feature.tree_wind.tree_mod_support": "Stöd för trädmoddar",
     "feature.tree_wind.tree_mod_support_tooltip": "Låter även 3D-träd-LOD från trädmoddar som är byggda på ett annat sätt än DynDOLODs egna modeller gunga, till exempel Happy Little Trees, Nature of the Wild Lands och Ulvenwald.",

@@ -4230,7 +4230,6 @@
     "feature.tree_wind.presets": "预设",
     "feature.tree_wind.presets_tooltip": "设置摇摆、速度、颤动和阵风值。距离和天气阈值保持不变。",
     "feature.tree_wind.status": "天气风力 {:.2f}   风暴程度 {:.2f}   阵风强度 {:.2f}",
-    "feature.tree_wind.status_shapes": "带有弯曲数据的树木 LOD 模型：{}",
     "feature.tree_wind.sway": "摇摆",
     "feature.tree_wind.tree_mod_support": "树木 Mod 支持",
     "feature.tree_wind.tree_mod_support_tooltip": "同时使树木 Mod 的 3D 树木 LOD 摇摆，这些模型与 DynDOLOD 自身的模型构建方式不同，例如 Happy Little Trees、Nature of the Wild Lands 和 Ulvenwald。",

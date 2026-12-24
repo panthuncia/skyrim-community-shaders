@@ -4230,7 +4230,6 @@
     "feature.tree_wind.presets": "プリセット",
     "feature.tree_wind.presets_tooltip": "揺れ、速さ、はためき、突風の値を設定します。距離と天候のしきい値はそのままです。",
     "feature.tree_wind.status": "天候の風 {:.2f}   嵐の度合い {:.2f}   突風の強さ {:.2f}",
-    "feature.tree_wind.status_shapes": "曲げのデータを持つ木の LOD の形状: {}",
     "feature.tree_wind.sway": "揺れ",
     "feature.tree_wind.tree_mod_support": "木の Mod への対応",
     "feature.tree_wind.tree_mod_support_tooltip": "DynDOLOD 独自のモデルとは異なる方法で作られた木の Mod の 3D の木の LOD も揺らします。たとえば Happy Little Trees、Nature of the Wild Lands、Ulvenwald などです。",

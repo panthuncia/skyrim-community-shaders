@@ -4232,7 +4232,6 @@
     "feature.tree_wind.presets": "Presety",
     "feature.tree_wind.presets_tooltip": "Ustaw wartości kołysania, prędkości, drgania i podmuchów. Odległości i progi pogody pozostają bez zmian.",
     "feature.tree_wind.status": "Wiatr pogodowy {:.2f}   burzliwość {:.2f}   siła podmuchu {:.2f}",
-    "feature.tree_wind.status_shapes": "Kształty LOD drzew z danymi zginania: {}",
     "feature.tree_wind.sway": "Kołysanie",
     "feature.tree_wind.tree_mod_support": "Obsługa modów drzew",
     "feature.tree_wind.tree_mod_support_tooltip": "Kołysze też trójwymiarowe LOD drzew z modów drzew zbudowanych inaczej niż modele DynDOLOD, na przykład Happy Little Trees, Nature of the Wild Lands i Ulvenwald.",

@@ -253,11 +253,6 @@ void State::Draw(bool a_isCompute)
 			cloudShadows.SkyShaderHacks();
 		}
 
-		if (globals::features::realRain.loaded && !RenderGraph::Engine::GraphMode()) {
-			ZoneScopedN("RealRain::ParticleShaderHacks");
-			globals::features::realRain.ParticleShaderHacks();
-		}
-
 		if (terrainHelper.loaded) {
 			ZoneScopedN("TerrainHelper::SetShaderResources");
 			terrainHelper.SetShaderResources(context);
@@ -271,12 +266,6 @@ void State::Draw(bool a_isCompute)
 		if (truePBR.loaded) {
 			ZoneScopedN("TruePBR::SetShaderResources");
 			truePBR.SetShaderResources(context);
-		}
-
-		// Dispatches keep the last graphics shader in currentShader, and their compute shaders read no wind
-		if (globals::features::treeWind.loaded && !a_isCompute) {
-			ZoneScopedN("TreeWind::SetShaderResources");
-			globals::features::treeWind.SetShaderResources(context);
 		}
 
 		if (globals::features::extendedMaterials.loaded) {

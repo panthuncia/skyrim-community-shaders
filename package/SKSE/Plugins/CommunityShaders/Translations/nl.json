@@ -4232,7 +4232,6 @@
     "feature.tree_wind.presets": "Presets",
     "feature.tree_wind.presets_tooltip": "Stelt de waarden voor zwaaien, snelheid, fladderen en windvlagen in. Afstanden en drempels van het weer blijven ongewijzigd.",
     "feature.tree_wind.status": "Weerwind {:.2f}   stormachtigheid {:.2f}   sterkte windvlaag {:.2f}",
-    "feature.tree_wind.status_shapes": "Vormen van bomen in LOD met buigdata: {}",
     "feature.tree_wind.sway": "Zwaaien",
     "feature.tree_wind.tree_mod_support": "Ondersteuning voor boommods",
     "feature.tree_wind.tree_mod_support_tooltip": "Laat ook de 3D-LOD van bomen uit boommods meebewegen die anders zijn gebouwd dan de eigen modellen van DynDOLOD, zoals Happy Little Trees, Nature of the Wild Lands en Ulvenwald.",

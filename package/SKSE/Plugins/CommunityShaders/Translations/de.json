@@ -4232,7 +4232,6 @@
     "feature.tree_wind.presets": "Presets",
     "feature.tree_wind.presets_tooltip": "Setzt die Werte für Schwingung, Geschwindigkeit, Flattern und Böen. Distanzen und Wetterschwellen bleiben unverändert.",
     "feature.tree_wind.status": "Wetterwind {:.2f}   Sturmstärke {:.2f}   Böenstärke {:.2f}",
-    "feature.tree_wind.status_shapes": "Baum-LOD-Formen mit Biegedaten: {}",
     "feature.tree_wind.sway": "Schwingung",
     "feature.tree_wind.tree_mod_support": "Unterstützung für Baum-Mods",
     "feature.tree_wind.tree_mod_support_tooltip": "Lässt auch 3D-Baum-LODs von Baum-Mods schwingen, die anders gebaut sind als die eigenen Modelle von DynDOLOD, etwa Happy Little Trees, Nature of the Wild Lands und Ulvenwald.",

@@ -4232,7 +4232,6 @@
     "feature.tree_wind.presets": "Presets",
     "feature.tree_wind.presets_tooltip": "Establece los valores de balanceo, velocidad, aleteo y ráfagas. Las distancias y los umbrales del clima no cambian.",
     "feature.tree_wind.status": "Viento del clima {:.2f}   intensidad de tormenta {:.2f}   fuerza de la ráfaga {:.2f}",
-    "feature.tree_wind.status_shapes": "Formas LOD de árboles con datos de curvatura: {}",
     "feature.tree_wind.sway": "Balanceo",
     "feature.tree_wind.tree_mod_support": "Soporte de mods de árboles",
     "feature.tree_wind.tree_mod_support_tooltip": "También balancea el LOD 3D de árboles de mods de árboles construidos de forma distinta a los modelos propios de DynDOLOD, como Happy Little Trees, Nature of the Wild Lands y Ulvenwald.",
