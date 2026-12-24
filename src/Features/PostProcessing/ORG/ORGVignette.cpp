@@ -34,7 +34,7 @@ namespace ORGPostChain
 			LatchRegion<Vignette::VignetteCB> constants;
 		};
 
-		/** @brief Vignette::Draw on the graph. */
+		/** @brief The vignette draw. */
 		class VignetteEffect final : public Effect
 		{
 		public:
@@ -69,4 +69,3 @@ namespace ORGPostChain
 
 	std::unique_ptr<Effect> MakeVignette() { return std::make_unique<VignetteEffect>(); }
 }
-

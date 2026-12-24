@@ -36,7 +36,7 @@ namespace ORGPostChain
 		};
 
 		/**
-		* @brief Camera::Draw on the graph: the lens pass into a transient lens image of the chain, then the finish pass into the
+		* @brief The lens pass into a transient lens image of the chain, then the finish pass into the
 		* output. The chain declares it on the effect's enabled. Film grain reads SharedData's frame count, so the chain uploads the
 		* shared constants.
 		*/
@@ -98,4 +98,3 @@ namespace ORGPostChain
 
 	std::unique_ptr<Effect> MakeCamera() { return std::make_unique<CameraEffect>(); }
 }
-

@@ -11,9 +11,7 @@
  * 3. Blur: Apply motion blur using neighborhood velocities and depth comparison
  */
 
-#include "../../Buffer.h"
 #include "PostProcessFeature.h"
-#include <EASTL/unique_ptr.h>
 
 struct MotionBlur : public PostProcessFeature
 {
@@ -27,9 +25,6 @@ struct MotionBlur : public PostProcessFeature
 	virtual inline bool DisableInMainLoadingMenu() const override { return true; }
 
 	// Constants
-	static constexpr float MaxBlurRadius = 40.0f;
-	static constexpr float DepthBiasFactor = 1.5f;
-	static constexpr int UseDepthBounds = 1;
 	static constexpr int FixedGridSize = 20;
 
 	// Motion scale presets
@@ -70,31 +65,6 @@ struct MotionBlur : public PostProcessFeature
 		}
 	}
 
-	// D3D Resources
-	winrt::com_ptr<ID3D11SamplerState> linearSampler;
-	winrt::com_ptr<ID3D11SamplerState> pointSampler;
-
-	// Compute shaders
-	winrt::com_ptr<ID3D11ComputeShader> horizontalPassShader;   // Pass 1a
-	winrt::com_ptr<ID3D11ComputeShader> verticalPassShader;     // Pass 1b
-	winrt::com_ptr<ID3D11ComputeShader> neighborMaxPassShader;  // Pass 2
-	winrt::com_ptr<ID3D11ComputeShader> blurPassShader;         // Pass 3
-
-	// ConstantBuffer wrapper objects
-	eastl::unique_ptr<ConstantBuffer> blurConstantBufferObj;
-	eastl::unique_ptr<ConstantBuffer> reductionPassConstantBufferObj;
-
-	// Textures
-	eastl::unique_ptr<Texture2D> horizontalPassTexture;  // [grid x height]
-	eastl::unique_ptr<Texture2D> verticalPassTexture;    // [grid x grid]
-	eastl::unique_ptr<Texture2D> neighborMaxTexture;     // [grid x grid]
-	eastl::unique_ptr<Texture2D> blurOutputTexture;      // Full resolution
-	uint32_t idleFrames = 0;
-
-	// Dimensions tracking
-	uint32_t lastWidth = 0;
-	uint32_t lastHeight = 0;
-
 	// Constant buffer structs
 	struct alignas(16) MotionBlurConstantBuffer
 	{
@@ -109,23 +79,11 @@ struct MotionBlur : public PostProcessFeature
 		float4 TargetResolution;  // xy: output color resolution
 	};
 
-	// CB instances
-	MotionBlurConstantBuffer motionBlurCB;
-	ReductionPassConstantBuffer reductionPassCB;
-
-	// Cache for optimization
-	MotionBlurConstantBuffer lastMotionBlurCB = {};
-	ReductionPassConstantBuffer lastReductionPassCB = {};
-
 	// Interface methods
-	void SetupResources() override;
-	void ClearShaderCache() override;
-	void ReleaseIdleResources() override;
 	void RestoreDefaultSettings() override;
 	void LoadSettings(json&) override;
 	void SaveSettings(json&) override;
 	void DrawSettings() override;
-	void Draw(TextureInfo&) override;
 
 	/** @brief One frame's constants for the blur pass and the reduction passes. */
 	struct FrameConstants
@@ -137,22 +95,7 @@ struct MotionBlur : public PostProcessFeature
 	/**
 	 * @brief This frame's constants for an output of a_targetResolution pixels (the full texture size): the velocity scale from
 	 * the preset, or from Cinematic Camera's shutter angle while it drives the lens, and the motion vectors' scale under
-	 * upscaling. Shared by the D3D11 draw and the ORG chain.
+	 * upscaling. The ORG chain latches them (ORG/ORGMotionBlur.cpp).
 	 */
 	FrameConstants Constants(float2 a_targetResolution) const;
-
-	// Helper methods
-	void CompileComputeShaders();
-	bool CheckAndResizeResources(const TextureInfo& inout_tex);
-	bool UpdateConstantBuffers();
-	void SetupComputePass(ID3D11ComputeShader* shader,
-		ID3D11ShaderResourceView** srvs,
-		uint32_t srvCount,
-		ID3D11UnorderedAccessView* uav,
-		ID3D11Buffer* constantBuffer);
-	void ClearComputeResources(uint32_t srvCount = 1);
-	void ExecuteHorizontalPass();
-	void ExecuteVerticalPass();
-	void ExecuteNeighborMaxPass();
-	void ExecuteBlurPass(TextureInfo& inout_tex);
 };

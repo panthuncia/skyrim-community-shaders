@@ -280,7 +280,7 @@ namespace SIE
 		 *  slot lets run. */
 		void ReleaseDispatchSlot(bool a_started);
 		/** @brief Queues a compile closure that isn't a ShaderCompilationTask (currently:
-		 *  standalone compute-shader compiles from PostProcessFeature::CompileComputeShadersAsync)
+		 *  standalone shader compiles from EnqueueStandaloneShaderCompile)
 		 *  to share the same dispatchedTasksInFlight budget as the main permutation matrix. Dispatches a job for it. */
 		void EnqueueAux(std::function<void()> work);
 		/** @brief Resets all task queues and counters for a fresh compilation pass. */

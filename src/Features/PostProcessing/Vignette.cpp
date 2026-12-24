@@ -4,8 +4,6 @@
 
 #include "Features/PostProcessing.h"
 #include "I18n/I18n.h"
-#include "RasterPass.h"
-#include "ShaderCache.h"
 #include "State.h"
 #include "Util.h"
 #include "Utils/Switches.h"
@@ -65,45 +63,6 @@ void Vignette::SaveSettings(json& o_json)
 	o_json = settings;
 }
 
-void Vignette::SetupResources()
-{
-	logger::debug("Creating buffers...");
-	{
-		vignetteCB = eastl::make_unique<ConstantBuffer>(ConstantBufferDesc<VignetteCB>());
-	}
-
-	CompileRasterShaders();
-}
-
-void Vignette::ClearShaderCache()
-{
-	BumpShaderGeneration();
-	const auto shaderPtrs = std::array{
-		&vignettePS
-	};
-
-	{
-		std::lock_guard lock(shaderMutex);
-		for (auto shader : shaderPtrs)
-			if ((*shader)) {
-				(*shader)->Release();
-				shader->detach();
-			}
-	}
-
-	globals::shaderCache->ReloadShaderSources();
-	CompileRasterShaders();
-}
-
-void Vignette::CompileRasterShaders()
-{
-	const std::vector<PixelShaderCompileInfo> shaderInfos = {
-		{ &vignettePS, "vignette.ps.hlsl" },
-	};
-
-	CompileRasterShadersAsync(L"Data\\Shaders\\PostProcessing\\Vignette", {}, shaderInfos);
-}
-
 Vignette::VignetteCB Vignette::Constants(float2 a_res) const
 {
 	Settings effective = settings;
@@ -120,44 +79,4 @@ Vignette::VignetteCB Vignette::Constants(float2 a_res) const
 		.AspectRatio = a_res.y / a_res.x / effective.Anamorphism,
 		.RcpDynRes = float2(1.f) / a_res
 	};
-}
-
-void Vignette::Draw(TextureInfo& inout_tex)
-{
-	if (!owner || !owner->GetFullscreenVS())
-		return;
-	if (!AllShadersReady({ &vignettePS }))
-		return;
-
-	auto* texOutput = owner->GetColorTarget(inout_tex.tex);
-	if (!texOutput)
-		return;
-
-	globals::profiler->BeginPass("PostProcessing::Vignette");
-	auto context = globals::d3d::context;
-
-	const float2 res = { (float)texOutput->desc.Width, (float)texOutput->desc.Height };
-	vignetteCB->Update(Constants(res));
-
-	{
-		PostProcessingRaster::RasterPass pass(context);
-
-		ID3D11ShaderResourceView* srv = inout_tex.srv;
-		ID3D11Buffer* cb = vignetteCB->CB();
-
-		context->PSSetConstantBuffers(1, 1, &cb);
-		context->PSSetShaderResources(0, 1, &srv);
-		pass.SetTargets({ texOutput->rtv.get() }, res.x, res.y);
-		pass.SetShaders(owner->GetFullscreenVS(), vignettePS.get());
-		pass.Draw();
-
-		// clean up
-		srv = nullptr;
-		cb = nullptr;
-		context->PSSetShaderResources(0, 1, &srv);
-		context->PSSetConstantBuffers(1, 1, &cb);
-	}
-
-	inout_tex = { texOutput->resource.get(), texOutput->srv.get() };
-	globals::profiler->EndPass();
 }

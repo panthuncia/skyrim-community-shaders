@@ -72,9 +72,9 @@ namespace ORGPostChain
 		};
 
 		/**
-		* @brief MotionBlur::Draw on the graph: velocity reductions into a 20 x 20 grid, its neighbour max, then the blur.
-		* The horizontal grid is declared on the display size. It is History: once the dispatches follow the dynamic size again
-		*, the rows below it carry over across frames as on D3D11.
+		* @brief Velocity reductions into a 20 x 20 grid, its neighbour max, then the blur.
+		* The horizontal grid is declared on the display size. It is History: once the dispatches follow the dynamic size again,
+		* the rows below it carry over across frames.
 		*/
 		class MotionBlurEffect final : public Effect
 		{
@@ -90,7 +90,6 @@ namespace ORGPostChain
 
 			const char* Update(PostProcessFeature&, std::vector<std::uint64_t>&) override
 			{
-				// As MotionBlur::Draw binds them.
 				depth = SceneDepth();
 				motion = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMOTION_VECTOR));
 				if (!depth || !motion)
@@ -196,4 +195,3 @@ namespace ORGPostChain
 
 	std::unique_ptr<Effect> MakeMotionBlur() { return std::make_unique<MotionBlurEffect>(); }
 }
-

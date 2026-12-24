@@ -1,10 +1,7 @@
 #include "ColorGrading.h"
-#include "Snapshot/EngineReads.h"
 
 #include "CSEditor/SceneManager/SceneSettingsManager.h"
 #include "CSEditor/SceneManager/SceneWidgetInterceptor.h"
-#include "RasterPass.h"
-#include "ShaderCache.h"
 #include "State.h"
 #include "Util.h"
 #include "Utils/FileSystem.h"
@@ -13,13 +10,10 @@
 #include "Features/HDRDisplay.h"
 #include "Features/LinearLighting.h"
 #include "Features/PostProcessing.h"
-#include "Features/PostProcessing/ORGPostProcessing.h"
 #include "OpenDRTIo.h"
 #include "Presets/UnifiedPresetCatalog.h"
 #include "RenderGraph/Async/Lanes.h"
 
-#include <DDSTextureLoader.h>
-#include <DirectXPackedVector.h>
 #include <DirectXTex.h>
 #include <algorithm>
 #include <atomic>
@@ -246,7 +240,7 @@ namespace
 		return std::nullopt;
 	}
 
-	/** @brief Formats the CPU copy keeps as loaded. Each is a format the D3D11 texture was made in, so both paths sample the same texels. */
+	/** @brief Formats the CPU copy keeps as loaded. */
 	bool KeepsLutVolumeFormat(DXGI_FORMAT format)
 	{
 		switch (format) {
@@ -838,8 +832,7 @@ void ColorGrading::DrawSettings()
 			auto& hdrRef = globals::features::hdrDisplay;
 			const bool hdrActive = hdrRef.loaded && hdrRef.settings.enableHDR;
 
-			if (ImGui::Checkbox(T(TKEY("use_open_drt"), "Use OpenDRT"), &settings.useOpenDrt))
-				recompileFlag = true;
+			ImGui::Checkbox(T(TKEY("use_open_drt"), "Use OpenDRT"), &settings.useOpenDrt);
 
 			if (settings.useOpenDrt) {
 				ImGui::PushID("OpenDRT");
@@ -869,7 +862,6 @@ void ColorGrading::DrawSettings()
 							tonemappers[tonemapperType].cached_settings = settings.tonemapParams;
 							settings.tonemapParams = tonemappers[i].cached_settings;
 							tonemapperType = i;
-							recompileFlag = true;
 						}
 
 						{
@@ -1072,27 +1064,12 @@ void ColorGrading::DrawSettings()
 		UpdateColorSpaceTransforms(hdrEnabled);
 	}
 
-	ImGui::Spacing();
-	// The export captures the D3D11 textures. On the render graph they are the graph's, so it is not offered.
-	const bool onGraph = ORGPostProcessing::Get().IsActive();
-	{
-		auto _ = Util::DisableGuard(onGraph);
-		if (Util::LabeledButton("##SaveLutImages", Icons::TI(MenuIcons::kSave), T(TKEY("save_lut_and_output_image"), "Save LUT and Output Image")))
-			saveImagesFlag = !onGraph;
-	}
-	if (auto _tt = Util::HoverTooltipWrapper()) {
-		if (onGraph)
-			ImGui::TextUnformatted(T(TKEY("save_not_on_graph"), "Not available while Post Processing runs on the render graph."));
-		else
-			ImGui::Text(T(TKEY("output_saved_to"), "Output will be saved to: %s"), outputPath.c_str());
-	}
 }
 
 void ColorGrading::RestoreDefaultSettings()
 {
 	settings = {};
 	TonemapperInfo::GetDefaultParams(tonemapperType, settings.tonemapParams);
-	recompileFlag = true;
 }
 
 void ColorGrading::ApplyContextualDefaults(json& a_settings) const
@@ -1132,8 +1109,6 @@ bool ColorGrading::WantsAutoHDR() const
 
 void ColorGrading::LoadSettings(json& o_json)
 {
-	const bool oldUseOpenDrt = settings.useOpenDrt;
-	const int oldTonemapperType = tonemapperType;
 	// A preset may bring new files under the same paths.
 	++lutCheck;
 
@@ -1185,8 +1160,6 @@ void ColorGrading::LoadSettings(json& o_json)
 		settings.odrtConfig = {};
 	}
 
-	// Recompiling drops the shaders until the async compile lands, so scene blends must not trigger it.
-	recompileFlag = recompileFlag || settings.useOpenDrt != oldUseOpenDrt || tonemapperType != oldTonemapperType;
 }
 
 void ColorGrading::SaveSettings(json& o_json)
@@ -1245,205 +1218,6 @@ void ColorGrading::UpdateColorSpaceTransforms(bool hdrEnabled)
 	storeMatrix(getWhiteAdaptedRGBMatrix(kInputColorSpace, settings.processColorSpace), inputToWorkingMatrix);
 	storeMatrix(getWhiteAdaptedRGBMatrix(settings.processColorSpace, tonemapInputSpace), workingToTonemapMatrix);
 	storeMatrix(getWhiteAdaptedRGBMatrix(tonemapOutputSpace, outputColorSpace), tonemapToOutputMatrix);
-}
-
-void ColorGrading::SetupResources()
-{
-	auto device = globals::d3d::device;
-	auto context = globals::d3d::context;
-
-	logger::debug("Creating buffers...");
-	{
-		colorCB = std::make_unique<ConstantBuffer>(ConstantBufferDesc<ColorCB>());
-	}
-
-	logger::debug("Creating 2D textures...");
-	{
-		D3D11_TEXTURE3D_DESC lutTexDesc = {
-			.Width = LUTDim,
-			.Height = LUTDim,
-			.Depth = LUTDim,
-			.MipLevels = 1,
-			.Format = DXGI_FORMAT_R16G16B16A16_FLOAT,
-			.Usage = D3D11_USAGE_DEFAULT,
-			.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS,
-			.CPUAccessFlags = 0,
-			.MiscFlags = 0
-		};
-
-		D3D11_SHADER_RESOURCE_VIEW_DESC lutSrvDesc = {
-			.Format = lutTexDesc.Format,
-			.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE3D,
-			.Texture3D = { .MostDetailedMip = 0, .MipLevels = lutTexDesc.MipLevels }
-		};
-
-		D3D11_UNORDERED_ACCESS_VIEW_DESC lutUavDesc = {
-			.Format = lutTexDesc.Format,
-			.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE3D,
-			.Texture3D = { .MipSlice = 0, .FirstWSlice = 0, .WSize = lutTexDesc.Depth }
-		};
-
-		texLUT = std::make_unique<Texture3D>(lutTexDesc);
-		lutValid = false;
-		texLUT->CreateSRV(lutSrvDesc);
-		texLUT->CreateUAV(lutUavDesc);
-	}
-
-	logger::debug("Creating samplers...");
-	{
-		D3D11_SAMPLER_DESC samplerDesc = {
-			.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR,
-			.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP,
-			.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP,
-			.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP,
-			.MaxAnisotropy = 1,
-			.MinLOD = 0,
-			.MaxLOD = D3D11_FLOAT32_MAX
-		};
-		DX::ThrowIfFailed(device->CreateSamplerState(&samplerDesc, linearSampler.put()));
-	}
-
-	// Curve preview textures: 256x1 ramp for GPU-based curve evaluation
-	{
-		D3D11_TEXTURE2D_DESC curveTexDesc = {
-			.Width = CurveSamples,
-			.Height = 1,
-			.MipLevels = 1,
-			.ArraySize = 1,
-			.Format = DXGI_FORMAT_R16G16B16A16_FLOAT,
-			.SampleDesc = { .Count = 1 },
-			.Usage = D3D11_USAGE_DEFAULT,
-			.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET,
-		};
-
-		D3D11_SHADER_RESOURCE_VIEW_DESC curveSrvDesc = {
-			.Format = curveTexDesc.Format,
-			.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D,
-			.Texture2D = { .MostDetailedMip = 0, .MipLevels = 1 }
-		};
-
-		D3D11_RENDER_TARGET_VIEW_DESC curveRtvDesc = {
-			.Format = curveTexDesc.Format,
-			.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D,
-			.Texture2D = { .MipSlice = 0 }
-		};
-
-		texCurveInput = eastl::make_unique<Texture2D>(curveTexDesc);
-		texCurveInput->CreateSRV(curveSrvDesc);
-
-		texCurveOutput = eastl::make_unique<Texture2D>(curveTexDesc);
-		texCurveOutput->CreateSRV(curveSrvDesc);
-		texCurveOutput->CreateRTV(curveRtvDesc);
-
-		// Fill input with linear ramp [0, CurveMaxInput] in R=G=B
-		std::array<DirectX::PackedVector::XMHALF4, CurveSamples> rampData;
-		for (int i = 0; i < CurveSamples; i++) {
-			float v = (float)i / (float)(CurveSamples - 1) * CurveMaxInput;
-			rampData[i] = {
-				DirectX::PackedVector::XMConvertFloatToHalf(v),
-				DirectX::PackedVector::XMConvertFloatToHalf(v),
-				DirectX::PackedVector::XMConvertFloatToHalf(v),
-				DirectX::PackedVector::XMConvertFloatToHalf(1.f)
-			};
-		}
-		context->UpdateSubresource(texCurveInput->resource.get(), 0, nullptr, rampData.data(), CurveSamples * sizeof(DirectX::PackedVector::XMHALF4), 0);
-
-		// Staging texture for readback
-		D3D11_TEXTURE2D_DESC stagingDesc = curveTexDesc;
-		stagingDesc.Usage = D3D11_USAGE_STAGING;
-		stagingDesc.BindFlags = 0;
-		stagingDesc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-		device->CreateTexture2D(&stagingDesc, nullptr, curveStaging.put());
-	}
-
-	CompileShaders();
-}
-
-/** @brief Binds the grading constants to VS slot 1 (the grading VS reads them) and restores the previous buffer on scope exit. */
-static auto BindVertexConstants(ID3D11DeviceContext* context, ID3D11Buffer* constants)
-{
-	// RasterPass does not save VS constant buffers.
-	winrt::com_ptr<ID3D11Buffer> previous;
-	CS_ENGINE_READ_MARK(BoundState, BoundState);
-	context->VSGetConstantBuffers(1, 1, previous.put());
-	context->VSSetConstantBuffers(1, 1, &constants);
-	return SKSE::stl::scope_exit([context, previous] {
-		auto* previousBuffer = previous.get();
-		context->VSSetConstantBuffers(1, 1, &previousBuffer);
-	});
-}
-
-void ColorGrading::ReleaseActiveShaders()
-{
-	BumpShaderGeneration();
-	const auto shaderPtrs = std::array{ &colorgradingPS };
-	const auto computeShaderPtrs = std::array{ &lutgenCS };
-
-	std::lock_guard lock(shaderMutex);
-	if (colorgradingVS) {
-		colorgradingVS->Release();
-		colorgradingVS.detach();
-	}
-	for (auto shader : shaderPtrs)
-		if ((*shader)) {
-			(*shader)->Release();
-			shader->detach();
-		}
-	for (auto shader : computeShaderPtrs)
-		if ((*shader)) {
-			(*shader)->Release();
-			shader->detach();
-		}
-}
-
-void ColorGrading::ClearShaderCache()
-{
-	ReleaseActiveShaders();
-	// Explicit "Recompile Shaders" / force path: wipe ColorGrading disk variants so
-	// source edits and define changes are rebuilt from scratch.
-	globals::shaderCache->ReloadShaderSources();
-	CompileShaders();
-}
-
-void ColorGrading::ReloadActiveShaders()
-{
-	ReleaseActiveShaders();
-	// Tonemapper / OpenDRT switches only: keep other TONEMAP_FUNC disk variants so
-	// returning to a previously used tonemapper is a cache hit instead of a full rebuild.
-	CompileShaders();
-}
-
-void ColorGrading::CompileShaders()
-{
-	// The function names are literals, so data() is null-terminated.
-	auto tonemapFuncName = TonemapFunctionName().data();
-
-	const std::vector<ComputeShaderCompileInfo> shaderInfos = {
-		{ &lutgenCS, "colorgrading.hlsl", { { "TONEMAP_FUNC", tonemapFuncName } }, "CSLUTGen" },
-	};
-
-	CompileComputeShadersAsync(L"Data\\Shaders\\PostProcessing\\ColorGrading", shaderInfos);
-
-	// The vertex stage computes the white balance matrix once per draw instead of per pixel.
-	const std::vector<VertexShaderCompileInfo> vertexInfos = {
-		{ &colorgradingVS, "colorgrading.hlsl", { { "TONEMAP_FUNC", tonemapFuncName } }, "VSColorGrading" },
-	};
-	const std::vector<PixelShaderCompileInfo> rasterInfos = {
-		{ &colorgradingPS, "colorgrading.hlsl", { { "TONEMAP_FUNC", tonemapFuncName } }, "PSColorGrading" },
-	};
-
-	CompileRasterShadersAsync(L"Data\\Shaders\\PostProcessing\\ColorGrading", vertexInfos, rasterInfos);
-
-	recompileFlag = false;
-	curveNeedsUpdate = true;  // shader changed, curve must update
-}
-
-bool ColorGrading::PrepareDraw()
-{
-	if (recompileFlag)
-		ReloadActiveShaders();
-
-	return owner && AllShadersReady({ &colorgradingVS }) && AllShadersReady({ &colorgradingPS }) && AllShadersReady({ &lutgenCS });
 }
 
 ColorGrading::ColorCB ColorGrading::BuildConstants()
@@ -1558,230 +1332,6 @@ std::string_view ColorGrading::TonemapFunctionName(std::uint32_t a_id)
 	return a_id ? TonemapperInfo::GetTonemappers()[a_id - 1].func_name : "OpenDRTTransform"sv;
 }
 
-void ColorGrading::UpdateConstantsAndLUT()
-{
-	auto context = globals::d3d::context;
-	const ColorCB colorCBData = BuildConstants();
-
-	std::array<uint64_t, kMaxExternalLuts * 2> currentExternalVersions = {};
-	std::array<ID3D11ShaderResourceView*, kMaxExternalLuts * 2> externalLutSRVs = {};
-	for (size_t i = 0; i < activeDisplayLuts.size(); ++i) {
-		currentExternalVersions[i] = activeDisplayLuts[i].resourceVersion;
-		externalLutSRVs[i] = activeDisplayLuts[i].srv.get();
-	}
-	for (size_t i = 0; i < activeFinishingLuts.size(); ++i) {
-		currentExternalVersions[kMaxExternalLuts + i] = activeFinishingLuts[i].resourceVersion;
-		externalLutSRVs[kMaxExternalLuts + i] = activeFinishingLuts[i].srv.get();
-	}
-
-	colorCB->Update(colorCBData);
-
-	// Check if curve needs update (CB changed = settings changed)
-	const bool externalVersionsChanged = currentExternalVersions != lutExternalVersions;
-	if (externalVersionsChanged || memcmp(&colorCBData, prevCurveCB.data(), sizeof(ColorCB)) != 0) {
-		curveNeedsUpdate = true;
-		memcpy(prevCurveCB.data(), &colorCBData, sizeof(ColorCB));
-	}
-
-	// The LUT depends only on ColorCB and the generator shader, so regenerate it only when either changed.
-	const uint64_t generation = shaderGeneration.load(std::memory_order_relaxed);
-	if (!settings.skipLUT && (!lutValid || lutShader != lutgenCS.get() || lutGeneration != generation || externalVersionsChanged || memcmp(&colorCBData, lutKey.data(), sizeof(ColorCB)) != 0)) {
-		const bool hasExternalLuts = !activeDisplayLuts.empty() || !activeFinishingLuts.empty();
-		std::array<ID3D11ShaderResourceView*, kMaxExternalLuts * 2> savedCSSRVs = {};
-		ID3D11SamplerState* savedCSSampler = nullptr;
-		if (hasExternalLuts) {
-			context->CSGetShaderResources(2, static_cast<UINT>(savedCSSRVs.size()), savedCSSRVs.data());
-			context->CSGetSamplers(0, 1, &savedCSSampler);
-		}
-
-		// LUT Gen
-		ID3D11Buffer* cb = colorCB->CB();
-		context->CSSetConstantBuffers(1, 1, &cb);
-		if (hasExternalLuts) {
-			ID3D11SamplerState* csSampler = linearSampler.get();
-			context->CSSetSamplers(0, 1, &csSampler);
-			context->CSSetShaderResources(2, static_cast<UINT>(externalLutSRVs.size()), externalLutSRVs.data());
-		}
-		ID3D11UnorderedAccessView* uav = texLUT->uav.get();
-		context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
-		context->CSSetShader(lutgenCS.get(), nullptr, 0);
-		context->Dispatch(LUTDim >> 3, LUTDim >> 3, LUTDim >> 3);
-
-		uav = nullptr;
-		context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
-		if (hasExternalLuts) {
-			context->CSSetShaderResources(2, static_cast<UINT>(savedCSSRVs.size()), savedCSSRVs.data());
-			context->CSSetSamplers(0, 1, &savedCSSampler);
-			for (auto*& srv : savedCSSRVs) {
-				if (srv)
-					srv->Release();
-			}
-			if (savedCSSampler)
-				savedCSSampler->Release();
-		}
-		context->CSSetShader(nullptr, nullptr, 0);
-		cb = nullptr;
-		context->CSSetConstantBuffers(1, 1, &cb);
-
-		lutValid = lutgenCS.get() != nullptr;
-		lutShader = lutgenCS.get();
-		lutGeneration = generation;
-		lutExternalVersions = currentExternalVersions;
-		memcpy(lutKey.data(), &colorCBData, sizeof(ColorCB));
-	}
-}
-
-void ColorGrading::Draw(TextureInfo& inout_tex)
-{
-	if (!PrepareDraw())
-		return;
-
-	auto* texColor = owner->GetColorTarget(inout_tex.tex, DXGI_FORMAT_R16G16B16A16_FLOAT);
-	if (!texColor)
-		return;
-
-	auto context = globals::d3d::context;
-	auto state = globals::state;
-	globals::profiler->BeginPass("PostProcessing::ColorGrading");
-	state->BeginPerfEvent("Color Grading and Tonemapping");
-
-	UpdateConstantsAndLUT();
-
-	// Apply Color Grading (via LUT or direct)
-	{
-		std::array<ID3D11ShaderResourceView*, 2 + kMaxExternalLuts * 2> srvs = {};
-		srvs[0] = inout_tex.srv;
-		srvs[1] = texLUT->srv.get();
-		if (settings.skipLUT) {
-			for (size_t i = 0; i < activeDisplayLuts.size(); ++i)
-				srvs[2 + i] = activeDisplayLuts[i].srv.get();
-			for (size_t i = 0; i < activeFinishingLuts.size(); ++i)
-				srvs[2 + kMaxExternalLuts + i] = activeFinishingLuts[i].srv.get();
-		}
-
-		const UINT srvCount = settings.skipLUT ? static_cast<UINT>(srvs.size()) : 2u;
-		PostProcessingRaster::RasterPass pass(context, srvCount);
-
-		ID3D11Buffer* psCB = colorCB->CB();
-		std::array<ID3D11SamplerState*, 1> psSamplers = { linearSampler.get() };
-		const auto restoreVertexCB = BindVertexConstants(context, psCB);
-		context->PSSetConstantBuffers(1, 1, &psCB);
-		context->PSSetSamplers(0, 1, psSamplers.data());
-		context->PSSetShaderResources(0, srvCount, srvs.data());
-		pass.SetTargets({ texColor->rtv.get() }, (float)texColor->desc.Width, (float)texColor->desc.Height);
-		pass.SetShaders(colorgradingVS.get(), colorgradingPS.get());
-		pass.Draw();
-
-		// clean up
-		srvs.fill(nullptr);
-		psCB = nullptr;
-		psSamplers.fill(nullptr);
-		context->PSSetShaderResources(0, srvCount, srvs.data());
-		context->PSSetConstantBuffers(1, 1, &psCB);
-		context->PSSetSamplers(0, 1, psSamplers.data());
-	}
-
-	inout_tex = { texColor->resource.get(), texColor->srv.get() };
-	globals::profiler->EndPass();
-
-	FinishDraw(*texColor);
-	state->EndPerfEvent();
-}
-
-void ColorGrading::FinishDraw(const Texture2D& colorOutput)
-{
-	auto context = globals::d3d::context;
-	if (saveImagesFlag) {
-		saveImagesFlag = false;
-		OutputTextures(colorOutput);
-	}
-
-	const bool curveReadbackActive =
-		curveReadbackRequested &&
-		ImGui::GetCurrentContext() &&
-		curveReadbackRequestFrame >= static_cast<int64_t>(globals::state->frameCount) - 1;
-	if (!curveReadbackActive)
-		curveReadbackRequested = false;
-
-	// Debug: evaluate color grading pipeline on a neutral ramp for curve preview
-	if (curveReadbackActive && curveNeedsUpdate && texCurveInput && texCurveOutput && colorgradingVS && colorgradingPS) {
-		curveNeedsUpdate = false;
-		// Render the curve with the same PS on the 256x1 ramp input (same CB, same LUT)
-		ID3D11Buffer* curveCB = colorCB->CB();
-		std::array<ID3D11SamplerState*, 1> curveSamplers = { linearSampler.get() };
-		std::array<ID3D11ShaderResourceView*, 2 + kMaxExternalLuts * 2> curveSRVs = {};
-		curveSRVs[0] = texCurveInput->srv.get();
-		curveSRVs[1] = texLUT ? texLUT->srv.get() : nullptr;
-		if (settings.skipLUT) {
-			for (size_t i = 0; i < activeDisplayLuts.size(); ++i)
-				curveSRVs[2 + i] = activeDisplayLuts[i].srv.get();
-			for (size_t i = 0; i < activeFinishingLuts.size(); ++i)
-				curveSRVs[2 + kMaxExternalLuts + i] = activeFinishingLuts[i].srv.get();
-		}
-
-		const UINT curveSrvCount = settings.skipLUT ? static_cast<UINT>(curveSRVs.size()) : 2u;
-		PostProcessingRaster::RasterPass pass(context, curveSrvCount);
-
-		const auto restoreVertexCB = BindVertexConstants(context, curveCB);
-		context->PSSetConstantBuffers(1, 1, &curveCB);
-		context->PSSetSamplers(0, 1, curveSamplers.data());
-		context->PSSetShaderResources(0, curveSrvCount, curveSRVs.data());
-		pass.SetTargets({ texCurveOutput->rtv.get() }, (float)CurveSamples, 1.f);
-		pass.SetShaders(colorgradingVS.get(), colorgradingPS.get());
-		pass.Draw();
-
-		// Clean up
-		curveSRVs.fill(nullptr);
-		curveCB = nullptr;
-		curveSamplers.fill(nullptr);
-		context->PSSetShaderResources(0, curveSrvCount, curveSRVs.data());
-		context->PSSetConstantBuffers(1, 1, &curveCB);
-		context->PSSetSamplers(0, 1, curveSamplers.data());
-
-		// Readback
-		if (curveStaging) {
-			context->CopyResource(curveStaging.get(), texCurveOutput->resource.get());
-			D3D11_MAPPED_SUBRESOURCE mapped{};
-			if (SUCCEEDED(context->Map(curveStaging.get(), 0, D3D11_MAP_READ, 0, &mapped))) {
-				auto* pixels = reinterpret_cast<const uint16_t*>(mapped.pData);
-				for (int i = 0; i < CurveSamples; i++) {
-					curveR[i] = DirectX::PackedVector::XMConvertHalfToFloat(pixels[i * 4 + 0]);
-					curveG[i] = DirectX::PackedVector::XMConvertHalfToFloat(pixels[i * 4 + 1]);
-					curveB[i] = DirectX::PackedVector::XMConvertHalfToFloat(pixels[i * 4 + 2]);
-				}
-				context->Unmap(curveStaging.get(), 0);
-			}
-		}
-	}
-}
-
-void ColorGrading::OutputTextures(const Texture2D& colorOutput)
-{
-	auto device = globals::d3d::device;
-	auto context = globals::d3d::context;
-
-	DirectX::ScratchImage lutImage;
-	DirectX::ScratchImage colorImage;
-
-	if (texLUT->resource) {
-		DirectX::CaptureTexture(device, context, texLUT->resource.get(), lutImage);
-	}
-
-	DirectX::CaptureTexture(device, context, colorOutput.resource.get(), colorImage);
-
-	if (std::filesystem::create_directories(outputPath)) {
-		logger::info("Missing pp directory created: {}", outputPath);
-	}
-
-	std::filesystem::path savePath = outputPath;
-
-	std::filesystem::path lutPath = savePath / "PP_ColorGrading_BakedLUT.dds";
-	std::filesystem::path colorPath = savePath / "PP_ColorGrading_ColorOutput.dds";
-
-	DX::ThrowIfFailed(SaveToDDSFile(lutImage.GetImages(), lutImage.GetImageCount(), lutImage.GetMetadata(), DirectX::DDS_FLAGS::DDS_FLAGS_NONE, lutPath.c_str()));
-	DX::ThrowIfFailed(SaveToDDSFile(colorImage.GetImages(), colorImage.GetImageCount(), colorImage.GetMetadata(), DirectX::DDS_FLAGS::DDS_FLAGS_NONE, colorPath.c_str()));
-}
-
 void ColorGrading::CollectPresetFiles(const json& a_settings, std::map<std::string, std::filesystem::path>& a_files) const
 {
 	const std::filesystem::path lutsDir = Util::PathHelpers::kLutsSubdir;
@@ -1851,7 +1401,7 @@ const ColorGrading::CachedLutTexture* ColorGrading::EnsureLutLoaded(const std::s
 
 	auto& entry = lutCache[normalized];
 	if (entry.pending && entry.pending->done.load(std::memory_order_acquire))
-		AdoptLutLoad(entry, normalized);
+		AdoptLutLoad(entry);
 	if (entry.pending)
 		return &entry;
 
@@ -1889,7 +1439,7 @@ const ColorGrading::CachedLutTexture* ColorGrading::EnsureLutLoaded(const std::s
 	return &entry;
 }
 
-void ColorGrading::AdoptLutLoad(CachedLutTexture& entry, const std::string& name)
+void ColorGrading::AdoptLutLoad(CachedLutTexture& entry)
 {
 	const auto load = std::move(entry.pending);
 	entry.pending.reset();
@@ -1898,7 +1448,6 @@ void ColorGrading::AdoptLutLoad(CachedLutTexture& entry, const std::string& name
 	if (load->result == Result::Unchanged)
 		return;
 
-	entry.texture.reset();
 	entry.volume.reset();
 	entry.width = entry.height = entry.depth = 0;
 	entry.from2D = false;
@@ -1939,45 +1488,6 @@ void ColorGrading::AdoptLutLoad(CachedLutTexture& entry, const std::string& name
 	}
 
 	const auto& volume = *load->volume;
-	// The graph uploads the volume itself (ORGColorGrading.cpp).
-	if (!ORGPostProcessing::Get().IsActive()) {
-		auto* device = globals::d3d::device;
-		if (!device) {
-			entry.error = T(TKEY("lut_device_unavailable"), "Graphics device unavailable.");
-			return;
-		}
-		D3D11_TEXTURE3D_DESC desc{};
-		desc.Width = volume.width;
-		desc.Height = volume.height;
-		desc.Depth = volume.depth;
-		desc.MipLevels = 1;
-		desc.Format = volume.format;
-		desc.Usage = D3D11_USAGE_IMMUTABLE;
-		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-
-		D3D11_SUBRESOURCE_DATA initData{};
-		initData.pSysMem = volume.bytes.data();
-		initData.SysMemPitch = volume.rowPitch;
-		initData.SysMemSlicePitch = volume.slicePitch;
-
-		ID3D11Texture3D* rawTex = nullptr;
-		const HRESULT hr = device->CreateTexture3D(&desc, &initData, &rawTex);
-		if (FAILED(hr) || !rawTex) {
-			entry.error = T(TKEY("lut_gpu_create_failed"), "Failed to create 3D LUT GPU texture.");
-			return;
-		}
-		entry.texture = eastl::make_unique<Texture3D>(rawTex);
-		Util::SetResourceName(entry.texture->resource.get(), std::format("ColorGrading::LUT::{}", name).c_str());
-
-		D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-		srvDesc.Format = volume.format;
-		srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE3D;
-		srvDesc.Texture3D.MostDetailedMip = 0;
-		srvDesc.Texture3D.MipLevels = 1;
-		entry.texture->CreateSRV(srvDesc);
-		Util::SetResourceName(entry.texture->srv.get(), std::format("ColorGrading::LUT::{} SRV", name).c_str());
-	}
-
 	entry.volume = load->volume;
 	entry.width = volume.width;
 	entry.height = volume.height;
@@ -2020,7 +1530,6 @@ void ColorGrading::ResolveActiveExternalLuts()
 				continue;
 
 			activeDisplayLuts.push_back({
-				.srv = loaded->texture ? loaded->texture->srv : winrt::com_ptr<ID3D11ShaderResourceView>{},
 				.width = loaded->width,
 				.height = loaded->height,
 				.depth = loaded->depth,
@@ -2089,7 +1598,6 @@ void ColorGrading::ResolveActiveExternalLuts()
 				continue;
 
 			activeFinishingLuts.push_back({
-				.srv = loaded->texture ? loaded->texture->srv : winrt::com_ptr<ID3D11ShaderResourceView>{},
 				.width = loaded->width,
 				.height = loaded->height,
 				.depth = loaded->depth,

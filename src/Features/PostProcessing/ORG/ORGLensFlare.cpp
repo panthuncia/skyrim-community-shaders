@@ -41,7 +41,7 @@ namespace ORGPostChain
 
 		constexpr std::uint32_t Tiles(std::uint32_t a_size) { return (a_size + 7) >> 3; }
 
-		/** @brief As LensFlare::PrepareBokehFFT compares it. */
+		/** @brief What a kernel spectrum was baked from. */
 		struct KernelKey
 		{
 			float kernelScale = 0.f;
@@ -52,7 +52,7 @@ namespace ORGPostChain
 			bool operator==(const KernelKey&) const = default;
 		};
 
-		/** @brief The pipeline's instance now, since SyncPipelineResources may replace it. */
+		/** @brief The pipeline's instance now, since PostProcessing::SetupResources makes new ones. */
 		LensFlare& Live() { return *globals::features::postProcessing.GetPipelineFeature<LensFlare>(PostProcessing::FeaturePipelineIndex::LensFlare); }
 
 		bool FFTMode(int a_ghostMode)
@@ -82,7 +82,7 @@ namespace ORGPostChain
 			GateEntry prepareGate, fftGate;
 		};
 
-		/** @brief As the D3D11 path sets the sizes before a dispatch. */
+		/** @brief The constants for a dispatch that reads and writes these sizes. */
 		CB Sized(CB a_data, std::uint32_t a_outWidth, std::uint32_t a_outHeight, std::uint32_t a_inWidth, std::uint32_t a_inHeight)
 		{
 			a_data.OutputWidth = static_cast<float>(a_outWidth);
@@ -168,8 +168,8 @@ namespace ORGPostChain
 		};
 
 		/**
-		* @brief LensFlare::Draw on the graph: threshold, then the Fast path or the FFT path, into the published ghosts-and-halo image.
-		* Every pass has its own latch copy of LensFlareCB, because the D3D11 path changes it between dispatches.
+		* @brief Threshold, then the Fast path or the FFT path, into the published ghosts-and-halo image.
+		* Every pass has its own latch copy of LensFlareCB, since the sizes and masks differ between them.
 		* The kernel spectra are persistent and declared on the FFT size and the ghost mode. Their bake is gated, and Commit keeps
 		* opening it until a baking frame reached the GPU with this build.
 		*/
@@ -221,7 +221,7 @@ namespace ORGPostChain
 			const char* Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>& a_observed) override
 			{
 				auto& flare = static_cast<LensFlare&>(a_feature);
-				// Disable Ghosts: the graph builds no flare, so Composite sees it off, as D3D11's cleared ghost buffer adds nothing.
+				// Disable Ghosts: the graph builds no flare, so Composite sees it off.
 				// Disable Threshold is a constant (BuildConstants). A debug switch is no variable, so it is observed.
 				a_observed.push_back(flare.debugsettings.disableGhosts ? 1u : 0u);
 				// The ghosts and the debug blur are not frame variables.
@@ -493,4 +493,3 @@ namespace ORGPostChain
 
 	std::unique_ptr<Effect> MakeLensFlare() { return std::make_unique<LensFlareEffect>(); }
 }
-
