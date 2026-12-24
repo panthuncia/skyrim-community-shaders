@@ -2,8 +2,8 @@
 
 #include "Features/ScreenSpaceShadows/PrepassDepth.h"
 #include "Features/ViewAtmosphere.h"
-#include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Frame/Declare.h"
+#include "RenderGraph/FrameAnchors.h"
 
 #include <cstdint>
 #include <memory>
@@ -41,7 +41,7 @@ public:
 	{
 		FrameAnchors::Texture shadowMap;      // the directional shadow map, null when the frame drew none
 		FrameAnchors::Texture engineShadows;  // the engine's local shadow maps, null without them
-		ScreenSpaceShadowsDetail::DepthSource depth;                      // what the farthest-depth pyramid is made from
+		ScreenSpaceShadowsDetail::DepthSource depth;                     // what the farthest-depth pyramid is made from
 		RenderGraph::Frame::DeclaredTransient2D::Extent depthPyramid{};  // the pyramid's size
 		std::string terrain;                  // Terrain Shadows' published heights, empty for none
 		std::string cloudLayer;               // Cloud Shadows' last layer, published, empty for none

@@ -4,9 +4,9 @@
 #include <rhi_interop_vulkan.h>
 
 #include "Deferred.h"
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/ORGCloudShadows.h"
-#include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DynamicCubemaps.h"
 #include "Features/DynamicCubemaps/ORGDynamicCubemaps.h"
 #include "Features/ExponentialHeightFog.h"
@@ -382,7 +382,10 @@ std::shared_ptr<GraphResources::Texture2D> ORGViewAtmosphereVolume::AddPasses(co
 		mips.push_back(Bind::Uav(*pyramid, mip));
 	mips.push_back(Bind::Latch(static_cast<std::uint32_t>(offsetof(LatchData, pyramidMips))));
 	a_builder.Add(RenderGraph::AnchorPasses::Dispatch{
-		.name = "farthest-depth-mips", .program = impl->pyramidMips.Get(), .bindings = std::move(mips), .gate = kPyramidMips });
+		.name = "farthest-depth-mips",
+		.program = impl->pyramidMips.Get(),
+		.bindings = std::move(mips),
+		.gate = kPyramidMips });
 	// Both directions: the gate opens the one whose history the last run wrote. Inject all grids, then integrate them, as D3D11 does.
 	for (std::uint32_t history = 0; history < 2; ++history) {
 		const auto& from = *impl->pair[history];

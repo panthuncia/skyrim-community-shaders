@@ -34,7 +34,10 @@ struct ViewAtmosphereDepthPyramid
 	float2 Size;
 };
 #endif
-#define VIEW_ATMOSPHERE_INJECT_PUSH(X)                     	X(SHARED, ConstantBuffer, Shared, 0)                   	X(LATCH, ViewAtmosphereInjectTable, MediumTable, 0)    	X(EXTERN_LATCH, ViewAtmosphereEngineShadows, EngineLocalShadow, 1) \
+#define VIEW_ATMOSPHERE_INJECT_PUSH(X)                                 \
+	X(SHARED, ConstantBuffer, Shared, 0)                               \
+	X(LATCH, ViewAtmosphereInjectTable, MediumTable, 0)                \
+	X(EXTERN_LATCH, ViewAtmosphereEngineShadows, EngineLocalShadow, 1) \
 	X(LATCH, ViewAtmosphereDepthPyramid, DepthPyramid, 2)
 ORG_PUSH_BLOCK(VIEW_ATMOSPHERE_INJECT_PUSH(ORG_HANDLE))
 #if defined(CS_ORG_BINDLESS)
