@@ -406,11 +406,26 @@ namespace RenderGraph::Engine::Native
 
 		// ---- Queue access and commands outside the graph ---------------------------------------------------------------------
 
-		/** @brief Guards every access to the device's queues. BasicRHI takes it through its sharing hooks. */
+		/**
+		 * @brief Guards the graphics queue, the one queue guests use (DXVK for other plugins' overlays, NvPerf's frame boundaries).
+		 * BasicRHI takes it through its sharing hooks around its own calls on that queue. It has a lock of its own for each queue, so
+		 * its calls on the others don't take this one: a long present would hold them all up.
+		 */
 		std::mutex g_queueLock;
 
-		void LockQueue(void*, VkQueue) { g_queueLock.lock(); }
-		void UnlockQueue(void*, VkQueue) { g_queueLock.unlock(); }
+		/** @brief Whether BasicRHI's access to a_queue meets the guests'. a_graphics is the hooks' user; a null queue means every queue. */
+		bool GuestsUse(void* a_graphics, VkQueue a_queue) { return !a_queue || a_queue == static_cast<VkQueue>(a_graphics); }
+
+		void LockQueue(void* a_graphics, VkQueue a_queue)
+		{
+			if (GuestsUse(a_graphics, a_queue))
+				g_queueLock.lock();
+		}
+		void UnlockQueue(void* a_graphics, VkQueue a_queue)
+		{
+			if (GuestsUse(a_graphics, a_queue))
+				g_queueLock.unlock();
+		}
 
 		/** @brief The back buffer format whose bits a swap chain image of a_format holds: DXGI_FORMAT_UNKNOWN for formats no swap chain takes. */
 		DXGI_FORMAT BackBufferFormatOf(rhi::Format a_format)
@@ -591,8 +606,8 @@ namespace RenderGraph::Engine::Native
 						 "errors are logged as \"Vulkan validation: ...\" lines, drained at every present");
 		state->graphics = state->Rhi().GetQueue(rhi::QueueKind::Graphics);
 		if (!OnD3D12()) {
-			// BasicRHI's queue accesses take one lock.
-			if (rhi::vulkan::ShareVulkanDevice(state->Rhi(), rhi::vulkan::QueueSubmissionHooks{ nullptr, &LockQueue, &UnlockQueue, nullptr }) != rhi::Result::Ok)
+			// BasicRHI's accesses to the graphics queue take the guests' lock.
+			if (rhi::vulkan::ShareVulkanDevice(state->Rhi(), rhi::vulkan::QueueSubmissionHooks{ rhi::vulkan::get_queue(state->graphics), &LockQueue, &UnlockQueue, nullptr }) != rhi::Result::Ok)
 				Fail("the native device", "BasicRHI could not take the queue lock hooks");
 		}
 		// ORG's runtime and its external client, the one way to submit work outside the graphs, before the first context call.
