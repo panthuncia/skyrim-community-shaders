@@ -8,6 +8,7 @@
 #include "Scheduling/ImportWaits.h"
 
 #include <atomic>
+#include <cstdint>
 #include <cstdio>
 #include <map>
 #include <mutex>
@@ -16,6 +17,43 @@
 #include <thread>
 
 using namespace Scheduling;
+
+// Calls a_function with four register arguments and one on the stack, with rsp off by a_off bytes from what the ABI asks for. Its own
+// frame is an ordinary one, so stacks taken in the callee unwind through it.
+extern "C" std::uint64_t CallOff(const void* a_function, std::size_t a_off, std::uint64_t a_1, std::uint64_t a_2, std::uint64_t a_3, std::uint64_t a_4, std::uint64_t a_5);
+extern "C" const char CallOffEnd[];
+__asm__(R"(
+	.text
+	.globl CallOff
+	.globl CallOffEnd
+	.p2align 4
+	.def CallOff
+	.scl 2
+	.type 32
+	.endef
+	.seh_proc CallOff
+CallOff:
+	push rbp
+	.seh_pushreg rbp
+	mov rbp, rsp
+	.seh_setframe rbp, 0
+	.seh_endprologue
+	sub rsp, 0x40
+	sub rsp, rdx
+	mov rax, rcx
+	mov r10, [rbp + 0x40]
+	mov [rsp + 0x20], r10
+	mov rcx, r8
+	mov rdx, r9
+	mov r8, [rbp + 0x30]
+	mov r9, [rbp + 0x38]
+	call rax
+	mov rsp, rbp
+	pop rbp
+	ret
+CallOffEnd:
+	.seh_endproc
+)");
 
 namespace
 {
@@ -283,6 +321,99 @@ namespace
 		::CloseHandle(never);
 	}
 
+	// ---- callers with a misaligned stack
+
+	/** @brief The replaced functions, called as a plugin's hook stub calls them: with the stack aligned and 8 bytes off. */
+	__declspec(noinline) void CallAll(std::size_t a_off, HANDLE a_never, HANDLE a_set)
+	{
+		const auto call = [&]<class F>(F* a_function, auto... a_arguments) {
+			const std::uint64_t all[5]{ (std::uint64_t)a_arguments... };
+			return CallOff(reinterpret_cast<const void*>(a_function), a_off, all[0], all[1], all[2], all[3], all[4]);
+		};
+		const HANDLE both[2]{ a_never, a_set };
+		Check(static_cast<DWORD>(call(&::WaitForSingleObject, a_never, 5)) == WAIT_TIMEOUT, "WaitForSingleObject");
+		Check(static_cast<DWORD>(call(&::WaitForSingleObjectEx, a_set, 5, FALSE)) == WAIT_OBJECT_0, "WaitForSingleObjectEx");
+		Check(static_cast<DWORD>(call(&::WaitForMultipleObjects, 2, both, FALSE, 5)) == WAIT_OBJECT_0 + 1, "WaitForMultipleObjects");
+		Check(static_cast<DWORD>(call(&::WaitForMultipleObjectsEx, 1, both, FALSE, 1, FALSE)) == WAIT_TIMEOUT, "WaitForMultipleObjectsEx, with an argument on the stack");
+		call(&::Sleep, 1);
+		Check(static_cast<DWORD>(call(&::SleepEx, 1, FALSE)) == 0, "SleepEx");
+		call(&::SwitchToThread);
+
+		char byte = 0;
+		DWORD moved = 0;
+		const HANDLE file = ::CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+		Check(call(&::WriteFile, file, &byte, 1, &moved, nullptr) && moved == 1, "WriteFile");
+		Check(static_cast<BOOL>(call(&::ReadFile, file, &byte, 1, &moved, nullptr)) && moved == 0, "ReadFile");
+		::CloseHandle(file);
+
+		// Each lock free, and then held by another thread for a while.
+		CRITICAL_SECTION section;
+		::InitializeCriticalSection(&section);
+		SRWLOCK lock = SRWLOCK_INIT;
+		const auto locked = [&](auto* a_acquire, void* a_lock, auto&& a_take, auto&& a_release) {
+			call(a_acquire, a_lock);
+			a_release();
+			std::atomic<bool> holds{ false };
+			std::thread holder([&] {
+				a_take();
+				holds = true;
+				::SleepEx(5, FALSE);
+				a_release();
+			});
+			while (!holds) {}
+			call(a_acquire, a_lock);
+			a_release();
+			holder.join();
+		};
+		locked(&::EnterCriticalSection, &section, [&] { ::EnterCriticalSection(&section); }, [&] { ::LeaveCriticalSection(&section); });
+		locked(&::AcquireSRWLockExclusive, &lock, [&] { ::AcquireSRWLockExclusive(&lock); }, [&] { ::ReleaseSRWLockExclusive(&lock); });
+		// A shared acquire waits for an exclusive holder, and each side releases its own kind.
+		call(&::AcquireSRWLockShared, &lock);
+		::ReleaseSRWLockShared(&lock);
+		std::atomic<bool> holds{ false };
+		std::thread holder([&] {
+			::AcquireSRWLockExclusive(&lock);
+			holds = true;
+			::SleepEx(5, FALSE);
+			::ReleaseSRWLockExclusive(&lock);
+		});
+		while (!holds) {}
+		call(&::AcquireSRWLockShared, &lock);
+		::ReleaseSRWLockShared(&lock);
+		holder.join();
+		::DeleteCriticalSection(&section);
+	}
+
+	void Misaligned()
+	{
+		using EngineTrace::Call;
+		const HANDLE never = ::CreateEventW(nullptr, TRUE, FALSE, nullptr), set = ::CreateEventW(nullptr, TRUE, TRUE, nullptr);
+		EngineTrace::Prepare(1.0f);
+		ImportWaits::Swap([] { return true; });
+		Check(ImportWaits::In(), "the imports are swapped");
+		for (const std::size_t off : { 0, 8 })
+			CallAll(off, never, set);  // no recording: ours pass the calls on
+		EngineTrace::Start({ .main = ::GetCurrentThreadId() });
+		{
+			const EngineTrace::Scope tick(EngineTrace::Part::Tick);
+			for (const std::size_t off : { 0, 8 })
+				CallAll(off, never, set);
+		}
+		EngineTrace::Stop();
+		ImportWaits::Restore();
+		const auto rows = EngineTrace::Take();
+		std::map<Call, int> named;
+		for (const auto& row : rows.blocks.rows) {
+			const auto caller = reinterpret_cast<std::uintptr_t>(row.stack[0]);
+			if (row.frames && caller > reinterpret_cast<std::uintptr_t>(&CallOff) && caller < reinterpret_cast<std::uintptr_t>(CallOffEnd))
+				++named[row.call];
+		}
+		for (const auto call : { Call::WaitForSingleObject, Call::EnterCriticalSection, Call::AcquireSRWLockExclusive, Call::AcquireSRWLockShared })
+			Check(named[call] == 2, "a wait is recorded at either alignment, and its first frame is the caller");
+		::CloseHandle(never);
+		::CloseHandle(set);
+	}
+
 	/** @brief Short jobs in a row share one, and any number of jobs leaves the other rows their room. */
 	void Jobs()
 	{
@@ -364,6 +495,7 @@ int main()
 	Chaining();
 	Swapping();
 	Recording();
+	Misaligned();
 	Jobs();
 	Full();
 	std::printf(failures ? "%d failed\n" : "all passed\n", failures);

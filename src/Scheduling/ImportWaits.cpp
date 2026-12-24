@@ -8,12 +8,11 @@
 #endif
 #include <Windows.h>
 
-#include <Psapi.h>
-#include <intrin.h>
-
 #include "Scheduling/EngineTrace.h"
 #include "Scheduling/ImportSwap.h"
 #include "Scheduling/ImportWaits.h"
+#include "Utils/RealignedEntry.h"
+#include <Psapi.h>
 
 #include <algorithm>
 #include <array>
@@ -40,7 +39,7 @@ namespace Scheduling::ImportWaits
 		template <Call C, class R, class... A>
 		struct Timed<C, R(A...)>
 		{
-			static R thunk(A... a_arguments)
+			static R Body(void* a_caller, A... a_arguments)
 			{
 				const auto real = reinterpret_cast<R (*)(A...)>(g_real[static_cast<std::size_t>(C)]);
 				if (!EngineTrace::Waits())
@@ -48,10 +47,10 @@ namespace Scheduling::ImportWaits
 				const auto start = EngineTrace::WaitBegins();
 				if constexpr (std::is_void_v<R>) {
 					real(a_arguments...);
-					EngineTrace::WaitEnds(C, start, _ReturnAddress());
+					EngineTrace::WaitEnds(C, start, a_caller);
 				} else {
 					const auto result = real(a_arguments...);
-					EngineTrace::WaitEnds(C, start, _ReturnAddress());
+					EngineTrace::WaitEnds(C, start, a_caller);
 					return result;
 				}
 			}
@@ -64,7 +63,7 @@ namespace Scheduling::ImportWaits
 		template <Call C, class L, auto Try>
 		struct TimedLock
 		{
-			static void thunk(L* a_lock)
+			static void Body(void* a_caller, L* a_lock)
 			{
 				const auto real = reinterpret_cast<void (*)(L*)>(g_real[static_cast<std::size_t>(C)]);
 				if (!EngineTrace::Waits()) {
@@ -75,13 +74,14 @@ namespace Scheduling::ImportWaits
 					return;
 				const auto start = EngineTrace::WaitBegins();
 				real(a_lock);
-				EngineTrace::WaitEnds(C, start, _ReturnAddress());
+				EngineTrace::WaitEnds(C, start, a_caller);
 			}
 		};
 		bool TrySection(CRITICAL_SECTION* a_lock) { return ::TryEnterCriticalSection(a_lock) != FALSE; }
 		bool TryExclusive(SRWLOCK* a_lock) { return ::TryAcquireSRWLockExclusive(a_lock) != 0; }
 		bool TryShared(SRWLOCK* a_lock) { return ::TryAcquireSRWLockShared(a_lock) != 0; }
 
+		// Every module's calls come here, a plugin's hook stubs among them, so each function is entered through Util::kRealigned.
 		std::array<ImportSwap::Function, kCalls> MakeFunctions()
 		{
 			std::array<ImportSwap::Function, kCalls> out;
@@ -103,7 +103,7 @@ namespace Scheduling::ImportWaits
 				else
 					function.name = "";
 			};
-#define CS_TIMED(a_name) set(Call::a_name, #a_name, &Timed<Call::a_name, decltype(::a_name)>::thunk)
+#define CS_TIMED(a_name) set(Call::a_name, #a_name, Util::kRealigned<&Timed<Call::a_name, decltype(::a_name)>::Body>)
 			CS_TIMED(WaitForSingleObject);
 			CS_TIMED(WaitForSingleObjectEx);
 			CS_TIMED(WaitForMultipleObjects);
@@ -122,9 +122,9 @@ namespace Scheduling::ImportWaits
 			CS_TIMED(WriteFile);
 			CS_TIMED(FlushFileBuffers);
 #undef CS_TIMED
-			set(Call::EnterCriticalSection, "EnterCriticalSection", &TimedLock<Call::EnterCriticalSection, CRITICAL_SECTION, &TrySection>::thunk);
-			set(Call::AcquireSRWLockExclusive, "AcquireSRWLockExclusive", &TimedLock<Call::AcquireSRWLockExclusive, SRWLOCK, &TryExclusive>::thunk);
-			set(Call::AcquireSRWLockShared, "AcquireSRWLockShared", &TimedLock<Call::AcquireSRWLockShared, SRWLOCK, &TryShared>::thunk);
+			set(Call::EnterCriticalSection, "EnterCriticalSection", Util::kRealigned<&TimedLock<Call::EnterCriticalSection, CRITICAL_SECTION, &TrySection>::Body>);
+			set(Call::AcquireSRWLockExclusive, "AcquireSRWLockExclusive", Util::kRealigned<&TimedLock<Call::AcquireSRWLockExclusive, SRWLOCK, &TryExclusive>::Body>);
+			set(Call::AcquireSRWLockShared, "AcquireSRWLockShared", Util::kRealigned<&TimedLock<Call::AcquireSRWLockShared, SRWLOCK, &TryShared>::Body>);
 			return out;
 		}
 

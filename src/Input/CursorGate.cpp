@@ -2,12 +2,12 @@
 
 #include "Input/CursorGate.h"
 
+#include "Utils/RealignedEntry.h"
 #include "Utils/Switches.h"
 
 #include <detours/detours.h>
 
 #include <atomic>
-#include <intrin.h>
 #include <mutex>
 
 namespace Input::CursorGate
@@ -102,7 +102,9 @@ namespace Input::CursorGate
 				reinterpret_cast<std::uintptr_t>(a_caller) - reinterpret_cast<std::uintptr_t>(module));
 		}
 
-		BOOL WINAPI ClipCursorHook(const RECT* a_rect)
+		// The whole process calls the detours below, so each is entered through Util::kRealigned, which gives it a_caller.
+
+		BOOL ClipCursorHook(void* a_caller, const RECT* a_rect)
 		{
 			auto& shared = Get();
 			if (!a_rect) {
@@ -116,7 +118,7 @@ namespace Input::CursorGate
 				return g_clipCursor(nullptr);
 			}
 			if (!Focused()) {
-				LogHeld("ClipCursor", _ReturnAddress());
+				LogHeld("ClipCursor", a_caller);
 				return TRUE;
 			}
 			BOOL done;
@@ -131,11 +133,11 @@ namespace Input::CursorGate
 			return done;
 		}
 
-		BOOL WINAPI SetCursorPosHook(int a_x, int a_y)
+		BOOL SetCursorPosHook(void* a_caller, int a_x, int a_y)
 		{
 			if (Focused())
 				return g_setCursorPos(a_x, a_y);
-			LogHeld("SetCursorPos", _ReturnAddress());
+			LogHeld("SetCursorPos", a_caller);
 			return TRUE;
 		}
 
@@ -155,7 +157,7 @@ namespace Input::CursorGate
 			}
 		}
 
-		int WINAPI ShowCursorHook(BOOL a_show)
+		int ShowCursorHook(void* a_caller, BOOL a_show)
 		{
 			// The count belongs to a thread's input queue: only the window thread's decides over the game's window.
 			if (!OnWindowThread())
@@ -169,12 +171,12 @@ namespace Input::CursorGate
 			}
 			cursor.count += a_show ? 1 : -1;
 			if (!a_show && cursor.count < 0 && !Focused())
-				LogHeld("ShowCursor", _ReturnAddress());
+				LogHeld("ShowCursor", a_caller);
 			ApplyCount();
 			return cursor.count;
 		}
 
-		HCURSOR WINAPI SetCursorHook(HCURSOR a_cursor)
+		HCURSOR SetCursorHook(void* a_caller, HCURSOR a_cursor)
 		{
 			if (!OnWindowThread())
 				return g_setCursor(a_cursor);
@@ -184,16 +186,16 @@ namespace Input::CursorGate
 				const HCURSOR before = g_setCursor(a_cursor);
 				return replaced ? cursor.wanted : before;
 			}
-			LogHeld("SetCursor", _ReturnAddress());
+			LogHeld("SetCursor", a_caller);
 			const HCURSOR before = g_setCursor(LoadCursorW(nullptr, MAKEINTRESOURCEW(32512)));  // IDC_ARROW
 			const bool replaced = std::exchange(cursor.replaced, true);
 			return replaced ? std::exchange(cursor.wanted, nullptr) : (cursor.wanted = nullptr, before);
 		}
 
-		HWND WINAPI SetCaptureHook(HWND a_window)
+		HWND SetCaptureHook(void* a_caller, HWND a_window)
 		{
 			if (!ProcessFocused()) {
-				LogHeld("SetCapture", _ReturnAddress());
+				LogHeld("SetCapture", a_caller);
 				return GetCapture();
 			}
 			if (OnWindowThread())
@@ -211,39 +213,39 @@ namespace Input::CursorGate
 			return shared.background.load(std::memory_order_acquire) || shared.hadFocus.load(std::memory_order_acquire);
 		}
 
-		BOOL WINAPI SetForegroundWindowHook(HWND a_window)
+		BOOL SetForegroundWindowHook(void* a_caller, HWND a_window)
 		{
 			if (!Steals(a_window))
 				return g_setForegroundWindow(a_window);
-			LogHeld("SetForegroundWindow", _ReturnAddress());
+			LogHeld("SetForegroundWindow", a_caller);
 			return FALSE;
 		}
 
-		HWND WINAPI SetActiveWindowHook(HWND a_window)
+		HWND SetActiveWindowHook(void* a_caller, HWND a_window)
 		{
 			if (!Steals(a_window))
 				return g_setActiveWindow(a_window);
-			LogHeld("SetActiveWindow", _ReturnAddress());
+			LogHeld("SetActiveWindow", a_caller);
 			return nullptr;
 		}
 
-		HWND WINAPI SetFocusHook(HWND a_window)
+		HWND SetFocusHook(void* a_caller, HWND a_window)
 		{
 			if (!Steals(a_window))
 				return g_setFocus(a_window);
-			LogHeld("SetFocus", _ReturnAddress());
+			LogHeld("SetFocus", a_caller);
 			return nullptr;
 		}
 
-		BOOL WINAPI BringWindowToTopHook(HWND a_window)
+		BOOL BringWindowToTopHook(void* a_caller, HWND a_window)
 		{
 			if (!Steals(a_window))
 				return g_bringWindowToTop(a_window);
-			LogHeld("BringWindowToTop", _ReturnAddress());
+			LogHeld("BringWindowToTop", a_caller);
 			return FALSE;
 		}
 
-		BOOL WINAPI ShowWindowHook(HWND a_window, int a_command)
+		BOOL ShowWindowHook(void* a_caller, HWND a_window, int a_command)
 		{
 			if (!Steals(a_window))
 				return g_showWindow(a_window, a_command);
@@ -255,7 +257,7 @@ namespace Input::CursorGate
 			default:
 				return g_showWindow(a_window, a_command);
 			}
-			LogHeld("ShowWindow", _ReturnAddress());
+			LogHeld("ShowWindow", a_caller);
 			const BOOL visible = IsWindowVisible(a_window);
 			if (Get().background.load(std::memory_order_acquire))
 				g_setWindowPos(a_window, HWND_BOTTOM, 0, 0, 0, 0, SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -264,11 +266,11 @@ namespace Input::CursorGate
 			return visible;
 		}
 
-		BOOL WINAPI SetWindowPosHook(HWND a_window, HWND a_after, int a_x, int a_y, int a_width, int a_height, UINT a_flags)
+		BOOL SetWindowPosHook(void* a_caller, HWND a_window, HWND a_after, int a_x, int a_y, int a_width, int a_height, UINT a_flags)
 		{
 			if (Steals(a_window)) {
 				if (!(a_flags & SWP_NOACTIVATE))
-					LogHeld("SetWindowPos", _ReturnAddress());
+					LogHeld("SetWindowPos", a_caller);
 				a_flags |= SWP_NOACTIVATE;
 				if (Get().background.load(std::memory_order_acquire))
 					a_flags |= SWP_NOZORDER;
@@ -375,17 +377,17 @@ namespace Input::CursorGate
 				if (result == NO_ERROR)
 					result = a_real ? DetourAttach(reinterpret_cast<PVOID*>(&a_real), reinterpret_cast<PVOID>(a_hook)) : ERROR_PROC_NOT_FOUND;
 			};
-			attach(g_clipCursor, &ClipCursorHook, "ClipCursor");
-			attach(g_setCursorPos, &SetCursorPosHook, "SetCursorPos");
-			attach(g_showCursor, &ShowCursorHook, "ShowCursor");
-			attach(g_setCursor, &SetCursorHook, "SetCursor");
-			attach(g_setCapture, &SetCaptureHook, "SetCapture");
-			attach(g_setForegroundWindow, &SetForegroundWindowHook, "SetForegroundWindow");
-			attach(g_setActiveWindow, &SetActiveWindowHook, "SetActiveWindow");
-			attach(g_setFocus, &SetFocusHook, "SetFocus");
-			attach(g_bringWindowToTop, &BringWindowToTopHook, "BringWindowToTop");
-			attach(g_showWindow, &ShowWindowHook, "ShowWindow");
-			attach(g_setWindowPos, &SetWindowPosHook, "SetWindowPos");
+			attach(g_clipCursor, Util::kRealigned<&ClipCursorHook>, "ClipCursor");
+			attach(g_setCursorPos, Util::kRealigned<&SetCursorPosHook>, "SetCursorPos");
+			attach(g_showCursor, Util::kRealigned<&ShowCursorHook>, "ShowCursor");
+			attach(g_setCursor, Util::kRealigned<&SetCursorHook>, "SetCursor");
+			attach(g_setCapture, Util::kRealigned<&SetCaptureHook>, "SetCapture");
+			attach(g_setForegroundWindow, Util::kRealigned<&SetForegroundWindowHook>, "SetForegroundWindow");
+			attach(g_setActiveWindow, Util::kRealigned<&SetActiveWindowHook>, "SetActiveWindow");
+			attach(g_setFocus, Util::kRealigned<&SetFocusHook>, "SetFocus");
+			attach(g_bringWindowToTop, Util::kRealigned<&BringWindowToTopHook>, "BringWindowToTop");
+			attach(g_showWindow, Util::kRealigned<&ShowWindowHook>, "ShowWindow");
+			attach(g_setWindowPos, Util::kRealigned<&SetWindowPosHook>, "SetWindowPos");
 			// The functions keep their plain addresses when the transaction is given up.
 			if (result == NO_ERROR)
 				result = DetourTransactionCommit();

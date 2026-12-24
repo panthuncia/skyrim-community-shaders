@@ -3,14 +3,14 @@
 #include <d3dcompiler.h>
 #include <detours/detours.h>
 #include <fstream>
-#include <intrin.h>
 #include <sstream>
 #include <unordered_set>
 
-#include <ORGModuleServices/Fx/FxSourceText.h>
 #include "Effects/EffectReflection.h"
 #include "Features/Effects11/ShaderPatches.h"
 #include "Overlays/PresetOverlays.h"
+#include "Utils/RealignedEntry.h"
+#include <ORGModuleServices/Fx/FxSourceText.h>
 
 namespace ENBExtender
 {
@@ -1041,10 +1041,10 @@ namespace ENBExtender
 	static auto* RealMessageBoxW = &MessageBoxW;
 
 	/** @brief Picks No when KiLoader's Yes/No prompt lists only ENBHelperSE.dll as missing a loading point. */
-	static int WINAPI DetouredMessageBoxW(HWND window, LPCWSTR text, LPCWSTR caption, UINT type)
+	static int DetouredMessageBoxW(void* returnAddress, HWND window, LPCWSTR text, LPCWSTR caption, UINT type)
 	{
 		HMODULE caller = nullptr;
-		GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCWSTR>(_ReturnAddress()), &caller);
+		GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCWSTR>(returnAddress), &caller);
 		std::wstring message = text ? text : L"";
 		std::ranges::transform(message, message.begin(), ::towlower);
 		const bool onlyHelperListed = message.find(L'\'' + std::wstring(helperFileName) + L'\'') != std::wstring::npos && message.find(L".dll'") == message.rfind(L".dll'");
@@ -1062,7 +1062,7 @@ namespace ENBExtender
 			return;
 		DetourTransactionBegin();
 		DetourUpdateThread(GetCurrentThread());
-		DetourAttach(reinterpret_cast<PVOID*>(&RealMessageBoxW), reinterpret_cast<PVOID>(&DetouredMessageBoxW));
+		DetourAttach(reinterpret_cast<PVOID*>(&RealMessageBoxW), reinterpret_cast<PVOID>(Util::kRealigned<&DetouredMessageBoxW>));
 		if (const auto result = DetourTransactionCommit(); result != NO_ERROR)
 			logger::warn("[ENBEXTENDER] Could not hook MessageBoxW ({}); KiLoader will still prompt about ENBHelperSE.dll", result);
 	}
