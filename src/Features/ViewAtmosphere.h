@@ -114,6 +114,14 @@ public:
 	};
 	STATIC_ASSERT_ALIGNAS_16(Parameters);
 	static_assert(sizeof(Grid) == 48 && sizeof(Parameters) == 256);
+	/** @brief Mirrors MediumDispatch in LightScattering.cs.hlsl; integration reads only the level. */
+	struct alignas(16) DispatchParameters
+	{
+		uint32_t level = 0;
+		uint32_t farthestDepthMips = 0;  ///< 0 updates every cell each frame.
+		float2 farthestDepthSize{};
+	};
+	STATIC_ASSERT_ALIGNAS_16(DispatchParameters);
 
 	/** @brief The inputs the inject pass reads this frame: the bits of flags.z. */
 	struct InputFlags

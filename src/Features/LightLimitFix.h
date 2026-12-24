@@ -94,11 +94,11 @@ public:
 		PortalStrict = (1 << 0),
 		Shadow = (1 << 1), /**< Has an engine shadow mask channel (shadowMaskIndex). */
 		Simple = (1 << 2),
-		ShadowCaster = (1 << 3),   /**< Is a BSShadowLight, whether or not it has shadow data this frame. */
-		LocalShadow = (1 << 4),    /**< Has a cached local shadow slice (localShadowIndex). */
-		Lightning = (1 << 5),      /**< Current-frame source; excluded from fog's light history. */
-		NoWater = (1 << 6),        /**< BSLight::affectWater is off, so water skips it. */
-		PlayerAttached = (1 << 7), /**< Under the player's 3D (a held torch); excluded from local contact shadows. */
+		ShadowCaster = (1 << 3),  /**< Is a BSShadowLight, whether or not it has shadow data this frame. */
+		LocalShadow = (1 << 4),   /**< Has a cached local shadow slice (localShadowIndex). */
+		Lightning = (1 << 5),     /**< Current-frame source; excluded from fog's light history. */
+		NoWater = (1 << 6),       /**< BSLight::affectWater is off, so water skips it. */
+		ContactShadow = (1 << 7), /**< Casts local contact shadows (Screen Space Shadows). */
 
 		Initialised = (1 << 8),
 		Disabled = (1 << 9),
@@ -147,7 +147,7 @@ public:
 	*/
 	struct CapturedLight
 	{
-		// LightData first and the rest in 64 bytes: no padding for its alignment (C4324).
+		// LightData first, for its alignment.
 		LightData data{};
 		RE::BSLight* light = nullptr;
 		RE::NiPoint3 position{};
@@ -160,15 +160,16 @@ public:
 		bool shadowMapRendered = false;  // IsShadowMapRendered
 		bool lodFade = false;            // BSLight::lodFade: the light dims with its distance from the eye
 		bool affectWater = true;         // BSLight::affectWater: off, water skips the light
-		bool playerAttached = false;     // under the player's 3D: a held torch
 		// The capture's presentation clock for the position (Simulation::Publication::Clock): Lane for a scene record of the lane's step,
 		// Main for a light read live on the main pass. kNoClock outside the capture.
 		std::uint8_t clock = kNoClock;
 		std::uint8_t probe = 0;  // with the stall probe: 1 the player carries it, 2 the watched NPC does
 		std::vector<RE::NiNode*> rooms;  // the rooms and portal nodes the light reaches
-		// The sphere of the object the light belongs to (ScreenSpaceShadows::FindLightFixture), from the light's position; radius 0 for none.
-		RE::NiPoint3 fixtureOffset{};
-		float fixtureRadius = 0.0f;
+		// The local contact shadows' values, without flicker. Radius 0: the light casts none.
+		float contactRadius = 0.0f;
+		float contactRestScale = 1.0f;  // from the captured fade to its average
+		RE::NiPoint3 contactRest{};     // the rest position of a light that jitters (contactPinned)
+		bool contactPinned = false;
 	};
 
 	/** @brief An actor the local shadow cache's caster tracking weighs lights by: the player or a high process actor with 3D. */
@@ -409,10 +410,22 @@ public:
 	void EnsureLegacyCulling();
 
 	std::uint32_t lightCount = 0;
-	/** @brief Scene lights at the start of the lights buffer, in its order. The entries after them have no NiLight. Valid within the frame; empty when CS draws it. */
-	std::vector<RE::NiLight*> sceneLights;
-	/** @brief Per light of the lights buffer when CS draws the frame: the camera-relative sphere of the object it belongs to, w 0 for none. The entries after the scene lights have none. Render thread. */
-	std::vector<float4> lightFixtures;
+	/// Larger lights fill a room rather than burn in one spot. Pillars and walls would cast their contact shadows, which
+	/// come and go as the caster crosses the edge of the screen. A forge has 512.
+	static constexpr float CONTACT_MAX_LIGHT_RADIUS = 768.0f;
+	struct ContactLight
+	{
+		float3 position;  ///< Relative to eyePositionCached; the rest position of a flickering light
+		float radius;     ///< At rest, without flicker
+		float intensity;  ///< At rest, without flicker
+	};
+	struct AverageFade
+	{
+		float fade;
+		bool seen;  ///< In this capture
+	};
+	eastl::hash_map<const RE::NiLight*, AverageFade> contactLightFades;  ///< Owned by ReadLights' thread.
+	std::vector<ContactLight> contactLights;                             ///< This frame's lights flagged LightFlags::ContactShadow. Render owner.
 	std::uint32_t particleLightCount = 0;
 	float lightsNear = 1;
 	float lightsFar = 16384;
@@ -472,24 +485,9 @@ public:
 	/** @brief The active lights of a_node as CapturedLights, read now (the capture, or a frame the engine draws). */
 	/** @brief The shadow scene node's lights. a_capture: the native game half's capture, which takes the lights that the simulation's step writes from the scene family. */
 	void ReadLights(RE::ShadowSceneNode* a_node, std::vector<CapturedLight>& a_out, bool a_capture = false);
+	/** @brief Fills a light's local contact shadow values. a_fade: the engine's fade of the light, before ProcessLight's scale. */
+	void ReadContactLight(CapturedLight& a_out, RE::BSLight& a_light, RE::NiLight& a_niLight, float a_fade);
 
-	/** @brief The object a captured light belongs to, kept between captures. Game thread. */
-	struct CapturedFixture
-	{
-		RE::ObjectRefHandle ref;
-		std::uint32_t searched = 0;  // the attach generation of the last search
-		std::uint64_t seen = 0;      // the capture that last had the light
-	};
-	std::unordered_map<const RE::NiLight*, CapturedFixture> capturedFixtures;
-	std::uint64_t fixtureCapture = 0;
-	std::size_t fixtureCursor = 0;
-	/**
-	 * @brief Fills the lights' fixture spheres for the local contact shadows, in the capture. A new light searches
-	 * its cell at once. One without a fixture searches again only after a reference's 3D was attached, a few of them per capture.
-	 */
-	void CaptureFixtures(std::vector<CapturedLight>& a_lights);
-	/** @brief At Drawcall Limit Fix's install. Follows the attached references CaptureFixtures searches again for. */
-	static void FollowAttachedFixtures();
 	/** @brief The caster tracking's inputs, read now (the capture, or a frame the engine draws): the actors and a_node's active shadow lights. */
 	static void ReadCasterInputs(RE::ShadowSceneNode* a_node, std::vector<CapturedActor>& a_actors, std::vector<CapturedShadowLight>& a_lights);
 	/** @brief Rebuilds the light cluster structure and performs GPU light culling. */
@@ -693,6 +691,8 @@ public:
 	static float GetFlickerAmplitude(RE::NiLight* a_niLight);
 	/** @brief The parent node a flickering light jitters around, which its shadow renders from. False, with a_position kept, for any other light. */
 	static bool GetShadowRestPosition(RE::NiLight& a_niLight, RE::NiPoint3& a_position);
+	/** @brief Factor from a light's current brightness to its average over the last seconds, which evens out flicker. Call once per capture and light. */
+	float GetFlickerRestScale(const RE::NiLight* a_niLight, float a_fade);
 	/** @brief Copies this frame's engine shadow map slices into the cache and uploads the projection data. */
 	void CopyLocalShadowMaps();
 	/** @brief The D3D11 path of the frame's description: copies the slices into the D3D11 cache and uploads the slot data. */

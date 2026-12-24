@@ -3,6 +3,7 @@
 #include "EngineFixes/AutoDynamicResolutionFix.h"
 #include "EngineFixes/BipedRootLifetimeFix.h"
 #include "EngineFixes/CellFreeDeferFix.h"
+#include "EngineFixes/CullQueueOverflowFix.h"
 #include "EngineFixes/EffectShaderNoDecalsFix.h"
 #include "EngineFixes/EmptyOverlayCullFix.h"
 #include "EngineFixes/GrassCacheReadFix.h"
@@ -18,6 +19,7 @@
 #include "EngineFixes/ShaderTypeFlagFix.h"
 #include "EngineFixes/ShadowCascadeCacheFix.h"
 #include "EngineFixes/ShadowCasterFlagFix.h"
+#include "EngineFixes/ShadowLightRoomListFix.h"
 #include "EngineFixes/ShadowmapCascadeCullingFix.h"
 #include "EngineFixes/ShadowmapCascadeRasterizerFix.h"
 #include "EngineFixes/StreamReleaseFix.h"
@@ -32,6 +34,7 @@ const std::vector<EngineFix*>& EngineFix::GetOnPostPostLoadFixesList()
 	static AutoDynamicResolutionFix autoDynamicResolutionFix;
 	static BipedRootLifetimeFix bipedRootLifetimeFix;
 	static CellFreeDeferFix cellFreeDeferFix;
+	static CullQueueOverflowFix cullQueueOverflowFix;
 	static EffectShaderNoDecalsFix effectShaderNoDecalsFix;
 	static EmptyOverlayCullFix emptyOverlayCullFix;
 	static GrassCacheReadFix grassCacheReadFix;
@@ -46,6 +49,7 @@ const std::vector<EngineFix*>& EngineFix::GetOnPostPostLoadFixesList()
 	static ShaderTypeFlagFix shaderTypeFlagFix;
 	static ShadowCascadeCacheFix shadowCascadeCacheFix;
 	static ShadowCasterFlagFix shadowCasterFlagFix;
+	static ShadowLightRoomListFix shadowLightRoomListFix;
 	static ShadowmapCascadeCullingFix shadowmapCascadeCullingFix;
 	static ShadowmapRasterizerFix shadowmapRasterizerFix;
 	static StreamReleaseFix streamReleaseFix;
@@ -59,6 +63,7 @@ const std::vector<EngineFix*>& EngineFix::GetOnPostPostLoadFixesList()
 		&autoDynamicResolutionFix,
 		&bipedRootLifetimeFix,
 		&cellFreeDeferFix,
+		&cullQueueOverflowFix,
 		&effectShaderNoDecalsFix,
 		&emptyOverlayCullFix,
 		&grassCacheReadFix,
@@ -74,6 +79,7 @@ const std::vector<EngineFix*>& EngineFix::GetOnPostPostLoadFixesList()
 		&shaderTypeFlagFix,
 		&shadowCascadeCacheFix,
 		&shadowCasterFlagFix,
+		&shadowLightRoomListFix,
 		&shadowmapCascadeCullingFix,
 		&shadowmapRasterizerFix,
 		&streamReleaseFix,

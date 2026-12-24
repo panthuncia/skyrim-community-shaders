@@ -49,6 +49,10 @@ ORG_HEADER_SRV(Texture2D<float4>, TexTrLut, 61)
 ORG_HEADER_SRV(Texture2D<float4>, TexSvLut, 62)
 ORG_HEADER_SRV(Texture3D<float4>, TexApLut, 63)
 ORG_HEADER_SRV(Texture2D<unorm float>, TexApShadow, 64)
+// Bound only for shaders that define PHYSSKY_CACHED_DIRLIGHT_TR, so the others need no handle of it.
+#	if defined(PHYSSKY_CACHED_DIRLIGHT_TR)
+ORG_HEADER_SRV(Texture2D<float4>, TexDirLightTr, 54)
+#	endif
 ORG_HEADER_SRV(Texture2D<float4>, TexSkyTail, 66)
 #endif
 
@@ -363,7 +367,11 @@ ORG_HEADER_SRV(Texture2D<float4>, TexSkyTail, 66)
 	{
 		if (!SharedData::physSkyData.directionalLightEnabled)
 			return 1.0;
+#		if defined(PHYSSKY_CACHED_DIRLIGHT_TR) && !defined(PS_DEFERRED_RSRCS) && !defined(PS_PREPASS_RSRCS)
+		return TexDirLightTr.Load(int3(0, 0, 0)).rgb;
+#		else
 		return SampleTr(GetDirLightBodyDir(), samp, SharedData::physSkyData.diskAngularRadius.w);
+#		endif
 	}
 
 	float3 SampleViewCelestialTr(float3 direction, SamplerState samp)

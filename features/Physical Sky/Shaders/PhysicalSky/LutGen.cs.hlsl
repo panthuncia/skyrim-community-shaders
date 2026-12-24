@@ -42,8 +42,15 @@
 #else
 #	define LUTGEN_SKY_TAIL_RESOURCES(X)
 #endif
-ORG_PUSH_BLOCK(LUTGEN_RESOURCES(ORG_HANDLE) LUTGEN_SKY_TAIL_RESOURCES(ORG_HANDLE))
+// The sky-view pass also keeps the sun's transmittance at the camera, which lighting reads instead of integrating it per pixel.
+#if LUTGEN == 2 && !defined(SKY_TAIL)
+#	define LUTGEN_DIR_LIGHT_RESOURCES(X) X(UAV, RWTexture2D<float4>, RWTexDirLightTr, 1)
+#else
+#	define LUTGEN_DIR_LIGHT_RESOURCES(X)
+#endif
+ORG_PUSH_BLOCK(LUTGEN_RESOURCES(ORG_HANDLE) LUTGEN_DIR_LIGHT_RESOURCES(ORG_HANDLE) LUTGEN_SKY_TAIL_RESOURCES(ORG_HANDLE))
 LUTGEN_RESOURCES(ORG_RESOURCE)
+LUTGEN_DIR_LIGHT_RESOURCES(ORG_RESOURCE)
 
 #define PS_PREPASS_RSRCS
 #define PS_NO_RSRCS
@@ -344,6 +351,18 @@ groupshared float3 ApTransmission[128];
 	float3 lum = 0;
 	rayMarch(pos, rayDir, tr, lum);
 	RWTexOutput[tid.xy] = float4(lum, 1.0);
+#	if !defined(SKY_TAIL)
+	if (tid.x == 0u && tid.y == 0u) {
+		float3 dirLightTr = 1.0;
+
+		if (data.directionalLightEnabled && data.trMix >= 1e-8) {
+			const float3 bodyDir = dot(data.dirLightBodyDir, data.dirLightBodyDir) > 1e-6 ? data.dirLightBodyDir : normalize(SharedData::DirLightDirection.xyz);
+			dirLightTr = lerp(1.0, SampleAtmosphereLightTr(TexTrLut, SampTr, float3(0, 0, max(data.zCameraPlanet, data.rPlanet)), bodyDir, data.diskAngularRadius.w), data.trMix);
+		}
+
+		RWTexDirLightTr[uint2(0, 0)] = float4(dirLightTr, 1.0);
+	}
+#	endif
 
 #elif LUTGEN == 3
 float3 lum = 0;

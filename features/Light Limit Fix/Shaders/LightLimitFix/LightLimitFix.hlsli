@@ -102,29 +102,21 @@ namespace LightLimitFix
 		return true;
 	}
 
+	static const uint ROOM_FLAG_COUNT = 128;  // Bits in Light::roomFlags
+
 	bool IsLightIgnored(Light light)
 	{
 		if (light.lightFlags & LightLimitFix::LightFlags::Shadow) {
 			return !(ShadowBitMaskOf() & (1 << light.shadowLightIndex));
 		}
 
-		bool lightIgnored = false;
-		const int roomIndexOfObject = RoomIndexOf();
-		if ((light.lightFlags & LightFlags::PortalStrict) && roomIndexOfObject >= 0) {
-			lightIgnored = true;
-			int roomIndex = roomIndexOfObject;
-			[unroll] for (int flagsIndex = 0; flagsIndex < 4; ++flagsIndex)
-			{
-				if (roomIndex < 32) {
-					if (((light.roomFlags[flagsIndex] >> roomIndex) & 1) == 1) {
-						lightIgnored = false;
-					}
-					break;
-				}
-				roomIndex -= 32;
-			}
-		}
-		return lightIgnored;
+		// The unsigned compare also rejects -1, which means no room
+		const int roomIndex = RoomIndexOf();
+		if (!(light.lightFlags & LightFlags::PortalStrict) || (uint)roomIndex >= ROOM_FLAG_COUNT)
+			return false;
+
+		// Index the word directly: NVIDIA drivers miscompile an unrolled loop here in unoptimized shaders
+		return !(light.roomFlags[(uint)roomIndex >> 5] & (1u << (roomIndex & 31)));
 	}
 
 	float2x2 GetShadowRotationMatrix(float noise)

@@ -283,6 +283,22 @@ namespace
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 
+	// While a menu pauses the game, post-processing renders once into kMENUBG and this copies it to kFRAMEBUFFER
+	// every frame. ApplyHDR composites over hdrTexture, so the copy has to land there.
+	struct HDR_MenuBackground_Draw
+	{
+		static void thunk()
+		{
+			auto& hdr = globals::features::hdrDisplay;
+			hdr.RedirectFramebuffer();
+			globals::game::stateUpdateFlags->set(RE::BSGraphics::ShaderFlags::DIRTY_RENDERTARGET);
+			func();
+			hdr.RestoreFramebuffer();
+			globals::game::stateUpdateFlags->set(RE::BSGraphics::ShaderFlags::DIRTY_RENDERTARGET);
+		}
+		static inline REL::Relocation<decltype(thunk)> func;
+	};
+
 	// Bink movies draw into kFRAMEBUFFER outside both redirects, so ApplyHDR would overwrite them.
 	// Route the draw into the UI buffer like the interface; the Present path undoes it.
 	struct HDR_Movie_Draw
@@ -741,6 +757,7 @@ namespace
 {
 	// The engine targets HDR upgrades to R16G16B16A16_FLOAT (UpgradeLDRRenderTargets), and plans for ORG (PostPostLoad).
 	constexpr RE::RENDER_TARGETS::RENDER_TARGET kLDRTargets[] = {
+		RE::RENDER_TARGETS::kMENUBG,
 		RE::RENDER_TARGETS::kLDR_DOWNSAMPLE0,
 		RE::RENDER_TARGETS::kLDR_BLURSWAP,
 		RE::RENDER_TARGETS::kBLURFULL_BUFFER,
@@ -790,6 +807,7 @@ void HDRDisplay::PostPostLoad()
 			stl::write_thunk_call<HDR_Main_PostProcessing>(REL::RelocationID(100430, 107148).address() + REL::Relocate(0x1F0, 0x1E7));
 	}
 
+	stl::detour_thunk<HDR_MenuBackground_Draw>(REL::RelocationID(100412, 107130));
 	stl::detour_thunk<HDR_Movie_Draw>(REL::RelocationID(87907, 90279));
 	// Graph modes: the engine target set declares the LDR targets in the HDR format from the start, and the upgrade and restore
 	// do nothing there.
