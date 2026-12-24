@@ -95,7 +95,7 @@ namespace DCLF::Features::Effects
 				d |= Soft;
 			if (f & Bit(Flag::kWeaponBlood))
 				d |= Blood;
-			// Also gated by global 0x142033508, assumed to stay at its initial value of 1.
+			// The engine also tests a global (AE 0x142033508), which is 1 in the executable and which nothing in the game writes.
 			if (f & Bit(Flag::kEffectLighting))
 				d |= Lighting;
 			if (a_property.feature & kEffectHasGreyscalePath) {

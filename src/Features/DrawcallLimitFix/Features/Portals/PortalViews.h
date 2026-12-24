@@ -79,6 +79,11 @@ namespace DCLF
 
 		/** @brief Builds this frame's programs. Render thread, after Main::Update's walk. */
 		void Build();
+		/**
+		 * @brief The room the last Build's camera is in, as the engine's walk picks it: a_previous while it still holds the near-plane
+		 * centre, else the graph's first room holding it, else null. Render thread, after Build.
+		 */
+		const void* CameraRoom(const void* a_previous) const;
 		/** @brief A walker of graph copies (WalkCopy), with its own walk state. */
 		static std::unique_ptr<PortalViews> Walker();
 		/**
@@ -400,6 +405,7 @@ namespace DCLF
 		Frame frame;  // the engine walk's: the game camera's view, what the engine's own questions read
 		Camera camera;
 		std::array<std::byte, 0x188> walkCamera{};            // a copy walk's camera bytes
+		RE::NiPoint3 nearPoint{};                             // the last Build's near-plane centre
 		std::shared_ptr<const Portals::GraphCopy> graphCopy;  // Build's copy of the graph, for its context
 		// DCLF's copies of the engine's shape scratch. States are 0 untested, 1 accepted, 2 rejected, and FUN_1401a4a00 resets them
 		// before each walk. Edge flags persist across frames.
