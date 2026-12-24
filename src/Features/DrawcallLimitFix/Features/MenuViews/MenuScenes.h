@@ -2,7 +2,7 @@
 
 #include "RenderGraph/BufferRef.h"
 
-// Menu scenes (docs/development/engine/menus.md): the local map (LocalMapRenderer::Render, SE 16094, AE 16335) with its fog of war, and
+// Menu scenes: the local map (LocalMapRenderer::Render, SE 16094, AE 16335) with its fog of war, and
 // a menu model's shadow, depth and colour passes (UI3DSceneManager::Render, SE 51855, AE 52727). In graph mode CS computes every draw
 // from the scene graph, its lights and camera (MenuScenesNative.cpp). No engine render function runs, and a draw CS cannot compute is
 // left out and logged. An ORG pass at the EngineDraws anchor draws each batch in draw order (MenuScenesDraws.cpp). Programs are ORG builds of

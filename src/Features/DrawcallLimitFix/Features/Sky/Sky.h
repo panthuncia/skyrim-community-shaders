@@ -3,12 +3,11 @@
 #include "RenderGraph/BufferRef.h"
 
 // Sky, in graph mode: the render graph draws the engine's BSSkyShader passes in the main pass and the water reflection faces.
-// Details are in docs/development/engine/sky.md.
 // The draws of the sky and its cloud layers are computed from the sky root (SkyNative.cpp) at the driver's sky points
 // (SkyBatches.cpp). An ORG pass at the Sky or SkyReflections anchor then draws the batch in engine order (SkyDraws.cpp).
 // Cloud Shadows keeps per-layer occlusion in its layer cubemaps, and layer L holds the occlusion of layers up to L. Graph cloud
 // draws write the same layers.
-// The sun's occlusion query draw is the graph's too (docs/development/engine/occlusion-queries.md).
+// The sun's occlusion query draw is the graph's too.
 
 #include "SceneRenderer/Api/Feature.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"

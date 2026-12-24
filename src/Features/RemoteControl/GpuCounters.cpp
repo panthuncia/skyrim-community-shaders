@@ -362,7 +362,7 @@ namespace GpuCounters
 			}
 		}
 
-		// GPUPerfAPI needs no SDK at build time (its headers are vendored, its DLLs load at run time), so a backend always
+		// GPUPerfAPI needs no SDK at build time (its headers are fetched at configure time, its DLLs load at run time), so a backend always
 		// exists; only Nsight Perf's are optional (NVPERF_ENABLED).
 		constexpr bool kBuilt = true;
 

@@ -12,7 +12,7 @@
  * unloads the oldest buffered cells a few at a time, then runs the engine's purge (what `pcb` runs) so their models and
  * textures are released at once. It keeps the cells the grid is about to take (around the player and ahead of its heading),
  * and after a step that frees little it waits, longer each time, since the VRAM is then held by something else. It runs on the main thread after Main::Update's frame jobs are done, where nothing else
- * touches the cells. Engine details: docs/development/skyrim-cell-buffer.md.
+ * touches the cells.
  */
 struct VRAMBudget : Feature
 {

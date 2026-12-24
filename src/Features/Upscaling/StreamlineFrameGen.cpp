@@ -535,7 +535,7 @@ bool Streamline::SetFSRFrameGen(bool a_enable, bool a_hdr,
 	//
 	//     FFX defaults 0.1/0.1   0.84% of frames        this   0.20%
 	//
-	// See tools/pacing/README.md for the uncapped measurements and why this pair is used there too.
+	// Uncapped the pair costs under half a millisecond of extra deviation and causes no hitches, so it is used there too.
 	options.pacingSafetyMarginMs = 0.01f;
 	options.pacingVarianceFactor = 0.0f;
 	// Native mode replaces the swap chain itself (NativePresenter). Guest leaves the recreate trigger to the plugin.

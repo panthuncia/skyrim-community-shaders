@@ -25,7 +25,6 @@ namespace DCLF::Features::Faces
 	 * (0x1404334e0), so it also copies what other plugins' hooks on the morph call wrote. Another runs after the stage join
 	 * (0x1406d36fd), for the shapes no morph job writes. The first snapshot is the scene walk's, when it adds the shapes: the morph
 	 * stage does not run while a load's hold pauses the game, and never queues some heads.
-	 * See docs/development/skyrim-engine-notes.md, "Face morphing".
 	 *
 	 * A record holds the dynamic shapes directly under one node (its head). No morph job runs for a node that is not a face node, and
 	 * nothing says when its shapes' positions are written: they can share a head's data, which the morph job writes. So the stage join

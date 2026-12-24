@@ -4,8 +4,7 @@
 
 #include "RenderGraph/BufferRef.h"
 
-// Water, in graph mode: the render graph draws the main camera's water, its mask (Stencil technique) and the water itself. Details are
-// in docs/development/engine/water.md.
+// Water, in graph mode: the render graph draws the main camera's water, its mask (Stencil technique) and the water itself.
 // DCLF's scene path draws the water it claims in its water epochs. The rest (the wading displacement mesh, and water the scene path
 // refuses) is computed at the driver's water points from the tracked water shapes and the water port's constants (WaterBatches.cpp,
 // WaterNative.cpp), and an ORG pass at the EngineDraws anchor draws it with CS's Water.hlsl (WaterDraws.cpp).

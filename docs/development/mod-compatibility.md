@@ -283,7 +283,7 @@ ImGui frame draws them) and `presentshot` saves the overlay texture alone.
     The engine's draws are dropped in the graph modes, so the minimap's picture stays empty there; the log names the plugin
     (`[ORG] scene views: ... fell through`). Config `compat-foreignscene` submits such a scene without the plugin.
   - A plugin that calls the engine's `LocalMapRenderer::Render` instead gets its map in native, in `kLOCAL_MAP`, as the map menu
-    does (engine/menus.md). The game thread copies the scene in the call and the render thread draws it, so the map is there in a
+    does. The game thread copies the scene in the call and the render thread draws it, so the map is there in a
     later frame, not when the call returns. A call from a third thread draws nothing and is logged as a gap. Config
     `compat-localmap-plugin` makes such calls and reads the map back.
 
@@ -436,7 +436,7 @@ substantial change).
 - *Overlays (B3).*
   - In native its Present-hook draws reach tripwire handles and fail cleanly (`[ORG native] SmoothCam.dll calls
     ID3D11DeviceContext::Draw`, `nv-rest`): no crash, and the run passes. They work in d3d11 and guest.
-  - Best approach: the overlay API in org-extension-api-notes.md ("An overlay pass after the UI"). SmoothCam would hand CS its
+  - Best approach: the overlay API in [cs-plugins-api.md](cs-plugins-api.md). SmoothCam would hand CS its
     arc and crosshair as world-space lines and a mesh, or register a raster pass on the overlay target with the frame's depth.
   - Drawing its D3D11 calls through a guest-style D3D11 device onto native's final image would need a second device and a copy
     each frame, which is what native removes.
@@ -550,7 +550,7 @@ Tested on AE 1.6.1170 with `compat-inventory-reforged` in native Vulkan, native 
 
 | Mod | Result | What it does | How CS follows it |
 |---|---|---|---|
-| Inventory Reforged 1.7.0 (with SkyUI) | works, without its item pictures | puts a copy of the player in the inventory's 3D scene and renders the scene once before the movie and again after it, and leaves the menu's scene listed in the engine when the menu closes | the UI stage has several places for menu scenes, a listed scene that no menu draws does not keep the frames on the game thread, and menu draws take an actor's character light, face and hair (`docs/development/engine/menus.md`) |
+| Inventory Reforged 1.7.0 (with SkyUI) | works, without its item pictures | puts a copy of the player in the inventory's 3D scene and renders the scene once before the movie and again after it, and leaves the menu's scene listed in the engine when the menu closes | the UI stage has several places for menu scenes, a listed scene that no menu draws does not keep the frames on the game thread, and menu draws take an actor's character light, face and hair |
 
 Its item pictures fail and its list shows SkyUI's icons instead. It draws an item into the bound target on a loading screen and reads
 the pixels back through D3D11 in the same frame. In graph mode the draw runs later in the frame, so there is nothing to read yet.

@@ -7,7 +7,6 @@ needs document, not a plan or a design. It builds on ORG's contributor ABI for p
 Related pages, not repeated here:
 
 - [mod-compatibility.md](mod-compatibility.md): each mod's hooks, its category and the runs.
-- [org-extension-api-notes.md](org-extension-api-notes.md): the GPU needs collected while porting, one entry per need.
 - [external-mod-requirements.md](external-mod-requirements.md): what a mod changes to report its scene writes through SWF.
 - [known-mod-issues.md](known-mod-issues.md): mod issues found in depth (Improved Camera in native).
 - [render-thread.md](render-thread.md): native's threads and the rules every capability below must keep.
@@ -45,7 +44,7 @@ Every capability must keep these. The numbers are the rules in [render-thread.md
   - Guest keeps D3D11 working. A plugin's D3D11 draws still order with CS's work there, so the API is optional in
     guest.
   - Native has only tripwire handles where the engine's D3D11 objects were. A plugin's creation calls, maps and copies succeed;
-    its draws and binds fail ([org-extension-api-notes.md, "Calling D3D11 in the DXVK-free build"](org-extension-api-notes.md#calling-d3d11-in-the-dxvk-free-build)).
+    its draws and binds fail, with a warning that names the plugin.
     A plugin that hooks the system DXGI vtable through a dummy device gets no Present call at all.
 - **No waits between the game and render threads** (rule 1). A plugin callback cannot block the render thread on the game, or the
   game on the GPU. Readbacks and completions arrive by callback.
@@ -60,7 +59,8 @@ Every capability must keep these. The numbers are the rules in [render-thread.md
   HLSL compiled by CS. Pipelines use ORG's bindless layouts, not D3D11 register slots.
 - **Engine patches check their bytes** (rule 18). The API must not depend on plugins and CS patching the same sites.
 - **Failure is per plugin.** A plugin's bad pass or crashing callback should disable that plugin's work and name it in the log,
-  not stop the frame ([org-extension-api-notes.md, "Host-wide failure and per-batch clients"](org-extension-api-notes.md#host-wide-failure-and-per-batch-clients-crash-triage-phase-5)).
+  not stop the frame. A failure of the whole graph host (a lost device) throws from every host call, so the API needs a way to
+  tell the two apart.
 
 ## The consumers
 
@@ -78,11 +78,11 @@ guest-only fix, 3 needs an API integration.
 | Immersive Equipment Displays, Open Animation Replacer | ImGui windows on the engine's device (D3D11 creation, `Renderer::End`'s timer call); IED hides nodes with direct stores and writes node transforms from its workers | works | A as tested; windows not opened | ImGui hand-off; SWF `Write(SWF_WRITE_HIDDEN)` and `NotifyWritten(SWF_FIELD_TRANSFORM)` for IED | [mod-compatibility.md, actors](mod-compatibility.md#actors-animation-and-the-scene-graph-lead-compat-actors-2026-12-02); [external-mod-requirements.md, IED](external-mod-requirements.md#immersive-equipment-displays) |
 | Simple Dual Sheath | shows the left weapon with a direct hidden store, several updates after the attach | works with CS's workaround | same | SWF `Write(SWF_WRITE_HIDDEN)` | [external-mod-requirements.md, Simple Dual Sheath](external-mod-requirements.md#simple-dual-sheath) |
 | RaceMenu (skee64), OBody | replace skin partitions and store override values directly; bake overlays and tint masks with D3D11 | works with DCLF's workarounds | same | SWF reports; render to texture for baking | [external-mod-requirements.md, RaceMenu](external-mod-requirements.md#racemenu-skee64) |
-| Improved Camera SE | first-person body: hides parts by a 0.001 local scale from its hook at `RenderShadowMaps`'s call (runs on native's render thread); collision bumpers widen the player's controller shape; its own D3D11 draws on the immediate context | works | body parts flicker | view masks per view (hide in the main view, keep in shadows); a game-side hook point for its per-frame work; Havok shape writes beside an async step (U-H2 lease) | [known-mod-issues.md](known-mod-issues.md); [org-extension-api-notes.md, Improved Camera](org-extension-api-notes.md#improved-camera-se) |
+| Improved Camera SE | first-person body: hides parts by a 0.001 local scale from its hook at `RenderShadowMaps`'s call (runs on native's render thread); collision bumpers widen the player's controller shape; its own D3D11 draws on the immediate context | works | body parts flicker | view masks per view (hide in the main view, keep in shadows); a game-side hook point for its per-frame work; Havok shape writes beside an async step (U-H2 lease) | [known-mod-issues.md](known-mod-issues.md) |
 | CBPC, HDT-SMP | write NPC physics bones on the main thread (CBPC at Main::Update's entry, HDT-SMP at AE +0x9DC) | works | works; with `free` publication they keep a plugin read window | a declared bone-writer phase, or a per-actor bone report | `src/Simulation/Lane/Lane.cpp` (`Free()`) |
 | TrueHUD, Better Third Person Selection | Scaleform only; project world points with the engine's world-to-camera globals from `AdvanceMovie` | works | A | nothing now. A camera query would keep them working if native stops writing those globals | mod-compatibility.md, render batch |
-| SSE Display Tweaks | frame limiter and window state | works | works with CS's external limits (`src/Features/Upscaling/ExternalLimits.cpp`) | present notification and frame pacing state | [org-extension-api-notes.md, "Present notification"](org-extension-api-notes.md#present-notification) |
-| Any ImGui or Present-hook plugin not in the lab | `imgui_impl_dx11` or its own D3D11 in a Present hook | works | draws nothing, silently or with a tripwire line | as Detection Meter or SmoothCam | org-extension-api-notes.md, "Calling D3D11 in the DXVK-free build" |
+| SSE Display Tweaks | frame limiter and window state | works | works with CS's external limits (`src/Features/Upscaling/ExternalLimits.cpp`) | present notification and frame pacing state | capability 6 |
+| Any ImGui or Present-hook plugin not in the lab | `imgui_impl_dx11` or its own D3D11 in a Present hook | works | draws nothing, silently or with a tripwire line | as Detection Meter or SmoothCam | native never calls the system DXGI vtable that these plugins hook through a dummy device |
 
 ## Capabilities
 
@@ -109,7 +109,7 @@ Each capability: who needs it, what ORG's contributor ABI already gives, what is
   - public anchors at two points at least: after the world (before the UI, so the HUD stays on top) and after the UI (below CS's
     menu, order key under 1000);
   - exports for the target at each point and the scene depth that matches it. HDR's UI texture (`cs.imgui.target`) or the
-    framebuffer, per frame ([org-extension-api-notes.md, "An overlay pass after the UI"](org-extension-api-notes.md#an-overlay-pass-after-the-ui));
+    framebuffer, per frame;
   - the camera for that depth in the host snapshot (capability 5);
   - plugin data per update that replays on a repeat render: the prepare callback reads what the plugin published on the game
     thread, not live state.
@@ -157,8 +157,7 @@ Each capability: who needs it, what ORG's contributor ABI already gives, what is
 - **Who:** SSE Display Tweaks and frame limiters, capture tools, plugins that size overlays to the back buffer.
 - **ORG has:** nothing public. CS has the `Present` anchor and native's own swap chain.
 - **Missing:** a per-presented-frame callback with the image's size, format and colour space; a change notification for resize
-  and colour space; a frame-pacing hook that does not sleep on the render thread
-  ([org-extension-api-notes.md, "Present, output and capture"](org-extension-api-notes.md#present-output-and-capture)).
+  and colour space; a frame-pacing hook that does not sleep on the render thread.
 - **Open:** which thread runs the callback in native: the render thread (where present happens) or the game thread (where the
   update rate is set)?
 
@@ -167,8 +166,7 @@ Each capability: who needs it, what ORG's contributor ABI already gives, what is
 - **Who:** every ImGui plugin (font atlas, icons), RaceMenu's baking, HUD plugins with dynamic textures.
 - **ORG has:** `DeclareResource` and `QueueBufferUpload` (buffers only, during prepare).
 - **Missing:** an any-thread texture create with initial data that orders before first use, and render to a texture the engine
-  later samples ([org-extension-api-notes.md, "Texture creation and upload"](org-extension-api-notes.md#texture-creation-and-upload)
-  and ["Render to texture"](org-extension-api-notes.md#render-to-texture)); a release that waits for the GPU without a wait on the caller.
+  later samples; a release that waits for the GPU without a wait on the caller.
 - **Open:** how a baked texture reaches an engine material in native, where DCLF draws the material from its own records.
 
 ### 8. Input
@@ -228,7 +226,7 @@ Each capability: who needs it, what ORG's contributor ABI already gives, what is
 - **ORG has:** the whole contributor ABI.
 - **Missing:**
   - CS hosting it again, with its anchors and named exports (scene colour, depth, normals, motion vectors, the UI target, the
-    output image; [org-extension-api-notes.md, "Reading named engine targets"](org-extension-api-notes.md#reading-named-engine-targets));
+    output image);
   - a texture upload that async epochs record (capability 7);
   - shaders for both backends: a CS compile service (HLSL to SPIR-V and DXIL with CS's shared headers), or bytecode per backend;
   - the CS constants a plugin's shader reads (`SharedData`, the frame camera) as a documented export.

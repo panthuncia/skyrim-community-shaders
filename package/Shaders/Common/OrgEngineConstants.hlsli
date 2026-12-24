@@ -2,8 +2,7 @@
 #define __ORG_ENGINE_CONSTANTS_DEPENDENCY_HLSL__
 
 // An engine constant buffer read on ORG: the bytes the engine wrote for one draw, which the
-// engine-constants capture copied into its per-frame ring (src/EnginePorts/Constants,
-// docs/development/engine/constants.md).
+// engine-constants capture copied into its per-frame ring (src/EnginePorts/Constants).
 //
 // The ring's chunk and the offset change every frame, so a kept recording cannot hold them. The
 // pass's own latch holds them instead (an OrgEngineConstantsAt, written at commit), and the shader

@@ -23,7 +23,7 @@ namespace Util::Spirv
 	};
 
 	/**
-	 * @brief What FXC assigns to each variable, in a_variables' order. tools/shader-compare/dxc_survey.py checks this rule against FXC's output.
+	 * @brief What FXC assigns to each variable, in a_variables' order.
 	 *
 	 * In declaration order, a variable goes in the first earlier register that it fits and that interpolates the same. Arrays and matrices start
 	 * their own registers, and so do system values, which take a whole one. SV_Target is numbered by its index. Vertex inputs are not packed.

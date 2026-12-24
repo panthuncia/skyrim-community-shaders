@@ -312,7 +312,7 @@ and inline interfaces.
 
 ## 7. Open items
 
-Defects are in [dclf-open-defects.md](dclf-open-defects.md). What is left of the design:
+What is left of the design:
 
 - **Frames other than the world's are not on the render thread**: menus over the world, the map and the loading screen render on
   the thread that produces them. Moving them needs the inline interface ported first.
@@ -328,5 +328,4 @@ Defects are in [dclf-open-defects.md](dclf-open-defects.md). What is left of the
 ## 8. Further reading
 
 - DCLF's own design: [dclf-architecture.md](dclf-architecture.md), [dclf-layout.md](dclf-layout.md).
-- Engine subsystems CS took over: [engine/](engine/).
-- How the engine splits its own work between threads: [engine-threading/](engine-threading/README.md).
+- The render graph and its anchors: [render-graph.md](render-graph.md).

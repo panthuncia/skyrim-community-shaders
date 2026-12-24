@@ -64,8 +64,7 @@ says why.
   the compile key, the stored and raw sizes, and a hash over the header and the stored bytes), then the stored bytes.
 - `engine-draw-programs.txt`: DCLF's manifest. The store leaves it alone.
 
-Formats in the record header: DXIL 0, SPIR-V 1, DXBC 2. `tools/aftermath-decode --spirv` reads this folder through the
-store, read-only. `tools/shader-compare/dxc_survey.py` reads the packs itself.
+Formats in the record header: DXIL 0, SPIR-V 1, DXBC 2.
 
 ### Appending
 

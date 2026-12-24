@@ -434,10 +434,11 @@ else()
 endif()
 
 # GPUPerfAPI (AMD's counters: the GPU counter profiler's GPA backends, src/Features/RemoteControl/Gpa*.cpp). Its MIT
-# headers are vendored in extern/GPUPerfAPI, so the backends always build; its DLLs load at run time from
+# headers are fetched at configure time, so the backends always build; its DLLs load at run time from
 # CommunityShaders/bin (or CS_GPA_DIR), and a missing DLL only leaves AMD counters unavailable. GPA_RUNTIME_DIR: a release's
 # bin folder (https://github.com/GPUOpen-Tools/gpu_performance_api/releases, 4.4.x) whose DLLs are staged and installed there.
-target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_SOURCE_DIR}/extern/GPUPerfAPI/include")
+include(cmake/GPUPerfAPI.cmake)
+target_include_directories(${PROJECT_NAME} PRIVATE "${GPA_INCLUDE_DIR}")
 set(GPA_RUNTIME_DIR "" CACHE PATH "GPUPerfAPI release bin folder whose DLLs are installed beside DXVK's (optional)")
 set(CS_GPA_DLLS)
 if(GPA_RUNTIME_DIR)

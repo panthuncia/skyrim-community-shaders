@@ -21,7 +21,7 @@ namespace
 {
 	using namespace std::chrono_literals;
 
-	// Engine addresses, SE id first. Every one is described (with AE/SE addresses) in docs/development/skyrim-cell-buffer.md.
+	// Engine addresses, SE id first.
 
 	/** @brief `uInterior Cell Buffer:General` / `uExterior Cell Buffer:General`: the buffers' slot counts (read each time, as the engine does). */
 	std::uint32_t InteriorBufferSize()

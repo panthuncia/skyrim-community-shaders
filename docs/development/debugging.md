@@ -13,7 +13,7 @@ The test steps, FlickerScope and the render graph's commands are not in Release 
 ## The workflow
 
 1. **Say what is wrong in one sentence**, with the place, the mode and the graphics card.
-2. **Look whether it is known:** [dclf-open-defects.md](./dclf-open-defects.md) and [known-mod-issues.md](./known-mod-issues.md).
+2. **Look whether it is known:** the project's issues and [known-mod-issues.md](./known-mod-issues.md).
 3. **Reproduce it in the smallest run** that shows it: an existing config if one fits (`tools/cs-test/configs/`, each file's first
    lines say what it is for), else a new one that loads, goes to the place, does one thing and exits.
 4. **Find out which modes show it** (next section). That alone often names the half of the code at fault.
@@ -198,12 +198,12 @@ script that steers the game from outside races the frames.
    `gpu-summary.txt` show both.
 4. **CPU:** `[profile]` runs Tracy or AMD uProf over a marked window ([Profiling](../../tools/cs-test/README.md#profiling)).
    `--set cs.stall_probe=true` with `stall-walk` and `stall.py` finds single long frames.
-5. **GPU:** [Nsight Perf](./nsight-perf.md) for counters per pass on NVIDIA. On AMD take an RGP profile and read it with
-   [tools/rgp](../../tools/rgp/README.md). On Intel, turn on the "Intel GPU capture" setting (or `CS_INTEL_GPU_CAPTURE=1`): a
+5. **GPU:** [Nsight Perf](./nsight-perf.md) for counters per pass on NVIDIA. On AMD take an RGP profile and read it in the
+   Radeon GPU Profiler. On Intel, turn on the "Intel GPU capture" setting (or `CS_INTEL_GPU_CAPTURE=1`): a
    diagnostic capture's `intel/passes.csv` then has the driver's counters per pass, and the log each pipeline's SIMD width and
    scratch memory. On Linux the driver hides its counters until `sysctl dev.i915.perf_stream_paranoid=0` (with the xe kernel driver,
    `dev.xe.observation_paranoid=0`) is set, before the game starts.
-6. **Uneven motion at a good frame rate:** `smooth.py`, `judder.py` and [tools/pacing](../../tools/pacing/README.md).
+6. **Uneven motion at a good frame rate:** `smooth.py` and `judder.py`.
    From a user, a diagnostic capture's `motion/` folder ([the bundle](./diagnostic-capture.md#the-bundle)).
 
 Report what your change adds or saves in its own passes, hooks or jobs. A whole frame includes the engine and hides it.
@@ -214,7 +214,8 @@ Report what your change adds or saves in its own passes, hooks or jobs. A whole 
   short run for growth.
 - `vram-riverwood` dumps who holds the video memory. A diagnostic capture's `memory.json` says whether it is video memory, shared
   memory or the process's own.
-- Video memory over budget makes passes slow without any error: [vram-spill-lab.md](./vram-spill-lab.md).
+- Video memory over budget makes passes slow without any error. The cost follows how much a resource is read and written each frame, not
+  its size: small targets that a ray march or a multi-tap filter samples many times per pixel cost most, sampled textures little.
 - What CS still holds after a world's end, and which caches grow: the holder table's census and checks
   ([lifetimes.md](./lifetimes.md)); `vram-menuhold`, `holders-stress` and `vram-loop` run them.
 
@@ -234,7 +235,7 @@ Report what your change adds or saves in its own passes, hooks or jobs. A whole 
   lost device: without it the loss says nothing.
 - Then run the same steps with `--set org.validation=true` (native) or `--set dxvk.debug=validation` (guest).
 - Leave the menu's "Crash dump (RGD)" mode off. On an RX 7800 XT, AMD's crash capture froze the game at start or crashed it at its
-  first pipelines, and the PC once crashed while AMD's tool was starting ([details](./dclf-open-defects.md#crashes-and-hangs)). The
+  first pipelines, and the PC once crashed while AMD's tool was starting. The
   RGP profile mode worked in a small test program.
 - The GPU memory ledger names memory that was reused or freed while the GPU still used it. Runs that are not timing runs have it at
   `ORG_GPU_LEDGER=2`, and the summary line counts its findings; a device loss or a GPU stall also leaves `GpuLedger-<n>.json` beside
@@ -307,5 +308,5 @@ Several people or agents can use one lab. The locks and holds are described in
 
 ## Reporting a result
 
-Give the run folder's name, the build, the mode, the graphics card, what you saw and what you did **not** test. Add a defect you
-leave open to [dclf-open-defects.md](./dclf-open-defects.md) with the command that shows it.
+Give the run folder's name, the build, the mode, the graphics card, what you saw and what you did **not** test. File an issue for a
+defect you leave open, with the command that shows it.

@@ -5,11 +5,8 @@ and probes, how a change is validated in game, crash triage, and the bugs parity
 
 -   [dclf-architecture.md](./dclf-architecture.md) is how DCLF works. This document names its mechanisms only where a check
     needs them.
--   [dclf-open-defects.md](./dclf-open-defects.md) lists the checks that fail or flake today, the open crashes and the accepted
-    differences. A flag listed there is not a regression.
 -   [dclf-layout.md](./dclf-layout.md) is the code layout, including the diagnostics contract (`Diagnostics/`).
 -   [diagnostic-capture.md](./diagnostic-capture.md) is the capture a player sends: what is in the zip and how to read it.
--   [skyrim-engine-notes.md](./skyrim-engine-notes.md) holds the engine behaviour the engine-bug rules below rest on.
 
 Every engine address here is Skyrim AE 1.6.1170's, the only runtime DCLF installs on.
 
@@ -52,7 +49,7 @@ only `0` turns it off. Parity, diagnostic and test switches are off unless set.
 | Switch | Default | Meaning |
 | --- | --- | --- |
 | `CS_DCLF` | on (unless 0) | `0`: DCLF does not install. Graph mode cannot run without it, and outside graph mode DCLF never installs. |
-| `CS_DCLF_CULL` | `occlusion` (`frustum` on AMD) | `off`, `frustum` or `occlusion`: GPU culling. `off` and `frustum` count as a reduced featureset. AMD defaults to `frustum` while its HZB reads back empty (dclf-open-defects.md). |
+| `CS_DCLF_CULL` | `occlusion` (`frustum` on AMD) | `off`, `frustum` or `occlusion`: GPU culling. `off` and `frustum` count as a reduced featureset. AMD defaults to `frustum` while its HZB reads back empty. |
 | `CS_DCLF_PIPELINE` | `auto` | `auto`: exteriors GPU-driven, interiors CPU-driven; `gpu` or `cpu`: every cell (dclf-architecture.md, "The CPU-driven pipeline"). Live: `dclf:pipeline=auto\|gpu\|cpu`, from the next build point. |
 | `CS_DCLF_CPU_RECORD` | `indirect` on every vendor | `serial`: the CS thread records each draw. `indirect`: the cull jobs write draws (needs pulled colour, 0.21 ms of GPU time on an RTX 5080). Live: `dclf:cpu-record=indirect\|serial`. |
 | `CS_DCLF_CPU_BATCH` | 4096 | The CPU pipeline's batch lanes, rounded up to a multiple of 8. Live: `dclf:cpu-batch=`. |
@@ -100,7 +97,7 @@ Each compares a live path with a reference built from scratch and flags every mi
 | `CS_DCLF_PORTAL_TRACE` | `1`: inline portal batches write each query's decision trace. |
 | `CS_DCLF_PORTAL_UNIFORM_SCAN` | `1`: portal batches are evaluated with the diagnostic uniform instruction scan. |
 | `CS_DCLF_SITE_STATS` | `1`: pipeline statistics per CPU pipeline site, logged periodically (`[DCLF] site stats on`). |
-| `CS_DCLF_STAGE_DUMP` | `<dir>`: every DCLF stage request's compile inputs, the Lighting programs' descriptor pairs and the pulled rewrite's options, as JSON lines in `<dir>/stages.jsonl`, for `tools/shader-compare`. |
+| `CS_DCLF_STAGE_DUMP` | `<dir>`: every DCLF stage request's compile inputs, the Lighting programs' descriptor pairs and the pulled rewrite's options, as JSON lines in `<dir>/stages.jsonl`, to compile the same stages offline. |
 | `CS_DCLF_TABLE_START` | `small`: the growable GPU tables start with a few rows, so growth runs early and often. |
 
 ### Test harness
@@ -163,8 +160,8 @@ switches file all set it. Those marked "lab" are compiled out of Release builds 
 | `CS_PASS_SAMPLE` | `GpuEventTimers.cpp`, lab | Set: a sampler thread profiles the main thread during `CS_PASS_SKIP` runs and logs each thread's share of wall time (`[PassSkip] thread ...`). |
 | `CS_GPU_EVENT_STATS` | `GpuEventTimers.cpp`, lab | `<event>\|<event>...`: D3D11 pipeline statistics for those engine events, logged every `CS_GPU_EVENT_TIMERS` frames (`[GpuStats]`). |
 | `CS_GPU_OP_PROBE` | `GpuEventTimers.cpp`, lab | Set: each D3D11 call is an event of its own, unless it sits inside a native batch. |
-| `CS_SHADER_DXC` | `Utils/DxcShaderStore.cpp` | A regex over `<path>:<target>` choosing the game shaders built with DXC; unset: the image-space blurs only; empty: none ([dxc-game-shaders.md](./dxc-game-shaders.md)). |
-| `CS_FXC_REQUEST_DUMP` | `Utils/FxcShaderStore.cpp` | `<folder>`: one line per FXC request in `fxc-requests.jsonl`, for `tools/shader-compare/dxc_survey.py`. |
+| `CS_SHADER_DXC` | `Utils/DxcShaderStore.cpp` | A regex over `<path>:<target>` choosing the game shaders built with DXC; unset: the image-space blurs only; empty: none. |
+| `CS_FXC_REQUEST_DUMP` | `Utils/FxcShaderStore.cpp` | `<folder>`: one line per FXC request in `fxc-requests.jsonl`, with what is needed to repeat the build outside the game. |
 | `CS_RENDERDOC_DLL` | `Features/RenderDoc.cpp` | The RenderDoc DLL to load instead of the installed one. |
 | `CS_RENDERDOC_REF_ALL` | `Features/RenderDoc.cpp` | `0`: RenderDoc's "reference all resources" option off (on by default: DXVK resources outlive its frame tracking). |
 | `CS_STREAMLINE_DLSS` | `Upscaling/Streamline.cpp` | `0`: Streamline loads neither DLSS nor DLSS-G (DLSS-G's plugin adds `VK_NV_optical_flow` even when DXVK runs on another vendor's GPU). |
@@ -198,8 +195,7 @@ The render graph's own switches, and BasicRHI's `BASICRHI_VK_CRASH_MARKERS`, are
 Reading a log:
 -   Read every report interval, not only the tail. A run that visits two cells reports two answers.
 -   A check that suppresses a computation also suppresses everything downstream of it.
--   A flag listed in [dclf-open-defects.md](./dclf-open-defects.md), "Parity checks and tooling", is known. Anything else is
-    a regression until shown otherwise.
+-   A flag the base build shows too, in the same config, is known. Anything else is a regression until shown otherwise.
 
 ### Set parity
 
@@ -297,8 +293,7 @@ These need no parity switch. Most come with `CS_DCLF_STATS=1`.
 
 ### Accepted differences
 
-These are known, measured and left as they are. [dclf-open-defects.md](./dclf-open-defects.md), "Accepted differences", has
-the measurement and what would remove each; this list says how each shows in the checks.
+These are known, measured and left as they are. This list says how each shows in the checks.
 
 | Difference | How it shows |
 | --- | --- |
@@ -352,7 +347,7 @@ One run of about 60 seconds validates a step:
     few cases.
 -   `CS_DCLF_PARITY=1` with `CS_DCLF_STATS=1`.
 -   The full featureset: the log shows `[DCLF] featureset: full`, and no `UNKNOWN` switch.
--   Clean: every flag `<- OK`, or listed in [dclf-open-defects.md](./dclf-open-defects.md); no object named as not drawn that
+-   Clean: every flag `<- OK`, or shown by the base build too; no object named as not drawn that
     the scene should show; no validation messages about generated commands when the layer is on.
 
 ### Before trusting parity or performance: DCLF draws
@@ -429,7 +424,6 @@ alone loads no layer through Mod Organizer 2; `VK_LOADER_LAYERS_ENABLE=*validati
     `VUID-vkAcquireNextImageKHR-semaphore-01779`. With FSR frame generation the layer also warns, without failing the run, of FFX's
     own luma history format (`rw_luma_history`) and of a descriptor pool without storage buffers. In guest, DXVK's log leaves out
     `VUID-VkGraphicsPipelineCreateInfo-pDynamicStates-00749`: FFX makes its swap chain's UI pipelines with line width 0.
--   DCLF's own open validation errors are in [dclf-open-defects.md](./dclf-open-defects.md).
 
 ### The CPU-driven pipeline
 
@@ -508,19 +502,14 @@ and state); with the shadow site on it loses the device (dclf-architecture.md, "
     default. Without it a dump has no fault details or markers. The fault address, resources and warp PCs also need
     `DXVK_AFTERMATH_RESOURCE_TRACKING=1`, `DXVK_AFTERMATH_SHADER_DEBUG_INFO=1` and `DXVK_AFTERMATH_SHADER_ERROR_REPORTING=1`
     (`extern/dxvk/src/dxvk/dxvk_adapter.cpp`).
--   **Decoding.** `tools/aftermath-decode` builds `aftermath-decode <dump.nv-gpudmp> [--debug-info <dir>] [--spirv <dir>]
-    [--lowered <dir>] [--json <out.json>]`. It prints the device status, the page fault (address, access, client, resources), the
-    active shaders and the last markers per context, and writes the SDK's full JSON (by default `<dump>.json`). `--spirv` names
-    ORGModuleServices' shader cache (`Data/ShaderCacheORG/v3`, in MO2's overwrite folder), so the faulting warps map to SPIR-V, and to
-    HLSL lines with `CS_DCLF_SHADER_DEBUG` on (the default). Configure it with the main build's vcpkg packages for zstd
-    (`-DCMAKE_PREFIX_PATH=build/<preset>/vcpkg_installed/x64-windows-static-md-release`), and rebuild it after a shader store
-    format change: an old build indexes 0 shaders.
+-   **Decoding.** NVIDIA Nsight Graphics opens a `.nv-gpudmp`: the device status, the page fault (address, access, client,
+    resources), the active shaders and the last markers per context. Its search paths take the `.nvdbg` files written beside the dump and
+    the SPIR-V modules, which map the faulting warps to HLSL lines with `CS_DCLF_SHADER_DEBUG` on (the default).
 -   **Native Vulkan dumps** name lowered modules. On the descriptor buffer and descriptor heap binding models BasicRHI lowers every
     module before `vkCreateShaderModule`, so no store artifact has the dump's shader hash. Lowering is deterministic: run the same
     build on the same GPU with `BASICRHI_VK_DUMP_LOWERED=<dir>` (a short load is enough, no crash needed; it also turns the module
-    identifier cache off, so every module is lowered) and pass `--lowered <dir>`. The decoder prints the lowered module, its entry
-    point and names (a cbuffer's name such as `FrameValuesScatterConstants` usually says which shader it is), and, with `--spirv`,
-    the store artifact its input came from. cs-test passes `[env]` to builds without the test harness too (Release).
+    identifier cache off, so every module is lowered) and look the hash up among those modules. A module's cbuffer names, such as
+    `FrameValuesScatterConstants`, usually say which shader it is. cs-test passes `[env]` to builds without the test harness too (Release).
 -   **DXVK's own output.** Community Shaders points `DXVK_LOG_PATH` at the SKSE log directory, so `SkyrimSE_d3d11.log`,
     `SkyrimSE_dxgi.log` and, on a device loss with `VK_EXT_device_fault`, `SkyrimSE_device_fault.bin` land beside
     `CommunityShaders.log`.
@@ -533,10 +522,8 @@ and state); with the shadow site on it loses the device (dclf-architecture.md, "
     arm before an arm is cleared. Re-run the control at the end.
 -   **Reduce the configuration** with `CS_DCLF_PIPELINE`, to tell
     DCLF's work from the render graph's submission paths.
--   Open crashes are in [dclf-open-defects.md](./dclf-open-defects.md), "Open crashes".
 
-Not verified here: the crash logger's exact log format (it is a separate SKSE plugin), and that a release build of
-`tools/aftermath-decode` sits at a fixed path (it builds with CMake from `tools/aftermath-decode/CMakeLists.txt`).
+Not verified here: the crash logger's exact log format (it is a separate SKSE plugin).
 
 ## Bugs found by parity
 
@@ -597,7 +584,7 @@ Bugs DCLF's parity checks found in other Community Shaders features, in the engi
 -   Unverified: what the engine means by 3. The table treats the field as one bit per filter; the field may be a number, and 3 a
     filter the table maps to nothing. The vanilla shader's own handling (the engine's Utility PS for these descriptors) is the
     reference to read before choosing a fix.
--   Found by the shadow mask port's parity (engine/shadow-mask.md, "The shadow map at t3 and t4"): the ORG build read t3 as the engine
+-   Found by the shadow mask port's parity: the ORG build read t3 as the engine
     latched it, a null view, and every sun mask came out black. The ORG build now reads the shadow map through t4's index, so it
     matches the D3D11 build whatever the fix here turns out to be.
 

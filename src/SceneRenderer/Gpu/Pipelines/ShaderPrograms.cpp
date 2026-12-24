@@ -216,7 +216,7 @@ namespace SceneRenderer
 	namespace
 	{
 		/**
-		 * @brief CS_DCLF_STAGE_DUMP=<dir> writes stages.jsonl so tools/shader-compare can compile the same stages offline.
+		 * @brief CS_DCLF_STAGE_DUMP=<dir> writes stages.jsonl, with what is needed to compile the same stages offline.
 		 * Any thread. The file is truncated at a launch's first line.
 		 */
 		void DumpStageLine(const std::string& a_line)
