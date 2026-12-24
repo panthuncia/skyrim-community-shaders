@@ -393,10 +393,17 @@ namespace SceneRenderer::WriterPublish
 			* @brief Main thread: a_record holds a lane actor's pose of a step that is not sealed. A take before the seal would show it at the time of
 			* the step before, so it waits for the seal as the step's own records do. Not when the actor's drawn geometries changed: those
 			* have no earlier values to show meanwhile.
+			*
+			* An overlapped lane pass always has a step unsealed, but its world pass starts after the capture. HDT-SMP's bones, written before
+			* it, therefore correct the sealed step's pose and must be shown now: the running step's own records replace them at its seal.
+			* A main-only pass runs beside that world pass, which may have written an actor and not published it yet, so there the
+			* record's step does not tell and every record waits.
 			*/
 			bool OfUnsealedStep(const ActorRecord& a_record)
 			{
 				if (a_record.clock != Simulation::Publication::Clock::Lane || !Simulation::Lane::StepUnsealed())
+					return false;
+				if (!Simulation::Lane::MainOnlyPass() && a_record.laneStep <= Simulation::Publication::SealedStep())
 					return false;
 				const auto* shown = g_table ? g_table->Record(a_record.actor) : nullptr;
 				return shown && SameGeometries(*shown, a_record);
@@ -426,6 +433,8 @@ namespace SceneRenderer::WriterPublish
 				auto previous = Newest(a_actor);
 				if (previous && previous->formID != record->formID)
 					previous.reset();
+				const bool reread = FrameAnchors::IsMainThread() && (a_source == ActorSource::Republish || a_source == ActorSource::Foreign);
+				record->laneStep = !reread ? Simulation::Publication::SealedStep() + 1 : previous ? previous->laneStep : 0;
 				const auto surface = g_surface.load(std::memory_order_acquire);
 				// The scene family's watched nodes under the actor (its root, fade and ordered nodes): their bounds, now.
 				time.Enter(Times::HookPart::Lane);

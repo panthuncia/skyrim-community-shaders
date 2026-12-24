@@ -18,8 +18,9 @@ namespace Simulation::Publication
 
 		std::array<Hooks, kFamilies> g_hooks{};
 		void (*g_beforeCapture)() = nullptr;
+		std::atomic<std::uint64_t> g_sealed{ 0 };  // stepped on the main thread
 		// Main thread.
-		std::uint64_t g_sealed = 0, g_version = 0;
+		std::uint64_t g_version = 0;
 		// The sealed lane step's times (Step::time, seconds, sealNs).
 		double g_laneTime = 0.0;
 		float g_laneSeconds = 0.0f;
@@ -32,16 +33,17 @@ namespace Simulation::Publication
 		/** @brief The families' tables for a new step; a_current's pointers when none changed. */
 		std::shared_ptr<const Step> Make(bool a_seal)
 		{
+			const auto sealed = g_sealed.load(std::memory_order_relaxed);
 			auto step = std::make_shared<Step>();
-			step->id = g_sealed;
+			step->id = sealed;
 			step->time = g_laneTime;
 			step->seconds = g_laneSeconds;
 			step->sealNs = g_sealAt;
-			bool changed = !g_current || g_current->id != g_sealed;
+			bool changed = !g_current || g_current->id != sealed;
 			for (std::size_t f = 0; f < kFamilies; ++f) {
 				if (!g_hooks[f].take)
 					continue;
-				step->tables[f] = g_hooks[f].take(a_seal, g_sealed);
+				step->tables[f] = g_hooks[f].take(a_seal, sealed);
 				changed = changed || !g_current || g_current->tables[f] != step->tables[f];
 			}
 			if (!changed)
@@ -80,7 +82,7 @@ namespace Simulation::Publication
 		for (std::size_t f = 0; f < kFamilies; ++f)
 			if (g_hooks[f].beforeSeal)
 				g_hooks[f].beforeSeal();
-		++g_sealed;
+		g_sealed.fetch_add(1, std::memory_order_release);
 		Store(Make(true));
 		g_seals.fetch_add(1, std::memory_order_relaxed);
 		const auto ns = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count());
@@ -100,6 +102,11 @@ namespace Simulation::Publication
 		g_takeNs.fetch_add(static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()),
 			std::memory_order_relaxed);
 		return g_current;
+	}
+
+	std::uint64_t SealedStep() noexcept
+	{
+		return g_sealed.load(std::memory_order_acquire);
 	}
 
 	std::shared_ptr<const Step> Newest()

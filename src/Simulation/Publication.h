@@ -90,6 +90,9 @@ namespace Simulation::Publication
 	/** @brief The step Take returned last, null before the first. Any thread. */
 	std::shared_ptr<const Step> Newest();
 
+	/** @brief The newest sealed lane step's id (Step::id), 0 before the first. What the lane's writers write belongs to the one after it. Any thread. */
+	std::uint64_t SealedStep() noexcept;
+
 	/**
 	* @brief At install: a_callback runs on the main thread at the capture, before Take. HDT-SMP's bone writes are done there and, with
 	* the lane, the tail's writers still wait, so it may read what HDT-SMP wrote. One slot.

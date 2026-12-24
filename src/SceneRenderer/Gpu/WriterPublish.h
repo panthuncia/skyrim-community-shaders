@@ -143,6 +143,8 @@ namespace SceneRenderer::WriterPublish
 		// The rate its values step at: Main for the player and the mount the player's body runs, Lane for every other actor. Set by
 		// Publish from the actor, not the thread: the main thread also republishes lane actors at the sync point.
 		Simulation::Publication::Clock clock = Simulation::Publication::Clock::Lane;
+		// The lane step the pose is of (Publication::Step::id once sealed). A main-thread republish reads the pose an earlier record's step left.
+		std::uint64_t laneStep = 0;
 		std::vector<ActorGeometry> geometries;  // by geometry address
 		std::vector<std::array<float, 4>> palette;
 		ActorVitals vitals;
