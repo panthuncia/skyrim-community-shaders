@@ -273,7 +273,12 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			const auto& frame = Frame::Driver::Current();
 			const bool key = FrameAnchors::DescribingKey();
-			const auto on = ChainGroupsOn(frame.post);
+			auto on = ChainGroupsOn(frame.post);
+			// The world map's passes stay in every build, so opening the map asks for none. They declare only textures the stage always has
+			// (the display pair and the scratch refraction draws into). The full-screen blur that other menus add is left out while no
+			// frame wants it: its two textures are used by nothing else.
+			if (key)
+				on[SlotGroup(0, false)] = true;
 			const auto& part = a_part;
 			const bool routed = ChainRouted(part, frame.post, key);
 			for (std::uint32_t entry = 0; entry < part.count; ++entry) {
