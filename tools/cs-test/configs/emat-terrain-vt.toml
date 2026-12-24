@@ -5,6 +5,42 @@
 # upstream's texture, for the reference shots.
 # Compose it: native-vulkan+emat-terrain-vt, native-d3d12+emat-terrain-vt, guest+emat-terrain-vt, d3d11+emat-terrain-vt.
 extends = ["base"]
+steps = """
+world-ready  console tai
++1           console tgm
++1           console set timescale to 0
++1           console set gamehour to 13
++1           weather SkyrimClear
++1           console player.restoreav health 1000
++30          menu Tutorial Menu=hide
+# From above first, inside the first health window: the LOD land past the loaded cells, which bakes even while nothing
+# draws the near land into its pages. Then the fall back to the ground (12 s) sweeps new pages in.
++1           console tcl
++1           console player.setpos z 15000
++1           face 20 0
++1           [wait=elapsed wait_s=4] shot aerial-north
++1           console player.setangle z 180
++1           [wait=elapsed wait_s=4] shot aerial-south
+# North again: the first look may come before D3D11 has read the LOD land's records, and then shows the LOD mesh's own texture.
++1           console player.setangle z 0
++1           [wait=elapsed wait_s=4] shot aerial-north-2
++1           console tcl
+# Four headings, level: the near land and the LOD land to the horizon. Each turn requests pages the last one did not.
++1           [wait=elapsed wait_s=12] console player.setangle x 0
++1           console player.setangle z 0
++1           [wait=elapsed wait_s=6] shot north
++1           console player.setangle z 90
++1           [wait=elapsed wait_s=4] shot east
++1           console player.setangle z 180
++1           [wait=elapsed wait_s=4] shot south
++1           console player.setangle z 270
++1           [wait=elapsed wait_s=4] shot west
+# The ground at the player's feet: the finest pages.
++1           console player.setangle x 45
++1           [wait=elapsed wait_s=4] shot ground
+# Past the first health line (600 frames with land).
++300         exit
+"""
 
 [run]
 timeout_s = 420
@@ -20,200 +56,3 @@ EnableTerrain = 1
 reach = "world-ready"
 shots = ["aerial-north", "aerial-south", "aerial-north-2", "north", "east", "south", "west", "ground"]
 no_log = ["no feedback readback arrived over", "no page marked over", "no page baked over", "no page baked with loaded land over", "no draw sampled the pages over", "frame tap error"]
-
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "console"
-arg = "tai"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tgm"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "set timescale to 0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "set gamehour to 13"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "weather"
-arg = "SkyrimClear"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.restoreav health 1000"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "menu"
-arg = "Tutorial Menu=hide"
-
-# From above first, inside the first health window: the LOD land past the loaded cells, which bakes even while nothing
-# draws the near land into its pages. Then the fall back to the ground (12 s) sweeps new pages in.
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tcl"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos z 15000"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle x 20"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle z 0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "shot"
-arg = "aerial-north"
-wait = "elapsed"
-wait_s = 4
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle z 180"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "shot"
-arg = "aerial-south"
-wait = "elapsed"
-wait_s = 4
-
-# North again: the first look may come before D3D11 has read the LOD land's records, and then shows the LOD mesh's own texture.
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle z 0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "shot"
-arg = "aerial-north-2"
-wait = "elapsed"
-wait_s = 4
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tcl"
-
-# Four headings, level: the near land and the LOD land to the horizon. Each turn requests pages the last one did not.
-[[steps]]
-at = "previous"
-frames = 1
-wait = "elapsed"
-wait_s = 12
-do = "console"
-arg = "player.setangle x 0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle z 0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "shot"
-arg = "north"
-wait = "elapsed"
-wait_s = 6
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle z 90"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "shot"
-arg = "east"
-wait = "elapsed"
-wait_s = 4
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle z 180"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "shot"
-arg = "south"
-wait = "elapsed"
-wait_s = 4
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle z 270"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "shot"
-arg = "west"
-wait = "elapsed"
-wait_s = 4
-
-# The ground at the player's feet: the finest pages.
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle x 45"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "shot"
-arg = "ground"
-wait = "elapsed"
-wait_s = 4
-
-# Past the first health line (600 frames with land).
-[[steps]]
-at = "previous"
-frames = 300
-do = "exit"

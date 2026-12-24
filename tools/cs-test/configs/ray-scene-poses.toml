@@ -1,8 +1,27 @@
 # Which deformed objects of the ray scene are posed: those whose pose changed, and no others. In every one of 60 frames after each other the GPU makes
-# the pose of every one of them, and compares it with what the ray scene has: in the guard fight of shadow-pose, in Dragonsreach, and in a
+# the pose of every one of them, and compares it with what the ray scene has: in the guard fight of Save95, in Dragonsreach, and in a
 # forest beside Riverwood, first in the wind and then while the free camera holds the game's time.
 # Compose it: native-vulkan+ray-scene-poses, native-d3d12+ray-scene-poses.
 extends = ["base"]
+steps = """
+world-ready      console set gamehour to 13
++1               weather SkyrimClear
++30              menu Tutorial Menu=hide
++30              pov third
++120             call rayscene.verify=poses:3:60
++1               [wait=rayscene] mark fight
++1               console coc WhiterunDragonsreach
+world-ready+300  call rayscene.verify=poses:2:60
++1               [wait=rayscene] mark hall
++1               console coc Riverwood
+world-ready+60   moveto 19300 -45300 -80 look 0 200
++300             call rayscene.verify=poses:2:60
++1               [wait=rayscene] mark forest
++1               console tfc 1
++60              call rayscene.verify=poses:2:60
++1               [wait=rayscene] mark held
++5               exit
+"""
 
 [run]
 timeout_s = 420
@@ -14,136 +33,6 @@ save = "Save95_00000000_0_507269736F6E6572_Tamriel_000034_20261126040359_1_1"
 [env]
 CS_DCLF_RAY_SCENE = "1"
 CS_DCLF_RAY_SCENE_VERIFY = "1"
-
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "console"
-arg = "set gamehour to 13"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "weather"
-arg = "SkyrimClear"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "menu"
-arg = "Tutorial Menu=hide"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "pov"
-arg = "third"
-
-[[steps]]
-at = "previous"
-frames = 120
-do = "call"
-arg = "rayscene.verify=poses:3:60"
-
-[[steps]]
-at = "previous"
-frames = 1
-wait = "rayscene"
-do = "mark"
-arg = "fight"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "coc WhiterunDragonsreach"
-
-[[steps]]
-at = "world-ready"
-frames = 300
-do = "call"
-arg = "rayscene.verify=poses:2:60"
-
-[[steps]]
-at = "previous"
-frames = 1
-wait = "rayscene"
-do = "mark"
-arg = "hall"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "coc Riverwood"
-
-[[steps]]
-at = "world-ready"
-frames = 60
-do = "console"
-arg = "player.setpos x 19300"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos y -45300"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos z -80"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle x 0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle z 200"
-
-[[steps]]
-at = "previous"
-frames = 300
-do = "call"
-arg = "rayscene.verify=poses:2:60"
-
-[[steps]]
-at = "previous"
-frames = 1
-wait = "rayscene"
-do = "mark"
-arg = "forest"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tfc 1"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "call"
-arg = "rayscene.verify=poses:2:60"
-
-[[steps]]
-at = "previous"
-frames = 1
-wait = "rayscene"
-do = "mark"
-arg = "held"
-
-[[steps]]
-at = "previous"
-frames = 5
-do = "exit"
-arg = ""
 
 [expect]
 reach = "world-ready"

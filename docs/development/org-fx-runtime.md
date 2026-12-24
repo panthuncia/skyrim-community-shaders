@@ -218,8 +218,7 @@ There are no GPU timers or profiler zones per `.fx` pass.
 
 ### Testing
 
-The cs-test configs `effects11` (the chain and the rays changed mid-session) and `effects11-programs` (the programs lane's
-builds) cover the runtime; each names what it needs in its header. They need a preset whose `.fx` files the runtime can
+The cs-test config `effects11` (the chain and the rays changed mid-session) covers the runtime. It needs a preset whose `.fx` files the runtime can
 parse, and "Post Processing Mode" set to "Effects11" in the saved settings for the run. Compare the shots of a graph mode
 with the same config on `d3d11` (FX11). In the log look for `[ORG] Effects11: <effect> parsed and lowered`,
 `[ORG] Effects11: FX chain built for the next revision`, and no skipped files or `[ORG] SPIR-V build` errors.

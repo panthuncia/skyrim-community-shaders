@@ -455,15 +455,15 @@ namespace DCLF::Features::Water::Port
 
 	namespace
 	{
-		/** @brief Writes variables into the six groups through a constant table, in the engine's order, so aliased writes land as they do. */
+		/** @brief Writes variables into the six groups at their placements, in the engine's order, so aliased writes land as they do. */
 		class Writer
 		{
 		public:
-			Writer(Constants& a_out, const ConstantTables& a_tables) :
-				out(a_out), tables(a_tables) {}
+			explicit Writer(Constants& a_out) :
+				out(a_out) {}
 
-			void Vs(VsVariable a_variable, std::span<const Row> a_rows) { Put(PlacementOf(a_variable).group, true, tables.vs[static_cast<std::size_t>(a_variable)], a_rows); }
-			void Ps(PsVariable a_variable, std::span<const Row> a_rows) { Put(PlacementOf(a_variable).group, false, tables.ps[static_cast<std::size_t>(a_variable)], a_rows); }
+			void Vs(VsVariable a_variable, std::span<const Row> a_rows) { Put(PlacementOf(a_variable), true, a_rows); }
+			void Ps(PsVariable a_variable, std::span<const Row> a_rows) { Put(PlacementOf(a_variable), false, a_rows); }
 			void Vs(VsVariable a_variable, const Row& a_row) { Vs(a_variable, std::span<const Row>(&a_row, 1)); }
 			void Ps(PsVariable a_variable, const Row& a_row) { Ps(a_variable, std::span<const Row>(&a_row, 1)); }
 
@@ -480,33 +480,27 @@ namespace DCLF::Features::Water::Port
 				}
 			}
 
-			void Put(std::uint8_t a_group, bool a_vertex, std::int8_t a_offset, std::span<const Row> a_rows)
+			void Put(const Placement& a_place, bool a_vertex, std::span<const Row> a_rows)
 			{
-				auto group = Group(a_group, a_vertex);
-				const auto first = static_cast<std::uint32_t>(static_cast<std::uint8_t>(a_offset));
-				for (std::size_t r = 0; r < a_rows.size(); ++r)
-					for (std::uint32_t c = 0; c < 4; ++c) {
-						if (!(a_rows[r].written & (1u << c)))
-							continue;
-						const std::uint32_t at = first + static_cast<std::uint32_t>(r) * 4 + c;
-						if (at / 4 >= group.size())
-							continue;  // past the rows the latch takes
-						auto& row = group[at / 4];
-						row.v[at % 4] = a_rows[r].v[c];
-						row.written |= static_cast<std::uint8_t>(1u << (at % 4));
-					}
+				auto group = Group(a_place.group, a_vertex);
+				for (std::size_t r = 0; r < a_rows.size() && a_place.row + r < group.size(); ++r) {
+					auto& row = group[a_place.row + r];
+					for (std::uint32_t c = 0; c < 4; ++c)
+						if (a_rows[r].written & (1u << c))
+							row.v[c] = a_rows[r].v[c];
+					row.written |= a_rows[r].written;
+				}
 			}
 
 			Constants& out;
-			const ConstantTables& tables;
 		};
 	}
 
 	Constants Assemble(const TechniqueRows& a_technique, const MaterialRow& a_material, const ObjectRow& a_object, const GeometryRows& a_geometry,
-		const PassLights& a_lights, const ConstantTables& a_tables)
+		const PassLights& a_lights)
 	{
 		Constants out;
-		Writer w(out, a_tables);
+		Writer w(out);
 		// SetupTechnique.
 		w.Ps(PsVariable::VPOSOffset, a_technique.vposOffset);
 		w.Ps(PsVariable::PosAdjust, a_technique.posAdjust);

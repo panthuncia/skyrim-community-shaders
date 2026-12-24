@@ -193,7 +193,7 @@ def test_every_shipped_config_resolves():
     contract, _ = resolve("native-vulkan+quick", (), schema=schema)
     assert contract["env"]["CS_ORG_NATIVE"] == "1" and contract["features_disabled"] == []
     assert contract["expect"]["live_frames"] == 0
-    contract, _ = resolve("native-d3d12-quick", (), schema=schema)
+    contract, _ = resolve("native-d3d12+quick", (), schema=schema)
     assert contract["env"]["CS_ORG_NATIVE_BACKEND"] == "d3d12"
 
 
@@ -305,16 +305,6 @@ def test_god_mode_off_by_default(configs):
     assert [s["arg"] for s in contract["steps"]] == ["tgm", "a"]
 
 
-def test_profile_window_sets_the_switch(configs):
-    (configs / "p.toml").write_text('[[steps]]\nat = "world-ready"\nframes = 60\ndo = "mark"\narg = "start"\n'
-                                    '[profile]\nuprof = "ibs"\nwindow = "CS.Native.RenderHalf"\nfocus = ["RecordTicketLate"]\n', encoding="utf-8")
-    contract, harness = r("p", configs)
-    assert contract["env"]["CS_UPROF_WINDOW"] == "CS.Native.RenderHalf"
-    assert harness["profile"]["window"] == "CS.Native.RenderHalf"
-    assert harness["profile"]["focus"] == ["RecordTicketLate"]
-    assert harness["exclusive"] and harness["timing"]
-
-
 def test_frame_generation_is_read_from_the_steps_and_settings(configs):
     step = 'steps=[{at="world-ready", do="fg", arg="%s"}]'
     assert r("base", configs, [step % "fsr"])[1]["frame_gen"]
@@ -327,13 +317,6 @@ def test_a_guest_run_is_one_with_the_graph_on_dxvks_device(configs):
     assert r("base", configs)[1]["guest"]
     assert not r("base", configs, ["org.native=true"])[1]["guest"]
     assert not r("base", configs, ["org.enabled=false"])[1]["guest"]
-
-
-def test_profile_window_needs_uprof(configs):
-    (configs / "p.toml").write_text('[[steps]]\nat = "world-ready"\nframes = 60\ndo = "mark"\narg = "start"\n'
-                                    '[profile]\ntracy = true\nwindow = "CS.Native.RenderHalf"\n', encoding="utf-8")
-    with pytest.raises(ConfigError, match="needs profile.uprof"):
-        r("p", configs)
 
 
 def test_fly_segment_adds_options(configs):

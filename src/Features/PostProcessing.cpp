@@ -28,6 +28,7 @@
 #include "Features/Upscaling.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
+#include "RenderGraph/Mode.h"
 #include "Utils/ColorSpace.h"
 #include "Utils/GameThread.h"
 #include "Utils/NativeHooks.h"
@@ -1059,7 +1060,8 @@ void PostProcessing::UpdateVanillaEffects(bool active)
 	skipVanillaDoF = replaces(FeaturePipelineIndex::DoF);
 	skipVanillaBloom = globals::state->enablePShaders && globals::state->ShaderEnabled(RE::BSShader::Type::ImageSpace) &&
 	                   (replaces(FeaturePipelineIndex::PhysicalGlare) || replaces(FeaturePipelineIndex::CODBloom));
-	if (skipVanillaBloom) {
+	// The graph's tonemap is always CS's. The D3D11 one is once its shaders are compiled.
+	if (skipVanillaBloom && !RenderGraph::Mode::Native()) {
 		using enum RE::ImageSpaceManager::ImageSpaceEffectEnum;
 		static const std::array<uint32_t, 2> tonemapShaders{
 			RE::ImageSpaceManager::GetCurrentIndex(ISHDRTonemapBlendCinematic),

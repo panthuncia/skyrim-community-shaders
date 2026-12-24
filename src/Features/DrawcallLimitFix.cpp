@@ -1001,11 +1001,17 @@ void DrawcallLimitFix::WriteAlphaFlags(RE::NiAlphaProperty* a_alpha, std::uint16
 		a_alpha->alphaFlags = a_flags;
 }
 
-void DrawcallLimitFix::PrecompileShader(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor)
+bool DrawcallLimitFix::HasShaderStages(const RE::BSShader& a_shader)
 {
-	SceneRenderer::ShaderPrograms::Get().Precompile(a_shader, a_pixel, a_descriptor);
+	return SceneRenderer::ShaderPrograms::Precompiles(a_shader);
+}
+
+DrawcallLimitFix::StageOutcome DrawcallLimitFix::PrecompileShader(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor)
+{
+	const auto outcome = SceneRenderer::ShaderPrograms::Get().Precompile(a_shader, a_pixel, a_descriptor);
 	// The engine draw families' ORG stages for the descriptor: the sky, the water, the screen blood and the shadow masks.
 	SceneRenderer::Family::PrecompileStages(a_shader, a_pixel, a_descriptor);
+	return { outcome.built, outcome.fromStore };
 }
 
 void DrawcallLimitFix::PrecompileFamilyStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor)

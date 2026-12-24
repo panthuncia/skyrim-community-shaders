@@ -3,20 +3,17 @@
 # flicker.py's measure) logs a "[TEST] flicker watch" line, adds a line to bursts/watch/events.jsonl and, for the first 300 events at
 # least 30 frames apart, saves PNGs of the frames around it in bursts/watch/e<number>/. The summary lists the worst events.
 # Spikes while the camera itself moved away and back (a shake) are only counted. God mode only; nothing else is pinned. The watch takes the Presents for good: a shot takes one Present from it, a burst cannot follow it. Capturing every frame costs guest up to
-# 60% of the frame time. Compose it with a mode, `guest+flicker-watch`, and add `dclf-parity`'s checks with `--set dclf.parity=true`.
+# 60% of the frame time. Compose it with a mode, `guest+flicker-watch`, and add DCLF's parity checks with `--set dclf.parity=true`.
 extends = ["base"]
+steps = """
+world-ready+30  flicker-watch watch:20
+"""
 
 [game]
 god_mode = true
 
 [run]
 interactive = true
-
-[[steps]]
-at = "world-ready"
-frames = 30
-do = "flicker-watch"
-arg = "watch:20"
 
 [expect]
 reach = "world-ready"

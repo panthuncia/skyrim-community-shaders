@@ -59,10 +59,10 @@ needs room for a copy of the profile's enabled mods.
    | `CS_TEST_PROFILE` | its profile | `Default` |
    | `CS_TEST_ROOT` | runs, stages and locks | `C:\Modding\CS-AB` |
    | `CS_TEST_LAB` | the slots, on the game's drive | `D:\CSLab` |
-   | `CS_TEST_REFS` | your own list of reference pictures, such as `C:\CSTest\refs.json` | the repository's `refs.json` |
+   | `CS_TEST_REFS` | your list of reference pictures | `refs\refs.json` under the root |
 
-   Set `CS_TEST_REFS` in any case. The repository's list names pictures that exist only on the machine that made it, so a run
-   checked against it fails.
+   Reference pictures belong to one machine, so the list isn't in the repository. It starts empty, and `cs_test.py ref accept`
+   adds to it.
 
 2. **Build the lab helper:** `tools\cs-test\lab\plugin\build.cmd`. It names Visual Studio 2026 as the generator: change it
    there if you have another version.
@@ -110,7 +110,7 @@ before the game starts. Read a run folder in this order:
 |---|---|
 | A wrong picture that stays | A `shot` step in two modes, then `shotdiff.py`; [Wrong pictures](#wrong-pictures) |
 | Something flashes for a frame or two | [Flicker](#flicker) |
-| Something is missing or wrongly placed in DCLF's drawing | `<mode>+dclf-parity` and a [diagnostic capture](./diagnostic-capture.md) |
+| Something is missing or wrongly placed in DCLF's drawing | `--set dclf.parity=true` and a [diagnostic capture](./diagnostic-capture.md) |
 | Wrong values on the GPU | [Looking at GPU data](#looking-at-gpu-data) |
 | Wrong order, barriers or waits in the graph | The `graph-trace` step or the [schedule window](./render-graph-schedule.md) |
 | Vulkan or D3D12 misuse suspected | `native-vulkan+core-validation`; [validation](./dclf-validation.md#the-vulkan-validation-layer) |
@@ -124,7 +124,7 @@ before the game starts. Read a run folder in this order:
 - Compare with `d3d11` from the same save, place, hour and weather: stop time and AI first, as `quick` does.
   `python tools/cs-test/shotdiff.py a.png b.png diff.png` shows where two pictures differ.
 - Two runs of one build differ too (eye adaptation, wind, NPCs). Check that a difference repeats before you call it a defect.
-- Look at an intermediate target instead of the frame: `do = "shot"`, `arg = "normals@normal"`. The targets are listed under
+- Look at an intermediate target instead of the frame: `shot normals@normal`. The targets are listed under
   [Bursts and flicker](../../tools/cs-test/README.md#bursts-and-flicker).
 - Switch features off in the same run with `feature` and `dclf:<toggle>` steps and take a shot after each. Use
   `cs_test.py sweep` for one run per feature.
@@ -138,11 +138,11 @@ Ordinary shots are about a dozen frames apart and miss a fault that lasts one fr
 
 | Situation | Tool | Config |
 |---|---|---|
-| You know the place, the camera is still | `burst`: every frame for up to 600 frames, scored | `flicker-scenes` |
-| The camera moves, or you don't know where it happens (graph modes) | **FlickerScope**: aligns frames to one view, so motion doesn't count | `flickerscope-scenes`, `flickerscope-cellfly` |
+| You know the place, the camera is still | `burst`: every frame for up to 600 frames, scored | a `pin` and a `burst` step |
+| The camera moves, or you don't know where it happens (graph modes) | **FlickerScope**: aligns frames to one view, so motion doesn't count | `flickerscope-cellfly` |
 | A person plays and looks for it | `flicker-watch`: scores every frame until the game closes | `flicker-watch` |
-| It only shows while turning | a `mouse` step with `sweep:`, the watch with `:record`, then `cstest.revisit` | `particle-camera` shows the step |
-| `d3d11` | `burst` or `flicker-watch`: FlickerScope needs the render graph | `d3d11+flicker-scenes` |
+| It only shows while turning | a `mouse` step with `sweep:`, the watch with `:record`, then `cstest.revisit` | a config of your own |
+| `d3d11` | `burst` or `flicker-watch`: FlickerScope needs the render graph | `d3d11+flicker-watch` |
 
 The usual hunt with FlickerScope:
 
@@ -200,14 +200,14 @@ script that steers the game from outside races the frames.
 2. **Frame rate:** `<mode>+perf-taa`, then `python tools/cs-test/perfwindow.py <run folder>...`.
 3. **Find the side.** A long frame with little render thread time is the GPU's or a wait. A diagnostic capture's `frames.csv` and
    `gpu-summary.txt` show both.
-4. **CPU:** `[profile]` runs Tracy or AMD uProf over a marked window ([Profiling](../../tools/cs-test/README.md#profiling)).
-   `--set cs.stall_probe=true` with `stall-walk` and `stall.py` finds single long frames.
+4. **CPU:** Tracy or AMD uProf over a part of the run that `mark` steps name. `--set cs.stall_probe=true` writes each game update's
+   and each Present's parts to `stall-updates.csv` and `stall-renders.csv`, which show single long frames.
 5. **GPU:** [Nsight Perf](./nsight-perf.md) for counters per pass on NVIDIA. On AMD take an RGP profile and read it in the
    Radeon GPU Profiler. On Intel, turn on the "Intel GPU capture" setting (or `CS_INTEL_GPU_CAPTURE=1`): a
    diagnostic capture's `intel/passes.csv` then has the driver's counters per pass, and the log each pipeline's SIMD width and
    scratch memory. On Linux the driver hides its counters until `sysctl dev.i915.perf_stream_paranoid=0` (with the xe kernel driver,
    `dev.xe.observation_paranoid=0`) is set, before the game starts.
-6. **Uneven motion at a good frame rate:** `smooth.py` and `judder.py`.
+6. **Uneven motion at a good frame rate:** the times of each update and Present, from `--set cs.stall_probe=true`.
    From a user, a diagnostic capture's `motion/` folder ([the bundle](./diagnostic-capture.md#the-bundle)).
 
 Report what your change adds or saves in its own passes, hooks or jobs. A whole frame includes the engine and hides it.
@@ -216,12 +216,12 @@ Report what your change adds or saves in its own passes, hooks or jobs. A whole 
 
 - `CS_AB_PROBE=1` writes memory use every second, and `compare.py <run>...` prints it at each mark. `flight-mem-quick` is the
   short run for growth.
-- `vram-riverwood` dumps who holds the video memory. A diagnostic capture's `memory.json` says whether it is video memory, shared
+- A `vram-json` step dumps who holds the video memory. A diagnostic capture's `memory.json` says whether it is video memory, shared
   memory or the process's own.
 - Video memory over budget makes passes slow without any error. The cost follows how much a resource is read and written each frame, not
   its size: small targets that a ray march or a multi-tap filter samples many times per pixel cost most, sampled textures little.
 - What CS still holds after a world's end, and which caches grow: the holder table's census and checks
-  ([lifetimes.md](./lifetimes.md)); `vram-menuhold`, `holders-stress` and `vram-loop` run them.
+  ([lifetimes.md](./lifetimes.md)), with `holders-json` steps and `[expect.holders]`.
 
 ## Crashes, hangs and lost devices
 

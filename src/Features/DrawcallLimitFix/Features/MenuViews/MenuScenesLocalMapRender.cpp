@@ -350,7 +350,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				const char* why = draws.Add(entry, ofFog ? *fog : *map, ofFog ? fogFrame : mapFrame, detail);
 				if (!why)
 					continue;
-				if (a_whole && Waits(why, detail)) {
+				if (a_whole && Waits(why)) {
 					*a_blockedBy = i;
 					return false;
 				}
@@ -436,7 +436,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				std::uint32_t frame = ~0u;
 				std::string detail;
 				const char* why = LocalMapDraws(*request).Add(entry, probe, frame, detail);
-				if (why && Waits(why, detail))
+				if (why && Waits(why))
 					return;
 				state.blockedBy = ~0u;
 			}

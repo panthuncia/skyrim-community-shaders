@@ -120,8 +120,8 @@ Look here before you write a queue, a cache or a thread.
 | Assert which thread owns some state | `ThreadSide::OwnedBy<Side, T>` for a value, `ThreadSide::ExpectRender`, `ExpectGame` for code | `src/Utils/ThreadOwned.h`, `ThreadSide.h` |
 
 - **Don't use `std::atomic<std::shared_ptr>` for a new per-frame hand-off.** MSVC's version takes a lock. `LatestSlot` does not.
-- **Don't start a thread.** Use a lane on the shared executor. If you really need one, name it and add a row to
-  `tools/cs-test/data/thread-roles.json`; the `sched-census` check fails on an unknown thread.
+- **Don't start a thread.** Use a lane on the shared executor. If you really need one, give it an OS name
+  where it is created.
 
 ## Shaders
 

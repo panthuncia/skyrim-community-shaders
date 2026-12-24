@@ -193,5 +193,9 @@ def normalize(dump):
 
 
 def render(dump):
-    """switches.json's text."""
-    return json.dumps(normalize(dump), indent="\t", ensure_ascii=False) + "\n"
+    """switches.json's text: a line per switch, so a change of one is a change of one line."""
+    data = normalize(dump)
+    rows = data.pop("switches")
+    head = "".join(f"\t{json.dumps(name)}: {json.dumps(value, ensure_ascii=False)},\n" for name, value in data.items())
+    lines = ",\n".join("\t\t" + json.dumps(row, ensure_ascii=False) for row in rows)
+    return f'{{\n{head}\t"switches": [\n{lines}\n\t]\n}}\n'

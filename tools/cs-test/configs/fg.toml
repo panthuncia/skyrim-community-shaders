@@ -1,124 +1,36 @@
 # FSR frame generation switched on mid-session (the fg step), then the CS menu, the pause menu and a loading screen with it on.
 # Driver presents per second are logged (CS_VK_DRIVER_TRACE) next to the [FGTEST] lines, which count FSR-FG's presents too.
-# --set fg.presentmon=true adds PresentMon's count (result.json "presents"). Compose it with a mode: guest+fg, d3d11+fg,
-# native-fg (native Vulkan). DLSS-G needs the window in the foreground, FSR does not. The saved settings keep the fog's
+# Compose it with a mode: guest+fg, native-vulkan+fg. DLSS-G needs the window in the foreground, FSR does not. The saved settings keep the fog's
 # volumetric fog off: keep it off in FG runs, since a non-finite hudless corrupts the generated frames.
 extends = ["base"]
+steps = """
+# A hurt player opens the Health Low tutorial, which pauses the game and keeps frame
+# generation off: god mode, AI and combat off, health back, the tutorial closed before the first shot.
+world-ready      console tgm
++1               console tai
++1               console tcai
++1               console player.restoreav health 1000
++30              menu Tutorial Menu=hide
++60              shot before
++60              fg fsr
++300             shot fg
++60              cs-menu open
++180             shot fg-csmenu
++1               cs-menu close
++60              menu Journal Menu=show
++180             shot fg-pause
++1               menu Journal Menu=hide
++120             console coc WhiterunDragonsreach
+world-ready+300  shot fg-loaded
++1               fg off
++120             exit
+"""
 
 [run]
 timeout_s = 400
 
 [env]
 CS_VK_DRIVER_TRACE = "1"
-
-# A hurt player opens the Health Low tutorial, which pauses the game and keeps frame
-# generation off: god mode, AI and combat off, health back, the tutorial closed before the first shot.
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "console"
-arg = "tgm"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tai"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tcai"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.restoreav health 1000"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "menu"
-arg = "Tutorial Menu=hide"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "shot"
-arg = "before"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "fg"
-arg = "fsr"
-
-[[steps]]
-at = "previous"
-frames = 300
-do = "shot"
-arg = "fg"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "cs-menu"
-arg = "open"
-
-[[steps]]
-at = "previous"
-frames = 180
-do = "shot"
-arg = "fg-csmenu"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "cs-menu"
-arg = "close"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "menu"
-arg = "Journal Menu=show"
-
-[[steps]]
-at = "previous"
-frames = 180
-do = "shot"
-arg = "fg-pause"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "menu"
-arg = "Journal Menu=hide"
-
-[[steps]]
-at = "previous"
-frames = 120
-do = "console"
-arg = "coc WhiterunDragonsreach"
-
-[[steps]]
-at = "world-ready"
-frames = 300
-do = "shot"
-arg = "fg-loaded"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "fg"
-arg = "off"
-
-[[steps]]
-at = "previous"
-frames = 120
-do = "exit"
 
 [expect]
 reach = "world-ready"

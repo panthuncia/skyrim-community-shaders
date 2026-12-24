@@ -3,7 +3,7 @@
 
     python tools/capture/renderdoc_contents.py <CS-Capture zip> <rdc file> [--work DIR]
 
-Make both with the cs-test config frame-contents-renderdoc. RenderDoc replays the capture and reads every texture that frame/contents
+Make both in one run in native D3D12. RenderDoc replays the capture and reads every texture that frame/contents
 copied in full, after the last draw or dispatch of the pass that wrote it and before the copy. The bytes must be the same, and the replay's own copy must be too. The reduced
 pictures of the same textures are checked against those bytes too: range, NaN and infinite counts, for the formats this tool can read.
 

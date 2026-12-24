@@ -1,6 +1,6 @@
 # Native Vulkan in lockstep: Graphics API's "Multithreaded engine" off (org.lockstep). Input, update and render run in order on
 # the main thread: no render thread, no simulation lane, no presentation interpolation. The compatibility mode.
-# Compose it: native-vulkan-lockstep+quick, native-vulkan-lockstep+compat-imgui.
+# Compose it: native-vulkan-lockstep+quick, native-vulkan-lockstep+compat-imgui2.
 extends = ["native-vulkan"]
 
 [org]

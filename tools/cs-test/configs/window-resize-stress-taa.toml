@@ -1,177 +1,40 @@
-# window-resize-stress with TAA (render size equal to display size): growing the window loses the device in native Vulkan if a
+# The window resized again and again with TAA (render size equal to display size): growing the window loses the device in native Vulkan if a
 # draw takes the engine's live viewport. Compose it:
 # native-vulkan+window-resize-stress-taa.
 extends = ["base"]
+steps = """
+world-ready  console tgm
++60          upscale taa
++60          shot start
++1           window 1280x720
++90          shot small0
++1           window 1920x1080
++90          shot large0
++1           window 1280x720
++90          shot small1
++1           window 1920x1080
++90          shot large1
++1           window 1280x720
++90          shot small2
++1           window 1920x1080
++90          shot large2
++1           window 1280x720
++90          shot small3
++1           window 1920x1080
++90          shot large3
++1           window 1280x720
++90          shot small4
++1           window 1920x1080
++90          shot large4
++1           window 1280x720
++90          shot small5
++1           window 1920x1080
++90          shot large5
++10          exit
+"""
 
 [run]
 timeout_s = 420
-
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "console"
-arg = "tgm"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "upscale"
-arg = "taa"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "shot"
-arg = "start"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "window"
-arg = "1280x720"
-
-[[steps]]
-at = "previous"
-frames = 90
-do = "shot"
-arg = "small0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "window"
-arg = "1920x1080"
-
-[[steps]]
-at = "previous"
-frames = 90
-do = "shot"
-arg = "large0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "window"
-arg = "1280x720"
-
-[[steps]]
-at = "previous"
-frames = 90
-do = "shot"
-arg = "small1"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "window"
-arg = "1920x1080"
-
-[[steps]]
-at = "previous"
-frames = 90
-do = "shot"
-arg = "large1"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "window"
-arg = "1280x720"
-
-[[steps]]
-at = "previous"
-frames = 90
-do = "shot"
-arg = "small2"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "window"
-arg = "1920x1080"
-
-[[steps]]
-at = "previous"
-frames = 90
-do = "shot"
-arg = "large2"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "window"
-arg = "1280x720"
-
-[[steps]]
-at = "previous"
-frames = 90
-do = "shot"
-arg = "small3"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "window"
-arg = "1920x1080"
-
-[[steps]]
-at = "previous"
-frames = 90
-do = "shot"
-arg = "large3"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "window"
-arg = "1280x720"
-
-[[steps]]
-at = "previous"
-frames = 90
-do = "shot"
-arg = "small4"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "window"
-arg = "1920x1080"
-
-[[steps]]
-at = "previous"
-frames = 90
-do = "shot"
-arg = "large4"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "window"
-arg = "1280x720"
-
-[[steps]]
-at = "previous"
-frames = 90
-do = "shot"
-arg = "small5"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "window"
-arg = "1920x1080"
-
-[[steps]]
-at = "previous"
-frames = 90
-do = "shot"
-arg = "large5"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "exit"
 
 [expect]
 reach = "world-ready"

@@ -1,5 +1,5 @@
 # Native D3D12 in lockstep: Graphics API's "Multithreaded engine" off (org.lockstep), as native-vulkan-lockstep on D3D12.
-# Compose it: native-d3d12-lockstep+quick, native-d3d12-lockstep+compat-imgui.
+# Compose it: native-d3d12-lockstep+quick, native-d3d12-lockstep+compat-imgui2.
 extends = ["native-d3d12"]
 
 [org]

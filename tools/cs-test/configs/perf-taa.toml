@@ -1,41 +1,19 @@
-# perf-quick with the TAA upscale method on every mode (no Streamline difference between them). A short frame-rate sample at the autoloaded save: god mode (a wolf attacks there), 600 frames to settle, then 900 frames
-# between the "start" and "end" marks. Compose it with a mode: guest+perf-quick, native-vulkan+perf-quick,
-# native-d3d12+perf-quick. Read the [Perf] lines between the marks.
+# A short frame-rate sample with the TAA upscale method in every mode (no Streamline difference between them),
+# at the autoloaded save: god mode (a wolf attacks there), 600 frames to settle, then 900 frames between the "start" and "end" marks. Compose it with a mode: guest+perf-taa, native-vulkan+perf-taa,
+# native-d3d12+perf-taa. Read the [Perf] lines between the marks.
 extends = ["base"]
+steps = """
+world-ready  console tgm
++5           upscale taa
++600         mark start
++900         mark end
++10          exit
+"""
 
 [run]
 timing = true                # a timing run: it takes the lab's timing hold, so lab builds wait
 exclusive = true             # every lab slot: a frame-rate sample, so no other game runs beside it
 timeout_s = 300
-
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "console"
-arg = "tgm"
-
-[[steps]]
-at = "previous"
-frames = 5
-do = "upscale"
-arg = "taa"
-
-[[steps]]
-at = "previous"
-frames = 600
-do = "mark"
-arg = "start"
-
-[[steps]]
-at = "previous"
-frames = 900
-do = "mark"
-arg = "end"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "exit"
 
 [expect]
 reach = "world-ready"

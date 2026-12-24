@@ -1,128 +1,29 @@
-# FlickerScope on the cell flicker flight: cellfly.toml's flight (seed 1, six legs, 2500 units a second at
+# FlickerScope on the cell flicker flight: a flight over many cells (seed 1, six legs, 2500 units a second at
 # 1500 units over the ground, first person, collision off, the scene pinned) with one FlickerScope instance ("fly", the clean scene,
 # no injector) and the old flicker watch ("watch", threshold 20) on the same frames from the first leg to the flight's end, in
-# place of cellfly's four bursts. The watch runs until the exit. Compare the two with flickerscope's events.jsonl and
+# place of single bursts. The watch runs until the exit. Compare the two with flickerscope's events.jsonl and
 # bursts/watch/events.jsonl (matched by present frame and rect); run it twice and diff the scopes with cstest.flickerdiff for
 # determinism. Compose it with a mode: native-vulkan+flickerscope-cellfly.
 # Segments: --set fly.segment=N replays seconds 20N to 20N+20 of the flight (fly.segment_s changes the length; fly.from_s and
 # fly.for_s give them directly). The camera warps to the segment's start, waits for its land and 10 s more (fly.settle_s), and
 # the scope starts with the flight (signal 2). python -m cstest.flightpath <run> maps a run's events to flight time and segment.
 extends = ["base"]
+steps = """
+world-ready  pin SkyrimClear 13
++1           pov first
++1           console tcl
++1           dclf:fade-track 1
++60          fly 1:2500:1500:random:1:6:start=2
++60          [wait=signal:2 wait_s=300] flicker-scope fly
++0           flicker-watch watch
++0           [wait=signal:1 wait_s=900] mark fly-end
++0           flicker-scope-stop fly
++1           dclf:fade-track report
++60          exit
+"""
 
 [run]
 timeout_s = 1200
-
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "console"
-arg = "tgm"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tai"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tcai"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "set timescale to 0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "set gamehour to 13"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "weather"
-arg = "SkyrimClear"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.restoreav health 1000"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "menu"
-arg = "Tutorial Menu=hide"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "pov"
-arg = "first"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tcl"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "dclf:fade-track"
-arg = "1"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "fly"
-arg = "1:2500:1500:random:1:6:start=2"
-
-[[steps]]
-at = "previous"
-frames = 60
-wait = "signal:2"
-wait_s = 300
-do = "flicker-scope"
-arg = "fly"
-
-[[steps]]
-at = "previous"
-frames = 0
-do = "flicker-watch"
-arg = "watch"
-
-[[steps]]
-at = "previous"
-frames = 0
-wait = "signal:1"
-wait_s = 900
-do = "mark"
-arg = "fly-end"
-
-[[steps]]
-at = "previous"
-frames = 0
-do = "flicker-scope-stop"
-arg = "fly"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "dclf:fade-track"
-arg = "report"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "exit"
-arg = ""
 
 [expect]
 reach = "world-ready"

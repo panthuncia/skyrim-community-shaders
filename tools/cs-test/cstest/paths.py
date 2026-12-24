@@ -11,7 +11,6 @@ REPO_DIR = TOOL_DIR.parents[1]
 CONFIG_DIR = TOOL_DIR / "configs"
 DATA_DIR = TOOL_DIR / "data"
 SCHEMA_PATH = TOOL_DIR / "switches.json"  # the game's switch dump, copied by "cs_test.py schema"
-REFS_MANIFEST = TOOL_DIR / "refs.json"  # the reference shots' manifest (shotref.py); the PNGs are in <root>/refs
 HELPER_BUILD = TOOL_DIR / "lab" / "plugin" / "build" / "Release" / "!CSTestLab.dll"
 
 TEST_FILE = "CommunityShaders-Test.json"
@@ -85,8 +84,11 @@ class Paths:
     game: Path = None  # the installed game: only read and hard-linked
     lab: Path = None  # the slots, on the game's volume (DEFAULT_LAB)
     helper: Path = field(default=HELPER_BUILD)
-    refs_manifest: Path = field(default=REFS_MANIFEST)
+    refs_manifest: Path = None  # the reference shots' manifest (shotref.py), refs.json beside their PNGs unless it is given
     kind: GameKind = field(default=SKYRIM)
+
+    def __post_init__(self):
+        self.refs_manifest = self.refs_manifest or self.refs / "refs.json"
 
     @property
     def modlist(self):
@@ -153,7 +155,7 @@ def default_paths():
         game=Path(game) if game else game_from_mo2(mo2),
         lab=Path(os.environ.get("CS_TEST_LAB", str(DEFAULT_LAB))),
         helper=Path(os.environ.get("CS_TEST_LAB_HELPER", str(HELPER_BUILD))),
-        refs_manifest=Path(os.environ.get("CS_TEST_REFS", str(REFS_MANIFEST))),
+        refs_manifest=Path(os.environ["CS_TEST_REFS"]) if os.environ.get("CS_TEST_REFS") else None,
         kind=game_kind_from_mo2(mo2),
     )
 

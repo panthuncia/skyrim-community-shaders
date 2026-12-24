@@ -33,7 +33,6 @@
 #include "Features/LinearLighting.h"
 #include "Features/PhysicalSky.h"
 #include "Globals.h"
-#include "ShaderCache.h"
 #include "State.h"
 #include "Utils/Logging.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -1409,14 +1408,9 @@ namespace DCLF::Features::Sky::Native
 			}
 
 			auto c = result.constants;
-			const auto* vs = globals::shaderCache->GetVertexShader(*shader, result.vertex);
-			if (!vs) {
-				a_why = "no shader for its vertex descriptor";
-				return PassResult::LeftOut;
-			}
 			Family::Geometry latched;
 			std::string detail;
-			if (const auto latchResult = Family::LatchGeometry(effect.shape, 0, effect.triangles, vs->vertexDesc, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, latched, a_owners, &detail);
+			if (const auto latchResult = Family::LatchGeometry(effect.shape, 0, effect.triangles, Family::kEveryAttribute, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, latched, a_owners, &detail);
 				latchResult != Family::GeometryResult::Ok) {
 				a_why = std::format("geometry: {} {}", Family::ReasonOf(latchResult), detail);
 				return PassResult::Failed;

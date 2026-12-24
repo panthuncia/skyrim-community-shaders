@@ -1,8 +1,20 @@
 # The ray scene's checks on the device (CS_DCLF_RAY_SCENE=1, CS_DCLF_RAY_SCENE_VERIFY=1): the smoke check builds a small
 # acceleration structure and traces it, the census counts the scene's triangles, and the pass and memory lists are written with the
-# feature on, to compare with ray-scene-off's. The GPU memory ledger checks every submission. Read the "[RayScene]" lines.
+# feature on, to compare with a run without this config's. The GPU memory ledger checks every submission. Read the "[RayScene]" lines.
 # Compose it: native-vulkan+ray-scene, native-d3d12+ray-scene.
 extends = ["base"]
+steps = """
+world-ready+60  profiler on
++1              call rayscene.verify=smoke
++1              [wait=rayscene] call rayscene.census
+# A second smoke check, on graphs that have run before.
++1              [wait=rayscene] call rayscene.verify=smoke
++120            [wait=rayscene] profiler dump
++1              holders-json
++1              vram-json
++30             shot start
++10             exit
+"""
 
 [run]
 timeout_s = 300
@@ -11,61 +23,6 @@ timeout_s = 300
 CS_DCLF_RAY_SCENE = "1"
 CS_DCLF_RAY_SCENE_VERIFY = "1"
 ORG_GPU_LEDGER = "2"
-
-[[steps]]
-at = "world-ready"
-frames = 60
-do = "profiler"
-arg = "on"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "call"
-arg = "rayscene.verify=smoke"
-
-[[steps]]
-at = "previous"
-frames = 1
-wait = "rayscene"
-do = "call"
-arg = "rayscene.census"
-
-# A second smoke check, on graphs that have run before.
-[[steps]]
-at = "previous"
-frames = 1
-wait = "rayscene"
-do = "call"
-arg = "rayscene.verify=smoke"
-
-[[steps]]
-at = "previous"
-frames = 120
-wait = "rayscene"
-do = "profiler"
-arg = "dump"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "holders-json"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "vram-json"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "shot"
-arg = "start"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "exit"
 
 [expect]
 reach = "world-ready"

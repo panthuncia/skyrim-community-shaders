@@ -97,7 +97,16 @@ namespace SceneRenderer
 	struct BindlessPlacement;
 	struct BindlessShading;
 
-	/** @brief Packs a constant group into a cbuffer layout using the reflected constant table. Unwritten components become 0. Returns bytes spanned. */
+	/**
+	 * @brief Each Lighting variable's first float in its group, as Lighting.hlsl's packoffsets place it: the rows its graph builds read
+	 * their latched constants at. 0 also stands for a variable the variant does not declare, unless it is its group's first. The same
+	 * form as a reflected constant table. Keep in sync with Lighting.hlsl.
+	 */
+	std::span<const std::uint8_t> LightingVSPlaces();
+	/** @brief The pixel stage's places, for a pixel descriptor: TruePBR and its landscapes declare their own material rows. */
+	std::span<const std::uint8_t> LightingPSPlaces(std::uint32_t a_pixelDescriptor);
+
+	/** @brief Packs a constant group into a cbuffer layout using a constant table, reflected or fixed. Unwritten components become 0. Returns bytes spanned. */
 	std::size_t PackConstantGroup(const ConstantBlock& a_block, const StageLayout& a_layout, std::span<const std::uint8_t> a_table, std::uint64_t a_variables,
 		std::uint32_t a_firstVariable, std::span<std::byte> a_out);
 

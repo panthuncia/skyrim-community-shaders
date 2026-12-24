@@ -11,7 +11,7 @@ from pathlib import Path
 from .config import MILESTONES
 
 GAME_OUTCOMES = ("passed", "failed", "config-error", "never-loaded", "device-lost", "crashed", "hang", "no-progress")
-# inconclusive: only the census's CPU-load limits broke, while other processes saturated the CPUs (sched.py).
+# inconclusive: a recorder's limits broke in a way that says nothing about the build, such as while other processes saturated the CPUs.
 HARNESS_OUTCOMES = ("never-launched", "timeout", "crashed", "never-loaded", "hang", "config-error", "failed", "inconclusive")
 # The harness's phase checks wait this much longer than the game's own, so the game's outcome wins when it can report.
 GRACE_S = 20
