@@ -395,7 +395,7 @@ namespace SceneRenderer::Extensions
 		{
 			const auto r = a_texture.textureRegister;
 			const bool graphIds = std::ranges::any_of(a_texture.graphResources, [](std::string_view a_id) { return !a_id.empty(); });
-			if (a_texture.name.empty() || (!a_texture.view && !a_texture.graphId) || (a_texture.graphId && !graphIds) || (a_texture.standingView && !a_texture.view) ||
+			if (a_texture.name.empty() || (!a_texture.view && !a_texture.graphId) || (a_texture.graphId && !graphIds) || (a_texture.standingGraphId && !a_texture.graphId) || (a_texture.standingView && !a_texture.view) ||
 				r < kPixelTextureSlots || r >= kTextureRegisters)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete frame texture", a_who));
 			RequireFreeRegister(a_lists, a_who, fmt::format("frame texture {}", a_texture.name), r);
@@ -404,7 +404,7 @@ namespace SceneRenderer::Extensions
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame texture {} is one past kFrameTextureSlots: grow it first", a_who, a_texture.name));
 			a_lists.frameTextureIndices[r] = static_cast<std::uint8_t>(a_lists.frameTextures.size());
 			a_lists.frameTextures.push_back({ std::string(a_texture.name), r, a_texture.view, a_texture.standingView, a_texture.graphResources,
-				a_texture.facesGraphResources, a_texture.graphId, a_texture.depth });
+				a_texture.facesGraphResources, a_texture.graphId, a_texture.standingGraphId, a_texture.depth });
 		}
 
 		/** @brief Adds a_data. */
