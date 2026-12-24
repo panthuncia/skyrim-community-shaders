@@ -185,6 +185,7 @@ namespace SceneRenderer::SceneCapture
 		d |= std::memcmp(projected.data(), a_o.projected.data(), sizeof(projected)) != 0 ? kProjected : 0u;
 		d |= std::memcmp(landBlend.data(), a_o.landBlend.data(), sizeof(landBlend)) != 0 ? kLandBlend : 0u;
 		d |= shadowPasses != a_o.shadowPasses ? kShadowPasses : 0u;
+		d |= effectData != a_o.effectData ? kEffectData : 0u;
 		return d;
 	}
 
@@ -343,6 +344,8 @@ namespace SceneRenderer::SceneCapture
 			landBlend = a_o.landBlend;
 		if (a_f & kShadowPasses)
 			shadowPasses = a_o.shadowPasses;
+		if (a_f & kEffectData)
+			effectData = a_o.effectData;
 		writer = 2;
 		writtenFrame = SceneClock::Step();
 	}
@@ -608,6 +611,7 @@ namespace SceneRenderer::SceneCapture
 		if (const auto* lighting = netimmerse_cast<const RE::BSLightingShaderProperty*>(&a_property)) {
 			r.lighting = true;
 			r.shadowPasses = lighting->shadowMapOrMaskPasses.head != nullptr;
+			r.effectData = lighting->effectData != nullptr;
 			r.alpha = a_property.alpha;  // GetRenderPasses' update carries it
 			r.emissive = lighting->emissiveColor;
 			const auto& params = lighting->projectedUVParams;

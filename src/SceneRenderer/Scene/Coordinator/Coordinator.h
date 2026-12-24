@@ -539,6 +539,10 @@ namespace SceneRenderer
 		void CountMirrorWork();
 
 		void ListDependents(RE::BSGeometry* a_geometry, Tracked& a_tracked);
+		/** @brief Lists or unlists a_geometry among the shapes with effect data. */
+		void ListEffectData(RE::BSGeometry* a_geometry, bool a_has);
+		/** @brief At a pass's end: the game half's list, if it changed. */
+		void PublishEffectData();
 		void UnlistDependents(RE::BSGeometry* a_geometry, Tracked& a_tracked, bool a_root);
 		void UnlistCategoryMember(RE::BSGeometry* a_geometry, Tracked& a_tracked);
 		/** @brief a_live means a_root is a live walk's pointer rather than a batch pin. */

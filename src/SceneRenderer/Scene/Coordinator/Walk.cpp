@@ -2,15 +2,16 @@
 // the object records with their geometry slots, and the per-frame traits.
 
 #include "Internal.h"
-#include "Utils/Zones.h"
+#include "RenderGraph/BufferRefs.h"
+#include "SceneRenderer/EngineAccess/Capture/EffectDataShapes.h"
+#include "SceneRenderer/EngineAccess/SkinPalettes.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/PaletteRows.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
-#include "SceneRenderer/EngineAccess/SkinPalettes.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
-#include "RenderGraph/BufferRefs.h"
+#include "Utils/Zones.h"
 
 #include <atomic>
 #include <cassert>
@@ -1112,6 +1113,33 @@ namespace SceneRenderer::Scene
 				propertyDependents.Set(listings[i], nullptr, a_geometry);
 		for (std::size_t i = 0; i < keys.size(); ++i)
 			propertyDependents.Set(listings[i], keys[i], a_geometry);
+		ListEffectData(a_geometry, lighting && lighting->effectData);
+	}
+
+	void Coordinator::ListEffectData(RE::BSGeometry* a_geometry, bool a_has)
+	{
+		if (a_has) {
+			if (const auto it = tracked.find(a_geometry); it != tracked.end() && effectDataShapes.try_emplace(a_geometry, it->second.geometry).second)
+				effectDataShapesChanged = true;
+		} else if (const auto it = effectDataShapes.find(a_geometry); it != effectDataShapes.end()) {
+			HandBack(std::move(it->second));
+			effectDataShapes.erase(it);
+			effectDataShapesChanged = true;
+		}
+	}
+
+	void Coordinator::PublishEffectData()
+	{
+		if (!std::exchange(effectDataShapesChanged, false))
+			return;
+		std::shared_ptr<EffectDataShapes::List> list;
+		if (!effectDataShapes.empty()) {
+			list = std::make_shared<EffectDataShapes::List>();
+			list->shapes.reserve(effectDataShapes.size());
+			for (const auto& [key, shape] : effectDataShapes)
+				list->shapes.push_back(shape);
+		}
+		EffectDataShapes::Publish(std::move(list));
 	}
 
 	void Coordinator::UnlistDependents(RE::BSGeometry* a_geometry, Tracked& a_tracked, bool a_root)

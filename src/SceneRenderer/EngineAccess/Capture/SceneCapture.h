@@ -217,10 +217,11 @@ namespace SceneRenderer::SceneCapture
 			kProjected = 1u << 9,
 			kLandBlend = 1u << 10,
 			kShadowPasses = 1u << 11,
-			kFieldCount = 12,
+			kEffectData = 1u << 12,
+			kFieldCount = 13,
 		};
 		static constexpr std::array<const char*, kFieldCount> kFieldNames{ "rtti", "flags", "material", "material alpha", "material other", "fade node",
-			"emissive", "controllers", "alpha", "projected UV", "land blend", "shadow passes" };
+			"emissive", "controllers", "alpha", "projected UV", "land blend", "shadow passes", "effect data" };
 
 		const void* key = nullptr;
 		const void* rtti = nullptr;
@@ -242,6 +243,7 @@ namespace SceneRenderer::SceneCapture
 		std::array<float, 8> projected{};  // a Lighting property's projected UV, or a material port's own values
 		std::array<float, 4> landBlend{};
 		bool shadowPasses = false;
+		bool effectData = false;  // a Lighting property has effect data, which adds a membrane pass (EffectDataShapes.h)
 
 		// NextSequence at the capture's start. Not compared.
 		std::uint64_t sequence = 0;

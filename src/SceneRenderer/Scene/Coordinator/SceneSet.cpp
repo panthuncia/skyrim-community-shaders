@@ -1115,6 +1115,7 @@ namespace SceneRenderer::Scene
 			DCLF::Diagnostics::Notify<DCLF::Diagnostics::ScenePoint::MirrorCheckPoint>();
 			EndSceneFrame();
 		}
+		PublishEffectData();
 		// What the pass retired or planned after its start stays in the open batch or the plans, which out of the world would keep it
 		// through the menu.
 		if (LeftWorld()) {
@@ -1133,6 +1134,11 @@ namespace SceneRenderer::Scene
 		accumulatedPasses.clear();
 		ReleaseWorldTables();
 		DropLeftWorldPlans();
+		// The next world's evaluations list what is still tracked again.
+		for (auto& [key, shape] : effectDataShapes)
+			HandBack(std::move(shape));
+		effectDataShapes.clear();
+		effectDataShapesChanged = true;
 	}
 
 	void Coordinator::DropLeftWorldPlans()

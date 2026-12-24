@@ -1,21 +1,22 @@
 // The scene's event handlers. Each SceneWriterFramework hook pushes the mirror's update and the scene pass's event on the writer's thread.
 
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
-#include "SceneRenderer/EngineAccess/Capture/SkinPartitionWatch.h"
+#include "RenderGraph/Fatal.h"
+#include "SceneRenderer/EngineAccess/Capture/EffectDataShapes.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
+#include "SceneRenderer/EngineAccess/Capture/SkinPartitionWatch.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Gpu/FrameValueMoves.h"
-#include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
-#include "SceneRenderer/Shading/MaterialPort.h"
-#include "SceneRenderer/Shading/MaterialWrites.h"
+#include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/SceneEvents.h"
-#include "RenderGraph/Fatal.h"
+#include "SceneRenderer/Shading/MaterialPort.h"
+#include "SceneRenderer/Shading/MaterialWrites.h"
 
 #include <algorithm>
 #include <bit>
@@ -521,6 +522,26 @@ namespace SceneRenderer::Scene
 			}
 		}
 
+		// The engine's effect data setter (0x140267da0).
+		void OnEffectDataSet(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
+		{
+			const auto* property = Arg<RE::BSShaderProperty*>(a_event, 0);
+			const bool has = property->effectData != nullptr;
+			if (IsPre(a_event))
+				a_scratch[0] = has;
+			else if (has != (a_scratch[0] != 0))
+				PushPropertyUpdate(property, SceneCapture::PropertyRecord::kEffectData);
+		}
+
+		// BSLightingShaderProperty::AcceptsEffectData (vtable slot 0x39), asked right before a store of effect data. Data that is there
+		// already has an event, or the main thread's read, to say so.
+		void OnAcceptsEffectData(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
+		{
+			auto* property = Arg<RE::BSShaderProperty*>(a_event, 0);
+			if (reinterpret_cast<const SWF_CallEvent*>(a_event)->result && !property->effectData)
+				EffectDataShapes::NoteAsked(*property);
+		}
+
 		// Each move key goes to both the scene pass and FrameValues' producer.
 		void PushMoved(const void* a_key)
 		{
@@ -688,6 +709,8 @@ namespace SceneRenderer::Scene
 			{ SWF_HOOK_PROPERTY_SET_FLAGS, &OnPropertySetFlags, kBoth },
 			{ SWF_HOOK_PROPERTY_SET_MATERIAL, &OnPropertySetMaterial, kBoth },
 			{ SWF_HOOK_LIGHTING_SET_MATERIAL_ALPHA, &OnPropertySetMaterialAlpha, kBoth },
+			{ SWF_HOOK_LIGHTING_ACCEPTS_EFFECT_DATA, &OnAcceptsEffectData, kPost },
+			{ SWF_HOOK_EFFECT_DATA_SET, &OnEffectDataSet, kBoth },
 			{ SWF_HOOK_LIGHTING_GET_RENDER_PASSES, &OnLodFadeRenderPasses, kBoth },
 			{ SWF_HOOK_EFFECT_GET_RENDER_PASSES, &OnEffectRenderPasses, kBoth },
 			{ SWF_HOOK_PROPERTIES_SET_FLAG, &OnPropertiesSetFlag, kPost },
