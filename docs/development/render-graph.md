@@ -877,8 +877,7 @@ lanes; new code uses them from the start.
 ## Raster programs
 
 `RasterProgram` (OMS `Programs/RasterProgram.h`; CS's `src/RenderGraph/RasterProgram.h` forwards to it) is `ComputeProgram`'s raster twin, for fullscreen vertex and pixel shader
-passes on ORG render passes. It replaces `PostProcessing/RasterPass` (Volumetric Clouds still uses it) and the pixel-shader passes in Upscaling and Effects11 as
-they are ported.
+passes on ORG render passes.
 
 -   **Compile.** Both stages compile with DXC through the same path (OMS `Programs/ProgramBuild.h`, shared with `ComputeProgram`; CS sets its environment in `Programs::InstallEnvironment`, `src/RenderGraph/ProgramService.cpp`):
     ORGModuleServices' shader store, SPIR-V, BasicRHI's bindless ABI. The default vertex stage is `ORGModuleServices/FullscreenVS.hlsl`,
