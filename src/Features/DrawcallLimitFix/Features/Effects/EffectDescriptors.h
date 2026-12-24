@@ -37,7 +37,7 @@ namespace DCLF::Features::Effects
 	 */
 	Ineligible DeriveSkyEffectDescriptors(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, LightingDescriptors& a_out);
 
-	/** @brief Effect variants DCLF does not draw. The blend pair counts only once the alpha property blends. */
+	/** @brief Effect variants DCLF does not draw. */
 	enum EffectVariantBit : std::uint32_t
 	{
 		kEffectVariantShape = 1u << 0,          // any shape but a BSTriShape or a particle system (dynamic shapes)
@@ -49,7 +49,7 @@ namespace DCLF::Features::Effects
 		kEffectVariantLightingNoLlf = 1u << 6,  // kEffectLighting without Light Limit Fix (PerGeometry PLight*)
 		kEffectVariantBlood = 1u << 7,          // kWeaponBlood
 		kEffectVariantProjectedUv = 1u << 8,    // kProjectedUV
-		kEffectVariantBlendPair = 1u << 9,      // a blending pair the engine's alpha setup (FUN_14150bc80) leaves as it finds it
+		kEffectVariantBlendPair = 1u << 9,      // retired: every blend pair is drawn (the bit is kept for report names)
 		// Particle rejection causes, see ParticleRejectionOf.
 		kEffectVariantParticle = 1u << 10,
 		kEffectVariantParticleClass = 1u << 11,

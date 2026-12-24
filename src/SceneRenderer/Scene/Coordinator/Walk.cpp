@@ -215,10 +215,10 @@ namespace SceneRenderer::Scene
 		if (reason == Ineligible::NotTriShape)
 			++c.notTriShapeByType[leaf.geometry->type & 15];
 		a_out.focusOnly = HiddenFocusCaster(entry, reason, leaf);
-		shadowOnly = reason != Ineligible::None && !Eligibility::DeferredToAccumulate(reason) && !RootAdmitted(entry, leaf.Type()) &&
+		shadowOnly = reason != Ineligible::None && !RootAdmitted(entry, leaf.Type()) &&
 		             (Eligibility::ShadowOnlyCaster(reason, leaf) || a_out.focusOnly);
 		a_out.shadowOnly = shadowOnly;
-		if (reason != Ineligible::None && !Eligibility::DeferredToAccumulate(reason) && !shadowOnly) {
+		if (reason != Ineligible::None && !shadowOnly) {
 			a_out.write = EvalResult::Write::Rejected;
 			return false;
 		}
@@ -247,10 +247,10 @@ namespace SceneRenderer::Scene
 		if (reason == Ineligible::NotTriShape)
 			++c.notTriShapeByType[leaf.geometry->type & 15];
 		a_out.focusOnly = HiddenFocusCaster(entry, reason, leaf);
-		shadowOnly = reason != Ineligible::None && !Eligibility::DeferredToAccumulate(reason) && !RootAdmitted(entry, leaf.Type()) &&
+		shadowOnly = reason != Ineligible::None && !RootAdmitted(entry, leaf.Type()) &&
 		             (Eligibility::ShadowOnlyCaster(reason, leaf) || a_out.focusOnly);
 		a_out.shadowOnly = shadowOnly;
-		if (reason != Ineligible::None && !Eligibility::DeferredToAccumulate(reason) && !shadowOnly) {
+		if (reason != Ineligible::None && !shadowOnly) {
 			a_out.write = EvalResult::Write::Rejected;
 			return false;
 		}
@@ -376,8 +376,7 @@ namespace SceneRenderer::Scene
 		if (d.candidateSet) {
 			trackedEntry->candidateFrame = d.candidateFrame;
 			trackedEntry->candidateReason = d.candidateReason;
-			// The accumulate phase takes a deferred verdict again.
-			if (r.write != EvalResult::Write::Record || (r.shadowOnly && !Eligibility::DeferredToAccumulate(d.candidateReason)))
+			if (r.write != EvalResult::Write::Record || r.shadowOnly)
 				NoteRefused(geometry, d.candidateReason, r.write == EvalResult::Write::Record);
 		}
 		if (r.write != EvalResult::Write::Record)
@@ -1355,7 +1354,7 @@ namespace SceneRenderer::Scene
 			a_out.traits = PerFrameTraitsOf(PerFrameEntryClass(entryClass), owner.everyFrame, entry.categoryNode, *geometry);
 			// A hidden actor part the focus shadow draws (HiddenFocusCaster) is written like any other shadow-only caster, so its
 			// placement and palette follow its motion as a mover's do.
-			a_out.mayRecord = reason == Ineligible::None || Eligibility::DeferredToAccumulate(reason) || Eligibility::ShadowOnlyCaster(reason, a_out.leaf) ||
+			a_out.mayRecord = reason == Ineligible::None || Eligibility::ShadowOnlyCaster(reason, a_out.leaf) ||
 			                  HiddenFocusCaster(entry, reason, a_out.leaf);
 			if (a_out.mayRecord && !(a_out.traits & kTraitEntryClass) && !owner.ownMotion) {
 				a_out.rootCandidate = entry.sunEntryResolved ? entry.entryRoot : static_cast<const RE::NiAVObject*>(MirrorSunEntry(geometry));

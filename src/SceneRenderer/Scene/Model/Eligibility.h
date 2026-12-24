@@ -54,15 +54,6 @@ namespace SceneRenderer::Eligibility
 	}
 
 	/**
-	 * @brief The decal rule is the only one. A decal's group comes from its accumulated pass's hint, which does not exist before the
-	 * shadow maps, so the accumulate phase takes the verdict again.
-	 */
-	inline bool DeferredToAccumulate(Ineligible a_reason)
-	{
-		return a_reason == Ineligible::Decal;
-	}
-
-	/**
 	 * @brief Whether an object the main pass cannot take is still a shadow caster DCLF can draw. What it can't take under a billboard has
 	 * no turned place to cast from either.
 	 */
