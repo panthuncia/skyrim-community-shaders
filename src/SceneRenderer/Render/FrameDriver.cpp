@@ -917,6 +917,7 @@ namespace SceneRenderer
 				::Snapshot::Holders::RunEnds(::Snapshot::Holders::Scope::World, ::Snapshot::Holders::Side::Render);
 		}
 		LoadHold::OnFrameEnd();
+		Family::RecentOwners::EndFrame();
 		const auto start = std::chrono::steady_clock::now();
 		// End the CPU pipeline's frame first, so the retirement points bound below cover it.
 		Direct::EndFrame();

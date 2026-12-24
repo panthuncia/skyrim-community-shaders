@@ -916,12 +916,6 @@ namespace SceneRenderer
 		s.snapshotStale = true;
 		if (auto replaced = std::exchange(s.adoptedSnapshot, nullptr))
 			s.retiredSnapshots.Push(std::move(replaced));
-		// The last shadow execution's owners, which name the adopted scene. Its submission holds its own until the GPU is done.
-		// Its committed payload keeps the scene's stream views.
-		if (s.shadowEngine) {
-			s.shadowEngine->shadowExecutionOwner.reset();
-			s.shadowEngine->committedShadow.reset();
-		}
 		s.builderLeavesAsked.fetch_add(1, std::memory_order_acq_rel);
 		WakeSnapshotBuilder();
 	}

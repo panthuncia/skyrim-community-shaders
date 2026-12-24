@@ -9,7 +9,6 @@
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
 
-#include <mutex>
 #include "Snapshot/EngineReads.h"
 
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
@@ -555,68 +554,46 @@ namespace SceneRenderer::Family
 
 	namespace
 	{
-		struct RecentRegistry
+		// Render thread only.
+		struct RecentLists
 		{
-			std::mutex lock;
-			std::vector<RecentOwners*> all;
+			std::vector<std::shared_ptr<const Owners>> current, previous;
 		};
-		RecentRegistry& Recent()
+		RecentLists& Recent()
 		{
-			static RecentRegistry registry;
-			return registry;
+			static RecentLists lists;
+			return lists;
 		}
-	}
 
-	RecentOwners::RecentOwners()
-	{
-		auto& registry = Recent();
-		const std::scoped_lock guard(registry.lock);
-		registry.all.push_back(this);
-	}
-
-	RecentOwners::~RecentOwners()
-	{
-		auto& registry = Recent();
-		const std::scoped_lock guard(registry.lock);
-		std::erase(registry.all, this);
-	}
-
-	void RecentOwners::ReleaseAll()
-	{
-		auto& registry = Recent();
-		const std::scoped_lock guard(registry.lock);
-		for (auto* recent : registry.all) {
-			recent->current.clear();
-			recent->previous.clear();
-		}
-	}
-
-	std::size_t RecentOwners::HeldAll()
-	{
-		auto& registry = Recent();
-		const std::scoped_lock guard(registry.lock);
-		std::size_t held = 0;
-		for (const auto* recent : registry.all)
-			held += recent->current.size() + recent->previous.size();
-		return held;
-	}
-
-	namespace
-	{
 		// The owners of the last two render frames' batches, menu frames' too. The world's end lets go of the world's at once.
 		[[maybe_unused]] const bool g_recentOwnerHolders = Snapshot::Holders::Register({ .name = "DCLF.Family.RecentOwners", .bound = Snapshot::Holders::Bound::Frame,
 			.side = Snapshot::Holders::Side::Render,
-			.count = [] { return Snapshot::Holders::Count{ .items = RecentOwners::HeldAll() }; },
+			.count = [] { return Snapshot::Holders::Count{ .items = RecentOwners::Held() }; },
 			.holds = "a family's kept owner list (the scene objects its batches drew in the last two render frames)" });
 	}
 
 	void RecentOwners::Add(std::shared_ptr<const Owners> a_owners)
 	{
-		if (const std::uint32_t now = RenderFrame(); frame != now) {
-			previous = std::exchange(current, {});
-			frame = now;
-		}
 		if (a_owners && !a_owners->empty())
-			current.push_back(std::move(a_owners));
+			Recent().current.push_back(std::move(a_owners));
+	}
+
+	void RecentOwners::EndFrame()
+	{
+		auto& recent = Recent();
+		recent.previous.clear();
+		recent.previous.swap(recent.current);
+	}
+
+	void RecentOwners::ReleaseAll()
+	{
+		auto& recent = Recent();
+		recent.current.clear();
+		recent.previous.clear();
+	}
+
+	std::size_t RecentOwners::Held()
+	{
+		return Recent().current.size() + Recent().previous.size();
 	}
 }

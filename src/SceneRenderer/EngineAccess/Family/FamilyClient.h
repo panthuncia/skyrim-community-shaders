@@ -106,7 +106,7 @@ namespace SceneRenderer::Family
 		bool Registered(std::size_t a_index) const { return At(a_index) && declarations[a_index].Registered(); }
 
 		/** @brief Keeps the imports and leases of a batch that ran nothing for the next frame's batch (RecentOwners). */
-		void Keep(Owners&& a_owners) { recent.Add(std::make_shared<const Owners>(std::move(a_owners))); }
+		void Keep(Owners&& a_owners) { RecentOwners::Add(std::make_shared<const Owners>(std::move(a_owners))); }
 
 		/**
 		 * @brief Hands a_run to the client at a_index and runs its anchor for the withheld batch. The submission holds the run's
@@ -120,7 +120,7 @@ namespace SceneRenderer::Family
 			if (!client)
 				return false;
 			client->owners = std::make_shared<const Owners>(std::move(a_run->owners));
-			recent.Add(client->owners);
+			RecentOwners::Add(client->owners);
 			++runs;
 			draws += a_run->draws.size();
 			std::atomic_store(&client->run, std::shared_ptr<const Run>(std::move(a_run)));
@@ -156,6 +156,5 @@ namespace SceneRenderer::Family
 		std::array<std::shared_ptr<State>, kCount> clients{};
 		std::array<::RenderGraph::Frame::DeclaredClient, kCount> declarations{};
 		std::uint64_t runs = 0, draws = 0;
-		RecentOwners recent;
 	};
 }
