@@ -1360,7 +1360,7 @@ Keys used so far:
   engine draw used. The engine's constant buffers are pooled by size and rewritten with WRITE_DISCARD before each use, so
   neither the buffer pointer nor its contents at any later point identify that draw.
 - **Who:** Phase 5's sky, ImageSpace, menu 3D and DCLF families; any plugin that hooks an engine draw and re-issues it
-  (today they read the bound D3D11 buffer back or mirror its Map, as DCLF's `ConstantMirror` does for b12).
+  (today they read the bound D3D11 buffer back or mirror its Map).
 - **Where it fits:** `RenderGraph::Engine::Constants` (P5.7, [p5/constants.md](engine/constants.md)): each engine draw and
   dispatch is a use with an id; a plugin asks for a stage and slot and gets a host-visible ring location for its shader. A
   plugin that issues its own D3D11 binds is captured too (group Other). A kept recording reads the location through its own
@@ -1378,8 +1378,7 @@ Keys used so far:
 - **Where it fits:** a frame anchor at the call (CS added `Sky` and `SkyReflections` for this, P5.3), whose client's pass is
   recorded per run from a snapshot the render thread publishes before `FrameAnchors::Run` (revision = the snapshot's draws without
   their constants, constants in a latch). The engine's batch runs with its draw function latched (a detour that records instead of
-  drawing), so every engine side effect of the setup stays. `ConstantMirror` (`Watch` from the shader's SetupGeometry, `Contents` at
-  the draw) gives the constants without a decode.
+  drawing), so every engine side effect of the setup stays.
 - **Gaps found:** an anchor is a fixed enum, so every such point is a framework edit; a generic "run an epoch here" for families
   would avoid that. `RasterProgram` has no vertex input or index buffer: a family pulls its vertices through buffer view refs
   (`DCLFVertexPull.hlsli`, on SPIR-V and DXIL alike since the parity wave), and draws one render pass per draw. It had no

@@ -93,7 +93,7 @@ Renamed in Ghidra: SE `MapCustomConstantBuffer`, `SetComputeShaderConstants`, `D
 A **use** is one engine draw or dispatch. Its constants are whatever is bound to its stages' slots at that moment, with each
 buffer's contents as the GPU will read them.
 
-- **Writes** (`BufferContents`, shared with DCLF's `ConstantMirror`): each constant buffer's last mapping pointer, or a copy of
+- **Writes** (`BufferContents`): each constant buffer's last mapping pointer, or a copy of
   `UpdateSubresource`'s data, and a version bumped by every Map, Unmap and update. Map, Unmap and UpdateSubresource reach it
   from the existing hooks in `Globals.cpp`.
 - **Binds:** `VS/PS/CSSetConstantBuffers` and their `*1` forms (CS's windowed binds, GrassOptimizations) and `ClearState`
@@ -154,27 +154,6 @@ if (const C::UseId use = C::Capture(C::kDrawStages); use.Valid()) {
 	}
 }
 ```
-
-DCLF's `ConstantMirror` keeps its API (`Watch`, `Contents`): p5-sky and DCLF's epochs read through it as before. Its write
-tracking is now `BufferContents`.
-
-### Merging with DCLF's ConstantMirror (planned, not done)
-
-The two track the same writes through the same `Globals.cpp` seams, each with its own buffer index: `ConstantMirror` a
-linear list of the few buffers DCLF watches (a held reference each), the capture an open-addressed index of every constant
-buffer (a held reference each since the review fixes). The merge:
-
-1. **One write tracker.** The capture's `Tracker` index becomes the only place `OnMap`, `OnUnmap` and `OnUpdateSubresource`
-   land; `ConstantMirror::Watch(buffer)` becomes "keep this buffer's entry, and settle its copy". `ConstantMirror`'s own hooks
-   and entries go. `Contents(buffer)` reads the entry's `BufferContents::Settled`.
-2. **Write tracking on when either asks.** Today the capture's binds and `MapCustomConstantBuffer` are hooked only with
-   `CS_ORG_ENGINE_CONSTANTS=1`. The write tracking (Map, Unmap, UpdateSubresource, the custom mapper's bound) would be on
-   whenever DCLF or the switch wants it; the bind hooks and the ring only with the switch.
-3. **DCLF's per-draw reads become uses.** The sky family and DCLF's epochs that latch a watched buffer's bytes per batch could
-   call `Capture` at their choke point and keep the location instead of copying `Contents` into their own latch; whole-frame
-   reads (a scene's per-frame constants) stay `Contents`.
-4. **Order:** after P5.13, when the engine's Setup* maps go to the ring instead of D3D11, so the merged tracker has one owner
-   of the bytes.
 
 ## Switches and log lines
 

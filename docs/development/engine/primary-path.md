@@ -150,8 +150,8 @@ each family has its own doc).
 
 ### D3D11 state reads
 
-`Family::ResolveHeader` reads `PSGetShaderResources` for its header registers, which are CS's (t16 and up: IBL, Dynamic Cubemaps, the
-fog, Light Limit Fix...), bound on DXVK's own context. It refuses a register below 16. The water's directional shadow record (t98) is
+`Family::ResolveHeader` answers its header registers, which are CS's (t16 and up: IBL, Dynamic Cubemaps, the fog, Light Limit Fix...),
+from the registered frame textures and buffers, not from the context. The water's directional shadow record (t98) is
 Deferred's CPU data (`Deferred::GetDirectionalShadowLightData`).
 
 ### What can trigger a graph rebuild

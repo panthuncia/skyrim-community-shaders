@@ -173,6 +173,9 @@ they share, recompiles every shader that includes it, which can take minutes. Co
 3. The register goes in `Features/Manifest.cpp`, which fails the build when two features claim the same one.
 4. The log line `frame texture <name> (t<n>) reads the graph resource` shows that it works.
 
+The scene renderer reads nothing you bind on the D3D11 context: a register its shaders read and nobody registers stops the game. A
+texture from a file is loaded and published with `RenderGraph::PublishFileTexture`.
+
 **Settings and constants** in `FeatureData` reach every build without extra work.
 
 **A value for each object or material** used to come from your `SetupGeometry` or `SetupMaterial` hook. Scene objects never pass through it. Find where the

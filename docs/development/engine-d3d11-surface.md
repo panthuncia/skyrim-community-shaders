@@ -425,12 +425,7 @@ registers (DCLF notes b4 permutation, b5 SharedData, b6 FeatureData).
 
 #### What DCLF already covers
 
-- **ConstantMirror** (`SceneRenderer/EngineAccess/Capture/ConstantMirror.h`) is generic. It hooks Map, Unmap and
-  UpdateSubresource on the immediate context and keeps CPU copies of _watched_ buffers. The watched
-  buffers are the per-frame b12 (ViewEpoch.cpp:273, ShadowCapture.cpp:219, Uploads.cpp:245 reads ViewProj
-  from VS b12 c8), whatever is bound at the non-per-draw VS/PS registers at capture
-  (MainEpochs.cpp:483), and frame buffers read through SRVs (Uploads.cpp:389, ViewEpoch.cpp:431).
-- Per-draw registers that DCLF decodes itself rather than mirrors (`SceneRenderer/Extensions/FrameBindings.h`
+- Per-draw registers that DCLF decodes itself (`SceneRenderer/Extensions/FrameBindings.h`
   kCorePerDrawVS/PS): **Lighting b0-b2, b4, VS b9/b10, PS b11**. PulledSource.cpp and DrawPipelines.h
   rebuild PerTechnique, PerMaterial and PerGeometry rows for Lighting, and Utility's PerMaterial for
   shadows.

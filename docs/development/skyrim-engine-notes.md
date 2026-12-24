@@ -437,7 +437,7 @@ invoke `Renderer::UpdateViewPort` (`140e441c0`), which calculates the dynamic-re
 `DIRTY_VIEWPORT`. They do not bind it to D3D11. `SetCameraData` then establishes the world camera, but without
 a native draw the context can still have the previous shadow-map viewport.
 
-This caused a reproducible device loss when turning the camera: the Z-prepass's `CaptureBindings` read
+This caused a reproducible device loss when turning the camera: the Z-prepass's `CaptureTargets` read
 4096 x 4096 from `RSGetViewports`, while `CaptureDepthPass` explicitly selected the 3840 x 2160 main depth
 texture. Live validation stopped in `MainOpaquePass::Record` with `zPrepass=true` and this mismatched frozen
 frame; Aftermath reported `Error_DMA_PageFault`. `CaptureDepthPass` now calls `SetDirtyStates(false)` before

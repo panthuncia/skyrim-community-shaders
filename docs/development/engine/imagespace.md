@@ -267,10 +267,9 @@ depth target, stencil reference and scissor when the draw has them (round 2), an
 chain is in the shapes: each (output, inputs, viewport) the engine uses is its own pass. The graph's fullscreen triangle gives
 TEXCOORD0 from 0 to 1 over the render area, as the engine's quad does over its viewport.
 
-**Why the capture, not ConstantMirror.** The ImageSpace constants go through the 4-buffer custom mapper, rewritten for every
+**Why the capture.** The ImageSpace constants go through the 4-buffer custom mapper, rewritten for every
 draw. The capture already copies each use's window into the frame's ring at the draw, and gives a location a kept recording can
-take from its latch. ConstantMirror would need a watch per custom buffer and a copy of its bytes per draw into a latch of our
-own, which is what the capture does already.
+take from its latch.
 
 ## Graph rebuilds (the user rule)
 

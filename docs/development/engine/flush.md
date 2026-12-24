@@ -58,8 +58,8 @@ dirty bits and the deferred clears come out as the engine's code leaves them, an
   context handle in graph mode, to the context in plain D3D11.
 - **Readers of the D3D11 state.** CS code that wants what the engine bound reads the shadow state (`RSS.PSTexture[]` +0x140,
   `RSS.renderTargets[]` and the cube target with the renderer's view tables, `RSS.viewPort` +0x70), asks the engine's context
-  (`Tripwire::EngineContext`), or reads a published graph resource, never DXVK's context. PS registers from t16 up hold CS's own binds
-  (the frame's headers), made on DXVK's context, and can be read there (`Family::ResolveHeader`, DCLF's `BoundPixelBuffer`).
+  (`Tripwire::EngineContext`), or reads a published graph resource, never DXVK's context. PS registers from t16 up are CS's:
+  a family reads them from their registrations (`Family::ResolveHeader`).
 
 ### DXVK's hazard rules
 

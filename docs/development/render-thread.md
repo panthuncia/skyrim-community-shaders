@@ -257,8 +257,7 @@ When you add a feature or a capture:
 - If state is written on one thread and read on the other, publish it whole once, and add a `ThreadSide` check.
 - A new CS, ORG or OMS thread gets an OS name at its creation site and a row in `tools/cs-test/data/thread-roles.json`;
   `sched-census` fails on a thread without one.
-- A CPU-written buffer DCLF reads (t16 or above) calls `DrawcallLimitFix::MirrorFrameBuffer` when it is created, so its
-  mirror records every write; a watch that starts at the first read misses that frame's write.
+- A CPU-written buffer DCLF reads (t16 or above) is registered frame data (`Api::FrameData`), read from the feature's own storage.
 
 ## 5. Testing and debugging
 
