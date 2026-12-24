@@ -7,10 +7,7 @@
 #include <ranges>
 
 #include "Diagnostics/Capture/Helpers.h"
-#include "EngineFixes/ShadowCascadeCacheFix.h"
 #include "I18n/I18n.h"
-#include "EnginePorts/Engine.h"
-#include "State.h"
 #include "TerrainHeightMap.h"
 #include "TerrainShadows/ORGTerrainShadows.h"
 #include "Util.h"
@@ -137,25 +134,11 @@ namespace
 
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
-
-	// t60: the shadow height map, for the pixel and compute shaders.
-	void BindShadowHeight(ID3D11ShaderResourceView* a_srv)
-	{
-		auto context = globals::d3d::context;
-		context->PSSetShaderResources(60, 1, &a_srv);
-		context->CSSetShaderResources(60, 1, &a_srv);
-	}
-
-	void UnbindShadowHeight()
-	{
-		BindShadowHeight(nullptr);
-	}
 }
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	TerrainShadows::Settings,
-	EnableTerrainShadow,
-	ReplaceFarCascadeTerrain)
+	EnableTerrainShadow)
 
 TerrainShadows::TerrainShadows()
 {
@@ -204,7 +187,7 @@ std::string TerrainShadows::DescribeState() const
 	j["heightmap"] = { { "anyFound", !heightMap.Empty() }, { "foundForWorldspace", frame && heightMap.Contains(frame->landWorldspace) }, { "ready", heightMap.IsReady() },
 		{ "cachedFor", cached ? cached->worldspace : "" }, { "loadFailed", cached && cached->loadFailed }, { "size", { heightMap.GetWidth(), heightMap.GetHeight() } },
 		{ "loads", heightMap.GetLoadGeneration() } };
-	j["needsPrecompute"] = needPrecompute;
+	j["needsPrecompute"] = needRefresh;
 	j["needsFullRefresh"] = ORGTerrainShadows::Get().NeedsRefresh();
 	j["nextStripe"] = shadowUpdateIdx;
 	j["timeJump"] = { { "handled", handledTimeJumpRefreshGeneration }, { "asked", Util::GetCompletedCelestialTransitionGeneration() } };
@@ -251,17 +234,6 @@ void TerrainShadows::SaveSettings(json& o_json)
 void TerrainShadows::DrawSettings()
 {
 	Util::Checkbox(T(TKEY("enable_terrain_shadow"), "Enable Terrain Shadow"), settings.EnableTerrainShadow);
-	{
-		// Only the cached cascades of the D3D11 mode leave the terrain out.
-		const bool graph = RenderGraph::Engine::GraphMode();
-		Util::DisableGuard disable(graph);
-		if (ImGui::Checkbox(T(TKEY("replace_far_cascade_terrain"), "Replace Far Cascade Terrain"), &settings.ReplaceFarCascadeTerrain))
-			ShadowCascadeCacheFix::Invalidate();
-		if (auto _tt = Util::HoverTooltipWrapper())
-			ImGui::Text("%s", T(TKEY("replace_far_cascade_terrain_tooltip"), "Stops drawing terrain into the farthest sun shadow cascade and relies on terrain shadows there instead. Saves some shadow rendering, but ridges lower than a few metres no longer cast shadows at that distance."));
-	}
-	if (RenderGraph::Engine::GraphMode())
-		Util::Text::WrappedDisabled("%s", T(TKEY("replace_far_cascade_terrain_unavailable"), "Replace Far Cascade Terrain is not available in this rendering mode yet."));
 }
 
 void TerrainShadows::DrawDebugSection()
@@ -297,56 +269,24 @@ void TerrainShadows::DrawDebugSection()
 	ImGui::Unindent();
 }
 
-void TerrainShadows::ClearShaderCache()
-{
-	shadowUpdateProgram = nullptr;
-
-	CompileComputeShaders();
-}
-
 void TerrainShadows::SetupResources()
 {
 	globals::terrainHeightMap->Discover();
-
-	logger::debug("Creating constant buffers...");
-	{
-		shadowUpdateCB = std::make_unique<ConstantBuffer>(ConstantBufferDesc<ShadowUpdateCB>(), "TerrainShadows::UpdateCB");
-	}
-
-	CompileComputeShaders();
-
-	// The render graph's update, in graph mode. Set up without a heightmap too: the volumetric lighting declares the shadow height
-	// map whenever this feature is loaded.
+	// Set up without a heightmap too: the volumetric lighting declares the shadow height map whenever this feature is loaded.
 	ORGTerrainShadows::Get().Setup();
-	if (ORGTerrainShadows::On() && globals::terrainHeightMap->Empty())
+	if (globals::terrainHeightMap->Empty())
 		logger::info("[ORG] Terrain Shadows: no heightmap is installed, so the render graph has nothing to update");
-}
-
-void TerrainShadows::CompileComputeShaders()
-{
-	// The graph updates the shadows in graph mode, so the D3D11 shader is not needed.
-	if (RenderGraph::Engine::GraphMode())
-		return;
-
-	logger::debug("Compiling shaders...");
-	{
-		auto program_ptr = reinterpret_cast<ID3D11ComputeShader*>(Util::CompileShader(L"Data\\Shaders\\TerrainShadows\\ShadowUpdate.cs.hlsl", {}, "cs_5_0"));
-		if (program_ptr)
-			shadowUpdateProgram.attach(program_ptr);
-	}
 }
 
 bool TerrainShadows::IsHeightMapReady()
 {
-	const auto& heightMap = *globals::terrainHeightMap;
-	// On the render graph the graph holds the heightmap: the D3D11 texture is null there.
-	return heightMap.IsReady() && (heightMap.GetTexture() || ORGTerrainShadows::Get().ShadowHeightSRV());
+	return globals::terrainHeightMap->IsReady() && ORGTerrainShadows::Get().HasHeightmap();
 }
 
 bool TerrainShadows::IsShadowMapReady()
 {
-	// On the render graph, the shadow height map is not the heightmap's until its first refresh ran there.
-	return loaded && settings.EnableTerrainShadow && IsHeightMapReady() && GetShadowHeightSRV() && !needPrecompute && !ORGTerrainShadows::Get().NeedsRefresh();
+	// The shadow height map is not the heightmap's until its first refresh ran.
+	return loaded && settings.EnableTerrainShadow && IsHeightMapReady() && !needRefresh && !ORGTerrainShadows::Get().NeedsRefresh();
 }
 
 TerrainShadows::PerFrame TerrainShadows::GetCommonBufferData()
@@ -363,7 +303,7 @@ TerrainShadows::PerFrame TerrainShadows::GetCommonBufferData()
 		constexpr float zBlurSteps = 1.0f;
 		data.Scale = heightMap->GetScale();
 		data.Offset = heightMap->GetOffset();
-		// Both paths make the shadow height map at the heightmap's size.
+		// The shadow height map has the heightmap's size.
 		data.UVMax = float2{ 1.f, 1.f };
 		data.ZRange = heightMap->GetZRange();
 		const float stepDescent = -0.5f * (shadowUpdateCBData.LightDeltaZ.x + shadowUpdateCBData.LightDeltaZ.y) * (data.ZRange.y - data.ZRange.x);
@@ -373,57 +313,7 @@ TerrainShadows::PerFrame TerrainShadows::GetCommonBufferData()
 	return data;
 }
 
-void TerrainShadows::Precompute()
-{
-	if (!globals::terrainHeightMap->GetCached())
-		return;
-
-	// The render graph made its shadow height map with the heightmap.
-	if (ORGTerrainShadows::Get().ShadowHeightSRV()) {
-		needPrecompute = false;
-		return;
-	}
-
-	logger::info("Creating shadow texture...");
-	{
-		if (texShadowHeight)
-			UnbindShadowHeight();
-
-		texShadowHeight.reset();
-
-		auto texHeightMap = globals::terrainHeightMap->GetTexture();
-
-		D3D11_TEXTURE2D_DESC texDesc = {
-			.Width = texHeightMap->desc.Width,
-			.Height = texHeightMap->desc.Height,
-			.MipLevels = 1,
-			.ArraySize = 1,
-			.Format = DXGI_FORMAT_R16G16_UNORM,
-			.SampleDesc = { .Count = 1 },
-			.Usage = D3D11_USAGE_DEFAULT,
-			.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS
-		};
-		D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc = {
-			.Format = texDesc.Format,
-			.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D,
-			.Texture2D = {
-				.MostDetailedMip = 0,
-				.MipLevels = 1 }
-		};
-		D3D11_UNORDERED_ACCESS_VIEW_DESC uavDesc = {
-			.Format = texDesc.Format,
-			.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2D,
-			.Texture2D = { .MipSlice = 0 }
-		};
-
-		texShadowHeight = std::make_unique<Texture2D>(texDesc, std::string(ORGTerrainShadows::kShadowHeightId).c_str());
-		texShadowHeight->CreateSRV(srvDesc);
-		texShadowHeight->CreateUAV(uavDesc);
-	}
 #undef I18N_KEY_PREFIX
-
-	needPrecompute = false;
-}
 
 bool TerrainShadows::UpdateShadow(bool a_refreshImmediately)
 {
@@ -441,7 +331,6 @@ bool TerrainShadows::UpdateShadow(bool a_refreshImmediately)
 	if (!frame || !frame->sunLight)
 		return false;
 
-	/* ---- UPDATE CB ---- */
 	const auto& heightMap = *globals::terrainHeightMap;
 	const auto* cachedHeightmap = heightMap.GetCached();
 	const uint width = heightMap.GetWidth();
@@ -502,7 +391,7 @@ bool TerrainShadows::UpdateShadow(bool a_refreshImmediately)
 	const uint updateCount = a_refreshImmediately ? maxUpdates : 1u;
 	const uint groupCount = abs(shadowUpdateCBData.LightPxDir.x) >= abs(shadowUpdateCBData.LightPxDir.y) ? height : width;
 
-	// This frame's stripes, in order. The render graph runs them at the EarlyPrepass anchor when it holds the heightmap.
+	// This frame's stripes, in order. They run at the EarlyPrepass anchor.
 	std::vector<ShadowUpdateCB> dispatches;
 	dispatches.reserve(updateCount);
 	for (uint update = 0; update < updateCount; ++update) {
@@ -510,69 +399,7 @@ bool TerrainShadows::UpdateShadow(bool a_refreshImmediately)
 		dispatches.push_back(shadowUpdateCBData);
 		shadowUpdateIdx = (shadowUpdateIdx + 1) % maxUpdates;
 	}
-	if (ORGTerrainShadows::Get().Submit(dispatches, groupCount, a_refreshImmediately))
-		return true;
-	return DispatchShadowUpdate(dispatches, groupCount);
-}
-
-bool TerrainShadows::DispatchShadowUpdate(std::span<const ShadowUpdateCB> a_dispatches, uint a_groups)
-{
-	const auto* texHeightMap = globals::terrainHeightMap->GetTexture();
-	if (!texHeightMap || !texShadowHeight)
-		return false;
-
-	auto context = globals::d3d::context;
-
-	// The map is bound as a UAV below.
-	UnbindShadowHeight();
-
-	CS_GPU_ZONE(globals::state->tracyCtx, "Terrain Occlusion - Update Shadows");
-
-	/* ---- BACKUP ---- */
-	struct ShaderState
-	{
-		ID3D11ShaderResourceView* srvs[1] = { nullptr };
-		ID3D11ComputeShader* shader = nullptr;
-		ID3D11UnorderedAccessView* uavs[1] = { nullptr };
-		ID3D11Buffer* buffer = nullptr;
-	} old, newer;
-
-	/* ---- DISPATCH ---- */
-
-	newer.srvs[0] = texHeightMap->srv.get();
-	newer.uavs[0] = texShadowHeight->uav.get();
-	newer.buffer = shadowUpdateCB->CB();
-
-	context->CSSetShaderResources(0, ARRAYSIZE(newer.srvs), newer.srvs);
-	context->CSSetUnorderedAccessViews(0, ARRAYSIZE(newer.uavs), newer.uavs, nullptr);
-	context->CSSetConstantBuffers(0, 1, &newer.buffer);
-	context->CSSetShader(shadowUpdateProgram.get(), nullptr, 0);
-	globals::profiler->BeginPass("TerrainShadows::ShadowUpdate");
-	for (const auto& dispatch : a_dispatches) {
-		shadowUpdateCB->Update(dispatch);
-		context->Dispatch(a_groups, 1, 1);
-	}
-	globals::profiler->EndPass();
-
-	/* ---- RESTORE ---- */
-	context->CSSetShaderResources(0, ARRAYSIZE(old.srvs), old.srvs);
-	context->CSSetShader(old.shader, nullptr, 0);
-	context->CSSetUnorderedAccessViews(0, ARRAYSIZE(old.uavs), old.uavs, nullptr);
-	context->CSSetConstantBuffers(0, 1, &old.buffer);
-	return true;
-}
-
-ID3D11ShaderResourceView* TerrainShadows::GetShadowHeightSRV() const
-{
-	if (auto* srv = ORGTerrainShadows::Get().ShadowHeightSRV())
-		return srv;
-	return texShadowHeight ? texShadowHeight->srv.get() : nullptr;
-}
-
-void TerrainShadows::ReflectionsPrepass()
-{
-	if (auto srv = GetShadowHeightSRV())
-		BindShadowHeight(srv);
+	return ORGTerrainShadows::Get().Submit(dispatches, groupCount, a_refreshImmediately);
 }
 
 void TerrainShadows::EarlyPrepass()
@@ -580,14 +407,9 @@ void TerrainShadows::EarlyPrepass()
 	auto heightMap = globals::terrainHeightMap;
 	heightMap->LoadForCurrentWorldspace();
 	if (heightMap->GetLoadGeneration() != handledHeightMapGeneration) {
-		// The graph holds the new heightmap and its shadow height map, so the D3D11 one is out of use.
-		if (!heightMap->GetTexture() && texShadowHeight) {
-			UnbindShadowHeight();
-			texShadowHeight.reset();
-		}
 		handledHeightMapGeneration = heightMap->GetLoadGeneration();
 		shadowUpdateIdx = 0;
-		needPrecompute = true;
+		needRefresh = true;
 	}
 
 	const auto requestedRefreshGeneration = Util::GetCompletedCelestialTransitionGeneration();
@@ -596,13 +418,9 @@ void TerrainShadows::EarlyPrepass()
 		return;
 
 	// The render graph asks for refreshes until one ran with the new heightmap's client (its revision is adopted a few frames later).
-	const bool refreshImmediately = needPrecompute || timeJumpRefresh || ORGTerrainShadows::Get().NeedsRefresh();
-	if (needPrecompute)
-		Precompute();
+	const bool refreshImmediately = needRefresh || timeJumpRefresh || ORGTerrainShadows::Get().NeedsRefresh();
+	needRefresh = false;
 
 	if (UpdateShadow(refreshImmediately) && timeJumpRefresh)
 		handledTimeJumpRefreshGeneration = requestedRefreshGeneration;
-
-	if (auto srv = GetShadowHeightSRV())
-		BindShadowHeight(srv);
 }

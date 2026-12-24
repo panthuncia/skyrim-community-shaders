@@ -11,19 +11,21 @@ namespace DCLF::Integrations::TerrainShadows
 {
 	namespace
 	{
-		// The view EarlyPrepass binds at t60 while terrain shadows are on. It is already this frame's at the faces' commit, which follows the shadow maps.
-		// Null while they are off, which the shaders test, or before the map exists.
-		void* ShadowHeightView()
+		void* NoView() { return nullptr; }
+
+		// The map while terrain shadows are on. It is already this frame's at the faces' commit, which follows the shadow maps. None while
+		// they are off, which the shaders test, or before the first heightmap.
+		std::string_view ShadowHeightId()
 		{
 			const auto& terrainShadows = globals::features::terrainShadows;
-			return terrainShadows.loaded && terrainShadows.settings.EnableTerrainShadow ? terrainShadows.GetShadowHeightSRV() : nullptr;
+			return terrainShadows.loaded && terrainShadows.settings.EnableTerrainShadow && ORGTerrainShadows::Get().HasHeightmap() ?
+			           ORGTerrainShadows::kShadowHeightId :
+			           std::string_view{};
 		}
 
-		// On the ORG path the view is the graph texture's export, so commits read it ordered after the update at the EarlyPrepass anchor.
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "terrain shadows height", .textureRegister = kShadowHeightRegister, .view = &ShadowHeightView,
-				.graphResources = { ORGTerrainShadows::kShadowHeightId } });
+			a_context.RegisterFrameTexture({ .name = "terrain shadows height", .textureRegister = kShadowHeightRegister, .view = &NoView, .graphResources = { ORGTerrainShadows::kShadowHeightId }, .graphId = &ShadowHeightId });
 		}
 	}
 

@@ -256,13 +256,11 @@ namespace
 void ORGTerrainShadows::Setup()
 {
 	impl.reset();
-	if (!On())
-		return;
 	SetupHost();
 	auto next = std::make_shared<Impl>();
 	next->program = RenderGraph::Programs::Queue("TerrainShadows", ComputeProgram::Desc{ .source = kShader, .constantWords = ShaderBindings::Words<ShadowUpdateBlock>() });
 	using namespace RenderGraph::Frame;
-	// Engine draws read it at t60 until they are ported. The heightmap's size, 1x1 before the first one.
+	// Draws read it at t60. The heightmap's size, 1x1 before the first one.
 	next->shadowHeights = DeclareTexture2D(
 		std::string(kShadowHeightId), DependsOn(Vars::HeightMap()),
 		[](const Inputs& a_in) {
@@ -276,10 +274,8 @@ void ORGTerrainShadows::Setup()
 				.Usage = D3D11_USAGE_DEFAULT,
 				.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
 		},
-		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV });
-	if (!next->shadowHeights->SRV())
-		Fatal("its shadow height map could not be created");
-	// DCLF's colour passes read it by name, ordered after the update. Published once.
+		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .birth = Birth::Zero() });
+	// Published once. Readers are ordered after the update.
 	PublishedResources::Publish(*next->shadowHeights);
 	const std::weak_ptr<Impl> state = next;
 	next->client = DeclareClient<HeightMapIdentity>(
@@ -322,7 +318,7 @@ bool ORGTerrainShadows::SetHeightmap(const DirectX::Image& a_image)
 		.SampleDesc = { .Count = 1 },
 		.Usage = D3D11_USAGE_DEFAULT,
 		.BindFlags = D3D11_BIND_SHADER_RESOURCE };
-	// Nothing outside the graph reads it, so no D3D11 view. Only its client's graphs hold it.
+	// Only its client's graphs hold it.
 	next->texture = std::make_unique<GraphResources::Texture2D>(desc, "TerrainShadows::HeightMap",
 		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
 	const GraphResources::SubresourceData bytes{ image->pixels, static_cast<UINT>(image->rowPitch), static_cast<UINT>(image->slicePitch) };
@@ -355,9 +351,9 @@ bool ORGTerrainShadows::NeedsRefresh() const
 	return IsActive() && impl->current && !impl->current->refreshed;
 }
 
-ID3D11ShaderResourceView* ORGTerrainShadows::ShadowHeightSRV() const
+bool ORGTerrainShadows::HasHeightmap() const
 {
-	return IsActive() && impl->current ? impl->shadowHeights->SRV() : nullptr;
+	return IsActive() && impl->current;
 }
 
 ORGTerrainShadows::ORGTerrainShadows() = default;
