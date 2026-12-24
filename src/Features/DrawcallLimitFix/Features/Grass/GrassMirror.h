@@ -13,6 +13,7 @@
 
 #include <winrt/base.h>
 
+#include "GrassShared/GrassWind.h"
 #include "SceneRenderer/Gpu/MovedBuffers.h"
 #include "Features/DrawcallLimitFix/Features/Grass/GrassLayout.h"
 #include "RenderGraph/Async/EventQueue.h"

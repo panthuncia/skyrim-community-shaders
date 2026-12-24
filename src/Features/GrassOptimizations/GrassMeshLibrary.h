@@ -3,6 +3,7 @@
 #include <functional>
 
 #include "Buffer.h"
+#include "GrassShared/GrassWind.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "TruePBR.h"
 
@@ -130,14 +131,6 @@ private:
 	winrt::com_ptr<ID3D11ComputeShader> detectCS;
 	bool detectCSFailed = false;  // A failed compile is retried after the shader cache is cleared.
 	uint32_t lodGeneration = 0;
-};
-
-/** @brief How a grass type takes the grass wind, chosen from its GRAS record when the engine loads the type. */
-enum class GrassWindClass : uint32_t
-{
-	kNormal = 0,      // Full grass wind.
-	kStill = 1,       // Low ground cover its author froze with a near-zero wave period: no wind at all.
-	kUnderwater = 2,  // Placed under water: the vanilla wave along the model's own axis, no air wind.
 };
 
 /** @brief Property and geometry inputs shared by every instance in an optimized draw. */

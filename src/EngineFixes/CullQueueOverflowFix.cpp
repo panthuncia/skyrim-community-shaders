@@ -1,6 +1,7 @@
 #include "CullQueueOverflowFix.h"
 
 #include "Utils/Logging.h"
+#include "Utils/NativeHooks.h"
 
 namespace
 {
@@ -22,6 +23,7 @@ void CullQueueOverflowFix::Install()
 {
 	stl::write_vfunc<0x18, AppendVirtual<RE::BSCullingProcess>>(RE::VTABLE_BSCullingProcess[0]);
 	stl::write_vfunc<0x18, AppendVirtual<RE::BSParabolicCullingProcess>>(RE::VTABLE_BSParabolicCullingProcess[0]);
+	NativeHooks::ReplacedBy<AppendVirtual<RE::BSCullingProcess>, AppendVirtual<RE::BSParabolicCullingProcess>>("Drawcall Limit Fix's culling, which has no fixed queue");
 }
 
 template <class Process>

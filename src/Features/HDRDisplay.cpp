@@ -291,10 +291,10 @@ namespace
 		{
 			auto& hdr = globals::features::hdrDisplay;
 			hdr.RedirectFramebuffer();
-			globals::game::stateUpdateFlags->set(RE::BSGraphics::ShaderFlags::DIRTY_RENDERTARGET);
+			CS_ENGINE_READ(Shaders, RecordTime, globals::game::stateUpdateFlags)->set(RE::BSGraphics::ShaderFlags::DIRTY_RENDERTARGET);
 			func();
 			hdr.RestoreFramebuffer();
-			globals::game::stateUpdateFlags->set(RE::BSGraphics::ShaderFlags::DIRTY_RENDERTARGET);
+			CS_ENGINE_READ(Shaders, RecordTime, globals::game::stateUpdateFlags)->set(RE::BSGraphics::ShaderFlags::DIRTY_RENDERTARGET);
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
@@ -807,7 +807,9 @@ void HDRDisplay::PostPostLoad()
 			stl::write_thunk_call<HDR_Main_PostProcessing>(REL::RelocationID(100430, 107148).address() + REL::Relocate(0x1F0, 0x1E7));
 	}
 
-	stl::detour_thunk<HDR_MenuBackground_Draw>(REL::RelocationID(100412, 107130));
+	// Graph modes: with HDR on, the composite takes the frozen world from the scene texture.
+	if (!RenderGraph::Engine::GraphMode())
+		stl::detour_thunk<HDR_MenuBackground_Draw>(REL::RelocationID(100412, 107130));
 	stl::detour_thunk<HDR_Movie_Draw>(REL::RelocationID(87907, 90279));
 	// Graph modes: the engine target set declares the LDR targets in the HDR format from the start, and the upgrade and restore
 	// do nothing there.

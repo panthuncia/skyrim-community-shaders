@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Features/GrassOptimizations/GrassMeshLibrary.h"
+#include "GrassShared/GrassWind.h"
 
 /**
  * The grass mesh library both consumers share: Grass Optimizations' GrassMeshLibrary (mesh records by source .nif stem, their
@@ -15,13 +16,6 @@ namespace GrassShared
 
 	/** @brief A grass shape's mesh record, from LoadGrassType; null before it, for a shape it never named, or once the shape is destroyed. Any thread. */
 	::GrassMeshLibrary::RegisteredMesh* MeshOf(const RE::BSMultiStreamInstanceTriShape* shape);
-
-	/** @brief How a grass shape takes the wind. */
-	struct GrassWind
-	{
-		GrassWindClass windClass = GrassWindClass::kNormal;
-		bool pinBase = true;  // GrassMeshLibrary::NeedsBasePin of the full mesh
-	};
 
 	/** @brief A grass shape's wind values, from LoadGrassType; the default where MeshOf is null. Any thread. */
 	GrassWind WindOf(const RE::BSMultiStreamInstanceTriShape* shape);

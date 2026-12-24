@@ -5,6 +5,8 @@
 #include <array>
 #include <cstdint>
 
+#include "GrassShared/GrassWind.h"
+
 /**
  * Grass instance capture shared by Grass Optimizations and Drawcall Limit Fix.
  *
