@@ -170,7 +170,8 @@ Game thread, inside Main::Update's call of Main::DrawFrame (`MainUpdate_DrawFram
    (`Capture(Snapshot::Builder&)`). Engine reads here use `CS_ENGINE_READ(..., CapturePoint, ...)`.
 2. **Side effects after the capture** (`SideEffects::AfterCapture`): CS's own engine writes, the decal queue, the actor pre-cull.
 3. **Route?** `RenderThread::Routes(snapshot)`. If not, park the render thread, publish and call Main::DrawFrame.
-4. **CS's game frame** (`RenderThread::GameFrame`), in DrawFrame's order: the menus' PreDisplay, the WorldPtToScreenPt3 camera,
+4. **CS's game frame** (`RenderThread::GameFrame`), in DrawFrame's order: the menus' PreDisplay, the reset of the engine's blended group
+   slots (a plugin that culls a scene in PreDisplay takes some), the WorldPtToScreenPt3 camera,
    the driver's game half (`PrepareRouted`: DCLF's `GameFrameStart` makes the ticket; shadow caster selection and `CaptureSet`;
    Light Limit Fix's `CaptureLights`), the frame jobs and the UI jobs' wait, the UI recorded into the snapshot (`ProduceUi`), the
    save screenshot request, the scene graph's upkeep.

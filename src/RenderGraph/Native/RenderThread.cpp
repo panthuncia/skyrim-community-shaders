@@ -578,6 +578,11 @@ namespace RenderGraph::Engine::Native::RenderThread
 			preDisplay(ui);
 			t_preDisplay = false;
 		}
+		// The engine's 512 slots for blended groups are used again from the first (SE 100856, AE 107646), as DrawFrame does here. A plugin
+		// that culls a scene in PreDisplay takes slots, no engine render gives them back in native, and the engine never checks the limit.
+		using ReuseGroupSlots = void (*)();
+		static REL::Relocation<ReuseGroupSlots> reuseGroupSlots{ REL::RelocationID(100856, 107646) };
+		reuseGroupSlots();
 		// The world branch: no menu freezes the background (the snapshot's kind) and the player has 3D.
 		Global<bool>(516934, 403436) = false;  // gIsInMenuMode2
 		{
