@@ -87,7 +87,7 @@ namespace SceneRenderer::Api
 		const org::services::NamedVersions& adopted;
 		RenderGraph::BufferRef row;
 		std::shared_ptr<org::Buffer> arguments;
-		std::shared_ptr<org::Buffer> indices;  // the family's own index buffer, or null
+		std::shared_ptr<const org::BufferVersion> indices;  // the family's own index buffer, or null
 	};
 
 	/** @brief A main pass's revision. pipelines is null when the shape's own pipelines apply. */

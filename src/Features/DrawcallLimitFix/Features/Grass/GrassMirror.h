@@ -162,6 +162,7 @@ namespace DCLF::Features::Grass
 		std::uint32_t bindingGeneration = ~0u;           // GpuTextures::Generation the bindings were resolved in
 		bool bound = false;  // the bindings name the textures' current windows
 		bool live = false;
+		bool reported = false;  // a texture it cannot have was reported
 	};
 
 	struct Stats
@@ -206,8 +207,12 @@ namespace DCLF::Features::Grass
 		std::uint32_t ShapeSlots() const { return static_cast<std::uint32_t>(slotShapes.size()); }
 		std::uint32_t BucketSlots() const { return static_cast<std::uint32_t>(buckets.size()); }
 		std::uint32_t MeshSlots() const { return static_cast<std::uint32_t>(meshSlots.size()); }
-		/** @brief The index arena's used length in indices, and the meshes that wait for room in it (drawn by no tier). */
+		/**
+		 * @brief The index arena's used length in indices, the length that would also hold the meshes waiting for room in it, and their
+		 * count. A waiting mesh is drawn by no tier until the arena has grown.
+		 */
 		std::uint32_t IndexArenaEnd() const { return indexEnd; }
+		std::uint32_t IndexArenaWanted() const;
 		std::uint32_t IndexArenaMisses() const { return static_cast<std::uint32_t>(arenaWaiting.size()); }
 		/** @brief Resend everything, for a new table backing. */
 		void MarkAllChanged();
@@ -219,9 +224,10 @@ namespace DCLF::Features::Grass
 		};
 		/**
 		 * @brief Leases new meshes first and gives them their index ranges. A mesh without either draws nothing, and its tier names
-		 * kNoMesh. One that only lacks room in the index arena is tried again when another mesh gives its range back.
+		 * kNoMesh. One that only lacks room in the index arena, which holds a_arenaIndices, is tried again when the arena has grown
+		 * (IndexArenaWanted) or another mesh gives its range back.
 		 */
-		void TakeChanges(Changes& a_changes);
+		void TakeChanges(Changes& a_changes, std::uint32_t a_arenaIndices);
 		const GrassInstances::ShapeRow& SlotRow(std::uint32_t a_slot) const;
 		const std::vector<GrassInstances::Instance>* SlotInstances(std::uint32_t a_slot) const;
 		const GrassInstances::MeshRow& MeshSlotRow(std::uint32_t a_slot) const;
@@ -262,6 +268,8 @@ namespace DCLF::Features::Grass
 		/** @brief Whether the mesh is settled now: it draws, or never will. Otherwise it waits, in a_pending or for the index arena. */
 		bool ResolveMesh(std::uint32_t a_slot, Mesh& a_mesh, std::vector<std::uint32_t>& a_pending);
 		void ReturnIndices(Mesh& a_mesh);
+		/** @brief The next TakeChanges tries every mesh that waits for room again. */
+		void RetryArenaWaiting();
 
 		Shapes shapes;
 		Buckets buckets;
@@ -280,6 +288,7 @@ namespace DCLF::Features::Grass
 		// writes every mesh's range again each frame before the draws, so a range can change owners between two commits.
 		std::map<std::uint32_t, std::uint32_t> freeIndices;  // first to count, coalesced
 		std::uint32_t indexEnd = 0;
+		std::uint32_t arenaIndices = 0;  // what the arena of the last TakeChanges held
 		std::vector<std::uint32_t> arenaWaiting;  // slots of meshes that found no room
 		std::uint32_t instanceSlots = 0;
 		std::uint64_t instanceCount = 0;

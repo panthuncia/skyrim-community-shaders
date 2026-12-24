@@ -19,6 +19,7 @@
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "EnginePorts/Textures/TextureFeedback.h"
 #include "TextureStreaming/Streamer.h"
+#include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/Payload/Uploads.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
@@ -48,6 +49,7 @@
 
 #include <cstring>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace DCLF::Features::Grass
@@ -238,18 +240,23 @@ namespace DCLF::Features::Grass
 			return GpuTextures::Get().ResolveBinding(a_view, 0).Take(binding).Ready() && a_row.Bind(a_field, std::move(binding));
 		}
 
+		constexpr Util::Outcome kBound{ .answer = Util::Answer::Ready };
+
 		// A bucket's texture. It follows a streamed texture's window (FollowRelocatedTextures), and waits for the first one to be loaded
 		// in the background rather than load it here.
-		bool BindFollowing(OwnedRow<BucketRow>& a_row, DescriptorIndex BucketRow::*a_field, ID3D11ShaderResourceView* a_view)
+		Util::Outcome BindFollowing(OwnedRow<BucketRow>& a_row, DescriptorIndex BucketRow::*a_field, ID3D11ShaderResourceView* a_view)
 		{
 			if (!a_view)
-				return false;
+				return { .why = "one of its textures was not loaded" };
 			if (!TextureStreaming::BaseReady(a_view)) {
 				TextureStreaming::RequestBase(a_view);
-				return false;
+				return { Util::Answer::Pending, Util::Wake::WindowInstalled, "one of its textures is streaming in" };
 			}
 			GpuTextures::Binding binding;
-			return GpuTextures::Get().ResolveFollowingWindow(a_view, 0).Take(binding).Ready() && a_row.Bind(a_field, std::move(binding));
+			const Util::Outcome outcome = GpuTextures::Get().ResolveFollowingWindow(a_view, 0).Take(binding);
+			if (outcome.Ready() && !a_row.Bind(a_field, std::move(binding)))
+				return { .why = "one of its textures has no descriptor" };
+			return outcome;
 		}
 
 		template <class Row>
@@ -258,12 +265,12 @@ namespace DCLF::Features::Grass
 			return a_row.Bind(a_field, GpuTextures::Get().SamplerBinding(a_address, a_filter));
 		}
 
-		// Rebinds when the binding generation moves or a texture's window changed. Returns false while a texture is not there, and the row
-		// keeps its last bindings, which own the windows they name.
-		bool BindBucket(Bucket& a_bucket, std::uint32_t a_generation)
+		// Rebinds when the binding generation moves or a texture's window changed. While a texture is not there, the outcome says why and
+		// the row keeps its last bindings, which own the windows they name.
+		Util::Outcome BindBucket(Bucket& a_bucket, std::uint32_t a_generation)
 		{
 			if (a_bucket.bound && a_bucket.bindingGeneration == a_generation)
-				return true;
+				return kBound;
 			DCLF_ZONE("CS.DCLF.Grass.BindBucket");
 			a_bucket.bound = false;
 			OwnedRow<BucketRow> row(a_bucket.row.Plain());
@@ -277,26 +284,37 @@ namespace DCLF::Features::Grass
 				std::array<float, 4> texel{};
 				const auto state = TextureStreaming::FileTexel(diffuse, texel);
 				if (state == TextureStreaming::TexelState::Pending)
-					return false;
+					return { Util::Answer::Pending, Util::Wake::WindowInstalled, "its diffuse texture's file is being read" };
 				row.Plain().layoutTexel = state == TextureStreaming::TexelState::Ready ? PackLayoutTexel(texel) : 0u;
 			}
-			bool bound = BindFollowing(row, &BucketRow::diffuseIndex, diffuse) && BindSampler(row, &BucketRow::depthSampler, kDiffuseAddress, 2) &&
-			             BindSampler(row, &BucketRow::colourSampler, kDiffuseAddress, 3);
-			if (bound && a_bucket.key.pbr) {
+			constexpr Util::Outcome kNoSampler{ .why = "it has no sampler" };
+			Util::Outcome bound = BindFollowing(row, &BucketRow::diffuseIndex, diffuse);
+			if (bound.Ready() && !(BindSampler(row, &BucketRow::depthSampler, kDiffuseAddress, 2) && BindSampler(row, &BucketRow::colourSampler, kDiffuseAddress, 3)))
+				bound = kNoSampler;
+			if (bound.Ready() && a_bucket.key.pbr) {
 				auto viewOr = [](const RE::NiPointer<RE::NiSourceTexture>& a_texture, bool a_normal) {
 					auto* view = ViewOf(a_texture.get());
 					return view ? view : DefaultView(a_normal);
 				};
-				bound = BindFollowing(row, &BucketRow::normalIndex, viewOr(source.normal, true)) && BindFollowing(row, &BucketRow::rmaosIndex, viewOr(source.rmaos, false)) &&
-				        BindFollowing(row, &BucketRow::featuresIndex, viewOr(source.features0, false)) && BindFollowing(row, &BucketRow::fuzzIndex, viewOr(source.features1, false)) &&
-				        BindFollowing(row, &BucketRow::emissiveIndex, viewOr(source.emissive, false)) && BindSampler(row, &BucketRow::pbrSampler, address, 3);
+				const std::pair<DescriptorIndex BucketRow::*, ID3D11ShaderResourceView*> maps[] = {
+					{ &BucketRow::normalIndex, viewOr(source.normal, true) },
+					{ &BucketRow::rmaosIndex, viewOr(source.rmaos, false) },
+					{ &BucketRow::featuresIndex, viewOr(source.features0, false) },
+					{ &BucketRow::fuzzIndex, viewOr(source.features1, false) },
+					{ &BucketRow::emissiveIndex, viewOr(source.emissive, false) },
+				};
+				for (const auto& [field, view] : maps)
+					if (bound.Ready())
+						bound = BindFollowing(row, field, view);
+				if (bound.Ready() && !BindSampler(row, &BucketRow::pbrSampler, address, 3))
+					bound = kNoSampler;
 			}
-			if (!bound)
-				return false;
+			if (!bound.Ready())
+				return bound;
 			a_bucket.row = std::move(row);
 			a_bucket.bindingGeneration = a_generation;
 			a_bucket.bound = true;
-			return true;
+			return kBound;
 		}
 
 		// Rebind buckets whose textures moved. A superseded import still holds its old storage until then.
@@ -365,7 +383,7 @@ namespace DCLF::Features::Grass
 			tables->meshes = make(smallStart ? 4u : kInitialMeshes, sizeof(MeshRow), false, "cs.dclf.grass-meshes");
 			tables->draw = Draws::CreateWords(sizeof(DrawRow) / 4, false, "cs.dclf.grass-draw");
 			tables->draws = Draws::CreateWords(kDrawsBytes / 4, true, "cs.dclf.grass-draws");
-			tables->indexArena = Draws::CreateWords(kIndexArenaIndices / 2, true, "cs.dclf.grass-indices");
+			tables->indexArena = make(smallStart ? 4u : kInitialArenaIndices / kArenaUnitIndices, 4, true, "cs.dclf.grass-indices");
 			// The Z-prepass draws into it with the main depth, so it has the main depth's size (Vars::WorldSize).
 			using namespace ::RenderGraph::Frame;
 			tables->ids = DeclareTexture2D("cs.dclf.grass-ids", DependsOn(Vars::DisplaySize(), Vars::RenderSize()),
@@ -382,9 +400,8 @@ namespace DCLF::Features::Grass
 			// The versioned tables' refs are made here only to check that refs can be made. Each frame's draw row carries the real ones.
 			auto refOf = [&](org::Buffer& a_buffer) { return RenderGraph::DeclaredRefOf(device, a_buffer); };
 			tables->drawRef = refOf(*tables->draw);
-			tables->indexArenaRef = refOf(*tables->indexArena);
-			bool addressed = tables->drawRef && tables->indexArenaRef;
-			for (const auto* table : { &tables->instances, &tables->owners, &tables->frame, &tables->visible, &tables->shapes, &tables->buckets, &tables->meshes })
+			bool addressed = static_cast<bool>(tables->drawRef);
+			for (const auto* table : { &tables->instances, &tables->owners, &tables->frame, &tables->visible, &tables->shapes, &tables->buckets, &tables->meshes, &tables->indexArena })
 				addressed = addressed && static_cast<bool>(refOf(*(*table)->Get()));
 			if (!addressed) {
 				logger::warn("[DCLF] Grass's tables have no buffer view ref; grass stays native");
@@ -429,6 +446,7 @@ namespace DCLF::Features::Grass
 			set.Require(a_requirements.build, tables.shapes, floor(kShapeSlotsInput, kInitialShapes));
 			set.Require(a_requirements.build, tables.buckets, kMaxBuckets);
 			set.Require(a_requirements.build, tables.meshes, floor(kMeshSlotsInput, kInitialMeshes));
+			set.Require(a_requirements.build, tables.indexArena, (floor(kArenaIndicesInput, kInitialArenaIndices) + kArenaUnitIndices - 1) / kArenaUnitIndices);
 		}
 
 		void PostInputs(std::span<std::uint32_t> a_words)
@@ -438,6 +456,7 @@ namespace DCLF::Features::Grass
 			a_words[kShapeSlotsInput] = mirror.ShapeSlots();
 			a_words[kBucketSlotsInput] = mirror.BucketSlots();
 			a_words[kMeshSlotsInput] = mirror.MeshSlots();
+			a_words[kArenaIndicesInput] = mirror.IndexArenaWanted();
 		}
 
 		void Latched(Api::SceneResourcesLatch& a_latch)
@@ -447,13 +466,19 @@ namespace DCLF::Features::Grass
 			a_latch.Latch(tables.draws, sizeof(DrawsHeader));
 		}
 
+		/** @brief The R16 indices the named index arena holds. */
+		std::uint32_t ArenaIndices(const Draws::NamedVersions& a_sealed, const GrassTables& a_tables)
+		{
+			return static_cast<std::uint32_t>(std::min<std::uint64_t>(a_sealed.Of(*a_tables.indexArena).units * kArenaUnitIndices, kNoIndices));
+		}
+
 		bool Fits(const Draws::NamedVersions& a_sealed, const Mirror& a_mirror, const GrassTables& a_tables)
 		{
 			const std::uint64_t instances = std::min({ a_sealed.Of(*a_tables.instances).units, a_sealed.Of(*a_tables.owners).units, a_sealed.Of(*a_tables.frame).units,
 				a_sealed.Of(*a_tables.visible).units });
 			return a_mirror.InstanceSlots() <= instances && a_mirror.ShapeSlots() <= a_sealed.Of(*a_tables.shapes).units &&
 			       a_mirror.BucketSlots() <= a_sealed.Of(*a_tables.buckets).units &&
-			       a_mirror.MeshSlots() <= a_sealed.Of(*a_tables.meshes).units;
+			       a_mirror.MeshSlots() <= a_sealed.Of(*a_tables.meshes).units && a_mirror.IndexArenaEnd() <= ArenaIndices(a_sealed, a_tables);
 		}
 
 		/** @brief Tells the streaming worker which textures grass draws, so it asks for their resolution. */
@@ -503,7 +528,10 @@ namespace DCLF::Features::Grass
 				a_mirror.MarkBucket(slot);
 			FollowRelocatedTextures(a_tables, a_mirror);
 			Mirror::Changes changes;
-			a_mirror.TakeChanges(changes);
+			a_mirror.TakeChanges(changes, ArenaIndices(a_sealed, a_tables));
+			if (const auto waiting = a_mirror.IndexArenaMisses(); waiting != std::exchange(a_tables.arenaWaiting, waiting) && waiting)
+				logger::info("[DCLF] grass: {} meshes are not drawn until the index arena has grown from {} to {} indices", waiting,
+					ArenaIndices(a_sealed, a_tables), a_mirror.IndexArenaWanted());
 			for (const auto& [first, count] : changes.freedRanges) {
 				const std::vector<std::uint32_t> none(count, ~0u);
 				a_uploads(a_tables.owners, none.data(), none.size() * 4, std::uint64_t(first) * 4);
@@ -531,9 +559,12 @@ namespace DCLF::Features::Grass
 					a_uploads(a_tables.buckets, &none, sizeof(none), offset);
 					continue;
 				}
-				if (!BindBucket(*bucket, generation)) {
+				if (const auto outcome = BindBucket(*bucket, generation); !outcome.Ready()) {
 					a_tables.unbound.push_back(slot);
 					++a_tables.unboundBuckets;
+					// Its last bindings still draw it if it has any.
+					if (!outcome.Waits() && bucket->bindingGeneration != generation && !std::exchange(bucket->reported, true))
+						NoteDropped("grass", outcome.why, bucket->source.diffuse && bucket->source.diffuse->name.c_str() ? bucket->source.diffuse->name.c_str() : "a texture without a name");
 				}
 				OwnedRow<BucketRow> row = bucket->row;
 				if (bucket->bindingGeneration != generation)
@@ -624,7 +655,7 @@ namespace DCLF::Features::Grass
 			row.frame = DCLF::RefOf(a_sealed.Of(*a_tables.frame));
 			row.visible = DCLF::RefOf(a_sealed.Of(*a_tables.visible));
 			row.feedback = TextureFeedback::Ref();
-			row.indexArena = a_tables.indexArenaRef;
+			row.indexArena = DCLF::RefOf(a_sealed.Of(*a_tables.indexArena));
 			SampleWind(row.windVector);
 			// Each render's time is its own game time's, and the previous is what the last render drew. New tables start without motion.
 			if (const auto last = std::exchange(a_tables.timeFrame, a_frame); last != a_frame) {

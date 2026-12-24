@@ -82,11 +82,11 @@ namespace DCLF::Features::Grass
 	struct GrassTables
 	{
 		Draws::Versioned instances, owners, frame, visible, shapes, buckets, meshes;
+		// Every mesh's R16 indices at its MeshRow::firstIndex, the index buffer the draws bind, in units of kArenaUnitIndices. A new
+		// version needs no copy of the old one: GrassIndicesCS writes all of it each frame before the draws.
+		Draws::Versioned indexArena;
 		std::array<org::services::FilledVersion, 5> filled;  // instances, owners, shapes, buckets, meshes
 		std::shared_ptr<org::Buffer> draw, draws;
-		// Every mesh's R16 indices at its MeshRow::firstIndex, the index buffer the draws bind. Fixed size, GrassInstances::kIndexArenaIndices.
-		std::shared_ptr<org::Buffer> indexArena;
-		RenderGraph::BufferRef indexArenaRef;
 		// The Z-prepass's IDs, which the resolve pass shades from: the instance slot + 1 (0: no grass), then the triangle. One texel in interiors.
 		RenderGraph::Frame::DeclaredTexture2D ids;
 		RenderGraph::BufferRef drawRef;
@@ -107,13 +107,15 @@ namespace DCLF::Features::Grass
 		std::vector<std::uint32_t> unbound;
 		// Slot counts as of the last commit that fit. An outgrown commit draws these until growth is adopted.
 		std::uint32_t sentInstanceSlots = 0, sentShapeSlots = 0, sentBucketSlots = 0;
+		std::uint32_t arenaWaiting = 0;  // the meshes without room in the index arena at the last commit that fit
 		// Since the last report.
 		std::uint64_t uploads = 0, shapesSent = 0, bucketsSent = 0, unboundBuckets = 0, outgrown = 0;
 		GrassInstances::DrawRow row{};
 	};
 
 	// Words posted with the revision's inputs, so the tables can grow to the mirror's slot counts.
-	inline constexpr std::uint32_t kInstanceSlotsInput = 0, kShapeSlotsInput = 1, kBucketSlotsInput = 2, kMeshSlotsInput = 3, kInputWords = 4;
+	inline constexpr std::uint32_t kInstanceSlotsInput = 0, kShapeSlotsInput = 1, kBucketSlotsInput = 2, kMeshSlotsInput = 3, kArenaIndicesInput = 4, kInputWords = 5;
+	inline constexpr std::uint32_t kArenaUnitIndices = 2;  // the arena is made of 32-bit words
 
 	/** @brief Null before the scene's tables are made, or without them. */
 	GrassTables* TablesOf(const Draws::SceneBuffers& a_scene);
