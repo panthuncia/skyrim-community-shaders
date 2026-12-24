@@ -34,8 +34,6 @@ namespace Testing
 		Watch g_watch;  // render thread arms it, main-thread tasks read and write it after
 		bool g_targetNpc = false;  // "target": create and pos act on the nearest NPC instead of the player. Main thread.
 
-		RE::Actor* NearestNpc();
-
 		/** @brief Logs what a Papyrus call returned, once the VM ran it. */
 		class LogResult final : public RE::BSScript::IStackCallbackFunctor
 		{
@@ -101,24 +99,28 @@ namespace Testing
 			return nullptr;
 		}
 
-		/** @brief The nearest actor other than the player in the high process, dead ones included. Main thread. */
-		RE::Actor* NearestNpc()
-		{
-			auto* player = RE::PlayerCharacter::GetSingleton();
-			auto* lists = RE::ProcessLists::GetSingleton();
-			if (!player || !lists)
-				return nullptr;
-			RE::Actor* best = nullptr;
-			float bestDistance = 0.0f;
-			for (auto& handle : lists->highActorHandles)
-				if (auto actor = handle.get(); actor && actor.get() != player) {
-					const float distance = actor->GetPosition().GetDistance(player->GetPosition());
-					if (!best || distance < bestDistance)
-						best = actor.get(), bestDistance = distance;
-				}
-			return best;
-		}
+	}
 
+	/** @brief The nearest actor other than the player in the high process, dead ones included. Main thread. */
+	RE::Actor* NearestNpc()
+	{
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		auto* lists = RE::ProcessLists::GetSingleton();
+		if (!player || !lists)
+			return nullptr;
+		RE::Actor* best = nullptr;
+		float bestDistance = 0.0f;
+		for (auto& handle : lists->highActorHandles)
+			if (auto actor = handle.get(); actor && actor.get() != player) {
+				const float distance = actor->GetPosition().GetDistance(player->GetPosition());
+				if (!best || distance < bestDistance)
+					best = actor.get(), bestDistance = distance;
+			}
+		return best;
+	}
+
+	namespace
+	{
 		/** @brief The rigid body behind a node's collision object, or null. */
 		RE::hkpRigidBody* BodyOf(RE::NiAVObject* a_object)
 		{

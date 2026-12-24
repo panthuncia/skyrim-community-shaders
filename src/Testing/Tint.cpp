@@ -21,8 +21,8 @@ namespace Testing
 		// The main thread's: the reference each target name was when it was tinted, so a clear takes the same one.
 		std::map<std::string, RE::FormID> g_tinted;
 
-		/** @brief The nearest NPC or static in front of the player. */
-		RE::TESObjectREFR* Nearest(RE::PlayerCharacter& a_player, RE::TES& a_tes, bool a_npc)
+		/** @brief The nearest static in front of the player. */
+		RE::TESObjectREFR* NearestStatic(RE::PlayerCharacter& a_player, RE::TES& a_tes)
 		{
 			const RE::NiPoint3 ahead{ std::sin(a_player.GetAngleZ()), std::cos(a_player.GetAngleZ()), 0.0f };
 			RE::TESObjectREFR* nearest = nullptr;
@@ -30,11 +30,11 @@ namespace Testing
 			a_tes.ForEachReferenceInRange(&a_player, best, [&](RE::TESObjectREFR* a_reference) {
 				auto* root = a_reference && a_reference != &a_player ? a_reference->Get3D() : nullptr;
 				const auto* base = root ? a_reference->GetBaseObject() : nullptr;
-				if (!base || root->GetAppCulled() || (a_npc ? !a_reference->As<RE::Actor>() : !base->Is(RE::FormType::Static)))
+				if (!base || root->GetAppCulled() || !base->Is(RE::FormType::Static))
 					return RE::BSContainer::ForEachResult::kContinue;
 				const auto to = root->worldBound.center - a_player.GetPosition();
 				const float distance = to.Length();
-				const bool sized = a_npc || (root->worldBound.radius > 60.0f && root->worldBound.radius < 600.0f);
+				const bool sized = root->worldBound.radius > 60.0f && root->worldBound.radius < 600.0f;
 				if (sized && distance < best && to.Dot(ahead) > 0.85f * distance) {
 					best = distance;
 					nearest = a_reference;
@@ -55,7 +55,9 @@ namespace Testing
 				auto* root = player->Get3D(true);
 				return root ? root->GetObjectByName("WEAPON") : nullptr;
 			}
-			auto* reference = a_clear ? RE::TESForm::LookupByID<RE::TESObjectREFR>(g_tinted[a_target]) : Nearest(*player, *tes, a_target == "npc");
+			RE::TESObjectREFR* reference = a_clear           ? RE::TESForm::LookupByID<RE::TESObjectREFR>(g_tinted[a_target]) :
+			                               a_target == "npc" ? NearestNpc() :
+			                                                   NearestStatic(*player, *tes);
 			if (reference)
 				g_tinted[a_target] = reference->GetFormID();
 			return reference ? reference->Get3D() : nullptr;

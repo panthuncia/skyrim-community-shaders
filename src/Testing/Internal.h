@@ -198,6 +198,9 @@ namespace Testing
 	/** @brief The "unreported-writes" command (UnreportedWrites.cpp): plugins' direct stores into attached 3D, logged or reported. */
 	void RegisterUnreportedWritesCommand();
 
+	/** @brief The loaded actor nearest to the player, dead ones too, or null (IedProbe.cpp). */
+	RE::Actor* NearestNpc();
+
 	/** @brief The "tint" command (Tint.cpp): effect data on an object with no engine effect behind it, as plugins put it. */
 	void RegisterTintCommand();
 
