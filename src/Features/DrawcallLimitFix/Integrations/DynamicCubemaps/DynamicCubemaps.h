@@ -1,7 +1,7 @@
 #pragma once
 
 // Dynamic Cubemaps' reflections and environment cubemaps (t30, t31) as frame textures, bound after the deferred pass for the next frame.
-// Registered so the reflection's faces, drawn before the main pass captures, read them too.
+// Registered so the reflection's faces, drawn before the main pass, read them too.
 // t30's view is the one PostDeferred bound, because the reflection state it was chosen by is reset at every Present.
 
 #include "SceneRenderer/Api/Feature.h"

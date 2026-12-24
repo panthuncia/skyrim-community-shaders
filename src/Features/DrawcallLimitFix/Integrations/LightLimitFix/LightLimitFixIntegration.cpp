@@ -72,6 +72,13 @@ namespace DCLF::Integrations::LightLimitFix
 			return ORGLightCulling::Get().IsActive() && Extensions::PublishedIndices(kIds, a_out);
 		}
 
+		template <const std::string_view& Id>
+		std::string_view LocalShadowsId()
+		{
+			const auto& lightFix = globals::features::lightLimitFix;
+			return lightFix.loaded && lightFix.LocalShadowsOnGraph() ? Id : std::string_view{};
+		}
+
 		void Install(Api::InstallContext& a_context)
 		{
 			// While loaded, its clusters light the effects and its rooms key the room index.
@@ -82,12 +89,11 @@ namespace DCLF::Integrations::LightLimitFix
 			// t35-t37, which the colour passes declare.
 			a_context.RegisterFrameGraphBuffers({ .name = "light limit fix", .firstRegister = kLightsRegister,
 				.resources = { ORGLightCulling::kLightsId, ORGLightCulling::kLightIndexListId, ORGLightCulling::kLightGridId }, .indices = &GraphBufferIndices });
-			// t102 and t103 have no views of their own. The colour commit reads the captured views and the faces null.
-			// On the ORG path EarlyPrepass binds the cache's exports, so the commit reads the published resources.
+			// The local shadow cache. EarlyPrepass updates it after the reflection's faces, which read null.
 			a_context.RegisterFrameTexture({ .name = "light limit fix local shadow data", .textureRegister = kLocalShadowDataRegister,
-				.graphResources = { ORGLocalShadows::kDataId } });
+				.graphResources = { ORGLocalShadows::kDataId }, .graphId = &LocalShadowsId<ORGLocalShadows::kDataId> });
 			a_context.RegisterFrameTexture({ .name = "light limit fix local shadow maps", .textureRegister = kLocalShadowMapsRegister,
-				.graphResources = { ORGLocalShadows::kCacheId } });
+				.graphResources = { ORGLocalShadows::kCacheId }, .graphId = &LocalShadowsId<ORGLocalShadows::kCacheId> });
 			// The effect sprites that give lights.
 			ParticleSprites::Install(a_context);
 			// StrictLightData, bound per draw, so frame blocks leave PS b3 out.

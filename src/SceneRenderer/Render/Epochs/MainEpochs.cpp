@@ -33,16 +33,12 @@ namespace SceneRenderer
 
 	void IndirectDraws::CaptureMainPass()
 	{
-		if (impl->pending)
-			impl->pending->Release();
-		impl->pending = CaptureBindings();
+		impl->pending = CaptureTargets();
 	}
 
 	void IndirectDraws::CaptureDepthPass(const std::function<void()>& a_hostedWork)
 	{
-		if (impl->pending)
-			impl->pending->Release();
-		impl->pending = CaptureBindings();
+		impl->pending = CaptureTargets();
 		// The depth commit runs the hosted epochs' work, the reflection faces and first-person depth, inside its execution.
 		impl->hostedWork = a_hostedWork ? &a_hostedWork : nullptr;
 		RunEpoch(true);
@@ -51,7 +47,7 @@ namespace SceneRenderer
 
 	void IndirectDraws::ExecuteColour()
 	{
-		// The colour epoch assembles from the main pass's own capture, because the depth pass lacked the pixel-stage bindings.
+		// The colour epoch assembles from the main pass's own capture, which holds the deferred targets.
 		// Both draw the same tables with the same camera, so the depths agree and the colour pass can test EQUAL.
 		RunEpoch(false);
 	}
@@ -203,7 +199,6 @@ namespace SceneRenderer
 		auto& pipelines = DrawPipelines::Get();
 		auto* lighting = EngineShaders::Lighting();
 		if (!lighting || !pipelines.Enabled() || !FrameIndirectStateValid()) {
-			capture.Release();
 			return;
 		}
 		bool ready = false;
@@ -216,7 +211,6 @@ namespace SceneRenderer
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the main pass's graph resources could not be created: {}", e.what()));
 		}
 		if (!ready) {
-			capture.Release();
 			Skipped(stats, "its resources, targets or pipelines were not ready");
 			return;
 		}
@@ -268,7 +262,6 @@ namespace SceneRenderer
 			impl->PostResourcesAhead();
 		// Before DCLF's first covered frame there is nothing to draw, so nothing is submitted.
 		if (Scene::FrameView::Get().NotDrawingYet()) {
-			capture.Release();
 			return;
 		}
 		// DecideCoverage already checked the revision and payload, so nothing is built or checked here. A payload built for
@@ -285,7 +278,6 @@ namespace SceneRenderer
 			else if (revision && resources == resourcesBefore && impl->unbuilt[jobIndex]++ == 0)
 				logger::warn("[DCLF] the {} epoch of frame {} has no payload for its resources in the installed publication: not submitted <- UNBUILT",
 					depthOnly ? "Z-prepass" : "colour", Scene::FrameView::Get().SceneStep());
-			capture.Release();
 			return;
 		}
 		MainInputs in = impl->PrepareMainInputs(depthOnly, *resources, blocks.vsMask, blocks.psMask);
@@ -294,7 +286,6 @@ namespace SceneRenderer
 
 		auto owners = ExecutionOwners::Make();
 		if (!owners) {
-			capture.Release();
 			Skipped(stats, "no execution owners");
 			return;
 		}
@@ -316,7 +307,6 @@ namespace SceneRenderer
 		}, owners.Handle());
 		impl->committedPayload[jobIndex] = committed;
 		impl->committedFrame[jobIndex] = Scene::FrameView::Get().SceneStep();
-		capture.Release();
 		++stats.epochs;
 		if (!committed) {
 			stats.cpuMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();

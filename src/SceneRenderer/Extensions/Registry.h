@@ -93,8 +93,8 @@ namespace SceneRenderer::Extensions
 	{
 		std::string name;
 		std::uint32_t textureRegister = ~0u;
-		decltype(Api::FrameTexture::view) view = nullptr;  // null means the captured view, graph only
-		bool capturedWhenNull = false;
+		decltype(Api::FrameTexture::view) view = nullptr;  // null means graphId names it, for the colour commits only
+		decltype(Api::FrameTexture::standingView) standingView = nullptr;
 		decltype(Api::FrameTexture::graphResources) graphResources{};  // static strings. Empty ones are unused.
 		decltype(Api::FrameTexture::facesGraphResources) facesGraphResources{};  // the same, read by the reflection faces in place of the above
 		decltype(Api::FrameTexture::graphId) graphId = nullptr;  // the id of graphResources the producer reads this commit
@@ -107,6 +107,15 @@ namespace SceneRenderer::Extensions
 					return true;
 			return false;
 		}
+	};
+	/** @brief A registered structured buffer whose contents the CPU gives. */
+	struct FrameDataEntry
+	{
+		std::string name;
+		std::uint32_t textureRegister = ~0u;
+		std::uint32_t stride = 0;
+		std::uint32_t elements = 0;
+		decltype(Api::FrameData::contents) contents = nullptr;
 	};
 	/** @brief A feature's registered report lines. */
 	struct ReportLinesEntry
@@ -186,6 +195,7 @@ namespace SceneRenderer::Extensions
 	// Frame constant rows in ascending row order. Frame textures in registration order.
 	std::span<const FrameConstantRowEntry> RegisteredFrameConstantRows();
 	std::span<const FrameTextureEntry> RegisteredFrameTextures();
+	std::span<const FrameDataEntry> RegisteredFrameData();
 	std::span<const ReportLinesEntry> RegisteredReportLines();
 	std::span<const Api::OwnedRootsObserver> RegisteredOwnedRootsObservers();
 	std::span<const EngineChannelEntry> RegisteredEngineChannels();

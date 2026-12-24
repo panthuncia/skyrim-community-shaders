@@ -247,8 +247,8 @@ namespace SceneRenderer
 	namespace
 	{
 		/**
-		 * @brief A view's frame textures, t16 and up, from this frame's sources only. Colour pass captures and Light Limit Fix's
-		 * clusters belong to the previous frame or the main camera by then, so they read null.
+		 * @brief A view's frame textures, t16 and up, from this frame's sources only. What stands from an earlier frame, or belongs to the
+		 * main camera (Light Limit Fix's clusters), reads null.
 		 * A published texture is read by its graph id, because an import of its export would not be ordered after the producer.
 		 */
 		void ResolveViewFrameTextures(ViewEpochState& a_state, std::vector<std::shared_ptr<const void>>& a_owners)

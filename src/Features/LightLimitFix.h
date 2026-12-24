@@ -611,6 +611,8 @@ public:
 	ID3D11ShaderResourceView* GetLocalShadowDataSRV() const;
 	/** @brief The cache's shadow maps (t103), from the same source as GetLocalShadowDataSRV. */
 	ID3D11ShaderResourceView* GetLocalShadowCacheSRV() const;
+	/** @brief Whether the render graph's cache is there for the scene's draws (t102, t103). */
+	bool LocalShadowsOnGraph() const { return localShadowOnGraph && localShadowHooksInstalled && GetLocalShadowDataSRV() && GetLocalShadowCacheSRV(); }
 	/** @brief Draws the experimental local shadow settings. */
 	void DrawLocalShadowSettings();
 	void DrawLightAttachSettings();

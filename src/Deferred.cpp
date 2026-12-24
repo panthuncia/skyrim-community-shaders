@@ -239,8 +239,6 @@ void Deferred::SetupResources()
 		delete directionalShadowLights;
 		directionalShadowLights = new Buffer(sbDesc, nullptr, "Deferred::DirectionalShadowLights");
 		directionalShadowLights->CreateSRV(srvDesc);
-		// DCLF copies t98 from its CPU mirror. Watched before the first write, so the first frame's record is in the mirror too.
-		DrawcallLimitFix::MirrorFrameBuffer(directionalShadowLights->resource.get());
 	}
 
 	// The composite on the render graph, in graph mode.
@@ -777,9 +775,11 @@ Deferred::DirectionalShadowLatch Deferred::LatchDirectionalShadow()
 
 namespace
 {
-	// The last sun shadow record. t98 is written from it every frame, so a frame with no sun shadow light keeps the last one.
+	// The last sun shadow record, which a frame with no sun shadow light keeps.
 	Deferred::DirectionalShadowLightData g_lastDirectionalShadow{};
 }
+
+const Deferred::DirectionalShadowLightData& Deferred::LastDirectionalShadowLightData() { return g_lastDirectionalShadow; }
 
 void Deferred::CopyShadowLightData()
 {
@@ -791,7 +791,6 @@ void Deferred::CopyShadowLightData()
 	} else
 		directionalShadowDataFrame = UINT32_MAX;
 
-	// Written every frame, so DCLF's mirror always holds it. A frame with no sun shadow light keeps the last record.
 	auto context = globals::d3d::context;
 	D3D11_MAPPED_SUBRESOURCE mapped{};
 	DX::ThrowIfFailed(context->Map(directionalShadowLights->resource.get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));

@@ -89,7 +89,7 @@ namespace SceneRenderer::Draws
 		{
 			bool frameBuffers = false;   // the latched frame buffer copies
 			bool graphBuffers = false;   // the frame graph buffers, such as Light Limit Fix's lights
-			bool frameTextures = false;  // the frame textures, the character light's noise (t125) and the precipitation occlusion (t70)
+			bool frameTextures = false;  // the frame textures and the character light's noise (t125)
 		};
 
 		// By FrameRecordKind. A depth commit fills none of these groups (Uploads.cpp, ResolveFrameTextures), so a Z-prepass draw
@@ -121,8 +121,6 @@ namespace SceneRenderer::Draws
 			Extensions::DeclareGraphTextures(a_builder, Extensions::ColourGraphTextureIds(), reads);
 			// The character light's noise, whichever HDR downsample level the engine names this frame.
 			Extensions::DeclareGraphTextures(a_builder, Extensions::CharacterLightGraphTextureIds(), reads);
-			// Wetness Effects' precipitation occlusion (t70), the engine's depth target once published.
-			Extensions::DeclareGraphTextures(a_builder, Extensions::PrecipitationOcclusionGraphTextureIds(), reads);
 		}
 		if (a_kind == FrameRecordKind::Depth)
 			Extensions::DeclareGraphTextures(a_builder, Extensions::DepthGraphTextureIds(), reads);

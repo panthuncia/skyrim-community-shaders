@@ -1,6 +1,10 @@
 #pragma once
 
+#include "RenderGraph/GraphResources.h"
 #include "Utils/ShaderDescriptor.h"
+
+#include <memory>
+#include <string_view>
 
 struct HairSpecular : Feature
 {
@@ -27,10 +31,10 @@ public:
 
 	virtual inline std::string GetFeatureModLink() override { return MakeNexusModURL(MOD_ID); }
 
-	/** @brief Binds the tangent shift texture as a pixel shader resource. */
+	/** @brief Binds the tangent shift texture as a pixel shader resource outside graph mode. */
 	virtual void Prepass() override;
 
-	/** @brief Loads the tangent shift DDS texture from disk and creates its SRV. */
+	/** @brief Loads the tangent shift DDS texture from disk, as a published graph texture in graph modes. */
 	virtual void SetupResources() override;
 
 	/** @brief Installs the hook that reads the normal-flow marker from loaded NIFs. */
@@ -91,7 +95,10 @@ public:
 		uint pad[3];
 	} settings;
 
-	eastl::unique_ptr<Texture2D> texTangentShift = nullptr;
+	eastl::unique_ptr<Texture2D> texTangentShift = nullptr;  // outside graph mode only
+	/** @brief Graph modes: the id SetupResources publishes the tangent shift texture under, which the scene renderer reads at t73. */
+	static constexpr std::string_view kTangentShiftId = "HairSpecular::TangentShift";
+	std::unique_ptr<GraphResources::Texture2D> graphTangentShift;
 
 	/** @brief Draws the ImGui settings UI for hair shading model, specular, and self-shadow options. */
 	virtual void DrawSettings() override;

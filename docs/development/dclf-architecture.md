@@ -1880,8 +1880,8 @@ shader is `<- LIGHTING SHADER`.
 
 -   **The pass-wide blocks** (`SupplyFixedBlocks`, `SceneRenderer/Render/Epochs/MainEpochs.cpp`): the PerFrame block from CS's frame camera, SharedData
     and the feature data from CS's state. No bound D3D11 constant buffer is read.
--   **`ConstantMirror`** (`SceneRenderer/EngineAccess/Capture/ConstantMirror`) keeps CPU copies of the structured buffers the main pass binds at t16 and
-    up and the graph does not supply (CS's dynamic ones), fed by the immediate context's Map/Unmap and UpdateSubresource.
+-   **Frame data** (`Api::FrameData`): a structured buffer at t16 and up whose contents a feature gives from the CPU, such as the sun
+    shadow's light record at t98. The main commits and each view with its own frame constants latch copies of their own.
 -   **The frame lighting** (`DCLFFrameLighting`, PS b13, frame slot `kFrameSlotLighting`): `DirLightDirection`, `DirLightColor`,
     `DirectionalAmbient`, `AmbientSpecularTintAndFresnelPower`, merged per component from the frame's evaluations, because
     techniques differ in what they write.
@@ -2013,8 +2013,18 @@ rule then decides each read:
 
 `Extensions::GraphTextureIndex` is that rule. The colour commit (`ResolveFrameTextures`), the reflection faces
 (`ResolveViewFrameTextures`) and grass's collision texture (`BindCollision`) all call it. The view is what the commit resolved:
-the registration's `view`, or the captured view when it has none or its null view leaves the captured one. Nothing reads the
-producer's state at resolve time: a commit resolves after the capture, and by then the producer may have bound something else.
+the registration's `view`, or its `standingView` when that is null. A registration with a `graphId` names the id itself, and no view
+is compared.
+
+No draw reads what is bound on the D3D11 context. A register from t16 up that a main-view program or a water or precipitation header
+reads needs a registration (a frame texture, frame graph buffers or frame data). Without one the game stops
+(`Extensions::UnprovidedFrameRegister`), and the message names the register and what the context holds there.
+
+-   **Game-owned textures** are registered by their engine target's id: the scene depth at t17 (`Features/MainView`: the engine's
+    Z-prepass copy, or Terrain Blending's blended depth while it blends) and the precipitation occlusion map at t70
+    (`Integrations/WetnessEffects`).
+-   **Files** (Water Effects' caustics, Hair Specular's tangent shift, IBL's static cubemaps) are graph textures loaded at setup
+    (`RenderGraph::PublishFileTexture`). A missing file is fatal in a graph mode.
 
 -   **Declared by registration.** The colour passes declare every registered id that is published
     (`Extensions::DeclareGraphTextures`, `PublishedResources::IsRegistered`). Every id is published before the first graph build, so
@@ -2025,11 +2035,11 @@ producer's state at resolve time: a commit resolves after the capture, and by th
     (`MainDeclare`), and the depth commit applies the rule to the texture Grass Collision handed over.
 -   **More than one id.** A register that can hold either of two textures lists both (Dynamic Cubemaps' t30: the reflections
     cubemap, or the environment one in frames without a water reflection). Each id is declared once, also when two registers read
-    one texture (Cloud Shadows' t25 and t26).
--   **No view.** A register DCLF reads only as the captured view (Screen Space Shadows' t45, Light Limit Fix's t102 and t103,
-    Terrain Blending's scene depth at t17, Cloud Shadows' self-shadowing input at t26) registers without a `view`. The colour
-    commit reads the captured view, which on the producer's ORG path is its export. The local contact shadows at t21 have no
-    export: their registration names its id (`graphId`), and the faces read null.
+    one texture.
+-   **No view.** A registration without a `view` names its id through `graphId`, and the faces read null (Screen Space Shadows' t45, the
+    local contact shadows at t21, Light Limit Fix's t102 and t103, the scene depth at t17).
+-   **Standing view.** What a feature left for the main view from an earlier frame, when `view` is null this frame (Skylighting's
+    t50 to t53 outside the full sky, Cloud Shadows' t25 in frames without a water reflection). The faces do not read it.
 -   **The log.** Each change of path is logged once per reader and register: `[DCLF] frame texture <name> (t<n>) reads the graph
     resource '<id>' (descriptor <i>)` or `... reads its D3D11 view`; the faces' lines start `[DCLF] the faces' frame texture`, and
     grass's `[DCLF] grass collision`. A colour commit that imports a published export logs `[DCLF] t<n> reads the D3D11 export of
@@ -2045,7 +2055,7 @@ Switching an integration when its feature is ported:
     after creating it and right after every `Resize`, and `Withdraw(id)` in its client's `onFailed` and whenever it leaves its ORG
     path.
 3.  The integration adds the id to its registration's `graphResources`. `view` stays as it is: on the ORG path it must answer the
-    export, since the rule compares views. A register with no view of its own registers without one.
+    export, since the rule compares views. A texture without a D3D11 export registers a `graphId` instead.
 4.  Check one run's log for the `reads the graph resource` line and compare `dclf:shot` images with the feature's switch on and off.
 
 A path change mid-scene does not make new main resources. Switching paths while a cell is loaded is less tested than a run that
@@ -3267,7 +3277,7 @@ with set phase `kSetReflection` and view bit `kViewReflection`.
 -   **Constants**: the main material and pipeline rows; the frame push is the view's own frame constants
     (`ViewResources::frameConstants`) with VS/PS b12 the face's block, written by the view's commit (`CommitView`) through Core's one
     frame-record writer (`SceneRenderer/Render/Resources/FrameRecords.h`, shared with the main and shadow commits), and the view's own copies
-    of the engine's frame buffers (`ViewResources::frameBuffers`, `LatchFrameBuffer`). The faces' frame textures
+    of the frame data (`ViewResources::frameBuffers`, `LatchFrameBuffer`). The faces' frame textures
     (`kFaceFrameTextures`) each take a source from this frame: the character light, a registered frame texture from each CS
     integration, null where CS may have bound another texture there. Light Limit Fix's t35-t37 read null on purpose (they are the
     main camera's clusters). The face draws' only constant difference from the main rows is `DirLightDirection` in about the fifth

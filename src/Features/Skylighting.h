@@ -209,8 +209,11 @@ public:
 	bool EnsureProbeVolumes();
 	/** @brief Frees the D3D11 probe volumes; nothing samples them inside an interior cell. */
 	void ReleaseProbeVolumes();
-	/** @brief Binds the probe volumes and zenith map to the pixel shader slots. */
+	/** @brief Binds the probe volumes and zenith map to the pixel shader slots, where they stand until the next bind. */
 	void BindProbeVolumes();
+	/** @brief Whether BindProbeVolumes ran, so the main view's draws read the volumes also in a frame that does not update them. */
+	bool ProbeVolumesBound() const { return probeVolumesBound; }
+	bool probeVolumesBound = false;
 
 	std::chrono::time_point<std::chrono::system_clock> lastUpdateTimer = std::chrono::system_clock::now();
 

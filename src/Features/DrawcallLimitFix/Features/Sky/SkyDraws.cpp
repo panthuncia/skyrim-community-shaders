@@ -421,9 +421,11 @@ namespace DCLF::Features::Sky::SkyDraws
 		 */
 		void ListInputs(Family::PublishedInputs& a_inputs, View a_view)
 		{
-			constexpr std::array<std::uint32_t, kHeaderRegisters.size() + 1> kRegisters{ kHeaderRegisters[0], kHeaderRegisters[1], kHeaderRegisters[2],
-				kHeaderRegisters[3], 17 };
-			a_inputs.Add(Family::RegisteredIdsAt(kRegisters));
+			a_inputs.Add(Family::RegisteredIdsAt(kHeaderRegisters));
+			// Only the main batch reads the scene depth by its id. The faces draw before this frame's Z-prepass copy is made.
+			constexpr std::array<std::uint32_t, 1> kSceneDepthRegister{ 17 };
+			if (a_view == View::Main)
+				a_inputs.Add(Family::RegisteredIdsAt(kSceneDepthRegister));
 			a_inputs.Add(Family::RegisteredIdsAt(Integrations::PhysicalSky::kOrgTextureRegisters));
 			// The faces read the reflection medium, which their stage follows; the main view reads the main medium.
 			a_inputs.Add(Integrations::PhysicalSky::OrgMediumIds(a_view == View::Face));

@@ -1,7 +1,7 @@
 #pragma once
 
-// Screen Space Shadows' shadow texture (t45) and local contact shadows (t21) as frame textures, for its graph path only.
-// The colour commits keep the captured view, and on the ORG path read the published texture instead.
+// Screen Space Shadows' shadow texture (t45) and local contact shadows (t21) as frame textures, read by their graph ids
+// while its passes run.
 
 #include "SceneRenderer/Api/Feature.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

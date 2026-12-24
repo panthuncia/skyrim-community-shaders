@@ -74,7 +74,7 @@ namespace SceneRenderer::Extensions
 		bool a_renderThread);
 	/** @brief Writes a_values into a frame record's texture registers. */
 	void WriteFrameBindings(const FrameBindingValues& a_values, std::span<std::uint32_t> a_textures);
-	/** @brief Whether a_register belongs to a binding. A build counts those as buffers, not captured frame textures. */
+	/** @brief Whether a_register belongs to a binding. A build counts those as buffers, not frame textures. */
 	bool FrameBindingRegister(std::uint32_t a_register);
 
 	/** @brief Most frame textures: one per frame register from t16 to t127, since no two share a register. */
@@ -146,6 +146,8 @@ namespace SceneRenderer::Extensions
 		std::span<const std::string_view> a_ids, std::uint32_t& a_index);
 
 	struct FrameTextureEntry;
+	/** @brief Render thread. The view the main view's draws read of a_texture now: its view, or its standingView when that is null. */
+	ID3D11ShaderResourceView* MainViewOf(const FrameTextureEntry& a_texture);
 	/**
 	 * @brief Render thread. GraphTextureIndex for a registered frame texture. With Api::FrameTexture::graphId, reads the id it names
 	 * if a graph build declared it and it is published, matching no view, so the producer needs no D3D11 export. An empty id reads
@@ -187,11 +189,18 @@ namespace SceneRenderer::Extensions
 	bool EngineTargetTextureIndex(GraphTextureReader a_reader, std::uint32_t a_register, std::string_view a_name, ID3D11ShaderResourceView* a_view,
 		std::span<const std::string_view> a_ids, std::uint32_t& a_index);
 
-	/** @brief The register where Wetness Effects binds the engine's precipitation occlusion map for every colour draw. */
-	inline constexpr std::uint32_t kPrecipitationOcclusionRegister = 70;
-
-	/** @brief The published id of the engine's precipitation occlusion map, a depth target. */
-	std::span<const std::string_view> PrecipitationOcclusionGraphTextureIds();
+	/**
+	 * @brief Any thread, after InstallFeatures. Whether a feature registered a frame texture, frame graph buffers or frame data at
+	 * a_register, or it is the character light's.
+	 */
+	bool FrameRegisterProvided(std::uint32_t a_register);
+	/**
+	 * @brief Render thread. Stops the game: a_reader reads a_register and nothing registers it. The message names what the D3D11
+	 * context holds there, which is the resource to register.
+	 */
+	[[noreturn]] void UnprovidedFrameRegister(std::string_view a_reader, std::uint32_t a_register);
+	/** @brief A view's shape and its resource's debug name, for a message. */
+	std::string DescribeView(ID3D11ShaderResourceView* a_view);
 
 	/** @brief Most frame graph buffers registrations, because a commit keeps their indices in a fixed array. Grow this first. */
 	inline constexpr std::size_t kFrameGraphBufferSlots = 2;

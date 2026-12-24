@@ -10,7 +10,9 @@
 #include "Effects11.h"
 #include "Effects11/SettingManager.h"
 #include "Globals.h"
+#include "EnginePorts/Engine.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
+#include "RenderGraph/FileTexture.h"
 
 #include "../I18n/I18n.h"
 #include <DDSTextureLoader.h>
@@ -353,15 +355,21 @@ void IBL::SetupResources()
 	if (!ORGIBL::Get().Setup())
 		CreateSHTextures();
 
+	const std::filesystem::path diffusePath = "Data\\Shaders\\IBL\\DiffuseIBL.dds";
+	const std::filesystem::path specularPath = "Data\\Shaders\\IBL\\SpecIBL.dds";
+	if (RenderGraph::Engine::GraphMode()) {
+		graphStaticDiffuse = RenderGraph::PublishFileTexture(diffusePath, kStaticDiffuseId);
+		graphStaticSpecular = RenderGraph::PublishFileTexture(specularPath, kStaticSpecularId);
+		return;
+	}
+
 	auto device = globals::d3d::device;
 
 	logger::debug("Loading static Diffuse IBL textures...");
 	{
 		DirectX::ScratchImage image;
 		try {
-			std::filesystem::path path = "Data\\Shaders\\IBL\\DiffuseIBL.dds";
-
-			DX::ThrowIfFailed(LoadFromDDSFile(path.c_str(), DirectX::DDS_FLAGS_NONE, nullptr, image));
+			DX::ThrowIfFailed(LoadFromDDSFile(diffusePath.c_str(), DirectX::DDS_FLAGS_NONE, nullptr, image));
 		} catch (const DX::com_exception& e) {
 			logger::error("{}", e.what());
 			return;
@@ -395,9 +403,7 @@ void IBL::SetupResources()
 	{
 		DirectX::ScratchImage image;
 		try {
-			std::filesystem::path path = "Data\\Shaders\\IBL\\SpecIBL.dds";
-
-			DX::ThrowIfFailed(LoadFromDDSFile(path.c_str(), DirectX::DDS_FLAGS_NONE, nullptr, image));
+			DX::ThrowIfFailed(LoadFromDDSFile(specularPath.c_str(), DirectX::DDS_FLAGS_NONE, nullptr, image));
 		} catch (const DX::com_exception& e) {
 			logger::error("{}", e.what());
 			return;

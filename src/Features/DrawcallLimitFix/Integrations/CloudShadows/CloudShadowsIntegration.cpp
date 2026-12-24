@@ -17,7 +17,6 @@ namespace DCLF::Integrations::CloudShadows
 	{
 		// The view ReflectionsPrepass binds at t25, a persistent copy of the last cloud layer.
 		// Only on a frame whose water reflection ran that prepass with the full sky and a climate, and while the capture window is current.
-		// Otherwise the captured view, which BindOcclusion leaves null while the window is not current.
 		// On the ORG path the view is the published cubemap's export, so commits read it ordered after its copy.
 		bool Bound()
 		{
@@ -35,14 +34,21 @@ namespace DCLF::Integrations::CloudShadows
 			return Bound() ? globals::features::cloudShadows.OcclusionSRV() : nullptr;
 		}
 
+		// What BindOcclusion binds every frame for the main view: the copy while the capture window is current.
+		void* StandingOcclusionView()
+		{
+			auto& cloudShadows = globals::features::cloudShadows;
+			return cloudShadows.loaded && cloudShadows.OcclusionCurrent() ? cloudShadows.OcclusionSRV() : nullptr;
+		}
+
+		// Only the engine's own cloud draws bind the self shadow. The scene renderer's draws read the null cubemap.
+		void* NoSelfShadow() { return nullptr; }
+
 		void Install(Api::InstallContext& a_context)
 		{
 			a_context.RegisterFrameTexture({ .name = "cloud shadows occlusion", .textureRegister = kCloudOcclusionRegister,
-				.view = &CloudOcclusionView, .capturedWhenNull = true, .graphResources = { ORGCloudShadows::kOcclusionId } });
-			// t26 has no view of its own. The colour commit reads the captured view and the faces null.
-			// After the reflections capture that view is the occlusion cubemap, which on the ORG path is the published export.
-			a_context.RegisterFrameTexture({ .name = "cloud shadows self shadow", .textureRegister = kSelfShadowRegister,
-				.graphResources = { ORGCloudShadows::kOcclusionId } });
+				.view = &CloudOcclusionView, .standingView = &StandingOcclusionView, .graphResources = { ORGCloudShadows::kOcclusionId } });
+			a_context.RegisterFrameTexture({ .name = "cloud shadows self shadow", .textureRegister = kSelfShadowRegister, .view = &NoSelfShadow });
 		}
 	}
 

@@ -24,7 +24,7 @@ namespace DCLF::Integrations::VolumetricShadows
 		void Install(Api::InstallContext& a_context)
 		{
 			a_context.RegisterFrameTexture({ .name = "volumetric shadows shadow map", .textureRegister = kSharedShadowMapRegister,
-				.view = &SharedShadowMapView, .capturedWhenNull = true, .graphResources = { ORGVolumetricShadows::kShadowCopyId } });
+				.view = &SharedShadowMapView, .graphResources = { ORGVolumetricShadows::kShadowCopyId } });
 		}
 	}
 

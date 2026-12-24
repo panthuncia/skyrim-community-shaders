@@ -1,5 +1,5 @@
-// Terrain Blending: the classify input, its held groups, its mask (t55),
-// the scene depth (t17) and its near depth twin. Callbacks read the feature live.
+// Terrain Blending: the classify input, its held groups, its mask (t55)
+// and its near depth twin. Callbacks read the feature live.
 
 #include "Features/DrawcallLimitFix/Integrations/TerrainBlending/TerrainBlending.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
@@ -28,8 +28,8 @@ namespace DCLF::Integrations::TerrainBlending
 			return globals::features::terrainBlending.BlendsDepth();
 		}
 
-		// The mask (t55) is bound by its replay after this epoch, so it is named here instead of captured.
-		// By the colour epoch it holds the Z-prepass's main depth. Null while it does not hold the terrain, so the captured view.
+		// The mask (t55) is bound by its replay after this epoch, so it is named here.
+		// By the colour epoch it holds the Z-prepass's main depth. Null while it does not hold the terrain, which no draw blends then.
 		// On the ORG path the mask is the graph mask's export, so commits read it ordered after the blend.
 		void* MaskView()
 		{
@@ -79,11 +79,7 @@ namespace DCLF::Integrations::TerrainBlending
 				.propertyFlags = static_cast<std::uint64_t>(Flag::kNoTransparencyMultiSample) });
 			// Its mask, t55, each colour commit.
 			a_context.RegisterFrameTexture({ .name = "terrain blending mask", .textureRegister = kMaskRegister, .view = &MaskView,
-				.capturedWhenNull = true, .graphResources = { ::ORGTerrainBlending::kMaskId } });
-			// t17 has no view of its own. The colour commit reads the captured view and the faces null.
-			// On the ORG path that view is the 16-bit blended depth's export from the depth pass until the deferred pass's final depth.
-			a_context.RegisterFrameTexture({ .name = "terrain blending scene depth", .textureRegister = kSceneDepthRegister,
-				.graphResources = { ::ORGTerrainBlending::kBlendedDepth16Id } });
+				.graphResources = { ::ORGTerrainBlending::kMaskId } });
 			// Its near blocks are drawn twice in the depth segment: into its terrain depth and, offset, into the main depth.
 			a_context.RegisterNearTwin({ .name = "Terrain Blending's terrain depth", .debugName = "DCLF terrain blending depth",
 				.resource = "cs.dclf.terrain-blending-depth", .target = &TerrainDepthTarget, .nearTest = &NearTest, .graph = &TerrainDepthGraph });

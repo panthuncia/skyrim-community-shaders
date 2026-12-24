@@ -143,6 +143,9 @@ public:
 	 */
 	bool GetDirectionalShadowLightData(DirectionalShadowLightData& a_out);
 
+	/** @brief Render thread. The record CopyShadowLightData kept last: a frame with no sun shadow light leaves the one before. Zero before the first. */
+	static const DirectionalShadowLightData& LastDirectionalShadowLightData();
+
 	/** @brief The directional shadow as a graph pass latches it (LatchDirectionalShadow). */
 	struct DirectionalShadowLatch
 	{

@@ -477,6 +477,7 @@ void Skylighting::Prepass()
 
 void Skylighting::BindProbeVolumes()
 {
+	probeVolumesBound = true;
 	auto context = globals::d3d::context;
 	ID3D11ShaderResourceView* srv = ProbeArraySRV();
 	context->PSSetShaderResources(50, 1, &srv);

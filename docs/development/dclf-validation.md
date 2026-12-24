@@ -645,7 +645,7 @@ check.
 | Engine destructors run Havok teardown and crash off the main thread. | No last release of an engine reference on a DCLF thread (`HandBack`, `EngineReleases`; observer `CS_DCLF_RELEASE_GUARD`). |
 | A `BSTSmartPointer` release of an engine material deletes it without removing it from the material database. | Release through the engine's manager (`MaterialReference`, `kMaterialRelease`). |
 | `FUN_14147a430` takes the LOD output as a float in XMM1. | Pass a float. |
-| `BSLightingShader::SetupTechnique` writes `VPOSOffset` after unmapping PerTechnique (it works on DXVK). | DCLF reproduces the value; `ConstantMirror` re-reads mapped buffers from their last mapping. |
+| `BSLightingShader::SetupTechnique` writes `VPOSOffset` after unmapping PerTechnique (it works on DXVK). | DCLF reproduces the value. |
 | `BSLightingShader::SetupMaterial` takes IBLParams from the shader object, not the material; IBLParams (PS 29) and FogColor drift with time of day, and no Lighting stage reads them. | Kept at first evaluation (`KeepUnreadFloats`, `KeepTechniqueFog`); not material state. |
 | MaterialData.x (the envmap LOD fade) is `SetupGeometry`'s for techniques 1, 0xB and 0x10. | `SampleShading` writes it for all three. |
 | SSE Engine Fixes writes PS 6 in `SetupGeometry` and NOPs `SetupMaterial`'s write. | Detected by instruction and ported in `GeometryPort`. |

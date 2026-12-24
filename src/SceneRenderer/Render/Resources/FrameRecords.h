@@ -58,10 +58,8 @@ namespace SceneRenderer::Draws
 	/** @brief Calls a_add for each write LatchFrameRows makes, in its order. */
 	void FrameRowWrites(void (*a_add)(void* a_context, std::size_t a_bytes, std::uint64_t a_offset), void* a_context);
 
-	/** @brief Latches a frame buffer's copy from its CPU mirror. Returns false when the mirror holds too little, and the copy then reads zero. */
-	bool LatchFrameBuffer(LatchedUploads& a_latched, const FrameBuffer& a_frameBuffer, std::span<const std::byte> a_contents);
-	/** @brief The buffer bound now at pixel register a_register, or null. Render thread. */
-	winrt::com_ptr<ID3D11Buffer> BoundPixelBuffer(std::uint32_t a_register);
+	/** @brief Latches a frame buffer's copy from its registration's contents. Fatal when they are not of the registered size. Render thread. */
+	void LatchFrameBuffer(LatchedUploads& a_latched, const FrameBuffer& a_frameBuffer);
 
 	/** @brief Community Shaders' SharedData (PS b5) and FeatureData (PS b6) as last uploaded, or empty. */
 	std::span<const std::byte> SharedDataBlock();

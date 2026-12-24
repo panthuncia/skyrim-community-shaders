@@ -455,19 +455,33 @@ namespace SceneRenderer::Family
 	HeaderResult ResolveHeader(std::uint32_t a_register, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,
 		Util::Outcome* a_failure, ID3D11ShaderResourceView** a_view)
 	{
-		CS_ENGINE_READ_MARK(BoundState, BoundState);
 		a_out = {};
-		// Only CS's registers. The engine's t0-t15 come from the shadow state.
-		if (a_register < 16)
-			return HeaderResult::Texture;
-		ID3D11ShaderResourceView* view = nullptr;
-		globals::d3d::context->PSGetShaderResources(a_register, 1, &view);
 		if (a_view)
-			*a_view = view;
-		// The binding keeps the view alive for the batch, and the import keeps what the run reads.
-		if (view)
-			view->Release();
-		return ResolveHeaderView(view, a_kind, a_tag, a_out, a_owners, a_failure);
+			*a_view = nullptr;
+		if (const auto at = Extensions::FrameTextureIndices()[a_register]; at != Extensions::kNoFrameTexture) {
+			const auto& texture = Extensions::RegisteredFrameTextures()[at];
+			if (texture.graphId) {
+				a_out.publishedId = texture.graphId();
+				return a_out.publishedId.empty() ? ResolveHeaderView(nullptr, a_kind, a_tag, a_out, a_owners, a_failure) : HeaderResult::Ok;
+			}
+			auto* view = Extensions::MainViewOf(texture);
+			if (a_view)
+				*a_view = view;
+			return ResolveHeaderView(view, a_kind, a_tag, a_out, a_owners, a_failure);
+		}
+		const auto registered = Extensions::RegisteredFrameGraphBuffers();
+		for (std::size_t b = 0; b < registered.size(); ++b) {
+			const auto& buffers = registered[b];
+			if (a_register < buffers.firstRegister || a_register - buffers.firstRegister >= buffers.count)
+				continue;
+			// Null while the producer is off the graph, as in the colour commits.
+			std::array<std::uint32_t, Extensions::kFrameGraphBufferRegisters> indices;
+			if (!Extensions::FrameGraphBufferIndices(b, indices))
+				return ResolveHeaderView(nullptr, a_kind, a_tag, a_out, a_owners, a_failure);
+			a_out.publishedId = buffers.resources[a_register - buffers.firstRegister];
+			return HeaderResult::Ok;
+		}
+		Extensions::UnprovidedFrameRegister("a header", a_register);
 	}
 
 	HeaderResult ResolveHeaderView(ID3D11ShaderResourceView* a_view, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,

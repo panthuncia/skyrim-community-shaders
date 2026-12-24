@@ -2,7 +2,7 @@
 
 // Per-frame resources that every DCLF draw reads at a fixed register, named by the frame record because they change each frame.
 // Frame bindings are a feature's versioned buffers. Frame textures are render targets or CS features' per-frame textures.
-// Frame graph buffers are other CS features' render graph buffers. Per-draw buffers are other features' constant buffers bound per draw.
+// Frame graph buffers are other CS features' render graph buffers. Frame data is a structured buffer filled from the CPU. Per-draw buffers are other features' constant buffers bound per draw.
 // Registers are compile-time constants. Features/Manifest.cpp and the install both check them for clashes.
 
 #include <array>
@@ -29,15 +29,19 @@ namespace SceneRenderer::Api
 	};
 
 	/** @brief Most published graph ids one frame texture may list. */
-	inline constexpr std::size_t kFrameTextureGraphIds = 2;
+	inline constexpr std::size_t kFrameTextureGraphIds = 3;
 
 	/**
 	 * @brief A view every DCLF colour draw reads at a texture register, such as a render target or a CS feature's per-frame texture.
 	 *
+	 * A draw reads only what is registered here. What CS or the game binds on the D3D11 context reaches no draw, and a register that a
+	 * program reads and nobody registers is fatal. A resource the game owns is registered like any other, by its engine target's id
+	 * ("Engine::...").
+	 *
 	 * - view: render thread, per colour commit and per epoch of a view with its own frame constants. Null means the null texture.
-	 *   With no view callback at all, the registration only lets the graph path take the register.
-	 * - capturedWhenNull: a null view keeps whatever the colour commit captured at that register.
-	 *   Used when the texture is only DCLF's to name while the feature binds it itself.
+	 *   Without this callback only graphId names the texture, and the reflection faces read null.
+	 * - standingView: render thread, per colour commit and per water or precipitation batch, when view is null. What the feature left
+	 *   for the main view from an earlier frame, which the faces do not read.
 	 * - graphResources: ids a producer ported to ORG publishes the texture under. See dclf-architecture.md, "Frame graph textures".
 	 *   A commit reads the graph resource when the resolved view is that id's export, and imports the view otherwise.
 	 * - facesGraphResources: per-epoch views. Ids the reflection faces' epochs read at this register in place of the main view's
@@ -56,7 +60,7 @@ namespace SceneRenderer::Api
 		std::string_view name;
 		std::uint32_t textureRegister = ~0u;
 		void* (*view)() = nullptr;
-		bool capturedWhenNull = false;
+		void* (*standingView)() = nullptr;
 		std::array<std::string_view, kFrameTextureGraphIds> graphResources{};
 		std::array<std::string_view, kFrameTextureGraphIds> facesGraphResources{};
 		std::string_view (*graphId)() = nullptr;
@@ -68,7 +72,7 @@ namespace SceneRenderer::Api
 	 *
 	 * - resources: one id per register. Only the leading non-empty ones count.
 	 * - indices: render thread. Writes each resource's bindless index and returns whether they are all on the graph.
-	 *   On false the registers keep what the commit captured.
+	 *   On false the registers read null.
 	 */
 	struct FrameGraphBuffers
 	{
@@ -76,6 +80,23 @@ namespace SceneRenderer::Api
 		std::uint32_t firstRegister = ~0u;
 		std::array<std::string_view, 4> resources{};
 		bool (*indices)(std::span<std::uint32_t> a_out) = nullptr;
+	};
+
+	/**
+	 * @brief A small structured buffer whose contents the CPU gives every frame, read by every DCLF colour draw at a texture register.
+	 * Core keeps a graph buffer for each view that has its own frame constants and latches the contents into it.
+	 *
+	 * - stride, elements: its shape, fixed for the process.
+	 * - contents: render thread, per colour commit and per epoch of such a view. Exactly stride * elements bytes of the
+	 *   feature's own storage, which Core copies at once.
+	 */
+	struct FrameData
+	{
+		std::string_view name;
+		std::uint32_t textureRegister = ~0u;
+		std::uint32_t stride = 0;
+		std::uint32_t elements = 0;
+		std::span<const std::byte> (*contents)() = nullptr;
 	};
 
 	/** @brief A shader stage a per-draw buffer is bound to. */

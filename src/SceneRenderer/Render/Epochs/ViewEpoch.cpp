@@ -455,21 +455,11 @@ namespace SceneRenderer
 			const auto& adopted = Adopted();
 			CommitUploads uploads(commitStagedPool, adopted);
 			LatchedUploads frame(a_shape.latched[ViewFrame::kFrameList], uploads, latchRun);
-			// Copies of the main frame buffers, such as Deferred's sun cascades at t98, filled from each register's CPU mirror now.
-			// A copy that cannot be filled reads zero and its register gets a null buffer.
+			// The view's own copies of the frame data, such as Deferred's sun cascades at t98.
 			if (const auto frameBuffers = own->frameBuffers.Load()) {
-				auto& mirror = ConstantMirror::Get();
 				for (const auto& frameBuffer : *frameBuffers) {
-					std::span<const std::byte> contents;
-					const auto buffer = BoundPixelBuffer(frameBuffer.textureRegister);
-					if (buffer) {
-						mirror.Watch(buffer.get());
-						contents = mirror.Contents(buffer.get());
-					}
-					if (LatchFrameBuffer(frame, frameBuffer, contents))
-						state.frameTextures[frameBuffer.textureRegister] = frameBuffer.copy->GetSRVInfo(0).slot.index;
-					else
-						state.frameTextures[frameBuffer.textureRegister] = DCLF::GpuTextures::Get().NullBufferIndex(false);
+					LatchFrameBuffer(frame, frameBuffer);
+					state.frameTextures[frameBuffer.textureRegister] = frameBuffer.copy->GetSRVInfo(0).slot.index;
 				}
 			}
 			const auto shared = SharedDataBlock(), feature = FeatureDataBlock();

@@ -8,10 +8,9 @@
 
 namespace SceneRenderer::Draws
 {
-	// The main pass's targets and pixel views where its opaque batches start, or the depth pass's.
+	// The main pass's targets and camera where its opaque batches start, or the depth pass's.
 	struct Capture
 	{
-		std::array<ID3D11ShaderResourceView*, kTextureRegisters> psViews{};
 		winrt::com_ptr<ID3D11Texture2D> depth;
 		std::array<winrt::com_ptr<ID3D11Texture2D>, kColorTargets> targets;
 		std::uint32_t targetCount = 0;
@@ -19,26 +18,12 @@ namespace SceneRenderer::Draws
 		float minDepth = 0.0f, maxDepth = 1.0f;
 		// World transforms are stored relative to this camera. The engine has moved the camera on by the time the epoch packs the constants.
 		RE::NiPoint3 eye, previousEye;
-
-		void Release()
-		{
-			for (auto* view : psViews)
-				if (view)
-					view->Release();
-		}
 	};
 
-	Capture CaptureBindings();
+	Capture CaptureTargets();
 
-	// The CPU-written structured buffers the main pass binds at t16 and up, minus the frame graph buffers, which come from the graph.
-	std::vector<FrameBuffer> FrameBuffersOf(const Capture& a_capture, std::uint32_t a_graphBuffers);
-
-	inline ID3D11Buffer* BufferOf(ID3D11ShaderResourceView* a_view)
-	{
-		winrt::com_ptr<ID3D11Resource> resource;
-		a_view->GetResource(resource.put());
-		return static_cast<ID3D11Buffer*>(resource.get());  // the view keeps it alive
-	}
+	// The registered frame data's shapes and sources. The caller makes their copies.
+	std::vector<FrameBuffer> FrameBuffersOf();
 
 	// A growing byte arena of 256-byte aligned constant blocks.
 	class ConstantArena

@@ -151,6 +151,7 @@ namespace SceneRenderer::Extensions
 			std::vector<ClassifyInputEntry> classifyInputs;
 			std::vector<std::string> classifyInputNeeds;
 			std::vector<FrameGraphBuffersEntry> frameGraphBuffers;
+			std::vector<FrameDataEntry> frameData;
 			// An empty name means none.
 			Api::LightVolumesContribution lightVolumes{};
 			Api::SunVolumeContribution sunVolume{};
@@ -340,6 +341,28 @@ namespace SceneRenderer::Extensions
 			return nullptr;
 		}
 
+		/** @brief Fatal when Core, a frame binding, texture, graph buffer, frame data or material contributor has a_register, which a_what of a_who asks for. */
+		void RequireFreeRegister(const Lists& a_lists, std::string_view a_who, std::string_view a_what, std::uint32_t a_register)
+		{
+			std::string_view holder;
+			if (CoreFrameRegister(a_register))
+				holder = "Core";
+			for (const auto& binding : a_lists.frameBindings)
+				if (binding.textureRegister == a_register)
+					holder = binding.name;
+			if (const auto texture = a_lists.frameTextureIndices[a_register]; texture != kNoFrameTexture)
+				holder = a_lists.frameTextures[texture].name;
+			if (const auto* buffers = GraphBuffersAt(a_lists, a_register))
+				holder = buffers->name;
+			for (const auto& data : a_lists.frameData)
+				if (data.textureRegister == a_register)
+					holder = data.name;
+			if (const auto* contributor = MaterialRegisterAt(a_lists, a_register))
+				holder = contributor->name;
+			if (!holder.empty())
+				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s {} takes t{}, which {} has", a_who, a_what, a_register, holder));
+		}
+
 		/** @brief Adds a_buffers. */
 		void AddFrameGraphBuffers(Lists& a_lists, std::string_view a_who, const Api::FrameGraphBuffers& a_buffers)
 		{
@@ -353,20 +376,8 @@ namespace SceneRenderer::Extensions
 			if (a_buffers.name.empty() || !a_buffers.indices || !count || gap || first < kPixelTextureSlots || first >= kTextureRegisters ||
 				count > kTextureRegisters - first)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered incomplete frame graph buffers", a_who));
-			for (std::uint32_t r = first; r < first + count; ++r) {
-				if (CoreFrameRegister(r))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame graph buffers {} take t{}, which Core keeps", a_who, a_buffers.name, r));
-				for (const auto& binding : a_lists.frameBindings)
-					if (binding.textureRegister == r)
-						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame graph buffers {} take t{}, which {} has", a_who, a_buffers.name, r, binding.name));
-				if (const auto texture = a_lists.frameTextureIndices[r]; texture != kNoFrameTexture)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame graph buffers {} take t{}, which {} has", a_who, a_buffers.name, r,
-						a_lists.frameTextures[texture].name));
-				if (const auto* other = GraphBuffersAt(a_lists, r))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame graph buffers {} take t{}, which {} has", a_who, a_buffers.name, r, other->name));
-				if (const auto* contributor = MaterialRegisterAt(a_lists, r))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame graph buffers {} take t{}, which {} has", a_who, a_buffers.name, r, contributor->name));
-			}
+			for (std::uint32_t r = first; r < first + count; ++r)
+				RequireFreeRegister(a_lists, a_who, fmt::format("frame graph buffers {}", a_buffers.name), r);
 			// A commit keeps each registration's indices in a fixed array.
 			if (a_lists.frameGraphBuffers.size() >= kFrameGraphBufferSlots)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame graph buffers {} are one past kFrameGraphBufferSlots: grow it first", a_who, a_buffers.name));
@@ -384,25 +395,26 @@ namespace SceneRenderer::Extensions
 		{
 			const auto r = a_texture.textureRegister;
 			const bool graphIds = std::ranges::any_of(a_texture.graphResources, [](std::string_view a_id) { return !a_id.empty(); });
-			if (a_texture.name.empty() || (!a_texture.view && !graphIds) || (a_texture.graphId && !graphIds) || r < kPixelTextureSlots || r >= kTextureRegisters)
+			if (a_texture.name.empty() || (!a_texture.view && !a_texture.graphId) || (a_texture.graphId && !graphIds) || (a_texture.standingView && !a_texture.view) ||
+				r < kPixelTextureSlots || r >= kTextureRegisters)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete frame texture", a_who));
-			if (CoreFrameRegister(r))
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame texture {} takes t{}, which Core keeps", a_who, a_texture.name, r));
-			for (const auto& binding : a_lists.frameBindings)
-				if (binding.textureRegister == r)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame texture {} takes t{}, which {} has", a_who, a_texture.name, r, binding.name));
-			if (const auto other = a_lists.frameTextureIndices[r]; other != kNoFrameTexture)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame texture {} takes t{}, which {} has", a_who, a_texture.name, r, a_lists.frameTextures[other].name));
-			if (const auto* buffers = GraphBuffersAt(a_lists, r))
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame texture {} takes t{}, which {} has", a_who, a_texture.name, r, buffers->name));
-			if (const auto* contributor = MaterialRegisterAt(a_lists, r))
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame texture {} takes t{}, which {} has", a_who, a_texture.name, r, contributor->name));
+			RequireFreeRegister(a_lists, a_who, fmt::format("frame texture {}", a_texture.name), r);
 			// A colour commit samples every view into a fixed array.
 			if (a_lists.frameTextures.size() >= kFrameTextureSlots)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame texture {} is one past kFrameTextureSlots: grow it first", a_who, a_texture.name));
 			a_lists.frameTextureIndices[r] = static_cast<std::uint8_t>(a_lists.frameTextures.size());
-			a_lists.frameTextures.push_back({ std::string(a_texture.name), r, a_texture.view, a_texture.capturedWhenNull, a_texture.graphResources,
+			a_lists.frameTextures.push_back({ std::string(a_texture.name), r, a_texture.view, a_texture.standingView, a_texture.graphResources,
 				a_texture.facesGraphResources, a_texture.graphId, a_texture.depth });
+		}
+
+		/** @brief Adds a_data. */
+		void AddFrameData(Lists& a_lists, std::string_view a_who, const Api::FrameData& a_data)
+		{
+			const auto r = a_data.textureRegister;
+			if (a_data.name.empty() || !a_data.contents || !a_data.stride || !a_data.elements || r < kPixelTextureSlots || r >= kTextureRegisters)
+				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered incomplete frame data", a_who));
+			RequireFreeRegister(a_lists, a_who, fmt::format("frame data {}", a_data.name), r);
+			a_lists.frameData.push_back({ std::string(a_data.name), r, a_data.stride, a_data.elements, a_data.contents });
 		}
 
 		/** @brief Whether a_contributor has everything its stage needs and ascending registers within t16-t127. */
@@ -427,18 +439,8 @@ namespace SceneRenderer::Extensions
 			if (!MaterialContributorComplete(a_contributor))
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete material contributor", a_who));
 			const auto registers = a_contributor.textureRegisters;
-			for (const std::uint32_t r : registers) {
-				if (CoreFrameRegister(r))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s material contributor {} takes t{}, which Core keeps", a_who, a_contributor.name, r));
-				for (const auto& binding : a_lists.frameBindings)
-					if (binding.textureRegister == r)
-						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s material contributor {} takes t{}, which {} has", a_who, a_contributor.name, r, binding.name));
-				if (const auto texture = a_lists.frameTextureIndices[r]; texture != kNoFrameTexture)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s material contributor {} takes t{}, which {} has", a_who, a_contributor.name, r,
-						a_lists.frameTextures[texture].name));
-				if (const auto* buffers = GraphBuffersAt(a_lists, r))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s material contributor {} takes t{}, which {} has", a_who, a_contributor.name, r, buffers->name));
-			}
+			for (const std::uint32_t r : registers)
+				RequireFreeRegister(a_lists, a_who, fmt::format("material contributor {}", a_contributor.name), r);
 			if (!registers.empty())
 				for (const auto& other : a_lists.materialContributors)
 					if (!other.registers.empty() && registers.front() <= other.registers.back() && other.registers.front() <= registers.back())
@@ -643,21 +645,7 @@ namespace SceneRenderer::Extensions
 			{
 				if (a_binding.name.empty() || !a_binding.select || a_binding.textureRegister >= kTextureRegisters)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete frame binding", feature));
-				if (CoreFrameRegister(a_binding.textureRegister))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame binding {} takes t{}, which Core keeps", feature, a_binding.name, a_binding.textureRegister));
-				for (const auto& binding : lists.frameBindings)
-					if (binding.textureRegister == a_binding.textureRegister)
-						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame binding {} takes t{}, which {} has", feature, a_binding.name, a_binding.textureRegister,
-							binding.name));
-				if (const auto texture = lists.frameTextureIndices[a_binding.textureRegister]; texture != kNoFrameTexture)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame binding {} takes t{}, which {} has", feature, a_binding.name, a_binding.textureRegister,
-						lists.frameTextures[texture].name));
-				if (const auto* buffers = GraphBuffersAt(lists, a_binding.textureRegister))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame binding {} takes t{}, which {} has", feature, a_binding.name, a_binding.textureRegister,
-						buffers->name));
-				if (const auto* contributor = MaterialRegisterAt(lists, a_binding.textureRegister))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame binding {} takes t{}, which {} has", feature, a_binding.name, a_binding.textureRegister,
-						contributor->name));
+				RequireFreeRegister(lists, feature, fmt::format("frame binding {}", a_binding.name), a_binding.textureRegister);
 				if (lists.frameBindings.size() >= kFrameBindingSlots)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame binding {} is one past kFrameBindingSlots: grow it first", feature, a_binding.name));
 				lists.frameBindings.push_back({ std::string(a_binding.name), a_binding.textureRegister, a_binding.select });
@@ -698,6 +686,8 @@ namespace SceneRenderer::Extensions
 			}
 
 			void RegisterFrameGraphBuffers(const Api::FrameGraphBuffers& a_buffers) override { AddFrameGraphBuffers(lists, feature, a_buffers); }
+
+			void RegisterFrameData(const Api::FrameData& a_data) override { AddFrameData(lists, feature, a_data); }
 
 			void RegisterLightVolumes(const Api::LightVolumesContribution& a_volumes) override
 			{
@@ -1367,6 +1357,7 @@ namespace SceneRenderer::Extensions
 	std::span<const FrameConstantRowEntry> RegisteredFrameConstantRows() { return Registered().frameConstantRows; }
 	std::span<const FrameTextureEntry> RegisteredFrameTextures() { return Registered().frameTextures; }
 	std::span<const FrameGraphBuffersEntry> RegisteredFrameGraphBuffers() { return Registered().frameGraphBuffers; }
+	std::span<const FrameDataEntry> RegisteredFrameData() { return Registered().frameData; }
 	std::span<const std::uint8_t> FrameTextureIndices() { return Registered().frameTextureIndices; }
 	std::span<const ReportLinesEntry> RegisteredReportLines() { return Registered().reportLines; }
 	std::span<const Api::OwnedRootsObserver> RegisteredOwnedRootsObservers() { return Registered().ownedRootsObservers; }

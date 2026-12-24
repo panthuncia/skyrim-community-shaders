@@ -44,10 +44,10 @@ namespace DCLF::Integrations::DynamicCubemaps
 		{
 			// t30 holds the reflections cubemap while water reflections were active, else the environment one.
 			a_context.RegisterFrameTexture({ .name = "dynamic cubemaps reflections", .textureRegister = kReflectionsRegister,
-				.view = &ReflectionsView, .capturedWhenNull = true,
+				.view = &ReflectionsView,
 				.graphResources = { ORGDynamicCubemaps::kEnvReflectionsBC6HId, ORGDynamicCubemaps::kEnvBC6HId }, .graphId = &ReflectionsId });
 			a_context.RegisterFrameTexture({ .name = "dynamic cubemaps environment", .textureRegister = kEnvironmentRegister,
-				.view = &EnvironmentView, .capturedWhenNull = true, .graphResources = { ORGDynamicCubemaps::kEnvBC6HId }, .graphId = &EnvironmentId });
+				.view = &EnvironmentView, .graphResources = { ORGDynamicCubemaps::kEnvBC6HId }, .graphId = &EnvironmentId });
 		}
 	}
 
