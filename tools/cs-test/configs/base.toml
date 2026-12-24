@@ -15,7 +15,8 @@ autoload_mod = "Start On Save"   # the MO2 mod that loads a save at the main men
 # Save95, the guard fight there that the pinned scenes' positions come from). Pinned, so a save the user makes while playing the
 # lab character does not move every config's scene. A config that needs the fight names Save95 in game.save.
 autoload_save = "CSLabCalm"
-mods_off = ["Skyrim Engine Telemetry"]
+# Vel'dun UI replaces the menus, and the reference shots show the game's own.
+mods_off = ["Skyrim Engine Telemetry", "Vel'dun UI"]
 god_mode = true                  # console "tgm" at world-ready before the config's own steps: many configs start fights (bandits, Save95), and a hurt player's low-health effect spoils shots
 
 [expect]

@@ -39,7 +39,7 @@ world-ready  console player.setangle z 90
 [game]
 # Improved Camera SE shows the third-person body in first person (its SetFirstPerson detour patches the hide),
 # and parts of that body flicker in native (known-mod-issues.md): off in every mode, so all draw the same player.
-mods_off = ["Skyrim Engine Telemetry", "ImprovedCameraSE"]
+mods_off = ["Skyrim Engine Telemetry", "Vel'dun UI", "ImprovedCameraSE"]
 
 [run]
 timeout_s = 420
