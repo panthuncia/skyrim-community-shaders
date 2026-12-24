@@ -37,6 +37,7 @@
 #include <stdexcept>
 #include <string_view>
 #include "SceneRenderer/Observe/Observation.h"
+#include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Observe/Policy.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesImpl.h"
 
@@ -134,6 +135,7 @@ namespace SceneRenderer
 			t.counters.failed.fetch_add(1, std::memory_order_relaxed);
 			lane.dirty = true;
 			logger::warn("[DCLF] {}'s pipelines cannot be built: write mode {}'s state cannot be read; {}", family.label, program.writeMode, family.nativeNote);
+			NoteDropped("pipelines", "a draw family's pipelines cannot be built", family.label);
 			return;
 		}
 		ProgramFailure programFailed;
@@ -196,6 +198,7 @@ namespace SceneRenderer
 					t.failed = true;
 					t.counters.failed.fetch_add(1, std::memory_order_relaxed);
 					logger::warn("[DCLF] {}'s pipelines failed: {}; {}", family.label, a_done.artifact.error, family.nativeNote);
+					NoteDropped("pipelines", "a draw family's pipelines cannot be built", family.label);
 					return;
 				}
 				t.built = a_done.artifact.payload;
@@ -215,6 +218,7 @@ namespace SceneRenderer
 				r.failed = true;
 				r.counters.failed.fetch_add(1, std::memory_order_relaxed);
 				logger::warn("[DCLF] the refraction pipeline failed: {}; refraction draws nothing", a_done.artifact.error);
+				NoteDropped("pipelines", "the refraction pipeline cannot be built", "refraction");
 				return;
 			}
 			r.built = a_done.artifact.payload;
@@ -239,6 +243,7 @@ namespace SceneRenderer
 				if (f.loggedFailures++ < kMaxLoggedFailures)
 					logger::warn("[DCLF] forward pipeline VS {:08X} PS {:08X} flags {:X} failed: {}", a_done.key.vertexDescriptor, a_done.key.pixelDescriptor, a_done.key.flags,
 						a_done.artifact.error);
+				NoteDropped("pipelines", "a forward pipeline cannot be built", fmt::format("VS {:08X} PS {:08X} flags {:X}", a_done.key.vertexDescriptor, a_done.key.pixelDescriptor, a_done.key.flags));
 				return;
 			}
 			entry.built = a_done.artifact.payload;

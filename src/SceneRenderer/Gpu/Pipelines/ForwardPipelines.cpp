@@ -37,6 +37,7 @@
 #include <stdexcept>
 #include <string_view>
 #include "SceneRenderer/Observe/Observation.h"
+#include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Observe/Policy.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesImpl.h"
 
@@ -124,6 +125,7 @@ namespace SceneRenderer
 			r.counters.failed.fetch_add(1, std::memory_order_relaxed);
 			lane.dirty = true;
 			logger::warn("[DCLF] the refraction program (Utility {:08X}, pulled) failed; refraction draws nothing", kRefractionTechnique);
+			NoteDropped("pipelines", "the refraction pipeline cannot be built", "refraction");
 			return;
 		}
 		if (!program)

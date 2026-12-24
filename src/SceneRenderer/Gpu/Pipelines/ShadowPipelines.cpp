@@ -37,6 +37,7 @@
 #include <stdexcept>
 #include <string_view>
 #include "SceneRenderer/Observe/Observation.h"
+#include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Observe/Policy.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesImpl.h"
 #include "RenderGraph/Fatal.h"
@@ -246,6 +247,7 @@ namespace SceneRenderer
 				s.counters.failed.fetch_add(1, std::memory_order_relaxed);
 				if (s.loggedFailures++ < kMaxLoggedFailures)
 					logger::warn("[DCLF] shadow pipeline technique {:08X} layout {:016X} failed: {}", key.technique, key.vertexLayout, artifact.error);
+				NoteDropped("pipelines", "a shadow pipeline failed to build", fmt::format("technique {:08X} layout {:016X}", key.technique, key.vertexLayout));
 				return;
 			}
 			ListBuilt(precompile.listWhenBuiltShadow, key);

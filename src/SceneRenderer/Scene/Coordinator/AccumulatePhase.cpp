@@ -386,7 +386,7 @@ namespace SceneRenderer::Scene
 				trackedEntry->accumulateReasonFrame = sceneFrame;
 				trackedEntry->accumulateReasonPass = passSerial;
 			}
-			NoteRefused(a_entry.geometry, reason, true);
+			(void)Refuse(a_entry.geometry, reason, true);
 			derived.valid = false;
 			return;
 		}
@@ -413,7 +413,7 @@ namespace SceneRenderer::Scene
 			binding.key = a_result.key;
 			binding.pipelineSlot = BindJoinPipeline(a_result, descriptors, layer, timer);
 			const std::size_t retries = bindRetry.size();
-			if (!BindJoinMaterial(a_entry.geometry, objectId, a_result, descriptors, derived, timer, binding.materialSlot)) {
+			if (!BindJoinMaterial(a_entry.geometry, objectId, a_result, descriptors, derived, timer, binding.materialSlot).IsDrawn()) {
 				// Keeps drawing its current binding until the retry binds it.
 				if (bindRetry.size() > retries && rebindingMembers.erase(objectId))
 					residentJoining.erase(a_entry.geometry);
@@ -535,7 +535,7 @@ namespace SceneRenderer::Scene
 						 mirror.PropertiesOfMaterial(a_result.material).size());
 	}
 
-	bool Coordinator::BindJoinMaterial(const RE::BSGeometry* a_geometry, std::uint32_t a_objectId, const JoinResult& a_result, const LightingDescriptors& a_descriptors,
+	Placement Coordinator::BindJoinMaterial(const RE::BSGeometry* a_geometry, std::uint32_t a_objectId, const JoinResult& a_result, const LightingDescriptors& a_descriptors,
 		Tracked::Derived& a_derived, PartTimer& a_timer, std::uint32_t& a_materialSlot)
 	{
 		const std::uint32_t objectId = a_objectId;
@@ -557,7 +557,7 @@ namespace SceneRenderer::Scene
 				bindRetry.push_back(objectId);
 				++residentStats.materialWaits;
 				derived.valid = false;
-				return false;
+				return Placement::Waits("the capture of its material");
 			}
 			const MaterialEvaluation* evaluation = nullptr;
 			std::optional<MaterialEvaluation> here;
@@ -575,13 +575,13 @@ namespace SceneRenderer::Scene
 				if (evaluation->outcome == MaterialEvaluation::Outcome::Retry) {
 					bindRetry.push_back(objectId);
 					++residentStats.materialWaits;
-					return false;
+					return Placement::Waits("an input of its material");
 				}
 				++ms.uncovered;
 				auto& waiting = materialUncoveredJoins[material];
 				if (std::find(waiting.begin(), waiting.end(), objectId) == waiting.end())
 					waiting.push_back(objectId);
-				return false;
+				return LeaveOut(a_geometry, "no port covers its material");
 			}
 			++ms.made;
 			// The character light's t11 view is the frame's, never the record's.
@@ -607,7 +607,7 @@ namespace SceneRenderer::Scene
 		tables.MarkMaterialUsed(a_materialSlot);
 		joinMarkedMaterials.push_back(a_materialSlot);
 		a_timer.Add(BuildPart::DedupHit);
-		return true;
+		return Placement::Drawn();
 	}
 
 	void Coordinator::RecordJoinDerivation(const OrderEntry& a_entry, const JoinResult& a_result, const JoinFrame& a_frame,
@@ -878,6 +878,7 @@ namespace SceneRenderer::Scene
 				// Unbind, or the commit would keep it with a binding it no longer has.
 				if (IsResidentSlot(slot))
 					DropResidentSlot(slot, true, "join pre failed");
+				(void)LeaveOut(geometry, layer ? "the pass of its extra layer is not modelled" : "its main pass is not modelled");
 				return;
 			}
 			(layer ? accumulatedLayerPasses : accumulatedPasses).insert_or_assign(geometry, a_pre.pass);

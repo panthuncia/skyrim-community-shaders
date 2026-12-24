@@ -823,9 +823,10 @@ phase (`SceneRenderer/Scene/Model/SceneSet.h`, `SceneRenderer/Scene/Coordinator/
     with the phases it takes part in. It shows the frame DCLF draws it: a delay, never an engine draw. The same goes for a draw
     family that waits for its pipelines, and for an object attached since the last publication.
 -   **An object DCLF refuses is drawn by nobody either.** The coordinator names the first ones of each lasting reason as it classifies
-    (`NoteRefused`, `Eligibility::LastingReason`: `[DCLF] '...' under '...' is not drawn: <reason>; ...`) and says whether its shadow is
-    drawn. Hidden, fading and unselected objects are not named: they come back by themselves. The menu's list counts every object by
-    reason.
+    (`Coordinator::Refuse`, `Eligibility::LastingReason`: `[DCLF] '...' under '...' is not drawn: <reason>; ...`) and says whether its
+    shadow is drawn. Hidden, fading and unselected objects are not named: they come back by themselves. The menu's list counts every object by
+    reason. A path that writes or binds an object returns a `Placement` (`Render/Dropped.h`), which can only be drawn, waiting for
+    something that tries it again, not missed (hidden, or another family's), or reported, so no path can leave one out in silence.
 -   **A claim follows what the CPU submitted, not what the GPU rasterised.** An occluded member stays a member.
 
 The set is checked by `CS_DCLF_PARITY` ([dclf-validation.md](./dclf-validation.md)).

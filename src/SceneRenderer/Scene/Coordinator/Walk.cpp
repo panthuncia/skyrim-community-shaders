@@ -348,7 +348,7 @@ namespace SceneRenderer::Scene
 		}
 	}
 
-	bool Coordinator::MergeWrite(RE::BSGeometry* geometry, Tracked& a_tracked, EvalResult& a_result, PartTimer& timer, Ineligible& a_bucket)
+	Placement Coordinator::MergeWrite(RE::BSGeometry* geometry, Tracked& a_tracked, EvalResult& a_result, PartTimer& timer, Ineligible& a_bucket)
 	{
 		auto* trackedEntry = &a_tracked;
 		const auto& r = a_result;
@@ -357,7 +357,7 @@ namespace SceneRenderer::Scene
 		if (r.write == EvalResult::Write::NoLeaf) {
 			trackedEntry->leafWaiting = true;
 			trackedEntry->candidateFrame = 0;
-			return false;
+			return Placement::Waits("the capture of its leaf");
 		}
 		// A rewritten member keeps its binding if it stays eligible in the same slot.
 		const bool wasMember = a_tracked.slot != kNoObjectSlot && IsResidentSlot(a_tracked.slot);
@@ -376,11 +376,12 @@ namespace SceneRenderer::Scene
 		if (d.candidateSet) {
 			trackedEntry->candidateFrame = d.candidateFrame;
 			trackedEntry->candidateReason = d.candidateReason;
-			if (r.write != EvalResult::Write::Record || r.shadowOnly)
-				NoteRefused(geometry, d.candidateReason, r.write == EvalResult::Write::Record);
 		}
 		if (r.write != EvalResult::Write::Record)
-			return false;
+			return d.candidateSet ? Refuse(geometry, r.reason, false) : Placement::NotMissed("its refusal was reported with the verdict");
+		// Its shadow is drawn, the object itself is not.
+		if (d.candidateSet && r.shadowOnly)
+			(void)Refuse(geometry, r.reason, true);
 
 		const auto& leaf = r.leaf;
 		const auto& g = *leaf.geometry;
@@ -396,15 +397,15 @@ namespace SceneRenderer::Scene
 		if (resolution == Resolution::Waiting) {
 			if (streamWaiting.insert(geometry).second)
 				setPendingDirty = true;
-			return false;
+			return Placement::Waits("the component's publication");
 		}
 		if (streamWaiting.erase(geometry))
 			setPendingDirty = true;
 		if (resolution == Resolution::Refused)
-			return false;
+			return LeaveOut(geometry, "its component has no vertex positions for it, or no room", shadowOnly);
 		const std::uint32_t geometrySlot = ResolveWriteGeometry(geometry, g, r, timer, a_bucket);
 		if (geometrySlot == Tables::kSlotFree)
-			return false;
+			return Refuse(geometry, a_bucket, shadowOnly);
 
 		std::uint32_t objectBoneRows = 0;
 		ObjectRecord object = RecordOfWrite(geometry, leaf, r, geometrySlot, timer, objectBoneRows);
@@ -429,7 +430,7 @@ namespace SceneRenderer::Scene
 			tables.FreeBones(objectId);
 		MergeShadowColumns(objectId, geometrySlot, leaf, r, object);
 		MergeRecordRow(geometry, *trackedEntry, r, face, objectId, geometrySlot, keepHalf, object, a_bucket, timer);
-		return true;
+		return Placement::Drawn();
 	}
 
 	std::uint32_t Coordinator::ResolveWriteGeometry(RE::BSGeometry* geometry, const SceneCapture::GeometryRecord& g, const EvalResult& r, PartTimer& timer,
@@ -637,6 +638,8 @@ namespace SceneRenderer::Scene
 		const std::uint32_t geometrySlot = property ? ResolveLayerGeometrySlot(*a_leaf.geometry, a_timer) : Tables::kSlotFree;
 		if (geometrySlot == Tables::kSlotFree) {
 			ReleaseLayerSlot(a_tracked);
+			if (property)
+				(void)LeaveOut(a_geometry, "its extra layer has no mesh");
 			return;
 		}
 		const std::uint32_t slotBefore = a_tracked.layerSlot;
@@ -1397,7 +1400,7 @@ namespace SceneRenderer::Scene
 		const Tables::Columns columnsBefore = hadSlot ? tables.ColumnsOf(slotBefore) : Tables::Columns{};
 		const Ineligible reasonBefore = entry.candidateReason;
 		Ineligible bucket = Ineligible::Count;
-		const bool written = MergeWrite(geometry, entry, r, a_timer, bucket);
+		const bool written = MergeWrite(geometry, entry, r, a_timer, bucket).IsDrawn();
 		MoveBucket(entry, bucket);
 		if (!written && entry.slot != kNoObjectSlot && bucket == Ineligible::Hidden)
 			HoldHiddenPipeline(geometry, entry.slot);
