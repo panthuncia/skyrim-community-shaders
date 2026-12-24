@@ -295,8 +295,7 @@ endif()
 # Streamline is linked as headers and loaded through its Vulkan interposer at runtime.
 add_subdirectory(${CMAKE_SOURCE_DIR}/cmake/Streamline)
 
-# FSR on the system D3D11 runtime (CS_NATIVE_D3D11=1): the FidelityFX SDK's D3D11 backend, built from source. DXVK and native
-# modes run FSR through Streamline's sl.fsr instead.
+# The FidelityFX SDK's D3D11 backend, built from source (FidelityFXD3D11). FSR runs through Streamline's sl.fsr.
 include(FidelityFX-SDK)
 
 target_compile_definitions(

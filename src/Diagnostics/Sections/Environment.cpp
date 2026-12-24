@@ -2,9 +2,9 @@
 
 #include "SectionsInternal.h"
 
-#include "DxvkLoader.h"
 #include "Feature.h"
 #include "Globals.h"
+#include "RenderGraph/Mode.h"
 #include "Snapshot/EngineReads.h"
 #include "State.h"
 #include "Utils/FileSystem.h"
@@ -31,7 +31,7 @@ namespace Diagnostics::Sections
 			} catch (const std::exception& e) {
 				j["device"] = fmt::format("failed: {}", e.what());
 			}
-			j["dxvk"] = { { "loaded", DxvkLoader::IsLoaded() }, { "nativeRequested", DxvkLoader::NativeModeRequested() } };
+			j["graphicsMode"] = fmt::format("{}{}", RenderGraph::Mode::Name(RenderGraph::Mode::Current()), RenderGraph::Mode::Lockstep() ? ", lockstep" : "");
 			FILETIME created{}, exited{}, kernel{}, user{};
 			if (GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) {
 				FILETIME now{};

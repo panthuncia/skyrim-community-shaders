@@ -26,6 +26,7 @@
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Mode.h"
 #include "RenderGraph/Testing/OrgCommands.h"
@@ -97,6 +98,11 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 	FrameAnchors::LatchMainThread();
 	CrashDump::Start();
 	logger::info("Loaded {} {} (build {})", Plugin::NAME, Plugin::VERSION.string(), Plugin::BUILD_DESCRIBE);
+	// VR's engine loop was never checked against the render graph, which is the only renderer. Before anything of CS's is installed.
+	if (REL::Module::IsVR())
+		RenderGraph::Fatal("Skyrim VR", "Community Shaders has no renderer for this game",
+			{ .what = T("ui.fatal.vr", "This version of Community Shaders does not support Skyrim VR."),
+				.advice = T("ui.fatal.vr_advice", "Turn Community Shaders off in your mod manager, or install an older version that supports Skyrim VR.") });
 	// CommunityShaders.env, then the test configuration, before anything reads a switch.
 	Switches::ApplyEnvironmentFile();
 	Testing::LoadConfig();
@@ -107,11 +113,11 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 	if (!Switches::IsSet("DXVK_DEBUG"))
 		Switches::Set("DXVK_DEBUG", "hang");
 #endif
-	// The graphics API (DXVK Vulkan, native Vulkan or native D3D12): sets CS_ORG_NATIVE and CS_ORG_NATIVE_BACKEND for it.
+	// The graphics API (Vulkan or DirectX 12): sets CS_ORG_NATIVE_BACKEND for it.
 	GraphicsAPI::ApplyAtBoot();
 	// Every mode question reads what this works out from those switches.
 	RenderGraph::Mode::Resolve();
-	// The port switches native and guest mode turn on, before anything reads them.
+	// A switch that turns off what the renderer needs stops the game here.
 	RenderGraph::Engine::Native::ApplySwitches();
 	// The AMD GPU capture's tool listens before the device exists, and its profile mode sets the debug label switches.
 	Diagnostics::Sections::Radeon::Launch();
@@ -212,7 +218,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				// Mods whose scene writes DCLF's mirror would miss, once DCLF subscribed to SceneWriterFramework.
 				if (globals::features::drawcallLimitFix.loaded)
 					Compat::SimpleDualSheath::Install();
-				// Native and guest mode draw the world through DCLF, so a DCLF that did not load is a startup error there.
+				// DCLF draws the world, so a DCLF that did not load is a startup error.
 				if (!globals::features::drawcallLimitFix.loaded)
 					RenderGraph::Engine::Native::RequireDclf("its feature did not load (see its line above)");
 				// The test runner, once DCLF's switches and commands are registered.

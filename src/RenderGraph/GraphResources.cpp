@@ -89,8 +89,7 @@ namespace GraphResources
 		}
 
 		/**
-		* @brief A resource that could not be made. Graph mode has nothing to draw in its place, so it stops the game there. With the
-		* graph off (CS_ORG=0) the error is logged and the caller keeps an empty resource.
+		* @brief A resource that could not be made. Nothing can be drawn in its place, so it stops the game.
 		*/
 		void Refuse(const std::string& a_name, std::string_view a_why)
 		{

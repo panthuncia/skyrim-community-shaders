@@ -7,7 +7,6 @@
 #include "I18n/I18n.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/Mode.h"
 #include "Utils/Switches.h"
 
 #include <Psapi.h>
@@ -23,19 +22,6 @@ namespace RenderGraph::Engine::Native
 {
 	namespace
 	{
-		/** @brief Switches that select a DXVK path native mode does not have. Each one set is a startup error. */
-		struct Conflict
-		{
-			const char* name;
-			const char* value;
-			const char* why;
-		};
-		constexpr std::array kConflicts{
-			Conflict{ "CS_NATIVE_D3D11", "1", "it runs the game on the system D3D11 runtime, not on ORG" },
-			Conflict{ "CS_ORG", "0", "native mode is the render graph: it cannot be off" },
-			Conflict{ "CS_ORG", "features", "native mode is the render graph: it cannot be off" },
-		};
-
 		std::atomic<int> g_stage{ 0 };
 		bool g_replacedBefore = false;  // a field was already wrong before InitD3D; the engine's startup thread only
 
@@ -114,11 +100,6 @@ namespace RenderGraph::Engine::Native
 		}
 	}
 
-	bool Requested()
-	{
-		return Mode::Native();
-	}
-
 	void Stage(std::string_view a_stage, std::string_view a_detail)
 	{
 		const int number = g_stage.fetch_add(1, std::memory_order_relaxed) + 1;
@@ -130,53 +111,39 @@ namespace RenderGraph::Engine::Native
 
 	void Fail(std::string_view a_dependency, std::string_view a_why)
 	{
-		RenderGraph::Fatal("native mode (CS_ORG_NATIVE=1)", fmt::format("{}: {}", a_dependency, a_why),
-			{ .what = T("ui.fatal.native_start", "The native graphics mode could not start on this setup."), .advice = RenderGraph::GeneralFatalAdvice() });
+		RenderGraph::Fatal("native mode", fmt::format("{}: {}", a_dependency, a_why),
+			{ .what = T("ui.fatal.native_start", "Community Shaders could not start drawing the game on this setup."), .advice = RenderGraph::GeneralFatalAdvice() });
 	}
 
 	void RequireDclf(std::string_view a_cause)
 	{
-		if (!GraphMode())
-			return;
-		RenderGraph::Fatal(Requested() ? "native mode (CS_ORG_NATIVE=1)" : "guest mode (DXVK with the render graph)",
-			fmt::format("it cannot run without Drawcall Limit Fix: {}. This mode withholds the engine's draws and DCLF draws the world, so the "
-						"world would be empty. Turn DCLF on, or run without the render graph (CS_ORG=0).",
+		RenderGraph::Fatal("native mode",
+			fmt::format("it cannot run without Drawcall Limit Fix: {}. CS withholds the engine's draws and DCLF draws the world, so the "
+						"world would be empty. Turn DCLF on.",
 				a_cause),
-			{ .what = T("ui.fatal.needs_dclf", "This graphics mode needs the Drawcall Limit Fix feature, which is turned off or could not start."),
+			{ .what = T("ui.fatal.needs_dclf", "Community Shaders needs the Drawcall Limit Fix feature, which is turned off or could not start."),
 				.advice = T("ui.fatal.needs_dclf_advice", "Turn Drawcall Limit Fix on.") + ("\n\n" + RenderGraph::GeneralFatalAdvice()) });
 	}
 
 	void ApplySwitches()
 	{
-		// DCLF draws the world's geometry in native and guest mode, and the engine's draws are dropped there.
+		// DCLF draws the world's geometry, and the engine's draws are dropped.
 		if (std::ranges::contains(Switches::List("CS_DISABLE_FEATURES"), std::string_view("DrawcallLimitFix")))
 			RequireDclf("CS_DISABLE_FEATURES names DrawcallLimitFix");
 		if (::Switches::Value("CS_DCLF") == "0")
 			RequireDclf("CS_DCLF=0");
-		if (!Requested())
-			return;
-		for (const auto& conflict : kConflicts) {
-			if (Switches::Equals(conflict.name, conflict.value))
-				Fail(fmt::format("{}={}", conflict.name, conflict.value), conflict.why);
-		}
-		Stage("switches", "no conflicting switch is set");
 		// D3D12 sets no DCLF switch. DCLF reads the device's indirect-command features at setup: without pipeline sets it draws
 		// colour with plain draws only (DrawPipelines::DeviceGenerated).
 	}
 
 	void CheckStartup()
 	{
-		if (!Requested())
-			return;
-		if (DxvkLoader::IsLoaded())
-			Fail("DXVK", "dxvk_d3d11.dll was loaded");
 		if (::GetModuleHandleW(L"dxvk_d3d11.dll") || ::GetModuleHandleW(L"dxvk_dxgi.dll"))
 			Fail("another plugin", "a DXVK DLL is in the process (another mod loads DXVK)");
 		// RenderDoc captures the native device (its Vulkan or D3D12 layer), not the engine's D3D11.
 		if (RenderDoc::IsLoaded())
 			logger::info("[ORG native] RenderDoc is loaded: its captures hold the native device's frames");
-		// Streamline stands down until it runs on the native device, so upscaling falls back to TAA.
-		Stage("checks", "DXVK is not loaded, and no feature that needs it is on");
+		Stage("checks", "no other mod loaded DXVK");
 	}
 
 	std::filesystem::path RuntimeDirectory()
@@ -186,14 +153,11 @@ namespace RenderGraph::Engine::Native
 
 	void NoteDeviceCreationCaller(const void* a_caller)
 	{
-		if (Requested())
-			logger::info("[ORG native] device creation: CS's hook was called by {}", Tripwire::DescribeCode(a_caller));
+		logger::info("[ORG native] device creation: CS's hook was called by {}", Tripwire::DescribeCode(a_caller));
 	}
 
 	void BeforeInitD3D(const void* a_caller, const void* a_target)
 	{
-		if (!Requested())
-			return;
 		logger::info("[ORG native] InitD3D: CS's hook was called by {} and calls {}", Tripwire::DescribeCode(a_caller), Tripwire::DescribeCode(a_target));
 		LogOtherModules();
 		const auto problems = FieldProblems();
@@ -204,8 +168,6 @@ namespace RenderGraph::Engine::Native
 
 	void AfterInitD3D()
 	{
-		if (!Requested())
-			return;
 		const auto fields = ReadFields();
 		if (const auto problems = FieldProblems(); !problems.empty()) {
 			std::string owner;
@@ -213,7 +175,7 @@ namespace RenderGraph::Engine::Native
 				if (owner.empty())
 					owner = Tripwire::ReplacingModule(object);
 			}
-			::RenderGraph::Fatal("native mode (CS_ORG_NATIVE=1)",
+			::RenderGraph::Fatal("native mode",
 				fmt::format("the engine does not hold the objects CS gave it; replaced {} InitD3D: {}", g_replacedBefore ? "before" : "during", problems),
 				{ .what = owner.empty() ? std::string(T("ui.fatal.replaced", "Another mod or overlay changed how Skyrim draws to the screen, which the native graphics mode cannot work with.")) :
 				                          I18n::GetSingleton()->Format("ui.fatal.replaced_by", { { "file", owner } },
@@ -237,18 +199,5 @@ namespace RenderGraph::Engine::Native
 		else
 			logger::info("[ORG native] {}: the engine still holds the native handles; swap chain {}", a_when,
 				Tripwire::DescribeObject(ReadFields().swapChain, Tripwire::Kind::SwapChain));
-	}
-}
-
-namespace RenderGraph::Engine
-{
-	bool GraphMode()
-	{
-		return Mode::Graph();
-	}
-
-	bool DrivesFrame()
-	{
-		return GraphMode();
 	}
 }

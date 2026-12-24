@@ -47,17 +47,15 @@ namespace org
 }
 
 /**
- * @brief Native mode (CS_ORG_NATIVE=1) renders without DXVK. CS makes a BasicRHI device itself, and the engine's device,
+ * @brief Native mode, the only way the game renders. CS makes a BasicRHI device itself, and the engine's device,
  * context and swap chain are tripwire handles over it. The render graph submits straight to the device's queues and ORG presents.
- * It is a development option. The DXVK build stays the default.
  *
  * Startup runs in numbered stages, and each logs one "[ORG native] stage" line so a failed start shows how far it got.
- * Anything that still needs DXVK fails at first use with a message naming it. Native mode never falls back to DXVK.
  */
 namespace RenderGraph::Engine::Native
 {
-	/** @brief Whether CS_ORG_NATIVE=1 asks for native mode. Any thread. */
-	bool Requested();
+	/** @brief Whether the game runs in native mode. It always does. */
+	constexpr bool Requested() { return true; }
 
 	/** @brief Whether native mode made its device. Any thread. */
 	bool Active();
@@ -65,20 +63,19 @@ namespace RenderGraph::Engine::Native
 	/** @brief Logs one startup stage line. */
 	void Stage(std::string_view a_stage, std::string_view a_detail = {});
 
-	/** @brief Logs a startup error naming what still needs DXVK, then ends the process with a message box. */
+	/** @brief Logs a startup error naming what failed, then ends the process with a message box. */
 	[[noreturn]] void Fail(std::string_view a_dependency, std::string_view a_why);
 
-	/** @brief Stage 1. Fails on a switch that conflicts with native mode. Must run before any other switch is read. */
+	/** @brief Stage 1. Fails on a switch that turns off what native mode needs. Must run before any other switch is read. */
 	void ApplySwitches();
 
 	/**
-	 * @brief In native or guest mode, logs why Drawcall Limit Fix will not run, then ends the process with a message box. Outside
-	 * them it returns. Both modes withhold the engine's draws (the flush latch) and DCLF draws the world, so without it the world
-	 * would be empty.
+	 * @brief Logs why Drawcall Limit Fix will not run, then ends the process with a message box. CS withholds the engine's draws
+	 * (the flush latch) and DCLF draws the world, so without it the world would be empty.
 	 */
-	void RequireDclf(std::string_view a_cause);
+	[[noreturn]] void RequireDclf(std::string_view a_cause);
 
-	/** @brief Stage 2. Fails on anything that still needs DXVK. Needs the features' boot state. */
+	/** @brief Stage 2. Fails when another mod loaded DXVK. Needs the features' boot state. */
 	void CheckStartup();
 
 	/** @brief CS's runtime DLL directory, CommunityShaders/bin. */

@@ -9,7 +9,6 @@
 #include "../I18n/I18n.h"
 #include "Deferred.h"
 #include "Diagnostics/Capture/Helpers.h"
-#include "DxvkLoader.h"
 #include "Features/Effects11/D3D11StateBackup.h"
 #include "HDRDisplay.h"
 #include "Hooks.h"
@@ -118,7 +117,7 @@ HRESULT WINAPI hk_D3D11CreateDeviceAndSwapChainUpscaling(
 
 	const D3D_FEATURE_LEVEL featureLevel = D3D_FEATURE_LEVEL_11_1;
 
-	// CS_ORG_NATIVE=1: no D3D11 device. Hooks.cpp leaves device creation to this hook while Upscaling is loaded, so native mode's
+	// There is no D3D11 device. Hooks.cpp leaves device creation to this hook while Upscaling is loaded, so the native
 	// device and swap chain are made here as they are there.
 	if (RenderGraph::Engine::Native::Requested()) {
 		if (globals::features::hdrDisplay.loaded)
@@ -430,42 +429,8 @@ void Upscaling::DataLoaded()
 
 void Upscaling::Load()
 {
-	// Frame-generation proxies require synchronous present from the first frame.
-	if (DxvkLoader::IsLoaded())
-		FrameGen::DxvkPresenter::Get().PresetSyncPresent(settings.frameGeneration);
-
-	if (DxvkLoader::IsLoaded()) {
-		// The present mode, set before DXVK creates the swapchain. Tear-free (MAILBOX) while the frame rate is capped, tearing while
-		// it is not.
-		//
-		// Capped, the cap paces the output anyway, and DLSS-G's flip metering cannot space its generated frame across tearing
-		// presents: with IMMEDIATE the real and the generated frame can land back to back.
-		//
-		// Uncapped, MAILBOX would block in present at vblank and pin DLSS-G's output to the refresh rate, and the rendered rate to
-		// the refresh rate over the multiplier. A user who asked for an unlimited frame rate does not want that.
-		//
-		// To judge DLSS-G's pacing, look at display changes, not present calls: sl.dlss_g emits its generated frame inside the same
-		// present as the real one, so half its present calls come within a millisecond of each other, and the flips are spaced later.
-		//
-		// Switching costs a swapchain recreate (MAILBOX is outside IMMEDIATE's compatible-mode group on NVIDIA), so it is done only
-		// when the setting changes.
-		FrameGen::DxvkPresenter::Get().PresetTearing(GetPresentModePreference() != 0);
-	}
-
-	if (DxvkLoader::IsLoaded()) {
-		// Always preload, before DXVK creates VkInstance so its Vulkan loader aliases the interposer.
-		// This deliberately does not consult saved settings. Interposition can only be established
-		// here, so gating it on whichever upscaler/frame-generation values happened to be saved is
-		// what forced a restart to turn either on. With the interposer always installed, every
-		// upscaler and frame generation can be switched in-game. Nothing is spent until a feature is
-		// actually evaluated -- DXVK still runs on the real driver in the meantime.
-		Streamline::GetSingleton()->PreloadInterposer();
-	}
-
 	const auto iatOriginal = SKSE::PatchIAT(hk_D3D11CreateDeviceAndSwapChainUpscaling, "d3d11.dll", "D3D11CreateDeviceAndSwapChain");
-	*(uintptr_t*)&ptrD3D11CreateDeviceAndSwapChainUpscaling = DxvkLoader::IsLoaded() ?
-	                                                              reinterpret_cast<uintptr_t>(DxvkLoader::GetD3D11CreateDeviceAndSwapChain()) :
-	                                                              iatOriginal;
+	*(uintptr_t*)&ptrD3D11CreateDeviceAndSwapChainUpscaling = iatOriginal;
 	// The IAT patch alone does not survive RenderDoc; see RedirectImportCallSites.
 	Util::RedirectImportCallSites(::GetModuleHandleW(nullptr), "d3d11.dll", "D3D11CreateDeviceAndSwapChain",
 		reinterpret_cast<void*>(&hk_D3D11CreateDeviceAndSwapChainUpscaling));
@@ -996,10 +961,6 @@ void Upscaling::SetupResources()
 			RenderGraph::Engine::Native::AdapterLuid());
 		// Frame generation's plugins load and unload between a replacement's destroy and create.
 		FrameGen::ActivePresenter().SetTornDown(&Streamline::CompleteSwapchainTeardown);
-		ApplyHardwareDefaults();
-	} else if (RenderGraph::Mode::Current() == RenderGraph::Mode::Kind::SystemD3D11) {
-		// System D3D11: DLSS on Streamline's D3D11 backend and FSR on FidelityFX's, both on the immediate context. No frame generation.
-		Streamline::GetSingleton()->InitializeForD3D11(globals::d3d::device);
 		ApplyHardwareDefaults();
 	}
 }

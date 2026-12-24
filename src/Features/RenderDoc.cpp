@@ -2,7 +2,6 @@
 #include "Features/RenderDoc.h"
 
 #include "CSEditor/Browser/BrowserWidgets.h"
-#include "DxvkLoader.h"
 #include "Globals.h"
 #include "Utils/FileSystem.h"
 #include "Utils/Format.h"
@@ -178,21 +177,20 @@ void RenderDoc::Load()
 	// Initialize capture count tracking
 	lastCaptureCount = renderDocApi->GetNumCaptures();
 
-	// RenderDoc replay requires DXVK's classic descriptor and conservative barrier paths. DXVK reads only the environment, so
-	// these are its variables as the environment holds them, not switches.
-	if (!DxvkLoader::NativeModeRequested()) {
-		if (GetEnvironmentVariableA("DXVK_CONFIG", nullptr, 0) == 0) {
-			SetEnvironmentVariableA("DXVK_CONFIG",
-				"dxvk.enableDescriptorBuffer = False; dxvk.enableDescriptorHeap = False; "
-				"dxvk.enableGraphicsPipelineLibrary = False; dxvk.enableUnifiedImageLayouts = False; "
-				"d3d11.relaxedBarriers = False; d3d11.relaxedGraphicsBarriers = False");
-			logger::info("[RenderDoc] Applied DXVK capture config (legacy descriptor sets, strict barriers)");
-		} else {
-			logger::info("[RenderDoc] DXVK_CONFIG already set; leaving it untouched");
-		}
-		if (GetEnvironmentVariableA("DXVK_DEBUG", nullptr, 0) == 0) {
-			SetEnvironmentVariableA("DXVK_DEBUG", "markers");
-		}
+	// Other plugins' overlays draw through DXVK on the game's Vulkan device, and RenderDoc replay requires DXVK's classic descriptor
+	// and conservative barrier paths. DXVK reads only the environment, so these are its variables as the environment holds them, not
+	// switches.
+	if (GetEnvironmentVariableA("DXVK_CONFIG", nullptr, 0) == 0) {
+		SetEnvironmentVariableA("DXVK_CONFIG",
+			"dxvk.enableDescriptorBuffer = False; dxvk.enableDescriptorHeap = False; "
+			"dxvk.enableGraphicsPipelineLibrary = False; dxvk.enableUnifiedImageLayouts = False; "
+			"d3d11.relaxedBarriers = False; d3d11.relaxedGraphicsBarriers = False");
+		logger::info("[RenderDoc] Applied DXVK capture config (legacy descriptor sets, strict barriers)");
+	} else {
+		logger::info("[RenderDoc] DXVK_CONFIG already set; leaving it untouched");
+	}
+	if (GetEnvironmentVariableA("DXVK_DEBUG", nullptr, 0) == 0) {
+		SetEnvironmentVariableA("DXVK_DEBUG", "markers");
 	}
 
 #if !defined(CS_RELEASE_PROFILE)

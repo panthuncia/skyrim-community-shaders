@@ -1,7 +1,6 @@
 #include "FidelityFXD3D11.h"
 
 #include "../../Globals.h"
-#include "../../RenderGraph/Mode.h"
 
 #include <FidelityFX/host/backends/dx11/ffx_dx11.h>
 #include <FidelityFX/host/ffx_fsr3.h>
@@ -107,7 +106,7 @@ namespace FidelityFXD3D11
 
 	bool Available()
 	{
-		return RenderGraph::Mode::Current() == RenderGraph::Mode::Kind::SystemD3D11 && globals::d3d::device && globals::d3d::context;
+		return false;
 	}
 
 	bool Upscale(const Dispatch& a_dispatch)

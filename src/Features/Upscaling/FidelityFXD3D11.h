@@ -4,8 +4,8 @@
 #include <d3d11.h>
 
 /**
- * @brief FSR on the system D3D11 runtime (CS_NATIVE_D3D11=1), through the FidelityFX SDK's D3D11 backend on the game's immediate
- * context. The other modes run FSR through Streamline's sl.fsr, which has no D3D11 backend; the dispatch here takes the same
+ * @brief FSR through the FidelityFX SDK's D3D11 backend on the game's immediate
+ * context. Native mode runs FSR through Streamline's sl.fsr, which has no D3D11 backend; the dispatch here takes the same
  * inputs and options as sl.fsr's (no reactive or transparency masks, auto exposure, HDR colour, the frame's pre-exposure), so the
  * two paths can be compared. Render thread.
  */

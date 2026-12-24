@@ -274,9 +274,8 @@ namespace globals
 			BSMultiStreamInstanceTriShapeRTTI = { RE::BSMultiStreamInstanceTriShape::Ni_RTTI };
 		}
 
-		// DXVK's own objects, also when the engine's pointers hold the guest handles (CS_ORG_TRIPWIRE_GUEST). In native mode
-		// (CS_ORG_NATIVE=1) there is nothing under the handles: CS uses the native handles, so each of its D3D11 calls is a native
-		// service or a tripwire that names its call site.
+		// There is nothing under the engine's handles: CS uses the native handles, so each of its D3D11 calls is a native service or a
+		// tripwire that names its call site.
 		if (RenderGraph::Engine::Native::Requested()) {
 			d3d::device = reinterpret_cast<ID3D11Device*>(game::renderer->GetRuntimeData().forwarder);
 			d3d::context = reinterpret_cast<ID3D11DeviceContext*>(game::renderer->GetRuntimeData().context);

@@ -75,9 +75,6 @@ namespace SceneRenderer::Scene
 		const bool otherShader = a_reason == Ineligible::NotLightingShader || a_reason == Ineligible::WaterVariant;
 		if (!Eligibility::LastingReason(a_reason) && !otherShader)
 			return;
-		const bool dropsNoted = DropsNoted();
-		if (refusedNames.Full(a_reason) && !dropsNoted)
-			return;
 		const auto leaf = mirror.Leaf(a_geometry);
 		if (!leaf)
 			return;
@@ -91,7 +88,7 @@ namespace SceneRenderer::Scene
 			hidden = HiddenForWalk(key, *record);
 		const char* name = leaf.node->name ? leaf.node->name : "";
 		const char* parent = leaf.parent && leaf.parent->name ? leaf.parent->name : "";
-		if (dropsNoted && !hidden) {
+		if (!hidden) {
 			const auto reason = kIneligibleNames[static_cast<std::size_t>(a_reason)];
 			NoteDropped(a_shadowOnly ? "shadows" : "scene", otherShader ? "no family draws its shader" : reason, fmt::format("{}' under '{}", name, parent));
 		}

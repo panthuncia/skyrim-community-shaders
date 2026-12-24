@@ -34,7 +34,7 @@ namespace RenderGraph
 		// Says nothing of the running mode: this also serves errors found while the mode is being chosen.
 		return I18n::GetSingleton()->Format("ui.fatal.advice", { { "ini", Util::PathHelpers::GetFeatureIniPath("GraphicsAPI").string() } },
 			"Start the game again. If it keeps happening, choose another graphics API in the Community Shaders menu (Graphics API), or with "
-			"these lines in {ini}:\n\n[Override]\nMode = dxvk\n\nIf it already uses dxvk, try d3d11.");
+			"these lines in {ini}:\n\n[Override]\nMode = d3d12\n\nIf it already uses d3d12, try vulkan.");
 	}
 
 	FatalHint::FatalHint(std::string a_hint) { t_hint = std::move(a_hint); }

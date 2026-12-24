@@ -1,12 +1,11 @@
 #pragma once
 
-// The DXVK fork's exports from dxvk_d3d11.dll, resolved once for every user.
+// The DXVK fork's exports from dxvk_d3d11.dll, as the code that ran the game on DXVK's device calls them.
 
 #include "RenderGraph/DxvkOrgInterop.h"
 
 #include <cstddef>
 #include <cstdint>
-#include <string>
 
 /** @brief dxvk_d3d11's DxvkViewTraceEntry (d3d11_view_srv.cpp, DXVK_VIEW_TRACE=1), as dxvkFindDestroyedView fills it. */
 struct DxvkDestroyedView
@@ -75,11 +74,8 @@ struct DxvkDestroyedView
 	X(SetForeignObjectResolverFn, setForeignObjectResolver, dxvkSetForeignObjectResolver)
 
 /**
- * @brief DXVK's exports. The table is resolved on the first Get() after dxvk_d3d11.dll is loaded, and stays for the process.
- *
- * Every export is required in graph mode. DxvkLoader stops the game there when one is missing, so graph code calls them
- * without checks. Plain D3D11 mode (CS_ORG=0, VR) still runs on a DXVK without some of them, so code that runs there
- * checks for null. Native mode loads no DXVK, and its table is empty.
+ * @brief DXVK's exports. The game never runs on DXVK's device, so the table is empty and code that calls an export checks for null.
+ * Other plugins' side device resolves the one export it needs itself (DxvkLoader).
  */
 struct DxvkExports
 {
@@ -109,18 +105,9 @@ struct DxvkExports
 	CS_DXVK_EXPORTS(CS_DXVK_EXPORT_FIELD)
 #undef CS_DXVK_EXPORT_FIELD
 
-	/**
-	 * @brief Any thread. The table. Before dxvk_d3d11.dll is loaded, an empty table that is not kept, so a later call
-	 * resolves the real one. In native mode (CS_ORG_NATIVE=1), always the empty table, with no module lookup.
-	 */
+	/** @brief Any thread. The empty table. */
 	static const DxvkExports& Get();
 
-	/** @brief Whether dxvk_d3d11.dll was found and the table resolved from it. */
-	bool Loaded() const noexcept { return loaded; }
-
-	/** @brief The exports this DXVK build lacks, comma-separated. Empty when it has every one. */
-	std::string Missing() const;
-
-private:
-	bool loaded = false;
+	/** @brief Whether the game runs on DXVK. */
+	static constexpr bool Loaded() noexcept { return false; }
 };

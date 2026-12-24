@@ -12,9 +12,7 @@
  * (VK_EXT_memory_budget), and ORG's allocator by owner label, in place of DXVK's heap reports. The readings are
  * ORGModuleServices' (Memory/DeviceHeaps.h); this adds the graph host and the source switch.
  *
- * CS_ORG_VRAM_SOURCE=org selects it for the heaps of Vram::Current and for texture streaming's budget. DXVK's snapshot still lists
- * D3D11's resources while DXVK is loaded, and DXVK's own totals still go into the reconciliation. The default stays DXVK's reports,
- * except in native mode (CS_ORG_NATIVE=1), which has no DXVK and always reads BasicRHI.
+ * There is no DXVK, so the heaps of Vram::Current and texture streaming's budget always read BasicRHI.
  *
  * Without the render graph every call returns nothing.
  */

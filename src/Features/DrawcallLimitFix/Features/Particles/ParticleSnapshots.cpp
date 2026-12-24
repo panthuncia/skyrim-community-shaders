@@ -286,8 +286,7 @@ namespace DCLF::Features::Particles
 		/** @brief Notes a system whose snapshot leaves particles out, so that part of it is not drawn. */
 		void NoteCut(const RE::NiParticleSystem& a_system, std::string_view a_reason)
 		{
-			if (DropsNoted())
-				NoteDropped("particles", a_reason, a_system.name.c_str() ? a_system.name.c_str() : "");
+			NoteDropped("particles", a_reason, a_system.name.c_str() ? a_system.name.c_str() : "");
 		}
 
 		/** @brief A system's state as a snapshot slot holds it, read now. */

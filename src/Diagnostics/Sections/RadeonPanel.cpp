@@ -48,7 +48,6 @@ namespace Diagnostics::Sections::Radeon
 		{
 			Off,          // the setting is Off
 			NotAmd,       // no AMD display adapter
-			NoD3D11,      // System Direct3D 11, which AMD's tool cannot capture
 			NotFound,     // the tool is not installed
 			StartFailed,  // it did not start, or could not start its capture API
 			Starting,     // started, no ready line yet
@@ -175,8 +174,6 @@ namespace Diagnostics::Sections::Radeon
 				return "off";
 			case State::NotAmd:
 				return "not started: no AMD display adapter";
-			case State::NoD3D11:
-				return "not started: AMD's tool cannot capture Direct3D 11";
 			case State::NotFound:
 				return "not started: RadeonDeveloperPanelCLI.exe is not installed";
 			case State::StartFailed:
@@ -585,12 +582,6 @@ namespace Diagnostics::Sections::Radeon
 			logger::info("[AMD capture] no AMD display adapter: the tool is not started");
 			return;
 		}
-		// It would never connect, and packaging would wait minutes for its reply.
-		if (GraphicsAPI::BootMode() == GraphicsAPI::Mode::D3D11) {
-			setState(State::NoD3D11);
-			logger::info("[AMD capture] System Direct3D 11: the tool cannot capture it and is not started");
-			return;
-		}
 		const auto runtime = DxvkLoader::GetRuntimeDir();
 		const auto toolDir = runtime.empty() ? std::filesystem::path{} : runtime / kToolFolder;
 		const auto exe = toolDir / kToolExe;
@@ -628,13 +619,8 @@ namespace Diagnostics::Sections::Radeon
 			// profile's shaders can be read against them. Set before the device is made, which enables the driver's support.
 			if (!::Switches::IsSet("DXVK_PIPELINE_STATS"))
 				::Switches::Set("DXVK_PIPELINE_STATS", "1");
-			// Pass names in the profile. Native Vulkan: debug labels without the validation layer. DXVK: its Capture debug flag
-			// forwards D3D11 annotations (CS's perf events among them) as debug labels; hang and markers include it.
+			// Pass names in the profile: debug labels without the validation layer.
 			::Switches::Set("CS_ORG_NATIVE_DEBUG_LABELS", "1");
-			if (!::Switches::IsSet("DXVK_DEBUG"))
-				::Switches::Set("DXVK_DEBUG", "capture");
-			else if (::Switches::Equals("DXVK_DEBUG", "validation"))
-				logger::warn("[AMD capture] DXVK_DEBUG=validation forwards no annotations: the profile has no D3D11 pass names");
 			if (d3d12)
 				logger::info("[AMD capture] native D3D12: the profile has no pass names (RGP reads AMD's marker extension, not D3D12 events)");
 		}
@@ -857,9 +843,6 @@ namespace Diagnostics::Sections::Radeon
 		switch (state) {
 		case State::NotAmd:
 			text = T(TKEY("status_not_amd"), "Capture tool: not started, no AMD graphics card was found.");
-			break;
-		case State::NoD3D11:
-			text = T(TKEY("status_no_d3d11"), "Capture tool: not started, it cannot capture System Direct3D 11.");
 			break;
 		case State::NotFound:
 			text = T(TKEY("status_not_found"), "Capture tool: not found in CommunityShaders/bin/RadeonDeveloperPanel. Reinstall Community Shaders.");

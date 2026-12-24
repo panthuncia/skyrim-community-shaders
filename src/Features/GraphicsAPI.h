@@ -10,23 +10,22 @@
 /**
  * @brief Graphics API: which API Community Shaders runs the game on. The choice takes effect at the next start.
  *
- * - DXVK Vulkan: DXVK translates the game's D3D11 to Vulkan, and the render graph shares DXVK's device.
- * - Native Vulkan: no DXVK. The render graph makes its own Vulkan device and owns Present (CS_ORG_NATIVE=1). The default.
- * - Native D3D12: as native Vulkan, on BasicRHI's D3D12 device (CS_ORG_NATIVE=1, CS_ORG_NATIVE_BACKEND=d3d12).
- * - System D3D11: the system's D3D11 runtime, with no DXVK and no render graph (CS_NATIVE_D3D11=1). Legacy.
+ * - Vulkan: the render graph makes its own Vulkan device and owns Present. The default.
+ * - DirectX 12: the same on BasicRHI's D3D12 device (CS_ORG_NATIVE_BACKEND=d3d12).
  *
  * Where the mode comes from, first match wins:
- * 1. The switches: CS_ORG_NATIVE (and CS_ORG_NATIVE_BACKEND) or CS_NATIVE_D3D11 set by the user (environment, CommunityShaders.env or the switches file).
- * 2. A test run (CommunityShaders-Test.json): its own switches only (DXVK Vulkan when they set none), so the menu choice never
+ * 1. The switch CS_ORG_NATIVE_BACKEND, set by the user (environment, CommunityShaders.env or the switches file).
+ * 2. A test run (CommunityShaders-Test.json): its own switches only (Vulkan when they set none), so the menu choice never
  *    changes what a test runs.
  * 3. The override in the feature's ini (Data\Shaders\Features\GraphicsAPI.ini, [Override] Mode).
  * 4. The menu choice, saved in SettingsUser.json ("Graphics API": { "Mode": ... }).
- * 5. The default (DefaultMode): native Vulkan.
+ * 5. The default (DefaultMode): Vulkan.
  *
- * The ini and the settings file take any capitalization of these names (see FromKey):
- * dxvk, guest or legacy-compat (DXVK Vulkan); vulkan or vk; d3d12 or dx12; d3d11 or dx11.
+ * The ini and the settings file take any capitalization of these names (see FromKey): vulkan or vk; d3d12 or dx12.
+ * They may still hold the name of a mode Community Shaders no longer has (IsRemovedKey). That choice counts as none, and the menu
+ * says so once.
  *
- * The native modes also take "Multithreaded engine" (saved as "Multithreaded", on when missing): on, the render thread, the
+ * Both modes take "Multithreaded engine" (saved as "Multithreaded", on when missing): on, the render thread, the
  * simulation lane and presentation interpolation; off, lockstep (RenderGraph::Mode::Lockstep), input, update and render in order on
  * the main thread, the compatibility mode. CS_ORG_NATIVE_LOCKSTEP overrides it; a test run without that switch is multithreaded.
  */
@@ -34,10 +33,8 @@ struct GraphicsAPI : Feature
 {
 	enum class Mode : int
 	{
-		DXVK,
 		NativeVulkan,
 		NativeD3D12,
-		D3D11,
 		Count
 	};
 
@@ -55,7 +52,7 @@ struct GraphicsAPI : Feature
 
 	/**
 	 * @brief SKSEPlugin_Load, after the test configuration and before native mode's switches: picks the mode (see the struct's
-	 * comment) and sets CS_ORG_NATIVE and CS_ORG_NATIVE_BACKEND for it. Reads SettingsUser.json itself: State has not loaded yet.
+	 * comment) and sets CS_ORG_NATIVE_BACKEND for it. Reads SettingsUser.json itself: State has not loaded yet.
 	 */
 	static void ApplyAtBoot();
 
@@ -65,22 +62,22 @@ struct GraphicsAPI : Feature
 	/** @brief The mode this session runs on. */
 	static Mode BootMode();
 
-	/** @brief Whether this session's native mode is multithreaded (true outside native mode too). */
+	/** @brief Whether this session is multithreaded. */
 	static bool BootMultithreaded();
 
 	/** @brief What decided BootMode(). */
 	static Source BootSource();
 
-	/** @brief "dxvk", "vulkan", "d3d12" or "d3d11": the spelling the menu saves. */
+	/** @brief "vulkan" or "d3d12": the spelling the menu saves. */
 	static const char* Key(Mode a_mode);
 
-	/**
-	 * @brief The mode a key names; Mode::Count when it names none. Ignores ASCII case and surrounding whitespace. Takes Key()'s
-	 * spellings and the aliases guest and legacy-compat (DXVK), vk, dx12 and dx11.
-	 */
+	/** @brief The mode a key names; Mode::Count when it names none. Ignores ASCII case and surrounding whitespace. */
 	static Mode FromKey(std::string_view a_key);
 
-	/** @brief Whether this build can run a_mode (native modes need the render graph; D3D12 needs its backend). */
+	/** @brief Whether a key names a mode that runs the game on Direct3D 11 or DXVK, which settings files may still hold. */
+	static bool IsRemovedKey(std::string_view a_key);
+
+	/** @brief Whether this build can run a_mode (D3D12 needs its backend). */
 	static bool Available(Mode a_mode);
 
 	std::string GetName() override { return "Graphics API"; }
@@ -91,15 +88,21 @@ struct GraphicsAPI : Feature
 	bool IsAlwaysEnabled() const override { return true; }
 	std::pair<std::string, std::vector<std::string>> GetFeatureSummary() override;
 
+	/** @brief Shows the notice about a removed mode (IsRemovedKey) that ApplyAtBoot found, and saves that it was shown. */
+	void DataLoaded() override;
+
 	void DrawSettings() override;
 	void LoadSettings(json& o_json) override;
 	void SaveSettings(json& o_json) override;
 	void RestoreDefaultSettings() override;
 
-	/** @brief The mode a start with no choice runs: native Vulkan. */
+	/** @brief The mode a start with no choice runs: Vulkan. */
 	static Mode DefaultMode();
 
 	// The menu's choices, applied at the next start.
 	Mode selected = Mode::NativeVulkan;
 	bool multithreaded = true;
+
+	/** @brief The notice about a removed mode in GraphicsAPI.ini was shown. Saved, since the line stays in the file. */
+	bool removedModeNoticeShown = false;
 };

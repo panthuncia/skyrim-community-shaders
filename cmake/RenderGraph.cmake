@@ -6,7 +6,7 @@
 # CS_ORG_BACKEND=d3d12), from the extern/ submodules (BasicRHI, BasicTelemetry,
 # OpenRenderGraph, volk). To build against local changes to those libraries, point
 # CS_ORG_ROOT at another directory with the same side-by-side layout.
-# They are required: every build has the render graph. Plain D3D11 (CS_ORG=0) is a runtime mode.
+# They are required: every build has the render graph.
 
 # BasicRHI's D3D12 backend too, for the native mode's CS_ORG_BACKEND=d3d12 (src/RenderGraph/Native/D3D12Device.cpp).
 # Off builds the Vulkan backend alone; CS_ORG_BACKEND=d3d12 then fails at startup with that reason.

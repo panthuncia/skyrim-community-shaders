@@ -8,11 +8,9 @@
 #include <string>
 #include <vector>
 
-// Streamline and community upscalers. DXVK mode: on DXVK's Vulkan device through full interposition. Native mode: on the native
+// Streamline and community upscalers. On the native
 // device (Vulkan or D3D12), which BasicRHI creates through Streamline's manual hooking (DeviceCreateInfo::streamlineHost), with the
-// evaluate as a pass of the post stage (Upscaling's evaluate pass, ORGUpscaling::QueueEvaluate). System D3D11 (CS_NATIVE_D3D11=1):
-// DLSS on Streamline's D3D11 backend, recorded on the immediate context, and FSR on the FidelityFX SDK's D3D11 backend
-// (FidelityFXD3D11.h); sl.fsr and sl.xess have no D3D11 backend, and frame generation and Reflex are not offered there.
+// evaluate as a pass of the post stage (Upscaling's evaluate pass, ORGUpscaling::QueueEvaluate).
 
 class Streamline
 {

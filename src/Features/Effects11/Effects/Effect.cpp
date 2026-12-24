@@ -380,7 +380,7 @@ bool Effect::LoadFXFile()
 	if (ENBExtender::IsEncryptedSource(sourceCode)) {
 		if (graph) {
 			// Only FX11 reads ENB Extender's compiled binary, and graph mode has no FX11.
-			errors.push_back("Encrypted preset: its effects run only on the D3D11 path (CS_ORG=0)");
+			errors.push_back("Encrypted preset: its effects need the Direct3D 11 effects framework, which Community Shaders does not run");
 			return false;
 		}
 		uiDefines.clear();

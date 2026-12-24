@@ -34,7 +34,7 @@ namespace RenderGraph::Engine::Tripwire
 		{
 			::RenderGraph::Fatal("guest mode (DXVK with the render graph)",
 				fmt::format("the engine's device and context could not be wrapped: {}. Guest mode withholds the engine's draws through these handles, so it "
-							"cannot run without them. Set CS_ORG=0 to play without the render graph.",
+							"cannot run without them.",
 					a_why));
 		}
 

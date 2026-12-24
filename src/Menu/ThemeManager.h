@@ -272,6 +272,7 @@ public:
 		static constexpr size_t PALETTE_RECENT_COUNT = 8;    // Recent picks remembered for the empty query
 		static constexpr float PALETTE_ROW_PAD_Y = 4.0f;     // Vertical padding of a result row
 		static constexpr float BASELINE_CONFLICT_TOAST_SECONDS = 12.0f;
+		static constexpr float REMOVED_MODE_TOAST_SECONDS = 25.0f;  // How long the notice about a removed graphics API stays
 		static constexpr float PALETTE_TOAST_SECONDS = 4.0f;        // How long the "Look under" toast stays
 		static constexpr float PALETTE_MIN_FILL_ALPHA = 0.97f;      // Palette panel fill opacity floor, so the menu behind never shows through
 		static constexpr size_t PALETTE_GROUP_MAX = 12;             // Results per kind on the All scope; the rest wait behind the kind's scope

@@ -10,7 +10,6 @@
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/Frame/SizeHistory.h"
-#include "RenderGraph/Mode.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "State.h"
 
@@ -47,8 +46,6 @@ namespace Diagnostics::Sections
 		public:
 			std::string Unavailable() const override
 			{
-				if (!RenderGraph::Mode::Native())
-					return fmt::format("the graphics mode is {}: only the native modes submit the whole frame through the render graph", RenderGraph::Mode::Name(RenderGraph::Mode::Current()));
 				if (!RenderGraphRuntime::Get().Host())
 					return "the render graph is not running";
 				return {};

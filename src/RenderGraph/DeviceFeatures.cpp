@@ -12,31 +12,21 @@ namespace RenderGraph
 {
 	namespace
 	{
-		/** @brief The mode as the Graphics API menu names it. */
-		std::string ModeLabel()
+		/** @brief A graphics API as the Graphics API menu names it. */
+		std::string ApiLabel(bool a_d3d12)
 		{
-			switch (Mode::Current()) {
-			case Mode::Kind::NativeVulkan:
-				return T("feature.graphics_api.mode_vulkan", "Native Vulkan (experimental)");
-			case Mode::Kind::NativeD3D12:
-				return T("feature.graphics_api.mode_d3d12", "Native Direct3D 12 (experimental)");
-			default:
-				return T("feature.graphics_api.mode_dxvk", "DXVK Vulkan");
-			}
+			return a_d3d12 ? T("feature.graphics_api.mode_d3d12", "DirectX 12") : T("feature.graphics_api.mode_vulkan", "Vulkan");
 		}
 
-		/**
-		 * @brief How to switch modes. A native mode falls back to DXVK, which runs on more GPUs. DXVK falls back to the system's
-		 * Direct3D 11, which has no render graph.
-		 */
+		std::string ModeLabel() { return ApiLabel(Mode::NativeD3D12()); }
+
+		/** @brief How to switch to the other API: a driver may offer a feature on one and not on the other. */
 		std::string Advice()
 		{
-			const bool native = Mode::Native();
+			const bool toD3D12 = !Mode::NativeD3D12();
 			return I18n::GetSingleton()->Format("ui.gpu_features.advice",
-				{ { "fallback", native ? T("feature.graphics_api.mode_dxvk", "DXVK Vulkan") : T("feature.graphics_api.mode_d3d11", "System Direct3D 11 (legacy)") },
-					{ "ini", Util::PathHelpers::GetFeatureIniPath("GraphicsAPI").string() }, { "key", native ? "dxvk" : "d3d11" } },
-				"Update the GPU driver. If that does not help, choose another graphics API, such as {fallback}: in the Community Shaders menu "
-				"(Graphics API), or with these lines in {ini}:\n\n[Override]\nMode = {key}");
+				{ { "fallback", ApiLabel(toD3D12) }, { "ini", Util::PathHelpers::GetFeatureIniPath("GraphicsAPI").string() }, { "key", toD3D12 ? "d3d12" : "vulkan" } },
+				"Update the GPU driver. If that does not help, choose the other graphics API, {fallback}, with these lines in {ini}:\n\n[Override]\nMode = {key}");
 		}
 	}
 

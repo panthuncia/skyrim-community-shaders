@@ -290,12 +290,6 @@ void DrawcallLimitFix::PostPostLoad()
 		RenderGraph::Engine::Native::RequireDclf(unavailableReason);
 		return;
 	}
-	// DCLF draws only through the render graph. In plain D3D11 mode (CS_ORG=0) it is not installed.
-	if (!RenderGraph::Engine::GraphMode()) {
-		unavailableReason = "DCLF draws only through the render graph, and this session runs without it";
-		logger::info("[DCLF] not installed: the session runs without the render graph; the game renders natively");
-		return;
-	}
 	// CS_DCLF=0 is the baseline, with nothing installed. Unset means on. Graph mode fails at its switch check before this.
 	if (SceneRenderer::SwitchValue(SceneRenderer::Switch::Dclf) == "0") {
 		logger::info("[DCLF] CS_DCLF=0; the feature stays off and the game renders natively");
@@ -376,14 +370,12 @@ void DrawcallLimitFix::SetupResources()
 	const bool d3d12 = ::RenderGraph::Backend::IsD3D12();
 	if (installed && RenderGraphRuntime::Get().IsActive())
 		SceneRenderer::ShaderPrograms::Get().StartPrecompile();
-	// Runs right after the render graph tried to adopt DXVK's device. The hooks went in before any device existed.
-	// Without the graph or indirect pipelines there is nothing to draw with, and graph mode needs DCLF, so that is fatal.
+	// Runs right after the render graph's setup. The hooks went in before any device existed.
+	// Without indirect pipelines there is nothing to draw with, so that is fatal.
 	if (!installed)
 		return;
 	auto& graph = RenderGraphRuntime::Get();
-	if (!graph.IsActive())
-		unavailableReason = graph.GetDisabledReason();
-	else if (!graph.Host())
+	if (!graph.Host())
 		unavailableReason = "the render graph has no host";
 	else if (!SceneRenderer::DrawPipelines::Get().Enabled())
 		unavailableReason = "the GPU or driver lacks the indirect pipelines DCLF draws with (see the [DCLF] Indirect pipelines line)";

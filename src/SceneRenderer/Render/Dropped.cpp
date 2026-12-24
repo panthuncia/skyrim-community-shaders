@@ -2,7 +2,6 @@
 
 #include "SceneRenderer/Settings/Switches.h"
 #include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/Mode.h"
 
 #include <atomic>
 #include <map>
@@ -34,19 +33,6 @@ namespace SceneRenderer
 		}
 	}
 
-	bool DropsNoted()
-	{
-		static const bool graph = ::RenderGraph::Mode::Graph();
-		return graph;
-	}
-
-	const char* LeftOutPhrase(bool a_plural)
-	{
-		if (DropsNoted())
-			return a_plural ? "are not drawn" : "is not drawn";
-		return a_plural ? "stay the engine's" : "stays the engine's";
-	}
-
 	bool CoverageStrict()
 	{
 		static const bool strict = SwitchEnabled(Switch::CoverageStrict);
@@ -55,8 +41,6 @@ namespace SceneRenderer
 
 	void NoteDropped(std::string_view a_family, std::string_view a_reason, std::string_view a_name)
 	{
-		if (!DropsNoted())
-			return;
 		total.fetch_add(1, std::memory_order_relaxed);
 		{
 			std::scoped_lock guard(lock);

@@ -15,7 +15,6 @@
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Frame/Recipe.h"
 #include "RenderGraph/Frame/SizeHistory.h"
-#include "RenderGraph/Mode.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Snapshot/FrameCamera.h"
@@ -289,8 +288,6 @@ namespace Diagnostics::Sections
 		public:
 			std::string Unavailable() const override
 			{
-				if (!RenderGraph::Mode::Native())
-					return "only the native modes record their epochs ahead";
 				if (!RenderGraphRuntime::Get().Host())
 					return "the render graph is not running";
 				return {};

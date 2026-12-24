@@ -70,8 +70,6 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::NoteRootViewLeftOut(std::uint32_t a_slot, std::string_view a_reason) const
 	{
-		if (!DropsNoted())
-			return;
 		auto* geometry = tables.objectGeometry[a_slot];
 		{
 			std::scoped_lock guard(rootViewLeftOutLock);
