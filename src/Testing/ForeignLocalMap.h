@@ -14,8 +14,11 @@
  */
 namespace Testing::ForeignLocalMap
 {
-	/** @brief Main thread: asks for one map, and once it is drawn for one in each of the next a_maps HUD displays. */
-	void Start(std::uint32_t a_maps);
+	/**
+	 * @brief Main thread: asks for one map, and once it is drawn for one in each of the next a_maps HUD displays. With a_scene the plugin
+	 * submits the map's scene by itself (ForeignScene::SubmitAsPlugin) and does not call LocalMapRenderer::Render.
+	 */
+	void Start(std::uint32_t a_maps, bool a_scene);
 
 	/** @brief Main thread, each game update (Testing::OnGameUpdate): the plugin's draws and the reads that arrived. */
 	void OnGameUpdate();

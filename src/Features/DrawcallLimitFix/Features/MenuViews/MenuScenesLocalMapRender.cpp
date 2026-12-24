@@ -12,6 +12,7 @@
 #include "Snapshot/ShadowCameras.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
 
+#include "Compat/LocalMapUpgrade.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Scaleform/Scaleform.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
@@ -91,7 +92,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			std::uint64_t id = 0;  // rising, from 1. 0 for the map menu's, which is drawn at once
 			Inputs in;             // without its scene node
 			ShadowCameras::Camera camera;
-			std::array<float, 2> texel{};  // 1 / the local map's size
+			::RenderGraph::Engine::ImageSpace::LocalMapForm form;  // ISLocalMap's
 			bool water = false;
 			bool fogOfWar = false;
 			std::vector<Entry> order;  // the draw order
@@ -197,7 +198,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		 * @brief The first half: everything the local map's draws read of the engine. Null without a camera. A capture point: the game
 		 * thread, or the UI stage's DrawInterface, during which the game thread does not run.
 		 */
-		std::shared_ptr<LocalMapRequest> CopyLocalMap(const void* a_renderer)
+		std::shared_ptr<LocalMapRequest> CopyLocalMap(const void* a_renderer, const Compat::LocalMapUpgrade::Look& a_look)
 		{
 			ZoneScopedN("CS.LocalMap.Copy");
 			const auto start = MapClock::now();
@@ -213,7 +214,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			out->Hold(out->in.technique.shadowMask);
 			ShadowCameras::CameraMatrices(camera, out->camera);
 			static const REL::Relocation<const std::uint32_t*> width{ RELOCATION_ID(524976, 411457) }, height{ RELOCATION_ID(524977, 411458) };
-			out->texel = { 1.0f / static_cast<float>(*width.get()), 1.0f / static_cast<float>(*height.get()) };
+			out->form.texel = { 1.0f / static_cast<float>(*width.get()), 1.0f / static_cast<float>(*height.get()) };
+			out->form.fogOfWar = scene.fogOfWar;
+			out->form.look = a_look;
 			out->water = scene.water;
 
 			// The land and objects batch, then its water (the post-resolve group after them, FinishAccumulatingPostResolveDepth).
@@ -319,6 +322,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			// A plugin's map. The render thread keeps the newest one until it can draw all of it.
 			std::uint64_t newest = 0;                       // the newest request taken from a ticket
 			std::shared_ptr<const LocalMapRequest> waiting;
+			// Newer maps come in before one can be drawn whole. Then the newest is drawn without what still waits, so a plugin that asks in
+			// every update has its map while textures stream in.
+			bool repeated = false;
 			std::uint32_t blockedBy = ~0u;                  // the entry it waits for, ~0u for none
 		};
 		/** @brief The render owner's. */
@@ -330,8 +336,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		/**
 		 * @brief The second half: a_request's draws and ISLocalMap. With a_whole the map is drawn whole or not at all: false while a draw
-		 * waits for its shader or a texture (Waits), whose entry a_blockedBy then names. Else such a draw is left out, and the map
-		 * menu's next render has it. The memory is held and the clients can take the runs. Render owner, inside the UI stage.
+		 * waits for its shader or a texture (Waits). Else such a draw is left out, and the next render has it. a_blockedBy, which may be
+		 * null, gets the entry of such a draw. The memory is held and the clients can take the runs. Render owner, inside the UI stage.
 		 */
 		bool DrawLocalMap(const LocalMapRequest& a_request, bool a_whole, std::uint32_t* a_blockedBy)
 		{
@@ -350,9 +356,10 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				const char* why = draws.Add(entry, ofFog ? *fog : *map, ofFog ? fogFrame : mapFrame, detail);
 				if (!why)
 					continue;
-				if (a_whole && Waits(why)) {
+				if (a_blockedBy && Waits(why)) {
 					*a_blockedBy = i;
-					return false;
+					if (a_whole)
+						return false;
 				}
 				Refuse("local map", MapBatchName(entry.batch), draws.NameAt(entry), why, detail, state.leftOut);
 			}
@@ -367,8 +374,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			SceneDraws::Hand(map);
 			if (a_request.fogOfWar)
 				SceneDraws::Hand(fog);
-			// ISLocalMap from kLOCAL_MAP_SWAP into kLOCAL_MAP, its row 1 / the local map's size.
-			if (!::RenderGraph::Engine::ImageSpace::LocalMapEffect(a_request.texel[0], a_request.texel[1]))
+			// ISLocalMap from kLOCAL_MAP_SWAP into kLOCAL_MAP, with the request's form.
+			if (!::RenderGraph::Engine::ImageSpace::LocalMapEffect(a_request.form))
 				::RenderGraph::Fatal("local map", "ISLocalMap could not be staged");
 			if (state.renders++ == 0)
 				logger::info("[DCLF] local map: the first native render: {} visible, {} land and object draws, {} fog of war draws", a_request.visible, mapDraws, fogDraws);
@@ -412,7 +419,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		/**
 		 * @brief Draws a plugin's map at the start of the UI stage, before the displays that may show it. Each request is drawn once, so a
-		 * ticket rendered again draws none. It waits here while the targets have no memory, a shader compiles or a texture streams in, and
+		 * ticket rendered again draws none. It waits here while the targets have no memory, a shader compiles or a texture streams in (unless newer maps keep coming), and
 		 * while the map menu draws its own map into the same targets. The frame waits for none of these.
 		 */
 		void DrawRequestedMap(bool a_mapMenu)
@@ -420,6 +427,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			auto& state = MapDrawing();
 			if (const auto part = std::static_pointer_cast<const LocalMapRequest>(TicketPartHeld(TicketPart::LocalMap)); part && part->id > state.newest) {
 				state.newest = part->id;
+				state.repeated |= state.waiting != nullptr;
 				state.waiting = part;
 				state.blockedBy = ~0u;
 			}
@@ -429,7 +437,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			const auto start = MapClock::now();
 			const auto request = state.waiting;
 			// The entry the last try stopped at, alone: until it can be drawn, the rest need not be tried.
-			if (state.blockedBy != ~0u) {
+			if (state.blockedBy != ~0u && !state.repeated) {
 				Family::BeginBatch();
 				const auto& entry = request->order[state.blockedBy];
 				Run probe{ .view = entry.batch == MapBatch::Fog ? View::LocalMapFog : View::LocalMap };
@@ -438,10 +446,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				const char* why = LocalMapDraws(*request).Add(entry, probe, frame, detail);
 				if (why && Waits(why))
 					return;
-				state.blockedBy = ~0u;
 			}
-			if (!DrawLocalMap(*request, true, &state.blockedBy))
+			state.blockedBy = ~0u;
+			if (!DrawLocalMap(*request, !state.repeated, &state.blockedBy))
 				return;
+			// Once nothing waits, maps are drawn whole again.
+			state.repeated = state.repeated && state.blockedBy != ~0u;
 			state.waiting = nullptr;
 			const auto renderUs = MicrosecondsSince(start);
 			auto& costs = MapCosts();
@@ -459,7 +469,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	{
 		if (!CanDrawLocalMap())
 			return;
-		if (const auto request = CopyLocalMap(a_renderer))
+		if (const auto request = CopyLocalMap(a_renderer, ::RenderGraph::Engine::ImageSpace::MapMenuLook()))
 			DrawLocalMap(*request, false, nullptr);
 	}
 
@@ -471,7 +481,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		if (!globals)
 			return;
 		const FrameGlobals::Scope scope(globals);
-		auto request = CopyLocalMap(a_renderer);
+		auto request = CopyLocalMap(a_renderer, Compat::LocalMapUpgrade::Read());
 		if (!request)
 			return;
 		static std::uint64_t s_id = 0;

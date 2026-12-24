@@ -85,6 +85,7 @@ float4 PSShow(V i) : SV_Target
 		struct State
 		{
 			bool running = false, made = false;
+			bool scene = false;  // the plugin submits the scene by itself
 			std::string failed;  // why the plugin gave up
 			std::uint32_t left = 0;
 			std::uint64_t askedAtStart = 0, drawnAtStart = 0;
@@ -297,6 +298,13 @@ float4 PSShow(V i) : SV_Target
 					return;
 				--s.left;
 			}
+			const auto before = Asked();
+			if (s.scene) {
+				ForeignScene::SubmitAsPlugin();
+				if (Asked() != before + 1)
+					Fail(fmt::format("CS took {} maps from one scene the plugin submitted", Asked() - before));
+				return;
+			}
 			auto* map = ForeignScene::PlacedLocalMap();
 			if (!map)
 				return Fail("the plugin's local map could not be made");
@@ -307,7 +315,7 @@ float4 PSShow(V i) : SV_Target
 		}
 	}
 
-	void Start(std::uint32_t a_maps)
+	void Start(std::uint32_t a_maps, bool a_scene)
 	{
 		auto& s = S();
 		if (!RenderGraph::Engine::Native::Active() || !Tripwire::EngineDevice() || !Tripwire::EngineContext())
@@ -316,9 +324,10 @@ float4 PSShow(V i) : SV_Target
 		s.askedAtStart = costs.asked;
 		s.drawnAtStart = costs.drawn;
 		s.left = a_maps;
+		s.scene = a_scene;
 		s.running = true;
 		ForeignScene::SetHudDisplay(&HudDisplay);
-		logger::info("[TEST] localmapplugin: asking for one map, then {} more", a_maps);
+		logger::info("[TEST] localmapplugin: asking for one map, then {} more, {}", a_maps, a_scene ? "as scenes of its own" : "through LocalMapRenderer::Render");
 	}
 
 	void OnGameUpdate()
@@ -364,7 +373,7 @@ float4 PSShow(V i) : SV_Target
 
 namespace Testing::ForeignLocalMap
 {
-	void Start(std::uint32_t) {}
+	void Start(std::uint32_t, bool) {}
 	void OnGameUpdate() {}
 	bool Check(std::string&) { return true; }
 }

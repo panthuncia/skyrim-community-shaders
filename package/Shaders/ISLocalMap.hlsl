@@ -24,6 +24,9 @@ struct PS_OUTPUT
 #if defined(PSHADER)
 #	if defined(CS_ORG_BINDLESS)
 static float4 TexelSize = OrgEngineRow(PerGeometryAt, 0);
+// The map's form: x nonzero keeps the scene's colours, y nonzero fades to a circle, z nonzero ignores the fog of war, w is the
+// lowest opacity before the fog and the fade. A row of zeros is the game's own map.
+static float4 MapForm = OrgEngineRow(PerGeometryAt, 1);
 #	else
 SamplerState ImageSampler : register(s0);
 
@@ -33,6 +36,7 @@ cbuffer PerGeometry : register(b2)
 {
 	float4 TexelSize : packoffset(c0);
 };
+static const float4 MapForm = 0;
 #	endif
 
 PS_OUTPUT main(PS_INPUT input)
@@ -67,10 +71,20 @@ PS_OUTPUT main(PS_INPUT input)
 	float4 colorCC = ImageTex.Sample(ImageSampler, input.TexCoord);
 	float luminance = Color::RGBToLuminanceAlternative(colorCC.xyz);
 
-	float alpha = (dot(4 * (pow(colorLR, 2) + pow(colorBT, 2)), 1.75) + luminance) * (1 - colorCC.w);
-	float2 edgeFadeFactor = 1 - pow(2 * abs(input.TexCoord - 0.5), 5);
+	float opacity = dot(4 * (pow(colorLR, 2) + pow(colorBT, 2)), 1.75) + luminance;
+	if (MapForm.w > 0)
+		opacity = max(opacity, MapForm.w);
+	// The fog of war's batch writes alpha only, over a clear to 1. Without that batch the alpha says nothing about the map.
+	float alpha = opacity * (MapForm.z != 0 ? 1 : 1 - colorCC.w);
 
-	psout.Color.xyz = 1.04 * luminance;
+	float2 fromCentre = 2 * abs(input.TexCoord - 0.5);
+	float2 edgeFadeFactor = 1 - pow(fromCentre, 5);
+	if (MapForm.y != 0) {
+		// Opaque up to close to the inscribed circle, where it falls to 0. Squared, it falls as fast as the square's corners do.
+		edgeFadeFactor = saturate(1 - pow(dot(fromCentre, fromCentre), 7));
+	}
+
+	psout.Color.xyz = MapForm.x != 0 ? colorCC.xyz : 1.04 * luminance;
 	psout.Color.w = alpha * edgeFadeFactor.x * edgeFadeFactor.y;
 
 	return psout;

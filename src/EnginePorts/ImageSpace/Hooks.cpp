@@ -3,6 +3,7 @@
 #include "EnginePorts/ImageSpace/Hooks.h"
 #include "EngineZones.h"
 #include "EnginePorts/CodeCheck.h"
+#include "Compat/LocalMapUpgrade.h"
 #include "EnginePorts/Engine.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
@@ -14,7 +15,9 @@
 #include "EnginePorts/ImageSpace/StartSteps.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
+#include "EnginePorts/MainTick.h"
 #include "EnginePorts/Scaleform/Scaleform.h"
+#include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/FrameAnchors.h"
@@ -24,10 +27,12 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <intrin.h>
 #include <utility>
 #include <vector>
 
@@ -117,11 +122,16 @@ namespace RenderGraph::Engine::ImageSpace
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
+		std::atomic<bool (*)(const void*)> g_foreignLocalMap{ nullptr };
+
 		/** @brief ImageSpaceManager::RenderEffect (99025 / 105676). */
 		struct RenderEffect
 		{
 			static void thunk(void* a_manager, std::uint32_t a_effect, std::uint64_t a_source, std::uint64_t a_destination, std::uint64_t a_param)
 			{
+				if (const auto take = g_foreignLocalMap.load(std::memory_order_acquire);
+					take && a_effect == RE::ImageSpaceManager::GetCurrentIndex(Effects::ISLocalMap) && take(_ReturnAddress()))
+					return;
 				Scaleform::NoteOtherUiWork("an ImageSpace effect");
 				const MenuEffectCall call(a_effect, static_cast<std::int32_t>(a_source), static_cast<std::int32_t>(a_destination));
 				func(a_manager, a_effect, a_source, a_destination, a_param);
@@ -272,6 +282,42 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 
 		/**
+		* @brief Main thread: logs each effect whose pixel shader a plugin has replaced, once. CS draws the effects with its own shaders, so
+		* the plugin's has no effect. The engine's shaders are CS's handles; one a plugin made is not.
+		*/
+		void CheckReplacedShaders()
+		{
+			CS_ENGINE_READ_MARK(ImageSpace, CapturePoint);
+			static std::array<bool, kEffects.size()> s_logged{};
+			auto* manager = RE::ImageSpaceManager::GetSingleton();
+			if (!manager)
+				return;
+			for (std::size_t i = 0; i < kEffects.size(); ++i) {
+				if (kEffects[i].own || s_logged[i] || (kEffects[i].id == Effects::ISLocalMap && Compat::LocalMapUpgrade::Heard()))
+					continue;
+				const std::uint32_t index = RE::ImageSpaceManager::GetCurrentIndex(kEffects[i].id);
+				if (index >= manager->effects.free_idx() || index >= manager->effects.capacity())
+					continue;
+				const auto* effect = static_cast<const RE::BSImagespaceShader*>(manager->effects[static_cast<decltype(manager->effects)::size_type>(index)]);
+				const auto* pixel = effect ? NativeSteps::PixelShaderOf(*effect) : nullptr;
+				if (!pixel || !pixel->shader || Tripwire::IsHandle(pixel->shader))
+					continue;
+				s_logged[i] = true;
+				logger::warn("[ORG] image effects: a plugin replaced the pixel shader of {}; Community Shaders draws the effect with its own shader, so the plugin's has no effect",
+					kEffects[i].effectName);
+			}
+		}
+
+		/** @brief CheckReplacedShaders now and then: a plugin can replace a shader at any time, and only the log depends on it. */
+		void ReplacedShadersTick()
+		{
+			constexpr std::uint32_t kTicks = 600;
+			static std::uint32_t s_tick = 0;
+			if (s_tick++ % kTicks == 0)
+				CheckReplacedShaders();
+		}
+
+		/**
 		* @brief Puts CS's hook back where an engine call still has to reach it: the entries other code was laid over, and the Render of the copy
 		* effect, which the engine's menu copies draw with.
 		*/
@@ -337,9 +383,15 @@ namespace RenderGraph::Engine::ImageSpace
 		if (!state.installed)
 			RenderGraph::Fatal("ImageSpace", "a hook could not be installed");
 		SaveHookedEntries();
+		MainTick::Add("the ImageSpace shader check", &ReplacedShadersTick);
 		logger::info(
 			"[ORG] ImageSpace: hooks installed (BSImagespaceShader::Render and its explicit-target form, DispatchComputeShader, the compute SAO, DrawTriShape, "
 			"DispatchCSShader, RenderEffect and its texture form)");
+	}
+
+	void SetForeignLocalMap(bool (*a_take)(const void* a_caller))
+	{
+		g_foreignLocalMap.store(a_take, std::memory_order_release);
 	}
 
 	void RenderWorldImageSpace()

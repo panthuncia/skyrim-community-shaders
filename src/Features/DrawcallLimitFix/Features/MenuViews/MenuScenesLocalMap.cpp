@@ -4,6 +4,7 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
+#include "Compat/Compat.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Render/Direct/CullSimd.h"
 #include "Snapshot/ShadowCameras.h"
@@ -74,9 +75,10 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		auto* interior = tes ? tes->interiorCell : nullptr;
 		auto* worldSpace = tes ? tes->GetRuntimeData2().worldSpace : nullptr;
 		// Land draws unless the worldspace has fixed dimensions (flag 0x40); water only in an exterior that is not a small world
-		// (worldspace flag 1).
+		// (worldspace flag 1). Local Map Upgrade draws the water of small worlds too.
 		const bool land = !worldSpace || !worldSpace->flags.any(RE::TESWorldSpace::Flag::kFixedDimensions);
-		scene.water = !interior && !(worldSpace && worldSpace->flags.any(RE::TESWorldSpace::Flag::kSmallWorld));
+		const bool smallWorld = worldSpace && worldSpace->flags.any(RE::TESWorldSpace::Flag::kSmallWorld);
+		scene.water = !interior && (!smallWorld || Compat::IsLoaded(Compat::Mod::LocalMapUpgrade));
 		// The loaded cells, or the interior cell; an exterior adds its worldspace's attached sky cell.
 		if (interior)
 			AddCell(interior, land, scene.roots);

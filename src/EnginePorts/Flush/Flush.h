@@ -19,6 +19,12 @@ namespace RenderGraph::Engine::Flush
 	void Install();
 
 	/**
+	 * @brief Install time: a_take is asked first in every Renderer::SubmitAccumulator, on the calling thread. When it returns true the scene
+	 * is drawn another way, and the engine's submit does not run.
+	 */
+	void SetForeignSubmit(bool (*a_take)(const void* a_caller, void* a_camera, void* a_accumulator));
+
+	/**
 	 * @brief Binds a vertex shader for CS's BeginTechnique thunk. In graph mode it goes to the engine's context handle, which keeps it
 	 * and draws nothing; in plain D3D11 mode to the context. a_shader is the engine's object, a handle or not.
 	 */
