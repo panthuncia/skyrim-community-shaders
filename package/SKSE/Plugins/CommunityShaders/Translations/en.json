@@ -4211,7 +4211,6 @@
     "feature.screen_space_gi.quarter_res": "Quarter Res",
     "feature.screen_space_gi.reference": "Reference",
     "feature.screen_space_gi.reference_tooltip": "Reference mode.",
-    "feature.screen_space_gi.shader_compile_error": "Compute shaders failed to compile!",
     "feature.screen_space_gi.show_advanced": "Show Advanced Options",
     "feature.screen_space_gi.slices": "Slices",
     "feature.screen_space_gi.slices_tooltip": "How many directions do the samples take.\nControls noise.",

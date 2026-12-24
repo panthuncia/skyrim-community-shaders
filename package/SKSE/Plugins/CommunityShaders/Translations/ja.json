@@ -3701,7 +3701,6 @@
     "feature.screen_space_gi.quarter_res": "4 分の 1 の解像度",
     "feature.screen_space_gi.reference": "リファレンス",
     "feature.screen_space_gi.reference_tooltip": "リファレンスモードです。",
-    "feature.screen_space_gi.shader_compile_error": "コンピュートシェーダーのコンパイルに失敗しました!",
     "feature.screen_space_gi.show_advanced": "詳細なオプションを表示",
     "feature.screen_space_gi.slices": "スライス",
     "feature.screen_space_gi.slices_tooltip": "サンプルが取る方向の数です。\nノイズを制御します。",

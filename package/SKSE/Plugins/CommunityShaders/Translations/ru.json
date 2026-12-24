@@ -3703,7 +3703,6 @@
     "feature.screen_space_gi.quarter_res": "Четверть разрешения",
     "feature.screen_space_gi.reference": "Эталон",
     "feature.screen_space_gi.reference_tooltip": "Эталонный режим.",
-    "feature.screen_space_gi.shader_compile_error": "Ошибка компиляции вычислительных шейдеров!",
     "feature.screen_space_gi.show_advanced": "Показать расширенные параметры",
     "feature.screen_space_gi.slices": "Срезы",
     "feature.screen_space_gi.slices_tooltip": "Количество направлений для образцов.\nУправляет шумом.",

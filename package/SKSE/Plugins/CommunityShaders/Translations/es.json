@@ -3703,7 +3703,6 @@
     "feature.screen_space_gi.quarter_res": "Cuarto de resolución",
     "feature.screen_space_gi.reference": "Referencia",
     "feature.screen_space_gi.reference_tooltip": "Modo de referencia.",
-    "feature.screen_space_gi.shader_compile_error": "¡Los shaders de cómputo no se pudieron compilar!",
     "feature.screen_space_gi.show_advanced": "Mostrar opciones avanzadas",
     "feature.screen_space_gi.slices": "Cortes",
     "feature.screen_space_gi.slices_tooltip": "Cuántas direcciones toman las muestras.\nControla el ruido.",

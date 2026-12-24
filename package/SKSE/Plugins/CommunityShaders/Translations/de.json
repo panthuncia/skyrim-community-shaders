@@ -3703,7 +3703,6 @@
     "feature.screen_space_gi.quarter_res": "Viertelauflösung",
     "feature.screen_space_gi.reference": "Referenz",
     "feature.screen_space_gi.reference_tooltip": "Referenzmodus.",
-    "feature.screen_space_gi.shader_compile_error": "Compute-Shader konnten nicht kompiliert werden!",
     "feature.screen_space_gi.show_advanced": "Erweiterte Optionen anzeigen",
     "feature.screen_space_gi.slices": "Slices",
     "feature.screen_space_gi.slices_tooltip": "Wie viele Richtungen die Samples nehmen.\nSteuert das Rauschen.",

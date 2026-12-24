@@ -2,21 +2,20 @@
 
 #include "RenderGraph/Port.h"
 
-#include <d3d11.h>
 #include <memory>
 #include <string_view>
 
 /**
-* @brief Screen Space GI on the render graph, in graph mode.
+* @brief Screen Space GI on the render graph.
 *
-* The D3D11 chain as compute passes at the DeferredPasses anchor. Each dispatch goes through its run gate entry, which the
+* The chain runs as compute passes at the DeferredPasses anchor. Each dispatch goes through its run gate entry, which the
 * commit opens with this frame's group counts, so a kept recording follows the render size.
 * Its textures, programs and client follow the frame revisions: the textures the next frame reads
 * are declared on the display size and the settings that make them exist, one texel while they do not; the programs on the
 * define settings; the client on the shape settings, with the transients made at each registration. The composite's inputs
-* are four published slots, exported to D3D11, which read zero while SSGI is off. A history reset is a gated clear the commit
+* are four published slots, which read zero while SSGI is off. A history reset is a gated clear the commit
 * opens: on a loading screen, a new version, a new configuration or size, or opening a flat world map (which turns SSGI off).
-* In graph mode any failure is fatal. Render thread throughout. Free of ORG/Vulkan includes.
+* Any failure is fatal. Render thread throughout. Free of ORG/Vulkan includes.
 */
 class ORGScreenSpaceGI : public RenderGraph::Port<ORGScreenSpaceGI>
 {
@@ -30,24 +29,13 @@ public:
 	static constexpr std::string_view kSpecularId = "SSGI::CompositeSpecular";
 
 	/**
-	* @brief Call at SetupResources, once a session. Declares the textures, programs and client.
-	* @return Whether the graph path runs: false outside graph mode. In graph mode a failure is fatal.
+	* @brief Call at SetupResources, once a session. Declares the textures, programs and client. A failure is fatal.
 	*/
-	bool Setup(const D3D11_TEXTURE2D_DESC& a_main);
+	void Setup();
 
-	/** @brief Before the frame's DeferredPasses anchor. Observes the noise texture, so a new one makes the client at the next revision. */
+	/** @brief Before the frame's DeferredPasses anchor. Takes a queued history reset and notes the engine inputs the client is made for. */
 	void Prepass();
 
-
-	/** @brief The published outputs while the graph path runs, zero while the adopted revision has SSGI off. Nulls otherwise. */
-	struct Outputs
-	{
-		ID3D11ShaderResourceView* ao = nullptr;
-		ID3D11ShaderResourceView* y = nullptr;
-		ID3D11ShaderResourceView* coCg = nullptr;
-		ID3D11ShaderResourceView* specular = nullptr;
-	};
-	Outputs GetOutputs() const;
 	~ORGScreenSpaceGI();
 
 private:
