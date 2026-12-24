@@ -98,7 +98,7 @@ namespace SceneRenderer
 		void OnChildDetached(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			const auto& event = *reinterpret_cast<const SWF_ChildEvent*>(a_event);
-			const auto& child = *static_cast<const RE::NiAVObject*>(event.child);
+			const auto& child = *static_cast<const RE::NiAVObject*>(event.child);  // lifetime-ok: in its hook
 			ScenePublish::NoteDetached(child, *static_cast<const RE::NiAVObject*>(event.parent));
 			// A child in a portal graph's always-render list stays in the world without its parent.
 			if (!child.parent && AlwaysRender::Listed(&child))

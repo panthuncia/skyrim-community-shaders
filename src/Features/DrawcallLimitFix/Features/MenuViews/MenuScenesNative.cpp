@@ -1353,7 +1353,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			// as it is.
 			if (alpha && alpha->GetAlphaBlending())
 				state.blend = DrawnBlendModeOf(alpha->alphaFlags);
-			else if (const auto* material = a_effect ? static_cast<const RE::BSEffectShaderMaterial*>(a_property.material) : nullptr;
+			else if (const auto* material = a_effect ? static_cast<const RE::BSEffectShaderMaterial*>(a_property.material) : nullptr;  // lifetime-ok: the property holds it
 				material && material->baseColor.alpha < 1.0f && a_property.flags.none(Flag::kDecal, Flag::kDynamicDecal))
 				state.blend = 1;  // a material alpha below one blends alpha over
 			if (alpha && alpha->GetAlphaTesting())
