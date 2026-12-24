@@ -122,59 +122,6 @@ void RealRain::UpdateLayerShaders(bool a_shells, bool a_curtains)
 	}
 }
 
-void RealRain::BindRainResources(RainResourceSlots& a_saved)
-{
-	const auto view = [](const auto& a_resource) -> ID3D11ShaderResourceView* { return a_resource ? a_resource->srv.get() : nullptr; };
-	std::array<std::pair<UINT, ID3D11ShaderResourceView*>, std::tuple_size_v<RainResourceSlots>> bindings{};
-	size_t count = 0;
-	// Registers from PhysicalSky/Common.hlsli
-	if (auto& sky = globals::features::physicalSky; sky.IsRendering()) {
-		for (const auto& binding : std::initializer_list<std::pair<UINT, ID3D11ShaderResourceView*>>{
-				 { 61, view(sky.texTrLut) },
-				 { 62, view(sky.texSvLut) },
-				 { 63, view(sky.texApLut) },
-				 { 64, view(sky.texApShadow) },
-				 { 66, view(sky.texSkyTail) },
-				 { 67, view(sky.texVolCubeAux) },  // Cloud cubemap depth
-				 { 109, view(sky.texLightningCubeLum) },
-				 { 110, view(sky.texVolTr) },   // Main-view cloud, for the curtains' haze (ViewMedium::SampleViewMedium)
-				 { 111, view(sky.texVolLum) },  //
-				 { 113, view(sky.texLightningChannels) },
-				 { 114, view(sky.texVolCubeTr) },
-				 { 115, view(sky.texVolCubeLum) },
-				 { 116, view(sky.texVolFilteredAux) } })  // Main-view cloud depth (ViewMedium's TexMediumCloudDepth)
-			bindings[count++] = binding;
-	}
-
-	auto context = globals::d3d::context;
-	for (size_t i = 0; i < count; ++i) {
-		a_saved[i].first = bindings[i].first;
-		context->PSGetShaderResources(bindings[i].first, 1, a_saved[i].second.put());
-		context->PSSetShaderResources(bindings[i].first, 1, &bindings[i].second);
-	}
-	for (size_t i = count; i < a_saved.size(); ++i)
-		a_saved[i] = { UINT_MAX, nullptr };
-}
-
-void RealRain::RestoreRainResources(RainResourceSlots& a_saved)
-{
-	auto context = globals::d3d::context;
-	for (auto& [slot, saved] : a_saved) {
-		if (slot == UINT_MAX)
-			continue;
-		ID3D11ShaderResourceView* restored = saved.get();
-		context->PSSetShaderResources(slot, 1, &restored);
-		slot = UINT_MAX;
-		saved = nullptr;
-	}
-}
-
-void RealRain::RestoreParticleResources()
-{
-	if (std::exchange(particleResourcesBound, false))
-		RestoreRainResources(particleResources);
-}
-
 void RealRain::DrawRainCurtains(ID3D11ShaderResourceView* a_sceneDepth)
 {
 	// Valid again only once this frame's trace lands. Only last frame's trace is reused: the composite reprojects it with
@@ -540,8 +487,6 @@ void RealRain::DrawRainLayers()
 	context->IASetInputLayout(nullptr);
 	context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	context->RSSetState(layersRasterizerState.get());
-	RainResourceSlots rainResources;
-	BindRainResources(rainResources);
 	winrt::com_ptr<ID3D11ShaderResourceView> skyTableResource;
 	context->PSGetShaderResources(kSkyTableSlot, 1, skyTableResource.put());
 	DrawDropSkyTable();
@@ -573,7 +518,6 @@ void RealRain::DrawRainLayers()
 		globals::profiler->EndPass();
 	}
 
-	RestoreRainResources(rainResources);
 	ID3D11ShaderResourceView* restoredSkyTable = skyTableResource.get();
 	context->PSSetShaderResources(kSkyTableSlot, 1, &restoredSkyTable);
 	// Unbind the depth SRV before restoring the writable view, so it's never bound both ways

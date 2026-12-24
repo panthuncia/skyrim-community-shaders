@@ -935,11 +935,6 @@ void RealRain::ModifyParticle(RE::BSRenderPass* a_pass)
 
 	ID3D11ShaderResourceView* srv = GetRaindropSRV();
 	context->PSSetShaderResources(kRaindropTextureSlot, 1, &srv);
-	// The drops light themselves from Physical Sky; restored after the draw by RestoreParticleResources
-	if (!particleResourcesBound) {
-		BindRainResources(particleResources);
-		particleResourcesBound = true;
-	}
 }
 
 namespace
