@@ -8,6 +8,29 @@
 # saved settings for the run, and a save outdoors by day for the sun rays. Guest's display size does not follow the window, so the resize changes nothing there.
 # Compose it: native-vulkan+effects11, native-d3d12+effects11, guest+effects11.
 extends = ["base"]
+steps = """
+world-ready+120  shot start
++1               e11 EFFECT.EnableVolumetricRays=true
++1               e11 EFFECT.EnableSunRays=true
++240             shot rays-on
++1               e11 EFFECT.EnableBloom=false
++120             shot no-bloom
++1               e11 EFFECT.EnableBloom=true
++1               e11 EFFECT.EnableAdaptation=false
++120             shot no-adaptation
++1               e11 EFFECT.EnableAdaptation=true
++120             shot fx-back
++1               window 1600x900
++240             shot resized
++1               window 1920x1080
++240             shot restored
++1               e11 clear-shader-cache
++300             shot shaders-cleared
++1               e11 EFFECT.EnableSunRays=false
++1               e11 EFFECT.EnableVolumetricRays=false
++120             shot rays-off
++10              exit
+"""
 
 [run]
 timeout_s = 420
@@ -21,131 +44,6 @@ Effects11 = true
 # The chain runs only in Effects11 mode, so [saved_settings] sets it for the run.
 [saved_settings.General]
 "Post Processing Mode" = "Effects11"
-
-[[steps]]
-at = "world-ready"
-frames = 120
-do = "shot"
-arg = "start"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "e11"
-arg = "EFFECT.EnableVolumetricRays=true"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "e11"
-arg = "EFFECT.EnableSunRays=true"
-
-[[steps]]
-at = "previous"
-frames = 240
-do = "shot"
-arg = "rays-on"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "e11"
-arg = "EFFECT.EnableBloom=false"
-
-[[steps]]
-at = "previous"
-frames = 120
-do = "shot"
-arg = "no-bloom"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "e11"
-arg = "EFFECT.EnableBloom=true"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "e11"
-arg = "EFFECT.EnableAdaptation=false"
-
-[[steps]]
-at = "previous"
-frames = 120
-do = "shot"
-arg = "no-adaptation"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "e11"
-arg = "EFFECT.EnableAdaptation=true"
-
-[[steps]]
-at = "previous"
-frames = 120
-do = "shot"
-arg = "fx-back"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "window"
-arg = "1600x900"
-
-[[steps]]
-at = "previous"
-frames = 240
-do = "shot"
-arg = "resized"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "window"
-arg = "1920x1080"
-
-[[steps]]
-at = "previous"
-frames = 240
-do = "shot"
-arg = "restored"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "e11"
-arg = "clear-shader-cache"
-
-[[steps]]
-at = "previous"
-frames = 300
-do = "shot"
-arg = "shaders-cleared"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "e11"
-arg = "EFFECT.EnableSunRays=false"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "e11"
-arg = "EFFECT.EnableVolumetricRays=false"
-
-[[steps]]
-at = "previous"
-frames = 120
-do = "shot"
-arg = "rays-off"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "exit"
 
 [expect]
 reach = "world-ready"

@@ -1,6 +1,5 @@
 """expect.capture_engine: its types, the deliberate wait, and a run's capture. The reader's own tests are in tools/capture/tests."""
 
-import json
 
 from cstest import captureengine
 

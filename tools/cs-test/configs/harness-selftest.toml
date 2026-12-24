@@ -9,6 +9,16 @@
 # "cs.ssgi ran on the graph in N frames, at least 10000000 expected". Compose it: native-vulkan+harness-selftest,
 # guest+harness-selftest, d3d11+harness-selftest (the awaits hold at once and graph_frames is skipped).
 extends = ["base"]
+steps = """
+world-ready+60  call org.rebuild
++0              [await=adopted] shot start
++1              setting ScreenSpaceGI={"NumSlices":10,"NumSteps":12,"ResolutionMode":2}
++0              [await=adopted] shot low
++1              setting ScreenSpaceGI.Enabled=false
++0              [await=adopted] shot off
++1              org:refresh
++60             exit
+"""
 
 [run]
 timeout_s = 300
@@ -22,52 +32,6 @@ NumSlices = 4
 NumSteps = 8
 ResolutionMode = 1
 EnableGI = true
-
-[[steps]]
-at = "world-ready"
-frames = 60
-do = "call"
-arg = "org.rebuild"
-
-[[steps]]
-at = "previous"
-await = "adopted"
-do = "shot"
-arg = "start"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "setting"
-arg = 'ScreenSpaceGI={"NumSlices":10,"NumSteps":12,"ResolutionMode":2}'
-
-[[steps]]
-at = "previous"
-await = "adopted"
-do = "shot"
-arg = "low"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "setting"
-arg = "ScreenSpaceGI.Enabled=false"
-
-[[steps]]
-at = "previous"
-await = "adopted"
-do = "shot"
-arg = "off"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "org:refresh"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "exit"
 
 [expect]
 reach = "world-ready"

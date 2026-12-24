@@ -15,7 +15,7 @@
 * stubs, AE 1.6.1170 only). CS's parts are scopes in its game half. Each update's times go to one record when Main::Update returns
 * (serving-thread jobs joined at WaitForFrameJobs land in the update that joined them). Each Present adds a render record. At exit
 * the records go to stall-updates.csv and stall-renders.csv in the run folder (the log folder outside a test run), with a summary
-* in the log and the status report ("stall"). tools/cs-test/stall.py reads them.
+* in the log and the status report ("stall").
 *
 * The latency chain: each render record also carries the drawn snapshot's input poll (the one its
 * Main::UpdatePlayer consumed), that call, its camera capture and angles, the render's adoption, camera and record marks and the

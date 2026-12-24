@@ -28,7 +28,7 @@ A ray that names none of the later kinds finds exactly the solid ones. The agree
 A blended surface or an effect is hit wherever its opacity is above 1/255, or above its own alpha reference if it has one. The opacity is the texture's alpha times the
 material's and, where the material uses it, the vertices'. To look through it, a consumer blends what `RayScene_SurfaceAt` gives and traces on from there.
 
-**What is left out**, and what a consumer loses. The first rule that refuses an object names the reason, which `ray-scene-census` counts:
+**What is left out**, and what a consumer loses. The first rule that refuses an object names the reason, which the `call rayscene.census` step counts:
 
 - **Decals.** They lie on another surface at the same depth, so a ray would hit one or the other by chance. A hit's colour therefore lacks what the raster lays over
   the surface: rugs, blood, roads, moss.
@@ -75,7 +75,7 @@ structure of its own. See Deformed objects below. The mesh's own vertices still 
 A dynamic shape that DCLF does not upload is refused as `second vertex stream`.
 
 The object LOD is most of the memory outdoors, because a LOD generator puts copies of whole trees into it, as cutouts with the technique
-of the full mesh. `ray-scene-census` prints the shares of cutouts and of object LOD, and the checks print what the object LOD's structures take.
+of the full mesh. The `call rayscene.census` step prints the shares of cutouts and of object LOD, and the checks print what the object LOD's structures take.
 
 An object that is hidden, or whose cell is not shown, stays in the tables with a negative bound radius. Its instance is inactive.
 
@@ -319,17 +319,7 @@ for the same tiles, within 2%.
 
 | Config | What it checks | Compose this after it to see it fail |
 | --- | --- | --- |
-| `ray-scene-whiterun`, `ray-scene-dragonsreach` | a city, an interior | `ray-scene-drop`, `ray-scene-shift` |
-| `ray-scene-alpha` | plants close to the camera | `ray-scene-skip-alpha` |
-| `ray-scene-movers` | shields that fall and roll | `ray-scene-late-movers` |
-| `ray-scene-skins` | a fight, 60 frames after each other | `ray-scene-late-skins` |
-| `ray-scene-trees` | a forest in the wind, 60 frames after each other, then LOD land from above | `ray-scene-other-wind`, `ray-scene-high-land` |
-| `ray-scene-poses`, `ray-scene-poses-flight` | which deformed objects are posed: a fight, a hall, a forest, the same with the game's time held, and a flight | `ray-scene-keep-poses`, `ray-scene-pose-all` |
-| `ray-scene-surfaces` | water, effects, blended surfaces, the first person's arms and hidden body | `ray-scene-solid-surfaces`, `ray-scene-shifted-surfaces` |
-| `ray-scene-grass` | a meadow | `ray-scene-shifted` |
-| `ray-scene-tree-lod` | the game's far trees, from above | `ray-scene-shifted` |
-| `ray-scene-lod` | a flight over cells that load, so the object LOD's ranges change | `ray-scene-keep-ranges` |
-| `ray-scene-switch` | plants before and after they are harvested | |
-| `ray-scene-fades` | a city with short fade-out distances, where half of the objects are gone | `ray-scene-skip-fades` |
-| `ray-scene-probe` | a consumer outside DCLF | `ray-scene-probe-anchor` |
-| `ray-scene-trip`, `ray-scene-budget`, `ray-scene-menu` | changing worlds, a small budget, the menu | |
+| `ray-scene-whiterun`, `ray-scene-dragonsreach` | a city, an interior | `ray-scene-drop` |
+| `ray-scene-poses` | which deformed objects are posed: a fight, a hall, a forest, the same with the game's time held | |
+| `ray-scene-surfaces` | water, effects, blended surfaces, the first person's arms and hidden body | |
+| `ray-scene-lod` | a flight over cells that load, so the object LOD's ranges change | |

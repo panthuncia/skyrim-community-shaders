@@ -3,6 +3,34 @@
 # Improved Camera draws the body in first person, so it is off.
 # Compose it: native-vulkan+ray-scene-surfaces, native-d3d12+ray-scene-surfaces.
 extends = ["base"]
+steps = """
+world-ready      console tgm
++1               console tai
++1               console tcai
++1               console set timescale to 0
++1               console set gamehour to 13
++1               weather SkyrimClear
++5               console player.additem 12eb7 1
++10              console player.equipitem 12eb7 0 right
++30              pov first
++1               console coc Riverwood
+world-ready+60   draw 1
++1               moveto 19300 -45300 -80 look 0 90
++240             call rayscene.verify=water:5
++1               [wait=rayscene] shot water
++1               console coc WhiterunDragonsreach
+world-ready+240  call rayscene.verify=effects:0.1
++1               [wait=rayscene] shot effects
++1               call rayscene.verify=blended:0.01
++1               [wait=rayscene] shot blended
++1               call rayscene.verify=first-person:1
++1               [wait=rayscene] shot arms
++1               console player.setangle x 80
++60              call rayscene.verify=shadow-only:1
++1               [wait=rayscene] shot body
++1               call rayscene.census
++30              exit
+"""
 
 [run]
 timeout_s = 420
@@ -13,191 +41,6 @@ mods_off = ["ImprovedCameraSE"]
 [env]
 CS_DCLF_RAY_SCENE = "1"
 CS_DCLF_RAY_SCENE_VERIFY = "1"
-
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "console"
-arg = "tgm"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tai"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tcai"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "set timescale to 0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "set gamehour to 13"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "weather"
-arg = "SkyrimClear"
-
-[[steps]]
-at = "previous"
-frames = 5
-do = "console"
-arg = "player.additem 12eb7 1"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "console"
-arg = "player.equipitem 12eb7 0 right"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "pov"
-arg = "first"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "coc Riverwood"
-
-[[steps]]
-at = "world-ready"
-frames = 60
-do = "draw"
-arg = "1"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos x 19300"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos y -45300"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos z -80"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle x 0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle z 90"
-
-[[steps]]
-at = "previous"
-frames = 240
-do = "call"
-arg = "rayscene.verify=water:5"
-
-[[steps]]
-at = "previous"
-frames = 1
-wait = "rayscene"
-do = "shot"
-arg = "water"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "coc WhiterunDragonsreach"
-
-[[steps]]
-at = "world-ready"
-frames = 240
-do = "call"
-arg = "rayscene.verify=effects:0.1"
-
-[[steps]]
-at = "previous"
-frames = 1
-wait = "rayscene"
-do = "shot"
-arg = "effects"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "call"
-arg = "rayscene.verify=blended:0.01"
-
-[[steps]]
-at = "previous"
-frames = 1
-wait = "rayscene"
-do = "shot"
-arg = "blended"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "call"
-arg = "rayscene.verify=first-person:1"
-
-[[steps]]
-at = "previous"
-frames = 1
-wait = "rayscene"
-do = "shot"
-arg = "arms"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle x 80"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "call"
-arg = "rayscene.verify=shadow-only:1"
-
-[[steps]]
-at = "previous"
-frames = 1
-wait = "rayscene"
-do = "shot"
-arg = "body"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "call"
-arg = "rayscene.census"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "exit"
-arg = ""
 
 [expect]
 reach = "world-ready"

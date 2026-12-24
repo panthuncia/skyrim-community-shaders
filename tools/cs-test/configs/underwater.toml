@@ -4,194 +4,41 @@
 # shot at each, so one or more shots straddle the surface. Compare each shot with d3d11's. Compose it: d3d11+underwater,
 # native-vulkan+underwater, native-d3d12+underwater, guest+underwater.
 extends = ["base"]
+steps = """
+world-ready     console tai
++1              console tcai
++1              console set timescale to 0
++1              console set gamehour to 13
++1              weather SkyrimClear
++20             console coc Riverwood
+world-ready+60  console tcl
++1              pov first
++1              console player.setpos x 19900
++1              console player.setpos y -45300
++1              face 8 0
++200            console player.setpos z -300
++60             shot uw300
++1              console player.setpos z -330
++60             shot uw330
++1              console player.setpos z -340
++60             shot uw340
++1              console player.setpos z -350
++60             shot uw350
++1              console player.setpos z -355
++60             shot uw355
++1              console player.setpos z -360
++60             shot uw360
++1              console player.setpos z -365
++60             shot uw365
++1              console player.setpos z -370
++60             shot uw370
++1              console player.setpos z -380
++60             shot uw380
++10             exit
+"""
 
 [run]
 timeout_s = 420
-
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "console"
-arg = "tai"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tcai"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "set timescale to 0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "set gamehour to 13"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "weather"
-arg = "SkyrimClear"
-
-[[steps]]
-at = "previous"
-frames = 20
-do = "console"
-arg = "coc Riverwood"
-
-[[steps]]
-at = "world-ready"
-frames = 60
-do = "console"
-arg = "tcl"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "pov"
-arg = "first"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos x 19900"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos y -45300"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle x 8"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle z 0"
-
-[[steps]]
-at = "previous"
-frames = 200
-do = "console"
-arg = "player.setpos z -300"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "shot"
-arg = "uw300"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos z -330"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "shot"
-arg = "uw330"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos z -340"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "shot"
-arg = "uw340"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos z -350"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "shot"
-arg = "uw350"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos z -355"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "shot"
-arg = "uw355"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos z -360"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "shot"
-arg = "uw360"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos z -365"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "shot"
-arg = "uw365"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos z -370"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "shot"
-arg = "uw370"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos z -380"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "shot"
-arg = "uw380"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "exit"
 
 [expect]
 reach = "world-ready"

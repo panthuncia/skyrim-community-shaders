@@ -1,174 +1,40 @@
 # Dragonsreach interior: coc after world-ready, two shots a few seconds apart (adaptation settles), then Volumetric
 # Lighting's size changes (a custom interior size, a coc back out) with a shot after each, exit. Native Vulkan.
 extends = ["native-vulkan"]
-
+steps = """
 # God mode first: a hostile NPC in the save can kill the player before the shots.
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "console"
-arg = "tgm"
-
 # AI off: NPCs that walk into view make the shots differ between runs.
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tai"
-
 # The rest of the suite's pinned scene (see first-person-switch): combat off, time stopped at 13:00 (the sun shafts through
 # Dragonsreach's windows move with the hour), the weather locked, the Health Low tutorial closed.
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tcai"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "set timescale to 0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "set gamehour to 13"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "weather"
-arg = "SkyrimClear"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.restoreav health 1000"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "menu"
-arg = "Tutorial Menu=hide"
-
+world-ready      pin SkyrimClear 13
 # Flicker after the save's load, once the pinned scene's steps stopped the fight (a fight's swings and hits flicker in every
 # mode, d3d11 too).
-[[steps]]
-at = "previous"
-frames = 0
-do = "burst"
-arg = "load-save:120"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "console"
-arg = "coc WhiterunDragonsreach"
-
++0               burst load-save:120
++30              console coc WhiterunDragonsreach
 # Flicker after the load: consecutive frames from the first world frame under the kept loading menu, through the load
 # hold's release and world-ready (about 180 frames at 60 a second).
-[[steps]]
-at = "held-frame"
-frames = 0
-do = "burst"
-arg = "load-in:180"
-
-[[steps]]
-at = "world-ready"
-frames = 400
-do = "shot"
-arg = "dragonsreach"
-
-[[steps]]
-at = "previous"
-frames = 300
-do = "shot"
-arg = "dragonsreach2"
-
+held-frame       burst load-in:180
+world-ready+400  shot dragonsreach
++300             shot dragonsreach2
 # Flicker: consecutive rendered frames of the same view (cstest/flicker.py).
-[[steps]]
-at = "previous"
-frames = 1
-do = "burst"
-arg = "dragonsreach:60"
-
++1               burst dragonsreach:60
 # Volumetric Lighting: a custom interior size while inside is a new version of the volume, and the
 # coc back out is another (the Interior variable). Each switches in with its revision; every frame has volumetric lighting.
-[[steps]]
-at = "previous"
-frames = 10
-do = "setting"
-arg = 'VolumetricLighting.InteriorCustomSize={"Width":256,"Height":160,"Depth":60}'
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "setting"
-arg = "VolumetricLighting.InteriorQuality=3"
-
-[[steps]]
-at = "previous"
-frames = 300
-do = "shot"
-arg = "vl-custom"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "coc Whiterun"
-
-[[steps]]
-at = "held-frame"
-frames = 0
-do = "burst"
-arg = "load-out:180"
-
++10              setting VolumetricLighting.InteriorCustomSize={"Width":256,"Height":160,"Depth":60}
++1               setting VolumetricLighting.InteriorQuality=3
++300             shot vl-custom
++1               console coc Whiterun
+held-frame       burst load-out:180
 # Clear weather: a random foggy weather outside hides the scene and fails the shot.
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "console"
-arg = "fw 81a"
-
+world-ready      console fw 81a
 # Where the player is after the coc (a player below the land shows here).
-[[steps]]
-at = "previous"
-frames = 0
-do = "place"
-arg = "exterior +0"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "place"
-arg = "exterior +30"
-
-[[steps]]
-at = "previous"
-frames = 100
-do = "place"
-arg = "exterior +130"
-
-[[steps]]
-at = "previous"
-frames = 270
-do = "shot"
-arg = "vl-exterior"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "setting"
-arg = "VolumetricLighting.InteriorQuality=2"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "exit"
++0               place exterior +0
++30              place exterior +30
++100             place exterior +130
++270             shot vl-exterior
++1               setting VolumetricLighting.InteriorQuality=2
++10              exit
+"""
 
 [expect]
 reach = "world-ready"

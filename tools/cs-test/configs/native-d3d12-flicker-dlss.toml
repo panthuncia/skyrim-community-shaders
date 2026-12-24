@@ -1,2 +1,0 @@
-# Native D3D12, the shadow flicker burst with the dlss upscale method.
-extends = ["native-d3d12", "flicker-dlss"]

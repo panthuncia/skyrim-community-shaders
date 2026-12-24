@@ -5,7 +5,7 @@
  *
  * With CS_LOD_COVERAGE=1, lod-coverage.csv in the run folder gets a row for a cell whenever one of its values changed in a terrain
  * manager update. It works in every mode, also without DCLF, so the engine's own handover between LOD and loaded cells can be compared
- * with DCLF's. tools/cs-test/lodcoverage.py reads it.
+ * with DCLF's.
  */
 namespace Testing
 {

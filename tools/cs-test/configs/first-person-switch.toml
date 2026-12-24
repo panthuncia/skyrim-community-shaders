@@ -2,6 +2,39 @@
 # match the others and a load into first person. The shadow shots look down in sunlight and in Dragonsreach: the player casts
 # no body shadow in first person (the engine hides the third-person root). Compose it: guest+first-person-switch, native-vulkan+first-person-switch.
 extends = ["base"]
+steps = """
+# A pinned scene, so the shots compare with references: god mode, AI off, time
+# stopped at 13:00, the weather locked (SkyrimClear).
+# tai alone leaves combat AI running. tcai stops it.
+# Health back up and the Health Low tutorial closed, should the player be hurt: the tutorial pauses the game and keeps the
+# steps below from moving the player.
+world-ready  pin SkyrimClear 13
+# The player put back where the save has it (Save95's player location, which CSLabCalm keeps), facing one way, so a step
+# that moved the player before this one changes no shot.
++1           moveto 32216 -16692 -4446 look 0 200
++30          pov first
+# Flicker through a pov switch.
++0           burst pov-first:60
++240         shot first-1
++1           pov third
++0           burst pov-third:60
++120         shot third-1
++1           pov first
++240         shot first-2
++1           pov third
++60          pov first
++240         shot first-3
++11          console player.setangle x 70
++300         shot first-shadow
++10          console coc WhiterunDragonsreach
+held-frame   burst load-in:180
+# Facing the east aisle, the references' view.
+world-ready  console player.setangle z 90
++400         shot interior-first
++1           console player.setangle x 70
++300         shot interior-shadow
++10          exit
+"""
 
 [game]
 # Improved Camera SE shows the third-person body in first person (its SetFirstPerson detour patches the hide),
@@ -11,216 +44,9 @@ mods_off = ["Skyrim Engine Telemetry", "ImprovedCameraSE"]
 [run]
 timeout_s = 420
 
-# A pinned scene, so the shots compare with references: god mode, AI off, time
-# stopped at 13:00, the weather locked (SkyrimClear).
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "console"
-arg = "tgm"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tai"
-
-# tai alone leaves combat AI running. tcai stops it.
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tcai"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "set timescale to 0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "set gamehour to 13"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "weather"
-arg = "SkyrimClear"
-
-# Health back up and the Health Low tutorial closed, should the player be hurt: the tutorial pauses the game and keeps the
-# steps below from moving the player.
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.restoreav health 1000"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "menu"
-arg = "Tutorial Menu=hide"
-
-# The player put back where the save has it (Save95's player location, which CSLabCalm keeps), facing one way, so a step
-# that moved the player before this one changes no shot.
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos x 32216"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos y -16692"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos z -4446"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle x 0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle z 200"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "pov"
-arg = "first"
-
-# Flicker through a pov switch.
-[[steps]]
-at = "previous"
-frames = 0
-do = "burst"
-arg = "pov-first:60"
-
-[[steps]]
-at = "previous"
-frames = 240
-do = "shot"
-arg = "first-1"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "pov"
-arg = "third"
-
-[[steps]]
-at = "previous"
-frames = 0
-do = "burst"
-arg = "pov-third:60"
-
-[[steps]]
-at = "previous"
-frames = 120
-do = "shot"
-arg = "third-1"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "pov"
-arg = "first"
-
-[[steps]]
-at = "previous"
-frames = 240
-do = "shot"
-arg = "first-2"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "pov"
-arg = "third"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "pov"
-arg = "first"
-
-[[steps]]
-at = "previous"
-frames = 240
-do = "shot"
-arg = "first-3"
-
-[[steps]]
-at = "previous"
-frames = 11
-do = "console"
-arg = "player.setangle x 70"
-
-[[steps]]
-at = "previous"
-frames = 300
-do = "shot"
-arg = "first-shadow"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "console"
-arg = "coc WhiterunDragonsreach"
-
-[[steps]]
-at = "held-frame"
-frames = 0
-do = "burst"
-arg = "load-in:180"
-
-# Facing the east aisle, the references' view.
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "console"
-arg = "player.setangle z 90"
-
-[[steps]]
-at = "previous"
-frames = 400
-do = "shot"
-arg = "interior-first"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle x 70"
-
-[[steps]]
-at = "previous"
-frames = 300
-do = "shot"
-arg = "interior-shadow"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "exit"
-
 [expect]
 reach = "world-ready"
 shots = ["first-1", "third-1", "first-2", "first-3", "first-shadow", "interior-first", "interior-shadow"]
-
 shot_refs = ["first-1", "third-1", "first-2", "first-3", "first-shadow", "interior-first", "interior-shadow"]
 
 [expect.flicker]

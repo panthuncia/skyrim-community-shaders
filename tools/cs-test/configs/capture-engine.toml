@@ -2,50 +2,19 @@
 # purpose. Every file is there, each update's parts add up to its interval, and the wait is in waits.csv with its stack.
 # Compose it: native-vulkan+capture-engine, native-d3d12+capture-engine.
 extends = ["base"]
+steps = """
+world-ready      console tgm
++30              console coc Whiterun
+# The coc's world-ready.
+world-ready+120  capture 10
+# The recording starts with the window. The short wait only holds the next step until then.
++1               [wait=capture-recording wait_s=90] main-wait 1
++30              main-wait 25
++1               [wait=capture-done wait_s=120] exit
+"""
 
 [run]
 timeout_s = 240
-
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "console"
-arg = "tgm"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "console"
-arg = "coc Whiterun"
-
-# The coc's world-ready.
-[[steps]]
-at = "world-ready"
-frames = 120
-do = "capture"
-arg = "10"
-
-# The recording starts with the window. The short wait only holds the next step until then.
-[[steps]]
-at = "previous"
-frames = 1
-wait = "capture-recording"
-wait_s = 90
-do = "main-wait"
-arg = "1"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "main-wait"
-arg = "25"
-
-[[steps]]
-at = "previous"
-frames = 1
-wait = "capture-done"
-wait_s = 120
-do = "exit"
 
 [expect]
 reach = "world-ready"

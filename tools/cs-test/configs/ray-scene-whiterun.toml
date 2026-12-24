@@ -2,6 +2,20 @@
 # compacted, and rays through the depth pass's pixels find what the raster drew. The share is the least of the surface pixels that must
 # agree. Compose it: native-vulkan+ray-scene-whiterun, native-d3d12+ray-scene-whiterun.
 extends = ["base"]
+steps = """
+world-ready+1   console cow Tamriel 5 -1
+# The arrival point varies, so the player is put in one place, with nobody walking through the view.
+world-ready+60  console tai
++1              moveto 22790 -3849 -2972
++1              console player.setangle z 0
++1              console player.setangle x 0
++240            call rayscene.verify=static:95
++1              [wait=rayscene] shot city
++1              profiler on
++120            profiler dump
++1              holders-json
++10             exit
+"""
 
 [run]
 timeout_s = 420
@@ -9,84 +23,6 @@ timeout_s = 420
 [env]
 CS_DCLF_RAY_SCENE = "1"
 CS_DCLF_RAY_SCENE_VERIFY = "1"
-
-[[steps]]
-at = "world-ready"
-frames = 1
-do = "console"
-arg = "cow Tamriel 5 -1"
-
-# The arrival point varies, so the player is put in one place, with nobody walking through the view.
-[[steps]]
-at = "world-ready"
-frames = 60
-do = "console"
-arg = "tai"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos x 22790"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos y -3849"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos z -2972"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle z 0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle x 0"
-
-[[steps]]
-at = "previous"
-frames = 240
-do = "call"
-arg = "rayscene.verify=static:95"
-
-[[steps]]
-at = "previous"
-frames = 1
-wait = "rayscene"
-do = "shot"
-arg = "city"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "profiler"
-arg = "on"
-
-[[steps]]
-at = "previous"
-frames = 120
-do = "profiler"
-arg = "dump"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "holders-json"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "exit"
 
 [expect]
 reach = "world-ready"

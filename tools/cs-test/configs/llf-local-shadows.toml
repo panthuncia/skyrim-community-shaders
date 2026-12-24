@@ -2,12 +2,43 @@
 # They start on (saved_settings: their hooks install only at startup). Then mid-session the cache's resolution changes (a new
 # version), its slot count twice in a row (a new slice count is a version too, switched in with graphs built for it in a graph mode;
 # the second change supersedes or follows the first), the cache goes off and on again (one texel per slot while off), and every
-# setting goes back. A shot after each. llf-slots-live checks the slot changes on their own.
+# setting goes back. A shot after each.
 # In a graph mode the cache follows Drawcall Limit Fix's shadow views: DCLF draws the shadow maps of the lights the rotation picks, and
 # the cache copies the slices of the local lights it drew ("[LLF] Local light shadows follow Drawcall Limit Fix's shadow views").
 # In plain D3D11 mode the rotation filters the lights the engine draws instead.
 # Compose it: guest+llf-local-shadows, native-vulkan+llf-local-shadows, d3d11+llf-local-shadows.
 extends = ["base"]
+steps = """
+# A pinned scene, so the shots compare with references: god mode, AI off, time
+# stopped at 13:00, the weather locked (SkyrimClear).
+world-ready  console tgm
++1           console tai
+# tai alone leaves combat AI running. tcai stops it.
++1           console tcai
++1           console set timescale to 0
++1           console set gamehour to 13
++1           weather SkyrimClear
++30          setting LightLimitFix.EnableLocalShadows=true
++1           console coc WhiterunDragonsreach
+# Facing the east aisle, the references' view.
+world-ready  console player.setangle z 90
++400         shot start
++1           setting LightLimitFix.LocalShadowResolution=512
++300         shot res512
++1           setting LightLimitFix.LocalShadowSlots=8
++2           setting LightLimitFix.LocalShadowSlots=32
++300         shot slots32
++1           setting LightLimitFix.EnableLocalShadows=false
++300         shot off
++1           setting LightLimitFix.EnableLocalShadows=true
++300         shot on
+# The slot count goes back first: 32 slots at the engine's 4096 resolution are 1 GiB of R16_UNORM, a lot
+# for an 8 GB card.
++1           setting LightLimitFix.LocalShadowSlots=16
++1           setting LightLimitFix.LocalShadowResolution=0
++300         shot restored
++10          exit
+"""
 
 [run]
 timeout_s = 480
@@ -18,149 +49,6 @@ EnableLocalShadows = true
 
 [features]
 LightLimitFix = true
-
-# A pinned scene, so the shots compare with references: god mode, AI off, time
-# stopped at 13:00, the weather locked (SkyrimClear).
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "console"
-arg = "tgm"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tai"
-
-# tai alone leaves combat AI running. tcai stops it.
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tcai"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "set timescale to 0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "set gamehour to 13"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "weather"
-arg = "SkyrimClear"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "setting"
-arg = "LightLimitFix.EnableLocalShadows=true"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "coc WhiterunDragonsreach"
-
-# Facing the east aisle, the references' view.
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "console"
-arg = "player.setangle z 90"
-
-[[steps]]
-at = "previous"
-frames = 400
-do = "shot"
-arg = "start"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "setting"
-arg = "LightLimitFix.LocalShadowResolution=512"
-
-[[steps]]
-at = "previous"
-frames = 300
-do = "shot"
-arg = "res512"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "setting"
-arg = "LightLimitFix.LocalShadowSlots=8"
-
-[[steps]]
-at = "previous"
-frames = 2
-do = "setting"
-arg = "LightLimitFix.LocalShadowSlots=32"
-
-[[steps]]
-at = "previous"
-frames = 300
-do = "shot"
-arg = "slots32"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "setting"
-arg = "LightLimitFix.EnableLocalShadows=false"
-
-[[steps]]
-at = "previous"
-frames = 300
-do = "shot"
-arg = "off"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "setting"
-arg = "LightLimitFix.EnableLocalShadows=true"
-
-[[steps]]
-at = "previous"
-frames = 300
-do = "shot"
-arg = "on"
-
-# The slot count goes back first: 32 slots at the engine's 4096 resolution are 1 GiB of R16_UNORM, a lot
-# for an 8 GB card.
-[[steps]]
-at = "previous"
-frames = 1
-do = "setting"
-arg = "LightLimitFix.LocalShadowSlots=16"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "setting"
-arg = "LightLimitFix.LocalShadowResolution=0"
-
-[[steps]]
-at = "previous"
-frames = 300
-do = "shot"
-arg = "restored"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "exit"
 
 [expect]
 reach = "world-ready"

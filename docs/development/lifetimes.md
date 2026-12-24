@@ -92,7 +92,8 @@ holds, the end queues the release behind that job, and the row keeps counting th
 3. Annotate the member: `RE::NiPointer<RE::NiAVObject> held;  // holder: Feature.Thing`.
 4. Engine references the row lets go of go to `EngineReleases`, not out of scope on the thread that happens to
    run the end.
-5. Run `vram-menuhold` and `holders-stress`: a `World` row that does not reach zero fails both.
+5. Run a config that leaves a world, with a `holders-json` step after it and `world_zero = true`, also with
+   `CS_HOLDERS_STRESS` set: a `World` row that does not reach zero fails it.
 
 A submodule exposes statistics getters only; its rows are adapters in CS (`RenderGraph/RenderGraphRuntimeHolders.cpp`).
 
@@ -109,18 +110,16 @@ These run in every build. Each line below fails every cs-test run (`ALWAYS_NO_LO
   `[HOLDERS] stuck release: <row> ...`.
 - **Over limit.** A row past its `maxItems`: `[HOLDERS] over limit: <row> ...`.
 
-`CS_HOLDERS_STRESS` delays the frame lanes' releases at a world's end, so the late orders are exercised
-(`holders-stress`).
+`CS_HOLDERS_STRESS` delays the frame lanes' releases at a world's end, so the late orders are exercised.
 
 ## The census
 
-The cs-test step `do = "holders-json"` writes `CommunityShaders-Holders-<n>.json`: one object per row with its
+The cs-test step `holders-json` writes `CommunityShaders-Holders-<n>.json`: one object per row with its
 name, bound, side, items, bytes, oldest, limit, maxItems, varies and holds, plus the scope epochs. Each side
 counts its own rows at its safe point. `[expect.holders]` in a config reads the censuses
 (`tools/cs-test/cstest/holders.py`): `world_zero`, `max_items` / `max_bytes` for rows a config allows to hold, `at`
 for the census to read, and `steady`, which fails when a `Process` row without `varies` grew between the second
-census and the last. `vram-menuhold`, `vram-menu-return` and `holders-stress` check `world_zero`; `vram-loop`,
-`vram-cycle` and `resize-vram` check `steady`.
+census and the last.
 
 ## Rows that are not bounded
 

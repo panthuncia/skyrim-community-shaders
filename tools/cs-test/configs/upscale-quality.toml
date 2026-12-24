@@ -7,290 +7,58 @@
 # RenderScale, RenderSize, UpscalerOptions) with "twins []", "staged builds 0" and "member stages [none]". No "[ORG] frame declaration:
 # client ... registered" and no "[ORG] ImageSpace: ... are CS passes" line follows a quality change; they follow only the upscale steps.
 extends = ["base"]
+steps = """
+world-ready+300  console set timescale to 0
++60              upscale dlss
++60              setting Upscaling.qualityMode=1
++240             shot dlss-q1
++3               setting Upscaling.qualityMode=3
++1               setting Upscaling.qualityMode=1
++1               setting Upscaling.qualityMode=3
++5               setting Upscaling.qualityMode=2
++2               setting Upscaling.qualityMode=1
++3               setting Upscaling.qualityMode=4
++240             shot dlss-q4
++1               setting Upscaling.qualityMode=1
++1               setting Upscaling.qualityMode=0
++240             shot dlss-q0
++1               setting Upscaling.qualityMode=1
++240             shot dlss-q1-back
++10              upscale fsr
++60              setting Upscaling.qualityMode=1
++240             shot fsr-q1
++3               setting Upscaling.qualityMode=3
++1               setting Upscaling.qualityMode=1
++1               setting Upscaling.qualityMode=3
++5               setting Upscaling.qualityMode=2
++2               setting Upscaling.qualityMode=1
++3               setting Upscaling.qualityMode=4
++240             shot fsr-q4
++1               setting Upscaling.qualityMode=1
++1               setting Upscaling.qualityMode=0
++240             shot fsr-q0
++1               setting Upscaling.qualityMode=1
++240             shot fsr-q1-back
++10              upscale xess
++60              setting Upscaling.qualityMode=1
++240             shot xess-q1
++3               setting Upscaling.qualityMode=3
++1               setting Upscaling.qualityMode=1
++1               setting Upscaling.qualityMode=3
++5               setting Upscaling.qualityMode=2
++2               setting Upscaling.qualityMode=1
++3               setting Upscaling.qualityMode=4
++240             shot xess-q4
++1               setting Upscaling.qualityMode=1
++1               setting Upscaling.qualityMode=0
++240             shot xess-q0
++1               setting Upscaling.qualityMode=1
++240             shot xess-q1-back
++10              exit
+"""
 
 [run]
 timeout_s = 600
-
-[[steps]]
-at = "world-ready"
-frames = 300
-do = "console"
-arg = "set timescale to 0"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "upscale"
-arg = "dlss"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "setting"
-arg = "Upscaling.qualityMode=1"
-
-[[steps]]
-at = "previous"
-frames = 240
-do = "shot"
-arg = "dlss-q1"
-
-[[steps]]
-at = "previous"
-frames = 3
-do = "setting"
-arg = "Upscaling.qualityMode=3"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "setting"
-arg = "Upscaling.qualityMode=1"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "setting"
-arg = "Upscaling.qualityMode=3"
-
-[[steps]]
-at = "previous"
-frames = 5
-do = "setting"
-arg = "Upscaling.qualityMode=2"
-
-[[steps]]
-at = "previous"
-frames = 2
-do = "setting"
-arg = "Upscaling.qualityMode=1"
-
-[[steps]]
-at = "previous"
-frames = 3
-do = "setting"
-arg = "Upscaling.qualityMode=4"
-
-[[steps]]
-at = "previous"
-frames = 240
-do = "shot"
-arg = "dlss-q4"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "setting"
-arg = "Upscaling.qualityMode=1"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "setting"
-arg = "Upscaling.qualityMode=0"
-
-[[steps]]
-at = "previous"
-frames = 240
-do = "shot"
-arg = "dlss-q0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "setting"
-arg = "Upscaling.qualityMode=1"
-
-[[steps]]
-at = "previous"
-frames = 240
-do = "shot"
-arg = "dlss-q1-back"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "upscale"
-arg = "fsr"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "setting"
-arg = "Upscaling.qualityMode=1"
-
-[[steps]]
-at = "previous"
-frames = 240
-do = "shot"
-arg = "fsr-q1"
-
-[[steps]]
-at = "previous"
-frames = 3
-do = "setting"
-arg = "Upscaling.qualityMode=3"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "setting"
-arg = "Upscaling.qualityMode=1"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "setting"
-arg = "Upscaling.qualityMode=3"
-
-[[steps]]
-at = "previous"
-frames = 5
-do = "setting"
-arg = "Upscaling.qualityMode=2"
-
-[[steps]]
-at = "previous"
-frames = 2
-do = "setting"
-arg = "Upscaling.qualityMode=1"
-
-[[steps]]
-at = "previous"
-frames = 3
-do = "setting"
-arg = "Upscaling.qualityMode=4"
-
-[[steps]]
-at = "previous"
-frames = 240
-do = "shot"
-arg = "fsr-q4"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "setting"
-arg = "Upscaling.qualityMode=1"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "setting"
-arg = "Upscaling.qualityMode=0"
-
-[[steps]]
-at = "previous"
-frames = 240
-do = "shot"
-arg = "fsr-q0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "setting"
-arg = "Upscaling.qualityMode=1"
-
-[[steps]]
-at = "previous"
-frames = 240
-do = "shot"
-arg = "fsr-q1-back"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "upscale"
-arg = "xess"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "setting"
-arg = "Upscaling.qualityMode=1"
-
-[[steps]]
-at = "previous"
-frames = 240
-do = "shot"
-arg = "xess-q1"
-
-[[steps]]
-at = "previous"
-frames = 3
-do = "setting"
-arg = "Upscaling.qualityMode=3"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "setting"
-arg = "Upscaling.qualityMode=1"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "setting"
-arg = "Upscaling.qualityMode=3"
-
-[[steps]]
-at = "previous"
-frames = 5
-do = "setting"
-arg = "Upscaling.qualityMode=2"
-
-[[steps]]
-at = "previous"
-frames = 2
-do = "setting"
-arg = "Upscaling.qualityMode=1"
-
-[[steps]]
-at = "previous"
-frames = 3
-do = "setting"
-arg = "Upscaling.qualityMode=4"
-
-[[steps]]
-at = "previous"
-frames = 240
-do = "shot"
-arg = "xess-q4"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "setting"
-arg = "Upscaling.qualityMode=1"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "setting"
-arg = "Upscaling.qualityMode=0"
-
-[[steps]]
-at = "previous"
-frames = 240
-do = "shot"
-arg = "xess-q0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "setting"
-arg = "Upscaling.qualityMode=1"
-
-[[steps]]
-at = "previous"
-frames = 240
-do = "shot"
-arg = "xess-q1-back"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "exit"
 
 [expect]
 reach = "world-ready"
