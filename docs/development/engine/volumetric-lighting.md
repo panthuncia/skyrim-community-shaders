@@ -35,27 +35,26 @@ only difference.
 The engine's CPU side runs unchanged; none of its GPU work reaches D3D11:
 
 1. **The VL render** is detoured. While it runs, Hooks.cpp's `DispatchCSShader` seam asks `TakeEngineDispatch` first, which withholds
-   every dispatch (generate, raymarch, and the noise on the first call). After it returns, the PerTechnique block, the volume's size
+   every dispatch (the engine's generate and raymarch, and the noise on the first call). After it returns, the PerTechnique block, the volume's size
    and the range factor are copied into the frame's pending work.
 2. **ApplyVL** is detoured whole: its constants (intensity over depth, the temporal factor or 0) and its output are pending; the
    helper's +0x9 flag is cleared as the engine does.
 3. **The VL blur** is detoured whole: its targets are checked against the apply's, and it runs the `VolumetricLighting` anchor
    (`FrameAnchors::Anchor::VolumetricLighting`, appended, one run a frame) where the engine's blur would dispatch.
 
-The anchor's passes, each through a run gate entry the commit opens (`cs.volumetric-lighting.gate`, 13 entries):
+The anchor's passes, each through a run gate entry the commit opens (`cs.volumetric-lighting.gate`):
 
 | Pass | Shader | Reads | Writes |
 | --- | --- | --- | --- |
 | `noise` (once a session) | ISPerlinNoiseCS (3D) | - | `VolumetricLighting::Noise` (persistent) |
-| `generate.<v>` | ISVolumetricLightingGenerateCS | the sun's cascades (`kSHADOWMAPS_ESRAM`, `kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM`, whole-array views), the noise, Terrain and Cloud Shadows | the volume `v` (transient) |
-| `raymarch.<v>` | ISVolumetricLightingRaymarchCS | | the volume, in place |
+| `generate.<v>` | ISVolumetricLightingAccumulateCS, which walks a whole column of slices a thread and accumulates it | the sun's cascades (`kSHADOWMAPS_ESRAM`, `kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM`, whole-array views), the noise, Terrain and Cloud Shadows | the volume `v` (transient) |
 | `apply.<v>.<o>` | ISApplyVolumetricLighting | kMAIN depth, the previous VL target, the volume, the noise gradient, motion vectors, kMAIN_COPY depth | the VL target `o` |
 | `blur-h.<o>`, `blur-v.<o>` | ISVolumetricLightingBlurHCS / VCS | the VL target, kMAIN depth | kIMAGESPACE_VOLUMETRIC_LIGHTING_COPY, then the previous VL target |
 | `depth-copy` (no gate) | | kMAIN depth | kMAIN_COPY depth |
 
-Constants: one latch region per run (`LatchData`): the engine's PerTechnique with `1 / k` after it, the volume's size, the blurs'
+Constants: one latch region per run (`LatchData`): the engine's PerTechnique with `1 / k` after it, the blurs'
 VLData (`VolumetricLighting::BlurData`), the apply's values with `k`, the noise's size. Group counts are the engine's (`w >> 5`,
-`h >> 5`, depth for the generate, one slice for the raymarch) and the D3D11 path's blur counts. FrameBuffer and SharedData come from
+`h >> 5`, one layer for the generate) and the D3D11 path's blur counts. FrameBuffer and SharedData come from
 the shared constants.
 
 **Volumes.** One per size: the exterior's and the interior's from the settings (`VolumetricLighting::VolumeSize`, as SetupVL sets
