@@ -121,14 +121,8 @@ void TerrainHeightMap::LoadForCurrentWorldspace()
 	const std::string& worldspace_name = FrameLandWorldspace();
 	if (worldspace_name.empty()) {
 		lastWorldspace.clear();
-		if (texHeightMap && ++framesWithoutWorld >= kReleaseFrames) {
-			texHeightMap = nullptr;
-			cachedHeightmap = nullptr;
-			++loadGeneration;
-		}
 		return;
 	}
-	framesWithoutWorld = 0;
 
 	const bool enteredWorldspace = worldspace_name != lastWorldspace;
 	lastWorldspace = worldspace_name;
@@ -139,8 +133,6 @@ void TerrainHeightMap::LoadForCurrentWorldspace()
 
 	if (cachedHeightmap && cachedHeightmap->worldspace == worldspace_name)
 		return;
-
-	auto device = globals::d3d::device;
 
 	logger::debug("Loading height map...");
 	{
@@ -165,50 +157,15 @@ void TerrainHeightMap::LoadForCurrentWorldspace()
 		}
 
 		const auto& metadata = image.GetMetadata();
-		// The render graph takes the heightmap when it is on: no D3D11 texture then.
 		const auto* mip0 = image.GetImage(0, 0, 0);
-		if (mip0 && ORGTerrainShadows::Get().SetHeightmap(*mip0)) {
-			texHeightMap.reset();
-			width = static_cast<uint32_t>(metadata.width);
-			height = static_cast<uint32_t>(metadata.height);
-			cachedHeightmap = &target_heightmap;
-			target_heightmap.loadFailed = false;
-			++loadGeneration;
+		if (!mip0 || !ORGTerrainShadows::Get().SetHeightmap(*mip0)) {
+			logger::error("Height map {} could not be taken", target_heightmap.filename);
 			return;
 		}
-
-		try {
-			UINT formatSupport = 0;
-			DX::ThrowIfFailed(device->CheckFormatSupport(metadata.format, &formatSupport));
-			constexpr UINT requiredSupport = D3D11_FORMAT_SUPPORT_TEXTURE2D | D3D11_FORMAT_SUPPORT_SHADER_SAMPLE;
-			if (metadata.dimension != DirectX::TEX_DIMENSION_TEXTURE2D || metadata.arraySize != 1 ||
-				(formatSupport & requiredSupport) != requiredSupport) {
-				logger::error("Unsupported height map {}: expected a sampleable single-slice 2D texture", target_heightmap.filename);
-				return;
-			}
-
-			winrt::com_ptr<ID3D11Resource> resource;
-			DX::ThrowIfFailed(CreateTexture(device, image.GetImages(), image.GetImageCount(), metadata, resource.put()));
-			auto texture = std::make_unique<Texture2D>(resource.as<ID3D11Texture2D>().detach(), "TerrainHeightMap::HeightMap");
-
-			D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc = {
-				.Format = texture->desc.Format,
-				.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D,
-				.Texture2D = {
-					.MostDetailedMip = 0,
-					.MipLevels = 1 }
-			};
-			texture->CreateSRV(srvDesc);
-
-			texHeightMap = std::move(texture);
-			width = texHeightMap->desc.Width;
-			height = texHeightMap->desc.Height;
-			cachedHeightmap = &target_heightmap;
-			target_heightmap.loadFailed = false;
-		} catch (const DX::com_exception& e) {
-			logger::error("{}", e.what());
-			return;
-		}
+		width = static_cast<uint32_t>(metadata.width);
+		height = static_cast<uint32_t>(metadata.height);
+		cachedHeightmap = &target_heightmap;
+		target_heightmap.loadFailed = false;
 	}
 
 	++loadGeneration;

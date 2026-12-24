@@ -5,7 +5,6 @@
 struct LocalNdfManager
 {
 	void SetupResources();
-	void CompileShaders(Util::AsyncShaderSet& a_shaders);
 	bool Update(const NdfSettings& settings, NdfTextureManager& textures, const std::string& worldspace);
 	void DrawSettings(NdfSettings& settings, const std::string& worldspace, float2 cameraMeters);
 	void DrawDebug();
@@ -15,8 +14,7 @@ struct LocalNdfManager
 	float4 GetAltitude() const { return altitude; }
 	NdfTextureSet GetTextures() const;
 	ID3D11ShaderResourceView* GetMaximum() const { return maximum ? maximum->srv.get() : nullptr; }
-	ID3D11ShaderResourceView* GetWeights() const { return weights ? weights->SRV() : nullptr; }
-	/** @brief The layer weights as GetWeights holds them, for the render graph's latch (ORGVolumetricClouds). */
+	/** @brief The layer weights, for the cloud renderer's latch (ORGVolumetricClouds). */
 	const std::vector<float4>& LayerWeights() const { return layerWeights; }
 
 private:
@@ -34,12 +32,7 @@ private:
 	};
 	static_assert(sizeof(Parameters) == 96);
 	eastl::unique_ptr<Texture2D> height, modeling, maximum;
-	eastl::unique_ptr<StructuredBuffer> weights;
-	std::vector<std::array<winrt::com_ptr<ID3D11UnorderedAccessView>, 3>> targets;
 	std::vector<float4> layerWeights;
-	eastl::unique_ptr<ConstantBuffer> cb;
-	winrt::com_ptr<ID3D11ComputeShader> program;
-	winrt::com_ptr<ID3D11SamplerState> sampler;
 	std::vector<std::string> assets;
 	std::vector<std::string> activeAssets;
 	std::vector<std::string> rejectedAssets;

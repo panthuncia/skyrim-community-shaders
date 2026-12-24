@@ -50,8 +50,10 @@ namespace SceneRenderer::Api
 	 *   the null texture. Empty: the faces read what the main view reads.
 	 * - graphId: render thread, per colour commit. The id of graphResources the producer reads this commit, or empty for none.
 	 *   With it the commit reads that published id and does not match the view against the id's export, so the producer needs
-	 *   no D3D11 export for DCLF. Dynamic Cubemaps lists two ids at one register and picks one per commit. Without it, the
+	 *   no D3D11 export for DCLF. The reflection faces read it too when view is set, and view's texture (a null view of the
+	 *   register's kind) when it is empty. Dynamic Cubemaps lists two ids at one register and picks one per commit. Without it, the
 	 *   commit matches the view as above.
+	 * - standingGraphId: standingView's counterpart by id: what the main view reads when graphId is empty, and the faces do not.
 	 * - depth: the main layouts' vertex stages map it, and the Z-prepass draws read it too, by graphId, for vertices placed from it. The producer writes
 	 *   it before the depth pass and not again before the colour pass, or the two passes place the same vertex differently.
 	 */
@@ -64,6 +66,7 @@ namespace SceneRenderer::Api
 		std::array<std::string_view, kFrameTextureGraphIds> graphResources{};
 		std::array<std::string_view, kFrameTextureGraphIds> facesGraphResources{};
 		std::string_view (*graphId)() = nullptr;
+		std::string_view (*standingGraphId)() = nullptr;
 		bool depth = false;
 	};
 

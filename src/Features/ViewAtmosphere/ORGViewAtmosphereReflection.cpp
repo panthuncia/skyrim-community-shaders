@@ -184,7 +184,7 @@ struct ORGViewAtmosphereReflection::Impl
 	org::OwnedDescriptorBinding sampler;
 	std::shared_ptr<RenderGraph::RunGate> gate;
 	std::shared_ptr<org::LatchBlock> latch;
-	// The null descriptor, for inputs D3D11 binds null: it reads zero and has zero size, as a null SRV does.
+	// The null descriptor, for inputs the frame does not have: it reads zero and has zero size.
 	std::uint32_t nullIndex = DCLF::GpuTextures::kInvalid;
 	std::shared_ptr<const void> nullOwner;
 
@@ -220,7 +220,7 @@ struct ORGViewAtmosphereReflection::Impl
 	void MakeOutputs()
 	{
 		using namespace RenderGraph::Frame;
-		// Graph readers only (DCLF and the passes read the ids), so nothing is exported to D3D11. Each is born as "no medium".
+		// DCLF and the passes read the ids. Each is born as "no medium".
 		const auto persistent = [](Birth a_birth) {
 			return GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .birth = a_birth };
 		};
@@ -255,19 +255,18 @@ struct ORGViewAtmosphereReflection::Impl
 		const auto& ibl = globals::features::ibl;
 		inputs.ibl = ibl.loaded && ibl.settings.EnableIBL.Get() != 0;
 		inputs.probes = globals::features::skylighting.loaded;
-		auto& terrain = globals::features::terrainShadows;
-		inputs.terrain = terrain.IsShadowMapReady() && PublishedResources::IsExportOf(terrain.GetShadowHeightSRV(), ORGTerrainShadows::kShadowHeightId);
+		inputs.terrain = globals::features::terrainShadows.IsShadowMapReady();
 		if (globals::features::cloudShadows.loaded)
 			inputs.cloudLayer = ORGCloudShadows::PublishedLayerId(CloudShadows::kMaxCloudLayers - 1);
 		return inputs;
 	}
 
-	/** @brief D3D11's conditions in RenderReflection, for this frame. The registration must bind the clouds exactly when they are on. */
+	/** @brief Whether the medium runs this frame. The registration must bind the clouds exactly when they are on. */
 	static bool RunsNow(const ReflectionInputs& a_inputs)
 	{
 		const auto& atmosphere = globals::features::viewAtmosphere;
 		const auto& graph = ORGViewAtmosphere::Get();
-		// D3D11's ready: the shared volume ran. Its composite must be on, as CompositeEnabled() asks.
+		// The shared volume ran, and its composite is on.
 		if (!atmosphere.loaded || atmosphere.settings.enabled.Adopted() == 0 || !graph.SharedVolumeActive() || !graph.CompositeActive())
 			return false;
 		if (!globals::features::physicalSky.cbData.enabled || globals::state->isMapMenuOpen)
@@ -303,7 +302,7 @@ struct ORGViewAtmosphereReflection::Impl
 					words[kFlagsWord + 1], words[kFlagsWord + 2], held->clouds);
 		} else {
 			mediumHistory.Clear();
-			// D3D11's CloudDiffuseTransport() is null without the medium. Zero reads as no transport.
+			// Without the medium there is no cloud diffuse transport. Zero reads as no transport.
 			if (std::exchange(transportWritten, false))
 				gate->OpenDispatch(kClearEntry, 1, 1, 1);
 		}
@@ -376,7 +375,7 @@ struct ORGViewAtmosphereReflection::Impl
 			state->parameters->Register(a_graph);
 		};
 		// The anchor runs at every cubemap render, and the recipe holds one instance a frame. So only the frame's first render runs
-		// the client: the medium's inputs do not change within a frame. D3D11 builds the same medium again at each render.
+		// the client: the medium's inputs do not change within a frame.
 		a_client.active = [state = a_self] { return state->ranFrame != RenderGraph::FrameClock::BeginFrame(); };
 		a_client.commit = [state = a_self](const FrameAnchors::Point&) { state->Commit(); };
 		// Every registration commits the same run, so the one the schedule holds keeps running until a newer one is adopted (by id).

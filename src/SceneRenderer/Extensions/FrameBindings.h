@@ -148,6 +148,8 @@ namespace SceneRenderer::Extensions
 	struct FrameTextureEntry;
 	/** @brief Render thread. The view the main view's draws read of a_texture now: its view, or its standingView when that is null. */
 	ID3D11ShaderResourceView* MainViewOf(const FrameTextureEntry& a_texture);
+	/** @brief Render thread. The id the main view's draws read of a_texture, which has a graphId: that, or its standingGraphId when that is empty. */
+	std::string_view MainGraphIdOf(const FrameTextureEntry& a_texture);
 	/**
 	 * @brief Render thread. GraphTextureIndex for a registered frame texture. With Api::FrameTexture::graphId, reads the id it names
 	 * if a graph build declared it and it is published, matching no view, so the producer needs no D3D11 export. An empty id reads

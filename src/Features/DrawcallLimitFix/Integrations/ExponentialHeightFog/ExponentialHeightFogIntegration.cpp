@@ -11,48 +11,29 @@ namespace DCLF::Integrations::ExponentialHeightFog
 {
 	namespace
 	{
-		// The views Prepass binds at t19 and t22. Prepass runs after the faces' commit, so the faces read last frame's volumes,
-		// or the previous textures while Prepass remakes them on a grid change. Null without the feature or volumes.
-		bool Binds()
+		void* NoView() { return nullptr; }
+
+		// The volumes while the fog runs and a run wrote them. Prepass runs after the faces' commit, so the faces read last frame's.
+		// The shared data turns the volumetric fog off when there are none, so no shader samples the null texture then.
+		bool Reads()
 		{
-			// CS_ORG_FOG_DEBUG=6: the scene renderer's draws get no volume.
-			if (ORGExponentialHeightFog::Debug() == 6)
+			// CS_ORG_FOG_DEBUG=2: the scene renderer's draws get no volume.
+			if (ORGExponentialHeightFog::Debug() == 2)
 				return false;
 			const auto& fog = globals::features::exponentialHeightFog;
 			const auto& settings = fog.settings;
-			return fog.loaded && settings.enabled && settings.volumetricFogEnabled && settings.volumetricFogExtinctionScale > 0.0f;
+			return fog.loaded && settings.enabled && settings.volumetricFogEnabled && settings.volumetricFogExtinctionScale > 0.0f &&
+			       ORGExponentialHeightFog::Get().Readable();
 		}
 
-		void* LightScatteringView()
-		{
-			return Binds() ? globals::features::exponentialHeightFog.IntegratedLightScatteringView() : nullptr;
-		}
+		std::string_view LightScatteringId() { return Reads() ? ORGExponentialHeightFog::kNearIntegratedId : std::string_view{}; }
 
-		void* LightScatteringFarView()
-		{
-			return Binds() ? globals::features::exponentialHeightFog.IntegratedLightScatteringFarView() : nullptr;
-		}
-
-		// In graph mode the view is the current version's export while a run wrote it. The commit then reads the published id,
-		// and null otherwise. The shared data turns the volumetric fog off when the view is null, so no shader samples it then.
-		std::string_view LightScatteringId()
-		{
-			return LightScatteringView() ? ORGExponentialHeightFog::kNearIntegratedId : std::string_view{};
-		}
-
-		std::string_view LightScatteringFarId()
-		{
-			return LightScatteringFarView() ? ORGExponentialHeightFog::kFarIntegratedId : std::string_view{};
-		}
+		std::string_view LightScatteringFarId() { return Reads() ? ORGExponentialHeightFog::kFarIntegratedId : std::string_view{}; }
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "exponential height fog light scattering", .textureRegister = kLightScatteringRegister,
-				.view = &LightScatteringView, .graphResources = { ORGExponentialHeightFog::kNearIntegratedId },
-				.graphId = &LightScatteringId });
-			a_context.RegisterFrameTexture({ .name = "exponential height fog far light scattering", .textureRegister = kLightScatteringFarRegister,
-				.view = &LightScatteringFarView, .graphResources = { ORGExponentialHeightFog::kFarIntegratedId },
-				.graphId = &LightScatteringFarId });
+			a_context.RegisterFrameTexture({ .name = "exponential height fog light scattering", .textureRegister = kLightScatteringRegister, .view = &NoView, .graphResources = { ORGExponentialHeightFog::kNearIntegratedId }, .graphId = &LightScatteringId });
+			a_context.RegisterFrameTexture({ .name = "exponential height fog far light scattering", .textureRegister = kLightScatteringFarRegister, .view = &NoView, .graphResources = { ORGExponentialHeightFog::kFarIntegratedId }, .graphId = &LightScatteringFarId });
 		}
 	}
 

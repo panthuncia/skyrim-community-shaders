@@ -9,17 +9,15 @@
 #include <string_view>
 
 /**
-* @brief Volumetric Lighting's GPU work on the render graph, in graph mode.
+* @brief Volumetric Lighting's work on the render graph.
 *
-* The engine's CPU side runs as before. Inside the VL render every DispatchCSShader is withheld, and the apply and blur are
-* detoured whole. The blur's call runs the VolumetricLighting anchor, which holds all the passes, each gated except the depth copy.
+* The engine's volumetric lighting never runs. CS captures its game data, computes the generate's constants (RenderNative) and runs
+* the VolumetricLighting anchor (ApplyNative), which holds all the passes, each gated except the depth copy.
 * The density volume is a declared transient on the feature's size settings and the Interior variable,
 * and the client follows it and the inputs the VL render finds: each registration makes its own volume, aliased in its builds'
-* pool. A change switches in with its revision; until then the old one draws. The feature gives the engine the adopted revision's
-* quality, so the engine's volume size is always the adopted registration's (a mismatch is fatal).
-* The engine subsystems install it, not the feature. Native mode installs it with the feature off too, since it has no D3D11 path,
-* and then draws the engine's own volumetric lighting. Its volume follows the engine's size (Vars::VolumetricLightingSize), and
-* frames whose size the adopted revision does not have yet skip the work. Render thread throughout. Free of ORG/Vulkan includes.
+* pool. A change switches in with its revision; until then the old one draws.
+* The engine subsystems install it, not the feature. With the feature off it draws the engine's own volumetric lighting. Its volume follows the engine's size (Vars::VolumetricLightingSize), and
+* a frame uses the adopted revision's. Render thread throughout. Free of ORG/Vulkan includes.
 */
 class ORGVolumetricLighting : public RenderGraph::Port<ORGVolumetricLighting>
 {
@@ -30,17 +28,14 @@ public:
 
 	/**
 	* @brief After the features' SetupResources. Declares the volume and the client. The client registers in the first revision
-	* after a VL render found its inputs (the sky's noise gradient loads late). Outside graph mode it does nothing; in graph mode a
-	* failure is fatal. Once set up (IsActive), the detours take the engine's work.
+	* after a VL render found its inputs (the sky's noise gradient loads late). A failure is
+	* fatal.
 	*/
 	void Setup();
 
-	/** @brief True when the dispatch is the VL render's on the ORG path, and the caller skips it. a_computeShader is for the log. */
-	bool TakeEngineDispatch(std::string_view a_computeShader);
-
 	/**
-	* @brief Native: the game data of the engine's VL render (SE 100306, AE 107023), captured on the game thread. Native never calls the
-	* VL render: CS computes its constants from this block and CS's frame (RenderNative).
+	* @brief The game data of the engine's VL render (SE 100306, AE 107023), captured on the game thread. Nothing calls
+	* the VL render: CS computes its constants from this block and CS's frame (RenderNative).
 	*/
 	struct Block
 	{
@@ -62,32 +57,31 @@ public:
 		bool operator==(const Block&) const = default;
 	};
 
-	/** @brief Registers the block's capture. Native only, at install. */
+	/** @brief Registers the block's capture, at install. */
 	static void InstallCapture();
 
-	/** @brief Native: whether this frame's snapshot has VL on and active (RenderPostProcess's test). Render thread. */
+	/** @brief Whether this frame's snapshot has VL on and active (RenderPostProcess's test). Render thread. */
 	static bool NativeActive();
 
-	/** @brief Native: the VL colour (SE 100300, AE 107017) from the snapshot's block, in Linear Lighting's working space while it is on. Render thread. */
+	/** @brief The VL colour (SE 100300, AE 107017) from the snapshot's block, in Linear Lighting's working space while it is on. Render thread. */
 	static std::array<float, 3> NativeColour();
 
-	/** @brief Native: which VL target the apply writes this frame (0 or 1), from CS's own VL counter. Render thread. */
+	/** @brief Which VL target the apply writes this frame (0 or 1), from CS's own VL counter. Render thread. */
 	static std::uint32_t NativeParity();
 
 	/**
-	* @brief Native: the VL render's CPU work, from the snapshot and CS's frame: this frame's generate constants and CS's VL counter
+	* @brief The VL render's CPU work, from the snapshot and CS's frame: this frame's generate constants and CS's VL counter
 	* (which picks the targets). Where Main::Draw rendered VL; before RenderPostProcess's reads. Render thread.
 	*/
 	void RenderNative();
 
-	/** @brief Native, in RenderPostProcess's order: the apply and the blur, which run this frame's VL on the graph. Render thread. */
+	/** @brief In RenderPostProcess's order: the apply and the blur, which run this frame's VL on the graph. Render thread. */
 	void ApplyNative();
 
 	~ORGVolumetricLighting();
 
 private:
 	friend class RenderGraph::Port<ORGVolumetricLighting>;
-	friend struct ORGVolumetricLightingDetours;
 	struct Impl;
 
 	ORGVolumetricLighting();

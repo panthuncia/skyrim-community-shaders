@@ -25,13 +25,12 @@ public:
 
 	/// Installs the SE/AE weather-sound filter; unrelated weather sounds keep their normal path.
 	static void InstallHooks();
-	/// Creates the candidate readback and immutable-per-discharge channel upload.
-	void SetupResources();
+	/// Drops the current and pending discharges and the channel.
+	void Restart();
 	/// Advances the pause-aware event and fills Physical Sky's shared shader data.
 	void Update(PhysicalSky& sky, const std::string& worldspace, bool available);
-	/// Submits a density-only placement query using the cloud renderer's current resources.
-	/// On the render graph it asks the cloud client for the query instead, and the shader is unused.
-	void QuerySource(ID3D11ComputeShader* shader);
+	/// Inside ORGVolumetricClouds::Stage: adds a pending placement query to the frame's cloud work.
+	void QuerySource();
 	/// Counts successful cloud updates, rather than display frames, for mask preparation.
 	void CloudFrameComplete(bool historyValid);
 	/// Replays the last channel seed for visual comparisons, without waiting for weather.
@@ -44,9 +43,8 @@ public:
 	bool OwnsWeather() const { return ownsWeather.load(std::memory_order_relaxed); }
 	/// Clears an existing vanilla flash and stops a thunder sound already playing at takeover.
 	void SuppressVanilla(RE::Sky* sky) const;
-	ID3D11ShaderResourceView* Segments() const { return segments ? segments->SRV() : nullptr; }
 	bool HasSource() const { return phase == Phase::Preparing || phase == Phase::Flashing; }
-	/// The channel Segments() holds, without its padding, for the render graph's latch (ORGVolumetricClouds).
+	/// The current discharge's channel, for the cloud renderer's latch (ORGVolumetricClouds).
 	const std::vector<Segment>& Channel() const { return channel; }
 
 private:
@@ -111,9 +109,6 @@ private:
 	bool replay = false, grounded = false, cloudBase = false;
 	std::vector<Segment> channel;
 	std::vector<Thunder> thunder;
-	eastl::unique_ptr<Buffer> candidates;
-	eastl::unique_ptr<StructuredBuffer> segments;
-	winrt::com_ptr<ID3D11Buffer> readback;
 
 	float Random();
 	void Cancel();

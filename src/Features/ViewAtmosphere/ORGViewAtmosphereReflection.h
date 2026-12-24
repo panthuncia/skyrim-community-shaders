@@ -6,18 +6,18 @@
 #include <string_view>
 
 /**
-* @brief Atmosphere and Fog's reflection medium on the render graph, in guest and native mode.
+* @brief Atmosphere and Fog's reflection medium on the render graph.
 *
 * Client "cs.view-atmosphere.reflection" at the ReflectionsPrepass anchor (pre-depth stage), declared at Setup. Each cubemap render
-* it runs what ViewAtmosphere::RenderReflection runs on D3D11, on the same conditions: the sky SH (Reflection.cs.hlsl with
+* it runs, while the medium is wanted: the sky SH (Reflection.cs.hlsl with
 * REFLECTION_SKY_SH, one group), then the 32^3 omnidirectional medium (16x32 groups). It reads Physical Sky's LUTs and cloud
 * outputs, IBL, Skylighting, Terrain Shadows and Cloud Shadows by their published ids.
 *
 * Its four outputs are published at Setup, for the session:
 * - kLuminanceId, kTransmittanceId, kParametersId: DCLF's reflection faces read them at t104, t107 and t108 in place of the main
 *   medium (per-epoch views, Api::FrameTexture::facesGraphResources). The parameters are copied every run: no medium (all zero)
-*   on runs the medium does not run, so the faces then do without it, as D3D11's unbound t127 does.
-* - kSkySHId: the sky SH in row 0, the cloud diffuse transport in row 1 (D3D11's CloudDiffuseTransport(), t70). Physical Sky's
+*   on runs the medium does not run, so the faces then do without it.
+* - kSkySHId: the sky SH in row 0, the cloud diffuse transport in row 1 (t70). Physical Sky's
 *   sky tail and the shared volume's light scattering read it by id. It is born zero, which reads as no transport (w = 0), and
 *   cleared to zero when the medium stops running.
 *

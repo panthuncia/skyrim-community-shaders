@@ -37,7 +37,6 @@
 #include "Utils/Logging.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
-#include <OpenRenderGraph/Host/HostOptions.h>
 #include <Render/PassBuilders.h>
 #include <Render/LatchBlock.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
@@ -205,7 +204,7 @@ struct ORGViewAtmosphere::Impl
 	RenderGraph::Frame::DeclaredClientOf<const CompositeKey> composite;
 	// The composite's stand-in for the clouds' transmittance while it reads no clouds: no cloud, as their neutral clear.
 	RenderGraph::Frame::DeclaredTexture2D noCloud;
-	// The null descriptor, for the clouds' other inputs while they are not read. It reads zero, as an unbound D3D11 register.
+	// The null descriptor, for the clouds' other inputs while they are not read. It reads zero.
 	std::uint32_t nullIndex = DCLF::GpuTextures::kInvalid;
 	std::shared_ptr<const void> nullOwner;
 
@@ -241,7 +240,7 @@ struct ORGViewAtmosphere::Impl
 			"camera ({:.0f}, {:.0f}, {:.0f})",
 			a_main.Width, a_main.Height, static_cast<int>(a_main.Format), a_width, a_height, static_cast<int>(depthFormat), fog.enabled.Get(), fog.volumetricFogEnabled.Get(),
 			fog.fogDensity.Get(), fog.fogDensity2.Get(), fog.startDistance, fog.volumetricFogStartDistance, atmosphere.localRange, atmosphere.nearRange,
-			orgFog.NearSRV() ? "ran this frame" : "did not run this frame", slices ? slices->first : 0u, slices ? slices->second : 0u,
+			orgFog.Readable() ? "ran this frame" : "did not run this frame", slices ? slices->first : 0u, slices ? slices->second : 0u,
 			sky.enabled, sky.enableVolumetricClouds, sky.lightningColorIntensity.w, shared.PostWaterComposite,
 			shared.CameraData.y, camera.x, camera.y, camera.z);
 		ReportAnalyticInputs();
@@ -299,7 +298,7 @@ struct ORGViewAtmosphere::Impl
 			s.distantSlices);
 		// One texel while the shared volume is off (the existence rule), so it switches with the revision that switches the volume.
 		const auto exists = [&] { return ExistsWhen(SharedVolumeDependencies(), [this](const Inputs& a_in) { return SharedVolumeAt(a_in); }); };
-		// Only graph readers: DCLF reads the published ids, so nothing is exported to D3D11.
+		// DCLF reads the published ids.
 		const auto published = [](std::array<float, 4> a_birth) {
 			return GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .versioned = true, .birth = Birth::Value(a_birth) };
 		};
@@ -420,7 +419,6 @@ struct ORGViewAtmosphere::Impl
 	ComputeProgram::Desc CompositeDesc() const
 	{
 		std::vector<std::pair<std::string, std::string>> defines;
-		// As ViewAtmosphere::CompositeEnabled builds it on D3D11.
 		if (globals::features::physicalSky.loaded)
 			defines.emplace_back("PHYSICAL_SKY", "");
 		if (globals::features::exponentialHeightFog.loaded)
@@ -490,7 +488,7 @@ struct ORGViewAtmosphere::Impl
 				Bind::Published(kTransmittanceId), Bind::Published(kParametersId), fogVolume(ORGExponentialHeightFog::kNearIntegratedId),
 				fogVolume(ORGExponentialHeightFog::kFarIntegratedId), inputs.ibl ? Bind::Published(ORGIBL::kEnvId) : Bind::Unused(),
 				inputs.ibl ? Bind::Published(ORGIBL::kSkyId) : Bind::Unused(), inputs.cubemap ? Bind::Published(ORGDynamicCubemaps::kEnvBC6HId) : Bind::Unused(),
-				// Physical Sky's, as CompositeAfterWater binds them on D3D11: the filtered cloud targets, not the reprojected ones.
+				// Physical Sky's, the filtered cloud targets, not the reprojected ones.
 				cloud(ORGVolumetricClouds::kVolAuxId), inputs.skyLut ? Bind::Published(ORGPhysicalSky::kTransmittanceLutId) : null,
 				inputs.clouds ? Bind::Published(ORGVolumetricClouds::kVolTrId) : Bind::Srv(*noCloud), cloud(ORGVolumetricClouds::kVolLumId),
 				cloud(ORGVolumetricClouds::kLightningChannelsId) },
@@ -556,8 +554,7 @@ struct ORGViewAtmosphere::Impl
 	}
 
 	/**
-	* @brief The composite's key for a revision. On while the fog is on or Physical Sky renders, as ViewAtmosphere::CompositeEnabled
-	* is on D3D11, and the last Prepass found what the composite reads.
+	* @brief The composite's key for a revision. On while the fog is on or Physical Sky renders, and the last Prepass found what the composite reads.
 	*/
 	std::optional<CompositeKey> CompositeKeyAt(const RenderGraph::Frame::Inputs& a_in)
 	{
@@ -669,7 +666,7 @@ void ORGViewAtmosphere::CompositeAfterWater()
 {
 	if (!CompositeActive() || !globals::state->inWorld)
 		return;
-	// Not for the reflection faces, and once a frame, as on D3D11.
+	// Not for the reflection faces, and once a frame.
 	const auto frame = RenderGraph::FrameClock::BeginFrame();
 	if ((globals::state->permutationData.ExtraShaderDescriptor & static_cast<uint32_t>(State::ExtraShaderDescriptors::IsReflections)) != 0 ||
 		impl->compositeFrame == frame)

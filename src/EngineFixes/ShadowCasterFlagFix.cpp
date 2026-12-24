@@ -16,16 +16,6 @@ bool ShadowCasterFlagFix::CastsShadows(const RE::BSShaderProperty* property)
 	return property->flags.all(kCastShadows);
 }
 
-bool ShadowCasterFlagFix::IsTerrain(const RE::BSShaderProperty* property)
-{
-	using enum RE::BSShaderMaterial::Feature;
-	const auto* material = property->material;
-	if (!material)
-		return false;
-	const auto feature = material->GetFeature();
-	return feature == kMultiTexLand || feature == kMultiTexLandLODBlend;
-}
-
 bool ShadowCasterFlagFix::IsShadowMapPass(uint32_t renderMode)
 {
 	using enum RE::BSShaderAccumulator::RENDER_MODE;
@@ -46,9 +36,6 @@ RE::BSShaderProperty::RenderPassArray* ShadowCasterFlagFix::BSLightingShaderProp
 	auto* passes = func(property, geometry, renderMode, accumulator);
 	if (IsShadowMapPass(renderMode)) {
 		if (!CastsShadows(property))
-			return nullptr;
-		// Terrain Shadows already shadows the far cascade's range from the heightmap.
-		if (IsTerrain(property) && ShadowCascadeCacheFix::SkipsTerrain(accumulator))
 			return nullptr;
 	}
 	return passes;

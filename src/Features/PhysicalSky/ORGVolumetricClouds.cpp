@@ -8,7 +8,6 @@
 
 #include "Features/PhysicalSky/ORGCloudInputs.h"
 #include "Features/PhysicalSky/ORGCloudMaps.h"
-#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/FrameClock.h"
 
 void ORGVolumetricClouds::SetInputSource(InputSource a_source) { inputs = std::move(a_source); }
@@ -25,7 +24,6 @@ void ORGVolumetricClouds::SetInputSource(InputSource a_source) { inputs = std::m
 #include "RenderGraph/AnchorPasses.h"
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "RenderGraph/ComputeProgram.h"
-#include "RenderGraph/D3D11Wrapper.h"
 #include "EnginePorts/Targets/TargetRef.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Frame/Declare.h"
@@ -46,7 +44,6 @@ void ORGVolumetricClouds::SetInputSource(InputSource a_source) { inputs = std::m
 // The handle table's names, in the shader's order.
 #include "../../../features/Physical Sky/Shaders/PhysicalSky/CloudTableList.hlsli"
 
-#include <OpenRenderGraph/Host/HostOptions.h>
 #include <Render/LatchBlock.h>
 
 #include <algorithm>
@@ -166,82 +163,56 @@ ORGVolumetricClouds::~ORGVolumetricClouds() = default;
 
 namespace
 {
-	/** @brief The export flags a D3D11 description's bind flags ask for. */
-	GraphResources::Export CloudExports(UINT a_bindFlags)
+	/** @brief a_desc with the usage every cloud texture has. A cubemap stays one. */
+	template <class Desc>
+	Desc CloudTextureDesc(Desc a_desc)
 	{
-		auto exports = GraphResources::Export::SRV;
-		if (a_bindFlags & D3D11_BIND_UNORDERED_ACCESS)
-			exports = exports | GraphResources::Export::UAV;
-		if (a_bindFlags & D3D11_BIND_RENDER_TARGET)
-			exports = exports | GraphResources::Export::RTV;
-		return exports;
+		a_desc.Usage = D3D11_USAGE_DEFAULT;
+		a_desc.CPUAccessFlags = 0;
+		a_desc.MiscFlags &= D3D11_RESOURCE_MISC_TEXTURECUBE;
+		return a_desc;
 	}
 
-	/**
-	* @brief Keeps a new twin and its wrapper's registration under its name, replacing one made before, and notes the twin by the
-	* wrapper object. Returns the wrapper object, which the feature owns.
-	*/
-	template <class Twin, class Wrapper>
-	auto* CloudKeep(std::map<std::string, std::unique_ptr<Twin>>& a_store, std::map<std::string, GraphResources::D3D11Wrapper<Wrapper>>& a_wrappers,
-		std::unique_ptr<Twin> a_twin, const char* a_name)
+	/** @brief The options of a target born a_neutral. History: a later frame reads it. */
+	GraphResources::Options CloudTargetOptions(const std::array<float, 4>& a_neutral)
 	{
-		auto& twins = Twins();
-		const auto name = a_twin->Name();
-		if (const auto found = a_store.find(name); found != a_store.end()) {
-			std::erase_if(twins.byWrapper, [&](const auto& a_entry) { return a_entry.second == found->second.get(); });
-			a_wrappers.erase(name);
-			a_store.erase(found);
-		}
-		auto wrapper = GraphResources::MakeWrapper(*a_twin, a_name);
-		auto* object = wrapper.Get();
-		twins.byWrapper[static_cast<const void*>(object)] = a_twin.get();
-		a_wrappers.insert_or_assign(name, std::move(wrapper));
-		a_store.emplace(name, std::move(a_twin));
-		++twins.generation;
-		return object;
+		using RenderGraph::Frame::Birth;
+		return { .lifetime = GraphResources::Lifetime::History, .birth = a_neutral == std::array<float, 4>{} ? Birth::Zero() : Birth::Value(a_neutral) };
+	}
+
+	/** @brief Publishes a new texture when it has an id, keeps it under its name, and registers the client again. */
+	template <class Store, class Declared>
+	auto* CloudKeep(Store& a_store, Declared a_declared, std::string_view a_publishedId)
+	{
+		const auto* texture = a_declared.Get();
+		// Published once, for the session. Readers follow the versions.
+		if (!a_publishedId.empty())
+			PublishedResources::Publish(a_publishedId, *texture);
+		const auto [_, added] = a_store.emplace(texture->Name(), std::move(a_declared));
+		if (!added)
+			RenderGraph::Fatal("Physical Sky clouds", fmt::format("{} is made twice", texture->Name()));
+		++Twins().generation;
+		return texture;
+	}
+
+	std::string CloudTextureName(const char* a_name, std::string_view a_publishedId)
+	{
+		return a_publishedId.empty() ? std::string(a_name) : std::string(a_publishedId);
 	}
 }
 
-Texture2D* ORGVolumetricClouds::MakeTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name, std::string_view a_publishedId)
+const GraphResources::Texture2D* ORGVolumetricClouds::MakeTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name, std::string_view a_publishedId)
 {
-	if (!On())
-		return nullptr;
-	const std::string name = a_publishedId.empty() ? std::string(a_name) : std::string(a_publishedId);
-	D3D11_TEXTURE2D_DESC desc = a_desc;
-	desc.Usage = D3D11_USAGE_DEFAULT;
-	desc.CPUAccessFlags = 0;
-	desc.MiscFlags &= D3D11_RESOURCE_MISC_TEXTURECUBE;
-	const auto exports = CloudExports(desc.BindFlags);
-	// Every cloud texture is read in a later frame or written only on a change, and D3D11 binds them for engine draws.
-	const GraphResources::Options options{ .lifetime = GraphResources::Lifetime::History, .d3d11 = exports };
-	auto texture = std::make_unique<GraphResources::Texture2D>(desc, name, options);
-	if (!texture->D3D11() || !texture->SRV() || (GraphResources::Has(exports, GraphResources::Export::UAV) && !texture->UAV()) ||
-		(GraphResources::Has(exports, GraphResources::Export::RTV) && !texture->RTV()))
-		Fatal(fmt::format("{} could not be made on the render graph", name));
-	if (!a_publishedId.empty())
-		PublishedResources::Publish(a_publishedId, *texture);
-	// The twin keeps the image, the wrapper the D3D11 texture and its views.
-	auto& twins = Twins();
-	return CloudKeep(twins.textures2D, twins.wrappers2D, std::move(texture), a_name);
+	using namespace RenderGraph::Frame;
+	return CloudKeep(Twins().textures2D,
+		DeclareTexture2D(CloudTextureName(a_name, a_publishedId), Dependencies{}, [desc = CloudTextureDesc(a_desc)](const Inputs&) { return desc; }, CloudTargetOptions({})), a_publishedId);
 }
 
-Texture3D* ORGVolumetricClouds::MakeTexture3D(const D3D11_TEXTURE3D_DESC& a_desc, const char* a_name, std::string_view a_publishedId)
+const GraphResources::Texture3D* ORGVolumetricClouds::MakeTexture3D(const D3D11_TEXTURE3D_DESC& a_desc, const char* a_name, std::string_view a_publishedId)
 {
-	if (!On())
-		return nullptr;
-	const std::string name = a_publishedId.empty() ? std::string(a_name) : std::string(a_publishedId);
-	D3D11_TEXTURE3D_DESC desc = a_desc;
-	desc.Usage = D3D11_USAGE_DEFAULT;
-	desc.CPUAccessFlags = 0;
-	desc.MiscFlags = 0;
-	const GraphResources::Options options{ .lifetime = GraphResources::Lifetime::History, .d3d11 = CloudExports(desc.BindFlags) };
-	auto texture = std::make_unique<GraphResources::Texture3D>(desc, name, options);
-	if (!texture->D3D11() || !texture->SRV() || ((desc.BindFlags & D3D11_BIND_UNORDERED_ACCESS) && !texture->UAV()))
-		Fatal(fmt::format("{} could not be made on the render graph", name));
-	if (!a_publishedId.empty())
-		PublishedResources::Publish(a_publishedId, *texture);
-	auto& twins = Twins();
-	return CloudKeep(twins.textures3D, twins.wrappers3D, std::move(texture), a_name);
+	using namespace RenderGraph::Frame;
+	return CloudKeep(Twins().textures3D,
+		DeclareTexture3D(CloudTextureName(a_name, a_publishedId), Dependencies{}, [desc = CloudTextureDesc(a_desc)](const Inputs&) { return desc; }, CloudTargetOptions({})), a_publishedId);
 }
 
 void ORGVolumetricClouds::Setup(const PhysicalSky& a_feature)
@@ -267,7 +238,8 @@ void ORGVolumetricClouds::Setup(const PhysicalSky& a_feature)
 		.vertexSource = kBoundaryShader,
 		.vertexEntry = L"vertexMain",
 		.constantWords = kBoundaryWords };
-	// As D3D11's boundary states: MIN blending of every channel, no culling, the counter-clockwise face in front.
+	// MIN blending of every channel, no culling. The camera basis reverses the boundary mesh's winding, so the counter-clockwise
+	// face is in front.
 	rhi::BlendAttachment minimum{ .enable = true,
 		.srcColor = rhi::BlendFactor::One,
 		.dstColor = rhi::BlendFactor::One,
@@ -300,11 +272,7 @@ void ORGVolumetricClouds::Setup(const PhysicalSky& a_feature)
 	lower.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
 	lower.StructureByteStride = sizeof(PhysicalSky::CloudReflectionLayer);
 	next->reflectionLower = std::make_unique<GraphResources::StructuredBuffer>(lower, kCubeTraceTexels, "PhysicalSky::CloudReflectionLower", GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
-	if (a_feature.sampTileable) {
-		D3D11_SAMPLER_DESC sampler{};
-		a_feature.sampTileable->GetDesc(&sampler);
-		next->tileable = ShaderBindings::CreateSamplerFromD3D11(sampler);
-	}
+	next->tileable = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearWrap);
 	if (!next->readback || !*next->candidates || !*next->reflectionLower || !next->tileable)
 		Fatal("the readback, candidates buffer, reflection buffer or tileable sampler could not be made");
 	// On the sky's and the clouds' toggles and the render size, with the inputs the last Stage found.
@@ -346,7 +314,7 @@ void ORGVolumetricClouds::RequestNeutral()
 bool ORGVolumetricClouds::OutputsWritten()
 {
 	// Every screen target is born neutral. A run of the client wrote the bound versions once Written says so, and its first run
-	// cleared the plain twins (the shadow volume and its mean) to neutral.
+	// cleared the plain textures (the shadow volume and its mean) to neutral.
 	const auto& screens = Twins().screens;
 	if (screens.empty())
 		return false;
@@ -354,64 +322,29 @@ bool ORGVolumetricClouds::OutputsWritten()
 	return std::ranges::all_of(screens, [&](const auto& a_entry) { return a_entry.second.lightning || adopted.Written(a_entry.second.twin); });
 }
 
-Texture2D* ORGVolumetricClouds::MakeScreenTarget(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name, std::string_view a_publishedId,
+const GraphResources::Texture2D* ORGVolumetricClouds::MakeScreenTarget(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name, std::string_view a_publishedId,
 	const std::array<float, 4>& a_neutral, bool a_lightning)
 {
-	if (!On())
-		return nullptr;
 	using namespace RenderGraph::Frame;
-	const std::string name = a_publishedId.empty() ? std::string(a_name) : std::string(a_publishedId);
-	auto& twins = Twins();
-	if (twins.screens.contains(name))
-		return nullptr;
-	D3D11_TEXTURE2D_DESC desc = a_desc;
-	desc.Usage = D3D11_USAGE_DEFAULT;
-	desc.CPUAccessFlags = 0;
-	desc.MiscFlags = 0;
 	const auto& settings = globals::features::physicalSky.settings;
-	// History: read in a later frame. D3D11 binds them for engine draws. One texel while the clouds are off or have not been wanted
-	// for a while (the existence rule, WantScreenTargets). Every version is born neutral, as the D3D11 path clears new targets, so
-	// a new size or an on switch needs no clear.
-	const GraphResources::Options options{ .lifetime = GraphResources::Lifetime::History,
-		.d3d11 = CloudExports(desc.BindFlags),
-		.birth = a_neutral == std::array<float, 4>{} ? Birth::Zero() : Birth::Value(a_neutral) };
 	auto exists = MemoryDemand::ExistsFor(MemoryDemand::Use::Clouds, ExistsWhen(settings.enabled, settings.enableVolumetricClouds));
 	if (a_lightning)
 		exists = MemoryDemand::ExistsFor(MemoryDemand::Use::Lightning, std::move(exists));
-	auto declared = DeclareTexture2D(name, RenderSized(desc), options, std::move(exists));
-	if (!declared->D3D11() || !declared->SRV() || !declared->UAV())
-		Fatal(fmt::format("{} could not be made on the render graph", name));
-	// Published once, for the session. Readers follow the versions.
+	auto declared = DeclareTexture2D(CloudTextureName(a_name, a_publishedId), RenderSized(CloudTextureDesc(a_desc)), CloudTargetOptions(a_neutral), std::move(exists));
+	const auto* texture = declared.Get();
 	if (!a_publishedId.empty())
-		PublishedResources::Publish(a_publishedId, *declared);
-	// The wrapper follows the bound version: RetargetWrappers re-points it at each adoption.
-	auto wrapper = GraphResources::MakeWrapper(declared, a_name);
-	auto* object = wrapper.Get();
-	twins.byWrapper[static_cast<const void*>(object)] = declared.Get();
-	twins.screens.emplace(name, CloudScreenTarget{ std::move(declared), std::move(wrapper), a_lightning });
-	++twins.generation;
-	return object;
+		PublishedResources::Publish(a_publishedId, *texture);
+	if (!Twins().screens.emplace(texture->Name(), CloudScreenTarget{ std::move(declared), a_lightning }).second)
+		Fatal(fmt::format("{} is made twice", texture->Name()));
+	++Twins().generation;
+	return texture;
 }
 
-Texture2D* ORGVolumetricClouds::MakeTraceTarget(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name, std::uint32_t a_tile,
+const GraphResources::Texture2D* ORGVolumetricClouds::MakeTraceTarget(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name, std::uint32_t a_tile,
 	const std::array<float, 4>& a_neutral)
 {
-	if (!On())
-		return nullptr;
 	using namespace RenderGraph::Frame;
-	const std::string name = a_name;
-	auto& twins = Twins();
-	if (twins.traces.contains(name))
-		return nullptr;
-	D3D11_TEXTURE2D_DESC desc = a_desc;
-	desc.Usage = D3D11_USAGE_DEFAULT;
-	desc.CPUAccessFlags = 0;
-	desc.MiscFlags = 0;
-	const auto exports = CloudExports(desc.BindFlags);
-	const GraphResources::Options options{ .lifetime = GraphResources::Lifetime::History,
-		.d3d11 = exports,
-		.birth = a_neutral == std::array<float, 4>{} ? Birth::Zero() : Birth::Value(a_neutral) };
-	const auto sized = [desc, a_tile](const Inputs& a_inputs) {
+	const auto sized = [desc = CloudTextureDesc(a_desc), a_tile](const Inputs& a_inputs) {
 		const auto render = a_inputs.Get(Vars::RenderSize());
 		const auto extent = [a_tile](std::uint32_t a_size) { return (std::max)((TraceExtent(a_size) + a_tile - 1) / a_tile, 1u); };
 		auto out = desc;
@@ -420,35 +353,26 @@ Texture2D* ORGVolumetricClouds::MakeTraceTarget(const D3D11_TEXTURE2D_DESC& a_de
 		return out;
 	};
 	const auto& settings = globals::features::physicalSky.settings;
-	auto declared = DeclareTexture2D(name, DependsOn(Vars::RenderSize()), sized, options,
-		MemoryDemand::ExistsFor(MemoryDemand::Use::Clouds, ExistsWhen(settings.enabled, settings.enableVolumetricClouds)));
-	if (!declared->D3D11() || !declared->SRV() || (GraphResources::Has(exports, GraphResources::Export::UAV) && !declared->UAV()) ||
-		(GraphResources::Has(exports, GraphResources::Export::RTV) && !declared->RTV()))
-		Fatal(fmt::format("{} could not be made on the render graph", name));
-	auto wrapper = GraphResources::MakeWrapper(declared, a_name);
-	auto* object = wrapper.Get();
-	twins.byWrapper[static_cast<const void*>(object)] = declared.Get();
-	twins.traces.emplace(name, CloudScreenTarget{ std::move(declared), std::move(wrapper), false });
-	++twins.generation;
-	return object;
+	return CloudKeep(Twins().traces,
+		DeclareTexture2D(a_name, DependsOn(Vars::RenderSize()), sized, CloudTargetOptions(a_neutral),
+			MemoryDemand::ExistsFor(MemoryDemand::Use::Clouds, ExistsWhen(settings.enabled, settings.enableVolumetricClouds))),
+		{});
 }
 
 void ORGVolumetricClouds::WantScreenTargets()
 {
-	if (On())
-		RenderGraph::Frame::MemoryDemand::Want(RenderGraph::Frame::MemoryDemand::Use::Clouds);
+	RenderGraph::Frame::MemoryDemand::Want(RenderGraph::Frame::MemoryDemand::Use::Clouds);
 }
 
 void ORGVolumetricClouds::FollowVersions(PhysicalSky& a_feature)
 {
-	// The wrappers were re-pointed at this frame's adoption. A screen target no run wrote yet holds a new version.
+	// A screen target no run wrote yet holds a new version.
 	bool changed = false;
 	const auto& adopted = RenderGraph::Frame::Revision::Adopted();
 	for (const auto& [_, screen] : Twins().screens)
 		if (screen.twin && !screen.lightning)
 			changed |= !adopted.Written(screen.twin);
 	if (changed) {
-		// New targets are born neutral, as D3D11 clears new ones (EnsureVolumetricScreenResources). The history restarts.
 		a_feature.volMainHistoryValid = false;
 		a_feature.volHistoryFrameDim = float2{};
 	}
@@ -465,15 +389,6 @@ std::uint32_t ORGVolumetricClouds::WrittenSlot()
 {
 	const auto& state = Get().impl;
 	return state ? state->writtenSlot : 0u;
-}
-
-std::array<ID3D11ShaderResourceView*, 2> ORGVolumetricClouds::CurrentViews(const PhysicalSky& a_feature)
-{
-	const auto& state = Get().impl;
-	const bool second = state && (state->Active() ? state->slot : state->writtenSlot) == 1;
-	const auto& tr = second ? a_feature.texVolHistoryTr : a_feature.texVolTr;
-	const auto& lum = second ? a_feature.texVolHistoryLum : a_feature.texVolLum;
-	return { tr ? tr->srv.get() : nullptr, lum ? lum->srv.get() : nullptr };
 }
 
 bool ORGVolumetricClouds::QueueLightningQuery()
@@ -501,19 +416,9 @@ bool ORGVolumetricClouds::TakeLightningCandidates(std::array<float4, SkyLightnin
 
 namespace
 {
-	/** @brief As RenderVolumetricClouds' cleanup binds them for the pixel shaders: the filtered result and the shadow volume. */
-	void CloudBindPixel(const PhysicalSky& a_feature)
-	{
-		std::array<ID3D11ShaderResourceView*, 3> outputs{ a_feature.texVolFilteredTr ? a_feature.texVolFilteredTr->srv.get() : nullptr,
-			a_feature.texVolFilteredLum ? a_feature.texVolFilteredLum->srv.get() : nullptr,
-			a_feature.texShadowVolume ? a_feature.texShadowVolume->srv.get() : nullptr };
-		globals::d3d::context->PSSetShaderResources(110, static_cast<UINT>(outputs.size()), outputs.data());
-	}
-
 	/** @brief The AP shadow's inputs and what the key reads of them. Fills key and seen; returns the latch's light. */
 	CloudShadowLight CloudObserveShadowInputs(ORGVolumetricClouds::Impl& state, CloudRegistrationKey& key, CloudSeen& seen)
 	{
-		// The AP shadow's inputs, as RenderVolumetricClouds binds them for the main view (t7, t36, t37, t98).
 		CloudShadowLight light{};
 		if (!globals::state->isMapMenuOpen) {
 			const auto shadow = Deferred::LatchDirectionalShadow();
@@ -524,8 +429,7 @@ namespace
 				if (seen.shadowDepth == UINT32_MAX)
 					seen.shadowOther.copy_from(shadow.map);
 			}
-			auto& terrainShadows = globals::features::terrainShadows;
-			if (terrainShadows.IsShadowMapReady() && PublishedResources::IsExportOf(terrainShadows.GetShadowHeightSRV(), ORGTerrainShadows::kShadowHeightId))
+			if (globals::features::terrainShadows.IsShadowMapReady())
 				key.terrain = ORGTerrainShadows::kShadowHeightId;
 			if (globals::features::cloudShadows.loaded)
 				key.cloudLayer = ORGCloudShadows::PublishedLayerId(CloudShadows::kMaxCloudLayers - 1);
@@ -566,7 +470,7 @@ namespace
 		void StageMainView();
 		/** @brief Opens the lightning composite, the cubemap and the history copies. */
 		void StageCompositeAndCube();
-		/** @brief Updates the feature's history state, as the D3D11 pass leaves it. */
+		/** @brief Updates the feature's history state for the next frame. */
 		void FinishHistory();
 	};
 }
@@ -603,7 +507,6 @@ void CloudFrameStager::PutLatch(const CloudShadowLight& light)
 
 void CloudFrameStager::StageShadowVolume()
 {
-	// The shadow volume pass, as RenderVolumetricClouds picks its dispatch.
 	{
 		constexpr auto W = PhysicalSky::kShadowVolW, H = PhysicalSky::kShadowVolH, D = PhysicalSky::kShadowVolD;
 		const float shadowRangeGu = KilometersToGameUnits(f.settings.shadowVolumeRange);
@@ -755,7 +658,7 @@ void CloudFrameStager::StageMainView()
 	const auto lowW = a_frame.lowW, lowH = a_frame.lowH;
 	const auto voxelRect = f.voxelCloudManager.ScreenRect(c.bottomZ, lowW, lowH);
 	const bool voxelVisible = !voxelRect.Empty() && !mapMenu;
-	f.lightning.QuerySource(nullptr);
+	f.lightning.QuerySource();
 	if (!mapMenu) {
 		const PhysicalSky::CloudBoundaryCB boundary = {
 			.gridOriginSpacing = { a_frame.boundaryOrigin.x, a_frame.boundaryOrigin.y, a_frame.boundarySpacing.x, a_frame.boundarySpacing.y },
@@ -829,7 +732,6 @@ void CloudFrameStager::StageCompositeAndCube()
 
 void CloudFrameStager::FinishHistory()
 {
-	// The feature's history state, as the D3D11 pass leaves it.
 	f.lightning.CloudFrameComplete(f.volMainHistoryValid && !mapMenu);
 	f.volMainHistoryValid = true;
 	f.volHistoryWind = f.volWind;
@@ -844,7 +746,6 @@ void CloudFrameStager::FinishHistory()
 void ORGVolumetricClouds::Stage(PhysicalSky& a_feature, const Frame& a_frame)
 {
 	auto& f = a_feature;
-	CloudBindPixel(f);
 	if (!impl || !a_frame.cloud)
 		return;
 	auto& state = *impl;

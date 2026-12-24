@@ -45,13 +45,6 @@ struct ShadowCascadeCacheFix : EngineFix
 	 */
 	static void CascadeDrawn(const RE::BSShadowDirectionalLight* light, const RE::BSShadowLight::ShadowmapDescriptor& desc);
 
-	/**
-	 * @brief Reports whether terrain is left out of the cascade an accumulator fills.
-	 * @param accumulator The shadow map accumulator collecting casters.
-	 * @return True for the farthest sun cascade while Terrain Shadows covers the worldspace.
-	 */
-	static bool SkipsTerrain(const RE::BSShaderAccumulator* accumulator);
-
 	/** @brief Whether the sun cascade at this descriptor index keeps its earlier shadow map this frame. */
 	static bool IsReused(size_t index) { return index < kMaxCascades && cascades[index].reused; }
 

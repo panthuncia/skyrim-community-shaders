@@ -4,7 +4,6 @@
 #include "Features/CloudShadows/ORGCloudShadows.h"
 #include "Snapshot/FrameSnapshot.h"
 #include "Utils/Game.h"
-#include "Utils/NativeHooks.h"
 
 struct CloudShadows : Feature
 {
@@ -57,32 +56,18 @@ public:
 
 	virtual inline bool HasShaderDefine(RE::BSShader::Type) override { return true; }
 
+	/** @brief Set by ModifySky for a cloud layer of a reflection face, which also draws into that layer's occlusion. */
 	bool overrideSky = false;
-	/** @brief Set for a cloud layer drawn outside the reflections capture, which binds that layer's occlusion at t26. */
+	/** @brief Set by ModifySky for a cloud layer of another view, which reads that layer's occlusion at t26. */
 	bool bindLayerSelfShadow = false;
 	/**
-	 * @brief Applies sky shader render state overrides for cloud shadow capture to a cloud draw the engine makes (plain D3D11 mode).
-	 *
-	 * When overrideSky is set, redirects rendering to the cloud occlusion cubemap
-	 * and configures the appropriate blend state and depth resources. For every
-	 * cloud layer it also binds the cloud occlusion read by cloud self shadowing (t26).
-	 */
-	void SkyShaderHacks();
-
-	/**
 	 * @brief Drawcall Limit Fix's sky family latched a face's cloud draw of a_layer, which the render graph draws into that layer's face
-	 * after the batch: the face's bookkeeping as SkyShaderHacks keeps it, and the layer's face cleared for the graph's draws.
+	 * after the batch: records the layer as drawn and queues the clear of its face for the graph's draws.
 	 * @param side Cubemap face index (0-5).
 	 * @param layer Cloud layer (0 to kMaxCloudLayers - 1).
 	 */
 	void NoteGraphCloudLayer(int side, int layer);
 
-	Texture2D* texCloudShadowLayers[kMaxCloudLayers] = {};
-	ID3D11RenderTargetView* cloudShadowLayerRTVs[kMaxCloudLayers][6] = {};
-	// The D3D11 occlusion copy: null on the ORG path (OcclusionCopy makes it).
-	Texture2D* texCubemapCloudOccCopy = nullptr;
-
-	UINT cubemapMipLevels = 1;
 	int currentLayerForDraw = 0;
 
 	uint32_t renderedLayersMask[6] = {};
@@ -91,13 +76,14 @@ public:
 	/** @brief Set once the occlusion has been cleared for a weather without cloud layers. */
 	bool occlusionClearedWithoutClouds = false;
 
+	/** @brief The occlusion target's blend, which the sky's graph draws read as a description. */
 	ID3D11BlendState* cloudShadowBlendState = nullptr;
 
 	/** @brief Faces the reflections camera captures per frame and frames per full cube. */
 	static constexpr uint32_t kCaptureFacesPerFrame = 2;
 	static constexpr uint32_t kCaptureFramesPerCube = 6 / kCaptureFacesPerFrame;
 
-	/** @brief The occlusion is bound at t25 only while this reports it current, on the CaptureFrame clock. */
+	/** @brief Draws read the occlusion at t25 only while this reports it current, on the CaptureFrame clock. */
 	CloudCaptureWindow captureWindow{ .framesPerCube = kCaptureFramesPerCube };
 
 	/**
@@ -107,7 +93,7 @@ public:
 	uint32_t CaptureFrame();
 	/** @brief Whether the occlusion holds a full cube of the current sky (captureWindow on the CaptureFrame clock). Render thread. */
 	bool OcclusionCurrent() { return captureWindow.IsCurrent(CaptureFrame()); }
-	/** @brief Set when a face of the layer chain was written since the occlusion was last copied for binding. */
+	/** @brief Set when a face of the layer chain was written since the occlusion was last copied. */
 	bool occlusionChanged = true;
 
 public:
@@ -119,15 +105,13 @@ private:
 	uint32_t captureFrame = 0;
 	uint64_t captureFrameRender = UINT64_MAX;
 
-	/** @brief Face a_face of layer a_layer cleared: by the next run of a_point's anchor, or at once outside graph mode. */
+	/** @brief Face a_face of layer a_layer cleared by the next run of a_point's anchor. */
 	void ClearLayerFace(int a_layer, int a_face, LayerOpPoint a_point);
-	/** @brief Face a_face of layer a_from copied into layer a_to: by the next run of a_point's anchor, or at once outside graph mode. */
+	/** @brief Face a_face of layer a_from copied into layer a_to by the next run of a_point's anchor. */
 	void CopyLayerFace(int a_to, int a_from, int a_face, LayerOpPoint a_point);
-	/** @brief Binds the occlusion at t25 for pixel and compute shaders, or null when it is not current. */
-	void BindOcclusion();
 
 public:
-	/** @brief Creates cubemap textures, SRVs, RTVs, and blend state for cloud shadow rendering. */
+	/** @brief Makes the layer and occlusion cubemaps, the graph clients, and the blend state. */
 	virtual void SetupResources() override;
 
 	/** @brief Draws the ImGui settings UI for cloud shadow opacity. */
@@ -142,7 +126,7 @@ public:
 	/**
 	 * @brief Clears the cloud occlusion render target for a given cubemap face if not yet cleared this frame.
 	 * @param side Cubemap face index (0-5).
-	 * @param a_point The anchor whose next run does its clears and copies in graph mode (ORGCloudShadows::QueueLayerOp).
+	 * @param a_point The anchor whose next run does its clears and copies (ORGCloudShadows::QueueLayerOp).
 	 */
 	void CheckResourcesSide(int side, LayerOpPoint a_point);
 	/**
@@ -152,47 +136,21 @@ public:
 	 */
 	void PropagateToCompletion(int side, LayerOpPoint a_point);
 
-	/**
-	 * @brief Checks if the current sky render pass is rendering clouds to the reflections cubemap and flags it for override.
-	 * @param Pass The BSRenderPass being set up for rendering.
-	 */
+	/** @brief The layer of a cloud geometry, used only as a key, or -1. */
 	int FindCloudLayer(const void* a_geometry);
-	void ModifySky(RE::BSRenderPass* Pass);
-	/** @brief The same, for a pass of a reflection face (a_reflectionFace) or of another view, whatever the shadow state's target. */
-	void ModifySky(RE::BSRenderPass* Pass, bool a_reflectionFace);
-	/** @brief The same from a sky object's type and its geometry, used only as a key (DCLF's native sky reads captured values). */
+	/**
+	 * @brief Sets currentLayerForDraw and overrideSky or bindLayerSelfShadow for a cloud layer's draw.
+	 * @param a_skyObjectType The sky object's type. Anything but clouds is ignored.
+	 * @param a_geometry Its geometry, used only as a key.
+	 * @param a_reflectionFace Whether the draw is for a reflection face or another view.
+	 */
 	void ModifySky(std::uint32_t a_skyObjectType, const void* a_geometry, bool a_reflectionFace);
 
-	/** @brief Copies the cloud occlusion cubemap and binds it for the reflections prepass while a capture is current. */
+	/** @brief Queues the copy of a changed occlusion while a capture is current. */
 	virtual void ReflectionsPrepass() override;
-	/** @brief Completes the captured faces and binds the cloud occlusion for this frame's draws while a capture is current. */
+	/** @brief Completes the captured faces. */
 	virtual void EarlyPrepass() override;
 
-	/**
-	 * @brief The cloud occlusion cubemap's view (t25, t26): the render graph's export on the ORG path, else the D3D11 copy. Null
-	 * before either exists.
-	 */
-	ID3D11ShaderResourceView* OcclusionSRV() const;
-
-	/** @brief The D3D11 occlusion copy, made the first time the D3D11 path needs it (filled from the first layer then). */
-	Texture2D* OcclusionCopy();
-
-	/** @brief Installs the BSSkyShader hooks and reserves the ORG path's anchor after all plugins have loaded. */
+	/** @brief Registers the snapshot capture. */
 	virtual void PostPostLoad() override;
-
-	struct Hooks
-	{
-		struct BSSkyShader_SetupMaterial
-		{
-			static void thunk(RE::BSShader* This, RE::BSRenderPass* Pass, uint32_t RenderFlags);
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-
-		static void Install()
-		{
-			stl::write_vfunc<0x6, BSSkyShader_SetupMaterial>(RE::VTABLE_BSSkyShader[0]);
-			NativeHooks::ReplacedBy<BSSkyShader_SetupMaterial>("the cloud shadow cube's own draws (Integrations/CloudShadows)");
-			logger::info("[Cloud Shadows] Installed hooks");
-		}
-	};
 };
