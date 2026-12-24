@@ -11,10 +11,11 @@
 
 #include "EnginePorts/Buffers/BufferBacking.h"
 #include "EnginePorts/Buffers/GeometryHistory.h"
-#include "RenderGraph/Native/Native.h"
+#include "EnginePorts/Buffers/PluginGeometry.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "EnginePorts/Tripwire/GuestDevice.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
+#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Utils/Align.h"
 #include "Utils/Logging.h"
@@ -210,7 +211,7 @@ namespace RenderGraph::Engine::Buffers
 			auto* pool = runtime.GeometryPool();
 			if (!host || !pool)
 				return nullptr;
-			const bool vertex = a_desc.BindFlags == D3D11_BIND_VERTEX_BUFFER;
+			const bool vertex = (a_desc.BindFlags & D3D11_BIND_VERTEX_BUFFER) != 0;
 			std::shared_ptr<org::RangeItem> item;
 			try {
 				// Also made on loader threads, but the host's world belongs to the render thread.
@@ -254,15 +255,20 @@ namespace RenderGraph::Engine::Buffers
 		}
 
 		/**
-		* @brief Gives another plugin's static buffer a copy in the geometry pool. Plugins that reshape a mesh (foliage that bends, hair
-		* trimmed under a helmet) make a buffer of their own and store it into the engine's TriShape. The plugin may also draw with the
-		* buffer on its own context, so it keeps the one its device made, and the copy hangs on that one for Resolve to find.
+		* @brief Plugins that reshape a mesh (foliage that bends, hair trimmed under a helmet) make a buffer of their own and store it into
+		* the engine's TriShape. The plugin may also draw with the buffer on its own context, so it keeps the one its device made, and the
+		* pool copy hangs on that one for Resolve to find.
 		*/
-		void AttachPluginCopy(ID3D11Buffer* a_buffer, const D3D11_BUFFER_DESC& a_desc, const void* a_contents, std::uintptr_t a_maker)
+		void FollowPluginBuffer(ID3D11Buffer* a_buffer, const D3D11_BUFFER_DESC& a_desc, const D3D11_SUBRESOURCE_DATA* a_data, std::uintptr_t a_maker)
 		{
-			auto item = MakeItem(detail::Creator::Plugin, a_desc, a_contents, a_maker);
-			if (item && Tripwire::AttachGraphResource(a_buffer, {}, {}, std::move(item)))
-				CountServed(detail::Creator::Plugin, a_desc.ByteWidth);
+			const void* const contents = a_data ? a_data->pSysMem : nullptr;
+			if (!PluginGeometry::Followed(a_desc))
+				return;
+			// A buffer the plugin can map is often an overlay's, so it gets a pool copy only once the scene asks for it.
+			if (contents && a_desc.Usage != D3D11_USAGE_DYNAMIC && a_desc.Usage != D3D11_USAGE_STAGING)
+				detail::MakePluginItem(a_buffer, a_desc, contents, a_maker);
+			else
+				PluginGeometry::Created(a_buffer, a_desc, contents);
 		}
 
 		/** @brief DXVK's CreateBuffer. A geometry creator's VB and IB are made on ORG, and a plugin's get a copy there. */
@@ -284,13 +290,21 @@ namespace RenderGraph::Engine::Buffers
 					detail::GetCounters().fallbacks.fetch_add(1, std::memory_order_relaxed);
 				}
 				const HRESULT result = func(a_this, a_desc, a_data, a_buffer);
-				if (creator == detail::Creator::kCount && SUCCEEDED(result) && a_buffer && *a_buffer && a_desc && IsStaticGeometry(*a_desc, a_data) &&
-					Tripwire::ForeignDraws::IsForeign(_ReturnAddress()))
-					AttachPluginCopy(*a_buffer, *a_desc, a_data->pSysMem, reinterpret_cast<std::uintptr_t>(_ReturnAddress()));
+				if (creator == detail::Creator::kCount && SUCCEEDED(result) && a_buffer && *a_buffer && a_desc && Tripwire::ForeignDraws::IsForeign(_ReturnAddress()))
+					FollowPluginBuffer(*a_buffer, *a_desc, a_data, reinterpret_cast<std::uintptr_t>(_ReturnAddress()));
 				return result;
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
+	}
+
+	std::shared_ptr<org::RangeItem> detail::MakePluginItem(ID3D11Buffer* a_buffer, const D3D11_BUFFER_DESC& a_desc, const void* a_contents, std::uintptr_t a_maker)
+	{
+		auto item = MakeItem(Creator::Plugin, a_desc, a_contents, a_maker);
+		if (!item || !Tripwire::AttachGraphResource(a_buffer, {}, {}, item))
+			return nullptr;
+		CountServed(Creator::Plugin, a_desc.ByteWidth);
+		return item;
 	}
 
 	winrt::com_ptr<ID3D11Buffer> CreateOwnGeometry(bool a_index, const void* a_data, std::uint32_t a_bytes)
@@ -379,7 +393,10 @@ namespace RenderGraph::Engine::Buffers
 	{
 		if (!a_buffer || !Engine::GraphMode())
 			return std::nullopt;
-		if (const auto item = Tripwire::GeometryOf(a_buffer)) {
+		auto item = Tripwire::GeometryOf(a_buffer);
+		if (!item)
+			item = PluginGeometry::Want(a_buffer);
+		if (item) {
 			auto range = item->Current();
 			Direct direct;
 			// The object's own bytes. The range's can be more.
