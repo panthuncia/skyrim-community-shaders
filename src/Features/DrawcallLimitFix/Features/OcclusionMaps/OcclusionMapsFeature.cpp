@@ -4,6 +4,7 @@
 #include "Features/DrawcallLimitFix/Features/OcclusionMaps/OcclusionMaps.h"
 #include "Features/Skylighting.h"
 #include "Features/Skylighting/ORGSkylighting.h"
+#include "RenderGraph/GraphResources.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"

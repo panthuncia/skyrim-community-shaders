@@ -228,7 +228,6 @@ void State::Draw(bool a_isCompute)
 		globals::features::sceneManager.Update();
 
 	auto shaderCache = globals::shaderCache;
-	auto context = globals::d3d::context;
 
 	if (shaderCache->IsEnabled()) {
 		if (permutationData != permutationDataPrevious) {
