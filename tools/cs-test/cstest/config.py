@@ -22,6 +22,7 @@ from .streaming import check_expect as check_streaming_expect
 from .sched import check_limits
 from .paths import CONFIG_DIR
 from .schema import ConfigError
+from .steps import parse as parse_steps
 
 # pipelines-ready: DCLF's startup pipeline step built and saved. It runs behind the main menu, and the first load waits for it.
 MILESTONES = ["plugin", "data-loaded", "shaders-ready", "main-menu", "pipelines-ready", "load-start", "loading-screen", "held-frame", "world-ready"]
@@ -122,8 +123,13 @@ def find_config(name, config_dir=CONFIG_DIR):
 def load_file(path):
     try:
         with open(path, "rb") as f:
-            return tomllib.load(f)
-    except tomllib.TOMLDecodeError as error:
+            data = tomllib.load(f)
+        # A text of one step a line, or [[steps]] tables.
+        for table in (data, data.get("first", {})):
+            if isinstance(table.get("steps"), str):
+                table["steps"] = parse_steps(table["steps"])
+        return data
+    except ValueError as error:  # TOMLDecodeError is one
         raise ConfigError(f"{path}: {error}") from error
 
 

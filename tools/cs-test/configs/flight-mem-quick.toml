@@ -3,6 +3,21 @@
 # flight-mem-short's signs in about a third of its time in the world: the private-bytes rise in both native modes (the most
 # of it in the 15 s held still at the end), D3D12's non-local and allocator growth.
 extends = ["base"]
+steps = """
+world-ready  pin SkyrimClear 13
++1           pov first
++1           console tcl
++30          vram-json
++1           mark fly-start
++1           fly 1:9000:1500:random:1:2
++0           [wait=elapsed wait_s=12] mark fly-1
++1           vram-json
++0           [wait=signal:1 wait_s=900] mark fly-end
++1           vram-json
++0           [wait=elapsed wait_s=15] mark held-15
++1           vram-json
++60          exit
+"""
 
 [run]
 timeout_s = 420
@@ -10,127 +25,6 @@ timeout_s = 420
 [env]
 CS_AB_PROBE = "1"
 CS_ORG_VRAM_SOURCE = "org"
-
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "console"
-arg = "tgm"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tai"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tcai"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "set timescale to 0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "set gamehour to 13"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "weather"
-arg = "SkyrimClear"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.restoreav health 1000"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "menu"
-arg = "Tutorial Menu=hide"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "pov"
-arg = "first"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tcl"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "vram-json"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "mark"
-arg = "fly-start"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "fly"
-arg = "1:9000:1500:random:1:2"
-
-[[steps]]
-at = "previous"
-frames = 0
-wait = "elapsed"
-wait_s = 12
-do = "mark"
-arg = "fly-1"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "vram-json"
-
-[[steps]]
-at = "previous"
-frames = 0
-wait = "signal:1"
-wait_s = 900
-do = "mark"
-arg = "fly-end"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "vram-json"
-
-[[steps]]
-at = "previous"
-frames = 0
-wait = "elapsed"
-wait_s = 15
-do = "mark"
-arg = "held-15"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "vram-json"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "exit"
 
 [expect]
 reach = "world-ready"

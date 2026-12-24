@@ -6,6 +6,53 @@
 # take minutes. Synchronization and GPU-assisted validation are off. Compose it: native-vulkan+core-validation
 # or guest+core-validation.
 extends = ["base"]
+steps = """
+world-ready      console tgm
++1               console tai
++1               console tcai
++1               console set timescale to 0
++1               console set gamehour to 13
++300             shot start
++20              cs-menu open
++100             shot csmenu
++1               cs-menu close
++30              menu InventoryMenu=show
++60              key Right
++120             shot inventory
++1               menu InventoryMenu=hide
++60              menu MapMenu=show
++200             shot map
++1               menu MapMenu=hide
+# The map's tutorial holds the game paused, with the map's land still drawn over the ground.
++30              menu Tutorial Menu=hide
++60              upscale fsr
++120             menu InventoryMenu=show
++200             shot inventory-fsr
++1               menu InventoryMenu=hide
++60              window 1280x720
++120             shot small
++1               window 1920x1080
++120             shot large
++10              upscale xess
++200             shot xess
++10              upscale taa
++100             shot taa
++10              upscale fsr
++60              fg fsr
++300             shot fg
++1               fg off
++60              console coc Whiterun
+world-ready+300  shot whiterun
++1               console coc WhiterunDragonsreach
+world-ready+300  shot dragonsreach
++1               console coc Riverwood
+world-ready+200  shot riverwood
++1               pov first
++1               console tcl
++60              fly 1:2500:1500:random:1:6:for=20
++0               [wait=signal:1 wait_s=300] shot flown
++30              exit
+"""
 
 [run]
 timeout_s = 1500
@@ -35,272 +82,6 @@ hang_watchdog = 150
 
 [dclf]
 pipeline_precompile = false
-
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "console"
-arg = "tgm"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tai"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tcai"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "set timescale to 0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "set gamehour to 13"
-
-[[steps]]
-at = "previous"
-frames = 300
-do = "shot"
-arg = "start"
-
-[[steps]]
-at = "previous"
-frames = 20
-do = "cs-menu"
-arg = "open"
-
-[[steps]]
-at = "previous"
-frames = 100
-do = "shot"
-arg = "csmenu"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "cs-menu"
-arg = "close"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "menu"
-arg = "InventoryMenu=show"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "key"
-arg = "Right"
-
-[[steps]]
-at = "previous"
-frames = 120
-do = "shot"
-arg = "inventory"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "menu"
-arg = "InventoryMenu=hide"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "menu"
-arg = "MapMenu=show"
-
-[[steps]]
-at = "previous"
-frames = 200
-do = "shot"
-arg = "map"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "menu"
-arg = "MapMenu=hide"
-
-# The map's tutorial holds the game paused, with the map's land still drawn over the ground.
-[[steps]]
-at = "previous"
-frames = 30
-do = "menu"
-arg = "Tutorial Menu=hide"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "upscale"
-arg = "fsr"
-
-[[steps]]
-at = "previous"
-frames = 120
-do = "menu"
-arg = "InventoryMenu=show"
-
-[[steps]]
-at = "previous"
-frames = 200
-do = "shot"
-arg = "inventory-fsr"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "menu"
-arg = "InventoryMenu=hide"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "window"
-arg = "1280x720"
-
-[[steps]]
-at = "previous"
-frames = 120
-do = "shot"
-arg = "small"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "window"
-arg = "1920x1080"
-
-[[steps]]
-at = "previous"
-frames = 120
-do = "shot"
-arg = "large"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "upscale"
-arg = "xess"
-
-[[steps]]
-at = "previous"
-frames = 200
-do = "shot"
-arg = "xess"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "upscale"
-arg = "taa"
-
-[[steps]]
-at = "previous"
-frames = 100
-do = "shot"
-arg = "taa"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "upscale"
-arg = "fsr"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "fg"
-arg = "fsr"
-
-[[steps]]
-at = "previous"
-frames = 300
-do = "shot"
-arg = "fg"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "fg"
-arg = "off"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "console"
-arg = "coc Whiterun"
-
-[[steps]]
-at = "world-ready"
-frames = 300
-do = "shot"
-arg = "whiterun"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "coc WhiterunDragonsreach"
-
-[[steps]]
-at = "world-ready"
-frames = 300
-do = "shot"
-arg = "dragonsreach"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "coc Riverwood"
-
-[[steps]]
-at = "world-ready"
-frames = 200
-do = "shot"
-arg = "riverwood"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "pov"
-arg = "first"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tcl"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "fly"
-arg = "1:2500:1500:random:1:6:for=20"
-
-[[steps]]
-at = "previous"
-frames = 0
-wait = "signal:1"
-wait_s = 300
-do = "shot"
-arg = "flown"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "exit"
 
 [expect]
 reach = "world-ready"

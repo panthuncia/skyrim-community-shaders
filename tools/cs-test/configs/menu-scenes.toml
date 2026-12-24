@@ -2,127 +2,35 @@
 # inventory item (the item list entered with Right), the journal and the stats menu's constellations, a shot in each.
 # The main menu's model is menu-main. Compose it: native-vulkan+menu-scenes, guest+menu-scenes.
 extends = ["base"]
+steps = """
+held-frame   shot loading-model
+world-ready  console tgm
++60          shot world
+# AI and combat off after the world shot: the save's guard fight swings a sword through the exit-inventory burst (spike 15.9), and
+# a fight flickers in every mode. The menus pause the game, so their shots do not change.
++1           console tai
++1           console tcai
+# AI off does not stop an animation already playing: a swing started before it runs on, so the guard gets three seconds to
+# finish it before the menu.
++180         menu InventoryMenu=show
++60          key Right
++150         shot inventory-item
++1           menu InventoryMenu=hide
+# Flicker back in the world after the menu.
++0           burst exit-inventory:60
++60          menu Journal Menu=show
++120         shot journal
++1           menu Journal Menu=hide
++0           burst exit-journal:60
++60          menu StatsMenu=show
++180         shot stats
++1           menu StatsMenu=hide
++0           burst exit-stats:60
++60          exit
+"""
 
 [run]
 timeout_s = 420
-
-[[steps]]
-at = "held-frame"
-frames = 0
-do = "shot"
-arg = "loading-model"
-
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "console"
-arg = "tgm"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "shot"
-arg = "world"
-
-# AI and combat off after the world shot: the save's guard fight swings a sword through the exit-inventory burst (spike 15.9), and
-# a fight flickers in every mode. The menus pause the game, so their shots do not change.
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tai"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tcai"
-
-# AI off does not stop an animation already playing: a swing started before it runs on, so the guard gets three seconds to
-# finish it before the menu.
-[[steps]]
-at = "previous"
-frames = 180
-do = "menu"
-arg = "InventoryMenu=show"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "key"
-arg = "Right"
-
-[[steps]]
-at = "previous"
-frames = 150
-do = "shot"
-arg = "inventory-item"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "menu"
-arg = "InventoryMenu=hide"
-
-# Flicker back in the world after the menu.
-[[steps]]
-at = "previous"
-frames = 0
-do = "burst"
-arg = "exit-inventory:60"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "menu"
-arg = "Journal Menu=show"
-
-[[steps]]
-at = "previous"
-frames = 120
-do = "shot"
-arg = "journal"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "menu"
-arg = "Journal Menu=hide"
-
-[[steps]]
-at = "previous"
-frames = 0
-do = "burst"
-arg = "exit-journal:60"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "menu"
-arg = "StatsMenu=show"
-
-[[steps]]
-at = "previous"
-frames = 180
-do = "shot"
-arg = "stats"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "menu"
-arg = "StatsMenu=hide"
-
-[[steps]]
-at = "previous"
-frames = 0
-do = "burst"
-arg = "exit-stats:60"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "exit"
 
 [expect]
 reach = "world-ready"
