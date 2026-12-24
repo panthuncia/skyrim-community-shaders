@@ -237,7 +237,7 @@ void ORGViewAtmosphereVolume::Setup(const AtlasDeclaration& a_atlas)
 		ComputeProgram::Desc{ .source = kPyramidBaseShader, .constantWords = ShaderBindings::Words<PyramidBaseBlock>() });
 	state->pyramidMips = RenderGraph::Programs::Queue("ViewAtmosphere",
 		ComputeProgram::Desc{ .source = kPyramidMipsShader, .constantWords = ShaderBindings::Words<PyramidMipsBlock>() });
-	using RenderGraph::Frame::Vars;
+	namespace Vars = RenderGraph::Frame::Vars;
 	state->depthPyramid = RenderGraph::Frame::DeclareTransient2D("ViewAtmosphere::FarthestDepth",
 		RenderGraph::Frame::SizedDesc2D{ RenderGraph::Frame::DependsOn(Vars::RenderSize()),
 			[](const RenderGraph::Frame::Inputs& a_in) {
