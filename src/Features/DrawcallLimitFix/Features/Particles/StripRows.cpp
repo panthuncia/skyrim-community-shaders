@@ -37,6 +37,7 @@ namespace DCLF::Features::Particles
 				std::memcpy(write.world, expanded.world, sizeof(write.world));
 				std::memcpy(write.bound, expanded.bound, sizeof(write.bound));
 				write.placed = true;
+				write.blends = !expanded.worldSpace;
 			}
 		}
 

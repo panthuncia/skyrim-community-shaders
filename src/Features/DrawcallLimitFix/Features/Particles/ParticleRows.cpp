@@ -85,7 +85,7 @@ namespace DCLF::Features::Particles
 				auto& record = *static_cast<ParticleSnapshots::Record*>(write.state);
 				const std::uint32_t quads = write.rows / ParticleSnapshots::kRowsPerParticle;
 				if (a_chunk.renderExpands)
-					write.held = snapshots.Hold(record, quads, expanded);
+					write.held = snapshots.Hold(record, quads, write.firstPerson, expanded);
 				else
 					snapshots.Expand(record, write.firstPerson ? cameras.firstPerson : cameras.main, quads, write.palette, expanded);
 				if (!expanded.snapshot)
@@ -93,6 +93,8 @@ namespace DCLF::Features::Particles
 				std::memcpy(write.world, expanded.world, sizeof(write.world));
 				std::memcpy(write.bound, expanded.bound, sizeof(write.bound));
 				write.placed = true;
+				// Expand's quads are relative to the bound's centre, which is no part of the system's motion.
+				write.blends = write.held && !expanded.worldSpace;
 				if (write.firstPerson) {
 					const auto& eye = cameras.firstPerson.eye;
 					const float dx = expanded.bound[0] - eye[0], dy = expanded.bound[1] - eye[1], dz = expanded.bound[2] - eye[2];
@@ -106,32 +108,30 @@ namespace DCLF::Features::Particles
 			ParticleSnapshots::Get().EndRun();
 		}
 
-		// A render's expansion of the held snapshots, faced to the camera it draws with. The first-person camera is that camera's rotation
-		// at the first-person eye of the render's ticket, as Kick builds it from the game's camera.
+		ParticleSnapshots::Camera CameraOf(const Api::PaletteRowsCamera& a_camera)
+		{
+			ParticleSnapshots::Camera camera;
+			if (!a_camera.valid)
+				return camera;
+			// The world rotation's columns: forward first, up second, right third (SetCameraData's view data, as BeginFrame reads them).
+			const auto& r = a_camera.rotation;
+			for (int i = 0; i < 3; ++i) {
+				camera.forward[i] = r[i * 3 + 0];
+				camera.up[i] = r[i * 3 + 1];
+				camera.right[i] = r[i * 3 + 2];
+			}
+			std::memcpy(camera.eye, a_camera.eye, sizeof(camera.eye));
+			camera.valid = true;
+			return camera;
+		}
+
+		// A render's expansion of the held snapshots, each faced to its block's camera.
 		void Expand(const Api::PaletteRowsExpand& a_expand)
 		{
-			ParticleSnapshots::Camera main;
-			if (a_expand.camera.valid) {
-				// The world rotation's columns: forward first, up second, right third (SetCameraData's view data, as BeginFrame reads them).
-				const auto& r = a_expand.camera.rotation;
-				for (int i = 0; i < 3; ++i) {
-					main.forward[i] = r[i * 3 + 0];
-					main.up[i] = r[i * 3 + 1];
-					main.right[i] = r[i * 3 + 2];
-				}
-				std::memcpy(main.eye, a_expand.camera.eye, sizeof(main.eye));
-				main.valid = true;
-			}
-			auto firstPerson = main;
-			if (a_expand.globals && eyeSlot && main.valid) {
-				const auto& globals = a_expand.globals->features;
-				if (globals[eyeSlot.first + 3] != 0.0f)
-					std::memcpy(firstPerson.eye, &globals[eyeSlot.first], sizeof(firstPerson.eye));
-			}
 			auto& snapshots = ParticleSnapshots::Get();
 			constexpr auto kRows = ParticleSnapshots::kRowsPerParticle;
 			for (auto& write : a_expand.writes)
-				write.liveRows = kRows * snapshots.ExpandHeld(write.held, write.firstPerson ? firstPerson : main, write.rows / kRows, write.liveRows / kRows, write.palette);
+				write.liveRows = kRows * snapshots.ExpandHeld(write.held, CameraOf(*write.camera), write.rows / kRows, write.liveRows / kRows, write.palette);
 		}
 	}
 

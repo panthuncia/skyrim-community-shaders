@@ -407,8 +407,10 @@ namespace SceneRenderer
 				std::memcpy(a_held.world, a_held.previousWorld, sizeof(a_held.world));
 			track = &rowBlends.Make(a_slot, 1);
 			track->clock = clock;
-			// The drawn value held until the clock's previous sample: the motion starts there.
-			if (const double until = HeldUntil(a_applying, clock); until > 0.0) {
+			// The drawn value held until the clock's previous sample: the motion starts there. A new first-person member whose sample has no
+			// motion has nothing to start from: seen from the previous sample's eye, its world would be off by the view's turn.
+			const bool appears = camera && a_mode == kSampledPrevious && std::memcmp(row.previousWorld, row.world, sizeof(row.world)) == 0;
+			if (const double until = appears ? 0.0 : HeldUntil(a_applying, clock); until > 0.0) {
 				auto& made = MadeTicket(a_applying);
 				InTicket start{ &made, static_cast<std::uint32_t>(made.rows.Grow(1)) };
 				made.rows[start.at] = a_held;
@@ -463,7 +465,7 @@ namespace SceneRenderer
 				const std::uint8_t clock = ticket.rowClocks[at];
 				const auto mode = a_applying.native && slot < a_applying.heldRows ? ticket.rowModes[at] : kSampledPrevious;
 				TrackSphere(sphereUpload, slot, row);
-				// Only a continued row whose previous is what was drawn blends: never a new object, LOD or a particle.
+				// Only a continued row whose previous is what was drawn blends: never a new object, LOD or a world particle.
 				// A row that lost its clock (its record went) or its owner draws its newest value from here.
 				// A first-person member always has a track while its ticket has a camera, which places it by the drawn camera.
 				// Under billboards the turn's matrices blend in the row's place, and the turn writes its transform half.
@@ -607,6 +609,7 @@ namespace SceneRenderer
 			entry.paletteClass = block.paletteClass;
 			entry.firstPerson = block.firstPerson;
 			entry.copy = block.copy;
+			entry.anchor = block.firstPerson && a_staged.times.haveCamera ? PaletteCameraOf(a_staged.times.camera) : Api::PaletteRowsCamera{};
 		}
 	}
 

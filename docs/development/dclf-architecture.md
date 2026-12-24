@@ -2504,7 +2504,9 @@ Effect-shaded `NiParticleSystem`s are drawn in the forward sort (Features/Partic
     (`kSlotVertexDesc`: the texcoord stream alone; NiParticles' own puts position on stream 1, which DCLF reserves for face streams).
 -   **Draw**: `Effect.hlsl` `PARTICLES` under `DCLF_PARTICLE_PULL`: no vertex input but `SV_VertexID`, corners pulled
     (`DCLFParticleInput`). A forward object culled with the snapshot's bound and sorted by its centre.
--   First-person particle members are expanded faced to the first-person eye.
+-   First-person particle members face the first-person eye of their sample, and their placement row is relative to that eye: every render
+    moves it to the first-person view it draws, late look included, as it does the arms' rows. A system in its own space is also
+    blended between its last two samples. World space particles draw their newest sample, since their positions hold the motion.
 -   **Strip particle systems** (`BSStripParticleSystem`, `StripRows.cpp`): a second store (`ParticleSnapshots::Strips`) with the same
     writer, and a palette rows class of its own. The writer turns each strip's ring of points into five rows a point: the point's
     four vertices with the packed colour, the texture's u and two packed normals beside them, then v and the strip's place in the
