@@ -31,10 +31,10 @@ with `docs/development/render-thread.md`.
 
 ### Project Type
 
-SKSE plugin providing advanced graphics modifications for Skyrim SE/AE, rendering through OpenRenderGraph (ORG). In native mode, the
-default, ORG draws the whole frame on Vulkan or D3D12, on a render thread of its own or, with "Multithreaded engine" off, in step
-with the game's update. The DXVK mode runs ORG on DXVK's Vulkan device. The plain D3D11 path (no DXVK, no render graph) is still selectable
-but is going away: write nothing new for it.
+SKSE plugin providing advanced graphics modifications for Skyrim SE/AE, rendering through OpenRenderGraph (ORG). ORG draws the
+whole frame on Vulkan (the default) or D3D12, on a render thread of its own or, with "Multithreaded engine" off, in step
+with the game's update. The game has no D3D11 device: the engine's D3D11 objects are handles
+of ours (`src/EnginePorts/Tripwire`). VR is not supported: the game stops at load with a message.
 
 ### Essential Commands
 

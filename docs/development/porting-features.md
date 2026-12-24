@@ -200,7 +200,7 @@ python tools/cs-test/cs_test.py run native-vulkan+quick --stage mine
 ```
 
 1. **`native-vulkan+quick`.** Does it look like your D3D11 pictures?
-2. **`guest+quick`.** Wrong here too: the port. Right here and wrong in native: threads, snapshots, or a hook that native doesn't run.
+2. **`native-vulkan-lockstep+quick`.** Wrong here too: the port. Right here: threads, snapshots, or a hook that native doesn't run.
 3. **`native-d3d12+quick`.** Wrong only here: a barrier, a descriptor or the shader's DXIL build.
 4. **`native-vulkan+core-validation`**, and a run with `CS_ORG_SHUFFLE_PASSES=<seed>`. They find accesses you forgot to declare.
 5. **The changes players make:** resolution, upscaler, each setting on and off during play, a cell change, a load, a menu that pauses.
@@ -214,7 +214,7 @@ Most of these come from ports that looked finished.
 | What you see | Usual cause |
 |---|---|
 | Nothing is drawn, and there is no error | A D3D11 draw or dispatch is left, or a hook that native doesn't run did the work |
-| It works in guest and is missing in native | The per-frame work sat in an engine render function. Find who calls your code in native |
+| It is missing, with no error | The per-frame work sat in an engine render function. Find who calls your code in native |
 | A lookup table or a first fill stays empty | It ran before its source was ready, or in a run that was never submitted. Open its gate while a `Frame::OneShot` is due |
 | Wrong only when the frame rate is above the update rate | A repeated snapshot counted as a new frame, so a history advanced twice or a "current" test failed |
 | The effect resets again and again during a weather change | The history restarts on every rebuild or parameter change. Restart it only on a real break |
@@ -245,7 +245,7 @@ calls, new formats, new history rules, extra passes and grown structs, and not o
 The checklists in [the feature template](../new-feature-template/NewFeatureReadme.md#before-you-open-a-pull-request) and
 [org-passes.md](./org-passes.md#15-checklist-for-a-new-pass) apply. For a port, also:
 
-- [ ] It matches the D3D11 pictures in `native-vulkan`, `native-d3d12` and `guest`, or you can explain each difference.
+- [ ] It matches the D3D11 pictures in `native-vulkan` and `native-d3d12`, or you can explain each difference.
 - [ ] Your D3D11 code is gone: no draw, dispatch, resource or fallback is left. The log has no `[ORG native]` line that names your code.
 - [ ] Nothing on the render thread waits, takes a lock another thread holds for long, or reads engine memory.
 - [ ] No picture changes when the frame rate is far above or far below the update rate.

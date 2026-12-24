@@ -4,8 +4,8 @@ The rules every change to the render engine follows, on one page: which thread r
 and which helper to use. Read it before writing code that runs in a frame. The linked pages hold the reasons and the details.
 
 Community Shaders draws the game itself through [OpenRenderGraph](https://github.com/panthuncia/OpenRenderGraph) (ORG). The default
-mode is **native Vulkan**: no DXVK, no D3D11 device, and a render thread of its own. Native D3D12 runs the same code. DXVK Vulkan
-("guest") and plain D3D11 still exist, but D3D11 is going away. Write new GPU work for the graph only.
+mode is **native Vulkan**: no DXVK, no D3D11 device, and a render thread of its own. Native D3D12 runs the same code. There is
+no other renderer. Write GPU work for the graph only.
 
 ## The threads
 

@@ -3541,8 +3541,6 @@ as `[DCLF] <family>: '<name>' is not drawn: <reason>`. With `CS_DCLF_COVERAGE_ST
 node is walked at every 120th category capture, so that geometry under no category, entry or claim is named too
 (`SceneRenderer/Scene/FrameView/CoverageCheck.cpp`). The walk is a test check only: in normal running nothing walks the scene.
 
-In plain D3D11 DCLF is not installed and the engine draws everything.
-
 How this is checked is in [dclf-validation.md](./dclf-validation.md).
 
 ## Trusted and parity

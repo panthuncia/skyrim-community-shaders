@@ -36,8 +36,8 @@ A mod that does not load without CS is "doesn't load on this setup". It is not a
   - SmoothCam 1.8.1 is also a disabled MO2 mod, "SmoothCam". **Trap:** that folder holds the 1.7.99+ build. On 1.6.1170 it
     stops the game at load with a message box ("Unsupported address library format: 2"). Use "Compat - SmoothCam" (the
     FOMOD's "AE, Pre-1.7.99" build); no cs-test config turns on the old folder.
-- **Configs:** each batch's config turns its mods on and exercises them. Compose it with a mode: `guest+compat-render`,
-  `native-vulkan+compat-actors`, `d3d11+compat-menus`, `native-d3d12+compat-render`.
+- **Configs:** each batch's config turns its mods on and exercises them. Compose it with a mode: `native-vulkan+compat-actors`,
+  `native-d3d12+compat-render`. The D3D11 and guest results on this page are from modes that no longer exist.
   - `compat-render`: bandits, an iron sword swung, a bow drawn, aimed and shot, a coc into Dragonsreach.
   - `compat-actors`: a sword sheathed and drawn, a walk forward and back, bandits, faces, swings, Dragonsreach.
   - `compat-menus`: the inventory, magic, map, journal and console menus with bandits fighting, Dragonsreach, the wait menu.

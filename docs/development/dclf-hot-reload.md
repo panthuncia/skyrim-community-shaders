@@ -21,7 +21,7 @@ once, generically, with how to build it again, and its consumers bind through th
     file (an include) rebuilds every entry. An empty name also rebuilds every entry. The compiler reports no include list, so this
     is the conservative fallback. Unchanged entries cost a memory-cache hit, since the compiler is content-addressed and
     dependency-hashed.
--   `Service()` runs on the render thread at each present (`RenderGraphRuntime::SignalFramePace`):
+-   `Service()` runs on the render thread at each present (`RenderGraphRuntime::ServiceFrameEnd`):
     -   It starts what was asked: it moves `SourcesGeneration`, tells the listeners, and runs the rebuilds' starts on one task.
     -   It finishes a reload once every rebuild is in: it logs one line and publishes each new payload as a new version of its
         slot, all at the next `Generation`. No version a holder has changes.

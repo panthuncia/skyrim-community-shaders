@@ -31,18 +31,14 @@ Put a mode before any config with `+`: `native-vulkan+quick`.
 
 | Mode | What runs | Use it as |
 |---|---|---|
-| `d3d11` | The engine renders, the render graph is off | The reference for how the picture should look |
-| `guest` | The render graph on DXVK's Vulkan device | One thread renders and simulates, so cross-thread races rarely show |
 | `native-vulkan` | The render graph alone, on its own render thread | The main native mode |
 | `native-d3d12` | The same on D3D12 | Tells a Vulkan or driver fault from one of ours |
 | `native-vulkan-lockstep`, `native-d3d12-lockstep` | Native with "Multithreaded engine" off: no render thread; input, update and render in order on the main thread | The compatibility mode; tells a threading fault from a port's |
 
-- Wrong in `guest` and native, right in `d3d11`: a render graph port.
-- Wrong in native only: threading, snapshots, or something the engine still does in `guest`.
-- Wrong in native, right in lockstep: the render thread, the simulation lane, presentation interpolation, or a race between the game
+- Right in lockstep only: the render thread, the simulation lane, presentation interpolation, or a race between the game
   and render threads.
-- Wrong in one native mode only: the backend (BasicRHI), a shader's compile for that API, or the driver.
-- Wrong in `d3d11` too: a feature, the engine or another mod. Switch features off first, then start the game by hand without Community
+- Wrong on one API only: the backend (BasicRHI), a shader's compile for that API, or the driver.
+- Wrong in every mode: a port, a feature, the engine or another mod. Switch features off first, then start the game by hand without Community
   Shaders (`--set build.cs_off=true` only checks that the game loads: it runs no steps and takes no pictures).
 
 ## Set up cs-test once
@@ -121,7 +117,7 @@ before the game starts. Read a run folder in this order:
 
 ## Wrong pictures
 
-- Compare with `d3d11` from the same save, place, hour and weather: stop time and AI first, as `quick` does.
+- Compare with a picture of a good build from the same save, place, hour and weather: stop time and AI first, as `quick` does.
   `python tools/cs-test/shotdiff.py a.png b.png diff.png` shows where two pictures differ.
 - Two runs of one build differ too (eye adaptation, wind, NPCs). Check that a difference repeats before you call it a defect.
 - Look at an intermediate target instead of the frame: `shot normals@normal`. The targets are listed under
@@ -142,7 +138,6 @@ Ordinary shots are about a dozen frames apart and miss a fault that lasts one fr
 | The camera moves, or you don't know where it happens (graph modes) | **FlickerScope**: aligns frames to one view, so motion doesn't count | `flickerscope-cellfly` |
 | A person plays and looks for it | `flicker-watch`: scores every frame until the game closes | `flicker-watch` |
 | It only shows while turning | a `mouse` step with `sweep:`, the watch with `:record`, then `cstest.revisit` | a config of your own |
-| `d3d11` | `burst` or `flicker-watch`: FlickerScope needs the render graph | `d3d11+flicker-watch` |
 
 The usual hunt with FlickerScope:
 
@@ -184,9 +179,8 @@ From the least effort to the most:
    - Every result has a stamp that says which run wrote it. Compare it before you believe a value.
    - Examples: `Diagnostics/Draws/CullCounters.cpp` (DCLF) and the wrapper in `PostProcessing/ORGPostEffect.h`.
    - Keep it in your branch only, or behind a switch.
-6. **RenderDoc** captures the next frame with a `call` step (`arg = "renderdoc.capture"`). In the native modes it captures the render
-   graph's device, if your RenderDoc version supports the device's descriptor extensions. In `guest` the graph turns itself off while
-   RenderDoc is loaded, so use `d3d11` for DXVK captures.
+6. **RenderDoc** captures the next frame with a `call` step (`arg = "renderdoc.capture"`). It captures the render
+   graph's device, if your RenderDoc version supports the device's descriptor extensions.
 7. **The driver's shader code,** when the HLSL is right and the result isn't: `BASICRHI_VK_DUMP_ISA=<folder>`.
 
 In a running game, the DevBench tools (`communityshaders.*`) take the same commands as the steps (`communityshaders.dclf`), change
@@ -237,7 +231,7 @@ Report what your change adds or saves in its own passes, hooks or jobs. A whole 
 
 - `dxvk.debug = "hang"` is on in every run and records how far the GPU got. Don't switch it off in a run that is meant to catch a
   lost device: without it the loss says nothing.
-- Then run the same steps with `--set org.validation=true` (native) or `--set dxvk.debug=validation` (guest).
+- Then run the same steps with `--set org.validation=true`.
 - Leave the menu's "Crash dump (RGD)" mode off. On an RX 7800 XT, AMD's crash capture froze the game at start or crashed it at its
   first pipelines, and the PC once crashed while AMD's tool was starting. The
   RGP profile mode worked in a small test program.

@@ -33,18 +33,17 @@ variants compiles only those.
 
 ## Render modes
 
-Set the mode in `CommunityShaders.env`, a text file next to `CommunityShaders.log` in
+Choose Vulkan or DirectX 12 on the Graphics API page of the menu; the choice applies at the next launch. If the game does not start,
+set it in `CommunityShaders.env` instead, a text file next to `CommunityShaders.log` in
 `Documents\My Games\Skyrim Special Edition\SKSE\`. Create it if it does not exist. Put one setting per line:
 
 | Mode | Lines in `CommunityShaders.env` |
 | --- | --- |
-| Default: DXVK, with the render graph and DCLF | none |
-| Native Vulkan (no DXVK) | `CS_ORG_NATIVE=1` |
-| Native Direct3D 12 (no DXVK) | `CS_ORG_NATIVE=1` and `CS_ORG_NATIVE_BACKEND=d3d12` |
-| Without the render graph and DCLF, for comparison | `CS_ORG=0` |
+| Vulkan (default) | none, or `CS_ORG_NATIVE_BACKEND=vulkan` |
+| DirectX 12 | `CS_ORG_NATIVE_BACKEND=d3d12` |
+| Either, without a render thread ("Multithreaded engine" off) | `CS_ORG_NATIVE_LOCKSTEP=1` |
 
-The native modes are newer and less tested than the default. If a feature you use does not work in native mode yet, the game
-stops at startup with a message that names it; remove the lines to go back. Please say which mode you used in every report.
+Please say which mode you used in every report.
 
 ## Cards with 8 GB or 6 GB
 
@@ -80,9 +79,8 @@ Screen Space GI saves nothing worth having: other effects take its memory when i
 
 ## Turning it off
 
-In this build the render graph draws the world through DCLF, so DCLF cannot be switched off while playing. Its switch on the
-Drawcall Limit Fix page applies at the next launch. To see whether DCLF causes a problem, start the game once with `CS_ORG=0`
-(above): the game then draws everything itself, as it does without DCLF.
+In this build the render graph draws the world through DCLF, so DCLF cannot be switched off. To see whether DCLF causes a problem,
+start the game once without Community Shaders.
 
 ## Known issues
 

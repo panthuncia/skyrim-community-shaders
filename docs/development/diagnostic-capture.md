@@ -29,8 +29,7 @@ Before that it takes the `mesh/` folder, which stops the game once for the time 
 gone again before the window starts.
 
 Both re-record the kept recordings. So the window starts once an epoch timed per pass has completed (DCLF's main opaque epoch when
-DCLF draws). If none completes within 10 s the window starts anyway, and the manifest's `gpu timing` says so. Without the render
-graph (plain D3D11) the window starts at once and the GPU columns are empty.
+DCLF draws). If none completes within 10 s the window starts anyway, and the manifest's `gpu timing` says so.
 
 How it reuses the reports:
 

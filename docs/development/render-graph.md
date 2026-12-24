@@ -1,41 +1,14 @@
 # OpenRenderGraph in Community Shaders
 
-Community Shaders can run GPU work through [OpenRenderGraph](https://github.com/panthuncia/OpenRenderGraph)
-(ORG). In native mode, the default, ORG owns the device and draws the whole frame ([Native mode](#native-mode)). In guest mode it runs on
-the Vulkan device that DXVK uses to translate the game's D3D11. Neither has a D3D11 path to fall back to.
+Community Shaders draws the game through [OpenRenderGraph](https://github.com/panthuncia/OpenRenderGraph)
+(ORG). ORG owns the device and draws the whole frame ([Native mode](#native-mode)). There is no D3D11 path to fall back to.
 
-This page is the reference for how the graph runs. The sections up to "External commands" describe guest mode's device sharing and its
-hazards. To write a pass, read [org-passes.md](./org-passes.md) first, then "Frame anchors" below for the list of hooks.
+This page is the reference for how the graph runs. The sections from "Ordering against D3D11" up to "External commands"
+describe guest mode, in which DXVK's device was shared; it can no longer be chosen. To write a pass, read [org-passes.md](./org-passes.md) first, then "Frame anchors" below for the list of hooks.
 
 ## Runtime shape
 
--   **One device.** `RenderGraphRuntime` (`src/RenderGraph/`) has BasicRHI *adopt* DXVK's `VkDevice`
-    (`rhi::vulkan::AdoptVulkanDevice`). There is no second device, no shared handles and no cross-API
-    fences.
--   **Device features.** Before the game creates its device, `DxvkLoader` calls
-    `dxvkRequestDeviceFeatures` to ask for what BasicRHI needs beyond DXVK's own set:
-    `vulkanMemoryModelDeviceScope` (DXC's atomics use Device scope, and DXVK enables
-    `vulkanMemoryModel`), `deviceGeneratedCommands` (DCLF), and the descriptor models' features below.
-    These are enabled on the `VkDevice` only; DXVK's own code keeps the feature set it would have chosen.
--   **Descriptor buffers, negotiated.** BasicRHI records into DXVK's own command buffers, so the two must
-    bind descriptors the same way (see "One descriptor model" below). The graph runs on descriptor
-    buffers alone, with heaps emulated by BasicRHI's lowering. It never asks for `VK_EXT_descriptor_heap`,
-    which on NVIDIA rendered DLSS black and needed workarounds beside DXVK.
-    -   **The callback.** `DxvkLoader` registers `dxvkSetBindingModelCallback`. During device creation DXVK
-        calls `NegotiateBindingModel` (`RenderGraphRuntime.cpp`) with the physical device and its own
-        choice. The callback answers with the descriptor-buffer bit of `rhi::vulkan::EvaluateBindingModels`
-        (BasicRHI's limit checks, with DXVK's 2048-sampler pool and descriptor buffers counted in; every
-        check is logged under `[ORG]`).
-    -   **DXVK's answer.** DXVK switches to descriptor buffers wherever the device has them with mutable
-        descriptors, a model the user forced on included (with a warning).
-    -   **fmask.** On amdvlk with fmask (RDNA2 and older), where DXVK's policy keeps legacy sets for fmask
-        alone, DXVK takes descriptor buffers for the graph too, warning that fmask is off. Neither Skyrim
-        runtime has an MSAA setting (1.5.97 and 1.6.1170 have only `bUseTAA:Display`), so the game creates
-        no MSAA targets and loses nothing.
-    -   **Legacy sets kept.** Where DXVK keeps legacy sets (Pascal, and most Intel), the graph runs on update-after-bind descriptor sets of
-        its own beside them, if the device has the features for it.
-    -   **The grant.** DXVK then grants `descriptorBuffer` + `mutableDescriptorType`, and `Initialize` logs
-        the model or disables the graph with the reason (RenderDoc's capture config forces legacy sets).
+-   **One device.** `RenderGraphRuntime` (`src/RenderGraph/`) runs on the BasicRHI device that native mode creates.
 -   **Persistent graphs.** An `org::GraphHost` drives a graph per epoch (segment) in persistent mode: each is compiled
     once and each frame runs prepare + record + submit. A resize or a pass-set change rebuilds only the epochs whose
     graph conditions changed (`RequestRebuild(epoch)`), with no device wait. Embedding ORG is described in
@@ -976,23 +949,21 @@ On the C++ side (`src/RenderGraph/ShaderBindings.h`, over ORG's `Render/ShaderBi
     signature has `CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED` and `SAMPLER_HEAP_DIRECTLY_INDEXED` (`rhi_dx12.cpp`).
 ## Native mode
 
-`CS_ORG_NATIVE=1` runs without DXVK. CS creates a BasicRHI Vulkan device
-itself, the engine's device, immediate context and swap chain are tripwire handles over it, the graph host runs natively,
-and ORG presents. It is the default mode; a cs-test run without a mode switch still uses DXVK. The code is in `src/RenderGraph/Native/`.
+CS creates a BasicRHI device itself (Vulkan by default, or D3D12), the engine's device, immediate context and swap chain are tripwire
+handles over it, the graph host runs natively, and ORG presents. It is the only mode. The code is in `src/RenderGraph/Native/`.
 
 ### Startup
 
-Each stage logs one `[ORG native] stage <n>: <name>: ...` line, so a start that stops shows how far it got:
+Each stage from the checks on logs one `[ORG native] stage <n>: <name>: ...` line, so a start that stops shows how far it got:
 
-1.  **switches** (`SKSEPlugin_Load`, right after `CommunityShaders.env`): a conflicting switch (`CS_NATIVE_D3D11=1`, `CS_ORG=0`,
-    `CS_ORG=features`) is a startup error. So is Drawcall Limit Fix off (`CS_DISABLE_FEATURES` naming `DrawcallLimitFix`, or
-    `CS_DCLF=0`), in both graph modes: the engine's draws are dropped there and DCLF draws the world.
-2.  **checks** (`Hooks::InstallEarlyHooks`): DXVK is not loaded (`DxvkLoader::Load` skips it), no DXVK DLL is in the
-    process, and the RenderDoc feature is off.
+1.  **switches** (`SKSEPlugin_Load`, right after `CommunityShaders.env`): Drawcall Limit Fix off
+    (`CS_DISABLE_FEATURES` naming `DrawcallLimitFix`, or `CS_DCLF=0`) is a startup error: the engine's draws are dropped and DCLF
+    draws the world.
+2.  **checks** (`Hooks::InstallEarlyHooks`): no DXVK DLL is in the process, and the RenderDoc feature is off.
 3.  **device** (the game's `D3D11CreateDeviceAndSwapChain`, SE 75589 / AE 77396, through CS's hook): `rhi::CreateVulkanDevice`
     on the adapter the game enumerated (its LUID), on descriptor buffers, with every supported core feature but
-    robustBufferAccess and sparse binding, robustness2's null descriptors, and the Vulkan 1.2 features the graph asks
-    DXVK for (memory model device scope, separate depth/stencil layouts, variable descriptor counts). This is the one place
+    robustBufferAccess and sparse binding, robustness2's null descriptors, and the Vulkan 1.2 features the graph needs
+    (memory model device scope, separate depth/stencil layouts, variable descriptor counts). This is the one place
     a D3D12 device would be made (`CreateBasicRhiDevice`).
 4.  **swap chain**: a BasicRHI swap chain on the game's window, borderless only, and the back buffer.
 5.  **handles**: the native services are installed (`Tripwire::SetNativeServices`) and the engine gets a device, a context
@@ -1197,7 +1168,7 @@ functions. The engine queries a resource or view only for its own interface chai
     lookup also works on what a forwarded getter returns.
 -   **Releases.** The last Release drops the wrapped object at once and queues the ORG resource and owner. The render
     thread hands them to `ReleaseAfterD3D11` through `Tripwire::ServiceRetired`, every frame at the frame pace point
-    (`RenderGraphRuntime::SignalFramePace`, beside `ServiceD3D11Releases`). A tagged DXVK object queues them again
+    (`RenderGraphRuntime::ServiceFrameEnd`, beside `ServiceD3D11Releases`). A tagged DXVK object queues them again
     when DXVK destroys it (after its last binding is gone), so the GPU memory outlives both.
 -   **Report.** A periodic report lists only the sites that are new or were called again since the last one (`(new)`,
     `(+n)`), so it stays short over a long tour. The exit report lists them all. It runs on a joinable thread that `Tripwire::Stop` stops and joins at the
@@ -1223,16 +1194,13 @@ commas) is read with `Switches::List`: each item trimmed, empty items left out, 
 
 | Variable | Effect |
 | --- | --- |
-| `CS_ORG=0` | No feature request and no graph: every feature stays on D3D11. Native mode and guest mode run every engine and CS port; there is no switch per port. |
-| `CS_ORG_NATIVE=1` | No DXVK: CS creates a BasicRHI Vulkan device, the engine's device, context and swap chain are tripwire handles over it, the graph runs natively and ORG presents ("Native mode"). A conflicting switch or a feature that needs DXVK stops the start with a message that names it. Logs `[ORG native] stage <n>: ...` per startup stage. |
-| `CS_ORG_NATIVE_VALIDATION=1` | With `CS_ORG_NATIVE=1`, BasicRHI creates the device with Vulkan validation. |
-| `CS_ORG_NATIVE_BACKEND=d3d12` | Native mode's device: `vulkan` (default) or `d3d12` ("Native mode on D3D12"). It needs `CS_ORG_NATIVE=1` and a build with `CS_ORG_D3D12` (default on); without either the graph is off with that reason. With `CS_ORG_NATIVE_VALIDATION=1` the D3D12 debug layer is on, and `SARP_D3D12_GPU_VALIDATION=1` adds GPU-based validation. |
-| `CS_ORG_PIPELINE_CACHE=0` | No on-disk pipeline cache. By default the graph's device keeps one in `Data/ShaderCacheORG/v3/pipelines-vulkan.bin` (guest and native Vulkan) or `pipelines-d3d12.bin`, saved a few seconds after each burst of new pipelines; `[ORG] pipeline cache` lines report it. |
+| `CS_ORG_NATIVE_VALIDATION=1` | BasicRHI creates the device with Vulkan validation. |
+| `CS_ORG_NATIVE_BACKEND=d3d12` | The native device's API: `vulkan` (default) or `d3d12` ("Native mode on D3D12", which needs a build with `CS_ORG_D3D12`, default on). It overrides the Graphics API page's choice. With `CS_ORG_NATIVE_VALIDATION=1` the D3D12 debug layer is on, and `SARP_D3D12_GPU_VALIDATION=1` adds GPU-based validation. |
+| `CS_ORG_PIPELINE_CACHE=0` | No on-disk pipeline cache. By default the graph's device keeps one in `Data/ShaderCacheORG/v3/pipelines-vulkan.bin` (Vulkan) or `pipelines-d3d12.bin`, saved a few seconds after each burst of new pipelines; `[ORG] pipeline cache` lines report it. |
 | `BASICRHI_D3D12_RESET_TRACE=1` | BasicRHI's D3D12 backend keeps the stack of each command list's last reset, and logs it with the warning for a list reset while it records. |
 | `CS_ORG_D3D12_SDK=<0\|1\|version>` | With `CS_ORG_NATIVE_BACKEND=d3d12`, forces the D3D12 runtime: `0` the system's, `1` the Agility SDK the package ships in `SKSE/Plugins/CommunityShaders/D3D12`, a number the Agility SDK of that `D3D12SDKVersion` from `CS_ORG_D3D12_SDK_PATH` (else the shipped folder), loaded through a device factory. A forced runtime that fails stops the device creation. Unset: the system runtime when its devices have `ID3D12Device10`, else the shipped SDK; when neither works, DirectX 12 runs on native Vulkan with a warning. |
 | `CS_ORG_D3D12_SIMULATE=win10\|win10-old` | Plays an older Windows for the runtime choice above: `win10` a system runtime without `ID3D12Device10` (the shipped SDK is used), `win10-old` one without `ID3D12SDKConfiguration1` too (DirectX 12 falls back to Vulkan). |
 | `BASICRHI_VK_CRASH_MARKERS=1` | BasicRHI's native crash markers and fault reports (`VK_AMD_buffer_marker`, `VK_NV_device_diagnostic_checkpoints`, `VK_EXT_device_fault`, whichever the device has) on any BasicRHI device, also the one adopted from DXVK, where `DeviceCreateInfo::enableCrashMarkers` is not set. Read by BasicRHI (`rhi.h`). They mark BasicRHI's own lists; DXVK's markers (`DXVK_DEBUG=hang`, which also enables `VK_AMD_buffer_marker`) cover only DXVK's commands. On device loss the first timeline that reads `UINT64_MAX` dumps them. A test run sets it in its config's `[env]`. |
-| `CS_ORG=features` | Request the device features but never create the graph (isolates device-configuration side effects). |
 | `CS_GRASS_COLLISION_STATS=1` | Every 120 frames, log the frame's collider and collision-shape counts and the path that ran them (`[GRASS COLLISION] frame N (ORG or D3D11): ...`). |
 | `CS_ORG_SSS_KEEP_APART=1` | Subsurface Scattering's `SSS::DiffuseNoAlbedo` is a history texture, born cleared, to test whether it overwrites other memory. |
 | `CS_ORG_FOG_DEBUG=<n>` | A diagnostic of Exponential Height Fog's graph path (`ORGExponentialHeightFog`). 1: the volumes ignore the scene depth (no conservative-depth culling); 2: the engine's draws and DCLF's get no volume at t19 and t22, while the graph readers (post-water composite, SSAO composite) still read them by id; 3 and 4: retired (they ran the D3D11 path in graph mode, and handed out volume versions before a run wrote them; the draws get null until a submitted run wrote it, logged as `[ORG] Exponential Height Fog: a run wrote the volumes at frame N`); 5: only the draws that still run on D3D11 get no volume (the t19 and t22 slots Prepass binds), while every DCLF colour draw still reads them; 6: the reverse, every DCLF draw gets no volume (its frame textures give null instead of keeping the captured slot), while the D3D11 draws still read them; 7: the far volume is cleared to no fog every run instead of computed, so every reader sees only the near volume; 8: no temporal history (the volumes neither read nor copy one); 9: every run clears each volume's scattering, conservative depth and both histories to zero before its steps, so the history reads stay but read zeros (the fog looks faint, since 96% of each froxel is the zero history); 10: the same clears as one-shot passes of a second client (`cs.exp-height-fog.reset`): they run at the first run after each build, then again every 600 frames (`FrameAnchors::Rearm`, logged as `debug mode 10 clears the histories again at frame N`). Modes 9 and 10 also turn off the scattering's history check (`historyParameters.w`), so the original symptom shows. Reading them: 9 clean means the history contents are bad, not the reads or the reprojection; 10 clean from the first clear on means bad data got in once (a history read before anything was copied into it) and the blend kept it; 10 going bad again within frames of each clear means the copies keep bringing it in. The fog's textures are versioned, so ORG never aliases them. Outside these modes the scattering treats a history texel that is not finite or is above 65504 (where the half-float integrated volume overflows) as no history, on every path. The first graph frame logs its constants once (`[ORG] Exponential Height Fog: the first graph frame: ...`). |
@@ -1259,7 +1227,6 @@ commas) is read with `Switches::List`: each item trimmed, empty items left out, 
 | `CS_ORG_ENGINE_CENSUS_TAP=0` | Graph modes: a game draw outside the engine's draw functions is logged instead of being a tap error. |
 | `CS_ORG_ALIAS_LOG=1` | Log every alias plan's placements, ranks and exclusions (ORG's `autoAliasEnableLogging`), and each pair of one graph's transients that share memory (`Persistent alias overlap: ...`). Each plan line names its epoch and whether it runs in DXVK's stream (`inHostStream`); `Persistent alias epoch N: ... queue slots=...` lists the queues its batches use. The epochs share alias pools; the runtime's alias ledger orders their transients (`GraphHost::SetPrivateAliasEpochs` keeps an epoch out). |
 | `CS_ORG_SHARED_CONSTANTS_CHECK=1` | After each epoch that uploads CS's shared constants, read the D3D11 buffers back and log whether the bytes match (stalls). |
-| `CS_FRAME_LATENCY=<n>` | The frame-pace timeline's depth, 0 to `kGameFramesInFlight` (0 turns the render thread's own pacing off). |
 | `CS_GPU_LOAD=<groups>` | A synthetic GPU load of that many groups each frame (`GpuEventTimers`; a graph pass at the Present anchor with `CS_GPU_TIMERS=graph`). |
 | `CS_GPU_EVENT_TIMERS=<frames>` | Log the GPU event timers every that many frames ("GPU timers from the graph"). |
 | `CS_GPU_TIMERS=graph` | GPU timers from the render graph alone ("GPU timers from the graph"): the profiler makes no D3D11 query, its D3D11 ranges keep CPU times only, `CS_GPU_EVENT_TIMERS` logs the graph's ranges (`[GpuEvents] graph ...`), and `CS_GPU_LOAD` runs as a graph pass at the Present anchor. Default `d3d11`. |

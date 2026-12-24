@@ -5,16 +5,8 @@ correct, how to test it and what is still open. It is a map. The headers named h
 
 ## 1. What it is
 
-CS has three ways to draw (see [render-graph.md](render-graph.md)):
-
-| Mode | Switch | Who drives the frame | Thread |
-|---|---|---|---|
-| Plain D3D11 | `CS_ORG=0` | the engine | main thread |
-| Guest | DXVK with the render graph (`CS_ORG_NATIVE=0`) | CS, from game data, as in native; its passes run in DXVK's stream beside D3D11 mods | main thread |
-| Native | `CS_ORG_NATIVE=1` | CS, from game data; the engine's renderer is not called | CS's render thread for routed frames |
-
-This page is about native. Guest runs the same driver with the same snapshots, game half and render half, one after the other on
-the main thread, so that mods that draw with D3D11 still order with CS's draws.
+CS draws from game data; the engine's renderer is not called (see [render-graph.md](render-graph.md)). Routed frames are drawn on CS's
+render thread. In lockstep ("Multithreaded engine" off, [section 3](#3-one-routed-update-step-by-step)) they are drawn on the main thread.
 
 ### The model in one paragraph
 
@@ -263,7 +255,7 @@ When you add a feature or a capture:
 How to stage and run is in [tools/cs-test/README.md](../../tools/cs-test/README.md) and [testing.md](testing.md). For this
 mode in particular:
 
-- **Repeats and skipped snapshots.** Guest runs both halves on one thread, so cross-thread races never show there. Test native
+- **Repeats and skipped snapshots.** Lockstep runs both halves on one thread, so cross-thread races never show there. Test
   with many repeats and many skipped snapshots: `--set snapshot.cadence=repeat:3` and `drop:3` force them
   (`CS_SNAPSHOT_CADENCE`), and the "Update Rate Cap" setting at 30 or 240 makes them as a player would.
 - **One-frame bugs need bursts.** Shots are a dozen frames apart and miss them. A `burst` step captures consecutive rendered

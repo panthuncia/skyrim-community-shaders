@@ -14,12 +14,10 @@ which follow the device in use:
 
 | Backend    | When                                                                | Profiler                                                                   |
 | ---------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| **D3D11**  | the system D3D11 runtime (no DXVK, or `CS_NATIVE_D3D11=1`)          | NVPW's D3D11 range profiler on the game's immediate context                |
-| **Vulkan** | DXVK, once the render graph adopted its Vulkan device               | OpenRenderGraph's `Telemetry/NvPerfCapture` on DXVK's graphics queue       |
+| **Vulkan** | native Vulkan, once the render graph started                        | OpenRenderGraph's `Telemetry/NvPerfCapture` on the graphics queue          |
 
-The backend is chosen once, the first time the profiler is probed. Under DXVK the D3D11 profiler's
-driver cannot see the device, so the D3D11 backend is never chosen there; if the render graph has
-not adopted DXVK's device (yet, or at all), the profiler reports itself unavailable. It needs an
+The backend is chosen once, the first time the profiler is probed. Until the render graph started, and on D3D12, the profiler reports
+itself unavailable. It needs an
 NVIDIA GPU the SDK supports, and is a developer build option.
 
 ## Building

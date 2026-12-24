@@ -50,7 +50,6 @@ Upscaling = false
 cull = "frustum"
 
 [org]
-native = true
 backend = "vulkan"            # "vulkan" or "d3d12"
 
 [env]                         # raw switches, still checked against the schema
@@ -82,7 +81,7 @@ The harness writes this file. All keys are present; empty means none.
   "name": "native-vulkan+quick",
   "run_id": "1112-151815-p35-native-quick-refs2",
   "run_dir": "<root>\\runs\\1112-151815-p35-native-quick-refs2",
-  "env": { "CS_ORG_NATIVE": "1", "CS_DCLF_CULL": "frustum", "DXVK_DEBUG": "hang" },
+  "env": { "CS_ORG_NATIVE_BACKEND": "vulkan", "CS_DCLF_CULL": "frustum", "DXVK_DEBUG": "hang" },
   "features_disabled": ["Upscaling"],
   "features_enabled": [],
   "dclf_ini": { },
@@ -107,7 +106,7 @@ The harness writes this file. All keys are present; empty means none.
   `burst.json` (each frame's Present, render frame, snapshot and repeat flag, the skipped frames, the frame time before the burst),
   `grid.bin` (a 240x135 grid of cell lumas per frame, 16-bit, luma times 256) and a PNG per frame unless `grid`. The harness scores
   them for flicker and checks `expect.flicker` (tools/cs-test/README.md, Bursts and flicker).
-- **`expect.live_frames`** (off in base, `0`, since its D3D11 fallback shots read black in guest; a config may set it): when the `exit` step runs in the world phase, the game first takes `_live-a.png`, then
+- **`expect.live_frames`** (off in base, `0`; a config may set it): when the `exit` step runs in the world phase, the game first takes `_live-a.png`, then
   `_live-b.png` that many frames later, then exits. In a run that expects `world-ready`, the harness fails the run when the two have
   the same pixels (a frozen final target: the screen kept one frame) or are missing. `result.json`'s `live_image` holds what it found.
   A config whose last steps leave a still image on screen (a menu that pauses the world) sets it to 0.

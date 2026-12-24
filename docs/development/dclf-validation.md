@@ -136,7 +136,6 @@ DCLF's registry, so DCLF's startup summary does not list them.
 | Switch | Where | Meaning |
 | --- | --- | --- |
 | `CS_ORG_RECORDING_TIMESTAMPS` | `RenderGraphRuntime.cpp` | `1`: the recordings kept across frames carry pass and barrier timestamps (`GraphHost::SetRecordingTimestamps`), as a timestamp trace turns on; the others are always timed. |
-| `CS_ORG` | `RenderGraphRuntime.cpp` | `0`: no render graph; `features`: the interop device features are requested but no graph is made. |
 | `CS_STREAMLINE_REFLEX` | registry | `0`: Streamline does not load Reflex, PCL or DLSS-G, for Nsight Graphics captures. FSR-FG then holds 32 frames of input copies in VRAM. |
 | `CS_VK_DRIVER_TRACE` | `VkDriverTrace.cpp` | `1`: logs the real present rate and each module's device memory, as the driver sees them, every 5 s. The overlay's DLSS-G "true" rate is an estimate, so this is how to confirm frames are generated. |
 | `CS_GPU_EVENT_TIMERS` | `GpuEventTimers.cpp` | `<frames>`: GPU time per engine event, logged every that many frames. Works with DCLF off. |
@@ -155,7 +154,6 @@ switches file all set it. Those marked "lab" are compiled out of Release builds 
 | `CS_TEST_PIN_COMPOSITE_SIZE` | `ORGDeferredComposite.cpp`, lab | `1`: the deferred composite keeps the smallest size it ever had, so a change to a larger render size leaves the rest of the screen without its work. A capture's `screen/summary.txt` must name it. |
 | `CS_HANG_WATCHDOG`, `CS_TEST_HANG` | `HangWatchdog.cpp` (`CS_TEST_HANG`: lab) | See [Hangs](#hangs). |
 | `CS_AB_PROBE` | `Vram/MemProbe.h`, lab | `1`: a row of memory figures a second in `CS-AB-memory.csv`, which `tools/cs-test/compare.py` reads. |
-| `CS_NATIVE_D3D11` | `DxvkLoader.cpp` | `1`: the native D3D11 runtime instead of DXVK (no render graph). |
 | `CS_PASS_SKIP`, `CS_PASS_ROUNDS` | `GpuEventTimers.cpp`, lab | Cost attribution by dropping events' draws; `CS_PASS_ROUNDS` is how many times the list is cycled (default 2). |
 | `CS_PASS_SAMPLE` | `GpuEventTimers.cpp`, lab | Set: a sampler thread profiles the main thread during `CS_PASS_SKIP` runs and logs each thread's share of wall time (`[PassSkip] thread ...`). |
 | `CS_GPU_EVENT_STATS` | `GpuEventTimers.cpp`, lab | `<event>\|<event>...`: D3D11 pipeline statistics for those engine events, logged every `CS_GPU_EVENT_TIMERS` frames (`[GpuStats]`). |
@@ -403,12 +401,11 @@ In the lab, `org.validation=true` (`CS_ORG_NATIVE_VALIDATION`) loads the layer i
 (`VK_KHRONOS_VALIDATION_VALIDATE_CORE=1`, `_VALIDATE_SYNC=1`, `_GPUAV_ENABLE=1`). It stops after 10 reports an id, which hides
 how many sites an id has: `VK_KHRONOS_VALIDATION_DUPLICATE_MESSAGE_LIMIT=400`.
 
-In guest, DXVK makes the instance, so `org.validation` does not load the layer: use `--set dxvk.debug=validation`. The messages go
-to the run's `SkyrimSE_dxgi.log`. `expect.no_log` is checked there too. Outside DXVK's switch, `VK_INSTANCE_LAYERS`
+Outside `org.validation`, `VK_INSTANCE_LAYERS`
 alone loads no layer through Mod Organizer 2; `VK_LOADER_LAYERS_ENABLE=*validation` does.
 
--   **`native-vulkan+core-validation`** and **`guest+core-validation`** run core validation over the start location, the menus, the
-    upscalers, FSR frame generation, a resize, cell loads and a short flight, and fail on any validation error. A shot does not show
+-   **`native-vulkan+core-validation`** runs core validation over the start location, the menus, the
+    upscalers, FSR frame generation, a resize, cell loads and a short flight, and fails on any validation error. A shot does not show
     generated frames: look at the window for those.
 
 -   GPU-assisted validation disables itself on DCLF's indirect-bindable pipelines ("Unable to instrument shader using

@@ -39,11 +39,8 @@ Related pages, not repeated here:
 
 Every capability must keep these. The numbers are the rules in [render-thread.md](render-thread.md), section 4.
 
-- **Three modes, one plugin.** Plain D3D11 (`CS_ORG=0`), guest (DXVK hosts the engine's D3D11; CS's passes run beside it) and
-  native (`CS_ORG_NATIVE=1`: no D3D11 device; Vulkan or D3D12). A plugin should use one API in all three.
-  - Guest keeps D3D11 working. A plugin's D3D11 draws still order with CS's work there, so the API is optional in
-    guest.
-  - Native has only tripwire handles where the engine's D3D11 objects were. A plugin's creation calls, maps and copies succeed;
+- **One plugin for both backends.** CS runs without a D3D11 device, on Vulkan or D3D12.
+  - It has only tripwire handles where the engine's D3D11 objects were. A plugin's creation calls, maps and copies succeed;
     its draws and binds fail, with a warning that names the plugin.
     A plugin that hooks the system DXGI vtable through a dummy device gets no Present call at all.
 - **No waits between the game and render threads** (rule 1). A plugin callback cannot block the render thread on the game, or the
@@ -55,7 +52,7 @@ Every capability must keep these. The numbers are the rules in [render-thread.md
 - **One update can render zero, one or several times** (rules 7, 8). Data a plugin hands CS per update must replay unchanged on a
   repeat, and be dropped or merged when an update is skipped.
 - **Game logic stays on the game thread** (rule 2). Only rendering moves. Plugins keep their game hooks.
-- **Backends.** Native runs Vulkan or D3D12; guest runs DXVK's Vulkan. A plugin's shaders must reach both: SPIR-V and DXIL, or
+- **Backends.** CS runs Vulkan or D3D12. A plugin's shaders must reach both: SPIR-V and DXIL, or
   HLSL compiled by CS. Pipelines use ORG's bindless layouts, not D3D11 register slots.
 - **Engine patches check their bytes** (rule 18). The API must not depend on plugins and CS patching the same sites.
 - **Failure is per plugin.** A plugin's bad pass or crashing callback should disable that plugin's work and name it in the log,
@@ -94,7 +91,7 @@ Each capability: who needs it, what ORG's contributor ABI already gives, what is
 - **ORG has:** `ORG_GetRenderGraphAPI(version)`, versioned structs, `GetRuntimeInfo` (backend, capability bits), `GetHostInfo`.
 - **Missing:**
   - an export from CommunityShaders.dll, or a call through SKSE's messaging interface, that hands out CS's table;
-  - the mode (plain D3D11, guest, native) and backend, known before the plugin sets up its renderer (the engine's D3D init hook);
+  - the backend, known before the plugin sets up its renderer (the engine's D3D init hook);
   - capability bits per service (overlay, ImGui, debug draw, camera, textures, Havok rules), so a plugin can fall back by feature;
   - a loader header like SWF's `swf_loader.h`: returns null without CS, and the plugin carries on as before.
 - **Open:** one CS table that also hands out ORG's and SWF's, or three separate tables? Which SKSE load phase is the earliest
@@ -115,7 +112,6 @@ Each capability: who needs it, what ORG's contributor ABI already gives, what is
     thread, not live state.
 - **Open:** depth at render resolution or output resolution, when an upscaler runs? Does the after-world overlay go before or
   after TAA, the upscaler and tonemapping (an overlay drawn before them smears; after them it needs its own depth upscale)?
-  Should guest also route these through the API, or keep the plugin's D3D11 path there?
 
 ### 3. An ImGui draw-data hand-off
 
@@ -275,9 +271,8 @@ Each capability: who needs it, what ORG's contributor ABI already gives, what is
    plus ORG's contributor ABI and SWF as separate tables a plugin finds through it?
 2. **Adoption cost.** For ImGui plugins, ship a drop-in backend file (a plugin swaps `imgui_impl_dx11` for it), a C hand-off
    call, or both? Most consumers here are ImGui.
-3. **Guest.** Keep plugins' D3D11 paths in guest and use the API only in native, or route guest through the API too? ImGui
-   plugins already draw unchanged in guest and native (ForeignDraws' side device), so the API is for what that cannot
-   do: no frame of lag, and access to engine textures.
+3. **ImGui plugins.** They already draw unchanged (ForeignDraws' side device), so the API is for what that cannot do: no frame of
+   lag, and access to engine textures. Is that worth their work?
 4. **Overlay timing.** Where does the after-world overlay sit relative to TAA, the upscaler and tonemapping, and at which
    resolution does its depth come?
 5. **Threads.** Plugin overlay data handed over on the game thread with the snapshot (replayed on repeats), or plugin callbacks
@@ -288,4 +283,4 @@ Each capability: who needs it, what ORG's contributor ABI already gives, what is
 9. **Physics plugins.** Ask CBPC and HDT-SMP's authors for a bone-writer callback, or keep the windows?
 10. **Stability.** Which anchors and exports are a public promise across CS releases, and how are they versioned (ORG's
     `structSize`/`apiVersion` scheme, SWF's ABI major and minor)?
-11. **Scope.** Is VR (PLANCK) in scope? Is the plain D3D11 mode (`CS_ORG=0`) expected to offer the API too?
+11. **Scope.** Is VR (PLANCK) in scope?

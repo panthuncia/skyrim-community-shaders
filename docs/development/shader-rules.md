@@ -511,7 +511,7 @@ reading the code against the rule above.
 
 What to run ([testing.md](./testing.md), [tools/cs-test/README.md](../../tools/cs-test/README.md)):
 
-- `native-vulkan+quick`, `native-d3d12+quick` and `guest+quick` for a first check of each mode.
+- `native-vulkan+quick` and `native-d3d12+quick` for a first check of each mode.
 - `native-vulkan+core-validation` for the Vulkan validation layer, with `VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1` for GPU-assisted
   validation.
 - Any native run of a development build for undeclared bindless accesses: one stops the game.

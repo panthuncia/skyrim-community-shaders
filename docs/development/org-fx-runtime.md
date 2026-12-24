@@ -225,8 +225,7 @@ with the same config on `d3d11` (FX11). In the log look for `[ORG] Effects11: <e
 
 ## 4. Out of scope
 
-- Encrypted (`KIEFX`) presets: CS only sees the `fx_5_0` binary. They run on FX11 on the plain D3D11 path; the graph skips
-  them.
+- Encrypted (`KIEFX`) presets: CS only sees the `fx_5_0` binary, so they do not run, and the effect's errors say so.
 - Geometry, hull, domain and compute shaders in `.fx`, stream output, UAVs, `shared` variables and effect pools, dynamic
   shader linkage (`interface`), MSAA textures. Parsed and reported; an effect using geometry shaders or UAVs is skipped. A
   compute shader on a pass is ignored and a pass with hull or domain shaders is left out, as their draws do on D3D11.
