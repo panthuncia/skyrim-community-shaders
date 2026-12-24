@@ -62,6 +62,13 @@ namespace DCLF::Features::Effects
 	inline constexpr std::uint32_t kEffectVSFirstVariable[3] = { kEffectVSFogParam, kEffectVSTexcoordOffset, kEffectVSWorld };
 	inline constexpr std::uint32_t kEffectPSFirstVariable[3] = { kEffectPSCameraData, kEffectPSBaseColor, kEffectPSPLightPositionX };
 
+	/**
+	 * @brief Each variable's first float in its group's rows: Effect.hlsl's packoffsets, which its graph builds read the latched rows at.
+	 * 0 also stands for a variable the shader does not declare. Keep in sync with Effect.hlsl.
+	 */
+	inline constexpr std::array<std::uint8_t, kEffectVSVariables> kEffectVSPlaces{ 0, 12, 0, 48, 0, 4, 8, 8, 4, 0, 56, 0, 52, 24 };
+	inline constexpr std::array<std::uint8_t, kEffectPSVariables> kEffectPSPlaces{ 32, 36, 40, 44, 0, 4, 8, 12, 16, 20, 24, 28, 4, 0, 6, 0, 4, 8, 0 };
+
 	/** @brief Must be the first port registered, after Core's Lighting at 0. RegisterPort checks this. */
 	inline constexpr std::uint8_t kMaterialKindEffect = 1;
 

@@ -33,6 +33,7 @@
 #include "Features/TreeWind.h"
 #include "Features/DrawcallLimitFix.h"
 #include "RenderGraph/Async/Lanes.h"
+#include "RenderGraph/Mode.h"
 #include "EnginePorts/Engine.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 
@@ -2010,6 +2011,13 @@ namespace SIE
 			}
 		}
 
+		if (RenderGraph::Mode::Native()) {
+			// No draw takes a D3D11 shader of CS's: the task builds the stages the graph draws the descriptor with.
+			if (a_precompile && DrawcallLimitFix::HasShaderStages(shader))
+				compilationSet.Add({ ShaderClass::Vertex, shader, descriptor, true });
+			return nullptr;
+		}
+
 		{
 			std::lock_guard lockGuard(vertexShadersMutex);
 			auto& typeCache = vertexShaders[static_cast<size_t>(shader.shaderType.underlying())];
@@ -2060,6 +2068,13 @@ namespace SIE
 			}
 		}
 
+		if (RenderGraph::Mode::Native()) {
+			// No draw takes a D3D11 shader of CS's: the task builds the stages the graph draws the descriptor with.
+			if (a_precompile && DrawcallLimitFix::HasShaderStages(shader))
+				compilationSet.Add({ ShaderClass::Pixel, shader, descriptor, true });
+			return nullptr;
+		}
+
 		{
 			std::lock_guard lockGuard(pixelShadersMutex);
 			auto& typeCache = pixelShaders[static_cast<size_t>(shader.shaderType.underlying())];
@@ -2093,6 +2108,8 @@ namespace SIE
 	RE::BSGraphics::ComputeShader* ShaderCache::GetComputeShader(const RE::BSShader& shader,
 		uint32_t descriptor)
 	{
+		if (RenderGraph::Mode::Native())
+			return nullptr;  // the graph's passes dispatch their own
 		auto state = globals::state;
 		if (!((ShaderCache::IsSupportedShader(shader) || state->IsDeveloperMode() && state->IsShaderEnabled(shader)) && state->enableCShaders)) {
 			return nullptr;
@@ -2342,19 +2359,30 @@ namespace SIE
 	bool ShaderCache::AddCompletedShader(ShaderClass shaderClass, const RE::BSShader& shader, uint32_t descriptor, winrt::com_ptr<ID3DBlob> a_blob, bool fromDisk, const std::string& a_key)
 	{
 		const auto key = a_key.empty() ? SIE::SShaderCache::GetShaderString(shaderClass, shader, descriptor, true) : a_key;
-		auto status = a_blob ? ShaderCompilationTask::Status::Completed : ShaderCompilationTask::Status::Failed;
 		// Building the descriptor string costs more than the log call, so only do it when debug logging is on.
 		if (spdlog::should_log(spdlog::level::debug))
-			logger::debug("Adding {} shader to map: {}", magic_enum::enum_name(status), SIE::SShaderCache::GetShaderString(shaderClass, shader, descriptor, false));
+			logger::debug("Adding {} shader to map: {}", a_blob ? "compiled" : "failed", SIE::SShaderCache::GetShaderString(shaderClass, shader, descriptor, false));
 		// The status marks the shader compiled. Its bytes are kept only when the store cannot give them back: a later request for this
 		// key (another descriptor with the same defines) reads them from the store instead. The map's blob is shared across threads,
 		// and the caller's d3dcompiler blob stays with the caller.
 		winrt::com_ptr<ID3DBlob> shared;
 		if (a_blob && !Util::ShaderStoreSaves())
 			shared.attach(new SharedBlob(*a_blob));
+		RecordShader(key, shaderClass, shader, descriptor, ShaderCacheResult{ std::move(shared), a_blob ? ShaderCompilationTask::Status::Completed : ShaderCompilationTask::Status::Failed, system_clock::now(), fromDisk });
+		return a_blob != nullptr;
+	}
+
+	void ShaderCache::AddBuiltStages(ShaderClass a_class, const RE::BSShader& a_shader, uint32_t a_descriptor, bool a_built, bool a_fromStore)
+	{
+		RecordShader(SIE::SShaderCache::GetShaderString(a_class, a_shader, a_descriptor, true), a_class, a_shader, a_descriptor,
+			ShaderCacheResult{ nullptr, a_built ? ShaderCompilationTask::Status::Completed : ShaderCompilationTask::Status::Failed, system_clock::now(), a_fromStore });
+	}
+
+	void ShaderCache::RecordShader(const std::string& key, ShaderClass shaderClass, const RE::BSShader& shader, uint32_t descriptor, ShaderCacheResult a_result)
+	{
 		{
 			std::unique_lock lockM{ mapMutex };
-			shaderMap.insert_or_assign(key, ShaderCacheResult{ std::move(shared), status, system_clock::now(), fromDisk });
+			shaderMap.insert_or_assign(key, std::move(a_result));
 			++shaderMapChanges;
 		}
 		mapCV.notify_all();  // wake threads waiting on a Pending→Completed/Failed transition
@@ -2387,8 +2415,6 @@ namespace SIE
 				hlslToShaderMap.emplace(lowerFilePath, std::set<hlslRecord>{ newRecord });
 			}
 		}
-
-		return a_blob != nullptr;
 	}
 
 	std::pair<ShaderCache::ClaimResult, winrt::com_ptr<ID3DBlob>> ShaderCache::ClaimCompilation(const std::string& key)
@@ -3485,6 +3511,17 @@ namespace SIE
 			ZoneText(taskString.c_str(), taskString.size());
 		}
 #endif
+
+		if (RenderGraph::Mode::Native()) {
+			DrawcallLimitFix::StageOutcome outcome{ .built = false };
+			try {
+				outcome = DrawcallLimitFix::PrecompileShader(shader, shaderClass == ShaderClass::Pixel, descriptor);
+			} catch (const std::exception& e) {
+				logger::error("[DCLF] shader precompile failed: {}", e.what());
+			}
+			ShaderCache::Instance().AddBuiltStages(shaderClass, shader, descriptor, outcome.built, outcome.fromStore);
+			return;
+		}
 
 		if (shaderClass == ShaderClass::Vertex) {
 			ShaderCache::Instance().MakeAndAddVertexShader(shader, descriptor);

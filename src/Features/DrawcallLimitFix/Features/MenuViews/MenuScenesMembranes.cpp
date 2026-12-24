@@ -420,7 +420,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				if (!why)
 					why = AddMembrane(a_in, facts, true, kClosestPoint, a_targets, *run, frame, detail);
 				if (why)
-					a_log.Refuse(*facts.geometry, detail.starts_with("no shader") ? kBuilding : why, detail);
+					a_log.Refuse(*facts.geometry, why, detail);
 			}
 			return run;
 		}

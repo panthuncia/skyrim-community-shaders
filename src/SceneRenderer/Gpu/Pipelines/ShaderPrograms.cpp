@@ -3,6 +3,7 @@
 #include "RenderGraph/ShaderDebugInfo.h"
 #include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
 #include "RenderGraph/Fatal.h"
+#include "RenderGraph/Mode.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/Pipelines/DxilStages.h"
 #include "SceneRenderer/Gpu/Pipelines/PipelineCensus.h"
@@ -936,34 +937,41 @@ namespace SceneRenderer
 			precompileFamilyShaders[static_cast<std::size_t>(family)].store(&a_shader, std::memory_order_release);
 	}
 
-	void ShaderPrograms::Precompile(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor)
+	bool ShaderPrograms::Precompiles(const RE::BSShader& a_shader)
 	{
 		const auto type = a_shader.shaderType.get();
-		// A deferred range family's stages are drawn only once a pipeline has both, so they are asked for here and never waited for.
-		// A stage that fails leaves its keys native, as a family's stage compiled on demand does.
+		if (type == RE::BSShader::Type::Lighting || type == RE::BSShader::Type::Utility)
+			return true;
 		const auto family = Extensions::FamilyOfShader(static_cast<std::uint8_t>(type));
+		return family != Api::ProgramFamily::Count && Extensions::FamilyRules(ProgramFamilySlotOf(family).keyBit).deferredRanges;
+	}
+
+	ShaderPrograms::Precompiled ShaderPrograms::Precompile(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor)
+	{
+		const auto type = a_shader.shaderType.get();
 		NoteFamilyShader(a_shader);
-		if (family != Api::ProgramFamily::Count && Extensions::FamilyRules(ProgramFamilySlotOf(family).keyBit).deferredRanges) {
-			{
-				std::lock_guard lock(stages->mutex);
-				if (!stages->started) {
-					stages->pending.push_back({ &a_shader, a_pixel, a_descriptor });
-					return;
-				}
-			}
-			DCLF_ZONE("CS.DCLF.Shaders.PrecompileFamily");
-			// Not the pulled builds: they take their key's runtime descriptors as literals, which no precompile knows.
-			(void)stages->Request(*this, a_shader, ShaderStageSpec{ a_pixel, a_descriptor });
-			return;
-		}
-		if (type != RE::BSShader::Type::Lighting && type != RE::BSShader::Type::Utility)
-			return;
+		if (!Precompiles(a_shader))
+			return {};
 		{
 			std::lock_guard lock(stages->mutex);
 			if (!stages->started) {
 				stages->pending.push_back({ &a_shader, a_pixel, a_descriptor });
-				return;
+				return {};
 			}
+		}
+		if (type != RE::BSShader::Type::Lighting && type != RE::BSShader::Type::Utility) {
+			DCLF_ZONE("CS.DCLF.Shaders.PrecompileFamily");
+			// Not the pulled builds: they take their key's runtime descriptors as literals, which no precompile knows.
+			const auto stage = stages->Request(*this, a_shader, ShaderStageSpec{ a_pixel, a_descriptor });
+			// A deferred range family's stages are drawn only once a pipeline has both. In the native modes the compile task is their
+			// startup progress, so it waits for them. A guest's has CS's D3D11 shader to build and does not.
+			if (!stage || !::RenderGraph::Mode::Native())
+				return {};
+			stage->done.wait(false, std::memory_order_acquire);
+			const auto& artifact = *stage->artifact;
+			if (!artifact)
+				logger::error("[DCLF] shader precompile {} {} {:08X} failed: {}", magic_enum::enum_name(type), a_pixel ? "PS" : "VS", a_descriptor, artifact.diagnostics.substr(0, 1500));
+			return { static_cast<bool>(artifact), artifact.fromCache };
 		}
 		DCLF_ZONE("CS.DCLF.Shaders.Precompile");
 
@@ -976,6 +984,7 @@ namespace SceneRenderer
 		// The shadow views' merged pipelines draw with a technique's canonical form.
 		const std::uint32_t canonical = !lighting ? CanonicalShadowTechnique(a_descriptor) : a_descriptor;
 		auto merged = canonical != a_descriptor ? stages->Request(*this, a_shader, ShaderStageSpec{ a_pixel, canonical }) : StagePtr{};
+		Precompiled result{ .fromStore = true };
 		// Hold CS's bounded compilation worker until this is done. The compiles run on DCLF's pool, which never waits on these.
 		for (const auto* requested : { &stage, &depth, &pulled, &pulledDepthVertex, &merged }) {
 			if (!*requested) continue;
@@ -986,7 +995,9 @@ namespace SceneRenderer
 				RenderGraph::Fatal("DCLF shaders", fmt::format("ORG precompile {} {} {:08X} failed: {}", type == RE::BSShader::Type::Lighting ? "Lighting" : "Utility",
 						a_pixel ? "PS" : "VS", a_descriptor, artifact.diagnostics.substr(0, 1500)));
 			}
+			result.fromStore &= artifact.fromCache;
 		}
+		return result;
 	}
 
 	void ShaderPrograms::StartPrecompile()

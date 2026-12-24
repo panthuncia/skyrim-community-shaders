@@ -113,7 +113,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			std::memcpy(a_out[42], params, sizeof(params));
 		}
 
-		/** @brief Packs one constant group into rows through a shader's constant table. */
+		/** @brief Packs one constant group into rows at a_table's places. */
 		void Pack(const ConstantBlock& a_block, const StageLayout& a_layout, std::span<const std::uint8_t> a_table, std::uint64_t a_group, std::uint32_t a_first,
 			float (*a_rows)[4], std::uint32_t a_count)
 		{
@@ -421,20 +421,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	{
 		/**
 		 * @brief The Lighting draw of a_facts as SetupTechnique, SetupMaterial and SetupGeometry would bind it. False, with why, when it
-		 * cannot be made. a_why starts with "no shader" while CS's shader cache has not compiled the shaders.
+		 * cannot be made.
 		 */
 		bool ComputeLighting(const Inputs& a_in, const LightingFacts& a_facts, LightingResult& a_out, std::string& a_why)
 		{
 			a_out = {};
-			auto* shader = EngineShaders::Lighting();
-			auto* vs = shader ? globals::shaderCache->GetVertexShader(*shader, a_facts.vertex) : nullptr;
-			auto* ps = shader ? globals::shaderCache->GetPixelShader(*shader, a_facts.pixel) : nullptr;
-			if (!vs || !ps) {
-				a_why = std::format("no shader for vs {:#x} ps {:#x}", a_facts.vertex, a_facts.pixel);
-				return false;
-			}
-			const std::span<const std::uint8_t> vsTable(reinterpret_cast<const std::uint8_t*>(vs->constantTable.data()), vs->constantTable.size());
-			const std::span<const std::uint8_t> psTable(reinterpret_cast<const std::uint8_t*>(ps->constantTable.data()), ps->constantTable.size());
+			const auto vsTable = LightingVSPlaces();
+			const auto psTable = LightingPSPlaces(a_facts.pixel);
 			auto& c = a_out.constants;
 			const auto& vsLayout = LightingVSLayout();
 			const auto& psLayout = LightingPSLayout();
@@ -594,7 +587,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		/** @brief BSEffectShader::SetupTechnique's rows (AE 0x1414ea2c0): the scene graph's fog, as Lighting's, and FilteringParam. */
 		void EffectTechnique(const Inputs& a_in, std::uint32_t a_pass, const StageLayout& a_vsLayout, const StageLayout& a_psLayout,
-			std::span<const std::uint8_t> a_vsTable, std::span<const std::uint8_t> a_psTable, EffectSceneConstants& a_c)
+			EffectSceneConstants& a_c)
 		{
 			ConstantBlock vs0, ps0;
 			vs0.Reset();
@@ -640,23 +633,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				offset[2] = 0.0f;
 				offset[3] = 0.0f;
 			}
-			Pack(vs0, a_vsLayout, a_vsTable, Effects::kEffectVSGroups[0], Effects::kEffectVSFirstVariable[0], a_c.vsTechnique, kEffectVSTechniqueRows);
-			Pack(ps0, a_psLayout, a_psTable, Effects::kEffectPSGroups[0], Effects::kEffectPSFirstVariable[0], a_c.psTechnique, kEffectPSTechniqueRows);
-		}
-
-		/** @brief The Effect shader's vertex and pixel shaders for a_out's descriptors, and their constant tables. False, with why, without them. */
-		bool EffectShaders(const EffectResult& a_out, std::span<const std::uint8_t>& a_vsTable, std::span<const std::uint8_t>& a_psTable, std::string& a_why)
-		{
-			auto* shader = EffectShader();
-			auto* vs = shader ? globals::shaderCache->GetVertexShader(*shader, a_out.vertex) : nullptr;
-			auto* ps = shader ? globals::shaderCache->GetPixelShader(*shader, a_out.pixel) : nullptr;
-			if (!vs || !ps) {
-				a_why = std::format("no shader for vs {:#x} ps {:#x}", a_out.vertex, a_out.pixel);
-				return false;
-			}
-			a_vsTable = std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(vs->constantTable.data()), vs->constantTable.size());
-			a_psTable = std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(ps->constantTable.data()), ps->constantTable.size());
-			return true;
+			Pack(vs0, a_vsLayout, Effects::kEffectVSPlaces, Effects::kEffectVSGroups[0], Effects::kEffectVSFirstVariable[0], a_c.vsTechnique, kEffectVSTechniqueRows);
+			Pack(ps0, a_psLayout, Effects::kEffectPSPlaces, Effects::kEffectPSGroups[0], Effects::kEffectPSFirstVariable[0], a_c.psTechnique, kEffectPSTechniqueRows);
 		}
 
 		/**
@@ -805,14 +783,11 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			a_why = std::format("a lit, weapon blood or particle Effect pass from a copy (pass {:#x})", a_out.pass);
 			return false;
 		}
-		std::span<const std::uint8_t> vsTable, psTable;
-		if (!EffectShaders(a_out, vsTable, psTable, a_why))
-			return false;
 		const auto& space = Extensions::MaterialSpaceOf(Effects::kMaterialKindEffect);
 		const auto& vsLayout = space.vs.layout;
 		const auto& psLayout = space.ps.layout;
 		auto& c = a_out.constants;
-		EffectTechnique(a_in, a_out.pass, vsLayout, psLayout, vsTable, psTable, c);
+		EffectTechnique(a_in, a_out.pass, vsLayout, psLayout, c);
 
 		// PerMaterial (the Effect material port, which converts BaseColor into Linear Lighting's working space).
 		if (!MaterialPort::Evaluate(a_facts.material, a_out.pass, a_in.material, a_out.record)) {
@@ -827,8 +802,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			const auto& camera = a_in.camera.frustum;
 			a_out.record.ps.floats[psLayout.offset[Effects::kEffectPSLightingInfluence] + 1] = camera.fFar * camera.fNear / a_facts.softFalloffDepth;
 		}
-		Pack(a_out.record.vs, vsLayout, vsTable, Effects::kEffectVSGroups[1], Effects::kEffectVSFirstVariable[1], c.vsMaterial, kEffectVSMaterialRows);
-		Pack(a_out.record.ps, psLayout, psTable, Effects::kEffectPSGroups[1], Effects::kEffectPSFirstVariable[1], c.psMaterial, kEffectPSMaterialRows);
+		Pack(a_out.record.vs, vsLayout, Effects::kEffectVSPlaces, Effects::kEffectVSGroups[1], Effects::kEffectVSFirstVariable[1], c.vsMaterial, kEffectVSMaterialRows);
+		Pack(a_out.record.ps, psLayout, Effects::kEffectPSPlaces, Effects::kEffectPSGroups[1], Effects::kEffectPSFirstVariable[1], c.psMaterial, kEffectPSMaterialRows);
 
 		// PerGeometry (SetupGeometry, AE 0x1414eab10): World and PreviousWorld less posAdjust, and PropertyColor.
 		ConstantBlock vs2, ps2;
@@ -868,8 +843,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			ref[1] = blood.get()[0];
 			ref[2] = blood.get()[1];
 		}
-		Pack(vs2, vsLayout, vsTable, Effects::kEffectVSGroups[2], Effects::kEffectVSFirstVariable[2], c.vsGeometry, kEffectVSGeometryRows);
-		Pack(ps2, psLayout, psTable, Effects::kEffectPSGroups[2], Effects::kEffectPSFirstVariable[2], c.psGeometry, kEffectPSGeometryRows);
+		Pack(vs2, vsLayout, Effects::kEffectVSPlaces, Effects::kEffectVSGroups[2], Effects::kEffectVSFirstVariable[2], c.vsGeometry, kEffectVSGeometryRows);
+		Pack(ps2, psLayout, Effects::kEffectPSPlaces, Effects::kEffectPSGroups[2], Effects::kEffectPSFirstVariable[2], c.psGeometry, kEffectPSGeometryRows);
 		return true;
 	}
 
@@ -996,14 +971,11 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			a_out.rawPixel = d & ~EF::SkyObject;
 			a_out.vertex = (d & 0xffc7ffffu) & ~kPermutationBits;
 			a_out.pixel = a_out.rawPixel & ~kPermutationBits;
-			std::span<const std::uint8_t> vsTable, psTable;
-			if (!EffectShaders(a_out, vsTable, psTable, a_why))
-				return false;
 			const auto& space = Extensions::MaterialSpaceOf(Effects::kMaterialKindEffect);
 			const auto& vsLayout = space.vs.layout;
 			const auto& psLayout = space.ps.layout;
 			auto& c = a_out.constants;
-			EffectTechnique(a_in, a_out.pass, vsLayout, psLayout, vsTable, psTable, c);
+			EffectTechnique(a_in, a_out.pass, vsLayout, psLayout, c);
 
 			// SetupMaterial (AE 0x1414ea6c0) writes no constants for a membrane; it binds the Lighting material's textures. SetupTechnique set
 			// the base texture's filter.
@@ -1088,8 +1060,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				if (d & EF::AlphaTest)
 					Variable(ps2, psLayout, Effects::kEffectPSAlphaTestRef)[0] = BiasedAlphaRefOf(a_facts.alphaThreshold);
 			}
-			Pack(vs2, vsLayout, vsTable, Effects::kEffectVSGroups[2], Effects::kEffectVSFirstVariable[2], c.vsGeometry, kEffectVSGeometryRows);
-			Pack(ps2, psLayout, psTable, Effects::kEffectPSGroups[2], Effects::kEffectPSFirstVariable[2], c.psGeometry, kEffectPSGeometryRows);
+			Pack(vs2, vsLayout, Effects::kEffectVSPlaces, Effects::kEffectVSGroups[2], Effects::kEffectVSFirstVariable[2], c.vsGeometry, kEffectVSGeometryRows);
+			Pack(ps2, psLayout, Effects::kEffectPSPlaces, Effects::kEffectPSGroups[2], Effects::kEffectPSFirstVariable[2], c.psGeometry, kEffectPSGeometryRows);
 			if (a_facts.object)
 				std::memcpy(c.vsGeometry, a_facts.object, sizeof(*a_facts.object));
 			return true;
@@ -1456,13 +1428,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	namespace
 	{
 		/** @brief Leases a_shape's buffers and gives a draw their refs, layout and range. */
-		const char* LatchShape(const ShapeFacts& a_shape, std::uint64_t a_vertexDesc, bool a_dynamic, Run& a_run, Draw& a_draw,
+		const char* LatchShape(const ShapeFacts& a_shape, bool a_dynamic, Run& a_run, Draw& a_draw,
 			RenderGraph::BufferRef& a_vertexRef, RenderGraph::BufferRef& a_indexRef, std::uint32_t* a_layout, std::uint32_t& a_stride, std::uint32_t& a_firstIndex,
 			std::string& a_detail)
 		{
 			Family::Geometry geometry;
 			const Family::TriShape shape{ a_shape.vertexBuffer.get(), a_shape.indexBuffer.get(), a_shape.vertexDesc };
-			const auto result = Family::LatchGeometry(&shape, 0, a_shape.triangles, a_vertexDesc, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, geometry, a_run.owners, &a_detail);
+			const auto result = Family::LatchGeometry(&shape, 0, a_shape.triangles, Family::kEveryAttribute, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, geometry, a_run.owners, &a_detail);
 			if (result == Family::GeometryResult::Missing)
 				return kNoBuffers;
 			if (result != Family::GeometryResult::Ok)
@@ -1480,7 +1452,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 	}
 
-	const char* AddGeometry(const RE::BSGeometry& a_geometry, std::uint64_t a_vertexDesc, Run& a_run, Draw& a_draw, RenderGraph::BufferRef& a_vertexRef,
+	const char* AddGeometry(const RE::BSGeometry& a_geometry, Run& a_run, Draw& a_draw, RenderGraph::BufferRef& a_vertexRef,
 		RenderGraph::BufferRef& a_indexRef, std::uint32_t* a_layout, std::uint32_t& a_stride, std::uint32_t& a_firstIndex, std::string& a_detail,
 		const MembraneFacts* a_facts)
 	{
@@ -1497,7 +1469,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		if (a_facts) {
 			if (a_facts->shape->skinMesh && !(a_facts->object && a_facts->object->paletteRows))
 				return kNotDrawn;
-			return LatchShape(*a_facts->shape, a_vertexDesc, dynamic, a_run, a_draw, a_vertexRef, a_indexRef, a_layout, a_stride, a_firstIndex, a_detail);
+			return LatchShape(*a_facts->shape, dynamic, a_run, a_draw, a_vertexRef, a_indexRef, a_layout, a_stride, a_firstIndex, a_detail);
 		}
 		const auto shape = ShapeFactsOf(a_geometry);
 		if (shape.skinMesh) {
@@ -1506,7 +1478,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (!skin->numMatrices || !skin->boneMatrices)
 				return kNoBuffers;
 		}
-		return LatchShape(shape, a_vertexDesc, dynamic, a_run, a_draw, a_vertexRef, a_indexRef, a_layout, a_stride, a_firstIndex, a_detail);
+		return LatchShape(shape, dynamic, a_run, a_draw, a_vertexRef, a_indexRef, a_layout, a_stride, a_firstIndex, a_detail);
 	}
 
 	namespace
@@ -1529,15 +1501,15 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		/** @brief a_shape's buffers for a_draw, whose constants a_constants take their refs. */
 		template <class Constants>
-		const char* AddShape(const DrawnShape& a_shape, std::uint64_t a_vertexDesc, Run& a_run, Draw& a_draw, Constants& a_constants, std::string& a_detail)
+		const char* AddShape(const DrawnShape& a_shape, Run& a_run, Draw& a_draw, Constants& a_constants, std::string& a_detail)
 		{
 			auto& c = a_constants;
 			if (a_shape.live)
-				return AddGeometry(*a_shape.live, a_vertexDesc, a_run, a_draw, c.vertexRef, c.indexRef, c.vertexLayout, c.vertexStride, c.firstIndex, a_detail);
+				return AddGeometry(*a_shape.live, a_run, a_draw, c.vertexRef, c.indexRef, c.vertexLayout, c.vertexStride, c.firstIndex, a_detail);
 			const auto& copied = *a_shape.copied;
 			if (!copied.triShape)
 				return "not a BSTriShape";
-			return LatchShape(copied, a_vertexDesc, false, a_run, a_draw, c.vertexRef, c.indexRef, c.vertexLayout, c.vertexStride, c.firstIndex, a_detail);
+			return LatchShape(copied, false, a_run, a_draw, c.vertexRef, c.indexRef, c.vertexLayout, c.vertexStride, c.firstIndex, a_detail);
 		}
 
 		/** @brief A texture slot of a material record and its sampler. A slot the record leaves unwritten reads the null view. */
@@ -1640,9 +1612,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			std::uint32_t& a_frame, std::string& a_detail)
 		{
 			LightingResult r;
-			// A shader CS's cache has not compiled yet (the first frames of a cold cache) leaves the draw out like a building program.
 			if (!ComputeLighting(a_in, a_facts, r, a_detail))
-				return a_detail.starts_with("no shader") ? kBuilding : "its Lighting constants could not be computed";
+				return "its Lighting constants could not be computed";
 			Draw draw{};
 			draw.shader = Shader::Lighting;
 			constexpr auto kVertexInputs = static_cast<std::uint32_t>(SIE::ShaderCache::LightingShaderFlags::VC) | static_cast<std::uint32_t>(SIE::ShaderCache::LightingShaderFlags::Skinned);
@@ -1660,7 +1631,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (draw.intoHdrUi && !state.blend)
 				draw.key.variant = kLightingOpaqueVariant;
 			auto* shader = EngineShaders::Lighting();
-			auto* vs = globals::shaderCache->GetVertexShader(*shader, a_facts.vertex);
+			if (!shader)
+				return "no Lighting shader";
 			LightingSceneConstants c = r.constants;
 			c.alphaTestRef = state.alphaRef;
 			// CS's permutation block (Hooks.cpp's shader setup): the raw descriptors, the lookup's runtime bits off the pixel one.
@@ -1673,7 +1645,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			c.baseTextureIsWorking = permutation.baseTextureIsWorking;
 			// Linear Lighting's RenderToUI is set around menu scene renders only, not the local map's.
 			c.renderToUI = a_run.view == View::LocalMap ? 0u : permutation.renderToUI;
-			if (const char* why = AddShape(a_shape, vs->vertexDesc, a_run, draw, c, a_detail))
+			if (const char* why = AddShape(a_shape, a_run, draw, c, a_detail))
 				return why;
 			auto null = GpuTextures::Get().NullOf(Kind::Texture2D);
 			if (null.index == GpuTextures::kInvalid)
@@ -1784,7 +1756,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (const char* why = DescribeStates(draw, a_state))
 				return why;
 			auto* shader = EffectShader();
-			auto* vs = globals::shaderCache->GetVertexShader(*shader, a_result.vertex);
+			if (!shader)
+				return "no Effect shader";
 			EffectSceneConstants c = a_result.constants;
 			c.alphaTestRef = a_state.alphaRef;
 			c.descriptors[0] = a_result.vertex;
@@ -1809,7 +1782,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				// No particles: the engine draws nothing.
 				if (!draw.indexCount)
 					return nullptr;
-			} else if (const char* why = AddGeometry(a_geometry, vs->vertexDesc, a_run, draw, c.vertexRef, c.indexRef, c.vertexLayout, c.vertexStride, c.firstIndex, a_detail, a_facts))
+			} else if (const char* why = AddGeometry(a_geometry, a_run, draw, c.vertexRef, c.indexRef, c.vertexLayout, c.vertexStride, c.firstIndex, a_detail, a_facts))
 				return why;
 			auto null = GpuTextures::Get().NullOf(Kind::Texture2D);
 			if (null.index == GpuTextures::kInvalid)
@@ -1963,12 +1936,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			auto* shader = RE::BSUtilityShader::GetSingleton();
 			if (!shader)
 				return "no Utility shader";
-			auto* vs = globals::shaderCache->GetVertexShader(*shader, r.vertex);
-			// A vertex shader CS's cache has not compiled yet (a cold cache compiles on demand) leaves the draw out like a building program.
-			if (!vs) {
-				a_detail = std::format("no shader for vs {:#x}", r.vertex);
-				return kBuilding;
-			}
 			Draw draw{};
 			draw.shader = Shader::Utility;
 			draw.key.descriptor = r.vertex;
@@ -1985,7 +1952,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (const char* why = DescribeStates(draw, r.state))
 				return why;
 			UtilitySceneConstants c = r.constants;
-			if (const char* why = AddShape(a_shape, vs->vertexDesc, a_run, draw, c, a_detail))
+			if (const char* why = AddShape(a_shape, a_run, draw, c, a_detail))
 				return why;
 			// UTILITY_ORG_SCENE reads t0 and t7; every other slot, and t0 without a texture, gets the null view and the first sampler.
 			for (std::uint32_t slot = 0; slot < kUtilitySlots; ++slot) {
@@ -2060,12 +2027,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		return a_why == kBuilding || a_why == kNoBuffers || a_why == kStreaming || a_why == kNoPositions || a_why == kNotDrawn;
 	}
 
-	bool Waits(const char* a_why, const std::string& a_detail)
+	bool Waits(const char* a_why)
 	{
-		if (a_why == kStreaming)
-			return true;
-		// The shader cache's refusals say which shader is missing. It has none for a failed compile either.
-		return a_why == kBuilding && (!a_detail.starts_with("no ") || globals::shaderCache->IsCompiling());
+		return a_why == kStreaming || a_why == kBuilding;
 	}
 
 	void Refuse(const char* a_scene, std::string_view a_batch, const RE::BSGeometry& a_geometry, const char* a_why, const std::string& a_detail,
@@ -2159,7 +2123,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	{
 		WaterResult r;
 		if (!ComputeWater(a_frame, a_facts, r, a_detail))
-			return a_detail.starts_with("no water shader for") ? kBuilding : "its water constants could not be computed";
+			return "its water constants could not be computed";
 		Draw draw{};
 		draw.shader = Shader::Water;
 		// The vertex stage reads Wading, which State strips from the pixel descriptor, so the key is the vertex descriptor (the water
@@ -2171,7 +2135,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		if (const char* why = DescribeStates(draw, r.state))
 			return why;
 		auto& c = r.constants;
-		if (const char* why = AddShape(DrawnShape{ .copied = &a_shape }, r.vertexDesc, a_run, draw, c, a_detail))
+		if (const char* why = AddShape(DrawnShape{ .copied = &a_shape }, a_run, draw, c, a_detail))
 			return why;
 		// LOD's pixel stage reads t4 (and t3 with Reflections, which the local map's passes never carry); every other slot is null.
 		for (std::uint32_t t = 0; t < Water::kMaterialSlots; ++t) {
@@ -2382,8 +2346,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				EffectDecalState(DecalGroup(*geometry), closestPoint, state);
 				why = ComputeEffect(in, *geometry, result, detail) ?
 				          AddEffect(in, *geometry, result, state, targets, *run, frame, detail) :
-				      detail.starts_with("no shader") ? kBuilding :
-				                                        "its Effect constants could not be computed";
+				          "its Effect constants could not be computed";
 			} else
 				why = "a shader the native menu scene has no program for";
 			// A draw whose program is still building is left out until it is built, as the engine draw families do (the manifest
