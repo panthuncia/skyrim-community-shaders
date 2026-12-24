@@ -447,6 +447,8 @@ namespace SceneRenderer
 			std::uint32_t shadowFailed = 0;
 			// Pipeline builds requested and not finished, of every kind.
 			std::uint32_t buildsInFlight = 0;
+			// Pipeline builds finished, without the startup step's background ones.
+			std::uint32_t playBuildsFinished = 0;
 			// Set versions published, and admissions that waited because every version was still held.
 			std::uint32_t setPublishes = 0, setWaits = 0, shadowSetPublishes = 0, shadowSetWaits = 0;
 			// Frames that wanted a pipeline not yet in their catalog draw nothing with it meanwhile.
@@ -614,11 +616,12 @@ namespace SceneRenderer
 		/** @brief Any thread. */
 		PrecompileProgress GetPrecompileProgress() const;
 		/**
-		 * @brief Any thread. Whether a load holds its world back for the startup pipeline step: while the step runs, unless the
-		 * player pressed the skip key (Community Shaders' background compilation). The main menu does not wait for the step, so a
-		 * cold first launch spends its menu time building, and the first world shows every object the step lists.
+		 * @brief Any thread. The keys of the startup pipeline step a load holds its world back for: those a manifest or a draw family
+		 * lists and that are not finished. 0 once the player pressed the skip key (Community Shaders' background compilation). The
+		 * expander's guesses are left out until play asks for one, since the world may never draw with them. The main menu does not
+		 * wait for the step, so a cold first launch spends its menu time building.
 		 */
-		bool PrecompileHoldsLoads() const;
+		std::uint32_t PrecompileKeysHoldingLoads() const;
 
 	private:
 		DrawPipelines();

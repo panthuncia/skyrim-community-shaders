@@ -172,6 +172,10 @@ namespace SceneRenderer
 		std::array<std::atomic<bool>, Extensions::kDrawFamilies> familyWaiting{};
 		// Families whose last decision found nothing to draw. A view that shows their root is complete without them.
 		std::array<std::atomic<bool>, Extensions::kDrawFamilies> familyEmpty{};
+		// Families of an exterior whose pipelines are still to come, with something to draw or not.
+		std::array<std::atomic<bool>, Extensions::kDrawFamilies> familyBuilding{};
+		// Families the last decision asked the pipelines of for an exterior. Game half only.
+		std::array<bool, Extensions::kDrawFamilies> familyExpected{};
 		// The render side's last published family state, and the game half's copy while it decides (one value per decision).
 		org::async::PublishedValue<const FamilyRenderState> familyRenderState;
 		std::shared_ptr<const FamilyRenderState> familyInputs;

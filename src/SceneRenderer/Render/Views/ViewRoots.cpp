@@ -28,4 +28,18 @@ namespace SceneRenderer
 				owned |= Api::ViewRootBit(static_cast<Api::ViewRoot>(r));
 		return owned;
 	}
+
+	std::uint32_t IndirectDraws::ViewLodRootsWaiting(Api::ViewSetId a_view) const
+	{
+		if (!ViewDrawable(a_view) || !impl->ViewCovered(a_view))
+			return 0;
+		std::uint32_t waiting = 0;
+		const auto& state = impl->View(a_view);
+		for (std::size_t f = 0; f < Extensions::kDrawFamilies; ++f) {
+			const auto root = Extensions::DrawFamilies()[f].contribution.faces.root;
+			if (root < Api::ViewRoot::Count && !state.facesOwned[f] && (impl->familyBuilding[f] || state.faces[f].building))
+				waiting |= Api::ViewRootBit(root);
+		}
+		return waiting;
+	}
 }

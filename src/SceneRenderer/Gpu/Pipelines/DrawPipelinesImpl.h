@@ -645,14 +645,19 @@ namespace SceneRenderer
 		static void RequestBuild(std::function<org::services::PipelinePayload()> a_build, Done a_done, std::shared_ptr<BackgroundBuild> a_background = {})
 		{
 			buildsInFlight.fetch_add(1, std::memory_order_relaxed);
+			const bool play = !a_background;
 			auto submit = a_background ? BackgroundSubmitter(std::move(a_background)) : BuildSubmitter();
-			org::services::BuildPipeline(submit, std::move(a_build), [a_done = std::move(a_done)](org::services::LiveBuild a_built) {
+			org::services::BuildPipeline(submit, std::move(a_build), [a_done = std::move(a_done), play](org::services::LiveBuild a_built) {
+				if (play)
+					playBuildsFinished.fetch_add(1, std::memory_order_relaxed);
 				buildsInFlight.fetch_sub(1, std::memory_order_relaxed);
 				a_done(Artifact{ std::move(a_built.payload), std::move(a_built.error) });
 			});
 		}
 		/** @brief Builds RequestBuild started that have not finished, so the load hold waits for them. Any thread. */
 		static inline std::atomic<std::uint32_t> buildsInFlight{ 0 };
+		/** @brief Builds finished that did not queue as background builds, whether the scene uses the pipeline or not. Any thread. */
+		static inline std::atomic<std::uint32_t> playBuildsFinished{ 0 };
 		/** @brief A pipeline's hot reload registration: how to rebuild it and the program it is built from now. */
 		struct Live
 		{
@@ -1191,6 +1196,8 @@ namespace SceneRenderer
 			// Any thread: the startup gate and the overlay read these.
 			std::atomic<bool> pending{ false };
 			std::atomic<std::uint32_t> total{ 0 }, built{ 0 }, failed{ 0 }, deferred{ 0 };
+			// The keys still to finish without the expander's guesses play has not asked for. A load waits for these only.
+			std::atomic<std::uint32_t> listedLeft{ 0 };
 			// Main thread.
 			bool started = false;
 			// The lane's from here on.
@@ -1229,6 +1236,9 @@ namespace SceneRenderer
 			// Deferred range keys the manifest listed. Their builds wait for a world frame's range states, so they are not logged
 			// as on demand. Kept for the session.
 			ankerl::unordered_dense::set<PipelineKey, PipelineKeyHash> listedDeferred;
+			// Draw families the step asked for. Without a manifest line their builds wait for the engine state a world frame reads, so
+			// they are not logged as on demand either.
+			std::array<bool, kDrawFamilyLanes> listedFamilies{};
 			// Manifest states used until the render thread reads the live ones, then checked against them.
 			ankerl::unordered_dense::map<std::uint32_t, EngineState> recordedStates;
 			// Keys built from a recorded state not checked yet, with its bits.
@@ -1335,6 +1345,13 @@ namespace SceneRenderer
 		std::uint32_t ShadowRasterStateIdOf(const ShadowRasterState& a_state, bool& a_added);
 		/** @brief Lane. Requests the posted job's keys, once its inputs are in. */
 		void TakePrecompileJob();
+		/**
+		 * @brief Asks for the startup job's main or shadow keys: the listed ones, or the expander's (a_expanded). A key already asked for is
+		 * the lane's already, and not the step's. An expanded key is marked before its request, so its build is not recorded in the
+		 * manifest until play asks for it.
+		 */
+		void AskStartupMain(const PrecompileJob& a_job, bool a_expanded);
+		void AskStartupShadow(const PrecompileJob& a_job, bool a_expanded);
 		/** @brief Lane, the end of a pass. Counts the step's finished keys, and ends the step when none is left. */
 		void UpdatePrecompile();
 		/** @brief Lane, when the inputs changed. Checks recorded states against the live ones the render thread read. */

@@ -93,6 +93,11 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 		kLodRoots = Api::ViewRootBit(Api::ViewRoot::LodLandAndObjects),
 		kTreeRoot = Api::ViewRootBit(Api::ViewRoot::LodTrees),
 	};
-	using RootsOwned = std::uint32_t (*)();
-	void SetRootsOwned(RootsOwned a_callback);
+	/** @brief RootBits: the roots DCLF can draw now, and those that only wait for pipelines still to come. */
+	struct RootStates
+	{
+		std::uint32_t owned = 0, waiting = 0;
+	};
+	using RootStatesOf = RootStates (*)();
+	void SetRootStates(RootStatesOf a_callback);
 }
