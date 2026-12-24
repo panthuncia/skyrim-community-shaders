@@ -324,8 +324,6 @@ objects, so nothing pops in and no frame is black.
     are imported once, when the placements are built: the engine target set keeps their textures for the session.
 -   **The settled signal** is the coordinator's (`ScenePublication::settled`: its pass built the scene and no slot waits on a
     transient reason); the render thread adds the draw families, the views' coverage and the claims.
--   **Grass stands down** during a hold (`GrassShared::SetDclfOwned`, from the family's `Owned` callback), whether or not DCLF
-    owns the family yet: Grass Optimizations and Grass Collision do not run.
 -   **The world against the scene** (`SceneRenderer/Render/SceneCoverage.h`): the geometries under the scene's categories in the scene tree's
     newest version, against the ones the adopted publication's pass had tracked (`ScenePublication::tracked`, copied only while a hold
     or its first 10 s want it). One that is missing would be drawn by nobody. The hold compares last, when all else is settled; after
@@ -2032,7 +2030,7 @@ reads needs a registration (a frame texture, frame graph buffers or frame data).
 -   **The faces** declare only the ids of frame textures with a view (`FacesGraphTextureIds`). A registration without a view reads
     null there. Their epoch is earlier in the frame than most producers', so they read the previous frame's contents.
 -   **Grass** reads Grass Collision's texture (t100) from its draw row. Its main passes declare `GrassShared::kCollisionGraphId`
-    (`MainDeclare`), and the depth commit applies the rule to the texture Grass Collision handed over.
+    (`MainDeclare`), and the depth commit looks the same id up.
 -   **More than one id.** A register that can hold either of two textures lists both (Dynamic Cubemaps' t30: the reflections
     cubemap, or the environment one in frames without a water reflection). Each id is declared once, also when two registers read
     one texture.
