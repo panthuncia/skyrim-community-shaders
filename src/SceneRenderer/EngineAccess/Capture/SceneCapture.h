@@ -67,9 +67,9 @@ namespace SceneRenderer::SceneCapture
 			"body", "children", "switch", "fade near", "fade far", "fade +0x109", "fade type", "tree LOD switch", "name", "extra", "current fade", "LOD level",
 			"screen door", "fade amount", "decals" };
 
-		// Besides kHidden only a geometry's kMeshLOD (12, set by its loader) is recorded. Bits the culls and updates write each frame
+		// Besides kHidden only a geometry's kMeshLOD (12) and kFixedBound (13), set by its loader, are recorded. Bits the culls and updates write each frame
 		// (14, 15, 22, 26, 27, and 11, 12, 20 on a fade root) are not.
-		static constexpr std::uint32_t RecordFlags(std::uint16_t a_kind) { return (a_kind & kKindGeometry) ? (1u << 12) : 0u; }
+		static constexpr std::uint32_t RecordFlags(std::uint16_t a_kind) { return (a_kind & kKindGeometry) ? (1u << 12) | (1u << 13) : 0u; }
 
 		const void* key = nullptr;
 		const void* parent = nullptr;

@@ -16,5 +16,8 @@ namespace DCLF::Integrations::SubsurfaceScattering
 	// Its record flag for IsBeastRace.
 	inline constexpr std::uint32_t kRecordBeastRace = 1u << 0;
 
+	// Its feature object bit: the engine never fits the shape's bound to its pose (NiAVObject::Flag::kFixedBound).
+	inline constexpr std::uint32_t kFeatureFixedBound = 1u << 8;
+
 	Api::Feature Integration();
 }

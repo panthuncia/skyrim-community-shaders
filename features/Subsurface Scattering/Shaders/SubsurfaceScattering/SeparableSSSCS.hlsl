@@ -38,6 +38,7 @@ uint2 SSSRenderDim()
 #endif
 
 [numthreads(8, 8, 1)] void main(uint3 DTid : SV_DispatchThreadID) {
+	DTid.xy += PerFrameSSS.SkinRect.xy;
 	// Early exit if dispatch thread is outside screen bounds
 	if (any(DTid.xy >= uint2(SharedData::BufferDim.xy)))
 		return;

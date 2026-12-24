@@ -274,8 +274,8 @@ namespace SceneRenderer::Extensions
 	inline constexpr std::size_t kPropertyBitsSlots = 4;
 	/** @brief Most Lighting object flags. Grow it before registering more. */
 	inline constexpr std::size_t kLightingObjectFlagSlots = 2;
-	/** @brief Number of feature object bit registrations. */
-	inline constexpr std::size_t kFeatureObjectBitSlots = 7;
+	/** @brief Most feature object bits. Grow it before registering more. */
+	inline constexpr std::size_t kFeatureObjectBitSlots = 9;
 	/** @brief Most derivePass callbacks. */
 	inline constexpr std::size_t kLightingPassDeriveSlots = 2;
 	/** @brief Pass descriptor bits 3-8, the light counts, which the engine's GetPixelTechnique drops. */

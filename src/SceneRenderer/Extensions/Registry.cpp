@@ -525,8 +525,8 @@ namespace SceneRenderer::Extensions
 		void AddFeatureObjectBit(Lists& a_lists, std::string_view a_who, const Api::FeatureObjectBit& a_bit)
 		{
 			auto& rules = a_lists.lightingJoinRules;
-			// Below 1 << 8: the CPU pipeline's Sun lanes carry the exclusions in 8 lane flag bits (Direct::kLaneSunCasterExclusionMask).
-			if (!std::has_single_bit(a_bit.bit) || a_bit.bit >= (1u << 8) || !a_bit.applies || (a_bit.recordFlag && !std::has_single_bit(a_bit.recordFlag)))
+			// An exclusion is below 1 << 8: the CPU pipeline's Sun lanes carry them in 8 lane flag bits (Direct::kLaneSunCasterExclusionMask).
+			if (!std::has_single_bit(a_bit.bit) || (a_bit.excludesSunCasters && a_bit.bit >= (1u << 8)) || !a_bit.applies || (a_bit.recordFlag && !std::has_single_bit(a_bit.recordFlag)))
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete feature object bit", a_who));
 			if (rules.featureBitsTaken & a_bit.bit)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s feature object bit {:#x} is another registration's", a_who, a_bit.bit));

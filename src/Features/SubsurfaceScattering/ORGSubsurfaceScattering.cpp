@@ -64,7 +64,7 @@ namespace
 	};
 	static_assert(sizeof(BlurBlock) == 52, "matches the shader's push block (check-dual-target-shaders reports 52 bytes)");
 
-	// SSSConstants per run. The group counts are in the gate's one entry, open only in a frame with skin.
+	// SSSConstants per run. The group counts are in the gate's one entry, open only in a frame with skin in view.
 	using LatchData = SubsurfaceScattering::BlurCB;
 	static_assert(sizeof(LatchData) % 16 == 0);
 	constexpr std::uint32_t kGateEntry = 0;
@@ -187,7 +187,8 @@ namespace
 		a_client.sharedConstants = true;
 		a_client.gates = { a_fixed->gate };
 		const int mode = a_shape.programs->mode;
-		// Written and read in this run only, so the builds alias them. The extraction writes the first before any read.
+		// Written and read in this run only, so the builds alias them. The passes write only the frame's
+		// SkinRect of them, which holds every pixel a later pass reads (SubsurfaceScattering::SkinRect).
 		auto working = std::make_shared<Working>();
 		working->diffuseNoAlbedo = a_fixed->diffuseNoAlbedo.Make(a_shape.extent);
 		if (mode != kBurley)
@@ -200,7 +201,8 @@ namespace
 		const auto& targets = a_shape.targets;
 		Builder builder(FrameAnchors::Anchor::DeferredPasses, kClientId, mode == kBurley ? 199 : 200, a_fixed->latch, a_fixed->gate);
 		if (mode == kBurley) {
-			// Burley's extraction writes only masked pixels. The clear defines the others, which also keeps the texture aliasable.
+			// Burley's extraction writes only masked pixels. The clear defines the others, so the texture never
+			// shows what its aliased memory held.
 			builder.Add(ClearOf("clear", *working->diffuseNoAlbedo, {}, kGateEntry));
 		}
 		// The main target without albedo, into the albedo-free copy.
@@ -228,12 +230,16 @@ namespace
 		};
 		a_client.commit = [a_fixed, mode](const FrameAnchors::Point&) {
 			auto& feature = globals::features::subsurfaceScattering;
-			a_fixed->latch->WriteValue(RenderGraph::RunGate::Current(), 0, feature.BuildBlurConstants(mode));
-			// Only when the frame drew skin.
-			if (feature.validMaterials) {
-				const auto groups = Util::RenderDispatchCount();
-				a_fixed->gate->OpenDispatch(kGateEntry, groups.x, groups.y, 1);
-			}
+			const auto rect = feature.SkinRect(mode);
+			auto constants = feature.BuildBlurConstants(mode);
+			constants.SkinRect[0] = rect.left;
+			constants.SkinRect[1] = rect.top;
+			constants.SkinRect[2] = rect.right;
+			constants.SkinRect[3] = rect.bottom;
+			a_fixed->latch->WriteValue(RenderGraph::RunGate::Current(), 0, constants);
+			// Only when skin is in view.
+			if (!rect.Empty())
+				a_fixed->gate->OpenDispatch(kGateEntry, (rect.Width() + 7) / 8, (rect.Height() + 7) / 8, 1);
 			ORGSubsurfaceScattering::Get().NoteRan();
 		};
 		logger::info("[ORG] Subsurface Scattering: a client for the next revision ({} blur, working textures {}x{}{})", ModeName(mode), a_shape.extent[0],
