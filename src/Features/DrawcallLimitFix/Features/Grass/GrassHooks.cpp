@@ -84,9 +84,7 @@ namespace DCLF::Features::Grass
 
 	void InstallHooks()
 	{
-		// GrassShared holds this sink and Grass Optimizations'. Installing its hooks twice does nothing.
-		GrassShared::AddSink({ .add = &OnAdd, .removeGroup = &OnRemoveGroup, .remove = &OnRemove });
-		GrassShared::InstallCapture();
+		GrassShared::InstallCapture({ .add = &OnAdd, .removeGroup = &OnRemoveGroup, .remove = &OnRemove });
 		HookSites::NoteDetour("the grass capture's attach queue detour", GrassShared::CaptureDetourAttached() ? 1 : 0);
 		installed = true;
 	}

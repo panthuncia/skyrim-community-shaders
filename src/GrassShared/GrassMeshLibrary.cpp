@@ -4,7 +4,7 @@ namespace GrassShared
 {
 	namespace
 	{
-		// Written by the loader threads' LoadGrassType and the dtor's caller, read by either consumer.
+		// Written by the loader threads' LoadGrassType and the dtor's caller, read by the capture.
 		std::mutex meshMutex;
 		std::unordered_map<const RE::BSMultiStreamInstanceTriShape*, ::GrassMeshLibrary::RegisteredMesh*> meshByShape;
 		std::unordered_map<const RE::BSMultiStreamInstanceTriShape*, GrassWind> windByShape;

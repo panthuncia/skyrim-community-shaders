@@ -4,12 +4,6 @@
 
 namespace ExternalEmittance
 {
-	/** @brief Records the authored Own Emit flag before placement binds an external color. */
-	void RecordOwnEmit(const RE::BSShaderProperty& a_property, RE::BSGeometry* a_geometry);
-
-	/** @brief Returns whether a tri shape combines external emittance with authored Own Emit. */
-	bool UsesOwnEmit(const RE::BSRenderPass& a_pass);
-
 	/**
 	 * @brief Check whether the external emittance flag should be suppressed for a render pass.
 	 *

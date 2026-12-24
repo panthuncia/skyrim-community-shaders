@@ -4,14 +4,12 @@
 
 #include <memory>
 #include <string_view>
-#include <winrt/base.h>
 
 /** @brief Enhances water rendering with realistic caustics and underwater lighting effects. */
 struct WaterEffects : Feature
 {
 public:
-	winrt::com_ptr<ID3D11ShaderResourceView> causticsView;  // outside graph mode only
-	/** @brief Graph modes: the id SetupResources publishes the caustics texture under, which the scene renderer reads at t65. */
+	/** @brief The id SetupResources publishes the caustics texture under, which the scene renderer reads at t65. */
 	static constexpr std::string_view kCausticsId = "WaterEffects::Caustics";
 	std::unique_ptr<GraphResources::Texture2D> graphCaustics;
 	virtual inline std::string GetName() override { return "Water Effects"; }
@@ -34,11 +32,8 @@ public:
 
 	bool HasShaderDefine(RE::BSShader::Type shaderType) override;
 
-	/** @brief Loads the water caustics DDS texture from disk, as a published graph texture in graph modes. */
+	/** @brief Loads the water caustics DDS texture from disk, as a published graph texture. */
 	virtual void SetupResources() override;
-
-	/** @brief Binds the caustics texture SRV to the pixel shader outside graph mode. */
-	virtual void Prepass() override;
 
 	virtual bool IsCore() const override { return true; };
 };

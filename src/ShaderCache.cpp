@@ -13,7 +13,6 @@
 #include <d3dcompiler.h>
 
 #include "Deferred.h"
-#include "HiZPyramid.h"
 #include "State.h"
 #include "Utils/D3D.h"
 #include "Utils/FileRename.h"
@@ -2271,7 +2270,6 @@ namespace SIE
 		compilationSet.Clear();
 		Util::ClearShaderCompileFailures();
 		globals::deferred->ClearShaderCache();
-		globals::hiZPyramid->ClearShaderCache();
 		for (auto* feature : Feature::GetFeatureList()) {
 			if (feature->loaded) {
 				feature->ClearShaderCache();

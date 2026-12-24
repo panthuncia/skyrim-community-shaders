@@ -28,17 +28,17 @@ struct UnifiedWater : OverlayFeature
 
 	virtual inline bool HasShaderDefine(RE::BSShader::Type) override { return true; }
 
-	/** @brief The flowmap values BSWaterShader_SetupGeometry rewrites a water draw's constants from. */
+	/** @brief The flowmap values a water draw's constants are rewritten from. */
 	struct FlowRewrite
 	{
-		bool active = false;  // the hook rewrites: an exterior worldspace is active and the flowmap exists
+		bool active = false;  // the constants are rewritten: an exterior worldspace is active and the flowmap exists
 		int32_t width = 0;
 		int32_t height = 0;
 		int32_t offsetX = 0;
 		int32_t offsetY = 0;
 	};
 
-	/** @brief What the SetupGeometry hook would apply to a water draw now. DCLF's water port computes the same values from it. */
+	/** @brief The rewrite for this frame's water draws, which DCLF's water port applies. */
 	FlowRewrite GetFlowRewrite() const;
 
 	/** @brief Hook that overrides water shader material parameters during water initialization. */
@@ -94,13 +94,6 @@ struct UnifiedWater : OverlayFeature
 	struct TES_DestroySkyCell
 	{
 		static void thunk(RE::TES* tes);
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
-
-	/** @brief Hook that sets up per-geometry water shader data during rendering. */
-	struct BSWaterShader_SetupGeometry
-	{
-		static void thunk(RE::BSShader* waterShader, RE::BSRenderPass* pass, uint32_t renderFlags);
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 
@@ -171,7 +164,6 @@ private:
 	int32_t* gFlowMapSize = nullptr;
 	float4* gDisplacementCellTexCoordOffset = nullptr;
 	RE::NiPoint2* gDisplacementMeshPos = nullptr;
-	RE::NiPoint2* gDisplacementMeshFlowCellOffset = nullptr;
 
 	std::atomic_bool exteriorWorldspaceActive{ false };
 	std::atomic_bool mapMenuOpen{ false };

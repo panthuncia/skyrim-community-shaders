@@ -18,7 +18,7 @@ namespace RE
 namespace InteriorSunWindows
 {
 	/**
-	 * @brief Any thread. Whether the window shadows' hooks, passes and shader code (INTERIOR_SUN_WINDOWS) are there: with the
+	 * @brief Any thread. Whether the window shadows' passes and shader code (INTERIOR_SUN_WINDOWS) are there: with the
 	 * feature. Settings::WindowShadows turns them on and off while the game runs, and off they draw and hold nothing.
 	 */
 	bool Wanted();
@@ -36,7 +36,7 @@ namespace InteriorSunWindows
 	inline constexpr std::uint32_t kMeshClassBits = 8;
 	inline constexpr std::uint32_t kMeshClasses = 1u << kMeshClassBits;
 
-	/** @brief Any thread after DataLoaded. The rule code of a_property's material by its diffuse texture, as the D3D11 path's scan matches it. */
+	/** @brief Any thread after DataLoaded. The rule code of a_property's material by its diffuse texture. */
 	std::uint32_t RuleCode(const RE::BSShaderProperty& a_property);
 
 	/** @brief Any thread after DataLoaded. Whether a rule code's panes are transmitOnly. */

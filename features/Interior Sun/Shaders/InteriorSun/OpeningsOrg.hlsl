@@ -1,5 +1,5 @@
-// Drawcall Limit Fix's physical openings (DCLF::Integrations::InteriorSun, Openings.cpp), the native counterpart of
-// PhysicalOpenings.hlsl and OpeningShell.hlsl.
+// Drawcall Limit Fix's physical openings (DCLF::Integrations::InteriorSun, Openings.cpp): the holes in a room's
+// shell that let the sun in.
 // - OPENING_SHELL: the room's static shell along one axis, nearest depth, its vertices pulled from the geometries' buffers.
 // - OPENING_DETECT: finds the openings in that depth. Every step reads and writes one work buffer.
 // - OPENING_DRAW: the found openings into a cascade's window entry map (WindowEntriesOrg.hlsl), before its panes.

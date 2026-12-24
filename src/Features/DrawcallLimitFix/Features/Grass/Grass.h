@@ -1,11 +1,11 @@
 #pragma once
 
 // Grass draws the engine's grass in its place, from mirrored instance records, as the grass draw family.
-// GrassShared's capture (shared with Grass Optimizations) feeds the render thread's mirror. GrassTables.cpp uploads it,
+// GrassShared's capture feeds the render thread's mirror. GrassTables.cpp uploads it,
 // GrassPasses.cpp culls it on the GPU and GrassDraws.cpp draws it.
 //
-// No engine grass pass runs, and with it nothing hooked on BSGrassShader::SetupGeometry.
-// GrassShared::SetDclfOwned tells Grass Optimizations and Grass Collision to stand down, and Grass Collision's update runs from DCLF.
+// No engine grass pass runs, and with it nothing hooked on BSGrassShader::SetupGeometry. Grass Optimizations' settings and Grass
+// Collision's wind and constants come through GrassShared/GrassFrame.h.
 
 #include "SceneRenderer/Api/Feature.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"

@@ -4,8 +4,6 @@
 #include "Features/DrawcallLimitFix.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
-#include "EnginePorts/Engine.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/PrecipitationOcclusion.h"
 #include "Snapshot/Publication.h"
@@ -973,33 +971,15 @@ void WetnessEffects::Capture(Snapshot::Builder& a_builder)
 
 namespace
 {
-	/**
-	* @brief The rain occlusion map's projection. Graph mode: the capture's mask (Snapshot::PrecipitationOcclusion) from the drawn eye.
-	* D3D11: from the rain emitter, which the engine's precipitation occlusion render writes.
-	*/
+	/** @brief The rain occlusion map's projection: the capture's mask (Snapshot::PrecipitationOcclusion) from the drawn eye. */
 	bool RainOcclusionProjection(REX::W32::XMFLOAT4X4& a_out)
 	{
-		if (RenderGraph::Engine::GraphMode()) {
-			const auto* block = Snapshot::PrecipitationOcclusion::Current();
-			if (!block || !block->rainEmitter || !block->mask.valid)
-				return false;
-			const auto projection = Snapshot::PrecipitationOcclusion::DrawnProjection(*block);
-			static_assert(sizeof(a_out) == sizeof(projection));
-			std::memcpy(&a_out, projection.data(), sizeof(a_out));
-			return true;
-		}
-		const auto* sky = CS_ENGINE_READ(Sky, RecordTime, globals::game::sky);
-		const auto precip = sky ? sky->precip : nullptr;
-		if (!precip)
+		const auto* block = Snapshot::PrecipitationOcclusion::Current();
+		if (!block || !block->rainEmitter || !block->mask.valid)
 			return false;
-		auto precipObject = precip->currentPrecip;
-		if (!precipObject)
-			precipObject = precip->lastPrecip;
-		auto particleShaderProperty = precipObject ? netimmerse_cast<RE::BSParticleShaderProperty*>(precipObject->GetGeometryRuntimeData().shaderProperty.get()) : nullptr;
-		if (!particleShaderProperty || !particleShaderProperty->particleEmitter)
-			return false;
-		auto rain = (RE::BSParticleShaderRainEmitter*)(particleShaderProperty->particleEmitter);
-		a_out = rain->occlusionProjection;
+		const auto projection = Snapshot::PrecipitationOcclusion::DrawnProjection(*block);
+		static_assert(sizeof(a_out) == sizeof(projection));
+		std::memcpy(&a_out, projection.data(), sizeof(a_out));
 		return true;
 	}
 }
@@ -1056,18 +1036,6 @@ WetnessEffects::PerFrame WetnessEffects::GetCommonBufferData() const
 	data.settings.RippleLifetime = settings.RaindropInterval / settings.RippleLifetime;
 
 	return data;
-}
-
-void WetnessEffects::Prepass()
-{
-	static auto renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-	static auto& precipOcclusionTexture = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPRECIPITATION_OCCLUSION_MAP];
-
-	auto context = globals::d3d::context;
-
-	// Engine target fields can be tripwire handles: DXVK takes the wrapped object.
-	ID3D11ShaderResourceView* precipOcclusionSRV = RenderGraph::Engine::Tripwire::Unwrap(precipOcclusionTexture.depthSRV);
-	context->PSSetShaderResources(70, 1, &precipOcclusionSRV);
 }
 
 void WetnessEffects::LoadSettings(json& o_json)

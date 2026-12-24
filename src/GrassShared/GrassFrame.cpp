@@ -7,49 +7,11 @@ namespace GrassShared
 {
 	namespace
 	{
-		constexpr uint32_t kMaxStoodDownCallbacks = 4;
-
-		std::atomic<bool> dclfOwned{ false };
-
-		// Filled during PostPostLoad, then only read; the count publishes each entry.
-		std::array<void (*)(), kMaxStoodDownCallbacks> stoodDownCallbacks{};
-		std::atomic<uint32_t> stoodDownCount{ 0 };
-
 		// Written by the settings UI and the render thread, read by DCLF: each publish swaps in a whole snapshot.
 		org::async::PublishedValue<const CullSettings> settings;
 		org::async::PublishedValue<const Collision> collision;
 
 		std::atomic<WindSource> windSource{ nullptr };
-	}
-
-	bool DclfOwned()
-	{
-		return dclfOwned.load(std::memory_order_acquire);
-	}
-
-	void SetDclfOwned(bool owned)
-	{
-		dclfOwned.store(owned, std::memory_order_release);
-	}
-
-	void OnStoodDownFrame(void (*callback)())
-	{
-		if (!callback)
-			return;
-		const uint32_t n = stoodDownCount.load(std::memory_order_relaxed);
-		if (n >=kMaxStoodDownCallbacks) {
-			logger::error("[GRASS SHARED] stood-down callback rejected: all {} slots are taken", kMaxStoodDownCallbacks);
-			return;
-		}
-		stoodDownCallbacks[n] = callback;
-		stoodDownCount.store(n + 1, std::memory_order_release);
-	}
-
-	void RunStoodDownFrame()
-	{
-		const uint32_t n = stoodDownCount.load(std::memory_order_acquire);
-		for (uint32_t i = 0; i < n; ++i)
-			stoodDownCallbacks[i]();
 	}
 
 	void PublishSettings(const CullSettings& published)

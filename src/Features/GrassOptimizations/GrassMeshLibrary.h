@@ -1,19 +1,17 @@
 #pragma once
 
+#include <d3d11.h>
+
+#include <array>
 #include <functional>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
-#include "Buffer.h"
-#include "GrassShared/GrassWind.h"
 #include "RenderGraph/Async/Lanes.h"
-#include "TruePBR.h"
 
-struct GrassDrawResources;
-struct GrassMaterialKey;
-
-/** @brief Returns the vertex stride in bytes from a descriptor that stores it in four-byte units. */
-constexpr uint32_t VertexStrideFromDesc(uint64_t descVal) { return static_cast<uint32_t>((4 * descVal) & 0x3C); }
-
-/** @brief Manages grass mesh identities, draw resources, texture classification and optional LOD meshes. */
+/** @brief Manages grass mesh identities and optional LOD meshes. */
 class GrassMeshLibrary
 {
 public:
@@ -45,21 +43,13 @@ public:
 		ID3D11Buffer* indexBuffer = nullptr;
 		uint32_t indexCount = 0;
 		uint32_t vertexCount = 0;
-		float boundExtent = 0.0f;
 		float canopyHeight = 1.0f;
 		float occlusionRadius = 0.0f;
 		bool pinBase = true;
 		// The LOD .nif is authored separately, so its vertex format need not match the source mesh's.
-		uint32_t vertexStride = 0;
 		uint64_t vertexDesc = 0;
 		LoadState state = LoadState::kUnrequested;
-
-		/** @brief Returns the mesh-cost scale used by CPU and GPU culling. */
-		float GetMeshCost() const { return MeshCost(indexCount); }
 	};
-
-	/** @brief Mesh-cost scale for a mesh drawing this many indices; eight triangles cost one. */
-	static float MeshCost(uint32_t indexCount) { return std::sqrt(std::max(1.0f, (float)indexCount / 24.0f)); }
 
 	/** @brief Stable identity and render-thread LOD state for a mesh stem. */
 	struct RegisteredMesh
@@ -71,25 +61,12 @@ public:
 
 	/** @brief Returns a stable mesh registration for a model path. */
 	RegisteredMesh& RegisterMesh(const char* modelPath);
-	/** @brief Creates a bucket's mesh proxy and retains its mesh and texture users. */
-	bool CreateDrawResources(GrassDrawResources& asset, RE::BSMultiStreamInstanceTriShape* geometryTemplate);
-	/** @brief Releases a bucket's mesh and texture users. */
-	void ReleaseDrawResources(const GrassDrawResources& asset);
-	/** @brief Captures the material inputs shared by an optimized draw. */
-	static GrassMaterialKey CaptureMaterial(RE::BSShaderMaterial* material, bool pbr);
 	/** @brief True when vertices near the ground have alpha, so wind would slide the base unless sway is capped by height. */
 	static bool NeedsBasePin(RE::BSTriShape* shape);
-	/** @brief Returns cached texture classification, or nullptr while it is unavailable. */
-	ID3D11ShaderResourceView* GetTextureClassification(RE::NiSourceTexture* texture, ID3D11DeviceContext* context);
-	/** @brief Releases the classification shader and allows a failed compile to retry. */
-	void ClearShaderCache();
-
 	/** @brief Queues missing LODs without blocking instance preparation or allocation. */
 	void EnsureLODMeshes(RegisteredMesh& mesh);
 	/** @brief Publishes completed model loads on the render thread. */
 	void CommitLoadedLODMeshes();
-	/** @brief Advances whenever committed loads change which LOD meshes are available. */
-	uint32_t GetLODGeneration() const { return lodGeneration; }
 	/** @brief Returns a ready tier, with the middle mesh serving an unavailable far tier. */
 	static const LODMesh* GetLODMesh(const RegisteredMesh& mesh, LODTier tier);
 	/** @brief Evicts ready LODs after the last bucket releases the mesh, retaining failed-load results. */
@@ -101,8 +78,6 @@ private:
 
 	/** @brief Loads one tier's .nif into an entry. Runs on the loader lane. */
 	static void LoadLODMesh(LODMesh& entry, const std::string& stem, LODTier tier);
-
-	ID3D11ComputeShader* GetDetectCS();
 
 	struct LODLoadResult
 	{
@@ -118,128 +93,4 @@ private:
 	// The .nif loads, one at a time in request order, on the blocking lane (they read files). Made at the first request and
 	// never destroyed: the library lives as long as the process.
 	RenderGraph::Frame::JobLane<std::function<void()>>* loader = nullptr;
-
-	// Buckets own texture references, so cache entries remain valid until their last bucket is removed.
-	struct TextureClassification
-	{
-		uint32_t activeUsers = 0;
-		ID3D11ShaderResourceView* resourceView = nullptr;
-		std::unique_ptr<Buffer> normalLength;
-	};
-	std::unordered_map<RE::NiSourceTexture*, TextureClassification> complexCache;
-
-	winrt::com_ptr<ID3D11ComputeShader> detectCS;
-	bool detectCSFailed = false;  // A failed compile is retried after the shader cache is cleared.
-	uint32_t lodGeneration = 0;
-};
-
-/** @brief Property and geometry inputs shared by every instance in an optimized draw. */
-struct GrassDrawParams
-{
-	float wavePeriod = 1.0f;
-	GrassWindClass windClass = GrassWindClass::kNormal;
-	// Cap sway by height above the ground, for meshes with vertex alpha at their base.
-	bool pinBase = true;
-	std::array<float, 2> windDirection{};
-	bool uniformScale = false;
-	bool pbrMaterial = false;
-	bool sphereNormal = false;
-	std::array<float, 3> boundCenter{};
-	float modelRadius = 0.0f;
-	bool operator==(const GrassDrawParams&) const = default;
-};
-
-/** @brief Captures the material values consumed by grass drawing. */
-struct GrassMaterialKey
-{
-	std::array<RE::NiSourceTexture*, 7> textures{};
-	uint32_t clampMode = 0;
-	TruePBR::GrassPBRConstants constants{};
-	bool operator==(const GrassMaterialKey&) const = default;
-};
-
-/** @brief Identifies a fully registered mesh variant and its immutable draw state. */
-struct GrassBucketKey
-{
-	GrassMeshLibrary::RegisteredMesh* mesh = nullptr;
-	uint32_t triCount = 0;
-	uint64_t vertexDesc = 0;
-	GrassMaterialKey material;
-	GrassDrawParams draw;
-	bool operator==(const GrassBucketKey&) const = default;
-};
-
-struct GrassBucketKeyHash
-{
-	size_t operator()(const GrassBucketKey& k) const
-	{
-		size_t hash = 0;
-		const auto combine = [&hash](auto value) { hash = hash * 31 ^ std::hash<decltype(value)>{}(value); };
-
-		combine(k.mesh);
-		combine(k.triCount);
-		combine(k.vertexDesc);
-
-		const auto& m = k.material;
-		for (auto value : m.textures)
-			combine(value);
-
-		combine(m.clampMode);
-		combine(m.constants.flags);
-
-		for (float value : m.constants.params1)
-			combine(value);
-		for (float value : m.constants.params2)
-			combine(value);
-		for (float value : m.constants.params3)
-			combine(value);
-		for (float value : m.constants.params4)
-			combine(value);
-		for (float value : m.constants.params5)
-			combine(value);
-
-		combine(k.draw.wavePeriod);
-		combine(static_cast<uint32_t>(k.draw.windClass));
-		combine(k.draw.pinBase);
-
-		for (float value : k.draw.windDirection)
-			combine(value);
-
-		combine(k.draw.uniformScale);
-		combine(k.draw.pbrMaterial);
-		combine(k.draw.sphereNormal);
-
-		for (float value : k.draw.boundCenter)
-			combine(value);
-
-		combine(k.draw.modelRadius);
-
-		return hash;
-	}
-};
-
-/** @brief Releases through the engine's material database, so the last release also removes the material's entry. */
-template <class T>
-struct ShaderMaterialDBRefCount
-{
-	static void Acquire(T* a_ptr) { a_ptr->IncRef(); }
-
-	static void Release(T* a_ptr)
-	{
-		using func_t = void (*)(void*, RE::BSShaderMaterial*);
-		static REL::Relocation<func_t> release{ RELOCATION_ID(100935, 107720) };
-		static REL::Relocation<void**> database{ RELOCATION_ID(517047, 403555) };
-		release(*database, a_ptr);
-	}
-};
-
-/** @brief Retains a bucket's mesh proxy and material independently of native shape lifetimes. */
-struct GrassDrawResources
-{
-	GrassBucketKey key;
-	winrt::com_ptr<ID3D11Buffer> vertexBuffer;
-	winrt::com_ptr<ID3D11Buffer> indexBuffer;
-	RE::BSTSmartPointer<RE::BSShaderMaterial, ShaderMaterialDBRefCount> material;
-	RE::NiPointer<RE::NiSourceTexture> diffuseTexture;
-	RE::NiPointer<RE::BSMultiStreamInstanceTriShape> proxy;
 };

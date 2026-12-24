@@ -46,7 +46,6 @@
 #include "Features/ViewAtmosphere.h"
 #include "Features/VolumetricShadows.h"
 #include "GpuEventTimers.h"
-#include "HiZPyramid.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
 #include "Menu/ImGuiRenderer.h"
@@ -232,17 +231,6 @@ void State::Draw(bool a_isCompute)
 	auto context = globals::d3d::context;
 
 	if (shaderCache->IsEnabled()) {
-		if (globals::features::realRain.loaded && !RenderGraph::Engine::GraphMode()) {
-			ZoneScopedN("RealRain::ParticleShaderHacks");
-			globals::features::realRain.ParticleShaderHacks();
-		}
-
-		// Dispatches keep the last graphics shader in currentShader, and their compute shaders read no wind
-		if (globals::features::treeWind.loaded && !a_isCompute) {
-			ZoneScopedN("TreeWind::SetShaderResources");
-			globals::features::treeWind.SetShaderResources(context);
-		}
-
 		if (permutationData != permutationDataPrevious) {
 			permutationCB->Update(permutationData);
 			permutationDataPrevious = permutationData;
@@ -445,7 +433,6 @@ void State::Setup()
 		globals::features::truePBR.SetupResources();
 	}
 	SetupResources();
-	globals::hiZPyramid->SetupResources();
 
 	// Probe typed UAV load support before features set up their resources, so any
 	// gating logic that wants to read the log can run during feature SetupResources.

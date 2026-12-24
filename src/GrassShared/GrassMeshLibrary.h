@@ -4,10 +4,9 @@
 #include "GrassShared/GrassWind.h"
 
 /**
- * The grass mesh library both consumers share: Grass Optimizations' GrassMeshLibrary (mesh records by source .nif stem, their
- * LOD meshes loaded off-thread), one instance, and each grass shape's mesh record as LoadGrassType named it. The library's LOD
- * state is the render thread's: either consumer ensures, commits and reads LODs there, and holds a record's activeBuckets
- * while it draws from its LODs (GrassMeshLibrary::ReleaseMesh evicts them at zero).
+ * The one grass mesh library (mesh records by source .nif stem, their LOD meshes loaded off-thread), and each grass shape's mesh
+ * record as LoadGrassType named it. The library's LOD state is the render thread's: DCLF ensures, commits and reads LODs there, and
+ * holds a record's activeBuckets while it draws from its LODs (GrassMeshLibrary::ReleaseMesh evicts them at zero).
  */
 namespace GrassShared
 {

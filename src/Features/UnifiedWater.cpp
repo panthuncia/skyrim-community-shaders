@@ -1,6 +1,5 @@
 #include "UnifiedWater.h"
 #include "Features/DrawcallLimitFix.h"
-#include "EnginePorts/Engine.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "Snapshot/EngineReads.h"
@@ -10,10 +9,8 @@
 #include "I18n/I18n.h"
 #include "Menu.h"
 #include "Menu/ThemeManager.h"
-#include "State.h"
 #include "UnifiedWater/LoadWatchdog.h"
 #include "Util.h"
-#include "Utils/NativeHooks.h"
 #include "Utils/VersionedRelocation.h"
 
 #define I18N_KEY_PREFIX "feature.unified_water."
@@ -341,7 +338,7 @@ void UnifiedWater::DataLoaded()
 		logger::info("[Unified Water] Load order or plugin version changed, regenerating flowmap and caches");
 	const bool flowmapLoaded = loadOrderChanged ? loadedFlowmap->RegenerateAndLoadFlowmap() : loadedFlowmap->LoadOrGenerateFlowmap();
 	if (!flowmapLoaded || !loadedFlowmap->IsValid() || !gFlowMapSourceTex || !gFlowMapSize ||
-		!gDisplacementMeshFlowCellOffset || !gDisplacementCellTexCoordOffset || !gDisplacementMeshPos) {
+		!gDisplacementCellTexCoordOffset || !gDisplacementMeshPos) {
 		fail("Flowmap initialization failed");
 		return;
 	}
@@ -590,10 +587,7 @@ void UnifiedWater::PostPostLoad()
 
 	stl::detour_thunk<TESWaterSystem_UpdateDisplacementMeshPosition>(REL::RelocationID(31384, 32175));
 
-	stl::write_vfunc<0x6, BSWaterShader_SetupGeometry>(RE::VTABLE_BSWaterShader[0]);
-	NativeHooks::ReplacedBy<BSWaterShader_SetupGeometry>("the water draws (Features/Water)");
-
-	// The frame's exterior state (FrameExteriorActive): the engine's SetupGeometry hook above and the render side read it.
+	// The frame's exterior state (FrameExteriorActive), which the render side reads.
 	Snapshot::RegisterCapture(&UnifiedWater::Capture);
 
 	gWaterLOD = reinterpret_cast<RE::NiNode**>(REL::RelocationID(516171, 402322).address());
@@ -601,7 +595,6 @@ void UnifiedWater::PostPostLoad()
 	gFlowMapSourceTex = reinterpret_cast<RE::NiPointer<RE::NiSourceTexture>*>(REL::RelocationID(527694, 414616).address());
 	gDisplacementCellTexCoordOffset = reinterpret_cast<float4*>(REL::RelocationID(528184, 415129).address());
 	gDisplacementMeshPos = reinterpret_cast<RE::NiPoint2*>(REL::RelocationID(516235, 402400).address());
-	gDisplacementMeshFlowCellOffset = reinterpret_cast<RE::NiPoint2*>(REL::RelocationID(528164, 415109).address());
 
 	logger::info("[Unified Water] Installed hooks");
 }
@@ -654,9 +647,8 @@ bool UnifiedWater::IsWaterDataReady() const
 
 UnifiedWater::FlowRewrite UnifiedWater::GetFlowRewrite() const
 {
-	// The same test as BSWaterShader_SetupGeometry's. Water data is ready only once DataLoaded loaded the flowmap and caches. Native's
-	// render side takes the test from the adopted snapshot.
-	if (!IsWaterDataReady() || !(RenderGraph::Engine::DrivesFrame() ? FrameExteriorActive() : IsExteriorWorldspaceActive()))
+	// Water data is ready only once DataLoaded loaded the flowmap and caches.
+	if (!IsWaterDataReady() || !FrameExteriorActive())
 		return {};
 	return { true, flowmap->GetWidth(), flowmap->GetHeight(), flowmap->GetOffsetX(), flowmap->GetOffsetY() };
 }
@@ -967,47 +959,6 @@ void UnifiedWater::BGSTerrainChunk_Detach::thunk(RE::BGSTerrainChunk* block)
 		block->waterAttached = false;
 		globals::features::unifiedWater.UpdateWaterLODCull();
 	}
-}
-
-void UnifiedWater::BSWaterShader_SetupGeometry::thunk(RE::BSShader* waterShader, RE::BSRenderPass* pass, uint32_t renderFlags)
-{
-	auto& singleton = globals::features::unifiedWater;
-
-	// Both water stages read WaterFlowmapAtlas to choose atlas or vanilla UVs and fog. Only draws whose ObjectUV and
-	// CellTexCoordOffset are rewritten below set it, so interior water keeps vanilla UVs while the atlas is loaded.
-	auto* state = globals::state;
-	constexpr auto atlas = static_cast<uint32_t>(State::ExtraShaderDescriptors::WaterFlowmapAtlas);
-	auto& descriptor = state->permutationData.ExtraShaderDescriptor;
-	descriptor &= ~atlas;
-	auto* permutationBuffer = state->permutationCB->CB();
-	globals::d3d::context->VSSetConstantBuffers(4, 1, &permutationBuffer);
-
-	// Native never draws through the engine's water shader: DCLF's water port computes these values from GetFlowRewrite, and the
-	// game side's capture reads the globals this writes. Native leaves them alone.
-	if (!RenderGraph::Engine::DrivesFrame() && singleton.IsWaterDataReady() && FrameExteriorActive() && pass && pass->geometry) {
-		descriptor |= atlas;
-
-		// ObjectUV.xyz below, xy contains width and height, z contains mesh scale
-		// Previously flowmap size was in x, yz contained flowmap offset for water displacement mesh
-		*singleton.gFlowMapSize = singleton.flowmap->GetWidth();                                            // ObjectUV.x
-		singleton.gDisplacementMeshFlowCellOffset->x = static_cast<float>(singleton.flowmap->GetHeight());  // ObjectUV.y
-		singleton.gDisplacementMeshFlowCellOffset->y = 1.0f - pass->geometry->local.scale;                  // ObjectUV.z (counters 1 - x in SetupGeometry)
-
-		if (const auto waterShaderProp = GetWaterShaderProperty(pass->geometry)) {
-			int32_t x, y;
-			Util::WorldToCell(pass->geometry->world.translate, x, y);
-			// CellTexCoordOffset.xyzw below - applies to non-displacement water only
-			// xy is world cell flowmap based (0,0 is corner of flow map), zw is world cell
-			// Funky maths here to counter what's being done in SetupGeometry
-			// Previously these values were relative to the 5x5 flow grid centered on the player
-			waterShaderProp->flowX = x + singleton.flowmap->GetOffsetX();                                                                   // CellTexCoordOffset.x
-			waterShaderProp->flowY = y + singleton.flowmap->GetOffsetY() + singleton.flowmap->GetWidth() - singleton.flowmap->GetHeight();  // CellTexCoordOffset.y
-			waterShaderProp->cellX = x;                                                                                                     // CellTexCoordOffset.z
-			waterShaderProp->cellY = y;                                                                                                     // CellTexCoordOffset.w
-		}
-	}
-
-	func(waterShader, pass, renderFlags);
 }
 
 void UnifiedWater::TESWaterSystem_UpdateDisplacementMeshPosition::thunk(RE::TESWaterSystem* waterSystem)

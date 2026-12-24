@@ -47,7 +47,7 @@ struct ExtendedHorizon : Feature
 	void LoadSettings(json& o_json) override;
 	void RestoreDefaultSettings() override;
 
-	/** @brief Binds the water vertex shader settings and the skirt-only depth state. */
+	/** @brief Registers the capture. */
 	void PostPostLoad() override;
 	/** @brief Listens for map menu changes even while the world is paused. */
 	void DataLoaded() override;
