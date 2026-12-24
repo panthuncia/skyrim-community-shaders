@@ -107,12 +107,12 @@ namespace SceneRenderer::LoadHold
 			const void* claims = nullptr;
 			std::uint32_t claimsFrame = 0;
 			bool heldThisFrame = false, lagThisFrame = false;
-			// Frames each condition was unmet, and the most objects that waited by reason.
+			// Frames each condition was unmet, and by reason the most objects that waited and the frames any did.
 			std::uint32_t waitedPublication = 0, waitedObjects = 0, waitedClaims = 0, waitedFamilies = 0, waitedLags = 0, waitedViews = 0, waitedMissing = 0, waitedPrecompile = 0, waitedWindowCasters = 0;
 			// The geometries in the world that the adopted scene does not hold (SceneCoverage): the most, and the last comparison.
 			std::uint32_t peakMissing = 0;
 			SceneCoverage::Result coverage;
-			std::array<std::uint32_t, kSetWaitReasons> peakWaiting{};
+			std::array<std::uint32_t, kSetWaitReasons> peakWaiting{}, waitedReasons{};
 			std::uint64_t builds = 0;  // any finished build counts as progress
 			std::uint32_t startupKeys = 0;  // so does a listed key the startup step finished
 			std::uint64_t baseWindows = 0;  // so does any finished base window
@@ -257,7 +257,7 @@ namespace SceneRenderer::LoadHold
 			std::string peaks;
 			for (std::size_t why = 0; why < kSetWaitReasons; ++why)
 				if (hold.peakWaiting[why])
-					peaks += fmt::format("{}{} {}", peaks.empty() ? "" : ", ", kSetWaitReasonNames[why], hold.peakWaiting[why]);
+					peaks += fmt::format("{}{} {} in {} frames", peaks.empty() ? "" : ", ", kSetWaitReasonNames[why], hold.peakWaiting[why], hold.waitedReasons[why]);
 			return fmt::format(
 				"the load's publication {} frames, waiting objects {} frames (at most: {}), claims changing {} frames, draw families {} frames, a "
 				"family's programs or textures {} frames, a view not covered {} frames, geometries not in the scene yet {} frames (at most {}), the startup pipeline step {} frames, window-clip casters {} frames",
@@ -385,8 +385,10 @@ namespace SceneRenderer::LoadHold
 			hold.peakMissing = (std::max)(hold.peakMissing, missing);
 			if (fresh)
 				for (std::size_t why = 0; why < kSetWaitReasons; ++why)
-					if ((kSetTransientWaits >> why) & 1u)
+					if ((kSetTransientWaits >> why) & 1u) {
 						hold.peakWaiting[why] = (std::max)(hold.peakWaiting[why], publication->waiting[why]);
+						hold.waitedReasons[why] += publication->waiting[why] ? 1u : 0u;
+					}
 			// The load's objects are not in the tables yet, so nothing counts as progress or stall.
 			if (!fresh)
 				a_waits = ~0u;
