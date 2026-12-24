@@ -12,14 +12,16 @@
 /**
 * @brief Light Limit Fix's local shadow cache at EarlyPrepass, on the render graph.
 *
-* Right after the shadow maps are drawn, a compute pass copies the fresh slices into the cache and a copy moves the slot data into
-* its buffer. The slices are the ones its shadow epoch drew for the local lights' views, and Light Limit Fix
+* Right after the shadow maps are drawn, one pass copies the fresh slices into the cache and another moves the slot data into its
+* buffer. A cache with the engine map's resolution takes whole slices through the hardware's copy, where the device can copy depth
+* into a colour texture. Otherwise a compute shader copies, taking the minimum of the texels under each of a smaller cache's. The slices are the ones its shadow epoch drew for the local lights' views, and Light Limit Fix
 * names them (LightLimitFix::FollowDCLFShadowViews). Both are Persistent, published for DCLF (t102 and t103) and the fog.
-* Per-frame values go through the latch and each possible copy is gated, so the recordings stay the same.
+* The shader's per-frame values go through the latch and each possible copy is gated, so its recordings stay the same. The whole
+* copies are recorded at execution.
 *
 * The cache follows the frame revisions. It is declared once at setup on EnableLocalShadows,
 * LocalShadowResolution, LocalShadowSlots and the engine's shadow map (EngineShadowMap): a new resolution is a new version, adopted
-* with its revision, and it is one texel per slot while the cache is off. A new slot count is a new slice count, a version too (ORG
+* with its revision (and with a new registration when the kind of copy changes), and it is one texel per slot while the cache is off. A new slot count is a new slice count, a version too (ORG
 * array-size versions): its revision waits for graphs built for the new count, then switches them in with it, so it takes a few
 * frames longer. The data buffer holds every slot the setting allows, so it never changes.
 * Render thread only. Free of ORG/Vulkan includes.
