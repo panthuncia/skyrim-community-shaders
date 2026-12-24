@@ -180,7 +180,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				D3DX9MathUpgrade::Sweep("data loaded");
 				globals::OnDataLoaded();
 				State::RegisterSceneTransitions();
-				UnifiedPresetCatalog::GetSingleton().ShowBaselineConflicts();
+				UnifiedPresetCatalog::GetSingleton().ShowStartupConflicts();
 				EngineFix::InstallOnDataLoadedFixes();
 				FrameAnnotations::OnDataLoaded();
 
