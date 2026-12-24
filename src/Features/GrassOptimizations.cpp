@@ -493,10 +493,10 @@ void GrassOptimizations::Hooks::BSGrassShader_RestoreTechnique::thunk(RE::BSShad
 	func(This, technique);
 }
 
-void GrassOptimizations::OnModel(RE::BSMultiStreamInstanceTriShape* shape, const char* modelPath)
+void GrassOptimizations::OnModel(RE::BSMultiStreamInstanceTriShape* shape, const char* modelPath, GrassWindClass windClass)
 {
 	if (auto& self = globals::features::grassOptimizations; self.OwnsGrass() && shape && modelPath)
-		self.bucketStore.RegisterModel(shape, modelPath);
+		self.bucketStore.RegisterModel(shape, modelPath, windClass);
 }
 
 void GrassOptimizations::OnGroup(RE::BSMultiStreamInstanceTriShape* shape, uint32_t group)

@@ -34,7 +34,7 @@ GrassBucketStore::~GrassBucketStore()
 	activeShapes.clear();
 }
 
-void GrassBucketStore::RegisterModel(RE::BSMultiStreamInstanceTriShape* shape, const char* modelPath)
+void GrassBucketStore::RegisterModel(RE::BSMultiStreamInstanceTriShape* shape, const char* modelPath, GrassWindClass windClass)
 {
 	if (!shape || !modelPath || !*modelPath)
 		return;
@@ -46,6 +46,8 @@ void GrassBucketStore::RegisterModel(RE::BSMultiStreamInstanceTriShape* shape, c
 	auto registration = std::make_shared<GrassShapeRegistration>();
 	registration->native = shape;
 	registration->mesh = &mesh;
+	registration->windClass = windClass;
+	registration->pinBase = GrassMeshLibrary::NeedsBasePin(shape);
 	registration->geometry.reset(static_cast<RE::BSMultiStreamInstanceTriShape*>(shape->Clone()));
 
 	if (!registration->geometry)
@@ -135,6 +137,8 @@ void GrassBucketStore::CaptureEngineGroup(const std::shared_ptr<GrassShapeRegist
 	if (!capture)
 		return;
 
+	capture->drawResources.key.draw.windClass = registration->windClass;
+	capture->drawResources.key.draw.pinBase = registration->pinBase;
 	capture->shape = registration;
 	capture->slice.owner = registration.get();
 	capture->slice.engineGroup = engineGroup;

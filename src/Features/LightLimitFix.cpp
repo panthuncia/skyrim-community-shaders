@@ -27,6 +27,7 @@
 #include "Menu/ThemeManager.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Shadercache.h"
+#include "Simulation/Step.h"
 #include "State.h"
 #include "Utils/DebugSection.h"
 #include "Utils/Logging.h"
@@ -37,7 +38,6 @@
 #include <numbers>
 
 #include "DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
-#include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Publication.h"
@@ -774,6 +774,8 @@ void LightLimitFix::ReadLights(RE::ShadowSceneNode* a_node, std::vector<Captured
 	a_out.clear();
 	if (!a_node)
 		return;
+	const auto& shadows = globals::features::screenSpaceShadows;
+	const bool contactShadows = shadows.loaded && shadows.localContact.LocalContactEnable;
 	// A held torch's light hangs under the player's third- or first-person 3D. Only the local contact shadows ask.
 	const RE::NiAVObject* playerRoots[2]{};
 	if (auto* player = CS_ENGINE_READ(Player, RecordTime, RE::PlayerCharacter::GetSingleton())) {
@@ -821,10 +823,16 @@ void LightLimitFix::ReadLights(RE::ShadowSceneNode* a_node, std::vector<Captured
 				}
 		light.lodFade = bsLight->lodFade;
 		light.affectWater = bsLight->affectWater;
-		// The player's lights are the main thread's, never the simulation step's.
-		if (!published)
-			for (const RE::NiAVObject* parent = niLight->parent; parent && !light.playerAttached; parent = parent->parent)
-				light.playerAttached = parent == playerRoots[0] || parent == playerRoots[1];
+		if (contactShadows) {
+			// A light the player carries would shadow everything it lights with the player's body. The player's lights are the main
+			// thread's, never the simulation step's.
+			bool playerAttached = false;
+			if (!published)
+				for (const RE::NiAVObject* parent = niLight->parent; parent && !playerAttached; parent = parent->parent)
+					playerAttached = parent == playerRoots[0] || parent == playerRoots[1];
+			if (!playerAttached)
+				ReadContactLight(light, *bsLight, *niLight, published ? record.fade : LLFCommon::RuntimeLightDataExt::Get(niLight)->fade);
+		}
 		light.global = IsGlobalLight(bsLight);
 		if (!light.global) {
 			for (const auto& roomPtr : bsLight->rooms)
@@ -846,69 +854,40 @@ void LightLimitFix::ReadLights(RE::ShadowSceneNode* a_node, std::vector<Captured
 		add(e);
 	for (auto& e : a_node->GetRuntimeData().activeShadowLights)
 		add(e);
+	eastl::erase_if(contactLightFades, [](auto& entry) { return !std::exchange(entry.second.seen, false); });
 }
 
-namespace
+void LightLimitFix::ReadContactLight(CapturedLight& a_out, RE::BSLight& a_light, RE::NiLight& a_niLight, float a_fade)
 {
-	// Moves when a reference's 3D joins a parent: a light without a fixture may have one now. Any thread attaches.
-	std::atomic<std::uint32_t> s_attachGeneration{ 1 };
-
-	void OnChildAttached(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
-	{
-		const auto* child = static_cast<const RE::NiAVObject*>(reinterpret_cast<const SWF_ChildEvent*>(a_event)->child);
-		if (child && child->GetUserData())
-			s_attachGeneration.fetch_add(1, std::memory_order_relaxed);
-	}
-}
-
-void LightLimitFix::FollowAttachedFixtures()
-{
-	SceneRenderer::SceneWriter::Follow(SWF_EVENT_CHILD_ATTACHED, &OnChildAttached);
-}
-
-void LightLimitFix::CaptureFixtures(std::vector<CapturedLight>& a_lights)
-{
-	const auto& shadows = globals::features::screenSpaceShadows;
-	if (!shadows.loaded || !shadows.localContact.LocalContactEnable) {
-		capturedFixtures.clear();
+	if (a_out.data.lightFlags.any(LightFlags::Disabled))
 		return;
+	// Intensity and radius decide which light a ray is traced to, so their flicker would shuffle the rays.
+	const float restScale = GetFlickerRestScale(&a_niLight, a_fade);
+	float radius = a_out.data.radius;
+	if (a_light.pointLight && a_out.data.lightFlags.any(LightFlags::InverseSquare)) {
+		const auto* runtimeData = LLFCommon::RuntimeLightDataExt::Get(&a_niLight);
+		radius = CalculateRadius(4.0f * a_fade * restScale, a_light.IsShadowLight(), runtimeData->cutoffOverride, runtimeData->size);
 	}
-	const std::uint32_t attached = s_attachGeneration.load(std::memory_order_relaxed);
-	++fixtureCapture;
-	const auto take = [](CapturedLight& a_light, const CapturedFixture& a_entry) {
-		const auto reference = a_entry.ref.get();
-		const auto* bound = ScreenSpaceShadows::GetFixtureBound(reference.get(), a_light.lightRadius);
-		if (!bound || a_light.position.GetDistance(bound->center) > bound->radius)
-			return false;
-		a_light.fixtureOffset = bound->center - a_light.position;
-		a_light.fixtureRadius = bound->radius;
-		return true;
-	};
-	const auto search = [&](CapturedLight& a_light, CapturedFixture& a_entry) {
-		a_entry.ref = ScreenSpaceShadows::FindLightFixture(a_light.position, a_light.lightRadius);
-		a_entry.searched = attached;
-		take(a_light, a_entry);
-	};
-	for (auto& light : a_lights) {
-		auto& entry = capturedFixtures[light.light->light.get()];
-		entry.seen = fixtureCapture;
-		// A known fixture stays while the light is within its sphere, so flicker cannot switch it.
-		if (entry.searched == 0 || (entry.ref && !take(light, entry)))
-			search(light, entry);
-	}
-	// A search walks every reference of the light's cell, and a cell that loads attaches in every frame. The start moves on, so every
-	// light gets its turn.
-	std::uint32_t searchesLeft = 4;
-	for (std::size_t i = 0; i < a_lights.size() && searchesLeft; ++i) {
-		const std::size_t at = (fixtureCursor + i) % a_lights.size();
-		auto& entry = capturedFixtures[a_lights[at].light->light.get()];
-		if (a_lights[at].fixtureRadius > 0.0f || entry.searched == attached)
-			continue;
-		search(a_lights[at], entry);
-		if (--searchesLeft == 0)
-			fixtureCursor = at + 1;
-	}
-	std::erase_if(capturedFixtures, [&](const auto& a_item) { return a_item.second.seen != fixtureCapture; });
+	if (!(radius < CONTACT_MAX_LIGHT_RADIUS))
+		return;
+	a_out.contactRadius = radius;
+	a_out.contactRestScale = restScale;
+	// At a shallow angle the jitter of a flickering light would sweep its shadows across the surface.
+	a_out.contactPinned = GetShadowRestPosition(a_niLight, a_out.contactRest);
+}
+
+float LightLimitFix::GetFlickerRestScale(const RE::NiLight* a_niLight, float a_fade)
+{
+	static constexpr float kSeconds = 2.0f;  // Well above the period of a candle's flicker
+	auto [it, isNew] = contactLightFades.try_emplace(a_niLight, AverageFade{ a_fade, true });
+	auto& average = it->second;
+	average.seen = true;
+	// Far from the average the light was switched or replaced, not flickering.
+	if (isNew || !(a_fade > 0.5f * average.fade && a_fade < 2.0f * average.fade))
+		average.fade = a_fade;
+	else
+		average.fade += (a_fade - average.fade) * std::clamp(CS_ENGINE_READ(Timer, RecordTime, Simulation::FrameSeconds()) / kSeconds, 0.0f, 1.0f);
+	return a_fade > 0.0f ? average.fade / a_fade : 1.0f;
 }
 
 std::shared_ptr<const LightLimitFixLights> LightLimitFix::CaptureLights(const Snapshot::FrameSnapshot& a_snapshot)
@@ -922,7 +901,6 @@ std::shared_ptr<const LightLimitFixLights> LightLimitFix::CaptureLights(const Sn
 		captured->times[static_cast<std::size_t>(Simulation::Publication::Clock::Lane)] = Snapshot::PresentationClock::LaneTime(*a_snapshot.sim);
 	if (auto* smState = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState)) {
 		ReadLights(smState->shadowSceneNode[0], captured->lights, true);
-		CaptureFixtures(captured->lights);
 		if (localShadowHooksInstalled) {
 			captured->casterInputs = true;
 			ReadCasterInputs(smState->shadowSceneNode[0], captured->actors, captured->shadowLights);
@@ -1049,8 +1027,7 @@ void LightLimitFix::UpdateLights()
 	static eastl::vector<LightData> lightsData;
 	lightsData.clear();
 	lightsData.reserve(MAX_LIGHTS);
-	this->sceneLights.clear();
-	lightFixtures.clear();
+	contactLights.clear();
 
 	// Process point lights
 
@@ -1079,11 +1056,9 @@ void LightLimitFix::UpdateLights()
 			StallProbe::OnDrawnPoint(player ? StallProbe::WatchedPoint::PlayerLightNewest : StallProbe::WatchedPoint::NpcLightNewest, a_captured.position);
 		}
 
-		light.lightFlags.reset(LightFlags::Shadow, LightFlags::ShadowCaster, LightFlags::LocalShadow, LightFlags::NoWater, LightFlags::PlayerAttached);
+		light.lightFlags.reset(LightFlags::Shadow, LightFlags::ShadowCaster, LightFlags::LocalShadow, LightFlags::NoWater, LightFlags::ContactShadow);
 		if (!a_captured.affectWater)
 			light.lightFlags.set(LightFlags::NoWater);
-		if (a_captured.playerAttached)
-			light.lightFlags.set(LightFlags::PlayerAttached);
 		// A shadow light's lodDimmer is zeroed past the shadow distance, which would drop demoted lights; use the light LOD fade instead.
 		if (a_captured.shadowLight && IsLocalShadowCacheActive()) {
 			const float radius = a_captured.lightRadius;
@@ -1144,11 +1119,13 @@ void LightLimitFix::UpdateLights()
 		if ((light.color.x + light.color.y + light.color.z) * light.fade > 1e-4 && light.radius > 1e-4) {
 			for (auto* room : currentLightRooms)
 				lightRooms.push_back({ static_cast<uint32_t>(lightsData.size()), room });
+			if (a_captured.contactRadius > 0.0f && lightsData.size() < MAX_LIGHTS) {
+				light.lightFlags.set(LightFlags::ContactShadow);
+				const RE::NiPoint3 contact = (a_captured.contactPinned ? a_captured.contactRest : position) - eyePositionCached;
+				contactLights.push_back({ { contact.x, contact.y, contact.z }, a_captured.contactRadius,
+					light.color.Dot({ 0.2126f, 0.7152f, 0.0722f }) * light.fade * a_captured.contactRestScale });
+			}
 			lightsData.push_back(light);
-			if (!captured)
-				this->sceneLights.push_back(a_captured.light->light.get());
-			const auto fixture = position + a_captured.fixtureOffset - eyePositionCached;
-			lightFixtures.push_back({ fixture.x, fixture.y, fixture.z, a_captured.fixtureRadius });
 		}
 	};
 
@@ -1234,7 +1211,6 @@ void LightLimitFix::UpdateLights()
 	}
 
 	lightCount = std::min((uint)lightsData.size(), MAX_LIGHTS);
-	lightFixtures.resize(lightCount);
 
 	UpdateClusterParameters();
 	// On the graph, the Prepass anchor's culling also moves the lights into the buffer pixel shaders read (t35).

@@ -3,16 +3,16 @@ namespace ScreenSpaceShadows
 {
 	Texture2D<unorm float2> ScreenSpaceShadowsTexture : register(t45);
 
-	/** @brief Weight of a local-contact texel at view depth sampleZ for a receiver at centerZ: 1 at equal depth, 0 past about 5%. Shared by the blur and the upsample. */
+	/** @brief Weight of a local-contact texel at view depth sampleZ for a receiver at centerZ: 1 at equal depth, 0 past about 5%. */
 	float LocalContactDepthWeight(float sampleZ, float centerZ)
 	{
 		return saturate(1.0 - abs(sampleZ - centerZ) / (0.05 * centerZ + 1.0));
 	}
 
 #if !defined(ORG_HEADER_RESOURCES)
-	// Half-resolution local-light contact shadows (LocalContactCS.hlsl): r = contribution-weighted mean occlusion
-	// of the clustered lights not in LightFlags::ContactShadowExcluded, g = linear view depth; r is -1 where no light
-	// reaches the surface. Apply it to those lights only.
+	// Half-resolution local-light contact shadows (LocalContactCS.hlsl): r = occlusion of the clustered lights
+	// flagged LightFlags::ContactShadow, g = linear view depth; r is -1 where none reaches the surface. Apply it to
+	// those lights only.
 	// While the pass is off GetDimensions reports 0 (nothing bound) or, in the graph modes, one texel.
 	// DCLF_ORG: every scene draw of Drawcall Limit Fix. Its grass undefines DCLF_BINDLESS.
 #	if defined(CS_ORG_BINDLESS) || defined(DCLF_ORG)
@@ -21,7 +21,7 @@ namespace ScreenSpaceShadows
 	Texture2D<float2> LocalContactShadowTexture : register(t46);
 #	endif
 
-	/** @brief Visibility for clustered local lights not excluded from contact shadows; 1 while the pass is off. Depth-aware bilinear upsample. */
+	/** @brief Visibility for clustered local lights flagged ContactShadow; 1 while the pass is off. Depth-aware bilinear upsample. */
 	float GetLocalContactShadow(float2 screenPosition, float viewZ)
 	{
 		uint width, height;

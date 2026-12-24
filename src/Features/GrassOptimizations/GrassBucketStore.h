@@ -78,7 +78,7 @@ public:
 	void EndFrame();
 
 	/** @brief Registers a model and queues captures of its existing instance groups. */
-	void RegisterModel(RE::BSMultiStreamInstanceTriShape* shape, const char* modelPath);
+	void RegisterModel(RE::BSMultiStreamInstanceTriShape* shape, const char* modelPath, GrassWindClass windClass = GrassWindClass::kNormal);
 
 	/** @brief Copies an engine group's instance data for background packing. */
 	void CaptureEngineGroup(RE::BSMultiStreamInstanceTriShape* shape, uint32_t engineGroup);

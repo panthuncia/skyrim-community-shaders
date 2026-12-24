@@ -44,6 +44,8 @@ static const uint kFrameBytes = 8;  // GrassInstances::InstanceFrame, the wind h
 static const uint kTiers = 3;
 static const uint kBucketTierOne = 4;
 static const uint kBucketTierTwo = 8;
+static const uint kBucketWindStill = 16;
+static const uint kBucketUnderwater = 32;
 static const uint kFrameCollision = 4;
 static const uint kFrameSimpleShading = 8;
 static const uint kCullMidLod = 1;
@@ -463,8 +465,12 @@ uint Tier(Cull a_cull, float a_projPx, float a_dither, uint a_bucketFlags)
 	flags |= cull.SimpleShadingPx > 0.0 && projPx < cull.SimpleShadingPx ? kFrameSimpleShading : 0u;
 	RWByteAddressBuffer frames = ResourceDescriptorHeap[FrameIndex];
 	float2 wave = float2(WindScalar(basis, times.x * wavePeriod), WindScalar(basis, times.y * wavePeriod));
+	// Only normal grass takes the grass wind. Still ground cover gets none, with or without it; underwater grass keeps the engine's wave.
+	const uint bucketFlags = buckets.Load(bucketBase + 12);
+	if (bucketFlags & kBucketWindStill)
+		wave = 0.0;
 #ifdef GRASS_WIND
-	if (draw.Load(kRowWind + 312) != 0) {
+	else if ((bucketFlags & kBucketUnderwater) == 0 && draw.Load(kRowWind + 312) != 0) {
 		LoadGrassWind(draw);
 		const float2 stormTime = asfloat(draw.Load2(kRowWind + 304));
 		wave = ApplyGrassWind(wave, localXY, world.xy, dv.xy, StormTimers((times.xy + stormTime) * wavePeriod));

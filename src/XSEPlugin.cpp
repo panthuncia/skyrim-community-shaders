@@ -246,7 +246,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				Simulation::Lane::OnDataLoaded();
 				Diagnostics::RefWatch::Install();
 				Simulation::Physics::OnDataLoaded();
-				UnifiedPresetCatalog::GetSingleton().ShowBaselineConflicts();
+				UnifiedPresetCatalog::GetSingleton().ShowStartupConflicts();
 				EngineFix::InstallOnDataLoadedFixes();
 				FrameAnnotations::OnDataLoaded();
 

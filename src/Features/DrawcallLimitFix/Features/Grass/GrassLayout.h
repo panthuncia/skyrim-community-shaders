@@ -77,6 +77,11 @@ namespace DCLF::GrassInstances
 	inline constexpr std::uint32_t kBucketSphereNormal = 1u << 1;
 	inline constexpr std::uint32_t kBucketTierOne = 1u << 2;
 	inline constexpr std::uint32_t kBucketTierTwo = 1u << 3;
+	inline constexpr std::uint32_t kBucketWindStill = 1u << 4;   // GrassWindClass::kStill: no wind
+	inline constexpr std::uint32_t kBucketUnderwater = 1u << 5;  // GrassWindClass::kUnderwater: the engine's wave, without the grass wind
+	// Shifted by the tier: its mesh's sway is capped by height, so its base stays planted (GrassMeshLibrary::NeedsBasePin).
+	inline constexpr std::uint32_t kBucketPinBase = 1u << 6;
+	inline constexpr std::uint32_t kBucketPinBaseMask = ((1u << kTiers) - 1) * kBucketPinBase;
 
 	struct BucketRow
 	{
@@ -169,9 +174,9 @@ namespace DCLF::GrassInstances
 		std::array<std::byte, 304> constants{};  // GrassWindParams in GrassWind.hlsli
 		float stormTime[2]{};                    // extra wave time, now and the previous frame's
 		std::uint32_t enabled = 0;
-		std::uint32_t pad = 0;
+		float engineStrength = 0.0f;  // the sway strength without the grass wind's scale, for underwater grass
 	};
-	static_assert(sizeof(WindRow) == 320 && offsetof(WindRow, stormTime) == 304 && offsetof(WindRow, enabled) == 312);
+	static_assert(sizeof(WindRow) == 320 && offsetof(WindRow, stormTime) == 304 && offsetof(WindRow, enabled) == 312 && offsetof(WindRow, engineStrength) == 316);
 
 	/** @brief The single per-frame row, written by each depth commit. Holds the engine's grass constants from SetupGeometry's b2. */
 	struct DrawRow

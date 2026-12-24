@@ -969,7 +969,7 @@ Texture2D<float4> FlowMapNormalsTex : register(t9);
 Texture2D<float4> SSRReflectionTex : register(t56);
 Texture2D<float4> RawSSRReflectionTex : register(t75);
 // t3 for a material that reads the global cube: the frame's kREFLECTIONS (WaterDraw.h's kGlobalCubeRegister).
-TextureCube<float4> GlobalCubeMapTex : register(t54);
+TextureCube<float4> GlobalCubeMapTex : register(t101);
 #			else
 Texture2D<float4> ReflectionTex : register(t0);
 Texture2D<float4> RefractionTex : register(t1);

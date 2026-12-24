@@ -3,6 +3,7 @@
 #include <functional>
 
 #include "Buffer.h"
+#include "GrassShared/GrassWind.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "TruePBR.h"
 
@@ -47,6 +48,7 @@ public:
 		float boundExtent = 0.0f;
 		float canopyHeight = 1.0f;
 		float occlusionRadius = 0.0f;
+		bool pinBase = true;
 		// The LOD .nif is authored separately, so its vertex format need not match the source mesh's.
 		uint32_t vertexStride = 0;
 		uint64_t vertexDesc = 0;
@@ -75,6 +77,8 @@ public:
 	void ReleaseDrawResources(const GrassDrawResources& asset);
 	/** @brief Captures the material inputs shared by an optimized draw. */
 	static GrassMaterialKey CaptureMaterial(RE::BSShaderMaterial* material, bool pbr);
+	/** @brief True when vertices near the ground have alpha, so wind would slide the base unless sway is capped by height. */
+	static bool NeedsBasePin(RE::BSTriShape* shape);
 	/** @brief Returns cached texture classification, or nullptr while it is unavailable. */
 	ID3D11ShaderResourceView* GetTextureClassification(RE::NiSourceTexture* texture, ID3D11DeviceContext* context);
 	/** @brief Releases the classification shader and allows a failed compile to retry. */
@@ -133,6 +137,9 @@ private:
 struct GrassDrawParams
 {
 	float wavePeriod = 1.0f;
+	GrassWindClass windClass = GrassWindClass::kNormal;
+	// Cap sway by height above the ground, for meshes with vertex alpha at their base.
+	bool pinBase = true;
 	std::array<float, 2> windDirection{};
 	bool uniformScale = false;
 	bool pbrMaterial = false;
@@ -192,6 +199,8 @@ struct GrassBucketKeyHash
 			combine(value);
 
 		combine(k.draw.wavePeriod);
+		combine(static_cast<uint32_t>(k.draw.windClass));
+		combine(k.draw.pinBase);
 
 		for (float value : k.draw.windDirection)
 			combine(value);

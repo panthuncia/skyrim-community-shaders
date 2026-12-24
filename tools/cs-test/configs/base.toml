@@ -40,6 +40,11 @@ CS_AMD_GPU_CAPTURE = "off"
 ShowPerformanceOverlay = false
 FirstTimeSetupCompleted = true
 
+# CS applies an installed preset pack it has not seen before. The lab's mod list has AzureHearth, which would change every shot, so a run
+# starts with it seen.
+[saved_settings.Presets]
+defaultPacksSeen = ["Default Physical Sky", "Default Post Processing", "AzureHearth"]
+
 # Runs draw at 1080p, the reference shots' size, whatever the MO2 profile's SkyrimPrefs.ini holds (3840x2160 on the lab
 # machine). A config's own [prefs_ini.Display] keys replace these.
 [prefs_ini.Display]

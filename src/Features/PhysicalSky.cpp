@@ -519,6 +519,22 @@ void PhysicalSky::SetupResources()
 		};
 		makeLut2D(texTrLut, Lut::Transmittance);
 
+		{
+			auto dirLightTrDesc = tex2dDesc;
+			dirLightTrDesc.Width = 1;
+			dirLightTrDesc.Height = 1;
+			if (auto* twin = ORGPhysicalSky::MakeLut2D(Lut::DirLightTransmittance, dirLightTrDesc)) {
+				texDirLightTr.reset(twin);
+			} else {
+				texDirLightTr = eastl::make_unique<Texture2D>(dirLightTrDesc, "PhysicalSky::DirLightTr");
+				texDirLightTr->CreateSRV(srvDesc);
+				texDirLightTr->CreateUAV(uavDesc);
+
+				constexpr float kOne[4] = { 1.f, 1.f, 1.f, 1.f };
+				globals::d3d::context->ClearUnorderedAccessViewFloat(texDirLightTr->uav.get(), kOne);
+			}
+		}
+
 		tex2dDesc.Width = kMsLutW;
 		tex2dDesc.Height = kMsLutH;
 
@@ -683,7 +699,7 @@ void PhysicalSky::CompileShaders()
 bool PhysicalSky::ShadersOK()
 {
 	bool baseShadersOk = csDiskPhaseLutGen && texDiskPhaseLut && diskPhaseCb && csTrLutGen && csMsLutGen && csSvLutGen && csApLutGen && csShadowAccum && csShadowAccumHalfRes &&
-	                     texTrLut && texSvLut && texApLut && texApShadow;
+	                     texTrLut && texDirLightTr && texSvLut && texApLut && texApShadow;
 	// The cloud maps themselves are created lazily by the first generation
 	// dispatch, so readiness is a property of the generation shaders. The render
 	// path still verifies every texture before binding.
@@ -1066,6 +1082,7 @@ void PhysicalSky::Reset()
 	const auto blend = skyBlock.blend;
 	const std::array bodyRadii{ cbData.diskAngularRadius.x, cbData.diskAngularRadius.y, cbData.diskAngularRadius.z };
 	cbData.diskAngularRadius.w = std::lerp(bodyRadii[static_cast<size_t>(blend.source)], bodyRadii[static_cast<size_t>(blend.target)], blend.targetWeight);
+	cbData.dirLightDiskSinCos = float4{ std::sin(cbData.diskAngularRadius.w), std::cos(cbData.diskAngularRadius.w), 0.f, 0.f };
 	cbData.dirLightBodyDir = float3{ blend.direction.x, blend.direction.y, blend.direction.z };
 	cbData.dirLightDiskIndex = static_cast<uint>(blend.discBody);
 	const auto discDir = skyFrame ? skyBlock.directions[static_cast<std::size_t>(blend.discBody)] : RE::NiPoint3{ 0.f, 0.f, 1.f };
@@ -1106,6 +1123,8 @@ void PhysicalSky::ReflectionsPrepass()
 		globals::d3d::context->PSSetShaderResources(109, 1, &lightningReflection);
 		std::array srvs = { texTrLut->srv.get(), texSvLut->srv.get(), texApLut->srv.get() };
 		globals::d3d::context->PSSetShaderResources(61, (uint)srvs.size(), srvs.data());
+		ID3D11ShaderResourceView* dirLightTrSrv = texDirLightTr ? texDirLightTr->srv.get() : nullptr;
+		globals::d3d::context->PSSetShaderResources(54, 1, &dirLightTrSrv);
 		ID3D11ShaderResourceView* shadowSrv = texShadowVolume ? texShadowVolume->srv.get() : nullptr;
 		globals::d3d::context->PSSetShaderResources(112, 1, &shadowSrv);
 		auto* shadowMeanSrv = texCloudShadowMean ? texCloudShadowMean->srv.get() : nullptr;
@@ -1255,6 +1274,8 @@ void PhysicalSky::Prepass()
 		globals::d3d::context->PSSetShaderResources(113, 1, &channels);
 		globals::d3d::context->PSSetShaderResources(109, 1, &reflection);
 		globals::d3d::context->PSSetShaderResources(61, (uint)srvs.size(), srvs.data());
+		auto* dirLightTrSrv = texDirLightTr ? texDirLightTr->srv.get() : nullptr;
+		globals::d3d::context->PSSetShaderResources(54, 1, &dirLightTrSrv);
 		auto* skyTailSrv = texSkyTail ? texSkyTail->srv.get() : nullptr;
 		globals::d3d::context->PSSetShaderResources(66, 1, &skyTailSrv);
 		auto* shadowMeanSrv = texCloudShadowMean ? texCloudShadowMean->srv.get() : nullptr;
@@ -1294,11 +1315,11 @@ void PhysicalSky::GenerateLuts()
 		/* ---- DISPATCH ---- */
 		context->CSSetSamplers(0, (int)samplers.size(), samplers.data());
 
-		if (atmosphereLutCache.Update(PhysicalSkyLut::MakeAtmosphereLutKey(cbData))) {
-			// Cached LUTs never self-heal, so bind the constants instead of relying on an earlier pass.
-			ID3D11Buffer* sharedBuffers[2]{ state->sharedDataCB->CB(), state->featureDataCB->CB() };
-			context->CSSetConstantBuffers(5, 2, sharedBuffers);
+		// Cached LUTs never self-heal, so bind the constants instead of relying on an earlier pass.
+		ID3D11Buffer* sharedBuffers[2]{ state->sharedDataCB->CB(), state->featureDataCB->CB() };
+		context->CSSetConstantBuffers(5, 2, sharedBuffers);
 
+		if (atmosphereLutCache.Update(PhysicalSkyLut::MakeAtmosphereLutKey(cbData))) {
 			// -> transmittance
 			uav = texTrLut->uav.get();
 			context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
@@ -1319,15 +1340,17 @@ void PhysicalSky::GenerateLuts()
 			globals::profiler->EndPass();
 		}
 
-		// -> sky-view
-		uav = texSvLut->uav.get();
+		// -> sky-view and directional light transmittance
+		ID3D11UnorderedAccessView* svUavs[2] = { texSvLut->uav.get(), texDirLightTr->uav.get() };
 		srvs = { texTrLut->srv.get(), texMsLut->srv.get() };
-		context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
+		context->CSSetUnorderedAccessViews(0, 2, svUavs, nullptr);
 		context->CSSetShaderResources(0, (int)srvs.size(), srvs.data());
 		context->CSSetShader(csSvLutGen.get(), nullptr, 0);
 		globals::profiler->BeginPass("PhysicalSky::SkyViewLut");
 		context->Dispatch((kSvLutW + 7) >> 3, (kSvLutH + 7) >> 3, 1);
 		globals::profiler->EndPass();
+		ID3D11UnorderedAccessView* nullDirLightTrUav = nullptr;
+		context->CSSetUnorderedAccessViews(1, 1, &nullDirLightTrUav, nullptr);
 
 		// -> aerial perspective
 		uav = texApLut->uav.get();

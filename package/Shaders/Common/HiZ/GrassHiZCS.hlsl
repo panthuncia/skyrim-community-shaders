@@ -1,15 +1,7 @@
 // Dual-target (Common/OrgResources.hlsli).
 #include "Common/OrgResources.hlsli"
 
-// Reduce 4x4 blocks to the farthest depth, or the nearest with NEAREST_DEPTH (0 near, 1 far).
-#if defined(NEAREST_DEPTH)
-#	define REDUCE min
-#	define REDUCE_IDENTITY 1.0
-#else
-#	define REDUCE max
-#	define REDUCE_IDENTITY 0.0
-#endif
-
+// Reduce 4x4 blocks to farthest depth (0 near, 1 far).
 struct HiZParameters
 {
 	uint2 SrcSize;
@@ -33,15 +25,15 @@ HIZ_RESOURCES(ORG_RESOURCE)
 	const int2 sourceOrigin = int2(tid.xy) * HIZ_DOWNSAMPLE_FACTOR;
 
 	// Far-depth padding keeps partial tiles from occluding visible geometry.
-	float reduced = REDUCE_IDENTITY;
+	float maxDepth = 0.0;
 	[unroll] for (int y = 0; y < HIZ_DOWNSAMPLE_FACTOR; ++y)
 	{
 		[unroll] for (int x = 0; x < HIZ_DOWNSAMPLE_FACTOR; ++x)
 		{
 			const int2 sourcePixel = sourceOrigin + int2(x, y);
-			reduced = REDUCE(reduced, all(sourcePixel < int2(HiZParams.SrcSize)) ? SrcDepth.Load(int3(sourcePixel, 0)) : 1.0);
+			maxDepth = max(maxDepth, all(sourcePixel < int2(HiZParams.SrcSize)) ? SrcDepth.Load(int3(sourcePixel, 0)) : 1.0);
 		}
 	}
 
-	HiZ[tid.xy] = reduced;
+	HiZ[tid.xy] = maxDepth;
 }

@@ -221,7 +221,7 @@ float4 GetOffsetAndWeight(uint index) { return OrgEngineRow(PerGeometryAt, 1 + i
 ```
 
 See `package/Shaders/Common/OrgEngineConstants.hlsli`, `package/Shaders/ISDownsample.hlsl`,
-`package/Shaders/ISVolumetricLightingGenerateCS.hlsl` and `package/Shaders/Effect.hlsl`. An array whose indices are all
+`package/Shaders/ISVolumetricLightingAccumulateCS.hlsl` and `package/Shaders/Effect.hlsl`. An array whose indices are all
 constants is fine.
 
 **Check.** Offline: RGA on the dumped module for an RDNA target (`-c gfx1032`, `-c gfx1103`) reports scratch size. In game: the

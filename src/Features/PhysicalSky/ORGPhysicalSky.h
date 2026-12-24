@@ -35,6 +35,7 @@ public:
 
 	/** @brief The published ids. */
 	static constexpr std::string_view kDiskPhaseLutId = "PhysicalSky::DiskPhaseLut";
+	static constexpr std::string_view kDirLightTransmittanceId = "PhysicalSky::DirLightTr";
 	static constexpr std::string_view kTransmittanceLutId = "PhysicalSky::TransmittanceLut";
 	static constexpr std::string_view kMultiscatterLutId = "PhysicalSky::MultiscatterLut";
 	static constexpr std::string_view kSkyViewLutId = "PhysicalSky::SkyViewLut";
@@ -42,7 +43,7 @@ public:
 	static constexpr std::string_view kApShadowId = "PhysicalSky::ApShadow";
 	static constexpr std::string_view kSkyTailId = "PhysicalSky::SkyTail";
 
-	/** @brief The LUTs, in LutGen's LUTGEN order, then the disk phase LUT. */
+	/** @brief The LUTs, in LutGen's LUTGEN order, then the disk phase LUT and the sun's transmittance at the camera (one texel, written with the sky view). */
 	enum class Lut : std::uint32_t
 	{
 		Transmittance,
@@ -50,6 +51,7 @@ public:
 		SkyView,
 		AerialPerspective,
 		DiskPhase,
+		DirLightTransmittance,
 		Count
 	};
 

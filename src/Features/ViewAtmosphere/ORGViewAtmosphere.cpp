@@ -335,11 +335,12 @@ struct ORGViewAtmosphere::Impl
 			return std::make_shared<LatchCopyPass>(buffer, latch, 0, kParametersBytes);
 		});
 		RenderGraph::AnchorPasses::Builder volumeBuilder(Anchor::Prepass, kMediumClientId, kVolumeOrder, volume.Latch(), volume.Gate());
+		std::shared_ptr<GraphResources::Texture2D> depthPyramid;
 		if (a_key.volume) {
 			volumeBuilder.Add("shadow-light", FrameAnchors::PassKind::Copy, [buffer = volume.LightBuffer().Graph(), latch = volume.Latch()] {
 				return std::make_shared<LatchCopyPass>(buffer, latch, ORGViewAtmosphereVolume::kLightOffset, ORGViewAtmosphereVolume::kLightBytes);
 			});
-			volume.AddPasses(*a_key.volume, volumeBuilder, *luminance, *transmittance, *parameters);
+			depthPyramid = volume.AddPasses(*a_key.volume, volumeBuilder, *luminance, *transmittance, *parameters);
 		}
 		a_client.id = kMediumClientId;
 		a_client.passes = builder.TakeOrFatal("Atmosphere and Fog");
@@ -347,12 +348,12 @@ struct ORGViewAtmosphere::Impl
 			a_client.passes.push_back(std::move(pass));
 		a_client.sharedConstants = volumeBuilder.ReadsSharedConstants();
 		a_client.gates = { volume.Gate() };
-		a_client.registerResources = [this](org::RenderGraph& a_graph) {
+		a_client.registerResources = [this, depthPyramid](org::RenderGraph& a_graph) {
 			luminance->Register(a_graph);
 			transmittance->Register(a_graph);
 			noFog->Register(a_graph);
 			parameters->Register(a_graph);
-			volume.RegisterResources(a_graph);
+			volume.RegisterResources(a_graph, depthPyramid.get());
 		};
 		// No active callback, so the commit runs every run. The newest registration's commit also runs for an older one the
 		// schedule still holds, so it reads the held registration's key.

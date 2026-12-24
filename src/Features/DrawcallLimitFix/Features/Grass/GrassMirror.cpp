@@ -34,7 +34,9 @@ namespace DCLF::Features::Grass
 		// Only the fixed part. The commit fills mesh slots, visible bases, count and bindings.
 		void FillBucketRow(BucketRow& a_row, const BucketKey& a_key, const BucketSource& a_source)
 		{
-			a_row.flags = (a_key.pbr ? GrassInstances::kBucketTruePbr : 0u) | (a_key.sphereNormal ? GrassInstances::kBucketSphereNormal : 0u);
+			a_row.flags = (a_key.pbr ? GrassInstances::kBucketTruePbr : 0u) | (a_key.sphereNormal ? GrassInstances::kBucketSphereNormal : 0u) |
+			              (a_key.windClass == GrassWindClass::kStill ? GrassInstances::kBucketWindStill : 0u) |
+			              (a_key.windClass == GrassWindClass::kUnderwater ? GrassInstances::kBucketUnderwater : 0u);
 			a_row.alphaRef = a_key.alphaRef;
 			std::copy_n(a_source.boundCenter, 3, a_row.boundCenter);
 			a_row.modelRadius = a_source.modelRadius;
@@ -66,7 +68,7 @@ namespace DCLF::Features::Grass
 		hash = Mix(hash, reinterpret_cast<std::uintptr_t>(a_key.material));
 		hash = Mix(hash, reinterpret_cast<std::uintptr_t>(a_key.diffuse));
 		hash = Mix(hash, a_key.vertexDesc);
-		const std::uint64_t bits = (std::uint64_t(a_key.clampMode) << 3) | (a_key.pbr ? 1u : 0u) | (a_key.sphereNormal ? 2u : 0u) | (a_key.uniformScale ? 4u : 0u);
+		const std::uint64_t bits = (std::uint64_t(a_key.clampMode) << 3) | (a_key.pbr ? 1u : 0u) | (a_key.sphereNormal ? 2u : 0u) | (a_key.uniformScale ? 4u : 0u) | (std::uint64_t(a_key.windClass) << 24) | (a_key.pinBase ? 1u << 26 : 0u);
 		hash = Mix(hash, bits | (std::uint64_t(std::bit_cast<std::uint32_t>(a_key.alphaRef)) << 32));
 		return Mix(hash, std::uint64_t(std::bit_cast<std::uint32_t>(a_key.windDirection[0])) | (std::uint64_t(std::bit_cast<std::uint32_t>(a_key.windDirection[1])) << 32));
 	}
@@ -330,7 +332,8 @@ namespace DCLF::Features::Grass
 					.indexCount = lod->indexCount,
 					.vertexCount = lod->vertexCount,
 					.canopyHeight = lod->canopyHeight,
-					.occlusionRadius = lod->occlusionRadius };
+					.occlusionRadius = lod->occlusionRadius,
+					.pinBase = lod->pinBase };
 				source.vertexBuffer.copy_from(lod->vertexBuffer);
 				source.indexBuffer.copy_from(lod->indexBuffer);
 				bucket.meshes[tier] = AddMeshUser(std::move(source));
@@ -389,7 +392,7 @@ namespace DCLF::Features::Grass
 			if (!bucket.live)
 				continue;
 			auto& row = bucket.row.Plain();
-			row.flags &= ~(GrassInstances::kBucketTierOne | GrassInstances::kBucketTierTwo);
+			row.flags &= ~(GrassInstances::kBucketTierOne | GrassInstances::kBucketTierTwo | GrassInstances::kBucketPinBaseMask);
 			// As Grass Optimizations: the bound about the canopy's middle, grown to cover every LOD mesh drawn.
 			const auto& center = row.boundCenter;
 			row.occlusionRadius = row.modelRadius + std::hypot(center[0], center[1], center[2] - 0.5f * std::abs(row.canopyHeight[0]));
@@ -412,6 +415,8 @@ namespace DCLF::Features::Grass
 					}
 					row.flags |= tier == 1 ? GrassInstances::kBucketTierOne : tier == 2 ? GrassInstances::kBucketTierTwo : 0u;
 				}
+				if (tier > 0 && drawn ? it->second.source.pinBase : bucket.key.pinBase)
+					row.flags |= GrassInstances::kBucketPinBase << tier;
 				// sqrt(triangles / 8) as in Grass Optimizations. Falls back to tier 0's cost without a mesh.
 				if (tier > 0) {
 					row.lodMeshCost[tier - 1] = drawn ? std::sqrt(std::max(1.0f, static_cast<float>(it->second.source.indexCount) / 24.0f)) : row.minPixelScale;

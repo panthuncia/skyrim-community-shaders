@@ -88,7 +88,6 @@ namespace DCLF::Integrations::LightLimitFix
 				.graphResources = { ORGLocalShadows::kDataId } });
 			a_context.RegisterFrameTexture({ .name = "light limit fix local shadow maps", .textureRegister = kLocalShadowMapsRegister,
 				.graphResources = { ORGLocalShadows::kCacheId } });
-			::LightLimitFix::FollowAttachedFixtures();
 			// The effect sprites that give lights.
 			ParticleSprites::Install(a_context);
 			// StrictLightData, bound per draw, so frame blocks leave PS b3 out.

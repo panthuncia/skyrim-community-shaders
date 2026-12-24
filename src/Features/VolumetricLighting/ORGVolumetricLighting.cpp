@@ -91,14 +91,13 @@ namespace
 	constexpr std::uint32_t OutputOf(std::uint32_t a_output) { return a_output == 0 ? kVolumetricTarget : kPreviousTarget; }
 	constexpr std::uint32_t PreviousOf(std::uint32_t a_output) { return a_output == 0 ? kPreviousTarget : kVolumetricTarget; }
 
-	// Gate entries: noise, generate, raymarch, the apply into either output, the blurs by output, then the depth copy.
+	// Gate entries: noise, generate, the apply into either output, the blurs by output, then the depth copy.
 	constexpr std::uint32_t kNoiseEntry = 0;
 	constexpr std::uint32_t kGenerateEntry = 1;
-	constexpr std::uint32_t kRaymarchEntry = 2;
-	constexpr std::uint32_t ApplyEntry(std::uint32_t a_output) { return 3 + a_output; }
-	constexpr std::uint32_t BlurHEntry(std::uint32_t a_output) { return 5 + a_output; }
-	constexpr std::uint32_t BlurVEntry(std::uint32_t a_output) { return 7 + a_output; }
-	constexpr std::uint32_t kDepthCopyEntry = 9;
+	constexpr std::uint32_t ApplyEntry(std::uint32_t a_output) { return 2 + a_output; }
+	constexpr std::uint32_t BlurHEntry(std::uint32_t a_output) { return 4 + a_output; }
+	constexpr std::uint32_t BlurVEntry(std::uint32_t a_output) { return 6 + a_output; }
+	constexpr std::uint32_t kDepthCopyEntry = 8;
 	constexpr std::uint32_t kGateEntries = kDepthCopyEntry + 1;
 
 	using Float4 = std::array<float, 4>;
@@ -107,7 +106,6 @@ namespace
 	struct LatchData
 	{
 		Float4 noise;                                    // the noise volume's size
-		Float4 raymarch;                                 // the volume's size. StepIndex is never read.
 		std::array<std::int32_t, 4> blur;
 		Float4 applyIntensityTemporal;                   // g_IntensityX_TemporalY
 		Float4 applyRepartition;                         // x is the repartition exponent
@@ -138,11 +136,6 @@ namespace
 		GenerateBlock generate;
 		Handle windowEntries[DCLF::Integrations::InteriorSun::WindowEntries::kCascades];
 	};
-	struct RaymarchBlock
-	{
-		Handle density;
-		ShaderBindings::Latch constants;
-	};
 	struct BlurBlock
 	{
 		SharedConstants::Handles shared;
@@ -156,7 +149,7 @@ namespace
 		Handle depthSampler, previousSampler, volumeSampler, noiseGradientSampler, motionVectorsSampler, previousDepthSampler;
 		ShaderBindings::Latch constants;
 	};
-	static_assert(sizeof(NoiseBlock) == 12 && sizeof(GenerateBlock) == 68 && sizeof(WindowGenerateBlock) == 80 && sizeof(RaymarchBlock) == 12 && sizeof(BlurBlock) == 36 && sizeof(ApplyBlock) == 72);
+	static_assert(sizeof(NoiseBlock) == 12 && sizeof(GenerateBlock) == 68 && sizeof(WindowGenerateBlock) == 80 && sizeof(BlurBlock) == 36 && sizeof(ApplyBlock) == 72);
 
 	/** @brief An engine sampler by its shadow state address and filter modes. */
 	struct SamplerModes
@@ -278,7 +271,7 @@ namespace
 
 	// TG_DIM and WINDOW of ISVolumetricLightingBlurHCS/VCS.
 	constexpr std::uint32_t kBlurGroup = 256;
-	constexpr std::uint32_t kBlurWindow = 12;
+	constexpr std::uint32_t kBlurWindow = static_cast<std::uint32_t>(VolumetricLighting::BlurWindow);
 
 	/** @brief As ShaderCache's GetImagespaceShaderDefines gives the D3D11 build. */
 	std::vector<std::pair<std::string, std::string>> FeatureDefines()
@@ -300,7 +293,7 @@ namespace
 	struct VLFixed
 	{
 		// Queued at Setup.
-		RenderGraph::Programs::Fixed<ComputeProgram> noise, generate, raymarch, blurH, blurV;
+		RenderGraph::Programs::Fixed<ComputeProgram> noise, generate, blurH, blurV;
 		RenderGraph::Programs::Fixed<RasterProgram> apply;
 		std::shared_ptr<org::LatchBlock> latch;
 		std::shared_ptr<RenderGraph::RunGate> gate;
@@ -346,7 +339,7 @@ namespace
 		std::string shadowHeights, cloudShadows;
 		bool clouds = false;
 		bool windows = false;
-		// The density volume, a transient of this registration: the generate writes it and the raymarch and the apply read it
+		// The density volume, a transient of this registration: the generate writes it and the apply reads it
 		// in the same run, so its builds alias it.
 		std::shared_ptr<GraphResources::Texture3D> volume;
 		VolumeSize size;
@@ -820,14 +813,6 @@ struct ORGVolumetricLighting::Impl
 					.gate = kGenerateEntry });
 			});
 		});
-		add("raymarch", FrameAnchors::PassKind::Compute, [this, shared, twin] {
-			return MakeStep(*shared, kRaymarchEntry, "raymarch", [&](AnchorPasses::Builder& a_builder) {
-				a_builder.Add(AnchorPasses::Dispatch{ .name = "raymarch",
-					.program = fixed->raymarch.Get(),
-					.bindings = { AnchorPasses::Bind::Uav(*twin), AnchorPasses::Bind::Latch(offsetof(LatchData, raymarch)) },
-					.gate = kRaymarchEntry });
-			});
-		});
 		// The apply, then the blurs, so each frame's three steps are adjacent.
 		for (std::uint32_t o = 0; o < 2; ++o) {
 			const auto output = made->targets[o == 0 ? 0 : 1];
@@ -996,7 +981,6 @@ struct ORGVolumetricLighting::Impl
 		auto& data = next.data;
 		const auto& noiseSize = fixed->noiseSize;
 		data.noise = { static_cast<float>(noiseSize.width), static_cast<float>(noiseSize.height), static_cast<float>(noiseSize.depth), 0.0f };
-		data.raymarch = { static_cast<float>(size.width), static_cast<float>(size.height), static_cast<float>(size.depth), 0.0f };
 		data.blur = BlurArea();
 		// The apply blends with the last render's result at the last render's camera, so only a run without a gap or a cut has a history.
 		const RenderGraph::Frame::TemporalHistory::Key historyKey{ static_cast<std::uint32_t>(data.blur[0]), static_cast<std::uint32_t>(data.blur[1]) };
@@ -1028,7 +1012,7 @@ struct ORGVolumetricLighting::Impl
 		if (!run)
 			return;
 		// A pass this build left out (logged at the build) leaves the frame without volumetric lighting.
-		for (const auto entry : { kGenerateEntry, kRaymarchEntry, ApplyEntry(run->output), BlurHEntry(run->output), BlurVEntry(run->output) })
+		for (const auto entry : { kGenerateEntry, ApplyEntry(run->output), BlurHEntry(run->output), BlurVEntry(run->output) })
 			if (!a_registration.passMade[entry])
 				return;
 		if (run->noise && !a_registration.passMade[kNoiseEntry])
@@ -1045,9 +1029,8 @@ struct ORGVolumetricLighting::Impl
 			const auto& noise = fixed->noiseSize;
 			gate.OpenDispatch(kNoiseEntry, noise.width >> 5, noise.height >> 5, noise.depth);
 		}
-		// The engine uses 32x32 threads and one group per slice. The raymarch walks the slices itself.
-		gate.OpenDispatch(kGenerateEntry, size.width >> 5, size.height >> 5, size.depth);
-		gate.OpenDispatch(kRaymarchEntry, size.width >> 5, size.height >> 5, 1);
+		// 32x32 threads a group, each walking its whole column of slices and accumulating it.
+		gate.OpenDispatch(kGenerateEntry, size.width >> 5, size.height >> 5, 1);
 		gate.OpenDraw(ApplyEntry(run->output));
 		gate.OpenDispatch(BlurHEntry(run->output), run->blurHGroups[0], run->blurHGroups[1], 1);
 		gate.OpenDispatch(BlurVEntry(run->output), run->blurVGroups[0], run->blurVGroups[1], 1);
@@ -1244,8 +1227,8 @@ void ORGVolumetricLighting::Setup()
 				ComputeProgram::Desc{ .source = a_source, .constantWords = a_words, .defines = AnchorPasses::Defines(computeDefines) });
 		};
 		fixed->noise = compute("ISPerlinNoiseCS.hlsl", ShaderBindings::Words<NoiseBlock>());
-		fixed->generate = compute("ISVolumetricLightingGenerateCS.hlsl", fixed->windows ? ShaderBindings::Words<WindowGenerateBlock>() : ShaderBindings::Words<GenerateBlock>());
-		fixed->raymarch = compute("ISVolumetricLightingRaymarchCS.hlsl", ShaderBindings::Words<RaymarchBlock>());
+		fixed->generate = compute("ISVolumetricLightingAccumulateCS.hlsl", fixed->windows ? ShaderBindings::Words<WindowGenerateBlock>() : ShaderBindings::Words<GenerateBlock>());
+		computeDefines.emplace_back("WINDOW", VolumetricLighting::BlurWindowDefine);
 		fixed->blurH = compute("ISVolumetricLightingBlurHCS.hlsl", ShaderBindings::Words<BlurBlock>());
 		fixed->blurV = compute("ISVolumetricLightingBlurVCS.hlsl", ShaderBindings::Words<BlurBlock>());
 		RasterProgram::Desc apply{};

@@ -13,10 +13,11 @@
 
 #include <winrt/base.h>
 
-#include "SceneRenderer/Gpu/MovedBuffers.h"
 #include "Features/DrawcallLimitFix/Features/Grass/GrassLayout.h"
-#include "RenderGraph/Async/EventQueue.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "GrassShared/GrassWind.h"
+#include "RenderGraph/Async/EventQueue.h"
+#include "SceneRenderer/Gpu/MovedBuffers.h"
 
 struct ID3D11Buffer;
 
@@ -31,6 +32,7 @@ namespace DCLF::Features::Grass
 		std::uint32_t indexCount = 0, vertexCount = 0;
 		float canopyHeight = 1.0f;
 		float occlusionRadius = 0.0f;
+		bool pinBase = true;
 	};
 
 	/** @brief Everything that must match for shapes to share one bucket. Wind direction matches Grass Optimizations' draw key. */
@@ -43,7 +45,9 @@ namespace DCLF::Features::Grass
 		std::uint32_t clampMode = 0;
 		float alphaRef = 0.0f;
 		std::array<float, 2> windDirection{ 0.0f, 1.0f };
+		GrassWindClass windClass = GrassWindClass::kNormal;
 		bool pbr = false, sphereNormal = false, uniformScale = false;
+		bool pinBase = true;  // the full mesh's; a LOD mesh has its own (MeshSource)
 		bool operator==(const BucketKey&) const = default;
 	};
 

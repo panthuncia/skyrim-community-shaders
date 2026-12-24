@@ -9,6 +9,7 @@
 	X(MediumHistory)                    \
 	X(DirectionalShadowMap)             \
 	X(MediumMsLut)                      \
+	X(FarthestDepth)                    \
 	X(MediumSource)                     \
 	X(DirectionalShadowLights)          \
 	X(ViewAtmosphereData)               \

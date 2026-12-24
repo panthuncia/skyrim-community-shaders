@@ -5,6 +5,8 @@
 #include <array>
 #include <cstdint>
 
+#include "GrassShared/GrassWind.h"
+
 /**
  * Grass instance capture shared by Grass Optimizations and Drawcall Limit Fix.
  *
@@ -49,6 +51,7 @@ namespace GrassShared
 
 		RE::NiBound modelBound{};
 		float wavePeriod = 1.0f;
+		GrassWind wind;             // WindOf(shape): the default until LoadGrassType names the shape, which adds its groups again
 		uint32_t clampMode = 3;     // the material's textureClampMode
 		bool pbr = false;           // property flag kMenuScreen: TruePBR grass, colour technique TruePbr
 		bool sphereNormal = false;  // property flag kEffectLighting: GrassSphereNormal descriptor
@@ -91,8 +94,8 @@ namespace GrassShared
 	 */
 	struct Sink
 	{
-		// LoadGrassType: the shape's source .nif (its mesh record is MeshOf(shape) from here on).
-		void (*model)(RE::BSMultiStreamInstanceTriShape*, const char* modelPath) = nullptr;
+		// LoadGrassType: the shape's source .nif (its mesh record is MeshOf(shape) from here on) and how its type takes the wind.
+		void (*model)(RE::BSMultiStreamInstanceTriShape*, const char* modelPath, GrassWindClass windClass) = nullptr;
 		// A group added to a grass shape, by index.
 		void (*group)(RE::BSMultiStreamInstanceTriShape*, uint32_t group) = nullptr;
 		// The engine attached queued groups (generated grass, queued cache groups) to their shapes, without AddGroup: a sink that
