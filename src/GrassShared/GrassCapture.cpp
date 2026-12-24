@@ -22,9 +22,10 @@ namespace GrassShared
 		// another hook.
 		std::recursive_mutex lifecycleMutex;
 
-		// The grass shapes LoadGrassType named, with the groups handed on of each (under lifecycleMutex): the attach scan's, which
-		// finds the groups the engine attached from its queue without AddGroup.
-		std::unordered_map<RE::BSMultiStreamInstanceTriShape*, std::unordered_set<uint32_t>> namedShapes;
+		// Under lifecycleMutex: the grass shapes met so far, with each group handed on, by index. An index the engine used again holds
+		// another group, so the group itself is remembered as well.
+		using HandedOn = std::unordered_map<uint32_t, const void*>;
+		std::unordered_map<RE::BSMultiStreamInstanceTriShape*, HandedOn> grassShapes;
 		// Set by the queued producers (DoneAddingInstances' queued chunks, the queued GID buffer and file adds), taken by the attach.
 		std::atomic<bool> pendingAttach{ false };
 
@@ -128,8 +129,8 @@ namespace GrassShared
 		}
 
 		/**
-		 * @brief Reads one group's records and the shape's state now, under the engine's group lock, and hands it to the sink.
-		 * A group it cannot read is logged and left out.
+		 * @brief Reads one group's records and the shape's state now, under the engine's group lock, and hands it to the sink. A group
+		 * it cannot read is reported to the sink as dropped. An index without a group is left for the scan that finds one there.
 		 */
 		void CaptureGroup(RE::BSMultiStreamInstanceTriShape* shape, uint32_t index, AddEvent::Source source)
 		{
@@ -140,7 +141,10 @@ namespace GrassShared
 			EngineGroupLock engineLock;
 			const auto& groups = shape->GetMultiStreamTrishapeRuntimeData().instanceGroups;
 			const auto* group = index < groups.size() ? groups[index] : nullptr;
-			if (!group || !group->instanceCount)
+			if (!group)
+				return;
+			grassShapes[shape].insert_or_assign(index, group);
+			if (!group->instanceCount)
 				return;
 			const auto* vertexBuffer = group->vertexBuffer;
 			const uint32_t count = group->instanceCount;
@@ -152,12 +156,9 @@ namespace GrassShared
 			auto* rendererData = geometry.rendererData;
 			if (!vertexBuffer || !vertexBuffer->m_data || stride != kGrassStride || !tex || !material ||
 				material->GetType() != RE::BSShaderMaterial::Type::kLighting || !rendererData || !rendererData->vertexBuffer || !rendererData->indexBuffer) {
-				// Once a shape: every cell adds a group.
-				static std::unordered_set<const void*> logged;
-				if (logged.insert(shape).second)
-					logger::warn("[GRASS SHARED] '{}' is not drawn: group {} has {} records of {} bytes (expected {}), texture {}, material {}, mesh {}, vertex layout {:016X}",
-						shape->name.c_str() ? shape->name.c_str() : "", index, count, stride, kGrassStride, tex != nullptr,
-						material && material->GetType() == RE::BSShaderMaterial::Type::kLighting, rendererData && rendererData->vertexBuffer && rendererData->indexBuffer, descVal);
+				sink.dropped(shape->name.c_str() ? shape->name.c_str() : "",
+					std::format("a group of {} byte records (expected {}), texture {}, material {}, mesh {}, vertex layout {:016X}", stride, kGrassStride, tex != nullptr,
+						material && material->GetType() == RE::BSShaderMaterial::Type::kLighting, rendererData && rendererData->vertexBuffer && rendererData->indexBuffer, descVal));
 				return;
 			}
 
@@ -206,29 +207,40 @@ namespace GrassShared
 				return;
 
 			std::scoped_lock lock(lifecycleMutex);
-			if (const auto it = namedShapes.find(shape); it != namedShapes.end())
-				it->second.insert(index);
 			CaptureGroup(shape, index, source);
 		}
 
-		/** @brief After the engine attached its queued groups: hands on every named shape's group not handed on yet. */
+		/**
+		 * @brief Under lifecycleMutex: brings what was handed on of a grass shape in line with the groups the engine holds. A group that
+		 * left without RemoveGroup is taken back, and one that was not handed on is.
+		 */
+		void MatchGroups(RE::BSMultiStreamInstanceTriShape* shape, HandedOn& handedOn, AddEvent::Source source)
+		{
+			std::vector<uint32_t> gone, added;
+			{
+				EngineGroupLock engineLock;
+				const auto& groups = shape->GetMultiStreamTrishapeRuntimeData().instanceGroups;
+				for (const auto& [index, group] : handedOn)
+					if (index >= groups.size() || groups[index] != group)
+						gone.push_back(index);
+				for (uint32_t index = 0; index < groups.size(); ++index)
+					if (const auto it = handedOn.find(index); groups[index] && (it == handedOn.end() || it->second != groups[index]))
+						added.push_back(index);
+			}
+			for (const uint32_t index : gone) {
+				handedOn.erase(index);
+				sink.removeGroup(shape, index, TakeSeq());
+			}
+			for (const uint32_t index : added)
+				CaptureGroup(shape, index, source);
+		}
+
+		/** @brief After the engine attached its queued groups: hands on every grass shape's group not handed on yet. */
 		void AttachedGroups()
 		{
 			std::scoped_lock lock(lifecycleMutex);
-			std::vector<std::pair<RE::BSMultiStreamInstanceTriShape*, uint32_t>> attached;
-			{
-				EngineGroupLock engineLock;
-				for (auto& [shape, known] : namedShapes) {
-					const auto& data = shape->GetMultiStreamTrishapeRuntimeData();
-					if (known.size() == data.activeGroupCount)
-						continue;
-					for (uint32_t index = 0; index < data.instanceGroups.size(); ++index)
-						if (data.instanceGroups[index] && known.insert(index).second)
-							attached.emplace_back(shape, index);
-				}
-			}
-			for (const auto& [shape, index] : attached)
-				CaptureGroup(shape, index, AddEvent::Source::Queued);
+			for (auto& [shape, handedOn] : grassShapes)
+				MatchGroups(shape, handedOn, AddEvent::Source::Queued);
 		}
 
 		struct Hooks
@@ -242,7 +254,7 @@ namespace GrassShared
 						sink.remove(This, TakeSeq());
 						// Forgotten here, before the address can be reused, so a later shape at it resolves its own mesh.
 						ForgetMesh(This);
-						namedShapes.erase(This);
+						grassShapes.erase(This);
 					}
 					func(This);
 				}
@@ -304,7 +316,7 @@ namespace GrassShared
 					func(shape, index);
 					if (index == UINT32_MAX)
 						return;
-					if (const auto it = namedShapes.find(shape); it != namedShapes.end())
+					if (const auto it = grassShapes.find(shape); it != grassShapes.end())
 						it->second.erase(index);
 					sink.removeGroup(shape, index, TakeSeq());
 				}
@@ -362,19 +374,12 @@ namespace GrassShared
 			{
 				static void thunk(RE::BSMultiStreamInstanceTriShape* a1, RE::BSStream* a2)
 				{
-					// The file loader does not return a group index, so identify the first changed slot.
-					static thread_local std::vector<void*> groupsBefore;
-					const auto& groups = a1->GetMultiStreamTrishapeRuntimeData().instanceGroups;
-					groupsBefore.assign(groups.begin(), groups.end());
-
 					WithGroupAdd([&] { func(a1, a2); });
-
-					uint32_t index = 0;
-					while (index < groups.size() && (!groups[index] || (index < groupsBefore.size() && groups[index] == groupsBefore[index])))
-						++index;
-
-					if (index < groups.size())
-						AddedGroup(a1, index, AddEvent::Source::GidFile);
+					// The file loader does not return a group index.
+					if (!a1 || !IsGrassProperty(a1->GetGeometryRuntimeData().shaderProperty.get()))
+						return;
+					std::scoped_lock lock(lifecycleMutex);
+					MatchGroups(a1, grassShapes[a1], AddEvent::Source::GidFile);
 				}
 				static inline REL::Relocation<decltype(thunk)> func;
 			};
@@ -391,20 +396,11 @@ namespace GrassShared
 						const bool named = RecordMesh(shape, &MeshLibrary().RegisterMesh(modelPath->c_str()));
 						if (named)
 							RecordWind(shape, { ClassifyWind(a_param, shape), ::GrassMeshLibrary::NeedsBasePin(shape) });
-						// The groups it holds at its first naming, read again in case one was added before the shape was a grass shape; from
-						// here on the attach scan knows it.
+						// The groups it holds at its first naming are handed on again, now with the mesh and wind recorded above.
 						if (named && IsGrassProperty(shape->GetGeometryRuntimeData().shaderProperty.get())) {
-							std::vector<uint32_t> indices;
-							{
-								EngineGroupLock engineLock;
-								const auto& groups = shape->GetMultiStreamTrishapeRuntimeData().instanceGroups;
-								for (uint32_t i = 0; i < groups.size(); ++i)
-									if (groups[i])
-										indices.push_back(i);
-							}
-							namedShapes[shape].insert(indices.begin(), indices.end());
-							for (const uint32_t index : indices)
-								CaptureGroup(shape, index, AddEvent::Source::Runtime);
+							auto& handedOn = grassShapes[shape];
+							handedOn.clear();
+							MatchGroups(shape, handedOn, AddEvent::Source::Runtime);
 						}
 					}
 
