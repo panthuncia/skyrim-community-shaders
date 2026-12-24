@@ -568,6 +568,35 @@ namespace WetnessEffects
 		return rainAmount * saturate(wetnessOcclusion * 2.0) * nearFactor;
 	}
 
+	// GetWallRainFlowBlend, faded by distance and on surfaces that face down.
+	float GetWallRainSurfaceBlend(float3 worldPosition, float3 vertexNormal, float wetnessOcclusion, float nearFactor)
+	{
+		float flowRange = max(SharedData::wetnessEffectsSettings.RaindropFxRange, 1.0);
+		float flowDistanceFade = 1.0 - smoothstep(flowRange * 0.7, flowRange, length(worldPosition));
+		float rainExposure = smoothstep(-0.35, 0.0, vertexNormal.z);
+		return GetWallRainFlowBlend(wetnessOcclusion, nearFactor) * flowDistanceFade * rainExposure;
+	}
+
+	/// The wall rain GetSurfaceWetnessState applies. Call it before the material is read: its loops need many registers, and the
+	/// driver reserves them in dry weather too, on top of every value the shader then holds. Occlusion is not known that early, so
+	/// covered pixels in range are evaluated as well.
+	/// @param rainPosition the model position when the rain is attached to the model, else the absolute world position
+	WallRainState GetSurfaceWallRain(float3 worldPosition, float3 rainPosition, float3 vertexNormal, float nearFactor, bool attachToModel, float2 parallaxOffset)
+	{
+		WallRainState state = (WallRainState)0;
+		// Differentiate the camera-relative position to preserve nearby detail far from the origin.
+		float3 positionDx = ddx(worldPosition);
+		float3 positionDy = ddy(worldPosition);
+		float3 rainPositionDx = attachToModel ? ddx(rainPosition) : positionDx;
+		float3 rainPositionDy = attachToModel ? ddy(rainPosition) : positionDy;
+		[branch] if (GetWallRainSurfaceBlend(worldPosition, vertexNormal, 1.0, nearFactor) > 0.0)
+		{
+			rainPosition += rainPositionDx * parallaxOffset.x + rainPositionDy * parallaxOffset.y;
+			state = GetWallRainState(rainPosition, normalize(vertexNormal), positionDx, positionDy, rainPositionDx, rainPositionDy, attachToModel);
+		}
+		return state;
+	}
+
 	struct SurfaceWetnessState
 	{
 		float3 normal;
@@ -615,38 +644,11 @@ namespace WetnessEffects
 		float rainWetnessAdd,
 		bool enablePuddleEffects,
 		bool enableRainFlowEffects,
-		bool attachToModel = false,
-		float2 parallaxOffset = float2(0.0, 0.0),
+		WallRainState wallRain,
 		float2 surfaceHeight = float2(0.5, 0.0))
 	{
 		SurfaceWetnessState state = InitSurfaceWetnessState(shadingNormal, 1.0);
-		float3 positionDx = 0.0;
-		float3 positionDy = 0.0;
-		float3 rainPosition = puddlePosition;
-		float3 rainPositionDx = 0.0;
-		float3 rainPositionDy = 0.0;
 		float heightEdge = max(fwidth(surfaceHeight.x), 0.01);
-		float rainExposure = smoothstep(-0.35, 0.0, vertexNormal.z);
-		if (enableRainFlowEffects) {
-			[branch] if (attachToModel)
-			{
-				positionDx = ddx(worldPosition);
-				positionDy = ddy(worldPosition);
-				rainPosition = ripplePosition;
-				rainPositionDx = ddx(rainPosition);
-				rainPositionDy = ddy(rainPosition);
-			}
-			else
-			{
-				// Differentiate before adding the camera offset to preserve nearby detail far from the origin.
-				positionDx = ddx(worldPosition);
-				positionDy = ddy(worldPosition);
-				rainPositionDx = positionDx;
-				rainPositionDy = positionDy;
-			}
-		}
-
-		rainPosition += rainPositionDx * parallaxOffset.x + rainPositionDy * parallaxOffset.y;
 
 		float wetnessDistToWater = abs(worldPosition.z - waterHeight);
 		float shoreFactor = saturate(1.0 - (wetnessDistToWater / SharedData::wetnessEffectsSettings.ShoreRange));
@@ -742,15 +744,12 @@ namespace WetnessEffects
 			state.normal = normalize(lerp(shadingNormal, rippleNormal, puddleCoverage));
 
 			if (enableRainFlowEffects) {
-				float flowRange = max(SharedData::wetnessEffectsSettings.RaindropFxRange, 1.0);
-				float flowDistanceFade = 1.0 - smoothstep(flowRange * 0.7, flowRange, length(worldPosition));
-				float rainFlowBlend = GetWallRainFlowBlend(wetnessOcclusion, nearFactor) * flowDistanceFade * beadCoverage * rainExposure;
+				float rainFlowBlend = GetWallRainSurfaceBlend(worldPosition, vertexNormal, wetnessOcclusion, nearFactor) * beadCoverage;
 				[branch] if (rainFlowBlend > 0.0 && worldPosition.z > waterHeight)
 				{
-					WallRainState flow = GetWallRainState(rainPosition, normalize(vertexNormal), positionDx, positionDy, rainPositionDx, rainPositionDy, attachToModel);
-					state.normal = normalize(state.normal - flow.gradient * rainFlowBlend);
-					float waterCoverage = saturate(flow.water * rainFlowBlend * SharedData::wetnessEffectsSettings.WallRainWetness);
-					float dampCoverage = saturate(flow.damp * rainFlowBlend * SharedData::wetnessEffectsSettings.WallRainDarkening);
+					state.normal = normalize(state.normal - wallRain.gradient * rainFlowBlend);
+					float waterCoverage = saturate(wallRain.water * rainFlowBlend * SharedData::wetnessEffectsSettings.WallRainWetness);
+					float dampCoverage = saturate(wallRain.damp * rainFlowBlend * SharedData::wetnessEffectsSettings.WallRainDarkening);
 					state.glossinessSpecular = lerp(state.glossinessSpecular, max(state.glossinessSpecular, 0.9), waterCoverage);
 					state.glossinessAlbedo = lerp(state.glossinessAlbedo, max(state.glossinessAlbedo, 1.0), dampCoverage);
 				}
