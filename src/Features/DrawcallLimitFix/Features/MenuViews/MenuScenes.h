@@ -660,7 +660,7 @@ namespace DCLF::Features::MenuViews::Scenes
 			const RE::BSEffectShaderData* data = nullptr;
 			const RE::NiTransform* world = nullptr;
 			const RE::NiTransform* previousWorld = nullptr;
-			float radius = 0.0f;      // the world bound's
+			RE::NiBound bound;        // the world bound
 			std::uint64_t flags = 0;  // the Lighting property's
 			bool lighting = false;    // a Lighting property
 			bool material = false;    // with a material

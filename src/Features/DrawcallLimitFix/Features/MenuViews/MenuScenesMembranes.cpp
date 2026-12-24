@@ -220,7 +220,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			MembraneFacts f;
 			f.geometry = a_copy.geometry.get();
 			f.data = reinterpret_cast<const RE::BSEffectShaderData*>(a_copy.data.data());
-			f.radius = a_copy.worldBound.radius;
+			f.bound = a_copy.worldBound;
 			f.flags = a_copy.flags;
 			f.lighting = true;
 			f.material = a_copy.material;

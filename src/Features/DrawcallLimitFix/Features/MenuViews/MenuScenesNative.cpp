@@ -5,17 +5,24 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
+#include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
+#include "Features/DrawcallLimitFix/Features/Effects/EffectDescriptors.h"
+#include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
+#include "Features/DrawcallLimitFix/Features/MenuViews/MenuViews.h"
+#include "Features/DrawcallLimitFix/Features/Particles/ParticleSnapshots.h"
+#include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
+#include "Features/DrawcallLimitFix/Integrations/LinearLighting/LinearLighting.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/EngineAccess/SkinMesh.h"
 #include "SceneRenderer/EngineAccess/SkinPalettes.h"
+#include "SceneRenderer/Extensions/LightVolumes.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/GpuResources.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
-#include "Snapshot/ShadowCameras.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
@@ -26,13 +33,7 @@
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "SceneRenderer/Shading/MaterialSources.h"
-#include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
-#include "Features/DrawcallLimitFix/Features/Effects/EffectDescriptors.h"
-#include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
-#include "Features/DrawcallLimitFix/Features/MenuViews/MenuViews.h"
-#include "Features/DrawcallLimitFix/Features/Particles/ParticleSnapshots.h"
-#include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
-#include "Features/DrawcallLimitFix/Integrations/LinearLighting/LinearLighting.h"
+#include "Snapshot/ShadowCameras.h"
 
 #include "EngineFixes/LandscapeSeamsFix.h"
 #include "EnginePorts/Textures/GpuTextures.h"
@@ -721,6 +722,41 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			}
 		}
 
+		/**
+		 * @brief EffectLightRows for a scene object, whose lights come from the frame's point lights because the render half reads no engine
+		 * light: the four that reach a_bound the furthest, their positions less the eye.
+		 */
+		void EffectObjectLightRows(const Inputs& a_in, const RE::NiBound& a_bound, bool a_linear, ConstantBlock& a_block, const StageLayout& a_layout)
+		{
+			std::array<Api::PointLight, kPointLightTableLights> lights;
+			const auto count = Extensions::SamplePointLights(lights.data(), static_cast<std::uint32_t>(lights.size()));
+			struct Reach
+			{
+				float depth;  // how far the light's sphere goes into the bound
+				const Api::PointLight* light;
+			};
+			std::vector<Reach> reaching;
+			for (const auto& light : std::span(lights).first(count)) {
+				const RE::NiPoint3 offset{ light.position[0] - a_bound.center.x, light.position[1] - a_bound.center.y, light.position[2] - a_bound.center.z };
+				if (const float depth = light.radius + a_bound.radius - offset.Length(); light.radius > 0.0f && depth >= 0.0f)
+					reaching.push_back({ depth, &light });
+			}
+			const auto taken = (std::min)(reaching.size(), std::size_t(4));
+			std::ranges::partial_sort(reaching, reaching.begin() + static_cast<std::ptrdiff_t>(taken), std::greater{}, &Reach::depth);
+			for (std::size_t i = 0; i < taken; ++i) {
+				const auto& light = *reaching[i].light;
+				RE::NiColor rgb{ light.color[0], light.color[1], light.color[2] };
+				if (a_linear) {
+					// The fade is in the colour already and stays a plain factor.
+					const float scale = (std::max)({ rgb.red, rgb.green, rgb.blue, 1.0f });
+					rgb = globals::features::linearLighting.SRGBToWorking({ rgb.red / scale, rgb.green / scale, rgb.blue / scale }) * scale;
+				}
+				const float values[7]{ light.position[0] - a_in.eye.x, light.position[1] - a_in.eye.y, light.position[2] - a_in.eye.z, 1.0f / (light.radius * light.radius),
+					rgb.red, rgb.green, rgb.blue };
+				for (std::uint32_t v = 0; v < 7; ++v)
+					Variable(a_block, a_layout, Effects::kEffectPSPLightPositionX + v)[i] = values[v];
+			}
+		}
 	}
 
 	bool EffectFactsOf(const RE::BSGeometry& a_geometry, bool a_skyObject, EffectFacts& a_out, std::string& a_why)
@@ -761,7 +797,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		return true;
 	}
 
-	/** @brief The Effect draw of a_facts as BSEffectShader's Setup functions would bind it. The membrane and projected variants are refused. */
+	/** @brief The Effect draw of a_facts as BSEffectShader's Setup functions would bind it. Membranes and the projected variant are refused. */
 	bool ComputeEffect(const Inputs& a_in, const EffectFacts& a_facts, EffectResult& a_out, std::string& a_why)
 	{
 		namespace EF = Effects::EffectFlag;
@@ -869,7 +905,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		f.geometry = &a_geometry;
 		f.world = &a_geometry.world;
 		f.previousWorld = &a_geometry.previousWorld;
-		f.radius = a_geometry.worldBound.radius;
+		f.bound = a_geometry.worldBound;
 		const auto& runtime = a_geometry.GetGeometryRuntimeData();
 		if (const auto* property = netimmerse_cast<const RE::BSLightingShaderProperty*>(runtime.shaderProperty.get())) {
 			f.lighting = true;
@@ -960,9 +996,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				return false;
 			}
 			const auto& data = *a_facts.data;
-			// Lit and projected membranes read lights and a projection CS does not compute; a block-out texture adds a Utility pass.
-			if ((d & (EF::Lighting | EF::ProjectedUv)) || data.blockOutTexture) {
-				a_why = std::format("a membrane variant the native menu scene does not draw (pass {:#x}, block-out {})", d, static_cast<bool>(data.blockOutTexture));
+			// A block-out texture adds a Utility pass.
+			if (data.blockOutTexture) {
+				a_why = std::format("a membrane with a block-out texture (pass {:#x})", d);
 				return false;
 			}
 			// The descriptors as SetupTechnique splits them (FUN_141521300, FUN_141521310) and State::ModifyShaderLookup clears them.
@@ -1059,6 +1095,10 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				rim[3] = data.rimColor.alpha;
 				if (d & EF::AlphaTest)
 					Variable(ps2, psLayout, Effects::kEffectPSAlphaTestRef)[0] = BiasedAlphaRefOf(a_facts.alphaThreshold);
+				if ((d & EF::Lighting) && a_facts.object)
+					EffectObjectLightRows(a_in, a_facts.bound, linearOn, ps2, psLayout);
+				else if (d & EF::Lighting)
+					EffectLightRows(a_in, *a_facts.geometry, d, linearOn, ps2, psLayout);
 			}
 			Pack(vs2, vsLayout, Effects::kEffectVSPlaces, Effects::kEffectVSGroups[2], Effects::kEffectVSFirstVariable[2], c.vsGeometry, kEffectVSGeometryRows);
 			Pack(ps2, psLayout, Effects::kEffectPSPlaces, Effects::kEffectPSGroups[2], Effects::kEffectPSFirstVariable[2], c.psGeometry, kEffectPSGeometryRows);
@@ -1765,7 +1805,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			const auto permutation = a_facts ? PermutationOf(*a_facts) : EffectPermutationOf(a_geometry);
 			c.descriptors[2] = permutation.extra;
 			c.descriptors[3] = globals::state->permutationData.ExtraFeatureDescriptor;
-			c.effectRadius = a_facts ? a_facts->radius : a_geometry.worldBound.radius;
+			c.effectRadius = a_facts ? a_facts->bound.radius : a_geometry.worldBound.radius;
 			c.baseTextureIsWorking = permutation.baseTextureIsWorking;
 			c.renderToUI = permutation.renderToUI;
 			// A world view is drawn inside Main::RenderWorld or RenderFirstPersonView: InWorld stays set, and RenderToUI
