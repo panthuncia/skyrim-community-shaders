@@ -73,7 +73,7 @@ namespace SceneRenderer::Draws
 	{
 		a_entry.pipelineIndex = a_entry.recordIndex = a_entry.decalOrdinal = 0;
 		a_entry.fadeDistance = 0.0f;
-		a_entry.flags &= ~kInputDrawable;
+		a_entry.flags &= ~(kInputDrawable | kInputNoDepthTest);
 		a_entry.view.mask &= ~MainSideBits();
 	}
 	/** @brief Sets a scene entry's shadow words and keeps its main part. Without a main part, the object fields come from a_shadow too. */
@@ -103,7 +103,7 @@ namespace SceneRenderer::Draws
 	{
 		a_input.pipelineIndex = a_input.recordIndex = a_input.decalOrdinal = a_input.shadowRow = 0;
 		a_input.fadeDistance = 0.0f;
-		a_input.flags &= ~(kInputDrawable | (ObjectFocusOnly(a_input.flags) ? 0u : kObjectDecal) | kObjectForward);
+		a_input.flags &= ~(kInputDrawable | kInputNoDepthTest | (ObjectFocusOnly(a_input.flags) ? 0u : kObjectDecal) | kObjectForward);
 		a_input.view.mask &= ~MainSideBits();
 		return a_input;
 	}

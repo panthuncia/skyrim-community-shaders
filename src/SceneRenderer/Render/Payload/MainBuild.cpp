@@ -984,7 +984,8 @@ namespace SceneRenderer::Draws
 		const std::uint32_t ordinal = decal ? tables.rangeOrdinal[o] : 0u;
 		const std::uint32_t ranges = DrawnRangesOf(tables, o);
 		const bool drawable = InSet(o) && blocks.setIndex != Lookups::kNone && pair != r.pairs.end() && pair->second.ok;
-		a_input = { drawable ? blocks.setIndex : 0u, drawable ? pair->second.slot : 0u, object.geometryIndex, object.flags | (drawable ? kInputDrawable : 0u),
+		a_input = { drawable ? blocks.setIndex : 0u, drawable ? pair->second.slot : 0u, object.geometryIndex,
+			drawable ? DrawableInputFlags(object.flags, tables.pipelines[object.pipelineIndex].rasterFlags) : object.flags,
 			{ MainMaskOf(tables, o) }, o, ordinal, ranges, StreamGeometry(tables, o, in.addresses.streamBuffer) };
 		SetFadeRow(a_input, objectRoots, tables, o);
 		if (!drawable)
@@ -1822,7 +1823,8 @@ namespace SceneRenderer::Draws
 		} else {
 			if (o < body.objectState.size())
 				body.objectState[o] = kObjectStateDrawable;
-			drawInputs.push_back({ blocks.setIndex, recordIndex, object.geometryIndex, object.flags | kInputDrawable, { MainMaskOf(tables, o) },
+			drawInputs.push_back({ blocks.setIndex, recordIndex, object.geometryIndex,
+				DrawableInputFlags(object.flags, tables.pipelines[object.pipelineIndex].rasterFlags), { MainMaskOf(tables, o) },
 				static_cast<std::uint32_t>(o), 0, ranges, streamIndex });
 			SetFadeRow(drawInputs.back(), objectRoots, tables, o);
 			if (!ranges) {

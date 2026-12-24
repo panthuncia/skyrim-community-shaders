@@ -1657,6 +1657,7 @@ rebuilds the graph there, so a frame's passes always match its conditions.
     cover it. Tree LOD's bound is a box, and Grass Optimizations' tightness is set for the cube.
 -   Both compare with `kDepthMargin = 1e-4`, because the HZB holds stored depth under the viewport range while the bound is in raw
     clip space. A bound that reaches w <= 1e-4 or the near plane is kept.
+-   A forward draw whose pipeline tests no depth shows through walls, so its input (`kInputNoDepthTest`) skips the test.
 -   The HZB leaves the first-person model and the rooms' stencil draws out (fewer occluders, never more).
 -   Without the feature, or when its program fails, culling is frustum-only.
 
