@@ -454,6 +454,13 @@ void ORGVolumetricClouds::FollowVersions(PhysicalSky& a_feature)
 	}
 }
 
+const ORGCloudInputs::Inputs* ORGVolumetricClouds::LatestInputs()
+{
+	const auto& state = Get().impl;
+	const auto* seen = state ? state->observed.Latest() : nullptr;
+	return seen ? &seen->key.inputs : nullptr;
+}
+
 std::uint32_t ORGVolumetricClouds::WrittenSlot()
 {
 	const auto& state = Get().impl;

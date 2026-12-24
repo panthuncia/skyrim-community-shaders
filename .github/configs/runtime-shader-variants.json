@@ -393,8 +393,7 @@
             { "profile": "cs_5_0", "entry": "OpeningEntries", "defines": ["OPENING_CELLS"] },
             { "profile": "vs_5_0", "entry": "ProjectOpening", "defines": ["OPENING_COMPOSITE"] },
             { "profile": "ps_5_0", "entry": "MergeEntries", "defines": ["OPENING_COMPOSITE"] },
-            { "profile": "ps_5_0", "entry": "CloseShadowDepth", "defines": ["OPENING_COMPOSITE"] },
-            { "profile": "ps_5_0", "entry": "PreviewShadowMap", "defines": ["OPENING_COMPOSITE"] }
+            { "profile": "ps_5_0", "entry": "CloseShadowDepth", "defines": ["OPENING_COMPOSITE"] }
         ],
         "InteriorSun/OpeningShell.hlsl": [
             { "profile": "vs_5_0", "entry": "ShellVS", "defines": [] },

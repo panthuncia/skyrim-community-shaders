@@ -91,7 +91,6 @@ void LocalNdfManager::SetupResources()
 	if (!ORGCloudMaps::On())
 		weights->Update(layerWeights.data(), sizeof(float4));
 	targets.clear();
-	previews.clear();
 	activeAssets.clear();
 }
 
@@ -237,9 +236,7 @@ bool LocalNdfManager::Update(const NdfSettings& settings, NdfTextureManager& tex
 		modeling = CreateLocalTexture(dimension, count, "PhysicalSky::LocalNdfModeling");
 		maximum = CreateLocalTexture(dimension, count, "PhysicalSky::LocalNdfMaximum");
 		targets.clear();
-		previews.clear();
 		targets.resize(count);
-		previews.resize(count);
 		std::array<Texture2D*, 3> maps{ height.get(), modeling.get(), maximum.get() };
 		for (uint32_t slice = 0; slice < count; ++slice) {
 			for (uint32_t map = 0; map < maps.size(); ++map) {
@@ -491,50 +488,15 @@ void LocalNdfManager::DrawSettings(NdfSettings& settings, const std::string& wor
 		ImGui::TextWrapped("%s: %s", T(TKEY("local_ndf_rejected"), "Rejected local cloud asset"), asset.c_str());
 }
 
-void LocalNdfManager::DrawDebug(NdfTextureManager& textures, float scale)
+void LocalNdfManager::DrawDebug()
 {
 	if (!ImGui::TreeNode(T(TKEY("local_ndf_debug"), "Local NDF resources")))
 		return;
 	ImGui::Text("%s: %zu", T(TKEY("local_ndf_active"), "Active transition endpoints"), activeAssets.size());
 	ImGui::Text("%s: %.2f", T(TKEY("local_ndf_effective_texel"), "Effective texel size (m; atlas limited to 2048)"), effectiveTexelSize);
 	ImGui::Text("XY: %.2f, %.2f; Z: %.2f .. %.2f", rect.x, rect.y, altitude.x, altitude.x + altitude.y);
-	auto& sky = globals::features::physicalSky;
-	for (size_t i = 0; i < activeAssets.size(); ++i) {
-		ImGui::PushID(static_cast<int>(i));
+	for (size_t i = 0; i < activeAssets.size(); ++i)
 		ImGui::Text("%s: %.4f", activeAssets[i].c_str(), layerWeights[i].x);
-		std::array<Texture2D*, 3> maps{ height.get(), modeling.get(), maximum.get() };
-		const char* labels[] = { T(TKEY("local_ndf_debug_height"), "Height / influence"),
-			T(TKEY("local_ndf_debug_model"), "Modeling / opacity"), T(TKEY("local_ndf_debug_maximum"), "Maximum floor") };
-		for (size_t map = 0; map < maps.size(); ++map) {
-			auto& preview = previews[i][map];
-			if (!preview) {
-				auto desc = maps[map]->desc;
-				desc.ArraySize = 1;
-				desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-				preview = eastl::make_unique<Texture2D>(desc, "PhysicalSky::LocalNdfPreview");
-				preview->CreateSRV({ .Format = desc.Format, .ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D, .Texture2D = { .MipLevels = 1 } });
-			}
-			globals::d3d::context->CopySubresourceRegion(preview->resource.get(), 0, 0, 0, 0, maps[map]->resource.get(), static_cast<UINT>(i), nullptr);
-			const auto id = "localState" + std::to_string(i) + "Map" + std::to_string(map);
-			sky.DrawDebugCloudTexture(preview->srv.get(), id.c_str(), labels[map], scale);
-		}
-		ImGui::PopID();
-	}
-	auto sources = activeAssets;
-	sources.insert(sources.end(), rejectedAssets.begin(), rejectedAssets.end());
-	std::ranges::sort(sources);
-	sources.erase(std::unique(sources.begin(), sources.end()), sources.end());
-	for (size_t i = 0; i < sources.size(); ++i) {
-		const auto path = AssetPath(sources[i]);
-		if (path.empty())
-			continue;
-		ImGui::PushID(static_cast<int>(i));
-		ImGui::TextUnformatted(sources[i].c_str());
-		sky.DrawDebugCloudTexture(textures.Query((path / "Height.dds").string()), "heightInput", T(TKEY("local_ndf_height_input"), "Height input"), scale);
-		sky.DrawDebugCloudTexture(textures.Query((path / "Modeling.dds").string()), "modelInput", T(TKEY("local_ndf_model_input"), "Modeling input / alpha mask"), scale);
-		sky.DrawDebugCloudTexture(textures.Query((path / "Mask.dds").string()), "maskInput", T(TKEY("local_ndf_mask_input"), "Optional mask input"), scale, true);
-		ImGui::PopID();
-	}
 	ImGui::TreePop();
 }
 

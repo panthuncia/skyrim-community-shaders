@@ -67,6 +67,9 @@ public:
 	/** @brief The reprojected transmittance and luminance this frame's run writes or wrote, for what D3D11 binds. Render thread. */
 	static std::array<ID3D11ShaderResourceView*, 2> CurrentViews(const PhysicalSky& a_feature);
 
+	/** @brief The inputs the last staged frame read, for the settings page's preview. Null before the first. Render thread. */
+	static const ORGCloudInputs::Inputs* LatestInputs();
+
 	/** @brief The set of reprojected targets the last committed run wrote: 0 for kVolTrCurrentId, 1 for kVolTrCurrent1Id. Render thread. */
 	static std::uint32_t WrittenSlot();
 

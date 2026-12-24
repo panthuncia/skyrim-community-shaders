@@ -128,7 +128,6 @@ namespace
 		Cascade mergedEntry;
 		InteriorSunOpenings::Detector detector;
 		float3 shellMin{}, shellMax{};
-		std::unique_ptr<InteriorSunOpenings::ShadowMapPreview> preview;
 		RE::TESObjectCELL* cell{};
 		std::chrono::steady_clock::time_point nextScan{};
 		Pipeline pipeline;
@@ -636,10 +635,6 @@ namespace
 		const auto& settings = globals::features::interiorSun.settings;
 		cascade.detectOpenings = !auxiliary && settings.DetectOpenings && !windows.detectionFailed &&
 		                         windows.detector.Prepare(cascade.openings, target, slice, eye, adjust, settings.MinimumOpeningWidth, settings.MaximumOpeningWidth, settings.MinimumDepthDrop, settings.MinimumRimCoverage, settings.ForceDoubleSidedRendering, settings.TraceOpeningRims);
-		if (windows.preview && !cascade.detectOpenings && !auxiliary) {
-			cascade.openings.target = target;
-			cascade.openings.slice = slice;
-		}
 		const bool written = windows.panes.empty() ? cascade.detectOpenings : Rasterize(cascade, eye, adjust, auxiliary ? nullptr : dsv.get());
 		if (!written)
 			return false;
@@ -1024,14 +1019,11 @@ void InteriorSun::PostShadowMaps()
 {
 	if (!InteriorSunWindows::Wanted())
 		return;
-	auto* preview = windows.preview.get();
 	for (size_t i = 0; i < kCascadeCount; ++i) {
 		auto& cascade = windows.cascades[i];
-		// A reused cascade's entries and preview stay valid with its depth, unless it was drawn while shaders were off.
+		// A reused cascade's entries stay valid with its depth, unless it was drawn while shaders were off.
 		cascade.held = cascade.held && windows.shadowPhase && !cascade.written && ShadowCascadeCacheFix::IsReused(i) &&
 		               cascade.drawCount == ShadowCascadeCacheFix::DrawCount(i);
-		if (preview && !cascade.held)
-			preview->cascades[i].drawn = false;
 	}
 	if (!windows.shadowPhase) {
 		constexpr uint32_t kIdleReleaseFrames = 600;
@@ -1055,7 +1047,7 @@ void InteriorSun::PostShadowMaps()
 						SizeCascade(merged, cascade.width, cascade.height);
 					auto& pipeline = windows.pipeline;
 					windows.detector.Draw(cascade.openings, panes, merged.rtv.get(), merged.srv.get(),
-						pipeline.fullscreenVS.get(), pipeline.raster.get(), pipeline.writeDepth.get(), pipeline.samplers, preview, i);
+						pipeline.fullscreenVS.get(), pipeline.raster.get(), pipeline.writeDepth.get(), pipeline.samplers);
 					if (panes) {
 						std::swap(cascade.srv, merged.srv);
 						std::swap(cascade.rtv, merged.rtv);
@@ -1072,8 +1064,6 @@ void InteriorSun::PostShadowMaps()
 					windows.detector.CloseShadowDepth(cascade.openings, cascade.srv.get(), pipeline.fullscreenVS.get(), pipeline.raster.get(), pipeline.writeDepth.get());
 				}
 			}
-			if (preview && !cascade.detectOpenings)
-				preview->Draw(i, cascade.openings, cascade.srv.get(), windows.pipeline.fullscreenVS.get(), windows.pipeline.raster.get());
 			cascade.held = true;
 			cascade.drawCount = ShadowCascadeCacheFix::DrawCount(i);
 		}
@@ -1091,7 +1081,6 @@ void InteriorSun::OnSceneTransitionReset(bool)
 	for (auto& cascade : windows.cascades)
 		cascade.held = false;
 	ShadowCascadeCacheFix::Invalidate();
-	windows.preview.reset();
 	ReleaseWindowObjects();
 }
 
@@ -1115,7 +1104,6 @@ void InteriorSun::ClearShaderCache()
 	UnbindCaster();
 	windows.pipeline = {};
 	windows.detector = {};
-	windows.preview.reset();
 	windows.nextScan = {};
 	windows.detectionFailed = false;
 	windows.failed = false;
@@ -1133,43 +1121,8 @@ void InteriorSun::DrawDebugSection()
 			unsigned(inexact.size()));
 		for (const auto& rule : inexact)
 			ImGui::BulletText("%s", rule.c_str());
+	} else {
+		ImGui::TextDisabled("%s", T(TKEY("no_inexact_mesh_lists"), "Drawcall Limit Fix applies every window rule exactly."));
 	}
-	if (RenderGraph::Engine::Native::Requested()) {
-		ImGui::TextDisabled("%s", T(TKEY("shadow_map_d3d11"), "The shadow map preview needs the D3D11 renderer."));
-		return;
-	}
-	section.Hint(T(TKEY("shadow_map_legend"), "Gray shows shadow depth. Orange marks detected openings and open parts of mapped windows."));
-	if (windows.receiverBound) {
-		if (!windows.preview) {
-			windows.preview = std::make_unique<InteriorSunOpenings::ShadowMapPreview>(kCascadeCount);
-			// Previews need the depth from before openings close it, so reused cascades must be drawn again.
-			ShadowCascadeCacheFix::Invalidate();
-		}
-		auto& preview = *windows.preview;
-		preview.visibleThisFrame = true;
-		const auto count = std::ranges::count(preview.cascades, true, &InteriorSunOpenings::ShadowMapPreview::Cascade::drawn);
-		const float gap = 2.0f * ImGui::GetStyle().CellPadding.x;
-		const float rowWidth = float(count) * preview.kPreviewSize + float(count - 1) * gap;
-		if (count && ImGui::BeginTable("##ShadowMaps", int(count), ImGuiTableFlags_SizingStretchSame, { std::min(rowWidth, ImGui::GetContentRegionAvail().x), 0 })) {
-			for (size_t i = 0; i < preview.cascades.size(); ++i) {
-				const auto& cascade = preview.cascades[i];
-				if (!cascade.drawn || !ImGui::TableNextColumn())
-					continue;
-				ImGui::Text(T(TKEY("shadow_cascade"), "Shadow Cascade %u"), unsigned(i));
-				const float size = std::clamp(ImGui::GetContentRegionAvail().x, 1.0f, float(cascade.image->desc.Width));
-				ImGui::Image(cascade.image->srv.get(), { size, size });
-			}
-			ImGui::EndTable();
-		}
-		if (count)
-			return;
-	}
-	ImGui::TextDisabled("%s", T(TKEY("shadow_map_unavailable"), "Waiting for an interior sun shadow map."));
-}
-
-void InteriorSun::Reset()
-{
-	if (windows.preview && !std::exchange(windows.preview->visibleThisFrame, false))
-		windows.preview.reset();
 }
 #undef I18N_KEY_PREFIX

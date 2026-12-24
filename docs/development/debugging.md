@@ -165,6 +165,10 @@ All options are in [FlickerScope](../../tools/cs-test/README.md#flickerscope).
 
 ## Looking at GPU data
 
+To look at a texture in the running game, open the **Texture Viewer** on the menu's Shader Debug page. It lists every render graph
+texture by name and shows any mip, slice and channel with a value range. A pass of your own needs nothing for this but a texture
+name. Greyed out textures share their memory within a frame: use a frame capture for those, and for DCLF's own buffers and images.
+
 From the least effort to the most:
 
 1. **Existing reports.** `--set env.CS_DCLF_STATS=1` logs DCLF's counts every 300 frames, and `CS_DCLF_PARITY=1` compares what it

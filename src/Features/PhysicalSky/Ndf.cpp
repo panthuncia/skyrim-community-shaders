@@ -435,7 +435,7 @@ void NdfManager::DrawNdfNoise(NdfSettings& settings, NdfTextureManager& textures
 	}
 }
 
-void NdfManager::DrawPreview(float a_size)
+void NdfManager::DrawPreview()
 {
 	const char* channels[] = {
 		T(TKEY("ndf_preview_off"), "Off"),
@@ -452,8 +452,7 @@ void NdfManager::DrawPreview(float a_size)
 		T(TKEY("ndf_preview_height_variation"), "Height variation")
 	};
 	ImGui::Combo(T(TKEY("ndf_preview"), "NDF component"), &preview, channels, IM_ARRAYSIZE(channels));
-	if (preview && texPreview && generatedValid && generatedData.preview == static_cast<uint32_t>(preview))
-		ImGui::Image(texPreview->srv.get(), { a_size, a_size * texPreview->desc.Height / texPreview->desc.Width });
+	Util::SettingHint(T(TKEY("ndf_preview_hint"), "Writes one component of the generated weather map to the texture PhysicalSky::NdfPreview, for the texture viewer on the Shader Debug page."));
 }
 
 #undef I18N_KEY_PREFIX

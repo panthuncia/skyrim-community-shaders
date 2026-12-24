@@ -295,13 +295,6 @@ void TerrainShadows::DrawDebugSection()
 		ImGui::TextUnformatted(fmt::format("PxSize: ({}, {})", shadowUpdateCBData.PxSize.x, shadowUpdateCBData.PxSize.y).c_str());                 // i18n-ignore: field name
 	}
 	ImGui::Unindent();
-
-	static float debugRescale = .1f;
-	ImGui::SliderFloat(T(TKEY("view_resize"), "View Resize"), &debugRescale, 0.f, 1.f);
-
-	if (texShadowHeight) {
-		BUFFER_VIEWER_NODE_BULLET(texShadowHeight, debugRescale)
-	}
 }
 
 void TerrainShadows::ClearShaderCache()

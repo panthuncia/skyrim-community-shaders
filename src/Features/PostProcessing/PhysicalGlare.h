@@ -265,10 +265,6 @@ struct PhysicalGlare : public PostProcessFeature
 	bool apertureDirty = true;
 	float tearFilmTimeAccum = 0.f;
 
-	// The frame the debug view last showed texGlarePacked, a D3D11 texture only the D3D11 path writes.
-	uint debugViewFrame = 0;
-	bool debugViewDrawn = false;
-
 	uint currentFFTResolution = 0;
 	// A failed creation turns the glare off for the session: it is not retried.
 	bool targetsFailed = false;
@@ -287,8 +283,6 @@ struct PhysicalGlare : public PostProcessFeature
 	virtual void SaveSettings(json&) override;
 
 	virtual void DrawSettings() override;
-	virtual bool HasDebugSection() const override { return true; }
-	virtual void DrawDebugSection() override;
 
 	virtual void Draw(TextureInfo&) override;
 

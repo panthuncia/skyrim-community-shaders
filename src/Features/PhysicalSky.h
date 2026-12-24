@@ -7,7 +7,6 @@
 #include "Utils/ChangeKey.h"
 #include "Utils/NativeHooks.h"
 #include "Utils/Setting.h"
-#include "Utils/TexturePreview.h"
 
 #include "PhysicalSky/Aerosol.h"
 #include "PhysicalSky/AtmosphereLutCache.h"
@@ -487,19 +486,8 @@ struct PhysicalSky final : public Feature
 	bool shadowVolumeMarchedLastFrame = false;
 	eastl::unique_ptr<Texture2D> texCloudShadowMean = nullptr;
 
-	// ImGui::Image cannot sample a cubemap or a volume texture, so those are shown
-	// through a 2D view built from the resource itself.
-	ankerl::unordered_dense::map<ID3D11Resource*, winrt::com_ptr<ID3D11ShaderResourceView>> debugCubeFaceSrvs;
-	int32_t debugCubeFace = 0;
-	eastl::unique_ptr<Texture2D> debugApSlice = nullptr;
-	TexturePreview texturePreview;
 	std::array<bool, 2> showCloudWeatherPreview{};
 	std::array<int, 2> cloudWeatherPreviewChannel{};
-	void DrawDebugCloudTexture(ID3D11ShaderResourceView* srv, const char* id, const char* label, float scale, bool scalar = false);
-	ID3D11ShaderResourceView* GetDebugCubeFaceSrv(Texture2D* a_texture);
-	ID3D11ShaderResourceView* GetDebugVolumeSliceSrv(ID3D11ShaderResourceView* a_srv, eastl::unique_ptr<Texture2D>& a_target);
-	void DrawDebugCube(Texture2D* a_texture, const char* a_label, float a_scale);
-	void DrawDebugVolume(ID3D11ShaderResourceView* a_srv, const char* a_label, eastl::unique_ptr<Texture2D>& a_target, float a_scale);
 
 	winrt::com_ptr<ID3D11ShaderResourceView> baseShapeNoiseSrv = nullptr;
 	winrt::com_ptr<ID3D11ShaderResourceView> cloudProfileLutSrv = nullptr;

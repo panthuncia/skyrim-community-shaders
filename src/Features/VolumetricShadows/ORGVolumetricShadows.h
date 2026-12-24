@@ -36,9 +36,6 @@ public:
 
 	/** @brief Both mips. Null when inactive. */
 	ID3D11ShaderResourceView* SharedShadowMapSRV() const;
-
-	/** @brief For the settings' buffer viewer. Null when inactive. */
-	ID3D11Texture2D* SharedShadowMapTexture() const;
 	~ORGVolumetricShadows();
 
 private:

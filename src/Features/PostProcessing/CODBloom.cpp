@@ -46,16 +46,6 @@ void CODBloom::DrawSettings()
 	Util::SliderFloat(T("feature.post_processing.codbloom.intensity", "Intensity"), settings.MipBlendFactor[mipLevel - 1], 0.f, 1.f, "%.2f");
 }
 
-void CODBloom::DrawDebugSection()
-{
-	Util::SectionCard card("##CODBloomMips", ICON_TI_SPARKLES, T("feature.post_processing.codbloom.debug_card_mips", "Bloom Mips"));
-	static int mip = 0;
-	ImGui::SliderInt(T("feature.post_processing.codbloom.debug_mip_level", "Debug Mip Level"), &mip, 0, (int)mipCount - 1, "%d", ImGuiSliderFlags_NoInput | ImGuiSliderFlags_AlwaysClamp);
-	Util::SettingHint(T("feature.post_processing.codbloom.debug_mip_hint", "Shows one mip of the bloom texture, from full size down to the smallest."), false);
-	if (texBloomMipSRVs[mip] && texBloom)
-		ImGui::Image(texBloomMipSRVs[mip].get(), { texBloom->desc.Width * .2f, texBloom->desc.Height * .2f });
-}
-
 void CODBloom::RestoreDefaultSettings()
 {
 	settings = {};
