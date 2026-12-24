@@ -108,8 +108,28 @@ namespace SceneRenderer
 		const auto* input = lane.input.get();
 		auto* const source = lane.drawFamilySource[f];
 		if (!input || !source || input->targets.colorCount == 0 || input->targets.depth == DXGI_FORMAT_UNKNOWN || !input->frontCCW || !input->states ||
-			!zLayout || !FamilySignature(a_family))
+			!zLayout)
 			return;
+		// Made once with the layouts, so a missing signature never comes. Its creation logged why.
+		if (!FamilySignature(a_family)) {
+			t.failed = true;
+			t.counters.failed.fetch_add(1, std::memory_order_relaxed);
+			lane.dirty = true;
+			NoteDropped("pipelines", "a draw family's pipelines cannot be built", family.label);
+			return;
+		}
+		// The program needs no engine state, so it compiles while the state is still to come.
+		ProgramFailure programFailed;
+		const auto drawProgram = ShaderPrograms::Get().FindDrawFamily(a_family, *source, &programFailed);
+		if (programFailed.failed) {
+			if (precompile.familyStartupOnly[f])
+				return ForgetStartupFamily(f, ProgramFailureReason(programFailed));
+			RequireCompiled(programFailed);
+			t.failed = t.programFailed = true;
+			t.counters.failed.fetch_add(1, std::memory_order_relaxed);
+			lane.dirty = true;
+			return;
+		}
 		// Colour blends as the engine's write mode the program names. Another mode is asked of the render thread once. If inexpressible,
 		// the family is not drawn.
 		const auto& program = family.contribution.program;
@@ -136,17 +156,6 @@ namespace SceneRenderer
 			lane.dirty = true;
 			logger::warn("[DCLF] {}'s pipelines cannot be built: write mode {}'s state cannot be read; {}", family.label, program.writeMode, family.nativeNote);
 			NoteDropped("pipelines", "a draw family's pipelines cannot be built", family.label);
-			return;
-		}
-		ProgramFailure programFailed;
-		const auto drawProgram = ShaderPrograms::Get().FindDrawFamily(a_family, *source, &programFailed);
-		if (programFailed.failed) {
-			if (precompile.familyStartupOnly[f])
-				return ForgetStartupFamily(f, ProgramFailureReason(programFailed));
-			RequireCompiled(programFailed);
-			t.failed = t.programFailed = true;
-			t.counters.failed.fetch_add(1, std::memory_order_relaxed);
-			lane.dirty = true;
 			return;
 		}
 		if (!drawProgram)
@@ -179,7 +188,7 @@ namespace SceneRenderer
 				WakePipelineLane();
 			});
 		t.counters.requested.fetch_add(1, std::memory_order_relaxed);
-		if (!precompile.families[f])
+		if (!precompile.listedFamilies[f])
 			logger::warn("[DCLF] on-demand pipeline build: {} (draw family), write mode {}", family.label, program.writeMode);
 	}
 

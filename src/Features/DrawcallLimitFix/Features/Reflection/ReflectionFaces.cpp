@@ -39,7 +39,7 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 
 		// Set at install, then render thread only.
 		FaceOriented faceOriented = nullptr;
-		RootsOwned rootsOwned = nullptr;
+		RootStatesOf rootStates = nullptr;
 		// The LOD roots the running or last update added (AddLodRoot). Game thread.
 		std::uint32_t updateLodRoots = 0;
 		// The face being drawn's LOD roots. Render thread.
@@ -243,7 +243,7 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 	}
 
 	void SetFaceOriented(FaceOriented a_callback) { faceOriented = a_callback; }
-	void SetRootsOwned(RootsOwned a_callback) { rootsOwned = a_callback; }
+	void SetRootStates(RootStatesOf a_callback) { rootStates = a_callback; }
 	std::uint32_t UpdateLodRoots() { return updateLodRoots; }
 	std::uint32_t FaceLodRoots() { return faceLodRoots; }
 
@@ -276,7 +276,7 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 	DrawnFaces DrawRecorded(std::span<const ::RenderGraph::Engine::Native::WaterEffects::Face> a_faces)
 	{
 		// A face is drawn only while DCLF can draw every LOD root a face shows. It cannot before the load's first publications.
-		const std::uint32_t owned = rootsOwned();
+		const auto [owned, waiting, failed] = rootStates();
 		DrawnFaces result;
 		for (const auto& face : a_faces) {
 			const CubeView view{ .translate = face.translate, .scale = face.scale, .frustum = face.frustum, .port = face.port };
@@ -291,7 +291,11 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 			if (owned != (kLodRoots | kTreeRoot)) {
 				++faceStats.left;
 				faceStats.leftWhy = fmt::format("DCLF cannot draw its LOD roots yet (it can draw {:#x})", owned);
-				LoadHold::NoteUndrawable(LoadHold::View::Reflection, fmt::format("reflection face {}: {}", face.face, faceStats.leftWhy));
+				// The face keeps its last picture. A load's hold waits for it, unless what is missing cannot be built. Outside a hold it is an
+				// error, unless what is missing is still building.
+				const std::uint32_t missing = (kLodRoots | kTreeRoot) & ~owned;
+				if (missing & ~(LoadHold::Active() ? failed : waiting))
+					LoadHold::NoteUndrawable(LoadHold::View::Reflection, fmt::format("reflection face {}: {}", face.face, faceStats.leftWhy));
 				// The face is still the view's: the view's coverage starts from its camera.
 				ShadowCameras::Camera camera;
 				(void)FaceViewOf(view, face.face, CubeSize(), camera);

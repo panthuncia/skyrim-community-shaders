@@ -114,6 +114,7 @@ namespace SceneRenderer::LoadHold
 			SceneCoverage::Result coverage;
 			std::array<std::uint32_t, kSetWaitReasons> peakWaiting{};
 			std::uint64_t builds = 0;  // any finished build counts as progress
+			std::uint32_t startupKeys = 0;  // so does a listed key the startup step finished
 			std::uint64_t baseWindows = 0;  // so does any finished base window
 			// Nearby actors the engine has not given 3D yet, at the hold's first world frame and at its release (~0u: not counted).
 			std::uint32_t actorsWithout3DFirst = ~0u, actorsWithout3DLast = ~0u;
@@ -336,9 +337,9 @@ namespace SceneRenderer::LoadHold
 			const auto claims = Scene::FrameView::Get().FrameClaims();
 			logger::warn(
 				"[DCLF] load hold: released after {} frames, {:.0f} ms ({}), {}. Still waiting: objects by reason: {}; "
-				"draw families {}; claims {}; the installed publication {} (built {}, committed at frame {}, the world's first frame {}); a view held this frame: "
+				"draw families {}; startup pipeline keys {}; claims {}; the installed publication {} (built {}, committed at frame {}, the world's first frame {}); a view held this frame: "
 				"{}; waited for: {}; actors without 3D: {} at the first world frame, {} now. What is not ready is not drawn until it is. Claims gate: {}",
-				hold.frames, ms, mode, a_why, WaitingText(publication), IndirectDraws::Get().DrawFamiliesWaiting(),
+				hold.frames, ms, mode, a_why, WaitingText(publication), IndirectDraws::Get().DrawFamiliesNotReady(), DrawPipelines::Get().PrecompileKeysHoldingLoads(),
 				claims ? (hold.settled ? "installed, unchanged" : "installed, changing") : "not installed", publication ? publication->sequence : 0ull,
 				publication && publication->built, publication ? publication->commitFrame : 0u, hold.firstFrame, hold.heldThisFrame ? "yes" : "no", WaitedText(),
 				hold.actorsWithout3DFirst, hold.actorsWithout3DLast, FrameDriver::Get().DescribeClaimsGate());
@@ -357,11 +358,12 @@ namespace SceneRenderer::LoadHold
 			const bool stable = claims && claims.get() == hold.claims && claims->frame == hold.claimsFrame;
 			hold.claims = claims.get();
 			hold.claimsFrame = claims ? claims->frame : 0u;
-			const std::uint32_t families = IndirectDraws::Get().DrawFamiliesWaiting();
+			// A family with nothing to draw yet counts too: the engine attaches its objects once the hold ended.
+			const std::uint32_t families = IndirectDraws::Get().DrawFamiliesNotReady();
 			// Not every frame draws every family's objects (a frame draws two reflection faces), so a program still building counts by itself.
 			const bool lag = hold.lagThisFrame || a_familyPrograms;
-			// The startup pipeline step still building: the world shows once every object it lists can draw.
-			const bool precompiling = DrawPipelines::Get().PrecompileHoldsLoads();
+			// The startup pipeline step's listed keys still building: the world shows once every object they are for can draw.
+			const bool precompiling = DrawPipelines::Get().PrecompileKeysHoldingLoads() != 0;
 			// While Interior Sun clips the sun's casters at windows or has them drawn unculled, each caster casts no shadow until its pipelines are built.
 			const std::uint32_t windowCasters = IndirectDraws::Get().SunWindowCastersWaiting();
 			const bool others = fresh && objectsSettled && stable && !families && !lag && !hold.heldThisFrame && !precompiling && !windowCasters;
@@ -656,6 +658,43 @@ namespace SceneRenderer::LoadHold
 		}
 	}
 
+	namespace
+	{
+		/**
+		 * @brief Render thread, for a frame that counts. Notes the hold's progress. a_familyRequested and a_familyDone are the engine-draw
+		 * families' programs. True while shaders or pipelines are still building.
+		 */
+		bool NoteProgress(std::uint32_t a_waits, std::uint64_t a_familyRequested, std::uint64_t a_familyDone)
+		{
+			// A cold shader cache builds for many seconds while the counts stand still, so every finished build counts as progress.
+			// A pipeline waits for its SPIR-V stages first, so a finished shader program counts too.
+			const auto pipelines = DrawPipelines::Get().GetStats();
+			const auto programs = ShaderPrograms::Get().GetStats();
+			const std::uint64_t programsDone =
+				std::uint64_t(programs.ready) + programs.failed + programs.shadowReady + programs.shadowFailed + a_familyDone;
+			// The stages cover the programs these counts leave out (the draw families' and the forward ones). A startup key promoted by play
+			// counts by its entry, and the step's listed keys by the step: a pipeline no object uses is let go without a ready count.
+			// The pipelines of the expander's guesses are no progress, since the hold does not wait for them.
+			const auto stages = ShaderPrograms::CountStages();
+			const std::uint64_t builds =
+				std::uint64_t(pipelines.ready) + pipelines.failed + pipelines.shadowReady + pipelines.shadowFailed + pipelines.playBuildsFinished + stages.finished + programsDone;
+			const auto startupKeys = DrawPipelines::Get().PrecompileKeysHoldingLoads();
+			const bool compiling = pipelines.buildsInFlight > 0 || startupKeys > 0 || stages.requested > stages.finished ||
+			                       std::uint64_t(programs.requested) + programs.shadowRequested + a_familyRequested > programsDone;
+			if (builds != std::exchange(hold.builds, builds) || startupKeys < std::exchange(hold.startupKeys, startupKeys))
+				hold.progress = std::chrono::steady_clock::now();
+			// A material waits for each of its textures' base windows, and a load posts hundreds of them, so a material's count stands
+			// still while they build. A slow disk takes seconds, so every finished base window counts as progress too.
+			if (const auto windows = TextureStreaming::BaseWindowsBuilt(); windows != std::exchange(hold.baseWindows, windows))
+				hold.progress = std::chrono::steady_clock::now();
+			if (a_waits == ~0u || a_waits < hold.best) {
+				hold.best = a_waits == ~0u ? hold.best : a_waits;
+				hold.progress = std::chrono::steady_clock::now();
+			}
+			return compiling;
+		}
+	}
+
 	void OnFrameEnd()
 	{
 		const std::lock_guard lock(HoldLock());
@@ -724,25 +763,7 @@ namespace SceneRenderer::LoadHold
 		std::uint32_t waits = 0;
 		const auto familyPrograms = Family::EngineDrawPrograms::ProgramCounts();
 		hold.settled = Settled(waits, familyPrograms.requested > familyPrograms.done) ? hold.settled + 1 : 0;
-		// A cold shader cache builds for many seconds while the counts stand still, so every finished build counts as progress.
-		// A pipeline waits for its SPIR-V stages first, so a finished shader program counts too.
-		const auto pipelines = DrawPipelines::Get().GetStats();
-		const auto programs = ShaderPrograms::Get().GetStats();
-		const std::uint64_t programsDone =
-			std::uint64_t(programs.ready) + programs.failed + programs.shadowReady + programs.shadowFailed + familyPrograms.done;
-		const std::uint64_t builds =
-			std::uint64_t(pipelines.ready) + pipelines.failed + pipelines.shadowReady + pipelines.shadowFailed + programsDone;
-		const bool compiling = pipelines.buildsInFlight > 0 || std::uint64_t(programs.requested) + programs.shadowRequested + familyPrograms.requested > programsDone;
-		if (builds != std::exchange(hold.builds, builds))
-			hold.progress = std::chrono::steady_clock::now();
-		// A material waits for each of its textures' base windows, and a load posts hundreds of them, so a material's count stands
-		// still while they build. A slow disk takes seconds, so every finished base window counts as progress too.
-		if (const auto windows = TextureStreaming::BaseWindowsBuilt(); windows != std::exchange(hold.baseWindows, windows))
-			hold.progress = std::chrono::steady_clock::now();
-		if (waits == ~0u || waits < hold.best) {
-			hold.best = waits == ~0u ? hold.best : waits;
-			hold.progress = std::chrono::steady_clock::now();
-		}
+		const bool compiling = NoteProgress(waits, familyPrograms.requested, familyPrograms.done);
 		// The shadow epoch cannot record without its pipelines, so builds in flight get longer before they count as a stall.
 		// A build that never finishes still ends the hold.
 		const double stallMs = compiling ? kBuildStallMs : kStallMs;

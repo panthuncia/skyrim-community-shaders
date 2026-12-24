@@ -410,6 +410,9 @@ namespace SceneRenderer
 		{
 			rhi::PipelineHandle pipeline{};
 			bool ready = false;
+			// An exterior needs the pipeline and it is still to come, or it cannot be built. The game half writes these while the render
+			// side reads them.
+			std::atomic<bool> building{ false }, failed{ false };
 			std::vector<std::byte> row, faceRow, faceHeader;
 		};
 		std::array<FamilyFaces, Extensions::kDrawFamilies> faces;

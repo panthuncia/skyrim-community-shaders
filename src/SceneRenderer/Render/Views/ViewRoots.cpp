@@ -28,4 +28,22 @@ namespace SceneRenderer
 				owned |= Api::ViewRootBit(static_cast<Api::ViewRoot>(r));
 		return owned;
 	}
+
+	IndirectDraws::LodRootGaps IndirectDraws::ViewLodRootGaps(Api::ViewSetId a_view) const
+	{
+		LodRootGaps gaps;
+		if (!ViewDrawable(a_view) || !impl->ViewCovered(a_view))
+			return gaps;
+		const auto& state = impl->View(a_view);
+		for (std::size_t f = 0; f < Extensions::kDrawFamilies; ++f) {
+			const auto root = Extensions::DrawFamilies()[f].contribution.faces.root;
+			if (root >= Api::ViewRoot::Count || state.facesOwned[f])
+				continue;
+			if (impl->familyFailed[f] || state.faces[f].failed)
+				gaps.failed |= Api::ViewRootBit(root);
+			else if (impl->familyBuilding[f] || state.faces[f].building)
+				gaps.waiting |= Api::ViewRootBit(root);
+		}
+		return gaps;
+	}
 }

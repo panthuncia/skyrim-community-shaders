@@ -324,6 +324,11 @@ namespace SceneRenderer
 		/** @brief Render thread. The draw families whose decision this frame waited for their pipelines. */
 		std::uint32_t DrawFamiliesWaiting() const;
 		/**
+		 * @brief Render thread. The draw families that wait, or whose pipelines (the main view's or a view's faces') are still to come
+		 * though they have nothing to draw yet. A load's hold waits for them: what they draw can come only once it ended.
+		 */
+		std::uint32_t DrawFamiliesNotReady() const;
+		/**
 		 * @brief Render thread. While the sun cascades clip their casters at windows (Extensions::SetSunWindowClip) or the unculled
 		 * pipelines are kept ready (Extensions::CasterCulling), the shadow casters that waited for a pipeline at the last shadow commit;
 		 * else 0.
@@ -382,6 +387,15 @@ namespace SceneRenderer
 		void SetViewTechniquesLeftOut(Api::ViewSetId a_view, std::uint64_t a_techniques);
 		/** @brief The LOD roots (Api::ViewRootBit) the view's faces can draw now. */
 		std::uint32_t ViewLodRootsOwned(Api::ViewSetId a_view);
+		/**
+		 * @brief The LOD roots (Api::ViewRootBit) the view's faces cannot draw only because of their family's pipelines: those still to
+		 * come, and those that cannot be built.
+		 */
+		struct LodRootGaps
+		{
+			std::uint32_t waiting = 0, failed = 0;
+		};
+		LodRootGaps ViewLodRootGaps(Api::ViewSetId a_view) const;
 		/** @brief Creates the view's graph resources once the main resources exist. True when it has them. */
 		bool SetUpView(Api::ViewSetId a_view);
 		/** @brief Imports the view's target into the graph as its entry describes. True when imported. */
