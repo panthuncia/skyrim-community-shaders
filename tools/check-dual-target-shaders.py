@@ -13,6 +13,7 @@ import argparse
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 
@@ -75,9 +76,16 @@ def stage_of(path):
     return "cs"
 
 
-def include_dirs(path):
+def stage_library_shaders(output_dir):
+    # The build stages these at Data/Shaders/ORGModuleServices, and the shaders include them by that path.
+    staged = output_dir / "include"
+    shutil.copytree(ROOT / "extern/ORGModuleServices/shaders", staged / "ORGModuleServices", dirs_exist_ok=True)
+    return staged
+
+
+def include_dirs(path, library):
     # The shader's own Shaders folder, package/Shaders, then every feature's: the merged layout of Data/Shaders.
-    dirs = []
+    dirs = [library]
     for parent in path.parents:
         if parent.name == "Shaders":
             dirs.append(parent)
@@ -132,13 +140,14 @@ def main():
     spirv_val = Path(args.spirv_val) if args.spirv_val else dxc.with_name("spirv-val.exe")
     shader_check = find_shader_check(args.shader_check)
     args.output_dir.mkdir(parents=True, exist_ok=True)
+    library = stage_library_shaders(args.output_dir)
 
     failed = 0
     for shader in args.shaders or DEFAULT_SHADERS:
         path = Path(shader)
         path = path if path.is_absolute() else ROOT / path
         stage = args.stage or stage_of(path)
-        includes = include_dirs(path)
+        includes = include_dirs(path, library)
         out = args.output_dir / path.stem
         print(path.relative_to(ROOT) if path.is_relative_to(ROOT) else path)
 
