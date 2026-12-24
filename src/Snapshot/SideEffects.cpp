@@ -1015,7 +1015,16 @@ namespace Snapshot::SideEffects
 			// code reads it: ImageSpaceModifierInstanceDOF's constructor and Apply take a target's distance from it (AE 0x141482cd0). The
 			// caster selection leaves another camera in it.
 			static REL::Relocation<RE::NiCamera**> currentCamera{ REL::RelocationID(527667, 414580) };
-			*currentCamera.get() = RE::Main::WorldRootCamera();
+			auto* const camera = RE::Main::WorldRootCamera();
+			*currentCamera.get() = camera;
+			// The master particle systems' reference point (SE 524699 / AE 411319): the eye, which Main::Draw copies there before RenderWorld.
+			// Torches, braziers and candles of one kind share a master, and its emitter pass (SE 75132 / AE 76893) emits only from
+			// the emitters nearest this point when there are more than it can serve. The particle job behind stage 7 reads it.
+			if (camera) {
+				static REL::Relocation<std::array<float, 3>*> emitterPoint{ REL::RelocationID(524699, 411319) };
+				const auto& eye = camera->world.translate;
+				*emitterPoint.get() = { eye.x, eye.y, eye.z };
+			}
 			// Once per game update, where Renderer::End moved it. Before the jobs: NiAVObject::UpdateWorldData keeps a node's previous
 			// transform once per value, so a node moved by these jobs and again by the next update's must see one value.
 			std::atomic_ref<std::uint32_t>(FrameCounter()).fetch_add(1, std::memory_order_relaxed);
