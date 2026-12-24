@@ -3,3 +3,5 @@ extern/
 include/
 build/
 dist/
+# One switch per line, written by cs_test.py schema
+tools/cs-test/switches.json

@@ -230,7 +230,7 @@ DXVK work that binds image descriptors must sit between them. Today that is `Ups
     -   Native Vulkan has no DXVK to separate with: the present follows the graph's last list directly, as native's upscalers do
         inside the list. The graph binds descriptor buffers there, not heaps (the hazard's setting), and native's in-list
         upscalers show no sign of it. Native D3D12 has no Vulkan work.
-    -   Checked in motion at the inn (`fginn`, `fginn-dlss`, guest and native Vulkan, several runs each, window grabs of the
+    -   Checked in motion at the inn (guest and native Vulkan, several runs each, window grabs of the
         presented frames and render-side bursts): no black, garbage or alternating frames.
 -   **Epochs that can end up last before the upscaler or Present.**
     -   DCLF's first-person colour epoch (`RenderFirstPersonView`) is the one that triggered this. It is the only epoch with no DXVK
@@ -1111,7 +1111,7 @@ shaders build to DXIL. The rest of native mode is the same code, except:
     device's indirect-command features at setup, and without pipeline sets it draws colour with plain draws only. Shaders read DCLF's buffers through buffer view refs (`DeviceLoad`, `Common/DeviceRef.hlsli`: a raw view's
     heap slot and a byte offset, BasicRHI's `Device::GetBufferViewRef`), the same code on SPIR-V and DXIL.
 
-cs-test configs: `native-d3d12-tour`, and `native-validation` with the debug layer and GPU-based validation.
+cs-test configs: `native-d3d12+native-tour`, and `native-d3d12+quick` with `--set org.validation=true` for the debug layer.
 
 ### Memory write validation
 
@@ -1145,7 +1145,7 @@ that declare nothing (work outside ORG's passes). `ORG_MEMCHECK_STOP=first` ends
 `ORG_MEMCHECK_SELFTEST=1` submits one pass that declares bytes 0-4096 of the layer's own buffer and also writes bytes
 8192-12288, at the first present (the first armed one in content mode). It logs `[MEMCHECK] self-test found: command-undeclared`
 and, in content mode, `[MEMCHECK] self-test found: undeclared-write`; these are not errors. The cs-test config `memcheck`
-(`native-vulkan+memcheck`) runs content checks with the self-test; `memcheck-guards` adds guards to another config.
+(`native-vulkan+memcheck`) runs content checks with the self-test; `--set org.memcheck=guards` adds guards to another config.
 
 Not covered yet: textures' contents (only their copies, clears and attachments), host-visible memory, pads around committed
 allocations and sub-allocators' ranges, native D3D12 and guest mode.

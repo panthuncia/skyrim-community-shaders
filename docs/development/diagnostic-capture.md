@@ -13,8 +13,8 @@ sections (logs, memory, frame timings, environment, traces, the AMD and Intel GP
 [Adding something to the zip](#adding-something-to-the-zip).
 
 A section that throws, misses its deadline or passes its size limit is noted in the manifest under its name, and the others go on. A
-cancel, in any phase, turns off everything the sections turned on and deletes the capture's files. The cs-test configs `capture-cancel` and
-`capture-faults` check both in the game, and `tests/DiagnosticCapture` checks the core alone.
+cancel, in any phase, turns off everything the sections turned on and deletes the capture's files. The cs-test config `capture-cancel`
+checks the cancel in the game, and `tests/DiagnosticCapture` checks the core alone.
 
 ## The window
 
@@ -202,8 +202,7 @@ them is used. The zip has the same name as any other and these files:
 | `faults/` | The dumps and reports. A dump is memory: the profile path in it is not replaced. |
 | `cut-off/` | The captures' folders, as far as they were written. |
 
-A capture's zip is written as `unfinished-<name>.zip` and gets its name when it is whole, so a zip with a capture's name can be read. The cs-test
-configs `last-session-crash`, `-hang`, `-cut-write`, `-cut-zip` and `-clean` play a session's end and the start after it.
+A capture's zip is written as `unfinished-<name>.zip` and gets its name when it is whole, so a zip with a capture's name can be read.
 
 ## Adding something to the zip
 
@@ -261,9 +260,7 @@ and it must not be a fraction of a present one (half the display's, for example)
 `NativeState::PresentLocked` and `DescribeForCommands` name the work of vendor libraries. New code that hands a list or a queue to one must name
 it too (`rhi::notes::Opaque`, `org::capture::NoteOpaque`). Each BasicRHI backend calls `rhi::notes::NativeSubmit` where it submits to a
 queue; a submission outside `Queue::Submit` needs a name there. One without a name is counted in `dropped.unknownSubmissions`, and
-`summary` reports it. The cs-test configs are `frame-capture` (the same scene in each native mode,
-for `diff`), `frame-capture-old-size` (a pass that keeps an old size, which `summary` must name) and `frame-capture-tour` (the logs' memory
-after several cells).
+`summary` reports it.
 
 ## The passes' contents
 
@@ -297,9 +294,8 @@ writes, and up to six slices have a picture each. A volume's picture is over its
 written on a copy queue and formats no shader reads. A pass may declare a write it does not make. Its copy then shows
 what the memory held before, which for an aliased transient is another texture's bytes, often with NaN.
 
-The cs-test config `frame-contents` takes it for two epochs, `frame-contents-validation` takes it under the API's validation, and
-`frame-fault` puts a NaN into one pass and checks that the trace of the screenshot ends there. To check the copies against
-RenderDoc, run `native-d3d12+frame-contents-renderdoc` and then `tools/capture/renderdoc_contents.py <zip> <rdc>`: it replays the capture
+`--set env.CS_TEST_PASS_FAULT=vignette-nan` puts a wrong constant into one pass, which the trace of the screenshot must reach. To check the copies against
+RenderDoc, take both captures of one frame in native D3D12 and run `tools/capture/renderdoc_contents.py <zip> <rdc>`: it replays the capture
 on a desktop of its own and compares the texels after each pass. On Vulkan RenderDoc replays other texels than the game had, so there
 the script can only show that the copies hold what the replay's textures do (exit code 3).
 

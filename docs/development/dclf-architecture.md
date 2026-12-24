@@ -2983,8 +2983,8 @@ drawn and comes back before the cover detaches (`Features/Lod/LodCovers.{h,cpp}`
 -   **Visibility from a cell.** The engine drops LOD blocks that its precomputed data says cannot be seen from the player's cell
     (`BGSTerrainNode::IsVisibleFromCell`), and loads them again later. That data is for a camera near the ground, so from the air the ground
     had holes for seconds. The hook answers yes, so every block in range stays loaded and culling decides what is drawn.
--   `CS_LOD_COVERAGE=1` records what covers each cell on every terrain update (`src/Testing/LodCoverage.cpp`), in every mode.
-    `tools/cs-test/lodcoverage.py` counts the cells drawn twice and the ones drawn by nothing.
+-   `CS_LOD_COVERAGE=1` records what covers each cell on every terrain update (`src/Testing/LodCoverage.cpp`), in every mode:
+    a cell can be drawn twice, or by nothing.
 
 ## Views
 

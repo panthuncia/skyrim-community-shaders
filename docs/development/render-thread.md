@@ -255,8 +255,7 @@ When you add a feature or a capture:
 - If a value steps with game time, use `StepOnce` or `GameStep()`. If it needs a "previous", take it from what this render side
   drew last.
 - If state is written on one thread and read on the other, publish it whole once, and add a `ThreadSide` check.
-- A new CS, ORG or OMS thread gets an OS name at its creation site and a row in `tools/cs-test/data/thread-roles.json`;
-  `sched-census` fails on a thread without one.
+- A new CS, ORG or OMS thread gets an OS name at its creation site.
 - A CPU-written buffer DCLF reads (t16 or above) calls `DrawcallLimitFix::MirrorFrameBuffer` when it is created, so its
   mirror records every write; a watch that starts at the first read misses that frame's write.
 
@@ -266,12 +265,12 @@ How to stage and run is in [tools/cs-test/README.md](../../tools/cs-test/README.
 mode in particular:
 
 - **Repeats and skipped snapshots.** Guest runs both halves on one thread, so cross-thread races never show there. Test native
-  with many repeats (`update-cap30`) and many skipped snapshots (`update-cap240`). The `cadence-*` configs force both
-  (`CS_SNAPSHOT_CADENCE=repeat:N|drop:N`).
+  with many repeats and many skipped snapshots: `--set snapshot.cadence=repeat:3` and `drop:3` force them
+  (`CS_SNAPSHOT_CADENCE`), and the "Update Rate Cap" setting at 30 or 240 makes them as a player would.
 - **One-frame bugs need bursts.** Shots are a dozen frames apart and miss them. A `burst` step captures consecutive rendered
   frames, labelled fresh or repeat, and `expect.flicker` scores the spikes.
 - **The first frames after a load hold** are where most cross-thread bugs show (the render thread's first render after a park).
-- **Menu configs belong in every validation set** (`menu-scenes`, `menu-main`, `menu-loading`, `map`): those frames render
+- **Menu configs belong in every validation set** (`menu-scenes`, `menu-main`, `map`): those frames render
   on the game thread.
 - **Brightness varies between runs** (eye adaptation, weather). Check that a difference repeats before calling it a regression.
 - **Hostile NPCs**: start configs with `tgm`; the pinned-scene steps also stop AI and combat.
@@ -289,7 +288,7 @@ mode in particular:
 | Off-thread `Current()` | always on | `[Snapshot] Current() read off the render thread while it renders` names the call site. |
 | `ThreadSide` | always on | One line per call site that touches owned state from the wrong thread. |
 | `PortalViews` off-thread reads | always on | `MainContext()` read off the walk's thread logs once. |
-| Frame audit | always on, per shot | Wrong placement rows, naming whose place a row holds (`land-cocs`). |
+| Frame audit | always on, per shot | Wrong placement rows, naming whose place a row holds. |
 | Sun watch | always on, on change, capped | `[DCLF] sun watch:` lines when sun inputs change between renders. |
 | Stalled revision | always on | A frame revision not adopted 600 frames after it was planned logs what it waits for. |
 | Render thread stats | always on | `[ORG native] routed updates: ...` every 600 updates: fresh and repeat renders, waits by kind (update cap, frame jobs, Reflex, lock), lock held, publish to adoption and to the render's end. |

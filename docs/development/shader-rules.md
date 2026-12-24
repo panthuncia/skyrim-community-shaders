@@ -275,7 +275,7 @@ uint HeapIndex(uint index) { return max(Descriptor(index), 1u) - 1u; }
 
 (`package/Shaders/Common/LandscapeSeams.hlsli`.)
 
-**Check.** `rx6600-sweep` moves the camera to provoke device losses on the RX 6600. A loss that stops when one draw family is
+**Check.** Turn the camera through a full circle outdoors on the RX 6600, which provokes such device losses. A loss that stops when one draw family is
 skipped points at that family's indices.
 
 ### Null descriptors
@@ -287,7 +287,7 @@ skipped points at that family's indices.
 (`src/EnginePorts/Textures/GpuTextures.h`). Nothing makes a load through a null device ref safe
 (`package/Shaders/Common/DeviceRef.hlsli`).
 
-**Check.** `native-census` stops the game on raw bindless indices or buffer refs that no pass declared. Declare accesses as
+**Check.** Any native run of a development build stops the game on raw bindless indices or buffer refs that no pass declared. Declare accesses as
 [org-passes.md](./org-passes.md) describes.
 
 ### Heap size
@@ -511,10 +511,11 @@ reading the code against the rule above.
 
 What to run ([testing.md](./testing.md), [tools/cs-test/README.md](../../tools/cs-test/README.md)):
 
-- `native-quick`, `native-d3d12-quick` and `guest-quick` for a first check of each mode.
-- `native-vulkan+core-validation` for the Vulkan validation layer, and `+gpuav` for GPU-assisted validation.
-- `native-census` for undeclared bindless accesses.
-- `rx6600-sweep` to provoke device losses, `rx6600-cullshots` and `rx6600-parity` for GPU culling against the CPU.
+- `native-vulkan+quick`, `native-d3d12+quick` and `guest+quick` for a first check of each mode.
+- `native-vulkan+core-validation` for the Vulkan validation layer, with `VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1` for GPU-assisted
+  validation.
+- Any native run of a development build for undeclared bindless accesses: one stops the game.
+- `--set dclf.parity=true` for GPU culling against the CPU.
 - `perf-taa` composed with a mode, `game.uncapped = true`, for frame times. Compare a pass's own GPU time, in the same scene, on
   the same card.
 
