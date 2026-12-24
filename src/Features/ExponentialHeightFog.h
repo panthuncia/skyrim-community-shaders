@@ -33,14 +33,9 @@ public:
 
 	/** @brief Draws the ImGui settings UI for fog parameters and volumetric fog options. */
 	virtual void DrawSettings() override;
-	/** @brief Sets up the render-graph path when requested; the D3D11 path makes its objects when it first runs. */
+	/** @brief Sets up the volumetric fog on the render graph. */
 	virtual void SetupResources() override;
-	/** @brief Releases all cached volumetric fog compute shaders so they can be recompiled. */
-	virtual void ClearShaderCache() override;
-	/**
-	 * @brief Runs the volumetric fog pipeline: material setup, conservative depth,
-	 * light scattering, and front-to-back integration.
-	 */
+	/** @brief Stages the volumetric fog's frame (ORGExponentialHeightFog::Prepass). */
 	virtual void Prepass() override;
 
 	virtual void RestoreDefaultSettings() override;
@@ -140,14 +135,6 @@ public:
 	/** @brief Reports whether height fog contributes in the current scene. */
 	bool IsActive() const { return loaded && settings.enabled && !IsSuppressed() && !IsHiddenInWorldMap(); }
 
-	/** @brief The view Prepass binds at t19: the render graph's when it ran the last frame, else D3D11's (null before it exists). Render thread. */
-	ID3D11ShaderResourceView* IntegratedLightScatteringView() const;
-
-	/** @brief The view Prepass binds at t22, the far volume's, chosen as IntegratedLightScatteringView chooses. Render thread. */
-	ID3D11ShaderResourceView* IntegratedLightScatteringFarView() const;
-
-	// The volumetric fog's frame description, shared by the D3D11 path and the render-graph path (ORGExponentialHeightFog).
-
 	/** @brief The volumetric fog passes' constants (VolumetricFogCB, b0; the shaders' VolumetricFogConstants). */
 	struct VolumetricFogCB
 	{
@@ -186,7 +173,7 @@ public:
 		bool localLights = false;
 		bool localShadows = false;
 		bool engineLocalShadows = false;
-		// The world shadow inputs the scattering reads only while bound (flags 256 to 2048). The D3D11 path binds them all.
+		// The world shadow inputs the scattering reads only while bound (flags 256 to 2048).
 		bool terrainShadows = false;
 		bool cloudShadows = false;
 		bool physSkyTransmittance = false;
@@ -210,9 +197,6 @@ public:
 private:
 	friend class ORGExponentialHeightFog;
 
-	/** @brief The volumes' grid sizes for the current render size and live settings. The D3D11 path's. */
-	GridSizes ComputeGridSizes() const;
-
 	/** @brief The volumes' grid sizes for a_size (the area the grid covers) and the grid settings. */
 	static GridSizes GridSizesFor(float2 a_size, uint32_t a_nearPixelSize, uint32_t a_nearSlices, uint32_t a_middlePixelSize, uint32_t a_middleSlices);
 
@@ -222,57 +206,11 @@ private:
 	/** @brief The frame's volumetric fog constants; a_farGridEnabled says whether the far volume covers any depth. */
 	VolumetricFogCB BuildConstants(const ConstantInputs& a_inputs, bool& a_farGridEnabled) const;
 
-	/** @brief The D3D11 path's samplers (s0 linear clamp, s1 the shadow comparison), which the render-graph path converts. */
+	/** @brief The passes' samplers: linear clamp (s0), or the shadow map's comparison sampler (s1). */
 	static D3D11_SAMPLER_DESC SamplerDesc(bool a_comparison);
 
 	/** @brief Shaders see height fog as disabled: an ENB preset replaces it without handing it back to CS, or the flat world map is open. */
 	bool IsSuppressed() const;
 	/** @brief The world map is open and the user chose not to draw height fog there. Accumulation is unaffected. */
 	bool IsHiddenInWorldMap() const;
-	/** @brief The D3D11 path's samplers and constant buffer, made the first time it runs. */
-	void EnsureD3D11Objects();
-	void EnsureVolumetricResources();
-	void ReleaseVolumetricResources();
-	void BindIntegratedLightScattering();
-	ID3D11ComputeShader* GetMaterialSetupCS();
-	ID3D11ComputeShader* GetFarMaterialSetupCS();
-	ID3D11ComputeShader* GetConservativeDepthCS(bool a_groupReduce);
-	ID3D11ComputeShader* GetFarConservativeDepthCS(bool a_groupReduce);
-	ID3D11ComputeShader* GetLightScatteringCS();
-	ID3D11ComputeShader* GetFarLightScatteringCS();
-	ID3D11ComputeShader* GetIntegrationCS();
-	ID3D11ComputeShader* GetFarIntegrationCS();
-
-	std::unique_ptr<Texture3D> vBufferA;
-	std::unique_ptr<Texture3D> vBufferAFar;
-	std::unique_ptr<Texture2D> conservativeDepth;
-	std::unique_ptr<Texture2D> conservativeDepthHistory;
-	std::unique_ptr<Texture2D> conservativeDepthFar;
-	std::unique_ptr<Texture2D> conservativeDepthFarHistory;
-	std::unique_ptr<Texture3D> lightScattering;
-	std::unique_ptr<Texture3D> lightScatteringHistory;
-	std::unique_ptr<Texture3D> lightScatteringFar;
-	std::unique_ptr<Texture3D> lightScatteringFarHistory;
-	std::unique_ptr<Texture3D> integratedLightScattering;
-	std::unique_ptr<Texture3D> integratedLightScatteringFar;
-	std::unique_ptr<ConstantBuffer> volumetricFogCB;
-	winrt::com_ptr<ID3D11SamplerState> linearSampler;
-	winrt::com_ptr<ID3D11SamplerState> shadowSampler;
-	ID3D11ComputeShader* materialSetupCS = nullptr;
-	ID3D11ComputeShader* farMaterialSetupCS = nullptr;
-	ID3D11ComputeShader* conservativeDepthCS = nullptr;
-	ID3D11ComputeShader* farConservativeDepthCS = nullptr;
-	ID3D11ComputeShader* conservativeDepthGroupCS = nullptr;
-	ID3D11ComputeShader* farConservativeDepthGroupCS = nullptr;
-	ID3D11ComputeShader* lightScatteringCS = nullptr;
-	ID3D11ComputeShader* farLightScatteringCS = nullptr;
-	ID3D11ComputeShader* integrationCS = nullptr;
-	ID3D11ComputeShader* farIntegrationCS = nullptr;
-	DirectX::XMUINT4 currentGridSize = {};
-	DirectX::XMUINT4 currentFarGridSize = {};
-	bool hasLightScatteringHistory = false;
-	bool hasConservativeDepthHistory = false;
-	bool hasLightScatteringFarHistory = false;
-	bool hasConservativeDepthFarHistory = false;
-	uint32_t lastPrepassFrame = UINT32_MAX;
 };

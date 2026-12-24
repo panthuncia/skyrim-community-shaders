@@ -78,9 +78,7 @@
 #include "Features/Upscaling/DXVKInterop.h"
 #include "Features/Upscaling/FramePresenter.h"
 #include "Features/Upscaling/Streamline.h"
-#include "Features/VolumetricLighting.h"
 #include "Features/WindFeature.h"
-#include "Features/VolumetricLighting/ORGVolumetricLighting.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "EnginePorts/Bink/Bink.h"
 #include "EnginePorts/LoadingScreen/LoadingScreen.h"
@@ -1871,61 +1869,17 @@ namespace Hooks
 		{
 			static void thunk(RE::BSGraphics::Renderer* renderer, RE::BSGraphics::ComputeShader* shader, uint32_t threadGroupCountX, uint32_t threadGroupCountY, uint32_t threadGroupCountZ)
 			{
-				// Volumetric Lighting on the render graph: the VL render's dispatches are the graph's, never D3D11's.
-				auto& orgVolumetricLighting = ORGVolumetricLighting::Get();
-				if (orgVolumetricLighting.TakeEngineDispatch(CurrentlyDispatchedComputeShader && CurrentlyDispatchedComputeShader->name ?
-																 std::string_view(CurrentlyDispatchedComputeShader->name) :
-																 std::string_view{}))
-					return;
-
 				auto state = globals::state;
 				auto shaderCache = globals::shaderCache;
-				auto& vl = globals::features::volumetricLighting;
-				bool isVLGenerate = false;
-				bool isVLRaymarch = false;
 
 				if (shaderCache->IsEnabled() && state->ShaderEnabled(RE::BSShader::Type::ImageSpace)) {
 					RE::BSImagespaceShader* isShader = CurrentlyDispatchedShader;
-					uint32_t techniqueId = CurrentComputeShaderTechniqueId;
-					// The D3D11 path's VL shaders. On the ORG path the VL render's dispatches are taken above, and the VL blur's
-					// call is the graph's (ORGVolumetricLighting), so none of these reach here.
-					if (vl.loaded) {
-						if (CurrentlyDispatchedShader == nullptr) {
-							techniqueId = 0;
-							if (CurrentlyDispatchedComputeShader->name == "ISVolumetricLightingGenerateCS"sv) {
-								isShader = vl.GetOrCreateGenerateCS(CurrentlyDispatchedComputeShader);
-								isVLGenerate = true;
-								vl.SetGenerateResources(true);
-							} else if (CurrentlyDispatchedComputeShader->name == "ISVolumetricLightingRaymarchCS"sv) {
-								isShader = vl.GetOrCreateRaymarchCS(CurrentlyDispatchedComputeShader);
-								isVLRaymarch = true;
-							}
-						} else if (CurrentlyDispatchedComputeShader->name == "ISVolumetricLightingBlurHCS"sv) {
-							techniqueId = 0;
-							isShader = vl.GetOrCreateBlurHCS(CurrentlyDispatchedComputeShader);
-							vl.SetDimensionsCB();
-							vl.SetGroupCountsHCS(threadGroupCountX, threadGroupCountY);
-						} else if (CurrentlyDispatchedComputeShader->name == "ISVolumetricLightingBlurVCS"sv) {
-							techniqueId = 0;
-							isShader = vl.GetOrCreateBlurVCS(CurrentlyDispatchedComputeShader);
-							vl.SetDimensionsCB();
-							vl.SetGroupCountsVCS(threadGroupCountX, threadGroupCountY);
-						}
-					}
 					if (isShader != nullptr) {
-						auto* computeShader = shaderCache->GetComputeShader(*isShader, techniqueId);
-						if (computeShader)
+						if (auto* computeShader = shaderCache->GetComputeShader(*isShader, CurrentComputeShaderTechniqueId))
 							shader = computeShader;
-						if (isVLGenerate)
-							vl.OnGenerateDispatch(computeShader != nullptr, threadGroupCountZ);
 					}
 				}
-				// Our generate shader already accumulates the volume along depth
-				if (isVLRaymarch && vl.IsVolumeAccumulated())
-					return;
 				func(renderer, shader, threadGroupCountX, threadGroupCountY, threadGroupCountZ);
-				if (isVLGenerate)
-					vl.SetGenerateResources(false);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};

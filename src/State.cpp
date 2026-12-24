@@ -28,7 +28,6 @@
 #include "EngineFixes/SunShadowMaskFix.h"
 #include "FeatureIssues.h"
 #include "Features/CSEditor.h"
-#include "Features/CloudShadows.h"
 #include "Features/DrawcallLimitFix.h"
 #include "Features/Effects11.h"
 #include "Features/ExponentialHeightFog.h"
@@ -216,7 +215,7 @@ void State::UpdateEffectShaderPermutation(RE::BSRenderPass* a_pass)
 void State::OnShadowMaskDraw(ID3D11ShaderResourceView* a_shadowMap)
 {
 	if (globals::features::volumetricShadows.loaded)
-		globals::features::volumetricShadows.CopyShadowLightData(a_shadowMap);
+		globals::features::volumetricShadows.OnShadowMaskDraw(a_shadowMap);
 	globals::deferred->CaptureDirectionalShadowMap(a_shadowMap);
 	if (globals::features::skylighting.loaded)
 		globals::features::skylighting.CaptureShadowCascadeSRV(a_shadowMap);
@@ -237,7 +236,6 @@ void State::Draw(bool a_isCompute)
 	auto shaderCache = globals::shaderCache;
 	auto& terrainBlending = globals::features::terrainBlending;
 	auto& terrainHelper = globals::features::terrainHelper;
-	auto& cloudShadows = globals::features::cloudShadows;
 	auto& skin = globals::features::skin;
 	auto& truePBR = globals::features::truePBR;
 	auto context = globals::d3d::context;
@@ -246,11 +244,6 @@ void State::Draw(bool a_isCompute)
 		if (terrainBlending.loaded && terrainBlending.FrameEnabled()) {
 			ZoneScopedN("TerrainBlending::TerrainShaderHacks");
 			terrainBlending.TerrainShaderHacks();
-		}
-
-		if (cloudShadows.loaded) {
-			ZoneScopedN("CloudShadows::SkyShaderHacks");
-			cloudShadows.SkyShaderHacks();
 		}
 
 		if (terrainHelper.loaded) {

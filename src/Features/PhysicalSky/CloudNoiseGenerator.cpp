@@ -4,7 +4,6 @@
 #include "I18n/I18n.h"
 #include "State.h"
 #include "Util.h"
-#include "Utils/AsyncShaderSet.h"
 
 #include <algorithm>
 #include <cmath>
@@ -34,7 +33,6 @@ namespace
 
 void CloudNoiseGenerator::SetupResources()
 {
-	parameters = eastl::make_unique<ConstantBuffer>(ConstantBufferDesc<Parameters>());
 	shape = nullptr;
 	pendingShape = nullptr;
 	adjustment = nullptr;
@@ -44,20 +42,9 @@ void CloudNoiseGenerator::SetupResources()
 	valid = pending = false;
 }
 
-void CloudNoiseGenerator::CompileShaders(Util::AsyncShaderSet& a_shaders)
-{
-	valid = pending = false;
-	const std::array programs = { std::pair{ &shapeProgram, "generateShape" },
-		std::pair{ &adjustmentProgram, "generateAdjustment" }, std::pair{ &adjustmentMipProgram, "generateAdjustmentMip" } };
-	for (const auto& [program, entry] : programs)
-		a_shaders.Add(*program, L"Data\\Shaders\\PhysicalSky\\CloudNoiseGenerate.cs.hlsl", {}, entry);
-}
-
 bool CloudNoiseGenerator::Update(const CloudNoiseSettings& settings, ID3D11ShaderResourceView* source)
 {
-	// The graph modes generate on the render graph, never with the D3D11 programs.
-	const bool graph = ORGCloudMaps::On();
-	if (!parameters || (!graph && (!shapeProgram || !adjustmentProgram || !adjustmentMipProgram)) || !source)
+	if (!source)
 		return false;
 
 	winrt::com_ptr<ID3D11Resource> sourceResource;
@@ -86,8 +73,6 @@ bool CloudNoiseGenerator::Update(const CloudNoiseSettings& settings, ID3D11Shade
 		pending = false;
 		return false;
 	}
-	auto* device = globals::d3d::device;
-	auto* context = globals::d3d::context;
 	if (!pending || pendingSource.get() != source || std::memcmp(&data, &requested, sizeof(data)) != 0) {
 		requested = data;
 		pendingSource.copy_from(source);
@@ -99,19 +84,13 @@ bool CloudNoiseGenerator::Update(const CloudNoiseSettings& settings, ID3D11Shade
 			desc.MipLevels = 8;
 			desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
 			desc.Usage = D3D11_USAGE_DEFAULT;
-			desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_RENDER_TARGET;
-			desc.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+			desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
 			pendingShape = ORGCloudMaps::MakeTexture3D(desc, "PhysicalSky::GeneratedCloudNoise");
 			D3D11_SHADER_RESOURCE_VIEW_DESC srv{};
 			srv.Format = desc.Format;
 			srv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE3D;
 			srv.Texture3D.MipLevels = desc.MipLevels;
 			pendingShape->CreateSRV(srv);
-			D3D11_UNORDERED_ACCESS_VIEW_DESC uav{};
-			uav.Format = desc.Format;
-			uav.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE3D;
-			uav.Texture3D.WSize = kShapeSize;
-			pendingShape->CreateUAV(uav);
 		}
 		if (!pendingAdjustment || pendingAdjustment->desc.Width != width || pendingAdjustment->desc.Height != height || pendingAdjustment->desc.MipLevels != mipCount) {
 			D3D11_TEXTURE2D_DESC desc{};
@@ -129,80 +108,13 @@ bool CloudNoiseGenerator::Update(const CloudNoiseSettings& settings, ID3D11Shade
 			srv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
 			srv.Texture2D.MipLevels = mipCount;
 			pendingAdjustment->CreateSRV(srv);
-			D3D11_UNORDERED_ACCESS_VIEW_DESC uav{};
-			uav.Format = desc.Format;
-			uav.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2D;
-			pendingAdjustment->CreateUAV(uav);
 		}
 	}
 
-	if (graph)
-		return UpdateGraph(data, source, width, height, mipCount);
-
-	globals::profiler->BeginPass("PhysicalSky::CloudNoiseGeneration");
-	data.firstSlice = nextSlice;
-	parameters->Update(data);
-	auto* cb = parameters->CB();
-	context->CSSetConstantBuffers(1, 1, &cb);
-	auto* output = pendingShape->uav.get();
-	context->CSSetUnorderedAccessViews(0, 1, &output, nullptr);
-	context->CSSetShader(shapeProgram.get(), nullptr, 0);
-	context->Dispatch(kShapeSize / 4u, kShapeSize / 4u, kSlicesPerFrame / 4u);
-	ID3D11UnorderedAccessView* nullUavs[2] = {};
-	ID3D11ShaderResourceView* nullSrvs[2] = {};
-	context->CSSetUnorderedAccessViews(0, 1, nullUavs, nullptr);
-	nextSlice += kSlicesPerFrame;
-	const bool complete = nextSlice == kShapeSize;
-	if (complete) {
-		context->GenerateMips(pendingShape->srv.get());
-		context->CSSetShaderResources(0, 1, &source);
-		output = pendingAdjustment->uav.get();
-		context->CSSetUnorderedAccessViews(1, 1, &output, nullptr);
-		context->CSSetShader(adjustmentProgram.get(), nullptr, 0);
-		context->Dispatch((width + 7u) / 8u, (height + 7u) / 8u, 1);
-		context->CSSetUnorderedAccessViews(1, 1, nullUavs, nullptr);
-		context->CSSetShader(adjustmentMipProgram.get(), nullptr, 0);
-		for (uint32_t mip = 1; mip < mipCount; ++mip) {
-			D3D11_SHADER_RESOURCE_VIEW_DESC srv{};
-			srv.Format = pendingAdjustment->desc.Format;
-			srv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
-			srv.Texture2D.MostDetailedMip = mip - 1u;
-			srv.Texture2D.MipLevels = 1;
-			winrt::com_ptr<ID3D11ShaderResourceView> previous;
-			DX::ThrowIfFailed(device->CreateShaderResourceView(pendingAdjustment->resource.get(), &srv, previous.put()));
-			D3D11_UNORDERED_ACCESS_VIEW_DESC uav{};
-			uav.Format = srv.Format;
-			uav.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2D;
-			uav.Texture2D.MipSlice = mip;
-			winrt::com_ptr<ID3D11UnorderedAccessView> target;
-			DX::ThrowIfFailed(device->CreateUnorderedAccessView(pendingAdjustment->resource.get(), &uav, target.put()));
-			data.mip = mip;
-			parameters->Update(data);
-			auto* input = previous.get();
-			output = target.get();
-			context->CSSetShaderResources(1, 1, &input);
-			context->CSSetUnorderedAccessViews(1, 1, &output, nullptr);
-			context->Dispatch((std::max(width >> mip, 1u) + 7u) / 8u, (std::max(height >> mip, 1u) + 7u) / 8u, 1);
-			context->CSSetUnorderedAccessViews(1, 1, nullUavs, nullptr);
-			context->CSSetShaderResources(1, 1, nullSrvs);
-		}
-		shape.swap(pendingShape);
-		adjustment.swap(pendingAdjustment);
-		generated = requested;
-		generatedSource = pendingSource;
-		valid = true;
-		pending = false;
-	}
-	context->CSSetShaderResources(0, 2, nullSrvs);
-	context->CSSetUnorderedAccessViews(0, 2, nullUavs, nullptr);
-	cb = nullptr;
-	context->CSSetConstantBuffers(1, 1, &cb);
-	context->CSSetShader(nullptr, nullptr, 0);
-	globals::profiler->EndPass();
-	return complete;
+	return Submit(data, source, width, height, mipCount);
 }
 
-bool CloudNoiseGenerator::UpdateGraph(Parameters data, ID3D11ShaderResourceView* source, uint32_t width, uint32_t height, uint32_t mipCount)
+bool CloudNoiseGenerator::Submit(Parameters data, ID3D11ShaderResourceView* source, uint32_t width, uint32_t height, uint32_t mipCount)
 {
 	using Input = ORGCloudMaps::Input;
 	using Program = ORGCloudMaps::Program;
@@ -308,8 +220,6 @@ void CloudNoiseGenerator::DrawSettings(CloudNoiseSettings& settings)
 		Util::HoverTip(T(TKEY("cloud_noise_warp_correlation_tooltip"), "Correlation between the X and Y warp noises. 0 warps the axes independently; 1 moves them together and -1 in opposite directions."));
 		if (pending)
 			ImGui::ProgressBar(static_cast<float>(nextSlice) / kShapeSize, { -1, 0 }, T(TKEY("cloud_noise_generating"), "Generating noise"));
-		if (!shapeProgram || !adjustmentProgram || !adjustmentMipProgram)
-			ImGui::TextColored({ 1, 0.3f, 0.2f, 1 }, "%s", T(TKEY("cloud_noise_shader_missing"), "Noise generation shaders are unavailable."));
 		ImGui::TextWrapped("%s", T(TKEY("cloud_noise_generation_hint"), "Edits generate a new tile over several frames. The complete tile and its mip chain replace the previous noise together."));
 		ImGui::TextWrapped("%s", T(TKEY("cloud_noise_bandwidth_hint"), "Higher Cells Per Tile produces smaller features. Octaves finer than the texture can resolve are omitted. Vertical height profiles remain unchanged."));
 	} else

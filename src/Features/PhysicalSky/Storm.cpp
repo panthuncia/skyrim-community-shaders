@@ -61,7 +61,6 @@ namespace
 		desc.ArraySize = count;
 		desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
 		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-		// A graph twin in the graph modes, where the graph generates it.
 		auto texture = ORGCloudMaps::MakeTexture2D(desc, name, true);
 		texture->CreateSRV({ .Format = desc.Format, .ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY, .Texture2DArray = { .MipLevels = 1, .ArraySize = count } });
 		return texture;
@@ -95,34 +94,10 @@ void CloudStormManager::LoadInstances()
 	++revision;
 }
 
-void CloudStormManager::SetupResources()
-{
-	generatorCb = eastl::make_unique<ConstantBuffer>(ConstantBufferDesc<CloudStormData>(), "PhysicalSky::StormInstanceConstants");
-	D3D11_SAMPLER_DESC desc{};
-	desc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-	desc.AddressU = desc.AddressV = desc.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
-	desc.MaxLOD = D3D11_FLOAT32_MAX;
-	desc.ComparisonFunc = D3D11_COMPARISON_NEVER;
-	DX::ThrowIfFailed(globals::d3d::device->CreateSamplerState(&desc, sampler.put()));
-	Util::SetResourceName(sampler.get(), "PhysicalSky::StormNdfSampler");
-}
-
-void CloudStormManager::CompileShaders(Util::AsyncShaderSet& a_shaders)
-{
-	key.reset();
-	active.clear();
-	activeIds.clear();
-	wind.clear();
-	replacement.reset();
-	a_shaders.Add(program, L"Data\\Shaders\\PhysicalSky\\StormNdf.cs.hlsl");
-}
-
 void CloudStormManager::Update(NdfTextureManager& textures, ID3D11ShaderResourceView* pattern, uint64_t noiseRevision,
 	const std::string& worldspace, bool enabled, const SceneBlend& selection, double time, float transitionSeconds)
 {
-	// The graph modes generate on the render graph, never with the D3D11 program.
-	const bool graph = ORGCloudMaps::On();
-	if (!enabled || (!graph && !program) || !generatorCb || !sampler || !pattern) {
+	if (!enabled || !pattern) {
 		active.clear();
 		activeIds.clear();
 		activation.clear();
@@ -276,92 +251,23 @@ void CloudStormManager::Update(NdfTextureManager& textures, ID3D11ShaderResource
 	if (!height || height->desc.ArraySize != count) {
 		height = StormTexture(count, "PhysicalSky::StormHeight");
 		modeling = StormTexture(count, "PhysicalSky::StormModeling");
-		data = eastl::make_unique<StructuredBuffer>(StructuredBufferDesc<CloudStormData>(count, true), count, "PhysicalSky::StormInstances");
-		data->CreateSRV();
-		targets.clear();
-		targets.resize(count);
-		Texture2D* maps[] = { height.get(), modeling.get() };
-		for (uint32_t index = 0; index < count; ++index)
-			for (uint32_t map = 0; map < 2; ++map) {
-				D3D11_UNORDERED_ACCESS_VIEW_DESC desc{ .Format = maps[map]->desc.Format, .ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2DARRAY, .Texture2DArray = { .FirstArraySlice = index, .ArraySize = 1 } };
-				DX::ThrowIfFailed(globals::d3d::device->CreateUnorderedAccessView(maps[map]->resource.get(), &desc, targets[index][map].put()));
-				Util::SetResourceName(targets[index][map].get(), std::format("PhysicalSky::Storm {} Slice {} UAV", map, index).c_str());
-			}
 	}
-	if (graph) {
-		using Input = ORGCloudMaps::Input;
-		ORGCloudMaps::Work work;
-		// Each instance writes its own slice through the whole-array views.
-		for (uint32_t i = 0; i < count; ++i) {
-			ORGCloudMaps::Dispatch dispatch{ .step = std::format("storm.{}", i),
-				.order = ORGCloudMaps::kStormOrder + static_cast<std::int32_t>(i),
-				.program = ORGCloudMaps::Program::StormNdf,
-				.inputs = { Input::Srv(sources[i][0]), Input::Srv(sources[i][1]), Input::Srv(sources[i][2]), Input::Srv(sources[i][3]), Input::Srv(sources[i][4]),
-					Input::UavArray(height->resource.get()), Input::UavArray(modeling->resource.get()), Input::SamplerOf(ORGCloudMaps::Sampler::WrapLinear),
-					Input::Latch(), Input::Word(i) },
-				.groups = { kDimension / 8, kDimension / 8, 1 } };
-			dispatch.Constants(active[i]);
-			work.dispatches.push_back(std::move(dispatch));
-		}
-		work.owner = "storm";
-		ORGCloudMaps::Get().Submit(std::move(work));
-		// The cloud renderer reads the instances from its latch on the graph. The revision moved above only on a discontinuity, as on D3D11.
-		return;
+	using Input = ORGCloudMaps::Input;
+	ORGCloudMaps::Work work;
+	// Each instance writes its own slice through the whole-array views.
+	for (uint32_t i = 0; i < count; ++i) {
+		ORGCloudMaps::Dispatch dispatch{ .step = std::format("storm.{}", i),
+			.order = ORGCloudMaps::kStormOrder + static_cast<std::int32_t>(i),
+			.program = ORGCloudMaps::Program::StormNdf,
+			.inputs = { Input::Srv(sources[i][0]), Input::Srv(sources[i][1]), Input::Srv(sources[i][2]), Input::Srv(sources[i][3]), Input::Srv(sources[i][4]),
+				Input::UavArray(height->resource.get()), Input::UavArray(modeling->resource.get()), Input::SamplerOf(ORGCloudMaps::Sampler::WrapLinear),
+				Input::Latch(), Input::Word(i) },
+			.groups = { kDimension / 8, kDimension / 8, 1 } };
+		dispatch.Constants(active[i]);
+		work.dispatches.push_back(std::move(dispatch));
 	}
-	auto* context = globals::d3d::context;
-	winrt::com_ptr<ID3D11ComputeShader> previousShader;
-	winrt::com_ptr<ID3D11Buffer> previousCb;
-	winrt::com_ptr<ID3D11SamplerState> previousSampler;
-	std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 5> previousSources;
-	std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 3> previousStorm;
-	std::array<winrt::com_ptr<ID3D11UnorderedAccessView>, 2> previousTargets;
-	context->CSGetShader(previousShader.put(), nullptr, nullptr);
-	context->CSGetConstantBuffers(1, 1, previousCb.put());
-	context->CSGetSamplers(0, 1, previousSampler.put());
-	for (UINT i = 0; i < 3; ++i) {
-		context->CSGetShaderResources(55 + i, 1, previousStorm[i].put());
-	}
-	for (UINT i = 0; i < 5; ++i)
-		context->CSGetShaderResources(i, 1, previousSources[i].put());
-	for (UINT i = 0; i < 2; ++i)
-		context->CSGetUnorderedAccessViews(i, 1, previousTargets[i].put());
-	ID3D11ShaderResourceView* empty[5] = {};
-	context->CSSetShaderResources(55, 3, empty);
-	auto* buffer = generatorCb->CB();
-	auto* samp = sampler.get();
-	context->CSSetConstantBuffers(1, 1, &buffer);
-	context->CSSetSamplers(0, 1, &samp);
-	context->CSSetShader(program.get(), nullptr, 0);
-	globals::profiler->BeginPass("PhysicalSky::StormNdf");
-	for (UINT i = 0; i < count; ++i) {
-		generatorCb->Update(active[i]);
-		ID3D11UnorderedAccessView* outputs[] = { targets[i][0].get(), targets[i][1].get() };
-		context->CSSetShaderResources(0, 5, sources[i].data());
-		context->CSSetUnorderedAccessViews(0, 2, outputs, nullptr);
-		context->Dispatch(kDimension / 8, kDimension / 8, 1);
-	}
-	globals::profiler->EndPass();
-	ID3D11UnorderedAccessView* emptyTargets[2] = {};
-	context->CSSetUnorderedAccessViews(0, 2, emptyTargets, nullptr);
-	context->CSSetShaderResources(0, 5, empty);
-	context->CSSetShader(previousShader.get(), nullptr, 0);
-	buffer = previousCb.get();
-	samp = previousSampler.get();
-	context->CSSetConstantBuffers(1, 1, &buffer);
-	context->CSSetSamplers(0, 1, &samp);
-	for (UINT i = 0; i < 3; ++i) {
-		auto* stormSource = previousStorm[i].get();
-		context->CSSetShaderResources(55 + i, 1, &stormSource);
-	}
-	for (UINT i = 0; i < 5; ++i) {
-		auto* source = previousSources[i].get();
-		context->CSSetShaderResources(i, 1, &source);
-	}
-	for (UINT i = 0; i < 2; ++i) {
-		auto* target = previousTargets[i].get();
-		context->CSSetUnorderedAccessViews(i, 1, &target, nullptr);
-	}
-	data->Update(active.data(), active.size() * sizeof(CloudStormData));
+	work.owner = "storm";
+	ORGCloudMaps::Get().Submit(std::move(work));
 }
 
 void CloudStormManager::UpdatePlume(CloudStormData& instance, WindState& motion, float2 lowWind, float2 highWind, float lowAltitude, float highAltitude, double time)
@@ -474,7 +380,7 @@ void CloudStormManager::UpdatePlume(CloudStormData& instance, WindState& motion,
 
 void CloudStormManager::UpdateMotion(double time, double previousTime, float2 lowWind, float2 highWind, float lowWindAltitude, float highWindAltitude)
 {
-	if (active.empty() || !data)
+	if (active.empty())
 		return;
 	for (size_t index = 0; index < active.size(); ++index) {
 		auto& instance = active[index];
@@ -493,12 +399,6 @@ void CloudStormManager::UpdateMotion(double time, double previousTime, float2 lo
 			parcel.previousNoiseOffset = previous.noiseOffset;
 		}
 	}
-	// On the graph the cloud renderer latches the instances itself.
-	if (ORGCloudMaps::On())
-		return;
-	data->Update(active.data(), active.size() * sizeof(CloudStormData));
-	if (active.size() == 1)
-		generatorCb->Update(active.front());
 }
 
 void CloudStormManager::CommitMotion()
@@ -584,24 +484,6 @@ bool PhysicalSky::IsReplacedSkyGeometry(const RE::BSGeometry* geometry) const
 		return false;
 	const auto replacement = skyReplacement.Load();
 	return replacement && replacement->Replaces(geometry);
-}
-
-void PhysicalSky::Hooks::BSCullingProcess_AppendVirtual::thunk(RE::BSCullingProcess* process, RE::BSGeometry& geometry, std::int32_t alphaGroupIndex)
-{
-	// Cull before the geometry enters the shader accumulator/render-pass queues.
-	// Leave engine visibility flags intact so weather and disabled instances restore normally.
-	if (!globals::features::physicalSky.IsReplacedSkyGeometry(&geometry))
-		func(process, geometry, alphaGroupIndex);
-}
-
-RE::BSShaderProperty::RenderPassArray* PhysicalSky::Hooks::BSEffectShaderProperty_GetRenderPasses::thunk(
-	RE::BSEffectShaderProperty* property, RE::BSGeometry* geometry, std::uint32_t renderMode, RE::BSShaderAccumulator* accumulator)
-{
-	// Ordered sky effects can be submitted without BSCullingProcess::AppendVirtual.
-	// Reject them on the CPU before any effect passes or draw calls are produced.
-	if (globals::features::physicalSky.IsReplacedSkyGeometry(geometry))
-		return nullptr;
-	return func(property, geometry, renderMode, accumulator);
 }
 
 void PhysicalSky::DrawCloudStormSection()

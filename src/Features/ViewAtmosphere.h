@@ -29,7 +29,7 @@ public:
 	void SaveSettings(json& value) override;
 	/** @brief Restores shared volume quality defaults. */
 	void RestoreDefaultSettings() override;
-	/** @brief Sets up the render graph path in the graph modes. */
+	/** @brief Sets up the medium and its composite on the render graph (ORGViewAtmosphere). */
 	void SetupResources() override;
 	/** @brief The settings block the shaders read (the FeatureData copy). Its layout is fixed. */
 	struct alignas(16) GpuSettings
@@ -86,8 +86,7 @@ public:
 	};
 
 	/**
-	* @brief The grids and the atlas for a screen size and the grid settings, at most 8 M texels. Clamps the settings as
-	* Prepare does. D3D11 passes the dynamic size, the graph the display size.
+	* @brief The grids and the atlas for a screen size and the grid settings, at most 8 M texels. Clamps the settings.
 	*/
 	static AtlasLayout LayoutFor(float2 a_screen, std::uint32_t a_nearPixels, std::uint32_t a_middlePixels, std::uint32_t a_distantPixels,
 		std::uint32_t a_nearSlices, std::uint32_t a_middleSlices, std::uint32_t a_distantSlices);
@@ -110,14 +109,6 @@ public:
 	};
 	STATIC_ASSERT_ALIGNAS_16(Parameters);
 	static_assert(sizeof(Grid) == 48 && sizeof(Parameters) == 256);
-	/** @brief Mirrors MediumDispatch in LightScattering.cs.hlsl; integration reads only the level. */
-	struct alignas(16) DispatchParameters
-	{
-		uint32_t level = 0;
-		uint32_t farthestDepthMips = 0;  ///< 0 updates every cell each frame.
-		float2 farthestDepthSize{};
-	};
-	STATIC_ASSERT_ALIGNAS_16(DispatchParameters);
 
 	/** @brief The inputs the inject pass reads this frame: the bits of flags.z. */
 	struct InputFlags
@@ -138,7 +129,7 @@ public:
 	static constexpr std::uint32_t kShadowInputBits = 1u | 256u | 512u;
 
 	/**
-	* @brief The parameters both paths compute, as Prepare does: the grids and the atlas of a_layout, flags.x and flags.y (the fog),
+	* @brief The parameters: the grids and the atlas of a_layout, flags.x and flags.y (the fog),
 	* the history weights and the unjittered clip-to-world. flags.z is left zero. a_continuous says the history holds the previous
 	* frame of the same grids; without it the history weight is zero.
 	*/
@@ -147,20 +138,13 @@ public:
 	/** @brief The inject pass's samplers: linear clamp (s0), or the shadow map's comparison sampler (s1). */
 	static D3D11_SAMPLER_DESC SamplerDesc(bool a_comparison);
 
-	/** @brief Prepares the shared volume before standalone fog selects its path. */
-	bool Prepare();
+	/** @brief Stages the medium's frame, before the features' Prepass: the fog and Physical Sky ask IsPrepared there. */
+	void Prepare();
 	/** @brief Reports whether post-water composition is available for the active media. */
-	bool CompositeEnabled();
+	bool CompositeEnabled() const;
 	/** @brief Composes the finished medium once after water and before transparency. */
 	void CompositeAfterWater();
-	/** @brief Prepares engine local-light shadow bindings for either volume renderer. */
-	std::pair<ID3D11ShaderResourceView*, ID3D11Buffer*> PrepareLocalShadows(bool enabled);
-	/** @brief Injects and integrates the prepared volume after feature prepasses. */
-	void Render();
-	/**
-	* @brief Builds and binds a small omnidirectional medium before the six reflection faces. In the graph modes it only notes what
-	* ORGViewAtmosphereReflection's passes read, for the next revision.
-	*/
+	/** @brief Notes what ORGViewAtmosphereReflection's passes read, for the next revision. After the ReflectionsPrepass anchor. */
 	void RenderReflection();
 	/** @brief What the reflection medium reads this frame, for its parameters' flags. */
 	struct ReflectionFlags
@@ -171,49 +155,13 @@ public:
 		bool terrain = false;     // Terrain Shadows' heights are ready (flags.z 256)
 		bool cloudLayer = false;  // Cloud Shadows' last layer is bound (flags.z 512)
 	};
-	/** @brief The reflection medium's parameters (the 256 bytes Reflection.cs.hlsl reads), with flags.w = 1. D3D11 and the graph share it. */
+	/** @brief The reflection medium's parameters (the 256 bytes Reflection.cs.hlsl reads), with flags.w = 1. */
 	static std::array<std::uint32_t, 64> ReflectionParameters(const ReflectionFlags& a_flags);
-	/** @brief Binds the integrated medium to a shader stage. */
-	void Bind(bool compute = false);
-	/** @brief Removes shared medium bindings from both shader stages. */
-	void Unbind();
-	/** @brief Invalidates shared medium shaders and history. */
+	/** @brief The composite's program builds again. */
 	void ClearShaderCache() override;
-	/** @brief Whether the shared volume replaces the fog's volumes and the AP shadow this frame. In the graph modes: the adopted revision runs it. */
+	/** @brief Whether the shared volume replaces the fog's volumes and the AP shadow this frame: the adopted revision runs it. */
 	bool IsPrepared() const { return prepared; }
-	/** @brief Whether the medium is rendered this frame. In the graph modes it is IsPrepared. */
-	bool IsReady() const { return ready; }
-	ID3D11ShaderResourceView* Luminance() const { return integratedLum ? integratedLum->srv.get() : nullptr; }
-	ID3D11ShaderResourceView* Transmittance() const { return integratedTr ? integratedTr->srv.get() : nullptr; }
-	/** @brief Cloud/clear diffuse transport from the last completed reflection sky update. */
-	ID3D11ShaderResourceView* CloudDiffuseTransport() const { return ready && settings.enabled && reflectionSkySH ? reflectionSkySH->srv.get() : nullptr; }
 
 private:
-	Parameters data{};
-	std::unique_ptr<StructuredBuffer> parameters;
-	std::unique_ptr<ConstantBuffer> dispatchCB;
-	std::unique_ptr<ConstantBuffer> engineLocalShadowCB;
-	std::unique_ptr<Texture3D> source, history, integratedLum, integratedTr;
-	uint32_t idleFrames = 0;
-	static constexpr uint32_t kReleaseIdleFrames = 600;  // Frames without the shared volume before it is freed.
-	winrt::com_ptr<ID3D11ComputeShader> injectCS, integrateCS;
-	winrt::com_ptr<ID3D11SamplerState> linearSampler, shadowSampler;
-	winrt::com_ptr<ID3D11ComputeShader> mediumCompositeCS;
-	std::unique_ptr<StructuredBuffer> reflectionParameters;
-	// Ping-pong: one pair is written while the other holds the previous result as history.
-	std::unique_ptr<Texture3D> reflectionLum[2], reflectionTr[2];
-	uint32_t reflectionIndex = 0;
-	uint32_t reflectionFrame = UINT32_MAX;
-	DirectX::XMUINT4 reflectionFlags{};
-	std::unique_ptr<Texture2D> reflectionSkySH;
-	winrt::com_ptr<ID3D11ComputeShader> reflectionCS, reflectionSkyCS;
-	winrt::com_ptr<ID3D11SamplerState> reflectionSampler;
-	bool reflectionShadersRequested = false;
-	bool volumeShadersRequested = false;
-	uint32_t mediumCompositeFrame = UINT32_MAX;
-	bool mediumShaderRequested = false;
 	bool prepared = false;
-	bool ready = false;
-	uint32_t lastFrame = UINT32_MAX;
-	bool heldAcrossMap = false;  ///< lastFrame was advanced through map frames; validated on the first frame after the map closes
 };

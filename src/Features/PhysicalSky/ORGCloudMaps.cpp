@@ -30,7 +30,6 @@ ORGCloudMaps::~ORGCloudMaps() = default;
 #include "Utils/Switches.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
-#include <OpenRenderGraph/Host/HostOptions.h>
 #include <Resources/ExternalTextureResource.h>
 #include <ORGModuleServices/Passes/GenerateMipsPass.h>
 #include <Render/LatchBlock.h>
@@ -73,7 +72,7 @@ namespace
 		{ "PhysicalSky/CloudCrossSection.cs.hlsl", L"main", 9 },
 	} };
 
-	/** @brief What the D3D11 side names a resource by: the object a tripwire handle or DXVK's wraps. */
+	/** @brief What a D3D11 resource is known by here: the object a tripwire handle wraps. */
 	const void* KeyOf(ID3D11Resource* a_resource)
 	{
 		return a_resource ? static_cast<const void*>(RenderGraph::Engine::Tripwire::Unwrap(a_resource)) : nullptr;
@@ -85,14 +84,13 @@ namespace
 		return a_object->Release();
 	}
 
-	/** @brief A generated map's twin, or a file texture's copy in guest mode. */
+	/** @brief A generated map's twin. */
 	struct Twin
 	{
 		std::shared_ptr<GraphResources::Resource> resource;
 		ID3D11Resource* d3d11 = nullptr;
 		// The D3D11 references the twin itself holds. A manager's wrapper adds one; when it is gone the twin is unused.
 		ULONG baseline = 0;
-		bool copy = false;  // a file texture's copy, owned by its import
 		std::uint32_t width = 0, height = 0, mips = 1;
 		std::shared_ptr<const void> wrapper;  // the manager's D3D11 wrapper's registration (GraphResources::D3D11Wrapper)
 	};
@@ -102,7 +100,6 @@ namespace
 	{
 		winrt::com_ptr<ID3D11ShaderResourceView> srv;  // kept, so its address is never reused while cached
 		FrameAnchors::Texture texture;
-		std::shared_ptr<Twin> copy;  // guest mode, for arrays and volumes
 		bool array = false;
 	};
 
@@ -294,7 +291,7 @@ struct ORGCloudMaps::Impl
 
 namespace
 {
-	/** @brief The generated maps' twins and the file copies, by the D3D11 object. Render thread. */
+	/** @brief The generated maps' twins, by the D3D11 object. Render thread. */
 	std::unordered_map<const void*, std::shared_ptr<Twin>>& Twins()
 	{
 		static std::unordered_map<const void*, std::shared_ptr<Twin>> s_twins;
@@ -345,18 +342,17 @@ namespace
 	void PruneTwins()
 	{
 		std::erase_if(Twins(), [](const auto& a_entry) {
-			return !a_entry.second->copy && a_entry.second->baseline && RefCount(a_entry.second->d3d11) <= a_entry.second->baseline;
+			return a_entry.second->baseline && RefCount(a_entry.second->d3d11) <= a_entry.second->baseline;
 		});
 	}
 
-	std::shared_ptr<Twin> Remember(std::shared_ptr<GraphResources::Resource> a_resource, ID3D11Resource* a_d3d11, bool a_copy, std::uint32_t a_width,
+	std::shared_ptr<Twin> Remember(std::shared_ptr<GraphResources::Resource> a_resource, ID3D11Resource* a_d3d11, std::uint32_t a_width,
 		std::uint32_t a_height, std::uint32_t a_mips)
 	{
 		auto twin = std::make_shared<Twin>();
 		twin->resource = std::move(a_resource);
 		twin->d3d11 = a_d3d11;
 		twin->baseline = RefCount(a_d3d11);
-		twin->copy = a_copy;
 		twin->width = a_width;
 		twin->height = a_height;
 		twin->mips = a_mips;
@@ -387,41 +383,11 @@ namespace
 		if (plain2D) {
 			auto texture = resource.try_as<ID3D11Texture2D>();
 			entry->texture = texture ? FrameAnchors::ImportTexture("cs.d3d11." + name, { .texture = texture.get(), .srv = a_srv, .immutable = true }) : FrameAnchors::Texture{};
-		} else if (RenderGraph::Engine::Native::Active()) {
-			// Native mode: the file texture is exempt, so the graph reads it as it is.
+		} else {
+			// ImportTexture takes 2D textures only. An array or a volume loaded from a file is immutable, so the graph reads it as it is.
 			entry->array = view.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
 			if (auto exempt = RenderGraph::Engine::Native::ImmutableTextureOf(resource.get(), view.Format))
 				entry->texture = FrameAnchors::Texture(std::move(exempt));
-		} else if (auto texture3D = resource.try_as<ID3D11Texture3D>()) {
-			// Guest mode imports 2D textures only, so a volume becomes a twin filled once by a D3D11 copy.
-			D3D11_TEXTURE3D_DESC desc{};
-			texture3D->GetDesc(&desc);
-			desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-			desc.MiscFlags = desc.CPUAccessFlags = 0;
-			desc.Usage = D3D11_USAGE_DEFAULT;
-			auto twin = std::make_shared<GraphResources::Texture3D>(desc, name, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV });
-			if (*twin && twin->D3D11()) {
-				globals::d3d::context->CopyResource(twin->D3D11(), texture3D.get());
-				auto* d3d11 = twin->D3D11();
-				entry->copy = Remember(std::move(twin), d3d11, true, desc.Width, desc.Height, desc.MipLevels);
-				entry->texture = RenderGraph::AnchorPasses::TextureOf(*entry->copy->resource);
-			}
-		} else if (auto texture2D = resource.try_as<ID3D11Texture2D>()) {
-			// The same for a texture array, such as a voxel cloud's slices.
-			D3D11_TEXTURE2D_DESC desc{};
-			texture2D->GetDesc(&desc);
-			desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-			desc.MiscFlags = desc.CPUAccessFlags = 0;
-			desc.Usage = D3D11_USAGE_DEFAULT;
-			entry->array = true;
-			auto twin = std::make_shared<GraphResources::Texture2D>(desc, name,
-				GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV, .array = true });
-			if (*twin && twin->D3D11()) {
-				globals::d3d::context->CopyResource(twin->D3D11(), texture2D.get());
-				auto* d3d11 = twin->D3D11();
-				entry->copy = Remember(std::move(twin), d3d11, true, desc.Width, desc.Height, desc.MipLevels);
-				entry->texture = RenderGraph::AnchorPasses::TextureOf(*entry->copy->resource);
-			}
 		}
 		if (!entry->texture) {
 			logger::error("[ORG] Physical Sky cloud maps: the file texture {} could not be put on the render graph", name);
@@ -431,7 +397,7 @@ namespace
 		return entry;
 	}
 
-	/** @brief Drops the imports no step holds and Gather did not read last, with their copies. */
+	/** @brief Drops the imports no step holds and Gather did not read last. */
 	void PruneImports(const std::map<std::string, StepPtr>& a_steps)
 	{
 		std::unordered_set<const Import*> held = s_inputImports;
@@ -439,11 +405,7 @@ namespace
 			for (const auto& import : step->imports)
 				held.insert(import.get());
 		std::erase_if(Imports(), [&](const auto& a_entry) {
-			if (held.contains(a_entry.second.get()))
-				return false;
-			if (a_entry.second->copy)
-				Twins().erase(KeyOf(a_entry.second->copy->d3d11));
-			return true;
+			return !held.contains(a_entry.second.get());
 		});
 	}
 
@@ -463,13 +425,6 @@ namespace
 		}
 		if (const auto import = ImportOf(a_srv)) {
 			s_inputImports.insert(import.get());
-			if (import->copy) {
-				s_inputTwins.emplace(import->copy.get(), import->copy);
-				if (!s_registeredTwins.contains(import->copy.get())) {
-					a_ok = false;
-					s_twinsChanged = true;
-				}
-			}
 			return import->texture;
 		}
 		a_ok = false;
@@ -479,8 +434,6 @@ namespace
 
 eastl::unique_ptr<Texture2D> ORGCloudMaps::MakeTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name, bool a_array)
 {
-	if (!On())
-		return eastl::make_unique<Texture2D>(a_desc, a_name);
 	D3D11_TEXTURE2D_DESC desc = a_desc;
 	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
 	desc.MiscFlags = desc.CPUAccessFlags = 0;
@@ -493,10 +446,10 @@ eastl::unique_ptr<Texture2D> ORGCloudMaps::MakeTexture2D(const D3D11_TEXTURE2D_D
 	if (!twin->D3D11())
 		Fatal(fmt::format("{} could not be made on the render graph", name));
 	auto* d3d11 = twin->D3D11();
-	auto remembered = Remember(twin, d3d11, false, desc.Width, desc.Height, desc.MipLevels);
+	auto remembered = Remember(twin, d3d11, desc.Width, desc.Height, desc.MipLevels);
 	// The wrapper takes its own reference. The twin keeps the image.
 	auto wrapper = GraphResources::MakeWrapper(*twin, name.c_str());
-	// A device whose references do not count the wrapper's (native mode's may not) would make the twin look unused at once.
+	// A device whose references do not count the wrapper's (some do not) would make the twin look unused at once.
 	// Such a twin is never pruned.
 	if (RefCount(d3d11) <= remembered->baseline)
 		remembered->baseline = 0;
@@ -507,8 +460,6 @@ eastl::unique_ptr<Texture2D> ORGCloudMaps::MakeTexture2D(const D3D11_TEXTURE2D_D
 
 eastl::unique_ptr<Texture3D> ORGCloudMaps::MakeTexture3D(const D3D11_TEXTURE3D_DESC& a_desc, const char* a_name)
 {
-	if (!On())
-		return eastl::make_unique<Texture3D>(a_desc, a_name);
 	D3D11_TEXTURE3D_DESC desc = a_desc;
 	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
 	desc.MiscFlags = desc.CPUAccessFlags = 0;
@@ -521,9 +472,9 @@ eastl::unique_ptr<Texture3D> ORGCloudMaps::MakeTexture3D(const D3D11_TEXTURE3D_D
 	if (!twin->D3D11())
 		Fatal(fmt::format("{} could not be made on the render graph", name));
 	auto* d3d11 = twin->D3D11();
-	auto remembered = Remember(twin, d3d11, false, desc.Width, desc.Height, desc.MipLevels);
+	auto remembered = Remember(twin, d3d11, desc.Width, desc.Height, desc.MipLevels);
 	auto wrapper = GraphResources::MakeWrapper(*twin, name.c_str());
-	// A device whose references do not count the wrapper's (native mode's may not) would make the twin look unused at once.
+	// A device whose references do not count the wrapper's (some do not) would make the twin look unused at once.
 	// Such a twin is never pruned.
 	if (RefCount(d3d11) <= remembered->baseline)
 		remembered->baseline = 0;
@@ -543,14 +494,7 @@ void ORGCloudMaps::Setup(const PhysicalSky& a_feature)
 		next->programs[i] = RenderGraph::Programs::Queue("CloudMaps", ComputeProgram::Desc{ .source = program.source, .entry = program.entry, .constantWords = program.words });
 	}
 	next->mips = RenderGraph::Programs::Queue("CloudMaps", ComputeProgram::GenerateMips(false));
-	const auto samplerOf = [](ID3D11SamplerState* a_sampler) {
-		D3D11_SAMPLER_DESC desc{};
-		if (a_sampler)
-			a_sampler->GetDesc(&desc);
-		return a_sampler ? ShaderBindings::CreateSamplerFromD3D11(desc) : org::OwnedDescriptorBinding{};
-	};
-	next->samplers = { ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearWrap), ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp), samplerOf(a_feature.sampNoise.get()),
-		samplerOf(a_feature.sampTr.get()) };
+	next->samplers = { ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearWrap), ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp) };
 	next->null = DCLF::GpuTextures::Get().NullBinding();
 	if (!next->null)
 		Fatal("the null descriptor could not be made");
@@ -787,7 +731,7 @@ void ORGCloudMaps::EndFrame()
 	for (const auto& [name, step] : state.steps)
 		next->steps.push_back(step);
 	std::ranges::stable_sort(next->steps, [](const StepPtr& a_left, const StepPtr& a_right) { return a_left->order < a_right->order; });
-	// The twins the steps use, and those only the cloud renderer reads (the voxel lighting, file copies, the current noise).
+	// The twins the steps use, and those only the cloud renderer reads (the voxel lighting, the current noise).
 	// A twin nothing uses stays out: an idle one of a ping-pong pair would enter the graph with no state to start from.
 	const auto add = [&](const std::shared_ptr<Twin>& a_twin) {
 		if (a_twin && Twins().contains(KeyOf(a_twin->d3d11)) && next->twinSet.insert(a_twin.get()).second)
@@ -862,7 +806,7 @@ bool ORGCloudInputs::Gather(const PhysicalSky& a_feature, Inputs& a_out)
 		a_out.voxelNoise = HandleOf(bindings[VoxelCloudManager::kAssetSlots * 2], ok);
 		a_out.voxelLighting = HandleOf(voxel.Lighting(), ok);
 	}
-	// As the renderer binds t76: the NDF clouds' NVDF noise replaces the voxel binding.
+	// The shaders read one voxel noise volume: with this setting the NDF clouds' replaces the voxel clouds' binding.
 	if (settings.cloudNoise.useVoxelNoise)
 		a_out.voxelNoise = HandleOf(voxel.LoadedNoise(), ok);
 	if (!ok)

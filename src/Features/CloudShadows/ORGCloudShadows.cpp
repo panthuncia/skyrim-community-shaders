@@ -9,8 +9,8 @@
 
 #include "Features/CloudShadows.h"
 #include "Globals.h"
+#include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
-#include "RenderGraph/D3D11Wrapper.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
@@ -20,10 +20,8 @@
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 
-#include <OpenRenderGraph/Host/HostOptions.h>
 #include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
-#include <Resources/ExternalTextureResource.h>
 #include <Resources/GloballyIndexedResource.h>
 
 #include <algorithm>
@@ -59,7 +57,7 @@ struct ORGCloudShadows::Impl
 {
 	RenderGraph::Programs::Fixed<ComputeProgram> program;
 	std::shared_ptr<RenderGraph::RunGate> gate;
-	std::unique_ptr<GraphResources::Texture2D> occlusion;
+	RenderGraph::Frame::DeclaredTexture2D occlusion;
 	FrameAnchors::Texture lastLayer;
 	UINT width = 0;
 	UINT height = 0;
@@ -86,13 +84,13 @@ namespace
 		std::shared_ptr<const Impl> impl;
 	};
 
-	/** @brief As the D3D11 path's CopyResource, with one gated dispatch per face and mip. */
+	/** @brief Copies the last layer into the occlusion cubemap, one gated dispatch per face and mip. */
 	class OcclusionCopyPass final : public org::TypedRenderGraphPass<OcclusionCopyPass, CopyFrame, CopyBindings>
 	{
 	public:
 		// At the build, on the render thread, so it sees the textures as they are now.
 		explicit OcclusionCopyPass(std::shared_ptr<const Impl> a_impl) :
-			impl(std::move(a_impl)), from(impl->lastLayer), to(impl->occlusion->Graph()) {}
+			impl(std::move(a_impl)), from(impl->lastLayer), to(RenderGraph::AnchorPasses::TextureOf(*impl->occlusion)) {}
 
 		CopyBindings Declare(org::PassBuilder& a_builder)
 		{
@@ -135,8 +133,7 @@ namespace
 
 	private:
 		std::shared_ptr<const Impl> impl;
-		FrameAnchors::Texture from;
-		std::shared_ptr<org::Resource> to;
+		FrameAnchors::Texture from, to;
 	};
 
 
@@ -174,115 +171,67 @@ namespace
 
 namespace
 {
-	/** @brief In graph mode every layer is a twin. A null entry is a layer not made yet. */
-	std::array<std::unique_ptr<GraphResources::Texture2D>, CloudShadows::kMaxCloudLayers>& LayerTwins()
+	/** @brief The layers, made at Setup. */
+	std::array<RenderGraph::Frame::DeclaredTexture2D, CloudShadows::kMaxCloudLayers>& Layers()
 	{
-		static std::array<std::unique_ptr<GraphResources::Texture2D>, CloudShadows::kMaxCloudLayers> s_twins;
-		return s_twins;
+		static std::array<RenderGraph::Frame::DeclaredTexture2D, CloudShadows::kMaxCloudLayers> s_layers;
+		return s_layers;
 	}
 
-	/** @brief The layers' D3D11 wrappers' registrations, kept with their twins. */
-	std::array<GraphResources::D3D11Wrapper<::Texture2D>, CloudShadows::kMaxCloudLayers>& LayerWrappers()
+	/** @brief A published cubemap of fixed shape, born zero. A face keeps its clouds until a later frame draws it, so it is kept across frames. */
+	RenderGraph::Frame::DeclaredTexture2D MakeCube(std::string a_name, const D3D11_TEXTURE2D_DESC& a_desc)
 	{
-		static std::array<GraphResources::D3D11Wrapper<::Texture2D>, CloudShadows::kMaxCloudLayers> s_wrappers;
-		return s_wrappers;
+		auto cube = RenderGraph::Frame::DeclareTexture2D(std::move(a_name), RenderGraph::Frame::Dependencies{}, [a_desc](const RenderGraph::Frame::Inputs&) { return a_desc; }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::History, .birth = RenderGraph::Frame::Birth::Zero() });
+		PublishedResources::Publish(*cube);
+		return cube;
 	}
-}
-
-Texture2D* ORGCloudShadows::MakeLayer(int a_layer, const D3D11_TEXTURE2D_DESC& a_desc, const D3D11_SHADER_RESOURCE_VIEW_DESC& a_srvDesc, const char* a_name)
-{
-	if (a_layer < 0 || a_layer >= CloudShadows::kMaxCloudLayers || !On())
-		return nullptr;
-	auto& twin = LayerTwins()[a_layer];
-	// Made again, the layer stays the twin it is.
-	if (twin)
-		return LayerWrappers()[a_layer].Get();
-	// Drawn by D3D11 and the graph, written by layer ops, and sampled by engine draws, so exported and never aliased.
-	// A face keeps its clouds until the next frame draws it.
-	D3D11_TEXTURE2D_DESC desc = a_desc;
-	desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-	desc.MiscFlags = a_desc.MiscFlags & D3D11_RESOURCE_MISC_TEXTURECUBE;
-	desc.CPUAccessFlags = 0;
-	desc.Usage = D3D11_USAGE_DEFAULT;
-	auto texture = std::make_unique<GraphResources::Texture2D>(desc, std::string(a_name),
-		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV });
-	if (!texture->D3D11() || !std::dynamic_pointer_cast<org::ExternalTextureResource>(texture->Graph()))
-		Fatal(fmt::format("{} could not be made on the render graph", a_name));
-	// Published so every graph that declares it gets one resource.
-	PublishedResources::Publish(*texture);
-	// The twin keeps the image, the wrapper keeps the D3D11 texture and its own SRV. A failed view is fatal there.
-	GraphResources::WrapperViews views;
-	views.srv = a_srvDesc;
-	auto wrapper = GraphResources::MakeWrapper(*texture, a_name, views);
-	LayerWrappers()[a_layer] = wrapper;
-	twin = std::move(texture);
-	if (a_layer == 0)
-		logger::info("[ORG] Cloud Shadows: the cloud layers are graph textures ({}x{}, {} mips), published by name", desc.Width, desc.Height, desc.MipLevels);
-	return wrapper.Get();
 }
 
 std::string ORGCloudShadows::PublishedLayerId(int a_layer)
 {
-	if (a_layer < 0 || a_layer >= CloudShadows::kMaxCloudLayers || !LayerTwins()[a_layer])
+	if (a_layer < 0 || a_layer >= CloudShadows::kMaxCloudLayers || !Layers()[a_layer])
 		return {};
-	return LayerTwins()[a_layer]->Name();
+	return Layers()[a_layer]->Name();
 }
 
 FrameAnchors::Texture ORGCloudShadows::ImportLayer(int a_layer)
 {
-	if (a_layer < 0 || a_layer >= CloudShadows::kMaxCloudLayers)
+	if (a_layer < 0 || a_layer >= CloudShadows::kMaxCloudLayers || !Layers()[a_layer])
 		return nullptr;
-	const auto& twin = LayerTwins()[a_layer];
-	return twin ? std::dynamic_pointer_cast<org::ExternalTextureResource>(twin->Graph()) : nullptr;
+	return RenderGraph::AnchorPasses::TextureOf(*Layers()[a_layer]);
 }
 
-
-ID3D11ShaderResourceView* ORGCloudShadows::OcclusionSRV() const
+void ORGCloudShadows::Setup(const D3D11_TEXTURE2D_DESC& a_reflections)
 {
-	return IsActive() ? impl->occlusion->SRV() : nullptr;
-}
-
-bool ORGCloudShadows::Setup()
-{
-	// Once a session. The occlusion cubemap is published, so it is never torn down.
+	// Once a session. The cubemaps are published, so they are never torn down.
 	if (!BeginSetup())
-		return IsActive();
-	auto& cloudShadows = globals::features::cloudShadows;
-	auto* lastLayer = cloudShadows.texCloudShadowLayers[kLastLayer];
-	if (!lastLayer || !lastLayer->srv)
-		Fatal("its layer textures are missing");
-
-	D3D11_TEXTURE2D_DESC layerDesc{};
-	lastLayer->resource->GetDesc(&layerDesc);
+		return;
+	D3D11_TEXTURE2D_DESC desc{ .Width = a_reflections.Width,
+		.Height = a_reflections.Height,
+		.MipLevels = a_reflections.MipLevels,
+		.ArraySize = a_reflections.ArraySize,
+		.Format = DXGI_FORMAT_R8_UNORM,
+		.SampleDesc = { .Count = 1 },
+		.Usage = D3D11_USAGE_DEFAULT,
+		.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS,
+		.MiscFlags = a_reflections.MiscFlags & D3D11_RESOURCE_MISC_TEXTURECUBE };
 	auto next = std::make_shared<Impl>();
-	next->width = layerDesc.Width;
-	next->height = layerDesc.Height;
-	next->mips = layerDesc.MipLevels;
+	next->width = desc.Width;
+	next->height = desc.Height;
+	next->mips = desc.MipLevels;
+	next->occlusion = MakeCube(std::string(kOcclusionId), desc);
+	// The sky draws a face's clouds into its layers.
+	desc.BindFlags |= D3D11_BIND_RENDER_TARGET;
+	for (int layer = 0; layer < CloudShadows::kMaxCloudLayers; ++layer)
+		Layers()[layer] = MakeCube(fmt::format("CloudShadows::Layer[{}]", layer), desc);
+	next->lastLayer = ImportLayer(kLastLayer);
 
 	next->program = RenderGraph::Programs::Queue("CloudShadows", ComputeProgram::Desc{ .source = kShader, .constantWords = ShaderBindings::Words<OcclusionCopyBlock>() });
 	next->gate = RenderGraph::RunGate::Create("CloudShadows::OcclusionCopyGate", kFaces * next->mips);
 
-	const D3D11_TEXTURE2D_DESC desc{ .Width = layerDesc.Width,
-		.Height = layerDesc.Height,
-		.MipLevels = layerDesc.MipLevels,
-		.ArraySize = layerDesc.ArraySize,
-		.Format = layerDesc.Format,
-		.SampleDesc = { .Count = 1 },
-		.Usage = D3D11_USAGE_DEFAULT,
-		.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS,
-		.MiscFlags = layerDesc.MiscFlags & D3D11_RESOURCE_MISC_TEXTURECUBE };
-	// Engine draws read it at t25 and t26 until they are ported. A frame without the full sky keeps the last copy, so it is kept across frames.
-	next->occlusion = std::make_unique<GraphResources::Texture2D>(desc, std::string(kOcclusionId),
-		GraphResources::Options{ .lifetime = GraphResources::Lifetime::History, .d3d11 = GraphResources::Export::SRV });
-	if (!next->occlusion->SRV())
-		Fatal(fmt::format("the {}x{} occlusion cubemap could not be created", desc.Width, desc.Height));
-	next->lastLayer = ImportLayer(kLastLayer);
-	if (!next->lastLayer)
-		Fatal("the last cloud layer could not be imported");
-
 	// The layers and the occlusion cubemap are sized once, from the engine's reflection cubemap, which the engine makes once a
-	// session. The client is declared on that cubemap, so a revision that carries another edge is fatal: the D3D11 layers
-	// and their views do not follow it. The first evaluation is at the next revision.
+	// session. The client is declared on that cubemap, so a revision that carries another edge is fatal: the layers do not
+	// follow it. The first evaluation is at the next revision.
 	const UINT layerEdge = next->width;
 	CopyClient() = RenderGraph::Frame::DeclareClient<std::uint32_t>(
 		kClientId, RenderGraph::Frame::DependsOn(RenderGraph::Frame::Vars::ReflectionCubemap()),
@@ -307,24 +256,17 @@ bool ORGCloudShadows::Setup()
 			a_client.gates = { next->gate };
 			return true;
 		});
-	// DCLF's colour passes read it by name, ordered after the copy.
-	PublishedResources::Publish(*next->occlusion);
 	impl = next;
 	logger::info("[ORG] Cloud Shadows: the occlusion copy runs on the render graph ({}x{}, {} mips); its client follows the frame revisions", desc.Width,
 		desc.Height, desc.MipLevels);
-	SetupLayerOps();
-	return true;
+	SetupLayerOps(desc);
 }
 
-bool ORGCloudShadows::QueueOcclusionCopy(bool a_copy)
+void ORGCloudShadows::QueueOcclusionCopy()
 {
-	if (!IsActive()) {
-		if (On())
-			Fatal("an occlusion copy was asked for before setup");
-		return false;
-	}
-	impl->pending = impl->pending || a_copy;
-	return true;
+	if (!IsActive())
+		Fatal("an occlusion copy was asked for before setup");
+	impl->pending = true;
 }
 
 // ---- Layer operations ----
@@ -577,21 +519,15 @@ namespace
 	}
 }
 
-void ORGCloudShadows::SetupLayerOps()
+void ORGCloudShadows::SetupLayerOps(const D3D11_TEXTURE2D_DESC& a_layer)
 {
 	layerOps.reset();
 	auto next = std::make_shared<LayerOps>();
 	next->Reset();
-	// In graph mode every layer is a twin.
-	for (std::uint32_t l = 0; l < kLayers; ++l) {
+	for (std::uint32_t l = 0; l < kLayers; ++l)
 		next->layers[l] = ImportLayer(static_cast<int>(l));
-		if (!next->layers[l])
-			Fatal(fmt::format("layer {} could not be imported", l));
-	}
-	D3D11_TEXTURE2D_DESC layerDesc{};
-	globals::features::cloudShadows.texCloudShadowLayers[0]->resource->GetDesc(&layerDesc);
-	next->width = layerDesc.Width;
-	next->height = layerDesc.Height;
+	next->width = a_layer.Width;
+	next->height = a_layer.Height;
 
 	next->gather = RenderGraph::Programs::Queue("CloudShadows",
 		ComputeProgram::Desc{ .source = kLayerShader, .constantWords = ShaderBindings::Words<LayerOpsBlock>(), .defines = { { L"LAYER_GATHER", L"" } } });
@@ -602,11 +538,11 @@ void ORGCloudShadows::SetupLayerOps()
 	next->gate = RenderGraph::RunGate::Create("CloudShadows::LayerOpsGate", entrySets * kLayerEntries);
 	next->latch = RenderGraph::MakeLatch(std::string(kLayersClientId) + ".latch", entrySets * kLatchBytes);
 	// Every run writes the slots it reads.
-	const D3D11_TEXTURE2D_DESC scratchDesc{ .Width = layerDesc.Width,
-		.Height = layerDesc.Height,
+	const D3D11_TEXTURE2D_DESC scratchDesc{ .Width = a_layer.Width,
+		.Height = a_layer.Height,
 		.MipLevels = 1,
 		.ArraySize = kScratchSlots,
-		.Format = layerDesc.Format,
+		.Format = a_layer.Format,
 		.SampleDesc = { .Count = 1 },
 		.Usage = D3D11_USAGE_DEFAULT,
 		.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
@@ -647,10 +583,8 @@ void ORGCloudShadows::SetupLayerOps()
 	logger::info("[ORG] Cloud Shadows: the layers' clears and copies run on the render graph ({} scratch slots)", kScratchSlots);
 }
 
-bool ORGCloudShadows::QueueLayerOp(LayerOpPoint a_point, LayerOp a_op)
+void ORGCloudShadows::QueueLayerOp(LayerOpPoint a_point, LayerOp a_op)
 {
-	if (!On())
-		return false;
 	auto* ops = layerOps.get();
 	if (!ops)
 		Fatal("a layer operation came before setup");
@@ -697,7 +631,6 @@ bool ORGCloudShadows::QueueLayerOp(LayerOpPoint a_point, LayerOp a_op)
 	}
 	ops->point = a_point;
 	ops->ops.push_back(a_op);
-	return true;
 }
 
 ORGCloudShadows::ORGCloudShadows() = default;

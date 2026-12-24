@@ -189,7 +189,7 @@ struct ORGViewAtmosphereVolume::Impl
 	RenderGraph::Programs::Fixed<ComputeProgram> inject, integrate, pyramidBase, pyramidMips;
 	RenderGraph::Frame::DeclaredTransient2D depthPyramid;
 	org::OwnedDescriptorBinding linearSampler, shadowSampler;
-	// The null descriptor, for what D3D11 leaves unbound: it reads zero, as an unbound register does.
+	// The null descriptor, for what the frame does not have: it reads zero.
 	std::uint32_t nullIndex = DCLF::GpuTextures::kInvalid;
 	std::shared_ptr<const void> nullOwner;
 	std::shared_ptr<org::LatchBlock> latch;
@@ -200,7 +200,7 @@ struct ORGViewAtmosphereVolume::Impl
 
 	RenderGraph::Frame::Observed<Seen> observed{ "ViewAtmosphere.Volume" };
 	std::optional<Staged> staged;
-	// The last committed run: the texture it wrote, its version, its frame, and its grids and fog flag (D3D11's "changed").
+	// The last committed run: the texture it wrote, its version, its frame, and its grids and fog flag (what makes the history stale).
 	std::uint32_t written = 0;
 	const void* committedVersion = nullptr;
 	std::optional<std::uint32_t> committedWritten;
@@ -341,7 +341,7 @@ std::shared_ptr<GraphResources::Texture2D> ORGViewAtmosphereVolume::AddPasses(co
 	// The clouds' outputs, once a cloud run wrote them.
 	injectTable[InjectSlot::TexShadowVolume] = published(a_inputs.clouds, ORGVolumetricClouds::kShadowVolumeId);
 	injectTable[InjectSlot::MeanProfile] = published(a_inputs.clouds, ORGVolumetricClouds::kCloudShadowMeanId);
-	// The cloud diffuse transport (D3D11's CloudDiffuseTransport(), t70) is the reflection sky SH's second row. It is born zero
+	// The cloud diffuse transport (t70) is the reflection sky SH's second row. It is born zero
 	// and cleared when the reflection medium stops, which reads as no transport.
 	injectTable[InjectSlot::TexCloudDiffuseTransport] =
 		ORGViewAtmosphereReflection::Get().TransportPublished() ? Bind::Published(ORGViewAtmosphereReflection::kSkySHId) : null;
@@ -386,7 +386,7 @@ std::shared_ptr<GraphResources::Texture2D> ORGViewAtmosphereVolume::AddPasses(co
 		.program = impl->pyramidMips.Get(),
 		.bindings = std::move(mips),
 		.gate = kPyramidMips });
-	// Both directions: the gate opens the one whose history the last run wrote. Inject all grids, then integrate them, as D3D11 does.
+	// Both directions: the gate opens the one whose history the last run wrote. Inject all grids, then integrate them.
 	for (std::uint32_t history = 0; history < 2; ++history) {
 		const auto& from = *impl->pair[history];
 		const auto& to = *impl->pair[1 - history];
@@ -447,18 +447,14 @@ void ORGViewAtmosphereVolume::Observe()
 		if (lights.IsLocalShadowCacheActive() && lights.GetLocalShadowDataSRV()) {
 			if (!PublishedResources::IsExportOf(lights.GetLocalShadowDataSRV(), ORGLocalShadows::kDataId) ||
 				!PublishedResources::IsExportOf(lights.GetLocalShadowCacheSRV(), ORGLocalShadows::kCacheId))
-				Impl::Fatal("Light Limit Fix's local shadows are on D3D11");
+				Impl::Fatal("Light Limit Fix's local shadows are not the graph's");
 			seen.localShadows = true;
 		}
 		ExponentialHeightFog::EngineLocalShadows shadows{};
 		seen.engineShadows = RenderGraph::DepthViewSource::Of(globals::features::exponentialHeightFog.BuildEngineLocalShadowData(shadows));
 	}
-	auto& terrain = globals::features::terrainShadows;
-	if (terrain.IsShadowMapReady()) {
-		if (!PublishedResources::IsExportOf(terrain.GetShadowHeightSRV(), ORGTerrainShadows::kShadowHeightId))
-			Impl::Fatal("Terrain Shadows' heights are on D3D11");
+	if (globals::features::terrainShadows.IsShadowMapReady())
 		seen.terrain = ORGTerrainShadows::kShadowHeightId;
-	}
 	if (globals::features::cloudShadows.loaded)
 		seen.cloudLayer = ORGCloudShadows::PublishedLayerId(CloudShadows::kMaxCloudLayers - 1);
 	auto& sky = globals::features::physicalSky;

@@ -540,8 +540,7 @@ namespace DCLF::Features::Sky::Native
 			const auto& inputs = a_frame.inputs;
 			const auto& shader = *a_object.shader;
 			const auto type = a_object.type;
-			// CS's per-pass sky bits (sun, moon, Secunda, cloud scattering), as its SetupGeometry hook sets them (Hooks.cpp), and
-			// Cloud Shadows' layer for a cloud draw, as its SetupMaterial hook finds it (CloudShadows.cpp).
+			// CS's per-pass sky bits (sun, moon, Secunda, cloud scattering), and Cloud Shadows' layer for a cloud draw.
 			state->UpdateSkyShaderPermutation(type, a_object.geometry);
 			if (globals::features::effects11.loaded)
 				globals::features::effects11.ModifySky(type);
@@ -553,7 +552,7 @@ namespace DCLF::Features::Sky::Native
 				cloud.layer = cloudShadows.currentLayerForDraw;
 			}
 			const bool selfShadow = a_cloudLayers && cloudShadows.loaded && inputs.view == View::Main && cloudShadows.bindLayerSelfShadow;
-			// The flags are taken here, as a latched draw takes them: SkyShaderHacks never runs for this draw.
+			// The flags are for this draw only.
 			cloudShadows.overrideSky = false;
 			cloudShadows.bindLayerSelfShadow = false;
 
@@ -737,19 +736,13 @@ namespace DCLF::Features::Sky::Native
 			c.textures[3] = kSelfShadowFromOcclusion;
 			if (selfShadow) {
 				const auto layer = cloud.layer;
-				auto* layerTexture = layer >= 0 && layer < CloudShadows::kMaxCloudLayers ? cloudShadows.texCloudShadowLayers[layer] : nullptr;
-				if (!layerTexture || !layerTexture->srv) {
+				const auto id = ORGCloudShadows::PublishedLayerId(layer);
+				if (id.empty()) {
 					a_why = "a cloud layer with no occlusion texture";
 					return PassResult::Failed;
 				}
-				if (const auto id = ORGCloudShadows::PublishedLayerId(layer); !id.empty()) {
-					if (SkyDraws::ReadPublished(View::Main, id, c.textures[3]) != Family::InputResult::Graph) {
-						a_why = std::format("a cloud layer whose occlusion '{}' its client cannot read", id);
-						return PassResult::Failed;
-					}
-				} else if (Family::SlotTexture(layerTexture->srv.get(), GpuTextures::ViewKind::Cube, GpuTextures::Tag(GpuTextures::Source::FrameSlot, 26), c.textures[3],
-							   a_owners) != Family::SlotResult::Ok) {
-					a_why = "a cloud layer whose occlusion cannot be imported";
+				if (SkyDraws::ReadPublished(View::Main, id, c.textures[3]) != Family::InputResult::Graph) {
+					a_why = std::format("a cloud layer whose occlusion '{}' its client cannot read", id);
 					return PassResult::Failed;
 				}
 			}

@@ -461,7 +461,7 @@ namespace SceneRenderer::Family
 		if (const auto at = Extensions::FrameTextureIndices()[a_register]; at != Extensions::kNoFrameTexture) {
 			const auto& texture = Extensions::RegisteredFrameTextures()[at];
 			if (texture.graphId) {
-				a_out.publishedId = texture.graphId();
+				a_out.publishedId = Extensions::MainGraphIdOf(texture);
 				return a_out.publishedId.empty() ? ResolveHeaderView(nullptr, a_kind, a_tag, a_out, a_owners, a_failure) : HeaderResult::Ok;
 			}
 			auto* view = Extensions::MainViewOf(texture);

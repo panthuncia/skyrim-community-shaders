@@ -13,8 +13,8 @@ std::uint32_t ORGExponentialHeightFog::Debug()
 {
 	static const std::uint32_t s_mode = [] {
 		const auto mode = Switches::Number("CS_ORG_FOG_DEBUG", 0);
-		if (mode > 9 || mode == 3 || mode == 4) {
-			logger::warn("[ORG] Exponential Height Fog: CS_ORG_FOG_DEBUG={} is not a mode (1, 2 or 5 to 9); it is off", mode);
+		if (mode > 9 || (mode >= 3 && mode <= 6)) {
+			logger::warn("[ORG] Exponential Height Fog: CS_ORG_FOG_DEBUG={} is not a mode (1, 2 or 7 to 9); it is off", mode);
 			return 0u;
 		}
 		if (mode)
@@ -67,7 +67,6 @@ std::uint32_t ORGExponentialHeightFog::Debug()
 #include "Utils/Logging.h"
 #include "Utils/Game.h"
 
-#include <OpenRenderGraph/Host/HostOptions.h>
 #include <Render/PassBuilders.h>
 #include <Render/LatchBlock.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
@@ -191,7 +190,7 @@ namespace
 		bool operator==(const Shape&) const = default;
 	};
 
-	/** @brief Compiled as the D3D11 build compiles them. Queued at Setup. */
+	/** @brief Queued at Setup. */
 	struct Programs
 	{
 		RenderGraph::Programs::Fixed<ComputeProgram> depth, depthGroupReduce, material, scattering, integration;
@@ -233,7 +232,7 @@ namespace
 
 		bool Complete() const
 		{
-			return vBuffer && scattering && scatteringHistory && integrated && integrated->SRV() && conservativeDepth && conservativeDepthHistory;
+			return vBuffer && scattering && scatteringHistory && integrated && conservativeDepth && conservativeDepthHistory;
 		}
 
 		void Register(org::RenderGraph& a_graph) const
@@ -297,7 +296,7 @@ namespace
 		VolumeTextures* textures = nullptr;  // kept alive by FogState::textures
 		bool groupReduce = false;
 
-		/** @brief As the D3D11 path dispatches it, for the adopted extent. Render thread. */
+		/** @brief The dispatch for the adopted extent. Render thread. */
 		std::array<std::uint32_t, 3> Groups(Step a_step) const
 		{
 			const auto size = textures->Size();
@@ -482,7 +481,7 @@ namespace
 		Step step;
 	};
 
-	// As Deferred::CopyShadowLightData maps it on D3D11. On a run without the fog's frame it copies zeros nobody reads.
+	// The sun's shadow light data, from the latch. On a run without the fog's frame it copies zeros nobody reads.
 	struct UploadBindings
 	{
 		org::ResourceBindingToken buffer;
@@ -521,7 +520,7 @@ namespace
 		std::shared_ptr<const FogState> state;
 	};
 
-	// Copies into the histories, as the D3D11 path does. On a run without the fog's frame the history is never read, since
+	// Copies into the histories. On a run without the fog's frame the history is never read, since
 	// the next graph frame is not consecutive. Each copy takes the whole version it resolves, so a resize needs no new pass.
 	struct HistoryBindings
 	{
@@ -574,7 +573,7 @@ namespace
 		bool isFar;
 	};
 
-	// Clears the far integrated volume to no fog, as the D3D11 path does with the far volume off. Same result every run.
+	// Clears the far integrated volume to no fog, for a frame with the far volume off. Same result every run.
 	struct ClearBindings
 	{
 		org::ResourceBindingToken resource;
@@ -707,7 +706,6 @@ namespace
 		return desc;
 	}
 
-	/** @brief ComputeProgram adds the D3D11 build's defines. */
 	RenderGraph::Programs::Fixed<ComputeProgram> QueueProgram(const char* a_source, const std::vector<std::string>& a_defines, std::uint32_t a_words)
 	{
 		std::vector<std::pair<std::string, std::string>> defines;
@@ -729,7 +727,7 @@ namespace
 			scatteringDefines.emplace_back("TERRAIN_SHADOWS");
 		if (globals::features::cloudShadows.loaded)
 			scatteringDefines.emplace_back("CLOUD_SHADOWS");
-		// As the D3D11 build. Its LUT and cloud shadow inputs are Physical Sky's published twins (Prepass).
+		// Its LUT and cloud shadow inputs are Physical Sky's published twins (Prepass).
 		if (globals::features::physicalSky.loaded)
 			scatteringDefines.emplace_back("PHYSICAL_SKY");
 		auto groupDefines = volumeDefines;
@@ -760,7 +758,7 @@ struct ORGExponentialHeightFog::Impl
 	bool reportedConstants = false;  // the first graph frame's constants are logged once
 	const FogState* reportedUnbound = nullptr;  // the last state Commit turned flags off for, logged once each
 	// The versions the last commit read, near then far. Its run's executed callback marks them written (Frame::NoteWritten).
-	// The D3D11 readers get a volume only once a run wrote its bound version, so they never read an unwritten one.
+	// DCLF's draws get a volume only once a run wrote its bound version, so they never read an unwritten one.
 	std::optional<std::array<FogWrites, 2>> committedWrites;
 
 	/** @brief Whether a submitted run wrote the bound versions of both integrated volumes. Render thread. */
@@ -789,7 +787,7 @@ struct ORGExponentialHeightFog::Impl
 				RenderGraph::Frame::NoteWritten(v.conservativeDepthHistory, w.depthHistory);
 		}
 		if (!before && IntegratedWritten())
-			logger::info("[ORG] Exponential Height Fog: a run wrote the volumes at frame {}; the engine's draws and DCLF read them from the next Prepass",
+			logger::info("[ORG] Exponential Height Fog: a run wrote the volumes at frame {}; DCLF reads them from the next Prepass",
 				RenderGraph::FrameClock::BeginFrame());
 	}
 
@@ -849,13 +847,13 @@ struct ORGExponentialHeightFog::Impl
 			const GraphResources::Options own{ .lifetime = GraphResources::Lifetime::Persistent };
 			// Born zero (a History birth). Until a run copied into a version, Written keeps the passes from reading it.
 			const GraphResources::Options history{ .lifetime = GraphResources::Lifetime::History };
-			// The engine's draws read these through D3D11, so they are exported and never aliased.
-			const GraphResources::Options exported{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV };
+			// Published and read by other features' passes, so they are never aliased. Born zero, for a reader before the first run.
+			const GraphResources::Options published{ .lifetime = GraphResources::Lifetime::Persistent, .birth = Birth::Zero() };
 			v.vBuffer = volume(isFar, prefix + "VBufferA", DXGI_FORMAT_R16G16B16A16_FLOAT, own);
 			v.scattering = volume(isFar, prefix + "LightScattering", DXGI_FORMAT_R32G32B32A32_FLOAT, own);
 			v.scatteringHistory = volume(isFar, prefix + "LightScatteringHistory", DXGI_FORMAT_R32G32B32A32_FLOAT, history);
 			v.integrated = volume(isFar, std::string(isFar ? ORGExponentialHeightFog::kFarIntegratedId : ORGExponentialHeightFog::kNearIntegratedId),
-				DXGI_FORMAT_R16G16B16A16_FLOAT, exported);
+				DXGI_FORMAT_R16G16B16A16_FLOAT, published);
 			v.conservativeDepth = depth(isFar, prefix + "ConservativeDepth", own);
 			v.conservativeDepthHistory = depth(isFar, prefix + "ConservativeDepthHistory", history);
 			if (!v.Complete())
@@ -912,7 +910,7 @@ struct ORGExponentialHeightFog::Impl
 				if (globals::features::skylighting.loaded)
 					shape.observed.inputs[kProbes] = { nullptr, std::string(ORGSkylighting::kProbeArrayId) };
 				// Physical Sky's transmittance LUT and Light Limit Fix's culling lists are published at setup, for the session
-				// (ORGPhysicalSky::MakeLut2D, ORGLightCulling). Whether a feature is loaded is fixed for the session too.
+				// (ORGPhysicalSky::MakeTextures, ORGLightCulling). Whether a feature is loaded is fixed for the session too.
 				if (globals::features::physicalSky.loaded)
 					shape.observed.inputs[kPhysSkyTransmittance] = { nullptr, std::string(ORGPhysicalSky::kTransmittanceLutId) };
 				if (globals::features::lightLimitFix.loaded) {
@@ -1134,7 +1132,7 @@ bool ORGExponentialHeightFog::Prepass()
 		return false;
 	}
 
-	// Graph mode has no D3D11 fog. An input the graph should always have is fatal when missing. An input that is not
+	// An input the graph should always have is fatal when missing. An input that is not
 	// there yet (another feature's first output) is left out: the client binds nothing for it and its flag is off.
 	FogSeen seen;
 	// Mode 8 runs without history, so no froxel reads a history texture.
@@ -1150,7 +1148,7 @@ bool ORGExponentialHeightFog::Prepass()
 	inputs.depth = true;
 
 	LatchData data{};
-	// The map is null unless this frame drew the shadow mask, as the D3D11 path reads it.
+	// The map is null unless this frame drew the shadow mask.
 	const auto shadow = Deferred::LatchDirectionalShadow();
 	data.directionalShadow = shadow.light;
 	if (shadow.map) {
@@ -1166,14 +1164,10 @@ bool ORGExponentialHeightFog::Prepass()
 	const bool skyless = Util::IsInterior() || globals::state->isMapMenuOpen || Snapshot::Core().hideSky;
 
 	auto& terrainShadows = globals::features::terrainShadows;
-	if (terrainShadows.loaded && !skyless) {
-		// None until Terrain Shadows made its heights for a heightmap. Then the scattering skips them (flag 256).
-		if (auto* heights = terrainShadows.GetShadowHeightSRV()) {
-			seen.inputs[kShadowHeights] = Published(ORGTerrainShadows::kShadowHeightId, heights);
-			if (!seen.inputs[kShadowHeights])
-				Fatal("Terrain Shadows' heights are on D3D11");
-			inputs.terrainShadows = true;
-		}
+	// None until the first heightmap. Then the scattering skips them (flag 256).
+	if (terrainShadows.loaded && !skyless && ORGTerrainShadows::Get().HasHeightmap()) {
+		seen.inputs[kShadowHeights] = { nullptr, std::string(ORGTerrainShadows::kShadowHeightId) };
+		inputs.terrainShadows = true;
 	}
 
 	auto& cloudShadows = globals::features::cloudShadows;
@@ -1204,7 +1198,7 @@ bool ORGExponentialHeightFog::Prepass()
 		if (lightLimitFix.IsLocalShadowCacheActive() && lightLimitFix.GetLocalShadowDataSRV()) {
 			if (!PublishedResources::IsExportOf(lightLimitFix.GetLocalShadowDataSRV(), ORGLocalShadows::kDataId) ||
 				!PublishedResources::IsExportOf(lightLimitFix.GetLocalShadowCacheSRV(), ORGLocalShadows::kCacheId))
-				Fatal("Light Limit Fix's local shadows are on D3D11");
+				Fatal("Light Limit Fix's local shadows are not the graph's");
 			seen.inputs[kLocalShadows] = { nullptr, std::string(ORGLocalShadows::kDataId) };
 			seen.inputs[kLocalShadowMaps] = { nullptr, std::string(ORGLocalShadows::kCacheId), true };
 			inputs.localShadows = true;
@@ -1275,19 +1269,9 @@ bool ORGExponentialHeightFog::Readable() const
 	return IsActive() && impl->state && impl->ranLastFrame && VolumesOn() && impl->IntegratedWritten();
 }
 
-ID3D11ShaderResourceView* ORGExponentialHeightFog::NearSRV() const
-{
-	return Readable() ? impl->textures->nearVolume.integrated->SRV() : nullptr;
-}
-
-ID3D11ShaderResourceView* ORGExponentialHeightFog::FarSRV() const
-{
-	return Readable() ? impl->textures->farVolume.integrated->SRV() : nullptr;
-}
-
 std::optional<std::pair<std::uint32_t, std::uint32_t>> ORGExponentialHeightFog::Slices() const
 {
-	if (!NearSRV())
+	if (!Readable())
 		return std::nullopt;
 	return std::pair{ impl->textures->nearVolume.Size().z, impl->textures->farVolume.Size().z };
 }

@@ -114,22 +114,8 @@ void SkyLightning::InstallHooks()
 	stl::detour_thunk<PlayWeatherSound>(REL::RelocationID(25674, 26217));
 }
 
-void SkyLightning::SetupResources()
+void SkyLightning::Restart()
 {
-	candidates = eastl::make_unique<Buffer>(StructuredBufferDesc<float4>(kCandidates, true, false), nullptr, "PhysicalSky::LightningCandidates");
-	D3D11_UNORDERED_ACCESS_VIEW_DESC view{};
-	view.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
-	view.Buffer.NumElements = kCandidates;
-	candidates->CreateUAV(view);
-	segments = eastl::make_unique<StructuredBuffer>(StructuredBufferDesc<Segment>(kMaxSegments, false, true), kMaxSegments, "PhysicalSky::LightningSegments");
-	segments->CreateSRV();
-	D3D11_BUFFER_DESC desc{};
-	desc.ByteWidth = sizeof(float4) * kCandidates;
-	desc.Usage = D3D11_USAGE_STAGING;
-	desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-	readback = nullptr;
-	DX::ThrowIfFailed(globals::d3d::device->CreateBuffer(&desc, nullptr, readback.put()));
-	Util::SetResourceName(readback.get(), "PhysicalSky::LightningCandidateReadback");
 	Cancel();
 	channel.clear();
 	sourceHeight = 0.f;
@@ -191,55 +177,23 @@ void SkyLightning::SuppressVanilla(RE::Sky* sky) const
 		}
 }
 
-void SkyLightning::QuerySource(ID3D11ComputeShader* shader)
+void SkyLightning::QuerySource()
 {
 	if (!OwnsWeather() || pendingPhase != Phase::Query)
 		return;
-	// On the render graph the cloud client dispatches the query, and ReadSource reads it back on a later frame.
-	if (ORGVolumetricClouds::On()) {
-		if (ORGVolumetricClouds::Get().QueueLightningQuery()) {
-			pendingPhase = Phase::Readback;
-			queryStart = time;
-		}
-		return;
+	// The cloud client dispatches the query, and ReadSource reads it back on a later frame.
+	if (ORGVolumetricClouds::Get().QueueLightningQuery()) {
+		pendingPhase = Phase::Readback;
+		queryStart = time;
 	}
-	if (!shader)
-		return;
-	auto* context = globals::d3d::context;
-	auto* output = candidates->uav.get();
-	context->CSSetUnorderedAccessViews(4, 1, &output, nullptr);
-	context->CSSetShader(shader, nullptr, 0);
-	context->Dispatch(1, 1, 1);
-	output = nullptr;
-	context->CSSetUnorderedAccessViews(4, 1, &output, nullptr);
-	context->CopyResource(readback.get(), candidates->resource.get());
-	pendingPhase = Phase::Readback;
-	queryStart = time;
 }
 
 void SkyLightning::ReadSource(PhysicalSky& sky)
 {
-	// On the render graph the candidates arrive through a replayable readback. None yet means the query is still in flight.
-	if (ORGVolumetricClouds::On()) {
-		std::array<float4, kCandidates> found{};
-		if (ORGVolumetricClouds::Get().TakeLightningCandidates(found))
-			SelectSource(sky, found.data());
-		return;
-	}
-	D3D11_MAPPED_SUBRESOURCE mapped{};
-	auto* context = globals::d3d::context;
-	const HRESULT result = context->Map(readback.get(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped);
-	if (result == DXGI_ERROR_WAS_STILL_DRAWING)
-		return;
-	if (FAILED(result)) {
-		pendingPhase = Phase::Idle;
-		nextEvent = time + 0.1;
-		return;
-	}
-	std::array<float4, kCandidates> positions{};
-	std::memcpy(positions.data(), mapped.pData, sizeof(positions));
-	context->Unmap(readback.get(), 0);
-	SelectSource(sky, positions.data());
+	// The candidates arrive through a replayable readback. None yet means the query is still in flight.
+	std::array<float4, kCandidates> found{};
+	if (ORGVolumetricClouds::Get().TakeLightningCandidates(found))
+		SelectSource(sky, found.data());
 }
 
 void SkyLightning::SelectSource(PhysicalSky& sky, const float4* positions)
@@ -337,12 +291,6 @@ void SkyLightning::PromoteSource(PhysicalSky& sky)
 	BuildChannel(sky.cbData.zBottom);
 	logger::info("[PhysicalSky] lightning {}: seed {:08x}, source {:.0f} {:.0f} {:.0f}, ground {:.0f} {:.0f} {:.0f}, {}{}, {} segments", generation, eventSeed, source.x, source.y,
 		source.z, ground.x, ground.y, ground.z, grounded ? "ground strike" : "cloud discharge", cloudBase ? " from the base" : "", channel.size());
-	// The render graph's cloud passes read the channel from their latch (Channel()).
-	if (!ORGVolumetricClouds::On()) {
-		std::array<Segment, kMaxSegments> upload{};
-		std::copy(channel.begin(), channel.end(), upload.begin());
-		segments->Update(upload.data(), sizeof(upload));
-	}
 	activeLane ^= 1u;
 	preparedFrames = pendingFrames;
 	pendingPhase = Phase::Idle;
@@ -443,11 +391,11 @@ void SkyLightning::StartFlash(const PhysicalSky& physicalSky)
 	thunder.push_back(sound);
 }
 
-/** @brief Whether the frame's masks and channels have their memory. The D3D11 textures always do. Render thread. */
+/** @brief Whether the frame's masks and channels have their memory. Render thread. */
 static bool HasMemory()
 {
 	using namespace RenderGraph::Frame;
-	return !ORGVolumetricClouds::On() || MemoryDemand::Held(MemoryDemand::Use::Lightning);
+	return MemoryDemand::Held(MemoryDemand::Use::Lightning);
 }
 
 void SkyLightning::CloudFrameComplete(bool historyValid)
@@ -470,7 +418,7 @@ void SkyLightning::Update(PhysicalSky& physicalSky, const std::string& currentWo
 	// A zero rate or a missing cloud must not bring vanilla lightning back; with volumetric clouds
 	// turned off there is nothing to strike from, so vanilla lightning and thunder stay.
 	const bool overrideWeather = physicalSky.IsActive() && intensity > 0.f && settings.enableVolumetricClouds;
-	available &= overrideWeather && physicalSky.VolumetricCloudsEnabled() && candidates && segments && readback && PlayWeatherSound::func.address() != 0;
+	available &= overrideWeather && physicalSky.VolumetricCloudsEnabled() && PlayWeatherSound::func.address() != 0;
 	if (!available || worldspace != currentWorldspace) {
 		Cancel();
 		channel.clear();

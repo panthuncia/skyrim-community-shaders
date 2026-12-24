@@ -5,11 +5,6 @@
 #include <array>
 #include <cstdint>
 
-namespace Util
-{
-	class AsyncShaderSet;
-}
-
 struct CloudNoiseBand
 {
 	uint32_t frequency = 3;
@@ -42,7 +37,6 @@ class CloudNoiseGenerator
 {
 public:
 	void SetupResources();
-	void CompileShaders(Util::AsyncShaderSet& a_shaders);
 	bool Update(const CloudNoiseSettings& settings, ID3D11ShaderResourceView* adjustment);
 	void DrawSettings(CloudNoiseSettings& settings);
 	ID3D11ShaderResourceView* Shape() const { return shape ? shape->srv.get() : nullptr; }
@@ -61,16 +55,14 @@ private:
 		float warpCorrelation;
 	};
 	static_assert(sizeof(Parameters) == 208);
-	/** @brief Update's render graph path: the same work as graph steps, taken by ORGCloudMaps. */
-	bool UpdateGraph(Parameters data, ID3D11ShaderResourceView* source, uint32_t width, uint32_t height, uint32_t mipCount);
+	/** @brief Hands Update's work to ORGCloudMaps as steps. @return True when it finished the pending tile. */
+	bool Submit(Parameters data, ID3D11ShaderResourceView* source, uint32_t width, uint32_t height, uint32_t mipCount);
 	Parameters requested = {};
 	Parameters generated = {};
 	bool pending = false;
 	bool valid = false;
 	uint32_t nextSlice = 0;
-	eastl::unique_ptr<ConstantBuffer> parameters;
 	eastl::unique_ptr<Texture3D> shape, pendingShape;
 	eastl::unique_ptr<Texture2D> adjustment, pendingAdjustment;
 	winrt::com_ptr<ID3D11ShaderResourceView> generatedSource, pendingSource;
-	winrt::com_ptr<ID3D11ComputeShader> shapeProgram, adjustmentProgram, adjustmentMipProgram;
 };

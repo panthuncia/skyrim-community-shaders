@@ -315,11 +315,9 @@ void PhysicalSky::SettingsGeneral()
 
 	if (ImGui::BeginTable("Info", 2, ImGuiTableFlags_Borders | ImGuiTableFlags_SizingStretchSame, { -1, 0 })) {
 		ImGui::TableNextColumn();
-		ImGui::Text("%s", T(TKEY("shader_status"), "Shader Status: "));
+		ImGui::Text("%s", T(TKEY("cloud_textures_status"), "Cloud Textures: "));
 		ImGui::TableNextColumn();
-		if (shaders.Pending())
-			ImGui::TextColored(Util::Colors::GetWarning(), "%s", T(TKEY("compiling"), "Compiling"));
-		else if (ShadersOK())
+		if (CloudInputsReady())
 			ImGui::TextColored({ 0, 1, 0, 1 }, T("feature.physical_sky.ok", "OK"));
 		else
 			ImGui::TextColored({ 1, 0, 0, 1 }, T("feature.physical_sky.error", "ERROR"));
@@ -543,7 +541,7 @@ void PhysicalSky::SettingsAtmosphere()
 	if (globals::features::viewAtmosphere.settings.enabled)
 		ImGui::TextWrapped("%s", T(TKEY("froxel_mix_hint"), "In the shared volume, AP mixes scale air scattering and extinction, including the foreground atmosphere of the sky. Fog density is independent."));
 
-	ImGui::BeginDisabled(globals::features::viewAtmosphere.IsReady());
+	ImGui::BeginDisabled(globals::features::viewAtmosphere.IsPrepared());
 	ImGui::Checkbox(T(TKEY("half_resolution_cloud_shadow"), "Half Resolution Cloud Shadow"), &settings.halfResApShadow);
 	ImGui::EndDisabled();
 	if (auto _tt = Util::HoverTooltipWrapper())
@@ -690,9 +688,6 @@ void PhysicalSky::DrawDebugSection()
 
 	InfoBox(T(TKEY("beep_boop"), "Beep Boop."));
 	ImGui::Checkbox(T(TKEY("skip_cloud_shape_noise"), "Skip Cloud Shape and Detail Noise"), &settings.cloudNoise.skipShapeNoise);
-
-	if (ImGui::Button(T(TKEY("recompile_shaders"), "Recompile Shaders")))
-		ClearShaderCache();
 
 	ImGui::SeparatorText(T(TKEY("values"), "Values"));
 	{

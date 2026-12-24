@@ -19,7 +19,6 @@
 #include "Features/ExtendedMaterials.h"
 #include "Features/IBL.h"
 #include "Features/PhysicalSky.h"
-#include "Features/PhysicalSky/ORGVolumetricClouds.h"
 #include "Features/ScreenSpaceGI.h"
 #include "Features/Skylighting.h"
 #include "Features/SubsurfaceScattering.h"
@@ -265,7 +264,6 @@ void Deferred::ReflectionsPrepasses()
 	auto state = globals::state;
 
 	state->activeReflections = true;
-	globals::features::viewAtmosphere.Unbind();
 	state->UpdateSharedData(false);
 
 	auto context = globals::d3d::context;
@@ -333,10 +331,6 @@ void Deferred::PrepassPasses()
 	Feature::ForEachLoadedFeature("PostPrepass", [](Feature* feature) { feature->PostPrepass(); }, true);
 	// After PostPrepass: Screen Space Shadows hands its graph passes to this anchor there.
 	FrameAnchors::Run(FrameAnchors::Anchor::Prepass);
-	{
-		ZoneScopedN("CS.ViewAtmosphere.Render");
-		globals::features::viewAtmosphere.Render();
-	}
 }
 
 void Deferred::StartDeferred()
@@ -412,8 +406,6 @@ void Deferred::DeferredPasses()
 	auto masks = renderer->GetRuntimeData().renderTargets[MASKS];
 	auto masks2 = renderer->GetRuntimeData().renderTargets[MASKS2];
 
-	auto main = renderer->GetRuntimeData().renderTargets[forwardRenderTargets[0]];
-	auto normals = renderer->GetRuntimeData().renderTargets[forwardRenderTargets[2]];
 	auto depth = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN];
 	// Publish the finished opaque depth before any post-geometry pass reads it. The z-prepass
 	// depth omits alpha-tested geometry (rocks, cliffs, road edges), so SSGI, SSS and the
@@ -433,8 +425,6 @@ void Deferred::DeferredPasses()
 	if (globals::features::extendedMaterials.loaded)
 		globals::features::extendedMaterials.terrainVT.DispatchFeedback(Unwrap(REX::W32::AsReal(finalDepthCopy.depthSRV)));
 	auto reflectance = renderer->GetRuntimeData().renderTargets[REFLECTANCE];
-
-	auto motionVectors = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMOTION_VECTOR];
 
 	bool interior = Util::IsInterior();
 
@@ -463,8 +453,6 @@ void Deferred::DeferredPasses()
 
 	auto& ibl = globals::features::ibl;
 
-	auto& physSky = globals::features::physicalSky;
-
 	// Matches SKYLIGHTING_COVERAGE_REGISTER in DeferredCompositeCS.hlsl; t16-t20 are physical sky
 	constexpr UINT SKYLIGHTING_COVERAGE_SLOT = 21;
 
@@ -492,21 +480,12 @@ void Deferred::DeferredPasses()
 			ibl.loaded ? ibl.EnvIBLSRV() : nullptr,                                               // t14 EnvIBLTexture
 			ibl.loaded ? ibl.SkyIBLSRV() : nullptr,                                               // t15 SkyIBLTexture
 		};
-		const auto clouds = physSky.loaded ? ORGVolumetricClouds::CurrentViews(physSky) : std::array<ID3D11ShaderResourceView*, 2>{};
-		ID3D11ShaderResourceView* physSkySrvs[5]{
-			physSky.loaded ? physSky.texApLut->srv.get() : nullptr,                                    // t16
-			physSky.loaded ? physSky.texApShadow->srv.get() : nullptr,                                 // t17
-			clouds[0],                                                                                 // t18
-			clouds[1],                                                                                 // t19
-			physSky.loaded && physSky.texShadowVolume ? physSky.texShadowVolume->srv.get() : nullptr,  // t20
-		};
 		const std::array<ID3D11ShaderResourceView*, 2> skylightingCoverageSrvs{
 			skylighting.loaded ? skylighting.ProbeCoverageSRV() : nullptr,  // t21 SkylightingProbeCoverage
 			skylighting.loaded ? skylighting.ZenithSRV() : nullptr,         // t22 SkylightingZenithDepth
 		};
 
-		// The render graph's passes here, after the D3D11 SSGI, SSS and cubemap update; the ORG composite among them.
-		// The D3D11 dispatch below runs only outside graph mode.
+		// The render graph's passes here; the ORG composite among them.
 		auto& orgComposite = ORGDeferredComposite::Get();
 		orgComposite.SetFrame({ .interior = interior,
 			.ssgiSpecular = ssgi.loaded && ssgi.FrameSpecularGI(),
@@ -523,34 +502,9 @@ void Deferred::DeferredPasses()
 			s_lag.Report("first build");
 		} else if (orgComposite.Composited()) {
 			// The graph composited.
-		} else if (RenderGraph::Engine::GraphMode()) {
-			// The engine context cannot run a CS dispatch in graph mode (native has none to run it on).
+		} else {
 			RenderGraph::Frame::Driver::NoteTapError(RenderGraph::Frame::Driver::TapError::Refused, RenderGraph::Frame::SegmentId::Count,
 				fmt::format("the deferred composite could not run on the graph: {}", orgComposite.Refusal()));
-		} else {
-			ID3D11SamplerState* samplers[]{
-				dynamicCubemaps.loaded ? linearSampler : nullptr,
-				physSky.loaded ? physSky.sampSv.get() : nullptr,
-			};
-			context->CSSetSamplers(0, ARRAYSIZE(samplers), samplers);
-
-			context->CSSetShaderResources(0, static_cast<UINT>(srvs.size()), srvs.data());
-			context->CSSetShaderResources(static_cast<UINT>(srvs.size()), ARRAYSIZE(physSkySrvs), physSkySrvs);
-			context->CSSetShaderResources(SKYLIGHTING_COVERAGE_SLOT, static_cast<UINT>(skylightingCoverageSrvs.size()), skylightingCoverageSrvs.data());
-			globals::features::viewAtmosphere.Bind(true);
-
-			ID3D11UnorderedAccessView* uavs[3]{ Unwrap(main.UAV), Unwrap(normals.UAV), Unwrap(motionVectors.UAV) };
-			context->CSSetUnorderedAccessViews(0, ARRAYSIZE(uavs), uavs, nullptr);
-
-			auto shader = interior ? GetComputeMainCompositeInterior() : GetComputeMainComposite();
-			context->CSSetShader(shader, nullptr, 0);
-
-			{
-				CS_GPU_ZONE(globals::state->tracyCtx, "Deferred Composite - Dispatch");
-				globals::profiler->BeginPass("DeferredComposite");
-				context->Dispatch(dispatchCount.x, dispatchCount.y, 1);
-				globals::profiler->EndPass();
-			}
 		}
 	}
 
@@ -1093,7 +1047,6 @@ void Deferred::BeginReflectionFace(bool a_prepasses)
 
 void Deferred::EndReflectionFace()
 {
-	globals::features::viewAtmosphere.Unbind();
 	globals::state->permutationData.ExtraShaderDescriptor &= ~static_cast<uint32_t>(State::ExtraShaderDescriptors::IsReflections);
 }
 
