@@ -324,12 +324,12 @@ State::TonemapOwner State::PeekTonemapOwner() const
 	return TonemapOwnerFor(IsMainOrLoadingMenuOpen());
 }
 
-bool State::HandlePostProcessing(RE::RENDER_TARGET a_input, RE::RENDER_TARGET a_output)
+bool State::HandlePostProcessing(RE::RENDER_TARGET a_output)
 {
 	if (GetTonemapOwner() != TonemapOwner::kEffects11)
 		return false;
 
-	if (!globals::features::effects11.RenderTonemap(a_input, a_output))
+	if (!globals::features::effects11.RenderTonemap())
 		return false;
 
 	auto renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);

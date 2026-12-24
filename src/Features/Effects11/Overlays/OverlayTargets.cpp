@@ -389,9 +389,6 @@ namespace Overlays
 				if (!IsTargetable(var))
 					continue;
 				index.keys.emplace(MatchKey(Effect::GetVariableIniKey(var)), i);
-				const auto& alias = var.hasRootAlias ? var.displayName : var.legacyKey;
-				if (!alias.empty())
-					index.keys.emplace(MatchKey(alias), i);
 			}
 			effects.push_back(std::move(index));
 		}

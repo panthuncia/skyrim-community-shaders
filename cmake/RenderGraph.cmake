@@ -72,7 +72,7 @@ set(ORG_MODULE_SERVICES_ENABLE_VULKAN ON CACHE BOOL "" FORCE)
 set(ORG_MODULE_SERVICES_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 # The named-slot shader scanner is for hosts of render graph modules, which CS is not.
 set(ORG_MODULE_SERVICES_SHADER_SLOTS OFF CACHE BOOL "" FORCE)
-# The FX compiler, for Effects11's .fx presets on the render graph (src/Features/Effects11/ORG/ORGFxRuntime.cpp). Its DXC
+# The FX compiler, for Effects11's .fx presets (src/Features/Effects11/ORG/ORGFxRuntime.cpp). Its DXC
 # rewrites parse with tree-sitter: the runtime from extern/tree-sitter (cmake/TreeSitter.cmake), the grammar from
 # extern/tree-sitter-hlsl.
 set(ORG_MODULE_SERVICES_FX ON CACHE BOOL "" FORCE)

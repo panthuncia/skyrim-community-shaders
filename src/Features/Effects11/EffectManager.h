@@ -9,7 +9,6 @@
 #include "Effects/ENBEffectPostPass.h"
 #include "Effects/ENBLens.h"
 #include "Features/Effects11.h"
-#include "Profiler.h"
 
 enum class TimeOfDay1Index : int
 {
@@ -43,11 +42,6 @@ class EffectManager
 public:
 	static EffectManager& GetSingleton();
 
-	// Effect execution
-	/** @brief Runs the effect chain from a_input into a_output.
-		@return true only if a_output was written; false means the caller must fall back to the stock pass. */
-	bool ExecuteEffects(RE::BSGraphics::RenderTargetData& a_input, RE::BSGraphics::RenderTargetData& a_output);
-
 	// Lifecycle
 	void Initialize();
 
@@ -71,31 +65,6 @@ public:
 
 	/** @brief Every preset effect, in execution order. */
 	auto AllEffects() { return std::to_array<EffectBase*>({ &enbDepthOfField, &enbBloom, &enbLens, &enbAdaptation, &enbEffect, &enbEffectPostPass }); }
-
-	// Common resources shared across effects
-	void CreateCommonResources();
-
-	// Shared D3D resources
-	winrt::com_ptr<ID3D11Buffer> quadVertexBuffer;
-	winrt::com_ptr<ID3D11InputLayout> inputLayout;
-	winrt::com_ptr<ID3D11RasterizerState> rasterizerState;
-	winrt::com_ptr<ID3D11BlendState> blendState;
-
-	// Copy shader resources
-	winrt::com_ptr<ID3D11VertexShader> copyVertexShader;
-	winrt::com_ptr<ID3D11PixelShader> copyPixelShader;
-	winrt::com_ptr<ID3D11PixelShader> broadcastPixelShader;  ///< CopyPS writing the source's first texel .x to every channel
-	winrt::com_ptr<ID3D11Buffer> ditherConstantBuffer;
-
-	// Color correction compute shader resources
-	winrt::com_ptr<ID3D11ComputeShader> colorCorrectionComputeShader;
-	winrt::com_ptr<ID3D11Buffer> colorCorrectionConstantBuffer;
-
-	static std::string LoadShaderFile(const char* path);
-	void CreateQuadGeometry();
-	void CreateRenderStates();
-	void CreateCopyShaders();
-	void CreateColorCorrectionShader();
 
 	// Common variable data (updated once, applied to all effects)
 	struct CommonVariableData
@@ -152,7 +121,7 @@ public:
 	/** @brief The weather that dominates the current blend; weather-separated edits are written to it. */
 	uint32_t GetDominantWeatherID() const { return commonData.weather[2] > 0.5f ? currentWeatherID : previousWeatherID; }
 
-	bool IsInitialized() const { return initialized && copyVertexShader && copyPixelShader; }
+	bool IsInitialized() const { return initialized; }
 
 	/** @brief True when a usable preset is present; enbeffect.fx is required, so its absence means no preset.
 		Effects11 must stay fully inert in that case, leaving the image untouched. */
@@ -160,29 +129,14 @@ public:
 
 	bool performanceMode = false;
 
-	// Execute a single effect with perf events and common variable setup
-	void ExecuteEffect(EffectBase& effect, uint32_t enableSettingID = 0xFFFFFFFF);
-
 	/**
 	 * @brief Writes this frame's values into the effect's variables: weather and time-of-day blending, the common ENB variables, the
-	 * extern bindings and the effect's own. What ExecuteEffect does before it draws; the ORG FX runtime reads the values from there.
+	 * extern bindings and the effect's own. The ORG FX runtime copies the values into its passes' regions.
 	 */
 	void UpdateEffectValues(EffectBase& effect);
 
 	/** @brief True if the effect is compiled and its enable setting (if any) is on. */
 	bool WillEffectRun(EffectBase& effect, uint32_t enableSettingID);
-
-	// Texture copy using pixel shader
-	/** @return false if nothing was drawn (missing shaders or invalid views). pixelShader overrides the plain copy shader. */
-	bool CopyTexture(ID3D11ShaderResourceView* source, ID3D11RenderTargetView* destination, bool dither = true, ID3D11PixelShader* pixelShader = nullptr);
-
-	/** @brief Copies source into distinct destination with CopyResource when full layouts match, else via CopyTexture, leaving no RTV bound. */
-	void CopyToTarget(ID3D11Texture2D* source, ID3D11ShaderResourceView* sourceSRV, ID3D11Texture2D* destination, ID3D11RenderTargetView* destinationRTV);
-
-	// Color correction using compute shader
-	void ApplyColorCorrection(ID3D11UnorderedAccessView* textureUAV);
-
-	void ReloadShaders();
 
 	// Error reporting for overlay display
 	uint32_t GetFailedEffectCount() const;
@@ -196,13 +150,6 @@ private:
 	void UpdateCursorData();
 	/** @brief Fills ENB LightParameters with the sun's screen position in NDC (xy, -1..1, y up) and visibility (w). */
 	void UpdateLightParameters();
-	/**
-	 * @brief Feeds the engine's adapted-luminance history, which the skipped vanilla HDR pass would have set.
-	 * The character light (Lighting t11) and blood splatter sample it; without it t11 keeps a stale binding.
-	 * @param adaptation The preset's adaptation this frame, or nullptr to publish a neutral 1.0.
-	 */
-	void PublishAdaptedLuminance(ID3D11ShaderResourceView* adaptation);
-
 	bool initialized = false;
 
 	float averageFps = 60.0f;

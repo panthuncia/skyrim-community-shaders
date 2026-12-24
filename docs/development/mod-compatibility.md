@@ -155,8 +155,8 @@ These mod checks are spread across CS today. The batch leads move the ones their
   Display Tweaks in `src/Features/Upscaling/ExternalLimits.cpp`, Splashes of Storms in `src/Features/WetnessEffects.cpp`, po3's
   Moon mod in `src/Utils/Moon.h`, Flat Map Markers in `src/XSEPlugin.cpp`. Their workarounds stay where they are: each is part
   of its feature.
-- Left: `src/Features/Effects11/ENBExtender.cpp` (KiENBExtender and KiLoader). It needs their module handles to patch imports,
-  and its KiLoader prompt hook must be in place before kPostLoad, when the registry is filled.
+- Left: `src/Features/Effects11/ENBExtender.cpp` (KiLoader). It compares a caller's module with KiLoader's, and its prompt
+  hook must be in place before kPostLoad, when the registry is filled.
 
 Not candidates: checks for tools rather than mods (RenderDoc, usvfs, Steam, dxcompiler, NVPerf).
 

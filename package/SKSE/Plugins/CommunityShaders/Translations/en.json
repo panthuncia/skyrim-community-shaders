@@ -1299,7 +1299,7 @@
     "feature.effects11.editor.status_failed_files_tip": "See the Shader Parameters panel for the compiler errors.",
     "feature.effects11.editor.status_graph": "Render graph",
     "feature.effects11.editor.status_graph_skipped": "{count} file(s) do not run",
-    "feature.effects11.editor.status_graph_skipped_tip": "The render graph (native Vulkan, or DXVK with the graph) runs the preset without these files. Encrypted files only run with the graph off. Without enbeffect.fx the preset does not run, and the game's own tonemap draws.",
+    "feature.effects11.editor.status_graph_skipped_tip": "The preset runs without these files. Encrypted files, geometry shaders and unordered access views are not supported. Without enbeffect.fx the preset does not run, and the game's own tonemap draws.",
     "feature.effects11.editor.status_location": "Location",
     "feature.effects11.editor.status_preset": "Preset",
     "feature.effects11.editor.status_time": "Time",

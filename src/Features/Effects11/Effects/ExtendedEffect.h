@@ -11,7 +11,7 @@
 class ExtendedEffect : public Effect
 {
 public:
-	/** @brief Loads per-weather values and builds the blending caches; runs after every compile. */
+	/** @brief Loads per-weather values and builds the blending caches; runs after every load. */
 	void LoadWeatherData();
 	void ApplyWeatherBlending(float blendFactor, uint32_t currentWeatherID, uint32_t lastWeatherID);
 	void SyncWeatherVarFromUI(size_t index, uint32_t weatherID);
@@ -75,7 +75,7 @@ private:
 	/** @brief Per-period variables that blend into one base effect variable. */
 	struct TimeOfDayGroup
 	{
-		EffectValue baseVariable;
+		org::services::fx::ValueRef baseVariable;
 		int components = 1;
 		bool exteriorWeather = false;
 		std::vector<TimeOfDayEntry> entries;

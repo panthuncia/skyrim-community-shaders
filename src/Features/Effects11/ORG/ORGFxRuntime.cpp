@@ -5,18 +5,18 @@
 #include "Snapshot/EngineReads.h"
 
 #include "RenderGraph/Fatal.h"
+#include "RenderGraph/FileTexture.h"
 #include "Utils/Switches.h"
-#include <winrt/base.h>
 
 #include <cstring>
 
+#include <DirectXTex.h>
 #include <ORGModuleServices/Fx/FxLower.h>
 #include <ORGModuleServices/Fx/FxValues.h>
 
 #include "Features/Effects11.h"
 #include "Features/Effects11/EffectManager.h"
 #include "Features/Effects11/SettingManager.h"
-#include "Features/Effects11/TextureManager.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
@@ -75,7 +75,7 @@ namespace
 	namespace AP = RenderGraph::AnchorPasses;
 	namespace RF = RenderGraph::Frame;
 
-	/** @brief In the order ExecuteEffects runs them. */
+	/** @brief In the order they run. */
 	enum class Fx : std::uint8_t
 	{
 		DepthOfField,
@@ -88,7 +88,7 @@ namespace
 	};
 	constexpr std::size_t kEffects = static_cast<std::size_t>(Fx::Count);
 
-	/** @brief Graph textures standing in for TextureManager's and the effects' own. Size 0 means the screen's. */
+	/** @brief A texture the chain draws into or keeps. Size 0 means the screen's. */
 	struct TextureSpec
 	{
 		std::string_view name;
@@ -98,11 +98,11 @@ namespace
 		bool uav = false;
 	};
 
-	// Textures a later effect reads even when their chain did not run are History, since FX11 then reads last frame's.
+	// Textures a later effect reads even when their chain did not run are History, since presets then read last frame's.
 	// The others are written before every read and may alias.
 	constexpr TextureSpec kTextures[] = {
-		// FX11's kMAIN, colour corrected in place. Engine targets need not have a UAV, so use our own, in kMAIN's format
-		// (UNKNOWN here, see FormatOf): its copy, correction and the effects' reads round as FX11's do in kMAIN.
+		// The scene, colour corrected in place. Engine targets need not have a UAV, so it is our own, in kMAIN's format
+		// (UNKNOWN here, see FormatOf), which presets are tuned for.
 		{ "Original", 0, DXGI_FORMAT_UNKNOWN, Lifetime::Transient, true },
 		{ "SDRTemp", 0, DXGI_FORMAT_R10G10B10A2_UNORM, Lifetime::Transient },
 		{ "SDRTemp2", 0, DXGI_FORMAT_R10G10B10A2_UNORM, Lifetime::Transient },
@@ -112,7 +112,7 @@ namespace
 		{ "Lens", 0, DXGI_FORMAT_R16G16B16A16_FLOAT, Lifetime::History },
 		{ "Bloom", 1024, DXGI_FORMAT_R16G16B16A16_FLOAT, Lifetime::History },
 		{ "BloomTemp", 1024, DXGI_FORMAT_R16G16B16A16_FLOAT, Lifetime::History },
-		// FX11 binds TextureManager's 1024 texture and its mips only as single-mip views, so they are three textures.
+		// Every pass reads one level alone, so the levels are three textures.
 		{ "Downsampled", 1024, DXGI_FORMAT_R11G11B10_FLOAT, Lifetime::Transient },
 		{ "Downsampled512", 512, DXGI_FORMAT_R11G11B10_FLOAT, Lifetime::Transient },
 		{ "Downsampled256", 256, DXGI_FORMAT_R11G11B10_FLOAT, Lifetime::Transient },
@@ -120,18 +120,18 @@ namespace
 		{ "AdaptationCurrent", 16, DXGI_FORMAT_R32_FLOAT, Lifetime::History },
 		{ "Adaptation", 1, DXGI_FORMAT_R32_FLOAT, Lifetime::Transient },
 		{ "AdaptationHistory", 1, DXGI_FORMAT_R32_FLOAT, Lifetime::History },
-		// FX11 swaps each pair by frame parity. Here the history copies are made after the frame's write.
+		// The history copies are made after the frame's write.
 		// All kept, since a technique the effect lacks leaves its texture as it was.
 		{ "DofAperture", 1, DXGI_FORMAT_R32_FLOAT, Lifetime::History },
 		{ "DofApertureHistory", 1, DXGI_FORMAT_R32_FLOAT, Lifetime::History },
 		{ "DofReadFocus", 16, DXGI_FORMAT_R32_FLOAT, Lifetime::History },
 		{ "DofFocus", 1, DXGI_FORMAT_R32_FLOAT, Lifetime::History },
 		{ "DofFocusHistory", 1, DXGI_FORMAT_R32_FLOAT, Lifetime::History },
-		// A pass's input when its RenderTarget annotation names that input (Effect::CopyPassInput), one per chain texture shape.
+		// A pass's input when its RenderTarget annotation names that input, one per chain texture shape.
 		{ "PassInput", 0, DXGI_FORMAT_R16G16B16A16_FLOAT, Lifetime::Transient },
 		{ "PassInputSDR", 0, DXGI_FORMAT_R10G10B10A2_UNORM, Lifetime::Transient },
 		{ "PassInput1024", 1024, DXGI_FORMAT_R16G16B16A16_FLOAT, Lifetime::Transient },
-		// What FX11 reads through a null view.
+		// What a name with no texture reads.
 		{ "Black", 1, DXGI_FORMAT_R8G8B8A8_UNORM, Lifetime::Persistent },
 		{ "RenderTargetRGBA32", 0, DXGI_FORMAT_R8G8B8A8_UNORM, Lifetime::History },
 		{ "RenderTargetRGBA64", 0, DXGI_FORMAT_R16G16B16A16_UNORM, Lifetime::History },
@@ -176,17 +176,17 @@ namespace
 	}
 
 	/**
-	* @brief Resolves a RenderTarget annotation as Effect::GetRenderTargetView does.
-	* Empty when FX11 finds no texture by that name and so draws to the chain's output.
+	* @brief The texture a RenderTarget annotation names, among a_own (the effect's) and the common ones.
+	* Empty when there is none by that name: the technique then draws to the chain's output.
 	*/
 	std::string_view RenderTargetOf(std::string_view a_name, std::span<const std::pair<std::string_view, std::string_view>> a_own)
 	{
 		if (IsRenderTargetName(a_name))
 			return a_name;
-		for (const auto& [fx11, graph] : a_own)
-			if (fx11 == a_name)
+		for (const auto& [name, graph] : a_own)
+			if (name == a_name)
 				return graph;
-		// FX11's swaps between these, such as bloom and adaptation, are fixed textures here, so a write lands where the plan names first.
+		// Which of a pair holds the result is fixed when the chain is planned, so a write lands where the plan names first.
 		static constexpr std::pair<std::string_view, std::string_view> kCommon[] = {
 			{ "TextureHDRTemp", "HDRTemp" },
 			{ "TextureHDRTemp2", "HDRTemp2" },
@@ -198,8 +198,8 @@ namespace
 			{ "TextureAdaptation", "Adaptation" },
 			{ "TextureAdaptationSwap", "AdaptationHistory" },
 		};
-		for (const auto& [fx11, graph] : kCommon)
-			if (fx11 == a_name)
+		for (const auto& [name, graph] : kCommon)
+			if (name == a_name)
 				return graph;
 		return {};
 	}
@@ -256,7 +256,7 @@ namespace
 			texture = RF::DeclareTexture2D(
 				fmt::format("Effects11::{}", a_spec.name), RF::DependsOn(RF::Vars::DisplaySize()),
 				[&a_spec](const RF::Inputs& a_in) { return DescOf(a_spec, DisplayOf(a_in)); },
-				// A kept row is born zero, as DXVK's D3D11 textures start at zero.
+				// A kept row is born zero: an effect may read it before anything wrote it.
 				GraphResources::Options{ .lifetime = a_spec.lifetime, .birth = RF::Birth::Zero() });
 			if (!texture || !*texture) {
 				texture = {};
@@ -282,7 +282,7 @@ namespace
 	};
 
 	/**
-	* @brief FX11's Apply sets only the states a pass names, so a pass that names none keeps the last one set.
+	* @brief A pass sets only the states it names, so a pass that names none keeps the last one set (as D3D11's effects framework).
 	* Depth-stencil state does nothing here because Effects11 binds no depth view.
 	*/
 	struct PassState
@@ -328,13 +328,7 @@ namespace
 	/** @brief A loaded effect: its source, and what a build binds and a commit writes. Never written after it is made. */
 	struct FxEffect
 	{
-		struct File
-		{
-			winrt::com_ptr<ID3D11Texture2D> texture;
-			winrt::com_ptr<ID3D11ShaderResourceView> view;
-		};
-
-		EffectBase* fx11 = nullptr;
+		EffectBase* owner = nullptr;  // EffectManager's, whose values the commit updates
 		std::string name;
 		std::string reason;                       // why it cannot run on the graph, else empty
 		std::shared_ptr<const FxSource> source;   // null with a reason
@@ -342,7 +336,7 @@ namespace
 		std::int32_t screenSize = -1;
 		std::uint32_t screenSizeBytes = 0;
 		std::vector<org::OwnedDescriptorBinding> samplers;  // per resource slot, empty for textures
-		std::vector<File> files;                            // per resource slot, its ResourceName texture or null
+		std::vector<std::shared_ptr<const GraphResources::Texture2D>> files;  // per resource slot, its ResourceName texture or null
 	};
 
 	// The UAV, then the latch.
@@ -456,7 +450,7 @@ namespace
 	/** @brief Taken when the frame is made, because a reload may reset the runtime's effects while an older shape still runs. */
 	struct EffectValues
 	{
-		EffectBase* fx11 = nullptr;
+		EffectBase* owner = nullptr;
 		std::shared_ptr<OrgFx::Values> compiled;  // kept, so a shape planned before a reload still reads the values it was planned for
 		std::vector<OrgFx::ValueRegion> regions;  // each constant buffer's place in a pass's region
 		std::uint32_t valuesSize = 0;
@@ -481,6 +475,8 @@ namespace
 		std::vector<std::pair<std::uint32_t, GraphResources::Texture2D*>> textures;
 		// The Transient rows the steps use, by kTextures row: this plan's own, aliased in its builds' pool.
 		std::vector<std::pair<std::uint32_t, std::shared_ptr<GraphResources::Texture2D>>> transients;
+		// The ResourceName textures the steps read, kept past a reload that drops their effect.
+		std::vector<std::shared_ptr<const GraphResources::Texture2D>> files;
 		// ImageSpace's adapted pair when the plan publishes the adaptation into it. Declared, so alive for the session.
 		std::array<const GraphResources::Resource*, 2> adapted{};
 		std::uint32_t fxPasses = 0;
@@ -567,7 +563,7 @@ namespace
 
 	// ---- helpers ----
 
-	/** @brief The D3D11 description FX11 makes of a parsed sampler. */
+	/** @brief The D3D11 description of a parsed sampler. */
 	D3D11_SAMPLER_DESC D3D11SamplerOf(const OrgFx::SamplerDesc& a_sampler)
 	{
 		const auto type = [](OrgFx::FilterMode a_mode) { return a_mode == OrgFx::FilterMode::Point ? D3D11_FILTER_TYPE_POINT : D3D11_FILTER_TYPE_LINEAR; };
@@ -742,7 +738,7 @@ namespace
 	/** @brief A .fx file the graph cannot run: the rest of the chain has a fallback for each one but enbeffect.fx. */
 	void LogSkipped(Fx a_fx, std::string_view a_file, std::string_view a_reason)
 	{
-		logger::warn("[ORG] Effects11: {} does not run on the render graph ({}); {}", a_file, a_reason,
+		logger::warn("[ORG] Effects11: {} does not run ({}); {}", a_file, a_reason,
 			a_fx == Fx::Effect ? "without it the preset does not run, and the game's own tonemap draws" : "the preset runs without it");
 	}
 
@@ -763,7 +759,7 @@ namespace
 		return "unknown error";
 	}
 
-	EffectBase* Fx11Of(Fx a_fx)
+	EffectBase* EffectOf(Fx a_fx)
 	{
 		auto& manager = EffectManager::GetSingleton();
 		switch (a_fx) {
@@ -810,8 +806,8 @@ namespace
 	{
 		if (a_fx == Fx::DepthOfField)
 			return EffectManager::GetSingleton().enbDepthOfField.GetChainTechnique();
-		auto* fx11 = Fx11Of(a_fx);
-		return fx11 ? fx11->GetSelectedTechnique() : std::string();
+		auto* effect = EffectOf(a_fx);
+		return effect ? effect->GetSelectedTechnique() : std::string();
 	}
 
 	/** @brief One effect of the chain's shape. A null source does not run. */
@@ -850,7 +846,7 @@ namespace
 	{
 		std::uint64_t generation = 0;
 		rhi::Format originalFormat = rhi::Format::Unknown;  // kMAIN's view format, Original's
-		rhi::Format mainFormat = rhi::Format::Unknown;      // kMAIN's when it has an RTV for FX11's result, else Unknown
+		rhi::Format mainFormat = rhi::Format::Unknown;      // kMAIN's when it can be drawn to, else Unknown
 		rhi::Format outputFormat = rhi::Format::Unknown;
 		rhi::Format adaptedFormat = rhi::Format::Unknown;   // CS's adapted luminance pair's, Unknown when CS does not own it
 		bool inputCopies = false;                           // same format and size as Original, so a plain copy
@@ -1112,8 +1108,7 @@ namespace
 	};
 
 	/**
-	* @brief Plans one chain from a shape, without the effects a_runs leaves out. FX11's ping-pong becomes fixed textures. It names
-	* images and programs only, so it runs on the programs lane.
+	* @brief Plans one chain from a shape, without the effects a_runs leaves out. It names images and programs only, so it runs on the programs lane.
 	*/
 	class Planner
 	{
@@ -1129,12 +1124,12 @@ namespace
 		std::vector<PlannedProgram> programs;
 		std::optional<SkippedFile> failure;  // the first file whose technique cannot be planned
 
-		/** @brief Plans in ExecuteEffects' order. False, with failure set, when a file cannot be planned. */
+		/** @brief Plans the effects in order. False, with failure set, when a file cannot be planned. */
 		bool Build()
 		{
 			auto run = [&](Fx a_fx) { return runs[static_cast<std::size_t>(a_fx)]; };
 
-			// FX11 copies the input into kMAIN first. Here that is Original, which has a UAV.
+			// The effects read the scene as TextureOriginal, corrected in a copy.
 			const PlanImage original = Tex("Original");
 			const PlanImage input{ PlanImage::Kind::Input };
 			const PlanImage main{ PlanImage::Kind::Main };
@@ -1150,7 +1145,7 @@ namespace
 				Request(std::string(kColorCorrectionKey), ColorCorrectionDesc);
 				AddStep("color-correction", PlanCorrection{ original, region });
 			}
-			// 2. Depth of field. Each technique reads what FX11's variables hold at that point. EffectManager skips DoF's TextureAperture.
+			// 2. Depth of field. Each technique reads what the ones before it wrote.
 			if (run(Fx::DepthOfField)) {
 				const PlanImage apertureHistory = Tex("DofApertureHistory");
 				const PlanImage focusHistory = Tex("DofFocusHistory");
@@ -1158,7 +1153,7 @@ namespace
 				const PlanImage adaptationHistory = run(Fx::Adaptation) && HasTechnique(Fx::Adaptation, "Draw") ? Tex("AdaptationHistory") : Black();
 				Names names{ { "TexturePrevious", apertureHistory }, { "TextureAperture", Black() }, { "TextureCurrent", Black() },
 					{ "TextureFocus", Black() }, { "TextureOriginal", original }, { "TextureAdaptation", adaptationHistory } };
-				// Each helper can be missing. One that does not draw leaves its view null, as ENBDepthOfField::Execute.
+				// Each helper can be missing. One that does not draw leaves its texture black.
 				const bool hasAperture = Technique(Fx::DepthOfField, "Aperture", "DofAperture", names);
 				if (hasAperture)
 					names[1].second = Tex("DofAperture");
@@ -1169,7 +1164,7 @@ namespace
 				if (hasFocus)
 					names[3].second = Tex("DofFocus");
 				const auto chain = Sequence(Fx::DepthOfField, original, "HDRTemp", "HDRTemp2", names);
-				// FX11 draws the result into kMAIN (CopyToTarget): a plain copy only when Original shares HDRTemp's format.
+				// The later effects read the result as the scene. A plain copy only when Original shares HDRTemp's format.
 				if (chain.executed && (chain.inOutput || chain.inTemp)) {
 					const PlanImage result = Tex(chain.inOutput ? "HDRTemp" : "HDRTemp2");
 					if (shape.originalFormat == rhi::Format::R16G16B16A16_Float)
@@ -1186,7 +1181,7 @@ namespace
 				aperture = hasAperture ? Tex("DofAperture") : Black();
 			}
 
-			// FX11 leaves the corrected image in kMAIN. Do it before the output copy, which may be kMAIN.
+			// What reads kMAIN after the tonemap gets the corrected image. Before the output copy, which may be kMAIN.
 			if (shape.mainFormat != rhi::Format::Unknown) {
 				if (shape.mainCopies)
 					CopyTexture("copy-to-main", original, main, kDisplaySize);
@@ -1215,7 +1210,7 @@ namespace
 			// 4. Bloom and 5. lens, from the 1024 downsample.
 			if (run(Fx::Bloom)) {
 				const auto chain = Sequence(Fx::Bloom, downsampled, "Bloom", "BloomTemp", { { "TextureDownsampled", downsampled }, { "TextureOriginal", original } });
-				// enbeffect.fx reads black unless the chain wrote this frame (ENBBloom::HasOutput).
+				// enbeffect.fx reads black unless the chain wrote this frame.
 				if (chain.executed)
 					bloom = Tex(chain.inOutput ? "Bloom" : "BloomTemp");
 			}
@@ -1265,7 +1260,7 @@ namespace
 					sdr = "Scratch";
 			}
 
-			// As EffectManager::PublishAdaptedLuminance: ENB's adaptation, or a neutral 1.0 when its Draw does not run, into CS's adapted pair,
+			// Publish the adaptation: ENB's, or a neutral 1.0 when its Draw does not run, into CS's adapted pair,
 			// which stands in for the engine's last luminance level. The HDR effect does not run while Effects11 owns the tonemap,
 			// so the engine's next adaptation and every reader of the pair (DCLF's character light) see ENB's value. Both parities
 			// get it, so the history reads it whichever one it names.
@@ -1328,12 +1323,12 @@ namespace
 
 		void CsDraw(std::string a_step, std::string a_program, PlanImage a_target, std::optional<std::uint32_t> a_size, std::vector<PlanBind> a_bindings)
 		{
-			// CS's own draws reset EffectManager's states, so the .fx passes after them start from those.
+			// The .fx passes after one of CS's own draws start from the default states.
 			state = {};
 			AddStep(std::move(a_step), PlanDraw{ std::move(a_program), a_target, a_size, std::move(a_bindings) });
 		}
 
-		/** @brief Between display-sized images, over the whole version it is recorded for. With dither for the output copy, without for EffectManager::CopyTexture's false. */
+		/** @brief Between display-sized images, over the whole version it is recorded for. a_amplitude is the dither's, 0 for none. */
 		void Copy(std::string a_step, PlanImage a_source, PlanImage a_target, rhi::Format a_format, float a_amplitude)
 		{
 			const std::uint32_t region = Region(sizeof(DitherConstants));
@@ -1371,13 +1366,13 @@ namespace
 			// The aperture DoF wrote this frame, unless the effect names its own.
 			if (!image && slot.name == "TextureAperture")
 				image = aperture;
-			// D3D11 unbinds a view of the bound target, so FX11 reads zero there.
+			// A pass cannot read its own target. Presets rely on D3D11's answer, zero.
 			if (!image || image == a_target)
 				image = Black();
 			return image;
 		}
 
-		/** @brief As Effect::RenderPasses. @return Whether a pass draws. */
+		/** @brief Plans a technique's passes into a_targetName. @return Whether a pass draws. */
 		bool FxTechnique(Fx a_fx, std::uint32_t a_technique, std::string_view a_targetName, const PlanImage& a_color, const Names& a_names)
 		{
 			const auto& e = SourceOf(a_fx);
@@ -1459,7 +1454,7 @@ namespace
 		};
 
 		/**
-		* @brief Effect::ExecuteTechniqueSequence for the shape's selected chain: each technique reads the chain's last write (a_input at
+		* @brief Plans the shape's selected chain: each technique reads the chain's last write (a_input at
 		* first) and writes the other of a_output and a_temp, or the target its RenderTarget annotation names. A technique that draws
 		* nothing is skipped.
 		*/
@@ -1482,11 +1477,11 @@ namespace
 					return result;
 				}
 				std::string_view output = result.inOutput ? a_temp : a_output;
-				// A name FX11 cannot find leaves the output at the chain's, as there.
+				// An unknown name leaves the output at the chain's.
 				if (!link.target.empty())
 					if (const auto target = RenderTargetOf(link.target, OwnTargets(a_fx)); !target.empty())
 						output = target;
-				// A named target can select the previous write again. The pass reads a copy, as FX11's.
+				// A named target can select the previous write again. The pass reads a copy.
 				PlanImage color = input;
 				if (color == Tex(output))
 					color = PassInput(output, color);
@@ -1521,11 +1516,11 @@ namespace
 			return a_source;
 		}
 
-		/** @brief Effect::effectTextureCache names, FX11's then the graph's. */
+		/** @brief The names an effect's own targets have in presets, each with its kTextures row. */
 		static std::span<const std::pair<std::string_view, std::string_view>> OwnTargets(Fx a_fx)
 		{
 			static constexpr std::pair<std::string_view, std::string_view> kPostPass[] = { { "TextureScratch", "Scratch" } };
-			// FX11's swap pairs. This frame's write is the first of each.
+			// This frame's write is the first of each pair.
 			static constexpr std::pair<std::string_view, std::string_view> kDepthOfField[] = { { "TextureAperture", "DofAperture" },
 				{ "TextureApertureSwap", "DofApertureHistory" }, { "TextureReadFocus", "DofReadFocus" }, { "TextureFocus", "DofFocus" },
 				{ "TextureFocusSwap", "DofFocusHistory" } };
@@ -1539,7 +1534,7 @@ namespace
 		/** @brief Whether the effect has the technique. Whether it draws is known only once Technique has planned it. */
 		bool HasTechnique(Fx a_fx, const char* a_name) const { return SourceOf(a_fx).techniques.contains(a_name); }
 
-		/** @brief ExecuteTechnique, when the effect has it. @return Whether it draws, so a_target holds this frame's result. */
+		/** @brief Plans the technique when the effect has it. @return Whether it draws, so a_target holds this frame's result. */
 		bool Technique(Fx a_fx, const char* a_name, std::string_view a_target, const Names& a_names)
 		{
 			const auto& techniques = SourceOf(a_fx).techniques;
@@ -1550,7 +1545,7 @@ namespace
 		const FxShape& shape;
 		const std::array<bool, kEffects> runs;
 		std::set<std::string, std::less<>> requested;
-		PassState state;     // what FX11's context holds for the next .fx pass
+		PassState state;     // what the passes so far left set for the next .fx pass
 		PlanImage aperture;  // none means black, when DoF wrote none
 	};
 
@@ -1685,7 +1680,7 @@ struct ORGFxRuntime::Impl
 {
 	// Each loaded effect, made when it first runs after a reload. Null until then.
 	std::array<std::shared_ptr<const FxEffect>, kEffects> effects{};
-	// TextureManager's linear clamp sampler.
+	// CS's own draws sample with it.
 	org::OwnedDescriptorBinding linearSampler;
 	Textures textures;
 	// What the last tonemap found. Both keys read it from the revision.
@@ -1697,7 +1692,7 @@ struct ORGFxRuntime::Impl
 	std::uint64_t generation = 0;  // Invalidate's count
 	// The plan this frame's schedule holds. Every registration's commit runs it, since the client taps by id.
 	std::shared_ptr<Frame> heldFrame;
-	// Why a frame drew no chain, each reason logged once. FX11 never draws it in graph mode, so the game's own tonemap does.
+	// Why a frame drew no chain, each reason logged once. The game's own tonemap draws then.
 	Util::ReasonLog noChainFrames{ "[ORG] Effects11 draws no chain this frame" };
 	bool activeNow = false;
 	bool declaredOwner = false;  // what the client's declared gave at the last Begin
@@ -1711,28 +1706,42 @@ struct ORGFxRuntime::Impl
 		return frames;
 	}();
 
+	/** @brief A ResourceName picture as a graph texture. Null when it is not 2D or has no format the graph can use. */
+	static std::shared_ptr<const GraphResources::Texture2D> FileTexture(const DirectX::ScratchImage& a_image, std::string a_name)
+	{
+		const auto& metadata = a_image.GetMetadata();
+		if (rhi::helpers::ToRHI(metadata.format) != rhi::Format::Unknown)
+			return RenderGraph::MakeImageTexture(a_image, std::move(a_name));
+		// Packed formats such as B5G6R5 and R9G9B9E5. Half floats are precise enough for them.
+		DirectX::ScratchImage converted;
+		if (FAILED(DirectX::Convert(a_image.GetImages(), a_image.GetImageCount(), metadata, DXGI_FORMAT_R16G16B16A16_FLOAT, DirectX::TEX_FILTER_DEFAULT,
+				DirectX::TEX_THRESHOLD_DEFAULT, converted)))
+			return nullptr;
+		return RenderGraph::MakeImageTexture(converted, std::move(a_name));
+	}
+
 	/** @brief Render thread. A loaded effect's source and bindings. With a reason, logged, and no source when the graph cannot run it. */
 	static std::shared_ptr<const FxEffect> LoadEffect(Fx a_fx)
 	{
 		auto effect = std::make_shared<FxEffect>();
 		auto& e = *effect;
-		e.fx11 = Fx11Of(a_fx);
-		e.name = e.fx11 ? e.fx11->GetName() : std::string("?");
+		e.owner = EffectOf(a_fx);
+		e.name = e.owner ? e.owner->GetName() : std::string("?");
 		auto fail = [&](std::string a_reason) {
 			LogSkipped(a_fx, e.name, a_reason);
 			e.reason = std::move(a_reason);
 			return effect;
 		};
-		auto* fx11 = e.fx11;
-		if (!fx11 || !fx11->IsCompiled() || !fx11->desc || !fx11->values)
+		auto* owner = e.owner;
+		if (!owner || !owner->IsCompiled() || !owner->desc || !owner->values)
 			return fail("it did not load");
 		auto source = std::make_shared<FxSource>();
 		source->name = e.name;
 		// Effect::LoadFXFile parsed the rewritten text for the UI, and its values are laid out by the same parse.
-		source->desc = fx11->desc;
-		e.compiled = fx11->values;
+		source->desc = owner->desc;
+		e.compiled = owner->values;
 		const auto& desc = *source->desc;
-		source->lowered = OrgFx::LowerEffect(fx11->preprocessedSource, desc);
+		source->lowered = OrgFx::LowerEffect(owner->preprocessedSource, desc);
 		const auto& lowered = source->lowered;
 		if (!lowered.ok)
 			return fail("lowering failed, " + FirstError(lowered.diagnostics));
@@ -1748,6 +1757,7 @@ struct ORGFxRuntime::Impl
 		e.samplers.resize(slots.size());
 		e.files.resize(slots.size());
 		source->files.resize(slots.size());
+		std::unordered_map<std::string, std::shared_ptr<const GraphResources::Texture2D>> textures;  // by file, which slots can share
 		for (std::size_t i = 0; i < slots.size(); ++i) {
 			const auto& slot = slots[i];
 			if (slot.kind == OrgFx::ResourceSlot::Kind::Sampler) {
@@ -1762,25 +1772,31 @@ struct ORGFxRuntime::Impl
 			const auto file = OrgFx::AnnotationText(desc.variables[slot.variable].annotations, "ResourceName");
 			if (file.empty())
 				continue;
-			const auto cached = fx11->customTextureCache.find(file);
-			if (cached == fx11->customTextureCache.end() || !cached->second)
-				continue;  // FX11 could not load it either and binds nothing, so black
-			winrt::com_ptr<ID3D11Resource> resource;
-			cached->second->GetResource(resource.put());
-			if (!resource || !resource.try_as(e.files[i].texture) || !e.files[i].texture)
-				return fail(fmt::format("texture file '{}' is not a 2D texture", file));
-			e.files[i].view = cached->second;
+			auto [texture, isNew] = textures.try_emplace(file);
+			if (isNew) {
+				const auto image = owner->textureFiles.find(file);
+				if (image == owner->textureFiles.end())
+					continue;  // the file could not be read, so black
+				texture->second = FileTexture(*image->second, fmt::format("Effects11::{} {}", e.name, file));
+				if (!texture->second)
+					return fail(fmt::format("texture file '{}' is not a 2D texture the graph can make", file));
+			}
+			if (!texture->second)
+				continue;
+			e.files[i] = texture->second;
 			source->files[i] = true;
 		}
+		// The graph textures hold the pictures now. A reload reads the files again.
+		owner->textureFiles.clear();
 
 		for (std::uint32_t t = 0; t < desc.techniques.size(); ++t)
 			source->techniques.emplace(desc.techniques[t].name, t);
-		for (const auto& [name, links] : fx11->techniques) {
+		for (const auto& [name, links] : owner->techniques) {
 			auto& chain = source->chains[name];
 			for (const auto& link : links)
 				chain.push_back({ link.name, link.renderTargetName });
 		}
-		logger::info("[ORG] Effects11: {} parsed and lowered for the render graph ({} techniques, {} resources, {} value bytes)", e.name,
+		logger::info("[ORG] Effects11: {} parsed and lowered ({} techniques, {} resources, {} value bytes)", e.name,
 			desc.techniques.size(), slots.size(), lowered.valuesSize);
 		e.source = std::move(source);
 		return effect;
@@ -1850,13 +1866,8 @@ struct ORGFxRuntime::Impl
 		case PlanImage::Kind::File:
 			{
 				const auto& e = *a_key.observed.loaded[static_cast<std::size_t>(a_image.effect)];
-				const auto& file = e.files[a_image.index];
-				const auto& slot = e.source->lowered.resources[a_image.index];
-				if (auto texture = FrameAnchors::ImportTexture(fmt::format("cs.d3d11.effects11.{}.{}", e.name, slot.name),
-						{ .texture = file.texture.get(), .srv = file.view.get(), .immutable = true }))
-					return texture;
-				logger::error("[ORG] Effects11: {}'s texture '{}' could not be imported; the preset reads black for it", e.name, slot.name);
-				return TextureFor({ PlanImage::Kind::Row, Fx::Count, RowOf(*FindSpec("Black")) }, a_key, a_frame);
+				a_frame.files.push_back(e.files[a_image.index]);
+				return AP::TextureOf(*a_frame.files.back());
 			}
 		case PlanImage::Kind::None:
 			break;
@@ -1882,7 +1893,7 @@ struct ORGFxRuntime::Impl
 			if (!plan.runs[i])
 				continue;
 			const auto& e = *a_key.observed.loaded[i];
-			frame->effects[i] = { e.fx11, e.compiled, e.source->lowered.regions, e.source->lowered.valuesSize, e.screenSize, e.screenSizeBytes };
+			frame->effects[i] = { e.owner, e.compiled, e.source->lowered.regions, e.source->lowered.valuesSize, e.screenSize, e.screenSizeBytes };
 		}
 		const auto width = [&](std::uint32_t a_size) { return a_size == kDisplaySize ? frame->width : a_size; };
 		const auto height = [&](std::uint32_t a_size) { return a_size == kDisplaySize ? frame->height : a_size; };
@@ -2015,14 +2026,14 @@ struct ORGFxRuntime::Impl
 			if (auto& self = ORGFxRuntime::Get(); self.impl && self.impl->heldFrame)
 				self.impl->SafeCommit(*self.impl->heldFrame);
 		};
-		// A schedule that still holds an older plan taps as it, and that plan is committed, so a new plan never drops a frame to FX11.
+		// A schedule that still holds an older plan taps as it, and that plan is committed, so a new plan never drops a frame to the game's tonemap.
 		a_client = std::move(desc);
 		return true;
 	}
 
 	/**
-	* @brief What the chain is planned from for a_seen. The default shape while no preset runs. An input the graph cannot take is fatal:
-	* FX11 never takes over. Render thread.
+	* @brief What the chain is planned from for a_seen. The default shape while no preset runs. An input the graph cannot take is fatal.
+	* Render thread.
 	*/
 	static FxShape ShapeOf(const FxObserved& a_seen)
 	{
@@ -2039,7 +2050,7 @@ struct ORGFxRuntime::Impl
 		shape.originalFormat = rhi::helpers::ToRHI(MainFormat());
 		// Where CopyResource would apply: same format and size as Original, mip 0 of one slice.
 		shape.inputCopies = a_seen.inputFormat == shape.originalFormat;
-		// kMAIN also gets FX11's corrected image when it can be drawn to. Original has kMAIN's view format, so it copies into kMAIN
+		// kMAIN also gets the corrected image when it can be drawn to. Original has kMAIN's view format, so it copies into kMAIN
 		// when the texture has that format and one sample.
 		if (MainTarget())
 			shape.mainFormat = rhi::helpers::ToRHI(Targets::ViewFormat(Targets::Colour(mainIndex, Targets::View::Rtv)));
@@ -2129,9 +2140,9 @@ struct ORGFxRuntime::Impl
 			auto& shape = now.effects[i];
 			shape.source = effect->source;
 			shape.chain = ChainOf(fx);
-			if (const auto it = effect->fx11->techniques.find(shape.chain); it != effect->fx11->techniques.end())
+			if (const auto it = effect->owner->techniques.find(shape.chain); it != effect->owner->techniques.end())
 				for (auto& info : it->second)
-					shape.enabled += effect->fx11->IsTechniqueEnabled(info) ? '1' : '0';
+					shape.enabled += effect->owner->IsTechniqueEnabled(info) ? '1' : '0';
 		}
 		return now;
 	}
@@ -2156,7 +2167,7 @@ struct ORGFxRuntime::Impl
 	void PrepareFrame(const RenderGraph::Engine::TonemapTargets& a_targets);
 
 	/**
-	* @brief As EffectManager::PublishAdaptedLuminance: the engine's luminance history names the target this frame's parity of the
+	* @brief The engine's luminance history names the target this frame's parity of the
 	* adapted pair stands in for, so its readers find the pair the plan writes. The fields the engine sets when it acquires a target.
 	*/
 	static void PointLuminanceHistory()
@@ -2185,12 +2196,12 @@ struct ORGFxRuntime::Impl
 	void Commit(Frame& a_frame)
 	{
 		const bool wrote = a_frame.latch && Write(a_frame);
-		// Only a plan for this frame's targets replaces FX11.
+		// Only a plan for this frame's targets replaces the game's tonemap.
 		if (wrote && a_frame.input == frameInput && a_frame.output == frameOutput)
 			ranFrame = globals::state->frameCount;
 	}
 
-	/** @brief Runs EffectManager::UpdateEffectValues on each effect's values, as before FX11's Execute, and copies them into the regions. */
+	/** @brief Runs EffectManager::UpdateEffectValues on each effect's values and copies them into the regions. */
 	bool Write(const Frame& a_shape)
 	{
 		auto& manager = EffectManager::GetSingleton();
@@ -2202,13 +2213,13 @@ struct ORGFxRuntime::Impl
 				Fatal("a plan runs an effect it holds no values for");
 			// The effect reloaded after the plan. The plan keeps the values it was planned for, so until the next plan is adopted the
 			// run writes the values that effect last had.
-			const bool reloaded = !e.fx11 || e.fx11->values != e.compiled;
+			const bool reloaded = !e.owner || e.owner->values != e.compiled;
 			// Once a run, whichever shapes it writes.
 			if (!reloaded && updatedFrame[i] != globals::state->frameCount) {
-				manager.UpdateEffectValues(*e.fx11);
+				manager.UpdateEffectValues(*e.owner);
 				updatedFrame[i] = globals::state->frameCount;
-				// DoF and adaptation blend with their history from the next frame on, as after FX11's Execute: each helper once it has one.
-				const auto has = [&](const char* a_technique) { return e.fx11->techniques.contains(a_technique); };
+				// DoF and adaptation blend with their history from the next frame on, each helper once it has one.
+				const auto has = [&](const char* a_technique) { return e.owner->techniques.contains(a_technique); };
 				if (static_cast<Fx>(i) == Fx::DepthOfField)
 					manager.enbDepthOfField.MarkHistoryValid(has("Aperture"), has("Focus"));
 				else if (static_cast<Fx>(i) == Fx::Adaptation)
@@ -2275,8 +2286,6 @@ void ORGFxRuntime::Invalidate()
 
 void ORGFxRuntime::Prepare(const RenderGraph::Engine::TonemapTargets& a_targets)
 {
-	if (!On())
-		return;
 	if (!impl)
 		impl = std::make_unique<Impl>();
 	impl->activeNow = false;
@@ -2307,7 +2316,7 @@ void ORGFxRuntime::Impl::PrepareFrame(const RenderGraph::Engine::TonemapTargets&
 	observed.Observe(now);
 	frameInput = a_targets.input;
 	frameOutput = a_targets.output;
-	// Same conditions as Effects11::RenderTonemap and ExecuteEffects. A frame whose Begin left the passes off has no commit either.
+	// Same conditions as Effects11::RenderTonemap. A frame whose Begin left the passes off has no commit either.
 	if (globals::state->GetTonemapOwner() != State::TonemapOwner::kEffects11 || !now.ready || !declaredOwner)
 		return;
 	// The registration the frame's schedule holds commits, which may be older than the newest one.

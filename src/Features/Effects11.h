@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Buffer.h"
 #include "Effects11/SceneHandoff.h"
 #include "Effects11/SettingManager.h"
 #include "Snapshot/FrameSnapshot.h"
@@ -10,7 +9,6 @@
 #include <cstdint>
 #include <memory>
 #include <source_location>
-#include <winrt/base.h>
 
 // C4324: the aligned PerFrame cache member pads the struct
 #pragma warning(push)
@@ -208,24 +206,6 @@ public:
 	/** @brief Whether Effects 11 drives a feature it can hand to CS. */
 	bool OwnsFeature(E11Handoff::Feature feature) const { return loaded && enableEffect && !IsHandedOff(feature); }
 
-	ID3D11PixelShader* raymarchVolumetricRaysPS = nullptr;
-	ID3D11PixelShader* applyVolumetricRaysPS = nullptr;
-	ID3D11ComputeShader* blurHCS = nullptr;
-	ID3D11ComputeShader* blurVCS = nullptr;
-	winrt::com_ptr<ID3D11BlendState> additiveBlendState;
-
-	std::unique_ptr<Texture2D> vlTexA;
-	std::unique_ptr<Texture2D> vlTexB;
-	std::unique_ptr<Texture2D> vlDepthHalf;
-	std::unique_ptr<ConstantBuffer> vlBlurCB;
-
-	ID3D11PixelShader* sunRaysMaskPS = nullptr;
-	ID3D11PixelShader* sunRaysBlurPS = nullptr;
-	ID3D11PixelShader* sunRaysCompositePS = nullptr;
-	std::unique_ptr<Texture2D> sunRaysTexA;
-	std::unique_ptr<Texture2D> sunRaysTexB;
-	std::unique_ptr<ConstantBuffer> sunRaysCB;
-
 	/** @brief Sun color after the preset's sun desaturation and filter, normalized to a peak of 1; tints the sky scattering. */
 	float3 scatteringSunColor = { 1.0f, 1.0f, 1.0f };
 	/** @brief Sun direction used for sky scattering; mirrored below the horizon while the sun disc is hidden. */
@@ -343,9 +323,10 @@ public:
 	bool IsPresetEnabled() const;
 	bool IsActive() const { return presetActive; }
 
+	/** @brief Has the graph draw the volumetric rays this frame, when they are on and the sun is up. */
 	void DrawVolumetricRays();
 
-	/** @brief Draws the ENB [RAYS] screen-space shafts from the sun, or from a moon at night, additively onto the main target. */
+	/** @brief Has the graph draw the ENB [RAYS] screen-space shafts from the sun, or from a moon at night, additively onto the main target. */
 	void DrawSunRays();
 
 	/** @brief Mirrors SunRaysData in SunRaysPS.hlsl: one sun ray pass's constants. */
@@ -413,13 +394,10 @@ public:
 	bool WantsTonemapOwnership();
 
 	/**
-	 * @brief Runs the ENB effect chain in place of the vanilla tonemap pass.
-	 * @param a_input Render target holding the scene color to tonemap.
-	 * @param a_output Render target receiving the tonemapped result.
-	 * @return True only if the chain wrote the output; false means the caller must fall
-	 *         back to the vanilla pass.
+	 * @brief Whether the ORG FX runtime ran the ENB effect chain in place of the vanilla tonemap pass this frame.
+	 * @return False means the caller must draw the vanilla pass.
 	 */
-	bool RenderTonemap(RE::RENDER_TARGET a_input, RE::RENDER_TARGET a_output);
+	bool RenderTonemap();
 
 	/** @brief True when the effect chain replaced ISHDR for the frame being presented, leaving an SDR scene for HDR Display to expand. */
 	bool ReplacedTonemapperThisFrame() const;
@@ -436,10 +414,6 @@ private:
 	void SyncPresetActive(bool a_reloadShaders);
 	bool presetActive = false;
 	bool resourcesReady = false;
-	/** @brief Creates the additive blend state shared by the ray passes on first use; false if creation failed. */
-	bool EnsureAdditiveBlendState();
-	/** @brief Compiles the sun ray shaders and (re)creates their half-res targets; false if anything failed. */
-	bool EnsureSunRaysResources(uint32_t a_width, uint32_t a_height);
 
 	uint tonemapReplacedFrame = UINT32_MAX;  ///< frameCount when the effect chain last wrote the tonemap output
 	std::array<bool, static_cast<size_t>(E11Handoff::Feature::Count)> handedOff{};

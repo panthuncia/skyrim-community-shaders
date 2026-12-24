@@ -4,7 +4,6 @@
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
 
-#include "Effects11/D3D11StateBackup.h"
 #include "Effects11/ENBExtender.h"
 #include "Effects11/Editor/Effects11Editor.h"
 #include "Effects11/EffectManager.h"
@@ -15,7 +14,6 @@
 #include "Effects11/WeatherManager.h"
 
 #include "CloudShadows.h"
-#include "Deferred.h"
 #include "Globals.h"
 #include "IBL.h"
 #include "InteriorSun.h"
@@ -23,12 +21,10 @@
 #include "PostProcessingMode.h"
 #include "Presets/UnifiedPresetCatalog.h"
 #include "ProceduralAurora.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "ShaderCache.h"
 #include "SkySync.h"
 #include "State.h"
 #include "TerrainShadows.h"
-#include "Utils/D3D.h"
 #include "Utils/Game.h"
 #include "Utils/Moon.h"
 #include "Utils/ThreadSide.h"
@@ -97,62 +93,6 @@ namespace
 		default:
 			return 1.0f;
 		}
-	}
-
-	/** @brief A screen-sized 2D texture with an SRV, plus an RTV and/or UAV on request. */
-	std::unique_ptr<Texture2D> CreateScreenTexture(uint32_t a_width, uint32_t a_height, DXGI_FORMAT a_format, bool a_renderTarget, bool a_unorderedAccess, const char* a_name)
-	{
-		D3D11_TEXTURE2D_DESC desc{};
-		desc.Width = a_width;
-		desc.Height = a_height;
-		desc.MipLevels = 1;
-		desc.ArraySize = 1;
-		desc.Format = a_format;
-		desc.SampleDesc.Count = 1;
-		desc.Usage = D3D11_USAGE_DEFAULT;
-		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-		if (a_renderTarget)
-			desc.BindFlags |= D3D11_BIND_RENDER_TARGET;
-		if (a_unorderedAccess)
-			desc.BindFlags |= D3D11_BIND_UNORDERED_ACCESS;
-
-		auto texture = std::make_unique<Texture2D>(desc, a_name);
-
-		D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-		srvDesc.Format = a_format;
-		srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
-		srvDesc.Texture2D.MipLevels = 1;
-		texture->CreateSRV(srvDesc);
-
-		if (a_renderTarget) {
-			D3D11_RENDER_TARGET_VIEW_DESC rtvDesc{};
-			rtvDesc.Format = a_format;
-			rtvDesc.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
-			texture->CreateRTV(rtvDesc);
-		}
-
-		if (a_unorderedAccess) {
-			D3D11_UNORDERED_ACCESS_VIEW_DESC uavDesc{};
-			uavDesc.Format = a_format;
-			uavDesc.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2D;
-			texture->CreateUAV(uavDesc);
-		}
-
-		return texture;
-	}
-
-	/** @brief Binds the effect manager's fullscreen quad, copy vertex shader and default raster/depth state. */
-	void BindFullscreenQuad(ID3D11DeviceContext* a_context, EffectManager& a_effectManager)
-	{
-		UINT stride = 20;
-		UINT offset = 0;
-		ID3D11Buffer* vertexBuffers[] = { a_effectManager.quadVertexBuffer.get() };
-		a_context->IASetVertexBuffers(0, 1, vertexBuffers, &stride, &offset);
-		a_context->IASetInputLayout(a_effectManager.inputLayout.get());
-		a_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
-		a_context->VSSetShader(a_effectManager.copyVertexShader.get(), nullptr, 0);
-		a_context->RSSetState(a_effectManager.rasterizerState.get());
-		a_context->OMSetDepthStencilState(nullptr, 0);
 	}
 
 	/** @brief The sky body the sun rays stream from this frame. */
@@ -620,37 +560,10 @@ void Effects11::SyncPresetActive(bool a_reloadShaders)
 
 void Effects11::ClearShaderCache()
 {
-	if (raymarchVolumetricRaysPS) {
-		raymarchVolumetricRaysPS->Release();
-		raymarchVolumetricRaysPS = nullptr;
-	}
-	if (applyVolumetricRaysPS) {
-		applyVolumetricRaysPS->Release();
-		applyVolumetricRaysPS = nullptr;
-	}
-	if (blurHCS) {
-		blurHCS->Release();
-		blurHCS = nullptr;
-	}
-	if (blurVCS) {
-		blurVCS->Release();
-		blurVCS = nullptr;
-	}
-	for (auto** shader : { &sunRaysMaskPS, &sunRaysBlurPS, &sunRaysCompositePS }) {
-		if (*shader) {
-			(*shader)->Release();
-			*shader = nullptr;
-		}
-	}
 	// The rays' graph programs are a function of this count: the next revision builds them again off the render thread, with the
 	// defines resolved here, after the reload changed them.
 	ORGSunRays::Get().ResolveDefines();
 	shaderCacheClears = shaderCacheClears.Get() + 1u;
-
-	auto& effectManager = EffectManager::GetSingleton();
-	effectManager.enbAdaptation.ClearShaderCache();
-	if (effectManager.IsInitialized())
-		effectManager.ReloadShaders();
 }
 
 float3 Curve(float3 color, float power)
@@ -1239,28 +1152,13 @@ bool Effects11::WantsTonemapOwnership()
 	return enableEffect && !SettingManager::GetSingleton().GetValue<bool>("UseOriginalPostProcessing", "EFFECT");
 }
 
-bool Effects11::RenderTonemap(RE::RENDER_TARGET a_input, RE::RENDER_TARGET a_output)
+bool Effects11::RenderTonemap()
 {
-	auto& effectManager = EffectManager::GetSingleton();
-	if (!effectManager.IsInitialized())
+	// The ORG FX runtime ran the chain in the Tonemap anchor's epoch, just before this. A frame it has no chain for draws the game's tonemap.
+	if (!ORGFxRuntime::Get().RanThisFrame())
 		return false;
-
-	// The ORG FX runtime ran the chain in the Tonemap anchor's epoch, just before this.
-	if (ORGFxRuntime::Get().RanThisFrame()) {
-		tonemapReplacedFrame = globals::state->frameCount;
-		return true;
-	}
-	// Graph mode: a frame without the graph's chain draws the game's tonemap. FX11 never runs it.
-	if (ORGFxRuntime::Get().IsActive())
-		return false;
-
-	auto& renderTargets = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetRuntimeData().renderTargets;
-	// Only report replacement after the effect chain actually wrote the output.
-	if (effectManager.ExecuteEffects(renderTargets[a_input], renderTargets[a_output])) {
-		tonemapReplacedFrame = globals::state->frameCount;
-		return true;
-	}
-	return false;
+	tonemapReplacedFrame = globals::state->frameCount;
+	return true;
 }
 
 bool Effects11::ReplacedTonemapperThisFrame() const
@@ -1313,244 +1211,11 @@ void Effects11::DrawVolumetricRays()
 
 	// The apply pass lights the rays with SunColor, which is premultiplied by the sun's visibility,
 	// so with the sun faded out (overcast, rain, fog, night) the passes would only add black
-	// On the graph the adopted revision's toggle decides, so the rays switch with the revision that registers their passes.
-	auto& settingManager = SettingManager::GetSingleton();
-	const bool onGraph = ORGSunRays::Get().IsActive();
-	const bool volumetricRays = onGraph ? (raysToggles.Adopted() & kVolumetricRaysBit) != 0 : settingManager.GetValue<bool>("EnableVolumetricRays", "EFFECT");
-	if (!volumetricRays || frame.sunVisibility <= 0.0f)
+	// The adopted revision's toggle decides, so the rays switch with the revision that registers their passes.
+	if (!(raysToggles.Adopted() & kVolumetricRaysBit) || frame.sunVisibility <= 0.0f)
 		return;
 
-	auto& effectManager = EffectManager::GetSingleton();
-	if (!effectManager.IsInitialized() || !effectManager.copyVertexShader)
-		return;
-
-	auto context = globals::d3d::context;
-	auto renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-	auto& main = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN];
-
-	D3D11_TEXTURE2D_DESC mainTexDesc{};
-	REX::W32::AsReal(main.texture)->GetDesc(&mainTexDesc);
-	float2 resolution = { static_cast<float>(mainTexDesc.Width), static_cast<float>(mainTexDesc.Height) };
-	resolution = Util::RenderSize();
-	uint32_t dynWidth = static_cast<uint32_t>(resolution.x);
-	uint32_t dynHeight = static_cast<uint32_t>(resolution.y);
-
-	// Raymarch + blurs run at half resolution; the apply pass upsamples bilaterally.
-	const uint32_t halfTexWidth = (mainTexDesc.Width + 1) / 2;
-	const uint32_t halfTexHeight = (mainTexDesc.Height + 1) / 2;
-	const uint32_t halfDynWidth = (dynWidth + 1) / 2;
-	const uint32_t halfDynHeight = (dynHeight + 1) / 2;
-
-	// In graph mode the PostComposite anchor draws them
-	if (ORGSunRays::Get().VolumetricRays({ halfTexWidth, halfTexHeight, halfDynWidth, halfDynHeight, dynWidth, dynHeight }))
-		return;
-
-	if (!raymarchVolumetricRaysPS) {
-		std::vector<std::pair<const char*, const char*>> defines;
-		if (globals::features::cloudShadows.loaded)
-			defines.push_back({ "CLOUD_SHADOWS", nullptr });
-		if (globals::features::terrainShadows.loaded)
-			defines.push_back({ "TERRAIN_SHADOWS", nullptr });
-
-		raymarchVolumetricRaysPS = static_cast<ID3D11PixelShader*>(Util::CompileShader(L"Data\\Shaders\\Effects11\\RaymarchVolumetricRaysPS.hlsl", defines, "ps_5_0"));
-		if (!raymarchVolumetricRaysPS)
-			return;
-	}
-
-	if (!applyVolumetricRaysPS) {
-		applyVolumetricRaysPS = static_cast<ID3D11PixelShader*>(Util::CompileShader(L"Data\\Shaders\\Effects11\\ApplyVolumetricRaysPS.hlsl", {}, "ps_5_0"));
-		if (!applyVolumetricRaysPS)
-			return;
-	}
-
-	if (!blurHCS) {
-		blurHCS = static_cast<ID3D11ComputeShader*>(Util::CompileShader(L"Data\\Shaders\\Effects11\\BlurVolumetricRaysCS.hlsl", { { "HORIZONTAL", nullptr } }, "cs_5_0"));
-		if (!blurHCS)
-			return;
-	}
-
-	if (!blurVCS) {
-		blurVCS = static_cast<ID3D11ComputeShader*>(Util::CompileShader(L"Data\\Shaders\\Effects11\\BlurVolumetricRaysCS.hlsl", {}, "cs_5_0"));
-		if (!blurVCS)
-			return;
-	}
-
-	if (!EnsureAdditiveBlendState())
-		return;
-
-	if (!vlTexA || vlTexA->desc.Width != halfTexWidth || vlTexA->desc.Height != halfTexHeight) {
-		vlTexA = CreateScreenTexture(halfTexWidth, halfTexHeight, DXGI_FORMAT_R16_FLOAT, true, true, "Effects11::VLTexA");
-		vlTexB = CreateScreenTexture(halfTexWidth, halfTexHeight, DXGI_FORMAT_R16_FLOAT, false, true, "Effects11::VLTexB");
-		vlDepthHalf = CreateScreenTexture(halfTexWidth, halfTexHeight, DXGI_FORMAT_R32_FLOAT, true, false, "Effects11::VLDepthHalf");
-	}
-
-	if (!vlBlurCB)
-		vlBlurCB = std::make_unique<ConstantBuffer>(ConstantBufferDesc(16), "Effects11::VLBlurCB");
-
-	Effects11Util::D3D11ScopedPostFxBackup stateBackup;
-	stateBackup.Save(context);
-
-	ID3D11SamplerState* sampler = Deferred::GetSingleton()->linearSampler;
-	D3D11_VIEWPORT viewport{ 0, 0, resolution.x, resolution.y, 0, 1 };
-	D3D11_VIEWPORT halfViewport{ 0, 0, static_cast<float>(halfDynWidth), static_cast<float>(halfDynHeight), 0, 1 };
-
-	auto* profiler = globals::profiler;
-
-	BindFullscreenQuad(context, effectManager);
-
-	// Pass 1: Raymarch shadow + depth → half-res textures (MRT)
-	{
-		profiler->BeginPass("Effects11::VolumetricRays Pass 0");
-
-		ID3D11RenderTargetView* rtvs[2] = { vlTexA->rtv.get(), vlDepthHalf->rtv.get() };
-		context->OMSetRenderTargets(2, rtvs, nullptr);
-		context->RSSetViewports(1, &halfViewport);
-
-		context->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
-		context->PSSetShader(raymarchVolumetricRaysPS, nullptr, 0);
-		context->PSSetSamplers(0, 1, &sampler);
-
-		context->Draw(4, 0);
-
-		ID3D11RenderTargetView* nullRTVs[2] = { nullptr, nullptr };
-		context->OMSetRenderTargets(2, nullRTVs, nullptr);
-
-		profiler->EndPass();
-	}
-
-	// Blur setup
-	struct VLData
-	{
-		int32_t screenX, screenY, screenXMin1, screenYMin1;
-	};
-	VLData vlData = { static_cast<int32_t>(halfDynWidth), static_cast<int32_t>(halfDynHeight), static_cast<int32_t>(halfDynWidth) - 1, static_cast<int32_t>(halfDynHeight) - 1 };
-	vlBlurCB->Update(vlData);
-
-	static constexpr uint32_t tgDim = 256;
-	static constexpr uint32_t blurWindow = 12;
-	static constexpr uint32_t effectiveGroupSize = tgDim - blurWindow * 2;
-
-	// Pass 2: Blur horizontal (texA → texB)
-	{
-		profiler->BeginPass("Effects11::VolumetricRays Pass 1");
-		context->CSSetShader(blurHCS, nullptr, 0);
-
-		ID3D11ShaderResourceView* csSRVs[2] = { vlTexA->srv.get(), vlDepthHalf->srv.get() };
-		context->CSSetShaderResources(0, 2, csSRVs);
-
-		ID3D11UnorderedAccessView* csUAVs[1] = { vlTexB->uav.get() };
-		context->CSSetUnorderedAccessViews(0, 1, csUAVs, nullptr);
-
-		ID3D11Buffer* csCBs[2] = { nullptr, vlBlurCB->CB() };
-		context->CSSetConstantBuffers(0, 2, csCBs);
-
-		uint32_t groupsX = (halfDynWidth + effectiveGroupSize - 1) / effectiveGroupSize;
-		context->Dispatch(groupsX, halfDynHeight, 1);
-
-		ID3D11ShaderResourceView* nullSRVs[2] = { nullptr, nullptr };
-		context->CSSetShaderResources(0, 2, nullSRVs);
-		ID3D11UnorderedAccessView* nullUAVs[1] = { nullptr };
-		context->CSSetUnorderedAccessViews(0, 1, nullUAVs, nullptr);
-		profiler->EndPass();
-	}
-
-	// Pass 3: Blur vertical (texB → texA)
-	{
-		profiler->BeginPass("Effects11::VolumetricRays Pass 2");
-		context->CSSetShader(blurVCS, nullptr, 0);
-
-		ID3D11ShaderResourceView* csSRVs[2] = { vlTexB->srv.get(), vlDepthHalf->srv.get() };
-		context->CSSetShaderResources(0, 2, csSRVs);
-
-		ID3D11UnorderedAccessView* csUAVs[1] = { vlTexA->uav.get() };
-		context->CSSetUnorderedAccessViews(0, 1, csUAVs, nullptr);
-
-		uint32_t groupsY = (halfDynHeight + effectiveGroupSize - 1) / effectiveGroupSize;
-		context->Dispatch(halfDynWidth, groupsY, 1);
-
-		ID3D11ShaderResourceView* nullSRVs[2] = { nullptr, nullptr };
-		context->CSSetShaderResources(0, 2, nullSRVs);
-		ID3D11UnorderedAccessView* nullUAVs[1] = { nullptr };
-		context->CSSetUnorderedAccessViews(0, 1, nullUAVs, nullptr);
-		context->CSSetShader(nullptr, nullptr, 0);
-		profiler->EndPass();
-	}
-
-	// Pass 4: Apply blurred shadow with color → main RT (additive)
-	{
-		profiler->BeginPass("Effects11::VolumetricRays Pass 3");
-		// Engine target fields can be tripwire handles: DXVK takes the wrapped object.
-		ID3D11RenderTargetView* rtv = RenderGraph::Engine::Tripwire::Unwrap(main.RTV);
-		context->OMSetRenderTargets(1, &rtv, nullptr);
-		context->RSSetViewports(1, &viewport);
-
-		context->OMSetBlendState(additiveBlendState.get(), nullptr, 0xFFFFFFFF);
-		context->PSSetShader(applyVolumetricRaysPS, nullptr, 0);
-
-		ID3D11ShaderResourceView* srvs[2] = { vlTexA->srv.get(), vlDepthHalf->srv.get() };
-		context->PSSetShaderResources(0, 2, srvs);
-		context->PSSetSamplers(0, 1, &sampler);
-
-		// Half-res dimensions for the bilateral upsample.
-		ID3D11Buffer* psCB = vlBlurCB->CB();
-		context->PSSetConstantBuffers(1, 1, &psCB);
-
-		context->Draw(4, 0);
-		profiler->EndPass();
-	}
-
-	stateBackup.Restore(context);
-	stateBackup.Release();
-}
-
-bool Effects11::EnsureAdditiveBlendState()
-{
-	if (additiveBlendState)
-		return true;
-
-	D3D11_BLEND_DESC blendDesc{};
-	blendDesc.RenderTarget[0].BlendEnable = TRUE;
-	blendDesc.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
-	blendDesc.RenderTarget[0].DestBlend = D3D11_BLEND_ONE;
-	blendDesc.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
-	blendDesc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ZERO;
-	blendDesc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE;
-	blendDesc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
-	blendDesc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_RED | D3D11_COLOR_WRITE_ENABLE_GREEN | D3D11_COLOR_WRITE_ENABLE_BLUE;
-	if (FAILED(globals::d3d::device->CreateBlendState(&blendDesc, additiveBlendState.put())))
-		return false;
-	Util::SetResourceName(additiveBlendState.get(), "Effects11::AdditiveBlendState");
-	return true;
-}
-
-bool Effects11::EnsureSunRaysResources(uint32_t a_width, uint32_t a_height)
-{
-	auto compile = [](ID3D11PixelShader*& a_shader, const char* a_mode, bool a_cloudShadows) {
-		if (a_shader)
-			return true;
-		std::vector<std::pair<const char*, const char*>> defines = { { a_mode, nullptr } };
-		if (a_cloudShadows)
-			defines.push_back({ "CLOUD_SHADOWS", nullptr });
-		a_shader = static_cast<ID3D11PixelShader*>(Util::CompileShader(L"Data\\Shaders\\Effects11\\SunRaysPS.hlsl", defines, "ps_5_0"));
-		return a_shader != nullptr;
-	};
-	if (!compile(sunRaysMaskPS, "MASK", globals::features::cloudShadows.loaded) ||
-		!compile(sunRaysBlurPS, "BLUR", false) ||
-		!compile(sunRaysCompositePS, "COMPOSITE", false))
-		return false;
-
-	if (!EnsureAdditiveBlendState())
-		return false;
-
-	if (!sunRaysTexA || sunRaysTexA->desc.Width != a_width || sunRaysTexA->desc.Height != a_height) {
-		sunRaysTexA = CreateScreenTexture(a_width, a_height, DXGI_FORMAT_R16_FLOAT, true, false, "Effects11::SunRaysTexA");
-		sunRaysTexB = CreateScreenTexture(a_width, a_height, DXGI_FORMAT_R16_FLOAT, true, false, "Effects11::SunRaysTexB");
-	}
-
-	if (!sunRaysCB)
-		sunRaysCB = std::make_unique<ConstantBuffer>(ConstantBufferDesc<SunRaysData>(), "Effects11::SunRaysCB");
-
-	return true;
+	ORGSunRays::Get().VolumetricRays();
 }
 
 void Effects11::DrawSunRays()
@@ -1565,17 +1230,11 @@ void Effects11::DrawSunRays()
 	if (globals::state->IsFullScreenMenuOpen())
 		return;
 
-	// On the graph the adopted revision's toggles decide, so the rays switch with the revision that registers their passes.
-	auto& settingManager = SettingManager::GetSingleton();
-	const bool onGraph = ORGSunRays::Get().IsActive();
-	const std::uint32_t adoptedToggles = onGraph ? raysToggles.Adopted() : 0;
-	const bool sunRays = onGraph ? (adoptedToggles & kSunRaysBit) != 0 : settingManager.GetValue<bool>("EnableSunRays", "EFFECT");
-	const bool moonRays = onGraph ? (adoptedToggles & kMoonRaysBit) != 0 : settingManager.GetValue<bool>("EnableMoonRays", "EFFECT");
+	// The adopted revision's toggles decide, so the rays switch with the revision that registers their passes.
+	const std::uint32_t adoptedToggles = raysToggles.Adopted();
+	const bool sunRays = (adoptedToggles & kSunRaysBit) != 0;
+	const bool moonRays = (adoptedToggles & kMoonRaysBit) != 0;
 	if (!sunRays && !moonRays)
-		return;
-
-	auto& effectManager = EffectManager::GetSingleton();
-	if (!effectManager.IsInitialized() || !effectManager.copyVertexShader)
 		return;
 
 	const PerFrame perFrame = GetCommonBufferData();
@@ -1598,16 +1257,7 @@ void Effects11::DrawSunRays()
 	if (std::max(std::abs(lightNdc.x), std::abs(lightNdc.y)) >= maxLightNdcOffset)
 		return;
 
-	auto context = globals::d3d::context;
-	auto& main = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN];
-
-	D3D11_TEXTURE2D_DESC mainTexDesc{};
-	REX::W32::AsReal(main.texture)->GetDesc(&mainTexDesc);
-	const float2 resolution = Util::RenderSize();
-	const uint32_t halfTexWidth = (mainTexDesc.Width + 1) / 2;
-	const uint32_t halfTexHeight = (mainTexDesc.Height + 1) / 2;
-	const uint32_t halfDynWidth = (static_cast<uint32_t>(resolution.x) + 1) / 2;
-	const uint32_t halfDynHeight = (static_cast<uint32_t>(resolution.y) + 1) / 2;
+	auto& settingManager = SettingManager::GetSingleton();
 
 	// Step counts are indexed by [RAYS] Quality + 2, blur factors by Type, or MoonType for moon rays
 	static constexpr uint32_t blurSteps[3][5] = { { 7, 6, 5, 4, 4 }, { 7, 6, 6, 5, 4 }, { 7, 7, 6, 5, 4 } };
@@ -1617,18 +1267,15 @@ void Effects11::DrawSunRays()
 	const int qualityIndex = std::clamp(static_cast<int>(std::lround(settingManager.GetValue<float>("Quality", "RAYS"))) + 2, 0, 4);
 	const int type = std::clamp(static_cast<int>(std::lround(settingManager.GetValue<float>(light.isSun ? "Type" : "MoonType", "RAYS"))), 0, 4);
 
-	// Each pass's constants, in order: the mask, three blurs and the composite
+	// Each pass's constants, in order: the mask, three blurs and the composite. ORGSunRays fills in the areas it draws.
 	std::array<SunRaysData, ORGSunRays::kSunRaysPasses> passes{};
 	SunRaysData data{};
 	data.lightUV = float2{ lightNdc.x * 0.5f + 0.5f, 0.5f - lightNdc.y * 0.5f };
-	data.uvScale = float2{ static_cast<float>(halfDynWidth) / halfTexWidth, static_cast<float>(halfDynHeight) / halfTexHeight };
-	data.uvMax = float2{ (halfDynWidth - 0.5f) / halfTexWidth, (halfDynHeight - 0.5f) / halfTexHeight };
 	data.lightDirection = float3{ light.direction.x, light.direction.y, light.direction.z };
 	data.lightBillboardTan = light.billboardTan;
 	data.raysColor = GetSunRaysColor(light, lightPeak, perFrame.VolumetricRaysSkyColor);
 	data.maskBrightness = lightPeak;
 	data.maskExponent = light.maskExponent;
-	data.invScreenWidth = 1.0f / std::max(resolution.x, 1.0f);
 	passes[0] = data;
 
 	data.blurFactor = shortBlur[type];
@@ -1650,49 +1297,5 @@ void Effects11::DrawSunRays()
 	data.useNoise = qualityIndex == 4;
 	passes[4] = data;
 
-	// In graph mode the PostComposite anchor draws them
-	const ORGSunRays::Sizes sizes{ halfTexWidth, halfTexHeight, halfDynWidth, halfDynHeight, static_cast<uint32_t>(resolution.x), static_cast<uint32_t>(resolution.y) };
-	if (ORGSunRays::Get().SunRays(sizes, passes))
-		return;
-
-	if (!EnsureSunRaysResources(halfTexWidth, halfTexHeight))
-		return;
-
-	Effects11Util::D3D11ScopedPostFxBackup stateBackup;
-	stateBackup.Save(context);
-
-	ID3D11SamplerState* sampler = Deferred::GetSingleton()->linearSampler;
-	const D3D11_VIEWPORT viewport{ 0, 0, resolution.x, resolution.y, 0, 1 };
-	const D3D11_VIEWPORT halfViewport{ 0, 0, static_cast<float>(halfDynWidth), static_cast<float>(halfDynHeight), 0, 1 };
-
-	BindFullscreenQuad(context, effectManager);
-	context->PSSetSamplers(0, 1, &sampler);
-
-	auto* profiler = globals::profiler;
-	auto drawPass = [&](const SunRaysData& a_data, ID3D11PixelShader* a_shader, ID3D11RenderTargetView* a_rtv, ID3D11ShaderResourceView* a_srv, const D3D11_VIEWPORT& a_viewport, ID3D11BlendState* a_blendState, const char* a_name) {
-		profiler->BeginPass(a_name);
-		sunRaysCB->Update(a_data);
-		ID3D11Buffer* cb = sunRaysCB->CB();
-		context->PSSetConstantBuffers(1, 1, &cb);
-		// Unbind the previous pass's input before it becomes this pass's target
-		ID3D11ShaderResourceView* nullSRV = nullptr;
-		context->PSSetShaderResources(0, 1, &nullSRV);
-		context->OMSetRenderTargets(1, &a_rtv, nullptr);
-		context->RSSetViewports(1, &a_viewport);
-		context->OMSetBlendState(a_blendState, nullptr, 0xFFFFFFFF);
-		context->PSSetShader(a_shader, nullptr, 0);
-		context->PSSetShaderResources(0, 1, &a_srv);
-		context->Draw(4, 0);
-		profiler->EndPass();
-	};
-
-	drawPass(passes[0], sunRaysMaskPS, sunRaysTexA->rtv.get(), nullptr, halfViewport, nullptr, "Effects11::SunRays Mask");
-	drawPass(passes[1], sunRaysBlurPS, sunRaysTexB->rtv.get(), sunRaysTexA->srv.get(), halfViewport, nullptr, "Effects11::SunRays Blur 1");
-	drawPass(passes[2], sunRaysBlurPS, sunRaysTexA->rtv.get(), sunRaysTexB->srv.get(), halfViewport, nullptr, "Effects11::SunRays Blur 2");
-	drawPass(passes[3], sunRaysBlurPS, sunRaysTexB->rtv.get(), sunRaysTexA->srv.get(), halfViewport, nullptr, "Effects11::SunRays Blur 3");
-	// Engine target fields can be tripwire handles: DXVK takes the wrapped object.
-	drawPass(passes[4], sunRaysCompositePS, RenderGraph::Engine::Tripwire::Unwrap(main.RTV), sunRaysTexB->srv.get(), viewport, additiveBlendState.get(), "Effects11::SunRays Composite");
-
-	stateBackup.Restore(context);
-	stateBackup.Release();
+	ORGSunRays::Get().SunRays(passes);
 }

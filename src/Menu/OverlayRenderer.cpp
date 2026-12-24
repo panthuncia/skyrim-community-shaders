@@ -212,7 +212,7 @@ namespace
 		return skips;
 	}
 
-	/** @brief Effects 11 effects that failed to compile, on FX11 or on the render graph, or 0 while the effect manager is not up. */
+	/** @brief Effects 11 effects that failed to load or that the render graph cannot run, or 0 while the effect manager is not up. */
 	uint32_t GetFailedEffectCount()
 	{
 		auto& effectManager = EffectManager::GetSingleton();
