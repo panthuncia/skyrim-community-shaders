@@ -1054,6 +1054,7 @@ namespace SceneRenderer
 			zKey.depthBiasClamp = std::bit_cast<std::uint32_t>(raster.depthBiasClamp);
 			zKey.slopeScaledDepthBias = std::bit_cast<std::uint32_t>(raster.slopeScaledDepthBias);
 			zKey.terrainNear = terrainGroup == 1 ? 1u : 0u;
+			zKey.topology = static_cast<std::uint32_t>(desc.topology);
 			PipelineDesc pulled(a_zLayout, zVertex, pulledPixel ? std::span<const std::byte>(a_program->pulledDepthPixel) : std::span<const std::byte>{}, a_targets.depth);
 			pulled.raster = desc.raster;
 			pulled.depth = desc.depth;

@@ -232,7 +232,8 @@ namespace SceneRenderer
 			std::uint32_t cull = 0, depthWrite = 0, depthFunc = 0;
 			std::uint32_t depthBias = 0, depthBiasClamp = 0, slopeScaledDepthBias = 0;  // the floats' bits
 			// 1 for terrain group 1, whose bucket has a near-block twin. It holds no other slot.
-			std::uint32_t terrainNear = 0, padding = 0;
+			std::uint32_t terrainNear = 0;
+			std::uint32_t topology = 0;  // rhi::PrimitiveTopology
 
 			bool operator==(const ZPipelineKey&) const = default;
 		};
