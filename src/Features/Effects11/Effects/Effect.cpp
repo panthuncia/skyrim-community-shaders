@@ -1,7 +1,5 @@
 #include "Effect.h"
 #include "EffectReflection.h"
-#include "EnginePorts/Engine.h"
-#include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 #include <d3dcompiler.h>
 #include <fstream>
@@ -15,12 +13,9 @@
 #include "../IniSerialization.h"
 #include "../Overlays/PresetOverlays.h"
 #include "../PresetManager.h"
-#include "../TextureManager.h"
 #include "Features/Effects11.h"
 #include "Features/Effects11/SettingsPatches.h"
 #include "Features/Effects11/ShaderPatches.h"
-#include "Globals.h"
-#include "State.h"
 
 std::filesystem::path Effect::GetFilePath() const
 {
@@ -46,11 +41,9 @@ bool Effect::Load()
 	// Build a normalized lookup from INI keys to handle whitespace differences
 	// around dots (D3DPreprocess vs ENB's #x produce different spacing).
 	std::unordered_multimap<std::string, std::string> normalizedIniKeys;
-	bool keyListComplete = false;
 	{
 		std::vector<char> keysBuf(65536);
 		DWORD keysLen = GetPrivateProfileStringA(section.c_str(), nullptr, "", keysBuf.data(), static_cast<DWORD>(keysBuf.size()), iniPath.string().c_str());
-		keyListComplete = keysLen > 0 && keysLen < keysBuf.size() - 2;
 		const char* p = keysBuf.data();
 		while (p < keysBuf.data() + keysLen && *p) {
 			std::string iniKey(p);
@@ -81,13 +74,8 @@ bool Effect::Load()
 		if (isPerComponent) {
 			int numComponents = (uiVar.type == UIVariableType::Float2) ? 2 : (uiVar.type == UIVariableType::Float3) ? 3 :
 			                                                                                                          4;
-			const auto& alias = uiVar.hasRootAlias ? uiVar.displayName : uiVar.componentAlias;
 			for (int i = 0; i < numComponents; ++i) {
-				std::string compKey = (uiVar.useLegacyKey[i] ? uiVar.legacyKey : iniKey) + kComponentSuffixes[i];
-				// Older saves can leave one component at the root. An empty grouped key still takes precedence.
-				if (!alias.empty() && keyListComplete && !normalizedIniKeys.contains(NormalizeIniKey(compKey)))
-					compKey = alias + kComponentSuffixes[i];
-				const auto& realKey = findIniKey(compKey);
+				const auto& realKey = findIniKey(iniKey + kComponentSuffixes[i]);
 				std::vector<char> valueBuffer(1024);
 				DWORD result = GetPrivateProfileStringA(section.c_str(), realKey.c_str(), "", valueBuffer.data(), 1024, iniPath.string().c_str());
 				if (result > 0) {
@@ -98,7 +86,7 @@ bool Effect::Load()
 			}
 			uiVar.value.SetFloatVector(uiVar.vectorValue);
 		} else {
-			const auto& realKey = findIniKey(uiVar.useLegacyKey[0] ? uiVar.legacyKey : iniKey);
+			const auto& realKey = findIniKey(iniKey);
 			std::vector<char> valueBuffer(1024);
 			DWORD result = GetPrivateProfileStringA(section.c_str(), realKey.c_str(), "", valueBuffer.data(), 1024, iniPath.string().c_str());
 			if (result > 0) {
@@ -202,8 +190,6 @@ std::vector<std::pair<std::string, std::string>> Effect::SerializeValues() const
 		if (iniKey.empty())
 			continue;
 
-		if (!IsPerComponentVector(uiVar) && uiVar.useLegacyKey[0])
-			iniKey = uiVar.legacyKey;
 		const bool useBase = IsWeatherSeparated(uiVar);
 		const float* vectorValue = useBase ? uiVar.baseVectorValue : uiVar.vectorValue;
 
@@ -224,7 +210,7 @@ std::vector<std::pair<std::string, std::string>> Effect::SerializeValues() const
 				const int numComponents = GetComponentCount(uiVar.type);
 				if (IsPerComponentVector(uiVar)) {
 					for (int i = 0; i < numComponents; ++i)
-						add((uiVar.useLegacyKey[i] ? uiVar.legacyKey : iniKey) + kComponentSuffixes[i], Effects11Util::Ini::FormatFloat(vectorValue[i]));
+						add(iniKey + kComponentSuffixes[i], Effects11Util::Ini::FormatFloat(vectorValue[i]));
 				} else {
 					add(std::move(iniKey), Effects11Util::Ini::FormatFloatList({ vectorValue, static_cast<size_t>(numComponents) }));
 				}
@@ -294,7 +280,7 @@ bool Effect::Apply()
 			logger::info("[EFFECTS11] Effect file not found, skipping: '{}'", GetFilePath().string());
 			return true;
 		}
-		// The file exists but could not be read or compiled; errors holds the specific reason
+		// The file exists but could not be read or parsed; errors holds the specific reason
 		logger::error("[EFFECTS11] Failed to load '{}': {}", GetFilePath().string(), errors.empty() ? "unknown error" : errors.back());
 		return false;
 	}
@@ -305,13 +291,6 @@ bool Effect::Apply()
 		return false;
 	}
 
-	CreateEffectTextures();
-
-	for (const auto& entry : techniques)
-		for (const auto& info : entry.second)
-			if (!info.renderTargetName.empty() && !effectTextureCache.contains(info.renderTargetName))
-				GetCachedCommonTexture(info.renderTargetName);
-
 	logger::info("[EFFECTS11] Successfully applied effect '{}'", GetName());
 	return true;
 }
@@ -319,12 +298,10 @@ bool Effect::Apply()
 void Effect::Unload()
 {
 	techniques.clear();
-	customTextureCache.clear();
+	textureFiles.clear();
 	uiVariables.clear();
 	separators.clear();
 	externBindings.clear();
-	effectTextureCache.clear();
-	passInputCopy = {};
 	uiTechniques.clear();
 	selectedTechniqueIndex = 0;
 	groupMeta.clear();
@@ -332,9 +309,7 @@ void Effect::Unload()
 	sourceGroupMap.clear();
 	sourceOrderMap.clear();
 
-	ClearVariableCache();
-
-	effect = nullptr;
+	valueCache.clear();
 	desc.reset();
 	values.reset();
 
@@ -374,25 +349,9 @@ bool Effect::LoadFXFile()
 	}
 	mainFile.close();
 
-	// Graph mode never compiles with FX11: each text below is parsed for the ORG FX runtime instead, and the UI reads the parse.
-	const bool graph = RenderGraph::Engine::GraphMode();
-
 	if (ENBExtender::IsEncryptedSource(sourceCode)) {
-		if (graph) {
-			// Only FX11 reads ENB Extender's compiled binary, and graph mode has no FX11.
-			errors.push_back("Encrypted preset: its effects need the Direct3D 11 effects framework, which Community Shaders does not run");
-			return false;
-		}
-		uiDefines.clear();
-		std::string error;
-		if (!ENBExtender::CreateEncryptedEffect(filePath, effect, error)) {
-			errors.push_back(error);
-			return false;
-		}
-		ReflectCompiledEffect();
-		ENBExtender::ResolveCompiledGroups(*this, filePath.parent_path() / (GetName() + ".ini"));
-		logger::info("[EFFECTS11] Loaded encrypted FX file through ENB Extender: {}", filePath.string());
-		return true;
+		errors.push_back("Encrypted preset file (KIEFX): Community Shaders runs presets from their source, so encrypted ones do not work. Use an unencrypted version of the preset");
+		return false;
 	}
 
 	auto enbseriesPath = filePath.parent_path();
@@ -410,31 +369,7 @@ bool Effect::LoadFXFile()
 
 	auto filePathStr = filePath.string();
 
-	std::string graphError;
-	auto compile = [&](const std::string& source, ID3DInclude* include) -> bool {
-		if (graph)
-			return ParseForGraph(source, graphError);
-		winrt::com_ptr<ID3DBlob> compiled, err;
-		HRESULT hr = D3DCompile(source.c_str(), source.size(), filePathStr.c_str(),
-			nullptr, include, nullptr, "fx_5_0", 0, 0, compiled.put(), err.put());
-		if (FAILED(hr)) {
-			if (err) {
-				std::string raw(static_cast<const char*>(err->GetBufferPointer()), err->GetBufferSize());
-				std::string filtered;
-				std::istringstream stream(raw);
-				std::string line;
-				while (std::getline(stream, line))
-					if (!line.empty() && line.find("warning X4717") == std::string::npos)
-						filtered += line + "\n";
-				if (!filtered.empty())
-					logger::warn("[EFFECTS11] D3DCompile failed for '{}': {}", filePathStr, filtered);
-			}
-			return false;
-		}
-		return SUCCEEDED(D3DX11CreateEffectFromMemory(compiled->GetBufferPointer(),
-			compiled->GetBufferSize(), 0, globals::d3d::device, effect.put()));
-	};
-
+	std::string parseError;
 	auto preprocess = [&](const std::string& source, ID3DInclude* include) -> std::string {
 		winrt::com_ptr<ID3DBlob> blob, err;
 		if (FAILED(D3DPreprocess(source.c_str(), source.size(), filePathStr.c_str(),
@@ -444,19 +379,8 @@ bool Effect::LoadFXFile()
 		return { static_cast<const char*>(blob->GetBufferPointer()), blob->GetBufferSize() };
 	};
 
-	auto tryPreprocessAndCompile = [&](const std::string& source, ID3DInclude* include,
-									   const std::vector<std::string>& extraStringifyMacros = {}) -> bool {
-		auto pp = preprocess(source, include);
-		if (pp.empty())
-			return false;
-		if (!extraStringifyMacros.empty())
-			ENBExtender::ExpandStringifyMacros(pp, extraStringifyMacros);
-		ENBExtender::ParseSourceGroupScopes(pp, *this);
-		ENBExtender::StripLineDirectives(pp);
-		return compile(pp, nullptr);
-	};
-
-	bool compiled = false;
+	// The first of three texts that parses wins: through the include handler, with the includes inlined, then without the stringify macros.
+	bool parsed = false;
 
 	{
 		ENBExtender::PresetInclude ppInclude(enbseriesPath, uiDefines, iniPathStr, iniSection);
@@ -469,71 +393,42 @@ bool Effect::LoadFXFile()
 				ENBExtender::ExpandStringifyMacros(pp, allMacros);
 			ENBExtender::ParseSourceGroupScopes(pp, *this);
 			ENBExtender::StripLineDirectives(pp);
-			compiled = compile(pp, nullptr);
+			parsed = ParseText(std::move(pp), parseError);
 		}
 	}
 
-	if (!compiled) {
+	if (!parsed) {
 		std::vector<std::filesystem::path> dirs = { enbseriesPath };
 		std::unordered_set<std::string> visited;
 		auto inlined = ENBExtender::InlineIncludes(sourceCode, enbseriesPath, iniPathStr, iniSection, dirs, visited, uiDefines);
 		ENBExtender::ExpandStringificationMacros(inlined);
-		compiled = tryPreprocessAndCompile(inlined, nullptr);
-	}
-
-	if (!compiled && graph) {
-		// The raw source through the include handler, as FX11's last attempt below compiles it.
-		ENBExtender::PresetInclude ppInclude(enbseriesPath, uiDefines, iniPathStr, iniSection);
-		auto pp = preprocess(sourceCode, &ppInclude);
-		if (!pp.empty()) {
+		if (auto pp = preprocess(inlined, nullptr); !pp.empty()) {
+			ENBExtender::ParseSourceGroupScopes(pp, *this);
 			ENBExtender::StripLineDirectives(pp);
-			compiled = ParseForGraph(std::move(pp), graphError);
-		}
-		if (!compiled) {
-			logger::error("[EFFECTS11] '{}' does not parse for the render graph: {}", filePathStr, graphError.empty() ? "preprocessing failed" : graphError);
-			errors.push_back(graphError.empty() ? "Preprocessing failed" : graphError);
-			return false;
+			parsed = ParseText(std::move(pp), parseError);
 		}
 	}
 
-	if (!compiled) {
-		ENBExtender::PresetInclude includeHandler(enbseriesPath, uiDefines, iniPathStr, iniSection);
-		winrt::com_ptr<ID3DBlob> compiledShader, errorBlob;
-		HRESULT hr = D3DCompile(sourceCode.c_str(), sourceCode.size(), filePathStr.c_str(),
-			nullptr, &includeHandler, nullptr, "fx_5_0", 0, 0, compiledShader.put(), errorBlob.put());
-		if (FAILED(hr)) {
-			std::string errorMsg = "Compilation failed";
-			if (errorBlob) {
-				std::string raw(static_cast<const char*>(errorBlob->GetBufferPointer()), errorBlob->GetBufferSize());
-				errorMsg.clear();
-				logger::error("[EFFECTS11] Effect compilation failed for '{}'", filePathStr);
-				std::istringstream errorStream(raw);
-				std::string errorLine;
-				while (std::getline(errorStream, errorLine))
-					if (!errorLine.empty() && errorLine.find("warning X4717") == std::string::npos) {
-						logger::error("[EFFECTS11]   {}", errorLine);
-						errorMsg += errorLine + "\n";
-					}
-				if (errorMsg.empty())
-					errorMsg = "Compilation failed";
-			}
-			errors.push_back(errorMsg);
-			return false;
-		}
-		if (FAILED(D3DX11CreateEffectFromMemory(compiledShader->GetBufferPointer(),
-				compiledShader->GetBufferSize(), 0, globals::d3d::device, effect.put()))) {
-			errors.push_back("Failed to create effect from compiled shader");
-			return false;
+	if (!parsed) {
+		ENBExtender::PresetInclude ppInclude(enbseriesPath, uiDefines, iniPathStr, iniSection);
+		if (auto pp = preprocess(sourceCode, &ppInclude); !pp.empty()) {
+			ENBExtender::StripLineDirectives(pp);
+			parsed = ParseText(std::move(pp), parseError);
 		}
 	}
 
-	ReflectCompiledEffect();
+	if (!parsed) {
+		errors.push_back(parseError.empty() ? "Preprocessing failed" : parseError);
+		return false;
+	}
+
+	ReadDescription();
 
 	logger::info("[EFFECTS11] Successfully loaded FX file: {}", filePathStr);
 	return true;
 }
 
-bool Effect::ParseForGraph(std::string a_text, std::string& a_error)
+bool Effect::ParseText(std::string a_text, std::string& a_error)
 {
 	while (!a_text.empty() && a_text.back() == '\0')
 		a_text.pop_back();
@@ -554,142 +449,37 @@ bool Effect::ParseForGraph(std::string a_text, std::string& a_error)
 	return true;
 }
 
-void Effect::ReflectCompiledEffect()
+void Effect::ReadDescription()
 {
-	if (effect)
-		desc = std::make_shared<org::services::fx::EffectDesc>(EffectReflection::FromFx11(effect.get()));
-	else
-		values = std::make_shared<org::services::fx::Values>(desc);
-	SetupCustomTextures();
+	values = std::make_shared<org::services::fx::Values>(desc);
+	LoadTextureFiles();
 	LoadTechniques();
 	LoadUITechniques();
 
 	LoadUIVariables();
 }
 
-Effect::TechniqueSequenceResult Effect::ExecuteTechniqueSequence(const std::string& a_baseTechniqueName, ID3D11ShaderResourceView* a_input, TextureManager::Texture& a_output, TextureManager::Texture& a_temp)
+void Effect::LoadTextureFiles()
 {
-	if (!IsCompiled() || !effect)
-		return {};
-
-	if (a_baseTechniqueName.empty())
-		return {};
-
-	auto sequenceIt = techniques.find(a_baseTechniqueName);
-	if (sequenceIt == techniques.end())
-		return {};
-
-	auto& sequence = sequenceIt->second;
-	if (sequence.empty())
-		return {};
-
-	auto* colorVar = GetValue("TextureColor").Fx11();
-	auto* sourceTexture = colorVar ? colorVar->AsShaderResource() : nullptr;
-
-	uint32_t passOffset = 0;
-	bool wroteChain = false;
-	bool targetInOutput = false;
-	bool targetInTemp = false;
-
-	auto* inputSRV = a_input;
-
-	for (size_t i = 0; i < sequence.size(); ++i) {
-		auto& techniqueInfo = sequence[i];
-
-		if (!techniqueInfo.fx11)
-			continue;
-
-		if (!IsTechniqueEnabled(techniqueInfo))
-			continue;
-
-		auto* target = targetInOutput ? &a_temp : &a_output;
-		if (!techniqueInfo.renderTargetName.empty())
-			target = GetRenderTarget(techniqueInfo.renderTargetName, target);
-
-		if (sourceTexture && sourceTexture->IsValid()) {
-			// A named target can select the previous pass's output again. D3D11 unbinds overlapping inputs.
-			if (inputSRV && inputSRV == target->srv.get())
-				inputSRV = CopyPassInput(*target);
-			sourceTexture->SetResource(inputSRV);
-		}
-
-		const bool rendered = RenderPasses(techniqueInfo.fx11, target->rtv.get(), passOffset);
-		passOffset += techniqueInfo.passCount;
-		if (!rendered)
-			continue;
-
-		// An unresolved RenderTarget falls back to the regular output.
-		if (target == &a_output || target == &a_temp) {
-			wroteChain = true;
-			targetInOutput = (target == &a_output);
-			targetInTemp = !targetInOutput;
-			inputSRV = target->srv.get();
-		}
-	}
-
-	return { wroteChain, targetInOutput, targetInTemp };
-}
-
-bool Effect::ExecuteTechnique(const std::string& techniqueName, TextureManager::Texture& output)
-{
-	if (!IsCompiled() || !effect)
-		return false;
-
-	auto technique = effect->GetTechniqueByName(techniqueName.c_str());
-	if (!technique || !technique->IsValid())
-		return false;
-
-	return RenderPasses(technique, output.rtv.get());
-}
-
-void Effect::SetupCustomTextures()
-{
-	// Graph mode imports the loaded files by ResourceName (ORGFxRuntime); the D3D11 path binds them to FX11's variables here.
 	for (const auto* variable : EffectReflection::Globals(*desc)) {
 		if (variable->type.cls != org::services::fx::TypeClass::Texture)
 			continue;
-		const auto resourceName = EffectReflection::VariableAnnotation(variable->annotations, "ResourceName");
-		if (resourceName.empty())
+		const auto file = EffectReflection::VariableAnnotation(variable->annotations, "ResourceName");
+		if (file.empty() || textureFiles.contains(file))
 			continue;
-		auto* srv = LoadTextureFromFile(resourceName);
-		if (srv && effect)
-			if (auto* resource = effect->GetVariableByName(variable->name.c_str())->AsShaderResource(); resource && resource->IsValid())
-				resource->SetResource(srv);
+
+		const auto path = PresetManager::GetSingleton().GetENBSeriesPath() / file;
+		auto image = std::make_shared<DirectX::ScratchImage>();
+		HRESULT hr = DirectX::LoadFromDDSFile(path.c_str(), DirectX::DDS_FLAGS_NONE, nullptr, *image);
+		// PNG color-space metadata must not add hardware sRGB decoding to preset LUT values.
+		if (FAILED(hr))
+			hr = DirectX::LoadFromWICFile(path.c_str(), DirectX::WIC_FLAGS_IGNORE_SRGB, nullptr, *image);
+		if (FAILED(hr)) {
+			logger::error("[EFFECTS11] Failed to load texture file: {} (HRESULT: 0x{:08X})", path.string(), static_cast<uint32_t>(hr));
+			continue;
+		}
+		textureFiles.emplace(file, std::move(image));
 	}
-}
-
-ID3D11ShaderResourceView* Effect::LoadTextureFromFile(const std::string& filename)
-{
-	auto device = globals::d3d::device;
-
-	auto cacheIt = customTextureCache.find(filename);
-	if (cacheIt != customTextureCache.end())
-		return cacheIt->second.get();
-
-	std::filesystem::path filepath = PresetManager::GetSingleton().GetENBSeriesPath() / filename;
-
-	winrt::com_ptr<ID3D11ShaderResourceView> srv;
-
-	DirectX::ScratchImage image;
-	HRESULT hr = DirectX::LoadFromDDSFile(filepath.c_str(), DirectX::DDS_FLAGS_NONE, nullptr, image);
-	// PNG color-space metadata must not add hardware sRGB decoding to preset LUT values.
-	if (FAILED(hr))
-		hr = DirectX::LoadFromWICFile(filepath.c_str(), DirectX::WIC_FLAGS_IGNORE_SRGB, nullptr, image);
-	if (SUCCEEDED(hr))
-		hr = DirectX::CreateShaderResourceView(device, image.GetImages(), image.GetImageCount(), image.GetMetadata(), srv.put());
-
-	if (FAILED(hr)) {
-		logger::error("[EFFECTS11] Failed to load texture file: {} (HRESULT: 0x{:08X})", filepath.string(), static_cast<uint32_t>(hr));
-		return nullptr;
-	}
-
-	winrt::com_ptr<ID3D11Resource> textureResource;
-	srv->GetResource(textureResource.put());
-	Util::SetResourceName(textureResource.get(), "Effects11::%s", filename.c_str());
-	Util::SetResourceName(srv.get(), "Effects11::%s SRV", filename.c_str());
-
-	customTextureCache[filename] = srv;
-	return srv.get();
 }
 
 void Effect::LoadTechniques()
@@ -714,10 +504,7 @@ void Effect::LoadTechniques()
 
 			TechniqueInfo info;
 			info.name = technique.name;
-			if (effect)
-				info.fx11 = effect->GetTechniqueByName(technique.name.c_str());
 			info.renderTargetName = EffectReflection::ObjectAnnotation(technique.annotations, "RenderTarget");
-			info.passCount = static_cast<uint32_t>(technique.passes.size());
 
 			for (int bi = 0; bi < 16; ++bi) {
 				std::string bindVal = EffectReflection::ObjectAnnotation(technique.annotations, "UIBinding" + std::to_string(bi));
@@ -766,30 +553,6 @@ void Effect::LoadUITechniques()
 
 	if (defaultIndex < uiTechniques.size())
 		selectedTechniqueIndex = defaultIndex;
-}
-
-TextureManager::Texture* Effect::GetRenderTarget(const std::string& renderTargetName, TextureManager::Texture* fallback)
-{
-	auto it = effectTextureCache.find(renderTargetName);
-	if (it != effectTextureCache.end() && it->second.rtv)
-		return &it->second;
-
-	auto* texture = GetCachedCommonTexture(renderTargetName);
-	return texture && texture->rtv ? texture : fallback;
-}
-
-ID3D11ShaderResourceView* Effect::CopyPassInput(const TextureManager::Texture& input)
-{
-	// Keep both named targets intact. Other passes can sample either one explicitly.
-	D3D11_TEXTURE2D_DESC src{}, dst{};
-	input.texture->GetDesc(&src);
-	if (passInputCopy.texture)
-		passInputCopy.texture->GetDesc(&dst);
-	if (src.Width != dst.Width || src.Height != dst.Height || src.Format != dst.Format)
-		passInputCopy = TextureManager::CreateTexture(src.Width, src.Height, src.Format, "Effects11::PassInput");
-
-	globals::d3d::context->CopyResource(passInputCopy.texture.get(), input.texture.get());
-	return passInputCopy.srv.get();
 }
 
 void Effect::LoadUIVariables()
@@ -956,57 +719,17 @@ void Effect::RenderImGui()
 {
 }
 
-EffectValue Effect::GetValue(const std::string& name)
+org::services::fx::ValueRef Effect::GetValue(const std::string& name)
 {
-	if (const auto it = valueCache.find(name); it != valueCache.end())
-		return it->second;
-	EffectValue value;
-	if (effect)
-		value = EffectValue(effect->GetVariableByName(name.c_str()));
-	else if (values)
-		value = EffectValue(values->Find(name));
-	valueCache[name] = value;
-	return value;
-}
-
-TextureManager::Texture* Effect::GetCachedCommonTexture(const std::string& name)
-{
-	auto it = commonTexturePointerCache.find(name);
-	if (it != commonTexturePointerCache.end())
-		return it->second;
-
-	auto* texture = TextureManager::GetSingleton().GetCommonTexture(name);
-	commonTexturePointerCache[name] = texture;
-	return texture;
-}
-
-void Effect::ClearVariableCache()
-{
-	valueCache.clear();
-	commonTexturePointerCache.clear();
-	rtvDimensionCache.clear();
-}
-
-bool Effect::SetShaderResourceVariable(const std::string& variableName, ID3D11ShaderResourceView* resource)
-{
-	auto* variable = GetValue(variableName).Fx11();
-	if (!variable)
-		return false;
-	auto* srVar = variable->AsShaderResource();
-	if (!srVar || !srVar->IsValid())
-		return false;
-	srVar->SetResource(resource);
-	return true;
+	const auto [it, inserted] = valueCache.try_emplace(name);
+	if (inserted && values)
+		it->second = values->Find(name);
+	return it->second;
 }
 
 bool Effect::SetVectorVariable(const std::string& variableName, const void* data, uint32_t size)
 {
 	return GetValue(variableName).SetRawValue(data, 0, size);
-}
-
-TextureManager::Texture Effect::CreateTexture(uint32_t width, uint32_t height, DXGI_FORMAT format, const std::string& debugName)
-{
-	return TextureManager::CreateTexture(width, height, format, debugName);
 }
 
 std::string Effect::GetSelectedTechnique() const
@@ -1056,67 +779,4 @@ void Effect::UpdateExternBindings()
 		else if (eb.bindingName == "InvWVPMatColumn3")
 			vec.SetFloatVector(reinterpret_cast<const float*>(&invWvp.m[3]));
 	}
-}
-
-bool Effect::RenderPasses(ID3DX11EffectTechnique* technique, ID3D11RenderTargetView* outputRTV, uint32_t passOffset)
-{
-	if (!technique || !outputRTV || !effect)
-		return false;
-
-	D3DX11_TECHNIQUE_DESC techDesc;
-	if (FAILED(technique->GetDesc(&techDesc)) || !techDesc.Passes)
-		return false;
-
-	auto context = globals::d3d::context;
-
-	context->OMSetRenderTargets(1, &outputRTV, nullptr);
-
-	uint32_t outputWidth = 0, outputHeight = 0;
-
-	auto cacheIt = rtvDimensionCache.find(outputRTV);
-	if (cacheIt != rtvDimensionCache.end()) {
-		outputWidth = cacheIt->second.first;
-		outputHeight = cacheIt->second.second;
-	} else {
-		winrt::com_ptr<ID3D11Resource> outputResource;
-		outputRTV->GetResource(outputResource.put());
-		winrt::com_ptr<ID3D11Texture2D> outputTexture;
-		if (outputResource) {
-			outputResource.try_as(outputTexture);
-			if (outputTexture) {
-				D3D11_TEXTURE2D_DESC outputDesc;
-				outputTexture->GetDesc(&outputDesc);
-				outputWidth = outputDesc.Width;
-				outputHeight = outputDesc.Height;
-			}
-		}
-		rtvDimensionCache[outputRTV] = { outputWidth, outputHeight };
-	}
-
-	if (outputWidth == 0 || outputHeight == 0)
-		return false;
-
-	float aspect = static_cast<float>(outputWidth) / static_cast<float>(outputHeight);
-	float screenSize[4] = { static_cast<float>(outputWidth), 1.0f / outputWidth, aspect, 1.0f / aspect };
-	SetVectorVariable("ScreenSize", screenSize, sizeof(screenSize));
-
-	D3D11_VIEWPORT viewport = {};
-	viewport.Width = static_cast<float>(outputWidth);
-	viewport.Height = static_cast<float>(outputHeight);
-	viewport.MaxDepth = 1.0f;
-	context->RSSetViewports(1, &viewport);
-
-	bool rendered = false;
-	for (UINT p = 0; p < techDesc.Passes; p++) {
-		if (profiler)
-			profiler->BeginPass(std::format("Effects11::{} Pass {}", GetName(), passOffset + p));
-		auto* pass = technique->GetPassByIndex(p);
-		if (pass && pass->IsValid() && SUCCEEDED(pass->Apply(0, context))) {
-			context->Draw(4, 0);
-			rendered = true;
-		}
-		if (profiler)
-			profiler->EndPass();
-	}
-	return rendered;
 }

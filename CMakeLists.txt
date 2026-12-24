@@ -229,7 +229,6 @@ if(CS_NO_TRACY)
     list(REMOVE_ITEM _cs_tracy_defs TRACY_ENABLE)
     set_target_properties(Tracy::TracyClient PROPERTIES INTERFACE_COMPILE_DEFINITIONS "${_cs_tracy_defs}")
 endif()
-find_package(effects11 CONFIG REQUIRED)
 
 if(DEVBENCH_BRIDGE)
     find_package(devbench-api CONFIG REQUIRED)
@@ -351,7 +350,6 @@ target_link_libraries(
         xxHash::xxhash
         Tracy::TracyClient
         ${DETOURS_LIBRARY}
-        Microsoft::Effects11
         windowsapp
         windowscodecs
         dbghelp

@@ -187,7 +187,7 @@ namespace RenderGraph::Engine::ImageSpace
 		std::int32_t engineTarget = -1;                           // the engine target this frame's parity stands in for, or -1
 	};
 
-	/** @brief Effects11's graph chain writes its adaptation into both parities, as EffectManager publishes it on D3D11. Render owner. */
+	/** @brief Effects11's graph chain writes its adaptation into both parities. Render owner. */
 	AdaptedLuminancePair AdaptedLuminanceTargets();
 
 	/** @brief Native mode, world chain HDR effect only: kMAIN before the tonemap and the final target after. False elsewhere. Render owner. */

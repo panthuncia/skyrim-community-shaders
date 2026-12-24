@@ -10,7 +10,6 @@
 #include <ORGModuleServices/Fx/FxSourceText.h>
 #include "Effects/EffectReflection.h"
 #include "Features/Effects11/ShaderPatches.h"
-#include "Globals.h"
 #include "Overlays/PresetOverlays.h"
 
 namespace ENBExtender
@@ -65,7 +64,7 @@ namespace ENBExtender
 		return variable.type.cls == org::services::fx::TypeClass::String ? variable.initializerText : std::string();
 	}
 
-	/** @brief A variable's annotation, as FX11's GetUIAnnotation read it. */
+	/** @brief A variable's annotation, by name, else the first that matches without case. */
 	static std::string GetAnnotation(const org::services::fx::Variable& variable, const char* name)
 	{
 		return EffectReflection::VariableAnnotation(variable.annotations, name);
@@ -354,7 +353,7 @@ namespace ENBExtender
 		org::services::fx::SourceText::ExpandStringifyMacros(source, macroNames);
 	}
 
-	// Source-based group scoping (compiled effect reorders variable types, so source text is the ground truth for declaration order)
+	// Source-based group scoping (the parsed effect lists its variables by kind, so source text is the ground truth for declaration order)
 
 	static bool IsHLSLType(const std::string& s)
 	{
@@ -542,9 +541,9 @@ namespace ENBExtender
 		}
 	}
 
-	// CreateUIVariable — consolidated annotation reading for compiled effect variables
+	// CreateUIVariable — consolidated annotation reading for effect variables
 
-	bool CreateUIVariable(Effect::UIVariable& out, const org::services::fx::Variable& variable, const EffectValue& value,
+	bool CreateUIVariable(Effect::UIVariable& out, const org::services::fx::Variable& variable, const org::services::fx::ValueRef& value,
 		const std::vector<std::string>& groupStack, Effect& effect)
 	{
 		namespace fx = org::services::fx;
@@ -561,7 +560,7 @@ namespace ENBExtender
 		out.displayName = uiName;
 		out.value = value;
 
-		// Scalars of FX11's D3D_SVT_FLOAT (half too), INT and BOOL; float vectors of 2 to 4 components that are not arrays.
+		// Float (half too), int and bool scalars; float vectors of 2 to 4 components that are not arrays.
 		const auto& type = variable.type;
 		if (type.cls != fx::TypeClass::Numeric || type.matrix)
 			return false;
@@ -1030,179 +1029,9 @@ namespace ENBExtender
 		return S_OK;
 	}
 
-	/** @brief ENB Extender's preset file slots, as exported by KiENBExtender.dll. */
-	enum class KiCompileFileIndex : uint32_t
-	{
-		None,
-		PreProcessing,
-		DepthOfField,
-		Bloom,
-		Lens,
-		Adaptation,
-		MainProcessing,
-		PostProcessing,
-		SunSprite,
-		Underwater,
-	};
-
-	using KiCompileFn = HRESULT (*)(KiCompileFileIndex, ID3DBlob**, ID3DBlob**);
-
-	/** @brief Maps an effect file name to its ENB Extender compile slot, if it has one. */
-	static std::optional<KiCompileFileIndex> GetKiCompileFileIndex(std::string_view effectName)
-	{
-		static constexpr std::pair<std::string_view, KiCompileFileIndex> slots[] = {
-			{ "enbdepthoffield.fx", KiCompileFileIndex::DepthOfField },
-			{ "enbbloom.fx", KiCompileFileIndex::Bloom },
-			{ "enblens.fx", KiCompileFileIndex::Lens },
-			{ "enbadaptation.fx", KiCompileFileIndex::Adaptation },
-			{ "enbeffect.fx", KiCompileFileIndex::MainProcessing },
-			{ "enbeffectpostpass.fx", KiCompileFileIndex::PostProcessing },
-		};
-		for (const auto& [name, index] : slots)
-			if (name == effectName)
-				return index;
-		return std::nullopt;
-	}
-
 	bool IsEncryptedSource(std::string_view source)
 	{
 		return org::services::fx::SourceText::IsEncrypted(source);
-	}
-
-	/** @brief Maps the game root's enbseries onto the selected preset's for one ENBExt_Compile call. */
-	struct CompileRedirect
-	{
-		std::wstring from;
-		std::wstring to;
-		uint32_t opens = 0;
-	};
-
-	static thread_local CompileRedirect* activeRedirect = nullptr;
-
-	/** @brief Rewrites a path under the root's enbseries to the preset's, if this thread has an active redirect. */
-	static std::optional<std::wstring> RedirectPath(LPCWSTR path)
-	{
-		if (!activeRedirect || !path)
-			return std::nullopt;
-		std::error_code ec;
-		auto full = std::filesystem::absolute(path, ec).native();
-		const auto& from = activeRedirect->from;
-		if (ec || full.size() < from.size() || _wcsnicmp(full.c_str(), from.c_str(), from.size()) != 0 ||
-			(full.size() > from.size() && full[from.size()] != L'\\'))
-			return std::nullopt;
-		return activeRedirect->to + full.substr(from.size());
-	}
-
-	/** @brief Whether a file-opening import's result means the file was opened. */
-	static bool Opened(HRESULT result) { return SUCCEEDED(result); }
-	static bool Opened(FILE* file) { return file != nullptr; }
-	static bool Opened(HANDLE handle) { return handle != INVALID_HANDLE_VALUE; }
-
-	/** @brief KiENBExtender import hook that redirects its leading path argument. */
-	template <class Signature, bool OpensFile>
-	struct PathImportHook;
-
-	template <class R, bool OpensFile, class... Args>
-	struct PathImportHook<R(LPCWSTR, Args...), OpensFile>
-	{
-		static R Thunk(LPCWSTR path, Args... args)
-		{
-			auto redirected = RedirectPath(path);
-			R result = original(redirected ? redirected->c_str() : path, args...);
-			if constexpr (OpensFile) {
-				if (redirected && Opened(result))
-					++activeRedirect->opens;
-			}
-			return result;
-		}
-		static inline R (*original)(LPCWSTR, Args...) = nullptr;
-	};
-
-	using ReadFileToBlobHook = PathImportHook<HRESULT(LPCWSTR, ID3DBlob**), true>;
-	using FiopenHook = PathImportHook<FILE*(LPCWSTR, int, int), true>;
-	using CreateFileHook = PathImportHook<HANDLE(LPCWSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE), true>;
-	using GetFileAttributesExHook = PathImportHook<BOOL(LPCWSTR, GET_FILEEX_INFO_LEVELS, LPVOID), false>;
-	using FindFirstFileExHook = PathImportHook<HANDLE(LPCWSTR, FINDEX_INFO_LEVELS, LPVOID, FINDEX_SEARCH_OPS, LPVOID, DWORD), false>;
-	using FindFirstFileHook = PathImportHook<HANDLE(LPCWSTR, LPWIN32_FIND_DATAW), false>;
-
-	/** @brief Points one of the module's IAT entries at Hook::Thunk, keeping the previous target. */
-	template <class Hook>
-	static bool PatchImport(HMODULE module, std::string_view dll, std::string_view function)
-	{
-		auto* entry = SKSE::GetIATPtr<decltype(Hook::original)>(reinterpret_cast<REX::W32::HMODULE>(module), dll, function);
-		if (!entry)
-			return false;
-		assert(!Hook::original);
-		Hook::original = *entry;
-		REL::safe_write(reinterpret_cast<std::uintptr_t>(entry), reinterpret_cast<std::uintptr_t>(&Hook::Thunk));
-		return true;
-	}
-
-	/** @brief Hooks every file-reading import of KiENBExtender once; false if any is missing. */
-	static bool InstallCompileRedirect(HMODULE module)
-	{
-		static const bool installed =
-			PatchImport<ReadFileToBlobHook>(module, "D3DCOMPILER_47.dll", "D3DReadFileToBlob") &&
-			PatchImport<FiopenHook>(module, "MSVCP140.dll", "?_Fiopen@std@@YAPEAU_iobuf@@PEB_WHH@Z") &&
-			PatchImport<CreateFileHook>(module, "KERNEL32.dll", "CreateFileW") &&
-			PatchImport<GetFileAttributesExHook>(module, "KERNEL32.dll", "GetFileAttributesExW") &&
-			PatchImport<FindFirstFileExHook>(module, "KERNEL32.dll", "FindFirstFileExW") &&
-			PatchImport<FindFirstFileHook>(module, "KERNEL32.dll", "FindFirstFileW");
-		return installed;
-	}
-
-	bool CreateEncryptedEffect(const std::filesystem::path& effectPath, winrt::com_ptr<ID3DX11Effect>& effect, std::string& error)
-	{
-		auto effectName = effectPath.filename().string();
-		auto index = GetKiCompileFileIndex(effectName);
-		if (!index) {
-			error = fmt::format("Encrypted effect '{}' has no ENB Extender compile slot", effectName);
-			return false;
-		}
-
-		auto* module = GetModuleHandleW(L"KiENBExtender");
-		auto compile = module ? reinterpret_cast<KiCompileFn>(GetProcAddress(module, "ENBExt_Compile")) : nullptr;
-		if (!compile) {
-			error = "Encrypted preset: requires KiLoader and ENB Extender (KiENBExtender.dll)";
-			return false;
-		}
-
-		// ENBExt_Compile takes no path and always reads <current directory>\enbseries
-		const auto rootSeries = std::filesystem::absolute("enbseries");
-		std::error_code ec;
-		const bool redirecting = !std::filesystem::equivalent(effectPath.parent_path(), rootSeries, ec);
-		if (redirecting && !InstallCompileRedirect(module)) {
-			error = "Encrypted preset: this ENB Extender version only loads presets from the game folder's enbseries";
-			return false;
-		}
-		CompileRedirect redirect{ rootSeries.native(), std::filesystem::absolute(effectPath.parent_path()).native() };
-
-		winrt::com_ptr<ID3DBlob> code, errors;
-		HRESULT hr;
-		{
-			activeRedirect = redirecting ? &redirect : nullptr;
-			const SKSE::stl::scope_exit clearRedirect([]() noexcept { activeRedirect = nullptr; });
-			hr = compile(*index, code.put(), errors.put());
-		}
-		if (redirecting && !redirect.opens) {
-			error = "Encrypted preset: ENB Extender did not read the selected preset's files, so it only loads presets from the game folder's enbseries";
-			return false;
-		}
-		if (FAILED(hr) || !code) {
-			if (errors) {
-				auto* text = static_cast<const char*>(errors->GetBufferPointer());
-				error.assign(text, strnlen(text, errors->GetBufferSize()));
-			}
-			if (error.empty())
-				error = fmt::format("ENB Extender compile failed ({:#x})", static_cast<uint32_t>(hr));
-			return false;
-		}
-
-		if (FAILED(D3DX11CreateEffectFromMemory(code->GetBufferPointer(), code->GetBufferSize(), 0, globals::d3d::device, effect.put()))) {
-			error = "Failed to create effect from ENB Extender output";
-			return false;
-		}
-		return true;
 	}
 
 	/** @brief Lowercase so it matches KiLoader's prompt after lowercasing; file lookups are case-insensitive. */
@@ -1236,295 +1065,5 @@ namespace ENBExtender
 		DetourAttach(reinterpret_cast<PVOID*>(&RealMessageBoxW), reinterpret_cast<PVOID>(&DetouredMessageBoxW));
 		if (const auto result = DetourTransactionCommit(); result != NO_ERROR)
 			logger::warn("[ENBEXTENDER] Could not hook MessageBoxW ({}); KiLoader will still prompt about ENBHelperSE.dll", result);
-	}
-
-	/** @brief Collects the normalized keys of one ini section (case-insensitive section match). */
-	static std::unordered_set<std::string> ReadIniSectionKeys(const std::filesystem::path& iniPath, const std::string& section)
-	{
-		std::unordered_set<std::string> keys;
-		std::ifstream file(iniPath);
-		std::string line;
-		bool inSection = false;
-		while (std::getline(file, line)) {
-			Trim(line, " \t\r");
-			if (line.empty() || line[0] == ';')
-				continue;
-			if (line[0] == '[') {
-				auto close = line.find(']');
-				inSection = close != std::string::npos && _stricmp(line.substr(1, close - 1).c_str(), section.c_str()) == 0;
-				continue;
-			}
-			auto equals = line.find('=');
-			if (!inSection || equals == std::string::npos)
-				continue;
-			std::string key = line.substr(0, equals);
-			Trim(key);
-			if (!key.empty())
-				keys.insert(Effect::NormalizeIniKey(key));
-		}
-		return keys;
-	}
-
-	/** @brief Group paths in declaration order, one per UIGroupBegin/End marker, starting with the root scope. */
-	static std::vector<std::string> CollectGroupScopes(Effect& effect)
-	{
-		std::vector<std::string> scopes{ std::string{} };
-		if (!effect.desc)
-			return scopes;
-
-		std::vector<std::string> groupStack;
-		for (const auto* variable : EffectReflection::Globals(*effect.desc)) {
-			if (variable->type.cls != org::services::fx::TypeClass::String)
-				continue;
-
-			if (IsTruthy(GetAnnotation(*variable, "UIGroupBegin"))) {
-				std::string groupName = GetStringVariableValue(*variable);
-				if (groupName.empty())
-					groupName = GetAnnotation(*variable, "UIGroup");
-				if (groupName.empty())
-					continue;
-				groupStack.push_back(groupName);
-			} else if (IsTruthy(GetAnnotation(*variable, "UIGroupEnd")) && !groupStack.empty()) {
-				groupStack.pop_back();
-			} else {
-				continue;
-			}
-			scopes.push_back(BuildGroupPath(groupStack));
-		}
-		return scopes;
-	}
-
-	static bool HasStoredValue(const Effect::UIVariable& field, const std::string& key, const std::unordered_set<std::string>& keys)
-	{
-		if (!Effect::IsPerComponentVector(field))
-			return keys.contains(key);
-		for (int c = 0; c < Effect::GetComponentCount(field.type); ++c)
-			if (keys.contains(key + Effect::kComponentSuffixes[c]))
-				return true;
-		return false;
-	}
-
-	// Ki may include UIGroup in UIName, or return a qualified UIName alone.
-	static void ResolveQualifiedNames(Effect& effect, const std::unordered_set<std::string>& keys)
-	{
-		auto visitKeys = [](const Effect::UIVariable& field, const std::string& key, auto visit) {
-			visit(key);
-			if (Effect::IsPerComponentVector(field))
-				for (int c = 0; c < Effect::GetComponentCount(field.type); ++c)
-					visit(key + Effect::kComponentSuffixes[c]);
-		};
-		std::unordered_map<std::string, size_t> occupied;
-		auto reserve = [&](const std::string& key) { ++occupied[key]; };
-		auto unique = [&](const Effect::UIVariable& field, const std::string& key) {
-			bool result = true;
-			visitKeys(field, key, [&](const std::string& address) {
-				if (occupied.at(address) != 1)
-					result = false;
-			});
-			return result;
-		};
-		auto candidate = [&](const Effect::UIVariable& field) {
-			if (field.group.empty() || field.hasRootAlias || field.isDefine || !field.uniqueName.empty() ||
-				!field.displayName.starts_with(field.group + ".") || field.displayName.size() == field.group.size() + 1)
-				return false;
-			return HasStoredValue(field, Effect::NormalizeIniKey(field.displayName), keys) ||
-			       HasStoredValue(field, Effect::NormalizeIniKey(Effect::GetVariableIniKey(field)), keys);
-		};
-		// Count original and proposed addresses before changing any names.
-		std::vector<Effect::UIVariable*> candidates, aliases;
-		for (auto& field : effect.uiVariables) {
-			if (field.isLabel || (!field.value && !field.isDefine))
-				continue;
-			const auto key = Effect::NormalizeIniKey(Effect::GetVariableIniKey(field));
-			visitKeys(field, key, reserve);
-			if (field.hasRootAlias)
-				aliases.push_back(&field);
-			else if (candidate(field))
-				candidates.push_back(&field);
-		}
-
-		for (const auto* field : candidates)
-			visitKeys(*field, Effect::NormalizeIniKey(field->displayName), reserve);
-		for (auto* field : candidates) {
-			const auto previous = Effect::GetVariableIniKey(*field);
-			const auto key = Effect::NormalizeIniKey(previous);
-			if (!unique(*field, Effect::NormalizeIniKey(field->displayName)) || !unique(*field, key))
-				continue;
-			field->legacyKey = previous;
-			field->displayName.erase(0, field->group.size() + 1);
-			// Existing edits stay at the address older builds wrote. New edits use the single prefix.
-			if (Effect::IsPerComponentVector(*field)) {
-				for (int c = 0; c < Effect::GetComponentCount(field->type); ++c)
-					field->useLegacyKey[c] = keys.contains(key + Effect::kComponentSuffixes[c]);
-			} else {
-				field->useLegacyKey[0] = keys.contains(key);
-			}
-		}
-
-		for (const auto* field : aliases)
-			visitKeys(*field, Effect::NormalizeIniKey(field->displayName), reserve);
-		for (auto* field : aliases)
-			field->hasRootAlias = unique(*field, Effect::NormalizeIniKey(field->displayName));
-
-		// Only resolved, distinct sibling addresses provide evidence for a flat vector.
-		std::unordered_map<std::string, size_t> owners, stored;
-		std::unordered_set<std::string> siblings;
-		for (const auto& field : effect.uiVariables) {
-			if (field.isLabel || (!field.value && !field.isDefine))
-				continue;
-			const auto key = Effect::NormalizeIniKey(Effect::GetVariableIniKey(field));
-			const auto dot = key.rfind('.');
-			if (dot == std::string::npos)
-				continue;
-			const auto leaf = key.substr(dot + 1);
-			++owners[leaf];
-			if (!field.isDefine && field.uniqueName.empty() && keys.contains(key) && siblings.insert(key).second)
-				++stored[leaf];
-		}
-
-		for (auto& field : effect.uiVariables) {
-			if (field.isLabel || field.isDefine || !field.value || !field.uniqueName.empty())
-				continue;
-			if (!Effect::IsPerComponentVector(field) || field.isTopLevel || (!field.group.empty() && field.legacyKey.empty()))
-				continue;
-			const auto key = Effect::NormalizeIniKey(Effect::GetVariableIniKey(field));
-			const auto dot = key.rfind('.');
-			if (dot == std::string::npos || dot == 0 || dot + 1 == key.size())
-				continue;
-			const auto leaf = key.substr(dot + 1);
-			bool grouped = false, missing = false;
-			bool blocked = occupied.contains(leaf) || owners.at(leaf) != 1;
-			for (int c = 0; c < Effect::GetComponentCount(field.type); ++c) {
-				const auto suffix = Effect::kComponentSuffixes[c];
-				const bool present = keys.contains(key + suffix);
-				grouped |= present;
-				missing |= !present && keys.contains(leaf + suffix);
-				blocked |= occupied.contains(leaf + suffix);
-			}
-			if (!grouped || !missing || blocked)
-				continue;
-
-			// Dots can be literal. Without UIGroup require a sibling stored
-			// under two distinct prefixes, such as A.Level and B.Level.
-			const auto prefix = key.substr(0, dot + 1);
-			if (!field.legacyKey.empty() || std::ranges::any_of(siblings, [&](const auto& sibling) {
-					if (!sibling.starts_with(prefix))
-						return false;
-					const auto it = stored.find(sibling.substr(prefix.size()));
-					return it != stored.end() && it->second > 1;
-				}))
-				field.componentAlias = leaf;
-		}
-	}
-
-	static void RecoverScopes(Effect& effect, const std::vector<std::string>& scopes, const std::unordered_set<std::string>& keys, const std::filesystem::path& iniPath)
-	{
-		std::vector<Effect::UIVariable*> vars;
-		for (auto& uiVar : effect.uiVariables)
-			if (!uiVar.isLabel && !uiVar.isDefine && !uiVar.isTopLevel && uiVar.group.empty() && uiVar.uniqueName.empty() && uiVar.value)
-				vars.push_back(&uiVar);
-		if (vars.empty())
-			return;
-
-		std::unordered_map<std::string, uint32_t> scopeIds;
-		std::vector<uint32_t> scopeIdOf(scopes.size());
-		std::vector<const std::string*> uniqueScopes;
-		for (size_t scope = 0; scope < scopes.size(); ++scope) {
-			auto [it, inserted] = scopeIds.try_emplace(scopes[scope], static_cast<uint32_t>(uniqueScopes.size()));
-			if (inserted)
-				uniqueScopes.push_back(&it->first);
-			scopeIdOf[scope] = it->second;
-		}
-
-		// A scoped ini hit beats a root hit, which beats a miss
-		static constexpr uint8_t scopedHitCost = 0, rootHitCost = 1, missCost = 4;
-		const size_t varCount = vars.size(), scopeCount = scopes.size(), uniqueCount = uniqueScopes.size();
-		std::vector<uint8_t> cost(varCount * uniqueCount);
-		for (size_t var = 0; var < varCount; ++var) {
-			const auto& field = *vars[var];
-			for (size_t unique = 0; unique < uniqueCount; ++unique) {
-				const auto& scope = *uniqueScopes[unique];
-				auto key = Effect::NormalizeIniKey(scope.empty() ? field.displayName : scope + "." + field.displayName);
-				const bool found = HasStoredValue(field, key, keys);
-				cost[var * uniqueCount + unique] = found ? (scope.empty() ? rootHitCost : scopedHitCost) : missCost;
-			}
-		}
-
-		// A leftover root key does not break a tie between equally good group matches.
-		std::vector<size_t> preferred(varCount, uniqueCount);
-		std::unordered_map<std::string, std::vector<size_t>> occurrences;
-		for (size_t var = 0; var < varCount; ++var)
-			occurrences[Effect::NormalizeIniKey(vars[var]->displayName)].push_back(var);
-		for (const auto& [label, rows] : occurrences) {
-			if (rows.size() < 2)
-				continue;
-			const auto first = cost.begin() + rows.front() * uniqueCount;
-			if (!std::ranges::all_of(rows, [&](size_t row) {
-					return std::equal(first, first + uniqueCount, cost.begin() + row * uniqueCount);
-				}))
-				continue;
-			std::vector<size_t> hits;
-			for (size_t unique = 0; unique < uniqueCount; ++unique)
-				if (first[unique] == scopedHitCost)
-					hits.push_back(unique);
-			if (hits.size() == rows.size())
-				for (size_t i = 0; i < rows.size(); ++i)
-					preferred[rows[i]] = hits[i];
-		}
-
-		// All preferences together must cost less than one point in the original search.
-		auto score = [&](size_t var, size_t scope) {
-			const auto id = scopeIdOf[scope];
-			const bool penalty = preferred[var] != uniqueCount && preferred[var] != id;
-			return cost[var * uniqueCount + id] * (varCount + 1) + penalty;
-		};
-
-		// Variables and group markers share declaration order, so pick the cheapest non-decreasing scope sequence
-		std::vector<size_t> total(scopeCount), next(scopeCount);
-		std::vector<uint32_t> from(varCount * scopeCount);
-		for (size_t scope = 0; scope < scopeCount; ++scope)
-			total[scope] = score(0, scope);
-		for (size_t var = 1; var < varCount; ++var) {
-			size_t best = SIZE_MAX;
-			uint32_t bestScope = 0;
-			for (size_t scope = 0; scope < scopeCount; ++scope) {
-				if (total[scope] < best) {
-					best = total[scope];
-					bestScope = static_cast<uint32_t>(scope);
-				}
-				next[scope] = best + score(var, scope);
-				from[var * scopeCount + scope] = bestScope;
-			}
-			std::swap(total, next);
-		}
-
-		size_t scope = std::min_element(total.begin(), total.end()) - total.begin();
-		size_t matched = 0;
-		for (size_t var = varCount; var-- > 0;) {
-			auto& field = *vars[var];
-			const bool hit = cost[var * uniqueCount + scopeIdOf[scope]] < missCost;
-			// Neighbouring markers can force a qualified label into an unrelated scope.
-			const bool qualified = cost[var * uniqueCount] == rootHitCost && field.displayName.find('.') != std::string::npos;
-			if (hit || !qualified)
-				field.group = scopes[scope];
-			// A repeated prefix needs the same per-component handling as an explicit UIGroup.
-			field.hasRootAlias = !field.group.empty() && !(qualified && field.displayName.starts_with(field.group + "."));
-			if (hit || qualified)
-				++matched;
-			scope = from[var * scopeCount + scope];
-		}
-
-		logger::info("[ENBEXTENDER] Recovered groups for encrypted '{}': {}/{} parameters matched '{}'", effect.GetName(), matched, varCount, iniPath.filename().string());
-	}
-
-	void ResolveCompiledGroups(Effect& effect, const std::filesystem::path& iniPath)
-	{
-		auto keys = ReadIniSectionKeys(iniPath, effect.GetName());
-		auto scopes = CollectGroupScopes(effect);
-		if (keys.empty())
-			return;
-		if (scopes.size() >= 2)
-			RecoverScopes(effect, scopes, keys, iniPath);
-		ResolveQualifiedNames(effect, keys);
 	}
 }

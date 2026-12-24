@@ -558,8 +558,8 @@ namespace RenderGraph::Engine::Tripwire
 	namespace
 	{
 		/**
-		 * @brief A native device's class linkage. FX11 makes one for every effect and passes it to each shader it creates. The native
-		 * shaders ignore it, and no preset uses HLSL classes, so it makes no class instances.
+		 * @brief A native device's class linkage, for plugins that make one, such as those that use Microsoft's effects framework
+		 * (FX11): it makes one per effect and passes it to each shader. The native shaders ignore it, so it makes no class instances.
 		 */
 		class NullClassLinkage final : public ID3D11ClassLinkage
 		{
@@ -595,7 +595,7 @@ namespace RenderGraph::Engine::Tripwire
 				if (*a_out)
 					(*a_out)->AddRef();
 			}
-			// FX11 only names it (SetDebugObjectName). Nothing reads names back.
+			// Its users only name it (SetDebugObjectName). Nothing reads names back.
 			HRESULT STDMETHODCALLTYPE GetPrivateData(REFGUID, UINT* a_size, void*) override
 			{
 				if (a_size)

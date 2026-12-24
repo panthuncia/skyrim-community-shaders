@@ -46,7 +46,7 @@ float4 main(PS_INPUT input) : SV_TARGET
 	// Engine luminance targets hold the adapted luminance in .x and its tonemap reference in .y
 	return SourceTexture.Load(int3(0, 0, 0)).xxxx;
 #elif defined(NEUTRAL_LUMINANCE)
-	// ORG only: the neutral value EffectManager clears the engine's luminance target to when the adaptation does not run.
+	// The adapted luminance when the preset's adaptation does not run.
 	return 1.0.xxxx;
 #else
 	float3 color = SourceTexture.Load(int3(input.pos.xy, 0)).rgb;
