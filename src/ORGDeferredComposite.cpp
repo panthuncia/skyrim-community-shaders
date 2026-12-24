@@ -9,16 +9,12 @@
 #include "Deferred.h"
 #include "Features/DynamicCubemaps.h"
 #include "Features/DynamicCubemaps/ORGDynamicCubemaps.h"
-#include "Features/IBL.h"
 #include "Features/IBL/ORGIBL.h"
 #include "Features/ScreenSpaceGI.h"
 #include "Features/ScreenSpaceGI/ORGScreenSpaceGI.h"
-#include "Features/Skylighting.h"
 #include "Features/Skylighting/ORGSkylighting.h"
-#include "Features/TerrainBlending.h"
 #include "Globals.h"
 #include "EnginePorts/Textures/GpuTextures.h"
-#include "EnginePorts/Engine.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Observed.h"
@@ -29,7 +25,6 @@
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
-#include "Utils/D3D.h"
 #include "Utils/Switches.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
@@ -64,17 +59,14 @@ namespace
 	};
 	static_assert(sizeof(CompositeBlock) == 104, "matches the shader's push block (check-dual-target-shaders reports 104 bytes)");
 
-	// The D3D11 composite's slots for other features' outputs.
-	constexpr std::array<std::uint32_t, 11> kViewSlots{ 6, 7, 8, 10, 11, 12, 13, 14, 15, 21, 22 };
-	constexpr std::uint32_t kSkylightingCoverageSlot = 21;
-
-	/** @brief In kViewSlots order. The producer's published id; Deferred binds the uncompressed cubemaps. */
+	/** @brief Another feature's output: the producer's published id. */
 	struct SlotSource
 	{
 		std::string_view id;
 		bool cube = false;
 	};
-	constexpr std::array<SlotSource, kViewSlots.size()> kSlotSources{ {
+	// In the order Record gives them to the block. The cubemaps are the uncompressed ones.
+	constexpr std::array<SlotSource, 11> kSlotSources{ {
 		{ ORGDynamicCubemaps::kEnvId, true },
 		{ ORGDynamicCubemaps::kEnvReflectionsId, true },
 		{ ORGSkylighting::kProbeArrayId, false },
@@ -88,7 +80,7 @@ namespace
 		{ ORGSkylighting::kZenithId, false },
 	} };
 
-	/** @brief The producer's published resource, ordered after its writes. Without one, the null descriptor, as D3D11 binds nothing there. */
+	/** @brief The producer's published resource, ordered after its writes. Without one, the null descriptor. */
 	struct SlotInput
 	{
 		std::string_view published;
@@ -107,7 +99,7 @@ namespace
 		FrameAnchors::Texture specular, albedo, normalRoughness, masks, masks2, reflectance, depth;
 		FrameAnchors::Texture main, motionVectors;
 		std::array<FrameAnchors::Texture, 2> normals;
-		std::array<SlotInput, kViewSlots.size()> inputs;
+		std::array<SlotInput, kSlotSources.size()> inputs;
 
 		bool operator==(const Targets&) const = default;
 	};
@@ -116,7 +108,7 @@ namespace
 	struct Seen
 	{
 		std::uint32_t main = 0;
-		std::array<SlotInput, kViewSlots.size()> inputs;
+		std::array<SlotInput, kSlotSources.size()> inputs;
 
 		bool operator==(const Seen&) const = default;
 	};
@@ -147,8 +139,8 @@ namespace
 		org::DeclaredViewToken specular, albedo, normalRoughness, masks, masks2, reflectance, depth;
 		org::DeclaredViewToken main, motionVectors;
 		std::array<org::DeclaredViewToken, 2> normals;
-		std::array<org::DeclaredViewToken, kViewSlots.size()> inputs;
-		std::array<bool, kViewSlots.size()> declared{};
+		std::array<org::DeclaredViewToken, kSlotSources.size()> inputs;
+		std::array<bool, kSlotSources.size()> declared{};
 	};
 
 	struct CompositeFrame
@@ -220,7 +212,7 @@ namespace
 			// The descriptors it names live as long as any submission of this recording.
 			a_recording.Retain(executionRef);
 			const Handle null = execution->null;
-			std::array<Handle, kViewSlots.size()> inputs{};
+			std::array<Handle, kSlotSources.size()> inputs{};
 			for (std::size_t i = 0; i < inputs.size(); ++i)
 				inputs[i] = a_bindings.declared[i] ? a_recording.Index(a_bindings.inputs[i]) : null;
 			CompositeBlock block{};
@@ -301,13 +293,13 @@ struct ORGDeferredComposite::Impl
 		}
 	}
 
-	/** @brief The main target and the inputs' producers of a_frame. */
+	/** @brief The main target of a_frame, and the inputs whose producer published. A feature that is not loaded publishes nothing. */
 	static Seen SeenOf(const Frame& a_frame)
 	{
 		Seen seen{ .main = a_frame.main };
-		for (std::size_t i = 0; i < kViewSlots.size(); ++i) {
-			const auto slot = kViewSlots[i];
-			seen.inputs[i] = InputOf(i, slot < kSkylightingCoverageSlot ? a_frame.views[slot] : a_frame.skylightingCoverage[slot - kSkylightingCoverageSlot]);
+		for (std::size_t i = 0; i < kSlotSources.size(); ++i) {
+			const auto& source = kSlotSources[i];
+			seen.inputs[i] = { .published = PublishedResources::IsPublished(source.id) ? source.id : std::string_view{}, .cube = source.cube };
 		}
 		return seen;
 	}
@@ -325,7 +317,7 @@ struct ORGDeferredComposite::Impl
 		for (std::size_t i = 0; i < kNormalsTargets.size(); ++i)
 			t.normals[i] = FrameAnchors::EngineTexture(FrameAnchors::Colour(kNormalsTargets[i]));
 		t.motionVectors = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMOTION_VECTOR));
-		// As the D3D11 composite, depth and reflectance only with Dynamic Cubemaps.
+		// The shader reads depth and reflectance only with Dynamic Cubemaps.
 		if (globals::features::dynamicCubemaps.loaded) {
 			t.reflectance = FrameAnchors::EngineTexture(FrameAnchors::Colour(REFLECTANCE));
 			t.depth = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY));
@@ -336,19 +328,6 @@ struct ORGDeferredComposite::Impl
 			return std::nullopt;
 		t.inputs = a_seen.inputs;
 		return t;
-	}
-
-	/**
-	* @brief The producer's published id while D3D11 binds a view there and the id is published. The view only says the slot is
-	* bound; which resource it is does not matter. Otherwise the null descriptor, as D3D11 binds nothing there.
-	*/
-	static SlotInput InputOf(std::size_t a_slot, ID3D11ShaderResourceView* a_view)
-	{
-		const auto& source = kSlotSources[a_slot];
-		SlotInput input{ .cube = source.cube };
-		if (a_view && PublishedResources::IsPublished(source.id))
-			input.published = source.id;
-		return input;
 	}
 
 	/** @brief The registration for a_targets, made when a revision starts. The commit of the registration the frame holds sets shared. */
@@ -472,11 +451,6 @@ void ORGDeferredComposite::SetFrame(const Frame& a_frame)
 	impl->frameReady = false;
 	impl->composited = false;
 	impl->refusal = {};
-	// D3D11 reads a null 3D texture here, which the graph has no descriptor for.
-	if (globals::features::skylighting.loaded && !a_frame.views[8]) {
-		impl->refusal = "Skylighting's probe array is null";
-		return;
-	}
 	const auto normals = std::ranges::find(kNormalsTargets, a_frame.normals);
 	if (normals == kNormalsTargets.end()) {
 		impl->refusal = "the normals target is not one the pass declares";
@@ -510,7 +484,7 @@ bool ORGDeferredComposite::Lagged() const
 std::string_view ORGDeferredComposite::Refusal() const
 {
 	if (!impl)
-		return RenderGraph::Engine::GraphMode() ? "the composite was not set up" : std::string_view{};
+		return "the composite was not set up";
 	return impl->composited ? std::string_view{} : impl->refusal;
 }
 

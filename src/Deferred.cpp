@@ -328,8 +328,6 @@ void Deferred::PrepassPasses()
 		globals::features::viewAtmosphere.Prepare();
 	}
 	Feature::ForEachLoadedFeature("Prepass", [](Feature* feature) { feature->Prepass(); }, true);
-	Feature::ForEachLoadedFeature("PostPrepass", [](Feature* feature) { feature->PostPrepass(); }, true);
-	// After PostPrepass: Screen Space Shadows hands its graph passes to this anchor there.
 	FrameAnchors::Run(FrameAnchors::Anchor::Prepass);
 }
 
@@ -400,12 +398,6 @@ void Deferred::DeferredPasses()
 		context->CSSetConstantBuffers(12, 1, buffers);
 	}
 
-	auto specular = renderer->GetRuntimeData().renderTargets[SPECULAR];
-	auto albedo = renderer->GetRuntimeData().renderTargets[ALBEDO];
-	auto normalRoughness = renderer->GetRuntimeData().renderTargets[NORMALROUGHNESS];
-	auto masks = renderer->GetRuntimeData().renderTargets[MASKS];
-	auto masks2 = renderer->GetRuntimeData().renderTargets[MASKS2];
-
 	auto depth = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN];
 	// Publish the finished opaque depth before any post-geometry pass reads it. The z-prepass
 	// depth omits alpha-tested geometry (rocks, cliffs, road edges), so SSGI, SSS and the
@@ -424,18 +416,10 @@ void Deferred::DeferredPasses()
 	// The pages the terrain shaders sample next frame: nothing is bound as a depth target here.
 	if (globals::features::extendedMaterials.loaded)
 		globals::features::extendedMaterials.terrainVT.DispatchFeedback(Unwrap(REX::W32::AsReal(finalDepthCopy.depthSRV)));
-	auto reflectance = renderer->GetRuntimeData().renderTargets[REFLECTANCE];
 
 	bool interior = Util::IsInterior();
 
-	auto& skylighting = globals::features::skylighting;
-
-	auto& ssgi = globals::features::screenSpaceGI;
-	if (ssgi.loaded) {
-		ZoneScopedN("CS.Deferred.SSGI");
-		ssgi.DrawSSGI();
-	}
-	auto [ssgi_ao, ssgi_y, ssgi_cocg, ssgi_gi_spec] = ssgi.GetOutputTextures();
+	const auto& ssgi = globals::features::screenSpaceGI;
 
 	auto dispatchCount = Util::RenderDispatchCount();
 
@@ -451,8 +435,6 @@ void Deferred::DeferredPasses()
 		dynamicCubemaps.UpdateCubemap();
 	}
 
-	auto& ibl = globals::features::ibl;
-
 	// Matches SKYLIGHTING_COVERAGE_REGISTER in DeferredCompositeCS.hlsl; t16-t20 are physical sky
 	constexpr UINT SKYLIGHTING_COVERAGE_SLOT = 21;
 
@@ -461,30 +443,6 @@ void Deferred::DeferredPasses()
 		CS_GPU_ZONE(globals::state->tracyCtx, "Deferred Composite");
 
 		ZoneScopedN("CS.Deferred.CompositeInputs");
-		ID3D11ShaderResourceView* skylightingProbes = skylighting.loaded ? skylighting.ProbeArraySRV() : nullptr;
-		const std::array<ID3D11ShaderResourceView*, 16> srvs{
-			Unwrap(specular.SRV),                                                                 // t0  SpecularTexture
-			Unwrap(albedo.SRV),                                                                   // t1  AlbedoTexture
-			Unwrap(normalRoughness.SRV),                                                          // t2  NormalRoughnessTexture
-			Unwrap(masks.SRV),                                                                    // t3  MasksTexture
-			dynamicCubemaps.loaded ? Util::GetCurrentSceneDepthSRV(false) : nullptr,              // t4  DepthTexture (24/32-bit; HLSL type baked at compile via TERRAIN_BLENDING)
-			dynamicCubemaps.loaded ? Unwrap(reflectance.SRV) : nullptr,                           // t5  ReflectanceTexture
-			dynamicCubemaps.loaded ? dynamicCubemaps.envTexture->srv.get() : nullptr,             // t6  EnvTexture
-			dynamicCubemaps.loaded ? dynamicCubemaps.envReflectionsTexture->srv.get() : nullptr,  // t7  EnvReflectionsTexture
-			skylightingProbes,                                                                    // t8  SkylightingProbeArray (read under SKYLIGHTING alone)
-			Unwrap(masks2.SRV),                                                                   // t9  Masks2Texture (vertexAO in .x)
-			ssgi_ao,                                                                              // t10 SsgiAoTexture
-			ssgi_y,                                                                               // t11 SsgiYTexture
-			ssgi_cocg,                                                                            // t12 SsgiCoCgTexture
-			ssgi_gi_spec,                                                                         // t13 SsgiSpecularTexture
-			ibl.loaded ? ibl.EnvIBLSRV() : nullptr,                                               // t14 EnvIBLTexture
-			ibl.loaded ? ibl.SkyIBLSRV() : nullptr,                                               // t15 SkyIBLTexture
-		};
-		const std::array<ID3D11ShaderResourceView*, 2> skylightingCoverageSrvs{
-			skylighting.loaded ? skylighting.ProbeCoverageSRV() : nullptr,  // t21 SkylightingProbeCoverage
-			skylighting.loaded ? skylighting.ZenithSRV() : nullptr,         // t22 SkylightingZenithDepth
-		};
-
 		// The render graph's passes here; the ORG composite among them.
 		auto& orgComposite = ORGDeferredComposite::Get();
 		orgComposite.SetFrame({ .interior = interior,
@@ -492,9 +450,7 @@ void Deferred::DeferredPasses()
 			.main = static_cast<std::uint32_t>(forwardRenderTargets[0]),
 			.normals = static_cast<std::uint32_t>(forwardRenderTargets[2]),
 			.groupsX = dispatchCount.x,
-			.groupsY = dispatchCount.y,
-			.views = srvs,
-			.skylightingCoverage = skylightingCoverageSrvs });
+			.groupsY = dispatchCount.y });
 		FrameAnchors::Run(FrameAnchors::Anchor::DeferredComposite);
 
 		if (orgComposite.Lagged()) {
