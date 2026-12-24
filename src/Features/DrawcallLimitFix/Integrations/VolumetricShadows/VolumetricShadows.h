@@ -1,7 +1,7 @@
 #pragma once
 
 // Volumetric Shadows' downsampled sun shadow map (t18) as a frame texture, bound at the engine's shadow mask draw.
-// Registered so the reflection's faces, drawn before the main pass captures, read it too.
+// Registered so the reflection's faces, drawn before the main pass, read it too.
 
 #include "SceneRenderer/Api/Feature.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

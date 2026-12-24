@@ -276,8 +276,9 @@ namespace SceneRenderer::Family
 	};
 
 	/**
-	 * @brief Resolves PS t<a_register> as CS binds it for the batch. Registers below 16 are refused.
-	 * CS binds these on DXVK's own context, not the engine's guest context, which keeps only the engine's binds.
+	 * @brief Render thread. Resolves PS t<a_register> from the frame texture or frame graph buffers registered there
+	 * (Api/FrameBindings.h), as the main view's colour draws read it. Fatal when nothing is registered. a_view gets the view it
+	 * imports, for a failure's message.
 	 */
 	HeaderResult ResolveHeader(std::uint32_t a_register, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,
 		Util::Outcome* a_failure = nullptr, ID3D11ShaderResourceView** a_view = nullptr);

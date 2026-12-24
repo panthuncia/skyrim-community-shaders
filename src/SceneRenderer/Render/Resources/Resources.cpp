@@ -500,10 +500,7 @@ namespace SceneRenderer
 			if (Extensions::FrameGraphBufferIndices(b, indices))
 				graphBuffers |= 1u << b;
 		}
-		auto frameBuffers = FrameBuffersOf(a_capture, graphBuffers);
-		const bool sameFrameBuffers = resources && resources->frameBuffers.size() == frameBuffers.size() &&
-		                              std::equal(frameBuffers.begin(), frameBuffers.end(), resources->frameBuffers.begin(), [](const auto& a, const auto& b) { return a.SameShape(b); });
-		const bool sameShape = resources && targets == formats && sameFrameBuffers && resources->graphBuffers == graphBuffers;
+		const bool sameShape = resources && targets == formats && resources->graphBuffers == graphBuffers;
 		if (sameShape && target.Width == width && target.Height == height)
 			return true;
 		// A new display size: main resources for it are being made off the render thread or are with the builds already
@@ -520,8 +517,6 @@ namespace SceneRenderer
 				what += "the target formats, ";
 			if (target.Width != width || target.Height != height)
 				what += fmt::format("the size {}x{} -> {}x{}, ", width, height, target.Width, target.Height);
-			if (!sameFrameBuffers)
-				what += fmt::format("the CPU structured buffers at t16 and up ({} -> {}), ", resources->frameBuffers.size(), frameBuffers.size());
 			if (resources->graphBuffers != graphBuffers)
 				what += fmt::format("the frame graph buffers with indices {:#x} -> {:#x}, ", resources->graphBuffers, graphBuffers);
 			IndirectDraws::NoteInputChanged(fmt::format("the main-pass graph resources would be made again after DCLF drew; changed: {}", what.substr(0, what.size() - 2)));
@@ -554,12 +549,12 @@ namespace SceneRenderer
 		SetUpHzb(*state, device);
 
 		state->graphBuffers = graphBuffers;
-		for (auto& frameBuffer : frameBuffers) {
+		state->frameBuffers = FrameBuffersOf();
+		for (auto& frameBuffer : state->frameBuffers) {
 			frameBuffer.copy = org::Buffer::CreateUnmaterializedStructuredBuffer(rhi::ContentLifetime::Persistent, frameBuffer.elements, frameBuffer.stride, false);
 			frameBuffer.copy->SetName(fmt::format("cs.dclf.frame-buffer.t{}", frameBuffer.textureRegister));
 			frameBuffer.copy->Materialize();
 		}
-		state->frameBuffers = std::move(frameBuffers);
 
 		resources = state;
 		formats = targets;

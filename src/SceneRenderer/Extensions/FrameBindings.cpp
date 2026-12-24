@@ -10,6 +10,7 @@
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/PublishedResources.h"
@@ -528,6 +529,14 @@ namespace SceneRenderer::Extensions
 		return true;
 	}
 
+	ID3D11ShaderResourceView* MainViewOf(const FrameTextureEntry& a_texture)
+	{
+		auto* view = a_texture.view ? a_texture.view() : nullptr;
+		if (!view && a_texture.standingView)
+			view = a_texture.standingView();
+		return static_cast<ID3D11ShaderResourceView*>(view);
+	}
+
 	bool FrameTextureIndex(GraphTextureReader a_reader, std::uint32_t a_register, const FrameTextureEntry& a_texture, const ID3D11ShaderResourceView* a_view,
 		std::uint32_t& a_index)
 	{
@@ -623,9 +632,45 @@ namespace SceneRenderer::Extensions
 		return GraphTextureIndex(a_reader, a_register, a_name, view, a_ids, a_index);
 	}
 
-	std::span<const std::string_view> PrecipitationOcclusionGraphTextureIds()
+	bool FrameRegisterProvided(std::uint32_t a_register)
 	{
-		static constexpr std::array<std::string_view, 1> s_ids{ "Engine::Depth::kPRECIPITATION_OCCLUSION_MAP" };
-		return s_ids;
+		return a_register == kCharacterLightRegister || FrameTextureIndices()[a_register] != kNoFrameTexture ||
+		       std::ranges::any_of(RegisteredFrameGraphBuffers(), [&](const auto& a_buffers) {
+				   return a_register >= a_buffers.firstRegister && a_register - a_buffers.firstRegister < a_buffers.count;
+			   }) ||
+		       std::ranges::any_of(RegisteredFrameData(), [&](const auto& a_data) { return a_data.textureRegister == a_register; });
+	}
+
+	std::string DescribeView(ID3D11ShaderResourceView* a_view)
+	{
+		if (!a_view)
+			return "nothing";
+		D3D11_SHADER_RESOURCE_VIEW_DESC viewDesc{};
+		a_view->GetDesc(&viewDesc);
+		std::string what = fmt::format("a view of dimension {}, format {}", static_cast<std::uint32_t>(viewDesc.ViewDimension), static_cast<std::uint32_t>(viewDesc.Format));
+		winrt::com_ptr<ID3D11Resource> resource;
+		a_view->GetResource(resource.put());
+		if (auto buffer = resource.try_as<ID3D11Buffer>()) {
+			D3D11_BUFFER_DESC bufferDesc{};
+			buffer->GetDesc(&bufferDesc);
+			what += fmt::format(", buffer of {} bytes, stride {}, usage {}, CPU access {:X}, bind {:X}, misc {:X}", bufferDesc.ByteWidth, bufferDesc.StructureByteStride,
+				static_cast<std::uint32_t>(bufferDesc.Usage), bufferDesc.CPUAccessFlags, bufferDesc.BindFlags, bufferDesc.MiscFlags);
+		}
+		if (const auto id = PublishedResources::ExportedId(a_view); !id.empty())
+			return what + fmt::format(", the export of '{}'", id);
+		char name[128]{};
+		UINT size = sizeof(name) - 1;
+		if (resource && SUCCEEDED(resource->GetPrivateData(WKPDID_D3DDebugObjectName, &size, name)))
+			what += fmt::format(", '{}'", name);
+		return what;
+	}
+
+	void UnprovidedFrameRegister(std::string_view a_reader, std::uint32_t a_register)
+	{
+		CS_ENGINE_READ_MARK(BoundState, BoundState);
+		winrt::com_ptr<ID3D11ShaderResourceView> view;
+		globals::d3d::context->PSGetShaderResources(a_register, 1, view.put());
+		::RenderGraph::Fatal("DCLF frame textures", fmt::format("{} reads t{}, which no feature registers (Api/FrameBindings.h). The context holds {} there", a_reader,
+			a_register, DescribeView(view.get())));
 	}
 }

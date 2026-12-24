@@ -78,11 +78,10 @@ namespace DCLF::Integrations::PhysicalSky
 		template <std::uint32_t Register>
 		void* PhysSkyFrameView()
 		{
-			// A null view keeps the commit's capture, which in guest mode is what the feature binds.
 			return OrgView(PhysSkySlotOf(Register));
 		}
 
-		// The view medium's cloud depth. D3D11 binds it at t116 after the medium composite, so no capture holds it at t105.
+		// The view medium's cloud depth. D3D11 binds it at t116 after the medium composite; the scene renderer reads it at t105.
 		// It is the clouds' published filtered aux target in every graph mode.
 		void* PhysSkyMediumCloudDepthView()
 		{
@@ -99,7 +98,7 @@ namespace DCLF::Integrations::PhysicalSky
 			constexpr std::size_t slot = PhysSkySlotOf(Register);
 			static_assert(slot < kOrgTextureRegisters.size());
 			a_context.RegisterFrameTexture(
-				{ .name = a_name, .textureRegister = Register, .view = &PhysSkyFrameView<Register>, .capturedWhenNull = true, .graphResources = { kPhysSkySlotIds[slot] } });
+				{ .name = a_name, .textureRegister = Register, .view = &PhysSkyFrameView<Register>, .graphResources = { kPhysSkySlotIds[slot] } });
 		}
 
 		// The LUTs' views are the twins' exports, so commits read them ordered after the LUT passes at EarlyPrepass.

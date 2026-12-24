@@ -15,8 +15,8 @@ namespace DCLF::Integrations::Skylighting
 {
 	namespace
 	{
-		// Whether this frame's Prepass binds t50 to t53: outside the map menu under the full sky. Otherwise the captured views.
-		bool Binds()
+		// Whether this frame's Prepass updates the volumes: outside the map menu under the full sky.
+		bool Updates()
 		{
 			if (!globals::features::skylighting.loaded || globals::state->isMapMenuOpen)
 				return false;
@@ -24,38 +24,32 @@ namespace DCLF::Integrations::Skylighting
 			return Snapshot::Core().fullSky;
 		}
 
-		// Persistent textures that Prepass updates before binding: D3D11 ones, or the graph's exports in graph mode.
-		void* ProbeArrayView()
+		// Persistent textures that Prepass updates: D3D11 ones, or the graph's exports in graph mode.
+		template <ID3D11ShaderResourceView* (::Skylighting::*View)() const>
+		void* UpdatedView()
 		{
-			return Binds() ? globals::features::skylighting.ProbeArraySRV() : nullptr;
+			return Updates() ? (globals::features::skylighting.*View)() : nullptr;
 		}
 
-		void* ShadowVisibilityView()
+		// A frame without an update leaves the main view the volumes as the last update left them.
+		template <ID3D11ShaderResourceView* (::Skylighting::*View)() const>
+		void* StandingView()
 		{
-			return Binds() ? globals::features::skylighting.ShadowVisibilitySRV() : nullptr;
-		}
-
-		void* CoverageView()
-		{
-			return Binds() ? globals::features::skylighting.ProbeCoverageSRV() : nullptr;
-		}
-
-		void* ZenithView()
-		{
-			return Binds() ? globals::features::skylighting.ZenithSRV() : nullptr;
+			const auto& skylighting = globals::features::skylighting;
+			return skylighting.loaded && skylighting.ProbeVolumesBound() ? (skylighting.*View)() : nullptr;
 		}
 
 		// While the probe update runs on the graph, commits read the published volumes ordered after the update at the Prepass anchor.
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "skylighting probes", .textureRegister = kProbeArrayRegister, .view = &ProbeArrayView,
-				.capturedWhenNull = true, .graphResources = { ORGSkylighting::kProbeArrayId } });
-			a_context.RegisterFrameTexture({ .name = "skylighting shadow visibility", .textureRegister = kShadowVisibilityRegister,
-				.view = &ShadowVisibilityView, .capturedWhenNull = true, .graphResources = { ORGSkylighting::kShadowVisibilityId } });
-			a_context.RegisterFrameTexture({ .name = "skylighting coverage", .textureRegister = kCoverageRegister, .view = &CoverageView,
-				.capturedWhenNull = true, .graphResources = { ORGSkylighting::kCoverageId } });
-			a_context.RegisterFrameTexture({ .name = "skylighting zenith", .textureRegister = kZenithRegister, .view = &ZenithView,
-				.capturedWhenNull = true, .graphResources = { ORGSkylighting::kZenithId } });
+			const auto add = [&]<ID3D11ShaderResourceView* (::Skylighting::*View)() const>(std::string_view a_name, std::uint32_t a_register, std::string_view a_id) {
+				a_context.RegisterFrameTexture(
+					{ .name = a_name, .textureRegister = a_register, .view = &UpdatedView<View>, .standingView = &StandingView<View>, .graphResources = { a_id } });
+			};
+			add.operator()<&::Skylighting::ProbeArraySRV>("skylighting probes", kProbeArrayRegister, ORGSkylighting::kProbeArrayId);
+			add.operator()<&::Skylighting::ShadowVisibilitySRV>("skylighting shadow visibility", kShadowVisibilityRegister, ORGSkylighting::kShadowVisibilityId);
+			add.operator()<&::Skylighting::ProbeCoverageSRV>("skylighting coverage", kCoverageRegister, ORGSkylighting::kCoverageId);
+			add.operator()<&::Skylighting::ZenithSRV>("skylighting zenith", kZenithRegister, ORGSkylighting::kZenithId);
 		}
 	}
 

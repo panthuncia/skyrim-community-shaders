@@ -149,6 +149,8 @@ namespace SceneRenderer::Api
 		virtual void RegisterFrameTexture(const FrameTexture& a_texture) = 0;
 		/** @brief Registers graph buffers in free registers from t16 to t127. */
 		virtual void RegisterFrameGraphBuffers(const FrameGraphBuffers& a_buffers) = 0;
+		/** @brief Registers frame data in a free register from t16 to t127. */
+		virtual void RegisterFrameData(const FrameData& a_data) = 0;
 		/** @brief Registers the one light volumes contribution. */
 		virtual void RegisterLightVolumes(const LightVolumesContribution& a_volumes) = 0;
 		/** @brief Registers the one sun volume contribution. */

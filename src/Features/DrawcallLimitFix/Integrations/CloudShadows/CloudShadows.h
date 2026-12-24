@@ -1,8 +1,7 @@
 #pragma once
 
 // Cloud Shadows' occlusion cubemap (t25) and self-shadowing input (t26) as frame textures.
-// CS binds t25 in the water reflection's prepass, so the reflection's faces, drawn before the main pass captures, need it registered too.
-// t26 is registered for its graph path only.
+// The water reflection's faces read t25 too. t26 is always null here.
 
 #include "SceneRenderer/Api/Feature.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

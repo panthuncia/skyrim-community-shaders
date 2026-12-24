@@ -8,6 +8,7 @@
 #include "Features/DrawcallLimitFix/Integrations/ExponentialHeightFog/ExponentialHeightFog.h"
 #include "Features/DrawcallLimitFix/Integrations/ExtendedMaterials/ExtendedMaterials.h"
 #include "Features/DrawcallLimitFix/Integrations/ExtendedTranslucency/ExtendedTranslucency.h"
+#include "Features/DrawcallLimitFix/Integrations/HairSpecular/HairSpecular.h"
 #include "Features/DrawcallLimitFix/Integrations/IBL/IBL.h"
 #include "Features/DrawcallLimitFix/Integrations/ImprovedCamera/ImprovedCamera.h"
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/InteriorSun.h"
@@ -25,6 +26,7 @@
 #include "Features/DrawcallLimitFix/Integrations/ViewAtmosphere/ViewAtmosphere.h"
 #include "Features/DrawcallLimitFix/Integrations/VolumetricShadows/VolumetricShadows.h"
 #include "Features/DrawcallLimitFix/Integrations/WaterEffects/WaterEffects.h"
+#include "Features/DrawcallLimitFix/Integrations/WetnessEffects/WetnessEffects.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <array>
@@ -57,6 +59,8 @@ namespace DCLF::Integrations
 			InteriorSun::Integration(),
 			TerrainVariation::Integration(),
 			TerrainHelper::Integration(),
+			HairSpecular::Integration(),
+			WetnessEffects::Integration(),
 		};
 		return kIntegrations;
 	}

@@ -26,6 +26,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace org
@@ -135,18 +136,18 @@ namespace SceneRenderer::Draws
 	};
 
 
-	// A CPU-written buffer the main pass reads as an SRV at t16 and up. The graph reads a copy, refilled every epoch from the CPU mirror.
+	// Registered frame data (Api::FrameData) that the draws read at t16 and up: a graph buffer, latched every epoch from its contents.
 	struct FrameBuffer
 	{
 		std::uint32_t textureRegister = 0;
 		std::uint32_t stride = 0;
-		std::uint32_t firstElement = 0;
 		std::uint32_t elements = 0;
+		std::span<const std::byte> (*contents)() = nullptr;
 		std::shared_ptr<org::Buffer> copy;
 
 		bool SameShape(const FrameBuffer& a_other) const
 		{
-			return textureRegister == a_other.textureRegister && stride == a_other.stride && firstElement == a_other.firstElement && elements == a_other.elements;
+			return textureRegister == a_other.textureRegister && stride == a_other.stride && elements == a_other.elements;
 		}
 	};
 

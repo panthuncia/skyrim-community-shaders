@@ -206,15 +206,6 @@ struct DrawcallLimitFix : Feature
 	static void QueueProgramStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor);
 	/** @brief DCLF's own Utility stage batch: the shadow, occlusion and refraction techniques it composes. a_utility is the engine's Utility shader. */
 	static void PrecompileDerivedStages(const RE::BSShader& a_utility);
-	/** @brief The D3D11 context's Map, Unmap and UpdateSubresource, for DCLF's constant buffer mirror. */
-	static void OnMap(ID3D11Resource* a_resource, void* a_data);
-	static void OnUnmap(ID3D11Resource* a_resource);
-	static void OnUpdateSubresource(ID3D11Resource* a_resource, const D3D11_BOX* a_box, const void* a_data);
-	/**
-	 * @brief At a CS buffer's creation, before its first write: a CPU-written structured buffer that DCLF's passes copy as a frame
-	 * buffer (t16 and up). The mirror watches it from here, so it holds the buffer's first write. Immediate-context thread.
-	 */
-	static void MirrorFrameBuffer(ID3D11Buffer* a_buffer);
 	/**
 	 * @brief Render thread. The ray scene, for a pass outside DCLF that traces it (docs/development/ray-scene.md). Ask at setup whether
 	 * there is one, and in the pass's commit whether this frame has built it.

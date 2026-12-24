@@ -151,7 +151,6 @@ namespace SceneRenderer
 		CommitUploads& uploads;
 		LatchedUploads& latched;
 		DCLF::GpuTextures& textures;
-		ConstantMirror& mirror;
 		const PassFrame& shape;
 		const std::shared_ptr<const PassFrame>& revisionShape;
 		const ZBucketPlan& writePlan;
@@ -192,32 +191,9 @@ namespace SceneRenderer
 			::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::DrawInputs, ::RenderGraph::Frame::SegmentId::Count, a_what);
 		}
 
-		/** @brief What is bound at an unresolved frame texture register, for its tap error. */
-		std::string DescribeFrameTexture(ID3D11ShaderResourceView* a_view)
-		{
-			if (!a_view)
-				return "nothing is bound there at the capture";
-			D3D11_SHADER_RESOURCE_VIEW_DESC viewDesc{};
-			a_view->GetDesc(&viewDesc);
-			std::string what = fmt::format("bound natively: view dimension {}, format {}", static_cast<std::uint32_t>(viewDesc.ViewDimension),
-				static_cast<std::uint32_t>(viewDesc.Format));
-			winrt::com_ptr<ID3D11Resource> resource;
-			a_view->GetResource(resource.put());
-			if (auto buffer = resource.try_as<ID3D11Buffer>()) {
-				D3D11_BUFFER_DESC bufferDesc{};
-				buffer->GetDesc(&bufferDesc);
-				what += fmt::format(", buffer of {} bytes, stride {}, usage {}, CPU access {:X}, bind {:X}, misc {:X}", bufferDesc.ByteWidth,
-					bufferDesc.StructureByteStride, static_cast<std::uint32_t>(bufferDesc.Usage), bufferDesc.CPUAccessFlags, bufferDesc.BindFlags, bufferDesc.MiscFlags);
-			}
-			char name[128]{};
-			UINT size = sizeof(name) - 1;
-			if (resource && SUCCEEDED(resource->GetPrivateData(WKPDID_D3DDebugObjectName, &size, name)))
-				what += fmt::format(", '{}'", name);
-			return what;
-		}
-
 		// Unresolved frame textures read zero, like an unbound view. They are counted because the build could not skip their draws.
-		void CountMissingFrameTextures(const MainCommit& a_commit, const std::array<std::uint32_t, kTextureRegisters>& a_frameTextures)
+		// a_held: each register's view and its import, as ResolveFrameTextures left them.
+		void CountMissingFrameTextures(const MainCommit& a_commit, const std::array<std::uint32_t, kTextureRegisters>& a_frameTextures, const auto& a_held)
 		{
 			std::uint32_t frameTexturesMissing = 0;
 			std::array<std::uint64_t, 2> missingRegisters{};
@@ -229,7 +205,7 @@ namespace SceneRenderer
 				// Described once per register. Later ones only count.
 				static std::array<bool, kTextureRegisters> s_described{};
 				NoteDrawInputs(std::exchange(s_described[t], true) ? fmt::format("frame texture t{} is read but not resolved", t) :
-				                                                        fmt::format("frame texture t{} is read but not resolved: {}", t, DescribeFrameTexture(a_commit.capture.psViews[t])));
+				                                                        fmt::format("frame texture t{} is read but not resolved: {}", t, Extensions::DescribeView(a_held[t].view)));
 			}
 			a_commit.stats.frameTexturesMissing = frameTexturesMissing;
 			a_commit.stats.frameTexturesMissingRegisters = missingRegisters;
@@ -433,10 +409,8 @@ namespace SceneRenderer
 	// Resolves the frame's textures from t16 up into the frame record.
 	void IndirectDraws::Impl::ResolveFrameTextures(const MainCommit& a_commit, std::array<std::uint32_t, kTextureRegisters>& a_frameTextures)
 	{
-		const auto& capture = a_commit.capture;
 		const auto& epochResources = a_commit.resources;
 		auto& textures = a_commit.textures;
-		auto& mirror = a_commit.mirror;
 		const bool depthOnly = a_commit.depthOnly;
 		a_frameTextures.fill(kInvalidIndex);
 		if (frameTextureGeneration != textures.Generation()) {
@@ -444,13 +418,12 @@ namespace SceneRenderer
 			frameTextureGeneration = textures.Generation();
 		}
 		// Each registered frame texture view is resolved once per colour commit.
-		// A null view with capturedWhenNull keeps the captured one.
 		const auto frameTextures = Extensions::RegisteredFrameTextures();
 		const auto frameTextureAt = Extensions::FrameTextureIndices();
 		std::array<ID3D11ShaderResourceView*, Extensions::kFrameTextureSlots> frameTextureViews{};
 		for (std::size_t i = 0; i < frameTextures.size() && !depthOnly; ++i)
-			frameTextureViews[i] = frameTextures[i].view ? static_cast<ID3D11ShaderResourceView*>(frameTextures[i].view()) : nullptr;
-		// Graph buffers use the published buffers' indices, so the D3D11 views captured there are not imported.
+			frameTextureViews[i] = Extensions::MainViewOf(frameTextures[i]);
+		// Graph buffers use the published buffers' indices.
 		const auto graphBuffers = Extensions::RegisteredFrameGraphBuffers();
 		std::array<bool, kTextureRegisters> onGraph{};
 		for (std::size_t b = 0; b < graphBuffers.size() && !depthOnly; ++b)
@@ -458,7 +431,7 @@ namespace SceneRenderer
 				for (std::uint32_t r = 0; r < graphBuffers[b].count; ++r)
 					if (graphBuffers[b].firstRegister + r < kTextureRegisters)
 						onGraph[graphBuffers[b].firstRegister + r] = true;
-		// A frame buffer copy is the graph buffer the colour passes declare, so the captured D3D11 buffer is never imported.
+		// A frame buffer is the graph buffer the colour passes declare.
 		std::array<bool, kTextureRegisters> copied{};
 		for (const auto& frameBuffer : depthOnly ? decltype(epochResources->frameBuffers){} : epochResources->frameBuffers)
 			if (frameBuffer.textureRegister < kTextureRegisters)
@@ -468,10 +441,12 @@ namespace SceneRenderer
 			auto& held = frameTextureBindings[t];
 			const auto at = frameTextureAt[t];
 			const auto* const texture = at != Extensions::kNoFrameTexture ? &frameTextures[at] : nullptr;
-			const bool named = texture && texture->view && (frameTextureViews[at] || !texture->capturedWhenNull);
+			// A register nobody registers has no source, so a program that reads it cannot draw what it should.
+			if (((a_commit.payload.frameRegisters[t / 64] >> (t % 64)) & 1) && !Extensions::FrameRegisterProvided(t))
+				Extensions::UnprovidedFrameRegister("a main-view program", t);
 			auto* const view = t == kCharacterLightRegister ? Scene::FrameView::Get().GetFrameCapture().characterLightView :
-			                   named                        ? frameTextureViews[at] :
-			                                                  capture.psViews[t];
+			                   texture                      ? frameTextureViews[at] :
+			                                                  nullptr;
 			// A published export the colour passes declared uses the published texture's descriptor. Nothing is imported.
 			std::uint32_t graphIndex = 0;
 			if (onGraph[t] || copied[t]) {
@@ -488,14 +463,6 @@ namespace SceneRenderer
 			if (t == kCharacterLightRegister && (Extensions::AdaptedLuminanceTextureIndex(Extensions::GraphTextureReader::Colour, t, view, graphIndex) ||
 													Extensions::EngineTargetTextureIndex(Extensions::GraphTextureReader::Colour, t, "character light", view,
 														Extensions::CharacterLightGraphTextureIds(), graphIndex))) {
-				HoldFrameTexture(held.view, held.binding, nullptr, t, 0u, a_commit.bindingOwners);
-				a_frameTextures[t] = graphIndex;
-				continue;
-			}
-			// Wetness Effects' precipitation occlusion at t70 is the engine's depth target, which the colour passes declare.
-			if (t == Extensions::kPrecipitationOcclusionRegister &&
-				Extensions::EngineTargetTextureIndex(Extensions::GraphTextureReader::Colour, t, "precipitation occlusion", view,
-					Extensions::PrecipitationOcclusionGraphTextureIds(), graphIndex)) {
 				HoldFrameTexture(held.view, held.binding, nullptr, t, 0u, a_commit.bindingOwners);
 				a_frameTextures[t] = graphIndex;
 				continue;
@@ -520,26 +487,18 @@ namespace SceneRenderer
 				RenderGraph::UndeclaredAccess::DeclaredIndexScope declaredIndices;
 				indexed = graphBuffers[b].indices(std::span(a_frameTextures).subspan(graphBuffers[b].firstRegister, graphBuffers[b].count));
 			}
-			// The producer left the graph since the epoch was built. Use the captured views until the next setup.
+			// The producer left the graph since the epoch was built. Its registers read null until the next setup.
 			for (std::uint32_t r = 0; !indexed && r < graphBuffers[b].count; ++r) {
 				const std::uint32_t t = graphBuffers[b].firstRegister + r;
 				if (t >= kTextureRegisters)
 					continue;
 				auto& held = frameTextureBindings[t];
-				auto* const view = capture.psViews[t];
-				a_frameTextures[t] = HoldFrameTexture(held.view, held.binding, view, t, view ? 0u : textures.NullIndex(), a_commit.bindingOwners);
+				a_frameTextures[t] = HoldFrameTexture(held.view, held.binding, nullptr, t, textures.NullIndex(), a_commit.bindingOwners);
 			}
 		}
 		ZoneNamedN(frameBuffersZone, "CS.DCLF.CMP.FT.FrameBuffers", true);
 		for (const auto& frameBuffer : depthOnly ? decltype(epochResources->frameBuffers){} : epochResources->frameBuffers) {
-			auto* buffer = BufferOf(capture.psViews[frameBuffer.textureRegister]);
-			// The mirror sees only writes after it starts watching, so a buffer's first watched frame reads zero and is no defect.
-			const bool firstWatched = mirror.Watch(buffer);
-			const auto contents = mirror.Contents(buffer);
-			// An unfillable copy reads zero but is still written, because the latched copies name it.
-			if (!LatchFrameBuffer(a_commit.latched, frameBuffer, contents) && !firstWatched)
-				NoteDrawInputs(fmt::format("frame buffer t{} ({} elements of {} bytes) is not filled: the mirror holds {} bytes of it", frameBuffer.textureRegister,
-					frameBuffer.elements, frameBuffer.stride, contents.size()));
+			LatchFrameBuffer(a_commit.latched, frameBuffer);
 			a_frameTextures[frameBuffer.textureRegister] = frameBuffer.copy->GetSRVInfo(0).slot.index;
 		}
 	}
@@ -688,7 +647,6 @@ namespace SceneRenderer
 		const PayloadVersions& parts = *InstalledPayload();
 		const std::uint32_t frameNumber = in.frameNumber;
 		auto& textures = DCLF::GpuTextures::Get();
-		auto& mirror = ConstantMirror::Get();
 		const auto& adopted = Adopted();
 		CommitUploads uploads(commitStagedPool, adopted, &a_resources->scene->content);
 		const std::size_t latchedShape = depthOnly ? kDepthShape : kColourShape;
@@ -708,7 +666,7 @@ namespace SceneRenderer
 			a_stats.commitUs[a_part] += std::chrono::duration<double, std::micro>(now - last).count();
 			last = now;
 		};
-		const MainCommit commit{ a_capture, in, a_payload, a_resources, a_stats, a_bindingOwners, tables, parts, adopted, uploads, latched, textures, mirror, shape,
+		const MainCommit commit{ a_capture, in, a_payload, a_resources, a_stats, a_bindingOwners, tables, parts, adopted, uploads, latched, textures, shape,
 			revisionShape, writePlan, latchBlock, latchLayout, frameNumber, depthOnly };
 
 		std::array<std::uint32_t, kTextureRegisters> frameTextures;
@@ -719,7 +677,7 @@ namespace SceneRenderer
 		}
 		{
 			DCLF_ZONE("CS.DCLF.CMP.CountMissingFrameTextures");
-			CountMissingFrameTextures(commit, frameTextures);
+			CountMissingFrameTextures(commit, frameTextures, frameTextureBindings);
 		}
 		// Unresolved registers read zero through a null descriptor of their view's kind.
 		if (!depthOnly)

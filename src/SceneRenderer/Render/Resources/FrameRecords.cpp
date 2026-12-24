@@ -3,6 +3,7 @@
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Resources/FrameRecords.h"
 #include "RenderGraph/BufferRefs.h"
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Settings/Switches.h"
 #include "EnginePorts/Flush/Flush.h"
 #include "Snapshot/EngineReads.h"
@@ -167,40 +168,17 @@ namespace SceneRenderer::Draws
 			a_add(a_context, sizeof(GpuPointLightTable), kSharedLightBlockOffset);
 	}
 
-	bool LatchFrameBuffer(LatchedUploads& a_latched, const FrameBuffer& a_frameBuffer, std::span<const std::byte> a_contents)
+	void LatchFrameBuffer(LatchedUploads& a_latched, const FrameBuffer& a_frameBuffer)
 	{
-		const std::size_t offset = std::size_t(a_frameBuffer.firstElement) * a_frameBuffer.stride;
-		const std::size_t bytes = std::size_t(a_frameBuffer.elements) * a_frameBuffer.stride;
-		if (a_contents.size() < offset + bytes) {
-			static std::vector<std::byte> zeros;
-			if (zeros.size() < bytes)
-				zeros.resize(bytes);
-			a_latched(a_frameBuffer.copy, zeros.data(), bytes, 0);
-			return false;
-		}
-		a_latched(a_frameBuffer.copy, a_contents.data() + offset, bytes, 0);
-		return true;
-	}
-
-	winrt::com_ptr<ID3D11Buffer> BoundPixelBuffer(std::uint32_t a_register)
-	{
-		CS_ENGINE_READ_MARK(BoundState, BoundState);
-		winrt::com_ptr<ID3D11ShaderResourceView> view;
-		globals::d3d::context->PSGetShaderResources(a_register, 1, view.put());
-		if (!view)
-			return nullptr;
-		D3D11_SHADER_RESOURCE_VIEW_DESC desc{};
-		view->GetDesc(&desc);
-		if (desc.ViewDimension != D3D11_SRV_DIMENSION_BUFFER && desc.ViewDimension != D3D11_SRV_DIMENSION_BUFFEREX)
-			return nullptr;
-		winrt::com_ptr<ID3D11Resource> resource;
-		view->GetResource(resource.put());
-		return resource.try_as<ID3D11Buffer>();
+		const auto contents = a_frameBuffer.contents();
+		if (const std::size_t bytes = std::size_t(a_frameBuffer.elements) * a_frameBuffer.stride; contents.size() != bytes)
+			::RenderGraph::Fatal("DCLF frame data", fmt::format("t{} was registered with {} bytes and gives {}", a_frameBuffer.textureRegister, bytes, contents.size()));
+		a_latched(a_frameBuffer.copy, contents.data(), contents.size(), 0);
 	}
 
 	std::span<const std::byte> SharedDataBlock()
 	{
-		// The constant mirror never sees CS's own block, so take the struct it uploaded.
+		// The struct CS uploaded last.
 		const auto* state = globals::state;
 		return state ? std::as_bytes(std::span(&state->lastSharedData, 1)) : std::span<const std::byte>();
 	}

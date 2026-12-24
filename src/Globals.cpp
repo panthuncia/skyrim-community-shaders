@@ -343,7 +343,6 @@ namespace globals
 	{
 		if (*globals::game::perFrame.get() == a_resource)
 			globals::game::mappedFrameBuffer = a_mapped;
-		DrawcallLimitFix::OnMap(a_resource, a_mapped->pData);
 		RenderGraph::Engine::Constants::OnMap(a_resource, a_type, a_mapped->pData);
 	}
 
@@ -351,7 +350,6 @@ namespace globals
 	{
 		if (*globals::game::perFrame.get() == a_resource && globals::game::mappedFrameBuffer)
 			CacheFramebuffer();
-		DrawcallLimitFix::OnUnmap(a_resource);
 		RenderGraph::Engine::Constants::OnUnmap(a_resource);
 	}
 
@@ -392,7 +390,7 @@ namespace globals
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 
-	/** @brief Feeds Drawcall Limit Fix's constant buffer mirror (buffers updated without Map). */
+	/** @brief Feeds the engine constants' capture (buffers updated without Map). */
 	struct ID3D11DeviceContext_UpdateSubresource
 	{
 		static void thunk(ID3D11DeviceContext* This, ID3D11Resource* pDstResource, UINT DstSubresource, const D3D11_BOX* pDstBox, const void* pSrcData, UINT SrcRowPitch,
@@ -400,7 +398,6 @@ namespace globals
 		{
 			const RenderGraph::Engine::Tripwire::ForeignDraws::OuterCaller outer(_ReturnAddress());  // another plugin's call is judged as its own
 			if (!RenderGraph::Engine::Tripwire::ForeignDraws::OuterIsForeign()) {
-				DrawcallLimitFix::OnUpdateSubresource(pDstResource, pDstBox, pSrcData);
 				RenderGraph::Engine::Constants::OnUpdateSubresource(pDstResource, pDstBox, pSrcData);
 			}
 			func(This, pDstResource, DstSubresource, pDstBox, pSrcData, SrcRowPitch, SrcDepthPitch);

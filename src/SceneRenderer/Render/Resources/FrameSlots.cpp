@@ -1,13 +1,13 @@
-// The main pass's captured bindings, the frame textures at t16 and up, and the names of the frame constants buffer's parts.
+// The main pass's captured targets, the frame data's buffers, and the names of the frame constants buffer's parts.
 #include "SceneRenderer/Render/Internal.h"
 #include "Deferred.h"
 #include "EnginePorts/Engine.h"
 #include "RenderGraph/Native/WorldPass.h"
-#include "EnginePorts/Tripwire/GuestDevice.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Relocation/Holders.h"
 #include "Snapshot/EngineReads.h"
+#include "SceneRenderer/Extensions/Registry.h"
 #include "Snapshot/FrameCamera.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
@@ -133,34 +133,7 @@ namespace SceneRenderer::Draws
 
 	namespace
 	{
-		/**
-		 * @brief In guest mode the engine's binds stay in its context handle and CS's reach DXVK's context. A slot takes CS's bind,
-		 * as it did when both met on DXVK's context (CS binds after the engine's flush), or else the engine's, unwrapped to DXVK's
-		 * object. Native mode and plain D3D11 have one context. a_out gets one reference per slot.
-		 */
-		template <class T, std::size_t N, class Get>
-		void ReadBound(std::array<T*, N>& a_out, Get&& a_get)
-		{
-			auto* own = globals::d3d::context;
-			a_get(own, a_out.data());
-			auto* engine = RenderGraph::Engine::Tripwire::EngineContext();
-			if (!engine || engine == own)
-				return;
-			std::array<T*, N> theirs{};
-			a_get(engine, theirs.data());
-			for (std::size_t i = 0; i < N; ++i) {
-				if (!theirs[i])
-					continue;
-				if (!a_out[i]) {
-					a_out[i] = RenderGraph::Engine::Tripwire::Unwrap(theirs[i]);
-					if (a_out[i])
-						a_out[i]->AddRef();
-				}
-				theirs[i]->Release();
-			}
-		}
-
-		/** @brief The texture behind a bound view, as DXVK's object in guest mode. */
+		/** @brief The texture behind a target's view, as DXVK's object in guest mode. */
 		template <class View>
 		winrt::com_ptr<ID3D11Texture2D> TextureOf(View* a_view)
 		{
@@ -173,15 +146,10 @@ namespace SceneRenderer::Draws
 		}
 	}
 
-	Capture CaptureBindings()
+	Capture CaptureTargets()
 	{
-		CS_ENGINE_READ_MARK(BoundState, BoundState);
 		RenderThreadBudget::Part budget(RenderThreadBudget::Bucket::Capture);
-		// In graph mode the engine's binds stay in its context handle, and D3D11's context holds none of them.
-		if (RenderGraph::Engine::GraphMode() && !RenderGraph::Engine::Tripwire::GuestContextInstalled())
-			RenderGraph::Fatal("DCLF capture", "the engine's bindings were read before its context handle was in place");
 		Capture capture;
-		ReadBound(capture.psViews, [](ID3D11DeviceContext* a_context, ID3D11ShaderResourceView** a_out) { a_context->PSGetShaderResources(0, kTextureRegisters, a_out); });
 		// The targets come from CS's frame, never from what is bound.
 		if (RenderGraph::Engine::Native::WorldPass::InRenderWorld()) {
 			// The deferred pass's targets (Deferred::StartDeferred's set) and the main depth.
@@ -213,44 +181,11 @@ namespace SceneRenderer::Draws
 		return capture;
 	}
 
-	namespace
-	{
-		/** @brief Whether a_register belongs to one of the frame graph buffers in a_graphBuffers. */
-		bool GraphBufferHeld(std::uint32_t a_graphBuffers, std::uint32_t a_register)
-		{
-			const auto registered = Extensions::RegisteredFrameGraphBuffers();
-			for (std::size_t b = 0; b < registered.size(); ++b)
-				if (((a_graphBuffers >> b) & 1) && a_register >= registered[b].firstRegister && a_register - registered[b].firstRegister < registered[b].count)
-					return true;
-			return false;
-		}
-	}
-
-	std::vector<FrameBuffer> FrameBuffersOf(const Capture& a_capture, std::uint32_t a_graphBuffers)
+	std::vector<FrameBuffer> FrameBuffersOf()
 	{
 		std::vector<FrameBuffer> result;
-		for (std::uint32_t t = kPixelTextureSlots; t < kTextureRegisters; ++t) {
-			auto* view = a_capture.psViews[t];
-			if (!view || (a_graphBuffers && GraphBufferHeld(a_graphBuffers, t)))
-				continue;
-			D3D11_SHADER_RESOURCE_VIEW_DESC viewDesc{};
-			view->GetDesc(&viewDesc);
-			if (viewDesc.ViewDimension != D3D11_SRV_DIMENSION_BUFFER && viewDesc.ViewDimension != D3D11_SRV_DIMENSION_BUFFEREX)
-				continue;
-			winrt::com_ptr<ID3D11Resource> resource;
-			view->GetResource(resource.put());
-			auto buffer = resource.try_as<ID3D11Buffer>();
-			D3D11_BUFFER_DESC bufferDesc{};
-			buffer->GetDesc(&bufferDesc);
-			if (!(bufferDesc.CPUAccessFlags & D3D11_CPU_ACCESS_WRITE) || !bufferDesc.StructureByteStride)
-				continue;  // only CPU-written structured buffers are copied
-			FrameBuffer frameBuffer;
-			frameBuffer.textureRegister = t;
-			frameBuffer.stride = bufferDesc.StructureByteStride;
-			frameBuffer.firstElement = viewDesc.ViewDimension == D3D11_SRV_DIMENSION_BUFFER ? viewDesc.Buffer.FirstElement : viewDesc.BufferEx.FirstElement;
-			frameBuffer.elements = viewDesc.ViewDimension == D3D11_SRV_DIMENSION_BUFFER ? viewDesc.Buffer.NumElements : viewDesc.BufferEx.NumElements;
-			result.push_back(frameBuffer);
-		}
+		for (const auto& data : Extensions::RegisteredFrameData())
+			result.push_back({ .textureRegister = data.textureRegister, .stride = data.stride, .elements = data.elements, .contents = data.contents });
 		return result;
 	}
 }

@@ -77,7 +77,7 @@ namespace DCLF::Integrations::TruePBR
 			return d;
 		}
 
-		// The glints noise TruePBR's Prepass binds at t20, made once. Before it exists, the captured view.
+		// The glints noise TruePBR's Prepass binds at t20, made once. Null before it exists.
 		// On the ORG path it is the published texture's export, so commits read it ordered after its fill.
 		void* GlintsNoiseView()
 		{
@@ -99,7 +99,7 @@ namespace DCLF::Integrations::TruePBR
 				.evaluate = &EvaluatePBR });
 			a_context.RegisterPropertyBits({ .name = "true pbr", .bits = kGlints | kPbrObject | kPbrLandscape, .capture = &CaptureMaterial });
 			a_context.RegisterFrameTexture({ .name = "true pbr glints noise", .textureRegister = kGlintsNoiseRegister, .view = &GlintsNoiseView,
-				.capturedWhenNull = true, .graphResources = { ORGGlintsNoise::kNoiseId } });
+				.graphResources = { ORGGlintsNoise::kNoiseId } });
 			// Its hooks' pass changes apply whether or not it is loaded, as their ports always did:
 			// the GetRenderPasses swap, the GetPixelTechnique split, and SetupGeometry's raw technique.
 			// GetPixelTechnique moves the hybrid bit: in a pixel descriptor its place is Deferred's.

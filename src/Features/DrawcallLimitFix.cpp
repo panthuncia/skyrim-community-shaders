@@ -91,7 +91,6 @@
 #include "RenderGraph/ScheduleWindow.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "State.h"
-#include "SceneRenderer/EngineAccess/Capture/ConstantMirror.h"
 
 #include "SceneRenderer/EngineAccess/Capture/LoadedCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
@@ -1010,30 +1009,6 @@ void DrawcallLimitFix::PostSetupResources()
 	SceneRenderer::DeclaredTargets::Init();
 	// Their clients register before the setup's graph build, so they are in their anchors' graphs before the first world frame.
 	SceneRenderer::Family::RunSetups();
-}
-
-void DrawcallLimitFix::OnMap(ID3D11Resource* a_resource, void* a_data)
-{
-	if (auto& mirror = SceneRenderer::ConstantMirror::Get(); mirror.Any())
-		mirror.OnMap(a_resource, a_data);
-}
-
-void DrawcallLimitFix::OnUnmap(ID3D11Resource* a_resource)
-{
-	if (auto& mirror = SceneRenderer::ConstantMirror::Get(); mirror.Any())
-		mirror.OnUnmap(a_resource);
-}
-
-void DrawcallLimitFix::MirrorFrameBuffer(ID3D11Buffer* a_buffer)
-{
-	if (globals::features::drawcallLimitFix.installed)
-		SceneRenderer::ConstantMirror::Get().Watch(a_buffer);
-}
-
-void DrawcallLimitFix::OnUpdateSubresource(ID3D11Resource* a_resource, const D3D11_BOX* a_box, const void* a_data)
-{
-	if (auto& mirror = SceneRenderer::ConstantMirror::Get(); mirror.Any())
-		mirror.OnUpdateSubresource(a_resource, a_box, a_data);
 }
 
 bool DrawcallLimitFix::SwitchedOn() { return SceneRenderer::SwitchOnUnlessZero(SceneRenderer::Switch::Dclf); }

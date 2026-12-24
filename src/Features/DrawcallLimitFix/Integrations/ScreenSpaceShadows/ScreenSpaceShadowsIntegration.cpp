@@ -17,13 +17,16 @@ namespace DCLF::Integrations::ScreenSpaceShadows
 			return ORGLocalContactShadows::Get().IsActive() ? ORGLocalContactShadows::kTextureId : std::string_view{};
 		}
 
-		// t45 has no view of its own. The colour commit reads the captured view and the faces null.
-		// On the ORG path the Prepass binds the graph texture's export, so the commit reads it ordered after the raymarch.
+		std::string_view ShadowTextureId()
+		{
+			return ORGScreenSpaceShadows::Get().IsActive() ? ORGScreenSpaceShadows::kShadowTextureId : std::string_view{};
+		}
+
+		// Both are traced in the drawn view's depth, so they have no view and the faces, which are other views, read null.
 		void Install(Api::InstallContext& a_context)
 		{
 			a_context.RegisterFrameTexture({ .name = "screen space shadows", .textureRegister = kShadowTextureRegister,
-				.graphResources = { ORGScreenSpaceShadows::kShadowTextureId } });
-			// Traced in the drawn view's depth, so the faces, which are other views, read null.
+				.graphResources = { ORGScreenSpaceShadows::kShadowTextureId }, .graphId = &ShadowTextureId });
 			a_context.RegisterFrameTexture({ .name = "local contact shadows", .textureRegister = kLocalContactRegister, .graphResources = { ORGLocalContactShadows::kTextureId }, .graphId = &LocalContactId });
 		}
 	}

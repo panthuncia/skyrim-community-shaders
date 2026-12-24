@@ -23,9 +23,11 @@
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPerson.h"
 #include "Features/DrawcallLimitFix/Features/Landscape/Landscape.h"
 #include "Features/DrawcallLimitFix/Features/Lod/Lod.h"
+#include "Features/DrawcallLimitFix/Features/MainView/MainView.h"
 #include "Features/DrawcallLimitFix/Features/OcclusionMaps/OcclusionMaps.h"
 #include "Features/DrawcallLimitFix/Features/RayScene/RayEligibility.h"
 #include "Features/DrawcallLimitFix/Features/Reflection/Reflection.h"
+#include "Features/DrawcallLimitFix/Features/Shadows/Sun/Sun.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLod.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWind.h"
 #include "Features/DrawcallLimitFix/Features/Water/Draw/WaterDraw.h"
@@ -35,6 +37,7 @@
 #include "Features/DrawcallLimitFix/Integrations/DynamicCubemaps/DynamicCubemaps.h"
 #include "Features/DrawcallLimitFix/Integrations/ExponentialHeightFog/ExponentialHeightFog.h"
 #include "Features/DrawcallLimitFix/Integrations/ExtendedMaterials/ExtendedMaterials.h"
+#include "Features/DrawcallLimitFix/Integrations/HairSpecular/HairSpecular.h"
 #include "Features/DrawcallLimitFix/Integrations/IBL/IBL.h"
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LightLimitFix.h"
 #include "Features/DrawcallLimitFix/Integrations/PhysicalSky/PhysicalSky.h"
@@ -51,6 +54,7 @@
 #include "Features/DrawcallLimitFix/Integrations/ViewAtmosphere/ViewAtmosphere.h"
 #include "Features/DrawcallLimitFix/Integrations/VolumetricShadows/VolumetricShadows.h"
 #include "Features/DrawcallLimitFix/Integrations/WaterEffects/WaterEffects.h"
+#include "Features/DrawcallLimitFix/Integrations/WetnessEffects/WetnessEffects.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <array>
@@ -97,7 +101,7 @@ namespace DCLF::Features
 		constexpr std::uint32_t kFrameTextureRegisters[] = {
 			Effects::kSoftDepthRegister,
 			Integrations::TerrainBlending::kMaskRegister,
-			Integrations::TerrainBlending::kSceneDepthRegister,
+			MainView::kSceneDepthRegister,
 			Integrations::VolumetricShadows::kSharedShadowMapRegister,
 			Integrations::CloudShadows::kCloudOcclusionRegister,
 			Integrations::CloudShadows::kSelfShadowRegister,
@@ -155,6 +159,8 @@ namespace DCLF::Features
 			Water::Indirect::kSsrRegister,
 			Water::Indirect::kSsrRawRegister,
 			Water::Indirect::kGlobalCubeRegister,
+			Integrations::HairSpecular::kTangentShiftRegister,
+			Integrations::WetnessEffects::kPrecipitationOcclusionRegister,
 		};
 
 		constexpr bool FrameTextureRegistersValid()
@@ -172,6 +178,11 @@ namespace DCLF::Features
 			}
 			return true;
 		}
+
+		// Every frame data register (Api::FrameData). None may be Core's, a frame binding's, a frame texture's, a graph buffer's or another's.
+		constexpr std::uint32_t kFrameDataRegisters[] = {
+			Shadows::Sun::kShadowLightRegister,
+		};
 
 		// Every graph buffer register range (Api::FrameGraphBuffers). None may be Core's, a frame binding's, a frame texture's or another's.
 		struct GraphBufferRegisters
@@ -206,6 +217,28 @@ namespace DCLF::Features
 			return true;
 		}
 
+		constexpr bool FrameDataRegistersValid()
+		{
+			for (std::size_t i = 0; i < std::size(kFrameDataRegisters); ++i) {
+				const std::uint32_t r = kFrameDataRegisters[i];
+				if (r < kPixelTextureSlots || r >= kTextureRegisters || Extensions::CoreFrameRegister(r))
+					return false;
+				for (const std::uint32_t binding : kFrameBindingRegisters)
+					if (binding == r)
+						return false;
+				for (const std::uint32_t texture : kFrameTextureRegisters)
+					if (texture == r)
+						return false;
+				for (const auto& range : kGraphBufferRegisters)
+					if (r >= range.first && r < range.first + range.count)
+						return false;
+				for (std::size_t j = 0; j < i; ++j)
+					if (kFrameDataRegisters[j] == r)
+						return false;
+			}
+			return true;
+		}
+
 		// Every material contributor's feature texture registers, each list ascending. They must not overlap other ranges and must fit
 		// MaterialRecord's feature slots.
 		constexpr std::span<const std::uint32_t> kFeatureTextureRegisters[] = {
@@ -223,6 +256,9 @@ namespace DCLF::Features
 					return true;
 			for (const auto& range : kGraphBufferRegisters)
 				if (a_register >= range.first && a_register < range.first + range.count)
+					return true;
+			for (const std::uint32_t data : kFrameDataRegisters)
+				if (data == a_register)
 					return true;
 			return false;
 		}
@@ -461,9 +497,11 @@ namespace DCLF::Features
 	static_assert(FrameTextureRegistersValid(), "a frame texture's register is below t16, past t127, Core's, a frame binding's or another frame texture's");
 	static_assert(std::size(kFrameTextureRegisters) <= Extensions::kFrameTextureSlots, "more frame textures than a colour commit samples: grow kFrameTextureSlots");
 	static_assert(GraphBufferRegistersValid(), "a graph buffer's register is below t16, past t127, Core's, a frame binding's, a frame texture's or another graph buffer's");
+	static_assert(FrameDataRegistersValid(),
+		"a frame data register is below t16, past t127, Core's, a frame binding's, a frame texture's, a graph buffer's or another's");
 	static_assert(FeatureTextureRegistersValid(),
 		"a material contributor's feature texture registers are not ascending, below t16, past t127, Core's, a frame binding's, a frame "
-		"texture's, a graph buffer's or another contributor's, or more than MaterialRecord's feature slots");
+		"texture's, a graph buffer's, a frame data register or another contributor's, or more than MaterialRecord's feature slots");
 	static_assert(FeatureTextureSlotsDecoded(), "the feature texture registers, ascending, are not DCLFMaterialTextureIndex's slots (t80 on)");
 	static_assert(FrameConstantRowsValid(),"a frame constant row is outside Core's feature rows of PS b13 or another row's");
 	static_assert(ViewBitsValid(kFeatureObjectBits, std::size(kFeatureObjectBits), 0u, 0xFFu), "a feature object bit is not one bit, is past bit 7 or is another's");

@@ -210,7 +210,7 @@ namespace SceneRenderer::Draws
 		// A table of the pass-wide blocks per face, each face's VS and PS b12 its own camera block (FrameBlockViews::Create).
 		std::shared_ptr<const FrameBlockViews> frameBlocks;
 		bool sharedLightZeroed = false;
-		// Copies of the main pass's frame buffers, filled by the commit from CPU mirrors. Replaced whole because the revision producer reads them.
+		// Copies of the main pass's frame buffers, filled by the commit from the registered frame data. Replaced whole because the revision producer reads them.
 		org::async::PublishedValue<const std::vector<FrameBuffer>> frameBuffers;
 		// Reflection: DCLF's depth, cleared per face. First person: kPOST_ZPREPASS_COPY, which FUN_1414cb6d0 binds as its pass's depth.
 		std::shared_ptr<org::PixelBuffer> depth;
@@ -318,7 +318,7 @@ namespace SceneRenderer::Draws
 	 * render frame's jitter when a_jitter. Without a_previous, c16 and c41 are zero, as for a reflection face.
 	 */
 	void PerFrameBlock(const DCLF::ShadowCameras::Camera& a_camera, std::span<const std::byte> a_frame, bool a_jitter, const PreviousCamera* a_previous, std::byte* a_out);
-	/** @brief The renderer's last VS_PerFrame upload, from the mirror or from Community Shaders' copy until the mirror sees a write. */
+	/** @brief The frame camera's block, in VS_PerFrame's layout. */
 	std::span<const std::byte> FrameBlockNow();
 
 	/** @brief A trees view commit's rows per draw family, empty for a family without faces. */

@@ -12,7 +12,7 @@ namespace DCLF::Integrations::TerrainShadows
 	namespace
 	{
 		// The view EarlyPrepass binds at t60 while terrain shadows are on. It is already this frame's at the faces' commit, which follows the shadow maps.
-		// Off, or before the map exists, EarlyPrepass binds nothing, so the captured view.
+		// Null while they are off, which the shaders test, or before the map exists.
 		void* ShadowHeightView()
 		{
 			const auto& terrainShadows = globals::features::terrainShadows;
@@ -23,7 +23,7 @@ namespace DCLF::Integrations::TerrainShadows
 		void Install(Api::InstallContext& a_context)
 		{
 			a_context.RegisterFrameTexture({ .name = "terrain shadows height", .textureRegister = kShadowHeightRegister, .view = &ShadowHeightView,
-				.capturedWhenNull = true, .graphResources = { ORGTerrainShadows::kShadowHeightId } });
+				.graphResources = { ORGTerrainShadows::kShadowHeightId } });
 		}
 	}
 

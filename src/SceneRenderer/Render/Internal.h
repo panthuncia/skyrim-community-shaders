@@ -10,7 +10,6 @@
 #include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
 #include "Snapshot/CopyGroup.h"
 #include "SceneRenderer/Observe/ReleaseGuard.h"
-#include "SceneRenderer/EngineAccess/Capture/ConstantMirror.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
