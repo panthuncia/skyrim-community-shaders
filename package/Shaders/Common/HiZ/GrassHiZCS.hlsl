@@ -20,7 +20,7 @@ struct HiZParameters
 ORG_PUSH_BLOCK(HIZ_RESOURCES(ORG_HANDLE))
 HIZ_RESOURCES(ORG_RESOURCE)
 
-// Must match HiZPyramid::kDownsampleFactor.
+// Must match kPyramidFactor in ORGViewAtmosphereVolume.cpp.
 #define HIZ_DOWNSAMPLE_FACTOR 4
 
 #if defined(CS_ORG_BINDLESS)

@@ -51,7 +51,6 @@
 #include "Features/ViewAtmosphere.h"
 #include "Features/VolumetricShadows.h"
 #include "GpuEventTimers.h"
-#include "HiZPyramid.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
 #include "Menu/ImGuiRenderer.h"
@@ -476,7 +475,6 @@ void State::Setup()
 		globals::features::truePBR.SetupResources();
 	}
 	SetupResources();
-	globals::hiZPyramid->SetupResources();
 
 	// Probe typed UAV load support before features set up their resources, so any
 	// gating logic that wants to read the log can run during feature SetupResources.

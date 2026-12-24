@@ -63,7 +63,6 @@
 #include "Features/WaterEffects.h"
 #include "Features/WetnessEffects.h"
 #include "Features/WindFeature.h"
-#include "HiZPyramid.h"
 #include "Menu.h"
 #include "ShaderCache.h"
 #include "State.h"
@@ -219,8 +218,6 @@ namespace globals
 	Profiler* profiler = &profilerInstance;
 	static TerrainHeightMap terrainHeightMapInstance;
 	TerrainHeightMap* terrainHeightMap = &terrainHeightMapInstance;
-	static HiZPyramid hiZPyramidInstance;
-	HiZPyramid* hiZPyramid = &hiZPyramidInstance;
 
 	void OnInit()
 	{
