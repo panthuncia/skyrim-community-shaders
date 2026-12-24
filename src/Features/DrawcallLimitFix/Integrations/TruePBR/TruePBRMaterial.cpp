@@ -1,4 +1,4 @@
-// TruePBR's material contributor: its pure SetupMaterial replacement, its classes' capture, and its frame sample at the frame's start.
+// TruePBR's material contributor: its pure evaluation in SetupMaterial's place, its classes' capture, and its frame sample at the frame's start.
 
 #include "Features/DrawcallLimitFix/Integrations/TruePBR/TruePBRIntegration.h"
 #include "SceneRenderer/Extensions/Materials.h"
@@ -174,7 +174,7 @@ namespace DCLF::Integrations::TruePBR
 			return glint;
 		}
 
-		// TruePBR::BSLightingShader_SetupMaterial for MTLand and MTLandLODBlend.
+		// The textures and constants of MTLand and MTLandLODBlend.
 		void Landscape(const Evaluation& a_snapshot, const MaterialPort::HookFrame& a_frame, Writer& a_write)
 		{
 			const auto& ps = ShaderConstants::LightingPS::Get();
@@ -219,7 +219,7 @@ namespace DCLF::Integrations::TruePBR
 			a_write.PS(ps.LODTexParams, lodTexParams, 4);
 		}
 
-		// TruePBR::BSLightingShader_SetupMaterial for None and TreeAnim, with its textures checked present.
+		// The textures and constants of None and TreeAnim, with the textures checked present.
 		void Object(const Evaluation& a_snapshot, std::uint32_t a_lightingFlags, const MaterialPort::HookFrame& a_frame, Writer& a_write)
 		{
 			const auto& ps = ShaderConstants::LightingPS::Get();
@@ -337,7 +337,6 @@ namespace DCLF::Integrations::TruePBR
 
 	void SampleFrame(Api::MaterialContributorFrame& a_frame)
 	{
-		// Which hook is installed and running. Hooks only install for loaded features.
 		a_frame.SetActive(globals::features::truePBR.loaded);
 	}
 
@@ -358,7 +357,7 @@ namespace DCLF::Integrations::TruePBR
 
 		const bool landscape = technique == Technique::MTLand || technique == Technique::MTLandLODBlend;
 		const bool object = technique == Technique::None || technique == Technique::TreeAnim;
-		// The hook casts by technique, so the port only covers the class that cast is right for.
+		// The technique says which class the material must be.
 		if (landscape && (a_evaluation.Feature() != kLandscapeFeature || a_evaluation.Size() < sizeof(PBRLandscape)))
 			return Api::MaterialOutcome::Uncovered;
 		if (object) {
@@ -378,7 +377,7 @@ namespace DCLF::Integrations::TruePBR
 		else if (object)
 			Object(a_evaluation, lightingFlags, frame, write);
 
-		// TexcoordOffset: the buffer index unmasked, as the hook reads it.
+		// TexcoordOffset: the buffer index unmasked.
 		const std::size_t buffer = frame.textureTransformBuffer;
 		const float texcoord[4]{ a_evaluation.At<float>(kTexCoordOffset + buffer * 8), a_evaluation.At<float>(kTexCoordOffset + buffer * 8 + 4),
 			a_evaluation.At<float>(kTexCoordScale + buffer * 8), a_evaluation.At<float>(kTexCoordScale + buffer * 8 + 4) };
