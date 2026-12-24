@@ -3,10 +3,9 @@
 # version), its slot count twice in a row (a new slice count is a version too, switched in with graphs built for it in a graph mode;
 # the second change supersedes or follows the first), the cache goes off and on again (one texel per slot while off), and every
 # setting goes back. A shot after each.
-# In a graph mode the cache follows Drawcall Limit Fix's shadow views: DCLF draws the shadow maps of the lights the rotation picks, and
+# The cache follows Drawcall Limit Fix's shadow views: DCLF draws the shadow maps of the lights the rotation picks, and
 # the cache copies the slices of the local lights it drew ("[LLF] Local light shadows follow Drawcall Limit Fix's shadow views").
-# In plain D3D11 mode the rotation filters the lights the engine draws instead.
-# Compose it: guest+llf-local-shadows, native-vulkan+llf-local-shadows, d3d11+llf-local-shadows.
+# Compose it: native-vulkan+llf-local-shadows.
 extends = ["base"]
 steps = """
 # A pinned scene, so the shots compare with references: god mode, AI off, time
@@ -56,7 +55,7 @@ shots = ["start", "res512", "slots32", "off", "on", "restored"]
 shot_refs = ["start", "res512", "slots32", "off", "on", "restored"]
 no_log = ["frame tap error", "fatal: frame revision:", "fatal: frame declaration:"]
 
-# The cache's copies and the culling ran on the render graph, never on D3D11 (skipped in plain D3D11 mode). The cache is off for
+# The cache's copies and the culling ran on the render graph. The cache is off for
 # about 300 frames of the run.
 [expect.graph_frames]
 min = { "cs.llf.local-shadows" = 1000, "cs.llf.light-culling" = 1500 }

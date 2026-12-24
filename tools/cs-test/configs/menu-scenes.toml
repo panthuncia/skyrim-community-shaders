@@ -1,6 +1,6 @@
 # The menu scenes in a load and in the world (UI3DSceneManager::Render): the loading screen's model under the load hold, an
 # inventory item (the item list entered with Right), the journal and the stats menu's constellations, a shot in each.
-# The main menu's model is menu-main. Compose it: native-vulkan+menu-scenes, guest+menu-scenes.
+# The main menu's model is menu-main. Compose it: native-vulkan+menu-scenes.
 extends = ["base"]
 steps = """
 held-frame   shot loading-model

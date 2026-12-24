@@ -851,9 +851,8 @@ def existing_slots(lab):
     return max(numbers) + 1 if numbers else 0
 
 
-# Kinds of run whose games hang the GPU when two go side by side on AMD's driver: two that present generated frames, and two
-# guest games (DXVK sharing its device with the render graph), even without frame generation.
-ONE_AT_A_TIME = ("frame-gen", "guest")
+# Kinds of run whose games hang the GPU when two go side by side on AMD's driver: two that present generated frames.
+ONE_AT_A_TIME = ("frame-gen",)
 
 
 def take_slots(lab, count, exclusive, wait_s, command, log=print, poll_s=2, alive=procs.alive, kinds=()):

@@ -15,8 +15,6 @@ SCHEMA = Schema({
         "dclf.cull": {"env": "CS_DCLF_CULL", "type": "enum", "choices": ["off", "frustum", "occlusion"]},
         "cs.hang_watchdog": {"env": "CS_HANG_WATCHDOG", "type": "int"},
         "cs.disable_features": {"env": "CS_DISABLE_FEATURES", "type": "string", "use_instead": "[features]"},
-        "org.native": {"env": "CS_ORG_NATIVE", "type": "bool"},
-        "org.enabled": {"env": "CS_ORG", "type": "bool"},
         "org.sky": {"env": "CS_ORG_SKY", "type": "bool", "sweep": True},
         "org.water": {"env": "CS_ORG_WATER", "type": "bool", "sweep": True},
         "org.ports": {"type": "preset", "values": {"all": {"CS_ORG_SKY": "1", "CS_ORG_WATER": "1"}, "none": {}}},
@@ -191,7 +189,7 @@ def test_every_shipped_config_resolves():
     for name in names:
         resolve(name, ["build.stage=x"], schema=schema)
     contract, _ = resolve("native-vulkan+quick", (), schema=schema)
-    assert contract["env"]["CS_ORG_NATIVE"] == "1" and contract["features_disabled"] == []
+    assert contract["env"]["CS_ORG_NATIVE_BACKEND"] == "vulkan" and contract["features_disabled"] == []
     assert contract["expect"]["live_frames"] == 0
     contract, _ = resolve("native-d3d12+quick", (), schema=schema)
     assert contract["env"]["CS_ORG_NATIVE_BACKEND"] == "d3d12"
@@ -311,12 +309,6 @@ def test_frame_generation_is_read_from_the_steps_and_settings(configs):
     assert not r("base", configs, [step % "off"])[1]["frame_gen"]
     (configs / "g.toml").write_text('extends = ["base"]\n[saved_settings.Upscaling]\nframeGeneration = true\n', encoding="utf-8")
     assert r("g", configs)[1]["frame_gen"]
-
-
-def test_a_guest_run_is_one_with_the_graph_on_dxvks_device(configs):
-    assert r("base", configs)[1]["guest"]
-    assert not r("base", configs, ["org.native=true"])[1]["guest"]
-    assert not r("base", configs, ["org.enabled=false"])[1]["guest"]
 
 
 def test_fly_segment_adds_options(configs):

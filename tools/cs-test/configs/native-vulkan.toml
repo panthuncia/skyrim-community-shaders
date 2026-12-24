@@ -1,6 +1,5 @@
-# Native mode on Vulkan (render-graph.md, "Native mode"): no DXVK, BasicRHI's device, ORG presents.
-# Native mode runs every port.
+# Native Vulkan (render-graph.md, "Native mode"), the default mode: BasicRHI's Vulkan device, ORG presents.
 extends = ["base"]
 
 [org]
-native = true
+backend = "vulkan"

@@ -1,5 +1,5 @@
 # Riverwood's river around noon in a rain storm: the precipitation (rain particles, its occlusion map) over the water. Two shots along
-# the river, taken apart so the rain has fallen for a while, then exit. Compose it: guest+rain, native-vulkan+rain.
+# the river, taken apart so the rain has fallen for a while, then exit. Compose it: native-vulkan+rain.
 extends = ["base"]
 steps = """
 # God mode and AI off, so the shots compare with references. The storm is locked before the coc

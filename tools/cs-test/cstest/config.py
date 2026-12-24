@@ -462,7 +462,6 @@ def flatten(merged, schema, name):
         "exclusive": bool(run.get("exclusive", False)) or uncapped,
         # Only one run of each of these kinds goes at a time (lab.take_slots).
         "frame_gen": generates_frames(steps, merged.get("saved_settings", {})),
-        "guest": env.get("CS_ORG", "1") != "0" and env.get("CS_ORG_NATIVE", "0") == "0",
         "timing": bool(run.get("timing", False)),
         "affinity": run.get("affinity", 0),
         "autoload_off": autoload_mod if autoload_off else "",

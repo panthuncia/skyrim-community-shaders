@@ -8,7 +8,7 @@ steps = """
 # Dragonsreach's windows move with the hour), the weather locked, the Health Low tutorial closed.
 world-ready      pin SkyrimClear 13
 # Flicker after the save's load, once the pinned scene's steps stopped the fight (a fight's swings and hits flicker in every
-# mode, d3d11 too).
+# mode).
 +0               burst load-save:120
 +30              console coc WhiterunDragonsreach
 # Flicker after the load: consecutive frames from the first world frame under the kept loading menu, through the load
@@ -41,7 +41,7 @@ reach = "world-ready"
 shots = ["dragonsreach", "dragonsreach2", "vl-custom", "vl-exterior"]
 shot_refs = ["dragonsreach", "dragonsreach2", "vl-custom", "vl-exterior"]
 
-# Calibrated on d3d11 and guest at these scenes: their worst spike was 14.8 (Riverwood's turning water
+# Calibrated at these scenes: the worst spike was 14.8 (Riverwood's turning water
 # wheel at 25 frames a second), with at most 3 tiles flickering twice; a flickering river reached 54 and 68-138 tiles.
 [expect.flicker]
 max_spike = 20

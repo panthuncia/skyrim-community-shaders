@@ -1,6 +1,6 @@
 # Physical Sky with its volumetric clouds turned on after world-ready, a shot once the temporal history has filled and one
-# 900 frames later, exit. The saved settings keep the clouds off. Compose it: guest+clouds, native-vulkan+clouds,
-# native-d3d12+clouds, d3d11+clouds.
+# 900 frames later, exit. The saved settings keep the clouds off. Compose it: native-vulkan+clouds,
+# native-d3d12+clouds.
 extends = ["base"]
 steps = """
 world-ready+30  setting PhysicalSky.enableVolumetricClouds=true

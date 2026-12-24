@@ -1,5 +1,5 @@
 # The world map at noon in clear weather, opened from Whiterun through the UI message queue (no input), two shots a few frames
-# apart, then the map closed and exit. Compose it: guest+map, native-vulkan+map, d3d11+map.
+# apart, then the map closed and exit. Compose it: native-vulkan+map.
 extends = ["base"]
 steps = """
 # God mode and AI off (Whiterun's NPCs wander), so the shots compare with references.

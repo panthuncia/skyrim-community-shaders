@@ -1,5 +1,5 @@
 # The main menu's model (MistMenu, UI3DSceneManager::Render scheme 4): the autoload mod is off, so the game waits at the main
-# menu; a shot there, the detector tables, then exit. Compose it: native-vulkan+menu-main, guest+menu-main.
+# menu; a shot there, the detector tables, then exit. Compose it: native-vulkan+menu-main.
 extends = ["base"]
 steps = """
 main-menu+240  shot main-menu

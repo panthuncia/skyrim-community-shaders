@@ -4,7 +4,7 @@
 # the top left, green where the depth holds geometry, clear over the sky. A null engine view would leave the inset black and no
 # green. "foreigndepth check" fails the run when native's side device read no engine texture.
 # Compose it with a mode: native-vulkan+compat-foreigndepth, native-vulkan-lockstep+compat-foreigndepth,
-# native-d3d12-lockstep+compat-foreigndepth, guest+compat-foreigndepth.
+# native-d3d12-lockstep+compat-foreigndepth.
 extends = ["base"]
 steps = """
 world-ready  console tgm

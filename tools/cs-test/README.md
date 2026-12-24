@@ -55,7 +55,7 @@ Each file's first lines say what it covers and what a failure looks like. Put a 
 
 | Group | Configs |
 |---|---|
-| Modes | `native-vulkan`, `native-d3d12`; `native-vulkan-lockstep`, `native-d3d12-lockstep` (no render thread); `guest` (the graph on DXVK's device); `d3d11` (no graph) |
+| Modes | `native-vulkan`, `native-d3d12`; `native-vulkan-lockstep`, `native-d3d12-lockstep` (no render thread) |
 | Shared | `base`; `make-calm-save` makes the save it loads |
 | First look | `quick` (one shot at the save), `native-tour` (cells and menus), `native-interior`, `quit-cycles` (to the main menu and back, five times) |
 | Views and menus | `first-person-switch`, `fp-spells`, `menu-scenes`, `menu-main`, `menu-window-resize`, `map`, `map-local-interior`, `cs-editor` |
@@ -269,8 +269,8 @@ Nothing outside the lab changes: not MO2, not the installed game, not your INIs 
 lets several games start, reports how far loading came, and records who touched the cursor or the focus.
 
 **Slots.** `--slots`, `CS_TEST_SLOTS` or `slots` in the settings (3) is how many runs go at once. Without a free slot a run is refused, or
-waits up to `--wait S`. A run with `run.exclusive` or `game.uncapped` takes every slot. Only one guest run and one run with frame
-generation go at a time, since two hang the GPU.
+waits up to `--wait S`. A run with `run.exclusive` or `game.uncapped` takes every slot. Only one run with frame generation goes
+at a time, since two hang the GPU.
 
 **Shader caches.** Reuse a stage name whose cache is recent, or take a new name: its cache starts as a copy of the newest one. A run that timed
 out while it compiled kept what it had, so run it again. `build.shader_cache = "cold"` starts from nothing and `"private"` from the stage's

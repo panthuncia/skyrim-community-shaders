@@ -372,10 +372,6 @@ def graph_frames(contract, status):
     if not expected:
         result["skipped"] = "nothing expected"
         return result
-    if contract.get("env", {}).get("CS_ORG") == "0":
-        # Plain D3D11 mode: nothing runs on the graph.
-        result["skipped"] = "skipped (CS_ORG=0)"
-        return result
     if not isinstance(report, dict):
         result["failures"].append("no graph_frames report in the status file (a Release build or an older build)")
         return result

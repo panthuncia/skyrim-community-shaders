@@ -138,7 +138,7 @@ def test_a_timing_run_takes_and_releases_a_hold(fake, game, monkeypatch):  # noq
         real_launch(slot, log, affinity)
 
     monkeypatch.setattr(runner.lab_mod, "launch", launch)
-    result = runner.run(fake, "guest+quick", ["run.timing=true"], stage="p35", log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", ["run.timing=true"], stage="p35", log=lambda *_: None)
     assert result["outcome"] == "passed", result["reason"]
     assert seen[0]["owner"] == "p35" and seen[0]["pid"]
     assert holds.current(fake)["hold"] is None
@@ -146,7 +146,7 @@ def test_a_timing_run_takes_and_releases_a_hold(fake, game, monkeypatch):  # noq
 
 def test_a_timing_run_uses_the_callers_hold(fake, game):  # noqa: F811
     holds.take(fake, "lead-a", 30, "perf block")
-    result = runner.run(fake, "guest+quick", ["run.timing=true"], stage="p35", log=lambda *_: None, hold_owner="lead-a")
+    result = runner.run(fake, "native-vulkan+quick", ["run.timing=true"], stage="p35", log=lambda *_: None, hold_owner="lead-a")
     assert result["outcome"] == "passed", result["reason"]
     # The caller's hold stays.
     assert holds.current(fake)["hold"]["reason"] == "perf block"
@@ -154,19 +154,19 @@ def test_a_timing_run_uses_the_callers_hold(fake, game):  # noqa: F811
 
 def test_a_timing_run_waits_for_another_owner(fake, game):  # noqa: F811
     holds.take(fake, "lead-a", 30)
-    result = runner.run(fake, "guest+quick", ["run.timing=true"], stage="p35", log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", ["run.timing=true"], stage="p35", log=lambda *_: None)
     assert result["outcome"] == "not-run" and "held by lead-a" in result["reason"]
     assert game.seen_test_file is None
     # Non-timing runs and --no-hold ignore holds.
-    assert runner.run(fake, "guest+quick", [], stage="p35", log=lambda *_: None)["outcome"] == "passed"
-    assert runner.run(fake, "guest+quick", ["run.timing=true"], stage="p35", log=lambda *_: None, use_hold=False)["outcome"] == "passed"
+    assert runner.run(fake, "native-vulkan+quick", [], stage="p35", log=lambda *_: None)["outcome"] == "passed"
+    assert runner.run(fake, "native-vulkan+quick", ["run.timing=true"], stage="p35", log=lambda *_: None, use_hold=False)["outcome"] == "passed"
     assert holds.current(fake)["hold"]["owner"] == "lead-a"
 
 
 def test_the_timing_configs_are_timing_runs():
     _, harness, _ = runner.resolve_with_diff("perf-taa", [], stage="x")
     assert harness["timing"]
-    _, harness, _ = runner.resolve_with_diff("guest+quick", [], stage="x")
+    _, harness, _ = runner.resolve_with_diff("native-vulkan+quick", [], stage="x")
     assert not harness["timing"]
 
 

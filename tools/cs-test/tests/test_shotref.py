@@ -113,7 +113,7 @@ def test_accept_then_check(fake, pictures):
 
 
 def test_only_passed_runs_are_accepted(fake, pictures):
-    run_dir = make_run(fake, "guest+quick", "crashed", {"start": pictures["ref"]}, outcome="crashed")
+    run_dir = make_run(fake, "native-vulkan+quick", "crashed", {"start": pictures["ref"]}, outcome="crashed")
     with pytest.raises(ValueError, match="only a passed run"):
         shotref.accept(fake, run_dir, log=lambda *_: None)
 

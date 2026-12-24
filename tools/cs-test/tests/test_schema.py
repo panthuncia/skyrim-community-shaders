@@ -15,7 +15,7 @@ DUMP = {
     "switches": [
         {"name": "CS_DCLF_CULL", "key": "dclf.cull", "type": "enum", "default": "occlusion", "choices": ["off", "frustum", "occlusion"],
          "kind": "feature", "family": "dclf", "description": "culling"},
-        {"name": "CS_ORG_NATIVE", "key": "org.native", "type": "bool", "default": "0", "choices": [], "kind": "other", "family": "org", "description": ""},
+        {"name": "CS_ORG_NATIVE_LOCKSTEP", "key": "org.lockstep", "type": "bool", "default": "0", "choices": [], "kind": "other", "family": "org", "description": ""},
         {"name": "CS_HANG_WATCHDOG", "key": "cs.hang_watchdog", "type": "int", "default": "", "choices": [], "kind": "other", "family": "cs", "description": ""},
         {"name": "CS_DISABLE_FEATURES", "key": "cs.disable_features", "type": "string", "default": "", "choices": [], "kind": "other", "family": "cs",
          "description": ""},
@@ -27,7 +27,7 @@ DUMP = {
 def test_the_dump_is_the_schema():
     schema = Schema(from_dump(DUMP))
     assert schema.get("dclf.cull")["choices"] == ["off", "frustum", "occlusion"] and schema.get("dclf.cull")["default"] == "occlusion"
-    assert schema.get("org.native")["default"] is False and schema.get("org.native")["env"] == "CS_ORG_NATIVE"
+    assert schema.get("org.lockstep")["default"] is False and schema.get("org.lockstep")["env"] == "CS_ORG_NATIVE_LOCKSTEP"
     assert "default" not in schema.get("cs.hang_watchdog")
     assert schema.get("cs.disable_features")["use_instead"].startswith("[features]")
     assert schema.get("features.Skylighting")["sweep"] and schema.expand("features.*") == ["features.Skylighting", "features.Upscaling"]
@@ -51,7 +51,7 @@ def test_bad_rows_are_named():
     rows[2]["type"] = "float"
     rows[4]["choices"] = ["a"]
     problems = check_dump({**DUMP, "switches": rows})
-    assert any("CS_ORG_NATIVE: key" in p for p in problems) and any("CS_HANG_WATCHDOG: type" in p for p in problems)
+    assert any("CS_ORG_NATIVE_LOCKSTEP: key" in p for p in problems) and any("CS_HANG_WATCHDOG: type" in p for p in problems)
     assert any("CS_ORG_TAP_ERROR_TEST: an enum" in p for p in problems)
 
 
@@ -67,7 +67,7 @@ def test_schema_copies_a_dump_and_check_schema_compares(fake, tmp_path):
     changed["switches"][1]["default"] = "1"
     changed["switches"].append({"name": "CS_NEW", "key": "", "type": "string", "kind": "other", "family": "cs"})
     lines.clear()
-    assert commands.schema_differences(DUMP, changed) == ["added: CS_NEW (cs, other)", "default differs for CS_ORG_NATIVE: '0' -> '1'"]
+    assert commands.schema_differences(DUMP, changed) == ["added: CS_NEW (cs, other)", "default differs for CS_ORG_NATIVE_LOCKSTEP: '0' -> '1'"]
     dump.write_text(json.dumps({**DUMP, "dclf_complete": False}), encoding="utf-8")
     assert not commands.write_schema(fake, out=out, log=lines.append)
     assert any("DCLF" in line for line in lines)

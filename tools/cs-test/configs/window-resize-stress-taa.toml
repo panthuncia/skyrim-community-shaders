@@ -40,5 +40,5 @@ timeout_s = 420
 reach = "world-ready"
 shots = ["start", "small0", "large0", "small1", "large1", "small2", "large2", "small3", "large3", "small4", "large4", "small5", "large5"]
 # DCLF draws black after a resize if its shadow mask binding names the old target. Native's references
-# have the HUD scaled and masked and the river right at both sizes; guest's too.
+# have the HUD scaled and masked and the river right at both sizes.
 shot_refs = ["start", "small0", "large0", "small1", "large1", "small2", "large2", "small3", "large3", "small4", "large4", "small5", "large5"]

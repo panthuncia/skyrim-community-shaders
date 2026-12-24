@@ -518,7 +518,7 @@ def run(paths, spec, sets=(), label=None, stage=None, dry_run=False, wait_lock=0
             return {"outcome": "not-run", "reason": str(error)}
     try:
         claim = lab_mod.take_slots(lab, lab_mod.slot_count(paths, slots), exclusive, wait_lock, command, log=log,
-                                   kinds=[kind for kind, on in (("frame-gen", harness["frame_gen"]), ("guest", harness["guest"])) if on])
+                                   kinds=["frame-gen"] if harness["frame_gen"] else [])
     except BaseException:
         if hold_taken:
             holds.release(paths, hold_taken)

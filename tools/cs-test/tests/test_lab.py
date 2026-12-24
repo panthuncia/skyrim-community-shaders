@@ -220,17 +220,6 @@ def test_no_free_slot_gives_the_frame_generation_lock_back(fake):
     assert not (fake.locks / "frame-gen.lock").exists()
 
 
-def test_one_guest_run_at_a_time(fake):
-    lab = lab_mod.Lab(fake)
-    fake.locks.mkdir(parents=True, exist_ok=True)
-    (fake.locks / "guest.lock").write_text(json.dumps({"pid": 4242, "command": "a"}))
-    live = {"log": lambda *_: None, "alive": lambda pid: pid == 4242}
-    with pytest.raises(locks.LockError):
-        lab_mod.take_slots(lab, 2, False, 0, "b", kinds=["guest", "frame-gen"], **live)
-    assert not (fake.locks / "frame-gen.lock").exists()
-    lab_mod.take_slots(lab, 2, False, 0, "native", **live).release()
-
-
 def test_shader_cache_seed_merge_and_conflict(fake):
     lab = lab_mod.Lab(fake)
     a, b = lab.slot(0), lab.slot(1)

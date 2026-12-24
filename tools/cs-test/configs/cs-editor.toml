@@ -1,6 +1,6 @@
 # The CS Editor's viewport window, which shows a copy of the finished frame: the world without the editor, the editor over it, the
 # editor after the camera turned (a viewport that keeps an old picture still shows the first view), and the world again. Look at
-# the pictures: nothing here checks the viewport's contents. Compose it: d3d11+cs-editor, guest+cs-editor, native-vulkan+cs-editor.
+# the pictures: nothing here checks the viewport's contents. Compose it: native-vulkan+cs-editor.
 extends = ["base"]
 steps = """
 world-ready  console tgm

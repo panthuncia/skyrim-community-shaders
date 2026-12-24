@@ -136,38 +136,38 @@ def test_run_passed_in_a_slot(fake, game):
 
 
 def test_named_save_turns_the_autoload_mod_off(fake, game):
-    result = runner.run(fake, "guest+quick", ["game.save=Old"], stage="p35", log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", ["game.save=Old"], stage="p35", log=lambda *_: None)
     assert result["outcome"] == "passed", result["reason"]
     assert game.seen_saves == ["Old.ess"] and "StartOnSave.esp" not in game.seen_plugins
 
 
 def test_missing_save_is_not_run(fake, game):
-    result = runner.run(fake, "guest+quick", ["game.save=Nope"], stage="p35", log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", ["game.save=Nope"], stage="p35", log=lambda *_: None)
     assert result["outcome"] == "not-run" and "save 'Nope' not found" in result["reason"]
     assert game.seen_test_file is None
 
 
 def test_a_game_still_running_is_killed_by_pid(fake, game):
     game.exit_after_outcome = False
-    result = runner.run(fake, "guest+quick", [], stage="p35", log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", [], stage="p35", log=lambda *_: None)
     assert game.stopped == [111] and result["lab"]["killed"]
 
 
 def test_steam_must_run(fake, game, monkeypatch):
     monkeypatch.setattr(procs, "find", lambda image: [])
-    result = runner.run(fake, "guest+quick", [], stage="p35", log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", [], stage="p35", log=lambda *_: None)
     assert result["outcome"] == "not-run" and "Steam is not running" in result["reason"]
 
 
 def test_missing_shot_fails(fake, game):
     game.shots = ()
-    result = runner.run(fake, "guest+quick", [], stage="p35", log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", [], stage="p35", log=lambda *_: None)
     assert result["outcome"] == "failed" and "start" in result["reason"]
 
 
 def test_frozen_image_fails(fake, game):
     game.live = (10, 10)
-    result = runner.run(fake, "guest+quick", ["expect.live_frames=30"], stage="p35", log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", ["expect.live_frames=30"], stage="p35", log=lambda *_: None)
     assert result["outcome"] == "failed" and "frozen final target" in result["reason"]
     assert result["live_image"]["same"]
 
@@ -175,31 +175,31 @@ def test_frozen_image_fails(fake, game):
 def test_reference_shots_are_checked(fake, game):
     fake.refs.mkdir()
     (fake.refs / "abc.png").write_bytes(tiny_png(10))
-    fake.refs_manifest.write_text(json.dumps({"guest+quick/start": {"sha256": "abc", "run": "r"}}))
-    result = runner.run(fake, "guest+quick", [], stage="p35", log=lambda *_: None)
+    fake.refs_manifest.write_text(json.dumps({"native-vulkan+quick/start": {"sha256": "abc", "run": "r"}}))
+    result = runner.run(fake, "native-vulkan+quick", [], stage="p35", log=lambda *_: None)
     # The fake game's shot is not a PNG: the check fails the run and says which shot.
     assert result["outcome"] == "failed" and "shot start: unreadable" in result["reason"]
     assert result["shot_refs"]["checked"]
-    result = runner.run(fake, "guest+quick", ["expect.shot_refs=[]"], stage="p35", log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", ["expect.shot_refs=[]"], stage="p35", log=lambda *_: None)
     assert result["outcome"] == "passed" and not result["shot_refs"]["checked"]
 
 
 def test_missing_live_shots_fail(fake, game):
     game.live = None
-    result = runner.run(fake, "guest+quick", ["expect.live_frames=30"], stage="p35", log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", ["expect.live_frames=30"], stage="p35", log=lambda *_: None)
     assert result["outcome"] == "failed" and "live-image shots missing" in result["reason"]
 
 
 def test_live_check_off(fake, game):
     game.live = None
-    result = runner.run(fake, "guest+quick", ["expect.live_frames=0"], stage="p35", log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", ["expect.live_frames=0"], stage="p35", log=lambda *_: None)
     assert result["outcome"] == "passed", result["reason"]
 
 
 def test_device_lost(fake, game):
     game.status_name = "device-lost"
     game.shots = ()
-    result = runner.run(fake, "guest+quick", [], stage="p35", log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", [], stage="p35", log=lambda *_: None)
     assert result["outcome"] == "device-lost"
     assert result["fault"]["address"] == "0x1f0380000"
     assert "3 frames after world-ready" in result["summary"]
@@ -208,7 +208,7 @@ def test_device_lost(fake, game):
 def test_crash_before_status(fake, game):
     game.die = True
     game.shots = ()
-    result = runner.run(fake, "guest+quick", [], stage="p35", log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", [], stage="p35", log=lambda *_: None)
     assert result["outcome"] == "crashed" and "before it wrote a status file" in result["reason"]
 
 
@@ -216,12 +216,12 @@ def test_helper_error_names_the_reason(fake, game):
     game.die = True
     game.shots = ()
     game.helper_error = "CS_TEST_LAB_HOME is not set"
-    result = runner.run(fake, "guest+quick", [], stage="p35", log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", [], stage="p35", log=lambda *_: None)
     assert result["outcome"] == "crashed" and "lab helper stopped the game: CS_TEST_LAB_HOME is not set" in result["reason"]
 
 
 def test_config_error_touches_nothing(fake, game):
-    result = runner.run(fake, "guest+quick", ["dclf.shadowz=false"], stage="p35", log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", ["dclf.shadowz=false"], stage="p35", log=lambda *_: None)
     assert result["outcome"] == "config-error"
     assert not fake.lab.exists() and not fake.runs.exists()
 
@@ -233,7 +233,7 @@ def test_dry_run_touches_nothing(fake, game):
 
 
 def test_no_stage(fake, game):
-    result = runner.run(fake, "guest+quick", [], log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", [], log=lambda *_: None)
     assert result["outcome"] == "config-error"
 
 
@@ -245,7 +245,7 @@ GRAPH_REPORT = {"graph_frames": {"frames": 900, "clients": {
 
 def test_graph_frames_held(fake, game):
     game.report = GRAPH_REPORT
-    result = runner.run(fake, "guest+quick", ['expect.graph_frames={min={"cs.ssgi"=300}}'], stage="p35", log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", ['expect.graph_frames={min={"cs.ssgi"=300}}'], stage="p35", log=lambda *_: None)
     assert result["outcome"] == "passed", result["reason"]
     assert result["graph_frames"]["failures"] == [] and result["graph_frames"]["report"] == GRAPH_REPORT["graph_frames"]
     # The copy of the final status in the run folder is what the check read.
@@ -255,7 +255,7 @@ def test_graph_frames_held(fake, game):
 def test_graph_frames_fail(fake, game):
     game.report = GRAPH_REPORT
     sets = ['expect.graph_frames={min={"cs.ssgi"=1000, "cs.fog"=1}}']
-    result = runner.run(fake, "guest+quick", sets, stage="p35", log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", sets, stage="p35", log=lambda *_: None)
     assert result["outcome"] == "failed" and result["outcome_by"] == "harness"
     assert result["reason"] == ("cs.ssgi ran on the graph in 812 frames, at least 1000 expected; cs.fog ran on the graph in 0 frames, at least 1 expected "
                                 "(harness)")
@@ -264,15 +264,9 @@ def test_graph_frames_fail(fake, game):
 
 
 def test_graph_frames_missing_report(fake, game):
-    result = runner.run(fake, "guest+quick", ['expect.graph_frames={min={"cs.ssgi"=1}}'], stage="p35", log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", ['expect.graph_frames={min={"cs.ssgi"=1}}'], stage="p35", log=lambda *_: None)
     assert result["outcome"] == "failed"
     assert result["reason"] == "no graph_frames report in the status file (a Release build or an older build) (harness)"
-
-
-def test_graph_frames_skipped_in_d3d11_mode(fake, game):
-    result = runner.run(fake, "d3d11+quick", ['expect.graph_frames={min={"cs.ssgi"=300}}'], stage="p35", log=lambda *_: None)
-    assert result["outcome"] == "passed", result["reason"]
-    assert result["graph_frames"]["skipped"] == "skipped (CS_ORG=0)"
 
 
 def test_graph_frames_unit():
@@ -297,7 +291,7 @@ def test_saved_settings_over_overwrite_copy(fake, game):
     target.write_bytes(original)
     messages = []
     sets = ['saved_settings.Screen Space GI={Enabled=true, Settings={Quality=3}}']
-    result = runner.run(fake, "guest+quick", sets, stage="p35", log=messages.append)
+    result = runner.run(fake, "native-vulkan+quick", sets, stage="p35", log=messages.append)
     assert result["outcome"] == "passed", result["reason"]
     assert game.seen_settings == {"Advanced": {"Shader Store Max MB": runner.LAB_SHADER_STORE_MB}, "Screen Space GI": {"Enabled": True, "Settings": {"Quality": 3, "Blur": 2}}, "Other": 5, "Menu": {"ShowPerformanceOverlay": False, "FirstTimeSetupCompleted": True}, "Presets": SEEN_PRESETS}
     assert any(m.startswith("Saved settings: ") and "Screen Space GI" in m and "written into slot 0" in m for m in messages)
@@ -309,17 +303,17 @@ def test_saved_settings_from_the_staged_mod(fake, game):
     staged = fake.mods / "CS AB p35" / runner.SETTINGS_USER
     staged.parent.mkdir(parents=True, exist_ok=True)
     staged.write_text('{"Screen Space GI": {"Enabled": false, "Settings": {"Blur": 2}}}', encoding="utf-8")
-    result = runner.run(fake, "guest+quick", ['saved_settings.Screen Space GI={Enabled=true, Settings={Quality=3}}'], stage="p35", log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", ['saved_settings.Screen Space GI={Enabled=true, Settings={Quality=3}}'], stage="p35", log=lambda *_: None)
     assert result["outcome"] == "passed", result["reason"]
     assert game.seen_settings == {"Advanced": {"Shader Store Max MB": runner.LAB_SHADER_STORE_MB}, "Screen Space GI": {"Enabled": True, "Settings": {"Blur": 2, "Quality": 3}}, "Menu": {"ShowPerformanceOverlay": False, "FirstTimeSetupCompleted": True}, "Presets": SEEN_PRESETS}
     assert staged.read_text(encoding="utf-8") == '{"Screen Space GI": {"Enabled": false, "Settings": {"Blur": 2}}}'
     # The next run's slot build puts the staged copy back.
-    runner.run(fake, "guest+quick", [], stage="p35", log=lambda *_: None)
+    runner.run(fake, "native-vulkan+quick", [], stage="p35", log=lambda *_: None)
     assert game.seen_settings == {"Advanced": {"Shader Store Max MB": runner.LAB_SHADER_STORE_MB}, "Screen Space GI": {"Enabled": False, "Settings": {"Blur": 2}}, "Menu": {"ShowPerformanceOverlay": False, "FirstTimeSetupCompleted": True}, "Presets": SEEN_PRESETS}
 
 
 def test_saved_settings_from_nothing(fake, game):
-    result = runner.run(fake, "guest+quick", ['saved_settings.Disable at Boot={"Light Limit Fix"=true}'], stage="p35", log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", ['saved_settings.Disable at Boot={"Light Limit Fix"=true}'], stage="p35", log=lambda *_: None)
     assert result["outcome"] == "passed", result["reason"]
     assert game.seen_settings == {"Advanced": {"Shader Store Max MB": runner.LAB_SHADER_STORE_MB}, "Disable at Boot": {"Light Limit Fix": True}, "Menu": {"ShowPerformanceOverlay": False, "FirstTimeSetupCompleted": True}, "Presets": SEEN_PRESETS}
 
@@ -328,28 +322,28 @@ def test_saved_settings_unreadable_file_is_left_alone(fake, game):
     target = fake.overwrite / runner.SETTINGS_USER
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text("{ not json", encoding="utf-8")
-    result = runner.run(fake, "guest+quick", ['saved_settings.Screen Space GI={Enabled=true}'], stage="p35", log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", ['saved_settings.Screen Space GI={Enabled=true}'], stage="p35", log=lambda *_: None)
     assert result["outcome"] == "not-run" and "does not parse" in result["reason"]
     assert target.read_text(encoding="utf-8") == "{ not json"
     assert game.seen_test_file is None
 
 
 def test_game_ini_goes_into_the_slot(fake, game):
-    runner.run(fake, "guest+quick", ['game_ini.Bethesda.net={bEnablePlatform=false}'], stage="p35", log=lambda *_: None)
+    runner.run(fake, "native-vulkan+quick", ['game_ini.Bethesda.net={bEnablePlatform=false}'], stage="p35", log=lambda *_: None)
     text = (game.slot.documents / "Skyrim.ini").read_text(encoding="latin-1")
     assert "[Bethesda.net]\nbEnablePlatform=0" in text and "bAlwaysActive=1" in text
     assert (fake.game_documents / "Skyrim.ini").read_text() == "[General]\nsLanguage=ENGLISH\n"
 
 
 def test_prefs_ini_goes_into_the_slot(fake, game):
-    result = runner.run(fake, "guest+quick", ["prefs_ini.Display={bSAO_CS_Enable=true}"], stage="p35", log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", ["prefs_ini.Display={bSAO_CS_Enable=true}"], stage="p35", log=lambda *_: None)
     assert result["outcome"] == "passed", result["reason"]
     assert "bSAO_CS_Enable=1" in (game.slot.documents / "SkyrimPrefs.ini").read_text(encoding="latin-1")
     assert (fake.game_documents / "SkyrimPrefs.ini").read_text() == "[Display]\niSize W=1920\n"
 
 
 def test_uncapped_is_exclusive_and_takes_every_slot(fake, game):
-    result = runner.run(fake, "guest+quick", ["game.uncapped=true"], stage="p35", log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", ["game.uncapped=true"], stage="p35", log=lambda *_: None)
     assert result["outcome"] == "passed", result["reason"]
     assert result["lab"]["exclusive"] and result["lab"]["slots"] == [0, 1, 2]
     assert "SKSE/Plugins/SSEDisplayTweaks_custom.ini" in game.seen_data
@@ -363,11 +357,11 @@ def test_format_diff_shows_await():
 def test_scheduler_sized_for_the_run_cpus(fake, game):
     # The scheduler's line names the CPUs it sized itself for: the run's affinity, else the machine's.
     game.log_extra = "[15:22:17.000] [1] [I] [Scheduler] oneTBB: 16 CPUs, 8 workers (2 hot threads); at once: ...\n"
-    result = runner.run(fake, "guest+quick", ["run.affinity=4"], stage="p35", log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", ["run.affinity=4"], stage="p35", log=lambda *_: None)
     assert result["outcome"] == "failed" and "sized itself for 16 CPUs, the run had 4" in result["reason"]
     assert game.affinity == 4
     game.log_extra = "[15:22:17.000] [1] [I] [Scheduler] oneTBB: 4 CPUs, 2 workers (2 hot threads); at once: ...\n"
-    result = runner.run(fake, "guest+quick", ["run.affinity=4"], stage="p35", log=lambda *_: None)
+    result = runner.run(fake, "native-vulkan+quick", ["run.affinity=4"], stage="p35", log=lambda *_: None)
     assert result["outcome"] == "passed", result["reason"]
 
 
@@ -423,7 +417,7 @@ def test_refused_creation_fails_any_run(tmp_path):
 
 
 def test_forbidden_lines_in_dxvks_log_fail_the_run(tmp_path):
-    """Guest: DXVK owns the Vulkan instance, so the validation layer's messages are in its log, not in CS's."""
+    """The side device's DXVK writes its own log, which holds the validation messages of its Vulkan device."""
     from cstest.outcome import Final
     from cstest.paths import LOG_FILE
     (tmp_path / LOG_FILE).write_text("[I] clean\n")

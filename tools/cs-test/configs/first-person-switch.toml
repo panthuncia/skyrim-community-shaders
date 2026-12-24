@@ -1,6 +1,6 @@
 # The first-person view after pov switches, back and forth twice, then in an interior after a coc. Each first-person shot should
 # match the others and a load into first person. The shadow shots look down in sunlight and in Dragonsreach: the player casts
-# no body shadow in first person (the engine hides the third-person root). Compose it: guest+first-person-switch, native-vulkan+first-person-switch.
+# no body shadow in first person (the engine hides the third-person root). Compose it: native-vulkan+first-person-switch.
 extends = ["base"]
 steps = """
 # A pinned scene, so the shots compare with references: god mode, AI off, time

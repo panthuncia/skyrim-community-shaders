@@ -121,8 +121,8 @@ def test_summary_line():
     assert line.startswith("native-vulkan+quick [refs2]: device-lost 3 frames after world-ready")
     assert "fault 0x1f0380000" in line and line.endswith("shots: none")
     assert frames_after(s) == 3
-    line = summary_line("guest+quick", "", Final("passed", "", "game"), status("passed"), ["start"])
-    assert line == "guest+quick: passed; shots: start"
+    line = summary_line("native-vulkan+quick", "", Final("passed", "", "game"), status("passed"), ["start"])
+    assert line == "native-vulkan+quick: passed; shots: start"
 
 
 def test_interactive_run_ends_when_the_game_closes():

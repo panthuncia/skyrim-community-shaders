@@ -1,6 +1,5 @@
 # The diagnostic capture cancelled in every phase. After each cancel nothing may stay armed, right away and once the capture's folder
-# is gone, which every job the capture started holds. Then a whole capture must still come out. Compose it: native-vulkan+capture-cancel,
-# d3d11+capture-cancel. With --set 'env.CS_TEST_CAPTURE_SECTIONS="leak"' the run must fail: that section stays on after a cancel.
+# is gone, which every job the capture started holds. Then a whole capture must still come out. Compose it: native-vulkan+capture-cancel. With --set 'env.CS_TEST_CAPTURE_SECTIONS="leak"' the run must fail: that section stays on after a cancel.
 extends = ["base"]
 steps = """
 world-ready     console tgm

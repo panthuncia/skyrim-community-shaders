@@ -1,6 +1,6 @@
 # The first-person view's own effects: Flames equipped in both hands (the hand fire, whose art has a heat refraction mesh) and
 # Flame Cloak cast on the player (a membrane on the player's own arms), looked at in first person. The pinned scene of membranes.
-# Compose it: d3d11+fp-spells, native-vulkan+fp-spells, and compare the shots with d3d11's.
+# Compose it: native-vulkan+fp-spells.
 extends = ["base"]
 steps = """
 # A pinned scene, so the shots compare with references: god mode, AI off, time

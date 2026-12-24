@@ -4,8 +4,7 @@
 # and of the wall the sun reaches, each with its shadow mask and the
 # volumetric lighting (which the panes clip through its own copy of the shadow maps), then a coc out, where
 # the window entry maps are released. The run fails when the window maps never drew (expect.graph_frames). Compose it with a
-# mode, `native-vulkan+interior-sun-windows`, `native-d3d12+interior-sun-windows`, `guest+interior-sun-windows`,
-# `d3d11+interior-sun-windows` (the reference, which draws them on D3D11 and skips the graph check).
+# mode, `native-vulkan+interior-sun-windows`, `native-d3d12+interior-sun-windows`.
 steps = """
 # God mode first: a hostile NPC in the save can kill the player before the shots.
 world-ready      console tgm

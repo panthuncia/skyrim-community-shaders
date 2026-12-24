@@ -1,5 +1,4 @@
-# Native mode (CS_ORG_NATIVE=1, render-graph.md "Native mode"): no DXVK, BasicRHI's device, ORG presents. Native mode runs
-# every port. Read the "[ORG native] stage" lines for how far
+# Native mode (render-graph.md "Native mode") over a few places. Read the "[ORG native] stage" lines for how far
 # the start got, and "[ORG native] ... calls" and "[ORG] tripwire:" lines for what still calls D3D11. A main menu shot, then
 # Whiterun and Dragonsreach.
 extends = ["native-vulkan"]

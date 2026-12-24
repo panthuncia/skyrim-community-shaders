@@ -1,5 +1,5 @@
 # Riverwood's river at noon in clear weather: a shot down at the water (its reflection: the water reflection's cube faces) and one
-# along it, then exit. Compose it: guest+river, native-vulkan+river, native-d3d12+river.
+# along it, then exit. Compose it: native-vulkan+river, native-d3d12+river.
 extends = ["base"]
 steps = """
 # God mode and AI off (NPCs wander), so the shots compare with references.
@@ -28,7 +28,7 @@ reach = "world-ready"
 shots = ["river", "river-east"]
 shot_refs = ["river", "river-east"]
 
-# Calibrated on d3d11 and guest at these scenes: their worst spike was 14.8 (Riverwood's turning water
+# Calibrated at these scenes: the worst spike was 14.8 (Riverwood's turning water
 # wheel at 25 frames a second), with at most 3 tiles flickering twice; a flickering river reached 54 and 68-138 tiles.
 [expect.flicker]
 max_spike = 20

@@ -1,6 +1,5 @@
 # HDR Display turned on mid-session (the hdr step, as its menu toggle does), a shot in HDR, then off again and a shot in SDR.
-# HDR shots are HDR10 PNGs (PQ, Rec. 2020): judge brightness on an HDR display. Compose it: native-d3d12+hdr, native-vulkan+hdr,
-# guest+hdr, d3d11+hdr.
+# HDR shots are HDR10 PNGs (PQ, Rec. 2020): judge brightness on an HDR display. Compose it: native-d3d12+hdr, native-vulkan+hdr.
 extends = ["base"]
 steps = """
 world-ready+60  shot sdr
@@ -29,6 +28,6 @@ reach = "world-ready"
 shots = ["sdr", "hdr-2", "hdr", "hdr-menu", "sdr-2", "sdr-after"]
 no_log = ["frame tap error", "fatal: frame revision:", "the engine is creating its render targets again"]
 
-# HDR Display's composite is registered at setup's build and never composes on D3D11 in graph mode.
+# HDR Display's composite is registered at setup's build.
 [expect.graph_frames]
 min = { "cs.hdr" = 60 }

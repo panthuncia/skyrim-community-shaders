@@ -1,6 +1,6 @@
 # An item menu's model, the map and its local map after the window changed size: the menu batches draw into targets that have a new
 # version, and in native a new back buffer. The same menus at the first size, after a smaller window, and back at the first size.
-# Compose it: guest+menu-window-resize, native-vulkan+menu-window-resize, native-d3d12+menu-window-resize.
+# Compose it: native-vulkan+menu-window-resize, native-d3d12+menu-window-resize.
 extends = ["base"]
 steps = """
 world-ready+30  console tgm

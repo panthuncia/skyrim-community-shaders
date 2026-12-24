@@ -4,7 +4,7 @@
 # adopted once every graph pins the new generation and DCLF's scene is recorded on its rebuilt graphs. Frames keep the old
 # pipelines meanwhile, and nothing waits or builds on the render thread. The unchanged reload publishes nothing, so it raises no
 # event. The shots before and after must match.
-# Compose it: native-vulkan+shader-reload, native-d3d12+shader-reload, guest+shader-reload.
+# Compose it: native-vulkan+shader-reload, native-d3d12+shader-reload.
 extends = ["base"]
 steps = """
 world-ready+300  shot before

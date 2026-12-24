@@ -6,8 +6,7 @@
 # - "[TEST] settings ScreenSpaceGI = {...}" and "[ORG] graph frames at exit";
 # - in cs-test's output, "Saved settings: Screen Space GI written into ..."; SettingsUser.json is the same after the run.
 # result.json's graph_frames has no failures. --set 'expect.graph_frames={min={"cs.ssgi"=10000000}}' must fail the run with
-# "cs.ssgi ran on the graph in N frames, at least 10000000 expected". Compose it: native-vulkan+harness-selftest,
-# guest+harness-selftest, d3d11+harness-selftest (the awaits hold at once and graph_frames is skipped).
+# "cs.ssgi ran on the graph in N frames, at least 10000000 expected". Compose it: native-vulkan+harness-selftest.
 extends = ["base"]
 steps = """
 world-ready+60  call org.rebuild

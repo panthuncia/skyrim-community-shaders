@@ -1,7 +1,7 @@
 # ImGui menus of more plugins: SKSE Menu Framework (F1; OBody NG adds its window to it), dMenu (Home) and Wheeler (held
 # CapsLock). Keys go through the device poll's input dispatch ("dikey"). Each menu gets a shot while open and
 # a presented shot.
-# Compose it with a mode: d3d11+compat-imgui2, guest+compat-imgui2, native-vulkan+compat-imgui2.
+# Compose it with a mode: native-vulkan+compat-imgui2.
 extends = ["base"]
 steps = """
 world-ready+30  menu Tutorial Menu=hide
