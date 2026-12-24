@@ -128,7 +128,6 @@ namespace SceneRenderer
 		std::uintptr_t geometryOnVisible = 0;  // vtable slot 0x34, read from BSTriShape's vtable
 		/**
 		 * @brief OnVisibles (slot 0x34) whose effects DCLF makes itself or does not need, read from vtables at Install.
-		 * See skyrim-engine-notes.md, "the OnVisibles a skipped entry no longer runs".
 		 */
 		struct WideOnVisible
 		{

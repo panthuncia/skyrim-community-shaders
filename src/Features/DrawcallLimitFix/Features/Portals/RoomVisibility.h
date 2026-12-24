@@ -6,7 +6,8 @@
 namespace DCLF::RoomVisibility
 {
 	/**
-	 * @brief Main::IsRoomVisible (0x140649f20) answered from DCLF's VisibleSet (skyrim-engine-notes.md, "Main::IsRoomVisible").
+	 * @brief Main::IsRoomVisible (0x140649f20) answered from DCLF's VisibleSet: whether the main camera's portal walk
+	 * reached a room or portal shared node. The engine's answer is true for any other node.
 	 * Its three callers run on job threads. While DCLF runs and a set is published, DCLF answers and the engine's function is skipped.
 	 */
 	void Install();

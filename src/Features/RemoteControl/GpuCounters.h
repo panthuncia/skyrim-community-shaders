@@ -30,7 +30,7 @@ namespace org
  * - NVIDIA, Nsight Perf (NVPERF_ENABLED, CMake NVPERF_SUPPORT): NVPW's D3D11 range profiler on the game's immediate
  *   context; OpenRenderGraph's Telemetry/NvPerfCapture on DXVK's graphics queue. nvperf_grfx_host.dll is delay-loaded from
  *   Data/SKSE/Plugins/CommunityShaders/bin.
- * - AMD, GPUPerfAPI (always built; extern/GPUPerfAPI's headers): its D3D11 library on the immediate context; its Vulkan
+ * - AMD, GPUPerfAPI (always built; cmake/GPUPerfAPI.cmake fetches its headers): its D3D11 library on the immediate context; its Vulkan
  *   library on DXVK's device, samples recorded in DXVK's and the graph's command buffers. GPUPerfAPI<API>-x64.dll loads
  *   from CommunityShaders/bin (or CS_GPA_DIR). It must be initialized before the device exists (BeforeDeviceCreation),
  *   so it is only available when asked for at startup: CS_GPA=1, or a headless capture or trace switch.

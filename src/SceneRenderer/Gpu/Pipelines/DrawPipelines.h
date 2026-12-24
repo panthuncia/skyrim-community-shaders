@@ -46,7 +46,7 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kFramePushBlocks = 4;
 	inline constexpr std::uint32_t kFramePushWords = 5;
 	// Pass-wide blocks, in the frame push words' order. Read through uniform buffer descriptors rather than pushed addresses,
-	// because address-sourced blocks cost the colour pixel stage about 40 registers on NVIDIA (tools/shader-compare).
+	// because address-sourced blocks cost the colour pixel stage about 40 registers on NVIDIA.
 	inline constexpr std::uint32_t kFrameBlocks = std::popcount(kFramePushVS) + std::popcount(kFramePushPS);
 	// D3D12 pulled stages read the pass-wide blocks as bound constant buffers: a descriptor table the layout's PushIndex
 	// range binds.

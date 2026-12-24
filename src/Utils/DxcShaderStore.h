@@ -12,7 +12,8 @@
 #include <string_view>
 #include <vector>
 
-/// Builds game shaders with DXC, for DXVK to take as SPIR-V. See docs/development/dxc-game-shaders.md.
+/// Builds game shaders with DXC, for DXVK to take as SPIR-V. The other route, FXC's DXBC through DXVK's translation,
+/// can run more GPU instructions for the same shader.
 namespace Util
 {
 	/** @brief One DXC build of what would otherwise be an FXC request. */

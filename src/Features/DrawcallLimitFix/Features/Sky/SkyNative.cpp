@@ -183,7 +183,7 @@ namespace DCLF::Features::Sky::Native
 				return m;
 			}
 
-			/** @brief BSSkyShader::SetupTechnique (engine/sky.md). */
+			/** @brief The state BSSkyShader::SetupTechnique sets for a technique. */
 			void Setup(std::uint32_t a_technique)
 			{
 				depth = 1;

@@ -1,7 +1,7 @@
 #pragma once
 
 // The engine-independent half of PortalViews: BSCompoundFrustum's token stream and builders, the programs' encoding
-// (PortalPrograms.h) and its CPU evaluation. The CPU tests and tests/DclfPortalBench use the same code as the oracle.
+// (PortalPrograms.h) and its CPU evaluation. The CPU tests use the same code as the oracle.
 
 #include "Features/DrawcallLimitFix/Features/Portals/PortalBytecode.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalPrograms.h"

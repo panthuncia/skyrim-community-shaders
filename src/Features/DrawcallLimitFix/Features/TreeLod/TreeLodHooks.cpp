@@ -89,7 +89,7 @@ namespace DCLF::Features::TreeLod
 		}
 
 		/*
-		 * The block update's one call (dclf-open-defects.md, "Tree LOD instances the engine leaves hidden after allVisible").
+		 * The block update's one call.
 		 * The engine refills only groups whose shaderPropertyUpToDate is clear, so hidden instances stay at scale 0 after allVisible.
 		 * DCLF repacks every group with the block's allVisible on this thread, and the drain applies only what differs.
 		 */

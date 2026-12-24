@@ -1,7 +1,7 @@
 // The screen blood from game data, in both graph modes. The game-side capture runs Main::RenderWorld's light flare setup and copies
 // the block; the render side builds the draws from ScreenSplatter's root and camera as the engine's cull, RenderBatches,
 // BSBloodSplatterShader::SetupTechnique and SetupGeometry would make them (AE 1.6.1170: GetRenderPasses 0x1414c1490, SetupTechnique
-// 0x1414c18b0, SetupGeometry 0x1414c1a60, the light flare setup 0x1414c1e00). See docs/development/engine/blood-splatter.md.
+// 0x1414c18b0, SetupGeometry 0x1414c1a60, the light flare setup 0x1414c1e00).
 
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>

@@ -1,4 +1,4 @@
-// The pulled builds' source rewrite. Standard library only, so tools/shader-compare builds it as the game does.
+// The pulled builds' source rewrite. Standard library only, so an offline tool can build it as the game does.
 #include "SceneRenderer/Gpu/Pipelines/PulledSource.h"
 
 #include <cctype>

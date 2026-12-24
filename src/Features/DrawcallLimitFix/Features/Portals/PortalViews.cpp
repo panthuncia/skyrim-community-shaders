@@ -440,7 +440,7 @@ namespace DCLF
 			return;
 		}
 		// An untested start-room plane is judged as Build judges graph planes, not by WithinFrustumDistFirst. That function has a rectangle
-		// bug that accepts planes wholly outside the view (skyrim-engine-notes.md).
+		// bug that accepts planes wholly outside the view.
 		if (state == 0 && !PlaneJudged(a_occluder)) {
 			Note("      start occluder {} plane: state 0, judged out", a_occluder);
 			return;

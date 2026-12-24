@@ -42,7 +42,7 @@ namespace FrameGen
 				set(a_sync ? 1u : 0u);
 		}
 
-		// FSR-FG's present queue depth. Depths 1 and 3 paced worse (tools/pacing/README.md).
+		// FSR-FG's present queue depth. Depths 1 and 3 paced worse.
 		constexpr uint32_t kFsrPresentQueueDepth = 2;
 
 		void PushPresentQueueDepth(uint32_t a_depth)

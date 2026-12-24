@@ -29,7 +29,7 @@ namespace VkDriverTrace
 		// CS_VK_PRIORITY=module=priority,...: replaces the residency priority of that module's device memory.
 		std::map<std::string, float> priorities;
 		// Other clients' video memory (DLSS, DLSS-G, FidelityFX, Streamline) gets this: their memory is default, so under pressure the
-		// driver demotes it before DXVK's and the graph's, and frame generation collapses (docs/development/vram-spill-lab.md).
+		// driver demotes it before DXVK's and the graph's, and frame generation collapses.
 		// CS_VK_CLIENT_PRIORITY replaces it; 0 leaves them alone.
 		float clientPriority = 1.0f;
 		bool tracing = false;

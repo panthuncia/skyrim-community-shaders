@@ -4,7 +4,6 @@
 // so it is lost once DCLF replaces those culls. We stamp every high actor whose bound lies in one of the last scene
 // frame's shadow views. Runs on the main thread at Main::Update's entry, when no job runs. Native's render side refits the sun's
 // cascades to each render's drawn camera; those boards come back through PostDrawnSun and count too.
-// See skyrim-engine-notes.md, "the fade nodes' OnVisible stores and the actors' animation stamp".
 
 #include "Features/DrawcallLimitFix/Features/Actors/Actors.h"
 #include "Snapshot/EngineReads.h"
