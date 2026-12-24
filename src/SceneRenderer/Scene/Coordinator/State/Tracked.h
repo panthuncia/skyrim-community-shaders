@@ -40,7 +40,6 @@ namespace SceneRenderer::Scene
 				const RE::BSShaderMaterial* material = nullptr;
 				// The property's flags: a flag change (SetRefraction's kTempRefraction, and back) changes the pass with the same material.
 				std::uint64_t flags = 0;
-				std::uint8_t fadeState = 0;
 				bool interior = false;
 				bool alphaBelowOne = false;
 				std::uint32_t alphaState = 0;  // the alpha's flags and threshold (LeafView::AlphaState): the static flags' alpha test bits

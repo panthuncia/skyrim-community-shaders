@@ -33,6 +33,7 @@
 #include "SceneRenderer/Shading/GeometryPort.h"
 #include "SceneRenderer/Scene/Model/SceneMirror.h"
 #include "SceneRenderer/Api/EntryRanges.h"
+#include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Runtime/KeptState.h"
 #include "SceneRenderer/Scene/Model/SceneIdentity.h"
 #include <ORGModuleServices/Async/ReplayPool.h>
@@ -881,12 +882,16 @@ namespace SceneRenderer
 		void MergeEntry(std::size_t a_index, bool a_profileKinds, EvalResult& a_result, PartTimer& a_timer);
 		/** @brief True when the kept record stands. Otherwise the entry is evaluated in full for the write. */
 		bool MergeLight(RE::BSGeometry* a_geometry, Tracked& a_tracked, EvalResult& a_result, PartTimer& a_timer);
-		bool MergeWrite(RE::BSGeometry* a_geometry, Tracked& a_tracked, EvalResult& a_result, PartTimer& a_timer, Ineligible& a_bucket);
+		Placement MergeWrite(RE::BSGeometry* a_geometry, Tracked& a_tracked, EvalResult& a_result, PartTimer& a_timer, Ineligible& a_bucket);
 		/**
 		 * @brief Names an object the main passes do not take for a lasting reason, or another shader's object no family claims, since
 		 * nothing else draws it. In graph modes a visible one is also noted as dropped (NoteDropped). a_shadowOnly: its shadow has a record.
 		 */
-		void NoteRefused(RE::BSGeometry* a_geometry, Ineligible a_reason, bool a_shadowOnly);
+		Placement Refuse(RE::BSGeometry* a_geometry, Ineligible a_reason, bool a_shadowOnly);
+		/** @brief Reports a geometry left out for a_reason, a fixed phrase, unless it is hidden. */
+		Placement LeaveOut(const RE::BSGeometry* a_geometry, std::string_view a_reason, bool a_shadowOnly = false);
+		/** @brief Whether the mirror has the leaf hidden, by itself or by a node above it. */
+		bool HiddenInMirror(const RE::BSGeometry* a_geometry) const;
 		/** @brief Whether a_leaf has a shader property that no family's geometry claim takes (Api::GeometryClaimContribution). */
 		bool UnclaimedShader(RE::BSGeometry* a_geometry, const SceneCapture::LeafView& a_leaf) const;
 		RefusedNames refusedNames;
@@ -918,7 +923,7 @@ namespace SceneRenderer
 		void MergeJoin(const OrderEntry& a_entry, JoinResult& a_result, JoinFrame& a_frame);
 		std::uint32_t BindJoinPipeline(const JoinResult& a_result, const LightingDescriptors& a_descriptors, bool a_layer, PartTimer& a_timer);
 		std::uint32_t MakeJoinPipeline(const JoinResult& a_result, const LightingDescriptors& a_descriptors, bool a_layer);
-		bool BindJoinMaterial(const RE::BSGeometry* a_geometry, std::uint32_t a_objectId, const JoinResult& a_result, const LightingDescriptors& a_descriptors,
+		Placement BindJoinMaterial(const RE::BSGeometry* a_geometry, std::uint32_t a_objectId, const JoinResult& a_result, const LightingDescriptors& a_descriptors,
 			Tracked::Derived& a_derived, PartTimer& a_timer, std::uint32_t& a_materialSlot);
 		/** @brief For a logged miss: the geometry whose join found no capture of its material, and the property record that names it. */
 		std::string DescribeUncaptured(const RE::BSGeometry* a_geometry, const JoinResult& a_result) const;

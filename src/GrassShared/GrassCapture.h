@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <string>
 
 #include "GrassShared/GrassWind.h"
 
@@ -87,16 +88,18 @@ namespace GrassShared
 
 	/**
 	 * @brief The capture's consumer. Every callback runs on the hook's thread (cell loaders, the dtor's caller) under the capture's
-	 * lock, so the sink only stages.
+	 * lock, dropped also under the engine's group lock, so the sink only stages.
 	 */
 	struct Sink
 	{
-		// A group added to a grass shape: its records and the shape's state now. A group that cannot be read is logged, not added.
+		// A group added to a grass shape: its records and the shape's state now.
 		void (*add)(const AddEvent&) = nullptr;
 		// A group the engine removed from a shape (a cell's unload), after the removal; any shape, grass or not.
 		void (*removeGroup)(RE::BSMultiStreamInstanceTriShape*, uint32_t group, uint64_t seq) = nullptr;
 		// Every BSMultiStreamInstanceTriShape destruction, grass or not, captured or not.
 		void (*remove)(RE::BSMultiStreamInstanceTriShape*, uint64_t seq) = nullptr;
+		// A group that cannot be read, so it is not added: the shape's name and what is wrong with it.
+		void (*dropped)(const char* name, const std::string& why) = nullptr;
 	};
 
 	/** @brief Installs the capture hooks, which hand their events to a_sink. Every member is set. Once, at start-up. */

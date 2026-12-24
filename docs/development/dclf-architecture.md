@@ -765,9 +765,8 @@ missing events before.
     and is then made anew from the records: nothing of an earlier refusal is reused. A full evaluation (`BuildFullOrder`) runs
     only after a reset, a load or a live toggle that enters the classification.
 -   **Two phases.** The scene phase (`BuildFrame(Phase::Scene)`) writes the records; the accumulate phase
-    (`BuildFrame(Phase::Accumulate)`) joins them to their membership passes. The scene phase decides nothing that needs the pass:
-    `Eligibility::DeferredToAccumulate` defers `Ineligible::Decal` to the join (rejecting decals early dropped 452 accumulated
-    objects).
+    (`BuildFrame(Phase::Accumulate)`) joins them to their membership passes. The scene phase's verdict is final for the main pass: a
+    decal's group follows from the records alone (`DeriveDecalGroup`), as every other rule does.
 -   **Membership passes.** Nothing registers passes. DCLF builds a member's pass from the mirror (`BindByMembership`,
     `SceneRenderer/Shading/MembershipPass`: `MakeMembershipPass`, `MakeMembershipLayerPass`, cached per tracked entry). A member written again
     keeps its slot and membership unless what its binding reads changed (`MemberBindingStands`).
@@ -827,9 +826,10 @@ phase (`SceneRenderer/Scene/Model/SceneSet.h`, `SceneRenderer/Scene/Coordinator/
     with the phases it takes part in. It shows the frame DCLF draws it: a delay, never an engine draw. The same goes for a draw
     family that waits for its pipelines, and for an object attached since the last publication.
 -   **An object DCLF refuses is drawn by nobody either.** The coordinator names the first ones of each lasting reason as it classifies
-    (`NoteRefused`, `Eligibility::LastingReason`: `[DCLF] '...' under '...' is not drawn: <reason>; ...`) and says whether its shadow is
-    drawn. Hidden, fading and unselected objects are not named: they come back by themselves. The menu's list counts every object by
-    reason.
+    (`Coordinator::Refuse`, `Eligibility::LastingReason`: `[DCLF] '...' under '...' is not drawn: <reason>; ...`) and says whether its
+    shadow is drawn. Hidden, fading and unselected objects are not named: they come back by themselves. The menu's list counts every object by
+    reason. A path that writes or binds an object returns a `Placement` (`Render/Dropped.h`), which can only be drawn, waiting for
+    something that tries it again, not missed (hidden, or another family's), or reported, so no path can leave one out in silence.
 -   **A claim follows what the CPU submitted, not what the GPU rasterised.** An occluded member stays a member.
 
 The set is checked by `CS_DCLF_PARITY` ([dclf-validation.md](./dclf-validation.md)).
@@ -2436,8 +2436,8 @@ the frame rows (`EffectFrame.cpp`) and the controllers' write hooks (`EffectWrit
 -   **Lights of the Lighting variant**: Light Limit Fix's clusters; without it, the frame's point light table
     (`Common/DCLFPointLights.hlsli`), every light that reaches the pixel, where the engine picks four a pass.
 -   **Refused variants** (`EffectVariantBit`, `Ineligible::EffectVariant`): a shape with no index buffer of its own that is not a
-    particle system, a decal that registers no pass, sky objects (bit 45, drawn by the sky family, `engine/sky.md`), an unrecognised
-    blend pair, and the particle causes.
+    particle system, a decal that registers no pass, sky objects (bit 45, drawn by the sky family, `engine/sky.md`), and
+    the particle causes.
 -   **Membership.** The membership pass is derived from the property every time (`MakeMembershipPass`).
 -   **Mirror.** An effect property's record holds its `emittanceColor` and whether its material's two texture paths are set
     (`kEffectHasSourcePath`, `kEffectHasGreyscalePath`), and whether the source texture has a particle light config
@@ -3535,8 +3535,8 @@ scene's `Weather` node (the weathers' visual effects, such as camera-attached cl
 families of its own (water, sky with the effects under its root, grass, precipitation, blood splatter, shader effect membranes, the
 menus' scenes; `Features/`). Each family registers a geometry claim (`Api::GeometryClaimContribution`) for what it draws
 outside the set. What no one draws is a gap:
--   **Classes DCLF refuses**: mesh particle systems, unrecognised blend pairs, another shader's object that no
-    family claims, a membrane with a block-out texture, and an object whose geometry buffer has neither a stable place nor a
+-   **Classes DCLF refuses**: mesh particle systems, another shader's object that no family claims,
+    a membrane with a block-out texture, and an object whose geometry buffer has neither a stable place nor a
     followed copy (`UnstableBuffer`). The log names them, each name once and up to
     16 a reason, hidden objects apart (`RefusedNames`). A name may be of an object of which nothing would show, such as an unused
     overlay slot.

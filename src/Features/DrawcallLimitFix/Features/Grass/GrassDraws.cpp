@@ -111,12 +111,12 @@ namespace DCLF::Features::Grass
 			auto& builder = a_declare.builder;
 			a_declare.arguments[0] = builder.IndirectArguments(tables->draws);
 			if (a_declare.indices)
-				*a_declare.indices = builder.IndexBuffer(tables->indexArena);
+				*a_declare.indices = builder.IndexBuffer(*tables->indexArena);
 			a_declare.row = tables->drawRef;
 			for (const auto& table : { tables->instances, tables->owners, tables->frame, tables->visible, tables->shapes, tables->buckets, tables->meshes })
 				builder.ShaderResource(*table, noViews);
 			builder.ShaderResource(tables->draw, noViews);
-			builder.ShaderResource(tables->indexArena, noViews);  // the vertex stage's copied vertices
+			builder.ShaderResource(*tables->indexArena, noViews);  // the vertex stage's copied vertices
 			static constexpr std::string_view kCollisionIds[] = { GrassShared::kCollisionGraphId };
 			Extensions::DeclareGraphTextures(builder, kCollisionIds);
 		}
@@ -134,8 +134,8 @@ namespace DCLF::Features::Grass
 				return false;
 			a_draw.row = tables->drawRef;
 			a_draw.arguments = tables->draws;
-			a_draw.indices = tables->indexArena;
-			return true;
+			a_draw.indices = a_draw.adopted.Find(*tables->indexArena);
+			return a_draw.indices && a_draw.indices->buffer;
 		}
 
 		void MainRevision(const Api::DrawFamilyRevision& a_revision, std::vector<std::uint64_t>& a_out)

@@ -4,6 +4,7 @@
 #include "Snapshot/Holders.h"
 
 #include "SceneRenderer/Gpu/GpuResources.h"
+#include "SceneRenderer/Render/Dropped.h"
 #include "Features/GrassLighting.h"
 
 #include "GrassShared/GrassFrame.h"
@@ -471,8 +472,10 @@ namespace DCLF::Features::Grass
 			FollowMovedMeshes(gpu, moves, meshes, changedMeshes, retired);
 	}
 
-	void Mirror::TakeChanges(Changes& a_changes)
+	void Mirror::TakeChanges(Changes& a_changes, std::uint32_t a_arenaIndices)
 	{
+		if (std::exchange(arenaIndices, a_arenaIndices) < a_arenaIndices)
+			RetryArenaWaiting();
 		// Leases stay pinned while the mesh lives. A mesh that cannot be leased is drawn by no tier.
 		std::vector<std::uint32_t> pending;
 		bool settled = false;
@@ -523,7 +526,7 @@ namespace DCLF::Features::Grass
 	{
 		const auto fail = [&](const char* a_why) {
 			a_mesh.failed = true;
-			logger::warn("[DCLF] grass: mesh slot {} ({} indices, vertex desc {:#x}) is not drawn: {}", a_slot, a_mesh.source.indexCount, a_mesh.source.vertexDesc, a_why);
+			NoteDropped("grass", a_why, fmt::format("mesh of {} indices, vertex desc {:#x}", a_mesh.source.indexCount, a_mesh.source.vertexDesc));
 			return true;
 		};
 		const std::uint32_t triangles = a_mesh.source.indexCount / 3;
@@ -541,7 +544,7 @@ namespace DCLF::Features::Grass
 		}
 		if (!outcome.Ready())
 			return fail(outcome.why);
-		const std::uint32_t first = org::buffers::AllocateRange(freeIndices, indexEnd, size, GrassInstances::kIndexArenaIndices);
+		const std::uint32_t first = org::buffers::AllocateRange(freeIndices, indexEnd, size, arenaIndices);
 		if (first == org::buffers::kNoRange) {
 			if (std::ranges::find(arenaWaiting, a_slot) == arenaWaiting.end())
 				arenaWaiting.push_back(a_slot);
@@ -563,9 +566,22 @@ namespace DCLF::Features::Grass
 		if (!a_mesh.arenaIndices)
 			return;
 		org::buffers::ReturnRange(freeIndices, indexEnd, a_mesh.row.firstIndex, std::exchange(a_mesh.arenaIndices, 0u));
-		// The next TakeChanges tries every waiting mesh again.
+		RetryArenaWaiting();
+	}
+
+	void Mirror::RetryArenaWaiting()
+	{
 		changedMeshes.insert(changedMeshes.end(), arenaWaiting.begin(), arenaWaiting.end());
 		arenaWaiting.clear();
+	}
+
+	std::uint32_t Mirror::IndexArenaWanted() const
+	{
+		std::uint64_t wanted = indexEnd;
+		for (const std::uint32_t slot : arenaWaiting)
+			if (const auto* mesh = MeshIn(slot))
+				wanted += GrassInstances::MeshArenaIndices(mesh->source.indexCount, mesh->source.vertexCount);
+		return static_cast<std::uint32_t>(std::min<std::uint64_t>(wanted, GrassInstances::kNoIndices));
 	}
 
 	const GrassInstances::MeshRow& Mirror::MeshSlotRow(std::uint32_t a_slot) const

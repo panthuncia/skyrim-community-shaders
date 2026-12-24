@@ -37,23 +37,22 @@ namespace DCLF::Features::Effects
 	 */
 	Ineligible DeriveSkyEffectDescriptors(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, LightingDescriptors& a_out);
 
-	/** @brief Effect variants DCLF does not draw. The blend pair counts only once the alpha property blends. */
+	/** @brief Effect variants DCLF does not draw. */
 	enum EffectVariantBit : std::uint32_t
 	{
 		kEffectVariantShape = 1u << 0,          // a geometry type without a vertex and index buffer of its own
 		kEffectVariantSkinned = 1u << 1,        // a skin while the Skinned class is off
 		kEffectVariantDecal = 1u << 2,          // kDecal / kDynamicDecal that registers no pass
 		kEffectVariantSkyObject = 1u << 3,      // bit 45: hint 0x12, geometry group 13
-		kEffectVariantBlendPair = 1u << 4,      // a blending pair the engine's alpha setup (FUN_14150bc80) leaves as it finds it
 		// Particle rejection causes, see ParticleRejectionOf.
-		kEffectVariantParticle = 1u << 5,
-		kEffectVariantParticleClass = 1u << 6,
-		kEffectVariantParticleData = 1u << 7,
-		kEffectVariantParticleAligned = 1u << 8,
-		kEffectVariantParticleDecal = 1u << 9,
-		kEffectVariantCount = 10
+		kEffectVariantParticle = 1u << 4,
+		kEffectVariantParticleClass = 1u << 5,
+		kEffectVariantParticleData = 1u << 6,
+		kEffectVariantParticleAligned = 1u << 7,
+		kEffectVariantParticleDecal = 1u << 8,
+		kEffectVariantCount = 9
 	};
-	constexpr std::array<std::string_view, kEffectVariantCount> kEffectVariantNames{ "shape", "skinned", "decal", "sky-object", "blend-pair",
+	constexpr std::array<std::string_view, kEffectVariantCount> kEffectVariantNames{ "shape", "skinned", "decal", "sky-object",
 		"particle: not ported", "particle: class", "particle: no data", "particle: aligned", "particle: decal" };
 	inline constexpr std::uint32_t kEffectVariantParticles = kEffectVariantParticle | kEffectVariantParticleClass | kEffectVariantParticleData |
 	                                                         kEffectVariantParticleAligned | kEffectVariantParticleDecal;

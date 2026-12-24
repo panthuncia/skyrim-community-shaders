@@ -307,6 +307,7 @@ namespace SceneRenderer
 			l.counters.failed.fetch_add(1, std::memory_order_relaxed);
 			if (l.loggedFailures++ < kMaxLoggedFailures)
 				logger::warn("[DCLF] pipeline {}: its objects {}: the engine's state {:05X} cannot be built", DescribeKey(a_key), LeftOutPhrase(true), stateBits);
+			NoteDropped("pipelines", "a pipeline's engine state cannot be built", DescribeKey(a_key));
 			return fail();
 		}
 		EngineState state{};
@@ -409,6 +410,7 @@ namespace SceneRenderer
 					logger::warn("[DCLF] Indirect pipeline {} VS {:08X} PS {:08X} layout {:016X} failed: {}",
 						member ? std::string_view(Extensions::ProgramFamilyOf(family).name) : std::string_view("Lighting"), key.vertexDescriptor, key.pixelDescriptor,
 						key.vertexLayout, artifact.error);
+				NoteDropped("pipelines", "a pipeline failed to build", DescribeKey(key));
 				return;
 			}
 			ListBuilt(precompile.listWhenBuiltMain, key);

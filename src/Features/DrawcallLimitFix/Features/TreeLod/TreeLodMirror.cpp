@@ -6,6 +6,7 @@
 #include "SceneRenderer/Runtime/KeptState.h"
 #include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Gpu/GpuResources.h"
+#include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
@@ -241,6 +242,7 @@ namespace DCLF::Features::TreeLod
 				} else {
 					mesh.failed = true;
 					logger::warn("[DCLF] tree LOD: mesh slot {} ({} indices, vertex desc {:#x}) is not drawn: {}", slot, mesh.source.indexCount, mesh.source.vertexDesc, outcome.why);
+					NoteDropped("tree LOD", outcome.why, fmt::format("mesh of {} indices", mesh.source.indexCount));
 				}
 			}
 			a_meshes.push_back(slot);

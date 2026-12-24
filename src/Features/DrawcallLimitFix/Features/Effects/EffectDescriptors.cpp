@@ -33,7 +33,7 @@ namespace DCLF::Features::Effects
 			const std::uint64_t f = a_property.flags;
 			const auto* alpha = a_leaf.alpha;
 			const std::uint32_t variants = EffectVariantsOf(a_property, a_leaf);
-			if (variants & ~kEffectVariantBlendPair)
+			if (variants)
 				return Ineligible::EffectVariant;
 			// The engine uses hint 1 for blended passes, hint 0 for opaque, and hints 2 and 3 for opaque and blended decals.
 			// Decals land in DCLF's decal groups 1 and 2.
@@ -54,9 +54,7 @@ namespace DCLF::Features::Effects
 			if (!a_draw.opaque && !a_draw.decal && !Extensions::ObjectClassOn(Api::ObjectClass::Forward))
 				return Ineligible::AlphaBlend;
 			a_draw.particles = ParticleGeometryType(a_leaf.Type());
-			if (variants & kEffectVariantBlendPair)
-				return Ineligible::EffectVariant;  // the engine's alpha setup leaves this blend pair as it finds it
-			a_draw.blendMode = a_draw.blending ? AlphaBlendModeOf(*alpha) : 0u;
+			a_draw.blendMode = a_draw.blending ? DrawnBlendModeOf(*alpha) : 0u;
 			return Ineligible::None;
 		}
 
@@ -200,8 +198,6 @@ namespace DCLF::Features::Effects
 			variants |= kEffectVariantDecal;
 		if (f & Bit(Flag::kBillboard))
 			variants |= kEffectVariantSkyObject;
-		if (a_leaf.AlphaBlending() && AlphaBlendModeOf(*a_leaf.alpha) == 0)
-			variants |= kEffectVariantBlendPair;
 		return variants;
 	}
 
@@ -220,7 +216,7 @@ namespace DCLF::Features::Effects
 		// The sky draws the pass itself, so the sky-object variant is no refusal here. A blend pair the alpha setup leaves as it finds it
 		// keeps the sky's blend mode at the draw.
 		const std::uint32_t variants = EffectVariantsOf(a_property, a_leaf);
-		if (!(variants & kEffectVariantSkyObject) || (variants & ~(kEffectVariantSkyObject | kEffectVariantBlendPair)) || ParticleGeometryType(a_leaf.Type()))
+		if (!(variants & kEffectVariantSkyObject) || (variants & ~kEffectVariantSkyObject) || ParticleGeometryType(a_leaf.Type()))
 			return Ineligible::EffectVariant;
 		EffectDraw draw;
 		draw.blending = a_leaf.AlphaBlending();

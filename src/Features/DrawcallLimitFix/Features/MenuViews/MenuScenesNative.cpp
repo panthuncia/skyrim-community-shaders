@@ -1114,22 +1114,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		 */
 		bool MembraneStateOf(const MembraneFacts& a_facts, bool a_closestPoint, DrawState& a_out)
 		{
-			using Function = RE::NiAlphaProperty::AlphaFunction;
 			if (!a_facts.data)
 				return false;
-			// The membrane setup's blend from the effect data's pair; another pair keeps the previous draw's blend.
-			const auto source = a_facts.data->srcBlend, destination = a_facts.data->destBlend;
+			// The membrane setup's blend from the effect data's pair. It knows fewer pairs than the alpha property's setup and keeps the
+			// previous draw's blend for the others, so those take the closest mode here too.
 			a_out = {};
-			if (source == Function::kSrcAlpha && destination == Function::kInvSrcAlpha)
-				a_out.blend = 1;
-			else if (source == Function::kSrcAlpha && (destination == Function::kOne || destination == Function::kInvDestAlpha))
-				a_out.blend = 2;
-			else if (source == Function::kDestColor && destination == Function::kInvSrcAlpha)
-				a_out.blend = 3;
-			else if (source == Function::kZero && destination == Function::kSrcColor)
-				a_out.blend = 4;
-			else
-				return false;
+			a_out.blend = DrawnBlendModeOf(static_cast<std::uint16_t>((std::to_underlying(a_facts.data->srcBlend) << 1) | (std::to_underlying(a_facts.data->destBlend) << 5)));
 			// The membrane group (FUN_1414b3d50): depth test without write and bias mode 10, plus one with the accumulator's +0x51; the
 			// membrane setup culls back faces and turns the alpha test off; SetupGeometry writes mode 11 for a hint 3 pass.
 			a_out.depth = 1;
@@ -1360,11 +1350,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			DrawState state;
 			const auto* alpha = a_geometry.GetGeometryRuntimeData().alphaProperty.get();
 			// The engine's blend mode for the property's pair: blood decals multiply (Zero, SrcColor), so their white texels leave the skin
-			// as it is. A pair the alpha setup leaves as it finds it takes source-alpha blending.
-			if (alpha && alpha->GetAlphaBlending()) {
-				const auto mode = AlphaBlendModeOf(alpha->alphaFlags);
-				state.blend = mode ? mode : 1u;
-			}
+			// as it is.
+			if (alpha && alpha->GetAlphaBlending())
+				state.blend = DrawnBlendModeOf(alpha->alphaFlags);
 			if (alpha && alpha->GetAlphaTesting())
 				state.alphaRef = AlphaRefOf(*alpha);
 			const bool test = a_property.flags.any(Flag::kZBufferTest), write = a_property.flags.any(Flag::kZBufferWrite);
@@ -1882,7 +1870,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			return "its membrane constants could not be computed";
 		DrawState state;
 		if (!MembraneStateOf(a_facts, a_closestPoint, state))
-			return "a membrane blend pair its setup leaves as it finds it";
+			return "a membrane without effect data";
 		// A world view draws after the deferred composite, where nothing reads the stencil its membranes would write.
 		if (DrawsInWorld(a_run.view))
 			state.stencil = 0;

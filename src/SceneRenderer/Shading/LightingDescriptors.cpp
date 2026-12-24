@@ -75,16 +75,6 @@ namespace SceneRenderer
 		}
 	}
 
-	std::uint8_t FadeStateOf(const SceneCapture::PropertyRecord* a_property)
-	{
-		if (!a_property)
-			return 0;
-		const std::uint64_t f = a_property->flags;
-		if (!(f & (Bit(Flag::kSpecular) | Bit(Flag::kMultiIndexSnow) | Bit(Flag::kEnvMap))))
-			return 0;
-		return a_property->fadeNode ? 0 : kFadeNoNode;
-	}
-
 	RE::BSShaderProperty* LayerPropertyOf(const RE::BSGeometry& a_geometry)
 	{
 		if (!MultiIndexGeometryType(static_cast<std::uint8_t>(const_cast<RE::BSGeometry&>(a_geometry).GetType().get())))
@@ -269,15 +259,37 @@ namespace SceneRenderer
 		return 0;
 	}
 
+	std::uint32_t DrawnBlendModeOf(const SceneCapture::AlphaRecord& a_alpha)
+	{
+		return DrawnBlendModeOf(a_alpha.flags);
+	}
+
+	std::uint32_t DrawnBlendModeOf(std::uint16_t a_alphaFlags)
+	{
+		if (const std::uint32_t mode = AlphaBlendModeOf(a_alphaFlags))
+			return mode;
+		using Function = RE::NiAlphaProperty::AlphaFunction;
+		const auto source = static_cast<Function>((a_alphaFlags >> 1) & 0xF);
+		switch (static_cast<Function>((a_alphaFlags >> 5) & 0xF)) {
+		case Function::kZero:
+			return source == Function::kOne ? 0u : 1u;
+		case Function::kOne:
+			return 2;
+		case Function::kSrcColor:
+			return 4;
+		default:
+			return 1;
+		}
+	}
+
 	namespace
 	{
-		// DeriveLightingDescriptors' stages, in order. Each returns why the object stays native, or None to go on.
+		// DeriveLightingDescriptors' stages, in order. Each returns why the object is not drawn, or None to go on.
 
 		// The decal and layer groups.
-		Ineligible DeriveDecalGroup(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, const AccumulatedPass* a_accumulated,
-			LightingDescriptors& a_out, bool a_layer, std::uint64_t f, bool blending)
+		Ineligible DeriveDecalGroup(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, LightingDescriptors& a_out,
+			bool a_layer, std::uint64_t f, bool blending)
 		{
-			const auto* alpha = a_leaf.alpha;
 			if (a_layer) {
 				// A multi-index shape's layer: every pass goes in geometry group 2 with hint 12, and FUN_1414b3bb0 draws it after the opaque decals
 				// with their state. That is DCLF's decal group 3, between opaque and blended.
@@ -290,28 +302,19 @@ namespace SceneRenderer
 				// Decals. Hint 2 is depth test and write, opaque bias, no blending, alpha property not applied.
 				// Hint 3 is depth test only, blended bias, alpha property applied, write mode 1 with kZBufferWrite or else 11.
 				// Neither occludes more than its host, so DCLF draws them in a second pass without depth writes.
-				// Without an accumulated pass the hint is 2 + (material alpha < 1 or blending), as GetRenderPasses gives a settled object.
-				if (!Extensions::ObjectClassOn(Api::ObjectClass::Decal) || !(f & Bit(Flag::kZBufferTest)))
+				// The hint is 3 for a blending alpha property or a material alpha below one, else 2, as GetRenderPasses picks it.
+				// Both groups test depth whatever kZBufferTest says, since SetupGeometry applies the depth flags to other passes only.
+				if (!Extensions::ObjectClassOn(Api::ObjectClass::Decal))
 					return Ineligible::Decal;
-				const std::uint32_t hint = a_accumulated ? a_accumulated->hint : (a_property.materialAlpha < 1.0f || blending) ? 3u : 2u;
-				if (hint == 2) {
-					if (blending)
-						return Ineligible::Decal;  // not measured in this group, so the state would be a guess
+				if (blending || a_property.materialAlpha < 1.0f) {
+					// The alpha setup blends alpha over for a material alpha below one without a blending alpha property.
+					a_out.decalGroup = 2;
+					a_out.decalBlendMode = blending ? DrawnBlendModeOf(*a_leaf.alpha) : 1u;
+					a_out.decalWriteMode = (f & Bit(Flag::kZBufferWrite)) ? 1u : 11u;
+				} else {
 					a_out.decalGroup = 1;
 					a_out.decalBlendMode = 0;
 					a_out.decalWriteMode = 10;
-				} else if (hint == 3) {
-					// The fading case, alpha < 1 without blending, stays native.
-					if (!blending)
-						return Ineligible::Decal;
-					const std::uint32_t blendMode = AlphaBlendModeOf(*alpha);
-					if (blendMode == 0)
-						return Ineligible::Decal;  // a blend pair the engine's setup leaves as it finds it
-					a_out.decalGroup = 2;
-					a_out.decalBlendMode = blendMode;
-					a_out.decalWriteMode = (f & Bit(Flag::kZBufferWrite)) ? 1u : 11u;
-				} else {
-					return Ineligible::Decal;
 				}
 			}
 			return Ineligible::None;
@@ -339,7 +342,7 @@ namespace SceneRenderer
 		{
 			const auto* alpha = a_leaf.alpha;
 			// Refraction: one Utility RENDER_NORMAL pass (hint 4) drawn into the refraction normals after the world, none past its LOD fade's end.
-			// The forward epoch draws it, fading as GetRenderPasses would. A material alpha of 0 registers nothing, so it stays native and undrawn.
+			// The forward epoch draws it, fading as GetRenderPasses would. A material alpha of 0 registers nothing, so it is refused.
 			if (f & (Bit(Flag::kRefraction) | Bit(Flag::kTempRefraction))) {
 				if (!Extensions::ObjectClassOn(Api::ObjectClass::Refraction) || !Extensions::ObjectClassOn(Api::ObjectClass::Forward) ||
 				    a_out.decalGroup || a_layer || a_out.terrainGroup || a_property.materialAlpha <= 0.0f) {
@@ -357,7 +360,6 @@ namespace SceneRenderer
 			}
 
 			// Blended geometry draws after the deferred composite, as the engine's blended draw (FUN_1414b39d0) does, with write mode 11.
-			// A blend pair FUN_14150bc80 leaves stale stays native, as does anything a held group takes.
 			// A fading pass (hint 9) draws the same way. The engine tests depth but never writes it, so faded actors rely on draw order to hide
 			// their own back parts. No fixed order hides both hair behind a head and a mouth inside it, so a fading part writes depth as its opaque pass would.
 			const bool fading = a_accumulated && a_accumulated->hint == kFadingHint && !a_layer;
@@ -368,11 +370,8 @@ namespace SceneRenderer
 			           Extensions::ObjectClassOn(Api::ObjectClass::Forward)) {
 				// SetupAlphaBlend (FUN_14150bc80) uses source-alpha blending for material fades even without NiAlphaProperty blending.
 				// Mode 0 would make hidden outfit meshes with alpha 0 draw opaque.
-				const std::uint32_t blendMode = blending ? AlphaBlendModeOf(*alpha) : 1u;
-				if (blending && blendMode == 0)
-					return Ineligible::AlphaBlend;
 				a_out.forward = true;
-				a_out.forwardBlendMode = blendMode;
+				a_out.forwardBlendMode = blending ? DrawnBlendModeOf(*alpha) : 1u;
 				a_out.forwardDepthTest = (f & Bit(Flag::kZBufferTest)) != 0;
 				a_out.forwardDepthWrite = (f & Bit(Flag::kZBufferWrite)) != 0;
 			} else if (blending && a_out.decalGroup != 2 && !a_layer) {
@@ -385,10 +384,6 @@ namespace SceneRenderer
 		Ineligible DeriveRenderPassDescriptor(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, LightingDescriptors& a_out,
 			std::uint64_t f, std::uint32_t& a_derived)
 		{
-			// Without a fade node GetRenderPasses never computes the LOD fades, so the fields the draw reads may be stale. Stay native.
-			if (!a_property.fadeNode && (f & (Bit(Flag::kSpecular) | Bit(Flag::kMultiIndexSnow) | Bit(Flag::kEnvMap))))
-				return Ineligible::Fading;
-
 			const std::uint32_t technique = SelectLightingTechnique(f);
 			if (!IsSupportedTechnique(technique)) {
 				a_out.rejectedTechnique = technique;
@@ -445,7 +440,7 @@ namespace SceneRenderer
 			if ((f & rule.propertyFlags) && a_leaf.Type() != rule.geometryType)
 				return Ineligible::Lod;
 		const bool blending = a_leaf.AlphaBlending();
-		if (const Ineligible reason = DeriveDecalGroup(a_property, a_leaf, a_accumulated, a_out, a_layer, f, blending); reason != Ineligible::None)
+		if (const Ineligible reason = DeriveDecalGroup(a_property, a_leaf, a_out, a_layer, f, blending); reason != Ineligible::None)
 			return reason;
 		// kSkinned selects the SKINNED permutation, whose palette comes from the skin instance. A shape flagged without one has no bones:
 		// the engine draws it with the last skin's. Here it is a rigid shape, drawn where its node puts it.

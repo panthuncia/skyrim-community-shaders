@@ -6,6 +6,7 @@
 
 #include "GrassShared/GrassCapture.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
+#include "SceneRenderer/Render/Dropped.h"
 #include "GrassShared/GrassMeshLibrary.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
@@ -75,6 +76,11 @@ namespace DCLF::Features::Grass
 		{
 			Push(Event{ .kind = Event::Kind::Remove, .seq = a_seq, .shape = a_shape });
 		}
+
+		void OnDropped(const char* a_name, const std::string& a_why)
+		{
+			NoteDropped("grass", a_why, a_name);
+		}
 	}
 
 	void Push(Event&& a_event)
@@ -84,7 +90,7 @@ namespace DCLF::Features::Grass
 
 	void InstallHooks()
 	{
-		GrassShared::InstallCapture({ .add = &OnAdd, .removeGroup = &OnRemoveGroup, .remove = &OnRemove });
+		GrassShared::InstallCapture({ .add = &OnAdd, .removeGroup = &OnRemoveGroup, .remove = &OnRemove, .dropped = &OnDropped });
 		HookSites::NoteDetour("the grass capture's attach queue detour", GrassShared::CaptureDetourAttached() ? 1 : 0);
 		installed = true;
 	}

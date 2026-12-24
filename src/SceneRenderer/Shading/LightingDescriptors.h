@@ -120,12 +120,6 @@ namespace SceneRenderer
 	/** @brief derivedPass when the derivation leaves the object native. */
 	inline constexpr std::uint32_t kNotDerived = ~0u;
 
-	/** @brief The object has a fade-sensitive flag but no fade node. */
-	inline constexpr std::uint8_t kFadeNoNode = 0x40;
-
-	/** @brief kFadeNoNode or 0. The LOD metric is not read, because the draw does its own fades, so this stays camera-independent. */
-	std::uint8_t FadeStateOf(const SceneCapture::PropertyRecord* a_property);
-
 	/**
 	 * @brief Pass bits GetRenderPasses sets from per-frame state, not the property: ShadowDir (13), DefShadow (14), shadow light count (6-8)
 	 * and DoAlphaTest (20), which for alpha-tested geometry also follows an early-Z global other renders toggle.
@@ -243,7 +237,6 @@ namespace SceneRenderer
 		const void* property = nullptr;
 		const void* material = nullptr;
 		std::uint64_t flags = 0;
-		std::uint8_t fadeState = 0;
 		bool vertexColors = false;  // the mesh's (LeafView::VertexColors)
 		std::uint32_t derivedPass = kNotDerived;
 
@@ -298,12 +291,21 @@ namespace SceneRenderer
 
 	/**
 	 * @brief alphaBlendMode as BSShader's alpha setup (AE FUN_14150bc80) picks it from a blending NiAlphaProperty, or 0 for pairs it leaves alone.
-	 * Its mode 1 for a non-blending property with alpha below 1 is not modelled, so such objects are not eligible.
 	 */
 	std::uint32_t AlphaBlendModeOf(const SceneCapture::AlphaRecord& a_alpha);
 
 	/** @brief AlphaBlendModeOf for an NiAlphaProperty's flags. */
 	std::uint32_t AlphaBlendModeOf(std::uint16_t a_alphaFlags);
+
+	/**
+	 * @brief The alphaBlendMode a blending object is drawn with. For a pair the engine's setup leaves alone, the engine draws with the mode
+	 * of whatever it drew before, so the look depends on the draw order. Here such a pair always takes the closest of the engine's modes:
+	 * One, Zero replaces, a One destination adds, a SrcColor destination multiplies, and the rest blend alpha over.
+	 */
+	std::uint32_t DrawnBlendModeOf(const SceneCapture::AlphaRecord& a_alpha);
+
+	/** @brief DrawnBlendModeOf for an NiAlphaProperty's flags. */
+	std::uint32_t DrawnBlendModeOf(std::uint16_t a_alphaFlags);
 
 	/** @brief Whether a geometry type is a particle type, kParticles or kStripParticles. */
 	inline constexpr bool ParticleGeometryType(std::uint8_t a_type) { return a_type == 1 || a_type == 2; }

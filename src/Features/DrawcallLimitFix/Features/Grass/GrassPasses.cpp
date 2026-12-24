@@ -235,7 +235,7 @@ namespace SceneRenderer::Draws
 			a_builder.PreferQueue(org::QueueKind::Graphics);
 			GrassIndicesBindings bindings{};
 			bindings.meshes = a_builder.ShaderResource(*tables->meshes).View();
-			bindings.arena = a_builder.UnorderedAccess(tables->indexArena).View();
+			bindings.arena = a_builder.UnorderedAccess(*tables->indexArena).View();
 			bindings.draws = a_builder.UnorderedAccess(tables->draws).View();
 			return bindings;
 		}
@@ -308,7 +308,7 @@ namespace SceneRenderer::Draws
 				bindings.targets[i] = a_builder.RenderTarget(resources->native[i]).View();
 			bindings.ids = a_builder.ShaderResource(::RenderGraph::AnchorPasses::TextureOf(*tables->ids)).View();
 			bindings.depth = a_builder.ShaderResource(resources->nativeDepth).View();
-			a_builder.ShaderResource(tables->indexArena, noViews);
+			a_builder.ShaderResource(*tables->indexArena, noViews);
 			bindings.draws = a_builder.ShaderResource(tables->draws).Resource();
 			for (const auto& table : { tables->instances, tables->owners, tables->frame, tables->visible, tables->shapes, tables->buckets, tables->meshes })
 				a_builder.ShaderResource(*table, noViews);

@@ -41,9 +41,8 @@ namespace DCLF::GrassInstances
 	static_assert(sizeof(ShapeRow) == 32);
 
 	inline constexpr std::uint32_t kNoIndices = ~0u;
-	// The index arena's size in R16 indices. A mesh that finds no room in it is not drawn until another mesh leaves,
-	// and the grass report says so.
-	inline constexpr std::uint32_t kIndexArenaIndices = 1u << 20;
+	// The index arena's first size in R16 indices. It grows to what the meshes need.
+	inline constexpr std::uint32_t kInitialArenaIndices = 1u << 20;
 	// An R16 index names a lead: one of the mesh's vertices, or past them a copy of one, of which there are at most one a triangle.
 	inline constexpr std::uint32_t kMaxMeshLeads = 1u << 16;
 
