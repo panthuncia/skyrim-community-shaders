@@ -1,118 +1,31 @@
 # Riverwood's river at noon in clear weather: a shot down at the water (its reflection: the water reflection's cube faces) and one
 # along it, then exit. Compose it: guest+river, native-vulkan+river, native-d3d12+river.
 extends = ["base"]
+steps = """
+# God mode and AI off (NPCs wander), so the shots compare with references.
+world-ready     console tgm
++1              console tai
+# tai alone leaves combat AI running. tcai stops it.
++1              console tcai
++199            console set timescale to 0
++1              console set gamehour to 13
++1              weather SkyrimClear
++20             console coc Riverwood
+world-ready+60  moveto 19300 -45300 -80 look+8 12 0
++390            shot river
+# Flicker: consecutive rendered frames of the same view (cstest/flicker.py).
++1              burst river:60
++10             console player.setangle z 90
++290            shot river-east
++10             exit
+"""
 
 [run]
 timeout_s = 420
 
-# God mode and AI off (NPCs wander), so the shots compare with references.
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "console"
-arg = "tgm"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tai"
-
-# tai alone leaves combat AI running. tcai stops it.
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tcai"
-
-[[steps]]
-at = "previous"
-frames = 199
-do = "console"
-arg = "set timescale to 0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "set gamehour to 13"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "weather"
-arg = "SkyrimClear"
-
-[[steps]]
-at = "previous"
-frames = 20
-do = "console"
-arg = "coc Riverwood"
-
-[[steps]]
-at = "world-ready"
-frames = 60
-do = "console"
-arg = "player.setpos x 19300"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos y -45300"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos z -80"
-
-[[steps]]
-at = "previous"
-frames = 8
-do = "console"
-arg = "player.setangle x 12"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle z 0"
-
-[[steps]]
-at = "previous"
-frames = 390
-do = "shot"
-arg = "river"
-
-# Flicker: consecutive rendered frames of the same view (cstest/flicker.py).
-[[steps]]
-at = "previous"
-frames = 1
-do = "burst"
-arg = "river:60"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "console"
-arg = "player.setangle z 90"
-
-[[steps]]
-at = "previous"
-frames = 290
-do = "shot"
-arg = "river-east"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "exit"
-
 [expect]
 reach = "world-ready"
 shots = ["river", "river-east"]
-
 shot_refs = ["river", "river-east"]
 
 # Calibrated on d3d11 and guest at these scenes: their worst spike was 14.8 (Riverwood's turning water

@@ -10,10 +10,10 @@ import signal
 import time
 from pathlib import Path
 
-from . import capturecutout, capturedrawn, captureengine, capturesections, capturetrace, collect, cursor as cursor_mod, holders as holders_mod, cpuload, flicker, flickerscope, holds, lab as lab_mod, locks, mo2, presentmon, shotpairs, presents as presents_mod, procs, profile as profile_mod, sched as sched_mod, shotref, streaming
+from . import checks, collect, cpuload, cursor as cursor_mod, extras, flicker, holds, lab as lab_mod, locks, mo2, procs, shotref
 from .config import diff, resolve
 from .outcome import Final, Watcher, frames_after, read_status, summary_line
-from .paths import CONFIG_DIR, DATA_DIR, DXVK_LOG_FILES, LOG_FILE, STATUS_FILE, TEST_FILE
+from .paths import CONFIG_DIR, DXVK_LOG_FILES, LOG_FILE, STATUS_FILE, TEST_FILE
 from .schema import ConfigError, load_schema
 from .stage import load_manifest
 
@@ -99,9 +99,7 @@ def watch(slot, contract, harness, gate=None, background=True, log=print, clock=
     """Watches the slot's status file and game until the run is over. Returns (Final, last status, the game PIDs seen)."""
     watcher = Watcher(contract, harness)
     watch.cpu = cpuload.CpuLoad()
-    watch.census = None
-    watch.presents = None
-    watch.profile = profile_mod.Window(contract, harness["profile"], log) if harness.get("profile") else None
+    watch.recorders = [recorder for make in extras.RECORDERS if (recorder := make(contract, harness, log))]
     status_path = slot.skse / STATUS_FILE
     start = clock()
     seen = set()
@@ -111,56 +109,13 @@ def watch(slot, contract, harness, gate=None, background=True, log=print, clock=
         final, status = _watch_loop(slot, contract, harness, log, clock, sleep, watcher, status_path, start, gate, background, seen)
         return final, status, sorted(seen)
     finally:
-        # Stopped before the game is killed. The samples stay for the result.
-        if watch.sampler:
-            watch.sampler.stop()
+        for recorder in watch.recorders:
+            recorder.stop()
 
 
-# fg.presentmon's sampler for the run being watched.
-watch.sampler = None
-# The machine's CPU load during the run being watched (cpuload.py).
+# The machine's CPU load during the run being watched (cpuload.py), and the extra folders' recorders (extras.RECORDERS).
 watch.cpu = None
-# run.census's recorder for the run being watched (sched.py). It ends with the game.
-watch.census = None
-# run.presents' PresentMon for the run being watched (presents.py). It ends with the game.
-watch.presents = None
-# [profile]'s window for the run being watched (profile.py).
-watch.profile = None
-
-
-def _start_presentmon(contract, harness, games, log):
-    """fg.presentmon: samples the game's presents per second from its first poll on."""
-    if not harness.get("presentmon") or watch.sampler or not games:
-        return
-    pid = games[0]
-    sampler = presentmon.Sampler(pid, Path(contract["run_dir"]) / "presentmon.jsonl")
-    try:
-        sampler.start()
-        watch.sampler = sampler
-        log(f"  PresentMon: sampling process {pid}")
-    except presentmon.PresentMonError as error:
-        log(f"  PresentMon: {error}")
-        harness["presentmon"] = False
-
-
-def _start_census(contract, harness, games, log):
-    """run.census: the thread census of the game from its first poll on."""
-    if not harness.get("census") or watch.census or not games:
-        return
-    watch.census = sched_mod.Recorder(games[0], Path(contract["run_dir"]))
-    log(f"  census: recording process {games[0]}")
-
-
-def _start_presents(contract, harness, games, log):
-    """run.presents: every present of the game from its first poll on."""
-    if not harness.get("presents") or watch.presents or not games:
-        return
-    try:
-        watch.presents = presents_mod.Recorder(games[0], Path(contract["run_dir"]))
-        log(f"  presents: recording process {games[0]}")
-    except OSError as error:
-        log(f"  presents: {error}")
-        harness["presents"] = False
+watch.recorders = []
 
 
 # build.cs_off: how often the watch looks for a message box while the game loads.
@@ -238,22 +193,14 @@ def _watch_loop(slot, contract, harness, log, clock, sleep, watcher, status_path
                 log(f"  game {pid}: on {procs.cpus_of(pid)} CPUs (run.affinity {harness['affinity']})")
         if gate:
             gate.check(games, watcher.game_seen)
-        _start_presentmon(contract, harness, games, log)
-        _start_census(contract, harness, games, log)
-        _start_presents(contract, harness, games, log)
         fresh = read_status(status_path, contract["run_id"])
         if fresh is not None:
             status = fresh
         if games and not focused and not background and procs.focus(games[0]):
             focused = True
         watch.cpu.sample(games[0] if games else None, (status or {}).get("phase") == "world")
-        if watch.profile:
-            try:
-                watch.profile.poll(status, games)
-            except profile_mod.ProfileError as error:
-                log(f"  profile: {error}")
-                watch.profile.errors.append(str(error))
-                watch.profile.started = True
+        for recorder in watch.recorders:
+            recorder.poll(status, games)
         if status is not None and status.get("phase") != last_phase:
             last_phase = status.get("phase")
             log(f"  {t:6.1f} s  phase {last_phase}, frame {status.get('frame')}")
@@ -269,13 +216,10 @@ def _watch_loop(slot, contract, harness, log, clock, sleep, watcher, status_path
             return final, status
 
 
-def check_expectations(contract, run_dir, status, final, refs=None, bursts=None, sched=None, cpus=0, scopes=None, drawn=None, held=None, cutout=None, cursor=None, sections=None, trace=None, streamed=None, pairs=None, engine=None):
+def check_expectations(contract, run_dir, status, final, results=(), cpus=0):
     """The harness's own checks, after a passed run: the CPUs CS's scheduler sized itself for (cpus: the run's affinity, else
-    the machine's), shots on disk, forbidden and required log lines, the milestone reached, the graph frames, the reference shots (refs,
-    from shotref.check_run), the bursts (from flicker.check_run), the capture's drawn objects (drawn, from
-    capturedrawn.check_run), the capture's alpha-tested objects (cutout, from capturecutout.check_run),
-    the capture's manifest (sections, from capturesections.check_run), what its reader traces (trace, from capturetrace.check_run), what its engine/ files hold (engine, from captureengine.check_run), the shots that must match each other (pairs, from shotpairs.check_run), the cursor and the focus (cursor, from cursor.check_run) and the census's limits (sched, from sched.evaluate:
-    inconclusive when only CPU-load limits broke while other processes saturated the CPUs)."""
+    the machine's), shots on disk, forbidden and required log lines, the milestone reached, the graph frames, then what the
+    checks and recorders found ({"failures": [...]}; with "inconclusive" the run says nothing either way)."""
     if final.outcome != "passed":
         return final
     sized = collect.scheduler_cpus(Path(run_dir) / LOG_FILE)
@@ -305,47 +249,11 @@ def check_expectations(contract, run_dir, status, final, refs=None, bursts=None,
     graph = collect.graph_frames(contract, collect.final_status(run_dir, status))
     if graph["failures"]:
         return Final("failed", "; ".join(graph["failures"]) + " (harness)", "harness")
-    if refs and refs.get("failures"):
-        return Final("failed", "; ".join(refs["failures"]) + " (harness)", "harness")
-    if bursts and bursts.get("failures"):
-        return Final("failed", "; ".join(bursts["failures"]) + " (harness)", "harness")
-    if scopes and scopes.get("failures"):
-        return Final("failed", "; ".join(scopes["failures"]) + " (harness)", "harness")
-    if drawn and drawn.get("failures"):
-        return Final("failed", "; ".join(drawn["failures"]) + " (harness)", "harness")
-    if cutout and cutout.get("failures"):
-        return Final("failed", "; ".join(cutout["failures"]) + " (harness)", "harness")
-    if sections and sections.get("failures"):
-        return Final("failed", "; ".join(sections["failures"]) + " (harness)", "harness")
-    if trace and trace.get("failures"):
-        return Final("failed", "; ".join(trace["failures"]) + " (harness)", "harness")
-    if engine and engine.get("failures"):
-        return Final("failed", "; ".join(engine["failures"]) + " (harness)", "harness")
-    if cursor and cursor.get("failures"):
-        return Final("failed", "; ".join(cursor["failures"]) + " (harness)", "harness")
-    if held and held.get("failures"):
-        return Final("failed", "; ".join(held["failures"]) + " (harness)", "harness")
-    if pairs and pairs.get("failures"):
-        return Final("failed", "; ".join(pairs["failures"]) + " (harness)", "harness")
-    if streamed and streamed.get("failures"):
-        return Final("failed", "; ".join(streamed["failures"]) + " (harness)", "harness")
-    if sched and sched.get("failures"):
-        outcome = "inconclusive" if sched.get("inconclusive") else "failed"
-        return Final(outcome, "; ".join(sched["failures"]) + (" while other processes saturated the CPUs" if outcome == "inconclusive" else "")
-                     + " (harness)", "harness")
+    for result in results:
+        if result.get("failures"):
+            outcome = "inconclusive" if result.get("inconclusive") else "failed"
+            return Final(outcome, "; ".join(result["failures"]) + " (harness)", "harness")
     return final
-
-
-def census_result(run_dir, harness, cpu, log=print):
-    """run.census: the census report checked against expect.sched (sched.evaluate), or {"error": ...}."""
-    full, error = sched_mod.report(Path(run_dir))
-    if full is None:
-        log(f"census: {error}")
-        result = {"error": error}
-        if harness["sched"]:
-            result["failures"] = [f"census: {error}"]
-        return result
-    return sched_mod.evaluate(full, harness["sched"], cpu)
 
 
 def deep_merge(into, layer):
@@ -379,9 +287,9 @@ def write_saved_settings(slot, saved, log=print):
 
 def copy_data_files(slot, name, log=print):
     """game.data_files: tools/cs-test/data/<name> copied into the slot's Data for this run. The next run's slot build deletes them."""
-    source = DATA_DIR / name
-    if not source.is_dir() or Path(name).is_absolute() or ".." in Path(name).parts:
-        raise RunError(f"game.data_files: no folder {source}")
+    source = extras.data_folder(name)
+    if not source:
+        raise RunError(f"game.data_files: no folder data/{name}")
     count = 0
     for path in source.rglob("*"):
         if path.is_file():
@@ -453,7 +361,8 @@ def mods_for_run(lab, harness, log=print):
             log(f"warning: no enabled mod '{mod}' in the mod list")
     plugins_off = [p for mod in off for p in lab_mod.plugins_of(lab.paths.mods / mod)]
     added = [(p, lab.paths.mods / mod / p) for mod in on if mod not in off for p in lab_mod.plugins_of(lab.paths.mods / mod)]
-    added += [(p, DATA_DIR / name / p) for name in harness.get("data_files", []) for p in lab_mod.plugins_of(DATA_DIR / name)]
+    folders = [folder for name in harness.get("data_files", []) if (folder := extras.data_folder(name))]
+    added += [(p, folder / p) for folder in folders for p in lab_mod.plugins_of(folder)]
     plugins_on = lab_mod.order_plugins(added, lab_mod.enabled_plugins(lab.paths, plugins_off)) if added else []
     if plugins_on:
         log(f"Plugins on for this run: {', '.join(plugins_on)}")
@@ -699,11 +608,8 @@ def run(paths, spec, sets=(), label=None, stage=None, dry_run=False, wait_lock=0
             log(f"Slot {slot.number}: game {pids} still shutting down after 60 s")
         elif launched and not procs.pids_of(slot.exe):
             lab_mod.clear_owner(slot)
-        if watch.census:
-            watch.census.finish()
-        if watch.presents:
-            watch.presents.finish()
-            watch.presents = None
+        for recorder in watch.recorders:
+            recorder.finish()
         if launched:
             # What a run compiled is kept however it ended, also when the harness stopped it in the middle of compiling: the cache
             # files survive a stopped game (see lab.py). A stopped game reports its exit code while it is still torn down with its
@@ -731,11 +637,6 @@ def run(paths, spec, sets=(), label=None, stage=None, dry_run=False, wait_lock=0
         return {"outcome": final.outcome, "reason": final.reason}
 
     collected = collect.collect(slot.skse, run_dir, started, game_dir=slot.game, log=log)
-    profiled = None
-    if watch.profile:
-        watch.profile.finish()
-        profiled = profile_mod.finish(run_dir, harness["profile"], watch.profile, run_dir / LOG_FILE, log=log)
-        watch.profile = None
     if harness.get("mods_on") or harness.get("cs_off"):
         collected["mod_logs"] = collect.collect_mod_logs(slot.skse, run_dir, started, paths.skse_documents / "SKSE" / "skse64.log",
                                                             slot.data / "SKSE" / "Plugins", log=log)
@@ -746,28 +647,12 @@ def run(paths, spec, sets=(), label=None, stage=None, dry_run=False, wait_lock=0
     refs = shotref.check_run(paths, harness["shot_refs"], contract["name"], run_dir) if final.outcome == "passed" and not harness.get("cs_off") else {"checked": False}
     for shot in refs.get("unreferenced", []):
         log(f"shot {shot}: no reference for {contract['name']}/{shot} (cs_test.py ref accept {run_dir.name})")
-    bursts = flicker.check_run(contract, harness, run_dir) if final.outcome == "passed" and not harness.get("cs_off") else {"bursts": {}, "failures": []}
-    for name, found in bursts["bursts"].items():
-        for text_line in flicker.lines(name, found):
-            log(text_line)
     # Flicker watches: whatever the outcome, since an interactive run may end any way.
     watches = {name: flicker.watch_summary(run_dir / "bursts" / name) for name in flicker.watches_in(run_dir)}
     for name, found in watches.items():
         for text_line in flicker.watch_lines(name, found):
             log(text_line)
-    # FlickerScope instances: whatever the outcome, as the watches.
-    scopes = flickerscope.check_run(contract, harness, run_dir, Path(run_dir).parent) if not harness.get("cs_off") else {"scopes": {}, "failures": []}
-    for name, found in scopes["scopes"].items():
-        for text_line in flickerscope.lines(name, found):
-            log(text_line)
-    drawn = capturedrawn.check_run(harness, run_dir) if final.outcome == "passed" and not harness.get("cs_off") else {"checked": False, "failures": []}
-    held = holders_mod.check_run(harness, run_dir) if final.outcome == "passed" and not harness.get("cs_off") else {"checked": False, "failures": []}
-    streamed = streaming.check_run(harness, run_dir, LOG_FILE) if final.outcome == "passed" and not harness.get("cs_off") else {"checked": False, "failures": []}
-    pairs = shotpairs.check_run(harness, run_dir) if final.outcome == "passed" else {"checked": False, "pairs": {}, "failures": []}
-    cutout = capturecutout.check_run(harness, run_dir) if final.outcome == "passed" and not harness.get("cs_off") else {"checked": False, "failures": []}
-    sections = capturesections.check_run(harness, run_dir) if final.outcome == "passed" and not harness.get("cs_off") else {"checked": False, "failures": []}
-    trace = capturetrace.check_run(harness, run_dir) if final.outcome == "passed" and not harness.get("cs_off") else {"checked": False, "failures": []}
-    engine = captureengine.check_run(harness, run_dir) if final.outcome == "passed" and not harness.get("cs_off") else {"checked": False, "failures": []}
+    checked = checks.run_all(contract, harness, run_dir, final.outcome == "passed", log)
     # Whatever the outcome: a run that crashed can have taken the focus too.
     cursor = cursor_mod.check_run(contract, harness, run_dir, background)
     for failure in cursor["failures"]:
@@ -775,39 +660,19 @@ def run(paths, spec, sets=(), label=None, stage=None, dry_run=False, wait_lock=0
     if not cursor["checked"]:
         log(f"cursor: {cursor['reason']}")
     cpu = watch.cpu.result() if watch.cpu else None
-    sched = census_result(run_dir, harness, cpu, log) if watch.census else None
-    watch.census = None
+    recorded = {name: found for name, found in (recorder.result(run_dir, started, cpu) for recorder in watch.recorders) if found}
+    watch.recorders = []
     if not harness.get("cs_off"):
-        final = check_expectations(contract, run_dir, status, final, refs, bursts, sched, harness.get("affinity") or os.cpu_count() or 0, scopes, drawn, held, cutout, cursor, sections, trace, streamed, pairs, engine)
+        final = check_expectations(contract, run_dir, status, final, [refs, cursor, *checked.values(), *recorded.values()],
+                                   harness.get("affinity") or os.cpu_count() or 0)
     scan = collect.scan_log(run_dir / LOG_FILE)
     fault = ((status or {}).get("fault") or {}).get("address") or scan["fault_address"]
     shots = collect.shots_in(run_dir)
-    presents = None
-    if watch.sampler:
-        fgtest = collect.fgtest_seconds(run_dir / LOG_FILE, started)
-        presents = {**presentmon.summarize(watch.sampler.samples, fgtest), **collect.fgtest_rates(run_dir / LOG_FILE)}
-        log(f"PresentMon: {presents}")
-        watch.sampler = None
     line = summary_line(contract["name"], harness["label"], final, status, shots, fault)
     detected = collect.detectors(collect.final_status(run_dir, status))
-    if collect.detectors_text(detected):
-        line += f" ({collect.detectors_text(detected)})"
-    if flicker.text(bursts):
-        line += f" ({flicker.text(bursts)})"
-    if flicker.watch_text(watches):
-        line += f" ({flicker.watch_text(watches)})"
-    if flickerscope.text(scopes):
-        line += f" ({flickerscope.text(scopes)})"
-    if capturedrawn.text(drawn):
-        line += f" ({capturedrawn.text(drawn)})"
-    if capturecutout.text(cutout):
-        line += f" ({capturecutout.text(cutout)})"
-    if shotpairs.text(pairs):
-        line += f" ({shotpairs.text(pairs)})"
-    if holders_mod.text(held):
-        line += f" ({holders_mod.text(held)})"
-    if streaming.text(streamed):
-        line += f" ({streaming.text(streamed)})"
+    for clause in (collect.detectors_text(detected), flicker.watch_text(watches), *checks.texts(checked)):
+        if clause:
+            line += f" ({clause})"
     asked = str(contract["env"].get("ORG_GPU_LEDGER", "0")) != "0"
     # A run that ends before the game has a device (list-switches) logs nothing about the ledger, whatever the build.
     had_device = {"main-menu", "world-ready"} & set((status or {}).get("milestones") or {})
@@ -816,8 +681,9 @@ def run(paths, spec, sets=(), label=None, stage=None, dry_run=False, wait_lock=0
         line += f" ({collect.gpu_ledger_text(ledger)})"
     if cpuload.text(cpu):
         line += f"; {cpuload.text(cpu)}"
-    if sched_mod.text(sched):
-        line += f"; {sched_mod.text(sched)}"
+    for found in recorded.values():
+        if found.get("text"):
+            line += f"; {found['text']}"
     result = {
         "run_id": contract["run_id"],
         "name": contract["name"],
@@ -838,18 +704,9 @@ def run(paths, spec, sets=(), label=None, stage=None, dry_run=False, wait_lock=0
         "live_image": collect.live_image(run_dir, contract["expect"]),
         "graph_frames": collect.graph_frames(contract, collect.final_status(run_dir, status)),
         "shot_refs": refs,
-        "flicker": bursts,
         "flicker_watch": watches,
-        "flicker_scope": scopes,
-        "capture_drawn": drawn,
-        "capture_cutout": cutout,
-        "shot_pairs": pairs,
-        "capture_sections": sections,
-        "capture_trace": trace,
-        "capture_engine": engine,
+        **checked,
         "cursor": cursor,
-        "holders": held,
-        "streaming": streamed,
         "detectors": detected,
         "gpu_ledger": ledger,
         "first_error": scan["first_error"] or (status or {}).get("last_error", ""),
@@ -859,10 +716,8 @@ def run(paths, spec, sets=(), label=None, stage=None, dry_run=False, wait_lock=0
         "error_kinds": scan["error_kinds"],
         "warning_kinds": scan["warning_kinds"],
         "collected": collected,
-        "presents": presents,
         "cpu_load": cpu,
-        "sched": sched,
-        "profile": profiled,
+        **recorded,
         "summary": line,
     }
     (run_dir / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")

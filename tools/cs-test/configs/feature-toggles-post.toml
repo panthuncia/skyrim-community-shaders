@@ -1,6 +1,48 @@
 # feature-toggles for Post Processing: each effect turned on, off and on again in one session, with the CS menu open.
 # Compose it: native-vulkan+feature-toggles-post, native-d3d12+feature-toggles-post.
 extends = ["base"]
+steps = """
+world-ready+60  cs-menu open
++40             cs-ui setting PostProcessing.DepthofField.enabled=true
++40             cs-ui setting PostProcessing.DepthofField.enabled=false
++40             cs-ui setting PostProcessing.DepthofField.enabled=true
++40             cs-ui setting PostProcessing.Vignette.enabled=true
++40             cs-ui setting PostProcessing.Vignette.enabled=false
++40             cs-ui setting PostProcessing.Vignette.enabled=true
++40             cs-ui setting PostProcessing.LocalExposure.enabled=true
++40             cs-ui setting PostProcessing.LocalExposure.enabled=false
++40             cs-ui setting PostProcessing.LocalExposure.enabled=true
++40             cs-ui setting PostProcessing.HistogramAutoExposure.enabled=true
++40             cs-ui setting PostProcessing.HistogramAutoExposure.enabled=false
++40             cs-ui setting PostProcessing.HistogramAutoExposure.enabled=true
++40             cs-ui setting PostProcessing.MotionBlur.enabled=true
++40             cs-ui setting PostProcessing.MotionBlur.enabled=false
++40             cs-ui setting PostProcessing.MotionBlur.enabled=true
++40             cs-ui setting PostProcessing.PhysicalGlare.enabled=true
++40             cs-ui setting PostProcessing.PhysicalGlare.enabled=false
++40             cs-ui setting PostProcessing.PhysicalGlare.enabled=true
++40             cs-ui setting PostProcessing.CODBloom.enabled=true
++40             cs-ui setting PostProcessing.CODBloom.enabled=false
++40             cs-ui setting PostProcessing.CODBloom.enabled=true
++40             cs-ui setting PostProcessing.LensFlare.enabled=true
++40             cs-ui setting PostProcessing.LensFlare.enabled=false
++40             cs-ui setting PostProcessing.LensFlare.enabled=true
++40             cs-ui setting PostProcessing.PhysicalLens.enabled=true
++40             cs-ui setting PostProcessing.PhysicalLens.enabled=false
++40             cs-ui setting PostProcessing.PhysicalLens.enabled=true
++40             cs-ui setting PostProcessing.ColorGradingandToneMapping.enabled=true
++40             cs-ui setting PostProcessing.ColorGradingandToneMapping.enabled=false
++40             cs-ui setting PostProcessing.ColorGradingandToneMapping.enabled=true
++40             cs-ui setting PostProcessing.Camera.enabled=true
++40             cs-ui setting PostProcessing.Camera.enabled=false
++40             cs-ui setting PostProcessing.Camera.enabled=true
++40             cs-ui setting PostProcessing.Border.enabled=true
++40             cs-ui setting PostProcessing.Border.enabled=false
++40             cs-ui setting PostProcessing.Border.enabled=true
++40             cs-menu close
++120            shot after
++10             exit
+"""
 
 [run]
 timeout_s = 420
@@ -10,245 +52,6 @@ PostProcessing = true
 
 [saved_settings.General]
 "Post Processing Mode" = "PostProcessing"
-
-[[steps]]
-at = "world-ready"
-frames = 60
-do = "cs-menu"
-arg = "open"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.DepthofField.enabled=true"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.DepthofField.enabled=false"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.DepthofField.enabled=true"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.Vignette.enabled=true"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.Vignette.enabled=false"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.Vignette.enabled=true"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.LocalExposure.enabled=true"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.LocalExposure.enabled=false"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.LocalExposure.enabled=true"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.HistogramAutoExposure.enabled=true"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.HistogramAutoExposure.enabled=false"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.HistogramAutoExposure.enabled=true"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.MotionBlur.enabled=true"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.MotionBlur.enabled=false"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.MotionBlur.enabled=true"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.PhysicalGlare.enabled=true"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.PhysicalGlare.enabled=false"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.PhysicalGlare.enabled=true"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.CODBloom.enabled=true"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.CODBloom.enabled=false"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.CODBloom.enabled=true"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.LensFlare.enabled=true"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.LensFlare.enabled=false"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.LensFlare.enabled=true"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.PhysicalLens.enabled=true"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.PhysicalLens.enabled=false"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.PhysicalLens.enabled=true"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.ColorGradingandToneMapping.enabled=true"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.ColorGradingandToneMapping.enabled=false"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.ColorGradingandToneMapping.enabled=true"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.Camera.enabled=true"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.Camera.enabled=false"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.Camera.enabled=true"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.Border.enabled=true"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.Border.enabled=false"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-ui"
-arg = "setting PostProcessing.Border.enabled=true"
-
-[[steps]]
-at = "previous"
-frames = 40
-do = "cs-menu"
-arg = "close"
-
-[[steps]]
-at = "previous"
-frames = 120
-do = "shot"
-arg = "after"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "exit"
 
 [expect]
 reach = "world-ready"

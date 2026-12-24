@@ -43,7 +43,7 @@ the scene path: a miss is a write hook coverage gap.
    in `src/families/Calls.cpp`, `tests/abi_layout.cpp`, the CHANGELOG, an `SWF_ABI_MINOR` bump), not a CS-local detour.
 2. Subscribe to it, compare the value before and after, and on a change write the record and name the rows that read it.
 3. Read the record downstream. Handle `OutOfWorld`, and count `Unknown` with a `Miss` kind.
-4. Run `native-vulkan+guestfault-cocs` and `native-vulkan+quick` with `dclf.mirror_strict=true`.
+4. Run `native-vulkan+native-tour` and `native-vulkan+quick` with `dclf.mirror_strict=true`.
 
 ## Writes between a load and its attach
 

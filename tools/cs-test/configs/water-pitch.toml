@@ -1,11 +1,38 @@
-# Water reflections while the camera pitches: Lake Ilinalta from Bleak Falls Barrow's terrace (clouds-water's
-# place, no clip), first person facing west-south-west, the camera pitched down through the lake and then up through it by the input
+# Water reflections while the camera pitches: Lake Ilinalta from Bleak Falls Barrow's terrace (no
+# clip), first person facing west-south-west, the camera pitched down through the lake and then up through it by the input
 # thread ("mouse rate": background-safe, and late look sees the counts between the game's polls; native only), a 30-frame burst in
 # each sweep. The lake's screen-space reflections of the shore are crisp: a reflection drawn with another moment's camera than the
 # frame lags on repeats and snaps back on each snapshot's first render. The harness keeps only a few burst PNGs, so look at the kept
-# frames or copy them while the run goes. Compose it with a cap so native repeats snapshots and Camera Latency Fix for late look:
-# native-vulkan+water-pitch+cap30+camfix (native-d3d12 too).
+# frames or copy them while the run goes. Compose it with a native mode, and with a
+# config that sets "Update Rate Cap" to 30 (so native repeats snapshots) and turns Camera Latency Fix's late look on.
 extends = ["base"]
+steps = """
+world-ready     console tgm
++1              console tai
++1              console tcai
++1              console tcl
++199            console set timescale to 0
++1              console set gamehour to 13
++1              weather SkyrimClear
++20             console coc Riverwood
+world-ready+60  moveto 1875 -47096 8497
++1              pov first
++8              face 18 250
++300            shot still
+# Down through the lake, then up through it. The view is set again before each sweep: the camera keeps turning while a burst's files
+# are written.
++1              console player.setangle x 8
++30             mouse rate:0,600
++6              burst pitch-down:30
++0              mouse rate:0,0
++30             console player.setangle x 34
++30             mouse rate:0,-600
++6              burst pitch-up:30
++0              mouse rate:0,0
++1              console player.setangle x 18
++60             shot end
++10             exit
+"""
 
 [run]
 timeout_s = 420
@@ -13,160 +40,3 @@ timeout_s = 420
 [expect]
 reach = "world-ready"
 shots = ["still", "end"]
-
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "console"
-arg = "tgm"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tai"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tcai"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tcl"
-
-[[steps]]
-at = "previous"
-frames = 199
-do = "console"
-arg = "set timescale to 0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "set gamehour to 13"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "weather"
-arg = "SkyrimClear"
-
-[[steps]]
-at = "previous"
-frames = 20
-do = "console"
-arg = "coc Riverwood"
-
-[[steps]]
-at = "world-ready"
-frames = 60
-do = "console"
-arg = "player.setpos x 1875"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos y -47096"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos z 8497"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "pov"
-arg = "first"
-
-[[steps]]
-at = "previous"
-frames = 8
-do = "console"
-arg = "player.setangle x 18"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle z 250"
-
-[[steps]]
-at = "previous"
-frames = 300
-do = "shot"
-arg = "still"
-
-# Down through the lake, then up through it. The view is set again before each sweep: the camera keeps turning while a burst's files
-# are written.
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle x 8"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "mouse"
-arg = "rate:0,600"
-
-[[steps]]
-at = "previous"
-frames = 6
-do = "burst"
-arg = "pitch-down:30"
-
-[[steps]]
-at = "previous"
-frames = 0
-do = "mouse"
-arg = "rate:0,0"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "console"
-arg = "player.setangle x 34"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "mouse"
-arg = "rate:0,-600"
-
-[[steps]]
-at = "previous"
-frames = 6
-do = "burst"
-arg = "pitch-up:30"
-
-[[steps]]
-at = "previous"
-frames = 0
-do = "mouse"
-arg = "rate:0,0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle x 18"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "shot"
-arg = "end"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "exit"

@@ -4,6 +4,34 @@
 # over the target, windows are built at rest, the pull-back does not return, or a texture on screen stays coarser than asked for.
 # Compose it with a mode: native-vulkan+vram-stream-budget, native-d3d12+vram-stream-budget.
 extends = ["base"]
+steps = """
+world-ready+60   console set timescale to 0
++1               console set gamehour to 13
++1               weather SkyrimClear
++5               console coc Whiterun
+world-ready+120  [wait=vram-settled] mark before
++1               dclf:tex-stats
++1               dclf:tex-dump=before
++30              shot before
++900             mark before-rest
++1               dclf:tex-stats
++1               vram-budget-limit 4608
++1500            [wait=vram-settled] mark capped
++1               dclf:tex-stats
++1               dclf:tex-dump=capped
++30              shot capped
++1               vram-json
++900             mark capped-rest
++1               dclf:tex-stats
++1               vram-budget-limit 0
++1500            [wait=vram-settled] mark after
++1               dclf:tex-stats
++1               dclf:tex-dump=after
++30              shot after
++900             mark after-rest
++1               dclf:tex-stats
++60              exit
+"""
 
 [run]
 timeout_s = 420
@@ -18,154 +46,6 @@ vram_budget_mib = 5376
 [org]
 vram_source = "org"
 local_budget_mib = 5376
-
-[[steps]]
-at = "world-ready"
-frames = 60
-do = "console"
-arg = "set timescale to 0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "set gamehour to 13"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "weather"
-arg = "SkyrimClear"
-
-[[steps]]
-at = "previous"
-frames = 5
-do = "console"
-arg = "coc Whiterun"
-
-[[steps]]
-at = "world-ready"
-frames = 120
-wait = "vram-settled"
-do = "mark"
-arg = "before"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "dclf:tex-stats"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "dclf:tex-dump=before"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "shot"
-arg = "before"
-
-[[steps]]
-at = "previous"
-frames = 900
-do = "mark"
-arg = "before-rest"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "dclf:tex-stats"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "vram-budget-limit"
-arg = "4608"
-
-[[steps]]
-at = "previous"
-frames = 1500
-wait = "vram-settled"
-do = "mark"
-arg = "capped"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "dclf:tex-stats"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "dclf:tex-dump=capped"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "shot"
-arg = "capped"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "vram-json"
-
-[[steps]]
-at = "previous"
-frames = 900
-do = "mark"
-arg = "capped-rest"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "dclf:tex-stats"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "vram-budget-limit"
-arg = "0"
-
-[[steps]]
-at = "previous"
-frames = 1500
-wait = "vram-settled"
-do = "mark"
-arg = "after"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "dclf:tex-stats"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "dclf:tex-dump=after"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "shot"
-arg = "after"
-
-[[steps]]
-at = "previous"
-frames = 900
-do = "mark"
-arg = "after-rest"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "dclf:tex-stats"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "exit"
 
 [expect]
 reach = "world-ready"

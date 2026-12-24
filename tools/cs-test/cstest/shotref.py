@@ -7,8 +7,8 @@ black or white frame, a missing world behind the UI, a large brightness change. 
 check compares the mean and the detail (the spread of its cells). A tile is wrong when its mean moved far, or its detail
 collapsed ("flat") or appeared ("busy"). A shot fails when too many tiles are wrong, or its mean lightness moved far.
 
-References are PNGs in <root>/refs, named by their sha256. tools/cs-test/refs.json, in the repo, maps
-"<run name>/<shot>" to the sha256 and the run it came from. "cs_test.py ref accept <run>" adds or replaces them;
+References are PNGs in <root>/refs, named by their sha256. refs.json beside them (CS_TEST_REFS names another file) maps
+"<run name>/<shot>" to the sha256 and the run it came from. They depend on the machine's mods and saves, so none are in the repo. "cs_test.py ref accept <run>" adds or replaces them;
 nothing accepts a reference by itself.
 """
 
@@ -143,13 +143,14 @@ def compare(ref, shot):
     return result
 
 
-# The manifest (paths.refs_manifest, tools/cs-test/refs.json) and the store (paths.refs, <root>/refs).
+# The manifest (paths.refs_manifest, <root>/refs/refs.json) and the store (paths.refs, <root>/refs).
 
 def load_manifest(paths):
     return json.loads(paths.refs_manifest.read_text(encoding="utf-8")) if paths.refs_manifest.exists() else {}
 
 
 def save_manifest(paths, manifest):
+    paths.refs_manifest.parent.mkdir(parents=True, exist_ok=True)
     paths.refs_manifest.write_text(json.dumps(dict(sorted(manifest.items())), indent=2) + "\n", encoding="utf-8", newline="\n")
 
 

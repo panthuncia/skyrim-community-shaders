@@ -2,68 +2,21 @@
 # second render and shot. With local map mods (HD Local Map, Local Map Upgrade, Infinity UI) on through game.mods_on it checks
 # their reported crashes. Compose it: native-vulkan+map-local-interior, guest+map-local-interior, d3d11+map-local-interior.
 extends = ["base"]
+steps = """
+world-ready      console tgm
++1               console player.restoreav health 1000
++20              console coc WhiterunDragonsreach
+world-ready+300  menu MapMenu=show
++300             shot localmap
++20              menu MapMenu=hide
++120             menu MapMenu=show
++300             shot localmap-again
++20              menu MapMenu=hide
++100             exit
+"""
 
 [run]
 timeout_s = 420
-
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "console"
-arg = "tgm"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.restoreav health 1000"
-
-[[steps]]
-at = "previous"
-frames = 20
-do = "console"
-arg = "coc WhiterunDragonsreach"
-
-[[steps]]
-at = "world-ready"
-frames = 300
-do = "menu"
-arg = "MapMenu=show"
-
-[[steps]]
-at = "previous"
-frames = 300
-do = "shot"
-arg = "localmap"
-
-[[steps]]
-at = "previous"
-frames = 20
-do = "menu"
-arg = "MapMenu=hide"
-
-[[steps]]
-at = "previous"
-frames = 120
-do = "menu"
-arg = "MapMenu=show"
-
-[[steps]]
-at = "previous"
-frames = 300
-do = "shot"
-arg = "localmap-again"
-
-[[steps]]
-at = "previous"
-frames = 20
-do = "menu"
-arg = "MapMenu=hide"
-
-[[steps]]
-at = "previous"
-frames = 100
-do = "exit"
 
 [expect]
 reach = "world-ready"

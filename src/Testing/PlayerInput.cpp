@@ -71,7 +71,7 @@ namespace Testing
 		 * y down) added to the look vector the poll's events left (an unfocused game drops its mouse events), as the mouse would set it,
 		 * so the next player update turns the player or the camera by its own rules. With Camera Latency Fix's late look they go
 		 * through its input tap, so the render side sees them as the game does. Background-safe: no OS input.
-		 * The stall probe logs each step's poll time (stall-looks.csv), so stall.py can time the step to the first Present that shows it.
+		 * The stall probe logs each step's poll time (stall-looks.csv), so the step can be timed to the first Present that shows it.
 		 * angle:<counts> adds the same counts' yaw (0.00025 radians a count) straight to the player's angle at the next
 		 * PlayerCharacter::Update's start; it needs the stall probe's look hops.
 		 */

@@ -3,6 +3,27 @@
 # (cell changes and loading screens), a shot after each (15 s after a load: uncapped passes outrun frame counts). Compose it with a mode: native-vulkan+lane-tour; add
 # `--set cs.sim_lane=off` for the base.
 extends = ["base"]
+steps = """
+world-ready  console tgm
++30          menu Tutorial Menu=hide
++60          pov first
++30          move 240:1
++260         shot first-walk
++10          pov third
++30          move 240:-1
++260         shot third-walk
++10          menu Journal Menu=show
++120         shot journal
++10          menu Journal Menu=hide
++120         save LaneTour
++240         load LaneTour
++0           [wait=elapsed wait_s=15] shot loaded
++10          console coc WhiterunDragonsreach
++0           [wait=elapsed wait_s=15] shot dragonsreach
++10          console coc Whiterun
++0           [wait=elapsed wait_s=15] shot whiterun
++10          exit
+"""
 
 [run]
 timeout_s = 420
@@ -13,125 +34,6 @@ CS_SIM_LANE_PROBE = "1"
 # Save95, the guard fight outside Honningbrew Meadery: the fight is what this run needs, and the autoloaded save is calm.
 [game]
 save = "Save95_00000000_0_507269736F6E6572_Tamriel_000034_20261126040359_1_1"
-
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "console"
-arg = "tgm"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "menu"
-arg = "Tutorial Menu=hide"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "pov"
-arg = "first"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "move"
-arg = "240:1"
-
-[[steps]]
-at = "previous"
-frames = 260
-do = "shot"
-arg = "first-walk"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "pov"
-arg = "third"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "move"
-arg = "240:-1"
-
-[[steps]]
-at = "previous"
-frames = 260
-do = "shot"
-arg = "third-walk"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "menu"
-arg = "Journal Menu=show"
-
-[[steps]]
-at = "previous"
-frames = 120
-do = "shot"
-arg = "journal"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "menu"
-arg = "Journal Menu=hide"
-
-[[steps]]
-at = "previous"
-frames = 120
-do = "save"
-arg = "LaneTour"
-
-[[steps]]
-at = "previous"
-frames = 240
-do = "load"
-arg = "LaneTour"
-
-[[steps]]
-at = "previous"
-frames = 0
-wait = "elapsed"
-wait_s = 15
-do = "shot"
-arg = "loaded"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "console"
-arg = "coc WhiterunDragonsreach"
-
-[[steps]]
-at = "previous"
-frames = 0
-wait = "elapsed"
-wait_s = 15
-do = "shot"
-arg = "dragonsreach"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "console"
-arg = "coc Whiterun"
-
-[[steps]]
-at = "previous"
-frames = 0
-wait = "elapsed"
-wait_s = 15
-do = "shot"
-arg = "whiterun"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "exit"
 
 [expect]
 reach = "world-ready"

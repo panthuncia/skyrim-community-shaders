@@ -22,6 +22,12 @@ A configuration is a TOML file in `tools/cs-test/configs/`. The same table, as r
 ```toml
 extends = ["base", "native-vulkan"]  # applied in order; this file wins over them
 
+# One step a line: updates after a milestone, or after the step before (+N), then a command and its argument.
+steps = """
+world-ready+60  shot start
++10             exit
+"""
+
 [run]
 timeout_s = 180               # the whole run, as a last resort
 label = "refs2"
@@ -55,17 +61,6 @@ launch = 60                   # from launch to the first status file
 compile = 600                 # from data-loaded to shaders-ready, and again from shaders-ready to pipelines-ready
 load = 120                    # from pipelines-ready or load-start to world-ready
 step_wait = 60                # a step's wait, unless the step gives its own
-
-[[steps]]
-at = "world-ready"            # a milestone, or "previous" (the step before this one)
-frames = 60                   # frames after that point
-do = "shot"
-arg = "start"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "exit"
 
 [expect]
 reach = "world-ready"

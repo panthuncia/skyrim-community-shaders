@@ -1,88 +1,26 @@
 # The world map at noon in clear weather, opened from Whiterun through the UI message queue (no input), two shots a few frames
 # apart, then the map closed and exit. Compose it: guest+map, native-vulkan+map, d3d11+map.
 extends = ["base"]
+steps = """
+# God mode and AI off (Whiterun's NPCs wander), so the shots compare with references.
+world-ready      console tgm
++1               console tai
+# tai alone leaves combat AI running. tcai stops it.
++1               console tcai
++199             console set timescale to 0
++1               console set gamehour to 13
++1               weather SkyrimClear
++20              console coc Whiterun
+world-ready+400  shot whiterun
++10              menu MapMenu=show
++300             shot map
++3               shot map-b
++20              menu MapMenu=hide
++100             exit
+"""
 
 [run]
 timeout_s = 420
-
-# God mode and AI off (Whiterun's NPCs wander), so the shots compare with references.
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "console"
-arg = "tgm"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tai"
-
-# tai alone leaves combat AI running. tcai stops it.
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tcai"
-
-[[steps]]
-at = "previous"
-frames = 199
-do = "console"
-arg = "set timescale to 0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "set gamehour to 13"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "weather"
-arg = "SkyrimClear"
-
-[[steps]]
-at = "previous"
-frames = 20
-do = "console"
-arg = "coc Whiterun"
-
-[[steps]]
-at = "world-ready"
-frames = 400
-do = "shot"
-arg = "whiterun"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "menu"
-arg = "MapMenu=show"
-
-[[steps]]
-at = "previous"
-frames = 300
-do = "shot"
-arg = "map"
-
-[[steps]]
-at = "previous"
-frames = 3
-do = "shot"
-arg = "map-b"
-
-[[steps]]
-at = "previous"
-frames = 20
-do = "menu"
-arg = "MapMenu=hide"
-
-[[steps]]
-at = "previous"
-frames = 100
-do = "exit"
 
 [expect]
 reach = "world-ready"

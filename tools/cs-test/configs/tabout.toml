@@ -4,6 +4,13 @@
 # image. Compose it with a mode: native-vulkan+tabout, guest+tabout, d3d11+tabout. Add
 # --set 'saved_settings.Upscaling={upscaleMethod=3}' for DLSS.
 extends = ["base"]
+steps = """
+world-ready  console tgm
++120         shot a
++600         shot b
++600         shot c
++10          exit
+"""
 
 [run]
 timeout_s = 300
@@ -14,35 +21,6 @@ CS_TEST_UNFOCUSED = "1"
 
 [saved_settings.Upscaling]
 upscaleMethod = 2
-
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "console"
-arg = "tgm"
-
-[[steps]]
-at = "previous"
-frames = 120
-do = "shot"
-arg = "a"
-
-[[steps]]
-at = "previous"
-frames = 600
-do = "shot"
-arg = "b"
-
-[[steps]]
-at = "previous"
-frames = 600
-do = "shot"
-arg = "c"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "exit"
 
 [expect]
 reach = "world-ready"

@@ -3,6 +3,11 @@
 # Engine Fixes on the Windows heap (bDisableTBB), since page heap can't see inside its own allocator. Compose it:
 # native-vulkan+page-heap, or native-vulkan+page-heap+<config> for that config's steps.
 extends = ["base"]
+steps = """
+world-ready  mark world
++0           [wait=elapsed wait_s=60] shot minute
++10          exit
+"""
 
 [run]
 timeout_s = 3600
@@ -25,26 +30,6 @@ bEnablePlatform = false
 CS_PAGE_HEAP_READS = "log"   # bad reads by the game and other mods go on; bad writes, and bad reads by CS, still stop the game
 CS_HANG_WATCHDOG = "600"     # loads are slow enough to look like a hang
 CS_AMD_GPU_CAPTURE = "off"   # the menu's saved choice would start AMD's capture tool beside the game
-
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "mark"
-arg = "world"
-
-[[steps]]
-at = "previous"
-frames = 0
-wait = "elapsed"
-wait_s = 60
-do = "shot"
-arg = "minute"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "exit"
-arg = ""
 
 [expect]
 reach = "world-ready"

@@ -6,6 +6,38 @@
 # the window entry maps are released. The run fails when the window maps never drew (expect.graph_frames). Compose it with a
 # mode, `native-vulkan+interior-sun-windows`, `native-d3d12+interior-sun-windows`, `guest+interior-sun-windows`,
 # `d3d11+interior-sun-windows` (the reference, which draws them on D3D11 and skips the graph check).
+steps = """
+# God mode first: a hostile NPC in the save can kill the player before the shots.
+world-ready      console tgm
++1               console tai
++1               console tcai
++1               console set timescale to 0
++1               console set gamehour to 13
++1               weather SkyrimClear
++30              menu Tutorial Menu=hide
++30              console coc WhiterunDragonsreach
+world-ready+400  shot isw-hall
+# The sun's shadow mask as the frame left it: lit only where the sun came through a pane.
++30              shot isw-hall-mask@shadowmask
++30              shot isw-hall-vl@43
+# Towards the wall the sun lights through the lattice.
++1               console player.setangle z 325
++1               console player.setangle x -20
++200             shot isw-patch
++30              shot isw-patch-mask@shadowmask
++30              shot isw-patch-vl@43
+# The lattice window in this view glows with the setting.
++1               setting InteriorSun.WindowGlowMultiplier=5.0
++60              shot isw-patch-glow
++1               setting InteriorSun.WindowGlowMultiplier=1.0
+# The cascades follow the camera: a turn shows the shafts on the far side of the hall.
++1               face 0 180
++200             shot isw-hall-back
++30              shot isw-hall-back-mask@shadowmask
++1               console coc Whiterun
+world-ready+120  shot isw-outside
++10              exit
+"""
 
 [game]
 data_files = ["isw-dragonsreach"]
@@ -30,163 +62,3 @@ a = "isw-patch"
 b = "isw-patch-glow"
 region = [0.2, 0.33, 0.26, 0.75]
 min_off = 0.3
-
-# God mode first: a hostile NPC in the save can kill the player before the shots.
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "console"
-arg = "tgm"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tai"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tcai"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "set timescale to 0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "set gamehour to 13"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "weather"
-arg = "SkyrimClear"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "menu"
-arg = "Tutorial Menu=hide"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "console"
-arg = "coc WhiterunDragonsreach"
-
-[[steps]]
-at = "world-ready"
-frames = 400
-do = "shot"
-arg = "isw-hall"
-
-# The sun's shadow mask as the frame left it: lit only where the sun came through a pane.
-[[steps]]
-at = "previous"
-frames = 30
-do = "shot"
-arg = "isw-hall-mask@shadowmask"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "shot"
-arg = "isw-hall-vl@43"
-
-# Towards the wall the sun lights through the lattice.
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle z 325"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle x -20"
-
-[[steps]]
-at = "previous"
-frames = 200
-do = "shot"
-arg = "isw-patch"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "shot"
-arg = "isw-patch-mask@shadowmask"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "shot"
-arg = "isw-patch-vl@43"
-
-# The lattice window in this view glows with the setting.
-[[steps]]
-at = "previous"
-frames = 1
-do = "setting"
-arg = "InteriorSun.WindowGlowMultiplier=5.0"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "shot"
-arg = "isw-patch-glow"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "setting"
-arg = "InteriorSun.WindowGlowMultiplier=1.0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle x 0"
-
-# The cascades follow the camera: a turn shows the shafts on the far side of the hall.
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle z 180"
-
-[[steps]]
-at = "previous"
-frames = 200
-do = "shot"
-arg = "isw-hall-back"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "shot"
-arg = "isw-hall-back-mask@shadowmask"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "coc Whiterun"
-
-[[steps]]
-at = "world-ready"
-frames = 120
-do = "shot"
-arg = "isw-outside"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "exit"

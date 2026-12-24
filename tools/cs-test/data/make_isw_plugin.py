@@ -1,4 +1,4 @@
-"""Writes the plugin of the isw-dragonsreach data folder (interior-sun-windows.toml, interior-sun-openings.toml).
+"""Writes the plugin of the isw-dragonsreach data folder (interior-sun-windows.toml).
 
 It overrides the cell records in CELLS with the sky lighting and sunlight shadow flags, which Interior Sun needs and no game cell
 carries. Dragonsreach has mapped windows; the other cells have holes in their roofs. The rest of each record is the game's, without its name (a localized string's id, which only the game's own plugin can use).
