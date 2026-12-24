@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Compat/LocalMapUpgrade.h"
 #include "Snapshot/FrameSnapshot.h"
 
 #include "RE/B/BSLensFlareRenderData.h"
@@ -136,6 +137,7 @@ namespace RenderGraph::Engine::ImageSpace
 		std::uint32_t screenshots = 0;
 		std::array<std::string, kScreenshotRing> screenshotPaths{};
 		LensFlareInputs lensFlares{};
+		Compat::LocalMapUpgrade::Look mapLook{};  // how the map menu's local map is drawn
 
 		bool operator==(const Block&) const = default;
 	};

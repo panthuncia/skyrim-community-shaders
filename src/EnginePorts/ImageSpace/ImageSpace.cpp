@@ -152,9 +152,15 @@ namespace RenderGraph::Engine::ImageSpace
 		return NativePost::RunMenuHdr(a_source, a_final);
 	}
 
-	bool LocalMapEffect(float a_texelX, float a_texelY)
+	bool LocalMapEffect(const LocalMapForm& a_form)
 	{
-		return IS().on && NativePost::RunLocalMap(a_texelX, a_texelY);
+		return IS().on && NativePost::RunLocalMap(a_form);
+	}
+
+	Compat::LocalMapUpgrade::Look MapMenuLook()
+	{
+		const auto* block = NativePost::NativeBlock();
+		return block ? block->mapLook : Compat::LocalMapUpgrade::Look{};
 	}
 
 	std::string_view AdaptedLuminanceOf(const ID3D11ShaderResourceView* a_view)

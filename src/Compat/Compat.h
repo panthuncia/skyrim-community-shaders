@@ -56,6 +56,7 @@ namespace Compat
 		PrismaUI,
 		CinematicClash,
 		MediaKeysFix,
+		LocalMapUpgrade,
 		Count
 	};
 

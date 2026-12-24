@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Compat/LocalMapUpgrade.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -103,8 +105,18 @@ namespace RenderGraph::Engine::ImageSpace
 	* data, and no engine call. False without an override or with CS's ImageSpace off. Render owner, inside the UI stage.
 	*/
 	bool MenuSceneHdr(std::int32_t a_source, std::int32_t a_final);
-	/** @brief Native: the local map's ISLocalMap from kLOCAL_MAP_SWAP into kLOCAL_MAP with param row 0 = (a_texelX, a_texelY). False when not staged. */
-	bool LocalMapEffect(float a_texelX, float a_texelY);
+	/** @brief What ISLocalMap makes of the local map's scene. */
+	struct LocalMapForm
+	{
+		std::array<float, 2> texel{};  // 1 / the local map's size
+		// Whether the fog of war was drawn into the scene's alpha. Without it the whole map shows.
+		bool fogOfWar = true;
+		Compat::LocalMapUpgrade::Look look{};
+	};
+	/** @brief Native: the local map's ISLocalMap from kLOCAL_MAP_SWAP into kLOCAL_MAP. False when not staged. */
+	bool LocalMapEffect(const LocalMapForm& a_form);
+	/** @brief The look of the map menu's local map, from the frame's snapshot. Render owner. */
+	Compat::LocalMapUpgrade::Look MapMenuLook();
 
 	/**
 	* @brief The world post chain (Frame::PostChain::RunWorld): volumetric lighting, the snapshot's B fields, then CS's steps in the

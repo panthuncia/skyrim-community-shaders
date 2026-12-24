@@ -12,6 +12,7 @@
 #include "Snapshot/ShadowCameras.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
 
+#include "Compat/LocalMapUpgrade.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Scaleform/Scaleform.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
@@ -91,7 +92,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			std::uint64_t id = 0;  // rising, from 1. 0 for the map menu's, which is drawn at once
 			Inputs in;             // without its scene node
 			ShadowCameras::Camera camera;
-			std::array<float, 2> texel{};  // 1 / the local map's size
+			::RenderGraph::Engine::ImageSpace::LocalMapForm form;  // ISLocalMap's
 			bool water = false;
 			bool fogOfWar = false;
 			std::vector<Entry> order;  // the draw order
@@ -197,7 +198,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		 * @brief The first half: everything the local map's draws read of the engine. Null without a camera. A capture point: the game
 		 * thread, or the UI stage's DrawInterface, during which the game thread does not run.
 		 */
-		std::shared_ptr<LocalMapRequest> CopyLocalMap(const void* a_renderer)
+		std::shared_ptr<LocalMapRequest> CopyLocalMap(const void* a_renderer, const Compat::LocalMapUpgrade::Look& a_look)
 		{
 			ZoneScopedN("CS.LocalMap.Copy");
 			const auto start = MapClock::now();
@@ -213,7 +214,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			out->Hold(out->in.technique.shadowMask);
 			ShadowCameras::CameraMatrices(camera, out->camera);
 			static const REL::Relocation<const std::uint32_t*> width{ RELOCATION_ID(524976, 411457) }, height{ RELOCATION_ID(524977, 411458) };
-			out->texel = { 1.0f / static_cast<float>(*width.get()), 1.0f / static_cast<float>(*height.get()) };
+			out->form.texel = { 1.0f / static_cast<float>(*width.get()), 1.0f / static_cast<float>(*height.get()) };
+			out->form.fogOfWar = scene.fogOfWar;
+			out->form.look = a_look;
 			out->water = scene.water;
 
 			// The land and objects batch, then its water (the post-resolve group after them, FinishAccumulatingPostResolveDepth).
@@ -367,8 +370,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			SceneDraws::Hand(map);
 			if (a_request.fogOfWar)
 				SceneDraws::Hand(fog);
-			// ISLocalMap from kLOCAL_MAP_SWAP into kLOCAL_MAP, its row 1 / the local map's size.
-			if (!::RenderGraph::Engine::ImageSpace::LocalMapEffect(a_request.texel[0], a_request.texel[1]))
+			// ISLocalMap from kLOCAL_MAP_SWAP into kLOCAL_MAP, with the request's form.
+			if (!::RenderGraph::Engine::ImageSpace::LocalMapEffect(a_request.form))
 				::RenderGraph::Fatal("local map", "ISLocalMap could not be staged");
 			if (state.renders++ == 0)
 				logger::info("[DCLF] local map: the first native render: {} visible, {} land and object draws, {} fog of war draws", a_request.visible, mapDraws, fogDraws);
@@ -459,7 +462,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	{
 		if (!CanDrawLocalMap())
 			return;
-		if (const auto request = CopyLocalMap(a_renderer))
+		if (const auto request = CopyLocalMap(a_renderer, ::RenderGraph::Engine::ImageSpace::MapMenuLook()))
 			DrawLocalMap(*request, false, nullptr);
 	}
 
@@ -471,7 +474,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		if (!globals)
 			return;
 		const FrameGlobals::Scope scope(globals);
-		auto request = CopyLocalMap(a_renderer);
+		auto request = CopyLocalMap(a_renderer, Compat::LocalMapUpgrade::Read());
 		if (!request)
 			return;
 		static std::uint64_t s_id = 0;

@@ -61,6 +61,7 @@ namespace Compat
 			{ "Prisma UI", L"PrismaUI.dll" },
 			{ "CinematicClash", L"CinematicClash.dll" },
 			{ "Media Keys Fix", L"MediaKeysFix.dll" },
+			{ "Local Map Upgrade", L"LocalMapUpgrade.dll" },
 		} };
 
 		std::array<std::atomic<bool>, static_cast<std::size_t>(Mod::Count)> g_loaded{};

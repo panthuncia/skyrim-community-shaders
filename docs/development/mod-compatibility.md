@@ -286,6 +286,15 @@ ImGui frame draws them) and `presentshot` saves the overlay texture alone.
     does. The game thread copies the scene in the call and the render thread draws it, so the map is there in a
     later frame, not when the call returns. A call from a third thread draws nothing and is logged as a gap. Config
     `compat-localmap-plugin` makes such calls and reads the map back.
+  - Local Map Upgrade replaces the pixel shader of the game's ISLocalMap effect with its own. CS draws the effect with
+    `ISLocalMap.hlsl`, so it takes the look the mod asks for instead (`src/Compat/LocalMapUpgrade.h`): colour or black and white,
+    round or square, and the lowest opacity. The mod sends functions to get and set its look in an SKSE message
+    (sender `LocalMapUpgrade`, type 0). CS reads the look on the game thread: in the snapshot capture for the map menu, in the call
+    for a plugin's map. The lowest opacity is only in the mod's ini, which CS reads at the message and each time the map opens.
+    With the mod, small worlds show their water too. The console's `tfow` works with and without the mod: with the fog of war off,
+    the whole map shows.
+  - A plugin's own pixel shader in any other ImageSpace effect has no effect in native. The log names the effect once
+    (`[ORG] image effects: a plugin replaced the pixel shader of ...`).
 
 Config `compat-imgui2` (SKSE Menu Framework on F1, dMenu on Home, OBody NG on O, Wheeler held on CapsLock) and `compat-flick`
 (FLICK on F7, with Feet of Skyrim). All of them show in d3d11, native Vulkan and native D3D12, as their windows in the shots

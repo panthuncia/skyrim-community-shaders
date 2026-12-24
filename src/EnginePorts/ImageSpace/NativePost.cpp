@@ -1387,12 +1387,15 @@ namespace RenderGraph::Engine::ImageSpace
 			return true;
 		}
 
-		bool RunLocalMap(float a_texelX, float a_texelY)
+		bool RunLocalMap(const LocalMapForm& a_form)
 		{
 			ZoneScopedN("CS.PostNative.LocalMap");
 			using T = RE::RENDER_TARGET;
 			auto step = Step(WorldScope::MenuCopy, Effects::ISLocalMap, Variant::InOut(T::kLOCAL_MAP_SWAP, T::kLOCAL_MAP), 0);
-			SetId(step.rows, 0, a_texelX, a_texelY);
+			// CS's shader has a second row, which the engine's does not know: colour, round, no fog of war, lowest opacity.
+			step.rows = ExplicitRows(2);
+			SetId(step.rows, 0, a_form.texel[0], a_form.texel[1]);
+			SetId(step.rows, 1, a_form.look.colour ? 1.0f : 0.0f, a_form.look.round ? 1.0f : 0.0f, a_form.fogOfWar ? 0.0f : 1.0f, a_form.look.minOpacity);
 			// As the engine's RenderEffect: one effect scope, whose end runs the staged step at the ImageSpace anchor.
 			EnterScope(ScopeKind::Effect);
 			if (IS().scopeDepth == 0)
