@@ -103,6 +103,7 @@ namespace TreeWind
 
 	// Standard tree LOD: one billboard per tree, so the instance gives the tree's foot and size directly.
 	// a_heightMS is the vertex height above the foot and a_cameraDistance its distance from the camera.
+	// TreeLodCullCS's SwayReach bounds this offset and must match.
 	float2 GetBillboardOffset(float3 a_footWS, float a_heightMS, float a_instanceScale, float a_cameraDistance, float phase)
 	{
 		// precise throughout: the depth and colour shaders must compute the same offset to the bit

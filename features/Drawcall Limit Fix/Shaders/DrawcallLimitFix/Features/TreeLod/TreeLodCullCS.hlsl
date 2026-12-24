@@ -17,7 +17,7 @@ cbuffer TreeLodCullConstants : register(b0)
 	uint VisibleIndex;    // RWByteAddressBuffer, the header, the visible indices, the retest indices
 	uint LatchIndex;      // ByteAddressBuffer, the depth segment's BuildDrawsLatch
 	uint LatchOffset;
-	uint DrawIndex;       // ByteAddressBuffer, TreeLod::DrawRow, whose shapeSlots bounds the slots, 0 when not drawing
+	uint DrawIndex;       // ByteAddressBuffer, TreeLod::DrawRow: its shapeSlots bounds the slots (0 when not drawing), and its wind
 	uint Phase;           // 1 or 2
 	uint RetestOffset;    // bytes to the retest list's first index
 	uint HzbIndex;        // Texture2D<float>, 0 when there is no HZB
@@ -29,6 +29,9 @@ cbuffer TreeLodCullConstants : register(b0)
 static const uint kMaxGroupInstances = 75;
 static const uint kShapeRowBytes = 32;
 static const uint kInstanceBytes = 32;
+// TreeLod::DrawRow's shapeSlots, and its copy of TreeWindCB (TreeWind.hlsli), all zero without Tree Wind.
+static const uint kDrawShapeSlots = 44;
+static const uint kDrawWind = 64;
 // TreeLod::VisibleHeader. The three draws' DrawInstanced arguments, the retest count, then the visible indices.
 static const uint kPhaseOneInstances = 4;
 static const uint kPhaseTwoInstances = 20;
@@ -80,8 +83,26 @@ bool Occluded(float4x4 a_viewProj, float3 a_centre, float a_radius)
 	return HzbTest(view, a_centre, a_radius).Occluded;
 }
 
+// The farthest this frame's wind can move the top of a billboard of at most a_height. TreeWind::GetBillboardOffset with every sine,
+// random and distance at its worst, so the two must match. The engine's bound leaves the sway out.
+float SwayReach(float a_height)
+{
+	ByteAddressBuffer draw = ResourceDescriptorHeap[DrawIndex];
+	const float windSpeed = asfloat(draw.Load(kDrawWind + 8));
+	const float3 params = asfloat(draw.Load3(kDrawWind + 16));  // amplitude, near distance, enabled
+	if (params.z <= 0.5)
+		return 0.0;
+	const float nearScale = asfloat(draw.Load(kDrawWind + 56));
+	const float gustStrength = asfloat(draw.Load(kDrawWind + 64));
+	// Sway: 0.5 + 0.5 * 1.35 along the wind and 0.3 across it.
+	const float sway = length(float2(1.175, 0.3)) * abs(params.x) * (0.35 + 0.65 * saturate(windSpeed));
+	const float scale = clamp(a_height / 1600.0, 0.25, 1.25) * 1.2 * 4.0;
+	return sway * scale * max(nearScale, 1.0) * (1.0 + max(gustStrength, 0.0));
+}
+
 // The engine's group AABB pads each instance by its type's larger extent times scale, holding the billboard any way it turns.
-// HzbTest projects the sphere's cube, which is that box. The frustum's sphere holds it at sqrt(3) times the radius.
+// The wind's reach is added to it. HzbTest projects the sphere's cube, which is that box. The frustum's sphere holds it at sqrt(3)
+// times the radius.
 bool Bound(uint a_index, out float3 a_centre, out float a_radius)
 {
 	const uint slot = a_index / kMaxGroupInstances;
@@ -101,6 +122,7 @@ bool Bound(uint a_index, out float3 a_centre, out float a_radius)
 		return false;
 	a_centre = translate + float3(f16tof32(words.x), f16tof32(words.x >> 16), f16tof32(words.y));
 	a_radius = extent * scale;
+	a_radius += SwayReach(a_radius);
 	return true;
 }
 
@@ -115,7 +137,7 @@ bool Bound(uint a_index, out float3 a_centre, out float a_radius)
 		index = visible.Load(RetestOffset + id * 4);
 	} else {
 		ByteAddressBuffer draw = ResourceDescriptorHeap[DrawIndex];
-		if (id / kMaxGroupInstances >= draw.Load(44))
+		if (id / kMaxGroupInstances >= draw.Load(kDrawShapeSlots))
 			return;
 		index = id;
 	}
