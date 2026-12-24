@@ -1,4 +1,5 @@
 #include "HangWatchdog.h"
+#include "Utils/MenuState.h"
 #include "Utils/Switches.h"
 
 #include "CrashDump.h"
@@ -11,6 +12,7 @@
 // After volk (rhi_interop_vulkan.h): DXVK's interop header includes vulkan.h only when no Vulkan header is in.
 #include "DxvkExports.h"
 
+#include <cstring>
 #include <ctime>
 #include <thread>
 
@@ -20,6 +22,7 @@ namespace HangWatchdog
 	{
 		constexpr std::uint64_t kDefaultSeconds = 15;
 		constexpr int kMaxReports = 3;
+		constexpr std::uint64_t kMainStopMs = 5000;  // a main thread without an update for this long has its stack logged
 		constexpr std::uint64_t kProbeMs = 3000;  // a stall this long has its queues described, well before the report
 		constexpr std::size_t kKeptReports = 6;           // older CommunityShaders-Hang-* pairs are deleted when a new one is written
 		constexpr std::uint32_t kHelperTimeoutMs = 180000;  // a dump of a large process can take a while
@@ -30,6 +33,10 @@ namespace HangWatchdog
 		std::atomic<std::uint64_t> lastBeat{ 0 };  // GetTickCount64 at the last Present; 0 before the first after Start
 		std::atomic<std::uint32_t> renderThread{ 0 };  // the thread of the last Present
 		std::uint64_t thresholdMs = kDefaultSeconds * 1000;
+		std::atomic<std::uint64_t> lastMainUpdate{ 0 };  // GetTickCount64 at the last game update; 0 before the first after Start
+		// The main thread and its stack's bounds, written by it before its first beat.
+		std::uint32_t mainThread = 0;
+		std::uintptr_t mainStackLow = 0, mainStackHigh = 0;
 		std::atomic<std::uint64_t> progressEvents{ 0 };  // loading progress: cells attached, NoteProgress calls
 
 		/** @brief Cells attaching while a load runs: progress, even when nothing presents. */
@@ -50,6 +57,8 @@ namespace HangWatchdog
 		// CS_TEST_HANG=<seconds> (a development switch, not in Release builds): the render thread sleeps past the threshold once, that
 		// long after the watch starts, to exercise the watchdog and the helper end to end.
 		std::uint64_t testHangAt = 0;
+		// CS_TEST_MAIN_HANG=<seconds> (likewise): the main thread sleeps once, that long after the watch starts, to exercise its sample.
+		std::uint64_t testMainHangAt = 0;
 #endif
 
 		std::uint64_t ReadSeconds(const char* a_name, std::uint64_t a_default)
@@ -277,6 +286,106 @@ namespace HangWatchdog
 			spdlog::default_logger()->flush();
 		}
 
+		/**
+		 * @brief The main thread's return addresses, innermost first. The thread is suspended only while its registers are read and the
+		 * used part of its stack is copied. The walk runs on the copy after it was resumed: a walk takes loader locks, which the
+		 * suspended thread could hold. a_error says why there are none.
+		 */
+		std::vector<std::uintptr_t> SampleMainThread(std::string& a_error)
+		{
+			constexpr std::size_t kMaxFrames = 64;
+			constexpr std::size_t kTail = 256 * 1024;  // zeros after the copy, for a frame that claims to reach past the stack's end
+			const std::size_t size = mainStackHigh - mainStackLow;
+			const HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, mainThread);
+			auto* const copy = static_cast<std::byte*>(VirtualAlloc(nullptr, size + kTail, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+			std::vector<std::uintptr_t> frames;
+			frames.reserve(kMaxFrames);
+			if (thread && copy) {
+				// Touched before the suspension, so the copy takes no page faults.
+				std::memset(copy, 0, size + kTail);
+				CONTEXT context{};
+				context.ContextFlags = CONTEXT_FULL;
+				bool read = false;
+				// No heap, lock or log while the thread is suspended: it may hold any of them.
+				if (SuspendThread(thread) != static_cast<DWORD>(-1)) {
+					read = GetThreadContext(thread, &context) && context.Rsp >= mainStackLow && context.Rsp < mainStackHigh;
+					if (read)
+						std::memcpy(copy + (context.Rsp - mainStackLow), reinterpret_cast<const void*>(context.Rsp), mainStackHigh - context.Rsp);
+					ResumeThread(thread);
+				}
+				if (!read)
+					a_error = "its registers could not be read";
+				const auto copyLow = reinterpret_cast<std::uintptr_t>(copy);
+				// Stack addresses the thread saved point into its own stack, so each is moved into the copy before it is followed.
+				const auto rebase = [&](DWORD64& a_register) {
+					if (a_register >= mainStackLow && a_register < mainStackHigh)
+						a_register = a_register - mainStackLow + copyLow;
+				};
+				while (read && frames.size() < kMaxFrames && context.Rip) {
+					for (auto* saved : { &context.Rsp, &context.Rbp, &context.Rbx, &context.Rsi, &context.Rdi, &context.R12, &context.R13, &context.R14, &context.R15 })
+						rebase(*saved);
+					if (context.Rsp % 8 || context.Rsp < copyLow || context.Rsp + 8 > copyLow + size)
+						break;
+					frames.push_back(context.Rip);
+					DWORD64 imageBase = 0;
+					if (auto* function = RtlLookupFunctionEntry(context.Rip, &imageBase, nullptr)) {
+						void* handlerData = nullptr;
+						DWORD64 establisher = 0;
+						RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, context.Rip, function, &context, &handlerData, &establisher, nullptr);
+					} else {
+						context.Rip = *reinterpret_cast<const DWORD64*>(context.Rsp);
+						context.Rsp += 8;
+					}
+				}
+			} else {
+				a_error = thread ? "no memory for the copy of its stack" : fmt::format("it could not be opened (Win32 error {})", GetLastError());
+			}
+			if (copy)
+				VirtualFree(copy, 0, MEM_RELEASE);
+			if (thread)
+				CloseHandle(thread);
+			return frames;
+		}
+
+		/** @brief The watchdog's own thread, once a second: logs the main thread's stack once per stop, and the stop's end. */
+		class MainThreadWatch
+		{
+		public:
+			/** @brief a_excused: the last tick that counts as an update without one (loading progress, a deactivated game). */
+			void Check(std::uint64_t a_now, std::uint64_t a_excused)
+			{
+				const auto update = lastMainUpdate.load(std::memory_order_acquire);
+				if (!update)
+					return;
+				if (sampled && update != stoppedAt) {
+					logger::warn("[HANG] the game updates again; it had stopped for {:.1f} s", (update - stoppedAt) / 1000.0);
+					sampled = false;
+				}
+				// A load runs inside one update, so it is no stop.
+				using Util::MenuState::Menu;
+				if (Util::MenuState::Open(Menu::Loading) || Util::MenuState::Open(Menu::Main))
+					excused = a_now;
+				const auto since = (std::max)({ update, excused, a_excused });
+				if (sampled || a_now < since + kMainStopMs || IsDebuggerPresent() || ignored.load(std::memory_order_relaxed))
+					return;
+				sampled = true;
+				stoppedAt = update;
+				std::string error;
+				const auto frames = SampleMainThread(error);
+				std::string stack;
+				for (const auto frame : frames)
+					stack += fmt::format("\n    {}", ModuleOffset(reinterpret_cast<const void*>(frame)));
+				logger::warn("[HANG] the game has not updated for {:.1f} s; the main thread (thread {}) is at:{}", (a_now - update) / 1000.0,
+					mainThread, frames.empty() ? " unknown, " + error : stack);
+				spdlog::default_logger()->flush();
+			}
+
+		private:
+			bool sampled = false;         // this stop's stack was logged
+			std::uint64_t stoppedAt = 0;  // the last update before it
+			std::uint64_t excused = 0;    // the last tick under a loading screen or the main menu
+		};
+
 		void Report(std::uint64_t a_stalledMs)
 		{
 			const auto thread = renderThread.load(std::memory_order_relaxed);
@@ -291,6 +400,7 @@ namespace HangWatchdog
 			bool stalled = false;  // the current stall was reported (or found, past the report limit)
 			std::uint64_t lastMinuteLogged = 0;
 			std::uint64_t lastProgress = Progress(), lastProgressTick = 0, lastDeactivatedTick = 0;
+			MainThreadWatch mainWatch;
 			for (;;) {
 				std::this_thread::sleep_for(std::chrono::seconds(1));
 				// Shader compiles and loading progress count as beats: a cold shader cache or a long load is not a hang. A load that
@@ -303,6 +413,7 @@ namespace HangWatchdog
 				// it is active again.
 				if (EngineDeactivated())
 					lastDeactivatedTick = GetTickCount64();
+				mainWatch.Check(GetTickCount64(), (std::max)(lastProgressTick, lastDeactivatedTick));
 				const auto beat = (std::max)({ lastBeat.load(std::memory_order_acquire), lastProgressTick, lastDeactivatedTick });
 				if (lastBeat.load(std::memory_order_acquire) == 0)
 					continue;
@@ -370,6 +481,9 @@ namespace HangWatchdog
 		testHangAt = ReadSeconds("CS_TEST_HANG", 0);
 		if (testHangAt)
 			logger::warn("[HANG] CS_TEST_HANG: the render thread stalls for {} s, {} s after the watch starts", seconds + 10, testHangAt);
+		testMainHangAt = ReadSeconds("CS_TEST_MAIN_HANG", 0);
+		if (testMainHangAt)
+			logger::warn("[HANG] CS_TEST_MAIN_HANG: the main thread stalls for {} s, {} s after its first update", kMainStopMs / 1000 + 4, testMainHangAt);
 #endif
 		std::thread(Watch).detach();
 		watching.store(true, std::memory_order_release);
@@ -397,6 +511,32 @@ namespace HangWatchdog
 			testHangAt = 0;
 			logger::warn("[HANG] CS_TEST_HANG: the render thread sleeps now");
 			std::this_thread::sleep_for(std::chrono::milliseconds(thresholdMs + 10000));
+		}
+#endif
+	}
+
+	void OnMainUpdate()
+	{
+		if (!watching.load(std::memory_order_acquire))
+			return;
+		const auto now = GetTickCount64();
+		if (lastMainUpdate.load(std::memory_order_relaxed) == 0) {
+			mainThread = GetCurrentThreadId();
+			ULONG_PTR low = 0, high = 0;
+			GetCurrentThreadStackLimits(&low, &high);
+			mainStackLow = low;
+			mainStackHigh = high;
+#if !defined(CS_RELEASE_PROFILE)
+			if (testMainHangAt)
+				testMainHangAt = now + testMainHangAt * 1000;
+#endif
+		}
+		lastMainUpdate.store(now, std::memory_order_release);
+#if !defined(CS_RELEASE_PROFILE)
+		if (testMainHangAt && now >= testMainHangAt) {
+			testMainHangAt = 0;
+			logger::warn("[HANG] CS_TEST_MAIN_HANG: the main thread sleeps now");
+			std::this_thread::sleep_for(std::chrono::milliseconds(kMainStopMs + 4000));
 		}
 #endif
 	}

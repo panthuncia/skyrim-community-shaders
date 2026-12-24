@@ -13,6 +13,7 @@
 #include "Snapshot/Retire.h"
 #include "Snapshot/SideEffects.h"
 #include "Snapshot/UiCommandStream.h"
+#include "HangWatchdog.h"
 #include "StallProbe.h"
 #include "State.h"
 #include "Testing/Testing.h"
@@ -523,6 +524,7 @@ namespace Snapshot
 				// From here to the frame-job wait the frame's jobs run beside the main thread: game writes post to the main tick.
 				const GameThread::BesideJobsScope besideJobs;
 				const Trace::Scope traced(Trace::Part::GameHalf);
+				HangWatchdog::OnMainUpdate();
 				auto fresh = [] {
 					const Trace::Scope capture(Trace::Part::Capture);
 					const StallProbe::Scope probe(StallProbe::CsPart::Capture);

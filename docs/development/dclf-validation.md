@@ -151,7 +151,7 @@ switches file all set it. Those marked "lab" are compiled out of Release builds 
 | --- | --- | --- |
 | `CS_TEST_CRASH` | `CrashDump.cpp`, lab | `<seconds>`: a worker thread faults that long after load, to test the crash dump path ([Crash triage](#crash-triage)). |
 | `CS_TEST_PIN_COMPOSITE_SIZE` | `ORGDeferredComposite.cpp`, lab | `1`: the deferred composite keeps the smallest size it ever had, so a change to a larger render size leaves the rest of the screen without its work. A capture's `screen/summary.txt` must name it. |
-| `CS_HANG_WATCHDOG`, `CS_TEST_HANG` | `HangWatchdog.cpp` (`CS_TEST_HANG`: lab) | See [Hangs](#hangs). |
+| `CS_HANG_WATCHDOG`, `CS_TEST_HANG`, `CS_TEST_MAIN_HANG` | `HangWatchdog.cpp` (the `CS_TEST_` ones: lab) | See [Hangs](#hangs). |
 | `CS_AB_PROBE` | `Vram/MemProbe.h`, lab | `1`: a row of memory figures a second in `CS-AB-memory.csv`, which `tools/cs-test/compare.py` reads. |
 | `CS_PASS_SKIP`, `CS_PASS_ROUNDS` | `GpuEventTimers.cpp`, lab | Cost attribution by dropping events' draws; `CS_PASS_ROUNDS` is how many times the list is cycled (default 2). |
 | `CS_PASS_SAMPLE` | `GpuEventTimers.cpp`, lab | Set: a sampler thread profiles the main thread during `CS_PASS_SKIP` runs and logs each thread's share of wall time (`[PassSkip] thread ...`). |
@@ -479,6 +479,10 @@ and state); with the shadow site on it loses the device (dclf-architecture.md, "
     minidump `CommunityShaders-Hang-<time>.dmp` for cdb or WinDbg. The log has `[HANG]` lines: the stall, the report written,
     one line a minute while it lasts, and the recovery if it ends. There is one report per stall and at most three a session,
     and the six newest are kept. The [diagnostic capture](./diagnostic-capture.md) copies the reports into `logs/`.
+-   **A stopped main thread** does not stop the presents: the render thread repeats the last scene. When the game has made no update
+    for 5 s outside a load, the same watchdog logs `[HANG] the game has not updated for` with the main thread's stack as modules and
+    offsets, once per stop, and `[HANG] the game updates again` with the stop's length when it ends. It writes no report.
+    `CS_TEST_MAIN_HANG=<seconds>` stops the main thread once for 9 s to check it.
 -   **Engine locks.** `[HANG] engine lock` lines name the thread that holds each of the engine's global locks for queued level
     checks, `ActivateRef` and the terrain manager, and how many times it took it. Find that thread in the `.txt`: if its stack
     is in none of the lock's functions, it left the lock locked.
