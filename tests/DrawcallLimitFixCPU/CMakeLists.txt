@@ -32,7 +32,7 @@ if(DCLF_TEST_SHARED_GRAPH)
     find_package(ORGAsyncStateGraph CONFIG REQUIRED)
 endif()
 include(../../cmake/FrameExecutor.cmake)
-# The executor's tests are OMS's (extern/ORGModuleServices/tests/Async/TbbSchedulerTests.cpp).
+# The scheduler's tests are OMS's (extern/ORGModuleServices/tests/Async/TbbSchedulerTests.cpp) and SSETaskSchedulingFramework's.
 if(DCLF_TEST_SHARED_GRAPH)
     add_executable(DclfSceneGraphTests SceneGraphTests.cpp)
     target_link_libraries(DclfSceneGraphTests PRIVATE FrameExecutor ORGModuleServices::AsyncStateGraph)

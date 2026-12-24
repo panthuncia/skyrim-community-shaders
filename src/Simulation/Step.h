@@ -48,7 +48,7 @@ namespace Simulation
 	/** @brief The variant this game runs: the setting at Install, or CS_SIM_LANE. Any thread after Install. */
 	Variant Running() noexcept;
 
-	/** @brief At plugin load, after Scheduling::EngineJobs::Install and the settings: chooses the variant and installs it. */
+	/** @brief At plugin load, after the settings: chooses the variant and installs it. */
 	void Install();
 
 	/**

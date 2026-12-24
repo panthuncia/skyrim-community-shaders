@@ -24,6 +24,10 @@ Notes:
   without it, so never make correctness depend on it.
 - **The render owner can change.** Menus that pause, loading screens and movies render on the thread that produces them while the render
   thread is parked. Code that needs "the thread that renders now" asks `FrameAnchors::IsRenderOwner()`.
+- **The executor is shared outside CS too.** It is [SSETaskSchedulingFramework](../../extern/SSETaskSchedulingFramework/README.md)'s scheduler, which
+  also runs Skyrim's own job lists on its host threads and other plugins' tasks. CS embeds a copy, and one copy among all plugins is elected
+  when SKSE has loaded them (`Scheduling/TaskFramework.h`). CS is its renderer: other plugins get at most half of the workers and none of the
+  frame lanes.
 - **One known exception to the wait rule:** with the console's volumetric lighting flags (TVL) on, the render thread takes `Renderer::Lock` to call the
   engine's effect. An interface drawn inline takes it too, but on the game thread, with the render thread parked. Don't add another.
 

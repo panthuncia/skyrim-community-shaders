@@ -1,4 +1,4 @@
-#include "RenderGraph/Async/Executor.h"
+#include <ORGModuleServices/Async/TbbScheduler.h>
 #include <ORGModuleServices/Async/StateGraph.h>
 
 #include <cassert>
@@ -20,7 +20,7 @@ void Until(Predicate predicate)
 int main()
 {
 	using Graph = org::async::AsyncStateGraph;
-	using Executor = RenderGraph::Frame::Executor;
+	using Executor = org::async::TbbScheduler;
 	using Result = Graph::ArtifactBuildResult;
 	using org::async::ArtifactReadiness;
 	auto scheduler = std::make_shared<Executor>();
