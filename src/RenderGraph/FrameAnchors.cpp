@@ -767,7 +767,7 @@ namespace FrameAnchors
 
 	const char* Name(Anchor a_anchor)
 	{
-		return IndexOf(a_anchor) < kAnchors ? kInfo[IndexOf(a_anchor)].name : "unknown";
+		return IndexOf(a_anchor) < kAnchors ? kAnchorNames[IndexOf(a_anchor)] : "unknown";
 	}
 
 	const SegmentNames* NamesOf(std::uint32_t a_segment)
@@ -891,11 +891,6 @@ namespace FrameAnchors
 		Rebuild(state, mask, fmt::format("client '{}' unregistered", desc->id));
 	}
 
-	void SetLateEpochHook(std::function<void()> a_hook)
-	{
-		Anchors().lateHook = std::move(a_hook);
-	}
-
 	bool BuildPending(std::string_view a_caller)
 	{
 		auto& state = Anchors();
@@ -953,7 +948,7 @@ namespace FrameAnchors
 		std::string anchors;
 		for (std::uint32_t i = 0; i < kAnchors; ++i) {
 			const auto d = DeclaredOfAnchor(state, i);
-			anchors += fmt::format("{}{} ({})", anchors.empty() ? "" : ", ", kInfo[i].name,
+			anchors += fmt::format("{}{} ({})", anchors.empty() ? "" : ", ", kAnchorNames[i],
 				d < kDeclared ? fmt::format("the {}, epoch {}", declaredInfo[d].names.label, EpochOfDeclared(d)) : std::string("shared by stages"));
 		}
 		logger::info("[ORG] frame anchors: {}", anchors);

@@ -8,7 +8,7 @@
 #include <functional>
 #include <winrt/base.h>
 
-/** @brief Provides Vulkan-backed temporal upscaling and frame generation. */
+/** @brief Provides temporal upscaling and frame generation. */
 struct Upscaling : Feature
 {
 private:
@@ -85,11 +85,8 @@ public:
 	struct JitterCB
 	{
 		float2 jitter;
-		float useWideKernel;
-		float pad0;
+		float2 pad0;
 	};
-
-	ConstantBuffer* jitterCB = nullptr;
 
 	// Runtime state
 	bool isWindowed = false;
@@ -170,8 +167,8 @@ public:
 	FrameGenMethod GetFrameGenMethod() const;
 
 	/**
-	 * @brief Render thread. The method this frame runs: the adopted revision's with the render graph, so it switches in with the
-	 * textures and builds made for it. GetUpscaleMethod in plain D3D11 mode.
+	 * @brief Render thread. The method this frame runs: the adopted revision's once revisions run, so it switches in with the
+	 * textures and builds made for it. GetUpscaleMethod before that.
 	 */
 	UpscaleMethod FrameUpscaleMethod() const;
 	/** @brief Render thread. The quality mode this frame runs, chosen as FrameUpscaleMethod is. */
@@ -179,32 +176,10 @@ public:
 
 	void ApplyHardwareDefaults();
 
-	winrt::com_ptr<ID3D11PixelShader> depthRefractionUpscalePS;
-	ID3D11PixelShader* GetDepthRefractionUpscalePS();
-
-	winrt::com_ptr<ID3D11PixelShader> underwaterMaskUpscalePS;
-	ID3D11PixelShader* GetUnderwaterMaskUpscalePS();
-
-	winrt::com_ptr<ID3D11VertexShader> upscaleVS;
-	ID3D11VertexShader* GetUpscaleVS();
-
-	winrt::com_ptr<ID3D11PixelShader> copyHudlessPS;
-	ID3D11PixelShader* GetCopyHudlessPS();
-
-	winrt::com_ptr<ID3D11DepthStencilState> upscaleDepthStencilState;
-	winrt::com_ptr<ID3D11BlendState> upscaleBlendState;
-	winrt::com_ptr<ID3D11RasterizerState> upscaleRasterizerState;
-
 	void ConfigureTAA();
 	/** @brief The frame's render size, upscaler jitter and dynamic resolution. a_jitter comes in as the TAA jitter and leaves as the frame's. */
 	void ConfigureUpscaling(RE::BSGraphics::State* a_state, std::array<float, 2>& a_jitter);
 	void Upscale();
-	/**
-	 * @brief Before an evaluate: DXVK work between the last render-graph epoch and the upscaler. The rule and its evidence:
-	 * docs/development/render-graph.md, "Hazard: external Vulkan work directly after a graph epoch". Frame generation is not covered.
-	 */
-	void SeparateFromGraphEpochs();
-
 	/** @brief Frame generation is selected and its presenter's surface is ready for this frame's inputs. */
 	bool IsFrameGenerationActive() const;
 	/** @brief Frame generation is selected and can run, whether or not a presentation replacement is still in flight. */
@@ -226,10 +201,8 @@ public:
 	static int ResolveFrameRateDivisor(int a_saved, int a_refresh);
 
 	[[nodiscard]] int GetMonitorRefreshRate() const;
-	/** @brief DXVK tearing preference implied by the frame-rate setting: 1 = tearing, 0 = tear-free. */
+	/** @brief Tearing preference implied by the frame-rate setting: 1 = tearing, 0 = tear-free. */
 	[[nodiscard]] uint32_t GetPresentModePreference() const;
-	/** @brief Re-applies the present mode when the frame-rate setting changes; recreates the swapchain. */
-	void UpdatePresentModePreference();
 	/** @brief Returns the configured frame-rate cap, or zero when uncapped. */
 	[[nodiscard]] double GetTargetFrameRate() const;
 	/** @brief Returns the rendered-frame cap after accounting for fixed frame generation. */
@@ -239,32 +212,20 @@ public:
 	HRESULT PresentWithFrameGeneration(IDXGISwapChain* a_swapChain, UINT a_syncInterval, UINT a_flags,
 		const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>& a_present);
 
-	// D3D11 textures
-	Texture2D* upscaledTexture = nullptr;
-	// This frame's hudless texture, one of hudlessTextures (ORGUpscaling::kHudlessFormats' order).
-	Texture2D* hudlessTexture = nullptr;
-	std::array<Texture2D*, 3> hudlessTextures{};
-	// A small typed UAV DXVK clears before each evaluate (SeparateFromGraphEpochs).
-	winrt::com_ptr<ID3D11UnorderedAccessView> epochSeparator;
-
-	virtual void ClearShaderCache() override;
-
 	float projectionPosScaleX = 0.0f;
 	float projectionPosScaleY = 0.0f;
 
-	bool depthUpscaleUseWideKernel = false;
 
 	void PostDisplay();
 	void PerformUpscaling();
 	void UpscaleDepth();
 	/** @brief The depth upscale's constants for this frame: the jitter, and the wide kernel's choice with its hysteresis. */
-	JitterCB DepthUpscaleConstants();
 
 	static double GetRefreshRate(HWND a_window);
 
 	/**
-	 * @brief Runs a_effects, the world's end-of-frame effects, with the upscaler before them and the scene's copies after. Plain D3D11 has
-	 * the engine's call site for it; CS's own post chain calls it. Render thread.
+	 * @brief Runs a_effects, the world's end-of-frame effects, with the upscaler before them and the scene's copies after.
+	 * CS's own post chain calls it. Render thread.
 	 */
 	static void AroundEndOfFrame(const std::function<void()>& a_effects);
 
@@ -277,17 +238,10 @@ private:
 	void ApplyTestRequests();
 	/** @brief Render thread, in test runs: counts frames and logs the per-second [FGTEST] line and its stall lines. */
 	void LogFrameGenTestStats();
-	/** @brief Plain D3D11: the upscaled texture at the display size, made once on first need and kept. The graph declares its own. */
-	void CreateUpscaledTexture();
-	/**
-	 * @brief Plain D3D11: this frame's hudless texture, one per format, each made on first need and kept, so an HDR or presenter
-	 * change selects another and destroys nothing. Null while the presenter has no usable format.
-	 */
-	Texture2D* SelectD3D11Hudless();
 	ID3D11Resource* CaptureHudlessColor();
-	/** @brief The upscaler's output as ORGUpscaling::Texture chooses it (the graph's export in graph mode); null when neither exists. */
+	/** @brief The texture the upscaler's evaluate writes: the display colour. Null when there is none. */
 	ID3D11Texture2D* UpscaledResource() const;
-	/** @brief Frame generation's hudless colour, as UpscaledResource. */
+	/** @brief Frame generation's hudless colour for the adopted revision. Null while that revision has none. */
 	ID3D11Texture2D* HudlessResource() const;
 	bool CopyHudlessColor(ID3D11ShaderResourceView* a_source);
 	void PrepareFrameGeneration(ID3D11Resource* a_hudlessColor);
@@ -295,18 +249,6 @@ private:
 	struct Main_UpdateJitter
 	{
 		static void thunk(RE::BSGraphics::State* a_state);
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
-
-	struct MenuManagerDrawInterfaceStartHook
-	{
-		static void thunk(int64_t a1);
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
-
-	struct Main_PostProcessing
-	{
-		static void thunk(RE::ImageSpaceManager* a_this, uint32_t a3, RE::RENDER_TARGET a_target, void* a_4, bool a_5);
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 

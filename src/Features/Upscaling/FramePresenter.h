@@ -12,8 +12,8 @@
 
 struct IDXGISwapChain;
 
-// One presenter interface with a backend per present path: DXVK's presenter in guest, the native swap chain in native
-// mode. FrameGen::Controller and the present hook drive either one the same way.
+// How frame generation and the present hook drive the swap chain. FrameGen::Controller and the present hook use the interface;
+// NativePresenter implements it.
 namespace FrameGen
 {
 	/**
@@ -61,17 +61,8 @@ namespace FrameGen
 		virtual uint64_t RequestedSerial() const = 0;                                     // last config asked for
 		virtual void SetTornDown(TornDownStep) = 0;                                       // runs between destroy and create
 
-		// The controller adopted a method as the present owner after a replacement. A backend may relax what it held for the switch.
-		virtual void Settled(Method) {}
-		// Before each present while a frame generation method presents.
-		virtual void BeforePresent(Method) {}
-		// Whether the GPU is past the leaving method's work that the backend recorded outside the graph. Render thread.
-		virtual bool Quiesce(Method) { return true; }
-
 		/** @name The present hook's per-frame duties, in the order a frame reaches them. Render thread. */
 		/** @{ */
-		/** @brief Once a frame, at its start: takes what the presenter reported as this frame's surface. */
-		virtual void BeginFrame() = 0;
 		/** @brief After the UI stage's commit and before the swap chain's Present: puts the frame into what a_swapChain presents. */
 		virtual void CopyFrame(IDXGISwapChain* a_swapChain) = 0;
 		/** @brief Ends a frame whose present is held: its work is sent on and paced as a present would. */
@@ -96,15 +87,16 @@ namespace FrameGen
 	};
 
 	/**
-	 * @brief What both presenters share: the request and adoption serials, the colour space rule and the torn-down step's storage.
+	 * @brief What a presenter keeps: the request and adoption serials, the colour space rule and the torn-down step's storage.
 	 * A backend asks for a replacement (Replace) and reports when one is made (NoteAdopted).
 	 */
 	class PresenterBase : public Presenter
 	{
 	public:
 		/**
-		 * @brief A change of the colour space alone is made at the adoption, unless the backend must remake a presentation layer for
-		 * it. Anything else is a replacement. Fatal when the backend reports no serial for it.
+		 * @brief A change between two presentations without a presentation layer is made at the adoption. Anything else is a
+		 * replacement, since a layer keeps the colour space and vsync its swap chain was made with. Fatal when the backend reports no
+		 * serial for it.
 		 */
 		PresentationChange Prepare(const PresentationConfig& a_wanted, const PresentationConfig& a_asked, const char* a_reason) final;
 		/** @brief The request the swap chain was last made for. Any thread. */
@@ -117,11 +109,6 @@ namespace FrameGen
 	protected:
 		/** @brief Asks for a replacement with a_config for Prepare. Returns the request's serial. */
 		virtual uint64_t Replace(const PresentationConfig& a_config, const char* a_reason) = 0;
-		/** @brief Whether a colour space change needs a new swap chain while a presentation layer presents. */
-		virtual bool LayerRemadeForColourSpace() const = 0;
-		/** @brief Whether Adopt can make any change between two presentations without a presentation layer, not only the colour space. */
-		virtual bool ReplacesAtAdoption() const { return false; }
-
 		/** @brief Takes the next request serial. Any thread. */
 		uint64_t NextRequest() { return requested.fetch_add(1, std::memory_order_acq_rel) + 1; }
 		/** @brief The swap chain made now has every request up to a_serial. Never moves back. Any thread. */
@@ -136,6 +123,6 @@ namespace FrameGen
 		std::atomic<uint64_t> adopted{ 0 };
 	};
 
-	// The presenter of the active mode: native mode's swap chain, else DXVK's presenter.
+	/** @brief The presenter that drives the native swap chain. */
 	Presenter& ActivePresenter();
 }

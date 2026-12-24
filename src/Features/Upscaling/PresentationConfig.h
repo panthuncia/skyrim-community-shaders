@@ -29,13 +29,6 @@ namespace FrameGen
 
 		friend bool operator==(const PresentationConfig&, const PresentationConfig&) = default;
 	};
-
-	/** @brief Whether a and b differ in the colour space alone, or not at all. */
-	inline bool OnlyHdrDiffers(PresentationConfig a_a, const PresentationConfig& a_b)
-	{
-		a_a.hdr = a_b.hdr;
-		return a_a == a_b;
-	}
 }
 
 template <>

@@ -4,13 +4,13 @@
 // generation load flags, and the helpers that more than one file calls. Each helper is defined in the file its comment names.
 // Only Streamline's own .cpp files include this header.
 
-#include "DXVKInterop.h"
 #include "Streamline.h"
 
 #include <array>
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <vulkan/vulkan.h>
 
 #define NV_WINDOWS
 #pragma warning(push)
@@ -56,8 +56,6 @@ namespace StreamlineDetail
 		PFun_slFSRSetOptions* slFSRSetOptions = nullptr;
 		PFun_slFSRFrameGenerationSetOptions* slFSRFrameGenerationSetOptions = nullptr;
 		PFun_slFSRGetFrameGenState* slFSRGetFrameGenState = nullptr;
-		PFun_slFSRFrameGenerationDiscardPreparedFrame* slFSRFrameGenerationDiscardPreparedFrame = nullptr;
-		PFun_slFSRFrameGenerationOwnsSwapchain* slFSRFrameGenerationOwnsSwapchain = nullptr;
 		PFun_slFSRFrameGenerationCompleteSwapchainTeardown* slFSRFrameGenerationCompleteSwapchainTeardown = nullptr;
 		PFun_slXeSSSetOptions* slXeSSSetOptions = nullptr;
 
@@ -71,14 +69,13 @@ namespace StreamlineDetail
 		static constexpr std::size_t kSimFrames = 16;
 		std::array<std::atomic<std::uint64_t>, kSimFrames> simFrameUpdate{};
 		std::array<std::atomic<uint32_t>, kSimFrames> simFrameId{};
-		// Native's render thread: the frame id its Reflex sleep used, taken by the render frame that follows (0: none).
+		// The render thread: the frame id its Reflex sleep used, taken by the render frame that follows (0: none).
 		std::atomic<uint32_t> sleptRenderFrameId = { 0 };
 		// Reflex sleeps each frame: low-latency mode or a frame limit is set (UpdateReflex).
 		std::atomic<bool> reflexSleeps = { false };
 		// PCL markers only feed Reflex and DLSS-G latency. With neither active, emitting them is pure
-		// per-frame cross-DLL overhead -- 7 slGetNewFrameToken+slPCLSetMarker pairs per frame on a path
-		// the D3D11 branch does not have at all. Streamline is now always initialised for in-game
-		// switching, so this has to be gated on use rather than on initialisation.
+		// per-frame cross-DLL overhead: 7 slGetNewFrameToken+slPCLSetMarker pairs. Streamline is always
+		// initialised for in-game switching, so this is gated on use rather than on initialisation.
 		std::atomic<bool> latencyMarkersNeeded = { false };
 		// Frame generation also needs them for sl.common to recycle its input copies, and sl.common goes on making those once a
 		// plugin has asked for the tags, after the plugin is unloaded too. So they stay on from the first load (2.4 GB of copies otherwise).
@@ -156,36 +153,12 @@ namespace StreamlineDetail
 	 */
 	using cs_SetOptions = std::function<sl::Result()>;
 
-	/** @brief Queues an evaluate as the post stage's pass (ORGUpscaling::QueueEvaluate). */
+	/** @brief Sets the frame's constants and queues the evaluate as the post stage's pass (ORGUpscaling::QueueEvaluate). */
 	sl::Result cs_EvaluateFeatureAsPass(sl::Feature a_feature, const sl::ViewportHandle& a_viewport,
 		ID3D11Resource* a_colorIn, ID3D11Resource* a_colorOut, ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
 		uint32_t a_renderWidth, uint32_t a_renderHeight, uint32_t a_outputWidth, uint32_t a_outputHeight,
-		float a_jitterX, float a_jitterY, ID3D11Resource* a_hudlessColor, bool* a_outputReady, bool* a_skipped, cs_SetOptions a_options);
-
-	// StreamlineInterop.cpp
+		float a_jitterX, float a_jitterY, bool& a_outputReady, bool& a_skipped, cs_SetOptions a_options);
 
 	/** @brief The image aspect a view of a_format uses: depth for depth formats, else colour. */
 	VkImageAspectFlags cs_ImageAspect(VkFormat a_format);
-	/** @brief Wraps a D3D11 resource's DXVK image as an sl::Resource with its own image view. */
-	bool cs_WrapInteropImage(DXVKInterop* a_dxvk, VkDevice a_device, PFN_vkCreateImageView a_createView,
-		ID3D11Resource* a_res, sl::Resource& a_out, sl::SubresourceRange& a_subresource,
-		VkImageView& a_outView);
-	/** @brief Destroys the image views cs_WrapInteropImage made. */
-	bool cs_DestroyViews(DXVKInterop* a_dxvk, VkDevice a_device,
-		PFN_vkDestroyImageView a_destroyImageView, VkImageView* a_views, uint32_t a_count,
-		ID3D11Resource* const* a_resources = nullptr,
-		uint32_t a_resourceCount = 0);
-	/** @brief Tags present-time resources on an interop command buffer and submits it. */
-	bool cs_SubmitPresentTags(DXVKInterop* a_dxvk, sl::FrameToken& a_token,
-		const sl::ViewportHandle& a_viewport, const sl::ResourceTag* a_tags, uint32_t a_tagCount,
-		const VkImageView* a_views, uint32_t a_viewCount,
-		ID3D11Resource* const* a_resources, uint32_t a_resourceCount, sl::Result& a_tagResult);
-	/** @brief Discards FSR-FG's prepared frame on a_viewport. */
-	sl::Result cs_DiscardFSRFrameGenerationPreparedFrame(const sl::ViewportHandle& a_viewport);
-	/** @brief Sets a frame's constants, tags and evaluate: the post stage's pass, or the interop ring without the graph. */
-	sl::Result cs_EvaluateFeatureCore(sl::Feature a_feature, const sl::ViewportHandle& a_viewport,
-		ID3D11Resource* a_colorIn, ID3D11Resource* a_colorOut, ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
-		uint32_t a_renderWidth, uint32_t a_renderHeight, uint32_t a_outputWidth, uint32_t a_outputHeight,
-		float a_jitterX, float a_jitterY, ID3D11Resource* a_hudlessColor = nullptr,
-		bool* a_outputReady = nullptr, bool* a_skipped = nullptr, const cs_SetOptions& a_options = {});
 }  // namespace StreamlineDetail

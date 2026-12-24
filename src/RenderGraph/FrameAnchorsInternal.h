@@ -47,52 +47,45 @@ namespace FrameAnchors
 		static_assert(static_cast<std::uint32_t>(Segment::Count) <= 64, "TakeSubmittedSegments holds one bit per segment");
 		static_assert(kAnchors <= 32, "anchor masks are 32-bit");
 
-		struct AnchorInfo
-		{
-			const char* name;
-			bool late;  // may be the last graph work before an upscaler, frame generation or the present
-		};
-
-		inline constexpr std::array<AnchorInfo, kAnchors> kInfo{ {
+		inline constexpr std::array<const char*, kAnchors> kAnchorNames{
 			// Runs once per cubemap the engine renders.
-			{ "ReflectionsPrepass", false },
+			"ReflectionsPrepass",
 			// Runs once per reflection face whose sky is drawn.
-			{ "SkyReflections", false },
-			{ "EarlyPrepass", false },
-			{ "DepthDone", false },
-			{ "Prepass", false },
-			{ "Sky", false },
-			{ "DeferredPasses", false },
-			{ "DeferredComposite", false },
-			{ "PostComposite", false },
-			{ "PostProcessing", true },
-			{ "Upscale", true },
-			{ "Tonemap", true },
-			{ "FrameGeneration", true },
-			{ "Present", true },
-			{ "Overlay", true },
-			{ "HDROutput", true },
-			{ "Capture", true },
+			"SkyReflections",
+			"EarlyPrepass",
+			"DepthDone",
+			"Prepass",
+			"Sky",
+			"DeferredPasses",
+			"DeferredComposite",
+			"PostComposite",
+			"PostProcessing",
+			"Upscale",
+			"Tonemap",
+			"FrameGeneration",
+			"Present",
+			"Overlay",
+			"HDROutput",
+			"Capture",
 			// Runs once per shadow map slice cleared.
-			{ "EngineShadowClear", false },
+			"EngineShadowClear",
 			// Runs once per batch of the other engine clears.
-			{ "EngineFrameClear", false },
+			"EngineFrameClear",
 			// Runs in Main::RenderDepth, FinishAccumulating and DeferredPasses.
-			{ "EngineDepthCopy", false },
+			"EngineDepthCopy",
 			// Runs once per Scaleform segment the graph draws, plus one per D3D11 part.
-			{ "Interface", true },
+			"Interface",
 			// Runs once per ImageSpace batch or effect call. ImageSpace.cpp's kScopeRuns has the counts.
-			// Late because TAA or the upscaler can follow a batch inside the chain.
-			{ "ImageSpace", true },
+			"ImageSpace",
 			// Runs a frame: the world's shadow masks, the water mask, the water, a menu scene's shadow masks and the screen blood.
-			{ "EngineDraws", true },
+			"EngineDraws",
 			// Runs once per sun occlusion query, one a frame at most.
-			{ "EngineQueries", false },
+			"EngineQueries",
 			// Runs once, at the VL blur call in RenderWorldPostProcess.
-			{ "VolumetricLighting", false },
-			// Runs once per engine copy of kMAIN into its copy texture. Native mode only.
-			{ "EngineCopy", true },
-		} };
+			"VolumetricLighting",
+			// Runs once per engine copy of kMAIN into its copy texture.
+			"EngineCopy",
+		};
 
 		namespace Table = RenderGraph::Frame::Recipes::Table;
 
@@ -361,7 +354,6 @@ namespace FrameAnchors
 			std::map<std::string, std::shared_ptr<EngineImport>, std::less<>> imports; // by graph id. Ids of one image share an entry
 			std::vector<std::weak_ptr<EngineImport>> loose;                             // the owners of ShareImage's slots no id names
 			std::uint64_t serial = 0;                                  // bumped by every Publish
-			std::function<void()> lateHook;
 			std::vector<RetiredGates> retired;
 			std::atomic<std::shared_ptr<const Snapshot>> snapshot;
 			// The snapshot each anchor's passes were last built from: the stage's for a whole anchor, the oldest of its stages' for a shared one.

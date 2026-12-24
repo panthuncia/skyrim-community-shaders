@@ -1,31 +1,24 @@
 #include "Upscaling.h"
 #include "DrawcallLimitFix.h"
-#include "GpuFrameTimer.h"
 #include "RenderGraph/Frame/PostChain.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
 
 #include "../I18n/I18n.h"
-#include "Deferred.h"
 #include "Diagnostics/Capture/Helpers.h"
-#include "Features/Effects11/D3D11StateBackup.h"
 #include "HDRDisplay.h"
-#include "Hooks.h"
 #include "ScreenshotFeature.h"
 #include "State.h"
 #include "Testing/Testing.h"
-#include "Upscaling/DXVKInterop.h"
-#include "Upscaling/DxvkPresenter.h"
+#include "Upscaling/FramePresenter.h"
 #include "Upscaling/LegacyRenderScale.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "EngineFixes/AutoDynamicResolutionFix.h"
-#include "RenderGraph/Mode.h"
 #include "RenderGraph/Native/Native.h"
-#include "EnginePorts/Scaleform/Scaleform.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Utils/Switches.h"
@@ -72,16 +65,14 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	vsync,
 	frameRateLimitDivisor);
 
-decltype(&D3D11CreateDeviceAndSwapChain) ptrD3D11CreateDeviceAndSwapChainUpscaling;
-
 HRESULT WINAPI hk_D3D11CreateDeviceAndSwapChainUpscaling(
 	IDXGIAdapter* pAdapter,
-	D3D_DRIVER_TYPE DriverType,
-	HMODULE Software,
-	UINT Flags,
-	[[maybe_unused]] const D3D_FEATURE_LEVEL* pFeatureLevels,
-	[[maybe_unused]] UINT FeatureLevels,
-	UINT SDKVersion,
+	D3D_DRIVER_TYPE,
+	HMODULE,
+	UINT,
+	const D3D_FEATURE_LEVEL*,
+	UINT,
+	UINT,
 	DXGI_SWAP_CHAIN_DESC* pSwapChainDesc,
 	IDXGISwapChain** ppSwapChain,
 	ID3D11Device** ppDevice,
@@ -115,30 +106,11 @@ HRESULT WINAPI hk_D3D11CreateDeviceAndSwapChainUpscaling(
 
 	upscaling.isWindowed = pSwapChainDesc->Windowed;
 
-	const D3D_FEATURE_LEVEL featureLevel = D3D_FEATURE_LEVEL_11_1;
-
 	// There is no D3D11 device. Hooks.cpp leaves device creation to this hook while Upscaling is loaded, so the native
 	// device and swap chain are made here as they are there.
-	if (RenderGraph::Engine::Native::Requested()) {
-		if (globals::features::hdrDisplay.loaded)
-			HDRDisplay::wasExclusiveFullscreen = !pSwapChainDesc->Windowed;
-		return RenderGraph::Engine::Native::CreateDeviceAndSwapChain(pAdapter, pSwapChainDesc, ppSwapChain, ppDevice, pFeatureLevel, ppImmediateContext);
-	}
-
-	const HRESULT hr = ptrD3D11CreateDeviceAndSwapChainUpscaling(pAdapter,
-		DriverType,
-		Software,
-		Flags,
-		&featureLevel,
-		1,
-		SDKVersion,
-		pSwapChainDesc,
-		ppSwapChain,
-		ppDevice,
-		pFeatureLevel,
-		ppImmediateContext);
-	Hooks::RequireDevice(hr, adapterDesc.Description);
-	return hr;
+	if (globals::features::hdrDisplay.loaded)
+		HDRDisplay::wasExclusiveFullscreen = !pSwapChainDesc->Windowed;
+	return RenderGraph::Engine::Native::CreateDeviceAndSwapChain(pAdapter, pSwapChainDesc, ppSwapChain, ppDevice, pFeatureLevel, ppImmediateContext);
 }
 
 Upscaling::Upscaling()
@@ -260,8 +232,7 @@ void Upscaling::DrawSettings()
 		if (DrawStepper(T(TKEY("upscaling_technique"), "Upscaling Technique"), &techIdx, techLabels))
 			selectUpscaler(techMethods[std::clamp(techIdx, 0, static_cast<int>(techMethods.size()) - 1)]);
 
-		// System D3D11 runs FSR without Streamline, so only DLSS is lost there.
-		if (streamline->IsUnavailable() && !streamline->IsD3D11())
+		if (streamline->IsUnavailable())
 			ImGui::TextDisabled("%s", T(TKEY("sl_unavailable_note"), "Streamline could not be loaded - upscalers and frame generation are unavailable"));
 
 		const UpscaleMethod cur = (UpscaleMethod)settings.upscaleMethod.Get();
@@ -429,8 +400,7 @@ void Upscaling::DataLoaded()
 
 void Upscaling::Load()
 {
-	const auto iatOriginal = SKSE::PatchIAT(hk_D3D11CreateDeviceAndSwapChainUpscaling, "d3d11.dll", "D3D11CreateDeviceAndSwapChain");
-	*(uintptr_t*)&ptrD3D11CreateDeviceAndSwapChainUpscaling = iatOriginal;
+	SKSE::PatchIAT(hk_D3D11CreateDeviceAndSwapChainUpscaling, "d3d11.dll", "D3D11CreateDeviceAndSwapChain");
 	// The IAT patch alone does not survive RenderDoc; see RedirectImportCallSites.
 	Util::RedirectImportCallSites(::GetModuleHandleW(nullptr), "d3d11.dll", "D3D11CreateDeviceAndSwapChain",
 		reinterpret_cast<void*>(&hk_D3D11CreateDeviceAndSwapChainUpscaling));
@@ -488,19 +458,9 @@ void Upscaling::PostPostLoad()
 	Diagnostics::Capture::RegisterSnapshot("frame-generation.json", Diagnostics::Capture::Thread::Render, Diagnostics::Capture::Moment::StartAndEnd,
 		[](std::string_view) { return FrameGen::Controller::GetSingleton()->DescribeState(); });
 
-	// The frame anchors run it after every late epoch: the upscaler, frame generation or the present may follow one directly.
-	FrameAnchors::SetLateEpochHook([] { globals::features::upscaling.SeparateFromGraphEpochs(); });
-
-	stl::detour_thunk<MenuManagerDrawInterfaceStartHook>(REL::RelocationID(79947, 82084));
-	NativeHooks::ReplacedBy<MenuManagerDrawInterfaceStartHook>("the interface point (Scaleform::ReplaySnapshotUi)");
-
 	// Calculates render resolution and temporal jitter.
 	stl::write_thunk_call<Main_UpdateJitter>(Util::VersionedRelocation::RendererBeginJitterCall());
 	NativeHooks::Reached<Main_UpdateJitter>();
-
-	// Performs upscaling between volumetric lighting and post-processing.
-	if (!RenderGraph::Engine::GraphMode())
-		stl::write_thunk_call<Main_PostProcessing>(REL::RelocationID(100430, 107148).address() + REL::Relocate(0x1F0, 0x1E7));
 
 	// The world's start (precipitation) and full-size face textures, for the render area guest and D3D11 draw the world into.
 	LegacyRenderScale::Install();
@@ -612,25 +572,9 @@ void Upscaling::BeginRenderFrame()
 {
 	ApplyTestRequests();
 	LogFrameGenTestStats();
-	auto* dxvk = DXVKInterop::GetSingleton();
-	// A quarantined ring is recreated here. A failed recovery (a lost device above all) is reported once, not every frame.
-	// frameGeneration stays as it is: it is persisted user configuration, and IsFrameGenerationActive() is false while the ring
-	// is faulted.
-	static bool ringRecoveryReported = false;
-	if (dxvk->HasCommandRingFault()) {
-		if (!dxvk->RecoverCommandRing()) {
-			if (!std::exchange(ringRecoveryReported, true))
-				logger::error("[Upscaling] Vulkan command-ring recovery failed; falling back to TAA");
-		} else {
-			ringRecoveryReported = false;
-		}
-	}
-
 	auto& hdr = globals::features::hdrDisplay;
 	if (hdr.loaded)
 		hdr.BeginRenderFrame();
-	else
-		FrameGen::ActivePresenter().BeginFrame();
 
 	// The presenter's committed format, for the hudless texture. Written every frame, so only a change is an event. Unknown means
 	// no format is committed yet (at startup, and during a colour space change), so the last one stays.
@@ -646,80 +590,9 @@ void Upscaling::BeginRenderFrame()
 	}
 }
 
-void Upscaling::CreateUpscaledTexture()
-{
-	// The graph declares its own, which follows the display size and the method.
-	if (UpscaledResource())
-		return;
-
-	auto renderer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer);
-	auto& main = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN];
-
-	D3D11_TEXTURE2D_DESC texDesc{};
-	REX::W32::AsReal(main.texture)->GetDesc(&texDesc);
-
-	texDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-
-	// Kept once made: a method change destroys nothing, so nothing in flight can still use a released texture.
-	upscaledTexture = new Texture2D(texDesc);
-	Util::SetResourceName(upscaledTexture->resource.get(), "Upscaling::UpscaledTexture");
-
-	D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
-	srvDesc.Format = texDesc.Format;
-	srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
-	srvDesc.Texture2D.MostDetailedMip = 0;
-	srvDesc.Texture2D.MipLevels = 1;
-	upscaledTexture->CreateSRV(srvDesc);
-
-	D3D11_UNORDERED_ACCESS_VIEW_DESC uavDesc = {};
-	uavDesc.Format = texDesc.Format;
-	uavDesc.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2D;
-	uavDesc.Texture2D.MipSlice = 0;
-	upscaledTexture->CreateUAV(uavDesc);
-
-	logger::info("[Upscaling] Created upscaled texture ({}x{}, format={})",
-		texDesc.Width, texDesc.Height, static_cast<int>(texDesc.Format));
-}
-
 ID3D11Texture2D* Upscaling::UpscaledResource() const
 {
-	return ORGUpscaling::Get().Texture(ORGUpscaling::Target::Upscaled, upscaledTexture ? upscaledTexture->resource.get() : nullptr);
-}
-
-ID3D11PixelShader* Upscaling::GetDepthRefractionUpscalePS()
-{
-	if (!depthRefractionUpscalePS) {
-		logger::debug("Compiling DepthRefractionUpscalePS.hlsl");
-		depthRefractionUpscalePS.attach((ID3D11PixelShader*)Util::CompileShader(L"Data/Shaders/Upscaling/DepthRefractionUpscalePS.hlsl", {}, "ps_5_0"));
-	}
-	return depthRefractionUpscalePS.get();
-}
-
-ID3D11PixelShader* Upscaling::GetUnderwaterMaskUpscalePS()
-{
-	if (!underwaterMaskUpscalePS) {
-		logger::debug("Compiling UnderwaterMaskUpscalePS.hlsl");
-		underwaterMaskUpscalePS.attach((ID3D11PixelShader*)Util::CompileShader(L"Data/Shaders/Upscaling/UnderwaterMaskUpscalePS.hlsl", {}, "ps_5_0"));
-	}
-	return underwaterMaskUpscalePS.get();
-}
-
-ID3D11VertexShader* Upscaling::GetUpscaleVS()
-{
-	if (!upscaleVS) {
-		logger::debug("Compiling UpscaleVS.hlsl");
-		upscaleVS.attach((ID3D11VertexShader*)Util::CompileShader(L"Data/Shaders/Upscaling/UpscaleVS.hlsl", {}, "vs_5_0"));
-	}
-	return upscaleVS.get();
-}
-
-ID3D11PixelShader* Upscaling::GetCopyHudlessPS()
-{
-	if (!copyHudlessPS) {
-		logger::debug("Compiling CopyHudlessPS.hlsl");
-		copyHudlessPS.attach((ID3D11PixelShader*)Util::CompileShader(L"Data/Shaders/Upscaling/CopyHudlessPS.hlsl", {}, "ps_5_0"));
-	}
-	return copyHudlessPS.get();
+	return ORGUpscaling::Get().DisplayColour();
 }
 
 int32_t GetJitterPhaseCount(int32_t renderWidth, int32_t displayWidth)
@@ -778,9 +651,6 @@ void Upscaling::ConfigureUpscaling(RE::BSGraphics::State* a_viewport, std::array
 	const auto upscaleMethod = FrameUpscaleMethod();
 	const uint qualityMode = FrameQualityMode();
 
-	// Plain D3D11 makes its upscaled texture on first need. The graph's follows its declaration.
-	if (upscaleMethod == UpscaleMethod::kFSR || upscaleMethod == UpscaleMethod::kDLSS || upscaleMethod == UpscaleMethod::kXeSS)
-		CreateUpscaledTexture();
 	FrameGen::Controller::GetSingleton()->Reconcile();
 
 	projectionPosScaleX = a_viewport->projectionPosScaleX;
@@ -796,13 +666,12 @@ void Upscaling::ConfigureUpscaling(RE::BSGraphics::State* a_viewport, std::array
 	auto screenHeight = static_cast<int>(screenSize.y);
 	RenderGraph::Frame::Vars::Extent2D renderSize{ static_cast<std::uint32_t>(screenWidth), static_cast<std::uint32_t>(screenHeight) };
 
-	// Plain D3D11 adopts no DisplaySize before its first frames: with no display size there is no render size or jitter to derive,
-	// so such a frame takes the unscaled branch.
+	// With no display size there is no render size or jitter to derive, so such a frame takes the unscaled branch.
 	const bool displayKnown = screenWidth > 0 && screenHeight > 0;
 	if (displayKnown && (upscaleMethod == UpscaleMethod::kFSR || upscaleMethod == UpscaleMethod::kXeSS || upscaleMethod == UpscaleMethod::kDLSS)) {
 		namespace Vars = RenderGraph::Frame::Vars;
-		// With the render graph the adopted render size, which sized the textures this frame binds. Its method and quality are
-		// the ones FrameUpscaleMethod and FrameQualityMode return. Plain D3D11 derives it the same way from the settings.
+		// The adopted render size, which sized the textures this frame binds. Its method and quality are the ones FrameUpscaleMethod
+		// and FrameQualityMode return. Before revisions run it is derived the same way from the settings.
 		const auto derived = FollowsRevisions() ? Vars::Adopted(Vars::RenderSize()) :
 		                                          Vars::RenderSizeFor({ static_cast<std::uint32_t>(screenWidth), static_cast<std::uint32_t>(screenHeight) },
 														  { static_cast<Vars::Upscaler>(upscaleMethod), qualityMode });
@@ -879,98 +748,17 @@ void Upscaling::PostSetupResources()
 
 void Upscaling::SetupResources()
 {
-	auto renderer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer);
-	auto& main = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN];
-
-	D3D11_TEXTURE2D_DESC texDesc{};
-	D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
-	D3D11_UNORDERED_ACCESS_VIEW_DESC uavDesc = {};
-
-	REX::W32::AsReal(main.texture)->GetDesc(&texDesc);
-	REX::W32::AsReal(main.SRV)->GetDesc(&srvDesc);
-	REX::W32::AsReal(main.UAV)->GetDesc(&uavDesc);
-
-	texDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-
-	texDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-	srvDesc.Format = texDesc.Format;
-	uavDesc.Format = texDesc.Format;
-
-	D3D11_DEPTH_STENCIL_DESC depthStencilDesc = {};
-	depthStencilDesc.DepthEnable = true;
-	depthStencilDesc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
-	depthStencilDesc.DepthFunc = D3D11_COMPARISON_ALWAYS;
-	depthStencilDesc.StencilEnable = false;
-
-	DX::ThrowIfFailed(globals::d3d::device->CreateDepthStencilState(&depthStencilDesc, upscaleDepthStencilState.put()));
-	Util::SetResourceName(upscaleDepthStencilState.get(), "Upscaling::DepthUpscaleDepthStencilState");
-
-	jitterCB = new ConstantBuffer(ConstantBufferDesc<JitterCB>(), "Upscaling::JitterCB");
-
-	D3D11_BLEND_DESC blendDesc = {};
-	blendDesc.AlphaToCoverageEnable = false;
-	blendDesc.IndependentBlendEnable = false;
-	blendDesc.RenderTarget[0].BlendEnable = false;
-	blendDesc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
-	DX::ThrowIfFailed(globals::d3d::device->CreateBlendState(&blendDesc, upscaleBlendState.put()));
-	Util::SetResourceName(upscaleBlendState.get(), "Upscaling::DepthUpscaleBlendState");
-
-	D3D11_RASTERIZER_DESC rasterizerDesc = {};
-	rasterizerDesc.FillMode = D3D11_FILL_SOLID;
-	rasterizerDesc.CullMode = D3D11_CULL_NONE;
-	rasterizerDesc.FrontCounterClockwise = false;
-	rasterizerDesc.DepthBias = 0;
-	rasterizerDesc.DepthBiasClamp = 0.0f;
-	rasterizerDesc.SlopeScaledDepthBias = 0.0f;
-	rasterizerDesc.DepthClipEnable = false;
-	rasterizerDesc.ScissorEnable = false;
-	rasterizerDesc.MultisampleEnable = false;
-	rasterizerDesc.AntialiasedLineEnable = false;
-	DX::ThrowIfFailed(globals::d3d::device->CreateRasterizerState(&rasterizerDesc, upscaleRasterizerState.put()));
-	Util::SetResourceName(upscaleRasterizerState.get(), "Upscaling::DepthUpscaleRasterizerState");
-
-	// Graph modes declare their textures and clients here. Plain D3D11 makes its textures on first need.
 	ORGUpscaling::Get().Setup();
 
-	auto* dxvk = DXVKInterop::GetSingleton();
-	if (dxvk->Initialize()) {
-		VkImage probeImage = VK_NULL_HANDLE;
-		VkImageCreateInfo probeInfo{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
-		if (dxvk->GetVkImage(REX::W32::AsReal(main.texture), &probeImage, nullptr, &probeInfo) && probeImage != VK_NULL_HANDLE) {
-			logger::info("[Upscaling] DXVK texture->VkImage probe OK: main RT VkImage={:#x} ({}x{}, vkFormat={})",
-				reinterpret_cast<uintptr_t>(probeImage), probeInfo.extent.width, probeInfo.extent.height, static_cast<int>(probeInfo.format));
-		} else {
-			logger::warn("[Upscaling] DXVK texture->VkImage probe FAILED");
-		}
-
-		dxvk->CreateCommandResources(3);
-
-		auto* streamline = Streamline::GetSingleton();
-		if (streamline->Initialize()) {
-			streamline->SetVulkanDevice();
-			FrameGen::ActivePresenter().SetTornDown(&Streamline::CompleteSwapchainTeardown);
-		}
-
-		ApplyHardwareDefaults();
-	} else if (RenderGraph::Engine::Native::Active()) {
-		// Native mode: Streamline came up with the native device (NativeDevice's NativeStreamline); its support is the device's adapter's.
-		DxvkOrgInteropDeviceInfo vulkan{};
-		const bool onVulkan = RenderGraph::Engine::Native::DescribeVulkanDevice(vulkan);
-		Streamline::GetSingleton()->SetNativeDevice(onVulkan ? static_cast<void*>(vulkan.instance) : nullptr,
-			onVulkan ? reinterpret_cast<void*>(vulkan.getInstanceProcAddr) : nullptr, onVulkan ? static_cast<void*>(vulkan.physicalDevice) : nullptr,
-			RenderGraph::Engine::Native::AdapterLuid());
-		// Frame generation's plugins load and unload between a replacement's destroy and create.
-		FrameGen::ActivePresenter().SetTornDown(&Streamline::CompleteSwapchainTeardown);
-		ApplyHardwareDefaults();
-	}
-}
-
-void Upscaling::ClearShaderCache()
-{
-	depthRefractionUpscalePS = nullptr;
-	underwaterMaskUpscalePS = nullptr;
-	upscaleVS = nullptr;
-	copyHudlessPS = nullptr;
+	// Streamline came up with the native device (NativeDevice's NativeStreamline); its support is the device's adapter's.
+	DxvkOrgInteropDeviceInfo vulkan{};
+	const bool onVulkan = RenderGraph::Engine::Native::DescribeVulkanDevice(vulkan);
+	Streamline::GetSingleton()->SetNativeDevice(onVulkan ? static_cast<void*>(vulkan.instance) : nullptr,
+		onVulkan ? reinterpret_cast<void*>(vulkan.getInstanceProcAddr) : nullptr, onVulkan ? static_cast<void*>(vulkan.physicalDevice) : nullptr,
+		RenderGraph::Engine::Native::AdapterLuid());
+	// Frame generation's plugins load and unload between a replacement's destroy and create.
+	FrameGen::ActivePresenter().SetTornDown(&Streamline::CompleteSwapchainTeardown);
+	ApplyHardwareDefaults();
 }
 
 void UpdateCameraData()
@@ -1028,32 +816,6 @@ namespace
 	}
 }
 
-void Upscaling::SeparateFromGraphEpochs()
-{
-	// The upscalers run through Streamline on the descriptor heap path (a Streamline plugin asks for VK_EXT_descriptor_heap, which the
-	// render graph has enabled on DXVK's device). Their command buffer must not run directly after a render-graph epoch's command buffer,
-	// which binds the graph's descriptor heaps: on NVIDIA's driver the evaluate then computes from the wrong descriptors whenever the two
-	// run back to back on the GPU, and writes black or garbage output (docs/development/render-graph.md, "Hazard: external Vulkan work
-	// directly after a graph epoch"). DXVK work that binds image descriptors in between avoids it: a UAV clear of a small typed texture, which DXVK
-	// runs as a compute shader. A plain flush, an empty submission or a buffer fill does not. The frame anchors also run it after each
-	// late epoch, so frame generation's present work never follows one either.
-	// Native mode has no DXVK command stream to separate: its evaluates are graph work in the epoch's own list.
-	if (!RenderGraphRuntime::Get().IsActive() || RenderGraph::Engine::Native::Active())
-		return;
-	if (!epochSeparator) {
-		D3D11_TEXTURE2D_DESC desc{ 64, 64, 1, 1, DXGI_FORMAT_R16G16B16A16_FLOAT, { 1, 0 }, D3D11_USAGE_DEFAULT, D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_SHADER_RESOURCE, 0, 0 };
-		winrt::com_ptr<ID3D11Texture2D> texture;
-		if (FAILED(globals::d3d::device->CreateTexture2D(&desc, nullptr, texture.put())) ||
-			FAILED(globals::d3d::device->CreateUnorderedAccessView(texture.get(), nullptr, epochSeparator.put()))) {
-			logger::error("[Upscaling] The graph epoch separator could not be created; the upscaler may follow an epoch directly");
-			return;
-		}
-		Util::SetResourceName(texture.get(), "Upscaling::EpochSeparator");
-	}
-	const UINT values[4] = { 1, 2, 3, 4 };
-	globals::d3d::context->ClearUnorderedAccessViewUint(epochSeparator.get(), values);
-}
-
 void Upscaling::Upscale()
 {
 	ZoneScoped;
@@ -1062,30 +824,19 @@ void Upscaling::Upscale()
 		return;
 
 	auto state = globals::state;
-	auto context = globals::d3d::context;
 	auto renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
 	const auto method = FrameUpscaleMethod();
 	// The SDK options are this frame's: the adopted quality, the display size and the pre-exposure (Streamline sets them when
 	// the evaluate records).
 	const uint qualityMode = FrameQualityMode();
 
-	context->OMSetRenderTargets(0, nullptr, nullptr);
-
 	auto& motionVector = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMOTION_VECTOR];
 
-	if (auto* dxvk = DXVKInterop::GetSingleton(); dxvk && dxvk->IsAvailable()) {
-		// This is the thread issuing D3D11's commands: its ring submissions go through DXVK's command stream.
-		dxvk->BindStreamThread();
-		dxvk->PublishCommandTimings();
-	}
-
 	{
-		// GPU time comes from the interop buffer's own timestamps (PublishCommandTimings above); a D3D11 timer
-		// around the evaluation would straddle that buffer's submission and count the queue's idle time.
 		state->BeginPerfEvent("Upscaling");
 		CS_GPU_ZONE(globals::state->tracyCtx, "Upscaling Dispatch");
 
-		// Engine target fields can be tripwire handles: Streamline and DXVK take the wrapped objects.
+		// Engine target fields can be tripwire handles: Streamline takes the wrapped objects.
 		using RenderGraph::Engine::Tripwire::Unwrap;
 		auto* mainTexture = Unwrap(renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN].texture);
 		auto* depthTexture = Unwrap(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].texture);
@@ -1095,10 +846,6 @@ void Upscaling::Upscale()
 		auto result = Streamline::EvaluationResult::kFailed;
 
 		auto* upscaled = UpscaledResource();
-		// The evaluate as the post stage's pass records inside the stage's block, after its earlier passes: there is nothing to separate,
-		// and a D3D11 clear here would sit inside the stage's window.
-		if (!ORGUpscaling::Get().EvaluatesInStage())
-			SeparateFromGraphEpochs();
 		if (upscaled) {
 			switch (method) {
 			case UpscaleMethod::kFSR:
@@ -1128,15 +875,12 @@ void Upscaling::Upscale()
 			}
 		}
 
-		// Not timed: this is the first use of either image in DXVK's next command list, so DXVK moves the copy
-		// into that list's init buffer, ahead of any timestamp a D3D11 timer here would write.
-		// Graph mode: the copy is a pass at the Upscale anchor, which runs after this point (PerformUpscaling).
-		if (result == Streamline::EvaluationResult::kReady)
+		// The evaluate's pass runs at the Upscale anchor, which comes after this point (PerformUpscaling).
+		if (result == Streamline::EvaluationResult::kReady) {
 			ORGUpscaling::Trace(ORGUpscaling::kTraceEvaluateReady);
-		if (result == Streamline::EvaluationResult::kReady && !ORGUpscaling::Get().QueueCopyToMain())
-			context->CopyResource(mainTexture, upscaled);
-		else if (result == Streamline::EvaluationResult::kReady)
-			ORGUpscaling::Trace(ORGUpscaling::kTraceCopyQueued);
+			if (ORGUpscaling::Get().NoteEvaluated())
+				ORGUpscaling::Trace(ORGUpscaling::kTraceEvaluated);
+		}
 		// Without an upscaled image the frame shows kMAIN at the render size, its ratios locked after the upscale. Logged, up to a bound.
 		if (result != Streamline::EvaluationResult::kReady) {
 			static std::atomic<std::uint32_t> s_logged{ 0 };
@@ -1155,7 +899,7 @@ void Upscaling::PerformUpscaling()
 	CS_GPU_ZONE(globals::state->tracyCtx, "Upscaling");
 	Upscale();
 	UpscaleDepth();
-	// Graph mode: the copy into kMAIN and the depth upscale queued above.
+	// The evaluate queued above, and the display depth.
 	ORGUpscaling::Get().RunUpscale();
 
 	LegacyRenderScale::LockEngine();
@@ -1164,30 +908,6 @@ void Upscaling::PerformUpscaling()
 	Snapshot::FrameCamera::OnPastUpscale();
 	LegacyRenderScale::PastUpscale(false);
 	globals::state->RefreshBufferDim();
-}
-
-Upscaling::JitterCB Upscaling::DepthUpscaleConstants()
-{
-	JitterCB jitterData;
-	jitterData.jitter = jitter;
-	constexpr float kEnterWideKernelRatio = 1.55f;
-	constexpr float kExitWideKernelRatio = 1.45f;
-	const float minScale = std::max(std::min(resolutionScale.x, resolutionScale.y), FLT_EPSILON);
-	const float upscaleRatio = 1.0f / minScale;
-
-	if (depthUpscaleUseWideKernel) {
-		if (upscaleRatio < kExitWideKernelRatio) {
-			depthUpscaleUseWideKernel = false;
-		}
-	} else {
-		if (upscaleRatio > kEnterWideKernelRatio) {
-			depthUpscaleUseWideKernel = true;
-		}
-	}
-
-	jitterData.useWideKernel = depthUpscaleUseWideKernel ? 1.0f : 0.0f;
-	jitterData.pad0 = 0.0f;
-	return jitterData;
 }
 
 void Upscaling::UpscaleDepth()
@@ -1199,128 +919,13 @@ void Upscaling::UpscaleDepth()
 		return;
 	}
 
-	auto state = globals::state;
-	auto renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-	auto context = globals::d3d::context;
-	auto deferred = globals::deferred;
-	if (!state || !renderer || !context || !deferred || !deferred->linearSampler || !jitterCB || !upscaleRasterizerState || !upscaleBlendState || !upscaleDepthStencilState) {
-		return;
-	}
-
 	const float2 screenSize = Util::DisplaySize();
 	if (screenSize.x <= 0.0f || screenSize.y <= 0.0f) {
 		return;
 	}
 
-	const JitterCB jitterData = DepthUpscaleConstants();
-	// Graph mode: the copies and both draws are passes at the Upscale anchor, which PerformUpscaling runs next.
-	if (ORGUpscaling::Get().QueueDepthUpscale(jitterData.jitter, jitterData.useWideKernel))
-		return;
-
-	auto& depth = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN];
-	auto& depthCopy = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN_COPY];
-	auto& refractionNormals = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGET::kREFRACTION_NORMALS];
-	auto& saoCameraZ = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGET::kSAO_CAMERAZ];
-	auto& underwaterMask = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGET::kUNDERWATER_MASK];
-
-	if (!depth.texture || !depth.views[0] || !depthCopy.texture || !depthCopy.depthSRV ||
-		!refractionNormals.texture || !refractionNormals.textureCopy || !refractionNormals.SRVCopy || !refractionNormals.RTV || !saoCameraZ.RTV ||
-		!underwaterMask.texture || !underwaterMask.textureCopy || !underwaterMask.SRVCopy || !underwaterMask.RTV) {
-		return;
-	}
-	auto* fullscreenVS = GetUpscaleVS();
-	auto* depthUpscalePS = GetDepthRefractionUpscalePS();
-	auto* underwaterMaskPS = GetUnderwaterMaskUpscalePS();
-	if (!fullscreenVS || !depthUpscalePS || !underwaterMaskPS) {
-		return;
-	}
-
-	state->BeginPerfEvent("Render Target Upscaling");
-
-	context->IASetInputLayout(nullptr);
-	context->IASetVertexBuffers(0, 0, nullptr, nullptr, nullptr);
-	context->IASetIndexBuffer(nullptr, DXGI_FORMAT_UNKNOWN, 0);
-	context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-
-	context->VSSetShader(fullscreenVS, nullptr, 0);
-
-	D3D11_VIEWPORT viewport = {};
-	viewport.TopLeftX = 0.0f;
-	viewport.TopLeftY = 0.0f;
-	viewport.Width = screenSize.x;
-	viewport.Height = screenSize.y;
-	viewport.MinDepth = 0.0f;
-	viewport.MaxDepth = 1.0f;
-	context->RSSetViewports(1, &viewport);
-
-	context->RSSetState(upscaleRasterizerState.get());
-	context->OMSetBlendState(upscaleBlendState.get(), nullptr, 0xffffffff);
-
-	ID3D11SamplerState* samplers[] = { deferred->linearSampler };
-	context->PSSetSamplers(0, ARRAYSIZE(samplers), samplers);
-
-	jitterCB->Update(jitterData);
-	auto bufferArray = jitterCB->CB();
-	context->PSSetConstantBuffers(0, 1, &bufferArray);
-
-	// Engine target fields can be tripwire handles: DXVK's context takes the wrapped objects.
-	using RenderGraph::Engine::Tripwire::Unwrap;
-	const auto copyIfNonAliased = [&](ID3D11Resource* dst, ID3D11Resource* src) {
-		dst = Unwrap(dst);
-		src = Unwrap(src);
-		if (dst && src && dst != src) {
-			context->CopyResource(dst, src);
-		}
-	};
-
-	{
-		CS_GPU_ZONE(globals::state->tracyCtx, "Upscaling - Depth Upscale");
-
-		copyIfNonAliased(REX::W32::AsReal(depthCopy.texture), REX::W32::AsReal(depth.texture));
-
-		context->OMSetDepthStencilState(upscaleDepthStencilState.get(), 0x00);
-
-		copyIfNonAliased(REX::W32::AsReal(refractionNormals.textureCopy), REX::W32::AsReal(refractionNormals.texture));
-
-		ID3D11ShaderResourceView* srvs[] = { Unwrap(refractionNormals.SRVCopy), Unwrap(depthCopy.depthSRV), Unwrap(depthCopy.stencilSRV) };
-		context->PSSetShaderResources(0, ARRAYSIZE(srvs), srvs);
-
-		ID3D11RenderTargetView* rtvs[] = { Unwrap(refractionNormals.RTV), Unwrap(saoCameraZ.RTV) };
-		context->OMSetRenderTargets(2, rtvs, Unwrap(depth.views[0]));
-
-		context->PSSetShader(depthUpscalePS, nullptr, 0);
-		globals::profiler->BeginPass("Upscaling::DepthUpscale");
-		context->Draw(3, 0);
-		globals::profiler->EndPass();
-	}
-
-	{
-		CS_GPU_ZONE(globals::state->tracyCtx, "Upscaling - Underwater Mask");
-
-		viewport.Width = screenSize.x * 0.5f;
-		viewport.Height = screenSize.y * 0.5f;
-		context->RSSetViewports(1, &viewport);
-
-		copyIfNonAliased(REX::W32::AsReal(underwaterMask.textureCopy), REX::W32::AsReal(underwaterMask.texture));
-
-		context->OMSetDepthStencilState(nullptr, 0x00);
-
-		ID3D11ShaderResourceView* srvs[] = { Unwrap(underwaterMask.SRVCopy), Unwrap(depthCopy.depthSRV) };
-		context->PSSetShaderResources(0, ARRAYSIZE(srvs), srvs);
-
-		ID3D11RenderTargetView* rtvs[] = { Unwrap(underwaterMask.RTV) };
-		context->OMSetRenderTargets(ARRAYSIZE(rtvs), rtvs, nullptr);
-
-		context->PSSetShader(underwaterMaskPS, nullptr, 0);
-		globals::profiler->BeginPass("Upscaling::UnderwaterMaskUpscale");
-		context->Draw(3, 0);
-		globals::profiler->EndPass();
-	}
-
-	ID3D11ShaderResourceView* nullPSResources[3] = { nullptr, nullptr, nullptr };
-	context->PSSetShaderResources(0, ARRAYSIZE(nullPSResources), nullPSResources);
-
-	state->EndPerfEvent();
+	// The display client's depth pass at the Upscale anchor, which PerformUpscaling runs next, samples with this.
+	ORGUpscaling::Get().QueueDisplayDepth(jitter);
 }
 
 void Upscaling::Main_UpdateJitter::thunk(RE::BSGraphics::State* a_state)
@@ -1369,33 +974,6 @@ void Upscaling::Main_UpdateJitter::thunk(RE::BSGraphics::State* a_state)
 	LegacyRenderScale::BeginFrame(ratios);
 }
 
-void Upscaling::MenuManagerDrawInterfaceStartHook::thunk(int64_t a1)
-{
-	// Native: CS's UI point does this work (Scaleform::ReplaySnapshotUi).
-	if (RenderGraph::Engine::Scaleform::OwnsUiPoint())
-		return func(a1);
-
-	auto& upscaling = globals::features::upscaling;
-
-	upscaling.PostDisplay();
-	globals::features::screenshotFeature.SnapshotCleanScene();
-
-	auto& hdr = globals::features::hdrDisplay;
-	if (hdr.loaded)
-		hdr.SetUIBuffer();
-
-	func(a1);
-}
-
-void Upscaling::Main_PostProcessing::thunk(RE::ImageSpaceManager* a_this, uint32_t a3, RE::RENDER_TARGET a_target, void* a_4, bool a_5)
-{
-	{
-		const GpuFrameTimer::Section gpuSection("Post-processing");
-		AroundEndOfFrame([&] { func(a_this, a3, a_target, a_4, a_5); });
-	}
-	GpuFrameTimer::NameSection("Interface and overlay");
-}
-
 void Upscaling::AroundEndOfFrame(const std::function<void()>& a_effects)
 {
 	FrameAnchors::Run(FrameAnchors::Anchor::PostProcessing);
@@ -1431,14 +1009,7 @@ void Upscaling::AroundEndOfFrame(const std::function<void()>& a_effects)
 	// description agree.
 	Util::SetTemporal(upscaleMethod == UpscaleMethod::kTAA && !Upscaling::IsUpscalerSuspended());
 
-	bool hdrLoaded = globals::features::hdrDisplay.loaded;
-	if (hdrLoaded)
-		globals::features::hdrDisplay.RedirectFramebuffer();
-
 	a_effects();
-
-	if (hdrLoaded)
-		globals::features::hdrDisplay.RestoreFramebuffer();
 
 	// kFRAMEBUFFER holds the finished scene, before the UI: the render graph's screenshot copy takes it here.
 	globals::features::screenshotFeature.SnapshotCleanSceneOnGraph();
