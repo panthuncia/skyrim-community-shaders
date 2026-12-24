@@ -517,6 +517,8 @@ namespace SIE
 		 *        runtime define change since the claim would make differ and leave the claimed key Pending.
 		 */
 		bool AddCompletedShader(ShaderClass shaderClass, const RE::BSShader& shader, uint32_t descriptor, winrt::com_ptr<ID3DBlob> a_blob, bool fromDisk = false, const std::string& a_key = {});
+		/** @brief Native modes: records that the graph's stages for a descriptor were built, or failed to build, by its compile task. */
+		void AddBuiltStages(ShaderClass a_class, const RE::BSShader& a_shader, uint32_t a_descriptor, bool a_built, bool a_fromStore);
 
 		enum class ClaimResult
 		{
@@ -535,6 +537,10 @@ namespace SIE
 		std::string GetShaderStatsString(bool a_timeOnly = false);
 
 		/** @brief Requests a vertex shader; startup precompiles (a_precompile) are skipped in background mode. */
+		/**
+		 * @brief CS's shader for a descriptor, asked for when it has none yet. In the native modes there is none, so the answer is null
+		 * and a_precompile asks for the graph's stages instead, as one counted task.
+		 */
 		RE::BSGraphics::VertexShader* GetVertexShader(const RE::BSShader& shader, uint32_t descriptor, bool a_precompile = false);
 		/** @brief Requests a pixel shader; startup precompiles (a_precompile) are skipped in background mode. */
 		RE::BSGraphics::PixelShader* GetPixelShader(const RE::BSShader& shader,
@@ -599,6 +605,7 @@ namespace SIE
 		///        A feature calls this before it recompiles its own shaders.
 		void ReloadShaderSources();
 
+		void RecordShader(const std::string& key, ShaderClass shaderClass, const RE::BSShader& shader, uint32_t descriptor, ShaderCacheResult a_result);
 		RE::BSGraphics::VertexShader* MakeAndAddVertexShader(const RE::BSShader& shader,
 			uint32_t descriptor);
 		RE::BSGraphics::PixelShader* MakeAndAddPixelShader(const RE::BSShader& shader,
