@@ -61,8 +61,9 @@ namespace RenderGraph::Engine::ImageSpace
 	}
 
 	/**
-	* @brief TAA cannot write the image it reads. Direct, TAA draws into the LDR scratch and a copy puts it back.
-	* Routed, the tonemap draws into the scratch and TAA reads it into the final target. Each build holds one routing.
+	* @brief TAA and the depth of field cannot write the image they read. Direct, they draw into the LDR scratch and a copy puts it back.
+	* Routed, the tonemap draws into the scratch and the first of them after it reads that into the final target. Each build holds one
+	* routing of the tonemap and TAA. The direct depth of field is in both: only the first composite of a frame can be routed.
 	*/
 	namespace ChainRoute
 	{
@@ -71,6 +72,7 @@ namespace RenderGraph::Engine::ImageSpace
 			constexpr std::uint8_t kAny = 0;
 			constexpr std::uint8_t kDirect = 1;
 			constexpr std::uint8_t kRouted = 2;
+			constexpr std::uint8_t kDofRouted = 3;  // only in a routed build without TAA
 		}
 	}
 
@@ -248,16 +250,17 @@ namespace RenderGraph::Engine::ImageSpace
 			return on;
 		}
 
-		/** @brief A key routes when the frame has TAA, the HDR effect and CS's tonemap. A frame uses the routing its build holds. */
+		/** @brief A key routes when the frame has TAA or a depth of field after the tonemap, the HDR effect and CS's tonemap. A frame uses the routing its build holds. */
 		bool ChainRouted(const StepPart& a_part, const Frame::PostFields& a_post, bool a_key)
 		{
-			const bool wanted = a_post.taa && a_post.hdr && !a_post.effects11;
+			const bool ldrDof = a_post.ldr && (a_post.slots >> 3 & 1u);
+			const bool wanted = (a_post.taa || ldrDof) && a_post.hdr && !a_post.effects11;
 			if (a_key)
 				return wanted;
 			const auto& part = a_part;
 			std::optional<bool> routed, direct;
 			for (std::uint32_t entry = 0; entry < part.count && (!routed || !direct); ++entry) {
-				if (part.route[entry] == ChainRoute::kAny)
+				if (part.route[entry] != ChainRoute::kDirect && part.route[entry] != ChainRoute::kRouted)
 					continue;
 				auto& known = part.route[entry] == ChainRoute::kRouted ? routed : direct;
 				if (!known)
@@ -280,7 +283,8 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto group = part.group[entry];
 				if (!on[group])
 					continue;
-				if (part.route[entry] != ChainRoute::kAny && (part.route[entry] == ChainRoute::kRouted) != routed)
+				const auto route = part.route[entry];
+				if (route == ChainRoute::kDofRouted ? !routed || frame.post.taa : route != ChainRoute::kAny && (route == ChainRoute::kRouted) != routed)
 					continue;
 				// TAA's history pair is CS's. A frame slot writes one history and reads the other.
 				if (group == ChainGroup::kTaa && !key && !part.copy[entry] && Variant::HighParity(part.keys[entry].variant) != (frame.parity & 1u))
@@ -543,7 +547,7 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 			}
 
-			/** @brief The copy for a routed build's frame whose tonemap wrote the scratch but drew no TAA. Part 2. */
+			/** @brief The copy for a routed build's frame whose tonemap wrote the scratch and nothing read it into the final target. Part 2. */
 			void AddTaaThrough()
 			{
 				{
@@ -667,12 +671,20 @@ namespace RenderGraph::Engine::ImageSpace
 			{
 				const auto scope = a_ldr ? WorldScope::LdrSlot : WorldScope::PreSlot;
 				const auto group = SlotGroup(3, a_ldr);
-				{
+				// After the tonemap there is a routed form too (ChainRoute), which comes first: a frame's later composites are direct.
+				constexpr std::array<bool, 2> kRoutedFirst{ true, false };
+				const auto forms = std::span(kRoutedFirst).subspan(a_ldr ? 0 : 1);
+				const auto addForm = [&](E::ImageSpaceEffectEnum a_effect, bool a_routed, StepDesc a_desc, bool a_final) {
+					Add(a_part, group, scope, a_effect, a_routed ? Variant::kDofRouted : std::uint16_t{ 0 }, std::move(a_desc), a_final);
+					if (a_routed)
+						steps.back().route = ChainRoute::kDofRouted;
+				};
+				for (const bool routed : forms) {
 					// The depth of field's Render sets the dynamic-viewport flag (+0x88) on this child, and its compute blur covers the render-size part.
-					StepDesc d{ .name = "dof.downsample", .output = Owned(chain.dofDown), .area = StepArea::Dynamic };
-					d.inputs[0] = Image(a_ldr);
+					StepDesc d{ .name = routed ? "dof.downsample.routed" : "dof.downsample", .output = Owned(chain.dofDown), .area = StepArea::Dynamic };
+					d.inputs[0] = routed ? Scratch(true) : Image(a_ldr);
 					d.samplers[0] = kLinear;
-					Add(a_part, group, scope, E::ISHDRDownSample4, 0, std::move(d));
+					addForm(E::ISHDRDownSample4, routed, std::move(d), false);
 				}
 				{
 					StepDesc h{ .name = "dof.blur.h", .output = Owned(chain.dofSwap) };
@@ -690,9 +702,10 @@ namespace RenderGraph::Engine::ImageSpace
 				// camera depth has no mip 10 and no view. The slot is then empty and reads zero, and the engine's black texture stands in.
 				const auto farDepth = EngineSaoLevels() > kFocusLevel ? Owned(World().focus) : StepTexture::Engine(kDefaultTextureInput | 0);
 				constexpr std::array<E::ImageSpaceEffectEnum, 2> kMaskedComposites{ E::ISDepthOfFieldMaskedFogged, E::ISDistantBlurMaskedFogged };
-				const auto composite = [&](E::ImageSpaceEffectEnum a_effect, bool a_masked) {
-					StepDesc d{ .name = fmt::format("dof.composite{}", static_cast<std::uint32_t>(a_effect)), .output = Scratch(a_ldr), .area = StepArea::Dynamic };
-					d.inputs[0] = Image(a_ldr);
+				const auto composite = [&](E::ImageSpaceEffectEnum a_effect, bool a_masked, bool a_routed) {
+					StepDesc d{ .name = fmt::format("dof.composite{}{}", static_cast<std::uint32_t>(a_effect), a_routed ? ".routed" : ""),
+						.output = a_routed ? Image(a_ldr) : Scratch(a_ldr), .area = StepArea::Dynamic };
+					d.inputs[0] = a_routed ? Scratch(a_ldr) : Image(a_ldr);
 					d.inputs[1] = Owned(chain.dofDown);
 					d.inputs[2] = displayDepth;
 					d.inputs[3] = farDepth;
@@ -701,13 +714,16 @@ namespace RenderGraph::Engine::ImageSpace
 						d.inputs[4] = Engine(T::kUNDERWATER_MASK);
 						d.samplers[4] = kLinear;
 					}
-					Add(a_part, group, scope, a_effect, 0, std::move(d), true);
+					addForm(a_effect, a_routed, std::move(d), !a_routed);
 				};
-				PreCopy(a_part, group, a_ldr, "dof.precopy");
-				for (const auto effect : kComposites)
-					composite(effect, false);
-				for (const auto effect : kMaskedComposites)
-					composite(effect, true);
+				for (const bool routed : forms) {
+					if (!routed)
+						PreCopy(a_part, group, a_ldr, "dof.precopy");
+					for (const auto effect : kComposites)
+						composite(effect, false, routed);
+					for (const auto effect : kMaskedComposites)
+						composite(effect, true, routed);
+				}
 				CopyBack(a_part, group, a_ldr, "dof.copyback");
 			}
 			void Radial(std::uint8_t a_part, bool a_ldr)
@@ -1437,12 +1453,12 @@ namespace RenderGraph::Engine::ImageSpace
 		const auto segment = Frame::SegmentId::Ui;
 		auto key = a_key;
 		const auto group = a_group;
-		// The tonemap and TAA have a routed form. The held build's schedule says which one runs.
+		// The tonemap, TAA and the depth of field after the tonemap have a routed form. The held build's schedule says which one runs.
 		const auto heldOn = [&](const StepKey& a_key) {
 			const auto found = chain.group.Find(a_key);
 			return found.found == StepFound::Draw && RowOn(segment, found.Part().RowOf(found.at.entry));
 		};
-		bool routedTonemap = false, routedTaa = false;
+		bool routedTonemap = false, routedReader = false;
 		if (key.scope == WorldScope::Tonemap) {
 			auto routedKey = key;
 			routedKey.variant |= Variant::kTonemapRouted;
@@ -1459,7 +1475,18 @@ namespace RenderGraph::Engine::ImageSpace
 					return true;
 				}
 				key = routedKey;
-				routedTaa = true;
+				routedReader = true;
+			}
+		} else if ((key.scope == WorldScope::LdrSlot || key.scope == WorldScope::Upsample) && !a_compute && chain.scratchWritten && !chain.scratchRead) {
+			auto routedKey = key;
+			routedKey.variant |= Variant::kDofRouted;
+			// The downsample only reads the scratch. The composite after it leaves the image in the final target. Any other effect reads
+			// the final target, so the image goes there first.
+			if (a_group == SlotGroup(3, true) && heldOn(routedKey)) {
+				key = routedKey;
+				routedReader = key.effect != Effects::ISHDRDownSample4;
+			} else {
+				QueueThrough();
 			}
 		}
 		const auto what = [&] { return fmt::format("post step {} (variant {:#x}, {})", kEffects[a_effect].effectName, key.variant, ChainGroupName(group)); };
@@ -1505,7 +1532,7 @@ namespace RenderGraph::Engine::ImageSpace
 		// Only a routed tonemap that drew wrote the scratch.
 		if (client.batch.size() > staged) {
 			chain.scratchWritten |= routedTonemap;
-			chain.taaRouted |= routedTaa;
+			chain.scratchRead |= routedReader;
 		}
 		return taken;
 	}
@@ -1592,8 +1619,8 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		auto& chain = Chain();
 		const bool written = std::exchange(chain.scratchWritten, false);
-		const bool taa = std::exchange(chain.taaRouted, false);
-		if (!written || taa)
+		const bool read = std::exchange(chain.scratchRead, false);
+		if (!written || read)
 			return false;
 		constexpr std::size_t p = 2;
 		auto& client = IS().post[static_cast<std::size_t>(kChainParts[p])];

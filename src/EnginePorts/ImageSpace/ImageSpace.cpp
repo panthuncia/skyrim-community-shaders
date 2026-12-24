@@ -102,7 +102,7 @@ namespace RenderGraph::Engine::ImageSpace
 				Flush();
 			CheckEndOfFrame(a_source, a_final);
 			chain.scratchWritten = false;
-			chain.taaRouted = false;
+			chain.scratchRead = false;
 			chain.inEndOfFrame = true;
 		} else {
 			chain.inEndOfFrame = false;
