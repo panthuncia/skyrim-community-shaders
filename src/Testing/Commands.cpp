@@ -2406,7 +2406,7 @@ namespace Testing
 			});
 
 			// The VRAM spill lab's commands (Vram/SpillLab.h), which take their old "dclf:" lines.
-			for (const char* name : { "spill", "demote", "frame-window", "ballast" })
+			for (const char* name : { "spill", "demote", "frame-window" })
 				RegisterCommand(name, [name = std::string(name)](const std::string& a_arg, std::string& a_error) {
 					if (Vram::SpillLab::Command(fmt::format("dclf:{}={}", name, a_arg)))
 						return true;
