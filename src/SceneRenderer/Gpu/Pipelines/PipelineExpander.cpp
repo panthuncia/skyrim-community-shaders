@@ -5,6 +5,7 @@
 
 #include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Scene/Model/Records.h"
+#include "ShaderCache.h"
 
 #include <algorithm>
 #include <array>
@@ -24,11 +25,16 @@ namespace SceneRenderer
 		constexpr double kExpandRasterGroupShare = 0.25;
 		constexpr double kExpandShadowModeShare = 0.5;
 		constexpr double kExpandTotalShare = 1.5;
+		// Of the listed LOD keys: each has one map variant, and an object LOD key a second.
+		constexpr double kExpandMapShare = 2.0;
 		// Of each raster group a key was not seen in, how many of the group's most common raster values it takes.
 		constexpr std::size_t kExpandGroupValuesPerKey = 2;
 
 		// Main identity words (PipelineKeySource.h).
-		constexpr std::size_t kExpandVS = 0, kExpandRaster = 2, kExpandPass = 3, kExpandLayoutLow = 4, kExpandLayoutHigh = 5;
+		constexpr std::size_t kExpandVS = 0, kExpandPS = 1, kExpandRaster = 2, kExpandPass = 3, kExpandLayoutLow = 4, kExpandLayoutHigh = 5;
+		constexpr std::size_t kExpandRuntimeVS = 6, kExpandRuntimePS = 7;
+		// Forward identity words: the key's lookup pair, its flags and its runtime pair, then the targets and the winding.
+		constexpr std::size_t kExpandForwardRuntimeVS = 3, kExpandForwardRuntimePS = 4;
 		// Shadow identity words: technique, raster, layout low and high, then the format and the rasterizer state.
 		constexpr std::size_t kExpandShadowTechnique = 0, kExpandShadowFormat = 4;
 
@@ -56,6 +62,9 @@ namespace SceneRenderer
 			std::vector<ExpandMainLine> main;
 			std::size_t lightingLines = 0;
 			std::vector<const PipelineWords*> shadow;
+			// The Lighting forward lines of an LOD technique, and how many LOD lines there are, main ones included.
+			std::vector<const PipelineWords*> lodForward;
+			std::size_t lodLines = 0;
 			std::map<std::uint32_t, const PipelineWords*> stateWords;
 		};
 
@@ -257,12 +266,67 @@ namespace SceneRenderer
 			}
 		}
 
+		/** @brief Whether a Lighting pass or vertex descriptor's technique is one the world map draws: land LOD and object LOD. */
+		constexpr bool ExpandLodTechnique(std::uint32_t a_descriptor)
+		{
+			using Technique = SIE::ShaderCache::LightingShaderTechniques;
+			const auto technique = static_cast<Technique>((a_descriptor >> 24) & 0x3f);
+			return technique == Technique::LODLand || technique == Technique::LODLandNoise || technique == Technique::LODObjects || technique == Technique::LODObjectHD;
+		}
+
+		/**
+		 * @brief World map variants. The map draws the world's LOD with the WorldMap flag in every descriptor, and nothing else about
+		 * the key changes. Object LOD draws there both with and without the sun's shadow bits, so its keys get both.
+		 */
+		void ExpandWorldMap(const ExpandView& a_view, ExpandEmitter& a_out, const PipelineCombinationExpander::StateBitsOf& a_stateBitsOf)
+		{
+			using Technique = SIE::ShaderCache::LightingShaderTechniques;
+			using Flag = SIE::ShaderCache::LightingShaderFlags;
+			constexpr auto kWorldMap = static_cast<std::uint32_t>(Flag::WorldMap);
+			constexpr auto kSunShadow = static_cast<std::uint32_t>(Flag::ShadowDir) | static_cast<std::uint32_t>(Flag::DefShadow);
+			const auto objects = [](std::uint32_t a_descriptor) {
+				const auto technique = static_cast<Technique>((a_descriptor >> 24) & 0x3f);
+				return technique == Technique::LODObjects || technique == Technique::LODObjectHD;
+			};
+			for (const auto& line : a_view.main) {
+				if (a_out.Full())
+					return;
+				if (!line.lighting || !ExpandLodTechnique(line.Word(kExpandPass)))
+					continue;
+				PipelineWords identity = *line.identity;
+				for (const std::size_t word : { kExpandVS, kExpandPS, kExpandPass, kExpandRuntimeVS })
+					identity[word] |= kWorldMap;
+				if (a_stateBitsOf(identity) != (*line.inputs)[0])
+					continue;
+				a_out.Emit(*line.tag, identity, *line.inputs);
+				if (!objects(line.Word(kExpandPass)))
+					continue;
+				identity[kExpandPass] |= kSunShadow;
+				identity[kExpandRuntimePS] |= kSunShadow;
+				a_out.Emit(*line.tag, identity, *line.inputs);
+			}
+			const std::string tag(kForwardPipelineTag);
+			for (const auto* line : a_view.lodForward) {
+				if (a_out.Full())
+					return;
+				PipelineWords identity = *line;
+				for (const std::size_t word : { kExpandVS, kExpandPS, kExpandForwardRuntimeVS })
+					identity[word] |= kWorldMap;
+				a_out.Emit(tag, identity, {});
+				if (!objects(identity[kExpandForwardRuntimeVS]))
+					continue;
+				identity[kExpandForwardRuntimePS] |= kSunShadow;
+				a_out.Emit(tag, identity, {});
+			}
+		}
+
 		using ExpandRule = void (*)(const ExpandView&, ExpandEmitter&, const PipelineCombinationExpander::StateBitsOf&);
 		enum class ExpandBase
 		{
 			Lighting,
 			Main,
 			Shadow,
+			Lod,
 		};
 		struct ExpandRuleEntry
 		{
@@ -272,7 +336,8 @@ namespace SceneRenderer
 			ExpandBase base;
 		};
 		// In order of precision, since the total cap may stop the later ones.
-		constexpr std::array<ExpandRuleEntry, 4> kExpandRules{ {
+		constexpr std::array<ExpandRuleEntry, 5> kExpandRules{ {
+			{ "world map", &ExpandWorldMap, kExpandMapShare, ExpandBase::Lod },
 			{ "shadow modes", &ExpandShadowModes, kExpandShadowModeShare, ExpandBase::Shadow },
 			{ "raster sides", &ExpandRasterSides, kExpandRasterSidesShare, ExpandBase::Lighting },
 			{ "layouts", &ExpandLayouts, kExpandLayoutShare, ExpandBase::Main },
@@ -296,6 +361,14 @@ namespace SceneRenderer
 						view.shadow.push_back(&identity);
 				continue;
 			}
+			if (tag == kForwardPipelineTag) {
+				for (const auto& [identity, inputs] : tagLines)
+					if (identity.size() == kForwardManifestIdentityWords && ExpandLodTechnique(identity[kExpandForwardRuntimeVS])) {
+						view.lodForward.push_back(&identity);
+						++view.lodLines;
+					}
+				continue;
+			}
 			if (!IsMainPipelineTag(tag))
 				continue;
 			const bool lighting = tag == "lighting";
@@ -304,13 +377,16 @@ namespace SceneRenderer
 					continue;
 				view.main.push_back({ &tag, &identity, &inputs, (identity[kExpandPass] >> 24) & 0x3f, lighting });
 				view.lightingLines += lighting ? 1u : 0u;
+				view.lodLines += lighting && ExpandLodTechnique(identity[kExpandPass]) ? 1u : 0u;
 				view.stateWords.try_emplace(inputs[0], &inputs);
 			}
 		}
 		const std::size_t listedKeys = view.main.size() + view.shadow.size();
 		ExpandEmitter emitter(a_set, unbuildable, ExpandCap(kExpandTotalShare, listedKeys), skippedUnbuildable);
 		for (const auto& entry : kExpandRules) {
-			const std::size_t base = entry.base == ExpandBase::Lighting ? view.lightingLines : entry.base == ExpandBase::Main ? view.main.size() : view.shadow.size();
+			const std::size_t base = entry.base == ExpandBase::Lod ? view.lodLines : entry.base == ExpandBase::Lighting ? view.lightingLines :
+			                         entry.base == ExpandBase::Main                                                   ? view.main.size() :
+			                                                                                                            view.shadow.size();
 			emitter.Begin(ExpandCap(entry.share, base));
 			entry.rule(view, emitter, stateBitsOf);
 			ruleCounts.emplace_back(entry.name, emitter.Added());

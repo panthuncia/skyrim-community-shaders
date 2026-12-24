@@ -59,6 +59,8 @@ namespace SceneRenderer
 	// A shadow line's identity: the key without its view state (technique, raster, layout low and high), the shadow map format and
 	// the view's rasterizer state (6).
 	inline constexpr std::size_t kShadowManifestIdentityWords = 4 + 1 + 6;
+	// A forward line's identity: the key (VS, PS, flags, runtime VS and PS), its view's targets (colour, depth, colour 2) and the winding.
+	inline constexpr std::size_t kForwardManifestIdentityWords = 5 + 3 + 1;
 
 	/** @brief A hash of what the words of every line mean (PipelinePrecompile.cpp), so a file written with other meanings is not read. */
 	std::uint64_t PipelineKeyLayout();
