@@ -44,20 +44,15 @@ struct Skin : Feature
 	void SaveSettings(json& a_json) override;
 	void Prepass() override;
 	void PostPostLoad() override;
-	void SetupResources() override;
 	void DataLoaded() override;
 	void GameReset() override;
 	void DrawMaterialEditor();
 	/// Page header subtitle and right-aligned page actions, drawn by the CS Editor beside the page title.
 	std::string GetEditorSubtitle();
 	void DrawEditorPageActions();
-	void SetShaderResources(ID3D11DeviceContext* a_context);
-	void BSLightingShader_SetupGeometry(RE::BSRenderPass* a_pass);
-	void RestoreSampler();
 	/**
 	 * @brief Per-geometry wetness (sweat, water submersion, fade) of the actor that owns a geometry, from the adopted snapshot's
-	 * WetnessBlock (native's game half reads the snapshot it builds). Public for Drawcall Limit Fix, which fills the per-geometry
-	 * value for the draws it records: from its game half in native, at SetupGeometry and the frame start in guest.
+	 * WetnessBlock. Public for Drawcall Limit Fix, whose game half fills the per-geometry value of its draws from the snapshot it builds.
 	 * @return (sweat, waterWetness, positionZ, waterDepth); zero for a geometry no captured actor owns.
 	 */
 	float4 GetWetness(RE::BSGeometry* a_geometry);
@@ -100,17 +95,10 @@ struct Skin : Feature
 		float4 physicalParams;
 		float4 wetParams;
 	};
-	struct alignas(16) PerGeometryData
-	{
-		float4 skinPerGeometry;
-		float4 materialFlags;
-		SkinData profile;
-	};
 	static_assert(sizeof(SkinData) == 112);
-	static_assert(sizeof(PerGeometryData) == 144);
 	SkinData GetCommonBufferData();
 
-	/// A geometry's material as SetupGeometry binds it, less the wetness.
+	/// A geometry's material, less the wetness.
 	struct GeometryMaterial
 	{
 		float4 materialFlags{ 0, 0, 0, 0 };  ///< t71 bound, t74 bound, t72 is a BC5 normal-only map, thickness.
@@ -119,8 +107,8 @@ struct Skin : Feature
 		std::optional<float> previewWetness;                             ///< The editor's preview sweat, replacing the actor's wetness.
 	};
 	/**
-	 * @brief Resolves a geometry's material exactly as SetupGeometry does, without binding anything. Public for Drawcall Limit Fix,
-	 * whose draws never reach SetupGeometry. Observes the geometry, so a new one is prepared at the next Prepass. Render thread.
+	 * @brief Resolves a geometry's material for Drawcall Limit Fix's rows, from its live engine state. Observes the geometry, so a new
+	 * one is prepared at the next Prepass. Render thread.
 	 */
 	GeometryMaterial ResolveGeometryMaterial(RE::BSGeometry* a_geometry, RE::BSShaderProperty* a_property);
 
@@ -164,11 +152,8 @@ struct Skin : Feature
 	 * textures and parent are unchanged. Drawcall Limit Fix keeps a geometry's material until it changes. Render thread.
 	 */
 	uint64_t MaterialRevision();
-	/// The detail normal sampler (s15) that SetupResources creates.
+	/// The detail normal sampler (s15).
 	static D3D11_SAMPLER_DESC DetailSamplerDesc();
-	/// What the last SetupGeometry uploaded to b7, for Drawcall Limit Fix's parity checks. Render thread.
-	PerGeometryData lastGeometryData{};
-
 	enum class Layer
 	{
 		Material,          ///< The texture material file shared by everyone showing the texture.
@@ -218,10 +203,10 @@ private:
 	};
 	/**
 	 * @brief Marks the entries whose actor no longer owns the geometry, or whose property is not compatible: walks actors' 3D and
-	 * reads properties, so it is game-side work. Native runs it at the snapshot capture, guest at Prepass.
+	 * reads properties, so it is game-side work, at the snapshot capture.
 	 */
-	void RevalidateOwners(const Snapshot::FrameSnapshot* a_snapshot = nullptr);
-	/** @brief Drops entries no draw observed for 600 render frames. Game side in native (the capture), Prepass in guest. Locked. */
+	void RevalidateOwners(const Snapshot::FrameSnapshot* a_snapshot);
+	/** @brief Drops entries no draw observed for 600 render frames. Game side, at the capture. Locked. */
 	void PruneGeometries();
 	/** @brief Whether a_entry is stale: its actor no longer owns a_geometry, or its property is not compatible. Game-side reads, no lock. */
 	static bool IsStale(RE::BSGeometry* a_geometry, const GeometryEntry& a_entry);
@@ -305,13 +290,6 @@ private:
 	std::unordered_map<std::string, std::shared_ptr<TextureEntry>> textures;
 	std::unordered_map<std::string, SkinLibrary::Pointer> library;
 	std::unordered_map<uint32_t, ActorWetnessCacheEntry> actorWetnessMap;
-	std::array<winrt::com_ptr<ID3D11ShaderResourceView>, SkinMaterials::TextureCount> pendingViews;
-	winrt::com_ptr<ID3D11SamplerState> detailSampler;
-	winrt::com_ptr<ID3D11SamplerState> savedSampler;
-	bool samplerBound = false;
-	eastl::unique_ptr<ConstantBuffer> PerGeometryCB;
-	PerGeometryData uploadedPerGeometryData{};
-	bool perGeometryUploaded = false;
 	Editor editor;
 	uint64_t revision = 1;
 	uint64_t characterRevision = 0;
@@ -394,17 +372,4 @@ private:
 	float GetWaterHeight(const RE::TESObjectREFR* a_ref, const RE::NiPoint3& a_pos);
 	/** @brief GetWaterHeight with the reference's own water height already read (a_own; -NI_INFINITY when it has none). */
 	static float WaterHeightAt(float a_own, const RE::NiPoint3& a_pos);
-	struct Hooks
-	{
-		struct SetupGeometry
-		{
-			static void thunk(RE::BSShader* a_shader, RE::BSRenderPass* a_pass, uint32_t a_flags);
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-		struct RestoreGeometry
-		{
-			static void thunk(RE::BSShader* a_shader, RE::BSRenderPass* a_pass, uint32_t a_flags);
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-	};
 };

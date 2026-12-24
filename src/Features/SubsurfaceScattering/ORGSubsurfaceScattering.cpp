@@ -83,8 +83,8 @@ namespace
 	using Defines = std::vector<std::pair<std::wstring, std::wstring>>;
 
 	/**
-	* @brief One mode's programs, as SubsurfaceScattering's GetComputeShader* compile them. Separable: the extraction, the
-	* horizontal and the vertical blur. Burley: its extraction and its blur, with no second blur.
+	* @brief One mode's programs. Separable: the extraction, the horizontal and the vertical blur. Burley: its extraction and its
+	* blur, with no second blur.
 	*/
 	struct ModePrograms
 	{
@@ -106,14 +106,12 @@ namespace
 	}
 
 	/**
-	* @brief Any thread. a_own and SSS_RENDER_SIZED (the working textures are render size), then the common defines it does not
-	* name.
+	* @brief Any thread. a_own, then the common defines it does not name.
 	*/
 	template <class Block>
 	Program LoadProgram(rhi::Device a_device, const char* a_source, Defines a_own, const Defines& a_common)
 	{
 		Defines defines = std::move(a_own);
-		defines.emplace_back(L"SSS_RENDER_SIZED", L"");
 		for (const auto& define : a_common)
 			if (std::ranges::none_of(defines, [&](const auto& a_define) { return a_define.first == define.first; }))
 				defines.push_back(define);
@@ -196,14 +194,13 @@ namespace
 			working->blurTemp = a_fixed->blurTemp.Make(a_shape.extent);
 		const auto diffuse = RenderGraph::AnchorPasses::TextureOf(*working->diffuseNoAlbedo);
 		const auto temp = working->blurTemp ? RenderGraph::AnchorPasses::TextureOf(*working->blurTemp) : FrameAnchors::Texture();
-		// After SSGI's passes, below 200, and before the composite, as the D3D11 path runs. Every pass waits on the gate entry, so
+		// After SSGI's passes, below 200, and before the composite. Every pass waits on the gate entry, so
 		// the anchor can run in a frame phase.
 		using namespace RenderGraph::AnchorPasses;
 		const auto& targets = a_shape.targets;
 		Builder builder(FrameAnchors::Anchor::DeferredPasses, kClientId, mode == kBurley ? 199 : 200, a_fixed->latch, a_fixed->gate);
 		if (mode == kBurley) {
-			// Burley's extraction writes only masked pixels. D3D11 reads stale values elsewhere, but the graph clears to zero, which
-			// also keeps it aliasable.
+			// Burley's extraction writes only masked pixels. The clear defines the others, which also keeps the texture aliasable.
 			builder.Add(ClearOf("clear", *working->diffuseNoAlbedo, {}, kGateEntry));
 		}
 		// The main target without albedo, into the albedo-free copy.
@@ -232,7 +229,7 @@ namespace
 		a_client.commit = [a_fixed, mode](const FrameAnchors::Point&) {
 			auto& feature = globals::features::subsurfaceScattering;
 			a_fixed->latch->WriteValue(RenderGraph::RunGate::Current(), 0, feature.BuildBlurConstants(mode));
-			// Only when the frame drew skin, as DrawSSS checks.
+			// Only when the frame drew skin.
 			if (feature.validMaterials) {
 				const auto groups = Util::RenderDispatchCount();
 				a_fixed->gate->OpenDispatch(kGateEntry, groups.x, groups.y, 1);
@@ -262,12 +259,12 @@ struct ORGSubsurfaceScattering::Impl
 ORGSubsurfaceScattering::ORGSubsurfaceScattering() = default;
 ORGSubsurfaceScattering::~ORGSubsurfaceScattering() = default;
 
-bool ORGSubsurfaceScattering::Setup(const D3D11_TEXTURE2D_DESC& a_desc)
+void ORGSubsurfaceScattering::Setup(const D3D11_TEXTURE2D_DESC& a_desc)
 {
 	// Once a session.
 	auto* host = BeginSetup();
 	if (!host)
-		return IsActive();
+		return;
 	try {
 		using namespace RenderGraph::Frame;
 		const auto& settings = globals::features::subsurfaceScattering.settings;
@@ -275,7 +272,7 @@ bool ORGSubsurfaceScattering::Setup(const D3D11_TEXTURE2D_DESC& a_desc)
 		// Deferred::pointSampler's description.
 		fixed->pointSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::PointClamp);
 		// kMAIN's description on the render size: the albedo-free copy and the blur's temporary hold what the world drew,
-		// and the shaders read them by pixel or at UVs over the render size (SSS_RENDER_SIZED). A new size registers the
+		// and the shaders read them by pixel or at UVs over the render size. A new size registers the
 		// client again with transients of that size, and the revision switches in with its builds.
 		const auto onRender = [a_desc](const Inputs& a_in) {
 			const auto render = a_in.Get(Vars::RenderSize());
@@ -310,7 +307,7 @@ bool ORGSubsurfaceScattering::Setup(const D3D11_TEXTURE2D_DESC& a_desc)
 			Fatal("its programs could not be made");
 		const std::shared_ptr<const Fixed> shared = fixed;
 		auto* self = made.get();
-		// Registered at setup's build, so the first frame has it. A frame whose stage lags draws nothing; D3D11 never draws.
+		// Registered at setup's build, so the first frame has it. A frame whose stage lags draws nothing.
 		// The working textures' size is part of the key, so a new display size registers the client again.
 		auto dependencies = DependsOn(settings.SSMode);
 		for (const auto& dependency : fixed->diffuseNoAlbedo.Depends())
@@ -326,7 +323,6 @@ bool ORGSubsurfaceScattering::Setup(const D3D11_TEXTURE2D_DESC& a_desc)
 		logger::info("[ORG] Subsurface Scattering runs on the render graph ({}x{}, {} blur); its programs and client follow the frame revisions, and each "
 					 "registration makes its working textures as transients",
 			a_desc.Width, a_desc.Height, ModeName(ModeOf(Inputs(nullptr).Get(settings.SSMode))));
-		return true;
 	} catch (const std::exception& e) {
 		Fatal(fmt::format("setup threw: {}", e.what()));
 	}
@@ -338,13 +334,12 @@ void ORGSubsurfaceScattering::NoteRan()
 		impl->ranThisFrame = true;
 }
 
-bool ORGSubsurfaceScattering::AfterDeferredPasses()
+void ORGSubsurfaceScattering::AfterDeferredPasses()
 {
 	if (!IsActive())
-		return false;
-	// A frame whose commit did not run (its stage lags, or it drew no skin) draws nothing more. D3D11 never draws in graph mode.
+		return;
+	// A frame whose commit did not run (its stage lags, or it drew no skin) draws nothing more.
 	if (!std::exchange(impl->ranThisFrame, false) && !std::exchange(impl->lagLogged, true))
 		logger::info("[ORG] Subsurface Scattering: a frame ran no passes (its stage lags behind the client); it draws nothing (logged once)");
-	return true;
 }
 

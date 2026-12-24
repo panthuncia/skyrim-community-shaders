@@ -61,7 +61,7 @@ namespace
 	constexpr uint32_t kConstantWords = sizeof(OrgClusterConstants) / sizeof(uint32_t);
 
 	// One run's values in its latch region, written by the anchor's commit.
-	// A copy recorded once moves the lights into the buffer D3D11 also reads.
+	// A copy recorded once moves the lights into the buffer the draws read.
 	// The cluster grid and the bound buffers' grid are here too, so neither changes a recorded pass.
 	struct LLFLatch
 	{
@@ -185,7 +185,7 @@ namespace
 		return org::ResourceResolverAndRange(*a_buffer->BufferVersions());
 	}
 
-	// Moves the lights from the latch into the lights buffer, which the culling, DCLF and D3D11 read.
+	// Moves the lights from the latch into the lights buffer, which the culling and the draws read.
 	struct LatchCopyBindings
 	{
 		org::ResourceBindingToken lights;
@@ -348,7 +348,7 @@ namespace
 	void MakeCullingClient(const std::shared_ptr<Resources>& a_resources, FrameAnchors::ClientDesc& a_client)
 	{
 		a_client.id = kClientId;
-		// On the graphics queue with the culling. On the copy queue it would wait on DXVK's stream and split DXVK's command list.
+		// On the graphics queue with the culling, so no other queue waits for it.
 		a_client.passes.push_back({ .name = "cs.llf.latch-lights",
 			.anchor = FrameAnchors::Anchor::Prepass,
 			.order = -300,
@@ -455,18 +455,17 @@ struct ORGLightCulling::Impl
 ORGLightCulling::ORGLightCulling() = default;
 ORGLightCulling::~ORGLightCulling() = default;
 
-bool ORGLightCulling::Setup(const std::array<uint32_t, 3>& a_clusterCapacity, uint32_t a_maxLights, uint32_t a_lightStride, uint32_t a_maxLightsPerCluster)
+void ORGLightCulling::Setup(const std::array<uint32_t, 3>& a_clusterCapacity, uint32_t a_maxLights, uint32_t a_lightStride, uint32_t a_maxLightsPerCluster)
 {
 	// The cluster buffers follow the display size through their declarations, so one setup serves the session.
 	if (!BeginSetup())
-		return IsActive();
+		return;
 
 	try {
 		auto state = std::make_unique<Impl>();
 		state->maxLights = a_maxLights;
 		state->lightStride = a_lightStride;
 		auto resources = std::make_shared<Resources>();
-		// The descriptor-heap build of the D3D11 shaders (LLF_ORG_BINDLESS).
 		const auto queue = [](const char* a_source) {
 			return RenderGraph::Programs::Queue("LightLimitFix",
 				ComputeProgram::Desc{ .source = a_source, .constantWords = kConstantWords, .defines = { { L"LLF_ORG_BINDLESS", L"1" } } });
@@ -504,16 +503,13 @@ bool ORGLightCulling::Setup(const std::array<uint32_t, 3>& a_clusterCapacity, ui
 		const auto& grid = resources->firstGrid;
 		logger::info("[ORG] Light culling runs on the render graph at the Prepass anchor ({} clusters, grid at most {}x{}x{}; the buffers follow the display size)", ClustersOf(grid),
 			grid[0], grid[1], grid[2]);
-		return true;
 	} catch (const std::exception& e) {
 		Fatal(std::format("its setup threw ({})", e.what()));
 	}
 }
 
-bool ORGLightCulling::SetFrame(const FrameInputs& a_inputs)
+void ORGLightCulling::SetFrame(const FrameInputs& a_inputs)
 {
-	if (!IsActive())
-		return false;
 	auto& resources = *impl->resources;
 	const uint32_t lightCount = a_inputs.lights ? (std::min)(a_inputs.lightCount, impl->maxLights) : 0u;
 	const uint32_t bytes = lightCount * impl->lightStride;
@@ -536,7 +532,6 @@ bool ORGLightCulling::SetFrame(const FrameInputs& a_inputs)
 	if (bytes)
 		std::memcpy(resources.stagedLights.data(), a_inputs.lights, bytes);
 	resources.stagedBytes = bytes;
-	return true;
 }
 
 bool ORGLightCulling::AdoptedClusterGrid(std::array<uint32_t, 3>& a_grid) const

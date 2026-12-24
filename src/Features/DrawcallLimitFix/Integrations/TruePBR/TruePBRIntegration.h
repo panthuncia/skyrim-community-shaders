@@ -36,11 +36,11 @@ namespace DCLF::Integrations::TruePBR
 	std::uint32_t PBRMaterialBytes(const RE::BSShaderMaterial& a_material);
 	/** @brief The PBR classes' texture fields: landscape has 4 per tile plus overlay and noise, PBR the base four plus five maps. */
 	void PBRTextureFields(const RE::BSShaderMaterial& a_material, std::uint16_t* a_out, std::uint32_t& a_count);
-	/** @brief Render thread, at the frame's start. Active while TruePBR is loaded, since its hooks only install then. */
+	/** @brief Render thread, at the frame's start. Active while TruePBR is loaded. */
 	void SampleFrame(Api::MaterialContributorFrame& a_frame);
-	/** @brief Whether TruePBR's hook takes the pass: TruePbr set, and the technique is not LODLand or LODLandNoise. */
+	/** @brief Whether TruePBR takes the pass: TruePbr set, and the technique is not LODLand or LODLandNoise. */
 	bool PBRTakesPass(const Api::MaterialContributorEvaluation& a_evaluation);
-	/** @brief TruePBR::BSLightingShader_SetupMaterial for a pass it takes. Returns Made, Uncovered, or HandBack on CHECK_PBR_TEXTURE. */
+	/** @brief The textures and constants of a pass it takes. Returns Made, Uncovered, or HandBack on CHECK_PBR_TEXTURE. */
 	Api::MaterialOutcome EvaluatePBR(Api::MaterialContributorEvaluation& a_evaluation);
 
 	/** @brief The hybrid material objects: the geometry mark, their table (MaterialObjects.cpp). */

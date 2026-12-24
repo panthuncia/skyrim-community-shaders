@@ -1,22 +1,17 @@
 #pragma once
 
 #include <array>
-#include <atomic>
 #include <chrono>
-#include <d3d11_1.h>
 #include <functional>
-#include <future>
 #include <memory>
 #include <unordered_map>
 #include <vector>
 
-#include "Buffer.h"
 #include "ORGTerrainVT.h"
-#include "TerrainVTCompress.h"
 
 /**
  * @brief Landscape runtime virtual texture (sampling: ExtendedMaterialsTerrainVT.hlsli): a toroidal page table
- * over a BC3 tile pool, filled from depth feedback under an LRU. Any failure disables it with nulls bound.
+ * over a BC3 tile pool, filled from depth feedback under an LRU. This is the residency; ORGTerrainVT holds the GPU side.
  */
 class TerrainVT
 {
@@ -25,12 +20,11 @@ public:
 	static constexpr uint32_t kPageTexels = 128;
 	static constexpr uint32_t kBorder = 8;                              // EM_VT_BORDER: absorbs an 8x anisotropic footprint (EM_VT_MAX_ANISO)
 	static constexpr uint32_t kTileTexels = kPageTexels + 2 * kBorder;  // 144
-	static_assert(kTileTexels == TerrainVTCompress::kTileTexels);
 	static constexpr uint32_t kTilesX = 64;  // EM_VT_TILES
-	/// D3D11's rows, and the most the graph's pool has (ORGTerrainVT::TileRows). A 1440p view of open terrain requests about 3000 pages.
+	/// The most rows the pool has (ORGTerrainVT::TileRows). A 1440p view of open terrain requests about 3000 pages.
 	static constexpr uint32_t kTilesY = 64;
 	static constexpr uint32_t kTableSize = 64;
-	static constexpr uint32_t kSlices = TerrainVTCompress::kSlices;
+	static constexpr uint32_t kSlices = 4;  // albedo, normal + gloss, RMAOS, height
 	/// Mip 0 texel, world units.
 	static constexpr double kTexel0 = 0.125;
 	/// Bakes per frame: kBakesPerFrame, plus one per kBacklogPerBake pages still queued, up to kMaxBakesPerFrame.
@@ -40,9 +34,6 @@ public:
 	/// Readbacks a tile must go unrequested before it can be evicted. The 1/8-res feedback flickers
 	/// between neighbouring pages, so a shorter age evicts pages still on screen.
 	static constexpr uint32_t kEvictAge = 16;
-	static constexpr uint32_t kPageTableSlot = 23;  // EM_VT_PAGE_TABLE_SLOT
-	static constexpr uint32_t kPoolSlot = 32;       // EM_VT_POOL_SLOT
-	static constexpr uint32_t kSamplerSlot = 7;
 	static constexpr uint32_t kFeedbackDownscale = 8;
 
 	/// Request buffer layout in uints: 8 header, kMips x 128 bitmap words, kMips x int2 window origins.
@@ -87,37 +78,13 @@ public:
 		}
 	};
 
-	/** @brief Creates the page table, pool, scratch tile, feedback buffers and sampler. A failure disables the RVT. */
-	void SetupResources();
-
 	/**
-	 * @brief In graph mode, in place of SetupResources: keeps the residency here, for TerrainPages' lane, which owns it from then on. The page
-	 * table's changes go to a_writes.
+	 * @brief Makes the residency empty, for TerrainPages' lane, which owns it from then on. The page table's changes go to a_writes.
 	 */
 	void SetupGraph(ORGTerrainVT::Writes& a_writes, uint32_t a_tileRows);
 
-	/** @brief Drops the feedback shader (it recompiles in the background) and evicts every page. */
-	void ClearShaderCache();
-
-	/** @brief True while the RVT has all its resources and shaders. */
-	bool Enabled() const { return enabled && (graph || (!shaderFailed && !compress.Failed())); }
-
-	/** @brief True when ORGTerrainVT holds the GPU side (SetupGraph). */
-	bool OnGraph() const { return graph; }
-
-	/**
-	 * @brief Reads back a finished feedback frame and updates residency and the bake queue.
-	 * @note D3D11, early in the frame, before TakeBakes. Evicts everything when the worldspace changes.
-	 */
-	void Update();
-
-	/**
-	 * @brief Dispatches the feedback pass over the scene depth.
-	 * @param depth Shader resource view of the main depth buffer, after the main geometry pass.
-	 * @note The depth must not be bound as a depth target. Binds the engine per-frame buffer at CS b12 and the
-	 * shared and feature data at b5/b6 for the pass; restores the CS state it touched.
-	 */
-	void DispatchFeedback(ID3D11ShaderResourceView* depth);
+	/** @brief True once SetupGraph ran. */
+	bool Enabled() const { return enabled; }
 
 	/**
 	 * @brief Pages to bake this frame, coarse mips first then nearest the camera, within the frame's bake
@@ -127,14 +94,7 @@ public:
 	std::vector<Page> TakeBakes(float2 eye, const std::function<bool(const Page&)>& bakeable);
 
 	/**
-	 * @brief Binds the scratch tile's render targets and a kTileTexels viewport.
-	 * @return World rectangle (border included) the tile covers.
-	 * @note The caller marks the engine's render target and viewport dirty afterwards (EndBakes does).
-	 */
-	WorldRect BeginPage(const Page& page);
-
-	/**
-	 * @brief Compresses the scratch tile into the BC3 pool and publishes the page-table entry.
+	 * @brief Notes a baked page as published: the run that baked it encoded its tile and uploaded its page-table entry (ORGTerrainVT).
 	 * @param complete False when loaded land over the page was missing from the bake: the page shows, and
 	 * bakes again while it is requested.
 	 */
@@ -149,15 +109,12 @@ public:
 	/** @brief True when `page` already shows from some tile, complete or not. */
 	bool Published(const Page& page);
 
-	/** @brief Sends the page-table changes on: to the GPU, or in graph mode to the writes of SetupGraph. */
+	/** @brief Sends the page-table changes to the writes of SetupGraph. */
 	void FlushPageTable()
 	{
 		if (dirtyMips)
 			UploadPageTable();
 	}
-
-	/** @brief Unbinds the scratch targets, uploads the page-table changes and marks the engine's render target and viewport dirty. */
-	void EndBakes();
 
 	/**
 	 * @brief Marks every resident page whose tile overlaps the world rectangle stale: it keeps showing and rebakes
@@ -176,9 +133,6 @@ public:
 
 	/** @brief Starts a new window of the counters, with the last one in `shown`. */
 	void CloseWindow();
-
-	/** @brief Binds the page table, pool and sampler to the pixel shader; nulls when disabled. */
-	void Bind(ID3D11DeviceContext* context);
 
 	/// Residency counters, summed over a window of a few seconds; the Debug section shows the last window.
 	struct Counters
@@ -204,16 +158,8 @@ private:
 		uint32_t lastRequested = 0;
 	};
 
-	using ShaderFuture = std::shared_future<ID3D11DeviceChild*>;
-
 	static uint64_t Key(uint32_t mip, int32_t x, int32_t y);
 	uint32_t* TableEntry(const Page& page);
-
-	/** @brief Starts the feedback compile; true once ready. Sets shaderFailed on failure. */
-	bool FeedbackShaderReady();
-
-	/** @brief Decodes the newest readable staging buffer into the request set. */
-	void ReadbackFeedback();
 
 	/** @brief Frees a tile: clears its page-table entry when it still points there. */
 	void Evict(uint32_t tileIndex);
@@ -221,24 +167,11 @@ private:
 	/** @brief A free tile, or the oldest not requested in the last kEvictAge readbacks; -1 if none. */
 	int32_t AllocateTile();
 
-	/** @brief Uploads the dirty page-table mips. */
+	/** @brief Writes the dirty page-table mips. */
 	void UploadPageTable();
 
-	std::unique_ptr<Texture2D> pageTable;
-	std::unique_ptr<Texture2D> pool;
-	std::unique_ptr<Texture2D> scratch;
-	winrt::com_ptr<ID3D11RenderTargetView> scratchRTV[kSlices];
-	TerrainVTCompress compress;
-	std::unique_ptr<Buffer> requestBuffer;
-	std::unique_ptr<Buffer> readback[3];
-	winrt::com_ptr<ID3D11SamplerState> sampler;
-	winrt::com_ptr<ID3D11DeviceContext1> context1;
-	ShaderFuture feedbackCS;
 	bool enabled = false;
-	bool graph = false;
-	ORGTerrainVT::Writes* writes = nullptr;  // graph mode
-	/** Written on the render thread, read by shader compile workers through Enabled(). */
-	std::atomic<bool> shaderFailed = false;
+	ORGTerrainVT::Writes* writes = nullptr;
 
 	std::array<uint32_t, kTableSize * kTableSize * kMips> cpuTable{};
 	uint32_t dirtyMips = 0;
@@ -249,14 +182,4 @@ private:
 	uint32_t readbackSerial = 0;
 	std::unordered_map<uint64_t, std::chrono::steady_clock::time_point> asked;  // pages without a published tile, and when first requested
 	std::vector<float> delays;                                                  // of the window's firstShown
-
-	struct ReadbackSlot
-	{
-		bool submitted = false;
-		uint32_t frame = 0;
-	};
-	ReadbackSlot slots[3];
-
-	RE::TESWorldSpace* lastWorldSpace = nullptr;
-	std::chrono::steady_clock::time_point lastCountersLog{};
 };

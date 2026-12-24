@@ -4,7 +4,6 @@
 #include <bit>
 
 #include "Features/ExtendedMaterials.h"
-#include "EnginePorts/Engine.h"
 #include "Features/ExtendedMaterials/ORGTerrainVT.h"
 #include "Snapshot/Publication.h"
 #include "State.h"
@@ -265,54 +264,8 @@ namespace
 	}
 }
 
-void LodTerrain::SetupResources()
-{
-	try {
-		D3D11_TEXTURE2D_DESC desc{};
-		desc.Width = kCells * kSlotTexels;
-		desc.Height = kCells * kSlotTexels + kCells * 2;
-		desc.MipLevels = 1;
-		desc.ArraySize = 1;
-		desc.Format = DXGI_FORMAT_R32G32B32A32_UINT;
-		desc.SampleDesc.Count = 1;
-		desc.Usage = D3D11_USAGE_DEFAULT;
-		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-		data = std::make_unique<Texture2D>(desc, "ExtendedMaterials::LodTerrainData");
-		D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-		srvDesc.Format = desc.Format;
-		srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
-		srvDesc.Texture2D.MipLevels = 1;
-		data->CreateSRV(srvDesc);
-		ClearData();
-
-		D3D11_TEXTURE2D_DESC paletteDesc = desc;
-		paletteDesc.Width = kPaletteResolution;
-		paletteDesc.Height = kPaletteResolution;
-		paletteDesc.MipLevels = kPaletteMips;
-		paletteDesc.ArraySize = kPaletteSize * kPaletteLayers;
-		paletteDesc.Format = kPaletteFormat;
-		palette = std::make_unique<Texture2D>(paletteDesc, "ExtendedMaterials::LodTerrainPalette");
-		D3D11_SHADER_RESOURCE_VIEW_DESC paletteSRV{};
-		paletteSRV.Format = paletteDesc.Format;
-		paletteSRV.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
-		paletteSRV.Texture2DArray.MipLevels = kPaletteMips;
-		paletteSRV.Texture2DArray.ArraySize = kPaletteSize * kPaletteLayers;
-		palette->CreateSRV(paletteSRV);
-
-		cb = std::make_unique<ConstantBuffer>(ConstantBufferDesc<WindowCB>(), "ExtendedMaterials::LodTerrainCB");
-	} catch (...) {
-		logger::error("[Extended Materials] LOD terrain creation failed; LOD terrain keeps its LOD diffuse");
-		data.reset();
-		palette.reset();
-		cb.reset();
-		return;
-	}
-	StartLane();
-}
-
 void LodTerrain::SetupGraph(ORGTerrainVT::Writes& a_writes, ORGTerrainVT::Writes& a_constants, std::function<void()> a_wake)
 {
-	graph = true;
 	writes = &a_writes;
 	constantWrites = &a_constants;
 	wake = std::move(a_wake);
@@ -339,11 +292,8 @@ void LodTerrain::Post(Request request)
 
 RE::TESWorldSpace* LodTerrain::CurrentLandWorldSpace()
 {
-	if (RenderGraph::Engine::GraphMode()) {
-		const auto* block = Snapshot::CurrentBlock<ExtendedMaterials::Block>();
-		return block ? block->landWorldSpace : nullptr;
-	}
-	return ExtendedMaterials::LandWorldSpace();
+	const auto* block = Snapshot::CurrentBlock<ExtendedMaterials::Block>();
+	return block ? block->landWorldSpace : nullptr;
 }
 
 std::vector<uint32_t> LodTerrain::UnloadedTexels(size_t texels)
@@ -358,18 +308,12 @@ std::vector<uint32_t> LodTerrain::UnloadedTexels(size_t texels)
 
 void LodTerrain::WriteData(const D3D11_BOX* a_box, const void* a_bytes, uint32_t a_rowPitch)
 {
-	if (graph)
-		writes->WriteTexture(ORGTerrainVT::Target::LodData, 0, 0, a_box, a_bytes, a_rowPitch);
-	else
-		globals::d3d::context->UpdateSubresource(data->resource.get(), 0, a_box, a_bytes, a_rowPitch, 0);
+	writes->WriteTexture(ORGTerrainVT::Target::LodData, 0, 0, a_box, a_bytes, a_rowPitch);
 }
 
 void LodTerrain::WriteConstants()
 {
-	if (graph)
-		constantWrites->WriteLodConstants(std::as_bytes(std::span(&cbData, 1)));
-	else
-		cb->Update(cbData);
+	constantWrites->WriteLodConstants(std::as_bytes(std::span(&cbData, 1)));
 }
 
 void LodTerrain::ClearData()
@@ -410,9 +354,6 @@ void LodTerrain::Pump()
 
 void LodTerrain::Update(const View& a_view)
 {
-	if (!data && !graph)
-		return;
-
 	if (a_view.world != world || a_view.worldSpace != worldSpace) {
 		world = a_view.world;
 		worldSpace = a_view.worldSpace;
@@ -502,16 +443,11 @@ void LodTerrain::Update(const View& a_view)
 
 void LodTerrain::Upload(PaletteJob& job)
 {
-	auto* context = globals::d3d::context;
 	size_t offset = 0;
 	for (uint32_t layer = 0; layer < kPaletteLayers; ++layer) {
 		for (uint32_t mip = 0; mip < kPaletteMips; ++mip) {
 			const uint32_t blocks = std::max((kPaletteResolution >> mip) / 4, 1u);
-			if (graph)
-				writes->WriteTexture(ORGTerrainVT::Target::LodPalette, mip, job.slice * kPaletteLayers + layer, nullptr, job.pixels.data() + offset, blocks * 16);
-			else
-				context->UpdateSubresource(palette->resource.get(), D3D11CalcSubresource(mip, job.slice * kPaletteLayers + layer, kPaletteMips), nullptr,
-					job.pixels.data() + offset, blocks * 16, 0);
+			writes->WriteTexture(ORGTerrainVT::Target::LodPalette, mip, job.slice * kPaletteLayers + layer, nullptr, job.pixels.data() + offset, blocks * 16);
 			offset += static_cast<size_t>(blocks) * blocks * 16;
 		}
 	}
@@ -544,42 +480,6 @@ void LodTerrain::Upload(CellJob& job)
 std::vector<std::pair<int32_t, int32_t>> LodTerrain::TakeUploadedCells()
 {
 	return std::exchange(uploadedCells, {});
-}
-
-void LodTerrain::Bind(ID3D11DeviceContext* context, bool vertex)
-{
-	ID3D11ShaderResourceView* srvs[2] = { data ? data->srv.get() : nullptr, palette ? palette->srv.get() : nullptr };
-	static_assert(kPaletteSlot == kDataSlot + 1);
-	context->PSSetShaderResources(kDataSlot, 2, srvs);
-	ID3D11Buffer* constants = cb ? cb->CB() : nullptr;
-	context->PSSetConstantBuffers(kConstantSlot, 1, &constants);
-	if (vertex) {
-		context->VSSetShaderResources(kDataSlot, 1, srvs);
-		context->VSSetConstantBuffers(kConstantSlot, 1, &constants);
-	}
-}
-
-void LodTerrain::BindForLodLand(ID3D11DeviceContext* context)
-{
-	// Rewritten only when the camera offset or the snap changes: once a frame, plus reflection cameras.
-	const auto& eye = globals::game::frameBufferCached.GetCameraPosAdjust();
-	// The world map's Lighting variant never snaps, so its depth prepass must not either.
-	const float4 eyeAndSnap(eye.x, eye.y, eye.z, globals::state->isMapMenuOpen ? 0.0f : 1.0f);
-	if (cb && cbData.CameraPosAdjust != eyeAndSnap) {
-		cbData.CameraPosAdjust = eyeAndSnap;
-		cb->Update(cbData);
-	}
-	Bind(context);
-}
-
-void LodTerrain::BindForBake(ID3D11DeviceContext* context, float2 minimum, float2 minimumFromEye, float side)
-{
-	if (cb) {
-		cbData.VTBakeRect = float4(minimum.x, minimum.y, side, side);
-		cbData.VTBakeEyeRect = float4(minimumFromEye.x, minimumFromEye.y, side, side);
-		cb->Update(cbData);
-	}
-	Bind(context);
 }
 
 void LodTerrain::Finish(Job a_job)

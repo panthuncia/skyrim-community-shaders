@@ -253,12 +253,12 @@ namespace DCLF::Features::Water::Native
 						return false;
 					}
 				}
-				// Light Limit Fix's strict lights for water: none, its room and the first-person flag (BSLightingShader_SetupGeometry_Before).
+				// Light Limit Fix's strict lights for water: none, its room and the drawn eye.
 				auto& lightLimitFix = globals::features::lightLimitFix;
 				llf = lightLimitFix.loaded;
 				if (llf) {
 					static_assert(sizeof(LightLimitFix::StrictLightDataCB) == kStrictLightBytes, "Light Limit Fix's PS b3");
-					std::memcpy(strictLights.data(), &lightLimitFix.strictLightDataTemp, kStrictLightBytes);
+					std::memcpy(strictLights.data(), &lightLimitFix.strictLightData, kStrictLightBytes);
 				}
 				return true;
 			}
@@ -271,7 +271,6 @@ namespace DCLF::Features::Water::Native
 				auto data = reinterpret_cast<LightLimitFix::StrictLightDataCB*>(a_out);
 				data->NumStrictLights = 0;
 				data->ShadowBitMask = 0;
-				data->FirstPerson = globals::features::lightLimitFix.localShadowFirstPersonPass ? 1u : 0u;
 				data->RoomIndex = a_roomIndex;
 			}
 		};

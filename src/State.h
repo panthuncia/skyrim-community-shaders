@@ -574,10 +574,6 @@ public:
 		// Model-space height of the grass mesh being drawn, for root-to-tip canopy occlusion.
 		float GrassCanopyHeight;
 
-		// Extended Materials height pyramid slices of the draw's height sources, two 16-bit
-		// slices per element (ExtendedMaterials::PrepareHeightPyramids).
-		uint HeightPyramidSlices[4];
-
 		// Interior Sun window glow scale for the current lighting draw; 1 leaves emittance unchanged.
 		float MaterialEmissiveMultiplier = 1.0f;
 		float PerShaderPadding[3]{};
@@ -590,7 +586,6 @@ public:
 			       ExtraFeatureDescriptor == other.ExtraFeatureDescriptor &&
 			       EffectRadius == other.EffectRadius && BaseTextureIsWorking == other.BaseTextureIsWorking && RenderToUI == other.RenderToUI &&
 			       GrassCanopyHeight == other.GrassCanopyHeight &&
-			       std::equal(std::begin(HeightPyramidSlices), std::end(HeightPyramidSlices), std::begin(other.HeightPyramidSlices)) &&
 			       MaterialEmissiveMultiplier == other.MaterialEmissiveMultiplier;
 		}
 	};

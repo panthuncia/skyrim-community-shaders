@@ -1,8 +1,6 @@
 // Particle lights: effect particles whose texture has a config in Data\ParticleLights become point lights.
-// This file loads those configs, reads each particle's color from its vertices and material, and queues it.
-// Each frame the queued particles are added to the light buffer next to the scene's lights.
-// Where CS draws the frame no engine pass draws them: Drawcall Limit Fix follows the sprites and their lights come from its newest
-// block (SpriteLights.h).
+// This file loads those configs and adds the particles' lights to the light buffer each frame, next to the scene's lights.
+// Drawcall Limit Fix follows the sprites, and their lights come from its newest block (SpriteLights.h).
 // It is kept apart from LightLimitFix.cpp so the clustered light code stays readable.
 
 #include "Features/LightLimitFix.h"
@@ -10,7 +8,6 @@
 #include "Features/Effects11.h"
 #include "Features/LightLimitFix/SpriteLights.h"
 #include "Features/LinearLighting.h"
-#include "RenderGraph/Native/RenderScene.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/PresentationTrack.h"
 #include "Snapshot/ShadowCameras.h"
@@ -24,43 +21,6 @@
 
 namespace
 {
-	struct VertexColor
-	{
-		std::uint8_t data[4];
-	};
-
-	bool TryGetAlphaWeightedVertexColor(const std::uint8_t* a_rawVertexData, std::uint32_t a_vertexSize, std::uint32_t a_colorOffset, std::uint32_t a_vertexCount, RE::NiColorA& a_outVertexColor)
-	{
-		if (!a_rawVertexData || a_vertexSize < sizeof(VertexColor) || a_vertexCount == 0)
-			return false;
-		if (a_colorOffset > (a_vertexSize - sizeof(VertexColor)))
-			return false;
-
-		float weightedR = 0.f, weightedG = 0.f, weightedB = 0.f;
-		float totalAlpha = 0.f;
-		std::uint8_t maxAlpha = 0;
-
-		for (std::uint32_t v = 0; v < a_vertexCount; ++v) {
-			const auto byteOffset = static_cast<std::size_t>(a_vertexSize) * v + a_colorOffset;
-			const auto* vertex = reinterpret_cast<const VertexColor*>(a_rawVertexData + byteOffset);
-			const float alpha = vertex->data[3];
-			float color[]{ vertex->data[0] / 255.0f, vertex->data[1] / 255.0f, vertex->data[2] / 255.0f };
-			globals::features::linearLighting.SRGBToWorking(color);
-			weightedR += color[0] * alpha;
-			weightedG += color[1] * alpha;
-			weightedB += color[2] * alpha;
-			totalAlpha += alpha;
-			if (vertex->data[3] > maxAlpha)
-				maxAlpha = vertex->data[3];
-		}
-
-		if (totalAlpha == 0.f)
-			return false;
-
-		a_outVertexColor = { weightedR / totalAlpha, weightedG / totalAlpha, weightedB / totalAlpha, maxAlpha / 255.0f };
-		return true;
-	}
-
 	std::optional<std::string> GetLowercaseStem(const char* a_path)
 	{
 		std::filesystem::path p(a_path);
@@ -146,168 +106,6 @@ void LightLimitFix::ParticleLightConfigStore::Load()
 	}
 }
 
-LightLimitFix::VertexColorCacheEntry LightLimitFix::GetParticleLightConfig(const RE::BSRenderPass* a_pass)
-{
-	if (!a_pass || !a_pass->geometry || !a_pass->shaderProperty)
-		return {};
-
-	if (!settings.EnableParticleLights)
-		return {};
-
-	auto shaderProperty = a_pass->shaderProperty->GetRTTI() == globals::rtti::BSEffectShaderPropertyRTTI.get() ?
-	                          static_cast<RE::BSEffectShaderProperty*>(a_pass->shaderProperty) :
-	                          nullptr;
-	if (!shaderProperty || shaderProperty->lightData)
-		return {};
-
-	auto material = static_cast<RE::BSEffectShaderMaterial*>(shaderProperty->GetMaterial());
-	if (!material)
-		return {};
-
-	auto parent = a_pass->geometry->parent;
-	if (!parent || parent->GetRTTI() != globals::rtti::NiBillboardNodeRTTI.get())
-		return {};
-
-	auto* node = a_pass->geometry;
-	auto& linearLighting = globals::features::linearLighting;
-	const bool colorManagementEnabled = linearLighting.IsLinearLightingActive();
-	const bool acesCgEnabled = colorManagementEnabled && linearLighting.IsACEScgActive();
-
-	{
-		std::shared_lock lock{ particleLightsMutex };
-		auto it = vertexColorCache.find(node);
-		if (it != vertexColorCache.end() &&
-			(!it->second.valid || (it->second.colorManagementEnabled == colorManagementEnabled && it->second.acescgEnabled == acesCgEnabled))) {
-			return it->second;
-		}
-	}
-
-	auto cacheInvalid = [&](RE::BSGeometry* a_node) {
-		VertexColorCacheEntry invalid{};
-		invalid.valid = false;
-		std::unique_lock lock{ particleLightsMutex };
-		vertexColorCache[a_node] = invalid;
-		return invalid;
-	};
-
-	const auto* found = FindParticleLightConfig(material->sourceTexturePath.c_str());
-	if (!found)
-		return cacheInvalid(node);
-
-	const ParticleLightConfig config = *found;
-
-	VertexColorCacheEntry entry{};
-	entry.valid = true;
-	entry.colorManagementEnabled = colorManagementEnabled;
-	entry.acescgEnabled = acesCgEnabled;
-	entry.config = config;
-	entry.baseColor = { 1, 1, 1, 1 };
-	if (auto rendererData = a_pass->geometry->GetGeometryRuntimeData().rendererData) {
-		if (auto triShape = a_pass->geometry->AsTriShape()) {
-			const std::uint32_t vertexSize = rendererData->vertexDesc.GetSize();
-			if (rendererData->vertexDesc.HasFlag(RE::BSGraphics::Vertex::Flags::VF_COLORS) && rendererData->rawVertexData && vertexSize > 0u) {
-				const std::uint32_t offset = rendererData->vertexDesc.GetAttributeOffset(RE::BSGraphics::Vertex::Attribute::VA_COLOR);
-				const std::uint32_t vertexCount = static_cast<std::uint32_t>(triShape->GetTrishapeRuntimeData().vertexCount);
-
-				RE::NiColorA weightedVC{};
-				if (TryGetAlphaWeightedVertexColor(rendererData->rawVertexData, vertexSize, offset, vertexCount, weightedVC)) {
-					entry.baseColor.red *= weightedVC.red;
-					entry.baseColor.green *= weightedVC.green;
-					entry.baseColor.blue *= weightedVC.blue;
-					if (shaderProperty->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kVertexAlpha))
-						entry.baseColor.alpha *= weightedVC.alpha;
-				}
-			}
-		}
-	}
-
-	{
-		std::unique_lock lock{ particleLightsMutex };
-		vertexColorCache[node] = entry;
-	}
-	return entry;
-}
-
-bool LightLimitFix::QueueParticleLight(const RE::BSRenderPass* a_pass, VertexColorCacheEntry& a_reference)
-{
-	if (!a_pass || !a_pass->geometry || !a_pass->shaderProperty)
-		return false;
-
-	auto shaderProperty = a_pass->shaderProperty->GetRTTI() == globals::rtti::BSEffectShaderPropertyRTTI.get() ?
-	                          static_cast<RE::BSEffectShaderProperty*>(a_pass->shaderProperty) :
-	                          nullptr;
-	if (!shaderProperty)
-		return false;
-
-	auto material = static_cast<RE::BSEffectShaderMaterial*>(shaderProperty->GetMaterial());
-	if (!material)
-		return false;
-
-	RE::NiColorA color = a_reference.baseColor;
-	auto materialColor = globals::features::linearLighting.SRGBToWorking({ material->baseColor.red, material->baseColor.green, material->baseColor.blue });
-	color.red *= materialColor.red * material->baseColorScale;
-	color.green *= materialColor.green * material->baseColorScale;
-	color.blue *= materialColor.blue * material->baseColorScale;
-
-	if (auto emittance = shaderProperty->emittanceColor) {
-		auto emittanceColor = globals::features::linearLighting.SRGBToWorking(*emittance);
-		color.red *= emittanceColor.red;
-		color.green *= emittanceColor.green;
-		color.blue *= emittanceColor.blue;
-	}
-
-	ResolvedParticleLight resolved;
-	resolved.position = a_pass->geometry->world.translate;
-	resolved.color = color;
-	resolved.radius = a_pass->geometry->worldBound.radius;
-
-	std::unique_lock lock{ particleLightsMutex };
-	queuedParticleLights.push_back(resolved);
-
-	return true;
-}
-
-bool LightLimitFix::ShouldSkipRenderPass(const RE::BSRenderPass* a_pass)
-{
-	using Flag = RE::BSShaderProperty::EShaderPropertyFlag;
-	if (!settings.EnableParticleLights || !a_pass || !a_pass->geometry || !a_pass->shaderProperty ||
-		!a_pass->shaderProperty->flags.all(Flag::kSoftEffect, Flag::kZBufferTest))
-		return false;
-
-	return ShouldCullParticleLight(a_pass);
-}
-
-bool LightLimitFix::ShouldCullParticleLight(const RE::BSRenderPass* a_pass)
-{
-	auto* alphaProperty = static_cast<RE::NiAlphaProperty*>(a_pass->geometry->GetGeometryRuntimeData().alphaProperty.get());
-	if (!alphaProperty || alphaProperty->alphaFlags != 4109)
-		return false;
-
-	auto reference = GetParticleLightConfig(a_pass);
-	if (!reference.valid || !QueueParticleLight(a_pass, reference))
-		return false;
-	return settings.EnableParticleLightsCulling && reference.config.cull;
-}
-
-void LightLimitFix::AddParticleLightsToBuffer(eastl::vector<LightData>& a_lightsData)
-{
-	particleLightCount = 0;
-	if (!settings.EnableParticleLights)
-		return;
-	if (RenderGraph::Engine::Native::Scene::Current().valid) {
-		AddSpriteLightsToBuffer(a_lightsData);
-		return;
-	}
-
-	std::unique_lock lock{ particleLightsMutex };
-
-	currentParticleLights.clear();
-	std::swap(currentParticleLights, queuedParticleLights);
-
-	for (const auto& light : currentParticleLights)
-		AddParticleLight(light, a_lightsData);
-}
-
 void LightLimitFix::AddParticleLight(const ResolvedParticleLight& a_light, eastl::vector<LightData>& a_lightsData)
 {
 	if (a_lightsData.size() >= MAX_LIGHTS)
@@ -343,9 +141,12 @@ void LightLimitFix::AddParticleLight(const ResolvedParticleLight& a_light, eastl
 	}
 }
 
-void LightLimitFix::AddSpriteLightsToBuffer(eastl::vector<LightData>& a_lightsData)
+void LightLimitFix::AddParticleLightsToBuffer(eastl::vector<LightData>& a_lightsData)
 {
 	namespace Clocks = Snapshot::PresentationClock;
+	particleLightCount = 0;
+	if (!settings.EnableParticleLights)
+		return;
 	// The newest complete block. A render that repeats a snapshot finds the same one and blends on; one that comes after several
 	// updates finds the last of them.
 	const auto* source = spriteSource.load(std::memory_order_acquire);
@@ -411,13 +212,4 @@ void LightLimitFix::AddSpriteLightsToBuffer(eastl::vector<LightData>& a_lightsDa
 		};
 		AddParticleLight(resolved, a_lightsData);
 	}
-}
-
-void LightLimitFix::Hooks::BSGeometry_Destroy::thunk(RE::BSGeometry* This)
-{
-	{
-		std::unique_lock lock{ globals::features::lightLimitFix.particleLightsMutex };
-		globals::features::lightLimitFix.vertexColorCache.erase(This);
-	}
-	func(This);
 }

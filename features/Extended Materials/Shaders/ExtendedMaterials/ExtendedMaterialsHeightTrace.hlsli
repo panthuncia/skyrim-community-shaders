@@ -1,4 +1,4 @@
-// Ray traces through a height field bounded by a height pyramid (ExtendedMaterialsHeightPyramid.hlsli),
+// Ray traces through a height field in levels of cells (ExtendedMaterialsHeightPyramid.hlsli),
 // shared by every parallax source. Included once per source (no include guard), inside namespace
 // ExtendedMaterials, with:
 //   EM_TRACE_SUFFIX            appended to the function names (TraceParallaxMarch<Suffix>, ...)

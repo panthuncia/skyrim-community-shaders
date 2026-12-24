@@ -64,7 +64,6 @@
 #include "Features/GrassOptimizations.h"
 #include "Features/HDRDisplay.h"
 #include "Features/InteriorSun.h"
-#include "Features/LightLimitFix.h"
 #include "Features/PostProcessing.h"
 #include "Features/ProceduralAurora.h"
 #include "Features/RealRain.h"
@@ -1920,18 +1919,6 @@ namespace Hooks
 		PatchMemory(Address, Data.begin(), Data.size());
 	}
 
-	struct BSLightingShader_SetupGeometry_GeometrySetupConstantPointLights
-	{
-		static void thunk(RE::BSGraphics::PixelShader* PixelShader, RE::BSRenderPass* Pass, DirectX::XMMATRIX& Transform, uint32_t LightCount, uint32_t ShadowLightCount, float WorldScale, uint32_t)
-		{
-			if (globals::features::lightLimitFix.loaded)
-				globals::features::lightLimitFix.BSLightingShader_SetupGeometry_GeometrySetupConstantPointLights(Pass);
-			else
-				func(PixelShader, Pass, Transform, LightCount, ShadowLightCount, WorldScale, 0);
-		}
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
-
 	struct BSImageSpace_Init_IBLF
 	{
 		static void thunk(char* a1,
@@ -2134,9 +2121,6 @@ namespace Hooks
 				REL::safe_write(setupGeometryUpdateRenderSpace + 0x378, patch3, sizeof(patch3));
 			}
 		}
-
-		stl::write_thunk_call<BSLightingShader_SetupGeometry_GeometrySetupConstantPointLights>(REL::RelocationID(100565, 107300).address() + Util::VersionedRelocation::Select(0x523, 0xB0E, 0xB30));
-		NativeHooks::ReplacedBy<BSLightingShader_SetupGeometry_GeometrySetupConstantPointLights>("the point light table (Features/LocalLights)");
 	}
 
 	void InstallEarlyHooks()

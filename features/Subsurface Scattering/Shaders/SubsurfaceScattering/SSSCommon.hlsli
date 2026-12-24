@@ -24,7 +24,6 @@ struct SSSConstants
 	uint pad;
 	float4 MeanFreePathBase;
 	float4 MeanFreePathHuman;
-	uint2 DispatchOrigin;
 };
 
 // One kernel sample. The blur indexes the kernels by a value known only at run time. Under ORG

@@ -72,15 +72,6 @@ ID3D11ShaderResourceView* HiZPyramid::GetLiveDepthSRV()
 	return Unwrap(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].depthSRV);
 }
 
-ID3D11ShaderResourceView* HiZPyramid::GetTerrainDepthSRV()
-{
-	auto& terrainBlending = globals::features::terrainBlending;
-	if (terrainBlending.BlendsDepth() && terrainBlending.renderDepth)
-		return REX::W32::AsReal(terrainBlending.terrainDepth.depthSRV);
-
-	return nullptr;
-}
-
 bool HiZPyramid::CreateTexture(ID3D11Device* device, uint32_t dstW, uint32_t dstH, uint32_t outputMipCount)
 {
 	D3D11_TEXTURE2D_DESC textureDesc{};
@@ -187,8 +178,6 @@ bool HiZPyramid::Build(ID3D11Device* device, ID3D11DeviceContext* ctx, bool forc
 		}
 	}
 
-	ID3D11ShaderResourceView* terrainSRV = usingLiveDepth ? GetTerrainDepthSRV() : nullptr;
-
 	if (!spdCS && !spdCSFailed) {
 		spdCS.attach(static_cast<ID3D11ComputeShader*>(
 			Util::CompileShader(L"Data\\Shaders\\Common\\HiZ\\SPD.hlsl", {}, "cs_5_0")));
@@ -215,7 +204,7 @@ bool HiZPyramid::Build(ID3D11Device* device, ID3D11DeviceContext* ctx, bool forc
 		}
 	}
 
-	paramsCB->Update(BaseParams{ srcW, srcH, padW, padH, invTexW, invTexH, terrainSRV ? 1u : 0u, 0 });
+	paramsCB->Update(BaseParams{ srcW, srcH, padW, padH, invTexW, invTexH, 0, 0 });
 
 	ID3D11UnorderedAccessView* nullUAVs[kOutputMipCount]{};
 	ID3D11ShaderResourceView* nullSRVs[2]{};
@@ -233,7 +222,7 @@ bool HiZPyramid::Build(ID3D11Device* device, ID3D11DeviceContext* ctx, bool forc
 
 	ID3D11Buffer* cb = paramsCB->CB();
 	ID3D11UnorderedAccessView* baseUAV = texture->uav.get();
-	ID3D11ShaderResourceView* baseSRVs[2] = { srcSRV, terrainSRV };
+	ID3D11ShaderResourceView* baseSRVs[2] = { srcSRV, nullptr };
 	ID3D11SamplerState* samp = pointClampSampler.get();
 
 	ctx->CSSetShader(baseCS.get(), nullptr, 0);

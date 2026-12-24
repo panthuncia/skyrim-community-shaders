@@ -10,7 +10,6 @@
 #include <variant>
 #include <vector>
 
-#include "Buffer.h"
 #include "ORGTerrainVT.h"
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/Async/Lanes.h"
@@ -18,7 +17,7 @@
 /**
  * @brief LAND layers and heights of a toroidal window of cells around the camera, which the RVT bakes under LOD
  * land (TerrainVTLodBake.ps.hlsl) and objects blend into the ground by (ExtendedMaterialsLodTerrain.hlsli). A lane on the
- * blocking threads reads LAND and decodes layers to 256^2. Everything else is the owner's: the render thread on D3D11, TerrainPages' lane on the graph.
+ * blocking threads reads LAND and decodes layers to 256^2. Everything else is the owner's, TerrainPages' lane.
  */
 class LodTerrain
 {
@@ -34,9 +33,6 @@ public:
 	static constexpr DXGI_FORMAT kPaletteFormat = DXGI_FORMAT_BC3_UNORM;
 	/// Array slices per palette slice: the layer's diffuse, then its normal map.
 	static constexpr uint32_t kPaletteLayers = 2;
-	static constexpr uint32_t kDataSlot = 27;
-	static constexpr uint32_t kPaletteSlot = 28;
-	static constexpr uint32_t kConstantSlot = 13;
 	/// Finished jobs uploaded an update: cells are 20 KB, palette slices 175 KB.
 	static constexpr uint32_t kCellUploadsPerFrame = 16;
 	static constexpr uint32_t kPaletteUploadsPerFrame = 2;
@@ -45,13 +41,9 @@ public:
 	/// Camera distance in cells from the window centre that moves the window.
 	static constexpr int32_t kRecentreCells = 4;  // With kCells, bounds EM_LOD_TERRAIN_SNAP_CELLS + EM_LOD_TERRAIN_SNAP_FADE_CELLS in ExtendedMaterialsLodTerrain.hlsli
 
-	/** @brief Creates the data texture, the palette, the constant buffer, and starts the reading lane. */
-	void SetupResources();
-
 	/**
-	 * @brief In graph mode, in place of SetupResources: starts the reading lane, and sends the data and the palette to
-	 * a_writes and the constants to a_constants. a_wake runs on that lane when
-	 * a result is in.
+	 * @brief Starts the reading lane. The data and the palette go to a_writes and the constants to a_constants. a_wake runs on that
+	 * lane when a result is in.
 	 */
 	void SetupGraph(ORGTerrainVT::Writes& a_writes, ORGTerrainVT::Writes& a_constants, std::function<void()> a_wake);
 
@@ -74,31 +66,10 @@ public:
 	void Pump();
 
 	/**
-	 * @brief The worldspace whose LAND the player's exterior cell uses (parents that share land data), or null indoors. In graph
-	 * mode, as Extended Materials' snapshot block captured it.
+	 * @brief The worldspace whose LAND the player's exterior cell uses (parents that share land data), or null indoors,
+	 * as Extended Materials' snapshot block captured it.
 	 */
 	static RE::TESWorldSpace* CurrentLandWorldSpace();
-
-	/**
-	 * @brief Binds the data, the palette and the window to the pixel shader, and with `vertex` the data and the window
-	 * to the vertex shader (the bake's, and LOD land's), whose b13 other shaders (RunGrass) also use.
-	 */
-	void Bind(ID3D11DeviceContext* context, bool vertex = true);
-
-	/**
-	 * @brief Binds the data for a page bake over the tile at world `minimum`, border included, of `side` units:
-	 * TerrainVTLodBake.ps.hlsl, and the replayed passes, whose vertex shader takes the minimum minus the camera.
-	 */
-	void BindForBake(ID3D11DeviceContext* context, float2 minimum, float2 minimumFromEye, float side);
-
-	/**
-	 * @brief Binds the data for a LOD land draw, whose vertex shader snaps to the LAND heights: with the current
-	 * camera offset, which the Lighting vertex shader has no buffer for.
-	 */
-	void BindForLodLand(ID3D11DeviceContext* context);
-
-	/** @brief True when the resources could not be created; page bakes need the window constants. */
-	bool Failed() const { return !cb && !graph; }
 
 	/** @brief The absolute cells whose LAND data finished uploading since the last call. */
 	std::vector<std::pair<int32_t, int32_t>> TakeUploadedCells();
@@ -211,15 +182,11 @@ private:
 	void ClearSlot(int32_t x, int32_t y);
 	/** @brief Writes a box of the data texture (the whole of it when a_box is null). */
 	void WriteData(const D3D11_BOX* a_box, const void* a_bytes, uint32_t a_rowPitch);
-	/** @brief Sends cbData to the constant buffer, or to ORGTerrainVT in graph mode. */
+	/** @brief Sends cbData to ORGTerrainVT. */
 	void WriteConstants();
 	static uint32_t Key(int32_t x, int32_t y) { return (static_cast<uint32_t>(x) & 0xFFFF) | (static_cast<uint32_t>(y) << 16); }
 
-	std::unique_ptr<Texture2D> data;
-	std::unique_ptr<Texture2D> palette;
-	std::unique_ptr<ConstantBuffer> cb;
-	// Graph mode: ORGTerrainVT holds the GPU side.
-	bool graph = false;
+	// ORGTerrainVT holds the GPU side.
 	ORGTerrainVT::Writes *writes = nullptr, *constantWrites = nullptr;
 	std::function<void()> wake;
 

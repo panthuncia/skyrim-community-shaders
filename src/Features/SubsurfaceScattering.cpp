@@ -1,12 +1,9 @@
 #include "SubsurfaceScattering.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
-#include "Snapshot/SideEffects.h"
 
 #include "../I18n/I18n.h"
-#include "Deferred.h"
 #include "Features/SubsurfaceScattering/ORGSubsurfaceScattering.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "ShaderCache.h"
 #include "State.h"
 
@@ -222,9 +219,7 @@ void SubsurfaceScattering::CalculateKernel(DiffusionProfile& a_profile, Kernel& 
 
 SubsurfaceScattering::BlurCB SubsurfaceScattering::BuildBlurConstants(int a_mode)
 {
-	// Native: the frame camera's projection. Elsewhere the engine's camera state.
-	const float proj00 = Snapshot::FrameCamera::Owned() ? Snapshot::FrameCamera::Main().GetCameraProj().m[0][0] :
-	                                                      CS_ENGINE_READ(ShadowState, RecordTime, globals::game::shadowState)->GetRuntimeData().cameraData.getEye().projMat.m[0][0];
+	const float proj00 = Snapshot::FrameCamera::Main().GetCameraProj().m[0][0];
 
 	blurCBData.SSSS_FOVY = atan(1.0f / proj00) * 2.0f * (180.0f / 3.14159265359f);
 
@@ -237,240 +232,22 @@ SubsurfaceScattering::BlurCB SubsurfaceScattering::BuildBlurConstants(int a_mode
 
 	blurCBData.MeanFreePathBase = settings.MeanFreePathBase;
 	blurCBData.MeanFreePathHuman = settings.MeanFreePathHuman;
-	// The whole render area. The D3D11 dispatch sets its rectangle's corner after this; the graph dispatches the whole area.
-	blurCBData.DispatchOrigin[0] = 0;
-	blurCBData.DispatchOrigin[1] = 0;
 	return blurCBData;
-}
-
-void SubsurfaceScattering::SkinBounds::Add(RE::BSGeometry* a_geometry)
-{
-	if (fullScreen)
-		return;
-
-	const auto& bound = a_geometry->worldBound;
-	if (a_geometry->GetFlags().any(RE::NiAVObject::Flag::kFixedBound) || !(bound.radius > 0.0f) || !std::isfinite(bound.radius + bound.center.x + bound.center.y + bound.center.z)) {
-		fullScreen = true;
-		return;
-	}
-
-	spheres.push_back(bound);
-}
-
-float SubsurfaceScattering::GetDispatchPadding() const
-{
-	if (settings.SSMode != 0)
-		return 0.0f;
-
-	// SSSS_FOVY is horizontal: reach is exact in x and scales by height/width in y
-	const auto* graphicsState = CS_ENGINE_READ(GraphicsState, RecordTime, globals::game::graphicsState);
-	const float aspect = std::max(1.0f, (float)graphicsState->screenHeight / (float)graphicsState->screenWidth);
-	const float blur = std::max(settings.BaseProfile.BlurRadius, settings.HumanProfile.BlurRadius);
-	return 2.0f * kKernelRange * blur * aspect;
-}
-
-Util::ScreenRect SubsurfaceScattering::GetDispatchRect() const
-{
-	const auto size = Util::RenderSize();
-	// Skin marked drawn without bounds (Drawcall Limit Fix's indirect draws) takes the whole render area too.
-	if (skinBounds.fullScreen || skinBounds.spheres.empty() || REL::Module::IsVR())
-		return { 0, 0, (uint)std::ceil(size.x), (uint)std::ceil(size.y) };
-
-	Util::ScreenRect rect;
-	const float pad = GetDispatchPadding();
-	for (const auto& sphere : skinBounds.spheres) {
-		const float radius = sphere.radius + pad;
-		rect.Include(Util::ProjectBoxToScreenRect({ sphere.center.x, sphere.center.y, sphere.center.z }, { radius, radius, radius }, size));
-	}
-	return rect;
-}
-
-void SubsurfaceScattering::DrawSSS()
-{
-	// The render graph ran the passes at the DeferredPasses anchor, just before this.
-	if (ORGSubsurfaceScattering::Get().AfterDeferredPasses()) {
-		validMaterials = false;
-		return;
-	}
-
-	// Outside graph mode only: in graph mode the port is active from setup, so the check above returned.
-	if (!validMaterials)
-		return;
-	validMaterials = false;
-
-	const auto rect = GetDispatchRect();
-	if (rect.Empty())
-		return;
-
-	ZoneScoped;
-	CS_GPU_ZONE(globals::state->tracyCtx, "Subsurface Scattering");
-
-	const Util::DispatchCount dispatchCount{ (rect.Width() + 7) / 8, (rect.Height() + 7) / 8 };
-
-	auto blurConstants = BuildBlurConstants(settings.SSMode.Get());
-	blurConstants.DispatchOrigin[0] = rect.left;
-	blurConstants.DispatchOrigin[1] = rect.top;
-	blurCB->Update(blurConstants);
-
-	auto renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-	auto context = globals::d3d::context;
-
-	{
-		ID3D11Buffer* buffer[1] = { blurCB->CB() };
-		context->CSSetConstantBuffers(1, 1, buffer);
-		context->CSSetSamplers(0, 1, &globals::deferred->pointSampler);
-
-		auto main = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN];
-
-		auto mask = renderer->GetRuntimeData().renderTargets[MASKS];
-		auto albedo = renderer->GetRuntimeData().renderTargets[ALBEDO];
-		auto normal = renderer->GetRuntimeData().renderTargets[NORMALROUGHNESS];
-
-		// Engine target fields can be tripwire handles: DXVK takes the wrapped objects.
-		using RenderGraph::Engine::Tripwire::Unwrap;
-		ID3D11ShaderResourceView* views[5];
-		views[0] = Unwrap(main.SRV);
-		views[1] = Util::GetCurrentSceneDepthSRV(true);
-		views[2] = Unwrap(mask.SRV);
-		views[3] = Unwrap(albedo.SRV);
-		views[4] = Unwrap(normal.SRV);
-
-		context->CSSetShaderResources(0, ARRAYSIZE(views), views);
-
-		// Pre-pass: remove albedo from diffuse, write to diffuseNoAlbedoTex
-		{
-			CS_GPU_ZONE(globals::state->tracyCtx, "Subsurface Scattering - Prepass");
-
-			ID3D11UnorderedAccessView* uav = diffuseNoAlbedoTex->uav.get();
-			context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
-
-			auto shader = GetComputeShaderPrepass();
-			context->CSSetShader(shader, nullptr, 0);
-
-			context->Dispatch(dispatchCount.x, dispatchCount.y, 1);
-
-			uav = nullptr;
-			context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
-		}
-
-		// Swap color input to pre-processed texture
-		views[0] = diffuseNoAlbedoTex->srv.get();
-		context->CSSetShaderResources(0, 1, views);
-
-		if (settings.SSMode.Get() == 0) {
-			// Horizontal pass: diffuseNoAlbedoTex -> blurHorizontalTemp
-			{
-				CS_GPU_ZONE(globals::state->tracyCtx, "Subsurface Scattering - Horizontal");
-
-				ID3D11UnorderedAccessView* uav = blurHorizontalTemp->uav.get();
-				context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
-
-				auto shader = GetComputeShaderHorizontalBlur();
-				context->CSSetShader(shader, nullptr, 0);
-
-				globals::profiler->BeginPass("SubsurfaceScattering::HorizontalBlur");
-				context->Dispatch(dispatchCount.x, dispatchCount.y, 1);
-				globals::profiler->EndPass();
-
-				uav = nullptr;
-				context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
-			}
-
-			// Vertical pass: blurHorizontalTemp -> main
-			{
-				CS_GPU_ZONE(globals::state->tracyCtx, "Subsurface Scattering - Vertical");
-
-				views[0] = blurHorizontalTemp->srv.get();
-				context->CSSetShaderResources(0, 1, views);
-
-				ID3D11UnorderedAccessView* uavs[1] = { Unwrap(main.UAV) };
-				context->CSSetUnorderedAccessViews(0, 1, uavs, nullptr);
-
-				auto shader = GetComputeShaderVerticalBlur();
-				context->CSSetShader(shader, nullptr, 0);
-
-				globals::profiler->BeginPass("SubsurfaceScattering::VerticalBlur");
-				context->Dispatch(dispatchCount.x, dispatchCount.y, 1);
-				globals::profiler->EndPass();
-			}
-		} else if (settings.SSMode.Get() == 1) {
-			// Burley pass: diffuseNoAlbedoTex -> main (SSS pixels only)
-			{
-				CS_GPU_ZONE(globals::state->tracyCtx, "Subsurface Scattering - Burley");
-
-				ID3D11UnorderedAccessView* uavs[1] = { Unwrap(main.UAV) };
-				context->CSSetUnorderedAccessViews(0, 1, uavs, nullptr);
-
-				auto shader = GetComputeShaderBurley();
-				context->CSSetShader(shader, nullptr, 0);
-
-				globals::profiler->BeginPass("SubsurfaceScattering::Burley");
-				context->Dispatch(dispatchCount.x, dispatchCount.y, 1);
-				globals::profiler->EndPass();
-			}
-		}
-	}
-
-	ID3D11Buffer* buffer = nullptr;
-	context->CSSetConstantBuffers(1, 1, &buffer);
-
-	ID3D11SamplerState* nullSampler = nullptr;
-	context->CSSetSamplers(0, 1, &nullSampler);
-
-	ID3D11ShaderResourceView* views[5]{ nullptr, nullptr, nullptr, nullptr, nullptr };
-	context->CSSetShaderResources(0, ARRAYSIZE(views), views);
-
-	ID3D11UnorderedAccessView* uavs[1]{ nullptr };
-	context->CSSetUnorderedAccessViews(0, 1, uavs, nullptr);
-
-	ID3D11ComputeShader* shader = nullptr;
-	context->CSSetShader(shader, nullptr, 0);
 }
 
 void SubsurfaceScattering::SetupResources()
 {
-	// The D3D11 path's resources only outside graph mode. In graph mode a failed setup is fatal.
-	if (!ORGSubsurfaceScattering::On()) {
-		EnsureD3D11Resources();
-		return;
-	}
 	auto main = CS_ENGINE_READ(Renderer, Other, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN];
 	D3D11_TEXTURE2D_DESC texDesc{};
 	REX::W32::AsReal(main.texture)->GetDesc(&texDesc);
 	texDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-	(void)ORGSubsurfaceScattering::Get().Setup(texDesc);
+	ORGSubsurfaceScattering::Get().Setup(texDesc);
 }
 
-void SubsurfaceScattering::EnsureD3D11Resources()
+void SubsurfaceScattering::DrawSSS()
 {
-	if (!blurCB) {
-		blurCB = new ConstantBuffer(ConstantBufferDesc<BlurCB>(), "SSS::BlurCB");
-	}
-
-	auto renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-
-	if (!blurHorizontalTemp || !diffuseNoAlbedoTex) {
-		auto main = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN];
-
-		D3D11_TEXTURE2D_DESC texDesc{};
-		REX::W32::AsReal(main.texture)->GetDesc(&texDesc);
-
-		texDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-
-		D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
-		REX::W32::AsReal(main.SRV)->GetDesc(&srvDesc);
-
-		D3D11_UNORDERED_ACCESS_VIEW_DESC uavDesc = {};
-		REX::W32::AsReal(main.UAV)->GetDesc(&uavDesc);
-
-		blurHorizontalTemp = new Texture2D(texDesc, "SSS::BlurHorizontalTemp");
-		blurHorizontalTemp->CreateSRV(srvDesc);
-		blurHorizontalTemp->CreateUAV(uavDesc);
-
-		diffuseNoAlbedoTex = new Texture2D(texDesc, "SSS::DiffuseNoAlbedo");
-		diffuseNoAlbedoTex->CreateSRV(srvDesc);
-		diffuseNoAlbedoTex->CreateUAV(uavDesc);
-	}
+	ORGSubsurfaceScattering::Get().AfterDeferredPasses();
+	validMaterials = false;
 }
 
 void SubsurfaceScattering::ApplyCharacterLight(bool a_enabled, float a_strength)
@@ -487,13 +264,6 @@ void SubsurfaceScattering::ApplyCharacterLight(bool a_enabled, float a_strength)
 
 void SubsurfaceScattering::Reset()
 {
-	// Each frame collects the faces it draws (BSLightingShader_SetupSkin).
-	skinBounds.Clear();
-
-	// Native writes the character light on the game side (Snapshot/SideEffects).
-	if (!Snapshot::SideEffects::Installed())
-		ApplyCharacterLight(settings.EnableCharacterLighting.Get() != 0, settings.CharacterLightingStrength.Get());
-
 	if (updateKernels) {
 		updateKernels = false;
 		CalculateKernel(settings.BaseProfile, blurCBData.BaseKernel);
@@ -519,72 +289,6 @@ void SubsurfaceScattering::SaveSettings(json& o_json)
 	o_json = settings;
 }
 
-void SubsurfaceScattering::ClearShaderCache()
-{
-	// The render graph's programs reload with every live pipeline (RenderGraphRuntime::RequestShaderReload).
-	if (prepassSS) {
-		prepassSS->Release();
-		prepassSS = nullptr;
-	}
-	if (prepassBurleySS) {
-		prepassBurleySS->Release();
-		prepassBurleySS = nullptr;
-	}
-	if (horizontalSSBlur) {
-		horizontalSSBlur->Release();
-		horizontalSSBlur = nullptr;
-	}
-	if (verticalSSBlur) {
-		verticalSSBlur->Release();
-		verticalSSBlur = nullptr;
-	}
-	if (burleySS) {
-		burleySS->Release();
-		burleySS = nullptr;
-	}
-}
-
-ID3D11ComputeShader* SubsurfaceScattering::GetComputeShaderPrepass()
-{
-	if (settings.SSMode.Get() == 1) {
-		if (!prepassBurleySS)
-			prepassBurleySS = (ID3D11ComputeShader*)Util::CompileShader(L"Data\\Shaders\\SubsurfaceScattering\\DiffuseExtractionCS.hlsl", { { "BURLEY", "" } }, "cs_5_0");
-		return prepassBurleySS;
-	}
-	if (!prepassSS) {
-		logger::debug("Compiling prepassSS");
-		prepassSS = (ID3D11ComputeShader*)Util::CompileShader(L"Data\\Shaders\\SubsurfaceScattering\\DiffuseExtractionCS.hlsl", {}, "cs_5_0");
-	}
-	return prepassSS;
-}
-
-ID3D11ComputeShader* SubsurfaceScattering::GetComputeShaderHorizontalBlur()
-{
-	if (!horizontalSSBlur) {
-		logger::debug("Compiling horizontalSSBlur");
-		horizontalSSBlur = (ID3D11ComputeShader*)Util::CompileShader(L"Data\\Shaders\\SubsurfaceScattering\\SeparableSSSCS.hlsl", { { "HORIZONTAL", "" } }, "cs_5_0");
-	}
-	return horizontalSSBlur;
-}
-
-ID3D11ComputeShader* SubsurfaceScattering::GetComputeShaderVerticalBlur()
-{
-	if (!verticalSSBlur) {
-		logger::debug("Compiling verticalSSBlur");
-		verticalSSBlur = (ID3D11ComputeShader*)Util::CompileShader(L"Data\\Shaders\\SubsurfaceScattering\\SeparableSSSCS.hlsl", {}, "cs_5_0");
-	}
-	return verticalSSBlur;
-}
-
-ID3D11ComputeShader* SubsurfaceScattering::GetComputeShaderBurley()
-{
-	if (!burleySS) {
-		logger::debug("Compiling burleySS");
-		burleySS = (ID3D11ComputeShader*)Util::CompileShader(L"Data\\Shaders\\SubsurfaceScattering\\SeparableSSSCS.hlsl", { { "BURLEY", "" } }, "cs_5_0");
-	}
-	return burleySS;
-}
-
 void SubsurfaceScattering::DataLoaded()
 {
 	auto form = RE::TESForm::LookupByEditorID("IsBeastRace");
@@ -592,48 +296,6 @@ void SubsurfaceScattering::DataLoaded()
 	if (!isBeastRaceKeyword) {
 		logger::warn("IsBeastRace keyword is unavailable; using the default SSS skin classification");
 	}
-}
-
-void SubsurfaceScattering::PostPostLoad()
-{
-	Hooks::Install();
-}
-
-void SubsurfaceScattering::BSLightingShader_SetupSkin(RE::BSRenderPass* a_pass)
-{
-	auto deferred = globals::deferred;
-	auto state = globals::state;
-
-	if (deferred->deferredPass) {
-		// Same predicate as the shader's mask write
-		const auto technique = SIE::ShaderCache::GetLightingPassTechnique(a_pass->passEnum);
-		if (technique == SIE::ShaderCache::LightingShaderTechniques::Facegen || technique == SIE::ShaderCache::LightingShaderTechniques::FacegenRGBTint)
-			skinBounds.Add(a_pass->geometry);
-
-		if (a_pass->shaderProperty->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kFace, RE::BSShaderProperty::EShaderPropertyFlag::kFaceGenRGBTint)) {
-			bool isBeastRace = true;
-
-			auto geometry = a_pass->geometry;
-			if (isBeastRaceKeyword)
-				if (auto userData = geometry->GetUserData())
-					if (auto actor = userData->As<RE::Actor>())
-						if (auto race = actor->GetRace())
-							isBeastRace = race->HasKeyword(isBeastRaceKeyword);
-
-			validMaterials = true;
-
-			if (isBeastRace)
-				state->permutationData.ExtraShaderDescriptor |= (uint)State::ExtraShaderDescriptors::IsBeastRace;
-			else
-				state->permutationData.ExtraShaderDescriptor &= ~(uint)State::ExtraShaderDescriptors::IsBeastRace;
-		}
-	}
-}
-
-void SubsurfaceScattering::Hooks::BSLightingShader_SetupGeometry::thunk(RE::BSShader* This, RE::BSRenderPass* Pass, uint32_t RenderFlags)
-{
-	globals::features::subsurfaceScattering.BSLightingShader_SetupSkin(Pass);
-	func(This, Pass, RenderFlags);
 }
 
 #undef I18N_KEY_PREFIX

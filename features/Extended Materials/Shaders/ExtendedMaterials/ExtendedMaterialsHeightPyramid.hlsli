@@ -1,90 +1,27 @@
 #ifndef EXTENDED_MATERIALS_HEIGHT_PYRAMID_HLSLI
 #define EXTENDED_MATERIALS_HEIGHT_PYRAMID_HLSLI
 
-// Shader-side reads of the height pyramid array: one conservative (min, max) pyramid per
-// height texture, built once by ExtendedMaterials::HeightPyramidCache (HeightPyramid.cs.hlsl)
-// and shared by every draw that binds the texture. Each draw's slices arrive in
-// Permutation::HeightPyramidSlices: mesh source 0 is the parallax / TruePBR displacement map
-// and source 1 the complex-material environment mask; landscape sources 0-5 are the six
-// layers' height maps. Slice 0 is a full-range (0, 1) pyramid that stands in for any texture
-// the cache could not build.
-
-#include "ExtendedMaterials/ExtendedMaterialsHeightPyramidLayout.hlsli"
-
-// Bindless builds (Drawcall Limit Fix's draws, ORG Lighting) carry no draw's slices (Permutation.hlsli), so every draw reads
-// slice 0, the full-range pyramid. They use its content as constants and bind no array.
-#if defined(DCLF_BINDLESS) || defined(CS_ORG_BINDLESS) || defined(DCLF_DEPTH_ONLY)
-#	define EM_HEIGHT_PYRAMID_SLICE0_ONLY
-#else
-Texture2DArray<float2> TexHeightPyramids : register(t24);
-#endif
+// The cell grid a mesh's height trace steps through (ExtendedMaterialsHeightTrace.hlsli). A trace knows no more of the height
+// texture than its full range, so every cell of every level has the bounds (0, 1).
 
 namespace ExtendedMaterials
 {
-	static const uint HeightSourceMeshParallax = 0;
-	static const uint HeightSourceMeshEnvMask = 1;
+	/// Level 0 is 128x128 cells over the texture's UV square, and each further level halves that.
+	static const uint PyramidBaseCells = 128;
+	static const uint PyramidLevels = 8;
 
-	/// Pyramid slice of height source `source` (0-7) for the current draw.
-	inline uint HeightPyramidSlice(uint source)
+	/// Finest level whose cells hold every texel a fetch at `mip` can return, for a source of one texel per base cell.
+	/// A bilinear sample at mip m reads top-mip texels up to 1.5 * 2^m texels away.
+	inline uint PyramidMinLevel(float mip)
 	{
-		const uint packed = Permutation::HeightPyramidSlices[source >> 1];
-		return (source & 1) ? (packed >> 16) : (packed & 0xFFFF);
-	}
-
-	/// Raw-channel (min, max) over the dilated level-`level` cell containing uv (wrapping).
-	inline float2 PyramidBounds(uint slice, uint level, float2 uv)
-	{
-#if defined(EM_HEIGHT_PYRAMID_SLICE0_ONLY)
-		// Slice 0's content: every cell holds the full range.
-		return float2(0.0, 1.0);
-#else
-		const uint n = PyramidBaseCells >> level;
-		const uint2 cell = min((uint2)(frac(uv) * n), n - 1);
-		return TexHeightPyramids.Load(int4(PyramidLevelOrigin(level) + cell, slice, 0));
-#endif
-	}
-
-	/// PyramidBounds for a Terrain Variation fetch, which blends the texture at uv + offset1
-	/// and uv + offset2. The blend is convex, so it lies within the union of both fetches'
-	/// ranges. A shifted cell straddles cells of the grid, so the lookup goes one level coarser,
-	/// whose one-cell margin covers that misalignment (PyramidMinLevel adds the same level).
-	inline float2 PyramidBoundsStochastic(uint slice, uint level, float2 uv, StochasticOffsets offsets)
-	{
-		const uint coarse = min(level + 1, PyramidLevels - 1);
-		const float2 a = PyramidBounds(slice, coarse, uv + offsets.offset1);
-		const float2 b = PyramidBounds(slice, coarse, uv + offsets.offset2);
-		return float2(min(a.x, b.x), max(a.y, b.y));
-	}
-
-	/// floor(log2) of the slice's source width and height.
-	inline float2 PyramidSourceLog2Dims(uint slice)
-	{
-#if defined(EM_HEIGHT_PYRAMID_SLICE0_ONLY)
-		// Slice 0's info texel: a source of one texel per base cell, as PyramidBounds above.
-		const float log2Cells = (float)firstbithigh(PyramidBaseCells);
-		return float2(log2Cells, log2Cells);
-#else
-		return round(TexHeightPyramids.Load(int4(PyramidInfoTexel, slice, 0)) * 255.0);
-#endif
-	}
-
-	/// Finest level whose bounds hold every sample a fetch at `mip` can return inside a cell.
-	/// A bilinear sample at mip m reads top-mip texels up to 1.5 * 2^m texels away, and a level
-	/// L cell's stored range covers one cell (2^L * source / 128 texels) beyond it.
-	/// Stochastic fetches look up one level coarser (PyramidBoundsStochastic).
-	inline uint PyramidMinLevel(uint slice, float mip)
-	{
-		const float2 log2Dims = PyramidSourceLog2Dims(slice);
-		const float log2TexelsPerCell = min(log2Dims.x, log2Dims.y) - log2((float)PyramidBaseCells);
-		const float level = ceil(0.585 + max(mip, 0.0) - log2TexelsPerCell);  // log2(1.5) = 0.585
+		const float level = ceil(0.585 + max(mip, 0.0));  // log2(1.5) = 0.585
 		return (uint)clamp(level, 0.0, (float)(PyramidLevels - 1));
 	}
 
-	/// Source texels per UV unit at `mip`, along the slice's larger axis.
-	inline float PyramidTexelsPerUV(uint slice, float mip)
+	/// Source texels per UV unit at `mip`, for a source of one texel per base cell.
+	inline float PyramidTexelsPerUV(float mip)
 	{
-		const float2 log2Dims = PyramidSourceLog2Dims(slice);
-		return exp2(max(log2Dims.x, log2Dims.y) - max(mip, 0.0));
+		return exp2(log2((float)PyramidBaseCells) - max(mip, 0.0));
 	}
 
 	/// Coarsest level a trace over `levels` bounds levels of `baseCells` level-0 cells per UV

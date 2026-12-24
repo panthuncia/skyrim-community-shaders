@@ -228,7 +228,7 @@ namespace
 		std::shared_ptr<org::VersionedTexture> cache;
 	};
 
-	// Into the buffer the engine's pixel shaders read at t102.
+	// Into the buffer pixel shaders read at t102.
 	struct DataBindings
 	{
 		org::ResourceBindingToken data;
@@ -341,11 +341,11 @@ struct ORGLocalShadows::Impl
 ORGLocalShadows::ORGLocalShadows() = default;
 ORGLocalShadows::~ORGLocalShadows() = default;
 
-bool ORGLocalShadows::Setup(std::uint32_t a_dataStride, std::uint32_t a_capacity)
+void ORGLocalShadows::Setup(std::uint32_t a_dataStride, std::uint32_t a_capacity)
 {
 	// Once a session. The cache and its data are published, so they are never torn down.
 	if (!BeginSetup())
-		return IsActive();
+		return;
 	if (!a_dataStride || !a_capacity)
 		Fatal("the cache needs slots and slot data");
 
@@ -393,7 +393,6 @@ bool ORGLocalShadows::Setup(std::uint32_t a_dataStride, std::uint32_t a_capacity
 		[state](const LocalShadowClientKey&) { state->Adopt(); });
 	impl = std::move(made);
 	logger::info("[ORG] LLF local shadows run on the render graph at EarlyPrepass; the cache and its client follow the frame revisions");
-	return true;
 }
 
 ORGLocalShadows::Shape ORGLocalShadows::Adopted() const

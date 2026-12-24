@@ -4,7 +4,7 @@
 # the second change supersedes or follows the first), the cache goes off and on again (one texel per slot while off), and every
 # setting goes back. A shot after each.
 # The cache follows Drawcall Limit Fix's shadow views: DCLF draws the shadow maps of the lights the rotation picks, and
-# the cache copies the slices of the local lights it drew ("[LLF] Local light shadows follow Drawcall Limit Fix's shadow views").
+# the cache copies the slices of the local lights it drew.
 # Compose it: native-vulkan+llf-local-shadows.
 extends = ["base"]
 steps = """

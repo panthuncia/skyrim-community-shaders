@@ -72,9 +72,6 @@ private:
 	/** @brief Returns the original main-depth SRV, or nullptr. */
 	static ID3D11ShaderResourceView* GetLiveDepthSRV();
 
-	/** @brief Returns Terrain Blending's depth SRV, or nullptr. */
-	static ID3D11ShaderResourceView* GetTerrainDepthSRV();
-
 	/** @brief Creates up to outputMipCount reduction levels, limited by the texture dimensions. */
 	bool CreateTexture(ID3D11Device* device, uint32_t dstW, uint32_t dstH, uint32_t outputMipCount);
 

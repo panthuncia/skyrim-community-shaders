@@ -21,33 +21,11 @@ struct ExtendedTranslucency final : Feature
 	}
 	/** @brief Returns true only for Lighting shader type. */
 	virtual bool HasShaderDefine(RE::BSShader::Type shaderType) override { return RE::BSShader::Type::Lighting == shaderType; };
-	/** @brief Installs the BSLightingShader geometry setup hooks after all plugins have loaded. */
-	virtual void PostPostLoad() override;
 	/** @brief Draws the ImGui settings UI for translucency material model and blend options. */
 	virtual void DrawSettings() override;
 	virtual void LoadSettings(json& o_json) override;
 	virtual void SaveSettings(json& o_json) override;
 	virtual void RestoreDefaultSettings() override;
-
-	/**
-	 * @brief Sets the ExtraFeatureDescriptor for translucency on the current render pass.
-	 *
-	 * Reads per-geometry NiExtraData to determine the material model, falling back
-	 * to the global default when no override is present.
-	 * @param pass The BSRenderPass being set up for rendering.
-	 */
-	static void BSLightingShader_SetupGeometry(RE::BSRenderPass* pass);
-
-	/**
-	 * @brief The material model the ExtraFeatureDescriptor holds for a geometry's draw (a MaterialModel
-	 * descriptor value): DescriptorDisabled unless the geometry is blended (an alpha property that blends, or
-	 * the lighting property's alpha below one); then its AnisotropicAlphaMaterial extra data, or the default
-	 * (DescriptorUseDefault) when SkinnedOnly allows it. What BSLightingShader_SetupGeometry sets, and what
-	 * Drawcall Limit Fix puts in its pipelines' permutation.
-	 */
-	static uint32_t MaterialModelOf(const RE::BSGeometry* geometry);
-
-	struct Hooks;
 
 	// TODO: Support more material model like glasses or arcylic
 	enum MaterialModel : uint32_t
@@ -83,8 +61,6 @@ struct ExtendedTranslucency final : Feature
 
 	/** @brief Returns the per-frame settings data for upload to the GPU constant buffer. */
 	const PerFrame& GetCommonBufferData() { return settings; }
-
-	static const RE::BSFixedString NiExtraDataName_AnisotropicAlphaMaterial;
 
 	virtual bool IsCore() const override { return true; };
 };

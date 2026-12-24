@@ -44,9 +44,9 @@ namespace DCLF::Integrations::SubsurfaceScattering
 		void Commit(const Api::CommitContext& a_commit)
 		{
 			auto& sss = globals::features::subsurfaceScattering;
-			if (a_commit.kind != Api::CommitKind::Colour || !sss.loaded || (sss.validMaterials && sss.skinBounds.fullScreen))
+			if (a_commit.kind != Api::CommitKind::Colour || !sss.loaded || sss.validMaterials)
 				return;
-			// Indirect skin draws bypass SetupSkin, which normally enables the post-process. Inspect the small set of used pipelines, not every actor.
+			// Whether the frame drew skin, which enables the post-process. Inspects the small set of used pipelines, not every actor.
 			// The mask still limits scattering to skin pixels that survived the GPU's visibility tests.
 			using Technique = SIE::ShaderCache::LightingShaderTechniques;
 			SceneTables::ForEachBit(a_commit.tables.usedPipelineBits, [&](std::uint32_t slot) {
@@ -55,8 +55,6 @@ namespace DCLF::Integrations::SubsurfaceScattering
 				if ((descriptor & static_cast<std::uint32_t>(SIE::ShaderCache::LightingShaderFlags::Deferred)) &&
 					(technique == Technique::Facegen || technique == Technique::FacegenRGBTint)) {
 					sss.validMaterials = true;
-					// No bounds for these draws, so the D3D11 dispatch covers the whole render area.
-					sss.skinBounds.fullScreen = true;
 				}
 			});
 		}

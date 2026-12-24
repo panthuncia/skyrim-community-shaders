@@ -23,7 +23,7 @@ namespace
 {
 	constexpr const char* kClientId = "cs.true-pbr.glints";
 	constexpr const char* kShader = "Common/Glints/noisegen.cs.hlsl";
-	// TruePBR::SetupGlintsTexture's size, and noisegen.cs.hlsl's group size.
+	// The texture's size, and noisegen.cs.hlsl's group size.
 	constexpr UINT kNoiseSize = 128;
 	constexpr std::uint32_t kGroupSize = 32;
 	// The fill's gate entry, a first-run gate.
@@ -82,11 +82,6 @@ namespace
 bool ORGGlintsNoise::Filled() const
 {
 	return impl && impl->filled;
-}
-
-ID3D11ShaderResourceView* ORGGlintsNoise::NoiseSRV() const
-{
-	return Filled() ? impl->noise->SRV() : nullptr;
 }
 
 void ORGGlintsNoise::DeclareClient()
@@ -151,7 +146,6 @@ void ORGGlintsNoise::Setup()
 	next->gate = RenderGraph::RunGate::Create("TruePBR::GlintsNoiseGate");
 	next->program = QueueFillProgram();
 
-	// TruePBR::SetupGlintsTexture's texture.
 	const D3D11_TEXTURE2D_DESC desc{ .Width = kNoiseSize,
 		.Height = kNoiseSize,
 		.MipLevels = 1,
@@ -160,10 +154,10 @@ void ORGGlintsNoise::Setup()
 		.SampleDesc = { .Count = 1 },
 		.Usage = D3D11_USAGE_DEFAULT,
 		.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
-	// Engine draws read it at t20 until they are ported. Filled once, so it lives for good.
+	// Filled once, so it lives for good.
 	next->noise = std::make_unique<GraphResources::Texture2D>(desc, std::string(kNoiseId),
-		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV });
-	if (!next->noise->SRV())
+		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
+	if (!*next->noise)
 		Fatal(fmt::format("the {}x{} noise texture could not be created", kNoiseSize, kNoiseSize));
 
 	// DCLF's colour passes read it by name, ordered after the fill.

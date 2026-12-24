@@ -64,7 +64,7 @@ namespace
 		static bool thunk(RE::ImageSpaceEffectDepthOfField* effect)
 		{
 			NativeHooks::Fired<VanillaDoF_IsActive>();
-			return (!skipVanillaDoF || globals::state->permutationData.RenderToUI) && func(effect);
+			return !skipVanillaDoF && func(effect);
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
@@ -79,7 +79,7 @@ namespace
 
 bool PostProcessing::SkipsVanillaBloom()
 {
-	return skipVanillaBloom && !globals::state->permutationData.RenderToUI;
+	return skipVanillaBloom;
 }
 
 PostProcessFeature* PostProcessing::GetOpenEffectWithDebug() const

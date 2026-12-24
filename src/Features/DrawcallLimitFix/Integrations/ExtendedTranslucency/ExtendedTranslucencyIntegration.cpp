@@ -18,7 +18,7 @@ namespace DCLF::Integrations::ExtendedTranslucency
 		// Set at install, before any join.
 		Api::GeometryExtraId materialExtra;
 
-		/** @brief ExtendedTranslucency::MaterialModelOf, from the records. */
+		/** @brief The material model of a draw: its AnisotropicAlphaMaterial extra data, or the default. Disabled for unblended geometry. */
 		std::uint32_t TranslucencyModelOf(const Api::LightingJoinView& a_view)
 		{
 			const auto& leaf = a_view.leaf;
@@ -46,7 +46,7 @@ namespace DCLF::Integrations::ExtendedTranslucency
 			return bits >= kFirstKeyValue ? bits : 0u;
 		}
 
-		// The material model, as its SetupGeometry hook sets it.
+		// The material model, as the shader's ExtraFeatureDescriptor holds it.
 		std::uint32_t Permutation(std::uint32_t a_keyBits)
 		{
 			return globals::features::extendedTranslucency.loaded ?

@@ -16,7 +16,7 @@ struct ID3D11ShaderResourceView;
 
 namespace DCLF::Integrations::AdvancedSkin
 {
-	// SkinPerGeometry (PS b7), bound per draw by its SetupGeometry hook for the actor the engine drew last.
+	// SkinPerGeometry (PS b7), a value of each draw: its actor's wetness.
 	inline constexpr std::uint32_t kSkinPerGeometryRegister = 7;
 	// The material table, a frame binding. Skin.hlsli's DCLFSkinMaterials declares the same register.
 	inline constexpr std::uint32_t kMaterialTableRegister = 38;
