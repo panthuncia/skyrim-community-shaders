@@ -1851,8 +1851,7 @@ Where each material input comes from (`SceneRenderer/Shading/MaterialSources.h`)
 **Feature textures.** Every register a feature's material setup binds is a material-record feature texture (TruePBR's t80-t91,
 Advanced Skin's t71/t74; `MaterialRecord::featureTextures`, `Extensions::FeatureTextureRegister`); an unlisted register falls
 through to the frame record, which is empty there (TruePBR terrain was drawn black in shadow). Advanced Skin's are
-`Skin::MaterialTexturesOf`, one rule for its hook and for DCLF; Extended Translucency's material model is
-`ExtendedTranslucency::MaterialModelOf`, likewise.
+`Skin::MaterialTexturesOf`; Extended Translucency's material model is `ExtendedTranslucency::MaterialModelOf`.
 
 **Supported techniques.** Parallax occlusion (7) and multilayer parallax (11) are supported (`IsSupportedTechnique`);
 `SetupTechniqueDescriptor` ports the remap (7 draws as 0 unless the global at `0x142035500` is set, 18 as 9 unless the one at
@@ -2551,7 +2550,7 @@ epoch (Features/ParticleShader: feature, port, programs, rows, snapshots, census
     stream, vertices pulled from the block, one 16-bit quad-pattern index buffer per capacity bucket (so at most 16384 quads a
     geometry). Keys are forward, two-sided, with the alpha property's blend mode and depth flags.
 -   **Decoded alpha.** An Effect or particle shader draw that blends by a source alpha that is not premultiplied has its alpha decoded
-    with Linear Lighting on (`LinearLighting::DecodesSourceAlpha`, the engine path's hook asks the same). The key says so in raster bit
+    with Linear Lighting on (`LinearLighting::DecodesSourceAlpha`). The key says so in raster bit
     20 (`kRasterSourceAlphaBlend`), because one blend mode covers several blend functions, and the pipeline's permutation row
     gets `SourceAlphaBlend`.
 -   **Order.** Particle shader lanes draw last in the forward epoch (`kLaneForwardLast`), as the engine draws them last among its
@@ -2786,17 +2785,17 @@ from the shape (Features/Faces).
     feature object bit, whose record flag (`DCLFRecordFlags` bit 3) Lighting.hlsl reads beside the feature's setting.
 -   **Under Terrain Blending** (`Integrations/TerrainBlending`), DCLF draws the terrain
     as that feature does. Terrain Blending draws near terrain blocks twice into depth (its terrain depth, and the main depth with
-    Utility's `OFFSET_DEPTH`), then `BlendPrepassDepths`; in colour it holds the main pass's terrain and replays it after the opaque
+    Utility's `OFFSET_DEPTH`), then the blend of the two; in colour it holds the main pass's terrain and replays it after the opaque
     groups and before the blended decals (`LESS_EQUAL` with writes, its terrain depth as t55), then the
     `kNoTransparencyMultiSample` meshes (`EQUAL`).
     -   DCLF classifies terrain group 1 (`kMultiTextureLandscape`) or 2 (`kNoTransparencyMultiSample`) in object flag bits 20-21 and
         raster key bits 24-25. A group 1 Z bucket has a twin (`kBucketTerrainPair`): the near test is per draw on the GPU against
         the latch's eye and distance (`terrainNear`), the twin drawn into the main depth with `kZDrawPushOffsetDepth` (a push word the
         pulled vertex stage adds to clip z) and again into Terrain Blending's terrain depth (`Resources::terrainDepth`), which
-        `BlendPrepassDepths` reads after the epoch.
+        the blend at the DepthDone anchor reads after the epoch.
     -   In colour each group appends to its own range (`MainLayout::terrainCapacity`), drawn after the opaque decals and layers,
         before the blended decals. t55 is named in the frame record.
-    -   Terrain Blending itself is unchanged. DCLF derives write mode 11 for the blended decals.
+    -   DCLF derives write mode 11 for the blended decals.
 -   **ProjectedUV**: TextureProj and ProjectedUVParams are extras rows, completed in the shader from the
     placement row.
     -   **A PBR material object on a mesh that is not PBR** (`Integrations/TruePBR/MaterialObjects.cpp`): TruePBR marks the geometry

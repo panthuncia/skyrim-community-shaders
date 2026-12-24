@@ -48,12 +48,10 @@ namespace SceneRenderer::Extensions
 	/** @brief Any thread, after InstallFeatures. In registration order, where the first whose flags match takes the object. */
 	std::span<const HeldGroupEntry> HeldGroups();
 
-	/** @brief The registered near twin, with its strings owned and its NotReady texts built. A null target means none. */
+	/** @brief The registered near twin, with its strings owned. A null graph means none. */
 	struct NearTwinEntry
 	{
-		std::string name, debugName, resource;
-		std::string cannotDescribe, cannotImport;
-		decltype(Api::NearTwinContribution::target) target = nullptr;
+		std::string name, resource;
 		decltype(Api::NearTwinContribution::nearTest) nearTest = nullptr;
 		decltype(Api::NearTwinContribution::graph) graph = nullptr;
 	};

@@ -16,7 +16,6 @@
 #include "Features/DynamicCubemaps.h"
 #include "Features/Effects11.h"
 #include "Features/ExponentialHeightFog.h"
-#include "Features/ExtendedMaterials.h"
 #include "Features/IBL.h"
 #include "Features/PhysicalSky.h"
 #include "Features/PhysicalSky/ORGVolumetricClouds.h"
@@ -429,9 +428,6 @@ void Deferred::DeferredPasses()
 	// The render graph's passes here, before the D3D11 passes below read what they write.
 	FrameAnchors::Run(FrameAnchors::Anchor::DeferredPasses);
 
-	// The pages the terrain shaders sample next frame: nothing is bound as a depth target here.
-	if (globals::features::extendedMaterials.loaded)
-		globals::features::extendedMaterials.terrainVT.DispatchFeedback(Unwrap(REX::W32::AsReal(finalDepthCopy.depthSRV)));
 	auto reflectance = renderer->GetRuntimeData().renderTargets[REFLECTANCE];
 
 	auto motionVectors = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMOTION_VECTOR];
@@ -1040,10 +1036,8 @@ void Deferred::WorldOpaqueEnd(const std::function<void()>* a_decals)
 			globals::features::drawcallLimitFix.AfterOpaquePass();
 
 		auto& terrainBlending = globals::features::terrainBlending;
-		// Defer terrain rendering until after everything else
-		if ((terrainBlending.loaded && terrainBlending.FrameEnabled()) || terrainBlending.useTerrainVT) {
-			terrainBlending.RenderTerrainBlendingPasses();
-		}
+		if (terrainBlending.loaded && (terrainBlending.FrameEnabled() || terrainBlending.useTerrainVT))
+			terrainBlending.RestoreDepthTable();
 	}
 
 	// Deferred blended decals

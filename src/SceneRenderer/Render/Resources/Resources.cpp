@@ -751,19 +751,11 @@ namespace SceneRenderer
 		a_state.nativeDepth = ImportImage(a_device, a_capture.depth.get(), info.image, depthDesc, "DCLF native depth");
 		if (!a_state.nativeDepth)
 			return NotReady(11, "the main-pass depth could not be imported");
-		// The near twin target (Terrain Blending's terrain depth) shares the main depth's description. A graph-owned twin
-		// is declared as itself, so its clear and the blend are ordered with these draws.
-		const auto& nearTwin = Extensions::NearTwin();
-		if (auto owned = nearTwin.graph ? nearTwin.graph() : nullptr) {
-			a_state.terrainDepth = std::move(owned);
-		} else if (auto* const twinTarget = static_cast<ID3D11Texture2D*>(nearTwin.target ? nearTwin.target() : nullptr)) {
-			DxvkOrgInteropResourceInfo terrainInfo{};
-			if (!RenderGraphRuntime::Get().DescribeResource(twinTarget, terrainInfo) || terrainInfo.kind != DXVK_ORG_INTEROP_RESOURCE_IMAGE)
-				return NotReady(12, nearTwin.cannotDescribe.c_str());
-			a_state.terrainDepth = ImportImage(a_device, twinTarget, terrainInfo.image, depthDesc, nearTwin.debugName.c_str());
-			if (!a_state.terrainDepth)
-				return NotReady(12, nearTwin.cannotImport.c_str());
-		}
+		// The near twin target (Terrain Blending's terrain depth) is declared as itself, so its clear and the blend are ordered
+		// with these draws.
+		if (const auto& nearTwin = Extensions::NearTwin(); nearTwin.graph)
+			if (auto owned = nearTwin.graph())
+				a_state.terrainDepth = std::move(owned);
 		return true;
 	}
 

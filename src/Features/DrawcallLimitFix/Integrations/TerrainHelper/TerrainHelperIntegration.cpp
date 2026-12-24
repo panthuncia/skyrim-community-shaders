@@ -1,4 +1,4 @@
-// Terrain Helper's material contributor: TerrainHelper::BSLightingShader_SetupMaterial from the material's capture.
+// Terrain Helper's material contributor: its height maps, from the material's capture.
 
 #include "Features/DrawcallLimitFix/Integrations/TerrainHelper/TerrainHelper.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"

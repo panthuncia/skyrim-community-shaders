@@ -69,16 +69,13 @@ namespace SceneRenderer::Api
 	/**
 	 * @brief Draws Appended0's near objects a second time in the depth segment, into the feature's own depth target. One registration.
 	 *
-	 * - target: render thread. The engine depth texture to import, or null when the feature is not loaded.
 	 * - nearTest: render thread, per depth commit. Writes eye xyz and distance w. False means no test this frame.
-	 * - graph: optional. The graph's own texture for the target, empty to import it, so the Z-prepass declares it instead of importing it again.
+	 * - graph: render thread. The target, a graph texture that shares the main depth's description. Empty when the feature is not loaded.
 	 */
 	struct NearTwinContribution
 	{
 		std::string_view name;
-		std::string_view debugName;
 		std::string_view resource;
-		void* (*target)() = nullptr;
 		bool (*nearTest)(float (&a_eyeDistance)[4]) = nullptr;
 		FrameAnchors::Texture (*graph)() = nullptr;
 	};

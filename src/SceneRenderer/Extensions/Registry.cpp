@@ -232,13 +232,11 @@ namespace SceneRenderer::Extensions
 		/** @brief Sets the one near twin. */
 		void SetNearTwin(Lists& a_lists, std::string_view a_who, const Api::NearTwinContribution& a_twin)
 		{
-			if (a_twin.name.empty() || a_twin.debugName.empty() || a_twin.resource.empty() || !a_twin.target || !a_twin.nearTest)
+			if (a_twin.name.empty() || a_twin.resource.empty() || !a_twin.nearTest || !a_twin.graph)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete near twin", a_who));
-			if (a_lists.nearTwin.target)
+			if (a_lists.nearTwin.graph)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered near twin {}, which {} has", a_who, a_twin.name, a_lists.nearTwin.name));
-			const std::string name(a_twin.name);
-			a_lists.nearTwin = { name, std::string(a_twin.debugName), std::string(a_twin.resource), name + " cannot be described", name + " could not be imported",
-				a_twin.target, a_twin.nearTest, a_twin.graph };
+			a_lists.nearTwin = { std::string(a_twin.name), std::string(a_twin.resource), a_twin.nearTest, a_twin.graph };
 		}
 
 		/** @brief Adds a_port at the next material kind and returns that kind. */

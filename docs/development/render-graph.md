@@ -564,7 +564,7 @@ of adding a `Segment` and editing the epoch order. Each anchor is one of CS's ho
 | `ReflectionsPrepass` | `Deferred::ReflectionsPrepasses` (`BSCubeMapCamera::RenderCubemap`) |
 | `SkyReflections` | DCLF's sky family (`Features/Sky`): a reflection face's sky batch, once per face |
 | `EarlyPrepass` | `Deferred::EarlyPrepasses` (after `Main::RenderShadowMaps`) |
-| `DepthDone` | `TerrainBlending::BlendPrepassDepths` (`Main::RenderDepth` returned; only with Terrain Blending on) |
+| `DepthDone` | `ORGTerrainBlending::Blend` (`Main::RenderDepth` returned; only with Terrain Blending on) |
 | `Prepass` | `Deferred::PrepassPasses` (the main pass's first opaque batch) |
 | `Sky` | DCLF's sky family (`Features/Sky`): the main pass's sky batch, after the opaque groups |
 | `DeferredPasses` | `Deferred::DeferredPasses`, after the final depth copy |

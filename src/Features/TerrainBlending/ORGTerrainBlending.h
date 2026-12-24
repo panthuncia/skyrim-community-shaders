@@ -19,15 +19,15 @@ namespace RenderGraph::Frame
 }
 
 /**
-* @brief Terrain Blending's depth blend on the render graph, in graph mode.
+* @brief Terrain Blending's depth blend on the render graph.
 *
-* The terrain depth is a persistent, published depth texture exported to D3D11. Near terrain is drawn into it a second time
-* without the depth offset, by DCLF or by the engine through the export. Its clear runs at EarlyPrepass.
+* The terrain depth is a persistent, published depth texture. DCLF draws near terrain into it a second time without the depth
+* offset. Its clear runs at EarlyPrepass.
 * One compute pass at DepthDone writes min(main, terrain) as R32 and R16 blended depths, and copies the main depth into the mask.
-* All three are exported, because the engine reads the blended depth through the depth table, and published for graph readers.
+* The blended depths are exported, because the depth table names them, and all are published for graph readers.
 * All four textures are declared on the world's size and the clients on Enabled (Frame/Declare.h), so a resize or a toggle
 * switches in with a frame revision.
-* In graph mode any failure is fatal. Render thread throughout. Free of ORG/Vulkan includes.
+* Any failure is fatal. Render thread throughout. Free of ORG/Vulkan includes.
 */
 class ORGTerrainBlending : public RenderGraph::Port<ORGTerrainBlending>
 {
@@ -40,23 +40,15 @@ public:
 	static constexpr std::string_view kMaskId = "TerrainBlending::Mask";
 	static constexpr std::string_view kTerrainDepthId = "TerrainBlending::TerrainDepth";
 
+	/** @brief Call at SetupResources, after MakeTerrainDepth. A failure is fatal. */
+	void Setup();
 	/**
-	* @brief Call at SetupResources. In graph mode a failure is fatal.
-	* @return True when the blend runs on the graph. False outside graph mode, where Terrain Blending uses D3D11.
+	* @brief Call before Setup, with the main depth's description. The texture lives as long as the game, and its size follows the main
+	* depth's. A failure is fatal.
 	*/
-	bool Setup();
-	/**
-	* @brief Call before Setup, with the main depth's description and view formats. The texture lives as long as the game, and its
-	* size follows the main depth's. Fatal on failure in graph mode. @return False outside graph mode: make a D3D11 texture.
-	*/
-	bool MakeTerrainDepth(const D3D11_TEXTURE2D_DESC& a_desc, DXGI_FORMAT a_srvFormat, DXGI_FORMAT a_dsvFormat);
-	/** @brief The terrain depth's slot. Empty outside graph mode, where Terrain Blending makes a D3D11 one. */
+	void MakeTerrainDepth(const D3D11_TEXTURE2D_DESC& a_desc);
+	/** @brief The terrain depth's slot. Empty before MakeTerrainDepth. */
 	FrameAnchors::Texture TerrainDepthGraph() const;
-	/** @brief The current version's exported views, null outside graph mode. A resize replaces them, so don't keep one. */
-	ID3D11ShaderResourceView* TerrainDepthSRV() const;
-	ID3D11DepthStencilView* TerrainDepthDSV() const;
-	/** @brief Whether this frame's EarlyPrepass run already cleared it, so the D3D11 clear can be skipped. */
-	bool TerrainDepthCleared() const;
 
 	/**
 	* @brief At every depth pass, while the depth table holds the engine's own views. Once the main and the terrain depth both
@@ -79,25 +71,16 @@ public:
 	/** @brief Whether a_in's revision writes the blended depth. A reader takes the engine's depth otherwise, since the blended one keeps an old frame. */
 	static bool BlendsDepthIn(const RenderGraph::Frame::Inputs& a_in);
 
-	/**
-	* @brief Call before the depth hook points the depth table at the blended depth, in frames that blend.
-	* @return False outside graph mode: the D3D11 path blends. In graph mode always true: a frame whose stage lags blends nothing.
-	*/
-	bool BeforeDepth();
+	/** @brief Call before the depth table names the blended depth, in frames that blend. A frame whose stage lags blends nothing. */
+	void BeforeDepth();
 
-	/** @brief After the z-prepass. @return False outside graph mode: blend on D3D11. A failed run is fatal. */
-	bool Blend();
+	/** @brief After the z-prepass. A failed run is fatal. */
+	void Blend();
 
-	/** @brief The port's IsActive, for callers that still use this name. */
-	bool Active() const { return IsActive(); }
-
-	/** @brief Null when the graph does not hold this frame's blend. */
+	/** @brief The blended depth's exported view. Null when the graph does not hold this frame's blend. */
 	ID3D11ShaderResourceView* BlendedDepthSRV(bool a_16bit) const;
 
-	/** @brief t55. Null when the graph does not hold this frame's blend. */
-	ID3D11ShaderResourceView* MaskSRV() const;
-
-	/** @brief The one decision the views and Terrain Blending's own write follow. In graph mode every blending frame holds it. */
+	/** @brief The one decision the views and the mask's readers follow. Every blending frame holds it. */
 	bool Holds() const;
 	~ORGTerrainBlending();
 
@@ -110,7 +93,7 @@ private:
 	/** @brief Set by BeforeDepth, then by Blend. */
 	enum class FrameBlend : std::uint8_t
 	{
-		None,     // the D3D11 textures
+		None,     // no blend
 		Planned,  // the depth table names the graph's exports, the anchor has not run yet
 		Written,
 		Missed,   // the stage lagged and the anchor ran nothing: the blended depth keeps the last frame's
