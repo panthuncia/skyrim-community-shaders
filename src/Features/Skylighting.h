@@ -108,6 +108,7 @@ public:
 	ID3D11ShaderResourceView* ZenithSRV() const;
 
 	winrt::com_ptr<ID3D11SamplerState> comparisonSampler = nullptr;
+	winrt::com_ptr<ID3D11SamplerState> linearWrapSampler = nullptr;
 
 	Texture2D* texOcclusion = nullptr;
 	Texture2D* texZenithOcclusion = nullptr;

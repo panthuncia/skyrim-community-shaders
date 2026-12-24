@@ -33,5 +33,12 @@ namespace VanillaBinding
 	/** @brief Every id LastSceneDepthId answers: Terrain Blending's two blended depths and the engine's Z-prepass copy. */
 	std::span<const std::string_view> SceneDepthIds();
 	void BindSkyResources(const RE::BSRenderPass* a_pass);
+
+	/** @brief Binds the shared constant buffers and lighting resources the grass vertex shader reads. */
+	void BindGrassResources();
+
+	/** @brief Binds the instance lighting samplers and SRVs to the grass vertex shader or the culling shader. */
+	void BindGrassLighting(bool a_compute);
+
 	void BindDrawResources();
 }

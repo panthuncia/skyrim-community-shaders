@@ -37,7 +37,7 @@ namespace
 	// In COLLISION_UPDATE_RESOURCES order.
 	struct CollisionUpdateBlock
 	{
-		ShaderBindings::Handle boundingBoxes, instances, collision;
+		ShaderBindings::Handle boundingBoxes, instances, collision, tileMask;
 		ShaderBindings::Latch perFrame;
 	};
 
@@ -64,6 +64,7 @@ namespace
 		std::unique_ptr<GraphResources::StructuredBuffer> boxes;
 		std::unique_ptr<GraphResources::StructuredBuffer> instances;
 		std::unique_ptr<GraphResources::Texture2D> collision;
+		std::unique_ptr<GraphResources::Texture2D> tileMask;  // a texel per thread group
 	};
 
 	// Copies whole capacities so the recording is kept, and the latched counts bound the reads.
@@ -134,7 +135,7 @@ namespace
 	// Over the whole texture, reading last frame's and writing in place. Dispatches only on runs that staged a frame.
 	struct UpdateBindings
 	{
-		org::DeclaredViewToken boxes, instances, collision;
+		org::DeclaredViewToken boxes, instances, collision, tileMask;
 	};
 
 	struct UpdateFrame
@@ -149,17 +150,18 @@ namespace
 	public:
 		explicit UpdateCollisionPass(const Resources& a_resources) :
 			program(a_resources.program.Get()), latch(a_resources.latch), gate(a_resources.gate), boxes(a_resources.boxes->Graph()),
-			instances(a_resources.instances->Graph()), collision(a_resources.collision->Graph()) {}
+			instances(a_resources.instances->Graph()), collision(a_resources.collision->Graph()), tileMask(a_resources.tileMask->Graph()) {}
 
 		UpdateBindings Declare(org::PassBuilder& a_builder)
 		{
 			a_builder.PreferQueue(org::QueueKind::Graphics);
-			return { a_builder.ShaderResource(boxes).View(), a_builder.ShaderResource(instances).View(), a_builder.UnorderedAccess(collision).View() };
+			return { a_builder.ShaderResource(boxes).View(), a_builder.ShaderResource(instances).View(), a_builder.UnorderedAccess(collision).View(),
+				a_builder.UnorderedAccess(tileMask).View() };
 		}
 
 		void Revision(std::vector<std::uint64_t>& a_out) const
 		{
-			FrameAnchors::RevisionOf(a_out, program.get(), latch.get(), gate.get(), collision.get());
+			FrameAnchors::RevisionOf(a_out, program.get(), latch.get(), gate.get(), collision.get(), tileMask.get());
 		}
 
 		UpdateFrame Prepare(const UpdateBindings&, const org::PassPrepareContext&) const { return { program, latch, gate }; }
@@ -169,7 +171,7 @@ namespace
 			if (!a_frame.program)
 				return;
 			const CollisionUpdateBlock block{ a_recording.Index(a_bindings.boxes), a_recording.Index(a_bindings.instances),
-				a_recording.Index(a_bindings.collision), ShaderBindings::LatchOf(*a_frame.latch, a_recording.Run()) };
+				a_recording.Index(a_bindings.collision), a_recording.Index(a_bindings.tileMask), ShaderBindings::LatchOf(*a_frame.latch, a_recording.Run()) };
 			a_frame.gate->Dispatch(a_recording, *a_frame.program, ShaderBindings::Data(block), 0);
 		}
 
@@ -180,6 +182,7 @@ namespace
 		std::shared_ptr<org::Resource> boxes;
 		std::shared_ptr<org::Resource> instances;
 		std::shared_ptr<org::Resource> collision;
+		std::shared_ptr<org::Resource> tileMask;
 	};
 
 	D3D11_BUFFER_DESC StructuredDesc(std::uint32_t a_count, std::uint32_t a_stride)
@@ -237,7 +240,14 @@ bool ORGGrassCollision::Setup(const Limits& a_limits)
 	// Read by the next frame's update and by the engine's grass through D3D11. DCLF's grass draws read it by name.
 	resources->collision = std::make_unique<GraphResources::Texture2D>(a_limits.texture, std::string(GrassShared::kCollisionGraphId),
 		GraphResources::Options{ .lifetime = GraphResources::Lifetime::History, .d3d11 = GraphResources::Export::SRV });
-	if (!resources->latch || !*resources->boxes || !*resources->instances || !resources->collision->SRV())
+	D3D11_TEXTURE2D_DESC maskDesc = a_limits.texture;
+	maskDesc.Width /= kGroupSize;
+	maskDesc.Height /= kGroupSize;
+	maskDesc.Format = DXGI_FORMAT_R8_UNORM;
+	// Grass Optimizations' cull reads it through D3D11, DCLF's by name.
+	resources->tileMask = std::make_unique<GraphResources::Texture2D>(maskDesc, std::string(GrassShared::kCollisionTileMaskGraphId),
+		GraphResources::Options{ .lifetime = GraphResources::Lifetime::History, .d3d11 = GraphResources::Export::SRV });
+	if (!resources->latch || !*resources->boxes || !*resources->instances || !resources->collision->SRV() || !resources->tileMask->SRV())
 		Fatal("its latch block or graph resources could not be made");
 
 	auto state = std::make_unique<Impl>();
@@ -265,6 +275,7 @@ bool ORGGrassCollision::Setup(const Limits& a_limits)
 		resources->boxes->Register(a_graph);
 		resources->instances->Register(a_graph);
 		resources->collision->Register(a_graph);
+		resources->tileMask->Register(a_graph);
 	};
 	// Writes only the regions in use. A frame that staged nothing updates nothing, as on D3D11.
 	client.commit = [self](const FrameAnchors::Point&) {
@@ -294,8 +305,9 @@ bool ORGGrassCollision::Setup(const Limits& a_limits)
 			a_out = client;
 			return true;
 		});
-	// DCLF's grass draws read it by name, ordered after the update.
+	// DCLF's grass draws and cull read them by name, ordered after the update.
 	PublishedResources::Publish(*resources->collision);
+	PublishedResources::Publish(*resources->tileMask);
 	logger::info("[ORG] Grass Collision: the collision update runs on the render graph (EarlyPrepass anchor, {}x{}, {} latch bytes a run)",
 		resources->width, resources->height, layout.slotBytes);
 	return true;
@@ -314,7 +326,7 @@ void ORGGrassCollision::Stage(const Frame& a_frame)
 		return bytes;
 	};
 	state.perFrameBytes = copy(a_frame.perFrame, 0, state.limits.perFrameBytes);
-	// No colliders and every cell new, so the update writes zero everywhere as the D3D11 clear does.
+	// No colliders and every cell new, so the update leaves no displacement anywhere, as the D3D11 clear does.
 	if (!a_frame.enabled && state.perFrameBytes == sizeof(GrassCollision::PerFrame)) {
 		GrassCollision::PerFrame values;
 		std::memcpy(&values, state.staged.data(), sizeof(values));
@@ -332,3 +344,7 @@ ID3D11ShaderResourceView* ORGGrassCollision::CollisionSRV() const
 	return IsActive() ? impl->resources->collision->SRV() : nullptr;
 }
 
+ID3D11ShaderResourceView* ORGGrassCollision::TileMaskSRV() const
+{
+	return IsActive() ? impl->resources->tileMask->SRV() : nullptr;
+}

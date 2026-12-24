@@ -638,6 +638,10 @@ void PostProcessing::SetupResources()
 	if (!fullscreenVS || !copyPS)
 		stl::report_and_fail("Post Processing requires its input/output shaders."sv);
 
+	// The engine can recreate its render targets, so carry settings over to the rebuilt pipeline
+	if (pipeline[static_cast<size_t>(FeaturePipelineIndex::AutoExposure)])
+		SaveSettings(pendingSettings);
+
 	BuildPipeline();
 
 	// Sub-features are set up when the D3D11 path first draws them (DrawFeature), so disabled ones allocate nothing.

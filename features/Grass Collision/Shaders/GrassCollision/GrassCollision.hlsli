@@ -1,7 +1,7 @@
 #include "Common/NamespacedCBuffer.hlsli"
 
 // GRASS_COLLISION_EXTERNAL: the includer supplies the texture and the per-frame values (RunGrass.hlsl under Drawcall Limit Fix's
-// DCLF_PULLED, whose vertex stage can bind neither t100 nor b5: they come from its draw row and the descriptor heap). The includer
+// DCLF_PULLED, whose vertex stage can bind neither t100 nor b11: they come from its draw row and the descriptor heap). The includer
 // defines GrassCollisionTexture() before including and assigns the statics below before calling GetDisplacedPosition. The
 // displacement is then part of a position both DCLF's Z-prepass and colour builds compute, which test EQUAL: precise throughout
 // (precise does not reach into a called function's body, so each function's own values are).
@@ -24,7 +24,7 @@ namespace GrassCollision
 #else
 	Texture2D<float4> Collision : register(t100);
 
-	cbuffer GrassCollisionPerFrame : register(b5)
+	cbuffer GrassCollisionPerFrame : register(b11)
 	{
 		float2 NSCB(GrassCollision, PosOffset);   // cell origin in camera space
 		uint2 NSCB(GrassCollision, ArrayOrigin);  // xy: array origin (clipmap wrapping)

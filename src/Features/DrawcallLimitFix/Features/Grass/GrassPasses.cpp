@@ -76,6 +76,8 @@ namespace SceneRenderer::Draws
 			// Which HZB a phase sees depends on where it sits relative to the HZB build.
 			if (resources->hzb)
 				bindings.hzb = a_builder.ShaderResource(resources->hzb).View();
+			static constexpr std::string_view kCollisionIds[] = { GrassShared::kCollisionTileMaskGraphId };
+			Extensions::DeclareGraphTextures(a_builder, kCollisionIds);
 			return bindings;
 		}
 

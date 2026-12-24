@@ -82,8 +82,10 @@ namespace GrassShared
 	 * grass passes read it by this id, ordered after the update.
 	 */
 	inline constexpr std::string_view kCollisionGraphId = "GrassCollision::Collision";
+	/** @brief The same for its tile mask: a texel per 8x8 cells, above 0 where grass can still be displaced. DCLF's grass cull reads it. */
+	inline constexpr std::string_view kCollisionTileMaskGraphId = "GrassCollision::TileMask";
 
-	/** @brief Grass Collision's displacement texture and its per-frame constants, as RunGrass binds them at t100 and b5. */
+	/** @brief Grass Collision's displacement texture and its per-frame constants, as RunGrass binds them at t100 and b11. */
 	struct Collision
 	{
 		ID3D11ShaderResourceView* texture = nullptr;  // owned by Grass Collision for the session

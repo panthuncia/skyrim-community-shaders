@@ -191,9 +191,10 @@ namespace DCLF::GrassInstances
 		DescriptorIndex shadowMaskIndex;
 		DescriptorIndex collisionIndex = DescriptorIndex::Sentinel(~0u);  // ~0u means no collision displacement
 		std::uint32_t bucketSlots = 0;
-		std::uint32_t flags = 0;
-		std::array<std::byte, 64> collision{};  // GrassCollision::PerFrame
-		float eye[4]{};
+		DescriptorIndex collisionMaskIndex = DescriptorIndex::Sentinel(~0u);  // Grass Collision's tile mask; ~0u counts every tile as active
+		std::array<std::byte, 64> collision{};                                // GrassCollision::PerFrame
+		DescriptorIndex wrapSampler;                                          // linear, wrapping on every axis: Skylighting's probe volume
+		std::uint32_t pad[3]{};
 		RenderGraph::BufferRef feedback;  // TextureFeedback::Ref, or null
 		RenderGraph::BufferRef indexArena;
 		CullRow cull;
@@ -203,8 +204,8 @@ namespace DCLF::GrassInstances
 	static_assert(offsetof(DrawRow, owners) == 32 && offsetof(DrawRow, frame) == 40 && offsetof(DrawRow, visible) == 48 && offsetof(DrawRow, instanceSlots) == 56 &&
 				  offsetof(DrawRow, windVector) == 64 && offsetof(DrawRow, timeBase) == 80 && offsetof(DrawRow, dirLightDirection) == 96 &&
 				  offsetof(DrawRow, dirLightColor) == 112 && offsetof(DrawRow, ambientColor) == 128 && offsetof(DrawRow, shadowMaskIndex) == 144 &&
-				  offsetof(DrawRow, collisionIndex) == 148 && offsetof(DrawRow, bucketSlots) == 152 && offsetof(DrawRow, flags) == 156 &&
-				  offsetof(DrawRow, collision) == 160 && offsetof(DrawRow, eye) == 224 && offsetof(DrawRow, feedback) == 240 && offsetof(DrawRow, indexArena) == 248 && offsetof(DrawRow, cull) == 256 && offsetof(DrawRow, wind) == 384);
+				  offsetof(DrawRow, collisionIndex) == 148 && offsetof(DrawRow, bucketSlots) == 152 && offsetof(DrawRow, collisionMaskIndex) == 156 &&
+				  offsetof(DrawRow, collision) == 160 && offsetof(DrawRow, wrapSampler) == 224 && offsetof(DrawRow, feedback) == 240 && offsetof(DrawRow, indexArena) == 248 && offsetof(DrawRow, cull) == 256 && offsetof(DrawRow, wind) == 384);
 
 	// The draws buffer is fixed size, not versioned. A draw slot is bucket * 3 + tier. After the header come two count arrays,
 	// then a DrawArgs array per depth phase.

@@ -65,6 +65,8 @@ static const uint kCountsOffset = 64;
 // DrawRow.
 static const uint kRowInstanceSlots = 56;
 static const uint kRowTimeBase = 80;
+static const uint kRowCollisionMask = 156;  // Texture2D<unorm float>, ~0u when there is none
+static const uint kRowCollision = 160;      // GrassCollision::PerFrame: PosOffset, then ArrayOrigin
 static const uint kRowCull = 256;
 static const uint kRowWind = 384;  // GrassInstances::WindRow
 
@@ -350,6 +352,31 @@ uint Tier(Cull a_cull, float a_projPx, float a_dither, uint a_bucketFlags)
 	return tier;
 }
 
+// Whether Grass Collision can displace an instance at a_viewXY, relative to the eye: false where no actor is and the grass has recovered.
+// CollisionUpdateCS judges a tile by the displacement of instances up to this reach. Larger ones always count.
+static const float kCollisionTileMaxReach = 256.0;
+bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_reach)
+{
+	const uint maskIndex = a_draw.Load(kRowCollisionMask);
+	if (maskIndex >= 0xFFFFFFFFu)
+		return true;
+	if (a_reach > kCollisionTileMaxReach)
+		return true;
+	const uint4 frame = a_draw.Load4(kRowCollision);
+	// The vertex stage samples near the instance's root: a vertex's own offset counts 5%, and the filter takes the cells around it.
+	const float2 cell = ((a_viewXY - asfloat(frame.xy)) / 4096.0 + 0.5) * 512.0;
+	int2 low = int2(floor(cell - 3.5)), high = int2(floor(cell + 3.5));
+	if (any(high < 0) || any(low >= 512))
+		return false;
+	low = clamp(low, 0, 511);
+	high = clamp(high, 0, 511);
+	// At most two tiles wide, and the texture wraps at its array origin.
+	const uint2 tileLow = ((uint2(low) + frame.zw) & 511u) >> 3, tileHigh = ((uint2(high) + frame.zw) & 511u) >> 3;
+	Texture2D<unorm float> mask = ResourceDescriptorHeap[maskIndex];
+	return max(max(mask.Load(int3(tileLow, 0)), mask.Load(int3(tileHigh, 0))),
+			   max(mask.Load(int3(tileHigh.x, tileLow.y, 0)), mask.Load(int3(tileLow.x, tileHigh.y, 0)))) > 0.0;
+}
+
 [numthreads(64, 1, 1)] void main(uint3 a_thread : SV_DispatchThreadID)
 {
 	const uint id = LinearThread(a_thread.xy, 64);
@@ -461,7 +488,10 @@ uint Tier(Cull a_cull, float a_projPx, float a_dither, uint a_bucketFlags)
 	const float wavePeriod = asfloat(buckets.Load(bucketBase + 64));
 	const float basis = (localXY.x + localXY.y) * -0.0078125;
 	uint flags = tier;
-	flags |= distSq < cull.CollisionDistSq ? kFrameCollision : 0u;
+	if (distSq < cull.CollisionDistSq) {
+		const float reach = (length(asfloat(buckets.Load3(bucketBase + 48))) + asfloat(buckets.Load(bucketBase + 60))) * max(1.0, abs(1.0 + sizeVariance));
+		flags |= InActiveCollisionTile(draw, dv.xy, reach) ? kFrameCollision : 0u;
+	}
 	flags |= cull.SimpleShadingPx > 0.0 && projPx < cull.SimpleShadingPx ? kFrameSimpleShading : 0u;
 	RWByteAddressBuffer frames = ResourceDescriptorHeap[FrameIndex];
 	float2 wave = float2(WindScalar(basis, times.x * wavePeriod), WindScalar(basis, times.y * wavePeriod));
