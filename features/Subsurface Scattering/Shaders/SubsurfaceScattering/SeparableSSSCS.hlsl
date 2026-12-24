@@ -23,7 +23,6 @@ ORG_PUSH_BLOCK(SEPARABLE_SSS_RESOURCES(ORG_HANDLE))
 #include "SubsurfaceScattering/SSSCommon.hlsli"
 SEPARABLE_SSS_RESOURCES(ORG_RESOURCE)
 
-#if defined(SSS_RENDER_SIZED)
 /** The size of ColorTexture: the render size, which the albedo-free copy and the horizontal pass' output have. */
 uint2 SSSRenderDim()
 {
@@ -31,7 +30,6 @@ uint2 SSSRenderDim()
 	ColorTexture.GetDimensions(dim.x, dim.y);
 	return dim;
 }
-#endif
 
 #if defined(BURLEY)
 #	include "SubsurfaceScattering/Burley.hlsli"
@@ -40,15 +38,12 @@ uint2 SSSRenderDim()
 #endif
 
 [numthreads(8, 8, 1)] void main(uint3 DTid : SV_DispatchThreadID) {
-	DTid.xy += PerFrameSSS.DispatchOrigin;
 	// Early exit if dispatch thread is outside screen bounds
 	if (any(DTid.xy >= uint2(SharedData::BufferDim.xy)))
 		return;
-#if defined(SSS_RENDER_SIZED)
 	// ColorTexture (the albedo-free copy, or the horizontal pass' output) is render size: nothing lies past it.
 	if (any(DTid.xy >= SSSRenderDim()))
 		return;
-#endif
 
 	float2 texCoord = (DTid.xy + 0.5) * SharedData::BufferDim.zw;
 

@@ -5,10 +5,8 @@
 
 #include "CSEditor/EditorWindow.h"
 #include "Globals.h"
-#include "RenderGraph/Native/Native.h"
 #include "Snapshot/Publication.h"
 #include "State.h"
-#include "Utils/NativeHooks.h"
 #include "Utils/ThreadSide.h"
 
 #include <cmath>
@@ -35,19 +33,6 @@ D3D11_SAMPLER_DESC Skin::DetailSamplerDesc()
 	sampler.ComparisonFunc = D3D11_COMPARISON_NEVER;
 	sampler.MaxLOD = D3D11_FLOAT32_MAX;
 	return sampler;
-}
-
-void Skin::SetupResources()
-{
-	std::lock_guard lock(mutex);
-	RestoreSampler();
-	detailSampler = nullptr;
-	PerGeometryCB = eastl::make_unique<ConstantBuffer>(ConstantBufferDesc<PerGeometryData>(), "Skin::PerGeometryCB");
-	perGeometryUploaded = false;
-	const auto sampler = DetailSamplerDesc();
-	DX::ThrowIfFailed(globals::d3d::device->CreateSamplerState(&sampler, detailSampler.put()));
-	Util::SetResourceName(detailSampler.get(), "Skin::DetailSampler");
-	Invalidate(true);
 }
 
 void Skin::DataLoaded()
@@ -82,7 +67,6 @@ void Skin::GameReset()
 	// References and their 3D are about to be replaced. Materials, character files and drafts do not depend on the save.
 	geometries.clear();
 	actorWetnessMap.clear();
-	pendingViews = {};
 	editor.surfaces.clear();
 	editor.actor = {};
 	Invalidate();
@@ -90,9 +74,6 @@ void Skin::GameReset()
 
 void Skin::PostPostLoad()
 {
-	stl::write_vfunc<0x6, Hooks::SetupGeometry>(RE::VTABLE_BSLightingShader[0]);
-	stl::write_vfunc<0x7, Hooks::RestoreGeometry>(RE::VTABLE_BSLightingShader[0]);
-	NativeHooks::ReplacedBy<Hooks::SetupGeometry, Hooks::RestoreGeometry>("the skin records (Integrations/AdvancedSkin)");
 	Snapshot::RegisterCapture(&Skin::Capture);
 }
 
@@ -103,12 +84,10 @@ void Skin::Capture(Snapshot::Builder& a_builder)
 		return;
 	std::lock_guard lock(skin.mutex);
 	skin.CaptureWetness(a_builder);
-	// Graph modes: the owners are checked and the old entries pruned on the game side, once per update, since the engine's jobs change the
-	// scene graph beside the render. Plain D3D11 does both at Prepass.
-	if (RenderGraph::Engine::DrivesFrame()) {
-		skin.RevalidateOwners(&a_builder.Built());
-		skin.PruneGeometries();
-	}
+	// The owners are checked and the old entries pruned here, on the game side, once per update: the engine's jobs change the scene
+	// graph beside the render.
+	skin.RevalidateOwners(&a_builder.Built());
+	skin.PruneGeometries();
 }
 
 bool Skin::RegisterHolders()
@@ -140,7 +119,7 @@ namespace
 
 void Skin::PruneGeometries()
 {
-	// Entries hold references on engine geometry, so the last release runs engine destructors: game side in the graph modes.
+	// Entries hold references on engine geometry, so the last release runs engine destructors: game side.
 	ThreadSide::ExpectGame("Advanced Skin's geometry entries release");
 	const auto frame = globals::state->frameCountAtomic.load(std::memory_order_relaxed);
 	if (frame - lastPrune < 120)
@@ -424,7 +403,6 @@ void Skin::Prepass()
 {
 	std::lock_guard lock(mutex);
 	const auto characters = SkinCharacters::Get();
-	RestoreSampler();
 	const bool open = EditorWindow::GetSingleton()->open;
 	if (editor.open != open) {
 		// Drafts preview only while the editor is open.
@@ -434,11 +412,8 @@ void Skin::Prepass()
 		Invalidate();
 	}
 	characterRevision = characters->revision;
-	const bool atCapture = RenderGraph::Engine::DrivesFrame();
 	for (auto& [geometry, entry] : geometries) {
-		// The graph modes took the owners at the capture (RevalidateOwners).
-		if (!atCapture)
-			entry.stale = IsStale(geometry, entry);
+		// The capture checked the owners (RevalidateOwners).
 		if (entry.stale) {
 			preparedRevision += entry.ready;
 			entry.ready = false;
@@ -456,8 +431,6 @@ void Skin::Prepass()
 			++preparedRevision;
 		}
 	}
-	if (!atCapture)
-		PruneGeometries();
 	const auto frame = globals::state->frameCount;
 	if (frame - lastTexturePrune >= 120) {
 		lastTexturePrune = frame;
@@ -490,17 +463,6 @@ Skin::SkinData Skin::GetCommonBufferData()
 {
 	std::lock_guard lock(mutex);
 	return MakeData(Resolve({}, settings.DefaultProfile), false);
-}
-
-void Skin::RestoreSampler()
-{
-	std::lock_guard lock(mutex);
-	if (samplerBound) {
-		auto* sampler = savedSampler.get();
-		globals::d3d::context->PSSetSamplers(15, 1, &sampler);
-		savedSampler = nullptr;
-		samplerBound = false;
-	}
 }
 
 Skin::GeometryMaterial Skin::ResolveGeometryMaterial(RE::BSGeometry* a_geometry, RE::BSShaderProperty* a_property)
@@ -557,65 +519,4 @@ uint64_t Skin::MaterialRevision()
 		++materialRevision;
 	}
 	return materialRevision;
-}
-
-void Skin::BSLightingShader_SetupGeometry(RE::BSRenderPass* a_pass)
-{
-	std::lock_guard lock(mutex);
-	RestoreSampler();
-	pendingViews = {};
-	texturesDirty = true;
-	if (!PerGeometryCB)
-		return;
-	auto* geometry = a_pass ? a_pass->geometry : nullptr;
-	auto* property = a_pass ? a_pass->shaderProperty : nullptr;
-	PerGeometryData data{};
-	// GetWetness walks the parent chain to find the actor; skip statics, which are never skinned.
-	if (geometry && property && property->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kSkinned) && !SkinSurfaces::IsRaceMenuOverlay(geometry, property))
-		data.skinPerGeometry = GetWetness(geometry);
-	auto material = ResolveGeometryMaterial(geometry, property);
-	data.materialFlags = material.materialFlags;
-	data.profile = material.profile;
-	if (material.previewWetness)
-		data.skinPerGeometry = float4{ *material.previewWetness, 0, 0, 0 };
-	pendingViews = std::move(material.views);
-	lastGeometryData = data;
-	if (!perGeometryUploaded || std::memcmp(&data, &uploadedPerGeometryData, sizeof(data)) != 0) {
-		PerGeometryCB->Update(data);
-		uploadedPerGeometryData = data;
-		perGeometryUploaded = true;
-	}
-	ID3D11Buffer* buffer = PerGeometryCB->CB();
-	globals::d3d::context->PSSetConstantBuffers(7, 1, &buffer);
-}
-
-void Skin::SetShaderResources(ID3D11DeviceContext* a_context)
-{
-	std::lock_guard lock(mutex);
-	if (!texturesDirty)
-		return;
-	constexpr std::array<UINT, 3> slots{ 71, 74, 72 };
-	for (size_t i = 0; i < slots.size(); ++i) {
-		auto* view = pendingViews[i].get();
-		a_context->PSSetShaderResources(slots[i], 1, &view);
-	}
-	if (pendingViews[2] && detailSampler) {
-		a_context->PSGetSamplers(15, 1, savedSampler.put());
-		auto* sampler = detailSampler.get();
-		a_context->PSSetSamplers(15, 1, &sampler);
-		samplerBound = true;
-	}
-	texturesDirty = false;
-}
-
-void Skin::Hooks::SetupGeometry::thunk(RE::BSShader* a_shader, RE::BSRenderPass* a_pass, uint32_t a_flags)
-{
-	globals::features::skin.BSLightingShader_SetupGeometry(a_pass);
-	func(a_shader, a_pass, a_flags);
-}
-
-void Skin::Hooks::RestoreGeometry::thunk(RE::BSShader* a_shader, RE::BSRenderPass* a_pass, uint32_t a_flags)
-{
-	globals::features::skin.RestoreSampler();
-	func(a_shader, a_pass, a_flags);
 }

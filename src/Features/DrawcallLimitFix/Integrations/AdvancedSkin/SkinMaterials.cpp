@@ -447,7 +447,7 @@ namespace DCLF::Integrations::AdvancedSkin
 
 		void CaptureMaterials(Api::ShadingFieldCapture& a_capture)
 		{
-			// Skin's state is the render thread's, and SetupGeometry never runs for DCLF's draws, so this is where they resolve.
+			// Skin's state is the render thread's, so this is where DCLF's draws resolve their materials.
 			DCLF_ZONE("CS.DCLF.Capture.SkinMaterials");
 			auto& state = SkinMaterialState();
 			auto& skin = globals::features::skin;

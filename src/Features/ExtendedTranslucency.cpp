@@ -1,10 +1,7 @@
 #include "ExtendedTranslucency.h"
 
 #include "../I18n/I18n.h"
-#include "../ShaderCache.h"
-#include "../State.h"
 #include "../Util.h"
-#include "Utils/NativeHooks.h"
 
 #define I18N_KEY_PREFIX "feature.extended_translucency."
 
@@ -15,73 +12,6 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	AlphaSoftness,
 	AlphaStrength,
 	SkinnedOnly);
-
-const RE::BSFixedString ExtendedTranslucency::NiExtraDataName_AnisotropicAlphaMaterial = "AnisotropicAlphaMaterial";
-
-uint32_t ExtendedTranslucency::MaterialModelOf(const RE::BSGeometry* geometry)
-{
-	if (!geometry)
-		return MaterialModel::DescriptorDisabled;
-	auto& property0 = geometry->GetGeometryRuntimeData().alphaProperty;
-	auto& property1 = geometry->GetGeometryRuntimeData().shaderProperty;
-	auto alphaProperty = property0 && property0->GetRTTI() == globals::rtti::NiAlphaPropertyRTTI.get() ? static_cast<RE::NiAlphaProperty*>(property0.get()) : nullptr;
-	auto lightProperty = property1 && property1->GetRTTI() == globals::rtti::BSLightingShaderPropertyRTTI.get() ? static_cast<RE::BSLightingShaderProperty*>(property1.get()) : nullptr;
-
-	// This effect only matters when alpha property exists and blending is enabled
-	// Geometries with alpha < 1 have an implicit alpha blend property
-	if (!(lightProperty && lightProperty->alpha < 0.999f) && (!alphaProperty || !alphaProperty->GetAlphaBlending()))
-		return MaterialModel::DescriptorDisabled;
-
-	const auto* data = geometry->GetExtraData(NiExtraDataName_AnisotropicAlphaMaterial);
-	if (!data) {
-		// If there is no extra data for explicit settings, use the default material model from global user settings
-		// And respect the SkinnedOnly setting
-		const auto& feature = globals::features::extendedTranslucency;
-		if (!feature.settings.SkinnedOnly || geometry->GetGeometryRuntimeData().skinInstance != nullptr)
-			return MaterialModel::DescriptorUseDefault;
-		return MaterialModel::DescriptorDisabled;
-	}
-	// Read explicit material model from extra data
-	if (data->GetRTTI() == globals::rtti::NiIntegerExtraDataRTTI.get()) {
-		uint32_t material = static_cast<uint32_t>(static_cast<const RE::NiIntegerExtraData*>(data)->value) & ExtraFeatureDescriptorMask;
-		// Promote `Disabled` in settings to `DescriptorDisabled` in shader
-		return material == MaterialModel::Disabled ? MaterialModel::DescriptorDisabled : material;
-	}
-	// logging is too expensive here, treat type error as disable, should only happen for modders
-	return MaterialModel::DescriptorDisabled;
-}
-
-void ExtendedTranslucency::BSLightingShader_SetupGeometry(RE::BSRenderPass* pass)
-{
-	auto& descriptor = globals::state->permutationData.ExtraFeatureDescriptor;
-	static constexpr uint32_t mask = ExtraFeatureDescriptorMask << ExtraFeatureDescriptorShift;
-	descriptor = (descriptor & ~mask) | (MaterialModelOf(pass->geometry) << ExtraFeatureDescriptorShift);
-}
-
-struct ExtendedTranslucency::Hooks
-{
-	struct BSLightingShader_SetupGeometry
-	{
-		static void thunk(RE::BSShader* This, RE::BSRenderPass* Pass, uint32_t RenderFlags)
-		{
-			ExtendedTranslucency::BSLightingShader_SetupGeometry(Pass);
-			func(This, Pass, RenderFlags);
-		}
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
-
-	static void Install()
-	{
-		stl::write_vfunc<0x6, BSLightingShader_SetupGeometry>(RE::VTABLE_BSLightingShader[0]);
-		NativeHooks::ReplacedBy<BSLightingShader_SetupGeometry>("the object records (Integrations/ExtendedTranslucency)");
-		logger::info("[ExtendedTranslucency] Installed hooks - BSLightingShader_SetupGeometry");
-	}
-};
-
-void ExtendedTranslucency::PostPostLoad()
-{
-	Hooks::Install();
-}
 
 void ExtendedTranslucency::DrawSettings()
 {

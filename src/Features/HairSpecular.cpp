@@ -1,11 +1,8 @@
 #include "HairSpecular.h"
 
 #include "../I18n/I18n.h"
-#include "EnginePorts/Engine.h"
 #include "RenderGraph/FileTexture.h"
-#include "Utils/D3D.h"
 #include "Utils/Serialize.h"
-#include <DirectXTex.h>
 
 #define I18N_KEY_PREFIX "feature.hair_specular."
 
@@ -103,52 +100,7 @@ void HairSpecular::SetupResources()
 {
 	const std::filesystem::path path = "Data\\Shaders\\Hair\\TangentShift.dds";
 	logger::debug("Loading Hair Tangent Shift Texture...");
-	if (RenderGraph::Engine::GraphMode()) {
-		graphTangentShift = RenderGraph::PublishFileTexture(path, kTangentShiftId);
-		return;
-	}
-
-	auto device = globals::d3d::device;
-	{
-		DirectX::ScratchImage image;
-		try {
-			DX::ThrowIfFailed(LoadFromDDSFile(path.c_str(), DirectX::DDS_FLAGS_NONE, nullptr, image));
-		} catch (const DX::com_exception& e) {
-			logger::error("{}", e.what());
-			return;
-		}
-
-		ID3D11Resource* pResource = nullptr;
-		try {
-			DX::ThrowIfFailed(CreateTexture(device,
-				image.GetImages(), image.GetImageCount(),
-				image.GetMetadata(), &pResource));
-		} catch (const DX::com_exception& e) {
-			logger::error("{}", e.what());
-			return;
-		}
-
-		texTangentShift = eastl::make_unique<Texture2D>(reinterpret_cast<ID3D11Texture2D*>(pResource), "HairSpecular::TangentShift");
-
-		D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc = {
-			.Format = texTangentShift->desc.Format,
-			.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D,
-			.Texture2D = {
-				.MostDetailedMip = 0,
-				.MipLevels = 10 }
-		};
-		texTangentShift->CreateSRV(srvDesc);
-	}
-}
-
-void HairSpecular::Prepass()
-{
-	auto context = globals::d3d::context;
-
-	if (texTangentShift) {
-		ID3D11ShaderResourceView* srv = texTangentShift->srv.get();
-		context->PSSetShaderResources(73, 1, &srv);
-	}
+	graphTangentShift = RenderGraph::PublishFileTexture(path, kTangentShiftId);
 }
 
 void HairSpecular::PostPostLoad()

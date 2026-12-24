@@ -92,7 +92,6 @@
 #include "Common/Math.hlsli"
 #include "Common/Random.hlsli"
 
-#if defined(SSS_RENDER_SIZED)
 /**
 * ColorTexture's UV for a DR-space UV. DR-space UVs address the rendered part of a display-size texture (the depth);
 * ColorTexture is render size, so the rendered part is all of it.
@@ -101,12 +100,6 @@ float2 SSSColorUV(float2 texcoordDR)
 {
 	return texcoordDR * FrameBuffer::DynamicResolutionParams2.xy;
 }
-#else
-float2 SSSColorUV(float2 texcoordDR)
-{
-	return texcoordDR;
-}
-#endif
 
 float4 SSSSBlurCS(
 	float2 texcoord,
