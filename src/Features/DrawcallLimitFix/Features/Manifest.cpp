@@ -131,6 +131,7 @@ namespace DCLF::Features
 			Integrations::ViewAtmosphere::kParametersRegister,
 			Integrations::PhysicalSky::kTransmittanceRegister,
 			Integrations::PhysicalSky::kSkyViewRegister,
+			Integrations::PhysicalSky::kDirLightTransmittanceRegister,
 			Integrations::PhysicalSky::kAerialPerspectiveRegister,
 			Integrations::PhysicalSky::kDiskPhaseRegister,
 			Integrations::PhysicalSky::kApShadowRegister,
