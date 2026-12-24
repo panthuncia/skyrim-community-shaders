@@ -26,7 +26,7 @@ namespace DCLF::Features::Effects
 {
 	/**
 	 * @brief Builds the pass and shader descriptors as GetRenderPasses (0x1414bd890) and FUN_1414bde90 would.
-	 * Returns why the pass stays native, or None.
+	 * Returns why the pass is not drawn, or None.
 	 */
 	Ineligible DeriveEffectDescriptors(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, LightingDescriptors& a_out);
 

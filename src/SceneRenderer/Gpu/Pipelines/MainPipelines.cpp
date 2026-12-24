@@ -269,7 +269,7 @@ namespace SceneRenderer
 			if (StartupOnly(a_key))
 				return ForgetStartupKey(a_key, ProgramFailureReason(programFailed));
 			RequireCompiled(programFailed);
-			// Its objects stay native until a shader reload makes its program again.
+			// Its objects are not drawn until a shader reload makes its program again.
 			return fail();
 		}
 		if (!program) {
@@ -871,7 +871,7 @@ namespace SceneRenderer
 			plain.topology = a_colour.topology;
 			plain.Create(a_device, a_built.*a_into, fmt::format("{} pulled {}", a_name, a_into == &Built::pulledColour ? "color" : "depth"));
 		} catch (const std::exception& e) {
-			// Without device-generated commands plain draws are the only colour path, so the key fails and stays native.
+			// Without device-generated commands plain draws are the only colour path, so the key fails and draws nothing.
 			if (!DrawPipelines::Get().impl->deviceGenerated)
 				throw std::runtime_error(fmt::format("no plain colour pipeline, and no device-generated commands to draw it: {}", e.what()));
 			a_built.*a_into = {};

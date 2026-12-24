@@ -363,7 +363,7 @@ namespace DCLF::Features::Grass
 			tables->args = kArgsProgram.Get();
 			tables->copyIndices = kIndicesProgram.Get();
 			if (!tables->copyIndices) {
-				logger::warn("[DCLF] Grass's index copy program is missing; grass stays native");
+				logger::warn("[DCLF] Grass's index copy program is missing; grass is not drawn");
 				return nullptr;
 			}
 			const bool smallStart = a_setup.smallStart;
@@ -404,7 +404,7 @@ namespace DCLF::Features::Grass
 			for (const auto* table : { &tables->instances, &tables->owners, &tables->frame, &tables->visible, &tables->shapes, &tables->buckets, &tables->meshes, &tables->indexArena })
 				addressed = addressed && static_cast<bool>(refOf(*(*table)->Get()));
 			if (!addressed) {
-				logger::warn("[DCLF] Grass's tables have no buffer view ref; grass stays native");
+				logger::warn("[DCLF] Grass's tables have no buffer view ref; grass is not drawn");
 				return nullptr;
 			}
 			if (RenderGraphRuntime::Get().Host()) {

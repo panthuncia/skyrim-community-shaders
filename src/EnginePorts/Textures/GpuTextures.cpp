@@ -967,7 +967,7 @@ namespace DCLF
 				// The descriptor names the layout DXVK rests the image in. The graph never moves these images.
 				if (!RenderGraph::HomeLayoutOf(image.layout)) {
 					if (a_counters.unsupportedLayouts.fetch_add(1, std::memory_order_relaxed) == 0)
-						logger::warn("[DCLF] A game texture is in Vulkan layout {}, which BasicRHI cannot import; such textures stay native",
+						logger::warn("[DCLF] A game texture is in Vulkan layout {}, which BasicRHI cannot import; what samples them is not drawn",
 							static_cast<int>(image.layout));
 					return Refused(a_entry, Reject::Import, std::format("its image is in Vulkan layout {}, which BasicRHI cannot import", static_cast<int>(image.layout)));
 				}
@@ -1113,7 +1113,7 @@ namespace DCLF
 				reject = Import(*a_entry, a_context, a_counters, a_sourceTag);
 			} catch (const std::exception& e) {
 				reject = Refused(*a_entry, Reject::Import, std::format("importing it failed: {}", e.what()));
-				logger::error("[DCLF] A game texture could not be imported; its draws stay native: {}", e.what());
+				logger::error("[DCLF] A game texture could not be imported; its draws are left out: {}", e.what());
 			}
 			Settle(*a_entry, reject, a_counters);
 			std::vector<Work> waiters;

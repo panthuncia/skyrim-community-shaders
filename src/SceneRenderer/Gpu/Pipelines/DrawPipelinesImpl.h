@@ -978,7 +978,7 @@ namespace SceneRenderer
 					fmt::format("the scene needs more than the {} pipelines a set holds; the objects of any other are not drawn", kMaxPipelines));
 				return true;
 			}
-			/** @brief a_key's program can never be made, so its objects stay native. */
+			/** @brief a_key's program can never be made, so its objects are not drawn. */
 			void FailForGood(const Key& a_key)
 			{
 				entries.try_emplace(a_key).first->second.failed = true;
@@ -1374,7 +1374,7 @@ namespace SceneRenderer
 		void TryRequest(const PipelineKey& a_key);
 		/**
 		 * @brief TryRequest for a DeferredRanges family's key: each range's program and engine state, then one build of every range's
-		 * pipeline. A key that a range cannot draw in fails, so its objects stay native.
+		 * pipeline. A key that a range cannot draw in fails, so its objects are not drawn.
 		 */
 		void TryRequestDeferred(const PipelineKey& a_key, std::uint32_t a_slot);
 		/** @brief Warns about an on-demand build, with its nearest requested relative. */
@@ -1629,7 +1629,7 @@ namespace SceneRenderer
 		/**
 		 * @brief A DeferredRanges key's pipelines: a plain pipeline per range it draws in, and one for the range's alternate program, in the
 		 * Z-prepass layout, from the pulled stages, with the engine's blend, depth and stencil state. Throws when a range's pipeline cannot
-		 * be built, so the key stays native.
+		 * be built, so the key draws nothing.
 		 */
 		static org::services::PipelinePayload BuildDeferred(const ProgramFamilySlot& a_slot, std::string_view a_keyName, rhi::Device a_device,
 			rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const ShaderPrograms::Program& a_program,

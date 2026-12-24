@@ -47,7 +47,7 @@ namespace DCLF::Features::Water::Indirect
 			return true;
 		}
 
-		/** @brief Every water key draws in the surface range, so a key the surface cannot draw fails its build (SurfaceState) and stays native. */
+		/** @brief Every water key draws in the surface range, so a key the surface cannot draw fails its build (SurfaceState) and draws nothing. */
 		bool DrawsSurface(const Api::DeferredKey&, std::uint8_t& a_stencilRef)
 		{
 			a_stencilRef = WaterScene::kSurfaceStencilRef;

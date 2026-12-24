@@ -35,7 +35,7 @@ namespace SceneRenderer
 			return Extensions::TechniqueOn(techniques, a_technique);
 		}
 
-		// Techniques DCLF supports. The rest stay native.
+		// Techniques DCLF supports. Objects of the rest are not drawn.
 		bool IsSupportedTechnique(std::uint32_t a_technique)
 		{
 			switch (static_cast<Technique>(a_technique)) {
@@ -380,7 +380,7 @@ namespace SceneRenderer
 			return Ineligible::None;
 		}
 
-		// The descriptor as GetRenderPasses builds it, or why the object stays native.
+		// The descriptor as GetRenderPasses builds it, or why the object is not drawn.
 		Ineligible DeriveRenderPassDescriptor(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, LightingDescriptors& a_out,
 			std::uint64_t f, std::uint32_t& a_derived)
 		{

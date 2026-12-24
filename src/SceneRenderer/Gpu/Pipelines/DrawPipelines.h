@@ -421,7 +421,7 @@ namespace SceneRenderer
 	 * Main pipelines share one layout and are built asynchronously from a key and its SPIR-V program. Only the keys the scene uses stay
 	 * built (PostUsedKeys); the startup step's builds warm the driver's caches and are dropped unless the scene uses them. Vertex stages pull their own
 	 * attributes, so there is no vertex input. A program that needs a register or attribute the layout cannot supply fails, and its
-	 * objects stay native. Pipelines with the same fixed-function state share an execution set per variant.
+	 * objects are not drawn. Pipelines with the same fixed-function state share an execution set per variant.
 	 *
 	 * The pipeline lane is the only owner. Render-thread state reaches it only as posted frame inputs, and the render thread only
 	 * posts requests and reads its frame's catalog.
@@ -449,7 +449,7 @@ namespace SceneRenderer
 			std::uint32_t buildsInFlight = 0;
 			// Set versions published, and admissions that waited because every version was still held.
 			std::uint32_t setPublishes = 0, setWaits = 0, shadowSetPublishes = 0, shadowSetWaits = 0;
-			// Frames that wanted a pipeline not yet in their catalog draw natively meanwhile.
+			// Frames that wanted a pipeline not yet in their catalog draw nothing with it meanwhile.
 			struct DrawFamilyCounters
 			{
 				const char* label = nullptr;

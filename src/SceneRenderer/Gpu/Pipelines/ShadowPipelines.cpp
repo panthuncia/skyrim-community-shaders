@@ -143,7 +143,7 @@ namespace SceneRenderer
 		auto& s = lane.shadow;
 		if (s.entries.contains(a_key))
 			return;  // requested, or failed for good
-		// An inexpressible rasterizer state has id 0, so its views stay native.
+		// An inexpressible rasterizer state has id 0, so its views are not drawn.
 		if (a_key.viewState == 0) {
 			s.FailForGood(a_key);
 			lane.dirty = true;
@@ -178,7 +178,7 @@ namespace SceneRenderer
 			if (StartupOnly(a_key))
 				return ForgetStartupKey(a_key, ProgramFailureReason(programFailed));
 			RequireCompiled(programFailed);
-			// Its casters stay native in this key's views until a shader reload makes its program again.
+			// Its casters are not drawn in this key's views until a shader reload makes its program again.
 			s.FailForGood(a_key);
 			lane.dirty = true;
 			PipelineManifest::Get().Forget(std::string(kShadowPipelineTag), manifestIdentity);

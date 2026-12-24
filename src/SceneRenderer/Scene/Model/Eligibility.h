@@ -103,7 +103,7 @@ namespace SceneRenderer::Eligibility
 			return true;
 		if (!a_entry.classified)
 			return false;
-		// The answer must hold for a frame or two. A fading non-member's does not, nor an actor's hidden part's: the behaviour graph can
+		// The answer must hold for a frame or two. An actor's hidden part's does not: the behaviour graph can
 		// show it during Main::Draw, as a shield every 150-360 ms.
 		switch (a_entry.reason) {
 		case Ineligible::NotLightingShader:  // no class but Lighting casts into the cascades (measured)
@@ -111,8 +111,6 @@ namespace SceneRenderer::Eligibility
 			return true;
 		case Ineligible::Hidden:  // app-culled, so no view draws it
 			return HiddenStatic(a_leaf());
-		case Ineligible::Fading:
-			return false;
 		case Ineligible::Switch:  // an unselected child: only the selected one is drawn
 			return a_switchNodes;
 		default:
@@ -122,7 +120,7 @@ namespace SceneRenderer::Eligibility
 	}
 
 	/**
-	 * @brief Whether a refusal leaves an object undrawn until it changes. A hidden, fading, unselected or loading one is drawn again by
+	 * @brief Whether a refusal leaves an object undrawn until it changes. A hidden, unselected or loading one is drawn again by
 	 * itself, and the water, grass, sky and other shaders' objects are their own families' to draw.
 	 */
 	inline bool LastingReason(Ineligible a_reason)
@@ -130,7 +128,6 @@ namespace SceneRenderer::Eligibility
 		switch (a_reason) {
 		case Ineligible::None:
 		case Ineligible::Hidden:
-		case Ineligible::Fading:
 		case Ineligible::Switch:
 		case Ineligible::NoRendererData:
 		case Ineligible::NotLightingShader:

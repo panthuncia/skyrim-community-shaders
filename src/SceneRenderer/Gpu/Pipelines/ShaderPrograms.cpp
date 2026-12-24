@@ -1102,7 +1102,7 @@ namespace SceneRenderer
 			}
 			const auto& artifact = *entry.stage->artifact;
 			if (!artifact) {
-				// Not fatal: the set is closed form, so it may hold a technique no caster draws with. A used one stays native.
+				// Not fatal: the set is closed form, so it may hold a technique no caster draws with. What uses it is not drawn.
 				if (++failed <= 8)
 					logger::warn("[DCLF] derived Utility stage {} {:08X} failed: {}", entry.pixel ? "PS" : "VS", entry.technique, artifact.diagnostics.substr(0, 1500));
 			} else if (artifact.fromCache) {

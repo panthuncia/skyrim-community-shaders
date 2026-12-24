@@ -111,7 +111,7 @@ namespace SceneRenderer
 			!zLayout || !FamilySignature(a_family))
 			return;
 		// Colour blends as the engine's write mode the program names. Another mode is asked of the render thread once. If inexpressible,
-		// the family stays native.
+		// the family is not drawn.
 		const auto& program = family.contribution.program;
 		const std::uint32_t stateBits = std::uint32_t(program.writeMode) << kRasterWriteModeShift;
 		const EngineState* state = nullptr;

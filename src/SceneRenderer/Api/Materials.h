@@ -33,7 +33,7 @@ namespace SceneRenderer::Api
 	enum class MaterialOutcome : std::uint8_t
 	{
 		Made,       // the record is written
-		Uncovered,  // the material stays native
+		Uncovered,  // its objects are not drawn
 		HandBack,   // Replace only. Nothing written, and vanilla evaluates it instead.
 	};
 

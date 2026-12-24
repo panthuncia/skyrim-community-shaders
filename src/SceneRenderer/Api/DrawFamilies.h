@@ -67,7 +67,7 @@ namespace SceneRenderer::Api
 	 * @brief What Core builds a draw family's pipelines from.
 	 *
 	 * - shaderType: the engine shader whose defines the programs use. It must not be Lighting or another family's.
-	 * - name, label, keyName, nativeNote: names for logs, reports, recipes and the "stays native" message.
+	 * - name, label, keyName, nativeNote: names for logs, reports, recipes and the "is not drawn" message.
 	 * - descriptors.forward is 0 without faces. colour2 is used only when colours is 2.
 	 * - writeMode: the engine alphaBlendWriteMode (0-12) whose blend state the colour pipelines use.
 	 */

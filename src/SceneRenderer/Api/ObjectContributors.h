@@ -53,7 +53,7 @@ namespace SceneRenderer::Api
 	 * @brief An engine Lighting technique whose objects the feature ports.
 	 *
 	 * - propertyFlags, geometryType: objects whose property has any of these flags belong to the feature whatever technique they use.
-	 *   They are DCLF's only while the geometry matches, otherwise they stay native as LOD.
+	 *   They are DCLF's only while the geometry matches, otherwise they are not drawn.
 	 */
 	struct TechniqueContribution
 	{

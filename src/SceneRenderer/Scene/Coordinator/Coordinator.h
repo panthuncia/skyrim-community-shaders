@@ -175,7 +175,7 @@ namespace SceneRenderer
 			std::uint32_t shadowCasters = 0;  // records the engine would draw into a shadow map
 			std::array<std::uint32_t, 16> shadowRejects{};  // by ShadowReject, over the frame's records
 			std::uint32_t geometriesAlive = 0, pipelinesAlive = 0, materialsAlive = 0;
-			// Objects left native by Ineligible::Technique, by technique id. 63 is refraction.
+			// Objects not drawn because of Ineligible::Technique, by technique id. 63 is refraction.
 			std::array<std::uint32_t, 64> techniqueRejects{};
 			// Records written of objects taken without their type's property flags under its class root, since the last report.
 			std::uint64_t rootAdmitted = 0;

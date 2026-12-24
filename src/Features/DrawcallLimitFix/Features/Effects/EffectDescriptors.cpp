@@ -27,7 +27,7 @@ namespace DCLF::Features::Effects
 			std::uint32_t blendMode = 0;
 		};
 
-		// Returns why the pass stays native, or None with a_draw filled in.
+		// Returns why the pass is not drawn, or None with a_draw filled in.
 		Ineligible EffectDrawOf(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, EffectDraw& a_draw)
 		{
 			const std::uint64_t f = a_property.flags;

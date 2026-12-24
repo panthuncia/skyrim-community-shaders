@@ -1,6 +1,6 @@
 #pragma once
 
-// Ports of the engine's pass and shader-descriptor selection: why an object stays native, the Lighting descriptors DCLF draws it with,
+// Ports of the engine's pass and shader-descriptor selection: why an object is not drawn, the Lighting descriptors DCLF draws it with,
 // LOD fades and particle acceptance. Pure functions of the capture records, run on the scene-work thread and its pool.
 // The render thread samples the frame inputs.
 
@@ -33,7 +33,6 @@ namespace SceneRenderer
 		Decal,               // decal batches
 		UnsupportedParent,   // a blended leaf under a BSOrderedNode (its opaque children are eligible)
 		Hidden,              // app-culled or hidden this frame (per frame)
-		Fading,              // fade node not fully faded in (per frame)
 		Actor,               // part of an actor's 3D
 		Lod,                 // object or landscape LOD
 		UnstableBuffer,      // a buffer DXVK cannot make stable (the game can map it)
@@ -59,7 +58,6 @@ namespace SceneRenderer
 		"decal",
 		"unsupported-parent",
 		"hidden",
-		"fading",
 		"actor",
 		"lod",
 		"unstable-buffer",
@@ -280,7 +278,7 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kForwardWriteMode = 11;
 
 	/**
-	 * @brief The native main pass's descriptors, derived without running GetRenderPasses. Returns why the object stays native, or None.
+	 * @brief The native main pass's descriptors, derived without running GetRenderPasses. Returns why the object is not drawn, or None.
 	 * Camera-independent.
 	 *
 	 * @param a_accumulated This frame's accumulated pass, or null. Supplies kRegisteredPassBits.
