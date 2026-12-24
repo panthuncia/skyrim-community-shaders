@@ -337,6 +337,8 @@ namespace SceneRenderer
 		void NoteWrite(std::uint32_t a_slot, const Columns& a_before) { NoteChange(a_slot, CausesBetween(a_before, ColumnsOf(a_slot))); }
 		// The vertex stream rows, written in place by the component that follows the stream's entry class.
 		std::vector<Api::VertexStreamRow> streamRows;
+		// Raised with each such write. Nothing else says that a row has new positions, and the scene is published only when something moved.
+		std::uint64_t streamStamp = 0;
 		std::vector<std::uint32_t> streamRow;  // parallel to objects: index in streamRows, or kNoStreamRow
 		std::vector<std::uint32_t> streamRowFree;
 		std::vector<std::pair<const void*, std::uint32_t>> streamRowsReleased;

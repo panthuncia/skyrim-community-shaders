@@ -282,7 +282,7 @@ namespace SceneRenderer::Scene
 				p.claimsShared, p.restMs / publications);
 			static constexpr std::array<const char*, std::tuple_size_v<decltype(PublishKey::words)> + 2> kKeyNames{ "tables generation", "change log",
 				"geometry log", "material log", "extras log", "version counter", "constants stamp", "family stamps", "objects", "geometries", "pipelines",
-				"materials", "entry candidates", "commit toggles", "pipelines applied", "lookups", "catalog" };
+				"materials", "entry candidates", "commit toggles", "pipelines applied", "stream rows", "lookups", "catalog" };
 			std::string moved;
 			for (std::size_t w = 0; w < kKeyNames.size(); ++w)
 				if (p.keyMoved[w])
@@ -364,7 +364,7 @@ namespace SceneRenderer::Scene
 		key.words = { tablesGeneration, tables.changeLog.End(), tables.geometryLog.End(), tables.materialLog.End(), tables.extrasBlockLog.End(),
 			tables.versionCounter, tables.constantsStamp, tables.families.StampSum(), tables.objects.size(), tables.geometries.size(),
 			tables.pipelines.size(), tables.materials.size(), entryCandidatesGeneration, setCommitToggles,
-			constantsPostStats.pipelinesApplied };
+			constantsPostStats.pipelinesApplied, tables.streamStamp };
 		key.lookups = lookups.ChangeKey();
 		key.catalog = lookupsCatalog.get();
 		return key;

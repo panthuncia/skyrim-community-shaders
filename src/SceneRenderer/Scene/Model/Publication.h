@@ -219,7 +219,7 @@ namespace SceneRenderer
 	/** @brief A pass that changed none of these publishes nothing. */
 	struct PublishKey
 	{
-		std::array<std::uint64_t, 15> words{};
+		std::array<std::uint64_t, 16> words{};
 		std::array<std::uint64_t, 6> lookups{};
 		const void* catalog = nullptr;
 		bool operator==(const PublishKey&) const = default;

@@ -150,6 +150,7 @@ namespace DCLF::Features::Faces
 					stream.generation = view.generation;
 					stream.group = headView && headView->generation == view.generation && headView->owner == view.owner ? headView : nullptr;
 					stream.owner = std::move(view.owner);
+					++tables.streamStamp;
 					++a_scheduling.updated;
 				}
 			}
