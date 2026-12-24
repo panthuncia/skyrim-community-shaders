@@ -9,37 +9,23 @@ import re
 import tomllib
 from pathlib import Path
 
-from .flicker import check_expect
-from .flickerscope import check_expect as check_scope_expect
-from .capturecutout import check_expect as check_cutout_expect
-from .shotpairs import check_expect as check_pairs_expect
-from .capturedrawn import check_expect as check_capture_expect
-from .captureengine import check_expect as check_engine_expect
-from .capturesections import check_expect as check_sections_expect, check_files_expect
-from .capturetrace import check_expect as check_trace_expect
-from .holders import check_expect as check_holders_expect
-from .streaming import check_expect as check_streaming_expect
-from .sched import check_limits
+from . import checks, extras
 from .paths import CONFIG_DIR
 from .schema import ConfigError
-from .steps import parse as parse_steps
+from .steps import MILESTONES, parse as parse_steps
 
-# pipelines-ready: DCLF's startup pipeline step built and saved. It runs behind the main menu, and the first load waits for it.
-MILESTONES = ["plugin", "data-loaded", "shaders-ready", "main-menu", "pipelines-ready", "load-start", "loading-screen", "held-frame", "world-ready"]
 WAITS = ("settled", "shaders", "reload", "defines", "nvperf", "capture-recording", "capture-done", "capture-cancelled", "vram-settled", "holders-released", "rayscene", "rayprobe", "elapsed")
 DEFAULT_TIMEOUTS = {"launch": 60, "compile": 600, "load": 120, "step_wait": 60}
 
 # Tables with fixed fields, and each field's type.
 FIXED = {
     # run.exclusive: the run takes every lab slot, so no other game runs beside it (timing, frame generation, focus).
-    # run.census: the CPU scheduling census beside the run (sched.py), exclusive; run.affinity: the game runs on its first N
-    # CPUs (a low-core simulation; 0: all).
-    # run.presents: every present from the console PresentMon beside the run (presents.py, pacing.py), exclusive.
+    # run.affinity: the game runs on its first N CPUs (a low-core simulation; 0: all).
     # run.timing: a timing run. It takes the lab's timing hold for its length, so lab builds wait (holds.py).
     # run.interactive: a person plays the run. Once the world is ready, run.timeout_s and run.stall_s no longer end it, and the
     # game closing is its end (passed), not a crash.
-    "run": {"timeout_s": int, "label": str, "stall_s": int, "exclusive": bool, "census": bool, "affinity": int, "presents": bool,
-            "timing": bool, "interactive": bool},
+    "run": {"timeout_s": int, "label": str, "stall_s": int, "exclusive": bool, "affinity": int, "timing": bool,
+            "interactive": bool},
     # build.cs_off: the slot gets no staged build (no Community Shaders, no DXVK: the game's own D3D11). Steps, shots and the
     # status file are CS's, so the run only waits build.cs_off_s seconds after the lab helper's data-loaded, then ends the game
     # and keeps every SKSE log: a load check for other mods.
@@ -55,34 +41,16 @@ FIXED = {
     "game": {"save": str, "cell": str, "mods_off": list, "mods_on": list, "autoload_mod": str, "autoload_save": str, "uncapped": bool,
              "data_files": list, "god_mode": bool},
     "timeouts": {"launch": int, "compile": int, "load": int, "step_wait": int},
-    # expect.shot_refs: the shots compared with their kept references after a passed run (shotref.py); expect.flicker: the
-    # bursts' limits (flicker.py); expect.sched: the census's limits (sched.py); expect.flicker_scope: the flicker-scope instances'
-    # limits (flickerscope.py); expect.capture_drawn: objects the run's DCLF capture shows in view with no draw (capturedrawn.py);
-    # expect.capture_cutout: alpha-tested objects its depth picture shows drawn as solid cards (capturecutout.py);
-    # expect.capture_sections: what the capture's manifest says of its sections, expect.capture_files: what its files hold (capturesections.py);
-    # expect.capture_trace: the pass its reader must find behind a pixel (capturetrace.py);
-    # expect.capture_engine: what its engine/ files must hold (captureengine.py);
-    # expect.streaming: what texture streaming and the memory target did (streaming.py);
-    # expect.holders: the holder census's limits (holders.py); expect.log: texts that must each be in the run's logs or a mod's
-    # (skse/), expect.no_log: texts that must not be in the run's (runner.py); expect.focus_windows: classes of windows a mod in the run opens, which may take the focus in a background
-    # run (cursor.py). The game's own window still may not.
-    # All the harness's, not the game's.
-    "expect": {"reach": str, "shots": list, "no_log": list, "log": list, "live_frames": int, "graph_frames": dict, "shot_refs": list, "flicker": dict,
-               "sched": dict, "flicker_scope": dict, "capture_drawn": dict, "capture_cutout": dict, "shot_pairs": dict, "capture_sections": dict, "capture_files": dict, "capture_trace": dict, "capture_engine": dict, "holders": dict, "streaming": dict,
+    # expect.shot_refs: the shots compared with their kept references after a passed run (shotref.py).
+    # expect.log: texts that must each be in the run's logs or a mod's (skse/); expect.no_log: texts that must not be in the run's.
+    # expect.focus_windows: classes of windows a mod in the run opens, which may take the focus in a background run (cursor.py).
+    # The game's own window still may not. The tables of the checks in checks.py go here too.
+    "expect": {"reach": str, "shots": list, "no_log": list, "log": list, "live_frames": int, "graph_frames": dict, "shot_refs": list,
                "focus_windows": list},
-    # fg.presentmon: the game's presents per second from the PresentMon service, next to the [FGTEST] lines (presentmon.py).
-    "fg": {"presentmon": bool},
-    # profile: CPU profiles of a window after the step "mark <profile.mark>", profile.seconds long, reduced to the render thread
-    # (profile.py). profile.tracy: a Tracy capture; profile.uprof: an AMD uProf collect config (tbp, hotspots, ibs, ...);
-    # profile.functions: rows in the uProf tables; profile.call_graph: uProf collects call stacks (FPO-aware) for inclusive times
-    # (default on); profile.window: zones (comma-separated) uProf samples only inside (CS_UPROF_WINDOW; the collection starts
-    # paused); profile.focus: function name substrings whose call subtrees the uProf report merges. Exclusive.
     # fly: replays part of a config's "fly" step (a segment; see fly_steps). fly.segment = N flies segment N of fly.segment_s
     # seconds of flight (default 20); fly.from_s and fly.for_s give the start and length directly; fly.settle_s is the wait at
     # the segment's start once its land is attached (default 10). cstest.flightpath maps a run's events back to a segment.
     "fly": {"segment": int, "segment_s": float, "from_s": float, "for_s": float, "settle_s": float},
-    "profile": {"tracy": bool, "uprof": str, "mark": str, "seconds": int, "functions": int, "call_graph": bool, "window": str,
-                "focus": list},
 }
 STEP_FIELDS = {"at": str, "frames": int, "do": str, "arg": str, "wait": str, "wait_s": int, "await": str}
 AWAITS = ("adopted",)
@@ -112,9 +80,12 @@ def parse_value(text):
 def find_config(name, config_dir=CONFIG_DIR):
     path = Path(name)
     if path.suffix == ".toml" and path.exists():
+        extras.add_for_config(path)
         return path
     candidate = Path(config_dir) / f"{name}.toml"
     if not candidate.exists():
+        if extra := extras.find_config(name):
+            return extra
         known = ", ".join(sorted(p.stem for p in Path(config_dir).glob("*.toml")))
         raise ConfigError(f"no config '{name}' in {config_dir} (known: {known})")
     return candidate
@@ -194,7 +165,10 @@ def generates_frames(steps, saved_settings):
 
 
 def check_fixed(merged):
+    limits = checks.limits()
     for table, fields in FIXED.items():
+        if table == "expect":
+            fields = {**fields, **dict.fromkeys(limits, dict)}
         section = merged.get(table, {})
         if not isinstance(section, dict):
             raise ConfigError(f"[{table}] must be a table")
@@ -222,24 +196,9 @@ def check_fixed(merged):
     if reach and reach not in MILESTONES:
         raise ConfigError(f"expect.reach takes a milestone ({', '.join(MILESTONES)}), not {reach!r}")
     check_graph_frames(merged.get("expect", {}).get("graph_frames", {}))
-    flicker_error = (check_expect(merged.get("expect", {}).get("flicker", {})) or check_scope_expect(merged.get("expect", {}).get("flicker_scope", {}))
-                     or check_capture_expect(merged.get("expect", {}).get("capture_drawn", {}))
-                     or check_cutout_expect(merged.get("expect", {}).get("capture_cutout", {}))
-                     or check_pairs_expect(merged.get("expect", {}).get("shot_pairs", {}))
-                     or check_sections_expect(merged.get("expect", {}).get("capture_sections", {}))
-                     or check_files_expect(merged.get("expect", {}).get("capture_files", {}))
-                     or check_trace_expect(merged.get("expect", {}).get("capture_trace", {}))
-                     or check_engine_expect(merged.get("expect", {}).get("capture_engine", {}))
-                     or check_holders_expect(merged.get("expect", {}).get("holders", {}))
-                     or check_streaming_expect(merged.get("expect", {}).get("streaming", {})))
-    if flicker_error:
-        raise ConfigError(flicker_error)
-    sched = merged.get("expect", {}).get("sched", {})
-    sched_error = check_limits(sched)
-    if sched_error:
-        raise ConfigError(sched_error)
-    if sched and not merged.get("run", {}).get("census", False):
-        raise ConfigError("expect.sched needs the census: set run.census = true")
+    for table, wrong in limits.items():
+        if error := wrong(merged.get("expect", {}).get(table, {})):
+            raise ConfigError(error)
     affinity = merged.get("run", {}).get("affinity", 0)
     if affinity < 0:
         raise ConfigError(f"run.affinity takes a whole number of at least 0 (0: every CPU), not {affinity!r}")
@@ -490,24 +449,6 @@ def flatten(merged, schema, name):
     if autoload_off and autoload_mod not in mods_off:
         mods_off.append(autoload_mod)
     uncapped = bool(game.get("uncapped", False))
-    presentmon = bool(merged.get("fg", {}).get("presentmon", False))
-    census = bool(run.get("census", False))
-    presents = bool(run.get("presents", False))
-    profile = merged.get("profile", {})
-    profile = {"tracy": bool(profile.get("tracy", False)), "uprof": profile.get("uprof", ""), "mark": profile.get("mark", "start"),
-               "seconds": profile.get("seconds", 8), "functions": profile.get("functions", 60),
-               "call_graph": bool(profile.get("call_graph", True)), "window": profile.get("window", ""),
-               "focus": [str(f) for f in profile.get("focus", [])]}
-    profiling = profile["tracy"] or bool(profile["uprof"])
-    if profiling and not any(s.get("do") == "mark" and s.get("arg") == profile["mark"] for s in steps):
-        raise ConfigError(f"profile: no step 'mark {profile['mark']}' to start the window at")
-    if profile["window"]:
-        if not profile["uprof"]:
-            raise ConfigError("profile.window needs profile.uprof: it windows uProf's collection")
-        if "CS_UPROF_WINDOW" in contract["env"]:
-            raise ConfigError("CS_UPROF_WINDOW is set by profile.window and by [env]: keep one")
-        contract["env"]["CS_UPROF_WINDOW"] = profile["window"]
-        contract["env"] = dict(sorted(contract["env"].items()))
     harness = {
         "stage": build.get("stage", ""),
         "shader_cache": build.get("shader_cache", "warm"),
@@ -517,17 +458,12 @@ def flatten(merged, schema, name):
         "mods_on": list(game.get("mods_on", [])),
         "uncapped": uncapped,
         "data_files": list(game.get("data_files", [])),
-        "presentmon": presentmon,
-        # A timing run (uncapped, PresentMon, the census) is exclusive too: other games would take GPU and CPU time from it.
-        "exclusive": bool(run.get("exclusive", False)) or uncapped or presentmon or census or presents or profiling,
+        # An uncapped run is exclusive too: other games would take GPU and CPU time from it.
+        "exclusive": bool(run.get("exclusive", False)) or uncapped,
         # Only one run of each of these kinds goes at a time (lab.take_slots).
         "frame_gen": generates_frames(steps, merged.get("saved_settings", {})),
         "guest": env.get("CS_ORG", "1") != "0" and env.get("CS_ORG_NATIVE", "0") == "0",
-        "census": census,
-        "presents": presents,
-        # The census and the presents list measure timing, so they are timing runs too.
-        "timing": bool(run.get("timing", False)) or census or presents or profiling,
-        "profile": profile if profiling else {},
+        "timing": bool(run.get("timing", False)),
         "affinity": run.get("affinity", 0),
         "autoload_off": autoload_mod if autoload_off else "",
         "autoload_save": game.get("autoload_save", ""),
@@ -540,21 +476,12 @@ def flatten(merged, schema, name):
         "label": run.get("label", ""),
         "shot_refs": list(expect.get("shot_refs", [])),
         "focus_windows": list(expect.get("focus_windows", [])),
-        "flicker": dict(expect.get("flicker", {})),
-        "flicker_scope": dict(expect.get("flicker_scope", {})),
-        "capture_drawn": dict(expect.get("capture_drawn", {})),
-        "capture_cutout": dict(expect.get("capture_cutout", {})),
-        "shot_pairs": dict(expect.get("shot_pairs", {})),
-        "capture_sections": dict(expect.get("capture_sections", {})),
-        "capture_files": dict(expect.get("capture_files", {})),
-        "capture_trace": dict(expect.get("capture_trace", {})),
-        "capture_engine": dict(expect.get("capture_engine", {})),
-        "holders": dict(expect.get("holders", {})),
-        "streaming": dict(expect.get("streaming", {})),
+        **{table: dict(expect.get(table, {})) for table in checks.limits()},
         "first": first_session(merged.get("first", {}), schema),
-        "sched": dict(expect.get("sched", {})),
         "origin": dict(sorted(origin.items())),
     }
+    for extend in extras.HARNESS:
+        extend(merged, contract, harness)
     return contract, harness
 
 

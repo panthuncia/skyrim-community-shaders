@@ -164,9 +164,8 @@ def test_a_timing_run_waits_for_another_owner(fake, game):  # noqa: F811
 
 
 def test_the_timing_configs_are_timing_runs():
-    for name in ("perf-taa", "native-perf-taa", "pacing", "sched-census", "crowd-anim", "judder-walk", "cadence-still", "stall-walk"):
-        _, harness, _ = runner.resolve_with_diff(name, [], stage="x")
-        assert harness["timing"], name
+    _, harness, _ = runner.resolve_with_diff("perf-taa", [], stage="x")
+    assert harness["timing"]
     _, harness, _ = runner.resolve_with_diff("guest+quick", [], stage="x")
     assert not harness["timing"]
 

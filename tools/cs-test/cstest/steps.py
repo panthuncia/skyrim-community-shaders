@@ -15,6 +15,8 @@ first at the line's own time.
 import json
 import re
 
+# pipelines-ready: DCLF's startup pipeline step built and saved. It runs behind the main menu, and the first load waits for it.
+MILESTONES = ["plugin", "data-loaded", "shaders-ready", "main-menu", "pipelines-ready", "load-start", "loading-screen", "held-frame", "world-ready"]
 LINE = re.compile(r"(?:(?P<at>[a-z][a-z-]*)(?:\+(?P<after>\d+))?|\+(?P<frames>\d+))\s+(?:\[(?P<options>[^\]]*)\]\s*)?(?P<do>[^\s\[\"]\S*)(?:\s+(?P<arg>.*))?")
 COMMENT = re.compile(r"(?:^|\s)#")
 MACROS = ("pin", "moveto", "face")
@@ -74,6 +76,8 @@ def parse(text):
         try:
             if not found:
                 raise ValueError("not '<when> [options] <command> <argument>'")
+            if found["at"] and found["at"] not in MILESTONES:
+                raise ValueError(f"'{found['at']}' is not a milestone (known: {', '.join(MILESTONES)})")
             step = {"at": found["at"] or "previous", "frames": int(found["frames"] or found["after"] or 0), "do": found["do"]}
             for option in (found["options"] or "").split():
                 name, _, value = option.partition("=")
