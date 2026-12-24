@@ -1,20 +1,26 @@
-// The world's and first person's membranes in both graph modes: the shader effects' membrane passes, computed as the menu scenes' are
+// The world's and first person's membranes in both graph modes: the passes of effect data on Lighting shapes, computed as the menu scenes' are
 // (MenuScenesNative.cpp). The world's are drawn into kMAIN at the end of the opaque pass, first person's by its colour epoch between its
 // opaque and its blended draws. The game half copies what they read into the frame ticket.
 
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
+#include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPersonView.h"
+#include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
+#include "Features/DrawcallLimitFix/Features/MenuViews/MenuViews.h"
+#include "SceneRenderer/EngineAccess/Capture/EffectDataShapes.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/EngineAccess/SkinPalettes.h"
+#include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
+#include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/GpuResources.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Render/FrameDriver.h"
+#include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
-#include "Snapshot/ShadowCameras.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
@@ -25,11 +31,7 @@
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "SceneRenderer/Shading/MaterialSources.h"
-#include "SceneRenderer/Extensions/Views.h"
-#include "SceneRenderer/Render/IndirectDraws.h"
-#include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPersonView.h"
-#include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
-#include "Features/DrawcallLimitFix/Features/MenuViews/MenuViews.h"
+#include "Snapshot/ShadowCameras.h"
 
 #include "EngineFixes/LandscapeSeamsFix.h"
 #include "EnginePorts/Textures/GpuTextures.h"
@@ -86,13 +88,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			bool drawnLogged = false;
 
 			/** @brief Logs a_why once: a reason a frame draws none, with the frame's effect count. */
-			void Skipped(const char* a_why, std::size_t a_effects)
+			void Skipped(const char* a_why, std::size_t a_shapes)
 			{
 				std::scoped_lock guard(lock);
 				if (std::ranges::find(skipped, std::string(a_why)) != skipped.end())
 					return;
 				skipped.emplace_back(a_why);
-				logger::info("[DCLF] {} membranes: a frame draws none: {} ({} shader effects)", what, a_why, a_effects);
+				logger::info("[DCLF] {} membranes: a frame draws none: {} ({} shapes with effect data)", what, a_why, a_shapes);
 			}
 
 			/** @brief Logs a membrane left out for a reason not logged before. */
@@ -211,7 +213,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		struct MembraneCapture
 		{
 			std::vector<MembraneCopy> world, firstPerson;  // first person's are those under its skeleton, which its view draws
-			std::size_t effects = 0;  // the shader effects with a root
+			std::size_t shapes = 0;                        // the listed shapes, shown or not
 		};
 
 		/** @brief The facts a copied membrane gives: pointers into a_copy. Its place is its scene object's (PlaceOf). */
@@ -265,88 +267,66 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			return true;
 		}
 
-		/**
-		 * @brief Appends the shown geometries under a_object whose Lighting property makes a membrane pass, copied. a_root is walked
-		 * whatever its own hidden bit says: the game hides the first-person skeleton between its passes, and its view's set tells whether
-		 * it is drawn.
-		 */
-		void CopyMembranes(RE::NiAVObject* a_object, const RE::NiAVObject* a_root, std::vector<const RE::BSGeometry*>& a_seen, std::vector<MembraneCopy>& a_out)
+		enum class Shown
 		{
-			if (!a_object || (a_object != a_root && a_object->GetFlags().any(RE::NiAVObject::Flag::kHidden)))
-				return;
-			if (auto* geometry = a_object->AsGeometry()) {
-				if (std::ranges::find(a_seen, geometry) != a_seen.end())
-					return;
-				a_seen.push_back(geometry);
-				MembraneCopy copy;
-				if (CopyMembrane(*geometry, copy))
-					a_out.push_back(std::move(copy));
-				return;
+			No,
+			World,
+			FirstPerson,  // under its skeleton
+		};
+
+		/**
+		 * @brief Where a_geometry is shown, by its parents: not under a hidden one or an unselected switch child. The first-person skeleton
+		 * counts whatever its own hidden bit says: the game hides it between its passes, and its view's set tells whether it is drawn.
+		 */
+		Shown ShownIn(const RE::BSGeometry& a_geometry, const RE::NiAVObject* a_firstPerson)
+		{
+			const RE::NiAVObject* child = nullptr;
+			std::uint32_t depth = 0;
+			for (const RE::NiAVObject* at = &a_geometry; at && depth < SceneRenderer::Engine::kMaxParentDepth; child = at, at = at->parent, ++depth) {  // lifetime-ok: the main thread, on a held shape: a detach clears the parent
+				if (at == a_firstPerson)
+					return Shown::FirstPerson;
+				if (at->GetFlags().any(RE::NiAVObject::Flag::kHidden))
+					return Shown::No;
+				if (const auto* switchNode = child ? netimmerse_cast<const RE::NiSwitchNode*>(at) : nullptr) {
+					const auto index = switchNode->GetSwitchRuntimeData().index;
+					const auto& children = const_cast<RE::NiSwitchNode*>(switchNode)->GetChildren();
+					if (index < 0 || static_cast<std::size_t>(index) >= children.size() || children[static_cast<std::uint16_t>(index)].get() != child)
+						return Shown::No;
+				}
 			}
-			auto* node = a_object->AsNode();
-			if (!node)
-				return;
-			if (auto* switchNode = netimmerse_cast<RE::NiSwitchNode*>(node)) {
-				const auto index = switchNode->GetSwitchRuntimeData().index;
-				if (index >= 0 && static_cast<std::size_t>(index) < node->GetChildren().size())
-					CopyMembranes(node->GetChildren()[static_cast<std::uint16_t>(index)].get(), a_root, a_seen, a_out);
-				return;
-			}
-			for (auto& child : node->GetChildren())
-				CopyMembranes(child.get(), a_root, a_seen, a_out);
+			return Shown::World;
 		}
 
 		/**
-		 * @brief The shader effects' attach roots (vfunc 0x3C): a_underFirstPerson takes the first-person skeleton and what hangs under it,
-		 * such as the weapon node of an enchanted weapon, a_world the rest.
-		 */
-		void EffectRoots(RE::ProcessLists& a_lists, const RE::NiAVObject* a_firstPerson, std::vector<RE::NiPointer<RE::NiAVObject>>& a_world,
-			std::vector<RE::NiPointer<RE::NiAVObject>>& a_underFirstPerson)
-		{
-			// The attach root is the 3D the effect data went to: the target's, or a weapon's. lastRootNode is the effect's own particle
-			// shader geometry.
-			a_lists.ForEachShaderEffect([&](RE::ShaderReferenceEffect* a_effect) {
-				auto* root = a_effect->effectShaderData ? a_effect->GetAttachRoot() : nullptr;
-				if (!root)
-					return RE::BSContainer::ForEachResult::kContinue;
-				bool firstPerson = false;
-				for (const RE::NiAVObject* at = root; a_firstPerson && at && !firstPerson; at = at->parent)
-					firstPerson = at == a_firstPerson;
-				auto& out = firstPerson ? a_underFirstPerson : a_world;
-				if (std::ranges::find(out, root, &RE::NiPointer<RE::NiAVObject>::get) == out.end())
-					out.emplace_back(root);
-				return RE::BSContainer::ForEachResult::kContinue;
-			});
-		}
-
-		/**
-		 * @brief The game half (TicketPart::Membranes): every shader effect's shown membrane geometry, copied. Frustum culling is
-		 * the render half's, with the frame camera. First person's parts take none, as its own draws don't. The captures the render half
-		 * let go are released here, on the game thread, so the last reference to a geometry or texture is never dropped on the render
-		 * thread.
+		 * @brief The game half (TicketPart::Membranes): the shown shapes with effect data (EffectDataShapes.h), copied, whoever gave it to
+		 * them: a shader effect or a plugin. Frustum culling is the render half's, with the frame camera. First person's parts take none,
+		 * as its own draws don't. The captures the render half let go are released here, on the game thread, so the last reference to a
+		 * geometry or texture is never dropped on the render thread.
 		 */
 		std::shared_ptr<const void> CaptureMembranes()
 		{
 			static std::deque<std::shared_ptr<MembraneCapture>> retained;
 			while (!retained.empty() && retained.front().use_count() == 1)
 				retained.pop_front();
-			auto* lists = CS_ENGINE_READ(Data, CapturePoint, RE::ProcessLists::GetSingleton());
-			if (!lists)
+			const auto list = EffectDataShapes::Take();
+			if (!list)
 				return nullptr;
 			auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
 			const auto* firstPerson = player ? player->Get3D(true) : nullptr;
-			std::vector<RE::NiPointer<RE::NiAVObject>> roots, underFirstPerson;
-			EffectRoots(*lists, firstPerson, roots, underFirstPerson);
-			if (roots.empty() && underFirstPerson.empty())
-				return nullptr;
 			CS_ENGINE_READ_MARK(Scene, CapturePoint);
 			auto out = std::make_shared<MembraneCapture>();
-			out->effects = roots.size() + underFirstPerson.size();
-			std::vector<const RE::BSGeometry*> seen;
-			for (const auto& root : roots)
-				CopyMembranes(root.get(), nullptr, seen, out->world);
-			for (const auto& root : underFirstPerson)
-				CopyMembranes(root.get(), firstPerson, seen, out->firstPerson);
+			out->shapes = list->shapes.size();
+			for (const auto& shape : list->shapes) {
+				const auto* lighting = netimmerse_cast<const RE::BSLightingShaderProperty*>(shape->GetGeometryRuntimeData().shaderProperty.get());
+				if (!lighting || !lighting->effectData) {
+					EffectDataShapes::NoteCleared(*list, *shape);
+					continue;
+				}
+				const auto shown = ShownIn(*shape, firstPerson);
+				MembraneCopy copy;
+				if (shown != Shown::No && CopyMembrane(*shape, copy))
+					(shown == Shown::FirstPerson ? out->firstPerson : out->world).push_back(std::move(copy));
+			}
 			retained.push_back(out);
 			return out;
 		}
@@ -433,16 +413,14 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 	void RenderWorldMembranes()
 	{
-		// The game half's copy: the effect data's attach walk (AE 17330) gave the effects' Lighting geometries the shared effect data,
-		// which adds their membrane pass.
 		const auto* captured = static_cast<const MembraneCapture*>(TicketPartOf(TicketPart::Membranes));
-		const std::size_t effects = captured ? captured->effects : 0;
-		if (!effects)
+		const std::size_t shapes = captured ? captured->shapes : 0;
+		if (!shapes)
 			return;
 		{
 			static std::atomic_flag logged;
 			if (!logged.test_and_set(std::memory_order_relaxed))
-				logger::info("[DCLF] world membranes: the first frame with shader effects ({})", effects);
+				logger::info("[DCLF] world membranes: the first frame with effect data ({} shapes)", shapes);
 		}
 		if (!SceneDraws::CanTake(View::WorldMembrane))
 			return;
@@ -458,7 +436,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				geometries.push_back(&copy);
 		auto& log = WorldLog();
 		if (geometries.empty())
-			return log.Skipped("no geometry with a membrane pass in view", effects);
+			return log.Skipped("no geometry with a membrane pass in view", shapes);
 		// The world pass's forward targets: kMAIN, the motion vectors and this frame's normals target.
 		const auto run = ComputeRun(View::WorldMembrane, in, geometries, { kMainTarget, kMotionVectorTarget, ::RenderGraph::Engine::Native::WorldPass::NormalsTarget() }, log);
 		const auto draws = run->draws.size();
@@ -484,7 +462,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				geometries.push_back(&copy);
 		auto& log = FirstPersonLog();
 		if (geometries.empty())
-			return log.Skipped("first person draws none of the parts with a membrane pass", captured->effects);
+			return log.Skipped("first person draws none of the parts with a membrane pass", captured->shapes);
 		auto run = ComputeRun(View::FirstPersonMembrane, SampleFirstPersonInputs(), geometries, { kMainTarget, kMotionVectorTarget, -1 }, log);
 		const auto draws = run->draws.size();
 		if (draws)

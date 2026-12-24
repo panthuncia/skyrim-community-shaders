@@ -1,0 +1,73 @@
+# Effect data on Lighting shapes with no engine effect behind it, as plugins that highlight a selection put it (the "tint" command): the
+# nearest static, an NPC and the first-person weapon turn green and back, with the game running and with the console open. Then an engine
+# effect on the player's body (Ebonyflesh's shader), and the world left with tints on, which must leave nothing held. "tinted",
+# "tinted-other", "console-tinted" and "console-closed" are green; "plain" and the "cleared" shots are not. Compose it:
+# native-vulkan+effect-data, native-d3d12+effect-data.
+extends = ["base"]
+steps = """
+world-ready  pin SkyrimClear 13
++1           moveto 32216 -16692 -4446 look 0 200
++30          pov first
+# A bandit beside the player, who then steps away and faces the bandit. The AI is off, so the bandit stays.
++30          console player.placeatme 1bcd8 1
++60          moveto 32431 -16531 -4440 look 5 290
++1           console player.unequipall
++1           console player.additem 12eb7 1
++30          console player.equipitem 12eb7
++30          draw 1
++300         shot plain
++60          tint static,asked
++1           tint npc,asked
++1           tint weapon,asked
++60          shot tinted
++60          tint static,asked,clear
++1           tint npc,asked,clear
++1           tint weapon,asked,clear
++60          shot cleared
++60          tint static,setter
++1           tint npc,reported
++1           tint weapon,setter
++60          shot tinted-other
++60          tint static,setter,clear
++1           tint npc,reported,clear
++1           tint weapon,setter,clear
++60          shot cleared-other
++30          menu Console=show
++60          tint static,asked
++1           tint npc,asked
++1           tint weapon,asked
++60          shot console-tinted
++60          tint static,asked,clear
++1           tint npc,asked,clear
++1           tint weapon,asked,clear
++60          shot console-cleared
++60          tint static,asked
++1           tint npc,asked
++1           tint weapon,asked
++60          menu Console=hide
++60          shot console-closed
++60          tint static,asked,clear
++1           tint npc,asked,clear
++1           tint weapon,asked,clear
++30          pov third
++30          console player.pms 94162
++240         shot engine-effect
++1           console player.sms 94162
++240         shot engine-effect-gone
++1           tint static,asked
++1           tint npc,asked
++1           tint weapon,asked
++60          quit-to-menu
++240         holders-json
++30          exit
+"""
+
+[run]
+timeout_s = 420
+
+[expect]
+reach = "world-ready"
+shots = ["plain", "tinted", "cleared", "tinted-other", "cleared-other", "console-tinted", "console-cleared", "console-closed", "engine-effect", "engine-effect-gone"]
+
+[expect.holders]
+world_zero = true

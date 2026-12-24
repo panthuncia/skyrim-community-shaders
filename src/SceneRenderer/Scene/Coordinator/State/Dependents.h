@@ -19,6 +19,9 @@ namespace SceneRenderer::Scene
 		DependentsAt rootDependentsAt;
 		/** @brief A reference to every listed root. References handed out are copies, never made from a key, which may name a dead node. */
 		ankerl::unordered_dense::map<const RE::NiAVObject*, RE::NiPointer<RE::NiAVObject>> rootOwners;
+		/** @brief The tracked geometries whose property's record has effect data (EffectDataShapes.h). Changed since the last list was published. */
+		ankerl::unordered_dense::map<const RE::BSGeometry*, RE::NiPointer<RE::BSGeometry>> effectDataShapes;  // holder: DCLF.Coordinator.EffectDataShapes
+		bool effectDataShapesChanged = false;
 		std::uint64_t unownedRoots = 0;  // since the last report: roots handed out unlisted (a defect)
 		// Once its last dependent leaves, the root is a key that may be gone.
 		ankerl::unordered_dense::map<const RE::NiAVObject*, const void*> rootReference;

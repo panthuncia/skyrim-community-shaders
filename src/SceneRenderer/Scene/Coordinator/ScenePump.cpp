@@ -439,6 +439,7 @@ namespace SceneRenderer::Scene
 			.holds = "a tracked geometry: its geometry, property, layer property, source and fade node references", .end = endTables, .endSide = H::Side::SceneLane, .order = H::EndOrder::SceneTables });
 		H::Register({ .name = "DCLF.Coordinator.RecordPins", .bound = H::Bound::Record, .side = H::Side::SceneLane,
 			.count = [] { return H::Count{ .items = Get().recordPins.size() }; }, .holds = "a mirrored object's pin, until the mirror lets go of its record" });
+		H::Register({ .name = "DCLF.Coordinator.EffectDataShapes", .bound = H::Bound::World, .side = H::Side::SceneLane, .count = [] { return H::Count{ .items = Get().effectDataShapes.size() }; }, .holds = "a tracked geometry whose property has effect data", .end = endTables, .endSide = H::Side::SceneLane, .order = H::EndOrder::SceneTables });
 		H::Register({ .name = "DCLF.Coordinator.WorldSwitches", .bound = H::Bound::Record, .side = H::Side::SceneLane,
 			.count = [] { return H::Count{ .items = Get().worldSwitches.size() }; }, .holds = "a switch node's reference" });
 		H::Register({ .name = "DCLF.Coordinator.PassPins", .bound = H::Bound::Frame, .side = H::Side::SceneLane,

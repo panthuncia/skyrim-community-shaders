@@ -389,6 +389,7 @@ namespace SceneRenderer::Scene
 			ReleaseObjectSlot(it->second, a_why);
 			MoveBucket(it->second, Ineligible::Count);
 			UnlistDependents(it->first, it->second, true);
+			ListEffectData(it->first, false);
 			UnlistCategoryMember(it->first, it->second);
 			ComponentsForgot(it->first);
 			if (const std::uint8_t veto = it->second.veto)
