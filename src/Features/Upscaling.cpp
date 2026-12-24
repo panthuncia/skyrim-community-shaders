@@ -18,6 +18,7 @@
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "EngineFixes/AutoDynamicResolutionFix.h"
+#include "RenderGraph/DxvkOrgInterop.h"
 #include "RenderGraph/Native/Native.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/RenderGraphRuntime.h"
