@@ -8,11 +8,10 @@
 #include <string_view>
 
 /**
-* @brief Volumetric Shadows' shadow map downsample and blur on the render graph, in graph mode.
+* @brief Volumetric Shadows' shadow map downsample and blur on the render graph.
 *
-* The D3D11 path runs at the sun shadow mask draw. Its inputs are drawn inside Main::RenderShadowMaps, so they are final at
-* EarlyPrepass and the passes run there. Two downsamples and four blurs write the shared shadow map, which is exported for t18
-* and published for DCLF. Render thread throughout. Free of ORG/Vulkan includes.
+* The engine's shadow maps are drawn inside Main::RenderShadowMaps, so they are final at EarlyPrepass and the passes run there. Two
+* downsamples and four blurs write the shared shadow map, which draws read at t18 by its published id. Render thread throughout. Free of ORG/Vulkan includes.
 */
 class ORGVolumetricShadows : public RenderGraph::Port<ORGVolumetricShadows>
 {
@@ -22,7 +21,7 @@ public:
 	/** @brief The shared shadow map's published id. */
 	static constexpr std::string_view kShadowCopyId = "VolumetricShadows::ShadowCopy";
 
-	/** @brief At SetupResources. Outside graph mode it does nothing; in graph mode a failure is fatal. */
+	/** @brief At SetupResources. A failure is fatal. */
 	void Setup();
 
 	/**
@@ -31,11 +30,8 @@ public:
 	*/
 	void UpdateImports();
 
-	/** @brief Checks once that the engine's t4 is the cascade map the passes read. A different view is fatal. */
+	/** @brief Checks once that the shadow mask's cascades are the cascade map the passes read. A different view is fatal. */
 	void CheckShadowMaskInput(ID3D11ShaderResourceView* a_shadowMap);
-
-	/** @brief Both mips. Null when inactive. */
-	ID3D11ShaderResourceView* SharedShadowMapSRV() const;
 	~ORGVolumetricShadows();
 
 private:

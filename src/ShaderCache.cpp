@@ -32,7 +32,6 @@
 #include "Features/InteriorSun.h"
 #include "Features/RenderDoc.h"
 #include "Features/TreeWind.h"
-#include "Features/VolumetricLighting.h"
 #include "Features/DrawcallLimitFix.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Mode.h"
@@ -824,8 +823,6 @@ namespace SIE
 					}
 				}
 			}
-			if (globals::features::volumetricLighting.IsBlurShader(shader))
-				defines[lastIndex++] = { "WINDOW", VolumetricLighting::BlurWindowDefine.c_str() };
 			defines[lastIndex] = { nullptr, nullptr };
 			return;
 		}

@@ -14,8 +14,6 @@
 #include "CSEditor/EditorWindow.h"
 #include "CSEditor/SceneManager/SceneSettingsContextRules.h"
 #include "CSEditor/SceneManager/SceneWidgetInterceptor.h"
-#include "CloudShadows.h"
-#include "Deferred.h"
 #include "Effects11.h"
 #include "Features/PhysicalSky/ORGCloudInputs.h"
 #include "Features/PhysicalSky/ORGCloudMaps.h"
@@ -29,12 +27,10 @@
 #include "PostProcessing/ColorSpace.h"
 #include "PostProcessingMode.h"
 #include "RenderGraph/Frame/Variables.h"
-#include "RenderGraph/Native/Native.h"
 #include "SkySync.h"
 #if !defined(CS_RELEASE_PROFILE)
 #	include "Testing/Testing.h"
 #endif
-#include "TerrainShadows.h"
 
 #include "I18n/I18n.h"
 #include "State.h"
@@ -437,16 +433,13 @@ void PhysicalSky::Settings::ApplyAerosolOptics()
 
 bool PhysicalSky::VolumetricCloudsEnabled() const
 {
-	// In the graph modes, native too, the clouds are the render graph's (ORGVolumetricClouds), and the toggle is the adopted one.
-	const bool clouds = ORGPhysicalSky::On() ? ORGPhysicalSky::FrameValue(settings.enableVolumetricClouds) : settings.enableVolumetricClouds.Get();
-	return clouds && !volumetricScreenResourcesFailed;
+	return ORGPhysicalSky::FrameValue(settings.enableVolumetricClouds);
 }
 
 bool PhysicalSky::IsActive() const
 {
 	// Needs Linear Lighting, which only Post Processing mode runs. Interiors run only when forced on.
-	const bool enabled = ORGPhysicalSky::On() ? ORGPhysicalSky::FrameValue(settings.enabled) : settings.enabled.Get();
-	if (!loaded || !enabled || PostProcessingMode::Get() != PostProcessingMode::Mode::PostProcessing)
+	if (!loaded || !ORGPhysicalSky::FrameValue(settings.enabled) || PostProcessingMode::Get() != PostProcessingMode::Mode::PostProcessing)
 		return false;
 	const auto& snapshot = Snapshot::Current();
 	return settings.forceEnableAllInteriorCells || !snapshot || !snapshot->interior;
@@ -456,286 +449,24 @@ bool PhysicalSky::IsActive() const
 
 void PhysicalSky::SetupResources()
 {
-	auto device = globals::d3d::device;
-
-	logger::debug("Creating samplers...");
-	{
-		D3D11_SAMPLER_DESC samplerDesc = {};
-		samplerDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-		samplerDesc.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
-		samplerDesc.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
-		samplerDesc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-		samplerDesc.MaxAnisotropy = 1;
-		samplerDesc.MinLOD = 0;
-		samplerDesc.MaxLOD = D3D11_FLOAT32_MAX;
-		DX::ThrowIfFailed(device->CreateSamplerState(&samplerDesc, sampTr.put()));
-
-		samplerDesc.AddressU = D3D11_TEXTURE_ADDRESS_WRAP;
-		samplerDesc.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
-		samplerDesc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-		DX::ThrowIfFailed(device->CreateSamplerState(&samplerDesc, sampSv.put()));
-
-		samplerDesc.AddressU = D3D11_TEXTURE_ADDRESS_WRAP;
-		samplerDesc.AddressV = D3D11_TEXTURE_ADDRESS_WRAP;
-		samplerDesc.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
-		DX::ThrowIfFailed(device->CreateSamplerState(&samplerDesc, sampNoise.put()));
-	}
-
-	logger::debug("Creating textures...");
-	{
-		D3D11_TEXTURE2D_DESC tex2dDesc{
-			.Width = kTrLutW,
-			.Height = kTrLutH,
-			.MipLevels = 1,
-			.ArraySize = 1,
-			.Format = DXGI_FORMAT_R16G16B16A16_FLOAT,
-			.SampleDesc = { .Count = 1, .Quality = 0 },
-			.Usage = D3D11_USAGE_DEFAULT,
-			.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_RENDER_TARGET,
-			.CPUAccessFlags = 0,
-			.MiscFlags = 0
-		};
-		D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc = {
-			.Format = tex2dDesc.Format,
-			.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D,
-			.Texture2D = { .MostDetailedMip = 0, .MipLevels = 1 }
-		};
-		D3D11_UNORDERED_ACCESS_VIEW_DESC uavDesc = {
-			.Format = tex2dDesc.Format,
-			.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2D,
-			.Texture2D = { .MipSlice = 0 }
-		};
-
-		// Graph twins in graph mode (ORGPhysicalSky), else D3D11 textures.
-		using Lut = ORGPhysicalSky::Lut;
-		const auto makeLut2D = [&](eastl::unique_ptr<Texture2D>& a_texture, Lut a_lut) {
-			if (auto* twin = ORGPhysicalSky::MakeLut2D(a_lut, tex2dDesc)) {
-				a_texture.reset(twin);
-				return;
-			}
-			a_texture = eastl::make_unique<Texture2D>(tex2dDesc);
-			a_texture->CreateSRV(srvDesc);
-			a_texture->CreateUAV(uavDesc);
-		};
-		makeLut2D(texTrLut, Lut::Transmittance);
-
-		{
-			auto dirLightTrDesc = tex2dDesc;
-			dirLightTrDesc.Width = 1;
-			dirLightTrDesc.Height = 1;
-			if (auto* twin = ORGPhysicalSky::MakeLut2D(Lut::DirLightTransmittance, dirLightTrDesc)) {
-				texDirLightTr.reset(twin);
-			} else {
-				texDirLightTr = eastl::make_unique<Texture2D>(dirLightTrDesc, "PhysicalSky::DirLightTr");
-				texDirLightTr->CreateSRV(srvDesc);
-				texDirLightTr->CreateUAV(uavDesc);
-
-				constexpr float kOne[4] = { 1.f, 1.f, 1.f, 1.f };
-				globals::d3d::context->ClearUnorderedAccessViewFloat(texDirLightTr->uav.get(), kOne);
-			}
-		}
-
-		tex2dDesc.Width = kMsLutW;
-		tex2dDesc.Height = kMsLutH;
-
-		makeLut2D(texMsLut, Lut::Multiscatter);
-		atmosphereLutCache.Invalidate();
-
-		tex2dDesc.Width = kSvLutW;
-		tex2dDesc.Height = kSvLutH;
-
-		makeLut2D(texSvLut, Lut::SkyView);
-		if (auto* twin = ORGPhysicalSky::MakeSkyTail(tex2dDesc)) {
-			texSkyTail.reset(twin);
-		} else {
-			texSkyTail = eastl::make_unique<Texture2D>(tex2dDesc, "PhysicalSky::SkyTail");
-			texSkyTail->CreateSRV(srvDesc);
-			texSkyTail->CreateUAV(uavDesc);
-		}
-
-		D3D11_TEXTURE3D_DESC tex3dDesc{
-			.Width = kApLutW,
-			.Height = kApLutH,
-			.Depth = kApLutD,
-			.MipLevels = 1,
-			.Format = DXGI_FORMAT_R16G16B16A16_FLOAT,
-			.Usage = D3D11_USAGE_DEFAULT,
-			.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_RENDER_TARGET,
-			.CPUAccessFlags = 0,
-			.MiscFlags = 0
-		};
-		srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE3D;
-		srvDesc.Texture3D = { .MostDetailedMip = 0, .MipLevels = 1 };
-		uavDesc.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE3D,
-		uavDesc.Texture3D = { .MipSlice = 0, .FirstWSlice = 0, .WSize = kApLutD };
-
-		if (auto* twin = ORGPhysicalSky::MakeLut3D(Lut::AerialPerspective, tex3dDesc)) {
-			texApLut.reset(twin);
-		} else {
-			texApLut = eastl::make_unique<Texture3D>(tex3dDesc);
-			texApLut->CreateSRV(srvDesc);
-			texApLut->CreateUAV(uavDesc);
-		}
-	}
-	{
-		D3D11_TEXTURE2D_DESC texDesc;
-		auto mainTex = CS_ENGINE_READ(Renderer, Other, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN];
-		REX::W32::AsReal(mainTex.texture)->GetDesc(&texDesc);
-		texDesc.Format = DXGI_FORMAT_R8_UNORM;
-		texDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-		texDesc.MipLevels = 1;
-
-		D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc = {
-			.Format = texDesc.Format,
-			.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D,
-			.Texture2D = {
-				.MostDetailedMip = 0,
-				.MipLevels = texDesc.MipLevels }
-		};
-		D3D11_UNORDERED_ACCESS_VIEW_DESC uavDesc = {
-			.Format = texDesc.Format,
-			.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2D,
-			.Texture2D = { .MipSlice = 0 }
-		};
-
-		// A graph twin in graph mode (ORGPhysicalSky), else a D3D11 texture.
-		if (auto* twin = ORGPhysicalSky::MakeApShadow(texDesc)) {
-			texApShadow.reset(twin);
-		} else {
-			texApShadow = eastl::make_unique<Texture2D>(texDesc, "PhysicalSky::ApShadow");
-			texApShadow->CreateSRV(srvDesc);
-			texApShadow->CreateUAV(uavDesc);
-		}
-	}
-
-	{
-		const D3D11_TEXTURE2D_DESC desc{
-			.Width = kDiskPhaseLutSize,
-			.Height = 3,
-			.MipLevels = 1,
-			.ArraySize = 1,
-			.Format = DXGI_FORMAT_R32G32B32A32_FLOAT,
-			.SampleDesc = { 1, 0 },
-			.Usage = D3D11_USAGE_DEFAULT,
-			.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS
-		};
-		if (auto* twin = ORGPhysicalSky::MakeLut2D(ORGPhysicalSky::Lut::DiskPhase, desc)) {
-			texDiskPhaseLut.reset(twin);
-		} else {
-			texDiskPhaseLut = eastl::make_unique<Texture2D>(desc, "PhysicalSky::DiskPhaseLut");
-			D3D11_SHADER_RESOURCE_VIEW_DESC srv{ .Format = desc.Format, .ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D };
-			srv.Texture2D.MipLevels = 1;
-			texDiskPhaseLut->CreateSRV(srv);
-			const D3D11_UNORDERED_ACCESS_VIEW_DESC uav{ .Format = desc.Format, .ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2D };
-			texDiskPhaseLut->CreateUAV(uav);
-		}
-		diskPhaseCb = eastl::make_unique<ConstantBuffer>(ConstantBufferDesc<std::array<float, 12>>(), "PhysicalSky::DiskPhaseConstants");
-		diskPhaseValid = false;
-	}
-	// Volumetric cloud resources
+	D3D11_TEXTURE2D_DESC mainDesc;
+	REX::W32::AsReal(CS_ENGINE_READ(Renderer, Other, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN].texture)->GetDesc(&mainDesc);
+	ORGPhysicalSky::MakeTextures(mainDesc);
+	atmosphereLutCache.Invalidate();
+	diskPhaseValid = false;
 	SetupVolumetricResources();
 
-	UpdateShaders();
-	ORGPhysicalSky::Get().Setup(*this);
-	// The cloud map generators on the render graph, after the managers made their twins.
+	ORGPhysicalSky::Get().Setup();
+	// After the managers made their maps.
 	ORGCloudMaps::Get().Setup(*this);
 	// The cloud renderer reads the generators' outputs.
-	if (ORGVolumetricClouds::On())
-		ORGVolumetricClouds::Get().SetInputSource(&ORGCloudInputs::Gather);
+	ORGVolumetricClouds::Get().SetInputSource(&ORGCloudInputs::Gather);
 }
 
-void PhysicalSky::ClearShaderCache()
+bool PhysicalSky::CloudInputsReady() const
 {
-	recompileRequested = true;
-}
-
-void PhysicalSky::UpdateShaders()
-{
-	if (recompileRequested.exchange(false)) {
-		shaders.Cancel();
-		baseShadersQueued = volumetricShadersQueued = false;
-		diskPhaseValid = false;
-		atmosphereLutCache.Invalidate();
-	}
-	shaders.Publish();
-	if (shaders.Pending())
-		atmosphereLutCache.Invalidate();
-	if (!baseShadersQueued) {
-		CompileShaders();
-		baseShadersQueued = true;
-	}
-	if (!volumetricShadersQueued && IsActive() && settings.enableVolumetricClouds) {
-		CompileVolumetricShaders();
-		volumetricShadersQueued = true;
-	}
-}
-
-void PhysicalSky::CompileShaders()
-{
-	struct ShaderCompileInfo
-	{
-		winrt::com_ptr<ID3D11ComputeShader>* csPtr;
-		std::string_view filename;
-		Util::AsyncShaderSet::Defines defines = {};
-		std::string_view entry = "main";
-	};
-
-	std::vector<ShaderCompileInfo> shaderInfos = {
-		{ &csDiskPhaseLutGen, "DiskPhaseLut.cs.hlsl", {} },
-		{ &csTrLutGen, "LutGen.cs.hlsl", { { "LUTGEN", "0" } } },
-		{ &csMsLutGen, "LutGen.cs.hlsl", { { "LUTGEN", "1" } } },
-		{ &csSvLutGen, "LutGen.cs.hlsl", { { "LUTGEN", "2" } } },
-		{ &csSkyTailGen, "LutGen.cs.hlsl", { { "LUTGEN", "2" }, { "SKY_TAIL", "" } } },
-		{ &csApLutGen, "LutGen.cs.hlsl", { { "LUTGEN", "3" } } },
-		{ &csShadowAccum, "ShadowAccum.cs.hlsl", {} },
-		{ &csShadowAccumHalfRes, "ShadowAccum.cs.hlsl", { { "HALF_RES", "" } } }
-	};
-
-	for (auto& info : shaderInfos)
-		shaders.Add(*info.csPtr, (std::filesystem::path(kShaderDir) / info.filename).wstring(), std::move(info.defines), std::string(info.entry));
-}
-
-bool PhysicalSky::ShadersOK()
-{
-	bool baseShadersOk = csDiskPhaseLutGen && texDiskPhaseLut && diskPhaseCb && csTrLutGen && csMsLutGen && csSvLutGen && csApLutGen && csShadowAccum && csShadowAccumHalfRes &&
-	                     texTrLut && texDirLightTr && texSvLut && texApLut && texApShadow;
-	// The cloud maps themselves are created lazily by the first generation
-	// dispatch, so readiness is a property of the generation shaders. The render
-	// path still verifies every texture before binding.
-	// The graph modes generate the maps on the render graph, without the D3D11 programs.
-	const bool ndfReady = ndfManager.texHeight && ndfManager.texModeling && ((ndfManager.generatorProgram && ndfManager.noiseProgram) || ORGCloudMaps::On());
-	const bool cirrusMapsReady = !settings.cloudLayer.cirrus.enabled || cirrusMapManager.ShadersReady(settings.cloudLayer.cirrus);
-	// The graph modes render the clouds with the render graph's programs (ORGVolumetricClouds), never the D3D11 ones.
-	const bool graphClouds = ORGVolumetricClouds::On();
-	const bool ambientShadersOk = graphClouds || settings.cloudAmbientSHOnly ||
-	                              (csCloudAmbientLighting && csCloudAmbientDensity && csCloudAmbientBoundary && csCloudAmbientSweep &&
-									  csCloudAmbientSweepFar && csCloudAmbientProject && csCloudAmbientLayout && csCloudAmbientView &&
-									  (!voxelCloudManager.Count() || csCloudAmbientDensityVoxel));
-	const bool reconstructionShadersOk = graphClouds ||
-	                                     (csVolFilter && (settings.cloudFastReconstruction ? csVolReprojectFast && csVolFilterWideFast :
-																						  csVolReproject && csVolFilterWide));
-	const bool d3d11Programs = graphClouds ||
-	                           (vsCloudBoundary && psCloudBoundary && csCloudHeightBounds && csCloudHeightBoundsReduce &&
-								   csVolMainView && csUpperView && csUpperSunDepth && csVolMainWithoutStorm && csVolMainSingleVolcanic && csStormTiles &&
-								   csVolCubeReproject && csVolShadowVolume && csVolShadowResample && csCloudShadowMean && csCloudShadowMeanVolcanic && csVolCubemap && csVolCubemapUpper &&
-								   csVolAmbientSH && csCloudAmbientReduce);
-	bool volumetricShadersOk = !VolumetricCloudsEnabled() ||
-	                           (d3d11Programs && ambientShadersOk && reconstructionShadersOk && texCloudBoundary && cloudBoundaryCB && cloudBoundaryIndices && cloudBoundaryBlend && cloudBoundaryRasterizer && cloudBoundaryDepth &&
-								   texCloudHeightBounds && texCloudHeightBoundsTiles && texCloudWeatherBounds && cloudAmbientVolumeCB &&
-								   // The graph declares the ambient transport volumes, which it makes at setup (EnsureCloudAmbientTransportResources).
-								   (!graphClouds || texCloudAmbientSweep) &&
-								   texShadowVolumeHistory && cloudReflectionLower &&
-								   texUpperSunDepth && texStormTiles && texShadowVolumeRaw && texCloudShadowMean && texVolCloudAmbientSH && texCloudAmbientPartial &&
-								   texVolTr && texVolLum && texVolAux && texVolLowTr && texVolLowLum && texVolLowAux &&
-								   texVolFilteredTr && texVolFilteredLum && texVolFilteredAux &&
-								   texVolHistoryTr && texVolHistoryLum && texVolHistoryAux && texVolCubeTr && texVolCubeLum &&
-								   texVolCubeAux && texVolCubeHistoryTr && texVolCubeHistoryLum && texVolCubeHistoryAux &&
-								   texVolCubeTraceTr && texVolCubeTraceLum && texVolCubeTraceAux &&
-								   texShadowVolume && baseShapeNoiseSrv && cloudProfileLutSrv && cloudAdjustmentLutSrv && ndfReady && cirrusMapsReady);
-	const bool voxelShadersOk = !voxelCloudManager.Count() || (cloudDispatchCb &&
-																  (graphClouds || (csVoxelView && csVoxelLighting && csVolCubemapVoxel && csVolShadowVoxel && csCloudShadowMeanVoxel)) &&
-																  texVoxelTraceTr && texVoxelTraceLum && texVoxelTraceAux && texVoxelTraceMotion && texVoxelTraceLightning);
-	return baseShadersOk && volumetricShadersOk && voxelShadersOk;
+	return !VolumetricCloudsEnabled() ||
+	       (baseShapeNoiseSrv && cloudProfileLutSrv && cloudAdjustmentLutSrv && ndfManager.texHeight && ndfManager.texModeling);
 }
 
 void PhysicalSky::ResolveSkyReplacement()
@@ -760,7 +491,7 @@ void PhysicalSky::Capture(Snapshot::Builder& a_builder)
 {
 	if (!globals::features::physicalSky.loaded)
 		return;
-	// The culls after this capture (the shadow casters' in the graph modes) read the replacement Reset published.
+	// The culls after this capture read the replacement Reset published.
 	globals::features::physicalSky.ResolveSkyReplacement();
 	Block block{};
 	block.worldspace = GetCurrentWorldspaceEditorID();
@@ -792,7 +523,6 @@ void PhysicalSky::Capture(Snapshot::Builder& a_builder)
 void PhysicalSky::Reset()
 {
 	ThreadSide::ExpectRender("Physical Sky's frame state");
-	UpdateShaders();
 	// The adopted snapshot is Reset's only game input. Lightning and the cloud wind step by the render's game time, so they move
 	// between two game updates as the camera does, and a dropped snapshot loses no time.
 	const auto& snapshot = Snapshot::Current();
@@ -806,15 +536,9 @@ void PhysicalSky::Reset()
 	}
 	UpdateCloudWind();
 	UpdateCloudStorm(worldspaceID);
-	const bool volumetricCloudsWanted = IsActive() && VolumetricCloudsEnabled();
-	// The graph modes keep the screen targets' wrappers for the session and let the graph drop their memory instead
-	// (WantScreenTargets): the wrappers are re-pointed at every adoption, so they must outlive their registrations.
-	if (volumetricCloudsWanted) {
-		volumetricIdleFrames = 0;
+	const bool volumetricCloudsActive = IsActive() && VolumetricCloudsEnabled();
+	if (volumetricCloudsActive)
 		ORGVolumetricClouds::WantScreenTargets();
-	} else if (!ORGVolumetricClouds::On() && texVolTr && ++volumetricIdleFrames > kVolumetricIdleReleaseFrames)
-		ReleaseVolumetricScreenResources();
-	const bool volumetricCloudsActive = volumetricCloudsWanted && EnsureVolumetricScreenResources();
 	voxelCloudManager.Update(settings.voxelClouds, worldspaceID, volumetricCloudsActive);
 	if (volumetricCloudsActive)
 		localNdfManager.Update(settings.cloudMap, ndfTexManager, worldspaceID);
@@ -843,7 +567,7 @@ void PhysicalSky::Reset()
 	const float lowCloudThicknessKm = lowCloudTopKm - shadowBottomKm;
 	auto& skySync = globals::features::skySync;
 	// The light colours are published once, at the end, never cleared in between: the game side's Sky::Update reads them while this
-	// runs on the render thread in native, and a cleared value there lit one snapshot with the weather's sunlight.
+	// runs on the render thread, and a cleared value there lit one snapshot with the weather's sunlight.
 	// The storm replacement the culls read is published at the end the same way.
 	std::optional<std::array<RE::NiColor, 3>> lightColors;
 	struct Publish
@@ -868,7 +592,7 @@ void PhysicalSky::Reset()
 	// What the sky needs besides its toggle, for Atmosphere and Fog's composite (RendersWhenEnabled). Outside Post Processing mode
 	// IsActive is false and the shaders get an all-zero sky, so the shared volume must not run either.
 	const bool usable = loaded && PostProcessingMode::Get() == PostProcessingMode::Mode::PostProcessing &&
-	                    !globals::features::effects11.OwnsFeature(E11Handoff::Feature::PhysicalSky) && ShadersOK() && skySync.loaded &&
+	                    !globals::features::effects11.OwnsFeature(E11Handoff::Feature::PhysicalSky) && CloudInputsReady() && skySync.loaded &&
 	                    skySync.settings.Enabled;
 	bool allGood = IsActive() && usable;
 
@@ -994,8 +718,7 @@ void PhysicalSky::Reset()
 		.lightSkyStatics = settings.lightSkyStatics ? 1u : 0u,
 		.skyStaticsBrightness = settings.skyStaticsBrightness,
 	};
-	lightning.Update(*this, worldspaceID, allGood && !inInterior && !globals::state->isMapMenuOpen && VolumetricCloudsEnabled() &&
-										 (ORGVolumetricClouds::On() || (csLightningQuery && csLightningComposite && csLightningCubeComposite)));
+	lightning.Update(*this, worldspaceID, allGood && !inInterior && !globals::state->isMapMenuOpen && VolumetricCloudsEnabled());
 	auto lightningColor = sRGBToWorkingGamut({ cbData.lightningColorIntensity.x, cbData.lightningColorIntensity.y, cbData.lightningColorIntensity.z });
 	// Same working-gamut Y and photometric scale as the solar illuminance control.
 	const float lightningY = wideGamut ? lightningColor.x * 0.2722287168f + lightningColor.y * 0.6740817658f + lightningColor.z * 0.0536895174f :
@@ -1092,7 +815,7 @@ void PhysicalSky::Reset()
 
 void PhysicalSky::PostPostLoad()
 {
-	Hooks::Install();
+	SkyLightning::InstallHooks();
 	Snapshot::RegisterCapture(&PhysicalSky::Capture);
 }
 
@@ -1102,74 +825,18 @@ void PhysicalSky::EarlyPrepass()
 	ORGPhysicalSky::Get().BeginFrame(*this);
 	if (!cbData.enabled)
 		return;
-	// On the render graph the LUTs run at the EarlyPrepass anchor; D3D11's cloud passes still read the disk phase LUT at t106.
-	if (ORGPhysicalSky::Get().GenerateLuts(*this)) {
-		auto* srv = texDiskPhaseLut->srv.get();
-		globals::d3d::context->CSSetShaderResources(106, 1, &srv);
-		return;
-	}
-	UpdateDiskPhaseLut();
-	GenerateLuts();
+	ORGPhysicalSky::Get().GenerateLuts(*this);
 }
 
 void PhysicalSky::ReflectionsPrepass()
 {
 	ORGPhysicalSky::Get().BeginFrame(*this);
-	if (cbData.enabled) {
-		auto* phaseSrv = texDiskPhaseLut->srv.get();
-		globals::d3d::context->PSSetShaderResources(106, 1, &phaseSrv);
-		auto* lightningReflection = texLightningCubeLum ? texLightningCubeLum->srv.get() : nullptr;
-		globals::d3d::context->PSSetShaderResources(109, 1, &lightningReflection);
-		std::array srvs = { texTrLut->srv.get(), texSvLut->srv.get(), texApLut->srv.get() };
-		globals::d3d::context->PSSetShaderResources(61, (uint)srvs.size(), srvs.data());
-		ID3D11ShaderResourceView* dirLightTrSrv = texDirLightTr ? texDirLightTr->srv.get() : nullptr;
-		globals::d3d::context->PSSetShaderResources(54, 1, &dirLightTrSrv);
-		ID3D11ShaderResourceView* shadowSrv = texShadowVolume ? texShadowVolume->srv.get() : nullptr;
-		globals::d3d::context->PSSetShaderResources(112, 1, &shadowSrv);
-		auto* shadowMeanSrv = texCloudShadowMean ? texCloudShadowMean->srv.get() : nullptr;
-		globals::d3d::context->PSSetShaderResources(69, 1, &shadowMeanSrv);
-		if (texVolCubeTr && texVolCubeLum) {
-			std::array<ID3D11ShaderResourceView*, 2> volCubeSrvs = { texVolCubeTr->srv.get(), texVolCubeLum->srv.get() };
-			globals::d3d::context->PSSetShaderResources(114, (uint)volCubeSrvs.size(), volCubeSrvs.data());
-			auto* cubeDepth = texVolCubeAux ? texVolCubeAux->srv.get() : nullptr;
-			globals::d3d::context->PSSetShaderResources(67, 1, &cubeDepth);
-		}
-	}
-}
-
-void PhysicalSky::ClearVolumetricToNeutral()
-{
-	// On the render graph the cloud client's next run clears the targets (ORGVolumetricClouds).
-	if (ORGVolumetricClouds::On()) {
-		ORGVolumetricClouds::Get().RequestNeutral();
-		volumetricNeutralCleared = true;
-		return;
-	}
-	auto context = globals::d3d::context;
-	for (auto* texture : { texVolTr.get(), texVolLowTr.get(), texVolHistoryTr.get(), texVolFilteredTr.get(), texVolCubeTr.get() }) {
-		if (texture)
-			context->ClearUnorderedAccessViewFloat(texture->uav.get(), kClearTransmittance);
-	}
-	for (auto* texture : { texVolLum.get(), texVolAux.get(), texVolLowLum.get(), texVolLowAux.get(), texVolHistoryLum.get(), texVolHistoryAux.get(),
-			 texVolFilteredLum.get(), texVolFilteredAux.get(), texVolCubeLum.get(), texLightningMask.get(), texLightningHistory.get(), texLightningChannels.get() }) {
-		if (texture)
-			context->ClearUnorderedAccessViewFloat(texture->uav.get(), kClearLuminance);
-	}
-	if (texShadowVolume)
-		context->ClearUnorderedAccessViewFloat(texShadowVolume->uav.get(), kClearShadowVolume);
-	if (texCloudShadowMean) {
-		ID3D11ShaderResourceView* nullShadowMean = nullptr;
-		context->PSSetShaderResources(69, 1, &nullShadowMean);
-		context->CSSetShaderResources(69, 1, &nullShadowMean);
-		context->ClearUnorderedAccessViewFloat(texCloudShadowMean->uav.get(), kClearLuminance);
-	}
-	volumetricNeutralCleared = true;
 }
 
 void PhysicalSky::Prepass()
 {
 	ORGPhysicalSky::Get().BeginFrame(*this);
-	// A camera cut or a load in the snapshots since the last render restarts the cloud history (native).
+	// A camera cut or a load in the snapshots since the last render restarts the cloud history.
 	if (Snapshot::HistoryBreak())
 		volMainHistoryValid = false;
 	if (IsActive() && VolumetricCloudsEnabled() && cloudProfileLutSrv && importedAdjustmentLutSrv) {
@@ -1190,9 +857,7 @@ void PhysicalSky::Prepass()
 		}
 	}
 	if (cbData.enabled) {
-		auto* phaseSrv = texDiskPhaseLut->srv.get();
-		globals::d3d::context->PSSetShaderResources(106, 1, &phaseSrv);
-		const bool renderVolumetricClouds = VolumetricCloudsEnabled() && ShadersOK();
+		const bool renderVolumetricClouds = VolumetricCloudsEnabled() && CloudInputsReady();
 
 		if (renderVolumetricClouds) {
 			const auto camera = Snapshot::FrameCamera::Main().GetCameraPosAdjust();
@@ -1237,377 +902,32 @@ void PhysicalSky::Prepass()
 			}
 			if (cloudCrossSectionDirty)
 				RenderCloudCrossSection();
-			if (ORGCloudMaps::On()) {
-				// The NDF clouds' voxel noise is a file texture the cloud renderer reads (ORGCloudInputs::Gather).
-				if (settings.cloudNoise.useVoxelNoise)
-					voxelCloudManager.Noise();
-				// The managers' work this frame is queued; a new step registers the cloud maps client again.
-				ORGCloudMaps::Get().EndFrame();
-			}
-			RenderVolumetricClouds(VolumetricCloudPass::kShadowVolume);
-		} else if (ORGCloudMaps::On() && VolumetricCloudsEnabled()) {
+			// The NDF clouds' voxel noise is a file texture the cloud renderer reads (ORGCloudInputs::Gather).
+			if (settings.cloudNoise.useVoxelNoise)
+				voxelCloudManager.Noise();
+			// The managers' work this frame is queued; a new step registers the cloud maps client again.
+			ORGCloudMaps::Get().EndFrame();
+			RenderVolumetricClouds();
+		} else if (VolumetricCloudsEnabled()) {
 			// The cloud noise generates before the renderer is ready, and its work waits for the cloud maps client.
 			ORGCloudMaps::Get().EndFrame();
 		}
 
-		GenerateSkyTail();
-		// On the render graph the AP shadow runs at the Prepass anchor, and the AP composite after the graph's deferred composite.
-		if (!globals::features::viewAtmosphere.IsPrepared() && !ORGPhysicalSky::Get().AccumShadow(*this))
-			AccumShadow();
+		// The composite of Atmosphere and Fog reads the sky tail. Its medium replaces the aerial perspective.
+		const auto& viewAtmosphere = globals::features::viewAtmosphere;
+		if (viewAtmosphere.settings.enabled && viewAtmosphere.CompositeEnabled())
+			ORGPhysicalSky::Get().GenerateSkyTail(*this);
+		if (!viewAtmosphere.IsPrepared())
+			ORGPhysicalSky::Get().AccumShadow(*this);
 		ORGPhysicalSky::Get().StageComposite(*this);
 
-		// Volumetric clouds
-		if (renderVolumetricClouds && !globals::features::viewAtmosphere.CompositeEnabled()) {
-			RenderVolumetricClouds(VolumetricCloudPass::kMainViewAndCubemap);
-		} else if (!renderVolumetricClouds) {
+		if (!renderVolumetricClouds) {
 			if (!volumetricNeutralCleared)
-				ClearVolumetricToNeutral();
+				ORGVolumetricClouds::Get().RequestNeutral();
+			volumetricNeutralCleared = true;
 			volMainHistoryValid = false;
 			volHistoryFrameDim = float2{};
 			cloudAmbientValid = false;
 		}
-
-		std::array srvs = { texTrLut->srv.get(), texSvLut->srv.get(), texApLut->srv.get(), texApShadow->srv.get() };
-		auto* channels = texLightningChannels ? texLightningChannels->srv.get() : nullptr;
-		auto* reflection = texLightningCubeLum ? texLightningCubeLum->srv.get() : nullptr;
-		globals::d3d::context->PSSetShaderResources(113, 1, &channels);
-		globals::d3d::context->PSSetShaderResources(109, 1, &reflection);
-		globals::d3d::context->PSSetShaderResources(61, (uint)srvs.size(), srvs.data());
-		auto* dirLightTrSrv = texDirLightTr ? texDirLightTr->srv.get() : nullptr;
-		globals::d3d::context->PSSetShaderResources(54, 1, &dirLightTrSrv);
-		auto* skyTailSrv = texSkyTail ? texSkyTail->srv.get() : nullptr;
-		globals::d3d::context->PSSetShaderResources(66, 1, &skyTailSrv);
-		auto* shadowMeanSrv = texCloudShadowMean ? texCloudShadowMean->srv.get() : nullptr;
-		globals::d3d::context->PSSetShaderResources(69, 1, &shadowMeanSrv);
-
-		// Bind volumetric cloud results and shadow volume for pixel shaders. Use t110-t112 to avoid feature texture conflicts.
-		// RenderVolumetricClouds already bound the reconstructed/composited result.
-		// Do not replace it with the NDF-only trace before the sky is drawn.
-		if (texVolTr && texVolLum && (!renderVolumetricClouds || globals::features::viewAtmosphere.CompositeEnabled())) {
-			const auto current = ORGVolumetricClouds::CurrentViews(*this);
-			std::array<ID3D11ShaderResourceView*, 3> volSrvs = { current[0], current[1], texShadowVolume ? texShadowVolume->srv.get() : nullptr };
-			globals::d3d::context->PSSetShaderResources(110, (uint)volSrvs.size(), volSrvs.data());
-		}
-		if (texVolCubeTr && texVolCubeLum) {
-			std::array<ID3D11ShaderResourceView*, 2> volCubeSrvs = { texVolCubeTr->srv.get(), texVolCubeLum->srv.get() };
-			globals::d3d::context->PSSetShaderResources(114, (uint)volCubeSrvs.size(), volCubeSrvs.data());
-			auto* cubeDepth = texVolCubeAux ? texVolCubeAux->srv.get() : nullptr;
-			globals::d3d::context->PSSetShaderResources(67, 1, &cubeDepth);
-		}
 	}
 }
-
-void PhysicalSky::GenerateLuts()
-{
-	auto state = globals::state;
-	auto context = globals::d3d::context;
-
-	constexpr auto debugStr = "Physical Sky: LUT Generation";
-	state->BeginPerfEvent(debugStr);
-	{
-		CS_GPU_ZONE(state->tracyCtx, debugStr);
-
-		auto samplers = std::array{ sampTr.get(), sampSv.get(), sampNoise.get() };
-		std::array<ID3D11ShaderResourceView*, 2> srvs = {};
-		ID3D11UnorderedAccessView* uav = nullptr;
-
-		/* ---- DISPATCH ---- */
-		context->CSSetSamplers(0, (int)samplers.size(), samplers.data());
-
-		// Cached LUTs never self-heal, so bind the constants instead of relying on an earlier pass.
-		ID3D11Buffer* sharedBuffers[2]{ state->sharedDataCB->CB(), state->featureDataCB->CB() };
-		context->CSSetConstantBuffers(5, 2, sharedBuffers);
-
-		if (atmosphereLutCache.Update(PhysicalSkyLut::MakeAtmosphereLutKey(cbData))) {
-			// -> transmittance
-			uav = texTrLut->uav.get();
-			context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
-			context->CSSetShader(csTrLutGen.get(), nullptr, 0);
-			globals::profiler->BeginPass("PhysicalSky::TransmittanceLut");
-			context->Dispatch((kTrLutW + 7) >> 3, (kTrLutH + 7) >> 3, 1);
-			globals::profiler->EndPass();
-
-			// -> multiscatter
-			uav = texMsLut->uav.get();
-			srvs.at(0) = texTrLut->srv.get();
-			context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
-			context->CSSetShaderResources(0, (int)srvs.size(), srvs.data());
-			context->CSSetShader(csMsLutGen.get(), nullptr, 0);
-			globals::profiler->BeginPass("PhysicalSky::MultiscatterLut");
-			// Each group integrates sixteen directions for four LUT texels.
-			context->Dispatch((kMsLutW + 1) >> 1, (kMsLutH + 1) >> 1, 1);
-			globals::profiler->EndPass();
-		}
-
-		// -> sky-view and directional light transmittance
-		ID3D11UnorderedAccessView* svUavs[2] = { texSvLut->uav.get(), texDirLightTr->uav.get() };
-		srvs = { texTrLut->srv.get(), texMsLut->srv.get() };
-		context->CSSetUnorderedAccessViews(0, 2, svUavs, nullptr);
-		context->CSSetShaderResources(0, (int)srvs.size(), srvs.data());
-		context->CSSetShader(csSvLutGen.get(), nullptr, 0);
-		globals::profiler->BeginPass("PhysicalSky::SkyViewLut");
-		context->Dispatch((kSvLutW + 7) >> 3, (kSvLutH + 7) >> 3, 1);
-		globals::profiler->EndPass();
-		ID3D11UnorderedAccessView* nullDirLightTrUav = nullptr;
-		context->CSSetUnorderedAccessViews(1, 1, &nullDirLightTrUav, nullptr);
-
-		// -> aerial perspective
-		uav = texApLut->uav.get();
-		context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
-		context->CSSetShader(csApLutGen.get(), nullptr, 0);
-		globals::profiler->BeginPass("PhysicalSky::AerialPerspectiveLut");
-		// Two rays per group; all depth intervals are evaluated in parallel.
-		context->Dispatch((kApLutW + 1) >> 1, kApLutH, 1);
-		globals::profiler->EndPass();
-
-		/* ---- RESTORE ---- */
-		samplers.fill(nullptr);
-		srvs.fill(nullptr);
-		uav = nullptr;
-
-		context->CSSetSamplers(0, (int)samplers.size(), samplers.data());
-		context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
-		context->CSSetShaderResources(0, (int)srvs.size(), srvs.data());
-		context->CSSetShader(nullptr, nullptr, 0);
-	}
-	state->EndPerfEvent();
-}
-
-void PhysicalSky::GenerateSkyTail()
-{
-	if (!globals::features::viewAtmosphere.settings.enabled || !texSkyTail || !csSkyTailGen || !globals::features::viewAtmosphere.CompositeEnabled())
-		return;
-	// On the render graph the tail runs at the Prepass anchor.
-	if (ORGPhysicalSky::Get().GenerateSkyTail(*this))
-		return;
-	auto* context = globals::d3d::context;
-	ID3D11ShaderResourceView* nullSrv = nullptr;
-	context->PSSetShaderResources(66, 1, &nullSrv);
-	context->CSSetShaderResources(66, 1, &nullSrv);
-	auto* cloudShadow = texShadowVolume ? texShadowVolume->srv.get() : nullptr;
-	context->CSSetShaderResources(112, 1, &cloudShadow);
-	auto* cloudShadowMean = texCloudShadowMean ? texCloudShadowMean->srv.get() : nullptr;
-	context->CSSetShaderResources(69, 1, &cloudShadowMean);
-	auto* cloudDiffuseTransport = globals::features::viewAtmosphere.CloudDiffuseTransport();
-	context->CSSetShaderResources(70, 1, &cloudDiffuseTransport);
-	ID3D11ShaderResourceView* srvs[] = { texTrLut->srv.get(), texMsLut->srv.get() };
-	context->CSSetShaderResources(0, 2, srvs);
-	auto* sampler = sampTr.get();
-	context->CSSetSamplers(0, 1, &sampler);
-	auto* uav = texSkyTail->uav.get();
-	context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
-	context->CSSetShader(csSkyTailGen.get(), nullptr, 0);
-	globals::profiler->BeginPass("PhysicalSky::SkyTail");
-	context->Dispatch((kSvLutW + 7) >> 3, (kSvLutH + 7) >> 3, 1);
-	globals::profiler->EndPass();
-	uav = nullptr;
-	context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
-	srvs[0] = srvs[1] = nullptr;
-	context->CSSetShaderResources(0, 2, srvs);
-	context->CSSetShaderResources(112, 1, &nullSrv);
-	context->CSSetShaderResources(69, 1, &nullSrv);
-	context->CSSetShaderResources(70, 1, &nullSrv);
-	sampler = nullptr;
-	context->CSSetSamplers(0, 1, &sampler);
-	context->CSSetShader(nullptr, nullptr, 0);
-}
-
-void PhysicalSky::AccumShadow()
-{
-	auto state = globals::state;
-	auto context = globals::d3d::context;
-
-	if (state->isMapMenuOpen) {
-		constexpr FLOAT clearShadow[4] = {};
-		context->ClearUnorderedAccessViewFloat(texApShadow->uav.get(), clearShadow);
-		return;
-	}
-
-	auto& terrainShadows = globals::features::terrainShadows;
-	auto& cloudShadows = globals::features::cloudShadows;
-
-	uint resolution[2] = { (uint)cbData.frameDim.x, (uint)cbData.frameDim.y };
-	if (settings.halfResApShadow) {
-		resolution[0] = (resolution[0] + 1u) / 2u;
-		resolution[1] = (resolution[1] + 1u) / 2u;
-	}
-
-	constexpr auto debugStr = "Physical Sky: Shadow Accumulation";
-	state->BeginPerfEvent(debugStr);
-	{
-		CS_GPU_ZONE(state->tracyCtx, debugStr);
-
-		auto sampler = sampTr.get();
-		ID3D11ShaderResourceView* directionalShadowLights = nullptr;
-		if (auto* directionalShadowBuffer = Deferred::GetSingleton()->directionalShadowLights)
-			directionalShadowLights = directionalShadowBuffer->srv.get();
-		auto srvs = std::array{
-			REX::W32::AsReal(CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY].depthSRV),
-			globals::deferred->GetDirectionalShadowMap(),
-			static_cast<ID3D11ShaderResourceView*>(nullptr),
-			terrainShadows.IsShadowMapReady() ? terrainShadows.GetShadowHeightSRV() : nullptr,
-			cloudShadows.loaded ? cloudShadows.texCloudShadowLayers[CloudShadows::kMaxCloudLayers - 1]->srv.get() : nullptr,
-			VolumetricCloudsEnabled() && texShadowVolume ? texShadowVolume->srv.get() : nullptr,
-		};
-		auto uav = texApShadow->uav.get();
-
-		/* ---- DISPATCH ---- */
-		context->CSSetSamplers(0, 1, &sampler);
-		context->CSSetShaderResources(0, (int)srvs.size(), srvs.data());
-		context->CSSetShaderResources(98, 1, &directionalShadowLights);
-		context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
-		context->CSSetShader(settings.halfResApShadow ? csShadowAccumHalfRes.get() : csShadowAccum.get(), nullptr, 0);
-		globals::profiler->BeginPass("PhysicalSky::AccumShadow");
-		context->Dispatch((resolution[0] + 7u) >> 3, (resolution[1] + 7u) >> 3, 1);
-		globals::profiler->EndPass();
-
-		/* ---- RESTORE ---- */
-		sampler = nullptr;
-		srvs.fill(nullptr);
-		directionalShadowLights = nullptr;
-		uav = nullptr;
-
-		context->CSSetSamplers(0, 1, &sampler);
-		context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
-		context->CSSetShaderResources(0, (int)srvs.size(), srvs.data());
-		context->CSSetShaderResources(98, 1, &directionalShadowLights);
-		context->CSSetShader(nullptr, nullptr, 0);
-	}
-	state->EndPerfEvent();
-}
-
-void PhysicalSky::ModifySky()
-{
-	auto context = globals::d3d::context;
-	// Bound even while disabled: the sky VS reads physSkyData.enabled from it to decide whether to reshape the dome
-	CS_ENGINE_READ_MARK(BoundState, BoundState);  // VS b6 and the samplers below
-	context->VSGetConstantBuffers(6, 1, originalVSSkyFeatureBuffer.put());
-	auto* featureBuffer = globals::state->featureDataCB->CB();
-	context->VSSetConstantBuffers(6, 1, &featureBuffer);
-
-	if (!cbData.enabled)
-		return;
-	context->PSGetSamplers(3, 2, originalPSSamplers);
-	auto samplers = std::array{ sampTr.get(), sampSv.get() };
-	context->PSSetSamplers(3, static_cast<UINT>(samplers.size()), samplers.data());
-}
-
-void PhysicalSky::RestoreSamplers()
-{
-	auto context = globals::d3d::context;
-	auto* featureBuffer = originalVSSkyFeatureBuffer.get();
-	context->VSSetConstantBuffers(6, 1, &featureBuffer);
-	originalVSSkyFeatureBuffer = nullptr;
-
-	if (!cbData.enabled)
-		return;
-	context->PSSetSamplers(3, 2, originalPSSamplers);
-	for (auto*& sampler : originalPSSamplers) {
-		if (sampler)
-			sampler->Release();  // balances the reference PSGetSamplers added
-		sampler = nullptr;
-	}
-}
-
-void PhysicalSky::ModifyGrass()
-{
-	// Grass samples s7 only for volumetric cloud shadows.
-	grassSamplerModified = cbData.enabled && cbData.enableVolumetricClouds;
-	if (!grassSamplerModified)
-		return;
-	auto context = globals::d3d::context;
-	context->PSGetSamplers(7, 1, originalPSGrassSampler.put());
-
-	auto sampler = sampTileable.get();
-	context->PSSetSamplers(7, 1, &sampler);
-}
-
-void PhysicalSky::RestoreGrassSampler()
-{
-	if (!std::exchange(grassSamplerModified, false))
-		return;
-	auto context = globals::d3d::context;
-	auto sampler = originalPSGrassSampler.get();
-	context->PSSetSamplers(7, 1, &sampler);
-	originalPSGrassSampler = nullptr;
-}
-
-void PhysicalSky::ModifyWater()
-{
-	if (waterSamplerModified)
-		RestoreWaterSampler();
-	waterSamplerModified = cbData.enabled != 0;
-	if (!waterSamplerModified)
-		return;
-	auto context = globals::d3d::context;
-	context->PSGetSamplers(13, 1, originalPSWaterSampler.put());
-	auto sampler = sampSv.get();
-	context->PSSetSamplers(13, 1, &sampler);
-}
-
-void PhysicalSky::HoldWaterSampler()
-{
-	if (!waterSamplerModified)
-		return;
-	// The renderer re-binds slots marked modified when it flushes before a draw: drop s13's so ours stays for the batch.
-	auto& samplerModifiedBits = CS_ENGINE_READ(ShadowState, RecordTime, globals::game::shadowState)->GetRuntimeData().PSSamplerModifiedBits;
-	originalPSWaterSamplerModifiedBits |= samplerModifiedBits & (1u << 13);
-	samplerModifiedBits &= ~(1u << 13);
-}
-
-void PhysicalSky::RestoreWaterSampler()
-{
-	if (!std::exchange(waterSamplerModified, false))
-		return;
-	auto context = globals::d3d::context;
-	auto sampler = originalPSWaterSampler.get();
-	context->PSSetSamplers(13, 1, &sampler);
-	originalPSWaterSampler = nullptr;
-	CS_ENGINE_READ(ShadowState, CapturePoint, globals::game::shadowState)->GetRuntimeData().PSSamplerModifiedBits |= originalPSWaterSamplerModifiedBits;
-	originalPSWaterSamplerModifiedBits = 0;
-}
-
-void PhysicalSky::Hooks::BSSkyShader_SetupGeometry::thunk(RE::BSShader* This, RE::BSRenderPass* Pass, uint32_t RenderFlags)
-{
-	globals::features::physicalSky.ModifySky();
-	func(This, Pass, RenderFlags);
-}
-
-void PhysicalSky::Hooks::BSSkyShader_RestoreGeometry::thunk(RE::BSShader* This, RE::BSRenderPass* Pass, uint32_t RenderFlags)
-{
-	globals::features::physicalSky.RestoreSamplers();
-	func(This, Pass, RenderFlags);
-}
-
-void PhysicalSky::Hooks::BSGrassShader_SetupGeometry::thunk(RE::BSShader* This, RE::BSRenderPass* Pass, uint32_t RenderFlags)
-{
-	func(This, Pass, RenderFlags);
-	globals::features::physicalSky.ModifyGrass();
-}
-
-void PhysicalSky::Hooks::BSGrassShader_RestoreGeometry::thunk(RE::BSShader* This, RE::BSRenderPass* Pass, uint32_t RenderFlags)
-{
-	func(This, Pass, RenderFlags);
-	globals::features::physicalSky.RestoreGrassSampler();
-}
-
-void PhysicalSky::Hooks::BSWaterShader_SetupGeometry::thunk(RE::BSShader* This, RE::BSRenderPass* Pass, uint32_t RenderFlags)
-{
-	func(This, Pass, RenderFlags);
-	globals::features::physicalSky.HoldWaterSampler();
-}
-
-bool PhysicalSky::Hooks::BSWaterShader_SetupTechnique::thunk(RE::BSShader* This, uint32_t Technique)
-{
-	const bool ok = func(This, Technique);
-	if (ok)
-		globals::features::physicalSky.ModifyWater();
-	return ok;
-}
-
-void PhysicalSky::Hooks::BSWaterShader_RestoreTechnique::thunk(RE::BSShader* This, uint32_t Technique)
-{
-	globals::features::physicalSky.RestoreWaterSampler();
-	func(This, Technique);
-}
-

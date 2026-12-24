@@ -837,16 +837,10 @@ struct ORGSunRays::Impl
 		if (!now.depth)
 			return missing("the scene depth at t17 is missing or cannot be imported");
 		auto& terrainShadows = globals::features::terrainShadows;
-		if (terrainShadows.loaded) {
-			auto* view = terrainShadows.GetShadowHeightSRV();
-			const auto& graphTerrain = ORGTerrainShadows::Get();
-			if (view && graphTerrain.IsActive() && view == graphTerrain.ShadowHeightSRV())
-				now.shadowHeights = { nullptr, std::string(ORGTerrainShadows::kShadowHeightId) };
-			// Before a heightmap there are no heights, and the shared constants turn terrain shadows off (EnableTerrainShadow), so
-			// the raymarch reads nothing. Heights that are not the graph's are an error.
-			if (view && !now.shadowHeights)
-				return missing("Terrain Shadows' heights are not the graph's");
-		}
+		// Before a heightmap there are no heights, and the shared constants turn terrain shadows off (EnableTerrainShadow), so the
+		// raymarch reads nothing.
+		if (terrainShadows.loaded && ORGTerrainShadows::Get().HasHeightmap())
+			now.shadowHeights = { nullptr, std::string(ORGTerrainShadows::kShadowHeightId) };
 		// Cloud Shadows publishes its occlusion cubemap at setup, for the session (ORGCloudShadows).
 		if (globals::features::cloudShadows.loaded)
 			now.cloudShadows = { nullptr, std::string(ORGCloudShadows::kOcclusionId) };

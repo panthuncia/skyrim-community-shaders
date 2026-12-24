@@ -45,10 +45,8 @@
 #include "State.h"
 #include "Utils/Game.h"
 #include "Utils/Logging.h"
-#include "Utils/NativeHooks.h"
 #include "Utils/Switches.h"
 
-#include <OpenRenderGraph/Host/HostOptions.h>
 #include <Render/LatchBlock.h>
 #include <Resources/ExternalTextureResource.h>
 #include <rhi_helpers.h>
@@ -88,8 +86,6 @@ namespace
 	constexpr std::uint32_t kPreviousTarget = RenderTarget::kIMAGESPACE_VOLUMETRIC_LIGHTING_PREVIOUS;
 	constexpr std::uint32_t kSwapTarget = RenderTarget::kIMAGESPACE_VOLUMETRIC_LIGHTING_COPY;
 	/** @brief Output 0 is kIMAGESPACE_VOLUMETRIC_LIGHTING. The apply reads the other one. */
-	constexpr std::uint32_t OutputOf(std::uint32_t a_output) { return a_output == 0 ? kVolumetricTarget : kPreviousTarget; }
-	constexpr std::uint32_t PreviousOf(std::uint32_t a_output) { return a_output == 0 ? kPreviousTarget : kVolumetricTarget; }
 
 	// Gate entries: noise, generate, the apply into either output, the blurs by output, then the depth copy.
 	constexpr std::uint32_t kNoiseEntry = 0;
@@ -197,30 +193,11 @@ namespace
 		return descriptor();
 	}
 
-	template <class T>
-	T DescriptorField(std::size_t a_offset)
-	{
-		T value{};
-		std::memcpy(&value, Descriptor() + a_offset, sizeof(T));
-		return value;
-	}
-
-	VolumeSize DescriptorSize()
-	{
-		return { DescriptorField<std::uint32_t>(0x30), DescriptorField<std::uint32_t>(0x34), DescriptorField<std::uint32_t>(0x38) };
-	}
-
 	/** @brief SE 100298, AE 107015. The weather's value while it has one, else 0. */
 	float TemporalFactor()
 	{
 		static REL::Relocation<float (*)()> temporal{ REL::RelocationID(100298, 107015) };
 		return temporal();
-	}
-
-	/** @brief As the VL render's helper wrote it (SE 527948, AE 414886). */
-	const std::byte* GenerateConstants()
-	{
-		return reinterpret_cast<const std::byte*>(REL::RelocationID(527948, 414886).address());
 	}
 
 	/** @brief The noise gradient the apply binds at t4 (SE 100475, AE 107193), the same one the sky binds. Null before it loads. */
@@ -254,12 +231,6 @@ namespace
 		return globals::features::volumetricLighting.loaded;
 	}
 
-	/** @brief In graph mode, with the feature on or off: the post stage holds the anchor, and the engine's VL has no D3D11 path inside a stage. */
-	bool Wanted()
-	{
-		return ORGVolumetricLighting::On();
-	}
-
 	/** @brief The render size and its last pixel. A per-frame constant, never a declaration. */
 	std::array<std::int32_t, 4> BlurArea()
 	{
@@ -273,7 +244,7 @@ namespace
 	constexpr std::uint32_t kBlurGroup = 256;
 	constexpr std::uint32_t kBlurWindow = static_cast<std::uint32_t>(VolumetricLighting::BlurWindow);
 
-	/** @brief As ShaderCache's GetImagespaceShaderDefines gives the D3D11 build. */
+	/** @brief As ShaderCache's GetImagespaceShaderDefines gives an engine ImageSpace shader. */
 	std::vector<std::pair<std::string, std::string>> FeatureDefines()
 	{
 		std::vector<std::pair<std::string, std::string>> defines;
@@ -347,10 +318,9 @@ namespace
 		mutable std::array<std::atomic<bool>, kGateEntries> passMade{};
 	};
 
-	/** @brief Held until the blur's call runs it. */
+	/** @brief This frame's work, from RenderNative until ApplyNative runs it. */
 	struct VLPending
 	{
-		bool generate = false;
 		VolumeSize size;
 		std::array<Float4, kGenerateRows + 1> generateConstants{};
 		float rangeFactor = 1.0f;
@@ -429,7 +399,7 @@ namespace
 	{
 		auto& game = Game();
 		Block block;
-		// The engine's VL switch, or with the feature on CS's own: native never gives the engine its settings (EarlyPrepass).
+		// The engine's VL switch, or with the feature on CS's own: CS never gives the engine its settings.
 		block.enabled = Global<bool>(527940, 414913);
 		if (auto& feature = globals::features::volumetricLighting; feature.loaded) {
 			const auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
@@ -484,14 +454,14 @@ namespace
 				}
 			}
 		}
-		// The composite's colour is a game colour. With Linear Lighting on, the D3D11 composite's render hook
-		// (ImageSpaceColorManagement) turns it into the working space; NativeColour does the same from these.
+		// The composite's colour is a game colour. With Linear Lighting on, NativeColour turns it into the
+		// working space from these.
 		auto& linear = globals::features::linearLighting;
 		block.linearLighting = linear.loaded && linear.IsLinearLightingActive();
 		block.acescg = block.linearLighting && linear.IsACEScgActive();
 		block.cascadeFlag = Global<std::int32_t>(513334, 391108) == 1;
 		block.temporal = TemporalFactor();
-		// The apply effect's no-temporal request (+0x9): the apply consumed it when it ran; native takes it here.
+		// The apply effect's no-temporal request (+0x9): it is taken here.
 		if (const auto manager = Global<std::uintptr_t>(527731, 414660); renders && manager)
 			if (const auto apply = At<std::uintptr_t>(manager, 0x170); apply && At<bool>(apply, 0x9)) {
 				*reinterpret_cast<bool*>(apply + 0x9) = false;
@@ -581,7 +551,6 @@ struct ORGVolumetricLighting::Impl
 		VolumeSize size;
 	};
 	std::optional<CommittedRun> committed;
-	bool inRender = false;
 	bool noiseDone = false;
 	bool announced = false;
 	static constexpr std::uint32_t kLateSkipsLogged = 16;
@@ -589,7 +558,6 @@ struct ORGVolumetricLighting::Impl
 	// The colour CheckColourLimit logged last.
 	std::optional<std::array<float, 3>> checkedColour;
 	Util::ReasonLog skipped{ fmt::format("{}: a frame has no volumetric lighting", kLogPrefix) };
-	Util::ReasonLog engineDispatches{ fmt::format("{}: the VL render's dispatch is withheld", kLogPrefix) };
 
 	/** @brief Made at a graph build. UINT32_MAX when the engine's table has none. */
 	std::uint32_t Sampler(SamplerModes a_modes)
@@ -719,7 +687,7 @@ struct ORGVolumetricLighting::Impl
 		auto& cloudShadows = globals::features::cloudShadows;
 		seen.shadowHeights = FeatureInput(!fixed->vanilla && terrainShadows.loaded, ORGTerrainShadows::kShadowHeightId);
 		seen.cloudShadows = FeatureInput(!fixed->vanilla && cloudShadows.loaded, ORGCloudShadows::kOcclusionId);
-		// As D3D11 binds them (VolumetricLighting::SetGenerateResources): the shadow volume Physical Sky's clouds wrote last frame,
+		// The shadow volume Physical Sky's clouds wrote last frame,
 		// since they write it after the generate. Until a cloud run wrote them the generate reads the null texture, which is no cloud.
 		const auto& physicalSky = globals::features::physicalSky;
 		seen.clouds = !fixed->vanilla && physicalSky.loaded && physicalSky.VolumetricCloudsEnabled() && ORGVolumetricClouds::OutputsWritten();
@@ -860,7 +828,7 @@ struct ORGVolumetricLighting::Impl
 				});
 			});
 		}
-		// The apply's last D3D11 step copies the main depth into kMAIN_COPY, which next frame's apply reads at t6.
+		// The main depth goes into kMAIN_COPY, which next frame's apply reads at t6.
 		add("depth-copy", FrameAnchors::PassKind::Copy, [this, shared] {
 			return MakeStep(*shared, kDepthCopyEntry, "depth-copy", [&](AnchorPasses::Builder& a_builder) {
 				a_builder.Add(AnchorPasses::Copy{ .name = "depth-copy",
@@ -890,47 +858,10 @@ struct ORGVolumetricLighting::Impl
 		return true;
 	}
 
-	// ---- The engine's calls ----
-
-	void BeginRender()
-	{
-		pending = {};
-		inRender = true;
-	}
-
-	/** @brief When it generated, its constants and volume size are this frame's work. */
-	void EndRender()
-	{
-		inRender = false;
-		if (!pending.generate)
-			return;
-		pending.size = DescriptorSize();
-		pending.rangeFactor = DescriptorField<float>(0x2C);
-		std::memcpy(pending.generateConstants.data(), GenerateConstants(), kGenerateBytes);
-		pending.generateConstants[kGenerateRows] = { pending.rangeFactor != 0.0f ? 1.0f / pending.rangeFactor : 0.0f, 0.0f, 0.0f, 0.0f };
-	}
-
-	std::uint32_t Apply(std::uint8_t* a_helper, std::uint32_t a_previous, std::uint32_t a_output)
-	{
-		// Helper +0x8 means the apply is on. +0x9 means no temporal blend this frame and is cleared by the apply.
-		if (!a_helper[0x8])
-			return a_previous;
-		const bool noTemporal = a_helper[0x9] != 0;
-		a_helper[0x9] = 0;
-		if (a_output == kVolumetricTarget && a_previous == kPreviousTarget)
-			pending.output = 0;
-		else if (a_output == kPreviousTarget && a_previous == kVolumetricTarget)
-			pending.output = 1;
-		else
-			skipped.Report(fmt::format("the apply's targets are {} and {}, not the VL pair", a_previous, a_output));
-		const auto depth = DescriptorField<std::uint32_t>(0x38);
-		pending.intensity = depth ? DescriptorField<float>(0x0) / static_cast<float>(depth) : 0.0f;
-		pending.temporal = noTemporal ? 0.0f : TemporalFactor();
-		return a_output;
-	}
+	// ---- The frame's run ----
 
 	/** @brief The frame's work runs on the graph now, with the client and the volume size of the adopted revision. */
-	void Blur(std::uint32_t a_source, std::uint32_t a_destination, std::uint32_t a_swap)
+	void Blur()
 	{
 		const auto clear = [&] { pending = {}; };
 		Observe();
@@ -941,43 +872,12 @@ struct ORGVolumetricLighting::Impl
 				logger::warn("{}: frame {} has no volumetric lighting after the first one ran ({}){}", kLogPrefix, globals::state->frameCount, a_reason,
 					++lateSkips == kLateSkipsLogged ? "; later ones are counted only" : "");
 		};
-		if (!pending.output) {
-			skip("the blur ran without an apply on the VL pair");
-			return clear();
-		}
 		const std::uint32_t output = *pending.output;
-		if (a_source != OutputOf(output) || a_destination != PreviousOf(output) || a_swap != kSwapTarget) {
-			skip(fmt::format("the blur's targets are {}, {} and {}, not the apply's", a_source, a_destination, a_swap));
-			return clear();
-		}
-		if (!pending.generate) {
-			skip("the apply ran without the VL render's generate this frame");
-			return clear();
-		}
-		if (!volume) {
-			skip("the engine gave no volume size yet");
-			return clear();
-		}
 		if (!client.Registered()) {
 			skip("the client is not registered yet (the first revision after a VL render found the sky's noise gradient registers it)");
 			return clear();
 		}
-		// The adopted revision's values give the size its builds' registration made the volume at.
-		const auto extent = volume.AdoptedExtent();
-		const VolumeSize size{ extent[0], extent[1], extent[2] };
-		// With the feature off, the engine's new size reaches the next Begin's variable, and its version switches in with a later
-		// revision. The frames before that have no volumetric lighting. Not a late skip: no warning.
-		if (fixed->vanilla && size != pending.size) {
-			skipped.Report(fmt::format("the engine renders a {}x{}x{} volume, and the adopted revision's is {}x{}x{} until its new size switches in",
-				pending.size.width, pending.size.height, pending.size.depth, size.width, size.height, size.depth));
-			return clear();
-		}
-		// With the feature on, the engine was given the adopted revision's quality at EarlyPrepass, so its size is the bound version's.
-		if (size != pending.size)
-			Fatal(fmt::format("the engine renders a {}x{}x{} volume, but the adopted revision's is {}x{}x{}", pending.size.width, pending.size.height,
-				pending.size.depth, size.width, size.height, size.depth));
-
-		VLRun next{ .output = output, .size = size, .noise = !noiseDone };
+		VLRun next{ .output = output, .size = pending.size, .noise = !noiseDone };
 		auto& data = next.data;
 		const auto& noiseSize = fixed->noiseSize;
 		data.noise = { static_cast<float>(noiseSize.width), static_cast<float>(noiseSize.height), static_cast<float>(noiseSize.depth), 0.0f };
@@ -1072,7 +972,6 @@ struct ORGVolumetricLighting::Impl
 		const auto& d = block->descriptor;
 		const auto rows = GenerateRows(*block, camera, size, rendered.counter);
 		++rendered.counter;
-		pending.generate = true;
 		pending.size = size;
 		pending.rangeFactor = d[11];
 		std::copy(rows.begin(), rows.end(), pending.generateConstants.begin());
@@ -1122,78 +1021,17 @@ struct ORGVolumetricLighting::Impl
 	{
 		if (!pending.output)
 			return;
-		const auto output = *pending.output;
-		Blur(OutputOf(output), PreviousOf(output), kSwapTarget);
+		Blur();
 	}
 };
 
 ORGVolumetricLighting::ORGVolumetricLighting() = default;
 ORGVolumetricLighting::~ORGVolumetricLighting() = default;
 
-struct ORGVolumetricLightingDetours
-{
-	static ORGVolumetricLighting::Impl* Taking()
-	{
-		auto& self = ORGVolumetricLighting::Get();
-		return self.IsActive() && FrameAnchors::IsRenderOwner() ? self.impl.get() : nullptr;
-	}
-
-	/** @brief The VL render (SE 100306, AE 107023). Its CPU work runs and its dispatches are withheld. */
-	struct Render
-	{
-		static void thunk(void* a_descriptor, void* a_camera, std::uintptr_t a_third, std::uintptr_t a_fourth)
-		{
-			auto* impl = Taking();
-			if (!impl) {
-				func(a_descriptor, a_camera, a_third, a_fourth);
-				return;
-			}
-			impl->BeginRender();
-			func(a_descriptor, a_camera, a_third, a_fourth);
-			impl->EndRender();
-		}
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
-
-	/** @brief ApplyVL (SE 100475, AE 107193). The helper is at ImageSpaceManager+0x170. */
-	struct Apply
-	{
-		static std::uint32_t thunk(std::uint8_t* a_helper, std::uint32_t a_previous, std::uint32_t a_output)
-		{
-			auto* impl = Taking();
-			if (!impl || !a_helper)
-				return func(a_helper, a_previous, a_output);
-			return impl->Apply(a_helper, a_previous, a_output);
-		}
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
-
-	/** @brief The VL blur (SE 100486, AE 107206). The helper is at ImageSpaceManager+0x188. */
-	struct Blur
-	{
-		static std::uint32_t thunk(void* a_helper, std::uint32_t a_source, std::uint32_t a_destination, std::uint32_t a_swap)
-		{
-			auto* impl = Taking();
-			if (!impl)
-				return func(a_helper, a_source, a_destination, a_swap);
-			impl->Blur(a_source, a_destination, a_swap);
-			return a_destination;
-		}
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
-};
-
 void ORGVolumetricLighting::Install()
 {
-	if (!Wanted())
-		return;
-	stl::detour_thunk<ORGVolumetricLightingDetours::Render>(REL::RelocationID(100306, 107023));
-	stl::detour_thunk<ORGVolumetricLightingDetours::Apply>(REL::RelocationID(100475, 107193));
-	stl::detour_thunk<ORGVolumetricLightingDetours::Blur>(REL::RelocationID(100486, 107206));
-	NativeHooks::ReplacedBy<ORGVolumetricLightingDetours::Render, ORGVolumetricLightingDetours::Apply, ORGVolumetricLightingDetours::Blur>(
-		"the volumetric lighting passes (ORGVolumetricLighting::RenderNative)");
 	InstallCapture();
-	logger::info("{}: hooks installed (the VL render, ApplyVL, the VL blur)", kLogPrefix);
+	logger::info("{}: its capture is installed", kLogPrefix);
 }
 
 void ORGVolumetricLighting::Setup()
@@ -1216,7 +1054,7 @@ void ORGVolumetricLighting::Setup()
 		if (fixed->outputFormat == rhi::Format::Unknown || fixed->outputFormat != formatOf(kPreviousTarget))
 			Fatal("the VL targets have no render target view, or two formats");
 
-		// Same defines as the D3D11 builds. With the feature off the engine's shaders get no feature define.
+		// With the feature off the engine's shaders get no feature define.
 		fixed->vanilla = !FeatureOn();
 		fixed->windows = !fixed->vanilla && globals::features::interiorSun.HasShaderDefine(RE::BSShader::Type::ImageSpace) && globals::features::interiorSun.loaded;
 		auto defines = fixed->vanilla ? std::vector<std::pair<std::string, std::string>>{} : FeatureDefines();
@@ -1228,7 +1066,7 @@ void ORGVolumetricLighting::Setup()
 		};
 		fixed->noise = compute("ISPerlinNoiseCS.hlsl", ShaderBindings::Words<NoiseBlock>());
 		fixed->generate = compute("ISVolumetricLightingAccumulateCS.hlsl", fixed->windows ? ShaderBindings::Words<WindowGenerateBlock>() : ShaderBindings::Words<GenerateBlock>());
-		computeDefines.emplace_back("WINDOW", VolumetricLighting::BlurWindowDefine);
+		computeDefines.emplace_back("WINDOW", std::to_string(VolumetricLighting::BlurWindow));
 		fixed->blurH = compute("ISVolumetricLightingBlurHCS.hlsl", ShaderBindings::Words<BlurBlock>());
 		fixed->blurV = compute("ISVolumetricLightingBlurVCS.hlsl", ShaderBindings::Words<BlurBlock>());
 		RasterProgram::Desc apply{};
@@ -1289,7 +1127,7 @@ bool ORGVolumetricLighting::NativeActive()
 std::array<float, 3> ORGVolumetricLighting::NativeColour()
 {
 	// AE 107017: the sun shadow light's diffuse blended toward the descriptor's colour by its blend factor, in Linear Lighting's
-	// working space as the D3D11 composite's render hook gives it.
+	// working space.
 	const auto* block = Snapshot::CurrentBlock<Block>();
 	if (!block)
 		return {};
@@ -1321,15 +1159,3 @@ void ORGVolumetricLighting::ApplyNative()
 	if (impl)
 		impl->ApplyNative();
 }
-
-bool ORGVolumetricLighting::TakeEngineDispatch(std::string_view a_computeShader)
-{
-	if (!impl || !impl->inRender)
-		return false;
-	if (a_computeShader == "ISVolumetricLightingGenerateCS")
-		impl->pending.generate = true;
-	else if (a_computeShader != "ISVolumetricLightingRaymarchCS")
-		impl->engineDispatches.Report(fmt::format("{} (the noise volume is made on the graph)", a_computeShader.empty() ? "an unnamed shader" : a_computeShader));
-	return true;
-}
-

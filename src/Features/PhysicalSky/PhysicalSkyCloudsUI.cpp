@@ -59,16 +59,13 @@ void PhysicalSky::DrawCloudStatus()
 		settings.enableVolumetricClouds = true;
 
 	if (settings.enableVolumetricClouds) {
-		const bool ready = VolumetricCloudsEnabled() && ShadersOK();
+		const bool ready = VolumetricCloudsEnabled() && CloudInputsReady();
 		ImGui::SameLine();
 		Util::Badge(ready ? T(TKEY("cloud_status_ready"), "Ready") : T(TKEY("cloud_status_unavailable"), "Not Ready"),
 			ready ? Util::Colors::GetSuccess() : Util::Colors::GetWarning());
 		if (ImGui::IsItemHovered())
 			Util::AddTooltip(T(TKEY("cloud_status_tooltip"),
-				"Ready means the cloud shaders and the generated shape noise are available. Not Ready usually means shaders are still compiling or a required cloud texture is missing."));
-		if (volumetricScreenResourcesFailed)
-			Util::Text::WrappedWarning("%s", T(TKEY("cloud_targets_failed"),
-												 "Volumetric clouds are off for this session because their screen targets could not be created, usually from running out of video memory. Restart the game to retry."));
+				"Ready means the cloud textures and the generated shape noise are available. Not Ready usually means a required cloud texture is missing."));
 	}
 
 	if (scene) {
@@ -222,9 +219,6 @@ void PhysicalSky::SettingsWeatherEffects()
 		Util::HoverTip(T(TKEY("lightning_color_tooltip"), "Tint of the bolt, the cloud glow and the light they cast."));
 		settings.SanitizeLightning();
 		ImGui::Text(T(TKEY("lightning_duration"), "Discharge Duration: %.2f s"), ((settings.lightning.strokeCount - 1) * settings.lightning.strokeInterval + settings.lightning.strokeDuration) * 0.001f);
-		if (settings.enableVolumetricClouds && settings.lightningIntensity > 0.f && !ORGVolumetricClouds::On() &&
-			(!csLightningQuery || !csLightningComposite || !csLightningCubeComposite))
-			Util::Text::Error("%s", T(TKEY("lightning_unavailable"), "Lightning rendering is unavailable. Nonzero Lightning Intensity still suppresses vanilla flashes and thunder. See the log for details."));
 		if (ImGui::Button(T(TKEY("lightning_trigger"), "New Lightning")))
 			lightning.Trigger();
 		Util::HoverTip(T(TKEY("lightning_trigger_desc"), "Creates a new source using the current distance, radius and event chances. Requires active Physical Sky lightning and a suitable cloud."));
@@ -323,7 +317,7 @@ void PhysicalSky::DrawCloudWeatherPreview(bool middle, bool standalone)
 				Util::Text::WrappedSecondary("%s", T(TKEY("cloud_preview_height_legend"), "Black: layer base; white: top of the layer's height range"));
 			const uint32_t component = middle ? std::array{ 1u, 4u, 2u, 3u }[channel] : std::array{ 1u, 2u, 1u, 2u }[channel];
 			const float width = std::max(1.f, std::min(ImGui::GetContentRegionAvail().x, ImGui::GetFontSize() * (standalone ? 32.f : 20.f)));
-			const auto* inputs = ORGVolumetricClouds::On() ? ORGVolumetricClouds::LatestInputs() : nullptr;
+			const auto* inputs = ORGVolumetricClouds::LatestInputs();
 			TextureViewer::Image(!inputs ? FrameAnchors::Texture{} : middle   ? inputs->middleWeather :
 																 channel >= 2 ? inputs->ndfHeight :
 																				inputs->ndfModeling,

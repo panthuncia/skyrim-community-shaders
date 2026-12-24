@@ -3,23 +3,21 @@
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Port.h"
 
-#include <d3d11.h>
 #include <memory>
 #include <string_view>
 
 /**
-* @brief Atmosphere and Fog on the render graph, in guest and native mode. The plain D3D11 mode keeps ViewAtmosphere's own path.
+* @brief Atmosphere and Fog on the render graph.
 *
 * Two clients, both declared at Setup and following the frame revisions (RenderGraph/Frame/Declare.h):
 * - "cs.view-atmosphere" at the Prepass anchor owns the medium the shaders read through Common/ViewAtmosphere.hlsli: the
-*   luminance and transmittance atlases and the parameters buffer. They are published once, and exported for DCLF's frame
+*   luminance and transmittance atlases and the parameters buffer. They are published once, and read by DCLF's frame
 *   textures at t104, t107 and t108. The atlas is declared on the size settings and the display size. While the shared volume
 *   is on (SharedVolumeAt), the client also runs its inject and integrate passes (ORGViewAtmosphereVolume) and the atlas has its
 *   full size. Otherwise the atlas is one texel, the parameters say "no medium", and Exponential Height Fog's own graph volumes
 *   are the fog.
-* - "cs.view-atmosphere.composite" at EngineDraws, after the water: the post-water composite of the medium into kMAIN.
 * - "cs.view-atmosphere.composite" at EngineDraws, after the water: the post-water composite of the medium, Physical Sky's
-*   clouds and lightning into kMAIN. On while the fog is on or Physical Sky renders, as on D3D11. Its steps are in the
+*   clouds and lightning into kMAIN. On while the fog is on or Physical Sky renders. Its steps are in the
 *   deferred+water and sun stages, beside the water's. It switches in with the revision that holds it, and PostWaterComposite
 *   with it.
 * Setup failures are fatal. Render thread throughout. Free of ORG/Vulkan includes.
@@ -54,7 +52,7 @@ public:
 
 	/**
 	* @brief Whether the adopted revision runs the shared volume, so it replaces Exponential Height Fog's volumes and Physical Sky's
-	* AP shadow this frame. ViewAtmosphere::IsPrepared answers it in the graph modes. Stable within a frame.
+	* AP shadow this frame. ViewAtmosphere::IsPrepared answers it. Stable within a frame.
 	*/
 	bool SharedVolumeActive() const;
 
@@ -63,7 +61,7 @@ public:
 
 	/**
 	* @brief Whether the shared volume runs for a revision's values: the toggle, Physical Sky rendering, and the post-water
-	* composite on, as ViewAtmosphere::Prepare asks on D3D11. The fog's volumes are one texel while it does (their existence rule),
+	* composite on. The fog's volumes are one texel while it does (their existence rule),
 	* and their ids stay published. False before Setup.
 	*/
 	bool SharedVolumeAt(const RenderGraph::Frame::Inputs& a_in) const;

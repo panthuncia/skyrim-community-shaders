@@ -10,32 +10,20 @@
 #include <string_view>
 #include <vector>
 
-class Texture2D;
-
-namespace GraphResources
-{
-	class Texture2D;
-}
-
-namespace org
-{
-	class ExternalTextureResource;
-}
-
 namespace FrameAnchors
 {
 	class Texture;
 }
 
 /**
-* @brief Cloud Shadows' occlusion copy and layer operations on the render graph, in graph mode.
+* @brief Cloud Shadows' occlusion copy and layer operations on the render graph.
 *
 * Each cloud layer drawn into a reflection face also writes its occlusion into one of 32 layer cubemaps. At the first
 * reflections prepass of a frame a changed last layer is copied into the occlusion cubemap every reader samples. A copy has no
 * indirect form, so this is a gated compute copy and the recording stays the same.
 * The clears and copies of layer faces between draws are queued as layer operations and run at the next anchor as a gather
 * pass then a scatter pass.
-* In graph mode a setup failure, and any other refusal of the occlusion copy or a layer operation, is fatal. Render thread
+* A setup failure, and any refusal of the occlusion copy or a layer operation, is fatal. Render thread
 * throughout. Free of ORG/Vulkan includes.
 */
 class ORGCloudShadows : public RenderGraph::Port<ORGCloudShadows>
@@ -46,31 +34,20 @@ public:
 	/** @brief The occlusion cubemap's published id. */
 	static constexpr std::string_view kOcclusionId = "CloudShadows::Occlusion";
 
-	/** @brief Every graph user takes a layer through this: its twin, so one resource serves them all. Null before the layer is made. */
+	/** @brief Every graph user takes a layer through this: one resource serves them all. Null before the layer is made. */
 	static FrameAnchors::Texture ImportLayer(int a_layer);
 
 	/** @brief Empty before the layer is made. */
 	static std::string PublishedLayerId(int a_layer);
 
 	/**
-	* @brief Makes a persistent, exported, published cube twin for a layer. It lives as long as the game, since D3D11 keeps drawing into its export.
-	* @return A wrapper with an SRV for Cloud Shadows, the same one when made again. Null outside graph mode: make a D3D11 texture.
-	* In graph mode a failure is fatal.
+	* @brief Call at SetupResources. Makes the layers and the occlusion cubemap, R8 cubemaps of the reflection cubemap's shape that live as
+	* long as the game, and declares the clients. A failure is fatal.
 	*/
-	static Texture2D* MakeLayer(int a_layer, const D3D11_TEXTURE2D_DESC& a_desc, const D3D11_SHADER_RESOURCE_VIEW_DESC& a_srvDesc, const char* a_name);
+	void Setup(const D3D11_TEXTURE2D_DESC& a_reflections);
 
-	/** @brief Call at SetupResources after the layers exist. @return Whether the graph path runs: false outside graph mode. In graph mode a failure is fatal. */
-	bool Setup();
-
-	/**
-	* @brief The ReflectionsPrepass anchor runs it right after the features' reflection prepasses.
-	* @param a_copy Whether the anchor's next run copies. True for a changed occlusion while Cloud Shadows' capture window is current.
-	* @return False outside graph mode, where the copy is on D3D11. In graph mode true, or fatal before setup.
-	*/
-	bool QueueOcclusionCopy(bool a_copy);
-
-	/** @brief t25 and t26. Null when inactive. */
-	ID3D11ShaderResourceView* OcclusionSRV() const;
+	/** @brief The next ReflectionsPrepass run copies the last layer into the occlusion cubemap. Fatal before setup. */
+	void QueueOcclusionCopy();
 
 	/** @brief The anchor whose next run does the operation. */
 	enum class LayerOpPoint : std::uint8_t
@@ -90,10 +67,9 @@ public:
 	static constexpr std::uint8_t kClearOp = 0xFF;
 
 	/**
-	* @brief Render thread. False outside graph mode, where the caller does it on D3D11. In graph mode a refusal is fatal: no
-	* setup, an op out of range, another anchor's ops still queued, no scheduled run of the anchor, or a full scratch array.
+	* @brief Render thread. A refusal is fatal: no setup, an op out of range, another anchor's ops still queued, no scheduled run of the anchor, or a full scratch array.
 	*/
-	bool QueueLayerOp(LayerOpPoint a_point, LayerOp a_op);
+	void QueueLayerOp(LayerOpPoint a_point, LayerOp a_op);
 
 	~ORGCloudShadows();
 
@@ -105,8 +81,8 @@ private:
 	friend class RenderGraph::Port<ORGCloudShadows>;
 	ORGCloudShadows();
 
-	/** @brief After Setup. Every layer is a twin in graph mode, so a failure is fatal. */
-	void SetupLayerOps();
+	/** @brief After Setup made the layers, whose description is a_layer. */
+	void SetupLayerOps(const D3D11_TEXTURE2D_DESC& a_layer);
 
 	std::shared_ptr<Impl> impl;
 	std::shared_ptr<LayerOps> layerOps;

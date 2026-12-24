@@ -1,7 +1,6 @@
 #include "ShadowCascadeCacheFix.h"
 
 #include "EnginePorts/Engine.h"
-#include "Features/TerrainShadows.h"
 #include "Globals.h"
 #include "State.h"
 
@@ -245,14 +244,6 @@ void ShadowCascadeCacheFix::CascadeDrawn(const RE::BSShadowDirectionalLight* lig
 	auto& state = cascades[desc.shadowmapIndex];
 	state.lightTransform = desc.lightTransform;
 	++state.drawCount;
-}
-
-bool ShadowCascadeCacheFix::SkipsTerrain(const RE::BSShaderAccumulator* accumulator)
-{
-	if (!accumulator || cascadeCount < 2 || cascades[cascadeCount - 1].accumulator != accumulator)
-		return false;
-	auto& terrainShadows = globals::features::terrainShadows;
-	return terrainShadows.settings.ReplaceFarCascadeTerrain && terrainShadows.IsShadowMapReady();
 }
 
 bool ShadowCascadeCacheFix::BSShadowDirectionalLight_UpdateCamera::thunk(RE::BSShadowDirectionalLight* light, const RE::NiCamera* viewCamera)

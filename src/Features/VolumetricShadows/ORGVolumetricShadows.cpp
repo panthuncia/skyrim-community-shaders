@@ -37,7 +37,7 @@ namespace
 	constexpr const char* kBlurShader = "VolumetricShadows/BlurShadowCS.hlsl";
 	constexpr std::int32_t kOrder = 100;
 
-	// 512x512 with two mips, mip 0 for cascade 1 and mip 1 for cascade 0, as the D3D11 path makes it.
+	// 512x512 with two mips, mip 0 for cascade 1 and mip 1 for cascade 0.
 	constexpr UINT kCopySize = 512;
 	constexpr UINT kMips = 2;
 	// BlurShadowCS's GROUP_SIZE.
@@ -97,7 +97,7 @@ namespace
 		RenderGraph::Programs::Fixed<ComputeProgram> blurHorizontal;
 		RenderGraph::Programs::Fixed<ComputeProgram> blurVertical;
 		org::OwnedDescriptorBinding sampler;
-		std::unique_ptr<GraphResources::Texture2D> shadowCopy;  // exported, engine draws and DCLF read it at t18
+		RenderGraph::Frame::DeclaredTexture2D shadowCopy;       // draws read it at t18
 		std::unique_ptr<GraphResources::Texture2D> blurTemp;    // transient
 		std::shared_ptr<RenderGraph::RunGate> gate;               // opened by the commit
 	};
@@ -158,7 +158,7 @@ namespace
 			auto& copy = *a_resources->shadowCopy;
 			auto& temp = *a_resources->blurTemp;
 			for (std::uint32_t mip = 0; mip < kMips; ++mip) {
-				// One cascade into its mip, with the volumetric copy's depth folded in. Both read as the D3D11 path's Texture2DArray view.
+				// One cascade into its mip, with the volumetric copy's depth folded in. Both are read as arrays.
 				builder.Add(Dispatch{ .name = fmt::format("downsample-mip{}", mip),
 					.program = a_resources->downsample[mip].Get(),
 					.bindings = { Bind::SrvArray(a_inputs.cascades), Bind::SrvArray(a_inputs.volumetric ? a_inputs.volumetric : a_inputs.cascades),
@@ -180,7 +180,7 @@ namespace
 			a_resources->shadowCopy->Register(a_graph);
 			a_resources->blurTemp->Register(a_graph);
 		};
-		// Only with directional shadows, as the D3D11 path.
+		// Only with directional shadows.
 		client.active = [complete] { return complete && globals::state->HasDirectionalShadows(); };
 		// Directional shadows follow the cell and are read at frame start. The cascades need no bit of their own, since builds only make passes with them.
 		client.declared = [] { return globals::state->HasDirectionalShadows(); };
@@ -220,8 +220,6 @@ ORGVolumetricShadows::~ORGVolumetricShadows() = default;
 void ORGVolumetricShadows::Setup()
 {
 	impl.reset();
-	if (!On())
-		return;
 	SetupHost();
 	auto resources = std::make_shared<Resources>();
 	for (std::uint32_t mip = 0; mip < kMips; ++mip)
@@ -234,13 +232,12 @@ void ORGVolumetricShadows::Setup()
 	resources->blurVertical = RenderGraph::Programs::Queue("VolumetricShadows",
 		ComputeProgram::Desc{ .source = kBlurShader, .constantWords = ShaderBindings::Words<BlurBlock>(), .defines = { { L"BLUR_VERTICAL", L"1" } } });
 	resources->sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
-	// Read in later frames too, since reflections draw before this frame's copy. Exported, so never aliased.
-	resources->shadowCopy = std::make_unique<GraphResources::Texture2D>(CopyDesc(), std::string(kShadowCopyId),
-		GraphResources::Options{ .lifetime = GraphResources::Lifetime::History, .d3d11 = GraphResources::Export::SRV });
+	// Read in later frames too, since reflections draw before this frame's copy.
+	resources->shadowCopy = RenderGraph::Frame::DeclareTexture2D(std::string(kShadowCopyId), RenderGraph::Frame::Dependencies{}, [](const RenderGraph::Frame::Inputs&) { return CopyDesc(); }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::History, .birth = RenderGraph::Frame::Birth::Zero() });
 	resources->blurTemp = std::make_unique<GraphResources::Texture2D>(CopyDesc(), "VolumetricShadows::ShadowBlurTemp", GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
 	resources->gate = RenderGraph::RunGate::Create(kClientId, kGateEntries);
-	if (!resources->sampler || !resources->shadowCopy->SRV())
-		Fatal("its sampler or the shadow copy's view could not be created");
+	if (!resources->sampler)
+		Fatal("its sampler could not be created");
 	auto state = std::make_unique<Impl>();
 	state->resources = resources;
 	// The client follows the engine's cascades (one event a session, when the engine's targets are made). Its first evaluation is
@@ -257,9 +254,10 @@ void ORGVolumetricShadows::Setup()
 	// DCLF's colour passes read it by name, ordered after the blurs. Published once, for the session.
 	PublishedResources::Publish(*resources->shadowCopy);
 	impl = std::move(state);
-	logger::info("[ORG] Volumetric Shadows runs on the render graph at EarlyPrepass (shared map aliasable {}, temporary aliasable {}); its client "
-				 "follows the frame revisions",
-		resources->shadowCopy->Aliasable(), resources->blurTemp->Aliasable());
+	logger::info(
+		"[ORG] Volumetric Shadows runs on the render graph at EarlyPrepass (temporary aliasable {}); its client follows the "
+		"frame revisions",
+		resources->blurTemp->Aliasable());
 }
 
 void ORGVolumetricShadows::UpdateImports()
@@ -276,19 +274,13 @@ void ORGVolumetricShadows::CheckShadowMaskInput(ID3D11ShaderResourceView* a_shad
 	if (!IsActive() || impl->inputChecked || !a_shadowMap)
 		return;
 	impl->inputChecked = true;
-	// The field may be a tripwire handle while a_shadowMap is DXVK's, so compare what they wrap.
+	// Either may be a tripwire handle, so compare what they wrap.
 	using RenderGraph::Engine::Tripwire::Unwrap;
 	auto* expected = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils[kCascades].depthSRV;
 	if (Unwrap(a_shadowMap) == Unwrap(expected)) {
 		logger::info("[ORG] Volumetric Shadows: the shadow mask's t4 is the engine's cascade map, as the passes read it");
 		return;
 	}
-	// Going back to D3D11 here would withdraw the published map outside a revision, from graphs built on it.
 	Fatal("the shadow mask's t4 is not the cascade map the passes read");
-}
-
-ID3D11ShaderResourceView* ORGVolumetricShadows::SharedShadowMapSRV() const
-{
-	return IsActive() ? impl->resources->shadowCopy->SRV() : nullptr;
 }
 

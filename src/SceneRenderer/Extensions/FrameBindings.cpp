@@ -537,13 +537,19 @@ namespace SceneRenderer::Extensions
 		return static_cast<ID3D11ShaderResourceView*>(view);
 	}
 
+	std::string_view MainGraphIdOf(const FrameTextureEntry& a_texture)
+	{
+		const auto id = a_texture.graphId();
+		return id.empty() && a_texture.standingGraphId ? a_texture.standingGraphId() : id;
+	}
+
 	bool FrameTextureIndex(GraphTextureReader a_reader, std::uint32_t a_register, const FrameTextureEntry& a_texture, const ID3D11ShaderResourceView* a_view,
 		std::uint32_t& a_index)
 	{
 		if (!a_texture.graphId)
 			return GraphTextureIndex(a_reader, a_register, a_texture.name, a_view, a_texture.graphResources, a_index);
 		// Only an id the registration lists, which is a static string, so the log may keep it.
-		const std::string_view asked = a_texture.graphId();
+		const std::string_view asked = a_reader == GraphTextureReader::Faces ? a_texture.graphId() : MainGraphIdOf(a_texture);
 		const auto listed = asked.empty() ? a_texture.graphResources.end() : std::ranges::find(a_texture.graphResources, asked);
 		std::string_view read;
 		if (listed != a_texture.graphResources.end()) {

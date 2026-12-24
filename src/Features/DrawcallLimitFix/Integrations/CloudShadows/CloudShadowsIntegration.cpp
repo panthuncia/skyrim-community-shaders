@@ -15,40 +15,33 @@ namespace DCLF::Integrations::CloudShadows
 {
 	namespace
 	{
-		// The view ReflectionsPrepass binds at t25, a persistent copy of the last cloud layer.
-		// Only on a frame whose water reflection ran that prepass with the full sky and a climate, and while the capture window is current.
-		// On the ORG path the view is the published cubemap's export, so commits read it ordered after its copy.
-		bool Bound()
+		// The occlusion on a frame whose water reflection ran ReflectionsPrepass with the full sky and a climate, while the capture window
+		// is current. The faces read only this.
+		std::string_view OcclusionId()
 		{
 			auto& cloudShadows = globals::features::cloudShadows;
-			if (!cloudShadows.loaded || !globals::state->activeReflections || !cloudShadows.OcclusionSRV() || !cloudShadows.OcclusionCurrent())
-				return false;
+			if (!cloudShadows.loaded || !globals::state->activeReflections || !cloudShadows.OcclusionCurrent())
+				return {};
 			// The sky's mode and climate as the update's capture took them.
 			const auto& snapshot = Snapshot::Current();
 			const auto* frame = snapshot ? snapshot->Block<::CloudShadows::Block>() : nullptr;
-			return frame && Snapshot::Core().fullSky && frame->climate;
+			return frame && Snapshot::Core().fullSky && frame->climate ? ORGCloudShadows::kOcclusionId : std::string_view{};
 		}
 
-		void* CloudOcclusionView()
-		{
-			return Bound() ? globals::features::cloudShadows.OcclusionSRV() : nullptr;
-		}
-
-		// What BindOcclusion binds every frame for the main view: the copy while the capture window is current.
-		void* StandingOcclusionView()
+		// The main view reads the last copy on any frame while the capture window is current.
+		std::string_view StandingOcclusionId()
 		{
 			auto& cloudShadows = globals::features::cloudShadows;
-			return cloudShadows.loaded && cloudShadows.OcclusionCurrent() ? cloudShadows.OcclusionSRV() : nullptr;
+			return cloudShadows.loaded && cloudShadows.OcclusionCurrent() ? ORGCloudShadows::kOcclusionId : std::string_view{};
 		}
 
-		// Only the engine's own cloud draws bind the self shadow. The scene renderer's draws read the null cubemap.
-		void* NoSelfShadow() { return nullptr; }
+		void* NoView() { return nullptr; }
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "cloud shadows occlusion", .textureRegister = kCloudOcclusionRegister,
-				.view = &CloudOcclusionView, .standingView = &StandingOcclusionView, .graphResources = { ORGCloudShadows::kOcclusionId } });
-			a_context.RegisterFrameTexture({ .name = "cloud shadows self shadow", .textureRegister = kSelfShadowRegister, .view = &NoSelfShadow });
+			a_context.RegisterFrameTexture({ .name = "cloud shadows occlusion", .textureRegister = kCloudOcclusionRegister, .view = &NoView, .graphResources = { ORGCloudShadows::kOcclusionId }, .graphId = &OcclusionId, .standingGraphId = &StandingOcclusionId });
+			// Only the sky's own cloud draws read a self shadow (SkyNative.cpp). The scene renderer's draws read the null cubemap.
+			a_context.RegisterFrameTexture({ .name = "cloud shadows self shadow", .textureRegister = kSelfShadowRegister, .view = &NoView });
 		}
 	}
 

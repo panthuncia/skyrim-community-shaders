@@ -2,7 +2,6 @@
 #include <rhi_interop_vulkan.h>
 
 #include "Features/PhysicalSky/ORGPhysicalSky.h"
-#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Fatal.h"
 
 #include "Buffer.h"
@@ -21,7 +20,6 @@
 #include "ORGDeferredComposite.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
-#include "RenderGraph/D3D11Wrapper.h"
 #include "RenderGraph/DepthViewSource.h"
 #include "EnginePorts/Targets/TargetRef.h"
 #include "RenderGraph/Frame/Declare.h"
@@ -38,7 +36,6 @@
 #include "State.h"
 #include "Utils/Game.h"
 
-#include <OpenRenderGraph/Host/HostOptions.h>
 #include <Resources/GloballyIndexedResource.h>
 #include <Render/LatchBlock.h>
 
@@ -80,7 +77,7 @@ namespace
 	constexpr std::int32_t kCompositeOrder = 10;
 
 	/**
-	* @brief The AP shadow pass's latch (PhysicalSky/ApShadow.hlsli). The light's bytes are those D3D11's structured buffer holds,
+	* @brief The AP shadow pass's latch (PhysicalSky/ApShadow.hlsli). The light's bytes,
 	* then the light count and the clear flag ShadowAccum's ORG build reads.
 	*/
 	struct ShadowLatch
@@ -108,7 +105,7 @@ namespace
 	struct CompositeInputs
 	{
 		std::uint32_t main = 0;  // the engine target the graph composite writes
-		bool depth = false;      // with Dynamic Cubemaps only, as the D3D11 composite binds it
+		bool depth = false;      // with Dynamic Cubemaps only
 		bool clouds = false;     // the clouds' reprojected targets and lightning channels, read by their ids
 
 		bool operator==(const CompositeInputs&) const = default;
@@ -177,7 +174,7 @@ namespace
 		}
 	}
 
-	/** @brief The 2D LUTs by Lut, empty for the 3D AP LUT or a D3D11 texture. Declared with no dependencies: one version each. */
+	/** @brief The 2D LUTs by Lut, empty for the 3D AP LUT. Declared with no dependencies: one version each. */
 	std::array<RenderGraph::Frame::DeclaredTexture2D, kLutCount>& Twins2D()
 	{
 		static std::array<RenderGraph::Frame::DeclaredTexture2D, kLutCount> s_twins;
@@ -197,10 +194,10 @@ namespace
 		return s_twin;
 	}
 
-	/** @brief The sky tail's twin, the sky-view LUT's fixed shape. History: the next frame's reflection faces read it. */
-	std::unique_ptr<GraphResources::Texture2D>& SkyTailTwin()
+	/** @brief The sky tail, the sky-view LUT's fixed shape. History: the next frame's reflection faces read it. */
+	RenderGraph::Frame::DeclaredTexture2D& SkyTailTwin()
 	{
-		static std::unique_ptr<GraphResources::Texture2D> s_twin;
+		static RenderGraph::Frame::DeclaredTexture2D s_twin;
 		return s_twin;
 	}
 
@@ -211,18 +208,18 @@ namespace
 		return Twins2D()[static_cast<std::size_t>(a_lut)].Get();
 	}
 
-	// D3D11 writes them only on frames the graph does not, read them always, and the next frame's reflection faces read them.
+	// The next frame's reflection faces read them, before that frame writes them.
 	GraphResources::Options LutOptions(Lut a_lut)
 	{
 		GraphResources::Options options{ .lifetime = a_lut == Lut::DiskPhase ? GraphResources::Lifetime::Persistent : GraphResources::Lifetime::History,
-			.d3d11 = GraphResources::Export::SRV | GraphResources::Export::UAV };
+			.birth = RenderGraph::Frame::Birth::Zero() };
 		// Lighting multiplies the sun by it, so before the first write it lets all light through.
 		if (a_lut == Lut::DirLightTransmittance)
 			options.birth = RenderGraph::Frame::Birth::Value({ 1.0f, 1.0f, 1.0f, 1.0f });
 		return options;
 	}
 
-	/** @brief LutGen's group counts, as PhysicalSky::GenerateLuts dispatches them. */
+	/** @brief LutGen's group counts. */
 	std::array<std::uint32_t, 3> LutGroups(Lut a_lut)
 	{
 		switch (a_lut) {
@@ -240,23 +237,6 @@ namespace
 			return { 1, 1, 1 };
 		}
 	}
-
-	// A template, so a 2D twin takes Publish's 2D overload.
-	template <class Twin>
-	void PublishTwin(const Twin& a_twin, Lut a_lut)
-	{
-		PublishedResources::Publish(IdOf(a_lut), a_twin);
-	}
-
-	/** @brief The D3D11 sampler's description, for the graph's twin of it. */
-	org::OwnedDescriptorBinding SamplerOf(ID3D11SamplerState* a_sampler)
-	{
-		if (!a_sampler)
-			return {};
-		D3D11_SAMPLER_DESC desc{};
-		a_sampler->GetDesc(&desc);
-		return ShaderBindings::CreateSamplerFromD3D11(desc);
-	}
 }
 
 struct ORGPhysicalSky::Impl
@@ -266,7 +246,7 @@ struct ORGPhysicalSky::Impl
 	// Queued at setup.
 	std::array<RenderGraph::Programs::Fixed<ComputeProgram>, kLutGenEntries> lutPrograms;
 	RenderGraph::Programs::Fixed<ComputeProgram> diskPhaseProgram;
-	// SampTr, SampSv and SampNoise, kept as long as the programs.
+	// The Sampler enumerators', kept as long as the programs.
 	std::array<org::OwnedDescriptorBinding, 3> samplers;
 
 	// Render thread. Set at the feature's EarlyPrepass, taken by the next commit.
@@ -278,7 +258,7 @@ struct ORGPhysicalSky::Impl
 	RenderGraph::Programs::Fixed<ComputeProgram> shadowFull, shadowHalf, applyAp, skyTail;
 	std::shared_ptr<RenderGraph::RunGate> prepassGate, compositeGate;
 	std::shared_ptr<org::LatchBlock> prepassLatch;
-	// The null descriptor, for inputs D3D11 binds null: it reads zero and has zero size, as a null SRV does.
+	// The null descriptor, for inputs a frame does not have: it reads zero and has zero size.
 	std::uint32_t nullIndex = DCLF::GpuTextures::kInvalid;
 	std::shared_ptr<const void> nullOwner;
 
@@ -335,7 +315,7 @@ struct ORGPhysicalSky::Impl
 		if (compositeFrame != RenderGraph::FrameClock::BeginFrame() || !held)
 			return;
 		const auto frame = ORGDeferredComposite::Get().GraphComposite();
-		// The D3D11 interior composite is built without PHYSICAL_SKY, so interiors get no AP there either.
+		// Interiors get no aerial perspective, though the sky may be forced on there.
 		if (!frame || frame->interior || frame->main != held->main)
 			return;
 		// A composite whose schedule does not hold it yet writes nothing this frame.
@@ -424,7 +404,7 @@ struct ORGPhysicalSky::Impl
 		builder.Add(AnchorPasses::Dispatch{ .name = "ap-shadow.half", .program = shadowHalf.Get(), .bindings = bindings, .gate = kShadowHalfEntry });
 		// The sky tail, in LutGen's list order. The LUTs are read by id, after the pre-depth stage wrote them. The cloud diffuse
 		// transport is the second row of ViewAtmosphere's reflection sky SH, by id. The shader reads it only with the clouds on. It
-		// is born zero and cleared when the reflection medium stops, which reads as no transport, as D3D11's null view.
+		// is born zero and cleared when the reflection medium stops, which reads as no transport.
 		const bool transport = a_inputs.clouds && ORGViewAtmosphereReflection::Get().TransportPublished();
 		const auto& tailOutput = *SkyTailTwin();
 		builder.Add(AnchorPasses::Dispatch{ .name = "sky-tail",
@@ -466,7 +446,7 @@ struct ORGPhysicalSky::Impl
 		}
 		const auto null = Bind::Handle(nullIndex);
 		const auto srvOr = [&](const FrameAnchors::Texture& a_texture) { return a_texture ? Bind::Srv(a_texture) : null; };
-		// In ApplyAerialPerspectiveCS's resource list order. A null depth reads zero, as the D3D11 composite's unbound t4 does.
+		// In ApplyAerialPerspectiveCS's resource list order. A null depth reads zero.
 		const auto bindings = [&](std::string_view a_tr, std::string_view a_lum) {
 			return std::vector<Bind>{ Bind::Shared(), Bind::Uav(main), srvOr(depth), Bind::Published(ORGPhysicalSky::kApLutId),
 				Bind::Published(ORGPhysicalSky::kApShadowId), a_inputs.clouds ? Bind::Published(a_tr) : null,
@@ -553,138 +533,67 @@ ORGPhysicalSky::~ORGPhysicalSky() = default;
 
 bool ORGPhysicalSky::FrameValue(const CS::Setting<bool>& a_setting)
 {
-	if (!On() || !RenderGraph::Frame::Driver::Installed())
+	if (!RenderGraph::Frame::Driver::Installed())
 		return a_setting.Get();
 	return a_setting.Adopted();
 }
 
-namespace
+void ORGPhysicalSky::MakeTextures(const D3D11_TEXTURE2D_DESC& a_main)
 {
-	/** @brief The wrappers' registrations, kept for the session. */
-	template <class Wrapper>
-	std::vector<GraphResources::D3D11Wrapper<Wrapper>>& PhysSkyWrappers()
-	{
-		static std::vector<GraphResources::D3D11Wrapper<Wrapper>> s_wrappers;
-		return s_wrappers;
-	}
-
-	/**
-	* @brief A D3D11 wrapper of a twin's export, which the feature owns. The twin keeps the image. The wrapper keeps the D3D11
-	* texture and its views, and follows the twin's version (RetargetWrappers).
-	*/
-	template <class Twin>
-	auto* PhysSkyWrap(const Twin& a_twin, const char* a_name)
-	{
-		auto wrapper = GraphResources::MakeWrapper(a_twin, a_name);
-		auto* object = wrapper.Get();
-		PhysSkyWrappers<std::remove_pointer_t<decltype(object)>>().push_back(std::move(wrapper));
-		return object;
-	}
-
-	/** @brief The description a twin exported for D3D11 SRV and UAV takes. */
-	template <class Desc>
-	Desc PhysSkyTwinDesc(const Desc& a_desc)
-	{
-		Desc desc = a_desc;
-		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-		desc.MiscFlags = 0;
-		desc.CPUAccessFlags = 0;
-		desc.Usage = D3D11_USAGE_DEFAULT;
-		return desc;
-	}
-}
-
-Texture2D* ORGPhysicalSky::MakeLut2D(Lut a_lut, const D3D11_TEXTURE2D_DESC& a_desc)
-{
-	if (a_lut == Lut::AerialPerspective || a_lut >= Lut::Count || !On())
-		return nullptr;
-	auto& twin = Twins2D()[static_cast<std::size_t>(a_lut)];
-	if (twin)
-		return nullptr;
-	const auto desc = PhysSkyTwinDesc(a_desc);
-	// A fixed shape: declared with no dependencies, so it has one version for the session.
-	auto declared = RenderGraph::Frame::DeclareTexture2D(
-		std::string(IdOf(a_lut)), RenderGraph::Frame::Dependencies{}, [desc](const RenderGraph::Frame::Inputs&) { return desc; }, LutOptions(a_lut));
-	if (!declared->D3D11() || !declared->SRV() || !declared->UAV())
-		Fatal(fmt::format("{} could not be made on the render graph", IdOf(a_lut)));
-	PublishTwin(*declared, a_lut);
-	twin = std::move(declared);
-	return PhysSkyWrap(*twin, IdOf(a_lut).data());
-}
-
-Texture3D* ORGPhysicalSky::MakeLut3D(Lut a_lut, const D3D11_TEXTURE3D_DESC& a_desc)
-{
-	if (a_lut != Lut::AerialPerspective || !On())
-		return nullptr;
-	auto& twin = ApTwin();
-	if (twin)
-		return nullptr;
-	const auto desc = PhysSkyTwinDesc(a_desc);
-	auto declared = RenderGraph::Frame::DeclareTexture3D(
-		std::string(IdOf(a_lut)), RenderGraph::Frame::Dependencies{}, [desc](const RenderGraph::Frame::Inputs&) { return desc; }, LutOptions(a_lut));
-	if (!declared->D3D11() || !declared->SRV() || !declared->UAV())
-		Fatal(fmt::format("{} could not be made on the render graph", IdOf(a_lut)));
-	PublishTwin(*declared, a_lut);
-	twin = std::move(declared);
-	return PhysSkyWrap(*twin, nullptr);
-}
-
-Texture2D* ORGPhysicalSky::MakeSkyTail(const D3D11_TEXTURE2D_DESC& a_desc)
-{
-	if (!On())
-		return nullptr;
-	auto& twin = SkyTailTwin();
-	if (twin)
-		return nullptr;
-	// D3D11 writes it on frames the graph does not, and the next frame's reflection faces read it.
-	const GraphResources::Options options{ .lifetime = GraphResources::Lifetime::History, .d3d11 = GraphResources::Export::SRV | GraphResources::Export::UAV };
-	auto texture = std::make_unique<GraphResources::Texture2D>(PhysSkyTwinDesc(a_desc), std::string(kSkyTailId), options);
-	if (!texture->D3D11() || !texture->SRV() || !texture->UAV())
-		Fatal(fmt::format("{} could not be made on the render graph", kSkyTailId));
-	PublishedResources::Publish(kSkyTailId, *texture);
-	twin = std::move(texture);
-	return PhysSkyWrap(*twin, kSkyTailId.data());
-}
-
-Texture2D* ORGPhysicalSky::MakeApShadow(const D3D11_TEXTURE2D_DESC& a_desc)
-{
-	if (!On())
-		return nullptr;
-	auto& twin = ApShadowTwin();
-	if (twin)
-		return nullptr;
+	// Once a session. The textures are published, so they are never torn down.
+	if (ApShadowTwin())
+		return;
 	using namespace RenderGraph::Frame;
+	// The LUTs and the sky tail have fixed shapes: declared with no dependencies, so each has one version for the session.
+	const auto fixed2D = [](std::string_view a_id, std::uint32_t a_width, std::uint32_t a_height, DXGI_FORMAT a_format, const GraphResources::Options& a_options) {
+		const D3D11_TEXTURE2D_DESC desc{ .Width = a_width, .Height = a_height, .MipLevels = 1, .ArraySize = 1, .Format = a_format, .SampleDesc = { 1, 0 }, .Usage = D3D11_USAGE_DEFAULT, .BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
+		auto declared = DeclareTexture2D(std::string(a_id), Dependencies{}, [desc](const Inputs&) { return desc; }, a_options);
+		PublishedResources::Publish(a_id, *declared);
+		return declared;
+	};
+	const auto lut2D = [&](Lut a_lut, std::uint32_t a_width, std::uint32_t a_height, DXGI_FORMAT a_format = DXGI_FORMAT_R16G16B16A16_FLOAT) {
+		Twins2D()[static_cast<std::size_t>(a_lut)] = fixed2D(IdOf(a_lut), a_width, a_height, a_format, LutOptions(a_lut));
+	};
+	lut2D(Lut::Transmittance, PhysicalSky::kTrLutW, PhysicalSky::kTrLutH);
+	lut2D(Lut::DirLightTransmittance, 1, 1);
+	lut2D(Lut::Multiscatter, PhysicalSky::kMsLutW, PhysicalSky::kMsLutH);
+	lut2D(Lut::SkyView, PhysicalSky::kSvLutW, PhysicalSky::kSvLutH);
+	lut2D(Lut::DiskPhase, PhysicalSky::kDiskPhaseLutSize, 3, DXGI_FORMAT_R32G32B32A32_FLOAT);
+	const D3D11_TEXTURE3D_DESC apDesc{ .Width = PhysicalSky::kApLutW, .Height = PhysicalSky::kApLutH, .Depth = PhysicalSky::kApLutD, .MipLevels = 1, .Format = DXGI_FORMAT_R16G16B16A16_FLOAT, .Usage = D3D11_USAGE_DEFAULT, .BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
+	ApTwin() = DeclareTexture3D(std::string(kApLutId), Dependencies{}, [apDesc](const Inputs&) { return apDesc; }, LutOptions(Lut::AerialPerspective));
+	PublishedResources::Publish(kApLutId, *ApTwin());
+
+	// The next frame's reflection faces read the sky tail and the AP shadow too.
+	const GraphResources::Options history{ .lifetime = GraphResources::Lifetime::History, .birth = Birth::Zero() };
+	SkyTailTwin() = fixed2D(kSkyTailId, PhysicalSky::kSvLutW, PhysicalSky::kSvLutH, DXGI_FORMAT_R16G16B16A16_FLOAT, history);
 	// Sized for the render: the pass covers the dynamic-resolution region, and readers load it by pixel.
-	// D3D11 writes it on frames the graph does not, every reader reads it, and the next frame's reflection faces read it.
 	// Every version is born zero, which is no shadow, so nothing in the frame clears a new one.
-	const GraphResources::Options options{ .lifetime = GraphResources::Lifetime::History,
-		.d3d11 = GraphResources::Export::SRV | GraphResources::Export::UAV,
-		.birth = Birth::Zero() };
-	auto declared = DeclareTexture2D(std::string(kApShadowId), RenderSized(PhysSkyTwinDesc(a_desc)), options);
-	if (!declared->D3D11() || !declared->SRV() || !declared->UAV())
-		Fatal(fmt::format("{} could not be made on the render graph", kApShadowId));
-	// Published once, for the session. Readers follow the versions.
-	PublishedResources::Publish(kApShadowId, *declared);
-	twin = std::move(declared);
-	return PhysSkyWrap(*twin, kApShadowId.data());
+	auto shadowDesc = a_main;
+	shadowDesc.Format = DXGI_FORMAT_R8_UNORM;
+	shadowDesc.MipLevels = 1;
+	shadowDesc.Usage = D3D11_USAGE_DEFAULT;
+	shadowDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+	shadowDesc.CPUAccessFlags = shadowDesc.MiscFlags = 0;
+	ApShadowTwin() = DeclareTexture2D(std::string(kApShadowId), RenderSized(shadowDesc), history);
+	PublishedResources::Publish(kApShadowId, *ApShadowTwin());
 }
 
-void ORGPhysicalSky::Setup(const PhysicalSky& a_feature)
+void ORGPhysicalSky::Setup()
 {
 	// Once a session. The LUTs are published, so they are never torn down.
 	if (!BeginSetup())
 		return;
-	for (std::size_t i = 0; i < kLutCount; ++i)
-		if (!TwinOf(static_cast<Lut>(i)))
-			Fatal(fmt::format("{} is a D3D11 texture", IdOf(static_cast<Lut>(i))));
-
 	auto next = std::make_shared<Impl>();
 	for (std::uint32_t i = 0; i < kLutGenEntries; ++i) {
 		const auto value = std::to_wstring(i);
 		next->lutPrograms[i] = RenderGraph::Programs::Queue("PhysicalSky", ComputeProgram::Desc{ .source = kLutShader, .constantWords = kLutGenWords + (static_cast<Lut>(i) == Lut::SkyView ? 1u : 0u), .defines = { { L"LUTGEN", value } } });
 	}
 	next->diskPhaseProgram = RenderGraph::Programs::Queue("PhysicalSky", ComputeProgram::Desc{ .source = kDiskPhaseShader, .constantWords = kDiskPhaseWords });
-	next->samplers = { SamplerOf(a_feature.sampTr.get()), SamplerOf(a_feature.sampSv.get()), SamplerOf(a_feature.sampNoise.get()) };
+	// The sky view repeats around the horizon.
+	auto skyView = ShaderBindings::SamplerDescOf(ShaderBindings::SamplerPreset::LinearClamp);
+	skyView.addressU = rhi::AddressMode::Wrap;
+	next->samplers = { ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp), ShaderBindings::CreateSampler(skyView),
+		ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearWrap) };
 	next->gate = RenderGraph::RunGate::Create("cs.physical-sky.luts.gate", kLutEntries);
 	next->latch = RenderGraph::MakeLatch("cs.physical-sky.luts.latch", kDiskPhaseBytes);
 	const bool samplers = std::ranges::all_of(next->samplers, [](const auto& a_sampler) { return static_cast<bool>(a_sampler); });
@@ -692,8 +601,6 @@ void ORGPhysicalSky::Setup(const PhysicalSky& a_feature)
 		Fatal("the LUT samplers could not be made");
 
 	// The AP shadow, the sky tail and the AP composite.
-	if (!ApShadowTwin() || !SkyTailTwin())
-		Fatal(fmt::format("{} or {} is a D3D11 texture", kApShadowId, kSkyTailId));
 	next->shadowFull = RenderGraph::Programs::Queue("PhysicalSky", ComputeProgram::Desc{ .source = kShadowAccumShader, .constantWords = kShadowAccumWords });
 	next->shadowHalf = RenderGraph::Programs::Queue("PhysicalSky",
 		ComputeProgram::Desc{ .source = kShadowAccumShader, .constantWords = kShadowAccumWords, .defines = { { L"HALF_RES", L"" } } });
@@ -713,13 +620,12 @@ void ORGPhysicalSky::BeginFrame(PhysicalSky& a_feature)
 	if (!IsActive() || impl->beganFrame == RenderGraph::FrameClock::BeginFrame())
 		return;
 	impl->beganFrame = RenderGraph::FrameClock::BeginFrame();
-	// A new version of the AP shadow switched in at this frame's Begin, and its wrapper with it (RetargetWrappers). It was born zero.
 	ORGVolumetricClouds::Get().FollowVersions(a_feature);
 	// Reset ran before the Begin that adopted the newest revision. An off switch in it applies to this frame already, since
 	// its clients and textures went with it. An on switch waits for the next Reset.
 	if (!a_feature.IsActive())
 		a_feature.cbData = {};
-	else if (!a_feature.VolumetricCloudsEnabled() || (ORGVolumetricClouds::On() && !ORGVolumetricClouds::OutputsWritten()))
+	else if (!a_feature.VolumetricCloudsEnabled() || !ORGVolumetricClouds::OutputsWritten())
 		// Before the clouds' first run, draws read zero views in place of their outputs. Zero transmittance is a black sky, so the
 		// shaders are told there are no clouds yet.
 		a_feature.cbData.enableVolumetricClouds = 0;
@@ -735,29 +641,27 @@ std::uint32_t ORGPhysicalSky::SamplerIndex(Sampler a_sampler, std::shared_ptr<co
 	return impl->samplers[at].Index();
 }
 
-bool ORGPhysicalSky::GenerateLuts(PhysicalSky& a_feature)
+void ORGPhysicalSky::GenerateLuts(PhysicalSky& a_feature)
 {
 	// A run of the client takes them. Before the first revision holds it the LUTs are not written, which is before the world.
 	if (!IsActive())
-		return false;
+		return;
 	impl->luts = true;
-	// The cache is shared with D3D11's GenerateLuts, since both write the same textures.
 	if (a_feature.atmosphereLutCache.Update(PhysicalSkyLut::MakeAtmosphereLutKey(a_feature.cbData)))
 		impl->atmosphereLuts = true;
-	// As UpdateDiskPhaseLut: only when the constants change. Kept until a run takes it.
+	// Only when the constants change. Kept until a run takes it.
 	const auto parameters = a_feature.DiskPhaseParameters();
 	if (!a_feature.diskPhaseValid || parameters != a_feature.diskPhaseParameters) {
 		impl->diskPhase = parameters;
 		a_feature.diskPhaseParameters = parameters;
 		a_feature.diskPhaseValid = true;
 	}
-	return true;
 }
 
-bool ORGPhysicalSky::AccumShadow(const PhysicalSky& a_feature)
+void ORGPhysicalSky::AccumShadow(const PhysicalSky& a_feature)
 {
 	if (!IsActive() || !impl->shadowFull)
-		return false;
+		return;
 	auto& state = *impl;
 	state.shadow.reset();
 	const auto note = [&](const std::string& a_missing) {
@@ -768,7 +672,6 @@ bool ORGPhysicalSky::AccumShadow(const PhysicalSky& a_feature)
 		}
 	};
 
-	// As PhysicalSky::AccumShadow binds them.
 	ShadowSeen seen;
 	auto& inputs = seen.inputs;
 	ShadowLatch latch{};
@@ -779,13 +682,8 @@ bool ORGPhysicalSky::AccumShadow(const PhysicalSky& a_feature)
 		// The key imports it: an engine depth target's slot, or the view as its own.
 		seen.shadowMap = RenderGraph::DepthViewSource::Of(shadow.map);
 		std::string missing;
-		auto& terrainShadows = globals::features::terrainShadows;
-		if (terrainShadows.IsShadowMapReady()) {
-			if (PublishedResources::IsExportOf(terrainShadows.GetShadowHeightSRV(), ORGTerrainShadows::kShadowHeightId))
-				inputs.terrain = ORGTerrainShadows::kShadowHeightId;
-			else
-				missing = "Terrain Shadows heights";
-		}
+		if (globals::features::terrainShadows.IsShadowMapReady())
+			inputs.terrain = ORGTerrainShadows::kShadowHeightId;
 		if (globals::features::cloudShadows.loaded) {
 			inputs.cloud = ORGCloudShadows::PublishedLayerId(CloudShadows::kMaxCloudLayers - 1);
 			if (inputs.cloud.empty())
@@ -794,7 +692,7 @@ bool ORGPhysicalSky::AccumShadow(const PhysicalSky& a_feature)
 		note(missing);
 		inputs.clouds = CloudsOnGraph(a_feature);
 	} else {
-		// As D3D11 clears it in the map menu.
+		// The map menu has no shadows.
 		latch.clear = 1;
 		if (const auto* last = state.shadowObserved.Latest())
 			seen = *last;
@@ -815,13 +713,12 @@ bool ORGPhysicalSky::AccumShadow(const PhysicalSky& a_feature)
 	state.shadowGroups = { (width + 7u) >> 3, (height + 7u) >> 3 };
 	// A run of the registration the frame holds takes it. Before the first one is adopted, nothing does.
 	state.shadow = latch;
-	return true;
 }
 
-bool ORGPhysicalSky::GenerateSkyTail(const PhysicalSky& a_feature)
+void ORGPhysicalSky::GenerateSkyTail(const PhysicalSky& a_feature)
 {
 	if (!IsActive() || !impl->skyTail)
-		return false;
+		return;
 	auto& state = *impl;
 	// The tail shares the AP shadow's client. Without an AP shadow seen yet, it registers with no shadow inputs.
 	if (!state.shadowObserved.Latest()) {
@@ -830,7 +727,6 @@ bool ORGPhysicalSky::GenerateSkyTail(const PhysicalSky& a_feature)
 		state.shadowObserved.Observe(seen);
 	}
 	state.tail = true;
-	return true;
 }
 
 void ORGPhysicalSky::StageComposite(const PhysicalSky& a_feature)

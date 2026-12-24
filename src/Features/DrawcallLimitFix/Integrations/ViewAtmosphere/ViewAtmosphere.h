@@ -1,7 +1,7 @@
 #pragma once
 
-// Atmosphere and Fog's medium (Common/ViewAtmosphere.hlsli) as frame textures, in the graph modes.
-// DCLF's own buffers hold the medium's D3D11 registers t125-t127, so its draws read it at t104, t107 and t108.
+// Atmosphere and Fog's medium (Common/ViewAtmosphere.hlsli) as frame textures.
+// DCLF's own buffers hold the registers the header gives the medium by default, t125-t127, so its draws read it at t104, t107 and t108.
 
 #include "SceneRenderer/Api/Feature.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

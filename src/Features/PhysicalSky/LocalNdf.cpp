@@ -30,10 +30,8 @@ namespace
 		desc.ArraySize = count;
 		desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
 		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-		// A graph twin in the graph modes, where the graph generates it.
 		auto texture = ORGCloudMaps::MakeTexture2D(desc, name, true);
 		texture->CreateSRV({ .Format = desc.Format, .ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY, .Texture2DArray = { .MipLevels = 1, .ArraySize = count } });
-		texture->CreateUAV({ .Format = desc.Format, .ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2DARRAY, .Texture2DArray = { .ArraySize = count } });
 		return texture;
 	}
 }
@@ -65,40 +63,11 @@ void LocalNdfManager::RefreshAssets()
 
 void LocalNdfManager::SetupResources()
 {
-	cb = eastl::make_unique<ConstantBuffer>(ConstantBufferDesc<Parameters>());
 	height = CreateLocalTexture(1, 1, "PhysicalSky::LocalNdfHeight");
 	modeling = CreateLocalTexture(1, 1, "PhysicalSky::LocalNdfModeling");
 	maximum = CreateLocalTexture(1, 1, "PhysicalSky::LocalNdfMaximum");
-	// The graph modes write the empty maps with the first Update's dispatch instead.
-	if (!ORGCloudMaps::On()) {
-		const float clear[4] = {};
-		globals::d3d::context->ClearUnorderedAccessViewFloat(height->uav.get(), clear);
-		globals::d3d::context->ClearUnorderedAccessViewFloat(modeling->uav.get(), clear);
-		globals::d3d::context->ClearUnorderedAccessViewFloat(maximum->uav.get(), clear);
-	}
-	D3D11_SAMPLER_DESC desc{};
-	desc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-	desc.AddressU = desc.AddressV = desc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-	desc.MaxLOD = D3D11_FLOAT32_MAX;
-	desc.ComparisonFunc = D3D11_COMPARISON_NEVER;
-	desc.MaxAnisotropy = 1;
-	sampler = nullptr;
-	DX::ThrowIfFailed(globals::d3d::device->CreateSamplerState(&desc, sampler.put()));
-	weights = eastl::make_unique<StructuredBuffer>(StructuredBufferDesc<float4>(1u, true), 1, "PhysicalSky::LocalNdfWeights");
-	weights->CreateSRV();
 	layerWeights.assign(1, float4{});
-	// On the graph the cloud renderer latches the weights.
-	if (!ORGCloudMaps::On())
-		weights->Update(layerWeights.data(), sizeof(float4));
-	targets.clear();
 	activeAssets.clear();
-}
-
-void LocalNdfManager::CompileShaders(Util::AsyncShaderSet& a_shaders)
-{
-	key.clear();
-	altitude = float4{};
-	a_shaders.Add(program, L"Data\\Shaders\\PhysicalSky\\LocalNdf.cs.hlsl");
 }
 
 NdfTextureSet LocalNdfManager::GetTextures() const
@@ -108,10 +77,6 @@ NdfTextureSet LocalNdfManager::GetTextures() const
 
 bool LocalNdfManager::Update(const NdfSettings& settings, NdfTextureManager& textures, const std::string& worldspace)
 {
-	// The graph modes generate on the render graph, never with the D3D11 program.
-	const bool graph = ORGCloudMaps::On();
-	if ((!graph && !program) || !cb || !sampler)
-		return false;
 	struct Layer
 	{
 		Parameters data;
@@ -198,13 +163,6 @@ bool LocalNdfManager::Update(const NdfSettings& settings, NdfTextureManager& tex
 		nextWeights.push_back({ layer.weight, static_cast<float>(layer.data.modelingBlend), 0.f, 0.f });
 	if (nextWeights.empty())
 		nextWeights.push_back({});
-	if (nextWeights.size() != layerWeights.size()) {
-		weights = eastl::make_unique<StructuredBuffer>(StructuredBufferDesc<float4>(static_cast<UINT>(nextWeights.size()), true), static_cast<UINT>(nextWeights.size()), "PhysicalSky::LocalNdfWeights");
-		weights->CreateSRV();
-	}
-	if (!ORGCloudMaps::On() &&
-		(nextWeights.size() != layerWeights.size() || std::memcmp(nextWeights.data(), layerWeights.data(), nextWeights.size() * sizeof(float4)) != 0))
-		weights->Update(nextWeights.data(), nextWeights.size() * sizeof(float4));
 	layerWeights = std::move(nextWeights);
 	std::string nextKey = worldspace;
 	nextKey.push_back('\0');
@@ -231,121 +189,40 @@ bool LocalNdfManager::Update(const NdfSettings& settings, NdfTextureManager& tex
 		altitude = float4{ minAltitude <= maxAltitude ? minAltitude : 0.f, minAltitude <= maxAltitude ? maxAltitude - minAltitude : 0.f, 1.f, static_cast<float>(layers.size()) };
 	}
 	const auto count = static_cast<uint32_t>(std::max<size_t>(layers.size(), 1));
-	if (!height || height->desc.Width != dimension || height->desc.ArraySize != count || targets.empty()) {
+	if (!height || height->desc.Width != dimension || height->desc.ArraySize != count) {
 		height = CreateLocalTexture(dimension, count, "PhysicalSky::LocalNdfHeight");
 		modeling = CreateLocalTexture(dimension, count, "PhysicalSky::LocalNdfModeling");
 		maximum = CreateLocalTexture(dimension, count, "PhysicalSky::LocalNdfMaximum");
-		targets.clear();
-		targets.resize(count);
-		std::array<Texture2D*, 3> maps{ height.get(), modeling.get(), maximum.get() };
-		for (uint32_t slice = 0; slice < count; ++slice) {
-			for (uint32_t map = 0; map < maps.size(); ++map) {
-				D3D11_UNORDERED_ACCESS_VIEW_DESC uav{ .Format = maps[map]->desc.Format, .ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2DARRAY, .Texture2DArray = { .FirstArraySlice = slice, .ArraySize = 1 } };
-				DX::ThrowIfFailed(globals::d3d::device->CreateUnorderedAccessView(maps[map]->resource.get(), &uav, targets[slice][map].put()));
-			}
-		}
 	}
-	if (graph) {
-		using Input = ORGCloudMaps::Input;
-		ORGCloudMaps::Work work;
-		// Each layer writes its own slice through the whole-array views. The shader clears every texel it covers.
-		const auto add = [&](std::string a_step, const Parameters& a_data, const std::array<ID3D11ShaderResourceView*, 3>& a_sources, uint32_t a_slice) {
-			ORGCloudMaps::Dispatch step{ .step = std::move(a_step),
-				.order = ORGCloudMaps::kLocalOrder + static_cast<std::int32_t>(a_slice),
-				.program = ORGCloudMaps::Program::LocalNdf,
-				.inputs = { Input::Srv(a_sources[0]), Input::Srv(a_sources[1]), Input::Srv(a_sources[2]), Input::UavArray(height->resource.get()),
-					Input::UavArray(modeling->resource.get()), Input::UavArray(maximum->resource.get()), Input::SamplerOf(ORGCloudMaps::Sampler::ClampLinear),
-					Input::Latch(), Input::Word(a_slice) },
-				.groups = { (dimension + 7u) / 8u, (dimension + 7u) / 8u, 1 } };
-			step.Constants(a_data);
-			work.dispatches.push_back(std::move(step));
-		};
-		std::vector<std::string> nextActive;
-		for (size_t index = 0; index < layers.size(); ++index) {
-			auto& layer = layers[index];
-			layer.data.rect = rect;
-			layer.data.altitude = altitude;
-			layer.data.dimension = dimension;
-			add(std::format("local.{}", index), layer.data, layer.sources, static_cast<uint32_t>(index));
-			nextActive.push_back(layer.asset);
-		}
-		// D3D11 clears the maps. Zero weights write zeros.
-		if (layers.empty())
-			add("local.empty", Parameters{ .dimension = dimension }, {}, 0);
-		work.owner = "local";
-		ORGCloudMaps::Get().Submit(std::move(work));
-		activeAssets = std::move(nextActive);
-		textureRevision = textures.revision;
-		key = std::move(nextKey);
-		return true;
-	}
-	auto* context = globals::d3d::context;
-	winrt::com_ptr<ID3D11ComputeShader> previousShader;
-	winrt::com_ptr<ID3D11Buffer> previousCb;
-	std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 3> previousSources;
-	std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 3> previousLocalSources;
-	std::array<winrt::com_ptr<ID3D11UnorderedAccessView>, 3> previousTargets;
-	context->CSGetShader(previousShader.put(), nullptr, nullptr);
-	context->CSGetConstantBuffers(1, 1, previousCb.put());
-	for (UINT i = 0; i < previousSources.size(); ++i)
-		context->CSGetShaderResources(i, 1, previousSources[i].put());
-	for (UINT i = 0; i < previousTargets.size(); ++i) {
-		context->CSGetUnorderedAccessViews(i, 1, previousTargets[i].put());
-		context->CSGetShaderResources(32 + i, 1, previousLocalSources[i].put());
-	}
-	ID3D11ShaderResourceView* empty[3] = {};
-	context->CSSetShaderResources(32, 3, empty);
-	const float clear[4] = {};
-	context->ClearUnorderedAccessViewFloat(height->uav.get(), clear);
-	context->ClearUnorderedAccessViewFloat(modeling->uav.get(), clear);
-	context->ClearUnorderedAccessViewFloat(maximum->uav.get(), clear);
-	winrt::com_ptr<ID3D11SamplerState> savedSampler;
-	context->CSGetSamplers(0, 1, savedSampler.put());
-	auto* samp = sampler.get();
-	auto* buffer = cb->CB();
-	context->CSSetSamplers(0, 1, &samp);
-	context->CSSetConstantBuffers(1, 1, &buffer);
-	context->CSSetShader(program.get(), nullptr, 0);
-	globals::profiler->BeginPass("PhysicalSky::LocalNdf");
+	using Input = ORGCloudMaps::Input;
+	ORGCloudMaps::Work work;
+	// Each layer writes its own slice through the whole-array views. The shader clears every texel it covers.
+	const auto add = [&](std::string a_step, const Parameters& a_data, const std::array<ID3D11ShaderResourceView*, 3>& a_sources, uint32_t a_slice) {
+		ORGCloudMaps::Dispatch step{ .step = std::move(a_step),
+			.order = ORGCloudMaps::kLocalOrder + static_cast<std::int32_t>(a_slice),
+			.program = ORGCloudMaps::Program::LocalNdf,
+			.inputs = { Input::Srv(a_sources[0]), Input::Srv(a_sources[1]), Input::Srv(a_sources[2]), Input::UavArray(height->resource.get()),
+				Input::UavArray(modeling->resource.get()), Input::UavArray(maximum->resource.get()), Input::SamplerOf(ORGCloudMaps::Sampler::ClampLinear),
+				Input::Latch(), Input::Word(a_slice) },
+			.groups = { (dimension + 7u) / 8u, (dimension + 7u) / 8u, 1 } };
+		step.Constants(a_data);
+		work.dispatches.push_back(std::move(step));
+	};
+	std::vector<std::string> nextActive;
 	for (size_t index = 0; index < layers.size(); ++index) {
 		auto& layer = layers[index];
 		layer.data.rect = rect;
 		layer.data.altitude = altitude;
 		layer.data.dimension = dimension;
-		cb->Update(layer.data);
-		ID3D11ShaderResourceView* sources[] = { layer.sources[0], layer.sources[1], layer.sources[2] };
-		ID3D11UnorderedAccessView* outputViews[] = { targets[index][0].get(), targets[index][1].get(), targets[index][2].get() };
-		context->CSSetShaderResources(0, 3, sources);
-		context->CSSetUnorderedAccessViews(0, 3, outputViews, nullptr);
-		context->Dispatch((dimension + 7u) / 8u, (dimension + 7u) / 8u, 1);
-		ID3D11ShaderResourceView* emptySources[3] = {};
-		ID3D11UnorderedAccessView* emptyTargets[3] = {};
-		context->CSSetShaderResources(0, 3, emptySources);
-		context->CSSetUnorderedAccessViews(0, 3, emptyTargets, nullptr);
-		activeAssets.push_back(layer.asset);
+		add(std::format("local.{}", index), layer.data, layer.sources, static_cast<uint32_t>(index));
+		nextActive.push_back(layer.asset);
 	}
-	globals::profiler->EndPass();
-	ID3D11ShaderResourceView* nullSources[3] = {};
-	ID3D11UnorderedAccessView* nullUavs[3] = {};
-	context->CSSetShaderResources(0, 3, nullSources);
-	context->CSSetUnorderedAccessViews(0, 3, nullUavs, nullptr);
-	buffer = nullptr;
-	context->CSSetConstantBuffers(1, 1, &buffer);
-	samp = savedSampler.get();
-	context->CSSetSamplers(0, 1, &samp);
-	context->CSSetShader(previousShader.get(), nullptr, 0);
-	buffer = previousCb.get();
-	context->CSSetConstantBuffers(1, 1, &buffer);
-	for (UINT i = 0; i < previousSources.size(); ++i) {
-		auto* source = previousSources[i].get();
-		context->CSSetShaderResources(i, 1, &source);
-	}
-	for (UINT i = 0; i < previousTargets.size(); ++i) {
-		auto* target = previousTargets[i].get();
-		auto* source = previousLocalSources[i].get();
-		context->CSSetUnorderedAccessViews(i, 1, &target, nullptr);
-		context->CSSetShaderResources(32 + i, 1, &source);
-	}
+	// No layer: zero weights write zeros.
+	if (layers.empty())
+		add("local.empty", Parameters{ .dimension = dimension }, {}, 0);
+	work.owner = "local";
+	ORGCloudMaps::Get().Submit(std::move(work));
+	activeAssets = std::move(nextActive);
 	textureRevision = textures.revision;
 	key = std::move(nextKey);
 	return true;

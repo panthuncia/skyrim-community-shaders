@@ -11,20 +11,19 @@ namespace DCLF::Integrations::VolumetricShadows
 {
 	namespace
 	{
-		static_assert(::VolumetricShadows::kSharedShadowMapShaderSlot == kSharedShadowMapRegister);
+		void* NoView() { return nullptr; }
 
-		// The view CopyShadowLightData last bound at t18: a persistent downsampled copy made at its first copy.
-		// At the faces' commit it still holds last frame's shadows, since it precedes this frame's shadow mask. Null otherwise.
-		void* SharedShadowMapView()
+		// The shared map while the last shadow mask was drawn with directional shadows. At the faces' commit it still holds the last frame's
+		// shadows, since it precedes this frame's mask.
+		std::string_view SharedShadowMapId()
 		{
-			return globals::features::volumetricShadows.loaded ? ::VolumetricShadows::boundSharedShadowMap : nullptr;
+			const auto& shadows = globals::features::volumetricShadows;
+			return shadows.loaded && shadows.sharedShadowMapWritten ? ORGVolumetricShadows::kShadowCopyId : std::string_view{};
 		}
 
-		// On the ORG path the bound view is the graph texture's export, so commits read it ordered after the blurs at the EarlyPrepass anchor.
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "volumetric shadows shadow map", .textureRegister = kSharedShadowMapRegister,
-				.view = &SharedShadowMapView, .graphResources = { ORGVolumetricShadows::kShadowCopyId } });
+			a_context.RegisterFrameTexture({ .name = "volumetric shadows shadow map", .textureRegister = kSharedShadowMapRegister, .view = &NoView, .graphResources = { ORGVolumetricShadows::kShadowCopyId }, .graphId = &SharedShadowMapId });
 		}
 	}
 

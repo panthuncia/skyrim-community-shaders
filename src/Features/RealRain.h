@@ -327,8 +327,6 @@ struct RealRain : Feature
 	void UpdateDriftTable(const PerFrame& a_data);
 	/** @brief Creates the drift table if needed and uploads this frame's. False on a D3D failure, which skips the shells. */
 	bool PrepareDriftTable();
-	/** @brief After the engine's rain draw: restores the pixel slots ModifyParticle bound for it. */
-	void RestoreParticleResources();
 	virtual void ClearShaderCache() override;
 
 private:
@@ -397,16 +395,6 @@ private:
 	 * @param a_sceneDepth The depth the rain is tested against, readable (not bound as a depth target).
 	 */
 	void DrawRainCurtains(ID3D11ShaderResourceView* a_sceneDepth);
-
-	/// Pixel slots the rain shaders read Physical Sky's sky and cloud textures from, each with the view it replaced. It
-	/// binds them early in the frame, but later passes reuse the slots before the rain
-	using RainResourceSlots = std::array<std::pair<UINT, winrt::com_ptr<ID3D11ShaderResourceView>>, 13>;
-	/** @brief Binds the rain's Physical Sky resources, saving what each slot held into a_saved. */
-	static void BindRainResources(RainResourceSlots& a_saved);
-	/** @brief Puts back the views BindRainResources saved, and clears a_saved. */
-	static void RestoreRainResources(RainResourceSlots& a_saved);
-	RainResourceSlots particleResources{};  ///< Saved around the engine's rain draw
-	bool particleResourcesBound = false;
 
 	// Rain shells, all drawn by one cone. Mirrors RainLayers::Segments in Layers.hlsl
 	static constexpr UINT kLayerSegments = 64;

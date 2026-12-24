@@ -2,7 +2,6 @@
 
 #include "RenderGraph/Port.h"
 
-#include <d3d11.h>
 #include <functional>
 #include <cstdint>
 #include <memory>
@@ -11,14 +10,14 @@
 #include <utility>
 
 /**
-* @brief Exponential Height Fog's volumetric fog on the render graph, in graph mode.
+* @brief Exponential Height Fog's volumetric fog on the render graph.
 *
-* Runs the D3D11 path's compute passes at the Prepass anchor, per volume, then copies into the histories.
+* Runs its compute passes at the Prepass anchor, per volume, then copies into the histories.
 * Dispatches go through a run gate, so a run without the fog's frame does no work. Copies and the clear have no indirect
 * form and run every time, on data nobody reads then.
-* The two integrated volumes are exported for the engine's shaders at t19 and t22 and published for DCLF.
+* The two integrated volumes are published: DCLF's draws read them at t19 and t22.
 * The volumes and the client are declared on their settings and the display size, so a change switches in with a frame revision.
-* Graph mode has no D3D11 fog: a setup failure or an input the graph should have and does not is fatal. An input that is not
+* A setup failure or an input the graph should have and does not is fatal. An input that is not
 * written yet is left out of the client, and its flag is off.
 * Render thread throughout. Free of ORG/Vulkan includes.
 */
@@ -34,10 +33,8 @@ public:
 	/**
 	* @brief CS_ORG_FOG_DEBUG, a diagnostic of the fog's graph path. 0 when off. Any thread.
 	* 1: the volumes ignore the scene depth (no conservative-depth culling).
-	* 2: the engine's draws and DCLF's get no volume at t19 and t22; the graph readers still read them by published id.
-	* 3 and 4 are retired (the D3D11 path in graph mode, and versions handed out before a run wrote them).
-	* 5: the draws that still run on D3D11 get no volume (the slots Prepass binds). Every DCLF colour draw still does.
-	* 6: every DCLF draw gets no volume. The draws that still run on D3D11 still do.
+	* 2: DCLF's draws get no volume at t19 and t22; the graph readers still read them by published id.
+	* 3 to 6 are not modes.
 	* 7: the far volume is cleared to no fog every run, so every reader sees only the near volume.
 	* 8: no history: the volumes take no temporal history.
 	* 9: the histories are cleared every run, and the scattering's history guard is off.
@@ -47,7 +44,7 @@ public:
 	/**
 	* @brief At SetupResources, once a session. Declares the volumes and the client on their settings (Frame/Declare.h). The client
 	* registers when a revision starts with the fog on, with the inputs the last Prepass saw (before the first, the engine's depth
-	* alone). Outside graph mode it does nothing; in graph mode a failure is fatal.
+	* alone). A failure is fatal.
 	*/
 	void Setup();
 
@@ -55,13 +52,12 @@ public:
 	bool Prepass();
 
 	/**
-	* @brief Null when the D3D11 path has them, or until a submitted run wrote the volumes' current versions.
+	* @brief Whether readers may have the volumes now: they are on, and a submitted run wrote their current versions.
 	* A new version (first registration, resize) holds whatever its memory held, which may be NaN or huge values.
 	*/
-	ID3D11ShaderResourceView* NearSRV() const;
-	ID3D11ShaderResourceView* FarSRV() const;
+	bool Readable() const;
 
-	/** @brief The adopted volumes' slice counts, which readers use instead of the settings. Null when NearSRV is null. */
+	/** @brief The adopted volumes' slice counts, which readers use instead of the settings. Null until they are Readable. */
 	std::optional<std::pair<std::uint32_t, std::uint32_t>> Slices() const;
 
 	/** @brief Whether the adopted revision has the volumes on. They stay declared while off, at one texel. Render thread. */
@@ -71,9 +67,6 @@ public:
 private:
 	friend class RenderGraph::Port<ORGExponentialHeightFog>;
 	ORGExponentialHeightFog();
-
-	/** @brief Whether the readers may have the graph's volumes now. */
-	bool Readable() const;
 
 	struct Impl;
 	std::unique_ptr<Impl> impl;

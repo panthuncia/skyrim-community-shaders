@@ -5,11 +5,6 @@
 #include "Utils/SceneBlend.h"
 #include "Utils/Serialize.h"
 
-namespace Util
-{
-	class AsyncShaderSet;
-}
-
 struct NdfTextureManager
 {
 	std::string name;
@@ -233,11 +228,8 @@ struct NdfManager
 	constexpr static uint16_t kNdfDim = 512;
 	eastl::unique_ptr<Texture2D> texHeight = nullptr;
 	eastl::unique_ptr<Texture2D> texModeling = nullptr;
-	winrt::com_ptr<ID3D11ComputeShader> generatorProgram = nullptr;
-	winrt::com_ptr<ID3D11ComputeShader> noiseProgram = nullptr;
 
 	void SetupResources();
-	void CompileShaders(Util::AsyncShaderSet& a_shaders);
 	static const char* GetSettingsTypeName(const NdfSettings& settings);
 	static const char* GetSettingsHint(const NdfSettings& settings);
 
@@ -273,9 +265,6 @@ struct NdfManager
 
 private:
 	static NdfTextureSet QueryTextures(const TexNdfSettings& settings, NdfTextureManager& textures);
-	eastl::unique_ptr<ConstantBuffer> generatorCb;
-	eastl::unique_ptr<ConstantBuffer> noiseCb;
-	winrt::com_ptr<ID3D11SamplerState> sampler;
 	std::array<eastl::unique_ptr<Texture2D>, 4> noiseTextures;
 	std::array<NdfNoiseParameters, 4> generatedNoise = {};
 	std::array<bool, 4> noiseValid = {};
@@ -441,10 +430,8 @@ struct MidCloudSettings
 
 struct MidCloudMapManager
 {
-	/// Allocate the weather-map accumulation pair and generation constants.
+	/// Allocate the weather-map accumulation pair.
 	void SetupResources();
-	/// Queue the generation shader and invalidate the cached output.
-	void CompileShaders(Util::AsyncShaderSet& a_shaders);
 	/// Regenerate changed scene/noise inputs; returns true when the map changes.
 	bool Update(const MidCloudSettings& settings, NdfTextureManager& textures, const NdfManager& ndf);
 	/// Draw middle-layer and scene weather controls.
@@ -463,13 +450,10 @@ private:
 		float4 shape;
 	};
 	static_assert(sizeof(Parameters) == 192);
-	/** @brief Update's render graph path: the weather states as graph steps. False when the graph did not take them. */
-	bool UpdateGraph(const MidCloudSettings& settings, NdfTextureManager& textures, const NdfManager& ndf,
+	/** @brief Hands the weather states to ORGCloudMaps as steps. */
+	void Submit(const MidCloudSettings& settings, NdfTextureManager& textures, const NdfManager& ndf,
 		const std::vector<std::pair<MidCloudWeatherState, float>>& states);
 	std::array<eastl::unique_ptr<Texture2D>, 2> maps;
-	eastl::unique_ptr<ConstantBuffer> parameters;
-	winrt::com_ptr<ID3D11ComputeShader> shader;
-	winrt::com_ptr<ID3D11SamplerState> sampler;
 	winrt::com_ptr<ID3D11ShaderResourceView> output;
 	Util::ChangeKey<SceneBlend, float, float> key;  // weather, heightPower, bands.displacement
 	uint64_t textureRevision = 0, noiseRevision = 0;
@@ -495,8 +479,6 @@ struct CirrusTextureSet
 struct CirrusMapManager
 {
 	void SetupResources();
-	void CompileShaders(Util::AsyncShaderSet& a_shaders);
-	bool ShadersReady(const CirrusSettings& settings) const;
 	static void DrawSettings(CirrusSettings& settings, CloudLightingSettings& lighting, NdfTextureManager& textures);
 	bool Update(const CirrusSettings& settings, NdfTextureManager& textures, const NdfManager& ndf);
 	CirrusTextureSet GetTextures() const;
@@ -515,13 +497,10 @@ private:
 		float padding = 0.f;
 	};
 	static_assert(sizeof(GenerationParameters) == 96);
-	/** @brief Update's render graph path: the weather states as graph steps, then the mips. False when the graph did not take them. */
-	bool UpdateGraph(const std::vector<CirrusWeatherState>& states, const std::vector<float>& weights, float2 wind, NdfTextureManager& textures,
+	/** @brief Hands the weather states to ORGCloudMaps as steps, then the mips. */
+	void Submit(const std::vector<CirrusWeatherState>& states, const std::vector<float>& weights, float2 wind, NdfTextureManager& textures,
 		const NdfManager& ndf);
 	std::array<eastl::unique_ptr<Texture2D>, 2> texWeather;
-	eastl::unique_ptr<ConstantBuffer> generationCb;
-	winrt::com_ptr<ID3D11ComputeShader> weatherProgram;
-	winrt::com_ptr<ID3D11SamplerState> sampler;
 	Util::ChangeKey<SceneBlend, float> generatedKey;  // weather, uv size
 	float2 generatedWind = {};
 	uint64_t generatedRevision = 0;

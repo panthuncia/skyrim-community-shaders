@@ -14,22 +14,18 @@
 
 #include "Features/PhysicalSky/ORGCloudInputs.h"
 #include "Features/PhysicalSky/ORGCloudMaps.h"
-#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/FrameClock.h"
 
 #include "Buffer.h"
 #include "Deferred.h"
-#include "Features/CloudShadows.h"
 #include "Features/CloudShadows/ORGCloudShadows.h"
 #include "Features/PhysicalSky/ORGPhysicalSky.h"
-#include "Features/TerrainShadows.h"
 #include "Features/TerrainShadows/ORGTerrainShadows.h"
 #include "Features/ViewAtmosphere.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "RenderGraph/ComputeProgram.h"
-#include "RenderGraph/D3D11Wrapper.h"
 #include "EnginePorts/Targets/TargetRef.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Frame/Declare.h"
@@ -81,8 +77,8 @@ namespace ORGVolumetricCloudsDetail
 	using Slot = PhysSkyCloudSlot::Value;
 
 	/**
-	* @brief The AP shadow's latch, as ORGPhysicalSky.cpp's ShadowLatch (PhysicalSky/ApShadow.hlsli): the light's bytes as
-	* D3D11's structured buffer holds them, the light count and the clear flag.
+	* @brief The AP shadow's latch, as ORGPhysicalSky.cpp's ShadowLatch (PhysicalSky/ApShadow.hlsli): the light's bytes,
+	* the light count and the clear flag.
 	*/
 	struct CloudShadowLight
 	{
@@ -96,12 +92,12 @@ namespace ORGVolumetricCloudsDetail
 	// The latch: every per-frame value the cloud programs read, at fixed offsets (multiples of 16).
 	inline constexpr std::uint32_t kMaxLatchStorms = 16;
 	inline constexpr std::uint32_t kMaxLatchWeights = 64;
-	// The voxel lighting array holds 32 slices per placement, so D3D11 allows at most 64.
+	// The voxel lighting array holds 32 slices per placement, so the largest texture array holds 64 placements.
 	inline constexpr std::uint32_t kMaxLatchVoxels = D3D11_REQ_TEXTURE2D_ARRAY_AXIS_DIMENSION / 32u;
 	inline constexpr std::uint32_t kCloudOffset = 0;
 	inline constexpr std::uint32_t kStormRectOffset = kCloudOffset + sizeof(PhysicalSky::VolumetricCloudCB);
 	inline constexpr std::uint32_t kVoxelRectOffset = kStormRectOffset + 16;
-	// Never written, so it reads zeros, as D3D11's unbound b3 does for the passes that leave it unbound.
+	// Never written, so it reads zeros: the rect of the passes that use none.
 	inline constexpr std::uint32_t kZeroRectOffset = kVoxelRectOffset + 16;
 	inline constexpr std::uint32_t kAmbientOffset = kZeroRectOffset + 16;
 	inline constexpr std::uint32_t kVoxelUpdateOffset = kAmbientOffset + sizeof(PhysicalSky::CloudAmbientVolumeCB);
@@ -125,7 +121,7 @@ namespace ORGVolumetricCloudsDetail
 					  kSegmentsOffset % 16 == 0,
 		"latch regions start on 16-byte rows");
 
-	/** @brief The Volumetrics.cs.hlsl programs, as CompileVolumetricShaders builds them. */
+	/** @brief The Volumetrics.cs.hlsl programs. CloudProgramDescs gives each its entry and defines. */
 	enum class CloudProgram : std::uint32_t
 	{
 		HeightBounds,
@@ -184,10 +180,10 @@ namespace ORGVolumetricCloudsDetail
 	};
 	inline constexpr auto kCloudProgramCount = static_cast<std::size_t>(CloudProgram::Count);
 
-	/** @brief The run gate's entries: every dispatch, draw, copy group and clear group the D3D11 passes may issue. */
+	/** @brief The run gate's entries: every dispatch, draw, copy group and clear group a frame may take. */
 	enum CloudEntry : std::uint32_t
 	{
-		kNeutral,  // the neutral clears of a fresh start or of ClearVolumetricToNeutral
+		kNeutral,  // the neutral clears of a fresh start or of RequestNeutral
 		// The shadow volume pass.
 		kShadowVoxel,
 		kShadowColumns,
@@ -267,25 +263,20 @@ namespace ORGVolumetricCloudsDetail
 	/** @brief The trace's extent for a render extent: one texel of four, rounded up. The half-resolution trace uses a part of it. */
 	constexpr std::uint32_t TraceExtent(std::uint32_t a_render) { return (a_render + 3u) / 4u; }
 
-	/** @brief A full-resolution target: its declared twin and the feature's D3D11 wrapper, which follows the bound version. */
+	/** @brief A full-resolution target. */
 	struct CloudScreenTarget
 	{
 		RenderGraph::Frame::DeclaredTexture2D twin;
-		GraphResources::D3D11Wrapper<::Texture2D> wrapper;  // the object is owned by the feature's member
-		bool lightning = false;                             // exists around strikes only, so its versions say nothing about the clouds
+		bool lightning = false;  // exists around strikes only, so its versions say nothing about the clouds
 	};
 
-	/** @brief The 2D and 3D twins, their wrappers' registrations, and each twin by the feature's wrapper object. Render thread. */
+	/** @brief The cloud textures by name, kept for the session. The feature's members point at them. Render thread. */
 	struct CloudTwins
 	{
-		std::map<std::string, std::unique_ptr<GraphResources::Texture2D>> textures2D;
-		std::map<std::string, std::unique_ptr<GraphResources::Texture3D>> textures3D;
-		std::map<std::string, GraphResources::D3D11Wrapper<::Texture2D>> wrappers2D;
-		std::map<std::string, GraphResources::D3D11Wrapper<::Texture3D>> wrappers3D;
+		std::map<std::string, RenderGraph::Frame::DeclaredTexture2D> textures2D;
+		std::map<std::string, RenderGraph::Frame::DeclaredTexture3D> textures3D;
 		std::map<std::string, CloudScreenTarget> screens;
-		std::map<std::string, CloudScreenTarget> traces;  // the trace's targets (TraceExtent) and their tiles
-		// The wrapper object stays the same across versions, so it names its twin for the session.
-		std::map<const void*, const GraphResources::Resource*> byWrapper;
+		std::map<std::string, RenderGraph::Frame::DeclaredTexture2D> traces;  // the trace's targets (TraceExtent) and their tiles
 		std::uint64_t generation = 0;  // bumped by every new twin, which registers the client again
 	};
 
@@ -332,18 +323,17 @@ namespace ORGVolumetricCloudsDetail
 	};
 
 	/**
-	* @brief What the last shadow volume march was made from, as PhysicalSky::ShadowVolumeKey with the march's gate entry in place
-	* of its shader. A change means the kept raw volume is for another place or direction.
+	* @brief What the last shadow volume march was made from. A change means the kept raw volume is for another place or direction.
 	*/
 	struct ShadowVolumeKey
 	{
-		std::int64_t cellX = INT64_MIN;
+		std::int64_t cellX = INT64_MIN;  // CloudShadowVolume::GridCenter's cell: the camera snapped to whole voxels
 		std::int64_t cellY = INT64_MIN;
-		std::uint32_t axis = UINT32_MAX;
+		std::uint32_t axis = UINT32_MAX;  // the march axis: the sun direction's dominant component in voxel units
 		float bottom = 0.f;
 		float top = 0.f;
 		float range = 0.f;
-		std::uint32_t entry = UINT32_MAX;
+		std::uint32_t entry = UINT32_MAX;  // the march's gate entry, which names its program
 
 		bool operator==(const ShadowVolumeKey&) const = default;
 	};
@@ -357,7 +347,7 @@ namespace ORGVolumetricCloudsDetail
 		bool operator==(const CloudClientKey&) const = default;
 	};
 
-	/** @brief The handle table as D3D11's bindings stand at one point of the passes: each slot's entry, or the null descriptor. */
+	/** @brief The handle table at one point of the passes: each slot's entry, or the null descriptor. */
 	class CloudTable
 	{
 	public:
@@ -370,8 +360,8 @@ namespace ORGVolumetricCloudsDetail
 		void Reset(Slot a_slot) { entries[a_slot] = null; }
 
 		/**
-		* @brief The table for one dispatch writing a_outputs. A read of a resource the dispatch writes is left out, as D3D11
-		* unbinds an SRV whose resource is bound as a UAV.
+		* @brief The table for one dispatch writing a_outputs. A read of a resource the dispatch writes is left out: a pass cannot
+		* read what it writes.
 		*/
 		std::vector<Bind> With(std::initializer_list<std::pair<Slot, Bind>> a_outputs) const
 		{
@@ -413,7 +403,7 @@ struct ORGVolumetricClouds::Impl
 	std::unique_ptr<GraphResources::StructuredBuffer> candidates;
 	std::unique_ptr<GraphResources::StructuredBuffer> reflectionLower;  // the cube trace's low layer, read by the upper pass
 
-	// The null descriptor, for what D3D11 leaves unbound: it reads zero, as an unbound register does.
+	// The null descriptor, for what a pass does not have: it reads zero.
 	std::uint32_t nullIndex = DCLF::GpuTextures::kInvalid;
 	std::shared_ptr<const void> nullOwner;
 	// SampTr and SampSv, ORGPhysicalSky's.
@@ -441,8 +431,8 @@ struct ORGVolumetricClouds::Impl
 	};
 	std::optional<Pending> pending;
 	std::uint64_t pendingFrame = UINT64_MAX;  // the render frame (FrameClock) Stage staged pending for
-	// The next commit opens the neutral clears (ClearVolumetricToNeutral, a declared reset). On at first: the feature asks for
-	// them at setup (EnsureVolumetricScreenResources), before Setup makes this. The plain twins get their first contents so.
+	// The next commit opens the neutral clears (RequestNeutral, a declared reset). On at first: the plain textures are born zero,
+	// which is no neutral value for a transmittance.
 	bool neutral = true;
 	bool neutralCommitted = false;  // a commit opened them, and its run has not executed yet
 	// The screen histories are two sets of targets. A run writes the current slot and reads the other, which the last run wrote.
