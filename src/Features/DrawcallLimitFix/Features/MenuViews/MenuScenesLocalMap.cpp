@@ -11,7 +11,6 @@
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
 
 #include "Globals.h"
-#include "ShaderCache.h"
 #include "State.h"
 #include "Utils/ShaderDescriptor.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -351,18 +350,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		a_out.shader = shader;
 		a_out.vertex = a_out.pixel = descriptor;
 		globals::state->ModifyShaderLookup(*shader, a_out.vertex, a_out.pixel);
-		const auto* vs = globals::shaderCache->GetVertexShader(*shader, a_out.vertex);
-		const auto* ps = globals::shaderCache->GetPixelShader(*shader, a_out.pixel);
-		if (!vs || !ps) {
-			a_why = std::format("no water shader for vs {:#x} ps {:#x}", a_out.vertex, a_out.pixel);
-			return false;
-		}
-		a_out.vertexDesc = vs->vertexDesc;
-		Port::ConstantTables tables;
-		std::memcpy(tables.vs.data(), vs->constantTable.data(), tables.vs.size());
-		std::memcpy(tables.ps.data(), ps->constantTable.data(), tables.ps.size());
 		const auto rows = Port::Assemble(Port::EvaluateTechnique(descriptor, a_frame), Port::EvaluateMaterial(a_facts.material, a_frame), Port::EvaluateObject(object, descriptor, a_frame),
-			Port::EvaluateGeometry(object, descriptor, a_frame), Port::PassLights{}, tables);
+			Port::EvaluateGeometry(object, descriptor, a_frame), Port::PassLights{});
 		auto& c = a_out.constants;
 		PutRows(rows.vsTechnique, c.vsTechnique);
 		PutRows(rows.vsMaterial, c.vsMaterial);

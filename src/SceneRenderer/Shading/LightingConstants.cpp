@@ -44,6 +44,45 @@ namespace SceneRenderer
 		}
 	}
 
+	std::span<const std::uint8_t> LightingVSPlaces()
+	{
+		static constexpr std::array<std::uint8_t, 17> places{ 0, 12, 24, 28, 32, 36, 40, 52, 56, 0, 4, 8, 0, 4, 8, 12, 0 };
+		return places;
+	}
+
+	std::span<const std::uint8_t> LightingPSPlaces(std::uint32_t a_pixelDescriptor)
+	{
+		using Places = std::array<std::uint8_t, 51>;
+		static constexpr Places kAll{
+			116, 60, 88, 0, 4, 44, 56, 12, 17, 16, 8,  // PerGeometry, to ShadowLightMaskSelect
+			8,                                         // VPOSOffset
+			24, 36, 40, 0, 28, 32, 0,                  // PerGeometry, from ProjectedUVParams
+			0, 4,                                      // FogColor, ColourOutputClamp
+			8, 12, 4, 0, 16, 20, 24, 28, 32,           // PerMaterial, to IBLParams
+			36, 40, 44, 48, 52,                        // snow
+			56, 60, 61,                                // CharacterLightParams, PBRFlags, PBRParams1
+			36, 40, 44, 48, 52,                        // LandscapeTexture2..6PBRParams
+			64, 4, 8, 12, 16, 20, 24,                  // PBRParams2, the landscape's glints
+			68                                         // MaterialObjectRGBScale
+		};
+		static constexpr auto without = [](std::initializer_list<std::pair<std::uint32_t, std::uint32_t>> a_ranges) {
+			Places places = kAll;
+			for (const auto& [first, last] : a_ranges)
+				for (std::uint32_t i = first; i <= last; ++i)
+					places[i] = 0;
+			return places;
+		};
+		static constexpr Places kVanilla = without({ { 38, 42 }, { 44, 49 } });
+		static constexpr Places kPbr = without({ { 30, 34 }, { 38, 42 }, { 44, 49 } });
+		static constexpr Places kPbrLandscape = without({ { 21, 23 }, { 25, 27 }, { 30, 34 } });
+
+		using Technique = SIE::ShaderCache::LightingShaderTechniques;
+		if (!(a_pixelDescriptor & static_cast<std::uint32_t>(SIE::ShaderCache::LightingShaderFlags::TruePbr)))
+			return kVanilla;
+		const auto technique = static_cast<Technique>((a_pixelDescriptor >> 24) & 0x3f);
+		return technique == Technique::MTLand || technique == Technique::MTLandLODBlend ? kPbrLandscape : kPbr;
+	}
+
 	bool SameBindlessGeometry(const GeometryConstants& a_a, const GeometryConstants& a_b)
 	{
 		for (std::uint32_t stage = 0; stage < 2; ++stage) {

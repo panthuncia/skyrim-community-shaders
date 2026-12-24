@@ -95,14 +95,6 @@ namespace DCLF::Features::Water::Native
 			return static_cast<std::uint32_t>(rhi::helpers::ToRHI(desc.Format));
 		}
 
-		Port::ConstantTables TablesOf(const RE::BSGraphics::VertexShader& a_vs, const RE::BSGraphics::PixelShader& a_ps)
-		{
-			Port::ConstantTables tables;
-			std::memcpy(tables.vs.data(), a_vs.constantTable.data(), tables.vs.size());
-			std::memcpy(tables.ps.data(), a_ps.constantTable.data(), tables.ps.size());
-			return tables;
-		}
-
 		template <std::size_t N>
 		void PutRows(const std::array<Port::Row, N>& a_rows, float (*a_out)[4])
 		{
@@ -419,12 +411,6 @@ namespace DCLF::Features::Water::Native
 			const std::uint32_t descriptor = Port::RawDescriptor(a_pass->passEnum);
 			std::uint32_t vertexDescriptor = descriptor, pixelDescriptor = descriptor;
 			state->ModifyShaderLookup(shader, vertexDescriptor, pixelDescriptor);
-			const auto* vs = globals::shaderCache->GetVertexShader(shader, vertexDescriptor);
-			const auto* ps = globals::shaderCache->GetPixelShader(shader, pixelDescriptor);
-			if (!vs || !ps) {
-				a_why = "CS has not compiled its shader yet (a later batch takes it)";
-				return false;
-			}
 
 			a_modes.Technique(a_pass->passEnum, descriptor, a_frame.start.blend);
 			a_modes.Geometry(a_pass->passEnum, descriptor, a_object.object.stencilBit, a_stamp);
@@ -468,13 +454,13 @@ namespace DCLF::Features::Water::Native
 			a_draw.colours = a_frame.colours;
 			a_draw.stencilRef = a_modes.stencilRef;
 
-			// The constants: the port's rows, written through the CS shaders' tables as the engine writes them.
+			// The constants: the port's rows, written in the engine's order.
 			auto frame = a_frame.port;
 			frame.linearLighting = globals::features::linearLighting.IsLinearLightingActive();
 			const auto& object = a_object.object;
 			const Port::MaterialBytes bytes(a_object.bytes.data(), Port::kMaterialBytes);
 			const auto rows = Port::Assemble(Port::EvaluateTechnique(descriptor, frame), Port::EvaluateMaterial(bytes, frame), Port::EvaluateObject(object, descriptor, frame),
-				Port::EvaluateGeometry(object, descriptor, frame), Port::EvaluateLights(*a_pass, bytes, descriptor, frame), TablesOf(*vs, *ps));
+				Port::EvaluateGeometry(object, descriptor, frame), Port::EvaluateLights(*a_pass, bytes, descriptor, frame));
 			auto& c = a_draw.latch.constants;
 			PutRows(rows.vsTechnique, c.vsTechnique);
 			PutRows(rows.vsMaterial, c.vsMaterial);
@@ -497,7 +483,7 @@ namespace DCLF::Features::Water::Native
 			// The geometry: the TriShape's buffers and its whole index range, as the dispatcher draws it.
 			Family::Geometry latched;
 			std::string detail;
-			if (const auto result = Family::LatchGeometry(a_object.shape, 0, a_object.triangles, vs->vertexDesc, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, latched, a_owners, &detail);
+			if (const auto result = Family::LatchGeometry(a_object.shape, 0, a_object.triangles, Family::kEveryAttribute, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, latched, a_owners, &detail);
 				result != Family::GeometryResult::Ok) {
 				a_why = std::format("geometry: {} {}", Family::ReasonOf(result), detail);
 				return false;

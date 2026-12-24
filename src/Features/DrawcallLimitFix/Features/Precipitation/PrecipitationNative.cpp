@@ -507,7 +507,7 @@ namespace DCLF::Features::Precipitation
 
 			// The vertex stage reads every attribute the precipitation geometry has (position, the two texture coordinates).
 			Family::Geometry geometry;
-			if (const auto result = Family::LatchGeometry(a_fall.shape, 0, a_fall.triangles, ~0ull, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, geometry, a_owners, &a_detail);
+			if (const auto result = Family::LatchGeometry(a_fall.shape, 0, a_fall.triangles, Family::kEveryAttribute, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, geometry, a_owners, &a_detail);
 				result != Family::GeometryResult::Ok)
 				return Family::ReasonOf(result);
 			c.vertexRef = geometry.vertexRef;
