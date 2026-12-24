@@ -472,6 +472,11 @@ namespace SceneRenderer
 			request.warningsAsErrors = false;
 			request.debugInfo = ShaderDebug();
 			request.languageVersion = L"2018";  // CS's shaders are written for FXC's semantics
+			if (a_pixel && !a_depthOnly && a_sourceName == kSourcePath) {
+				static const auto s_arguments = ::Switches::List("CS_LIGHTING_DXC_ARGS");
+				for (const auto& argument : s_arguments)
+					request.arguments.push_back(Widen(argument));
+			}
 			// The stage cache and the program builds hold each artifact; a second copy in the compiler would only double them.
 			request.keepInMemory = false;
 			request.includeDirectories = { kShaderDirectory };
