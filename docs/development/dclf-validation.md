@@ -137,7 +137,6 @@ DCLF's registry, so DCLF's startup summary does not list them.
 | --- | --- | --- |
 | `CS_ORG_RECORDING_TIMESTAMPS` | `RenderGraphRuntime.cpp` | `1`: the recordings kept across frames carry pass and barrier timestamps (`GraphHost::SetRecordingTimestamps`), as a timestamp trace turns on; the others are always timed. |
 | `CS_STREAMLINE_REFLEX` | registry | `0`: Streamline does not load Reflex, PCL or DLSS-G, for Nsight Graphics captures. FSR-FG then holds 32 frames of input copies in VRAM. |
-| `CS_VK_DRIVER_TRACE` | `VkDriverTrace.cpp` | `1`: logs the real present rate and each module's device memory, as the driver sees them, every 5 s. The overlay's DLSS-G "true" rate is an estimate, so this is how to confirm frames are generated. |
 | `CS_GPU_EVENT_TIMERS` | `GpuEventTimers.cpp` | `<frames>`: GPU time per engine event, logged every that many frames. Works with DCLF off. |
 | `CS_GPU_TIMERS` | `RenderGraph/GpuTimingSource.cpp` | `graph`: the profiler, `CS_PROFILER_LOG` and `CS_GPU_EVENT_TIMERS` read GPU time from the render graph only, with no D3D11 query. See [render-graph.md](./render-graph.md#gpu-timers-from-the-graph). |
 | `CS_NVPERF_RANGES` | `Features/RemoteControl/NvPerf.cpp` | A headless Nsight Perf range capture (with `CS_NVPERF_START_FRAME`, `CS_NVPERF_SAMPLES`, `CS_NVPERF_METRICS`, `CS_NVPERF_CSV`). See [nsight-perf.md](./nsight-perf.md). |
@@ -678,4 +677,4 @@ Fixed in the forks; each fix states an invariant DCLF depends on.
 | BasicRHI's copy service made command pools for the graphics family while submitting to a spare transfer queue. | Command allocators are made for their queue (`Device::CreateCommandAllocator(const Queue&)`). |
 | BasicRHI's Vulkan push data: a 20-byte token lost the device on NVIDIA GA102. | Push data is split into tokens of at most 16 bytes (`kMaxPushDataTokenBytes`). |
 | BasicRHI's Vulkan `frontCCW` was inverted relative to D3D12. | The D3D meaning on both backends; DCLF passes the engine's winding. |
-| External Vulkan work (Streamline) right behind a graph epoch computed garbage. | It is separated by `Upscaling::SeparateFromGraphEpochs` ([render-graph.md](./render-graph.md)). |
+| External Vulkan work (Streamline) right behind a graph epoch computed garbage. | SDK work is recorded in graph passes ([render-graph.md](./render-graph.md), "Third-party GPU work"). |

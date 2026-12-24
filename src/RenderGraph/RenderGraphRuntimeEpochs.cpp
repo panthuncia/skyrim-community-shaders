@@ -167,15 +167,6 @@ bool RenderGraphRuntime::ExecuteEpoch(Segment a_segment, const std::function<voi
 	return TryExecuteEpoch(a_segment, a_beforePrepare, std::move(a_resourceOwner)) == EpochResult::Submitted;
 }
 
-void RenderGraphRuntime::AfterEmission(std::function<void()> a_work)
-{
-	if (impl && impl->joinOpen) {
-		impl->afterEmission.push_back(std::move(a_work));
-		return;
-	}
-	a_work();
-}
-
 void RenderGraphRuntime::SetEpochHooks(EpochHooks a_hooks)
 {
 	epochStartingHook.store(a_hooks.starting, std::memory_order_release);
@@ -257,19 +248,6 @@ RenderGraphRuntime::EpochResult RenderGraphRuntime::TryExecuteEpoch(Segment a_se
 		if (impl->batching)
 			(void)impl->FlushPendingSubmits(Impl::SegmentLabel(a_segment));
 	};
-	// AfterEmission's work for the epochs that joined this one, once this epoch is emitted or skipped.
-	struct RunAfterEmission
-	{
-		Impl& impl;
-		bool outer;
-		~RunAfterEmission()
-		{
-			if (!outer)
-				return;
-			for (auto& work : std::exchange(impl.afterEmission, {}))
-				work();
-		}
-	} runAfterEmission{ *impl, !joined };
 	try {
 		// Until the first world frame an epoch with no graph builds at its submission on this thread. Afterwards every build is staged.
 		if (RenderGraph::Builds::Steady() && !impl->host->Graph(EpochOf(a_segment)) && !impl->host->EpochFailed(EpochOf(a_segment)))

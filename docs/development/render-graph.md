@@ -147,83 +147,17 @@ BasicRHI's Vulkan `q_submit` serialises a submission only on its queue's `access
 does not wait behind a copy-queue upload (`CopyQueueUploadService`, which reaches the queue through DXVK's
 `LockSubmissionQueue`). BasicRHI's own `sc_present`, which CS does not use, holds `timelinesMutex` across the present.
 
-## Hazard: external Vulkan work directly after a graph epoch
+## Third-party GPU work
 
-**Rule.** No third-party Vulkan command buffer that goes through DXVK's interop may run on the GPU directly behind a graph
-epoch's command buffer. That covers Streamline's DLSS, FSR, XeSS, DLSS-G and FSR-FG, and any future FidelityFX, NRD or vendor SDK.
-DXVK work that binds image descriptors must sit between them. Today that is `Upscaling::SeparateFromGraphEpochs()`
-(`src/Features/Upscaling.cpp`): call it, or a shared helper if it ever moves, immediately before such work.
+Streamline's evaluates (DLSS, FSR, XeSS) are a pass of the post stage, and frame generation's inputs (FSR-FG's prepare, DLSS-G's tags)
+a pass of the UI stage at the `FrameGeneration` anchor. Both record into the pass's own command list, so no command buffer of an SDK
+follows an epoch, and the pass binds the graph's descriptor heaps again afterwards. The interpolation runs inside the present, directly
+behind the graph's last list.
 
-**Mechanism, as far as it is known.** This is inferred from black-box experiments, not proven.
-
--   A Streamline plugin requests `VK_EXT_descriptor_heap`; the log says "requested by a plugin(s) added".
--   With DXVK on descriptor heaps (opt-in), the render graph is granted that extension through `DxvkLoader`'s
-    `dxvkRequestDeviceFeatures` (see Device features above). So Streamline's features run on the descriptor-heap path.
--   Graph epochs bind the graph's descriptor heaps.
--   Seen in that configuration (found when DXVK still ran on descriptor buffers beside the graph's heaps); not re-checked with
-    the graph on descriptor buffers.
--   When a heap-path consumer's command buffer executes right behind an epoch's, NVIDIA's driver computes it from the wrong
-    descriptors.
--   Unknown: whether this is a driver defect, or state or heap memory the graph leaves behind that the consumer relies on.
-
-**Symptom signature** (to recognise it quickly):
-
--   The consumer's output alternates frame to frame: black (zeros), then garbage, then right. The garbage is values of ±65504 with
-    alpha intact, which means the consumer's own arithmetic, not memory written by something else.
--   Its inputs and constants are correct. A readback inside the consumer's own command buffer proves this.
--   Identical with DLSS and FSR.
--   Goes away with a device idle immediately before or after the consumer, or with any DXVK descriptor-binding work in between.
--   Unaffected by queue choice, the consumer's in-flight depth, resource lifetimes and ORG's deletion depth.
--   Appears only when an epoch is the last GPU work before the consumer. In practice that means after adding an epoch, or after
-    moving a pass late in the frame.
-
-**What separates them and what does not** (all tested):
-
-| Separates | Does not separate |
-| --- | --- |
-| A D3D11 UAV clear of a small typed texture (DXVK runs it as a compute shader that binds image descriptors) | A D3D11 flush |
-| A device idle before or after the consumer | An empty interop submission |
-| | A typed-buffer UAV clear (a buffer fill) |
-| | Waiting for the epoch's completion |
-| | Bounding the consumer's frames in flight (1 or 2) |
-| | Idling only the upload or compute queue |
-
-**Where it applies today.**
-
--   **The upscaler evaluate:** covered. In graph modes it is the post stage's pass, recorded inside that stage's epoch, so no
-    command buffer of its own follows an epoch. Outside the stage (`ORGUpscaling` inactive), `Upscaling::Upscale` calls
-    `SeparateFromGraphEpochs()` before `EvaluateDLSS`/`EvaluateFSR`/XeSS.
--   **Frame generation:** covered by the frame's order, with no call of its own.
-    -   Its inputs (FSR-FG's prepare, DLSS-G's tags) are a pass in the UI stage's epoch at the `FrameGeneration` anchor in both
-        graph modes. Their interop-ring paths run only when `ORGUpscaling` is inactive, which in a graph mode is never: its setup
-        failing is fatal there.
-    -   The interpolation runs at present, inside Streamline's or FidelityFX's present. In guest that follows DXVK's presenter
-        blit, a draw that binds sampled-image descriptors, and the separator that the frame anchors run after every late anchor's
-        epoch (`FrameGeneration`, `Present`, `Interface`, `Overlay`, `HDROutput`, `Capture`).
-    -   Native Vulkan has no DXVK to separate with: the present follows the graph's last list directly, as native's upscalers do
-        inside the list. The graph binds descriptor buffers there, not heaps (the hazard's setting), and native's in-list
-        upscalers show no sign of it. Native D3D12 has no Vulkan work.
-    -   Checked in motion at the inn (guest and native Vulkan, several runs each, window grabs of the
-        presented frames and render-side bursts): no black, garbage or alternating frames.
--   **Epochs that can end up last before the upscaler or Present.**
-    -   DCLF's first-person colour epoch (`RenderFirstPersonView`) is the one that triggered this. It is the only epoch with no DXVK
-        work after it before the upscaler.
-    -   The forward epoch would be exposed too without the engine's textured draws that follow it.
-    -   A new epoch, or one moved late in the frame, must be checked against this rule.
-
-**How to check a change.**
-
--   The repro: `coc RiverwoodSleepingGiantInn` with DCLF and first person on, about 16 s and 5 screenshots. Without the separator,
-    every run reproduced it.
-
-**Open questions; the workaround stays until one of these resolves the cause:**
-
--   Run Streamline without `VK_EXT_descriptor_heap` (do not grant the plugin's request), or give it heap state separate from the
-    graph's.
--   Have the graph's last command buffer re-bind or reset descriptor-heap state.
--   Check with a capture tool that supports `VK_EXT_descriptor_heap`. RenderDoc 1.46 does not, and CS's RenderDoc setup puts DXVK on
-    legacy descriptor sets, so with RenderDoc loaded the graph turns itself off.
--   If it reproduces in isolation, report it to NVIDIA.
+New SDK work goes into a graph pass the same way. The reason: a consumer that reads through `VK_EXT_descriptor_heap` in a command buffer
+of its own, right behind an epoch that binds descriptor heaps, was seen to compute from the wrong descriptors on NVIDIA. Its output then
+alternates frame to frame between black, garbage (±65504 with alpha intact) and right, with correct inputs, and a device idle before or
+after it hides the defect. The graph binds descriptor buffers on Vulkan, where this does not show.
 
 ## Hazard: bindings the driver keeps across an in-stream epoch
 
@@ -507,8 +441,7 @@ Where the timings come from now:
 
 -   Work submitted outside DXVK's command lists is timed inside its own command buffers, never by a D3D11
     pair around it. Render-graph passes report through the graph's statistics
-    (`<Feature>::<segment> / <pass>`). The Streamline interop ring writes a timestamp pair into each
-    labelled buffer (`DXVKInterop::BeginFrameCommandBuffer(label)`), which feeds `Upscaling::Upscale`.
+    (`<Feature>::<segment> / <pass>`), the upscaler's evaluate among them.
 -   The DXVK fork exports `dxvkGetSubmissionCounter`, the immediate context's count of command lists it has
     submitted. The profiler reads it at each timer's begin and end, and flags a timer whose halves landed
     in different submissions. Implicit flushes cause this too: `Skylighting::OcclusionMask` renders the
@@ -549,9 +482,7 @@ What the graph source cannot see, compared with the DXVK trace:
     `VK_EXT_calibrated_timestamps` only for Tracy and does not expose it, so there is no exact calibration yet.
 -   The flush type and the app, CS thread and queue times of each DXVK submission.
 
-Remaining DXVK dependencies of the timers and diagnostics, all on the default path: `dxvkGetSubmissionCounter` (the
-profiler's split flag) and the Streamline interop
-ring's own timestamps (`DXVKInterop`, `Upscaling::Upscale`), which use DXVK's device and `dxvkEnqueueInteropSubmission`.
+Remaining DXVK dependency of the timers and diagnostics: `dxvkGetSubmissionCounter` (the profiler's split flag).
 `CS_PASS_SKIP`, `CS_GPU_OP_PROBE` and `CS_GPU_EVENT_STATS` hook or query the D3D11 context and have no graph equivalent.
 
 ## Frame anchors: attaching feature passes
@@ -570,8 +501,8 @@ of adding a `Segment` and editing the epoch order. Each anchor is one of CS's ho
 | `DeferredPasses` | `Deferred::DeferredPasses`, after the final depth copy |
 | `DeferredComposite` | `Deferred::DeferredPasses`, after the D3D11 SSGI, SSS and cubemap update, where the composite runs |
 | `PostComposite` | the end of `Deferred::DeferredPasses`, after the composite (D3D11 or ORG), where Effects11's rays draw |
-| `PostProcessing` | `Upscaling::Main_PostProcessing`, before the upscaler |
-| `Upscale` | `Upscaling::PerformUpscaling`, after the upscaler's evaluate, before the ImageSpace chain |
+| `PostProcessing` | `Upscaling::AroundEndOfFrame`, before the upscaler |
+| `Upscale` | `Upscaling::PerformUpscaling`: the upscaler's evaluate and the display pair, before the end-of-frame effects |
 | `Tonemap` | `Main_HDRTonemapBlendCinematic_Render` (`Hooks.cpp`), through the seam `RenderGraph::Engine::RunTonemapAnchor` (the FX runtime's and Post Processing's preparation, then the run) |
 | `FrameGeneration` | `Upscaling::CopyHudlessColor`, after the ImageSpace chain, where frame generation's hudless colour is captured |
 | `Present` | `IDXGISwapChain_Present` (`Hooks.cpp`), before DCLF's `BeforePresent` |
@@ -665,11 +596,6 @@ a_client.registerResources = [=](org::RenderGraph& g) { g.RegisterResource(org::
     it. `Run` checks ownership under the anchors' mutex, which a claim takes
     too. Per-Present work that feeds an anchor checks the same query (texture streaming's `FrameTick`, Scaleform's capture,
     Bink's tick, `PublishedResources`' thread check).
--   **The hazard rule.** After the late anchors (`PostProcessing`, `Upscale`, `Tonemap`, `FrameGeneration`, `Present`, `Overlay`,
-    `HDROutput`, `Capture`) have run an epoch, `Run` calls the late-epoch hook, which Upscaling installs in `PostPostLoad`
-    (`FrameAnchors::SetLateEpochHook`, `Upscaling::SeparateFromGraphEpochs`). An upscaler, frame generation or the present can
-    follow these, and none may run directly behind a graph epoch (above, "Hazard: external Vulkan work directly after a graph
-    epoch"). The earlier anchors are followed by the engine's own draws. The anchors' core calls no feature.
 -   **Imports.** An import is kept while its D3D11 texture stays the same, and replaced when it changes. A feature texture that
     is destroyed or renamed is dropped with `FrameAnchors::ReleaseImport(id)` (`cs.d3d11.<name>`): the anchors build again
     without it, and the texture goes through `ReleaseAfterD3D11`.
@@ -1207,7 +1133,6 @@ commas) is read with `Switches::List`: each item trimmed, empty items left out, 
 | `CS_ORG_VRAM_SOURCE=org` | VRAM attribution (`Vram::Current`, the memory window, `dclf:vram-json`) and texture streaming's budget read the device's memory from BasicRHI (`VK_EXT_memory_budget`: video and system memory, with AMD's clamp flagged) and ORG's allocator by owner label (`Vram/OrgMemory.cpp`), instead of DXVK's heap reports. DXVK's resources are still listed while it is loaded. The JSON's `heapSource` says which applied. |
 | `ORG_RELOCATION_STRESS=<n>` | ORG moves n resources marked ReadOnly at each relocation commit: a new backing, a copy, and new bindless indices, to test the follow path. ORG reads it, and `RenderGraphRuntime::Initialize` passes the switch on (`Service::SetStress`). CS marks a resource ReadOnly once its last write was submitted (`RenderGraph::Relocation::Seal`: Terrain Shadows' heightmap, Volumetric Lighting's noise volume). The VRAM JSON's `relocation` object counts moves, ignored moves by reason and retirements; the ledger shows "Relocations awaiting retirement". Screenshots should match a run without it. `ORG_RELOCATION_STRESS_FRAMES=<n>` stops it after n frames: what its moves left behind must be gone from the next block reports (`ORG_BLOCK_REPORT`). While it runs, a few old copies stay, because the resource moves again before every frame slot has recorded the last move. |
 | `CS_UPSCALE_UNFOCUSED`, `CS_SL_VERBOSE`, `CS_FORCE_FSR_FG` | Upscaling and frame generation diagnostics, read through `Switches`: frame generation and HDR while unfocused (dclf-validation.md), Streamline's verbose log, and forcing the FSR frame generation path. |
-| `CS_VK_DRIVER_TRACE`, `CS_VK_PRIORITY`, `CS_VK_CLIENT_PRIORITY`, `CS_VK_SPILL` | The Vulkan driver trace and residency experiments (`Upscaling/VkDriverTrace.cpp`). |
 | `CS_ORG_TRIPWIRE_LOG=1` | Log every tripwire call site with its count ("Tripwire handles"): `[ORG] tripwire report (<reason>)`, a line per interface and one per site, every `CS_ORG_TRIPWIRE_LOG_INTERVAL` seconds (default 60, 0 = only at exit) when calls changed, and at exit. Without it each site still logs its first call (`[ORG] tripwire: <Interface>::<Method> from ...`). |
 | `CS_ORG_TRIPWIRE_WATCH_ALL=1` | Guest resource, view, shader, state and query handles log the first use of every method per call site. |
 | `CS_ORG_TRIPWIRE_SELFTEST=1` | At startup, make every handle type standalone and check refcounting, `QueryInterface`, `GetDesc`, debug names, forbidden calls (fail, zeroed outputs, counted), guest forwarding and unwrapping (handle arguments recorded at their site), refusal of other D3D11 object interfaces without a trip, device and context pairing, `AttachGraphResource` lifetime, Release from several threads, and caller naming. Logs `[ORG] tripwire self-test: PASS (<n> checks, 20 interfaces)` or a `FAIL` line per check. |

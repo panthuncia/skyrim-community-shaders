@@ -54,7 +54,7 @@ namespace FrameGen::PresentationRevision
 
 		/**
 		 * @brief The revision's input for a change of PresentationConfig: the swap chain made for it, or a change the presenter makes
-		 * inside the adoption point. Both modes go through the active presenter's contract. Render thread.
+		 * inside the adoption point. Render thread.
 		 */
 		Revision::InputWait ProducePresentation(const org::services::VariableSnapshot& a_values, std::uint64_t a_revision)
 		{

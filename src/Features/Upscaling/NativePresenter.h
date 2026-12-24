@@ -14,7 +14,7 @@ namespace FrameGen
 	public:
 		static NativePresenter& Get();
 
-		/** @brief Native mode is up and Streamline loaded a frame generation feature on its device. */
+		/** @brief The native device is up and Streamline loaded a frame generation feature on its device. */
 		bool Available() const override;
 		/** @brief The swap chain of the adopted frame revision. Not ready while a replacement is in flight. Render owner. */
 		SurfaceState Surface() const override;
@@ -31,7 +31,6 @@ namespace FrameGen
 		/** @brief Stores the torn-down step, and turns DLSS-G's mode off before every swap chain change from now on. */
 		void SetTornDown(TornDownStep a_tornDown) override;
 
-		void BeginFrame() override {}
 		/** @brief Nothing: the present copies kFRAMEBUFFER through the ledger. */
 		void CopyFrame(IDXGISwapChain*) override {}
 		/** @brief Sends the frame's work on and waits for the GPU as a present would, so per-frame resources outlive their reads. */
@@ -48,10 +47,6 @@ namespace FrameGen
 
 	protected:
 		uint64_t Replace(const PresentationConfig& a_config, const char* a_reason) override;
-		/** @brief A presentation layer bakes its colour space in. */
-		bool LayerRemadeForColourSpace() const override { return true; }
-		/** @brief Adopt asks for the whole configuration, not the colour space alone. */
-		bool ReplacesAtAdoption() const override { return true; }
 
 	private:
 		NativePresenter() = default;

@@ -72,17 +72,15 @@ public:
 
 	/** @brief Forces bUse64bitsHDRRenderTarget for float16 targets; call right before BSShaderRenderTargets::Create. */
 	void PreCreateRenderTargets();
-	/** @brief Creates HDR, output, and UI textures, constant buffer, and upgrades LDR render targets. */
+	/** @brief Creates the HDR, output and UI textures and declares the render graph's composite. */
 	virtual void SetupResources() override;
-	/** @brief Releases cached compute shaders and patched blend states. */
+	/** @brief Releases the patched blend states. */
 	virtual void ClearShaderCache() override;
 	/** @brief Installs HDR pipeline hooks when the Upscaling feature is not loaded. */
 	virtual void PostPostLoad() override;
 
 	/** @brief Returns the HDR shared data (enable flag, paper white, peak nits, menu scene encoding). */
 	float4 GetSharedDataHDR() const;
-	/** @brief Updates the HDR constant buffer with current settings and menu state. */
-	void UpdateHDRData() const;
 	/** @brief Sets the swap chain color space to HDR10 (PQ/BT.2020) or SDR (sRGB) based on settings. */
 	void UpdateSwapChainColorSpace() const;
 	/** @brief Applies the requested HDR mode and resets per-render UI state before rendering starts. */
@@ -90,47 +88,22 @@ public:
 	/** @brief Returns the HDR mode latched for the current rendered frame. */
 	bool IsHDREnabledForFrame() const { return hdrEnabledForFrame; }
 
-	/** @brief Redirects kFRAMEBUFFER to the float16 HDR texture so ISHDR can write values above 1.0. */
-	void RedirectFramebuffer();
-	/** @brief Restores the original kFRAMEBUFFER texture, SRV, and RTV after HDR rendering. */
-	void RestoreFramebuffer();
-	/**
-	 * @brief The texture RedirectFramebuffer puts in kFRAMEBUFFER's place this frame (the float16 HDR texture), or null when it would not
-	 * redirect. The render graph's post chain ends in it instead of the back buffer.
-	 */
+	/** @brief The texture the render graph's post chain ends in with HDR output on (the float16 HDR texture), or null without it. */
 	ID3D11Texture2D* PostChainTarget() const;
 
-	/** @brief Redirects kFRAMEBUFFER.RTV to the UI texture for vanilla UI capture. */
-	void SetUIBuffer();
-
 	/**
-	 * @brief Before a Bink movie's tiles draw (BSMovie::DrawTiles) with HDR output on: clears the scene and points kFRAMEBUFFER at the
-	 * UI texture, so the movie goes through the composite. Nothing with HDR output off. The tile draw's detour calls it, and so does
-	 * Bink's render-graph path for the ticks whose draw it withholds.
+	 * @brief Before a Bink movie's tiles draw (BSMovie::DrawTiles) with HDR output on: asks the composite to clear the scene first, since
+	 * the movie draws into the UI texture. Nothing with HDR output off. The tile draw's detour calls it, and so does Bink's render-graph
+	 * path for the ticks whose draw it withholds.
 	 */
 	void PrepareMovieDraw();
-	/** @brief Clears the UI texture and restores the original kFRAMEBUFFER.RTV. */
+	/** @brief Clears the UI texture, unless the graph cleared it after this frame's composite. */
 	void ClearUIBuffer();
 	/** @brief Returns true when HDR deferred compositing is active (composite after Present-hook mods). */
 	bool UsesDeferredPresentComposite() const;
-	/** @brief Aligns kFRAMEBUFFER.RTV with uiTexture for engine paths when ImGui has already bound the OM. */
-	void SyncFramebufferUIRedirect();
 
-	/** @brief Runs the HDR output compute shader to composite scene and UI, then copies to the back buffer. */
+	/** @brief Composes scene and UI on the render graph, into the back buffer. */
 	void ApplyHDR();
-
-	/** @brief Snapshots hdrTexture before the menu blur dirties it in place. */
-	void SnapshotCleanScene();
-
-	/** @brief Returns true when the snapshot was refreshed this frame; stale means hdrTexture wasn't blurred. */
-	bool IsCleanSceneCaptureFresh() const;
-
-	/** @brief Runs the HDR output transform on a clean scene (no UI buffer) and writes into outputTexture.
-	 *  @param sceneSRV The clean HDR scene SRV.
-	 *  @param sdrPreview If true, applies SDR preview transform instead of HDR output.
-	 *  @return The composed output texture.
-	 */
-	ID3D11Texture2D* ComposeCleanCapture(ID3D11ShaderResourceView* sceneSRV, bool sdrPreview);
 
 	/**
 	 * @brief Returns a patched blend state with corrected alpha blending for HDR UI compositing.
@@ -178,7 +151,7 @@ public:
 	 */
 	void SetPresentSuppressed(bool value) { presentSuppressed = value; }
 
-	/** @brief Releases all HDR textures, constant buffers, and restores LDR render targets. */
+	/** @brief Releases the HDR textures. */
 	void DestroyResources();
 
 	XM_ALIGNED_STRUCT(16)
@@ -192,31 +165,22 @@ public:
 		float isSceneLinear;             ///< 1.0 = Linear Lighting active, scene already linear
 		float isMainOrLoadingMenu;        ///< 1.0 = main menu/loading screen active
 		float omitUI;                    ///< 1.0 = the scene alone, without the UI texture (a screenshot's clean composite)
-		float previewSDR;                ///< 1.0 = emit gamma 2.2 SDR (crop preview) instead of PQ HDR10
 		float applyAutoHDR;              ///< 1.0 = expand SDR tonemap output (Effects11 or PP SDR tonemapper + AutoHDR) into HDR
+		float pad1;
 		float pad2;
 		float pad3;
 	};
 
 	static_assert((sizeof(HDRDataCB) % 16) == 0, "CB size not padded correctly");
 
-	// HDR data CB contents from current settings/game state (previewSDR=0).
+	/** @brief The composite's constants from the current settings and game state. */
 	HDRDataCB BuildHDRData() const;
-
-	ConstantBuffer* hdrDataCB = nullptr;
 
 	Texture2D* hdrTexture = nullptr;
 	Texture2D* outputTexture = nullptr;
 	Texture2D* uiTexture = nullptr;            // Separate UI render target for proper compositing
-	Texture2D* cleanSceneCapture = nullptr;    // Pre-blur copy of hdrTexture for clean captures
-	uint cleanSceneCaptureFrame = UINT32_MAX;  // frameCount when cleanSceneCapture was last refreshed
 	uint movieDrawnFrame = UINT32_MAX;         // frameCount when a Bink movie was last drawn into the UI buffer
-	uint sceneClearFrame = UINT32_MAX;         // frameCount whose movie draw asked ApplyHDR to clear hdrTexture (the graph's clear)
-	bool uiTextureClean = false;               // uiTexture holds transparent black: cleared, and no redirect drew into it since
-
-	ID3D11ComputeShader* hdrOutputCS = nullptr;
-	/** @brief Returns the HDR output compute shader, compiling it on first use. */
-	ID3D11ComputeShader* GetHDROutputCS();
+	uint sceneClearFrame = UINT32_MAX;         // frameCount whose movie draw asked ApplyHDR to clear hdrTexture
 
 	/** @brief Detects whether Windows HDR is currently active on the swap chain's monitor. */
 	static bool DetectHDR();
@@ -256,34 +220,9 @@ public:
 	/** @brief Whether the luminance query succeeded at all. */
 	mutable bool cachedDisplayLuminanceValid = false;
 
-	ID3D11RenderTargetView* savedFramebufferRTV = nullptr;  // Original kFRAMEBUFFER.RTV for restoration
-
-	// Saved kFRAMEBUFFER state for HDR redirect (ISHDR writes to hdrTexture instead)
-	ID3D11Texture2D* savedFramebufferTexture = nullptr;
-	ID3D11ShaderResourceView* savedFramebufferSRV = nullptr;
-	bool framebufferRedirected = false;
-
-	/** @brief Upgrades post-tonemapping LDR render targets to R16G16B16A16_FLOAT for HDR values. */
-	void UpgradeLDRRenderTargets();
-	/** @brief Restores all upgraded render targets to their original format and releases upgraded resources. */
-	void RestoreLDRRenderTargets();
-
-	struct SavedRenderTarget
-	{
-		ID3D11Texture2D* texture = nullptr;
-		ID3D11RenderTargetView* RTV = nullptr;
-		ID3D11ShaderResourceView* SRV = nullptr;
-		ID3D11UnorderedAccessView* UAV = nullptr;
-	};
-
-	std::vector<std::pair<RE::RENDER_TARGETS::RENDER_TARGET, SavedRenderTarget>> savedLDRTargets;
-
 private:
 	/** @brief Render thread, after the frame's adoption point. Wraps the graph textures' adopted versions and makes their views again. */
 	void FollowGraphTextures();
-
-	/** @brief Restores hdrTexture after the blurred scene has been composed for presentation. */
-	void RestoreCleanScene();
 
 	bool showHDRWarningPopup = false;
 	bool pendingHDREnable = false;
@@ -298,16 +237,10 @@ private:
 
 	HRESULT PresentToSwapChain(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags);
 	void DrawImGuiForPresent();
-	void RunHDRBeforePresentChain(bool hdrReady);
 	HRESULT RunPresentChainWithHDR(
 		IDXGISwapChain* swapChain,
 		UINT syncInterval,
 		UINT flags,
-		bool hdrReady,
 		const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>& presentChain,
 		const std::function<HRESULT(IDXGISwapChain*, UINT, UINT, const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>&)>& frameEnd);
-
-	// Bind scene (t0), UI (t1, may be null), UAV (u0), CB (b0); dispatch the output CS; unbind.
-	void DispatchHDROutput(ID3D11ShaderResourceView* sceneSRV, ID3D11ShaderResourceView* uiSRV, ID3D11UnorderedAccessView* uav);
-
 };

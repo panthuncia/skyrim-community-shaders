@@ -13,7 +13,6 @@
 #include "Features/HDRDisplay/ORGHDRDisplay.h"
 #include "Features/Screenshot/Avif.h"
 #include "Features/Screenshot/ORGScreenshot.h"
-#include "RenderGraph/Native/Native.h"
 #include "Features/Upscaling.h"
 #include "Globals.h"
 #include "I18n/I18n.h"
@@ -63,120 +62,6 @@ namespace
 		// A face of the water reflection cube (ScreenshotFeature::kCubeFaceTarget), or -1. texture is the cube.
 		std::int32_t cubeFace = -1;
 	};
-
-	struct CaptureStateGuard
-	{
-		ID3D11DeviceContext* context;
-		ID3D11RenderTargetView* rtvs[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
-		winrt::com_ptr<ID3D11DepthStencilView> dsv;
-		winrt::com_ptr<ID3D11ComputeShader> shader;
-		ID3D11ClassInstance* instances[256]{};
-		UINT instanceCount = ARRAYSIZE(instances);
-		ID3D11ShaderResourceView* srvs[2]{};
-		winrt::com_ptr<ID3D11UnorderedAccessView> uav;
-		winrt::com_ptr<ID3D11Buffer> cb;
-
-		explicit CaptureStateGuard(ID3D11DeviceContext* a_context) :
-			context(a_context)
-		{
-			context->OMGetRenderTargets(ARRAYSIZE(rtvs), rtvs, dsv.put());
-			context->CSGetShader(shader.put(), instances, &instanceCount);
-			context->CSGetShaderResources(0, ARRAYSIZE(srvs), srvs);
-			context->CSGetUnorderedAccessViews(0, 1, uav.put());
-			context->CSGetConstantBuffers(0, 1, cb.put());
-			context->OMSetRenderTargets(0, nullptr, nullptr);
-			ID3D11UnorderedAccessView* nullUAV = nullptr;
-			context->CSSetUnorderedAccessViews(0, 1, &nullUAV, nullptr);
-		}
-
-		~CaptureStateGuard()
-		{
-			ID3D11ShaderResourceView* nullSRVs[2]{};
-			context->CSSetShaderResources(0, ARRAYSIZE(nullSRVs), nullSRVs);
-			auto* savedUAV = uav.get();
-			const UINT keepCounter = UINT32_MAX;
-			context->CSSetUnorderedAccessViews(0, 1, &savedUAV, &keepCounter);
-			context->OMSetRenderTargets(ARRAYSIZE(rtvs), rtvs, dsv.get());
-			context->CSSetShaderResources(0, ARRAYSIZE(srvs), srvs);
-			auto* savedCB = cb.get();
-			context->CSSetConstantBuffers(0, 1, &savedCB);
-			context->CSSetShader(shader.get(), instances, instanceCount);
-			for (auto* rtv : rtvs)
-				if (rtv)
-					rtv->Release();
-			for (auto* srv : srvs)
-				if (srv)
-					srv->Release();
-			for (UINT i = 0; i < instanceCount; ++i)
-				if (instances[i])
-					instances[i]->Release();
-		}
-	};
-
-	/**
-	 * @brief Copies a staging texture into `image` without stalling on the GPU. Render thread only.
-	 * @return DXGI_ERROR_WAS_STILL_DRAWING while the GPU copy is in flight, S_OK on success, E_FAIL otherwise.
-	 */
-	HRESULT PopulateScratchImageFromStagingTexture(
-		ID3D11DeviceContext* context,
-		ID3D11Texture2D* stagingTexture,
-		DXGI_FORMAT format,
-		uint32_t width,
-		uint32_t height,
-		DirectX::ScratchImage& image)
-	{
-		D3D11_MAPPED_SUBRESOURCE mapped{};
-		if (const HRESULT mapHr = context->Map(stagingTexture, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped); FAILED(mapHr)) {
-			return mapHr == DXGI_ERROR_WAS_STILL_DRAWING ? mapHr : E_FAIL;
-		}
-		if (!mapped.pData || mapped.RowPitch == 0) {
-			context->Unmap(stagingTexture, 0);
-			return E_FAIL;
-		}
-
-		const HRESULT initHr = image.Initialize2D(format, width, height, 1, 1);
-		if (FAILED(initHr)) {
-			context->Unmap(stagingTexture, 0);
-			return E_FAIL;
-		}
-
-		const auto* destImage = image.GetImage(0, 0, 0);
-		if (!destImage) {
-			context->Unmap(stagingTexture, 0);
-			return E_FAIL;
-		}
-
-		// Driver-mapped region can be smaller than height * mapped.RowPitch
-		// (alignment quirks, partial mappings). Cap by mapped.DepthPitch and
-		// clamp each row's copy to whichever of source/dest pitches is smaller -
-		// stepping past either side hits unmapped memory and the copy crashes
-		// inside rep movsb (see crash 2026-05-19).
-		const size_t bytesPerRow = std::min<size_t>(destImage->rowPitch, mapped.RowPitch);
-		const size_t mappedDepth = mapped.DepthPitch != 0 ? mapped.DepthPitch :
-		                                                    mapped.RowPitch * destImage->height;
-		const size_t maxRowsBySize = mapped.RowPitch > 0 ? (mappedDepth / mapped.RowPitch) : 0;
-		const size_t rowsToCopy = std::min<size_t>(destImage->height, maxRowsBySize);
-
-		auto* destPixels = image.GetPixels();
-		const auto* srcPixels = static_cast<const uint8_t*>(mapped.pData);
-
-		// Initialize2D leaves the pixel buffer uninitialized. If the mapped
-		// region is short (rowsToCopy < height) or narrow (bytesPerRow <
-		// destImage->rowPitch), the gaps would otherwise read back as
-		// undefined memory and SaveToWICFile would encode garbage. Zero-fill
-		// up front so any uncopied bytes encode as deterministic black.
-		std::memset(destPixels, 0, image.GetPixelsSize());
-
-		for (size_t row = 0; row < rowsToCopy; ++row) {
-			memcpy(
-				destPixels + row * destImage->rowPitch,
-				srcPixels + row * mapped.RowPitch,
-				bytesPerRow);
-		}
-
-		context->Unmap(stagingTexture, 0);
-		return S_OK;
-	}
 
 	const DirectX::Image* PrepareSdrImage(const DirectX::ScratchImage& sourceImage, DirectX::ScratchImage& convertedImage)
 	{
@@ -297,10 +182,10 @@ namespace
 	}
 
 	// Picks the capture source:
-	//   HDR + CS menu open -> clean HDR composite (no UI, no menu blur): the graph's in graph modes, else D3D11's.
-	//   HDR / D3D12        -> swap-chain back buffer after ApplyHDR, plus separate FG UI.
+	//   HDR + CS menu open -> clean HDR composite (no UI, no menu blur): the render graph's.
+	//   HDR                -> swap-chain back buffer after ApplyHDR.
 	//   otherwise          -> kFRAMEBUFFER (tonemapped UNORM).
-	// forCapture: post-blur screenshot uses the snapshot; pre-blur preview uses hdrTexture.
+	// forCapture: false for the crop preview, which with HDR and the menu open shows the last composite.
 	CaptureSource SelectCaptureSource(winrt::com_ptr<ID3D11Texture2D>& holder, bool forCapture, std::int32_t a_engineTarget = -1)
 	{
 		CaptureSource src;
@@ -348,7 +233,7 @@ namespace
 		}
 
 		if (IsFlatHdrScreenshotCapture()) {
-			// Graph modes: the graph composed the scene alone this frame, since the menu is open (ORGHDRDisplay::Compose).
+			// The graph composed the scene alone this frame, since the menu is open (ORGHDRDisplay::Compose).
 			if (forCapture && Menu::GetSingleton()->IsOpen()) {
 				if (auto* clean = ORGHDRDisplay::Get().CleanOutputThisFrame()) {
 					src.texture = clean;
@@ -357,25 +242,14 @@ namespace
 					return src;
 				}
 			}
-			// Recompose from the clean scene with no UI buffer.
 			auto& hdr = globals::features::hdrDisplay;
-			if (!hdr.hdrTexture || !hdr.outputTexture || !hdr.hdrDataCB || !hdr.GetHDROutputCS())
+			if (!hdr.outputTexture)
 				return src;
-
-			if (Menu::GetSingleton()->IsOpen() && hdr.outputTexture && hdr.outputTexture->srv) {
-				ID3D11ShaderResourceView* sceneSRV =
-					(forCapture && hdr.IsCleanSceneCaptureFresh()) ? hdr.cleanSceneCapture->srv.get() :
-																	 (hdr.hdrTexture ? hdr.hdrTexture->srv.get() : nullptr);
-				if (sceneSRV) {
-					if (ID3D11Texture2D* clean = hdr.ComposeCleanCapture(sceneSRV, /*sdrPreview=*/!forCapture)) {
-						src.texture = clean;
-						src.srv = hdr.outputTexture->srv.get();
-						src.needsPreviewCache = false;
-						src.description = "HDR clean composite (no UI, no menu blur)";
-						src.importName = "screenshot.hdr-clean";
-						return src;
-					}
-				}
+			if (!forCapture && Menu::GetSingleton()->IsOpen() && hdr.outputTexture->srv) {
+				src.texture = hdr.outputTexture->resource.get();
+				src.srv = hdr.outputTexture->srv.get();
+				src.description = "HDR composite";
+				return src;
 			}
 		}
 
@@ -392,7 +266,7 @@ namespace
 			}
 		}
 
-		// Frame generation runs on DXVK's Vulkan presenter, after the D3D11 back buffer: the back buffer is the composite.
+		// Generated frames are made by the presenter, after the back buffer: the back buffer is the composite.
 		if (IsFlatHdrScreenshotCapture()) {
 			src.texture = ResolveDisplayedBackBuffer(holder);
 			src.needsPreviewCache = true;
@@ -848,7 +722,6 @@ void ScreenshotFeature::DrawSettings()
 
 	// Preview reflects what Capture() would save; asks next frame's pre-UI hook for a snapshot.
 	previewVisible = true;
-	CaptureStateGuard guard(globals::d3d::context);
 	winrt::com_ptr<ID3D11Texture2D> previewTextureKeepAlive;
 	const auto src = SelectCaptureSource(previewTextureKeepAlive, /*forCapture=*/false);
 
@@ -961,7 +834,7 @@ void ScreenshotFeature::SnapshotCleanSceneOnGraph()
 {
 	if (!loaded || !captureRequested || IsFlatHdrScreenshotCapture() || !ORGScreenshot::Get().IsActive())
 		return;
-	// A frame it does not copy, such as before the copy's first build switches in, falls back to the D3D11 snapshot.
+	// A frame it does not copy, such as before the copy's first build switches in, falls back to SnapshotCleanScene's copy.
 	(void)ORGScreenshot::Get().SnapshotCleanScene();
 }
 
@@ -972,7 +845,6 @@ bool ScreenshotFeature::HasFreshCleanScene() const
 
 void ScreenshotFeature::ProcessCaptureRequest()
 {
-	ProcessPendingReadbacks();
 	// The Present's time, once a Present (a frame may pass here twice).
 	if (const auto present = globals::state->frameCount; present != lastTimedPresent) {
 		lastTimedPresent = present;
@@ -1050,36 +922,6 @@ void ScreenshotFeature::ProcessCaptureRequest()
 	}
 	// The render graph's readbacks: finished ones go to the screenshot lane.
 	ORGScreenshot::Get().Poll();
-}
-
-void ScreenshotFeature::ProcessPendingReadbacks()
-{
-	std::erase_if(pendingReadbacks, [this](PendingScreenshot& screenshot) {
-		const HRESULT hr = PopulateScratchImageFromStagingTexture(
-			globals::d3d::context,
-			screenshot.stagingTexture.get(),
-			screenshot.format,
-			screenshot.width,
-			screenshot.height,
-			screenshot.image);
-		if (hr == DXGI_ERROR_WAS_STILL_DRAWING) {
-			return false;
-		}
-		screenshot.stagingTexture = nullptr;
-		if (FAILED(hr)) {
-			logger::error("Failed to map screenshot staging texture.");
-		} else {
-			if (screenshot.burst)
-				++screenshot.burst->handed;
-			// Throwing out of the predicate would leave moved-from entries in pendingReadbacks.
-			try {
-				EnqueueScreenshot(std::move(screenshot));
-			} catch (const std::exception& e) {
-				logger::error("Screenshot failed: could not hand off to the screenshot lane: {}", e.what());
-			}
-		}
-		return true;
-	});
 }
 
 void ScreenshotFeature::EnqueueScreenshot(PendingScreenshot&& screenshot)
@@ -1218,18 +1060,12 @@ void ScreenshotFeature::Capture()
 
 bool ScreenshotFeature::CaptureInto(const std::shared_ptr<ScreenshotBurst::Burst>& a_burst, std::string* a_why)
 {
-	auto device = globals::d3d::device;
-	auto context = globals::d3d::context;
 	const auto fail = [&](std::string a_reason) {
 		if (a_why)
 			*a_why = std::move(a_reason);
 		return false;
 	};
 
-	if (!device || !context)
-		return fail("no device");
-
-	CaptureStateGuard guard(context);
 	winrt::com_ptr<ID3D11Texture2D> sourceTextureKeepAlive;
 	const auto src = SelectCaptureSource(sourceTextureKeepAlive, /*forCapture=*/true, a_burst ? a_burst->engineTarget : captureEngineTarget);
 	logger::debug("Capturing from {}", src.description);
@@ -1248,13 +1084,11 @@ bool ScreenshotFeature::CaptureInto(const std::shared_ptr<ScreenshotBurst::Burst
 		a_burst->source = src.description;
 		++a_burst->sourceChanges;
 	}
-	ID3D11Texture2D* sourceTexture = src.texture;
-
 	D3D11_TEXTURE2D_DESC srcDesc{};
 	if (cleanDesc)
 		srcDesc = *cleanDesc;
 	else
-		sourceTexture->GetDesc(&srcDesc);
+		src.texture->GetDesc(&srcDesc);
 
 	uint32_t copyX = 0;
 	uint32_t copyY = 0;
@@ -1310,7 +1144,7 @@ bool ScreenshotFeature::CaptureInto(const std::shared_ptr<ScreenshotBurst::Burst
 			const auto& view = camera.GetCameraView();
 			screenshot.burstFrame.camera = { eye.x, eye.y, eye.z, view._11, view._12, view._13, view._21, view._22, view._23, view._31, view._32, view._33 };
 		}
-		// The render graph's commit sets the frame it copied; D3D11 copies this one.
+		// The render graph's commit sets the frame it copied, which may be a later one.
 		screenshot.burstFrame.frame = { .present = globals::state->frameCount,
 			.renderFrame = render.frame,
 			.snapshot = Snapshot::CurrentId(),
@@ -1318,90 +1152,44 @@ bool ScreenshotFeature::CaptureInto(const std::shared_ptr<ScreenshotBurst::Burst
 			.repeat = render.repeat };
 	}
 
-	// The render graph's readback, in graph mode: the whole source is copied, and the screenshot lane crops it.
-	if (ORGScreenshot::Get().IsActive()) {
-		screenshot.cropX = copyX;
-		screenshot.cropY = copyY;
-		auto shared = std::make_shared<PendingScreenshot>(std::move(screenshot));
-		auto onPixels = [this, shared](ORGScreenshot::Pixels&& a_pixels) {
-			// A lost capture: a burst gives its frame up by itself; a scripted capture is done, with no file.
-			if (a_pixels.data.empty()) {
-				if (!shared->burst && !shared->notify) {
-					logger::error("[TEST] shot {} was lost on the render graph; it has no file", shared->outputPath.filename().string());
-					if (scriptedInFlight.load(std::memory_order_acquire) != 0)
-						scriptedInFlight.fetch_sub(1, std::memory_order_acq_rel);
-				}
-				return;
+	// The whole source is copied, and the screenshot lane crops it.
+	screenshot.cropX = copyX;
+	screenshot.cropY = copyY;
+	auto shared = std::make_shared<PendingScreenshot>(std::move(screenshot));
+	auto onPixels = [this, shared](ORGScreenshot::Pixels&& a_pixels) {
+		// A lost capture: a burst gives its frame up by itself; a scripted capture is done, with no file.
+		if (a_pixels.data.empty()) {
+			if (!shared->burst && !shared->notify) {
+				logger::error("[TEST] shot {} was lost on the render graph; it has no file", shared->outputPath.filename().string());
+				if (scriptedInFlight.load(std::memory_order_acquire) != 0)
+					scriptedInFlight.fetch_sub(1, std::memory_order_acq_rel);
 			}
-			if (shared->burst) {
-				shared->burstFrame.frame = a_pixels.frame;
-				++shared->burst->handed;
-			}
-			shared->readback = std::move(a_pixels);
-			try {
-				EnqueueScreenshot(std::move(*shared));
-			} catch (const std::exception& e) {
-				logger::error("Screenshot failed: could not hand off to the screenshot lane: {}", e.what());
-			}
-		};
-		const auto taken = ORGScreenshot::Get().Capture(OrgSource(src), std::move(onPixels), a_burst != nullptr);
-		if (taken == ORGScreenshot::Taken::Yes) {
-			logger::debug("Screenshot copied on the render graph from {}", src.description);
-			return true;
+			return;
 		}
-		// A burst's frame is never copied with D3D11 in a graph mode: native has no D3D11 content.
-		if (a_burst)
-			return fail("render graph busy");
-		if (taken == ORGScreenshot::Taken::Busy) {
-			captureWaiting = true;
-			return fail("render graph busy");
+		if (shared->burst) {
+			shared->burstFrame.frame = a_pixels.frame;
+			++shared->burst->handed;
 		}
-		if (RenderGraph::Engine::Native::Active()) {
-			logger::error("Screenshot failed: the render graph cannot copy {}.", src.description);
-			return fail("the render graph cannot copy its source");
+		shared->readback = std::move(a_pixels);
+		try {
+			EnqueueScreenshot(std::move(*shared));
+		} catch (const std::exception& e) {
+			logger::error("Screenshot failed: could not hand off to the screenshot lane: {}", e.what());
 		}
-		screenshot = std::move(*shared);
+	};
+	const auto taken = ORGScreenshot::Get().Capture(OrgSource(src), std::move(onPixels), a_burst != nullptr);
+	if (taken == ORGScreenshot::Taken::Yes) {
+		logger::debug("Screenshot copied on the render graph from {}", src.description);
+		return true;
 	}
-	// The graph's clean scene has no D3D11 texture to copy instead.
-	if (!sourceTexture) {
-		logger::error("Screenshot failed: the render graph could not take the capture of {}.", src.description);
-		return fail("no D3D11 source");
+	if (a_burst)
+		return fail("render graph busy");
+	if (taken == ORGScreenshot::Taken::Busy) {
+		captureWaiting = true;
+		return fail("render graph busy");
 	}
-
-	D3D11_TEXTURE2D_DESC stagingDesc = srcDesc;
-	stagingDesc.Width = copyW;
-	stagingDesc.Height = copyH;
-	stagingDesc.MipLevels = 1;
-	stagingDesc.ArraySize = 1;
-	stagingDesc.SampleDesc.Count = 1;
-	stagingDesc.SampleDesc.Quality = 0;
-	stagingDesc.Usage = D3D11_USAGE_STAGING;
-	stagingDesc.BindFlags = 0;
-	stagingDesc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-	stagingDesc.MiscFlags = 0;
-
-	winrt::com_ptr<ID3D11Texture2D> stagingTexture;
-	if (FAILED(device->CreateTexture2D(&stagingDesc, nullptr, stagingTexture.put()))) {
-		logger::error("Failed to create screenshot staging texture.");
-		return fail("no staging texture");
-	}
-	Util::SetResourceName(stagingTexture.get(), "Screenshot::Staging");
-
-	D3D11_BOX sourceRegion{};
-	sourceRegion.left = copyX;
-	sourceRegion.top = copyY;
-	sourceRegion.front = 0;
-	sourceRegion.right = copyX + copyW;
-	sourceRegion.bottom = copyY + copyH;
-	sourceRegion.back = 1;
-
-	// A cube face is its array slice's top mip.
-	const UINT sourceSubresource = src.cubeFace >= 0 ? D3D11CalcSubresource(0, static_cast<UINT>(src.cubeFace), srcDesc.MipLevels) : 0;
-	context->CopySubresourceRegion(stagingTexture.get(), 0, 0, 0, 0, sourceTexture, sourceSubresource, &sourceRegion);
-
-	screenshot.stagingTexture = std::move(stagingTexture);
-	pendingReadbacks.push_back(std::move(screenshot));
-	return true;
+	logger::error("Screenshot failed: the render graph cannot copy {}.", src.description);
+	return fail("the render graph cannot copy its source");
 }
 
 void ScreenshotFeature::RequestCapture(std::filesystem::path a_outputPath, std::uint64_t a_minSnapshot, std::int32_t a_engineTarget, std::shared_ptr<const void> a_keep)

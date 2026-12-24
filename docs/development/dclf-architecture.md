@@ -128,10 +128,6 @@ lane and pool, and every frame draws the newest complete snapshot of it.
 | The end of `Main::Update`'s call of `Main::DrawFrame` (main thread) | The update's game-side end (`FrameDriver::UpdateEnd`: native's late-pose check) | | |
 | The frame-job wait after it (main thread, `MainTick`) | Lets go of the retire queue's engine lane (DCLF's engine references among them): no engine job runs beside it | | |
 
-An epoch's position matters to the work after it. Streamline's upscalers and frame generation must not run on the GPU directly
-behind an epoch: see [render-graph.md](./render-graph.md), "Hazard: external Vulkan work directly after a graph epoch"
-(`Upscaling::SeparateFromGraphEpochs` separates them). Check that before adding an epoch or moving one late in the frame.
-
 ### The schedule
 
 The frame's epochs and their passes are one table, `Schedule/Frame.cpp` (`kTriggers`, `kEpochs`, `kFrameOrder`); the pass keys,

@@ -1141,26 +1141,18 @@ namespace RenderGraph::Engine::Scaleform
 		using MapPreDisplay = OffscreenPreDisplay<Frame::MemoryDemand::Use::LocalMap>;
 
 		/**
-		 * @brief The UI point's render-side work, which the features' DrawInterface detours do outside native mode (in this order:
-		 * Upscaling's or HDR's detour, then Hooks.cpp's): Upscaling's PostDisplay (the jitter and dynamic resolution undone, the full
-		 * resolution camera), the clean-scene copy, HDR's UI buffer, then temporal off until the scope ends. Render owner.
+		 * @brief The UI point's render-side work: Upscaling's PostDisplay (the jitter and dynamic resolution undone, the full resolution
+		 * camera), the clean-scene copy, then temporal off until the scope ends. Render owner.
 		 */
 		struct UiPoint
 		{
 			UiPoint()
 			{
 				auto& upscaling = globals::features::upscaling;
-				auto& hdr = globals::features::hdrDisplay;
-				if (upscaling.loaded) {
+				if (upscaling.loaded)
 					upscaling.PostDisplay();
+				if (upscaling.loaded || globals::features::hdrDisplay.loaded)
 					globals::features::screenshotFeature.SnapshotCleanScene();
-					if (hdr.loaded)
-						hdr.SetUIBuffer();
-				} else if (hdr.loaded) {
-					globals::features::screenshotFeature.SnapshotCleanScene();
-					hdr.SetUIBuffer();
-				}
-				// Mirrors MenuManagerDrawInterfaceStart, which native skips.
 				globals::state->UpdateSharedData(false);
 				temporal = Util::GetTemporal();
 				Util::SetTemporal(false);

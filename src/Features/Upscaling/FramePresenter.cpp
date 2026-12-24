@@ -1,22 +1,17 @@
 #include "Features/Upscaling/FramePresenter.h"
 
-#include "Features/Upscaling/DxvkPresenter.h"
 #include "Features/Upscaling/NativePresenter.h"
-#include "RenderGraph/Native/Native.h"
 
 namespace FrameGen
 {
 	Presenter& ActivePresenter()
 	{
-		if (RenderGraph::Engine::Native::Active())
-			return NativePresenter::Get();
-		return DxvkPresenter::Get();
+		return NativePresenter::Get();
 	}
 
 	PresentationChange PresenterBase::Prepare(const PresentationConfig& a_wanted, const PresentationConfig& a_asked, const char* a_reason)
 	{
-		const bool noLayer = a_wanted.method == Method::kNone && a_asked.method == Method::kNone;
-		if ((noLayer && ReplacesAtAdoption()) || (OnlyHdrDiffers(a_wanted, a_asked) && (a_wanted.method == Method::kNone || !LayerRemadeForColourSpace())))
+		if (a_wanted.method == Method::kNone && a_asked.method == Method::kNone)
 			return { 0, true };
 		const uint64_t serial = Replace(a_wanted, a_reason);
 		if (!serial)

@@ -74,7 +74,7 @@ namespace FlickerScope
 	void StopAtExit();
 
 	/**
-	* @brief Render thread: Upscaling's Main_PostProcessing after the ImageSpace chain. Applies the queued starts and stops, then runs
+	* @brief Render thread: Upscaling::AroundEndOfFrame, after the end-of-frame effects. Applies the queued starts and stops, then runs
 	* the active instances' passes.
 	*/
 	void OnSceneReady();

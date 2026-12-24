@@ -186,8 +186,6 @@ struct RenderGraphRuntime::Impl
 	// Open while an epoch's BeforeGpuWork commits the stages due before it (TryExecuteEpoch). Their tickets are submitted as
 	// before, and their execution is emitted with the epoch's.
 	bool joinOpen = false;
-	// AfterEmission's work for the joined epochs, run once the outer epoch is emitted (or failed).
-	std::vector<std::function<void()>> afterEmission;
 	const char* externalLabel = "";
 
 	// The stream-order guard. DXVK waits at the start of a submission and signals at its end, so waiting on off-stream work that

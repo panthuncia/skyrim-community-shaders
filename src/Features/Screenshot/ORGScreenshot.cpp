@@ -223,7 +223,7 @@ namespace
 			if (a_source.texture == field || (swapChainBuffer && a_source.texture == swapChainBuffer.get()))
 				return RenderGraph::Engine::UiTargets::Current().backBuffer;
 		}
-		// Graph modes: an engine target is a declared slot whose versions change at a resize, and its field can hold one version's
+		// An engine target is a declared slot whose versions change at a resize, and its field can hold one version's
 		// object for a while (after an adoption). An import of that object would outlive the version once it is released, so the copy
 		// reads the slot. kFRAMEBUFFER's slot is UiTargets' back buffer.
 		if (a_source.engineTarget >= 0 && !a_source.cleanScene && RenderGraph::Engine::Targets::SetDeclared()) {
@@ -239,7 +239,7 @@ namespace
 			if (renderer && REX::W32::AsReal(renderer->GetRuntimeData().renderTargets[static_cast<std::size_t>(a_source.engineTarget)].texture) == a_source.texture)
 				return FrameAnchors::EngineTexture(FrameAnchors::Colour(static_cast<std::uint32_t>(a_source.engineTarget)));
 		}
-		// The water reflection cube is a declared engine target in the graph modes, which its faces' passes write.
+		// The water reflection cube is a declared engine target, which its faces' passes write.
 		if (a_source.cubeFace >= 0 && !a_source.cleanScene && RenderGraph::Engine::Targets::SetDeclared())
 			if (auto cube = FrameAnchors::EngineTexture(FrameAnchors::Cubemap(RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS)))
 				return cube;
@@ -282,7 +282,7 @@ namespace
 	}
 
 	/**
-	* @brief The capture copy's registration for the current source, made when a revision starts. In native mode with the UI
+	* @brief The capture copy's registration for the current source, made when a revision starts. With the UI
 	* stage the Capture anchor is its step after the overlay. Otherwise it runs its own epoch.
 	*/
 	bool MakeClient(const std::shared_ptr<Shared>& a_shared, FrameAnchors::ClientDesc& a_client)
@@ -389,9 +389,9 @@ bool ORGScreenshot::SetSource(const Source& a_source)
 		desc = state.clean->desc;
 	else
 		a_source.texture->GetDesc(&desc);
-	// Native: an engine target's copy reads the adopted version, which keeps the old size until a resize's revision is adopted. The
+	// An engine target's copy reads the adopted version, which keeps the old size until a resize's revision is adopted. The
 	// engine's own texture takes the new size at once, and a copy of that size would read past the adopted version.
-	if (!clean && a_source.engineTarget >= 0 && RenderGraph::Engine::Native::Active()) {
+	if (!clean && a_source.engineTarget >= 0) {
 		const auto shapes = RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::EngineTargetShapes());
 		if (const auto& shape = shapes.colours[static_cast<std::size_t>(a_source.engineTarget)]; shape.width && shape.height) {
 			desc.Width = shape.width;

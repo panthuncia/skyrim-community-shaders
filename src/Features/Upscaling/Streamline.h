@@ -17,54 +17,34 @@ class Streamline
 public:
 	static Streamline* GetSingleton();
 
-	/** @brief Maps the interposer before DXVK creates its Vulkan instance. */
-	void PreloadInterposer();
-
-	/** @brief Initializes Streamline's Vulkan backend. */
-	bool Initialize();
-
-	/** @brief Resolves feature support after the DXVK device is available. */
-	void SetVulkanDevice();
-
 	/**
-	 * @brief Native mode, before the native device exists: loads the interposer and initializes Streamline for the native backend
+	 * @brief Before the native device exists: loads the interposer and initializes Streamline for the native backend
 	 * (manual hooking). a_adapterLuid names the adapter the device is made on: DLSS-G loads only when that adapter has the
 	 * optical flow hardware. False, logged, when Streamline cannot run; the device is then made without it.
 	 */
 	bool InitializeForNative(uint64_t a_adapterLuid);
 
 	/**
-	 * @brief System D3D11, once the game's device exists: initializes Streamline's D3D11 backend for DLSS (manual hooking), hands it
-	 * a_device and resolves support on its adapter, and offers FSR through FidelityFXD3D11. Feature support is final afterwards,
-	 * whether or not Streamline could start.
-	 */
-	void InitializeForD3D11(ID3D11Device* a_device);
-
-	/** @brief Whether the upscalers run on the system D3D11 runtime (InitializeForD3D11). */
-	[[nodiscard]] bool IsD3D11() const { return d3d11; }
-
-	/**
-	 * @brief Native mode, after the device and before the first swap chain: unloads DLSS-G, which would otherwise attach to a swap
+	 * @brief After the device and before the first swap chain: unloads DLSS-G, which would otherwise attach to a swap
 	 * chain made without a presentation layer. The frame generation controller loads it again through a presentation replacement.
 	 */
 	void UnloadDLSSGBeforeFirstSwapchain();
 
-	/** @brief The interposer CS loaded (an HMODULE), after Initialize. Null before or without it. */
+	/** @brief The interposer CS loaded (an HMODULE), after InitializeForNative. Null before or without it. */
 	[[nodiscard]] void* InterposerModule() const;
 	/** @brief The sl::Feature values slInit loaded. */
 	[[nodiscard]] const std::vector<uint32_t>& LoadedFeatures() const { return loadedFeatures; }
-	/** @brief The plugins' directory (sl.common.dll's), after Initialize. */
+	/** @brief The plugins' directory (sl.common.dll's), after InitializeForNative. */
 	[[nodiscard]] const std::wstring& PluginDirectory() const { return pluginDirectory; }
 
 	/**
-	 * @brief Native mode, once the native device exists: resolves feature support on its adapter (a_vkPhysicalDevice on Vulkan, with
+	 * @brief Once the native device exists: resolves feature support on its adapter (a_vkPhysicalDevice on Vulkan, with
 	 * its VkInstance and vkGetInstanceProcAddr, else the adapter a_luid names).
 	 */
 	void SetNativeDevice(void* a_vkInstance, void* a_vkGetInstanceProcAddr, void* a_vkPhysicalDevice, uint64_t a_luid);
 
 	/** @brief Returns whether feature support is final for this session. */
-	[[nodiscard]] bool IsFeatureSupportResolved() const { return vulkanDeviceSet || unavailable || d3d11; }
-	/** @brief Whether a guarded Streamline call faulted and frame generation must be torn down. */
+	[[nodiscard]] bool IsFeatureSupportResolved() const { return deviceSet || unavailable; }
 
 	/** @brief Disables interposition when no Streamline feature is configured. */
 	void MarkUnavailable() { unavailable = true; }
@@ -140,7 +120,7 @@ public:
 	void SetPCLMarker(PclMarker a_marker);
 	/** @brief The render frame id the markers use now. Native's present queues it with the present (PresentMarkersOnSubmit). */
 	uint32_t MarkerFrameId() const;
-	/** @brief a_marker for the render frame a_frameId, from any thread (native's submission thread, DXVK's CS thread). */
+	/** @brief a_marker for the render frame a_frameId, from any thread (the submission thread). */
 	void SetPCLMarkerForFrame(PclMarker a_marker, uint32_t a_frameId);
 	/**
 	 * @brief Whether native's submission thread sets PresentStart and PresentEnd around the swap chain's Present, the call that
@@ -165,8 +145,6 @@ public:
 
 	/** @brief Establishes the Streamline frame ID at render-frame start. */
 	void BeginRenderFrame();
-	/** @brief Discards any prepared FSR frame that did not reach Present. */
-	[[nodiscard]] bool DiscardFSRFrameGenerationPreparedFrame();
 
 	/** @brief Queries and caches DLSS-G capabilities on the present thread. */
 	void QueryDLSSGCapabilities();
@@ -195,8 +173,7 @@ public:
 	[[nodiscard]] bool IsFSRFGPresentOwner() const;
 
 	/**
-	 * @brief Tags DLSS-G's inputs for the frame: the UI stage's inputs pass in graph modes (a_depthCopy names kMAIN_COPY's depth),
-	 * the interop ring in plain D3D11 mode.
+	 * @brief Tags DLSS-G's inputs for the frame, which the UI stage's inputs pass hands on. a_depthCopy names kMAIN_COPY's depth.
 	 */
 	void TagDLSSGResources(ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
 		ID3D11Resource* a_hudlessColor, uint32_t a_renderWidth, uint32_t a_renderHeight,
@@ -206,7 +183,7 @@ public:
 	[[nodiscard]] bool EnsureDLSSGPresentTag();
 
 	/**
-	 * @brief Native mode: turns DLSS-G's mode off before the swap chain is replaced or resized, as Streamline asks. The controller
+	 * @brief Turns DLSS-G's mode off before the swap chain is replaced or resized, as Streamline asks. The controller
 	 * turns it on again once the new swap chain is adopted. Render thread.
 	 */
 	void TurnDLSSGOffBeforeSwapchainChange();
@@ -229,16 +206,16 @@ public:
 private:
 	Streamline() = default;
 
+	bool Initialize();
+
 	bool triedInit = false;
 	bool initialized = false;
-	bool native = false;  // initialized for the native device (InitializeForNative): manual hooking, evaluates as external work
-	bool d3d11 = false;   // the system D3D11 runtime (InitializeForD3D11): DLSS on the immediate context, FSR on FidelityFXD3D11
 	std::vector<uint32_t> loadedFeatures;
 	std::wstring pluginDirectory;
-	bool vulkanDeviceSet = false;
+	bool deviceSet = false;
 	// Set when Streamline genuinely cannot be brought up (no plugin dir, missing sl.interposer.dll,
 	// unresolvable exports, slInit failure). Never a configuration choice: the interposer is always
-	// preloaded so every upscaler and frame generation can be switched on in-game without a restart.
+	// loaded so every upscaler and frame generation can be switched on in-game without a restart.
 	bool unavailable = false;
 
 	bool featureDLSS = false;
@@ -251,7 +228,7 @@ private:
 	// DLSS-G requires VK_NV_optical_flow before Streamline initialization.
 	bool dlssgHardware = false;
 	bool fsrfgLacksQueues = false;
-	// Native mode: the adapter the device is made on (InitializeForNative), which the DLSS-G hardware probe checks.
+	// The adapter the device is made on (InitializeForNative), which the DLSS-G hardware probe checks.
 	uint64_t nativeAdapterLuid = 0;
 
 	bool isNvidiaGPU = false;
