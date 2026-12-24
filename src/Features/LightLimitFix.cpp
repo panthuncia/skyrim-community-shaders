@@ -795,7 +795,7 @@ void LightLimitFix::UpdateLights()
 			}
 			if (!IsLocalShadowCacheActive()) {
 				AssignShadowMask(light, maskIndex);
-			} else if (const auto* caster = FindLocalShadowCaster(shadowLight); caster && caster->slice >= 0 && caster->lastRenderedFrame != 0) {
+			} else if (const auto* caster = FindCachedLocalShadow(shadowLight)) {
 				light.localShadowIndex = static_cast<uint32_t>(caster->slice);
 				light.lightFlags.set(LightFlags::LocalShadow);
 				// Shadowless spots were dropped, so they fade in whole; other casters fade in their shadow instead.

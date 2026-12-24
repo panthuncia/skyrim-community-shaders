@@ -132,6 +132,12 @@ namespace DCLF::Integrations::LightLimitFix
 		return lightFix.loaded ? lightFix.LocalShadowRotation() : nullptr;
 	}
 
+	bool LitFromCache(const RE::BSShadowLight* a_light)
+	{
+		auto& lightFix = globals::features::lightLimitFix;
+		return lightFix.loaded && lightFix.LitFromLocalShadowCache(a_light);
+	}
+
 	Api::Feature Integration()
 	{
 		return { .name = "light limit fix", .install = &Install, .status = [] { return FeatureStatus(globals::features::lightLimitFix); } };

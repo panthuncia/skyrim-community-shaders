@@ -94,6 +94,17 @@ LightLimitFix::LocalShadowCaster* LightLimitFix::FindLocalShadowCaster(RE::BSSha
 	return nullptr;
 }
 
+const LightLimitFix::LocalShadowCaster* LightLimitFix::FindCachedLocalShadow(RE::BSShadowLight* a_light)
+{
+	const auto* caster = IsLocalShadowCacheActive() ? FindLocalShadowCaster(a_light) : nullptr;
+	return caster && caster->slice >= 0 && caster->lastRenderedFrame != 0 ? caster : nullptr;
+}
+
+bool LightLimitFix::LitFromLocalShadowCache(const RE::BSShadowLight* a_light)
+{
+	return !settings.EnableLightsVisualisation && FindCachedLocalShadow(const_cast<RE::BSShadowLight*>(a_light)) != nullptr;
+}
+
 bool LightLimitFix::TrackLocalShadowCasters()
 {
 	if (!loaded || !localShadowsAtStartup)
