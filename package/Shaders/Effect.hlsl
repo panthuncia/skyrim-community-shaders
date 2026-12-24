@@ -1275,6 +1275,12 @@ PS_OUTPUT main(PS_INPUT input)
 	depth = DCLFEffectSoftDepth.Load(int3(input.Position.xy, 0)).x;
 	const float softInfluence = (DCLFEffectCamera.x * DCLFEffectCamera.y) / LightingInfluence.y;
 	softMul = saturate(-input.TexCoord0.w + softInfluence / ((1 - depth) * CameraDataEffect.z + CameraDataEffect.y));
+	// The first-person view draws into the front part of the depth range, with a near plane of its own, so the frame camera's planes
+	// give a wrong distance for the hands. A depth z of that part is range * (1 - near / w), which makes the surface's distance
+	// w * (range - z) / (range - depth), w and z being this pixel's. TexCoord0.w is w over the falloff depth.
+	const float viewDepthRange = FrameBuffer::CameraPosAdjust.w;  // 0 outside first person
+	if (depth < viewDepthRange)
+		softMul = saturate(input.TexCoord0.w * (depth - input.Position.z) / (viewDepthRange - depth));
 #		else
 	depth = TexDepthSamplerEffect.Load(int3(input.Position.xy, 0)).x;
 	softMul = saturate(-input.TexCoord0.w + LightingInfluence.y / ((1 - depth) * CameraDataEffect.z + CameraDataEffect.y));

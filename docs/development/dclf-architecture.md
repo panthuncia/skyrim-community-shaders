@@ -3324,6 +3324,10 @@ decals on its entries draw in its forward part).
     one run of its site, recorded by two late passes (`SitePart`).
     Both epochs use the viewport depth range [0, `f1stPersonFarDepthRange`]. First-person forward keys carry
     `kForwardKeyFirstPerson`: two attachments, every channel written.
+-   **Soft effects**: the depth an effect fades against (`Effect.hlsl`, `SOFT`) holds the arms, in the view's part of the depth range.
+    The view's camera block gives that range (`CameraPosAdjust.w`, 0 in every other view), and the fade takes a depth inside it as
+    the first-person camera's. With the world camera's planes the arms would be at its near plane, and a spell would fade to nothing
+    over the hand. The range is not in the frame rows of PS b13: this view reads the main view's.
 -   **Membranes** (hit shaders, enchantment glows; `first-person.membranes`, Features/MenuViews): the ones on parts under the
     first-person skeleton, computed as the world's are, from this frame's first-person block, eyes and depth range
     (`SampleFirstPersonInputs`), and reading each part's placement and palettes by slot. Computed before the epoch is submitted
