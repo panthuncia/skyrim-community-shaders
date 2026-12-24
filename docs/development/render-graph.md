@@ -793,7 +793,8 @@ lanes; new code uses them from the start.
       family has no draw limit, and more draws never register its client again.
     - A run's leases and imports (`Run::owners`) go with the submission that reads them: the client's commit hands them to
       `FrameAnchors::HoldForRun`, and they are let go once the GPU is done. `RecentOwners` keeps the last two frames' besides, only so
-      the registries, which hold them weakly, do not import the same resources each frame.
+      the registries, which hold them weakly, do not import the same resources each frame. It ages at every frame's end, so a family
+      that stops drawing does not keep its last scene.
     - `RunClient(family, client, anchor, pending)`: the run of a batch's client, a tap error for any status but `Ran`.
     The pattern, per batch: the draws computed, `Client::CanTake` before the run, `RunClient`, and `executed` to count runs that drew.
     - `RefusalLog`: why a draw or a batch is not drawn. Nothing else draws it, so a report is a tap error (`Refused`) that names the

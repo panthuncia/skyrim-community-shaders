@@ -294,29 +294,25 @@ namespace SceneRenderer::Family
 		Util::Outcome* a_failure = nullptr);
 
 	/**
-	 * @brief The leases and imports of a family's last two render frames with batches. The registries hold them weakly, so without this
-	 * each frame would import the same buffers and textures again. It says nothing about the GPU: what a run reads is held by the run's
-	 * submission (FrameAnchors::HoldForRun).
+	 * @brief The leases and imports of every family's batches in this render frame and the one before. The registries hold them weakly,
+	 * so without this each frame would import the same buffers and textures again. It says nothing about the GPU: what a run reads is
+	 * held by the run's submission (FrameAnchors::HoldForRun). A batch's owners can name the whole scene it drew, so they age at the
+	 * frame's end and not at the family's next batch: a family that stops drawing, as water does in a place without any, would
+	 * otherwise keep its last scene and every texture window in it. Render thread.
 	 */
 	class RecentOwners
 	{
 	public:
-		RecentOwners();
-		~RecentOwners();
-		RecentOwners(const RecentOwners&) = delete;
-		RecentOwners& operator=(const RecentOwners&) = delete;
-		void Add(std::shared_ptr<const Owners> a_owners);
+		static void Add(std::shared_ptr<const Owners> a_owners);
+		/** @brief At the end of each render frame (FrameDriver::EndFrame): lets go of the frame before the one that ends. */
+		static void EndFrame();
 		/**
-		 * @brief Render thread, when the world ended (FrameDriver::LeaveWorld). Every family's kept owners go: no frame draws their
-		 * batches until the next world, and they hold the last world's scene. Each submission holds its own until the GPU is done.
+		 * @brief When the world ended (FrameDriver::LeaveWorld). All kept owners go: no frame draws their batches until the next
+		 * world, and they hold the last world's scene. Each submission holds its own until the GPU is done.
 		 */
 		static void ReleaseAll();
-		/** @brief Render thread: every family's kept owner lists, for the holder table. */
-		static std::size_t HeldAll();
-
-	private:
-		std::uint32_t frame = 0;  // current's
-		std::vector<std::shared_ptr<const Owners>> current, previous;
+		/** @brief The kept owner lists, for the holder table. */
+		static std::size_t Held();
 	};
 
 	/**
