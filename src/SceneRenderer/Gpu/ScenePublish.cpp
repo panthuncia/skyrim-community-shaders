@@ -11,6 +11,7 @@
 #include "SceneRenderer/EngineAccess/LiveReads.h"
 
 #include "SceneRenderer/EngineAccess/Capture/AlwaysRender.h"
+#include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedCheck.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
@@ -1720,7 +1721,8 @@ namespace SceneRenderer::ScenePublish
 		if (const auto* parent = a_child->parent)  // lifetime-ok: in the attach's hook
 			TreeLane::Attached(*a_child, *parent, a_slot, a_ticket, records, std::move(values));
 		else
-			TreeLane::Attached(*a_child, AlwaysRender::Listed(a_child) ? TreeLane::Root::Listed : TreeLane::Root::Particles, a_ticket, records, std::move(values));
+			TreeLane::Attached(*a_child, AlwaysRender::Listed(a_child) || GeometryRoots::Listed(a_child) ? TreeLane::Root::Listed : TreeLane::Root::Particles, a_ticket, records,
+				std::move(values));
 		const auto ns = NowNs() - start;
 		g_stats.worldAttaches.fetch_add(1, std::memory_order_relaxed);
 		g_stats.worldNs.fetch_add(ns, std::memory_order_relaxed);

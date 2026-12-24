@@ -97,6 +97,8 @@ namespace SceneRenderer::Scene
 		const auto leaf = mirror.Leaf(a_geometry);
 		if (!leaf)
 			return Placement::Waits("the capture of its leaf");
+		if (Extensions::GeometryRootOf(leaf.node->rtti))
+			return Placement::NotMissed("what is under its own root is drawn");
 		if (otherShader && !UnclaimedShader(a_geometry, leaf))
 			return Placement::NotMissed("its shader's family draws it");
 		// Hidden objects are named apart. A refusal of the shape itself is found before the hidden flags are read, and an object nobody

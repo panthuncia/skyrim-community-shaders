@@ -468,7 +468,7 @@ Markers and water are not tracked. The render thread makes the category capture 
 work reads no TES, cell or portal graph), and makes it again only when the category signature moves, a pass saw a detach, or a
 load ended. The signature (`ReadCategorySignature`) folds in each portal graph's list, and it is recomputed only on a watched edit
 (`SceneTracker::WatchCategoryNodes`, `CategoryEdits`). The unheld roots (the particle manager's masters) are not in it: an edit of
-their owner's array (`SceneTracker::UnheldEdits`) makes a capture that is the last one with those roots gathered again
+their owner's array, or a geometry root that comes or goes (`SceneTracker::UnheldEdits`), makes a capture that is the last one with those roots gathered again
 (`DeriveUnheldCapture`). `Coordinator::RefreshCategoryNodes` diffs it. Tracked entries are indexed
 by category node (`categoryMembers`), so a cell going away drops its members without a scan.
 
@@ -2547,6 +2547,14 @@ Effect-shaded `NiParticleSystem`s are drawn in the forward sort (Features/Partic
     SceneWriterFramework, and a hook on the manager's update that pushes the detach before it clears an idle master's slot. The
     category capture runs inside the contribution's gate, so no removal falls between a master's listing and its capture. Blood
     impact sprays are masters fed by the impact effect's emitters.
+-   **Mesh particle systems** (`Features/Particles/MeshParticles.cpp`): each particle of an `NiMeshParticleSystem` is a mesh, a
+    child of one parentless node that the system's data holds. The system forwards its cull to that node and copies its own placement
+    onto it, so DCLF draws the meshes as the objects they are, under that node, and the system itself has nothing to draw. The node is a
+    geometry root (`Api::GeometryRootContribution`, `EngineAccess/Capture/GeometryRoots`): it joins and leaves the world with
+    the system's subtree, as an unheld root filed under itself, and carries the hidden bit of the system and of what is above it. The
+    render side holds the node while it is in the world, so no other node can get its address under the same key. The
+    systems' update hooks report its placements, and a hook on the end of a birth reports the new meshes, which the engine makes hidden
+    and shows without a setter. The meshes don't take the fade of the effect's fade node, and a switch above the system does not hide them.
 
 ### Particle shader geometry
 
@@ -3546,7 +3554,7 @@ scene's `Weather` node (the weathers' visual effects, such as camera-attached cl
 families of its own (water, sky with the effects under its root, grass, precipitation, blood splatter, shader effect membranes, the
 menus' scenes; `Features/`). Each family registers a geometry claim (`Api::GeometryClaimContribution`) for what it draws
 outside the set. What no one draws is a gap:
--   **Classes DCLF refuses**: mesh particle systems, another shader's object that no family claims,
+-   **Classes DCLF refuses**: another shader's object that no family claims,
     a membrane with a block-out texture, and an object whose geometry buffer has neither a stable place nor a
     followed copy (`UnstableBuffer`). The log names them, each name once and up to
     16 a reason, hidden objects apart (`RefusedNames`). A name may be of an object of which nothing would show, such as an unused

@@ -224,6 +224,20 @@ namespace SceneRenderer::Api
 	};
 
 	/**
+	 * @brief A geometry class that draws a parentless node of its own, such as a mesh particle system's node of meshes.
+	 * The node joins and leaves the world with the geometry, is hidden while the geometry is, and what is under it is drawn as any object is.
+	 * The geometry itself has nothing to draw. The feature reports the node's moves.
+	 *
+	 * - rtti: the class. One contribution per class.
+	 * - rootOf: the node, or null. In the hooks that hold the geometry. The geometry keeps the node alive, and the same one, while it is in the world.
+	 */
+	struct GeometryRootContribution
+	{
+		const void* (*rtti)() = nullptr;
+		RE::NiNode* (*rootOf)(const RE::BSGeometry& a_geometry) = nullptr;
+	};
+
+	/**
 	 * @brief What a family claim is asked about one engine geometry that no Lighting or Effect entry draws. Read from the mirror or,
 	 * in the coverage check's walk, from the live scene graph on the render thread.
 	 *

@@ -2,6 +2,7 @@
 
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/AlwaysRender.h"
+#include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/NumberHolds.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
@@ -409,6 +410,13 @@ namespace SceneRenderer::SceneCapture
 		}
 	}
 
+	/** @brief Its flags. A geometry's own root has the geometry's hidden bit, which nothing above the root would carry. */
+	static std::uint32_t FlagsOf(const RE::NiAVObject& a_object)
+	{
+		const auto flags = static_cast<std::uint32_t>(a_object.GetFlags().underlying());
+		return GeometryRoots::Hidden(a_object) ? flags | static_cast<std::uint32_t>(RE::NiAVObject::Flag::kHidden) : flags;
+	}
+
 	NodeRecord CaptureNodeFields(const RE::NiAVObject& a_object, std::uint32_t a_fields)
 	{
 		Snapshot::CopyGroup::Touch("SceneCapture::CaptureNodeFields");
@@ -417,7 +425,7 @@ namespace SceneRenderer::SceneCapture
 		NodeRecord r;
 		r.key = &a_object;
 		if (a_fields & (F::kHidden | F::kFlags))
-			r.flags = a_object.GetFlags().underlying();
+			r.flags = FlagsOf(a_object);
 		if (a_fields & F::kControllers)
 			r.controllers = object.GetControllers() != nullptr;
 		if (a_fields & F::kBody)
@@ -452,7 +460,7 @@ namespace SceneRenderer::SceneCapture
 		r.parent = a_object.parent;
 		r.rtti = object.GetRTTI();
 		r.onVisible = (*reinterpret_cast<const std::uintptr_t* const*>(&a_object))[0x34];
-		r.flags = a_object.GetFlags().underlying();
+		r.flags = FlagsOf(a_object);
 		r.name = a_object.name.c_str();
 		r.controllers = object.GetControllers() != nullptr;
 		r.body = NonFixedBody(a_object);
@@ -829,7 +837,7 @@ namespace SceneRenderer::SceneCapture
 		// A portal graph's parentless root: listed by the always-render writers' events, or by the render thread's capture.
 		if (!top || top->parent)
 			return false;
-		if (AlwaysRender::Listed(top))
+		if (AlwaysRender::Listed(top) || GeometryRoots::Listed(top))
 			return true;
 		const SceneTracker::SetRead read;
 		const auto* roots = drawnRoots.load(std::memory_order_seq_cst);

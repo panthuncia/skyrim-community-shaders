@@ -53,7 +53,7 @@ namespace DCLF::Features::Faces
 			if (a_shape.GetType() == RE::BSGeometry::Type::kDynamicLines) {
 				constexpr std::size_t kSize = 0x160, kLock = 0x164, kData = 0x170;
 				auto* const bytes = reinterpret_cast<std::byte*>(&a_shape);
-				return { *reinterpret_cast<void**>(bytes + kData), *reinterpret_cast<std::uint32_t*>(bytes + kSize), reinterpret_cast<RE::BSSpinLock*>(bytes + kLock) };
+				return { *reinterpret_cast<void**>(bytes + kData), *reinterpret_cast<std::uint32_t*>(bytes + kSize), reinterpret_cast<RE::BSSpinLock*>(bytes + kLock) };  // lifetime-ok: in a_shape
 			}
 			auto& dynamic = static_cast<RE::BSDynamicTriShape&>(a_shape).GetDynamicTrishapeRuntimeData();
 			return { dynamic.dynamicData, dynamic.dataSize, &dynamic.lock };

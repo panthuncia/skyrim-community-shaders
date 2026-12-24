@@ -1,6 +1,7 @@
 // The scene's event handlers. Each SceneWriterFramework hook pushes the mirror's update and the scene pass's event on the writer's thread.
 
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
+#include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
 #include "SceneRenderer/EngineAccess/Capture/SkinPartitionWatch.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -768,6 +769,8 @@ namespace SceneRenderer::Scene
 		SceneCapture::Update update{ SceneCapture::NodeRecord::kHidden, SceneCapture::CaptureNodeFields(*static_cast<const RE::NiAVObject*>(a_object), SceneCapture::NodeRecord::kHidden) };
 		update.hiddenSite = a_site;
 		SceneTracker::Get().PushUpdate(std::move(update));
+		if (a_object)
+			GeometryRoots::NoteHidden(*static_cast<const RE::NiAVObject*>(a_object), a_site);  // lifetime-ok: the hook's object
 	}
 
 	void InstallSceneEvents()

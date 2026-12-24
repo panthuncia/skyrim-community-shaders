@@ -1016,6 +1016,14 @@ namespace SceneRenderer::Scene
 		}
 	}
 
+	namespace
+	{
+		std::uint32_t ShapeRasterFlags(const LightingDescriptors& a_descriptors, std::uint8_t a_type)
+		{
+			return (a_descriptors.wireframe ? kRasterWireframe : 0u) | (LineGeometryType(a_type) ? kRasterLines : 0u);
+		}
+	}
+
 	void Coordinator::KeyJoin(bool a_layer, const SceneCapture::PropertyRecord& a_property, bool a_interior, JoinResult& a_out) const
 	{
 		auto& r = a_out;
@@ -1045,7 +1053,7 @@ namespace SceneRenderer::Scene
 		if (descriptors.refraction)
 			rasterFlags |= PackRefractionRasterFlags(descriptors.refractionFalloff, descriptors.refractionClamp);
 		else
-			rasterFlags |= (descriptors.wireframe ? kRasterWireframe : 0u) | (LineGeometryType(r.leaf.Type()) ? kRasterLines : 0u);
+			rasterFlags |= ShapeRasterFlags(descriptors, r.leaf.Type());
 		// A refraction key never draws its Lighting pipeline.
 		if (!descriptors.port && !descriptors.refraction)
 			rasterFlags |= Extensions::LightingKeyBitsOf(view) << kRasterLightingSpareShift;
