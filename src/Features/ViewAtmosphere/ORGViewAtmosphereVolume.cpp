@@ -20,6 +20,8 @@
 #include "Features/PhysicalSky/ORGVolumetricClouds.h"
 #include "Features/Skylighting.h"
 #include "Features/Skylighting/ORGSkylighting.h"
+#include "Features/TerrainBlending.h"
+#include "Features/TerrainBlending/ORGTerrainBlending.h"
 #include "Features/TerrainShadows.h"
 #include "Features/TerrainShadows/ORGTerrainShadows.h"
 #include "Features/ViewAtmosphere/ORGViewAtmosphereReflection.h"
@@ -57,11 +59,39 @@ namespace
 	constexpr std::string_view kName = "Atmosphere and Fog";
 	constexpr const char* kInjectShader = "ViewAtmosphere/LightScattering.cs.hlsl";
 	constexpr const char* kIntegrateShader = "ViewAtmosphere/Integrate.cs.hlsl";
-	// LightScattering.cs.hlsl's push block: the shared handles, the table, the engine local shadows' latch.
-	constexpr std::uint32_t kInjectWords = 4 + 2 + 2;
+	constexpr const char* kPyramidBaseShader = "Common/HiZ/GrassHiZCS.hlsl";
+	constexpr const char* kPyramidMipsShader = "Common/HiZ/SPD.hlsl";
+	// LightScattering.cs.hlsl's push block: the shared handles, the table, the engine local shadows' latch, the pyramid's.
+	constexpr std::uint32_t kInjectWords = 4 + 2 + 2 + 2;
 	// Integrate.cs.hlsl's: the shared handles and the table.
 	constexpr std::uint32_t kIntegrateWords = 4 + 2;
 	constexpr std::uint32_t kGrids = 3;
+
+	// GrassHiZCS.hlsl's HIZ_DOWNSAMPLE_FACTOR, and what SPD.hlsl makes from the base: a group covers 64x64 texels down to one.
+	constexpr std::uint32_t kPyramidFactor = 4;
+	constexpr std::uint32_t kPyramidOutputs = 6;
+	constexpr std::uint32_t kPyramidTile = 1u << kPyramidOutputs;
+
+	struct PyramidBaseBlock
+	{
+		ShaderBindings::Handle depth, base;
+		ShaderBindings::Latch constants;
+	};
+	struct PyramidMipsBlock
+	{
+		ShaderBindings::Handle base, mips[kPyramidOutputs];
+		ShaderBindings::Latch constants;
+	};
+
+	/** @brief The pyramid base's size: whole tiles, so every level has the texels a group writes. The padding holds far depth. */
+	std::array<std::uint32_t, 2> PyramidSize(std::uint32_t a_width, std::uint32_t a_height)
+	{
+		const auto padded = [](std::uint32_t a_size) {
+			const std::uint32_t texels = (std::max(a_size, 1u) + kPyramidFactor - 1) / kPyramidFactor;
+			return (texels + kPyramidTile - 1) / kPyramidTile * kPyramidTile;
+		};
+		return { padded(a_width), padded(a_height) };
+	}
 
 	namespace InjectSlot
 	{
@@ -85,11 +115,22 @@ namespace
 		};
 	}
 
-	/** @brief The latch: the directional shadow light (copied into the t98 buffer), then the engine local shadows (b1). */
+	/** @brief LightScattering.cs.hlsl's ViewAtmosphereDepthPyramid. The size is the drawn part of the base, in texels. */
+	struct FarthestDepthSize
+	{
+		std::uint32_t mips = 0;  // 0 lights every cell each frame
+		std::uint32_t padding = 0;
+		float size[2]{};
+	};
+
+	/** @brief The latch: the directional shadow light (copied into the t98 buffer), the engine local shadows (b1), the pyramid's constants. */
 	struct LatchData
 	{
 		Deferred::DirectionalShadowLightData light{};
 		ExponentialHeightFog::EngineLocalShadows engineShadows{};
+		FarthestDepthSize farthestDepth;
+		std::uint32_t pyramidBase[4]{};  // HiZParameters: the depth's size, then the base's
+		std::uint32_t pyramidMips[4]{};  // SpdParameters
 	};
 	constexpr std::uint32_t kEngineShadowsOffset = static_cast<std::uint32_t>(offsetof(LatchData, engineShadows));
 	static_assert(sizeof(Deferred::DirectionalShadowLightData) == ORGViewAtmosphereVolume::kLightBytes && kEngineShadowsOffset % 16 == 0 &&
@@ -101,7 +142,9 @@ namespace
 	{
 		return a_history * 2 * kGrids + (a_integrate ? kGrids : 0) + a_grid;
 	}
-	constexpr std::uint32_t kEntries = 2 * 2 * kGrids;
+	constexpr std::uint32_t kPyramidBase = 2 * 2 * kGrids;
+	constexpr std::uint32_t kPyramidMips = kPyramidBase + 1;
+	constexpr std::uint32_t kEntries = kPyramidMips + 1;
 
 	/** @brief What the last Prepass found that is not a frame variable. The key imports the depth views. */
 	struct Seen
@@ -143,7 +186,8 @@ std::uint32_t ORGViewAtmosphereVolume::Inputs::Bound() const
 
 struct ORGViewAtmosphereVolume::Impl
 {
-	RenderGraph::Programs::Fixed<ComputeProgram> inject, integrate;
+	RenderGraph::Programs::Fixed<ComputeProgram> inject, integrate, pyramidBase, pyramidMips;
+	RenderGraph::Frame::DeclaredTransient2D depthPyramid;
 	org::OwnedDescriptorBinding linearSampler, shadowSampler;
 	// The null descriptor, for what D3D11 leaves unbound: it reads zero, as an unbound register does.
 	std::uint32_t nullIndex = DCLF::GpuTextures::kInvalid;
@@ -189,6 +233,26 @@ void ORGViewAtmosphereVolume::Setup(const AtlasDeclaration& a_atlas)
 		ComputeProgram::Desc{ .source = kInjectShader, .constantWords = kInjectWords, .defines = RenderGraph::AnchorPasses::Defines(injectDefines) });
 	state->integrate = RenderGraph::Programs::Queue("ViewAtmosphere",
 		ComputeProgram::Desc{ .source = kIntegrateShader, .constantWords = kIntegrateWords, .defines = RenderGraph::AnchorPasses::Defines({ { "PHYSICAL_SKY", "" } }) });
+	state->pyramidBase = RenderGraph::Programs::Queue("ViewAtmosphere",
+		ComputeProgram::Desc{ .source = kPyramidBaseShader, .constantWords = ShaderBindings::Words<PyramidBaseBlock>() });
+	state->pyramidMips = RenderGraph::Programs::Queue("ViewAtmosphere",
+		ComputeProgram::Desc{ .source = kPyramidMipsShader, .constantWords = ShaderBindings::Words<PyramidMipsBlock>() });
+	using RenderGraph::Frame::Vars;
+	state->depthPyramid = RenderGraph::Frame::DeclareTransient2D("ViewAtmosphere::FarthestDepth",
+		RenderGraph::Frame::SizedDesc2D{ RenderGraph::Frame::DependsOn(Vars::RenderSize()),
+			[](const RenderGraph::Frame::Inputs& a_in) {
+				const auto render = a_in.Get(Vars::RenderSize());
+				const auto size = PyramidSize(render.width, render.height);
+				return D3D11_TEXTURE2D_DESC{ .Width = size[0],
+					.Height = size[1],
+					.MipLevels = kPyramidOutputs + 1,
+					.ArraySize = 1,
+					.Format = DXGI_FORMAT_R32_FLOAT,
+					.SampleDesc = { .Count = 1 },
+					.Usage = D3D11_USAGE_DEFAULT,
+					.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
+			} },
+		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
 	state->linearSampler = ShaderBindings::CreateSamplerFromD3D11(ViewAtmosphere::SamplerDesc(false));
 	state->shadowSampler = ShaderBindings::CreateSamplerFromD3D11(ViewAtmosphere::SamplerDesc(true));
 	if (!state->linearSampler || !state->shadowSampler)
@@ -220,7 +284,8 @@ void ORGViewAtmosphereVolume::Setup(const AtlasDeclaration& a_atlas)
 
 RenderGraph::Frame::Dependencies ORGViewAtmosphereVolume::Dependencies() const
 {
-	return RenderGraph::Frame::DependsOn(impl->observed.Var(), globals::features::ibl.settings.EnableIBL);
+	return RenderGraph::Frame::DependsOn(impl->observed.Var(), globals::features::ibl.settings.EnableIBL, RenderGraph::Frame::Vars::RenderSize(),
+		globals::features::terrainBlending.settings.Enabled, ORGTerrainBlending::PagesVar());
 }
 
 ORGViewAtmosphereVolume::Inputs ORGViewAtmosphereVolume::KeyAt(const RenderGraph::Frame::Inputs& a_in) const
@@ -240,10 +305,14 @@ ORGViewAtmosphereVolume::Inputs ORGViewAtmosphereVolume::KeyAt(const RenderGraph
 	inputs.ibl = ibl.loaded && a_in.Get(ibl.settings.EnableIBL) != 0;
 	inputs.probes = globals::features::skylighting.loaded;
 	inputs.environment = globals::features::dynamicCubemaps.loaded;
+	inputs.depth = ScreenSpaceShadowsDetail::DepthFor(a_in);
+	if (!inputs.depth)
+		Impl::Fatal("the z-prepass copy has no slot");
+	inputs.depthPyramid = impl->depthPyramid.ExtentAt(a_in);
 	return inputs;
 }
 
-void ORGViewAtmosphereVolume::AddPasses(const Inputs& a_inputs, RenderGraph::AnchorPasses::Builder& a_builder, const GraphResources::Resource& a_luminance,
+std::shared_ptr<GraphResources::Texture2D> ORGViewAtmosphereVolume::AddPasses(const Inputs& a_inputs, RenderGraph::AnchorPasses::Builder& a_builder, const GraphResources::Resource& a_luminance,
 	const GraphResources::Resource& a_transmittance, const GraphResources::Resource& a_parameters)
 {
 	// Made once, at the first registration, as Physical Sky's passes make it.
@@ -263,6 +332,8 @@ void ORGViewAtmosphereVolume::AddPasses(const Inputs& a_inputs, RenderGraph::Anc
 	injectTable[InjectSlot::ShadowSampler] = Bind::Handle(impl->shadowSampler.Index());
 	injectTable[InjectSlot::DirectionalShadowMap] = a_inputs.shadowMap ? Bind::SrvArray(a_inputs.shadowMap) : null;
 	injectTable[InjectSlot::MediumMsLut] = Bind::Published(ORGPhysicalSky::kMultiscatterLutId);
+	const std::shared_ptr<GraphResources::Texture2D> pyramid = impl->depthPyramid.Make(a_inputs.depthPyramid);
+	injectTable[InjectSlot::FarthestDepth] = Bind::Srv(*pyramid);
 	injectTable[InjectSlot::DirectionalShadowLights] = Bind::Srv(*impl->lightBuffer);
 	injectTable[InjectSlot::ViewAtmosphereData] = Bind::Srv(a_parameters);
 	injectTable[InjectSlot::TexTrLut] = Bind::Published(ORGPhysicalSky::kTransmittanceLutId);
@@ -296,10 +367,22 @@ void ORGViewAtmosphereVolume::AddPasses(const Inputs& a_inputs, RenderGraph::Anc
 	integrateTable[IntegrateSlot::ViewAtmosphereData] = Bind::Srv(a_parameters);
 	integrateTable[IntegrateSlot::SkylightingProbeArray] = published(a_inputs.probes, ORGSkylighting::kProbeArrayId);
 
-	const std::vector<Bind> injectPush{ Bind::Shared(), Bind::Table(), Bind::Latch(kEngineShadowsOffset) };
+	const std::vector<Bind> injectPush{ Bind::Shared(), Bind::Table(), Bind::Latch(kEngineShadowsOffset),
+		Bind::Latch(static_cast<std::uint32_t>(offsetof(LatchData, farthestDepth))) };
 	const std::vector<Bind> integratePush{ Bind::Shared(), Bind::Table() };
 	const auto injectProgram = impl->inject.Get();
 	const auto integrateProgram = impl->integrate.Get();
+	a_builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "farthest-depth",
+		.program = impl->pyramidBase.Get(),
+		.bindings = { a_inputs.depth.resource ? Bind::Srv(a_inputs.depth.resource) : Bind::Published(a_inputs.depth.published), Bind::Uav(*pyramid, 0),
+			Bind::Latch(static_cast<std::uint32_t>(offsetof(LatchData, pyramidBase))) },
+		.gate = kPyramidBase });
+	std::vector<Bind> mips{ Bind::Srv(*pyramid, 0) };
+	for (std::uint32_t mip = 1; mip <= kPyramidOutputs; ++mip)
+		mips.push_back(Bind::Uav(*pyramid, mip));
+	mips.push_back(Bind::Latch(static_cast<std::uint32_t>(offsetof(LatchData, pyramidMips))));
+	a_builder.Add(RenderGraph::AnchorPasses::Dispatch{
+		.name = "farthest-depth-mips", .program = impl->pyramidMips.Get(), .bindings = std::move(mips), .gate = kPyramidMips });
 	// Both directions: the gate opens the one whose history the last run wrote. Inject all grids, then integrate them, as D3D11 does.
 	for (std::uint32_t history = 0; history < 2; ++history) {
 		const auto& from = *impl->pair[history];
@@ -324,6 +407,7 @@ void ORGViewAtmosphereVolume::AddPasses(const Inputs& a_inputs, RenderGraph::Anc
 				.table = std::move(table) });
 		}
 	}
+	return pyramid;
 }
 
 std::shared_ptr<const org::LatchBlock> ORGViewAtmosphereVolume::Latch() const
@@ -341,11 +425,13 @@ std::shared_ptr<RenderGraph::RunGate> ORGViewAtmosphereVolume::Gate() const
 	return impl->gate;
 }
 
-void ORGViewAtmosphereVolume::RegisterResources(org::RenderGraph& a_graph) const
+void ORGViewAtmosphereVolume::RegisterResources(org::RenderGraph& a_graph, const GraphResources::Texture2D* a_depthPyramid) const
 {
 	impl->lightBuffer->Register(a_graph);
 	impl->pair[0]->Register(a_graph);
 	impl->pair[1]->Register(a_graph);
+	if (a_depthPyramid)
+		RenderGraph::Frame::RegisterTransients(a_graph, { a_depthPyramid });
 }
 
 void ORGViewAtmosphereVolume::Observe()
@@ -436,7 +522,7 @@ ViewAtmosphere::Parameters ORGViewAtmosphereVolume::Stage()
 void ORGViewAtmosphereVolume::Commit(const Inputs* a_held, ViewAtmosphere::Parameters& a_parameters)
 {
 	auto& state = *impl;
-	const auto staged = std::exchange(state.staged, std::nullopt);
+	auto staged = std::exchange(state.staged, std::nullopt);
 	if (!a_held || !staged) {
 		a_parameters = {};
 		return;
@@ -452,7 +538,22 @@ void ORGViewAtmosphereVolume::Commit(const Inputs* a_held, ViewAtmosphere::Param
 	auto* host = RenderGraphRuntime::Get().Host();
 	if (!host)
 		return;
-	state.latch->WriteValue(org::host::CurrentRun(*host), 0, staged->latch);
+	// Made on every run, so the inject pass never binds texels nothing wrote.
+	const auto render = Util::RenderSize();
+	const auto width = static_cast<std::uint32_t>(std::lround(render.x)), height = static_cast<std::uint32_t>(std::lround(render.y));
+	const auto pyramid = PyramidSize(width, height);
+	const std::uint32_t tilesX = pyramid[0] / kPyramidTile, tilesY = pyramid[1] / kPyramidTile;
+	auto& data = staged->latch;
+	// Fractional texels keep the cells aligned with the depth. Without history every cell needs its light now.
+	data.farthestDepth = { .mips = a_parameters.history.x > 0.0f ? kPyramidOutputs + 1 : 0u,
+		.size = { static_cast<float>(width) / kPyramidFactor, static_cast<float>(height) / kPyramidFactor } };
+	const std::uint32_t base[4]{ width, height, pyramid[0], pyramid[1] };
+	const std::uint32_t mips[4]{ pyramid[0], pyramid[1], kPyramidOutputs, tilesX * tilesY };
+	std::ranges::copy(base, data.pyramidBase);
+	std::ranges::copy(mips, data.pyramidMips);
+	state.latch->WriteValue(org::host::CurrentRun(*host), 0, data);
+	state.gate->OpenDispatch(kPyramidBase, pyramid[0] / 8, pyramid[1] / 8);
+	state.gate->OpenDispatch(kPyramidMips, tilesX, tilesY);
 	for (std::uint32_t grid = 0; grid < kGrids; ++grid) {
 		const auto size = a_parameters.grids[grid].size;
 		state.gate->OpenDispatch(Entry(staged->history, false, grid), (size.x + 7u) / 8u, (size.y + 7u) / 8u, (size.z + 3u) / 4u);

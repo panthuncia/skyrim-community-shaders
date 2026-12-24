@@ -5,7 +5,7 @@
 
 // Dual-target (Common/OrgResources.hlsli). On the render graph every handle this program reads, its own and its headers',
 // comes from one table (ViewAtmosphere/MediumTableList.hlsli), written by ORGViewAtmosphereVolume. The push block holds
-// the shared constants, the table and the engine local shadows' latch. Under D3D11 every declaration is the register it
+// the shared constants, the table, the engine local shadows' latch and the farthest depth's size. Under D3D11 every declaration is the register it
 // was, so FXC output is unchanged.
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES
@@ -26,11 +26,20 @@ struct ViewAtmosphereEngineShadows
 {
 	float4 Rows[28];
 };
+// Written by ORGViewAtmosphereVolume (FarthestDepthSize).
+struct ViewAtmosphereDepthPyramid
+{
+	uint Mips;
+	uint Padding;
+	float2 Size;
+};
 #endif
-#define VIEW_ATMOSPHERE_INJECT_PUSH(X)                     	X(SHARED, ConstantBuffer, Shared, 0)                   	X(LATCH, ViewAtmosphereInjectTable, MediumTable, 0)    	X(EXTERN_LATCH, ViewAtmosphereEngineShadows, EngineLocalShadow, 1)
+#define VIEW_ATMOSPHERE_INJECT_PUSH(X)                     	X(SHARED, ConstantBuffer, Shared, 0)                   	X(LATCH, ViewAtmosphereInjectTable, MediumTable, 0)    	X(EXTERN_LATCH, ViewAtmosphereEngineShadows, EngineLocalShadow, 1) \
+	X(LATCH, ViewAtmosphereDepthPyramid, DepthPyramid, 2)
 ORG_PUSH_BLOCK(VIEW_ATMOSPHERE_INJECT_PUSH(ORG_HANDLE))
 #if defined(CS_ORG_BINDLESS)
 ORG_RESOURCE(LATCH, ViewAtmosphereInjectTable, MediumTable, 0)
+ORG_RESOURCE(LATCH, ViewAtmosphereDepthPyramid, DepthPyramid, 2)
 #	define VIEW_ATMOSPHERE_TABLE_STATIC(N) static uint OrgHandle_##N = MediumTable.OrgHandle_##N;
 VIEW_ATMOSPHERE_INJECT_TABLE(VIEW_ATMOSPHERE_TABLE_STATIC)
 #	undef VIEW_ATMOSPHERE_TABLE_STATIC
@@ -52,6 +61,8 @@ ORG_RESOURCE(UNREAD, TextureCube<float4>, TexVolCubeLum, 115)
 ORG_RESOURCE(UNREAD, TextureCube<float>, CloudSelfShadowTexture, 26)
 ORG_RESOURCE(UNREAD_LATCH, StrictLightDataValues, StrictLightData, 3)
 static uint MediumLevel = OrgHandle_MediumLevel;
+static uint FarthestDepthMips = DepthPyramid.Mips;
+static float2 FarthestDepthSize = DepthPyramid.Size;
 #endif
 
 #include "Common/Random.hlsli"
@@ -218,7 +229,7 @@ bool IsCellHidden(ViewAtmosphere::Grid grid, uint3 coord, uint margin)
 	const float farthest = max(max(FarthestDepth.Load(int3(lo, mip)), FarthestDepth.Load(int3(hi.x, lo.y, mip))),
 		max(FarthestDepth.Load(int3(lo.x, hi.y, mip)), FarthestDepth.Load(int3(hi, mip))));
 	// Slices are radial, so the footprint corner farthest from the screen center has the least camera depth.
-	const float2 outerCorner = coord.xy * 2u + 1u > grid.size.xy ? 1.0 + margin : -float(margin);
+	const float2 outerCorner = lerp(-float(margin), 1.0 + margin, float2(coord.xy * 2u + 1u > grid.size.xy));
 	const float3 nearest = ViewAtmosphere::Position(grid, uint3(coord.xy, coord.z - margin), float3(outerCorner, 0.0));
 	return farthest < 1.0 && abs(mul(FrameBuffer::CameraView, float4(nearest, 1)).z) > SharedData::GetScreenDepth(farthest);
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Features/ScreenSpaceShadows/PrepassDepth.h"
 #include "Features/ViewAtmosphere.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Frame/Declare.h"
@@ -24,7 +25,8 @@ namespace RenderGraph::AnchorPasses
 /**
 * @brief The shared atmosphere and fog volume on the render graph: per grid, the inject pass
 * (LightScattering.cs) writes the source volume from the history, then the integrate pass (Integrate.cs) writes the medium's
-* luminance and transmittance. The passes belong to ORGViewAtmosphere's medium client, which adds them while the shared volume
+* luminance and transmittance. A pyramid of the farthest depth comes first: the inject pass lights cells hidden behind it less
+* often. The passes belong to ORGViewAtmosphere's medium client, which adds them while the shared volume
 * is on, and whose commit writes the parameters this class computes.
 *
 * The source and the history are a ping-pong pair of History textures. Each run reads one and writes the other. Both
@@ -39,6 +41,8 @@ public:
 	{
 		FrameAnchors::Texture shadowMap;      // the directional shadow map, null when the frame drew none
 		FrameAnchors::Texture engineShadows;  // the engine's local shadow maps, null without them
+		ScreenSpaceShadowsDetail::DepthSource depth;                      // what the farthest-depth pyramid is made from
+		RenderGraph::Frame::DeclaredTransient2D::Extent depthPyramid{};  // the pyramid's size
 		std::string terrain;                  // Terrain Shadows' published heights, empty for none
 		std::string cloudLayer;               // Cloud Shadows' last layer, published, empty for none
 		bool clouds = false;                  // Physical Sky's cloud shadow volume and mean, read by their ids
@@ -74,8 +78,11 @@ public:
 	/** @brief The inputs for a revision's values: what the last Prepass found, plus what is fixed for the session. */
 	Inputs KeyAt(const RenderGraph::Frame::Inputs& a_in) const;
 
-	/** @brief The passes for a registration's inputs, written into a_builder (the volume's latch and gate). */
-	void AddPasses(const Inputs& a_inputs, RenderGraph::AnchorPasses::Builder& a_builder, const GraphResources::Resource& a_luminance,
+	/**
+	* @brief The passes for a registration's inputs, written into a_builder (the volume's latch and gate). Returns the
+	* registration's depth pyramid, which its RegisterResources call takes.
+	*/
+	std::shared_ptr<GraphResources::Texture2D> AddPasses(const Inputs& a_inputs, RenderGraph::AnchorPasses::Builder& a_builder, const GraphResources::Resource& a_luminance,
 		const GraphResources::Resource& a_transmittance, const GraphResources::Resource& a_parameters);
 
 	/** @brief The light data upload's source and target: the latch region and the buffer the inject pass reads at t98. */
@@ -87,8 +94,8 @@ public:
 	/** @brief The gate the commit opens. The client lists it. */
 	std::shared_ptr<RenderGraph::RunGate> Gate() const;
 
-	/** @brief Registers the light buffer and the ping-pong pair with a graph being built. */
-	void RegisterResources(org::RenderGraph& a_graph) const;
+	/** @brief Registers the light buffer, the ping-pong pair and a registration's depth pyramid (or null) with a graph being built. */
+	void RegisterResources(org::RenderGraph& a_graph, const GraphResources::Texture2D* a_depthPyramid) const;
 
 	/** @brief At every Prepass: notes what the inject pass can read. A change registers the client again with the next revision. */
 	void Observe();
