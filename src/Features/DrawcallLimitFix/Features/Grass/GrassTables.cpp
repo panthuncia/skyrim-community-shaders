@@ -548,17 +548,15 @@ namespace DCLF::Features::Grass
 			a_tables.bucketsSent += changes.buckets.size();
 		}
 
-		// Prefer the graph texture's own descriptor when the view is its export. Otherwise import the view.
-		bool BindCollision(OwnedRow<DrawRow>& a_row, const GrassShared::Collision& a_collision)
+		bool BindCollision(OwnedRow<DrawRow>& a_row)
 		{
 			static constexpr std::string_view kIds[] = { GrassShared::kCollisionGraphId };
 			std::uint32_t index = 0;
-			if (Extensions::GraphTextureIndex(Extensions::GraphTextureReader::Grass, 0, "grass collision", a_collision.texture, kIds, index))
-				return a_row.Bind(&DrawRow::collisionIndex, GpuTextures::Binding{ .index = index });
-			return Bind(a_row, &DrawRow::collisionIndex, a_collision.texture);
+			return Extensions::DeclaredTextureIndex(Extensions::GraphTextureReader::Grass, 0, "grass collision", kIds, index) &&
+			       a_row.Bind(&DrawRow::collisionIndex, GpuTextures::Binding{ .index = index });
 		}
 
-		// The tile mask is the render graph's only. Without it every tile counts as active.
+		// Without the tile mask every tile counts as active.
 		void BindCollisionMask(OwnedRow<DrawRow>& a_row)
 		{
 			static constexpr std::string_view kIds[] = { GrassShared::kCollisionTileMaskGraphId };
@@ -604,7 +602,7 @@ namespace DCLF::Features::Grass
 				return false;
 			}
 			GrassShared::Collision collision;
-			if (GrassShared::LatestCollision(collision) && BindCollision(a_row, collision))
+			if (GrassShared::LatestCollision(collision) && BindCollision(a_row))
 				a_row.Plain().collision = collision.perFrame;
 			else
 				a_row.Unbind(&DrawRow::collisionIndex, DescriptorIndex::Sentinel(~0u));

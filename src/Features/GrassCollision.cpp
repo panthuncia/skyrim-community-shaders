@@ -32,21 +32,6 @@ static constexpr float MAX_ACTOR_DISTANCE = 2048.0f;
 static constexpr float MAX_ACTOR_SQ_DISTANCE = MAX_ACTOR_DISTANCE * MAX_ACTOR_DISTANCE;
 static constexpr float MIN_COLLISION_RADIUS_DISTANCE_SCALE = 0.001f;
 
-// The collision texture: 512x512 cells of 8 units (4096 units across), RGBA16F.
-static D3D11_TEXTURE2D_DESC CollisionTextureDesc()
-{
-	return {
-		.Width = 512,
-		.Height = 512,
-		.MipLevels = 1,
-		.ArraySize = 1,
-		.Format = DXGI_FORMAT_R32G32B32A32_FLOAT,
-		.SampleDesc = { .Count = 1 },
-		.Usage = D3D11_USAGE_DEFAULT,
-		.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS
-	};
-}
-
 namespace
 {
 	// An actor's bodies are found again by a walk of its whole 3D at most this many reads of its cache apart. Between walks a read
@@ -361,14 +346,6 @@ void GrassCollision::DrawWindSettings()
 	}
 }
 
-float2 GrassCollision::GetWindDirection(float2 a_engineDirection) const
-{
-	if (!loaded || !settings.WindFollowShared)
-		return a_engineDirection;
-	const auto& wind = Wind::Get();
-	return { wind.direction.x, wind.direction.y };
-}
-
 float GrassCollision::GetWindSwayScale() const
 {
 	return loaded ? 1.0f + settings.WindStormBoost * Wind::Get().storminess : 1.0f;
@@ -430,12 +407,6 @@ GrassCollision::GrassWindCB GrassCollision::StepWindConstants(const RE::NiPoint3
 	return params;
 }
 
-void GrassCollision::UpdateWindConstants(const RE::NiPoint3& eyePosition)
-{
-	if (loaded && windCB)
-		windCB->Update(StepWindConstants(eyePosition));
-}
-
 bool GrassCollision::StepSharedWind(const float (&a_eye)[3], float a_waveStep, GrassShared::WindFrame& a_out)
 {
 	auto& self = globals::features::grassCollision;
@@ -456,15 +427,6 @@ bool GrassCollision::StepSharedWind(const float (&a_eye)[3], float a_waveStep, G
 	return true;
 }
 
-void GrassCollision::BindWindConstants(ID3D11DeviceContext* context) const
-{
-	if (!loaded || !windCB)
-		return;
-
-	ID3D11Buffer* buffer = windCB->CB();
-	context->CSSetConstantBuffers(2, 1, &buffer);
-}
-
 void GrassCollision::AdvanceStormTime(float a_step)
 {
 	// Storm waves run faster: extra wave time grows by the wave's own time step times speed gain times storminess.
@@ -474,21 +436,6 @@ void GrassCollision::AdvanceStormTime(float a_step)
 	stormTimeExtra += step * std::clamp(settings.WindStormWaveSpeed, 0.0f, 2.0f) * std::clamp(Wind::Get().storminess, 0.0f, 1.0f);
 	if (!std::isfinite(stormTimeExtra))
 		stormTimeExtra = stormTimeExtraPrev = 0.0;
-}
-
-float2 GrassCollision::GetStormTimers(float a_timeBase, float a_prevTimeBase, float a_wavePeriod) const
-{
-	// The timer is wrapped into [-100 pi, 100 pi), the range where D3D guarantees sin/cos precision; the instance's local position term in
-	// StormWindScalar adds on top, as in vanilla's own wave. The waves repeat every 200 pi, so the shift is invisible.
-	const auto wrap = [&](float a_base, double a_extra) {
-		double t = std::fmod((static_cast<double>(a_base) + a_extra) * static_cast<double>(a_wavePeriod), kStormTimerWrap);
-		if (t < 0.0)
-			t += kStormTimerWrap;
-		if (t >= 0.5 * kStormTimerWrap)
-			t -= kStormTimerWrap;
-		return static_cast<float>(t);
-	};
-	return { wrap(a_timeBase, stormTimeExtra), wrap(a_prevTimeBase, stormTimeExtraPrev) };
 }
 
 namespace
@@ -812,67 +759,6 @@ GrassCollision::PerFrame GrassCollision::NextPerFrame(const RE::NiPoint3& a_eye,
 	return perFrameData;
 }
 
-void GrassCollision::Update(const RE::NiPoint3& a_eye)
-{
-	static Util::FrameChecker frameChecker;
-	if (frameChecker.IsNewFrame()) {
-		if (!collisionTexture)
-			return;
-
-		const auto& block = PresentedBlock(FrameBlock());
-		const PerFrame perFrameData = NextPerFrame(a_eye, block);
-		LogColliders("D3D11", block);
-
-		auto context = globals::d3d::context;
-
-		if (!block.collisions.empty()) {
-			D3D11_MAPPED_SUBRESOURCE mapped;
-			DX::ThrowIfFailed(context->Map(collisionInstances->resource.get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));
-			size_t bytes = sizeof(float4) * block.collisions.size();
-			memcpy_s(mapped.pData, bytes, block.collisions.data(), bytes);
-			context->Unmap(collisionInstances->resource.get(), 0);
-		}
-
-		if (perFrameData.BoundingBoxCount > 0) {
-			D3D11_MAPPED_SUBRESOURCE mapped;
-			DX::ThrowIfFailed(context->Map(collisionBoundingBoxes->resource.get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));
-			size_t bytes = sizeof(BoundingBoxPacked) * perFrameData.BoundingBoxCount;
-			memcpy_s(mapped.pData, bytes, block.boxes.data(), bytes);
-			context->Unmap(collisionBoundingBoxes->resource.get(), 0);
-		}
-
-		perFrame->Update(perFrameData);
-		lastPerFrame = perFrameData;
-
-		UpdateCollisionTexture();
-	}
-}
-
-void GrassCollision::BindCollision() const
-{
-	if (!perFrame)
-		return;
-
-	auto context = globals::d3d::context;
-	ID3D11Buffer* buffers[1] = { perFrame->CB() };
-	context->VSSetConstantBuffers(11, ARRAYSIZE(buffers), buffers);
-	ID3D11ShaderResourceView* srvs[] = { CollisionSRV() };
-	context->VSSetShaderResources(100, ARRAYSIZE(srvs), srvs);
-}
-
-void GrassCollision::BindCullCollisionResources(ID3D11DeviceContext* context) const
-{
-	auto* srv = ORGGrassCollision::Get().TileMaskSRV();
-	if (!srv && collisionTileMask)
-		srv = collisionTileMask->srv.get();
-	if (!context || !perFrame || !srv)
-		return;
-
-	ID3D11Buffer* buffer = perFrame->CB();
-	context->CSSetConstantBuffers(3, 1, &buffer);
-	context->CSSetShaderResources(5, 1, &srv);
-}
-
 void GrassCollision::LoadSettings(json& o_json)
 {
 	settings = o_json;
@@ -899,55 +785,25 @@ void GrassCollision::RestoreDefaultSettings()
 
 void GrassCollision::PostPostLoad()
 {
-	Hooks::Install();
 	Snapshot::RegisterCapture(&GrassCollision::Capture);
 	SceneRenderer::WriterPublish::SetBodiesSampler(&SampleBodies);
-	GrassShared::OnStoodDownFrame(&GrassCollision::StoodDownUpdate);
 	GrassShared::SetWindSource(&GrassCollision::StepSharedWind);
 }
 
-ID3D11ShaderResourceView* GrassCollision::CollisionSRV() const
-{
-	if (auto* view = ORGGrassCollision::Get().CollisionSRV())
-		return view;
-	return collisionTexture ? collisionTexture->srv.get() : nullptr;
-}
-
-void GrassCollision::PublishCollision() const
-{
-	static_assert(sizeof(PerFrame) <= sizeof(GrassShared::Collision::perFrame));
-	GrassShared::Collision published;
-	published.texture = CollisionSRV();
-	std::memcpy(published.perFrame.data(), &lastPerFrame, sizeof(PerFrame));
-	GrassShared::PublishCollision(published);
-}
-
-void GrassCollision::LogColliders(const char* a_path, const Block& a_block)
+void GrassCollision::LogColliders(const Block& a_block)
 {
 	static const bool requested = Switches::On("CS_GRASS_COLLISION_STATS");
 	const auto frame = globals::state->frameCount;
 	if (!requested || frame % 120 != 0)
 		return;
-	logger::info("[GRASS COLLISION] frame {} ({}): {} colliders, {} collision shapes", frame, a_path,
+	logger::info("[GRASS COLLISION] frame {}: {} colliders, {} collision shapes", frame,
 		std::min((uint)a_block.boxes.size(), MAX_BOUNDING_BOXES), a_block.collisions.size());
-}
-
-void GrassCollision::StoodDownUpdate()
-{
-	auto& self = globals::features::grassCollision;
-	// The render graph's path updates and publishes at EarlyPrepass, before DCLF's depth commit reads what is published.
-	if (!self.collisionTexture || !self.perFrame || ORGGrassCollision::Get().IsActive())
-		return;
-
-	// The drawn main view's eye. The renderer's posAdjust belongs to the last pass here, not to the main view.
-	self.Update(Snapshot::FrameCamera::DrawnEye());
-	self.PublishCollision();
 }
 
 void GrassCollision::EarlyPrepass()
 {
 	auto& graph = ORGGrassCollision::Get();
-	if (!graph.IsActive() || !perFrame)
+	if (!graph.IsActive())
 		return;
 
 	// The main view's eye, the drawn camera's: PresentedBlock makes the colliders relative to it.
@@ -956,111 +812,31 @@ void GrassCollision::EarlyPrepass()
 	const auto& block = PresentedBlock(FrameBlock());
 	const RE::NiPoint3 eye = Snapshot::FrameCamera::DrawnEye();
 	const PerFrame perFrameData = NextPerFrame(eye, block);
-	LogColliders("ORG", block);
+	LogColliders(block);
 
-	// The frame's update, as the D3D11 path uploads it: the graph's path stages it for the anchor.
+	// The frame's update, staged for the anchor.
 	const size_t collisions = std::min(block.collisions.size(), (size_t)MAX_COLLISIONS);
 	graph.Stage({ .perFrame = std::as_bytes(std::span(&perFrameData, 1)),
 		.boxes = std::as_bytes(std::span(block.boxes.data(), perFrameData.BoundingBoxCount)),
 		.instances = std::as_bytes(std::span(block.collisions.data(), perFrameData.BoundingBoxCount ? collisions : 0)),
 		.enabled = settings.EnableGrassCollision });
 
-	// The engine's grass reads these from its first SetupGeometry of the frame; DCLF's grass from the depth commit, later on this
-	// thread. They place the texture's cells, so DCLF must draw with this frame's values: they are published every frame. A draw
-	// with an older frame's values reads each cell where the eye was then, and the grass bends ahead of a moving player.
-	// GrassShared::DclfOwned is no gate here: the game half sets it and the render's BeginFrame clears it.
-	perFrame->Update(perFrameData);
-	lastPerFrame = perFrameData;
-	PublishCollision();
+	// DCLF's grass reads these at the depth commit, later on this thread. They place the texture's cells, so DCLF must draw with this
+	// frame's values: they are published every frame. A draw with an older frame's values reads each cell where the eye was then, and
+	// the grass bends ahead of a moving player.
+	static_assert(sizeof(PerFrame) <= sizeof(GrassShared::Collision::perFrame));
+	GrassShared::Collision published;
+	std::memcpy(published.perFrame.data(), &perFrameData, sizeof(PerFrame));
+	GrassShared::PublishCollision(published);
 }
 
 void GrassCollision::SetupResources()
 {
-	perFrame = new ConstantBuffer(ConstantBufferDesc<PerFrame>(), "GrassCollision::PerFrameCB");
-	windCB = std::make_unique<ConstantBuffer>(ConstantBufferDesc<GrassWindCB>(), "GrassCollision::WindCB");
-
-	const ORGGrassCollision::Limits limits{ .perFrameBytes = sizeof(PerFrame),
+	ORGGrassCollision::Get().Setup({ .perFrameBytes = sizeof(PerFrame),
 		.maxBoxes = MAX_BOUNDING_BOXES,
 		.boxStride = sizeof(BoundingBoxPacked),
 		.maxInstances = MAX_COLLISIONS,
-		.instanceStride = sizeof(float4),
-		.texture = CollisionTextureDesc() };
-	// The render graph's collision texture replaces the D3D11 one.
-	if (!ORGGrassCollision::Get().Setup(limits))
-		CreateD3D11Resources();
-}
-
-void GrassCollision::CreateD3D11Resources()
-{
-	if (collisionTexture)
-		return;
-
-	{
-		D3D11_TEXTURE2D_DESC texDesc = CollisionTextureDesc();
-
-		D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc = {
-			.Format = texDesc.Format,
-			.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D,
-			.Texture2D = {
-				.MostDetailedMip = 0,
-				.MipLevels = 1 }
-		};
-
-		D3D11_UNORDERED_ACCESS_VIEW_DESC uavDesc = {
-			.Format = texDesc.Format,
-			.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2D,
-			.Texture2D = { .MipSlice = 0 }
-		};
-
-		collisionTexture = new Texture2D(texDesc, GrassShared::kCollisionGraphId.data());
-		collisionTexture->CreateSRV(srvDesc);
-		collisionTexture->CreateUAV(uavDesc);
-
-		texDesc.Width = 512 / 8;
-		texDesc.Height = 512 / 8;
-		texDesc.Format = DXGI_FORMAT_R8_UNORM;
-		srvDesc.Format = texDesc.Format;
-		uavDesc.Format = texDesc.Format;
-		collisionTileMask = new Texture2D(texDesc, "GrassCollision::TileMask");
-		collisionTileMask->CreateSRV(srvDesc);
-		collisionTileMask->CreateUAV(uavDesc);
-	}
-
-	{
-		D3D11_BUFFER_DESC sbDesc{};
-		sbDesc.Usage = D3D11_USAGE_DYNAMIC;
-		sbDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-		sbDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-		sbDesc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-		sbDesc.StructureByteStride = sizeof(BoundingBoxPacked);
-		sbDesc.ByteWidth = sizeof(BoundingBoxPacked) * MAX_BOUNDING_BOXES;
-		collisionBoundingBoxes = eastl::make_unique<Buffer>(sbDesc, nullptr, "GrassCollision::BoundingBoxes");
-
-		D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc;
-		srvDesc.Format = DXGI_FORMAT_UNKNOWN;
-		srvDesc.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
-		srvDesc.Buffer.FirstElement = 0;
-		srvDesc.Buffer.NumElements = MAX_BOUNDING_BOXES;
-		collisionBoundingBoxes->CreateSRV(srvDesc);
-	}
-
-	{
-		D3D11_BUFFER_DESC sbDesc{};
-		sbDesc.Usage = D3D11_USAGE_DYNAMIC;
-		sbDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-		sbDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-		sbDesc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-		sbDesc.StructureByteStride = sizeof(float4);
-		sbDesc.ByteWidth = sizeof(float4) * MAX_COLLISIONS;
-		collisionInstances = eastl::make_unique<Buffer>(sbDesc, nullptr, "GrassCollision::Instances");
-
-		D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc;
-		srvDesc.Format = DXGI_FORMAT_UNKNOWN;
-		srvDesc.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
-		srvDesc.Buffer.FirstElement = 0;
-		srvDesc.Buffer.NumElements = MAX_COLLISIONS;
-		collisionInstances->CreateSRV(srvDesc);
-	}
+		.instanceStride = sizeof(float4) });
 }
 
 bool GrassCollision::HasShaderDefine(RE::BSShader::Type shaderType)
@@ -1073,82 +849,4 @@ bool GrassCollision::HasShaderDefine(RE::BSShader::Type shaderType)
 	}
 }
 
-void GrassCollision::Hooks::BSGrassShader_SetupGeometry::thunk(RE::BSShader* This, RE::BSRenderPass* Pass, uint32_t RenderFlags)
-{
-	auto& self = globals::features::grassCollision;
-	if (ORGGrassCollision::Get().IsActive()) {
-		// The render graph updated the texture at EarlyPrepass: bind it and its constants for the frame's grass.
-		static Util::FrameChecker frameChecker;
-		if (frameChecker.IsNewFrame() && self.perFrame)
-			self.BindCollision();
-	} else {
-		self.Update(Util::GetEyePosition());
-		// Every draw: the shared constant buffers of other shaders can take the slot in between.
-		self.BindCollision();
-	}
-	func(This, Pass, RenderFlags);
-}
-
-void GrassCollision::ClearShaderCache()
-{
-	if (collisionUpdateCS)
-		collisionUpdateCS->Release();
-	collisionUpdateCS = nullptr;
-}
-
-ID3D11ComputeShader* GrassCollision::GetCollisionUpdateCS()
-{
-	if (!collisionUpdateCS) {
-		logger::debug("Compiling CollisionUpdateCS");
-		collisionUpdateCS = static_cast<ID3D11ComputeShader*>(Util::CompileShader(L"Data\\Shaders\\GrassCollision\\CollisionUpdateCS.hlsl", {}, "cs_5_0"));
-	}
-	return collisionUpdateCS;
-}
-
-void GrassCollision::UpdateCollisionTexture()
-{
-	auto context = globals::d3d::context;
-
-	if (!settings.EnableGrassCollision) {
-		float clearColor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-		globals::profiler->BeginPass("GrassCollision::Clear");
-		context->ClearUnorderedAccessViewFloat(collisionTexture->uav.get(), clearColor);
-		context->ClearUnorderedAccessViewFloat(collisionTileMask->uav.get(), clearColor);
-		globals::profiler->EndPass();
-		return;
-	}
-
-	{
-		ID3D11Buffer* buffers[1] = { *CS_ENGINE_READ(BoundState, BoundState, globals::game::perFrame) };
-		context->CSSetConstantBuffers(12, 1, buffers);
-	}
-
-	{
-		ID3D11Buffer* buffers[1] = { perFrame->CB() };
-		context->CSSetConstantBuffers(0, 1, buffers);
-
-		ID3D11ShaderResourceView* srvs[] = {
-			collisionBoundingBoxes->srv.get(),
-			collisionInstances->srv.get(),
-		};
-
-		context->CSSetShaderResources(0, ARRAYSIZE(srvs), srvs);
-
-		ID3D11UnorderedAccessView* uavs[] = { collisionTexture->uav.get(), collisionTileMask->uav.get() };
-		context->CSSetUnorderedAccessViews(0, ARRAYSIZE(uavs), uavs, nullptr);
-
-		context->CSSetShader(GetCollisionUpdateCS(), nullptr, 0);
-		globals::profiler->BeginPass("GrassCollision::CollisionUpdate");
-		context->Dispatch(512 / 8, 512 / 8, 1);
-		globals::profiler->EndPass();
-	}
-
-	context->CSSetShader(nullptr, nullptr, 0);
-
-	ID3D11Buffer* null_buffer = nullptr;
-	context->CSSetConstantBuffers(0, 1, &null_buffer);
-
-	ID3D11UnorderedAccessView* null_uavs[2] = { nullptr, nullptr };
-	context->CSSetUnorderedAccessViews(0, ARRAYSIZE(null_uavs), null_uavs, nullptr);
-}
 #undef I18N_KEY_PREFIX

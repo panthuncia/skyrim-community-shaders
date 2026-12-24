@@ -8,14 +8,12 @@
 #include "GrassShared/GrassWind.h"
 
 /**
- * Grass instance capture shared by Grass Optimizations and Drawcall Limit Fix.
+ * Grass instance capture for Drawcall Limit Fix.
  *
  * The engine keeps each grass type of a 12x12 cell block in one BSMultiStreamInstanceTriShape, with a group of instances per
  * cell: cells add groups (AddGroup, the GID buffer and file loaders) and remove them on unload (RemoveGroup), and the shape
- * goes when its block does. The hooks that see these, and LoadGrassType's model paths, live here, so either consumer, or
- * both, can be loaded without the other. Each consumer registers a Sink and calls InstallCapture(); the hooks are installed
- * once, and every event is handed to every sink in registration order, under one lock, so the sinks see one order of a
- * shape's lifecycle. Neither consumer includes the other, and DCLF includes nothing of TruePBR's: the PBR material fields
+ * goes when its block does. The hooks that see these, and LoadGrassType's model paths, live here. Every event is handed to the
+ * sink under one lock, so it sees one order of a shape's lifecycle. DCLF includes nothing of TruePBR's: the PBR material fields
  * are read here, at capture.
  */
 namespace GrassShared
@@ -23,7 +21,7 @@ namespace GrassShared
 	/** @brief Byte stride of the per-instance records. */
 	inline constexpr uint32_t kGrassStride = 32;
 
-	/** @brief One captured instance group of a grass shape. Valid only during the sink call; sinks copy what they keep. */
+	/** @brief One captured instance group of a grass shape. Valid only during the sink call; the sink copies what it keeps. */
 	struct AddEvent
 	{
 		// Global, taken under the capture's lock, so a shape's events keep their order across the loader and dtor threads.
@@ -35,7 +33,7 @@ namespace GrassShared
 
 		uint64_t vertexDesc = 0;
 		RE::NiPoint3 origin;  // shape->world.translate at capture
-		// The wind's world direction in xy: the shape's model Y axis at capture, unitized (Grass Optimizations' GrassBucketStore).
+		// The wind's world direction in xy: the shape's model Y axis at capture, unitized.
 		float windDirection[2]{ 0.0f, 1.0f };
 
 		RE::BSGrassShaderProperty* property = nullptr;
@@ -88,34 +86,21 @@ namespace GrassShared
 	};
 
 	/**
-	 * @brief A capture consumer. Every callback runs on the hook's thread (cell loaders, the dtor's caller) under the capture's
-	 * lock, so a sink only stages; any member may be null. A sink takes groups either as indices it reads itself (group: under
-	 * the engine's group lock, as Grass Optimizations' store does) or as events read here (add).
+	 * @brief The capture's consumer. Every callback runs on the hook's thread (cell loaders, the dtor's caller) under the capture's
+	 * lock, so the sink only stages.
 	 */
 	struct Sink
 	{
-		// LoadGrassType: the shape's source .nif (its mesh record is MeshOf(shape) from here on) and how its type takes the wind.
-		void (*model)(RE::BSMultiStreamInstanceTriShape*, const char* modelPath, GrassWindClass windClass) = nullptr;
-		// A group added to a grass shape, by index.
-		void (*group)(RE::BSMultiStreamInstanceTriShape*, uint32_t group) = nullptr;
-		// The engine attached queued groups (generated grass, queued cache groups) to their shapes, without AddGroup: a sink that
-		// takes indices finds them itself (as Grass Optimizations' store scans its registered shapes); add sinks get them as adds.
-		void (*attached)() = nullptr;
-		// A group added to a grass shape, read: its records and the shape's state now. A group that cannot be read is logged, not added.
+		// A group added to a grass shape: its records and the shape's state now. A group that cannot be read is logged, not added.
 		void (*add)(const AddEvent&) = nullptr;
 		// A group the engine removed from a shape (a cell's unload), after the removal; any shape, grass or not.
 		void (*removeGroup)(RE::BSMultiStreamInstanceTriShape*, uint32_t group, uint64_t seq) = nullptr;
 		// Every BSMultiStreamInstanceTriShape destruction, grass or not, captured or not.
 		void (*remove)(RE::BSMultiStreamInstanceTriShape*, uint64_t seq) = nullptr;
-		// The sink draws every group from its own copy of the records now, so a group added gets no GPU buffer.
-		bool (*ownsRecords)() = nullptr;
 	};
 
-	/** @brief Registers a sink, before InstallCapture. Holds at most two (Grass Optimizations, DCLF). */
-	void AddSink(const Sink& sink);
-
-	/** @brief Installs the capture hooks once; later calls do nothing. */
-	void InstallCapture();
+	/** @brief Installs the capture hooks, which hand their events to a_sink. Every member is set. Once, at start-up. */
+	void InstallCapture(const Sink& a_sink);
 
 	/** @brief One CALL rel32 the capture's thunks take; every one chains (calls what the site held). */
 	struct CallSite

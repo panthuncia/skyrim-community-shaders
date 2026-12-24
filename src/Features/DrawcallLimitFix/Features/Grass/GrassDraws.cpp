@@ -12,7 +12,6 @@
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
 #include "SceneRenderer/Render/DrawFamilies/FamilySlots.h"
 #include "SceneRenderer/Render/FrameDriver.h"
-#include "SceneRenderer/Render/LoadHold.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Holders.h"
 
@@ -40,7 +39,6 @@ namespace DCLF::Features::Grass
 		// Drained every frame, even when DCLF does not own grass.
 		void Serve(const Api::DrawFamilyFrame& a_frame)
 		{
-			GrassShared::SetDclfOwned(false);
 			RenderMirror().Drain(a_frame.frame, TakenFadeClock());
 		}
 
@@ -66,17 +64,6 @@ namespace DCLF::Features::Grass
 			if (!a_frame.scene || !TablesOf(*a_frame.scene) || !mirror.BucketSlots())
 				return false;
 			return a_frame.Pipelines(TicketPartOf(TicketPart::GrassShown) != nullptr);
-		}
-
-		// Grass Optimizations and Grass Collision stand down on the frames DCLF draws grass.
-		// On those frames Grass Collision's update runs from here instead, before the depth commit reads it.
-		void Owned(bool a_owned)
-		{
-			// Nothing draws grass during a load hold either, even before DCLF owns the family.
-			const bool standDown = a_owned || LoadHold::Active();
-			GrassShared::SetDclfOwned(standDown);
-			if (standDown)
-				GrassShared::RunStoodDownFrame();
 		}
 
 		// Falls back to the shader GrassShared saw until the BSGrassShader singleton is known.
@@ -179,7 +166,7 @@ namespace DCLF::Features::Grass
 		a_context.RegisterDrawFamily({ .family = Api::DrawFamily::Grass,
 			.objectClass = Api::ObjectClass::Grass,
 			.resources = TablesId(),
-			.frame = { .serve = &Serve, .decide = &Decide, .owned = &Owned, .programSource = &ProgramSource },
+			.frame = { .serve = &Serve, .decide = &Decide, .programSource = &ProgramSource },
 			.main = { .declare = &MainDeclare, .revision = &MainRevision, .record = &MainRecord, .direct = &MainDirect, .target = &MainTarget },
 			.program = kProgram });
 	}

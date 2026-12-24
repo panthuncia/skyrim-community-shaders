@@ -33,6 +33,8 @@ namespace
 	// The copy, then the update.
 	constexpr std::int32_t kOrder = 200;
 	constexpr std::uint32_t kGroupSize = 8;
+	// Cells of 8 units, so the texture covers 4096 units (NextPerFrame).
+	constexpr std::uint32_t kTextureSize = 512;
 
 	// In COLLISION_UPDATE_RESOURCES order.
 	struct CollisionUpdateBlock
@@ -214,11 +216,9 @@ struct ORGGrassCollision::Impl
 ORGGrassCollision::ORGGrassCollision() = default;
 ORGGrassCollision::~ORGGrassCollision() = default;
 
-bool ORGGrassCollision::Setup(const Limits& a_limits)
+void ORGGrassCollision::Setup(const Limits& a_limits)
 {
 	impl.reset();
-	if (!On())
-		return false;
 	SetupHost();
 	auto resources = std::make_shared<Resources>();
 	auto& layout = resources->layout;
@@ -227,8 +227,8 @@ bool ORGGrassCollision::Setup(const Limits& a_limits)
 	layout.instancesOffset = layout.boxesOffset + AlignRegion(layout.boxesBytes);
 	layout.instancesBytes = a_limits.maxInstances * a_limits.instanceStride;
 	layout.slotBytes = layout.instancesOffset + layout.instancesBytes;
-	resources->width = a_limits.texture.Width;
-	resources->height = a_limits.texture.Height;
+	resources->width = kTextureSize;
+	resources->height = kTextureSize;
 	resources->program = RenderGraph::Programs::Queue("GrassCollision", ComputeProgram::Desc{ .source = kShader, .constantWords = ShaderBindings::Words<CollisionUpdateBlock>() });
 	resources->latch = RenderGraph::MakeLatch("GrassCollision::Latch", layout.slotBytes);
 	resources->gate = RenderGraph::RunGate::Create("GrassCollision::Gate");
@@ -237,17 +237,14 @@ bool ORGGrassCollision::Setup(const Limits& a_limits)
 		"GrassCollision::BoundingBoxes", GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
 	resources->instances = std::make_unique<GraphResources::StructuredBuffer>(StructuredDesc(a_limits.maxInstances, a_limits.instanceStride),
 		a_limits.maxInstances, "GrassCollision::Instances", GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
-	// Read by the next frame's update and by the engine's grass through D3D11. DCLF's grass draws read it by name.
-	resources->collision = std::make_unique<GraphResources::Texture2D>(a_limits.texture, std::string(GrassShared::kCollisionGraphId),
-		GraphResources::Options{ .lifetime = GraphResources::Lifetime::History, .d3d11 = GraphResources::Export::SRV });
-	D3D11_TEXTURE2D_DESC maskDesc = a_limits.texture;
-	maskDesc.Width /= kGroupSize;
-	maskDesc.Height /= kGroupSize;
-	maskDesc.Format = DXGI_FORMAT_R8_UNORM;
-	// Grass Optimizations' cull reads it through D3D11, DCLF's by name.
-	resources->tileMask = std::make_unique<GraphResources::Texture2D>(maskDesc, std::string(GrassShared::kCollisionTileMaskGraphId),
-		GraphResources::Options{ .lifetime = GraphResources::Lifetime::History, .d3d11 = GraphResources::Export::SRV });
-	if (!resources->latch || !*resources->boxes || !*resources->instances || !resources->collision->SRV() || !resources->tileMask->SRV())
+	const auto makeTexture = [](std::uint32_t a_size, DXGI_FORMAT a_format, std::string_view a_name) {
+		const D3D11_TEXTURE2D_DESC desc{ .Width = a_size, .Height = a_size, .MipLevels = 1, .ArraySize = 1, .Format = a_format, .SampleDesc = { .Count = 1 }, .Usage = D3D11_USAGE_DEFAULT, .BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
+		return std::make_unique<GraphResources::Texture2D>(desc, std::string(a_name), GraphResources::Options{ .lifetime = GraphResources::Lifetime::History });
+	};
+	// Read by the next frame's update.
+	resources->collision = makeTexture(kTextureSize, DXGI_FORMAT_R32G32B32A32_FLOAT, GrassShared::kCollisionGraphId);
+	resources->tileMask = makeTexture(kTextureSize / kGroupSize, DXGI_FORMAT_R8_UNORM, GrassShared::kCollisionTileMaskGraphId);
+	if (!resources->latch || !*resources->boxes || !*resources->instances || !*resources->collision || !*resources->tileMask)
 		Fatal("its latch block or graph resources could not be made");
 
 	auto state = std::make_unique<Impl>();
@@ -277,7 +274,7 @@ bool ORGGrassCollision::Setup(const Limits& a_limits)
 		resources->collision->Register(a_graph);
 		resources->tileMask->Register(a_graph);
 	};
-	// Writes only the regions in use. A frame that staged nothing updates nothing, as on D3D11.
+	// Writes only the regions in use. A frame that staged nothing updates nothing.
 	client.commit = [self](const FrameAnchors::Point&) {
 		const auto& current = self->impl;
 		auto* graphHost = RenderGraphRuntime::Get().Host();
@@ -310,7 +307,6 @@ bool ORGGrassCollision::Setup(const Limits& a_limits)
 	PublishedResources::Publish(*resources->tileMask);
 	logger::info("[ORG] Grass Collision: the collision update runs on the render graph (EarlyPrepass anchor, {}x{}, {} latch bytes a run)",
 		resources->width, resources->height, layout.slotBytes);
-	return true;
 }
 
 void ORGGrassCollision::Stage(const Frame& a_frame)
@@ -326,25 +322,15 @@ void ORGGrassCollision::Stage(const Frame& a_frame)
 		return bytes;
 	};
 	state.perFrameBytes = copy(a_frame.perFrame, 0, state.limits.perFrameBytes);
-	// No colliders and every cell new, so the update leaves no displacement anywhere, as the D3D11 clear does.
+	// No colliders and every cell new, so the update leaves no displacement anywhere.
 	if (!a_frame.enabled && state.perFrameBytes == sizeof(GrassCollision::PerFrame)) {
 		GrassCollision::PerFrame values;
 		std::memcpy(&values, state.staged.data(), sizeof(values));
 		values.BoundingBoxCount = 0;
-		values.ValidMargin = { 512, 512 };
+		values.ValidMargin = { kTextureSize, kTextureSize };
 		std::memcpy(state.staged.data(), &values, sizeof(values));
 	}
 	state.boxesBytes = a_frame.enabled ? copy(a_frame.boxes, layout.boxesOffset, layout.boxesBytes) : 0;
 	state.instancesBytes = a_frame.enabled ? copy(a_frame.instances, layout.instancesOffset, layout.instancesBytes) : 0;
 	state.stagedFrame = true;
-}
-
-ID3D11ShaderResourceView* ORGGrassCollision::CollisionSRV() const
-{
-	return IsActive() ? impl->resources->collision->SRV() : nullptr;
-}
-
-ID3D11ShaderResourceView* ORGGrassCollision::TileMaskSRV() const
-{
-	return IsActive() ? impl->resources->tileMask->SRV() : nullptr;
 }

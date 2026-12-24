@@ -1,7 +1,6 @@
 #include "GrassCapture.h"
 #include "Snapshot/EngineReads.h"
 
-#include "EnginePorts/Engine.h"
 #include "Features/GrassLighting.h"
 #include "GrassMeshLibrary.h"
 #include "TruePBR.h"
@@ -15,13 +14,10 @@ namespace GrassShared
 {
 	namespace
 	{
-		constexpr uint32_t kMaxSinks = 2;
+		// Set before the hooks go in, then only read.
+		Sink sink;
 
-		// Filled before InstallCapture, during PostPostLoad, then only read; the count publishes each entry.
-		std::array<Sink, kMaxSinks> sinks{};
-		std::atomic<uint32_t> sinkCount{ 0 };
-
-		// Every hook hands its event to the sinks under this lock, so each sink sees one order of a shape's lifecycle: a group's
+		// Every hook hands its event to the sink under this lock, so it sees one order of a shape's lifecycle: a group's
 		// removal is handed on before a later group can reuse its index. Recursive, in case an engine call made under it reaches
 		// another hook.
 		std::recursive_mutex lifecycleMutex;
@@ -52,20 +48,12 @@ namespace GrassShared
 
 		uint64_t TakeSeq() { return nextSeq.fetch_add(1, std::memory_order_relaxed); }
 
-		template <class F>
-		void ForEachSink(F&& f)
-		{
-			const uint32_t n = sinkCount.load(std::memory_order_acquire);
-			for (uint32_t i = 0; i < n; ++i)
-				f(sinks[i]);
-		}
-
 		bool IsGrassProperty(const RE::BSShaderProperty* prop)
 		{
 			return prop && prop->GetRTTI() == globals::rtti::BSGrassShaderPropertyRTTI.get();
 		}
 
-		/** @brief The engine's lock over a shape's instance groups, as Grass Optimizations' store takes it. */
+		/** @brief The engine's lock over a shape's instance groups. */
 		class EngineGroupLock
 		{
 		public:
@@ -140,16 +128,11 @@ namespace GrassShared
 		}
 
 		/**
-		 * @brief Reads one group's records and the shape's state now, under the engine's group lock, and hands it to the add sinks.
+		 * @brief Reads one group's records and the shape's state now, under the engine's group lock, and hands it to the sink.
 		 * A group it cannot read is logged and left out.
 		 */
 		void CaptureGroup(RE::BSMultiStreamInstanceTriShape* shape, uint32_t index, AddEvent::Source source)
 		{
-			bool wanted = false;
-			ForEachSink([&](const Sink& sink) { wanted |= sink.add != nullptr; });
-			if (!wanted)
-				return;
-
 			auto& geometry = shape->GetGeometryRuntimeData();
 			auto* prop = static_cast<RE::BSGrassShaderProperty*>(geometry.shaderProperty.get());
 			const uint64_t descVal = *reinterpret_cast<const uint64_t*>(&geometry.vertexDesc);
@@ -213,13 +196,10 @@ namespace GrassShared
 				ReadPbr(e.pbrData, material);
 			e.source = source;
 
-			ForEachSink([&](const Sink& sink) {
-				if (sink.add)
-					sink.add(e);
-			});
+			sink.add(e);
 		}
 
-		/** @brief Hands a group the engine added to every sink: by index, then read. */
+		/** @brief Hands a group the engine added to the sink. */
 		void AddedGroup(RE::BSMultiStreamInstanceTriShape* shape, uint32_t index, AddEvent::Source source)
 		{
 			if (!shape || index == UINT32_MAX || !IsGrassProperty(shape->GetGeometryRuntimeData().shaderProperty.get()))
@@ -228,25 +208,13 @@ namespace GrassShared
 			std::scoped_lock lock(lifecycleMutex);
 			if (const auto it = namedShapes.find(shape); it != namedShapes.end())
 				it->second.insert(index);
-			ForEachSink([&](const Sink& sink) {
-				if (sink.group)
-					sink.group(shape, index);
-			});
 			CaptureGroup(shape, index, source);
 		}
 
-		/**
-		 * @brief After the engine attached its queued groups: the index sinks scan for theirs; the add sinks get every named shape's
-		 * group not handed on yet, read.
-		 */
+		/** @brief After the engine attached its queued groups: hands on every named shape's group not handed on yet. */
 		void AttachedGroups()
 		{
 			std::scoped_lock lock(lifecycleMutex);
-			ForEachSink([&](const Sink& sink) {
-				if (sink.attached)
-					sink.attached();
-			});
-
 			std::vector<std::pair<RE::BSMultiStreamInstanceTriShape*, uint32_t>> attached;
 			{
 				EngineGroupLock engineLock;
@@ -271,11 +239,7 @@ namespace GrassShared
 				{
 					{
 						std::scoped_lock lock(lifecycleMutex);
-						const uint64_t seq = TakeSeq();
-						ForEachSink([&](const Sink& sink) {
-							if (sink.remove)
-								sink.remove(This, seq);
-						});
+						sink.remove(This, TakeSeq());
 						// Forgotten here, before the address can be reused, so a later shape at it resolves its own mesh.
 						ForgetMesh(This);
 						namedShapes.erase(This);
@@ -286,17 +250,13 @@ namespace GrassShared
 			};
 
 			// BSShaderResourceManager's vertex buffer, as a group add makes one for the group's records. Grass and tree LOD groups are drawn
-			// from DCLF's or Grass Optimizations' copy of them, so the group keeps the records only: the engine accepts a null GPU
+			// from DCLF's copy of them, so the group keeps the records only: the engine accepts a null GPU
 			// buffer, and frees both CPU allocations.
 			struct CreateGroupBuffer
 			{
 				static RE::BSGraphics::VertexBuffer* thunk(void* manager, std::uint32_t byteWidth, void* data, std::uint64_t vertexDesc)
 				{
 					if (!inGroupAdd || !data)
-						return func(manager, byteWidth, data, vertexDesc);
-					bool owned = RenderGraph::Engine::GraphMode();
-					ForEachSink([&](const Sink& sink) { owned = owned || (sink.ownsRecords && sink.ownsRecords()); });
-					if (!owned)
 						return func(manager, byteWidth, data, vertexDesc);
 
 					auto* vertexBuffer = static_cast<RE::BSGraphics::VertexBuffer*>(RE::malloc(sizeof(RE::BSGraphics::VertexBuffer)));
@@ -346,11 +306,7 @@ namespace GrassShared
 						return;
 					if (const auto it = namedShapes.find(shape); it != namedShapes.end())
 						it->second.erase(index);
-					const uint64_t seq = TakeSeq();
-					ForEachSink([&](const Sink& sink) {
-						if (sink.removeGroup)
-							sink.removeGroup(shape, index, seq);
-					});
+					sink.removeGroup(shape, index, TakeSeq());
 				}
 				static inline REL::Relocation<decltype(thunk)> func;
 			};
@@ -435,13 +391,8 @@ namespace GrassShared
 						const bool named = RecordMesh(shape, &MeshLibrary().RegisterMesh(modelPath->c_str()));
 						if (named)
 							RecordWind(shape, { ClassifyWind(a_param, shape), ::GrassMeshLibrary::NeedsBasePin(shape) });
-						const auto windClass = WindOf(shape).windClass;
-						ForEachSink([&](const Sink& sink) {
-							if (sink.model)
-								sink.model(shape, modelPath->c_str(), windClass);
-						});
-						// The groups it holds at its first naming, read again for the add sinks (as the store's RegisterModel does for
-						// its own), in case one was added before the shape was a grass shape; from here on the attach scan knows it.
+						// The groups it holds at its first naming, read again in case one was added before the shape was a grass shape; from
+						// here on the attach scan knows it.
 						if (named && IsGrassProperty(shape->GetGeometryRuntimeData().shaderProperty.get())) {
 							std::vector<uint32_t> indices;
 							{
@@ -518,21 +469,10 @@ namespace GrassShared
 		};
 	}
 
-	void AddSink(const Sink& sink)
+	void InstallCapture(const Sink& a_sink)
 	{
-		const uint32_t n = sinkCount.load(std::memory_order_relaxed);
-		if (n >= kMaxSinks) {
-			logger::error("[GRASS SHARED] sink rejected: all {} slots are taken", kMaxSinks);
-			return;
-		}
-		sinks[n] = sink;
-		sinkCount.store(n + 1, std::memory_order_release);
-	}
-
-	void InstallCapture()
-	{
-		static std::once_flag once;
-		std::call_once(once, [] { Hooks::Install(); });
+		sink = a_sink;
+		Hooks::Install();
 	}
 
 	std::array<CallSite, 4> CaptureCallSites()

@@ -1,8 +1,6 @@
 #include "GrassMeshLibrary.h"
 #include "Features/GrassLighting.h"
 #include "RenderGraph/Async/Lanes.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
-#include "TruePBR/BSLightingShaderMaterialPBR.h"
 
 GrassMeshLibrary::~GrassMeshLibrary() = default;
 
@@ -25,68 +23,6 @@ GrassMeshLibrary::RegisteredMesh& GrassMeshLibrary::RegisterMesh(const char* mod
 		entry->second.stem = stem;
 
 	return entry->second;
-}
-
-bool GrassMeshLibrary::CreateDrawResources(GrassDrawResources& asset, RE::BSMultiStreamInstanceTriShape* geometryTemplate)
-{
-	asset.proxy.reset(static_cast<RE::BSMultiStreamInstanceTriShape*>(geometryTemplate->Clone()));
-	if (!asset.proxy)
-		return false;
-
-	auto& geometry = asset.proxy->GetGeometryRuntimeData();
-	geometry.vertexDesc = std::bit_cast<RE::BSGraphics::VertexDesc>(asset.key.vertexDesc);
-	geometry.shaderProperty.reset(static_cast<RE::BSShaderProperty*>(geometry.shaderProperty->Clone()));
-
-	auto* property = static_cast<RE::BSGrassShaderProperty*>(geometry.shaderProperty.get());
-	property->SetMaterial(asset.material.get(), false);
-	property->GetGrassRuntimeData().wavePeriod = asset.key.draw.wavePeriod;
-
-	if (asset.key.draw.uniformScale)
-		property->flags.set(RE::BSShaderProperty::EShaderPropertyFlag::kUniformScale);
-	else
-		property->flags.reset(RE::BSShaderProperty::EShaderPropertyFlag::kUniformScale);
-
-	if (asset.key.draw.pbrMaterial)
-		property->flags.set(RE::BSShaderProperty::EShaderPropertyFlag::kMenuScreen);
-	else
-		property->flags.reset(RE::BSShaderProperty::EShaderPropertyFlag::kMenuScreen);
-
-	if (asset.key.draw.sphereNormal)
-		property->flags.set(RE::BSShaderProperty::EShaderPropertyFlag::kEffectLighting);
-	else
-		property->flags.reset(RE::BSShaderProperty::EShaderPropertyFlag::kEffectLighting);
-
-	++asset.key.mesh->activeBuckets;
-	++complexCache[asset.diffuseTexture.get()].activeUsers;
-
-	return true;
-}
-
-void GrassMeshLibrary::ReleaseDrawResources(const GrassDrawResources& asset)
-{
-	auto* tex = asset.diffuseTexture.get();
-	if (auto it = complexCache.find(tex); it != complexCache.end()) {
-		if (--it->second.activeUsers == 0)
-			complexCache.erase(it);
-	}
-
-	ReleaseMesh(*asset.key.mesh);
-}
-
-GrassMaterialKey GrassMeshLibrary::CaptureMaterial(RE::BSShaderMaterial* material, bool pbr)
-{
-	auto* m = static_cast<RE::BSLightingShaderMaterialBase*>(material);
-	GrassMaterialKey key;
-	if (pbr) {
-		auto* pm = static_cast<BSLightingShaderMaterialPBR*>(material);
-		key.textures = { m->diffuseTexture.get(), m->normalTexture.get(), pm->rmaosTexture.get(), pm->featuresTexture0.get(), pm->featuresTexture1.get(), pm->emissiveTexture.get(), pm->displacementTexture.get() };
-		key.clampMode = (uint32_t)m->textureClampMode;
-		key.constants = TruePBR::GetGrassPBRConstants(pm);
-	} else {
-		key.textures[0] = m->diffuseTexture.get();
-	}
-
-	return key;
 }
 
 bool GrassMeshLibrary::NeedsBasePin(RE::BSTriShape* shape)
@@ -136,79 +72,6 @@ bool GrassMeshLibrary::NeedsBasePin(RE::BSTriShape* shape)
 	return false;
 }
 
-void GrassMeshLibrary::ClearShaderCache()
-{
-	detectCS = nullptr;
-	detectCSFailed = false;
-}
-
-ID3D11ShaderResourceView* GrassMeshLibrary::GetTextureClassification(RE::NiSourceTexture* tex, ID3D11DeviceContext* ctx)
-{
-	// Without a classification the pixel shader tests the texture itself.
-	const auto found = complexCache.find(tex);
-	if (found == complexCache.end())
-		return nullptr;
-
-	auto& entry = found->second;
-	auto* rt = tex ? tex->rendererTexture : nullptr;
-	// The engine's view may be a tripwire handle: this dispatch goes to the raw DXVK context.
-	auto* resourceView = rt ? RenderGraph::Engine::Tripwire::Unwrap(rt->resourceView) : nullptr;
-	if (entry.normalLength && entry.resourceView == resourceView) {
-		return entry.normalLength->srv.get();
-	}
-
-	if (!resourceView || !GetDetectCS())
-		return nullptr;  // Retry textures whose renderer resource is not ready yet.
-
-	if (!entry.normalLength) {
-		const float unknown = 0.0f;
-		D3D11_SUBRESOURCE_DATA init{ &unknown, 0, 0 };
-		entry.normalLength = std::make_unique<Buffer>(StructuredBufferDesc<float>(uint64_t{ 1 }), &init, "GrassOptimizations::NormalLength");
-
-		D3D11_SHADER_RESOURCE_VIEW_DESC sv{};
-		sv.Format = DXGI_FORMAT_UNKNOWN;
-		sv.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
-		sv.Buffer.NumElements = 1;
-		entry.normalLength->CreateSRV(sv);
-
-		D3D11_UNORDERED_ACCESS_VIEW_DESC uv{};
-		uv.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
-		uv.Buffer.NumElements = 1;
-		entry.normalLength->CreateUAV(uv);
-	}
-	// The previous grass draw may still have this result bound for reading.
-	ID3D11ShaderResourceView* nullSRV = nullptr;
-	ctx->VSSetShaderResources(5, 1, &nullSRV);
-
-	ID3D11UnorderedAccessView* resultUAV = entry.normalLength->uav.get();
-	ctx->CSSetUnorderedAccessViews(0, 1, &resultUAV, nullptr);
-
-	ctx->CSSetShader(detectCS.get(), nullptr, 0);
-	ctx->CSSetShaderResources(0, 1, &resourceView);
-	ctx->Dispatch(1, 1, 1);
-
-	ID3D11UnorderedAccessView* nullUAV = nullptr;
-	ctx->CSSetUnorderedAccessViews(0, 1, &nullUAV, nullptr);
-	ctx->CSSetShaderResources(0, 1, &nullSRV);
-
-	entry.resourceView = resourceView;
-	return entry.normalLength->srv.get();
-}
-
-ID3D11ComputeShader* GrassMeshLibrary::GetDetectCS()
-{
-	if (!detectCS && !detectCSFailed) {
-		detectCS.attach(static_cast<ID3D11ComputeShader*>(Util::CompileShader(L"Data\\Shaders\\GrassOptimizations\\DetectComplexCS.hlsl", {}, "cs_5_0")));
-
-		if (!detectCS) {
-			detectCSFailed = true;
-			logger::error("[GRASS OPTIMIZATIONS] detect CS load failed — complex detection disabled");
-		}
-	}
-
-	return detectCS.get();
-}
-
 void GrassMeshLibrary::EnsureLODMeshes(RegisteredMesh& mesh)
 {
 	for (uint32_t tier = 0; tier < (uint32_t)LODTier::kCount; ++tier) {
@@ -241,9 +104,6 @@ void GrassMeshLibrary::CommitLoadedLODMeshes()
 		std::scoped_lock lk(resultMutex);
 		done.swap(results);
 	}
-
-	if (!done.empty())
-		++lodGeneration;
 
 	for (auto& result : done) {
 		auto& entry = result.target->lodMeshes[(size_t)result.tier];
@@ -329,19 +189,19 @@ void GrassMeshLibrary::LoadLODMesh(LODMesh& entry, const std::string& stem, LODT
 				entry.indexBuffer = reinterpret_cast<ID3D11Buffer*>(rd->indexBuffer);
 				// Match the source grass instancing flags while retaining the LOD vertex format.
 				entry.vertexDesc = *reinterpret_cast<const uint64_t*>(&grd.vertexDesc) | 0x8000000000000080ull;
-				entry.vertexStride = VertexStrideFromDesc(entry.vertexDesc);
+				// The descriptor holds the stride in four-byte units.
+				const auto vertexStride = static_cast<uint32_t>((4 * entry.vertexDesc) & 0x3C);
 				entry.indexCount = 3u * ts->GetTrishapeRuntimeData().triangleCount;
 				entry.vertexCount = ts->GetTrishapeRuntimeData().vertexCount;
 				const auto& bound = ts->GetModelData().modelBound;
-				entry.boundExtent = bound.center.Length() + bound.radius;
 				entry.canopyHeight = GrassLighting::GetCanopyHeight(bound.center.z, bound.radius);
 				entry.occlusionRadius = bound.radius + std::hypot(bound.center.x, bound.center.y, bound.center.z - 0.5f * std::abs(entry.canopyHeight));
 				entry.pinBase = NeedsBasePin(ts);
 
-				if (entry.vertexStride != 0 && entry.indexCount != 0)
+				if (vertexStride != 0 && entry.indexCount != 0)
 					entry.state = LoadState::kReady;
 				else
-					logger::warn("[GRASS OPTIMIZATIONS] LOD mesh {} rejected: indices={} stride={} descVal={:016X}", modelPath, entry.indexCount, entry.vertexStride, entry.vertexDesc);
+					logger::warn("[GRASS OPTIMIZATIONS] LOD mesh {} rejected: indices={} stride={} descVal={:016X}", modelPath, entry.indexCount, vertexStride, entry.vertexDesc);
 
 			} else {
 				logger::warn("[GRASS OPTIMIZATIONS] LOD mesh {} has no GPU buffers", modelPath);

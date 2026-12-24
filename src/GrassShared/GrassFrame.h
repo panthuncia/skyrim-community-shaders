@@ -1,32 +1,15 @@
 #pragma once
 
-#include <d3d11.h>
+#include <array>
+#include <cstddef>
 #include <string_view>
 
 /**
- * Per-frame state shared between DCLF's grass draws and the features that normally run inside the engine's
- * grass passes (Grass Optimizations, Grass Collision).
- *
- * While DCLF owns grass no engine grass pass runs, so BSGrassShader::SetupGeometry never runs and
- * nothing hooked there updates. DCLF sets DclfOwned() each frame it owns grass and runs the stood-down
- * callbacks from its own frame point instead; those features stand down while the flag is set and publish
- * what DCLF needs (cull settings, the collision texture) here. Nothing in this header includes DCLF.
+ * What Grass Optimizations and Grass Collision publish for DCLF's grass draws: the cull settings, the grass wind and the collision
+ * constants. Nothing in this header includes DCLF.
  */
 namespace GrassShared
 {
-	/** @brief True on frames DCLF draws grass. Grass Optimizations and Grass Collision stand down while set. */
-	bool DclfOwned();
-	void SetDclfOwned(bool owned);
-
-	/**
-	 * @brief Registers a callback for frames DCLF owns grass. Holds at most four; register during PostPostLoad. A callback runs in the
-	 * frame's game half: in native the frame's camera is not built yet there. The engine's renderer state is not the main view's either.
-	 */
-	void OnStoodDownFrame(void (*callback)());
-
-	/** @brief Runs every stood-down callback in registration order. DCLF calls it on the frames it owns grass. */
-	void RunStoodDownFrame();
-
 	/** @brief Grass Optimizations' cull settings. The defaults are the vanilla-equivalent ones used without it. */
 	struct CullSettings
 	{
@@ -74,25 +57,24 @@ namespace GrassShared
 	/** @brief Grass Collision registers its wind in PostPostLoad. */
 	void SetWindSource(WindSource a_source);
 
-	/** @brief The frame's grass wind, for the frames DCLF owns grass. Call once per drawn frame. False without a source. */
+	/** @brief The frame's grass wind, for DCLF's grass draws. Call once per drawn frame. False without a source. */
 	bool StepWind(const float (&a_eye)[3], float a_waveStep, WindFrame& a_out);
 
 	/**
-	 * @brief The id Grass Collision publishes its texture under on its render-graph path (RenderGraph/PublishedResources.h): DCLF's
+	 * @brief The id Grass Collision publishes its texture under (RenderGraph/PublishedResources.h): DCLF's
 	 * grass passes read it by this id, ordered after the update.
 	 */
 	inline constexpr std::string_view kCollisionGraphId = "GrassCollision::Collision";
 	/** @brief The same for its tile mask: a texel per 8x8 cells, above 0 where grass can still be displaced. DCLF's grass cull reads it. */
 	inline constexpr std::string_view kCollisionTileMaskGraphId = "GrassCollision::TileMask";
 
-	/** @brief Grass Collision's displacement texture and its per-frame constants, as RunGrass binds them at t100 and b11. */
+	/** @brief The constants of Grass Collision's displacement texture (kCollisionGraphId), as RunGrass reads them. */
 	struct Collision
 	{
-		ID3D11ShaderResourceView* texture = nullptr;  // owned by Grass Collision for the session
-		std::array<std::byte, 64> perFrame{};         // GrassCollision::PerFrame, zero-padded
+		std::array<std::byte, 64> perFrame{};  // GrassCollision::PerFrame, zero-padded
 	};
 
-	/** @brief Publishes the collision state of a stood-down frame. */
+	/** @brief Publishes the frame's collision state. */
 	void PublishCollision(const Collision& collision);
 
 	/** @brief The latest published collision state; false when none was ever published. */
