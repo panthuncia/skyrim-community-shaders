@@ -51,6 +51,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstddef>
@@ -187,6 +188,17 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			Book3,
 		};
 		constexpr std::array<Role, 7> kRoles{ Role::Framebuffer, Role::HdrUi, Role::Main, Role::Book0, Role::Book1, Role::Book2, Role::Book3 };
+
+		/**
+		 * @brief How many Interface instances a surface's displays reached, one past the highest index: without a depth-stencil,
+		 * then with one; by role, then by scratch image. Every surface has a pass per instance (kInstances). The render owner writes.
+		 */
+		using InstanceCounts = std::array<std::array<std::atomic<std::uint32_t>, kRoles.size() + kScratchTargets>, 2>;
+		InstanceCounts& InstancesUsed()
+		{
+			static InstanceCounts s_used{};
+			return s_used;
+		}
 
 		bool IsBook(Role a_role) { return a_role >= Role::Book0 && a_role <= Role::Book3; }
 
@@ -735,6 +747,15 @@ namespace RenderGraph::Engine::Scaleform::Passes
 		}
 
 		/** @brief Stores the pending display's frame for this run and opens its gate entries. Other passes' entries are emptied first. */
+		/** @brief Notes that a run of a_instance drew onto a_surface. Render owner. */
+		void NoteInstance(const Surface& a_surface, bool a_depth, std::uint32_t a_instance)
+		{
+			const auto place = a_surface.scratch >= 0 ? kRoles.size() + static_cast<std::size_t>(a_surface.scratch) : static_cast<std::size_t>(a_surface.role);
+			auto& used = InstancesUsed()[a_depth ? 1 : 0][place];
+			if (used.load(std::memory_order_relaxed) <= a_instance)
+				used.store(a_instance + 1, std::memory_order_relaxed);
+		}
+
 		void Commit()
 		{
 			auto& state = Path();
@@ -743,6 +764,8 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				return;
 			const org::RunRef run = org::host::CurrentRun(*host);
 			const std::uint32_t instance = FrameAnchors::TapInstance();
+			if (state.pending && state.pendingSurface)
+				NoteInstance(*state.pendingSurface, state.pendingDepth, instance);
 			if (instance >= kInstances) {
 				state.commitReason = "an Interface run past the UI stage's instances";
 				return;
@@ -1590,6 +1613,19 @@ namespace RenderGraph::Engine::Scaleform::Passes
 	{
 		const auto& state = Path();
 		return state.setUp && RenderGraphRuntime::Get().IsActive();
+	}
+
+	std::string DescribeInstances()
+	{
+		std::string out;
+		const auto& used = InstancesUsed();
+		for (std::size_t place = 0; place < used[0].size(); ++place) {
+			const auto plain = used[0][place].load(std::memory_order_relaxed), masks = used[1][place].load(std::memory_order_relaxed);
+			if (plain || masks)
+				out += fmt::format("{}{} {} ({} with masks)", out.empty() ? "" : ", ",
+					place < kRoles.size() ? std::string(RoleName(kRoles[place])) : fmt::format("scratch {}", place - kRoles.size()), plain, masks);
+		}
+		return fmt::format("instances reached per surface, of {}: {}", kInstances, out.empty() ? "none" : out);
 	}
 
 	bool Submit(Display& a_display, const char*& a_reason, bool& a_lagged)

@@ -1487,6 +1487,7 @@ namespace RenderGraph::Engine::Scaleform
 			g_recordOnly.load(std::memory_order_relaxed), g_perDisplay.load(std::memory_order_relaxed), g_otherWork.load(std::memory_order_relaxed),
 			g_strayCalls.load(std::memory_order_relaxed));
 		logger::info("[ORG] Scaleform: {}", UiResources::TakeStatsLine());
+		logger::info("[ORG] Scaleform: {}", Passes::DescribeInstances());
 	}
 
 	void Install()
@@ -1534,6 +1535,7 @@ namespace RenderGraph::Engine::Scaleform
 			"  streams: {} finished, {} replays started; DrawInterface {} record-only, {} per display; {} GFx calls on the render owner outside DrawInterface, "
 			"{} on other threads outside a UI producer (dropped); {} engine render calls inside a record-only DrawInterface\n",
 			g_streamsFinished.load(), g_streamsReplayed.load(), g_recordOnly.load(), g_perDisplay.load(), g_strayCalls.load(), g_offProducerCalls.load(), g_otherWork.load());
+		out += fmt::format("  {}\n", Passes::DescribeInstances());
 		out += fmt::format("  uploads: next stream {}, applied through stream {}\n", UiResources::UploadSequence(), UiResources::AppliedSequence());
 		return out;
 	}
