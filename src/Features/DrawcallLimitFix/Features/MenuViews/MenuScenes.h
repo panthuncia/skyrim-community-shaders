@@ -441,7 +441,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		bool EffectFactsOf(const RE::BSGeometry& a_geometry, bool a_skyObject, EffectFacts& a_out, std::string& a_why);
 		/**
 		 * @brief The Effect draw a_facts make as BSEffectShader's Setup functions would bind it, World and PreviousWorld less a_in's eyes.
-		 * False, with why, for a variant it does not draw. a_why starts with "no shader" while CS's shader cache has not compiled the shaders.
+		 * False, with why, for a variant it does not draw.
 		 */
 		bool ComputeEffect(const Inputs& a_in, const EffectFacts& a_facts, EffectResult& a_out, std::string& a_why);
 
@@ -526,7 +526,6 @@ namespace DCLF::Features::MenuViews::Scenes
 			};
 			Slot normals;  // t4
 			const RE::BSShader* shader = nullptr;
-			std::uint64_t vertexDesc = 0;  // CS's vertex shader's input description
 		};
 		/** @brief The engine's water shader object (GetRenderPasses' pass shader). Null before the engine makes it. */
 		RE::BSShader* WaterShader();
@@ -599,7 +598,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		 * @brief Whether a refused draw can be made later without anything else asking for it: its texture streams in, or its shader or
 		 * program is being built. A shader that failed to compile is not waited for. a_detail is the refusal's.
 		 */
-		bool Waits(const char* a_why, const std::string& a_detail);
+		bool Waits(const char* a_why);
 		/**
 		 * @brief A draw's refusal: one that only leaves it out of this render (LeftOut) is logged when a_leftOut counts its
 		 * first, any other is a warning once per reason. a_scene names the scene for the log, a_batch the draw's batch.
@@ -709,7 +708,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		 * menu scene's draw reads its geometry: Render runs right after the root's update on the same thread, under the manager's lock, so
 		 * the palette update and the skin are read where the scene is written, as the engine's own render reads them.
 		 */
-		const char* AddGeometry(const RE::BSGeometry& a_geometry, std::uint64_t a_vertexDesc, Run& a_run, Draw& a_draw, RenderGraph::BufferRef& a_vertexRef,
+		const char* AddGeometry(const RE::BSGeometry& a_geometry, Run& a_run, Draw& a_draw, RenderGraph::BufferRef& a_vertexRef,
 			RenderGraph::BufferRef& a_indexRef, std::uint32_t* a_layout, std::uint32_t& a_stride, std::uint32_t& a_firstIndex, std::string& a_detail,
 			const MembraneFacts* a_facts = nullptr);
 

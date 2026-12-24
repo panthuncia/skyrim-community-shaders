@@ -88,6 +88,12 @@ namespace SceneRenderer::Family
 	const char* ReasonOf(GeometryResult a_result);
 
 	/**
+	 * @brief The vertex description of a stage that pulls its vertices: it reads the attributes its own inputs declare and the layout
+	 * word places, so the word may carry every attribute the shape has.
+	 */
+	inline constexpr std::uint64_t kEveryAttribute = ~0ull;
+
+	/**
 	 * @brief The draw's geometry with both buffers leased into a_owners. Checks the 16-bit index range against the index buffer, and
 	 * the stride against the R32G32B32A32 position the vertex stage pulls. a_detail gets a refusal's numbers for the log.
 	 */

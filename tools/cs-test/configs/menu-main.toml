@@ -11,7 +11,7 @@ main-menu+240  shot main-menu
 timeout_s = 300
 
 [game]
-mods_off = ["Skyrim Engine Telemetry", "Start On Save"]
+mods_off = ["Skyrim Engine Telemetry", "Vel'dun UI", "Start On Save"]
 
 [expect]
 reach = "main-menu"

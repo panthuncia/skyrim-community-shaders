@@ -82,7 +82,7 @@ namespace DCLF::Features::Water::Port
 		FogFarColor,
 		SunDir,
 		SunColor,
-		NumLights,  // not in Water.hlsl: its table entry is 0, so the engine's write lands on PS b2's first float
+		NumLights,  // not in Water.hlsl: its placement is row 0, so the engine's write lands on PS b2's first float
 		LightPos,
 		LightColor,
 		WaterParams,
@@ -107,16 +107,6 @@ namespace DCLF::Features::Water::Port
 	/** @brief A variable's name in Water.hlsl. */
 	std::string_view VsName(VsVariable a_variable);
 	std::string_view PsName(PsVariable a_variable);
-
-	/**
-	 * @brief A bound shader's constant tables: each variable's first float in its group. CS's reflection gives a variable the
-	 * shader lacks offset 0, so the engine's write to it lands on the group's first float.
-	 */
-	struct ConstantTables
-	{
-		std::array<std::int8_t, 20> vs{};
-		std::array<std::int8_t, 64> ps{};
-	};
 
 	/** @brief One float4 row as the engine writes it. written has a bit per component: the others keep whatever the buffer held. */
 	struct Row
@@ -281,8 +271,8 @@ namespace DCLF::Features::Water::Port
 	PassLights EvaluateLights(const RE::BSRenderPass& a_pass, MaterialBytes a_material, std::uint32_t a_descriptor, const FrameInputs& a_frame);
 
 	/**
-	 * @brief The six groups in the latch's layout (Water.h kGroupRows), with each component's written bit. Written through
-	 * a_tables in the engine's order, so a write to a variable the shader lacks lands where the engine's does.
+	 * @brief The six groups in the latch's layout (Water.h kGroupRows), with each component's written bit. Written at
+	 * PlacementOf's rows in the engine's order, so a write to a variable the shader lacks lands where the engine's does.
 	 */
 	struct Constants
 	{
@@ -294,7 +284,7 @@ namespace DCLF::Features::Water::Port
 		std::array<Row, kGroupRows[5]> psGeometry;
 	};
 	Constants Assemble(const TechniqueRows& a_technique, const MaterialRow& a_material, const ObjectRow& a_object, const GeometryRows& a_geometry,
-		const PassLights& a_lights, const ConstantTables& a_tables);
+		const PassLights& a_lights);
 
 	/** @brief DeriveRenderPasses (WaterPasses.h) of a shape in a frame. */
 	RenderPasses DeriveRenderPasses(const ObjectInputs& a_object, std::uint32_t a_renderMode, std::uint32_t a_lightCount, const FrameInputs& a_frame);

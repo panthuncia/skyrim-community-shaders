@@ -25,7 +25,7 @@ world-ready  pin SkyrimClear 13
 
 [game]
 # Parts of Improved Camera's first-person body flicker in native (known-mod-issues.md): off in every mode.
-mods_off = ["Skyrim Engine Telemetry", "ImprovedCameraSE"]
+mods_off = ["Skyrim Engine Telemetry", "Vel'dun UI", "ImprovedCameraSE"]
 
 [run]
 timeout_s = 420

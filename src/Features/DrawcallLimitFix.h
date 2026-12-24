@@ -195,8 +195,15 @@ struct DrawcallLimitFix : Feature
 	static void WriteHidden(RE::NiAVObject* a_object, bool a_hidden);
 	static void WriteShaderProperty(RE::BSGeometry* a_geometry, RE::BSShaderProperty* a_property);
 	static void WriteAlphaFlags(RE::NiAlphaProperty* a_alpha, std::uint16_t a_flags);
-	/** @brief ShaderCache's precompile of a Lighting, Effect or DistantTree permutation. DCLF builds the same one as SPIR-V. */
-	static void PrecompileShader(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor);
+	/** @brief What PrecompileShader left: its stages built, and all of them read from the shader store. */
+	struct StageOutcome
+	{
+		bool built = true, fromStore = false;
+	};
+	/** @brief Whether PrecompileShader builds stages for a_shader's descriptors and waits for them. */
+	static bool HasShaderStages(const RE::BSShader& a_shader);
+	/** @brief ShaderCache's precompile of a permutation, for the shaders HasShaderStages names. */
+	static StageOutcome PrecompileShader(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor);
 	/** @brief A descriptor the engine loaded for a_shader. Builds the engine draw families' ORG stages and keeps the shader object for their defines. */
 	static void PrecompileFamilyStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor);
 	/**

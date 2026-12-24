@@ -330,7 +330,14 @@ namespace SceneRenderer
 		void RebuildDrawFamilyForward(Api::DrawFamily a_family, const RE::BSShader& a_shader, Rebuilt<ForwardProgram> a_done);
 
 		// CS compilation workers request the same stages the runtime uses. Requests before ORG initialization wait for StartPrecompile.
-		void Precompile(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor);
+		struct Precompiled
+		{
+			bool built = true;       // no stage failed, as far as it waited
+			bool fromStore = false;  // every stage it waited for was read from the shader store
+		};
+		Precompiled Precompile(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor);
+		/** @brief Any thread. Whether Precompile builds stages for a_shader's type: Lighting, Utility and the deferred range families. */
+		static bool Precompiles(const RE::BSShader& a_shader);
 		/**
 		 * @brief Any thread. The engine shader of a program family's shader type, as the engine's shader load (NoteFamilyShader) or
 		 * Community Shaders' compile workers (Precompile) last handed it over. Null before the first. For a family whose engine shader
