@@ -115,6 +115,11 @@ namespace RenderGraph::Engine::ImageSpace
 	};
 	/** @brief Native: the local map's ISLocalMap from kLOCAL_MAP_SWAP into kLOCAL_MAP. False when not staged. */
 	bool LocalMapEffect(const LocalMapForm& a_form);
+	/**
+	* @brief Install time: a_take is asked first in every ImageSpaceManager::RenderEffect of ISLocalMap, on the calling thread. When it
+	* returns true the call belongs to a map drawn another way, and nothing is drawn for it.
+	*/
+	void SetForeignLocalMap(bool (*a_take)(const void* a_caller));
 	/** @brief The look of the map menu's local map, from the frame's snapshot. Render owner. */
 	Compat::LocalMapUpgrade::Look MapMenuLook();
 

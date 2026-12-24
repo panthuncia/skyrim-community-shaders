@@ -3,6 +3,7 @@
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPerson.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuViews.h"
+#include "Features/DrawcallLimitFix/Features/MenuViews/PluginMapScenes.h"
 #include "EnginePorts/Engine.h"
 #include "EnginePorts/Scaleform/Scaleform.h"
 #include "EnginePorts/Tripwire/PluginGaps.h"
@@ -48,7 +49,7 @@ namespace DCLF::Features::MenuViews
 		 * @brief LocalMapRenderer::Render (SE 16094, AE 16335): the local map's land, objects and fog of war. CS draws it from the scene
 		 * (Scenes::Native::RenderLocalMap), and the engine's function is not entered. The map menu's call comes from the UI stage, which
 		 * draws the map at once. Another plugin calls it for a minimap of its own, most from the game thread in a menu's PreDisplay. In
-		 * native mode such a call copies the scene now, and the render thread draws the copy (RequestLocalMap).
+		 * native mode such a call copies the scene now, and the render thread draws the copy (RequestLocalMap). A plugin that submits the scene by itself does not come here (PluginMapScenes.h).
 		 */
 		struct LocalMapRender
 		{
@@ -81,6 +82,7 @@ namespace DCLF::Features::MenuViews
 
 		void InstallSceneHooks()
 		{
+			PluginMapScenes::Install();
 			stl::detour_thunk<Menu3DRender>(REL::RelocationID(51855, 52727));
 			stl::detour_thunk<LocalMapRender>(REL::RelocationID(16094, 16335));
 			NativeHooks::Reached<Menu3DRender>("a menu that shows a 3D object");

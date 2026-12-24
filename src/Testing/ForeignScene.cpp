@@ -3,6 +3,8 @@
 
 #if !defined(CS_RELEASE_PROFILE)
 
+#	include "Testing/ForeignCall.h"
+
 #	include <RE/B/BSCullingJob.h>
 #	include <RE/B/BSShaderAccumulator.h>
 #	include <RE/H/HUDMenu.h>
@@ -77,7 +79,15 @@ namespace Testing::ForeignScene
 			a_job.scene = nullptr;
 		}
 
-		void Render()
+		/** @brief a_function, called as another plugin's with a_foreign, else as CS's own. */
+		template <class F>
+		F As(bool a_foreign, F a_function)
+		{
+			return a_foreign ? reinterpret_cast<F>(ForeignCall::Stub(reinterpret_cast<void*>(a_function))) : a_function;
+		}
+
+		/** @brief A local map scene. With a_plugin CS sees the submits as another plugin's, and the fog of war and ISLocalMap follow as in LocalMapRenderer::Render. */
+		void Render(bool a_plugin)
 		{
 			using Mode = RE::BSGraphics::SetRenderTargetMode;
 			auto* tes = RE::TES::GetSingleton();
@@ -115,8 +125,29 @@ namespace Testing::ForeignScene
 			auto* targets = RE::BSGraphics::RenderTargetManager::GetSingleton();
 			setDepth(targets, RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN, Mode::SRTM_CLEAR, 0, false);
 			setTarget(targets, 0, RE::RENDER_TARGET::kLOCAL_MAP_SWAP, Mode::SRTM_CLEAR, true);
-			submit(camera.camera.get(), accumulator, 0);
+			const auto submitScene = As(a_plugin, reinterpret_cast<void (*)(RE::NiCamera*, RE::BSShaderAccumulator*, std::uint32_t)>(submit.address()));
+			submitScene(camera.camera.get(), accumulator, 0);
+			static REL::Relocation<bool*> fogOfWar{ RELOCATION_ID(359696, 501260) };
+			if (a_plugin && *fogOfWar.get() && data->unk30358) {
+				static REL::Relocation<void (*)(RE::BSCullingJob*, std::int32_t, std::uint32_t)> cull{ RELOCATION_ID(100213, 106921) };
+				clearPasses(accumulator, false);
+				RE::BSShaderManager::SetRenderMode(static_cast<RE::BSShaderManager::etRenderMode>(0x13));
+				job.scene = data->unk30358;
+				cull(&job, 0, 0);
+				job.scene = nullptr;
+				setTarget(targets, 0, RE::RENDER_TARGET::kLOCAL_MAP_SWAP, Mode::SRTM_RESTORE, true);
+				submitScene(camera.camera.get(), accumulator, 0);
+			}
 			setDepth(targets, -1, Mode::SRTM_RESTORE, 0, false);
+
+			if (a_plugin) {
+				using RenderEffect = void (*)(void*, std::uint32_t, std::uint64_t, std::uint64_t, void*);
+				static REL::Relocation<RenderEffect> effect{ RELOCATION_ID(99025, 105676) };
+				auto* manager = RE::ImageSpaceManager::GetSingleton();  // engine-read: a test command's call on the game thread
+				As(true, reinterpret_cast<RenderEffect>(effect.address()))(manager,
+					RE::ImageSpaceManager::GetCurrentIndex(RE::ImageSpaceManager::ISLocalMap), RE::RENDER_TARGET::kLOCAL_MAP_SWAP, RE::RENDER_TARGET::kLOCAL_MAP,
+					&data->imageSpaceShaderParam);
+			}
 
 			*localMapMode.get() = mode;
 			clearPasses(accumulator, false);
@@ -129,7 +160,7 @@ namespace Testing::ForeignScene
 			{
 				if (g_state.left) {
 					--g_state.left;
-					Render();
+					Render(false);
 				}
 				if (g_state.hudDisplay)
 					g_state.hudDisplay();
@@ -145,6 +176,11 @@ namespace Testing::ForeignScene
 			REL::Relocation<std::uintptr_t> table{ RE::VTABLE_HUDMenu[0] };
 			PreDisplay::func = table.write_vfunc(kPreDisplaySlot, PreDisplay::thunk);
 		}
+	}
+
+	void SubmitAsPlugin()
+	{
+		Render(true);
 	}
 
 	RE::LocalMapMenu* PlacedLocalMap()
@@ -196,6 +232,7 @@ namespace Testing::ForeignScene
 	void Start(std::uint32_t) {}
 	void OnGameUpdate() {}
 	void SetHudDisplay(void (*)()) {}
+	void SubmitAsPlugin() {}
 	RE::LocalMapMenu* PlacedLocalMap() { return nullptr; }
 	bool Check(std::string&) { return true; }
 }

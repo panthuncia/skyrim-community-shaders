@@ -2191,19 +2191,23 @@ namespace Testing
 				ForeignScene::Start(displays);
 				return true;
 			});
-			// "localmapplugin": <maps>, local maps a minimap plugin asks the engine for on the game thread, one alone and then that many in as
+			// "localmapplugin": [scene,]<maps>, local maps a minimap plugin asks the engine for on the game thread, one alone and then that many in as
 			// many HUD displays, read back with the scene's depth (Testing/ForeignLocalMap.h); "localmapplugin": check, the run fails when a
-			// map was not drawn or is empty, or when the depth it read was not the scene's.
+			// map was not drawn or is empty, or when the depth it read was not the scene's. With scene, the plugin submits each map's scene by
+			// itself and does not call LocalMapRenderer::Render.
 			RegisterCommand("localmapplugin", [](const std::string& a_arg, std::string& a_error) {
 				if (a_arg == "check")
 					return ForeignLocalMap::Check(a_error);
+				constexpr std::string_view kScene = "scene,";
+				const bool scene = a_arg.starts_with(kScene);
+				const auto count = std::string_view(a_arg).substr(scene ? kScene.size() : 0);
 				std::uint32_t maps = 0;
-				const auto parsed = std::from_chars(a_arg.data(), a_arg.data() + a_arg.size(), maps);
-				if (parsed.ec != std::errc{} || parsed.ptr != a_arg.data() + a_arg.size() || !maps || maps > 100000) {
-					a_error = fmt::format("'{}' is not check or a count from 1 to 100000", a_arg);
+				const auto parsed = std::from_chars(count.data(), count.data() + count.size(), maps);
+				if (parsed.ec != std::errc{} || parsed.ptr != count.data() + count.size() || !maps || maps > 100000) {
+					a_error = fmt::format("'{}' is not check or a count from 1 to 100000, with or without scene, before it", a_arg);
 					return false;
 				}
-				ForeignLocalMap::Start(maps);
+				ForeignLocalMap::Start(maps, scene);
 				return true;
 			});
 			// "cursor": <x>,<y>, the menu cursor moved to that fraction of its bounds (MenuCursor::SetPosition, SE 80430 / AE 82542, which

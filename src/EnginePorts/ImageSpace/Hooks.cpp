@@ -27,10 +27,12 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <intrin.h>
 #include <utility>
 #include <vector>
 
@@ -120,11 +122,16 @@ namespace RenderGraph::Engine::ImageSpace
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
+		std::atomic<bool (*)(const void*)> g_foreignLocalMap{ nullptr };
+
 		/** @brief ImageSpaceManager::RenderEffect (99025 / 105676). */
 		struct RenderEffect
 		{
 			static void thunk(void* a_manager, std::uint32_t a_effect, std::uint64_t a_source, std::uint64_t a_destination, std::uint64_t a_param)
 			{
+				if (const auto take = g_foreignLocalMap.load(std::memory_order_acquire);
+					take && a_effect == RE::ImageSpaceManager::GetCurrentIndex(Effects::ISLocalMap) && take(_ReturnAddress()))
+					return;
 				Scaleform::NoteOtherUiWork("an ImageSpace effect");
 				const MenuEffectCall call(a_effect, static_cast<std::int32_t>(a_source), static_cast<std::int32_t>(a_destination));
 				func(a_manager, a_effect, a_source, a_destination, a_param);
@@ -380,6 +387,11 @@ namespace RenderGraph::Engine::ImageSpace
 		logger::info(
 			"[ORG] ImageSpace: hooks installed (BSImagespaceShader::Render and its explicit-target form, DispatchComputeShader, the compute SAO, DrawTriShape, "
 			"DispatchCSShader, RenderEffect and its texture form)");
+	}
+
+	void SetForeignLocalMap(bool (*a_take)(const void* a_caller))
+	{
+		g_foreignLocalMap.store(a_take, std::memory_order_release);
 	}
 
 	void RenderWorldImageSpace()

@@ -322,6 +322,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			// A plugin's map. The render thread keeps the newest one until it can draw all of it.
 			std::uint64_t newest = 0;                       // the newest request taken from a ticket
 			std::shared_ptr<const LocalMapRequest> waiting;
+			// Newer maps come in before one can be drawn whole. Then the newest is drawn without what still waits, so a plugin that asks in
+			// every update has its map while textures stream in.
+			bool repeated = false;
 			std::uint32_t blockedBy = ~0u;                  // the entry it waits for, ~0u for none
 		};
 		/** @brief The render owner's. */
@@ -333,8 +336,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		/**
 		 * @brief The second half: a_request's draws and ISLocalMap. With a_whole the map is drawn whole or not at all: false while a draw
-		 * waits for its shader or a texture (Waits), whose entry a_blockedBy then names. Else such a draw is left out, and the map
-		 * menu's next render has it. The memory is held and the clients can take the runs. Render owner, inside the UI stage.
+		 * waits for its shader or a texture (Waits). Else such a draw is left out, and the next render has it. a_blockedBy, which may be
+		 * null, gets the entry of such a draw. The memory is held and the clients can take the runs. Render owner, inside the UI stage.
 		 */
 		bool DrawLocalMap(const LocalMapRequest& a_request, bool a_whole, std::uint32_t* a_blockedBy)
 		{
@@ -353,9 +356,10 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				const char* why = draws.Add(entry, ofFog ? *fog : *map, ofFog ? fogFrame : mapFrame, detail);
 				if (!why)
 					continue;
-				if (a_whole && Waits(why)) {
+				if (a_blockedBy && Waits(why)) {
 					*a_blockedBy = i;
-					return false;
+					if (a_whole)
+						return false;
 				}
 				Refuse("local map", MapBatchName(entry.batch), draws.NameAt(entry), why, detail, state.leftOut);
 			}
@@ -415,7 +419,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		/**
 		 * @brief Draws a plugin's map at the start of the UI stage, before the displays that may show it. Each request is drawn once, so a
-		 * ticket rendered again draws none. It waits here while the targets have no memory, a shader compiles or a texture streams in, and
+		 * ticket rendered again draws none. It waits here while the targets have no memory, a shader compiles or a texture streams in (unless newer maps keep coming), and
 		 * while the map menu draws its own map into the same targets. The frame waits for none of these.
 		 */
 		void DrawRequestedMap(bool a_mapMenu)
@@ -423,6 +427,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			auto& state = MapDrawing();
 			if (const auto part = std::static_pointer_cast<const LocalMapRequest>(TicketPartHeld(TicketPart::LocalMap)); part && part->id > state.newest) {
 				state.newest = part->id;
+				state.repeated |= state.waiting != nullptr;
 				state.waiting = part;
 				state.blockedBy = ~0u;
 			}
@@ -432,7 +437,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			const auto start = MapClock::now();
 			const auto request = state.waiting;
 			// The entry the last try stopped at, alone: until it can be drawn, the rest need not be tried.
-			if (state.blockedBy != ~0u) {
+			if (state.blockedBy != ~0u && !state.repeated) {
 				Family::BeginBatch();
 				const auto& entry = request->order[state.blockedBy];
 				Run probe{ .view = entry.batch == MapBatch::Fog ? View::LocalMapFog : View::LocalMap };
@@ -441,10 +446,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				const char* why = LocalMapDraws(*request).Add(entry, probe, frame, detail);
 				if (why && Waits(why))
 					return;
-				state.blockedBy = ~0u;
 			}
-			if (!DrawLocalMap(*request, true, &state.blockedBy))
+			state.blockedBy = ~0u;
+			if (!DrawLocalMap(*request, !state.repeated, &state.blockedBy))
 				return;
+			// Once nothing waits, maps are drawn whole again.
+			state.repeated = state.repeated && state.blockedBy != ~0u;
 			state.waiting = nullptr;
 			const auto renderUs = MicrosecondsSince(start);
 			auto& costs = MapCosts();

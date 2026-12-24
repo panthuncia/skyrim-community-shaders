@@ -511,6 +511,8 @@ namespace RenderGraph::Engine::Flush
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
+		std::atomic<bool (*)(const void*, void*, void*)> g_foreignSubmit{ nullptr };
+
 		/**
 		* @brief Renderer::SubmitAccumulator (SE 99789, AE 106436), the scene views' choke point: a fall-through detector for every engine
 		* scene view, including ones no test reaches. Wraps the engine's code only.
@@ -519,7 +521,10 @@ namespace RenderGraph::Engine::Flush
 		{
 			static void thunk(void* a_camera, void* a_accumulator, std::uint32_t a_flags)
 			{
-				ViewScope view{ _ReturnAddress(), 0, t_view };
+				void* const caller = _ReturnAddress();
+				if (const auto take = g_foreignSubmit.load(std::memory_order_acquire); take && take(caller, a_camera, a_accumulator))
+					return;
+				ViewScope view{ caller, 0, t_view };
 				t_view = &view;
 				func(a_camera, a_accumulator, a_flags);
 				t_view = view.outer;
@@ -567,6 +572,11 @@ namespace RenderGraph::Engine::Flush
 		logger::info("[ORG] engine draws: the engine's context keeps binds and drops draws (graph mode), reports every {} frames", kReportFrames);
 		logger::info("[ORG] engine draws: a dropped engine draw is {}, and a game draw outside the draw functions is {} (CS_ORG_ENGINE_DRAW_TAP=1, CS_ORG_ENGINE_CENSUS_TAP=0)",
 			EngineDrawTap() ? "an EngineDraw tap error" : "logged (of grass or tree LOD groups: an EngineDraw tap error)", EngineCensusTap() ? "an EngineDraw tap error" : "logged");
+	}
+
+	void SetForeignSubmit(bool (*a_take)(const void* a_caller, void* a_camera, void* a_accumulator))
+	{
+		g_foreignSubmit.store(a_take, std::memory_order_release);
 	}
 
 	void BindVertexShader(ID3D11VertexShader* a_shader)
