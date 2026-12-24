@@ -89,8 +89,14 @@ public:
 	};
 	STATIC_ASSERT_ALIGNAS_16(PerFrame);
 
+	// Outside graph mode only.
 	eastl::unique_ptr<Texture2D> staticDiffuseIBLTexture = nullptr;
 	eastl::unique_ptr<Texture2D> staticSpecularIBLTexture = nullptr;
+	/** @brief Graph modes: the ids SetupResources publishes the static cubemaps under, which the scene renderer reads at t78 and t79. */
+	static constexpr std::string_view kStaticDiffuseId = "IBL::StaticDiffuse";
+	static constexpr std::string_view kStaticSpecularId = "IBL::StaticSpecular";
+	std::unique_ptr<GraphResources::Texture2D> graphStaticDiffuse;
+	std::unique_ptr<GraphResources::Texture2D> graphStaticSpecular;
 
 	/** @brief Builds the GPU constant-buffer data, forcing EnableIBL off when IsDisabledForCurrentScene(). */
 	PerFrame GetCommonBufferData() const;

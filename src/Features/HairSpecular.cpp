@@ -1,6 +1,8 @@
 #include "HairSpecular.h"
 
 #include "../I18n/I18n.h"
+#include "EnginePorts/Engine.h"
+#include "RenderGraph/FileTexture.h"
 #include "Utils/D3D.h"
 #include "Utils/Serialize.h"
 #include <DirectXTex.h>
@@ -99,14 +101,17 @@ void HairSpecular::RestoreDefaultSettings()
 
 void HairSpecular::SetupResources()
 {
-	auto device = globals::d3d::device;
-
+	const std::filesystem::path path = "Data\\Shaders\\Hair\\TangentShift.dds";
 	logger::debug("Loading Hair Tangent Shift Texture...");
+	if (RenderGraph::Engine::GraphMode()) {
+		graphTangentShift = RenderGraph::PublishFileTexture(path, kTangentShiftId);
+		return;
+	}
+
+	auto device = globals::d3d::device;
 	{
 		DirectX::ScratchImage image;
 		try {
-			std::filesystem::path path = "Data\\Shaders\\Hair\\TangentShift.dds";
-
 			DX::ThrowIfFailed(LoadFromDDSFile(path.c_str(), DirectX::DDS_FLAGS_NONE, nullptr, image));
 		} catch (const DX::com_exception& e) {
 			logger::error("{}", e.what());
