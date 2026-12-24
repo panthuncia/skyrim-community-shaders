@@ -18,10 +18,8 @@
 
 #include "Buffer.h"
 #include "Deferred.h"
-#include "Features/CloudShadows.h"
 #include "Features/CloudShadows/ORGCloudShadows.h"
 #include "Features/PhysicalSky/ORGPhysicalSky.h"
-#include "Features/TerrainShadows.h"
 #include "Features/TerrainShadows/ORGTerrainShadows.h"
 #include "Features/ViewAtmosphere.h"
 #include "Globals.h"

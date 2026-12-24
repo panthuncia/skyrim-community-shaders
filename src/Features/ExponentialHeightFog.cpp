@@ -3,7 +3,6 @@
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
 
-#include "Deferred.h"
 #include "Effects11.h"
 #include "Effects11/SettingManager.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
