@@ -17,7 +17,7 @@ namespace DCLF::Features::Particles::MeshParticles
 		constexpr std::size_t kNewCount = 0xA0, kNewFirst = 0xA2;  // NiPSysData: this update's new particles (ushort)
 		constexpr std::size_t kUpdateDownwardSlot = 0x2C, kUpdateSelectedSlot = 0x2D, kUpdateRigidSlot = 0x2E;
 		// NiPSysData's end of a birth. The mesh data's shows the new meshes there: they are made hidden, and no setter writes the bit.
-		constexpr std::size_t kNewParticlesSlot = 0x3C;
+		constexpr std::size_t kNewParticlesSlot = 0x2A;  // NiPSysData::ResolveAddedParticles, the last of the class
 
 		Api::MoveWriterId moveWriter;
 		std::uint32_t hiddenSite = 0;

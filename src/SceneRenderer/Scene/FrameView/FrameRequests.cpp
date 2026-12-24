@@ -477,6 +477,9 @@ namespace SceneRenderer::Scene
 					}
 			// Out of the world, the root's event carries no capture and the mirror lets go of its records.
 			SceneTracker::Get().PushAttached(node, node->parent);  // lifetime-ok: as above
+			// The game may have taken it out since the test above, and its detach found no geometry root to take out then.
+			if (!SceneCapture::InWorld(node))
+				GeometryRoots::Leaving(*node);
 		});
 		{
 			// Forced after a detach, which can take a category node before the signature sees its cell go, or after a load.

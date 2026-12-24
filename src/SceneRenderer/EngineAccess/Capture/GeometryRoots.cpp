@@ -71,13 +71,15 @@ namespace SceneRenderer::GeometryRoots
 
 		void Join(const RE::BSGeometry& a_geometry, RE::NiNode& a_node)
 		{
-			// An attach above one already in the world captures it again.
-			if (g_listed.Has(&a_node))
+			// An attach above one already in the world captures it again. The render thread's retakes come here too, so the first to add it
+			// lists it.
+			if (!g_listed.Add(&a_node)) {
+				g_listed.Remove(&a_node);
 				return;
+			}
 			if (ChainHidden(a_geometry))
 				g_hidden.Add(&a_node);
 			ForEachAbove(a_geometry, [](const RE::NiAVObject& a_object) { g_chains.Add(&a_object); });
-			g_listed.Add(&a_node);
 			inWorld.fetch_add(1, std::memory_order_acq_rel);
 			SceneTracker::Get().PushAttached(&a_node);
 			g_changes.Push(Change{ .joined = RE::NiPointer<RE::NiNode>(&a_node) });
