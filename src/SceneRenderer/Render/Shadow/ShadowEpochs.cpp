@@ -719,12 +719,10 @@ namespace SceneRenderer
 			++stats.async[kAsyncShadow].used;
 			// The publication was built before this frame's full-frustum cull, so take the current processes.
 			ahead->inputs.sunEntryProcesses = in.sunEntryProcesses;
-			engine.committedShadow = ahead;
 			ShadowPayload& payload = *ahead;
 			// The payload's buffers are already uploaded. Only the arena is uploaded here.
 			const PayloadVersions& parts = *impl->InstalledPayload();
 			Draws::HoldShadowCommit(payload, impl->adoptedSnapshot, owners.List());
-			engine.shadowExecutionOwner = owners.Handle();
 			prepareMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - prepareStart).count();
 			TracyCZoneEnd(shadowPrepareZone);
 

@@ -121,13 +121,10 @@ namespace SceneRenderer
 			std::uint32_t defects = 0;
 			std::string lastCause;
 		} capabilityStats;
-		/** @brief The payload the last shadow epoch committed, kept alive until the next commit. */
-		std::shared_ptr<ShadowPayload> committedShadow;
 		std::vector<std::shared_ptr<ShadowPayload>> shadowPayloadPool;  // snapshot builder only
 		std::shared_ptr<ShadowPayload> AcquireShadowPayload();
 		/** @brief Snapshot builder. Resets the payloads nothing holds, whose stream views would keep a publication's tables. */
 		void ResetIdleShadowPayloads();
-		std::shared_ptr<const void> shadowExecutionOwner;  // kept alive until the next execution
 		/** @brief The modes, states and target format the builds ahead and the shadow lookups were made for. */
 		struct LastShadow
 		{
