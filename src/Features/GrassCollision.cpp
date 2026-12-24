@@ -845,17 +845,30 @@ void GrassCollision::Update(const RE::NiPoint3& a_eye)
 		lastPerFrame = perFrameData;
 
 		UpdateCollisionTexture();
-		BindCollision();
 	}
 }
 
 void GrassCollision::BindCollision() const
 {
+	if (!perFrame)
+		return;
+
 	auto context = globals::d3d::context;
 	ID3D11Buffer* buffers[1] = { perFrame->CB() };
-	context->VSSetConstantBuffers(5, ARRAYSIZE(buffers), buffers);
+	context->VSSetConstantBuffers(11, ARRAYSIZE(buffers), buffers);
 	ID3D11ShaderResourceView* srvs[] = { CollisionSRV() };
 	context->VSSetShaderResources(100, ARRAYSIZE(srvs), srvs);
+}
+
+void GrassCollision::BindCullCollisionResources(ID3D11DeviceContext* context) const
+{
+	if (!context || !perFrame || !collisionTileMask)
+		return;
+
+	ID3D11Buffer* buffer = perFrame->CB();
+	context->CSSetConstantBuffers(3, 1, &buffer);
+	ID3D11ShaderResourceView* srv = collisionTileMask->srv.get();
+	context->CSSetShaderResources(5, 1, &srv);
 }
 
 void GrassCollision::LoadSettings(json& o_json)
@@ -981,7 +994,7 @@ void GrassCollision::CreateD3D11Resources()
 		return;
 
 	{
-		const D3D11_TEXTURE2D_DESC texDesc = CollisionTextureDesc();
+		D3D11_TEXTURE2D_DESC texDesc = CollisionTextureDesc();
 
 		D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc = {
 			.Format = texDesc.Format,
@@ -1000,6 +1013,15 @@ void GrassCollision::CreateD3D11Resources()
 		collisionTexture = new Texture2D(texDesc, GrassShared::kCollisionGraphId.data());
 		collisionTexture->CreateSRV(srvDesc);
 		collisionTexture->CreateUAV(uavDesc);
+
+		texDesc.Width = 512 / 8;
+		texDesc.Height = 512 / 8;
+		texDesc.Format = DXGI_FORMAT_R8_UNORM;
+		srvDesc.Format = texDesc.Format;
+		uavDesc.Format = texDesc.Format;
+		collisionTileMask = new Texture2D(texDesc, "GrassCollision::TileMask");
+		collisionTileMask->CreateSRV(srvDesc);
+		collisionTileMask->CreateUAV(uavDesc);
 	}
 
 	{
@@ -1057,8 +1079,11 @@ void GrassCollision::Hooks::BSGrassShader_SetupGeometry::thunk(RE::BSShader* Thi
 		static Util::FrameChecker frameChecker;
 		if (frameChecker.IsNewFrame() && self.perFrame)
 			self.BindCollision();
-	} else
+	} else {
 		self.Update(Util::GetEyePosition());
+		// Every draw: the shared constant buffers of other shaders can take the slot in between.
+		self.BindCollision();
+	}
 	func(This, Pass, RenderFlags);
 }
 
@@ -1086,6 +1111,7 @@ void GrassCollision::UpdateCollisionTexture()
 		float clearColor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 		globals::profiler->BeginPass("GrassCollision::Clear");
 		context->ClearUnorderedAccessViewFloat(collisionTexture->uav.get(), clearColor);
+		context->ClearUnorderedAccessViewFloat(collisionTileMask->uav.get(), clearColor);
 		globals::profiler->EndPass();
 		return;
 	}
@@ -1106,7 +1132,7 @@ void GrassCollision::UpdateCollisionTexture()
 
 		context->CSSetShaderResources(0, ARRAYSIZE(srvs), srvs);
 
-		ID3D11UnorderedAccessView* uavs[] = { collisionTexture->uav.get() };
+		ID3D11UnorderedAccessView* uavs[] = { collisionTexture->uav.get(), collisionTileMask->uav.get() };
 		context->CSSetUnorderedAccessViews(0, ARRAYSIZE(uavs), uavs, nullptr);
 
 		context->CSSetShader(GetCollisionUpdateCS(), nullptr, 0);
@@ -1120,7 +1146,7 @@ void GrassCollision::UpdateCollisionTexture()
 	ID3D11Buffer* null_buffer = nullptr;
 	context->CSSetConstantBuffers(0, 1, &null_buffer);
 
-	ID3D11UnorderedAccessView* null_uavs[1] = { nullptr };
-	context->CSSetUnorderedAccessViews(0, 1, null_uavs, nullptr);
+	ID3D11UnorderedAccessView* null_uavs[2] = { nullptr, nullptr };
+	context->CSSetUnorderedAccessViews(0, ARRAYSIZE(null_uavs), null_uavs, nullptr);
 }
 #undef I18N_KEY_PREFIX

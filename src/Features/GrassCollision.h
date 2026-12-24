@@ -137,6 +137,7 @@ public:
 	ID3D11ComputeShader* collisionUpdateCS;
 
 	Texture2D* collisionTexture = nullptr;
+	Texture2D* collisionTileMask = nullptr;
 
 	/**
 	 * @brief Creates the per-frame constant buffer, then the collision update's resources: the render graph's (CS_ORG_GRASS_COLLISION=1,
@@ -171,7 +172,7 @@ public:
 	/** @brief Publishes the collision texture and lastPerFrame for DCLF's grass draws (GrassShared). */
 	void PublishCollision() const;
 
-	/** @brief Binds the per-frame constants (VS b5) and the collision texture (VS t100) for the engine's grass draws. */
+	/** @brief Binds the per-frame constants (VS b11) and the collision texture (VS t100) for the engine's grass draws. */
 	void BindCollision() const;
 
 	/** @brief Logs the colliders of a_block every 120 frames when CS_GRASS_COLLISION_STATS=1. */
@@ -188,6 +189,8 @@ public:
 	/** @brief GrassShared stood-down callback, on frames DCLF owns grass and no grass SetupGeometry runs: updates the
 	    collision texture and publishes it with its constants for DCLF's grass draws. */
 	static void StoodDownUpdate();
+	/** @brief Binds the collision constants and tile mask to Grass Optimizations' culling shader. */
+	void BindCullCollisionResources(ID3D11DeviceContext* context) const;
 
 	/** @brief Direction grass leans: the shared wind's, or the engine's when the setting or the feature is off. */
 	[[nodiscard]] float2 GetWindDirection(float2 a_engineDirection) const;

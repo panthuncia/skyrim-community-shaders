@@ -21,19 +21,23 @@ struct BoundingBoxPacked
 	float2 pad0;
 };
 
-// D3D11: b0, t0, t1, u0. ORG: handles in the push block (Common/OrgResources.hlsli), the per-frame values a latch region.
+// D3D11: b0, t0, t1, u0, u1. ORG: handles in the push block (Common/OrgResources.hlsli), the per-frame values a latch region.
 #define COLLISION_UPDATE_RESOURCES(X)                                      \
 	X(SRV, StructuredBuffer<BoundingBoxPacked>, CollisionBoundingBoxes, 0) \
 	X(SRV, StructuredBuffer<float4>, CollisionInstances, 1)                \
 	X(UAV, RWTexture2D<float4>, Collision, 0)                              \
+	X(UAV, RWTexture2D<unorm float>, CollisionTileMask, 1)                 \
 	X(LATCH, PerFrame, PerFrameCB, 0)
 ORG_PUSH_BLOCK(COLLISION_UPDATE_RESOURCES(ORG_HANDLE))
 COLLISION_UPDATE_RESOURCES(ORG_RESOURCE)
 
 groupshared BoundingBoxPacked SharedBoundingBoxes[64];
+groupshared uint SharedTileActive;
 
 [numthreads(8, 8, 1)] void main(
 	uint3 groupId : SV_GroupID, uint3 dispatchThreadId : SV_DispatchThreadID, uint3 groupThreadId : SV_GroupThreadID, uint groupIndex : SV_GroupIndex) {
+	if (groupIndex == 0)
+		SharedTileActive = 0;
 	if (groupIndex < PerFrameCB.BoundingBoxCount)
 		SharedBoundingBoxes[groupIndex] = CollisionBoundingBoxes[groupIndex];
 
@@ -42,6 +46,9 @@ groupshared BoundingBoxPacked SharedBoundingBoxes[64];
 	const uint TEXTURE_SIZE = 512;
 	const float WORLD_SIZE = 4096;
 	float2 ZRANGE = float2(2048.0, -2048.0);
+	// ProceduralAnimation has decayed by this height gap, about 13 seconds after contact.
+	// A 256-unit instance then moves at most about 0.05 units.
+	const float RECOVERED_GAP = 1320.0;
 
 	uint2 cellID = uint2(max(int2(dispatchThreadId.xy) - PerFrameCB.ArrayOrigin, 0) % TEXTURE_SIZE);
 
@@ -53,7 +60,7 @@ groupshared BoundingBoxPacked SharedBoundingBoxes[64];
 	uint2 validMax = TEXTURE_SIZE - 1 + (uint2)min(0, PerFrameCB.ValidMargin.xy);
 	bool isValid = all(cellID >= validMin) && all(cellID <= validMax);
 
-	float2 collision = max(ZRANGE.x, ZRANGE.y);
+	float2 collision = float2(ZRANGE.x, ZRANGE.x + RECOVERED_GAP);
 	float2 previousCollision = collision;
 
 	float2 fadeRate = PerFrameCB.TimeDelta * 100 * float2(0.01, 1.0);
@@ -94,8 +101,17 @@ groupshared BoundingBoxPacked SharedBoundingBoxes[64];
 		}
 	}
 
+	// Heights shift with the camera, but their gap does not.
+	if (min(collision.y - collision.x, previousCollision.y - previousCollision.x) < RECOVERED_GAP)
+		InterlockedOr(SharedTileActive, 1u);
+
 	collision = (collision - ZRANGE.x) / (ZRANGE.y - ZRANGE.x);
 	previousCollision = (previousCollision - ZRANGE.x) / (ZRANGE.y - ZRANGE.x);
 
 	Collision[dispatchThreadId.xy] = float4(collision, previousCollision);
+
+	GroupMemoryBarrierWithGroupSync();
+
+	if (groupIndex == 0)
+		CollisionTileMask[groupId.xy] = SharedTileActive ? 1.0 : 0.0;
 }
