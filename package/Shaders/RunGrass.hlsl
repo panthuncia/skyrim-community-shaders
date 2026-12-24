@@ -72,6 +72,8 @@ static const uint kDCLFGrassWindVector = 64, kDCLFGrassTimeBase = 80, kDCLFGrass
 				  kDCLFGrassFeedback = 240, kDCLFGrassIndexArena = 248;
 // CullRow (at 256): AlphaParam1 and AlphaParam2 are its alphaParam1, alphaParam2 (words 9 and 10).
 static const uint kDCLFGrassAlphaParams = 256 + 36;
+// WindRow (at 384): engineStrength.
+static const uint kDCLFGrassEngineWindStrength = 384 + 316;
 // GrassInstances::BucketRow (224 bytes): mesh[3] by tier, flags, ..., diffuse, depth sampler, colour sampler, alpha reference at 32;
 // wavePeriod at 64, pbrFlags at 76, scaleMask at 80, layoutTexel at 92, normal, RMAOS, features textures and the PBR sampler at 96, pbrParams1 and 2,
 // windDirection at 144, pbrParams3 and 4 at 160, fuzz and emissive textures at 192, canopyHeight[3] by tier at 200.
@@ -80,7 +82,8 @@ static const uint kDCLFGrassBucketStride = 224, kDCLFGrassBucketFlags = 12, kDCL
 				  kDCLFGrassBucketPbrParams2 = 128, kDCLFGrassBucketWindDirection = 144, kDCLFGrassBucketPbrParams3 = 160,
 				  kDCLFGrassBucketPbrParams4 = 176, kDCLFGrassBucketFuzzEmissive = 192, kDCLFGrassBucketCanopyHeight = 200,
 				  kDCLFGrassBucketFuzzRoughness = 212;
-static const uint kDCLFGrassBucketTruePbr = 1u << 0, kDCLFGrassBucketSphereNormal = 1u << 1;
+static const uint kDCLFGrassBucketTruePbr = 1u << 0, kDCLFGrassBucketSphereNormal = 1u << 1, kDCLFGrassBucketUnderwater = 1u << 5,
+				  kDCLFGrassBucketPinBase = 1u << 6;  // shifted by the tier
 // GrassInstances::InstanceFrame (8 bytes): windCur and windPrev as halfs; the fade (unorm16) and, in the high 16 bits, the flags (bits 0-1 the
 // tier, 2 in collision range, 3 simple shading). The vertex stage takes it unpacked (DCLFGrassFrame: windCur, windPrev, fade as floats, flags).
 static const uint kDCLFGrassFrameStride = 8, kDCLFGrassTierMask = 3u, kDCLFGrassInCollisionRange = 1u << 2, kDCLFGrassSimpleShading = 1u << 3;
@@ -208,13 +211,18 @@ static float ShadowClampValue;
 
 // The bucket's row (GrassInstances::BucketRow), set by DCLFGrassStatics.
 static DeviceRef DCLFGrassBucketRow;
+static uint DCLFGrassBucketFlags;
 
 void DCLFGrassStatics(uint a_bucket)
 {
 	DCLFGrassBucketRow = DeviceRefAdd(DCLFGrassTable(kDCLFGrassBuckets), a_bucket * kDCLFGrassBucketStride);
-	// The shared wind's direction for all grass when w is set, else the shapes' own.
+	DCLFGrassBucketFlags = DeviceLoad(uint, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketFlags), 4);
+	// The shared wind's direction for all grass when w is set, else the shapes' own. Underwater grass keeps its own wave direction, and
+	// the grass wind's strength does not reach it either.
 	const float4 frameWind = DCLFGrassDrawFloat4(kDCLFGrassWindVector);
-	WindVector = float3(frameWind.w != 0.0 ? frameWind.xy : asfloat(DeviceLoad(uint2, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketWindDirection), 4)), frameWind.z);
+	const bool underwater = (DCLFGrassBucketFlags & kDCLFGrassBucketUnderwater) != 0;
+	WindVector.xy = frameWind.w != 0.0 && !underwater ? frameWind.xy : asfloat(DeviceLoad(uint2, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketWindDirection), 4));
+	WindVector.z = underwater ? asfloat(DCLFGrassDrawUint(kDCLFGrassEngineWindStrength)) : frameWind.z;
 	const float2 timeBase = asfloat(DeviceLoad(uint2, DeviceRefAdd(DCLFGrassDraw(), kDCLFGrassTimeBase), 4));  // timeBase, prevTimeBase
 	const float wavePeriod = asfloat(DeviceLoad(uint, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketWavePeriod), 4));
 	WindTimer = timeBase.x * wavePeriod;
@@ -231,8 +239,7 @@ void DCLFGrassStatics(uint a_bucket)
 	AlphaParam2 = alphaParams.y;
 	ScaleMask = asfloat(DeviceLoad(uint3, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketScaleMask), 4));
 	// What CS's SetupGeometry hook puts in the permutation block for a sphere-normal property (Hooks.cpp, GrassSphereNormal).
-	const uint flags = DeviceLoad(uint, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketFlags), 4);
-	Permutation::ExtraShaderDescriptor = (flags & kDCLFGrassBucketSphereNormal) ? Permutation::ExtraFlags::GrassSphereNormal : 0;
+	Permutation::ExtraShaderDescriptor = (DCLFGrassBucketFlags & kDCLFGrassBucketSphereNormal) ? Permutation::ExtraFlags::GrassSphereNormal : 0;
 }
 #else
 cbuffer PerGeometry : register(b2)
@@ -488,7 +495,15 @@ VS_OUTPUT DCLFGrassVertex(VS_INPUT input, float3 a_origin, uint4 a_frame, uint a
 	}
 #		endif
 
-	precise float vertexTerm = WindVector.z * (0.5 * (input.Color.w * input.Color.w));
+	// Grass Optimizations' height cap of the sway (below), for meshes whose vertex alpha is high down to the ground.
+	const uint lodTier = a_frame.w & kDCLFGrassTierMask;
+	precise float swayWeight = input.Color.w * input.Color.w;
+	[branch] if (DCLFGrassBucketFlags & (kDCLFGrassBucketPinBase << lodTier))
+	{
+		const float swayCanopy = asfloat(DeviceLoad(uint, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketCanopyHeight + 4 * lodTier), 4));
+		swayWeight = min(swayWeight, saturate(input.Position.z / max(abs(swayCanopy), 1.0)));
+	}
+	precise float vertexTerm = WindVector.z * (0.5 * swayWeight);
 	eyeRel += float3(WindVector.xy, 0) * (windCur * vertexTerm);
 	precise float4 projSpacePosition = mul(FrameBuffer::CameraViewProj, float4(eyeRel, 1.0));
 	vsout.HPosition = projSpacePosition;
@@ -505,11 +520,11 @@ VS_OUTPUT DCLFGrassVertex(VS_INPUT input, float3 a_origin, uint4 a_frame, uint a
 	vsout.WorldPosition = eyeRel;
 	vsout.PreviousWorldPosition = previousEyeRel;
 	vsout.Bucket |= (a_frame.w & kDCLFGrassSimpleShading) != 0 ? kDCLFGrassPackedFar : 0u;
-	vsout.Bucket |= (a_frame.w & kDCLFGrassTierMask) << kDCLFGrassPackedTierShift;
+	vsout.Bucket |= lodTier << kDCLFGrassPackedTierShift;
 #			ifdef GRASS_LIGHTING
 	float3x3 world3x3 = float3x3(input.InstanceData2.xyz, input.InstanceData3.xyz, float3(input.InstanceData4.x, input.InstanceData2.w, input.InstanceData3.w));
 	vsout.VertexNormal.xyz = mul(world3x3, input.Normal.xyz * 2.0 - 1.0);
-	const float canopyHeight = asfloat(DeviceLoad(uint, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketCanopyHeight + 4 * (a_frame.w & kDCLFGrassTierMask)), 4));
+	const float canopyHeight = asfloat(DeviceLoad(uint, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketCanopyHeight + 4 * lodTier), 4));
 	vsout.VertexNormal.w = GetCanopyHeight(input, canopyHeight);
 	vsout.ClumpNormal = GetClumpNormal(input, world3x3, canopyHeight);
 #			endif
@@ -532,7 +547,7 @@ uint4 DCLFGrassPixelValues()
 	uint complex = 0;
 #		if defined(GRASS_LIGHTING)
 	// A True PBR diffuse is never an atlas, whatever its texel holds. The depth pass draws it with the same program as other grass.
-	const uint flags = DeviceLoad(uint, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketFlags), 4);
+	const uint flags = DCLFGrassBucketFlags;
 	const uint packedTexel = DeviceLoad(uint, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketLayoutTexel), 4);
 	float3 layoutTexel;
 	[branch] if (packedTexel >> 31)

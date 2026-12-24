@@ -437,7 +437,7 @@ private:
 	float maxDistSq = 0.0f;
 
 	// GrassShared's capture hands the bucket store the shapes' lifecycle (the hooks are GrassShared's, shared with Drawcall Limit Fix).
-	static void OnModel(RE::BSMultiStreamInstanceTriShape* shape, const char* modelPath);
+	static void OnModel(RE::BSMultiStreamInstanceTriShape* shape, const char* modelPath, GrassWindClass windClass);
 	static void OnGroup(RE::BSMultiStreamInstanceTriShape* shape, uint32_t group);
 	static void OnAttached();
 	static void OnRemoveGroup(RE::BSMultiStreamInstanceTriShape* shape, uint32_t group, uint64_t seq);

@@ -143,6 +143,7 @@ namespace DCLF::Features::Grass
 
 		void WriteWind(const GrassTables& a_tables, DrawRow& a_row)
 		{
+			a_row.wind.engineStrength = a_row.windVector[2];
 			if (!a_tables.windy)
 				return;
 			const auto& wind = a_tables.wind;

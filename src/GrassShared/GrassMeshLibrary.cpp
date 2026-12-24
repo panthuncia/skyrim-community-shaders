@@ -7,6 +7,7 @@ namespace GrassShared
 		// Written by the loader threads' LoadGrassType and the dtor's caller, read by either consumer.
 		std::mutex meshMutex;
 		std::unordered_map<const RE::BSMultiStreamInstanceTriShape*, ::GrassMeshLibrary::RegisteredMesh*> meshByShape;
+		std::unordered_map<const RE::BSMultiStreamInstanceTriShape*, GrassWind> windByShape;
 	}
 
 	::GrassMeshLibrary& MeshLibrary()
@@ -29,9 +30,23 @@ namespace GrassShared
 		return std::exchange(entry, mesh) != mesh;
 	}
 
+	GrassWind WindOf(const RE::BSMultiStreamInstanceTriShape* shape)
+	{
+		std::scoped_lock lock(meshMutex);
+		const auto it = windByShape.find(shape);
+		return it == windByShape.end() ? GrassWind{} : it->second;
+	}
+
+	void RecordWind(const RE::BSMultiStreamInstanceTriShape* shape, GrassWind wind)
+	{
+		std::scoped_lock lock(meshMutex);
+		windByShape[shape] = wind;
+	}
+
 	void ForgetMesh(const RE::BSMultiStreamInstanceTriShape* shape)
 	{
 		std::scoped_lock lock(meshMutex);
 		meshByShape.erase(shape);
+		windByShape.erase(shape);
 	}
 }

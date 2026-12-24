@@ -2,6 +2,7 @@
 #include "Snapshot/EngineReads.h"
 
 #include "GrassMeshLibrary.h"
+#include "Features/GrassLighting.h"
 #include "EnginePorts/Engine.h"
 #include "TruePBR.h"
 #include "TruePBR/BSLightingShaderMaterialPBR.h"
@@ -104,6 +105,40 @@ namespace GrassShared
 			out.fuzzRoughness = constants.params5[0];
 		}
 
+		/** @brief Chooses a grass type's wind class from its GRAS record and model bounds. */
+		GrassWindClass ClassifyWind(const RE::GrassParam* param, const RE::BSMultiStreamInstanceTriShape* shape)
+		{
+			if (!param || !shape)
+				return GrassWindClass::kNormal;
+
+			// Canopy height from the model bounds, as Grass Lighting estimates it (negative = no reliable estimate).
+			const auto& bound = shape->GetModelData().modelBound;
+			const float canopyHeight = std::abs(GrassLighting::GetCanopyHeight(bound.center.z, bound.radius));
+
+			if (const auto* grass = RE::TESForm::LookupByID<RE::TESGrass>(param->grassFormID)) {
+				using State = RE::TESGrass::GRASS_WATER_STATE;
+				const auto state = grass->data.underwater.get();
+				const float waterDistance = static_cast<float>(grass->data.distanceFromWaterLevel);
+
+				// Plants placed only under water. "Both" types also grow on dry land, so they keep the air wind.
+				// A shallow plant ("at most N below") that is taller than N reaches out of the water and keeps the air wind too.
+				// "At least N below" plants are deep-water kelp and river-bed grass, often taller than N, so they get no height check.
+				if (state == State::kBelowOnlyAtLeast)
+					return GrassWindClass::kUnderwater;
+				if (state == State::kBelowOnlyAtMost && canopyHeight <= waterDistance)
+					return GrassWindClass::kUnderwater;
+			}
+
+			// Authors freeze ground cover (leaf litter, needles, debris, pebbles) with a near-zero wave period, which stops the vanilla wave.
+			// Tall plants with a low wave period (lupins, tall flowers) still sway.
+			constexpr float kStillWavePeriod = 20.0f;
+			constexpr float kStillMaxCanopy = 45.0f;
+			if (param->wavePeriod < kStillWavePeriod && canopyHeight < kStillMaxCanopy)
+				return GrassWindClass::kStill;
+
+			return GrassWindClass::kNormal;
+		}
+
 		/**
 		 * @brief Reads one group's records and the shape's state now, under the engine's group lock, and hands it to the add sinks.
 		 * A group it cannot read is logged and left out.
@@ -165,6 +200,7 @@ namespace GrassShared
 			e.vertexCount = (uint32_t)shape->GetTrishapeRuntimeData().vertexCount;
 			e.modelBound = shape->GetModelData().modelBound;
 			e.wavePeriod = prop->GetGrassRuntimeData().wavePeriod;
+			e.wind = WindOf(shape);
 			e.clampMode = (uint32_t)static_cast<RE::BSLightingShaderMaterialBase*>(material)->textureClampMode;
 			// A plugin can swap the material and leave TruePBR's flag set.
 			e.pbr = prop->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kMenuScreen) && IsMaterialOfType<BSLightingShaderMaterialPBR>(material);
@@ -397,9 +433,12 @@ namespace GrassShared
 						std::scoped_lock lock(lifecycleMutex);
 						// The engine hands every cell of a 12x12 block the same shape: only its first naming is news.
 						const bool named = RecordMesh(shape, &MeshLibrary().RegisterMesh(modelPath->c_str()));
+						if (named)
+							RecordWind(shape, { ClassifyWind(a_param, shape), ::GrassMeshLibrary::NeedsBasePin(shape) });
+						const auto windClass = WindOf(shape).windClass;
 						ForEachSink([&](const Sink& sink) {
 							if (sink.model)
-								sink.model(shape, modelPath->c_str());
+								sink.model(shape, modelPath->c_str(), windClass);
 						});
 						// The groups it holds at its first naming, read again for the add sinks (as the store's RegisterModel does for
 						// its own), in case one was added before the shape was a grass shape; from here on the attach scan knows it.

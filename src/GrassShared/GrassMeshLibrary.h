@@ -16,6 +16,18 @@ namespace GrassShared
 	/** @brief A grass shape's mesh record, from LoadGrassType; null before it, for a shape it never named, or once the shape is destroyed. Any thread. */
 	::GrassMeshLibrary::RegisteredMesh* MeshOf(const RE::BSMultiStreamInstanceTriShape* shape);
 
+	/** @brief How a grass shape takes the wind. */
+	struct GrassWind
+	{
+		GrassWindClass windClass = GrassWindClass::kNormal;
+		bool pinBase = true;  // GrassMeshLibrary::NeedsBasePin of the full mesh
+	};
+
+	/** @brief A grass shape's wind values, from LoadGrassType; the default where MeshOf is null. Any thread. */
+	GrassWind WindOf(const RE::BSMultiStreamInstanceTriShape* shape);
+	/** @brief The capture's, after RecordMesh. */
+	void RecordWind(const RE::BSMultiStreamInstanceTriShape* shape, GrassWind wind);
+
 	/** @brief The capture's: a shape's mesh record (LoadGrassType; true when it is new for the shape), and its end (the shape's destructor, before the address can be reused). */
 	bool RecordMesh(const RE::BSMultiStreamInstanceTriShape* shape, ::GrassMeshLibrary::RegisteredMesh* mesh);
 	void ForgetMesh(const RE::BSMultiStreamInstanceTriShape* shape);
