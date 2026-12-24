@@ -7,13 +7,13 @@
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
 
-#include "Features/HDRDisplay.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
-#include "State.h"
-#include "Features/Upscaling/FramePresenter.h"
+#include "Features/HDRDisplay.h"
 #include "Features/Upscaling/FrameGenController.h"
+#include "Features/Upscaling/FramePresenter.h"
 #include "Features/Upscaling/ORGUpscaling.h"
 #include "Features/Upscaling/Streamline.h"
+#include "State.h"
 #include "Utils/Game.h"
 
 ID3D11Texture2D* Upscaling::HudlessResource() const

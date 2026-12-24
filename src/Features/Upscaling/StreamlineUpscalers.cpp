@@ -145,134 +145,135 @@ bool cs_BuildConstants(sl::Constants& a_consts, uint32_t a_outputWidth, uint32_t
 
 namespace StreamlineDetail
 {
-VkImageAspectFlags cs_ImageAspect(VkFormat a_format)
-{
-	switch (a_format) {
-	case VK_FORMAT_D16_UNORM:
-	case VK_FORMAT_X8_D24_UNORM_PACK32:
-	case VK_FORMAT_D24_UNORM_S8_UINT:
-	case VK_FORMAT_D32_SFLOAT:
-	case VK_FORMAT_D16_UNORM_S8_UINT:
-	case VK_FORMAT_D32_SFLOAT_S8_UINT:
-		return VK_IMAGE_ASPECT_DEPTH_BIT;
-	default:
-		return VK_IMAGE_ASPECT_COLOR_BIT;
+	VkImageAspectFlags cs_ImageAspect(VkFormat a_format)
+	{
+		switch (a_format) {
+		case VK_FORMAT_D16_UNORM:
+		case VK_FORMAT_X8_D24_UNORM_PACK32:
+		case VK_FORMAT_D24_UNORM_S8_UINT:
+		case VK_FORMAT_D32_SFLOAT:
+		case VK_FORMAT_D16_UNORM_S8_UINT:
+		case VK_FORMAT_D32_SFLOAT_S8_UINT:
+			return VK_IMAGE_ASPECT_DEPTH_BIT;
+		default:
+			return VK_IMAGE_ASPECT_COLOR_BIT;
+		}
 	}
-}
 
-/**
+	/**
  * @brief The evaluate as the post stage's pass: the frame's constants now, then the tags and the evaluate as the evaluate pass at the
  * Upscale anchor (ORGUpscaling::QueueEvaluate), which records them on its own command list in the post stage, on the thread that
  * records it. The images are the pass's: kMAIN in, kMAIN's depth and the motion vectors, each in the common state, and out the
  * display colour. The result is known only when the pass records: an evaluate the SDK refuses is logged there, and this frame's
  * output is the previous one.
  */
-sl::Result cs_EvaluateFeatureAsPass(sl::Feature a_feature, const sl::ViewportHandle& a_viewport,
-	ID3D11Resource* a_colorIn, ID3D11Resource* a_colorOut, ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
-	uint32_t a_renderWidth, uint32_t a_renderHeight, uint32_t a_outputWidth, uint32_t a_outputHeight,
-	float a_jitterX, float a_jitterY, bool& a_outputReady, bool& a_skipped, cs_SetOptions a_options)
-{
-	using RenderGraph::Engine::Native::ExternalImageInfo;
-	// A skipped evaluate leaves the frame without an upscaled image: kMAIN keeps the render-size one. Each is logged, up to a bound.
-	const auto skip = [&](const char* a_why) {
-		static std::atomic<std::uint32_t> s_logged{ 0 };
-		if (s_logged.fetch_add(1, std::memory_order_relaxed) < 64)
-			logger::warn("[Streamline] render frame {} (Streamline frame {}): the evaluate is skipped: {}", Snapshot::Render().frame,
-				g_sl.renderFrameId.load(std::memory_order_acquire), a_why);
-		a_skipped = true;
-		return sl::Result::eOk;
-	};
-	sl::FrameToken* token = RenderFrameToken();
-	if (!token)
-		return skip("no frame token for the render frame's id");
-	static uint32_t s_evalFrameByVp[2] = { UINT32_MAX, UINT32_MAX };
-	const uint32_t vpId = a_viewport;
-	const uint32_t frame = g_sl.renderFrameId.load(std::memory_order_acquire);
-	if (vpId < 2 && s_evalFrameByVp[vpId] == frame)
-		return skip("the viewport already evaluated this frame id");
-	if (!a_colorIn || !a_colorOut || !a_depth || !a_motionVectors) {
-		static std::once_flag logged;
-		std::call_once(logged, [] { logger::error("[Streamline] the evaluate pass needs colour, depth and motion vectors; skipped (logged once)"); });
-		return skip("missing images");
-	}
-	sl::Constants consts;
-	if (!cs_BuildConstants(consts, a_outputWidth, a_outputHeight, a_jitterX, a_jitterY))
-		return skip("the constants could not be built");
-	if (const sl::Result constantsRes = g_sl.slSetConstants(consts, *token, a_viewport); constantsRes != sl::Result::eOk) {
-		logger::error("[Streamline] slSetConstants failed for viewport {} (result {})", vpId, static_cast<int>(constantsRes));
-		return constantsRes;
-	}
-	if (vpId == 0)
-		g_viewport0ConstantsFrame.store(frame, std::memory_order_release);
+	sl::Result cs_EvaluateFeatureAsPass(sl::Feature a_feature, const sl::ViewportHandle& a_viewport,
+		ID3D11Resource* a_colorIn, ID3D11Resource* a_colorOut, ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
+		uint32_t a_renderWidth, uint32_t a_renderHeight, uint32_t a_outputWidth, uint32_t a_outputHeight,
+		float a_jitterX, float a_jitterY, bool& a_outputReady, bool& a_skipped, cs_SetOptions a_options)
+	{
+		using RenderGraph::Engine::Native::ExternalImageInfo;
+		// A skipped evaluate leaves the frame without an upscaled image: kMAIN keeps the render-size one. Each is logged, up to a bound.
+		const auto skip = [&](const char* a_why) {
+			static std::atomic<std::uint32_t> s_logged{ 0 };
+			if (s_logged.fetch_add(1, std::memory_order_relaxed) < 64)
+				logger::warn("[Streamline] render frame {} (Streamline frame {}): the evaluate is skipped: {}", Snapshot::Render().frame,
+					g_sl.renderFrameId.load(std::memory_order_acquire), a_why);
+			a_skipped = true;
+			return sl::Result::eOk;
+		};
+		sl::FrameToken* token = RenderFrameToken();
+		if (!token)
+			return skip("no frame token for the render frame's id");
+		static uint32_t s_evalFrameByVp[2] = { UINT32_MAX, UINT32_MAX };
+		const uint32_t vpId = a_viewport;
+		const uint32_t frame = g_sl.renderFrameId.load(std::memory_order_acquire);
+		if (vpId < 2 && s_evalFrameByVp[vpId] == frame)
+			return skip("the viewport already evaluated this frame id");
+		if (!a_colorIn || !a_colorOut || !a_depth || !a_motionVectors) {
+			static std::once_flag logged;
+			std::call_once(logged, [] { logger::error("[Streamline] the evaluate pass needs colour, depth and motion vectors; skipped (logged once)"); });
+			return skip("missing images");
+		}
+		sl::Constants consts;
+		if (!cs_BuildConstants(consts, a_outputWidth, a_outputHeight, a_jitterX, a_jitterY))
+			return skip("the constants could not be built");
+		if (const sl::Result constantsRes = g_sl.slSetConstants(consts, *token, a_viewport); constantsRes != sl::Result::eOk) {
+			logger::error("[Streamline] slSetConstants failed for viewport {} (result {})", vpId, static_cast<int>(constantsRes));
+			return constantsRes;
+		}
+		if (vpId == 0)
+			g_viewport0ConstantsFrame.store(frame, std::memory_order_release);
 
-	const bool d3d12 = RenderGraph::Backend::IsD3D12();
-	const sl::ViewportHandle viewport = a_viewport;
-	const char* label = a_feature == sl::kFeatureDLSS ? "Streamline DLSS" : a_feature == sl::kFeatureXeSS ? "Streamline XeSS" : "Streamline FSR";
-	// Runs later, in the evaluate pass's Record: everything it uses is captured by value. The token stays valid: Streamline keeps a
-	// ring of them, and the pass records within the frames in flight. The options too are this frame's, set where it records.
-	auto record = [=](void* a_list, std::span<const ExternalImageInfo> a_infos) {
-		if (a_options) {
-			if (const sl::Result optionsRes = a_options(); optionsRes != sl::Result::eOk) {
-				logger::error("[Streamline] the options of feature {} viewport {} failed (result {})", static_cast<uint32_t>(a_feature), static_cast<uint32_t>(viewport),
-					static_cast<int>(optionsRes));
+		const bool d3d12 = RenderGraph::Backend::IsD3D12();
+		const sl::ViewportHandle viewport = a_viewport;
+		const char* label = a_feature == sl::kFeatureDLSS ? "Streamline DLSS" : a_feature == sl::kFeatureXeSS ? "Streamline XeSS" :
+		                                                                                                        "Streamline FSR";
+		// Runs later, in the evaluate pass's Record: everything it uses is captured by value. The token stays valid: Streamline keeps a
+		// ring of them, and the pass records within the frames in flight. The options too are this frame's, set where it records.
+		auto record = [=](void* a_list, std::span<const ExternalImageInfo> a_infos) {
+			if (a_options) {
+				if (const sl::Result optionsRes = a_options(); optionsRes != sl::Result::eOk) {
+					logger::error("[Streamline] the options of feature {} viewport {} failed (result {})", static_cast<uint32_t>(a_feature), static_cast<uint32_t>(viewport),
+						static_cast<int>(optionsRes));
+					return false;
+				}
+			}
+			std::array<sl::Resource, 4> resources{};
+			std::array<sl::SubresourceRange, 4> ranges{};
+			for (std::size_t i = 0; i < a_infos.size() && i < resources.size(); ++i) {
+				const auto& info = a_infos[i];
+				if (d3d12) {
+					resources[i] = sl::Resource{ sl::ResourceType::eTex2d, info.native, static_cast<uint32_t>(info.state) };
+				} else {
+					resources[i] = sl::Resource{ sl::ResourceType::eTex2d, info.native, nullptr, reinterpret_cast<void*>(info.view), static_cast<uint32_t>(info.state) };
+					resources[i].width = info.width;
+					resources[i].height = info.height;
+					resources[i].nativeFormat = info.format;
+					resources[i].mipLevels = info.mips;
+					resources[i].arrayLayers = info.layers;
+					resources[i].usage = info.usage;
+					ranges[i].aspectMask = cs_ImageAspect(static_cast<VkFormat>(info.format));
+					ranges[i].baseMipLevel = 0;
+					ranges[i].levelCount = info.mips;
+					ranges[i].baseArrayLayer = 0;
+					ranges[i].layerCount = info.layers;
+					resources[i].next = &ranges[i];
+				}
+			}
+			sl::Extent renderExtent{ 0, 0, a_renderWidth, a_renderHeight };
+			sl::Extent outputExtent{ 0, 0, a_outputWidth, a_outputHeight };
+			std::array<sl::ResourceTag, 4> tags{
+				sl::ResourceTag{ &resources[0], sl::kBufferTypeScalingInputColor, sl::ResourceLifecycle::eValidUntilEvaluate, &renderExtent },
+				sl::ResourceTag{ &resources[1], sl::kBufferTypeScalingOutputColor, sl::ResourceLifecycle::eValidUntilEvaluate, &outputExtent },
+				sl::ResourceTag{ &resources[2], sl::kBufferTypeDepth, sl::ResourceLifecycle::eValidUntilEvaluate, &renderExtent },
+				sl::ResourceTag{ &resources[3], sl::kBufferTypeMotionVectors, sl::ResourceLifecycle::eValidUntilEvaluate, &renderExtent }
+			};
+			auto* commandBuffer = static_cast<sl::CommandBuffer*>(a_list);
+			if (const sl::Result tagRes = g_sl.slSetTagForFrame(*token, viewport, tags.data(), static_cast<uint32_t>(tags.size()), commandBuffer); tagRes != sl::Result::eOk) {
+				logger::error("[Streamline] slSetTagForFrame failed for feature {} viewport {} (result {})", static_cast<uint32_t>(a_feature), static_cast<uint32_t>(viewport),
+					static_cast<int>(tagRes));
 				return false;
 			}
-		}
-		std::array<sl::Resource, 4> resources{};
-		std::array<sl::SubresourceRange, 4> ranges{};
-		for (std::size_t i = 0; i < a_infos.size() && i < resources.size(); ++i) {
-			const auto& info = a_infos[i];
-			if (d3d12) {
-				resources[i] = sl::Resource{ sl::ResourceType::eTex2d, info.native, static_cast<uint32_t>(info.state) };
-			} else {
-				resources[i] = sl::Resource{ sl::ResourceType::eTex2d, info.native, nullptr, reinterpret_cast<void*>(info.view), static_cast<uint32_t>(info.state) };
-				resources[i].width = info.width;
-				resources[i].height = info.height;
-				resources[i].nativeFormat = info.format;
-				resources[i].mipLevels = info.mips;
-				resources[i].arrayLayers = info.layers;
-				resources[i].usage = info.usage;
-				ranges[i].aspectMask = cs_ImageAspect(static_cast<VkFormat>(info.format));
-				ranges[i].baseMipLevel = 0;
-				ranges[i].levelCount = info.mips;
-				ranges[i].baseArrayLayer = 0;
-				ranges[i].layerCount = info.layers;
-				resources[i].next = &ranges[i];
+			const sl::BaseStructure* inputs[] = { &viewport };
+			const sl::Result evalRes = g_sl.slEvaluateFeature(a_feature, *token, inputs, static_cast<uint32_t>(std::size(inputs)), commandBuffer);
+			if (evalRes != sl::Result::eOk && evalRes != sl::Result::eWarnOutOfVRAM) {
+				logger::error("[Streamline] slEvaluateFeature failed for feature {} viewport {} (result {})", static_cast<uint32_t>(a_feature), static_cast<uint32_t>(viewport),
+					static_cast<int>(evalRes));
+				return false;
 			}
-		}
-		sl::Extent renderExtent{ 0, 0, a_renderWidth, a_renderHeight };
-		sl::Extent outputExtent{ 0, 0, a_outputWidth, a_outputHeight };
-		std::array<sl::ResourceTag, 4> tags{
-			sl::ResourceTag{ &resources[0], sl::kBufferTypeScalingInputColor, sl::ResourceLifecycle::eValidUntilEvaluate, &renderExtent },
-			sl::ResourceTag{ &resources[1], sl::kBufferTypeScalingOutputColor, sl::ResourceLifecycle::eValidUntilEvaluate, &outputExtent },
-			sl::ResourceTag{ &resources[2], sl::kBufferTypeDepth, sl::ResourceLifecycle::eValidUntilEvaluate, &renderExtent },
-			sl::ResourceTag{ &resources[3], sl::kBufferTypeMotionVectors, sl::ResourceLifecycle::eValidUntilEvaluate, &renderExtent }
+			return true;
 		};
-		auto* commandBuffer = static_cast<sl::CommandBuffer*>(a_list);
-		if (const sl::Result tagRes = g_sl.slSetTagForFrame(*token, viewport, tags.data(), static_cast<uint32_t>(tags.size()), commandBuffer); tagRes != sl::Result::eOk) {
-			logger::error("[Streamline] slSetTagForFrame failed for feature {} viewport {} (result {})", static_cast<uint32_t>(a_feature), static_cast<uint32_t>(viewport),
-				static_cast<int>(tagRes));
-			return false;
+		if (!ORGUpscaling::Get().QueueEvaluate(label, std::move(record))) {
+			static std::once_flag logged;
+			std::call_once(logged, [label] { logger::error("[Streamline] {}: the evaluate pass cannot run (Upscaling's graph path or its inputs are missing); skipped (logged once)", label); });
+			return sl::Result::eErrorNotInitialized;
 		}
-		const sl::BaseStructure* inputs[] = { &viewport };
-		const sl::Result evalRes = g_sl.slEvaluateFeature(a_feature, *token, inputs, static_cast<uint32_t>(std::size(inputs)), commandBuffer);
-		if (evalRes != sl::Result::eOk && evalRes != sl::Result::eWarnOutOfVRAM) {
-			logger::error("[Streamline] slEvaluateFeature failed for feature {} viewport {} (result {})", static_cast<uint32_t>(a_feature), static_cast<uint32_t>(viewport),
-				static_cast<int>(evalRes));
-			return false;
-		}
-		return true;
-	};
-	if (!ORGUpscaling::Get().QueueEvaluate(label, std::move(record))) {
-		static std::once_flag logged;
-		std::call_once(logged, [label] { logger::error("[Streamline] {}: the evaluate pass cannot run (Upscaling's graph path or its inputs are missing); skipped (logged once)", label); });
-		return sl::Result::eErrorNotInitialized;
+		a_outputReady = true;
+		if (vpId < 2)
+			s_evalFrameByVp[vpId] = frame;
+		return sl::Result::eOk;
 	}
-	a_outputReady = true;
-	if (vpId < 2)
-		s_evalFrameByVp[vpId] = frame;
-	return sl::Result::eOk;
-}
 }  // namespace StreamlineDetail
 
 static Streamline::EvaluationResult cs_ClassifyEvaluation(
