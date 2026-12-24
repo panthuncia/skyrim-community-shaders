@@ -297,8 +297,6 @@ void PostProcessing::DrawSettings()
 				Util::Checkbox(T("feature.post_processing.enabled", "Enabled"), feat->enabled);
 			ImGui::Spacing();
 			if (feat->IsActive()) {
-				// Some settings pages preview the feature's textures before its first frame has run.
-				EnsureResources(*feat);
 				feat->DrawSettings();
 			} else {
 				Util::SettingHint(T("feature.post_processing.enable_the_feature_to_see_its_settings", "Enable the feature to see its settings."), false);
@@ -532,7 +530,7 @@ void PostProcessing::EnsureResources(PostProcessFeature& feature)
 {
 	if (feature.resourcesReady)
 		return;
-	// Set up from the pipeline's hook or the menu rather than the feature's own setup, so the owner is not in scope.
+	// Set up from the pipeline rather than the feature's own setup, so the owner is not in scope.
 	Vram::OwnerScope vramScope("CS/PostProcessing");
 	feature.SetupResources();
 	feature.resourcesReady = true;
