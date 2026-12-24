@@ -3,7 +3,6 @@
 #include <DirectXTex.h>
 
 #include "Effects11.h"
-#include "EnginePorts/Engine.h"
 #include "Effects11/EffectManager.h"
 #include "Effects11/SettingManager.h"
 #include "LinearLighting.h"
@@ -11,7 +10,6 @@
 
 #include "I18n/I18n.h"
 #include "Menu.h"
-#include "ShaderCache.h"
 #include "State.h"
 #include "Utils/D3D.h"
 #include "Utils/DebugSection.h"
@@ -300,61 +298,7 @@ void RealRain::SetupResources()
 		return;
 	}
 	Util::SetResourceName(alphaBlendState.get(), "RealRain::AlphaBlendState");
-	// The rest is the D3D11 path's: the graph modes draw the shells and curtains with their own resources
-	if (ORGRealRain::On()) {
-		ORGRealRain::Get().Setup();
-		return;
-	}
-
-	// The copy flag never changes; without the buffer only the engine's own drops are drawn
-	const uint32_t dropCopyFlag[4]{ 1, 0, 0, 0 };
-	const D3D11_SUBRESOURCE_DATA dropCopyData{ dropCopyFlag, 0, 0 };
-	D3D11_BUFFER_DESC dropCopyDesc{};
-	dropCopyDesc.ByteWidth = sizeof(dropCopyFlag);
-	dropCopyDesc.Usage = D3D11_USAGE_IMMUTABLE;
-	dropCopyDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-	if (SUCCEEDED(globals::d3d::device->CreateBuffer(&dropCopyDesc, &dropCopyData, dropCopyBuffer.put())))
-		Util::SetResourceName(dropCopyBuffer.get(), "RealRain::DropCopyFlag");
-	else
-		logger::warn("[Real Rain] Failed to create the drop copy buffer, drawing the engine's drops only");
-
-	// The shells are seen from inside, so neither face may be culled
-	D3D11_RASTERIZER_DESC rasterizerDesc{};
-	rasterizerDesc.FillMode = D3D11_FILL_SOLID;
-	rasterizerDesc.CullMode = D3D11_CULL_NONE;
-	rasterizerDesc.DepthClipEnable = TRUE;
-	if (FAILED(globals::d3d::device->CreateRasterizerState(&rasterizerDesc, layersRasterizerState.put()))) {
-		logger::error("[Real Rain] Failed to create rain shell rasterizer state, rain shells disabled");
-		return;
-	}
-	Util::SetResourceName(layersRasterizerState.get(), "RealRain::LayersRasterizerState");
-
-	D3D11_SAMPLER_DESC samplerDesc{};
-	samplerDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-	samplerDesc.AddressU = samplerDesc.AddressV = samplerDesc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-	samplerDesc.MaxLOD = D3D11_FLOAT32_MAX;
-	if (SUCCEEDED(globals::d3d::device->CreateSamplerState(&samplerDesc, curtainSampler.put())))
-		Util::SetResourceName(curtainSampler.get(), "RealRain::CurtainSampler");
-	else
-		logger::warn("[Real Rain] Failed to create the curtain sampler, rain curtains disabled");
-
-	D3D11_TEXTURE2D_DESC skyTableDesc{};
-	skyTableDesc.Width = kSkyTableWidth;
-	skyTableDesc.Height = kSkyTableHeight;
-	skyTableDesc.MipLevels = 1;
-	skyTableDesc.ArraySize = 1;
-	skyTableDesc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
-	skyTableDesc.SampleDesc.Count = 1;
-	skyTableDesc.Usage = D3D11_USAGE_DEFAULT;
-	skyTableDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-	try {
-		skyTableTexture = std::make_unique<Texture2D>(skyTableDesc, "RealRain::DropSkyTable");
-		skyTableTexture->CreateSRV(D3D11_SHADER_RESOURCE_VIEW_DESC{ .Format = skyTableDesc.Format, .ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D, .Texture2D = { .MostDetailedMip = 0, .MipLevels = 1 } });
-		skyTableTexture->CreateRTV(D3D11_RENDER_TARGET_VIEW_DESC{ .Format = skyTableDesc.Format, .ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D, .Texture2D = { .MipSlice = 0 } });
-	} catch (const std::exception& e) {
-		logger::warn("[Real Rain] Failed to create the drop sky table, rain shells and curtains disabled: {}", e.what());
-		skyTableTexture = nullptr;
-	}
+	ORGRealRain::Get().Setup();
 }
 
 void RealRain::LoadPresetRaindrops(const std::filesystem::path& a_presetPath)
@@ -599,7 +543,7 @@ RealRain::PerFrame RealRain::GetCommonBufferData()
 
 	// Rate, visibility and density come from the settings in both modes (no Effects 11 counterpart). The weather's
 	// precipitation density scales the rate, and thunder switches drop sizes to a thunderstorm's
-	const FrameInputs inputs = RenderGraph::Engine::GraphMode() ? SnapshotInputs() : EngineInputs();
+	const FrameInputs inputs = SnapshotInputs();
 	const WeatherRain& weather = weatherRain = inputs.weather;
 	frameSeconds = inputs.realSeconds;
 	// Gusts scale with the weather's wind. Without Gusts the rain still drifts with the steady wind, at no cost
@@ -705,14 +649,8 @@ void RealRain::SelectRainLights(PerFrame& a_data, const FrameInputs& a_inputs)
 		if (rank > 1e-7f)
 			candidates.push_back({ a_light.key, rank, float4{ world.x, world.y, world.z, a_light.softening }, float4{ color.x, color.y, color.z, a_light.fade }, kMaxRainLights });
 	};
-	if (RenderGraph::Engine::GraphMode()) {
-		for (const auto& light : a_inputs.lights)
-			consider(light);
-	} else {
-		std::array<RainLight, kMaxCandidateLights> lights{};
-		for (const auto& light : std::span{ lights.data(), CollectRainLights(a_inputs.eye, false, lights) })
-			consider(light);
-	}
+	for (const auto& light : a_inputs.lights)
+		consider(light);
 
 	// Lights in the list rank higher, so they keep their place against near-equal ones
 	for (auto& candidate : candidates) {
@@ -767,26 +705,6 @@ void RealRain::SelectRainLights(PerFrame& a_data, const FrameInputs& a_inputs)
 		a_data.LightColor[a_data.LightCount] = float4{ slot.color.x, slot.color.y, slot.color.z, slot.color.w * weight };
 		++a_data.LightCount;
 	}
-}
-
-bool RealRain::IsRefractiveRainPass()
-{
-	auto state = globals::state;
-	// Runs per draw, so use the cached buffer instead of re-reading settings. Only while our rain shaders are bound:
-	// with shader replacement off, or ours still compiling, the engine's own shaders draw the rain, and they ignore the
-	// drop copies' offsets and the refractive blend
-	return state->currentPixelDescriptor == static_cast<uint32_t>(SIE::ShaderCache::ParticleShaderTechniques::EnvCubeRain) &&
-	       perFrameCache.Enable && state->customVertexShader && state->customPixelShader;
-}
-
-bool RealRain::HasRecentRainCamera() const
-{
-	return hasRainCameraPosition && globals::state->frameCount - rainCameraFrame <= 1u;
-}
-
-const float4& RealRain::GetRainCameraPosition() const
-{
-	return HasRecentRainCamera() ? rainCameraPosition : globals::game::frameBufferCached.GetCameraPosAdjust();
 }
 
 void RealRain::MeasureCameraVelocity(const FrameInputs& a_inputs)
@@ -859,89 +777,6 @@ void RealRain::UpdateMotionHistory(const FrameInputs& a_inputs)
 	}
 }
 
-void RealRain::MeasureDropVelocity(RE::BSRenderPass* a_pass)
-{
-	if (!dropVelocityChecker.IsNewFrame())
-		return;
-	// The per-frame buffer holds the world camera while the rain draws; elsewhere it may hold another camera, such as
-	// the first-person arms camera
-	rainCameraPosition = globals::game::frameBufferCached.GetCameraPosAdjust();
-	hasRainCameraPosition = true;
-	const uint32_t frame = globals::state->frameCount;
-	rainCameraFrame = frame;
-	const auto* property = a_pass ? netimmerse_cast<RE::BSParticleShaderProperty*>(a_pass->shaderProperty) : nullptr;
-	auto* emitter = property ? property->particleEmitter : nullptr;
-	// Only the engine's rain emitter, whose BSParticleShaderCubeEmitter layout we read
-	static const std::uintptr_t rainVtable = RE::VTABLE_BSParticleShaderRainEmitter[0].address();
-	// Velocity is measured only between consecutive rain draws: across a gap the offset's change belongs to many frames
-	if (lastDriftFrame + 1u != frame)
-		hasLastDriftOffset = false;
-	lastDriftFrame = frame;
-	if (!emitter || *reinterpret_cast<const std::uintptr_t*>(emitter) != rainVtable) {
-		hasLastDriftOffset = false;
-		dropVelocity = float4{};
-		return;
-	}
-	const auto* cube = static_cast<const RE::BSParticleShaderCubeEmitter*>(emitter);
-	// Wind drift only. compositeOffsetVector also includes the camera offset that holds the rain still in the world,
-	// which would count the player's movement as wind
-	const RE::NiPoint3 offset = cube->offsetVector;
-	const float cubeSize = std::max(cube->cubeSize, 1.0f);
-	rainCubeSize = cubeSize;
-	// Fall at terminal velocity, ignoring the weather's rain speed, over the game-time step, so rain slows with Slow
-	// Time and kill cams. Sideways drift comes from the engine. Velocities are per real second, for a real shutter
-	const auto* timer = RE::BSTimer::GetSingleton();
-	const float seconds = timer->realTimeDelta;
-	const float fall = -ReferenceFallSpeed() * timer->delta;
-	if (hasLastDriftOffset) {
-		// The offset wraps over the cube: take the shortest step
-		const auto step = [cubeSize](float a_now, float a_last) {
-			const float d = std::fmod(a_now - a_last, cubeSize);
-			if (d > 0.5f * cubeSize)
-				return d - cubeSize;
-			if (d < -0.5f * cubeSize)
-				return d + cubeSize;
-			return d;
-		};
-		const float3 travelled{ step(offset.x, lastDriftOffset.x), step(offset.y, lastDriftOffset.y), fall };
-		// Wrapped over kFallSpeedSteps cubes, so every speed step's fall is a whole number of cubes at the wrap, which
-		// the shader's cube wrap hides
-		if (std::isfinite(travelled.z))
-			fallPhase = std::fmod(fallPhase + travelled.z, static_cast<double>(kFallSpeedSteps) * cubeSize);
-		const float3 measured{ travelled.x / seconds, travelled.y / seconds, travelled.z / seconds };
-		if (seconds > 0.0f && std::isfinite(measured.x) && std::isfinite(measured.y) && std::isfinite(measured.z)) {
-			// Smoothed, so a hitch doesn't flash every streak to a new length
-			const float blend = dropVelocity.w > 0.0f ? 0.25f : 1.0f;
-			dropVelocity = float4{ std::lerp(dropVelocity.x, measured.x, blend), std::lerp(dropVelocity.y, measured.y, blend),
-				std::lerp(dropVelocity.z, measured.z, blend), 1.0f };
-		}
-	}
-	lastDriftOffset = offset;
-	hasLastDriftOffset = true;
-}
-
-void RealRain::ModifyParticle(RE::BSRenderPass* a_pass)
-{
-	if (globals::state->currentPixelDescriptor != static_cast<uint32_t>(SIE::ShaderCache::ParticleShaderTechniques::EnvCubeRain))
-		return;
-	MeasureDropVelocity(a_pass);
-
-	// The rain vertex shader reads Enable even when refraction is off this frame
-	auto context = globals::d3d::context;
-	ID3D11Buffer* cbs[] = { globals::state->sharedDataCB->CB(), globals::state->featureDataCB->CB() };
-	context->VSSetConstantBuffers(5, 2, cbs);
-	if (!perFrameCache.Enable)
-		return;
-
-	ID3D11ShaderResourceView* srv = GetRaindropSRV();
-	context->PSSetShaderResources(kRaindropTextureSlot, 1, &srv);
-	// The drops light themselves from Physical Sky; restored after the draw by RestoreParticleResources
-	if (!particleResourcesBound) {
-		BindRainResources(particleResources);
-		particleResourcesBound = true;
-	}
-}
-
 namespace
 {
 	/** @brief Drops per m^3 between 0.5 and 5 mm at a rain rate in mm/h, over N0. Mirrors Raindrop::NumberDensity. */
@@ -958,58 +793,4 @@ std::uint32_t RealRain::GetDropCopies() const
 	static const float referenceDensity = VisibleDropDensity(kReferenceRainRate);
 	const float copies = static_cast<float>(settings.DropDensity) * VisibleDropDensity(perFrameCache.RainRate) / referenceDensity;
 	return static_cast<std::uint32_t>(std::clamp(std::lround(copies), 1l, static_cast<long>(kMaxDropDensity)));
-}
-
-void RealRain::DrawDropCopies()
-{
-	// The engine draws the rain volume once per frame; its buffers, shaders and states are still bound
-	if (!dropCopyBuffer || !IsRefractiveRainPass() || !dropCopiesChecker.IsNewFrame())
-		return;
-	const UINT copyCount = GetDropCopies();
-	if (copyCount <= 1)
-		return;
-	auto context = globals::d3d::context;
-
-	winrt::com_ptr<ID3D11Buffer> indexBuffer;
-	DXGI_FORMAT indexFormat{};
-	UINT indexOffset = 0;
-	context->IAGetIndexBuffer(indexBuffer.put(), &indexFormat, &indexOffset);
-	winrt::com_ptr<ID3D11Buffer> vertexBuffer;
-	UINT vertexStride = 0, vertexOffset = 0;
-	context->IAGetVertexBuffers(0, 1, vertexBuffer.put(), &vertexStride, &vertexOffset);
-	if (!indexBuffer || !vertexBuffer || !vertexStride)
-		return;
-	D3D11_BUFFER_DESC indexDesc{}, vertexDesc{};
-	indexBuffer->GetDesc(&indexDesc);
-	vertexBuffer->GetDesc(&vertexDesc);
-	// A drop is four vertices and six indices; never index past the vertices
-	const UINT indexSize = indexFormat == DXGI_FORMAT_R32_UINT ? 4 : 2;
-	const UINT bufferIndices = indexDesc.ByteWidth > indexOffset ? (indexDesc.ByteWidth - indexOffset) / indexSize : 0;
-	const UINT drops = vertexDesc.ByteWidth > vertexOffset ? (vertexDesc.ByteWidth - vertexOffset) / vertexStride / 4 : 0;
-	const UINT indexCount = std::min(bufferIndices, drops * 6);
-	if (!indexCount)
-		return;
-
-	globals::profiler->BeginPass("RealRain::DropCopies");
-	winrt::com_ptr<ID3D11Buffer> previousBuffer;
-	context->VSGetConstantBuffers(kDropCopySlot, 1, previousBuffer.put());
-	ID3D11Buffer* copyBuffer = dropCopyBuffer.get();
-	context->VSSetConstantBuffers(kDropCopySlot, 1, &copyBuffer);
-	context->DrawIndexedInstanced(indexCount, copyCount - 1, 0, 0, 0);
-	ID3D11Buffer* restored = previousBuffer.get();
-	context->VSSetConstantBuffers(kDropCopySlot, 1, &restored);
-	globals::profiler->EndPass();
-}
-
-void RealRain::ParticleShaderHacks()
-{
-	auto state = globals::state;
-	if (!state->currentShader || state->currentShader->shaderType.get() != RE::BSShader::Type::Particle)
-		return;
-	if (!IsRefractiveRainPass())
-		return;
-
-	float blendFactor[4] = { 0, 0, 0, 0 };
-	globals::d3d::context->OMSetBlendState(alphaBlendState.get(), blendFactor, 0xFFFFFFFF);
-	globals::game::stateUpdateFlags->set(RE::BSGraphics::ShaderFlags::DIRTY_ALPHA_BLEND);
 }

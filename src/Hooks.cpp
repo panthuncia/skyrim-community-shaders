@@ -61,7 +61,6 @@
 #include "Features/Effects11.h"
 #include "Features/ExtendedHorizon.h"
 #include "Features/GrassLighting.h"
-#include "Features/GrassOptimizations.h"
 #include "Features/HDRDisplay.h"
 #include "Features/InteriorSun.h"
 #include "Features/LightLimitFix.h"
@@ -431,10 +430,6 @@ namespace GrassExtensions
 	{
 		static void thunk(RE::BSShader* shader, RE::BSRenderPass* pass, uint32_t renderFlags)
 		{
-			// Grass Optimizations' setup replaces this for its buckets, and covered shapes draw nothing.
-			if (globals::features::grassOptimizations.SetupGrassPass(shader, pass) != GrassOptimizations::GrassPassSetup::kNative)
-				return;
-
 			func(shader, pass, renderFlags);
 			LegacyGraphicsCompatibility::BindLegacyGrassPerGeometryToPixelShader();
 
@@ -620,23 +615,6 @@ namespace PostProcessingExtensions
 				cube->compositeOffsetVector = savedComposite;
 				cube->frameVelocityVector = savedFrameVelocity;
 			}
-			if (globals::features::realRain.loaded && !RenderGraph::Engine::GraphMode())
-				globals::features::realRain.ModifyParticle(Pass);
-		}
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
-
-	struct BSParticleShader_RestoreGeometry
-	{
-		static void thunk(RE::BSShader* This, RE::BSRenderPass* Pass, uint32_t RenderFlags)
-		{
-			// Before the engine restores its state, while the rain draw's targets and occlusion map are still bound
-			if (globals::features::realRain.loaded && !RenderGraph::Engine::GraphMode()) {
-				globals::features::realRain.DrawDropCopies();
-				globals::features::realRain.DrawRainLayers();
-				globals::features::realRain.RestoreParticleResources();
-			}
-			func(This, Pass, RenderFlags);
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
@@ -2147,12 +2125,11 @@ namespace Hooks
 		stl::write_thunk_call<GrassExtensions::BSGrassShaderProperty_ctor>(REL::RelocationID(15214, 15383).address() + Util::VersionedRelocation::Select(0x45B, 0x4F5, 0x4FD));
 		stl::write_vfunc<0x6, GrassExtensions::BSGrassShader_SetupGeometry>(RE::VTABLE_BSGrassShader[0]);
 		stl::write_vfunc<0x6, PostProcessingExtensions::BSParticleShader_SetupGeometry>(RE::VTABLE_BSParticleShader[0]);
-		stl::write_vfunc<0x7, PostProcessingExtensions::BSParticleShader_RestoreGeometry>(RE::VTABLE_BSParticleShader[0]);
 		NativeHooks::ReplacedBy<LightingExtensions::BSLightingShader_SetupGeometry, EffectExtensions::BSEffectShader_SetupGeometry>(
 			"the object records and descriptors (Scene/Coordinator/AccumulatePhase.cpp)");
 		NativeHooks::ReplacedBy<SkyExtensions::BSSkyShader_SetupGeometry>("the sky draws (Features/Sky/SkyNative.cpp)");
 		NativeHooks::ReplacedBy<GrassExtensions::BSGrassShader_SetupGeometry>("the grass draws (Features/Grass)");
-		NativeHooks::ReplacedBy<PostProcessingExtensions::BSParticleShader_SetupGeometry, PostProcessingExtensions::BSParticleShader_RestoreGeometry>(
+		NativeHooks::ReplacedBy<PostProcessingExtensions::BSParticleShader_SetupGeometry>(
 			"the particle and precipitation draws (Features/Particles, Features/Precipitation)");
 		NativeHooks::Reached<GrassExtensions::BSGrassShaderProperty_ctor>("a cell with grass");
 

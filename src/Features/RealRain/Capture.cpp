@@ -1,8 +1,7 @@
-// What the rain takes from the game: read as it draws in the D3D11 mode, and from the frame snapshot in the graph modes.
+// What the rain takes from the game: captured into the frame snapshot on the game thread, and read from it as the frame is drawn.
 
 #include "Features/RealRain.h"
 
-#include "EnginePorts/Engine.h"
 #include "Features/LightLimitFix.h"
 #include "Features/LightLimitFix/Common.h"
 #include "Features/WindFeature.h"
@@ -107,7 +106,7 @@ namespace
 	}
 }
 
-std::uint32_t RealRain::CollectRainLights(const RE::NiPoint3& a_eye, bool a_capture, std::span<RainLight> a_out)
+std::uint32_t RealRain::CollectRainLights(const RE::NiPoint3& a_eye, std::span<RainLight> a_out)
 {
 	const auto* smState = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
 	auto* shadowSceneNode = smState ? smState->shadowSceneNode[0] : nullptr;
@@ -130,7 +129,7 @@ std::uint32_t RealRain::CollectRainLights(const RE::NiPoint3& a_eye, bool a_capt
 
 		RainLight light{ .key = reinterpret_cast<std::uintptr_t>(niLight) };
 		// A light the simulation's step writes takes its values from the scene family's record: the step may be writing it now
-		if (SceneRenderer::ScenePublish::LightRecord record{}; a_capture && SceneRenderer::ScenePublish::ReadLight(*bsLight, record)) {
+		if (SceneRenderer::ScenePublish::LightRecord record{}; SceneRenderer::ScenePublish::ReadLight(*bsLight, record)) {
 			if (record.hidden)
 				return;
 			light.position = { record.position[0], record.position[1], record.position[2] };
@@ -187,7 +186,7 @@ void RealRain::PostPostLoad()
 
 void RealRain::Capture(Snapshot::Builder& a_builder)
 {
-	if (!globals::features::realRain.loaded || !RenderGraph::Engine::GraphMode())
+	if (!globals::features::realRain.loaded)
 		return;
 	Block block{};
 	const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky);
@@ -201,33 +200,9 @@ void RealRain::Capture(Snapshot::Builder& a_builder)
 		block.windVelocity = emitter->windVelocity;
 		block.velocity = emitter->windVelocity + emitter->gravityVelocity;
 		block.cubeSize = std::max(emitter->cubeSize, 1.0f);
-		block.lightCount = CollectRainLights(a_builder.GameCamera().position, true, block.lights);
+		block.lightCount = CollectRainLights(a_builder.GameCamera().position, block.lights);
 	}
 	a_builder.Set(std::move(block));
-}
-
-RealRain::FrameInputs RealRain::EngineInputs()
-{
-	FrameInputs inputs{};
-	const auto* sky = globals::game::sky;
-	inputs.raining = true;
-	inputs.weather = GetWeatherRain(sky);
-	inputs.sky = GetSkyColors(sky);
-	if (sky) {
-		inputs.wind = true;
-		inputs.windAngle = sky->windAngle;
-		inputs.windSpeed = sky->windSpeed;
-	}
-	const auto* timer = RE::BSTimer::GetSingleton();
-	inputs.gameSeconds = timer->delta;
-	inputs.realSeconds = timer->realTimeDelta;
-	const float4& eye = GetRainCameraPosition();
-	inputs.eye = { eye.x, eye.y, eye.z };
-	// The two camera sources can hold different cameras, so a switch between them starts the measurement afresh
-	const bool fromRain = HasRecentRainCamera();
-	inputs.cameraCut = fromRain != lastCameraFromRain;
-	lastCameraFromRain = fromRain;
-	return inputs;
 }
 
 RealRain::FrameInputs RealRain::SnapshotInputs()
@@ -292,8 +267,8 @@ RealRain::FrameInputs RealRain::SnapshotInputs()
 
 void RealRain::SetDropVelocity(const RE::NiPoint3& a_velocity, float a_cubeSize, float a_gameSeconds)
 {
-	// The same fall the D3D11 path measures: terminal velocity over game time, so rain slows with Slow Time and kill cams.
-	// Velocities are per real second, for a real shutter
+	// Fall at terminal velocity over game time, ignoring the weather's rain speed, so rain slows with Slow Time and kill
+	// cams. Velocities are per real second, for a real shutter
 	const float fall = -ReferenceFallSpeed();
 	rainCubeSize = a_cubeSize;
 	fallPhase = std::fmod(fallPhase + static_cast<double>(fall) * a_gameSeconds, static_cast<double>(kFallSpeedSteps) * a_cubeSize);
