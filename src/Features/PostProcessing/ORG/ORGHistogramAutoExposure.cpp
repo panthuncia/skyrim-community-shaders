@@ -72,7 +72,7 @@ namespace ORGPostChain
 		};
 
 		/**
-		* @brief HistogramAutoExposure::Draw on the graph. The histogram and adaptation are history buffers owned here, for the session.
+		* @brief The histogram and adaptation are history buffers owned here, for the session.
 		* They are declared buffers of a fixed size, made once at Declare, so they follow no variable and get no version. Their first
 		* frame opens a gated CS_Reset, until a frame with it was submitted. After a shader reload the adaptation starts over the same
 		* way, through the constants. The readback stays a per-frame, late-bound value: its passes copy every run, so a kept recording
@@ -95,12 +95,9 @@ namespace ORGPostChain
 
 			const char* Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>&) override
 			{
-				// The adaptation starts over after a shader reload, as ClearShaderCache's resetAdaptation.
-				const auto generation = a_feature.shaderGeneration.load(std::memory_order_relaxed);
-				if (generation != shaderGeneration) {
-					shaderGeneration = generation;
+				// The adaptation starts over after a shader recompile.
+				if (std::exchange(static_cast<HistogramAutoExposure&>(a_feature).restartRequested, false))
 					restart.Request();
-				}
 				return nullptr;
 			}
 
@@ -140,7 +137,7 @@ namespace ORGPostChain
 					.program = std::move(programs.histogram),
 					.bindings = { Bind::Shared(), Bind::Srv(input), Bind::Uav(histogram->Graph()), Bind::Uav(adaptation->Graph()), Bind::Latch(constants) },
 					.groups = { groups[0], groups[1], 1 } });
-				// Before CS_Average clears the histogram, as the D3D11 staging copy.
+				// Before CS_Average clears the histogram.
 				readback->AddBuffer(a_builder, "histogram-readback", kHistogramPart, histogram->Graph());
 				a_builder.Dispatch({ .name = "average",
 					.program = std::move(programs.average),
@@ -170,7 +167,7 @@ namespace ORGPostChain
 
 			/**
 			* @brief Moves arrived readbacks into the UI values and the pre-exposure metering. Every run copies both parts.
-			* As the D3D11 staging copies, only what the settings UI or the metering under linear lighting wants is taken.
+			* Only what the settings UI or the metering under linear lighting wants is taken.
 			*/
 			void TakeReadbacks(HistogramAutoExposure& a_exposure)
 			{
@@ -183,7 +180,7 @@ namespace ORGPostChain
 				if ((wanted.adaptation || metering) && adapted.size() >= sizeof(float)) {
 					float value = 0.0f;
 					std::memcpy(&value, adapted.data(), sizeof(value));
-					// As GetPreExposure takes the D3D11 staging copy: the graph's adaptation meters the next frames' pre-exposure.
+					// The adaptation meters the next frames' pre-exposure.
 					// A per-frame value: it reaches the frame through State::UpdateSharedData, never a revision.
 					if (std::isfinite(value) && value > 0.0f)
 						a_exposure.preExposureLuminance = value;
@@ -195,7 +192,6 @@ namespace ORGPostChain
 			RenderGraph::Frame::DeclaredBuffer histogram;
 			RenderGraph::Frame::DeclaredBuffer adaptation;
 			std::shared_ptr<RunReadback> readback;  // kept across builds
-			std::uint64_t shaderGeneration = 0;
 			RenderGraph::Frame::OneShot fill{ "the auto exposure buffers' first fill" };
 			RenderGraph::Frame::OneShot restart{ "the auto exposure's restart" };  // the adaptation starts over
 		};
@@ -223,4 +219,3 @@ namespace ORGPostChain
 
 	std::unique_ptr<Effect> MakeHistogramAutoExposure() { return std::make_unique<HistogramAutoExposureEffect>(); }
 }
-

@@ -81,7 +81,7 @@ CI validates the full shader suite with `--max-warnings 0 --suppress-warnings X1
 
 Graph shaders must build for FXC, SPIR-V and DXIL: `python tools/check-dual-target-shaders.py <file>`.
 
-D3D11 shaders compiled at runtime (`Util::CompileShader`, `CompileComputeShadersAsync`) are not in the hlslkit config. In D3D11 mode a failure there only disables the feature. Check them with
+D3D11 shaders compiled at runtime (`Util::CompileShader`) are not in the hlslkit config. In D3D11 mode a failure there only disables the feature. Check them with
 `python tools/validate-runtime-shaders.py --from-source` (Windows, needs fxc). Variants whose defines C++ builds dynamically go in `.github/configs/runtime-shader-variants.json`.
 To validate only what a diff touches: `python tools/validate_changed_shaders.py --base HEAD -- hlslkit-compile ...`.
 

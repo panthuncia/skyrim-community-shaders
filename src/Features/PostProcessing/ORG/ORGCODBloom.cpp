@@ -44,8 +44,8 @@ namespace ORGPostChain
 		};
 
 		/**
-		* @brief CODBloom::Draw on the graph: threshold into mip 0, downsamples, then upsamples back to mip 1 by blending. Mip 1 is published.
-		* The D3D11 upsample uses a blend factor, but a reused recording would freeze it. So the shader returns CurrentMipMult in alpha,
+		* @brief Threshold into mip 0, downsamples, then upsamples back to mip 1 by blending. Mip 1 is published.
+		* A reused recording would freeze a blend factor, so the shader returns CurrentMipMult in alpha,
 		* the blend scales by source alpha, and alpha is not written.
 		* The pass count follows the used mips, a variable derived from the blend factors, so a blend of the factors (a scene layer)
 		* builds nothing unless the count changes.
@@ -165,4 +165,3 @@ namespace ORGPostChain
 
 	std::unique_ptr<Effect> MakeCODBloom() { return std::make_unique<CODBloomEffect>(); }
 }
-

@@ -352,10 +352,9 @@ State::TonemapOwner State::TonemapOwnerFor(bool a_mainOrLoadingOpen) const
 	return TonemapOwner::kVanilla;
 }
 
-void State::SetPostProcessingFallback(bool fallback)
+void State::PublishTonemapOwner()
 {
-	postProcessingFallback = fallback;
-	const auto owner = static_cast<uint>(fallback ? TonemapOwner::kPostProcessingFallback : GetTonemapOwner());
+	const auto owner = static_cast<uint>(GetTonemapOwner());
 	if (sharedData.TonemapOwner == owner)
 		return;
 
@@ -434,7 +433,6 @@ void State::Reset()
 	std::memset(&permutationDataPrevious, 0xFF, sizeof(PermutationCB));
 	frameCount++;
 	tonemapOwner.reset();
-	postProcessingFallback = false;
 	// Publish for off-thread readers (e.g. the MCP listener thread).
 	frameCountAtomic.store(frameCount, std::memory_order_relaxed);
 
@@ -1995,7 +1993,7 @@ void State::UpdateSharedData(bool a_inWorld)
 		data.SunColor = lighting.sun.GetColor();
 		data.MasserColor = lighting.masser.GetColor();
 		data.SecundaColor = lighting.secunda.GetColor();
-		data.TonemapOwner = static_cast<uint>(postProcessingFallback ? TonemapOwner::kPostProcessingFallback : GetTonemapOwner());
+		data.TonemapOwner = static_cast<uint>(GetTonemapOwner());
 		lastSharedData = data;  // Drawcall Limit Fix packs these bytes itself; see State::lastSharedData
 		sharedDataCB->Update(data);
 	}

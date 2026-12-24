@@ -1,12 +1,10 @@
 #include "HistogramAutoExposure.h"
-#include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
 
 #include "Features/LinearLighting.h"
 #include "Features/PostProcessing.h"
 #include "I18n/I18n.h"
 #include "Menu/MenuIcons.h"
-#include "ShaderCache.h"
 #include "State.h"
 #include "Util.h"
 
@@ -25,22 +23,8 @@ bool HistogramAutoExposure::IsActive() const
 	return enabled || (owner && owner->GetActivePhysicalCameraState());
 }
 
-float HistogramAutoExposure::GetPreExposure()
+float HistogramAutoExposure::GetPreExposure() const
 {
-	for (size_t i = 0; i < preExposureReadback.size(); ++i) {
-		if (!preExposureReadbackPending[i])
-			continue;
-		D3D11_MAPPED_SUBRESOURCE mapped{};
-		if (SUCCEEDED(globals::d3d::context->Map(preExposureReadback[i].get(), 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped))) {
-			const float luminance = *static_cast<const float*>(mapped.pData);
-			if (preExposureReadbackFrames[i] >= preExposureCompletedFrame && std::isfinite(luminance) && luminance > 0.0f) {
-				preExposureLuminance = luminance;
-				preExposureCompletedFrame = preExposureReadbackFrames[i];
-			}
-			globals::d3d::context->Unmap(preExposureReadback[i].get(), 0);
-			preExposureReadbackPending[i] = false;
-		}
-	}
 	if (!IsActive())
 		return 1.0f;
 	const auto parameters = GetExposureParameters();
@@ -283,6 +267,12 @@ void HistogramAutoExposure::DrawDebugSection()
 	ImGui::TextColored(ImVec4(1, 0.8f, 0, 1), T("feature.post_processing.histogram_auto_exposure.yellow_adaptation_range", "Yellow: Adaptation Range"));
 }
 
+void HistogramAutoExposure::OnShadersRecompiled()
+{
+	restartRequested = true;
+	adaptationReadbackFrame = -1;
+}
+
 void HistogramAutoExposure::RestoreDefaultSettings()
 {
 	settings = {};
@@ -296,203 +286,4 @@ void HistogramAutoExposure::LoadSettings(json& o_json)
 void HistogramAutoExposure::SaveSettings(json& o_json)
 {
 	o_json = settings;
-}
-
-void HistogramAutoExposure::SetupResources()
-{
-	resetAdaptation = true;
-	preExposureReadbackPending.fill(false);
-	preExposureCompletedFrame = 0;
-	preExposureLuminance = 0.18f;
-	adaptationReadbackFrame = -1;
-	logger::debug("Creating buffers...");
-	{
-		autoExposureCB = std::make_unique<ConstantBuffer>(ConstantBufferDesc<AutoExposureCB>());
-
-		histogramSB = std::make_unique<StructuredBuffer>(StructuredBufferDesc<uint>(256u, false), 256);
-		histogramSB->CreateUAV();
-
-		adaptationSB = std::make_unique<StructuredBuffer>(StructuredBufferDesc<float>(1u, false), 1);
-		adaptationSB->CreateSRV();
-		adaptationSB->CreateUAV();
-	}
-
-	// Create staging buffers for histogram readback
-	{
-		auto device = globals::d3d::device;
-
-		D3D11_BUFFER_DESC stagingDesc{};
-		stagingDesc.ByteWidth = sizeof(uint32_t) * 256;
-		stagingDesc.Usage = D3D11_USAGE_STAGING;
-		stagingDesc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-		stagingDesc.StructureByteStride = sizeof(uint32_t);
-		stagingDesc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-		device->CreateBuffer(&stagingDesc, nullptr, histogramStagingBuffer.put());
-
-		D3D11_BUFFER_DESC adaptDesc{};
-		adaptDesc.ByteWidth = sizeof(float);
-		adaptDesc.Usage = D3D11_USAGE_STAGING;
-		adaptDesc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-		adaptDesc.StructureByteStride = sizeof(float);
-		adaptDesc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-		device->CreateBuffer(&adaptDesc, nullptr, adaptationStagingBuffer.put());
-		for (size_t i = 0; i < preExposureReadback.size(); ++i) {
-			preExposureReadback[i] = nullptr;
-			DX::ThrowIfFailed(device->CreateBuffer(&adaptDesc, nullptr, preExposureReadback[i].put()));
-			Util::SetResourceName(preExposureReadback[i].get(), "PostProcessing::PreExposureReadback%zu", i);
-		}
-	}
-
-	CompileComputeShaders();
-}
-
-void HistogramAutoExposure::ClearShaderCache()
-{
-	resetAdaptation = true;
-	adaptationReadbackFrame = -1;
-	BumpShaderGeneration();
-	const auto shaderPtrs = std::array{
-		&histogramCS, &histogramAvgCS
-	};
-
-	{
-		std::lock_guard lock(shaderMutex);
-		for (auto shader : shaderPtrs)
-			if ((*shader)) {
-				(*shader)->Release();
-				shader->detach();
-			}
-	}
-
-	globals::shaderCache->ReloadShaderSources();
-	CompileComputeShaders();
-}
-
-void HistogramAutoExposure::CompileComputeShaders()
-{
-	const std::vector<ComputeShaderCompileInfo> shaderInfos = {
-		{ &histogramCS, "histogram.cs.hlsl", {}, "CS_Histogram" },
-		{ &histogramAvgCS, "histogram.cs.hlsl", {}, "CS_Average" },
-	};
-
-	CompileComputeShadersAsync(L"Data\\Shaders\\PostProcessing\\HistogramAutoExposure", shaderInfos);
-}
-
-void HistogramAutoExposure::Draw(TextureInfo& inout_tex)
-{
-	auto context = globals::d3d::context;
-	auto state = globals::state;
-
-	if (!AllShadersReady({ &histogramCS, &histogramAvgCS }))
-		return;
-
-	const AutoExposureCB cbData = Constants(resetAdaptation);
-	autoExposureCB->Update(cbData);
-
-	std::array<ID3D11ShaderResourceView*, 2> srvs = { nullptr };
-	std::array<ID3D11UnorderedAccessView*, 2> uavs = { nullptr };
-	ID3D11Buffer* cb = autoExposureCB->CB();
-
-	auto resetViews = [&]() {
-		srvs.fill(nullptr);
-		uavs.fill(nullptr);
-
-		context->CSSetShaderResources(0, (uint)srvs.size(), srvs.data());
-		context->CSSetUnorderedAccessViews(0, (uint)uavs.size(), uavs.data(), nullptr);
-	};
-
-	context->CSSetConstantBuffers(1, 1, &cb);
-	globals::profiler->BeginPass("PostProcessing::HistogramAutoExposure");
-	state->BeginPerfEvent("Histogram Auto Exposure");
-
-	const auto wanted = WantedReadbacks();
-	const bool histogramReadbackActive = wanted.histogram;
-	if (!histogramReadbackActive)
-		histogramReadbackRequested = false;
-	const bool adaptationReadbackActive = wanted.adaptation;
-
-	{
-		state->BeginPerfEvent("Calculate Histogram");
-		srvs[0] = inout_tex.srv;
-		uavs[0] = histogramSB->UAV();
-		uavs[1] = adaptationSB->UAV();
-
-		context->CSSetShaderResources(0, (UINT)srvs.size(), srvs.data());
-		context->CSSetUnorderedAccessViews(0, (UINT)uavs.size(), uavs.data(), nullptr);
-
-		// Calculate histogram
-		context->CSSetShader(histogramCS.get(), nullptr, 0);
-		D3D11_TEXTURE2D_DESC desc;
-		inout_tex.tex->GetDesc(&desc);
-		const auto groups = HistogramGroups(desc.Width, desc.Height);
-		context->Dispatch(groups[0], groups[1], 1);
-
-		if (histogramReadbackActive && histogramStagingBuffer) {
-			uavs.fill(nullptr);
-			context->CSSetUnorderedAccessViews(0, (UINT)uavs.size(), uavs.data(), nullptr);
-
-			ID3D11Resource* histResource = nullptr;
-			histogramSB->UAV()->GetResource(&histResource);
-			context->CopyResource(histogramStagingBuffer.get(), histResource);
-			histResource->Release();
-
-			uavs[0] = histogramSB->UAV();
-			uavs[1] = adaptationSB->UAV();
-			context->CSSetUnorderedAccessViews(0, (UINT)uavs.size(), uavs.data(), nullptr);
-		}
-
-		// Calculate average
-		context->CSSetShader(histogramAvgCS.get(), nullptr, 0);
-		context->Dispatch(1, 1, 1);
-		resetAdaptation = false;
-		state->EndPerfEvent();
-	}
-
-	// Clean up
-	resetViews();
-	cb = nullptr;
-	context->CSSetConstantBuffers(1, 1, &cb);
-	context->CSSetShader(nullptr, nullptr, 0);
-
-	// NOTE: We intentionally do NOT modify inout_tex here.
-	// The adaptation result is stored in adaptationSB and will be consumed
-	// by the Composite pass which applies exposure before color grading.
-	state->EndPerfEvent();
-	globals::profiler->EndPass();
-
-	// Readback histogram and adaptation data when the histogram panel is open.
-	// Queue metering for a later frame. GetPreExposure never waits for the GPU.
-	if (globals::features::linearLighting.IsLinearLightingActive()) {
-		for (size_t i = 0; i < preExposureReadback.size(); ++i) {
-			if (preExposureReadbackPending[i])
-				continue;
-			winrt::com_ptr<ID3D11Resource> resource;
-			adaptationSB->SRV()->GetResource(resource.put());
-			context->CopyResource(preExposureReadback[i].get(), resource.get());
-			preExposureReadbackPending[i] = true;
-			preExposureReadbackFrames[i] = state->frameCount;
-			break;
-		}
-	}
-	// histogramStagingBuffer was copied before CS_Average cleared the GPU histogram.
-	if (histogramReadbackActive && histogramStagingBuffer) {
-		D3D11_MAPPED_SUBRESOURCE mapped{};
-		if (SUCCEEDED(context->Map(histogramStagingBuffer.get(), 0, D3D11_MAP_READ, 0, &mapped))) {
-			memcpy(histogramData.data(), mapped.pData, sizeof(uint32_t) * 256);
-			context->Unmap(histogramStagingBuffer.get(), 0);
-		}
-	}
-	if (adaptationReadbackActive && adaptationStagingBuffer) {
-		ID3D11Resource* adaptResource = nullptr;
-		adaptationSB->SRV()->GetResource(&adaptResource);
-		context->CopyResource(adaptationStagingBuffer.get(), adaptResource);
-		adaptResource->Release();
-
-		D3D11_MAPPED_SUBRESOURCE adaptMapped{};
-		if (SUCCEEDED(context->Map(adaptationStagingBuffer.get(), 0, D3D11_MAP_READ, 0, &adaptMapped))) {
-			adaptationValue = *reinterpret_cast<float*>(adaptMapped.pData);
-			adaptationReadbackFrame = static_cast<int64_t>(globals::state->frameCount);
-			context->Unmap(adaptationStagingBuffer.get(), 0);
-		}
-	}
 }

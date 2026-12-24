@@ -2,7 +2,6 @@
 #include "Snapshot/EngineReads.h"
 #include "Utils/Logging.h"
 
-
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
@@ -698,7 +697,7 @@ struct ORGPostProcessing::Impl
 		reason = std::string();
 	}
 
-	/** @brief For a frame where no chain runs. D3D11 never runs it in graph mode. Logged when the reason changes. */
+	/** @brief For a frame where no chain runs. Logged when the reason changes. */
 	void SetSkipped(std::string_view a_why)
 	{
 		auto text = std::format("skipped: {}", a_why);
@@ -767,7 +766,7 @@ struct ORGPostProcessing::Impl
 		key.shape.mainFormat = Targets::Desc(Targets::Colour(mainIndex)).Format;
 		key.shape.mainCopyFormat = seen->single ? key.shape.mainFormat : Targets::Desc(Targets::Colour(mainCopyIndex)).Format;
 		key.main = ORGPostChain::SceneMain();
-		// kMAIN_COPY gets the output too, as PreProcess copies it, except in native mode: there it is a world target at the render size,
+		// kMAIN_COPY gets the output too, except in native mode: there it is a world target at the render size,
 		// and the chain's image is the display's. It keeps what the world wrote into it, and the input reads kMAIN, where native scenes after
 		// the upscale draw.
 		if (!seen->single && !RenderGraph::Frame::Vars::WorldAtRender())
@@ -965,13 +964,13 @@ struct ORGPostProcessing::Impl
 		if (readsMain)
 			copyInput();
 
-		// As PreProcess's two CopyToRenderTarget, into both main targets. Each is a copy.ps draw rather than a copy,
+		// The output, into both main targets. Each is a copy.ps draw rather than a copy,
 		// because a copy has no run gate and would run on frames the chain does not.
 		{
 			ORGPostChain::Builder builder(*next, programSet, shape, linearKey, fusion, "output");
 			const auto chainOutput = builder.Current();
 			if (builder.ReadsMain()) {
-				// Composite wrote the converted image into kMAIN. As PreProcess, kMAIN_COPY gets kMAIN as it is.
+				// Composite wrote the converted image into kMAIN. kMAIN_COPY gets kMAIN as it is.
 				if (mainCopy) {
 					build->mainToCopy = builder.Latch<CopyLatch>();
 					builder.Draw({ .name = "main-copy",
@@ -1132,7 +1131,7 @@ void ORGPostProcessing::Setup()
 	logger::info("[ORG] Post Processing: the tonemap chain runs on the render graph ({}); it follows the frame revisions", ported);
 }
 
-void ORGPostProcessing::BeforeTonemap(const RenderGraph::Engine::TonemapTargets& a_targets, bool a_refraction)
+void ORGPostProcessing::BeforeTonemap(const RenderGraph::Engine::TonemapTargets& a_targets)
 {
 	if (!impl)
 		return;
@@ -1154,7 +1153,6 @@ void ORGPostProcessing::BeforeTonemap(const RenderGraph::Engine::TonemapTargets&
 	auto& pp = globals::features::postProcessing;
 	auto* state = globals::state;
 	const bool linear = globals::features::linearLighting.IsLinearLightingActive();
-	// PreProcess draws nothing here, so neither does the graph.
 	if (linear && (state->permutationData.RenderToUI || state->IsMainOrLoadingMenuOpen())) {
 		s.SetSkipped("a menu or UI frame under linear lighting");
 		return;
@@ -1171,12 +1169,12 @@ void ORGPostProcessing::BeforeTonemap(const RenderGraph::Engine::TonemapTargets&
 
 	pp.UpdatePipeline();
 	auto order = pp.ChainOrder();
-	// As PreProcess: without Composite the scene stays pre-exposed, so grading is skipped and the output copy divides it out.
+	// Without Composite the scene stays pre-exposed, so grading is skipped and the output copy divides it out.
 	const bool exposureResolved = !linear || state->preExposure == 1.0f || std::ranges::find(order, Index::Composite) != order.end();
 	if (!exposureResolved)
 		std::erase_if(order, [&](Index a_index) { return a_index == Index::ColorGrading || pp.pipeline[static_cast<std::size_t>(a_index)]->DrawAfterColorGrading(); });
 
-	// As PreProcess (#3199): with linear lighting Composite ends with Color Grading's LUT, or, with no grading and nothing after it,
+	// With linear lighting Composite ends with Color Grading's LUT, or, with no grading and nothing after it,
 	// with the output conversion into kMAIN. Color Grading then only bakes its LUT, so it builds before Composite, which reads it.
 	auto fusion = ORGPostChain::Fusion::None;
 	if (const auto composite = std::ranges::find(order, Index::Composite); linear && composite != order.end()) {
@@ -1190,14 +1188,11 @@ void ORGPostProcessing::BeforeTonemap(const RenderGraph::Engine::TonemapTargets&
 			fusion = ORGPostChain::Fusion::Converted;
 	}
 
-	// Every effect's choices are in the key. An effect that cannot read its inputs is fatal: D3D11 never runs the chain here.
+	// Every effect's choices are in the key. An effect that cannot read its inputs is fatal.
 	ChainSeen seen{ .order = order };
 	for (const auto index : order) {
 		const auto slot = static_cast<std::size_t>(index);
 		auto& feature = *pp.pipeline[slot];
-		// D3D11 never draws the chain here. Only an effect whose key imports what SetupResources makes is set up.
-		if (s.effects[slot]->ReadsD3D11Resources())
-			pp.EnsureResources(feature);
 		if (const char* why = s.effects[slot]->Update(feature, seen.words.emplace_back()))
 			Fatal(std::format("{}: {}", feature.GetType(), why));
 	}
@@ -1233,7 +1228,7 @@ void ORGPostProcessing::BeforeTonemap(const RenderGraph::Engine::TonemapTargets&
 
 	const bool colorGraded = std::ranges::find(build->order, Index::ColorGrading) != build->order.end();
 	s.linear = linear;
-	s.readsMainCopy = !single && !sceneInMain && (a_refraction || a_targets.input == mainCopyTarget);
+	s.readsMainCopy = !single && !sceneInMain && a_targets.input == mainCopyTarget;
 	s.colorGraded = colorGraded;
 	s.exposureResolved = exposureResolved;
 	s.readyBuild = build;
@@ -1241,10 +1236,6 @@ void ORGPostProcessing::BeforeTonemap(const RenderGraph::Engine::TonemapTargets&
 	s.SetRunning();
 	s.SetMembers(build->order);
 
-	// As PreProcess, unbind the main targets, since ISRefraction may still have kMAIN_COPY bound.
-	globals::d3d::context->OMSetRenderTargets(0, nullptr, nullptr);
-	// A write: the engine re-binds its targets (goes with the engine's render half).
-	CS_ENGINE_READ(Shaders, Other, globals::game::stateUpdateFlags)->set(RE::BSGraphics::ShaderFlags::DIRTY_RENDERTARGET);
 }
 
 bool ORGPostProcessing::Ran() const
@@ -1265,4 +1256,3 @@ void ORGPostProcessing::ClearShaderCache()
 	impl->resolved.clear();
 	impl->shaderGeneration.Observe(++impl->programsGeneration);
 }
-

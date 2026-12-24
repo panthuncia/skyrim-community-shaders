@@ -22,7 +22,7 @@ namespace ORGPostChain
 	namespace
 	{
 		constexpr const char* kShader = "PostProcessing/ColorGrading/colorgrading.hlsl";
-		constexpr DXGI_FORMAT kFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;  // as ColorGrading::SetupResources
+		constexpr DXGI_FORMAT kFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 		constexpr std::uint32_t kLutGroups = ColorGrading::LUTDim >> 3;
 		constexpr std::size_t kExternalSlots = ColorGrading::kMaxExternalLuts * 2;
 
@@ -48,7 +48,7 @@ namespace ORGPostChain
 			return versions;
 		}
 
-		/** @brief A graph copy of a loaded LUT. The D3D11 texture is 3D, which FrameAnchors::ImportTexture cannot import. */
+		/** @brief The graph texture of a loaded LUT. */
 		std::shared_ptr<GraphResources::Texture3D> MakeExternalLut(const ColorGrading::LutVolume& a_volume, std::uint64_t a_version)
 		{
 			D3D11_TEXTURE3D_DESC desc{};
@@ -86,7 +86,32 @@ namespace ORGPostChain
 		// A texture readback reserves 16 bytes a texel in its part.
 		constexpr std::uint32_t kCurvePartBytes = ColorGrading::CurveSamples * 16;
 
-		/** @brief As ColorGrading::Draw reads its staging copy: the R, G and B halves of each texel. */
+		/** @brief The curve preview's input: a row of greys from 0 to CurveMaxInput, linear. Null when it cannot be uploaded. */
+		std::shared_ptr<GraphResources::Texture2D> MakeCurveRamp()
+		{
+			using DirectX::PackedVector::XMConvertFloatToHalf;
+			const D3D11_TEXTURE2D_DESC desc{
+				.Width = ColorGrading::CurveSamples,
+				.Height = 1,
+				.MipLevels = 1,
+				.ArraySize = 1,
+				.Format = kFormat,
+				.SampleDesc = { .Count = 1 },
+				.Usage = D3D11_USAGE_DEFAULT,
+				.BindFlags = D3D11_BIND_SHADER_RESOURCE
+			};
+			std::array<DirectX::PackedVector::XMHALF4, ColorGrading::CurveSamples> texels;
+			for (int i = 0; i < ColorGrading::CurveSamples; ++i) {
+				const auto grey = XMConvertFloatToHalf(static_cast<float>(i) / static_cast<float>(ColorGrading::CurveSamples - 1) * ColorGrading::CurveMaxInput);
+				texels[i] = { grey, grey, grey, XMConvertFloatToHalf(1.0f) };
+			}
+			auto twin = std::make_shared<GraphResources::Texture2D>(desc, "PostProcessing::ColorGrading::CurveRamp",
+				GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
+			const GraphResources::SubresourceData row{ texels.data(), sizeof(texels), sizeof(texels) };
+			return twin->Upload({ &row, 1 }) ? twin : nullptr;
+		}
+
+		/** @brief The preview's R, G and B from the halves of each texel. */
 		void TakeCurve(ColorGrading& a_grading, const std::vector<std::byte>& a_bytes)
 		{
 			if (a_bytes.size() < kCurveBytes)
@@ -176,10 +201,10 @@ namespace ORGPostChain
 		};
 
 		/**
-		* @brief ColorGrading::Draw on the graph: a gated LUT bake when the constants changed, then the grading draw. With
+		* @brief A gated LUT bake when the constants changed, then the grading draw. With
 		* Fusion::Graded the chain builds it before Composite, which draws the grading from the LUT and constants published here. The LUT is
-		* declared on the effect's on/off, one texel while off. The curve preview draws ColorGrading's ramp with the same program
-		* and reads it back (RunReadback). The image export captures D3D11 textures, so the menu does not offer it in graph mode.
+		* declared on the effect's on/off, one texel while off. The curve preview draws a ramp with the same program
+		* and reads it back (RunReadback).
 		* The external display-transform and finishing LUTs are graph copies of the loaded files, one per resource version, observed so
 		* a new set builds again; the bake, the draw and the curve bind them in the shader's slots.
 		* The tonemapper is a define, so it is observed. Its programs are listed in Programs and built on the programs lane.
@@ -187,9 +212,6 @@ namespace ORGPostChain
 		class ColorGradingEffect final : public Effect
 		{
 		public:
-			// The curve preview ramp is made by SetupResources.
-			bool ReadsD3D11Resources() const override { return true; }
-
 			void Declare(PostProcessFeature& a_feature, RenderGraph::Frame::Dependencies& a_dependencies) override
 			{
 				using namespace RenderGraph::Frame;
@@ -213,19 +235,6 @@ namespace ORGPostChain
 				auto& grading = static_cast<ColorGrading&>(a_feature);
 				if (!lut)
 					return "its LUT could not be declared";
-				// The ramp is the same constant data in every instance. Turning grading off frees the feature's textures, and
-				// turning it on makes new ones mid-frame, where an import may not change. So the first ramp is kept for the session.
-				if (!ramp) {
-					if (!grading.texCurveInput || !grading.texCurveInput->resource || !grading.texCurveInput->srv)
-						return "its curve preview ramp is missing";
-					rampTexture.copy_from(grading.texCurveInput->resource.get());
-					rampView.copy_from(grading.texCurveInput->srv.get());
-					ramp = FrameAnchors::ImportTexture("cs.d3d11.PostProcessing::ColorGrading::CurveRamp",
-						{ .texture = rampTexture.get(), .srv = rampView.get(), .immutable = true });
-				}
-				if (!ramp)
-					return "its curve preview ramp cannot be imported";
-				a_observed.push_back(reinterpret_cast<std::uintptr_t>(ramp.Key()));
 				UpdateExternalLuts(grading);
 				for (const std::uint64_t version : boundVersions)
 					a_observed.push_back(version);
@@ -255,12 +264,15 @@ namespace ORGPostChain
 				}
 				if (!curve)
 					curve = RunReadback::Create("PostProcessing::ColorGrading::CurveReadback", { kCurvePartBytes });
+				if (!ramp)
+					ramp = MakeCurveRamp();
 				if (!ramp) {
-					a_builder.Fail("its curve preview ramp is not imported");
+					a_builder.Fail("its curve preview ramp could not be made");
 					return nullptr;
 				}
 				const auto curveStamp = curve->BuildStamp(a_builder);
 				a_builder.Register(*lut);
+				a_builder.Register(*ramp);
 
 				for (const auto& twin : bound) {
 					if (twin)
@@ -295,12 +307,12 @@ namespace ORGPostChain
 						.target = image });
 					a_builder.SetCurrent(image);
 				}
-				// As ColorGrading::Draw's curve: the same program and constants over the ramp, into one row, then read back.
+				// The curve preview: the same program and constants over the ramp, into one row, then read back.
 				constexpr auto samples = static_cast<UINT>(ColorGrading::CurveSamples);
 				const auto curveImage = a_builder.CreateImage("PostProcessing::ColorGrading::Curve", kFormat, D3D11_BIND_RENDER_TARGET, samples, 1);
 				a_builder.Draw({ .name = "curve",
 					.program = std::move(grade),
-					.bindings = bindings(Bind::Srv(ramp), Bind::Srv(*lut), Bind::Unused()),
+					.bindings = bindings(Bind::Srv(*ramp), Bind::Srv(*lut), Bind::Unused()),
 					.target = curveImage,
 					.viewport = RasterProgram::Viewport{ .width = samples, .height = 1 } });
 				curve->AddTexture(a_builder, "curve-readback", 0, curveImage.graph.Plain(), samples, 1);
@@ -364,9 +376,7 @@ namespace ORGPostChain
 
 			RenderGraph::Frame::DeclaredTexture3D lut;
 			org::OwnedDescriptorBinding sampler;
-			FrameAnchors::Texture ramp;          // the curve preview's input, from Update
-			winrt::com_ptr<ID3D11Texture2D> rampTexture;  // the first instance's ramp, kept for the session
-			winrt::com_ptr<ID3D11ShaderResourceView> rampView;
+			std::shared_ptr<GraphResources::Texture2D> ramp;  // the curve preview's input: the same data for the session
 			std::shared_ptr<RunReadback> curve;  // kept across builds
 			std::unordered_map<std::uint64_t, std::shared_ptr<GraphResources::Texture3D>> externalLuts;  // by resource version, from Update
 			ExternalTwins bound;                                                                     // in shader slot order, from Update
@@ -376,4 +386,3 @@ namespace ORGPostChain
 
 	std::unique_ptr<Effect> MakeColorGrading() { return std::make_unique<ColorGradingEffect>(); }
 }
-

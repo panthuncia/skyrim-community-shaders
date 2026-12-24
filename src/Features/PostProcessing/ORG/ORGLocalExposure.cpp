@@ -47,7 +47,7 @@ namespace ORGPostChain
 			explicit Sizes(UINT a_width, UINT a_height) :
 				width((std::max)(1u, a_width)), height((std::max)(1u, a_height))
 			{
-				// Each level halves, rounded down, as the D3D11 mips.
+				// Each level halves, rounded down, as mips do.
 				blurMip = LocalExposure::BlurMip(LocalExposure::MipCount(width, height));
 				blurWidth = (std::max)(1u, width >> blurMip);
 				blurHeight = (std::max)(1u, height >> blurMip);
@@ -87,7 +87,7 @@ namespace ORGPostChain
 		};
 
 		/**
-		* @brief LocalExposure::Draw on the graph. Each pyramid level is its own texture the size of that D3D11 mip, so every pass reads
+		* @brief Each pyramid level is its own texture the size of that mip, so every pass reads
 		* and writes whole textures. The levels and blurs are the build's transients, aliased with the chain's other images: each frame
 		* rebuilds them from its colour, and Composite reads them in the same build. The grid is declared on the display size, one
 		* texel while the effect is off. Composite reads three of them by name.
@@ -220,4 +220,3 @@ namespace ORGPostChain
 
 	std::unique_ptr<Effect> MakeLocalExposure() { return std::make_unique<LocalExposureEffect>(); }
 }
-

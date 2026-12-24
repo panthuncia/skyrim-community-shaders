@@ -55,7 +55,7 @@ namespace ORGPostChain
 			FrameAnchors::Texture motion;
 		};
 
-		/** @brief Border::Draw on the graph. Also zeroes the motion vectors under the border. ClearMotionVectorsForFrameGen stays on D3D11. */
+		/** @brief The border draw. It also zeroes the motion vectors under the border, for frame generation. */
 		class BorderEffect final : public Effect
 		{
 		public:
@@ -117,4 +117,3 @@ namespace ORGPostChain
 
 	std::unique_ptr<Effect> MakeBorder() { return std::make_unique<BorderEffect>(); }
 }
-

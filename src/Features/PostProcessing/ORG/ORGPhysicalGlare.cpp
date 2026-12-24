@@ -70,7 +70,7 @@ namespace ORGPostChain
 		/** @brief The PSF then starts from the tear-film pass and is made every frame. */
 		bool TearFilmAnimated(const PhysicalGlare::Settings& a_effective) { return a_effective.ApertureMode == 1 && a_effective.TearFilmStrength > 0.f; }
 
-		/** @brief The pipeline's instance now, since SyncPipelineResources may replace it. */
+		/** @brief The pipeline's instance now, since PostProcessing::SetupResources makes new ones. */
 		PhysicalGlare& Live()
 		{
 			return *globals::features::postProcessing.GetPipelineFeature<PhysicalGlare>(PostProcessing::FeaturePipelineIndex::PhysicalGlare);
@@ -167,7 +167,7 @@ namespace ORGPostChain
 		};
 
 		/**
-		* @brief PhysicalGlare::Draw on the graph. The aperture and PSF spectrum are persistent, declared on the FFT size, and remade only
+		* @brief The aperture and PSF spectrum are persistent, declared on the FFT size, and remade only
 		* when their settings change. Their passes are gated, so the recording stays the same, and a request repeats until a frame with
 		* it reached the GPU with this build. The glare is a published side output for Composite.
 		*/
@@ -278,7 +278,7 @@ namespace ORGPostChain
 						work[channel][side] = a_builder.CreateImage(std::format("PostProcessing::PhysicalGlare::FFT{}{}", kChannels[channel], side), kComplexFormat,
 							D3D11_BIND_UNORDERED_ACCESS, size, size);
 				const auto packed = a_builder.CreateImage("PostProcessing::PhysicalGlare::Packed", kPackedFormat, D3D11_BIND_UNORDERED_ACCESS, size, size);
-				// As PhysicalGlare::SetupResources, the output takes kMAIN_COPY's format.
+				// The output takes kMAIN_COPY's format.
 				const auto output = a_builder.CreateImage(Published::kGlare, shape.mainCopyFormat, D3D11_BIND_UNORDERED_ACCESS);
 				if (a_builder.Failed())
 					return nullptr;
@@ -404,4 +404,3 @@ namespace ORGPostChain
 
 	std::unique_ptr<Effect> MakePhysicalGlare() { return std::make_unique<PhysicalGlareEffect>(); }
 }
-

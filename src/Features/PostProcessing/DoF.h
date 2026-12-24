@@ -1,7 +1,6 @@
 #pragma once
 
 #include "BokehResources.h"
-#include "Buffer.h"
 #include "PostProcessFeature.h"
 #include "Utils/Setting.h"
 
@@ -88,64 +87,10 @@ struct DoF : public PostProcessFeature
 	};
 	static_assert(sizeof(DoFCB) == 128, "DoFCB must match the cbuffer layout in dof.cs.hlsl");
 
-	eastl::unique_ptr<ConstantBuffer> dofCB = nullptr;
-	eastl::unique_ptr<StructuredBuffer> proceduralBokehSamples = nullptr;
 	int cachedBokehBladeCount = -1;
 	float cachedBokehBladeRoundness = -1.0f;
 	float proceduralBokehMaxRadius = 1.0f;
 	float proceduralBokehAreaScale = 1.0f;
-
-	/** @brief Creates the working textures on first use; false while creation is failing. */
-	bool EnsureTextures();
-	void ReleaseTextures();
-	uint32_t idleFrames = 0;
-	uint32_t textureFailFrame = 0u - kTextureRetryFrames;
-	static constexpr uint32_t kIdleReleaseFrames = 600;
-	static constexpr uint32_t kTextureRetryFrames = 300;
-
-	eastl::unique_ptr<Texture2D> texPreBlurred = nullptr;
-	eastl::unique_ptr<Texture2D> texFarBlurred = nullptr;
-	eastl::unique_ptr<Texture2D> texNearBlurred = nullptr;
-	eastl::unique_ptr<Texture2D> texBlurredFiltered = nullptr;
-	eastl::unique_ptr<Texture2D> texPostSmooth = nullptr;
-	eastl::unique_ptr<Texture2D> texPostSmooth2 = nullptr;
-	eastl::unique_ptr<Texture2D> texFocus = nullptr;
-	eastl::unique_ptr<Texture2D> texPreFocus = nullptr;
-	eastl::unique_ptr<Texture2D> texCoC = nullptr;
-	eastl::unique_ptr<Texture2D> texCoCHalf = nullptr;
-	eastl::unique_ptr<Texture2D> texCoCTile = nullptr;
-	eastl::unique_ptr<Texture2D> texCoCTileTmp = nullptr;
-	eastl::unique_ptr<Texture2D> texCoCTileDilated = nullptr;
-	// Quarter/eighth/sixteenth-resolution gather inputs. Color and signed CoC stay separate because
-	// the scene color target format is not guaranteed to have an alpha channel.
-	std::array<eastl::unique_ptr<Texture2D>, 3> texGatherColor = {};
-	std::array<eastl::unique_ptr<Texture2D>, 3> texGatherCoC = {};
-	// Bokeh shapes are provided by PostProcessing::bokehResources (shared with LensFlare)
-
-	winrt::com_ptr<ID3D11ComputeShader> UpdateFocusCS = nullptr;
-	winrt::com_ptr<ID3D11ComputeShader> CalculateCoCCS = nullptr;
-	winrt::com_ptr<ID3D11ComputeShader> CoCTileFlattenCS = nullptr;
-	winrt::com_ptr<ID3D11ComputeShader> CoCTileDilateHCS = nullptr;
-	winrt::com_ptr<ID3D11ComputeShader> CoCTileDilateVCS = nullptr;
-	winrt::com_ptr<ID3D11ComputeShader> DownsampleCS = nullptr;
-	winrt::com_ptr<ID3D11ComputeShader> DownsampleLegacyCS = nullptr;
-	winrt::com_ptr<ID3D11ComputeShader> ReduceColorCoCCS = nullptr;
-	winrt::com_ptr<ID3D11ComputeShader> ReduceColorCS = nullptr;
-	winrt::com_ptr<ID3D11ComputeShader> FarBlurCS = nullptr;
-	winrt::com_ptr<ID3D11ComputeShader> NearBlurCS = nullptr;
-	std::array<winrt::com_ptr<ID3D11ComputeShader>, 2> FarGatherCS = {};
-	std::array<winrt::com_ptr<ID3D11ComputeShader>, 2> NearGatherCS = {};
-	winrt::com_ptr<ID3D11ComputeShader> GatherPostfilterCS = nullptr;
-	winrt::com_ptr<ID3D11ComputeShader> CombinerCS = nullptr;
-	winrt::com_ptr<ID3D11ComputeShader> PostSmoothing1CS = nullptr;
-	winrt::com_ptr<ID3D11ComputeShader> PostSmoothing2AndFocusingCS = nullptr;
-
-	winrt::com_ptr<ID3D11SamplerState> linearSampler = nullptr;
-
-	virtual void SetupResources() override;
-	virtual void ClearShaderCache() override;
-	virtual void ReleaseIdleResources() override;
-	void CompileComputeShaders();
 
 	virtual void RestoreDefaultSettings() override;
 	virtual void LoadSettings(json&) override;
@@ -155,23 +100,18 @@ struct DoF : public PostProcessFeature
 	virtual bool HasDebugSection() const override { return true; }
 	virtual void DrawDebugSection() override;
 
-	virtual void Draw(TextureInfo&) override;
-	void UpdateProceduralBokehSamples(int bladeCount, float bladeRoundness, bool force = false);
-
-	/// Resolved, smoothed GPU focus in kilometres, only valid on the published frame.
-	ID3D11Texture2D* GetFocusTexture(unsigned frame) const { return frame == focusFrame && texFocus ? texFocus->resource.get() : nullptr; }
-	unsigned focusFrame = ~0u;
+	void UpdateProceduralBokehSamples(int bladeCount, float bladeRoundness);
 
 	// C4324: the aligned constants pad the struct.
 #pragma warning(push)
 #pragma warning(disable: 4324)
-	/** @brief One frame of DoF as both paths draw it (PrepareFrame). */
+	/** @brief One frame of DoF (PrepareFrame). */
 	struct Frame
 	{
 		bool run = false;             // false: the image stays as it is this frame (Target Focus without a target)
 		bool postSmoothing = false;   // the two post smoothing passes run
-		bool adaptiveGather = false;  // the setting, or a Cinematic Camera lens; the D3D11 path also needs its shaders ready
-		bool cameraLens = false;      // a Cinematic Camera lens: the D3D11 path skips the frame rather than fall back
+		bool adaptiveGather = false;  // the setting, or a Cinematic Camera lens
+		bool cameraLens = false;      // a Cinematic Camera lens
 		size_t gatherQuality = 0;     // 0: four rings, 1: five
 		int customShapeIndex = 0;     // the custom aperture, when constants.BokehMode is 1
 		DoFCB constants{};
@@ -184,7 +124,7 @@ struct DoF : public PostProcessFeature
 	 */
 	Frame PrepareFrame(float a_width, float a_height);
 
-	/** @brief a_frame's gather sample table: the custom shape's or the procedural one, as the D3D11 buffers hold them. */
+	/** @brief a_frame's gather sample table: the custom shape's or the procedural one. */
 	const std::array<BokehResources::ShapeSample, BokehResources::GATHER_SAMPLE_COUNT>& BokehSamples(const Frame& a_frame) const;
 
 	// The procedural table as last built: the ORG path reads it from the CPU.
@@ -193,30 +133,4 @@ struct DoF : public PostProcessFeature
 	float debugDistance = 0.0f;
 	float debugFocusPlane = 0.0f;
 	uint currentRef = 0;
-
-private:
-	/** @brief The D3D11 passes' shared per-frame state, defined in DoF.cpp. */
-	struct DrawPass;
-	/** @brief Updates the smoothed focus and keeps it for the next frame. */
-	void DrawUpdateFocus(DrawPass& a_pass);
-	/** @brief Computes the full-resolution circle of confusion. */
-	void DrawCalculateCoC(DrawPass& a_pass);
-	/** @brief Downsamples colour and CoC to half resolution. */
-	void DrawDownsample(DrawPass& a_pass);
-	/** @brief Builds the colour and CoC pyramid for the adaptive gather. */
-	void DrawGatherReduce(DrawPass& a_pass);
-	/** @brief Flattens CoC into tiles and dilates them. */
-	void DrawCoCTiles(DrawPass& a_pass);
-	/** @brief Runs the far and near blur or gather passes. */
-	void DrawGather(DrawPass& a_pass);
-	/** @brief Median-filters both blurred layers. */
-	void DrawGatherPostfilter(DrawPass& a_pass);
-	/** @brief Combines the sharp and blurred layers. */
-	void DrawCombiner(DrawPass& a_pass);
-	/** @brief Runs the two post smoothing passes when they are on. */
-	void DrawPostSmoothing(DrawPass& a_pass);
-
-	bool EnsurePostSmoothingTargets(const D3D11_TEXTURE2D_DESC& colorDesc);
-	// A failed creation turns the smoothing off for the session: it is not retried.
-	bool postSmoothingFailed = false;
 };

@@ -1,13 +1,13 @@
 #pragma once
 
 /**
-* The framework each Post Processing sub-effect's ORG port plugs into, in graph mode.
+* The framework each Post Processing sub-effect's ORG port plugs into.
 *
 * At the Tonemap anchor the chain runs each enabled sub-effect in ChainOrder and leaves the last image in kMAIN. The first ones
 * read the world scene in kMAIN. Without linear lighting the scene is converted into an input image first, and the result also goes
 * to kMAIN_COPY. Chain images are transient, so the graph aliases them.
 * Every listed sub-effect has an Effect here. A debug switch or a missing file is a key choice (the effect builds without that
-* part), never a hold, and an effect whose inputs cannot be read is fatal. D3D11 never runs the chain in graph mode.
+* part), never a hold, and an effect whose inputs cannot be read is fatal.
 *
 * The chain is one declared client (Frame/Declare.h). Its key is what each effect's passes depend on: its settings and frame
 * variables (Key, from the revision's values) and what is no variable yet (Update, observed each frame). A changed key builds
@@ -96,7 +96,7 @@ namespace ORGPostChain
 	{
 		UINT width = 0, height = 0;  // every chain image has kMAIN's size
 		DXGI_FORMAT mainFormat = DXGI_FORMAT_UNKNOWN;
-		DXGI_FORMAT mainCopyFormat = DXGI_FORMAT_UNKNOWN;  // the format most D3D11 sub-effects give their output
+		DXGI_FORMAT mainCopyFormat = DXGI_FORMAT_UNKNOWN;  // the format most sub-effects give their output
 	};
 
 	template <class T>
@@ -106,8 +106,7 @@ namespace ORGPostChain
 	};
 
 	/**
-	* @brief Side outputs Composite reads by name. Composite treats a group with a missing entry as that contributor being off,
-	* as the D3D11 Composite treats a missing SRV.
+	* @brief Side outputs Composite reads by name. Composite treats a group with a missing entry as that contributor being off.
 	*/
 	namespace Published
 	{
@@ -143,7 +142,7 @@ namespace ORGPostChain
 	}
 
 	/**
-	* @brief How the chain ends Composite's draw, as PostProcessing::PreProcess fuses it (#3199). Only with linear lighting, where
+	* @brief How the chain ends Composite's draw (#3199). Only with linear lighting, where
 	* Composite's own output is RGBA32F. Graded: Composite applies Color Grading's LUT and writes the grading's RGBA16F output, and
 	* Color Grading builds before it, baking the LUT only. Converted: with no grading and nothing after Composite, it applies the
 	* output conversion and writes kMAIN, which the output copy then skips. GradedLast: as Graded with nothing after it. The output
@@ -343,7 +342,7 @@ namespace ORGPostChain
 		/** @brief The whole of kMAIN. */
 		RasterProgram::Viewport FullViewport() const;
 		/**
-		* @brief For draws the D3D11 path limits to the dynamic-resolution part. The whole of kMAIN: the chain runs after the
+		* @brief For draws limited to the dynamic-resolution part. The whole of kMAIN: the chain runs after the
 		* upscale, where Upscaling locks dynamic resolution, so the dynamic part is the whole image.
 		*/
 		RasterProgram::Viewport DynamicViewport() const;
@@ -471,17 +470,11 @@ namespace ORGPostChain
 		std::span<const std::uint64_t> observed;  // from Update, as the revision carries them
 	};
 
-	/** @brief One per pipeline slot for the session. Never keep the sub-feature, since SyncPipelineResources may replace it. */
+	/** @brief One per pipeline slot for the session. Never keep the sub-feature, since PostProcessing::SetupResources makes new ones. */
 	class Effect
 	{
 	public:
 		virtual ~Effect() = default;
-
-		/**
-		* @brief Whether the port reads what the sub-feature's D3D11 SetupResources makes. Only then does the chain set the
-		* sub-feature up in graph mode.
-		*/
-		virtual bool ReadsD3D11Resources() const { return false; }
 
 		/**
 		* @brief Render thread, once, when the chain is set up. Adds the settings and frame variables Key reads to a_dependencies,
@@ -552,4 +545,3 @@ namespace ORGPostChain
 	std::unique_ptr<Effect> MakeHistogramAutoExposure();
 	std::unique_ptr<Effect> MakePhysicalLens();
 }
-

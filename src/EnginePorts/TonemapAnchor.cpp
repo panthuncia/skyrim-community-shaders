@@ -3,6 +3,7 @@
 
 #include "Features/Effects11/ORG/ORGFxRuntime.h"
 #include "Features/PostProcessing.h"
+#include "Features/PostProcessing/ORGPostProcessing.h"
 #include "Globals.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
@@ -67,7 +68,7 @@ namespace RenderGraph::Engine
 			// The FX runtime settles its passes before the anchor runs them.
 			ORGFxRuntime::Get().Prepare(fx);
 			if (globals::features::postProcessing.loaded)
-				globals::features::postProcessing.BeforeTonemapAnchor(targets);
+				ORGPostProcessing::Get().BeforeTonemap(targets);
 			return FrameAnchors::Run({ .anchor = FrameAnchors::Anchor::Tonemap, .input = static_cast<std::int32_t>(a_input), .output = static_cast<std::int32_t>(a_output) });
 		}
 	}
@@ -82,15 +83,7 @@ namespace RenderGraph::Engine
 		// Effects11 replaces the pass outright. HandlePostProcessing then fixes up the render-target state the pass would have set.
 		if (state->HandlePostProcessing(input, output))
 			return;
-		auto& postProcessing = globals::features::postProcessing;
-		const bool renderToUI = state->permutationData.RenderToUI;
-		const bool previousFallback = state->IsPostProcessingFallback();
-		const auto fallback = postProcessing.loaded ? postProcessing.PreProcess(input) : std::nullopt;
-		state->SetPostProcessingFallback(fallback.has_value());
-		// On failure the scene is still in its original target. Refraction may have routed it through kMAIN_COPY independently of
-		// the hook input.
-		a_render(fallback && *fallback != output ? static_cast<std::uint32_t>(*fallback) : a_input);
-		if (renderToUI)
-			state->SetPostProcessingFallback(previousFallback);
+		state->PublishTonemapOwner();
+		a_render(a_input);
 	}
 }

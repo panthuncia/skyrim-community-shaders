@@ -100,7 +100,7 @@ namespace ORGPostChain
 		constexpr const char* kTableName = "PostProcessing::PhysicalLens::MappingParameters";
 		constexpr const char* kLensName = "PostProcessing::PhysicalLens::Parameters";
 
-		// PhysicalLens::Draw's seeds of the ghost arguments: TraceBeams/ShadeBeams at 0, the fine draw at 12 (read as a non-indexed
+		// The seeds of the ghost arguments: TraceBeams/ShadeBeams at 0, the fine draw at 12 (read as a non-indexed
 		// draw: count, instances, then two zero words), RequestPlans/ExpandCachedJobs at 32, ReduceGhosts at 48, the area draws at 64 + 20k.
 		constexpr std::array<uint32_t, 32> kGhostSeed{ (PhysicalLensOptics::Vertices + 63) / 64, 0, 3, PhysicalLensOptics::BeamDrawVertices, 0, 0, 0, 0, 1, 0, 1,
 			0, 1, 0, 3, 0, PhysicalLensOptics::BeamDrawVertices, 0, 0, 0, 0, PhysicalLensOptics::BeamDrawVertices, 0, 0, 0, 0,
@@ -119,7 +119,7 @@ namespace ORGPostChain
 			ShaderBindings::Handle depth, previous, linearSampler, focus;
 		};
 
-		/** @brief One entry of a lens shader's push block: the kind and the D3D11 register it reads. */
+		/** @brief One entry of a lens shader's push block: the kind and the shader register it reads. */
 		struct Slot
 		{
 			enum class Kind : std::uint8_t
@@ -136,8 +136,8 @@ namespace ORGPostChain
 		using Layout = std::vector<Slot>;
 		using K = Slot::Kind;
 
-		// The shaders' resource lists, in order. A pass binds registers, as the D3D11 path does, and every entry at a register
-		// takes what is bound there, so names that share a D3D11 register share a binding.
+		// The shaders' resource lists, in order. A pass binds registers, and every entry at a register
+		// takes what is bound there, so names that share a register share a binding.
 		// trace.cs.hlsl's TRACE_RESOURCES.
 		const Layout kTraceLayout{ { K::Cbv, 0 }, { K::Cbv, 1 }, { K::Srv, 0 }, { K::Uav, 0 }, { K::Uav, 1 } };
 		// diffraction.cs.hlsl: the trace list, then its own lists.
@@ -744,7 +744,7 @@ namespace ORGPostChain
 		};
 
 		/**
-		* @brief PhysicalLens::Draw on the graph. The chain declares it on ImageEffects, Diffraction and the ghosts being on (a
+		* @brief The chain declares it on ImageEffects, Diffraction and the ghosts being on (a
 		* variable derived from Intensity above zero), so each build holds the passes of its parts. The lens model (preset,
 		* f-number, focus, zoom, coating) is CPU input: it reaches the latch and the caches, never a build. The caches (mapping,
 		* diffraction, ghost wave, planning status) are persistent resources remade through gated passes only when their inputs
@@ -893,7 +893,7 @@ namespace ORGPostChain
 				float focusM = 0.f;
 				const auto stamp = readback->Commit(a_commit, r.stamp);
 				if (camera) {
-					// As ResolveCameraFocus: a frame gap or a history reset starts the focus over at the manual distance.
+					// A frame gap or a history reset starts the focus over at the manual distance.
 					const bool reset = !focusHistory.Valid();
 					if (reset) {
 						// A readback of a run before the reset is dropped.
@@ -1434,12 +1434,11 @@ namespace ORGPostChain
 						imagingBuffer = MakeConstantBuffer(kImagingBytes, kImagingName);
 						tableBuffer = MakeConstantBuffer(kTableBytes, kTableName);
 						lensBuffer = MakeConstantBuffer(kLensBytes, kLensName);
-						// PhysicalLens::sampler: linear, border, every mip.
+						// Linear, border, every mip.
 						sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearBorder);
 						madeMapping.reset();
 					}
 					if (!candidates) {
-						// As PhysicalLens::SetupResources.
 						constexpr uint32_t sourceCount = PhysicalLens::SourceCount, perSource = PhysicalLensOptics::PathsPerSource;
 						constexpr uint32_t rayCount = 6 * perSource * 3 * PhysicalLensOptics::Vertices;
 						const auto add = [&](std::shared_ptr<org::Buffer>& a_buffer, uint32_t a_count, uint32_t a_stride, const char* a_name) {
@@ -1495,7 +1494,7 @@ namespace ORGPostChain
 			}
 
 			/**
-			* @brief The resources sized by the chain's input, as SetupResources and UpdateDiffraction size them. A new size is a new
+			* @brief The resources sized by the chain's input. A new size is a new
 			* set; a build of the old size keeps its own until it is dropped. Null, logged, when they cannot be made.
 			*/
 			std::shared_ptr<const LensSized> SizedFor(uint32_t a_width, uint32_t a_height)
@@ -1591,4 +1590,3 @@ namespace ORGPostChain
 
 	std::unique_ptr<Effect> MakePhysicalLens() { return std::make_unique<PhysicalLensEffect>(); }
 }
-

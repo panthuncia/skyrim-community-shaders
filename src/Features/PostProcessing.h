@@ -2,11 +2,6 @@
 
 #include "PostProcessing/PostProcessFeature.h"
 
-namespace RenderGraph::Engine
-{
-	struct TonemapTargets;
-}
-
 #include "PostProcessing/BokehResources.h"
 #include "PostProcessing/Border.h"
 #include "PostProcessing/CODBloom.h"
@@ -27,9 +22,6 @@ namespace RenderGraph::Engine
 
 #include <chrono>
 #include <map>
-#include <set>
-#include <optional>
-#include <tuple>
 
 struct PostProcessing : Feature
 {
@@ -82,7 +74,7 @@ struct PostProcessing : Feature
 	/**
 	 * @brief Whether the sub-feature pipeline runs this frame: Post Processing mode and owner of the tonemap.
 	 *
-	 * Otherwise PreProcess draws no sub-features, so every other entry point must bail out too.
+	 * Otherwise the chain draws no sub-features, so every other entry point must bail out too.
 	 */
 	bool IsPipelineRunning() const;
 
@@ -126,30 +118,16 @@ struct PostProcessing : Feature
 	/** @brief Binds a sub-feature's on/off to its frame variable, "PostProcessing.<slot>.enabled". At each new instance. */
 	static void BindPipelineSettings(PostProcessFeature& a_feature, FeaturePipelineIndex a_index);
 
-	/** @brief Creates the sub-feature at a pipeline slot, at its defaults and without GPU resources. */
-	static std::shared_ptr<PostProcessFeature> MakePipelineFeature(FeaturePipelineIndex idx);
-
-	/** @brief Runs the sub-feature's SetupResources once per instance. */
-	void EnsureResources(PostProcessFeature& feature);
-
-	/**
-	 * @brief Frees inactive sub-features, so disabled effects hold no GPU memory. An inactive sub-feature with resources is
-	 * replaced by a fresh instance carrying its settings and enabled state. Active ones are set up where the D3D11 path draws
-	 * them (DrawFeature), so none are made while the render graph runs the chain. Call after the auto-enabled update.
-	 */
-	void SyncPipelineResources();
-
-	/** @brief Updates the auto-enabled sub-features, then SyncPipelineResources: every draw of the pipeline starts with it. */
+	/** @brief Updates the auto-enabled sub-features. The chain starts with it. */
 	void UpdatePipeline();
 
 	/**
-	 * @brief The sub-features the tonemap chain (PreProcess) draws this frame, in draw order: the pipeline's order, those drawn
+	 * @brief The sub-features the tonemap chain draws this frame, in draw order: the pipeline's order, those drawn
 	 * after Color Grading last. Empty while bypassed. Call after UpdatePipeline.
 	 */
 	std::vector<FeaturePipelineIndex> ChainOrder() const;
 
-	/// shared_ptr, not unique_ptr: see PostProcessFeature's weak_ptr callback contract.
-	std::array<std::shared_ptr<PostProcessFeature>, static_cast<size_t>(FeaturePipelineIndex::COUNT)> pipeline;
+	std::array<std::unique_ptr<PostProcessFeature>, static_cast<size_t>(FeaturePipelineIndex::COUNT)> pipeline;
 
 	BokehResources bokehResources;
 
@@ -212,7 +190,7 @@ struct PostProcessing : Feature
 
 	[[nodiscard]] CinematicCamera::Controller& GetCinematicCamera() { return cinematicCamera; }
 
-	/** @brief Render thread, including the menu: UpdatePipeline replaces instances there. Another thread reads a setting by name (CS::AdoptedSetting). */
+	/** @brief Render thread, including the menu. Another thread reads a setting by name (CS::AdoptedSetting). */
 	template <typename T>
 	T* GetPipelineFeature(FeaturePipelineIndex idx)
 	{
@@ -230,27 +208,10 @@ struct PostProcessing : Feature
 	virtual void Prepass() override;
 
 	/**
-	 * @brief At the tonemap hook, before the Tonemap anchor runs: lets the render graph take the chain this frame
-	 * (ORGPostProcessing, in graph mode). PreProcess then draws nothing.
-	 */
-	void BeforeTonemapAnchor(const RenderGraph::Engine::TonemapTargets& a_targets);
-
-	/** @brief Whether the scene is in kMAIN_COPY at the tonemap (its input, or refraction routed it there), else in kMAIN. */
-	bool ReadsMainCopy(RE::RENDER_TARGET a_input) const;
-
-	/// Returns the untouched scene target when ISHDR must tonemap it directly.
-	std::optional<RE::RENDER_TARGET> PreProcess(RE::RENDER_TARGET a_input);
-
-	/**
-	 * @brief Whether a Post Processing bloom replaces the vanilla bloom this frame, so the HDR effect's bloom blur draws nothing (its
-	 * Render hook, and the native post chain, skip it outside the UI's 3D scenes).
+	 * @brief Whether a Post Processing bloom replaces the vanilla bloom this frame, so the post chain skips the HDR effect's
+	 * bloom blur outside the UI's 3D scenes.
 	 */
 	static bool SkipsVanillaBloom();
-	void DrawFeature(PostProcessFeature& feature, PostProcessFeature::TextureInfo& lastTexColor);
-
-	/// Render-thread scratch for the serial color chain. The returned target
-	/// differs from input, which must be the only chain texture still needed.
-	Texture2D* GetColorTarget(ID3D11Texture2D* input, DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN);
 
 	enum class Gamut : uint
 	{
@@ -267,7 +228,7 @@ struct PostProcessing : Feature
 	};
 
 	/**
-	 * @brief The conversion PreProcess applies when it copies the chain's output into the main target.
+	 * @brief The conversion applied when the chain's output is written into the main target.
 	 * @param a_colorGraded Whether Color Grading drew this frame: its output is in the display's gamut.
 	 * @param a_exposureResolved Whether Composite removed the scene pre-exposure. When false the copy divides it out.
 	 */
@@ -276,7 +237,6 @@ struct PostProcessing : Feature
 	/////////////////////////////////////////////////////////////////////////////////
 
 	bool bypass = false;
-	bool isrefraction = false;
 
 	struct ImageSpaceManager
 	{
@@ -284,60 +244,4 @@ struct PostProcessing : Feature
 	};
 
 	std::unique_ptr<ImageSpaceManager> imageSpaceManager = std::make_unique<ImageSpaceManager>();
-
-	/// Format-conversion copy pass (fullscreen triangle PS draw).
-	winrt::com_ptr<ID3D11PixelShader> copyPS = nullptr;
-	std::unique_ptr<ConstantBuffer> copyCB;
-
-	/// Shared fullscreen-triangle vertex shader for every raster pass in the
-	/// pipeline (compiled from PostProcessing/fullscreen.hlsli).
-	winrt::com_ptr<ID3D11VertexShader> fullscreenVS = nullptr;
-
-	/**
-	 * @brief Vertex shader every rasterized sub-feature draws with.
-	 * @return The shared fullscreen-triangle VS, or null until SetupResources
-	 *         succeeds; raster passes must skip when null.
-	 */
-	ID3D11VertexShader* GetFullscreenVS() const { return fullscreenVS.get(); }
-
-	/////////////////////////////////////////////////////////////////////////////////
-
-	// Tonemap-time entry is driven by PostProcessingExtensions::Main_HDRTonemapBlendCinematic_Render
-	// (Hooks.cpp), which arbitrates between this feature and Effects11. Only the refraction
-	// hook remains here, and it just flags which buffer the scene currently lives in.
-
-	struct BSImagespaceShaderRefraction_SetupTechnique
-	{
-		static void thunk(RE::BSShader* a_shader, RE::BSShaderMaterial* a_material)
-		{
-			globals::features::postProcessing.isrefraction = true;
-			func(a_shader, a_material);
-		}
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
-
-private:
-	struct RenderTargetCopy
-	{
-		ID3D11Texture2D* target;
-		PostProcessFeature::TextureInfo source;
-		Texture2D* scratch;
-		CopyCB conversion;
-	};
-
-	std::optional<RenderTargetCopy> PrepareRenderTargetCopy(
-		ID3D11Texture2D* target, PostProcessFeature::TextureInfo source, const CopyCB& conversion);
-	void CopyToRenderTarget(const RenderTargetCopy& copy);
-	bool BeginLinearProcessing(PostProcessFeature::TextureInfo& texture);
-	Texture2D* GetColorTarget(ID3D11Texture2D* input, UINT width, UINT height, DXGI_FORMAT format);
-
-	D3D11_TEXTURE2D_DESC sceneColorDesc{};
-	D3D11_TEXTURE2D_DESC mainColorDesc{};
-	/** @brief Frees pooled color targets no pass has requested for a while, e.g. after an effect is turned off or the render size changes. */
-	void ReleaseIdleColorTargets();
-
-	std::vector<std::unique_ptr<Texture2D>> colorTargets;
-	std::vector<uint32_t> colorTargetLastUse;  // frame each pooled target was last requested, parallel to colorTargets
-	uint32_t colorTargetSerial = 0;            // keeps scratch target names unique after idle ones are freed
-	std::set<std::tuple<UINT, UINT, DXGI_FORMAT, UINT>> colorTargetFailed;  // sizes and formats whose creation failed; not retried until SetupResources
 };

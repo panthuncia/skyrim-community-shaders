@@ -28,7 +28,6 @@
 //   - Catmull-Rom bicubic upsampling from FFT resolution
 //   - Configurable zero-padding ratio for wrap-around control
 
-#include "Buffer.h"
 #include "PostProcessFeature.h"
 #include "Utils/Setting.h"
 
@@ -39,14 +38,10 @@ struct PhysicalGlare : public PostProcessFeature
 	/** @brief Binds the settings the ORG chain declares on. */
 	PhysicalGlare();
 
-	bool outputReady = false;
 	virtual inline std::string GetType() const override { return "Physical Glare"; }
 	virtual inline std::string GetDisplayName() const override { return T("feature.post_processing.physical_glare.name", "Physical Glare"); }
 	virtual inline std::string GetDesc() const override { return T("feature.post_processing.physical_glare.description", "Physically based glare from aperture diffraction and ocular scattering. FFT convolution with a wavelength-dependent PSF, dual eye/lens modes, wavefront aberrations, and wide-gamut chromatic dispersion."); }
 	virtual bool IsExperimental() const override { return true; }
-	virtual bool WritesToMainTexture() const override { return false; }
-
-	TextureInfo GetGlareOutput() const { return outputReady ? TextureInfo{ texOutput->resource.get(), texOutput->srv.get() } : TextureInfo{}; }
 
 	static constexpr uint FFT_MIN = 128;
 	static constexpr uint FFT_MAX = 1024;
@@ -180,44 +175,8 @@ struct PhysicalGlare : public PostProcessFeature
 		float KernelScale;
 		float _pad11;
 	};
-	eastl::unique_ptr<ConstantBuffer> glareCB = nullptr;
 
-	// FFT work textures - RG32F (real, imaginary) per channel, ping-pong pair
-	eastl::unique_ptr<Texture2D> texFFT[3][2] = {};  // [R/G/B][ping/pong]
-
-	// PSF FFT cache (regenerated only when parameters change)
-	eastl::unique_ptr<Texture2D> texPSF_FFT[3] = {};  // [R/G/B]
-	// Static aperture response before the animated tear-film phase.
-	eastl::unique_ptr<Texture2D> texApertureBase = nullptr;
-
-	// Packed RGB IFFT real components. RGBA32F preserves the source R32F
-	// precision while allowing one filtered sample to fetch all channels.
-	eastl::unique_ptr<Texture2D> texGlarePacked = nullptr;
-
-	// Full-resolution output
-	eastl::unique_ptr<Texture2D> texOutput = nullptr;
-
-	// Sampler for bilinear upsampling
-	winrt::com_ptr<ID3D11SamplerState> linearSampler = nullptr;
-
-	// Wrap-mode sampler for chromatic blur UV scaling
-	winrt::com_ptr<ID3D11SamplerState> wrapSampler = nullptr;
-
-	// Compute shaders
-	winrt::com_ptr<ID3D11ComputeShader> thresholdCS = nullptr;
-	winrt::com_ptr<ID3D11ComputeShader> apertureCS = nullptr;
-	winrt::com_ptr<ID3D11ComputeShader> tearFilmCS = nullptr;
-	winrt::com_ptr<ID3D11ComputeShader> psfCS = nullptr;
-	static constexpr uint FFT_VARIANT_COUNT = 4;
-	std::array<winrt::com_ptr<ID3D11ComputeShader>, FFT_VARIANT_COUNT> fftRowCS = {};
-	std::array<winrt::com_ptr<ID3D11ComputeShader>, FFT_VARIANT_COUNT> fftColCS = {};
-	std::array<winrt::com_ptr<ID3D11ComputeShader>, FFT_VARIANT_COUNT> fftRowInvCS = {};
-	std::array<winrt::com_ptr<ID3D11ComputeShader>, FFT_VARIANT_COUNT> fftColInvCS = {};
-	winrt::com_ptr<ID3D11ComputeShader> multiplyCS = nullptr;
-	winrt::com_ptr<ID3D11ComputeShader> packCS = nullptr;
-	winrt::com_ptr<ID3D11ComputeShader> compositeCS = nullptr;
-
-	// PSF parameter cache - regenerate only when changed
+	// What a PSF is generated from: it is regenerated only when one of these changes.
 	struct PSFParams
 	{
 		int ApertureMode = 0;
@@ -260,31 +219,14 @@ struct PhysicalGlare : public PostProcessFeature
 		float SphericalAberration = 0.f;
 		bool UseAP1 = false;
 		float KernelScale = 0.f;
-	} cachedPSFParams;
-	bool psfDirty = true;
-	bool apertureDirty = true;
+	};
 	float tearFilmTimeAccum = 0.f;
-
-	uint currentFFTResolution = 0;
-	// A failed creation turns the glare off for the session: it is not retried.
-	bool targetsFailed = false;
-
-	virtual void SetupResources() override;
-	virtual void ClearShaderCache() override;
-	virtual void ReleaseIdleResources() override;
-	uint32_t idleFrames = 0;
-	void CompileComputeShaders();
-	void CreateFFTTextures(uint resolution);
-	void ReleaseFFTTextures();
-	bool EnsureTargets(uint resolution);
 
 	virtual void RestoreDefaultSettings() override;
 	virtual void LoadSettings(json&) override;
 	virtual void SaveSettings(json&) override;
 
 	virtual void DrawSettings() override;
-
-	virtual void Draw(TextureInfo&) override;
 
 	/// Saved settings with the lens aperture (F-stop, blades, rotation) replaced
 	/// by the Cinematic Camera values while it is active and Lens mode is
@@ -293,9 +235,6 @@ struct PhysicalGlare : public PostProcessFeature
 
 	/** @brief The FFT size a setting asks for: clamped to [FFT_MIN, FFT_MAX] and rounded up to a power of two. */
 	[[nodiscard]] static uint NormaliseFFTResolution(int a_resolution);
-
-	/** @brief The index of a_resolution's FFT shader variant (FFT_MIN is 0). */
-	[[nodiscard]] static uint GetFFTVariant(uint a_resolution);
 
 	/**
 	 * @brief The constants every glare pass reads, for a_effective at an FFT size of a_resolution over an output of
@@ -314,10 +253,4 @@ struct PhysicalGlare : public PostProcessFeature
 
 	/** @brief Whether the static aperture response generated from a_cached differs from one for a_effective. */
 	[[nodiscard]] static bool ApertureStale(const PSFParams& a_cached, const Settings& a_effective, uint a_resolution);
-
-private:
-	void DispatchFFT(ID3D11ComputeShader* shader, Texture2D* input, Texture2D* output, uint resolution);
-	void GeneratePSF(const Settings& a_effective);
-	bool NeedsPSFRegeneration(const Settings& a_effective) const;
-	bool NeedsApertureRegeneration(const Settings& a_effective) const;
 };
