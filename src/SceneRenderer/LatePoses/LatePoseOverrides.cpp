@@ -16,6 +16,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 
 namespace SceneRenderer::LatePoses
 {
@@ -25,8 +26,8 @@ namespace SceneRenderer::LatePoses
 		constexpr float kHiddenRatio = 0.01f;
 		// A factor at or above this is no shrink: the node was already as small at the frame's start, so the sampled rows are already shrunk.
 		constexpr float kNoShrink = 0.5f;
-		// Most nodes a frame may hide. A plan's scale index is 16 bits, with 0 meaning none.
-		constexpr std::size_t kMaxHidden = 64;
+		// A plan's scale index is 16 bits, with 0 meaning none. No skeleton has this many outermost hidden nodes.
+		constexpr std::size_t kMaxHidden = std::numeric_limits<std::uint16_t>::max();
 		using BoneEntry = RE::BSFlattenedBoneTree::BoneEntry;
 
 		// One search's result, holding the engine objects it names. Released on the render thread when replaced.
