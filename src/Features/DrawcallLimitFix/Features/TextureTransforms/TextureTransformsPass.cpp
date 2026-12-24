@@ -36,11 +36,13 @@ namespace SceneRenderer::Draws
 		{
 			std::uint32_t latchIndex = 0, latchOffset = 0;
 			std::uint32_t phase = 0;
-			std::uint32_t padding = 0;
+			std::uint32_t threads = 0;
 		};
 		static_assert(sizeof(Constants) == 16);
 		constexpr std::uint32_t kConstantWords = sizeof(Constants) / 4;
-		constexpr std::uint32_t kGroups = 32;  // of TextureTransformsCS's 64 threads
+		constexpr std::uint32_t kGroupThreads = 64;  // TextureTransformsCS's numthreads
+		// A thread waits for each word it loads, so the copy of the rows, a few MB, needs many threads. The entries are few.
+		constexpr std::uint32_t kCopyGroups = 512, kEntryGroups = 32;
 	}
 
 	struct TextureTransformsBindings
@@ -113,10 +115,12 @@ namespace SceneRenderer::Draws
 				commands.Barriers(batch);
 			// Copy every animated row before storing any entry, because an entry's row may belong to another group.
 			constants.phase = 0;
-			RecordDispatch(a_recording, *a_frame.program, constants, kGroups);
+			constants.threads = kCopyGroups * kGroupThreads;
+			RecordDispatch(a_recording, *a_frame.program, constants, kCopyGroups);
 			commands.Barriers(batch);
 			constants.phase = 1;
-			RecordDispatch(a_recording, *a_frame.program, constants, kGroups);
+			constants.threads = kEntryGroups * kGroupThreads;
+			RecordDispatch(a_recording, *a_frame.program, constants, kEntryGroups);
 			if (a_frame.outerBarriers)
 				commands.Barriers(batch);
 		}

@@ -11,7 +11,7 @@ cbuffer TextureTransformsConstants : register(b0)
 	uint LatchIndex;   // ByteAddressBuffer, the depth segment's BuildDrawsLatch block
 	uint LatchOffset;  // its latch in this frame slot
 	uint Phase;        // 0 copies the animated rows, 1 stores the entries into the copies
-	uint Padding;
+	uint Threads;      // the phase's threads: its groups times numthreads
 }
 
 // Row 0 is the header, with the entry count in RowOffset and the animated row count in Mask. Entries follow, then the animated rows.
@@ -31,8 +31,6 @@ static const uint kLatchAnimatedRowsRef = 392;
 static const uint kMaterialRowBytes = 1024;
 static const uint kMaterialRowHeader = 768;
 static const uint kNoAnimatedRow = 0xFFFFFFFFu;
-// Must match numthreads times kGroups in TextureTransformsPass.cpp.
-static const uint kThreads = 64 * 32;
 
 [numthreads(64, 1, 1)] void main(uint3 id : SV_DispatchThreadID)
 {
@@ -51,7 +49,7 @@ static const uint kThreads = 64 * 32;
 	if (Phase == 0) {
 		// Each animated row whole, one 16-byte word per thread.
 		const uint kWords = kMaterialRowBytes / 16;
-		[loop] for (uint w = id.x; w < animated * kWords; w += kThreads) {
+		[loop] for (uint w = id.x; w < animated * kWords; w += Threads) {
 			const uint k = w / kWords;
 			const uint installed = transforms[count + 1 + k].RowOffset;
 			if (installed == kNoAnimatedRow)
@@ -61,7 +59,7 @@ static const uint kThreads = 64 * 32;
 		}
 		return;
 	}
-	[loop] for (uint i = id.x; i < count; i += kThreads) {
+	[loop] for (uint i = id.x; i < count; i += Threads) {
 		const TextureTransformRow row = transforms[i + 1];
 		// The entry's row's copy, named by its installed header.
 		const uint rowBase = row.RowOffset / kMaterialRowBytes * kMaterialRowBytes;
