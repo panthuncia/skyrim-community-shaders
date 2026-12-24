@@ -1,7 +1,11 @@
 #pragma once
 
 #include "Buffer.h"
+#include "RenderGraph/GraphResources.h"
 #include "Utils/Setting.h"
+
+#include <memory>
+#include <string_view>
 
 struct IBL : Feature
 {
