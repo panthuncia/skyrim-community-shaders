@@ -1,0 +1,360 @@
+# Effect data on Lighting shapes with no engine effect behind it, as plugins that highlight a selection put it (the "tint" command): the
+# nearest static and NPC ahead and the first-person weapon turn green and back, with the game running and with the console open. Then an
+# engine effect on the first-person body (Ebonyflesh's shader). "tinted", "console-tinted" and "console-closed" are green, "plain",
+# "cleared" and "console-cleared" are not. Compose it with a mode: native-vulkan+effect-data.
+extends = ["base"]
+
+[run]
+timeout_s = 420
+
+# A pinned scene, so the shots compare with references: god mode, AI off, time
+# stopped at 13:00, the weather locked (SkyrimClear).
+[[steps]]
+at = "world-ready"
+frames = 0
+do = "console"
+arg = "tgm"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "tai"
+
+# tai alone leaves combat AI running. tcai stops it.
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "tcai"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "set timescale to 0"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "set gamehour to 13"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "weather"
+arg = "SkyrimClear"
+
+# Health back up and the Health Low tutorial closed, should the player be hurt: the tutorial pauses the game and keeps the
+# steps below from moving the player.
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "player.restoreav health 1000"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "menu"
+arg = "Tutorial Menu=hide"
+
+# The player put back where the save has it (Save95's player location, which CSLabCalm keeps), facing one way, so a step
+# that moved the player before this one changes no shot.
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "player.setpos x 32216"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "player.setpos y -16692"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "player.setpos z -4446"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "player.setangle x 0"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "player.setangle z 200"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "pov"
+arg = "first"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "player.unequipall"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "player.additem 12eb7 1"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "console"
+arg = "player.equipitem 12eb7"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "draw"
+arg = "1"
+
+[[steps]]
+at = "previous"
+frames = 240
+do = "shot"
+arg = "plain"
+
+[[steps]]
+at = "previous"
+frames = 60
+do = "tint"
+arg = "static,asked"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "tint"
+arg = "npc,asked"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "tint"
+arg = "weapon,asked"
+
+[[steps]]
+at = "previous"
+frames = 60
+do = "shot"
+arg = "tinted"
+
+[[steps]]
+at = "previous"
+frames = 60
+do = "tint"
+arg = "static,asked,clear"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "tint"
+arg = "npc,asked,clear"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "tint"
+arg = "weapon,asked,clear"
+
+[[steps]]
+at = "previous"
+frames = 60
+do = "shot"
+arg = "cleared"
+
+[[steps]]
+at = "previous"
+frames = 60
+do = "tint"
+arg = "static,setter"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "tint"
+arg = "npc,reported"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "tint"
+arg = "weapon,setter"
+
+[[steps]]
+at = "previous"
+frames = 60
+do = "shot"
+arg = "tinted-other"
+
+[[steps]]
+at = "previous"
+frames = 60
+do = "tint"
+arg = "static,setter,clear"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "tint"
+arg = "npc,reported,clear"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "tint"
+arg = "weapon,setter,clear"
+
+[[steps]]
+at = "previous"
+frames = 60
+do = "shot"
+arg = "cleared-other"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "menu"
+arg = "Console=show"
+
+[[steps]]
+at = "previous"
+frames = 60
+do = "tint"
+arg = "static,asked"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "tint"
+arg = "npc,asked"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "tint"
+arg = "weapon,asked"
+
+[[steps]]
+at = "previous"
+frames = 60
+do = "shot"
+arg = "console-tinted"
+
+[[steps]]
+at = "previous"
+frames = 60
+do = "tint"
+arg = "static,asked,clear"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "tint"
+arg = "npc,asked,clear"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "tint"
+arg = "weapon,asked,clear"
+
+[[steps]]
+at = "previous"
+frames = 60
+do = "shot"
+arg = "console-cleared"
+
+[[steps]]
+at = "previous"
+frames = 60
+do = "tint"
+arg = "static,asked"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "tint"
+arg = "npc,asked"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "tint"
+arg = "weapon,asked"
+
+[[steps]]
+at = "previous"
+frames = 60
+do = "menu"
+arg = "Console=hide"
+
+[[steps]]
+at = "previous"
+frames = 60
+do = "shot"
+arg = "console-closed"
+
+[[steps]]
+at = "previous"
+frames = 60
+do = "tint"
+arg = "static,asked,clear"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "tint"
+arg = "npc,asked,clear"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "tint"
+arg = "weapon,asked,clear"
+
+[[steps]]
+at = "previous"
+frames = 60
+do = "console"
+arg = "player.pms 94162"
+
+[[steps]]
+at = "previous"
+frames = 240
+do = "shot"
+arg = "engine-effect"
+
+[[steps]]
+at = "previous"
+frames = 1
+do = "console"
+arg = "player.sms 94162"
+
+[[steps]]
+at = "previous"
+frames = 240
+do = "shot"
+arg = "engine-effect-gone"
+
+[[steps]]
+at = "previous"
+frames = 10
+do = "exit"
+
+[expect]
+reach = "world-ready"
+shots = ["plain", "tinted", "cleared", "tinted-other", "cleared-other", "console-tinted", "console-cleared", "console-closed", "engine-effect", "engine-effect-gone"]
