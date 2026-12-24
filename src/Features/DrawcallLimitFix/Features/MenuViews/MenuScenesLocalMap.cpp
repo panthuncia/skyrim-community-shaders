@@ -363,7 +363,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		for (std::uint32_t r = 0; r < 4; ++r)
 			for (std::uint32_t i = 0; i < 4; ++i)
 				c.psGeometry[r][i] = 0.0f;
-		// CS's permutation block, as its BeginTechnique hook and Unified Water's SetupGeometry hook set it.
+		// CS's permutation block, as its BeginTechnique hook sets it for the engine's draws.
 		const auto& permutation = globals::state->permutationData;
 		c.descriptors[0] = descriptor;
 		c.descriptors[1] = Util::ShaderDescriptor::UploadedPixelDescriptor(descriptor, a_out.pixel, State::GetRuntimePixelBits(*shader));

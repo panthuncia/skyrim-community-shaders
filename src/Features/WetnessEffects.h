@@ -147,8 +147,6 @@ public:
 	/** @brief Advances the rain animation clock; runs once per frame, however often the feature buffer is rebuilt. */
 	virtual void Reset() override;
 
-	/** @brief Updates wetness state and binds the per-frame constant buffer. */
-	virtual void Prepass() override;
 	/** @brief Detects Splashes of Storms mod presence for compatibility handling. */
 	virtual void PostPostLoad() override;
 

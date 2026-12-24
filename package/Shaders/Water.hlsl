@@ -574,8 +574,8 @@ cbuffer PerGeometry : register(b2)
 
 #		if defined(EXTENDED_HORIZON) && defined(DCLF_BINDLESS)
 /**
- * @brief The depth state Extended Horizon draws its skirt tiles with (Features/ExtendedHorizon/SkirtDepth.cpp, GetSkirtState and the
- * narrowed viewport), applied to the clip position, since DCLF draws them in the other water's pipelines: 12 D24 steps and one
+ * @brief The depth of Extended Horizon's skirt tiles, applied to the clip position, since DCLF draws them in the other water's
+ * pipelines: 12 D24 steps and one
  * slope's bias behind coplanar water, and never past the folded depth.
  * A tile is told by its bound: the skirt gives its tiles a model radius of 1e9, and the smallest tile's scale is above 0.01.
  */

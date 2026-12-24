@@ -160,7 +160,7 @@ namespace DCLF::Features::Water::Port
 		bool linearLighting = false;  // Linear Lighting rewrites the colours (WaterMaterialUpload, WaterGeometryUpload)
 		struct Flowmap
 		{
-			bool active = false;  // Unified Water's SetupGeometry hook rewrites (UnifiedWater::GetFlowRewrite)
+			bool active = false;  // Unified Water rewrites the draw's flowmap values (UnifiedWater::GetFlowRewrite)
 			std::int32_t width = 0, height = 0, offsetX = 0, offsetY = 0;
 			bool operator==(const Flowmap&) const = default;
 		} unifiedWater;
@@ -246,7 +246,7 @@ namespace DCLF::Features::Water::Port
 
 	/**
 	 * @brief CS's extra shader descriptor for a water draw, from the one CS's BeginTechnique hook leaves: WaterFlowmapAtlas set exactly
-	 * when Unified Water's SetupGeometry hook rewrites the draw's ObjectUV and CellTexCoordOffset (a_frame.unifiedWater.active).
+	 * when Unified Water rewrites the draw's ObjectUV and CellTexCoordOffset (a_frame.unifiedWater.active).
 	 * The hook clears and sets the bit per engine draw, so the value CS's state holds is the last engine water draw's.
 	 */
 	std::uint32_t ExtraShaderDescriptor(std::uint32_t a_engine, const FrameInputs& a_frame);

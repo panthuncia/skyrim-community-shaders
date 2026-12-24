@@ -5,7 +5,6 @@
 #include "Features/DrawcallLimitFix.h"
 #include "Utils/Zones.h"
 #include "Globals.h"
-#include "EnginePorts/Engine.h"
 #include "ShaderCache.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
@@ -300,7 +299,6 @@ namespace
 		const RE::TESWorldSpace* checkedWorld = nullptr;
 		bool checkedAllowed = false;
 		RE::NiPointer<RE::NiNode> root;
-		RE::NiPointer<RE::BSPortalGraph> graph;
 		RE::NiPointer<RE::BSTriShape> donor;
 		// Root children: tile clones first, then the merged far tiles.
 		std::vector<Tile> tiles;
@@ -327,13 +325,6 @@ namespace
 
 		void Detach()
 		{
-			if (graph) {
-				auto& list = graph->alwaysRenderChildren;
-				const auto it = std::ranges::find_if(list, [&](const auto& child) { return child.get() == root.get(); });
-				if (it != list.end())
-					list.erase(it);
-				graph.reset();
-			}
 			if (root && root->parent)
 				root->parent->DetachChild(root.get());
 		}
@@ -354,28 +345,10 @@ namespace
 
 		void Attach(RE::TES* tes)
 		{
-			// Drawcall Limit Fix lists the water under the LOD water root itself and reads no portal graph.
-			if (RenderGraph::Engine::GraphMode()) {
-				if (root->parent != tes->objLODWaterRoot) {
-					Detach();
-					tes->objLODWaterRoot->AttachChild(root.get(), true);
-				}
-				return;
-			}
-			// Both the main view and the water mask/motion-vector pass traverse this list.
-			// A cell transition can replace the portal graph or clear the existing list.
-			const auto scene = RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0];
-			const auto current = scene ? scene->GetRuntimeData().portalGraph : nullptr;
-			const auto fallback = tes->lodLandRoot ? tes->lodLandRoot : tes->objLODWaterRoot;
-			if (current != graph.get() || (root->parent && root->parent != fallback))
+			// Drawcall Limit Fix lists the water under the LOD water root itself.
+			if (root->parent != tes->objLODWaterRoot) {
 				Detach();
-			if (current) {
-				graph.reset(current);
-				auto& list = current->alwaysRenderChildren;
-				if (std::ranges::none_of(list, [&](const auto& child) { return child.get() == root.get(); }))
-					list.push_back(RE::NiPointer<RE::NiAVObject>{ root.get() });
-			} else if (!root->parent) {
-				fallback->AttachChild(root.get(), true);
+				tes->objLODWaterRoot->AttachChild(root.get(), true);
 			}
 		}
 
@@ -556,7 +529,7 @@ namespace
 			const bool relayout = first || radius != control.radius || quality != control.quality;
 			if (relayout) {
 				// A detached skirt is captured whole when it is attached again, so its tiles need no transform events.
-				if (root && RenderGraph::Engine::GraphMode())
+				if (root)
 					Detach();
 				BuildLayout();
 				if (!ResizeSkirt()) {
@@ -575,8 +548,7 @@ namespace
 				map.ReadMap(world, originX, originY);
 			if (relayout || center != target) {
 				const bool heightChanged = relayout || center.z != target.z;
-				if (RenderGraph::Engine::GraphMode())
-					Detach();
+				Detach();
 				center = target;
 				root->local.translate = center;
 				if (heightChanged) {
@@ -604,13 +576,13 @@ namespace
 			RE::NiFrustumPlanes frustum{};
 			Util::ComputeFrustumPlanes(frustum, view, camera->world);
 			// The graph can draw with a later camera than this one. The extra tenth of the distance covers about six degrees of turn.
-			const float turnSlack = RenderGraph::Engine::GraphMode() ? 0.1f : 0.0f;
+			constexpr float kTurnSlack = 0.1f;
 			const auto& children = root->GetChildren();
 			for (uint16_t i = 0; i < tiles.size(); ++i) {
 				const auto& tile = tiles[i];
 				const RE::NiPoint3 position{ center.x + tile.x, center.y + tile.y, center.z };
 				// One side length leaves slack over the half-diagonal for camera motion.
-				const float slack = turnSlack * (position - camera->world.translate).Length();
+				const float slack = kTurnSlack * (position - camera->world.translate).Length();
 				const bool hide = tile.Covered(coverage) || !Util::IsSphereInFrustum(frustum, position, tile.size + slack);
 				if (children[i]->GetAppCulled() != hide)
 					DrawcallLimitFix::WriteHidden(children[i].get(), hide);
@@ -704,6 +676,11 @@ void ExtendedHorizon::OnSkyUpdate()
 		return;
 	}
 	skirt.Update(tes, player->GetPosition(), height, camera);
+}
+
+void ExtendedHorizon::PostPostLoad()
+{
+	Snapshot::RegisterCapture(&ExtendedHorizon::Capture);
 }
 
 void ExtendedHorizon::Capture(Snapshot::Builder& a_builder)

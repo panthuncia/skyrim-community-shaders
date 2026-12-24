@@ -354,7 +354,7 @@ namespace DCLF::Features::Water::Port
 		out.flowX = a_object.flowX;
 		out.flowY = a_object.flowY;
 
-		// Unified Water's SetupGeometry hook rewrites the flowmap globals and the property's cell fields before the engine reads them.
+		// Unified Water's flowmap stands in for the engine's flowmap globals and the property's cell fields.
 		std::int32_t flowmapSize = a_frame.flowmapSize;
 		std::array<float, 2> meshFlowCellOffset = a_frame.meshFlowCellOffset;
 		const auto& uw = a_frame.unifiedWater;
