@@ -570,6 +570,11 @@ namespace SceneRenderer
 		return impl->sampleSeq + 1;
 	}
 
+	std::uint64_t FrameValues::LastUpload() const
+	{
+		return impl->seq;
+	}
+
 	std::uint64_t FrameValues::SettledSample() const
 	{
 		return impl->settledSample.load(std::memory_order_acquire);

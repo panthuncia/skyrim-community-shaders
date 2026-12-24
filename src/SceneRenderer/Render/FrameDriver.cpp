@@ -32,6 +32,7 @@
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/FrameData.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
+#include "SceneRenderer/Gpu/ShadowEvents.h"
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Handoff/EntryOwnership.h"
@@ -721,6 +722,10 @@ namespace SceneRenderer
 			FrameValues::Get().SetLatePoses(t.latePlan);
 			// The render's upload of what the ticket's sampling job (and any before it) staged. A repeated render uploads again.
 			(void)FrameValues::Get().Kick(t.globals, t.valuesSample);
+			if (ShadowEvents::On()) {
+				const auto* batches = FrameValues::Get().ViewBatches();
+				ShadowEvents::BeginRender(t.valuesSample, FrameValues::Get().LastUpload(), batches ? batches->casterSerial : 0);
+			}
 		}
 		{
 			DCLF_ZONE("CS.DCLF.BF.MakeFramePayload");

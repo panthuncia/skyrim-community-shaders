@@ -19,6 +19,7 @@
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Extensions/TableFamilies.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
+#include "SceneRenderer/Gpu/ShadowEvents.h"
 #include "SceneRenderer/Render/Direct/Cull.h"
 #include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
@@ -90,6 +91,7 @@ namespace DCLF::Features::Fades
 		KeptWholeArray<FadeNodeState> cpuStates;
 		std::vector<FadeNodeState> observerStates;
 		std::vector<std::pair<std::uint32_t, std::uint32_t>> reported;
+		std::vector<std::uint8_t> openRoots;  // with ShadowEvents only
 
 		/** @brief Backing for a CullFrame's spans, recycled once no cull holds it. */
 		struct FrameStorage
@@ -376,6 +378,8 @@ namespace DCLF::Features::Fades
 			std::vector<FadeEvent>& events;
 			std::vector<std::uint32_t>& marked;      // cpuStates.Mark is not thread-safe, so marks are applied after the chunks
 			std::span<const std::uint8_t> animated;
+			std::span<const std::uint8_t> casters;  // ShadowEvents::CasterRoots, empty without the events
+			std::vector<std::uint8_t>& open;        // by root: ShadowEvents::OnRoots'
 		};
 
 		/** @brief Matches FadeStateCS's ReportMilestone. Unlike the GPU list, this one never overflows. */
@@ -442,6 +446,12 @@ namespace DCLF::Features::Fades
 			}
 			// Same rule as BuildDrawsCS's SeedState. Prefer the root's own state, then its seed's, then its row's.
 			const FadeNodeState& effective = state.generation == row.generation ? state : (merged ? root.initial : row.initial);
+			if (listed && a_slot < a_context.casters.size() && a_context.casters[a_slot]) {
+				// A root that waits for its seed or its bound changes once it has them.
+				const bool known = merged && a_slot < a_context.bounds.size() && a_context.bounds[a_slot].generation == root.generation;
+				a_context.open[a_slot] = !known || (input.frame.lodAdjust != 0.0f && FadeState::MayChange(state, root, a_context.bounds[a_slot].centre, input.frame,
+																						 ShadowEvents::kFadeReach, (a_context.casters[a_slot] & ShadowEvents::kLodSkin) != 0));
+			}
 			if (!input.observer)
 				storage.rootStates[a_slot] = effective;
 			storage.rootWords[a_slot] = listed ? RootWordOf(effective, state, row, input.sceneFrame) : 0u;
@@ -564,12 +574,16 @@ namespace DCLF::Features::Fades
 			const auto& bounds = ProducerRootBounds();
 			storage->rootBounds.assign(bounds.begin(), bounds.end());
 			const auto animated = CountAnimated(*input, list);
+			const bool tells = ShadowEvents::On() && !observer;
+			const auto casters = tells ? ShadowEvents::CasterRoots() : std::span<const std::uint8_t>{};
+			if (tells)
+				openRoots.assign(roots, 0);
 			TracyCZoneValue(fPrep, steps);
 			TracyCZoneEnd(fPrep);
 			TracyCZoneN(fSteps, "CS.DCLF.FadeCpuStage.Steps", true);
 			::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.FadeCpuStage.Roots", steps, kRootGrain, [&](std::size_t a_begin, std::size_t a_end) {
 				const std::size_t chunk = a_begin / kRootGrain;
-				StepContext context{ *input, list, seeds, bounds, *storage, states, chunkEvents[chunk], chunkMarked[chunk], animated };
+				StepContext context{ *input, list, seeds, bounds, *storage, states, chunkEvents[chunk], chunkMarked[chunk], animated, casters, openRoots };
 				for (std::size_t r = a_begin; r < a_end; ++r)
 					StepRoot(context, slotAt(r));
 			});
@@ -585,6 +599,8 @@ namespace DCLF::Features::Fades
 				if (input->scene && input->scene->fadeWriteBack)
 					PostCpuFadeEvents(*input->scene->fadeWriteBack, input->sceneFrame, std::move(events));
 			}
+			if (tells)
+				ShadowEvents::OnRoots(a_producer.seq, storage->rootWords, openRoots, storage->rootBounds);
 			Direct::PublishCullFrame(MakeCullFrame(*input, a_producer.seq, storage));
 		}
 

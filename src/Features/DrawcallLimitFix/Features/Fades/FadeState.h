@@ -31,6 +31,13 @@ namespace DCLF
 		void AnimatedUpdate(FadeNodeState& a_state, const FadeRootStatic& a_root, const float a_centre[3], const FadeFrame& a_frame, std::uint32_t a_updates);
 
 		/**
+		 * @brief Whether the next update could change whether the root is fully faded in, or with a_lod its LOD level, when the camera
+		 * and the root come up to a_reach closer or farther. After this render's update. An update that a script or the animation job
+		 * makes on a settled root is not foreseen.
+		 */
+		bool MayChange(const FadeNodeState& a_state, const FadeRootStatic& a_root, const float a_centre[3], const FadeFrame& a_frame, float a_reach, bool a_lod);
+
+		/**
 		 * @brief Render side. The fade update's inputs for this render: the engine's values from the frame ticket
 		 * (TicketPart::Fades). The step scales with the game updates the adopted snapshot stands for.
 		 * a_camera may be null.
