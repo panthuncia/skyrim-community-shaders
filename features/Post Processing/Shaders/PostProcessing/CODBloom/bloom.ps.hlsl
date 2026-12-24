@@ -24,7 +24,7 @@ struct BloomConstants
 	float Threshold;
 	// upsample
 	float UpsampleRadius;
-	float UpsampleMult;  // in composite: bloom mult
+	float UpsampleMult;
 	float CurrentMipMult;
 };
 
@@ -119,14 +119,4 @@ float4 PS_Upsample(FullscreenTriangleVSOutput input) : SV_Target
 #else
 	return float4(col, 1);
 #endif
-};
-
-float4 PS_Composite(FullscreenTriangleVSOutput input) : SV_Target
-{
-	float2 px_size = fwidth(input.TexCoord);
-	float2 uv = input.TexCoord;
-
-	float3 col = TexColor[input.Position.xy].rgb + UpsampleCOD(TexBloomIn, uv, px_size * Bloom.UpsampleRadius).rgb * Bloom.UpsampleMult;
-
-	return float4(col, 1);
 };
