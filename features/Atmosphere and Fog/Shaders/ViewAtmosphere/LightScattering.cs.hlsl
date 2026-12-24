@@ -240,7 +240,8 @@ bool IsCellHidden(ViewAtmosphere::Grid grid, uint3 coord, uint margin)
 /** @brief Frames between lighting updates: 1 where visible surfaces can sample the cell, 2 beside those cells, 4 deeper behind geometry. */
 uint GetUpdateInterval(ViewAtmosphere::Grid grid, uint3 coord)
 {
-	[branch] if (FarthestDepthMips == 0u || !IsCellHidden(grid, coord, 1u)) return 1u;
+	// Without mips no cell counts as hidden.
+	[branch] if (!IsCellHidden(grid, coord, 1u)) return 1u;
 	return IsCellHidden(grid, coord, 2u) ? 4u : 2u;
 }
 
