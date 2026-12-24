@@ -22,12 +22,15 @@
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/PassBuilders.h>
 #include <Render/LatchBlock.h>
+#include <Render/RunSlots.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/Buffers/Buffer.h>
 #include <Resources/ExternalTextureResource.h>
 #include <Resources/VersionedTexture.h>
+#include <rhi_feature_info.h>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstring>
 #include <optional>
@@ -62,10 +65,19 @@ namespace
 		ShaderBindings::Latch copy;
 	};
 
+	/** @brief A run's copies, for the pass that is recorded at execution. */
+	struct RunCopies
+	{
+		std::array<ORGLocalShadows::Copy, ORGLocalShadows::kMaxCopies> copies{};
+		std::uint32_t count = 0;
+	};
+
 	/** @brief Made once at Setup and kept for the session, whatever the cache's shape. */
 	struct LocalShadowShared
 	{
 		RenderGraph::Programs::Fixed<ComputeProgram> program;
+		// The latch's copies again, for WholeSliceCopyPass.
+		std::shared_ptr<const org::RunSlots<RunCopies>> runCopies = std::make_shared<const org::RunSlots<RunCopies>>();
 		// Every slot the setting allows, so a new slot count changes nothing here.
 		std::unique_ptr<GraphResources::StructuredBuffer> data;
 		std::shared_ptr<org::LatchBlock> latch;
@@ -86,9 +98,14 @@ namespace
 		RenderGraph::Frame::DeclaredTexture2D texture;
 	};
 
-	/** @brief What the client's registration depends on: only whether the cache is on. A new resolution or slot count is a version. */
+	/**
+	* @brief What the client's registration depends on: whether the cache is on, and which pass fills it. Within one kind of pass a
+	* new resolution or slot count is a version.
+	*/
 	struct LocalShadowClientKey
 	{
+		bool wholeSlices = false;  // WholeSliceCopyPass, else ShadowCopyPass
+
 		friend bool operator==(const LocalShadowClientKey&, const LocalShadowClientKey&) = default;
 	};
 
@@ -130,7 +147,16 @@ namespace
 		return sixteenBits ? DXGI_FORMAT_R16_UNORM : DXGI_FORMAT_R32_FLOAT;
 	}
 
-	/** @brief The graph's copy writes the cache as a storage image. */
+	/** @brief Whether the device can copy a slice of the engine map into the cache as it is, without a shader. */
+	bool CanCopyWholeSlices(DXGI_FORMAT a_engine, DXGI_FORMAT a_cache)
+	{
+		const bool sameTexels = a_cache == DXGI_FORMAT_R16_UNORM || a_engine == DXGI_FORMAT_R32_TYPELESS || a_engine == DXGI_FORMAT_D32_FLOAT;
+		::FixedFunctionFeatureInfo features{};
+		const auto device = org::host::Device(*RenderGraphRuntime::Get().Host());
+		return sameTexels && rhi::IsOk(device.QueryFeatureInfo(&features.header)) && features.depthColorCopies;
+	}
+
+	/** @brief The shader's copy writes the cache as a storage image. */
 	D3D11_TEXTURE2D_DESC LocalShadowCacheDesc(std::uint32_t a_resolution, std::uint32_t a_slots, DXGI_FORMAT a_format)
 	{
 		D3D11_TEXTURE2D_DESC desc{};
@@ -170,6 +196,78 @@ namespace
 			RenderGraph::Fatal(ORGLocalShadows::kName, "the cache could not be made and exported");
 		return made;
 	}
+
+	struct WholeSliceBindings
+	{
+		org::ResourceBindingToken source, cache;
+	};
+
+	struct WholeSliceFrame
+	{
+		std::shared_ptr<const org::RunSlots<RunCopies>> copies;
+		std::shared_ptr<const RenderGraph::RunGate> gate;
+		bool operator==(const WholeSliceFrame&) const = default;
+	};
+
+	/**
+	* @brief Copies the run's slices with the hardware's copy, for a cache with the engine map's resolution. A copy command names its
+	* slices, so the pass is recorded at execution. Its list is kept while the slices stay the same.
+	*/
+	class WholeSliceCopyPass final : public org::TypedRenderGraphPass<WholeSliceCopyPass, WholeSliceFrame, WholeSliceBindings>
+	{
+	public:
+		WholeSliceCopyPass(const LocalShadowShared& a_shared, const LocalShadowCache& a_cache, FrameAnchors::Texture a_source) :
+			copies(a_shared.runCopies), gate(a_shared.gate), source(std::move(a_source)), cache(a_cache.texture->Versioned()) {}
+
+		WholeSliceBindings Declare(org::PassBuilder& a_builder)
+		{
+			a_builder.PreferQueue(org::QueueKind::Graphics);
+			return { a_builder.CopySource(source), a_builder.CopyDestination(org::ResourceResolverAndRange(*cache)) };
+		}
+
+		void Revision(std::vector<std::uint64_t>& a_out) const { FrameAnchors::RevisionOf(a_out, copies.get(), gate.get(), cache.get()); }
+
+		WholeSliceFrame Prepare(const WholeSliceBindings&, const org::PassPrepareContext&) const { return { copies, gate }; }
+
+		static constexpr bool kRecordKeyedBySkip = true;
+		static constexpr bool kRecordOnWorker = true;
+
+		// Every run starts with the gate closed, so a run without copies never repeats an earlier submission's.
+		static bool SkipsAtExecution(const WholeSliceBindings&, const WholeSliceFrame& a_frame, const org::PassRecordContext& a_recording)
+		{
+			return !a_frame.gate->IsOpen(a_recording.Run(), 0);
+		}
+
+		static std::uint64_t RecordKeyAtExecution(const WholeSliceBindings&, const WholeSliceFrame& a_frame, const org::PassRecordContext& a_recording)
+		{
+			const auto run = a_frame.copies->Find(a_recording.Run());
+			std::uint64_t key = 0;
+			for (std::uint32_t copy = 0; run && copy < run->count; ++copy) {
+				const auto& slices = run->copies[copy];
+				key = (key ^ (1u << 16 | slices.sourceSlice << 8 | slices.targetSlot)) * 0x100000001B3ull;
+			}
+			return key;
+		}
+
+		static void Record(const WholeSliceBindings& a_bindings, const WholeSliceFrame& a_frame, org::PassRecordContext& a_recording)
+		{
+			const auto run = a_frame.copies->Find(a_recording.Run());
+			if (!run)
+				return;
+			const auto sourceHandle = a_recording.Resolve(a_bindings.source).GetHandle();
+			const auto cacheHandle = a_recording.Resolve(a_bindings.cache).GetHandle();
+			// No extent: D3D12 copies a depth subresource only whole.
+			for (std::uint32_t copy = 0; copy < run->count; ++copy)
+				a_recording.Commands().CopyTextureRegion({ .texture = cacheHandle, .arraySlice = run->copies[copy].targetSlot },
+					{ .texture = sourceHandle, .arraySlice = run->copies[copy].sourceSlice });
+		}
+
+	private:
+		std::shared_ptr<const org::RunSlots<RunCopies>> copies;
+		std::shared_ptr<const RenderGraph::RunGate> gate;
+		FrameAnchors::Texture source;  // the engine's shadow maps slot
+		std::shared_ptr<org::VersionedTexture> cache;
+	};
 
 	// A gated dispatch per possible copy, each reading its latch row.
 	struct CopyBindings
@@ -277,7 +375,8 @@ namespace
 	};
 
 	/** @brief The registration while the cache is on: the copies of a_cache, at the start of the revision that adopts it. */
-	void MakeLocalShadowClient(const std::shared_ptr<LocalShadowShared>& a_shared, const std::shared_ptr<const LocalShadowCache>& a_cache, FrameAnchors::ClientDesc& a_client)
+	void MakeLocalShadowClient(const LocalShadowClientKey& a_key, const std::shared_ptr<LocalShadowShared>& a_shared, const std::shared_ptr<const LocalShadowCache>& a_cache,
+		FrameAnchors::ClientDesc& a_client)
 	{
 		a_client.id = kClientId;
 		// The slots' data first. The copy does not depend on it.
@@ -289,14 +388,17 @@ namespace
 		a_client.passes.push_back({ .name = "cs.llf.local-shadow-copy",
 			.anchor = FrameAnchors::Anchor::EarlyPrepass,
 			.order = 101,
-			.kind = FrameAnchors::PassKind::Compute,
-			.make = [a_shared, a_cache]() -> std::shared_ptr<org::RenderPass> {
+			.kind = a_key.wholeSlices ? FrameAnchors::PassKind::Copy : FrameAnchors::PassKind::Compute,
+			.make = [a_shared, a_cache, wholeSlices = a_key.wholeSlices]() -> std::shared_ptr<org::RenderPass> {
 				// A new engine texture is a new import, which rebuilds the anchors.
 				auto shadowMaps = FrameAnchors::EngineTexture(FrameAnchors::Depth(kShadowMaps));
 				if (!shadowMaps)
 					return nullptr;
+				if (wholeSlices)
+					return std::make_shared<WholeSliceCopyPass>(*a_shared, *a_cache, std::move(shadowMaps));
 				return std::make_shared<ShadowCopyPass>(*a_shared, *a_cache, std::move(shadowMaps));
-			} });
+			},
+			.atExecution = a_key.wholeSlices });
 		a_client.registerResources = [a_shared, a_cache](org::RenderGraph& a_graph) {
 			a_cache->texture->Register(a_graph);
 			a_shared->data->Register(a_graph);
@@ -308,7 +410,13 @@ namespace
 			const org::RunRef run = org::host::CurrentRun(*graphHost);
 			// A frame that staged nothing opens no copy, since the engine's slices are not this frame's. The data stays as last staged.
 			if (std::exchange(a_shared->staged, false)) {
+				// For both kinds of pass: the newest registration's commit also serves an older one the schedule still holds.
 				a_shared->latch->Write(run, 0, std::as_bytes(std::span(a_shared->copies)));
+				auto copies = std::make_shared<RunCopies>();
+				copies->count = a_shared->copyCount;
+				for (std::uint32_t copy = 0; copy < a_shared->copyCount; ++copy)
+					copies->copies[copy] = { a_shared->copies[copy].sourceSlice, a_shared->copies[copy].targetSlice };
+				a_shared->runCopies->Store(run, std::move(copies));
 				for (std::uint32_t copy = 0; copy < a_shared->copyCount; ++copy)
 					a_shared->gate->OpenDispatch(copy, a_shared->groups, a_shared->groups);
 			}
@@ -326,14 +434,17 @@ struct ORGLocalShadows::Impl
 	RenderGraph::Frame::DeclaredClient client;
 	// Whether a registration switched in. Before the first, the frame has no cache.
 	bool clientAdopted = false;
+	// Whether the adopted registration copies whole slices, which only fits a cache with the engine map's resolution.
+	bool wholeSlices = false;
 	// Adopted() once per frame.
 	mutable std::uint64_t shapeFrame = UINT64_MAX;
 	mutable Shape shape;
 
 	/** @brief Inside the adoption point of the revision that switched in the registration. */
-	void Adopt()
+	void Adopt(const LocalShadowClientKey& a_key)
 	{
 		clientAdopted = true;
+		wholeSlices = a_key.wholeSlices;
 		shapeFrame = UINT64_MAX;
 	}
 };
@@ -378,19 +489,21 @@ void ORGLocalShadows::Setup(std::uint32_t a_dataStride, std::uint32_t a_capacity
 	using namespace RenderGraph::Frame;
 	const auto& settings = LocalShadowSettings();
 	auto* state = made.get();
+	// Neither the formats nor the device change in a session.
+	const bool canCopyWhole = CanCopyWholeSlices(static_cast<DXGI_FORMAT>(Inputs(nullptr).Get(Vars::EngineShadowMap()).format), made->cache->texture->Desc().Format);
 	made->client = DeclareClient<LocalShadowClientKey>(
-		kClientId, DependsOn(settings.EnableLocalShadows, Vars::EngineShadowMap()),
-		[](const Inputs& a_in) -> std::optional<LocalShadowClientKey> {
+		kClientId, DependsOn(settings.EnableLocalShadows, settings.LocalShadowResolution, Vars::EngineShadowMap()),
+		[canCopyWhole](const Inputs& a_in) -> std::optional<LocalShadowClientKey> {
 			if (!LocalShadowCacheOn(a_in))
 				return std::nullopt;
-			return LocalShadowClientKey{};
+			return LocalShadowClientKey{ .wholeSlices = canCopyWhole && LocalShadowCacheResolution(a_in) == a_in.Get(Vars::EngineShadowMap()).size.width };
 		},
-		[state](const LocalShadowClientKey&, FrameAnchors::ClientDesc& a_client) {
-			MakeLocalShadowClient(state->shared, state->cache, a_client);
-			logger::info("[ORG] LLF local shadows: a client for the next revision, copying into the cache");
+		[state](const LocalShadowClientKey& a_key, FrameAnchors::ClientDesc& a_client) {
+			MakeLocalShadowClient(a_key, state->shared, state->cache, a_client);
+			logger::info("[ORG] LLF local shadows: a client for the next revision, copying into the cache {}", a_key.wholeSlices ? "as whole slices" : "with a shader");
 			return true;
 		},
-		[state](const LocalShadowClientKey&) { state->Adopt(); });
+		[state](const LocalShadowClientKey& a_key) { state->Adopt(a_key); });
 	impl = std::move(made);
 	logger::info("[ORG] LLF local shadows run on the render graph at EarlyPrepass; the cache and its client follow the frame revisions");
 }
@@ -418,7 +531,7 @@ ORGLocalShadows::Shape ORGLocalShadows::Adopted() const
 	shape.engineSlices = engine.slices;
 	// The copy tree-reduces the engine's texels, so the ratio must be a power of two. A cache made for newer values waits for them.
 	const bool copyable = shape.resolution > 1 && shape.engineResolution % shape.resolution == 0 && std::has_single_bit(shape.engineResolution / shape.resolution);
-	if (copyable)
+	if (copyable && (!impl->wholeSlices || shape.resolution == shape.engineResolution))
 		impl->shape = shape;
 	return impl->shape;
 }
