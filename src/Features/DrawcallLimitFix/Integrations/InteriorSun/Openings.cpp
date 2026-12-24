@@ -322,7 +322,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 			return { a_a[1] * a_b[2] - a_a[2] * a_b[1], a_a[2] * a_b[0] - a_a[0] * a_b[2], a_a[0] * a_b[1] - a_a[1] * a_b[0] };
 		}
 
-		/** @brief The grid of an axis (InteriorSunOpenings.cpp, Detector::FitGrid): cells of half the smallest opening, larger for a room past the largest grid. */
+		/** @brief The grid of an axis: cells of half the smallest opening, larger for a room past the largest grid. */
 		bool FitGrid(const Float3& a_ray, float a_minimumWidth, const std::vector<std::array<float, 4>>& a_bounds, Grid& a_out)
 		{
 			a_out.ray = a_ray;
@@ -417,7 +417,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 			return true;
 		}
 
-		/** @brief The detection's dispatches, as Detector::BuildFace runs them (InteriorSunOpenings.cpp). */
+		/** @brief The detection's dispatches. */
 		std::vector<Step> MakeSteps(const Grid& a_grid, const Limits& a_limits, std::uint32_t a_axis)
 		{
 			struct Level

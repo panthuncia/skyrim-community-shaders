@@ -40,7 +40,7 @@ namespace DCLF::Integrations::InteriorSun
 
 		std::uint32_t RuleCodeOf(const Api::LightingJoinView& a_view) { return (a_view.contributorBits & kPaneRule) >> kPaneRuleShift; }
 
-		// Interior Sun's scan takes rigid shapes only.
+		// Rigid shapes only.
 		bool Pane(const Api::LightingJoinView& a_view)
 		{
 			const std::uint32_t code = RuleCodeOf(a_view);
@@ -57,7 +57,7 @@ namespace DCLF::Integrations::InteriorSun
 			       InteriorSunWindows::Passes(code, MeshClass(a_view));
 		}
 
-		// As the D3D11 path's scan chooses its shell (InteriorSunWindows.cpp, CollectPanes).
+		// The static shapes that close a room to the sun: rigid, casting shadows, and not see-through.
 		bool InShell(const Api::LightingJoinView& a_view)
 		{
 			return (a_view.FactValue(referenceFact) & kStaticBase) != 0 && !a_view.Skinned() &&
@@ -74,8 +74,7 @@ namespace DCLF::Integrations::InteriorSun
 		// Game side, once per sun fit.
 		bool HoldCascades()
 		{
-			auto& sun = globals::features::interiorSun;
-			sun.sunFitHoldsCascades = true;
+			const auto& sun = globals::features::interiorSun;
 			return sun.loaded && sun.settings.StabilizeShadows && sun.isInteriorWithSun.load(std::memory_order_relaxed);
 		}
 

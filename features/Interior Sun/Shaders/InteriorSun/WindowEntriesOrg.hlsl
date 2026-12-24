@@ -1,5 +1,4 @@
-// Drawcall Limit Fix's window entry maps (DCLF::Integrations::InteriorSun, WindowEntries.cpp), the native counterpart of
-// WindowShadow.hlsl and Utility.hlsl's INTERIOR_WINDOW_PANE. Each cascade's entry map is drawn with that cascade's own shadow
+// Drawcall Limit Fix's window entry maps (DCLF::Integrations::InteriorSun, WindowEntries.cpp). Each cascade's entry map is drawn with that cascade's own shadow
 // view: its VS_PerFrame copy in the view block gives the camera, so an entry lines up with 2x2 texels of the cascade.
 // - PaneVS/PanePS: one pane, its vertices pulled from the geometry's buffers, its transform from the frame's placements.
 //   With WINDOW_ENTRY_ERASE it writes no entry instead, where a pane covers detected openings (OpeningsOrg.hlsl).

@@ -178,7 +178,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		 */
 		const char* TexcoordsOf(const RE::BSShaderMaterial* a_material, std::array<float, 4>& a_out)
 		{
-			// Texcoord buffer 0, which InteriorSunWindows.cpp reads too: its panes do not follow the engine's flips.
+			// Texcoord buffer 0: the panes do not follow the engine's flips.
 			const auto read = WriterPublish::TryTexcoordsAt(a_material, 0, FrameGlobals::Current().material.vanilla.textureFlips, a_out);
 			if (read == WriterPublish::TexcoordRead::NotHeld)
 				return "its material has no texcoord record";
@@ -234,7 +234,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			block.firstIndex = geometry.firstIndex;
 			block.mask = maskBinding.index;
 			block.sampler = samplerBinding.index;
-			// The engine's alpha test reference where the pane has one, else half way (WindowShadow.hlsl's PaneConstants).
+			// The engine's alpha test reference where the pane has one, else half way.
 			block.alphaReference = (object.flags & kObjectAlphaTest) ? static_cast<float>((object.flags >> kObjectAlphaThresholdShift) & 0xFFu) / 255.0f : 0.5f;
 			block.transmitOnly = rule ? (rule->transmitOnly ? 1u : 0u) : 0u;
 			std::array<float, 4> texcoord;
