@@ -1,5 +1,5 @@
 # Which deformed objects of the ray scene are posed: those whose pose changed, and no others. In every one of 60 frames after each other the GPU makes
-# the pose of every one of them, and compares it with what the ray scene has: in the guard fight of shadow-pose, in Dragonsreach, and in a
+# the pose of every one of them, and compares it with what the ray scene has: in the guard fight of Save95, in Dragonsreach, and in a
 # forest beside Riverwood, first in the wind and then while the free camera holds the game's time.
 # Compose it: native-vulkan+ray-scene-poses, native-d3d12+ray-scene-poses.
 extends = ["base"]

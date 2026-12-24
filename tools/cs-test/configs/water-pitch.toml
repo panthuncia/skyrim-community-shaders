@@ -1,10 +1,10 @@
-# Water reflections while the camera pitches: Lake Ilinalta from Bleak Falls Barrow's terrace (clouds-water's
-# place, no clip), first person facing west-south-west, the camera pitched down through the lake and then up through it by the input
+# Water reflections while the camera pitches: Lake Ilinalta from Bleak Falls Barrow's terrace (no
+# clip), first person facing west-south-west, the camera pitched down through the lake and then up through it by the input
 # thread ("mouse rate": background-safe, and late look sees the counts between the game's polls; native only), a 30-frame burst in
 # each sweep. The lake's screen-space reflections of the shore are crisp: a reflection drawn with another moment's camera than the
 # frame lags on repeats and snaps back on each snapshot's first render. The harness keeps only a few burst PNGs, so look at the kept
-# frames or copy them while the run goes. Compose it with a cap so native repeats snapshots and Camera Latency Fix for late look:
-# native-vulkan+water-pitch+cap30+camfix (native-d3d12 too).
+# frames or copy them while the run goes. Compose it with a native mode, and with a
+# config that sets "Update Rate Cap" to 30 (so native repeats snapshots) and turns Camera Latency Fix's late look on.
 extends = ["base"]
 steps = """
 world-ready     console tgm

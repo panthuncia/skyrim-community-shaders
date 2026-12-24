@@ -1,6 +1,6 @@
-# perf-quick with the TAA upscale method on every mode (no Streamline difference between them). A short frame-rate sample at the autoloaded save: god mode (a wolf attacks there), 600 frames to settle, then 900 frames
-# between the "start" and "end" marks. Compose it with a mode: guest+perf-quick, native-vulkan+perf-quick,
-# native-d3d12+perf-quick. Read the [Perf] lines between the marks.
+# A short frame-rate sample with the TAA upscale method in every mode (no Streamline difference between them),
+# at the autoloaded save: god mode (a wolf attacks there), 600 frames to settle, then 900 frames between the "start" and "end" marks. Compose it with a mode: guest+perf-taa, native-vulkan+perf-taa,
+# native-d3d12+perf-taa. Read the [Perf] lines between the marks.
 extends = ["base"]
 steps = """
 world-ready  console tgm

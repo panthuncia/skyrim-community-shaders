@@ -1,6 +1,6 @@
 # The ray scene's checks on the device (CS_DCLF_RAY_SCENE=1, CS_DCLF_RAY_SCENE_VERIFY=1): the smoke check builds a small
 # acceleration structure and traces it, the census counts the scene's triangles, and the pass and memory lists are written with the
-# feature on, to compare with ray-scene-off's. The GPU memory ledger checks every submission. Read the "[RayScene]" lines.
+# feature on, to compare with a run without this config's. The GPU memory ledger checks every submission. Read the "[RayScene]" lines.
 # Compose it: native-vulkan+ray-scene, native-d3d12+ray-scene.
 extends = ["base"]
 steps = """
