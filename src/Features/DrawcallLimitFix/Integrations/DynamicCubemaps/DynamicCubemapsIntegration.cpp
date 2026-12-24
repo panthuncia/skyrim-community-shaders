@@ -1,5 +1,4 @@
-// Dynamic Cubemaps: its reflections and environment cubemaps (t30, t31) as frame textures. The callback reads the feature live.
-// On the feature's render-graph path the views are its BC6H cubemaps' exports, so commits read the published cubemaps.
+// Dynamic Cubemaps: its reflections and environment cubemaps (t30, t31) as frame textures. Their callbacks read the feature live.
 
 #include "Features/DrawcallLimitFix/Integrations/DynamicCubemaps/DynamicCubemaps.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
@@ -12,28 +11,17 @@ namespace DCLF::Integrations::DynamicCubemaps
 {
 	namespace
 	{
-		// The view PostDeferred binds at t31: a persistent BC6H cubemap made at setup, so last frame's binding. Null without the feature.
-		void* EnvironmentView()
-		{
-			const auto& dynamicCubemaps = globals::features::dynamicCubemaps;
-			return dynamicCubemaps.loaded && dynamicCubemaps.envTextureBC6H ? dynamicCubemaps.envTextureBC6H->srv.get() : nullptr;
-		}
+		// Set, so a face's own pass reads the cubemaps too.
+		void* NoView() { return nullptr; }
 
-		// The view PostDeferred last bound at t30, last frame's choice. Null before its first PostDeferred or without the feature.
-		void* ReflectionsView()
-		{
-			const auto& dynamicCubemaps = globals::features::dynamicCubemaps;
-			return dynamicCubemaps.loaded ? dynamicCubemaps.boundReflectionsView : nullptr;
-		}
-
-		// The published id of that view: which of the two cubemaps PostDeferred picked. Empty when it bound none.
+		// Which of the two BC6H cubemaps the last frame's PostDeferred picked. Empty when it picked none.
 		std::string_view ReflectionsId()
 		{
 			const auto& dynamicCubemaps = globals::features::dynamicCubemaps;
 			return dynamicCubemaps.loaded ? dynamicCubemaps.boundReflectionsId : std::string_view{};
 		}
 
-		// The environment cubemap's id while PostDeferred binds it at t31.
+		// The environment cubemap, once it holds a capture.
 		std::string_view EnvironmentId()
 		{
 			const auto& dynamicCubemaps = globals::features::dynamicCubemaps;
@@ -43,11 +31,8 @@ namespace DCLF::Integrations::DynamicCubemaps
 		void Install(Api::InstallContext& a_context)
 		{
 			// t30 holds the reflections cubemap while water reflections were active, else the environment one.
-			a_context.RegisterFrameTexture({ .name = "dynamic cubemaps reflections", .textureRegister = kReflectionsRegister,
-				.view = &ReflectionsView,
-				.graphResources = { ORGDynamicCubemaps::kEnvReflectionsBC6HId, ORGDynamicCubemaps::kEnvBC6HId }, .graphId = &ReflectionsId });
-			a_context.RegisterFrameTexture({ .name = "dynamic cubemaps environment", .textureRegister = kEnvironmentRegister,
-				.view = &EnvironmentView, .graphResources = { ORGDynamicCubemaps::kEnvBC6HId }, .graphId = &EnvironmentId });
+			a_context.RegisterFrameTexture({ .name = "dynamic cubemaps reflections", .textureRegister = kReflectionsRegister, .view = &NoView, .graphResources = { ORGDynamicCubemaps::kEnvReflectionsBC6HId, ORGDynamicCubemaps::kEnvBC6HId }, .graphId = &ReflectionsId });
+			a_context.RegisterFrameTexture({ .name = "dynamic cubemaps environment", .textureRegister = kEnvironmentRegister, .view = &NoView, .graphResources = { ORGDynamicCubemaps::kEnvBC6HId }, .graphId = &EnvironmentId });
 		}
 	}
 

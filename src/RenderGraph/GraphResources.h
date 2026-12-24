@@ -373,6 +373,9 @@ namespace GraphResources
 		*/
 		bool Upload(std::span<const SubresourceData> a_subresources, UINT a_width = 0, UINT a_height = 0) const;
 
+		/** @brief Upload with zeros in every subresource, for a texture that is read before its first write. A declared texture is born zero instead. */
+		bool UploadZeros() const;
+
 		Extent CurrentExtent() const override;
 
 	protected:

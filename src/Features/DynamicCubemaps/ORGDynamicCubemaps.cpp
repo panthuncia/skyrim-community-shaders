@@ -4,19 +4,18 @@
 #include "ORGDynamicCubemaps.h"
 #include "Snapshot/EngineReads.h"
 
-#include <winrt/base.h>
-
 #include "Features/DynamicCubemaps.h"
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "Utils/Switches.h"
 
 #include "Deferred.h"
+#include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
+#include "RenderGraph/FileTexture.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/FrameAnchors.h"
-#include <ORGModuleServices/Passes/GenerateMipsPass.h>
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/PublishedResources.h"
@@ -24,6 +23,7 @@
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
+#include <ORGModuleServices/Passes/GenerateMipsPass.h>
 
 #include <OpenRenderGraph/Host/HostOptions.h>
 #include <Render/PassBuilders.h>
@@ -53,13 +53,12 @@ namespace
 	constexpr const char* kIrradianceShader = "DynamicCubemaps/SpecularIrradianceCS.hlsl";
 	constexpr const char* kEncodeShader = "DynamicCubemaps/BC6HEncodeCS.hlsl";
 	constexpr const char* kPublishShader = "DynamicCubemaps/PublishCubemapCS.hlsl";
-	constexpr const char* kDefaultCubemapName = "DynamicCubemaps::DefaultCubemap";
+	constexpr std::string_view kDefaultCubemapId = "DynamicCubemaps::DefaultCubemap";
 
-	// The D3D11 path's names for the same textures.
 	constexpr std::array<std::string_view, 2> kEnvNames{ ORGDynamicCubemaps::kEnvId, ORGDynamicCubemaps::kEnvReflectionsId };
 	constexpr std::array<std::string_view, 2> kBC6HNames{ ORGDynamicCubemaps::kEnvBC6HId, ORGDynamicCubemaps::kEnvReflectionsBC6HId };
 
-	// As the D3D11 path's MIPLEVELS: 256 x 256 down to 1 x 1.
+	// 256 x 256 down to 1 x 1.
 	constexpr std::uint32_t kMips = 9;
 	constexpr std::uint32_t kFaces = 6;
 	// After Subsurface Scattering's passes (199-202) at DeferredPasses.
@@ -135,7 +134,6 @@ namespace
 		RenderGraph::Programs::Fixed<ComputeProgram> mips;
 	};
 
-	/** @brief ComputeProgram adds the defines every D3D11 build gets, so both paths build one permutation. */
 	template <class Block>
 	Program QueueProgram(const char* a_source, const wchar_t* a_define = nullptr)
 	{
@@ -145,7 +143,7 @@ namespace
 		return RenderGraph::Programs::Queue("DynamicCubemaps", std::move(desc));
 	}
 
-	/** @brief As DynamicCubemaps' GetComputeShader* compile them, plus OMS's GenerateMips for arrays and cubes. Queued at setup. */
+	/** @brief The chain's programs, plus OMS's GenerateMips for arrays and cubes. Queued at setup. */
 	std::shared_ptr<const Programs> QueuePrograms()
 	{
 		auto programs = std::make_shared<Programs>();
@@ -422,20 +420,14 @@ namespace
 		bool operator==(const ClientKey&) const = default;
 	};
 
-
-	/** @brief a_main is the capture's colour source: the forward pass's main target, as upstream's D3D11 capture reads. */
-	Imports Import(std::uint32_t a_main)
+	/** @brief a_main is the capture's colour source: the forward pass's main target. */
+	Imports Import(std::uint32_t a_main, const FrameAnchors::Texture& a_default)
 	{
 		Imports imports;
 		imports.depth = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY));
 		imports.main = FrameAnchors::EngineTexture(FrameAnchors::Colour(a_main));
 		imports.reflections = FrameAnchors::EngineTexture(FrameAnchors::Cubemap(RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS));
-		if (auto* view = globals::features::dynamicCubemaps.defaultCubemap) {
-			winrt::com_ptr<ID3D11Resource> resource;
-			view->GetResource(resource.put());
-			if (auto texture = resource.try_as<ID3D11Texture2D>())
-				imports.defaultCubemap = FrameAnchors::ImportTexture(fmt::format("cs.d3d11.{}", kDefaultCubemapName), { .texture = texture.get(), .srv = view, .immutable = true });
-		}
+		imports.defaultCubemap = a_default;
 		return imports;
 	}
 
@@ -486,9 +478,11 @@ struct ORGDynamicCubemaps::Impl
 	std::array<std::unique_ptr<GraphResources::Texture2D>, 2> capture, raw, position;
 	std::unique_ptr<GraphResources::StructuredBuffer> lightingState;
 	std::unique_ptr<GraphResources::Texture2D> inferred, filtered;
+	// What the inference takes where neither the capture nor the engine's cubemap has anything. Loaded from its file at setup.
+	std::unique_ptr<GraphResources::Texture2D> defaultCubemap;
 	// Kept for the copy that follows every frame.
 	std::array<std::array<std::unique_ptr<GraphResources::Texture2D>, kMips>, 2> scratch;
-	// Exported, so their D3D11 wrap zeroes them when they are made: black until the first publish, like the D3D11 path's.
+	// Uploaded as zeros, so they are black until the first publish.
 	std::array<std::unique_ptr<GraphResources::Texture2D>, 2> env, bc6h;
 
 	// A cubemap counts as valid from the run of its first encode, whose BC6H copy follows the encode in that run.
@@ -497,11 +491,13 @@ struct ORGDynamicCubemaps::Impl
 	/** @brief The registration for a new key, when a revision starts. A nested class, so it reads a_self's impl. */
 	static bool MakeClient(ORGDynamicCubemaps* a_self, const ClientKey& a_key, FrameAnchors::ClientDesc& a_client);
 
+	FrameAnchors::Texture Default() const { return RenderGraph::AnchorPasses::TextureOf(*defaultCubemap); }
+
 	bool Complete() const
 	{
 		const auto made = [](const auto& a_resource) { return a_resource && static_cast<bool>(*a_resource); };
 		for (std::uint32_t i = 0; i < 2; ++i) {
-			if (!made(capture[i]) || !made(raw[i]) || !made(position[i]) || !made(env[i]) || !made(bc6h[i]) || !env[i]->SRV() || !bc6h[i]->SRV())
+			if (!made(capture[i]) || !made(raw[i]) || !made(position[i]) || !made(env[i]) || !made(bc6h[i]))
 				return false;
 			if (!std::ranges::all_of(scratch[i], made))
 				return false;
@@ -584,7 +580,6 @@ struct ORGDynamicCubemaps::Impl
 		for (std::uint32_t mip = 1; mip < kMips; ++mip)
 			output.views.push_back({ kUavArray, mip });
 		plan->uses.push_back(std::move(output));
-		// As the D3D11 path, mip / (mips - 1).
 		const float deltaRoughness = 1.0f / static_cast<float>(kMips - 1);
 		for (std::uint32_t mip = 1; mip < kMips; ++mip) {
 			const float roughness = static_cast<float>(mip) * deltaRoughness;
@@ -599,7 +594,7 @@ struct ORGDynamicCubemaps::Impl
 		auto plan = std::make_shared<Plan>();
 		plan->programs = programs;
 		plan->latch = latch;
-		// The D3D11 path's Texture2DArray view. Load takes the mip.
+		// Load takes the mip.
 		plan->uses.push_back({ filtered->Graph(), false, { { kSrvArray, 0 } } });
 		for (std::uint32_t i = 0; i < 2; ++i)
 			for (const auto& texture : scratch[i])
@@ -613,7 +608,7 @@ struct ORGDynamicCubemaps::Impl
 		return plan;
 	}
 
-	/** @brief The D3D11 path's CopyResource. */
+	/** @brief Copies every mip of the filtered cubemap to the published one. */
 	std::shared_ptr<const Plan> PublishPlan() const
 	{
 		auto plan = std::make_shared<Plan>();
@@ -668,7 +663,6 @@ struct ORGDynamicCubemaps::Impl
 		feature.BeginUpdate();
 		const auto step = feature.NextUpdateStep();
 		const std::uint32_t cubemap = step.reflections ? 1 : 0;
-		// The D3D11 path's ceil(size / 8) groups on each face.
 		const std::uint32_t faceGroups = (size + 7) / 8;
 		if (step.capture) {
 			(*copyDirty)[kFilteredMipZeroEntry].store(true, std::memory_order_release);
@@ -711,11 +705,11 @@ struct ORGDynamicCubemaps::Impl
 ORGDynamicCubemaps::ORGDynamicCubemaps() = default;
 ORGDynamicCubemaps::~ORGDynamicCubemaps() = default;
 
-bool ORGDynamicCubemaps::Setup()
+void ORGDynamicCubemaps::Setup()
 {
 	// Once a session. The cubemaps are published, so they are never torn down.
 	if (!BeginSetup())
-		return IsActive();
+		return;
 	try {
 		auto state = std::make_unique<Impl>();
 		auto& cubemap = CS_ENGINE_READ(Renderer, Other, globals::game::renderer)->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS];
@@ -728,27 +722,25 @@ bool ORGDynamicCubemaps::Setup()
 			Fatal(fmt::format("the engine's reflections cubemap is {}x{}, not the {} mips the passes are made for", engine.Width, engine.Height, kMips));
 
 		state->programs = QueuePrograms();
-		// The D3D11 path's compute sampler, linear and wrapped.
 		state->sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearWrap);
 
 		const UINT size = state->size;
 		constexpr UINT kReadWrite = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
 		const GraphResources::Options history{ .lifetime = GraphResources::Lifetime::History };
-		// Readers still use D3D11: the composite, IBL, the engine's draws and DCLF's reflection faces.
-		const GraphResources::Options exportedOptions{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV };
+		const GraphResources::Options published{ .lifetime = GraphResources::Lifetime::Persistent };
 		constexpr std::array<const char*, 2> kCaptureNames{ "DynamicCubemaps::EnvCapture", "DynamicCubemaps::EnvCaptureReflections" };
 		constexpr std::array<const char*, 2> kRawNames{ "DynamicCubemaps::EnvCaptureRaw", "DynamicCubemaps::EnvCaptureRawReflections" };
 		constexpr std::array<const char*, 2> kPositionNames{ "DynamicCubemaps::EnvCapturePosition", "DynamicCubemaps::EnvCapturePositionReflections" };
 		constexpr std::array<const char*, 2> kScratchNames{ "DynamicCubemaps::BC6HScratch", "DynamicCubemaps::BC6HScratchReflections" };
 		for (std::uint32_t i = 0; i < 2; ++i) {
 			state->capture[i] = std::make_unique<GraphResources::Texture2D>(TextureDesc(size, kMips, DXGI_FORMAT_R16G16B16A16_FLOAT, kReadWrite, true), kCaptureNames[i], history);
-			// Only mip 0, since nothing reads the rest of the D3D11 path's chain.
+			// Only mip 0, since nothing reads the others.
 			state->raw[i] = std::make_unique<GraphResources::Texture2D>(TextureDesc(size, 1, DXGI_FORMAT_R16G16B16A16_FLOAT, kReadWrite, false), kRawNames[i], history);
 			state->position[i] = std::make_unique<GraphResources::Texture2D>(TextureDesc(size, 1, DXGI_FORMAT_R16G16B16A16_FLOAT, kReadWrite, false), kPositionNames[i], history);
 			state->env[i] = std::make_unique<GraphResources::Texture2D>(TextureDesc(size, kMips, DXGI_FORMAT_R11G11B10_FLOAT, kReadWrite, true),
-				std::string(kEnvNames[i]), exportedOptions);
+				std::string(kEnvNames[i]), published);
 			state->bc6h[i] = std::make_unique<GraphResources::Texture2D>(TextureDesc(size, kMips, DXGI_FORMAT_BC6H_UF16, D3D11_BIND_SHADER_RESOURCE, true),
-				std::string(kBC6HNames[i]), exportedOptions);
+				std::string(kBC6HNames[i]), published);
 			for (std::uint32_t mip = 0; mip < kMips; ++mip) {
 				// One uint4 block per 4x4 texels. Mips under 4x4 still take one block.
 				const UINT blocks = (std::max)((std::max)(size >> mip, 1u) / 4, 1u);
@@ -769,9 +761,14 @@ bool ORGDynamicCubemaps::Setup()
 		state->latch = RenderGraph::MakeLatch("cs.dyncubemaps.latch", static_cast<std::uint32_t>(sizeof(FrameLatch)));
 		if (!state->sampler || !state->Complete())
 			Fatal("its sampler or textures could not be made");
-		// The engine made its targets just before CS's setup, and the feature loaded its default cubemap.
+		for (std::uint32_t i = 0; i < 2; ++i) {
+			state->env[i]->UploadZeros();
+			state->bc6h[i]->UploadZeros();
+		}
+		state->defaultCubemap = RenderGraph::PublishFileTexture("Data\\Shaders\\DynamicCubemaps\\defaultcubemap.dds", kDefaultCubemapId);
+		// The engine made its targets just before CS's setup.
 		// Deferred has not chosen the forward targets yet; the first update moves the import to its main target.
-		if (const auto imports = Import(RE::RENDER_TARGETS::kMAIN); !imports)
+		if (const auto imports = Import(RE::RENDER_TARGETS::kMAIN, state->Default()); !imports)
 			Fatal(fmt::format("its inputs cannot be imported (depth {}, main {}, reflections {}, default cubemap {})", imports.depth != nullptr,
 				imports.main != nullptr, imports.reflections != nullptr, imports.defaultCubemap != nullptr));
 		state->copyGate = RenderGraph::RunGate::Create("cs.dyncubemaps.copies", kGateEntries);
@@ -789,7 +786,7 @@ bool ORGDynamicCubemaps::Setup()
 				const auto cubemap = a_in.Get(RenderGraph::Frame::Vars::ReflectionCubemap());
 				// Imported here, when the revision starts, so a new texture joins the revision.
 				const auto main = current->CaptureMain(a_in);
-				auto imports = Import(main);
+				auto imports = Import(main, current->Default());
 				if (!imports)
 					RenderGraph::Fatal(kName, fmt::format("its inputs cannot be imported (main target {})", main));
 				return ClientKey{ cubemap.size ? cubemap.size : current->size, std::move(imports) };
@@ -801,7 +798,6 @@ bool ORGDynamicCubemaps::Setup()
 		}
 		logger::info("[ORG] Dynamic Cubemaps: the cubemaps update on the render graph at DeferredPasses ({}x{}, {} mips); the client follows the frame revisions",
 			size, size, kMips);
-		return true;
 	} catch (const std::exception& e) {
 		Fatal(fmt::format("setup threw: {}", e.what()));
 	}
@@ -884,23 +880,13 @@ bool ORGDynamicCubemaps::Impl::MakeClient(ORGDynamicCubemaps* a_self, const Clie
 	return true;
 }
 
-
-ORGDynamicCubemaps::Outputs ORGDynamicCubemaps::Exported() const
+void ORGDynamicCubemaps::AfterUpdate()
 {
 	if (!impl)
-		return {};
-	return { impl->env[0]->D3D11(), impl->env[0]->SRV(), impl->env[1]->D3D11(), impl->env[1]->SRV(), impl->bc6h[0]->D3D11(), impl->bc6h[0]->SRV(),
-		impl->bc6h[1]->D3D11(), impl->bc6h[1]->SRV() };
-}
-
-bool ORGDynamicCubemaps::AfterUpdate()
-{
-	if (!impl)
-		return false;
+		return;
 	// The first update moves the capture's colour source to Deferred's forward target. The next revision carries it and makes
 	// the client for it. Old imports stay alive with the builds that hold them.
 	impl->captureMain.Observe(static_cast<std::uint32_t>(globals::deferred->forwardRenderTargets[0]));
-	return true;
 }
 
 void ORGDynamicCubemaps::ClearShaderCache()

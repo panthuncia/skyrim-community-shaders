@@ -1289,6 +1289,24 @@ namespace GraphResources
 		return UploadTexture(graph, name, desc.Format, width, height, 1, TextureShape::Of(desc).MipCount(), desc.ArraySize, a_subresources);
 	}
 
+	bool Texture2D::UploadZeros() const
+	{
+		const auto format = rhi::helpers::ToRHI(desc.Format);
+		const UINT blockBytes = rhi::helpers::BytesPerBlock(format);
+		const UINT blockEdge = rhi::helpers::IsBlockCompressed(format) ? 4u : 1u;
+		const auto blocks = [&](UINT a_texels) { return ((std::max)(a_texels, 1u) + blockEdge - 1) / blockEdge; };
+		// Every subresource reads the same zeros, with its own pitch.
+		const std::vector<std::byte> zeros(static_cast<std::size_t>(blocks(desc.Width)) * blocks(desc.Height) * blockBytes);
+		std::vector<SubresourceData> subresources;
+		for (UINT slice = 0; slice < desc.ArraySize; ++slice) {
+			for (UINT mip = 0; mip < TextureShape::Of(desc).MipCount(); ++mip) {
+				const UINT rowPitch = blocks(desc.Width >> mip) * blockBytes;
+				subresources.push_back({ zeros.data(), rowPitch, rowPitch * blocks(desc.Height >> mip) });
+			}
+		}
+		return Upload(subresources);
+	}
+
 	Texture3D::Texture3D(const D3D11_TEXTURE3D_DESC& a_desc, std::string a_name, Options a_options) :
 		Resource(std::move(a_name), a_options), desc(a_desc)
 	{
