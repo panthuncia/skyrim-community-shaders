@@ -523,12 +523,16 @@ void PhysicalSky::SetupResources()
 			auto dirLightTrDesc = tex2dDesc;
 			dirLightTrDesc.Width = 1;
 			dirLightTrDesc.Height = 1;
-			texDirLightTr = eastl::make_unique<Texture2D>(dirLightTrDesc, "PhysicalSky::DirLightTr");
-			texDirLightTr->CreateSRV(srvDesc);
-			texDirLightTr->CreateUAV(uavDesc);
+			if (auto* twin = ORGPhysicalSky::MakeLut2D(Lut::DirLightTransmittance, dirLightTrDesc)) {
+				texDirLightTr.reset(twin);
+			} else {
+				texDirLightTr = eastl::make_unique<Texture2D>(dirLightTrDesc, "PhysicalSky::DirLightTr");
+				texDirLightTr->CreateSRV(srvDesc);
+				texDirLightTr->CreateUAV(uavDesc);
 
-			constexpr float kOne[4] = { 1.f, 1.f, 1.f, 1.f };
-			globals::d3d::context->ClearUnorderedAccessViewFloat(texDirLightTr->uav.get(), kOne);
+				constexpr float kOne[4] = { 1.f, 1.f, 1.f, 1.f };
+				globals::d3d::context->ClearUnorderedAccessViewFloat(texDirLightTr->uav.get(), kOne);
+			}
 		}
 
 		tex2dDesc.Width = kMsLutW;

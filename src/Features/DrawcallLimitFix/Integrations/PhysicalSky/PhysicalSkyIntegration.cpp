@@ -93,6 +93,13 @@ namespace DCLF::Integrations::PhysicalSky
 			return srv && PublishedResources::IsExportOf(srv, ORGVolumetricClouds::kVolAuxId) ? srv : GpuTextures::NullView(PhysSkyKind::Texture2D);
 		}
 
+		void* PhysSkyDirLightTransmittanceView()
+		{
+			const auto& sky = globals::features::physicalSky;
+			auto* srv = sky.loaded && sky.cbData.enabled ? PhysSkySrvOf(sky.texDirLightTr) : nullptr;
+			return srv ? srv : GpuTextures::NullView(PhysSkyKind::Texture2D);
+		}
+
 		template <std::uint32_t Register>
 		void RegisterPhysSkySlot(Api::InstallContext& a_context, std::string_view a_name)
 		{
@@ -120,6 +127,10 @@ namespace DCLF::Integrations::PhysicalSky
 			RegisterPhysSkySlot<kLightningChannelsRegister>(a_context, "physical sky lightning channels");
 			RegisterPhysSkySlot<kVolCubeTrRegister>(a_context, "physical sky cloud cube transmittance");
 			RegisterPhysSkySlot<kVolCubeLumRegister>(a_context, "physical sky cloud cube luminance");
+			a_context.RegisterFrameTexture({ .name = "physical sky sun transmittance",
+				.textureRegister = kDirLightTransmittanceRegister,
+				.view = &PhysSkyDirLightTransmittanceView,
+				.graphResources = { ORGPhysicalSky::kDirLightTransmittanceId } });
 			a_context.RegisterFrameTexture({ .name = "physical sky medium cloud depth",
 				.textureRegister = kMediumCloudDepthRegister,
 				.view = &PhysSkyMediumCloudDepthView,

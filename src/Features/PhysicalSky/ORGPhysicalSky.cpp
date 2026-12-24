@@ -153,7 +153,7 @@ namespace
 	constexpr std::uint32_t kLutEntries = 5;
 	// The disk phase LUT's 12 floats (DiskPhaseFrame), at the latch's start.
 	constexpr std::uint32_t kDiskPhaseBytes = 12 * sizeof(float);
-	// LutGen's push block: the shared handles, three SRVs, the output and three samplers.
+	// LutGen's push block: the shared handles, three SRVs, the output and three samplers. The sky view adds the sun's transmittance.
 	constexpr std::uint32_t kLutGenWords = 4 + 3 + 1 + 3;
 	constexpr std::uint32_t kDiskPhaseWords = 1 + 2;
 
@@ -170,6 +170,8 @@ namespace
 			return ORGPhysicalSky::kApLutId;
 		case Lut::DiskPhase:
 			return ORGPhysicalSky::kDiskPhaseLutId;
+		case Lut::DirLightTransmittance:
+			return ORGPhysicalSky::kDirLightTransmittanceId;
 		default:
 			return {};
 		}
@@ -212,8 +214,12 @@ namespace
 	// D3D11 writes them only on frames the graph does not, read them always, and the next frame's reflection faces read them.
 	GraphResources::Options LutOptions(Lut a_lut)
 	{
-		return { .lifetime = a_lut == Lut::DiskPhase ? GraphResources::Lifetime::Persistent : GraphResources::Lifetime::History,
+		GraphResources::Options options{ .lifetime = a_lut == Lut::DiskPhase ? GraphResources::Lifetime::Persistent : GraphResources::Lifetime::History,
 			.d3d11 = GraphResources::Export::SRV | GraphResources::Export::UAV };
+		// Lighting multiplies the sun by it, so before the first write it lets all light through.
+		if (a_lut == Lut::DirLightTransmittance)
+			options.birth = RenderGraph::Frame::Birth::Value({ 1.0f, 1.0f, 1.0f, 1.0f });
+		return options;
 	}
 
 	/** @brief LutGen's group counts, as PhysicalSky::GenerateLuts dispatches them. */
@@ -375,6 +381,8 @@ struct ORGPhysicalSky::Impl
 			std::vector<Bind> bindings{ Bind::Shared(), readsTr ? Bind::Srv(tr) : Bind::Unused(), readsMs ? Bind::Srv(ms) : Bind::Unused(),
 				readsMs ? Bind::Srv(diskPhaseLut) : Bind::Unused(), Bind::Uav(*TwinOf(lut)) };
 			bindings.insert(bindings.end(), samplerBinds.begin(), samplerBinds.end());
+			if (lut == Lut::SkyView)
+				bindings.push_back(Bind::Uav(*TwinOf(Lut::DirLightTransmittance)));
 			builder.Add(AnchorPasses::Dispatch{ .name = names[i], .program = lutPrograms[i].Get(), .bindings = std::move(bindings), .gate = i });
 		}
 		a_client.id = kLutsClientId;
@@ -673,7 +681,7 @@ void ORGPhysicalSky::Setup(const PhysicalSky& a_feature)
 	auto next = std::make_shared<Impl>();
 	for (std::uint32_t i = 0; i < kLutGenEntries; ++i) {
 		const auto value = std::to_wstring(i);
-		next->lutPrograms[i] = RenderGraph::Programs::Queue("PhysicalSky", ComputeProgram::Desc{ .source = kLutShader, .constantWords = kLutGenWords, .defines = { { L"LUTGEN", value } } });
+		next->lutPrograms[i] = RenderGraph::Programs::Queue("PhysicalSky", ComputeProgram::Desc{ .source = kLutShader, .constantWords = kLutGenWords + (static_cast<Lut>(i) == Lut::SkyView ? 1u : 0u), .defines = { { L"LUTGEN", value } } });
 	}
 	next->diskPhaseProgram = RenderGraph::Programs::Queue("PhysicalSky", ComputeProgram::Desc{ .source = kDiskPhaseShader, .constantWords = kDiskPhaseWords });
 	next->samplers = { SamplerOf(a_feature.sampTr.get()), SamplerOf(a_feature.sampSv.get()), SamplerOf(a_feature.sampNoise.get()) };

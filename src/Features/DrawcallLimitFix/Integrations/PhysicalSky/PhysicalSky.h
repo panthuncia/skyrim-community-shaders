@@ -39,6 +39,8 @@ namespace DCLF::Integrations::PhysicalSky
 	inline constexpr std::uint32_t kLightningChannelsRegister = 113;
 	inline constexpr std::uint32_t kVolCubeTrRegister = 114;
 	inline constexpr std::uint32_t kVolCubeLumRegister = 115;
+	// The sun's transmittance at the camera, which only the object and grass shaders read (PHYSSKY_CACHED_DIRLIGHT_TR).
+	inline constexpr std::uint32_t kDirLightTransmittanceRegister = 54;
 	// The view medium's cloud depth (Common/ViewMedium.hlsli). D3D11 binds it at t116, which is DCLF's pixel object rows.
 	inline constexpr std::uint32_t kMediumCloudDepthRegister = 105;
 
