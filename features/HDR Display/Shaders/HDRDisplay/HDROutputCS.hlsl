@@ -20,7 +20,6 @@ struct HDROutputConstants
 	float isSceneLinear;
 	float isMainOrLoadingMenu;
 	float omitUI;  ///< 1.0 = the scene alone, without UITex (a screenshot's clean composite)
-	float previewSDR;                ///< 1.0 = emit gamma 2.2 SDR (crop preview) instead of PQ HDR10
 	float applyAutoHDR;              ///< 1.0 = expand SDR tonemap (Effects11 or PP SDR+AutoHDR) into HDR
 };
 
@@ -92,18 +91,9 @@ HDR_OUTPUT_RESOURCES(ORG_RESOURCE)
 			compositedColorLinear = TransferFunctions::SignedGamma22ToLinear(compositedColorGamma22);
 		}
 
-		if (PerFrame.previewSDR > 0.5) {
-			// Crop preview lives in the SDR menu buffer: emit gamma 2.2 instead of PQ.
-			if (postProcessOutput)
-				compositedColorLinear = Color::BT2020ToBT709(compositedColorLinear);
-			finalColor = saturate(TransferFunctions::LinearToGamma22(max(0.0, compositedColorLinear)));
-		} else {
-			if (!postProcessOutput)
-				compositedColorLinear = Color::BT709ToBT2020(compositedColorLinear);
-			finalColor = Color::pq::Encode(max(0.0, compositedColorLinear), PerFrame.paperWhite);
-
-			finalColor = saturate(finalColor);
-		}
+		if (!postProcessOutput)
+			compositedColorLinear = Color::BT709ToBT2020(compositedColorLinear);
+		finalColor = saturate(Color::pq::Encode(max(0.0, compositedColorLinear), PerFrame.paperWhite));
 	} else {
 		float3 sceneGamma22 = scene.rgb;
 		finalColor = ui.rgb + sceneGamma22 * (1.0 - ui.a);

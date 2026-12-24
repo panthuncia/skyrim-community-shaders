@@ -32,7 +32,6 @@ namespace
 			if (HDR().settings.enableHDR == enable)
 				return;
 			HDR().settings.enableHDR = enable;
-			HDR().UpdateHDRData();
 			HDR().UpdateSwapChainColorSpace();
 		}
 	}

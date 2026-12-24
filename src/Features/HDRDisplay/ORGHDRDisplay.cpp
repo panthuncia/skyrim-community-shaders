@@ -41,7 +41,7 @@ namespace
 
 	constexpr std::size_t kTextureCount = static_cast<std::size_t>(ORGHDRDisplay::Texture::Count);
 
-	/** @brief The declared twins, kept for the session: their ids are published once. A null entry is a D3D11 texture. */
+	/** @brief The declared twins, kept for the session: their ids are published once. An entry is null before its declaration. */
 	struct DeclaredTextures
 	{
 		std::array<RenderGraph::Frame::DeclaredTexture2D, kTextureCount> twins;
@@ -97,7 +97,7 @@ namespace
 		ShaderBindings::Latch perFrame;
 	};
 	static_assert(sizeof(OutputBlock) == 36, "matches the shader's push block (check-dual-target-shaders reports 36 bytes)");
-	static_assert(sizeof(HDRDisplay::HDRDataCB) == 48, "the latch region holds the constants as the D3D11 cbuffer does");
+	static_assert(sizeof(HDRDisplay::HDRDataCB) == 48, "the shader's HDROutputConstants, in 16-byte rows");
 
 	struct ClearBlock
 	{
@@ -119,11 +119,8 @@ namespace
 		FrameAnchors::Texture scene, ui, output;
 		FrameAnchors::Texture clean;  // the clean output; null means no clean composite pass
 		FrameAnchors::Texture backBuffer;  // kFRAMEBUFFER's slot; null means no copy pass
-		// Null means no scene clear pass, and PrepareMovieDraw clears on D3D11.
+		// ClearSceneCS clears any float4 UAV, so it clears both the scene and the UI texture.
 		std::shared_ptr<const ComputeProgram> clearProgram;
-		FrameAnchors::Texture clearTarget;
-		// ClearSceneCS clears any float4 UAV, so it clears the UI texture too. Null means an ungated clear.
-		std::shared_ptr<const ComputeProgram> uiClearProgram;
 		std::uint32_t uiGroupsX = 0, uiGroupsY = 0;
 		std::uint32_t groupsX = 0, groupsY = 0;
 		std::uint32_t width = 0, height = 0;  // the display size: the textures' and the copy's extent
@@ -131,24 +128,22 @@ namespace
 
 	ComputeProgram::Desc ProgramDesc()
 	{
-		// The program adds the D3D11 build's defines itself.
 		return { .source = kShader, .constantWords = ShaderBindings::Words<OutputBlock>() };
 	}
 
 	/**
 	* @brief The movie scene clear, the composite, the clean composite, the back buffer copy, then the UI clear after both composites
 	* read it.
-	* Each pass runs only on runs whose commit opened its gate entry. Without the clear program the UI clear is ungated.
+	* Each pass runs only on runs whose commit opened its gate entry.
 	*/
 	RenderGraph::AnchorPasses::Builder MakePasses(const Inputs& a_in, std::shared_ptr<const org::LatchBlock> a_latch, std::shared_ptr<const RenderGraph::RunGate> a_gate)
 	{
 		using RenderGraph::AnchorPasses::Bind;
 		RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::HDROutput, kClientId, kOrderBase, std::move(a_latch), std::move(a_gate));
-		if (a_in.clearTarget)
-			builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "scene-clear",
-				.program = a_in.clearProgram,
-				.bindings = { Bind::Uav(a_in.clearTarget) },
-				.gate = kSceneClearEntry });
+		builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "scene-clear",
+			.program = a_in.clearProgram,
+			.bindings = { Bind::Uav(a_in.scene) },
+			.gate = kSceneClearEntry });
 		builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "output",
 			.program = a_in.program,
 			.bindings = { Bind::Shared(), Bind::Srv(a_in.scene), Bind::Srv(a_in.ui), Bind::Uav(a_in.output), Bind::Latch(0) },
@@ -162,14 +157,11 @@ namespace
 		if (a_in.backBuffer)
 			builder.Add(RenderGraph::AnchorPasses::Copy{
 				.name = "back-buffer", .source = a_in.output, .target = a_in.backBuffer, .gate = kCopyEntry });
-		if (a_in.uiClearProgram)
-			builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "ui-clear", .program = a_in.uiClearProgram, .bindings = { Bind::Uav(a_in.ui) }, .gate = kUiClearEntry });
-		else
-			builder.Add(RenderGraph::AnchorPasses::Clear{ .name = "ui-clear", .target = a_in.ui });
+		builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "ui-clear", .program = a_in.clearProgram, .bindings = { Bind::Uav(a_in.ui) }, .gate = kUiClearEntry });
 		return builder;
 	}
 
-	/** @brief A declared twin's slot. In graph mode HDR Display's textures are always twins (MakeTexture), so there is no import. */
+	/** @brief A declared twin's slot. HDR Display's textures are always twins (MakeTexture), so there is no import. */
 	FrameAnchors::Texture TwinSlot(const Texture2D& a_texture)
 	{
 		return ORGHDRDisplay::Get().GraphOf(a_texture.resource.get());
@@ -239,14 +231,9 @@ namespace
 			}
 			inputs->backBuffer = a_key.backBuffer;
 		}
-		if (a_state.clearProgram) {
-			inputs->clearTarget = ORGHDRDisplay::Get().GraphOf(hdr.hdrTexture->resource.get());
-			if (inputs->clearTarget)
-				inputs->clearProgram = a_state.clearProgram.Get();
-		}
+		inputs->clearProgram = a_state.clearProgram.Get();
 		inputs->groupsX = Util::DivideRoundUp(inputs->width, kOutputGroupSize);
 		inputs->groupsY = Util::DivideRoundUp(inputs->height, kOutputGroupSize);
-		inputs->uiClearProgram = a_state.clearProgram.Get();
 		inputs->uiGroupsX = Util::DivideRoundUp(inputs->width, kClearGroupSize);
 		inputs->uiGroupsY = Util::DivideRoundUp(inputs->height, kClearGroupSize);
 
@@ -283,8 +270,8 @@ bool ORGHDRDisplay::Setup()
 				return std::nullopt;
 			// Registered whatever the HDR state, so an HDR switch never leaves a frame without its registration. Only an HDR frame
 			// (ApplyHDR) runs the anchor, so an SDR frame commits nothing.
-			// kFRAMEBUFFER's slot: the target set declares it at Engine::Setup, before the setup evaluation. Guest mode installs
-			// the field handles later, so the key reads the slot, not the handle. Compose is fatal without it.
+			// kFRAMEBUFFER's slot: the target set declares it at Engine::Setup, before the setup evaluation. Compose is
+			// fatal without it.
 			FrameAnchors::Texture backBuffer = RenderGraph::Engine::UiTargets::Current(a_in).backBuffer;
 			return CompositeKey{ a_in.Get(Vars::DisplaySize()), std::move(backBuffer) };
 		},
@@ -313,8 +300,7 @@ bool ORGHDRDisplay::Setup()
 				}
 				if (in.backBuffer)
 					current.gate->OpenDraw(kCopyEntry);
-				if (in.uiClearProgram)
-					current.gate->OpenDispatch(kUiClearEntry, in.uiGroupsX, in.uiGroupsY, 1);
+				current.gate->OpenDispatch(kUiClearEntry, in.uiGroupsX, in.uiGroupsY, 1);
 			};
 			return inputs;
 		},
@@ -430,46 +416,31 @@ bool ORGHDRDisplay::TakeUIClear()
 	return std::exchange(uiCleared, false);
 }
 
-void ORGHDRDisplay::FollowWithD3D11()
-{
-	// The stage's end point, as the present would tap it. A capture after it uses D3D11.
-	(void)FrameAnchors::TapPoint(RenderGraph::Frame::SegmentId::Ui);
-}
-
-bool ORGHDRDisplay::CanClearScene() const
-{
-	const auto& hdr = globals::features::hdrDisplay;
-	return IsActive() && impl->clearProgram && hdr.hdrTexture && GraphOf(hdr.hdrTexture->resource.get());
-}
-
-ORGHDRDisplay::Composed ORGHDRDisplay::Compose(const HDRDisplay::HDRDataCB& a_constants, ID3D11Texture2D*, bool a_clearScene, bool a_clean)
+void ORGHDRDisplay::Compose(const HDRDisplay::HDRDataCB& a_constants, bool a_clearScene, bool a_clean)
 {
 	uiCleared = false;
 	if (!IsActive())
-		return Composed::None;
+		return;
 
 	auto& state = *impl;
-	// The setup build holds the registration, adopted at setup, so every frame has one. D3D11 never composes in graph mode.
+	// The setup build holds the registration, adopted at setup, so every frame has one.
 	const auto held = state.client.Adopted();
 	if (!held)
 		Fatal("an HDR frame has no adopted composite");
 	if (!held->backBuffer)
 		Fatal("the composite has no kFRAMEBUFFER slot to copy into");
-	if (a_clearScene && !held->clearTarget)
-		Fatal("a movie frame's scene clear has no pass");
 	// A stage that runs an older schedule than the client lags: this frame composes nothing. One that never will is fatal.
 	const auto place = FrameAnchors::Place(kClientId, FrameAnchors::Anchor::HDROutput);
 	if (!place.draws) {
 		if (!place.MayLag())
 			Fatal(fmt::format("the UI stage will never hold the composite ({})", FrameAnchors::ReasonName(place.reason)));
 		state.lagReasons.Report(fmt::format("this frame composes nothing (the UI stage lags: {})", FrameAnchors::ReasonName(place.reason)));
-		return Composed::Nothing;
+		return;
 	}
 	state.constants = a_constants;
 	state.composeClean = a_clean && held->clean;
 	state.cleanConstants = a_constants;
 	state.cleanConstants.omitUI = 1.0f;
-	state.cleanConstants.previewSDR = 0.0f;
 	state.clearGroupsX = a_clearScene ? Util::DivideRoundUp(held->width, kClearGroupSize) : 0;
 	state.clearGroupsY = a_clearScene ? Util::DivideRoundUp(held->height, kClearGroupSize) : 0;
 	const auto ran = FrameAnchors::Run(FrameAnchors::Anchor::HDROutput);
@@ -480,7 +451,6 @@ ORGHDRDisplay::Composed ORGHDRDisplay::Compose(const HDRDisplay::HDRDataCB& a_co
 	if (!ran)
 		Fatal(fmt::format("the HDROutput anchor did not run its scheduled composite (status {})", static_cast<int>(ran.status)));
 	uiCleared = true;
-	return Composed::OutputAndBackBuffer;
 }
 
 ID3D11Texture2D* ORGHDRDisplay::CleanOutputThisFrame() const
