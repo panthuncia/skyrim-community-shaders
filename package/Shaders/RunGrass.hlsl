@@ -68,7 +68,7 @@ float4 DCLFGrassDrawFloat4(uint a_offset) { return asfloat(DeviceLoad(uint4, Dev
 static const uint kDCLFGrassInstances = 0, kDCLFGrassShapes = 8, kDCLFGrassBuckets = 16, kDCLFGrassMeshes = 24, kDCLFGrassOwners = 32,
 				  kDCLFGrassFrame = 40, kDCLFGrassVisible = 48;
 static const uint kDCLFGrassWindVector = 64, kDCLFGrassTimeBase = 80, kDCLFGrassDirLightDirection = 96, kDCLFGrassDirLightColor = 112,
-				  kDCLFGrassAmbientColor = 128, kDCLFGrassShadowMaskIndex = 144, kDCLFGrassCollisionIndex = 148, kDCLFGrassCollisionPerFrame = 160,
+				  kDCLFGrassAmbientColor = 128, kDCLFGrassShadowMaskIndex = 144, kDCLFGrassCollisionIndex = 148, kDCLFGrassCollisionPerFrame = 160, kDCLFGrassWrapSampler = 224,
 				  kDCLFGrassFeedback = 240, kDCLFGrassIndexArena = 248;
 // CullRow (at 256): AlphaParam1 and AlphaParam2 are its alphaParam1, alphaParam2 (words 9 and 10).
 static const uint kDCLFGrassAlphaParams = 256 + 36;
@@ -502,14 +502,14 @@ VS_OUTPUT VanillaVertex(VS_INPUT input)
 #	endif
 
 #	ifdef GRASS_OPTIMIZATIONS
-#		if defined(RENDER_DEPTH)
+#			if defined(RENDER_DEPTH)
 	// A negative value makes the pixel shader classify the texture.
 	vsout.IsComplex = -1.0;
-#		elif defined(TRUE_PBR)
+#			elif defined(TRUE_PBR)
 	vsout.GrassMeta = float2(0.0, 1.0);
-#		else
+#			else
 	vsout.GrassMeta = float3(0.0, 1.0, -1.0);
-#		endif
+#			endif
 #	endif
 	return vsout;
 }
@@ -1085,6 +1085,15 @@ bool IsFullShading(PS_INPUT input)
 #	endif
 
 #	if defined(SKYLIGHTING)
+#		if defined(DCLF_GRASS_RESOLVE)
+// Lets the probe volume's filtered reads take one sample.
+SamplerState DCLFGrassWrapSampler()
+{
+	SamplerState s = SamplerDescriptorHeap[DCLFGrassDrawUint(kDCLFGrassWrapSampler)];
+	return s;
+}
+#			define SKYLIGHTING_LINEAR_WRAP_SAMPLER DCLFGrassWrapSampler()
+#		endif
 #		include "Skylighting/Skylighting.hlsli"
 #	endif
 

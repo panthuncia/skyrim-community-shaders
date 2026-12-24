@@ -6,10 +6,10 @@
 #include "GrassShared/GrassCapture.h"
 #include "GrassShared/GrassFrame.h"
 
-#include "Features/GrassCollision.h"
-#include "Profiler.h"
 #include "EnginePorts/Engine.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
+#include "Features/GrassCollision.h"
+#include "Profiler.h"
 #include "RenderGraph/Fatal.h"
 #include "ShaderCache.h"
 #include "State.h"
@@ -412,7 +412,7 @@ void GrassOptimizations::BindSpecializedPS(const GrassBucket& b, bool isSimplePa
 	// Displacement needs the alpha test to keep its offset inside the cutout.
 	const bool hasDisplacement = !isSimplePass && isTruePbr &&
 	                             (desiredDesc & static_cast<uint32_t>(SIE::ShaderCache::GrassShaderFlags::PbrNoDisplacement)) == 0;
-	if (globals::game::shadowState->GetRuntimeData().depthStencilDepthMode == RE::BSGraphics::DepthStencilDepthMode::kTestEqual && !hasDisplacement) {
+	if (CS_ENGINE_READ(ShadowState, RecordTime, globals::game::shadowState)->GetRuntimeData().depthStencilDepthMode == RE::BSGraphics::DepthStencilDepthMode::kTestEqual && !hasDisplacement) {
 		desiredDesc &= ~static_cast<uint32_t>(SIE::ShaderCache::GrassShaderFlags::AlphaTest);
 	}
 

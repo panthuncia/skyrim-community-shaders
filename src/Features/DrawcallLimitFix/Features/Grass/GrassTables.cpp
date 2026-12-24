@@ -36,6 +36,7 @@
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/RenderGraphRuntime.h"
+#include "RenderGraph/ShaderBindings.h"
 #include <Resources/Buffers/Buffer.h>
 #include <rhi.h>
 
@@ -187,8 +188,6 @@ namespace DCLF::Features::Grass
 			static const float startFade = IniFloat("fGrassStartFadeDistance:Grass", 6000.0f);
 			static const float vanillaMax = startFade + IniFloat("fGrassFadeRange:Grass", 2000.0f);
 			const float maxDistance = settings.RenderDistanceOverride > 0.0f ? settings.RenderDistanceOverride : vanillaMax;
-			for (std::uint32_t c = 0; c < 3; ++c)
-				a_row.eye[c] = Taken(kCameraPosition + c);
 			auto& cull = a_row.cull;
 			cull.edgeFadeFraction = settings.EnableEdgeFade ? std::clamp(settings.EdgeFadeFraction, 0.0f, 1.0f) : 0.0f;
 			cull.fullDetailPx = settings.FullDetailPixelSize;
@@ -559,8 +558,35 @@ namespace DCLF::Features::Grass
 			return Bind(a_row, &DrawRow::collisionIndex, a_collision.texture);
 		}
 
-		bool BindFrameTextures(OwnedRow<DrawRow>& a_row)
+		// The tile mask is the render graph's only. Without it every tile counts as active.
+		void BindCollisionMask(OwnedRow<DrawRow>& a_row)
 		{
+			static constexpr std::string_view kIds[] = { GrassShared::kCollisionTileMaskGraphId };
+			std::uint32_t index = 0;
+			if (Extensions::DeclaredTextureIndex(Extensions::GraphTextureReader::Grass, 2, "grass collision tiles", kIds, index))
+				a_row.Bind(&DrawRow::collisionMaskIndex, GpuTextures::Binding{ .index = index });
+			else
+				a_row.Unbind(&DrawRow::collisionMaskIndex, DescriptorIndex::Sentinel(~0u));
+		}
+
+		bool BindWrapSampler(OwnedRow<DrawRow>& a_row, GrassTables& a_tables)
+		{
+			auto& sampler = a_tables.wrapSampler;
+			if (!sampler) {
+				D3D11_SAMPLER_DESC desc{};
+				desc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+				desc.AddressU = desc.AddressV = desc.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+				desc.MaxLOD = D3D11_FLOAT32_MAX;
+				sampler = ShaderBindings::CreateSamplerFromD3D11(desc);
+			}
+			return a_row.Bind(&DrawRow::wrapSampler, GpuTextures::Binding{ .index = sampler.Index(), .owner = sampler.Owner() });
+		}
+
+		bool BindFrameTextures(OwnedRow<DrawRow>& a_row, GrassTables& a_tables)
+		{
+			if (!BindWrapSampler(a_row, a_tables))
+				return false;
+			BindCollisionMask(a_row);
 			static auto* shadowsOnGrass = CS_ENGINE_READ(Ini, RecordTime, RE::GetINISetting("bShadowsOnGrass:Display"));
 			ID3D11ShaderResourceView* mask = DefaultView(false);
 			bool engineMask = false;
@@ -619,7 +645,7 @@ namespace DCLF::Features::Grass
 			static const float fadeIn = IniFloat("fGrassFadeInTime:Grass", 0.0f);
 			row.fadeInTimeRcp = fadeIn > 0.0f ? 1.0f / fadeIn : 1e6f;
 			SampleLight(row);
-			const bool sampled = SampleCull(row) && BindFrameTextures(owned);
+			const bool sampled = SampleCull(row) && BindFrameTextures(owned, a_tables);
 			if (a_draw && sampled && a_tables.sentInstanceSlots) {
 				row.instanceSlots = a_tables.sentInstanceSlots;
 				row.shapeSlots = a_tables.sentShapeSlots;

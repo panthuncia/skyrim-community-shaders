@@ -51,12 +51,14 @@ public:
 
 	/**
 	* @brief Call before each EarlyPrepass run. Sizes past the limits are cut. Only a frame that staged opens the update,
-	* so a frame with no camera updates nothing. A disabled frame writes zero everywhere.
+	* so a frame with no camera updates nothing. A disabled frame leaves no displacement anywhere.
 	*/
 	void Stage(const Frame& a_frame);
 
 	/** @brief Null when inactive. */
 	ID3D11ShaderResourceView* CollisionSRV() const;
+	/** @brief The mask of tiles where grass can be displaced. Null when inactive. */
+	ID3D11ShaderResourceView* TileMaskSRV() const;
 	~ORGGrassCollision();
 
 private:

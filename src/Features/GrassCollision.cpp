@@ -862,12 +862,14 @@ void GrassCollision::BindCollision() const
 
 void GrassCollision::BindCullCollisionResources(ID3D11DeviceContext* context) const
 {
-	if (!context || !perFrame || !collisionTileMask)
+	auto* srv = ORGGrassCollision::Get().TileMaskSRV();
+	if (!srv && collisionTileMask)
+		srv = collisionTileMask->srv.get();
+	if (!context || !perFrame || !srv)
 		return;
 
 	ID3D11Buffer* buffer = perFrame->CB();
 	context->CSSetConstantBuffers(3, 1, &buffer);
-	ID3D11ShaderResourceView* srv = collisionTileMask->srv.get();
 	context->CSSetShaderResources(5, 1, &srv);
 }
 

@@ -90,6 +90,7 @@ namespace DCLF::Features::Grass
 		// The Z-prepass's IDs, which the resolve pass shades from: the instance slot + 1 (0: no grass), then the triangle. One texel in interiors.
 		RenderGraph::Frame::DeclaredTexture2D ids;
 		RenderGraph::BufferRef drawRef;
+		org::OwnedDescriptorBinding wrapSampler;  // DrawRow::wrapSampler, made at the first draw row
 		std::shared_ptr<const ComputeProgram> cull, args, copyIndices;
 		std::atomic<bool> ready{ false };
 		std::shared_ptr<GrassCounts> counts;
