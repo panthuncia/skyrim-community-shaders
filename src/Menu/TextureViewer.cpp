@@ -37,6 +37,7 @@ namespace TextureViewer
 		// The viewer, and the weather maps the Physical Sky page and the CS Editor may show at once.
 		constexpr std::size_t kMaxImages = 4;
 		constexpr std::uint32_t kTile = 2048;
+		constexpr std::string_view kImageName = "TextureViewer::Image";
 
 		/** @brief What a texture is, which decides its program and view. */
 		enum class Kind : std::uint8_t
@@ -265,7 +266,7 @@ namespace TextureViewer
 			return image;
 		};
 		// Persistent, since the ImGui pass declares it on frames that write no tile too.
-		state.output = RF::DeclareTexture2D("TextureViewer::Image", depends, desc, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
+		state.output = RF::DeclareTexture2D(std::string(kImageName), depends, desc, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
 		state.client = RF::DeclareClient<std::vector<Source>, const Registration>(
 			std::string(kClientId), depends,
 			[](const RF::Inputs& a_in) -> std::optional<std::vector<Source>> {
@@ -325,9 +326,11 @@ namespace TextureViewer
 			ImGui::Dummy(size);
 			return;
 		}
+		// From the centre of the tile's first texel to the centre of its last, so the filter reads nothing outside the tile.
 		const float across = static_cast<float>(held->sources.size() * kTile);
-		const ImVec2 from{ static_cast<float>(request.constants.tile[0]) / across, 0.0f };
-		const ImVec2 to{ from.x + static_cast<float>(tileWidth) / across, static_cast<float>(tileHeight) / static_cast<float>(kTile) };
+		const float left = static_cast<float>(request.constants.tile[0]);
+		const ImVec2 from{ (left + 0.5f) / across, 0.5f / kTile };
+		const ImVec2 to{ (left + static_cast<float>(tileWidth) - 0.5f) / across, (static_cast<float>(tileHeight) - 0.5f) / kTile };
 		ImGui::Image(static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(&s_state)), size, from, to);
 	}
 
@@ -347,7 +350,8 @@ namespace TextureViewer
 			if (Util::Selectable(T(TKEY("none"), "None"), selected.empty()))
 				selected.clear();
 			for (const auto& [name, twin] : twins) {
-				if (!filter.PassFilter(name.c_str()))
+				// The viewer's own image is what its passes write, so they can't read it.
+				if (name == kImageName || !filter.PassFilter(name.c_str()))
 					continue;
 				// Its bytes belong to other textures once its own stage has used it, so the interface stage can't read it.
 				const Util::DisableGuard disable(twin->Aliasable());
