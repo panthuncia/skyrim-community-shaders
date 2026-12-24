@@ -20,7 +20,7 @@ public:
 	/**
 	 * @brief Before the native device exists: loads the interposer and initializes Streamline for the native backend
 	 * (manual hooking). a_adapterLuid names the adapter the device is made on: DLSS-G loads only when that adapter has the
-	 * optical flow hardware. False, logged, when Streamline cannot run; the device is then made without it.
+	 * optical flow hardware, and nothing of NVIDIA's loads when it is another vendor's. False, logged, when Streamline cannot run; the device is then made without it.
 	 */
 	bool InitializeForNative(uint64_t a_adapterLuid);
 
@@ -49,6 +49,10 @@ public:
 	/** @brief Disables interposition when no Streamline feature is configured. */
 	void MarkUnavailable() { unavailable = true; }
 	[[nodiscard]] bool IsUnavailable() const { return unavailable; }
+	/** @brief Whether the game runs on a GPU known not to be NVIDIA's, where DLSS, DLSS-G and Reflex are never asked for. */
+	[[nodiscard]] bool IsOtherVendorGPU() const { return gpuVendor != 0 && gpuVendor != kVendorNvidia; }
+	/** @brief The name of the GPU the game runs on, after InitializeForNative. Empty when it could not be read. */
+	[[nodiscard]] const std::string& GpuName() const { return gpuName; }
 	[[nodiscard]] bool IsDLSSSupported() const { return featureDLSS; }
 	[[nodiscard]] bool IsReflexSupported() const { return featureReflex; }
 	[[nodiscard]] bool IsDLSSGSupported() const { return featureDLSSG; }
@@ -231,6 +235,11 @@ private:
 	// The adapter the device is made on (InitializeForNative), which the DLSS-G hardware probe checks.
 	uint64_t nativeAdapterLuid = 0;
 
+	static constexpr uint32_t kVendorNvidia = 0x10DE;
+	/** @brief Reads the vendor of nativeAdapterLuid's adapter from DXGI, before slInit: it decides what is loaded. */
+	void ReadAdapterVendor();
+	uint32_t gpuVendor = 0;  // 0: unknown
+	std::string gpuName;
 	bool isNvidiaGPU = false;
 	bool isIntelGPU = false;
 	bool isRTXBelow40Series = false;

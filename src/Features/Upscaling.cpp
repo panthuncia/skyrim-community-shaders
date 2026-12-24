@@ -226,17 +226,22 @@ void Upscaling::DrawSettings()
 			techMethods.push_back(UpscaleMethod::kDLSS);
 		}
 
+		// What runs, which is another method than the saved one where this GPU cannot run that.
+		const UpscaleMethod running = GetUpscaleMethod();
 		int techIdx = 0;
 		for (int i = 0; i < static_cast<int>(techMethods.size()); ++i)
-			if (settings.upscaleMethod == (uint)techMethods[i])
+			if (running == techMethods[i])
 				techIdx = i;
 		if (DrawStepper(T(TKEY("upscaling_technique"), "Upscaling Technique"), &techIdx, techLabels))
 			selectUpscaler(techMethods[std::clamp(techIdx, 0, static_cast<int>(techMethods.size()) - 1)]);
 
 		if (streamline->IsUnavailable())
 			ImGui::TextDisabled("%s", T(TKEY("sl_unavailable_note"), "Streamline could not be loaded - upscalers and frame generation are unavailable"));
+		else if (streamline->IsOtherVendorGPU())
+			ImGui::TextWrapped("%s", I18n::GetSingleton()->Format(TKEY("nvidia_only_note"), { { "gpu", streamline->GpuName() } },
+				"DLSS, DLSS frame generation and Reflex are not available: they need an NVIDIA graphics card, and the game runs on {gpu}.").c_str());
 
-		const UpscaleMethod cur = (UpscaleMethod)settings.upscaleMethod.Get();
+		const UpscaleMethod cur = GetUpscaleMethod();
 		const bool hasPreset = (cur == UpscaleMethod::kFSR || cur == UpscaleMethod::kXeSS || cur == UpscaleMethod::kDLSS);
 		if (hasPreset) {
 			const std::vector<const char*> presets = {
