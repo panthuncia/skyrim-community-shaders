@@ -234,8 +234,6 @@ namespace FrameGen
 
 	void DxvkPresenter::BeginFrame() { DXVKInterop::GetSingleton()->CommitPresenterSurfaceStateForRenderFrame(); }
 
-	bool DxvkPresenter::LayerPaces() const { return globals::features::upscaling.IsFrameGenerationActive(); }
-
 	void DxvkPresenter::HoldPresent() { globals::d3d::context->Flush(); }
 
 	void DxvkPresenter::AfterPresent(bool a_presented)

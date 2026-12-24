@@ -93,8 +93,7 @@
 namespace RenderGraph::RuntimeDetail
 {
 	/**
-	* @brief A graph fault in graph mode ends the game. The engine's draws are withheld there and nothing else draws the frame.
-	* Outside graph mode (CS_ORG=0 or features, native D3D11, VR) the graph stays off and the game runs on D3D11.
+	* @brief A graph fault ends the game. The engine's draws are withheld and nothing else draws the frame.
 	*/
 	[[noreturn]] void FaultIsFatal(std::string_view a_what);
 }
@@ -106,22 +105,14 @@ struct RenderGraphRuntime::Impl
 {
 	winrt::com_ptr<IDXGIVkInteropDevice> interop;
 	PFN_dxvkCreateBufferFromVkBuffer createBufferFromVkBuffer = nullptr;
-	// Guest mode has every DXVK export: DxvkLoader stops graph mode without one. Native mode has none of them.
 	PFN_dxvkCreateTextureFromVkImage createTextureFromVkImage = nullptr;
 	PFN_dxvkCreateTextureFromVkImageWithData createTextureFromVkImageWithData = nullptr;
-	// ReleaseAfterD3D11: owners held until an event query issued after their release completes, oldest first.
-	struct D3D11Release
-	{
-		winrt::com_ptr<ID3D11Query> query;
-		std::shared_ptr<const void> owner;
-	};
-	std::deque<D3D11Release> d3d11Releases;
 	// Guest mode EmitCommands wrappers, released at frame end behind the frame's work.
 	// A release query issued at the call would land inside a stage's window in DXVK's stream.
 	std::mutex frameEndLock;
 	std::vector<std::shared_ptr<const void>> frameEndReleases;
-	// Native mode has no DXVK. An owner is freed once every graph submission made before its release completes.
-	bool native = false;
+	static constexpr bool native = true;
+	// ReleaseAfterD3D11: an owner is freed once every graph submission made before its release completes.
 	// Work on the graphics queue that the host does not number must also finish before the owner goes.
 	struct NativeRelease
 	{
@@ -133,7 +124,6 @@ struct RenderGraphRuntime::Impl
 	// Services the queue's head has waited for, to log a head that never goes.
 	std::uint64_t nativeHeadWaits = 0;
 	std::atomic<std::uint64_t> retiredSubmissions{ 0 };
-	PFN_dxvkSetDeviceTeardownCallback setTeardownCallback = nullptr;
 	PFN_dxvkEnqueueInteropSubmission enqueueSubmission = nullptr;
 	// An epoch's submissions go to DXVK as one enqueue.
 	PFN_dxvkEnqueueInteropSubmissions enqueueSubmissions = nullptr;
@@ -324,12 +314,6 @@ struct RenderGraphRuntime::Impl
 	};
 	PFN_vkDestroySemaphore destroySemaphore = nullptr;
 	PFN_vkWaitSemaphores waitSemaphores = nullptr;
-	// A timeline DXVK's stream signals with each paced frame's number. Lives as long as the device, since its last signal may still be queued.
-	VkSemaphore framePace = VK_NULL_HANDLE;
-	uint64_t framePaceValue = 0;  // the last value enqueued
-	uint64_t framePaceWaits = 0, framePaceWaited = 0;  // waits that blocked, and their total time (us)
-	uint32_t frameLatency = 2;    // CS_FRAME_LATENCY
-	bool framePaceSignalled = false;  // this frame enqueued one
 	std::vector<std::function<void()>> presentWaits;  // WaitBeforePresent: the next present's, render owner only
 	std::shared_ptr<rhi::DevicePtr> device = std::make_shared<rhi::DevicePtr>();
 	// The kept recordings' timestamp mode chosen at startup, and whether the profiler's consumers have it per pass now
@@ -542,8 +526,6 @@ struct RenderGraphRuntime::Impl
 	static const char* InputsLabel(Segment a_segment);
 
 	static VkResult Submit(void* a_user, VkQueue a_queue, const VkSubmitInfo2& a_submit);
-
-	static void OnDxvkTeardown(void*, VkDevice);
 };
 
 // The caller holds streamOrderMutex. Defined here because the stream order and the epoch emission files both record events.

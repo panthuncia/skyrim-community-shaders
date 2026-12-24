@@ -32,8 +32,6 @@ namespace FrameGen
 
 		/** @brief Commits the surface DXVK last reported for this render frame. Render thread, once a frame. */
 		void BeginFrame() override;
-		/** @brief A frame generation proxy paces DXVK's presents while frame generation is active. */
-		bool LayerPaces() const override;
 		/**
 		 * @brief At every present: copies kFRAMEBUFFER's slot (the frame, interface included) into DXVK's back buffer, in DXVK's stream,
 		 * inside the "CS present copy" GPU event. Nothing before the engine target set holds kFRAMEBUFFER (the engine then draws into

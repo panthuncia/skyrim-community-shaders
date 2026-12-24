@@ -108,12 +108,6 @@ namespace FrameGen
 		device->leaving = [] { Streamline::GetSingleton()->TurnDLSSGOffBeforeSwapchainChange(); };
 	}
 
-	bool NativePresenter::LayerPaces() const
-	{
-		const auto* device = NativeDevice::g_device;
-		return device && device->framePresentation.presentationLayer;
-	}
-
 	void NativePresenter::HoldPresent()
 	{
 		globals::d3d::context->Flush();

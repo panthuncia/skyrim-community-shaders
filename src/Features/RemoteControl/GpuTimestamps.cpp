@@ -85,7 +85,7 @@ namespace GpuCounters::Timestamps
 	{
 		auto* host = Host();
 		if (!host) {
-			a_error = std::format("the render graph is not active ({})", RenderGraphRuntime::Get().GetDisabledReason());
+			a_error = "the render graph is not active";
 			return false;
 		}
 		auto& state = Get();

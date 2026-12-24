@@ -80,7 +80,7 @@ namespace RenderGraphSchedule
 			if (const auto snapshot = Snapshot())
 				org::debugui::ShowScheduleInspector(*snapshot, g_inspector);
 			else if (!Graph())
-				ImGui::TextWrapped(T("ui.render_graph_schedule.not_running", "The render graph is not running: %s"), RenderGraphRuntime::Get().GetDisabledReason().c_str());
+				ImGui::TextWrapped("%s", T("ui.render_graph_schedule.not_started", "The render graph has not started yet."));
 			else
 				ImGui::TextWrapped("%s", T("ui.render_graph_schedule.no_schedule", "No schedule yet: the graph traces its executables from the next frame it compiles or runs."));
 		}

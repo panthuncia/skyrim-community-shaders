@@ -688,9 +688,9 @@ namespace SceneRenderer
 					::TerminateProcess(::GetCurrentProcess(), 0xDEAD0007u);
 				}
 				if (auto& runtime = RenderGraphRuntime::Get(); !runtime.IsActive())
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the render graph stopped before frame {} ({}), and DCLF draws only through it once it "
+					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the render graph stopped before frame {}, and DCLF draws only through it once it "
 													 "draws. D3D11's device removed reason: {:#x}",
-						view.SceneStep(), runtime.GetDisabledReason(), static_cast<std::uint32_t>(globals::d3d::device->GetDeviceRemovedReason())));
+						view.SceneStep(), static_cast<std::uint32_t>(globals::d3d::device->GetDeviceRemovedReason())));
 				RenderGraph::Frame::Driver::NoteTapError(RenderGraph::Frame::Driver::TapError::Uncovered, RenderGraph::Frame::SegmentId::Count,
 					fmt::format("DCLF: frame {} is not covered by the scene it adopted at its Begin: {}", view.SceneStep(), draws.CoverageState()));
 			}

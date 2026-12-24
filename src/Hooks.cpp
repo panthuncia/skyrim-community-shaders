@@ -39,7 +39,6 @@
 #include "Aftermath.h"
 #include "D3DX9MathUpgrade.h"
 #include "Diagnostics/Sections/Recovery.h"
-#include "DxvkLoader.h"
 #include "EngineFix.h"
 #include "Feature.h"
 #include "Globals.h"
@@ -738,19 +737,16 @@ struct IDXGISwapChain_Present
 
 		// The frame's end in the stream, once a frame, after the UI stage's commit (in the present below; after the chain when it did not
 		// present): what DCLF puts in DXVK's stream for the frame (its CPU frame signal), before the present sends the stream on (its
-		// features' Reset, EndFrame, runs after the present); then the render thread's pacing point (RenderGraphRuntime::SignalFramePace),
-		// unless frame generation paces the present itself. After the commit, they follow the UI stage's block in stream order, and their
-		// D3D11 work (a flush, release queries) is outside the stage's window.
-		// The presenter knows whether a presentation layer paces the presents.
+		// features' Reset, EndFrame, runs after the present); then the render graph's service point (RenderGraphRuntime::ServiceFrameEnd).
+		// After the commit, they follow the UI stage's block in stream order, and their D3D11 work (a flush) is outside the stage's window.
 		auto& presenter = FrameGen::ActivePresenter();
-		const bool pacedByCS = !presenter.LayerPaces();
 		bool frameEndQueued = false;
 		const auto queueFrameEnd = [&] {
 			if (std::exchange(frameEndQueued, true))
 				return;
 			if (globals::features::drawcallLimitFix.loaded)
 				globals::features::drawcallLimitFix.BeforePresent();
-			RenderGraphRuntime::Get().SignalFramePace(pacedByCS);
+			RenderGraphRuntime::Get().ServiceFrameEnd();
 		};
 
 		using PresentFn = std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>;
@@ -865,12 +861,6 @@ struct IDXGISwapChain_Present
 		RenderGraph::Engine::Constants::EndFrame();
 		// Graph modes: the dynamic ring's full chunks of the ended frame go back, outside every stage's window, and the buffer census logs.
 		RenderGraph::Engine::Buffers::EndFrame();
-		{
-			ZoneScopedN("CS.Present.FramePace");
-			const auto paceStart = std::chrono::steady_clock::now();
-			RenderGraphRuntime::Get().WaitFramePace();
-			FrameTiming::AddWaitMs(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - paceStart).count());
-		}
 
 		// Collect the overlay's frame metrics here rather than from its draw path, so hiding the
 		// overlay does not stop measurement and then feed the whole hidden interval back as a
@@ -1082,7 +1072,7 @@ HRESULT WINAPI hk_D3D11CreateDeviceAndSwapChain(
 		logger::info("[HDR] Upgraded swap chain: R10G10B10A2_UNORM + FLIP_DISCARD");
 	}
 
-	// CS_ORG_NATIVE=1: no D3D11 device. BasicRHI's device and ORG's swap chain, with tripwire handles for the engine.
+	// There is no D3D11 device: BasicRHI's device and ORG's swap chain, with tripwire handles for the engine.
 	if (RenderGraph::Engine::Native::Requested())
 		return RenderGraph::Engine::Native::CreateDeviceAndSwapChain(pAdapter, &modifiedDesc, ppSwapChain, ppDevice, pFeatureLevel, ppImmediateContext);
 
@@ -2203,33 +2193,16 @@ namespace Hooks
 		Input::CursorGate::Install();
 
 		// Aftermath installs itself into the driver at device creation, so it has to be armed
-		// before DXVK brings a Vulkan device up. Arming it later collects nothing, silently.
+		// before the device is made. Arming it later collects nothing, silently.
 		Aftermath::Enable();
 
-		// Load DXVK before the game creates its D3D11 device.
-		const bool nativeMode = DxvkLoader::NativeModeRequested();
-		// CS_ORG_NATIVE=1 loads no DXVK either; its checks fail the start on anything that still needs it.
-		const bool orgNative = RenderGraph::Engine::Native::Requested();
-		const bool dxvkLoaded = DxvkLoader::Load();
-		if (orgNative)
-			RenderGraph::Engine::Native::CheckStartup();
-		if (!nativeMode && !orgNative && !dxvkLoaded) {
-			stl::report_and_fail(
-				"Community Shaders could not load its bundled DXVK renderer (dxvk_d3d11.dll / dxvk_dxgi.dll) "
-				"from Data/SKSE/Plugins/CommunityShaders/bin. Reinstall Community Shaders or verify the files exist."sv);
-		}
-		// AMD's counter library must exist before the device (D3D11) or its queues (Vulkan), and DXVK's device must enable its
-		// driver extensions: both happen here or not at all (only when a capture is asked for at startup).
+		RenderGraph::Engine::Native::CheckStartup();
+		// AMD's counter library must exist before the device's queues (only when a capture is asked for at startup).
 		GpuCounters::BeforeDeviceCreation();
-		if (nativeMode)
-			logger::info("[Native] CS_NATIVE_D3D11=1: no DXVK, using system d3d11/dxgi; upscaling runs on D3D11 (DLSS through Streamline, FSR through FidelityFX)");
-
 		if (!globals::features::upscaling.loaded) {
 			logger::info("Hooking D3D11CreateDeviceAndSwapChain");
 			const auto iatOriginal = SKSE::PatchIAT(hk_D3D11CreateDeviceAndSwapChain, "d3d11.dll", "D3D11CreateDeviceAndSwapChain");
-			*(uintptr_t*)&ptrD3D11CreateDeviceAndSwapChain = dxvkLoaded ?
-			                                                     reinterpret_cast<uintptr_t>(DxvkLoader::GetD3D11CreateDeviceAndSwapChain()) :
-			                                                     iatOriginal;
+			*(uintptr_t*)&ptrD3D11CreateDeviceAndSwapChain = iatOriginal;
 			// The IAT patch alone does not survive RenderDoc; see RedirectImportCallSites.
 			Util::RedirectImportCallSites(::GetModuleHandleW(nullptr), "d3d11.dll", "D3D11CreateDeviceAndSwapChain",
 				reinterpret_cast<void*>(&hk_D3D11CreateDeviceAndSwapChain));
@@ -2237,9 +2210,7 @@ namespace Hooks
 
 		logger::info("Hooking CreateDXGIFactory");
 		const auto dxgiOriginal = SKSE::PatchIAT(hk_CreateDXGIFactory, "dxgi.dll", "CreateDXGIFactory");
-		*(uintptr_t*)&ptrCreateDXGIFactory = dxvkLoaded ?
-		                                         reinterpret_cast<uintptr_t>(DxvkLoader::GetCreateDXGIFactory()) :
-		                                         dxgiOriginal;
+		*(uintptr_t*)&ptrCreateDXGIFactory = dxgiOriginal;
 		Util::RedirectImportCallSites(::GetModuleHandleW(nullptr), "dxgi.dll", "CreateDXGIFactory",
 			reinterpret_cast<void*>(&hk_CreateDXGIFactory));
 	}

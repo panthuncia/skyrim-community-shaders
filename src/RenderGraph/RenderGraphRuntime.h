@@ -63,10 +63,8 @@ namespace org
 }
 
 /**
-* @brief OpenRenderGraph on DXVK's own Vulkan device, or on BasicRHI's own device in native mode.
+* @brief OpenRenderGraph on BasicRHI's own device.
 *
-* BasicRHI adopts the VkDevice and queues DXVK created for the game's D3D11 device, so graph passes share memory and the
-* graphics queue with the translated D3D11 stream. Epochs are ordered against D3D11 work by their place in DXVK's stream.
 * Graph outputs reach D3D11 as wrappers over graph objects (WrapBuffer, WrapTexture). Game resources the graph reads are
 * described through DescribeResource.
 * The header stays free of ORG, BasicRHI and Vulkan includes, since those need volk ahead of any Vulkan header.
@@ -122,40 +120,28 @@ public:
 	};
 	static void SetEpochHooks(EpochHooks a_hooks);
 
-	/** @brief Asks DXVK to enable the device features BasicRHI needs. Call before the D3D11 device exists. */
-	static void RequestDeviceFeatures(HMODULE a_dxvkD3D11);
-
 	/** @brief The frame's epochs as Segment values: the frame order, which is also the async ticket order, and which are revision-driven. */
 	struct FrameConfig
 	{
 		std::vector<std::uint32_t> epochOrder, revisionEpochs;
 	};
-	/** @brief Sets the frame's epochs from DCLF's schedule, once before Initialize. Without it Initialize fails, which is fatal in graph mode. */
+	/** @brief Sets the frame's epochs from DCLF's schedule, once before Initialize. Without it Initialize stops the game. */
 	static void ConfigureFrame(FrameConfig a_config);
 
-	/** @brief Adopts DXVK's Vulkan device. Safe to call repeatedly; returns whether the runtime is active. */
-	bool Initialize();
+	/** @brief Sets the graph up on the device. Safe to call repeatedly. A failure stops the game. */
+	void Initialize();
 
 	/**
 	* @brief Makes ORG's runtime on a_device with CS's settings (pass statistics, alias logging) applied first, since the runtime
-	* reads them when it is made. Native mode makes it with its device, guest mode in Initialize. A failure throws.
+	* reads them when it is made. The native device calls it when it is created. A failure throws.
 	*/
 	static std::shared_ptr<org::Runtime> CreateOrgRuntime(const rhi::DevicePtr& a_device);
 
-	/** @brief Retires all graph work and releases the adopted device (never destroys it). */
-	void Shutdown();
-
-	/**
-	* @brief Whether the graph is set up. In graph mode a failed start or a fault is fatal, so this is false only before setup.
-	* Outside graph mode (CS_ORG=features) a fault turns it off and callers use D3D11.
-	*/
+	/** @brief Whether the graph is set up. A failed start or a fault is fatal, so this is false only before setup. */
 	bool IsActive() const;
 
-	/** @brief The adopted Vulkan device's PCI vendor (0x1002 AMD, 0x10DE NVIDIA, 0x8086 Intel); 0 before a device was adopted. */
+	/** @brief The device's PCI vendor (0x1002 AMD, 0x10DE NVIDIA, 0x8086 Intel); 0 before Initialize. */
 	static std::uint32_t VendorId();
-
-	/** @brief Why the runtime is inactive (empty when active). */
-	const std::string& GetDisabledReason() const;
 
 	/** @brief The persistent graph host; null when inactive. */
 	org::GraphHost* Host();
@@ -247,12 +233,8 @@ public:
 	Segment CurrentSegment() const { return segment; }
 
 
-	/**
-	* @brief The render thread's pacing point. DXVK's frame-latency wait is off, so without this the slot rings stall mid-frame in bursts.
-	* The GPU may trail by CS_FRAME_LATENCY - 1 frames, default 2. CS_FRAME_LATENCY=0 turns it off. No-op while frame generation paces.
-	*/
-	void SignalFramePace(bool a_active);
-	void WaitFramePace();
+	/** @brief Render thread, at the frame's end, before the present: shader hot reload's owner point, and where finished releases are freed. */
+	void ServiceFrameEnd();
 	/**
 	* @brief Renderer::Begin's detour (Frame/FrameDriver.cpp), after the render owner's claim and before Frame::Driver::OnBegin.
 	* Moves the frame clock's beginFrame (RenderGraph::FrameClock), so Begin reads the frame it starts. On the render owner it also
@@ -489,23 +471,19 @@ private:
 
 	struct Impl;
 	/**
-	* @brief Initialize's steps, called in this order. A step that returns false has called disable, which recorded why and
-	* reported it, and Initialize returns false. state is the Impl being built; Activate moves it into impl.
+	* @brief Initialize's steps, called in this order. A step that fails stops the game. state is the Impl being built; Activate
+	* moves it into impl.
 	*/
-	bool DescribeNativeDevice(std::unique_ptr<Impl>& state, const std::function<bool(std::string)>& disable);
-	bool ResolveGuestDevice(const DxvkExports& dxvk, std::unique_ptr<Impl>& state, DxvkOrgInteropDeviceInfo& info,
-		const std::function<bool(std::string)>& disable);
-	bool AdoptGuestDevice(std::unique_ptr<Impl>& state, DxvkOrgInteropDeviceInfo& info, const std::function<bool(std::string)>& disable);
-	bool MakeGraphHost(std::unique_ptr<Impl>& state, const std::function<bool(std::string)>& disable);
+	void DescribeDevice(std::unique_ptr<Impl>& state);
+	void MakeGraphHost(std::unique_ptr<Impl>& state);
 	void InstallHostCallbacks(std::unique_ptr<Impl>& state);
-	bool ConfigureAsyncEpochs(std::unique_ptr<Impl>& state, const std::function<bool(std::string)>& disable);
+	void ConfigureAsyncEpochs(std::unique_ptr<Impl>& state);
 	void MakeBuildManager(std::unique_ptr<Impl>& state);
-	void Activate(std::unique_ptr<Impl>& state, DxvkOrgInteropDeviceInfo& info, HMODULE d3d11);
+	void Activate(std::unique_ptr<Impl>& state);
 	/** @brief Only with ORG_MODULE_SERVICES_HAS_DXC. */
-	void StartShaderCompiler(HMODULE d3d11);
+	void StartShaderCompiler();
 
 	std::unique_ptr<Impl> impl;
-	std::string disabledReason = "not initialized";
 	std::string gpuTimingSummary;
 	EpochCpuTotals epochTotals;
 	std::uint64_t buildPoints = 0;  // BuildIfRequested's calls

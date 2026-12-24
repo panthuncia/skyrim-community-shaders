@@ -175,8 +175,6 @@ std::string RenderGraphRuntime::Impl::SemaphoreName(VkSemaphore a_semaphore) con
 		return "computeExit";
 	if (a_semaphore == copyExit)
 		return "copyExit";
-	if (a_semaphore == framePace)
-		return "framePace";
 	rhi::VulkanTimelineInfo info{};
 	if (frameWaitTimeline && *frameWaitTimeline && rhi::QueryNativeTimeline(frameWaitTimeline->Get(), rhi::RHI_IID_VK_TIMELINE, &info, sizeof(info)) &&
 		static_cast<VkSemaphore>(info.timeline) == a_semaphore)

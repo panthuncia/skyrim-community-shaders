@@ -32,8 +32,6 @@ namespace FrameGen
 		void SetTornDown(TornDownStep a_tornDown) override;
 
 		void BeginFrame() override {}
-		/** @brief The adopted swap chain's presentation layer paces the presents. */
-		bool LayerPaces() const override;
 		/** @brief Nothing: the present copies kFRAMEBUFFER through the ledger. */
 		void CopyFrame(IDXGISwapChain*) override {}
 		/** @brief Sends the frame's work on and waits for the GPU as a present would, so per-frame resources outlive their reads. */

@@ -68,15 +68,6 @@ namespace
 bool RenderGraphRuntime::RegisterHolders()
 {
 	// CS's own GPU release queues: the render owner drains the first two each frame, any thread fills the third.
-	H::Register({ .name = "RenderGraph.Releases.D3D11", .bound = H::Bound::Frame, .side = H::Side::Render,
-		.count = [] {
-			auto* impl = Get().impl.get();
-			if (!impl || impl->d3d11Releases.empty())
-				return H::Count{};
-			// The head's query identifies it: the watch needs only to see whether the head changed.
-			return H::Count{ .items = impl->d3d11Releases.size(), .oldest = reinterpret_cast<std::uintptr_t>(impl->d3d11Releases.front().query.get()) };
-		},
-		.watch = true, .holds = "an owner held until an event query issued after its release completes (guest)" });
 	H::Register({ .name = "RenderGraph.Releases.Native", .bound = H::Bound::Frame, .side = H::Side::Render,
 		.count = [] {
 			auto* impl = Get().impl.get();
@@ -84,7 +75,7 @@ bool RenderGraphRuntime::RegisterHolders()
 				return H::Count{};
 			return H::Count{ .items = impl->nativeReleases.size(), .oldest = impl->nativeReleases.empty() ? 0 : impl->nativeReleases.front().submissions };
 		},
-		.watch = true, .holds = "an owner held until every graph submission made before its release completes (native)" });
+		.watch = true, .holds = "an owner held until every graph submission made before its release completes" });
 	H::Register({ .name = "RenderGraph.Releases.FrameEnd", .bound = H::Bound::Frame, .side = H::Side::Any,
 		.count = [] {
 			auto* impl = Get().impl.get();

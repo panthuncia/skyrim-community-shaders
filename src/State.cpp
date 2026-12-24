@@ -502,8 +502,7 @@ void State::Setup()
 	// gating logic that wants to read the log can run during feature SetupResources.
 	CheckTypedUAVLoadSupport();
 
-	// Adopt DXVK's Vulkan device for the render graph before features create
-	// resources; features fall back to their D3D11 paths when it stays inactive.
+	// The render graph starts before features create resources, since they make theirs through it.
 	RenderGraphRuntime::Get().Initialize();
 	// Effects11's preset decides CS's common defines (Effects11::SetupPreset), which the programs set up from here on resolve.
 	if (auto& effects11 = globals::features::effects11; effects11.loaded) {

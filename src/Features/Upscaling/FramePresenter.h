@@ -72,8 +72,6 @@ namespace FrameGen
 		/** @{ */
 		/** @brief Once a frame, at its start: takes what the presenter reported as this frame's surface. */
 		virtual void BeginFrame() = 0;
-		/** @brief Whether a presentation layer paces the presents, so the render thread's own pacing point stays out. */
-		virtual bool LayerPaces() const = 0;
 		/** @brief After the UI stage's commit and before the swap chain's Present: puts the frame into what a_swapChain presents. */
 		virtual void CopyFrame(IDXGISwapChain* a_swapChain) = 0;
 		/** @brief Ends a frame whose present is held: its work is sent on and paced as a present would. */

@@ -409,7 +409,7 @@ namespace RenderGraph::Engine::Targets
 		if (!Engine::GraphMode())
 			return;
 		if (!RenderGraphRuntime::Get().IsActive())
-			RenderGraph::Fatal("engine targets", fmt::format("the render graph is not active ({})", RenderGraphRuntime::Get().GetDisabledReason()));
+			RenderGraph::Fatal("engine targets", "the render graph is not active");
 		if (g_declared.load(std::memory_order_acquire))
 			return;
 		auto& state = Set();

@@ -27,33 +27,12 @@ std::shared_ptr<const void> RenderGraphRuntime::DeviceOwner() const
 	return IsActive() ? impl->device : std::shared_ptr<const void>{};
 }
 
-void RenderGraphRuntime::SignalFramePace(bool a_active)
+void RenderGraphRuntime::ServiceFrameEnd()
 {
-	// The frame's end on the render thread. Shader hot reload's owner point, and where finished D3D11 releases are freed.
 	ServicePipelineReload();
 	ServiceD3D11Releases();
 	RenderGraph::Engine::Tripwire::ServiceRetired();
 	// Epoch failures go to their owners at the next adoption point (Frame::Driver::OnBegin), not here.
-	if (!IsActive() || !impl->framePace || !a_active)
-		return;
-	auto& state = *impl;
-	// In D3D11 stream order, after every command of the frame: the GPU signals it once the frame's work is done.
-	const VkSemaphoreSubmitInfo signal{ VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, nullptr, state.framePace, state.framePaceValue + 1,
-		VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 0 };
-	DxvkOrgInteropSubmission submission{};
-	submission.version = DXVK_ORG_INTEROP_VERSION;
-	submission.signalCount = 1;
-	submission.signals = &signal;
-	submission.onSubmitted = &Impl::OnStreamSubmitted;
-	submission.user = impl.get();
-	submission.label = "CS ORG: frame pace";
-	state.streamEnqueued.fetch_add(1, std::memory_order_acq_rel);
-	if (FAILED(state.enqueueSubmission(globals::d3d::device, &submission))) {
-		state.streamEnqueued.fetch_sub(1, std::memory_order_acq_rel);
-		return;
-	}
-	++state.framePaceValue;
-	state.framePaceSignalled = true;
 }
 
 void RenderGraphRuntime::OnRendererBegin()
@@ -338,56 +317,6 @@ void RenderGraphRuntime::MoveOwnerThread()
 	}
 }
 
-void RenderGraphRuntime::WaitFramePace()
-{
-	if (!impl || !std::exchange(impl->framePaceSignalled, false) || !IsActive())
-		return;
-	auto& state = *impl;
-	// Its signal was enqueued before the present, which flushed it to the queue.
-	const uint64_t lag = state.frameLatency - 1;
-	if (state.framePaceValue <= lag)
-		return;
-	const uint64_t target = state.framePaceValue - lag;
-	ZoneScopedN("CS.ORG.FramePace");
-	const auto start = std::chrono::steady_clock::now();
-	VkSemaphoreWaitInfo wait{ VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO };
-	wait.semaphoreCount = 1;
-	wait.pSemaphores = &state.framePace;
-	wait.pValues = &target;
-	// The signal is on the queue, so the wait ends when the GPU gets there. A device that stops is a device loss here, and a
-	// GPU that never gets there stops the presents, which the hang watchdog reports.
-	VkResult waited = state.waitSemaphores(state.vkDevice, &wait, 0);
-	if (waited == VK_SUCCESS)
-		return;
-	if (waited == VK_TIMEOUT)
-		waited = state.waitSemaphores(state.vkDevice, &wait, UINT64_MAX);
-	if (waited != VK_SUCCESS)
-		FaultIsFatal(fmt::format("the frame pace wait failed (VkResult {})", static_cast<int>(waited)));
-	++state.framePaceWaits;
-	state.framePaceWaited += static_cast<uint64_t>(std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count());
-	if (state.framePaceWaits % 3000 == 0)
-		logger::info("[ORG] frame pacing: {} waits so far, {:.2f} ms average", state.framePaceWaits,
-			static_cast<double>(state.framePaceWaited) / 1000.0 / static_cast<double>(state.framePaceWaits));
-}
-
-namespace
-{
-	/** @brief An event query ended at this point of D3D11's stream; null, logged once, when D3D11 cannot make one. */
-	winrt::com_ptr<ID3D11Query> IssueReleaseQuery()
-	{
-		D3D11_QUERY_DESC desc{ D3D11_QUERY_EVENT, 0 };
-		winrt::com_ptr<ID3D11Query> query;
-		if (FAILED(globals::d3d::device->CreateQuery(&desc, query.put()))) {
-			static std::atomic_flag logged;
-			if (!logged.test_and_set())
-				logger::warn("[ORG] a release query could not be made; the release waits for a later frame's");
-			return nullptr;
-		}
-		globals::d3d::context->End(query.get());
-		return query;
-	}
-}
-
 void RenderGraphRuntime::ReleaseAtFrameEnd(std::shared_ptr<const void> a_owner)
 {
 	if (!a_owner || !impl)
@@ -401,19 +330,13 @@ void RenderGraphRuntime::ReleaseAfterD3D11(std::shared_ptr<const void> a_owner)
 	if (!a_owner)
 		return;
 	if (!impl)
-		return;  // shut down: DXVK's device is gone or going, and nothing of the graph's runs any more
-	// D3D11's completion below covers the graphics queue (guest: DXVK's stream) only. The arena holds a second reference until every
+		return;
+	// D3D11's completion below covers the graphics queue only. The arena holds a second reference until every
 	// queue ORG knows reached what was submitted until now, so a reader on another queue (async compute, a graph copy) never outlives
 	// the memory. The owner goes once both let go.
 	if (auto* runtime = org::Runtime::Current(); runtime && runtime->Arena())
 		runtime->Arena()->ReleaseAfterGpu(a_owner);
-	if (impl->native) {
-		impl->nativeReleases.push_back({ impl->host ? impl->host->SubmissionsMade() : 0, RenderGraph::Engine::Native::GraphicsProgress(), std::move(a_owner) });
-		ServiceD3D11Releases();
-		return;
-	}
-	// Parked without a query when D3D11 cannot make one now. A later frame issues it, which is still after the release in the stream.
-	impl->d3d11Releases.push_back({ IssueReleaseQuery(), std::move(a_owner) });
+	impl->nativeReleases.push_back({ impl->host ? impl->host->SubmissionsMade() : 0, RenderGraph::Engine::Native::GraphicsProgress(), std::move(a_owner) });
 	ServiceD3D11Releases();
 }
 
@@ -421,44 +344,28 @@ void RenderGraphRuntime::ServiceD3D11Releases()
 {
 	if (!impl)
 		return;
-	if (impl->native) {
-		const std::uint64_t retired = impl->retiredSubmissions.load(std::memory_order_acquire);
-		const std::size_t before = impl->nativeReleases.size();
-		std::vector<std::shared_ptr<const void>> done;
-		while (!impl->nativeReleases.empty() && impl->nativeReleases.front().submissions <= retired) {
-			auto& queue = impl->nativeReleases.front().queue;
-			if (queue.timeline && queue.submitted && queue.timeline.GetCompletedValue() < queue.submitted)
-				break;
-			done.push_back(std::move(impl->nativeReleases.front().owner));
-			impl->nativeReleases.pop_front();
-		}
-		// The owners' driver frees run on the runtime's deleter thread: they can block on the device's memory locks, which
-		// streaming holds while it creates resources.
-		if (!done.empty()) {
-			if (auto* runtime = org::Runtime::Current())
-				runtime->DestroyDetached(std::make_shared<std::vector<std::shared_ptr<const void>>>(std::move(done)), "native releases");
-		}
-		if (impl->nativeReleases.empty() || impl->nativeReleases.size() != before)
-			impl->nativeHeadWaits = 0;
-		else if (++impl->nativeHeadWaits % 2000 == 0) {
-			auto& head = impl->nativeReleases.front();
-			logger::warn("[ORG] native releases: the head has waited {} services; {} queued; it needs submission {} (retired {}) and queue value {} (completed {})",
-				impl->nativeHeadWaits, impl->nativeReleases.size(), head.submissions, retired, head.queue.submitted,
-				head.queue.timeline ? head.queue.timeline.GetCompletedValue() : 0);
-		}
-		return;
-	}
-	auto& releases = impl->d3d11Releases;
-	// Owners parked without a query get one now, in order: each covers its release and everything issued since.
-	for (auto& release : releases) {
-		if (release.query)
-			continue;
-		release.query = IssueReleaseQuery();
-		if (!release.query)
+	const std::uint64_t retired = impl->retiredSubmissions.load(std::memory_order_acquire);
+	const std::size_t before = impl->nativeReleases.size();
+	std::vector<std::shared_ptr<const void>> done;
+	while (!impl->nativeReleases.empty() && impl->nativeReleases.front().submissions <= retired) {
+		auto& queue = impl->nativeReleases.front().queue;
+		if (queue.timeline && queue.submitted && queue.timeline.GetCompletedValue() < queue.submitted)
 			break;
+		done.push_back(std::move(impl->nativeReleases.front().owner));
+		impl->nativeReleases.pop_front();
 	}
-	// In stream order: once one is pending (or still parked), every later one is too.
-	while (!releases.empty() && releases.front().query &&
-		   globals::d3d::context->GetData(releases.front().query.get(), nullptr, 0, D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK)
-		releases.pop_front();
+	// The owners' driver frees run on the runtime's deleter thread: they can block on the device's memory locks, which
+	// streaming holds while it creates resources.
+	if (!done.empty()) {
+		if (auto* runtime = org::Runtime::Current())
+			runtime->DestroyDetached(std::make_shared<std::vector<std::shared_ptr<const void>>>(std::move(done)), "native releases");
+	}
+	if (impl->nativeReleases.empty() || impl->nativeReleases.size() != before)
+		impl->nativeHeadWaits = 0;
+	else if (++impl->nativeHeadWaits % 2000 == 0) {
+		auto& head = impl->nativeReleases.front();
+		logger::warn("[ORG] native releases: the head has waited {} services; {} queued; it needs submission {} (retired {}) and queue value {} (completed {})",
+			impl->nativeHeadWaits, impl->nativeReleases.size(), head.submissions, retired, head.queue.submitted,
+			head.queue.timeline ? head.queue.timeline.GetCompletedValue() : 0);
+	}
 }
