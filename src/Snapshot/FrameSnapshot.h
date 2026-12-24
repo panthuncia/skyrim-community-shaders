@@ -208,7 +208,6 @@ namespace Snapshot
 		TerrainShadows,        // Features/TerrainShadows.h, TerrainShadows::Block
 		ExtendedMaterials,     // Features/ExtendedMaterials.h, ExtendedMaterials::Block
 		InteriorSun,           // Features/InteriorSun.h, InteriorSun::Block
-		VolumetricLighting,    // Features/VolumetricLighting.h, VolumetricLighting::Block
 		WetnessEffects,        // Features/WetnessEffects.h, WetnessEffects::Block
 		PrecipitationOcclusion,  // Snapshot/PrecipitationOcclusion.h, Snapshot::PrecipitationOcclusion::Block
 		// The post group: post-processing, upscaling and the other non-DCLF features.
