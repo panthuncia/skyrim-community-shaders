@@ -372,7 +372,7 @@ namespace RenderGraph::Frame::Recipes::Table
 				{ .anchor = Anchor::Interface, .clients = { "cs.scaleform" }, .whole = true, .firstInstance = 40, .instanceCount = 8 },
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.facetint" } },
 				{ .anchor = Anchor::Present, .clients = { "cs.bink", "cs.gpu-load" }, .whole = true },
-				{ .anchor = Anchor::Overlay, .clients = { "cs.imgui" }, .whole = true },
+				{ .anchor = Anchor::Overlay, .clients = { "cs.texture-viewer", "cs.imgui" }, .whole = true },
 				// HDR Display's composite reads the UI texture the steps above drew.
 				{ .anchor = Anchor::HDROutput, .clients = { "cs.hdr" }, .whole = true },
 				{ .anchor = Anchor::Capture, .clients = { "cs.screenshot" }, .whole = true },

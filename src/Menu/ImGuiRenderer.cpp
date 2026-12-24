@@ -4,9 +4,10 @@
 #include "Menu/ImGuiRenderer.h"
 #include "Snapshot/EngineReads.h"
 
+#include "EnginePorts/Engine.h"
 #include "Globals.h"
 #include "Menu/IconLoader.h"
-#include "EnginePorts/Engine.h"
+#include "Menu/TextureViewer.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/ImGuiBasicRHI.h"
@@ -71,6 +72,8 @@ namespace ImGuiRenderer
 		/** @brief A draw's D3D11 view as a descriptor: an icon's ORG copy, else DXVK's image imported (DCLF::GpuTextures). */
 		ImGuiBasicRHI::Binding Resolve(std::uint64_t a_texture)
 		{
+			if (TextureViewer::IsOutput(a_texture))
+				return { .input = 0 };
 			auto* view = reinterpret_cast<ID3D11ShaderResourceView*>(static_cast<std::uintptr_t>(a_texture));
 			if (!view)
 				return {};
@@ -138,7 +141,7 @@ namespace ImGuiRenderer
 				.anchor = FrameAnchors::Anchor::Overlay,
 				.order = 1000,
 				.kind = FrameAnchors::PassKind::Render,
-				.make = [target = a_key.target] { return ImGuiBasicRHI::MakePass(target); },
+				.make = [target = a_key.target] { return ImGuiBasicRHI::MakePass(target, TextureViewer::Output()); },
 				.atExecution = true });
 			client.commit = [](const FrameAnchors::Point&) {
 				auto& state = Renderer();
@@ -191,6 +194,7 @@ namespace ImGuiRenderer
 			namespace RF = ::RenderGraph::Frame;
 			if (framebufferRTV) {
 				ImGuiBasicRHI::DeclareProgram();
+				TextureViewer::Setup();
 				a_state.declared = RF::DeclareClient<TargetKey>(
 					kClientId, RF::DependsOn(RF::Vars::HdrEnabled()), [](const RF::Inputs& a_in) { return CurrentTarget(a_in); },
 					[](const TargetKey& a_key, FrameAnchors::ClientDesc& a_desc) { return MakeRegistration(a_key, a_desc); },

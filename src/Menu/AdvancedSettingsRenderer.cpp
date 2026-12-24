@@ -19,6 +19,7 @@
 #include "Menu.h"
 #include "Menu/Icons/helpers/IconFonts.h"
 #include "Menu/MenuIcons.h"
+#include "Menu/TextureViewer.h"
 #include "RenderGraph/Mode.h"
 #include "ShaderCache.h"
 #include "Simulation/Lane/Lane.h"
@@ -64,6 +65,7 @@ namespace
 		// Shader Debug
 		{ Ids::kShaderDebug, "menu.advanced.replace_original_shaders", "Replace Original Shaders" },
 		{ Ids::kShaderDebug, "menu.advanced.enable_shader_blocking", "Enable Shader Blocking" },
+		{ Ids::kShaderDebug, "menu.advanced.texture_viewer", "Texture Viewer" },
 		{ Ids::kActiveShaders, "menu.advanced.active_shaders", "Active Shaders" },
 		// Simulation
 		{ Ids::kSimulation, "menu.advanced.simulation_decoupled", "Decouple NPC Simulation" },
@@ -292,6 +294,10 @@ void AdvancedSettingsRenderer::RenderShaderDebugSection()
 		});
 		ImGui::EndTable();
 	}
+
+	ImGui::Spacing();
+	Util::DrawSectionHeader(T("menu.advanced.texture_viewer", "Texture Viewer"));
+	TextureViewer::DrawPanel();
 
 	if (!state->IsDeveloperMode())
 		return;

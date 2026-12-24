@@ -162,12 +162,12 @@ namespace ImGuiBasicRHI
 		return Imgui::Commit(a_drawData, a_target, a_resolve);
 	}
 
-	std::shared_ptr<org::RenderPass> MakePass(FrameAnchors::Texture a_target)
+	std::shared_ptr<org::RenderPass> MakePass(FrameAnchors::Texture a_target, FrameAnchors::Texture a_input)
 	{
 		EnsureHost();
 		if (!a_target)
 			return nullptr;
-		return Imgui::MakePass({ a_target.Slot(), a_target.Plain() });
+		return Imgui::MakePass({ a_target.Slot(), a_target.Plain() }, { Imgui::DrawTarget{ a_input.Slot(), a_input.Plain() } });
 	}
 
 	std::shared_ptr<org::RenderPass> MakeUploadPass()

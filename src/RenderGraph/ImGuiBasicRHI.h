@@ -80,8 +80,8 @@ namespace ImGuiBasicRHI
 	*  False, logged, when the frame cannot be drawn, so the caller falls back. */
 	bool Commit(ImDrawData* a_drawData, const Target& a_target, const Resolver& a_resolve);
 
-	/** @brief A new draw pass onto a_target, reading every atlas page. Records only what Commit stored for its run. Null without atlas pages. */
-	std::shared_ptr<org::RenderPass> MakePass(FrameAnchors::Texture a_target);
+	/** @brief A new draw pass onto a_target, reading every atlas page and a_input, which Binding::input 0 names. Records only what Commit stored for its run. Null without atlas pages. */
+	std::shared_ptr<org::RenderPass> MakePass(FrameAnchors::Texture a_target, FrameAnchors::Texture a_input);
 
 	/** @brief A new upload pass, ordered before the draw pass. Records nothing on a run with nothing to upload. Null without atlas pages. */
 	std::shared_ptr<org::RenderPass> MakeUploadPass();

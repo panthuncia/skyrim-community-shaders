@@ -616,6 +616,20 @@ namespace GraphResources
 			return *twins;
 		}
 
+		/** @brief Every whole texture twin, in the order they were made. */
+		struct LiveTwins
+		{
+			std::mutex mutex;
+			std::vector<const Resource*> textures;
+		};
+
+		LiveTwins& Live()
+		{
+			// Never destroyed, since twins are destroyed during static destruction too.
+			static auto* live = new LiveTwins;
+			return *live;
+		}
+
 		[[maybe_unused]] const bool g_twinHolders = ::Snapshot::Holders::Register({ .name = "GraphResources.Twins", .bound = ::Snapshot::Holders::Bound::Process,
 			.side = ::Snapshot::Holders::Side::Any,
 			.count = [] {
@@ -656,6 +670,28 @@ namespace GraphResources
 		// An import of the export returns the slot, which passes follow across versions.
 		if (slot && graph)
 			RenderGraph::ImageRegistry::SetSlot(graph.get(), slot);
+		if (graph) {
+			auto& live = Live();
+			const std::lock_guard lock(live.mutex);
+			live.textures.push_back(this);
+		}
+	}
+
+	void Resource::ForgetTexture() const
+	{
+		auto& live = Live();
+		const std::lock_guard lock(live.mutex);
+		std::erase(live.textures, this);
+	}
+
+	std::map<std::string, const Resource*> LiveTextures()
+	{
+		auto& live = Live();
+		const std::lock_guard lock(live.mutex);
+		std::map<std::string, const Resource*> byName;
+		for (const auto* twin : live.textures)
+			byName[twin->Name()] = twin;
+		return byName;
 	}
 
 	void Resource::JoinSlot(std::shared_ptr<org::VersionedTexture> a_join)
