@@ -818,7 +818,7 @@ namespace Snapshot::SideEffects
 	{
 		/**
 		* @brief The post-render list's Sky (SE 38131, AE 39087), Shared particles (SE 38140, AE 39097) and Update grass (SE 38141, AE
-		* 39098) jobs (render-effects.md 5.4). A job thread that reaches one only counts it; the main thread runs it after the update's
+		* 39098) jobs. A job thread that reaches one only counts it; the main thread runs it after the update's
 		* frame-job wait (AtFrameJobsJoined), before any other main-tick work. That is where the job ran last before: it was among the
 		* last list's entries, which the wait joins, and the wait's callbacks ran after it. So Sky::Update, the grass fades and the shared
 		* particles' upkeep run once per main iteration on the main thread, as Sky::Update's nine main-thread callers already do.

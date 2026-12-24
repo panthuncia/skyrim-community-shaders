@@ -1,4 +1,4 @@
-// The D3D12 builds' frame rewrite. Standard library only, so tools/shader-compare builds it as the game does.
+// The D3D12 builds' frame rewrite. Standard library only, so an offline tool can build it as the game does.
 #include "SceneRenderer/Gpu/Pipelines/FrameSource.h"
 
 #include <bit>

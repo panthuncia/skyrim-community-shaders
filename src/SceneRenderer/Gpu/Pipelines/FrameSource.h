@@ -9,7 +9,7 @@
  *
  * On Vulkan, the layouts map each remaining register to the pass's frame record. D3D12's layouts hold only root constants, so the
  * preprocessed source has every register declaration except the push blocks turned into reads through Common/DCLFFrameRecord.hlsli.
- * Standard library only, so tools/shader-compare runs it as the game does.
+ * Standard library only, so an offline tool can run it as the game does.
  */
 namespace SceneRenderer::FrameSource
 {

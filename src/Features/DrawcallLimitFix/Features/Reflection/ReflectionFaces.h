@@ -26,7 +26,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 namespace DCLF::Features::Reflection::ReflectionFaces
 {
 	/*
-	 * The water reflection's cube map faces (AE 1.6.1170; skyrim-engine-notes.md, "Water reflections: the cube map").
+	 * The water reflection's cube map faces (addresses are AE 1.6.1170's).
 	 * TESWaterReflections::Update (0x140520570) adds the cube camera's roots (FUN_1405275e0) and calls its face render, whose place CS
 	 * takes: the water update records the faces in the game half (Native/WaterEffects.h) and the render half draws them (DrawRecorded).
 	 */

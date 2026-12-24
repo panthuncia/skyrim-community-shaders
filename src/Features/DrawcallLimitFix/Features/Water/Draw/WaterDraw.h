@@ -48,7 +48,7 @@ namespace DCLF::Features::Water::Indirect
 	 * them reads that depth as each water pixel's start, so the mask writes it here too. DCLF's mask and surface pipelines land one
 	 * or two depth steps apart on the same water, so Water.hlsl's mask writes its depth a few steps farther
 	 * (DCLFMaskDepthPush) and the surface tests and writes (3): the depth after it holds the nearest water.
-	 * The surface's stencil mode (engine/water.md) is NOT_EQUAL on bit 0 with reference 1.
+	 * The surface's stencil mode is NOT_EQUAL on bit 0 with reference 1.
 	 */
 	inline constexpr std::uint8_t kSurfaceDepthMode = 3, kSurfaceStencilMode = 30;
 	/** @brief The mask's depth mode (see kSurfaceDepthMode), and the write modes: the mask's RT0 blue and RT1, the surface's kMAIN. */

@@ -6,7 +6,6 @@
 // The draws are made from ScreenSplatter's root and camera and a snapshot block; the engine's batch is not run.
 // An ORG pass at the EngineDraws anchor draws them with BloodSplatter.hlsl.
 // Programs are prebuilt and the client is made at setup, so the first hit never waits or rebuilds.
-// See docs/development/engine/blood-splatter.md.
 
 #include "SceneRenderer/Api/Feature.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"

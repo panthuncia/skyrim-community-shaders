@@ -133,10 +133,9 @@ uint32_t Upscaling::GetPresentModePreference() const
 	// never used. So the mode follows the sync interval and nothing else: 0 (tear-free) with vsync
 	// on gives FIFO, 1 (tearing) with vsync off gives IMMEDIATE.
 	//
-	// This replaces a cap-dependent heuristic that picked MAILBOX whenever a frame cap was in
-	// force. See tools/pacing/README.md -- PresentMon rates MAILBOX far better for DLSS-G, but it
-	// cannot see through software flip metering, which submits the frame pair together and spaces
-	// the flips below the level PresentMon observes.
+	// PresentMon rates MAILBOX far better for DLSS-G, but it cannot see through software flip
+	// metering, which submits the frame pair together and spaces the flips below the level
+	// PresentMon observes.
 	return settings.vsync ? 0u : 1u;
 }
 

@@ -261,7 +261,7 @@ with a note, `--require se,ae,ae17,gog` makes that an error, and `--list` prints
   the stage on a miss (`--no-address-audit` skips it). The `address-audit` pre-commit hook and `tests/test_address_audit.py`
   (PR Python tests) check the forms everywhere, and the ids too where `CS_ADDRESS_LIBRARY` is set. CI has no libraries: they
   are not in the repo.
-- **A miss.** Find the function or global on that runtime (`tools/re/sgids.py`, Ghidra, or a byte match against the other
+- **A miss.** Find the function or global on that runtime (Ghidra, or a byte match against the other
   runtime's code) and give its id: `Engine::Offset`'s third slot, or `Util::VersionedRelocation::ResolveID(se, ae, ae1799)`.
   There is no exemption list; a bare `REL::ID` behind a runtime branch lists only the runtimes that reach it in `BARE_IDS`.
   A miss on GOG alone: pick the GOG id in the source when `Util::Runtime::IsGog()`, and name the pair in `GOG_RENAMED`.

@@ -19,7 +19,7 @@
  * case, or one of class:sampled, rt, ds, storage, buffer, vb, ib, ubo, ssbo, indirect.
  *
  * What a filter cannot reach: CS_VK_SPILL=<module>,... (VkDriverTrace) places a module's own allocations in system memory from their
- * creation, for FidelityFX and DLSS-G. See docs/development/vram-spill-lab.md.
+ * creation, for FidelityFX and DLSS-G.
  */
 namespace Vram::SpillLab
 {

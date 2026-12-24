@@ -1,6 +1,6 @@
 #pragma once
 
-// Per-object gates for portal-strict point lights (dclf-portal-query-batches.md, "Strict point-light gates").
+// Per-object gates for portal-strict point lights.
 // A strict light's native cull decides about an object from its gating ancestors: rooms its walk reached, shared nodes it crossed,
 // and kAllPass multibound nodes. Everything below a fade root is the same for every light and already DCLF's.
 // The CPU side serves the receivers' bits and the parity. The GPU side keeps a versioned gate per object and publishes each gate's

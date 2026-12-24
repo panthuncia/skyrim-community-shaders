@@ -119,7 +119,7 @@ namespace Util
 		}
 
 		// CS_FXC_REQUEST_DUMP=<folder>: one line per request in fxc-requests.jsonl, with what is needed to repeat the build outside the
-		// game and its artifact's key in the store. tools/shader-compare/dxc_survey.py reads it.
+		// game and its artifact's key in the store.
 		void DumpRequest(const FxcRequest& a_request, const org::services::ShaderStoreResult& a_store)
 		{
 			static const auto folder = Switches::Path("CS_FXC_REQUEST_DUMP");

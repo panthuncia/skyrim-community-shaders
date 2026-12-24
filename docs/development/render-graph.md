@@ -611,9 +611,11 @@ of adding a `Segment` and editing the epoch order. Each anchor is one of CS's ho
 | `ImageSpace` | a batch of the engine's ImageSpace draws the graph draws in the engine's place (`EnginePorts/ImageSpace`): at the end of the HDR effect's or the pre-tonemap composites' render, or before the first engine draw that is not the graph's; up to 4 times a frame (`engine/imagespace.md`) |
 | `EngineDraws` | DCLF's engine draw families, up to five runs a frame where the engine would draw them: the world's shadow masks and a menu scene's, the water mask and the water, the screen blood. It is the 32nd segment, the most `TakeSubmittedSegments`' mask holds |
 | `EngineQueries` | the sun's occlusion draw, where the engine submits it (`Sun::SubmitOcclusionQuery`). A client of its own (`cs.sky.sun`), so every run's queries are that client's |
-| `VolumetricLighting` | the engine's VL blur call in RenderWorldPostProcess (SE 100486, AE 107206), detoured by `Features/VolumetricLighting/ORGVolumetricLighting`: once a frame, the generate, raymarch, apply, blurs and the depth copy (docs/development/engine/volumetric-lighting.md) |
+| `VolumetricLighting` | the engine's VL blur call in RenderWorldPostProcess (SE 100486, AE 107206), detoured by `Features/VolumetricLighting/ORGVolumetricLighting`: once a frame, the generate, raymarch, apply, blurs and the depth copy |
 
-Each anchor's ordering rule is in [org-extension-api-notes.md](./org-extension-api-notes.md), "Attaching passes to the frame".
+Within an anchor, passes run by order key, lowest first; equal keys keep the registration order. The key only decides between
+passes that do not depend on each other, since the graph orders a reader after its writer anyway. Leave gaps of 100 between
+features' keys. An anchor runs after the D3D11 work CS's features do at its hook.
 
 **How a feature uses one.**
 
@@ -687,7 +689,7 @@ a_client.registerResources = [=](org::RenderGraph& g) { g.RegisterResource(org::
     query that never moves ownership). The owner is the thread that last began an engine frame: the one claim point is a detour of
     `Renderer::Begin` (SE 75460, AE 77245; `RenderGraph/Frame/FrameDriver.cpp`), whose only callers are the main frame, the
     loading loop and the logo's movie tick. `FrameAnchors::ClaimRenderOwnership` moves the graph's frame upload instance with
-    it ([p5/loading-screen.md](engine/loading-screen.md)). `Run` checks ownership under the anchors' mutex, which a claim takes
+    it. `Run` checks ownership under the anchors' mutex, which a claim takes
     too. Per-Present work that feeds an anchor checks the same query (texture streaming's `FrameTick`, Scaleform's capture,
     Bink's tick, `PublishedResources`' thread check).
 -   **The hazard rule.** After the late anchors (`PostProcessing`, `Upscale`, `Tonemap`, `FrameGeneration`, `Present`, `Overlay`,
@@ -1064,8 +1066,7 @@ A native device handle answers through the native services instead of failing:
     `GetContainingOutput` is the game adapter's output on the window's monitor.
 
 Everything else on the device, and every context method, is a tripwire: logged once per call site, failed. A call from
-another plugin is an `[ORG native] <module> calls ...` error line ("Calling D3D11 in the DXVK-free build" in
-[org-extension-api-notes.md](./org-extension-api-notes.md)). `globals::d3d::device` and `context` are the native handles,
+another plugin is an `[ORG native] <module> calls ...` error line. `globals::d3d::device` and `context` are the native handles,
 so CS's own remaining D3D11 calls show up the same way, with CS's module offset.
 
 The graph imports a native texture as it imports a DXVK image: `RenderGraphRuntime::DescribeResource` answers from native
@@ -1169,8 +1170,8 @@ allocations and sub-allocators' ranges, native D3D12 and guest mode.
 
 These stand in the engine's `ID3D11*` and `IDXGISwapChain` fields once ORG owns what is behind
 them (`src/EnginePorts/Tripwire/Tripwire.h`). Each engine port installs them for its creation
-functions. Which interfaces the engine asks for, and the guest device's pointers, are in
-[engine/tripwire-handles.md](engine/tripwire-handles.md).
+functions. The engine queries a resource or view only for its own interface chain, and the device for its `IDXGIDevice`,
+`IDXGIDevice1` and `ID3D11Debug`.
 
 -   **What a handle does.** IUnknown works (atomic count, Release from any thread). `QueryInterface` answers only the
     handle's interface chain. `GetDesc` returns the creation description, and debug names are kept. Every other method
@@ -1190,7 +1191,7 @@ functions. Which interfaces the engine asks for, and the guest device's pointers
     the guest goes in. The other state tables and the query pools come after it. So the handles for objects made before
     the guest go in at one later point: the hook on `Renderer::Init`'s last call (SE 75445+0x310, AE 77226+0x9C3). It
     wraps the state tables, the query pools and the startup targets once. Objects made after the guest get their handles
-    at creation. The order is in [engine/tripwire-handles.md](engine/tripwire-handles.md) ("Startup order").
+    at creation.
 -   **ORG resource lookup.** `Tripwire::GraphResourceOf(pointer)` returns the ORG resource behind a handle, or behind a
     plain DXVK object that `AttachGraphResource` tagged (private data). A guest handle tags its wrapped object, so the
     lookup also works on what a forwarded getter returns.
@@ -1239,7 +1240,7 @@ commas) is read with `Switches::List`: each item trimmed, empty items left out, 
 | `CS_ORG_VRAM_SOURCE=org` | VRAM attribution (`Vram::Current`, the memory window, `dclf:vram-json`) and texture streaming's budget read the device's memory from BasicRHI (`VK_EXT_memory_budget`: video and system memory, with AMD's clamp flagged) and ORG's allocator by owner label (`Vram/OrgMemory.cpp`), instead of DXVK's heap reports. DXVK's resources are still listed while it is loaded. The JSON's `heapSource` says which applied. |
 | `ORG_RELOCATION_STRESS=<n>` | ORG moves n resources marked ReadOnly at each relocation commit: a new backing, a copy, and new bindless indices, to test the follow path. ORG reads it, and `RenderGraphRuntime::Initialize` passes the switch on (`Service::SetStress`). CS marks a resource ReadOnly once its last write was submitted (`RenderGraph::Relocation::Seal`: Terrain Shadows' heightmap, Volumetric Lighting's noise volume). The VRAM JSON's `relocation` object counts moves, ignored moves by reason and retirements; the ledger shows "Relocations awaiting retirement". Screenshots should match a run without it. `ORG_RELOCATION_STRESS_FRAMES=<n>` stops it after n frames: what its moves left behind must be gone from the next block reports (`ORG_BLOCK_REPORT`). While it runs, a few old copies stay, because the resource moves again before every frame slot has recorded the last move. |
 | `CS_UPSCALE_UNFOCUSED`, `CS_SL_VERBOSE`, `CS_FORCE_FSR_FG` | Upscaling and frame generation diagnostics, read through `Switches`: frame generation and HDR while unfocused (dclf-validation.md), Streamline's verbose log, and forcing the FSR frame generation path. |
-| `CS_VK_DRIVER_TRACE`, `CS_VK_PRIORITY`, `CS_VK_CLIENT_PRIORITY`, `CS_VK_SPILL` | The Vulkan driver trace and residency experiments (`Upscaling/VkDriverTrace.cpp`), described in [vram-spill-lab.md](./vram-spill-lab.md). |
+| `CS_VK_DRIVER_TRACE`, `CS_VK_PRIORITY`, `CS_VK_CLIENT_PRIORITY`, `CS_VK_SPILL` | The Vulkan driver trace and residency experiments (`Upscaling/VkDriverTrace.cpp`). |
 | `CS_ORG_TRIPWIRE_LOG=1` | Log every tripwire call site with its count ("Tripwire handles"): `[ORG] tripwire report (<reason>)`, a line per interface and one per site, every `CS_ORG_TRIPWIRE_LOG_INTERVAL` seconds (default 60, 0 = only at exit) when calls changed, and at exit. Without it each site still logs its first call (`[ORG] tripwire: <Interface>::<Method> from ...`). |
 | `CS_ORG_TRIPWIRE_WATCH_ALL=1` | Guest resource, view, shader, state and query handles log the first use of every method per call site. |
 | `CS_ORG_TRIPWIRE_SELFTEST=1` | At startup, make every handle type standalone and check refcounting, `QueryInterface`, `GetDesc`, debug names, forbidden calls (fail, zeroed outputs, counted), guest forwarding and unwrapping (handle arguments recorded at their site), refusal of other D3D11 object interfaces without a trip, device and context pairing, `AttachGraphResource` lifetime, Release from several threads, and caller naming. Logs `[ORG] tripwire self-test: PASS (<n> checks, 20 interfaces)` or a `FAIL` line per check. |

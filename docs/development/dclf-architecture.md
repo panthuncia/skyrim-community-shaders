@@ -8,12 +8,10 @@ present only.
     the rules `tools/dclf-layout-check.py` enforces. This document names code by file and symbol; the tree is there.
 -   [dclf-validation.md](./dclf-validation.md) has the switches, the parity checks and what each report line means, the run
     procedure, crash triage, and the bugs parity found in the engine and in other features.
--   [dclf-open-defects.md](./dclf-open-defects.md) lists the defects and limitations still open.
--   The engine behaviour DCLF depends on is in [skyrim-engine-notes.md](./skyrim-engine-notes.md); the render graph on DXVK
-    is [render-graph.md](./render-graph.md).
+-   [render-graph.md](./render-graph.md) is the render graph DCLF draws with.
 
 DCLF runs on Skyrim SE 1.5.97, AE 1.6.1170 and AE 1.7.104 (`DrawcallLimitFix.cpp`: it does not install on another runtime). Every
-engine address in the code is an `Engine::Offset` (Address Library ids; [skyrim-engine-notes.md](./skyrim-engine-notes.md#game-versions-and-addresses));
+engine address in the code is an `Engine::Offset` (Address Library ids);
 the addresses in comments and below are AE 1.6.1170's.
 
 ## Contents
@@ -3336,8 +3334,9 @@ decals on its entries draw in its forward part).
 
 ### Portals
 
-The compact instruction encoding and fade-root GPU batching are described in
-[Portal query batches](./dclf-portal-query-batches.md), including validation status and the point-light consumers still requiring migration.
+A portal program is a list of forward-only 16-byte instructions `{kind, set, trueTarget, falseTarget}` (`PortalBytecode.h`). A stream that
+cannot be lowered is published as one `ACCEPT` and logged, so the view test alone decides. The GPU evaluates the programs in batches, one
+query per fade root before `fades.state` and one per object before `core.z.build-draws`.
 
 The main camera's portals and occluders are DCLF's own (`Features/Portals/PortalViews`).
 -   **The walk** ports the engine's (`FUN_1401a43c0` -> Traverse `FUN_1414a41e0`) and the `BSCompoundFrustum` builders. It runs on the

@@ -23,7 +23,6 @@ namespace DCLF::Features::Lod::LodGates
 	// When the scene publishes claims that cover the incoming blocks, the render thread calls Flip to show them
 	// and hide the outgoing. The next LOD drain then releases the outgoing through the engine's own functions.
 	// Each gate's state is one atomic. Flip and forced releases race by compare-exchange, and DCLF adds no lock.
-	// Engine details are in skyrim-engine-notes.md, "LOD swaps and their gates".
 
 	/**
 	 * @brief Called by the swap thunks under the terrain manager's lock, after the incoming blocks attach.

@@ -4,7 +4,7 @@
 
 // Shadow mask, in graph mode: the render graph draws the shadow masks.
 // Each shadow-casting light is one BSUtilityShader screen-quad pass into kSHADOW_MASK: the world's at Main::RenderShadowMasks (AE 107141,
-// SE 100423) and a menu scene's at its render (AE 52728, SE 51856). Details are in docs/development/engine/shadow-mask.md.
+// SE 100423) and a menu scene's at its render (AE 52728, SE 51856).
 // The driver and CS's menu scenes draw them at ShadowMaskPoints.cpp's points: the draws are computed from the shadow lights
 // (ShadowMaskNative.cpp), and an ORG pass at the EngineDraws anchor draws them in engine order with CS's Utility.hlsl
 // (ShadowMaskDraws.cpp).

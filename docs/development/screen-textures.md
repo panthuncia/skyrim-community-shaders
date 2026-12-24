@@ -4,8 +4,8 @@ What the engine and Community Shaders keep at screen size, or at a fixed fractio
 kept, and where memory could still come from. Each candidate below needs its own investigation before it is changed: the
 reason given is the one known now, not a proof that the texture can go.
 
-The architectural side, why so much of this is kept whole for the session, is in
-[dclf-architecture-defects.md](./dclf-architecture-defects.md#screen-sized-textures-outlive-their-use).
+So much of this is kept whole for the session because a graph aliases only its own transients. Engine targets, and CS textures
+that several epochs share, have memory of their own.
 
 ## How it was counted
 

@@ -1,6 +1,6 @@
 #pragma once
 
-// A portal corpus (.dclfportal): one frame's program encoding and the queries a batch evaluated against it, for tests/DclfPortalBench.
+// A portal corpus (.dclfportal): one frame's program encoding and the queries a batch evaluated against it, for offline comparison of evaluators.
 // Layout {magic, version, name, metadata, word count, words, query count, queries}, little-endian, strings as {length, bytes}.
 
 #include <array>

@@ -476,7 +476,7 @@ use another.
 
 **Check.** `BASICRHI_VK_VALIDATE_LOWERING=1` runs the SPIR-V validator on every lowered module and logs failures.
 `BASICRHI_VK_DUMP_LOWERED=<folder>` writes each module before and after lowering (`VkCreateBufferModelShaderModule` in `extern/BasicRHI/rhi_vulkan.cpp`).
-`tools/aftermath-decode` reads a GPU crash dump against the lowered modules (`--lowered`). The lowering's unit tests are
+A GPU crash dump names the lowered modules, so match its shader hashes against that folder. The lowering's unit tests are
 `extern/BasicRHI/tests/SpirvLoweringTests.cpp`.
 
 ### Driver behaviour
@@ -528,7 +528,7 @@ Tools for reading what the driver made of a shader:
   from DXC's output: the lowering changes register use, and with it AMD's choice of wave size.
 - RGA (Radeon GPU Analyzer), offline: scratch, registers and ISA for a chosen RDNA target, for SPIR-V and for DXIL
   (`-s dx12`).
-- RGP (Radeon GPU Profiler): AMD timing per pass and per wave; read it with [tools/rgp](../../tools/rgp/README.md).
+- RGP (Radeon GPU Profiler): AMD timing per pass and per wave.
 - [Nsight Perf](./nsight-perf.md) on NVIDIA from Turing on. Pascal and Maxwell have no range profiler; time those by removing a
   pass or feature live.
 - RGD (Radeon GPU Detective) for AMD crashes: [debugging.md](./debugging.md#crashes-hangs-and-lost-devices) says to leave the

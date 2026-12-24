@@ -1,4 +1,4 @@
-// The sky family's runs (docs/development/engine/sky.md): the main pass's sky batch, the sun's occlusion query draw and the sun glare
+// The sky family's runs: the main pass's sky batch, the sun's occlusion query draw and the sun glare
 // at the driver's points inside RenderWorld, and the water reflection faces, which PrepareFace and SubmitFace draw. The draws are
 // computed in SkyNative.cpp. Render thread only.
 

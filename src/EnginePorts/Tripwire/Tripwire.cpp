@@ -772,7 +772,7 @@ namespace RenderGraph::Engine::Tripwire
 		}
 		static const HMODULE self = ModuleAt(reinterpret_cast<const void*>(&DescribeCaller));
 		if (module != self)
-			return fmt::format("{}+{:#x} (another plugin calls D3D11: see org-extension-api-notes.md)", name, offset);
+			return fmt::format("{}+{:#x} (another plugin calls D3D11)", name, offset);
 		return fmt::format("{}+{:#x}", name, offset);
 	}
 
