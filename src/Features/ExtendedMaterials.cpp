@@ -1,6 +1,5 @@
 #include "ExtendedMaterials.h"
 #include "../I18n/I18n.h"
-#include "EnginePorts/Engine.h"
 #include "Features/DrawcallLimitFix.h"
 #include "Features/ExtendedMaterials/ORGTerrainVT.h"
 #include "Features/ExtendedMaterials/TerrainPages.h"
@@ -9,8 +8,6 @@
 
 #include "Features/LODBlending.h"
 #include "Features/LinearLighting.h"
-#include "Features/TerrainBlending.h"
-#include "Features/TerrainHelper.h"
 #include "Menu.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "ShaderCache.h"
@@ -38,47 +35,6 @@ namespace
 	using LightingFlags = SIE::ShaderCache::LightingShaderFlags;
 	constexpr auto projectedUV = static_cast<uint32_t>(LightingFlags::ProjectedUV);
 	constexpr auto multilayer = SIE::ShaderCache::LightingShaderTechniques::MultilayerParallax;
-
-	bool IsProjectedMultilayer(uint32_t descriptor)
-	{
-		return (descriptor & projectedUV) && SIE::ShaderCache::GetLightingTechnique(descriptor) == multilayer;
-	}
-
-	struct SetupTechnique
-	{
-		static bool thunk(RE::BSLightingShader* shader, uint32_t technique)
-		{
-			if (func(shader, technique))
-				return true;
-
-			// While the combined shaders are unavailable, retry the whole technique so
-			// SetupGeometry also skips the projection and leaves the layer in t8.
-			const auto raw = technique - SIE::ShaderCache::LightingTechniqueStart;
-			return IsProjectedMultilayer(raw) && func(shader, (raw & ~projectedUV) + SIE::ShaderCache::LightingTechniqueStart);
-		}
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
-
-	struct SetupMaterial
-	{
-		static void thunk(RE::BSLightingShader* shader, const RE::BSLightingShaderMaterialBase* material)
-		{
-			if (!material)
-				return;
-
-			func(shader, material);
-			if (!IsProjectedMultilayer(shader->currentRawTechnique) || !globals::state->customPixelShader ||
-				material->GetFeature() != RE::BSShaderMaterial::Feature::kMultilayerParallax)
-				return;
-
-			// SetupGeometry binds the projected normal over the inner layer at t8.
-			// Keep the layer in the free non-landscape slot for the entire material batch.
-			constexpr uint32_t layerSlot = 7;
-			const auto& layer = static_cast<const RE::BSLightingShaderMaterialMultiLayerParallax*>(material)->layerTexture;
-			globals::game::shadowState->SetPSTexture(layerSlot, layer ? layer->rendererTexture : nullptr);
-		}
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
 }
 
 void ExtendedMaterials::GenerateShaderPermutations(RE::BSShader* shader)
@@ -174,7 +130,7 @@ void ExtendedMaterials::DrawDebugSection()
 	if (!section)
 		return;
 
-	const auto& k = terrainVT.OnGraph() ? terrainPages->Shown() : terrainVT.shown;
+	const auto k = terrainPages ? terrainPages->Shown() : TerrainVT::Counters{};
 	ImGui::SeparatorText(T(TKEY("terrain_vt"), "Terrain Virtual Texture"));
 	ImGui::Text(T(TKEY("vt_tiles"), "Tiles: %u used, %u ready of %u"), k.tilesUsed, k.tilesReady, k.tileCount);
 	ImGui::Text(T(TKEY("vt_window"), "Last window: %u frames, %u readbacks, %u pages requested, %u pending"), k.frames, k.readbacks, k.requested, k.pending);
@@ -206,14 +162,6 @@ void ExtendedMaterials::RestoreDefaultSettings()
 
 void ExtendedMaterials::PostPostLoad()
 {
-	// The graph renderer binds the layer from its own material records.
-	if (!RenderGraph::Engine::GraphMode()) {
-		stl::write_vfunc<0x2, SetupTechnique>(RE::VTABLE_BSLightingShader[0]);
-		stl::write_vfunc<0x4, SetupMaterial>(RE::VTABLE_BSLightingShader[0]);
-	}
-
-	// The terrain virtual texture bakes from the terrain passes Terrain Blending's hooks collect.
-	TerrainBlending::Hooks::Install();
 	Snapshot::RegisterCapture(&ExtendedMaterials::Capture);
 	// A test compares land drawn through the pages with land that blends its layers itself, at one view.
 	::Testing::RegisterFeatureCommand("emat", "terrain-pages", [](const std::string& a_arg, std::string& a_error) {
@@ -248,7 +196,7 @@ RE::TESWorldSpace* ExtendedMaterials::LandWorldSpace()
 void ExtendedMaterials::Capture(Snapshot::Builder& a_builder)
 {
 	const auto& feature = globals::features::extendedMaterials;
-	if (!feature.loaded || !feature.terrainVT.OnGraph())
+	if (!feature.loaded || !feature.terrainVT.Enabled())
 		return;
 	Block block{};
 	block.landWorldSpace = LandWorldSpace();
@@ -259,19 +207,12 @@ void ExtendedMaterials::Capture(Snapshot::Builder& a_builder)
 
 void ExtendedMaterials::SetupResources()
 {
-	heightPyramids.SetupResources();
 	terrainVTAtBoot = settings.EnableTerrainVT != 0;
 	if (!terrainVTAtBoot)
 		return;
-	if (RenderGraph::Engine::GraphMode()) {
-		ORGTerrainVT::Get().Setup();
-		terrainPages = std::make_shared<TerrainPages>(terrainVT, terrainVTBake, lodTerrain);
-		terrainPages->Setup();
-		return;
-	}
-	lodTerrain.SetupResources();
-	terrainVT.SetupResources();
-	terrainVTBake.SetupResources();
+	ORGTerrainVT::Get().Setup();
+	terrainPages = std::make_shared<TerrainPages>(terrainVT, terrainVTBake, lodTerrain);
+	terrainPages->Setup();
 }
 
 uint64_t ExtendedMaterials::TerrainVTContentKey() const
@@ -288,25 +229,12 @@ uint64_t ExtendedMaterials::TerrainVTContentKey() const
 
 void ExtendedMaterials::EarlyPrepass()
 {
-	if (terrainVT.OnGraph()) {
+	if (terrainPages) {
 		DCLF_ZONE("CS.TerrainVT.EarlyPrepass");
 		static const std::vector<std::pair<int32_t, int32_t>> kNoCells;
 		const auto* block = Snapshot::CurrentBlock<Block>();
 		// No land to page in an interior or outside the world, nor behind a loading screen, where no land is drawn.
 		terrainPages->BeginFrame(block ? block->landCells : kNoCells, TerrainVTContentKey(), block && block->landWorldSpace && !globals::state->IsMainOrLoadingMenuOpen());
-	} else {
-		static uint64_t world = 0;
-		static RE::TESWorldSpace* lastWorldSpace = nullptr;
-		if (auto* current = LodTerrain::CurrentLandWorldSpace(); std::exchange(lastWorldSpace, current) != current)
-			++world;
-		lodTerrain.Update(LodTerrain::CurrentView(world));
-		terrainVT.Update();
-		// A LOD cell that finished loading changes the LOD background of the pages over it.
-		for (const auto& [x, y] : lodTerrain.TakeUploadedCells()) {
-			constexpr float kCell = 4096.0f;
-			++terrainVT.counters.lodUploads;
-			terrainVT.InvalidateWorldRect(x * kCell, y * kCell, (x + 1) * kCell, (y + 1) * kCell);
-		}
 	}
 	// The draw-time shader caches key on the descriptor alone, so a gate change must drop the variants compiled
 	// with the other EM_TERRAIN_VT state.
@@ -315,21 +243,15 @@ void ExtendedMaterials::EarlyPrepass()
 		globals::shaderCache->Clear(RE::BSShader::Type::Lighting);
 		globals::shaderCache->Clear(RE::BSShader::Type::Utility);
 		// Drawcall Limit Fix's programs are kept until their shader files are reloaded.
-		if (RenderGraph::Engine::GraphMode())
-			RenderGraphRuntime::RequestShaderReload("Data/Shaders/Lighting.hlsl");
+		RenderGraphRuntime::RequestShaderReload("Data/Shaders/Lighting.hlsl");
 	}
 	terrainVTWasActive = vtActive;
 }
 
 void ExtendedMaterials::ClearShaderCache()
 {
-	heightPyramids.ClearShaderCache();
-	if (terrainPages) {
+	if (terrainPages)
 		terrainPages->Reset();
-		return;
-	}
-	terrainVT.ClearShaderCache();
-	terrainVTBake.ClearShaderCache();
 }
 
 std::vector<std::pair<std::string_view, std::string_view>> ExtendedMaterials::GetShaderDefineOptions()
@@ -342,76 +264,7 @@ std::vector<std::pair<std::string_view, std::string_view>> ExtendedMaterials::Ge
 
 bool ExtendedMaterials::TerrainVTActive() const
 {
-	if (RenderGraph::Engine::GraphMode())
-		return terrainVT.OnGraph() && terrainVT.Enabled() && !lodTerrain.Failed() && globals::features::drawcallLimitFix.DrawsExteriorsOnGpu();
-	return terrainVT.Enabled() && !lodTerrain.Failed() && !terrainVTBake.Failed() && TerrainBlending::Hooks::installed;
-}
-
-void ExtendedMaterials::BakeTerrainVT(const std::vector<TerrainVTBake::TerrainPass>& passes, const std::function<void(size_t index)>& draw)
-{
-	// Graph mode bakes at Prepass (TerrainPages).
-	if (terrainVT.OnGraph())
-		return;
-	terrainVTBake.Bake(terrainVT, lodTerrain, passes, TerrainVTContentKey(), draw);
-}
-
-void ExtendedMaterials::PrepareHeightPyramids(ID3D11DeviceContext* context)
-{
-	auto* state = globals::state;
-	auto* shader = state->currentShader;
-	if (shader && shader->shaderType.get() == RE::BSShader::Type::Utility) {
-		// LOD land's depth pass snaps its vertices as the Lighting pass does (Utility.hlsl). Bound whenever the
-		// Lighting pass binds it, so a snapping variant compiled while the RVT was active reads the same heights.
-		if (state->currentVertexDescriptor & static_cast<uint32_t>(SIE::ShaderCache::UtilityShaderFlags::LodLandscape))
-			lodTerrain.BindForLodLand(context);
-		return;
-	}
-	if (!shader || shader->shaderType.get() != RE::BSShader::Type::Lighting)
-		return;
-
-	using Technique = SIE::ShaderCache::LightingShaderTechniques;
-	using Flag = SIE::ShaderCache::LightingShaderFlags;
-
-	const uint32_t descriptor = state->currentPixelDescriptor;
-	const Technique technique = SIE::ShaderCache::GetLightingTechnique(descriptor);
-	const bool truePbr = (descriptor & static_cast<uint32_t>(Flag::TruePbr)) != 0;
-	auto& permutation = state->permutationData;
-	auto& stateData = globals::game::shadowState->GetRuntimeData();
-	auto boundSRV = [&](uint32_t slot) { return REX::W32::AsReal(stateData.PSTexture[slot]); };
-
-	// Sources this draw does not resolve stay on slice 0 (full range).
-	uint16_t slices[8]{};
-	// Landscape parallax traces the terrain virtual texture's height layer, so landscape draws resolve no pyramids.
-	if (technique != Technique::MTLand && technique != Technique::MTLandLODBlend) {
-		if (settings.EnableParallax) {
-			if (truePbr) {
-				slices[0] = heightPyramids.Acquire(boundSRV(4), 0);
-			} else if (technique == Technique::Parallax || technique == Technique::ParallaxOcc) {
-				slices[0] = heightPyramids.Acquire(boundSRV(3), 0);
-			}
-		}
-		if (settings.EnableComplexMaterial && !truePbr &&
-			(technique == Technique::Envmap || technique == Technique::MultilayerParallax || technique == Technique::Eye)) {
-			slices[1] = heightPyramids.Acquire(boundSRV(5), 3);
-		}
-	}
-
-	for (uint32_t i = 0; i < 4; ++i)
-		permutation.HeightPyramidSlices[i] = static_cast<uint32_t>(slices[i * 2]) | (static_cast<uint32_t>(slices[i * 2 + 1]) << 16);
-
-	// Bound for every Lighting draw so no permutation can read an unbound t24.
-	heightPyramids.Bind(context);
-	if (technique == Technique::MTLand || technique == Technique::MTLandLODBlend) {
-		terrainVT.Bind(context);
-	} else if (technique == Technique::LODLand || technique == Technique::LODLandNoise) {
-		terrainVT.Bind(context);
-		// LOD land's vertex shader snaps its vertices to the LAND heights, so its edge meets the loaded land.
-		lodTerrain.BindForLodLand(context);
-	} else if (globals::features::terrainBlending.useTerrainVT) {
-		// Objects fade into the ground through the virtual texture, at the height LodTerrain's LAND data gives.
-		terrainVT.Bind(context);
-		lodTerrain.Bind(context, false);
-	}
+	return terrainVT.Enabled() && globals::features::drawcallLimitFix.DrawsExteriorsOnGpu();
 }
 
 bool ExtendedMaterials::HasShaderDefine(RE::BSShader::Type shaderType)

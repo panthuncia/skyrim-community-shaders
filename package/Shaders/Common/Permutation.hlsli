@@ -118,8 +118,7 @@ namespace Permutation
 	static uint BaseTextureIsWorking = ORG_LATCHED_PERMUTATION.BaseTextureIsWorking;
 	static uint RenderToUI = ORG_LATCHED_PERMUTATION.RenderToUI;
 	static float GrassCanopyHeight = 0;
-	// The latch carries no height pyramid slices or window glow: slice 0 is the full-range pyramid, and the glow scale is 1.
-	static uint4 HeightPyramidSlices = 0;
+	// The latch carries no window glow, whose scale is 1.
 	static float MaterialEmissiveMultiplier = 1;
 #elif defined(DCLF_PULLED_ROWS)
 	// Drawcall Limit Fix's pulled Lighting stages (DCLF_PULLED_ROWS): the block is the draw's pipeline row's, which a plain draw
@@ -133,8 +132,7 @@ namespace Permutation
 	// Zero for every pulled draw: a world material (not a render-target texture, LinearLighting's SetupGeometry), not the UI.
 	static uint BaseTextureIsWorking;
 	static uint RenderToUI;
-	// The pipeline row carries no height pyramid slices or window glow: slice 0 is the full-range pyramid, and the glow scale is 1.
-	static uint4 HeightPyramidSlices = 0;
+	// The pipeline row carries no window glow, whose scale is 1.
 	static float MaterialEmissiveMultiplier = 1;
 #else
 	ORG_SHARED_CBUFFER(PerShader, Permutation, 4)
@@ -149,10 +147,6 @@ namespace Permutation
 		uint NSCB(Permutation, RenderToUI);
 		float NSCB(Permutation, GrassCanopyHeight);  // Model-space height of the grass mesh being drawn
 
-		// Extended Materials height pyramid slices of the draw's height sources, two 16-bit
-		// slices per component (ExtendedMaterials::HeightPyramidSlice).
-		uint4 NSCB(Permutation, HeightPyramidSlices);
-
 		float NSCB(Permutation, MaterialEmissiveMultiplier);  // Interior Sun window glow scale for this lighting draw, 1 otherwise
 		float3 NSCB(Permutation, PerShaderPadding);
 	};
@@ -165,7 +159,6 @@ namespace Permutation
 	ORG_SHARED_ALIAS(Permutation, Permutation, uint, BaseTextureIsWorking)
 	ORG_SHARED_ALIAS(Permutation, Permutation, uint, RenderToUI)
 	ORG_SHARED_ALIAS(Permutation, Permutation, float, GrassCanopyHeight)
-	ORG_SHARED_ALIAS(Permutation, Permutation, uint4, HeightPyramidSlices)
 	ORG_SHARED_ALIAS(Permutation, Permutation, float, MaterialEmissiveMultiplier)
 #endif  // DCLF_PULLED_ROWS
 

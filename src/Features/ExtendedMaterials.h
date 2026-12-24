@@ -1,7 +1,6 @@
 #pragma once
 
 #include "Buffer.h"
-#include "ExtendedMaterials/HeightPyramidCache.h"
 #include "ExtendedMaterials/LodTerrain.h"
 #include "ExtendedMaterials/TerrainVT.h"
 #include "ExtendedMaterials/TerrainVTBake.h"
@@ -59,19 +58,16 @@ struct ExtendedMaterials : Feature
 	virtual bool HasDebugSection() const override { return true; }
 	virtual void DrawDebugSection() override;
 
-	/** @brief Installs the projected multilayer hooks and the Terrain Blending hooks required by the terrain virtual texture. */
+	/** @brief Registers the snapshot block and the terrain pages' test command. */
 	virtual void PostPostLoad() override;
 
-	/** @brief Creates the height pyramid array, the height cache, the LOD terrain and the terrain virtual texture resources. */
+	/** @brief Makes the terrain virtual texture and the LOD terrain, when the setting asks for them. */
 	virtual void SetupResources() override;
 
-	/**
-	 * @brief Moves the LOD terrain window and uploads its finished work (LodTerrain::Update), reads back
-	 * the terrain virtual texture's feedback and evicts its pages over LOD cells that finished loading.
-	 */
+	/** @brief Hands the terrain pages' lane this frame's view and land, and drops shader variants when TerrainVTActive() changed. */
 	virtual void EarlyPrepass() override;
 
-	/** @brief Drops the height pyramid and terrain virtual texture shaders so they recompile on next use. */
+	/** @brief Bakes every page of the terrain virtual texture again. */
 	virtual void ClearShaderCache() override;
 
 	/**
@@ -80,33 +76,12 @@ struct ExtendedMaterials : Feature
 	virtual std::vector<std::pair<std::string_view, std::string_view>> GetShaderDefineOptions() override;
 
 	/**
-	 * @brief True while the terrain virtual texture has its resources, LOD terrain data and working bake: in graph mode Drawcall
-	 * Limit Fix's GPU-driven land, else Terrain Blending's hooks, which collect the passes the bake replays (PostPostLoad installs
-	 * them either way).
-	 * Terrain Blending, when loaded and enabled, only decides whether objects also fade into the ground through the RVT.
+	 * @brief True while the terrain virtual texture exists and Drawcall Limit Fix draws the land on the GPU. Terrain Blending, when
+	 * loaded and enabled, only decides whether objects also fade into the ground through the RVT.
 	 */
 	bool TerrainVTActive() const;
 
-	/**
-	 * @brief Resolves the current Lighting draw's height textures to height pyramid slices,
-	 * building any pyramid seen for the first time, writes them to the permutation buffer and
-	 * binds the pyramid array. Does nothing for non-Lighting draws.
-	 * @param context Immediate context.
-	 * @note Call from State::Draw before the permutation buffer is uploaded.
-	 */
-	void PrepareHeightPyramids(ID3D11DeviceContext* context);
-
-	HeightPyramidCache heightPyramids;
-
-	/**
-	 * @brief Bakes the terrain virtual texture pages from the terrain passes Terrain Blending collected.
-	 * @param passes The terrain passes drawn this frame.
-	 * @param draw Draws passes[index] through the engine.
-	 * @note Render thread, before the terrain passes draw (TerrainBlending::RenderTerrainBlendingPasses).
-	 */
-	void BakeTerrainVT(const std::vector<TerrainVTBake::TerrainPass>& passes, const std::function<void(size_t index)>& draw);
-
-	/** @brief Extended Materials' snapshot block: what the graph's terrain virtual texture reads of the game, captured on the game thread. */
+	/** @brief Extended Materials' snapshot block: what the terrain virtual texture reads of the game, captured on the game thread. */
 	struct Block
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::ExtendedMaterials;
@@ -116,7 +91,7 @@ struct ExtendedMaterials : Feature
 		bool operator==(const Block&) const = default;
 	};
 
-	/** @brief Fills the block while the graph's terrain virtual texture runs. Registered with Snapshot::RegisterCapture in PostPostLoad. Game thread. */
+	/** @brief Fills the block while the terrain virtual texture runs. Registered with Snapshot::RegisterCapture in PostPostLoad. Game thread. */
 	static void Capture(Snapshot::Builder& a_builder);
 
 	/** @brief The worldspace whose LAND the player's exterior cell uses (parents that share land data), or null indoors. Game state. */
@@ -136,7 +111,7 @@ struct ExtendedMaterials : Feature
 
 	TerrainVTBake terrainVTBake;
 
-	/// Graph mode, made at SetupResources: owns the three above on its lane, and hands the render thread each frame's pages. Null otherwise.
+	/// Made at SetupResources with the terrain virtual texture, null without it: owns the three above on its lane, and hands the render thread each frame's pages.
 	std::shared_ptr<TerrainPages> terrainPages;
 
 	virtual void LoadSettings(json& o_json) override;

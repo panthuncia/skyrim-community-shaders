@@ -32,7 +32,6 @@
 #include "Features/DrawcallLimitFix.h"
 #include "Features/Effects11.h"
 #include "Features/ExponentialHeightFog.h"
-#include "Features/ExtendedMaterials.h"
 #include "Features/HDRDisplay.h"
 #include "Features/HairSpecular.h"
 #include "Features/InteriorSun.h"
@@ -42,11 +41,8 @@
 #include "Features/PostProcessing/HistogramAutoExposure.h"
 #include "Features/RealRain.h"
 #include "Features/RemoteControl/GpuCounters.h"
-#include "Features/Skin.h"
 #include "Features/SkySync.h"
 #include "Features/Skylighting.h"
-#include "Features/TerrainBlending.h"
-#include "Features/TerrainHelper.h"
 #include "Features/TreeWind.h"
 #include "Features/Upscaling.h"
 #include "Features/ViewAtmosphere.h"
@@ -235,19 +231,10 @@ void State::Draw(bool a_isCompute)
 		globals::features::sceneManager.Update();
 
 	auto shaderCache = globals::shaderCache;
-	auto& terrainBlending = globals::features::terrainBlending;
-	auto& terrainHelper = globals::features::terrainHelper;
 	auto& cloudShadows = globals::features::cloudShadows;
-	auto& skin = globals::features::skin;
-	auto& truePBR = globals::features::truePBR;
 	auto context = globals::d3d::context;
 
 	if (shaderCache->IsEnabled()) {
-		if (terrainBlending.loaded && terrainBlending.FrameEnabled()) {
-			ZoneScopedN("TerrainBlending::TerrainShaderHacks");
-			terrainBlending.TerrainShaderHacks();
-		}
-
 		if (cloudShadows.loaded) {
 			ZoneScopedN("CloudShadows::SkyShaderHacks");
 			cloudShadows.SkyShaderHacks();
@@ -258,41 +245,15 @@ void State::Draw(bool a_isCompute)
 			globals::features::realRain.ParticleShaderHacks();
 		}
 
-		if (terrainHelper.loaded) {
-			ZoneScopedN("TerrainHelper::SetShaderResources");
-			terrainHelper.SetShaderResources(context);
-		}
-
-		if (skin.loaded) {
-			ZoneScopedN("Skin::SetShaderResources");
-			skin.SetShaderResources(context);
-		}
-
-		if (truePBR.loaded) {
-			ZoneScopedN("TruePBR::SetShaderResources");
-			truePBR.SetShaderResources(context);
-		}
-
 		// Dispatches keep the last graphics shader in currentShader, and their compute shaders read no wind
 		if (globals::features::treeWind.loaded && !a_isCompute) {
 			ZoneScopedN("TreeWind::SetShaderResources");
 			globals::features::treeWind.SetShaderResources(context);
 		}
 
-		if (globals::features::extendedMaterials.loaded) {
-			ZoneScopedN("ExtendedMaterials::PrepareHeightPyramids");
-			globals::features::extendedMaterials.PrepareHeightPyramids(context);
-		}
-
 		if (permutationData != permutationDataPrevious) {
 			permutationCB->Update(permutationData);
 			permutationDataPrevious = permutationData;
-		}
-
-		// Last, so the bake's target, viewport and shaders replace whatever the hooks above bound.
-		if (globals::features::extendedMaterials.loaded) {
-			if (globals::features::extendedMaterials.terrainVTBake.IsBaking())
-				globals::features::extendedMaterials.terrainVTBake.ShaderHacks();
 		}
 
 		if (currentShader && updateShader) {
