@@ -312,6 +312,7 @@ objects, so nothing pops in and no frame is black.
     still waits by reason. Progress is less waiting, a finished base window, shader stage or program, a pipeline build play asked for
     (used by the scene or not), or a listed startup key
     (`[DCLF] load hold: released after ...`). It hands nothing back: what is not ready is not drawn until it is.
+    What cannot be built is not waited for: neither a failed draw family nor a reflection face that lacks only its LOD root.
 -   **A load with no loading menu** (the coordinator showed none: TES +0x137/+0x138) holds the presents instead: the frame before the
     load stays on screen, the frame's work flushed as a present would send it (`DrawcallLimitFix::LoadHoldsPresents`, `Hooks.cpp`);
     not with frame generation. A loading screen that starts during a hold ends it
@@ -323,7 +324,7 @@ objects, so nothing pops in and no frame is black.
     `IndirectDraws::ShadowViewCapacity`, the shadow epoch not recorded in `DecideShadowCoverage`, an occlusion map DCLF cannot
     draw in `FrameDriver::OcclusionReady` and `OcclusionDrawn`, a reflection face whose LOD roots DCLF cannot draw yet in
     `ReflectionFaces::DrawRecorded`) are held during a hold, which then waits for them. In a world frame outside a hold
-    they are a tap error (`Uncovered`), but for a face whose missing roots only wait for a family's pipelines (`IndirectDraws::ViewLodRootsWaiting`): it
+    they are a tap error (`Uncovered`), but for a face whose missing roots only wait for a family's pipelines (`IndirectDraws::ViewLodRootGaps`): it
     keeps its last picture until they are there. A tour with save, load, `coc` and the map never hit them. The shadow maps
     are imported once, when the placements are built: the engine target set keeps their textures for the session.
 -   **The settled signal** is the coordinator's (`ScenePublication::settled`: its pass built the scene and no slot waits on a

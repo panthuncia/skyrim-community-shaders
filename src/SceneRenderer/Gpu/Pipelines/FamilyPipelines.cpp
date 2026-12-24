@@ -108,8 +108,16 @@ namespace SceneRenderer
 		const auto* input = lane.input.get();
 		auto* const source = lane.drawFamilySource[f];
 		if (!input || !source || input->targets.colorCount == 0 || input->targets.depth == DXGI_FORMAT_UNKNOWN || !input->frontCCW || !input->states ||
-			!zLayout || !FamilySignature(a_family))
+			!zLayout)
 			return;
+		// Made once with the layouts, so a missing signature never comes. Its creation logged why.
+		if (!FamilySignature(a_family)) {
+			t.failed = true;
+			t.counters.failed.fetch_add(1, std::memory_order_relaxed);
+			lane.dirty = true;
+			NoteDropped("pipelines", "a draw family's pipelines cannot be built", family.label);
+			return;
+		}
 		// The program needs no engine state, so it compiles while the state is still to come.
 		ProgramFailure programFailed;
 		const auto drawProgram = ShaderPrograms::Get().FindDrawFamily(a_family, *source, &programFailed);

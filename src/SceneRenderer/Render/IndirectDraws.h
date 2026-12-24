@@ -387,8 +387,15 @@ namespace SceneRenderer
 		void SetViewTechniquesLeftOut(Api::ViewSetId a_view, std::uint64_t a_techniques);
 		/** @brief The LOD roots (Api::ViewRootBit) the view's faces can draw now. */
 		std::uint32_t ViewLodRootsOwned(Api::ViewSetId a_view);
-		/** @brief The LOD roots (Api::ViewRootBit) the view's faces cannot draw now only because their family's pipelines are still to come. */
-		std::uint32_t ViewLodRootsWaiting(Api::ViewSetId a_view) const;
+		/**
+		 * @brief The LOD roots (Api::ViewRootBit) the view's faces cannot draw only because of their family's pipelines: those still to
+		 * come, and those that cannot be built.
+		 */
+		struct LodRootGaps
+		{
+			std::uint32_t waiting = 0, failed = 0;
+		};
+		LodRootGaps ViewLodRootGaps(Api::ViewSetId a_view) const;
 		/** @brief Creates the view's graph resources once the main resources exist. True when it has them. */
 		bool SetUpView(Api::ViewSetId a_view);
 		/** @brief Imports the view's target into the graph as its entry describes. True when imported. */

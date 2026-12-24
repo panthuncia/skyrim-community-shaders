@@ -66,7 +66,8 @@ namespace DCLF::Features::Reflection
 			ReflectionFaces::SetRootStates([] {
 				RenderThreadBudget::Hook budget(RenderThreadBudget::Site::ReflectionFace);
 				auto& draws = IndirectDraws::Get();
-				return ReflectionFaces::RootStates{ draws.ViewLodRootsOwned(gView), draws.ViewLodRootsWaiting(gView) };
+				const auto gaps = draws.ViewLodRootGaps(gView);
+				return ReflectionFaces::RootStates{ draws.ViewLodRootsOwned(gView), gaps.waiting, gaps.failed };
 			});
 		}
 

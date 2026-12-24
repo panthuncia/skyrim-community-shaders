@@ -105,7 +105,7 @@ namespace SceneRenderer
 			auto& expected = impl->familyExpected[f];
 			expected = false;
 			// A frame without claims draws no family, and neither is a family drawn that is off or not set up.
-			bool owned = false, waits = false, empty = false, building = false;
+			bool owned = false, waits = false, empty = false, building = false, failed = false;
 			// The CPU pipeline draws a family only through its main.direct. One without it is not drawn there.
 			if (scene && Draws::FamilySetUp(*scene, family) && Extensions::DrawFamilyOn(family) && !Scene::FrameView::Get().NotDrawingYet() &&
 				(!Direct::CpuFrame() || entry.contribution.main.direct)) {
@@ -115,13 +115,15 @@ namespace SceneRenderer
 				expected = exterior && AskFamily(family);
 				if (expected) {
 					const auto build = FamilyBuildOf(family);
-					building = !build.failed && !(build.built && build.recorded);
+					failed = build.failed;
+					building = !failed && !(build.built && build.recorded);
 				}
 			}
 			impl->familyOwned[f].store(owned, std::memory_order_release);
 			impl->familyWaiting[f].store(!owned && waits, std::memory_order_release);
 			impl->familyEmpty[f].store(!owned && empty, std::memory_order_release);
 			impl->familyBuilding[f].store(building, std::memory_order_release);
+			impl->familyFailed[f].store(failed, std::memory_order_release);
 			if (entry.contribution.frame.owned)
 				entry.contribution.frame.owned(owned);
 		}
