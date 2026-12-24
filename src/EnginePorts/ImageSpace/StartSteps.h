@@ -23,6 +23,7 @@ namespace RenderGraph::Engine::ImageSpace
 	*   and without the largest clamped to 0.05 s. With all samples at the largest value s, that is ((n - 1) s - min(s, 0.05)) / (n - 2);
 	* - the global time multiplier then scales it.
 	* One step more covers the float rounding of the update's clock.
+	* The result never falls during a session. The passes of slots an update does not use stay closed.
 	*/
 	std::uint32_t HeightmapStepBound();
 
