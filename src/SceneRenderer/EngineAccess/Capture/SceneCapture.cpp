@@ -654,8 +654,10 @@ namespace SceneRenderer::SceneCapture
 			// Taken here, where the property holds the material.
 			r.port = port;
 			Extensions::CapturePort(port, a_property, r.emissive, r.feature, r.projected);
-			if (a_readMaterial)
+			if (a_readMaterial) {
+				r.materialAlpha = Extensions::PortMaterialAlpha(port, reinterpret_cast<const std::byte*>(a_material));
 				r.contributorBits = Extensions::CapturePropertyBits(a_property, true);
+			}
 		}
 		return r;
 	}

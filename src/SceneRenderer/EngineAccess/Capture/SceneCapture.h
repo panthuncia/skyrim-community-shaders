@@ -231,7 +231,7 @@ namespace SceneRenderer::SceneCapture
 		std::uint8_t port = 0;
 		std::uint64_t flags = 0;
 		const void* material = nullptr;
-		float materialAlpha = 1.0f;
+		float materialAlpha = 1.0f;  // a material port's is 0 or 1 (Extensions::PortMaterialAlpha)
 		std::uint32_t feature = 0;
 		std::uint16_t contributorBits = 0;
 		const void* diffuseView = nullptr;

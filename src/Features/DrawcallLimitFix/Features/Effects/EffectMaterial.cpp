@@ -173,7 +173,7 @@ namespace DCLF::Features::Effects
 			.textureFields = kEffectTextureFields,
 			.vs = { .variables = kEffectVSVariables, .sized = kEffectVSSized, .scratch = kEffectVSScratch, .groups = { kEffectVSGroups[0], kEffectVSGroups[1], kEffectVSGroups[2] }, .first = { kEffectVSFirstVariable[0], kEffectVSFirstVariable[1], kEffectVSFirstVariable[2] }, .names = kEffectVSNames },
 			.ps = { .variables = kEffectPSVariables, .groups = { kEffectPSGroups[0], kEffectPSGroups[1], kEffectPSGroups[2] }, .first = { kEffectPSFirstVariable[0], kEffectPSFirstVariable[1], kEffectPSFirstVariable[2] }, .names = kEffectPSNames },
-			.rules = { .passEnumBase = kEffectPassEnumBase, .deferredPixelBit = EffectFlag::Deferred, .projectedPassBit = EffectFlag::ProjectedUv, .projectedNoiseSlot = 2, .frameVSVariable = kEffectVSTexcoordOffset, .techniqueRows = false, .rawPermutation = true, .signatureComponents = false, .emissiveAlwaysListed = true, .particleGeometry = true },
+			.rules = { .passEnumBase = kEffectPassEnumBase, .deferredPixelBit = EffectFlag::Deferred, .projectedPassBit = EffectFlag::ProjectedUv, .projectedNoiseSlot = 2, .frameVSVariable = kEffectVSTexcoordOffset, .materialAlpha = kBaseColor + 12, .techniqueRows = false, .rawPermutation = true, .signatureComponents = false, .emissiveAlwaysListed = true, .particleGeometry = true },
 			// Features/TextureTransforms patches these rows every frame.
 			.frameVariables = kEffectFrameVariables,
 			.capture = &CaptureEffectProperty,

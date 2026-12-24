@@ -10,6 +10,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -252,6 +253,19 @@ namespace SceneRenderer::Extensions
 	/** @brief Pure. Whether they differ inside the frame-owned spans. */
 	bool DifferInFrameSpans(std::uint8_t a_kind, const std::byte* a_left, const std::byte* a_right, std::size_t a_first, std::size_t a_end);
 
+	/**
+	 * @brief A port material's alpha as its property's record holds it: 0 when below 1, else 1. The value itself moves every frame under a
+	 * controller and is the shading's. a_material is the material's bytes, or null.
+	 */
+	inline float PortMaterialAlpha(std::uint8_t a_kind, const std::byte* a_material)
+	{
+		const std::uint32_t offset = PortRules(a_kind).materialAlpha;
+		if (offset == ~0u || !a_material)
+			return 1.0f;
+		float alpha;
+		std::memcpy(&alpha, a_material + offset, sizeof(alpha));
+		return alpha < 1.0f ? 0.0f : 1.0f;
+	}
 	void CapturePort(std::uint8_t a_kind, const RE::BSShaderProperty& a_property, const void*& a_emissive, std::uint32_t& a_feature, std::array<float, 8>& a_values);
 	/** @brief Port a_kind's derive. Returns why the object stays native, or None. */
 	Ineligible DerivePort(std::uint8_t a_kind, const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, LightingDescriptors& a_out);

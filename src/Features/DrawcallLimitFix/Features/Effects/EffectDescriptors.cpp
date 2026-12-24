@@ -36,25 +36,33 @@ namespace DCLF::Features::Effects
 			if (variants)
 				return Ineligible::EffectVariant;
 			// The engine uses hint 1 for blended passes, hint 0 for opaque, and hints 2 and 3 for opaque and blended decals.
-			// Decals land in DCLF's decal groups 1 and 2.
+			// Decals land in DCLF's decal groups 1 and 2. Only the alpha property makes a decal a blended one: an opaque decal is drawn
+			// without the alpha setup, so its material's alpha does not blend it.
 			a_draw.decal = (f & (Bit(Flag::kDecal) | Bit(Flag::kDynamicDecal))) != 0;
 			a_draw.blending = a_leaf.AlphaBlending();
+			// A material alpha below one is blended whatever the alpha property says (GetRenderPasses, 0x1414bd890), alpha over unless the
+			// property has a blend of its own (the alpha setup, FUN_14150bc80).
+			const bool translucent = a_property.materialAlpha < 1.0f;
 			// Opaque effects such as forge coals draw through decal group 1. Only passes that are hint 0 every frame qualify.
 			// When a fade drops property alpha below one the engine blends it, but DCLF keeps it opaque (dclf-architecture.md, "Opaque effects").
 			const bool opaqueEffects = Extensions::ObjectClassOn(Api::ObjectClass::OpaqueEffect);
-			a_draw.opaque = !a_draw.blending && !a_draw.decal;
+			a_draw.opaque = !a_draw.blending && !a_draw.decal && !translucent;
 			// GetRenderPasses (0x1414bd890) makes an unblended Falloff or particle pass hint 1, so it goes to the forward epoch drawn unblended.
 			if (a_draw.opaque && ((f & Bit(Flag::kFalloff)) || ParticleGeometryType(a_leaf.Type())))
 				a_draw.opaque = false;
 			// A wireframe pass tests and writes depth whatever its flags say.
 			const bool depthTestAndWrite = (f & Bit(Flag::kWireframe)) || ((f & Bit(Flag::kZBufferTest)) && (f & Bit(Flag::kZBufferWrite)));
-			if (a_draw.opaque && (!opaqueEffects || !Extensions::ObjectClassOn(Api::ObjectClass::Decal) || !depthTestAndWrite))
+			// The decal group tests and writes depth. A pass that leaves either out goes to the forward epoch, unblended, with its own depth state.
+			if (!depthTestAndWrite)
+				a_draw.opaque = false;
+			if (a_draw.opaque && (!opaqueEffects || !Extensions::ObjectClassOn(Api::ObjectClass::Decal)))
 				return Ineligible::EffectOpaque;
 			// Everything else needs the forward epoch, as blended Lighting passes do.
 			if (!a_draw.opaque && !a_draw.decal && !Extensions::ObjectClassOn(Api::ObjectClass::Forward))
 				return Ineligible::AlphaBlend;
 			a_draw.particles = ParticleGeometryType(a_leaf.Type());
-			a_draw.blendMode = a_draw.blending ? DrawnBlendModeOf(*alpha) : 0u;
+			a_draw.blendMode = a_draw.blending ? DrawnBlendModeOf(*alpha) : (translucent && !a_draw.decal) ? 1u :
+			                                                                                                 0u;
 			return Ineligible::None;
 		}
 

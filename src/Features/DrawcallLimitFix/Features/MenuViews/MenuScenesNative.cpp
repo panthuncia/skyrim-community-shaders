@@ -1353,6 +1353,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			// as it is.
 			if (alpha && alpha->GetAlphaBlending())
 				state.blend = DrawnBlendModeOf(alpha->alphaFlags);
+			else if (const auto* material = a_effect ? static_cast<const RE::BSEffectShaderMaterial*>(a_property.material) : nullptr;
+				material && material->baseColor.alpha < 1.0f && a_property.flags.none(Flag::kDecal, Flag::kDynamicDecal))
+				state.blend = 1;  // a material alpha below one blends alpha over
 			if (alpha && alpha->GetAlphaTesting())
 				state.alphaRef = AlphaRefOf(*alpha);
 			const bool test = a_property.flags.any(Flag::kZBufferTest), write = a_property.flags.any(Flag::kZBufferWrite);

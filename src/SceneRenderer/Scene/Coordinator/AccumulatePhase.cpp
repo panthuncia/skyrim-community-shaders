@@ -974,7 +974,7 @@ namespace SceneRenderer::Scene
 			return;
 		r.material = static_cast<const RE::BSShaderMaterial*>(propertyRecord->material);
 		r.flags = propertyRecord->flags;
-		r.alphaBelowOne = propertyRecord->materialAlpha < 1.0f;  // 1 without a material, or for any but a Lighting property
+		r.alphaBelowOne = propertyRecord->materialAlpha < 1.0f;  // 1 without a material, or for a port without an alpha
 		// A flora's harvest raises the threshold in place.
 		r.alphaState = layer ? 0u : r.leaf.AlphaState();
 		const bool interior = frameInterior;

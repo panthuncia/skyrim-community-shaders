@@ -2490,10 +2490,21 @@ config in `Data\ParticleLights`. In the native modes no engine pass draws such a
 
 #### Opaque effects
 
-A hint 0 effect (no blending alpha property, no Falloff, depth tested and written, not a particle system) draws through decal group
-1 with `opaqueEffect`: Deferred, blend mode 0, write mode 1, no depth bias, membership hint 0 (`DeriveEffectDescriptors`;
+A hint 0 effect (no blending alpha property, no material alpha below one, no Falloff, depth tested and written, not a particle
+system) draws through decal group 1 with `opaqueEffect`: Deferred, blend mode 0, write mode 1, no depth bias, membership hint 0 (`DeriveEffectDescriptors`;
 needs decals). It is an occludee culled once in the colour segment, and the decal depth pass writes its
 depth before the colour pass. A property alpha below one would make the engine's pass blended; DCLF keeps it opaque.
+
+A hint 0 effect that leaves out the depth test or the depth write cannot use that group: it draws in the forward sort with blend
+mode 0 and its own depth flags.
+
+#### Material alpha
+
+A material whose base alpha is below one is blended whatever the alpha property says: `GetRenderPasses` gives it hint 1, and the alpha
+setup picks alpha over unless the property has a blend of its own. DCLF draws it in the forward sort with blend mode 1 and the
+property's depth flags. A decal is the exception: its hint follows the alpha property alone, and the opaque decals are drawn
+without the alpha setup. The property's record holds only whether the alpha is below one (`Extensions::PortMaterialAlpha`), since a
+controller can move the value every frame. A write that takes it across one reports the material, which classifies the object again.
 
 #### Falloff without blending
 
