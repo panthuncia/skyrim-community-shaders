@@ -10,6 +10,13 @@ namespace Util
 	std::optional<REL::Version> GetDllVersion(const std::wstring& dllPath);
 
 	/**
+	 * @brief The product name in a DLL's version information, which names what a renamed or stand-in DLL really is.
+	 * @param dllPath Absolute path to the DLL file.
+	 * @return The name as UTF-8, or an empty string when the file has none.
+	 */
+	std::string GetDllProductName(const std::wstring& dllPath);
+
+	/**
 	 * @brief Get the number of logical processors on the highest-efficiency cores.
 	 *
 	 * On Intel hybrid CPUs this returns only P-core logical processors.

@@ -1,6 +1,7 @@
 #include "CrashDump.h"
 #include "Utils/Switches.h"
 #include "CrashDumpShared.h"
+#include "I18n/I18n.h"
 #include "Testing/Testing.h"
 
 // The dumps are written out of process, by CommunityShadersCrashDump.exe beside this DLL (tools/crash-dump-helper). MiniDumpWriteDump
@@ -77,6 +78,70 @@ namespace CrashDump
 			return slash ? slash + 1 : path;
 		}
 
+		/** @brief Walks a faulting thread's stack for functions of both NVIDIA's Vulkan driver and DXGI. Nothing here has a destructor: a fault ends it. */
+		__declspec(noinline) bool WalkPresentStack(const CONTEXT& a_context)
+		{
+			CONTEXT walk = a_context;
+			bool driver = false, dxgi = false;
+			for (int frame = 0; frame < 96 && walk.Rip && !(driver && dxgi); ++frame) {
+				DWORD64 base = 0;
+				auto* function = RtlLookupFunctionEntry(walk.Rip, &base, nullptr);
+				// A hook's trampoline is in no module, and a wrapper's dxgi.dll counts like Windows' own.
+				HMODULE module = nullptr;
+				char path[MAX_PATH]{};
+				if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(walk.Rip), &module) &&
+					GetModuleFileNameA(module, path, MAX_PATH)) {
+					const char* slash = std::strrchr(path, '\\');
+					const char* file = slash ? slash + 1 : path;
+					driver = driver || _stricmp(file, "nvoglv64.dll") == 0;
+					dxgi = dxgi || _stricmp(file, "dxgi.dll") == 0;
+				}
+				if (function) {
+					void* handlerData = nullptr;
+					DWORD64 establisher = 0;
+					RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, walk.Rip, function, &walk, &handlerData, &establisher, nullptr);
+				} else {
+					walk.Rip = *reinterpret_cast<const volatile DWORD64*>(walk.Rsp);
+					walk.Rsp += sizeof(DWORD64);
+				}
+			}
+			return driver && dxgi;
+		}
+
+		// This thread is in the walk below: a fault in it is the walk's own, and OnFirstChance leaves it alone.
+		thread_local bool t_walking = false;
+
+		/** @brief Whether the fault is in a present that NVIDIA's Vulkan driver makes through DXGI. A broken stack counts as no. */
+		bool InDriverPresent(const CONTEXT& a_context)
+		{
+			bool found = false;
+			t_walking = true;
+			__try {
+				found = WalkPresentStack(a_context);
+			} __except (EXCEPTION_EXECUTE_HANDLER) {
+				found = false;
+			}
+			t_walking = false;
+			return found;
+		}
+
+		/**
+		 * @brief Logs what a player can try when a fault is in the driver's present, where other programs hook in. It runs at first chance
+		 * because the first presents come before KeepFilter: a crash logger's filter may take such a crash without calling OnUnhandled.
+		 */
+		void LogPresentAdvice(const EXCEPTION_POINTERS& a_exception)
+		{
+			static std::atomic<bool> logged{ false };
+			if (!a_exception.ContextRecord || !GetModuleHandleW(L"nvoglv64.dll") || !InDriverPresent(*a_exception.ContextRecord) || logged.exchange(true))
+				return;
+			logger::warn("[CRASH] the fault is in a present of NVIDIA's driver, which goes through DXGI. {}",
+				T("ui.crash.nvidia_present",
+					"The cause is not known. If Skyrim closed here, these are worth trying, one at a time:\n"
+					"- If the game folder has a dxgi.dll (ReShade and similar tools add one), rename it.\n"
+					"- Turn off overlays, such as those of Steam, Discord and RivaTuner.\n"
+					"- In the NVIDIA Control Panel, set \"Vulkan/OpenGL present method\" to \"Prefer native\"."));
+		}
+
 		/** @brief The faulting code as module+offset, and an access violation's kind and address, for the log. */
 		std::string Describe(const EXCEPTION_RECORD& a_record)
 		{
@@ -116,7 +181,7 @@ namespace CrashDump
 		 */
 		LONG CALLBACK OnFirstChance(EXCEPTION_POINTERS* a_exception)
 		{
-			if (!a_exception || !a_exception->ExceptionRecord)
+			if (!a_exception || !a_exception->ExceptionRecord || t_walking)
 				return EXCEPTION_CONTINUE_SEARCH;
 			const DWORD code = a_exception->ExceptionRecord->ExceptionCode;
 			// Ignore the benign codes the game raises constantly (C++ EH, debugger notifications). A stack overflow has no stack
@@ -130,6 +195,8 @@ namespace CrashDump
 				return EXCEPTION_CONTINUE_SEARCH;
 			logger::warn("[CRASH] first-chance exception {}; a handler may still catch it{}", Describe(*a_exception->ExceptionRecord),
 				index + 1 == kFirstChanceLogLimit ? " (later first-chance faults are not logged)" : "");
+			spdlog::default_logger()->flush();
+			LogPresentAdvice(*a_exception);
 			spdlog::default_logger()->flush();
 			// The process can end by fail-fast after such a fault, which skips the unhandled filter, so the dump is written now.
 			if (helper.shared && DumpsAtFirstChance(a_exception->ExceptionRecord->ExceptionAddress) && !crashDumpWritten.exchange(true)) {

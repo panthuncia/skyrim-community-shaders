@@ -8,6 +8,7 @@
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Fatal.h"
 #include "Utils/Switches.h"
+#include "Utils/WinApi.h"
 
 #include <Psapi.h>
 
@@ -70,8 +71,22 @@ namespace RenderGraph::Engine::Native
 		}
 
 		/**
+		 * @brief Whether a loaded DLL can sit between the driver and the screen: a graphics DLL in the game's folder, which stands in for
+		 * Windows' own, or an overlay that hooks the present. Both arguments are lower case.
+		 */
+		bool WrapsPresents(std::wstring_view a_path, std::wstring_view a_gameFolder)
+		{
+			const auto file = a_path.substr(a_path.find_last_of(L'\\') + 1);
+			constexpr std::array<std::wstring_view, 4> graphics{ L"dxgi.dll", L"d3d11.dll", L"d3d12.dll", L"d3d9.dll" };
+			// Steam's and RivaTuner's (each a hook and a Vulkan layer), Discord's and OBS's.
+			constexpr std::array<std::wstring_view, 6> overlays{ L"gameoverlayrenderer64.dll", L"steamoverlayvulkanlayer64.dll", L"rtsshooks64.dll", L"rtssvklayer64.dll",
+				L"discordhook64.dll", L"graphics-hook64.dll" };
+			return std::ranges::contains(overlays, file) || (a_path.substr(0, a_path.size() - file.size()) == a_gameFolder && std::ranges::contains(graphics, file));
+		}
+
+		/**
 		 * @brief Logs the loaded DLLs that are neither Windows' nor SKSE plugins: overlays, injectors and proxy DLLs in the game's
-		 * folder, which no plugin list shows.
+		 * folder, which no plugin list shows. Those that can wrap the presents come with their version and product name.
 		 */
 		void LogOtherModules()
 		{
@@ -87,6 +102,9 @@ namespace RenderGraph::Engine::Native
 			if (!::K32EnumProcessModules(::GetCurrentProcess(), modules.data(), static_cast<DWORD>(modules.size() * sizeof(HMODULE)), &bytes))
 				return;
 			modules.resize((std::min)(modules.size(), bytes / sizeof(HMODULE)));
+			wchar_t exe[1024]{};
+			std::wstring gameFolder = lower(std::wstring(exe, ::GetModuleFileNameW(nullptr, exe, static_cast<DWORD>(std::size(exe)))));
+			gameFolder.resize(gameFolder.find_last_of(L'\\') + 1);
 			std::string out;
 			for (const auto module : modules) {
 				wchar_t buffer[1024]{};
@@ -95,6 +113,11 @@ namespace RenderGraph::Engine::Native
 				if (path.empty() || key.starts_with(system) || key.contains(L"\\skse\\plugins\\"))
 					continue;
 				out += fmt::format("{}{}", out.empty() ? "" : "; ", stl::utf16_to_utf8(path).value_or("?"));
+				if (WrapsPresents(key, gameFolder)) {
+					const auto version = Util::GetDllVersion(path);
+					const auto product = Util::GetDllProductName(path);
+					out += fmt::format(" ({}, {})", version ? version->string(".") : "no version", product.empty() ? "no product name" : product);
+				}
 			}
 			logger::info("[ORG native] loaded modules besides Windows' and SKSE plugins: {}", out);
 		}
