@@ -18,14 +18,14 @@ namespace DirectX
 }
 
 /**
-* @brief The Screenshot feature's GPU readback on the render graph, in graph mode.
+* @brief The Screenshot feature's GPU readback on the render graph.
 *
 * One copy pass at the Capture anchor copies the source into a readback buffer. It is recorded at execution from the capture its
 * run stored, so a kept recording needs nothing new. The bytes come back at a later capture point and the frame never waits.
-* A capture the graph cannot take yet is asked for again at a later capture point. D3D11's staging copy is used only for a source the
-* graph cannot import, and never in native mode, which has no D3D11 content.
+* A capture the graph cannot take yet is asked for again at a later capture point. A source the graph cannot
+* import has no capture.
 * The pre-UI clean scene is a graph copy too: at the UI stage's FrameGeneration step, after the post chain and before the UI, kFRAMEBUFFER
-* is copied into a graph texture that a capture of that frame then reads. It needs no D3D11 content, so it also works in native mode.
+* is copied into a graph texture that a capture of that frame then reads.
 * The texture and its client are declared once, at setup, on DisplaySize and HdrEnabled, so they switch in with a frame revision.
 * Render thread throughout, except Crop. Free of ORG/Vulkan includes.
 */
@@ -69,7 +69,7 @@ public:
 	/** @brief Called on the render thread from Poll. Empty data means the capture was lost: its copy never ran or its readback failed. */
 	using OnPixels = std::function<void(Pixels&&)>;
 
-	/** @brief At SetupResources. Outside graph mode it does nothing; in graph mode a failure is fatal. */
+	/** @brief At SetupResources. A failure is fatal. */
 	void Setup();
 
 	enum class Taken : std::uint8_t

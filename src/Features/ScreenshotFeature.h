@@ -41,23 +41,23 @@ struct ScreenshotFeature : public Feature
 	virtual void Reset() override;
 	/** @brief Called after all features are loaded: the vanilla screenshot setting, and the render graph's Capture anchor. */
 	virtual void PostPostLoad() override;
-	/** @brief Registers the render graph's capture copy in graph mode (ORGScreenshot). */
+	/** @brief Registers the render graph's capture copy (ORGScreenshot). */
 	virtual void SetupResources() override;
 
 	/** @brief Captures a screenshot from the current back buffer and enqueues it for async encoding and save. */
 	void Capture();
-	/** @brief Hands finished GPU readbacks to the screenshot lane, then executes Capture() if one is pending. Render thread only; call before the wrapped buffers are cleared. */
+	/** @brief Executes Capture() if one is pending, then hands finished GPU readbacks to the screenshot lane. Render thread only; call before the wrapped buffers are cleared. */
 	void ProcessCaptureRequest();
 	/** @brief Copies the scene before the HUD draws when an SDR capture is pending, so screenshots exclude the HUD and menu blur. */
 	void SnapshotCleanScene();
 	/**
-	 * @brief In graph modes, at the end of the ImageSpace chain: a pending SDR capture's clean scene is copied on the render graph
-	 * (ORGScreenshot), which needs no D3D11 content. SnapshotCleanScene then copies only for the crop preview.
+	 * @brief At the end of the ImageSpace chain: a pending SDR capture's clean scene is copied on the render graph (ORGScreenshot).
+	 * SnapshotCleanScene then copies only for the crop preview.
 	 */
 	void SnapshotCleanSceneOnGraph();
-	/** @brief Returns this frame's pre-UI D3D11 snapshot, or nullptr if none was taken. */
+	/** @brief Returns SnapshotCleanScene's copy of this frame, or nullptr if it took none. */
 	ID3D11Texture2D* GetFreshCleanScene() const;
-	/** @brief Whether this frame has a pre-UI snapshot, the D3D11 one or the render graph's. */
+	/** @brief Whether this frame has a pre-UI snapshot, SnapshotCleanScene's or the render graph's. */
 	bool HasFreshCleanScene() const;
 	/**
 	 * @brief Drops a queued vanilla Multi-Screenshot (Ctrl+PrintScreen) while vanilla screenshots are disabled.
@@ -68,8 +68,8 @@ struct ScreenshotFeature : public Feature
 	 * @brief Any thread: the back buffer of the next Present whose frame renders snapshot a_minSnapshot or a newer one (0: the next
 	 * Present) saved to a_outputPath (its extension replaced by the format's), for scripted runs that must tie a capture to a frame
 	 * (DCLF's test harness, dclf:shot=, cs-test's shots). Later requests wait behind it. With a_engineTarget (an
-	 * RE::RENDER_TARGETS index) the shot copies that engine render target as it is at the capture point, not the frame; in a graph
-	 * mode a change of source waits for the copy's registration, so the shot is of a later Present. kCubeFaceTarget + f copies face f
+	 * RE::RENDER_TARGETS index) the shot copies that engine render target as it is at the capture point, not the frame; a
+	 * change of source waits for the copy's registration, so the shot is of a later Present. kCubeFaceTarget + f copies face f
 	 * of the water reflection cube instead. a_keep is let go once the file is saved or the capture failed.
 	 */
 	void RequestCapture(std::filesystem::path a_outputPath, std::uint64_t a_minSnapshot = 0, std::int32_t a_engineTarget = -1, std::shared_ptr<const void> a_keep = {});
@@ -112,7 +112,6 @@ struct ScreenshotFeature : public Feature
 private:
 	struct PendingScreenshot
 	{
-		winrt::com_ptr<ID3D11Texture2D> stagingTexture;
 		DirectX::ScratchImage image;
 		DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
 		uint32_t width = 0;
@@ -144,8 +143,6 @@ private:
 	// the feature lives as long as the process.
 	RenderGraph::Frame::JobLane<PendingScreenshot>* screenshotLane = nullptr;
 	std::once_flag screenshotLaneMade;
-	// Render thread only: the screenshot lane never touches the immediate context.
-	std::vector<PendingScreenshot> pendingReadbacks;
 	Util::Subrect::Controller subrect;
 	// bAllowScreenShot as loaded from Skyrim.ini, captured before we first override it.
 	std::optional<bool> vanillaScreenshotDefault;
@@ -194,8 +191,6 @@ private:
 	/** @brief The lane's part of a watch: a frame's grid, its score, and an event's PNGs and line. */
 	void ProcessWatchFrame(PendingScreenshot& a_screenshot);
 
-	/** @brief Polls in-flight staging copies without stalling and enqueues the finished ones for encoding. */
-	void ProcessPendingReadbacks();
 	/** @brief Writes bAllowScreenShot:Display in memory from disableVanillaScreenshot, restoring the ini value when off. */
 	void ApplyVanillaScreenshotSetting();
 	/** @brief Hands a capture to the lane. Any thread. */
