@@ -582,6 +582,18 @@ Responsive Foliage 2.1 does this each time a plant bends, and reports nothing, s
 The test command `unreported-writes <frames>,<player|radius>[,report]` finds such stores: it logs each hidden bit, buffer and position
 that changed with no report, and with `report` it also reports them, which shows whether a report is all a mod needs.
 
+### Plugins that tint an object
+
+A plugin that highlights an object puts a `BSEffectShaderData` on its Lighting properties, as an engine shader effect does but with no
+effect behind it. CommonLib's `NiAVObject::TintScenegraph` stores it inline, so no writer hook sees the store. It asks
+`AcceptsEffectData` first, and that vtable slot is hooked: the property is read again on the main thread before the frame's capture
+(`EffectDataShapes.h`). The engine's setter is hooked too. A clear needs nothing: the capture reads the data from the live property.
+
+A plugin has to report the property (`NotifyWritten` with `SWF_FIELD_MATERIAL`) when it stores without asking, or from another thread
+than the main one.
+
+The test command `tint <static|npc|weapon>,<asked|setter|reported>[,clear]` does each of these (`effect-data` config).
+
 ### Render hooks in the graph modes
 
 In guest and native CS runs the frame itself: it does the work of `Main::RenderPlayerView`, `RenderDepth`, `RenderShadowMasks`,

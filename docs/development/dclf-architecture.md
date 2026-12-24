@@ -3322,7 +3322,7 @@ decals on its entries draw in its forward part).
     one run of its site, recorded by two late passes (`SitePart`).
     Both epochs use the viewport depth range [0, `f1stPersonFarDepthRange`]. First-person forward keys carry
     `kForwardKeyFirstPerson`: two attachments, every channel written.
--   **Membranes** (hit shaders, enchantment glows; `first-person.membranes`, Features/MenuViews): the ones on parts under the
+-   **Membranes** (hit shaders, enchantment glows, plugins' tints; `first-person.membranes`, Features/MenuViews): the ones on parts under the
     first-person skeleton, computed as the world's are, from this frame's first-person block, eyes and depth range
     (`SampleFirstPersonInputs`), and reading each part's placement and palettes by slot. Computed before the epoch is submitted
     (`ViewPoint::EpochBefore`) and latched in its commit (`EpochCommit`). A part the view's set does not draw gets none.
