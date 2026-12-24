@@ -97,7 +97,6 @@ namespace RenderGraph::Engine::ImageSpace
 			*/
 			void StepBlurCamera(const Snapshot::CameraView* a_camera, bool a_gate);
 
-
 			/** @brief The effect in the manager's slot a_slot, or 0. */
 			std::uintptr_t EffectAt(std::uint32_t a_slot)
 			{
@@ -305,7 +304,7 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 				a_state.adaptTarget = adaptLevel;
 				// The bloom: the blur effect of the radius index, its bright pass then its blur (ImageSpaceEffectBlur::UpdateParams). Post
-				// Processing's bloom replaces it (its hook on the blur effect's Render skips the draws).
+				// Processing's bloom replaces it.
 				if (!(globals::features::postProcessing.loaded && PostProcessing::SkipsVanillaBloom())) {
 					const auto r = static_cast<std::uint32_t>(std::clamp(static_cast<std::int32_t>(a_f.D(0xcc)) - 1, 0, 6));
 					const float threshold = a_f.bloomBoost + a_f.D(0xd0);

@@ -120,10 +120,9 @@ public:
 	 */
 	enum class TonemapOwner : uint
 	{
-		kVanilla = 0,                ///< Vanilla ISHDR tonemap runs unmodified.
-		kPostProcessing = 1,         ///< Post Processing pipeline drives tonemapping.
-		kEffects11 = 2,              ///< Effects11 (ENB-compatible) replaces the pass entirely.
-		kPostProcessingFallback = 3  ///< ISHDR receives raw scene color after a failed Post Processing pass.
+		kVanilla = 0,         ///< Vanilla ISHDR tonemap runs unmodified.
+		kPostProcessing = 1,  ///< Post Processing pipeline drives tonemapping.
+		kEffects11 = 2        ///< Effects11 (ENB-compatible) replaces the pass entirely.
 	};
 
 	/**
@@ -137,9 +136,8 @@ public:
 	 */
 	TonemapOwner GetTonemapOwner();
 
-	/// Publishes the tone pass result to ISHDR and HDR Display without changing frame ownership.
-	void SetPostProcessingFallback(bool fallback);
-	bool IsPostProcessingFallback() const { return postProcessingFallback; }
+	/** @brief Puts the frame's tonemap owner into the shared data ISHDR and HDR Display read, when that holds another frame's. */
+	void PublishTonemapOwner();
 
 	/**
 	 * @brief The tonemap owner GetTonemapOwner resolves this frame, without resolving it: the cached owner when it was resolved, else
@@ -758,7 +756,6 @@ private:
 
 	std::optional<TonemapOwner> tonemapOwner;
 	Snapshot::RenderTick tonemapOwnerFrame;  // the render frame tonemapOwner was resolved in
-	bool postProcessingFallback = false;
 	inline static SharedDataCB sharedData{};
 	uint historyResetFrame = UINT_MAX;
 	uint historyBreakFrame = UINT_MAX;  // the frame historyBreaks last counted

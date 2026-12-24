@@ -18,9 +18,9 @@ namespace RenderGraph::Engine
 	};
 
 	/**
-	* @brief CS's work at the HDR effect's call site in RenderEndOfFrameEffects, in order: the Tonemap anchor, Effects11 (which may
-	* replace the effect), then Post Processing's PreProcess. a_render draws the HDR effect from the source it is given into
-	* a_output. Hooks.cpp's call-site hook and the native end-of-frame effects both run it. Render thread.
+	* @brief CS's work at the HDR effect's call site in RenderEndOfFrameEffects, in order: the Tonemap anchor, which runs
+	* Post Processing's chain, then Effects11, which may replace the effect. a_render draws the HDR effect from the source it is
+	* given into a_output. Hooks.cpp's call-site hook and the native end-of-frame effects both run it. Render thread.
 	*/
 	void TonemapCallSite(std::uint32_t a_input, std::uint32_t a_output, const std::function<void(std::uint32_t)>& a_render);
 }
