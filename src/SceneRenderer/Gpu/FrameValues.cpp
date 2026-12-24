@@ -905,6 +905,7 @@ namespace SceneRenderer
 			s.renderShading.reset();
 			s.renderNewest.reset();
 			s.drawnChanges.rows = nullptr;
+			s.drawnChanges.paletteRows = nullptr;
 		}
 		s.RetireFieldOwners();
 	}

@@ -8,6 +8,8 @@
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Direct/ShadowSite.h"
 #include "SceneRenderer/Render/Direct/SiteFrame.h"
+#include "SceneRenderer/Render/Direct/ShadowEventCheck.h"
+#include "SceneRenderer/Gpu/ShadowEvents.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/Revision/Shapes.h"
 #include "SceneRenderer/Settings/Toggles.h"
@@ -23,6 +25,7 @@
 #include <array>
 #include <deque>
 #include <memory>
+#include <optional>
 #include <source_location>
 #include <vector>
 #include <Tracy/Tracy.hpp>
@@ -241,6 +244,9 @@ namespace SceneRenderer::Direct
 			}
 		}
 		TracyCZoneEnd(sState);
+		std::optional<ShadowEventCheck> check;
+		if (ShadowEvents::Checked() && a_inputs.materialRows)
+			check.emplace();
 		for (const auto& latched : a_inputs.views) {
 			if (!drawable || latched.index >= shape.views.size() || latched.index >= shape.rows->size())
 				continue;
@@ -279,6 +285,8 @@ namespace SceneRenderer::Direct
 			cull.strict = state->strict.get();
 			auto& site = NewView(*slot, run, latched.type, cull, false);
 			site.bindings = &bindings;
+			if (check && latched.pending)
+				check->Add(run, site, *latched.pending, bindings.shadowMapRow, *a_inputs.materialRows);
 			ShadowPass pass{};
 			pass.view = &site;
 			pass.dsv = rhi::DescriptorSlot(targets.dsvHeap->GetHandle(), targets.first[view.target] + (targets.layers[view.target] > 1 ? view.slice : 0u));
@@ -293,6 +301,8 @@ namespace SceneRenderer::Direct
 			pass.clear = occlusion && Draws::IsOcclusionTarget(view.target) && Extensions::ClearsOcclusionMap(view.target - Draws::kFirstOcclusionTarget);
 			state->passes.push_back(pass);
 		}
+		if (check)
+			check->Finish();
 		DCLF_ZONE_NAMED(sCull, "CS.DCLF.Cpu.Shadow.OnCullFrame", true);
 		OnCullFrame(*slot, [slot, run = &run](const std::shared_ptr<const CullFrame>& a_frame) {
 			run->cullFrame = a_frame;
