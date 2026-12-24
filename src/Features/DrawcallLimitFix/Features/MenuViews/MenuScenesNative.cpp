@@ -532,7 +532,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			auto& linear = globals::features::linearLighting;
 			if (!linear.loaded || !linear.IsLinearLightingActive())
 				return out;
-			// Linear Lighting's RenderMenuScene sets RenderToUI around UI3DSceneManager::Render, and its SetupGeometry hooks the rest.
+			// A menu scene is shown as UI, so its shaders write display values.
 			out.renderToUI = 1;
 			// With RenderToUI set only a water reflection source is in working space.
 			out.baseTextureIsWorking = a_facts.waterReflection;
@@ -1643,7 +1643,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			c.descriptors[3] = globals::state->permutationData.ExtraFeatureDescriptor;
 			c.effectRadius = a_facts.radius;
 			c.baseTextureIsWorking = permutation.baseTextureIsWorking;
-			// Linear Lighting's RenderToUI is set around menu scene renders only, not the local map's.
+			// RenderToUI is for menu scenes, not the local map.
 			c.renderToUI = a_run.view == View::LocalMap ? 0u : permutation.renderToUI;
 			if (const char* why = AddShape(a_shape, a_run, draw, c, a_detail))
 				return why;
@@ -1768,8 +1768,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			c.effectRadius = a_facts ? a_facts->radius : a_geometry.worldBound.radius;
 			c.baseTextureIsWorking = permutation.baseTextureIsWorking;
 			c.renderToUI = permutation.renderToUI;
-			// A world view is drawn inside Main::RenderWorld or RenderFirstPersonView: InWorld stays set, and Linear Lighting's RenderToUI
-			// is the menus' only.
+			// A world view is drawn inside Main::RenderWorld or RenderFirstPersonView: InWorld stays set, and RenderToUI
+			// is for menu scenes only.
 			if (DrawsInWorld(a_run.view)) {
 				c.descriptors[2] |= globals::state->permutationData.ExtraShaderDescriptor & static_cast<std::uint32_t>(State::ExtraShaderDescriptors::InWorld);
 				c.renderToUI = 0;

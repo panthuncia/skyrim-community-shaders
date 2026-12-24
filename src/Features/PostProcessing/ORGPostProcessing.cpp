@@ -1153,8 +1153,8 @@ void ORGPostProcessing::BeforeTonemap(const RenderGraph::Engine::TonemapTargets&
 	auto& pp = globals::features::postProcessing;
 	auto* state = globals::state;
 	const bool linear = globals::features::linearLighting.IsLinearLightingActive();
-	if (linear && (state->permutationData.RenderToUI || state->IsMainOrLoadingMenuOpen())) {
-		s.SetSkipped("a menu or UI frame under linear lighting");
+	if (linear && state->IsMainOrLoadingMenuOpen()) {
+		s.SetSkipped("a menu frame under linear lighting");
 		return;
 	}
 	if (pp.bypass && !linear) {

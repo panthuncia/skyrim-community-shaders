@@ -124,8 +124,6 @@ struct LinearLighting : Feature
 	/** @brief The light's colour in the working space; a_diffuse stands for the light's diffuse when given (a published value). */
 	RE::NiColor LightColorToWorking(const RE::NiLight* light, bool effect = false, const RE::NiColor* a_diffuse = nullptr) const;
 	bool IsSunlightOverridden(const RE::NiLight* light) const;
-	/** @brief Whether any light currently carries a working-space sunlight override. */
-	bool HasSunlightOverride() const { return workingSunlight != nullptr; }
 	float GetSunlightScale(const RE::NiLight* light) const;
 	/** @brief Puts a working-space colour into the light in place of the engine's own, which ClearSunlightColor gives back. */
 	void SetSunlightColor(RE::NiLight* light, RE::NiColor color);
