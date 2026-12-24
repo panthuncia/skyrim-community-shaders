@@ -997,6 +997,10 @@ bool ParabolicRejected(float3 a_centre, float a_radius)
 	return back ? (code & 2u) == 0 : (code & 1u) == 0;
 }
 
+// Wind and skinning can move vertices a little past the engine's bound. The HZB test follows the sphere closely, so it gets a
+// slightly larger one.
+static const float kOcclusionBoundScale = 1.02;
+
 // Occlusion against the HZB, with diagnostic counters. Depth phase 1 projects with the camera that drew the HZB when its latch
 // names one, so the bound and the depths it is tested against are in the same view.
 bool Occluded(float3 boundCentre, float boundRadius)
@@ -1014,7 +1018,7 @@ bool Occluded(float3 boundCentre, float boundRadius)
 	view.BaseSize = HzbUnpackSize(HzbSizePacked);
 	view.Mips = HzbMips;
 	view.UvScale = HzbUnpackUvScale(HzbUvScalePacked);
-	const HzbResult result = HzbTest(view, boundCentre, boundRadius);
+	const HzbResult result = HzbTestSphere(view, boundCentre, boundRadius * kOcclusionBoundScale);
 	if (!result.Sampled)
 		return false;
 
@@ -1060,7 +1064,7 @@ bool FaceOccluded(float3 boundCentre, float boundRadius)
 	view.BaseSize = HzbUnpackSize(HzbSizePacked);
 	view.Mips = HzbMips;
 	view.UvScale = HzbUnpackUvScale(HzbUvScalePacked);
-	return HzbTestLayer(view, FaceSlot, boundCentre, boundRadius).Occluded;
+	return HzbTestSphereLayer(view, FaceSlot, boundCentre, boundRadius * kOcclusionBoundScale).Occluded;
 }
 
 // Stamps the feedback word of a phase 1 input that passed the frustum and portal test, and returns whether its root's fade dropped it.

@@ -1642,16 +1642,21 @@ rebuilds the graph there, so a frame's passes always match its conditions.
 -   Both save GPU ranges more than frame time: an interior's culls and phase 2 block are short, and phase 2 rescues little there.
 
 **The HZB** (Features/GpuOcclusion: `HzbPass.cpp`, over OMS `Passes/HzbPass` and its `Hzb.hlsl`; the test is OMS's
-`ORGModuleServices/HzbTest.hlsli`, shared by BuildDrawsCS and TreeLodCullCS):
+`ORGModuleServices/HzbTest.hlsli`, shared by BuildDrawsCS, GrassCullCS and TreeLodCullCS):
 -   Raw NDC depth, max reduction (the farthest surface). Mip 0 is half the next power of two of the depth. Texels past the rendered
     area read far (1.0); outside the domain or a level read 0 (the reduction's identity). UVs are scaled for the padding
     (`HzbView::UvScale`).
 -   Built in one dispatch by AMD's FidelityFX SPD (`ffx_spd.h`, vendored unchanged): one group per 64x64 tile writes mips 0-5, and
     the last group (counter `cs.dclf.hzb-counter`) carries on to the end; a domain wider than 4096 texels splits into dispatches of
     six levels. 44 us against 97-98 us for per-mip dispatches.
--   The test projects the bound's cube, picks a mip whose four taps cover it, and compares with `kDepthMargin = 1e-4`, because the
-    HZB holds stored depth under the viewport range while the bound is in raw clip space. `HzbScreenExtent` keeps any bound with a
-    corner at w <= 1e-4.
+-   BuildDrawsCS (the main view and the two-pass view sets) uses `HzbTestSphere`: the exact screen extent of the bound's sphere, and
+    every texel under it at the finest mip where it spans at most 4x4. The extent stops at the image's last texel, so the far
+    padding does not keep a bound that crosses the right or bottom edge. The sphere is 2% larger than the engine's bound
+    (`kOcclusionBoundScale`), because wind and skinning move vertices past it.
+-   The grass and tree LOD culls test many small bounds and use the cheaper `HzbTest`: the bound's cube, and a mip whose four taps
+    cover it. Tree LOD's bound is a box, and Grass Optimizations' tightness is set for the cube.
+-   Both compare with `kDepthMargin = 1e-4`, because the HZB holds stored depth under the viewport range while the bound is in raw
+    clip space. A bound that reaches w <= 1e-4 or the near plane is kept.
 -   The HZB leaves the first-person model and the rooms' stencil draws out (fewer occluders, never more).
 -   Without the feature, or when its program fails, culling is frustum-only.
 
