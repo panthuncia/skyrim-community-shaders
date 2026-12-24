@@ -99,6 +99,12 @@ namespace SceneRenderer::Draws
 	* by late look (Camera Latency Fix), so the arms stay locked to the screen.
 	*/
 	inline bool OwnsFrameConstants(const ViewTraits& a_traits) { return !a_traits.depthPass; }
+	/**
+	* @brief Whether a view's draws take the frame's local shadow lights. Lighting ignores such a light unless the draw's object word has its
+	* mask bit, which the cull sets from the light's volumes. A view over the main targets shades with the main frame's lights, so its
+	* cull tests them too.
+	*/
+	inline bool TakesShadowVolumes(const ViewTraits& a_traits) { return a_traits.depthPass; }
 
 	/** @brief A view's latch block layout per run. The revision producer grows frameBytes to what the frame values take. */
 	struct ViewLatchLayout
@@ -110,10 +116,11 @@ namespace SceneRenderer::Draws
 		std::uint32_t frameBytes = 0;  // none when drawing with the main frame constants
 		std::uint32_t classMapWords = 0;  // none without a forward part
 		std::uint32_t phases = 1;         // 2 for a set that culls in two passes: a second table per face, and the face records
+		std::uint32_t shadowVolumes = 0;  // local shadow light volumes the block holds, none unless TakesShadowVolumes
 		static ViewLatchLayout Initial(const ViewTraits& a_traits)
 		{
 			return { a_traits.faces, 64, 4, a_traits.trees ? Extensions::DrawFamilyFaceBytes() : kViewBlockBytes, 0, 0,
-				a_traits.pipeline.cull == Api::ViewPipeline::Cull::TwoPass ? 2u : 1u };
+				a_traits.pipeline.cull == Api::ViewPipeline::Cull::TwoPass ? 2u : 1u, TakesShadowVolumes(a_traits) ? kInitialShadowVolumes : 0u };
 		}
 		std::uint32_t MapOffset() const { return faces * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)); }
 		// Each phase's tables follow the previous phase's, a table per face.
@@ -123,10 +130,12 @@ namespace SceneRenderer::Draws
 		// With two phases: the retest dispatch's reset arguments, then each face's GpuFaceRecord.
 		std::uint32_t RetestResetOffset() const { return (ClassMapOffset() + (kClassHeaderWords + classMapWords) * 4 + 15u) & ~15u; }
 		std::uint32_t RecordOffset(std::uint32_t a_face) const { return RetestResetOffset() + 16 + a_face * static_cast<std::uint32_t>(sizeof(GpuFaceRecord)); }
+		// The local shadow lights' volumes, laid out as the main latch's.
+		std::uint32_t ShadowVolumeOffset() const { return phases > 1 ? RecordOffset(faces) : RetestResetOffset(); }
 		std::uint32_t FaceOffset(std::uint32_t a_face) const
 		{
-			const std::uint32_t records = phases > 1 ? RecordOffset(faces) : RetestResetOffset();
-			return ((records + 255u) & ~255u) + a_face * faceBytes;
+			const std::uint32_t volumes = ShadowVolumeOffset() + (shadowVolumes ? SunRegionBytes<GpuShadowVolume>(shadowVolumes) : 0u);
+			return ((volumes + 255u) & ~255u) + a_face * faceBytes;
 		}
 		std::uint32_t FrameOffset() const { return (FaceOffset(faces) + 255u) & ~255u; }
 		std::uint32_t Bytes() const { return frameBytes ? FrameOffset() + frameBytes : FaceOffset(faces); }

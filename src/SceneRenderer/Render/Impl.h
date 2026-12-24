@@ -190,6 +190,8 @@ namespace SceneRenderer
 		/** @brief A trees view's family rows for a commit. Each is empty unless the faces' family is DCLF's. */
 		ViewFamilyRows ViewFaceRows(ViewKind a_kind, const ViewFrame& a_shape, std::vector<std::shared_ptr<const void>>& a_owners);
 		/** @brief Render thread. Writes a view's faces and family rows into the shape's latch. Returns the faces drawn. */
+		/** @brief Samples the frame's local shadow volumes into a view's latch, for a view that takes them (TakesShadowVolumes). */
+		void LatchViewShadowVolumes(const ViewFrame& a_shape, const org::RunRef& a_run);
 		std::uint32_t CommitView(const ViewFrame& a_shape, std::span<const ViewFace> a_faces, std::uint32_t a_inputs, const ViewFamilyRows* a_rows);
 		// CPU mode. A hosted epoch's committed view is posted for the depth site to draw.
 		void PostHostedView(ViewKind a_view, std::uint32_t a_epoch, std::span<const ViewFace> a_faces);
@@ -276,6 +278,8 @@ namespace SceneRenderer
 		// Unclamped, as the build parity's reference. The latch takes a count clamped to the revision's layout.
 		std::vector<GpuShadowVolume> shadowVolumes;
 		std::uint32_t shadowVolumesLatched = 0;
+		// The volumes of the last view commit that takes them (TakesShadowVolumes), clamped to its layout.
+		std::vector<GpuShadowVolume> viewShadowVolumes;
 		ZBucketPlan zBucketPlan;
 		std::vector<std::uint32_t> zBucketZeros;
 		std::vector<std::uint32_t> classCountZeros;

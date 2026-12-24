@@ -347,6 +347,9 @@ namespace SceneRenderer
 			layout.buckets = org::services::GrowthPolicy::Doubling().NextAs(layout.buckets, a_buckets);
 		if (a_classMapWords > layout.classMapWords)
 			layout.classMapWords = org::services::GrowthPolicy::Doubling(256).NextAs(layout.classMapWords, a_classMapWords);
+		// The same lights as the main latch holds.
+		if (TakesShadowVolumes(traits))
+			layout.shadowVolumes = std::max(layout.shadowVolumes, producer.latches.main.shadowVolumes);
 		if (!(layout == producer.latches.views[v])) {
 			// A new layout gets a new block at the next seal. Frames in flight keep the old one.
 			producer.latches.views[v] = layout;

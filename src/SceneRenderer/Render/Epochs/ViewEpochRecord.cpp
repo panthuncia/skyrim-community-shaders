@@ -43,6 +43,7 @@ namespace SceneRenderer
 			{
 				org::DeclaredViewToken sequences, count, visibility, poolFirsts;
 				org::DeclaredViewToken bucketCounts;
+				org::DeclaredViewToken objectGates;                   // the objects' strict-light gates, for a set that takes shadow volumes
 				org::DeclaredViewToken hzb, retests, retestDispatch;  // a two-pass set's
 				org::ResourceBindingToken retestArguments;            // the second pass's dispatch
 			};
@@ -81,6 +82,9 @@ namespace SceneRenderer
 					bindings.visibility = a_builder.UnorderedAccess(*main.visibility).View();
 					bindings.poolFirsts = a_builder.ShaderResource(*main.scene->pool->firsts).View();
 					bindings.bucketCounts = a_builder.UnorderedAccess(*resources->bucketCounts).View();
+					if (TakesShadowVolumes(*resources->traits))
+						if (const auto& gates = Extensions::CullBindingBuffer(Api::CullBindingSlot::ObjectGates, *main.scene))
+							bindings.objectGates = a_builder.ShaderResource(*gates).View();
 					// The first pass reads last frame's pyramid and the second this frame's. Same resource, ordered around the rebuild.
 					if (pyramid && resources->retests && resources->retestDispatch) {
 						bindings.hzb = a_builder.ShaderResource(pyramid->texture, org::SrvView{ .variant = kSrvArray }).View();
@@ -141,6 +145,8 @@ namespace SceneRenderer
 					commands.BindLayout(a_prepared.program->layout->GetHandle());
 					commands.BindPipeline(a_prepared.program->Pipeline(a_recording));
 					viewed.bucketCountsIndex = a_recording.Index(a_bindings.bucketCounts);
+					if (a_bindings.objectGates.layout)
+						viewed.objectGatesIndex = a_recording.Index(a_bindings.objectGates);
 					if (a_prepared.twoPass) {
 						viewed.hzbIndex = a_recording.Index(a_bindings.hzb);
 						viewed.retestsIndex = a_recording.Index(a_bindings.retests);

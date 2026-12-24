@@ -2,6 +2,7 @@
 // their commits. Their passes are in ViewEpochRecord.cpp, and their captures belong to the view features.
 
 #include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Extensions/LightVolumes.h"
 #include "Features/Upscaling/LegacyRenderScale.h"
 #include "SceneRenderer/Gpu/NamedRefs.h"
 #include "SceneRenderer/Render/Resources/DepthPyramids.h"
@@ -319,6 +320,26 @@ namespace SceneRenderer
 		}
 	}
 
+	void IndirectDraws::Impl::LatchViewShadowVolumes(const ViewFrame& a_shape, const org::RunRef& a_run)
+	{
+		const auto& latch = *a_shape.latch;
+		const auto& layout = a_shape.latchLayout;
+		const auto& label = TraitsOf(a_shape.kind).labels.latches;
+		// The frame's shadow maps are drawn before the main depth, so the volumes are the ones the colour commit samples later.
+		viewShadowVolumes.clear();
+		Api::LightVolumeSink sink(viewShadowVolumes);
+		Extensions::SampleLightVolumes(sink);
+		if (viewShadowVolumes.size() > layout.shadowVolumes) {
+			if (hostedCommit.host != kNoEpoch)
+				++revisions.latchClamped[hostedCommit.host];
+			viewShadowVolumes.resize(layout.shadowVolumes);
+		}
+		const std::uint32_t header[4] = { static_cast<std::uint32_t>(viewShadowVolumes.size()), 0, 0, 0 };
+		LatchWrite(latch, label, a_run, layout.ShadowVolumeOffset(), std::as_bytes(std::span(header)));
+		if (!viewShadowVolumes.empty())
+			LatchWrite(latch, label, a_run, layout.ShadowVolumeOffset() + kSunRegionHeader, std::as_bytes(std::span(viewShadowVolumes)));
+	}
+
 	std::uint32_t IndirectDraws::Impl::CommitView(const ViewFrame& a_shape, std::span<const ViewFace> a_faces, std::uint32_t a_inputs, const ViewFamilyRows* a_rows)
 	{
 		const auto& traits = TraitsOf(a_shape.kind);
@@ -346,6 +367,8 @@ namespace SceneRenderer
 		const auto* view = state.resources.get();
 		std::vector<std::uint32_t> table;
 		std::uint32_t drawn = 0;
+		if (TakesShadowVolumes(traits))
+			LatchViewShadowVolumes(a_shape, latchRun);
 		// ViewFaces scans the inputs once for every face, with face 0's dispatch. A face not drawn, or not given, tests nothing.
 		static const ViewFace kNotDrawn{};
 		const bool anyDrawn = std::any_of(a_faces.begin(), a_faces.begin() + std::min<std::size_t>(a_faces.size(), traits.faces), [](const ViewFace& a_face) { return a_face.drawn; });
@@ -401,6 +424,11 @@ namespace SceneRenderer
 			latch.bucketMapOffset = region + layout.MapOffset();
 			latch.bucketTableOffset = region + layout.TableOffset(f);
 			latch.classMapOffset = classMap ? region + layout.ClassMapOffset() : 0u;
+			if (TakesShadowVolumes(traits)) {
+				latch.localShadowOffset = region + layout.ShadowVolumeOffset();
+				latch.lightContextsIndex = CullBindingIndex(Api::CullBindingSlot::LightContexts, *scene, frameNumber, Adopted());
+				latch.strictGatesIndex = CullBindingIndex(Api::CullBindingSlot::StrictGates, *scene, frameNumber, Adopted());
+			}
 			if (pyramid) {
 				// The face's layer, and the camera that drew it last if that build can guide this frame's first pass.
 				const std::uint32_t slot = std::min(face.slot != ~0u ? face.slot : f, pyramid->layout.layers - 1);

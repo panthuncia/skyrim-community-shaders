@@ -374,6 +374,16 @@ namespace SceneRenderer
 		// Build each drawn face's cull from the same values CommitView latches.
 		std::vector<Direct::CullView> faces;
 		const std::uint32_t frameNumber = Scene::FrameView::Get().SceneStep();
+		auto keep = std::make_shared<std::vector<std::shared_ptr<const void>>>();
+		std::shared_ptr<const std::vector<GpuShadowVolume>> volumes;
+		std::shared_ptr<const Direct::StrictGates> strict;
+		if (TakesShadowVolumes(traits)) {
+			// Copied, because the culls read them after the next commit has sampled its own.
+			volumes = std::make_shared<const std::vector<GpuShadowVolume>>(viewShadowVolumes);
+			keep->push_back(volumes);
+			if (scene && (strict = Direct::FrameStrictGates(*scene, frameNumber)))
+				keep->push_back(strict);
+		}
 		for (std::uint32_t f = 0; f < a_faces.size() && f < traits.faces; ++f) {
 			if (!a_faces[f].drawn)
 				continue;
@@ -382,10 +392,14 @@ namespace SceneRenderer
 			latch.visibilityStamp = frameNumber & 0x0FFFFFFFu;
 			LatchCullCamera(latch, a_faces[f].viewProj, a_faces[f].eye);
 			ApplyViewCullShape(a_faces[f].cull, latch);
-			faces.push_back(Direct::ViewSetCullView(type, f, latch));
+			auto& cull = faces.emplace_back(Direct::ViewSetCullView(type, f, latch));
+			if (volumes) {
+				cull.shadowVolumes = volumes->data();
+				cull.shadowVolumeCount = static_cast<std::uint32_t>(volumes->size());
+				cull.strict = strict.get();
+			}
 		}
 		std::vector<Direct::HostedFaceDraw> families;
-		auto keep = std::make_shared<std::vector<std::shared_ptr<const void>>>();
 		const auto& view = *state.resources;
 		const auto& adopted = Adopted();
 		for (std::size_t d = 0; traits.trees && d < Extensions::kDrawFamilies; ++d) {
