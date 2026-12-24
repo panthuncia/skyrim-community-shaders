@@ -232,7 +232,7 @@ namespace
 
 		bool Complete() const
 		{
-			return vBuffer && scattering && scatteringHistory && integrated && integrated->SRV() && conservativeDepth && conservativeDepthHistory;
+			return vBuffer && scattering && scatteringHistory && integrated && conservativeDepth && conservativeDepthHistory;
 		}
 
 		void Register(org::RenderGraph& a_graph) const
