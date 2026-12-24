@@ -451,7 +451,7 @@ namespace DCLF::Features::Precipitation
 			MainInverseSize(a_frame);
 			a_frame.underwater = WorldPass::Underwater() == kUnderwaterCamera;
 			if (globals::features::lightLimitFix.loaded)
-				std::memcpy(a_frame.strictLights.data(), &globals::features::lightLimitFix.strictLightDataTemp, a_frame.strictLights.size());
+				std::memcpy(a_frame.strictLights.data(), &globals::features::lightLimitFix.strictLightData, a_frame.strictLights.size());
 			if (globals::deferred)
 				globals::deferred->GetDirectionalShadowLightData(a_frame.directionalShadow);
 			static_assert(sizeof(a_frame.directionalShadow) == Water::kDirectionalShadowBytes, "t98's record");

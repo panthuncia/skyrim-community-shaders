@@ -9,7 +9,6 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 
 #include "CSEditor/EditorWindow.h"
-#include "DrawcallLimitFix.h"
 #include "Effects11.h"
 #include "LightLimitFix/Common.h"
 #include "LightLimitFix/LightAttach.h"
@@ -31,8 +30,6 @@
 #include "State.h"
 #include "Utils/DebugSection.h"
 #include "Utils/Logging.h"
-#include "Utils/NativeHooks.h"
-#include "Utils/VersionedRelocation.h"
 
 #include <bit>
 #include <numbers>
@@ -96,12 +93,6 @@ uint32_t LightLimitFix::LocalShadowResolutionFor(uint32_t a_setting, uint32_t a_
 	return resolution;
 }
 
-bool LightLimitFix::LocalShadowsFollowDCLF()
-{
-	// DCLF draws only on the render graph. CS_DCLF=0: DCLF installs nothing, so the engine still selects and draws the shadow lights.
-	return ORGLocalShadows::On() && globals::features::drawcallLimitFix.loaded && DrawcallLimitFix::SwitchedOn();
-}
-
 void LightLimitFix::DrawLocalShadowSettings()
 {
 	ImGui::SeparatorText(T(TKEY("local_shadows"), "Local Light Shadows"));
@@ -113,10 +104,9 @@ void LightLimitFix::DrawLocalShadowSettings()
 							  "More than four lights can cast shadows at once at the same rendering cost as vanilla. Lights with characters inside their radius are refreshed every frame, nearest to the camera first."));
 	}
 
-	if (LocalShadowsFollowDCLF())
-		ImGui::TextDisabled("%s", T(TKEY("local_shadows_follow_dclf"), "Drawcall Limit Fix draws the shadow maps. The cache rotates which lights it draws each frame and keeps the maps of the lights it drew."));
+	ImGui::TextDisabled("%s", T(TKEY("local_shadows_follow_dclf"), "Drawcall Limit Fix draws the shadow maps. The cache rotates which lights it draws each frame and keeps the maps of the lights it drew."));
 
-	if (settings.EnableLocalShadows && !localShadowHooksInstalled)
+	if (settings.EnableLocalShadows && !localShadowsAtStartup)
 		ImGui::TextColored(globals::menu->GetTheme().StatusPalette.RestartNeeded, "%s", T(TKEY("local_shadows_restart_to_enable"), "Requires restart to enable Local Light Shadows."));
 
 	if (settings.EnableLocalShadows) {
@@ -190,7 +180,7 @@ void LightLimitFix::DrawDebugSection()
 							  std::make_format_args(localShadowStatTracked, localShadowStatCached, localShadowStatRendered))
 							  .c_str());
 	}
-	if (localShadowCache || localShadowOnGraph) {
+	if (localShadowsAtStartup) {
 		const uint64_t cacheMegabytes = (localShadowCacheSlots * GetLocalShadowSlotBytes(localShadowCacheResolution, localShadowCacheFormat)) >> 20;
 		ImGui::Text("%s", std::vformat(T(TKEY("shadow_cache_stats"), "Shadow Cache : {} x {}x{}, {} MB"),
 							  std::make_format_args(localShadowCacheSlots, localShadowCacheResolution, localShadowCacheResolution, cacheMegabytes))
@@ -249,13 +239,13 @@ LightLimitFix::PerFrame LightLimitFix::GetCommonBufferData()
 	PerFrame perFrame{};
 	perFrame.EnableLightsVisualisation = settings.EnableLightsVisualisation;
 	perFrame.LightsVisualisationMode = settings.LightsVisualisationMode;
-	// On the graph the readers take the adopted revision's grid, as the culling does. The frame packs this block before Prepass
+	// The readers take the adopted revision's grid, as the culling does. The frame packs this block before Prepass
 	// refreshes clusterSize, so on a revision's first frame the member still holds the old grid. Its readers would then index a new
 	// grid version by the old layout, and read entries the culling never wrote.
 	std::array<uint32_t, 3> grid{ clusterSize[0], clusterSize[1], clusterSize[2] };
 	(void)ORGLightCulling::Get().AdoptedClusterGrid(grid);
 	std::copy(grid.begin(), grid.end(), perFrame.ClusterSize);
-	if (localShadowOnGraph ? !IsLocalShadowCacheActive() : !IsLocalShadowsEnabled())
+	if (!IsLocalShadowCacheActive())
 		return perFrame;
 	perFrame.EnableLocalShadows = true;
 
@@ -288,111 +278,13 @@ void LightLimitFix::SetupResources()
 	clusterSize[0] = ((uint)screenSize.x + 63) / 64;
 	clusterSize[1] = ((uint)screenSize.y + 63) / 64;
 	clusterSize[2] = 32;
-	legacyClusterCount = clusterSize[0] * clusterSize[1] * clusterSize[2];
 
-	// Culling runs on the render graph in graph mode. The D3D11 set is for the D3D11 mode, so it is
-	// made only when that needs it.
 	// The buffers hold the display size's grid. Under an upscaler the render size culls a smaller grid in them.
-	if (!ORGLightCulling::Get().Setup({ clusterSize[0], clusterSize[1], clusterSize[2] }, MAX_LIGHTS, sizeof(LightData), CLUSTER_MAX_LIGHTS))
-		EnsureLegacyCulling();
+	ORGLightCulling::Get().Setup({ clusterSize[0], clusterSize[1], clusterSize[2] }, MAX_LIGHTS, sizeof(LightData), CLUSTER_MAX_LIGHTS);
 
-	// The local shadow cache is declared once on the render graph and follows its settings through the frame revisions.
-	// Without the graph it stays on D3D11, made in the frame (EnsureLocalShadowResources).
-	if (localShadowHooksInstalled && ORGLocalShadows::On())
-		localShadowOnGraph = ORGLocalShadows::Get().Setup(static_cast<uint32_t>(sizeof(LocalShadowData)), MAX_LOCAL_SHADOW_SLOTS);
-
-	strictLightDataCB = new ConstantBuffer(ConstantBufferDesc<StrictLightDataCB>(), "LLF::StrictLightDataCB");
-}
-
-void LightLimitFix::EnsureLegacyCulling()
-{
-	if (lights)
-		return;
-	const uint clusterCount = legacyClusterCount;
-	logger::info("[LLF] D3D11 light culling resources created ({} clusters)", clusterCount);
-
-	{
-		std::vector<std::pair<const char*, const char*>> clusterDefines;
-		clusterBuildingCS = (ID3D11ComputeShader*)Util::CompileShader(L"Data\\Shaders\\LightLimitFix\\ClusterBuildingCS.hlsl", clusterDefines, "cs_5_0");
-		clusterCullingCS = (ID3D11ComputeShader*)Util::CompileShader(L"Data\\Shaders\\LightLimitFix\\ClusterCullingCS.hlsl", clusterDefines, "cs_5_0");
-
-		lightBuildingCB = new ConstantBuffer(ConstantBufferDesc<LightBuildingCB>(), "LLF::LightBuildingCB");
-		lightCullingCB = new ConstantBuffer(ConstantBufferDesc<LightCullingCB>(), "LLF::LightCullingCB");
-	}
-
-	{
-		D3D11_BUFFER_DESC sbDesc{};
-		sbDesc.Usage = D3D11_USAGE_DEFAULT;
-		sbDesc.CPUAccessFlags = 0;
-		sbDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-		sbDesc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-
-		D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-		srvDesc.Format = DXGI_FORMAT_UNKNOWN;
-		srvDesc.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
-		srvDesc.Buffer.FirstElement = 0;
-
-		D3D11_UNORDERED_ACCESS_VIEW_DESC uavDesc{};
-		uavDesc.Format = DXGI_FORMAT_UNKNOWN;
-		uavDesc.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
-		uavDesc.Buffer.FirstElement = 0;
-		uavDesc.Buffer.Flags = 0;
-
-		std::uint32_t numElements = clusterCount;
-
-		sbDesc.StructureByteStride = sizeof(ClusterAABB);
-		sbDesc.ByteWidth = sizeof(ClusterAABB) * numElements;
-		clusters = eastl::make_unique<Buffer>(sbDesc, nullptr, "LLF::Clusters");
-		srvDesc.Buffer.NumElements = numElements;
-		clusters->CreateSRV(srvDesc);
-		uavDesc.Buffer.NumElements = numElements;
-		clusters->CreateUAV(uavDesc);
-
-		numElements = 1;
-		sbDesc.StructureByteStride = sizeof(uint32_t);
-		sbDesc.ByteWidth = sizeof(uint32_t) * numElements;
-		lightIndexCounter = eastl::make_unique<Buffer>(sbDesc, nullptr, "LLF::LightIndexCounter");
-		srvDesc.Buffer.NumElements = numElements;
-		lightIndexCounter->CreateSRV(srvDesc);
-		uavDesc.Buffer.NumElements = numElements;
-		lightIndexCounter->CreateUAV(uavDesc);
-
-		numElements = clusterCount * CLUSTER_MAX_LIGHTS;
-		sbDesc.StructureByteStride = sizeof(uint32_t);
-		sbDesc.ByteWidth = sizeof(uint32_t) * numElements;
-		lightIndexList = eastl::make_unique<Buffer>(sbDesc, nullptr, "LLF::LightIndexList");
-		srvDesc.Buffer.NumElements = numElements;
-		lightIndexList->CreateSRV(srvDesc);
-		uavDesc.Buffer.NumElements = numElements;
-		lightIndexList->CreateUAV(uavDesc);
-
-		numElements = clusterCount;
-		sbDesc.StructureByteStride = sizeof(LightGrid);
-		sbDesc.ByteWidth = sizeof(LightGrid) * numElements;
-		lightGrid = eastl::make_unique<Buffer>(sbDesc, nullptr, "LLF::LightGrid");
-		srvDesc.Buffer.NumElements = numElements;
-		lightGrid->CreateSRV(srvDesc);
-		uavDesc.Buffer.NumElements = numElements;
-		lightGrid->CreateUAV(uavDesc);
-	}
-
-	{
-		D3D11_BUFFER_DESC sbDesc{};
-		sbDesc.Usage = D3D11_USAGE_DYNAMIC;
-		sbDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-		sbDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-		sbDesc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-		sbDesc.StructureByteStride = sizeof(LightData);
-		sbDesc.ByteWidth = sizeof(LightData) * MAX_LIGHTS;
-		lights = eastl::make_unique<Buffer>(sbDesc, nullptr, "LLF::Lights");
-
-		D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc;
-		srvDesc.Format = DXGI_FORMAT_UNKNOWN;
-		srvDesc.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
-		srvDesc.Buffer.FirstElement = 0;
-		srvDesc.Buffer.NumElements = MAX_LIGHTS;
-		lights->CreateSRV(srvDesc);
-	}
+	// The local shadow cache is declared once and follows its settings through the frame revisions.
+	if (localShadowsAtStartup)
+		ORGLocalShadows::Get().Setup(static_cast<uint32_t>(sizeof(LocalShadowData)), MAX_LOCAL_SHADOW_SLOTS);
 }
 
 void LightLimitFix::SaveSettings(json& o_json)
@@ -427,20 +319,6 @@ RE::NiNode* GetParentRoomNode(RE::NiAVObject* object)
 	return GetParentRoomNode(object->parent);
 }
 
-void LightLimitFix::BSLightingShader_SetupGeometry_Before(RE::BSRenderPass* a_pass)
-{
-	auto shaderCache = globals::shaderCache;
-
-	if (!shaderCache->IsEnabled())
-		return;
-
-	strictLightDataTemp.NumStrictLights = 0;
-	strictLightDataTemp.ShadowBitMask = 0;
-	strictLightDataTemp.FirstPerson = localShadowFirstPersonPass ? 1u : 0u;
-
-	strictLightDataTemp.RoomIndex = GetRoomIndex(a_pass->geometry);
-}
-
 int LightLimitFix::GetRoomIndex(RE::NiAVObject* a_object) const
 {
 	return GetRoomIndexForRoom(GetRoomNode(a_object));
@@ -459,107 +337,9 @@ int LightLimitFix::GetRoomIndexForRoom(const RE::NiNode* a_room) const
 	return -1;
 }
 
-uint LightLimitFix::GetShadowBitMask(const RE::BSRenderPass* a_pass)
+void LightLimitFix::SetLightPosition(LightLimitFix::LightData& a_light, RE::NiPoint3 a_initialPosition)
 {
-	uint mask = 0;
-	for (uint32_t i = 0; i < a_pass->numShadowLights; i++) {
-		auto bsLight = a_pass->sceneLights[i + 1];
-		if (!bsLight)
-			continue;
-		auto* shadowLight = static_cast<RE::BSShadowLight*>(bsLight);
-		const auto maskIndex = GetShadowMaskIndex(shadowLight);
-		if (maskIndex < SHADOW_MASK_CHANNEL_COUNT)
-			mask |= (1u << maskIndex);
-	}
-	return mask;
-}
-
-void LightLimitFix::BSLightingShader_SetupGeometry_GeometrySetupConstantPointLights(RE::BSRenderPass* a_pass)
-{
-	auto accumulator = *CS_ENGINE_READ(Accumulator, CapturePoint, globals::game::currentAccumulator).get();
-	bool inWorld = accumulator->GetRuntimeData().activeShadowSceneNode == CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState)->shadowSceneNode[0];
-
-	strictLightDataTemp.NumStrictLights = inWorld ? 0 : (a_pass->numLights - 1);
-
-	uint32_t writeIdx = 0;
-	for (uint32_t i = 0; i < strictLightDataTemp.NumStrictLights; i++) {
-		auto bsLight = a_pass->sceneLights[i + 1];
-		if (!bsLight)
-			continue;
-		auto niLight = bsLight->light.get();
-		if (!niLight)
-			continue;
-
-		auto light = ProcessLight(bsLight, niLight);
-
-		light.lightFlags.reset(LightFlags::Shadow, LightFlags::ShadowCaster, LightFlags::LocalShadow);
-		light.fade *= bsLight->lodDimmer;
-
-		auto& effects11 = globals::features::effects11;
-		if (inWorld && effects11.enableEffect)
-			effects11.OverridePointLightColor(light.color);
-
-		SetLightPosition(light, niLight->world.translate, inWorld);
-
-		if (i < a_pass->numShadowLights) {
-			auto* shadowLight = static_cast<RE::BSShadowLight*>(bsLight);
-			light.lightFlags.set(LightFlags::ShadowCaster);
-			TryAssignShadowMask(light, shadowLight);
-		}
-
-		strictLightDataTemp.StrictLights[writeIdx++] = light;
-	}
-	strictLightDataTemp.NumStrictLights = writeIdx;
-	strictLightDataTemp.ShadowBitMask |= GetShadowBitMask(a_pass);
-}
-
-void LightLimitFix::BSLightingShader_SetupGeometry_After(RE::BSRenderPass*)
-{
-	auto shaderCache = globals::shaderCache;
-	auto context = globals::d3d::context;
-	auto smState = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
-
-	if (!shaderCache->IsEnabled())
-		return;
-
-	auto accumulator = *CS_ENGINE_READ(Accumulator, CapturePoint, globals::game::currentAccumulator).get();
-
-	auto shadowSceneNode = smState->shadowSceneNode[0];
-
-	const auto isEmpty = strictLightDataTemp.NumStrictLights == 0;
-	const bool isWorld = accumulator->GetRuntimeData().activeShadowSceneNode == shadowSceneNode;
-	const auto roomIndex = strictLightDataTemp.RoomIndex;
-	const auto shadowBitMask = strictLightDataTemp.ShadowBitMask;
-	const bool isFirstPerson = strictLightDataTemp.FirstPerson != 0;
-	const bool worldEyeMoved = isFirstPerson && eyePositionCached != previousWorldEyePosition;
-
-	if (!isEmpty || (isEmpty && !wasEmpty) || isWorld != wasWorld || previousRoomIndex != roomIndex || shadowBitMask != previousShadowBitMask || isFirstPerson != wasFirstPerson || worldEyeMoved) {
-		strictLightDataCB->Update(strictLightDataTemp);
-		wasEmpty = isEmpty;
-		wasWorld = isWorld;
-		previousRoomIndex = roomIndex;
-		previousShadowBitMask = shadowBitMask;
-		wasFirstPerson = isFirstPerson;
-		previousWorldEyePosition = eyePositionCached;
-	}
-
-	if (frameChecker.IsNewFrame()) {
-		ID3D11Buffer* buffer = { strictLightDataCB->CB() };
-		context->PSSetConstantBuffers(3, 1, &buffer);
-	}
-}
-
-void LightLimitFix::SetLightPosition(LightLimitFix::LightData& a_light, RE::NiPoint3 a_initialPosition, bool a_cached)
-{
-	RE::NiPoint3 eyePosition;
-
-	if (a_cached) {
-		eyePosition = eyePositionCached;
-	} else {
-		eyePosition = Util::GetEyePosition();
-	}
-
-	auto worldPos = a_initialPosition - eyePosition;
+	const auto worldPos = a_initialPosition - eyePositionCached;
 	a_light.positionWS.data.x = worldPos.x;
 	a_light.positionWS.data.y = worldPos.y;
 	a_light.positionWS.data.z = worldPos.z;
@@ -567,40 +347,23 @@ void LightLimitFix::SetLightPosition(LightLimitFix::LightData& a_light, RE::NiPo
 
 void LightLimitFix::Prepass()
 {
-	auto context = globals::d3d::context;
-
-	auto state = globals::state;
-
 	ZoneScoped;
-	CS_GPU_ZONE(globals::state->tracyCtx, "LightLimitFix Prepass");
-	state->BeginPerfEvent("LightLimitFix Prepass");
 	UpdateLights();
-
-	ID3D11ShaderResourceView* views[3]{ GetLightsSRV(), GetLightIndexListSRV(), GetLightGridSRV() };
-	context->PSSetShaderResources(35, ARRAYSIZE(views), views);
-
-	state->EndPerfEvent();
 }
 
 ID3D11ShaderResourceView* LightLimitFix::GetLightsSRV() const
 {
-	if (ORGLightCulling::Get().IsActive())
-		return ORGLightCulling::Get().GetLightsSRV();
-	return lights ? lights->srv.get() : nullptr;
+	return ORGLightCulling::Get().GetLightsSRV();
 }
 
 ID3D11ShaderResourceView* LightLimitFix::GetLightIndexListSRV() const
 {
-	if (ORGLightCulling::Get().IsActive())
-		return ORGLightCulling::Get().GetLightIndexListSRV();
-	return lightIndexList ? lightIndexList->srv.get() : nullptr;
+	return ORGLightCulling::Get().GetLightIndexListSRV();
 }
 
 ID3D11ShaderResourceView* LightLimitFix::GetLightGridSRV() const
 {
-	if (ORGLightCulling::Get().IsActive())
-		return ORGLightCulling::Get().GetLightGridSRV();
-	return lightGrid ? lightGrid->srv.get() : nullptr;
+	return ORGLightCulling::Get().GetLightGridSRV();
 }
 
 bool LightLimitFix::IsValidLight(RE::BSLight* a_light)
@@ -616,17 +379,8 @@ bool LightLimitFix::IsGlobalLight(RE::BSLight* a_light)
 void LightLimitFix::PostPostLoad()
 {
 	particleLightConfigs.Load();
-	Hooks::Install();
 	LightAttach::Install();
-	if (settings.EnableLocalShadows) {
-		// With Drawcall Limit Fix the cache follows the views it draws, and the caster rotation orders DCLF's light selection instead
-		// of filtering the engine's.
-		localShadowFollowsDCLF = LocalShadowsFollowDCLF();
-		Hooks::InstallLocalShadows(!localShadowFollowsDCLF);
-		localShadowHooksInstalled = true;
-		if (localShadowFollowsDCLF)
-			logger::info("[LLF] Local light shadows follow Drawcall Limit Fix's shadow views");
-	}
+	localShadowsAtStartup = settings.EnableLocalShadows;
 
 	stl::detour_thunk<CreatePointLight>(REL::RelocationID(17208, 17610));
 	stl::detour_thunk<BSLight_GetLuminance>(REL::RelocationID(101303, 108292));
@@ -746,30 +500,7 @@ void LightLimitFix::DataLoaded()
 	logger::info("[LLF] Unlocked magic light limit");
 }
 
-void LightLimitFix::ClearShaderCache()
-{
-	if (clusterBuildingCS) {
-		clusterBuildingCS->Release();
-		clusterBuildingCS = nullptr;
-	}
-	if (clusterCullingCS) {
-		clusterCullingCS->Release();
-		clusterCullingCS = nullptr;
-	}
-	if (localShadowCopyCS) {
-		localShadowCopyCS->Release();
-		localShadowCopyCS = nullptr;
-	}
-	localShadowCopyCSCompiled = false;
-	// The D3D11 culling shaders exist only while the fallback set does.
-	if (!lights)
-		return;
-	std::vector<std::pair<const char*, const char*>> clusterDefines;
-	clusterBuildingCS = (ID3D11ComputeShader*)Util::CompileShader(L"Data\\Shaders\\LightLimitFix\\ClusterBuildingCS.hlsl", clusterDefines, "cs_5_0");
-	clusterCullingCS = (ID3D11ComputeShader*)Util::CompileShader(L"Data\\Shaders\\LightLimitFix\\ClusterCullingCS.hlsl", clusterDefines, "cs_5_0");
-}
-
-void LightLimitFix::ReadLights(RE::ShadowSceneNode* a_node, std::vector<CapturedLight>& a_out, bool a_capture)
+void LightLimitFix::ReadLights(RE::ShadowSceneNode* a_node, std::vector<CapturedLight>& a_out)
 {
 	a_out.clear();
 	if (!a_node)
@@ -788,9 +519,9 @@ void LightLimitFix::ReadLights(RE::ShadowSceneNode* a_node, std::vector<Captured
 		if (!niLight)
 			return;
 		// A light the simulation's step writes takes its values from the scene family's record at the last seal. The main thread's lights
-		// (the player's, projectiles') are read here on it, and so is every light in plain D3D11, which keeps no records of them.
+		// (the player's, projectiles') are read here on it.
 		SceneRenderer::ScenePublish::LightRecord record{};
-		const bool published = a_capture && SceneRenderer::ScenePublish::ReadLight(*bsLight, record);
+		const bool published = SceneRenderer::ScenePublish::ReadLight(*bsLight, record);
 		if (published ? record.hidden : !IsValidLight(bsLight))
 			return;
 		auto& light = a_out.emplace_back();
@@ -803,18 +534,16 @@ void LightLimitFix::ReadLights(RE::ShadowSceneNode* a_node, std::vector<Captured
 			light.lodDimmer = bsLight->lodDimmer;
 			// An inverse-square light's radius is the one ProcessLight computes and stores in the NiLight; the record holds the engine's.
 			light.lightRadius = light.data.lightFlags.any(LightFlags::InverseSquare) && bsLight->pointLight ? light.data.radius : record.radius;
-			if (a_capture)
-				light.clock = static_cast<std::uint8_t>(Simulation::Publication::Clock::Lane);
+			light.clock = static_cast<std::uint8_t>(Simulation::Publication::Clock::Lane);
 		} else {
 			light.data = ProcessLight(bsLight, niLight);
 			light.position = niLight->world.translate;
 			light.lodDimmer = bsLight->lodDimmer;
 			light.lightRadius = niLight->GetLightRuntimeData().radius.x;
-			if (a_capture)
-				light.clock = static_cast<std::uint8_t>(Simulation::Publication::Clock::Main);
+			light.clock = static_cast<std::uint8_t>(Simulation::Publication::Clock::Main);
 		}
 		// The presentation measurement: a light the player or the watched NPC carries (its first reference up the tree).
-		if (a_capture && StallProbe::On())
+		if (StallProbe::On())
 			for (const RE::NiAVObject* at = niLight; at; at = at->parent)
 				if (const auto* reference = at->GetUserData()) {
 					const auto formID = reference->GetFormID();
@@ -900,8 +629,8 @@ std::shared_ptr<const LightLimitFixLights> LightLimitFix::CaptureLights(const Sn
 	if (a_snapshot.sim)
 		captured->times[static_cast<std::size_t>(Simulation::Publication::Clock::Lane)] = Snapshot::PresentationClock::LaneTime(*a_snapshot.sim);
 	if (auto* smState = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState)) {
-		ReadLights(smState->shadowSceneNode[0], captured->lights, true);
-		if (localShadowHooksInstalled) {
+		ReadLights(smState->shadowSceneNode[0], captured->lights);
+		if (localShadowsAtStartup) {
 			captured->casterInputs = true;
 			ReadCasterInputs(smState->shadowSceneNode[0], captured->actors, captured->shadowLights);
 		}
@@ -932,11 +661,8 @@ void LightLimitFix::ReadCasterInputs(RE::ShadowSceneNode* a_node, std::vector<Ca
 		if (!niLight)
 			continue;
 		RE::NiPoint3 origin = niLight->world.translate;
-		// The engine enables a caster at its pinned origin only through the EnableLight hook; Drawcall Limit Fix's shadow
-		// views always draw from the rest position.
-		const auto& lightLimitFix = globals::features::lightLimitFix;
-		const bool canPin = lightLimitFix.localShadowPinInstalled || lightLimitFix.localShadowFollowsDCLF;
-		const bool pinned = canPin && GetShadowRestPosition(*niLight, origin);
+		// Drawcall Limit Fix's shadow views always draw a flickering light from its rest position.
+		const bool pinned = GetShadowRestPosition(*niLight, origin);
 		a_lights.push_back({ niLight->world.rotate, origin, niLight->GetLightRuntimeData().radius.x, light, niLight,
 			niLight->GetFlags().any(RE::NiAVObject::Flag::kHidden), pinned });
 	}
@@ -977,42 +703,25 @@ using LLFDetail::SyncLightTrack;
 
 void LightLimitFix::UpdateLights()
 {
-	// CS's frame: the lights its game half took. Otherwise (a frame the engine draws) read now.
-	static std::vector<CapturedLight> readNow;
-	const std::vector<CapturedLight>* sceneLights = nullptr;
-	bool blendLights = false;
+	const auto& prepared = RenderGraph::Engine::Native::Scene::Current();
+	if (!prepared.valid || !prepared.pointLights)
+		return;
+	const bool blendLights = SyncLightTrack(*prepared.pointLights);
 	// The shadow lights this render picked from the game half's candidates: their channels are the render's, and a candidate it did not
 	// pick has no shadow map.
-	const DCLF::Features::Shadows::Native::LightSet* pickedSet = nullptr;
-	// Native: plain lights dim by their distance from the drawn eye. The engine's dimmer (BSLight::CullAndFade, AE 0x141508eb0) is
-	// written only for lights in the game camera's frustum, so a light late look turns into view would keep a stale value.
-	bool drawnDimmers = false;
-	const auto& prepared = RenderGraph::Engine::Native::Scene::Current();
-	const bool captured = prepared.valid && prepared.pointLights;
-	if (captured) {
-		sceneLights = &prepared.pointLights->lights;
-		blendLights = SyncLightTrack(*prepared.pointLights);
-		drawnDimmers = true;
-		pickedSet = DCLF::Features::Shadows::Native::RenderSet();
-	} else {
-		auto smState = CS_ENGINE_READ(ShaderManagerState, RecordTime, globals::game::smState);
-		ReadLights(smState->shadowSceneNode[0], readNow);
-		sceneLights = &readNow;
-	}
-
-	// Cache camera position from the FrameBuffer snapshot; shadowState::posAdjust can be stale in first-person
+	const auto* pickedSet = DCLF::Features::Shadows::Native::RenderSet();
 
 	{
 		auto eyePosition = Snapshot::FrameCamera::Main().GetCameraPosAdjust();
 		eyePositionCached = { eyePosition.x, eyePosition.y, eyePosition.z };
 		if (IsLocalShadowsEnabled())
-			strictLightDataTemp.WorldEyePosition = float4{ eyePosition.x, eyePosition.y, eyePosition.z, 0.0f };
+			strictLightData.WorldEyePosition = float4{ eyePosition.x, eyePosition.y, eyePosition.z, 0.0f };
 	}
 
 	// Under CS_DCLF_STATS: the plain lights in the drawn view whose engine dimmer is not the drawn eye's.
 	static const bool dimmerStats = ::Switches::On("CS_DCLF_STATS");
 	DCLF::ShadowCameras::Planes drawnPlanes{};
-	if (drawnDimmers && dimmerStats) {
+	if (dimmerStats) {
 		const auto& drawn = Snapshot::FrameCamera::View();
 		if (drawn.valid) {
 			RE::NiTransform world;
@@ -1063,7 +772,9 @@ void LightLimitFix::UpdateLights()
 		if (a_captured.shadowLight && IsLocalShadowCacheActive()) {
 			const float radius = a_captured.lightRadius;
 			light.fade *= GetLightLODDimmer(position.GetSquaredDistance(eyePositionCached) - radius * radius);
-		} else if (drawnDimmers && !a_captured.shadowLight) {
+		} else if (!a_captured.shadowLight) {
+			// A plain light dims by its distance from the drawn eye. The engine's dimmer (BSLight::CullAndFade, AE 0x141508eb0) is written
+			// only for lights in the game camera's frustum, so a light late look turns into view would keep a stale value.
 			// CullAndFade's dimmer without its view test: 1, or the LOD fade by the distance from the drawn eye.
 			const float radius = a_captured.lightRadius;
 			const float dimmer = a_captured.lodFade ? GetLightLODDimmer(position.GetSquaredDistance(eyePositionCached) - radius * radius) : 1.0f;
@@ -1129,7 +840,7 @@ void LightLimitFix::UpdateLights()
 		}
 	};
 
-	for (const auto& captured : *sceneLights)
+	for (const auto& captured : prepared.pointLights->lights)
 		addLight(captured);
 	if (drawnPlanes.mask) {
 		static std::uint32_t renders = 0, stale = 0, staleLights = 0;
@@ -1213,19 +924,7 @@ void LightLimitFix::UpdateLights()
 	lightCount = std::min((uint)lightsData.size(), MAX_LIGHTS);
 
 	UpdateClusterParameters();
-	// On the graph, the Prepass anchor's culling also moves the lights into the buffer pixel shaders read (t35).
-	if (CullOnRenderGraph(lightsData))
-		return;
-
-	EnsureLegacyCulling();
-	auto context = globals::d3d::context;
-	D3D11_MAPPED_SUBRESOURCE mapped;
-	DX::ThrowIfFailed(context->Map(lights->resource.get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));
-	size_t bytes = sizeof(LightData) * lightCount;
-	memcpy_s(mapped.pData, bytes, lightsData.data(), bytes);
-	context->Unmap(lights->resource.get(), 0);
-
-	UpdateStructure();
+	CullOnRenderGraph(lightsData);
 }
 
 void LightLimitFix::UpdateClusterParameters()
@@ -1233,7 +932,7 @@ void LightLimitFix::UpdateClusterParameters()
 	lightsNear = Snapshot::Core().cameraNear;
 	lightsFar = Snapshot::Core().cameraFar;
 
-	// On the graph the grid is the adopted revision's, so the culling and this frame's readers agree on it.
+	// The grid is the adopted revision's, so the culling and this frame's readers agree on it.
 	std::array<uint32_t, 3> adoptedGrid{};
 	if (ORGLightCulling::Get().AdoptedClusterGrid(adoptedGrid)) {
 		std::copy(adoptedGrid.begin(), adoptedGrid.end(), clusterSize);
@@ -1246,116 +945,20 @@ void LightLimitFix::UpdateClusterParameters()
 	clusterSize[2] = 32;
 }
 
-bool LightLimitFix::CullOnRenderGraph(const eastl::vector<LightData>& a_lightsData)
+void LightLimitFix::CullOnRenderGraph(const eastl::vector<LightData>& a_lightsData)
 {
-	auto& orgCulling = ORGLightCulling::Get();
-	if (!orgCulling.IsActive())
-		return false;
-
 	ORGLightCulling::FrameInputs inputs{};
 	inputs.lights = a_lightsData.data();
 	inputs.lightCount = lightCount;
 	std::copy(clusterSize, clusterSize + 3, inputs.clusterSize);
 	inputs.lightsNear = lightsNear;
 	inputs.lightsFar = lightsFar;
-	// The same matrices the D3D11 shaders read from the FrameBuffer cbuffer (row-major).
+	// The same matrices the shaders read from the FrameBuffer block (row-major).
 	std::memcpy(inputs.cameraProjInverse.data(), &Snapshot::FrameCamera::Main().GetCameraProjInverse(), sizeof(float) * 16);
 	std::memcpy(inputs.cameraView.data(), &Snapshot::FrameCamera::Main().GetCameraView(), sizeof(float) * 16);
 
 	// The Prepass anchor's commit writes these into its run. Its passes report their own GPU time (RenderGraphRuntime::ProfilerName).
-	return orgCulling.SetFrame(inputs);
-}
-
-void LightLimitFix::UpdateStructure()
-{
-	auto context = globals::d3d::context;
-
-	{
-		LightBuildingCB updateData{};
-		updateData.LightsNear = lightsNear;
-		updateData.LightsFar = lightsFar;
-		std::copy(clusterSize, clusterSize + 3, updateData.ClusterSize);
-
-		lightBuildingCB->Update(updateData);
-
-		ID3D11Buffer* buffer = lightBuildingCB->CB();
-		context->CSSetConstantBuffers(0, 1, &buffer);
-
-		ID3D11UnorderedAccessView* clusters_uav = clusters->uav.get();
-		context->CSSetUnorderedAccessViews(0, 1, &clusters_uav, nullptr);
-
-		context->CSSetShader(clusterBuildingCS, nullptr, 0);
-		globals::profiler->BeginPass("LightLimitFix::ClusterBuild");
-		context->Dispatch((clusterSize[0] * clusterSize[1] * clusterSize[2] + 63) / 64, 1, 1);
-		globals::profiler->EndPass();
-
-		ID3D11UnorderedAccessView* null_uav = nullptr;
-		context->CSSetUnorderedAccessViews(0, 1, &null_uav, nullptr);
-	}
-
-	{
-		LightCullingCB updateData{};
-		updateData.LightCount = lightCount;
-		std::copy(clusterSize, clusterSize + 3, updateData.ClusterSize);
-
-		lightCullingCB->Update(updateData);
-
-		UINT counterReset[4] = { 0, 0, 0, 0 };
-		context->ClearUnorderedAccessViewUint(lightIndexCounter->uav.get(), counterReset);
-
-		ID3D11Buffer* buffer = lightCullingCB->CB();
-		context->CSSetConstantBuffers(0, 1, &buffer);
-
-		ID3D11ShaderResourceView* srvs[] = { clusters->srv.get(), lights->srv.get() };
-		context->CSSetShaderResources(0, ARRAYSIZE(srvs), srvs);
-
-		ID3D11UnorderedAccessView* uavs[] = { lightIndexCounter->uav.get(), lightIndexList->uav.get(), lightGrid->uav.get() };
-		context->CSSetUnorderedAccessViews(0, ARRAYSIZE(uavs), uavs, nullptr);
-
-		context->CSSetShader(clusterCullingCS, nullptr, 0);
-		globals::profiler->BeginPass("LightLimitFix::ClusterCull");
-		context->Dispatch((clusterSize[0] + 15) / 16, (clusterSize[1] + 15) / 16, (clusterSize[2] + 3) / 4);
-		globals::profiler->EndPass();
-	}
-
-	context->CSSetShader(nullptr, nullptr, 0);
-
-	ID3D11Buffer* null_buffer = nullptr;
-	context->CSSetConstantBuffers(0, 1, &null_buffer);
-
-	ID3D11ShaderResourceView* null_srvs[2] = { nullptr };
-	context->CSSetShaderResources(0, 2, null_srvs);
-
-	ID3D11UnorderedAccessView* null_uavs[3] = { nullptr };
-	context->CSSetUnorderedAccessViews(0, 3, null_uavs, nullptr);
-}
-
-void LightLimitFix::Hooks::BSLightingShader_SetupGeometry::thunk(RE::BSShader* This, RE::BSRenderPass* Pass, uint32_t RenderFlags)
-{
-	auto& singleton = globals::features::lightLimitFix;
-	singleton.BSLightingShader_SetupGeometry_Before(Pass);
-	func(This, Pass, RenderFlags);
-	singleton.BSLightingShader_SetupGeometry_After(Pass);
-}
-
-void LightLimitFix::Hooks::BSEffectShader_SetupGeometry::thunk(RE::BSShader* This, RE::BSRenderPass* Pass, uint32_t RenderFlags)
-{
-	func(This, Pass, RenderFlags);
-	auto& singleton = globals::features::lightLimitFix;
-	singleton.BSLightingShader_SetupGeometry_Before(Pass);
-	singleton.BSLightingShader_SetupGeometry_After(Pass);
-};
-
-void LightLimitFix::Hooks::BSWaterShader_SetupGeometry::thunk(RE::BSShader* This, RE::BSRenderPass* Pass, uint32_t RenderFlags)
-{
-	func(This, Pass, RenderFlags);
-	auto& singleton = globals::features::lightLimitFix;
-	singleton.BSLightingShader_SetupGeometry_Before(Pass);
-	singleton.BSLightingShader_SetupGeometry_After(Pass);
-};
-
-namespace
-{
+	ORGLightCulling::Get().SetFrame(inputs);
 }
 
 float LightLimitFix::GetLightLODDimmer(float a_distanceSquared)
@@ -1366,47 +969,6 @@ float LightLimitFix::GetLightLODDimmer(float a_distanceSquared)
 	if (a_distanceSquared < lightFadeStart || lightFadeEnd == 0.0f || lightFadeEnd <= lightFadeStart)
 		return 1.0f;
 	return a_distanceSquared <= lightFadeEnd ? 1.0f - (a_distanceSquared - lightFadeStart) / (lightFadeEnd - lightFadeStart) : 0.0f;
-}
-
-void LightLimitFix::Hooks::Install()
-{
-	stl::write_vfunc<0x6, BSLightingShader_SetupGeometry>(RE::VTABLE_BSLightingShader[0]);
-	stl::write_vfunc<0x6, BSEffectShader_SetupGeometry>(RE::VTABLE_BSEffectShader[0]);
-	stl::write_vfunc<0x6, BSWaterShader_SetupGeometry>(RE::VTABLE_BSWaterShader[0]);
-	NativeHooks::ReplacedBy<BSLightingShader_SetupGeometry, BSEffectShader_SetupGeometry, BSWaterShader_SetupGeometry>("the scene lights (LightLimitFix::CaptureLights)");
-
-	stl::write_thunk_call<ValidLight1>(REL::RelocationID(100994, 107781).address() + 0x92);
-	stl::write_thunk_call<ValidLight2>(REL::RelocationID(100997, 107784).address() + REL::Relocate(0x139, 0x12A));
-	stl::write_thunk_call<ValidLight3>(REL::RelocationID(101296, 108283).address() + REL::Relocate(0xB7, 0x7E));
-	NativeHooks::NotNeeded<ValidLight1, ValidLight2, ValidLight3>("they filter the engine's lights per object, which native does not select");
-
-	stl::detour_thunk<BSGeometry_Destroy>(REL::RelocationID(69535, 70936));
-
-	logger::info("[LLF] Installed hooks");
-}
-
-void LightLimitFix::Hooks::InstallLocalShadows(bool a_rotation)
-{
-	if (a_rotation) {
-		stl::detour_thunk<CalculateActiveShadowCasterLights>(REL::RelocationID(100419, 107137));
-		stl::write_vfunc<0x10, BSShadowParabolicLight_UpdateCamera>(RE::VTABLE_BSShadowParabolicLight[0]);
-		stl::write_vfunc<0x10, BSShadowFrustumLight_UpdateCamera>(RE::VTABLE_BSShadowFrustumLight[0]);
-		NativeHooks::ReplacedBy<CalculateActiveShadowCasterLights, BSShadowParabolicLight_UpdateCamera, BSShadowFrustumLight_UpdateCamera>(
-			"the shadow light selection (Features/LocalLights/LightSelection.cpp)");
-	}
-	stl::detour_thunk<Main_RenderFirstPersonView>(REL::RelocationID(100411, 107129));
-	NativeHooks::NotNeeded<Main_RenderFirstPersonView>("the engine's pass moves the eye the shaders rebuild world positions from; native's first-person view carries its own");
-
-	const auto enableLightCall = REL::RelocationID(100419, 107137).address() + Util::VersionedRelocation::Select(0x259, 0x259, 0x239);
-	if (Util::VersionedRelocation::IsCallHookedByPlugin(enableLightCall) || Util::VersionedRelocation::IsCallTo(enableLightCall, REL::RelocationID(99708, 106342).address())) {
-		stl::write_thunk_call<ShadowSceneNode_EnableLight>(enableLightCall);
-		NativeHooks::ReplacedBy<ShadowSceneNode_EnableLight>("the shadow light selection (Features/LocalLights/LightSelection.cpp)");
-		globals::features::lightLimitFix.localShadowPinInstalled = true;
-	} else {
-		logger::warn("[LLF] Unexpected code at the shadow light enable call, flickering shadows are not pinned");
-	}
-
-	logger::info("[LLF] Installed local shadow hooks ({})", a_rotation ? "with the caster rotation" : "following Drawcall Limit Fix's shadow views, which the rotation orders");
 }
 
 #undef I18N_KEY_PREFIX

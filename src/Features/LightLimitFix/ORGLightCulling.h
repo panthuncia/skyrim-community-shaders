@@ -11,8 +11,7 @@
 /**
 * @brief Light Limit Fix's clustered light culling as OpenRenderGraph passes, in graph mode.
 *
-* Runs LLF's own shaders, built with LLF_ORG_BINDLESS, and produces the same light lists the D3D11 path does.
-* The buffers are Persistent twins exported to D3D11 at t35-t37 and published by id.
+* Writes the light lists that Lighting, Effect and Water draws read at t35-t37, as Persistent buffers published by id.
 * The cluster buffers are declared on the display size (Frame::DeclareBuffer), so a new display size is a new version of each.
 * The culling is a declared client at the Prepass anchor (the pre-main stage's Prepass step), so it is a member of the frame
 * revisions: the first frame of a revision with a new display size binds the new versions. A failed setup or tap is fatal.
@@ -43,15 +42,15 @@ public:
 	/**
 	* @brief a_clusterCapacity is the display size's grid at setup, used while the display size variable is zero. The buffers hold
 	* the adopted display size's grid. The passes dispatch for it, and each run culls the grid its FrameInputs carry.
-	* In graph mode a failure is fatal. @return True when the culling runs on the graph. False outside graph mode, where LLF uses D3D11.
+	* A failure is fatal.
 	*/
-	bool Setup(const std::array<uint32_t, 3>& a_clusterCapacity, uint32_t a_maxLights, uint32_t a_lightStride, uint32_t a_maxLightsPerCluster);
+	void Setup(const std::array<uint32_t, 3>& a_clusterCapacity, uint32_t a_maxLights, uint32_t a_lightStride, uint32_t a_maxLightsPerCluster);
 
 	/**
 	* @brief Render thread, in Light Limit Fix's Prepass, before the Prepass anchor runs. Copies the frame's lights and camera.
-	* The anchor's commit writes them into its run, so the culling runs at that tap. @return False when not set up.
+	* The anchor's commit writes them into its run, so the culling runs at that tap.
 	*/
-	bool SetFrame(const FrameInputs& a_inputs);
+	void SetFrame(const FrameInputs& a_inputs);
 
 	/**
 	* @brief Render thread. The cluster grid of the adopted revision: its display size times its dynamic ratios, 64 pixels a

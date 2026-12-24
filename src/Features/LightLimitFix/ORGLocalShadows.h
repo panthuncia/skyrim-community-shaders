@@ -10,11 +10,11 @@
 #include <string_view>
 
 /**
-* @brief Light Limit Fix's local shadow cache at EarlyPrepass, on the render graph (guest and native graph modes).
+* @brief Light Limit Fix's local shadow cache at EarlyPrepass, on the render graph.
 *
 * Right after the shadow maps are drawn, a compute pass copies the fresh slices into the cache and a copy moves the slot data into
-* its buffer. With Drawcall Limit Fix the slices are the ones its shadow epoch drew for the local lights' views, and Light Limit Fix
-* names them (LightLimitFix::FollowDCLFShadowViews). Both are Persistent, exported for the engine at t102 and t103, and published for DCLF and the fog.
+* its buffer. The slices are the ones its shadow epoch drew for the local lights' views, and Light Limit Fix
+* names them (LightLimitFix::FollowDCLFShadowViews). Both are Persistent, published for DCLF (t102 and t103) and the fog.
 * Per-frame values go through the latch and each possible copy is gated, so the recordings stay the same.
 *
 * The cache follows the frame revisions. It is declared once at setup on EnableLocalShadows,
@@ -57,9 +57,9 @@ public:
 	/**
 	* @brief Render thread, once at SetupResources. Declares the cache, its client and the data buffer, which follow Light Limit
 	* Fix's settings from then on. a_dataStride is sizeof(LightLimitFix::LocalShadowData), a_capacity the most slots the setting
-	* allows. In graph mode a failure is fatal. @return False outside graph mode, where the cache stays on D3D11.
+	* allows. A failure is fatal.
 	*/
-	bool Setup(std::uint32_t a_dataStride, std::uint32_t a_capacity);
+	void Setup(std::uint32_t a_dataStride, std::uint32_t a_capacity);
 
 	/** @brief Render thread. The adopted revision's cache. Empty when inactive, off, or before its client switched in. */
 	Shape Adopted() const;
