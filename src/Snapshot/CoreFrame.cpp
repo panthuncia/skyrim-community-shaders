@@ -15,7 +15,7 @@ namespace Snapshot
 	namespace
 	{
 		/** @brief The sun light and the DALC, from the shadow scene node and the shader manager. */
-		void CaptureLight(CoreFrame& a_core)
+		void CaptureLight(CoreFrame& a_core, bool a_loading)
 		{
 			const auto* shaderManager = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
 			const auto& transform = shaderManager->directionalAmbientTransform;
@@ -27,8 +27,9 @@ namespace Snapshot
 			a_core.dalc[11] = transform.translate.z;
 
 			auto* shadowSceneNode = shaderManager->shadowSceneNode[0];
-			// A load tears the sun light down: the block keeps its defaults, a zero direction among them.
-			const auto* sunLight = shadowSceneNode ? shadowSceneNode->GetRuntimeData().sunLight : nullptr;
+			// A load tears the sun light down while the pointer still names it, so it is not read then: the block keeps its defaults,
+			// a zero direction among them.
+			const auto* sunLight = shadowSceneNode && !a_loading ? shadowSceneNode->GetRuntimeData().sunLight : nullptr;
 			const auto* light = sunLight ? skyrim_cast<RE::NiDirectionalLight*>(sunLight->light.get()) : nullptr;
 			if (!light)
 				return;
@@ -105,7 +106,7 @@ namespace Snapshot
 			core.inverseGamma = 1.0f / gamma->data.f;
 		core.fovDegrees = Util::GetWorldFOVDegrees();
 		core.noSky = Util::IsInterior();
-		CaptureLight(core);
+		CaptureLight(core, a_builder.Built().menus.loading);
 		CaptureSky(core);
 		// Around the main camera's cell. Each cell is read at its centre, so a position on a border never names its neighbour.
 		if (main.valid) {
