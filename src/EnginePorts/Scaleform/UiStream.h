@@ -194,6 +194,7 @@ namespace RenderGraph::Engine::Scaleform
 	{
 	public:
 		std::uint64_t sequence = 0;  // one more per stream, the stream's identity; uploads are applied by it (UiResources)
+		std::int64_t begun = 0;  // when its first call was recorded (Diagnostics::History::MenuTimes::Now)
 		StreamHeader header;
 		std::vector<UiCommand> commands;
 		std::vector<std::byte> payload;

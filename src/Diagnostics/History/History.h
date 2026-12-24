@@ -4,7 +4,9 @@
 // long frames, always kept in rings of a fixed size. A capture takes them as history/, so it reaches back to before its button was pressed.
 
 #include <cstdint>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace Diagnostics::History
 {
@@ -20,6 +22,14 @@ namespace Diagnostics::History
 
 	/** @brief Any thread, no lock. What does not fit in the ring's row is cut off. */
 	void Note(Kind a_kind, std::string_view a_what, std::string_view a_detail);
+
+	struct Noted
+	{
+		std::int64_t at = 0;  // steady_clock, nanoseconds
+		std::string what, detail;
+	};
+	/** @brief Any thread. The kept events of a_kind noted at a_at or later, oldest first. */
+	std::vector<Noted> Since(Kind a_kind, std::int64_t a_at);
 
 	/** @brief The presenting thread, every Present. */
 	void OnPresent();

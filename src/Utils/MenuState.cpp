@@ -1,5 +1,6 @@
 #include "Utils/MenuState.h"
 
+#include "Diagnostics/History/MenuTimes.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "Snapshot/EngineReads.h"
 
@@ -34,6 +35,9 @@ namespace Util::MenuState
 				for (std::size_t i = 0; i < kCount; ++i)
 					if (a_event->menuName == kNames[i]) {
 						g_open[i].store(a_event->opening, std::memory_order_release);
+						// The cursor comes with other menus.
+						if (const auto menu = static_cast<Menu>(i); menu != Menu::Cursor)
+							Diagnostics::History::MenuTimes::NoteMenu(kNames[i], a_event->opening, menu == Menu::Main || menu == Menu::Loading);
 						break;
 					}
 				return RE::BSEventNotifyControl::kContinue;

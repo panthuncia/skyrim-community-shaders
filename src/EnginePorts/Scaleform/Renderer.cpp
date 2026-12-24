@@ -2,6 +2,7 @@
 
 #include "Snapshot/EngineReads.h"
 
+#include "Diagnostics/History/MenuTimes.h"
 #include "Features/HDRDisplay.h"
 #include "Features/ScreenshotFeature.h"
 #include "Features/Upscaling.h"
@@ -245,6 +246,7 @@ namespace RenderGraph::Engine::Scaleform
 			// The stream replayed before goes to the retire queue: the GPU may still read the views it holds.
 			Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Render, std::exchange(a_replay.stream, a_stream));
 			g_streamsReplayed.fetch_add(1, std::memory_order_relaxed);
+			Diagnostics::History::MenuTimes::NoteUiDrawn(a_stream->begun);
 			a_replay.cursor = 0;
 			a_replay.textures.clear();
 			a_replay.state = a_stream->header.state;
@@ -365,6 +367,7 @@ namespace RenderGraph::Engine::Scaleform
 				recorder.stream->payload.reserve(recorder.payload);
 				recorder.stream->textures.reserve(recorder.textures);
 				recorder.stream->sequence = ++recorder.sequence;
+				recorder.stream->begun = Diagnostics::History::MenuTimes::Now();
 				recorder.stream->header = recorder.next;
 				UiResources::OpenStream(recorder.stream->sequence);
 				// The new stream carries its own copies.
