@@ -97,6 +97,7 @@ namespace SceneRenderer::LoadHold
 		struct Hold
 		{
 			std::chrono::steady_clock::time_point start, progress;
+			std::chrono::steady_clock::time_point updated;  // when a frame last counted (OnFrameEnd): the game updates until then
 			std::uint64_t firstSequence = 0;  // SceneCapture::NextSequence at the world's first frame: what attaches later is not waited for
 			std::uint32_t firstFrame = 0, lastScene = 0, frames = 0, settled = 0;  // frames: game updates under the hold
 			std::uint64_t loadEpoch = 0;  // the load epoch whose snapshots count
@@ -222,7 +223,7 @@ namespace SceneRenderer::LoadHold
 			if (!menu)
 				CommitSharedPieces();
 			hold = {};
-			hold.start = hold.progress = std::chrono::steady_clock::now();
+			hold.start = hold.progress = hold.updated = std::chrono::steady_clock::now();
 			hold.loadEpoch = Snapshot::LoadEpoch();
 			hold.firstSequence = SceneCapture::NextSequence();
 			SceneCoverage::Want(true);
@@ -582,7 +583,7 @@ namespace SceneRenderer::LoadHold
 		if ((now == HoldState::Idle || now == HoldState::Releasing) && !reentryBlocked && !Scene::FrameView::Get().NotDrawingYet() &&
 			!Scene::FrameView::LoadShownIn(a_frame)) {
 			hold = {};
-			hold.start = hold.progress = std::chrono::steady_clock::now();
+			hold.start = hold.progress = hold.updated = std::chrono::steady_clock::now();
 			hold.reentry = a_why;
 			hold.firstSequence = SceneCapture::NextSequence();
 			SceneCoverage::Want(true);
@@ -663,10 +664,10 @@ namespace SceneRenderer::LoadHold
 	namespace
 	{
 		/**
-		 * @brief Render thread, for a frame that counts. Notes the hold's progress. a_familyRequested and a_familyDone are the engine-draw
-		 * families' programs. True while shaders or pipelines are still building.
+		 * @brief Render thread. Notes what finished building as the hold's progress. a_familyRequested and a_familyDone are the
+		 * engine-draw families' programs. True while shaders or pipelines are still building.
 		 */
-		bool NoteProgress(std::uint32_t a_waits, std::uint64_t a_familyRequested, std::uint64_t a_familyDone)
+		bool NoteBuilds(std::uint64_t a_familyRequested, std::uint64_t a_familyDone)
 		{
 			// A cold shader cache builds for many seconds while the counts stand still, so every finished build counts as progress.
 			// A pipeline waits for its SPIR-V stages first, so a finished shader program counts too.
@@ -689,11 +690,35 @@ namespace SceneRenderer::LoadHold
 			// still while they build. A slow disk takes seconds, so every finished base window counts as progress too.
 			if (const auto windows = TextureStreaming::BaseWindowsBuilt(); windows != std::exchange(hold.baseWindows, windows))
 				hold.progress = std::chrono::steady_clock::now();
+			return compiling;
+		}
+
+		/** @brief Render thread, for a frame that counts. Notes fewer waits than before as the hold's progress. */
+		void NoteWaits(std::uint32_t a_waits)
+		{
 			if (a_waits == ~0u || a_waits < hold.best) {
 				hold.best = a_waits == ~0u ? hold.best : a_waits;
 				hold.progress = std::chrono::steady_clock::now();
 			}
-			return compiling;
+		}
+
+		/**
+		 * @brief Render thread, for a frame that does not count, usually because the game made no update since the last one. While the
+		 * main thread stands still no frame counts, so a held screen would stay held for as long. Releasing shows the last
+		 * scene again: the game stands still in it, but the view still turns, and what is not ready is missing.
+		 *
+		 * The kept loading menu is not released here. The stopped main thread could not close it, and would close it over an unfinished
+		 * world once it runs again. A load without a menu reads from disk in its updates, so it gets the longer time.
+		 */
+		void CheckSkippedFrame()
+		{
+			const auto familyPrograms = Family::EngineDrawPrograms::ProgramCounts();
+			const bool compiling = NoteBuilds(familyPrograms.requested, familyPrograms.done);
+			const double stallMs = compiling || !hold.reentry ? kBuildStallMs : kStallMs;
+			if (!withMenu.load(std::memory_order_relaxed) && MillisecondsSince(hold.updated) >= stallMs && MillisecondsSince(hold.progress) >= stallMs)
+				Release("the game stopped updating", true);
+			else
+				LogHoldStatus(compiling);
 		}
 	}
 
@@ -753,7 +778,7 @@ namespace SceneRenderer::LoadHold
 				++hold.skippedEpoch;
 				hold.lastEpochSeen = snapshot->loadEpoch;
 			}
-			LogHoldStatus(false);
+			CheckSkippedFrame();
 			hold.heldThisFrame = hold.lagThisFrame = false;
 			return;
 		}
@@ -762,10 +787,14 @@ namespace SceneRenderer::LoadHold
 			hold.actorsWithout3DFirst = ActorsWithout3DInFrame();
 		}
 		hold.frames += snapshot->events.gameUpdates;
+		// Nothing the hold waits for in the game's updates can arrive while one runs, so an update as long as a stall is not one.
+		if (MillisecondsSince(std::exchange(hold.updated, std::chrono::steady_clock::now())) >= kStallMs)
+			hold.progress = hold.updated;
 		std::uint32_t waits = 0;
 		const auto familyPrograms = Family::EngineDrawPrograms::ProgramCounts();
 		hold.settled = Settled(waits, familyPrograms.requested > familyPrograms.done) ? hold.settled + 1 : 0;
-		const bool compiling = NoteProgress(waits, familyPrograms.requested, familyPrograms.done);
+		const bool compiling = NoteBuilds(familyPrograms.requested, familyPrograms.done);
+		NoteWaits(waits);
 		// The shadow epoch cannot record without its pipelines, so builds in flight get longer before they count as a stall.
 		// A build that never finishes still ends the hold.
 		const double stallMs = compiling ? kBuildStallMs : kStallMs;
