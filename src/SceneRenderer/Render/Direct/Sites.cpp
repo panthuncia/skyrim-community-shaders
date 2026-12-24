@@ -1110,6 +1110,7 @@ namespace SceneRenderer::Direct::detail
 			a_slot.queues[q]->Discard();
 		auto& window = S().window;
 		const auto& c = a_slot.counters;
+		S().lastDrawn = c.drawn;
 		for (std::size_t v = 0; v < kViewTypes; ++v) {
 			window.sum.batches[v] += c.batches[v];
 			window.sum.drawn[v] += c.drawn[v];
@@ -1741,6 +1742,7 @@ namespace SceneRenderer::Direct
 			// A frame without DCLF's work, such as the main menu's. The world's last frames keep their slots, and with them their
 			// scene, until the next frame start reuses them, so the ones the GPU finished are let go here.
 			ReleaseCompletedSlots();
+			s.lastDrawn = {};
 			return;
 		}
 		if (!slot->ownsEpochs) {
@@ -2155,5 +2157,10 @@ namespace SceneRenderer::Direct
 	WindowCounters TakeWindowCounters()
 	{
 		return std::exchange(S().window, {});
+	}
+
+	const std::array<std::uint32_t, kViewTypes>& LastDrawn()
+	{
+		return S().lastDrawn;
 	}
 }

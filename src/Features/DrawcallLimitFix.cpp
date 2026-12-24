@@ -67,11 +67,13 @@
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/Frame/Variables.h"
 #include "ShaderCache.h"
 #include "Snapshot/CopyGroup.h"
 #include "TextureStreaming/Streamer.h"
 
 #include "SceneRenderer/Render/IndirectDraws.h"
+#include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "Snapshot/ShadowCameras.h"
 #include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
@@ -97,6 +99,8 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 
 #include <ORGModuleServices/BackingPool.h>
+
+#include <numeric>
 
 namespace
 {
@@ -223,6 +227,27 @@ DrawcallLimitFix::PluginLocalMaps DrawcallLimitFix::GetPluginLocalMaps()
 {
 	const auto costs = DCLF::Features::MenuViews::Scenes::Native::PluginLocalMapCosts();
 	return { costs.asked, costs.drawn, costs.gameUs, costs.renderUs };
+}
+
+DrawcallLimitFix::DrawCounts DrawcallLimitFix::GetDrawCounts()
+{
+	if (!globals::features::drawcallLimitFix.installed)
+		return {};
+	using SceneRenderer::Direct::ViewType;
+	const auto& drawn = SceneRenderer::Direct::LastDrawn();
+	const auto of = [&](ViewType a_view) { return drawn[static_cast<std::size_t>(a_view)]; };
+	DrawCounts counts{ .main = of(ViewType::Main), .decals = of(ViewType::Decal), .forward = of(ViewType::Forward), .refraction = of(ViewType::Refraction), .water = of(ViewType::Water) };
+	if (SceneRenderer::Draws::CpuPipelineForCell(SceneRenderer::ActiveToggles(), RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::Interior()))) {
+		counts.sunShadows = of(ViewType::Sun);
+		counts.localShadows = of(ViewType::Spot) + of(ViewType::Point);
+		const auto sets = std::span(drawn).subspan(static_cast<std::size_t>(ViewType::ViewSetFirst), SceneRenderer::Api::kMaxViewSets);
+		counts.otherViews = std::accumulate(sets.begin(), sets.end(), of(ViewType::SkyOccluder) + of(ViewType::PrecipOccluder));
+	} else {
+		const auto& stats = SceneRenderer::IndirectDraws::Get().GetStats();
+		counts.main = stats.cullDrawn;
+		counts.decals = stats.decalsDrawn;
+	}
+	return counts;
 }
 
 bool DrawcallLimitFix::WantsWideBackground() const

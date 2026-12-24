@@ -8,7 +8,7 @@ struct LocalNdfManager
 	void CompileShaders(Util::AsyncShaderSet& a_shaders);
 	bool Update(const NdfSettings& settings, NdfTextureManager& textures, const std::string& worldspace);
 	void DrawSettings(NdfSettings& settings, const std::string& worldspace, float2 cameraMeters);
-	void DrawDebug(NdfTextureManager& textures, float scale);
+	void DrawDebug();
 	void RefreshAssets();
 	static std::filesystem::path AssetPath(const std::string& asset);
 	float4 GetRect() const { return rect; }
@@ -36,7 +36,6 @@ private:
 	eastl::unique_ptr<Texture2D> height, modeling, maximum;
 	eastl::unique_ptr<StructuredBuffer> weights;
 	std::vector<std::array<winrt::com_ptr<ID3D11UnorderedAccessView>, 3>> targets;
-	std::vector<std::array<eastl::unique_ptr<Texture2D>, 3>> previews;
 	std::vector<float4> layerWeights;
 	eastl::unique_ptr<ConstantBuffer> cb;
 	winrt::com_ptr<ID3D11ComputeShader> program;

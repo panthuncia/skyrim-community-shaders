@@ -13,8 +13,10 @@
 
 #include "CSEditor/EditorWindow.h"
 #include "CSEditor/SceneManager/SceneWidgetInterceptor.h"
+#include "Features/PhysicalSky/ORGCloudInputs.h"
 #include "Features/PhysicalSky/ORGVolumetricClouds.h"
 #include "I18n/I18n.h"
+#include "Menu/TextureViewer.h"
 #include "State.h"
 
 #define I18N_KEY_PREFIX "feature.physical_sky."
@@ -319,13 +321,13 @@ void PhysicalSky::DrawCloudWeatherPreview(bool middle, bool standalone)
 				Util::Text::WrappedSecondary("%s", middle ? T(TKEY("cloud_preview_middle_type_legend"), "Black: altostratus (As); white: altocumulus (Ac)") : T(TKEY("cloud_preview_low_type_legend"), "Black to white: increasing cloud type at the top"));
 			else
 				Util::Text::WrappedSecondary("%s", T(TKEY("cloud_preview_height_legend"), "Black: layer base; white: top of the layer's height range"));
-			const auto maps = ndfManager.GetNdf(live.settings.cloudMap, ndfTexManager);
-			const auto* id = standalone ? (middle ? "middleWeatherWindow" : "lowWeatherWindow") : (middle ? "middleWeatherInline" : "lowWeatherInline");
-			ID3D11ShaderResourceView* source = middle ? midCloudMapManager.Weather() : channel >= 2 ? maps.height :
-			                                                                                          maps.modeling;
 			const uint32_t component = middle ? std::array{ 1u, 4u, 2u, 3u }[channel] : std::array{ 1u, 2u, 1u, 2u }[channel];
 			const float width = std::max(1.f, std::min(ImGui::GetContentRegionAvail().x, ImGui::GetFontSize() * (standalone ? 32.f : 20.f)));
-			texturePreview.DrawMap(source, id, component, middle && channel != 0, width);
+			const auto* inputs = ORGVolumetricClouds::On() ? ORGVolumetricClouds::LatestInputs() : nullptr;
+			TextureViewer::Image(!inputs ? FrameAnchors::Texture{} : middle   ? inputs->middleWeather :
+																 channel >= 2 ? inputs->ndfHeight :
+																				inputs->ndfModeling,
+				{ .channel = component, .densityWeighted = middle && channel != 0 }, width);
 		}
 	}
 	ImGui::PopID();

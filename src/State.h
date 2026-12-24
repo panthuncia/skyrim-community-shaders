@@ -36,19 +36,8 @@ class State
 public:
 	State()
 	{
-		std::lock_guard<std::mutex> lock(statsMutex);
-		for (auto& v : smoothDrawCalls) v = 0.0;
-		for (auto& v : drawCalls) v = 0;
-		for (auto& v : frameTimePerType) v = 0.0f;
-		for (auto& v : smoothFrameTimePerType) v = 0.0f;
 		for (auto& v : enabledClasses) v = true;
-
-		// Initialize QueryPerformanceCounter frequency
-		frameTimingFrequency.QuadPart = 0;
-		frameStartTime.QuadPart = 0;
 	}
-	/** @brief Acquires the stats mutex and returns a scoped lock guard. */
-	std::lock_guard<std::mutex> Lock() { return std::lock_guard<std::mutex>(statsMutex); }
 
 	static State* GetSingleton()
 	{
@@ -82,18 +71,7 @@ public:
 	std::vector<std::shared_ptr<const std::vector<std::pair<std::string, std::string>>>> shaderDefinesHistory{ shaderDefines };  // index: revision - 1
 	std::mutex shaderDefinesMutex;
 
-	double smoothDrawCalls[RE::BSShader::Type::Total + 1];
-	int drawCalls[RE::BSShader::Type::Total + 1];
-
-	// Frame time tracking per shader type (in milliseconds)
-	float frameTimePerType[RE::BSShader::Type::Total + 1];        ///< Per-type frame time in milliseconds.
-	float smoothFrameTimePerType[RE::BSShader::Type::Total + 1];  ///< EMA-smoothed per-type frame time in milliseconds.
-	float smoothPresentTimeMs = 0.0f;                             ///< EMA-smoothed CPU time blocked in Present, in milliseconds.
-
-	// Timing state for per-type frame time tracking using QueryPerformanceCounter
-	LARGE_INTEGER frameTimingFrequency;
-	LARGE_INTEGER frameStartTime;
-	bool frameTimingActive = false;
+	float smoothPresentTimeMs = 0.0f;  ///< EMA-smoothed CPU time blocked in Present, in milliseconds.
 
 	/**
 	 * @brief Per-draw-call hook: updates feature state, constant buffers, and overlay.
@@ -107,8 +85,6 @@ public:
 	 * for a draw it takes onto the render graph (that draw never reaches SetDirtyStates' hook). Render thread.
 	 */
 	void OnShadowMaskDraw(ID3D11ShaderResourceView* a_shadowMap);
-	/** @brief Accumulates per-shader-type draw call counts and frame timing for the performance overlay. */
-	void Debug();
 	/** @brief Drain transitions before the frame's first rendering pass. */
 	void DispatchSceneTransitions();
 	/**
@@ -646,8 +622,7 @@ public:
 	PermutationCB permutationData{};
 	PermutationCB permutationDataPrevious{};
 
-	Util::FrameChecker frameChecker;
-	/// Resets the Active Shaders counts once per frame; separate from frameChecker, which only ticks while the performance overlay shows.
+	/// Resets the Active Shaders counts once per frame.
 	Util::FrameChecker shaderTrackingFrameChecker;
 	void RequestHistoryReset() { historyResetFrame = frameCount + 1u; }
 	/**
@@ -689,12 +664,6 @@ public:
 
 	// --- Utility Methods ---
 	/**
-	 * @brief Gets the total smoothed draw calls from the global state
-	 * @return Total number of draw calls as float
-	 */
-	float GetTotalSmoothedDrawCalls() const;
-
-	/**
 	 * @brief Base helper that iterates through valid shader types (excluding None and Total)
 	 * @param callback Function to call for each valid shader type with parameters: (type, typeIndex, classIndex)
 	 */
@@ -708,24 +677,6 @@ public:
 			int classIndex = typeIndex - 1;
 			callback(type, typeIndex, classIndex);
 		}
-	}
-
-	/**
-	 * @brief Iterates through valid shader types with performance metrics
-	 * @param callback Function to call for each shader type with parameters: (type, typeIndex, drawCalls, frameTime, percent, costPerCall)
-	 */
-	template <typename Callback>
-	static void ForEachShaderTypeWithMetrics(Callback callback)
-	{
-		ForEachValidShaderType([&](auto type, int typeIndex, [[maybe_unused]] int classIndex) {
-			float drawCalls = static_cast<float>(GetSingleton()->smoothDrawCalls[typeIndex]);
-			float frameTime = static_cast<float>(GetSingleton()->smoothFrameTimePerType[typeIndex]);
-			float percent = (frameTime > 0.0f && GetSingleton()->smoothFrameTimePerType[magic_enum::enum_integer(RE::BSShader::Type::Total)] > 0.0f) ?
-			                    (frameTime / GetSingleton()->smoothFrameTimePerType[magic_enum::enum_integer(RE::BSShader::Type::Total)] * 100.0f) :
-			                    0.0f;
-			float costPerCall = (drawCalls > 0.0f) ? (frameTime / drawCalls) : 0.0f;
-			callback(type, typeIndex, drawCalls, frameTime, percent, costPerCall);
-		});
 	}
 
 	/**
@@ -813,7 +764,6 @@ private:
 	uint historyBreakFrame = UINT_MAX;  // the frame historyBreaks last counted
 	std::uint32_t historyBreaks = 0;
 	winrt::com_ptr<ID3DUserDefinedAnnotation> pPerf;
-	std::mutex statsMutex;
 };
 #pragma warning(pop)
 

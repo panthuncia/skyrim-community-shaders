@@ -11,7 +11,7 @@ struct ImDrawData;
  * The D3D11 backend draws the first frames on either path: the render graph starts after the menu (State::Setup). Once it runs
  * with the Overlay anchor's epoch, the next frame swaps the backends; ImGui creates its textures again for the new one. On the
  * render graph's path ImGui draws onto the render target bound when the overlay renders (the framebuffer, or HDR's UI texture),
- * imported into the graph. Textures that are D3D11 views (icons, cursors, previews, feature debug views) reach the graph as
+ * imported into the graph. Textures that are D3D11 views (icons, cursors) reach the graph as
  * bindless descriptors: icons and cursors through their ORG copies (IconLoader), any other view through an import of DXVK's
  * image (DCLF::GpuTextures). In graph mode a failure of the graph's path is fatal.
  *

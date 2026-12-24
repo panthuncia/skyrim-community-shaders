@@ -355,24 +355,6 @@ void PhysicalGlare::DrawSettings()
 	}
 }
 
-void PhysicalGlare::DrawDebugSection()
-{
-	Util::SectionCard card("##PhysicalGlarePsf", ICON_TI_SPARKLES, T("feature.post_processing.physical_glare.debug_card_psf", "Glare Kernel"));
-	// In graph mode the kernel is the graph's, and this view shows the D3D11 one, so it draws nothing.
-	if (ORGPostProcessing::Get().IsActive()) {
-		Util::SettingHint(T("feature.post_processing.physical_glare.debug_on_graph", "The glare kernel is drawn on the render graph, so it is not shown here."), false);
-		return;
-	}
-	if (!outputReady || !texGlarePacked || !texGlarePacked->srv) {
-		Util::SettingHint(T("feature.post_processing.physical_glare.debug_no_kernel", "The glare kernel has not been generated yet."), false);
-		return;
-	}
-	Util::SettingHint(T("feature.post_processing.physical_glare.debug_kernel_hint", "The packed point spread function the glare is convolved with."), false);
-	ImGui::Image(texGlarePacked->srv.get(), { 256.f, 256.f });
-	debugViewFrame = globals::state->frameCount;
-	debugViewDrawn = true;
-}
-
 void PhysicalGlare::RestoreDefaultSettings()
 {
 	settings = {};

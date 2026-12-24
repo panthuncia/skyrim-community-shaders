@@ -1,11 +1,12 @@
 #pragma once
 
-#include <d3d11.h>
 #include <array>
 #include <cstdint>
+#include <d3d11.h>
+#include <map>
+#include <memory>
 #include <optional>
 #include <source_location>
-#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -173,6 +174,10 @@ namespace GraphResources
 	};
 
 	class Resource;
+
+	/** @brief The live texture twins, by name. Of twins that share a name, the one made last. Render thread. */
+	std::map<std::string, const Resource*> LiveTextures();
+
 	/** @brief The twin whose versions a slot has (org::IVersionedResource::SlotID), or null. Render thread. */
 	Resource* FindBySlot(std::uint64_t a_slotID);
 
@@ -291,6 +296,7 @@ namespace GraphResources
 		}
 		virtual ~Resource()
 		{
+			ForgetTexture();
 			Reset();
 			if (Aliasable() || FramePlaceable())
 				NoteTransientName(name, false);
@@ -311,6 +317,9 @@ namespace GraphResources
 		* every exported version takes). Refuses a shape the graph cannot make.
 		*/
 		void MakeTexture(const RenderGraph::TextureShape& a_shape);
+
+		/** @brief Drops the twin from LiveTextures. A texture enters it in AdoptSlot, once it is whole. */
+		void ForgetTexture() const;
 
 		/** @brief The views' names, as Buffer.h's detail::SetD3DName gives them. */
 		void NameViews() const;

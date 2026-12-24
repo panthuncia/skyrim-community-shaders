@@ -14,7 +14,6 @@
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "State.h"
 #include "Util.h"
-#include "Utils/DebugSection.h"
 #include "Utils/Switches.h"
 
 #include <array>
@@ -359,35 +358,6 @@ void ScreenSpaceGI::DrawSettings()
 			}
 		}
 	}
-}
-
-void ScreenSpaceGI::DrawDebugSection()
-{
-	// The buffer viewer has no scene-context meaning, so hide it while a Scene Manager replica
-	// is borrowing this panel to author overrides.
-	if (SceneWidgetInterceptor::IsArmed())
-		return;
-
-	Util::DebugSection section;
-	if (!section)
-		return;
-
-	static float debugRescale = .3f;
-	ImGui::SliderFloat(T(TKEY("view_resize"), "View Resize"), &debugRescale, 0.f, 1.f);
-
-	BUFFER_VIEWER_NODE(texNoise, debugRescale)
-	BUFFER_VIEWER_NODE(texWorkingDepth, debugRescale)
-	BUFFER_VIEWER_NODE(texPrevGeo, debugRescale)
-	if (settings.EnableGI) {
-		BUFFER_VIEWER_NODE(texRadiance, debugRescale)
-	}
-	BUFFER_VIEWER_NODE(texAo[0], debugRescale)
-	BUFFER_VIEWER_NODE(texAo[1], debugRescale)
-	BUFFER_VIEWER_NODE(texAoOutput, debugRescale)
-	BUFFER_VIEWER_NODE(texIlY[0], debugRescale)
-	BUFFER_VIEWER_NODE(texIlY[1], debugRescale)
-	BUFFER_VIEWER_NODE(texIlCoCg[0], debugRescale)
-	BUFFER_VIEWER_NODE(texIlCoCg[1], debugRescale)
 }
 
 void ScreenSpaceGI::LoadSettings(json& o_json)

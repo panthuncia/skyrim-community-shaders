@@ -3,7 +3,6 @@
 #include "Buffer.h"
 #include "Feature.h"
 #include "Utils/Setting.h"
-#include "Utils/TexturePreview.h"
 
 #include <array>
 #include <cstdint>
@@ -24,9 +23,6 @@ public:
 	std::pair<std::string, std::vector<std::string>> GetFeatureSummary() override;
 	/** @brief Draws shared quality controls. */
 	void DrawSettings() override;
-	bool HasDebugSection() const override { return true; }
-	/** @brief Draws the shared volume previews. */
-	void DrawDebugSection() override;
 	/** @brief Loads global volume quality settings. */
 	void LoadSettings(json& value) override;
 	/** @brief Saves global volume quality settings. */
@@ -189,12 +185,10 @@ public:
 	bool IsReady() const { return ready; }
 	ID3D11ShaderResourceView* Luminance() const { return integratedLum ? integratedLum->srv.get() : nullptr; }
 	ID3D11ShaderResourceView* Transmittance() const { return integratedTr ? integratedTr->srv.get() : nullptr; }
-	ID3D11ShaderResourceView* Source() const { return ready && history ? history->srv.get() : nullptr; }
 	/** @brief Cloud/clear diffuse transport from the last completed reflection sky update. */
 	ID3D11ShaderResourceView* CloudDiffuseTransport() const { return ready && settings.enabled && reflectionSkySH ? reflectionSkySH->srv.get() : nullptr; }
 
 private:
-	TexturePreview preview;
 	Parameters data{};
 	std::unique_ptr<StructuredBuffer> parameters;
 	std::unique_ptr<ConstantBuffer> dispatchCB;

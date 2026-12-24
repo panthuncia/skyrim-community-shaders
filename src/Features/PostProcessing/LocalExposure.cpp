@@ -78,14 +78,6 @@ void LocalExposure::DrawSettings()
 		ImGui::TextUnformatted(T("feature.post_processing.local_exposure.shadow_threshold_tooltip", "Protects tones near middle grey before shadow lifting begins."));
 }
 
-void LocalExposure::DrawDebugSection()
-{
-	Util::SectionCard card("##LocalExposureBuffers", ICON_TI_EYE, T("feature.post_processing.local_exposure.debug_card_buffers", "Buffers"));
-	static float debugRescale = .3f;
-	ImGui::SliderFloat(T("feature.post_processing.local_exposure.view_resize", "View Resize"), &debugRescale, 0.f, 1.f);
-	BUFFER_VIEWER_NODE_TITLE(texLogLuminance, T("feature.post_processing.local_exposure.buffer_scene_log_luminance", "Scene Log Luminance"), debugRescale);
-}
-
 void LocalExposure::RestoreDefaultSettings()
 {
 	settings = {};

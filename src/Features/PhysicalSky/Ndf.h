@@ -264,8 +264,8 @@ struct NdfManager
 	uint64_t GetWeatherNoiseRevision() const { return weatherNoiseRevision; }
 	float2 GetWeatherOffset() const { return generatedData.windOffset; }
 	float4 GetHeightAuxiliaryRange() const { return generatedData.heightAuxiliaryRange; }
-	/// Channel picker plus a preview of the generated weather map. Debug and the Clouds page share it.
-	void DrawPreview(float a_size = 384.0f);
+	/// Picks the component of the generated weather map that the preview texture holds.
+	void DrawPreview();
 
 	static bool IsTextureNdf(ID3D11ShaderResourceView* srv, uint32_t channels);
 	static bool IsLinearFormat(DXGI_FORMAT format, uint32_t channels);

@@ -108,9 +108,8 @@ std::vector<AggregatedDrawCallStats> ABTestAggregator::GetAggregatedResults() co
 
 	// Map: shaderType -> label
 	std::map<int, std::string> labelMap;
-	// Map: shaderType -> all frameTimes/costPerCall for A and B
+	// Map: shaderType -> all frame times for A and B
 	std::map<int, std::vector<float>> aFrameTimes, bFrameTimes;
-	std::map<int, std::vector<float>> aCostPerCall, bCostPerCall;
 
 	for (const auto& interval : intervals) {
 		for (const auto& frameRows : interval.frameRows) {
@@ -118,10 +117,8 @@ std::vector<AggregatedDrawCallStats> ABTestAggregator::GetAggregatedResults() co
 				labelMap[row.shaderType] = row.label;
 				if (interval.variant == ABVariant::A) {
 					aFrameTimes[row.shaderType].push_back(row.frameTime);
-					aCostPerCall[row.shaderType].push_back(row.costPerCall);
 				} else {
 					bFrameTimes[row.shaderType].push_back(row.frameTime);
-					bCostPerCall[row.shaderType].push_back(row.costPerCall);
 				}
 			}
 		}

@@ -42,8 +42,10 @@ namespace RenderGraph::Frame
 		/** @brief Writes what the caller saw. An equal value does nothing. A new one is an event. Returns whether it changed. */
 		bool Observe(const T& a_value)
 		{
-			if (!values.empty() && values.rbegin()->second == a_value)
+			if (!values.empty() && values.rbegin()->second == a_value) {
+				Prune();
 				return false;
+			}
 			const std::uint64_t next = serial.Get() + 1;
 			values.emplace(next, a_value);
 			Prune();
@@ -73,6 +75,8 @@ namespace RenderGraph::Frame
 		/** @brief Revisions carry the adopted serial or a newer one, so older values are never read again. */
 		void Prune()
 		{
+			if (values.size() < 2)
+				return;
 			const std::uint64_t adopted = serial.Adopted();
 			while (values.size() > 1 && values.begin()->first < adopted)
 				values.erase(values.begin());

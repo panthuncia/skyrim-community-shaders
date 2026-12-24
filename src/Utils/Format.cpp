@@ -249,16 +249,6 @@ namespace Util
 		return (total > 0.0f) ? (part / total * 100.0f) : defaultValue;
 	}
 
-	float CalculateCostPerCall(float frameTime, float drawCalls)
-	{
-		return (drawCalls > 0.0f) ? (frameTime / drawCalls) : 0.0f;
-	}
-
-	float CalculateOtherFrameTime(float totalFrameTime, float measuredSum)
-	{
-		return totalFrameTime - measuredSum;
-	}
-
 	bool IEquals(std::string_view a, std::string_view b)
 	{
 		return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(),

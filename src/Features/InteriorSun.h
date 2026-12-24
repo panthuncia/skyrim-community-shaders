@@ -23,10 +23,8 @@ public:
 	/** @brief Draws the ImGui settings UI for Interior Sun configuration. */
 	virtual void DrawSettings() override;
 	bool HasDebugSection() const override { return true; }
-	/** Shows the interior shadow map with admitted openings highlighted. */
+	/** Lists the window rules Drawcall Limit Fix applies inexactly. */
 	void DrawDebugSection() override;
-	/** Releases preview resources after the last frame that displays them. */
-	void Reset() override;
 	virtual void LoadSettings(json& o_json) override;
 	virtual void SaveSettings(json& o_json) override;
 	virtual void RestoreDefaultSettings() override;

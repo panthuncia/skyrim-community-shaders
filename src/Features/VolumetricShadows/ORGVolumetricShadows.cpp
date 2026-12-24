@@ -292,8 +292,3 @@ ID3D11ShaderResourceView* ORGVolumetricShadows::SharedShadowMapSRV() const
 	return IsActive() ? impl->resources->shadowCopy->SRV() : nullptr;
 }
 
-ID3D11Texture2D* ORGVolumetricShadows::SharedShadowMapTexture() const
-{
-	return IsActive() ? impl->resources->shadowCopy->D3D11() : nullptr;
-}
-

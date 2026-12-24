@@ -646,7 +646,6 @@ void PhysicalSky::SetupResources()
 
 void PhysicalSky::ClearShaderCache()
 {
-	texturePreview.ClearShaderCache();
 	recompileRequested = true;
 }
 

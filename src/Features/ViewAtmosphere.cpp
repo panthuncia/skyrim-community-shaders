@@ -23,7 +23,6 @@
 #include "ShaderCache.h"
 #include "State.h"
 #include "Util.h"
-#include "Utils/DebugSection.h"
 #include "Utils/GpuBlock.h"
 
 #define I18N_KEY_PREFIX "feature.view_atmosphere."
@@ -174,17 +173,6 @@ void ViewAtmosphere::DrawSettings()
 		ImGui::SliderFloat(T(TKEY("lookup_jitter"), "Lookup Jitter"), &settings.lookupJitter, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 		ImGui::TreePop();
 	}
-}
-
-void ViewAtmosphere::DrawDebugSection()
-{
-	Util::DebugSection section;
-	if (!section)
-		return;
-
-	preview.Draw(Luminance(), "luminance", T(TKEY("debug_luminance"), "Integrated Luminance"), 1.0f);
-	preview.Draw(Transmittance(), "transmittance", T(TKEY("debug_transmittance"), "RGB Transmittance"), 1.0f);
-	preview.Draw(Source(), "source", T(TKEY("debug_source"), "Local Light Source / Fog Extinction"), 1.0f);
 }
 
 #undef I18N_KEY_PREFIX
@@ -709,7 +697,6 @@ void ViewAtmosphere::Unbind()
 void ViewAtmosphere::ClearShaderCache()
 {
 	ORGViewAtmosphere::Get().ClearShaderCache();
-	preview.ClearShaderCache();
 	mediumCompositeCS = nullptr;
 	mediumShaderRequested = false;
 	reflectionCS = nullptr;

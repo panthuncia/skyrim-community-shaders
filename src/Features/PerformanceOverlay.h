@@ -28,22 +28,14 @@ static constexpr int kDrawCallsNotApplicable = -1;  // Special value to indicate
 struct DrawCallRow
 {
 	std::string label;
-	int shaderType;  // Use int for consistency with the rest of the codebase
-	int drawCalls;
-	float frameTime;
-	float percent;
-	float costPerCall;
+	int shaderType = 0;  // a SpecialShaderType, or the row's index among the views
+	int drawCalls = kDrawCallsNotApplicable;
+	float frameTime = 0.0f;
+	float percent = 0.0f;
+	float median = 0.0f;  // an A/B result's median frame time of variant A
 	std::string tooltip;
-	bool enabled;
 	std::optional<float> testFrameTime;
-	std::optional<float> testCostPerCall;
-};
-
-struct ShaderRow
-{
-	std::string label;
-	int type;
-	std::string tooltip;
+	std::optional<float> testMedian;  // and of variant B
 };
 
 // Legend and configuration structures
@@ -69,9 +61,7 @@ struct DrawCallLegends
 	ColumnLegend shaderType;
 	ColumnLegend drawCalls;
 	ColumnLegend frameTime;
-	ColumnLegend costPerCall;
 	ColumnLegend testFrameTime;
-	ColumnLegend testCostPerCall;
 };
 
 struct ColumnConfig
@@ -159,7 +149,7 @@ struct PerformanceOverlay : OverlayFeature
 	{
 		return { T("feature.performance_overlay.description", "Real-time performance monitoring system that displays FPS, frame times, draw calls, VRAM usage, and detailed shader performance analysis."),
 			{ T("feature.performance_overlay.key_feature_1", "Real-time FPS and frame time monitoring with configurable update intervals"),
-				T("feature.performance_overlay.key_feature_2", "Interactive draw call analysis with per-shader type performance breakdown"),
+				T("feature.performance_overlay.key_feature_draws", "Scene draw calls by view, with the frame time spent in passes and in Present"),
 				T("feature.performance_overlay.key_feature_3", "VRAM usage monitoring with visual progress bars"),
 				T("feature.performance_overlay.key_feature_4", "Frame time graphs for pre and post-frame generation analysis"),
 				T("feature.performance_overlay.key_feature_5", "A/B testing support for performance comparison between configurations"),
@@ -188,7 +178,7 @@ struct PerformanceOverlay : OverlayFeature
 	/**
 	 * @brief Draws the Classic layout's sections into the open overlay window: the FPS readout, frametime
 	 * graphs, draw calls table, render pass graph and VRAM, each under a heading, at a fixed content width.
-	 * @param mainRows Per shader type draw call rows.
+	 * @param mainRows The draw call rows, one per view of the scene.
 	 * @param summaryRows CS passes, Present, Other and Total rows.
 	 */
 	void DrawClassicStyle(const std::vector<DrawCallRow>& mainRows, const std::vector<DrawCallRow>& summaryRows);
@@ -208,10 +198,10 @@ struct PerformanceOverlay : OverlayFeature
 	// ============================================================================
 	// A/B TESTING FUNCTIONS
 	// ============================================================================
-	void DrawABTestSection(const std::vector<DrawCallRow>& allRows);
+	void DrawABTestSection(const std::vector<DrawCallRow>& a_rows);
 	void DrawABTestResultsTable();
 	void DrawABTestStatisticalValidity(const Menu::ThemeSettings& theme, const ABTestAggregator& aggregator) const;
-	void ConvertABTestResultsToRows(const std::vector<AggregatedDrawCallStats>& results, std::vector<DrawCallRow>& mainRows, std::vector<DrawCallRow>& summaryRows) const;
+	void ConvertABTestResultsToRows(const std::vector<AggregatedDrawCallStats>& results, std::vector<DrawCallRow>& rows) const;
 	ABTestLegends BuildABTestLegends(const Menu::ThemeSettings& theme) const;
 	std::vector<ColumnConfig> BuildABTestResultsTableColumns(const Menu::ThemeSettings& theme, const ABTestLegends& legends) const;
 	static ABTestAggregator& GetABTestAggregator();
@@ -220,24 +210,13 @@ struct PerformanceOverlay : OverlayFeature
 	// TABLE BUILDING AND RENDERING FUNCTIONS
 	// ============================================================================
 	void DrawDrawCallsTable(const std::vector<DrawCallRow>& mainRows, const std::vector<DrawCallRow>& summaryRows);
-	DrawCallLegends BuildDrawCallLegends(const Menu::ThemeSettings& theme, bool anyTestData) const;
+	DrawCallLegends BuildDrawCallLegends(const Menu::ThemeSettings& theme) const;
 	std::vector<ColumnConfig> BuildDrawCallTableColumns(const Menu::ThemeSettings& theme, const DrawCallLegends& legends, bool anyTestData);
+	/** @brief A row of draws per view of the scene, then the frame time's summary rows. a_timePasses times every pass on the GPU. */
 	std::pair<std::vector<DrawCallRow>, std::vector<DrawCallRow>> BuildDrawCallRows(bool a_timePasses) const;
-	std::function<void(int, int, const DrawCallRow&)> CreateTableRowHandler(const std::vector<ColumnConfig>& columns);
 
-	// ============================================================================
-	// EVENT HANDLING FUNCTIONS
-	// ============================================================================
-	void HandleShaderToggle(const DrawCallRow& row, bool wasEnabled);
-	void HandleTotalRowToggle();
-
-	// ============================================================================
-	// TEST DATA MANAGEMENT FUNCTIONS
-	// ============================================================================
-	void UpdateShaderTestData(int shaderType, float frameTime, float costPerCall);
-	void UpdateAllShaderTestData();
-	void UpdateShaderTestDataEntry(int shaderType, float frameTime, float costPerCall, float percent = 0.0f);
-	void UpdateSummaryTestData(float smoothedFrameTime, float otherFrameTime, float otherPercent, float totalCostPerCall);
+	/** @brief Keeps the frame times of an A/B test's variant B while it runs, for the table's test column. */
+	void UpdateTestData();
 	std::string GetTestDataTooltip() const;
 
 	// ============================================================================
@@ -365,9 +344,6 @@ struct PerformanceOverlay : OverlayFeature
 		static constexpr float kSmoothingFactor = 0.15f;                  // Smoothing factor: 0.1f = slow, 0.3f = fast.
 		static constexpr float kFrameTimeGoodThreshold = 2.0f;            // ms - Good performance threshold
 		static constexpr float kFrameTimeWarningThreshold = 5.0f;         // ms - Warning performance threshold
-		static constexpr float kCostPerCallGoodThreshold = 0.05f;         // ms/call - Good cost per call threshold
-		static constexpr float kCostPerCallWarningThreshold = 0.2f;       // ms/call - Warning cost per call threshold
-		static constexpr float kMicrosecondThreshold = 0.01f;             // ms - Threshold for showing microseconds
 		static constexpr float kPercentDisplayThreshold = 0.01f;          // Minimum percent difference to display
 		static constexpr float kGraphSpreadMultiplier = 2.0f;             // Standard deviation multiplier for graph range
 		static constexpr float kGraphMinSpread = 2.0f;                    // ms - Minimum graph spread
@@ -448,15 +424,7 @@ private:
 	struct TestData
 	{
 		float frameTime;
-		float costPerCall;
 		float percent;
-	};
-
-	enum class TestDataSource
-	{
-		None,
-		ABTest_VariantB,
-		ManualShaderToggle
 	};
 
 	// A/B testing settings diff data
@@ -470,9 +438,6 @@ private:
 	void DrawProfilerGroupFilter();
 
 	// Test data management
-	void CaptureTestData();
-	void ClearTestData();
-	TestDataSource testDataSource = TestDataSource::None;
 	LARGE_INTEGER testDataLastUpdated = { 0 };
 	std::unordered_map<int, TestData> testData;
 };

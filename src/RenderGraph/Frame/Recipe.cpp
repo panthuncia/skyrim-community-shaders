@@ -1,7 +1,8 @@
 #include "RenderGraph/Frame/Recipe.h"
+#include "Menu/TextureViewer.h"
 #include "RenderGraph/Fatal.h"
-#include "Utils/Hash.h"
 #include "RenderGraph/Frame/Transients.h"
+#include "Utils/Hash.h"
 
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/RecipeTable.h"
@@ -149,6 +150,9 @@ namespace RenderGraph::Frame::Recipes
 			using Kind = org::ReadOrderFinding::Kind;
 			for (const auto& finding : report.findings) {
 				const auto& pass = a_passes[finding.pass];
+				// The menu's texture viewer shows whatever a texture holds.
+				if (pass.name.starts_with(TextureViewer::kClientId))
+					continue;
 				const auto& name = finding.resource;
 				switch (finding.kind) {
 				case Kind::UnwrittenTransient:

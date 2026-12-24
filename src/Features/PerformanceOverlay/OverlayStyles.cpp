@@ -8,6 +8,7 @@
  * text around them, and the window auto-sizes to its content.
  */
 
+#include "Features/DrawcallLimitFix.h"
 #include "Features/PerformanceOverlay.h"
 #include "Globals.h"
 #include "I18n/I18n.h"
@@ -373,8 +374,6 @@ void PerformanceOverlay::DrawStyledOverlay()
 	// Built every frame like the Classic layout, as A/B testing aggregates from them
 	// Only Analysis shows passes; timing them costs GPU time.
 	auto [mainRows, summaryRows] = BuildDrawCallRows(style == PerfOverlayStyle::Analysis && settings.ShowPassBreakdown);
-	std::vector<DrawCallRow> allRows = mainRows;
-	allRows.insert(allRows.end(), summaryRows.begin(), summaryRows.end());
 
 	ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
 	if (!menu->IsOpen())
@@ -452,7 +451,7 @@ void PerformanceOverlay::DrawStyledOverlay()
 	ImGui::SetWindowFontScale(1.0f);
 	ImGui::PopStyleVar();  // ItemSpacing
 
-	DrawABTestSection(allRows);
+	DrawABTestSection(summaryRows);
 
 	ImGui::End();
 	ImGui::PopStyleVar(4);  // WindowMinSize, WindowPadding, WindowRounding, WindowBorderSize
@@ -646,7 +645,7 @@ void PerformanceOverlay::DrawOSDStyle()
 	}
 
 	if (settings.ShowDrawCalls) {
-		const Cell drawCells[] = { { std::format("{:.0f}", globals::state->GetTotalSmoothedDrawCalls()), "", palette.value } };
+		const Cell drawCells[] = { { std::format("{}", DrawcallLimitFix::GetDrawCounts().Total()), "", palette.value } };
 		DrawRow(layout, labelDrawCalls, palette.label, drawCells, palette.unit);
 	}
 
@@ -753,7 +752,7 @@ void PerformanceOverlay::DrawCompactBarStyle()
 	if (settings.ShowDrawCalls) {
 		beginGroup();
 		label(T(TKEY("compact_draw_calls"), "Draws"));
-		value(std::format("{:.0f}", globals::state->GetTotalSmoothedDrawCalls()), palette.value, 5);
+		value(std::format("{}", DrawcallLimitFix::GetDrawCounts().Total()), palette.value, 5);
 	}
 
 	for (const GraphSource& source : GetGraphSources(*this, true)) {
@@ -839,7 +838,7 @@ void PerformanceOverlay::DrawAnalysisStyle()
 	}
 
 	if (settings.ShowDrawCalls) {
-		const Cell drawCells[] = { { std::format("{:.0f}", globals::state->GetTotalSmoothedDrawCalls()), "", palette.value } };
+		const Cell drawCells[] = { { std::format("{}", DrawcallLimitFix::GetDrawCounts().Total()), "", palette.value } };
 		DrawRow(layout, labelDrawCalls, kDrawCallColor, drawCells, palette.unit);
 	}
 
@@ -931,7 +930,7 @@ void PerformanceOverlay::DrawMinimalStyle()
 	}
 
 	if (settings.ShowDrawCalls) {
-		const std::string text = std::format("{} {:.0f}", T(TKEY("minimal_draw_calls"), "Draws"), globals::state->GetTotalSmoothedDrawCalls());
+		const std::string text = std::format("{} {}", T(TKEY("minimal_draw_calls"), "Draws"), DrawcallLimitFix::GetDrawCounts().Total());
 		ImGui::TextColored(palette.unit, "%s", text.c_str());
 		blockWidth = std::max(blockWidth, ImGui::GetItemRectSize().x);
 	}
