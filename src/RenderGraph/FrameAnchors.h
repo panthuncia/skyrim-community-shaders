@@ -162,10 +162,10 @@ namespace FrameAnchors
 		DeferredPasses,      // the opaque pass done, after the final depth copy, before the D3D11 SSGI, SSS and composite
 		DeferredComposite,   // after the D3D11 SSGI, SSS and cubemap update, where the deferred composite runs
 		PostComposite,       // the end of the deferred passes, after the composite (D3D11 or ORG), where Effects11's rays run
-		PostProcessing,      // Main_PostProcessing, before the D3D11 post-processing and the upscaler
-		Upscale,             // Main_PostProcessing, after the upscaler's evaluate, before the ImageSpace chain
+		PostProcessing,      // Upscaling::AroundEndOfFrame, before the upscaler
+		Upscale,             // Upscaling::AroundEndOfFrame: the upscaler's evaluate and the display pair, before the end-of-frame effects
 		Tonemap,             // the ImageSpace HDR tonemap's render, before Effects11 and Post Processing replace or follow it
-		FrameGeneration,     // Main_PostProcessing, after the ImageSpace chain, where frame generation's inputs are captured
+		FrameGeneration,     // Upscaling::AroundEndOfFrame, after the end-of-frame effects, where frame generation's inputs are captured
 		Present,             // IDXGISwapChain::Present, before the overlay, HDR output and frame generation
 		Overlay,             // the overlay's draw (OverlayRenderer::FinalizeImGuiFrame), after ImGui built its frame, before HDR output
 		HDROutput,           // HDRDisplay's output composite (ApplyHDR), after the overlay and other mods' Present hooks, before the present
@@ -304,10 +304,6 @@ namespace FrameAnchors
 	* Run can still fail after a scheduled answer. The executed callback confirms submission.
 	*/
 	Placement Place(std::string_view a_id, Anchor a_anchor = Anchor::Count);
-
-	/** @brief The hook run after each late anchor's tap, since an upscaler, frame generation or the present may follow.
-	*  One hook. Installing another replaces it. */
-	void SetLateEpochHook(std::function<void()> a_hook);
 
 	/** @brief What a run did. */
 	enum class RunStatus : std::uint8_t

@@ -5,11 +5,6 @@
 
 #include "Features/Upscaling.h"
 
-#include "DxvkLoader.h"
-#include "Features/Upscaling/DXVKInterop.h"
-#include "Features/Upscaling/DxvkPresenter.h"
-#include "Features/Upscaling/FrameGenController.h"
-#include "Features/Upscaling/PresentationRevision.h"
 #include "Features/Upscaling/Streamline.h"
 #include "Utils/Game.h"
 #include <Windows.h>
@@ -28,9 +23,8 @@ bool Upscaling::GetEffectiveReflex() const
 			return true;
 		case FrameGenMethod::kFSR:
 			// Off. FidelityFX's replacement swapchain owns present, and Reflex paces through the
-			// present it owns, so the limit it is handed cannot be applied. It gives no latency
-			// benefit either: DXVK's SyncFrameLatency already holds the queue at about one frame,
-			// and low-latency mode does not improve this path's pacing.
+			// present it owns, so the limit it is handed cannot be applied, and low-latency mode does
+			// not improve this path's pacing.
 			return false;
 		default:
 			break;
@@ -139,33 +133,6 @@ uint32_t Upscaling::GetPresentModePreference() const
 	return settings.vsync ? 0u : 1u;
 }
 
-void Upscaling::UpdatePresentModePreference()
-{
-	if (!loaded || !DxvkLoader::IsLoaded())
-		return;
-	static uint32_t s_applied = UINT32_MAX;
-	const uint32_t desired = GetPresentModePreference();
-	if (s_applied == desired)
-		return;
-	const bool first = s_applied == UINT32_MAX;
-	s_applied = desired;
-	// Presenter::pickPresentMode reads the preference at swapchain creation, so an already-created
-	// swapchain keeps the old mode until it is rebuilt. Skip the recreate on the first call, which
-	// only records what Load() already pushed.
-	if (first)
-		FrameGen::DxvkPresenter::Get().PresetTearing(desired != 0);
-	else {
-		logger::info("[Upscaling] present mode preference -> {} (vsync {}, frame rate {})",
-			desired ? "tearing" : "tear-free",
-			settings.vsync ? "on" : "off",
-			settings.frameRateLimitDivisor <= 0 ? "unlocked" : "capped");
-		const auto method = !IsFrameGenerationActive()                      ? FrameGen::Method::kNone :
-		                    GetFrameGenMethod() == FrameGenMethod::kDLSSG ? FrameGen::Method::kDLSSG :
-		                                                                    FrameGen::Method::kFSR;
-		FrameGen::PresentationRevision::Request(FrameGen::Controller::Presentation(method), "frame-rate setting changed present mode");
-	}
-}
-
 double Upscaling::GetTargetFrameRate() const
 {
 	if (!loaded)
@@ -242,56 +209,13 @@ double Upscaling::GetRenderedFrameRateLimit() const
 HRESULT Upscaling::PresentWithFrameGeneration(IDXGISwapChain* a_swapChain, UINT a_syncInterval, UINT a_flags,
 	const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>& a_present)
 {
-	auto* dxvk = DXVKInterop::GetSingleton();
 	auto* streamline = Streamline::GetSingleton();
-	auto requestFaultTeardown = [&](const char* a_reason) -> HRESULT {
-		logger::error("[Upscaling] {} - disabling frame generation", a_reason);
-		settings.frameGeneration = false;
-		const auto display = Util::DisplaySize();
-		const uint32_t displayWidth = static_cast<uint32_t>(display.x);
-		const uint32_t displayHeight = static_cast<uint32_t>(display.y);
-		if (streamline->IsDLSSGLoaded() &&
-			!streamline->SetDLSSGMode(false, displayWidth, displayHeight)) {
-			logger::error("[Upscaling] DLSS-G mode-off failed; continuing with device-idle teardown");
-		}
-		const bool completionProven = FrameGen::ActivePresenter().Quiesce(FrameGen::Method::kDLSSG);
-		if (!completionProven) {
-			// Deferring suppresses this present. That is correct for a transient fault, but only
-			// while the wait can still succeed -- see the device-lost check at the top, which is
-			// what stops this becoming permanent.
-			static bool deferralReported = false;
-			if (!std::exchange(deferralReported, true))
-				logger::error("[Upscaling] frame-generation fault teardown deferred because GPU completion could not be proven");
-			return DXGI_STATUS_OCCLUDED;
-		}
-		if (streamline->IsFSRFGLoaded() &&
-			!streamline->DiscardFSRFrameGenerationPreparedFrame()) {
-			logger::critical("[Upscaling] FSR prepared frame could not be discarded safely; present blocked");
-			return E_FAIL;
-		}
-		streamline->SetDLSSGDesiredLoaded(false);
-		streamline->SetFSRFGDesiredLoaded(false);
-		FrameGen::ActivePresenter().RequestConfig(FrameGen::Controller::Presentation(FrameGen::Method::kNone), a_reason);
-		FrameGen::Controller::GetSingleton()->NotifyFaultTeardownRequested();
-		return a_present(a_swapChain, 0, a_flags);
-	};
-	if (dxvk->HasCommandRingFault()) {
-		settings.frameGeneration = false;
-		if (streamline->IsDLSSGLoaded() || streamline->IsFSRFGLoaded())
-			return requestFaultTeardown("Vulkan frame-generation dispatch fault");
-		return a_present(a_swapChain, a_syncInterval, a_flags);
-	}
-
 	if (!IsFrameGenerationActive())
 		return a_present(a_swapChain, a_syncInterval, a_flags);
 
-	auto fgMethod = GetFrameGenMethod();
-	FrameGen::ActivePresenter().BeforePresent(fgMethod == FrameGenMethod::kDLSSG ? FrameGen::Method::kDLSSG : FrameGen::Method::kFSR);
-	if (fgMethod != FrameGenMethod::kDLSSG) {
-		// FSR-FG needs the same every-present guarantee DLSS-G gets below: on frames where the
-		// render pass prepared no interpolation frame -- the main menu, load screens, anywhere
-		// Main_UpdateJitter does not run -- discard whatever FFX still holds so it passes the real
-		// frame through instead of interpolating stale contents onto a black screen.
+	if (GetFrameGenMethod() != FrameGenMethod::kDLSSG) {
+		// On frames where the render pass prepared no interpolation frame (the main menu, load screens, anywhere Main_UpdateJitter does
+		// not run) FFX passes the real frame through.
 		(void)streamline->EnsureFSRFGPresentState();
 		return a_present(a_swapChain, a_syncInterval, a_flags);
 	}

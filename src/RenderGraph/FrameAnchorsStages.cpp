@@ -529,12 +529,6 @@ namespace FrameAnchors
 			}
 			if (result != RenderGraphRuntime::EpochResult::Submitted)
 				RenderGraph::Fatal("frame segments", fmt::format("the {} could not be submitted: the render graph is not active", declaredInfo[a_declared].names.label));
-			const auto anchors = StepAnchorsOf(a_declared);
-			bool late = false;
-			for (std::uint32_t i = 0; i < kAnchors; ++i)
-				late = late || ((anchors >> i & 1u) && kInfo[i].late);
-			if (late && a_state.lateHook)
-				runtime.AfterEmission(a_state.lateHook);
 			if (SegmentUsesSharedConstants(*built, a_declared))
 				SharedConstants::CheckAfterRun();
 			PruneRetired(a_state);
@@ -579,7 +573,7 @@ namespace FrameAnchors
 			const auto segment = static_cast<SegmentId>(a_declared);
 			const auto& info = declaredInfo[a_declared];
 			const auto& step = info.steps[a_step];
-			const char* tap = step.anchor != Anchor::Count ? kInfo[IndexOf(step.anchor)].name : "the segment's end point";
+			const char* tap = step.anchor != Anchor::Count ? kAnchorNames[IndexOf(step.anchor)] : "the segment's end point";
 			const bool end = a_step + 1 == info.stepCount;
 			const auto& frame = Driver::Current();
 			const SegmentFields& fields = frame.Segment(segment);
@@ -1072,7 +1066,7 @@ namespace FrameAnchors
 			dropped += recordings.cache.EraseIf([&](const SegmentRecording& a_kept) { return a_kept.LockedStatus().settled; });
 		}
 		if (dropped)
-			logger::info("[ORG] frame segments: dropped {} kept recordings of the stages that hold the {} anchor ({})", dropped, kInfo[index].name, a_why);
+			logger::info("[ORG] frame segments: dropped {} kept recordings of the stages that hold the {} anchor ({})", dropped, kAnchorNames[index], a_why);
 	}
 
 	std::optional<std::uint32_t> FirstGraphInstance(Anchor a_anchor)
@@ -1309,7 +1303,7 @@ namespace FrameAnchors
 		if (const auto declared = DeclaredOfAnchor(state, index); declared < kDeclared) {
 			const auto step = TapStepAt(state, declared, a_point.anchor);
 			if (step >= kMaxSteps) {
-				Driver::NoteTapError(Driver::TapError::Repeated, static_cast<SegmentId>(declared), fmt::format("the {} tap fired after its steps took their last tap", kInfo[index].name));
+				Driver::NoteTapError(Driver::TapError::Repeated, static_cast<SegmentId>(declared), fmt::format("the {} tap fired after its steps took their last tap", kAnchorNames[index]));
 				return { RunStatus::Idle };
 			}
 			return TapDeclared(state, a_point, declared, step, clients);
@@ -1320,7 +1314,7 @@ namespace FrameAnchors
 			std::erase_if(a_clients, [&](const RunClient& a_client) {
 				if (!a_client.desc->segmentOnly)
 					return false;
-				Driver::NoteTapError(Driver::TapError::NotDeclared, SegmentId::Count, fmt::format("{} had work at the {} tap {}", a_client.desc->id, kInfo[index].name, a_why));
+				Driver::NoteTapError(Driver::TapError::NotDeclared, SegmentId::Count, fmt::format("{} had work at the {} tap {}", a_client.desc->id, kAnchorNames[index], a_why));
 				return true;
 			});
 		};
@@ -1359,7 +1353,7 @@ namespace FrameAnchors
 											   return !a_client.desc->repeats && a_client.desc->maxInstances <= 1;
 										   });
 						if (again) {
-							Driver::NoteTapError(Driver::TapError::Repeated, static_cast<RenderGraph::Frame::SegmentId>(declared), fmt::format("the {} step ran again in one segment run", kInfo[index].name));
+							Driver::NoteTapError(Driver::TapError::Repeated, static_cast<RenderGraph::Frame::SegmentId>(declared), fmt::format("the {} step ran again in one segment run", kAnchorNames[index]));
 							break;
 						}
 						if (!stepMembers.empty()) {
@@ -1386,7 +1380,7 @@ namespace FrameAnchors
 		for (const auto& client : clients)
 			ids += (ids.empty() ? "" : ",") + client.desc->id;
 		Driver::NoteTapError(Driver::TapError::OwnEpoch, SegmentId::Count,
-			fmt::format("the {} anchor had work outside every stage's step (clients [{}]); no stage of the frame has a place for it", kInfo[index].name, ids));
+			fmt::format("the {} anchor had work outside every stage's step (clients [{}]); no stage of the frame has a place for it", kAnchorNames[index], ids));
 		return { RunStatus::Idle };
 	}
 

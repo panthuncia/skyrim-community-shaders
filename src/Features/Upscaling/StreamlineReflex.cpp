@@ -4,7 +4,6 @@
 
 #include "StreamlineInternal.h"
 
-#include "DxvkExports.h"
 #include "Features/Upscaling.h"
 #include "Snapshot/Publication.h"
 
@@ -133,10 +132,7 @@ void Streamline::UpdateReflex(bool a_enable, bool a_boost, uint32_t a_frameLimit
 		}
 	}
 	// slReflexSleep is where the frame limiter is actually enforced, so it has to run whenever a
-	// limit is set -- not only when low-latency mode is on. Gating it on the mode is why the
-	// FSR-FG path's cap "could not be applied": frameLimitUs was handed to Reflex and then never
-	// given a chance to sleep on it, so the cap fell through to DXVK's limiter, which applies it
-	// from the submission thread after the present instead of in the render loop.
+	// limit is set, not only when low-latency mode is on.
 	const bool sleeps = mode != sl::ReflexMode::eOff || a_frameLimitUs != 0u;
 	g_sl.reflexSleeps.store(sleeps, std::memory_order_release);
 	// With native's render thread the render thread sleeps (ReflexSleepRender): the frame limit paces renders, and the game thread
@@ -200,28 +196,6 @@ void Streamline::ReflexSleepRender()
 		g_sl.slPCLSetMarker(sl::PCLMarker::eSimulationStart, *token);
 }
 
-/**
- * DXVK: a present marker for the render frame a_frameId at its place in the D3D11 stream, after the frame's tags, which DXVK's CS
- * thread records, and before its present. PresentStart tells Streamline which frames' tags to recycle: it walks back from the
- * marker's frame over its 32 slots until one holds another frame. A marker ahead of the frame being tagged, with 32 frames not
- * recycled yet (frame generation turned on after an upscaler ran), matches every slot, and the walk never ends.
- * @return False without DXVK's stream: the caller sets the marker.
- */
-static bool QueuePresentMarkerInStream(Streamline::PclMarker a_marker, uint32_t a_frameId)
-{
-	const auto emit = DxvkExports::Get().emitDeferredExternalCommands;
-	if (!emit || !globals::d3d::device)
-		return false;
-	const auto packed = (static_cast<std::uint64_t>(a_frameId) << 32) | static_cast<std::uint32_t>(a_marker);
-	return SUCCEEDED(emit(
-		globals::d3d::device,
-		[](void* a_packed, const DxvkOrgInteropStreamRecorder*) {
-			const auto value = static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(a_packed));
-			Streamline::GetSingleton()->SetPCLMarkerForFrame(static_cast<Streamline::PclMarker>(static_cast<std::uint32_t>(value)), static_cast<std::uint32_t>(value >> 32));
-		},
-		reinterpret_cast<void*>(static_cast<std::uintptr_t>(packed))));
-}
-
 void Streamline::SetPCLMarker(PclMarker a_marker)
 {
 	if (!initialized || !g_sl.slPCLSetMarker)
@@ -248,8 +222,6 @@ void Streamline::SetPCLMarker(PclMarker a_marker)
 		a_marker == PclMarker::PresentStart || a_marker == PclMarker::PresentEnd ||
 		a_marker == PclMarker::TriggerFlash ||
 		a_marker == PclMarker::SimulationEnd;
-	if ((a_marker == PclMarker::PresentStart || a_marker == PclMarker::PresentEnd) && QueuePresentMarkerInStream(a_marker, MarkerFrameId()))
-		return;
 	sl::FrameToken* token = renderThreadMarker ?
 	                            RenderFrameToken() :
 	                            TokenForFrame(simFrame ? simFrame : SimFrameId());

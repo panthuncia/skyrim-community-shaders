@@ -1,6 +1,5 @@
 // Frame generation (DLSS-G and FSR-FG): the plugins' load changes at swap chain teardown, their options and present-time state,
-// and the per-frame inputs: the UI stage's pass in graph modes, the interop ring in plain D3D11 mode, and passthrough tags when
-// a frame has none.
+// and the per-frame inputs: the UI stage's pass, and passthrough tags when a frame has none.
 
 #include "StreamlineInternal.h"
 
@@ -43,8 +42,6 @@ namespace
 			} else if (a_feature == sl::kFeatureFSR_G) {
 				g_sl.slGetFeatureFunction(sl::kFeatureFSR_G, "slFSRFrameGenerationSetOptions", reinterpret_cast<void*&>(g_sl.slFSRFrameGenerationSetOptions));
 				g_sl.slGetFeatureFunction(sl::kFeatureFSR_G, "slFSRGetFrameGenState", reinterpret_cast<void*&>(g_sl.slFSRGetFrameGenState));
-				g_sl.slGetFeatureFunction(sl::kFeatureFSR_G, "slFSRFrameGenerationDiscardPreparedFrame", reinterpret_cast<void*&>(g_sl.slFSRFrameGenerationDiscardPreparedFrame));
-				g_sl.slGetFeatureFunction(sl::kFeatureFSR_G, "slFSRFrameGenerationOwnsSwapchain", reinterpret_cast<void*&>(g_sl.slFSRFrameGenerationOwnsSwapchain));
 				g_sl.slGetFeatureFunction(sl::kFeatureFSR_G, "slFSRFrameGenerationCompleteSwapchainTeardown", reinterpret_cast<void*&>(g_sl.slFSRFrameGenerationCompleteSwapchainTeardown));
 			}
 		}
@@ -78,28 +75,6 @@ namespace
 			sl::kFeatureFSR_G, g_fsrfgDesiredLoaded, g_fsrfgCurrentlyLoaded, a_madeFor.value_or(FrameGen::Method::kFSR) == FrameGen::Method::kFSR);
 		return dlssgReconciled && fsrfgReconciled;
 	}
-}
-
-bool Streamline::DiscardFSRFrameGenerationPreparedFrame()
-{
-	if (!g_fsrfgCurrentlyLoaded.load(std::memory_order_acquire))
-		return true;
-	if (!g_sl.slFSRFrameGenerationDiscardPreparedFrame)
-		return false;
-
-	const sl::ViewportHandle fgViewport{ 1 };
-	const sl::Result result = cs_DiscardFSRFrameGenerationPreparedFrame(fgViewport);
-	if (result == sl::Result::eErrorInvalidState) {
-		return true;
-	}
-	if (result != sl::Result::eOk) {
-		logger::error("[Streamline] FSR prepared-frame discard failed (result {})",
-			static_cast<int>(result));
-		return false;
-	}
-
-
-	return true;
 }
 
 void Streamline::CaptureDLSSGPresentState()
@@ -355,10 +330,8 @@ bool Streamline::EvaluateFSRFrameGen(ID3D11Resource* a_depth, ID3D11Resource* a_
 	uint32_t a_outputWidth, uint32_t a_outputHeight,
 	float a_jitterX, float a_jitterY, bool a_depthCopy)
 {
-	// Isolate FSR frame-generation preparation from viewport 0 upscaling tags and constants.
-	// Graph modes record the prepare inside the UI stage's epoch, as the upscalers' evaluates are in the post stage's, so no command
-	// buffer of its own follows an epoch. The interpolation runs at present, behind DXVK's presenter blit in guest (render-graph.md,
-	// "Hazard: external Vulkan work directly after a graph epoch"). The interop ring below runs only without the graph.
+	// The UI stage's pass records the prepare after the hudless copy, inside the stage's epoch, on frame generation's own viewport.
+	// The interpolation runs at the present.
 	if (!initialized || !featureFSRFG)
 		return false;
 	if (!a_depth || !a_motionVectors || !a_hudlessColor) {
@@ -366,55 +339,25 @@ bool Streamline::EvaluateFSRFrameGen(ID3D11Resource* a_depth, ID3D11Resource* a_
 		return false;
 	}
 
-	// Graph modes: the UI stage's pass after the hudless copy. Plain D3D11 mode keeps the interop ring below.
-	if (ORGUpscaling::Get().RecordsFrameGenInputs()) {
-		bool queued = false;
-		const sl::Result res = cs_RecordFrameGenInputs(a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight, a_jitterX, a_jitterY, a_depthCopy, &queued);
-		if (queued)
-			g_sl.fsrfgPreparedThisFrame.store(true, std::memory_order_release);
-		static sl::Result s_loggedPassRes = sl::Result::eErrorNotInitialized;
-		if (res != s_loggedPassRes) {
-			s_loggedPassRes = res;
-			logger::info("[Streamline] FSR FG-prepare (UI stage pass) result={} render={}x{}", static_cast<int>(res), a_renderWidth, a_renderHeight);
-		}
-		return res == sl::Result::eOk && queued;
-	}
-
-	auto* dxvk = DXVKInterop::GetSingleton();
-	if (!dxvk->CommandResourcesReady())
+	if (!ORGUpscaling::Get().RecordsFrameGenInputs()) {
+		NoteFrameGenSkip("the graph holds no inputs pass");
 		return false;
-
-	bool evaluationSubmitted = false;
-	bool accepted = false;
-	// FSR-FG interpolates on its own viewport, separate from the viewport that carries the
-	// swapchain-level options. Evaluating on the options viewport instead was measured worse:
-	// present rate ran away to 85 fps against a 10 fps render and the image got darker still.
-	const sl::ViewportHandle fgViewport{ 1 };
-	const sl::Result evalRes = cs_EvaluateFeatureCore(sl::kFeatureFSR_G, fgViewport,
-		nullptr, nullptr, a_depth, a_motionVectors,
-		a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight, a_jitterX, a_jitterY,
-		a_hudlessColor, &evaluationSubmitted);
-	accepted = evalRes == sl::Result::eOk && evaluationSubmitted;
-
-	if (accepted)
-		g_sl.fsrfgPreparedThisFrame.store(true, std::memory_order_release);
-
-	static sl::Result s_loggedRes = sl::Result::eErrorNotInitialized;
-	if (evalRes != s_loggedRes) {
-		s_loggedRes = evalRes;
-		logger::info("[Streamline] FSR FG-prepare result={} render={}x{}", static_cast<int>(evalRes), a_renderWidth, a_renderHeight);
 	}
-	return accepted;
+	bool queued = false;
+	const sl::Result res = cs_RecordFrameGenInputs(a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight, a_jitterX, a_jitterY, a_depthCopy, &queued);
+	if (queued)
+		g_sl.fsrfgPreparedThisFrame.store(true, std::memory_order_release);
+	static sl::Result s_loggedRes = sl::Result::eErrorNotInitialized;
+	if (res != s_loggedRes) {
+		s_loggedRes = res;
+		logger::info("[Streamline] FSR FG-prepare (UI stage pass) result={} render={}x{}", static_cast<int>(res), a_renderWidth, a_renderHeight);
+	}
+	return res == sl::Result::eOk && queued;
 }
 
 bool Streamline::EnsureFSRFGPresentState()
 {
-	// Discards whatever FFX still holds on a frame that prepared nothing, so it does not keep presenting a stale interpolation.
-	//
-	// BeginRenderFrame discards a stale prepared frame too, but it runs from Main_UpdateJitter, which does not run on the main menu
-	// or while no scene is rendered. EvaluateFSRFrameGen does not run there either: there is no hudless colour, depth or motion
-	// vector to hand FFX. Left alone, FFX then interpolates its last frame without limit, a black screen at many times the rendered
-	// rate. Turning sl.fsr_g's `enabled` option off does not stop that.
+	// Says when a frame prepared no inputs. A present that finds nothing prepared passes the frame through.
 	if (!initialized || !featureFSRFG ||
 		!g_fsrfgCurrentlyLoaded.load(std::memory_order_acquire))
 		return false;
@@ -429,14 +372,10 @@ bool Streamline::EnsureFSRFGPresentState()
 				logger::info("[Streamline] FSR-FG interpolation inputs restored");
 			else {
 				const char* reason = g_sl.fsrfgSkipReason.load(std::memory_order_acquire);
-				logger::warn("[Streamline] FSR-FG has no interpolation inputs - discarding prepared frames: {}", reason ? reason : "unknown");
+				logger::warn("[Streamline] FSR-FG has no interpolation inputs - presenting without interpolation: {}", reason ? reason : "unknown");
 			}
 		}
 	}
-
-	// Native mode: no discard from the render thread (BeginRenderFrame).
-	if (!prepared && !native)
-		(void)DiscardFSRFrameGenerationPreparedFrame();
 
 	return prepared;
 }
@@ -538,8 +477,8 @@ bool Streamline::SetFSRFrameGen(bool a_enable, bool a_hdr,
 	// Uncapped the pair costs under half a millisecond of extra deviation and causes no hitches, so it is used there too.
 	options.pacingSafetyMarginMs = 0.01f;
 	options.pacingVarianceFactor = 0.0f;
-	// Native mode replaces the swap chain itself (NativePresenter). Guest leaves the recreate trigger to the plugin.
-	options.hostRecreatesSwapchain = native ? sl::Boolean::eTrue : sl::Boolean::eFalse;
+	// CS replaces the swap chain itself (NativePresenter).
+	options.hostRecreatesSwapchain = sl::Boolean::eTrue;
 	const sl::Result res = g_sl.slFSRFrameGenerationSetOptions(g_sl.viewport, options);
 	if (res != sl::Result::eOk) {
 		logger::error("[Streamline] slFSRFrameGenerationSetOptions failed (result {})", static_cast<int>(res));
@@ -564,9 +503,9 @@ void Streamline::CaptureFSRFrameGenState()
 		g_sl.frameGenerationMultiplier.store(
 			std::max(state.numFramesActuallyPresented, 1u), std::memory_order_release);
 		g_sl.fsrTotalPresentedFrames.store(state.totalPresentedFrames, std::memory_order_release);
-		// Native mode records each frame's prepare and its present on the submission thread, in order. A present that found a
+		// CS records each frame's prepare and its present on the submission thread, in order. A present that found a
 		// frame prepared for another one means that order broke.
-		if (native && state.foreignPreparedFrames != 0)
+		if (state.foreignPreparedFrames != 0)
 			stl::report_and_fail(fmt::format("[Streamline] FSR-FG presented {} frame(s) with another frame's prepared inputs; the native submission order broke",
 				state.foreignPreparedFrames));
 		// FSR-FG had no equivalent of the DLSS-G present-state log, so "frame generation is on
@@ -659,9 +598,8 @@ ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
 	ID3D11Resource* a_hudlessColor, uint32_t a_renderWidth, uint32_t a_renderHeight,
 	uint32_t a_displayWidth, uint32_t a_displayHeight, float a_jitterX, float a_jitterY, bool a_depthCopy)
 {
-	// DLSS-G interpolates from these tags at present, through Streamline's present hook. In guest that work follows DXVK's presenter
-	// blit, which binds image descriptors, and the separator the frame anchors run after each late epoch (render-graph.md, "Hazard:
-	// external Vulkan work directly after a graph epoch"). Graph modes record the inputs inside the UI stage's epoch.
+	// DLSS-G interpolates from these tags at present, through Streamline's present hook. The UI stage's pass records them after the
+	// hudless copy, inside the stage's epoch.
 	if (!initialized || !featureDLSSG) {
 		cs_NoteDlssgTagSkip("DLSS-G unavailable");
 		return;
@@ -671,40 +609,11 @@ ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
 		return;
 	}
 
-	// Graph modes: the UI stage's pass after the hudless copy. Plain D3D11 mode keeps the interop ring below.
-	if (ORGUpscaling::Get().RecordsFrameGenInputs() || native) {
-		// Every gameplay frame has its constants, tagged or not.
-		const bool constants = cs_EnsureDLSSGConstants(a_displayWidth, a_displayHeight, a_jitterX, a_jitterY);
-		if (!a_hudlessColor || !ORGUpscaling::Get().RecordsFrameGenInputs()) {
-			cs_NoteDlssgTagSkip("the graph holds no hudless colour");
-			ClearDLSSGTags();
-			return;
-		}
-		if (!g_sl.dlssgCloneTagsPrimed.load(std::memory_order_acquire)) {
-			cs_NoteDlssgTagSkip("clone tags not primed yet");
-			ClearDLSSGTags();
-			return;
-		}
-		if (!constants) {
-			cs_NoteDlssgTagSkip("the frame has no constants");
-			ClearDLSSGTags();
-			return;
-		}
-		bool queued = false;
-		(void)cs_RecordDLSSGInputs(a_renderWidth, a_renderHeight, a_displayWidth, a_displayHeight, a_depthCopy, &queued);
-		if (queued) {
-			g_sl.dlssgTaggedThisFrame = true;
-			cs_NoteDlssgTagSkip(nullptr);
-		} else {
-			cs_NoteDlssgTagSkip("the inputs pass is not scheduled yet");
-			ClearDLSSGTags();
-		}
-		return;
-	}
-
-	auto* dxvk = DXVKInterop::GetSingleton();
-	if (!dxvk->CommandResourcesReady()) {
-		cs_NoteDlssgTagSkip("interop command resources not ready");
+	// Every gameplay frame has its constants, tagged or not.
+	const bool constants = cs_EnsureDLSSGConstants(a_displayWidth, a_displayHeight, a_jitterX, a_jitterY);
+	if (!a_hudlessColor || !ORGUpscaling::Get().RecordsFrameGenInputs()) {
+		cs_NoteDlssgTagSkip("the graph holds no hudless colour");
+		ClearDLSSGTags();
 		return;
 	}
 	if (!g_sl.dlssgCloneTagsPrimed.load(std::memory_order_acquire)) {
@@ -712,86 +621,19 @@ ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
 		ClearDLSSGTags();
 		return;
 	}
-
-	sl::FrameToken* token = RenderFrameToken();
-	if (!token) {
-		cs_NoteDlssgTagSkip("no render frame token");
+	if (!constants) {
+		cs_NoteDlssgTagSkip("the frame has no constants");
+		ClearDLSSGTags();
 		return;
 	}
-
-	VkDevice vkDevice = dxvk->GetDevice();
-	const auto getProcAddr = dxvk->GetDeviceProcAddr();
-	auto vkCreateImageView = getProcAddr ? reinterpret_cast<PFN_vkCreateImageView>(getProcAddr(vkDevice, "vkCreateImageView")) : nullptr;
-	auto vkDestroyImageView = getProcAddr ? reinterpret_cast<PFN_vkDestroyImageView>(getProcAddr(vkDevice, "vkDestroyImageView")) : nullptr;
-	if (!vkCreateImageView || !vkDestroyImageView)
-		return;
-	ID3D11Resource* resources[] = { a_depth, a_motionVectors, a_hudlessColor };
-	VkImageView views[3]{};
-	uint32_t viewCount = 0;
-	const auto destroyViews = [&]() {
-		return cs_DestroyViews(dxvk, vkDevice, vkDestroyImageView, views, viewCount,
-			resources, static_cast<uint32_t>(std::size(resources)));
-	};
-
-	const auto makeResource = [&](ID3D11Resource* a_res, sl::Resource& a_out,
-		                          sl::SubresourceRange& a_subresource) {
-		if (viewCount >= std::size(views))
-			return false;
-		VkImageView& view = views[viewCount];
-		if (!cs_WrapInteropImage(dxvk, vkDevice, vkCreateImageView, a_res, a_out, a_subresource, view))
-			return false;
-		++viewCount;
-		return true;
-	};
-
-	sl::Resource depthRes{}, mvecRes{};
-	sl::SubresourceRange depthRange{}, mvecRange{}, hudlessRange{};
-	if (!makeResource(a_depth, depthRes, depthRange) ||
-		!makeResource(a_motionVectors, mvecRes, mvecRange)) {
-		cs_NoteDlssgTagSkip("could not wrap depth/motion-vector resources for Vulkan");
-		destroyViews();
-		return;
-	}
-
-	sl::Extent extent{};
-	extent.width = a_renderWidth;
-	extent.height = a_renderHeight;
-
-	sl::ResourceTag tags[3];
-	uint32_t tagCount = 0;
-	tags[tagCount++] = { &depthRes, sl::kBufferTypeDepth, sl::ResourceLifecycle::eValidUntilPresent, &extent };
-	tags[tagCount++] = { &mvecRes, sl::kBufferTypeMotionVectors, sl::ResourceLifecycle::eValidUntilPresent, &extent };
-
-	// HUD-less color uses display dimensions rather than the render subrect.
-	sl::Extent displayExtent{};
-	displayExtent.width = a_displayWidth;
-	displayExtent.height = a_displayHeight;
-	sl::Resource hudlessRes{};
-	const uint32_t viewsBeforeHudless = viewCount;
-	if (a_hudlessColor) {
-		if (makeResource(a_hudlessColor, hudlessRes, hudlessRange)) {
-			tags[tagCount++] = { &hudlessRes, sl::kBufferTypeHUDLessColor, sl::ResourceLifecycle::eValidUntilPresent, &displayExtent };
-		} else if (viewCount != viewsBeforeHudless) {
-			destroyViews();
-			return;
-		} else {
-			tags[tagCount++] = { nullptr, sl::kBufferTypeHUDLessColor, sl::ResourceLifecycle::eOnlyValidNow, nullptr };
-		}
-	} else {
-		// Clear stale HUD-less input when capture is unavailable.
-		tags[tagCount++] = { nullptr, sl::kBufferTypeHUDLessColor, sl::ResourceLifecycle::eOnlyValidNow, nullptr };
-	}
-
-	sl::Result tagResult = sl::Result::eErrorNotInitialized;
-	if (cs_SubmitPresentTags(dxvk, *token, g_sl.viewport, tags, tagCount,
-			views, viewCount, resources, static_cast<uint32_t>(std::size(resources)), tagResult)) {
+	bool queued = false;
+	(void)cs_RecordDLSSGInputs(a_renderWidth, a_renderHeight, a_displayWidth, a_displayHeight, a_depthCopy, &queued);
+	if (queued) {
 		g_sl.dlssgTaggedThisFrame = true;
 		cs_NoteDlssgTagSkip(nullptr);
 	} else {
-		cs_NoteDlssgTagSkip("tag submission rejected");
-		destroyViews();
-		logger::error("[Streamline] DLSS-G present tagging failed (last tag result {})",
-			static_cast<int>(tagResult));
+		cs_NoteDlssgTagSkip("the inputs pass is not scheduled yet");
+		ClearDLSSGTags();
 	}
 }
 
@@ -810,25 +652,11 @@ void Streamline::ClearDLSSGTags()
 		sl::ResourceTag{ nullptr, sl::kBufferTypeMotionVectors, sl::ResourceLifecycle::eOnlyValidNow, nullptr },
 		sl::ResourceTag{ nullptr, sl::kBufferTypeHUDLessColor, sl::ResourceLifecycle::eOnlyValidNow, nullptr },
 	};
-	// Native mode: null tags copy nothing, so they need no command list. The inputs pass did not run for this frame.
-	if (native) {
-		if (const sl::Result tagResult = g_sl.slSetTagForFrame(*token, g_sl.viewport, tags, static_cast<uint32_t>(std::size(tags)), nullptr); tagResult == sl::Result::eOk)
-			g_sl.dlssgTaggedThisFrame = true;
-		else
-			logger::error("[Streamline] DLSS-G passthrough tags failed (result {})", static_cast<int>(tagResult));
-		return;
-	}
-	auto* dxvk = DXVKInterop::GetSingleton();
-	if (!dxvk->CommandResourcesReady())
-		return;
-	sl::Result tagResult = sl::Result::eErrorNotInitialized;
-	if (cs_SubmitPresentTags(dxvk, *token, g_sl.viewport, tags,
-			static_cast<uint32_t>(std::size(tags)), nullptr, 0, nullptr, 0, tagResult)) {
+	// Null tags copy nothing, so they need no command list. The inputs pass did not run for this frame.
+	if (const sl::Result tagResult = g_sl.slSetTagForFrame(*token, g_sl.viewport, tags, static_cast<uint32_t>(std::size(tags)), nullptr); tagResult == sl::Result::eOk)
 		g_sl.dlssgTaggedThisFrame = true;
-	} else {
-		logger::error("[Streamline] DLSS-G passthrough tag submission failed (result {})",
-			static_cast<int>(tagResult));
-	}
+	else
+		logger::error("[Streamline] DLSS-G passthrough tags failed (result {})", static_cast<int>(tagResult));
 }
 
 bool Streamline::EnsureDLSSGPresentTag()
@@ -864,7 +692,7 @@ bool Streamline::CompleteSwapchainTeardown(std::optional<FrameGen::Method> a_mad
 
 void Streamline::TurnDLSSGOffBeforeSwapchainChange()
 {
-	if (!initialized || !native || !featureDLSSG || !g_dlssgCurrentlyLoaded.load(std::memory_order_acquire) || !g_sl.dlssgModeOn)
+	if (!initialized || !featureDLSSG || !g_dlssgCurrentlyLoaded.load(std::memory_order_acquire) || !g_sl.dlssgModeOn)
 		return;
 	// Streamline asks for the mode off before any swap chain change. The presents already queued take it, then the change runs.
 	if (!SetDLSSGMode(false, g_sl.dlssgCachedDisplayW, g_sl.dlssgCachedDisplayH))

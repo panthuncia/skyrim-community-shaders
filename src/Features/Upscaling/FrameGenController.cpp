@@ -63,9 +63,8 @@ namespace FrameGen
 	PresentationConfig Controller::Presentation(Method a_method)
 	{
 		const auto& upscaling = globals::features::upscaling;
-		// Native bakes the vsync into a presentation layer's swap chain, so DLSS-G's own vsync limit (SL-VSYNC-011) applies here.
-		// Guest forces the sync interval per present instead (Hooks.cpp).
-		const bool dlssgNoVsync = a_method == Method::kDLSSG && RenderGraph::Engine::Native::Active() && !Streamline::GetSingleton()->IsDLSSGVsyncSupported();
+		// A presentation layer's swap chain has the vsync baked in, so DLSS-G's own vsync limit (SL-VSYNC-011) applies here.
+		const bool dlssgNoVsync = a_method == Method::kDLSSG && !Streamline::GetSingleton()->IsDLSSGVsyncSupported();
 		return { .method = a_method, .hdr = IsHDRActive(), .vsync = upscaling.settings.vsync && !dlssgNoVsync, .tearing = upscaling.GetPresentModePreference() != 0 };
 	}
 
@@ -105,7 +104,6 @@ namespace FrameGen
 		j["dlssgOn"] = dlssgModeOn;
 		j["fsrDelivery"] = fsrDelivered == FSRDeliveryState::kDelivered ? "delivered" : fsrDelivered == FSRDeliveryState::kTornDown ? "torn down" : "never";
 		j["fsrVsyncRebakePending"] = fsrVsyncRebakePending;
-		j["faultRecoveryRequested"] = faultRecoveryRequested;
 		j["surface"] = { { "ready", surface.ready }, { "hdr10", surface.hdr10 }, { "format", static_cast<std::uint32_t>(surface.format) }, { "serial", surface.serial } };
 		j["presentation"] = { { "requested", presenter.RequestedSerial() }, { "adopted", presenter.AdoptedSerial() }, { "pending", PresentationRevision::Pending() },
 			{ "wanted", std::format("{}", Presentation(DesiredMethod())) } };
@@ -122,24 +120,6 @@ namespace FrameGen
 
 		if (Upscaling::IsWindowUnusable())
 			return;
-
-		auto* streamline = Streamline::GetSingleton();
-
-		if (faultRecoveryRequested) {
-			if (phase == Phase::kTransitioning) {
-				if (!streamline->IsDLSSGLoadSettled() || !streamline->IsFSRFGLoadSettled() ||
-					streamline->IsDLSSGLoaded() || streamline->IsFSRFGLoaded())
-					return;
-				if (!ActivePresenter().Quiesce(Method::kFSR)) {
-					logger::error("[FrameGen] fault cleanup deferred because command completion could not be proven");
-					return;
-				}
-				StepPhaseCompletion();
-			}
-			if (phase == Phase::kIdle)
-				faultRecoveryRequested = false;
-			return;
-		}
 
 		const Method target = DesiredMethod();
 
@@ -185,7 +165,7 @@ namespace FrameGen
 
 	void Controller::StepDLSSGVsync(Method a_target)
 	{
-		// A presentation layer that keeps the vsync its swap chain was made with (native's) makes a change a replacement.
+		// A presentation layer that keeps the vsync its swap chain was made with makes a change a replacement.
 		if (a_target != Method::kDLSSG || phase != Phase::kIdle || owner != Method::kDLSSG || !Streamline::GetSingleton()->IsDLSSGLoaded())
 			return;
 		const auto layerVsync = ActivePresenter().LayerVsync();
@@ -201,9 +181,8 @@ namespace FrameGen
 			return;
 
 		auto* sl = Streamline::GetSingleton();
-		auto& presenter = ActivePresenter();
 		// The adopted revision's swap chain has the config asked for, and the features' load changes ran with it.
-		if (presenter.AdoptedSerial() < awaitedSerial || !PresentationRevision::Has(awaitedRequest) || !sl->IsDLSSGLoadSettled() ||
+		if (!PresentationRevision::Has(awaitedRequest) || !sl->IsDLSSGLoadSettled() ||
 			!sl->IsFSRFGLoadSettled())
 			return;
 
@@ -225,8 +204,6 @@ namespace FrameGen
 		phaseCompletionRetries = 0;
 		phase = Phase::kIdle;
 		logger::info("[FrameGen] FG method switch settled - present owner: {}", Name(owner));
-
-		presenter.Settled(owner);
 	}
 
 	bool Controller::StepModeTeardown(Method a_target)
@@ -246,33 +223,16 @@ namespace FrameGen
 			logger::warn("[FrameGen] FSR-FG was unloaded before mode teardown - reconciled local state");
 		}
 
-		// Streamline requires DLSS-G to be disabled and drained before teardown.
+		// Streamline requires DLSS-G to be disabled before teardown.
 		if (dlssgModeOn && a_target != Method::kDLSSG) {
 			const auto dims = CurrentDims();
 			if (!sl->SetDLSSGMode(false, dims.displayWidth, dims.displayHeight))
 				return false;
-			// A lost device has nothing left in flight to drain, and waiting on it can never
-			// succeed, so deferring here spins forever -- 17.6k of these in one session even after
-			// the wait itself was latched. Treat the mode as torn down and let the controller move
-			if (!ActivePresenter().Quiesce(Method::kDLSSG)) {
-				static bool deferralReported = false;
-				if (!std::exchange(deferralReported, true))
-					logger::error("[FrameGen] DLSS-G teardown deferred because device idle could not be proven");
-				return false;
-			}
-
 			dlssgModeOn = false;
-			logger::info("[FrameGen] DLSS-G interpolation off + device drained (leaving DLSS-G)");
+			logger::info("[FrameGen] DLSS-G interpolation off (leaving DLSS-G)");
 		}
 
 		if (fsrDelivered == FSRDeliveryState::kDelivered && a_target != Method::kFSR) {
-			if (!ActivePresenter().Quiesce(Method::kFSR)) {
-				// Once only: this re-enters every reconcile.
-				static bool fsrDeferralReported = false;
-				if (!std::exchange(fsrDeferralReported, true))
-					logger::error("[FrameGen] FSR-FG teardown deferred because command completion could not be proven");
-				return false;
-			}
 			const auto& s = globals::features::upscaling.settings;
 			if (!sl->SetFSRFrameGen(false, fsrHDRDelivered,
 					s.fgDebugView, s.fgDebugTearLines, s.fgDebugPacingLines, s.fgShowOnlyGenerated))
@@ -405,15 +365,4 @@ namespace FrameGen
 				numFramesToGenerate, useAuto, useDynamic, dynTargetFps))
 			dlssgModeOn = true;
 	}
-
-	void Controller::NotifyFaultTeardownRequested()
-	{
-		awaitedSerial = ActivePresenter().RequestedSerial();
-		dlssgModeOn = false;
-		fsrDelivered = FSRDeliveryState::kTornDown;
-		fsrVsyncRebakePending = false;
-		faultRecoveryRequested = true;
-		phase = Phase::kTransitioning;
-	}
-
 }

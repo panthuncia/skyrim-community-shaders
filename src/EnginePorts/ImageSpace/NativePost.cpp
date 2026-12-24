@@ -1519,14 +1519,9 @@ namespace RenderGraph::Engine::ImageSpace
 			if (globals::features::upscaling.loaded)
 				Upscaling::AroundEndOfFrame(endOfFrame);
 			else {
-				// What Upscaling does around the effects for the rest of the frame: the anchor, HDR Display's target and the clean scene.
+				// What Upscaling does around the effects for the rest of the frame: the anchor and the clean scene.
 				FrameAnchors::Run(FrameAnchors::Anchor::PostProcessing);
-				auto& hdr = globals::features::hdrDisplay;
-				if (hdr.loaded)
-					hdr.RedirectFramebuffer();
 				endOfFrame();
-				if (hdr.loaded)
-					hdr.RestoreFramebuffer();
 				globals::features::screenshotFeature.SnapshotCleanSceneOnGraph();
 			}
 			++r.native[3];

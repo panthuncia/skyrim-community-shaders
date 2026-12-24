@@ -75,7 +75,6 @@
 #include "Features/SkySync.h"
 #include "Features/Upscaling.h"
 #include "Features/PerformanceOverlay.h"
-#include "Features/Upscaling/DXVKInterop.h"
 #include "Features/Upscaling/FramePresenter.h"
 #include "Features/Upscaling/Streamline.h"
 #include "Features/WindFeature.h"
@@ -1234,9 +1233,6 @@ struct BSInputDeviceManager_PollInputDevices
 			const uint32_t reflexLimitUs = renderedFpsLimit > 0.0 ?
 				static_cast<uint32_t>(std::lround(1000000.0 / renderedFpsLimit)) : 0u;
 			Streamline::GetSingleton()->UpdateReflex(wantReflex, wantReflex && upscaling.settings.reflexBoost, reflexLimitUs);
-			// The present mode follows the frame-rate setting (tear-free only while a cap paces the
-			// output), so it has to be re-evaluated when that setting changes at runtime.
-			upscaling.UpdatePresentModePreference();
 			// Reflex owns the cap outright. DXVK's limiter is gone -- it applied the cap from
 			// Presenter::signalFrame, on the submission thread after the present had already gone
 			// out, which is too late to pace anything, and having a second limiter that could

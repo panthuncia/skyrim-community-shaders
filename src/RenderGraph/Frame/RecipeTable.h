@@ -331,11 +331,11 @@ namespace RenderGraph::Frame::Recipes::Table
 				{ .anchor = Anchor::VolumetricLighting, .clients = { "cs.volumetric-lighting" }, .whole = true },
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.post.composites" } },
 				{ .anchor = Anchor::PostProcessing, .whole = true },
-				{ .anchor = Anchor::Upscale, .clients = { "cs.upscaling", "cs.upscaling.evaluate", "cs.upscaling.display", "cs.engine.skeleton.display-fill" }, .whole = true },
+				{ .anchor = Anchor::Upscale, .clients = { "cs.upscaling.evaluate", "cs.upscaling.display", "cs.engine.skeleton.display-fill" }, .whole = true },
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.post.hdr" } },
 				{ .anchor = Anchor::Tonemap, .clients = { "cs.effects11", "cs.pp" } },
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.post.final", "cs.engine.skeleton.frame@post-chain" } },
-				// Main_PostProcessing after the post chain: kFRAMEBUFFER without the HUD, with the pre-exposure divided out. Then frame
+				// Upscaling::AroundEndOfFrame, after the post chain: kFRAMEBUFFER without the HUD, with the pre-exposure divided out. Then frame
 				// generation's inputs pass, which reads the hudless copy (a whole anchor's taps all reach its first step).
 				// FlickerScope's instances (test runs only) read the clean scene here too.
 				{ .anchor = Anchor::FrameGeneration,

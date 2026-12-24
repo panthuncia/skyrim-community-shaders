@@ -3,7 +3,6 @@
 #if !defined(CS_RELEASE_PROFILE)
 
 #include "DxvkExports.h"
-#include "Features/Upscaling/VkDriverTrace.h"
 #include "Globals.h"
 #include "RenderGraph/DxvkOrgInterop.h"
 #include "Vram/DxvkMemory.h"
@@ -184,14 +183,6 @@ namespace Vram::SpillLab
 			}
 			windowLabel = a_command.substr(18);
 			frameMs.clear();
-			return true;
-		}
-		if (a_command.rfind("dclf:ballast=", 0) == 0) {
-			float priority = 1.0f;
-			const auto mib = static_cast<std::uint32_t>(std::strtoul(a_command.c_str() + 13, nullptr, 10));
-			if (const auto colon = a_command.find(':', 13); colon != std::string::npos)
-				priority = std::strtof(a_command.c_str() + colon + 1, nullptr);
-			logger::info("[SpillLab] ballast: holds {} MiB at priority {}", VkDriverTrace::SetBallast(mib, priority), priority);
 			return true;
 		}
 		return false;
