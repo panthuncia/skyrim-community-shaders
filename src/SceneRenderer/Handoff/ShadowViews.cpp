@@ -80,7 +80,7 @@ namespace SceneRenderer
 			return ShadowReject::Refraction;
 		if (a_blended && !decalLike)
 			return ShadowReject::AlphaBlended;
-		// ShadowCasterFlagFix drops a non-caster from every shadow map, whatever the shadow global.
+		// The engine keeps some non-casters for its volumetric lighting copy. Here a non-caster is in no shadow map.
 		if (!(a_flags & Bit(9)))
 			return ShadowReject::NoCastShadows;
 		if (UtilityShaderDecl(a_flags) == 0)

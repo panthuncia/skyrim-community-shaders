@@ -5,7 +5,6 @@
 #include "EngineFixes/CellFreeDeferFix.h"
 #include "EngineFixes/CullQueueOverflowFix.h"
 #include "EngineFixes/EffectShaderNoDecalsFix.h"
-#include "EngineFixes/EmptyOverlayCullFix.h"
 #include "EngineFixes/GrassCacheReadFix.h"
 #include "EngineFixes/LandAttachLockFix.h"
 #include "EngineFixes/LandQuadBuildFix.h"
@@ -17,17 +16,11 @@
 #include "EngineFixes/RegionLightEmittanceFix.h"
 #include "EngineFixes/ScaleformTargetReleaseFix.h"
 #include "EngineFixes/ShaderTypeFlagFix.h"
-#include "EngineFixes/ShadowCascadeCacheFix.h"
-#include "EngineFixes/ShadowCasterFlagFix.h"
 #include "EngineFixes/ShadowLightRoomListFix.h"
-#include "EngineFixes/ShadowmapCascadeCullingFix.h"
-#include "EngineFixes/ShadowmapCascadeRasterizerFix.h"
 #include "EngineFixes/StreamReleaseFix.h"
 #include "EngineFixes/SunOcclusionPollFix.h"
-#include "EngineFixes/SunShadowMaskFix.h"
 #include "EngineFixes/TextureDoubleReleaseFix.h"
 #include "EngineFixes/WaterCurrentLifetimeFix.h"
-#include "EngineFixes/WaterReflectionCubemapFix.h"
 
 const std::vector<EngineFix*>& EngineFix::GetOnPostPostLoadFixesList()
 {
@@ -36,7 +29,6 @@ const std::vector<EngineFix*>& EngineFix::GetOnPostPostLoadFixesList()
 	static CellFreeDeferFix cellFreeDeferFix;
 	static CullQueueOverflowFix cullQueueOverflowFix;
 	static EffectShaderNoDecalsFix effectShaderNoDecalsFix;
-	static EmptyOverlayCullFix emptyOverlayCullFix;
 	static GrassCacheReadFix grassCacheReadFix;
 	static LandAttachLockFix landAttachLockFix;
 	static LandQuadBuildFix landQuadBuildFix;
@@ -47,17 +39,11 @@ const std::vector<EngineFix*>& EngineFix::GetOnPostPostLoadFixesList()
 	static RegionLightEmittanceFix regionLightEmittanceFix;
 	static ScaleformTargetReleaseFix scaleformTargetReleaseFix;
 	static ShaderTypeFlagFix shaderTypeFlagFix;
-	static ShadowCascadeCacheFix shadowCascadeCacheFix;
-	static ShadowCasterFlagFix shadowCasterFlagFix;
 	static ShadowLightRoomListFix shadowLightRoomListFix;
-	static ShadowmapCascadeCullingFix shadowmapCascadeCullingFix;
-	static ShadowmapRasterizerFix shadowmapRasterizerFix;
 	static StreamReleaseFix streamReleaseFix;
-	static SunShadowMaskFix sunShadowMaskFix;
 	static SunOcclusionPollFix sunOcclusionPollFix;
 	static TextureDoubleReleaseFix textureDoubleReleaseFix;
 	static WaterCurrentLifetimeFix waterCurrentLifetimeFix;
-	static WaterReflectionCubemapFix waterReflectionCubemapFix;
 
 	static std::vector<EngineFix*> fixes = {
 		&autoDynamicResolutionFix,
@@ -65,7 +51,6 @@ const std::vector<EngineFix*>& EngineFix::GetOnPostPostLoadFixesList()
 		&cellFreeDeferFix,
 		&cullQueueOverflowFix,
 		&effectShaderNoDecalsFix,
-		&emptyOverlayCullFix,
 		&grassCacheReadFix,
 		&LandscapeSeamsFix::GetInstance(),
 		&landAttachLockFix,
@@ -77,17 +62,11 @@ const std::vector<EngineFix*>& EngineFix::GetOnPostPostLoadFixesList()
 		&regionLightEmittanceFix,
 		&scaleformTargetReleaseFix,
 		&shaderTypeFlagFix,
-		&shadowCascadeCacheFix,
-		&shadowCasterFlagFix,
 		&shadowLightRoomListFix,
-		&shadowmapCascadeCullingFix,
-		&shadowmapRasterizerFix,
 		&streamReleaseFix,
-		&sunShadowMaskFix,
 		&sunOcclusionPollFix,
 		&textureDoubleReleaseFix,
-		&waterCurrentLifetimeFix,
-		&waterReflectionCubemapFix
+		&waterCurrentLifetimeFix
 	};
 
 	return fixes;

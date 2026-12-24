@@ -5,7 +5,6 @@
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/WindowEntries.h"
 
 #include "Buffer.h"
-#include "EngineFixes/ShadowCascadeCacheFix.h"
 #include "EnginePorts/Engine.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
@@ -84,7 +83,6 @@ namespace
 		UINT width{}, height{};
 		bool written{};
 		bool held{};           // the entries match the depth the shadow map slice currently holds
-		uint32_t drawCount{};  // the shadow map draw the entries were made for
 		bool detectOpenings{};
 		InteriorSunOpenings::Projection openings;
 	};
@@ -1021,9 +1019,7 @@ void InteriorSun::PostShadowMaps()
 		return;
 	for (size_t i = 0; i < kCascadeCount; ++i) {
 		auto& cascade = windows.cascades[i];
-		// A reused cascade's entries stay valid with its depth, unless it was drawn while shaders were off.
-		cascade.held = cascade.held && windows.shadowPhase && !cascade.written && ShadowCascadeCacheFix::IsReused(i) &&
-		               cascade.drawCount == ShadowCascadeCacheFix::DrawCount(i);
+		cascade.held = false;
 	}
 	if (!windows.shadowPhase) {
 		constexpr uint32_t kIdleReleaseFrames = 600;
@@ -1065,7 +1061,6 @@ void InteriorSun::PostShadowMaps()
 				}
 			}
 			cascade.held = true;
-			cascade.drawCount = ShadowCascadeCacheFix::DrawCount(i);
 		}
 		if (cascade.held) {
 			entries[i] = cascade.srv.get();
@@ -1077,10 +1072,8 @@ void InteriorSun::PostShadowMaps()
 
 void InteriorSun::OnSceneTransitionReset(bool)
 {
-	// The shadow maps still hold the previous cell, which a load that opens and closes between frames hides from the cache.
 	for (auto& cascade : windows.cascades)
 		cascade.held = false;
-	ShadowCascadeCacheFix::Invalidate();
 	ReleaseWindowObjects();
 }
 

@@ -26,7 +26,7 @@ namespace SceneRenderer
 			if (desc.FillMode != D3D11_FILL_SOLID)
 				continue;
 			engine.push_back(desc);
-			// Cascades draw with ShadowmapCascadeRasterizerFix's clones, each with its own bias.
+			// The sun's cascades draw with the engine's states, each cascade with its own bias.
 			for (std::uint32_t cascade = 0; cascade < ShadowmapRasterizerFix::maxCascades; ++cascade) {
 				auto clone = desc;
 				ShadowmapRasterizerFix::CascadeRasterDesc(clone, cascade);

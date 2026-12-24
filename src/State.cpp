@@ -25,7 +25,6 @@
 #include "Deferred.h"
 #include "Diagnostics/Sections/Sections.h"
 #include "EngineFixes/LandscapeSeamsFix.h"
-#include "EngineFixes/SunShadowMaskFix.h"
 #include "FeatureIssues.h"
 #include "Features/CSEditor.h"
 #include "Features/DrawcallLimitFix.h"
@@ -436,8 +435,6 @@ void State::WriteCsEngineState()
 {
 	// Landscape Seams Fix releases land geometry the engine dropped (DecRefCount runs engine destructors).
 	LandscapeSeamsFix::GetInstance().Reset();
-	// The sun's mask bits for this update's draws.
-	SunShadowMaskFix::Update();
 	// Reflections are applied to water only: the console's ToggleAR is the engine's only writer of ApplyReflections' flag.
 	if (auto* manager = CS_ENGINE_READ(ImageSpace, Other, RE::ImageSpaceManager::GetSingleton())) {
 		// CommonLib types the field as the effect itself, but the engine keeps a 16-byte struct there: the effect and its flag.
