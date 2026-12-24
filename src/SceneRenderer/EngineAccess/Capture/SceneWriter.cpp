@@ -10,8 +10,8 @@ namespace SceneRenderer::SceneWriter
 	namespace
 	{
 		std::atomic<const SWF_Api*> api{ nullptr };
-		// The oldest provider DCLF runs on: SWF_EVENT_CHILDREN_COMPACTED and SWF_EVENT_MULTIBOUND_MOVED.
-		constexpr std::uint32_t kMinAbiMinor = 16;
+		// The oldest provider DCLF runs on: SWF_HOOK_LIGHTING_ACCEPTS_EFFECT_DATA.
+		constexpr std::uint32_t kMinAbiMinor = 18;
 
 		void LogSink(std::int32_t a_level, const char* a_message)
 		{
@@ -142,7 +142,8 @@ namespace SceneRenderer::SceneWriter
 			"water normals update", "reference enable", "set refraction", "alpha test ref controller update", "effect set material alpha", "effect data set",
 			"animated cell objects", "particles job", "update cell node", "add light", "add bslight", "remove light", "object update",
 			"process queued lights", "cell light colors", "effect get render passes", "cell place 3d", "portal graph commit", "portal graph add",
-			"portal graph remove", "portal graph destroy", "water add", "water flowmap", "dismember show all", "switch child update"
+			"portal graph remove", "portal graph destroy", "water add", "water flowmap", "dismember show all", "switch child update",
+			"lighting accepts effect data"
 		};
 		if (a_event < kEvents.size())
 			return kEvents[a_event];
