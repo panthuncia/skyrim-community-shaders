@@ -55,7 +55,7 @@
 - **[DCLF hot reload](./dclf-hot-reload.md)** - How a shader edit reaches the render graph's live pipelines without a restart
 - **[Shader cache](./shader-cache.md)** - The V2 shader store
 - **[Shader runtime A/B](./shader-runtime-ab.md)** - Comparing a refactored shader against the shipping one in a captured frame
-- **[ORG FX runtime](./org-fx-runtime.md)** - ENB-style `.fx` presets without FX11
+- **[ORG FX runtime](./org-fx-runtime.md)** - How Effects11 loads ENB-style `.fx` presets and runs them on the render graph
 - **[Texture streaming](./texture-streaming.md)** - DCLF's texture streaming and its budget
 
 ## Subsystems
