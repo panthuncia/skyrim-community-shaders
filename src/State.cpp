@@ -309,66 +309,17 @@ void State::Draw(bool a_isCompute)
 		if (currentShader && !a_isCompute)
 			Feature::ApplyDrawHooks();
 
-		if (globals::features::performanceOverlay.loaded && globals::features::performanceOverlay.IsOverlayVisible())
-			Debug();
+		if (currentShader && updateShader && AnnotateDraws()) {
+			BeginPerfEvent(std::format("Draw: CS {}::{:x}::{}", magic_enum::enum_name(currentShader->shaderType.get()), permutationData.PixelShaderDescriptor, currentShader->fxpFilename));
+			SetPerfMarker(std::format("Defines: {}", SIE::ShaderCache::GetDefinesString(*currentShader, permutationData.PixelShaderDescriptor)));
+			EndPerfEvent();
+		}
 
 		// Active Shaders counts draws per frame whether or not the performance overlay is up
 		if (IsDeveloperMode() && shaderTrackingFrameChecker.IsNewFrame())
 			globals::shaderCache->ResetFrameShaderTracking();
 
 		updateShader = false;
-	}
-}
-
-void State::Debug()
-{
-	auto lock = Lock();
-
-	if (frameChecker.IsNewFrame()) {
-		// Smooth draw calls and frame times for all shader types
-		for (int i = 0; i < magic_enum::enum_integer(RE::BSShader::Type::Total) + 1; ++i) {
-			smoothDrawCalls[i] = smoothDrawCalls[i] * static_cast<float>(0.95) + drawCalls[i] * static_cast<float>(0.05);
-			smoothFrameTimePerType[i] = smoothFrameTimePerType[i] * static_cast<float>(0.95) + frameTimePerType[i] * static_cast<float>(0.05);
-		}
-		// Reset counters for next frame
-		for (auto& c : drawCalls)
-			c = 0;
-		for (auto& ft : frameTimePerType)
-			ft = 0.0f;
-
-		// Start timing for this frame
-		if (frameTimingFrequency.QuadPart == 0) {
-			QueryPerformanceFrequency(&frameTimingFrequency);
-		}
-		QueryPerformanceCounter(&frameStartTime);
-		frameTimingActive = true;
-	}
-
-	// Track time for current shader type if timing is active
-	if (frameTimingActive && currentShader) {
-		LARGE_INTEGER currentTime;
-		QueryPerformanceCounter(&currentTime);
-
-		// Calculate elapsed time in milliseconds
-		float elapsed = (currentTime.QuadPart - frameStartTime.QuadPart) * 1000.0f / frameTimingFrequency.QuadPart;
-
-		// Add elapsed time to the current shader type
-		frameTimePerType[magic_enum::enum_integer(currentShader->shaderType.get())] += elapsed;
-		frameTimePerType[magic_enum::enum_integer(RE::BSShader::Type::Total)] += elapsed;
-
-		// Update start time for next measurement
-		frameStartTime = currentTime;
-	}
-
-	if (currentShader) {
-		drawCalls[magic_enum::enum_integer(currentShader->shaderType.get())]++;
-		drawCalls[magic_enum::enum_integer(RE::BSShader::Type::Total)]++;
-	}
-
-	if (currentShader && updateShader && AnnotateDraws()) {
-		BeginPerfEvent(std::format("Draw: CS {}::{:x}::{}", magic_enum::enum_name(currentShader->shaderType.get()), permutationData.PixelShaderDescriptor, currentShader->fxpFilename));
-		SetPerfMarker(std::format("Defines: {}", SIE::ShaderCache::GetDefinesString(*currentShader, permutationData.PixelShaderDescriptor)));
-		EndPerfEvent();
 	}
 }
 
@@ -1607,17 +1558,6 @@ void State::CheckTypedUAVLoadSupport()
 
 void State::SetupResources()
 {
-	for (auto& c : drawCalls)
-		c = 0;
-	for (auto& c : smoothDrawCalls)
-		c = 0;
-	for (auto& ft : frameTimePerType)
-		ft = 0.0f;
-	for (auto& sft : smoothFrameTimePerType)
-		sft = 0.0f;
-
-	frameTimingActive = false;
-
 	auto renderer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer);
 
 	permutationCB = std::make_unique<ConstantBuffer>(ConstantBufferDesc<PermutationCB>(), "State::PermutationCB");
@@ -2140,13 +2080,6 @@ bool State::IsFeatureFavorite(const std::string& featureName)
 {
 	const auto found = favoriteFeatures.find(featureName);
 	return found != favoriteFeatures.end() && found->second;
-}
-
-// --- Utility Method Implementations ---
-
-float State::GetTotalSmoothedDrawCalls() const
-{
-	return static_cast<float>(smoothDrawCalls[magic_enum::enum_integer(RE::BSShader::Type::Total)]);
 }
 
 void State::LoadTheme()

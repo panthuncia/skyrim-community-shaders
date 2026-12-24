@@ -10,6 +10,7 @@
 #include <unordered_set>
 
 #include "CSEditor/EditorWindow.h"
+#include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "Feature.h"
 #include "FeatureIssues.h"
 #include "Features/Effects11/Editor/Effects11Editor.h"
@@ -21,12 +22,12 @@
 #include "IconsTabler.h"
 #include "Menu.h"
 #include "Menu/CursorLoader.h"
-#include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "Menu/FontAtlasState.h"
 #include "Menu/HardwareCursor.h"
-#include "Menu/ImGuiRenderer.h"
 #include "Menu/Icons/helpers/IconFonts.h"
+#include "Menu/ImGuiRenderer.h"
 #include "Menu/SettingsTabRenderer.h"
+#include "Menu/TextureViewer.h"
 #include "Presets/UnifiedPresetCatalog.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/ProgramService.h"
@@ -344,6 +345,7 @@ void OverlayRenderer::RenderOverlay(
 	} const publishAtEnd{ menu };
 	// Engine and game writes from here go through the game-thread queue; the scope catches the ones that do not.
 	const GameThread::UiFrameScope uiFrame;
+	TextureViewer::BeginFrame();
 
 	// Input reaches ImGui only through the queue: the input poll and the window proc add to it, the frame's start takes it.
 	processInputEventQueue();
@@ -654,17 +656,15 @@ void OverlayRenderer::HandleABTesting()
 
 	// Always update test data during TEST phase, regardless of overlay visibility
 	if (abTestingManager->IsEnabled()) {
-		globals::features::performanceOverlay.UpdateAllShaderTestData();
+		globals::features::performanceOverlay.UpdateTestData();
 
 		// Add A/B test aggregator data collection here
 		auto& overlay = globals::features::performanceOverlay;
 		// A test compares the CS passes' GPU time too, so it times passes while it runs.
 		auto [mainRows, summaryRows] = overlay.BuildDrawCallRows(true);
-		std::vector<DrawCallRow> allRows = mainRows;
-		allRows.insert(allRows.end(), summaryRows.begin(), summaryRows.end());
 
 		// Update the A/B test aggregator with current frame data
-		abTestingManager->GetAggregator().OnFrame(allRows);
+		abTestingManager->GetAggregator().OnFrame(summaryRows);
 	}
 
 	// Draw A/B testing overlay

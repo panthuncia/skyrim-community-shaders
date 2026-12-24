@@ -163,4 +163,7 @@ namespace SceneRenderer::Direct
 
 	/** @brief Render thread. The window's counters since the last take. */
 	WindowCounters TakeWindowCounters();
+
+	/** @brief Render thread. The draws by view type of the last frame whose slot was released. Zeros while the frames draw no scene. */
+	const std::array<std::uint32_t, kViewTypes>& LastDrawn();
 }

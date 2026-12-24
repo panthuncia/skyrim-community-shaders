@@ -228,6 +228,18 @@ struct DrawcallLimitFix : Feature
 	};
 	/** @brief Any thread. */
 	static PluginLocalMaps GetPluginLocalMaps();
+	/** @brief The scene's draws in the last finished frame. Nothing for those the GPU picks, whose number is not read back. */
+	struct DrawCounts
+	{
+		std::uint32_t main = 0, decals = 0, forward = 0, refraction = 0, water = 0;
+		std::optional<std::uint32_t> sunShadows, localShadows;  // spot and point lights
+		std::optional<std::uint32_t> otherViews;                // sky and rain occlusion, and the view sets
+
+		/** @brief Every counted draw. */
+		std::uint32_t Total() const { return main + decals + forward + refraction + water + sunShadows.value_or(0) + localShadows.value_or(0) + otherViews.value_or(0); }
+	};
+	/** @brief Render thread. The CPU pipeline's counts, or for a GPU-driven main view its last sampled count. */
+	static DrawCounts GetDrawCounts();
 	/** @brief The feature's state for the diagnostic capture. */
 	struct CaptureInfo
 	{

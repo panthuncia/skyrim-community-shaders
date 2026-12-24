@@ -4,7 +4,7 @@
  *
  * This module provides comprehensive performance monitoring capabilities including:
  * - Real-time FPS and frame time tracking with configurable update intervals
- * - Interactive draw call analysis with per-shader type performance breakdown
+ * - Scene draw calls by view
  * - VRAM usage monitoring with visual progress bars
  * - Frame time graphs for pre and post-frame generation analysis
  * - A/B testing support for performance comparison between configurations
@@ -18,11 +18,10 @@
  */
 
 #include "PerformanceOverlay.h"
-#include "Snapshot/Publication.h"
-#include "Utils/FrameTiming.h"
 #include "CSEditor/Browser/BrowserWidgets.h"
 #include "CSEditor/SceneManager/SceneSettingsManager.h"
 #include "Feature.h"
+#include "Features/DrawcallLimitFix.h"
 #include "Features/PerformanceOverlay/ABTesting/ABTestAggregator.h"
 #include "Features/PerformanceOverlay/ABTesting/ABTesting.h"
 #include "Features/Upscaling.h"
@@ -33,9 +32,11 @@
 #include "Input/InputThread.h"
 #include "Menu.h"
 #include "Menu/ProfilingRenderer.h"
+#include "Snapshot/Publication.h"
 #include "State.h"
 #include "Utils/FileSystem.h"
 #include "Utils/Format.h"
+#include "Utils/FrameTiming.h"
 #include "Utils/Game.h"
 #include "Utils/UI.h"
 
@@ -117,26 +118,10 @@ auto MakeMetricColumn(const auto& theme, auto valueGetter, auto colorGetter, aut
 }
 
 // --- Helper Functions ---
-/** @brief Smoothed CPU wait in Present, capped at the unattributed frame time it is carved from. */
-static float CalculatePresentTime(float unattributedTime)
+/** @brief Smoothed CPU wait in Present, capped at the frame time it is part of. */
+static float CalculatePresentTime(float a_frameTime)
 {
-	return std::min(globals::state->smoothPresentTimeMs, std::max(0.0f, unattributedTime));
-}
-
-/**
-  * @brief Calculates summary data (Other frame time, percentages, cost per call) from measured sum
-  * @param smoothedFrameTime The total smoothed frame time
-  * @param measuredSum The sum of measured frame times
-  * @return Tuple of (otherFrameTime excluding Present and clamped at zero, otherPercent, totalCostPerCall)
-  */
-static std::tuple<float, float, float> CalculateSummaryData(float smoothedFrameTime, float measuredSum)
-{
-	float totalSmoothedDrawCalls = globals::state->GetTotalSmoothedDrawCalls();
-	float unattributedTime = Util::CalculateOtherFrameTime(smoothedFrameTime, measuredSum);
-	float otherFrameTime = std::max(0.0f, unattributedTime - CalculatePresentTime(unattributedTime));
-	float otherPercent = Util::CalculatePercentage(otherFrameTime, smoothedFrameTime);
-	float totalCostPerCall = Util::CalculateCostPerCall(smoothedFrameTime, totalSmoothedDrawCalls);
-	return { otherFrameTime, otherPercent, totalCostPerCall };
+	return std::min(globals::state->smoothPresentTimeMs, std::max(0.0f, a_frameTime));
 }
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
@@ -164,18 +149,6 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	HighlightStutters,
 	HiddenProfilerGroups)
 
-static const std::unordered_map<RE::BSShader::Type, std::string> kShaderTypeTooltips = {
-	{ RE::BSShader::Type::Grass, "Draw calls using the Grass shader. Typically many, but each is usually cheap." },
-	{ RE::BSShader::Type::Sky, "Draw calls for the sky dome, clouds, and related effects." },
-	{ RE::BSShader::Type::Water, "Draw calls for water surfaces and effects." },
-	{ RE::BSShader::Type::Lighting, "Draw calls for dynamic and static lighting passes." },
-	{ RE::BSShader::Type::Effect, "Draw calls for special effects, particles, and post-processing." },
-	{ RE::BSShader::Type::Utility, "Draw calls for utility passes, such as shadow masks or G-buffer fills." },
-	{ RE::BSShader::Type::DistantTree, "Draw calls for distant tree rendering (LOD vegetation)." },
-	{ RE::BSShader::Type::Particle, "Draw calls for particle systems (smoke, sparks, etc.)." },
-	{ RE::BSShader::Type::BloodSplatter, "Draw calls for blood splatter effects." },
-	{ RE::BSShader::Type::ImageSpace, "Draw calls for image space post-processing effects." }
-};
 // ============================================================================
 // VIRTUAL OVERRIDES (Feature.h interface)
 // ============================================================================
@@ -473,8 +446,6 @@ void PerformanceOverlay::DrawOverlay()
 	// Build draw call rows ONCE per frame and reuse
 	// Only the pass breakdown times passes: the profiler records a timestamp per pass while something keeps it active.
 	auto [mainRows, summaryRows] = this->BuildDrawCallRows(this->settings.ShowPassBreakdown);
-	std::vector<DrawCallRow> allRows = mainRows;
-	allRows.insert(allRows.end(), summaryRows.begin(), summaryRows.end());
 
 	// Set window flags - no decoration and only movable when ShowBorder is true
 	ImGuiWindowFlags windowFlags = ImGuiWindowFlags_NoDecoration;
@@ -540,7 +511,7 @@ void PerformanceOverlay::DrawOverlay()
 	ImGui::SetWindowFontScale(1.0f);  // Reset font scale
 
 	// --- A/B Test Section ---
-	DrawABTestSection(allRows);
+	DrawABTestSection(summaryRows);
 
 	ImGui::End();
 	ImGui::PopStyleVar(2);   // WindowPadding, WindowBorderSize
@@ -648,14 +619,11 @@ ABTestAggregator& PerformanceOverlay::GetABTestAggregator()
   *
   * This function renders a detailed table showing performance metrics for both Variant A (USER config)
   * and Variant B (TEST config), including:
-  * - Average and median frame times for each shader type
+  * - Average and median frame times for the frame and its parts
   * - Performance deltas and percentage differences
   * - Color-coded indicators for better/worse performance
   * - Statistical validity assessment with tooltips
   * - Sortable columns for easy analysis
-  *
-  * The table provides both main rows (individual shader types) and summary rows (Total, Other)
-  * to give users a complete picture of performance differences between configurations.
   *
   * @note This function requires an active A/B test with aggregated results
   */
@@ -672,8 +640,8 @@ void PerformanceOverlay::DrawABTestResultsTable()
 
 	DrawABTestStatisticalValidity(theme, aggregator);
 
-	std::vector<DrawCallRow> mainRows, summaryRows;
-	ConvertABTestResultsToRows(results, mainRows, summaryRows);
+	std::vector<DrawCallRow> rows;
+	ConvertABTestResultsToRows(results, rows);
 
 	ABTestLegends legends = BuildABTestLegends(theme);
 
@@ -681,20 +649,19 @@ void PerformanceOverlay::DrawABTestResultsTable()
 
 	std::vector<std::function<bool(const DrawCallRow&, const DrawCallRow&, bool)>> sorters;
 	for (const auto& col : columns) sorters.push_back(col.sortFunc);
-	std::vector<DrawCallRow> mainRowsCopy = mainRows;
-	std::vector<DrawCallRow> summaryRowsCopy = summaryRows;
+	std::vector<DrawCallRow> viewRows;  // none, so the summary rows keep their order
 	Util::ShowSortedStringTableCustom<DrawCallRow>(
 		"ABTestResultsTable",
 		[&columns]() { std::vector<std::string> h; for (const auto& c : columns) h.push_back(c.header); return h; }(),
-		mainRowsCopy,
-		0,     // Default sort column (Shader Type)
+		viewRows,
+		0,     // Default sort column (the label)
 		true,  // Default ascending
 		sorters,
 		[&columns](int rowIdx, int colIdx, const DrawCallRow& row) {
 			(void)rowIdx;
 			columns[colIdx].cellRender(row, colIdx);
 		},
-		summaryRowsCopy);
+		rows);
 }
 
 /**
@@ -763,53 +730,34 @@ void PerformanceOverlay::DrawABTestStatisticalValidity(const Menu::ThemeSettings
   * @brief Converts A/B test aggregated results into table rows
   *
   * This function transforms aggregated A/B test statistics into DrawCallRow structures
-  * suitable for display in the performance overlay table. It separates main shader type
-  * rows from summary rows (Total, Other) and assigns appropriate tooltips.
+  * suitable for display in the performance overlay table, with their tooltips.
   *
   * @param results The aggregated A/B test results
-  * @param mainRows Output vector for individual shader type rows
-  * @param summaryRows Output vector for summary rows (Total, Other)
+  * @param rows Output vector, one row per result
   */
-void PerformanceOverlay::ConvertABTestResultsToRows(const std::vector<AggregatedDrawCallStats>& results, std::vector<DrawCallRow>& mainRows, std::vector<DrawCallRow>& summaryRows) const
+void PerformanceOverlay::ConvertABTestResultsToRows(const std::vector<AggregatedDrawCallStats>& results, std::vector<DrawCallRow>& rows) const
 {
-	mainRows.clear();
-	summaryRows.clear();
+	rows.clear();
 	for (const auto& stat : results) {
 		DrawCallRow row;
 		row.label = stat.label;
 		row.shaderType = stat.shaderType;
 		row.frameTime = stat.meanA;
 		row.percent = (stat.meanA > 0.0f) ? (stat.meanA / (stat.meanA + stat.meanB) * 100.0f) : 0.0f;
-		row.costPerCall = stat.medianA;
-		row.enabled = true;
+		row.median = stat.medianA;
 		row.testFrameTime = stat.meanB;
-		row.testCostPerCall = stat.medianB;
-		if (row.shaderType >= 0) {
-			auto shaderType = static_cast<RE::BSShader::Type>(row.shaderType);
-			auto tipIt = kShaderTypeTooltips.find(shaderType);
-			if (tipIt != kShaderTypeTooltips.end()) {
-				row.tooltip = tipIt->second;
-			} else {
-				row.tooltip = "Draw calls for this shader type.";
-			}
-		} else {
-			auto maybeSpecialType = magic_enum::enum_cast<SpecialShaderType>(row.shaderType);
-			if (maybeSpecialType.has_value()) {
-				switch (*maybeSpecialType) {
-				case SpecialShaderType::Total:
-					row.tooltip = "Total frame time.";
-					break;
-				case SpecialShaderType::Other:
-					row.tooltip = "Frame time not attributed to any measured shader type. This includes UI, post-processing, engine work, and any GPU activity not directly measured by the overlay.";
-					break;
-				}
-			}
+		row.testMedian = stat.medianB;
+		switch (static_cast<SpecialShaderType>(row.shaderType)) {
+		case SpecialShaderType::Total:
+			row.tooltip = "Total frame time.";
+			break;
+		case SpecialShaderType::Other:
+			row.tooltip = "Frame time not spent waiting in Present.";
+			break;
+		default:
+			break;
 		}
-		if (row.shaderType < 0) {
-			summaryRows.push_back(row);
-		} else {
-			mainRows.push_back(row);
-		}
+		rows.push_back(row);
 	}
 }
 
@@ -828,9 +776,8 @@ ABTestLegends PerformanceOverlay::BuildABTestLegends(const Menu::ThemeSettings& 
 	ABTestLegends legends;
 
 	legends.shaderType = {
-		"Shader Type",
-		{ { "Shader Type: The type of shader being measured.", theme.Palette.Text },
-			{ "Click to toggle shader on/off for performance testing.", theme.Palette.Text } }
+		"Time",
+		{ { "Time: The part of the frame being measured.", theme.Palette.Text } }
 	};
 
 	legends.aAvg = {
@@ -1064,13 +1011,13 @@ std::vector<ColumnConfig> PerformanceOverlay::BuildABTestResultsTableColumns(con
 			} },
 		{ legends.aMedian.header,
 			[theme, legends](const DrawCallRow& row, int) {
-				float value = row.costPerCall;
-				// Color A median relative to B median (stored in testCostPerCall for now)
+				float value = row.median;
+				// Color A median relative to B median
 				ImVec4 color = theme.Palette.Text;
-				if (row.testCostPerCall.has_value()) {
-					if (value < *row.testCostPerCall) {
+				if (row.testMedian.has_value()) {
+					if (value < *row.testMedian) {
 						color = theme.StatusPalette.SuccessColor;  // A is better (lower) than B
-					} else if (value > *row.testCostPerCall) {
+					} else if (value > *row.testMedian) {
 						color = theme.StatusPalette.Error;  // A is worse (higher) than B
 					}
 				}
@@ -1090,7 +1037,7 @@ std::vector<ColumnConfig> PerformanceOverlay::BuildABTestResultsTableColumns(con
 					}
 				}
 			},
-			[](const DrawCallRow& a, const DrawCallRow& b, bool asc) { return asc ? (a.costPerCall < b.costPerCall) : (a.costPerCall > b.costPerCall); },
+			[](const DrawCallRow& a, const DrawCallRow& b, bool asc) { return asc ? (a.median < b.median) : (a.median > b.median); },
 			[legends]() {
 				if (ImGui::IsItemHovered()) {
 					if (auto _tt = Util::HoverTooltipWrapper()) {
@@ -1100,16 +1047,16 @@ std::vector<ColumnConfig> PerformanceOverlay::BuildABTestResultsTableColumns(con
 			} },
 		{ legends.bMedian.header,
 			[theme, legends](const DrawCallRow& row, int) {
-				if (!row.testCostPerCall.has_value()) {
+				if (!row.testMedian.has_value()) {
 					ImGui::TextDisabled("-");
 					return;
 				}
-				float value = *row.testCostPerCall;
+				float value = *row.testMedian;
 				// Color B median relative to A median
 				ImVec4 color = theme.Palette.Text;
-				if (value < row.costPerCall) {
+				if (value < row.median) {
 					color = theme.StatusPalette.SuccessColor;  // B is better (lower) than A
-				} else if (value > row.costPerCall) {
+				} else if (value > row.median) {
 					color = theme.StatusPalette.Error;  // B is worse (higher) than A
 				}
 				ImGui::PushStyleColor(ImGuiCol_Text, color);
@@ -1129,8 +1076,8 @@ std::vector<ColumnConfig> PerformanceOverlay::BuildABTestResultsTableColumns(con
 				}
 			},
 			[](const DrawCallRow& a, const DrawCallRow& b, bool asc) {
-				float aVal = a.testCostPerCall.value_or(FLT_MAX);
-				float bVal = b.testCostPerCall.value_or(FLT_MAX);
+				float aVal = a.testMedian.value_or(FLT_MAX);
+				float bVal = b.testMedian.value_or(FLT_MAX);
 				return asc ? (aVal < bVal) : (aVal > bVal);
 			},
 			[legends]() {
@@ -1142,11 +1089,11 @@ std::vector<ColumnConfig> PerformanceOverlay::BuildABTestResultsTableColumns(con
 			} },
 		{ legends.medianDelta.header,
 			[theme, legends](const DrawCallRow& row, int) {
-				if (!row.testCostPerCall.has_value()) {
+				if (!row.testMedian.has_value()) {
 					ImGui::TextDisabled("-");
 					return;
 				}
-				float delta = *row.testCostPerCall - row.costPerCall;
+				float delta = *row.testMedian - row.median;
 				// Color based on delta
 				ImVec4 color = theme.Palette.Text;
 				if (delta < 0.0f) {
@@ -1160,12 +1107,12 @@ std::vector<ColumnConfig> PerformanceOverlay::BuildABTestResultsTableColumns(con
 				ImGui::PopStyleColor();
 				if (ImGui::IsItemHovered()) {
 					if (auto _tt = Util::HoverTooltipWrapper()) {
-						if (row.label == "Total:" && row.testCostPerCall.has_value()) {
+						if (row.label == "Total:" && row.testMedian.has_value()) {
 							Util::ColoredTextLines fpsTooltip{
 								{ "Median Delta (B - A):", ImVec4(1.0f, 1.0f, 1.0f, 1.0f) },
 								{ "", ImVec4(1.0f, 1.0f, 1.0f, 1.0f) },
-								{ std::format("A (USER) Median FPS: {:.2f}", Util::CalcFPS(row.costPerCall)), ImVec4(1.0f, 1.0f, 1.0f, 1.0f) },
-								{ std::format("B (TEST) Median FPS: {:.2f}", Util::CalcFPS(*row.testCostPerCall)), ImVec4(1.0f, 1.0f, 1.0f, 1.0f) },
+								{ std::format("A (USER) Median FPS: {:.2f}", Util::CalcFPS(row.median)), ImVec4(1.0f, 1.0f, 1.0f, 1.0f) },
+								{ std::format("B (TEST) Median FPS: {:.2f}", Util::CalcFPS(*row.testMedian)), ImVec4(1.0f, 1.0f, 1.0f, 1.0f) },
 								{ "", ImVec4(1.0f, 1.0f, 1.0f, 1.0f) },
 								{ "Median is less sensitive to outliers than average.", ImVec4(1.0f, 1.0f, 1.0f, 1.0f) }
 							};
@@ -1177,8 +1124,8 @@ std::vector<ColumnConfig> PerformanceOverlay::BuildABTestResultsTableColumns(con
 				}
 			},
 			[](const DrawCallRow& a, const DrawCallRow& b, bool asc) {
-				float aDelta = a.testCostPerCall.value_or(0.0f) - a.costPerCall;
-				float bDelta = b.testCostPerCall.value_or(0.0f) - b.costPerCall;
+				float aDelta = a.testMedian.value_or(0.0f) - a.median;
+				float bDelta = b.testMedian.value_or(0.0f) - b.median;
 				return asc ? (aDelta < bDelta) : (aDelta > bDelta);
 			},
 			[legends]() {
@@ -1202,9 +1149,9 @@ std::vector<ColumnConfig> PerformanceOverlay::BuildABTestResultsTableColumns(con
   * - Settings difference comparison table
   * - A/B test controls (clear results, show/hide settings diff)
   *
-  * @param allRows The current draw call rows for data collection
+  * @param a_rows The current summary rows for data collection
   */
-void PerformanceOverlay::DrawABTestSection(const std::vector<DrawCallRow>& allRows)
+void PerformanceOverlay::DrawABTestSection(const std::vector<DrawCallRow>& a_rows)
 {
 	auto* menu = Menu::GetSingleton();
 	auto* abTestingManager = ABTestingManager::GetSingleton();
@@ -1241,7 +1188,7 @@ void PerformanceOverlay::DrawABTestSection(const std::vector<DrawCallRow>& allRo
 
 	// --- A/B Test Data Collection ---
 	if (abTestingEnabled) {
-		aggregator.OnFrame(allRows);  // Pass both main and summary rows
+		aggregator.OnFrame(a_rows);
 	}
 
 	// Display A/B test results if available
@@ -1360,23 +1307,16 @@ void PerformanceOverlay::DrawABTestSection(const std::vector<DrawCallRow>& allRo
 // Private helper for table rendering
 void PerformanceOverlay::DrawDrawCallsTable(const std::vector<DrawCallRow>& mainRows, const std::vector<DrawCallRow>& summaryRows)
 {
-	static bool clearTestDataRequested = false;
-	auto& overlay = globals::features::performanceOverlay;
 	auto* menu = Menu::GetSingleton();
 	const auto& theme = menu->GetTheme();
 
-	// Capture test data and handle clear button
-	overlay.CaptureTestData();
-	bool anyTestData = !overlay.testData.empty();
-	if (anyTestData) {
-		if (Util::Button(T(TKEY("clear_test_data"), "Clear Test Data"))) {
-			clearTestDataRequested = true;
-		}
-	}
+	if (!testData.empty() && Util::Button(T(TKEY("clear_test_data"), "Clear Test Data")))
+		testData.clear();
+	const bool anyTestData = !testData.empty();
 
 	// Build legends and column configurations
-	auto legends = overlay.BuildDrawCallLegends(theme, anyTestData);
-	auto columns = overlay.BuildDrawCallTableColumns(theme, legends, anyTestData);
+	auto legends = BuildDrawCallLegends(theme);
+	auto columns = BuildDrawCallTableColumns(theme, legends, anyTestData);
 
 	// Build sorters
 	std::vector<std::function<bool(const DrawCallRow&, const DrawCallRow&, bool)>> sorters;
@@ -1386,43 +1326,32 @@ void PerformanceOverlay::DrawDrawCallsTable(const std::vector<DrawCallRow>& main
 	std::vector<DrawCallRow> mainRowsCopy = mainRows;
 	std::vector<DrawCallRow> summaryRowsCopy = summaryRows;
 
-	// Create table row handler
-	auto rowHandler = overlay.CreateTableRowHandler(columns);
-
 	// Render the table
 	Util::ShowSortedStringTableCustom<DrawCallRow>(
 		"DrawCallOverlayTable",
 		[&columns]() { std::vector<std::string> h; for (const auto& c : columns) h.push_back(c.header); return h; }(),
 		mainRowsCopy,
-		0,     // Default sort column (Shader Type)
+		0,     // Default sort column (the label)
 		true,  // Default ascending
 		sorters,
-		rowHandler,
+		[&columns](int, int colIdx, const DrawCallRow& row) { columns[colIdx].cellRender(row, colIdx); },
 		summaryRowsCopy,
 		ImVec2(0.0f, 0.0f),
 		ImGuiTableFlags_Sortable | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_PadOuterX);
-
-	// Handle clear test data request
-	if (clearTestDataRequested) {
-		overlay.ClearTestData();
-		clearTestDataRequested = false;
-	}
 }
 
-DrawCallLegends PerformanceOverlay::BuildDrawCallLegends(const Menu::ThemeSettings& theme, bool anyTestData) const
+DrawCallLegends PerformanceOverlay::BuildDrawCallLegends(const Menu::ThemeSettings& theme) const
 {
-	(void)anyTestData;
 	DrawCallLegends legends;
 
 	legends.shaderType = {
-		"Shader Type",
-		{ { "Shader Type: The type of shader being measured.", theme.Palette.Text },
-			{ "Click to toggle shader on/off for performance testing.", theme.Palette.Text } }
+		T(TKEY("view"), "View"),
+		{ { T(TKEY("view_tooltip"), "The view of the scene the draws belong to. Draws outside the scene (sky, interface, full-screen passes) aren't counted.\nThe pass breakdown shows what each pass costs."), theme.Palette.Text } }
 	};
 
 	legends.drawCalls = {
 		"Draw Calls",
-		{ { "Draw Calls: Number of draw calls for this shader type in the current frame.", theme.Palette.Text } }
+		{ { T(TKEY("scene_draws_tooltip"), "Scene draws in the last finished frame."), theme.Palette.Text } }
 	};
 
 	legends.frameTime = {
@@ -1435,28 +1364,8 @@ DrawCallLegends PerformanceOverlay::BuildDrawCallLegends(const Menu::ThemeSettin
 			{ "  > 5 ms", theme.StatusPalette.Error } }
 	};
 
-	legends.costPerCall = {
-		"Cost/Call",
-		{ { "Cost/Call: Average time per draw call for this shader type.", theme.Palette.Text },
-			{ "", theme.Palette.Text },
-			{ "Color Legend (ms/call):", theme.Palette.Text },
-			{ "  <= 0.05 ms/call", theme.StatusPalette.SuccessColor },
-			{ "  > 0.05 ms and <= 0.2 ms/call", theme.StatusPalette.Warning },
-			{ "  > 0.2 ms/call", theme.StatusPalette.Error } }
-	};
-
 	legends.testFrameTime = {
 		"Test Frame Time (%)",
-		{ { GetTestDataTooltip(), theme.Palette.Text },
-			{ "", theme.Palette.Text },
-			{ "Color Legend (compared to live data):", theme.Palette.Text },
-			{ "  Better (lower than live)", theme.StatusPalette.SuccessColor },
-			{ "  Worse (higher than live)", theme.StatusPalette.Error },
-			{ "  Same as live", theme.Palette.Text } }
-	};
-
-	legends.testCostPerCall = {
-		"Test Cost/Call",
 		{ { GetTestDataTooltip(), theme.Palette.Text },
 			{ "", theme.Palette.Text },
 			{ "Color Legend (compared to live data):", theme.Palette.Text },
@@ -1473,26 +1382,11 @@ std::vector<ColumnConfig> PerformanceOverlay::BuildDrawCallTableColumns(const Me
 	// Build column configurations
 	std::vector<ColumnConfig> columns = {
 		{ legends.shaderType.header,
-			[theme, this](const DrawCallRow& row, int) {
-				if (!row.enabled)
-					ImGui::PushStyleColor(ImGuiCol_Text, theme.StatusPalette.Disable);
-				bool wasEnabled = row.enabled;
-				if (Util::Selectable(row.label.c_str(), false)) {
-					auto maybeType = magic_enum::enum_cast<RE::BSShader::Type>(row.shaderType);
-					if (maybeType.has_value()) {
-						auto classIndex = magic_enum::enum_integer(*maybeType) - 1;
-						if (classIndex >= 0 && classIndex < magic_enum::enum_integer(RE::BSShader::Type::Total) - 1) {
-							HandleShaderToggle(row, wasEnabled);
-						}
-					}
-				}
-				if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByPopup | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
-					if (auto _tt = Util::HoverTooltipWrapper()) {
+			[](const DrawCallRow& row, int) {
+				ImGui::TextUnformatted(row.label.c_str());
+				if (!row.tooltip.empty() && ImGui::IsItemHovered())
+					if (auto _tt = Util::HoverTooltipWrapper())
 						ImGui::TextUnformatted(row.tooltip.c_str());
-					}
-				}
-				if (!row.enabled)
-					ImGui::PopStyleColor();
 			},
 			[](const DrawCallRow& a, const DrawCallRow& b, bool asc) { return asc ? (a.label < b.label) : (a.label > b.label); },
 			[legends]() {
@@ -1509,15 +1403,6 @@ std::vector<ColumnConfig> PerformanceOverlay::BuildDrawCallTableColumns(const Me
 				} else {
 					ImGui::Text("%d", row.drawCalls);
 				}
-				if (ImGui::IsItemHovered()) {
-					if (auto _tt = Util::HoverTooltipWrapper()) {
-						if (row.drawCalls == kDrawCallsNotApplicable) {
-							ImGui::TextUnformatted(T(TKEY("draw_calls_not_applicable"), "Draw Calls: Not applicable for unmeasured GPU time."));
-						} else {
-							ImGui::TextUnformatted(T(TKEY("draw_calls_tooltip"), "Draw Calls: Number of draw calls for this shader type in the current frame."));
-						}
-					}
-				}
 			},
 			[](const DrawCallRow& a, const DrawCallRow& b, bool asc) { return asc ? (a.drawCalls < b.drawCalls) : (a.drawCalls > b.drawCalls); },
 			[legends]() {
@@ -1531,7 +1416,7 @@ std::vector<ColumnConfig> PerformanceOverlay::BuildDrawCallTableColumns(const Me
 
 	columns.push_back(ColumnConfig{
 		legends.frameTime.header,
-		MakeMetricColumn(theme, [](const DrawCallRow& row) { return row.frameTime; }, [](const auto& theme, float value, const DrawCallRow& row) {
+		MakeMetricColumn(theme, [](const DrawCallRow& row) { return row.shaderType < 0 ? std::optional(row.frameTime) : std::nullopt; }, [](const auto& theme, float value, const DrawCallRow& row) {
 			if (magic_enum::enum_cast<SpecialShaderType>(row.shaderType).has_value()) {
 				return theme.Palette.Text;
 			}
@@ -1539,19 +1424,6 @@ std::vector<ColumnConfig> PerformanceOverlay::BuildDrawCallTableColumns(const Me
 			 if (ImGui::IsItemHovered()) {
 				 if (auto _tt = Util::HoverTooltipWrapper()) {
 					 Util::DrawColoredMultiLineTooltip(legends.frameTime.tooltip);
-				 }
-			 } } });
-
-	columns.push_back(ColumnConfig{
-		legends.costPerCall.header,
-		MakeMetricColumn(theme, [](const DrawCallRow& row) { return row.costPerCall; }, [](const auto& theme, float value, const DrawCallRow& row) {
-			if (magic_enum::enum_cast<SpecialShaderType>(row.shaderType).has_value()) {
-				return theme.Palette.Text;
-			}
-			return Util::GetThresholdColor(value, PerformanceOverlay::Settings::kCostPerCallGoodThreshold, PerformanceOverlay::Settings::kCostPerCallWarningThreshold, theme.StatusPalette.SuccessColor, theme.StatusPalette.Warning, theme.StatusPalette.Error); }, [](float value, const DrawCallRow&) { return (value < PerformanceOverlay::Settings::kMicrosecondThreshold && value > 0.0f) ? Util::FormatMicroseconds(value * 1000.0f) : Util::FormatMilliseconds(value); }, legends.costPerCall.tooltip), [](const DrawCallRow& a, const DrawCallRow& b, bool asc) { return asc ? (a.costPerCall < b.costPerCall) : (a.costPerCall > b.costPerCall); }, [legends]() {
-			 if (ImGui::IsItemHovered()) {
-				 if (auto _tt = Util::HoverTooltipWrapper()) {
-					 Util::DrawColoredMultiLineTooltip(legends.costPerCall.tooltip);
 				 }
 			 } } });
 
@@ -1564,30 +1436,13 @@ std::vector<ColumnConfig> PerformanceOverlay::BuildDrawCallTableColumns(const Me
 						 return theme.StatusPalette.SuccessColor;
 					 if (value > row.frameTime)
 						 return theme.StatusPalette.Error;
-					 return theme.Palette.Text; }, [this](float value, const DrawCallRow& row) { return Util::FormatMilliseconds(value) + " (" + Util::FormatPercent(testData[row.shaderType].percent) + ")"; }, legends.testFrameTime.tooltip), [](const DrawCallRow& a, const DrawCallRow& b, bool asc) {
+					 return theme.Palette.Text; }, [this](float value, const DrawCallRow& row) { return Util::FormatMilliseconds(value) + " (" + Util::FormatPercent(testData.at(row.shaderType).percent) + ")"; }, legends.testFrameTime.tooltip), [](const DrawCallRow& a, const DrawCallRow& b, bool asc) {
 				 float aVal = a.testFrameTime.value_or(FLT_MAX);
 				 float bVal = b.testFrameTime.value_or(FLT_MAX);
 				 return asc ? (aVal < bVal) : (aVal > bVal); }, [legends]() {
 				 if (ImGui::IsItemHovered()) {
 					 if (auto _tt = Util::HoverTooltipWrapper()) {
 						 Util::DrawColoredMultiLineTooltip(legends.testFrameTime.tooltip);
-					 }
-				 } } });
-
-		columns.push_back(ColumnConfig{
-			legends.testCostPerCall.header,
-			MakeMetricColumn(theme, [](const DrawCallRow& row) { return row.testCostPerCall; }, [](const auto& theme, float value, const DrawCallRow& row) {
-					 if (value < row.costPerCall)
-						 return theme.StatusPalette.SuccessColor;
-					 if (value > row.costPerCall)
-						 return theme.StatusPalette.Error;
-					 return theme.Palette.Text; }, [](float value, const DrawCallRow&) { return (value < PerformanceOverlay::Settings::kMicrosecondThreshold && value > 0.0f) ? Util::FormatMicroseconds(value * 1000.0f) : Util::FormatMilliseconds(value); }, legends.testCostPerCall.tooltip), [](const DrawCallRow& a, const DrawCallRow& b, bool asc) {
-				 float aVal = a.testCostPerCall.value_or(FLT_MAX);
-				 float bVal = b.testCostPerCall.value_or(FLT_MAX);
-				 return asc ? (aVal < bVal) : (aVal > bVal); }, [legends]() {
-				 if (ImGui::IsItemHovered()) {
-					 if (auto _tt = Util::HoverTooltipWrapper()) {
-						 Util::DrawColoredMultiLineTooltip(legends.testCostPerCall.tooltip);
 					 }
 				 } } });
 	}
@@ -1597,384 +1452,64 @@ std::vector<ColumnConfig> PerformanceOverlay::BuildDrawCallTableColumns(const Me
 
 std::pair<std::vector<DrawCallRow>, std::vector<DrawCallRow>> PerformanceOverlay::BuildDrawCallRows(bool a_timePasses) const
 {
-	std::vector<DrawCallRow> mainRows;
-	float smoothedFrameTime = static_cast<float>(this->state.smoothFrameTimeMs);
-	float measuredSum = 0.0f;
-
-	globals::state->ForEachShaderTypeWithMetrics([&mainRows, &measuredSum, smoothedFrameTime, this](auto type, int typeIndex, float drawCalls, float frameTime, float percent, float costPerCall) {
-		bool enabled = globals::state->enabledClasses[typeIndex - 1];
-		std::optional<float> testFrameTime, testCostPerCall;
-		auto it = this->testData.find(typeIndex);
-		if (it != this->testData.end()) {
-			testFrameTime = it->second.frameTime;
-			testCostPerCall = it->second.costPerCall;
-		}
-		std::string label = std::string(magic_enum::enum_name(type)) + ":";
-		std::string tooltip = "Draw calls for this shader type.";
-		auto tipIt = kShaderTypeTooltips.find(type);
-		if (tipIt != kShaderTypeTooltips.end()) {
-			tooltip = tipIt->second;
-		}
-		mainRows.push_back({ label, typeIndex, static_cast<int>(drawCalls), frameTime, percent, costPerCall, tooltip, enabled, testFrameTime, testCostPerCall });
-		measuredSum += frameTime;
-	});
-
-	auto [otherFrameTime, otherPercent, totalCostPerCall] = CalculateSummaryData(smoothedFrameTime, measuredSum);
-	if (std::abs(otherFrameTime) < 1e-4f)
-		otherFrameTime = 0.0f;
-
-	if (a_timePasses)
-		globals::profiler->KeepActive();
-	float csPassesTime = a_timePasses ? globals::profiler->GetTotalTimeMs() : 0.0f;
-	float csPercent = smoothedFrameTime > 0.0f ? (csPassesTime / smoothedFrameTime) * 100.0f : 0.0f;
-	float presentTime = CalculatePresentTime(Util::CalculateOtherFrameTime(smoothedFrameTime, measuredSum));
-	float presentPercent = smoothedFrameTime > 0.0f ? (presentTime / smoothedFrameTime) * 100.0f : 0.0f;
-
-	std::optional<float> otherTestFrameTime, otherTestCostPerCall, totalTestFrameTime, totalTestCostPerCall;
-	auto itOther = this->testData.find(magic_enum::enum_integer(SpecialShaderType::Other));
-	if (itOther != this->testData.end()) {
-		otherTestFrameTime = itOther->second.frameTime;
-		otherTestCostPerCall = itOther->second.costPerCall;
-	}
-	auto itTotal = this->testData.find(magic_enum::enum_integer(SpecialShaderType::Total));
-	if (itTotal != this->testData.end()) {
-		totalTestFrameTime = itTotal->second.frameTime;
-		totalTestCostPerCall = itTotal->second.costPerCall;
-	}
-	DrawCallRow csPassesRow = {
-		"CS Passes:", magic_enum::enum_integer(SpecialShaderType::CSPasses), kDrawCallsNotApplicable, csPassesTime, csPercent,
-		0.0f,
-		std::string("GPU time spent in Community Shaders compute passes (profiled)."),
-		true, std::nullopt, std::nullopt
+	const auto counts = DrawcallLimitFix::GetDrawCounts();
+	std::vector<DrawCallRow> viewRows;
+	const auto view = [&](const char* a_label, const char* a_tooltip, std::optional<std::uint32_t> a_draws) {
+		if (!a_draws || *a_draws)
+			viewRows.push_back({ .label = a_label, .shaderType = static_cast<int>(viewRows.size()), .drawCalls = a_draws ? static_cast<int>(*a_draws) : kDrawCallsNotApplicable, .tooltip = a_tooltip });
 	};
-	DrawCallRow presentRow = {
-		"Present:", magic_enum::enum_integer(SpecialShaderType::Present), kDrawCallsNotApplicable, presentTime, presentPercent,
-		0.0f,
-		std::string("CPU time spent waiting inside the swap chain Present call. Capped at the frame time not attributed to shader types, so it can read lower than the measured wait."),
-		true, std::nullopt, std::nullopt
-	};
-	DrawCallRow otherRow = {
-		"Other:", magic_enum::enum_integer(SpecialShaderType::Other), kDrawCallsNotApplicable, otherFrameTime, otherPercent,
-		0.0f,
-		std::string("Frame time not attributed to any measured shader type or to Present. This includes UI, post-processing, engine work, and CS compute passes (whose GPU time is shown separately)."),
-		true, otherTestFrameTime, otherTestCostPerCall
-	};
-	float totalFrameTime = smoothedFrameTime;
-	float totalPercent = 100.0f;
+	view(T(TKEY("draws_main"), "Main view:"), T(TKEY("draws_main_tooltip"), "Solid objects, terrain and grass, in depth and colour.\nWith the GPU-driven pipeline this is a sample taken every second or two."), counts.main);
+	view(T(TKEY("draws_decals"), "Decals:"), T(TKEY("draws_decals_tooltip"), "Decals on the main view's surfaces."), counts.decals);
+	view(T(TKEY("draws_forward"), "Transparent:"), T(TKEY("draws_forward_tooltip"), "Blended objects, effects and particles."), counts.forward);
+	view(T(TKEY("draws_refraction"), "Refraction:"), T(TKEY("draws_refraction_tooltip"), "Objects that bend what is behind them."), counts.refraction);
+	view(T(TKEY("draws_water"), "Water:"), T(TKEY("draws_water_tooltip"), "Water surfaces."), counts.water);
+	const auto* gpuTooltip = T(TKEY("draws_gpu_tooltip"), "The GPU picks these draws, and their number is not read back.");
+	view(T(TKEY("draws_sun"), "Sun shadows:"), counts.sunShadows ? T(TKEY("draws_sun_tooltip"), "Shadow casters, over all cascades.") : gpuTooltip, counts.sunShadows);
+	view(T(TKEY("draws_local_shadows"), "Light shadows:"), counts.localShadows ? T(TKEY("draws_local_shadows_tooltip"), "Shadow casters of spot and point lights.") : gpuTooltip, counts.localShadows);
+	view(T(TKEY("draws_other_views"), "Other views:"), counts.otherViews ? T(TKEY("draws_other_views_tooltip"), "Sky and rain occlusion, reflections and the features' own cameras.") : gpuTooltip, counts.otherViews);
 
-	DrawCallRow totalRow = {
-		"Total:", magic_enum::enum_integer(SpecialShaderType::Total), static_cast<int>(globals::state->GetTotalSmoothedDrawCalls()), totalFrameTime, totalPercent,
-		totalCostPerCall,
-		std::string("Total frame time."),
-		true, totalTestFrameTime, totalTestCostPerCall
+	const auto frameTime = static_cast<float>(state.smoothFrameTimeMs);
+	const float presentTime = CalculatePresentTime(frameTime);
+	const float otherTime = std::max(0.0f, frameTime - presentTime);
+	const auto summary = [&](const char* a_label, SpecialShaderType a_type, float a_time, const char* a_tooltip) {
+		const auto test = testData.find(magic_enum::enum_integer(a_type));
+		return DrawCallRow{ .label = a_label, .shaderType = magic_enum::enum_integer(a_type), .frameTime = a_time, .percent = Util::CalculatePercentage(a_time, frameTime), .tooltip = a_tooltip, .testFrameTime = test == testData.end() ? std::nullopt : std::optional(test->second.frameTime) };
 	};
 	std::vector<DrawCallRow> summaryRows;
-	if (a_timePasses)
-		summaryRows.push_back(csPassesRow);
-	summaryRows.push_back(presentRow);
-	summaryRows.push_back(otherRow);
-	summaryRows.push_back(totalRow);
-	return { mainRows, summaryRows };
+	if (a_timePasses) {
+		globals::profiler->KeepActive();
+		summaryRows.push_back(summary("CS Passes:", SpecialShaderType::CSPasses, globals::profiler->GetTotalTimeMs(), "GPU time spent in Community Shaders compute passes (profiled)."));
+	}
+	summaryRows.push_back(summary("Present:", SpecialShaderType::Present, presentTime, "CPU time spent waiting inside the swap chain Present call. Capped at the frame time."));
+	summaryRows.push_back(summary("Other:", SpecialShaderType::Other, otherTime, "Frame time not spent waiting in Present."));
+	summaryRows.push_back(summary("Total:", SpecialShaderType::Total, frameTime, "Total frame time."));
+	summaryRows.back().drawCalls = static_cast<int>(counts.Total());
+	return { viewRows, summaryRows };
 }
 
-/**
-  * @brief Creates a table row handler for the draw calls table
-  *
-  * This function creates a lambda that handles rendering individual table rows,
-  * including special handling for summary rows (Total, Other) and normal shader
-  * type rows. It ensures proper tooltip display and click handling for each row type.
-  *
-  * @param columns The column configurations for the table
-  * @param overlay Pointer to the performance overlay instance
-  * @return Function that handles row rendering and interaction
-  */
-std::function<void(int, int, const DrawCallRow&)> PerformanceOverlay::CreateTableRowHandler(const std::vector<ColumnConfig>& columns)
-{
-	return [&columns, this](int rowIdx, int colIdx, const DrawCallRow& row) {
-		(void)rowIdx;
-		// Special handling for summary rows
-		if ((row.label == "Total:" || row.label == "Other:") && colIdx == 0) {
-			if (row.label == "Total:") {
-				if (Util::Selectable(row.label.c_str(), false, ImGuiSelectableFlags_SpanAllColumns)) {
-					HandleTotalRowToggle();
-				}
-				if (ImGui::IsItemHovered()) {
-					if (auto _tt = Util::HoverTooltipWrapper()) {
-						ImGui::TextUnformatted(row.tooltip.c_str());
-						float _fps = row.frameTime > 0.0f ? 1000.0f / row.frameTime : 0.0f;
-						ImGui::Text("FPS: %.2f", _fps);
-					}
-				}
-			} else if (row.label == "Other:") {
-				ImGui::TextUnformatted(row.label.c_str());
-				if (!row.tooltip.empty() && ImGui::IsItemHovered()) {
-					if (auto _tt = Util::HoverTooltipWrapper()) {
-						ImGui::TextUnformatted(row.tooltip.c_str());
-					}
-				}
-			}
-		} else if (row.label == "Total:" || row.label == "Other:") {
-			// No tooltip for summary rows in non-label columns
-			columns[colIdx].cellRender(row, colIdx);
-		} else {
-			// Normal row: ensure tooltips never modify cell content
-			columns[colIdx].cellRender(row, colIdx);
-		}
-	};
-}
-// ============================================================================
-// EVENT HANDLING FUNCTIONS
-// ============================================================================
-
-/**
-  * @brief Handles shader type toggle functionality
-  *
-  * This function processes user clicks on shader type rows in the performance table.
-  * When a shader is disabled, it captures the current performance data as test data
-  * for comparison. This allows users to see the performance impact of disabling
-  * specific shader types.
-  *
-  * @param row The draw call row that was clicked
-  * @param wasEnabled Whether the shader was enabled before the click
-  */
-void PerformanceOverlay::HandleShaderToggle(const DrawCallRow& row, bool wasEnabled)
-{
-	auto maybeType = magic_enum::enum_cast<RE::BSShader::Type>(row.shaderType);
-	if (!maybeType.has_value()) {
-		return;
-	}
-
-	auto classIndex = magic_enum::enum_integer(*maybeType) - 1;
-	if (classIndex < 0 || classIndex >= magic_enum::enum_integer(RE::BSShader::Type::Total) - 1) {
-		return;
-	}
-
-	bool isDisabling = wasEnabled;
-	float prevFrameTime = row.frameTime;
-	float prevCostPerCall = row.costPerCall;
-
-	// Capture live data for Total and Other before toggling
-	float smoothedFrameTime = static_cast<float>(this->state.smoothFrameTimeMs);
-	float measuredSum = 0.0f;
-	globals::state->ForEachShaderTypeWithMetrics([&measuredSum]([[maybe_unused]] auto type, [[maybe_unused]] int typeIndex, [[maybe_unused]] float drawCalls, float frameTime, [[maybe_unused]] float percent, [[maybe_unused]] float costPerCall) {
-		measuredSum += frameTime;
-	});
-	auto [otherFrameTime, otherPercent, totalCostPerCall] = CalculateSummaryData(smoothedFrameTime, measuredSum);
-
-	// Toggle the shader
-	globals::state->enabledClasses[classIndex] = !wasEnabled;
-
-	if (isDisabling) {
-		// Save the last live value before disabling
-		this->UpdateShaderTestData(row.shaderType, prevFrameTime, prevCostPerCall);
-		// Save Total and Other test data as well
-		this->testData[magic_enum::enum_integer(SpecialShaderType::Total)] = { smoothedFrameTime, totalCostPerCall, 100.0f };
-		this->testData[magic_enum::enum_integer(SpecialShaderType::Other)] = { otherFrameTime, 0.0f, otherPercent };
-		this->testDataSource = TestDataSource::ManualShaderToggle;
-		QueryPerformanceCounter(&this->testDataLastUpdated);
-	}
-}
-
-/**
-  * @brief Handles the Total row toggle functionality
-  *
-  * This function processes clicks on the Total row in the performance table.
-  * It toggles all shader types on/off simultaneously, allowing users to quickly
-  * enable or disable all shaders for performance testing.
-  */
-void PerformanceOverlay::HandleTotalRowToggle()
-{
-	bool anyDisabled = false;
-	globals::state->ForEachShaderTypeWithIndex([&anyDisabled]([[maybe_unused]] auto type, int classIndex) {
-		if (!globals::state->enabledClasses[classIndex]) {
-			anyDisabled = true;
-		}
-	});
-	globals::state->ForEachShaderTypeWithIndex([&anyDisabled]([[maybe_unused]] auto type, int classIndex) {
-		globals::state->enabledClasses[classIndex] = anyDisabled;
-	});
-
-	// Update test data and timestamp for manual toggling (not just A/B test mode)
-	auto* abTestingManager = ABTestingManager::GetSingleton();
-	bool abTest = abTestingManager && abTestingManager->IsEnabled() && abTestingManager->IsUsingTestConfig();
-	if (abTest) {
-		this->UpdateAllShaderTestData();
-	} else {
-		// Manual toggle: update test data and timestamp
-		float smoothedFrameTime = static_cast<float>(this->state.smoothFrameTimeMs);
-		float measuredSum = 0.0f;
-		globals::state->ForEachShaderTypeWithMetrics([&measuredSum]([[maybe_unused]] auto type, [[maybe_unused]] int typeIndex, [[maybe_unused]] float drawCalls, float frameTime, [[maybe_unused]] float percent, [[maybe_unused]] float costPerCall) {
-			measuredSum += frameTime;
-		});
-		auto [otherFrameTime, otherPercent, totalCostPerCall] = CalculateSummaryData(smoothedFrameTime, measuredSum);
-		this->testData[magic_enum::enum_integer(SpecialShaderType::Total)] = { smoothedFrameTime, totalCostPerCall, 100.0f };
-		this->testData[magic_enum::enum_integer(SpecialShaderType::Other)] = { otherFrameTime, 0.0f, otherPercent };
-		this->testDataSource = TestDataSource::ManualShaderToggle;
-		QueryPerformanceCounter(&this->testDataLastUpdated);
-	}
-}
 // ============================================================================
 // TEST DATA MANAGEMENT FUNCTIONS
 // ============================================================================
 
-// Static test data state
-
-// Implement static member functions
-/**
-  * @brief Updates test data for a specific shader type during manual shader toggling
-  *
-  * This function captures performance data for a shader type when it's manually disabled,
-  * allowing users to compare performance with/without specific shaders enabled.
-  *
-  * @param shaderType The shader type index to update test data for
-  * @param frameTime The frame time contribution of this shader type (ms)
-  * @param costPerCall The cost per draw call for this shader type (ms/call)
-  *
-  * @note This function also updates the Total and Other summary rows to maintain
-  *       consistency with the current performance state
-  */
-void PerformanceOverlay::UpdateShaderTestData(int shaderType, float frameTime, float costPerCall)
+void PerformanceOverlay::UpdateTestData()
 {
-	UpdateShaderTestDataEntry(shaderType, frameTime, costPerCall);
-
-	float smoothedFrameTime = static_cast<float>(this->state.smoothFrameTimeMs);
-	float measuredSum = 0.0f;
-	for (const auto& [type, data] : testData) {
-		if (type >= 0)
-			measuredSum += data.frameTime;
-	}
-
-	auto [otherFrameTime, otherPercent, totalCostPerCall] = CalculateSummaryData(smoothedFrameTime, measuredSum);
-	UpdateSummaryTestData(smoothedFrameTime, otherFrameTime, otherPercent, totalCostPerCall);
-
-	testDataSource = TestDataSource::ManualShaderToggle;
-	QueryPerformanceCounter(&testDataLastUpdated);
-}
-
-/**
-  * @brief Updates test data for all shader types during A/B test Variant B execution
-  *
-  * This function captures comprehensive performance data for all shader types when
-  * running in A/B test mode with Variant B (test config) active. It ensures that
-  * all shader types, including Total and Other summary rows, have current test data
-  * for accurate performance comparison.
-  *
-  * @note This function only captures data when A/B testing is enabled and using
-  *       Variant B (test config). It does nothing in manual shader toggle mode.
-  */
-void PerformanceOverlay::UpdateAllShaderTestData()
-{
-	// Check if all shaders are disabled
-	bool allDisabled = true;
-	globals::state->ForEachShaderTypeWithIndex([&allDisabled]([[maybe_unused]] auto type, int classIndex) {
-		if (globals::state->enabledClasses[classIndex]) {
-			allDisabled = false;
-		}
-	});
-	if (allDisabled) {
-		testData.clear();
-		testDataSource = TestDataSource::None;
+	const auto* abTestingManager = ABTestingManager::GetSingleton();
+	if (!abTestingManager->IsEnabled() || !abTestingManager->IsUsingTestConfig())
 		return;
-	}
-
-	// Only capture test data if we're in A/B test mode AND using Variant B (test config)
-	auto* abTestingManager = ABTestingManager::GetSingleton();
-	bool abTest = abTestingManager && abTestingManager->IsEnabled() && abTestingManager->IsUsingTestConfig();
-	if (!abTest) {
-		// If not in A/B test Variant B, don't capture test data
-		return;
-	}
-
-	float smoothedFrameTime = static_cast<float>(this->state.smoothFrameTimeMs);
-	float measuredSum = 0.0f;
-
-	globals::state->ForEachShaderTypeWithMetrics([&measuredSum, smoothedFrameTime, this]([[maybe_unused]] auto type, int typeIndex, [[maybe_unused]] float drawCalls, float frameTime, float percent, float costPerCall) {
-		this->UpdateShaderTestDataEntry(typeIndex, frameTime, costPerCall, percent);
-		measuredSum += frameTime;
-	});
-
-	auto [otherFrameTime, otherPercent, totalCostPerCall] = CalculateSummaryData(smoothedFrameTime, measuredSum);
-	UpdateSummaryTestData(smoothedFrameTime, otherFrameTime, otherPercent, totalCostPerCall);
-	testDataSource = TestDataSource::ABTest_VariantB;
+	const auto frameTime = static_cast<float>(state.smoothFrameTimeMs);
+	const float otherTime = std::max(0.0f, frameTime - CalculatePresentTime(frameTime));
+	testData[magic_enum::enum_integer(SpecialShaderType::Other)] = { otherTime, Util::CalculatePercentage(otherTime, frameTime) };
+	testData[magic_enum::enum_integer(SpecialShaderType::Total)] = { frameTime, 100.0f };
 	QueryPerformanceCounter(&testDataLastUpdated);
 }
 
 std::string PerformanceOverlay::GetTestDataTooltip() const
 {
-	switch (testDataSource) {
-	case TestDataSource::ABTest_VariantB:
-		return std::string("Test data from Test (Variant B).\nLast updated: ") + Util::TimeAgoStringQPC(testDataLastUpdated, state.overlayTimingFrequency) + " ago.";
-	case TestDataSource::ManualShaderToggle:
-		return std::string("Test data from manual shader toggle.\nLast updated: ") + Util::TimeAgoStringQPC(testDataLastUpdated, state.overlayTimingFrequency) + " ago.";
-	default:
+	if (testData.empty())
 		return "No test data available.";
-	}
+	return std::string("Test data from Test (Variant B).\nLast updated: ") + Util::TimeAgoStringQPC(testDataLastUpdated, state.overlayTimingFrequency) + " ago.";
 }
 
-// --- TEST DATA CAPTURE LOGIC ---
-// Test data is captured in two scenarios:
-// 1. A/B Test Mode (Variant B): If abTestingEnabled && usingTestConfig, we continuously capture test data
-//    for all shader types, "Other", and "Total" every frame. This allows live comparison between
-//    Variant A (user config) and Variant B (test config).
-// 2. Manual Shader Toggle: If any shader is disabled, we capture test data for the disabled shaders
-//    (and summary rows) at the moment of disabling, and keep it until cleared. This allows users to
-//    compare performance with/without specific shaders enabled.
-// Test data is only cleared by the "Clear Test Data" button or if all shaders are disabled (rare edge case).
-void PerformanceOverlay::CaptureTestData()
-{
-	auto* abTestingManager = ABTestingManager::GetSingleton();
-	bool abTestActive = (abTestingManager && abTestingManager->IsEnabled() && abTestingManager->IsUsingTestConfig());
-	bool anyShaderDisabled = false;
-	globals::state->ForEachShaderTypeWithIndex([&anyShaderDisabled]([[maybe_unused]] auto type, int classIndex) {
-		if (!globals::state->enabledClasses[classIndex]) {
-			anyShaderDisabled = true;
-		}
-	});
-	float smoothedFrameTime = static_cast<float>(this->state.smoothFrameTimeMs);
-	float measuredSum = 0.0f;
-	if (abTestActive) {
-		measuredSum = 0.0f;
-		globals::state->ForEachShaderTypeWithMetrics([&measuredSum, smoothedFrameTime, this]([[maybe_unused]] auto type, int typeIndex, [[maybe_unused]] float drawCalls, float frameTime, float percent, float costPerCall) {
-			this->UpdateShaderTestDataEntry(typeIndex, frameTime, costPerCall, percent);
-			measuredSum += frameTime;
-		});
-		auto [otherFrameTime, otherPercent, totalCostPerCall] = CalculateSummaryData(smoothedFrameTime, measuredSum);
-		UpdateSummaryTestData(smoothedFrameTime, otherFrameTime, otherPercent, totalCostPerCall);
-		testDataSource = TestDataSource::ABTest_VariantB;
-		QueryPerformanceCounter(&testDataLastUpdated);
-	} else if (anyShaderDisabled) {
-		measuredSum = 0.0f;
-		globals::state->ForEachShaderTypeWithMetrics([&measuredSum, smoothedFrameTime, this]([[maybe_unused]] auto type, int typeIndex, [[maybe_unused]] float drawCalls, float frameTime, float percent, float costPerCall) {
-			bool enabled = globals::state->enabledClasses[typeIndex - 1];
-			if (!enabled) {
-				this->UpdateShaderTestDataEntry(typeIndex, frameTime, costPerCall, percent);
-			}
-			measuredSum += frameTime;
-		});
-		auto [otherFrameTime, otherPercent, totalCostPerCall] = CalculateSummaryData(smoothedFrameTime, measuredSum);
-		UpdateSummaryTestData(smoothedFrameTime, otherFrameTime, otherPercent, totalCostPerCall);
-		testDataSource = TestDataSource::ManualShaderToggle;
-		QueryPerformanceCounter(&testDataLastUpdated);
-	}
-}
-
-void PerformanceOverlay::ClearTestData()
-{
-	testData.clear();
-	testDataSource = TestDataSource::None;
-}
-
-// Static helper method implementations
-void PerformanceOverlay::UpdateShaderTestDataEntry(int shaderType, float frameTime, float costPerCall, float percent)
-{
-	testData[shaderType] = { frameTime, costPerCall, percent };
-}
-
-void PerformanceOverlay::UpdateSummaryTestData(float smoothedFrameTime, float otherFrameTime, float otherPercent, float totalCostPerCall)
-{
-	testData[magic_enum::enum_integer(SpecialShaderType::Other)] = { otherFrameTime, 0.0f, otherPercent };
-	testData[magic_enum::enum_integer(SpecialShaderType::Total)] = { smoothedFrameTime, totalCostPerCall, 100.0f };
-}
 // ============================================================================
 // PERFORMANCE OVERLAY STATE MANAGEMENT
 // ============================================================================
