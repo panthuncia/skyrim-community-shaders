@@ -1,16 +1,27 @@
 // Subsurface Scattering: the "beast race" reference fact and the IsBeastRace object flag. The fact is read on the capturing thread, the flag on the join pool.
+// Also the frame's skin objects, whose bounds the post-process runs over.
 
 #include "Features/DrawcallLimitFix/Integrations/SubsurfaceScattering/SubsurfaceScattering.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
+#include "SceneRenderer/Gpu/FrameValues.h"
+#include "SceneRenderer/Runtime/KeptState.h"
+#include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
+#include "SceneRenderer/Shading/LightingConstants.h"
 
 #include "Features/SubsurfaceScattering.h"
 #include "ShaderCache.h"
+#include "Utils/Game.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
+#include <ankerl/unordered_dense.h>
+
+#include <cmath>
 #include <cstdint>
+#include <utility>
+#include <vector>
 
 namespace DCLF::Integrations::SubsurfaceScattering
 {
@@ -41,30 +52,131 @@ namespace DCLF::Integrations::SubsurfaceScattering
 			return a_view.Fact(beastFact);
 		}
 
+		bool FixedBound(const Api::LightingJoinView& a_view)
+		{
+			return a_view.leaf.node && (a_view.leaf.node->flags & static_cast<std::uint32_t>(RE::NiAVObject::Flag::kFixedBound));
+		}
+
+		/** @brief The object slots bound to a pipeline that writes the subsurface mask, kept from the change log. Render thread. */
+		struct SkinSlots
+		{
+			LogCursor changes;
+			ankerl::unordered_dense::set<std::uint32_t> slots;
+
+			// Lighting.hlsl writes the mask under SKIN, which these techniques define for heads, hands, bodies and their overlays.
+			// Forward objects draw after the scattering.
+			static bool WritesMask(const SceneTables& a_tables, std::uint32_t a_slot)
+			{
+				using Technique = SIE::ShaderCache::LightingShaderTechniques;
+				if (a_slot >= a_tables.objects.size())
+					return false;
+				const auto& object = a_tables.objects[a_slot];
+				if ((object.flags & (kObjectFree | kObjectNoBindings | kObjectForward)) || object.pipelineIndex >= a_tables.pipelines.size())
+					return false;
+				const auto descriptor = a_tables.pipelines[object.pipelineIndex].pixelDescriptor;
+				const auto technique = static_cast<Technique>((descriptor >> 24) & 0x3fu);
+				return (descriptor & static_cast<std::uint32_t>(SIE::ShaderCache::LightingShaderFlags::Deferred)) &&
+				       (technique == Technique::Facegen || technique == Technique::FacegenRGBTint);
+			}
+
+			void Evaluate(const SceneTables& a_tables, std::uint32_t a_slot)
+			{
+				if (WritesMask(a_tables, a_slot))
+					slots.insert(a_slot);
+				else
+					slots.erase(a_slot);
+			}
+
+			void Follow(const SceneTables& a_tables, std::uint32_t a_generation)
+			{
+				if (!changes.Continues(a_tables.changeLog, a_generation)) {
+					slots.clear();
+					for (std::uint32_t slot = 0; slot < a_tables.objects.size(); ++slot)
+						Evaluate(a_tables, slot);
+					changes.Restart(a_generation);
+				} else {
+					for (const auto& change : changes.Unread(a_tables.changeLog))
+						if (change.causes & kChangeBindings)
+							Evaluate(a_tables, change.slot);
+				}
+				changes.Advance(a_tables.changeLog);
+			}
+		} skinSlots;
+
+		struct SkinObject
+		{
+			std::uint32_t slot = 0;  // its placement row
+			bool fixedBound = false;
+		};
+		// The frame's, from its colour commit. Render thread.
+		std::vector<SkinObject> frameSkin;
+
+		/** @brief The frame's skin, which the post-process runs over. */
 		void Commit(const Api::CommitContext& a_commit)
 		{
 			auto& sss = globals::features::subsurfaceScattering;
-			if (a_commit.kind != Api::CommitKind::Colour || !sss.loaded || sss.validMaterials)
+			if (a_commit.kind != Api::CommitKind::Colour || !sss.loaded)
 				return;
-			// Whether the frame drew skin, which enables the post-process. Inspects the small set of used pipelines, not every actor.
-			// The mask still limits scattering to skin pixels that survived the GPU's visibility tests.
-			using Technique = SIE::ShaderCache::LightingShaderTechniques;
-			SceneTables::ForEachBit(a_commit.tables.usedPipelineBits, [&](std::uint32_t slot) {
-				const auto descriptor = a_commit.tables.pipelines[slot].pixelDescriptor;
-				const auto technique = static_cast<Technique>((descriptor >> 24) & 0x3fu);
-				if ((descriptor & static_cast<std::uint32_t>(SIE::ShaderCache::LightingShaderFlags::Deferred)) &&
-					(technique == Technique::Facegen || technique == Technique::FacegenRGBTint)) {
-					sss.validMaterials = true;
+			const auto& tables = a_commit.tables;
+			skinSlots.Follow(tables, SceneRenderer::Scene::FrameView::Get().GetTablesGeneration());
+			frameSkin.clear();
+			for (const std::uint32_t slot : skinSlots.slots) {
+				// The first person's arms lack the member flag: they draw after the scattering, with a camera of their own.
+				if (slot < tables.objects.size() && (tables.objects[slot].flags & kObjectMember))
+					frameSkin.push_back({ slot, slot < tables.featureBits.size() && (tables.featureBits[slot] & kFeatureFixedBound) });
+			}
+			sss.validMaterials = !frameSkin.empty();
+		}
+
+		/** @brief SubsurfaceScattering::skinRect. */
+		Util::ScreenRect SkinRect(float a_reach)
+		{
+			const float2 size = Util::RenderSize();
+			const Util::ScreenRect whole{ 0, 0, static_cast<uint>(std::ceil(size.x)), static_cast<uint>(std::ceil(size.y)) };
+			Util::ScreenRect rect;
+			// The rows the frame draws with: blended between the game's steps, like the camera their bounds are projected with.
+			const auto* rows = FrameValues::Get().RowsIfDone();
+			const char* unknown = rows ? nullptr : "the frame's placements are still being made";
+			// The engine fits a bound to a pose that can be a step older than the drawn one.
+			constexpr float kPoseSlack = 1.1f;
+			for (std::size_t i = 0; !unknown && i < frameSkin.size(); ++i) {
+				const auto& skin = frameSkin[i];
+				if (skin.fixedBound || skin.slot >= rows->size()) {
+					unknown = skin.fixedBound ? "an object has a fixed bound" : "an object has no placement yet";
+					break;
 				}
-			});
+				const float* bound = (*rows)[skin.slot].bound;
+				// Hidden this frame: no view draws it.
+				if (bound[3] == kHiddenBoundRadius)
+					continue;
+				// An unbounded object's radius is FLT_MAX, that of a row not sampled yet is 0.
+				if (!(bound[3] > 0.0f && bound[3] < 1e6f) || !std::isfinite(bound[0] + bound[1] + bound[2])) {
+					unknown = "an object has no usable bound";
+					break;
+				}
+				const float extent = bound[3] * kPoseSlack + a_reach;
+				rect.Include(Util::ProjectBoxToScreenRect({ bound[0], bound[1], bound[2] }, { extent, extent, extent }, size));
+			}
+			if (unknown)
+				rect = whole;
+
+			static bool wholeLogged = false, rectLogged = false;
+			if (unknown && !std::exchange(wholeLogged, true))
+				logger::info("[DCLF] subsurface scattering runs over the whole render size: {} ({} skin objects; logged once)", unknown, frameSkin.size());
+			else if (!unknown && !rect.Empty() && !std::exchange(rectLogged, true))
+				logger::info("[DCLF] subsurface scattering runs over {}x{} at {},{} of {}x{} ({} skin objects; logged once)", rect.Width(), rect.Height(),
+					rect.left, rect.top, whole.right, whole.bottom, frameSkin.size());
+			return rect;
 		}
 
 		void Install(Api::InstallContext& a_context)
 		{
+			globals::features::subsurfaceScattering.skinRect = &SkinRect;
 			// True for a node without a reference, matching the record's default.
 			beastFact = a_context.RegisterReferenceFact({ .name = "beast race", .none = true, .sample = &BeastOf });
 			a_context.RegisterLightingObjectFlag({ .objectFlag = kObjectBeastRace, .recordFlag = kRecordBeastRace, .applies = &BeastRaceFace });
-			a_context.RegisterCommitHook({ .name = "subsurface scattering materials", .commit = &Commit });
+			a_context.RegisterFeatureObjectBit({ .bit = kFeatureFixedBound, .applies = &FixedBound });
+			a_context.RegisterCommitHook({ .name = "subsurface scattering skin", .commit = &Commit });
 		}
 	}
 

@@ -343,7 +343,7 @@ namespace DCLF::Features
 			kObjectHeightTest,
 		};
 
-		// Every feature object bit (SceneTables::featureBits). One bit each, below the registry's limit, none another's.
+		// Every feature object bit (SceneTables::featureBits). One bit each, none another's. The registry holds the sun caster exclusions to the low 8.
 		constexpr std::uint32_t kFeatureObjectBits[] = {
 			Integrations::InteriorSun::kFeaturePane,
 			Integrations::InteriorSun::kFeaturePaneCaster,
@@ -353,6 +353,7 @@ namespace DCLF::Features
 			RayScene::kFeatureObjectLod,
 			Integrations::TerrainVariation::kFeatureMeshVariation,
 			Integrations::ExtendedMaterials::kFeatureNoGroundBlend,
+			Integrations::SubsurfaceScattering::kFeatureFixedBound,
 		};
 
 		// Every property bits registration's bits of the Lighting property record. None another's.
@@ -505,7 +506,7 @@ namespace DCLF::Features
 		"texture's, a graph buffer's, a frame data register or another contributor's, or more than MaterialRecord's feature slots");
 	static_assert(FeatureTextureSlotsDecoded(), "the feature texture registers, ascending, are not DCLFMaterialTextureIndex's slots (t80 on)");
 	static_assert(FrameConstantRowsValid(),"a frame constant row is outside Core's feature rows of PS b13 or another row's");
-	static_assert(ViewBitsValid(kFeatureObjectBits, std::size(kFeatureObjectBits), 0u, 0xFFu), "a feature object bit is not one bit, is past bit 7 or is another's");
+	static_assert(ViewBitsValid(kFeatureObjectBits, std::size(kFeatureObjectBits), 0u, ~0u), "a feature object bit is not one bit or is another's");
 	static_assert(PropertyBitsValid(), "a property bits registration has no bits or another's");
 	static_assert(ObjectFlagsValid(), "a feature's object flags are Core's (outside kFeatureObjectFlags) or another feature's");
 	// Every bit left to the features must be declared by one, so Core cannot take one back unnoticed.

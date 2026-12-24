@@ -135,7 +135,7 @@ float4 SSSSBlurCS(
 
 	// Calculate the final step to fetch the surrounding pixels:
 	float2 finalStep = scale * dir;
-	// The dispatch rect is padded for amounts up to 1
+	// SkinRect is padded for amounts up to 1
 	finalStep *= saturate(sssAmount);
 	finalStep *= profile.x;  // Modulate it using the profile
 	// Scale the step into DR-UV space so blur width in rendered pixels stays consistent.
@@ -144,6 +144,10 @@ float4 SSSSBlurCS(
 	// Per-pixel rotation to break separable axis-aligned banding
 	float jitter = Random::InterleavedGradientNoise(texcoord * SharedData::BufferDim.xy, SharedData::FrameCount) * Math::TAU;
 	float2x2 rotationMatrix = float2x2(cos(jitter), sin(jitter), -sin(jitter), cos(jitter));
+
+	// ColorTexture holds nothing defined outside the rect the passes ran over.
+	float2 rectMin = (PerFrameSSS.SkinRect.xy + 0.5) * SharedData::BufferDim.zw;
+	float2 rectMax = (PerFrameSSS.SkinRect.zw - 0.5) * SharedData::BufferDim.zw;
 
 	// Accumulate the other samples:
 	for (uint i = kernelOffset + 1; i < kernelOffset + SSSS_N_SAMPLES; i++) {
@@ -156,6 +160,7 @@ float4 SSSSBlurCS(
 
 		// Clamp to the DR-rendered region to avoid sampling outside it.
 		sampleCoord = FrameBuffer::ClampDynamicResolutionAdjustedScreenPosition(sampleCoord, texcoordNonDR);
+		sampleCoord = clamp(sampleCoord, rectMin, rectMax);
 
 		float3 color = ColorTexture.SampleLevel(PointSampler, SSSColorUV(sampleCoord), 0).rgb;
 

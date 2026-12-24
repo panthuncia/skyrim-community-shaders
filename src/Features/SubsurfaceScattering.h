@@ -65,6 +65,7 @@ public:
 		uint pad;
 		float4 MeanFreePathBase;
 		float4 MeanFreePathHuman;
+		uint SkinRect[4];
 	};
 	STATIC_ASSERT_ALIGNAS_16(BlurCB);
 
@@ -74,8 +75,13 @@ public:
 	static constexpr float kKernelRange = SSSS_N_SAMPLES > 20 ? 3.0f : 2.0f;
 
 	bool updateKernels = true;
-	/** @brief The frame drew skin: set by Drawcall Limit Fix's commit, cleared once the passes ran (DrawSSS). */
+	/** @brief The frame drew skin: set by Drawcall Limit Fix's commit, cleared once the passes ran (DrawSSS). Render thread. */
 	bool validMaterials = false;
+	/**
+	 * @brief The render size pixels that hold the frame's skin, with a_reach world units around each object. The whole render size while
+	 * an object's bound is unknown, empty when no skin is in view. Set at Drawcall Limit Fix's install, called while validMaterials.
+	 */
+	Util::ScreenRect (*skinRect)(float a_reach) = nullptr;
 
 	RE::BGSKeyword* isBeastRaceKeyword = nullptr;
 
@@ -143,6 +149,13 @@ public:
 	 * @param a_mode The SSMode the passes run (0 separable, 1 Burley); the scatter mode applies to the separable blur only.
 	 */
 	BlurCB BuildBlurConstants(int a_mode);
+
+	/**
+	 * @brief The render size pixels the passes run over: the frame's skin, and around it what the blur reads. Empty when no skin is in
+	 * view. Render thread.
+	 * @param a_mode The SSMode the passes run (0 separable, 1 Burley).
+	 */
+	Util::ScreenRect SkinRect(int a_mode) const;
 
 	/** @brief After the DeferredPasses anchor, which ran the passes: ends the frame's skin (validMaterials). Render thread. */
 	void DrawSSS();

@@ -235,6 +235,20 @@ SubsurfaceScattering::BlurCB SubsurfaceScattering::BuildBlurConstants(int a_mode
 	return blurCBData;
 }
 
+Util::ScreenRect SubsurfaceScattering::SkinRect(int a_mode) const
+{
+	if (!validMaterials || !skinRect)
+		return {};
+	// Burley reads only skin. The separable blur also reads around it: an offset of its kernel is 2 * offset * radius units wide at the
+	// pixel's depth, and longer upwards by the aspect ratio.
+	float reach = 0.0f;
+	if (a_mode == 0) {
+		const float2 size = Util::RenderSize();
+		reach = 2.0f * kKernelRange * std::max(std::abs(settings.BaseProfile.BlurRadius), std::abs(settings.HumanProfile.BlurRadius)) * std::max(1.0f, size.y / size.x);
+	}
+	return skinRect(reach);
+}
+
 void SubsurfaceScattering::SetupResources()
 {
 	auto main = CS_ENGINE_READ(Renderer, Other, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN];

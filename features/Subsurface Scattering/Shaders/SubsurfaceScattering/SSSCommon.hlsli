@@ -24,6 +24,8 @@ struct SSSConstants
 	uint pad;
 	float4 MeanFreePathBase;
 	float4 MeanFreePathHuman;
+	// Left, top, right and bottom of the pixels the passes run over: the frame's skin and the reach of the blur.
+	uint4 SkinRect;
 };
 
 // One kernel sample. The blur indexes the kernels by a value known only at run time. Under ORG
@@ -34,6 +36,12 @@ struct SSSConstants
 #else
 #	define SSSKernel(i) PerFrameSSS.Kernels[i]
 #endif
+
+/** Whether the extraction covered a pixel. ColorTexture holds nothing defined outside. */
+bool SSSInSkinRect(uint2 pixel, uint4 rect)
+{
+	return all(pixel >= rect.xy) && all(pixel < rect.zw);
+}
 
 float3 SSSDecodeAlbedo(float3 encodedAlbedo)
 {
