@@ -56,7 +56,7 @@ namespace
 {
 	constexpr const char* kClientId = "cs.e11-rays";
 	constexpr const char* kShaderDir = "Effects11/";
-	// Volumetric rays first, then sun rays, as the D3D11 path draws them.
+	// Volumetric rays first, then sun rays, which add to them.
 	constexpr std::int32_t kVolumetricOrder = 100;
 	constexpr std::int32_t kSunRaysOrder = 200;
 
@@ -440,7 +440,7 @@ namespace
 		a_view->GetResource(resource.put());
 		const auto& depthStencils = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils;
 		for (std::uint32_t i = 0; i < static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kTOTAL); ++i)
-			// The view is DXVK's from the raw context, while a field may be a tripwire handle wrapping it.
+			// A field may be a tripwire handle that wraps the view's texture.
 			if (depthStencils[i].texture && RenderGraph::Engine::Tripwire::Unwrap(depthStencils[i].texture) == resource.get())
 				return { FrameAnchors::EngineTexture(FrameAnchors::Depth(i)), {} };
 		// By name on Terrain Blending's ORG path, since importing its export would make a second graph resource of the same image.
@@ -454,7 +454,7 @@ namespace
 
 	using DefineList = std::vector<std::pair<std::wstring, std::wstring>>;
 
-	/** @brief The programs add the D3D11 build's common defines themselves. */
+	/** @brief The programs add CS's common defines themselves. */
 	DefineList Defines(const std::vector<std::string>& a_names)
 	{
 		std::vector<std::pair<std::string, std::string>> defines;
@@ -514,8 +514,8 @@ namespace
 	}
 
 	/**
-	* @brief At setup and at each Effects11 shader cache clear. As Effects11::DrawVolumetricRays and EnsureSunRaysResources define
-	* them, with CS's common defines as they are now.
+	* @brief At setup and at each Effects11 shader cache clear. The rays' programs, with CS's common
+	* defines as they are now.
 	*/
 	ProgramDescs ResolveDescs()
 	{
@@ -611,7 +611,7 @@ namespace
 		return sizes;
 	}
 
-	/** @brief A half-size texture's description: half of kMAIN, rounded up as the D3D11 path sizes it. */
+	/** @brief A half-size texture's description: half of kMAIN, rounded up. */
 	D3D11_TEXTURE2D_DESC HalfDesc(const RF::Inputs& a_in, DXGI_FORMAT a_format, UINT a_bindFlags)
 	{
 		const auto display = DisplayOf(a_in);
@@ -627,7 +627,7 @@ namespace
 		return desc;
 	}
 
-	/** @brief As the D3D11 dispatches give them. */
+	/** @brief One blur's thread groups over the drawn area. */
 	std::array<std::uint32_t, 3> BlurGroups(const ORGSunRays::Sizes& a_sizes, bool a_horizontal)
 	{
 		if (a_horizontal)
@@ -678,8 +678,7 @@ struct ORGSunRays::Impl
 	LatchData pending{};
 	bool pendingVolumetric = false, pendingSun = false;
 	std::uint32_t preparedFrame = UINT32_MAX;
-	bool preparedOk = false;
-	// Why a frame ran on D3D11 or drew no rays, each reason logged once.
+	// Why a frame drew no rays, each reason logged once.
 	Util::ReasonLog frameReasons{ "[ORG] Effects11 rays" };
 
 	/**
@@ -821,7 +820,7 @@ struct ORGSunRays::Impl
 		return shape;
 	}
 
-	/** @brief This frame's inputs, as Effects11 binds them for its D3D11 passes. A missing one leaves the sources empty. */
+	/** @brief This frame's inputs. A missing one leaves the sources empty. */
 	static Observation Observe()
 	{
 		Observation result;
@@ -925,19 +924,16 @@ void ORGSunRays::ResolveDefines()
 		impl->descs->Set(ResolveDescs());
 }
 
-bool ORGSunRays::PrepareFrame()
+void ORGSunRays::PrepareFrame()
 {
-	if (!IsActive())
-		return false;
 	const std::uint32_t frame = globals::state->frameCount;
 	if (impl->preparedFrame == frame)
-		return impl->preparedOk;
+		return;
 	impl->preparedFrame = frame;
 	impl->pendingVolumetric = impl->pendingSun = false;
 
 	// Not frame variables: a change of the inputs is an event, and the next revision registers the client again.
 	const auto now = Impl::Observe();
-	// An input the graph cannot read is fatal: D3D11 never draws the rays in graph mode.
 	if (now.missing)
 		Fatal(fmt::format("an input is missing: {}", now.missing));
 	impl->observed.Observe(now.seen);
@@ -947,28 +943,25 @@ bool ORGSunRays::PrepareFrame()
 		impl->frameReasons.Report("this frame draws no rays (no stage holds them)");
 	else if (!impl->frameState)
 		impl->frameReasons.Report("this frame draws no rays (the client lags behind a revision)");
-	impl->preparedOk = true;
-	return true;
 }
 
-bool ORGSunRays::VolumetricRays(const Sizes&)
+void ORGSunRays::VolumetricRays()
 {
-	if (!PrepareFrame())
-		return false;
+	if (!IsActive())
+		return;
+	PrepareFrame();
 	// The schedule's registration decides. One without the effect, or none while the client lags, draws nothing this frame.
 	if (impl->frameState && impl->frameState->shape.volumetric)
 		impl->pendingVolumetric = true;
-	return true;
 }
 
-bool ORGSunRays::SunRays(const Sizes&, const std::array<Effects11::SunRaysData, kSunRaysPasses>& a_passes)
+void ORGSunRays::SunRays(const std::array<Effects11::SunRaysData, kSunRaysPasses>& a_passes)
 {
-	if (!PrepareFrame())
-		return false;
+	if (!IsActive())
+		return;
+	PrepareFrame();
 	if (impl->frameState && impl->frameState->shape.sun) {
 		impl->pending.sun = a_passes;
 		impl->pendingSun = true;
 	}
-	return true;
 }
-

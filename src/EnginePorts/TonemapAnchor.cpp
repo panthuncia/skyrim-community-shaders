@@ -76,12 +76,11 @@ namespace RenderGraph::Engine
 	void TonemapCallSite(std::uint32_t a_input, std::uint32_t a_output, const std::function<void(std::uint32_t)>& a_render)
 	{
 		auto* state = globals::state;
-		const auto input = static_cast<RE::RENDER_TARGET>(a_input);
 		const auto output = static_cast<RE::RENDER_TARGET>(a_output);
 		// The ORG FX runtime, Post Processing's graph chain and the Tonemap anchor's epoch.
 		RunTonemapAnchor(a_input, a_output);
 		// Effects11 replaces the pass outright. HandlePostProcessing then fixes up the render-target state the pass would have set.
-		if (state->HandlePostProcessing(input, output))
+		if (state->HandlePostProcessing(output))
 			return;
 		state->PublishTonemapOwner();
 		a_render(a_input);

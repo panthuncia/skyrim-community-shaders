@@ -154,11 +154,10 @@ public:
 
 	/**
 	 * @brief Dispatches the HDR tonemap pass to the resolved owner.
-	 * @param a_input Render target holding the scene color to tonemap.
 	 * @param a_output Render target receiving the tonemapped result.
 	 * @return True if the vanilla pass was fully replaced and must not be invoked.
 	 */
-	bool HandlePostProcessing(RE::RENDER_TARGET a_input, RE::RENDER_TARGET a_output);
+	bool HandlePostProcessing(RE::RENDER_TARGET a_output);
 
 	/**
 	 * @brief Loads settings: the code's defaults, then enabled Baseline packs, then the user's edits
