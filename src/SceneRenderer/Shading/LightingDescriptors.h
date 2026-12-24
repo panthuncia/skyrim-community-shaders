@@ -119,12 +119,6 @@ namespace SceneRenderer
 	/** @brief derivedPass when the derivation leaves the object native. */
 	inline constexpr std::uint32_t kNotDerived = ~0u;
 
-	/** @brief The object has a fade-sensitive flag but no fade node. */
-	inline constexpr std::uint8_t kFadeNoNode = 0x40;
-
-	/** @brief kFadeNoNode or 0. The LOD metric is not read, because the draw does its own fades, so this stays camera-independent. */
-	std::uint8_t FadeStateOf(const SceneCapture::PropertyRecord* a_property);
-
 	/**
 	 * @brief Pass bits GetRenderPasses sets from per-frame state, not the property: ShadowDir (13), DefShadow (14), shadow light count (6-8)
 	 * and DoAlphaTest (20), which for alpha-tested geometry also follows an early-Z global other renders toggle.
@@ -242,7 +236,6 @@ namespace SceneRenderer
 		const void* property = nullptr;
 		const void* material = nullptr;
 		std::uint64_t flags = 0;
-		std::uint8_t fadeState = 0;
 		bool vertexColors = false;  // the mesh's (LeafView::VertexColors)
 		std::uint32_t derivedPass = kNotDerived;
 

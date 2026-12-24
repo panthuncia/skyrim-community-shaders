@@ -75,16 +75,6 @@ namespace SceneRenderer
 		}
 	}
 
-	std::uint8_t FadeStateOf(const SceneCapture::PropertyRecord* a_property)
-	{
-		if (!a_property)
-			return 0;
-		const std::uint64_t f = a_property->flags;
-		if (!(f & (Bit(Flag::kSpecular) | Bit(Flag::kMultiIndexSnow) | Bit(Flag::kEnvMap))))
-			return 0;
-		return a_property->fadeNode ? 0 : kFadeNoNode;
-	}
-
 	RE::BSShaderProperty* LayerPropertyOf(const RE::BSGeometry& a_geometry)
 	{
 		if (const_cast<RE::BSGeometry&>(a_geometry).GetType().get() != RE::BSGeometry::Type::kMultiIndexTriShape)
@@ -394,10 +384,6 @@ namespace SceneRenderer
 		Ineligible DeriveRenderPassDescriptor(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, LightingDescriptors& a_out,
 			std::uint64_t f, std::uint32_t& a_derived)
 		{
-			// Without a fade node GetRenderPasses never computes the LOD fades, so the fields the draw reads may be stale. Stay native.
-			if (!a_property.fadeNode && (f & (Bit(Flag::kSpecular) | Bit(Flag::kMultiIndexSnow) | Bit(Flag::kEnvMap))))
-				return Ineligible::Fading;
-
 			const std::uint32_t technique = SelectLightingTechnique(f);
 			if (!IsSupportedTechnique(technique)) {
 				a_out.rejectedTechnique = technique;

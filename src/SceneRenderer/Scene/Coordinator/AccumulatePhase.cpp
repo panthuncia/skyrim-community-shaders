@@ -624,7 +624,6 @@ namespace SceneRenderer::Scene
 		derived.property = a_result.property;
 		derived.material = a_result.material;
 		derived.flags = a_result.flags;
-		derived.fadeState = a_result.fadeState;
 		derived.interior = a_frame.interior;
 		derived.alphaBelowOne = a_result.alphaBelowOne;
 		derived.alphaState = a_result.alphaState;
@@ -974,7 +973,6 @@ namespace SceneRenderer::Scene
 			return;
 		r.material = static_cast<const RE::BSShaderMaterial*>(propertyRecord->material);
 		r.flags = propertyRecord->flags;
-		r.fadeState = FadeStateOf(propertyRecord);
 		r.alphaBelowOne = propertyRecord->materialAlpha < 1.0f;  // 1 without a material, or for any but a Lighting property
 		// A flora's harvest raises the threshold in place.
 		r.alphaState = layer ? 0u : r.leaf.AlphaState();
@@ -983,7 +981,7 @@ namespace SceneRenderer::Scene
 		const std::uint32_t biasWitness = decalBiasMode[1] | (decalBiasMode[2] << 8) | (decalBiasMode[3] << 16);
 		const auto& derived = layer ? entry.layerDerived : entry.derived;
 		r.derivedWitness = derived.valid && derived.generation == tablesGeneration && derived.geometrySlot == r.geometrySlot && derived.property == r.property &&
-		                   derived.material == r.material && derived.flags == r.flags && derived.fadeState == r.fadeState && derived.technique == accumulated->technique &&
+		                   derived.material == r.material && derived.flags == r.flags && derived.technique == accumulated->technique &&
 		                   derived.subPass == accumulated->subPass && derived.hint == accumulated->hint && derived.interior == interior &&
 		                   derived.alphaBelowOne == r.alphaBelowOne && derived.alphaState == r.alphaState && derived.biasWitness == biasWitness;
 		r.classified = a_classify || !r.derivedWitness;
@@ -1090,7 +1088,7 @@ namespace SceneRenderer::Scene
 		// A blended fade starting or ending changes the synthetic pass's hint, so the binding goes with it.
 		const bool fading = !layer && BlendFading(leaf, record) && Extensions::ObjectClassOn(Api::ObjectClass::Forward);
 		return derived.valid && (derived.hint == kFadingHint) == fading && derived.alphaState == alphaState && derived.generation == tablesGeneration && derived.geometrySlot == tables.objects[a_slot].geometryIndex &&
-		       derived.property == property && derived.material == material && derived.flags == (record ? record->flags : 0) && derived.fadeState == FadeStateOf(record) &&
+		       derived.property == property && derived.material == material && derived.flags == (record ? record->flags : 0) &&
 		       derived.alphaBelowOne == alphaBelowOne && derived.interior == frameInterior && derived.pipelineSlot == tables.objects[a_slot].pipelineIndex &&
 		       derived.materialSlot == tables.objects[a_slot].materialIndex;
 	}

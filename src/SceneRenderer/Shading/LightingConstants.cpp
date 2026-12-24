@@ -302,8 +302,11 @@ namespace SceneRenderer
 		void ReadLightingInputs(const RE::BSLightingShaderProperty& a_property, LightingShadingInputs& a_in)
 		{
 			auto& in = a_in;
-			in.envmapLODFade = a_property.envmapLODFade;
-			in.specularLODFade = a_property.specularLODFade;
+			// GetRenderPasses computes the LOD fades from the fade node. Without one the property holds whatever an earlier node left, so
+			// the object is drawn with full fades, as a new property has them.
+			const bool fadeNode = a_property.fadeNode != nullptr;  // lifetime-ok: a null test
+			in.envmapLODFade = fadeNode ? a_property.envmapLODFade : 1.0f;
+			in.specularLODFade = fadeNode ? a_property.specularLODFade : 1.0f;
 			in.emissiveMult = a_property.emissiveMult;
 			if (const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(a_property.material)) {
 				in.hasMaterial = true;
