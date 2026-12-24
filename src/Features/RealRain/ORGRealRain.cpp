@@ -475,7 +475,7 @@ void ORGRealRain::Prepass()
 			.fog = globals::features::exponentialHeightFog.loaded,
 			.sky = sky.loaded,
 			.clouds = sky.loaded && sky.VolumetricCloudsEnabled(),
-			.zenith = skylighting.loaded && skylighting.texZenithOcclusion };
+			.zenith = skylighting.loaded };
 	}
 	impl->seen.Observe(seen);
 }
