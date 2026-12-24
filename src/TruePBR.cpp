@@ -1108,53 +1108,6 @@ static bool HasGrassEmissive(const BSLightingShaderMaterialPBR* material)
 	       material->emissiveTexture != CS_ENGINE_READ(GraphicsState, RecordTime, globals::game::graphicsState)->GetRuntimeData().defaultTextureBlack;
 }
 
-void TruePBR::SetGrassPBRTextures(const BSLightingShaderMaterialPBR* material, bool simpleOnly)
-{
-	auto* shadowState = CS_ENGINE_READ(ShadowState, RecordTime, globals::game::shadowState);
-	const auto clampMode = static_cast<RE::BSGraphics::TextureAddressMode>(material->textureClampMode);
-
-	if (HasGrassEmissive(material)) {
-		shadowState->SetPSTexture(6, material->emissiveTexture->rendererTexture);
-		shadowState->SetPSTextureAddressMode(6, clampMode);
-		shadowState->SetPSTextureFilterMode(6, RE::BSGraphics::TextureFilterMode::kAnisotropic);
-	}
-
-	if (simpleOnly)
-		return;
-
-	shadowState->SetPSTexture(2, material->normalTexture->rendererTexture);
-	shadowState->SetPSTextureAddressMode(2, clampMode);
-	shadowState->SetPSTextureFilterMode(2, RE::BSGraphics::TextureFilterMode::kAnisotropic);
-	shadowState->SetPSTexture(3, material->rmaosTexture->rendererTexture);
-	shadowState->SetPSTextureAddressMode(3, clampMode);
-	shadowState->SetPSTextureFilterMode(3, RE::BSGraphics::TextureFilterMode::kAnisotropic);
-
-	if (HasGrassFeaturesTexture0(material)) {
-		shadowState->SetPSTexture(4, material->featuresTexture0->rendererTexture);
-		shadowState->SetPSTextureAddressMode(4, clampMode);
-		shadowState->SetPSTextureFilterMode(4, RE::BSGraphics::TextureFilterMode::kAnisotropic);
-	}
-
-	if (HasGrassFeaturesTexture1(material)) {
-		shadowState->SetPSTexture(5, material->featuresTexture1->rendererTexture);
-		shadowState->SetPSTextureAddressMode(5, clampMode);
-		shadowState->SetPSTextureFilterMode(5, RE::BSGraphics::TextureFilterMode::kAnisotropic);
-	}
-
-	if (HasDisplacementTexture(material)) {
-		shadowState->SetPSTexture(7, material->displacementTexture->rendererTexture);
-	}
-}
-
-uint32_t TruePBR::GetGrassPBRPixelDescriptor(uint32_t descriptor, uint32_t pbrFlags)
-{
-	if ((pbrFlags & static_cast<uint32_t>(PBRShaderFlags::Fuzz)) == 0)
-		descriptor |= static_cast<uint32_t>(SIE::ShaderCache::GrassShaderFlags::PbrNoFuzz);
-	if ((pbrFlags & static_cast<uint32_t>(PBRShaderFlags::HasDisplacement)) == 0 || !globals::features::extendedMaterials.loaded)
-		descriptor |= static_cast<uint32_t>(SIE::ShaderCache::GrassShaderFlags::PbrNoDisplacement);
-	return descriptor;
-}
-
 TruePBR::GrassPBRConstants TruePBR::GetGrassPBRConstants(const BSLightingShaderMaterialPBR* material)
 {
 	stl::enumeration<PBRShaderFlags> shaderFlags;

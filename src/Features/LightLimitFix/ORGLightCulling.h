@@ -58,11 +58,6 @@ public:
 	*/
 	bool AdoptedClusterGrid(std::array<uint32_t, 3>& a_grid) const;
 
-	/** @brief Null when inactive. */
-	ID3D11ShaderResourceView* GetLightsSRV() const;
-	ID3D11ShaderResourceView* GetLightIndexListSRV() const;
-	ID3D11ShaderResourceView* GetLightGridSRV() const;
-
 	~ORGLightCulling();
 
 private:

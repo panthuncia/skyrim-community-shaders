@@ -147,14 +147,9 @@ public:
 	};
 	static_assert(sizeof(GrassPBRConstants) == 80 && offsetof(GrassPBRConstants, params4) == 48 && offsetof(GrassPBRConstants, params5) == 64);
 
-	/** @brief Set the renderer's textures and samplers for a PBR grass material. @param simpleOnly Binds only the emissive texture. */
-	static void SetGrassPBRTextures(const BSLightingShaderMaterialPBR* material, bool simpleOnly = false);
-
 	/** @brief Return a PBR grass material's PerMaterial constants. */
 	static GrassPBRConstants GetGrassPBRConstants(const BSLightingShaderMaterialPBR* material);
 
-	/** @brief Flag the fuzz and displacement code a PBR material doesn't use in a grass descriptor. */
-	static uint32_t GetGrassPBRPixelDescriptor(uint32_t descriptor, uint32_t pbrFlags);
 
 	/** @brief First pixel texture register of TruePBR's own slots, and how many: the landscape displacement layers (t80-t85), then RMAOS (t86-t91). */
 	static constexpr uint32_t FirstExtendedTexture = 80;

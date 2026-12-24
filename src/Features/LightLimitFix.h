@@ -449,12 +449,6 @@ struct LightLimitFix : OverlayFeature
 
 	/** @brief True when local shadows are enabled and were at start-up. */
 	bool IsLocalShadowsEnabled() const { return settings.EnableLocalShadows && localShadowsAtStartup; }
-	/** @brief This frame's lights as the culling's D3D11 export. */
-	ID3D11ShaderResourceView* GetLightsSRV() const;
-	/** @brief This frame's light index list, as GetLightsSRV. */
-	ID3D11ShaderResourceView* GetLightIndexListSRV() const;
-	/** @brief This frame's light grid, as GetLightsSRV. */
-	ID3D11ShaderResourceView* GetLightGridSRV() const;
 	/** @brief True when the adopted frame revision has a cache. */
 	bool IsLocalShadowCacheActive() const { return localShadowsAtStartup && localShadowCacheSlots != 0; }
 	/** @brief The cache's slots for the slots setting, clamped to MIN_LOCAL_SHADOW_SLOTS and MAX_LOCAL_SHADOW_SLOTS. */

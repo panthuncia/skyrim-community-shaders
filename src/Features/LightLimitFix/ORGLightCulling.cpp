@@ -555,19 +555,4 @@ bool ORGLightCulling::AdoptedClusterGrid(std::array<uint32_t, 3>& a_grid) const
 	return true;
 }
 
-ID3D11ShaderResourceView* ORGLightCulling::GetLightsSRV() const
-{
-	return impl ? impl->resources->lights->SRV() : nullptr;
-}
-
-ID3D11ShaderResourceView* ORGLightCulling::GetLightIndexListSRV() const
-{
-	return impl ? impl->resources->lightIndexList->SRV() : nullptr;
-}
-
-ID3D11ShaderResourceView* ORGLightCulling::GetLightGridSRV() const
-{
-	return impl ? impl->resources->lightGrid->SRV() : nullptr;
-}
-
 

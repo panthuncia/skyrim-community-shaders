@@ -351,21 +351,6 @@ void LightLimitFix::Prepass()
 	UpdateLights();
 }
 
-ID3D11ShaderResourceView* LightLimitFix::GetLightsSRV() const
-{
-	return ORGLightCulling::Get().GetLightsSRV();
-}
-
-ID3D11ShaderResourceView* LightLimitFix::GetLightIndexListSRV() const
-{
-	return ORGLightCulling::Get().GetLightIndexListSRV();
-}
-
-ID3D11ShaderResourceView* LightLimitFix::GetLightGridSRV() const
-{
-	return ORGLightCulling::Get().GetLightGridSRV();
-}
-
 bool LightLimitFix::IsValidLight(RE::BSLight* a_light)
 {
 	return a_light && !a_light->light->GetFlags().any(RE::NiAVObject::Flag::kHidden);
