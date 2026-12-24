@@ -31,12 +31,13 @@ namespace DCLF::Integrations::Skylighting
 			return Updates() ? (globals::features::skylighting.*View)() : nullptr;
 		}
 
-		// A frame without an update leaves the main view the volumes as the last update left them.
+		// A frame without an update leaves the main view the volumes as the last update left them. The map menu shows another place,
+		// so it reads null.
 		template <ID3D11ShaderResourceView* (::Skylighting::*View)() const>
 		void* StandingView()
 		{
 			const auto& skylighting = globals::features::skylighting;
-			return skylighting.loaded && skylighting.ProbeVolumesBound() ? (skylighting.*View)() : nullptr;
+			return skylighting.loaded && !globals::state->isMapMenuOpen && skylighting.ProbeVolumesBound() ? (skylighting.*View)() : nullptr;
 		}
 
 		// While the probe update runs on the graph, commits read the published volumes ordered after the update at the Prepass anchor.
