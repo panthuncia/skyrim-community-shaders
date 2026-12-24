@@ -217,9 +217,6 @@ public:
 	/** @brief Per-frame work executed before the main rendering pass. */
 	virtual void Prepass() { t_defaultCallbackRan = true; }
 
-	/** @brief Per-frame work after every feature's Prepass, so it sees the depth they wrote. */
-	virtual void PostPrepass() { t_defaultCallbackRan = true; }
-
 	/** @brief Per-frame work after shadow rendering and before Prepass. */
 	virtual void EarlyPrepass() { t_defaultCallbackRan = true; }
 

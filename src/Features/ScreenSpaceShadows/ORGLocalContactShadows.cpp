@@ -172,7 +172,7 @@ void ORGLocalContactShadows::Setup()
 
 	const auto queue = [](const wchar_t* a_define) {
 		ComputeProgram::Desc desc{ .source = kShader, .entry = L"main", .constantWords = ShaderBindings::Words<Block>() };
-		// As the D3D11 build, the depth texture's HLSL type follows Terrain Blending.
+		// The depth texture's HLSL type follows Terrain Blending.
 		if (globals::features::terrainBlending.loaded)
 			desc.defines.emplace_back(L"TERRAIN_BLENDING", L"");
 		if (a_define)

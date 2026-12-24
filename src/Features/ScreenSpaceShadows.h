@@ -1,12 +1,9 @@
 #pragma once
 
-#include <atomic>
 #include <cstdint>
-#include <map>
 
 #include "Buffer.h"
 #include "Snapshot/FrameSnapshot.h"
-#include "Utils/AsyncShaderSet.h"
 #include "Utils/Setting.h"
 
 struct ScreenSpaceShadows : Feature
@@ -92,27 +89,8 @@ public:
 	};
 	STATIC_ASSERT_ALIGNAS_16(LocalContactCB);
 
-	ConstantBuffer* localContactCB = nullptr;
-	std::unique_ptr<Texture2D> localContactTexture;       ///< Half-resolution result read by lighting at t46.
-	std::unique_ptr<Texture2D> localContactTraceTexture;  ///< Quarter-resolution trace result, input of the blur.
-
-	winrt::com_ptr<ID3D11ComputeShader> localContactShader;
-	winrt::com_ptr<ID3D11ComputeShader> localContactBlurShader;
-	Util::AsyncShaderSet pendingLocalContactShader;
-	std::atomic_bool localContactInvalidateRequested{ false };
-	std::uint64_t localContactFailureGeneration = UINT64_MAX;  ///< Compile failure generation of the last queued compile; UINT64_MAX queues one now.
-
 	/** @brief Fills the light list with the nearest lights in view. */
 	void GatherContactLights(LocalContactCB& a_data);
-	/** @brief Creates the local contact textures. */
-	void CreateLocalContactTexture();
-	/** @brief True once the trace and blur shaders are ready; queues their compile if missing. False while compiling or after a failed compile (the pass then stays off). */
-	bool LocalContactShaderReady();
-	/**
-	 * @brief Traces and blurs local-light contact shadows. Needs Light Limit Fix.
-	 * @return False when the pass could not run or no light is in view; the caller then leaves t46 unbound so lighting skips it.
-	 */
-	bool DrawLocalContactShadows();
 
 	struct alignas(16) RaymarchCB
 	{
@@ -135,42 +113,14 @@ public:
 	};
 	STATIC_ASSERT_ALIGNAS_16(RaymarchCB);
 
-	ID3D11SamplerState* pointBorderSampler = nullptr;
-
-	ConstantBuffer* raymarchCB = nullptr;
-	std::map<uint, winrt::com_ptr<ID3D11ComputeShader>> raymarchShaders;
-	std::map<uint, std::string> raymarchSampleCountText;  // never cleared: queued compiles hold its pointers
-	Util::AsyncShaderSet pendingRaymarchShaders;
-	std::atomic_bool raymarchInvalidateRequested{ false };  ///< Set by ClearShaderCache, which the file watcher calls off the render thread.
-	std::uint64_t raymarchFailureGeneration = 0;            ///< Compile failure generation at which failed variants were last retried.
-
-	// Made by EnsureShadowTexture when the D3D11 path first runs; the ORG path uses a graph texture instead.
-	Texture2D* screenSpaceShadowsTexture = nullptr;
-	D3D11_TEXTURE2D_DESC shadowTextureDesc{};
-	D3D11_SHADER_RESOURCE_VIEW_DESC shadowTextureSrvDesc{};
-
-	/** @brief Creates the raymarch constant buffer and point border sampler, and sets up the ORG path when it is asked for. */
+	/** @brief Sets up both graph clients. */
 	virtual void SetupResources() override;
-
-	/** @brief Creates the D3D11 shadow texture the first time the D3D11 path needs it. */
-	void EnsureShadowTexture();
 
 	/** @brief Draws the ImGui settings UI for screen-space shadow configuration. */
 	virtual void DrawSettings() override;
 
-	/** @brief Requests that every raymarch variant be dropped and recompiled; the render thread acts on it in GetComputeRaymarch. */
-	virtual void ClearShaderCache() override;
-	/** @brief Drops every raymarch variant and cancels queued compiles. Render thread only. */
-	void InvalidateRaymarchShaders();
-	/** @brief Calculates the resolution-scaled and quantized sample count for the raymarch shader. */
-	uint GetScaledSampleCount();
 	/** @brief The quantized sample count for a_multiplier (the setting, clamped to 1-4) at a_renderSize. */
 	static uint ScaleSampleCount(uint a_multiplier, float2 a_renderSize);
-	/**
-	 * @brief Returns the raymarch variant for the current sample count, queueing it on the shader pool if missing.
-	 * @return The variant, the closest ready one while it compiles, or nullptr before any is ready.
-	 */
-	ID3D11ComputeShader* GetComputeRaymarch();
 
 	/** @brief Bend's dispatch list for this frame: each dispatch's constants and thread-group counts. */
 	struct Dispatches
@@ -180,9 +130,6 @@ public:
 		uint32_t groups[kMax][3]{};
 		uint32_t count = 0;
 	};
-
-	/** @brief Whether the shadows are drawn this frame: the feature is enabled and a shader reads them. */
-	bool ShouldDraw() const;
 
 	/**
 	* @brief Whether a shader reads the sun's or moon's contact shadows, in the adopted snapshot: under a full sky, outside interior
@@ -196,14 +143,7 @@ public:
 	 */
 	Dispatches BuildDispatches() const;
 
-	/** @brief Clears the shadow texture and dispatches shadow ray marching if conditions are met. Runs after every feature's Prepass. */
-	virtual void PostPrepass() override;
-
 	virtual void LoadSettings(json& o_json) override;
 	virtual void SaveSettings(json& o_json) override;
-
-	/** @brief Dispatches the Bend SSS compute shader to generate screen-space contact shadows. */
-	void DrawShadows();
-
 	virtual void RestoreDefaultSettings() override;
 };

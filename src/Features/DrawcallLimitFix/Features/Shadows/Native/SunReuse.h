@@ -1,6 +1,6 @@
 #pragma once
 
-// Reuse of the sun's far shadow cascades between render frames, the graph modes' counterpart of D3D11's ShadowCascadeCacheFix.
+// Reuse of the sun's far shadow cascades between render frames.
 
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunCamera.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Sun/SunViews.h"

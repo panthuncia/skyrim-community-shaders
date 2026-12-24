@@ -3007,7 +3007,7 @@ the parities.
     (`SunViews::CullPlanes`: the cascade process's `customCullPlanes` when `doCustomCullPlanes`), which feed the shadow epoch
     and the entry rule.
 -   **Reused sun cascades** (`Features/Shadows/Native/SunReuse`, `CS_DCLF_SUN_REUSE`): the second and third cascades' maps are kept for
-    up to 8 and 16 render frames, as D3D11's `ShadowCascadeCacheFix` keeps them, which bounds how far a moving caster's shadow lags.
+    up to 8 and 16 render frames, which bounds how far a moving caster's shadow lags.
     The render side decides when it adopts the light set. A redraw places the cascade in a texel-snapped square around its slice's
     bounding sphere, 15% wider (5% along the sun, as the depth bias grows with the range), with every caster of that box (`ShadowCameras::Camera::wholeBox`: no full-frustum entry test). A frame
     that keeps the map puts the camera and light transform of its draw into the frame's set, so every reader samples it with the
@@ -3114,8 +3114,8 @@ passes (render modes `0x10`/`0x11`, `GetRenderPasses_ShadowMapOrMask`) are not w
     A state with `DepthClipEnable` off draws with depth clamped to the viewport's range
     (`ShadowRasterState::depthClip` to BasicRHI's `RasterState::depthClip`, Vulkan `depthClamp`, as DXVK draws it), where
     `FixedFunctionFeatureInfo::depthClipDisable` says the device can. The engine's own states all clip,
-    so the path is not reached in normal play. CS's `ShadowmapCascadeRasterizerFix` swaps per-cascade states in around the cascade
-    loop only. States are registered by `DrawPipelines::ShadowRasterStateId` from `EngineRasterStates()`; the id is
+    so the path is not reached in normal play. Each sun cascade takes the engine's states with a bias of its own
+    (`ShadowmapRasterizerFix::CascadeRasterDesc`). States are registered by `DrawPipelines::ShadowRasterStateId` from `EngineRasterStates()`; the id is
     `ShadowPipelineKey::viewState`, a mode's states are sorted lists (`ModeRasterStates`: casters and volumetric-only), and a shadow
     input names a key slot resolved through the view's state row (`BuildDrawsLatch::pipelineMapOffset`). Not a union of every raster
     state's buckets per view: it cost 0.2 ms of GPU a frame to save a 0.35 ms wait every several seconds.

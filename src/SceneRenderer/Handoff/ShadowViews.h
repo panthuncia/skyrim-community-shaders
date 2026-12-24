@@ -37,8 +37,8 @@ namespace SceneRenderer
 		// A decal (kDecal 26, kDynamicDecal 27) outside the one exception: kZBufferWrite (32), bit 18 and alpha blending.
 		// The sun's and spot lights' accumulators drop it in FUN_1414b2a60 before asking for a pass.
 		DecalNoZWrite,
-		NoCastShadows,  // kCastShadows clear. ShadowCasterFlagFix keeps it out of every shadow map
-		// A caster drawn only in the volumetric lighting copy. ShadowCasterReject no longer returns it, since ShadowCasterFlagFix drops non-casters.
+		NoCastShadows,  // kCastShadows clear. It stays out of every shadow map
+		// A caster drawn only in the volumetric lighting copy. ShadowCasterReject never returns it, since it drops every non-caster.
 		VolumetricOnly,
 		// A DecalNoZWrite decal without bit 18. By FUN_1414b2a60 a paraboloid light would cast it, but it was never seen to.
 		// Features/Shadows/Local reports one if a scene ever registers it.

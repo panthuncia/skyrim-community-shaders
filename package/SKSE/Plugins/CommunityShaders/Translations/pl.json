@@ -3703,7 +3703,6 @@
     "feature.screen_space_gi.quarter_res": "1/4 rozdzielczości (Quarter Res)",
     "feature.screen_space_gi.reference": "Referencyjna (Ultra)",
     "feature.screen_space_gi.reference_tooltip": "Jakość czysto kinowa. Drastyczny spadek wydajności, przeznaczona głównie do screenów.",
-    "feature.screen_space_gi.shader_compile_error": "Błąd kompilacji shadera SSGI",
     "feature.screen_space_gi.show_advanced": "Pokaż zaawansowane ustawienia",
     "feature.screen_space_gi.slices": "Liczba sekcji (Slices)",
     "feature.screen_space_gi.slices_tooltip": "Wpływa na kierunkową dokładność szukania promieni (ray-marching). Więcej sekcji to dokładniejszy światłocień.",

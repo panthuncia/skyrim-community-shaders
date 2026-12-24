@@ -3703,7 +3703,6 @@
     "feature.screen_space_gi.quarter_res": "Kwart resolutie",
     "feature.screen_space_gi.reference": "Referentie",
     "feature.screen_space_gi.reference_tooltip": "Referentiemodus.",
-    "feature.screen_space_gi.shader_compile_error": "Compute-shaders konden niet worden gecompileerd!",
     "feature.screen_space_gi.show_advanced": "Geavanceerde opties tonen",
     "feature.screen_space_gi.slices": "Slices",
     "feature.screen_space_gi.slices_tooltip": "In hoeveel richtingen de monsters worden genomen.\nRegelt de ruis.",

@@ -55,7 +55,7 @@ public:
 	/** @brief Writes a preset's settings, as its menu button does. */
 	void ApplyPreset(Preset a_preset);
 
-	/** @brief Whether this frame's composite takes the specular GI texture: the adopted value on the graph path, else the setting. */
+	/** @brief Whether this frame's composite takes the specular GI texture: the adopted value of its setting. */
 	bool FrameSpecularGI() const;
 
 	/** @brief What the feature decided and from what, for a diagnostic capture. Render thread. */
@@ -63,55 +63,18 @@ public:
 	/** @brief Registers the loading screen listener that resets the temporal history. */
 	virtual void PostPostLoad() override;
 	virtual void DataLoaded() override;
-	/** @brief Creates GPU textures, samplers, constant buffers, and compiles compute shaders. */
+	/** @brief Declares the graph passes, their textures and programs. */
 	virtual void SetupResources() override;
 	/** @brief Writes the Vanilla SSAO setting to the engine's toggle, once the engine has made its ImageSpace. */
 	void ApplyVanillaSSAO();
-	/** @brief Creates the D3D11 path's textures, sized as kMAIN (SetupResources, or the first D3D11 frame). */
-	void CreateTextures();
-	/** @brief Before the DeferredPasses anchor: the graph path notes new engine inputs. Its programs, textures and client follow the frame revisions. */
+	/** @brief Before the DeferredPasses anchor: applies the Vanilla SSAO setting and notes new engine inputs. */
 	virtual void Prepass() override;
-	/** @brief Releases and recompiles all SSGI compute shaders. */
+	/** @brief Resets the temporal history. */
 	virtual void ClearShaderCache() override;
-	/** @brief Compiles all SSGI compute shaders with current resolution and feature defines. */
-	void CompileComputeShaders();
-
-	/** @brief The settings the D3D11 shaders' defines come from. DrawSSGI recompiles when they differ from the compiled ones. */
-	struct CompiledDefines
-	{
-		int resolutionMode = -1;
-		bool temporal = false;
-		bool gi = false;
-		bool specular = false;
-
-		bool operator==(const CompiledDefines&) const = default;
-	};
-	CompiledDefines CurrentDefines() const;
-	CompiledDefines compiledDefines;
-	/** @brief Checks whether all required compute shaders and the noise texture loaded successfully. */
-	bool ShadersOK();
-
-	/** @brief Executes the full SSGI pipeline: depth prefilter, radiance fetch, GI, blur, and upsample. */
-	void DrawSSGI();
-	/** @brief Updates the SSGI constant buffer with current camera, resolution, and settings data. */
-	void UpdateSB();
-
-	/** @brief The dispatch sizes: the dynamic render size, and the size the chain works at (half or quarter of it). */
-	struct DispatchSizes
-	{
-		std::array<uint, 2> full, internal;
-	};
-	DispatchSizes GetDispatchSizes() const;
-
-	//////////////////////////////////////////////////////////////////////////////////
-
-	uint outputAoIdx = 0;
-	uint outputIlIdx = 0;
-
 	// Loading screen radiance decays at only 1/MaxAccumFrames per frame, bleeding the old scene
 	// into the new one for some frames.
 	std::atomic<bool> queuedResetHistory{ true };
-	// Graph mode: each reset the render thread takes from queuedResetHistory. The history textures are declared on it, so a reset
+	// Each reset the render thread takes from queuedResetHistory. The history textures are declared on it, so a reset
 	// is a new version of each, born zero. Not a saved setting.
 	CS::Setting<std::uint32_t> historyResets = 0;
 
@@ -123,7 +86,7 @@ public:
 		static bool Register();
 	};
 
-	/** @brief The shape settings are CS::Setting: they set the graph path's programs, textures and client. */
+	/** @brief The shape settings are CS::Setting: they set the programs, textures and client. */
 	struct Settings
 	{
 		CS::Setting<bool> Enabled = true;
@@ -160,44 +123,13 @@ public:
 	{
 		SSGI_CONSTANT_FIELDS(CONSTANT_FIELD, CONSTANT_FIELD_ARRAY)
 	};
-	eastl::unique_ptr<ConstantBuffer> ssgiCB;
 
 	/**
-	 * @brief This frame's constants for textures of a_texDim, once per frame on either path: it also keeps the camera for the
-	 * next frame's reprojection. a_frameDim is the render size; without it, a_texDim at the dynamic resolution, rounded down.
+	 * @brief This frame's constants for textures of a_texDim, once per frame: it also keeps the camera for the next frame's
+	 * reprojection. a_frameDim is the render size.
 	 */
-	SSGICB BuildConstants(float2 a_texDim, std::optional<float2> a_frameDim = std::nullopt);
+	SSGICB BuildConstants(float2 a_texDim, float2 a_frameDim);
 	float4x4 prevInvView = {};
-
-	eastl::unique_ptr<Texture2D> texNoise = nullptr;
-	eastl::unique_ptr<Texture2D> texWorkingDepth = nullptr;
-	winrt::com_ptr<ID3D11UnorderedAccessView> uavWorkingDepth[5] = { nullptr };
-	eastl::unique_ptr<Texture2D> texPrevGeo = nullptr;
-	eastl::unique_ptr<Texture2D> texRadiance = nullptr;
-	eastl::unique_ptr<Texture2D> texRadianceTemp = nullptr;
-	winrt::com_ptr<ID3D11UnorderedAccessView> uavRadiance[5] = { nullptr };
-	eastl::unique_ptr<Texture2D> texNormal = nullptr;
-	winrt::com_ptr<ID3D11UnorderedAccessView> uavNormal[5] = { nullptr };
-	eastl::unique_ptr<Texture2D> texAccumFrames[2] = { nullptr };
-	eastl::unique_ptr<Texture2D> texAo[2] = { nullptr };
-	eastl::unique_ptr<Texture2D> texAoOutput = nullptr;
-	eastl::unique_ptr<Texture2D> texIlY[2] = { nullptr };
-	eastl::unique_ptr<Texture2D> texIlCoCg[2] = { nullptr };
-	eastl::unique_ptr<Texture2D> texGiSpecular[2] = { nullptr };
-
-	/** @brief Returns the current output SRVs for AO, indirect lighting Y/CoCg, and specular GI (or nullptrs if disabled). */
-	std::tuple<ID3D11ShaderResourceView*, ID3D11ShaderResourceView*, ID3D11ShaderResourceView*, ID3D11ShaderResourceView*> GetOutputTextures();
-
-	winrt::com_ptr<ID3D11SamplerState> linearClampSampler = nullptr;
-	winrt::com_ptr<ID3D11SamplerState> pointClampSampler = nullptr;
-
-	winrt::com_ptr<ID3D11ComputeShader> prefilterDepthsCompute = nullptr;
-	winrt::com_ptr<ID3D11ComputeShader> prefilterRadianceCompute = nullptr;
-	winrt::com_ptr<ID3D11ComputeShader> prefilterNormalCompute = nullptr;
-	winrt::com_ptr<ID3D11ComputeShader> radianceDisoccCompute = nullptr;
-	winrt::com_ptr<ID3D11ComputeShader> giCompute = nullptr;
-	winrt::com_ptr<ID3D11ComputeShader> blurCompute = nullptr;
-	winrt::com_ptr<ID3D11ComputeShader> upsampleCompute = nullptr;
 };
 
 CS_ASSERT_CONSTANT_LAYOUT(ScreenSpaceGI::SSGICB, SSGI_CONSTANT_FIELDS);

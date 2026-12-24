@@ -91,7 +91,6 @@ struct ORGIBL::Impl
 	/** @brief The registration for a_key. The passes take their sources from it when they are made. */
 	bool MakeClient(const ClientKey& a_key, FrameAnchors::ClientDesc& a_client) const
 	{
-		// The D3D11 path projects a null view, which samples zero, when a source is missing.
 		const Source skySource{ a_key.sky ? FrameAnchors::EngineTexture(FrameAnchors::Cubemap(RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS)) : FrameAnchors::Texture{}, {} };
 		// Only the published twin is read, since an import is not ordered after its producer. Without it the SH is zero.
 		const Source envSource{ {}, a_key.envPublished ? ORGDynamicCubemaps::kEnvId : std::string_view{} };
@@ -99,8 +98,8 @@ struct ORGIBL::Impl
 			logger::warn("[ORG] IBL: the engine's reflection cubemap cannot be imported; the sky SH is zero");
 		a_client.id = kClientId;
 		// Each projects a cubemap into a 4x1 SH texture, one 16x16 group through its entry, or clears it without a source (recorded
-		// at execution, skipping a closed run). The D3D11 path also skips the environment unless the DALC mode reads it, and the
-		// last values stay.
+		// at execution, skipping a closed run). The environment is projected only while the DALC mode reads it, and
+		// the last values stay otherwise.
 		using namespace RenderGraph::AnchorPasses;
 		Builder builder(FrameAnchors::Anchor::Prepass, kClientId, a_key.environment ? 0 : 1, {}, gate);
 		const auto add = [&](const char* a_name, std::uint32_t a_entry, const Source& a_source, const GraphResources::Texture2D& a_target) {
@@ -108,7 +107,7 @@ struct ORGIBL::Impl
 				builder.Add(ClearOf(a_name, a_target, {}, a_entry));
 				return;
 			}
-			// A cube view of mip 0, as the D3D11 path samples it.
+			// The shader samples mip 0 of the cube view.
 			builder.Add(Dispatch{ .name = a_name,
 				.program = program.Get(),
 				.bindings = { Bind::Shared(), a_source.resource ? Bind::Srv(a_source.resource) :
@@ -130,7 +129,7 @@ struct ORGIBL::Impl
 			envTarget->Register(a_graph);
 			skyTarget->Register(a_graph);
 		};
-		// IBL::Prepass computes nothing while the scene disables IBL. The passes stay in the graph and their gate stays shut.
+		// Nothing is projected while the scene disables IBL. The passes stay in the graph and their gate stays shut.
 		a_client.active = [] { return !globals::features::ibl.IsDisabledForCurrentScene(); };
 		logger::info("[ORG] IBL: a client for the next revision (sky SH from {}, environment SH {})", skySource ? "the reflection cubemap" : "nothing",
 			!a_key.environment ? "not projected" : (envSource ? "from Dynamic Cubemaps' published cubemap" : "zero (Dynamic Cubemaps' cubemap is not published)"));
@@ -138,26 +137,27 @@ struct ORGIBL::Impl
 	}
 };
 
-bool ORGIBL::Setup()
+void ORGIBL::Setup()
 {
 	// Once a session. The SH textures are published, so they are never torn down.
 	if (!BeginSetup())
-		return IsActive();
+		return;
 	auto state = std::make_unique<Impl>();
 	ComputeProgram::Desc desc{ .source = kShader, .constantWords = ShaderBindings::Words<DiffuseIBLBlock>() };
-	// IBL::GetDiffuseIBLCS's defines. ComputeProgram adds the common ones.
 	if (globals::features::dynamicCubemaps.loaded)
 		desc.defines.push_back({ L"DYNAMIC_CUBEMAPS", L"" });
 	state->program = RenderGraph::Programs::Queue("IBL", std::move(desc));
-	// Deferred::linearSampler.
 	state->sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
-	// Read in the next frame. The D3D11 export is the view IBL::Prepass binds, which DCLF's frame textures name by its published id.
-	const GraphResources::Options options{ .lifetime = GraphResources::Lifetime::History, .d3d11 = GraphResources::Export::SRV };
+	// Read in the next frame.
+	const GraphResources::Options options{ .lifetime = GraphResources::Lifetime::History };
 	state->env = std::make_unique<GraphResources::Texture2D>(ShTextureDesc(), std::string(kEnvId), options);
 	state->sky = std::make_unique<GraphResources::Texture2D>(ShTextureDesc(), std::string(kSkyId), options);
 	state->gate = RenderGraph::RunGate::Create(kClientId, 2);
-	if (!state->sampler || !state->env->SRV() || !state->sky->SRV())
-		Fatal("its sampler or the SH textures' D3D11 views could not be made");
+	if (!state->sampler || !*state->env || !*state->sky)
+		Fatal("its sampler or the SH textures could not be made");
+	// The draws read them before the first projection, and the environment's for as long as the DALC mode skips it.
+	state->env->UploadZeros();
+	state->sky->UploadZeros();
 	// DCLF's colour passes read them by name, ordered after the projection. Published once, for the session.
 	PublishedResources::Publish(*state->env);
 	PublishedResources::Publish(*state->sky);
@@ -176,18 +176,6 @@ bool ORGIBL::Setup()
 		[made](const ClientKey& a_key, FrameAnchors::ClientDesc& a_client) { return made->MakeClient(a_key, a_client); });
 	impl = std::move(state);
 	logger::info("[ORG] IBL: SH projection runs on the render graph (Prepass anchor); its client follows the frame revisions");
-	return true;
-}
-
-
-ID3D11ShaderResourceView* ORGIBL::EnvSRV() const
-{
-	return impl ? impl->env->SRV() : nullptr;
-}
-
-ID3D11ShaderResourceView* ORGIBL::SkySRV() const
-{
-	return impl ? impl->sky->SRV() : nullptr;
 }
 
 // After Impl's definition: Clang instantiates unique_ptr<Impl>'s deleter where these are defined.

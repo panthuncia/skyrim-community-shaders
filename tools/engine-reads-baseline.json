@@ -1,8 +1,6 @@
 {
   "src/Compat/ImprovedCamera.cpp": 1,
   "src/Deferred.cpp": 1,
-  "src/EngineFixes/ShadowCascadeCacheFix.cpp": 2,
-  "src/EngineFixes/ShadowmapCascadeRasterizerFix.cpp": 2,
   "src/EnginePorts/ImageSpace/ChainSteps.cpp": 9,
   "src/EnginePorts/ImageSpace/ImageSpace.cpp": 1,
   "src/EnginePorts/ImageSpace/LensFlares.cpp": 1,

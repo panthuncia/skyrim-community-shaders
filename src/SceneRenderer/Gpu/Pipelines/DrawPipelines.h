@@ -528,7 +528,6 @@ namespace SceneRenderer
 
 		/**
 		 * @brief Render thread. An id for a shadow view's rasterizer state, or 0 if a pipeline cannot express it.
-		 * Read it while the view is drawn, because ShadowmapCascadeRasterizerFix swaps in per-cascade copies only for that window.
 		 */
 		std::uint32_t ShadowRasterStateId(const D3D11_RASTERIZER_DESC& a_desc, std::uint32_t a_renderMode);
 

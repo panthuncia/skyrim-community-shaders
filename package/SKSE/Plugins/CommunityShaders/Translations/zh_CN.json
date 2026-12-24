@@ -3701,7 +3701,6 @@
     "feature.screen_space_gi.quarter_res": "四分之一分辨率",
     "feature.screen_space_gi.reference": "参考",
     "feature.screen_space_gi.reference_tooltip": "参考模式。",
-    "feature.screen_space_gi.shader_compile_error": "计算着色器编译失败！",
     "feature.screen_space_gi.show_advanced": "显示高级选项",
     "feature.screen_space_gi.slices": "切片",
     "feature.screen_space_gi.slices_tooltip": "采样采用多少个方向。\n控制噪点。",

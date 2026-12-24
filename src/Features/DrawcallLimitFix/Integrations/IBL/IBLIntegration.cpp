@@ -11,21 +11,20 @@ namespace DCLF::Integrations::IBL
 {
 	namespace
 	{
-		// The SH Prepass binds at t76 and t77 unless IBL is off for the scene. They are persistent textures made at setup.
-		// Off for the scene they are null, and the shared data turns IBL off, so no shader samples them.
+		// The SH is read unless IBL is off for the scene. Then the textures are null, and the shared data turns IBL off, so no shader samples them.
 		bool ShBinds()
 		{
 			const auto& ibl = globals::features::ibl;
 			return ibl.loaded && !ibl.IsDisabledForCurrentScene();
 		}
 
-		template <ID3D11ShaderResourceView* (::IBL::*View)() const>
-		void* ShView()
+		template <const std::string_view& Id>
+		std::string_view ShId()
 		{
-			return ShBinds() ? (globals::features::ibl.*View)() : nullptr;
+			return ShBinds() ? Id : std::string_view{};
 		}
 
-		// The static cubemaps are graph textures without views. The callback is there so the reflection's faces read the ids too.
+		// Set, so the reflection's faces read the ids too.
 		void* NoView() { return nullptr; }
 
 		template <const std::string_view& Id>
@@ -36,11 +35,8 @@ namespace DCLF::Integrations::IBL
 
 		void Install(Api::InstallContext& a_context)
 		{
-			// In graph mode the SH views are the graph's exports, so commits read them ordered after the projection at the Prepass anchor.
-			a_context.RegisterFrameTexture({ .name = "ibl environment", .textureRegister = kEnvironmentRegister, .view = &ShView<&::IBL::EnvIBLSRV>,
-				.graphResources = { ORGIBL::kEnvId } });
-			a_context.RegisterFrameTexture({ .name = "ibl sky", .textureRegister = kSkyRegister, .view = &ShView<&::IBL::SkyIBLSRV>,
-				.graphResources = { ORGIBL::kSkyId } });
+			a_context.RegisterFrameTexture({ .name = "ibl environment", .textureRegister = kEnvironmentRegister, .view = &NoView, .graphResources = { ORGIBL::kEnvId }, .graphId = &ShId<ORGIBL::kEnvId> });
+			a_context.RegisterFrameTexture({ .name = "ibl sky", .textureRegister = kSkyRegister, .view = &NoView, .graphResources = { ORGIBL::kSkyId }, .graphId = &ShId<ORGIBL::kSkyId> });
 			a_context.RegisterFrameTexture({ .name = "ibl static diffuse", .textureRegister = kStaticDiffuseRegister,
 				.view = &NoView, .graphResources = { ::IBL::kStaticDiffuseId }, .graphId = &StaticId<::IBL::kStaticDiffuseId> });
 			a_context.RegisterFrameTexture({ .name = "ibl static specular", .textureRegister = kStaticSpecularRegister,

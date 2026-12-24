@@ -24,33 +24,34 @@ namespace DCLF::Integrations::Skylighting
 			return Snapshot::Core().fullSky;
 		}
 
-		// Persistent textures that Prepass updates: D3D11 ones, or the graph's exports in graph mode.
-		template <ID3D11ShaderResourceView* (::Skylighting::*View)() const>
-		void* UpdatedView()
+		// Set, so the reflection's faces read the ids too.
+		void* NoView() { return nullptr; }
+
+		template <const std::string_view& Id>
+		std::string_view UpdatedId()
 		{
-			return Updates() ? (globals::features::skylighting.*View)() : nullptr;
+			return Updates() ? Id : std::string_view{};
 		}
 
 		// A frame without an update leaves the main view the volumes as the last update left them. The map menu shows another place,
 		// so it reads null.
-		template <ID3D11ShaderResourceView* (::Skylighting::*View)() const>
-		void* StandingView()
+		template <const std::string_view& Id>
+		std::string_view StandingId()
 		{
 			const auto& skylighting = globals::features::skylighting;
-			return skylighting.loaded && !globals::state->isMapMenuOpen && skylighting.ProbeVolumesBound() ? (skylighting.*View)() : nullptr;
+			return skylighting.loaded && !globals::state->isMapMenuOpen && skylighting.ProbeVolumesStand() ? Id : std::string_view{};
 		}
 
-		// While the probe update runs on the graph, commits read the published volumes ordered after the update at the Prepass anchor.
+		// Commits read the published volumes ordered after the update at the Prepass anchor.
 		void Install(Api::InstallContext& a_context)
 		{
-			const auto add = [&]<ID3D11ShaderResourceView* (::Skylighting::*View)() const>(std::string_view a_name, std::uint32_t a_register, std::string_view a_id) {
-				a_context.RegisterFrameTexture(
-					{ .name = a_name, .textureRegister = a_register, .view = &UpdatedView<View>, .standingView = &StandingView<View>, .graphResources = { a_id } });
+			const auto add = [&]<const std::string_view & Id>(std::string_view a_name, std::uint32_t a_register) {
+				a_context.RegisterFrameTexture({ .name = a_name, .textureRegister = a_register, .view = &NoView, .graphResources = { Id }, .graphId = &UpdatedId<Id>, .standingGraphId = &StandingId<Id> });
 			};
-			add.operator()<&::Skylighting::ProbeArraySRV>("skylighting probes", kProbeArrayRegister, ORGSkylighting::kProbeArrayId);
-			add.operator()<&::Skylighting::ShadowVisibilitySRV>("skylighting shadow visibility", kShadowVisibilityRegister, ORGSkylighting::kShadowVisibilityId);
-			add.operator()<&::Skylighting::ProbeCoverageSRV>("skylighting coverage", kCoverageRegister, ORGSkylighting::kCoverageId);
-			add.operator()<&::Skylighting::ZenithSRV>("skylighting zenith", kZenithRegister, ORGSkylighting::kZenithId);
+			add.operator()<ORGSkylighting::kProbeArrayId>("skylighting probes", kProbeArrayRegister);
+			add.operator()<ORGSkylighting::kShadowVisibilityId>("skylighting shadow visibility", kShadowVisibilityRegister);
+			add.operator()<ORGSkylighting::kCoverageId>("skylighting coverage", kCoverageRegister);
+			add.operator()<ORGSkylighting::kZenithId>("skylighting zenith", kZenithRegister);
 		}
 	}
 

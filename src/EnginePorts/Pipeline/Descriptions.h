@@ -103,7 +103,7 @@ namespace RenderGraph::Engine::Pipeline
 	std::shared_ptr<const QueryDescription> FindQuery(ID3D11Query* a_object);
 	/** @} */
 
-	/** @name The engine's state tables. Read live, since Deferred and ShadowmapRasterizerFix swap entries at runtime. Null when out of range.
+	/** @name The engine's state tables. Read live, since Deferred swaps entries at runtime. Null when out of range.
 	* @{ */
 	ID3D11DepthStencilState* EngineDepthStencilState(std::uint32_t a_depthMode, std::uint32_t a_stencilMode);
 	ID3D11RasterizerState* EngineRasterState(std::uint32_t a_fill, std::uint32_t a_cull, std::uint32_t a_depthBias, std::uint32_t a_scissor);

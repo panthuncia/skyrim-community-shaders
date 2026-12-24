@@ -30,7 +30,6 @@ EXCLUDED = (
     "src/Simulation/",
     "src/FrameAnnotations.cpp",  # draw names for the D3D11 frame debuggers
     "src/ShaderTools/LegacyGraphicsCompatibilityShaders.cpp",  # rewrites the image effects' D3D11 constants on old runtimes
-    "src/EngineFixes/ShadowCascadeCacheFix.cpp",  # not installed in a graph mode
     "src/Features/ExtendedHorizon/SkirtDepth.cpp",  # not installed in a graph mode
     "src/Features/ExtendedMaterials.cpp",  # not installed in a graph mode
 )

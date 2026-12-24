@@ -3702,7 +3702,6 @@
     "feature.screen_space_gi.quarter_res": "Kvartsupplösning",
     "feature.screen_space_gi.reference": "Referens",
     "feature.screen_space_gi.reference_tooltip": "Referensläge.",
-    "feature.screen_space_gi.shader_compile_error": "Beräkningsshader gick inte att kompilera!",
     "feature.screen_space_gi.show_advanced": "Visa avancerade alternativ",
     "feature.screen_space_gi.slices": "Sektorer",
     "feature.screen_space_gi.slices_tooltip": "Hur många riktningar proverna tar.\nStyr bruset.",

@@ -13,16 +13,16 @@ namespace DCLF::Features::OcclusionMaps
 {
 	namespace
 	{
-		// Skylighting swaps its own occlusion texture in for the precipitation target. In graph mode it is a graph twin's export.
 		void ImportSkyTarget(Api::OcclusionTargetImport& a_import)
 		{
-			if (auto* sky = globals::features::skylighting.texOcclusion) {
+			if (const auto* map = ORGSkylighting::Get().OcclusionMap()) {
 				a_import.supplied = true;
-				a_import.texture = sky->resource.get();
-				a_import.view = sky->dsv.get();
-				a_import.graph = ORGSkylighting::Get().OcclusionMap();
+				a_import.texture = map->D3D11();
+				a_import.view = map->DSV();
+				a_import.graph = std::dynamic_pointer_cast<org::ExternalTextureResource>(map->Graph());
 			}
 		}
+
 		/**
 		 * @brief Skylighting's probe grid floor, latched before this frame's grid update. It takes the lower of the last update's bottom
 		 * and this frame's, so a camera that moved down draws no fewer occluders. -FLT_MAX after a reset.

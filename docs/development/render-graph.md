@@ -499,7 +499,7 @@ of adding a `Segment` and editing the epoch order. Each anchor is one of CS's ho
 | `Prepass` | `Deferred::PrepassPasses` (the main pass's first opaque batch) |
 | `Sky` | DCLF's sky family (`Features/Sky`): the main pass's sky batch, after the opaque groups |
 | `DeferredPasses` | `Deferred::DeferredPasses`, after the final depth copy |
-| `DeferredComposite` | `Deferred::DeferredPasses`, after the D3D11 SSGI, SSS and cubemap update, where the composite runs |
+| `DeferredComposite` | `Deferred::DeferredPasses`, where the composite runs |
 | `PostComposite` | the end of `Deferred::DeferredPasses`, after the composite (D3D11 or ORG), where Effects11's rays draw |
 | `PostProcessing` | `Upscaling::AroundEndOfFrame`, before the upscaler |
 | `Upscale` | `Upscaling::PerformUpscaling`: the upscaler's evaluate and the display pair, before the end-of-frame effects |

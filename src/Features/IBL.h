@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Buffer.h"
 #include "RenderGraph/GraphResources.h"
 #include "Utils/Setting.h"
 
@@ -33,10 +32,6 @@ public:
 
 	bool HasShaderDefine(RE::BSShader::Type) override { return true; };
 
-	Texture2D* envIBLTexture = nullptr;
-	Texture2D* skyIBLTexture = nullptr;
-	ID3D11ComputeShader* diffuseIBLCS = nullptr;
-
 	virtual void RestoreDefaultSettings() override;
 	/** @brief Draws the ImGui settings UI for IBL intensity, saturation, DALC, and fog options. */
 	virtual void DrawSettings() override;
@@ -44,14 +39,8 @@ public:
 	virtual void LoadSettings(json& o_json) override;
 	virtual void SaveSettings(json& o_json) override;
 
-	/** @brief Binds IBL and static fallback textures as pixel shader resources for the reflections prepass. */
-	virtual void ReflectionsPrepass() override;
-	/** @brief Projects environment and sky cubemaps into spherical harmonics and binds the resulting IBL textures. */
-	virtual void Prepass() override;
-	/** @brief Creates IBL textures, compiles the diffuse IBL compute shader, and loads static fallback cubemaps. */
+	/** @brief Declares the graph passes that project the SH, and loads the static fallback cubemaps. */
 	virtual void SetupResources() override;
-	/** @brief Releases the cached diffuse IBL compute shader so it can be recompiled. */
-	virtual void ClearShaderCache() override;
 
 	struct Settings
 	{
@@ -93,10 +82,7 @@ public:
 	};
 	STATIC_ASSERT_ALIGNAS_16(PerFrame);
 
-	// Outside graph mode only.
-	eastl::unique_ptr<Texture2D> staticDiffuseIBLTexture = nullptr;
-	eastl::unique_ptr<Texture2D> staticSpecularIBLTexture = nullptr;
-	/** @brief Graph modes: the ids SetupResources publishes the static cubemaps under, which the scene renderer reads at t78 and t79. */
+	/** @brief The ids SetupResources publishes the static cubemaps under, which the scene renderer reads at t78 and t79. */
 	static constexpr std::string_view kStaticDiffuseId = "IBL::StaticDiffuse";
 	static constexpr std::string_view kStaticSpecularId = "IBL::StaticSpecular";
 	std::unique_ptr<GraphResources::Texture2D> graphStaticDiffuse;
@@ -108,17 +94,4 @@ public:
 	bool IsDisabledForCurrentScene() const;
 	/** @brief Returns true when Effects 11 owns IBL (not handed off to CS) with its own image based lighting enabled, overriding these settings. */
 	bool IsManagedByENB() const;
-	/** @brief Returns the diffuse IBL spherical harmonics compute shader, compiling it on first use. */
-	ID3D11ComputeShader* GetDiffuseIBLCS();
-
-	/**
-	 * @brief The environment and sky SH (3x1 RGBA16F) as D3D11 views: the render graph's exports while it projects the SH (graph mode),
-	 * else the D3D11 textures. Null before SetupResources.
-	 */
-	ID3D11ShaderResourceView* EnvIBLSRV() const;
-	ID3D11ShaderResourceView* SkyIBLSRV() const;
-
-private:
-	/** @brief The D3D11 path's SH textures (envIBLTexture, skyIBLTexture): at setup, or when the render graph's path fails. */
-	void CreateSHTextures();
 };

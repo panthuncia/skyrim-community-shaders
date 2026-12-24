@@ -7,8 +7,9 @@
 #include "Features/ScreenSpaceGI.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
-#include "RenderGraph/Fatal.h"
 #include "RenderGraph/ComputeProgram.h"
+#include "RenderGraph/Fatal.h"
+#include "RenderGraph/FileTexture.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/FrameAnchors.h"
@@ -48,12 +49,12 @@ namespace
 	using AnchorPasses::Bind;
 
 	constexpr const char* kClientId = "cs.ssgi";
-	constexpr const char* kNoiseName = "ssgi.noise";
+	constexpr std::string_view kNoiseId = "SSGI::Noise";
 	constexpr std::uint32_t kMips = 5;
-	// Below Subsurface Scattering's keys (199-202), since the D3D11 frame runs SSGI first.
+	// Below Subsurface Scattering's keys (199-202): SSGI runs first.
 	constexpr std::int32_t kOrderFirst = 100;
 
-	/** @brief In D3D11 order. Also each step's run gate entry. */
+	/** @brief In the order they run. Also each step's run gate entry. */
 	enum Step : std::uint32_t
 	{
 		kPrefilterDepths,
@@ -123,7 +124,7 @@ namespace
 	};
 
 	/**
-	* @brief As CompileComputeShaders gives them, with SSGI_INTERNAL_SIZE: the internal-size content is in textures of
+	* @brief A step's own defines. SSGI_INTERNAL_SIZE: the internal-size content is in textures of
 	* InternalSize. The common defines are added at setup (ResolveDefines).
 	*/
 	std::vector<std::pair<std::string, std::string>> StepDefines(Step a_step, const ProgramConfig& a_config)
@@ -230,20 +231,11 @@ namespace
 		explicit operator bool() const { return depth && main && normalRoughness && motionVectors && noise; }
 	};
 
-	/** @brief The noise texture's import, empty before the feature loads it. SetupResources loads it before Setup, once. */
-	FrameAnchors::Texture NoiseInput()
-	{
-		auto& feature = globals::features::screenSpaceGI;
-		if (!feature.texNoise)
-			return {};
-		return FrameAnchors::ImportTexture(fmt::format("cs.d3d11.{}", kNoiseName), { .texture = feature.texNoise->resource.get(), .srv = feature.texNoise->srv.get(), .immutable = true });
-	}
-
 	/** @brief The engine's slots with a_noise, and Deferred's forward colour target a_main. */
 	EngineInputs InputsWith(const FrameAnchors::Texture& a_noise, std::uint32_t a_main)
 	{
 		EngineInputs inputs;
-		// At DeferredPasses the D3D11 path's scene depth is already the final depth copy.
+		// The final opaque depth, which DeferredPasses copies before its anchor.
 		inputs.depth = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY));
 		inputs.main = FrameAnchors::EngineTexture(FrameAnchors::Colour(a_main));
 		inputs.normalRoughness = FrameAnchors::EngineTexture(FrameAnchors::Colour(NORMALROUGHNESS));
@@ -302,8 +294,8 @@ namespace
 
 	struct OutputInfo
 	{
-		const char* name;         // the published, exported texture
-		const char* partnerName;  // its partner, not exported: the history below full resolution, and AO's history at it too
+		const char* name;         // the published texture
+		const char* partnerName;  // its partner: the history below full resolution, and AO's history at it too
 		const char* scratchName;  // the scratch at full resolution, a declared transient
 		DXGI_FORMAT format;
 		std::string_view id;
@@ -485,7 +477,8 @@ struct ORGScreenSpaceGI::Impl
 	// Declared at setup and kept. New define settings are programs built off the render thread, a new shape a new client.
 	Frame::DeclaredProgram<ChainPrograms> programs;
 	Frame::DeclaredClient client;
-	// The noise texture, imported at setup. SetupResources loads it once, before Setup.
+	// Loaded from its file at setup.
+	std::unique_ptr<GraphResources::Texture2D> noiseTexture;
 	FrameAnchors::Texture noise;
 	// Deferred's forward colour target, once a world frame's StartDeferred captured it. The key reads it.
 	Frame::Observed<std::uint32_t> forwardMain{ "ScreenSpaceGI.ForwardMain" };
@@ -654,12 +647,12 @@ struct ORGScreenSpaceGI::Impl
 ORGScreenSpaceGI::ORGScreenSpaceGI() = default;
 ORGScreenSpaceGI::~ORGScreenSpaceGI() = default;
 
-bool ORGScreenSpaceGI::Setup(const D3D11_TEXTURE2D_DESC& a_main)
+void ORGScreenSpaceGI::Setup()
 {
 	// Once a session. The composite's inputs are published, so they are never torn down.
 	auto* host = BeginSetup();
 	if (!host)
-		return IsActive();
+		return;
 	try {
 		using Frame::DependsOn;
 		const auto& s = globals::features::screenSpaceGI.settings;
@@ -675,12 +668,10 @@ bool ORGScreenSpaceGI::Setup(const D3D11_TEXTURE2D_DESC& a_main)
 		const auto& feature = globals::features::screenSpaceGI;
 		// A partner exists only below full resolution, where it is the history. AO's partner always exists.
 		// a_internal: the texture holds the chain's internal-size content (InternalSize). Otherwise it is render size.
-		const auto declare = [&](const char* a_name, DXGI_FORMAT a_format, bool a_exported, bool a_specular, bool a_partner, bool a_internal) {
+		const auto declare = [&](const char* a_name, DXGI_FORMAT a_format, bool a_specular, bool a_partner, bool a_internal) {
 			auto dependencies = DependsOn(Vars::RenderSize(), s.Enabled, s.EnableGI, s.EnableExperimentalSpecularGI, s.ResolutionMode,
 				s.EnableTemporalDenoiser, s.EnableBlur, feature.historyResets);
-			GraphResources::Options options{ .lifetime = GraphResources::Lifetime::History,
-				.d3d11 = a_exported ? GraphResources::Export::SRV : GraphResources::Export::None };
-			options.birth = Frame::Birth::Zero();
+			const GraphResources::Options options{ .lifetime = GraphResources::Lifetime::History, .birth = Frame::Birth::Zero() };
 			return Frame::DeclareTexture2D(
 				a_name, std::move(dependencies),
 				[a_format, a_specular, a_partner, a_internal](const Frame::Inputs& a_in) {
@@ -716,29 +707,24 @@ bool ORGScreenSpaceGI::Setup(const D3D11_TEXTURE2D_DESC& a_main)
 				},
 				GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
 		};
-		fixed->accum = declare("SSGI::AccumFrames", DXGI_FORMAT_R8_UNORM, false, false, false, true);
-		fixed->prevGeo = declare("SSGI::PrevGeo", DXGI_FORMAT_R11G11B10_FLOAT, false, false, false, true);
+		fixed->accum = declare("SSGI::AccumFrames", DXGI_FORMAT_R8_UNORM, false, false, true);
+		fixed->prevGeo = declare("SSGI::PrevGeo", DXGI_FORMAT_R11G11B10_FLOAT, false, false, true);
 		for (std::uint32_t i = 0; i < kOutputs; ++i) {
 			const auto& info = kOutputInfo[i];
-			// The composite's inputs are exported to D3D11, so they are never aliased while D3D11 reads them.
-			fixed->outputs[i] = declare(info.name, info.format, true, i == kSpecular, false, false);
-			fixed->partners[i] = declare(info.partnerName, info.format, false, i == kSpecular, i != kAo, true);
+			fixed->outputs[i] = declare(info.name, info.format, i == kSpecular, false, false);
+			fixed->partners[i] = declare(info.partnerName, info.format, i == kSpecular, i != kAo, true);
 			fixed->scratch[i] = declareScratch(info.scratchName, info.format, i == kSpecular);
 		}
 		bool made = fixed->pointSampler && fixed->linearSampler && fixed->latch && fixed->gate;
 		for (const auto* texture : fixed->All())
 			made = made && *texture && **texture && (*texture)->Versioned();
-		for (const auto& output : fixed->outputs)
-			made = made && output && output->SRV();
 		if (!made)
 			Fatal("its samplers, gate or textures could not be made");
 
 		auto next = std::make_unique<Impl>();
 		next->fixed = fixed;
-		// The noise texture is loaded once, before Setup, so its import is fixed for the session.
-		next->noise = NoiseInput();
-		if (!next->noise)
-			Fatal("the noise texture is not loaded or could not be imported");
+		next->noiseTexture = RenderGraph::PublishFileTexture("Data\\Shaders\\ScreenSpaceGI\\fast_2uges.dds", kNoiseId);
+		next->noise = AnchorPasses::TextureOf(*next->noiseTexture);
 		// The define settings choose the programs. The first is built here, the others on the programs lane, before the
 		// revision that needs them starts.
 		next->programs = Frame::DeclareProgram("ScreenSpaceGI::Chain", DependsOn(s.ResolutionMode, s.EnableTemporalDenoiser, s.EnableGI, s.EnableExperimentalSpecularGI), [](const Frame::Inputs& a_in) { return ProgramConfig::Of(Config::For(a_in)); }, [device = org::host::Device(*host), defines = ResolveDefines()](const ProgramConfig& a_config) { return LoadPrograms(device, *defines, a_config); });
@@ -755,10 +741,11 @@ bool ORGScreenSpaceGI::Setup(const D3D11_TEXTURE2D_DESC& a_main)
 			PublishedResources::Publish(kOutputInfo[i].id, *fixed->outputs[i]);
 		impl = std::move(next);
 		const auto config = Config::For(Frame::Inputs(nullptr));
-		logger::info("[ORG] Screen Space GI runs on the render graph ({}x{}, {}, resolution mode {}, blur {}); its textures, programs and client "
-					 "follow the frame revisions",
-			a_main.Width, a_main.Height, config.enabled ? "on" : "off", config.resolutionMode, config.blur);
-		return true;
+		const auto world = SizeFor(Frame::Inputs(nullptr));
+		logger::info(
+			"[ORG] Screen Space GI runs on the render graph ({}x{}, {}, resolution mode {}, blur {}); its textures, programs and client "
+			"follow the frame revisions",
+			world.width, world.height, config.enabled ? "on" : "off", config.resolutionMode, config.blur);
 	} catch (const std::exception& e) {
 		Fatal(fmt::format("setup threw: {}", e.what()));
 	}
@@ -772,7 +759,7 @@ void ORGScreenSpaceGI::Prepass()
 	auto& feature = globals::features::screenSpaceGI;
 	// A camera cut or a load in the snapshots since the last render resets the history too (native).
 	bool reset = feature.queuedResetHistory.exchange(false) || Snapshot::HistoryBreak();
-	// Opening a flat world map turns SSGI off, and its reset makes the outputs zero, as the D3D11 path clears them.
+	// Opening a flat world map turns SSGI off, and its reset makes the outputs zero.
 	const auto& snapshot = Snapshot::Current();
 	const bool flatMap = snapshot && snapshot->menus.map && globals::state->flatWorldMapLoaded;
 	if (impl->flatWorldMap.Observe(flatMap) && flatMap)
@@ -788,12 +775,3 @@ void ORGScreenSpaceGI::Prepass()
 		impl->forwardMain.Observe(main);
 	impl->frameReady = true;
 }
-
-ORGScreenSpaceGI::Outputs ORGScreenSpaceGI::GetOutputs() const
-{
-	if (!IsActive())
-		return {};
-	const auto& outputs = impl->fixed->outputs;
-	return { outputs[kAo]->SRV(), outputs[kY]->SRV(), outputs[kCoCg]->SRV(), outputs[kSpecular]->SRV() };
-}
-

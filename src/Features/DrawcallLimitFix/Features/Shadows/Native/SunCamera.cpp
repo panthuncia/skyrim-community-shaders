@@ -574,8 +574,8 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 	}
 
 	/**
-	 * @brief ShadowmapCascadeCullingFix, which hooks the engine's cascade cull plane fit: after the fit, pulls the slice's far
-	 * corners back along its edges by a_pull. The next cascade starts its slice from them, so its box and casters cover the blend
+	 * @brief Pulls the slice's far corners back along its edges by a_pull, after the engine's cascade cull plane fit, which counts
+	 * the split overlap twice. The next cascade starts its slice from them, so its box and casters cover the blend
 	 * band before its split (the mask blends into it from the start distance, which is the end less twice the overlap). Without
 	 * it the band's receivers lie in front of the next cascade's near plane and read as lit.
 	 */

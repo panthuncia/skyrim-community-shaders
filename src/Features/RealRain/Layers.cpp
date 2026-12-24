@@ -504,10 +504,8 @@ void RealRain::DrawRainLayers()
 		context->PSSetShaderResources(kShellFieldSlot, 1, &fields);
 		ID3D11ShaderResourceView* history = driftTableBuffer->SRV();
 		context->PSSetShaderResources(kLayerHistorySlot, 1, &history);
-		// Skylighting's top-down capture tests cover past the precipitation occlusion map. Without Skylighting its
-		// buffer's ZenithValid is 0, so the shells never read the slot
-		const auto& skylighting = globals::features::skylighting;
-		ID3D11ShaderResourceView* zenith = skylighting.loaded && skylighting.texZenithOcclusion ? skylighting.texZenithOcclusion->srv.get() : nullptr;
+		// No top-down capture here: the shells read none while the buffer's ZenithValid is 0
+		ID3D11ShaderResourceView* zenith = nullptr;
 		context->PSSetShaderResources(kZenithDepthSlot, 1, &zenith);
 		context->VSSetShader(layersVS.get(), nullptr, 0);
 		context->PSSetShader(layersPS.get(), nullptr, 0);

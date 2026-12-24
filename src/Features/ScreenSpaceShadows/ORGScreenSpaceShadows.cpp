@@ -45,7 +45,7 @@ namespace
 	// Published under this name for DCLF's t45.
 	constexpr std::string_view kTextureName = ORGScreenSpaceShadows::kShadowTextureId;
 	constexpr std::uint32_t kMaxDispatches = ScreenSpaceShadows::Dispatches::kMax;
-	// After the dispatches' entries. Every commit opens it, as the D3D11 path clears on every run.
+	// After the dispatches' entries. Every commit opens it.
 	constexpr std::uint32_t kClearEntry = kMaxDispatches;
 
 	using ScreenSpaceShadowsDetail::DepthFor;
@@ -81,7 +81,7 @@ namespace
 	Defines ResolveDefines()
 	{
 		Defines defines{ { L"SAMPLE_COUNT", L"0" } };
-		// As the D3D11 build, the depth texture's HLSL type follows Terrain Blending.
+		// The depth texture's HLSL type follows Terrain Blending.
 		if (globals::features::terrainBlending.loaded)
 			defines.push_back({ L"TERRAIN_BLENDING", L"" });
 #if defined(ORG_MODULE_SERVICES_HAS_DXC)
@@ -104,10 +104,7 @@ namespace
 		return program->compute ? program : nullptr;
 	}
 
-	/**
-	* @brief The sample count a revision's values give: the multiplier at the revision's render size, as
-	* ScreenSpaceShadows::GetScaledSampleCount gives it on D3D11.
-	*/
+	/** @brief The sample count a revision's values give: the multiplier at the revision's render size. */
 	std::uint32_t SampleCountFor(const RenderGraph::Frame::Inputs& a_in)
 	{
 		const auto render = a_in.Get(RenderGraph::Frame::Vars::RenderSize());
@@ -185,7 +182,7 @@ namespace
 				return;
 			const org::RunRef run = a_recording.Run();
 			RaymarchBlock block{ a_recording.Index(a_bindings.depth), a_recording.Index(a_bindings.output), a_frame.sampler, {} };
-			// Bend's dispatches write separate pixels, so they need no barrier between them, as on D3D11.
+			// Bend's dispatches write separate pixels, so they need no barrier between them.
 			for (std::uint32_t i = 0; i < kMaxDispatches; ++i) {
 				block.perFrame = ShaderBindings::LatchOf(*a_frame.latch, run,
 					static_cast<std::uint32_t>(offsetof(RaymarchLatchData, constants) + i * sizeof(ScreenSpaceShadows::RaymarchCB)));
@@ -210,7 +207,7 @@ namespace
 			.anchor = FrameAnchors::Anchor::Prepass,
 			.order = 100,
 			.kind = FrameAnchors::PassKind::Compute,
-			// Clear to white, as the D3D11 path does before its dispatches. Skips a run that left its entry closed.
+			// Clear to white. Skips a run that left its entry closed.
 			.make =
 				[a_fixed] {
 					return RenderGraph::AnchorPasses::MakeClear(
@@ -285,16 +282,15 @@ void ORGScreenSpaceShadows::Setup(const D3D11_TEXTURE2D_DESC& a_desc)
 		auto fixed = std::make_shared<Fixed>();
 		// Point, border white, since beyond the screen is far depth with no shadow.
 		fixed->sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::PointBorderWhite);
-		// The engine reads it through D3D11, so exported and never aliased. Declared on the render size: readers Load it by
-		// pixel, and Bend's dispatches write only inside the render size. A new size is a new version, adopted with a frame
+		// Published, so never aliased. Declared on the render size: readers Load it by pixel, and Bend's dispatches write only inside the render size. A new size is a new version, adopted with a frame
 		// revision, with no graph build.
 		fixed->output = DeclareTexture2D(std::string(kTextureName), RenderSized(a_desc),
-			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV });
+			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
 		fixed->latch = RenderGraph::MakeLatch("cs.screen-space-shadows.latch", static_cast<std::uint32_t>(sizeof(RaymarchLatchData)));
 		// One entry per dispatch of Bend's list, plus the clear.
 		fixed->gate = RenderGraph::RunGate::Create("cs.screen-space-shadows.dispatches", kMaxDispatches + 1);
-		if (!fixed->sampler || !fixed->output->SRV())
-			Fatal("its sampler or its texture's view could not be made");
+		if (!fixed->sampler || !fixed->output)
+			Fatal("its sampler or its texture could not be made");
 		auto made = std::make_unique<Impl>();
 		if (!PrepassCopy())
 			Fatal("the z-prepass copy has no slot");
@@ -329,11 +325,3 @@ void ORGScreenSpaceShadows::Setup(const D3D11_TEXTURE2D_DESC& a_desc)
 		Fatal(fmt::format("setup threw: {}", e.what()));
 	}
 }
-
-ID3D11ShaderResourceView* ORGScreenSpaceShadows::Prepass()
-{
-	if (!IsActive())
-		return nullptr;
-	return impl->fixed->output->SRV();
-}
-
