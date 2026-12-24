@@ -121,6 +121,7 @@ namespace SceneRenderer
 				next.samplerHeap = descriptors->GetSamplerDescriptorHeap().GetHandle();
 			}
 			next.asyncEpochs = host->AsyncEpochs();
+			next.timestampMode = host->CurrentRecordingTimestampMode();
 			next.uploads = host->RetainUploads();
 		}
 		next.build = CurrentBuildState();

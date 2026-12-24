@@ -3,6 +3,8 @@
 #include "SceneRenderer/Gpu/ShapeFields.h"
 #include "Utils/Hash.h"
 
+#include <Render/RenderGraph/RenderGraphTypes.h>
+
 // What a scene revision is made from and what it holds. Included by Internal.h, in its order.
 
 namespace org
@@ -66,6 +68,8 @@ namespace SceneRenderer::Draws
 		std::vector<std::uint32_t> poolRows;
 		std::shared_ptr<const ShadowSlotBuffers> shadowSlots;
 		bool asyncEpochs = false;
+		// What the recordings time. A switch makes every recording again, and the adopted revision runs its own until then.
+		org::RecordingTimestampMode timestampMode = org::RecordingTimestampMode::Off;
 		// Weak so that no posted input keeps a graph's uploader alive.
 		std::weak_ptr<org::runtime::IUploadService> uploads;
 		// With the CPU pipeline only some epochs have passes, so the revision records only those.
@@ -83,13 +87,13 @@ namespace SceneRenderer::Draws
 			using enum FieldUse;
 			const auto& [generation_, main_, mainGeneration_, shadow_, scene_, epochBuilds_, dclfBuilds_, resourceHeap_, samplerHeap_, claims_, shadowRasterStates_,
 				shadowCandidates_, occlusionLayouts_, shadowPlacements_, shadowActiveViews_, shadowHoldableViews_, mainKnown_, viewport_, blockSizes_, views_, resourceInputs_, poolRows_,
-				shadowSlots_, asyncEpochs_, uploads_, cpuPipeline_, build_, frameVersions_, frameVersionsSerial_] = *this;
+				shadowSlots_, asyncEpochs_, timestampMode_, uploads_, cpuPipeline_, build_, frameVersions_, frameVersionsSerial_] = *this;
 			return std::make_tuple(FieldOf("main", main_), FieldOf("shadow", shadow_), FieldOf("scene", scene_), FieldOf("dclfBuilds", dclfBuilds_),
 				FieldOf("resourceHeap", resourceHeap_), FieldOf("samplerHeap", samplerHeap_), FieldOf("claims", claims_), FieldOf("shadowRasterStates", shadowRasterStates_),
 				FieldOf("shadowCandidates", shadowCandidates_), FieldOf("occlusionLayouts", occlusionLayouts_), FieldOf("shadowPlacements", shadowPlacements_),
 				FieldOf("shadowActiveViews", shadowActiveViews_), FieldOf("shadowHoldableViews", shadowHoldableViews_), FieldOf("mainKnown", mainKnown_), FieldOf("viewport", viewport_), FieldOf("blockSizes", blockSizes_),
 				FieldOf("views", views_), FieldOf("resourceInputs", resourceInputs_), FieldOf("poolRows", poolRows_), FieldOf("shadowSlots", shadowSlots_),
-				FieldOf("asyncEpochs", asyncEpochs_), FieldOf("uploads", uploads_), FieldOf("cpuPipeline", cpuPipeline_), FieldOf("build", build_),
+				FieldOf("asyncEpochs", asyncEpochs_), FieldOf("timestampMode", timestampMode_), FieldOf("uploads", uploads_), FieldOf("cpuPipeline", cpuPipeline_), FieldOf("build", build_),
 				FieldOf("frameVersionsSerial", frameVersionsSerial_),
 				// The set goes once its revision is adopted, under the same serial. Kept here, it would hold every texture the revision made.
 				FieldOf("frameVersions", frameVersions_), FieldOf<Ignored>("epochBuilds", epochBuilds_), FieldOf<Ignored>("generation", generation_),

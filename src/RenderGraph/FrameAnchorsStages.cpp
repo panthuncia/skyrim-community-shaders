@@ -135,6 +135,15 @@ namespace FrameAnchors
 		}
 
 		/**
+		* @brief Whether a recording that may still run has to be made again: a backing it bound moved since (a relocation), or it was
+		* made with another timestamp mode. Render owner.
+		*/
+		bool OutOfDate(const org::GraphHost& a_host, const org::EpochRecording& a_recording, std::uint32_t a_slot)
+		{
+			return !a_host.EpochRecordingBackingsCurrent(a_recording, a_slot) || !a_host.EpochRecordingTimestampsCurrent(a_recording);
+		}
+
+		/**
 		* @brief The serial of the older revision whose named versions a_recording holds, or 0. Such a recording holds that
 		* revision's whole version set through its host data, also the versions later revisions replaced. Render owner.
 		*/
@@ -208,7 +217,7 @@ namespace FrameAnchors
 				const SegmentFields ahead = DescribeDeclared(a_state, a_declared, true);
 				for (std::uint32_t s = 0; s < RenderGraphRuntime::kGameFramesInFlight && ahead.graph; ++s) {
 					auto& kept = a_state.schedule[a_declared][s];
-					if (kept.recording && host.EpochRecordingCurrent(*kept.recording) && host.EpochRecordingBackingsCurrent(*kept.recording, s) &&
+					if (kept.recording && host.EpochRecordingCurrent(*kept.recording) && !OutOfDate(host, *kept.recording, s) &&
 						!HeldOlderRevision(kept.recording))
 						continue;
 					// Parity fields fit only the slots of this frame's parity.
@@ -216,7 +225,7 @@ namespace FrameAnchors
 						continue;
 					const auto entry = RequestDeclared(a_state, a_declared, ahead, s, a_frame.frame, " (ahead, for the next frame of its kinds)");
 					auto ready = recordings.cache.RecordingOf(*entry);
-					if (ready && host.EpochRecordingCurrent(*ready) && host.EpochRecordingVersionsCurrent(*ready, s) && host.EpochRecordingBackingsCurrent(*ready, s))
+					if (ready && host.EpochRecordingCurrent(*ready) && host.EpochRecordingVersionsCurrent(*ready, s) && !OutOfDate(host, *ready, s))
 						kept = { ahead, std::move(ready), a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire) };
 				}
 			}
@@ -232,8 +241,10 @@ namespace FrameAnchors
 			// A recording that bound a backing that moved since (a relocation) keeps running: it holds the old backing. It records
 			// again, and the slot switches once that is ready.
 			const bool backingsMoved = active.recording && !host.EpochRecordingBackingsCurrent(*active.recording, slot);
+			// The same when the timestamp mode was switched: the old recording stays valid and only lacks the timings asked for.
+			const bool retimed = active.recording && !host.EpochRecordingTimestampsCurrent(*active.recording);
 			// While a build is staged the attached graph's bindings are frozen, so slots keep what they have.
-			if (!(active.recording && active.fields == wanted && !heldRevision && !backingsMoved) && !stillStaged) {
+			if (!(active.recording && active.fields == wanted && !heldRevision && !backingsMoved && !retimed) && !stillStaged) {
 				std::shared_ptr<SegmentRecording> entry;
 				for (std::uint32_t ahead = 0; ahead < RenderGraphRuntime::kGameFramesInFlight; ++ahead) {
 					auto requested = RequestDeclared(a_state, a_declared, wanted, (slot + ahead) % RenderGraphRuntime::kGameFramesInFlight, a_frame.frame, "");
@@ -247,10 +258,11 @@ namespace FrameAnchors
 				}
 				auto ready = recordings.cache.RecordingOf(*entry);
 				if (ready && host.EpochRecordingCurrent(*ready) && host.EpochRecordingVersionsCurrent(*ready, slot) &&
-					host.EpochRecordingBackingsCurrent(*ready, slot)) {
+					!OutOfDate(host, *ready, slot)) {
 					const auto what = backingsMoved && active.fields == wanted ? std::string("recorded again after a relocation") :
 					                  heldRevision && active.recording && active.fields == wanted ?
 					                      fmt::format("recorded again off revision {}'s named versions", heldRevision) :
+					                  retimed && active.fields == wanted ? std::string("recorded again for another timestamp mode") :
 					                  active.recording ? RenderGraph::Frame::DiffFields(active.fields, wanted) + ClientsTurned(a_state, a_declared, active.fields, wanted) :
 					                                     fmt::format("the slot's first schedule on build {}", wanted.graph);
 					active = { wanted, std::move(ready), a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire) };
@@ -834,10 +846,9 @@ namespace FrameAnchors
 			const auto hash = SegmentRecordings::Cache::HashOf(key);
 			// A recording of the versions current when it was made, which a frame revision replaced since, never runs again.
 			const auto replaced = [&](const SegmentRecordings::Cache::Status& a_status) {
-				// One that bound a backing that moved since (a relocation) is recorded again too. The schedule keeps it until the
-				// new recording is ready.
+				// One that is out of date is recorded again too. The schedule keeps it until the new recording is ready.
 				return (a_versions.serial == 0 && !a_state.host->EpochRecordingVersionsCurrent(*a_status.recordings.front(), a_slot)) ||
-				       !a_state.host->EpochRecordingBackingsCurrent(*a_status.recordings.front(), a_slot);
+				       OutOfDate(*a_state.host, *a_status.recordings.front(), a_slot);
 			};
 			const auto describe = [&] {
 				return fmt::format("the {} (graph build {}, clients on {:#x} of {}, pass revisions {:#x}, frame slot {})",

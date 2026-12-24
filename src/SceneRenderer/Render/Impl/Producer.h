@@ -119,18 +119,19 @@ namespace SceneRenderer
 			// The first uncovered frame since the last report and its CoverageState, for the report's line. Empty when none was.
 			std::string firstUncovered;
 			std::array<std::uint64_t, kMaxEpochs> uncovered{};
-			/** @brief What an epoch's recordings are for: exactly these fragments (the versions, the shape, then each hosted shape). */
+			/** @brief What an epoch's recordings are for: exactly these fragments (the versions, the shape, then each hosted shape), timed this way. */
 			struct RecordingInputs
 			{
 				std::vector<std::shared_ptr<const org::async::RevisionFragment>> fragments;
+				org::RecordingTimestampMode timestampMode = org::RecordingTimestampMode::Off;
 				friend bool operator==(const RecordingInputs&, const RecordingInputs&) = default;
 			};
-			/** @brief Hashes an epoch's recording inputs by the identity of each fragment. */
+			/** @brief Hashes an epoch's recording inputs by the identity of each fragment and the timestamp mode. */
 			struct RecordingInputsHash
 			{
 				std::uint64_t operator()(const RecordingInputs& a_inputs) const
 				{
-					std::uint64_t hash = 0xcbf29ce484222325ull;
+					std::uint64_t hash = 0xcbf29ce484222325ull ^ static_cast<std::uint64_t>(a_inputs.timestampMode);
 					for (const auto& fragment : a_inputs.fragments)
 						hash = (hash ^ static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(fragment.get()))) * 0x100000001b3ull;
 					return hash;
