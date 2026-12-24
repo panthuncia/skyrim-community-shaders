@@ -496,7 +496,7 @@ namespace SceneRenderer
 				desc.hzb = pyramid.texture;
 				desc.counter = pyramid.counter;
 				desc.layout = pyramid.layout;
-				desc.farValue = 1.0f;  // padding never occludes
+				desc.farValue = 0.0f;  // the maximum's identity: HzbTest.hlsli stops at the image's last texel
 				desc.source = [kind = resources->traits->kind, held = view.pyramid](const org::PassPrepareContext& a_preparation) -> org::services::HzbSource {
 					const auto frame = CurrentViewFrame(a_preparation, kind);
 					if (!frame || frame->pyramid != held)

@@ -189,7 +189,7 @@ namespace SceneRenderer::Draws
 		std::uint32_t pipelineIndex;  // main set index, or a shadow input's key slot
 		std::uint32_t recordIndex;    // DrawBindings record
 		std::uint32_t geometryIndex;  // GeometryDraw
-		std::uint32_t flags;          // object flags, plus kInputDrawable for this epoch
+		std::uint32_t flags;          // object flags, plus kInputDrawable and kInputNoDepthTest for this epoch
 		/** @brief The view bits it takes part in, and the key each view family draws it by. */
 		struct ViewWords
 		{
@@ -219,6 +219,16 @@ namespace SceneRenderer::Draws
 	static_assert(offsetof(DrawInput, decalOrdinal) == 36 && offsetof(DrawInput, sunCasterExclusion) == 36, "BuildDrawsCS reads word 9 as words[2].y");
 	// The depth segment culls every candidate but records only inputs with a bindings record.
 	constexpr std::uint32_t kInputDrawable = 1u << 16;
+	// A forward draw whose pipeline tests no depth shows through walls, so the HZB must not cull it. Only an input's flags have it:
+	// the bit is kObjectFree's, and a free slot has no input.
+	constexpr std::uint32_t kInputNoDepthTest = 1u << 25;
+	static_assert(kInputNoDepthTest == kObjectFree);
+	/** @brief A drawable input's flags, from its object's flags and its pipeline key's raster flags. */
+	inline constexpr std::uint32_t DrawableInputFlags(std::uint32_t a_objectFlags, std::uint32_t a_rasterFlags)
+	{
+		const bool untested = RasterForward(a_rasterFlags) && !(a_rasterFlags & kRasterForwardDepthTest);
+		return a_objectFlags | kInputDrawable | (untested ? kInputNoDepthTest : 0u);
+	}
 	// View types an object takes part in. Must match BuildDrawsCS.hlsl.
 	constexpr std::uint32_t kViewMainCull = 1u << 0;     // main-camera visibility candidate, the depth segment's inputs
 	constexpr std::uint32_t kViewMain = 1u << 1;         // drawn by the main camera (the set's main phase)

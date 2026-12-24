@@ -585,6 +585,8 @@ static const uint kViewWater = 1u << 12;
 bool TerrainNearOf(float4 a_bound) { return distance(a_bound.xyz, TerrainNear.xyz) - a_bound.w <= TerrainNear.w; }
 // This input may get a sequence. The depth segment submits every candidate so the published visibility is complete.
 static const uint kInputDrawable = 1u << 16;
+// Drawn with no depth test (an effect seen through walls), so the HZB says nothing about it. GpuLayouts.h's kInputNoDepthTest.
+static const uint kInputNoDepthTest = 1u << 25;
 
 // Counter words in the count buffer, zeroed before the dispatch.
 static const uint kCountDrawn = 0;   // sequences written
@@ -997,9 +999,9 @@ bool ParabolicRejected(float3 a_centre, float a_radius)
 	return back ? (code & 2u) == 0 : (code & 1u) == 0;
 }
 
-// Wind and skinning can move vertices a little past the engine's bound. The HZB test follows the sphere closely, so it gets a
-// slightly larger one.
-static const float kOcclusionBoundScale = 1.02;
+// The engine's bound can be a little too small: a skinned bound may miss parts of a pose, and leaf animation and tree wind move
+// vertices in the vertex shader. Neither has a known limit here, so 5% is an allowance and no proof.
+static const float kOcclusionBoundScale = 1.05;
 
 // Occlusion against the HZB, with diagnostic counters. Depth phase 1 projects with the camera that drew the HZB when its latch
 // names one, so the bound and the depths it is tested against are in the same view.
@@ -1429,6 +1431,7 @@ void BuildInput(uint draw, DrawInputWords a_words)
 		return;
 	}
 
+	const bool depthTested = keyWord != 0 || (input.w & kInputNoDepthTest) == 0;
 	// A forward input is culled once, in the colour segment.
 	const bool forwardInput = keyWord == 0 && (input.w & kObjectForward) != 0;
 	const bool refractionInput = forwardInput && (a_words.words[1].x & kViewRefraction) != 0;
@@ -1445,7 +1448,7 @@ void BuildInput(uint draw, DrawInputWords a_words)
 			forwardCulled = Culled(bound.xyz, bound.w);
 			if (!forwardCulled) {
 				count.InterlockedAdd(refractionInput ? kCountRefractionInView : kCountForwardInView, 1, scratch);
-				if (CullMode() >= 2 && Occluded(bound.xyz, bound.w)) {
+				if (CullMode() >= 2 && depthTested && Occluded(bound.xyz, bound.w)) {
 					forwardCulled = true;
 					count.InterlockedAdd(refractionInput ? kCountRefractionOccluded : kCountForwardOccluded, 1, scratch);
 				}
@@ -1514,7 +1517,7 @@ void BuildInput(uint draw, DrawInputWords a_words)
 		} else if (FacePhase != 0) {
 			// Phase 1 keeps what does not fit on the list and counts what it lists. Phase 2 counts what this frame's depth brings
 			// back, so the faces' final rejections are the difference.
-			occlusionRejected = FaceOccluded(bound.xyz, bound.w);
+			occlusionRejected = depthTested && FaceOccluded(bound.xyz, bound.w);
 			if (occlusionRejected && FacePhase == 1) {
 				RWByteAddressBuffer retests = ResourceDescriptorHeap[RetestsIndex];
 				RWByteAddressBuffer dispatch = ResourceDescriptorHeap[RetestDispatchIndex];
@@ -1524,7 +1527,7 @@ void BuildInput(uint draw, DrawInputWords a_words)
 			} else if (!occlusionRejected && FacePhase == 2) {
 				count.InterlockedAdd(kCountRescuedByPhaseTwo, 1, scratch);
 			}
-		} else if (CullMode() >= 2 && Occluded(bound.xyz, bound.w)) {
+		} else if (CullMode() >= 2 && depthTested && Occluded(bound.xyz, bound.w)) {
 			occlusionRejected = true;
 			count.InterlockedAdd(kCountOccluded, 1, scratch);
 		}
