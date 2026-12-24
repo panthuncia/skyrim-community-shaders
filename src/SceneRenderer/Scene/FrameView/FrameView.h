@@ -121,6 +121,7 @@ namespace SceneRenderer::Scene
 		struct ProjectedTextures
 		{
 			static constexpr std::array<std::uint32_t, 4> kSlots{ 3, 8, 10, 11 };
+			static constexpr std::int32_t kNoise = 3;  // kSlots' index of the noise texture
 			std::array<ID3D11ShaderResourceView*, 4> views{};
 			bool valid = false;
 		};

@@ -112,7 +112,8 @@ namespace SceneRenderer::Scene
 		if (!lookups.samplersResolved || lookups.nullTexture == Lookups::kNone)
 			return a_why = 3, false;
 		// A ProjectedUV pipeline, except Hair (technique 6), binds the projected textures.
-		if (const auto pass = tables.pipelines[p].passDescriptor; (pass & 0x8000u) && ((pass >> 24) & 0x3f) != 6)
+		const auto& family = Extensions::FamilyRules(tables.pipelines[p].rasterFlags);
+		if (const auto pass = tables.pipelines[p].passDescriptor; (pass & family.projectedPassBit) && (family.kind || ((pass >> 24) & 0x3f) != 6))
 			for (const auto index : lookups.projectedTextures)
 				if (index == Lookups::kNone)
 					return a_why = 3, false;

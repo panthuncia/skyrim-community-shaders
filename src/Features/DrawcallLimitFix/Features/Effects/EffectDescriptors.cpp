@@ -1,10 +1,9 @@
 // Decides whether an Effect shader pass can be drawn by DCLF, and builds its shader descriptors to match the engine's.
-// Pure functions of the records, the live toggles and whether Light Limit Fix is loaded.
+// Pure functions of the records and the live toggles.
 
 #include "Features/DrawcallLimitFix/Features/Effects/EffectDescriptors.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
-#include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Settings/Toggles.h"
 #include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
@@ -18,8 +17,6 @@ namespace DCLF::Features::Effects
 		using Flag = RE::BSShaderProperty::EShaderPropertyFlag;
 
 		constexpr std::uint64_t Bit(Flag a_flag) { return static_cast<std::uint64_t>(a_flag); }
-
-		Api::ClassifyInputId lightLimitFix;
 
 		struct EffectDraw
 		{
@@ -46,11 +43,12 @@ namespace DCLF::Features::Effects
 			// When a fade drops property alpha below one the engine blends it, but DCLF keeps it opaque (dclf-architecture.md, "Opaque effects").
 			const bool opaqueEffects = Extensions::ObjectClassOn(Api::ObjectClass::OpaqueEffect);
 			a_draw.opaque = !a_draw.blending && !a_draw.decal;
-			// GetRenderPasses (0x1414bd890) makes an unblended Falloff pass hint 1, so it goes to the forward epoch drawn unblended.
-			if (a_draw.opaque && (f & Bit(Flag::kFalloff)) && !ParticleGeometryType(a_leaf.Type()))
+			// GetRenderPasses (0x1414bd890) makes an unblended Falloff or particle pass hint 1, so it goes to the forward epoch drawn unblended.
+			if (a_draw.opaque && ((f & Bit(Flag::kFalloff)) || ParticleGeometryType(a_leaf.Type())))
 				a_draw.opaque = false;
-			if (a_draw.opaque && (!opaqueEffects || !Extensions::ObjectClassOn(Api::ObjectClass::Decal) || (f & Bit(Flag::kFalloff)) || !(f & Bit(Flag::kZBufferTest)) ||
-									 !(f & Bit(Flag::kZBufferWrite)) || ParticleGeometryType(a_leaf.Type())))
+			// A wireframe pass tests and writes depth whatever its flags say.
+			const bool depthTestAndWrite = (f & Bit(Flag::kWireframe)) || ((f & Bit(Flag::kZBufferTest)) && (f & Bit(Flag::kZBufferWrite)));
+			if (a_draw.opaque && (!opaqueEffects || !Extensions::ObjectClassOn(Api::ObjectClass::Decal) || !depthTestAndWrite))
 				return Ineligible::EffectOpaque;
 			// Everything else needs the forward epoch, as blended Lighting passes do.
 			if (!a_draw.opaque && !a_draw.decal && !Extensions::ObjectClassOn(Api::ObjectClass::Forward))
@@ -109,6 +107,9 @@ namespace DCLF::Features::Effects
 			if (f & Bit(Flag::kBillboard))
 				d |= SkyObject;
 			constexpr std::uint64_t kVertexNormals = 0x200800000000000ull;
+			// The projection tests the vertex normals, which particles and some shapes do not have.
+			if ((f & Bit(Flag::kProjectedUV)) && !a_particles && (vertexDesc & kVertexNormals) == kVertexNormals)
+				d |= ProjectedUv | Normals | TexCoord;
 			if ((vertexDesc & kVertexNormals) && (!alpha || (alpha->flags & (1u << 9))) && (f & Bit(Flag::kZBufferTest)) && (f & Bit(Flag::kZBufferWrite)))
 				d |= MotionVectorsNormals;
 			return d;
@@ -129,6 +130,7 @@ namespace DCLF::Features::Effects
 			a_out.rawVertex = d & 0xffc7ffffu;
 			a_out.rawPixel = ((d & Membrane) ? d : (d & ~Skinned)) & ~SkyObject;
 			a_out.vertex = a_out.rawVertex & ~kPermutationBits;
+			a_out.wireframe = (a_flags & Bit(Flag::kWireframe)) != 0;
 			a_out.pixel = (a_out.rawPixel & ~kPermutationBits) | ((a_draw.decal || a_draw.opaque) ? Deferred : 0u);
 			if (a_draw.opaque) {
 				a_out.opaqueInDecalGroup = true;
@@ -147,8 +149,8 @@ namespace DCLF::Features::Effects
 			}
 			a_out.forward = true;
 			a_out.forwardBlendMode = a_draw.blendMode;
-			a_out.forwardDepthTest = (a_flags & Bit(Flag::kZBufferTest)) != 0;
-			a_out.forwardDepthWrite = (a_flags & Bit(Flag::kZBufferWrite)) != 0;
+			a_out.forwardDepthTest = a_out.wireframe || (a_flags & Bit(Flag::kZBufferTest)) != 0;
+			a_out.forwardDepthWrite = a_out.wireframe || (a_flags & Bit(Flag::kZBufferWrite)) != 0;
 		}
 	}
 
@@ -157,12 +159,13 @@ namespace DCLF::Features::Effects
 		// Use the geometry's own vertex description (+0x148), as FUN_1414bde90 does. The renderer data's reads as unskinned for skinned shapes.
 		constexpr std::uint64_t kVertexSkinned = 0x1004000000000000ull;
 		const std::uint64_t vertexDesc = a_leaf.geometry ? a_leaf.geometry->shapeVertexDesc : 0;
-		return (a_property.flags & Bit(Flag::kSkinned)) && (vertexDesc & kVertexSkinned);
+		// A shape flagged without a skin instance has no bones: the engine draws it with the last skin's. Here it is a rigid shape.
+		return a_leaf.Skinned() && (a_property.flags & Bit(Flag::kSkinned)) && (vertexDesc & kVertexSkinned);
 	}
 
 	std::uint32_t ParticleRejectionOf(const SceneCapture::LeafView& a_leaf, std::uint64_t a_flags)
 	{
-		// Particle passes are always hint 1, so an unblended one would take its blend mode from the frame's alpha (FUN_14150bc80).
+		// Particle passes are always hint 1. The engine's alpha setup gives an unblended one the blend mode 0, so it replaces what is behind it.
 		if (!Extensions::GeometryTypeOn(a_leaf.Type()))
 			return kEffectVariantParticle;
 		const auto* g = a_leaf.geometry;
@@ -173,8 +176,6 @@ namespace DCLF::Features::Effects
 			causes |= kEffectVariantParticleData;
 		if (g->particles.aligned && !g->particles.velocities)
 			causes |= kEffectVariantParticleAligned;
-		if (!a_leaf.AlphaBlending())
-			causes |= kEffectVariantParticleUnblended;
 		if (a_flags & (Bit(Flag::kDecal) | Bit(Flag::kDynamicDecal)))
 			causes |= kEffectVariantParticleDecal;
 		return causes;
@@ -187,13 +188,11 @@ namespace DCLF::Features::Effects
 		std::uint32_t variants = 0;
 		if (ParticleGeometryType(a_leaf.Type())) {
 			variants |= ParticleRejectionOf(a_leaf, f);
-		} else if (a_leaf.Type() != static_cast<std::uint8_t>(RE::BSGeometry::Type::kTriShape)) {
+		} else if (!IndexedGeometryType(a_leaf.Type()) && !DynamicGeometryType(a_leaf.Type())) {
 			variants |= kEffectVariantShape;
 		}
 		// A skin instance without the Skinned bit is a rigid skin, which the engine draws per partition with the unskinned shader.
-		// The Skinned bit without a skin instance would read bones nothing set, so it stays a variant.
-		const bool effectSkinned = EffectSkinned(a_property, a_leaf);
-		if ((a_leaf.Skinned() && !Extensions::ObjectClassOn(Api::ObjectClass::Skinned)) || (effectSkinned && !a_leaf.Skinned()))
+		if (a_leaf.Skinned() && !Extensions::ObjectClassOn(Api::ObjectClass::Skinned))
 			variants |= kEffectVariantSkinned;
 		// kTempRefraction with kDynamicDecal registers no pass in the engine, so it stays a variant.
 		if ((f & (Bit(Flag::kDecal) | Bit(Flag::kDynamicDecal))) &&
@@ -201,15 +200,6 @@ namespace DCLF::Features::Effects
 			variants |= kEffectVariantDecal;
 		if (f & Bit(Flag::kBillboard))
 			variants |= kEffectVariantSkyObject;
-		if (f & Bit(Flag::kWireframe))
-			variants |= kEffectVariantWireframe;
-		// kCloudLOD swaps the sun for the cloud light (ShadowSceneNode +0x208). Point lights come from Light Limit Fix's clusters only.
-		if (f & Bit(Flag::kEffectLighting)) {
-			if (!Extensions::ClassifyInputOn(lightLimitFix))
-				variants |= kEffectVariantLightingNoLlf;
-		}
-		if (f & Bit(Flag::kProjectedUV))
-			variants |= kEffectVariantProjectedUv;
 		if (a_leaf.AlphaBlending() && AlphaBlendModeOf(*a_leaf.alpha) == 0)
 			variants |= kEffectVariantBlendPair;
 		return variants;
@@ -237,10 +227,5 @@ namespace DCLF::Features::Effects
 		draw.blendMode = draw.blending ? AlphaBlendModeOf(*a_leaf.alpha) : 0u;
 		WriteEffectDescriptors(EffectPassOf(a_property, a_leaf, false), a_property.flags, draw, a_out);
 		return Ineligible::None;
-	}
-
-	void NeedLightLimitFix(Api::InstallContext& a_context)
-	{
-		lightLimitFix = a_context.NeedClassifyInput("light limit fix");
 	}
 }

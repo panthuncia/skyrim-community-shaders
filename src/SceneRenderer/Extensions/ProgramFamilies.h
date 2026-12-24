@@ -29,6 +29,7 @@ namespace SceneRenderer::Extensions
 		bool deferredRanges = false;   // DeferredRanges: drawn only by the deferred ranges, view bit kViewWater
 		bool rootViewsForwardOnly = false;
 		std::uint32_t projectedPassBit = 0;  // 0 means no ProjectedUV binding
+		std::uint32_t projectedNoiseSlot = ~0u;  // MaterialPortRules::projectedNoiseSlot
 		Api::ProgramFamilyContribution::Records records;
 	};
 	using ProgramFamilyRulesTable = std::array<ProgramFamilyRules, kProgramFamilies + 1>;

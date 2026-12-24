@@ -71,6 +71,7 @@ namespace SceneRenderer::Extensions
 			rules.depthSegment = registered.build != Api::ProgramBuild::ForwardOrDecal && !rules.deferredRanges;
 			rules.rootViewsForwardOnly = registered.rootViewsForwardOnly;
 			rules.projectedPassBit = ports[kind].rules.projectedPassBit;
+			rules.projectedNoiseSlot = ports[kind].rules.projectedNoiseSlot;
 			rules.records = registered.records;
 			table.kindRules[kind] = f;
 		}

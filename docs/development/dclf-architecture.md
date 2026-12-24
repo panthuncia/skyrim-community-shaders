@@ -581,7 +581,10 @@ external-mod-requirements.md):
     `SkinReplaced`) sees the store too. The new partition's buffers are DYNAMIC (skee's `bBodyMorphRebind`), which DXVK cannot
     import; a partition RaceMenu morphed (a live deep copy, or its shape carries "SHAPEDATA") draws from a DEFAULT copy of its CPU
     vertices instead (`SkinMesh::Capture`). RaceMenu writes every morph into a new partition,
-    so a copy keyed by the partition never goes stale; a writer that maps a buffer in place stays native (`UnstableBuffer`).
+    so a copy keyed by the partition never goes stale.
+-   **Buffers a plugin maps in place** draw from a copy too (`EnginePorts/Buffers/PluginGeometry.h`). The first draw that wants
+    such a vertex or index buffer makes a DEFAULT copy in the geometry pool; the tripwire's `Map`/`Unmap` and `UpdateSubresource` then
+    send every later write to it, whole, in the plugin's order. A copy into the buffer from a staging buffer is not followed.
 -   **Overlays** (body, hand, feet and face paint) copy their base's skin, so they share its partition, vertices and depth. They are
     blended decals (RaceMenu forces the decal flag), which DCLF's decal group 2 draws after the base. Two things kept them unseen:
     -   *Shown flags.* A dismember skin's partitions draw only while shown (`SkinMesh::ListOf`), and the flags are the skin
@@ -2120,7 +2123,8 @@ pass, so it was not kept.
     blocks in the driver (up to 20 ms measured while streaming). `ResolveBinding` imports inline only for the frame's textures. A
     failed sampler creation is logged once and returns no index, so the draws that need it are skipped (`GpuTextures::Sampler`).
 -   **Buffers**: `dxvkGetInteropResourceInfo` (`src/RenderGraph/DxvkOrgInterop.h`) returns the Vulkan handle and device address and
-    marks the resource stable. Buffers the game can map are rejected (`Ineligible::UnstableBuffer`; `Coordinator::NoteUnstable`
+    marks the resource stable. Buffers the game can map draw from a followed copy (`PluginGeometry`), and one
+    without a copy is rejected (`Ineligible::UnstableBuffer`; `Coordinator::NoteUnstable`
     counts them by cause and logs the first 16, `[DCLF] unstable buffer:`). A cleared slot's import leases
     go to the next execution committed and are held until the GPU retires it: DCLF draws game buffers through buffer view refs over
     their device addresses, which DXVK does not see (a released chunk's memory once went to the next streamed buffer while a submitted
@@ -2285,6 +2289,15 @@ the same path with what their classes add.
     projected-UV constants for every technique but Hair, so natively they are stale for Hair.
 -   **Terrain's vertex stride** is the vertex description's stride nibble times four (CommonLib's `GetSize` leaves landscape data
     out).
+-   **The rarer shape types** are drawn like a tri-shape, over what the engine's dispatcher draws of each:
+    -   `BSMeshLODTriShape` (5) and `BSLODMultiIndexTriShape` (6) hold three triangle counts a list. The draw takes the counts up to
+        the fade node's leaf LOD level, as a skin's partitions do (`LevelRangesOf`, `kRangeLod`).
+    -   `BSSubIndexTriShape` (8) outside object LOD draws its shown segments; `BSSubIndexLandTriShape` (9) leaves out its first one.
+    -   Line lists (12, 13) get line pipelines (`kRasterLines`, `kForwardLines`); a dynamic one's positions are a snapshot like a
+        face shape's. They cast no shadow, refract nothing and are not in the ray scene.
+    -   A shape whose property has the skinned flag but that has no skin instance is drawn rigid.
+    -   An instance group (14) draws nothing in the engine, and an instanced shape (10) is drawn with the grass shader only
+        (Features/Grass).
 -   **Multi-index shapes** (`BSMultiIndexTriShape`, type 7) are classified as tri-shapes; their second pass is a pass layer
     ([Decals and pass layers](#decals-and-pass-layers)).
 
@@ -2417,11 +2430,14 @@ the frame rows (`EffectFrame.cpp`) and the controllers' write hooks (`EffectWrit
 `EffectVariant`), the key bit (`kRasterEffect`), the particle item class and the billboard capture.
 
 -   **What DCLF draws**: blended static meshes (hint 1) in the forward sort; decals (hints 2/3) in the decal groups (`DEFERRED` pixel
-    stage); skinned effects through the palettes; opaque effects (below); the Lighting variant (`kEffectLighting`); weapon blood.
--   **Still variants** (`EffectVariantBit`, `Ineligible::EffectVariant`), the engine's: a shape that is not a `BSTriShape` or
-    particle system, a skin mismatch (the Skinned bit without a skin instance), a decal that registers no pass, sky objects (bit 45, drawn by the sky family, `engine/sky.md`), wireframe (bit 48), Lighting
-    without Light Limit Fix, projected UV, an unrecognised blend pair, and the
-    particle causes.
+    stage); skinned effects through the palettes; opaque effects (below); the Lighting variant (`kEffectLighting`); weapon blood;
+    projected UV, whose projection is the frame's (`DCLFExtrasProjection`, the one a Lighting draw's projected textures use); wireframe
+    (bit 48, `kRasterWireframe` in the pipeline's key), drawn with depth test and write as the engine does.
+-   **Lights of the Lighting variant**: Light Limit Fix's clusters; without it, the frame's point light table
+    (`Common/DCLFPointLights.hlsli`), every light that reaches the pixel, where the engine picks four a pass.
+-   **Refused variants** (`EffectVariantBit`, `Ineligible::EffectVariant`): a shape with no index buffer of its own that is not a
+    particle system, a decal that registers no pass, sky objects (bit 45, drawn by the sky family, `engine/sky.md`), an unrecognised
+    blend pair, and the particle causes.
 -   **Membership.** The membership pass is derived from the property every time (`MakeMembershipPass`).
 -   **Mirror.** An effect property's record holds its `emittanceColor` and whether its material's two texture paths are set
     (`kEffectHasSourcePath`, `kEffectHasGreyscalePath`), and whether the source texture has a particle light config
@@ -3519,9 +3535,9 @@ scene's `Weather` node (the weathers' visual effects, such as camera-attached cl
 families of its own (water, sky with the effects under its root, grass, precipitation, blood splatter, shader effect membranes, the
 menus' scenes; `Features/`). Each family registers a geometry claim (`Api::GeometryClaimContribution`) for what it draws
 outside the set. What no one draws is a gap:
--   **Classes DCLF refuses**: the effect variants not ported (wireframe, the effect Lighting variant without Light Limit Fix,
-    projected UV, unrecognised blend pairs, mesh particle systems), another shader's object that no family claims, and an object
-    whose geometry buffer the game can map (`UnstableBuffer`; a RaceMenu body morph). The log names them, each name once and up to
+-   **Classes DCLF refuses**: mesh particle systems, unrecognised blend pairs, another shader's object that no
+    family claims, a membrane with a block-out texture, and an object whose geometry buffer has neither a stable place nor a
+    followed copy (`UnstableBuffer`). The log names them, each name once and up to
     16 a reason, hidden objects apart (`RefusedNames`). A name may be of an object of which nothing would show, such as an unused
     overlay slot.
 -   **Objects still waiting**: not yet a member, a pair a register is missing for, a texture still importing.
