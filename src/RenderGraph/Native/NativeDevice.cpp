@@ -7,6 +7,7 @@
 #include "RenderGraph/DeviceFeatures.h"
 #include "RenderGraph/OrgSwitches.h"
 #include "RenderGraph/Validation/Memcheck.h"
+#include "Utils/SystemInfo.h"
 #include "Utils/VulkanLayers.h"
 
 #include <dxgi1_4.h>
@@ -624,6 +625,7 @@ namespace RenderGraph::Engine::Native
 
 		// Native mode never takes exclusive fullscreen.
 		state->window = a_desc->OutputWindow;
+		logger::info("[Display] {}", Util::SystemInfo::WindowOutputOf(state->window, g_adapterLuid).Describe());
 		state->format = BackBufferFormat(a_desc->BufferDesc.Format);
 		state->swapchainFormat = SwapchainFormat(a_desc->BufferDesc.Format);
 		state->bufferCount = (std::max)(a_desc->BufferCount, 2u);
@@ -769,6 +771,11 @@ namespace RenderGraph::Engine::Native
 	uint64_t AdapterLuid()
 	{
 		return g_adapterLuid;
+	}
+
+	HWND Window()
+	{
+		return g_device ? g_device->window : nullptr;
 	}
 
 	bool DescribeVulkanDevice(DxvkOrgInteropDeviceInfo& a_info)

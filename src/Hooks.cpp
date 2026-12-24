@@ -33,6 +33,7 @@
 #include "Utils/NativeHooks.h"
 #include "Utils/Runtime.h"
 #include "Utils/Switches.h"
+#include "Utils/SystemInfo.h"
 #include "Utils/VersionedRelocation.h"
 #include <intrin.h>
 
@@ -948,9 +949,10 @@ static void LeaveFullscreenWithoutOutput(IDXGIFactory* a_factory)
 		SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 }
 
-/** @brief Logs the GPUs in the order the game numbers them, so a log shows which one its adapter setting names. */
+/** @brief Logs the CPU, and the GPUs in the order the game numbers them, so a log shows which one its adapter setting names. */
 static void LogAdapters(IDXGIFactory* a_factory)
 {
+	logger::info("[Display] CPU: {}", Util::SystemInfo::CpuName());
 	winrt::com_ptr<IDXGIAdapter> adapter;
 	for (UINT i = 0; SUCCEEDED(a_factory->EnumAdapters(i, adapter.put())) && adapter; ++i) {
 		DXGI_ADAPTER_DESC desc{};

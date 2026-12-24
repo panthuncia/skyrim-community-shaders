@@ -5,6 +5,7 @@
 #include "RenderGraph/Native/FreeSlice.h"
 #include <Render/Capture/Journal.h>
 #include "StallProbe.h"
+#include "Utils/SystemInfo.h"
 
 namespace RenderGraph::Engine::Native
 {
@@ -589,6 +590,12 @@ namespace RenderGraph::Engine::Native
 				if (!first)
 					first = output;
 			}
+			// The window is on a monitor of another GPU, or of none: the caller gets one of this GPU's, whose size, refresh rate and HDR
+			// state may differ. Logged once per monitor.
+			static std::atomic<HMONITOR> logged{ nullptr };
+			if (logged.exchange(monitor, std::memory_order_relaxed) != monitor)
+				logger::warn("[Display] the game asked for the window's output, and got {}: {}",
+					first ? "the first output of its own GPU instead" : "none", Util::SystemInfo::WindowOutputOf(g_device->window, AdapterLuid()).Describe());
 			if (!first)
 				return DXGI_ERROR_NOT_FOUND;
 			*a_out = first.detach();
