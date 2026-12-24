@@ -659,14 +659,14 @@ void Effects11Editor::DrawStatus()
 			T("feature.effects11.open_presets_tooltip", "Load and switch Effects 11 presets on the Presets page."));
 	}
 
-	// Files the render graph cannot run (encrypted, or code it cannot translate): the preset runs without them.
+	// Files the render graph cannot run (encrypted, or code it cannot translate).
 	if (const auto skips = ORGFxRuntime::Get().GraphSkips(); !skips.empty()) {
 		row(T(TKEY("status_graph"), "Render graph"));
 		const auto text = I18n::GetSingleton()->Format(TKEY("status_graph_skipped"), { { "count", std::to_string(skips.size()) } }, "{count} file(s) do not run");
 		Util::Text::Warning("%s", text.c_str());
 		std::string tip = T(TKEY("status_graph_skipped_tip"),
-			"The render graph (native Vulkan, or DXVK with the graph) runs the preset without these files. Encrypted files only run "
-			"with the graph off. Without enbeffect.fx the preset does not run, and the game's own tonemap draws.");
+			"The preset runs without these files. Encrypted files, geometry shaders and unordered access views are not supported. "
+			"Without enbeffect.fx the preset does not run, and the game's own tonemap draws.");
 		for (const auto& [file, reason] : skips)
 			tip += std::format("\n\n{}: {}", file, reason);
 		Util::AddTooltip(tip.c_str());
