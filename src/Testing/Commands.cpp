@@ -2391,8 +2391,8 @@ namespace Testing
 			// "main-wait": <ms>, a wait on the game thread for an event nothing sets, by a call CS makes nowhere else there: a wait the capture must find.
 			RegisterCommand("main-wait", [](const std::string& a_arg, std::string& a_error) {
 				const auto ms = std::strtoul(a_arg.c_str(), nullptr, 10);
-				if (!ms || ms > 1000) {
-					a_error = "main-wait takes 1 to 1000 ms";
+				if (!ms || ms > 10000) {
+					a_error = "main-wait takes 1 to 10000 ms";
 					return false;
 				}
 				static const HANDLE never = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
