@@ -1880,7 +1880,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			// A blended decal (hint 3) draws in the membrane group's state (FUN_1414b3d50): depth tested, not written, bias mode 10, one
 			// more with the closest point sort. Checked against the engine's draws of a loading model's face paint, brows and hairline.
 			// A block-out host is in the hosts' group instead, with depth written and no bias.
-			if (group == 3 && !CutsHoles(FactsOf(a_geometry))) {
+			if (group == 3 && !CutsHoles(Native::FactsOf(a_geometry))) {
 				state.depth = 1;
 				state.depthBias = a_in.closestPoint ? 11u : 10u;
 			}
