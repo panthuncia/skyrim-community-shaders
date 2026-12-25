@@ -3,12 +3,13 @@
 // The LOD show stores go through the show veto as SWF's show filter.
 
 #include "Features/DrawcallLimitFix/Features/HiddenNodes/HiddenNodes.h"
+#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/EngineAccess/Capture/HiddenSweep.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Extensions/Registry.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace DCLF::Features::HiddenNodes
 {
@@ -81,7 +82,9 @@ namespace DCLF::Features::HiddenNodes
 		// The cells must be set before the first event, because the filter reads them.
 		showVeto = &Extensions::RegisteredShowVeto();
 		writeSite = SceneWriter::Api()->SiteCount(SWF_EVENT_HIDDEN);
-		Extensions::NoteHiddenSourceSites(writeSite + 1);
+		// One site more, for what the sweep finds.
+		Extensions::NoteHiddenSourceSites(writeSite + 2);
+		HiddenSweep::Install(writeSite + 1);
 		SceneWriter::AddFilter(SWF_FILTER_SHOW, &VetoShow);
 		SceneWriter::Follow(SWF_EVENT_HIDDEN, &OnHidden);
 		SceneWriter::Follow(SWF_EVENT_SCENE_WRITE, &OnSceneWrite);

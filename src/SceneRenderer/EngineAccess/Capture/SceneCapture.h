@@ -111,6 +111,8 @@ namespace SceneRenderer::SceneCapture
 
 		// NextSequence at the capture's start. Not compared.
 		std::uint64_t sequence = 0;
+		// The mirror's: the newest number of a write of kHidden after that capture. Not compared. The hidden sweep's reads are older or newer than it.
+		std::uint64_t hiddenSequence = 0;
 
 		std::uint32_t Differ(const NodeRecord& a_other) const;
 		/** @brief Copies a_fields of a_from into this record. */

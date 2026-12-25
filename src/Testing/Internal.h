@@ -201,6 +201,9 @@ namespace Testing
 	/** @brief The "ck-markers" command (CkMarkers.cpp): editor markers shown and hidden as a debug menu plugin does, plainly or through SceneWriterFramework. */
 	void RegisterCkMarkersCommand();
 
+	/** @brief The "plain-hidden" command (PlainHidden.cpp): the hidden bit of a part of the player or of a static stored as CommonLib's SetAppCulled does. */
+	void RegisterPlainHiddenCommand();
+
 	/** @brief The loaded actor nearest to the player, dead ones too, or null (IedProbe.cpp). */
 	RE::Actor* NearestNpc();
 

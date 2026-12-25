@@ -240,6 +240,17 @@ namespace SceneRenderer::ScenePublish::LightLane
 			});
 	}
 
+	void Recheck(const RE::NiAVObject& a_object, bool a_hidden)
+	{
+		if (const auto index = Scene().Read())
+			index->In(index->keys, &a_object, [&](const Lights::Light& a_one) {
+				if (a_one.node != &a_object)
+					return;
+				if (const auto* held = Scene().Find(a_one.light); held && held->hidden != a_hidden)
+					LogLight(At(a_one), false);
+			});
+	}
+
 	void CellColours(const void* a_cell)
 	{
 		if (const auto index = Scene().Read())

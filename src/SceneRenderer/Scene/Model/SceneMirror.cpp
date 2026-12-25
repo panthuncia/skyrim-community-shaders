@@ -579,9 +579,12 @@ namespace SceneRenderer
 							}
 						if (!a_update.leaf)
 							record.Assign(a_record, a_update.child ? a_update.fields & ~NodeRecord::kChildren : a_update.fields);
-						if constexpr (std::is_same_v<T, NodeRecord>)
+						if constexpr (std::is_same_v<T, NodeRecord>) {
 							if (a_update.child)
 								EditChild(record, a_update);
+							if (a_update.fields & NodeRecord::kHidden)
+								record.hiddenSequence = (std::max)(record.hiddenSequence, a_update.sequence);
+						}
 					}
 				};
 				if constexpr (std::is_same_v<T, NodeRecord>) {

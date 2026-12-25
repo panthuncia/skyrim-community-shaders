@@ -62,6 +62,7 @@ namespace RE
 	class BSRenderPass;
 }
 
+#include "SceneRenderer/EngineAccess/Capture/HiddenSweepRules.h"
 #include "SceneRenderer/Scene/Model/SceneMirror.cpp"
 
 #include <cassert>
@@ -82,6 +83,8 @@ namespace SceneRenderer::SceneCapture
 			children = a_from.children;
 		if (a_fields & kSwitch)
 			switchIndex = a_from.switchIndex;
+		if (a_fields & kHidden)
+			flags = (flags & ~1u) | (a_from.flags & 1u);
 	}
 	void GeometryRecord::Assign(const GeometryRecord& a_from, std::uint32_t a_fields)
 	{
@@ -458,10 +461,44 @@ namespace
 		CaptureSkinned(scene, 5, Skinned(Object(13), kOldPartition, { 1 }));
 		Check(drawn(Object(13)) == kNewPartition, "an older capture on the skin takes the newest partition");
 	}
+
+	void WriteHidden(Scene& a_scene, std::uint64_t a_number, bool a_hidden)
+	{
+		NodeRecord record;
+		record.key = kA;
+		record.flags = a_hidden ? 1u : 0u;
+		SceneCapture::Update update{ NodeRecord::kHidden, record };
+		update.sequence = a_number;
+		a_scene.mirror.Update(update);
+	}
+
+	/** @brief A bit that the hidden sweep read counts only against what was written and captured before it. */
+	void AReadHiddenBit()
+	{
+		using HiddenSweep::Verdict;
+		Scene scene;
+		const auto judge = [&](bool a_hidden, std::uint64_t a_number) { return HiddenSweep::Judge(scene.mirror.Node(kA), a_hidden, a_number); };
+		Check(judge(true, 5) == Verdict::Unknown, "an object with no record");
+		scene.Batch(1);
+		scene.Capture(10, { Node(kA, kCell) });
+		Check(judge(false, 20) == Verdict::Same, "the captured bit");
+		Check(judge(true, 9) == Verdict::Outranked, "a read before the capture");
+		Check(judge(true, 11) == Verdict::Differs, "a store that no hook saw");
+		WriteHidden(scene, 30, true);
+		Check(judge(false, 29) == Verdict::Outranked, "a read before a hook's store");
+		Check(judge(false, 31) == Verdict::Differs, "a store that no hook saw, after a hook's");
+		WriteHidden(scene, 31, false);
+		Check(judge(true, 30) == Verdict::Outranked, "a read before the sweep's own event");
+		// A capture that began before the store but is pushed after it: the store stays, and its number with it.
+		scene.Capture(25, { Node(kA, kCell) });
+		Check(judge(true, 28) == Verdict::Outranked, "a read between an older capture and the store");
+		Check(judge(true, 40) == Verdict::Differs, "a read after both");
+	}
 }
 
 int main()
 {
+	AReadHiddenBit();
 	AnAttachTakesItsSlot();
 	AParentCapturedLater();
 	AParentCapturedBatchesLater();

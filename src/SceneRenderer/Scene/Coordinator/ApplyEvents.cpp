@@ -2,8 +2,11 @@
 // it with the mirror first, and the retired batch goes back through the retirement chain.
 
 #include "Internal.h"
+#include "SceneRenderer/EngineAccess/Capture/HiddenSweep.h"
+#include "SceneRenderer/EngineAccess/Capture/HiddenSweepRules.h"
 #include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/EngineAccess/SceneClock.h"
+#include "SceneRenderer/EngineAccess/Walkers.h"
 #include "Utils/Zones.h"
 
 #include "SceneRenderer/Extensions/ObjectContributors.h"
@@ -699,6 +702,7 @@ namespace SceneRenderer::Scene
 			DetachFromMirror(orphan, sequence);
 		}
 		ResolveUnparented(a_batch);
+		ApplyHiddenSamples(a_batch.floor);
 		if (kind != AttachStats::kMirrorKinds)
 			attach.mirrorKindMs[kind] += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - runStart).count();
 		CountMirrorWork();
@@ -716,6 +720,43 @@ namespace SceneRenderer::Scene
 			UnmarkDetached(a_root, subtree.nodes, a_sequence);
 		mirror.Detach(a_root, subtree, a_sequence);
 		attachStats.detachKeptNewer += subtree.keptNewer;
+	}
+
+	void Coordinator::ApplyHiddenSamples(std::uint64_t a_floor)
+	{
+		DCLF_ZONE("CS.DCLF.Scene.Mirror.HiddenSamples");
+		using Node = SceneCapture::NodeRecord;
+		// The nearest reference, for the log.
+		const auto formOf = [this](const Node* a_record) {
+			for (std::uint32_t depth = 0; a_record && depth < Engine::kMaxParentDepth; ++depth, a_record = mirror.Node(a_record->parent))  // lifetime-ok: the mirror's keys
+				if (a_record->formID)
+					return a_record->formID;
+			return std::uint32_t{ 0 };
+		};
+		std::uint32_t unknown = 0, outranked = 0;
+		// Every event numbered below the floor is applied by now, so a store that a hook reported is never taken for one that nobody saw.
+		while (auto* batch = HiddenSweep::Take(a_floor)) {
+			for (const auto& sample : batch->Samples()) {
+				const auto* record = mirror.Node(sample.Key());
+				const auto verdict = HiddenSweep::Judge(record, sample.Hidden(), batch->sequence);
+				unknown += verdict == HiddenSweep::Verdict::Unknown;
+				outranked += verdict == HiddenSweep::Verdict::Outranked;
+				if (verdict != HiddenSweep::Verdict::Differs)
+					continue;
+				HiddenSweep::NoteMismatch({ .key = sample.Key(), .hidden = sample.Hidden(), .name = record->name ? record->name : "", .form = formOf(record) });
+				Node bit;
+				bit.key = sample.Key();
+				bit.flags = sample.Hidden() ? 1u : 0u;
+				SceneTracker::Event event;
+				event.type = SceneTracker::EventType::Updated;
+				event.update = SceneCapture::Update{ Node::kHidden, std::move(bit) };
+				event.update.sequence = batch->sequence;
+				event.update.hiddenSite = HiddenSweep::Site();
+				ApplyMirrorUpdate(mirror, event, mirrorMotionNodes, mirrorSkinGeometries, batchHidden, propertyChanged);
+			}
+			HiddenSweep::Return(batch);
+		}
+		HiddenSweep::NoteJudged(unknown, outranked);
 	}
 
 	void Coordinator::ResolveUnparented(const EventBatch& a_batch)

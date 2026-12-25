@@ -611,6 +611,19 @@ copy (`src/EnginePorts/Textures/SideTextures.h`). The object joins the scene onc
 
 The test command `plugin-texture <rrggbb>`, `again=<rrggbb>`, `every=<n>` or `check` puts such a texture on the player's hair and draws it again.
 
+### Plugins that hide and show objects themselves
+
+A plugin that calls CommonLib's `SetAppCulled` stores the hidden bit in its own code, where no hook sees it. DCLF finds these stores with its hidden
+sweep: the main thread reads some objects' bits back in every update, the player's most often
+([engine-rules.md](engine-rules.md#the-one-exception-to-rule-6)). The object changes up to a round late. A plugin that reports the store
+([external-mod-requirements.md](external-mod-requirements.md#reporting-writes-through-swf)) is followed at once.
+
+- The log names each object that was found, with its reference. "16 times by now" says that something writes the bit all the time.
+- `[DCLF] hidden sweep:` in the report has the objects read and the time per update, how long a round takes, and how many bits differed.
+- `dclf.hidden_sweep=false` (`CS_DCLF_HIDDEN_SWEEP=0`), or `dclf:hidden-sweep=0` in a test run, turns it off, which shows whether a problem is such a store.
+- The test commands `plain-hidden <player|player-first>,<object|body>,<hide|show>`, `plain-hidden static,<hide|show>` and `ck-markers show,<radius>,plain`
+  make such stores (`hidden-sweep` config).
+
 ### Plugins that tint an object
 
 A plugin that highlights an object puts a `BSEffectShaderData` on its Lighting properties, as an engine shader effect does but with no

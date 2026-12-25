@@ -1022,6 +1022,8 @@ namespace SceneRenderer
 		void UnmarkDetached(const void* a_root, std::span<const void* const> a_nodes, std::uint64_t a_sequence);
 		/** @brief Takes a_root's subtree out of the mirror, by the detach numbered a_sequence. */
 		void DetachFromMirror(const void* a_root, std::uint64_t a_sequence);
+		/** @brief The hidden sweep's reads against the mirror. One that differs is applied as a hidden event of its number. */
+		void ApplyHiddenSamples(std::uint64_t a_floor);
 		void ComponentsUnderMark(const RE::BSGeometry* a_geometry, const Api::Mark& a_mark);
 		void ComponentsSettle(bool a_live);
 		void ComponentsTake();

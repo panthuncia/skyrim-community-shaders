@@ -38,6 +38,8 @@ namespace SceneRenderer::ScenePublish::LightLane
 	void Rekey(const void* a_node);
 	/** @brief a_light was written. It may be any object. */
 	void Written(const void* a_light);
+	/** @brief Main thread, for the hidden sweep: a_object's hidden bit was read. If it is a light and its values have the other one, it is read again. */
+	void Recheck(const RE::NiAVObject& a_object, bool a_hidden);
 	/** @brief The colours that follow the weather were written in a_cell's lights. */
 	void CellColours(const void* a_cell);
 	/** @brief The engine applied its light queues, once a drawn frame: the makers of the lights queued before this have written them. */

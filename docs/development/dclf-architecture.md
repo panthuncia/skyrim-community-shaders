@@ -638,7 +638,7 @@ moves is actor-owned, controller-animated or Havok-simulated: the movable set (`
 
 ### Hidden bits by event
 
-Every store that can change `kHidden` (bit 0 of `NiAVObject::flags`, `+0xF4`) is an event: SceneWriterFramework's
+Every engine store that can change `kHidden` (bit 0 of `NiAVObject::flags`, `+0xF4`) is an event: SceneWriterFramework's
 `SWF_EVENT_HIDDEN`, which `Features/HiddenNodes/HiddenStores.cpp` subscribes to (see [Scene writer framework](#scene-writer-framework)).
 -   About 464 sites are patched with a call to a stub: every `or` that may set bit 0, every `and` that may clear it, every `mov` to
     `[reg+0xf4]` (two RSP-based sites left out). The stub reads the dword, runs the store, fires the event with the base register as
@@ -660,6 +660,27 @@ Every store that can change `kHidden` (bit 0 of `NiAVObject::flags`, `+0xF4`) is
 -   A hidden static's geometry is left out of its entry (`Eligibility::OwnVerdict`), and its unhiding is an event that reclassifies it.
 -   The same stubs carry the LOD gates' show veto (`Api::ShowVeto`, [LOD gates](#lod-gates-the-scene-side)), registered as SWF's
     show filter (`SWF_FILTER_SHOW`).
+-   **Stores that plugins make themselves are read back.** CommonLib's `SetAppCulled` is compiled into the plugin that calls it, so no stub sees it.
+    The hidden sweep (`EngineAccess/Capture/HiddenSweep.cpp`) reads up to 256 child slots of the live graph on the main thread in every update, at the main
+    tick's idle point: at a lane pass's start once the last step's tail has joined, otherwise at the frame-job wait. A paused update comes to the
+    wait too, so the sweep goes on in menus. While passes follow each other beside a long tail the point can stay away; the tick then waits for the tail after
+    100 ms (`MainTick::kIdleStarvedMs`), and the report names the longest gap.
+    -   **What it walks.** 64 slots for the player (`Get3D1`, third person, then first person without the root, whose bit belongs to the view), 64 for the
+        other actors (`ProcessLists::highActorHandles`), and what is left for everything under `TES::objRoot`, then the parentless roots in the portal
+        graph's `alwaysRenderChildren`. All of these are looked up again in every update, and a missing one is passed over. With no cell, or with the
+        loading menu up, nothing is read. Not walked: the sky, whose bits are captured each frame, the LOD, whose gates and show veto keep their own
+        bits, and the particle manager's parentless systems.
+    -   **How it goes on.** It holds no reference. It keeps the child slots it went down by and the addresses that were in them, goes down
+        again from the root and compares. Where a child differs it goes on from that slot (`HiddenSweepRules.h`, `TreeCursor`).
+    -   **How it is compared.** The reads take one number of the events' order before the first of them, and go to the scene lane in one of eight fixed
+        batches. With none free the update reads nothing. The lane judges a batch once every event numbered before it is applied (`SequenceFloor`), so a
+        long capture on a loader thread delays the judging, and stalls nothing. A bit counts only if it differs from the mirror's and is newer than
+        the record's capture and its last hidden write (`NodeRecord::hiddenSequence`). Then it becomes a hidden event with the sweep's own site
+        and takes the path above. An object with no record is ignored.
+    -   **Lists beside the mirror.** Three keep hidden bits on the main thread, and the sweep checks them as it reads: the first-person subtree
+        (`FrameGlobals::NoteFirstPersonBit`), the nodes that particle geometries draw (`GeometryRoots::Recheck`) and the lights (`LightLane::Recheck`).
+    -   An object that a plugin writes all the time costs one hidden event a round and two log lines in all.
+    -   It is the one exception to where engine memory may be read: [engine-rules.md](./engine-rules.md#the-one-exception-to-rule-6).
 -   Not hidden members keeping their records with a per-object hidden bit: the bit would travel in the same publication as
     membership, so it could not be faster, and a hidden member keeping its claim would leave a shown object undrawn until the
     publication.

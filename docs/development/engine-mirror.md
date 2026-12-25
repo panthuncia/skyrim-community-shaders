@@ -1,6 +1,7 @@
 # The engine mirror rule
 
-DCLF reads engine memory only inside the engine's write hooks, on the writer's thread. Everything downstream (the frame
+DCLF reads engine memory only inside the engine's write hooks, on the writer's thread, and at the few points on the main thread that are
+listed below. Everything downstream (the frame
 values' sampling job, WriterPublish's indexing, the coordinator's plans) reads records CS owns. When the engine frees an
 object, the worst a reader can then see is a missing or old record, which is counted, never a crash.
 
@@ -26,6 +27,9 @@ kept scabbard's parent chain to a freed fade node.
   water materials' kick, and RaceMenu's skin partition stores (`SkinPartitionWatch::CheckHolders`: skee stores partitions only on
   the main thread, with no engine writer to hook, so the sampling job names the items holding a watched copy's source and the
   main thread reads their skins).
+- **The hidden sweep.** The one poll. At the main tick's idle point the main thread reads some objects' hidden bits every update, since plugins store
+  that bit themselves and no hook sees it (`SceneRenderer/EngineAccess/Capture/HiddenSweep.h`).
+  [engine-rules.md](./engine-rules.md#the-one-exception-to-rule-6) says why it may, and why nothing else may do the same.
 
 ## When a record is missing
 
