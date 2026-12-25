@@ -125,6 +125,7 @@ namespace DCLF::Diagnostics::ObjectPicture
 			std::shared_ptr<Shared> shared;
 			std::shared_ptr<const ComputeProgram> program;
 			std::array<std::uint32_t, kFramePushWords> framePushWords{};
+			std::shared_ptr<FrameTextureTables> frameTextures;  // PushFrameWords
 			bool phaseTwo = false;
 		};
 
@@ -214,7 +215,7 @@ namespace DCLF::Diagnostics::ObjectPicture
 
 			Prepared Prepare(const DrawBindings&, const org::PassPrepareContext& a_preparation) const
 			{
-				return { .frame = FrameOf(a_preparation, *shared, phaseTwo), .shared = shared, .framePushWords = MainFramePushWords(resources->frameConstantsAddress, resources->frameConstantsRef, resources->frameBlocks.get()), .phaseTwo = phaseTwo };
+				return { .frame = FrameOf(a_preparation, *shared, phaseTwo), .shared = shared, .framePushWords = MainFramePushWords(resources->frameConstantsAddress, resources->frameConstantsRef, resources->frameBlocks.get()), .frameTextures = resources->frameBlocks->textures, .phaseTwo = phaseTwo };
 			}
 
 			static void Record(const DrawBindings& a_bindings, const Prepared& a_prepared, org::PassRecordContext& a_recording)
@@ -245,7 +246,7 @@ namespace DCLF::Diagnostics::ObjectPicture
 				commands.BeginPass(begin);
 				commands.SetPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
 				commands.BindLayout(frame.indirect.zLayout);
-				commands.PushConstants(rhi::ShaderStage::AllGraphics, 0, kFramePushBinding, 0, kFramePushWords, a_prepared.framePushWords.data());
+				PushFrameWords(commands, a_prepared.framePushWords, a_prepared.frameTextures.get(), a_recording.Run());
 				commands.SetIndexBuffer(rhi::IndexBufferView{ a_recording.Resolve(a_bindings.pool).GetHandle(), 0, 0, rhi::Format::R16_UInt });
 				const RenderGraph::BufferRef sequencesRef = RecordingBufferRef(a_recording, a_bindings.sequences);
 				const auto arguments = a_recording.Resolve(a_bindings.arguments).GetHandle();

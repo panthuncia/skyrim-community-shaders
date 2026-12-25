@@ -410,6 +410,9 @@ namespace SceneRenderer
 		}
 		if (auto* host = RenderGraphRuntime::Get().Host(); host && a_index < a_recordings.recordings.size()) {
 			host->UseEpochRecording(a_recordings.recordings[a_index]);
+			// The epoch's recording binds the run's own table of the main record's textures. A commit that wrote the record filled it.
+			if (resources && resources->frameBlocks && resources->frameBlocks->textures && EpochTraitsOf(a_epoch).shape != ShapeKind::Shadow)
+				resources->frameBlocks->textures->Carry(org::host::CurrentRun(*host));
 			++revisions.submitted[a_epoch];
 			revisions.variants[a_epoch] += a_index != 0;
 		}

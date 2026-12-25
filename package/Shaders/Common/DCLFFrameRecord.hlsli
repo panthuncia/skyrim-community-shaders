@@ -8,9 +8,10 @@
 // stay device addresses: the layout reads them. A stage that reads through one turns it into a ref with the record's backings
 // (DCLFRefFromBacking): each is a buffer such an address points into, by its ref and its address.
 //
-// D3D12's layouts hold only root constants, so DCLF's FrameSource rewrite (DrawcallLimitFix, SceneRenderer/Gpu/Pipelines/FrameSource.h) turns
-// every register declaration a pulled build has left into a read through the record: a texture or sampler from the heap at the record's
-// index, a constant buffer as the pass's view of its block. ShaderPrograms puts this header first in the source of a D3D12 pulled build,
+// D3D12's layouts hold root constants and tables of the pass's views, so DCLF's FrameSource rewrite (DrawcallLimitFix, SceneRenderer/Gpu/Pipelines/FrameSource.h) turns
+// every register declaration a pulled build has left into one of these: a texture in the pass's bound texture table (space11,
+// FrameTextureTables), a sampler from the heap at the record's index, a constant buffer as the pass's view of its block. A shadow view's
+// layout has no tables, so its textures are read from the heap at the record's index. ShaderPrograms puts this header first in the source of a D3D12 pulled build,
 // before it preprocesses and rewrites it.
 
 #include "Common/DeviceRef.hlsli"

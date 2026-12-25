@@ -3,6 +3,7 @@
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "RenderGraph/BufferRef.h"
 #include "RenderGraph/BufferRefs.h"
+#include "SceneRenderer/Render/Resources/FrameTextureTables.h"
 
 // The main pass's capture and the layout of the per-frame constant blocks at their frame slots, with the push words that name them.
 
@@ -127,7 +128,10 @@ namespace SceneRenderer::Draws
 		}
 	}
 
-	/** @brief A pass's frame push words: the record's address and ref, and the first slot of its pass-wide blocks' table (a_blockTable). */
+	/**
+	 * @brief A pass's frame push words: the record's address and ref, and the first slot of its pass-wide blocks' table (a_blockTable).
+	 * The texture table's word is left 0: PushFrameWords or HeldFrameWords fills it.
+	 */
 	inline std::array<std::uint32_t, kFramePushWords> FramePushWords(std::uint64_t a_frameConstants, RenderGraph::BufferRef a_frameConstantsRef, std::uint32_t a_blockTable)
 	{
 		std::array<std::uint32_t, kFramePushWords> words{};
@@ -153,10 +157,11 @@ namespace SceneRenderer::Draws
 		 * @brief Render thread. One table, or one per face when a_faceBlocks is given: face f's VS and PS b12 view a_faceStride bytes
 		 * of a_faceBlocks at f * a_faceStride (the face's camera block), its other views the frame constants' blocks.
 		 * Returns null, and logs, when a slot or view cannot be made, or when bound frame blocks need a contiguous range the
-		 * descriptor service cannot give.
+		 * descriptor service cannot give. a_textures: the frame textures' tables of the record a_frameConstants holds, null to make them.
 		 */
 		static std::shared_ptr<const FrameBlockViews> Create(rhi::Device a_device, const std::shared_ptr<org::Buffer>& a_frameConstants,
-			const std::shared_ptr<org::Buffer>& a_faceBlocks = nullptr, std::uint32_t a_faceStride = 0, std::uint32_t a_faces = 1);
+			const std::shared_ptr<org::Buffer>& a_faceBlocks = nullptr, std::uint32_t a_faceStride = 0, std::uint32_t a_faces = 1,
+			std::shared_ptr<FrameTextureTables> a_textures = nullptr);
 		/** @brief A block a view covers. The offset is 256-aligned and the size a multiple of 256. */
 		struct Block
 		{
@@ -179,12 +184,34 @@ namespace SceneRenderer::Draws
 		std::array<std::uint32_t, kFrameBlocks> indices{};  // face 0's, or CreateFor's blocks'
 		bool contiguous = false;                             // the faces' tables are one range from indices[0]
 		std::uint32_t faces = 1;
+		// D3D12: the record's textures as tables, the same for every face. Null on Vulkan. Views that draw with one record share it.
+		std::shared_ptr<FrameTextureTables> textures;
 
 	private:
 		std::vector<rhi::DescriptorSlot> slots;
 		std::shared_ptr<org::runtime::IDescriptorService> service;
 		std::shared_ptr<const void> owner;  // the viewed buffers
 	};
+
+	/** @brief A recording's frame push words, the texture table's word the run's. a_tables: the words' FrameBlockViews::textures. */
+	inline void PushFrameWords(rhi::CommandList& a_list, std::array<std::uint32_t, kFramePushWords> a_words, FrameTextureTables* a_tables, const org::RunRef& a_run)
+	{
+		if (a_tables)
+			a_words[kFramePushTextures] = a_tables->First(a_run);
+		a_list.PushConstants(rhi::ShaderStage::AllGraphics, 0, kFramePushBinding, 0, kFramePushWords, a_words.data());
+	}
+	/**
+	 * @brief Render thread, for a recording that is submitted once: writes the word of the last written record's texture table.
+	 * a_hold keeps the table: hold it until the GPU is done.
+	 */
+	inline void HeldFrameWords(std::array<std::uint32_t, kFramePushWords>& a_words, const FrameBlockViews* a_blocks, std::shared_ptr<const void>& a_hold)
+	{
+		if (!a_blocks || !a_blocks->textures)
+			return;
+		auto table = a_blocks->textures->Hold();
+		a_words[kFramePushTextures] = table->first;
+		a_hold = std::move(table);
+	}
 
 	// The blocks the render thread packs into the frame slots for one epoch.
 	struct FrameBlocks

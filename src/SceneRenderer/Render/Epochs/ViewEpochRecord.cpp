@@ -367,7 +367,7 @@ namespace SceneRenderer
 						commands.BeginPass(begin);
 						commands.SetPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
 						commands.BindLayout(frame.indirect.zLayout);
-						commands.PushConstants(rhi::ShaderStage::AllGraphics, 0, kFramePushBinding, 0, kFramePushWords, frame.push[f].data());
+						PushFrameWords(commands, frame.push[f], frame.frameTextures.get(), a_recording.Run());
 						commands.SetIndexBuffer(pool);
 						const auto counts = a_recording.Resolve(a_bindings.bucketCounts).GetHandle();
 						org::services::RecordBuckets(commands,

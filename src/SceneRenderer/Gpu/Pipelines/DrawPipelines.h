@@ -39,12 +39,14 @@ namespace SceneRenderer
 	// The draw's push range. Per draw under device-generated commands, once per call for plain draws.
 	inline constexpr std::uint32_t kDrawPushBinding = 190;
 	// The frame push words: the frame record's address and its buffer view ref (Common/DCLFFrameRecord.hlsli), then the first
-	// heap slot of the pass-wide blocks' table (FrameBlockViews::TableBase), which the layout's PushIndex ranges bind. Everything
+	// heap slot of the pass-wide blocks' table (FrameBlockViews::TableBase), which the layout's PushIndex ranges bind, and on D3D12
+	// that of the frame textures' table (FrameTextureTables; 0 on Vulkan, whose layout maps textures through the record). Everything
 	// else a pass reads comes through the record, so the root signature (D3D12) and push range (Vulkan) stay small.
 	inline constexpr std::uint32_t kFramePushRecord = 0;
 	inline constexpr std::uint32_t kFramePushRecordRef = 2;
 	inline constexpr std::uint32_t kFramePushBlocks = 4;
-	inline constexpr std::uint32_t kFramePushWords = 5;
+	inline constexpr std::uint32_t kFramePushTextures = 5;
+	inline constexpr std::uint32_t kFramePushWords = 6;
 	// Pass-wide blocks, in the frame push words' order. Read through uniform buffer descriptors rather than pushed addresses,
 	// because address-sourced blocks cost the colour pixel stage about 40 registers on NVIDIA.
 	inline constexpr std::uint32_t kFrameBlocks = std::popcount(kFramePushVS) + std::popcount(kFramePushPS);

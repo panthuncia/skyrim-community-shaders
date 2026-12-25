@@ -212,7 +212,7 @@ namespace SceneRenderer
 		}
 
 		// The frame record holds every register a draw's rows do not give.
-		void WriteFrameRecord(const MainCommit& a_commit, const std::array<std::uint32_t, kTextureRegisters>& a_frameTextures)
+		void WriteFrameRecord(const MainCommit& a_commit, const org::RunRef& a_run, const std::array<std::uint32_t, kTextureRegisters>& a_frameTextures)
 		{
 			const auto& in = a_commit.in;
 			const auto& resources = *a_commit.resources;
@@ -220,6 +220,8 @@ namespace SceneRenderer
 			const DrawBindings frameRecord = FrameRecordOf(resources.frameConstantsAddress, resources.frameConstantsRef, *resources.frameBlocks, in.vsFrameMask, in.psFrameMask, a_frameTextures, nullIndex, a_commit.parts,
 				{ in.addresses.placementsIndex, in.addresses.palettesIndex, in.addresses.shadingIndex }, a_commit.adopted, *resources.scene, a_commit.frameNumber);
 			a_commit.latched(resources.frameConstants, &frameRecord, sizeof(frameRecord), std::uint64_t(kFrameSlotRecord) * kFrameSlotBytes);
+			if (resources.frameBlocks->textures)
+				resources.frameBlocks->textures->Write(a_run, frameRecord.textures);
 		}
 
 		void LatchFrameSlots(const MainCommit& a_commit, const FrameBlocks& a_blocks)
@@ -673,6 +675,7 @@ namespace SceneRenderer
 		const MainCommit commit{ a_capture, in, a_payload, a_resources, a_stats, a_bindingOwners, tables, parts, adopted, uploads, latched, textures, shape,
 			revisionShape, writePlan, latchBlock, latchLayout, frameNumber, depthOnly };
 
+		const org::RunRef latchRun = org::host::CurrentRun(*RenderGraphRuntime::Get().Host());
 		std::array<std::uint32_t, kTextureRegisters> frameTextures;
 		TracyCZoneN(cTex, "CS.DCLF.CMP.FrameTextures", true);
 		{
@@ -690,7 +693,7 @@ namespace SceneRenderer
 					frameTextures[t] = textures.NullIndexFor(frameTextureBindings[t].view);
 		{
 			DCLF_ZONE("CS.DCLF.CMP.WriteFrameRecord");
-			WriteFrameRecord(commit, frameTextures);
+			WriteFrameRecord(commit, latchRun, frameTextures);
 		}
 		lap(2);
 		TracyCZoneEnd(cTex);
@@ -722,7 +725,6 @@ namespace SceneRenderer
 
 		BuildDrawsLatch latch{};
 		FillCullLatch(commit, cull, latch);
-		const org::RunRef latchRun = org::host::CurrentRun(*RenderGraphRuntime::Get().Host());
 		std::uint32_t poolCopies = 0;
 		if (depthOnly && a_resources->pool)
 			poolCopies = WriteDepthBuckets(commit, latchRun, latch);

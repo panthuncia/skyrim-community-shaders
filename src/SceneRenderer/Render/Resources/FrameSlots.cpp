@@ -18,7 +18,8 @@
 namespace SceneRenderer::Draws
 {
 	std::shared_ptr<const FrameBlockViews> FrameBlockViews::Create(rhi::Device a_device, const std::shared_ptr<org::Buffer>& a_frameConstants,
-		const std::shared_ptr<org::Buffer>& a_faceBlocks, std::uint32_t a_faceStride, std::uint32_t a_faces)
+		const std::shared_ptr<org::Buffer>& a_faceBlocks, std::uint32_t a_faceStride, std::uint32_t a_faces,
+		std::shared_ptr<FrameTextureTables> a_textures)
 	{
 		auto* host = RenderGraphRuntime::Get().Host();
 		auto service = host && org::host::Graph(*host) ? org::host::Graph(*host)->RetainDescriptorService() : nullptr;
@@ -36,6 +37,8 @@ namespace SceneRenderer::Draws
 			return nullptr;
 		}
 		auto views = std::make_shared<FrameBlockViews>();
+		if (::RenderGraph::Backend::IsD3D12())
+			views->textures = a_textures ? std::move(a_textures) : FrameTextureTables::Create(a_device);
 		views->service = std::move(service);
 		views->slots = std::move(range);
 		views->owner = std::make_shared<std::pair<std::shared_ptr<org::Buffer>, std::shared_ptr<org::Buffer>>>(a_frameConstants, a_faceBlocks);
@@ -69,7 +72,7 @@ namespace SceneRenderer::Draws
 				made = false;
 			}
 		}
-		if (!made)
+		if (!made || (::RenderGraph::Backend::IsD3D12() && !views->textures))
 			return nullptr;
 		views->indices = views->FaceIndices(0);
 		return views;

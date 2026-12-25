@@ -250,6 +250,7 @@ namespace SceneRenderer
 			// Per face, the view's frame record (its blocks, VS and PS b12 the face's camera, come through the record).
 			const auto base = FramePushWords(a_in.frameConstantsAddress, a_in.frameConstantsRef, a_in.frameBlocks ? a_in.frameBlocks->TableBase(0) : 0u);
 			frame->push.assign(traits.faces, base);
+			frame->frameTextures = a_in.frameBlocks ? a_in.frameBlocks->textures : nullptr;
 			// A view with its own frame constants holds a record and a block table per face, so each face's words name its own.
 			const bool faceRecords = a_resources.frameConstants && a_resources.frameBlocks && a_resources.frameBlocks->faces > 1;
 			for (std::uint32_t f = 0; f < traits.faces; ++f) {
@@ -507,6 +508,8 @@ namespace SceneRenderer
 				std::ranges::copy(indices, records[f].frameBlocks);
 			}
 			frame(own->frameConstants, records.data(), sizeof(DrawBindings) * faces, std::uint64_t(kFrameSlotRecord) * kFrameSlotBytes);
+			if (own->frameBlocks->textures)
+				own->frameBlocks->textures->Write(latchRun, record.textures);
 			frame(own->frameConstants, shared.data(), shared.size(), FrameSlotOffset(true, kSharedDataRegister));
 			frame(own->frameConstants, feature.data(), feature.size(), FrameSlotOffset(true, kFeatureDataRegister));
 			ZeroSharedLightOnce(uploads, own->frameConstants, own->sharedLightZeroed);

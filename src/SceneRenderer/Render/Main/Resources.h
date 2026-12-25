@@ -5,6 +5,7 @@
 
 // volk must come before every Vulkan header, so FrameLayout.h goes first in its own include block.
 #include "SceneRenderer/Render/Main/FrameLayout.h"
+#include "SceneRenderer/Render/Resources/FrameTextureTables.h"
 #include "RenderGraph/BufferRef.h"
 
 #include "SceneRenderer/Api/Views.h"
@@ -532,6 +533,7 @@ namespace SceneRenderer::Draws
 		PassStats* stats = nullptr;
 		PreprocessStates* preprocess = nullptr;  // a list per run lease index
 		std::array<std::uint32_t, kFramePushWords> framePushWords{};
+		std::shared_ptr<FrameTextureTables> frameTextures;  // PushFrameWords
 		std::shared_ptr<const PassFrame> frame;
 		bool terrainDepth = false;
 		std::uint32_t targetCount = 0;

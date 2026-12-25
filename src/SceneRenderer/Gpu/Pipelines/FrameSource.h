@@ -7,8 +7,9 @@
 /**
  * @brief The D3D12 builds' second source rewrite, so a pulled build reads its frame bindings itself.
  *
- * On Vulkan, the layouts map each remaining register to the pass's frame record. D3D12's layouts hold only root constants, so the
- * preprocessed source has every register declaration except the push blocks turned into reads through Common/DCLFFrameRecord.hlsli.
+ * On Vulkan, the layouts map each remaining register to the pass's frame record. D3D12's layouts hold root constants and tables of
+ * the pass's views, so the preprocessed source has every register declaration except the push blocks turned into a table's register or a
+ * read through Common/DCLFFrameRecord.hlsli.
  * Standard library only, so an offline tool can run it as the game does.
  */
 namespace SceneRenderer::FrameSource
@@ -17,6 +18,8 @@ namespace SceneRenderer::FrameSource
 	inline constexpr std::uint32_t kBoundBlockSpace = 9;
 	// Spaces kBoundBlockSpace.. for a second block at one register; the layout binds the same table at each.
 	inline constexpr std::uint32_t kBoundBlockSpaces = 2;
+	// The bound frame textures (Options::boundTextures): texture register n is register(tn, space11).
+	inline constexpr std::uint32_t kBoundTextureSpace = kBoundBlockSpace + kBoundBlockSpaces;
 
 	struct Options
 	{
@@ -31,6 +34,8 @@ namespace SceneRenderer::FrameSource
 		// The pass-wide blocks as bound constant buffers, register(b<ordinal>, space9), which the layout's PushIndex ranges bind
 		// (DrawPipelines.h, kFrameBlockSpace). False: views read by heap index from the frame record. Not for shadow builds.
 		bool boundBlocks = false;
+		// The frame textures as a bound table, register(t<n>, space11). False: read by heap index from the frame record. Not for shadow builds.
+		bool boundTextures = false;
 	};
 
 	struct Result

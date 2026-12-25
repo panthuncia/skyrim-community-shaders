@@ -174,6 +174,10 @@ namespace SceneRenderer
 				if (binding.kind == Kind::ConstantBuffer && binding.set >= FrameSource::kBoundBlockSpace &&
 					binding.set < FrameSource::kBoundBlockSpace + FrameSource::kBoundBlockSpaces && binding.binding < kFrameTableSlots)
 					continue;
+				// D3D12's bound frame textures: register(t<n>, space11).
+				if ((binding.kind == Kind::Texture || binding.kind == Kind::StorageBuffer) && binding.set == FrameSource::kBoundTextureSpace &&
+					binding.binding < kTextureRegisters)
+					continue;
 				// DXIL builds declare VS_PerFrame at register(b12, space1) beside FrameBuffer's b12 (DCLFObjects.hlsli): the same block.
 				if (binding.kind == Kind::ConstantBuffer && !a_pixel && binding.set == 1 && binding.binding == kPerFrameVertexRegister)
 					continue;
@@ -336,6 +340,14 @@ namespace SceneRenderer
 		{
 			auto range = RangeFrom(LayoutRange(a_binding, a_count, a_stage, rhi::LayoutRangeSource::PushIndex, a_ordinal), 1, kFramePushBlocks);
 			range.set = a_set;
+			return range;
+		}
+		// D3D12: the frame textures' table, register(t<n>, space11), from the frame push word kFramePushTextures (FrameTextureTables).
+		inline rhi::LayoutBindingRange FrameTextureRange()
+		{
+			auto range = RangeFrom(LayoutRange(0, kTextureRegisters, rhi::ShaderStage::AllGraphics, rhi::LayoutRangeSource::PushIndex, 0), 1, kFramePushTextures);
+			range.set = FrameSource::kBoundTextureSpace;
+			range.shaderResources = true;
 			return range;
 		}
 
@@ -630,7 +642,7 @@ namespace SceneRenderer
 		rhi::CommandSignaturePtr shadowDrawSignature;
 		rhi::CommandSignaturePtr shadowViewDrawSignature;
 		bool supported = false;
-		bool d3d12 = false;  // layouts of root constants alone, plain draws only
+		bool d3d12 = false;  // layouts of root constants and tables, plain draws only
 		// D3D12 below Shader Model 6.8: the plain draws' signatures write the first instance into kDrawPushInstance (Backend::D3D12InstanceWord).
 		bool instanceWord = false;
 		bool deviceGenerated = false;

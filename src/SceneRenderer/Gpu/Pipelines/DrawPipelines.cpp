@@ -136,7 +136,8 @@ namespace SceneRenderer
 			return false;
 		attempted = true;
 		device = org::host::Device(*RenderGraphRuntime::Get().Host());
-		// On D3D12 every layout is root constants alone and the stages read the rest themselves. Only plain indirect draws exist there.
+		// On D3D12 a layout is root constants, with tables of the pass's views in the main ones, and the stages read the rest themselves.
+		// Only plain indirect draws exist there.
 		d3d12 = ::RenderGraph::Backend::IsD3D12();
 		instanceWord = ::RenderGraph::Backend::D3D12InstanceWord();
 
@@ -150,7 +151,7 @@ namespace SceneRenderer
 			return false;
 		}
 		if (d3d12)
-			logger::info("[DCLF] D3D12: layouts of root constants alone; the pulled stages read their rows and the pass's frame record "
+			logger::info("[DCLF] D3D12: layouts of root constants and the pass's tables; the pulled stages read their rows and the pass's frame record "
 						 "themselves, and only plain indirect draws are recorded");
 		deviceGenerated = indirect.pipelineSets && indirect.indexBufferArguments && indirect.maxPipelineSetCount >= kMaxPipelines;
 		// CS_ORG_DEVICE_GENERATED=0 (lab only): Vulkan's GPU-assisted validation turns itself off at the first pipeline made for
@@ -189,8 +190,10 @@ namespace SceneRenderer
 
 		// On D3D12 nothing draws with the unpulled builds, and the pulled builds read everything but the pass-wide blocks themselves
 		// (FrameSource). Those are one table, register(b<ordinal>, space9), with the frame record after them (Common/DCLFFrameRecord.hlsli).
+		// The frame textures are a table too, register(t<n>, space11).
 		const std::vector<rhi::LayoutBindingRange> d3d12Ranges{ FrameBlockRange(FrameSource::kBoundBlockSpace, 0, kFrameTableSlots, rhi::ShaderStage::AllGraphics, 0),
-			FrameBlockRange(FrameSource::kBoundBlockSpace + 1, 0, kFrameBlocks, rhi::ShaderStage::AllGraphics, 0) };
+			FrameBlockRange(FrameSource::kBoundBlockSpace + 1, 0, kFrameBlocks, rhi::ShaderStage::AllGraphics, 0),
+			FrameTextureRange() };
 		const auto mainRanges = d3d12 ? d3d12Ranges : MainLayoutRanges(false);
 		const auto zRanges = d3d12 ? d3d12Ranges : MainLayoutRanges(true);
 		// No input assembler, since every vertex stage pulls its attributes.
