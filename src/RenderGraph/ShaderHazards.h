@@ -1,20 +1,17 @@
 #pragma once
 
-namespace org::services
-{
-	class ShaderCompiler;
-}
+#include <ORGModuleServices/ShaderCompiler.h>
 
 namespace RenderGraph
 {
 	/**
-	 * @brief Development builds: checks every SPIR-V module of a_compiler for code that is risky for a GPU driver's compiler
+	 * @brief Development builds: the inspector (ShaderCompiler::Inspect) that checks every SPIR-V module of a_compiler for code that is risky for a GPU driver's compiler
 	 * (tools/shader-check). An error is fatal and names the shader, its entry point and the line. A warning is logged.
 	 *
 	 * Runs on the thread of each compile, before the module is used, for modules from the shader store too. The store folder remembers
 	 * the modules without findings, so later starts only hash them. Only in builds with CS_SHADER_CHECK: other builds neither
 	 * compile this nor link the checker.
-	 * Setup: call before a_compiler is shared with other threads.
+	 * a_compiler must outlive it.
 	 */
-	void InstallShaderHazardCheck(org::services::ShaderCompiler& a_compiler);
+	org::services::ShaderCompiler::Inspector MakeShaderHazardCheck(org::services::ShaderCompiler& a_compiler);
 }

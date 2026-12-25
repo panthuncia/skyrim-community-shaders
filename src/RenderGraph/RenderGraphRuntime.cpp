@@ -15,6 +15,7 @@
 #include "RenderGraphRuntimeInternal.h"
 #include "RenderGraph/DeviceFeatures.h"
 #include "RenderGraph/OrgSwitches.h"
+#include "RenderGraph/PassCapture.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Frame/FrameDriver.h"
@@ -463,9 +464,14 @@ void RenderGraphRuntime::StartShaderCompiler()
 	impl->shaderCompiler->Configure([](org::services::ServiceTask a_task) {
 		return RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Background, "ORG shader compile", std::move(a_task));
 	});
+	{
+		org::services::ShaderCompiler::Inspector check;
 #	if defined(CS_SHADER_CHECK)
-	RenderGraph::InstallShaderHazardCheck(*impl->shaderCompiler);
+		check = RenderGraph::MakeShaderHazardCheck(*impl->shaderCompiler);
 #	endif
+		if (auto inspector = RenderGraph::PassCapture::Inspect(std::move(check)))
+			impl->shaderCompiler->Inspect(std::move(inspector));
+	}
 	// A reload means files may have changed, so the store must read them again. This listener also runs after a publish, which changes no files.
 	PipelineRegistry()->AddListener([sourcesGeneration = PipelineRegistry()->SourcesGeneration()]() mutable {
 		const auto current = PipelineRegistry()->SourcesGeneration();

@@ -14,7 +14,7 @@ from .paths import CONFIG_DIR
 from .schema import ConfigError
 from .steps import MILESTONES, parse as parse_steps
 
-WAITS = ("settled", "shaders", "reload", "defines", "nvperf", "capture-recording", "capture-done", "capture-cancelled", "vram-settled", "holders-released", "rayscene", "rayprobe", "elapsed")
+WAITS = ("settled", "shaders", "reload", "defines", "nvperf", "pass-capture", "capture-recording", "capture-done", "capture-cancelled", "vram-settled", "holders-released", "rayscene", "rayprobe", "elapsed")
 DEFAULT_TIMEOUTS = {"launch": 60, "compile": 600, "load": 120, "step_wait": 60}
 
 # Tables with fixed fields, and each field's type.

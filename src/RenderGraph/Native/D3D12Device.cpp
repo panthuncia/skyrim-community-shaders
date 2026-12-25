@@ -3,6 +3,7 @@
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/OrgSwitches.h"
 #include "RenderGraph/Native/Native.h"
+#include "RenderGraph/PassCapture.h"
 #include "RenderGraph/PipelineCache.h"
 #include "Utils/Switches.h"
 
@@ -307,6 +308,7 @@ namespace RenderGraph::Engine
 		if (rhi::CreateD3D12Device(ci, *a_device, false) != rhi::Result::Ok || !*a_device)
 			return fail(factory ? "rhi::CreateD3D12Device failed with the Agility SDK device factory (see BasicRHI's log lines above)" :
 								  "rhi::CreateD3D12Device failed on the system's D3D12 runtime (see BasicRHI's log lines above; CS_ORG_D3D12_SDK=1 loads the shipped Agility SDK)");
+		PassCapture::Install(a_device->Get());
 		if (!DescribeDevice(a_device->Get()))
 			return fail("BasicRHI could not read the device's features");
 		logger::info("[ORG] D3D12 device created: debug layer {}, DRED {}, {} frames in flight, on {}", a_options.debug ? "on" : "off",

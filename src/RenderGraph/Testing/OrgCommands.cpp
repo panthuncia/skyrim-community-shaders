@@ -11,6 +11,7 @@
 #	include "Features/RemoteControl/GpuCounters.h"
 #	include "GpuEventTimers.h"
 #	include "RenderGraph/BuildManager.h"
+#	include "RenderGraph/PassCapture.h"
 #	include "RenderGraph/PipelineVersions.h"
 #	include "RenderGraph/RenderGraphRuntime.h"
 #	include "RenderGraph/Validation/Memcheck.h"
@@ -236,6 +237,10 @@ namespace RenderGraph::TestSupport
 			// "defines" waits until a Shader Defines change's reload finished and a frame revision adopted its pipeline generation.
 			::Testing::RegisterWait("defines", [] { return RenderGraphRuntime::DefinesReloadSettled(); });
 			// "nvperf" waits until the last capture is done or failed.
+			// "org.capture-pass[=<pass>;...]" dumps passes for offline replay at their next run (RenderGraph/PassCapture.h). The wait
+			// "pass-capture" holds once the ones armed by their full name are written.
+			AddOrgCommand("capture-pass", &RenderGraph::PassCapture::Arm);
+			::Testing::RegisterWait("pass-capture", &RenderGraph::PassCapture::Done);
 			::Testing::RegisterWait("nvperf", [] {
 				auto& harness = OrgHarness();
 				if (!harness.nvperfCapture)

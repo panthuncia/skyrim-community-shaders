@@ -1,0 +1,20 @@
+# Dumps graph passes for offline replay (src/RenderGraph/PassCapture.h). Name the passes:
+#   native-d3d12+pass-capture --set "env.CS_ORG_PASS_CAPTURE=<pass>;<pass>"
+# The dumps go to <run>\passes, or to --set env.CS_ORG_PASS_CAPTURE_DIR=<folder>. passes.txt there lists every pass's name.
+# The frame stops while a pass is read back, so the hang watchdog is off.
+extends = ["base"]
+steps = """
+world-ready+600  shot before
++2               call org.capture-pass
++60              [wait=pass-capture wait_s=120] shot after
++10              exit
+"""
+
+[cs]
+hang_watchdog = 0
+
+[run]
+timeout_s = 300
+
+[expect]
+reach = "world-ready"
