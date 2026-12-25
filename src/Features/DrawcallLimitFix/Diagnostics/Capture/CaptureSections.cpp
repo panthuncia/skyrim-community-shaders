@@ -1,4 +1,5 @@
 #include "CaptureSections.h"
+#include "ActorShapes.h"
 
 #include "PoseCapture.h"
 
@@ -196,7 +197,11 @@ namespace DCLF::CaptureSections
 		{
 		public:
 			void Begin(Context& a_context) override { Take(a_context, "start"); }
-			void End(Context& a_context) override { Take(a_context, "end"); }
+			void End(Context& a_context) override
+			{
+				Take(a_context, "end");
+				a_context.RunOn(Capture::Thread::Game, "end/actor-shapes.tsv", [](Capture::Answer& a_answer) { a_answer.File("end/actor-shapes.tsv", ActorShapes::Text()); });
+			}
 
 		private:
 			static void Take(Context& a_context, std::string a_label)
@@ -212,6 +217,8 @@ namespace DCLF::CaptureSections
 					auto& coordinator = Scene::Coordinator::Get();
 					a_answer.File(a_label + "/fades.json", coordinator.FadeCensus().dump(1));
 					a_answer.File(a_label + "/scene-growth.txt", JoinLines(coordinator.SceneGrowthLines()));
+					if (a_label == "end")
+						a_answer.File("end/left-out.tsv", coordinator.LeftOutText());
 				});
 			}
 		};
