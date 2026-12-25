@@ -7,6 +7,7 @@
 #include "Snapshot/Publication.h"
 
 #include "../../DxvkLoader.h"
+#include "Utils/Format.h"
 #include "Utils/Switches.h"
 #include "../../Globals.h"
 #include "../../RenderGraph/Backend.h"
@@ -168,7 +169,8 @@ struct FrameGenHardware
 
 // Probe with the system loader before slInit decides which FG plugins to load. A nonzero a_luid checks only the
 // adapter the device is made on, so a second GPU's optical flow does not load DLSS-G for a device that lacks it.
-static FrameGenHardware ProbeFrameGenHardware(uint64_t a_luid)
+// a_opticalFlow false reads only the queue count: another vendor's GPU has no DLSS-G to look for.
+static FrameGenHardware ProbeFrameGenHardware(uint64_t a_luid, bool a_opticalFlow)
 {
 	FrameGenHardware hardware;
 	wchar_t sysDir[MAX_PATH]{};
@@ -234,6 +236,8 @@ static FrameGenHardware ProbeFrameGenHardware(uint64_t a_luid)
 						if (graphics != families.end())
 							hardware.graphicsQueues = std::max(hardware.graphicsQueues, graphics->queueCount);
 					}
+					if (!a_opticalFlow)
+						continue;
 					uint32_t extCount = 0;
 					enumExts(dev, nullptr, &extCount, nullptr);
 					std::vector<VkExtensionProperties> exts(extCount);
@@ -261,8 +265,9 @@ static FrameGenHardware ProbeFrameGenHardware(uint64_t a_luid)
 			a_luid ? "the native device's adapter" : "any GPU", failure);
 		return hardware;
 	}
-	logger::info("[Streamline] hardware probe: DLSS-G-class GPU (VK_NV_optical_flow) {}{}", found ? "present" : "absent",
-		a_luid ? " on the native device's adapter" : "");
+	if (a_opticalFlow)
+		logger::info("[Streamline] hardware probe: DLSS-G-class GPU (VK_NV_optical_flow) {}{}", found ? "present" : "absent",
+			a_luid ? " on the native device's adapter" : "");
 	if (Switches::On("CS_FORCE_FSR_FG")) {
 		logger::info("[Streamline] CS_FORCE_FSR_FG=1: hardware probe reports no DLSS-G (FSR-FG path forced)");
 		found = false;
@@ -324,7 +329,12 @@ bool Streamline::Initialize()
 	const auto slDirWide = slDir.wstring();
 	const wchar_t* pluginPaths[] = { slDirWide.c_str() };
 	// The controller keeps at most one frame-generation feature loaded at runtime.
-	const auto hardware = ProbeFrameGenHardware(nativeAdapterLuid);
+	//
+	// On another vendor's GPU nothing of NVIDIA's is asked for: no DLSS, DLSS-G or Reflex. Their plugins start NVIDIA's
+	// libraries, which on a PC with an NVIDIA card beside the game's one can reach for that card. The probe goes through every installed
+	// Vulkan driver too, so there it is made only for the queue count, on Vulkan, whose device is made through them all anyway.
+	const bool otherVendor = IsOtherVendorGPU();
+	const auto hardware = otherVendor && d3d12 ? FrameGenHardware{} : ProbeFrameGenHardware(nativeAdapterLuid, !otherVendor);
 	dlssgHardware = hardware.opticalFlow;
 	// sl.fsr_g presents on graphics queues of its own: 3, beside the device's one (mirrors its slOnPluginLoad). A device that cannot
 	// give a loaded plugin its queues gets no Streamline at all, which would take FSR and XeSS upscaling with it.
@@ -337,7 +347,8 @@ bool Streamline::Initialize()
 	// so CS_STREAMLINE_REFLEX=0 leaves them out for a capture.
 	const bool reflexRequested = ::Switches::Value("CS_STREAMLINE_REFLEX") != "0";
 	// CS_STREAMLINE_DLSS=0 leaves DLSS and DLSS-G out.
-	const bool dlssRequested = ::Switches::Value("CS_STREAMLINE_DLSS") != "0";
+	const bool dlssAllowed = ::Switches::Value("CS_STREAMLINE_DLSS") != "0";
+	const bool dlssRequested = dlssAllowed && !otherVendor;
 	// Both frame generation plugins load here. DLSS-G is unloaded again before the first swap chain
 	// (UnloadDLSSGBeforeFirstSwapchain), but slInit must load it so the device takes its extensions and queues.
 	std::vector<sl::Feature> featuresToLoad = { sl::kFeatureFSR, sl::kFeatureXeSS };
@@ -347,20 +358,23 @@ bool Streamline::Initialize()
 		logger::info("[Streamline] FSR-FG is not loaded: it needs {} graphics queues, and the graphics driver offers {}", 1 + kFsrFrameGenQueues, hardware.graphicsQueues);
 	if (dlssRequested)
 		featuresToLoad.push_back(sl::kFeatureDLSS);
-	else
+	else if (!dlssAllowed)
 		logger::info("[Streamline] CS_STREAMLINE_DLSS=0: DLSS and DLSS-G are not loaded");
+	if (otherVendor)
+		logger::info("[Streamline] the game runs on '{}' (vendor {:#06x}), not an NVIDIA GPU: DLSS, DLSS-G and Reflex are not loaded", gpuName, gpuVendor);
 	if (reflexRequested) {
-		featuresToLoad.push_back(sl::kFeatureReflex);
+		if (!otherVendor)
+			featuresToLoad.push_back(sl::kFeatureReflex);
 		featuresToLoad.push_back(sl::kFeaturePCL);
 	}
 	if (dlssgHardware && reflexRequested && dlssRequested)
 		featuresToLoad.push_back(sl::kFeatureDLSS_G);
-	else
+	else if (!otherVendor)
 		logger::info("[Streamline] DLSS-G is not loaded for the native device: {}", !dlssgHardware ? "its adapter has no optical flow hardware" :
 																					 !dlssRequested ? "CS_STREAMLINE_DLSS=0" :
 																									  "CS_STREAMLINE_REFLEX=0");
 	if (reflexRequested)
-		logger::info("[Streamline] Reflex and PCL loaded{} (CS_STREAMLINE_REFLEX=0 leaves them out)",
+		logger::info("[Streamline] {}PCL loaded{} (CS_STREAMLINE_REFLEX=0 leaves them out)", otherVendor ? "" : "Reflex and ",
 			std::ranges::find(featuresToLoad, sl::kFeatureDLSS_G) != featuresToLoad.end() ? ", and DLSS-G" : "");
 	else
 		logger::warn("[Streamline] CS_STREAMLINE_REFLEX=0: no Reflex, PCL or DLSS-G; FSR-FG would hold 32 frames of input copies in VRAM");
@@ -405,7 +419,30 @@ bool Streamline::InitializeForNative(uint64_t a_adapterLuid)
 	if (triedInit)
 		return initialized;
 	nativeAdapterLuid = a_adapterLuid;
+	ReadAdapterVendor();
 	return Initialize();
+}
+
+void Streamline::ReadAdapterVendor()
+{
+	winrt::com_ptr<IDXGIFactory4> factory;
+	const LUID luid{ static_cast<DWORD>(nativeAdapterLuid & 0xFFFFFFFFu), static_cast<LONG>(nativeAdapterLuid >> 32) };
+	winrt::com_ptr<IDXGIAdapter1> adapter;
+	DXGI_ADAPTER_DESC1 desc{};
+	if (!nativeAdapterLuid || FAILED(CreateDXGIFactory1(IID_PPV_ARGS(factory.put()))) ||
+		FAILED(factory->EnumAdapterByLuid(luid, IID_PPV_ARGS(adapter.put()))) || FAILED(adapter->GetDesc1(&desc))) {
+		logger::warn("[Streamline] the native device's adapter could not be read: its vendor is unknown, and every feature is asked for");
+		return;
+	}
+	gpuVendor = desc.VendorId;
+	gpuName = Util::WStringToString(desc.Description);
+	isNvidiaGPU = gpuVendor == kVendorNvidia;
+	// XeSS runs its XMX path only on Intel Arc. Elsewhere it falls back to DP4a, a softer image at the same quality preset.
+	isIntelGPU = gpuVendor == 0x8086;
+	// Ada (RTX 40) and newer have device IDs from 0x2600 up (AD102 0x2684, GB202 0x2B85); everything older is below, with Ampere
+	// ending in 0x25xx.
+	constexpr uint32_t kFirstAdaDeviceID = 0x2600;
+	isRTXBelow40Series = isNvidiaGPU && desc.DeviceId < kFirstAdaDeviceID;
 }
 
 void Streamline::UnloadDLSSGBeforeFirstSwapchain()
@@ -491,7 +528,7 @@ void Streamline::SetNativeDevice(void* a_vkInstance, void* a_vkGetInstanceProcAd
 		g_sl.slGetFeatureFunction(sl::kFeatureDLSS_G, "slDLSSGGetState", reinterpret_cast<void*&>(g_sl.slDLSSGGetState));
 		featureDLSSG = g_sl.slDLSSGSetOptions != nullptr && g_sl.slDLSSGGetState != nullptr;
 	}
-	if (!featureDLSSG)
+	if (!featureDLSSG && !IsOtherVendorGPU())
 		logger::info("[Streamline] DLSS-G unsupported on the native device: {}", !dlssgHardware ? "no optical flow hardware on its adapter" :
 																				  std::ranges::find(loadedFeatures, static_cast<uint32_t>(sl::kFeatureDLSS_G)) == loadedFeatures.end() ?
 																									   "not loaded (CS_STREAMLINE_DLSS or CS_STREAMLINE_REFLEX)" :
@@ -500,22 +537,6 @@ void Streamline::SetNativeDevice(void* a_vkInstance, void* a_vkGetInstanceProcAd
 	if (featureFSRFG) {
 		g_fsrfgDesiredLoaded.store(true, std::memory_order_release);
 		g_fsrfgCurrentlyLoaded.store(true, std::memory_order_release);
-	}
-	// The vendor, from the DXGI adapter the native device was made on.
-	winrt::com_ptr<IDXGIFactory4> factory;
-	if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(factory.put())))) {
-		LUID luid{ static_cast<DWORD>(a_luid & 0xFFFFFFFFu), static_cast<LONG>(a_luid >> 32) };
-		winrt::com_ptr<IDXGIAdapter1> dxgiAdapter;
-		DXGI_ADAPTER_DESC1 desc{};
-		if (a_luid && SUCCEEDED(factory->EnumAdapterByLuid(luid, IID_PPV_ARGS(dxgiAdapter.put()))) && SUCCEEDED(dxgiAdapter->GetDesc1(&desc))) {
-			isNvidiaGPU = desc.VendorId == 0x10DE;
-			// XeSS runs its XMX path only on Intel Arc. Elsewhere it falls back to DP4a, a softer image at the same quality preset.
-			isIntelGPU = desc.VendorId == 0x8086;
-			// Ada (RTX 40) and newer have device IDs from 0x2600 up (AD102 0x2684, GB202 0x2B85); everything older is below, with Ampere
-			// ending in 0x25xx.
-			constexpr uint32_t kFirstAdaDeviceID = 0x2600;
-			isRTXBelow40Series = isNvidiaGPU && desc.DeviceId < kFirstAdaDeviceID;
-		}
 	}
 	logger::info("[Streamline] native device feature support: DLSS={} Reflex={} FSR={} XeSS={} FSR-G={} DLSS-G={}; NVIDIA {}",
 		featureDLSS, featureReflex, featureFSR, featureXeSS, featureFSRFG, featureDLSSG, isNvidiaGPU);

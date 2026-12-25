@@ -240,6 +240,9 @@ namespace RenderGraph::Engine::Native
 	/** @brief The adapter LUID as one 64-bit pattern, or 0. */
 	std::uint64_t AdapterLuid();
 
+	/** @brief The game's window, or null before the native device exists. */
+	HWND Window();
+
 	/** @brief What vendor SDK commands such as Streamline's evaluate need for one image. On Vulkan, view is destroyed after the commands. */
 	struct ExternalImageInfo
 	{
