@@ -2587,16 +2587,6 @@ namespace SIE
 		compilationSet.Clear();
 	}
 
-	bool ShaderCache::IsEnabled() const
-	{
-		return isEnabled;
-	}
-
-	void ShaderCache::SetEnabled(bool value)
-	{
-		isEnabled = value;
-	}
-
 	bool ShaderCache::IsAsync() const
 	{
 		return isAsync;

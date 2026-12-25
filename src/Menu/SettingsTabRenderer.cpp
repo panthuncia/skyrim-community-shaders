@@ -737,17 +737,11 @@ void SettingsTabRenderer::RenderShadersSection()
 		}
 	}
 
-	// Shaders and the disk cache side by side: whether CS replaces the game's shaders, and how they are kept
+	// Shaders and the disk cache side by side: how the game's shaders are replaced, and how the replacements are kept
 	{
 		Util::SectionCard card("##ShaderOptions", ICON_TI_SPARKLES, T("menu.settings.card_shader_options", "Shaders & Disk Cache"));
 		Util::SettingColumns columns("##ShaderOptionColumns");
 
-		bool useCustomShaders = shaderCache->IsEnabled();
-		if (ImGui::Checkbox(T("menu.settings.use_custom_shaders", "Use Custom Shaders"), &useCustomShaders))
-			shaderCache->SetEnabled(useCustomShaders);
-		Util::SettingHint(T("menu.settings.use_custom_shaders_tooltip", "Disabling this effectively disables all features."));
-
-		ImGui::Spacing();
 		bool useAsync = shaderCache->IsAsync();
 		if (ImGui::Checkbox(T("menu.settings.enable_async", "Enable Async"), &useAsync))
 			shaderCache->SetAsync(useAsync);
@@ -782,7 +776,6 @@ void SettingsTabRenderer::RenderKeybindingsSection(SettingsState& state)
 	}
 
 	Util::SectionCard card("##KeysDebug", Util::GetCategoryIcon("Utility"), T("menu.settings.keys_debug", "Debug"));
-	KeybindingRow(T("menu.settings.effect_toggle_key", "Effect Toggle Key:"), settings.EffectToggleKey, defaults.EffectToggleKey, state.settingsEffectsToggle, "Change##EffectToggle");
 	KeybindingRow(T("menu.settings.effects11_toggle_key", "Effects 11 Toggle Key:"), settings.Effects11ToggleKey, defaults.Effects11ToggleKey, state.settingEffects11ToggleKey, "Change##Effects11Toggle");
 	KeybindingRow(T("menu.settings.skip_compilation_key", "Skip Compilation Key:"), settings.SkipCompilationKey, defaults.SkipCompilationKey, state.settingSkipCompilationKey, "Change##skip");
 	KeybindingRow(T("menu.settings.shader_block_prev_key", "Shader Block Previous Key:"), settings.ShaderBlockPrevKey, defaults.ShaderBlockPrevKey, state.settingShaderBlockPrevKey, "Change##ShaderBlockPrev");

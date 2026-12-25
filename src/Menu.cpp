@@ -195,7 +195,6 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	Menu::Settings,
 	ToggleKey,
 	SkipCompilationKey,
-	EffectToggleKey,
 	OverlayToggleKey,
 	ShaderBlockPrevKey,
 	ShaderBlockNextKey,
@@ -458,7 +457,6 @@ void Menu::Load(json& o_json)
 
 	migrateKey(o_json, "ToggleKey", settings.ToggleKey);
 	migrateKey(o_json, "SkipCompilationKey", settings.SkipCompilationKey);
-	migrateKey(o_json, "EffectToggleKey", settings.EffectToggleKey);
 	migrateKey(o_json, "OverlayToggleKey", settings.OverlayToggleKey);
 	migrateKey(o_json, "ShaderBlockPrevKey", settings.ShaderBlockPrevKey);
 	migrateKey(o_json, "ShaderBlockNextKey", settings.ShaderBlockNextKey);
@@ -482,7 +480,6 @@ void Menu::Load(json& o_json)
 
 	loadComboList(o_json, "ToggleKey", settings.ToggleKey);
 	loadComboList(o_json, "SkipCompilationKey", settings.SkipCompilationKey);
-	loadComboList(o_json, "EffectToggleKey", settings.EffectToggleKey);
 	loadComboList(o_json, "OverlayToggleKey", settings.OverlayToggleKey);
 	loadComboList(o_json, "ShaderBlockPrevKey", settings.ShaderBlockPrevKey);
 	loadComboList(o_json, "ShaderBlockNextKey", settings.ShaderBlockNextKey);
@@ -580,7 +577,6 @@ void Menu::Save(json& o_json)
 	// Manually save input combos using the smart serializer
 	InputCombo::ComboList::to_json(o_json["ToggleKey"], settings.ToggleKey);
 	InputCombo::ComboList::to_json(o_json["SkipCompilationKey"], settings.SkipCompilationKey);
-	InputCombo::ComboList::to_json(o_json["EffectToggleKey"], settings.EffectToggleKey);
 	InputCombo::ComboList::to_json(o_json["OverlayToggleKey"], settings.OverlayToggleKey);
 	InputCombo::ComboList::to_json(o_json["ShaderBlockPrevKey"], settings.ShaderBlockPrevKey);
 	InputCombo::ComboList::to_json(o_json["ShaderBlockNextKey"], settings.ShaderBlockNextKey);
@@ -1000,7 +996,6 @@ void Menu::DrawSettingsPage(bool navOnly)
 		.section = settings.LastSettingsSection,
 		.keys = {
 			.settingToggleKey = settingToggleKey,
-			.settingsEffectsToggle = settingsEffectsToggle,
 			.settingSkipCompilationKey = settingSkipCompilationKey,
 			.settingOverlayToggleKey = settingOverlayToggleKey,
 			.settingShaderBlockPrevKey = settingShaderBlockPrevKey,
@@ -1244,7 +1239,6 @@ void Menu::ProcessInputEventQueue()
 					 } },
 					// Also skips DCLF's startup pipeline step, whose builds go on in the background.
 					{ settings.SkipCompilationKey, [this, shaderCache]() { if (!ShouldSwallowInput() && (shaderCache->IsCompiling() || globals::features::drawcallLimitFix.GetPipelinePrecompileProgress().pending)) shaderCache->SetBackgroundCompilation(true); } },
-					{ settings.EffectToggleKey, [shaderCache]() { shaderCache->SetEnabled(!shaderCache->IsEnabled()); } },
 					{ settings.ShaderBlockPrevKey, [this, shaderCache]() { if (settings.EnableShaderBlocking) shaderCache->IterateShaderBlock(); } },
 					{ settings.ShaderBlockNextKey, [this, shaderCache]() { if (settings.EnableShaderBlocking) shaderCache->IterateShaderBlock(false); } },
 					{ settings.OverlayToggleKey, []() { auto& overlay = globals::features::performanceOverlay; if (overlay.loaded) overlay.SetShowInOverlay(!overlay.IsOverlayVisible()); } },
@@ -1311,7 +1305,6 @@ void Menu::ProcessInputEventQueue()
 							 settings.CSEditorToggleKey = DeriveCSEditorKey(keys);
 					 } },
 					{ &settings.SkipCompilationKey, &settingSkipCompilationKey, [this](std::vector<InputCombo> keys) { settings.SkipCompilationKey = keys; settingSkipCompilationKey = false; } },
-					{ &settings.EffectToggleKey, &settingsEffectsToggle, [this](std::vector<InputCombo> keys) { settings.EffectToggleKey = keys; settingsEffectsToggle = false; } },
 					{ &settings.OverlayToggleKey, &settingOverlayToggleKey, [this](std::vector<InputCombo> keys) { settings.OverlayToggleKey = keys; settingOverlayToggleKey = false; } },
 					{ &settings.ShaderBlockPrevKey, &settingShaderBlockPrevKey, [this](std::vector<InputCombo> keys) { settings.ShaderBlockPrevKey = keys; settingShaderBlockPrevKey = false; } },
 					{ &settings.ShaderBlockNextKey, &settingShaderBlockNextKey, [this](std::vector<InputCombo> keys) { settings.ShaderBlockNextKey = keys; settingShaderBlockNextKey = false; } },
@@ -1406,7 +1399,7 @@ void Menu::ProcessInputEventQueue()
 			// Don't forward hotkey events to ImGui when input is captured (prevents e.g. End key scrolling the feature list)
 			// SkipCompilationKey (ESC) is excluded — ESC must reach ImGui for menu/dialog close.
 			const std::vector<InputCombo>* hotkeys[] = {
-				&settings.ToggleKey, &settings.EffectToggleKey,
+				&settings.ToggleKey,
 				&settings.OverlayToggleKey, &settings.ShaderBlockPrevKey, &settings.ShaderBlockNextKey,
 				&settings.CSEditorToggleKey,
 				&settings.ScreenshotKey,
@@ -1451,7 +1444,7 @@ void Menu::RecordDirectInputWheelDelta(std::int32_t delta)
 
 bool Menu::IsCapturingHotkeyInput() const
 {
-	return settingToggleKey || settingSkipCompilationKey || settingsEffectsToggle ||
+	return settingToggleKey || settingSkipCompilationKey ||
 	       settingOverlayToggleKey || settingShaderBlockPrevKey || settingShaderBlockNextKey || settingCSEditorToggleKey || settingScreenshotKey || settingEffects11ToggleKey ||
 	       settingEffects11EditorKey || settingDclfCaptureKey;
 }

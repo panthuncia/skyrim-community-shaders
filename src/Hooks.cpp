@@ -281,8 +281,8 @@ bool Hooks::BSShader_BeginTechnique::thunk(RE::BSShader* shader, uint32_t vertex
 		constexpr auto landscapeSeams = static_cast<uint32_t>(SIE::ShaderCache::LightingShaderFlags::LandscapeSeams);
 		if (pixelDescriptor & pbrMato) {
 			vertexDescriptor &= ~static_cast<uint32_t>(SIE::ShaderCache::LightingShaderFlags::Deferred);
-			// Cached hybrid shaders can outlive the replacement toggle. Vanilla needs the base descriptor.
-			if (!shaderCache->IsEnabled() || !state->ShaderEnabled(type))
+			// Cached hybrid shaders can outlive the shader class switch. Vanilla needs the base descriptor.
+			if (!state->ShaderEnabled(type))
 				pixelDescriptor &= ~pbrMato;
 		}
 
@@ -322,7 +322,7 @@ bool Hooks::BSShader_BeginTechnique::thunk(RE::BSShader* shader, uint32_t vertex
 	state->customPixelShader = nullptr;
 	bool shaderFound = func(shader, vertexDescriptor, pixelDescriptor, skipPixelShader);
 
-	if (!shaderFound && shaderCache->IsEnabled() && type > 0 && type < RE::BSShader::Type::Total &&
+	if (!shaderFound && type > 0 && type < RE::BSShader::Type::Total &&
 		state->enabledClasses[type - 1] && type != RE::BSShader::Type::Effect) {
 		RE::BSGraphics::VertexShader* vertexShader = shaderCache->GetVertexShader(*shader, state->modifiedVertexDescriptor);
 		RE::BSGraphics::PixelShader* pixelShader = shaderCache->GetPixelShader(*shader, state->modifiedPixelDescriptor);
@@ -1314,7 +1314,7 @@ namespace Hooks
 	{
 		static void thunk(RE::BSRenderPass* pass, uint32_t technique, bool alphaTest, uint32_t renderFlags)
 		{
-			if (globals::shaderCache->IsEnabled() && Feature::ShouldSkipRenderPassForFeatures(pass))
+			if (Feature::ShouldSkipRenderPassForFeatures(pass))
 				return;
 			func(pass, technique, alphaTest, renderFlags);
 		}
@@ -1702,18 +1702,16 @@ namespace Hooks
 			auto shaderCache = globals::shaderCache;
 
 			if (!state->settingCustomShader) {
-				if (shaderCache->IsEnabled()) {
-					auto currentShader = state->currentShader;
-					auto type = currentShader->shaderType.get();
-					if (state->ShaderEnabled(type)) {
-						RE::BSGraphics::VertexShader* vertexShader = shaderCache->GetVertexShader(*currentShader, state->modifiedVertexDescriptor);
-						if (vertexShader) {
-							RenderGraph::Engine::Flush::BindVertexShader(reinterpret_cast<ID3D11VertexShader*>(vertexShader->shader));
-							state->customVertexShader = vertexShader;
-							*globals::game::currentVertexShader = a_vertexShader;
-							CS_ENGINE_READ(Shaders, CapturePoint, globals::game::stateUpdateFlags)->set(RE::BSGraphics::DIRTY_VERTEX_DESC);
-							return;
-						}
+				auto currentShader = state->currentShader;
+				auto type = currentShader->shaderType.get();
+				if (state->ShaderEnabled(type)) {
+					RE::BSGraphics::VertexShader* vertexShader = shaderCache->GetVertexShader(*currentShader, state->modifiedVertexDescriptor);
+					if (vertexShader) {
+						RenderGraph::Engine::Flush::BindVertexShader(reinterpret_cast<ID3D11VertexShader*>(vertexShader->shader));
+						state->customVertexShader = vertexShader;
+						*globals::game::currentVertexShader = a_vertexShader;
+						CS_ENGINE_READ(Shaders, CapturePoint, globals::game::stateUpdateFlags)->set(RE::BSGraphics::DIRTY_VERTEX_DESC);
+						return;
 					}
 				}
 			}
@@ -1735,17 +1733,15 @@ namespace Hooks
 			auto shaderCache = globals::shaderCache;
 
 			if (!state->settingCustomShader) {
-				if (shaderCache->IsEnabled()) {
-					auto currentShader = state->currentShader;
-					auto type = currentShader->shaderType.get();
-					if (state->ShaderEnabled(type)) {
-						RE::BSGraphics::PixelShader* pixelShader = shaderCache->GetPixelShader(*currentShader, state->modifiedPixelDescriptor);
-						if (pixelShader) {
-							RenderGraph::Engine::Flush::BindPixelShader(reinterpret_cast<ID3D11PixelShader*>(pixelShader->shader));
-							state->customPixelShader = pixelShader;
-							*globals::game::currentPixelShader = a_pixelShader;
-							return;
-						}
+				auto currentShader = state->currentShader;
+				auto type = currentShader->shaderType.get();
+				if (state->ShaderEnabled(type)) {
+					RE::BSGraphics::PixelShader* pixelShader = shaderCache->GetPixelShader(*currentShader, state->modifiedPixelDescriptor);
+					if (pixelShader) {
+						RenderGraph::Engine::Flush::BindPixelShader(reinterpret_cast<ID3D11PixelShader*>(pixelShader->shader));
+						state->customPixelShader = pixelShader;
+						*globals::game::currentPixelShader = a_pixelShader;
+						return;
 					}
 				}
 			}
@@ -1866,7 +1862,7 @@ namespace Hooks
 				auto state = globals::state;
 				auto shaderCache = globals::shaderCache;
 
-				if (shaderCache->IsEnabled() && state->ShaderEnabled(RE::BSShader::Type::ImageSpace)) {
+				if (state->ShaderEnabled(RE::BSShader::Type::ImageSpace)) {
 					RE::BSImagespaceShader* isShader = CurrentlyDispatchedShader;
 					if (isShader != nullptr) {
 						if (auto* computeShader = shaderCache->GetComputeShader(*isShader, CurrentComputeShaderTechniqueId))

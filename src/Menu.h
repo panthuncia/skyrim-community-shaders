@@ -233,7 +233,6 @@ public:
 	// Input handling flags (made public for InputEventHandler access)
 	bool settingToggleKey = false;
 	bool settingSkipCompilationKey = false;
-	bool settingsEffectsToggle = false;
 	bool settingOverlayToggleKey = false;
 	bool settingShaderBlockPrevKey = false;  // Debug: capture shader block prev key
 	bool settingShaderBlockNextKey = false;  // Debug: capture shader block next key
@@ -472,7 +471,6 @@ public:
 	{
 		std::vector<InputCombo> ToggleKey = { InputCombo::Keyboard(VK_END) };
 		std::vector<InputCombo> SkipCompilationKey = { InputCombo::Keyboard(VK_ESCAPE) };
-		std::vector<InputCombo> EffectToggleKey = { InputCombo::Keyboard(VK_MULTIPLY) };                                     // toggle all effects
 		std::vector<InputCombo> OverlayToggleKey = { InputCombo::Keyboard(VK_F10) };                                         // Global overlay toggle key for all overlays
 		std::vector<InputCombo> ShaderBlockPrevKey = { InputCombo::Keyboard(VK_PRIOR) };                                     // Debug: cycle backward through shaders (PageUp)
 		std::vector<InputCombo> ShaderBlockNextKey = { InputCombo::Keyboard(VK_NEXT) };                                      // Debug: cycle forward through shaders (PageDown)

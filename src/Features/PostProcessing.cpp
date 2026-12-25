@@ -600,7 +600,7 @@ bool PostProcessing::WantsAutoHDR() const
 
 void PostProcessing::UpdateVanillaEffects(bool active)
 {
-	const bool runnable = active && loaded && !bypass && globals::shaderCache->IsEnabled();
+	const bool runnable = active && loaded && !bypass;
 	const bool inMainLoadingMenu = globals::state->IsMainOrLoadingMenuOpen();
 	const bool linear = globals::features::linearLighting.IsLinearLightingActive();
 	const auto replaces = [&](FeaturePipelineIndex idx) {

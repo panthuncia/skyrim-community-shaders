@@ -24,7 +24,6 @@ public:
 	struct SettingsState
 	{
 		bool& settingToggleKey;          /**< @brief True while capturing a new menu toggle key. */
-		bool& settingsEffectsToggle;     /**< @brief True while capturing a new effects toggle key. */
 		bool& settingSkipCompilationKey; /**< @brief True while capturing a new skip-compilation key. */
 		bool& settingOverlayToggleKey;   /**< @brief True while capturing a new overlay toggle key. */
 		bool& settingShaderBlockPrevKey; /**< @brief True while capturing a new shader-block-previous key. */

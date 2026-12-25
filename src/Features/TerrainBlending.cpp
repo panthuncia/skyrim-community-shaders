@@ -145,7 +145,7 @@ void TerrainBlending::AroundDepthPass(void (*a_render)(bool, bool), bool a1, boo
 	// While off too, so the first enable's revision has the inputs for the blend's client.
 	graph.Observe();
 
-	const bool blends = globals::shaderCache->IsEnabled() && BlendsDepth();
+	const bool blends = BlendsDepth();
 	if (blends)
 		graph.BeforeDepth();
 	auto* const blendedDepth = blends ? GetBlendedDepthSRV() : nullptr;

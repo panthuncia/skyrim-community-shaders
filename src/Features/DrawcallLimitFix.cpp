@@ -565,7 +565,7 @@ namespace
 void DrawcallLimitFix::RenderPrecipitationAtShadowMaps()
 {
 	// Skylighting sets up the maps when loaded.
-	if (globals::features::skylighting.loaded || !globals::shaderCache->IsEnabled())
+	if (globals::features::skylighting.loaded)
 		return;
 	// The capture placed the mask's camera and set the rain emitter's projection, so only DCLF's view is left to set up.
 	if (EngineMask() && OcclusionReady(kPrecipitationOcclusion))
