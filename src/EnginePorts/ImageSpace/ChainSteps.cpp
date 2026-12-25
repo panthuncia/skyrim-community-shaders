@@ -21,6 +21,8 @@
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "EnginePorts/Targets/DisplayFill.h"
 #include "EnginePorts/Textures/GpuTextures.h"
+#include "Features/PostProcessing.h"
+#include "Features/PostProcessing/ORGPostProcessing.h"
 #include "Features/Upscaling.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
@@ -499,21 +501,25 @@ namespace RenderGraph::Engine::ImageSpace
 			/** @brief The tonemap, direct and routed, of each form and parity. Part 2. */
 			void AddTonemaps()
 			{
-				// t0 bloom, t1 kMAIN, t2 adapted luminance of the frame's parity.
-				for (const bool routed : { false, true })
-					for (const bool fade : { false, true })
-						for (std::uint16_t p = 0; p < 2; ++p) {
-							StepDesc d{ .name = fmt::format("tonemap{}.p{}{}", fade ? ".fade" : "", p, routed ? ".taa" : ""), .output = routed ? Scratch(true) : Engine(kFinal),
-								.area = StepArea::Dynamic };
-							d.inputs[0] = Owned(chain.bloom);
-							d.inputs[1] = displayMain;
-							d.inputs[2] = Owned(chain.adapt[p]);
-							d.samplers[0] = kLinear;
-							d.samplers[2] = kLinear;
-							Add(2, fade ? ChainGroup::kTonemapFade : ChainGroup::kTonemap, WorldScope::Tonemap, fade ? E::ISHDRTonemapBlendCinematicFade : E::ISHDRTonemapBlendCinematic,
-								static_cast<std::uint16_t>(Variant::Tonemap(p) | (routed ? Variant::kTonemapRouted : 0)), std::move(d));
-							steps.back().route = routed ? ChainRoute::kRouted : ChainRoute::kDirect;
-						}
+				// t0 bloom, t1 kMAIN or the scene Post Processing left in chain.posted, t2 adapted luminance of the frame's parity.
+				for (const bool posted : { false, true }) {
+					if (posted && !chain.posted)
+						continue;
+					for (const bool routed : { false, true })
+						for (const bool fade : { false, true })
+							for (std::uint16_t p = 0; p < 2; ++p) {
+								StepDesc d{ .name = fmt::format("tonemap{}.p{}{}{}", fade ? ".fade" : "", p, routed ? ".taa" : "", posted ? ".posted" : ""),
+									.output = routed ? Scratch(true) : Engine(kFinal), .area = StepArea::Dynamic };
+								d.inputs[0] = Owned(chain.bloom);
+								d.inputs[1] = posted ? Owned(chain.posted) : displayMain;
+								d.inputs[2] = Owned(chain.adapt[p]);
+								d.samplers[0] = kLinear;
+								d.samplers[2] = kLinear;
+								Add(2, fade ? ChainGroup::kTonemapFade : ChainGroup::kTonemap, WorldScope::Tonemap, fade ? E::ISHDRTonemapBlendCinematicFade : E::ISHDRTonemapBlendCinematic,
+									static_cast<std::uint16_t>(Variant::Tonemap(p) | (routed ? Variant::kTonemapRouted : 0) | (posted ? Variant::kTonemapPosted : 0)), std::move(d));
+								steps.back().route = routed ? ChainRoute::kRouted : ChainRoute::kDirect;
+							}
+				}
 			}
 
 			/** @brief TAA, direct with its copy back and routed, and the routed build's pass-through copy. Part 2. */
@@ -875,6 +881,8 @@ namespace RenderGraph::Engine::ImageSpace
 			MakeTransient(chain.fullBlurSwap, T::kHDR_DOWNSAMPLE0, "ImageSpace::FullBlurSwap");
 			MakeTransientLike(chain.hdrScratch, kDisplayMain, "ImageSpace::HdrScratch");
 			MakeTransientLike(chain.ldrScratch, chain.final, "ImageSpace::LdrScratch");
+			chain.posted.width = chain.width;
+			chain.posted.height = chain.height;
 
 			// effects[9] to [15] draw ISBlurN with the HDR flag at +0x95, else ISNonHDRBlurN. None is a bright pass.
 			if (auto* manager = RE::ImageSpaceManager::GetSingleton())
@@ -1032,7 +1040,7 @@ namespace RenderGraph::Engine::ImageSpace
 				// Only the targets kept across frames are registered. A registered resource gets a backing in every graph that holds the client.
 				desc.registerResources = [](org::RenderGraph& a_graph) {
 					const auto& current = Chain();
-					for (const auto* target : { &current.bloom, &current.taaHistory[0], &current.taaHistory[1], &current.adapt[0], &current.adapt[1] })
+					for (const auto* target : { &current.bloom, &current.taaHistory[0], &current.taaHistory[1], &current.adapt[0], &current.adapt[1], &current.posted })
 						if (*target)
 							target->texture->Register(a_graph);
 				};
@@ -1412,6 +1420,25 @@ namespace RenderGraph::Engine::ImageSpace
 					a_desc.Width = a_desc.Height = 1;
 					return true;
 				});
+		// A frame that reads it writes it first (TonemapReadsPosted), so it is placed with the frame's other transients.
+		if (globals::features::postProcessing.loaded) {
+			D3D11_TEXTURE2D_DESC desc{};
+			if (!OwnedDescLike(T::kMAIN, desc))
+				RenderGraph::Fatal("ImageSpace", "kMAIN has no description for the scene Post Processing leaves");
+			chain.posted.format = rhi::helpers::ToRHI(desc.Format);
+			chain.posted.declared = Frame::DeclareTexture2D("ImageSpace::PostedScene", Frame::DependsOn(Frame::Vars::DisplaySize()),
+				[desc](const Frame::Inputs& a_in) {
+					auto sized = desc;
+					const auto display = a_in.Get(Frame::Vars::DisplaySize());
+					sized.Width = (std::max)(display.width, 1u);
+					sized.Height = (std::max)(display.height, 1u);
+					return sized;
+				},
+				GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient, .versioned = true });
+			chain.posted.texture = chain.posted.declared.Get();
+			if (!chain.posted)
+				RenderGraph::Fatal("ImageSpace", "the scene Post Processing leaves could not be declared");
+		}
 		// Published once, so DCLF's graphs read it by id. A new level count is a new version of each slot and publishes nothing.
 		for (const auto& target : chain.adapt)
 			PublishedResources::Publish(*target.texture);
@@ -1464,6 +1491,30 @@ namespace RenderGraph::Engine::ImageSpace
 		return HdrStep{ { scope(WorldScope::Hdr), a_effect, bright ? Variant::BrightPass(a_parity) : std::uint16_t{ 0 } }, static_cast<std::uint8_t>(ChainGroup::kBloom + radius) };
 	}
 
+	const GraphResources::Resource* PostedScene()
+	{
+		return Chain().posted.texture;
+	}
+
+	bool TonemapReadsPosted()
+	{
+		const auto& chain = Chain();
+		if (!IS().on || !chain.inEndOfFrame || !chain.group.Registered())
+			return false;
+		// The display colour keeps the captured frame while the world is frozen, and the menu's own steps can read it there. A menu scene
+		// with its own HDR effect over a live world is not known yet here: that effect would read the scene from before Post Processing.
+		if (Frame::Driver::Current().kind == Frame::Kind::FrozenWorld)
+			return false;
+		// Both parities and the fade form are in a build together, in the route that build holds.
+		for (const auto route : { std::uint16_t{ 0 }, Variant::kTonemapRouted }) {
+			const auto found = chain.group.Find({ WorldScope::Tonemap, Effects::ISHDRTonemapBlendCinematic,
+				static_cast<std::uint16_t>(Variant::Tonemap(0) | Variant::kTonemapPosted | route) });
+			if (found.found == StepFound::Draw && RowOn(Frame::SegmentId::Ui, found.Part().RowOf(found.at.entry)))
+				return true;
+		}
+		return false;
+	}
+
 	bool StageChainKey(StepKey a_key, std::uint8_t a_group, std::size_t a_effect, bool a_compute, std::array<std::uint32_t, 3> a_groups)
 	{
 		auto& state = IS();
@@ -1482,6 +1533,8 @@ namespace RenderGraph::Engine::ImageSpace
 			if (!direct)
 				key.variant = 0;
 		} else if (key.scope == WorldScope::Tonemap) {
+			if (ORGPostProcessing::Get().Posted())
+				key.variant |= Variant::kTonemapPosted;
 			auto routedKey = key;
 			routedKey.variant |= Variant::kTonemapRouted;
 			if (heldOn(routedKey)) {

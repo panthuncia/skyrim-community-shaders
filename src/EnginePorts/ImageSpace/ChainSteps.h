@@ -79,6 +79,8 @@ namespace RenderGraph::Engine::ImageSpace
 		OwnedTarget getHitA, getHitB, getHitSwap, fullBlurDown, fullBlurSwap;
 		// Each scratch matches its image's size and format, so the copy back is a plain texel copy.
 		OwnedTarget hdrScratch, ldrScratch;
+		// The display colour as Post Processing's chain leaves it (PostedScene). Without that feature it is not made.
+		OwnedTarget posted;
 		// The adapted luminance pair, published for DCLF's character light, which reads it in place of the engine's target.
 		std::array<OwnedTarget, 2> adapt;
 		// The compute SAO's own textures. The engine's SAO targets have no memory (the pixel SAO port has its own), and nothing

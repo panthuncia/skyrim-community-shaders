@@ -143,7 +143,7 @@ namespace ORGPostChain
 	* Composite's own output is RGBA32F. Graded: Composite applies Color Grading's LUT and writes the grading's RGBA16F output, and
 	* Color Grading builds before it, baking the LUT only. Converted: with no grading and nothing after Composite, it applies the
 	* output conversion and writes kMAIN, which the output copy then skips. GradedLast: as Graded with nothing after it. The output
-	* conversion of a graded image is the identity, so Composite writes kMAIN unless it reads it.
+	* conversion of a graded image is the identity, so Composite writes kMAIN. Where it reads kMAIN it writes Builder::Posted, if there is one.
 	*/
 	enum class Fusion : std::uint8_t
 	{
@@ -197,6 +197,7 @@ namespace ORGPostChain
 		// The default is the whole target, or its mip, of the version each preparation binds. kMAIN takes a new size before the chain
 		// is built for it, so a draw into it leaves this unset.
 		std::optional<RasterProgram::Viewport> viewport;
+		std::optional<GateEntry> gate;  // drawn only on frames Commit opens it, else on every frame the chain runs
 	};
 
 	/**
@@ -281,6 +282,12 @@ namespace ORGPostChain
 
 		/** @brief Whether Current is kMAIN: no earlier stage made an image of its own. */
 		bool ReadsMain() const { return Current().graph == Main().graph; }
+
+		/**
+		* @brief Where Composite writes the chain's result while it reads kMAIN (ImageSpace::PostedScene): the tonemap reads it there.
+		* Null when the result must be in kMAIN.
+		*/
+		const Image& Posted() const;
 
 		/** @brief For an effect that writes the main image. */
 		void SetCurrent(const Image& a_image);

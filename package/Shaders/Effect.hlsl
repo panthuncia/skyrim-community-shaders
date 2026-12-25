@@ -1877,8 +1877,10 @@ PS_OUTPUT DCLFPulledPixel(PS_INPUT input, uint a_instance)
 }
 
 // Keyed on a wave-uniform instance (Lighting.hlsl's pulled pixel main): a quad's lanes are one draw's, so they take one pass together.
+// With DCLF_UNKEYED_DRAWS each lane shades its own draw, and every ref, texture and sampler index is marked non-uniform (ShaderPrograms.cpp).
 PS_OUTPUT main(PS_INPUT input)
 {
+#		if !defined(DCLF_UNKEYED_DRAWS)
 	PS_OUTPUT psout = (PS_OUTPUT)0;
 	// At most a wave's lanes of passes: on the last, every lane still waiting takes its own draw, unkeyed, rather than loop until
 	// the device is lost (a miscompiled exit). One call site: a second inlined copy of the stage makes the pass many times slower
@@ -1892,6 +1894,9 @@ PS_OUTPUT main(PS_INPUT input)
 		}
 	}
 	return psout;
+#		else
+	return DCLFPulledPixel(input, input.DCLFDrawInstance);
+#		endif
 }
 #	endif  // DCLF_PULLED
 #endif

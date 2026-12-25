@@ -1083,9 +1083,10 @@ PS_OUTPUT DCLFPulledPixel(PS_INPUT input, bool frontFace, uint a_instance)
 	return ParticlePixel(input, frontFace);
 }
 
-// Keyed on a wave-uniform instance (Effect.hlsl's pulled pixel main).
+// Keyed on a wave-uniform instance, or unkeyed (Effect.hlsl's pulled pixel main).
 PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 {
+#		if !defined(DCLF_UNKEYED_DRAWS)
 	PS_OUTPUT psout = (PS_OUTPUT)0;
 	[loop] for (uint pass = 0; pass < 64; ++pass) {
 		const uint drawInstance = WaveReadLaneFirst(input.DCLFDrawInstance);
@@ -1096,6 +1097,9 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 		}
 	}
 	return psout;
+#		else
+	return DCLFPulledPixel(input, frontFace, input.DCLFDrawInstance);
+#		endif
 }
 #	endif
 #endif

@@ -139,6 +139,8 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief The routed form of the tonemap (it writes the LDR scratch) and of TAA (it reads it), ChainRoute. */
 		inline constexpr std::uint16_t kTonemapRouted = 1u << 14;
 		inline constexpr std::uint16_t kTaaRouted = 1u << 13;
+		/** @brief The tonemap that reads the scene Post Processing's chain left in ChainSteps::posted. */
+		inline constexpr std::uint16_t kTonemapPosted = 1u << 13;
 		/** @brief The routed form of the depth of field's downsample and composites after the tonemap: they read the LDR scratch. */
 		inline constexpr std::uint16_t kDofRouted = 1u << 13;
 
