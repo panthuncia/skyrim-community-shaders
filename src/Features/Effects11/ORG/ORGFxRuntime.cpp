@@ -323,6 +323,7 @@ namespace
 		std::vector<bool> files;  // per resource slot: a ResourceName texture is bound
 		std::unordered_map<std::string, std::uint32_t> techniques;
 		std::unordered_map<std::string, std::vector<Link>> chains;  // by the technique the UI selects
+		std::vector<std::string> indexVariables;                    // the uniforms its passes index shader and state arrays with
 	};
 
 	/** @brief A loaded effect: its source, and what a build binds and a commit writes. Never written after it is made. */
@@ -816,6 +817,7 @@ namespace
 		std::shared_ptr<const FxSource> source;
 		std::string chain;    // the selected technique
 		std::string enabled;  // per technique of that chain, '1' when its UIBindings let it run
+		OrgFx::IndexValues indices;  // FxSource::indexVariables' values: which shaders and states the passes take
 
 		bool operator==(const EffectShape&) const = default;
 	};
@@ -1383,15 +1385,21 @@ namespace
 			bool drawn = false;
 			const rhi::Format format = rhi::helpers::ToRHI(spec->format);
 			const auto& technique = e.desc->techniques[a_technique];
+			const auto& indices = shape.effects[static_cast<std::size_t>(a_fx)].indices;
+			// Every pass of the file builds again when an index changes; the ones that don't use it have the same source, which the shader store has.
+			std::string indexKey;
+			for (const auto& [name, value] : indices)
+				indexKey += fmt::format("|{}={}", name, value);
 			for (std::uint32_t p = 0; p < technique.passes.size(); ++p) {
 				std::string reason;
-				if (!ApplyPassStates(*e.desc, technique.passes[p], state, reason)) {
+				const auto pass = OrgFx::SelectPass(*e.desc, technique.passes[p], indices);
+				if (!ApplyPassStates(*e.desc, pass, state, reason)) {
 					Fail(a_fx, fmt::format("technique '{}': {}", technique.name, reason));
 					return false;
 				}
 				// Tessellation needs a patch list and the quad is a triangle list, so D3D11 draws nothing.
 				const auto sets = [&](OrgFx::Stage a_stage) {
-					const auto& binding = technique.passes[p].shaders[static_cast<std::size_t>(a_stage)];
+					const auto& binding = pass.shaders[static_cast<std::size_t>(a_stage)];
 					return binding.set && !binding.null;
 				};
 				if (sets(OrgFx::Stage::Hull) || sets(OrgFx::Stage::Domain)) {
@@ -1408,14 +1416,14 @@ namespace
 					continue;
 				}
 				// Entries past the pass's words read black or any sampler.
-				const auto layout = OrgFx::LayoutPass(e.lowered, *e.desc, a_technique, p);
+				const auto layout = OrgFx::LayoutPass(e.lowered, *e.desc, a_technique, p, indices);
 				if (!layout.ok) {
 					Fail(a_fx, fmt::format("technique '{}' pass {}: {}", technique.name, p, layout.error));
 					return false;
 				}
 				PlanFxDraw draw;
 				draw.label = fmt::format("Effects11::{} {} pass {}", e.name, technique.name, p);
-				draw.program = fmt::format("fx|{}|{}|{}|{}|{}", e.name, a_technique, p, static_cast<int>(format), state.Key());
+				draw.program = fmt::format("fx|{}|{}|{}|{}|{}{}", e.name, a_technique, p, static_cast<int>(format), state.Key(), indexKey);
 				Request(draw.program, [&] { return FxPassProgram{ a_fx, a_technique, p, format, state }; });
 				draw.target = target;
 				draw.size = spec->size;
@@ -1552,9 +1560,10 @@ namespace
 	/** @brief A .fx pass's program: its text is lowered and compiled here. Null, with a_reason, when either fails. Any thread. */
 	std::shared_ptr<const RasterProgram> BuildFxPass(rhi::Device a_device, const FxShape& a_shape, const FxPassProgram& a_pass, std::string& a_reason)
 	{
-		const auto& e = *a_shape.effects[static_cast<std::size_t>(a_pass.effect)].source;
+		const auto& effect = a_shape.effects[static_cast<std::size_t>(a_pass.effect)];
+		const auto& e = *effect.source;
 		const auto& technique = e.desc->techniques[a_pass.technique];
-		const auto lowered = OrgFx::LowerPass(e.lowered, *e.desc, a_pass.technique, a_pass.pass);
+		const auto lowered = OrgFx::LowerPass(e.lowered, *e.desc, a_pass.technique, a_pass.pass, effect.indices);
 		if (!lowered.ok) {
 			a_reason = fmt::format("technique '{}' pass {} could not be lowered, {}", technique.name, a_pass.pass, FirstError(lowered.diagnostics));
 			return nullptr;
@@ -1791,6 +1800,7 @@ struct ORGFxRuntime::Impl
 
 		for (std::uint32_t t = 0; t < desc.techniques.size(); ++t)
 			source->techniques.emplace(desc.techniques[t].name, t);
+		source->indexVariables = OrgFx::IndexVariables(desc);
 		for (const auto& [name, links] : owner->techniques) {
 			auto& chain = source->chains[name];
 			for (const auto& link : links)
@@ -2143,6 +2153,11 @@ struct ORGFxRuntime::Impl
 			if (const auto it = effect->owner->techniques.find(shape.chain); it != effect->owner->techniques.end())
 				for (auto& info : it->second)
 					shape.enabled += effect->owner->IsTechniqueEnabled(info) ? '1' : '0';
+			for (const auto& name : effect->source->indexVariables) {
+				std::uint32_t value = 0;
+				if (effect->compiled->Find(name).GetRawValue(&value, 0, sizeof(value)))
+					shape.indices.emplace(name, value);
+			}
 		}
 		return now;
 	}
