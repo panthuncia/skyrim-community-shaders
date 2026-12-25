@@ -255,11 +255,6 @@ void Deferred::ReflectionsPrepasses()
 {
 	ZoneScoped;
 
-	auto shaderCache = globals::shaderCache;
-
-	if (!shaderCache->IsEnabled())
-		return;
-
 	auto state = globals::state;
 
 	state->activeReflections = true;
@@ -289,11 +284,6 @@ void Deferred::EarlyPrepasses()
 
 	sceneDepthFinal = false;
 
-	auto shaderCache = globals::shaderCache;
-
-	if (!shaderCache->IsEnabled())
-		return;
-
 	globals::state->UpdateSharedData(false);
 
 	auto context = globals::d3d::context;
@@ -313,11 +303,6 @@ void Deferred::PrepassPasses()
 	ZoneScoped;
 	const GpuFrameTimer::Section gpuSection("World: prepass");
 	CS_GPU_ZONE(globals::state->tracyCtx, "Prepass");
-
-	auto shaderCache = globals::shaderCache;
-
-	if (!shaderCache->IsEnabled())
-		return;
 
 	auto context = globals::d3d::context;
 	context->OMSetRenderTargets(0, nullptr, nullptr);  // Unbind all bound render targets
@@ -873,10 +858,7 @@ void Deferred::Hooks::Main_RenderShadowMaps::thunk()
 		return;
 	NativeHooks::Fired<Main_RenderShadowMaps>();
 	globals::state->DispatchSceneTransitions();
-	// Pair setup and cleanup even if the toggle changes during rendering.
-	const bool enabled = globals::shaderCache->IsEnabled();
-	if (enabled)
-		Feature::ForEachLoadedFeature("PreShadowMaps", [](Feature* feature) { feature->PreShadowMaps(); }, true, &Feature::WantsPreShadowMapsHook);
+	Feature::ForEachLoadedFeature("PreShadowMaps", [](Feature* feature) { feature->PreShadowMaps(); }, true, &Feature::WantsPreShadowMapsHook);
 	std::optional<GpuFrameTimer::Section> gpuSection("Shadow maps");
 	// DCLF's pre-hook: the scene graph and the main culling are final here, the shadow views are drawn
 	// inside the call, and the main accumulator's passes are complete only once it returns.
@@ -892,8 +874,7 @@ void Deferred::Hooks::Main_RenderShadowMaps::thunk()
 		func();
 	globals::features::drawcallLimitFix.AfterShadowMaps();
 	gpuSection.reset();
-	if (enabled)
-		Feature::ForEachLoadedFeature("PostShadowMaps", [](Feature* feature) { feature->PostShadowMaps(); }, true, &Feature::WantsPostShadowMapsHook);
+	Feature::ForEachLoadedFeature("PostShadowMaps", [](Feature* feature) { feature->PostShadowMaps(); }, true, &Feature::WantsPostShadowMapsHook);
 	globals::deferred->EarlyPrepasses();
 	// Main's depth pass comes next. It has a section of its own only with Terrain Blending, whose hook wraps it.
 	GpuFrameTimer::NameSection("Before the world (depth prepass)");
@@ -922,7 +903,7 @@ void Deferred::Hooks::Main_RenderWorld::thunk(bool a1)
 
 void Deferred::WorldStart()
 {
-	if (globals::shaderCache->IsEnabled() && globals::state->inWorld) {
+	if (globals::state->inWorld) {
 		// Here is where the first opaque objects start rendering
 		GpuFrameTimer::NameSection("World: opaque, sky and decals");
 		StartDeferred();
@@ -939,7 +920,7 @@ void Deferred::Hooks::Main_RenderWorld_Start::thunk(RE::BSBatchRenderer* This, u
 
 void Deferred::WorldOpaqueEnd(const std::function<void()>* a_decals)
 {
-	if (globals::shaderCache->IsEnabled() && globals::state->inWorld) {
+	if (globals::state->inWorld) {
 		// The opaque batches are done: DCLF draws its objects where the engine would have, before anything
 		// that blends onto or tests against them.
 		if (globals::features::drawcallLimitFix.loaded)
@@ -969,7 +950,7 @@ void Deferred::WorldOpaqueEnd(const std::function<void()>* a_decals)
 	}
 
 	// The main pass's membrane group (FUN_1414b3d50) follows the blended decals. In graph modes DCLF draws the world's membranes here.
-	if (globals::shaderCache->IsEnabled() && globals::state->inWorld && globals::features::drawcallLimitFix.loaded && RenderGraph::Engine::GraphMode())
+	if (globals::state->inWorld && globals::features::drawcallLimitFix.loaded && RenderGraph::Engine::GraphMode())
 		globals::features::drawcallLimitFix.DrawMembranes();
 
 	// After this point, water starts rendering

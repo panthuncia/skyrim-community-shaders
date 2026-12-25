@@ -631,7 +631,7 @@ void ExtendedHorizon::Reset()
 	static Control sent;
 	Control next;
 	const auto state = globals::state;
-	if (userSettings.Enabled && globals::shaderCache->IsEnabled() && state->enableVShaders && state->enablePShaders &&
+	if (userSettings.Enabled && state->enableVShaders && state->enablePShaders &&
 		state->ShaderEnabled(RE::BSShader::Type::Water)) {
 		next.enabled = true;
 		next.radius = userSettings.WaterSkirtRadius;

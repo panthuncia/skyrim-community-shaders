@@ -54,6 +54,8 @@ namespace RenderGraph::Engine::ImageSpace
 		bool taa = false, taaWater = false, saoCs = false;
 		// The world has the display's size and no SDK upscaler writes the display colour, so kMAIN is the scene that refraction reads.
 		bool refractionDirect = false;
+		// Post Processing's chain writes PostedScene in this revision (ORGPostProcessing::PostsScene), so the tonemap has the steps that read it.
+		bool posted = false;
 		friend bool operator==(const ChainKey&, const ChainKey&) = default;
 	};
 

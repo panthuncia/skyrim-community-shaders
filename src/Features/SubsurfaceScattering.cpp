@@ -267,7 +267,7 @@ void SubsurfaceScattering::DrawSSS()
 void SubsurfaceScattering::ApplyCharacterLight(bool a_enabled, float a_strength)
 {
 	auto shaderManager = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
-	shaderManager->characterLightEnabled = globals::shaderCache->IsEnabled() ? a_enabled : true;
+	shaderManager->characterLightEnabled = a_enabled;
 	if (shaderManager->characterLightEnabled) {
 		if (CharacterLightingStrengthOriginal == -1.0f) {
 			CharacterLightingStrengthOriginal = shaderManager->characterLightParams[2];

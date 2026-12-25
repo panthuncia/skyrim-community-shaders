@@ -104,9 +104,6 @@ namespace VanillaBinding
 
 	void BindDrawResources()
 	{
-		if (!globals::shaderCache->IsEnabled())
-			return;
-
 		const auto* state = globals::state;
 		const auto* shader = state->currentShader;
 		if (!state->customPixelShader || !shader || shader->shaderType.get() != RE::BSShader::Type::ImageSpace)

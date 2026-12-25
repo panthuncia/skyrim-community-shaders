@@ -198,7 +198,8 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto temporal = TemporalOf(a_values);
 			return ChainKey{ a_values.Get(Frame::Vars::DisplaySize()), Frame::Vars::WorldSize(a_values), a_values.Get(Frame::Vars::HdrOutputTarget()),
 				shape->luminanceLevels, shape->effects, shape->states, temporal.taa, temporal.taaWater, temporal.saoCs,
-				Engine::Targets::DisplayFill::WorldAtDisplaySize(a_values) && a_values.Get(Frame::Vars::UpscaleMethod()) <= Frame::Vars::Upscaler::TAA };
+				Engine::Targets::DisplayFill::WorldAtDisplaySize(a_values) && a_values.Get(Frame::Vars::UpscaleMethod()) <= Frame::Vars::Upscaler::TAA,
+				ORGPostProcessing::PostsScene(a_values) };
 		}
 
 		void BuildChainSteps(ChainBuild& a_build);
@@ -503,7 +504,7 @@ namespace RenderGraph::Engine::ImageSpace
 			{
 				// t0 bloom, t1 kMAIN or the scene Post Processing left in chain.posted, t2 adapted luminance of the frame's parity.
 				for (const bool posted : { false, true }) {
-					if (posted && !chain.posted)
+					if (posted && !key.posted)
 						continue;
 					for (const bool routed : { false, true })
 						for (const bool fade : { false, true })
@@ -1037,12 +1038,15 @@ namespace RenderGraph::Engine::ImageSpace
 			a_rowBase += part.count;
 			auto desc = PartClientDesc(partIndex, std::move(build.passes));
 			if (a_p == 1)
-				// Only the targets kept across frames are registered. A registered resource gets a backing in every graph that holds the client.
-				desc.registerResources = [](org::RenderGraph& a_graph) {
+				// The targets kept across frames are registered, and the posted scene in a build that reads it. A registered resource gets a
+				// backing in every graph that holds the client.
+				desc.registerResources = [posted = a_build.key.posted](org::RenderGraph& a_graph) {
 					const auto& current = Chain();
-					for (const auto* target : { &current.bloom, &current.taaHistory[0], &current.taaHistory[1], &current.adapt[0], &current.adapt[1], &current.posted })
+					for (const auto* target : { &current.bloom, &current.taaHistory[0], &current.taaHistory[1], &current.adapt[0], &current.adapt[1] })
 						if (*target)
 							target->texture->Register(a_graph);
+					if (posted)
+						current.posted.texture->Register(a_graph);
 				};
 			// Rows read the registration's own table, never a newer one's.
 			desc.rows = [rows = std::shared_ptr<const StepTable<3>>(table), a_p](std::array<std::uint64_t, 4>& a_rows) { ChainRows(rows->parts[a_p], a_rows); };
@@ -1444,7 +1448,8 @@ namespace RenderGraph::Engine::ImageSpace
 			PublishedResources::Publish(*target.texture);
 		// Most steps follow the display size, but those that write kMAIN before the upscale have the world's size, so the render size is a
 		// dependency too. The ratios are none: the VL composite's render-size viewport is latched at each draw.
-		const auto dependencies = Frame::DependsOn(Frame::Vars::DisplaySize(), Frame::Vars::RenderSize(), Frame::Vars::EngineTargetShapes(), Frame::Vars::HdrOutputTarget(), Frame::Vars::EngineImageSpace(), Frame::Vars::UpscaleMethod());
+		auto dependencies = Frame::DependsOn(Frame::Vars::DisplaySize(), Frame::Vars::RenderSize(), Frame::Vars::EngineTargetShapes(), Frame::Vars::HdrOutputTarget(), Frame::Vars::EngineImageSpace(), Frame::Vars::UpscaleMethod());
+		dependencies.push_back(ORGPostProcessing::PostsSceneDependency());
 		chain.group.Declare(kChainParts, dependencies, [](const Frame::Inputs& a_in) { return ChainKeyOf(a_in); },
 			[](ChainBuild& a_build) { BuildChainSteps(a_build); });
 	}

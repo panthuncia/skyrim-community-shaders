@@ -423,10 +423,6 @@ namespace SIE
 		 * before the matrix's tasks, within the same width. It counts toward IsCompiling until it returns. Any thread.
 		 */
 		void RunCompileJob(std::function<void()> a_job);
-		/** Gets whether the shader cache is enabled. */
-		bool IsEnabled() const;
-		/** Sets whether the shader cache is enabled. */
-		void SetEnabled(bool value);
 		/** Gets whether shader compilation is asynchronous. */
 		bool IsAsync() const;
 		/** Sets whether shader compilation is asynchronous. */
@@ -982,7 +978,6 @@ namespace SIE
 		/** @brief True when a compile that recorded `generation` and claimed `compiledKey` must not be inserted. */
 		bool IsStaleCompile(ShaderClass shaderClass, const RE::BSShader& shader, uint32_t descriptor, uint32_t generation, const std::string& compiledKey) const;
 
-		bool isEnabled = true;
 		bool isDiskCache = true;
 		bool isAsync = true;
 		bool isDump = false;

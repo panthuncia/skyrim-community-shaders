@@ -364,7 +364,7 @@ void Skylighting::PlaceSkyOcclusionMap()
 void Skylighting::RenderOcclusionAtShadowMaps()
 {
 	auto& dclf = globals::features::drawcallLimitFix;
-	if (!loaded || !globals::shaderCache->IsEnabled() || Util::IsInterior())
+	if (!loaded || Util::IsInterior())
 		return;
 	const auto* block = Snapshot::PrecipitationOcclusion::Current();
 	if (!block || !block->precipitation)

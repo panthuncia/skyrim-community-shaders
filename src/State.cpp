@@ -227,40 +227,36 @@ void State::Draw(bool a_isCompute)
 	if (globals::features::sceneManager.loaded && !RenderGraph::Engine::GraphMode())
 		globals::features::sceneManager.Update();
 
-	auto shaderCache = globals::shaderCache;
+	if (permutationData != permutationDataPrevious) {
+		permutationCB->Update(permutationData);
+		permutationDataPrevious = permutationData;
+	}
 
-	if (shaderCache->IsEnabled()) {
-		if (permutationData != permutationDataPrevious) {
-			permutationCB->Update(permutationData);
-			permutationDataPrevious = permutationData;
-		}
-
-		if (currentShader && updateShader) {
-			if (currentShader->shaderType.get() == RE::BSShader::Type::Utility) {
-				if (currentPixelDescriptor & static_cast<uint32_t>(SIE::ShaderCache::UtilityShaderFlags::RenderShadowmask)) {
-					// The sun's shadow cascades, from the engine's shadow state: the flush has just applied it (the same view as PS t4),
-					// and under the flush latch it bound nothing. DXVK's view.
-					OnShadowMaskDraw(RenderGraph::Engine::Tripwire::Unwrap(CS_ENGINE_READ(ShadowState, RecordTime, globals::game::shadowState)->GetRuntimeData().PSTexture[4]));
-				}
+	if (currentShader && updateShader) {
+		if (currentShader->shaderType.get() == RE::BSShader::Type::Utility) {
+			if (currentPixelDescriptor & static_cast<uint32_t>(SIE::ShaderCache::UtilityShaderFlags::RenderShadowmask)) {
+				// The sun's shadow cascades, from the engine's shadow state: the flush has just applied it (the same view as PS t4),
+				// and under the flush latch it bound nothing. DXVK's view.
+				OnShadowMaskDraw(RenderGraph::Engine::Tripwire::Unwrap(CS_ENGINE_READ(ShadowState, RecordTime, globals::game::shadowState)->GetRuntimeData().PSTexture[4]));
 			}
 		}
-
-		// SetDirtyStates also runs for dispatches, and currentShader keeps the last graphics technique
-		if (currentShader && !a_isCompute)
-			Feature::ApplyDrawHooks();
-
-		if (currentShader && updateShader && AnnotateDraws()) {
-			BeginPerfEvent(std::format("Draw: CS {}::{:x}::{}", magic_enum::enum_name(currentShader->shaderType.get()), permutationData.PixelShaderDescriptor, currentShader->fxpFilename));
-			SetPerfMarker(std::format("Defines: {}", SIE::ShaderCache::GetDefinesString(*currentShader, permutationData.PixelShaderDescriptor)));
-			EndPerfEvent();
-		}
-
-		// Active Shaders counts draws per frame whether or not the performance overlay is up
-		if (IsDeveloperMode() && shaderTrackingFrameChecker.IsNewFrame())
-			globals::shaderCache->ResetFrameShaderTracking();
-
-		updateShader = false;
 	}
+
+	// SetDirtyStates also runs for dispatches, and currentShader keeps the last graphics technique
+	if (currentShader && !a_isCompute)
+		Feature::ApplyDrawHooks();
+
+	if (currentShader && updateShader && AnnotateDraws()) {
+		BeginPerfEvent(std::format("Draw: CS {}::{:x}::{}", magic_enum::enum_name(currentShader->shaderType.get()), permutationData.PixelShaderDescriptor, currentShader->fxpFilename));
+		SetPerfMarker(std::format("Defines: {}", SIE::ShaderCache::GetDefinesString(*currentShader, permutationData.PixelShaderDescriptor)));
+		EndPerfEvent();
+	}
+
+	// Active Shaders counts draws per frame whether or not the performance overlay is up
+	if (IsDeveloperMode() && shaderTrackingFrameChecker.IsNewFrame())
+		globals::shaderCache->ResetFrameShaderTracking();
+
+	updateShader = false;
 }
 
 State::TonemapOwner State::GetTonemapOwner()
@@ -816,7 +812,6 @@ void State::SaveCoreToJson(json& settings)
 	settings["Advanced"] = advanced;
 
 	json general;
-	general["Enable Shaders"] = shaderCache->IsEnabled();
 	general["Enable Disk Cache"] = shaderCache->IsDiskCache();
 	general["Enable Async"] = shaderCache->IsAsync();
 	general["Language"] = I18n::GetSingleton()->GetCurrentLocale();
@@ -985,8 +980,6 @@ void State::LoadFromJson(nlohmann::json& settings)
 
 	if (settings.contains("General") && settings["General"].is_object()) {
 		json& general = settings["General"];
-		if (general.contains("Enable Shaders") && general["Enable Shaders"].is_boolean())
-			shaderCache->SetEnabled(general["Enable Shaders"]);
 		if (general.contains("Enable Disk Cache") && general["Enable Disk Cache"].is_boolean())
 			shaderCache->SetDiskCache(general["Enable Disk Cache"]);
 		if (general.contains("Enable Async") && general["Enable Async"].is_boolean())
@@ -1804,7 +1797,7 @@ void State::UpdateSharedData(bool a_inWorld)
 		preExposureFrame = frameCount;
 		previousPreExposure = preExposure;
 		preExposure = 1.0f;
-		if (globals::shaderCache->IsEnabled() && globals::features::linearLighting.IsLinearLightingActive() && !IsMainOrLoadingMenuOpen()) {
+		if (globals::features::linearLighting.IsLinearLightingActive() && !IsMainOrLoadingMenuOpen()) {
 			auto& post = globals::features::postProcessing;
 			if (auto* exposure = post.GetPipelineFeature<HistogramAutoExposure>(PostProcessing::FeaturePipelineIndex::AutoExposure); exposure && post.IsPipelineRunning())
 				preExposure = exposure->GetPreExposure();
