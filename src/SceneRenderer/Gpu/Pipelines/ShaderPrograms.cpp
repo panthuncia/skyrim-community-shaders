@@ -533,7 +533,8 @@ namespace SceneRenderer
 			}
 			// D3D12 indexes device refs as uniform. Pushed refs and backing slots are constants, and per-sequence refs come from the
 			// draw's sequence, so a ref's buffer slot is uniform while a wave's lanes are one draw's. Texture and sampler indices
-			// do not rely on that and keep NonUniformResourceIndex (PulledSource.cpp, and the stages' own per-draw indices). Drivers
+			// do not rely on that and keep NonUniformResourceIndex (PulledSource.cpp, and the stages' own per-draw indices), and so do the
+			// material rows, which are in two buffers (DCLFObjects.hlsli, DCLFMaterialBuffer). Drivers
 			// wrap every non-uniform load in a loop: AMD's colour pass 17 ms against 9, NVIDIA's 8.4 against 6.8.
 			if (!::RenderGraph::ShaderTarget::IsSpirv())
 				request.defines.push_back({ L"DEVICE_REF_ASSUME_UNIFORM", L"1" });

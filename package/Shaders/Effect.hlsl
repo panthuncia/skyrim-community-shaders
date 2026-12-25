@@ -98,6 +98,9 @@ static const uint DCLFObjectIndex = EffectDraw.ObjectRows.z;
 #endif
 
 #include "Common/ColorManagement.hlsli"
+#if !defined(DCLF_UNKEYED_DRAWS)
+#	define DCLF_KEYED_MATERIAL_ROWS  // the pulled mains shade one draw of a wave at a time
+#endif
 #include "Common/DCLFObjects.hlsli"
 #include "Common/FrameBuffer.hlsli"
 #include "Common/GBuffer.hlsli"
@@ -807,7 +810,7 @@ VS_OUTPUT DCLFPulledVertex(uint index, uint a_instance)
 	const uint4 rows = DCLFSequenceRows(sequence);  // the pipeline row's ref, the material row's
 	DCLFObjectWord = DCLFSequenceObjectWord(sequence);
 	DCLFPipelineRowAddress = rows.xy;
-	DCLFMaterialRowAddress = rows.zw;
+	DCLFMaterialRowAddress.ref = rows.zw;
 	DCLFPerMaterialStatics();
 	DCLFPerGeometryStatics();
 	DCLFPermutationStatics();
@@ -1855,7 +1858,7 @@ PS_OUTPUT DCLFPulledPixel(PS_INPUT input, uint a_instance)
 	const uint4 rows = DCLFSequenceRows(sequence);  // the pipeline row's ref, the material row's
 	DCLFObjectWord = DCLFSequenceObjectWord(sequence);
 	DCLFPipelineRowAddress = rows.xy;
-	DCLFMaterialRowAddress = rows.zw;
+	DCLFMaterialRowAddress.ref = rows.zw;
 	DCLFPerMaterialStatics();
 	DCLFPerGeometryStatics();
 	DCLFPermutationStatics();
