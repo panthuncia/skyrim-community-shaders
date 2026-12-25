@@ -8,6 +8,7 @@
 #include <rhi_interop_vulkan.h>
 
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/WindowEntries.h"
+#include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
 #include "Utils/Zones.h"
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
@@ -20,6 +21,7 @@
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/PublishedResources.h"
+#include "SceneRenderer/Shading/FrameGlobals.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
 #include "ShaderCache.h"
@@ -596,6 +598,19 @@ namespace DCLF::Features::ShadowMask::Native
 		return d;
 	}
 
+	/**
+	 * @brief Whether nothing reads a_light's channel of the world's mask. Light Limit Fix looks a light with a cached map up there. Only
+	 * the first channel has other readers, which take it for the sun's: Lighting while passes have ShadowDir, and grass outdoors. Without
+	 * a sun the first channel can be a local light's, and those readers then see that light's shadow.
+	 */
+	static bool MaskUnread(const Light& a_light)
+	{
+		if (a_light.kind == LightKind::Directional || !Integrations::LightLimitFix::LitFromCache(a_light.light))
+			return false;
+		const auto& globals = SceneRenderer::FrameGlobals::Current();
+		return a_light.maskIndex != 0 || (globals.interior && globals.noSunShadowDir);
+	}
+
 	bool Build(View a_view, Run& a_run, std::span<const Light> a_lights, const Shadows::Native::MaskSettings& a_settings, const Shadows::Native::SunSplits& a_sun,
 		std::string& a_why, const RE::NiPoint3* a_menuEye)
 	{
@@ -612,6 +627,8 @@ namespace DCLF::Features::ShadowMask::Native
 			}
 			// A kept light whose maps RenderShadowMaps did not draw casts no shadow this frame; its channel stays lit.
 			if (a_view == View::World && !Shadows::Native::DrewMaps(light.light))
+				continue;
+			if (a_view == View::World && MaskUnread(light))
 				continue;
 			Draw draw{};
 			std::string why;

@@ -3116,6 +3116,10 @@ full-screen Utility pass per light into the mask (render target `0x12`) from the
 reads the shadow maps DCLF's shadow views drew and the depth DCLF's Z-prepass wrote, so it covers DCLF's pixels, with no receiver
 registration. The full-screen path is taken while the byte at `0x142032fd0` is set (default; no code writes it); the per-receiver mask
 passes (render modes `0x10`/`0x11`, `GetRenderPasses_ShadowMapOrMask`) are not what fills the mask then.
+-   **A light with a cached map has no mask** (`MaskUnread`, `ShadowMaskNative.cpp`). Light Limit Fix lights it from its own cache
+    (`LightFlags::LocalShadow`), and no shader reads the light's channel then, blended draws included. A light without a cached map
+    still falls back to its channel. The first channel is also read as the sun's (Lighting with ShadowDir, grass outdoors), so a
+    local light that has it loses its mask only where neither reader runs.
 -   **Checked** (with a target dump): in Dragonsreach (a paraboloid light) the engine's mask at opaque-end on a DCLF frame
     and a native frame of the same frozen view agree (channel 0's mean 0.427788 and 0.427787; 471 of 8.3M texels apart by more than
     64/255), and the presented image with DCLF's own evaluation and with the engine's mask differ no more than two frames of the

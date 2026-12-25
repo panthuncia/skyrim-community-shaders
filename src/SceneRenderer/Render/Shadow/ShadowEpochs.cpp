@@ -357,8 +357,9 @@ namespace SceneRenderer
 					WriteBucketTable(latchBlock, latchLayout, latchRun, slot, target.views[index].buckets, !Draws::LatchRegionsHeld::Hold(held, std::size_t(slot) * 2), latch);
 					LatchWriteValue(latchBlock, "shadow culling latches", latchRun, slot * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)), latch);
 					if (a_direct)
-						a_direct->push_back({ view.modeIndex == kParabolicShadowMode ? Direct::ViewType::Point : view.sunView ? Direct::ViewType::Sun : Direct::ViewType::Spot,
-							slot, index, latch });
+						a_direct->push_back({ view.modeIndex == kParabolicShadowMode ? Direct::ViewType::Point : view.sunView ? Direct::ViewType::Sun :
+																																Direct::ViewType::Spot,
+							slot, index, latch, &view });
 					resources.labels.push_back({ view.viewId, view.renderMode, slot });
 				}
 				// Placements without a view this frame get a zero latch, so they do no work.
@@ -787,7 +788,7 @@ namespace SceneRenderer
 					impl->SubmitRevisionRecording(epoch, *revision.recordings,
 						Draws::ShadowVariantToSubmit(commit, latchRun, revision.shape->Value<ShadowVariants>()->shapes, active));
 				}
-				Direct::ShadowCommitted({ revisionShape, resources, &adopted, directViews, payload.inputs.sunEntryProcesses, latchRun });
+				Direct::ShadowCommitted({ revisionShape, resources, &adopted, directViews, payload.inputs.sunEntryProcesses, &payload.materialRows, latchRun });
 			} else {
 				FrameValues::Get().LatchScatter(latchRun);
 				impl->SubmitRevisionRecording(epoch, *revision.recordings, Draws::ShadowVariantToSubmit(commit, latchRun, revision.shape->Value<ShadowVariants>()->shapes, active));

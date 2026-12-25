@@ -429,6 +429,8 @@ namespace SceneRenderer
 		TracyCZoneN(sMarked, "CS.DCLF.FV.S.MarkSampled", true);
 		std::uint64_t marked = 0, paletteMarked = 0;
 		MarkSampled(changed, rootChanged, marked, paletteMarked);
+		if (ShadowEvents::On())
+			TellShadowEvents(a_job);
 		// The held copies went to staging. The chunks' scratch does not keep them alive until the next job.
 		for (auto& chunk : changed)
 			chunk.held.clear();
@@ -850,7 +852,7 @@ namespace SceneRenderer
 		// Pivots that don't give a bone each stay out: the blend then turns the block about the skin's origin.
 		const bool pivots = a_pivots && a_pivots->size() * 3 == a_rows;
 		// The block is staged as a whole (StageBlocks), so the array's journal does not hold it.
-		a_blocks.push_back({ a_offset, a_rows, a_out.native && a_continued, a_clock, pivots ? a_pivots : nullptr });
+		a_blocks.push_back({ .offset = a_offset, .rows = a_rows, .drawnPrevious = a_out.native && a_continued, .clock = a_clock, .pivots = pivots ? a_pivots : nullptr, .posed = currentChanges });
 		return true;
 	}
 

@@ -35,6 +35,7 @@ namespace SceneRenderer
 namespace SceneRenderer::Draws::detail
 {
 	class SceneLists;
+	class ShadowCasters;
 }
 
 namespace SceneRenderer::Draws
@@ -93,6 +94,7 @@ namespace SceneRenderer::Draws
 		// Kept across payloads.
 		std::unique_ptr<detail::SceneLists> lists;
 		std::uint64_t listSets = 0;
+		std::unique_ptr<detail::ShadowCasters> casters;  // with ShadowEvents only
 	};
 
 	/**

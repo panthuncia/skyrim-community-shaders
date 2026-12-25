@@ -6,6 +6,7 @@
 
 #include "SceneRenderer/Render/Direct/Direct.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
+#include "SceneRenderer/Runtime/KeptState.h"
 
 #include <Render/RunRef.h>
 
@@ -20,7 +21,9 @@ namespace org::services
 
 namespace SceneRenderer::Draws
 {
+	struct PendingView;
 	struct ShadowFrame;
+	struct ShadowMaterialRow;
 	struct ShadowResources;
 }
 
@@ -33,6 +36,7 @@ namespace SceneRenderer::Direct
 		std::uint32_t slot = 0;  // the CullView's viewIndex
 		std::uint32_t index = 0;  // into ShadowFrame::views
 		Draws::BuildDrawsLatch latch{};
+		const Draws::PendingView* pending = nullptr;  // the commit's, null for an occlusion map
 	};
 
 	/** @brief The shadow commit's inputs to its site. */
@@ -43,6 +47,7 @@ namespace SceneRenderer::Direct
 		const org::services::NamedVersions* adopted = nullptr;  // held by the execution's owner
 		std::span<const ShadowSiteView> views;
 		std::span<const Draws::SunEntryProcess> sunEntry;  // clamped
+		const KeptView<Draws::ShadowMaterialRow>* materialRows = nullptr;
 		org::RunRef latchRun{};  // a published copy's, or the external run
 	};
 

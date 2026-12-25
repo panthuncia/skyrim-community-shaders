@@ -4,6 +4,7 @@
 
 #include "SceneRenderer/Gpu/DrawnChanges.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
+#include "SceneRenderer/Gpu/ShadowEvents.h"
 #include "SceneRenderer/Runtime/OnceGate.h"
 #include "SceneRenderer/Gpu/MeshDetail.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
@@ -382,6 +383,7 @@ namespace SceneRenderer
 			// In its ticket (StageBlocks): its current half and its previous half in palettes, the latter kNotStaged when it is what was drawn,
 			// and its first group in columns, kNotStaged for a block that does not blend.
 			std::uint32_t current = 0, previous = kNotStaged, columns = kNotStaged;
+			bool posed = false;  // the current half changed, not the previous one alone
 		};
 		/**
 		 * @brief A class block a sampling job handed a copy for (PaletteRowsWrite::held): the render half expands it every render. A null
@@ -970,6 +972,10 @@ namespace SceneRenderer
 		std::vector<Listed> sampleItems;
 		std::vector<Changed> sampleChanged;
 		std::vector<std::size_t> sampleBounds;
+		// TellShadowEvents' scratch.
+		ankerl::unordered_dense::map<std::uint32_t, std::uint8_t> shadowPosed;
+		std::vector<ShadowEvents::Sampled> shadowSampled;
+		std::vector<std::uint32_t> shadowTurned;
 		std::vector<const ShadingItem*> shadingItemsScratch;
 		std::vector<org::StreamingUploadRange> uploadRanges;
 		// Written from many threads after the one Mutable() call each.
@@ -1050,6 +1056,8 @@ namespace SceneRenderer
 		void SampleRoots(const SampleOut& a_out, std::vector<std::vector<std::uint32_t>>& a_rootChanged);
 		void MarkSampled(const std::vector<Changed>& a_changed, const std::vector<std::vector<std::uint32_t>>& a_rootChanged, std::uint64_t& a_marked,
 			std::uint64_t& a_paletteMarked);
+		/** @brief With ShadowEvents::On, once the job's rows are marked and before they are staged. */
+		void TellShadowEvents(const Job& a_job);
 		// Game half: the frame starts of the game-side row sets (a_perRender false) or of the perRender row sets.
 		static void FrameStartRegistered(const std::shared_ptr<const FrameGlobals>& a_globals, bool a_perRender);
 		void ApplyRootViewPlans(const std::vector<std::shared_ptr<const Plan>>& a_plans);

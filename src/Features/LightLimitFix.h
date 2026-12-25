@@ -489,6 +489,11 @@ struct LightLimitFix : OverlayFeature
 	/** @brief Warns once per light that stays on screen for LOCAL_SHADOW_STARVED_FRAMES with no cached map while a_admissionOpen. */
 	void NoteStarvedLocalShadowCasters(bool a_admissionOpen);
 	/**
+	 * @brief Render thread, from EarlyPrepass to the light update of the same render: whether that update lights a_light from its cached
+	 * map, so nothing reads its channel of the shadow mask. False while the lights visualisation, which can show the mask, is on.
+	 */
+	bool LitFromLocalShadowCache(const RE::BSShadowLight* a_light);
+	/**
 	 * @brief Render thread, Drawcall Limit Fix's render pick: starts the cache's frame, then scores
 	 * the casters and gives in a_out the lights to draw, best first, at most a_room of a_candidates (the game half's candidates
 	 * the drawn camera sees), after a_required (the focus host, which always draws). a_refused: the lights the game half
@@ -533,6 +538,8 @@ struct LightLimitFix : OverlayFeature
 	static bool IsLocalShadowSliceReclaimable(const LocalShadowCaster* a_owner, uint32_t a_frame);
 	/** @brief Looks up the tracked caster entry for a light, or nullptr. */
 	LocalShadowCaster* FindLocalShadowCaster(RE::BSShadowLight* a_light);
+	/** @brief The light's caster when the cache has a map of it: the light is then lit with LocalShadow and not with the shadow mask. Else nullptr. */
+	const LocalShadowCaster* FindCachedLocalShadow(RE::BSShadowLight* a_light);
 	/** @brief Flags a light as a shadow-mask light only when a_maskIndex is one of the four mask channels. */
 	static void AssignShadowMask(LightData& a_light, uint32_t a_maskIndex);
 	/** @brief Returns the shadow mask channel of a light, or NO_SHADOW_MASK_INDEX when it has none. */

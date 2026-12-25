@@ -48,4 +48,10 @@ namespace DCLF::Integrations::LightLimitFix
 	 * Lights are keys only.
 	 */
 	std::shared_ptr<const std::vector<const RE::BSShadowLight*>> ShadowLightRotation();
+
+	/**
+	 * @brief Render thread, at the world's shadow masks (after EarlyPrepass filled the cache): whether every draw takes a_light's shadow
+	 * from Light Limit Fix's cached map and none from the light's channel of the shadow mask.
+	 */
+	bool LitFromCache(const RE::BSShadowLight* a_light);
 }

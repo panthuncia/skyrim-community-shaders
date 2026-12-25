@@ -139,6 +139,8 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief The routed form of the tonemap (it writes the LDR scratch) and of TAA (it reads it), ChainRoute. */
 		inline constexpr std::uint16_t kTonemapRouted = 1u << 14;
 		inline constexpr std::uint16_t kTaaRouted = 1u << 13;
+		/** @brief The routed form of the depth of field's downsample and composites after the tonemap: they read the LDR scratch. */
+		inline constexpr std::uint16_t kDofRouted = 1u << 13;
 
 		/** @brief The compute SAO's raw AO and horizontal blur: the downscale flag in bit 0, the helper's parity in bit 1. Its vertical blur has the flag alone. */
 		constexpr std::uint16_t SaoCs(std::uint32_t a_downscaled, std::uint32_t a_parity)

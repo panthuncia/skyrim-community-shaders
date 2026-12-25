@@ -370,6 +370,7 @@ namespace SceneRenderer::Direct::detail
 	/** @brief Waits for batch a_index. Later batches are kept as they arrive. */
 	const CulledBatch& Await(SiteRun& a_run, SiteView& a_view, std::size_t a_index);
 	std::vector<const CulledBatch*> AwaitAll(SiteRun& a_run, SiteView& a_view);
+	bool DrainedAll(SiteView& a_view);
 	/** @brief Any thread, once a forward list's culls of the frame are done: points a_bindings at the slot's sort rows, none when not filled. */
 	void TakeSortRows(FrameSlot& a_slot, RecordBindings& a_bindings);
 

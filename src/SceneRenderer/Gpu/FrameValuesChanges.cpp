@@ -65,6 +65,8 @@ namespace SceneRenderer
 				c.palettes.Mark(first, count, a_job.seq);
 		}
 		c.rows = drawn.rows.Shared();
+		if (ShadowEvents::Checked())
+			c.paletteRows = drawn.palettes.Shared();
 		a_job.changesReady->Open();
 	}
 
@@ -80,6 +82,7 @@ namespace SceneRenderer
 		c.upload = a_job.seq;
 		c.placements.all = c.palettes.all = c.shading.all = a_job.seq;
 		c.rows = nullptr;
+		c.paletteRows = nullptr;
 		a_job.changesReady->Open();
 	}
 

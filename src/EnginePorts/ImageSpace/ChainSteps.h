@@ -90,7 +90,7 @@ namespace RenderGraph::Engine::ImageSpace
 		std::array<bool, 7> blurHdr{};
 		bool inEndOfFrame = false, inHdr = false;
 		bool captureFrame = false;
-		bool scratchWritten = false, taaRouted = false;
+		bool scratchWritten = false, scratchRead = false;  // by the routed tonemap; into the final target by a routed TAA or depth of field
 		// The frame's lens flare sprites so far and the vertices each draws (StageLensFlareSprite). Render owner.
 		std::uint64_t lensFrame = UINT64_MAX;
 		std::uint32_t lensSprites = 0, lensVerticesPerSprite = 0;
@@ -223,7 +223,7 @@ namespace RenderGraph::Engine::ImageSpace
 	}
 
 	/**
-	* @brief Stages a chain step by its key in the build the frame runs (NativePost.cpp). The tonemap and TAA take their routed
+	* @brief Stages a chain step by its key in the build the frame runs (NativePost.cpp). The tonemap, TAA and the depth of field take their routed
 	* form when the held build has it.
 	*/
 	bool StageChainKey(StepKey a_key, std::uint8_t a_group, std::size_t a_effect, bool a_compute, std::array<std::uint32_t, 3> a_groups);
@@ -262,7 +262,7 @@ namespace RenderGraph::Engine::ImageSpace
 		bool active = false;
 	};
 
-	/** @brief In a routed frame with no TAA, copies the scratch into the final target. Render owner. */
+	/** @brief In a routed frame whose TAA and depth of field drew nothing, copies the scratch into the final target. Render owner. */
 	void OpenThrough();
 
 	/** @brief OpenThrough's draw without the flush, for a draw after it in the same batch. Returns whether it was needed. Render owner. */
