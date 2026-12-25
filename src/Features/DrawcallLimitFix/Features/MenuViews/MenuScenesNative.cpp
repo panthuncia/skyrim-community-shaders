@@ -18,6 +18,8 @@
 #include "SceneRenderer/EngineAccess/SkinPalettes.h"
 #include "SceneRenderer/Extensions/LightVolumes.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
+#include "SceneRenderer/Extensions/PaletteRows.h"
+#include "SceneRenderer/Extensions/QuadPattern.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/GpuResources.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
@@ -180,11 +182,11 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			return BiasedAlphaRefOf(a_alpha.alphaThreshold);
 		}
 
-		/** @brief Whether a_geometry is a particle system drawn as camera-facing quads (not strips). */
+		/** @brief Whether a_geometry is a particle system, of camera-facing quads or of strips. */
 		bool IsParticles(const RE::BSGeometry& a_geometry, std::uint32_t a_pass)
 		{
 			namespace EF = Effects::EffectFlag;
-			return (a_pass & EF::Particles) && !(a_pass & EF::StripParticles) && netimmerse_cast<const RE::NiParticleSystem*>(&a_geometry) != nullptr;
+			return (a_pass & (EF::Particles | EF::StripParticles)) && netimmerse_cast<const RE::NiParticleSystem*>(&a_geometry) != nullptr;
 		}
 
 		/** @brief A light's LOD dimmer: a shadow light's as MistMenu's shadow render sets it (Inputs::shadowDimmers), else the light's own. */
@@ -363,6 +365,19 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		FrameTailRows(a_out);
 	}
 
+	namespace
+	{
+		/**
+		 * @brief The alpha GetRenderPasses gives a Lighting property: its material's. The engine also multiplies the fade node's fade in,
+		 * which follows the world camera's distance and is not updated for a menu's scene here.
+		 */
+		float LightingAlphaOf(const RE::BSShaderProperty& a_property)
+		{
+			const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(a_property.material);  // lifetime-ok: the held property's own material
+			return material ? material->materialAlpha : 1.0f;
+		}
+	}
+
 	bool LightingFactsOf(const Inputs& a_in, const RE::BSGeometry& a_geometry, LightingFacts& a_out, std::string& a_why)
 	{
 		a_out = {};
@@ -411,6 +426,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		a_out.previousWorld = a_geometry.previousWorld;
 		a_out.radius = a_geometry.worldBound.radius;
 		SampleShading(&a_geometry, *property, a_out.pass, false, a_out.shading, a_in.localMap);
+		a_out.shading.shading.materialData[2] = LightingAlphaOf(*property);
 		a_out.hairNormalFlow = HairSpecular::HasNormalFlow(property);
 		a_out.waterReflection = static_cast<const RE::BSLightingShaderMaterialBase*>(property->material)->diffuseRenderTargetSourceIndex == RE::RENDER_TARGETS::kWATER_REFLECTIONS;
 		if (a_in.localMap)
@@ -792,8 +808,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		a_out.alpha = property->alpha;
 		a_out.world = a_geometry.world;
 		a_out.previousWorld = a_geometry.previousWorld;
-		a_out.modelCentre = a_geometry.GetModelData().modelBound.center;
 		a_out.particles = IsParticles(a_geometry, a_out.pass);
+		if (a_out.particles && !(a_out.pass & Effects::EffectFlag::StripParticles))
+			a_out.modelCentre = a_geometry.GetModelData().modelBound.center;
 		return true;
 	}
 
@@ -809,13 +826,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// A particle system's quads are expanded by CS (ParticleSnapshots::ExpandNow); their subtexture rects are resolved there. A skinned
 		// draw's bones are its palettes (BoneRows).
 		const bool particles = a_facts.particles;
-		constexpr std::uint32_t kUnported = EF::Particles | EF::StripParticles | EF::Membrane | EF::ProjectedUv | EF::TexCoordIndex;
-		if (a_out.pass & kUnported & ~(particles ? EF::Particles | EF::TexCoordIndex : 0u)) {
+		constexpr std::uint32_t kParticles = EF::Particles | EF::StripParticles | EF::TexCoordIndex;
+		if (a_out.pass & (EF::Membrane | EF::ProjectedUv | (particles ? 0u : kParticles))) {
 			a_why = std::format("an Effect variant the native menu scene does not draw (pass {:#x})", a_out.pass);
 			return false;
 		}
 		// A copy holds no lights or alpha property: the lit and weapon blood passes read them where the scene is written.
-		if (!a_facts.live && (a_out.pass & (EF::Lighting | EF::Blood | EF::Particles))) {
+		if (!a_facts.live && (a_out.pass & (EF::Lighting | EF::Blood | EF::Particles | EF::StripParticles))) {
 			a_why = std::format("a lit, weapon blood or particle Effect pass from a copy (pass {:#x})", a_out.pass);
 			return false;
 		}
@@ -832,11 +849,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 		auto& linear = globals::features::linearLighting;
 		const bool linearOn = linear.loaded && linear.IsLinearLightingActive();
-		// A Soft pass's LightingInfluence.y is far * near / softFalloffDepth (SetupMaterial, with the camera SetupTechnique took); the port
-		// keeps the depth itself for DCLF's shader, which divides.
+		// A Soft pass fades where the menu scene's own depth (t3) lies close behind it. That depth is the pass's depth target here, so t3 is
+		// the null texture, whose zero reads as the far plane's distance with far * far / softFalloffDepth in LightingInfluence.y: the pass
+		// shows as over a cleared depth. The engine's far * near (SetupMaterial) would make zero the near plane and hide it.
 		if (a_out.pass & EF::Soft) {
 			const auto& camera = a_in.camera.frustum;
-			a_out.record.ps.floats[psLayout.offset[Effects::kEffectPSLightingInfluence] + 1] = camera.fFar * camera.fNear / a_facts.softFalloffDepth;
+			a_out.record.ps.floats[psLayout.offset[Effects::kEffectPSLightingInfluence] + 1] = camera.fFar * camera.fFar / a_facts.softFalloffDepth;
 		}
 		Pack(a_out.record.vs, vsLayout, Effects::kEffectVSPlaces, Effects::kEffectVSGroups[1], Effects::kEffectVSFirstVariable[1], c.vsMaterial, kEffectVSMaterialRows);
 		Pack(a_out.record.ps, psLayout, Effects::kEffectPSPlaces, Effects::kEffectPSGroups[1], Effects::kEffectPSFirstVariable[1], c.psMaterial, kEffectPSMaterialRows);
@@ -845,10 +863,10 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		ConstantBlock vs2, ps2;
 		vs2.Reset();
 		ps2.Reset();
-		// A particle system's World folds its model bound's centre into the translation (SetupGeometry, AE 0x1414eab10). A skinned pass
+		// A quad system's World folds its model bound's centre into the translation (SetupGeometry, AE 0x1414eab10). A skinned pass
 		// writes no World: its palettes place it.
 		if (!(a_out.pass & EF::Skinned)) {
-			const auto centre = particles ? a_facts.modelCentre : RE::NiPoint3{};
+			const auto& centre = a_facts.modelCentre;
 			WorldRows(a_facts.world, a_in.eye, Variable(vs2, vsLayout, Effects::kEffectVSWorld), centre);
 			// A particle system's PreviousWorld is its World (SetupGeometry copies the rows).
 			if (particles)
@@ -1150,8 +1168,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		/**
 		 * @brief Whether a_geometry's pass has accumulation hint 1, the accumulator's blended list (FUN_1414f50b0, batch renderer +0xF0), as
 		 * GetRenderPasses gives it. BSEffectShaderProperty (AE 0x1414bd890): not a decal or billboard, and the property's alpha below one,
-		 * the alpha property blending, a particle system or falloff. BSLightingShaderProperty: the alpha property blends (a blended pass
-		 * that also fades below alpha one gets hint 9 or 10, which Render refuses).
+		 * the alpha property blending, a particle system or falloff. BSLightingShaderProperty: the material's alpha below one, or the alpha
+		 * property blending.
 		 */
 		bool BlendedList(const RE::BSGeometry& a_geometry)
 		{
@@ -1165,7 +1183,18 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				const bool particles = netimmerse_cast<const RE::NiParticleSystem*>(&a_geometry) != nullptr;
 				return property->alpha < 1.0f || blending || particles || property->flags.any(Flag::kFalloff);
 			}
-			return blending && !(property && property->flags.any(Flag::kDecal, Flag::kDynamicDecal));
+			if (!property || property->flags.any(Flag::kDecal, Flag::kDynamicDecal))
+				return false;
+			return blending || (netimmerse_cast<const RE::BSLightingShaderProperty*>(property) && LightingAlphaOf(*property) < 1.0f);
+		}
+
+		/**
+		 * @brief Whether a_geometry's own pass draws nothing in a menu: a Lighting material with alpha zero registers no pass.
+		 */
+		bool Undrawn(const RE::BSGeometry& a_geometry)
+		{
+			const auto* property = netimmerse_cast<const RE::BSLightingShaderProperty*>(a_geometry.GetGeometryRuntimeData().shaderProperty.get());
+			return property && LightingAlphaOf(*property) <= 0.0f;
 		}
 
 		/**
@@ -1193,7 +1222,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			const std::uint64_t flags = property->flags.underlying();
 			if ((flags & 0x8004ull) || !(flags & 0xc000000ull))
 				return 0;
-			return blending || static_cast<const RE::BSLightingShaderMaterialBase*>(property->material)->materialAlpha < 1.0f ? 3u : 2u;  // lifetime-ok: the held property's own material, in the menu render the engine called
+			return blending || LightingAlphaOf(*property) < 1.0f ? 3u : 2u;
 		}
 
 		/**
@@ -1356,10 +1385,14 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			else if (const auto* material = a_effect ? static_cast<const RE::BSEffectShaderMaterial*>(a_property.material) : nullptr;  // lifetime-ok: the property holds it
 				material && material->baseColor.alpha < 1.0f && a_property.flags.none(Flag::kDecal, Flag::kDynamicDecal))
 				state.blend = 1;  // a material alpha below one blends alpha over
+			else if (!a_effect && LightingAlphaOf(a_property) < 1.0f)
+				state.blend = 1;
 			if (alpha && alpha->GetAlphaTesting())
 				state.alphaRef = AlphaRefOf(*alpha);
 			const bool test = a_property.flags.any(Flag::kZBufferTest), write = a_property.flags.any(Flag::kZBufferWrite);
-			state.depth = a_effect ? (test ? (write ? 3u : 1u) : 0u) : 3u;
+			// SetupGeometry applies the depth flags to every pass but a decal's, which keeps its group's mode.
+			const bool lightingDecal = !a_effect && a_property.flags.any(Flag::kDecal, Flag::kDynamicDecal);
+			state.depth = lightingDecal ? 3u : test ? (write ? 3u : 1u) : 0u;
 			state.cull = a_property.flags.any(Flag::kTwoSided) ? 0u : 1u;
 			// A blended Lighting draw into kMAIN writes the first target alone (mode 11), as the engine's do (the eyes and the blended decals).
 			state.write = a_effect ? 11u : a_target == kFramebufferTarget ? 12u : state.blend ? 11u : 1u;
@@ -1728,23 +1761,48 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		/**
 		 * @brief A particle system's quads as the engine draws them (FUN_140e51320): CS expands the system's state, read right after the
-		 * update half, faced to the menu camera, and the draw pulls them by the renderer's quad index list. a_block gets the latch region:
-		 * room for the constants, the indexed texture coordinates (row 0 the identity rect, the rects being resolved per particle), then
-		 * five rows a particle. No particles leaves the draw's index count 0.
+		 * update half, faced to the menu camera, and the draw pulls them by the renderer's quad index list. A strip system's ribbons
+		 * (FUN_140e51f00) take a list of their own, two quads a point. a_block gets the latch region: room for the constants, the indexed
+		 * texture coordinates (row 0 the identity rect, the rects being resolved per particle), then five rows a particle or strip point.
+		 * No particles leaves the draw's index count 0.
 		 */
 		const char* AddParticles(const Inputs& a_in, const RE::NiParticleSystem& a_system, Run& a_run, Draw& a_draw, EffectSceneConstants& a_constants,
 			std::vector<std::byte>& a_block)
 		{
 			using Snapshots = Particles::ParticleSnapshots;
-			const auto* data = static_cast<const RE::NiParticles&>(a_system).GetParticlesRuntimeData().particleData.get();
-			const std::uint32_t count = data ? (std::min)(static_cast<std::uint32_t>(data->GetParticlesRuntimeData().numVertices), Snapshots::kMaxQuads) : 0u;
 			a_draw.indexCount = 0;
+			const bool isStrips = a_system.GetType().get() == RE::BSGeometry::Type::kStripParticles;
+			const auto strips = isStrips ? Snapshots::StripsNow(a_system) : std::vector<float>{};
+			std::uint32_t count = static_cast<std::uint32_t>(strips.size() / (std::size_t(Snapshots::kRowsPerStripPoint) * 4));
+			if (const auto* data = static_cast<const RE::NiParticles&>(a_system).GetParticlesRuntimeData().particleData.get(); data && !isStrips)
+				count = (std::min)(static_cast<std::uint32_t>(data->GetParticlesRuntimeData().numVertices), Snapshots::kMaxQuads);
 			if (!count)
 				return nullptr;
 			auto* indices = Snapshots::QuadIndexBuffer();
+			if (isStrips) {
+				// One list a power of two, since a list stays once made.
+				Api::PaletteGeometrySource pattern{};
+				indices = Extensions::QuadPatternSource(std::bit_ceil(count * 2), pattern) ? pattern.indexBuffer : nullptr;
+			}
 			auto leased = indices ? GpuResources::Frame().Acquire(indices) : std::nullopt;
 			if (!leased || !leased->buffer.ref)
-				return "the renderer's particle quad index list could not be leased";
+				return "the particles' quad index list could not be leased";
+			constexpr std::size_t kRowsAt = sizeof(EffectSceneConstants) + kEffectIndexedTexCoordBytes;
+			static_assert(Snapshots::kRowsPerStripPoint == Snapshots::kRowsPerParticle);
+			a_block.assign(kRowsAt + std::size_t(count) * Snapshots::kRowsPerParticle * 16, std::byte{ 0 });
+			constexpr float kIdentityRect[4]{ 0.0f, 1.0f, 0.0f, 1.0f };
+			std::memcpy(a_block.data() + sizeof(EffectSceneConstants), kIdentityRect, sizeof(kIdentityRect));
+			a_constants.vertexRef = {};
+			a_constants.vertexStride = 0;
+			a_constants.vertexLayout[0] = a_constants.vertexLayout[1] = 0;
+			a_constants.indexRef = leased->buffer.ref;
+			a_constants.firstIndex = 0;
+			a_run.owners.push_back(std::move(leased->owner));
+			if (isStrips) {
+				std::memcpy(a_block.data() + kRowsAt, strips.data(), strips.size() * sizeof(float));
+				a_draw.indexCount = count * 12;
+				return nullptr;
+			}
 			Snapshots::Camera camera;
 			const auto& r = a_in.camera.rotation.entry;
 			for (int i = 0; i < 3; ++i) {
@@ -1756,21 +1814,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			camera.eye[1] = a_in.eye.y;
 			camera.eye[2] = a_in.eye.z;
 			camera.valid = true;
-			constexpr std::size_t kRowsAt = sizeof(EffectSceneConstants) + kEffectIndexedTexCoordBytes;
-			a_block.assign(kRowsAt + std::size_t(count) * Snapshots::kRowsPerParticle * 16, std::byte{ 0 });
-			constexpr float kIdentityRect[4]{ 0.0f, 1.0f, 0.0f, 1.0f };
-			std::memcpy(a_block.data() + sizeof(EffectSceneConstants), kIdentityRect, sizeof(kIdentityRect));
 			Snapshots::Expanded expanded;
 			Snapshots::ExpandNow(a_system, camera, count, reinterpret_cast<float*>(a_block.data() + kRowsAt), expanded);
-			if (!expanded.particles)
-				return nullptr;
-			a_constants.vertexRef = {};
-			a_constants.vertexStride = 0;
-			a_constants.vertexLayout[0] = a_constants.vertexLayout[1] = 0;
-			a_constants.indexRef = leased->buffer.ref;
-			a_constants.firstIndex = 0;
 			a_draw.indexCount = expanded.particles * 6;
-			a_run.owners.push_back(std::move(leased->owner));
 			return nullptr;
 		}
 
@@ -2098,6 +2144,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		std::vector<std::vector<RE::BSGeometry*>> groups(groupNodes.size());
 		std::array<std::vector<RE::BSGeometry*>, 2> decals;  // the opaque and the blended decal groups
 		for (const auto& v : visible) {
+			if (Undrawn(*v.geometry))
+				continue;
 			if (const auto group = DecalGroup(*v.geometry))
 				decals[group - 2].push_back(v.geometry);
 			else if (!BlendedList(*v.geometry))
@@ -2369,8 +2417,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (membrane)
 				why = AddMembrane(in, FactsOf(*geometry), false, closestPoint, targets, *run, frame, detail);
 			else if (netimmerse_cast<const RE::BSLightingShaderProperty*>(property))
-				why = BlendedList(*geometry) && property->alpha < 1.0f ? "a blended Lighting draw that fades (accumulation hint 9 or 10)" :
-				                                                         AddLighting(in, *geometry, targets, *run, frame, detail);
+				why = AddLighting(in, *geometry, targets, *run, frame, detail);
 			else if (netimmerse_cast<const RE::BSEffectShaderProperty*>(property)) {
 				EffectResult result;
 				auto state = StateOf(*geometry, *property, true, targets[0]);

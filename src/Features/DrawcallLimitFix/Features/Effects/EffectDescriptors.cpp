@@ -38,7 +38,10 @@ namespace DCLF::Features::Effects
 			// The engine uses hint 1 for blended passes, hint 0 for opaque, and hints 2 and 3 for opaque and blended decals.
 			// Decals land in DCLF's decal groups 1 and 2. Only the alpha property makes a decal a blended one: an opaque decal is drawn
 			// without the alpha setup, so its material's alpha does not blend it.
-			a_draw.decal = (f & (Bit(Flag::kDecal) | Bit(Flag::kDynamicDecal))) != 0;
+			// Decal particles go to the forward epoch, since a decal group draws indexed shapes only: they face the camera, so no host's
+			// depth fights theirs, and only a decal drawn after them could show the difference.
+			a_draw.particles = ParticleGeometryType(a_leaf.Type());
+			a_draw.decal = !a_draw.particles && (f & (Bit(Flag::kDecal) | Bit(Flag::kDynamicDecal))) != 0;
 			a_draw.blending = a_leaf.AlphaBlending();
 			// A material alpha below one is blended whatever the alpha property says (GetRenderPasses, 0x1414bd890), alpha over unless the
 			// property has a blend of its own (the alpha setup, FUN_14150bc80).
@@ -48,7 +51,8 @@ namespace DCLF::Features::Effects
 			const bool opaqueEffects = Extensions::ObjectClassOn(Api::ObjectClass::OpaqueEffect);
 			a_draw.opaque = !a_draw.blending && !a_draw.decal && !translucent;
 			// GetRenderPasses (0x1414bd890) makes an unblended Falloff or particle pass hint 1, so it goes to the forward epoch drawn unblended.
-			if (a_draw.opaque && ((f & Bit(Flag::kFalloff)) || ParticleGeometryType(a_leaf.Type())))
+			// So does a sky object's pass outside the sky (hint 0x12, geometry group 13), which the engine draws with the clouds.
+			if (a_draw.opaque && ((f & (Bit(Flag::kFalloff) | Bit(Flag::kBillboard))) || a_draw.particles))
 				a_draw.opaque = false;
 			// A wireframe pass tests and writes depth whatever its flags say.
 			const bool depthTestAndWrite = (f & Bit(Flag::kWireframe)) || ((f & Bit(Flag::kZBufferTest)) && (f & Bit(Flag::kZBufferWrite)));
@@ -60,7 +64,6 @@ namespace DCLF::Features::Effects
 			// Everything else needs the forward epoch, as blended Lighting passes do.
 			if (!a_draw.opaque && !a_draw.decal && !Extensions::ObjectClassOn(Api::ObjectClass::Forward))
 				return Ineligible::AlphaBlend;
-			a_draw.particles = ParticleGeometryType(a_leaf.Type());
 			a_draw.blendMode = a_draw.blending ? DrawnBlendModeOf(*alpha) : (translucent && !a_draw.decal) ? 1u :
 			                                                                                                 0u;
 			return Ineligible::None;
@@ -169,7 +172,7 @@ namespace DCLF::Features::Effects
 		return a_leaf.Skinned() && (a_property.flags & Bit(Flag::kSkinned)) && (vertexDesc & kVertexSkinned);
 	}
 
-	std::uint32_t ParticleRejectionOf(const SceneCapture::LeafView& a_leaf, std::uint64_t a_flags)
+	std::uint32_t ParticleRejectionOf(const SceneCapture::LeafView& a_leaf)
 	{
 		// Particle passes are always hint 1. The engine's alpha setup gives an unblended one the blend mode 0, so it replaces what is behind it.
 		if (!Extensions::GeometryTypeOn(a_leaf.Type()))
@@ -177,14 +180,7 @@ namespace DCLF::Features::Effects
 		const auto* g = a_leaf.geometry;
 		if (!g || !ParticleGeometryType(a_leaf.Type()) || !g->particles.system || a_leaf.Skinned())
 			return kEffectVariantParticleClass;
-		std::uint32_t causes = 0;
-		if (!g->particles.data || !g->particles.capacity)
-			causes |= kEffectVariantParticleData;
-		if (g->particles.aligned && !g->particles.velocities)
-			causes |= kEffectVariantParticleAligned;
-		if (a_flags & (Bit(Flag::kDecal) | Bit(Flag::kDynamicDecal)))
-			causes |= kEffectVariantParticleDecal;
-		return causes;
+		return g->particles.data && g->particles.capacity ? 0u : kEffectVariantParticleData;
 	}
 
 	std::uint32_t EffectVariantsOf(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf)
@@ -193,7 +189,7 @@ namespace DCLF::Features::Effects
 		const std::uint64_t f = a_property.flags;
 		std::uint32_t variants = 0;
 		if (ParticleGeometryType(a_leaf.Type())) {
-			variants |= ParticleRejectionOf(a_leaf, f);
+			variants |= ParticleRejectionOf(a_leaf);
 		} else if (!IndexedGeometryType(a_leaf.Type()) && !DynamicGeometryType(a_leaf.Type())) {
 			variants |= kEffectVariantShape;
 		}
@@ -204,8 +200,6 @@ namespace DCLF::Features::Effects
 		if ((f & (Bit(Flag::kDecal) | Bit(Flag::kDynamicDecal))) &&
 			(!Extensions::ObjectClassOn(Api::ObjectClass::Decal) || ((f & Bit(Flag::kTempRefraction)) && (f & Bit(Flag::kDynamicDecal)))))
 			variants |= kEffectVariantDecal;
-		if (f & Bit(Flag::kBillboard))
-			variants |= kEffectVariantSkyObject;
 		return variants;
 	}
 
@@ -221,10 +215,8 @@ namespace DCLF::Features::Effects
 
 	Ineligible DeriveSkyEffectDescriptors(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, LightingDescriptors& a_out)
 	{
-		// The sky draws the pass itself, so the sky-object variant is no refusal here. A blend pair the alpha setup leaves as it finds it
-		// keeps the sky's blend mode at the draw.
-		const std::uint32_t variants = EffectVariantsOf(a_property, a_leaf);
-		if (!(variants & kEffectVariantSkyObject) || (variants & ~kEffectVariantSkyObject) || ParticleGeometryType(a_leaf.Type()))
+		// A blend pair the alpha setup leaves as it finds it keeps the sky's blend mode at the draw.
+		if (!(a_property.flags & Bit(Flag::kBillboard)) || EffectVariantsOf(a_property, a_leaf) || ParticleGeometryType(a_leaf.Type()))
 			return Ineligible::EffectVariant;
 		EffectDraw draw;
 		draw.blending = a_leaf.AlphaBlending();

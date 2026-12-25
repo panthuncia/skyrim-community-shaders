@@ -246,6 +246,8 @@ namespace SceneRenderer::Direct::detail
 		std::function<void()> colourDispatch;
 		bool depthRan = false;
 		SiteRun* forwardRun = nullptr;
+		// Whether a run of this frame clears and draws the refraction normals. A later one draws over them.
+		bool refractionBegun = false;
 		// The water mask's and surface's runs, opened by the colour commit and taken at their triggers.
 		std::array<SiteRun*, 2> waterRuns{};
 		std::shared_ptr<void> shadowState, viewState, familyState;
@@ -429,7 +431,7 @@ namespace SceneRenderer::Direct::detail
 	{
 		Whole,
 		Colour,   // first person's buckets, in a CPU-driven frame
-		Forward,  // first person's forward part
+		Forward,  // first person's forward part and its refraction normals
 	};
 
 	/**
@@ -447,7 +449,16 @@ namespace SceneRenderer::Direct::detail
 
 	void RecordShadowSite(SiteOut& a_out, SiteRun& a_run);
 	void RecordHostedDepthViews(SiteOut& a_out, SiteRun& a_run);
-	/** @brief A part of first person's colour, into a_images (the main colours its pass declares, then its depth target) or, without them, the commit's. */
+	/**
+	 * @brief Begins a rendering of the refraction normals a_target against a_depth, over a_width x a_height with a_minDepth to a_maxDepth.
+	 * a_clear: clear them as the engine's RENDER_NORMAL_CLEAR does, for the frame's first.
+	 */
+	void BeginRefractionNormals(rhi::CommandList& a_list, const SiteImages::Image& a_target, rhi::DescriptorSlot a_depth, std::uint32_t a_width, std::uint32_t a_height,
+		float a_minDepth, float a_maxDepth, bool a_clear, const char* a_name);
+	/**
+	 * @brief A part of first person's colour, into a_images (the main colours its pass declares, then for the forward part the refraction
+	 * normals, then its depth target) or, without them, the commit's.
+	 */
 	void RecordFirstPersonSite(SiteOut& a_out, SiteRun& a_run, const SiteImages* a_images, SitePart a_part);
 	void PrepareFamilies(FrameSlot& a_slot, SiteRun& a_run, const MainCommitInputs& a_inputs);
 	void RecordFamilies(SiteOut& a_out, SiteRun& a_run, bool a_depthPass);

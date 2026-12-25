@@ -49,18 +49,11 @@ namespace SceneRenderer::Api
 		LandBlend,
 	};
 
-	/**
-	 * @brief An engine Lighting technique whose objects the feature ports.
-	 *
-	 * - propertyFlags, geometryType: objects whose property has any of these flags belong to the feature whatever technique they use.
-	 *   They are DCLF's only while the geometry matches, otherwise they are not drawn.
-	 */
+	/** @brief An engine Lighting technique whose objects the feature ports. */
 	struct TechniqueContribution
 	{
 		std::uint32_t technique = ~0u;
 		std::uint32_t objectFlags = 0;
-		std::uint64_t propertyFlags = 0;
-		std::uint8_t geometryType = 0xFF;
 		ObjectExtras extras = ObjectExtras::None;
 	};
 

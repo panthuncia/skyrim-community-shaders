@@ -53,9 +53,7 @@ namespace SceneRenderer
 			std::uint32_t sun = a_layer ? 0u : StaticShadowBits(a_leaf, true);
 			std::uint32_t hint = 0;
 			if (a_layer) {
-				// Every pass of a layer is hint 12 (FUN_1414b2330). A translucent one is not modelled.
-				if (translucent)
-					return false;
+				// Every pass of a layer is hint 12 (FUN_1414b2330), whose draw applies no alpha property and does not blend.
 				hint = kLayerHint;
 			} else if (flags & 0x8004ull) {
 				// Refraction is one Utility RENDER_NORMAL pass, hint 4, whatever the alpha.

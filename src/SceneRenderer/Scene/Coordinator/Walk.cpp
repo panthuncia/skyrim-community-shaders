@@ -642,7 +642,7 @@ namespace SceneRenderer::Scene
 	void Coordinator::WriteLayer(RE::BSGeometry* a_geometry, const SceneCapture::LeafView& a_leaf, Tracked& a_tracked, std::uint32_t a_base, bool a_member, bool a_keepMember,
 		PartTimer& a_timer)
 	{
-		const auto* property = a_member ? SceneCapture::LeafView::Lighting(a_leaf.layer) : nullptr;
+		const auto* property = a_member && !Eligibility::EmptyLayer(a_leaf) ? SceneCapture::LeafView::Lighting(a_leaf.layer) : nullptr;
 		const std::uint32_t geometrySlot = property ? ResolveLayerGeometrySlot(*a_leaf.geometry, a_timer) : Tables::kSlotFree;
 		if (geometrySlot == Tables::kSlotFree) {
 			ReleaseLayerSlot(a_tracked);

@@ -447,8 +447,11 @@ namespace SceneRenderer::Draws::detail
 			lane.k1 = a_k1;
 			lane.bucketKey = a_input.pipelineIndex;
 			lane.pipelineSlot = a_input.recordIndex >> kRowPipelineShift;
-			if (tables && lane.pipelineSlot < tables->pipelines.size() && (tables->pipelines[lane.pipelineSlot].rasterFlags & kRasterParticleShader))
-				lane.flags |= Direct::kLaneForwardLast;
+			if (tables && lane.pipelineSlot < tables->pipelines.size()) {
+				const std::uint32_t raster = tables->pipelines[lane.pipelineSlot].rasterFlags;
+				lane.flags |= (raster & kRasterParticleShader) ? Direct::kLaneForwardLast : 0u;
+				lane.flags |= RasterRefraction(raster) ? Direct::kLaneRefraction : 0u;
+			}
 			return lane;
 		}
 		// A cull-only candidate has no sequences and sorts after every drawn lane.

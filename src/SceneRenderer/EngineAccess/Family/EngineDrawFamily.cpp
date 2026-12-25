@@ -596,4 +596,14 @@ namespace SceneRenderer::Family
 	{
 		return Recent().current.size() + Recent().previous.size();
 	}
+
+	void MarkRefractionNormals()
+	{
+		static constexpr Engine::Offset kNormalsBegun{ { 415291 }, { 528345 } };  // Byte. Set once the normals are cleared this frame.
+		static constexpr Engine::Offset kNormalsDrawn{ { 415292 }, { 528346 } };  // Byte. ISRefraction's IsActive reads it.
+		static REL::Relocation<std::uint8_t*> normalsBegun{ REL::Offset(kNormalsBegun) };
+		static REL::Relocation<std::uint8_t*> normalsDrawn{ REL::Offset(kNormalsDrawn) };
+		*normalsBegun = 1;
+		*normalsDrawn = 1;
+	}
 }

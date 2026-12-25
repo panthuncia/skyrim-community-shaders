@@ -27,10 +27,7 @@ namespace DCLF::Features::Lod
 
 		// Object LOD is a BSSubIndexTriShape and terrain LOD is a land block's BSTriShape.
 		constexpr std::uint64_t kObjectLodFlags = static_cast<std::uint64_t>(Flag::kLODObjects) | static_cast<std::uint64_t>(Flag::kHDLODObjects);
-		constexpr std::uint64_t kTerrainLodFlags = static_cast<std::uint64_t>(Flag::kLODLandscape);
 		constexpr auto kSubIndexTriShape = static_cast<std::uint8_t>(RE::BSGeometry::Type::kSubIndexTriShape);
-		constexpr auto kTriShape = static_cast<std::uint8_t>(RE::BSGeometry::Type::kTriShape);
-
 		constexpr auto kSubIndexLandTriShape = static_cast<std::uint8_t>(RE::BSGeometry::Type::kSubIndexLandTriShape);
 
 		void DrawnLandRanges(const void* a_shape, std::vector<Api::EntryRange>& a_out) { LodSegments::DrawnRanges(a_shape, a_out, true); }
@@ -58,13 +55,13 @@ namespace DCLF::Features::Lod
 			// and stay out of the water reflection, which the engine draws with the LOD techniques only. A sub-index shape elsewhere is drawn
 			// over its visible segments like any other shape.
 			for (const auto technique : { Technique::LODObjects, Technique::LODObjectHD })
-				a_context.RegisterTechnique({ .technique = static_cast<std::uint32_t>(technique), .propertyFlags = kObjectLodFlags, .geometryType = kSubIndexTriShape });
+				a_context.RegisterTechnique({ .technique = static_cast<std::uint32_t>(technique) });
 			a_context.RegisterGeometryType({ .geometryType = kSubIndexTriShape, .ported = true, .propertyFlags = kObjectLodFlags, .rootClass = static_cast<std::uint8_t>(Api::ObjectClass::LodObjects), .ranges = &DrawnShapeRanges,
 				// Tree Wind sways DynDOLOD's tree shapes.
 				.copy = &TreeWind::CopyLodShape });
 			a_context.RegisterGeometryType({ .geometryType = kSubIndexLandTriShape, .ported = true, .ranges = &DrawnLandRanges });
 			for (const auto technique : { Technique::LODLand, Technique::LODLandNoise })
-				a_context.RegisterTechnique({ .technique = static_cast<std::uint32_t>(technique), .propertyFlags = kTerrainLodFlags, .geometryType = kTriShape });
+				a_context.RegisterTechnique({ .technique = static_cast<std::uint32_t>(technique) });
 			// The gates register first, so their component runs before the segments' and every later feature's.
 			Gates::RegisterGates(a_context);
 			RegisterSegmentChannel(a_context);

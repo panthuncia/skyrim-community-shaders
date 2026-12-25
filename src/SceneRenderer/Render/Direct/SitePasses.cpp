@@ -294,7 +294,7 @@ namespace SceneRenderer::Direct
 				[resources = a_context.Shadow()](org::PassBuilder& a_builder) { DeclareShadowReads(a_builder, *resources); });
 		}
 
-		/** @brief A part of first person's colour, against kPOST_ZPREPASS_COPY: the buckets into kMAIN and the motion vectors, or the forward part into every main target. */
+		/** @brief A part of first person's colour, against kPOST_ZPREPASS_COPY: the buckets into kMAIN and the motion vectors, or the forward part into every main target and the refraction normals. */
 		std::shared_ptr<org::RenderPass> FirstPersonSite(const Api::PassContext& a_context, detail::SitePart a_part)
 		{
 			const auto& conditions = a_context.Conditions();
@@ -313,6 +313,8 @@ namespace SceneRenderer::Direct
 			auto colours = MainColours(*view->main);
 			if (a_part == detail::SitePart::Colour)
 				colours.resize(std::min<std::size_t>(colours.size(), 2));
+			else
+				colours.push_back(view->main->refractionNormals);
 			return MakeSitePass(Site::FirstPerson, std::move(colours), { view->target }, std::move(reads), a_part);
 		}
 

@@ -390,7 +390,16 @@ float GetProjectedV(float3 worldPosition)
 }
 #	endif
 
-#	if defined(VC) && (defined(DCLF_PARTICLE_PULL) || (defined(EFFECT_ORG) && defined(PARTICLES)))
+#	if defined(EFFECT_ORG) && (defined(PARTICLES) || defined(STRIP_PARTICLES))
+// A native menu scene's particles (MenuScenesNative.cpp) have no block of their own: their rows follow the draw's indexed texture
+// coordinates in the latch, pulled by the vertex's index in a quad index list.
+#		define EFFECT_ORG_PARTICLES
+float4 ParticleRow(uint a_row) { return asfloat(OrgLatch_EffectDraw.Load4(OrgOffset_EffectDraw + EFFECT_ORG_INDEXED_TEXCOORDS + 2048 + a_row * 16)); }
+#	elif defined(DCLF_PARTICLE_PULL)
+float4 ParticleRow(uint a_row) { return DCLFPalettes[a_row]; }
+#	endif
+
+#	if defined(VC) && (defined(DCLF_PARTICLE_PULL) || defined(EFFECT_ORG_PARTICLES))
 // R8G8B8A8_UNORM as the input assembler converts it (DCLFObjects.hlsli's DCLFUnorm4: c / 255 correctly rounded).
 float4 ParticleColor(uint a_packed)
 {
@@ -401,7 +410,7 @@ float4 ParticleColor(uint a_packed)
 }
 #	endif
 
-#	if (defined(DCLF_PARTICLE_PULL) || (defined(EFFECT_ORG) && defined(PARTICLES))) && !defined(STRIP_PARTICLES)
+#	if (defined(DCLF_PARTICLE_PULL) || defined(EFFECT_ORG_PARTICLES)) && !defined(STRIP_PARTICLES)
 // A particle's corner from its five rows (ParticleSnapshots::Expand writes them, back to front): the particle's four corners - the
 // position relative to the model bound's centre (the placement's translation carries it, as SetupGeometry's World does) and the colour
 // packed as FUN_140e51320 packs it, red lowest - then its subtexture rect, which the engine's vertex stage applies to the corner's
@@ -421,6 +430,41 @@ VS_INPUT ParticleCornerInput(uint a_corner, float4 a_vertex, float4 a_rect)
 }
 #	endif
 
+#	if (defined(DCLF_PARTICLE_PULL) || defined(EFFECT_ORG_PARTICLES)) && defined(STRIP_PARTICLES)
+// The strips' rows from a_block on, five a strip point (ParticleSnapshots.h, kRowsPerStripPoint), by the vertex's index in a quad
+// index list with two quads a point. The quads that start at a strip's points are its first ribbon's, then its second's, from point to
+// point, in the order and with the diagonal of the engine's triangle strip. Those left over are folded to a point.
+VS_INPUT StripInput(uint a_block, uint a_vertex)
+{
+	VS_INPUT input = (VS_INPUT)0;
+	const uint quad = a_vertex >> 2, corner = a_vertex & 3;
+	const uint2 strip = asuint(ParticleRow(a_block + (quad >> 1) * 5 + 4).zw);  // its first point and their count
+	const uint segments = max(strip.y, 1u) - 1u;
+	const uint at = quad - strip.x * 2;
+	[branch] if (at < segments * 2) {
+		const uint ribbon = at >= segments ? 1 : 0;
+		const uint side = corner < 2 ? 1 : 0;
+		const uint row = a_block + (strip.x + at - ribbon * segments + (corner == 1 || corner == 2 ? 1 : 0)) * 5;
+		input.Position = float4(ParticleRow(row + ribbon * 2 + side).xyz, 0);
+#		if defined(TEXCOORD)
+		input.TexCoord0 = float3(ParticleRow(row + 1).w, ParticleRow(row + 4)[side], 0);
+#		endif
+#		if defined(NORMALS) || defined(MOTIONVECTORS_NORMALS)
+		const uint packedNormal = asuint(ParticleRow(row + 2 + ribbon).w);
+		const float2 map = max(float2(int2(packedNormal << 16, packedNormal) >> 16) / 32767.0, -1.0);
+		float3 normal = float3(map, 1.0 - abs(map.x) - abs(map.y));
+		const float fold = saturate(-normal.z);
+		normal.xy += float2(normal.x >= 0 ? -fold : fold, normal.y >= 0 ? -fold : fold);
+		input.Normal = float4(normalize(normal) * 0.5 + 0.5, 0);
+#		endif
+#		if defined(VC)
+		input.Color = ParticleColor(asuint(ParticleRow(row).w));
+#		endif
+	}
+	return input;
+}
+#	endif
+
 #	if defined(DCLF_PARTICLE_PULL)
 struct VS_PARTICLE_INPUT
 {
@@ -428,60 +472,29 @@ struct VS_PARTICLE_INPUT
 };
 
 #		if defined(STRIP_PARTICLES)
-// The object's block (DCLFBoneOffset), five rows a strip point (ParticleSnapshots.h, kRowsPerStripPoint), by the vertex's index in a quad
-// index list with two quads a point. The quads that start at a strip's points are its first ribbon's, then its second's, from point to
-// point, in the order and with the diagonal of the engine's triangle strip. Those left over are folded to a point.
-VS_INPUT DCLFParticleInput(uint a_vertex)
-{
-	VS_INPUT input = (VS_INPUT)0;
-	const uint block = DCLFObjects[DCLFObjectIndex].DCLFBoneOffset;
-	const uint quad = a_vertex >> 2, corner = a_vertex & 3;
-	const uint2 strip = asuint(DCLFPalettes[block + (quad >> 1) * 5 + 4].zw);  // its first point and their count
-	const uint segments = max(strip.y, 1u) - 1u;
-	const uint at = quad - strip.x * 2;
-	[branch] if (at < segments * 2) {
-		const uint ribbon = at >= segments ? 1 : 0;
-		const uint side = corner < 2 ? 1 : 0;
-		const uint row = block + (strip.x + at - ribbon * segments + (corner == 1 || corner == 2 ? 1 : 0)) * 5;
-		input.Position = float4(DCLFPalettes[row + ribbon * 2 + side].xyz, 0);
-#			if defined(TEXCOORD)
-		input.TexCoord0 = float3(DCLFPalettes[row + 1].w, DCLFPalettes[row + 4][side], 0);
-#			endif
-#			if defined(NORMALS) || defined(MOTIONVECTORS_NORMALS)
-		const uint packedNormal = asuint(DCLFPalettes[row + 2 + ribbon].w);
-		const float2 map = max(float2(int2(packedNormal << 16, packedNormal) >> 16) / 32767.0, -1.0);
-		float3 normal = float3(map, 1.0 - abs(map.x) - abs(map.y));
-		const float fold = saturate(-normal.z);
-		normal.xy += float2(normal.x >= 0 ? -fold : fold, normal.y >= 0 ? -fold : fold);
-		input.Normal = float4(normalize(normal) * 0.5 + 0.5, 0);
-#			endif
-#			if defined(VC)
-		input.Color = ParticleColor(asuint(DCLFPalettes[row].w));
-#			endif
-	}
-	return input;
-}
+// The object's block (DCLFBoneOffset).
+VS_INPUT DCLFParticleInput(uint a_vertex) { return StripInput(DCLFObjects[DCLFObjectIndex].DCLFBoneOffset, a_vertex); }
 #		else
 // The object's block (DCLFBoneOffset), five rows a particle, by the vertex's index in the renderer's quad index list.
 VS_INPUT DCLFParticleInput(uint a_vertex)
 {
 	const uint corner = a_vertex & 3;
 	const uint row = DCLFObjects[DCLFObjectIndex].DCLFBoneOffset + (a_vertex >> 2) * 5;
-	return ParticleCornerInput(corner, DCLFPalettes[row + corner], DCLFPalettes[row + 4]);
+	return ParticleCornerInput(corner, ParticleRow(row + corner), ParticleRow(row + 4));
 }
 #		endif  // STRIP_PARTICLES
 #	endif  // DCLF_PARTICLE_PULL
 
-#	if defined(EFFECT_ORG) && defined(PARTICLES) && !defined(STRIP_PARTICLES)
-// A native menu scene's particles (MenuScenesNative.cpp) have no stream 1: their rows follow the draw's indexed texture coordinates
-// in the latch, five a particle, pulled by the vertex's index in the renderer's quad index list.
-#		define EFFECT_ORG_PARTICLE_ROWS (EFFECT_ORG_INDEXED_TEXCOORDS + 2048)
+#	if defined(EFFECT_ORG_PARTICLES)
+#		if defined(STRIP_PARTICLES)
+VS_INPUT OrgParticleInput(uint a_vertex) { return StripInput(0, a_vertex); }
+#		else
 VS_INPUT OrgParticleInput(uint a_vertex)
 {
-	const uint corner = a_vertex & 3;
-	const uint at = OrgOffset_EffectDraw + EFFECT_ORG_PARTICLE_ROWS + (a_vertex >> 2) * 80;
-	return ParticleCornerInput(corner, asfloat(OrgLatch_EffectDraw.Load4(at + corner * 16)), asfloat(OrgLatch_EffectDraw.Load4(at + 64)));
+	const uint corner = a_vertex & 3, row = (a_vertex >> 2) * 5;
+	return ParticleCornerInput(corner, ParticleRow(row + corner), ParticleRow(row + 4));
 }
+#		endif
 #	endif
 
 // Drawcall Limit Fix's builds have no input assembly: main pulls the vertex (DCLFParticleInput; DCLFPulledInput, below) and shades
@@ -843,7 +856,7 @@ VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 	const uint indexNumber = EffectDraw.FirstIndex + a_vertexID;
 	const uint indexWord = DeviceLoad(uint, DeviceRefAdd(EffectDraw.IndexAddress, (indexNumber * 2) & ~3u));
 	const uint index = (indexNumber & 1) ? (indexWord >> 16) : (indexWord & 0xFFFF);
-#			if defined(PARTICLES) && !defined(STRIP_PARTICLES)
+#			if defined(EFFECT_ORG_PARTICLES)
 	return DCLFShade(OrgParticleInput(index));
 #			else
 	DCLFStream first = { EffectDraw.VertexAddress, EffectDraw.VertexStride };

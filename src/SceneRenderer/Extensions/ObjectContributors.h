@@ -210,15 +210,6 @@ namespace SceneRenderer::Extensions
 	/** @brief The timing report's label for owner class entries. "owned" while none is registered. */
 	std::string_view OwnedEntriesLabel(bool a_withoutRecord);
 
-	/** @brief Objects whose property has any of propertyFlags are DCLF's only while the geometry type matches. */
-	struct PropertyFlagRule
-	{
-		std::uint64_t propertyFlags = 0;
-		std::uint8_t geometryType = 0xFF;
-	};
-	/** @brief Any thread, after InstallFeatures. Techniques that share a rule list it once. */
-	std::span<const PropertyFlagRule> PropertyFlagRules();
-
 	using ParentsTaken = std::array<std::array<bool, static_cast<std::size_t>(Api::ParentLeaves::Count)>, static_cast<std::size_t>(Api::EngineParent::Count)>;
 	/** @brief Any thread, after InstallFeatures. */
 	const ParentsTaken& RegisteredParents();

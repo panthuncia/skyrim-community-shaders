@@ -111,8 +111,6 @@ namespace SceneRenderer::Extensions
 			std::array<bool, static_cast<std::size_t>(Api::EntryClass::Count)> entryClassesTaken{};
 			TechniqueEntries techniques{};
 			// At most one property flag rule per technique.
-			std::array<PropertyFlagRule, kTechniqueSlots> propertyFlagRules{};
-			std::size_t propertyFlagRuleCount = 0;
 			GeometryTypesPorted geometryTypes{};
 			// Per geometry type, its contribution. geometryType 0xFF means none.
 			GeometryTypeContributions geometryTypeContributions{};
@@ -838,23 +836,12 @@ namespace SceneRenderer::Extensions
 
 			void RegisterTechnique(const Api::TechniqueContribution& a_technique) override
 			{
-				// A property flag rule must name the geometry type its flagged objects must be.
-				if (a_technique.technique >= kTechniqueSlots || (a_technique.propertyFlags && a_technique.geometryType >= kGeometryTypeSlots))
+				if (a_technique.technique >= kTechniqueSlots)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete technique contribution", feature));
 				auto& entry = lists.techniques[a_technique.technique];
 				if (entry.taken)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes technique {}, which another feature has", feature, a_technique.technique));
 				entry = { true, a_technique.objectFlags, a_technique.extras };
-				// Techniques that share a rule, like LODLand and LODLandNoise, add it once.
-				if (a_technique.propertyFlags) {
-					const PropertyFlagRule rule{ a_technique.propertyFlags, a_technique.geometryType };
-					const auto rules = std::span(lists.propertyFlagRules).first(lists.propertyFlagRuleCount);
-					const bool known = std::ranges::any_of(rules, [&rule](const PropertyFlagRule& a_rule) {
-						return a_rule.propertyFlags == rule.propertyFlags && a_rule.geometryType == rule.geometryType;
-					});
-					if (!known)
-						lists.propertyFlagRules[lists.propertyFlagRuleCount++] = rule;
-				}
 			}
 
 			void RegisterGeometryType(const Api::GeometryTypeContribution& a_type) override
@@ -1380,7 +1367,6 @@ namespace SceneRenderer::Extensions
 	const EntryClassRules& RegisteredEntryClassRules() { return Registered().entryClassRules; }
 	const OwnerClasses& RegisteredOwnerClasses() { return Registered().ownerClasses; }
 	std::string_view OwnedEntriesLabel(bool a_withoutRecord) { return a_withoutRecord ? Registered().ownedWithoutRecordLabel : Registered().ownedLabel; }
-	std::span<const PropertyFlagRule> PropertyFlagRules() { return std::span(Registered().propertyFlagRules).first(Registered().propertyFlagRuleCount); }
 	const CategoryRoots& RegisteredCategoryRoots() { return Registered().categoryRoots; }
 	const CategoryRootGathers& RegisteredCategoryRootGathers() { return Registered().categoryRootGathers; }
 	const Api::UnheldRootsContribution& RegisteredUnheldRoots() { return Registered().unheldRoots; }

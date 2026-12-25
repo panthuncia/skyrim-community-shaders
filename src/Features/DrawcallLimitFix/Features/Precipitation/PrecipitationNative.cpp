@@ -190,11 +190,6 @@ namespace DCLF::Features::Precipitation
 			if (!emitter)
 				return false;
 			using Type = RE::BSParticleShaderEmitter::EMITTER_TYPE;
-			const auto type = emitter->emitterType.get();
-			if (type != Type::kSnow && type != Type::kRain) {
-				NoteDropped("precipitation", "its emitter is neither snow nor rain", a_geometry.name.c_str() ? a_geometry.name.c_str() : "");
-				return false;
-			}
 			const auto& shape = static_cast<const RE::BSTriShape&>(a_geometry).GetTrishapeRuntimeData();
 			if (!shape.vertexCount || !data.rendererData)
 				return false;
@@ -205,7 +200,7 @@ namespace DCLF::Features::Precipitation
 			a_out.shape = reinterpret_cast<const Family::TriShape*>(data.rendererData);
 			a_out.triangles = shape.triangleCount;
 			a_out.radius = a_geometry.worldBound.radius;
-			a_out.technique = type == Type::kSnow ? 4u : kRainTechnique;
+			a_out.technique = emitter->emitterType.get() == Type::kSnow ? 4u : kRainTechnique;
 			const auto flags = property->flags.underlying();
 			a_out.depthMode = (flags & kZBufferTest) ? ((flags & kZBufferWrite) ? 3u : 1u) : 0u;
 			a_out.source.copy_from(ViewOf(Field<const void*>(property, kSourceTexture)));
