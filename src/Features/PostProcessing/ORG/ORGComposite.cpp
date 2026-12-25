@@ -226,12 +226,16 @@ namespace ORGPostChain
 
 				// Fused, Composite writes the grading's output or kMAIN (Fusion).
 				const auto fusion = a_builder.GetFusion();
-				const bool intoMain = fusion == Fusion::Converted || (fusion == Fusion::GradedLast && !a_builder.ReadsMain());
-				auto program = CompositeProgram(a_builder, contributors, intoMain);
+				const bool last = fusion == Fusion::Converted || fusion == Fusion::GradedLast;
+				const bool posted = last && a_builder.ReadsMain() && a_builder.Posted();
+				const bool intoMain = last && !a_builder.ReadsMain();
+				auto program = CompositeProgram(a_builder, contributors, intoMain || posted);
 				if (!program)
 					return nullptr;
 				Image image;
-				if (intoMain)
+				if (posted)
+					image = a_builder.Posted();
+				else if (intoMain)
 					image = a_builder.Main();
 				else if (Grades(fusion))
 					image = a_builder.CreateImage("PostProcessing::Composite::Graded", kGradedFormat, D3D11_BIND_RENDER_TARGET);

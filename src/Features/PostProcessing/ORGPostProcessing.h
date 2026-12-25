@@ -31,6 +31,9 @@ public:
 	/** @brief After the anchor ran: the graph ran the chain this frame. */
 	bool Ran() const;
 
+	/** @brief After the anchor ran: the chain left its result in ImageSpace::PostedScene, not in the display colour. */
+	bool Posted() const;
+
 	/** @brief A new shader generation: the next revision builds the chain's programs and client again. */
 	void ClearShaderCache();
 	~ORGPostProcessing();

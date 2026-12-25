@@ -217,6 +217,15 @@ namespace RenderGraph::Engine::ImageSpace
 	bool ChainSceneTargets(TonemapTargets& a_out);
 
 	/**
+	* @brief A display-sized transient in kMAIN's format. When Post Processing's chain reads its scene from the display colour, it writes
+	* its result here and the world chain's tonemap reads it, so no copy back is drawn. Null without Post Processing.
+	*/
+	const GraphResources::Resource* PostedScene();
+
+	/** @brief Whether this frame's world chain tonemap can read PostedScene. False for a menu's tonemap. Render owner. */
+	bool TonemapReadsPosted();
+
+	/**
 	* @brief Whether CS's steps draw the world chain's ImageSpace effects now, inside its RenderEndOfFrameEffects.
 	* Then the scene the HDR tonemap reads is in kMAIN, whatever target the engine names. CS's refraction step copies back into kMAIN,
 	* where the engine's refraction wrote kMAIN_COPY. Render owner.
