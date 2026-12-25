@@ -50,7 +50,7 @@ namespace ViewMedium
 	ViewAtmosphere::Medium SampleViewMedium(float3 position, float2 screenUV, SamplerState samplerState, bool fullCloudRay, float cloudFadeShare)
 	{
 		if (fullCloudRay && ViewAtmosphere::Enabled())
-			position = normalize(position) * ViewAtmosphere::Data[0].grids[2].depth.y;
+			position = normalize(position) * VIEW_ATMOSPHERE_PARAMETERS.grids[2].depth.y;
 		ViewAtmosphere::Medium medium = SampleHeightMedium(position, screenUV, samplerState);
 
 #ifdef PHYSICAL_SKY

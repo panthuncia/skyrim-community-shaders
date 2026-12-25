@@ -6,7 +6,7 @@
 // Dual-target (Common/OrgResources.hlsli). On the render graph every handle this program reads, its own and its headers',
 // comes from one table (ViewAtmosphere/MediumTableList.hlsli), written by ORGViewAtmosphereVolume. The push block holds
 // the shared constants, the table, the engine local shadows' latch, the farthest depth's size, the
-// grid the dispatch works on and the medium's parameters. Under D3D11 every declaration is the register it
+// grid the dispatch works on, the medium's parameters and the sun's shadow light. Under D3D11 every declaration is the register it
 // was, so FXC output is unchanged.
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES
@@ -42,7 +42,8 @@ struct ViewAtmosphereDepthPyramid
 	X(EXTERN_LATCH, ViewAtmosphereEngineShadows, EngineLocalShadow, 1) \
 	X(LATCH, ViewAtmosphereDepthPyramid, DepthPyramid, 2)              \
 	X(PUSH, uint, MediumLevel, 0)                                      \
-	X(EXTERN, Parameters, ViewAtmosphereConstants, 0)
+	X(EXTERN, Parameters, ViewAtmosphereConstants, 0)                  \
+	X(EXTERN, DirectionalShadowLightData, MediumShadowLight, 98)
 ORG_PUSH_BLOCK(VIEW_ATMOSPHERE_INJECT_PUSH(ORG_HANDLE))
 #if defined(CS_ORG_BINDLESS)
 ORG_RESOURCE(LATCH, ViewAtmosphereInjectTable, MediumTable, 0)
@@ -91,7 +92,13 @@ cbuffer MediumDispatch : register(b0)
 };
 #endif
 #include "Common/DirectionalShadowLightData.hlsli"
-ORG_HEADER_SRV(StructuredBuffer<DirectionalShadowLightData>, DirectionalShadowLights, 98)
+#if defined(CS_ORG_BINDLESS)
+ORG_RESOURCE(CBUFFER, DirectionalShadowLightData, MediumShadowLight, 98)
+#	define MEDIUM_SHADOW_LIGHT ORG_CB(MediumShadowLight)
+#else
+StructuredBuffer<DirectionalShadowLightData> DirectionalShadowLights : register(t98);
+#	define MEDIUM_SHADOW_LIGHT DirectionalShadowLights[0]
+#endif
 
 #if defined(TERRAIN_SHADOWS)
 #	include "TerrainShadows/TerrainShadows.hlsli"
@@ -101,11 +108,11 @@ float MediumVisibility(float3 position, out float atmosphereVisibility, out floa
 {
 	float visibility = 1.0;
 	if (VIEW_ATMOSPHERE_PARAMETERS.flags.z & 1u) {
-		const DirectionalShadowLightData light = DirectionalShadowLights[0];
+		// Members, not a copy: DXC cannot copy this struct out of a constant buffer.
 		const float depth = SharedData::GetScreenDepth(FrameBuffer::GetShadowDepth(position));
-		if (light.EndSplitDistances.y > 0.0 && depth < light.EndSplitDistances.y) {
-			const uint cascade = depth >= light.EndSplitDistances.x ? 1u : 0u;
-			const float3 posLS = mul(light.ShadowProj[cascade], float4(position + FrameBuffer::CameraPosAdjust.xyz, 1)).xyz;
+		if (MEDIUM_SHADOW_LIGHT.EndSplitDistances.y > 0.0 && depth < MEDIUM_SHADOW_LIGHT.EndSplitDistances.y) {
+			const uint cascade = depth >= MEDIUM_SHADOW_LIGHT.EndSplitDistances.x ? 1u : 0u;
+			const float3 posLS = mul(MEDIUM_SHADOW_LIGHT.ShadowProj[cascade], float4(position + FrameBuffer::CameraPosAdjust.xyz, 1)).xyz;
 			if (all(posLS.xy >= 0.0) && all(posLS.xy <= 1.0)) {
 				const float bias = SharedData::viewAtmosphereSettings.shadowBias;
 				visibility *= dot(float4(DirectionalShadowMap.GatherRed(LinearSampler, float3(posLS.xy, cascade)) > posLS.z - bias), 0.25);
@@ -176,6 +183,7 @@ namespace ExponentialHeightFog
 		return position;
 	}
 }
+#	define VOLUMETRIC_FOG_SHADOW_LIGHT MEDIUM_SHADOW_LIGHT
 #	include "ExponentialHeightFog/VolumetricFogLighting.hlsli"
 
 float4 AnalyticalFogSource(float3 position, float3 direction, float3 materialPosition, float visibility)

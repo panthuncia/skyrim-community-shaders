@@ -62,9 +62,9 @@ namespace
 	constexpr const char* kIntegrateShader = "ViewAtmosphere/Integrate.cs.hlsl";
 	constexpr const char* kPyramidBaseShader = "Common/HiZ/GrassHiZCS.hlsl";
 	constexpr const char* kPyramidMipsShader = "Common/HiZ/SPD.hlsl";
-	// LightScattering.cs.hlsl's push block: the shared handles, the table, the engine local shadows' latch, the pyramid's, the grid and the
-	// medium's parameters.
-	constexpr std::uint32_t kInjectWords = 4 + 2 + 2 + 2 + 1 + 1;
+	// LightScattering.cs.hlsl's push block: the shared handles, the table, the engine local shadows' latch, the pyramid's, the grid,
+	// the medium's parameters and the shadow light.
+	constexpr std::uint32_t kInjectWords = 4 + 2 + 2 + 2 + 1 + 1 + 1;
 	// Integrate.cs.hlsl's: the shared handles, the table, the grid and the medium's parameters.
 	constexpr std::uint32_t kIntegrateWords = 4 + 2 + 1 + 1;
 	constexpr std::uint32_t kGrids = 3;
@@ -125,19 +125,19 @@ namespace
 		float size[2]{};
 	};
 
-	/** @brief The latch: the directional shadow light (copied into the t98 buffer), the engine local shadows (b1), the pyramid's constants, the medium's
+	/** @brief The latch: the directional shadow light, the engine local shadows (b1), the pyramid's constants, the medium's
 	 *  parameters as the inject and integrate passes read them. */
 	struct LatchData
 	{
 		Deferred::DirectionalShadowLightData light{};
 		ExponentialHeightFog::EngineLocalShadows engineShadows{};
-		FarthestDepthSize farthestDepth;
+		alignas(org::ConstantViews::kAlignment) FarthestDepthSize farthestDepth;
 		std::uint32_t pyramidBase[4]{};  // HiZParameters: the depth's size, then the base's
 		std::uint32_t pyramidMips[4]{};  // SpdParameters
 		alignas(org::ConstantViews::kAlignment) ViewAtmosphere::Parameters parameters{};
 	};
 	constexpr std::uint32_t kEngineShadowsOffset = static_cast<std::uint32_t>(offsetof(LatchData, engineShadows));
-	static_assert(sizeof(Deferred::DirectionalShadowLightData) == ORGViewAtmosphereVolume::kLightBytes && kEngineShadowsOffset % 16 == 0 &&
+	static_assert(offsetof(LatchData, light) == 0 && kEngineShadowsOffset % 16 == 0 &&
 					  sizeof(ExponentialHeightFog::EngineLocalShadows) == 4 * 112,
 		"LightScattering.cs.hlsl's latch layout");
 
@@ -198,7 +198,6 @@ struct ORGViewAtmosphereVolume::Impl
 	std::shared_ptr<const void> nullOwner;
 	std::shared_ptr<org::LatchBlock> latch;
 	std::shared_ptr<RenderGraph::RunGate> gate;
-	std::unique_ptr<GraphResources::StructuredBuffer> lightBuffer;
 	// The ping-pong pair, sized as the atlas. Each version is born zero, which Written keeps from being read as history.
 	std::array<RenderGraph::Frame::DeclaredTexture3D, 2> pair;
 
@@ -264,17 +263,6 @@ void ORGViewAtmosphereVolume::Setup(const AtlasDeclaration& a_atlas)
 	state->latch = RenderGraph::MakeLatch("cs.view-atmosphere.volume.latch", static_cast<std::uint32_t>(sizeof(LatchData)));
 	state->gate = RenderGraph::RunGate::Create("cs.view-atmosphere.volume.gate", kEntries);
 
-	D3D11_BUFFER_DESC bufferDesc{};
-	bufferDesc.Usage = D3D11_USAGE_DEFAULT;
-	bufferDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-	bufferDesc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-	bufferDesc.StructureByteStride = kLightBytes;
-	bufferDesc.ByteWidth = kLightBytes;
-	state->lightBuffer = std::make_unique<GraphResources::StructuredBuffer>(bufferDesc, 1, "ViewAtmosphere::DirectionalShadowLights",
-		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
-	if (!*state->lightBuffer)
-		Impl::Fatal("the shadow light buffer could not be made");
-
 	// Graph only, never published: the inject pass alone reads them.
 	const GraphResources::Options history{ .lifetime = GraphResources::Lifetime::History, .versioned = true };
 	for (std::uint32_t i = 0; i < 2; ++i) {
@@ -338,7 +326,6 @@ std::shared_ptr<GraphResources::Texture2D> ORGViewAtmosphereVolume::AddPasses(co
 	injectTable[InjectSlot::MediumMsLut] = Bind::Published(ORGPhysicalSky::kMultiscatterLutId);
 	const std::shared_ptr<GraphResources::Texture2D> pyramid = impl->depthPyramid.Make(a_inputs.depthPyramid);
 	injectTable[InjectSlot::FarthestDepth] = Bind::Srv(*pyramid);
-	injectTable[InjectSlot::DirectionalShadowLights] = Bind::Srv(*impl->lightBuffer);
 	injectTable[InjectSlot::ViewAtmosphereData] = Bind::Srv(a_parameters);
 	injectTable[InjectSlot::TexTrLut] = Bind::Published(ORGPhysicalSky::kTransmittanceLutId);
 	injectTable[InjectSlot::TexDiskPhaseLut] = Bind::Published(ORGPhysicalSky::kDiskPhaseLutId);
@@ -402,7 +389,8 @@ std::shared_ptr<GraphResources::Texture2D> ORGViewAtmosphereVolume::AddPasses(co
 			a_builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = std::format("{}.inject.{}", direction, grid),
 				.program = injectProgram,
 				.bindings = { Bind::Shared(), Bind::Table(), Bind::Latch(kEngineShadowsOffset),
-					Bind::Latch(static_cast<std::uint32_t>(offsetof(LatchData, farthestDepth))), Bind::Handle(grid), constants },
+					Bind::Latch(static_cast<std::uint32_t>(offsetof(LatchData, farthestDepth))), Bind::Handle(grid), constants,
+					Bind::Constants(static_cast<std::uint32_t>(offsetof(LatchData, light))) },
 				.gate = Entry(history, false, grid),
 				.table = inject });
 		// The grids are separate boxes of the same textures, so one pass integrates them side by side.
@@ -423,11 +411,6 @@ std::shared_ptr<const org::LatchBlock> ORGViewAtmosphereVolume::Latch() const
 	return impl->latch;
 }
 
-const GraphResources::StructuredBuffer& ORGViewAtmosphereVolume::LightBuffer() const
-{
-	return *impl->lightBuffer;
-}
-
 std::shared_ptr<RenderGraph::RunGate> ORGViewAtmosphereVolume::Gate() const
 {
 	return impl->gate;
@@ -435,7 +418,6 @@ std::shared_ptr<RenderGraph::RunGate> ORGViewAtmosphereVolume::Gate() const
 
 void ORGViewAtmosphereVolume::RegisterResources(org::RenderGraph& a_graph, const GraphResources::Texture2D* a_depthPyramid) const
 {
-	impl->lightBuffer->Register(a_graph);
 	impl->pair[0]->Register(a_graph);
 	impl->pair[1]->Register(a_graph);
 	if (a_depthPyramid)

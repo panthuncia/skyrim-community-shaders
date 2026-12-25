@@ -10,7 +10,6 @@
 	X(MediumMsLut)                      \
 	X(FarthestDepth)                    \
 	X(MediumSource)                     \
-	X(DirectionalShadowLights)          \
 	X(ViewAtmosphereData)               \
 	X(TexTrLut)                         \
 	X(TexDiskPhaseLut)                  \

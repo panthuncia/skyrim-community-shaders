@@ -85,11 +85,8 @@ public:
 	std::shared_ptr<GraphResources::Texture2D> AddPasses(const Inputs& a_inputs, RenderGraph::AnchorPasses::Builder& a_builder, const GraphResources::Resource& a_luminance,
 		const GraphResources::Resource& a_transmittance, const GraphResources::Resource& a_parameters);
 
-	/** @brief The light data upload's source and target: the latch region and the buffer the inject pass reads at t98. */
+	/** @brief The latch the commit writes. The client's builder takes it. */
 	std::shared_ptr<const org::LatchBlock> Latch() const;
-	const GraphResources::StructuredBuffer& LightBuffer() const;
-	static constexpr std::uint32_t kLightOffset = 0;
-	static constexpr std::uint32_t kLightBytes = 352;
 
 	/** @brief The gate the commit opens. The client lists it. */
 	std::shared_ptr<RenderGraph::RunGate> Gate() const;

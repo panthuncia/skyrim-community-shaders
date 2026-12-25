@@ -109,8 +109,8 @@ namespace RenderGraph::AnchorPasses
 		/** @brief The pass's handle table, as a LATCH entry (two words). */
 		static Bind Table() { return { Kind::Table, nullptr, 0 }; }
 		/**
-		* @brief The pass's handle table, as a CBUFFER entry (one word). On NVIDIA a full-screen pass that uses many of its handles is faster
-		* with it on D3D12, but not every pass is (the fog's light injection is slower), so measure.
+		* @brief The pass's handle table, as a CBUFFER entry (one word). On NVIDIA many full-screen passes are faster with it on D3D12,
+		* but not every pass, so measure.
 		*/
 		static Bind ConstantTable() { return { Kind::ConstantTable, nullptr, 0 }; }
 		/** @brief Which of the pass's dispatches this is (Dispatch::steps), as a PUSH entry (one word). */
