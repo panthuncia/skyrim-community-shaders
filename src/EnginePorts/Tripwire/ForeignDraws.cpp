@@ -11,6 +11,7 @@
 #include "EnginePorts/Tripwire/ForeignDraws/SideObjects.h"
 #include "EnginePorts/Tripwire/GuestDevice.h"
 #include "EnginePorts/Tripwire/TripwireHandles.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/FrameClock.h"
 #include "RenderGraph/ImGuiBasicRHI.h"
 #include "RenderGraph/Mode.h"
@@ -444,6 +445,23 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			winrt::com_ptr<ID3D11Texture2D> staging;
 			bool dirty = false;    // written since its last copy into staging
 			bool reading = false;  // a copy into staging waits to be read
+
+			// WatchSideTextureMapped's watches.
+			SideMappedCallback onMapped;
+			std::shared_ptr<SideTextureMapping> mapping;  // staging is mapped until its reader is done
+			bool fresh = false;                           // its first contents wait for the lists recorded before the watch
+			bool making = false, unmade = false;          // staging is being made on a worker; it could not be made
+			bool loggedBusy = false;
+			std::chrono::steady_clock::time_point mapped;
+			float submitMs = 0, mapMs = 0;  // of the copy in flight: recording and flushing it, and mapping it
+			bool submitted = false;
+		};
+
+		/** @brief A mapped staging texture whose watch ended. It stays mapped until its reader is done. */
+		struct EndedMapping
+		{
+			winrt::com_ptr<ID3D11Texture2D> staging;
+			std::shared_ptr<SideTextureMapping> mapping;
 		};
 
 		struct SideWatches
@@ -451,34 +469,139 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			// Callbacks run under it, so UnwatchSideTexture returning means no callback of that watch runs any more.
 			std::mutex lock;
 			std::vector<SideWatch> watches;
-			std::atomic<std::uint32_t> count{ 0 };
+			std::vector<EndedMapping> ended;
+			std::atomic<std::uint32_t> count{ 0 };  // of both
+
+			void Count() { count.store(static_cast<std::uint32_t>(watches.size() + ended.size()), std::memory_order_release); }
 			std::uint64_t next = 1;
 		};
 
 		SideWatches& Watches()
 		{
-			static SideWatches s_watches;
-			return s_watches;
+			// Never destroyed: a worker may still read a mapped texture while the process ends.
+			static auto* s_watches = new SideWatches;
+			return *s_watches;
 		}
 
-		bool IsWatched(SideWatches& a_watches, const ID3D11Resource* a_resource)
-		{
-			return std::ranges::any_of(a_watches.watches, [&](const SideWatch& a_watch) { return a_watch.texture.get() == a_resource; });
-		}
-
-		/** @brief A write recorded in this thread's open list, kept for the present that runs the list. */
+		/**
+		 * @brief A write recorded in this thread's open list, kept for the present that runs the list. Kept for a texture nothing
+		 * watches too: its watch may start before the list runs. The address is only compared, never read through.
+		 */
 		void NoteListWriteOf(ID3D11Resource* a_resource)
 		{
-			auto& watches = Watches();
-			if (!a_resource || watches.count.load(std::memory_order_acquire) == 0 || !t_record)
+			if (!a_resource || !t_record || !NativeSide())
 				return;
-			{
-				std::scoped_lock lock(watches.lock);
-				if (!IsWatched(watches, a_resource))
-					return;
-			}
 			if (std::ranges::find(t_record->writes, a_resource) == t_record->writes.end())
 				t_record->writes.push_back(a_resource);
+		}
+
+		float Milliseconds(std::chrono::steady_clock::time_point a_since)
+		{
+			return std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - a_since).count();
+		}
+
+		/** @brief Makes a watch's staging texture on a worker: the render thread doesn't wait for that much memory. */
+		void MakeStagingLater(std::uint64_t a_token, const D3D11_TEXTURE2D_DESC& a_desc)
+		{
+			(void)::RenderGraph::Frame::Detach(::RenderGraph::Frame::Executor::Preparation, "side texture staging", [a_token, a_desc] {
+				auto* side = Side();
+				auto staging = side ? MakeStaging(*side, a_desc) : nullptr;
+				auto& watches = Watches();
+				std::scoped_lock lock(watches.lock);
+				const auto watch = std::ranges::find(watches.watches, a_token, &SideWatch::token);
+				if (watch == watches.watches.end())
+					return;
+				watch->making = false;
+				watch->unmade = !staging;
+				watch->staging = std::move(staging);
+			});
+		}
+
+		void Unmap(ID3D11DeviceContext* a_immediate, ID3D11Texture2D* a_staging, std::size_t a_levels)
+		{
+			for (std::size_t level = 0; level < a_levels; ++level)
+				a_immediate->Unmap(a_staging, static_cast<UINT>(level));
+		}
+
+		/** @brief Maps every level, without waiting. Null when that fails, or while the GPU has not finished the copy (a_stillDrawing). */
+		std::shared_ptr<SideTextureMapping> MapStaging(ID3D11DeviceContext* a_immediate, ID3D11Texture2D* a_staging, const D3D11_TEXTURE2D_DESC& a_desc, bool& a_stillDrawing)
+		{
+			a_stillDrawing = false;
+			auto mapping = std::make_shared<SideTextureMapping>();
+			mapping->desc = a_desc;
+			for (UINT level = 0; level < a_desc.MipLevels; ++level) {
+				D3D11_MAPPED_SUBRESOURCE mapped{};
+				const HRESULT hr = a_immediate->Map(a_staging, level, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped);
+				if (FAILED(hr) || !mapped.pData) {
+					a_stillDrawing = hr == DXGI_ERROR_WAS_STILL_DRAWING;
+					Unmap(a_immediate, a_staging, SUCCEEDED(hr) ? level + 1 : level);
+					if (!a_stillDrawing)
+						logger::warn("[ORG] foreign draws: a side texture ({}x{}, format {}) could not be read: map failed", a_desc.Width, a_desc.Height,
+							static_cast<int>(a_desc.Format));
+					return nullptr;
+				}
+				mapping->levels.push_back({ mapped.pData, mapped.RowPitch, mapped.DepthPitch });
+			}
+			return mapping;
+		}
+
+		/**
+		 * @brief RefreshSideWatches for a mapped watch: one step of copy, map, read and unmap. One copy is in flight at a time. A write
+		 * that comes meanwhile is copied after the unmap, with whatever the texture holds then. True when a copy was recorded.
+		 */
+		bool RefreshMapped(ID3D11DeviceContext* a_immediate, SideWatch& a_watch)
+		{
+			const auto start = std::chrono::steady_clock::now();
+			if (a_watch.mapping) {
+				if (a_watch.dirty && !std::exchange(a_watch.loggedBusy, true))
+					logger::info("[ORG] foreign draws: a plugin writes a material's texture ({}x{}, {:.1f} MB) again before its last contents were read; "
+								 "the newest contents follow after that (logged once per texture)",
+						a_watch.desc.Width, a_watch.desc.Height, a_watch.mapping->Bytes() / (1024.0 * 1024.0));
+				if (!a_watch.mapping->read.load(std::memory_order_acquire))
+					return false;
+				const float readMs = std::chrono::duration<float, std::milli>(start - a_watch.mapped).count();
+				Unmap(a_immediate, a_watch.staging.get(), a_watch.mapping->levels.size());
+				a_watch.mapping = nullptr;
+				static std::atomic<std::uint32_t> s_logged{ 0 };
+				if (s_logged.fetch_add(1, std::memory_order_relaxed) < 16)
+					logger::info("[ORG] foreign draws: read a side texture ({}x{}); render thread: submit {:.3f} ms, map {:.3f} ms, unmap {:.3f} ms; mapped for {:.1f} ms",
+						a_watch.desc.Width, a_watch.desc.Height, a_watch.submitMs, a_watch.mapMs, Milliseconds(start), readMs);
+				if (!a_watch.dirty)
+					// Freed on a worker, as it was made.
+					(void)::RenderGraph::Frame::Detach(::RenderGraph::Frame::Executor::Preparation, "side texture staging", [staging = std::move(a_watch.staging)] {});
+			}
+			if (a_watch.reading) {
+				bool stillDrawing = false;
+				auto mapping = MapStaging(a_immediate, a_watch.staging.get(), a_watch.desc, stillDrawing);
+				if (stillDrawing)
+					return false;
+				a_watch.reading = false;
+				a_watch.mapMs = Milliseconds(start);
+				a_watch.mapped = std::chrono::steady_clock::now();
+				a_watch.mapping = mapping;
+				a_watch.onMapped(std::move(mapping));
+				if (a_watch.mapping)
+					return false;
+			}
+			if (!a_watch.dirty || a_watch.making)
+				return false;
+			if (!a_watch.staging) {
+				if (std::exchange(a_watch.unmade, false)) {
+					a_watch.dirty = false;
+					a_watch.onMapped(nullptr);
+				} else {
+					a_watch.making = true;
+					MakeStagingLater(a_watch.token, a_watch.desc);
+				}
+				return false;
+			}
+			const auto submit = std::chrono::steady_clock::now();
+			a_immediate->CopyResource(a_watch.staging.get(), a_watch.texture.get());
+			a_watch.submitMs = Milliseconds(submit);
+			a_watch.submitted = true;
+			a_watch.dirty = false;
+			a_watch.reading = true;
+			return true;
 		}
 
 		/**
@@ -497,7 +620,18 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			auto* immediate = side->immediate.get();
 			std::scoped_lock lock(watches.lock);
 			bool copied = false;
+			if (std::erase_if(watches.ended, [&](const EndedMapping& a_ended) {
+					if (!a_ended.mapping->read.load(std::memory_order_acquire))
+						return false;
+					Unmap(immediate, a_ended.staging.get(), a_ended.mapping->levels.size());
+					return true;
+				}))
+				watches.Count();
 			for (auto& watch : watches.watches) {
+				if (watch.onMapped) {
+					copied |= RefreshMapped(immediate, watch);
+					continue;
+				}
 				if (watch.reading && !watch.dirty) {
 					SideTextureContents contents;
 					bool stillDrawing = false;
@@ -520,8 +654,26 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 					copied = true;
 				}
 			}
-			if (copied)
+			if (copied) {
+				const auto start = std::chrono::steady_clock::now();
 				immediate->Flush();
+				const float ms = Milliseconds(start);
+				for (auto& watch : watches.watches)
+					if (std::exchange(watch.submitted, false))
+						watch.submitMs += ms;
+			}
+		}
+
+		/** @brief Native's present, after its lists ran: the first contents of new watches have what those lists drew. */
+		void BeginFreshWatches()
+		{
+			auto& watches = Watches();
+			if (watches.count.load(std::memory_order_acquire) == 0)
+				return;
+			std::scoped_lock lock(watches.lock);
+			for (auto& watch : watches.watches)
+				if (std::exchange(watch.fresh, false))
+					watch.dirty = true;
 		}
 
 		// Private data every overlay texture carries. A plugin may keep its own view of one that a resize replaced (IsOverlay).
@@ -1976,7 +2128,28 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		watch.token = watches.next++;
 		const auto token = watch.token;
 		watches.watches.push_back(std::move(watch));
-		watches.count.store(static_cast<std::uint32_t>(watches.watches.size()), std::memory_order_release);
+		watches.Count();
+		return token;
+	}
+
+	std::uint64_t WatchSideTextureMapped(ID3D11Texture2D* a_texture, SideMappedCallback a_onMapped)
+	{
+		SideWatch watch;
+		if (!a_onMapped || !IsReadableSideTexture(a_texture, watch.desc))
+			return 0;
+		watch.texture.copy_from(a_texture);
+		watch.onMapped = std::move(a_onMapped);
+		watch.fresh = watch.making = true;
+		const auto desc = watch.desc;
+		std::uint64_t token = 0;
+		{
+			auto& watches = Watches();
+			std::scoped_lock lock(watches.lock);
+			token = watch.token = watches.next++;
+			watches.watches.push_back(std::move(watch));
+			watches.Count();
+		}
+		MakeStagingLater(token, desc);
 		return token;
 	}
 
@@ -1985,9 +2158,16 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		if (!a_token)
 			return;
 		auto& watches = Watches();
+		SideWatch ended;  // its textures go after the lock
 		std::scoped_lock lock(watches.lock);
-		std::erase_if(watches.watches, [&](const SideWatch& a_watch) { return a_watch.token == a_token; });
-		watches.count.store(static_cast<std::uint32_t>(watches.watches.size()), std::memory_order_release);
+		const auto watch = std::ranges::find(watches.watches, a_token, &SideWatch::token);
+		if (watch == watches.watches.end())
+			return;
+		ended = std::move(*watch);
+		watches.watches.erase(watch);
+		if (ended.mapping)
+			watches.ended.push_back({ std::move(ended.staging), std::move(ended.mapping) });
+		watches.Count();
 	}
 
 	void NoteSideWrite(ID3D11Resource* a_resource)
@@ -2003,7 +2183,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
 	void NoteListWrite(ID3D11View* a_view)
 	{
-		if (!a_view || Watches().count.load(std::memory_order_acquire) == 0)
+		if (!a_view || !t_record || !NativeSide())
 			return;
 		winrt::com_ptr<ID3D11Resource> resource;
 		a_view->GetResource(resource.put());
@@ -2055,6 +2235,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			/** @brief After the last run: collects the staging resources plugins read, and sends the work on. */
 			void Finish()
 			{
+				BeginFreshWatches();
 				ran |= Readbacks::Collect(side);
 				if (ran)
 					side.immediate->Flush();

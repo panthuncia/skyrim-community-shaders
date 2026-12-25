@@ -207,6 +207,12 @@ namespace Testing
 	/** @brief The "tint" command (Tint.cpp): effect data on an object with no engine effect behind it, as plugins put it. */
 	void RegisterTintCommand();
 
+	/** @brief The "plugin-texture" command (PluginTexture.cpp): a texture another plugin makes, on the player's hair. */
+	void RegisterPluginTextureCommand();
+
+	/** @brief The "plugin-texture" command's writes, queued to the main thread. Once per step clock frame. */
+	void TickPluginTexture();
+
 	/** @brief The "unreported-writes" command's sample, queued to the main thread. Once per step clock frame. */
 	void TickUnreportedWrites();
 

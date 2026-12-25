@@ -597,6 +597,20 @@ Responsive Foliage 2.1 does this each time a plant bends, and reports nothing, s
 The test command `unreported-writes <frames>,<player|radius>[,report]` finds such stores: it logs each hidden bit, buffer and position
 that changed with no report, and with `report` it also reports them, which shows whether a report is all a mod needs.
 
+### Plugins that give a material a texture of their own
+
+A plugin that recolours hair or skin can make the texture itself with `CreateTexture2D` and store its view in a `NiSourceTexture`. In
+native mode that texture belongs to the side device, and the graph cannot read it. So the first material that names it gets a native
+copy (`src/EnginePorts/Textures/SideTextures.h`). The object joins the scene once the copy is there.
+
+- The copy follows the plugin's later draws, clears, copies, updates, maps and mips on the same texture. One copy is made at a time, from the
+  newest contents, on a worker, and the material draws with the last complete one meanwhile. Nothing is compared per frame.
+- It lives as long as the view and takes as much video memory again: 21 MB for 2048x2048 RGBA8 with mips.
+- Another view stored in a material that is drawn already has to be reported (`NotifyWritten` with `SWF_FIELD_MATERIAL`).
+- Texture arrays and multisampled textures are not copied. The log says so once, and the material draws without the texture.
+
+The test command `plugin-texture <rrggbb>`, `again=<rrggbb>`, `every=<n>` or `check` puts such a texture on the player's hair and draws it again.
+
 ### Plugins that tint an object
 
 A plugin that highlights an object puts a `BSEffectShaderData` on its Lighting properties, as an engine shader effect does but with no
