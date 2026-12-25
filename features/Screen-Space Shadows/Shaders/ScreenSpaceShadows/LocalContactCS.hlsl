@@ -262,6 +262,13 @@ float GetWeight(uint i, float3 position, float3 normal, out float falloff)
 	Output[id] = result;
 }
 #else
+// DXC makes a branch of a scalar ?:, which here costs a third of the pass. FXC has no select().
+#	if defined(CS_ORG_BINDLESS)
+#		define CONTACT_SELECT(c, a, b) select(c, a, b)
+#	else
+#		define CONTACT_SELECT(c, a, b) ((c) ? (a) : (b))
+#	endif
+
 // Smooths with a tent reaching 8 texels to each side. That is a 4x4 average of trace texels applied twice: it cancels
 // the ray pattern and, unlike a single average, leaves no visible blocks. Only texels at a similar depth count.
 groupshared float2 Texels[12 * 12];  // Trace texels the group's tents cover
@@ -308,7 +315,7 @@ groupshared uint AnyShadow;
 			weight += dot(w, 1.0);
 		}
 		// The minimum weight fades lone texels, whose estimate comes from a bad normal on an edge.
-		result.x = weight > 0.0 ? sum / max(weight, 2.0) : -1.0;
+		result.x = CONTACT_SELECT(weight > 0.0, sum / max(weight, 2.0), -1.0);
 	}
 	Output[id] = result;
 }

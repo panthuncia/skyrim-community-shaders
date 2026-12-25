@@ -289,9 +289,14 @@ bool SampleHistory(ViewAtmosphere::Parameters info, ViewAtmosphere::Grid grid, f
 	const SharedData::PhysSkyData sky = SharedData::physSkyData;
 	float3 rayleigh, mie, extinction;
 	PhysSky::GetMediumCoefficients(position, rayleigh, mie, extinction);
-	float3 light = AtmosphereLight(0u, position, direction, sky.sunDir, sky.sunlightColor, rayleigh, mie, atmosphereVisibility, diffuseVisibility);
-	light += AtmosphereLight(1u, position, direction, sky.masserDir, sky.masserColor, rayleigh, mie, atmosphereVisibility, diffuseVisibility);
-	light += AtmosphereLight(2u, position, direction, sky.secundaDir, sky.secundaColor, rayleigh, mie, atmosphereVisibility, diffuseVisibility);
+	float3 light = 0.0;
+	// A real loop: unrolled, the three copies of the light code need so many registers that fewer waves fit on the GPU.
+	[loop] for (uint i = 0u; i < 3u; i++)
+	{
+		const float3 lightDir = i == 0u ? sky.sunDir : (i == 1u ? sky.masserDir : sky.secundaDir);
+		const float3 color = i == 0u ? sky.sunlightColor : (i == 1u ? sky.masserColor : sky.secundaColor);
+		light += AtmosphereLight(i, position, direction, lightDir, color, rayleigh, mie, atmosphereVisibility, diffuseVisibility);
+	}
 	light *= sky.apLumMix;
 	float fogExtinction = 0.0;
 #ifdef EXP_HEIGHT_FOG

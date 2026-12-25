@@ -62,29 +62,6 @@ float3x3 getBasis(float3 N)
 	return float3x3(T, B, N);
 }
 
-// D - Dominant reflection direction
-float2x3 getKernelBasis(float3 D, float3 N, float roughness = 1.0, float anisoFade = 1.0)
-{
-	float3x3 basis = getBasis(N);
-
-	float3 T = basis[0];
-	float3 B = basis[1];
-
-	float NoD = dot(N, D);
-	if (NoD < 0.999) {
-		float3 R = reflect(-D, N);
-		T = normalize(cross(N, R));
-		B = cross(R, T);
-
-		float skewFactor = lerp(0.5 + 0.5 * roughness, 1.0, NoD);
-		skewFactor = lerp(skewFactor, 1.0, anisoFade);
-
-		B /= skewFactor;
-	}
-
-	return float2x3(T, B);
-}
-
 // TODO: spinning blur
 float2x2 getRotationMatrix(float noise)
 {
@@ -115,7 +92,8 @@ float2x2 getRotationMatrix(float noise)
 
 	const float2 pixelDirRBViewspaceSizeAtCenterZ = depth.xx * SsgiFrame.NDCToViewMul.xy * RCP_OUT_FRAME_DIM;
 	const float worldRadius = radius * pixelDirRBViewspaceSizeAtCenterZ.x;
-	float2x3 TvBv = getKernelBasis(normal, normal);  // D = N
+	const float3x3 basis = getBasis(normal);
+	float2x3 TvBv = float2x3(basis[0], basis[1]);
 	float halfAngle = Math::HALF_PI;
 
 	TvBv[0] *= worldRadius;
@@ -141,7 +119,8 @@ float2x2 getRotationMatrix(float noise)
 		float3 viewSamplePos = pos + TvBv[0] * poissonOffset.x + TvBv[1] * poissonOffset.y;
 		float2 screenPosSample = FrameBuffer::ViewToUV(viewSamplePos);
 
-		if (any(screenPosSample < 0) || any(screenPosSample > 1)) {
+		// One test: DXC makes a branch of each side of an ||.
+		if (any(min(screenPosSample, 1 - screenPosSample) < 0)) {
 			continue;
 		}
 
@@ -162,14 +141,12 @@ float2x2 getRotationMatrix(float noise)
 
 		w = max(w, 0.01);
 
-		if (w > 1e-8) {
-			ySum += srcIlY.SampleLevel(samplerPointClamp, uvSample * INTERNAL_FRAME_SCALE, 0) * w;
-			coCgSum += srcIlCoCg.SampleLevel(samplerPointClamp, uvSample * INTERNAL_FRAME_SCALE, 0) * w;
+		ySum += srcIlY.SampleLevel(samplerPointClamp, uvSample * INTERNAL_FRAME_SCALE, 0) * w;
+		coCgSum += srcIlCoCg.SampleLevel(samplerPointClamp, uvSample * INTERNAL_FRAME_SCALE, 0) * w;
 #if defined(TEMPORAL_DENOISER)
-			fSum += srcAccumFrames.SampleLevel(samplerPointClamp, uvSample * INTERNAL_FRAME_SCALE, 0) * w;
+		fSum += srcAccumFrames.SampleLevel(samplerPointClamp, uvSample * INTERNAL_FRAME_SCALE, 0) * w;
 #endif
-			wSum += w;
-		}
+		wSum += w;
 	}
 
 	outIlY[dtid] = ySum / wSum;
