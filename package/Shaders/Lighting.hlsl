@@ -2023,7 +2023,7 @@ void DCLFTextureFeedback(float2 a_uv, uint2 a_pixel)
 		return;
 	// MaterialRowHeader (DrawPipelines.h, at kMaterialRowHeader 768): the animated row, the slot, the buffer's ref.
 #		if defined(DCLF_PULLED)
-	const uint3 feedback = DCLFMaterialLoad(uint3, DCLFMaterialRowAddress, 768 + 4);
+	const uint3 feedback = DCLFRowUint3(DCLFMaterialRowAddress, 768 + 4);
 #		else
 	const DeviceRef row = DCLFMaterialRowRef(DCLFMaterialRowAddress);  // the push data's is the layout's device address
 	const uint3 feedback = DeviceLoad(uint3, DeviceRefAdd(row, 768 + 4), 4);
@@ -5180,19 +5180,24 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 #	endif
 }
 #	if defined(DCLF_PULLED)
-// The draw's rows (refs, from its sequence's: the pipeline row's, then the material row's), and the blocks the pulled source reads
-// from them (ShaderPrograms.cpp, PulledLightingSource), before anything reads them.
-void DCLFRowStatics(uint4 a_rows)
+#		if !defined(DCLF_BOUND_ROWS)
+// The draw's rows as refs, from its sequence's: the pipeline row's, then the material row's.
+void DCLFSetRows(uint4 a_rows)
 {
 	DCLFPipelineRowAddress = a_rows.xy;
 	DCLFMaterialRowAddress.ref = a_rows.zw;
+}
+#		endif
+// The blocks the pulled source reads from the draw's rows (ShaderPrograms.cpp, PulledLightingSource), before anything reads them.
+void DCLFRowStatics()
+{
 	DCLFPerTechniqueStatics();
 	DCLFPerMaterialStatics();
 	DCLFPerGeometryStatics();
 	DCLFPermutationStatics();
 #		if defined(DCLF_BINDLESS)
 #			if defined(EMAT) && defined(LANDSCAPE)
-	DCLFTerrainHelperFlags = DCLFMaterialLoad(uint, DCLFMaterialRowAddress, kDCLFMaterialFeatureFlags);
+	DCLFTerrainHelperFlags = DCLFRowUint(DCLFMaterialRowAddress, kDCLFMaterialFeatureFlags);
 #			endif
 	// A reflection face's draws are reflection draws, as on D3D11: the pipeline row is shared with the main view's.
 	if (DCLFViewBits.x & kDCLFViewReflection)
@@ -5218,7 +5223,8 @@ void main(DCLF_DEPTH_ALPHA_VS_OUTPUT input)
 #				if defined(EMAT) && defined(TRUE_PBR) && !defined(FACEGEN)
 	[branch] if (meshVariation)
 	{
-		DCLFRowStatics(DCLFSequenceRows(DCLFDrawSequence(input.DCLFDraw.w)));
+		DCLFSetRows(DCLFSequenceRows(DCLFDrawSequence(input.DCLFDraw.w)));
+		DCLFRowStatics();
 		meshVariation = !(SharedData::extendedMaterialSettings.EnableParallax && (PBRFlags & PBR::Flags::HasDisplacement) != 0);
 	}
 #				endif
@@ -5276,7 +5282,10 @@ DCLF_PULLED_OUTPUT DCLFPulledPixel(PS_INPUT input, bool frontFace, uint a_instan
 #		endif
 	const DeviceRef sequence = DCLFDrawSequence(a_instance);
 	DCLFObjectWord = DCLFSequenceObjectWord(sequence);
-	DCLFRowStatics(DCLFSequenceRows(sequence));
+#		if !defined(DCLF_BOUND_ROWS)
+	DCLFSetRows(DCLFSequenceRows(sequence));
+#		endif
+	DCLFRowStatics();
 	DCLFPixelObjectStatics();
 #		if defined(DCLF_TERRAIN_BAKE)
 	return DCLFTerrainBakePS(input);

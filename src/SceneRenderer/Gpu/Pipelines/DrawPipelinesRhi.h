@@ -13,8 +13,10 @@
 #include <utility>
 #include <vector>
 
+#include "RenderGraph/Backend.h"
 #include "SceneRenderer/Api/DeferredRanges.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
+#include "SceneRenderer/Gpu/Pipelines/FrameSource.h"
 #include "SceneRenderer/Gpu/ShapeFields.h"
 
 namespace SceneRenderer
@@ -64,6 +66,9 @@ namespace SceneRenderer
 		std::array<std::vector<std::uint8_t>, Api::kDeferredRanges> deferredStencil;
 		rhi::PipelineLayoutHandle zLayout{};
 		rhi::CommandSignatureHandle zDrawSignature{};
+		// The signature of the plain colour and decal depth pipelines' draws (plainColour, plainLean, plainDry, plainDepth). With bound rows
+		// it also binds each draw's rows (kSequenceBoundRowsOffset), else it is zDrawSignature.
+		rhi::CommandSignatureHandle colourDrawSignature{};
 		// Null while it waits or once it failed.
 		rhi::PipelineHandle refraction{};
 		rhi::PipelineHandle refractionLines{};  // for line lists, null until one asks for it
@@ -82,7 +87,7 @@ namespace SceneRenderer
 		{
 			using enum FieldUse;
 			const auto& [layout_, classes_, classOf_, zGroups_, zPipelines_, zAlphaTested_, zMarkPipelines_, plainColour_, plainLean_, plainDry_, colour_, depth_, plainDepth_, deferred_,
-				deferredAlternate_, deferredStencil_, zLayout_, zDrawSignature_, refraction_, refractionLines_, refractionFormat_, refractionLayout_, refractionDrawSignature_, version_, valid_] = *this;
+				deferredAlternate_, deferredStencil_, zLayout_, zDrawSignature_, colourDrawSignature_, refraction_, refractionLines_, refractionFormat_, refractionLayout_, refractionDrawSignature_, version_, valid_] = *this;
 			return std::make_tuple(FieldOf("indirect.valid", valid_), FieldOf<Versioned>("indirect.layout", layout_), FieldOf<Versioned>("indirect.classes", classes_),
 				FieldOf<Versioned>("indirect.classOf", classOf_), FieldOf<Versioned>("indirect.zGroups", zGroups_), FieldOf<Versioned>("indirect.zPipelines", zPipelines_),
 				FieldOf<Versioned>("indirect.zAlphaTested", zAlphaTested_), FieldOf<Versioned>("indirect.zMarkPipelines", zMarkPipelines_),
@@ -90,12 +95,32 @@ namespace SceneRenderer
 				FieldOf<Versioned>("indirect.plainDepth", plainDepth_), FieldOf<Versioned>("indirect.deferred", deferred_),
 				FieldOf<Versioned>("indirect.deferredAlternate", deferredAlternate_),
 				FieldOf<Versioned>("indirect.deferredStencil", deferredStencil_), FieldOf<Versioned>("indirect.zLayout", zLayout_),
-				FieldOf<Versioned>("indirect.zDrawSignature", zDrawSignature_),
+				FieldOf<Versioned>("indirect.zDrawSignature", zDrawSignature_), FieldOf<Versioned>("indirect.colourDrawSignature", colourDrawSignature_),
 				// The refraction pipelines are the catalog's own, not part of the set version.
 				FieldOf("indirect.refraction", refraction_), FieldOf("indirect.refractionLines", refractionLines_), FieldOf("indirect.refractionFormat", refractionFormat_), FieldOf("indirect.refractionLayout", refractionLayout_),
 				FieldOf("indirect.refractionDrawSignature", refractionDrawSignature_), FieldOf<KeyOnly>("indirect.version", version_));
 		}
 	};
+
+	/**
+	 * @brief A record of the frame slot's draw buffer: a prefix, then an IndirectDraw (Direct/Recorder.h) of kIndirectDrawBytes. The
+	 * prefix is what a command signature may set before the draw. With bound rows, the pipeline and material rows' device addresses.
+	 * Else the instance word, for D3D12 below Shader Model 6.8. The pulled stages get the stride as DCLF_DRAW_RECORD_STRIDE.
+	 */
+	inline std::uint32_t IndirectDrawPrefix() { return ::RenderGraph::Backend::BoundDrawRows() ? 16u : 4u; }
+	inline std::uint32_t IndirectDrawStride() { return IndirectDrawPrefix() + kIndirectDrawBytes; }
+
+	/** @brief With bound rows, the arguments of a draw that binds them: the pipeline row's address, the material row's, then the draw's own. */
+	inline std::array<rhi::IndirectArg, FrameSource::kBoundRows + 1> BoundRowsDrawArguments()
+	{
+		std::array<rhi::IndirectArg, FrameSource::kBoundRows + 1> arguments{};
+		for (std::uint32_t row = 0; row < FrameSource::kBoundRows; ++row) {
+			arguments[row].kind = rhi::IndirectArgKind::ConstantBuffer;
+			arguments[row].u.constantBuffer = { FrameSource::kBoundRowSpace, row };
+		}
+		arguments.back().kind = rhi::IndirectArgKind::DrawIndexed;
+		return arguments;
+	}
 
 	/**
 	 * @brief Any thread. The main set version of a_catalog. The main targets' formats are fixed at setup, so a published set

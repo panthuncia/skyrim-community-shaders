@@ -118,6 +118,20 @@ namespace SceneRenderer::Draws
 	 */
 	inline std::uint64_t PlainDrawArgumentsOffset() { return ::RenderGraph::Backend::D3D12InstanceWord() ? kSequenceDrawOffset - 4 : kSequenceDrawOffset; }
 
+	/** @brief A plain draw's signature and where its arguments start in a sequence. */
+	struct PlainDraws
+	{
+		rhi::CommandSignatureHandle signature{};
+		std::uint64_t argumentsOffset = 0;
+	};
+	/** @brief The Z-prepass's and the deferred ranges' plain draws, whose stages read their rows by the draw's instance. */
+	inline PlainDraws PlainDepthDraws(const IndirectState& a_state) { return { a_state.zDrawSignature, PlainDrawArgumentsOffset() }; }
+	/** @brief The plain colour and decal depth pipelines' draws, which bind their rows where Backend::BoundDrawRows says so. */
+	inline PlainDraws PlainColourDraws(const IndirectState& a_state)
+	{
+		return { a_state.colourDrawSignature, ::RenderGraph::Backend::BoundDrawRows() ? kSequenceBoundRowsOffset : PlainDrawArgumentsOffset() };
+	}
+
 	/** @brief The push words of a plain bucket draw whose records start at a_first of the sequences. */
 	inline void PushBucketDrawWords(rhi::CommandList& a_commands, RenderGraph::BufferRef a_sequencesRef, std::uint64_t a_first, bool a_offsetDepth = false)
 	{
@@ -130,18 +144,18 @@ namespace SceneRenderer::Draws
 	}
 
 	/** @brief Where a pass's plain bucket draws read their sequences and count words. a_countWordBase is the first bucket's word. */
-	inline org::services::BucketedDrawSource PlainBucketSource(rhi::CommandSignatureHandle a_signature, rhi::ResourceHandle a_sequences, rhi::ResourceHandle a_counts,
+	inline org::services::BucketedDrawSource PlainBucketSource(const PlainDraws& a_draws, rhi::ResourceHandle a_sequences, rhi::ResourceHandle a_counts,
 		std::uint64_t a_countWordBase = 0)
 	{
-		return { a_signature, a_sequences, sizeof(DrawSequence), PlainDrawArgumentsOffset(), a_counts, a_countWordBase };
+		return { a_draws.signature, a_sequences, sizeof(DrawSequence), a_draws.argumentsOffset, a_counts, a_countWordBase };
 	}
 
 	/** @brief One plain bucket's counted draw: a_capacity sequences from a_first, counted by word a_bucket of a_counts. */
-	inline void RecordBucketDraw(rhi::CommandList& a_commands, rhi::CommandSignatureHandle a_signature, rhi::ResourceHandle a_sequences, RenderGraph::BufferRef a_sequencesRef,
+	inline void RecordBucketDraw(rhi::CommandList& a_commands, const PlainDraws& a_draws, rhi::ResourceHandle a_sequences, RenderGraph::BufferRef a_sequencesRef,
 		std::uint64_t a_first, rhi::PipelineHandle a_pipeline, rhi::ResourceHandle a_counts, std::uint32_t a_bucket, std::uint32_t a_capacity, bool a_offsetDepth = false)
 	{
 		const org::services::BucketRange bucket{ 0, a_capacity };
-		org::services::RecordBuckets(a_commands, PlainBucketSource(a_signature, a_sequences, a_counts, a_bucket), a_first, std::span(&bucket, 1),
+		org::services::RecordBuckets(a_commands, PlainBucketSource(a_draws, a_sequences, a_counts, a_bucket), a_first, std::span(&bucket, 1),
 			[&](rhi::CommandList& a_list, const org::services::BucketRange&, std::uint64_t a_record) {
 				a_list.BindPipeline(a_pipeline);
 				PushBucketDrawWords(a_list, a_sequencesRef, a_record, a_offsetDepth);

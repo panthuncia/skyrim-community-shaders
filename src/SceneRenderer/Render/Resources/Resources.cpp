@@ -35,9 +35,16 @@ namespace SceneRenderer::Draws
 	namespace
 	{
 		// The main, shadow and view setups' programs, queued at CS's setup (SetupPrograms). The setups run in frames and never build.
+		// DCLF_BOUND_ROWS: the sequences hold each draw's row addresses before its arguments (kSequenceBoundRowsOffset).
+		std::vector<std::pair<std::wstring, std::wstring>> SequenceDefines()
+		{
+			if (!::RenderGraph::Backend::BoundDrawRows())
+				return {};
+			return { { L"DCLF_BOUND_ROWS", L"1" } };
+		}
 		ComputeProgram::Desc BuildDrawsDesc(const wchar_t* a_entry = L"main")
 		{
-			return { .source = kBuildDrawsShader, .entry = a_entry, .constantWords = kBuildDrawsConstantWords };
+			return { .source = kBuildDrawsShader, .entry = a_entry, .constantWords = kBuildDrawsConstantWords, .defines = SequenceDefines() };
 		}
 		// The main and view setups share this one.
 		const SetupPrograms::Compute kBuildDraws{ "DCLF BuildDraws", [] { return BuildDrawsDesc(); } };
@@ -53,7 +60,7 @@ namespace SceneRenderer::Draws
 		} };
 		const SetupPrograms::Compute kShadowViews{ "DCLF shadow views", [] { return BuildDrawsDesc(L"ShadowViews"); } };
 		const SetupPrograms::Compute kForwardSort{ "DCLF forward sort",
-			[] { return ComputeProgram::Desc{ .source = kForwardSortShader, .constantWords = kForwardSortConstantWords }; } };
+			[] { return ComputeProgram::Desc{ .source = kForwardSortShader, .constantWords = kForwardSortConstantWords, .defines = SequenceDefines() }; } };
 		// OMS's scatter, built for DrawSequence: each class's first slot is staged in instanceCount and its first sort key in
 		// firstInstance, and the sorted sequences get 1 and 0 back there.
 		const SetupPrograms::Compute kSortScatter{ "DCLF draw sort", [] {

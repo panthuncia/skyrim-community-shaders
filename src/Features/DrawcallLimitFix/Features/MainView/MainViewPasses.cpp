@@ -93,7 +93,7 @@ namespace SceneRenderer::Draws
 			const RenderGraph::BufferRef sequencesRef = SceneRenderer::Draws::RecordingBufferRef(a_recording, a_bindings.sequences);
 			const std::uint64_t phaseBase = a_prepared.phaseTwo ? std::uint64_t(frame.sequenceDraws) : 0;
 			auto drawCall = [&](const PassFrame::ZCall& a_call, bool a_offsetDepth) {
-				RecordBucketDraw(commands, frame.indirect.zDrawSignature, sequences, sequencesRef, phaseBase + a_call.first, a_call.pipeline, counts, a_call.bucket,
+				RecordBucketDraw(commands, PlainDepthDraws(frame.indirect), sequences, sequencesRef, phaseBase + a_call.first, a_call.pipeline, counts, a_call.bucket,
 					a_call.capacity, a_offsetDepth);
 			};
 			// Near terrain twins draw with Terrain Blending's depth offset, as its depth hook does (OFFSET_DEPTH).
@@ -305,7 +305,7 @@ namespace SceneRenderer::Draws
 				const RenderGraph::BufferRef sequencesRef = SceneRenderer::Draws::RecordingBufferRef(a_recording, a_bindings.sequences);
 				const auto counts = a_recording.Resolve(a_bindings.classCounts).GetHandle();
 				a_buckets([&](std::uint32_t a_first, rhi::PipelineHandle a_pipeline, std::uint32_t a_countWord, std::uint32_t a_capacity) {
-					RecordBucketDraw(commands, frame.indirect.zDrawSignature, sequences, sequencesRef, a_first, a_pipeline, counts, a_countWord, a_capacity);
+					RecordBucketDraw(commands, PlainColourDraws(frame.indirect), sequences, sequencesRef, a_first, a_pipeline, counts, a_countWord, a_capacity);
 				});
 			};
 			// Plain draws in a pass of device-generated calls need their layout and frame push data set again.

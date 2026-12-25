@@ -20,6 +20,9 @@ namespace SceneRenderer::FrameSource
 	inline constexpr std::uint32_t kBoundBlockSpaces = 2;
 	// The bound frame textures (Options::boundTextures): texture register n is register(tn, space11).
 	inline constexpr std::uint32_t kBoundTextureSpace = kBoundBlockSpace + kBoundBlockSpaces;
+	// The draw's bound rows (Common/DCLFObjects.hlsli, DCLF_BOUND_ROWS): register(b0, space12) the pipeline row, b1 the material row.
+	inline constexpr std::uint32_t kBoundRowSpace = kBoundTextureSpace + 1;
+	inline constexpr std::uint32_t kBoundRows = 2;
 
 	struct Options
 	{

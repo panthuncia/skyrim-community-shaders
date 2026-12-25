@@ -121,7 +121,8 @@ namespace SceneRenderer::Draws
 			constants.phase = 1;
 			constants.threads = kEntryGroups * kGroupThreads;
 			RecordDispatch(a_recording, *a_frame.program, constants, kEntryGroups);
-			if (a_frame.outerBarriers)
+			// Draws that bind a row of the copy read it as a constant buffer, and the graph's barrier for its readers names only shader reads.
+			if (a_frame.outerBarriers || ::RenderGraph::Backend::BoundDrawRows())
 				commands.Barriers(batch);
 		}
 

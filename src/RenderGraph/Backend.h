@@ -37,6 +37,17 @@ namespace RenderGraph::Backend
 	 */
 	bool D3D12InstanceWord();
 
+	/** @brief The D3D12 device's creator calls it once, before SetActive: whether each draw should bind its rows (BoundDrawRows). */
+	void SetBoundDrawRows(bool a_bound);
+
+	/**
+	 * @brief Whether a plain draw binds its pipeline and material rows as constant buffers, whose addresses its indirect arguments
+	 * hold, so Lighting's colour pixel stage reads them without a heap index. Needs a device where such arguments are fast
+	 * (IndirectCommandsFeatureInfo::fastConstantBufferArguments) and draws without D3D12InstanceWord's root constant. Else the stage
+	 * reads the rows as raw buffers, by the draw's instance.
+	 */
+	bool BoundDrawRows();
+
 	/** @brief Whether this build has BasicRHI's D3D12 backend (the CS_ORG_D3D12 CMake option). */
 	bool D3D12Built();
 }

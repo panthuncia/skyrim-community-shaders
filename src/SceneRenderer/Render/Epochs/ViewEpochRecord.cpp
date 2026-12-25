@@ -371,7 +371,7 @@ namespace SceneRenderer
 						commands.SetIndexBuffer(pool);
 						const auto counts = a_recording.Resolve(a_bindings.bucketCounts).GetHandle();
 						org::services::RecordBuckets(commands,
-							PlainBucketSource(frame.indirect.zDrawSignature, sequences, counts, std::uint64_t(phaseFaces + f) * frame.latchLayout.buckets),
+							PlainBucketSource(mode == DrawMode::Depth ? PlainDepthDraws(frame.indirect) : PlainColourDraws(frame.indirect), sequences, counts, std::uint64_t(phaseFaces + f) * frame.latchLayout.buckets),
 							std::uint64_t(phaseFaces + f) * frame.sequenceDraws,
 							frame.buckets, [&](rhi::CommandList& a_list, const ViewFrame::Bucket& a_bucket, std::uint64_t a_record) {
 								a_list.BindPipeline(mode == DrawMode::Depth ? a_bucket.depth : a_bucket.colour);

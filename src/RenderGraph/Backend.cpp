@@ -10,6 +10,7 @@ namespace RenderGraph::Backend
 	{
 		std::atomic<rhi::Backend> s_active{ rhi::Backend::Vulkan };
 		std::atomic<bool> s_d3d12StartInstance{ false };
+		std::atomic<bool> s_boundDrawRows{ false };
 	}
 
 	rhi::Backend Requested()
@@ -43,6 +44,17 @@ namespace RenderGraph::Backend
 	bool D3D12InstanceWord()
 	{
 		return IsD3D12() && !s_d3d12StartInstance.load(std::memory_order_acquire);
+	}
+
+	void SetBoundDrawRows(bool a_bound)
+	{
+		s_boundDrawRows.store(a_bound, std::memory_order_release);
+		logger::info("[ORG] Draw rows: {}", a_bound ? "constant buffers each draw binds" : "raw buffer reads");
+	}
+
+	bool BoundDrawRows()
+	{
+		return s_boundDrawRows.load(std::memory_order_acquire);
 	}
 
 	bool D3D12Built()

@@ -299,7 +299,7 @@ namespace SceneRenderer
 	{
 		auto stages = Parse<2>({ a_program->vertex, a_program->pixel });
 		CheckPulledBindings(stages[0], false);
-		CheckPulledBindings(stages[1], true);
+		CheckPulledBindings(stages[1], true, true);
 		auto built = std::make_shared<rhi::PipelinePtr>();
 		PipelineDesc desc(a_zLayout, a_program->vertex, a_program->pixel, a_targets.depth);
 		desc.raster.rs.cull = a_cull;

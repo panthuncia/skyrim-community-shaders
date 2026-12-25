@@ -101,9 +101,22 @@ namespace SceneRenderer
 	// The rows the frame's copy of the animated rows holds, pushed with its ref. A row at or past it draws the installed row.
 	inline constexpr std::uint32_t kDirectDrawPushAnimatedRowCount = kDirectDrawPushDrawRecords + 2;
 	static_assert(kDirectDrawPushAnimatedRowCount < kDrawPushInstance);
+	// With bound rows (Backend::BoundDrawRows), the draw's pipeline and material rows' device addresses, which the layout binds as
+	// constant buffers. An indirect draw's arguments set the constant buffers themselves, so only a direct draw pushes these words.
+	inline constexpr std::uint32_t kDrawPushBoundRows = kDirectDrawPushAnimatedRowCount + 2;
+	inline constexpr std::uint32_t kDrawPushBoundRowWords = 4;
+	static_assert(kDrawPushBoundRows % 2 == 0 && kDrawPushBoundRows + kDrawPushBoundRowWords <= kDrawPushInstance);
+	/** @brief sizeof(IndirectDraw) (Direct/Recorder.h). A prefix comes before it in a record (IndirectDrawPrefix). */
+	inline constexpr std::uint32_t kIndirectDrawBytes = 28;
 	/** @brief Where a DrawSequence's draw arguments start. The shadow views' plain indexed draws read them. */
 	inline constexpr std::uint32_t kSequenceDrawOffset = 116;
 	static_assert(offsetof(DrawSequence, indexCount) == kSequenceDrawOffset);
+	/**
+	 * @brief With bound rows, where a plain draw's arguments start when they name its rows: the pipeline and material rows' addresses in
+	 * place of the index buffer view, which only a device-generated draw reads, then the draw's arguments (BuildDrawsCS, StoreShadowSequence).
+	 */
+	inline constexpr std::uint32_t kSequenceBoundRowsOffset = kSequenceDrawOffset - 16;
+	static_assert(offsetof(DrawSequence, indexBufferAddress) == kSequenceBoundRowsOffset);
 	// The shadow views' layout. A draw pushes its material row address and object word. The rest is pushed once per view.
 	// One row table serves every view.
 	inline constexpr std::uint32_t kShadowPushWords = 14;

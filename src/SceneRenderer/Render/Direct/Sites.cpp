@@ -1303,7 +1303,7 @@ namespace SceneRenderer::Direct::detail
 			args[1].kind = rhi::IndirectArgKind::DrawIndexed;
 			rhi::CommandSignatureDesc desc{};
 			desc.args = { args, 2 };
-			desc.byteStride = sizeof(IndirectDraw);
+			desc.byteStride = IndirectDrawStride();
 			const std::array<rhi::PipelineLayoutHandle, 2> bound{ layouts.main, layouts.shadow };
 			for (std::size_t i = 0; i < bound.size(); ++i) {
 				auto& entry = s.layoutSignatures[i];
@@ -1329,11 +1329,22 @@ namespace SceneRenderer::Direct::detail
 				draw.kind = rhi::IndirectArgKind::DrawIndexed;
 				rhi::CommandSignatureDesc desc{};
 				desc.args = { &draw, 1 };
-				desc.byteStride = sizeof(IndirectDraw);
+				desc.byteStride = IndirectDrawStride();
 				if (s.device.CreateCommandSignature(desc, {}, s.indirectSignature) != rhi::Result::Ok) {
 					logger::error("[DCLF] CPU pipeline: the indirect draws' signature could not be made; its views draw directly");
 					return;
 				}
+			}
+			if (::RenderGraph::Backend::BoundDrawRows() && !s.rowsSignature) {
+				const auto layouts = GetDirectDrawLayouts();
+				if (!layouts.main.valid())
+					return;
+				const auto args = BoundRowsDrawArguments();
+				rhi::CommandSignatureDesc desc{};
+				desc.args = { args.data(), static_cast<std::uint32_t>(args.size()) };
+				desc.byteStride = IndirectDrawStride();
+				if (s.device.CreateCommandSignature(desc, layouts.main, s.rowsSignature) != rhi::Result::Ok || !s.rowsSignature)
+					::RenderGraph::Fatal("Drawcall Limit Fix", "the signature of the indirect draws that bind their rows could not be made");
 			}
 			// D3D12 below Shader Model 6.8 writes the instance word through a per-layout signature. Else the draws start past it.
 			const bool instanceWord = ::RenderGraph::Backend::D3D12InstanceWord();
@@ -1345,19 +1356,20 @@ namespace SceneRenderer::Direct::detail
 			a_slot.indirect = {};
 			// D3D12 refuses unordered access on an upload-heap buffer. The GPU only reads these records, so make it without.
 			const bool unordered = !::RenderGraph::Backend::IsD3D12();
-			a_slot.drawBuffer = org::Buffer::CreateShared(rhi::ContentLifetime::Transient, rhi::HeapType::HostVisibleCoherent, std::uint64_t(capacity) * sizeof(IndirectDraw), unordered);
+			a_slot.drawBuffer = org::Buffer::CreateShared(rhi::ContentLifetime::Transient, rhi::HeapType::HostVisibleCoherent, std::uint64_t(capacity) * IndirectDrawStride(), unordered);
 			a_slot.drawBuffer->SetName("cs.dclf.cpu.indirect-draws");
 			auto resource = a_slot.drawBuffer->GetAPIResource();
 			void* mapped = nullptr;
 			resource.Map(&mapped);
 			// Only the CPU writes the draws, before the passes that read them are submitted, so the graph has nothing to order.
-			const RenderGraph::BufferRef ref = RenderGraph::MakeBufferRef(s.device, resource.GetHandle(), 0, std::source_location::current());
+			const RenderGraph::BufferRef ref = RenderGraph::MakeBufferRef(s.device, resource.GetHandle(), IndirectDrawPrefix(), std::source_location::current());
 			if (!mapped || !ref) {
 				logger::error("[DCLF] CPU pipeline: the indirect draws' buffer has no {}; its views draw directly", mapped ? "buffer view ref" : "mapping");
 				return;
 			}
-			a_slot.indirect = { s.indirectSignature->GetHandle(), instanceWord ? std::span<const LayoutSignature>(s.layoutSignatures) : std::span<const LayoutSignature>{}, instanceWord ? 0u : offsetof(IndirectDraw, indexCount), resource.GetHandle(),
-				ref, static_cast<IndirectDraw*>(mapped), capacity, &a_slot.drawCursor };
+			a_slot.indirect = { s.indirectSignature->GetHandle(), instanceWord ? std::span<const LayoutSignature>(s.layoutSignatures) : std::span<const LayoutSignature>{},
+				s.rowsSignature ? s.rowsSignature->GetHandle() : rhi::CommandSignatureHandle{}, instanceWord ? 0u : IndirectDrawPrefix(), resource.GetHandle(), ref,
+				static_cast<std::byte*>(mapped), capacity, &a_slot.drawCursor };
 		}
 	}
 
