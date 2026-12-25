@@ -49,6 +49,8 @@ namespace SceneRenderer::Extensions
 
 	/** @brief Main thread, once, at the end of InstallFeatures. */
 	void ResolveLightVolumes(const Api::LightVolumesContribution& a_registered);
+	/** @brief Main thread, once, at the end of InstallFeatures. */
+	void ResolveViewMedium(const Api::ViewMediumContribution& a_registered);
 	/** @brief Any thread, after InstallFeatures. */
 	const LightVolumesEntry& LightVolumes();
 	/** @brief Render thread, once per colour commit. The frame's volumes, or nothing without a contribution. */
@@ -58,6 +60,10 @@ namespace SceneRenderer::Extensions
 	 * (CS_DCLF_LEAN). Unset: only on NVIDIA's D3D12, whose shaders pay for code that is present and idle.
 	 */
 	bool LeanDrawsWanted();
+	/** @brief As LeanDrawsWanted, for the forward draws' lean programs. */
+	bool LeanForwardWanted();
+	/** @brief Render thread, at the forward epoch. Whether the frame's forward draws take their lean programs. */
+	bool LeanForwardNow();
 	/** @brief Any thread. Draws every object with its full program, or lets the frame decide again (the test command dclf:lean). */
 	void EnableLeanDraws(bool a_on);
 	/** @brief Render thread, once per colour commit. The frame's light spheres for the lean draws, or none when no draw may be lean. */

@@ -486,9 +486,19 @@ namespace SceneRenderer
 	bool DrawPipelines::Impl::LeanEligible(const PipelineKey& a_key)
 	{
 		const std::uint32_t flags = a_key.rasterFlags;
-		if (KeyFamily(flags) != Api::ProgramFamily::Count || RasterDecalGroup(flags) || RasterTerrainGroup(flags) || RasterForward(flags) || ShaderPrograms::LateDepthOf(a_key))
+		const auto family = KeyFamily(flags);
+		if (RasterForward(flags))
+			return Extensions::LeanForwardWanted() && (family == Api::ProgramFamily::Count || family == Api::ProgramFamily::Effect) && !RasterRefraction(flags);
+		if (!Extensions::LeanDrawsWanted() || family != Api::ProgramFamily::Count || RasterDecalGroup(flags) || RasterTerrainGroup(flags) || ShaderPrograms::LateDepthOf(a_key))
 			return false;
 		return BoundReachOf(a_key.passDescriptor) != BoundReach::Unknown;
+	}
+
+	DrawPipelines::Impl::Lane::Lean::Program& DrawPipelines::Impl::Lane::Lean::Of(const PipelineKey& a_key)
+	{
+		const auto family = KeyFamily(a_key.rasterFlags);
+		auto& shaders = ShaderPrograms::Get();
+		return programs[RasterForward(a_key.rasterFlags) ? 1 : 0][family == Api::ProgramFamily::Count ? shaders.LightingProgramId(a_key) : shaders.FamilyProgramId(family, a_key)];
 	}
 
 	org::services::PipelinePayload DrawPipelines::Impl::BuildLean(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const Built& a_full,
@@ -514,7 +524,7 @@ namespace SceneRenderer
 	{
 		auto& lean = lane.lean;
 		++lean.generation;
-		lean.programs.clear();
+		lean.programs = {};
 		lean.pipelines.clear();
 		lean.asked.clear();
 		lean.pending.clear();
@@ -536,7 +546,7 @@ namespace SceneRenderer
 				logger::error("[DCLF] lean {} of {} failed; its draws keep the full program: {}", a_done.compile ? "program" : "pipeline", DescribeKey(a_done.key),
 					a_done.artifact.error);
 			if (a_done.compile) {
-				auto& program = lean.programs[ShaderPrograms::Get().LightingProgramId(a_done.key)];
+				auto& program = lean.Of(a_done.key);
 				program.program = std::move(a_done.program);
 				program.failed = !program.program;
 				lean.pending.insert(lean.pending.end(), program.waiting.begin(), program.waiting.end());
@@ -565,7 +575,7 @@ namespace SceneRenderer
 	{
 		auto& l = lane;
 		auto& lean = l.lean;
-		if (!Extensions::LeanDrawsWanted() || !l.input || !l.input->lighting || !zLayout)
+		if (!(Extensions::LeanDrawsWanted() || Extensions::LeanForwardWanted()) || !l.input || !l.input->lighting || !zLayout)
 			return;
 		// Full pipelines come first. The last one's completion runs this pass again.
 		if (precompile.pending.load(std::memory_order_relaxed) || buildsInFlight.load(std::memory_order_relaxed) || !l.programWaiters.empty())
@@ -590,7 +600,7 @@ namespace SceneRenderer
 			const auto full = l.setPipelines[index];
 			if (!full || !static_cast<const Built*>(full.get())->colourState)
 				continue;
-			auto& program = lean.programs[ShaderPrograms::Get().LightingProgramId(key)];
+			auto& program = lean.Of(key);
 			if (program.failed)
 				continue;
 			if (!lean.compiled && !lean.built)
@@ -601,7 +611,10 @@ namespace SceneRenderer
 				if (std::exchange(program.asked, true))
 					continue;
 				++lean.inFlight;
-				ShaderPrograms::Get().CompileLean(key, *l.input->lighting,
+				const auto family = KeyFamily(key.rasterFlags);
+				const auto* shader = family == Api::ProgramFamily::Count ? static_cast<const RE::BSShader*>(l.input->lighting) :
+				                                                           static_cast<const RE::BSShader*>(l.input->familySource[static_cast<std::size_t>(family)]);
+				ShaderPrograms::Get().CompileLean(key, *shader,
 					[completions = completions, key, generation = lean.generation](std::shared_ptr<const ShaderPrograms::LeanProgram> a_program, std::string a_error) {
 						completions->lean.Push({ key, generation, true, std::move(a_program), { {}, std::move(a_error) } });
 						WakePipelineLane();
@@ -610,7 +623,7 @@ namespace SceneRenderer
 			}
 			lean.asked[index] = 1;
 			++lean.inFlight;
-			org::services::BuildPipeline(BackgroundSubmitter(std::make_shared<BackgroundBuild>()), [device = device, layout = zLayout->GetHandle(), full, program = program.program, name = fmt::format("Lighting lean vs {:08X} ps {:08X} flags {:08X} runtime {:08X} {:08X}", key.vertexDescriptor, key.pixelDescriptor, key.rasterFlags, key.runtimeVertex, key.runtimePixel)] { return BuildLean(device, layout, *static_cast<const Built*>(full.get()), *program, name); }, [completions = completions, key, generation = lean.generation](org::services::LiveBuild a_built) {
+			org::services::BuildPipeline(BackgroundSubmitter(std::make_shared<BackgroundBuild>()), [device = device, layout = zLayout->GetHandle(), full, program = program.program, name = fmt::format("{} lean vs {:08X} ps {:08X} flags {:08X} runtime {:08X} {:08X}", KeyFamily(key.rasterFlags) == Api::ProgramFamily::Count ? std::string_view("Lighting") : Extensions::ProgramFamilyOf(KeyFamily(key.rasterFlags)).keyName, key.vertexDescriptor, key.pixelDescriptor, key.rasterFlags, key.runtimeVertex, key.runtimePixel)] { return BuildLean(device, layout, *static_cast<const Built*>(full.get()), *program, name); }, [completions = completions, key, generation = lean.generation](org::services::LiveBuild a_built) {
 					completions->lean.Push({ key, generation, false, {}, { std::move(a_built.payload), std::move(a_built.error) } });
 					WakePipelineLane(); });
 		}
@@ -1089,9 +1102,12 @@ namespace SceneRenderer
 			// D3D12 builds only the pulled pipelines.
 			if (!DrawPipelines::Get().impl->d3d12)
 				desc.Create(a_device, built->pipelines[variant], fmt::format("{} {}", a_keyName, depthOnly ? "depth" : "color"));
-			if (!depthOnly)
+			if (!depthOnly) {
+				if (LeanEligible(a_key))
+					built->colourState = std::make_shared<const PipelineColourState>(PipelineColourState{ a_program->pulledVertex, desc.raster, desc.depth, desc.blend, desc.targets,
+						desc.depthFormat, desc.topology });
 				BuildPulledColour(a_device, a_zLayout, a_program->pulledVertex, a_program->pulledPixel, desc, a_keyName, *built);
-			else if (decalGroup == 1)
+			} else if (decalGroup == 1)
 				BuildPulledColour(a_device, a_zLayout, a_program->pulledVertex, a_program->pulledPixel, desc, a_keyName, *built, &Built::pulledDecalDepth);
 		}
 		return built;
@@ -1180,7 +1196,7 @@ namespace SceneRenderer
 			if (!DrawPipelines::Get().impl->d3d12)
 				desc.Create(a_device, built->pipelines[variant], fmt::format("{} {}", keyName, depthOnly ? "depth" : "color"));
 			if (!depthOnly) {
-				if (LeanEligible(a_key) && Extensions::LeanDrawsWanted())
+				if (LeanEligible(a_key))
 					built->colourState = std::make_shared<const PipelineColourState>(PipelineColourState{ a_program->pulledVertex, desc.raster, desc.depth, desc.blend, desc.targets,
 						desc.depthFormat, desc.topology });
 				BuildPulledColour(a_device, a_zLayout, a_program->pulledVertex, a_program->pulledPixel, desc,

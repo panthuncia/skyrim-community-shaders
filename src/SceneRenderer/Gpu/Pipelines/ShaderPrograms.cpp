@@ -521,6 +521,8 @@ namespace SceneRenderer
 				request.defines.push_back({ L"DCLF_LATE_DEPTH", L"1" });
 			if (a_pixel && a_pulled && !a_depthOnly && a_stage.lean)
 				request.defines.push_back({ L"DCLF_LEAN", L"1" });
+			if (a_pixel && a_pulled && !a_depthOnly && a_stage.viewMedium)
+				request.defines.push_back({ L"DCLF_VIEW_MEDIUM", L"1" });
 			// The view set's own build of the pixel stage (ViewKeyRule::pixelDefine).
 			if (a_pixel && a_stage.pixelView)
 				request.defines.push_back({ Widen(Extensions::ViewEntryOf(Api::ViewSetAt(a_stage.pixelView - 1u)).pixelDefine), L"1" });
@@ -1562,11 +1564,11 @@ namespace SceneRenderer
 		CompileProgram<Program>(a_lighting, LightingStages(a_key), std::move(a_done));
 	}
 
-	void ShaderPrograms::CompileLean(const PipelineKey& a_key, const RE::BSShader& a_lighting, Rebuilt<LeanProgram> a_done)
+	void ShaderPrograms::CompileLean(const PipelineKey& a_key, const RE::BSShader& a_shader, Rebuilt<LeanProgram> a_done)
 	{
-		auto stage = LightingStages(a_key)[5];
-		stage.lean = true;
-		CompileProgram<LeanProgram, 1>(a_lighting, { stage }, std::move(a_done));
+		auto stage = KeyFamily(a_key.rasterFlags) == Api::ProgramFamily::Count ? LightingStages(a_key)[5] : FamilyStages(a_key)[5];
+		(RasterForward(a_key.rasterFlags) ? stage.viewMedium : stage.lean) = true;
+		CompileProgram<LeanProgram, 1>(a_shader, { stage }, std::move(a_done));
 	}
 
 	void ShaderPrograms::RebuildFamily(Api::ProgramFamily, const PipelineKey& a_key, const RE::BSShader& a_shader, Rebuilt<Program> a_done)

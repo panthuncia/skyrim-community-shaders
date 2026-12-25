@@ -48,6 +48,19 @@ namespace SceneRenderer::Api
 		bool affectsLand = false;
 	};
 
+	/**
+	 * @brief What decides the forward draws' lean programs (ShaderPrograms::LeanProgram), which take the view's fog and atmosphere from
+	 * the shared medium only.
+	 *
+	 * - on: render thread, once per frame at the forward epoch. Whether every pixel of the frame's main view gets the medium. False
+	 *   draws the full programs, which also know the frames without it.
+	 */
+	struct ViewMediumContribution
+	{
+		std::string_view name;
+		bool (*on)() = nullptr;
+	};
+
 	/** @brief A sphere past which a light adds nothing, in absolute world units. */
 	struct LightSphere
 	{

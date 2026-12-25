@@ -1724,6 +1724,10 @@ rebuilds the graph there, so a frame's passes always match its conditions.
         background, only while no full one is on its way (`RequestLean`), and only for the scene's keys. A key without one draws full.
     -   A main bucket and its lean twin draw one after the other, so the order of the buckets stays. Each twin is as large as its main
         bucket, in the second half of the sequences.
+    -   Forward draws have a lean program of another kind (`DCLF_VIEW_MEDIUM`): it takes the fog and atmosphere from the shared medium
+        only, without the fog the draw evaluates in frames that have no medium. The whole frame decides, when the forward epoch starts
+        (`ViewMediumContribution::on`), so the recorder binds one kind of pipeline or the other. Lighting's and the Effect family's keys
+        have one.
     -   `CS_DCLF_LEAN` (unset: NVIDIA's D3D12 only). `dclf:lean` switches the draws in a test run, and the statistics report counts them.
 -   **The Z-prepass** draws with plain `DrawIndexedIndirectCount` per bucket; the buckets are the depth pipelines' groups
     (`ZPipelineKey`: the pulled stages' SPIR-V and the depth variant's cull, depth write, compare and bias; the pixel stage is left

@@ -36,7 +36,19 @@ namespace SceneRenderer::Extensions
 	{
 		// Written only during InstallFeatures, before DCLF's threads exist. Read-only after.
 		LightVolumesEntry resolvedVolumes;
+		bool (*viewMediumOn)() = nullptr;
 		std::atomic<bool> leanEnabled{ true };
+
+		/** @brief CS_DCLF_LEAN, or its default: NVIDIA's D3D12. */
+		bool LeanSwitch()
+		{
+			static const bool wanted = [] {
+				constexpr std::uint32_t kNvidia = 0x10DE;
+				const auto& value = SwitchValue(Switch::Lean);
+				return value.empty() ? ::RenderGraph::Backend::IsD3D12() && RenderGraphRuntime::VendorId() == kNvidia : value != "0";
+			}();
+			return wanted;
+		}
 	}
 
 	void ResolveLightVolumes(const Api::LightVolumesContribution& a_registered)
@@ -60,15 +72,13 @@ namespace SceneRenderer::Extensions
 			resolvedVolumes.sample(a_sink);
 	}
 
-	bool LeanDrawsWanted()
-	{
-		static const bool wanted = [] {
-			constexpr std::uint32_t kNvidia = 0x10DE;
-			const auto& value = SwitchValue(Switch::Lean);
-			return value.empty() ? ::RenderGraph::Backend::IsD3D12() && RenderGraphRuntime::VendorId() == kNvidia : value != "0";
-		}();
-		return wanted && resolvedVolumes.leanSpheres && !PointLightsActive();
-	}
+	void ResolveViewMedium(const Api::ViewMediumContribution& a_registered) { viewMediumOn = a_registered.on; }
+
+	bool LeanDrawsWanted() { return LeanSwitch() && resolvedVolumes.leanSpheres && !PointLightsActive(); }
+
+	bool LeanForwardWanted() { return LeanSwitch() && viewMediumOn; }
+
+	bool LeanForwardNow() { return LeanForwardWanted() && leanEnabled.load(std::memory_order_relaxed) && viewMediumOn(); }
 
 	void EnableLeanDraws(bool a_on) { leanEnabled.store(a_on, std::memory_order_relaxed); }
 

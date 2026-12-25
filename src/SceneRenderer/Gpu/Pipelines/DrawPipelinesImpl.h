@@ -1148,7 +1148,9 @@ namespace SceneRenderer
 					std::vector<PipelineKey> waiting;
 				};
 				std::uint32_t generation = 0;                                   // moves when the sources or the full pipelines were swapped
-				ankerl::unordered_dense::map<std::uint64_t, Program> programs;  // by LightingProgramId
+				// By LightingProgramId or FamilyProgramId, the main keys' then the forward keys', whose lean stages differ.
+				std::array<ankerl::unordered_dense::map<std::uint64_t, Program>, 2> programs;
+				Program& Of(const PipelineKey& a_key);
 				// By set index: the pipeline, and whether it was asked for.
 				std::vector<org::services::PipelinePayload> pipelines;
 				std::vector<std::uint8_t> asked;
@@ -1494,7 +1496,10 @@ namespace SceneRenderer
 		bool TakeDrawFamilySources();
 		/** @brief Pipeline lane. Starts the builds RequestCode asked for. */
 		void TakeCodeRequests();
-		/** @brief Whether a_key's main draws may have a lean pipeline: its vertices stay near its bound, and it draws in the main range. */
+		/**
+		 * @brief Whether a_key may have a lean pipeline. A main key's vertices must stay near its bound. A forward key's program must read
+		 * the medium: Lighting's and the Effect family's do.
+		 */
 		static bool LeanEligible(const PipelineKey& a_key);
 		/** @brief Any thread. Builds the lean twin of a_full's plain colour pipeline. */
 		static org::services::PipelinePayload BuildLean(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const Built& a_full,

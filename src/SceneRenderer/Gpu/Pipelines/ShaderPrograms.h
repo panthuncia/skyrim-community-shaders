@@ -57,6 +57,8 @@ namespace SceneRenderer
 		std::uint8_t pixelView = 0;
 		// A pulled Lighting colour pixel stage without the code its draws cannot need (DCLF_LEAN, ShaderPrograms::LeanProgram).
 		bool lean = false;
+		// A forward key's pulled colour pixel stage for the frames with the shared medium (DCLF_VIEW_MEDIUM, ShaderPrograms::LeanProgram).
+		bool viewMedium = false;
 	};
 
 	/**
@@ -248,6 +250,9 @@ namespace SceneRenderer
 		 * @brief A Lighting key's lean colour pixel stage (DCLF_LEAN): without the clustered light loop, the rain and the interior
 		 * window maps. Those cost time and registers even in draws where they add nothing. It is right only for a draw that no
 		 * light reaches, in a frame without rain and window maps (LeanDraw in BuildDrawsCS.hlsl, Extensions::SampleLeanSpheres).
+		 *
+		 * A forward key's (DCLF_VIEW_MEDIUM) takes the main view's fog and atmosphere from the shared medium only, without the fog a draw
+		 * evaluates itself. It is right for every main view draw of a frame whose medium is on (Extensions::LeanForwardNow).
 		 */
 		struct LeanProgram
 		{
@@ -337,7 +342,7 @@ namespace SceneRenderer
 		using Rebuilt = std::function<void(std::shared_ptr<const P>, std::string)>;
 		void RebuildLighting(const PipelineKey& a_key, const RE::BSShader& a_lighting, Rebuilt<Program> a_done);
 		/** @brief Any thread. Compiles a_key's lean pixel stage, apart from every program entry, so nothing waits for it. */
-		void CompileLean(const PipelineKey& a_key, const RE::BSShader& a_lighting, Rebuilt<LeanProgram> a_done);
+		void CompileLean(const PipelineKey& a_key, const RE::BSShader& a_shader, Rebuilt<LeanProgram> a_done);
 		void RebuildFamily(Api::ProgramFamily a_family, const PipelineKey& a_key, const RE::BSShader& a_shader, Rebuilt<Program> a_done);
 		void RebuildShadow(std::uint32_t a_technique, const RE::BSShader& a_utility, Rebuilt<ShadowProgram> a_done);
 		void RebuildDrawFamily(Api::DrawFamily a_family, const RE::BSShader& a_shader, Rebuilt<DrawProgram> a_done);
