@@ -4,6 +4,12 @@
 // The includer brings Skylighting, Exponential Height Fog, Physical Sky and Common/ShadowSampling.hlsli with the samplers its stage has.
 namespace GrassInstance
 {
+	/** @brief The point an instance is lit at: the middle of its canopy. @param sizeVariance What the instance's scale adds to 1. */
+	float3 GetCanopyMiddle(float3 base, float3 up, float canopyHeight, float sizeVariance)
+	{
+		return base + up * (0.5 * abs(canopyHeight) * (1.0 + sizeVariance));
+	}
+
 	/** @brief Height fog, atmosphere, cloud and world shadow attenuation. @param cameraPos Origin of eyeRel, which PerFrame may not match during culling. */
 	float3 GetSunAttenuation(float3 eyeRel, float3 cameraPos, SamplerState linearClamp)
 	{

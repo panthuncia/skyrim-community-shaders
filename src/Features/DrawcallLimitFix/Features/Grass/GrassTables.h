@@ -39,7 +39,7 @@ namespace DCLF::Features::Grass
 		std::uint32_t latchIndex = 0, latchOffset = 0;
 		std::uint32_t phase = 0;
 		std::uint32_t retestOffset = 0;  // bytes into the visible list
-		std::uint32_t hzbIndex = 0, hzbSizePacked = 0, hzbMips = 0, padding = 0;
+		std::uint32_t hzbIndex = 0, hzbSizePacked = 0, hzbMips = 0, lightIndex = 0;
 	};
 	inline constexpr std::uint32_t kGrassCullConstantWords = sizeof(GrassCullConstants) / 4;
 	static_assert(kGrassCullConstantWords == 16);
@@ -55,6 +55,18 @@ namespace DCLF::Features::Grass
 	};
 	inline constexpr std::uint32_t kGrassArgsConstantWords = sizeof(GrassArgsConstants) / 4;
 	static_assert(kGrassArgsConstantWords == 8);
+
+	// One thread per place in the light table, over the visible instances of both cull phases.
+	inline constexpr const char* kGrassLightingShader = "DrawcallLimitFix/Features/Grass/GrassLightingCS.hlsl";
+	inline constexpr std::uint32_t kGrassLightingGroup = 64;
+	struct GrassLightingConstants
+	{
+		std::uint32_t frameBuffer = 0, sharedData = 0, featureData = 0, permutation = 0;  // OrgResources.hlsli's SHARED handles
+		RenderGraph::BufferRef record, draw, draws;
+		std::uint32_t lightIndex = 0, padding = 0;
+	};
+	inline constexpr std::uint32_t kGrassLightingConstantWords = sizeof(GrassLightingConstants) / 4;
+	static_assert(kGrassLightingConstantWords == 12);
 
 	// One group per mesh slot copies the mesh's indices into the index arena, every frame before the draws.
 	inline constexpr const char* kGrassIndicesShader = "DrawcallLimitFix/Features/Grass/GrassIndicesCS.hlsl";
@@ -86,12 +98,12 @@ namespace DCLF::Features::Grass
 		// version needs no copy of the old one: GrassIndicesCS writes all of it each frame before the draws.
 		Draws::Versioned indexArena;
 		std::array<org::services::FilledVersion, 5> filled;  // instances, owners, shapes, buckets, meshes
-		std::shared_ptr<org::Buffer> draw, draws;
+		std::shared_ptr<org::Buffer> draw, draws, light;
 		// The Z-prepass's IDs, which the resolve pass shades from: the instance slot + 1 (0: no grass), then the triangle. One texel in interiors.
 		RenderGraph::Frame::DeclaredTexture2D ids;
-		RenderGraph::BufferRef drawRef;
+		RenderGraph::BufferRef drawRef, lightRef;
 		org::OwnedDescriptorBinding wrapSampler;  // DrawRow::wrapSampler, made at the first draw row
-		std::shared_ptr<const ComputeProgram> cull, args, copyIndices;
+		std::shared_ptr<const ComputeProgram> cull, args, copyIndices, lighting;
 		std::atomic<bool> ready{ false };
 		std::shared_ptr<GrassCounts> counts;
 		// The wind time the last render drew and the one before it, stepped once per render (timeFrame), so a second depth commit in

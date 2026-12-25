@@ -69,7 +69,9 @@ static const uint kDCLFGrassInstances = 0, kDCLFGrassShapes = 8, kDCLFGrassBucke
 				  kDCLFGrassFrame = 40, kDCLFGrassVisible = 48;
 static const uint kDCLFGrassWindVector = 64, kDCLFGrassTimeBase = 80, kDCLFGrassDirLightDirection = 96, kDCLFGrassDirLightColor = 112,
 				  kDCLFGrassAmbientColor = 128, kDCLFGrassShadowMaskIndex = 144, kDCLFGrassCollisionIndex = 148, kDCLFGrassCollisionPerFrame = 160, kDCLFGrassWrapSampler = 224,
-				  kDCLFGrassFeedback = 240, kDCLFGrassIndexArena = 248;
+				  kDCLFGrassLight = 232, kDCLFGrassFeedback = 240, kDCLFGrassIndexArena = 248;
+// The light table (GrassLightingCS): the lit instances' slots, then 32 bytes each: the sun's attenuation, its visibility and the skylighting.
+static const uint kDCLFGrassLitInstances = 65536, kDCLFGrassInstanceLightBytes = 32;
 // CullRow (at 256): AlphaParam1 and AlphaParam2 are its alphaParam1, alphaParam2 (words 9 and 10).
 static const uint kDCLFGrassAlphaParams = 256 + 36;
 // WindRow (at 384): engineStrength.
@@ -84,9 +86,9 @@ static const uint kDCLFGrassBucketStride = 224, kDCLFGrassBucketFlags = 12, kDCL
 				  kDCLFGrassBucketFuzzRoughness = 212;
 static const uint kDCLFGrassBucketTruePbr = 1u << 0, kDCLFGrassBucketSphereNormal = 1u << 1, kDCLFGrassBucketUnderwater = 1u << 5,
 				  kDCLFGrassBucketPinBase = 1u << 6;  // shifted by the tier
-// GrassInstances::InstanceFrame (8 bytes): windCur and windPrev as halfs; the fade (unorm16) and, in the high 16 bits, the flags (bits 0-1 the
-// tier, 2 in collision range, 3 simple shading). The vertex stage takes it unpacked (DCLFGrassFrame: windCur, windPrev, fade as floats, flags).
-static const uint kDCLFGrassFrameStride = 8, kDCLFGrassTierMask = 3u, kDCLFGrassInCollisionRange = 1u << 2, kDCLFGrassSimpleShading = 1u << 3;
+// GrassInstances::InstanceFrame (12 bytes): windCur and windPrev as halfs; the fade (unorm16) and, in the high 16 bits, the flags (bits 0-1 the
+// tier, 2 in collision range, 3 simple shading); the instance's number in the light table. The vertex stage takes it unpacked (DCLFGrassFrame: windCur, windPrev, fade as floats, flags).
+static const uint kDCLFGrassFrameStride = 12, kDCLFGrassTierMask = 3u, kDCLFGrassInCollisionRange = 1u << 2, kDCLFGrassSimpleShading = 1u << 3;
 static const uint kDCLFGrassNone = 0xFFFFFFFFu;
 // GrassInstances::MeshRow (48 bytes): vertex ref, index ref, vertex layout, index count, vertex stride, first index.
 static const uint kDCLFGrassMeshStride = 48, kDCLFGrassTiers = 3;
@@ -643,7 +645,7 @@ DCLFGrassInstance DCLFGrassInstanceAt(uint a_index)
 	const uint shapeSlot = DeviceLoad(uint, DeviceRefAdd(DCLFGrassTable(kDCLFGrassOwners), 4 * a_index), 4);
 	instance.shape = DeviceRefAdd(DCLFGrassTable(kDCLFGrassShapes), 32 * shapeSlot);
 	instance.origin = asfloat(DeviceLoad(uint3, instance.shape, 4));
-	const uint2 packedFrame = DeviceLoad(uint2, DeviceRefAdd(DCLFGrassTable(kDCLFGrassFrame), kDCLFGrassFrameStride * a_index), 8);
+	const uint2 packedFrame = DeviceLoad(uint2, DeviceRefAdd(DCLFGrassTable(kDCLFGrassFrame), kDCLFGrassFrameStride * a_index), 4);
 	instance.frame = uint4(asuint(f16tof32(packedFrame.x)), asuint(f16tof32(packedFrame.x >> 16)), asuint(float(packedFrame.y & 0xFFFFu) / 65535.0), packedFrame.y >> 16);
 	return instance;
 }
@@ -2162,13 +2164,24 @@ float3 DCLFGrassWeights(float3 a_edges)
 }
 
 // The sun's attenuation and the skylighting of the pixel's instance, taken at the middle of its canopy with its up vector, so the whole
-// clump is lit alike. a_instance is the instance's data.
-void DCLFGrassLighting(VS_INPUT a_instance, float3 a_origin, uint a_tier, inout PS_INPUT a_input)
+// clump is lit alike. GrassLightingCS did it for the instances its table has room for. a_instance is the instance's data.
+void DCLFGrassLighting(uint a_index, VS_INPUT a_instance, float3 a_origin, uint a_tier, inout PS_INPUT a_input)
 {
+	const uint number = DeviceLoad(uint, DeviceRefAdd(DCLFGrassTable(kDCLFGrassFrame), kDCLFGrassFrameStride * a_index + 8), 4);
+	[branch] if (number < kDCLFGrassLitInstances)
+	{
+		const DeviceRef light = DeviceRefAdd(DCLFGrassTable(kDCLFGrassLight), 4 * kDCLFGrassLitInstances + kDCLFGrassInstanceLightBytes * number);
+		a_input.DirLightAndSkyVis = asfloat(DeviceLoad(uint4, light, 4));
+		a_input.DirLightAndSkyVis.xyz *= GetGrassSunColor();
+#		if defined(SKYLIGHTING)
+		a_input.SkylightingSH = asfloat(DeviceLoad(uint4, DeviceRefAdd(light, 16), 4));
+#		endif
+		return;
+	}
 	const float3 up = float3(a_instance.InstanceData2.z, a_instance.InstanceData3.zw);
 	const float canopyHeight = asfloat(DeviceLoad(uint, DeviceRefAdd(DCLFGrassBucketRow, kDCLFGrassBucketCanopyHeight + 4 * a_tier), 4));
 	const float3 base = (a_origin - FrameBuffer::CameraPosAdjust.xyz) + a_instance.InstanceData1.xyz;
-	const float3 canopy = base + up * (0.5 * abs(canopyHeight) * (1.0 + a_instance.InstanceData4.y));
+	const float3 canopy = GrassInstance::GetCanopyMiddle(base, up, canopyHeight, a_instance.InstanceData4.y);
 	a_input.DirLightAndSkyVis = float4(GetGrassSunColor() * GrassInstance::GetSunAttenuation(canopy, FrameBuffer::CameraPosAdjust.xyz, LinearSampler), 1.0);
 #		if defined(SKYLIGHTING)
 	float shadowVisibility;
@@ -2258,7 +2271,7 @@ PS_OUTPUT main(float4 a_position : SV_Position)
 	input.DirLightAngle = GRASS_INTERPOLATE(DirLightAngle, weights);
 #		endif
 	input.Bucket |= DCLFGrassPixelValues().w ? kDCLFGrassPackedComplex : 0u;
-	DCLFGrassLighting(vertexInput, instance.origin, instance.frame.w & kDCLFGrassTierMask, input);
+	DCLFGrassLighting(index, vertexInput, instance.origin, instance.frame.w & kDCLFGrassTierMask, input);
 
 	const float3 weightsDdx = weights10 - weights00, weightsDdy = weights01 - weights00;
 	DCLFGrassUvDdx = weightsDdx.y * (corner[1].TexCoord - corner[0].TexCoord) + weightsDdx.z * (corner[2].TexCoord - corner[0].TexCoord);

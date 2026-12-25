@@ -36,7 +36,7 @@ namespace Skylighting
 #endif
 
 #if defined(SKYLIGHTING_SHADOW_VIS)
-	Texture3D<float> ShadowVisibilityProbeArray : register(t53);
+	ORG_HEADER_SRV(Texture3D<float>, ShadowVisibilityProbeArray, 53)
 #endif
 
 	const static sh2 UNIT_SH = float4(sqrt(4.0 * Math::PI), 0, 0, 0);

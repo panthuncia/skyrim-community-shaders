@@ -356,20 +356,35 @@ namespace DCLF::Features::Grass
 		const SetupPrograms::Compute kIndicesProgram{ "DCLF grass indices",
 			[] { return ComputeProgram::Desc{ .source = kGrassIndicesShader, .constantWords = kGrassIndicesConstantWords }; } };
 
+		// The defines the lighting functions take, as the resolve's program has them.
+		const SetupPrograms::Compute kLightingProgram{ "DCLF grass lighting", [] {
+			ComputeProgram::Desc desc{ .source = kGrassLightingShader, .constantWords = kGrassLightingConstantWords };
+			for (auto* feature : Feature::GetFeatureList()) {
+				if (!feature->loaded || !feature->HasShaderDefine(RE::BSShader::Type::Grass))
+					continue;
+				const auto name = feature->GetShaderDefineName();
+				for (const std::string_view used : { "GRASS_LIGHTING", "SKYLIGHTING", "EXP_HEIGHT_FOG", "PHYSICAL_SKY", "TERRAIN_SHADOWS", "CLOUD_SHADOWS" })
+					if (name == used)
+						desc.defines.emplace_back(std::wstring(name.begin(), name.end()), L"");
+			}
+			return desc;
+		} };
+
 		std::shared_ptr<void> Setup(const Api::SceneResourcesSetup& a_setup)
 		{
 			auto tables = std::make_shared<GrassTables>();
 			tables->cull = kCullProgram.Get();
 			tables->args = kArgsProgram.Get();
 			tables->copyIndices = kIndicesProgram.Get();
-			if (!tables->copyIndices) {
-				logger::warn("[DCLF] Grass's index copy program is missing; grass is not drawn");
+			tables->lighting = kLightingProgram.Get();
+			if (!tables->copyIndices || !tables->lighting) {
+				logger::warn("[DCLF] Grass's index copy or lighting program is missing; grass is not drawn");
 				return nullptr;
 			}
 			const bool smallStart = a_setup.smallStart;
 			tables->smallStart = smallStart;
 			const std::uint32_t instances = smallStart ? 4u : kInitialInstances;
-			// Instance tables grow by a quarter, not to a power of two. Large lists reach millions of instances at 68 bytes each.
+			// Instance tables grow by a quarter, not to a power of two. Large lists reach millions of instances at 72 bytes each.
 			auto make = [](std::uint32_t a_units, std::uint32_t a_unitBytes, bool a_uav, const char* a_name, org::services::GrowthPolicy a_policy = {}) {
 				return Draws::MakeVersioned(Draws::CreateWords(std::uint64_t(a_units) * a_unitBytes / 4, a_uav, a_name), { .extent = { 0, a_unitBytes, 4 }, .policy = a_policy });
 			};
@@ -383,6 +398,7 @@ namespace DCLF::Features::Grass
 			tables->meshes = make(smallStart ? 4u : kInitialMeshes, sizeof(MeshRow), false, "cs.dclf.grass-meshes");
 			tables->draw = Draws::CreateWords(sizeof(DrawRow) / 4, false, "cs.dclf.grass-draw");
 			tables->draws = Draws::CreateWords(kDrawsBytes / 4, true, "cs.dclf.grass-draws");
+			tables->light = Draws::CreateWords(kLightTableBytes / 4, true, "cs.dclf.grass-light");
 			tables->indexArena = make(smallStart ? 4u : kInitialArenaIndices / kArenaUnitIndices, 4, true, "cs.dclf.grass-indices");
 			// The Z-prepass draws into it with the main depth, so it has the main depth's size (Vars::WorldSize).
 			using namespace ::RenderGraph::Frame;
@@ -400,7 +416,8 @@ namespace DCLF::Features::Grass
 			// The versioned tables' refs are made here only to check that refs can be made. Each frame's draw row carries the real ones.
 			auto refOf = [&](org::Buffer& a_buffer) { return RenderGraph::DeclaredRefOf(device, a_buffer); };
 			tables->drawRef = refOf(*tables->draw);
-			bool addressed = static_cast<bool>(tables->drawRef);
+			tables->lightRef = refOf(*tables->light);
+			bool addressed = tables->drawRef && tables->lightRef;
 			for (const auto* table : { &tables->instances, &tables->owners, &tables->frame, &tables->visible, &tables->shapes, &tables->buckets, &tables->meshes, &tables->indexArena })
 				addressed = addressed && static_cast<bool>(refOf(*(*table)->Get()));
 			if (!addressed) {
@@ -429,6 +446,7 @@ namespace DCLF::Features::Grass
 			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.grass-meshes"), tables.meshes);
 			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.grass-draw"), tables.draw);
 			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.grass-draws"), tables.draws);
+			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.grass-light"), tables.light);
 			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.grass-indices"), tables.indexArena);
 			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.grass-ids"), ::RenderGraph::AnchorPasses::TextureOf(*tables.ids));
 		}
@@ -654,6 +672,7 @@ namespace DCLF::Features::Grass
 			row.owners = DCLF::RefOf(a_sealed.Of(*a_tables.owners));
 			row.frame = DCLF::RefOf(a_sealed.Of(*a_tables.frame));
 			row.visible = DCLF::RefOf(a_sealed.Of(*a_tables.visible));
+			row.light = a_tables.lightRef;
 			row.feedback = TextureFeedback::Ref();
 			row.indexArena = DCLF::RefOf(a_sealed.Of(*a_tables.indexArena));
 			SampleWind(row.windVector);
