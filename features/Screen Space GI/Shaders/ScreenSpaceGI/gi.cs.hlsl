@@ -75,24 +75,69 @@ float2 SpatioTemporalNoise(uint2 pixCoord, uint temporalIndex)  // without TAA, 
 	return srcNoise.Load(uint3(noiseCoord, 0));
 }
 
+// The bits an angle range covers. Adding 2^23 rounds a small float to the nearest integer, as round() does, and leaves that
+// integer in the low bits, which is cheaper than a round and a conversion. The range's length is never below 0: a rounding error
+// that made it negative would set every bit.
 uint HorizonBitmask(float2 angleRange)
 {
-	uint2 bitsRange = uint2(round(angleRange.x * 32u), round((angleRange.y - angleRange.x) * 32u));
+	const uint2 bitsRange = asuint(float2(angleRange.x, saturate(angleRange.y - angleRange.x)) * 32.0 + 8388608.0) & 0x3F;
 	return (bitsRange.y >= 32u ? 0xFFFFFFFFu : ((1u << bitsRange.y) - 1u)) << bitsRange.x;
 }
 
-// FastMath::ACos(1 + e) returns ~-1e35: fastSqrtNR0 of a negative.
-float ACosClamped(float x)
+// FastMath::ACos in units of PI, so the horizon angles need no scaling after it.
+// Clamped: past 1 the square root of a negative gives about -1e35.
+float ACosOverPi(float x)
 {
-	return FastMath::ACos(clamp(x, -1, 1));
+	x = clamp(x, -1, 1);
+	const float a = abs(x);
+	const float angle = (0.5 - 0.156583 * Math::INV_PI * a) * FastMath::fastSqrtNR0(1.0 - a);
+	return x >= 0 ? angle : 1.0 - angle;
 }
 
-// Back-side horizon for the thickness offset; expanding |d - v*T|^2 cancels.
-float HorizonCosBack(float3 sampleDelta, float3 viewVec, float thickness)
+// Cosine of the back-side horizon: the sample moved away from the eye by thickness. Its distance to the view axis (perpSq,
+// squared) stays the same, so every thickness shares it. perpSq comes from the perpendicular vector: |d|^2 - along^2 cancels.
+float HorizonCosBack(float perpSq, float along, float thickness)
 {
-	float3 back = sampleDelta - viewVec * thickness;
-	return dot(back, viewVec) * rsqrt(max(dot(back, back), EPSILON_LENGTH_SQ));
+	const float backAlong = along - thickness;
+	return backAlong * rsqrt(perpSq + backAlong * backAlong + EPSILON_LENGTH_SQ);
 }
+
+#ifdef GI
+// InternalMipUV's scale at each level the radiance and normal lookups take.
+struct RadianceMipScales
+{
+	float2 mip1;
+	float2 mip2;
+	float2 mip3;
+	float2 mip4;
+};
+
+RadianceMipScales GetRadianceMipScales(float2 frameScale)
+{
+	float level1 = 1, level2 = 2, level3 = 3, level4 = 4;
+	RadianceMipScales scales;
+	scales.mip1 = InternalMipUV(1.0, level1, frameScale);
+	scales.mip2 = InternalMipUV(1.0, level2, frameScale);
+	scales.mip3 = InternalMipUV(1.0, level3, frameScale);
+	scales.mip4 = InternalMipUV(1.0, level4, frameScale);
+	return scales;
+}
+
+float2 GetRadianceMipScale(RadianceMipScales scales, float level)
+{
+	const float2 coarse = level < 3.5 ? scales.mip3 : scales.mip4;
+#	if RES_MIP == 2
+	return coarse;
+#	else
+	const float2 middle = level < 2.5 ? scales.mip2 : coarse;
+#		if RES_MIP == 1
+	return middle;
+#		else
+	return level < 1.5 ? scales.mip1 : middle;
+#		endif
+#	endif
+}
+#endif
 
 void CalculateGI(
 	uint2 dtid, float2 uv, float viewspaceZ, float3 viewspaceNormal,
@@ -103,7 +148,8 @@ void CalculateGI(
 	float2 normalizedScreenPos = uv;
 
 	const float rcpNumSlices = rcp((float)SsgiFrame.NumSlices);
-	const float rcpNumSteps = rcp((float)SsgiFrame.NumSteps);
+	const float numSteps = SsgiFrame.NumSteps;
+	const float rcpNumSteps = rcp(numSteps);
 
 	// if the offset is under approx pixel size (pixelTooCloseThreshold), push it out to the minimum distance
 	const float pixelTooCloseThreshold = 1.3;
@@ -146,7 +192,15 @@ void CalculateGI(
 #ifdef GI_SPECULAR
 	const float roughness = max(0.2, saturate(1 - FULLRES_LOAD(srcNormalRoughness, dtid, uv * frameScale, samplerLinearClamp).z));  // can't handle low roughness
 	const float coneHalfAngles = max(5e-2, specularLobeHalfAngle(roughness));                                                       // not too small
-	const float rcpTwoConeHalfAngles = 0.5 / coneHalfAngles;
+	const float rcpTwoConeHalfAngles = Math::HALF_PI / coneHalfAngles;  // for angles in units of PI
+#endif
+
+	// Everything that is the same for each sample is worked out before the loops. DXC leaves such work in the loop when it
+	// reads a constant buffer behind a branch.
+	// The lookups stay on texels the prefilters wrote: at the frame's edge the UV rounds to the texel past it.
+	const float2 lastLookupUV = (OutFrameLastTexel() + 0.5) * RCP_OUT_FRAME_DIM;
+#ifdef GI
+	const RadianceMipScales radianceMipScales = GetRadianceMipScales(frameScale);
 #endif
 
 	for (uint slice = 0; slice < SsgiFrame.NumSlices; slice++) {
@@ -158,8 +212,8 @@ void CalculateGI(
 		float2 omega = float2(directionVec.x, -directionVec.y) * screenspaceRadius;
 
 		// Per-slice constant for per-step mip selection: log2(length(s * omega)) decomposes
-		// to log2(s) + logLenOmega for s >= 0. 0.5 * log2(dot) folds length() into a single log2.
-		const float logLenOmega = 0.5 * log2(max(dot(omega, omega), EPSILON_LENGTH_SQ));
+		// to log2(s) + log2(length(omega)) for s >= 0. 0.5 * log2(dot) folds length() into a single log2.
+		const float mipBias = 0.5 * log2(max(dot(omega, omega), EPSILON_LENGTH_SQ)) - 3.3;
 
 		const float3 orthoDirectionVec = directionVec - (dot(directionVec, viewVec) * viewVec);
 		const float3 axisVec = normalize(cross(orthoDirectionVec, viewVec));
@@ -170,7 +224,8 @@ void CalculateGI(
 		float signNorm = sign(dot(orthoDirectionVec, projectedNormalVec));
 		float cosNorm = saturate(dot(projectedNormalVec, viewVec) * rcpProjectedNormalVecLength);
 
-		float n = signNorm * FastMath::ACos(cosNorm);
+		// The normal's angle in units of PI, moved so that the hemisphere around it spans 0 to 1.
+		const float angleBias = signNorm * ACosOverPi(cosNorm) + 0.5;
 
 		uint bitmask = 0;
 #ifdef GI
@@ -179,7 +234,7 @@ void CalculateGI(
 		uint bitmaskGISpecular = 0;
 		float3 domVec = getSpecularDominantDirection(viewspaceNormal, viewVec, roughness);
 		float3 projectedDomVec = normalize(domVec - axisVec * dot(domVec, axisVec));
-		float nDom = sign(dot(orthoDirectionVec, projectedDomVec)) * FastMath::ACos(saturate(dot(projectedDomVec, viewVec)));
+		float nDom = sign(dot(orthoDirectionVec, projectedDomVec)) * ACosOverPi(saturate(dot(projectedDomVec, viewVec)));
 #	endif
 #endif
 
@@ -188,7 +243,7 @@ void CalculateGI(
 
 		[unroll] for (int sideSign = -1; sideSign <= 1; sideSign += 2)
 		{
-			[loop] for (uint step = 0; step < SsgiFrame.NumSteps; step++)
+			[loop] for (float step = 0; step < numSteps; step++)
 			{
 				float s = (step + stepNoise) * rcpNumSteps;
 				s *= s;     // default 2 is fine
@@ -200,23 +255,13 @@ void CalculateGI(
 				float2 sampleUV = samplePxCoord * RCP_OUT_FRAME_DIM;
 
 				float2 sampleScreenPos = sampleUV;
-				[branch] if (any(sampleScreenPos > 1.0) || any(sampleScreenPos < 0.0)) continue;
-				// The lookups stay on texels the prefilters wrote: at the frame's edge the UV rounds to the texel past it.
-				const float2 lookupUV = min(sampleUV, (OutFrameLastTexel() + 0.5) * RCP_OUT_FRAME_DIM);
+				// Past the frame's edge. The steps only move outwards, so the later ones are too.
+				[branch] if (any(sampleScreenPos != saturate(sampleScreenPos))) break;
+				const float2 lookupUV = min(sampleUV, lastLookupUV);
 
 				// Mip level grows with pixel-space distance from the centre.
-				// logLenOmega is the per-slice log2 of |omega|. s > 0 since s += minS > 0.
-				float mipLevel = clamp(log2(s) + logLenOmega - 3.3, 0, 5);
-				float mipLevelRadiance = mipLevel;
-#if defined(HALF_RES)
-				mipLevel = max(mipLevel, 1);
-				mipLevelRadiance = max(mipLevelRadiance, 2);
-#elif defined(QUARTER_RES)
-				mipLevel = max(mipLevel, 2);
-				mipLevelRadiance = max(mipLevelRadiance, 3);
-#else
-				mipLevelRadiance = max(mipLevelRadiance, 1);
-#endif
+				// mipBias holds the per-slice log2 of |omega|. s > 0 since s += minS > 0.
+				const float mipLevel = clamp(log2(s) + mipBias, RES_MIP, 5);
 
 				float SZ = srcWorkingDepth.SampleLevel(samplerPointClamp, lookupUV * frameScale, mipLevel);
 
@@ -227,32 +272,35 @@ void CalculateGI(
 
 				float dd = dot(sampleDelta, sampleDelta);
 				float dv = dot(sampleDelta, viewVec);
-				float rcpDist = rsqrt(max(dd, EPSILON_LENGTH_SQ));
-				float angleFront = ACosClamped(dv * rcpDist);
-				float angleBack = ACosClamped(HorizonCosBack(sampleDelta, viewVec, SsgiFrame.Thickness));
+				float rcpDist = rsqrt(dd + EPSILON_LENGTH_SQ);
+				const float3 perp = sampleDelta - viewVec * dv;
+				const float perpSq = dot(perp, perp);
+				float angleFront = ACosOverPi(dv * rcpDist);
+				float angleBack = ACosOverPi(HorizonCosBack(perpSq, dv, SsgiFrame.Thickness));
 				float2 angleRange = -sideSign * (sideSign == -1 ? float2(angleFront, angleBack) : float2(angleBack, angleFront));
 				// The math: https://www.desmos.com/calculator/je4y5ved2j
 				// Using smoothstep for cos: https://discord.com/channels/586242553746030596/586245736413528082/1102228968247144570
-				angleRange = smoothstep(0, 1, (angleRange + n) * Math::INV_PI + .5);
+				angleRange = smoothstep(0, 1, angleRange + angleBias);
 
-				uint maskedBits = s < SsgiFrame.AORadius ? HorizonBitmask(angleRange) : 0;
+				// A mask and not a choice of two values: HLSL 2021 only runs the chosen side of ?:, so that would be a branch.
+				uint maskedBits = HorizonBitmask(angleRange) & (s < SsgiFrame.AORadius ? ~0u : 0u);
 
 #ifdef GI
 				// Back-side horizon for GI-radius sampling depth (~300 units).
-				float angleBackGI = ACosClamped(HorizonCosBack(sampleDelta, viewVec, 300));
+				float angleBackGI = ACosOverPi(HorizonCosBack(perpSq, dv, 300));
 				float2 angleRangeGI = -sideSign * (sideSign == -1 ? float2(angleFront, angleBackGI) : float2(angleBackGI, angleFront));
 
 #	ifdef GI_SPECULAR
 				float2 angleRangeSpecular = clamp((angleRangeGI + nDom) * rcpTwoConeHalfAngles, -1, 1) * 0.5 + 0.5;
 
-				uint maskedBitsGISpecular = s < SsgiFrame.GIRadius ? HorizonBitmask(angleRangeSpecular) : 0;
+				uint maskedBitsGISpecular = HorizonBitmask(angleRangeSpecular) & (s < SsgiFrame.GIRadius ? ~0u : 0u);
 #	endif
 
 				// The math: https://www.desmos.com/calculator/je4y5ved2j
 				// Using smoothstep for cos: https://discord.com/channels/586242553746030596/586245736413528082/1102228968247144570
-				angleRangeGI = smoothstep(0, 1, (angleRangeGI + n) * Math::INV_PI + .5);
+				angleRangeGI = smoothstep(0, 1, angleRangeGI + angleBias);
 
-				uint maskedBitsGI = s < SsgiFrame.GIRadius ? HorizonBitmask(angleRangeGI) : 0;
+				uint maskedBitsGI = HorizonBitmask(angleRangeGI) & (s < SsgiFrame.GIRadius ? ~0u : 0u);
 
 				uint validBits = maskedBitsGI & ~bitmaskGI;
 				bool checkGI = validBits;
@@ -267,14 +315,16 @@ void CalculateGI(
 					float giBoost = 1 + SsgiFrame.GIDistanceCompensation * smoothstep(0, SsgiFrame.GICompensationMaxDist, s * SsgiFrame.EffectRadius);
 
 					// IL
-					const float2 mipUV = InternalMipUV(lookupUV, mipLevelRadiance, frameScale);
+					// One mip coarser than the working depth's finest, and the level the point sampler picks.
+					const float mipLevelRadiance = min(floor(max(mipLevel, RES_MIP + 1) + 0.5), 4);
+					const float2 mipUV = lookupUV * GetRadianceMipScale(radianceMipScales, mipLevelRadiance);
 					float3 normalSample = GBuffer::DecodeNormal(srcNormal.SampleLevel(samplerPointClamp, mipUV, mipLevelRadiance));
-					if (dot(samplePos, normalSample) > 0)
-						normalSample = -normalSample;
 					float3 sampleHorizonVec = sampleDelta * rcpDist;
-					float frontBackMult = -dot(normalSample, sampleHorizonVec);
-					frontBackMult = frontBackMult < 0 ? 0.0 : frontBackMult;  // backface
+					// A normal that faces away from the eye counts as turned around.
+					float frontBackMult = dot(normalSample, sampleHorizonVec);
+					frontBackMult = dot(samplePos, normalSample) > 0 ? frontBackMult : -frontBackMult;
 
+					// 0 and below: the sample's back face.
 					if (frontBackMult > 0.f) {
 						float3 sampleRadiance = srcRadiance.SampleLevel(samplerPointClamp, mipUV, mipLevelRadiance).rgb * giBoost;
 						float3 diffuseRadiance = max(sampleRadiance * countbits(validBits), 0);
