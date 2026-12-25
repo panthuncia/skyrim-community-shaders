@@ -600,7 +600,7 @@ namespace FrameAnchors
 				Publish(state);
 				if (previous) {
 					ReleaseUnnamed(state, previous);
-					Rebuild(state, ~0u, fmt::format("import '{}' now shares the slot of '{}'", a_id, shared->id), true);
+					Rebuild(state, kEveryStage, fmt::format("import '{}' now shares the slot of '{}'", a_id, shared->id), true);
 				} else if (state.host) {
 					RenderGraph::Builds::Ask({ .ids = { std::string(a_id) } }, fmt::format("frame anchors: import '{}' added", a_id));
 				}
@@ -634,7 +634,7 @@ namespace FrameAnchors
 					previous->info = info.image;
 					previous->views = desc;
 					if (joined == Joined::Resized)
-						Rebuild(state, ~0u, fmt::format("import '{}' resized: passes that took its size are made again", a_id));
+						Rebuild(state, kEveryStage, fmt::format("import '{}' resized: passes that took its size are made again", a_id));
 					return Texture(a_id, previous->slot);
 				}
 			}
@@ -652,7 +652,7 @@ namespace FrameAnchors
 			Publish(state);
 			// A new shape class is a new slot, so every graph holding the old one is rebuilt off the render thread.
 			if (previous)
-				Rebuild(state, ~0u, fmt::format("import '{}' replaced by another shape class", a_id), true);
+				Rebuild(state, kEveryStage, fmt::format("import '{}' replaced by another shape class", a_id), true);
 			else if (state.host)
 				RenderGraph::Builds::Ask({ .ids = { std::string(a_id) } }, fmt::format("frame anchors: import '{}' added", a_id));
 			return Texture(a_id, std::move(slot));

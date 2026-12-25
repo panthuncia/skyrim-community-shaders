@@ -17,6 +17,7 @@ namespace SceneRenderer
 			const auto family = static_cast<Api::DrawFamily>(d);
 			auto& faces = state.faces[d];
 			faces.pipeline = {};
+			bool building = false, failed = false;
 			// A family without faces, such as grass, has no forward pipeline.
 			if (a_on && Extensions::DrawFamilyHasFaces(family) && Extensions::DrawFamilyOn(family)) {
 				auto& drawPipelines = DrawPipelines::Get();
@@ -24,8 +25,13 @@ namespace SceneRenderer
 				drawPipelines.RequestForward(key);
 				faces.pipeline = ForwardPipelineOf(a_catalog, key, state.targets);
 				const auto* entry = a_catalog ? a_catalog->FindForward(key) : nullptr;
-				waited = (!faces.pipeline.valid() && impl->familyOwned[d] && !(entry && entry->failed)) || waited;
+				failed = entry && entry->failed;
+				const bool toCome = !faces.pipeline.valid() && !failed;
+				building = toCome && impl->familyExpected[d];
+				waited = (toCome && impl->familyOwned[d]) || waited;
 			}
+			faces.building.store(building, std::memory_order_release);
+			faces.failed.store(failed, std::memory_order_release);
 			faces.ready = faces.pipeline.valid();
 		}
 		return waited;

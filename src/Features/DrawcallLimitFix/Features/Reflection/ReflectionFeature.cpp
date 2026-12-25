@@ -63,9 +63,11 @@ namespace DCLF::Features::Reflection
 				RenderThreadBudget::Hook budget(RenderThreadBudget::Site::ReflectionFace);
 				FaceOriented(a_camera, a_face);
 			});
-			ReflectionFaces::SetRootsOwned([] {
+			ReflectionFaces::SetRootStates([] {
 				RenderThreadBudget::Hook budget(RenderThreadBudget::Site::ReflectionFace);
-				return IndirectDraws::Get().ViewLodRootsOwned(gView);
+				auto& draws = IndirectDraws::Get();
+				const auto gaps = draws.ViewLodRootGaps(gView);
+				return ReflectionFaces::RootStates{ draws.ViewLodRootsOwned(gView), gaps.waiting, gaps.failed };
 			});
 		}
 

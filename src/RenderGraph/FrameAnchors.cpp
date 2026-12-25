@@ -117,28 +117,21 @@ namespace FrameAnchors
 			return a_row < 0 || a_row >= 256 || (client->rows[static_cast<std::size_t>(a_row) / 64] >> (static_cast<std::uint32_t>(a_row) % 64) & 1u) != 0;
 		}
 
-		/** @brief The serial the anchor's graphs were built from: for a shared anchor, the oldest stage's. */
-		std::uint64_t BuiltSerial(const State& a_state, std::uint32_t a_index)
+		/** @brief The snapshot a stage's attached graph was built from, by serial. 0 while it has none. */
+		std::uint64_t BuiltSerial(const State& a_state, std::uint32_t a_declared)
 		{
-			return a_state.built[a_index].load(std::memory_order_acquire);
+			const auto built = a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire);
+			return built ? built->serial : 0;
 		}
 
-		/** @brief The epochs whose graphs hold the passes of the anchors in a_mask. */
-		std::vector<std::uint32_t> EpochsOf(const State& a_state, std::uint32_t a_mask)
+		/** @brief Whether the graph of every stage in a_stages that is in the frame was built from snapshot a_serial or a later one. */
+		bool StagesBuiltSince(const State& a_state, StageMask a_stages, std::uint64_t a_serial)
 		{
-			std::vector<std::uint32_t> epochs;
-			// An anchor's passes are in the graphs of the stages with a step there.
-			for (std::uint32_t i = 0; i < kAnchors; ++i) {
-				if (!(a_mask >> i & 1u))
-					continue;
-				for (std::uint32_t d = 0; d < kDeclared; ++d)
-					if (a_state.declaredEpochs[d] && (StepAnchorsOf(d) >> i & 1u) && std::ranges::find(epochs, EpochOfDeclared(d)) == epochs.end())
-						epochs.push_back(EpochOfDeclared(d));
-			}
-			return epochs;
+			for (std::uint32_t d = 0; d < kDeclared; ++d)
+				if ((a_stages >> d & 1u) && a_state.declaredEpochs[d] && BuiltSerial(a_state, d) < a_serial)
+					return false;
+			return true;
 		}
-
-		bool SegmentHolds(std::uint32_t a_declared, const ClientDesc& a_client);
 
 		std::uint32_t AnchorMask(const ClientDesc& a_client)
 		{
@@ -149,7 +142,7 @@ namespace FrameAnchors
 			return mask;
 		}
 
-		/** @brief Closes a departed registration's gates at every run until its anchors are rebuilt without it. a_kept belongs to the replacement. */
+		/** @brief Closes a departed registration's gates at every run until its stages are rebuilt without it. a_kept belongs to the replacement. */
 		void RetireGates(State& a_state, const ClientDesc& a_client, const std::vector<std::shared_ptr<RenderGraph::RunGate>>& a_kept = {})
 		{
 			std::vector<std::shared_ptr<RenderGraph::RunGate>> gates;
@@ -157,7 +150,7 @@ namespace FrameAnchors
 				if (gate && std::ranges::find(a_kept, gate) == a_kept.end())
 					gates.push_back(gate);
 			if (!gates.empty())
-				a_state.retired.push_back({ std::move(gates), AnchorMask(a_client), a_state.serial });
+				a_state.retired.push_back({ std::move(gates), StagesHolding(a_client), a_state.serial });
 		}
 
 		/** @brief Whether gpuGated passes record ahead and gate on the GPU through indirect counts. Native mode. */
@@ -172,19 +165,10 @@ namespace FrameAnchors
 			auto lock = Guard();
 			std::vector<std::shared_ptr<const ClientDesc>> clients;
 			for (const auto& client : a_failed.clients)
-				if (SegmentHolds(a_declared, *client) && std::ranges::find(Anchors().clients, client, &Client::desc) != Anchors().clients.end())
+				if ((StagesHolding(*client) >> a_declared & 1u) && std::ranges::find(Anchors().clients, client, &Client::desc) != Anchors().clients.end())
 					clients.push_back(client);
 			RenderGraph::Fatal("frame anchors", fmt::format("the {} graph failed to build with the clients [{}]: {}", declaredInfo[a_declared].names.label,
 													IdsOf(clients), a_error));
-		}
-
-		/** @brief Whether one of a declared segment's steps holds the client. */
-		bool SegmentHolds(std::uint32_t a_declared, const ClientDesc& a_client)
-		{
-			for (std::uint32_t k = 0; k < declaredInfo[a_declared].stepCount; ++k)
-				if (StepHolds(declaredInfo[a_declared].steps[k], a_client))
-					return true;
-			return false;
 		}
 
 		/**
@@ -238,19 +222,6 @@ namespace FrameAnchors
 					anchors.declaredSnapshots[declared].store(built, std::memory_order_release);
 					anchors.declaredPasses[declared].store(passes, std::memory_order_release);
 					anchors.declaredKeys[declared].store(built_key, std::memory_order_release);
-					for (std::uint32_t i = 0; i < kAnchors; ++i)
-						if (WholeAnchorsOf(declared) >> i & 1u) {
-							anchors.built[i].store(built->serial, std::memory_order_release);
-						} else if (StepAnchorsOf(declared) >> i & 1u) {
-							// A shared anchor is in the graphs once every stage with a step there was built with its clients.
-							std::uint64_t serial = UINT64_MAX;
-							for (std::uint32_t d = 0; d < kDeclared; ++d)
-								if (anchors.declaredEpochs[d] && (StepAnchorsOf(d) >> i & 1u)) {
-									const auto snapshot = anchors.declaredSnapshots[d].load(std::memory_order_acquire);
-									serial = (std::min)(serial, snapshot ? snapshot->serial : 0);
-								}
-							anchors.built[i].store(serial == UINT64_MAX ? 0 : serial, std::memory_order_release);
-						}
 				};
 				const auto onFailed = [declared, built = snapshot](const std::string& a_error) {
 					FailBuild(declared, *built, a_error);
@@ -427,16 +398,6 @@ namespace FrameAnchors
 			return found != byId.end() ? found->second : kNone;
 		}
 
-		/** @brief The anchors a declared segment has a step at, a bit each. */
-		std::uint32_t StepAnchorsOf(std::uint32_t a_declared)
-		{
-			std::uint32_t mask = 0;
-			for (std::uint32_t k = 0; k < declaredInfo[a_declared].stepCount; ++k)
-				if (declaredInfo[a_declared].steps[k].anchor != Anchor::Count)
-					mask |= 1u << static_cast<std::uint32_t>(declaredInfo[a_declared].steps[k].anchor);
-			return mask;
-		}
-
 		/** @brief The anchors a declared segment holds wholly, a bit each. */
 		std::uint32_t WholeAnchorsOf(std::uint32_t a_declared)
 		{
@@ -462,6 +423,20 @@ namespace FrameAnchors
 			if (a_step.anchor == Anchor::Count || !HasPassesAt(a_client, a_step.anchor))
 				return false;
 			return Table::Has(a_step.clients, a_client.id);
+		}
+
+		/**
+		* @brief The stages whose graphs hold a client's passes, a bit each: those with a step that holds it. An anchor can have steps in
+		* several stages, and a client there is only in the stages that name it. A change of the client rebuilds these stages, and what
+		* waits for that change (a client to join, its departed gates) waits for the same ones.
+		*/
+		StageMask StagesHolding(const ClientDesc& a_client)
+		{
+			StageMask stages = 0;
+			for (std::uint32_t d = 0; d < kDeclared; ++d)
+				if (StepMaskOf(d, a_client))
+					stages |= StageMask{ 1 } << d;
+			return stages;
 		}
 
 		/** @brief The range of a_client's instances this step makes. */
@@ -682,46 +657,41 @@ namespace FrameAnchors
 		}
 
 		/**
-		* @brief Asks for the anchors' epochs to be built again at the next adoption point (Builds::Ask). a_reason is logged.
+		* @brief Asks for the epochs of the stages in a_stages to be built again at the next adoption point (Builds::Ask). a_reason is logged.
 		* a_structural marks a resource identity change that no version covers, such as a replaced import.
 		*/
-		void Rebuild(State& a_state, std::uint32_t a_anchorMask, std::string_view a_reason, bool a_structural)
+		void Rebuild(State& a_state, StageMask a_stages, std::string_view a_reason, bool a_structural)
 		{
 			if (!a_state.host)
 				return;
-			auto epochs = EpochsOf(a_state, a_anchorMask);
+			std::vector<std::uint32_t> epochs;
+			for (std::uint32_t d = 0; d < kDeclared; ++d)
+				if ((a_stages >> d & 1u) && a_state.declaredEpochs[d])
+					epochs.push_back(EpochOfDeclared(d));
 			if (!epochs.empty())
 				RenderGraph::Builds::Ask({ .epochs = std::move(epochs), .structural = a_structural }, fmt::format("frame anchors: {}", a_reason));
 		}
 
-		/** @brief Retired gates whose anchors' graphs were all built without their passes are let go. */
+		/** @brief Retired gates whose stages' graphs were all built without their passes are let go. */
 		void PruneRetired(State& a_state)
 		{
-			const auto builtFrom = [](const std::shared_ptr<const Snapshot>& a_built) { return a_built ? a_built->serial : 0; };
-			std::erase_if(a_state.retired, [&](const RetiredGates& a_retired) {
-				for (std::uint32_t i = 0; i < kAnchors; ++i) {
-					if (!(a_retired.mask >> i & 1u))
-						continue;
-					if (a_state.built[i].load(std::memory_order_acquire) < a_retired.serial)
-						return false;
-					// A declared segment's graph holds its members' passes.
-					for (std::uint32_t d = 0; d < kDeclared; ++d)
-						if (a_state.declaredEpochs[d] && (StepAnchorsOf(d) >> i & 1u) &&
-							builtFrom(a_state.declaredSnapshots[d].load(std::memory_order_acquire)) < a_retired.serial)
-							return false;
-				}
-				return true;
-			});
+			std::erase_if(a_state.retired, [&](const RetiredGates& a_retired) { return StagesBuiltSince(a_state, a_retired.stages, a_retired.serial); });
 		}
 
-		/** @brief Whether the client waits for one of its anchors' graphs to be built with its registration. */
-		bool WaitsToJoin(const State& a_state, const Client& a_client)
+		/** @brief StagesHolding, cached per registration. Render thread. */
+		StageMask HeldStages(Client& a_client)
 		{
-			const std::uint32_t mask = AnchorMask(*a_client.desc);
-			for (std::uint32_t i = 0; i < kAnchors; ++i)
-				if ((mask >> i & 1u) && a_client.serial > BuiltSerial(a_state, i))
-					return true;
-			return false;
+			if (a_client.heldOf != a_client.desc.get()) {
+				a_client.held = StagesHolding(*a_client.desc);
+				a_client.heldOf = a_client.desc.get();
+			}
+			return a_client.held;
+		}
+
+		/** @brief Whether the client waits for one of its stages' graphs to be built with its registration. */
+		bool WaitsToJoin(const State& a_state, Client& a_client)
+		{
+			return !StagesBuiltSince(a_state, HeldStages(a_client), a_client.serial);
 		}
 
 		/** @brief The ids of a_clients, comma separated, for a failure's message. */
@@ -739,17 +709,10 @@ namespace FrameAnchors
 			return a_snapshot.segmentClients[a_declared];
 		}
 
-		/** @brief SegmentHolds, cached per registration. Render thread. */
+		/** @brief Whether a stage holds the client. Render thread. */
 		bool ClientHolds(Client& a_client, std::uint32_t a_declared)
 		{
-			if (a_client.heldOf != a_client.desc.get()) {
-				a_client.held = 0;
-				for (std::uint32_t d = 0; d < kDeclared; ++d)
-					if (SegmentHolds(d, *a_client.desc))
-						a_client.held |= std::uint64_t{ 1 } << d;
-				a_client.heldOf = a_client.desc.get();
-			}
-			return (a_client.held >> a_declared & 1u) != 0;
+			return (HeldStages(a_client) >> a_declared & 1u) != 0;
 		}
 
 		/** @brief Whether a step's clients read CS's shared constants, so the segment uploads them for that step. */
@@ -837,11 +800,11 @@ namespace FrameAnchors
 		Client client;
 		client.desc = std::make_shared<const ClientDesc>(std::move(a_client));
 		client.frames = RenderGraph::TestSupport::GraphFrames::CountsOf(client.desc->id);
-		std::uint32_t mask = AnchorMask(*client.desc);
+		StageMask stages = StagesHolding(*client.desc);
 		auto* existing = FindClient(state, client.desc->id);
 		std::shared_ptr<const ClientDesc> replaced;
 		if (existing) {
-			mask |= AnchorMask(*existing->desc);
+			stages |= StagesHolding(*existing->desc);
 			replaced = existing->desc;
 			*existing = std::move(client);
 		} else {
@@ -853,7 +816,7 @@ namespace FrameAnchors
 			RetireGates(state, *replaced, existing->desc->gates);
 		{
 			const RenderGraph::Frame::Boundary::Change change(existing->desc->id, replaced ? "register again" : "register", a_where);
-			Rebuild(state, mask, fmt::format("client '{}' registered{}", existing->desc->id, replaced ? " again" : ""));
+			Rebuild(state, stages, fmt::format("client '{}' registered{}", existing->desc->id, replaced ? " again" : ""));
 		}
 		logger::info("[ORG] frame anchors: {} registered ({} passes)", existing->desc->id, existing->desc->passes.size());
 		// A client registered again every frame never gets a build that switches in, so its stages stay without it.
@@ -882,13 +845,13 @@ namespace FrameAnchors
 		const auto existing = std::ranges::find_if(state.clients, [&](const Client& a_other) { return a_other.desc->id == a_id; });
 		if (existing == state.clients.end())
 			return;
-		const std::uint32_t mask = AnchorMask(*existing->desc);
+		const StageMask stages = StagesHolding(*existing->desc);
 		const auto desc = existing->desc;
 		state.clients.erase(existing);
 		Publish(state);
 		RetireGates(state, *desc);
 		const RenderGraph::Frame::Boundary::Change change(desc->id, "unregister", a_where);
-		Rebuild(state, mask, fmt::format("client '{}' unregistered", desc->id));
+		Rebuild(state, stages, fmt::format("client '{}' unregistered", desc->id));
 	}
 
 	bool BuildPending(std::string_view a_caller)
@@ -902,7 +865,7 @@ namespace FrameAnchors
 		auto& runtime = RenderGraphRuntime::Get();
 		if (!runtime.IsActive())
 			return false;
-		const auto waiting = [&] { return std::ranges::count_if(state.clients, [&](const Client& a_client) { return WaitsToJoin(state, a_client); }); };
+		const auto waiting = [&] { return std::ranges::count_if(state.clients, [&](Client& a_client) { return WaitsToJoin(state, a_client); }); };
 		if (waiting() == 0)
 			return true;
 		// Before the first world frame the graphs are built here. After it they build off the render thread and clients join at attach.

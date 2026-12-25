@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 namespace RenderGraph::Engine::Scaleform
 {
@@ -23,6 +24,9 @@ namespace RenderGraph::Engine::Scaleform::Passes
 	bool ScratchSize(std::uint32_t& a_width, std::uint32_t& a_height);
 
 	std::uint32_t ScratchCount();
+
+	/** @brief Any thread. The most Interface instances each surface's displays reached since the start. */
+	std::string DescribeInstances();
 
 	/**
 	 * @brief Draws a_display on the graph, one Interface anchor run per run gate's worth of commands. False when it did not,

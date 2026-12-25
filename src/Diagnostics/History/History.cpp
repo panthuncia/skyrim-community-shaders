@@ -1,6 +1,7 @@
 #include "Diagnostics/History/History.h"
 
 #include "Diagnostics/Capture/Helpers.h"
+#include "Diagnostics/History/MenuTimes.h"
 #include "Diagnostics/Sections/FrameRecords.h"
 #include "Globals.h"
 #include "RenderGraph/CensusWindow.h"
@@ -134,8 +135,19 @@ namespace Diagnostics::History
 		Get().events[static_cast<std::size_t>(a_kind)].Push(event);
 	}
 
+	std::vector<Noted> Since(Kind a_kind, std::int64_t a_at)
+	{
+		std::vector<Noted> noted;
+		std::uint64_t lost = 0;
+		for (const auto& event : Get().events[static_cast<std::size_t>(a_kind)].Read(lost))
+			if (event.at >= a_at)
+				noted.push_back({ event.at, event.what.data(), event.detail.data() });
+		return noted;
+	}
+
 	void OnPresent()
 	{
+		MenuTimes::OnPresent();
 		static std::int64_t last = 0;
 		static double lastWait = 0.0;
 		const auto now = Now();

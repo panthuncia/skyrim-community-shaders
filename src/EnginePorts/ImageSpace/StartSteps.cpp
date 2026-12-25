@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -206,8 +207,13 @@ namespace RenderGraph::Engine::ImageSpace
 		const float multiplier = std::max({ 1.0f, RE::BSTimer::QGlobalTimeMultiplier(), RE::BSTimer::QGlobalTimeMultiplierTarget() });
 		delta *= std::ceil(static_cast<double>(multiplier));
 		// Past the gate's entries the build reports it. The clamp only keeps the cast defined.
-		const double steps = std::min(std::ceil(delta / kHeightmapStep) + 1.0, static_cast<double>(kGateEntries));
-		return static_cast<std::uint32_t>(steps);
+		const auto steps = static_cast<std::uint32_t>(std::min(std::ceil(delta / kHeightmapStep) + 1.0, static_cast<double>(kGateEntries)));
+		// The largest bound so far. The engine changes the timer's smoothing when a menu pauses the game and when it closes, which moves the
+		// bound between 8 and 9. The bound is part of the start client's shape, so following it down would rebuild a graph at every menu.
+		static std::atomic<std::uint32_t> most{ 9 };
+		auto seen = most.load(std::memory_order_relaxed);
+		while (seen < steps && !most.compare_exchange_weak(seen, steps, std::memory_order_relaxed)) {}
+		return (std::max)(seen, steps);
 	}
 
 	StartSteps& Start()

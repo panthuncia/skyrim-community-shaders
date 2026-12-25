@@ -389,6 +389,7 @@ namespace SceneRenderer
 		result.shadowReady = shadowCounters.ready.load(std::memory_order_relaxed);
 		result.shadowFailed = shadowCounters.failed.load(std::memory_order_relaxed);
 		result.buildsInFlight = Impl::buildsInFlight.load(std::memory_order_relaxed);
+		result.playBuildsFinished = Impl::playBuildsFinished.load(std::memory_order_relaxed);
 		result.shadowSetPublishes = shadowCounters.setPublishes.load(std::memory_order_relaxed);
 		result.shadowSetWaits = shadowCounters.setWaits.load(std::memory_order_relaxed);
 		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f) {
@@ -460,8 +461,13 @@ namespace SceneRenderer
 		});
 		completions->forwardRequests.Drain([&](ForwardPipelineKey&& a_key) {
 			precompile.startupOnlyForward.erase(a_key);
-			if (f.asked.insert(a_key).second)
+			if (f.asked.insert(a_key).second) {
 				TryRequestForward(a_key);
+			} else {
+				// In this order, since the first looks the key up among the expander's.
+				PromoteBackgroundForward(a_key);
+				PromoteExpandedForward(a_key);
+			}
 		});
 		TakeFamilyRequests();
 		if (completions->refractionRequest.exchange(false, std::memory_order_acq_rel)) {

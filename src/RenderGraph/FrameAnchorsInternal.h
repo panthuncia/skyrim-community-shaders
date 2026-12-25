@@ -98,6 +98,10 @@ namespace FrameAnchors
 		using Step = Table::Step;
 		/** @brief A stage's steps, a bit each. */
 		using StepMask = std::uint64_t;
+		/** @brief A set of stages (declared segments), a bit each. */
+		using StageMask = std::uint64_t;
+		constexpr StageMask kEveryStage = ~StageMask{ 0 };
+		static_assert(kDeclared <= 64, "the stages fit a StageMask");
 		static_assert(kMaxSteps <= 64, "a stage's steps fit a StepMask");
 
 		/** @brief A CS stage's entry of the recipe table, as FrameAnchors reads it. */
@@ -322,7 +326,7 @@ namespace FrameAnchors
 			std::uint64_t serial = 0;
 			// The declared segments that hold it, a bit each. Taps check this instead of comparing client ids.
 			const ClientDesc* heldOf = nullptr;
-			std::uint64_t held = 0;
+			StageMask held = 0;
 			// Made at Publish from desc: the anchors it has passes at (AnchorMask), and each declared segment's steps that hold it.
 			std::uint32_t anchors = 0;
 			std::array<StepMask, kDeclared> steps{};
@@ -337,7 +341,7 @@ namespace FrameAnchors
 		struct RetiredGates
 		{
 			std::vector<std::shared_ptr<RenderGraph::RunGate>> gates;
-			std::uint32_t mask = 0;    // the anchors its passes were at
+			StageMask stages = 0;      // the stages that held its passes (StagesHolding)
 			std::uint64_t serial = 0;  // the first snapshot without them
 		};
 
@@ -356,8 +360,6 @@ namespace FrameAnchors
 			std::uint64_t serial = 0;                                  // bumped by every Publish
 			std::vector<RetiredGates> retired;
 			std::atomic<std::shared_ptr<const Snapshot>> snapshot;
-			// The snapshot each anchor's passes were last built from: the stage's for a whole anchor, the oldest of its stages' for a shared one.
-			std::array<std::atomic<std::uint64_t>, kAnchors> built{};
 			// The stages with an epoch in the frame: all of them once AddToFrame ran.
 			std::array<bool, kDeclared> declaredEpochs{};
 			std::array<std::atomic<std::shared_ptr<const Snapshot>>, kDeclared> declaredSnapshots{};
@@ -377,7 +379,6 @@ namespace FrameAnchors
 			// While a client's rows are described for a frame: the build's key the frame is described against, and the client (KeyHasRow).
 			const BuildKey* describingAgainst = nullptr;
 			const ClientDesc* describingClient = nullptr;
-			RenderGraph::Frame::Kind keyKind = RenderGraph::Frame::Kind::Count;  // the last frame's kind, for the key's kind switch
 			// Each stage's frame inputs, staged by its taps until the commit. stagedFrame is 0 when nothing is staged. Render owner.
 			std::array<std::uint64_t, kDeclared> stagedFrame{};
 			std::array<org::RunRef, kDeclared> stagingRun{};
@@ -429,10 +430,10 @@ namespace FrameAnchors
 		// Defined in FrameAnchors.cpp.
 		std::uint32_t IndexOf(Anchor a_anchor);
 		const std::array<StepMask, kDeclared>& NamedSteps(std::string_view a_id);
-		std::uint32_t StepAnchorsOf(std::uint32_t a_declared);
 		std::uint32_t WholeAnchorsOf(std::uint32_t a_declared);
 		std::uint32_t StepAt(std::uint32_t a_declared, Anchor a_anchor);
 		bool StepHolds(const Step& a_step, const ClientDesc& a_client);
+		StageMask StagesHolding(const ClientDesc& a_client);
 		std::pair<std::uint32_t, std::uint32_t> StepInstances(const Step& a_step, const ClientDesc& a_client);
 		bool SameClient(const std::shared_ptr<const ClientDesc>& a_built, const std::shared_ptr<const ClientDesc>& a_desc);
 		bool PointEnded(std::uint32_t a_declared);
@@ -449,9 +450,10 @@ namespace FrameAnchors
 		std::uint32_t DeclaredOfEpoch(std::uint32_t a_epoch);
 		std::uint32_t DeclaredOfAnchor(const State& a_state, std::uint32_t a_index);
 		void Publish(State& a_state);
-		void Rebuild(State& a_state, std::uint32_t a_anchorMask, std::string_view a_reason, bool a_structural = false);
+		void Rebuild(State& a_state, StageMask a_stages, std::string_view a_reason, bool a_structural = false);
 		void PruneRetired(State& a_state);
-		bool WaitsToJoin(const State& a_state, const Client& a_client);
+		StageMask HeldStages(Client& a_client);
+		bool WaitsToJoin(const State& a_state, Client& a_client);
 		std::string IdsOf(const std::vector<std::shared_ptr<const ClientDesc>>& a_clients);
 		const std::vector<std::shared_ptr<const ClientDesc>>& SegmentClients(const Snapshot& a_snapshot, std::uint32_t a_declared);
 		bool ClientHolds(Client& a_client, std::uint32_t a_declared);

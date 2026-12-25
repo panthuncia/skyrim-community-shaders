@@ -273,7 +273,14 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			const auto& frame = Frame::Driver::Current();
 			const bool key = FrameAnchors::DescribingKey();
-			const auto on = ChainGroupsOn(frame.post);
+			auto on = ChainGroupsOn(frame.post);
+			// The world map's passes and the full-screen blur stay in every build, so opening the map or a menu that blurs the world asks
+			// for none. Gated, so frames without them skip. The map's passes declare only textures the stage always has. The blur adds two
+			// that nothing else uses, which can take the place of textures other passes are done with.
+			if (key) {
+				on[SlotGroup(0, false)] = true;
+				on[SlotGroup(6, frame.post.ldr)] = true;
+			}
 			const auto& part = a_part;
 			const bool routed = ChainRouted(part, frame.post, key);
 			for (std::uint32_t entry = 0; entry < part.count; ++entry) {

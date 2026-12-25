@@ -217,6 +217,7 @@ namespace Testing::SwitchRegistry
 			{ .name = "CS_TEST_CRASH", .kind = Test, .description = "<seconds>: a worker thread faults that long after load, to test the crash dump path" },
 			{ .name = "CS_TEST_HANG", .kind = Test, .description = "<seconds>: that long after the watch starts, the render thread stalls past the watchdog's limit, to test the hang report (not in Release)" },
 			{ .name = "CS_TEST_LIST_SWITCHES", .description = "1: the game writes CommunityShaders-Switches.json (every switch) at kPostPostLoad and exits" },
+			{ .name = "CS_TEST_MAIN_HANG", .kind = Test, .description = "<seconds>: that long after its first update, the main thread stalls once past the hang watchdog's limit for game updates, to test the stack it logs (not in Release)" },
 			{ .name = "CS_TEST_MENU_UNDERLAY", .type = Bool, .kind = Test, .description = "1: a stand-in for a plugin that draws under a menu's movie: it hooks the main menu's PostDisplay through a stub in no module and draws full-screen magenta before the movie, which must show over it (not in Release)" },
 			{ .name = "CS_TEST_PASS_FAULT", .kind = Test, .description = "a wrong constant for one pass, which capture.py trace must reach from the final image: vignette-nan (its power is NaN) or ssgi-constant (its ambient occlusion's exponent is 64). Not in Release" },
 			{ .name = "CS_TEST_PIN_COMPOSITE_SIZE", .type = Bool, .kind = Test, .description = "1: the deferred composite keeps the smallest size it ever had, the fault the capture's screen/ folder must name (not in Release)" },

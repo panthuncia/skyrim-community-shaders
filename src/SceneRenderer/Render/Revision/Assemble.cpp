@@ -336,7 +336,7 @@ namespace SceneRenderer
 				continue;
 			}
 			auto& cache = rv.recordingCaches[e];
-			R::RecordingInputs key{ inputs };
+			R::RecordingInputs key{ inputs, producer.inputs.timestampMode };
 			const auto kept = cache.Find(
 				key, a_frame, [](const RecordingCache::Status&) { return false; }, [&] { return fmt::format("DCLF's {} epoch", traits.name); });
 			if (kept) {

@@ -292,8 +292,11 @@ objects, so nothing pops in and no frame is black.
     after the world's first one (its pass joined the first frame's culls; a load that changed nothing counts after eight frames); none
     of its slots waits on a transient reason (`ScenePublication::TransientWaiting`, `kSetTransientWaits`: pipeline, material, shadow
     mask, shared lookups, geometry, shadow pipelines, constants, the scene buffers' growth, a shadow diffuse); the claims are installed
-    and the same as the last frame's; no draw family waits for its pipelines or recording (`IndirectDraws::DrawFamiliesWaiting`); no view
-    was held; no family that computes the engine's draws (the sky, the water, the shadow masks, ...) left one out for a program still
+    and the same as the last frame's; no draw family waits for its pipelines or recording, and in an exterior none is still to get
+    them, for the main view or a view's faces, though it has nothing to draw yet (`IndirectDraws::DrawFamiliesNotReady`: the engine
+    attaches tree LOD and grass in game updates the open menu stops, so they come right after the hold); the startup pipeline step
+    finished every key a manifest or a draw family lists (`DrawPipelines::PrecompileKeysHoldingLoads`; the expander's guesses build
+    last and hold nothing until play asks for one); no view was held; no family that computes the engine's draws (the sky, the water, the shadow masks, ...) left one out for a program still
     building or a texture still streaming in, and none of their programs is building (`LoadHold::NoteLag`,
     `EngineDrawPrograms::ProgramCounts`); and the adopted scene holds every geometry the world had at its first frame. Then the close is posted (the menu fades out at the UI's next pass), and the frames from there draw the adopted snapshot
     that carried it. The reasons left out (decal slot, layer partner, the reflection's forward pipeline, the refraction pipeline) wait
@@ -301,10 +304,15 @@ objects, so nothing pops in and no frame is black.
 -   **A cold shader cache, a first start.** The families ask for their programs at setup from the manifest a start before wrote, or the
     one CS ships. A key neither has is asked for at its first draw, in the world frames under the hold, so the hold waits for it too. A
     key first met during play (another weather) is drawn once it is built, and a warning names it.
+    The draw families need no manifest: the startup step asks for all this session draws, so their programs compile from the main
+    menu on. A manifest line only adds the engine state their pipelines build with; without one, the first world frame reads it.
     A manifest names the key layout it was written for; another build's starts empty. A key only the manifest asked for that fails to
     compile is logged and dropped from it. A key the scene draws with stays fatal.
--   **Bounded.** A hold whose waiting does not shrink for 5 s (30 s while builds are in flight) ends too, and logs what still waits by reason
+-   **Bounded.** A hold without progress for 5 s (30 s while shaders or pipelines build) ends too, and logs what
+    still waits by reason. Progress is less waiting, a finished base window, shader stage or program, a pipeline build play asked for
+    (used by the scene or not), or a listed startup key
     (`[DCLF] load hold: released after ...`). It hands nothing back: what is not ready is not drawn until it is.
+    What cannot be built is not waited for: neither a failed draw family nor a reflection face that lacks only its LOD root.
 -   **A load with no loading menu** (the coordinator showed none: TES +0x137/+0x138) holds the presents instead: the frame before the
     load stays on screen, the frame's work flushed as a present would send it (`DrawcallLimitFix::LoadHoldsPresents`, `Hooks.cpp`);
     not with frame generation. A loading screen that starts during a hold ends it
@@ -316,7 +324,8 @@ objects, so nothing pops in and no frame is black.
     `IndirectDraws::ShadowViewCapacity`, the shadow epoch not recorded in `DecideShadowCoverage`, an occlusion map DCLF cannot
     draw in `FrameDriver::OcclusionReady` and `OcclusionDrawn`, a reflection face whose LOD roots DCLF cannot draw yet in
     `ReflectionFaces::DrawRecorded`) are held during a hold, which then waits for them. In a world frame outside a hold
-    they are a tap error (`Uncovered`). A tour with save, load, `coc` and the map never hit them. The shadow maps
+    they are a tap error (`Uncovered`), but for a face whose missing roots only wait for a family's pipelines (`IndirectDraws::ViewLodRootGaps`): it
+    keeps its last picture until they are there. A tour with save, load, `coc` and the map never hit them. The shadow maps
     are imported once, when the placements are built: the engine target set keeps their textures for the session.
 -   **The settled signal** is the coordinator's (`ScenePublication::settled`: its pass built the scene and no slot waits on a
     transient reason); the render thread adds the draw families, the views' coverage and the claims.

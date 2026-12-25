@@ -1625,7 +1625,7 @@ namespace Testing
 				globals::features::screenshotFeature.captureRequested = true;
 				return true;
 			});
-			// "cs-menu": open|close, Community Shaders' own menu. section=<SettingsSectionIds value> shows that section of its Settings page. font=<px> sets a fixed font size (a font reload) and font=saved puts the
+			// "cs-menu": open|close, Community Shaders' own menu. section=<SettingsSectionIds value> shows that section of its Settings page, page=<MenuPageIds value or feature> that page. font=<px> sets a fixed font size (a font reload) and font=saved puts the
 			// saved size back, so closing the menu saves the user's settings unchanged. Each acts at the next ImGui frame's start, as
 			// the menu's own input does.
 			RegisterCommand("cs-menu", [](const std::string& a_arg, std::string& a_error) {
@@ -1638,6 +1638,8 @@ namespace Testing
 						menu->GetSettings().LastSettingsSection = section;
 						menu->SelectFeatureMenu(std::string(MenuPageIds::kSettings));
 					});
+				} else if (a_arg.starts_with("page=")) {
+					menu->PostUiTask([menu, page = a_arg.substr(5)] { menu->SelectFeatureMenu(page); });
 				} else if (a_arg == "font=saved") {
 					menu->PostUiTask([menu] {
 						if (savedFont)
@@ -1652,7 +1654,7 @@ namespace Testing
 						settings.Theme.FontSize = size;
 					});
 				} else {
-					a_error = "cs-menu takes open, close, section=<id>, font=<px> or font=saved";
+					a_error = "cs-menu takes open, close, section=<id>, page=<id>, font=<px> or font=saved";
 					return false;
 				}
 				return true;
@@ -2389,8 +2391,8 @@ namespace Testing
 			// "main-wait": <ms>, a wait on the game thread for an event nothing sets, by a call CS makes nowhere else there: a wait the capture must find.
 			RegisterCommand("main-wait", [](const std::string& a_arg, std::string& a_error) {
 				const auto ms = std::strtoul(a_arg.c_str(), nullptr, 10);
-				if (!ms || ms > 1000) {
-					a_error = "main-wait takes 1 to 1000 ms";
+				if (!ms || ms > 10000) {
+					a_error = "main-wait takes 1 to 10000 ms";
 					return false;
 				}
 				static const HANDLE never = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);

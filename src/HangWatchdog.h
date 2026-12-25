@@ -11,6 +11,9 @@
 // A game that stops rendering because it lost focus is not a hang: while the engine is deactivated (a tab-out without bAlwaysActive)
 // the watchdog waits, and a stall counts from when it is active again. It also waits while a debugger is attached. One report is
 // written per stall, at most three a session; a stall that ends is logged with its length.
+//
+// The render thread presents on while the main thread stands still, so the same thread also watches the game's updates. When none has
+// come for five seconds outside a load, it logs the main thread's stack once, and how long the stop lasted when it ends.
 
 namespace HangWatchdog
 {
@@ -22,6 +25,9 @@ namespace HangWatchdog
 
 	/** @brief Render thread, every Present: the beat. */
 	void OnPresent();
+
+	/** @brief Main thread, every Main::Update: the game's beat. */
+	void OnMainUpdate();
 
 	/**
 	 * @brief Any thread: writes a hang report now, for a stall found elsewhere (a lane that stopped while frames go on). Logs a_why and

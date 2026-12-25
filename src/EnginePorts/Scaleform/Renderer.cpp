@@ -2,6 +2,7 @@
 
 #include "Snapshot/EngineReads.h"
 
+#include "Diagnostics/History/MenuTimes.h"
 #include "Features/HDRDisplay.h"
 #include "Features/ScreenshotFeature.h"
 #include "Features/Upscaling.h"
@@ -245,6 +246,7 @@ namespace RenderGraph::Engine::Scaleform
 			// The stream replayed before goes to the retire queue: the GPU may still read the views it holds.
 			Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Render, std::exchange(a_replay.stream, a_stream));
 			g_streamsReplayed.fetch_add(1, std::memory_order_relaxed);
+			Diagnostics::History::MenuTimes::NoteUiDrawn(a_stream->begun);
 			a_replay.cursor = 0;
 			a_replay.textures.clear();
 			a_replay.state = a_stream->header.state;
@@ -365,6 +367,7 @@ namespace RenderGraph::Engine::Scaleform
 				recorder.stream->payload.reserve(recorder.payload);
 				recorder.stream->textures.reserve(recorder.textures);
 				recorder.stream->sequence = ++recorder.sequence;
+				recorder.stream->begun = Diagnostics::History::MenuTimes::Now();
 				recorder.stream->header = recorder.next;
 				UiResources::OpenStream(recorder.stream->sequence);
 				// The new stream carries its own copies.
@@ -1484,6 +1487,7 @@ namespace RenderGraph::Engine::Scaleform
 			g_recordOnly.load(std::memory_order_relaxed), g_perDisplay.load(std::memory_order_relaxed), g_otherWork.load(std::memory_order_relaxed),
 			g_strayCalls.load(std::memory_order_relaxed));
 		logger::info("[ORG] Scaleform: {}", UiResources::TakeStatsLine());
+		logger::info("[ORG] Scaleform: {}", Passes::DescribeInstances());
 	}
 
 	void Install()
@@ -1531,6 +1535,7 @@ namespace RenderGraph::Engine::Scaleform
 			"  streams: {} finished, {} replays started; DrawInterface {} record-only, {} per display; {} GFx calls on the render owner outside DrawInterface, "
 			"{} on other threads outside a UI producer (dropped); {} engine render calls inside a record-only DrawInterface\n",
 			g_streamsFinished.load(), g_streamsReplayed.load(), g_recordOnly.load(), g_perDisplay.load(), g_strayCalls.load(), g_offProducerCalls.load(), g_otherWork.load());
+		out += fmt::format("  {}\n", Passes::DescribeInstances());
 		out += fmt::format("  uploads: next stream {}, applied through stream {}\n", UiResources::UploadSequence(), UiResources::AppliedSequence());
 		return out;
 	}

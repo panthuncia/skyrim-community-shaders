@@ -1,6 +1,7 @@
 #include "RenderGraph/BuildManager.h"
 
 #include "Diagnostics/History/History.h"
+#include "Diagnostics/History/MenuTimes.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/CensusWindow.h"
 #include "RenderGraph/Frame/BoundaryCheck.h"
@@ -144,6 +145,7 @@ namespace RenderGraph
 					wanted += fmt::format(", epoch {}", epoch);
 			}
 			Diagnostics::History::Note(Diagnostics::History::Kind::Build, "asked", fmt::format("{}: {}", a_why, wanted));
+			Diagnostics::History::MenuTimes::NoteBuildAsked();
 			Requests().Ask(std::move(a_wanted), a_why, a_where);
 		}
 
