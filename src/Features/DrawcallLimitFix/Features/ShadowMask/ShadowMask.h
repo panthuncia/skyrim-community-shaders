@@ -52,8 +52,8 @@ namespace DCLF::Features::ShadowMask
 	inline constexpr std::uint32_t kTechniqueRows = 5;
 	inline constexpr std::uint32_t kGeometryRows = 28;
 
-	/** @brief UtilityOrgShadowMaskDraw in Utility.hlsl, 640 bytes. */
-	struct DrawConstants
+	/** @brief UtilityOrgShadowMaskDraw in Utility.hlsl, 640 bytes. Each draw reads its own through a constant buffer view, which starts at a multiple of 256. */
+	struct alignas(256) DrawConstants
 	{
 		float psTechnique[kTechniqueRows][4];
 		float psGeometry[kGeometryRows][4];
@@ -68,7 +68,7 @@ namespace DCLF::Features::ShadowMask
 		std::uint32_t vertexLayout[2];
 		std::uint32_t padding2[2];
 	};
-	static_assert(sizeof(DrawConstants) == 640 && sizeof(DrawConstants) % 16 == 0, "UtilityOrgShadowMaskDraw's layout");
+	static_assert(offsetof(DrawConstants, padding2) == 632 && sizeof(DrawConstants) == 768, "UtilityOrgShadowMaskDraw's layout");
 
 	struct Draw
 	{

@@ -41,9 +41,9 @@ namespace WindowShadow
 #	define WINDOW_SHADOW_RECEIVERS
 namespace WindowShadow
 {
-	static Texture2D<float> NearEntry = ResourceDescriptorHeap[ShadowMaskDraw.Textures[0].y];
-	static Texture2D<float> FarEntry = ResourceDescriptorHeap[ShadowMaskDraw.Textures[0].w];
-	static Texture2D<float> DistantEntry = ResourceDescriptorHeap[ShadowMaskDraw.Textures[1].w];
+	static Texture2D<float> NearEntry = ResourceDescriptorHeap[ORG_CB(ShadowMaskDraw).Textures[0].y];
+	static Texture2D<float> FarEntry = ResourceDescriptorHeap[ORG_CB(ShadowMaskDraw).Textures[0].w];
+	static Texture2D<float> DistantEntry = ResourceDescriptorHeap[ORG_CB(ShadowMaskDraw).Textures[1].w];
 }
 #elif defined(CS_ORG_BINDLESS) && defined(VL_GENERATE_RESOURCES)
 #	define WINDOW_SHADOW_RECEIVERS

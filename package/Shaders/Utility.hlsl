@@ -47,7 +47,8 @@ struct UtilityOrgSceneDraw
 #		define UTILITY_ORG_RESOURCES(X)                  			X(SHARED, ConstantBuffer, Shared, 0)          			X(LATCH, UtilityOrgSceneDraw, SceneDraw, 2) 			X(EXTERN_LATCH, OrgSceneBones, Bones, 9) X(EXTERN_LATCH, OrgSceneFrameRows, Frame, 12)
 #	else
 // A shadow mask draw's latched values (DrawConstants in Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h). The engine's
-// rows as its constant buffers hold them: a matrix is its column registers (column_major packing), rebuilt below.
+// rows as its constant buffers hold them: a matrix is its column registers (column_major packing), rebuilt below. A constant buffer,
+// not a latch: every pixel of a full-screen mask reads most of it, and loads from a raw buffer took as long as the mask itself.
 struct UtilityOrgShadowMaskDraw
 {
 	float4 PSTechnique[5];  // PS b0: VPOSOffset, ShadowSampleParam, EndSplitDistances, StartSplitDistances, FocusShadowFadeParam
@@ -64,7 +65,7 @@ struct UtilityOrgShadowMaskDraw
 	uint2 Padding2;
 };
 
-#		define UTILITY_ORG_RESOURCES(X)         			X(SHARED, ConstantBuffer, Shared, 0) 			X(LATCH, UtilityOrgShadowMaskDraw, ShadowMaskDraw, 2)
+#		define UTILITY_ORG_RESOURCES(X)         			X(SHARED, ConstantBuffer, Shared, 0) 			X(CBUFFER, UtilityOrgShadowMaskDraw, ShadowMaskDraw, 2)
 #	endif
 ORG_PUSH_BLOCK(UTILITY_ORG_RESOURCES(ORG_HANDLE))
 UTILITY_ORG_RESOURCES(ORG_RESOURCE)
@@ -819,11 +820,11 @@ VS_OUTPUT main(uint a_vertexID: SV_VertexID)
 // writes is not read: the pass has no depth target.
 VS_OUTPUT main(uint a_vertexID: SV_VertexID)
 {
-	DCLFDrawVertexLayout = ShadowMaskDraw.VertexLayout;
-	const uint indexNumber = ShadowMaskDraw.FirstIndex + a_vertexID;
-	const uint indexWord = DeviceLoad(uint, DeviceRefAdd(ShadowMaskDraw.IndexAddress, (indexNumber * 2) & ~3u));
+	DCLFDrawVertexLayout = ORG_CB(ShadowMaskDraw).VertexLayout;
+	const uint indexNumber = ORG_CB(ShadowMaskDraw).FirstIndex + a_vertexID;
+	const uint indexWord = DeviceLoad(uint, DeviceRefAdd(ORG_CB(ShadowMaskDraw).IndexAddress, (indexNumber * 2) & ~3u));
 	const uint index = (indexNumber & 1) ? (indexWord >> 16) : (indexWord & 0xFFFF);
-	DCLFStream first = { ShadowMaskDraw.VertexAddress, ShadowMaskDraw.VertexStride };
+	DCLFStream first = { ORG_CB(ShadowMaskDraw).VertexAddress, ORG_CB(ShadowMaskDraw).VertexStride };
 	DCLFStream second = { DeviceRef(0, 0), 0u };
 	DCLFStreamsAt(index, first, second);
 	VS_OUTPUT vsout;
@@ -861,44 +862,44 @@ static float4 ShadowLightParam = SceneDraw.PSGeometry[3];
 
 static float AlphaTestRefRS = SceneDraw.AlphaTestRefRS;
 #	elif defined(UTILITY_ORG)
-// The ORG build's resources, from the draw's latch: the slots' heap indices and the engine's constant rows.
-static SamplerState SampBaseSampler = SamplerDescriptorHeap[ShadowMaskDraw.Samplers[0].x];
-static SamplerState SampDepthSampler = SamplerDescriptorHeap[ShadowMaskDraw.Samplers[0].z];
-static SamplerState SampShadowMapSampler = SamplerDescriptorHeap[ShadowMaskDraw.Samplers[0].w];
-static SamplerComparisonState SampShadowMapSamplerComp = SamplerDescriptorHeap[ShadowMaskDraw.Samplers[1].x];
-static SamplerComparisonState SampFocusShadowMapSamplerComp = SamplerDescriptorHeap[ShadowMaskDraw.Samplers[1].z];
+// The ORG build's resources, from the draw's constants: the slots' heap indices and the engine's constant rows.
+static SamplerState SampBaseSampler = SamplerDescriptorHeap[ORG_CB(ShadowMaskDraw).Samplers[0].x];
+static SamplerState SampDepthSampler = SamplerDescriptorHeap[ORG_CB(ShadowMaskDraw).Samplers[0].z];
+static SamplerState SampShadowMapSampler = SamplerDescriptorHeap[ORG_CB(ShadowMaskDraw).Samplers[0].w];
+static SamplerComparisonState SampShadowMapSamplerComp = SamplerDescriptorHeap[ORG_CB(ShadowMaskDraw).Samplers[1].x];
+static SamplerComparisonState SampFocusShadowMapSamplerComp = SamplerDescriptorHeap[ORG_CB(ShadowMaskDraw).Samplers[1].z];
 
-static Texture2D<float4> TexBaseSampler = ResourceDescriptorHeap[ShadowMaskDraw.Textures[0].x];
-static Texture2D<float4> TexDepthUtilitySampler = ResourceDescriptorHeap[ShadowMaskDraw.Textures[0].z];
+static Texture2D<float4> TexBaseSampler = ResourceDescriptorHeap[ORG_CB(ShadowMaskDraw).Textures[0].x];
+static Texture2D<float4> TexDepthUtilitySampler = ResourceDescriptorHeap[ORG_CB(ShadowMaskDraw).Textures[0].z];
 // The filter-0 path's plain view (t3) is the same shadow map as the comparison view (t4): read through t4's index. Latched from t3,
 // the sun's masks read a null view (ShadowMask.h, SlotRead).
-static Texture2DArray<float4> TexShadowMapSampler = ResourceDescriptorHeap[ShadowMaskDraw.Textures[1].x];
-static Texture2DArray<float4> TexShadowMapSamplerComp = ResourceDescriptorHeap[ShadowMaskDraw.Textures[1].x];
-static Texture2D<uint4> TexStencilSampler = ResourceDescriptorHeap[ShadowMaskDraw.Textures[1].y];
-static Texture2DArray<float4> TexFocusShadowMapSamplerComp = ResourceDescriptorHeap[ShadowMaskDraw.Textures[1].z];
+static Texture2DArray<float4> TexShadowMapSampler = ResourceDescriptorHeap[ORG_CB(ShadowMaskDraw).Textures[1].x];
+static Texture2DArray<float4> TexShadowMapSamplerComp = ResourceDescriptorHeap[ORG_CB(ShadowMaskDraw).Textures[1].x];
+static Texture2D<uint4> TexStencilSampler = ResourceDescriptorHeap[ORG_CB(ShadowMaskDraw).Textures[1].y];
+static Texture2DArray<float4> TexFocusShadowMapSamplerComp = ResourceDescriptorHeap[ORG_CB(ShadowMaskDraw).Textures[1].z];
 
-static float4 VPOSOffset = ShadowMaskDraw.PSTechnique[0];
-static float4 ShadowSampleParam = ShadowMaskDraw.PSTechnique[1];
-static float4 EndSplitDistances = ShadowMaskDraw.PSTechnique[2];
-static float4 StartSplitDistances = ShadowMaskDraw.PSTechnique[3];
-static float4 FocusShadowFadeParam = ShadowMaskDraw.PSTechnique[4];
+static float4 VPOSOffset = ORG_CB(ShadowMaskDraw).PSTechnique[0];
+static float4 ShadowSampleParam = ORG_CB(ShadowMaskDraw).PSTechnique[1];
+static float4 EndSplitDistances = ORG_CB(ShadowMaskDraw).PSTechnique[2];
+static float4 StartSplitDistances = ORG_CB(ShadowMaskDraw).PSTechnique[3];
+static float4 FocusShadowFadeParam = ORG_CB(ShadowMaskDraw).PSTechnique[4];
 
-static float4 DebugColor = ShadowMaskDraw.PSGeometry[0];
-static float4 PropertyColor = ShadowMaskDraw.PSGeometry[1];
-static float4 AlphaTestRef = ShadowMaskDraw.PSGeometry[2];
-static float4 ShadowLightParam = ShadowMaskDraw.PSGeometry[3];
+static float4 DebugColor = ORG_CB(ShadowMaskDraw).PSGeometry[0];
+static float4 PropertyColor = ORG_CB(ShadowMaskDraw).PSGeometry[1];
+static float4 AlphaTestRef = ORG_CB(ShadowMaskDraw).PSGeometry[2];
+static float4 ShadowLightParam = ORG_CB(ShadowMaskDraw).PSGeometry[3];
 
 /** @brief A column_major float4x3 of the latched PerGeometry rows: its three column registers from a_row. */
 float4x3 UtilityOrgMatrix4x3(uint a_row)
 {
-	return transpose(float3x4(ShadowMaskDraw.PSGeometry[a_row], ShadowMaskDraw.PSGeometry[a_row + 1], ShadowMaskDraw.PSGeometry[a_row + 2]));
+	return transpose(float3x4(ORG_CB(ShadowMaskDraw).PSGeometry[a_row], ORG_CB(ShadowMaskDraw).PSGeometry[a_row + 1], ORG_CB(ShadowMaskDraw).PSGeometry[a_row + 2]));
 }
 
 /** @brief A column_major float4x4 of the latched PerGeometry rows: its four column registers from a_row. */
 float4x4 UtilityOrgMatrix4x4(uint a_row)
 {
-	return transpose(float4x4(ShadowMaskDraw.PSGeometry[a_row], ShadowMaskDraw.PSGeometry[a_row + 1], ShadowMaskDraw.PSGeometry[a_row + 2],
-		ShadowMaskDraw.PSGeometry[a_row + 3]));
+	return transpose(float4x4(ORG_CB(ShadowMaskDraw).PSGeometry[a_row], ORG_CB(ShadowMaskDraw).PSGeometry[a_row + 1], ORG_CB(ShadowMaskDraw).PSGeometry[a_row + 2],
+		ORG_CB(ShadowMaskDraw).PSGeometry[a_row + 3]));
 }
 
 static float4x3 FocusShadowMapProj[4] = { UtilityOrgMatrix4x3(4), UtilityOrgMatrix4x3(7), UtilityOrgMatrix4x3(10), UtilityOrgMatrix4x3(13) };
@@ -908,7 +909,7 @@ static float4x3 ShadowMapProj[3] = { UtilityOrgMatrix4x3(16), UtilityOrgMatrix4x
 static float4x4 ShadowMapProj[3] = { UtilityOrgMatrix4x4(16), UtilityOrgMatrix4x4(20), UtilityOrgMatrix4x4(24) };
 #		endif
 
-static float AlphaTestRefRS = ShadowMaskDraw.AlphaTestRefRS;
+static float AlphaTestRefRS = ORG_CB(ShadowMaskDraw).AlphaTestRefRS;
 #	else
 SamplerState SampBaseSampler : register(s0);
 SamplerState SampNormalSampler : register(s1);
