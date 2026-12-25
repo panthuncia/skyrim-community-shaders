@@ -201,7 +201,7 @@ bool CloudFootprintKeepsHistory(float2 position, float sceneDepth, int2 maximum)
 	return opacity > 0.0 || allNearer;
 }
 
-/** @brief Trace texels searched beyond the bilinear 2x2 when none of it matches the pixel's scene depth. */
+/** @brief Trace texels searched beyond the bilinear 2x2 when none of it matches the pixel's scene depth. CloudSurfaceMatches is written for 2. */
 static const int CloudSurfaceSearchRadius = 2;
 
 /** @brief Running sums over the depth-matched trace samples around one full-resolution pixel. */
@@ -257,6 +257,30 @@ void AccumulateCloudSurface(inout CloudSurfaceAccumulator accumulator, int2 pixe
 	accumulator.found = true;
 }
 
+/** @brief One bit per texel of the wide search, row by row: set where its scene depth matches, or may match at the frame's edge. */
+uint2 CloudSurfaceMatches(int2 first, float sceneDepth, int2 maximum)
+{
+	// The clamped texels at the edge repeat, which a gather doesn't show: leave the test of all 36 to the caller.
+	const int2 room = min(first, maximum - 5 - first);
+	if (min(room.x, room.y) < 0)
+		return uint2(0x3ffffu, 0x3ffffu);
+	uint2 dimensions;
+	TexVolLowAux.GetDimensions(dimensions.x, dimensions.y);
+	uint2 matches = 0u;
+	[unroll] for (uint i = 0u; i < 9u; ++i)
+	{
+		const uint2 quad = uint2(i % 3u, i / 3u) * 2u;
+		const float4 depths = TexVolLowAux.GatherGreen(TransmittanceSampler, float2(first + int2(quad) + 1) / dimensions);
+		const uint4 match = uint4(abs(depths - sceneDepth) <= 0.064);
+		// Gather order: (0,1), (1,1), (1,0), (0,0). A row has six bits, and each half of the mask three rows.
+		const uint upper = (match.w | match.z << 1u) << quad.x, lower = (match.x | match.y << 1u) << quad.x;
+		const uint row = quad.y;
+		matches += uint2(row < 3u ? upper << (row * 6u) : 0u, row < 3u ? 0u : upper << ((row - 3u) * 6u));
+		matches += uint2(row + 1u < 3u ? lower << ((row + 1u) * 6u) : 0u, row + 1u < 3u ? 0u : lower << ((row - 2u) * 6u));
+	}
+	return matches;
+}
+
 bool ReconstructCloudSurface(float2 position, float sceneDepth, out CloudTemporalSample result,
 	out float2 depthRange, out float4 sampleMinimum, out float4 sampleMaximum, out float motionDepth, out float4 stormMotion)
 {
@@ -270,12 +294,17 @@ bool ReconstructCloudSurface(float2 position, float sceneDepth, out CloudTempora
 		AccumulateCloudSurface(accumulator, clamp(base + int2(i & 1u, i >> 1u), 0, maximum), position, sceneDepth,
 			((i & 1u) != 0u ? fraction.x : 1.0 - fraction.x) * (i >= 2u ? fraction.y : 1.0 - fraction.y));
 	// Sky gaps in foliage often have only foreground traces nearby, whose rays stop before the clouds behind.
+	// Few of the searches find anything, so gathered depths pick the texels worth the full reads.
 	[branch] if (!accumulator.found)
 	{
-		[loop] for (int y = -CloudSurfaceSearchRadius; y <= 1 + CloudSurfaceSearchRadius; ++y)
-			[loop] for (int x = -CloudSurfaceSearchRadius; x <= 1 + CloudSurfaceSearchRadius; ++x)
+		const int2 first = base - CloudSurfaceSearchRadius;
+		uint2 matches = CloudSurfaceMatches(first, sceneDepth, maximum);
+		[loop] while (any(matches != 0u))
 		{
-			const int2 pixel = clamp(base + int2(x, y), 0, maximum);
+			const uint part = matches.x != 0u ? 0u : 1u;
+			const uint bit = firstbitlow(part == 0u ? matches.x : matches.y);
+			matches &= part == 0u ? uint2(~(1u << bit), ~0u) : uint2(~0u, ~(1u << bit));
+			const int2 pixel = clamp(first + int2(bit % 6u, bit / 6u + part * 3u), 0, maximum);
 			const float2 offset = float2(pixel) - position;
 			AccumulateCloudSurface(accumulator, pixel, position, sceneDepth, rcp(1.0 + dot(offset, offset)));
 		}
