@@ -37,6 +37,7 @@
 #include <Render/RenderGraph/RenderGraph.h>
 #include <Render/LatchBlock.h>
 #include <Render/PassBuilders.h>
+#include <Render/RunSlots.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/ExternalTextureResource.h>
 #include <Resources/VersionedTexture.h>
@@ -45,6 +46,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cstring>
 #include <deque>
 #include <limits>
@@ -278,6 +280,44 @@ namespace RenderGraph::Engine::Skeleton
 			std::uint32_t entry = 0;
 		};
 
+		/**
+		* @brief Each run's clear colours, one per gate entry. A pass recorded after its run's commit takes the colour itself, for the
+		* render pass's load operation. A pass recorded before it draws with the latched one.
+		*/
+		class ClearColours
+		{
+		public:
+			ClearColours(const std::string& a_name, std::uint32_t a_entries) :
+				latch(org::LatchBlock::Create(a_name, a_entries * RunGate::kEntryBytes))
+			{
+				for (std::uint32_t i = 0; i < a_entries; ++i)
+					values.push_back(std::make_unique<org::RunSlots<std::array<float, 4>>>());
+			}
+
+			explicit operator bool() const { return latch != nullptr; }
+			const org::LatchBlock& Latch() const { return *latch; }
+
+			/** @brief Before the commit opens a_entry. */
+			void Write(const org::RunRef& a_run, std::uint32_t a_entry, const std::array<float, 4>& a_colour) const
+			{
+				latch->WriteValue(a_run, a_entry * RunGate::kEntryBytes, a_colour);
+				values[a_entry]->Store(a_run, std::make_shared<const std::array<float, 4>>(a_colour));
+			}
+
+			/** @brief The colour of an entry the run opened. Any thread. */
+			std::array<float, 4> Of(const org::RunRef& a_run, std::uint32_t a_entry) const
+			{
+				const auto value = values[a_entry]->Find(a_run);
+				if (!value)
+					RenderGraph::Fatal("engine skeleton", "a colour clear was opened without its colour");
+				return *value;
+			}
+
+		private:
+			std::shared_ptr<org::LatchBlock> latch;  // a float4 per gate entry
+			std::vector<std::unique_ptr<org::RunSlots<std::array<float, 4>>>> values;
+		};
+
 		struct ClearSpec
 		{
 			std::string name;
@@ -291,7 +331,7 @@ namespace RenderGraph::Engine::Skeleton
 			std::vector<ClearDraw> draws;
 			std::uint32_t generation = 0;
 			std::shared_ptr<const RunGate> gate;
-			std::shared_ptr<const org::LatchBlock> colours;  // a float4 per gate entry for colour clears
+			std::shared_ptr<const ClearColours> colours;
 		};
 
 		/** @brief Mirrors ENGINE_CLEAR_RESOURCES in EngineClear.hlsl. */
@@ -335,16 +375,16 @@ namespace RenderGraph::Engine::Skeleton
 		/**
 		* @brief Each draw clears only when the commit opened its gate entry.
 		*
-		* A depth clear recorded after the commit knows which entries are open, so it clears with the render pass's load
-		* operations. The GPU then resets the depth compression data and writes no pixels. A clear recorded before the commit
-		* draws a triangle through the gate, and that writes every pixel. Colour clears always draw, since their colour is latched.
+		* A clear recorded after the commit knows which entries are open and their colours, so it clears with the render pass's load
+		* operations. The GPU then resets the compression data and writes no pixels. A clear recorded before the commit draws a
+		* triangle through the gate, and that writes every pixel.
 		*/
 		class ClearPass final : public org::TypedRenderGraphPass<ClearPass, ClearFrame, ClearBindings>
 		{
 		public:
 			/** @param a_atExecution The pass is recorded after its run's commit (ExternalPassDesc::RecordAtExecution). */
 			ClearPass(std::shared_ptr<const ClearSpec> a_spec, bool a_atExecution) :
-				spec(std::move(a_spec)), loadClears(a_atExecution && spec->depth) {}
+				spec(std::move(a_spec)), loadClears(a_atExecution) {}
 
 			ClearBindings Declare(org::PassBuilder& a_builder)
 			{
@@ -391,15 +431,47 @@ namespace RenderGraph::Engine::Skeleton
 				return std::ranges::none_of(clear.draws, [&](const ClearDraw& a_draw) { return clear.gate->IsOpen(a_recording.Run(), a_draw.entry); });
 			}
 
-			// A load clear's commands depend on which entries are open.
+			// A load clear's commands depend on which entries are open, and on the colour.
 			static std::uint64_t RecordKeyAtExecution(const ClearBindings&, const ClearFrame& a_frame, const org::PassRecordContext& a_recording)
 			{
-				return a_frame.loadClears ? OpenFlags(*a_frame.spec, a_recording) : 0u;
+				if (!a_frame.loadClears)
+					return 0;
+				const auto& clear = *a_frame.spec;
+				if (clear.depth)
+					return OpenFlags(clear, a_recording);
+				const auto* draw = OpenDraw(clear, a_recording);
+				if (!draw)
+					return 0;
+				std::uint64_t key = 14695981039346656037ull;  // FNV-1a over the colour's words
+				for (const auto word : std::bit_cast<std::array<std::uint32_t, 4>>(clear.colours->Of(a_recording.Run(), draw->entry)))
+					key = (key ^ word) * 1099511628211ull;
+				return key;
 			}
 
 			static void Record(const ClearBindings& a_bindings, const ClearFrame& a_frame, org::PassRecordContext& a_recording)
 			{
 				const auto& clear = *a_frame.spec;
+				if (a_frame.loadClears && !clear.depth) {
+					const auto* draw = OpenDraw(clear, a_recording);
+					if (!draw)
+						return;
+					rhi::ColorAttachment colour{};
+					colour.rtv = a_recording.View(a_bindings.view);
+					colour.resource = a_recording.Resolve(a_bindings.view).GetHandle();
+					colour.loadOp = rhi::LoadOp::Clear;
+					colour.storeOp = rhi::StoreOp::Store;
+					colour.clear.type = rhi::ClearValueType::Color;
+					std::ranges::copy(clear.colours->Of(a_recording.Run(), draw->entry), colour.clear.rgba);
+					rhi::PassBeginInfo begin{};
+					begin.colors = { &colour, 1 };
+					begin.width = a_frame.width;
+					begin.height = a_frame.height;
+					begin.debugName = clear.name.c_str();
+					auto& commands = a_recording.Commands();
+					commands.BeginPass(begin);
+					commands.EndPass();
+					return;
+				}
 				if (a_frame.loadClears) {
 					const auto flags = OpenFlags(clear, a_recording);
 					rhi::DepthAttachment depth{};
@@ -435,7 +507,7 @@ namespace RenderGraph::Engine::Skeleton
 					} else {
 						const RasterProgram::Colour colour{ .view = &a_bindings.view, .load = rhi::LoadOp::Load };
 						draw.colours = { &colour, 1 };
-						const ClearBlock block{ ShaderBindings::LatchOf(*clear.colours, a_recording.Run(), variant.entry * RunGate::kEntryBytes) };
+						const ClearBlock block{ ShaderBindings::LatchOf(clear.colours->Latch(), a_recording.Run(), variant.entry * RunGate::kEntryBytes) };
 						draw.constants = ShaderBindings::Data(block);
 						variant.program->Draw(a_recording, draw);
 					}
@@ -443,6 +515,13 @@ namespace RenderGraph::Engine::Skeleton
 			}
 
 		private:
+			/** @brief The view's clear that the run's commit opened, or null. */
+			static const ClearDraw* OpenDraw(const ClearSpec& a_clear, const org::PassRecordContext& a_recording)
+			{
+				const auto open = std::ranges::find_if(a_clear.draws, [&](const ClearDraw& a_draw) { return a_clear.gate->IsOpen(a_recording.Run(), a_draw.entry); });
+				return open == a_clear.draws.end() ? nullptr : &*open;
+			}
+
 			/** @brief The clear flags of every draw the run's commit opened. */
 			static std::uint32_t OpenFlags(const ClearSpec& a_clear, const org::PassRecordContext& a_recording)
 			{
@@ -494,11 +573,11 @@ namespace RenderGraph::Engine::Skeleton
 			std::uint32_t entries = 0;
 			std::map<Target, std::shared_ptr<const ClearSpec>> specs;
 			std::shared_ptr<RunGate> gate;
-			std::shared_ptr<org::LatchBlock> colours;
+			std::shared_ptr<const ClearColours> colours;
 			std::array<std::vector<std::shared_ptr<const ClearSpec>>, kHosts> hosted;
 			std::array<std::map<Target, std::shared_ptr<const ClearSpec>>, kPlaces> placeSpecs;
 			std::shared_ptr<RunGate> placeGate;
-			std::shared_ptr<org::LatchBlock> placeColours;
+			std::shared_ptr<const ClearColours> placeColours;
 		};
 
 		/** @brief A client's key: the group's build for the revision's facts. Equal facts give the same build. */
@@ -1082,7 +1161,7 @@ namespace RenderGraph::Engine::Skeleton
 					std::array<std::uint32_t, kGroups> built{};
 					for (std::size_t g = 0; g < kGroups; ++g) {
 						for (const auto& spec : set->specs[g][h]) {
-							const bool atExecution = spec->depth && RecordsInline();
+							const bool atExecution = RecordsInline();
 							auto desc = org::ExternalPassDesc::Render(spec->name, std::make_shared<ClearPass>(spec, atExecution));
 							if (atExecution)
 								desc.RecordAtExecution();
@@ -1166,7 +1245,7 @@ namespace RenderGraph::Engine::Skeleton
 				if (a_pending.host != a_host)
 					return false;
 				if (!a_pending.depth)
-					build->colours->WriteValue(run, a_pending.gateEntry * RunGate::kEntryBytes, a_pending.colour);
+					build->colours->Write(run, a_pending.gateEntry, a_pending.colour);
 				build->gate->OpenDraw(run, a_pending.gateEntry);
 				++count;
 				return true;
@@ -1213,10 +1292,8 @@ namespace RenderGraph::Engine::Skeleton
 		void HostedClient(const GroupBuild& a_build, Host a_host, FrameAnchors::ClientDesc& a_client)
 		{
 			const auto h = HostIndex(a_host);
-			// In these stages the engine's call stages the entry before the commit, so the CPU gate answer decides at record time.
-			const bool gpuGated = !(a_host == Host::DeferredPasses || a_host == Host::ImageSpace || a_host == Host::PostChain || a_host == Host::PreDepthShadows ||
-									a_host == Host::PreDepth);
-			const bool atExecution = !gpuGated && RecordsInline();
+			// The engine's call stages the entry and colour before the stage's commit, so a clear recorded after it can use both.
+			const bool atExecution = RecordsInline();
 			for (const auto& spec : a_build.hosted[h]) {
 				std::shared_ptr<const ClearSpec> pass = spec;
 				a_client.passes.push_back({ .name = spec->name,
@@ -1224,8 +1301,7 @@ namespace RenderGraph::Engine::Skeleton
 					.order = std::numeric_limits<std::int32_t>::min() + static_cast<std::int32_t>(spec->draws.front().entry),
 					.kind = FrameAnchors::PassKind::Render,
 					.make = [pass, atExecution] { return std::static_pointer_cast<org::RenderPass>(std::make_shared<ClearPass>(pass, atExecution)); },
-					.atExecution = true,
-					.gpuGated = gpuGated });
+					.atExecution = true });
 			}
 			a_client.active = [] { return false; };
 			a_client.segmentOnly = true;
@@ -1293,10 +1369,10 @@ namespace RenderGraph::Engine::Skeleton
 				return;
 			a_build.placeGate = RunGate::Create(fmt::format("{}.places", kGroupIds[a_group]), a_build.entries * static_cast<std::uint32_t>(kPlaces));
 			auto* host = RenderGraphRuntime::Get().Host();
-			a_build.placeColours = host ? org::LatchBlock::Create(fmt::format("{}.places.colours", kGroupIds[a_group]),
-											  a_build.entries * static_cast<std::uint32_t>(kPlaces) * RunGate::kEntryBytes) :
-			                              nullptr;
-			if (!a_build.placeGate || !a_build.placeColours)
+			if (host)
+				a_build.placeColours = std::make_shared<const ClearColours>(fmt::format("{}.places.colours", kGroupIds[a_group]),
+					a_build.entries * static_cast<std::uint32_t>(kPlaces));
+			if (!a_build.placeGate || !a_build.placeColours || !*a_build.placeColours)
 				RenderGraph::Fatal("engine skeleton", fmt::format("the {} clears' places have no run gate", kGroupNames[a_group]));
 			std::string summary;
 			for (std::size_t place = 0; place < kPlaces; ++place) {
@@ -1361,8 +1437,9 @@ namespace RenderGraph::Engine::Skeleton
 				return build;
 			build->gate = RunGate::Create(kGroupIds[index], build->entries);
 			auto* host = RenderGraphRuntime::Get().Host();
-			build->colours = host ? org::LatchBlock::Create(fmt::format("{}.colours", kGroupIds[index]), build->entries * RunGate::kEntryBytes) : nullptr;
-			if (!build->gate || !build->colours)
+			if (host)
+				build->colours = std::make_shared<const ClearColours>(fmt::format("{}.colours", kGroupIds[index]), build->entries);
+			if (!build->gate || !build->colours || !*build->colours)
 				RenderGraph::Fatal("engine skeleton", fmt::format("the {} clears' run gate could not be made", kGroupNames[index]));
 			std::uint32_t entry = 0;
 			for (auto& spec : made) {
@@ -1447,7 +1524,7 @@ namespace RenderGraph::Engine::Skeleton
 			const bool staged = FrameAnchors::StageInputs(views[p], [&] {
 				const org::RunRef run = RunGate::Current();
 				if (!a_pending.depth)
-					build.placeColours->WriteValue(run, *entry * RunGate::kEntryBytes, a_pending.colour);
+					build.placeColours->Write(run, *entry, a_pending.colour);
 				build.placeGate->OpenDraw(run, *entry);
 			});
 			if (!staged)
@@ -1638,7 +1715,7 @@ namespace RenderGraph::Engine::Skeleton
 			const bool staged = FrameAnchors::StageInputs(HostedClientId(IndexOf(group), place), [&] {
 				const org::RunRef run = RunGate::Current();
 				if (!a_pending.depth)
-					holder.colours->WriteValue(run, *entry * RunGate::kEntryBytes, a_pending.colour);
+					holder.colours->Write(run, *entry, a_pending.colour);
 				holder.gate->OpenDraw(run, *entry);
 			});
 			if (!staged)
