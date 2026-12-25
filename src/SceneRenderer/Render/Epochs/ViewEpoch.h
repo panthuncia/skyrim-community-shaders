@@ -168,6 +168,7 @@ namespace SceneRenderer::Draws
 		std::uint32_t forwardEntry = 0;
 		// Per face, the frame push data with VS and PS b12 pointing at the face's block.
 		std::vector<std::array<std::uint32_t, kFramePushWords>> push;
+		std::shared_ptr<FrameTextureTables> frameTextures;  // of the record the push words name (FrameBlockViews::textures)
 		// Per draw family, its per-face forward pipeline and signature, and the cull's groups.
 		struct Faces
 		{
@@ -190,12 +191,12 @@ namespace SceneRenderer::Draws
 		auto Fields() const
 		{
 			using enum FieldUse;
-			const auto& [kind_, resourceHeap_, samplerHeap_, indirect_, latch_, width_, height_, depthRange_, sequenceDraws_, buckets_, forwardRanges_, forwardEntry_, push_,
+			const auto& [kind_, resourceHeap_, samplerHeap_, indirect_, latch_, width_, height_, depthRange_, sequenceDraws_, buckets_, forwardRanges_, forwardEntry_, push_, frameTextures_,
 				faces_, latched_, latchLayout_, map_, pyramid_] = *this;
 			return std::make_tuple(FieldOf("kind", kind_), FieldOf("latch", latch_), FieldOf("resourceHeap", resourceHeap_), FieldOf("samplerHeap", samplerHeap_),
 				FieldOf("pyramid", pyramid_), FieldOf("width", width_), FieldOf("height", height_), FieldOf("depthRange", depthRange_),
 				FieldOf("sequenceDraws", sequenceDraws_), FieldOf("forwardEntry", forwardEntry_), FieldOf("latched", latched_), FieldOf("buckets", buckets_),
-				FieldOf("push", push_), FieldOf("forwardRanges", forwardRanges_), FieldOf("faces", faces_), FieldOf("indirect", indirect_),
+				FieldOf("push", push_), FieldOf("frameTextures", frameTextures_), FieldOf("forwardRanges", forwardRanges_), FieldOf("faces", faces_), FieldOf("indirect", indirect_),
 				FieldOf<Contents>("map", map_), FieldOf<Implied>("latchLayout", latchLayout_));
 		}
 		bool SameShape(const ViewFrame& o) const { return !DifferingField(*this, o); }

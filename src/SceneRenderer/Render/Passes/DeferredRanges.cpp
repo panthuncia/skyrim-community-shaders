@@ -87,6 +87,7 @@ namespace SceneRenderer::Draws
 		{
 			std::shared_ptr<const PassFrame> frame;
 			std::array<std::uint32_t, kFramePushWords> framePushWords{};
+			std::shared_ptr<FrameTextureTables> frameTextures;  // PushFrameWords
 			std::uint32_t range = 0, variant = 0, targetCount = 0;
 			bool alternate = false;  // draws the buckets' alternate pipelines
 			bool chosen = false;     // the range has several passes, so a run draws only the one its commit chose
@@ -138,6 +139,7 @@ namespace SceneRenderer::Draws
 				if (!frame || !frame->indirect.valid || !DeferredRangeDrawn(*frame, range))
 					return prepared;
 				prepared.framePushWords = MainFramePushWords(resources->frameConstantsAddress, resources->frameConstantsRef, resources->frameBlocks.get());
+				prepared.frameTextures = resources->frameBlocks ? resources->frameBlocks->textures : nullptr;
 				prepared.range = range;
 				prepared.variant = variant;
 				prepared.alternate = alternate;
@@ -190,7 +192,7 @@ namespace SceneRenderer::Draws
 				commands.SetPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
 				// The plain draws' layout and frame push data, as the colour pass's plain buckets have.
 				commands.BindLayout(frame.indirect.zLayout);
-				commands.PushConstants(rhi::ShaderStage::AllGraphics, 0, kFramePushBinding, 0, kFramePushWords, a_prepared.framePushWords.data());
+				PushFrameWords(commands, a_prepared.framePushWords, a_prepared.frameTextures.get(), a_recording.Run());
 				commands.SetIndexBuffer(rhi::IndexBufferView{ a_recording.Resolve(a_bindings.pool).GetHandle(), 0, 0, rhi::Format::R16_UInt });
 				const auto sequences = a_recording.Resolve(a_bindings.sequences).GetHandle();
 				const RenderGraph::BufferRef sequencesRef = RecordingBufferRef(a_recording, a_bindings.sequences);
@@ -305,6 +307,7 @@ namespace SceneRenderer::Draws
 		// The buffers' versions the colour recording resolved, held with the range.
 		std::shared_ptr<const org::BufferVersion> sequences, classCounts, indices;
 		std::array<std::uint32_t, kFramePushWords> framePushWords{};
+		std::shared_ptr<const void> frameTextures;  // keeps the words' texture table
 		std::uint32_t range = 0;
 		bool alternate = false;  // draws the buckets' alternate pipelines
 		const char* name = nullptr;
@@ -375,6 +378,8 @@ namespace SceneRenderer::Draws
 			return nullptr;
 		}
 		range->framePushWords = MainFramePushWords(resources.frameConstantsAddress, resources.frameConstantsRef, resources.frameBlocks.get());
+		// A stage's pass draws the range under a run of its own, which no commit of DCLF's writes.
+		HeldFrameWords(range->framePushWords, resources.frameBlocks.get(), range->frameTextures);
 		range->range = a_range;
 		range->alternate = AlternateNow(entry);
 		range->name = entry.colourRange.c_str();

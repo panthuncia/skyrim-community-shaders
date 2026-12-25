@@ -182,7 +182,10 @@ namespace SceneRenderer::FrameSource
 				if (a_class == 'u')
 					return Fail(std::format("{} is a UAV at u{}, which DCLF's layouts do not map", declarator.name, a_register));
 				if (a_class == 't') {
-					out += std::format("static {} {} = ResourceDescriptorHeap[DCLFFrameTextureIndex({})];", declarator.type, declarator.name, a_register);
+					if (options.boundTextures && !options.shadow)
+						out += std::format("{} {} : register(t{}, space{});", declarator.type, declarator.name, a_register, kBoundTextureSpace);
+					else
+						out += std::format("static {} {} = ResourceDescriptorHeap[DCLFFrameTextureIndex({})];", declarator.type, declarator.name, a_register);
 					++result.textures;
 				} else {
 					out += std::format("static {} {} = SamplerDescriptorHeap[DCLFFrameSamplerIndex({})];", declarator.type, declarator.name, a_register);

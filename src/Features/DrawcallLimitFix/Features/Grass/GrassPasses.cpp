@@ -287,6 +287,7 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<const FamilyPipelines> pipelines;
 		RenderGraph::BufferRef row;
 		std::array<std::uint32_t, kFramePushWords> framePushWords{};
+		std::shared_ptr<FrameTextureTables> frameTextures;  // PushFrameWords
 		std::uint32_t targetCount = 0;
 	};
 
@@ -416,6 +417,7 @@ namespace SceneRenderer::Draws
 			prepared.pipelines = std::move(pipelines);
 			prepared.row = tables->drawRef;
 			prepared.framePushWords = MainFramePushWords(resources->frameConstantsAddress, resources->frameConstantsRef, resources->frameBlocks.get());
+			prepared.frameTextures = resources->frameBlocks ? resources->frameBlocks->textures : nullptr;
 			prepared.targetCount = resources->targetCount;
 			prepared.frame = std::move(frame);
 			return prepared;
@@ -437,7 +439,7 @@ namespace SceneRenderer::Draws
 			commands.BeginPass(begin);
 			commands.SetPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
 			commands.BindLayout(frame.indirect.zLayout);
-			commands.PushConstants(rhi::ShaderStage::AllGraphics, 0, kFramePushBinding, 0, kFramePushWords, a_prepared.framePushWords.data());
+			PushFrameWords(commands, a_prepared.framePushWords, a_prepared.frameTextures.get(), a_recording.Run());
 			const auto draws = RecordingBufferRef(a_recording, a_bindings.draws);
 			for (std::uint32_t program = 0; program < 2; ++program) {
 				commands.BindPipeline(program ? a_prepared.pipelines->colour2 : a_prepared.pipelines->colour);

@@ -241,6 +241,8 @@ namespace SceneRenderer::Direct::detail
 			}
 		b.poolFirsts = a_poolFirsts;
 		b.framePush = Draws::MainFramePushWords(a_inputs.resources->frameConstantsAddress, a_inputs.resources->frameConstantsRef, a_inputs.resources->frameBlocks.get());
+		if (std::shared_ptr<const void> table; Draws::HeldFrameWords(b.framePush, a_inputs.resources->frameBlocks.get(), table), table)
+			a_holds.push_back(std::move(table));
 		// The animated rows as the commit latched them, which BuildDrawsCS's MaterialRowAddress also reads.
 		if (const auto* latch = a_inputs.latch) {
 			b.animatedRows = std::uint64_t(latch->animatedRowsLo) | (std::uint64_t(latch->animatedRowsHi) << 32);

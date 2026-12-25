@@ -271,8 +271,11 @@ namespace SceneRenderer::Direct::detail
 				b.families = {};
 				b.sortRows = {};
 				b.offsetDepth = false;
-				if (face.face < shape.push.size())
+				if (face.face < shape.push.size()) {
 					b.framePush = shape.push[face.face];
+					if (std::shared_ptr<const void> table; Draws::HeldFrameWords(b.framePush, a_view.resources->frameBlocks.get(), table), table)
+						a_slot.holds.push_back(std::move(table));
+				}
 				// Face-drawn lanes draw the faces' forward pipelines, a depth pass its Z-prepass ones.
 				if (!faces) {
 					// The refraction stage takes the camera from the view's block, and everything else from the main frame's.

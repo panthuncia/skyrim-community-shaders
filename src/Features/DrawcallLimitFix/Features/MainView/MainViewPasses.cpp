@@ -87,7 +87,7 @@ namespace SceneRenderer::Draws
 			commands.BeginPass(begin);
 			commands.SetPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
 			commands.BindLayout(frame.indirect.zLayout);
-			commands.PushConstants(rhi::ShaderStage::AllGraphics, 0, kFramePushBinding, 0, kFramePushWords, a_prepared.framePushWords.data());
+			PushFrameWords(commands, a_prepared.framePushWords, a_prepared.frameTextures.get(), a_recording.Run());
 			commands.SetIndexBuffer(rhi::IndexBufferView{ a_recording.Resolve(a_bindings.pool).GetHandle(), 0, 0, rhi::Format::R16_UInt });
 			const auto counts = a_recording.Resolve(a_bindings.bucketCounts).GetHandle();
 			const RenderGraph::BufferRef sequencesRef = SceneRenderer::Draws::RecordingBufferRef(a_recording, a_bindings.sequences);
@@ -122,7 +122,7 @@ namespace SceneRenderer::Draws
 					commands.BeginPass(idBegin);
 					commands.SetPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
 					commands.BindLayout(frame.indirect.zLayout);
-					commands.PushConstants(rhi::ShaderStage::AllGraphics, 0, kFramePushBinding, 0, kFramePushWords, a_prepared.framePushWords.data());
+					PushFrameWords(commands, a_prepared.framePushWords, a_prepared.frameTextures.get(), a_recording.Run());
 					RecordFamily(f, a_bindings, a_prepared, a_recording, commands, familyPass);
 					commands.EndPass();
 				}
@@ -138,7 +138,7 @@ namespace SceneRenderer::Draws
 				commands.BeginPass(terrainBegin);
 				commands.SetPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
 				commands.BindLayout(frame.indirect.zLayout);
-				commands.PushConstants(rhi::ShaderStage::AllGraphics, 0, kFramePushBinding, 0, kFramePushWords, a_prepared.framePushWords.data());
+				PushFrameWords(commands, a_prepared.framePushWords, a_prepared.frameTextures.get(), a_recording.Run());
 				commands.SetIndexBuffer(rhi::IndexBufferView{ a_recording.Resolve(a_bindings.pool).GetHandle(), 0, 0, rhi::Format::R16_UInt });
 				for (const auto& call : frame.zCalls)
 					if (call.terrainNear)
@@ -150,12 +150,12 @@ namespace SceneRenderer::Draws
 		}
 
 		/** @brief Begins a draw pass identically on the command list and on a preprocess state list. */
-		void BeginDrawPass(rhi::CommandList& a_list, const rhi::PassBeginInfo& a_begin, const PassFrame& a_frame, const PreparedDraws& a_prepared)
+		void BeginDrawPass(rhi::CommandList& a_list, const rhi::PassBeginInfo& a_begin, const PassFrame& a_frame, const PreparedDraws& a_prepared, const org::RunRef& a_run)
 		{
 			a_list.BeginPass(a_begin);
 			a_list.SetPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
 			a_list.BindLayout(a_frame.indirect.layout);
-			a_list.PushConstants(rhi::ShaderStage::AllGraphics, 0, kFramePushBinding, 0, kFramePushWords, a_prepared.framePushWords.data());
+			PushFrameWords(a_list, a_prepared.framePushWords, a_prepared.frameTextures.get(), a_run);
 		}
 
 		/**
@@ -259,15 +259,15 @@ namespace SceneRenderer::Draws
 			auto& state = a_prepared.preprocess->Begin(a_pass.run);
 			state.SetDescriptorHeaps(frame.resourceHeap, frame.samplerHeap);
 			if (a_passes.anyDecalDepth) {
-				BeginDrawPass(state, a_passes.decalDepthBegin, frame, a_prepared);
+				BeginDrawPass(state, a_passes.decalDepthBegin, frame, a_prepared, a_pass.run);
 				a_passes.DepthPrepass([&](const IndirectCall& a_call) { PreprocessCall(commands, state, sequences, a_call); }, [](std::uint32_t) {});
 				state.EndPass();
 			}
-			BeginDrawPass(state, a_passes.mainBegin, frame, a_prepared);
+			BeginDrawPass(state, a_passes.mainBegin, frame, a_prepared, a_pass.run);
 			a_passes.MainDraws([&](const IndirectCall& a_call) { PreprocessCall(commands, state, sequences, a_call); });
 			state.EndPass();
 			if (a_passes.anyDecals) {
-				BeginDrawPass(state, a_passes.decalBegin, frame, a_prepared);
+				BeginDrawPass(state, a_passes.decalBegin, frame, a_prepared, a_pass.run);
 				a_passes.SecondPass([&](const IndirectCall& a_call, const char*) { PreprocessCall(commands, state, sequences, a_call); }, [](std::uint32_t, const char*) {});
 				state.EndPass();
 			}
@@ -300,7 +300,7 @@ namespace SceneRenderer::Draws
 			};
 			auto plainDraws = [&](auto&& a_buckets) {
 				commands.BindLayout(frame.indirect.zLayout);
-				commands.PushConstants(rhi::ShaderStage::AllGraphics, 0, kFramePushBinding, 0, kFramePushWords, a_prepared.framePushWords.data());
+				PushFrameWords(commands, a_prepared.framePushWords, a_prepared.frameTextures.get(), a_recording.Run());
 				commands.SetIndexBuffer(rhi::IndexBufferView{ a_recording.Resolve(a_bindings.pool).GetHandle(), 0, 0, rhi::Format::R16_UInt });
 				const RenderGraph::BufferRef sequencesRef = SceneRenderer::Draws::RecordingBufferRef(a_recording, a_bindings.sequences);
 				const auto counts = a_recording.Resolve(a_bindings.classCounts).GetHandle();
@@ -311,7 +311,7 @@ namespace SceneRenderer::Draws
 			// Plain draws in a pass of device-generated calls need their layout and frame push data set again.
 			auto restoreLayout = [&] {
 				commands.BindLayout(frame.indirect.layout);
-				commands.PushConstants(rhi::ShaderStage::AllGraphics, 0, kFramePushBinding, 0, kFramePushWords, a_prepared.framePushWords.data());
+				PushFrameWords(commands, a_prepared.framePushWords, a_prepared.frameTextures.get(), a_recording.Run());
 			};
 			auto decalDraws = [&](std::uint32_t a_slot, bool a_depth) {
 				plainDraws([&](const auto& a_draw) {
@@ -328,7 +328,7 @@ namespace SceneRenderer::Draws
 			};
 			if (a_passes.anyDecalDepth) {
 				const bool part = subRange("cs.dclf.colour.decal-depth");
-				BeginDrawPass(commands, a_passes.decalDepthBegin, frame, a_prepared);
+				BeginDrawPass(commands, a_passes.decalDepthBegin, frame, a_prepared, a_recording.Run());
 				a_passes.DepthPrepass([&](const IndirectCall& a_call) { ExecuteCall(commands, sequences, a_call); }, [&](std::uint32_t a_slot) { decalDraws(a_slot, true); });
 				commands.EndPass();
 				endSubRange(part);
@@ -336,7 +336,7 @@ namespace SceneRenderer::Draws
 			if (stats)
 				stats->Start(commands, statsSlot, PassStats::kColour);
 			const bool mainPart = subRange("cs.dclf.colour.main");
-			BeginDrawPass(commands, a_passes.mainBegin, frame, a_prepared);
+			BeginDrawPass(commands, a_passes.mainBegin, frame, a_prepared, a_recording.Run());
 			if (stats)
 				stats->Begin(commands, statsSlot, PassStats::kColour);
 			{
@@ -390,7 +390,7 @@ namespace SceneRenderer::Draws
 				if (a_prepared.families[f].drawn && !Extensions::Resolves(f)) {
 					const bool familyPart = subRange(Extensions::DrawFamilies()[f].colourRange.c_str());
 					commands.BindLayout(frame.indirect.zLayout);
-					commands.PushConstants(rhi::ShaderStage::AllGraphics, 0, kFramePushBinding, 0, kFramePushWords, a_prepared.framePushWords.data());
+					PushFrameWords(commands, a_prepared.framePushWords, a_prepared.frameTextures.get(), a_recording.Run());
 					RecordFamily(f, a_bindings, a_prepared, a_recording, commands, Api::DrawFamilyPass::Colour);
 					endSubRange(familyPart);
 				}
@@ -407,7 +407,7 @@ namespace SceneRenderer::Draws
 				const bool decalPart = subRange("cs.dclf.colour.decals");
 				if (stats)
 					stats->Start(commands, statsSlot, PassStats::kDecals);
-				BeginDrawPass(commands, a_passes.decalBegin, frame, a_prepared);
+				BeginDrawPass(commands, a_passes.decalBegin, frame, a_prepared, a_recording.Run());
 				if (stats)
 					stats->Begin(commands, statsSlot, PassStats::kDecals);
 				a_passes.SecondPass(
@@ -560,6 +560,7 @@ namespace SceneRenderer::Draws
 			if (!prepared.zPrepass)
 				prepared.preprocess = resources->preprocessMain.get();
 			prepared.framePushWords = MainFramePushWords(resources->frameConstantsAddress, resources->frameConstantsRef, resources->frameBlocks.get());
+			prepared.frameTextures = resources->frameBlocks ? resources->frameBlocks->textures : nullptr;
 			for (std::size_t f = 0; f < Extensions::kDrawFamilies; ++f)
 				if (const auto family = static_cast<Api::DrawFamily>(f); FamilySetUp(*resources->scene, family))
 					prepared.families[f] = { frame->families[f], a_bindings.familyRows[f] };
