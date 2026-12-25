@@ -6,6 +6,9 @@
 
 #define SSSS_N_SAMPLES 21
 
+// Must match SubsurfaceScattering::SkinRects::kMax.
+#define SSS_MAX_SKIN_RECTS 8
+
 #define SSS_SCATTER_MODE_PRE 0
 #define SSS_SCATTER_MODE_POST 1
 #define SSS_SCATTER_MODE_PRE_POST 2
@@ -24,9 +27,12 @@ struct SSSConstants
 	uint pad;
 	float4 MeanFreePathBase;
 	float4 MeanFreePathHuman;
-	// Left, top, right and bottom of the pixels the passes run over: the frame's skin and the reach of the blur.
-	uint4 SkinRect;
+	// Left, top, right and bottom of the pixels each dispatch runs over: skin and the reach of the blur. They do not overlap.
+	uint4 SkinRects[SSS_MAX_SKIN_RECTS];
 };
+
+// The rect of this dispatch.
+#define SSS_SKIN_RECT ORG_CB(PerFrameSSS).SkinRects[SkinRectIndex]
 
 // One kernel sample. The blur indexes the kernels by a value known only at run time, so they are read in place: a copy of the
 // array would go to scratch memory.

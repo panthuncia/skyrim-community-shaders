@@ -235,9 +235,40 @@ SubsurfaceScattering::BlurCB SubsurfaceScattering::BuildBlurConstants(int a_mode
 	return blurCBData;
 }
 
-Util::ScreenRect SubsurfaceScattering::SkinRect(int a_mode) const
+void SubsurfaceScattering::SkinRects::Add(Util::ScreenRect a_rect, std::size_t a_limit)
 {
-	if (!validMaterials || !skinRect)
+	if (a_rect.Empty())
+		return;
+	const auto snap = [](Util::ScreenRect a_in) {
+		return Util::ScreenRect{ a_in.left & ~7u, a_in.top & ~7u, (a_in.right + 7u) & ~7u, (a_in.bottom + 7u) & ~7u };
+	};
+	const auto overlap = [](const Util::ScreenRect& a_a, const Util::ScreenRect& a_b) {
+		return a_a.left < a_b.right && a_b.left < a_a.right && a_a.top < a_b.bottom && a_b.top < a_a.bottom;
+	};
+	const auto area = [](const Util::ScreenRect& a_in) { return static_cast<std::uint64_t>(a_in.Width()) * a_in.Height(); };
+	const auto joined = [](Util::ScreenRect a_a, const Util::ScreenRect& a_b) {
+		a_a.Include(a_b);
+		return a_a;
+	};
+	auto rect = snap(a_rect);
+	for (;;) {
+		// A joined rect can overlap others, so it starts again.
+		auto other = std::find_if(rects.begin(), rects.begin() + count, [&](const auto& a_in) { return overlap(a_in, rect); });
+		if (other == rects.begin() + count) {
+			if (count < std::min(a_limit, kMax))
+				break;
+			const auto growth = [&](const Util::ScreenRect& a_in) { return area(joined(a_in, rect)) - area(a_in); };
+			other = std::min_element(rects.begin(), rects.begin() + count, [&](const auto& a_a, const auto& a_b) { return growth(a_a) < growth(a_b); });
+		}
+		rect.Include(*other);
+		*other = rects[--count];
+	}
+	rects[count++] = rect;
+}
+
+SubsurfaceScattering::SkinRects SubsurfaceScattering::FrameSkinRects(int a_mode) const
+{
+	if (!validMaterials || !skinRects)
 		return {};
 	// Burley reads only skin. The separable blur also reads around it: an offset of its kernel is 2 * offset * radius units wide at the
 	// pixel's depth, and longer upwards by the aspect ratio.
@@ -246,7 +277,8 @@ Util::ScreenRect SubsurfaceScattering::SkinRect(int a_mode) const
 		const float2 size = Util::RenderSize();
 		reach = 2.0f * kKernelRange * std::max(std::abs(settings.BaseProfile.BlurRadius), std::abs(settings.HumanProfile.BlurRadius)) * std::max(1.0f, size.y / size.x);
 	}
-	return skinRect(reach);
+	// One rect for Burley, which rejects samples outside its own: characters close together scatter into each other.
+	return skinRects(reach, a_mode == 0 ? SkinRects::kMax : 1);
 }
 
 void SubsurfaceScattering::SetupResources()

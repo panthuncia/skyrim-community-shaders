@@ -5,6 +5,10 @@
 #ifndef VOLUMETRIC_FOG_ENGINE_LOCAL_SHADOW
 #	define VOLUMETRIC_FOG_ENGINE_LOCAL_SHADOW(i) EngineLocalShadows[i]
 #endif
+// The same for the directional shadow light.
+#ifndef VOLUMETRIC_FOG_SHADOW_LIGHT
+#	define VOLUMETRIC_FOG_SHADOW_LIGHT DirectionalShadowLights[0]
+#endif
 
 // The volume passes' flags say which world shadow inputs they bind (VolumetricFogCSCommon.hlsli). A graph pass binds
 // nothing for an input that is not written yet, so the read must not run. Other includers bind every input.
@@ -50,15 +54,15 @@ float SampleDirectionalShadow(float3 positionWS)
 
 	// Read by index, not copied: a local copy indexed per thread became a private array, which AMD's compiler keeps in scratch memory.
 	float shadowMapDepth = SharedData::GetScreenDepth(FrameBuffer::GetShadowDepth(positionWS));
-	if (shadowMapDepth >= DirectionalShadowLights[0].EndSplitDistances.y)
+	if (shadowMapDepth >= VOLUMETRIC_FOG_SHADOW_LIGHT.EndSplitDistances.y)
 		return 1.0f;
 
-	float splitDenom = max(DirectionalShadowLights[0].EndSplitDistances.x - DirectionalShadowLights[0].StartSplitDistances.y, 1e-4f);
-	float cascadeSelect = smoothstep(0.0f, 1.0f, saturate((shadowMapDepth - DirectionalShadowLights[0].StartSplitDistances.y) / splitDenom));
+	float splitDenom = max(VOLUMETRIC_FOG_SHADOW_LIGHT.EndSplitDistances.x - VOLUMETRIC_FOG_SHADOW_LIGHT.StartSplitDistances.y, 1e-4f);
+	float cascadeSelect = smoothstep(0.0f, 1.0f, saturate((shadowMapDepth - VOLUMETRIC_FOG_SHADOW_LIGHT.StartSplitDistances.y) / splitDenom));
 	uint primaryCascade = (uint)cascadeSelect;
 
 	float3 absolutePositionWS = positionWS + FrameBuffer::CameraPosAdjust.xyz;
-	float3 positionLS = mul(DirectionalShadowLights[0].ShadowProj[primaryCascade], float4(absolutePositionWS, 1.0f)).xyz;
+	float3 positionLS = mul(VOLUMETRIC_FOG_SHADOW_LIGHT.ShadowProj[primaryCascade], float4(absolutePositionWS, 1.0f)).xyz;
 	if (any(positionLS.xy < 0.0f) || any(positionLS.xy > 1.0f))
 		return 1.0f;
 
@@ -67,14 +71,14 @@ float SampleDirectionalShadow(float3 positionWS)
 	[branch] if (cascadeSelect > 0.0f && cascadeSelect < 1.0f)
 	{
 		uint secondaryCascade = 1u - primaryCascade;
-		float3 secondaryLS = mul(DirectionalShadowLights[0].ShadowProj[secondaryCascade], float4(absolutePositionWS, 1.0f)).xyz;
+		float3 secondaryLS = mul(VOLUMETRIC_FOG_SHADOW_LIGHT.ShadowProj[secondaryCascade], float4(absolutePositionWS, 1.0f)).xyz;
 		if (!any(secondaryLS.xy < 0.0f) && !any(secondaryLS.xy > 1.0f)) {
 			float secondaryShadow = SampleDirectionalShadowPCF(secondaryLS, secondaryCascade);
 			shadow = lerp(shadow, secondaryShadow, cascadeSelect);
 		}
 	}
 
-	float fade = saturate(shadowMapDepth / max(DirectionalShadowLights[0].EndSplitDistances.y, 1.0f));
+	float fade = saturate(shadowMapDepth / max(VOLUMETRIC_FOG_SHADOW_LIGHT.EndSplitDistances.y, 1.0f));
 	float fadeFactor = 1.0f - pow(fade * fade, 8.0f);
 	return lerp(1.0f, shadow, fadeFactor);
 }

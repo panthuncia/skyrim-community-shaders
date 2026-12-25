@@ -66,8 +66,8 @@ namespace
 	constexpr std::uint32_t kParametersBytes = 256;
 	static_assert(sizeof(ViewAtmosphere::Parameters) == kParametersBytes);
 
-	// Composite.cs.hlsl's push block: the shared constants, then one handle per entry (eleven of its own, five of Physical Sky's).
-	constexpr std::uint32_t kCompositeWords = 4 + 11 + 5;
+	// Composite.cs.hlsl's push block: the shared constants, then one handle per entry (twelve of its own, five of Physical Sky's).
+	constexpr std::uint32_t kCompositeWords = 4 + 12 + 5;
 
 	D3D11_TEXTURE3D_DESC VolumeDesc(UINT a_bind)
 	{
@@ -80,8 +80,8 @@ namespace
 		return desc;
 	}
 
-	// Copies a_bytes of the run's latch region, from a_offset, into a buffer: the parameters into the published buffer (a run
-	// without them copies the zeros of no medium), and the shared volume's shadow light into the buffer it reads at t98.
+	// Copies the start of the run's latch region into a buffer: the parameters into the published buffer. A run without them
+	// copies the zeros of no medium.
 	struct LatchCopyBindings
 	{
 		org::ResourceBindingToken buffer;
@@ -90,14 +90,14 @@ namespace
 	struct LatchCopyFrame
 	{
 		std::shared_ptr<const org::LatchBlock> latch;
-		std::uint32_t offset = 0, bytes = 0;
+		std::uint32_t bytes = 0;
 	};
 
 	class LatchCopyPass final : public org::TypedRenderGraphPass<LatchCopyPass, LatchCopyFrame, LatchCopyBindings>
 	{
 	public:
-		LatchCopyPass(std::shared_ptr<org::Resource> a_buffer, std::shared_ptr<const org::LatchBlock> a_latch, std::uint32_t a_offset, std::uint32_t a_bytes) :
-			buffer(std::move(a_buffer)), latch(std::move(a_latch)), offset(a_offset), bytes(a_bytes) {}
+		LatchCopyPass(std::shared_ptr<org::Resource> a_buffer, std::shared_ptr<const org::LatchBlock> a_latch, std::uint32_t a_bytes) :
+			buffer(std::move(a_buffer)), latch(std::move(a_latch)), bytes(a_bytes) {}
 
 		LatchCopyBindings Declare(org::PassBuilder& a_builder)
 		{
@@ -108,22 +108,22 @@ namespace
 		void Revision(std::vector<std::uint64_t>& a_out) const
 		{
 			FrameAnchors::RevisionOf(a_out, latch.get());
-			a_out.push_back((static_cast<std::uint64_t>(offset) << 32) | bytes);
+			a_out.push_back(bytes);
 		}
 
-		LatchCopyFrame Prepare(const LatchCopyBindings&, const org::PassPrepareContext&) const { return { latch, offset, bytes }; }
+		LatchCopyFrame Prepare(const LatchCopyBindings&, const org::PassPrepareContext&) const { return { latch, bytes }; }
 
 		static void Record(const LatchCopyBindings& a_bindings, const LatchCopyFrame& a_frame, org::PassRecordContext& a_recording)
 		{
 			const auto region = a_frame.latch->At(a_recording.Run());
 			a_recording.Commands().CopyBufferRegion(a_recording.Resolve(a_bindings.buffer).GetHandle(), 0, region.buffer->GetAPIResource().GetHandle(),
-				region.offset + a_frame.offset, a_frame.bytes);
+				region.offset, a_frame.bytes);
 		}
 
 	private:
 		std::shared_ptr<org::Resource> buffer;
 		std::shared_ptr<const org::LatchBlock> latch;
-		std::uint32_t offset = 0, bytes = 0;
+		std::uint32_t bytes = 0;
 	};
 
 	/** @brief The medium client's key: the shared volume's inputs while it is on. */
@@ -217,6 +217,9 @@ struct ORGViewAtmosphere::Impl
 	bool reportedRun = false;  // the first run's inputs are logged once
 	// The parameters Prepass staged. The commit clears what the registration the run executes does not bind.
 	ViewAtmosphere::Parameters frameParameters{};
+	// What the medium's last commit wrote. The composite runs later in the frame, in another run with a latch region of its own.
+	ViewAtmosphere::Parameters committedParameters{};
+	std::shared_ptr<org::LatchBlock> compositeLatch;
 
 	/** @brief One line with what the first run reads, to tell its inputs apart between the modes. */
 	void ReportFirstRun(const D3D11_TEXTURE2D_DESC& a_main, std::uint32_t a_width, std::uint32_t a_height) const
@@ -332,14 +335,11 @@ struct ORGViewAtmosphere::Impl
 	{
 		RenderGraph::AnchorPasses::Builder builder(Anchor::Prepass, kMediumClientId, kPrepassOrder);
 		builder.Add("parameters", FrameAnchors::PassKind::Copy, [buffer = parameters->Graph(), latch = std::shared_ptr<const org::LatchBlock>(latch)] {
-			return std::make_shared<LatchCopyPass>(buffer, latch, 0, kParametersBytes);
+			return std::make_shared<LatchCopyPass>(buffer, latch, kParametersBytes);
 		});
 		RenderGraph::AnchorPasses::Builder volumeBuilder(Anchor::Prepass, kMediumClientId, kVolumeOrder, volume.Latch(), volume.Gate());
 		std::shared_ptr<GraphResources::Texture2D> depthPyramid;
 		if (a_key.volume) {
-			volumeBuilder.Add("shadow-light", FrameAnchors::PassKind::Copy, [buffer = volume.LightBuffer().Graph(), latch = volume.Latch()] {
-				return std::make_shared<LatchCopyPass>(buffer, latch, ORGViewAtmosphereVolume::kLightOffset, ORGViewAtmosphereVolume::kLightBytes);
-			});
 			depthPyramid = volume.AddPasses(*a_key.volume, volumeBuilder, *luminance, *transmittance, *parameters);
 		}
 		a_client.id = kMediumClientId;
@@ -366,6 +366,7 @@ struct ORGViewAtmosphere::Impl
 			auto values = frameParameters;
 			volume.Commit(inputs, values);
 			latch->WriteValue(org::host::CurrentRun(*host), 0, values);
+			committedParameters = values;
 			mediumFrame = values.flags.x != 0u && values.flags.w == 0u ? RenderGraph::FrameClock::BeginFrame() : UINT64_MAX;
 		};
 		a_client.executed = [this](const FrameAnchors::Point&) { volume.Executed(); };
@@ -483,11 +484,12 @@ struct ORGViewAtmosphere::Impl
 		MakeNull();
 		const auto null = Bind::Handle(nullIndex);
 		const auto cloud = [&](std::string_view a_id) { return inputs.clouds ? Bind::Published(a_id) : null; };
-		RenderGraph::AnchorPasses::Builder builder(Anchor::EngineDraws, kCompositeClientId, 0, nullptr, gate);
+		RenderGraph::AnchorPasses::Builder builder(Anchor::EngineDraws, kCompositeClientId, 0, compositeLatch, gate);
 		builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "dispatch",
 			.program = a_key.program,
 			.bindings = { Bind::Shared(), Bind::Handle(sampler.Index()), Bind::Srv(a_key.depth), Bind::Uav(a_key.main), Bind::Published(kLuminanceId),
-				Bind::Published(kTransmittanceId), Bind::Published(kParametersId), fogVolume(ORGExponentialHeightFog::kNearIntegratedId),
+				Bind::Published(kTransmittanceId), Bind::Published(kParametersId),
+				Bind::Constants(0), fogVolume(ORGExponentialHeightFog::kNearIntegratedId),
 				fogVolume(ORGExponentialHeightFog::kFarIntegratedId), inputs.ibl ? Bind::Published(ORGIBL::kEnvId) : Bind::Unused(),
 				inputs.ibl ? Bind::Published(ORGIBL::kSkyId) : Bind::Unused(), inputs.cubemap ? Bind::Published(ORGDynamicCubemaps::kEnvBC6HId) : Bind::Unused(),
 				// Physical Sky's, the filtered cloud targets, not the reprojected ones.
@@ -499,8 +501,11 @@ struct ORGViewAtmosphere::Impl
 		a_client.id = kCompositeClientId;
 		a_client.passes = builder.TakeOrFatal("Atmosphere and Fog");
 		a_client.commit = [this](const FrameAnchors::Point&) {
-			if (pendingRun)
-				gate->OpenDispatch(0, pendingRun->groupsX, pendingRun->groupsY, 1);
+			auto* host = RenderGraphRuntime::Get().Host();
+			if (!pendingRun || !host)
+				return;
+			gate->OpenDispatch(0, pendingRun->groupsX, pendingRun->groupsY, 1);
+			compositeLatch->WriteValue(org::host::CurrentRun(*host), 0, committedParameters);
 		};
 		a_client.active = [this] { return pendingRun.has_value(); };
 		a_client.sharedConstants = shared;
@@ -627,6 +632,7 @@ void ORGViewAtmosphere::Setup()
 	// ViewAtmosphere's linear clamp sampler.
 	state->sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 	state->latch = RenderGraph::MakeLatch("cs.view-atmosphere.latch", kParametersBytes);
+	state->compositeLatch = RenderGraph::MakeLatch("cs.view-atmosphere.composite.latch", kParametersBytes);
 	state->gate = RenderGraph::RunGate::Create("cs.view-atmosphere.composite.gate", 1);
 	if (!state->sampler)
 		Fatal("the sampler could not be made");

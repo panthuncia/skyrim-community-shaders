@@ -10,6 +10,7 @@
 #	define ORG_SHARED_CONSTANTS
 #	define ORG_HEADER_RESOURCES
 #	define VIEW_ATMOSPHERE_ORG_HANDLES
+#	define VIEW_ATMOSPHERE_CONSTANT_DATA
 #endif
 #include "Common/OrgResources.hlsli"
 
@@ -21,6 +22,7 @@
 	X(EXTERN, Texture3D<float4>, ViewAtmosphereLuminance, 125)                         \
 	X(EXTERN, Texture3D<float4>, ViewAtmosphereTransmittance, 126)                     \
 	X(EXTERN, StructuredBuffer<uint>, ViewAtmosphereData, 127)                         \
+	X(EXTERN, Parameters, ViewAtmosphereConstants, 0)                                  \
 	X(EXTERN, Texture3D<float4>, ExponentialHeightFogIntegratedLightScattering, 19)    \
 	X(EXTERN, Texture3D<float4>, ExponentialHeightFogIntegratedLightScatteringFar, 22) \
 	X(EXTERN, Texture2D<sh2>, EnvIBLTexture, 76)                                       \

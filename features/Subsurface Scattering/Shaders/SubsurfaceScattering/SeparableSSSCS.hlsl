@@ -13,7 +13,8 @@
 	X(SRV, Texture2D<float4>, AlbedoTexture, 3) \
 	X(SRV, Texture2D<float4>, NormalTexture, 4) \
 	X(SAMPLER, SamplerState, PointSampler, 0)   \
-	X(CBUFFER, SSSConstants, PerFrameSSS, 1)
+	X(CBUFFER, SSSConstants, PerFrameSSS, 1)     \
+	X(PUSH, uint, SkinRectIndex, 2)
 ORG_PUSH_BLOCK(SEPARABLE_SSS_RESOURCES(ORG_HANDLE))
 
 #include "Common/Color.hlsli"
@@ -38,7 +39,7 @@ uint2 SSSRenderDim()
 #endif
 
 [numthreads(8, 8, 1)] void main(uint3 DTid : SV_DispatchThreadID) {
-	DTid.xy += ORG_CB(PerFrameSSS).SkinRect.xy;
+	DTid.xy += SSS_SKIN_RECT.xy;
 	// Early exit if dispatch thread is outside screen bounds
 	if (any(DTid.xy >= uint2(SharedData::BufferDim.xy)))
 		return;

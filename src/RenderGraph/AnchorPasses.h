@@ -68,6 +68,7 @@ namespace RenderGraph::AnchorPasses
 			Shared,
 			Table,
 			ConstantTable,
+			Step,
 		};
 
 		Kind kind = Kind::Handle;
@@ -108,10 +109,12 @@ namespace RenderGraph::AnchorPasses
 		/** @brief The pass's handle table, as a LATCH entry (two words). */
 		static Bind Table() { return { Kind::Table, nullptr, 0 }; }
 		/**
-		* @brief The pass's handle table, as a CBUFFER entry (one word). On NVIDIA a full-screen pass that uses many of its handles is faster
-		* with it on D3D12, but not every pass is (the fog's light injection is slower), so measure.
+		* @brief The pass's handle table, as a CBUFFER entry (one word). On NVIDIA many full-screen passes are faster with it on D3D12,
+		* but not every pass, so measure.
 		*/
 		static Bind ConstantTable() { return { Kind::ConstantTable, nullptr, 0 }; }
+		/** @brief Which of the pass's dispatches this is (Dispatch::steps), as a PUSH entry (one word). */
+		static Bind Step() { return { Kind::Step, nullptr, 0 }; }
 
 	private:
 		/** @brief An Srv or Uav of a handle: its slot, or its plain resource. */
@@ -167,6 +170,9 @@ namespace RenderGraph::AnchorPasses
 		std::array<std::uint32_t, 3> groups{ 1, 1, 1 };
 		std::optional<std::uint32_t> gate;       // the builder's run gate entry (its counts replace groups)
 		std::optional<std::uint32_t> latchArgs;  // three uints at this offset of the builder's latch (replace groups)
+		// How many dispatches the pass makes, with consecutive gate entries from gate and their number in Bind::Step. There is no barrier
+		// between them, so the GPU runs them side by side: they must not read or write what another of them writes.
+		std::uint32_t steps = 1;
 		bool mayNotWrite = false;                // as Draw::mayNotWrite
 		// The handle table, for a shader that reads more resources than the push block holds: one uint per entry, in the order
 		// of the shader's table struct. Srv, Uav and Published entries are declared as bindings are and hold their views'
