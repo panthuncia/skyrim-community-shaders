@@ -5,8 +5,10 @@
 #include "Utils/Zones.h"
 
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
+#include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
+#include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "Snapshot/ShadowCameras.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
@@ -170,6 +172,8 @@ namespace DCLF::Features::FirstPerson
 		case ViewSubmit::Submitted:
 			break;
 		}
+		if (Direct::RefractionBegun())
+			Family::MarkRefractionNormals();
 		++f.colourEpochs;
 	}
 

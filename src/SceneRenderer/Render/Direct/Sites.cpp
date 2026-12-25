@@ -682,6 +682,34 @@ namespace SceneRenderer::Direct::detail
 		list.EndPass();
 	}
 
+	void BeginRefractionNormals(rhi::CommandList& a_list, const SiteImages::Image& a_target, rhi::DescriptorSlot a_depth, std::uint32_t a_width, std::uint32_t a_height,
+		float a_minDepth, float a_maxDepth, bool a_clear, const char* a_name)
+	{
+		rhi::ColorAttachment colour{};
+		colour.rtv = a_target.view;
+		colour.loadOp = a_clear ? rhi::LoadOp::Clear : rhi::LoadOp::Load;
+		colour.storeOp = rhi::StoreOp::Store;
+		colour.clear.type = rhi::ClearValueType::Color;
+		colour.clear.rgba[0] = colour.clear.rgba[1] = 0.5f;
+		colour.clear.rgba[2] = colour.clear.rgba[3] = 0.0f;
+		colour.resource = a_target.resource;
+		rhi::DepthAttachment depth{};
+		depth.dsv = a_depth;
+		depth.depthLoad = rhi::LoadOp::Load;
+		depth.depthStore = rhi::StoreOp::Store;
+		depth.stencilLoad = rhi::LoadOp::Load;
+		depth.stencilStore = rhi::StoreOp::Store;
+		rhi::PassBeginInfo begin{};
+		begin.colors = { &colour, 1 };
+		begin.depth = &depth;
+		begin.width = a_width;
+		begin.height = a_height;
+		begin.minDepth = a_minDepth;
+		begin.maxDepth = a_maxDepth;
+		begin.debugName = a_name;
+		a_list.BeginPass(begin);
+	}
+
 	void RecordForwardSite(SiteOut& a_out, SiteRun& a_run)
 	{
 		auto& slot = *a_run.slot;
@@ -700,31 +728,9 @@ namespace SceneRenderer::Direct::detail
 			if (!a_run.refraction || !targets.refractionResource.valid())
 				return;
 			const auto& shape = *a_run.shape;
-			// Clear refraction normals as the engine's RENDER_NORMAL_CLEAR does.
-			rhi::ColorAttachment colour{};
-			colour.rtv = targets.refraction;
-			colour.loadOp = rhi::LoadOp::Clear;
-			colour.storeOp = rhi::StoreOp::Store;
-			colour.clear.type = rhi::ClearValueType::Color;
-			colour.clear.rgba[0] = colour.clear.rgba[1] = 0.5f;
-			colour.clear.rgba[2] = colour.clear.rgba[3] = 0.0f;
-			colour.resource = targets.refractionResource;
-			rhi::DepthAttachment depth{};
-			depth.dsv = targets.depth;
-			depth.depthLoad = rhi::LoadOp::Load;
-			depth.depthStore = rhi::StoreOp::Store;
-			depth.stencilLoad = rhi::LoadOp::Load;
-			depth.stencilStore = rhi::StoreOp::Store;
-			rhi::PassBeginInfo begin{};
-			begin.colors = { &colour, 1 };
-			begin.depth = &depth;
-			begin.width = shape.width;
-			begin.height = shape.height;
-			begin.minDepth = shape.minDepth;
-			begin.maxDepth = shape.maxDepth;
-			begin.debugName = "DCLF direct refraction normals";
 			auto& list = a_out.Inline();
-			list.BeginPass(begin);
+			BeginRefractionNormals(list, { targets.refraction, targets.refractionResource }, targets.depth, shape.width, shape.height, shape.minDepth, shape.maxDepth, true,
+				"DCLF direct refraction normals");
 			RecordContext context{ list, *slot.set, ViewType::Refraction, 0, Site::Forward, false, a_run.refractionBindings, &slot.counters };
 			if (BeginList(context))
 				RecordStagedForward(context, a_run.refractionView->stagedDraws);
@@ -1150,6 +1156,7 @@ namespace SceneRenderer::Direct::detail
 		a_slot.mainDepthCount = 0;
 		a_slot.depthRan = false;
 		a_slot.forwardRun = nullptr;
+		a_slot.refractionBegun = false;
 		a_slot.waterRuns = {};
 		a_slot.counters = {};
 		a_slot.siteRuns = {};
@@ -1491,6 +1498,8 @@ namespace SceneRenderer::Direct
 
 	void ForwardHandOffCancel()
 	{
+		if (auto* slot = S().current)
+			slot->refractionBegun = false;
 		if (SitesInline()) {
 			S().handedOff.store(nullptr, std::memory_order_release);
 			return;
@@ -2113,6 +2122,7 @@ namespace SceneRenderer::Direct
 		if (!run)
 			return false;
 		run->refraction = a_refraction;
+		slot->refractionBegun = a_refraction;
 		DCLF_ZONE("CS.DCLF.Cpu.ForwardHandOff");
 		// The upload job may still run. The pool sorts the forward draws after their culls, and the recording waits for that.
 		if (slot->ownsEpochs) {
@@ -2120,6 +2130,12 @@ namespace SceneRenderer::Direct
 			return true;
 		}
 		return HandOffRun(*run);
+	}
+
+	bool RefractionBegun()
+	{
+		const auto* slot = S().current;
+		return slot && slot->refractionBegun;
 	}
 
 	void* TakeWaterRun(std::uint32_t a_range, std::uint32_t a_variant, bool a_alternate)

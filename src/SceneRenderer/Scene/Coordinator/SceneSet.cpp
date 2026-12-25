@@ -40,16 +40,15 @@ namespace SceneRenderer::Scene
 		const auto flags = tables.objects[a_slot].flags;
 		if (flags & kObjectFree)
 			return 0;
-		// A first-person slot takes part in its view alone: the skeleton is in no world view. That view draws no decals, refraction or
-		// shadow-only objects.
+		// A first-person slot takes part in its view alone: the skeleton is in no world view. That view draws no decal groups (its decals
+		// are forward objects) and no shadow-only objects.
 		if (const auto view = ViewRootOfSlot(a_slot); view != Api::kNoViewSet) {
 			const auto p = tables.objects[a_slot].pipelineIndex;
 			const bool forward = (flags & kObjectForward) && p < tables.pipelines.size() && RasterForward(tables.pipelines[p].rasterFlags);
 			const bool drawable = !(flags & kObjectShadowOnly) && !ObjectDecalGroup(flags) && p < tables.pipelines.size() &&
-			                      !RasterRefraction(tables.pipelines[p].rasterFlags) &&
 			                      (forward || !((flags & kObjectForward) || Extensions::FamilyRules(tables.pipelines[p].rasterFlags).rootViewsForwardOnly));
-			if (!(flags & kObjectShadowOnly) && p < tables.pipelines.size() && (ObjectDecalGroup(flags) || RasterRefraction(tables.pipelines[p].rasterFlags)))
-				NoteRootViewLeftOut(a_slot, ObjectDecalGroup(flags) ? "the first-person view draws no decals" : "the first-person view draws no refraction");
+			if (!(flags & kObjectShadowOnly) && ObjectDecalGroup(flags))
+				NoteRootViewLeftOut(a_slot, "the first-person view draws no decal groups");
 			return static_cast<std::uint8_t>((drawable ? Extensions::ViewEntryOf(view).phase : 0u) & a_drawn);
 		}
 		std::uint32_t phases = 0;

@@ -123,6 +123,8 @@ namespace SceneRenderer::Direct
 		kLaneFocusOnly = 1u << 12,
 		// A particle shader key (ProgramFamily::ParticleShader): the engine's grouped alphas, drawn after the other forward draws.
 		kLaneForwardLast = 1u << 13,
+		// A refraction key: drawn into the refraction normals, never with the forward draws.
+		kLaneRefraction = 1u << 14,
 		// A Sun lane's sun caster exclusion (DrawInput::sunCasterExclusion), shifted. Feature object bits stay below 1 << 8.
 		kLaneSunCasterExclusionShift = 16,
 		kLaneSunCasterExclusionMask = 0xFFu << kLaneSunCasterExclusionShift,

@@ -579,9 +579,7 @@ namespace SceneRenderer
 		// A forward key draws with the main set's colour pipeline into the main pass's attachments, so the view's depth must match
 		// the main pass's format.
 		if (p < tables.pipelines.size() && RasterForward(tables.pipelines[p].rasterFlags))
-			return (!RasterRefraction(tables.pipelines[p].rasterFlags) && state.forwardCompatible.load(std::memory_order_acquire) &&
-			           IndirectStateValid(*a_catalog)) ||
-			       fail(2);
+			return (state.forwardCompatible.load(std::memory_order_acquire) && IndirectStateValid(*a_catalog)) || fail(2);
 		if (p < tables.pipelines.size() && LeftOut(state, tables.pipelines[p].passDescriptor))
 			return true;
 		ForwardPipelineKey key;

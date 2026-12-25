@@ -4,7 +4,7 @@
 
 #include "Features/DrawcallLimitFix/Features/Forward/Forward.h"
 
-#include "SceneRenderer/EngineAccess/EngineAccess.h"
+#include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "SceneRenderer/Extensions/Triggers.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "Globals.h"
@@ -19,22 +19,7 @@ namespace DCLF::Features::Forward
 {
 	namespace
 	{
-		namespace Address
-		{
-			inline constexpr Engine::Offset kRefractionNormalsBegun{ { 415291 }, { 528345 } };  // Byte. Set once the normals are cleared this frame.
-			inline constexpr Engine::Offset kRefractionNormalsDrawn{ { 415292 }, { 528346 } };  // Byte. ISRefraction's IsActive reads it.
-		}
-
 		Api::TriggerId blendedDraw;
-
-		// Set the flags FUN_1414b4860 sets, so ISRefraction runs. The engine clears both flags when it renders.
-		void MarkRefractionNormals()
-		{
-			static REL::Relocation<std::uint8_t*> normalsBegun{ REL::Offset(Address::kRefractionNormalsBegun) };
-			static REL::Relocation<std::uint8_t*> normalsDrawn{ REL::Offset(Address::kRefractionNormalsDrawn) };
-			*normalsBegun = 1;
-			*normalsDrawn = 1;
-		}
 	}
 
 	void NativeBlendedDraw(bool a_afterWater)
@@ -50,7 +35,7 @@ namespace DCLF::Features::Forward
 			(void)FrameAnchors::TapPoint(stage);
 		Extensions::TriggerScope trigger(blendedDraw);
 		if (SubmitForwardEpoch())
-			MarkRefractionNormals();
+			Family::MarkRefractionNormals();
 	}
 
 	void BindTrigger(Api::InstallContext& a_context)

@@ -112,6 +112,9 @@ namespace SceneRenderer::Direct
 	 */
 	bool ForwardReached(bool a_refraction);
 
+	/** @brief Render thread. Whether a run handed off this frame draws the refraction normals, so the refraction effect has work. */
+	bool RefractionBegun();
+
 	/** @brief A water draw target: a view and its image, as the recording binds them. */
 	struct WaterTarget
 	{

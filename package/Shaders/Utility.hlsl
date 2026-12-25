@@ -645,7 +645,7 @@ VS_OUTPUT main(uint index : SV_VertexID, uint a_instance : SV_InstanceID DCLF_ST
 // The engine's stage (above), per draw: EyePos.w is the property's refraction LOD fade (+0x104, which GetRenderPasses writes from
 // fRefractionLODFadeStart/End and the fade node's metric, and past whose end it registers nothing), here computed from the frame's
 // camera as the Lighting draws compute their envmap fade (Lighting.hlsl, DCLFLodMetric); with RENDER_NORMAL_FALLOFF, EyePos.xyz is the
-// camera in the geometry's model space (BSUtilityShader::SetupGeometry: its world transform inverted). RefractionPower, a pixel
+// view's camera in the geometry's model space (BSUtilityShader::SetupGeometry: its world transform inverted). RefractionPower, a pixel
 // constant multiplying TexCoord0.w, is folded into TexCoord0.w here.
 float DCLFRefractionFloat(DeviceRef a_frame, uint a_float) { return asfloat(DeviceLoad(uint, DeviceRefAdd(a_frame, 4u * a_float), 4)); }
 
@@ -714,7 +714,8 @@ VS_OUTPUT DCLFRefractionVertex(uint index, uint a_instance)
 		float4(0, 0, 0, 1));
 	// EyePos.xyz with RENDER_NORMAL_FALLOFF: the camera in model space (the world transform's inverse; NiTransform's scale is uniform).
 	const float3x3 rotateScale = (float3x3)World;
-	const float3 eyeRelative = eye - FrameBuffer::CameraPosAdjust.xyz - float3(World[0].w, World[1].w, World[2].w);
+	// The rows above are relative to the view's own camera, which is not the frame's in first person.
+	const float3 eyeRelative = -float3(World[0].w, World[1].w, World[2].w);
 	const float3 eyeMS = mul(eyeRelative, rotateScale) / max(dot(rotateScale[0], rotateScale[0]), 1e-12);
 
 	float4 positionCS;

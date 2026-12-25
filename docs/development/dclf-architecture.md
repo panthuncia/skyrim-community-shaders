@@ -2412,7 +2412,10 @@ Lighting geometry with `kRefraction` or `kTempRefraction` (heat haze, streams, i
 -   **DCLF draws it in the forward epoch, after the blended draws** (the forward site's refraction view, `core.forward-direct`):
     clears the imported normals to (0.5, 0.5, 0, 0) and draws the refraction lanes, testing the main depth. The epoch then sets the engine's begun and drawn flags (`0x1435ef130`,
     `0x1435ef131`), which ISRefraction's `IsActive` reads.
--   **Classification.** A refraction property (not a decal, layer or Terrain Blending's terrain; material alpha above 0) gets
+-   **First person's** (`HeatRefraction`, the fire spells' hands) follows its forward range in the same late pass
+    (`Render/Direct/ViewSites.cpp`): the first-person camera, the world's depth range, tested against the same depth as the rest of the
+    view. The normals are cleared only when the world drew none this frame (`Direct::RefractionBegun`).
+-   **Classification.** A refraction property (not a layer's; material alpha above 0) gets
     `refraction` and `forward` (blend 0, depth tested, not written), `kRasterRefraction` and its falloff and clamp bits; membership
     pass hint 4; view mask `kViewRefraction`. A refraction object is also dropped under a fade root FadeStateCS found stopped.
 -   **Record and range.** `DCLFRecordFlags` bits 2-7 (`kRecordRefraction` and its falloff, clamp, no-normals, vertex-colour and
@@ -3344,7 +3347,7 @@ decals on its entries draw in its forward part).
     hand-back sweep); it is on because coverage that depends on a switch is engine work left on the render thread.
 -   **Membership**: the first-person root (`CaptureRoot`), its geometry tracked like an actor's. Set phase `kSetFirstPerson`, view bit
     `kViewFirstPerson`, never `kViewMain`, a caster or an occluder bit. The classification stops at the root before the hidden test
-    (its `kHidden` is the view's). A first-person slot takes part for opaque, alpha-tested and forward keys; never for refraction or
+    (its `kHidden` is the view's). A first-person slot takes part for opaque, alpha-tested and forward keys; refraction keys too; never for
     shadow-only objects; decals only through `Coordinator::ViewDecalForward`.
 -   **The latch** (`FirstPersonLatch`): `Main::Draw`'s condition recomputed: the root's `kHidden` clear, the main menu closed, and the
     camera not the free camera.
@@ -3383,7 +3386,7 @@ decals on its entries draw in its forward part).
     (no Deferred, the blended group's blend mode, depth tested); `forwardDecalGroup` carries the group's bias mode in the key.
 -   **The frame's culled bits**: `FrameGlobals::cullHidden` holds the first-person subtree's live bits, taken at RenderDepth's
     first-person draw after both first-person culls (`FrameGlobals::NoteFirstPersonCulled`), used by the next frame's capture.
--   First-person refraction (`HeatRefraction`, the Flames hand) is not drawn: the first-person colour epoch has no refraction pass.
+-   **First-person refraction** follows the forward range ("Refraction").
 
 ### Portals
 
@@ -3575,7 +3578,7 @@ outside the set. What no one draws is a gap:
     16 a reason, hidden objects apart (`RefusedNames`). A name may be of an object of which nothing would show, such as an unused
     overlay slot.
 -   **Objects still waiting**: not yet a member, a pair a register is missing for, a texture still importing.
--   **By view**: the first-person view's decals and refraction (the Flames spell's heat on the hand); the reflection's mode `0x1B`;
+-   **By view**: the reflection's mode `0x1B`;
     a shadow view whose rasterizer state no pipeline expresses (wireframe, or no depth clip without depth clamp).
 -   **Caps**: a strip particle system past a snapshot's point limit loses the rest.
 

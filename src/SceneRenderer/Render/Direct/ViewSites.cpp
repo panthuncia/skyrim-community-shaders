@@ -5,7 +5,7 @@
 // face's draws.
 // A set with a depth pass (first person) draws its depth into the main depth after main depth. Its colour epoch has two passes of
 // this site, with the membranes between them: the buckets into kMAIN and the motion vectors against kPOST_ZPREPASS_COPY, then the
-// forward range back to front onto every main target.
+// forward range back to front onto every main target and its refraction into the refraction normals.
 // Lanes bind pipelines as the view's shape has them, so a lane the GPU map sends to no bucket draws nothing here either.
 
 // Main/Resources.h goes first because volk must come before every Vulkan header.
@@ -84,7 +84,7 @@ namespace SceneRenderer::Direct::detail
 		{
 			std::uint32_t face = 0;
 			CullView view;
-			RecordBindings bindings;
+			RecordBindings bindings, refraction;  // refraction: first person's
 			SiteView* site = nullptr;
 		};
 
@@ -121,7 +121,8 @@ namespace SceneRenderer::Direct::detail
 		struct FirstPersonRun
 		{
 			std::shared_ptr<HostedView> view;
-			RecordBindings colour, forward;
+			RecordBindings colour, forward, refraction;
+			bool drawsRefraction = false, clearsRefraction = false;
 		};
 
 		ViewFrameState& FrameStateOf(FrameSlot& a_slot)
@@ -273,6 +274,19 @@ namespace SceneRenderer::Direct::detail
 				if (face.face < shape.push.size())
 					b.framePush = shape.push[face.face];
 				// Face-drawn lanes draw the faces' forward pipelines, a depth pass its Z-prepass ones.
+				if (!faces) {
+					// The refraction stage takes the camera from the view's block, and everything else from the main frame's.
+					face.refraction = a_depth.refractionBindings;
+					auto* perFrame = face.refraction.shadowPush.data() + kShadowPushPerFrame;
+					if (::RenderGraph::Backend::IsD3D12()) {
+						const auto ref = RenderGraph::MakeBufferRef(S().device, a_view.resources->blocks->GetAPIResource().GetHandle(), 0, std::source_location::current());
+						perFrame[0] = ref.viewSlot;
+						perFrame[1] = ref.byteOffset;
+					} else {
+						perFrame[0] = static_cast<std::uint32_t>(a_view.resources->blocksAddress);
+						perFrame[1] = static_cast<std::uint32_t>(a_view.resources->blocksAddress >> 32);
+					}
+				}
 				auto& site = NewView(a_slot, a_depth, a_view.type, face.view, !faces);
 				site.bindings = &b;
 				face.site = &site;
@@ -407,6 +421,28 @@ namespace SceneRenderer::Direct::detail
 		}
 	}
 
+	namespace
+	{
+		/** @brief First person's refraction draws, over the world's normals or, where it drew none, over cleared ones. */
+		void RecordFirstPersonRefraction(SiteOut& a_out, FrameSlot& a_slot, FirstPersonRun& a_run, const SiteImages* a_images, rhi::DescriptorSlot a_depth,
+			std::span<const CulledBatch* const> a_batches)
+		{
+			const auto& main = *a_run.view->main;
+			const auto& shape = *a_run.view->shape;
+			// The pass declares the normals after the main colours.
+			const SiteImages::Image target = a_images && a_images->colours.size() > main.count ? a_images->colours[main.count] :
+			                                                                                     SiteImages::Image{ main.refraction, main.refractionResource };
+			auto& list = a_out.Inline();
+			// In the world's depth range: the engine puts it back before these draws.
+			BeginRefractionNormals(list, target, a_depth, shape.width, shape.height, 0.0f, 1.0f, a_run.clearsRefraction, "DCLF direct first-person refraction normals");
+			TakeSortRows(a_slot, a_run.refraction);
+			RecordContext context{ list, *a_slot.set, ViewType::Refraction, 0, Site::FirstPerson, false, a_run.refraction, &a_slot.counters };
+			if (BeginList(context))
+				RecordForward(context, a_batches);
+			list.EndPass();
+		}
+	}
+
 	void RecordFirstPersonSite(SiteOut& a_out, SiteRun& a_run, const SiteImages* a_images, SitePart a_part)
 	{
 		auto* run = static_cast<FirstPersonRun*>(a_run.viewState.get());
@@ -418,7 +454,8 @@ namespace SceneRenderer::Direct::detail
 		const auto& main = *view.main;
 		const bool forwardPart = a_part == SitePart::Forward;
 		// In a GPU-driven frame the lanes are the forward part, so the ranges of the lists the graph draws say nothing of it.
-		if (forwardPart && slot.ownsEpochs && shape.forwardRanges.empty())
+		const bool noForward = forwardPart && slot.ownsEpochs && shape.forwardRanges.empty();
+		if (noForward && !run->drawsRefraction)
 			return;
 		// The depth site's callback already drained every first-person batch on this thread.
 		const auto batches = AwaitAll(a_run, *view.faces.front().site);
@@ -435,6 +472,8 @@ namespace SceneRenderer::Direct::detail
 		}
 		rhi::DepthAttachment depth{};
 		depth.dsv = a_images && !a_images->depths.empty() ? a_images->depths.front().view : view.targets->dsv;
+		if (noForward)
+			return RecordFirstPersonRefraction(a_out, slot, *run, a_images, depth.dsv, batches);
 		depth.depthLoad = rhi::LoadOp::Load;
 		depth.depthStore = rhi::StoreOp::Store;
 		depth.stencilLoad = rhi::LoadOp::Load;
@@ -465,6 +504,8 @@ namespace SceneRenderer::Direct::detail
 						RecordBatch(context, *batch);
 		}
 		list.EndPass();
+		if (forwardPart && run->drawsRefraction)
+			RecordFirstPersonRefraction(a_out, slot, *run, a_images, depth.dsv, batches);
 	}
 }
 
@@ -514,6 +555,15 @@ namespace SceneRenderer::Direct
 		state->forward = face.bindings;
 		state->forward.main = &view->shape->indirect;
 		state->forward.viewProj = face.view.viewProj;
+		state->refraction = face.refraction;
+		state->refraction.main = &view->shape->indirect;
+		state->refraction.viewProj = face.view.viewProj;
+		state->drawsRefraction = view->main->refractionResource.valid() && state->refraction.main->refraction.valid() &&
+		                         std::ranges::any_of(slot->set->List(view->type), [](const ViewBatch& a_batch) {
+									 return a_batch.flags && std::any_of(a_batch.flags, a_batch.flags + a_batch.count, [](std::uint32_t a_flags) { return (a_flags & kLaneRefraction) != 0; });
+								 });
+		if (state->drawsRefraction)
+			state->clearsRefraction = !std::exchange(slot->refractionBegun, true);
 		// Its view is the depth site's, for the drawn counts and the callback's drain.
 		run.views.push_back(face.site);
 		run.viewState = std::move(state);

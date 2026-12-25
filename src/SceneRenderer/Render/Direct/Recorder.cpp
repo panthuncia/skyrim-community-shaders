@@ -647,11 +647,11 @@ namespace SceneRenderer::Direct
 	namespace
 	{
 		/**
-		 * @brief The batches' draws with their sort keys, sorted: all of a forward list's, or only the forward lanes of a list that holds
-		 * others (a_forwardLanes). Reads a_bindings' sort rows, view-projection and pool firsts.
+		 * @brief The batches' draws with their sort keys, sorted: all of a forward list's, or, of a list that holds others, only the
+		 * lanes whose a_laneBits are a_lanes. Reads a_bindings' sort rows, view-projection and pool firsts.
 		 */
-		void SortForward(const ViewBatchSet& a_set, const RecordBindings& a_bindings, std::span<const CulledBatch* const> a_batches, bool a_forwardLanes,
-			std::vector<ForwardDraw>& a_draws)
+		void SortForward(const ViewBatchSet& a_set, const RecordBindings& a_bindings, std::span<const CulledBatch* const> a_batches, std::uint32_t a_laneBits,
+			std::uint32_t a_lanes, std::vector<ForwardDraw>& a_draws)
 		{
 			const auto& m = a_bindings.viewProj;
 			a_draws.clear();
@@ -661,7 +661,7 @@ namespace SceneRenderer::Direct
 				const ViewBatch& batch = *culled->batch;
 				for (std::uint32_t k = 0; k < culled->count; ++k) {
 					const std::uint32_t lane = culled->lanes[k];
-					if (a_forwardLanes && batch.flags && !(batch.flags[lane] & kLaneForward))
+					if ((FlagsOf(batch, lane) & a_laneBits) != a_lanes)
 						continue;
 					const std::uint32_t object = batch.object[lane];
 					// A BSOrderedNode group's leaf sorts at its node's centre, otherwise at its bound's centre.
@@ -715,14 +715,15 @@ namespace SceneRenderer::Direct
 	void RecordForward(RecordContext& a_context, std::span<const CulledBatch* const> a_batches)
 	{
 		auto& draws = forwardDraws;
-		SortForward(a_context.set, a_context.bindings, a_batches, true, draws);
+		SortForward(a_context.set, a_context.bindings, a_batches, kLaneForward | kLaneRefraction,
+			a_context.pass == RecordPass::Refraction ? kLaneForward | kLaneRefraction : kLaneForward, draws);
 		RecordForwardDraws(a_context, std::span<const ForwardDraw>(draws));
 	}
 
 	void StageForward(const ViewBatchSet& a_set, const RecordBindings& a_bindings, std::span<const CulledBatch* const> a_batches, std::vector<StagedForwardDraw>& a_out)
 	{
 		auto& draws = forwardDraws;
-		SortForward(a_set, a_bindings, a_batches, false, draws);
+		SortForward(a_set, a_bindings, a_batches, 0u, 0u, draws);
 		a_out.resize(draws.size());
 		for (std::size_t i = 0; i < draws.size(); ++i)
 			a_out[i] = { draws[i].bucket, draws[i].sequence, draws[i].objectWord };

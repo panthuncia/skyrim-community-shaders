@@ -326,4 +326,10 @@ namespace SceneRenderer::Family
 	 * stage's schedule has it on. Anything else is a tap error that names the family and the client, and nothing draws the batch.
 	 */
 	bool HeldForBatch(std::string_view a_family, std::string_view a_client, bool a_registered, std::uint32_t a_segment, FrameAnchors::Anchor a_anchor);
+
+	/**
+	 * @brief Render thread. Sets the flags FUN_1414b4860 sets once refraction normals are drawn, so ISRefraction runs. The effect
+	 * clears both when it renders.
+	 */
+	void MarkRefractionNormals();
 }
