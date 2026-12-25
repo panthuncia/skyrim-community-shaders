@@ -1709,7 +1709,7 @@ rebuilds the graph there, so a frame's passes always match its conditions.
     writes each sequence at its pipeline's first slot plus its rank (the rank word: pipeline in the top 12 bits, rank in the low 20;
     `kSortRankLimit = 1 << 20`). It covers phase 1 and the colour segment, not phase 2's rescues. Not for the shadow views:
     sorting them gained no measurable draw time and the scan costs more than it saves.
--   **Lean draws.** On NVIDIA's D3D12, code that is present in a pixel shader and idle still costs time. So a main draw may take a
+-   **Lean draws.** On NVIDIA's cards, code that is present in a pixel shader and idle still costs time. So a main draw may take a
     second build of its key's pixel stage (`DCLF_LEAN`, `ShaderPrograms::LeanProgram`) without the clustered light loop, the rain on
     walls, the raindrops and the interior window maps. The vertex stage is the full pipeline's, so the depth is the same.
     -   The picture must be the full program's. BuildDraws (`LeanDraw`) lets a draw be lean only if its bound touches the sphere of no
@@ -1728,7 +1728,7 @@ rebuilds the graph there, so a frame's passes always match its conditions.
         only, without the fog the draw evaluates in frames that have no medium. The whole frame decides, when the forward epoch starts
         (`ViewMediumContribution::on`), so the recorder binds one kind of pipeline or the other. Lighting's and the Effect family's keys
         have one.
-    -   `CS_DCLF_LEAN` (unset: NVIDIA's D3D12 only). `dclf:lean` switches the draws in a test run, and the statistics report counts them.
+    -   `CS_DCLF_LEAN` (unset: NVIDIA's cards only). `dclf:lean` switches the draws in a test run, and the statistics report counts them.
 -   **The Z-prepass** draws with plain `DrawIndexedIndirectCount` per bucket; the buckets are the depth pipelines' groups
     (`ZPipelineKey`: the pulled stages' SPIR-V and the depth variant's cull, depth write, compare and bias; the pixel stage is left
     out when it cannot defer the depth test, `FragmentDefersDepth`). The slots-to-buckets map is in the latch

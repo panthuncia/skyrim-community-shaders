@@ -57,7 +57,7 @@ namespace SceneRenderer::Extensions
 	void SampleLightVolumes(Api::LightVolumeSink& a_sink);
 	/**
 	 * @brief Any thread, after InstallFeatures and the device's creation. Whether lean pipelines are built and drawn at all
-	 * (CS_DCLF_LEAN). Unset: only on NVIDIA's D3D12, whose shaders pay for code that is present and idle.
+	 * (CS_DCLF_LEAN). Unset: only on NVIDIA's cards, whose shaders pay for code that is present and idle.
 	 */
 	bool LeanDrawsWanted();
 	/** @brief As LeanDrawsWanted, for the forward draws' lean programs. */

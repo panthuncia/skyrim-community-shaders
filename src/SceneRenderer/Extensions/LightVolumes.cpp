@@ -39,13 +39,13 @@ namespace SceneRenderer::Extensions
 		bool (*viewMediumOn)() = nullptr;
 		std::atomic<bool> leanEnabled{ true };
 
-		/** @brief CS_DCLF_LEAN, or its default: NVIDIA's D3D12. */
+		/** @brief CS_DCLF_LEAN, or its default: NVIDIA's cards. */
 		bool LeanSwitch()
 		{
 			static const bool wanted = [] {
 				constexpr std::uint32_t kNvidia = 0x10DE;
 				const auto& value = SwitchValue(Switch::Lean);
-				return value.empty() ? ::RenderGraph::Backend::IsD3D12() && RenderGraphRuntime::VendorId() == kNvidia : value != "0";
+				return value.empty() ? RenderGraphRuntime::VendorId() == kNvidia : value != "0";
 			}();
 			return wanted;
 		}
