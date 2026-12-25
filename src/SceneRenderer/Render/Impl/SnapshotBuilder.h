@@ -122,8 +122,8 @@ namespace SceneRenderer
 		std::atomic<const char*> builderWaitsFor{ "its first pass" };
 		std::atomic<std::uint64_t> snapshotPosted{ 0 };
 		/**
-		 * @brief The gate is closed while the frame has not taken the last snapshot, or that frame's scene pass has not ended. No build
-		 * starts while it is closed.
+		 * @brief The gate is closed while the frame has not taken the last snapshot, or that frame's scene pass has not ended. While
+		 * it is closed a held publication starts no build of its own. A make for moved inputs takes it along.
 		 */
 		bool PublicationGateClosed() const
 		{
