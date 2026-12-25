@@ -365,6 +365,19 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		FrameTailRows(a_out);
 	}
 
+	namespace
+	{
+		/**
+		 * @brief The alpha GetRenderPasses gives a Lighting property: its material's. The engine also multiplies the fade node's fade in,
+		 * which follows the world camera's distance and is not updated for a menu's scene here.
+		 */
+		float LightingAlphaOf(const RE::BSShaderProperty& a_property)
+		{
+			const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(a_property.material);  // lifetime-ok: the held property's own material
+			return material ? material->materialAlpha : 1.0f;
+		}
+	}
+
 	bool LightingFactsOf(const Inputs& a_in, const RE::BSGeometry& a_geometry, LightingFacts& a_out, std::string& a_why)
 	{
 		a_out = {};
@@ -413,6 +426,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		a_out.previousWorld = a_geometry.previousWorld;
 		a_out.radius = a_geometry.worldBound.radius;
 		SampleShading(&a_geometry, *property, a_out.pass, false, a_out.shading, a_in.localMap);
+		a_out.shading.shading.materialData[2] = LightingAlphaOf(*property);
 		a_out.hairNormalFlow = HairSpecular::HasNormalFlow(property);
 		a_out.waterReflection = static_cast<const RE::BSLightingShaderMaterialBase*>(property->material)->diffuseRenderTargetSourceIndex == RE::RENDER_TARGETS::kWATER_REFLECTIONS;
 		if (a_in.localMap)
@@ -1154,8 +1168,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		/**
 		 * @brief Whether a_geometry's pass has accumulation hint 1, the accumulator's blended list (FUN_1414f50b0, batch renderer +0xF0), as
 		 * GetRenderPasses gives it. BSEffectShaderProperty (AE 0x1414bd890): not a decal or billboard, and the property's alpha below one,
-		 * the alpha property blending, a particle system or falloff. BSLightingShaderProperty: the alpha property blends (a blended pass
-		 * that also fades below alpha one gets hint 9 or 10, which Render refuses).
+		 * the alpha property blending, a particle system or falloff. BSLightingShaderProperty: the material's alpha below one, or the alpha
+		 * property blending.
 		 */
 		bool BlendedList(const RE::BSGeometry& a_geometry)
 		{
@@ -1169,7 +1183,18 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				const bool particles = netimmerse_cast<const RE::NiParticleSystem*>(&a_geometry) != nullptr;
 				return property->alpha < 1.0f || blending || particles || property->flags.any(Flag::kFalloff);
 			}
-			return blending && !(property && property->flags.any(Flag::kDecal, Flag::kDynamicDecal));
+			if (!property || property->flags.any(Flag::kDecal, Flag::kDynamicDecal))
+				return false;
+			return blending || (netimmerse_cast<const RE::BSLightingShaderProperty*>(property) && LightingAlphaOf(*property) < 1.0f);
+		}
+
+		/**
+		 * @brief Whether a_geometry's own pass draws nothing in a menu: a Lighting material with alpha zero registers no pass.
+		 */
+		bool Undrawn(const RE::BSGeometry& a_geometry)
+		{
+			const auto* property = netimmerse_cast<const RE::BSLightingShaderProperty*>(a_geometry.GetGeometryRuntimeData().shaderProperty.get());
+			return property && LightingAlphaOf(*property) <= 0.0f;
 		}
 
 		/**
@@ -1197,7 +1222,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			const std::uint64_t flags = property->flags.underlying();
 			if ((flags & 0x8004ull) || !(flags & 0xc000000ull))
 				return 0;
-			return blending || static_cast<const RE::BSLightingShaderMaterialBase*>(property->material)->materialAlpha < 1.0f ? 3u : 2u;  // lifetime-ok: the held property's own material, in the menu render the engine called
+			return blending || LightingAlphaOf(*property) < 1.0f ? 3u : 2u;
 		}
 
 		/**
@@ -1360,10 +1385,14 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			else if (const auto* material = a_effect ? static_cast<const RE::BSEffectShaderMaterial*>(a_property.material) : nullptr;  // lifetime-ok: the property holds it
 				material && material->baseColor.alpha < 1.0f && a_property.flags.none(Flag::kDecal, Flag::kDynamicDecal))
 				state.blend = 1;  // a material alpha below one blends alpha over
+			else if (!a_effect && LightingAlphaOf(a_property) < 1.0f)
+				state.blend = 1;
 			if (alpha && alpha->GetAlphaTesting())
 				state.alphaRef = AlphaRefOf(*alpha);
 			const bool test = a_property.flags.any(Flag::kZBufferTest), write = a_property.flags.any(Flag::kZBufferWrite);
-			state.depth = a_effect ? (test ? (write ? 3u : 1u) : 0u) : 3u;
+			// SetupGeometry applies the depth flags to every pass but a decal's, which keeps its group's mode.
+			const bool lightingDecal = !a_effect && a_property.flags.any(Flag::kDecal, Flag::kDynamicDecal);
+			state.depth = lightingDecal ? 3u : test ? (write ? 3u : 1u) : 0u;
 			state.cull = a_property.flags.any(Flag::kTwoSided) ? 0u : 1u;
 			// A blended Lighting draw into kMAIN writes the first target alone (mode 11), as the engine's do (the eyes and the blended decals).
 			state.write = a_effect ? 11u : a_target == kFramebufferTarget ? 12u : state.blend ? 11u : 1u;
@@ -2115,6 +2144,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		std::vector<std::vector<RE::BSGeometry*>> groups(groupNodes.size());
 		std::array<std::vector<RE::BSGeometry*>, 2> decals;  // the opaque and the blended decal groups
 		for (const auto& v : visible) {
+			if (Undrawn(*v.geometry))
+				continue;
 			if (const auto group = DecalGroup(*v.geometry))
 				decals[group - 2].push_back(v.geometry);
 			else if (!BlendedList(*v.geometry))
@@ -2386,8 +2417,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (membrane)
 				why = AddMembrane(in, FactsOf(*geometry), false, closestPoint, targets, *run, frame, detail);
 			else if (netimmerse_cast<const RE::BSLightingShaderProperty*>(property))
-				why = BlendedList(*geometry) && property->alpha < 1.0f ? "a blended Lighting draw that fades (accumulation hint 9 or 10)" :
-				                                                         AddLighting(in, *geometry, targets, *run, frame, detail);
+				why = AddLighting(in, *geometry, targets, *run, frame, detail);
 			else if (netimmerse_cast<const RE::BSEffectShaderProperty*>(property)) {
 				EffectResult result;
 				auto state = StateOf(*geometry, *property, true, targets[0]);
