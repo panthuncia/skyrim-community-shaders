@@ -79,8 +79,10 @@ namespace SceneRenderer
 	{
 		if (!MultiIndexGeometryType(static_cast<std::uint8_t>(const_cast<RE::BSGeometry&>(a_geometry).GetType().get())))
 			return nullptr;
+		// A skinned shape's layer draws the skin's partitions, not the second index list.
 		const auto& data = static_cast<const RE::BSMultiIndexTriShape&>(a_geometry).GetMultiIndexTrishapeRuntimeData();
-		if (!data.altIndexBuffer || !*reinterpret_cast<ID3D11Buffer* const*>(data.altIndexBuffer) || data.altPrimCount == 0)
+		if (!a_geometry.GetGeometryRuntimeData().skinInstance &&
+			(!data.altIndexBuffer || !*reinterpret_cast<ID3D11Buffer* const*>(data.altIndexBuffer) || data.altPrimCount == 0))
 			return nullptr;
 		return static_cast<const RE::BSMultiIndexTriShape&>(a_geometry).GetMultiIndexTrishapeMaterialData().additionalShaderProperty.get();
 	}

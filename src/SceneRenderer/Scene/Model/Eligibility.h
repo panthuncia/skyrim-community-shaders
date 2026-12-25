@@ -76,9 +76,11 @@ namespace SceneRenderer::Eligibility
 	 */
 	Ineligible Static(const SceneCapture::LeafView& a_leaf, LightingDescriptors* a_descriptors, const AccumulatedPass* a_accumulated = nullptr,
 		bool a_rootAdmitted = false);
-	/** @brief Whether a multi-index shape's layer draws nothing: GetRenderPasses registers no pass for a material alpha of 0. */
+	/** @brief Whether a multi-index shape's layer draws nothing: it has no triangles, or a material alpha of 0, for which GetRenderPasses registers no pass. */
 	inline bool EmptyLayer(const SceneCapture::LeafView& a_leaf)
 	{
+		if (a_leaf.geometry && !a_leaf.geometry->Layer())
+			return true;
 		const auto* layer = SceneCapture::LeafView::Lighting(a_leaf.layer);
 		return layer && layer->materialAlpha <= 0.0f;
 	}

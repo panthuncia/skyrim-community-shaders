@@ -197,8 +197,8 @@ namespace SceneRenderer::SceneCapture
 
 		std::uint32_t Differ(const GeometryRecord& a_other) const;
 		void Assign(const GeometryRecord& a_from, std::uint32_t a_fields);
-		/** @brief The layer the engine draws: the additional property, if it has an alt index buffer and count. */
-		const void* Layer() const { return altIndexBuffer && altPrimCount ? layerProperty : nullptr; }
+		/** @brief The layer the engine draws: the additional property, if there are triangles for it: a skin's own, else an alt index buffer and count. */
+		const void* Layer() const { return mesh || (altIndexBuffer && altPrimCount) ? layerProperty : nullptr; }
 	};
 
 	struct PropertyRecord
