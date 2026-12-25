@@ -208,8 +208,10 @@ namespace SceneRenderer
 		/** @brief Keeps the slot's own block when the size is the same. Returns its first row. */
 		std::uint32_t PlaceBones(std::uint32_t a_slot, std::uint32_t a_rows);
 		void FreeBones(std::uint32_t a_slot);
+		/** @brief a_slot reads a_owner's block, or none when that has none. The block stays a_owner's: it has no generation here. */
+		void BorrowBones(std::uint32_t a_slot, std::uint32_t a_owner);
 		// Owner generations. A slot's is new at every ResetObject and for a new slot, so each occupant of a slot has its own. A palette
-		// block's is new at every PlaceBones that places a block. FrameValues keys row and block continuity on them, so a recycled slot
+		// block's is new at every PlaceBones that places a block, and 0 at a slot that borrows one. FrameValues keys row and block continuity on them, so a recycled slot
 		// or block never continues its last owner's rows. They come from ownerSerial, which no Clear resets, so none repeats. The
 		// coordinator's alone: a publication's stay empty.
 		std::vector<std::uint64_t> slotGeneration;  // parallel to objects

@@ -142,13 +142,20 @@ namespace SceneRenderer
 	{
 		if (a_slot >= boneRows.size())
 			return;
-		if (boneRows[a_slot]) {
+		if (boneRows[a_slot] && boneGeneration[a_slot]) {
 			Retire(kRetiredBones, boneOffset[a_slot], boneRows[a_slot]);
 			releasedBlocks.push_back({ boneOffset[a_slot], boneRows[a_slot], boneGeneration[a_slot] });
 		}
 		boneOffset[a_slot] = 0;
 		boneRows[a_slot] = 0;
 		boneGeneration[a_slot] = 0;
+	}
+
+	void SceneTables::BorrowBones(std::uint32_t a_slot, std::uint32_t a_owner)
+	{
+		FreeBones(a_slot);
+		boneOffset[a_slot] = boneOffset[a_owner];
+		boneRows[a_slot] = boneRows[a_owner];
 	}
 
 	void SceneTables::ResetObject(std::uint32_t a_slot)
