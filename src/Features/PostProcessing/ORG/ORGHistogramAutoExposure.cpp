@@ -122,7 +122,7 @@ namespace ORGPostChain
 				a_builder.Register(*adaptation);
 
 				auto programs = LoadPrograms(a_builder);
-				const auto constants = a_builder.Latch<HistogramAutoExposure::AutoExposureCB>();
+				const auto constants = a_builder.ConstantLatch<HistogramAutoExposure::AutoExposureCB>();
 				const auto input = a_builder.Current();
 				const auto shape = a_builder.GetShape();
 				const auto groups = HistogramAutoExposure::HistogramGroups(shape.width, shape.height);

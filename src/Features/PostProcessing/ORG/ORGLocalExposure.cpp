@@ -155,7 +155,7 @@ namespace ORGPostChain
 				a_builder.Register(*grid);
 
 				auto programs = LoadPrograms(a_builder);
-				const auto constants = a_builder.Latch<LocalExposure::LocalExposureCB>();
+				const auto constants = a_builder.ConstantLatch<LocalExposure::LocalExposureCB>();
 				const auto linear = Bind::Handle(linearSampler.Index());
 				const auto mirror = Bind::Handle(mirrorSampler.Index());
 				// Every entry takes the whole list, and each reads only its own.
