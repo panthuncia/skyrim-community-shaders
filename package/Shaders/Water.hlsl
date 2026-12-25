@@ -2365,6 +2365,7 @@ PS_OUTPUT DCLFWaterPulledPixel(PS_INPUT input, uint a_instance)
 #				endif
 PS_OUTPUT main(PS_INPUT input)
 {
+#				if !defined(DCLF_UNKEYED_DRAWS)
 	PS_OUTPUT psout = (PS_OUTPUT)0;
 	// At most a wave's lanes of passes: on the last, every lane still waiting takes its own draw, unkeyed, rather than loop until
 	// the device is lost (a miscompiled exit). One call site: a second inlined copy of the stage makes the pass many times slower
@@ -2378,6 +2379,9 @@ PS_OUTPUT main(PS_INPUT input)
 		}
 	}
 	return psout;
+#				else
+	return DCLFWaterPulledPixel(input, input.DCLFDrawInstance);
+#				endif
 }
 #			else
 #				if DCLF_WATER_EARLY_DEPTH

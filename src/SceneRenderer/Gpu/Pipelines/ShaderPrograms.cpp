@@ -535,7 +535,18 @@ namespace SceneRenderer
 			// draw's sequence, so a ref's buffer slot is uniform while a wave's lanes are one draw's. Texture and sampler indices
 			// do not rely on that and keep NonUniformResourceIndex (PulledSource.cpp, and the stages' own per-draw indices). Drivers
 			// wrap every non-uniform load in a loop: AMD's colour pass 17 ms against 9, NVIDIA's 8.4 against 6.8.
-			if (!::RenderGraph::ShaderTarget::IsSpirv())
+			// NVIDIA's Effect, Water and Particle pixel stages shade every draw of a wave together (DCLF_UNKEYED_DRAWS). Their D3D12 driver
+			// compiles a stage inside the loop over a wave's draws to much slower code. The draw's instance is an interpolant there, so nothing
+			// makes it uniform, and an animated material's row is in another buffer than the rest. Correctness comes from the shader alone:
+			// the refs, textures and samplers are all marked non-uniform, so these builds leave DEVICE_REF_ASSUME_UNIFORM out. Every other
+			// vendor keeps the loop. Lighting has its own rule: it is unkeyed without DCLF_KEYED_DRAWS, on any vendor.
+			constexpr std::uint32_t kNvidia = 0x10DE;
+			const std::string_view stageFile = std::string_view(a_sourceName).substr(std::string_view(a_sourceName).find_last_of('/') + 1);
+			const bool effectStage = stageFile == "Effect.hlsl" || stageFile == "Water.hlsl" || stageFile == "Particle.hlsl";
+			const bool unkeyed = a_pixel && !a_depthOnly && a_pulled && effectStage && RenderGraphRuntime::VendorId() == kNvidia;
+			if (unkeyed)
+				request.defines.push_back({ L"DCLF_UNKEYED_DRAWS", L"1" });
+			if (!::RenderGraph::ShaderTarget::IsSpirv() && !unkeyed)
 				request.defines.push_back({ L"DEVICE_REF_ASSUME_UNIFORM", L"1" });
 			// AMD's and Intel's Vulkan drivers loop over the distinct indices of every read marked non-uniform. These pixel stages shade one draw
 			// of a wave at a time (Lighting.hlsl only with this define), so their refs and texture indices are marked uniform there (DCLF_ROW_INDEX).
@@ -543,8 +554,7 @@ namespace SceneRenderer
 			const std::uint32_t vulkanVendor = ::RenderGraph::ShaderTarget::IsSpirv() ? RenderGraphRuntime::VendorId() : 0;
 			const bool amdVulkan = vulkanVendor == kAmd;
 			if (a_pixel && !a_depthOnly && a_pulled && (amdVulkan || vulkanVendor == kIntel)) {
-				const std::string_view file = std::string_view(a_sourceName).substr(std::string_view(a_sourceName).find_last_of('/') + 1);
-				if (file == "Lighting.hlsl" || file == "Effect.hlsl" || file == "Water.hlsl" || file == "Particle.hlsl") {
+				if (stageFile == "Lighting.hlsl" || effectStage) {
 					request.defines.push_back({ L"DCLF_KEYED_DRAWS", L"1" });
 					request.defines.push_back({ L"DEVICE_REF_ASSUME_UNIFORM", L"1" });
 				}
