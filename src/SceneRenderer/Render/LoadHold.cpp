@@ -911,10 +911,24 @@ namespace SceneRenderer::LoadHold
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
+
+		/**
+		* @brief UI's test for an open menu that freezes the background (SE 79938 / AE 82075). Main::DrawFrame draws the world once for
+		* such a menu and then shows that picture. One that is open when the world first draws would freeze it before DCLF's objects are
+		* there, and no later world frame would come to end the hold. So the world stays live behind the kept loading menu, and the
+		* picture is taken from the first frame after it.
+		*/
+		struct FreezeTest
+		{
+			static bool thunk(RE::UI* a_ui) { return func(a_ui) && !::Snapshot::WorldKeptLive(); }
+			static inline REL::Relocation<decltype(thunk)> func;
+		};
 	}
 
 	void Install()
 	{
+		::Snapshot::RegisterKeepWorldLive([] { return state.load(std::memory_order_acquire) != HoldState::Idle && withMenu.load(std::memory_order_relaxed); });
+		stl::detour_thunk<FreezeTest>(REL::RelocationID(79938, 82075));
 		const auto coordinator = REL::RelocationID(13214, 13363).address();
 		const auto start = coordinator + 0x11A, close = coordinator + 0x211, mistFade = coordinator + 0x2E5, mistHide = coordinator + 0x3C0;
 		// Each thunk calls on, the close and the Mist Menu's ends later while a hold keeps them, so another plugin's hook there is called

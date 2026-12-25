@@ -202,4 +202,14 @@ namespace Snapshot
 
 	/** @brief The loading screens begun this session: the load epoch the next snapshot carries. Any thread. */
 	std::uint64_t LoadEpoch();
+
+	/**
+	 * @brief Whether the world is drawn live although an open menu freezes the background. Asked on the main thread each time a
+	 * main-thread frame's menus are captured, and that answer holds until the next capture (WorldKeptLive), so a frame's snapshot and
+	 * Main::DrawFrame agree on it. Registered once, at load.
+	 */
+	using KeepWorldLiveFn = bool (*)();
+	void RegisterKeepWorldLive(KeepWorldLiveFn a_fn);
+	/** @brief Main thread. The last capture's answer. */
+	bool WorldKeptLive();
 }

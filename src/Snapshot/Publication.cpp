@@ -219,9 +219,14 @@ namespace Snapshot
 			return cadence;
 		}
 
+		// Main thread, except the registration at load.
+		KeepWorldLiveFn keepWorldLive = nullptr;
+		bool worldKeptLive = false;
+
 		/** @brief MenuManager's freeze-background test (SE 79938, AE 82075), as Main::DrawFrame asks it after Begin. */
 		bool FreezesBackground(RE::UI* a_ui)
 		{
+			worldKeptLive = keepWorldLive && keepWorldLive();
 			using Fn = bool (*)(RE::UI*);
 			static REL::Relocation<Fn> freezes{ REL::RelocationID(79938, 82075) };
 			return freezes(a_ui);
@@ -1072,6 +1077,9 @@ namespace Snapshot
 			g_loadEndedPending.store(true, std::memory_order_release);
 		}
 	}
+
+	void RegisterKeepWorldLive(KeepWorldLiveFn a_fn) { keepWorldLive = a_fn; }
+	bool WorldKeptLive() { return worldKeptLive; }
 
 	std::uint64_t LoadEpoch()
 	{
