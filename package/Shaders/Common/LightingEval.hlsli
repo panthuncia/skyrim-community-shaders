@@ -143,6 +143,24 @@ float3 EvaluateSoftLighting(DirectContext context, MaterialProperties material, 
 }
 #endif
 
+#if defined(LIGHTING) && !defined(TRUE_PBR) && !defined(CS_HAIR_SHADING) && !defined(CS_SKIN_SHADING) && !defined(ANISO_LIGHTING) && !defined(SPARKLE) && !defined(PBR_MATO)
+#	define SKIPS_LIGHTS_BEHIND
+/**
+ * @brief Whether a point light behind the surface adds nothing, so its shadows need not be read.
+ *
+ * EvaluateLighting has no diffuse light there, but its specular lobe can still reach the pixel. The lobe must be too weak to change a
+ * half float of a lit scene. Must match EvaluateLighting.
+ */
+bool IsBehindSurface(MaterialProperties material, float3 worldNormal, float3 viewDir, float3 lightDir, float3 lightColor)
+{
+	if (dot(worldNormal, lightDir) >= 0.0 || HasSoftLighting() || HasRimLighting() || HasBackLighting())
+		return false;
+	const float lobe = material.Shininess > 0.0 ? pow(saturate(dot(normalize(normalize(viewDir) + lightDir), normalize(worldNormal))), material.Shininess) : 1.0;
+	const float3 specular = lightColor * material.SpecularColor * material.Glossiness * lobe;
+	return max(max(specular.x, specular.y), specular.z) <= 1e-6;
+}
+#endif
+
 void EvaluateLighting(DirectContext context, MaterialProperties material,
 	float3x3 tbnTr, float2 uv, float2 uv_ddx, float2 uv_ddy, out DirectLightingOutput lightingOutput)
 {

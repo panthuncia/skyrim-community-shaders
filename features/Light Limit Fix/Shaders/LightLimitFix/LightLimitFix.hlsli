@@ -168,8 +168,11 @@ namespace LightLimitFix
 			const float2x2 rotationMatrix = GetShadowRotationMatrix(noise);
 			const uint stride = sampleCount >= 8 ? 1 : 2;
 			float sum = 0.0;
-			[loop] for (uint i = 0; i < 8; i += stride)
+			// Unrolled, so that each tap's offset is a constant. Indexing the table costs more than the longer code.
+			[unroll] for (uint i = 0; i < 8; ++i)
 			{
+				[branch] if (stride == 2 && (i & 1) != 0)
+					continue;
 				float2 tapUV = uv + mul(Random::SpiralSampleOffset8(i), rotationMatrix) * radiusUV;
 				if (paraboloid)
 					tapUV = ClampToParaboloidRim(tapUV, omni, lowerHalf, rimRadius);
