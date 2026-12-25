@@ -21,6 +21,7 @@
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
+#include "EnginePorts/Targets/DisplayFill.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/TonemapAnchor.h"
 #include "RenderGraph/Frame/Declare.h"
@@ -1105,6 +1106,7 @@ namespace
 		std::shared_ptr<const FxPlan> plan;
 		FxObserved observed;
 		RF::Vars::Extent2D display{};
+		bool worldAtDisplaySize = false;  // which depth the chain reads (Targets::DisplayFill::SceneDepth)
 
 		bool operator==(const ClientKey&) const = default;
 	};
@@ -1821,14 +1823,6 @@ struct ORGFxRuntime::Impl
 		return twin ? twin : FrameAnchors::EngineTexture(main);
 	}
 
-	/** @brief kMAIN's depth, as MainTarget. */
-	static Res MainDepth()
-	{
-		const auto depth = FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN);
-		const auto twin = RenderGraph::Engine::Targets::DisplayTwinOf(depth);
-		return twin ? twin : FrameAnchors::EngineTexture(depth);
-	}
-
 	/** @brief The texture an image of a_key's plan names, kept in a_frame when the client registers it. Fatal when there is none. */
 	Res TextureFor(const PlanImage& a_image, const ClientKey& a_key, Frame& a_frame)
 	{
@@ -1864,7 +1858,7 @@ struct ORGFxRuntime::Impl
 				return main;
 			break;
 		case PlanImage::Kind::Depth:
-			if (auto depth = MainDepth())
+			if (auto depth = RenderGraph::Engine::Targets::DisplayFill::SceneDepth(a_key.worldAtDisplaySize))
 				return depth;
 			break;
 		case PlanImage::Kind::Adapted:
@@ -2093,7 +2087,7 @@ struct ORGFxRuntime::Impl
 		auto plan = programs.For(a_in);
 		if (!plan || !plan->draws)
 			return std::nullopt;
-		return ClientKey{ std::move(plan), *seen, DisplayOf(a_in) };
+		return ClientKey{ std::move(plan), *seen, DisplayOf(a_in), RenderGraph::Engine::Targets::DisplayFill::WorldAtDisplaySize(a_in) };
 	}
 
 	/** @brief The make function: builds the chain for a_key. Null is fatal (Frame/Declare.h), so the reason is logged first. */
@@ -2173,7 +2167,7 @@ struct ORGFxRuntime::Impl
 			"Effects11::FxChain", RF::DependsOn(observed.Var()), [this](const RF::Inputs& a_in) { return PlanFor(a_in); },
 			[store = store, device = org::host::Device(*RenderGraphRuntime::Get().Host())](const FxPlanKey& a_key) { return BuildPlan(*store, device, a_key); });
 		client = RF::DeclareClient<ClientKey, Frame>(
-			kClientId, RF::DependsOn(RF::Vars::DisplaySize(), observed.Var()), [this](const RF::Inputs& a_in) { return KeyFor(a_in); },
+			kClientId, RF::DependsOn(RF::Vars::DisplaySize(), RF::Vars::RenderSize(), observed.Var()), [this](const RF::Inputs& a_in) { return KeyFor(a_in); },
 			[this](const ClientKey& a_key, FrameAnchors::ClientDesc& a_client) -> std::shared_ptr<Frame> { return Make(a_key, a_client); });
 		logger::info("[ORG] Effects11: the FX chain's programs and client follow the frame revisions");
 	}

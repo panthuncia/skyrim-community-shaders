@@ -126,9 +126,6 @@ namespace ORGPostChain
 			const char* Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>& a_key) override
 			{
 				auto& dof = static_cast<DoF&>(a_feature);
-				depth = SceneDepth();
-				if (!depth)
-					return "the main depth cannot be imported";
 				// Sized for the image the chain draws: the display's adopted size.
 				const auto display = RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::DisplaySize());
 				if (!display.width || !display.height)
@@ -143,7 +140,7 @@ namespace ORGPostChain
 					shape = custom;
 				}
 
-				// The settings come from the revision (Key). These are not frame variables. The depth's slot is stable, so it is not one.
+				// The settings come from the revision (Key). These are not frame variables.
 				for (const std::uint64_t word : { std::uint64_t(frame.cameraLens), std::uint64_t(frame.postSmoothing),
 						 std::uint64_t(reinterpret_cast<std::uintptr_t>(custom.get())) })
 					a_key.push_back(word);
@@ -251,9 +248,9 @@ namespace ORGPostChain
 					}
 				};
 
-				dispatch("focus", programs.focus, { .focus = Bind::Uav(focus->Graph()), .color = Bind::Srv(input), .depth = Bind::Srv(depth) }, 1, 1);
+				dispatch("focus", programs.focus, { .focus = Bind::Uav(focus->Graph()), .color = Bind::Srv(input), .depth = Bind::Srv(a_inputs.depth) }, 1, 1);
 				dispatch("coc", programs.coc,
-					{ .coc = Bind::Uav(coc), .color = Bind::Srv(input), .previousFocus = Bind::Srv(focus->Graph()), .depth = Bind::Srv(depth) },
+					{ .coc = Bind::Uav(coc), .color = Bind::Srv(input), .previousFocus = Bind::Srv(focus->Graph()), .depth = Bind::Srv(a_inputs.depth) },
 					Groups(width), Groups(height));
 				dispatch("downsample", programs.downsample,
 					{ .out = Bind::Uav(setupColor), .coc = Bind::Uav(setupCoC), .color = Bind::Srv(input), .cocInput = Bind::Srv(coc) },
@@ -368,7 +365,6 @@ namespace ORGPostChain
 				return programs;
 			}
 
-			FrameAnchors::Texture depth;
 			std::shared_ptr<GraphResources::Texture2D> shape;  // the last custom aperture. Kept while none is used, since a build may be for older words
 			// Focus distance in km, updated in place each frame. It is no declared texture: Physical Lens reads it as a plain
 			// resource (its focus readback), and it never changes size.

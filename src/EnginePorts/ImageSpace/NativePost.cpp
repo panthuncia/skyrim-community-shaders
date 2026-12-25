@@ -478,6 +478,9 @@ namespace RenderGraph::Engine::ImageSpace
 				auto step = SlotStep(1, false, Effects::ISRefraction);
 				const auto& tint = a_f.refractionTint;
 				SetId(step.rows, 0, tint[0], tint[1], tint[2], tint[3]);
+				// Without the world map's slot before it, the scene is still what the world left in kMAIN.
+				if (!(a_f.slots & 1u))
+					step.key.variant = Variant::kRefractionDirect;
 				steps.push_back(std::move(step));
 				return steps;
 			}

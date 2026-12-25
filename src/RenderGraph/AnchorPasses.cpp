@@ -427,6 +427,13 @@ namespace RenderGraph::AnchorPasses
 			return { (std::min)(source.width, target.width), (std::min)(source.height, target.height) };
 		}
 
+		/** @brief Whether a_run leaves the copy out: its gate entry is closed, or its skip entry is open. */
+		bool SkipsCopy(const Spec<Copy>& a_spec, const org::RunRef& a_run)
+		{
+			const auto& copy = a_spec.step;
+			return a_spec.gate && ((copy.gate && !a_spec.gate->IsOpen(a_run, *copy.gate)) || (copy.skipGate && a_spec.gate->IsOpen(a_run, *copy.skipGate)));
+		}
+
 		class CopyPass final : public org::TypedRenderGraphPass<CopyPass, CopyFrame, CopyBindings>
 		{
 		public:
@@ -459,8 +466,7 @@ namespace RenderGraph::AnchorPasses
 			// A gated copy left closed this run is not recorded.
 			static bool SkipsAtExecution(const CopyBindings&, const CopyFrame& a_frame, const org::PassRecordContext& a_recording)
 			{
-				const auto& spec = *a_frame.spec;
-				return spec.step.gate && spec.gate && !spec.gate->IsOpen(a_recording.Run(), *spec.step.gate);
+				return SkipsCopy(*a_frame.spec, a_recording.Run());
 			}
 
 			static void Record(const CopyBindings& a_bindings, const CopyFrame& a_frame, org::PassRecordContext& a_recording)
@@ -618,8 +624,7 @@ namespace RenderGraph::AnchorPasses
 
 			static bool SkipsAtExecution(const DepthCopyBindings&, const DepthCopyFrame& a_frame, const org::PassRecordContext& a_recording)
 			{
-				const auto& spec = *a_frame.spec;
-				return spec.step.gate && spec.gate && !spec.gate->IsOpen(a_recording.Run(), *spec.step.gate);
+				return SkipsCopy(*a_frame.spec, a_recording.Run());
 			}
 
 			static void Record(const DepthCopyBindings& a_bindings, const DepthCopyFrame& a_frame, org::PassRecordContext& a_recording)
@@ -810,13 +815,14 @@ namespace RenderGraph::AnchorPasses
 			Fail(std::format("{}: the copy's textures or size are missing", a_copy.name));
 			return;
 		}
-		if (a_copy.gate && (!gate || *a_copy.gate >= gate->Entries())) {
-			Fail(std::format("{}: gate entry {} is not one of the client's gate", a_copy.name, *a_copy.gate));
-			return;
-		}
+		for (const auto& entry : { a_copy.gate, a_copy.skipGate })
+			if (entry && (!gate || *entry >= gate->Entries())) {
+				Fail(std::format("{}: gate entry {} is not one of the client's gate", a_copy.name, *entry));
+				return;
+			}
 		const std::string step = a_copy.name;
 		// A gated copy is recorded at execution, since a copy cannot take its work from the gate.
-		const bool atExecution = a_copy.gate.has_value();
+		const bool atExecution = a_copy.gate || a_copy.skipGate;
 		// Draw depth copies where the device can, so both textures stay in depth layouts.
 		const auto depthFormat = a_copy.depth == 1 && a_copy.slices == 1 ? DepthCopyFormat(a_copy.target) : rhi::Format::Unknown;
 		auto program = depthFormat != rhi::Format::Unknown && DepthCopyFormat(a_copy.source) == depthFormat ? DepthCopyProgram(depthFormat) :

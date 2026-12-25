@@ -61,10 +61,9 @@ namespace ORGPostChain
 		public:
 			const char* Update(PostProcessFeature&, std::vector<std::uint64_t>&) override
 			{
-				depth = SceneDepth();
 				motion = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMOTION_VECTOR));
-				if (!depth || !motion)
-					return "the main depth or the motion vectors cannot be imported";
+				if (!motion)
+					return "the motion vectors cannot be imported";
 				return nullptr;
 			}
 
@@ -74,7 +73,7 @@ namespace ORGPostChain
 				LoadClear(a_programs);
 			}
 
-			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs&) override
+			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs& a_inputs) override
 			{
 				const auto& shape = a_builder.GetShape();
 				// The output takes kMAIN_COPY's format.
@@ -83,7 +82,7 @@ namespace ORGPostChain
 				// The dispatch covers kMAIN. The shader skips what is past the dynamic size in the constants.
 				a_builder.Dispatch({ .name = "draw",
 					.program = LoadProgram(a_builder),
-					.bindings = { Bind::Srv(a_builder.Current()), Bind::Srv(depth), Bind::Uav(image), Bind::Latch(constants) },
+					.bindings = { Bind::Srv(a_builder.Current()), Bind::Srv(a_inputs.depth), Bind::Uav(image), Bind::Latch(constants) },
 					.groups = { (shape.width + 7) >> 3, (shape.height + 7) >> 3, 1 } });
 				a_builder.SetCurrent(image);
 				// The motion vectors keep the world's size under an upscaler, so their dispatch covers that size, given each run.
@@ -91,7 +90,7 @@ namespace ORGPostChain
 				const auto clearGate = a_builder.Gate();
 				a_builder.Dispatch({ .name = "clear-motion",
 					.program = LoadClear(a_builder),
-					.bindings = { Bind::Srv(depth), Bind::Uav(motion), Bind::Latch(clear) },
+					.bindings = { Bind::Srv(a_inputs.depth), Bind::Uav(motion), Bind::Latch(clear) },
 					.gate = clearGate });
 				if (a_builder.Failed())
 					return nullptr;
@@ -111,7 +110,7 @@ namespace ORGPostChain
 			}
 
 			// The engine's slots, stable for the session. The build binds them.
-			FrameAnchors::Texture depth, motion;
+			FrameAnchors::Texture motion;
 		};
 	}
 

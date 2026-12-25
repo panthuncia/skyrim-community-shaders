@@ -177,6 +177,8 @@ namespace RenderGraph::AnchorPasses
 		FrameAnchors::Texture source, target;
 		std::uint32_t width = 0, height = 0;  // both 0: the smaller of the two versions each preparation binds, which a copy of a resizable texture needs
 		std::optional<std::uint32_t> gate;  // the builder's run gate entry
+		// The builder's run gate entry that leaves the copy out, for a copy that runs unless its run says otherwise. Recorded at execution.
+		std::optional<std::uint32_t> skipGate;
 		bool mayNotWrite = false;           // as Draw::mayNotWrite
 		std::uint32_t depth = 1;            // a 3D texture's depth slices
 		std::uint32_t slices = 1;           // an array's or cube's slices (six for a cube), each copied in turn
