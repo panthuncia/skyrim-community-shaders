@@ -1501,6 +1501,10 @@ namespace RenderGraph::Engine::ImageSpace
 		const auto& chain = Chain();
 		if (!IS().on || !chain.inEndOfFrame || !chain.group.Registered())
 			return false;
+		// The display colour keeps the captured frame while the world is frozen, and the menu's own steps can read it there. A menu scene
+		// with its own HDR effect over a live world is not known yet here: that effect would read the scene from before Post Processing.
+		if (Frame::Driver::Current().kind == Frame::Kind::FrozenWorld)
+			return false;
 		// Both parities and the fade form are in a build together, in the route that build holds.
 		for (const auto route : { std::uint16_t{ 0 }, Variant::kTonemapRouted }) {
 			const auto found = chain.group.Find({ WorldScope::Tonemap, Effects::ISHDRTonemapBlendCinematic,
