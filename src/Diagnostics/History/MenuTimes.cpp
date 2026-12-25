@@ -4,6 +4,7 @@
 #include "RenderGraph/BuildManager.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 
+#include <OpenRenderGraph/Host/GraphHostClass.h>
 #include <Render/Capture/RunRing.h>
 
 #include <algorithm>

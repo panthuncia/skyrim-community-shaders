@@ -716,7 +716,6 @@ namespace SceneRenderer
 			return;
 		const auto job = std::move(heldPrecompileJob);
 		auto& p = precompile;
-		auto& s = l.shadow;
 		p.active = true;
 		p.sources = std::move(job->sources);
 		p.otherTargets = job->otherTargets;
