@@ -38,7 +38,7 @@ namespace SceneRenderer::Draws
 {
 	struct GrassCullBindings
 	{
-		org::DeclaredViewToken draw, instances, owners, shapes, buckets, frame, visible, draws, hzb;
+		org::DeclaredViewToken draw, instances, owners, shapes, buckets, frame, visible, draws, light, hzb;
 	};
 
 	struct GrassCullPrepared
@@ -73,6 +73,7 @@ namespace SceneRenderer::Draws
 			bindings.frame = a_builder.UnorderedAccess(*tables->frame).View();
 			bindings.visible = a_builder.UnorderedAccess(*tables->visible).View();
 			bindings.draws = a_builder.UnorderedAccess(tables->draws).View();
+			bindings.light = a_builder.UnorderedAccess(tables->light).View();
 			// Which HZB a phase sees depends on where it sits relative to the HZB build.
 			if (resources->hzb)
 				bindings.hzb = a_builder.ShaderResource(resources->hzb).View();
@@ -120,6 +121,7 @@ namespace SceneRenderer::Draws
 			constants.frameIndex = a_recording.Index(a_bindings.frame);
 			constants.visibleIndex = a_recording.Index(a_bindings.visible);
 			constants.drawsIndex = a_recording.Index(a_bindings.draws);
+			constants.lightIndex = a_recording.Index(a_bindings.light);
 			if (a_frame.occlusion)
 				constants.hzbIndex = a_recording.Index(a_bindings.hzb);
 			SetLatchWords(constants, *a_frame.latch, a_recording.Run());
@@ -288,6 +290,81 @@ namespace SceneRenderer::Draws
 		std::uint32_t targetCount = 0;
 	};
 
+	struct GrassLightingBindings
+	{
+		org::ResourceBindingToken draws;
+		org::DeclaredViewToken light;
+	};
+
+	struct GrassLightingPrepared
+	{
+		std::shared_ptr<const ComputeProgram> program;
+		DCLF::Features::Grass::GrassLightingConstants constants{};
+	};
+
+	/**
+	 * @brief Lights each visible instance once for all its pixels: the sun's attenuation and the skylighting at its canopy. A pass of its own
+	 * right before the resolve, because the culls run in the depth segment, before the frame's skylighting probes and cloud shadows are made.
+	 */
+	class GrassLightingPass final : public org::TypedRenderGraphPass<GrassLightingPass, GrassLightingPrepared, GrassLightingBindings>
+	{
+	public:
+		GrassLightingPass(std::shared_ptr<Resources> a_resources, std::shared_ptr<const DCLF::Features::Grass::GrassTables> a_tables, RenderGraphRuntime::Segment a_segment) :
+			resources(std::move(a_resources)), tables(std::move(a_tables)), segment(a_segment) {}
+
+		GrassLightingBindings Declare(org::PassBuilder& a_builder)
+		{
+			a_builder.PreferQueue(org::QueueKind::Graphics);
+			const std::span<const org::SrvView> noViews{};  // Device-address reads need ordering, not a descriptor.
+			GrassLightingBindings bindings{};
+			bindings.draws = a_builder.ShaderResource(tables->draws).Resource();
+			bindings.light = a_builder.UnorderedAccess(tables->light).View();
+			for (const auto& table : { tables->instances, tables->owners, tables->frame, tables->shapes, tables->buckets })
+				a_builder.ShaderResource(*table, noViews);
+			a_builder.ShaderResource(tables->draw, noViews);
+			DeclareFrameBuffers(a_builder, *resources, FrameRecordKind::Colour);
+			a_builder.ShaderResource(resources->frameConstants, noViews);
+			return bindings;
+		}
+
+		void Revision(std::vector<std::uint64_t>&) const {}
+
+		GrassLightingPrepared Prepare(const GrassLightingBindings&, const org::PassPrepareContext& a_preparation) const
+		{
+			GrassLightingPrepared prepared{};
+			const auto frame = CurrentFrame(a_preparation, segment);
+			if (!frame || !frame->indirect.valid || !resources->frameBlocks)
+				return prepared;
+			auto view = [&](std::uint32_t a_register) { return resources->frameBlocks->indices[FrameBlockOrdinal(true, a_register)]; };
+			auto& constants = prepared.constants;
+			constants.frameBuffer = view(kPerFrameVertexRegister);
+			constants.sharedData = view(kSharedDataRegister);
+			constants.featureData = view(kFeatureDataRegister);
+			constants.permutation = constants.featureData;  // never read, but the layout binds the slot
+			constants.record = resources->frameConstantsRef + std::uint64_t(kFrameSlotRecord) * kFrameSlotBytes;
+			constants.draw = tables->drawRef;
+			prepared.program = tables->lighting;
+			return prepared;
+		}
+
+		static void Record(const GrassLightingBindings& a_bindings, const GrassLightingPrepared& a_prepared, org::PassRecordContext& a_recording)
+		{
+			if (!a_prepared.program)
+				return;
+			auto constants = a_prepared.constants;
+			constants.draws = RecordingBufferRef(a_recording, a_bindings.draws);
+			constants.lightIndex = a_recording.Index(a_bindings.light);
+			// Dispatched for the table's room. The shader stops at the visible count.
+			constexpr std::uint32_t groups = DCLF::GrassInstances::kLitInstances / DCLF::Features::Grass::kGrassLightingGroup;
+			RecordDispatch(a_recording, *a_prepared.program, constants, groups);
+		}
+
+	private:
+		std::shared_ptr<Resources> resources;
+		std::shared_ptr<const DCLF::Features::Grass::GrassTables> tables;
+		RenderGraphRuntime::Segment segment;
+	};
+
 	/**
 	 * @brief Shades the grass the Z-prepass left visible, once per pixel, into the main targets. Each program's fullscreen draw rebuilds a
 	 * pixel's triangle from its ID and leaves the pixels of the other program. It runs before the colour draws: a pixel whose ID is not
@@ -313,6 +390,7 @@ namespace SceneRenderer::Draws
 			for (const auto& table : { tables->instances, tables->owners, tables->frame, tables->visible, tables->shapes, tables->buckets, tables->meshes })
 				a_builder.ShaderResource(*table, noViews);
 			a_builder.ShaderResource(tables->draw, noViews);
+			a_builder.ShaderResource(tables->light, noViews);
 			static constexpr std::string_view kCollisionIds[] = { GrassShared::kCollisionGraphId };
 			Extensions::DeclareGraphTextures(a_builder, kCollisionIds);
 			Extensions::DeclareGraphTextures(a_builder, Extensions::ShadowMaskGraphTextureIds());
@@ -492,6 +570,13 @@ namespace DCLF::Features::Grass
 			return std::make_shared<Draws::GrassArgsPass>(a_context.State<GrassTables>(), kArgsColour);
 		}
 
+		std::shared_ptr<org::RenderPass> MakeLighting(const Api::PassContext& a_context)
+		{
+			if (a_context.Interior())
+				return nullptr;
+			return std::make_shared<Draws::GrassLightingPass>(a_context.Main(), a_context.State<GrassTables>(), a_context.segment);
+		}
+
 		std::shared_ptr<org::RenderPass> MakeResolve(const Api::PassContext& a_context)
 		{
 			if (a_context.Interior())
@@ -515,6 +600,7 @@ namespace DCLF::Features::Grass
 		a_context.RegisterPass({ .key = "grass.cull-phase2", .passName = "cs.dclf.grass-cull-phase2", .make = &MakeCullPhaseTwo, .setup = &TablesSetup });
 		a_context.RegisterPass({ .key = "grass.args-phase2", .passName = "cs.dclf.grass-args-phase2", .make = &MakeArgsPhaseTwo, .setup = &TablesSetup });
 		a_context.RegisterPass({ .key = "grass.args-colour", .passName = "cs.dclf.z.grass-args-colour", .make = &MakeArgsColour, .setup = &TablesSetup, .cpuPipeline = true });
+		a_context.RegisterPass({ .key = "grass.lighting", .passName = "cs.dclf.grass-lighting", .make = &MakeLighting, .setup = &TablesSetup, .cpuPipeline = true });
 		a_context.RegisterPass({ .key = "grass.resolve", .passName = "cs.dclf.grass-resolve", .kind = Api::PassKind::Render, .make = &MakeResolve, .setup = &TablesSetup, .cpuPipeline = true });
 		a_context.RegisterPass({ .key = "grass.counts", .passName = "cs.dclf.z.grass-counts", .kind = Api::PassKind::Copy, .make = &MakeCounts, .setup = &CountsSetup });
 	}

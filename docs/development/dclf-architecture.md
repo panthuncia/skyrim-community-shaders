@@ -3034,6 +3034,11 @@ Dense grass is bound by its vertices, so the main view runs them once (`Features
     fullscreen draw per colour program. It runs the vertex stage's code for the triangle's three vertices, and takes the weights and the
     screen derivatives of the texture coordinate and the position from their clip positions, since a pixel's neighbours can be other
     triangles. So the shading has no `ddx` or `SampleBias`: it samples with `SampleGrad`, the mip bias scaled into the gradients.
+-   **The light is per instance** (`GrassLightingPass`, `cs.dclf.grass-lighting`, right before the resolve). The sun's attenuation (fog,
+    clouds, terrain and cloud shadows) and the skylighting are taken at one point of the instance, so its pixels share them. The culls
+    number the visible instances and list the first `kLitInstances`; the pass lights those, and the resolve reads the light by the
+    instance's number (`InstanceFrame::light`). An instance past the list is lit by the resolve per pixel, with the same result. The
+    pass can't be part of the culls: they run in the depth segment, before the frame's skylighting probes and cloud shadows are made.
 -   **A stale ID is caught by depth.** Draws after grass's own (phase two, terrain, first person) leave the IDs under them. The resolve
     computes the triangle's depth at the pixel and leaves the pixel when it is not the depth buffer's, within the rasterizer's vertex
     snapping. What is closer than that belongs to an object whose EQUAL colour draw comes after the resolve and covers it.

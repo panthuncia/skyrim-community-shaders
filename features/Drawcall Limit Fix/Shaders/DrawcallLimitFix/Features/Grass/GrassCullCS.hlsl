@@ -2,7 +2,8 @@
 //
 // Phase 1 runs one thread per instance slot. Free slots and slots past the draw row's count draw nothing. The rest take Grass
 // Optimizations' tests, write the instance's frame values for the vertex stage, then test last frame's HZB. Occluded instances
-// go on the retest list. Visible ones are appended to their bucket tier's range, draw slot bucket * 3 + tier.
+// go on the retest list. Visible ones are appended to their bucket tier's range, draw slot bucket * 3 + tier, and to the light
+// table's list, which GrassLightingCS lights.
 // Phase 2 retests each list entry against the rebuilt HZB and appends survivors after phase 1's draws.
 // The depth commit zeroes the header and the counts.
 #include "Common/LinearDispatch.hlsli"
@@ -33,14 +34,15 @@ cbuffer GrassCullConstants : register(b0)
 	uint HzbIndex;        // Texture2D<float>, 0 when there is no HZB
 	uint HzbSizePacked;   // mip 0: width in the low 16 bits, height in the high 16
 	uint HzbMips;
-	uint Padding0;
+	uint LightIndex;      // RWByteAddressBuffer: the light table, the visible instances' slots first
 }
 
 // GrassLayout.h.
 static const uint kInstanceBytes = 32;
 static const uint kShapeRowBytes = 32;
 static const uint kBucketRowBytes = 224;
-static const uint kFrameBytes = 8;  // GrassInstances::InstanceFrame, the wind halfs, then fade unorm16 and flags in the high 16
+static const uint kFrameBytes = 12;  // GrassInstances::InstanceFrame, the wind halfs, then fade unorm16 and flags in the high 16, then the light number
+static const uint kLitInstances = 65536;
 static const uint kTiers = 3;
 static const uint kBucketTierOne = 4;
 static const uint kBucketTierTwo = 8;
@@ -297,12 +299,21 @@ void Append(RWByteAddressBuffer a_draws, uint a_index, uint a_bucket, uint a_tie
 	ByteAddressBuffer buckets = ResourceDescriptorHeap[BucketsIndex];
 	RWByteAddressBuffer visible = ResourceDescriptorHeap[VisibleIndex];
 	const uint slot = a_bucket * kTiers + a_tier;
-	uint at, scratch;
+	uint at, number;
 	a_draws.InterlockedAdd(kCountsOffset + slot * 4, 1u, at);
 	const uint bucketBase = a_bucket * kBucketRowBytes;
 	if (at >= buckets.Load(bucketBase + 28))
 		return;
-	a_draws.InterlockedAdd(a_counter, 1u, scratch);
+	a_draws.InterlockedAdd(a_counter, 1u, number);
+	// Phase 2's numbers follow phase 1's, whose count is final by then.
+	if (a_counter == kPhaseTwoInstances)
+		number += a_draws.Load(kPhaseOneInstances);
+	RWByteAddressBuffer frames = ResourceDescriptorHeap[FrameIndex];
+	frames.Store(a_index * kFrameBytes + 8, number);
+	if (number < kLitInstances) {
+		RWByteAddressBuffer light = ResourceDescriptorHeap[LightIndex];
+		light.Store(number * 4, a_index);
+	}
 	const uint base = buckets.Load(bucketBase + 16 + a_tier * 4);
 	visible.Store((a_tier == 2 ? base - 1 - at : base + at) * 4, a_index);
 }

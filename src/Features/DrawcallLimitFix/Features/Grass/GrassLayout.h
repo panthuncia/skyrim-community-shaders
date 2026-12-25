@@ -144,8 +144,22 @@ namespace DCLF::GrassInstances
 	{
 		std::uint32_t wind = 0;       // halfs: wind at this frame's timer (low) and the previous frame's (high)
 		std::uint32_t fadeFlags = 0;  // fade as unorm16 (low), flags (high)
+		std::uint32_t light = 0;      // the instance's number among the visible, its place in the light table when that has room
 	};
-	static_assert(sizeof(InstanceFrame) == 8);
+	static_assert(sizeof(InstanceFrame) == 12);
+
+	/**
+	 * @brief The light of a visible instance, which all its pixels share. The light table holds the slots of kLitInstances visible instances,
+	 * then their light. The resolve lights an instance past them itself, per pixel, so a scene with more only costs more.
+	 */
+	struct InstanceLight
+	{
+		float sunAttenuation[3]{}, sunVisibility = 0.0f;
+		float skylighting[4]{};  // SH
+	};
+	static_assert(sizeof(InstanceLight) == 32);
+	inline constexpr std::uint32_t kLitInstances = 65536;
+	inline constexpr std::uint64_t kLightTableBytes = std::uint64_t(kLitInstances) * (sizeof(std::uint32_t) + sizeof(InstanceLight));
 
 	inline constexpr std::uint32_t kCullMidLod = 1u << 0;
 	inline constexpr std::uint32_t kCullFarLod = 1u << 1;
@@ -193,7 +207,8 @@ namespace DCLF::GrassInstances
 		DescriptorIndex collisionMaskIndex = DescriptorIndex::Sentinel(~0u);  // Grass Collision's tile mask; ~0u counts every tile as active
 		std::array<std::byte, 64> collision{};                                // GrassCollision::PerFrame
 		DescriptorIndex wrapSampler;                                          // linear, wrapping on every axis: Skylighting's probe volume
-		std::uint32_t pad[3]{};
+		std::uint32_t pad = 0;
+		RenderGraph::BufferRef light;     // the light table
 		RenderGraph::BufferRef feedback;  // TextureFeedback::Ref, or null
 		RenderGraph::BufferRef indexArena;
 		CullRow cull;
@@ -204,7 +219,7 @@ namespace DCLF::GrassInstances
 				  offsetof(DrawRow, windVector) == 64 && offsetof(DrawRow, timeBase) == 80 && offsetof(DrawRow, dirLightDirection) == 96 &&
 				  offsetof(DrawRow, dirLightColor) == 112 && offsetof(DrawRow, ambientColor) == 128 && offsetof(DrawRow, shadowMaskIndex) == 144 &&
 				  offsetof(DrawRow, collisionIndex) == 148 && offsetof(DrawRow, bucketSlots) == 152 && offsetof(DrawRow, collisionMaskIndex) == 156 &&
-				  offsetof(DrawRow, collision) == 160 && offsetof(DrawRow, wrapSampler) == 224 && offsetof(DrawRow, feedback) == 240 && offsetof(DrawRow, indexArena) == 248 && offsetof(DrawRow, cull) == 256 && offsetof(DrawRow, wind) == 384);
+				  offsetof(DrawRow, collision) == 160 && offsetof(DrawRow, wrapSampler) == 224 && offsetof(DrawRow, light) == 232 && offsetof(DrawRow, feedback) == 240 && offsetof(DrawRow, indexArena) == 248 && offsetof(DrawRow, cull) == 256 && offsetof(DrawRow, wind) == 384);
 
 	// The draws buffer is fixed size, not versioned. A draw slot is bucket * 3 + tier. After the header come two count arrays,
 	// then a DrawArgs array per depth phase.
