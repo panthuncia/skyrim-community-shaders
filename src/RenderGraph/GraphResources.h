@@ -274,8 +274,12 @@ namespace GraphResources
 		* Prepare(plan) then never touches the twin, so a twin destroyed meanwhile is no hazard.
 		*/
 		std::shared_ptr<const PreparePlan> PlanPrepare(const Extent& a_next) const;
-		/** @brief As above. The version is made where a_placement has the twin, when it does (ORG's frame placement). */
-		std::shared_ptr<const PreparePlan> PlanPrepare(const Extent& a_next, std::shared_ptr<const org::FramePlacementVersion> a_placement) const;
+		/**
+		* @brief As above. The version is made where a_placement has the twin, when it does (ORG's frame placement). With a_keepSlots it
+		* takes the descriptor slots of the twin's version, which the revision writes at its adoption (RevisionAdopt.cpp, WriteKeptSlots).
+		*/
+		std::shared_ptr<const PreparePlan> PlanPrepare(const Extent& a_next, std::shared_ptr<const org::FramePlacementVersion> a_placement,
+			bool a_keepSlots = false) const;
 
 		/** @brief Prepare from a plan, on any thread, without the twin. Throws as Prepare does. */
 		static PreparedVersion Prepare(const PreparePlan& a_plan);

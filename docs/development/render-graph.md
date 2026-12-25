@@ -240,6 +240,32 @@ The first 100 are logged, then one in 100.
 before the graph resource is dropped; nothing ORG-side covers a D3D11 reader that bypasses it. The allocator (`extern/BasicRHI`, `rhi_allocator.cpp`) runs the driver free
 under its own mutexes, so a free blocked on the deleter thread also blocks other threads' allocations from the same allocator.
 
+## Hazard: NVIDIA's D3D12 driver keeps old descriptor indices
+
+**Last seen** with driver 621.47 on an RTX 5080, in native D3D12. Not seen on Vulkan or on another vendor's GPU.
+
+**What the driver does.** Shaders get their textures as descriptor indices in root constants. The driver makes versions of a shader with
+the constants' values built in. After a size change our lists push the new textures' indices, and the driver still runs a version with
+the old ones. The shader reads a destroyed texture, the GPU faults, and the device is lost. This was seen after DLSS quality changes on
+a loaded PC. `ORG_GPU_LEDGER_HANDLES=1` shows the pushed words in the device loss's report: only new indices, and a fault on an old
+texture.
+
+**The workaround.** Only on NVIDIA with D3D12 (`OpenRenderGraph/DriverWorkarounds.h`), a revision that changes the display or render size
+makes its new twins and buffers in the descriptor slots of the ones they replace. A built-in index then names the new texture. The slots
+may only be written when nothing reads them, so the adoption first empties the submission thread and waits until the GPU has finished
+(`WriteKeptSlots` in `RenderGraph/Frame/RevisionAdopt.cpp`). This is one long frame per size change. The menu, dynamic resolution and
+other revisions don't do it. The log has a line with the slots kept and the times waited: `NVIDIA D3D12 driver workaround`.
+
+**What it doesn't cover.** Slots that change without a size change: a move to another frame placement, texture streaming, a buffer that
+grows, a relocation. No device loss was seen from those.
+
+**Testing a later driver.** Run with `ORG_NV_STABLE_SLOTS=0`, which gives every new texture new slots without a wait, as on other GPUs.
+Change the upscaler quality many times while other programs load the CPU. If the device survives a long series of such runs, remove the
+workaround: the header says what depends on it.
+
+**Rule.** The workaround is no cover for a stale index of ours. The ledger's handle check compares the resource that a slot names, not the
+slot's number, so it still finds a kept list that was not recorded again.
+
 ## External commands in DXVK's command buffer
 
 `RenderGraphRuntime::EmitExternalCommands(record, user, waits, signals, bindsState, label, fullBarrier)` (render thread) queues
@@ -1132,6 +1158,7 @@ commas) is read with `Switches::List`: each item trimmed, empty items left out, 
 | `CS_ORG_FOG_DEBUG=<n>` | A diagnostic of Exponential Height Fog's graph path (`ORGExponentialHeightFog`). 1: the volumes ignore the scene depth (no conservative-depth culling); 2: DCLF's draws get no volume at t19 and t22, while the graph readers (post-water composite, SSAO composite) still read them by id; 7: the far volume is cleared to no fog every run instead of computed, so every reader sees only the near volume; 8: no temporal history (the volumes neither read nor copy one); 9: every run clears each volume's scattering, conservative depth and both histories to zero before its steps, so the history reads stay but read zeros (the fog looks faint, since 96% of each froxel is the zero history); 10: the same clears as one-shot passes of a second client (`cs.exp-height-fog.reset`): they run at the first run after each build, then again every 600 frames (`FrameAnchors::Rearm`, logged as `debug mode 10 clears the histories again at frame N`). Modes 9 and 10 also turn off the scattering's history check (`historyParameters.w`), so the original symptom shows. Reading them: 9 clean means the history contents are bad, not the reads or the reprojection; 10 clean from the first clear on means bad data got in once (a history read before anything was copied into it) and the blend kept it; 10 going bad again within frames of each clear means the copies keep bringing it in. The fog's textures are versioned, so ORG never aliases them. Outside these modes the scattering treats a history texel that is not finite or is above 65504 (where the half-float integrated volume overflows) as no history, on every path. The first graph frame logs its constants once (`[ORG] Exponential Height Fog: the first graph frame: ...`). |
 | `org:refresh[=<graph id>]` | A test command (`src/RenderGraph/Testing/OrgCommands.h`), not a variable: at the next adoption point, the graphs that looked that id up are built again (every graph without one), through `Builds::Ask`. For stress runs. `org:rebuild` builds every graph again. |
 | `CS_ORG_VRAM_SOURCE=org` | VRAM attribution (`Vram::Current`, the memory window, `dclf:vram-json`) and texture streaming's budget read the device's memory from BasicRHI (`VK_EXT_memory_budget`: video and system memory, with AMD's clamp flagged) and ORG's allocator by owner label (`Vram/OrgMemory.cpp`), instead of DXVK's heap reports. DXVK's resources are still listed while it is loaded. The JSON's `heapSource` says which applied. |
+| `ORG_NV_STABLE_SLOTS=0` | Turns off the workaround for NVIDIA's D3D12 driver that keeps descriptor slots over a size change, to test a later driver ("Hazard: NVIDIA's D3D12 driver keeps old descriptor indices"). |
 | `ORG_RELOCATION_STRESS=<n>` | ORG moves n resources marked ReadOnly at each relocation commit: a new backing, a copy, and new bindless indices, to test the follow path. ORG reads it, and `RenderGraphRuntime::Initialize` passes the switch on (`Service::SetStress`). CS marks a resource ReadOnly once its last write was submitted (`RenderGraph::Relocation::Seal`: Terrain Shadows' heightmap, Volumetric Lighting's noise volume). The VRAM JSON's `relocation` object counts moves, ignored moves by reason and retirements; the ledger shows "Relocations awaiting retirement". Screenshots should match a run without it. `ORG_RELOCATION_STRESS_FRAMES=<n>` stops it after n frames: what its moves left behind must be gone from the next block reports (`ORG_BLOCK_REPORT`). While it runs, a few old copies stay, because the resource moves again before every frame slot has recorded the last move. |
 | `CS_UPSCALE_UNFOCUSED`, `CS_SL_VERBOSE`, `CS_FORCE_FSR_FG` | Upscaling and frame generation diagnostics, read through `Switches`: frame generation and HDR while unfocused (dclf-validation.md), Streamline's verbose log, and forcing the FSR frame generation path. |
 | `CS_ORG_TRIPWIRE_LOG=1` | Log every tripwire call site with its count ("Tripwire handles"): `[ORG] tripwire report (<reason>)`, a line per interface and one per site, every `CS_ORG_TRIPWIRE_LOG_INTERVAL` seconds (default 60, 0 = only at exit) when calls changed, and at exit. Without it each site still logs its first call (`[ORG] tripwire: <Interface>::<Method> from ...`). |

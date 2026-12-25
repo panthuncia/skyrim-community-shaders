@@ -6,6 +6,9 @@
 
 #include <OpenRenderGraph/Host/GpuPoint.h>
 #include <OpenRenderGraph/Host/GraphHostClass.h>
+#include <OpenRenderGraph/Host/HostAccess.h>
+#include <OpenRenderGraph/Runtime.h>
+#include <Render/PublicationBindingBundle.h>
 
 namespace RenderGraph::Frame::Revision
 {
@@ -74,6 +77,67 @@ namespace RenderGraph::Frame::Revision
 			++a_coordinator.session.superseded;
 		}
 
+		/** @brief How many shader-visible views of two versions have the same slot, and how many don't. */
+		std::pair<std::uint32_t, std::uint32_t> CompareSlots(org::Resource& a_old, org::Resource& a_new)
+		{
+			std::pair<std::uint32_t, std::uint32_t> counts{};
+			const auto before = org::PublicationBindingBundle::Capture(a_old), after = org::PublicationBindingBundle::Capture(a_new);
+			if (!before || !after || !before->views || !after->views)
+				return counts;
+			using Kind = org::BindlessViewKind;
+			for (const auto& view : after->views->views) {
+				if (view.kind != Kind::ShaderResource && view.kind != Kind::UnorderedAccess && view.kind != Kind::ConstantBuffer)
+					continue;
+				const bool same = std::ranges::any_of(before->views->views, [&](const auto& a_other) {
+					return a_other.kind == view.kind && a_other.variant == view.variant && a_other.mip == view.mip && a_other.slice == view.slice &&
+					       a_other.descriptor.index == view.descriptor.index;
+				});
+				++(same ? counts.first : counts.second);
+			}
+			return counts;
+		}
+
+		/**
+		* @brief The driver workaround's step at a size change (OpenRenderGraph/DriverWorkarounds.h): writes the revision's new versions into
+		* the descriptor slots of the versions they replace.
+		*
+		* Frames in flight read the old versions through these slots, so the GPU must finish them first. The submission thread is
+		* emptied, because its lists have not reached a queue yet. That thread waits for nothing the render thread still has to do:
+		* it holds only earlier frames here. Nothing of the revision was submitted, so an idle GPU is all the synchronization the new
+		* versions need, and no barrier follows. Render thread, before anything of the revision is adopted.
+		*/
+		void WriteKeptSlots(const PreparedRevision& a_revision)
+		{
+			ZoneScopedN("CS.Frame.Revision.WriteKeptSlots");
+			using Clock = std::chrono::steady_clock;
+			const auto ms = [](Clock::duration a_time) { return std::chrono::duration<double, std::milli>(a_time).count(); };
+			const auto start = Clock::now();
+			a_revision.host->DrainSubmissions("a size change that keeps descriptor slots");
+			const auto drained = Clock::now();
+			org::host::GetRuntime(*a_revision.host).WaitForShaderQueues();
+			const auto idle = Clock::now();
+			std::uint32_t resources = 0, same = 0, other = 0;
+			std::string moved;
+			const auto write = [&](org::Resource* a_old, org::Resource& a_new, const std::string& a_name) {
+				(void)org::WriteKeptSlots(a_new);
+				++resources;
+				const auto [kept, fresh] = a_old ? CompareSlots(*a_old, a_new) : std::pair<std::uint32_t, std::uint32_t>{};
+				same += kept;
+				other += fresh;
+				if (fresh || !a_old)
+					moved += fmt::format("{}{} ({} of {})", moved.empty() ? "" : ", ", a_name, fresh, kept + fresh);
+			};
+			for (std::size_t i = 0; i < a_revision.versions.size(); ++i)
+				write(a_revision.versions[i].slot->CurrentResource().get(), *a_revision.versions[i].resource, a_revision.names[i]);
+			if (a_revision.buffers)
+				for (const auto& entry : a_revision.buffers->buffers)
+					if (const auto buffer = entry.buffer.lock(); buffer && entry.version->buffer)
+						write(buffer->Get().get(), *entry.version->buffer, entry.name);
+			logger::info("[ORG] frame revision {}: NVIDIA D3D12 driver workaround, {} resources keep {} descriptor slots over the size change, {} slots are new [{}]; "
+						 "waited {:.2f} ms for the submission thread and {:.2f} ms for the GPU, wrote the slots in {:.2f} ms",
+				a_revision.serial, resources, same, other, moved.empty() ? "none" : moved, ms(drained - start), ms(idle - drained), ms(Clock::now() - idle));
+		}
+
 		/**
 		* @brief Adopts a ready revision whole, with the fragments recorded against it (a_fragments, by source). Their staged builds
 		* attached already. Render thread, inside the adoption point.
@@ -82,6 +146,8 @@ namespace RenderGraph::Frame::Revision
 		{
 			auto revision = std::move(a_coordinator.preparing);
 			NoteNewInput(a_coordinator);
+			if (revision->keepsSlots && (!revision->versions.empty() || revision->buffers))
+				WriteKeptSlots(*revision);
 			std::uint32_t fragmentCount = 0;
 			for (const auto& fragment : a_fragments)
 				fragmentCount += fragment ? 1 : 0;

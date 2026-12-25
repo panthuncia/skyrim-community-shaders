@@ -37,6 +37,7 @@
 #include <Render/RenderGraph/FramePlacement.h>
 #include <Render/Runtime/IUploadService.h>
 #include <Resources/Buffers/VersionedBuffer.h>
+#include <Resources/KeptSlots.h>
 #include <Resources/VersionedTexture.h>
 #include <rhi_helpers.h>
 
@@ -231,6 +232,9 @@ namespace RenderGraph::Frame::Revision
 			std::uint64_t planned = 0;  // the frame it was handed to the lane
 			std::shared_ptr<org::runtime::IUploadService> uploads;
 			org::GraphHost* host = nullptr;
+			// It changes the display or render size, and the driver needs the new versions in the old ones' descriptor slots
+			// (OpenRenderGraph/DriverWorkarounds.h). Its versions are made so, and its adoption waits for the GPU and writes the slots.
+			bool keepsSlots = false;
 			// Written on the lane, then done.
 			std::vector<GraphResources::PreparedVersion> versions;
 			std::shared_ptr<const org::services::TextureVersionsMade> made;
