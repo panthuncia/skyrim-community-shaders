@@ -34,6 +34,8 @@ ALWAYS_NO_LOG = ["was created without a content lifetime", "[HOLDERS] held past 
                  "[HOLDERS] stuck release", "[HOLDERS] over limit", "[ThreadSide] the render thread waited for",
                  # BasicRHI's Vulkan backend clipped a pass whose render area is larger than its attachments.
                  "render area at (",
+                 # A list read a descriptor of a freed resource (ORG_GPU_LEDGER_HANDLES).
+                 "[GPULEDGER] handle of a dead resource",
                  # A graph texture of the screen's size that a resize leaves behind (GraphResources.cpp).
                  "but is not declared on it, so it would keep it"]
 EXIT_WAIT_S = 15  # how long a game that reported its outcome gets to exit by itself

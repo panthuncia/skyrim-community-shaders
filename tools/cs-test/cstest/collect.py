@@ -405,7 +405,7 @@ def detectors(status):
 # ORG's GPU memory ledger (ORG_GPU_LEDGER): its checks in the order of GpuMemoryLedger::Check, its periodic stats line, and one
 # line per finding ("[GPULEDGER] <check name> #<n>: <text>", the first 200 of each check).
 GPU_LEDGER_CHECKS = ("created-in-flight", "same-call", "first-use-uninitialized", "stale-contents", "interleave", "freed-in-flight",
-                     "stale-bake")
+                     "stale-bake", "dead-handle")
 GPU_LEDGER_STATS = re.compile(r"\[GPULEDGER\] stats: .*? (\d+) findings \[([\d,]*)\]")
 GPU_LEDGER_FINDING = re.compile(r"\[GPULEDGER\] (?P<check>[a-z][a-z /-]+?) #(?P<n>\d+): (?P<text>.*)$")
 GPU_LEDGER_SELFTEST = re.compile(r"\[GPULEDGER\] (the self-test .*)$")

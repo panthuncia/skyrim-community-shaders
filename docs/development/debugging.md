@@ -239,6 +239,14 @@ Report what your change adds or saves in its own passes, hooks or jobs. A whole 
   `ORG_GPU_LEDGER=2`, and the summary line counts its findings; a device loss or a GPU stall also leaves `GpuLedger-<n>.json` beside
   the log. It is only in builds with `CS_GPU_LEDGER` (lab, Dev-Fast and debug builds). For a fault that needs full speed, compare
   with `--set env.ORG_GPU_LEDGER=1` and `0`. `extern/OpenRenderGraph/docs/gpu-memory-ledger.md` describes the checks and the report.
+- `ORG_GPU_LEDGER_HANDLES=1` (`--set env.ORG_GPU_LEDGER_HANDLES=1`, with `ORG_GPU_LEDGER=2`) also checks the textures and buffers that
+  passes read through descriptors, on both APIs. Use it for a page fault or a device loss after textures were replaced (a resize, an
+  upscaler quality change), and for garbage that looks like another texture. A line `[GPULEDGER] handle of a dead resource` names the
+  pass, the binding (the view's place among the pass's declared views, from 0), the slot, and the dead and the live version of the
+  resource; it fails the run. "submitted before" means a kept list was not recorded again when its texture went; "first submission"
+  means the list was stale when it was recorded or its texture went before it was submitted. The ledger's stats line ends with the
+  number of descriptors checked: 0 means that the switch was not on. No finding, but a fault that reads a freed texture, means that the
+  index did not come from a pass's declared views, or that the GPU did not read what the CPU wrote.
 - `ORG_RELOCATION_POISON=1` and `BASICRHI_VK_VIEW_REF_POISON=1` turn late reads of freed memory into visible faults.
 - An intermittent fault needs many runs. At one loss in twenty, 14 clean runs are a coin toss and about 60 are 95 % sure. Run the
   unfixed build again at the end, to show that it still fails.
