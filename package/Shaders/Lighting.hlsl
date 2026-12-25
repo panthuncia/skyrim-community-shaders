@@ -4113,7 +4113,14 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	// Directional Lighting
 	DirectContext dirLightContext;
 	DirectLightingOutput dirLightOutput;
-	const bool dirLightVisible = dirDetailedShadow != 0 || dirSoftShadow != 0;
+	// Only these materials read the soft shadow. For any other, sunlight without detailed shadow visibility adds nothing, and leaving
+	// the soft shadow out of the test lets the compiler drop its lookups.
+#	if defined(TRUE_PBR) || defined(PBR_MATO) || defined(CS_HAIR_SHADING) || defined(CS_SKIN_SHADING)
+	const bool readsSoftShadow = true;
+#	else
+	const bool readsSoftShadow = HasSoftLighting() || HasRimLighting() || HasBackLighting();
+#	endif
+	const bool dirLightVisible = dirDetailedShadow != 0 || (readsSoftShadow && dirSoftShadow != 0);
 #	if defined(TRUE_PBR)
 	dirLightContext = CreateDirectLightingContext(worldNormal.xyz, coatWorldNormal, vertexNormal.xyz, refractedViewDirection, viewDirection, refractedDirLightDirection, DirLightDirection, dirLightColor, dirDetailedShadow, dirSoftShadow);
 	dirLightContext.frontTransmissionVisibility = dirFrontContactShadow;
