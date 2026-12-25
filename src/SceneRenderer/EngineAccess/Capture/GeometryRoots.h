@@ -38,6 +38,8 @@ namespace SceneRenderer
 		void Leaving(const RE::NiAVObject& a_root);
 		/** @brief In the hook of a hidden bit's write on a_object, after it. a_site is the event's. */
 		void NoteHidden(const RE::NiAVObject& a_object, std::uint32_t a_site);
+		/** @brief Main thread, for the hidden sweep: a_geometry's node follows the hidden bits above it as they are now, whoever wrote them. */
+		void Recheck(const RE::BSGeometry& a_geometry, std::uint32_t a_site);
 
 		/** @brief Render thread. The nodes in the world now. Each is held until it has left. */
 		const std::vector<RE::NiPointer<RE::NiNode>>& Take();

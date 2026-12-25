@@ -304,6 +304,14 @@ namespace SceneRenderer
 			NoteSubtreeSynced("at the culls", false);
 	}
 
+	void FrameGlobals::NoteFirstPersonBit(const RE::NiAVObject& a_object, bool a_hidden)
+	{
+		using Event = SceneTracker::SubtreeEvent;
+		// An event that waits for the next sync may already say so. A second one changes nothing.
+		if (const auto it = subtree.index.find(&a_object); it != subtree.index.end() && subtree.nodes[it->second].hidden != a_hidden)
+			SceneTracker::SubtreeEvents().Push(Event{ &a_object, a_hidden ? Event::Kind::Hidden : Event::Kind::Shown });
+	}
+
 	std::shared_ptr<const FrameGlobals> FrameGlobals::Capture()
 	{
 		DCLF_ZONE("CS.DCLF.FrameGlobals.Capture");

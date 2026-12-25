@@ -1041,6 +1041,7 @@ namespace Testing
 			RegisterIedProbeCommands();
 			RegisterUnreportedWritesCommand();
 			RegisterCkMarkersCommand();
+			RegisterPlainHiddenCommand();
 			RegisterTintCommand();
 			RegisterCommand("signal", [](const std::string& a_arg, std::string&) {
 				auto& registry = Commands();

@@ -86,6 +86,16 @@ namespace SceneRenderer::GeometryRoots
 			// After both pushes: the category capture that sees the count finds them.
 			SceneTracker::CountUnheldEdit();
 		}
+
+		/** @brief a_node, which a_geometry draws, is hidden as its geometry is now. An event where that changes it. */
+		void Follow(const RE::BSGeometry& a_geometry, RE::NiNode& a_node, std::uint32_t a_site)
+		{
+			const bool hidden = ChainHidden(a_geometry);
+			if (!g_listed.Has(&a_node) || hidden == g_hidden.Has(&a_node))
+				return;
+			hidden ? g_hidden.Add(&a_node) : g_hidden.Remove(&a_node);
+			Scene::PushHiddenUpdate(&a_node, a_site);
+		}
 	}
 
 	bool Listed(const void* a_object)
@@ -146,13 +156,14 @@ namespace SceneRenderer::GeometryRoots
 		// Some stores come while the object is made, when it has no class to walk by yet.
 		if (!Any() || !g_chains.Has(&a_object))
 			return;
-		ForEachOwner(a_object, [&](const RE::BSGeometry& a_geometry, RE::NiNode& a_node) {
-			const bool hidden = ChainHidden(a_geometry);
-			if (!g_listed.Has(&a_node) || hidden == g_hidden.Has(&a_node))
-				return;
-			hidden ? g_hidden.Add(&a_node) : g_hidden.Remove(&a_node);
-			Scene::PushHiddenUpdate(&a_node, a_site);
-		});
+		ForEachOwner(a_object, [&](const RE::BSGeometry& a_geometry, RE::NiNode& a_node) { Follow(a_geometry, a_node, a_site); });
+	}
+
+	void Recheck(const RE::BSGeometry& a_geometry, std::uint32_t a_site)
+	{
+		if (Any())
+			if (auto* node = RootOf(a_geometry))
+				Follow(a_geometry, *node, a_site);
 	}
 
 	const std::vector<RE::NiPointer<RE::NiNode>>& Take()

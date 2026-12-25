@@ -1,17 +1,18 @@
 #include "Scene.h"
 
 #include "Engine.h"
-#include "SceneRenderer/Observe/ReportSchedule.h"
-#include "SceneRenderer/Observe/Spread.h"
-#include "SceneRenderer/Extensions/Registry.h"
-#include "SceneRenderer/Extensions/Reports.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Scene/SceneObservers.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Scene/SceneState.h"
-#include "SceneRenderer/Observe/SoleHolds.h"
-#include "SceneRenderer/Scene/Coordinator/Internal.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Scene/SceneView.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "SceneRenderer/EngineAccess/Capture/HiddenSweep.h"
+#include "SceneRenderer/Extensions/Registry.h"
+#include "SceneRenderer/Extensions/Reports.h"
+#include "SceneRenderer/Observe/ReportSchedule.h"
+#include "SceneRenderer/Observe/SoleHolds.h"
+#include "SceneRenderer/Observe/Spread.h"
+#include "SceneRenderer/Runtime/SceneScheduler.h"
+#include "SceneRenderer/Scene/Coordinator/Internal.h"
 
 #include <ranges>
 #include <sstream>
@@ -514,6 +515,9 @@ namespace DCLF::Reports
 						"({} events announced again at a newer frame capture)",
 						stats.hiddenEvents / fullPasses, stats.verdictsChecked / fullPasses, stats.hiddenRetaken / fullPasses,
 						stats.hiddenAheadAnnounced);
+				static HiddenSweep::Stats sweepBefore;
+				if (const auto sweep = HiddenSweep::Totals(); sweep.updates != sweepBefore.updates || sweep.noBatch != sweepBefore.noBatch)
+					logger::info("{}", HiddenSweep::Describe(sweep, std::exchange(sweepBefore, sweep)));
 				if (const auto line = PlacementLine(s); !line.empty())
 					logger::info("{}", line);
 				if (Diagnostics::Observe().profile) {
