@@ -364,6 +364,21 @@ namespace SceneRenderer
 			}
 		}
 
+		namespace
+		{
+			/** @brief Marks the main buckets that have a dry pipeline, and adds the twins' count words. */
+			void PlanDryTwins(const IndirectState& a_indirect, SetClassPlan& a_plan)
+			{
+				// The main section is the map's first: no forward bucket is ever planned.
+				const std::size_t ranges = kClassHeaderWords + 2 * a_indirect.classOf.size();
+				for (std::size_t b = 0; b < a_plan.main.size(); ++b)
+					if (const std::uint32_t set = a_plan.main[b].set; set < a_indirect.plainDry.size() && a_indirect.plainDry[set].valid()) {
+						a_plan.map[ranges + 2 * b + 1] |= kDryTwin;
+						a_plan.dryWords = static_cast<std::uint32_t>(a_plan.main.size());
+					}
+			}
+		}
+
 		void PlanSetClasses(const MainLayout& a_layout, const Lookups& a_lookups, const SceneTables& a_tables, const IndirectState& a_indirect, SetClassPlan& a_out)
 		{
 			a_out = {};
@@ -397,11 +412,15 @@ namespace SceneRenderer
 			LayOutSetClasses(a_layout, a_indirect, decals, mainSets, terrainSets, terrainGroups, decalGroups, decalPasses, a_out);
 			PlanDeferredRanges(a_layout, a_lookups, a_tables, a_indirect, a_out);
 			PlanLeanBuckets(a_layout, a_lookups, a_tables, a_indirect, a_out);
+			PlanDryTwins(a_indirect, a_out);
 			static std::atomic<std::uint64_t> lastBuckets{ ~0ull };
-			const std::uint64_t buckets = std::uint64_t(a_out.main.size()) | (std::uint64_t(a_out.terrain.size()) << 16) | (std::uint64_t(a_out.decals.size()) << 32) | (std::uint64_t(a_out.lean.size()) << 48);
+			const auto ready = [](const std::vector<rhi::PipelineHandle>& a_pipelines) {
+				return std::ranges::count_if(a_pipelines, [](const auto& a_pipeline) { return a_pipeline.valid(); });
+			};
+			const std::uint64_t buckets = (std::uint64_t(ready(a_indirect.plainDry)) << 56) | std::uint64_t(a_out.main.size()) | (std::uint64_t(a_out.terrain.size()) << 16) | (std::uint64_t(a_out.decals.size()) << 32) | (std::uint64_t(a_out.lean.size()) << 48);
 			if (lastBuckets.exchange(buckets, std::memory_order_relaxed) != buckets)
-				logger::info("[DCLF] plain buckets: main {} ({} with a lean twin, {} lean pipelines ready), terrain {}, decals {} (of {} set indices, {} with main slots)", a_out.main.size(), a_out.lean.size(),
-					std::ranges::count_if(a_indirect.plainLean, [](const auto& a_pipeline) { return a_pipeline.valid(); }),
+				logger::info("[DCLF] plain buckets: main {} ({} with a lean twin, {} lean and {} dry pipelines ready), terrain {}, decals {} (of {} set indices, {} with main slots)", a_out.main.size(), a_out.lean.size(),
+					ready(a_indirect.plainLean), ready(a_indirect.plainDry),
 					a_out.terrain.size(), a_out.decals.size(), a_indirect.classOf.size(),
 					std::ranges::count_if(mainSets, [](std::uint32_t a_capacity) { return a_capacity != 0; }));
 		}

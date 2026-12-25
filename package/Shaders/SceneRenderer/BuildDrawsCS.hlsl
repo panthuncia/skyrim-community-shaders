@@ -685,6 +685,7 @@ static const uint kCountMemberStale = 196;
 static const uint kCountMemberRejected = 200;
 // Main draws in their lean buckets.
 static const uint kCountLean = 204;
+static const uint kCountDry = 212;
 // Casters a shadow view dropped for want of a caster row.
 static const uint kCountCasterRowsLost = 208;
 
@@ -773,12 +774,22 @@ static const uint kForwardSection = 1, kMainSection = 2, kTerrainSection = 3, kD
 static const uint kDeferredSection = 5, kDeferredRanges = 2;
 // The main buckets' lean twins (Resources.h, kLeanMapHeaderWord).
 static const uint kLeanSection = kDeferredSection + kDeferredRanges;
+// Resources.h, kDryTwin.
+static const uint kDryTwin = 0x80000000;
 uint PlainBuckets(uint a_section)
 {
 	if (ClassMapOffset == 0)
 		return 0;
 	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
 	return latch.Load(ClassMapOffset + 4 * a_section);
+}
+// The dry twins' count words, one per main bucket, follow every section's.
+uint DryCountWords()
+{
+	uint words = ClassCount() * kClassRanges;
+	[loop] for (uint s = kForwardSection; s <= kLeanSection; ++s)
+		words += PlainBuckets(s);
+	return words;
 }
 bool PlainBucketOf(uint a_section, uint a_set, out uint a_bucket, out uint2 a_range, out uint a_countWord)
 {
@@ -1814,9 +1825,18 @@ void BuildInput(uint draw, DrawInputWords a_words)
 				const bool leanBucket = PlainBuckets(kLeanSection) != 0 && PlainBucketOf(kLeanSection, drawKey, bucket, range, countWord) &&
 				                        LeanDraw(ObjectRow(objectIndex, kObjectBoundRow), (range.y & kLeanWideBound) != 0);
 				range.y &= ~kLeanWideBound;
-				if (!leanBucket && !PlainBucketOf(kMainSection, drawKey, bucket, range, countWord)) {
-					count.InterlockedAdd(kCountClassUnplanned, 1, scratch);
-					return;
+				bool dryBucket = false;
+				if (!leanBucket) {
+					if (!PlainBucketOf(kMainSection, drawKey, bucket, range, countWord)) {
+						count.InterlockedAdd(kCountClassUnplanned, 1, scratch);
+						return;
+					}
+					// The bucket's dry program draws the same sequences by its own count, in a frame without rain and window maps.
+					ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
+					dryBucket = (range.y & kDryTwin) != 0 && latch.Load(LocalShadowOffset + 12) != 0;
+					range.y &= ~kDryTwin;
+					if (dryBucket)
+						countWord = DryCountWords() + bucket;
 				}
 				RWByteAddressBuffer classCounts = ResourceDescriptorHeap[ClassCountsIndex];
 				uint taken;
@@ -1828,6 +1848,8 @@ void BuildInput(uint draw, DrawInputWords a_words)
 				count.InterlockedAdd(kCountDrawn, 1, scratch);
 				if (leanBucket)
 					count.InterlockedAdd(kCountLean, 1, scratch);
+				if (dryBucket)
+					count.InterlockedAdd(kCountDry, 1, scratch);
 				ByteAddressBuffer mainFirsts = ResourceDescriptorHeap[PoolFirstsIndex];
 				StoreShadowSequence(sequences, range.x + taken, taken, rows, drawWord, vertexBuffer, secondStream, indexBuffer, indexCount, firstIndex,
 					mainFirsts.Load(geometryIndex * 4));
