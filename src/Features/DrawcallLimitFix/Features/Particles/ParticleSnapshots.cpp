@@ -306,8 +306,6 @@ namespace DCLF::Features::Particles
 			} else if (data) {
 				const auto& p = data->GetParticlesRuntimeData();
 				const std::uint32_t count = std::min<std::uint32_t>(p.numVertices, ParticleSnapshots::kMaxQuads);
-				if (count < p.numVertices)
-					NoteCut(a_system, "it has more particles than a snapshot holds (kMaxQuads)");
 				if (count && !(p.positions && p.radii && p.sizes))
 					NoteCut(a_system, "its particle data has no positions, radii or sizes");
 				if (p.positions && p.radii && p.sizes) {
@@ -807,6 +805,13 @@ namespace DCLF::Features::Particles
 		std::vector<std::uint16_t> order;
 		std::vector<float> depth;
 		ExpandSlot(slot, order, depth, a_camera, a_quads, a_rows, a_out);
+	}
+
+	std::vector<float> ParticleSnapshots::StripsNow(const RE::NiParticleSystem& a_system)
+	{
+		Record::Slot slot;
+		FillSlot(a_system, slot);
+		return std::move(slot.strips);
 	}
 
 	ID3D11Buffer* ParticleSnapshots::QuadIndexBuffer()

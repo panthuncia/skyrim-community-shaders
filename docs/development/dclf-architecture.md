@@ -3577,7 +3577,7 @@ outside the set. What no one draws is a gap:
 -   **Objects still waiting**: not yet a member, a pair a register is missing for, a texture still importing.
 -   **By view**: the first-person view's decals and refraction (the Flames spell's heat on the hand); the reflection's mode `0x1B`;
     a shadow view whose rasterizer state no pipeline expresses (wireframe, or no depth clip without depth clamp).
--   **Caps**: a particle system past a snapshot's particle or strip point limit loses the rest.
+-   **Caps**: a strip particle system past a snapshot's point limit loses the rest.
 
 Every such object goes through `NoteDropped` (`SceneRenderer/Render/Dropped.h`): counted by family and reason, the first names of each logged
 as `[DCLF] <family>: '<name>' is not drawn: <reason>`. With `CS_DCLF_COVERAGE_STRICT=1` each one is a tap error, and the world scene

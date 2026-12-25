@@ -134,6 +134,8 @@ namespace DCLF::Features::Particles
 		 * made right after its update half. Main thread.
 		 */
 		static void ExpandNow(const RE::NiParticleSystem& a_system, const Camera& a_camera, std::uint32_t a_quads, float* a_rows, Expanded& a_out);
+		/** @brief A strip system's points read now, kRowsPerStripPoint rows each as CopyStrips hands them out, for a menu scene. Main thread. */
+		static std::vector<float> StripsNow(const RE::NiParticleSystem& a_system);
 		/** @brief The renderer's particle quad index list (FUN_140e4d280), read now. Null before the renderer made it. */
 		static ID3D11Buffer* QuadIndexBuffer();
 		/** @brief Prunes records, publishes a changed table and frees what no writer can hold. Producer, after its items. */

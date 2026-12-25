@@ -18,6 +18,8 @@
 #include "SceneRenderer/EngineAccess/SkinPalettes.h"
 #include "SceneRenderer/Extensions/LightVolumes.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
+#include "SceneRenderer/Extensions/PaletteRows.h"
+#include "SceneRenderer/Extensions/QuadPattern.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/GpuResources.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
@@ -180,11 +182,11 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			return BiasedAlphaRefOf(a_alpha.alphaThreshold);
 		}
 
-		/** @brief Whether a_geometry is a particle system drawn as camera-facing quads (not strips). */
+		/** @brief Whether a_geometry is a particle system, of camera-facing quads or of strips. */
 		bool IsParticles(const RE::BSGeometry& a_geometry, std::uint32_t a_pass)
 		{
 			namespace EF = Effects::EffectFlag;
-			return (a_pass & EF::Particles) && !(a_pass & EF::StripParticles) && netimmerse_cast<const RE::NiParticleSystem*>(&a_geometry) != nullptr;
+			return (a_pass & (EF::Particles | EF::StripParticles)) && netimmerse_cast<const RE::NiParticleSystem*>(&a_geometry) != nullptr;
 		}
 
 		/** @brief A light's LOD dimmer: a shadow light's as MistMenu's shadow render sets it (Inputs::shadowDimmers), else the light's own. */
@@ -792,8 +794,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		a_out.alpha = property->alpha;
 		a_out.world = a_geometry.world;
 		a_out.previousWorld = a_geometry.previousWorld;
-		a_out.modelCentre = a_geometry.GetModelData().modelBound.center;
 		a_out.particles = IsParticles(a_geometry, a_out.pass);
+		if (a_out.particles && !(a_out.pass & Effects::EffectFlag::StripParticles))
+			a_out.modelCentre = a_geometry.GetModelData().modelBound.center;
 		return true;
 	}
 
@@ -809,13 +812,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// A particle system's quads are expanded by CS (ParticleSnapshots::ExpandNow); their subtexture rects are resolved there. A skinned
 		// draw's bones are its palettes (BoneRows).
 		const bool particles = a_facts.particles;
-		constexpr std::uint32_t kUnported = EF::Particles | EF::StripParticles | EF::Membrane | EF::ProjectedUv | EF::TexCoordIndex;
-		if (a_out.pass & kUnported & ~(particles ? EF::Particles | EF::TexCoordIndex : 0u)) {
+		constexpr std::uint32_t kParticles = EF::Particles | EF::StripParticles | EF::TexCoordIndex;
+		if (a_out.pass & (EF::Membrane | EF::ProjectedUv | (particles ? 0u : kParticles))) {
 			a_why = std::format("an Effect variant the native menu scene does not draw (pass {:#x})", a_out.pass);
 			return false;
 		}
 		// A copy holds no lights or alpha property: the lit and weapon blood passes read them where the scene is written.
-		if (!a_facts.live && (a_out.pass & (EF::Lighting | EF::Blood | EF::Particles))) {
+		if (!a_facts.live && (a_out.pass & (EF::Lighting | EF::Blood | EF::Particles | EF::StripParticles))) {
 			a_why = std::format("a lit, weapon blood or particle Effect pass from a copy (pass {:#x})", a_out.pass);
 			return false;
 		}
@@ -846,10 +849,10 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		ConstantBlock vs2, ps2;
 		vs2.Reset();
 		ps2.Reset();
-		// A particle system's World folds its model bound's centre into the translation (SetupGeometry, AE 0x1414eab10). A skinned pass
+		// A quad system's World folds its model bound's centre into the translation (SetupGeometry, AE 0x1414eab10). A skinned pass
 		// writes no World: its palettes place it.
 		if (!(a_out.pass & EF::Skinned)) {
-			const auto centre = particles ? a_facts.modelCentre : RE::NiPoint3{};
+			const auto& centre = a_facts.modelCentre;
 			WorldRows(a_facts.world, a_in.eye, Variable(vs2, vsLayout, Effects::kEffectVSWorld), centre);
 			// A particle system's PreviousWorld is its World (SetupGeometry copies the rows).
 			if (particles)
@@ -1729,23 +1732,48 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		/**
 		 * @brief A particle system's quads as the engine draws them (FUN_140e51320): CS expands the system's state, read right after the
-		 * update half, faced to the menu camera, and the draw pulls them by the renderer's quad index list. a_block gets the latch region:
-		 * room for the constants, the indexed texture coordinates (row 0 the identity rect, the rects being resolved per particle), then
-		 * five rows a particle. No particles leaves the draw's index count 0.
+		 * update half, faced to the menu camera, and the draw pulls them by the renderer's quad index list. A strip system's ribbons
+		 * (FUN_140e51f00) take a list of their own, two quads a point. a_block gets the latch region: room for the constants, the indexed
+		 * texture coordinates (row 0 the identity rect, the rects being resolved per particle), then five rows a particle or strip point.
+		 * No particles leaves the draw's index count 0.
 		 */
 		const char* AddParticles(const Inputs& a_in, const RE::NiParticleSystem& a_system, Run& a_run, Draw& a_draw, EffectSceneConstants& a_constants,
 			std::vector<std::byte>& a_block)
 		{
 			using Snapshots = Particles::ParticleSnapshots;
-			const auto* data = static_cast<const RE::NiParticles&>(a_system).GetParticlesRuntimeData().particleData.get();
-			const std::uint32_t count = data ? (std::min)(static_cast<std::uint32_t>(data->GetParticlesRuntimeData().numVertices), Snapshots::kMaxQuads) : 0u;
 			a_draw.indexCount = 0;
+			const bool isStrips = a_system.GetType().get() == RE::BSGeometry::Type::kStripParticles;
+			const auto strips = isStrips ? Snapshots::StripsNow(a_system) : std::vector<float>{};
+			std::uint32_t count = static_cast<std::uint32_t>(strips.size() / (std::size_t(Snapshots::kRowsPerStripPoint) * 4));
+			if (const auto* data = static_cast<const RE::NiParticles&>(a_system).GetParticlesRuntimeData().particleData.get(); data && !isStrips)
+				count = (std::min)(static_cast<std::uint32_t>(data->GetParticlesRuntimeData().numVertices), Snapshots::kMaxQuads);
 			if (!count)
 				return nullptr;
 			auto* indices = Snapshots::QuadIndexBuffer();
+			if (isStrips) {
+				// One list a power of two, since a list stays once made.
+				Api::PaletteGeometrySource pattern{};
+				indices = Extensions::QuadPatternSource(std::bit_ceil(count * 2), pattern) ? pattern.indexBuffer : nullptr;
+			}
 			auto leased = indices ? GpuResources::Frame().Acquire(indices) : std::nullopt;
 			if (!leased || !leased->buffer.ref)
-				return "the renderer's particle quad index list could not be leased";
+				return "the particles' quad index list could not be leased";
+			constexpr std::size_t kRowsAt = sizeof(EffectSceneConstants) + kEffectIndexedTexCoordBytes;
+			static_assert(Snapshots::kRowsPerStripPoint == Snapshots::kRowsPerParticle);
+			a_block.assign(kRowsAt + std::size_t(count) * Snapshots::kRowsPerParticle * 16, std::byte{ 0 });
+			constexpr float kIdentityRect[4]{ 0.0f, 1.0f, 0.0f, 1.0f };
+			std::memcpy(a_block.data() + sizeof(EffectSceneConstants), kIdentityRect, sizeof(kIdentityRect));
+			a_constants.vertexRef = {};
+			a_constants.vertexStride = 0;
+			a_constants.vertexLayout[0] = a_constants.vertexLayout[1] = 0;
+			a_constants.indexRef = leased->buffer.ref;
+			a_constants.firstIndex = 0;
+			a_run.owners.push_back(std::move(leased->owner));
+			if (isStrips) {
+				std::memcpy(a_block.data() + kRowsAt, strips.data(), strips.size() * sizeof(float));
+				a_draw.indexCount = count * 12;
+				return nullptr;
+			}
 			Snapshots::Camera camera;
 			const auto& r = a_in.camera.rotation.entry;
 			for (int i = 0; i < 3; ++i) {
@@ -1757,21 +1785,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			camera.eye[1] = a_in.eye.y;
 			camera.eye[2] = a_in.eye.z;
 			camera.valid = true;
-			constexpr std::size_t kRowsAt = sizeof(EffectSceneConstants) + kEffectIndexedTexCoordBytes;
-			a_block.assign(kRowsAt + std::size_t(count) * Snapshots::kRowsPerParticle * 16, std::byte{ 0 });
-			constexpr float kIdentityRect[4]{ 0.0f, 1.0f, 0.0f, 1.0f };
-			std::memcpy(a_block.data() + sizeof(EffectSceneConstants), kIdentityRect, sizeof(kIdentityRect));
 			Snapshots::Expanded expanded;
 			Snapshots::ExpandNow(a_system, camera, count, reinterpret_cast<float*>(a_block.data() + kRowsAt), expanded);
-			if (!expanded.particles)
-				return nullptr;
-			a_constants.vertexRef = {};
-			a_constants.vertexStride = 0;
-			a_constants.vertexLayout[0] = a_constants.vertexLayout[1] = 0;
-			a_constants.indexRef = leased->buffer.ref;
-			a_constants.firstIndex = 0;
 			a_draw.indexCount = expanded.particles * 6;
-			a_run.owners.push_back(std::move(leased->owner));
 			return nullptr;
 		}
 
