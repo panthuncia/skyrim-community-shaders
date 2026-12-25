@@ -132,10 +132,7 @@ namespace SceneRenderer::Eligibility
 			return Ineligible::AlphaBlend;
 
 		LightingDescriptors descriptors;
-		Ineligible reason = DeriveLightingDescriptors(*property, a_leaf, a_accumulated, descriptors);
-		// The refraction pass has no line pipeline.
-		if (reason == Ineligible::None && descriptors.refraction && LineGeometryType(g.type))
-			reason = Ineligible::NotTriShape;
+		const Ineligible reason = DeriveLightingDescriptors(*property, a_leaf, a_accumulated, descriptors);
 		if (a_descriptors) {
 			if (reason == Ineligible::None) {
 				*a_descriptors = descriptors;

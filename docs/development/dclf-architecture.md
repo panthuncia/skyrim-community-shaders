@@ -2302,7 +2302,7 @@ the same path with what their classes add.
     -   `BSMeshLODTriShape` (5) and `BSLODMultiIndexTriShape` (6) hold three triangle counts a list. The draw takes the counts up to
         the fade node's leaf LOD level, as a skin's partitions do (`LevelRangesOf`, `kRangeLod`).
     -   `BSSubIndexTriShape` (8) outside object LOD draws its shown segments; `BSSubIndexLandTriShape` (9) leaves out its first one.
-    -   Line lists (12, 13) get line pipelines (`kRasterLines`, `kForwardLines`); a dynamic one's positions are a snapshot like a
+    -   Line lists (12, 13) get line pipelines (`kRasterLines`, `kForwardLines`, `kRasterRefractionLines`); a dynamic one's positions are a snapshot like a
         face shape's. They cast no shadow, refract nothing and are not in the ray scene.
     -   A shape whose property has the skinned flag but that has no skin instance is drawn rigid.
     -   An instance group (14) draws nothing in the engine, and an instanced shape (10) is drawn with the grass shader only

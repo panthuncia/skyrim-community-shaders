@@ -102,7 +102,7 @@ namespace SceneRenderer::Direct
 			a_vertexLayout = 0;
 			const auto& bindings = a_bindings;
 			if (a_pass == RecordPass::Refraction)
-				return bindings.main->refraction;
+				return a_bucket ? bindings.main->refractionLines : bindings.main->refraction;
 			const auto& buckets = a_set.buckets[static_cast<std::size_t>(a_view)].pipeline;
 			if (a_bucket >= buckets.size())
 				return {};
@@ -165,8 +165,8 @@ namespace SceneRenderer::Direct
 		/** @brief Binds a_bucket's pipeline unless already bound. False when the bucket has none, and its draws are skipped. */
 		bool BindBucket(RecordContext& a_context, std::uint32_t a_bucket)
 		{
-			if (a_context.pass == RecordPass::Refraction || a_bucket == a_context.boundBucket)
-				return a_context.boundPipeline.valid();  // refraction's, bound by BeginList
+			if (a_bucket == a_context.boundBucket)
+				return a_context.boundPipeline.valid();
 			a_context.boundBucket = a_bucket;
 			const rhi::PipelineHandle previous = a_context.boundPipeline;
 			a_context.boundPipeline = BucketPipeline(a_context, a_bucket, a_context.boundVertexLayout);
@@ -668,7 +668,10 @@ namespace SceneRenderer::Direct
 					// A BSOrderedNode group's leaf sorts at its node's centre, otherwise at its bound's centre.
 					ForwardDraw draw{};
 					draw.object = object;
-					draw.bucket = batch.pipelineBucket ? batch.pipelineBucket[lane] : 0u;
+					// A refraction lane only draws in the refraction pass, which has two pipelines, whatever the list's buckets are.
+					draw.bucket = (FlagsOf(batch, lane) & kLaneRefraction) ? ((FlagsOf(batch, lane) & kLaneRefractionLines) ? 1u : 0u) :
+					              batch.pipelineBucket                   ? batch.pipelineBucket[lane] :
+					                                                       0u;
 					draw.phase = (FlagsOf(batch, lane) & kLaneBlockOutHost) ? 0u : (FlagsOf(batch, lane) & kLaneForwardLast) ? 2u : 1u;
 					const std::uint32_t laneWord = culled->objectWords[k];
 					const std::uint32_t mask = MaskOf(*culled, k);

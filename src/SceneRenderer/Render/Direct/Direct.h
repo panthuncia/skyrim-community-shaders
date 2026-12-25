@@ -130,6 +130,8 @@ namespace SceneRenderer::Direct
 		// A Sun lane's sun caster exclusion (DrawInput::sunCasterExclusion), shifted. Feature object bits stay below 1 << 8.
 		kLaneSunCasterExclusionShift = 16,
 		kLaneSunCasterExclusionMask = 0xFFu << kLaneSunCasterExclusionShift,
+		// With kLaneRefraction: a line list (kRasterRefractionLines).
+		kLaneRefractionLines = 1u << 24,
 	};
 
 	/**
@@ -178,7 +180,7 @@ namespace SceneRenderer::Direct
 
 	/**
 	 * @brief A view type's pipeline buckets. For main-family views a bucket is a main set index, for shadow views a shadow key slot,
-	 * and Refraction has a single pipeline in bucket 0.
+	 * and Refraction has two buckets, picked by the lane (SortForward): 0 for triangles and 1 for line lists.
 	 */
 	struct ViewBuckets
 	{

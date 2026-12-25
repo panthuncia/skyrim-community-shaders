@@ -440,7 +440,7 @@ namespace SceneRenderer
 					break;
 				}
 			if (l.input && (l.input->refractionFormat != input->refractionFormat || l.input->refractionWriteMask != input->refractionWriteMask))
-				l.refraction.Reset();
+				l.refraction.Reset(), l.refractionLines.Reset();
 			l.input = std::shared_ptr<const FrameInput>(std::move(input));
 			inputsChanged = true;
 			l.dirty = true;  // the catalog names the shadow format and the forward targets
@@ -542,8 +542,9 @@ namespace SceneRenderer
 		for (auto& t : l.families)
 			if (t.failed && !t.built)
 				t.failed = t.programFailed = t.requested = false;
-		if (l.refraction.failed && !l.refraction.built)
-			l.refraction.failed = l.refraction.programFailed = l.refraction.requested = false;
+		for (auto* r : { &l.refraction, &l.refractionLines })
+			if (r->failed && !r->built)
+				r->failed = r->programFailed = r->requested = false;
 		if (main || shadow || forward)
 			logger::info("[DCLF] pipeline lane: the shader sources moved; {} main, {} shadow and {} forward keys waiting on a program or failed are requested again",
 				main, shadow, forward);
@@ -600,7 +601,8 @@ namespace SceneRenderer
 			adopt(entry.slot, entry.built, l.forward.retired);
 		for (auto& t : l.families)
 			adopt(t.slot, t.built, t.retired);
-		adopt(l.refraction.slot, l.refraction.built, l.refraction.retired);
+		for (auto* r : { &l.refraction, &l.refractionLines })
+			adopt(r->slot, r->built, r->retired);
 		if (!main && !shadow && !others)
 			return;
 		l.dirty = true;
@@ -642,9 +644,12 @@ namespace SceneRenderer
 		catalog->shadowSetVersion = s.versions.published.Load();
 		for (std::size_t d = 0; d < kDrawFamilyLanes; ++d)
 			catalog->families[d] = { l.families[d].built, l.families[d].failed };
-		catalog->refraction.pipeline = l.refraction.built;
-		catalog->refraction.format = l.refraction.built ? l.refraction.format : DXGI_FORMAT_UNKNOWN;
-		catalog->refraction.failed = l.refraction.failed;
+		const auto refractionEntry = [](const Lane::Refraction& a_from) {
+			return PipelineCatalog::RefractionEntry{ a_from.built, a_from.built ? a_from.format : DXGI_FORMAT_UNKNOWN, a_from.failed };
+		};
+		catalog->refraction = refractionEntry(l.refraction);
+		catalog->refractionLines = refractionEntry(l.refractionLines);
+		catalog->refractionLines.failed |= l.refraction.failed;  // the lines' build waits for the triangles'
 		const auto& f = l.forward;
 		catalog->forwardEntries.reserve(f.entries.size());
 		for (const auto& [key, entry] : f.entries) {

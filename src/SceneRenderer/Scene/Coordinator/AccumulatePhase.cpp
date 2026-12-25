@@ -512,7 +512,7 @@ namespace SceneRenderer::Scene
 			permutation.extraFeatureDescriptor = 0u;
 		}
 		// One key bit with two meanings: only ENABLE_LL's Effect and particle shaders read the first, only Lighting's hair the second.
-		if (key.rasterFlags & kRasterSourceAlphaBlend)
+		if ((key.rasterFlags & kRasterSourceAlphaBlend) && !RasterRefraction(key.rasterFlags))
 			permutation.extraShaderDescriptor |= static_cast<std::uint32_t>((key.rasterFlags & (kRasterEffect | kRasterParticleShader)) ?
 			                                                                    State::ExtraShaderDescriptors::SourceAlphaBlend :
 			                                                                    State::ExtraShaderDescriptors::HairNormalFlow);
@@ -822,7 +822,7 @@ namespace SceneRenderer::Scene
 				return !entry || !entry->failed;
 			}
 		case 11:
-			return !lookupsCatalog || !lookupsCatalog->refraction.failed;
+			return !lookupsCatalog || a_pipeline >= tables.pipelines.size() || !lookupsCatalog->RefractionOf(tables.pipelines[a_pipeline].rasterFlags).failed;
 		case 1:
 		case 2:
 		case 3:
@@ -1051,7 +1051,7 @@ namespace SceneRenderer::Scene
 		if (descriptors.forward && descriptors.forwardDecalGroup)
 			rasterFlags |= ((decalBiasMode[descriptors.forwardDecalGroup & 3] & 15u) << kRasterDepthBiasShift) | kRasterDecalNudge;
 		if (descriptors.refraction)
-			rasterFlags |= PackRefractionRasterFlags(descriptors.refractionFalloff, descriptors.refractionClamp);
+			rasterFlags |= PackRefractionRasterFlags(descriptors.refractionFalloff, descriptors.refractionClamp, LineGeometryType(r.leaf.Type()));
 		else
 			rasterFlags |= ShapeRasterFlags(descriptors, r.leaf.Type());
 		// A refraction key never draws its Lighting pipeline.

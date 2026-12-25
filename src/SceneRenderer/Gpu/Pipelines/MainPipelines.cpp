@@ -227,6 +227,8 @@ namespace SceneRenderer
 			l.asked.erase(a_key);
 			return;
 		}
+		if (RasterRefractionLines(a_key.rasterFlags))
+			l.refractionLines.asked = true;  // TryRequestRefraction runs later in this pass, and once the triangles' is built
 		const auto* input = l.input.get();
 		const auto family = KeyFamily(a_key.rasterFlags);
 		const bool member = family != Api::ProgramFamily::Count;
@@ -1388,6 +1390,8 @@ namespace SceneRenderer
 		state.zDrawSignature = impl.zDrawSignature->GetHandle();
 		if (a_catalog.refraction.pipeline && impl.shadowLayout && impl.shadowDrawSignature) {
 			state.refraction = (*static_cast<const rhi::PipelinePtr*>(a_catalog.refraction.pipeline.get()))->GetHandle();
+			if (a_catalog.refractionLines.pipeline)
+				state.refractionLines = (*static_cast<const rhi::PipelinePtr*>(a_catalog.refractionLines.pipeline.get()))->GetHandle();
 			state.refractionFormat = a_catalog.refraction.format;
 			state.refractionLayout = impl.shadowLayout->GetHandle();
 			state.refractionDrawSignature = impl.shadowDrawSignature->GetHandle();

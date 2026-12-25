@@ -100,7 +100,7 @@ namespace SceneRenderer::Scene
 		if ((object.flags & kObjectNoBindings) || !PipelineDrawableIn(tables, lookups, p))
 			return a_why = 0, false;
 		// The engine keeps a refraction object until the catalog has the refraction pipeline.
-		if (RasterRefraction(tables.pipelines[p].rasterFlags) && !(lookupsCatalog && lookupsCatalog->refraction.pipeline))
+		if (const std::uint32_t raster = tables.pipelines[p].rasterFlags; RasterRefraction(raster) && !(lookupsCatalog && lookupsCatalog->RefractionOf(raster).pipeline))
 			return a_why = 11, false;
 		if (m >= lookups.materials.size() || m >= tables.materialSlotKey.size() || !lookups.materials[m].resolved || lookups.materials[m].key != tables.materialSlotKey[m])
 			return a_why = 1, false;
