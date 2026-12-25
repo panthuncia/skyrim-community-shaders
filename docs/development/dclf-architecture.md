@@ -2449,8 +2449,8 @@ the frame rows (`EffectFrame.cpp`) and the controllers' write hooks (`EffectWrit
 -   **Lights of the Lighting variant**: Light Limit Fix's clusters; without it, the frame's point light table
     (`Common/DCLFPointLights.hlsli`), every light that reaches the pixel, where the engine picks four a pass.
 -   **Refused variants** (`EffectVariantBit`, `Ineligible::EffectVariant`): a shape with no index buffer of its own that is not a
-    particle system, a decal that registers no pass, sky objects (bit 45, drawn by the sky family, `engine/sky.md`), and
-    the particle causes.
+    particle system, a decal that registers no pass, and the particle causes. A sky object's pass (bit 45) outside the sky is a
+    forward draw; those under the sky root are the sky family's.
 -   **Membership.** The membership pass is derived from the property every time (`MakeMembershipPass`).
 -   **Mirror.** An effect property's record holds its `emittanceColor` and whether its material's two texture paths are set
     (`kEffectHasSourcePath`, `kEffectHasGreyscalePath`), and whether the source texture has a particle light config
@@ -2529,9 +2529,9 @@ engine blends it and DCLF does not, as with the opaque effects.
 ### Particles
 
 Effect-shaded `NiParticleSystem`s are drawn in the forward sort (Features/Particles: `ParticleSnapshots.*`, `ParticleRows.cpp`).
--   **Taken** (`ParticleRejectionOf`): exactly an `NiParticleSystem` or a `BSStripParticleSystem` with particle data, a blending alpha property, no decal flags and
-    none of the unported effect variants; aligned systems only with `NiPSysData` velocities; local and world space alike.
-    Rejections are census causes (`particle: not ported | class | no data | aligned | unblended | decal`).
+-   **Taken** (`ParticleRejectionOf`): exactly an `NiParticleSystem` or a `BSStripParticleSystem` with particle data, local and
+    world space alike. A system with a decal flag is a forward draw too. Rejections are census causes
+    (`particle: not ported | class | no data`).
 -   **Writer side.** Thunks after the update slots `0x2C`/`0x2D` copy what the quads need (positions, size, colour, rotation,
     subtexture rect, velocity and aspect parameters; system world, world bound, model bound centre, fade distances) into the system's
     triple-buffered record, exchanged into `latest`. Only followed records are written (one lookup in an immutable table the producer

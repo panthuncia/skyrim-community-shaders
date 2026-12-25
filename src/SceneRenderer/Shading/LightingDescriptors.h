@@ -320,7 +320,7 @@ namespace SceneRenderer
 	inline constexpr bool IndexedGeometryType(std::uint8_t a_type) { return a_type == 3 || (a_type >= 5 && a_type <= 9) || a_type == 12; }
 	/**
 	 * @brief The palette rows class of a member's block. Only a skinless leaf whose capture is a complete particle system qualifies:
-	 * an NiParticleSystem with particle data, an NiPSysData with velocities for aspect flags (FUN_140e51320), and a capacity.
+	 * an NiParticleSystem with particle data and a capacity.
 	 * A world-space system's transform is the identity with its parent's scale (FUN_140dd4db0).
 	 */
 	Api::FrameValueItemClass PaletteItemClassOf(const SceneCapture::LeafView& a_leaf);

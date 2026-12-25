@@ -557,10 +557,6 @@ namespace SceneRenderer::SceneCapture
 			if (const auto* particleData = static_cast<const RE::NiParticles&>(a_geometry).GetParticlesRuntimeData().particleData.get()) {
 				const auto& d = static_cast<const RE::NiParticlesData*>(particleData)->GetParticlesRuntimeData();
 				p.data = true;
-				p.aligned = !strips && (d.unk88 || d.unk89);
-				// FUN_140e51320 reads NiPSysData's particle info (+0x90) for aligned quads' velocities.
-				p.velocities = netimmerse_cast<RE::NiPSysData*>(const_cast<RE::NiObject*>(static_cast<const RE::NiObject*>(particleData))) &&
-				               static_cast<const RE::NiPSysData*>(particleData)->GetPSysRuntimeData().particleInfo;
 				p.capacity = static_cast<const RE::NiParticlesData*>(particleData)->maxNumVertices;
 				if (strips)
 					p.capacity *= At<std::uint16_t>(particleData, Engine::kStripDataMaxPoints);
