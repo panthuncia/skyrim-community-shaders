@@ -11,7 +11,7 @@ no other renderer. Write GPU work for the graph only.
 
 | Thread | What it does | What it may read | What it may wait for |
 |---|---|---|---|
-| Game (main) thread | Game logic, the snapshot capture, the frame's game half, every write to engine state | Engine memory inside its write hooks and capture scopes, `Snapshot::Building()` | The update cap, and a park of the render thread at a route change |
+| Game (main) thread | Game logic, the snapshot capture, the frame's game half, every write to engine state | Engine memory inside its write hooks and capture scopes, `Snapshot::Building()`. [One exception](#the-one-exception-to-rule-6) | The update cap, and a park of the render thread at a route change |
 | Render thread | Adopts the newest snapshot, writes the run's latches and gates, submits, presents | `Snapshot::Current()`, the ticket and payload it adopted, its own state | **The GPU finishing a frame** (`PacePresent`), and the frame limiter's sleep. Nothing else |
 | ORG submission thread | Admits epochs, records late batches, submits to the queues | The epoch it was handed | Its next epoch, GPU timelines and its own late recorders |
 | Simulation lane | NPCs, Havok and the world at their own rate | Engine state it owns during a step | Its schedule |
@@ -52,7 +52,8 @@ Notes:
 ### Reading and writing the game
 
 6. **Read engine memory only in the hook that sees it written, or in a snapshot capture.** Everything downstream reads CS's records.
-   Don't walk the scene each frame to look for changes. See [engine-mirror.md](./engine-mirror.md).
+   Don't walk the scene each frame to look for changes. See [engine-mirror.md](./engine-mirror.md). The hidden bits have
+   [an exception](#the-one-exception-to-rule-6). Don't add another.
 7. **Write engine state only through `GameThread::Write`.** In native mode the menu runs on the render thread, so a settings callback must not
    write engine state directly.
 8. **An engine writer that CS replays or replaces reports through the same Scene Writer Framework (SWF) hook family**
@@ -65,6 +66,34 @@ Notes:
     `NotNeeded` (`src/Utils/NativeHooks.h`). Most of those functions are never entered there, and a hook on one is silent. A test run
     reports each `Reached` hook that never ran, as a `[Native hooks]` warning at exit.
 11. **Only the game's own poll acquires or releases DirectInput devices.** Two threads doing it can hang on refocus.
+
+#### The one exception to rule 6
+
+The hidden sweep (`SceneRenderer/EngineAccess/Capture/HiddenSweep.h`) reads the hidden bits of up to 256 child slots of the live scene graph
+in every game update, and goes round the attached world that way. It is a poll, which rule 6 forbids.
+
+**Why the rule is bent here:**
+
+- **No hook can see the store.** The engine's own stores to the bit are patched. But a plugin that calls CommonLib's `SetAppCulled` has the store
+  compiled into its own code, so there is no function to hook and no engine instruction to patch.
+- **Asking the authors isn't enough.** They can report their stores
+  ([external-mod-requirements.md](./external-mod-requirements.md#reporting-writes-through-swf)), and should. Many plugins make such stores, some are no
+  longer updated, and each would have to be found first.
+- **A wrong bit is easy to see and stays.** An object that a mod shows is missing, or one that it hides stands there, until something else captures it
+  again.
+- **The read is safe and small.** It runs on the main thread at the main tick's idle point (`MainTick::AddIdle`), where none of the engine's jobs runs.
+  It has a fixed limit per update. It holds no engine object and follows no address from an earlier update: it goes down from the root again and compares.
+- **Nothing is drawn from it.** The scene lane compares what was read with the mirror. Only a bit that differs goes on, as an ordinary hidden event.
+
+It does not run where the engine used to draw. That looks like a quiet moment and isn't one: the actor animation job of the same update usually still runs
+then, and attaches armour and weapons to the graph without asking whether another thread walks it.
+
+**What the exception does not allow:**
+
+- reading another field this way. The hidden bit is one load from an object that the walk is at anyway, and it can't be half written;
+- reading from another thread, or at another point of the update;
+- a walk without a limit, or one that catches up after a pause;
+- code that relies on when the sweep comes. It repairs a record, up to a round late. A change that has to be seen on time needs a hook or a report.
 
 ### Frames and values
 

@@ -51,6 +51,15 @@ There are two calls:
   `SWF_WRITE_ALPHA_PROPERTY`, `SWF_WRITE_ALPHA_FLAGS`). Prefer it where a `kind` exists. It reports nothing when the field
   already holds the value, so it cannot report a store made before it.
 
+**A hidden bit that is not reported comes late.** DCLF reads the hidden bits of the attached world back, a few objects in each game update
+([engine-rules.md](./engine-rules.md#the-one-exception-to-rule-6)). A plain store, such as CommonLib's `SetAppCulled`, is found when the round comes to
+its object: within a fraction of a second on the player, after a few seconds on other actors and in the rest of the world, later where a lot is loaded.
+A reported store is drawn in the next frame. Report where the delay shows, as on a weapon that is drawn, a menu's preview or an object that blinks.
+A bit that is changed and changed back between two reads is not found at all. No other field is read back: transforms, meshes, materials, alpha and
+fades need a report.
+
+The log names what was found, once for each object: `[DCLF] hidden sweep: '<object>' of reference <form id> was shown by a store that no hook saw`.
+
 Writes to objects that are not attached to the world yet need no report: DCLF captures an object whole when it is attached.
 
 ## RaceMenu (skee64)
@@ -235,7 +244,7 @@ Main::Update+0x748 (SE), which comes after the frame's draw call, so DCLF sees t
 
 Everything else above is not seen until something else captures the shape again, such as its 3D being attached again: a skin set
 worn or changed with no setter call, any material value, overlay alpha and visibility, the alpha fade, the overlay order and the
-SMP partition swap. A material value or slot DCMF reasserts every frame stays at what DCLF last captured.
+SMP partition swap. An overlay's visibility is the exception: it is read back, late. A material value or slot DCMF reasserts every frame stays at what DCLF last captured.
 
 ### Needed
 
@@ -262,7 +271,7 @@ Writes to a shape that is not attached yet need no report, such as a new overlay
 | --- | --- | --- |
 | `NotifyWritten(property, SWF_FIELD_MATERIAL)` after slot or value stores | `Skin.cpp`, `Material.cpp`, `Overlay.cpp` | Skin sets, material channels and overlay colours stay at their last capture |
 | `SetMaterialAlpha` instead of storing `materialAlpha` | `Overlay.cpp` `Write` | Overlays stay at alpha 0 and are not drawn |
-| `Write(SWF_WRITE_HIDDEN, ...)` instead of `SetAppCulled` | `Overlay.cpp` | Overlays shown or hidden late |
+| `Write(SWF_WRITE_HIDDEN, ...)` instead of `SetAppCulled` | `Overlay.cpp` | Overlays shown or hidden up to a round of the hidden sweep late |
 | `NotifyWritten(geometry, SWF_FIELD_SKIN)` after the partition swap | `BodyMorph.cpp` `WriteRaw` | The SMP body's partition swap, seen only by DCLF's `CreateDeepCopy` watch |
 | `NotifyWritten(fadeNode, SWF_FIELD_FADE)` after `SetFade` | `ActorProperty.cpp` | The alpha channel's fade |
 | `NotifyWritten(parent, SWF_FIELD_CHILDREN)` after `Sort` | `Overlay.cpp` | Overlay order |
@@ -274,7 +283,7 @@ Based on the public source (`github.com/SlavicPotato/SimpleDualSheath`, 1.5.9).
 When a dual-wielded actor sheathes or draws, `Controller::ProcessWeaponDrawnChange` moves the left-hand weapon between the
 `SHIELD` node and its sheath node (`AttachToNode`) and then shows it with `SetVisible(true)`, a direct store to the hidden bit.
 Its scabbard hook (`GetScabbardNode_Hook`) shows the left scabbard the same way. No engine store runs, so SWF sends no hidden
-event and DCLF's mirror keeps the weapon hidden. In guest and native the left-hand sword is missing from its sheath.
+event. DCLF's hidden sweep finds the store, but up to a round late, so without a report the left-hand sword would be missing from its sheath until then.
 
 **Needed:** show and hide through SWF: `swf->Write(SWF_WRITE_HIDDEN, node, 0)` in place of `SetVisible(true)` (and `1` for a
 hide), on the thread that makes the store, with `SetVisible` kept as the fallback when `SWF_Connect` returns null.
@@ -291,7 +300,7 @@ Based on the public source (`github.com/SlavicPotato/ied-dev`, 1.7.4).
 
 IED shows and hides its displays and skeleton nodes with direct stores (`ObjectEntryBase::State::SetVisible`,
 `INodeOverride::ApplyNodeVisibility`, `IObjectManager`'s `SetVisible` and `SetHidden`), so these flips send no hidden event either.
-A display hidden with its "Invisible" option stays on screen in native. Switching a display off takes its model out through the engine's detach, which DCLF follows. **Needed:** the same
+A display hidden with its "Invisible" option stays on screen until the hidden sweep comes to it. Switching a display off takes its model out through the engine's detach, which DCLF follows. **Needed:** the same
 `Write(SWF_WRITE_HIDDEN, ...)` as Simple Dual Sheath; `cs-test` config `compat-ied-toggle` shows both routes, and that a reported
 store is drawn. Its node-override transforms are written from its worker threads inside its own main-thread task, after the
 engine's actor update; reporting them with `NotifyWritten(node, SWF_FIELD_TRANSFORM)` would keep the simulation publication's
@@ -332,10 +341,8 @@ Based on the source of Nexus 136456, 4.0.2.
 With markers on, the mod walks the references near the player and shows their markers, and hides them again when markers go off or a
 marker leaves the range. All of it runs on the main thread. It shows and hides with CommonLib's `SetAppCulled` and `CullNode`, which
 store the hidden bit inline, so no engine writer runs. The engine hides marker references and `EditorMarker` nodes as they load
-(`bShowMarkers=0`), and DCLF keeps the bit it captured then:
-
-- a marker that was loaded hidden stays hidden after the mod shows it;
-- a marker whose 3D the mod attached and DCLF captured as shown stays on screen after the mod hides it.
+(`bShowMarkers=0`), and DCLF keeps the bit it captured then until its hidden sweep comes to the marker. So markers appear and go one after the other,
+over a few seconds, and not all at once.
 
 **Needed:** every change is to 3D that is already in the world, on the thread that makes the store. Keep the store of today for when
 `SWF_Connect` returns null.
@@ -467,12 +474,12 @@ The mod's buffers come from the engine's own creation functions, so they need no
 Based on the released source (Nexus 197182, 1.1-Hotfix, 2026-11-06).
 
 The mod lights, puts out and replaces candles and lanterns. It hides and shows objects with CommonLib's `SetAppCulled`, which stores
-the hidden bit inline, so no engine writer runs. In guest and native:
+the hidden bit inline, so no engine writer runs. DCLF's hidden sweep finds these stores, up to a round late:
 
-- **A whole model can stay invisible.** `SceneManager::QueueLoaded` hides some models as they load, and `ProcessLoaded` shows them
-  once they are prepared (`Reveal`). If DCLF captures the model while it is hidden, it never hears that the model is shown. Particle
-  flames are drawn on their own path, so they can be left floating.
-- A flame or glow can stay visible after its candle goes out, or stay hidden after it is lit.
+- **A whole model can appear late.** `SceneManager::QueueLoaded` hides some models as they load, and `ProcessLoaded` shows them
+  once they are prepared (`Reveal`). If DCLF captures the model while it is hidden, it is drawn when the sweep has come to it. Particle
+  flames are drawn on their own path, so they can float until then.
+- A flame or glow can stay visible for a while after its candle goes out, or come late after it is lit.
 - The wax of an unlit candle can keep glowing: the mod darkens it by storing `emissiveMult` and the colour behind `emissiveColor` in
   the shape's Lighting property.
 
