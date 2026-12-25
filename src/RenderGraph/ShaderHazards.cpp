@@ -217,11 +217,11 @@ namespace RenderGraph
 		};
 	}
 
-	void InstallShaderHazardCheck(ShaderCompiler& a_compiler)
+	ShaderCompiler::Inspector MakeShaderHazardCheck(ShaderCompiler& a_compiler)
 	{
-		a_compiler.Inspect([check = std::make_shared<HazardCheck>(a_compiler)](const ShaderCompileRequest& a_request, const ShaderArtifact& a_artifact) {
+		return [check = std::make_shared<HazardCheck>(a_compiler)](const ShaderCompileRequest& a_request, const ShaderArtifact& a_artifact) {
 			check->Inspect(a_request, a_artifact);
-		});
+		};
 	}
 }
 
