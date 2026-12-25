@@ -9,6 +9,7 @@
 #if !defined(CS_RELEASE_PROFILE)
 
 #	include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
+#	include "SceneRenderer/Scene/FrameView/FrameView.h"
 
 namespace Testing
 {
@@ -161,19 +162,22 @@ namespace Testing
 			property->SetMaterial(g_bulbMaterial, true);
 			property->SetupGeometry(shape);
 			property->FinishSetupGeometry(shape);
-			property->SetMaterialAlpha(2.25f);
+			// Debug Menu's opacity at 75 of 100, its default, and at 100, where it also turns the alpha test on.
+			property->SetMaterialAlpha(a_tested ? 2.25f : 1.6875f);
 			if (a_tested)
 				a_writer.AlphaTested(*shape, 40);
 			return true;
 		}
 
-		/** @brief One line a shape, for a marker that is not drawn: what decides its pass, and its fade node's fade. */
+		/** @brief One line a shape, for a marker that is not drawn: what decides its pass, its fade node's fade, and its phases in DCLF's set. */
 		void Describe(const RE::TESObjectREFR& a_reference)
 		{
 			auto* root = a_reference.Get3D();
 			if (!root)
 				return;
+			const auto set = SceneRenderer::Scene::FrameView::Get().FrameClaims();
 			RE::BSVisit::TraverseScenegraphGeometries(root, [&](RE::BSGeometry* a_geometry) {
+				const auto pending = set ? set->pending.find(a_geometry) : decltype(set->pending.end()){};
 				const auto& data = a_geometry->GetGeometryRuntimeData();
 				const auto* property = data.shaderProperty.get();
 				const auto* alpha = data.alphaProperty.get();
@@ -181,9 +185,10 @@ namespace Testing
 				bool hidden = false;
 				for (const RE::NiAVObject* at = a_geometry; at; at = at->parent)
 					hidden = hidden || at->GetAppCulled();
-				logger::info("[TEST] ck-markers {:08X} '{}': hidden {}, shader {}, alpha flags {:#x} threshold {}, fade node '{}' fade {:.2f}, bound {:.0f}", a_reference.GetFormID(),
+				logger::info("[TEST] ck-markers {:08X} '{}': hidden {}, shader {}, alpha flags {:#x} threshold {}, fade node '{}' fade {:.2f}, bound {:.0f} at {:.0f} {:.0f} {:.0f}, DCLF phases {:02X} pending {:02X}", a_reference.GetFormID(),
 					a_geometry->name.c_str(), hidden, property != nullptr, alpha ? alpha->alphaFlags : 0u, alpha ? alpha->alphaThreshold : 0u,
-					fade ? fade->name.c_str() : "", fade ? fade->GetRuntimeData().currentFade : -1.0f, a_geometry->worldBound.radius);
+					fade ? fade->name.c_str() : "", fade ? fade->GetRuntimeData().currentFade : -1.0f, a_geometry->worldBound.radius, a_geometry->worldBound.center.x, a_geometry->worldBound.center.y, a_geometry->worldBound.center.z,
+					set ? set->PhasesOf(a_geometry) : 0, set && pending != set->pending.end() ? pending->second : 0);
 				return RE::BSVisit::BSVisitControl::kContinue;
 			});
 		}
@@ -281,9 +286,12 @@ namespace Testing
 					logger::error("[TEST] ck-markers: nothing placed in slot {}", i);
 					continue;
 				}
-				reference->SetPosition(centre + right * ((static_cast<float>(i) - 0.5f * static_cast<float>(bases.size() - 1)) * 90.0f));
-				logger::info("[TEST] ck-markers: slot {} is {:08X}, base {:08X} (form type {})", i, reference->GetFormID(), bases[i]->GetFormID(),
-					static_cast<std::uint32_t>(bases[i]->GetFormType()));
+				reference->SetPosition(centre + right * ((static_cast<float>(i) - 0.5f * static_cast<float>(bases.size() - 1)) * 70.0f));
+				// The game loads no 3D for a marker made this way.
+				if (!reference->Get3D())
+					reference->Load3D(false);
+				logger::info("[TEST] ck-markers: slot {} is {:08X}, base {:08X} (form type {}), 3D {}", i, reference->GetFormID(), bases[i]->GetFormID(),
+					static_cast<std::uint32_t>(bases[i]->GetFormType()), reference->Get3D() != nullptr);
 			}
 		}
 

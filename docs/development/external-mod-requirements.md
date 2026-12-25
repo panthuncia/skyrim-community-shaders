@@ -363,7 +363,8 @@ void SetHidden(RE::NiAVObject* a_object, bool a_hidden)
 ```
 
 **Not needed:** a report for the models the mod attaches or detaches, for their state before the attach (`TrySet3DByName` hides its
-clone first), or for the bulb's material, which goes through the engine's `SetMaterial` and `SetMaterialAlpha`.
+clone first), for the bulb's place, which the engine's `InitNonNPCAnimation` writes and SWF reports, or for the bulb's material, which goes
+through the engine's `SetMaterial` and `SetMaterialAlpha`.
 
 The `cs-test` config is `compat-ck-markers`: the command `ck-markers` makes the same stores, plainly and through SWF, with no mod needed.
 
