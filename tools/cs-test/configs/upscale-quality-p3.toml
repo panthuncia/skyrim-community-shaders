@@ -1,0 +1,65 @@
+# Quality 0 held for a long steady stretch, then quality 1 once: the first switch of a session, on an instance without a lab save.
+# Compose it: native-d3d12+upscale-quality-first.
+extends = ["base"]
+
+[run]
+timeout_s = 900
+stall_s = 120
+
+[timeouts]
+compile = 1200
+load = 300
+
+[game]
+save = "none"
+
+[prefs_ini.Display]
+"iSize W" = 2560
+"iSize H" = 1440
+
+[env]
+BASICRHI_DX12_SUBMIT_LOG = "1"
+
+[[steps]]
+at = "pipelines-ready"
+frames = 120
+do = "console"
+arg = "coc Riverwood"
+
+[[steps]]
+at = "world-ready"
+frames = 30
+do = "console"
+arg = "set gamehour to 9"
+
+[[steps]]
+at = "previous"
+frames = 30
+do = "upscale"
+arg = "dlss"
+
+[[steps]]
+at = "previous"
+frames = 60
+do = "setting"
+arg = "Upscaling.qualityMode=0"
+
+[[steps]]
+at = "previous"
+frames = 900
+do = "shot"
+arg = "native"
+
+[[steps]]
+at = "previous"
+frames = 20
+do = "setting"
+arg = "Upscaling.qualityMode=1"
+
+[[steps]]
+at = "previous"
+frames = 120
+do = "exit"
+
+[expect]
+reach = "world-ready"

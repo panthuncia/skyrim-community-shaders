@@ -825,6 +825,7 @@ namespace GraphResources
 		bool framePlaced = false;  // Resource::FramePlacedExport
 		bool acrossRuns = false;   // Resource::ContentAcrossRuns
 		std::shared_ptr<const org::FramePlacementVersion> placement;  // where to make the version, when it has the twin
+		std::weak_ptr<org::Resource> slotsOf;                         // the version whose descriptor slots it takes, if any
 	};
 
 	namespace
@@ -927,7 +928,8 @@ namespace GraphResources
 		return PlanPrepare(a_next, nullptr);
 	}
 
-	std::shared_ptr<const PreparePlan> Resource::PlanPrepare(const Extent& a_next, std::shared_ptr<const org::FramePlacementVersion> a_placement) const
+	std::shared_ptr<const PreparePlan> Resource::PlanPrepare(const Extent& a_next, std::shared_ptr<const org::FramePlacementVersion> a_placement,
+		bool a_keepSlots) const
 	{
 		auto plan = std::make_shared<PreparePlan>();
 		// Only a twin's own adoption changes what is read here, so the lock is held briefly and never while memory is made.
@@ -947,6 +949,8 @@ namespace GraphResources
 		plan->framePlaced = FramePlacedExport();
 		plan->acrossRuns = ContentAcrossRuns();
 		plan->placement = std::move(a_placement);
+		if (a_keepSlots)
+			plan->slotsOf = slot->CurrentResource();
 		return plan;
 	}
 
@@ -1000,6 +1004,9 @@ namespace GraphResources
 		if (prepared.contents == Contents::Fill)
 			prepared.fill = writer;
 		Place place{ a_plan.placement, a_plan.slot ? a_plan.slot->SlotID() : 0 };
+		// The driver workaround (OpenRenderGraph/DriverWorkarounds.h): the version's views get the slots of the one it replaces.
+		const auto replaced = a_plan.slotsOf.lock();
+		const org::ScopedSlotKeeping keeping(replaced.get());
 		// A version at a place shares its memory with what runs now, so it is born undefined: its first write in the frame comes before
 		// any read, or the frame placement would not have placed it.
 		const auto notePlaced = [&] {
