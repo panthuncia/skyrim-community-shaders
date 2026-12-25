@@ -3584,8 +3584,8 @@ outside the set. What no one draws is a gap:
     16 a reason, hidden objects apart (`RefusedNames`). A name may be of an object of which nothing would show, such as an unused
     overlay slot.
 -   **Objects still waiting**: not yet a member, a pair a register is missing for, a texture still importing.
--   **By view**: the reflection's mode `0x1B`;
-    a shadow view whose rasterizer state no pipeline expresses (wireframe, or no depth clip without depth clamp).
+-   **By view**: the reflection's mode `0x1B`. The shadow views leave nothing out by rasterizer state: the engine sets wireframe only
+    around the world's draws, for the console's `twf`, and setup fails on a device without depth clamp.
 -   **Caps**: a strip particle system past a snapshot's point limit loses the rest.
 
 Every such object goes through `NoteDropped` (`SceneRenderer/Render/Dropped.h`): counted by family and reason, the first names of each logged
