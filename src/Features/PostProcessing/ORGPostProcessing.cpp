@@ -535,6 +535,27 @@ namespace
 		bool operator==(const ChainSeen&) const = default;
 	};
 
+	/**
+	* @brief The chain BeforeTonemap saw. Its own object, not Impl's: the ImageSpace steps are declared on it (PostsScene) before the
+	* feature sets up.
+	*/
+	RenderGraph::Frame::Observed<ChainSeen>& ObservedChain()
+	{
+		static RenderGraph::Frame::Observed<ChainSeen> observed{ "PostProcessing.Chain" };
+		return observed;
+	}
+
+	/**
+	* @brief Whether a_seen's chain leaves its result in ImageSpace::PostedScene. Composite is last then, and under linear lighting it always
+	* draws, so its draw writes the texture whatever the effects before it do.
+	*/
+	bool PostsSceneOf(const ChainSeen& a_seen)
+	{
+		using ORGPostChain::Fusion;
+		return a_seen.single && a_seen.linear && (a_seen.fusion == Fusion::GradedLast || a_seen.fusion == Fusion::Converted) &&
+		       RenderGraph::Engine::ImageSpace::PostedScene();
+	}
+
 	/** @brief The chain's key: what it observed, the main targets' shape, and per effect in its order what Key read from the revision. */
 	struct ChainKey
 	{
@@ -657,8 +678,7 @@ struct ORGPostProcessing::Impl
 	rhi::Device device;
 	std::array<std::unique_ptr<ORGPostChain::Effect>, kSlots> effects;
 
-	// What BeforeTonemap saw, and ClearShaderCache's count. Both keys read them, so they are made before the declarations.
-	RenderGraph::Frame::Observed<ChainSeen> observed{ "PostProcessing.Chain" };
+	// ClearShaderCache's count. With ObservedChain, what both keys read, so it is made before the declarations.
 	RenderGraph::Frame::Observed<std::uint64_t> shaderGeneration{ "PostProcessing.ShaderGeneration" };
 
 	// The chain's client and its programs, declared on the effects' settings and on what is observed.
@@ -739,7 +759,7 @@ struct ORGPostProcessing::Impl
 			dependencies.push_back(RenderGraph::Frame::DependencyOf(pp.pipeline[i]->enabled));
 			effects[i]->Declare(*pp.pipeline[i], dependencies);
 		}
-		dependencies.push_back(RenderGraph::Frame::DependencyOf(observed.Var()));
+		dependencies.push_back(RenderGraph::Frame::DependencyOf(ObservedChain().Var()));
 		dependencies.push_back(RenderGraph::Frame::DependencyOf(shaderGeneration.Var()));
 		dependencies.push_back(RenderGraph::Frame::DependencyOf(RenderGraph::Frame::Vars::DisplaySize()));
 		dependencies.push_back(RenderGraph::Frame::DependencyOf(RenderGraph::Frame::Vars::RenderSize()));
@@ -755,7 +775,7 @@ struct ORGPostProcessing::Impl
 	/** @brief The chain's key for a_values, without its programs. Nullopt before BeforeTonemap observed the chain. Render thread. */
 	std::optional<ChainKey> KeyFor(const RenderGraph::Frame::Inputs& a_values)
 	{
-		const auto* seen = observed.Get(a_values);
+		const auto* seen = ObservedChain().Get(a_values);
 		if (!seen)
 			return std::nullopt;
 		namespace Targets = RenderGraph::Engine::Targets;
@@ -784,15 +804,6 @@ struct ORGPostProcessing::Impl
 		return key;
 	}
 
-	/** @brief Whether a_key's Composite can leave the result in ImageSpace::PostedScene. The effects before it decide whether it does. */
-	static bool PostsScene(const ChainKey& a_key)
-	{
-		using ORGPostChain::Fusion;
-		const auto fusion = a_key.observed.fusion;
-		return a_key.observed.single && a_key.observed.linear && !a_key.mainCopy && (fusion == Fusion::GradedLast || fusion == Fusion::Converted) &&
-		       RenderGraph::Engine::ImageSpace::PostedScene();
-	}
-
 	/** @brief ClearShaderCache's count as a_values carry it. */
 	std::uint64_t GenerationOf(const RenderGraph::Frame::Inputs& a_values) const
 	{
@@ -817,7 +828,7 @@ struct ORGPostProcessing::Impl
 		}
 		// Fusion::Converted's Composite writes kMAIN itself, or PostedScene, which a menu's tonemap needs copied. GradedLast's writes kMAIN
 		// only where it does not read it, which the build knows.
-		if (key->observed.fusion != ORGPostChain::Fusion::Converted || PostsScene(*key))
+		if (key->observed.fusion != ORGPostChain::Fusion::Converted || PostsSceneOf(key->observed))
 			source.Raster(ORGPostChain::kCopyShader, ShaderBindings::Words<CopyBlock>(), { shape.mainFormat });
 		if (key->mainCopy)
 			source.Raster(ORGPostChain::kCopyShader, ShaderBindings::Words<CopyBlock>(), { shape.mainCopyFormat });
@@ -937,7 +948,7 @@ struct ORGPostProcessing::Impl
 		next->passes = std::make_unique<RenderGraph::AnchorPasses::Builder>(FrameAnchors::Anchor::Tonemap, ORGPostChain::kClientId, ORGPostChain::kOrderBase,
 			next->latch, next->gate);
 		next->main = main;
-		if (PostsScene(a_key)) {
+		if (PostsSceneOf(a_key.observed)) {
 			const auto* scene = RenderGraph::Engine::ImageSpace::PostedScene();
 			next->posted = { RenderGraph::AnchorPasses::TextureOf(*scene), shape.mainFormat };
 			next->twins.push_back(scene);
@@ -999,13 +1010,13 @@ struct ORGPostProcessing::Impl
 						.bindings = { Bind::Srv(main), Bind::Unused(), Bind::Latch(*build->mainToCopy) },
 						.target = mainCopy });
 				}
-			} else if (next->posted && chainOutput.graph == next->posted.graph) {
+			} else if (next->posted) {
 				// The world's tonemap reads the result where it is. A menu's reads kMAIN.
 				build->postedToMain = builder.Gate();
 				build->postedCopy = builder.Latch<CopyLatch>();
 				builder.Draw({ .name = "main",
 					.program = builder.Raster(ORGPostChain::kCopyShader, ShaderBindings::Words<CopyBlock>(), { main.format }),
-					.bindings = { Bind::Srv(chainOutput), Bind::Unused(), Bind::Latch(*build->postedCopy) },
+					.bindings = { Bind::Srv(next->posted), Bind::Unused(), Bind::Latch(*build->postedCopy) },
 					.target = main,
 					.gate = build->postedToMain });
 			} else {
@@ -1252,7 +1263,7 @@ void ORGPostProcessing::BeforeTonemap(const RenderGraph::Engine::TonemapTargets&
 	s.displaySize = Util::DisplaySize();
 
 	// A change is a new key, built when the next revision starts. This frame runs the build its schedule holds.
-	s.observed.Observe(seen);
+	ObservedChain().Observe(seen);
 
 	std::string why;
 	const auto build = s.HeldBuild(why);
@@ -1281,6 +1292,17 @@ void ORGPostProcessing::BeforeTonemap(const RenderGraph::Engine::TonemapTargets&
 bool ORGPostProcessing::Ran() const
 {
 	return impl && impl->ran;
+}
+
+bool ORGPostProcessing::PostsScene(const RenderGraph::Frame::Inputs& a_values)
+{
+	const auto* seen = ObservedChain().Get(a_values);
+	return seen && PostsSceneOf(*seen);
+}
+
+RenderGraph::Frame::Dependency ORGPostProcessing::PostsSceneDependency()
+{
+	return RenderGraph::Frame::DependencyOf(ObservedChain().Var());
 }
 
 bool ORGPostProcessing::Posted() const
