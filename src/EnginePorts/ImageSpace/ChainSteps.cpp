@@ -805,9 +805,9 @@ namespace RenderGraph::Engine::ImageSpace
 			const ChainKey& key;
 			const std::int32_t kFinal;
 			const StepTexture mainDepth = StepTexture::Engine(kDepthInput | 0);
-			// The scene after the upscale, which parts 1 and 2 read: the display pair.
+			// The scene after the upscale, which parts 1 and 2 read: the display pair, or the main depth where it has the display's size.
 			const StepTexture displayMain = StepTexture::Engine(kDisplayMain);
-			const StepTexture displayDepth = StepTexture::Engine(kDisplayMainDepth);
+			const StepTexture displayDepth = key.world == key.display ? mainDepth : StepTexture::Engine(kDisplayMainDepth);
 		};
 
 		/**

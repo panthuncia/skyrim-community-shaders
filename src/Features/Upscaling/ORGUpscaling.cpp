@@ -13,6 +13,7 @@
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/DxvkImageImport.h"
+#include "EnginePorts/Targets/DisplayFill.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/UiTargets.h"
 #include "RenderGraph/Frame/Declare.h"
@@ -579,13 +580,6 @@ namespace
 		return true;
 	}
 
-	/** @brief Whether the world's targets are the display's size under a_values. */
-	template <class Values>
-	bool SameSize(const Values& a_values)
-	{
-		return a_values.Get(Vars::RenderSize()) == a_values.Get(Vars::DisplaySize());
-	}
-
 	/**
 	* @brief Render thread, at the Upscale anchor's commit: whether the run's evaluate writes the display pair's colour. The evaluate
 	* is in the post stage's build only once the build made for an SDK upscaler has switched in; until then its output is not written.
@@ -599,8 +593,8 @@ namespace
 	/** @brief How the display client fills the display pair, which everything after the upscale reads. */
 	enum class DisplayFill : std::uint8_t
 	{
-		Copy,      // the world is the display's size and no SDK upscaler runs: kMAIN and main depth copied whole, ungated
-		CopyMain,  // the world is the display's size and an SDK upscaler evaluates into DisplayColour: depth copied, and kMAIN on runs it did not
+		Copy,      // the world is the display's size and no SDK upscaler runs: Targets::DisplayFill's copies
+		CopyMain,  // the world is the display's size and an SDK upscaler evaluates into DisplayColour: its depth copy, and kMAIN on runs it did not
 		Sample,    // the world is smaller: kMAIN sampled on runs nothing upscaled, main depth sampled on every run
 	};
 
@@ -608,15 +602,14 @@ namespace
 	template <class Values>
 	DisplayFill DisplayFillOf(const Values& a_values)
 	{
-		if (!SameSize(a_values))
+		if (!Targets::DisplayFill::WorldAtDisplaySize(a_values))
 			return DisplayFill::Sample;
 		return SdkMethod(a_values.Get(Vars::UpscaleMethod())) ? DisplayFill::CopyMain : DisplayFill::Copy;
 	}
 
 	/**
 	* @brief The display pair's fill: kMAIN and main depth into DisplayColour and DisplayDepth wherever the evaluate did not write them
-	* (DisplayFill). Copy's passes run every frame the stage draws. The other fills' draws are gated, so a frame runs the anchor
-	* (ORGUpscaling::RunDisplay) when the upscale did not.
+	* (DisplayFill). A world frame runs the anchor (ORGUpscaling::RunDisplay) when the upscale did not.
 	*/
 	bool MakeDisplayClient(const std::shared_ptr<Impl>& a_impl, DisplayFill a_fill, FrameAnchors::ClientDesc& a_client)
 	{
@@ -630,17 +623,18 @@ namespace
 			logger::error("[ORG] Upscaling: the display pair or kMAIN cannot be imported; nothing after the upscale has the scene");
 			return false;
 		}
+		if (a_fill == DisplayFill::Copy) {
+			Targets::DisplayFill::Add(a_client, kDisplayClientId, kOrderBase + 10, true);
+			a_client.commit = [](const FrameAnchors::Point&) { Targets::DisplayFill::Commit(); };
+			return true;
+		}
+		const bool copyDepth = a_fill == DisplayFill::CopyMain;
 		RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::Upscale, kDisplayClientId, kOrderBase + 10, impl.latch, impl.displayGate);
 		switch (a_fill) {
 		case DisplayFill::Copy:
-			builder.Add(RenderGraph::AnchorPasses::Copy{ .name = "colour", .source = main, .target = colour });
-			builder.Add(RenderGraph::AnchorPasses::Copy{ .name = "depth", .source = depth, .target = displayDepth });
-			for (auto& pass : builder.TakeOrFatal("Upscaling"))
-				a_client.passes.push_back(std::move(pass));
-			return true;
+			break;
 		case DisplayFill::CopyMain:
 			builder.Add(RenderGraph::AnchorPasses::Copy{ .name = "colour", .source = main, .target = colour, .gate = kDisplayColourEntry });
-			builder.Add(RenderGraph::AnchorPasses::Copy{ .name = "depth", .source = depth, .target = displayDepth });
 			break;
 		case DisplayFill::Sample:
 			{
@@ -661,8 +655,10 @@ namespace
 		for (auto& pass : builder.TakeOrFatal("Upscaling"))
 			a_client.passes.push_back(std::move(pass));
 		a_client.gates = { impl.displayGate };
+		if (copyDepth)
+			Targets::DisplayFill::Add(a_client, kDisplayClientId, kOrderBase + 11, false);
 		const std::weak_ptr<Impl> weak = a_impl;
-		a_client.commit = [weak](const FrameAnchors::Point&) {
+		a_client.commit = [weak, copyDepth](const FrameAnchors::Point&) {
 			const auto impl = weak.lock();
 			if (!impl)
 				return;
@@ -670,7 +666,10 @@ namespace
 			// The evaluate wrote DisplayColour itself.
 			if (!Upscales(*impl))
 				impl->displayGate->OpenDraw(kDisplayColourEntry);
-			impl->displayGate->OpenDraw(kDisplayDepthEntry);
+			if (copyDepth)
+				Targets::DisplayFill::Commit();
+			else
+				impl->displayGate->OpenDraw(kDisplayDepthEntry);
 		};
 		return true;
 	}
@@ -1036,8 +1035,10 @@ void ORGUpscaling::RunUpscale()
 
 bool ORGUpscaling::RunDisplay()
 {
-	if (!impl || DisplayFillOf(RenderGraph::Frame::Revision::Adopted()) == DisplayFill::Copy)
+	if (!impl || DisplayFillOf(RenderGraph::Frame::Revision::Adopted()) == DisplayFill::Copy) {
+		FrameAnchors::Run(FrameAnchors::Anchor::Upscale);
 		return false;
+	}
 	const auto frame = RenderGraph::Frame::Driver::Current().frame;
 	if (impl->ranFrame == frame)
 		return false;

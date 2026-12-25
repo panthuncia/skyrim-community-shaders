@@ -102,7 +102,8 @@ public:
 	/**
 	* @brief Render thread, in a world frame after the upscale's place. With the world smaller than the display or an SDK
 	* upscaler: runs the Upscale anchor if RunUpscale did not this frame, so the display pair is filled from kMAIN and depth where
-	* nothing upscaled. True when it ran.
+	* nothing upscaled. True when it ran. Otherwise the world has the display's size, and the anchor runs for the copies
+	* (Targets::DisplayFill), without Upscaling too.
 	*/
 	bool RunDisplay();
 

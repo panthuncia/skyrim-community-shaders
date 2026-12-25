@@ -19,6 +19,7 @@
 #include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/Frame/ProgramSet.h"
+#include "EnginePorts/Targets/DisplayFill.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/FrameAnchors.h"
@@ -1993,16 +1994,8 @@ namespace RenderGraph::Engine::Skeleton
 				kDisplayFillId, RF::DependsOn(RF::Vars::DisplaySize()),
 				[](const RF::Inputs& a_in) -> std::optional<RF::Vars::Extent2D> { return a_in.Get(RF::Vars::DisplaySize()); },
 				[](const RF::Vars::Extent2D&, FrameAnchors::ClientDesc& a_client) {
-					const auto main = Targets::Slot(Targets::Colour(static_cast<std::uint32_t>(RE::RENDER_TARGET::kMAIN)));
-					const auto depth = Targets::Slot(Targets::Depth(static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN)));
-					const auto displayColour = Targets::DisplayColour();
-					const auto displayDepth = Targets::DisplayDepth();
-					if (!main || !depth || !displayColour || !displayDepth)
-						RenderGraph::Fatal("engine skeleton", "the display pair or kMAIN is not declared, so nothing after the upscale has the scene");
-					RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::Upscale, kDisplayFillId, 0);
-					builder.Add(RenderGraph::AnchorPasses::Copy{ .name = "colour", .source = main, .target = displayColour });
-					builder.Add(RenderGraph::AnchorPasses::Copy{ .name = "depth", .source = depth, .target = displayDepth });
-					a_client.passes = builder.TakeOrFatal("engine skeleton");
+					Targets::DisplayFill::Add(a_client, kDisplayFillId, 0, true);
+					a_client.commit = [](const FrameAnchors::Point&) { Targets::DisplayFill::Commit(); };
 					return true;
 				});
 		}

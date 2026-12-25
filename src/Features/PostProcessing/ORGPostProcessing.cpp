@@ -11,6 +11,7 @@
 #include "Features/PostProcessing/ColorGrading.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "RenderGraph/Fatal.h"
+#include "EnginePorts/Targets/DisplayFill.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/TonemapAnchor.h"
 #include "Globals.h"
@@ -421,13 +422,6 @@ namespace ORGPostChain
 		return FrameAnchors::EngineTexture(main);
 	}
 
-	FrameAnchors::Texture SceneDepth()
-	{
-		const auto depth = RenderGraph::Engine::Targets::Depth(static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN));
-		if (auto display = RenderGraph::Engine::Targets::DisplayTwinOf(depth))
-			return display;
-		return FrameAnchors::EngineTexture(depth);
-	}
 }
 
 namespace
@@ -545,6 +539,7 @@ namespace
 		ORGPostChain::Shape shape;
 		// The engine's slots are stable for the session, so they follow from observed.single and are not compared.
 		FrameAnchors::Texture main, mainCopy;  // mainCopy is empty when the chain reads and writes one target
+		bool worldAtDisplaySize = false;       // which depth the effects read (Targets::DisplayFill::SceneDepth)
 		std::vector<std::vector<std::uint64_t>> effects;
 		std::uint64_t generation = 0;  // ClearShaderCache's count, so a reload builds again
 		// The programs the plan of this key lists, built on the programs lane. Follows from the rest, so it is not compared.
@@ -554,7 +549,7 @@ namespace
 		{
 			return a_left.observed == a_right.observed && a_left.shape.width == a_right.shape.width && a_left.shape.height == a_right.shape.height &&
 			       a_left.shape.mainFormat == a_right.shape.mainFormat && a_left.shape.mainCopyFormat == a_right.shape.mainCopyFormat &&
-			       a_left.effects == a_right.effects && a_left.generation == a_right.generation;
+			       a_left.effects == a_right.effects && a_left.generation == a_right.generation && a_left.worldAtDisplaySize == a_right.worldAtDisplaySize;
 		}
 	};
 
@@ -739,6 +734,7 @@ struct ORGPostProcessing::Impl
 		dependencies.push_back(RenderGraph::Frame::DependencyOf(observed.Var()));
 		dependencies.push_back(RenderGraph::Frame::DependencyOf(shaderGeneration.Var()));
 		dependencies.push_back(RenderGraph::Frame::DependencyOf(RenderGraph::Frame::Vars::DisplaySize()));
+		dependencies.push_back(RenderGraph::Frame::DependencyOf(RenderGraph::Frame::Vars::RenderSize()));
 		// The first plan is empty (nothing is observed yet), so the declaration builds nothing. Later plans build on the lane.
 		chainPrograms = RenderGraph::Frame::DeclareProgram(
 			"PostProcessing::Chain", dependencies, [this](const RenderGraph::Frame::Inputs& a_values) { return PlanFor(a_values); },
@@ -766,6 +762,7 @@ struct ORGPostProcessing::Impl
 		key.shape.mainFormat = Targets::Desc(Targets::Colour(mainIndex)).Format;
 		key.shape.mainCopyFormat = seen->single ? key.shape.mainFormat : Targets::Desc(Targets::Colour(mainCopyIndex)).Format;
 		key.main = ORGPostChain::SceneMain();
+		key.worldAtDisplaySize = Targets::DisplayFill::WorldAtDisplaySize(a_values);
 		// kMAIN_COPY gets the output too, except in native mode: there it is a world target at the render size,
 		// and the chain's image is the display's. It keeps what the world wrote into it, and the input reads kMAIN, where native scenes after
 		// the upscale draw.
@@ -945,6 +942,7 @@ struct ORGPostProcessing::Impl
 		bool readsMain = build->single && linearKey;
 		if (!readsMain)
 			copyInput();
+		const auto depth = RenderGraph::Engine::Targets::DisplayFill::SceneDepth(a_key.worldAtDisplaySize);
 		for (std::size_t i = 0; i < order.size(); ++i) {
 			if (!next->failure.empty() || next->passes->Failed())
 				break;
@@ -955,7 +953,7 @@ struct ORGPostProcessing::Impl
 				readsMain = false;
 			}
 			ORGPostChain::Builder builder(*next, programSet, shape, linearKey, fusion, StepName(index));
-			auto run = effects[slot]->BuildRun(builder, { .key = a_key.effects[i], .observed = a_key.observed.words[i] });
+			auto run = effects[slot]->BuildRun(builder, { .key = a_key.effects[i], .observed = a_key.observed.words[i], .depth = depth });
 			if (!run && !builder.Failed())
 				builder.Fail("it made no run");
 			build->runs.push_back(std::move(run));

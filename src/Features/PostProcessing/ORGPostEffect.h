@@ -60,9 +60,6 @@ namespace ORGPostChain
 	/** @brief The scene the chain works on: kMAIN, which after the upscale is the display pair's colour in native mode. */
 	FrameAnchors::Texture SceneMain();
 
-	/** @brief The main depth as the chain sees it: the display pair's depth in native mode. */
-	FrameAnchors::Texture SceneDepth();
-
 	/** @brief For every effect together, per run. */
 	inline constexpr std::uint32_t kLatchBytes = 16384;
 
@@ -468,6 +465,7 @@ namespace ORGPostChain
 	{
 		std::span<const std::uint64_t> key;       // from Key
 		std::span<const std::uint64_t> observed;  // from Update, as the revision carries them
+		FrameAnchors::Texture depth;              // BuildRun only: the scene's depth after the upscale
 	};
 
 	/** @brief One per pipeline slot for the session. Never keep the sub-feature, since PostProcessing::SetupResources makes new ones. */

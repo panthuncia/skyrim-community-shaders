@@ -780,10 +780,7 @@ namespace ORGPostChain
 			{
 				auto& lens = static_cast<PhysicalLens&>(a_feature);
 				lens.SanitizeSettings();
-				depth = SceneDepth();
-				if (!depth)
-					return "the main depth cannot be imported";
-				// As Draw, the aspect of the chain's input, which has kMAIN's adopted size. The depth's slot is stable, so it is not observed.
+				// As Draw, the aspect of the chain's input, which has kMAIN's adopted size.
 				namespace Targets = RenderGraph::Engine::Targets;
 				const auto mainDesc = Targets::Desc(Targets::Colour(static_cast<std::uint32_t>(RE::RENDER_TARGETS::kMAIN)));
 				if (!mainDesc.Width)
@@ -849,7 +846,7 @@ namespace ORGPostChain
 					r.focusGate = a_builder.Gate();
 					a_builder.Dispatch({ .name = "focus",
 						.program = a_builder.Compute(kFocusShader, ShaderBindings::Words<FocusBlock>(), {}, L"UpdateFocus"),
-						.bindings = { Bind::Shared(), Bind::Latch(r.focusConstants), Bind::Srv(depth), Bind::Unused(), Bind::Handle(sampler.Index()), Bind::Uav(focus->Graph()) },
+						.bindings = { Bind::Shared(), Bind::Latch(r.focusConstants), Bind::Srv(a_inputs.depth), Bind::Unused(), Bind::Handle(sampler.Index()), Bind::Uav(focus->Graph()) },
 						.gate = r.focusGate });
 				}
 				// Every run copies it, so a kept recording can replay it. Commit takes it only while the camera is active.
@@ -1551,7 +1548,6 @@ namespace ORGPostChain
 
 			RenderGraph::Frame::Vars::Var<std::uint32_t> ghostsVariable;  // Derived.PostProcessing.PhysicalLens.ghosts: Intensity above zero
 			RenderGraph::Frame::DeclaredProgram<ComputeProgram> generateMips;
-			FrameAnchors::Texture depth;
 			float aspect = 16.f / 9.f;
 
 			// The persistent resources, for the session. The sized ones are per chain size.

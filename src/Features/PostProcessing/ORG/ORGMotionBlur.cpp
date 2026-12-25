@@ -90,16 +90,15 @@ namespace ORGPostChain
 
 			const char* Update(PostProcessFeature&, std::vector<std::uint64_t>&) override
 			{
-				depth = SceneDepth();
 				motion = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMOTION_VECTOR));
-				if (!depth || !motion)
-					return "the main depth or the motion vectors cannot be imported";
+				if (!motion)
+					return "the motion vectors cannot be imported";
 				return nullptr;
 			}
 
 			void Programs(ProgramSource& a_programs, const EffectInputs&) override { LoadPrograms(a_programs); }
 
-			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs&) override
+			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs& a_inputs) override
 			{
 				const auto& shape = a_builder.GetShape();
 				if (!Prepare(a_builder))
@@ -133,7 +132,7 @@ namespace ORGPostChain
 					.groups = { kGridGroups, kGridGroups, 1 } });
 				a_builder.Dispatch({ .name = "blur",
 					.program = std::move(programs.blur),
-					.bindings = { Bind::Srv(input), Bind::Srv(motion), Bind::Srv(*neighborMax), Bind::Srv(depth), Bind::Uav(image),
+					.bindings = { Bind::Srv(input), Bind::Srv(motion), Bind::Srv(*neighborMax), Bind::Srv(a_inputs.depth), Bind::Uav(image),
 						Bind::Handle(linearSampler.Index()), Bind::Handle(pointSampler.Index()), Bind::Latch(blur) },
 					.groups = { (width + 7) >> 3, (height + 7) >> 3, 1 } });
 				a_builder.SetCurrent(image);
@@ -186,7 +185,7 @@ namespace ORGPostChain
 			}
 
 			// The engine's slots, stable for the session. The build binds them.
-			FrameAnchors::Texture depth, motion;
+			FrameAnchors::Texture motion;
 			org::OwnedDescriptorBinding linearSampler, pointSampler;
 			RenderGraph::Frame::DeclaredTexture2D horizontal;
 			std::unique_ptr<GraphResources::Texture2D> vertical, neighborMax;
