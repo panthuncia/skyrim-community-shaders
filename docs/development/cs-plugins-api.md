@@ -29,7 +29,7 @@ Related pages, not repeated here:
   - CS's ImGui backend on the graph (`src/RenderGraph/ImGuiBasicRHI.h`), one static state for CS's own context;
   - the frame camera (`src/Snapshot/FrameCamera.h`) and the UI command stream (`src/Snapshot/UiCommandStream.h`);
   - DCLF's internal API (`src/SceneRenderer/Api/`): object contributors, draw families, late poses.
-- **SWF** (`extern/SceneWriterFramework/include/swf/swf.h`, ABI 1.8). Its own provider DLL, found with `SWF_Connect`. Plugins
+- **SWF** (`extern/SceneWriterFramework/include/swf/swf.h`, ABI 2). Its own provider DLL, found with `SWF_Connect`. Plugins
   report direct stores with `NotifyWritten(object, fields)` or make them with `Write(kind, object, value)`. Renderers subscribe to
   its events. DCLF and the simulation publication are its consumers in CS.
 - **`src/Compat`**: the registry of known mods by DLL (`Compat::IsLoaded`), one file per workaround, and the mods whose

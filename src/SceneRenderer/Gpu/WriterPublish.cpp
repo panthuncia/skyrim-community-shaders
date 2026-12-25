@@ -1152,9 +1152,6 @@ namespace SceneRenderer::WriterPublish
 					{ SWF_HOOK_ANIMATED_CELL_OBJECTS, &OnAnimatedCellObjects, SWF_PHASE_PRE | SWF_PHASE_POST },
 					{ SWF_HOOK_UPDATE_CELL_NODE, &OnUpdateCellNode, SWF_PHASE_PRE | SWF_PHASE_POST },
 				};
-				const auto* api = SceneWriter::Api();
-				if (!api || api->abiMinor < 7)
-					::RenderGraph::Fatal("simulation snapshot", "the objects family needs SceneWriterFramework ABI minor 7 (SWF_HOOK_ANIMATED_CELL_OBJECTS)");
 				for (const auto& call : calls)
 					if (!SceneWriter::SubscribeCall(call.hook, call.handler, call.phases))
 						::RenderGraph::Fatal("simulation snapshot", fmt::format("SceneWriterFramework refused the objects family's call hook {}", call.hook));
@@ -1526,9 +1523,8 @@ namespace SceneRenderer::WriterPublish
 	void SubscribeObjectWriters()
 	{
 		Objects::SubscribeWriters();
-		const auto* api = SceneWriter::Api();
-		if (!api || api->abiMinor < 8 || !SceneWriter::SubscribeCall(SWF_HOOK_OBJECT_UPDATE, &OnObjectUpdate, SWF_PHASE_POST))
-			::RenderGraph::Fatal("simulation snapshot", "the actor and scene families need SceneWriterFramework's object update (SWF_HOOK_OBJECT_UPDATE, ABI minor 8)");
+		if (!SceneWriter::SubscribeCall(SWF_HOOK_OBJECT_UPDATE, &OnObjectUpdate, SWF_PHASE_POST))
+			::RenderGraph::Fatal("simulation snapshot", "the actor and scene families need SceneWriterFramework's object update (SWF_HOOK_OBJECT_UPDATE)");
 	}
 
 	const ObjectTable* ReadObjects(const Simulation::Publication::Step* a_step)

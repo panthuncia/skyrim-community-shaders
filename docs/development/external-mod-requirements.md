@@ -11,12 +11,12 @@ changes are small and do not affect the game without DCLF.
 ## Reporting writes through SWF
 
 A plugin connects to SWF with `swf_loader.h` (`extern/SceneWriterFramework/include/swf/`). SWF is optional: when no provider is
-loaded, `SWF_Connect` returns null and the plugin carries on as before.
+loaded, or it does not serve the ABI of the plugin's headers, `SWF_Connect` returns null and the plugin carries on as before.
 
 ```c
 #include "swf/swf_loader.h"
 
-static const SWF_Api* swf = SWF_Connect(2);  /* abiMinor 2 for Write; NotifyWritten needs 0 */
+static const SWF_Api* swf = SWF_Connect(SWF_ABI_MINOR);  /* at kPostPostLoad or later */
 
 /* After a direct store, on the thread that made it: */
 if (swf)
