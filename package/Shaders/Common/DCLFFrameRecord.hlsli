@@ -29,7 +29,7 @@ cbuffer DCLFFramePush : register(b191)
 #	if defined(DCLF_D3D12_SHADOW_FRAME)
 	// ShadowViewPass on D3D12: the view block's ref (PerTechnique, b0) and its VS_PerFrame copy's (b12), words 4-7.
 	uint4 DCLFShadowPushViewBlocks : packoffset(c1);
-	// The zero block's ref, then SharedData's constant buffer view (b5; the second word 0), words 8-11.
+	// The zero block's ref, SharedData's constant buffer view (b5), then the frame record's, words 8-11.
 	uint4 DCLFShadowPushArena : packoffset(c2);
 	// FeatureData's constant buffer view (b6; the second word 0), words 12-13.
 	uint2 DCLFShadowPushFeatureData : packoffset(c3.x);
@@ -51,15 +51,20 @@ static const uint kDCLFBackingMaterialRows = 2;
 static const uint kDCLFBackingAnimatedRows = 3;
 static const uint kDCLFBackingShadowRows = 4;
 
-#	if defined(DCLF_D3D12_FRAME) && !defined(DCLF_D3D12_SHADOW_FRAME) && !defined(__spirv__)
-// A D3D12 main layout build reads the record as a bound constant buffer, after the pass-wide blocks in their table (DrawPipelines.h,
-// kFrameTableRecord). Its heap indices are then constants of the draw: a raw load of each would hold a register from the stage's
-// start to the texture's last read.
+#	if defined(DCLF_D3D12_FRAME) && !defined(__spirv__)
+// A D3D12 build reads the record as a constant buffer: a main layout's is bound, after the pass-wide blocks in their table
+// (DrawPipelines.h, kFrameTableRecord), and a shadow view's is in the heap at a push word's index (kShadowPushRecordView). Its heap
+// indices are then constants of the draw: a raw load of each would hold a register from the stage's start to the texture's last read,
+// and a shadow view's alpha-tested pixel stage would wait for it before its only sample.
 struct DCLFFrameRecordBlock
 {
 	uint4 Rows[64];  // DrawBindings
 };
+#		if defined(DCLF_D3D12_SHADOW_FRAME)
+static ConstantBuffer<DCLFFrameRecordBlock> DCLFFrameRecordView = ResourceDescriptorHeap[DCLFShadowPushArena.w];
+#		else
 ConstantBuffer<DCLFFrameRecordBlock> DCLFFrameRecordView : register(b16, space9);
+#		endif
 // a_byte and a_backing are literals, or uniform.
 uint DCLFFrameRecordWord(uint a_byte) { return DCLFFrameRecordView.Rows[a_byte >> 4][(a_byte >> 2) & 3u]; }
 

@@ -107,6 +107,8 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kShadowPushWords = 14;
 	inline constexpr std::uint32_t kShadowPushFrameRecord = 0, kShadowPushFrameRecordRef = 2, kShadowPushViewBlock = 4, kShadowPushPerFrame = 6, kShadowPushZeros = 8,
 								   kShadowPushSharedData = 10, kShadowPushFeatureData = 12;
+	// D3D12 only, whose SharedData word is a view index and leaves the next one free: the frame record's constant buffer view.
+	inline constexpr std::uint32_t kShadowPushRecordView = kShadowPushSharedData + 1;
 	static_assert(kShadowPushFrameRecordRef == kFramePushRecordRef, "Common/DCLFFrameRecord.hlsli reads both at one word");
 	inline constexpr std::uint32_t kPerFrameVertexRegister = 12;  // ViewProj at c8
 	inline constexpr std::uint32_t kSharedDataRegister = 5;  // bound by Community Shaders

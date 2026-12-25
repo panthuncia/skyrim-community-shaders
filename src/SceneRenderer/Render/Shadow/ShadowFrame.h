@@ -176,9 +176,9 @@ namespace SceneRenderer::Draws
 		GrowableRows viewBlocks;
 		std::uint64_t constantsAddress = 0;
 		RenderGraph::BufferRef constantsRef;
-		// D3D12 only. CBVs for SharedData and FeatureData, which a view's push words name. Null on Vulkan.
+		// D3D12 only. CBVs for SharedData, FeatureData and the frame record, which a view's push words name. Null on Vulkan.
 		std::shared_ptr<const FrameBlockViews> blockViews;
-		std::array<std::uint32_t, 2> blockViewIndices{};
+		std::array<std::uint32_t, 3> blockViewIndices{};
 		// One dispatch culls every view of the epoch.
 		std::shared_ptr<const ComputeProgram> buildDraws;
 		// The engine's shadow map arrays, imported again when the engine recreates them.
