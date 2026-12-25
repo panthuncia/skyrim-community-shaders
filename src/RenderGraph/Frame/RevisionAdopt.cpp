@@ -7,7 +7,6 @@
 #include <OpenRenderGraph/Host/GpuPoint.h>
 #include <OpenRenderGraph/Host/GraphHostClass.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
-#include <OpenRenderGraph/Runtime.h>
 #include <Render/PublicationBindingBundle.h>
 
 namespace RenderGraph::Frame::Revision
@@ -98,44 +97,47 @@ namespace RenderGraph::Frame::Revision
 		}
 
 		/**
-		* @brief The driver workaround's step at a size change (OpenRenderGraph/DriverWorkarounds.h): writes the revision's new versions into
-		* the descriptor slots of the versions they replace.
+		* @brief The driver workaround's step (OpenRenderGraph/DriverWorkarounds.h): writes the revision's new versions into the descriptor
+		* slots of the versions they replace.
 		*
-		* Frames in flight read the old versions through these slots, so the GPU must finish them first. The submission thread is
-		* emptied, because its lists have not reached a queue yet. That thread waits for nothing the render thread still has to do:
-		* it holds only earlier frames here. Nothing of the revision was submitted, so an idle GPU is all the synchronization the new
-		* versions need, and no barrier follows. Render thread, before anything of the revision is adopted.
+		* The wait can't deadlock: at this point the submission thread holds only earlier frames, and nothing they wait for is still to
+		* be done by the render thread. Nothing of the revision was submitted, so an idle GPU is all the synchronization the new
+		* versions need. Render thread, once nothing can refuse the revision any more and before any of it is adopted.
 		*/
 		void WriteKeptSlots(const PreparedRevision& a_revision)
 		{
 			ZoneScopedN("CS.Frame.Revision.WriteKeptSlots");
-			using Clock = std::chrono::steady_clock;
-			const auto ms = [](Clock::duration a_time) { return std::chrono::duration<double, std::milli>(a_time).count(); };
-			const auto start = Clock::now();
-			a_revision.host->DrainSubmissions("a size change that keeps descriptor slots");
-			const auto drained = Clock::now();
-			org::host::GetRuntime(*a_revision.host).WaitForShaderQueues();
-			const auto idle = Clock::now();
-			std::uint32_t resources = 0, same = 0, other = 0;
-			std::string moved;
-			const auto write = [&](org::Resource* a_old, org::Resource& a_new, const std::string& a_name) {
-				(void)org::WriteKeptSlots(a_new);
-				++resources;
-				const auto [kept, fresh] = a_old ? CompareSlots(*a_old, a_new) : std::pair<std::uint32_t, std::uint32_t>{};
-				same += kept;
-				other += fresh;
-				if (fresh || !a_old)
-					moved += fmt::format("{}{} ({} of {})", moved.empty() ? "" : ", ", a_name, fresh, kept + fresh);
+			struct Pair
+			{
+				std::shared_ptr<org::Resource> old;
+				const std::string* name;
 			};
-			for (std::size_t i = 0; i < a_revision.versions.size(); ++i)
-				write(a_revision.versions[i].slot->CurrentResource().get(), *a_revision.versions[i].resource, a_revision.names[i]);
+			std::vector<Pair> replaced;
+			std::vector<org::Resource*> made;
+			for (std::size_t i = 0; i < a_revision.versions.size(); ++i) {
+				replaced.push_back({ a_revision.versions[i].slot->CurrentResource(), &a_revision.names[i] });
+				made.push_back(a_revision.versions[i].resource.get());
+			}
 			if (a_revision.buffers)
 				for (const auto& entry : a_revision.buffers->buffers)
-					if (const auto buffer = entry.buffer.lock(); buffer && entry.version->buffer)
-						write(buffer->Get().get(), *entry.version->buffer, entry.name);
-			logger::info("[ORG] frame revision {}: NVIDIA D3D12 driver workaround, {} resources keep {} descriptor slots over the size change, {} slots are new [{}]; "
+					if (const auto buffer = entry.buffer.lock(); buffer && entry.version->buffer) {
+						replaced.push_back({ buffer->Get(), &entry.name });
+						made.push_back(entry.version->buffer.get());
+					}
+			const auto waited = org::host::TakeOverSlots(*a_revision.host, made);
+			std::uint32_t same = 0, other = 0;
+			std::string moved;
+			for (std::size_t i = 0; i < made.size(); ++i) {
+				const auto [kept, fresh] = replaced[i].old ? CompareSlots(*replaced[i].old, *made[i]) : std::pair<std::uint32_t, std::uint32_t>{};
+				same += kept;
+				other += fresh;
+				if (fresh || !replaced[i].old)
+					moved += fmt::format("{}{} ({} of {})", moved.empty() ? "" : ", ", *replaced[i].name, fresh, kept + fresh);
+			}
+			logger::info("[ORG] frame revision {}: NVIDIA D3D12 driver workaround, {} resources keep {} descriptor slots over {}, {} slots are new [{}]; "
 						 "waited {:.2f} ms for the submission thread and {:.2f} ms for the GPU, wrote the slots in {:.2f} ms",
-				a_revision.serial, resources, same, other, moved.empty() ? "none" : moved, ms(drained - start), ms(idle - drained), ms(Clock::now() - idle));
+				a_revision.serial, made.size(), same, a_revision.layout ? fmt::format("the move to frame placement {} after a size change", a_revision.layout->Id()) : std::string("the size change"),
+				other, moved.empty() ? "none" : moved, waited.submissionMs, waited.gpuMs, waited.writeMs);
 		}
 
 		/**
@@ -148,6 +150,10 @@ namespace RenderGraph::Frame::Revision
 			NoteNewInput(a_coordinator);
 			if (revision->keepsSlots && (!revision->versions.empty() || revision->buffers))
 				WriteKeptSlots(*revision);
+			if (revision->layout)
+				a_coordinator.sizeMoves.PlacementAdopted(!revision->layout->Emptied().empty());
+			else if (revision->keepsSlots)
+				a_coordinator.sizeMoves.SizeAdopted();
 			std::uint32_t fragmentCount = 0;
 			for (const auto& fragment : a_fragments)
 				fragmentCount += fragment ? 1 : 0;

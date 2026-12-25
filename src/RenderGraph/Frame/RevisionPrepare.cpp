@@ -234,7 +234,7 @@ namespace RenderGraph::Frame::Revision
 			for (const auto& changed : a_layout->ChangedVersions(a_host.AdoptedFramePlacement().get())) {
 				auto* twin = GraphResources::FindBySlot(changed.slotID);
 				const auto extent = twin ? twin->CurrentExtent() : Extent{};
-				auto plan = twin ? twin->PlanPrepare(extent, a_layout) : nullptr;
+				auto plan = twin ? twin->PlanPrepare(extent, a_layout, a_job.keepsSlots) : nullptr;
 				if (!plan) {
 					// Its versions stay in memory of their own, so the place is left empty.
 					if (changed.placed && unknown++ == 0)
@@ -406,8 +406,12 @@ namespace RenderGraph::Frame::Revision
 				job->firstInput = (std::min)(job->firstInput, a_coordinator.variablesFirstChange);
 			// A new frame placement, when nothing else waits: it is never urgent.
 			if (host && !variablesChanged && job->needs.empty() && job->plans.empty() && job->bufferRequests.empty() && job->textureRequests.empty())
-				if (auto layout = LayoutToAdopt(*host))
+				if (auto layout = LayoutToAdopt(*host)) {
+					// It moves textures that the size change just made. Any other move takes new slots and waits for nothing.
+					if (org::host::GetRuntime(*host).KeepsSlotsAcrossSizeChange() && a_coordinator.sizeMoves.Follows(!layout->Emptied().empty()))
+						job->keepsSlots = true;
 					PlanLayout(*job, *host, std::move(layout));
+				}
 			const bool lane = !job->plans.empty() || !job->bufferRequests.empty() || !job->textureRequests.empty();
 			if (!lane && !(host && FrameAnchors::StagedStages()) && !variablesChanged && job->needs.empty() && !job->layout) {
 				s_spare = std::move(job);
