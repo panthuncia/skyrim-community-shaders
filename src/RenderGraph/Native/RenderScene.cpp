@@ -439,6 +439,11 @@ namespace RenderGraph::Engine::Native::Scene
 				RenderGraph::Fatal("native frame skeleton", "Main::DrawFrame drew the world before any game update's snapshot");
 			ZoneScopedN("CS.Native.RenderScene");
 			globals::state->BeginPerfEvent("Player View");
+			// The capture runs SetupSunAndSky for world snapshots only. A menu's frozen background is the world drawn without one, so it runs
+			// here, where the engine has it: it also gives the first-person shift the player's current first-person root. That
+			// root is null when a menu is open at a session's first world frame, and a freed one after a load or a new player model.
+			if (snapshot->kind != Snapshot::FrameKind::World)
+				WaterEffects::SetupSunAndSky();
 			const auto prepared = PrepareFrame(a_main, *player, camera, *snapshot);
 			// The engine's place for stage 5 is after the caster selection, before the shadow maps.
 			Snapshot::ReleaseWritersInRender(5);
