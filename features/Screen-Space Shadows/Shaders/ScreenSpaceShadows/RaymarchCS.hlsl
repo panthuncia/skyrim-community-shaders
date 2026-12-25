@@ -40,12 +40,12 @@ struct RaymarchConstants
 // PointBorderSampler: a point sampler, with Wrap Mode set to Clamp-To-Border-Color (D3D12_TEXTURE_ADDRESS_MODE_BORDER), and Border Color set to "FarDepthValue" (typically zero), or some other far-depth value out of DepthBounds.
 // If you have issues where invalid shadows are appearing from off-screen, it is likely that this sampler is not correctly setup.
 // PerFrame: the dispatch's values. D3D11 updates the constant buffer before each dispatch; ORG
-// reads them from the execution's latch region (ORGScreenSpaceShadows.cpp).
+// binds a view of the execution's latch region (ORGScreenSpaceShadows.cpp).
 #define RAYMARCH_RESOURCES(X)                           \
 	X(SRV, RAYMARCH_DEPTH_TEXTURE, DepthTexture, 0)     \
 	X(UAV, RWTexture2D<unorm float2>, OutputTexture, 0) \
 	X(SAMPLER, SamplerState, PointBorderSampler, 0)     \
-	X(LATCH, RaymarchConstants, PerFrame, 1)
+	X(CBUFFER, RaymarchConstants, PerFrame, 1)
 ORG_PUSH_BLOCK(RAYMARCH_RESOURCES(ORG_HANDLE))
 RAYMARCH_RESOURCES(ORG_RESOURCE)
 
@@ -55,20 +55,20 @@ RAYMARCH_RESOURCES(ORG_RESOURCE)
 	DispatchParameters parameters;
 	parameters.SetDefaults();
 
-	parameters.LightCoordinate = PerFrame.LightCoordinate;
-	parameters.WaveOffset = PerFrame.WaveOffset;
+	parameters.LightCoordinate = ORG_CB(PerFrame).LightCoordinate;
+	parameters.WaveOffset = ORG_CB(PerFrame).WaveOffset;
 	parameters.FarDepthValue = 1;
 	parameters.NearDepthValue = 0;
-	parameters.InvDepthTextureSize = PerFrame.InvDepthTextureSize;
+	parameters.InvDepthTextureSize = ORG_CB(PerFrame).InvDepthTextureSize;
 	parameters.DepthTexture = DepthTexture;
 	parameters.OutputTexture = OutputTexture;
 	parameters.PointBorderSampler = PointBorderSampler;
 
-	parameters.SurfaceThickness = PerFrame.SurfaceThickness;
-	parameters.BilinearThreshold = PerFrame.BilinearThreshold;
-	parameters.ShadowContrast = PerFrame.ShadowContrast;
+	parameters.SurfaceThickness = ORG_CB(PerFrame).SurfaceThickness;
+	parameters.BilinearThreshold = ORG_CB(PerFrame).BilinearThreshold;
+	parameters.ShadowContrast = ORG_CB(PerFrame).ShadowContrast;
 
-	parameters.DynamicRes = PerFrame.DynamicRes;
+	parameters.DynamicRes = ORG_CB(PerFrame).DynamicRes;
 
 	parameters.UsePrecisionOffset = true;
 

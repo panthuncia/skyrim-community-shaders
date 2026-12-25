@@ -122,7 +122,7 @@ float4 SSSSBlurCS(
 	float depthM = DepthTexture.SampleLevel(PointSampler, texcoord, 0).r;
 	depthM = SharedData::GetScreenDepth(depthM);
 
-	float2 profile = humanProfile ? PerFrameSSS.HumanProfile.xy : PerFrameSSS.BaseProfile.xy;
+	float2 profile = humanProfile ? ORG_CB(PerFrameSSS).HumanProfile.xy : ORG_CB(PerFrameSSS).BaseProfile.xy;
 	uint kernelOffset = humanProfile ? SSSS_N_SAMPLES : 0;
 
 	// Accumulate center sample, multiplying it with its gaussian weight:
@@ -130,7 +130,7 @@ float4 SSSSBlurCS(
 	colorBlurred.rgb *= SSSKernel(kernelOffset).rgb;
 
 	// World-space width
-	float distanceToProjectionWindow = 1.0 / tan(0.5 * radians(PerFrameSSS.SSSS_FOVY));
+	float distanceToProjectionWindow = 1.0 / tan(0.5 * radians(ORG_CB(PerFrameSSS).SSSS_FOVY));
 	float scale = distanceToProjectionWindow / depthM;
 
 	// Calculate the final step to fetch the surrounding pixels:
@@ -146,8 +146,8 @@ float4 SSSSBlurCS(
 	float2x2 rotationMatrix = float2x2(cos(jitter), sin(jitter), -sin(jitter), cos(jitter));
 
 	// ColorTexture holds nothing defined outside the rect the passes ran over.
-	float2 rectMin = (PerFrameSSS.SkinRect.xy + 0.5) * SharedData::BufferDim.zw;
-	float2 rectMax = (PerFrameSSS.SkinRect.zw - 0.5) * SharedData::BufferDim.zw;
+	float2 rectMin = (ORG_CB(PerFrameSSS).SkinRect.xy + 0.5) * SharedData::BufferDim.zw;
+	float2 rectMax = (ORG_CB(PerFrameSSS).SkinRect.zw - 0.5) * SharedData::BufferDim.zw;
 
 	// Accumulate the other samples:
 	for (uint i = kernelOffset + 1; i < kernelOffset + SSSS_N_SAMPLES; i++) {
