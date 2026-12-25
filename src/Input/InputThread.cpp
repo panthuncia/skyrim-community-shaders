@@ -1,5 +1,6 @@
 #include "Input/InputThread.h"
 
+#include "Input/CursorClip.h"
 #include "Input/CursorGate.h"
 #include "Input/Seqlock.h"
 
@@ -123,6 +124,7 @@ namespace Input::Thread
 			bool loggedFallback = false;
 			std::vector<std::string> loggedTakers;
 			void* device = nullptr;  // the game's DirectInput mouse, with the thread's own reference
+			CursorClip::Held clip;
 		};
 
 		void Fallback(Worker& a_worker, const char* a_why)
@@ -346,45 +348,60 @@ namespace Input::Thread
 			logger::info("[Input] the mouse is read with Raw Input (Camera Latency Fix setting)");
 		}
 
-		void ReleaseClip()
+		/** @brief Confines the cursor, hidden by the game or shown by CS's menu, to the game's window while it has the focus. */
+		void UpdateClip(Worker& a_worker, HWND a_foreground)
 		{
 			auto& state = Get();
-			if (state.clipped.exchange(false, std::memory_order_acq_rel)) {
-				ClipCursor(nullptr);
-				state.clipReleases.fetch_add(1, std::memory_order_relaxed);
-			}
-		}
-
-		/**
-		 * @brief Confines the cursor, hidden or shown by CS's menu, to the game's window while it has the foreground and is not paused; releases it otherwise.
-		 */
-		void UpdateClip(HWND a_foreground)
-		{
-			auto& state = Get();
+			auto& held = a_worker.clip;
 			const auto game = static_cast<HWND>(state.gameWindow.load(std::memory_order_acquire));
-			CURSORINFO cursor{ sizeof(CURSORINFO) };
-			const bool hidden = GetCursorInfo(&cursor) && !(cursor.flags & CURSOR_SHOWING);
-			RECT rect{};
-			const bool confinable = hidden || state.menuCursor.load(std::memory_order_acquire);
-			bool want = game && a_foreground == game && confinable && state.clipAllowed.load(std::memory_order_acquire) && !IsIconic(game) && GetClientRect(game, &rect);
-			if (want) {
-				POINT topLeft{ rect.left, rect.top }, bottomRight{ rect.right, rect.bottom };
-				want = ClientToScreen(game, &topLeft) && ClientToScreen(game, &bottomRight);
-				rect = { topLeft.x, topLeft.y, bottomRight.x, bottomRight.y };
-				want = want && rect.right > rect.left && rect.bottom > rect.top;
-			}
-			if (!want) {
-				ReleaseClip();
+			CursorClip::Facts facts;
+			facts.wanted = game && a_foreground == game && state.clipAllowed.load(std::memory_order_acquire) &&
+			               (CursorGate::Hidden() || state.menuCursor.load(std::memory_order_acquire)) && !CursorGate::InWindowLoop() && !IsIconic(game);
+			if (!facts.wanted && !held.held)
 				return;
+			if (facts.wanted) {
+				RECT rect{};
+				POINT topLeft{}, bottomRight{};
+				facts.wanted = GetClientRect(game, &rect);
+				topLeft = { rect.left, rect.top };
+				bottomRight = { rect.right, rect.bottom };
+				facts.wanted = facts.wanted && ClientToScreen(game, &topLeft) && ClientToScreen(game, &bottomRight);
+				facts.client = { topLeft.x, topLeft.y, bottomRight.x, bottomRight.y };
+				facts.wanted = facts.wanted && !IsRectEmpty(&facts.client);
 			}
-			RECT current{};
-			GetClipCursor(&current);
-			if (state.clipped.load(std::memory_order_acquire) && EqualRect(&current, &rect))
+			// Neither is known on the secure desktop (a lock screen, a UAC prompt).
+			if (!GetClipCursor(&facts.clip) || !GetCursorPos(&facts.cursor))
 				return;
-			if (ClipCursor(&rect)) {
-				if (!state.clipped.exchange(true, std::memory_order_acq_rel))
-					state.clips.fetch_add(1, std::memory_order_relaxed);
+			for (const int button : { VK_LBUTTON, VK_RBUTTON, VK_MBUTTON })
+				facts.buttonDown = facts.buttonDown || (GetAsyncKeyState(button) & 0x8000);
+
+			switch (CursorClip::Decide(held, facts)) {
+			case CursorClip::Action::Keep:
+				return;
+			case CursorClip::Action::Forget:
+				held = {};
+				break;
+			case CursorClip::Action::Take:
+				if (!ClipCursor(&facts.client))
+					return;
+				if (!GetClipCursor(&facts.clip))
+					return;
+				// The gate drops the call when the focus has just left.
+				if (RECT inside{}; IntersectRect(&inside, &facts.clip, &facts.client) && EqualRect(&inside, &facts.clip)) {
+					if (!held.held)
+						state.clips.fetch_add(1, std::memory_order_relaxed);
+					held = { true, facts.client, facts.clip };
+				} else {
+					held = {};
+				}
+				break;
+			case CursorClip::Action::Release:
+				ClipCursor(nullptr);
+				held = {};
+				state.clipReleases.fetch_add(1, std::memory_order_relaxed);
+				break;
 			}
+			state.clipped.store(held.held, std::memory_order_release);
 		}
 
 		void Step(Worker& a_worker)
@@ -446,11 +463,9 @@ namespace Input::Thread
 
 			// The window thread may be busy when the focus leaves, and a clip another module set has to go too.
 			CursorGate::ReleaseIfUnfocused();
-			if (!sample.foreground)
-				ReleaseClip();
-			else if (now - a_worker.lastClipCheck >= static_cast<std::int64_t>(frequency / 200.0)) {
+			if (!sample.foreground || now - a_worker.lastClipCheck >= static_cast<std::int64_t>(frequency / 200.0)) {
 				a_worker.lastClipCheck = now;
-				UpdateClip(foreground);
+				UpdateClip(a_worker, foreground);
 			}
 
 			sample.time = now;
@@ -531,7 +546,10 @@ namespace Input::Thread
 			CloseHandle(thread);
 		else
 			SKSE::stl::report_and_fail("Input thread: CreateThread failed");
-		std::atexit(&ReleaseClip);
+		std::atexit([] {
+			if (Get().clipped.exchange(false, std::memory_order_acq_rel))
+				ClipCursor(nullptr);
+		});
 	}
 
 	bool Running()
