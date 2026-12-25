@@ -23,7 +23,7 @@ namespace Testing
 			a_object->SetAppCulled(a_hidden);
 		}
 
-		/** @brief The object of a_name in the player's 3D, or for "body" the largest skinned shape. */
+		/** @brief The object of a_name in the player's 3D, or for "body" the largest skinned shape, RaceMenu's overlays ("[Ovl", "[SOvl") left out. */
 		RE::NiAVObject* PlayerPart(bool a_firstPerson, std::string_view a_name)
 		{
 			auto* player = RE::PlayerCharacter::GetSingleton();  // engine-read: a main thread task of the test runner
@@ -34,14 +34,14 @@ namespace Testing
 				return root->GetObjectByName(RE::BSFixedString(a_name));
 			RE::NiAVObject* largest = nullptr;
 			RE::BSVisit::TraverseScenegraphGeometries(root, [&](RE::BSGeometry* a_geometry) {
-				if (a_geometry->GetGeometryRuntimeData().skinInstance && (!largest || a_geometry->worldBound.radius > largest->worldBound.radius))
+				if (a_geometry->GetGeometryRuntimeData().skinInstance && !std::string_view(a_geometry->name.c_str()).contains("Ovl") && (!largest || a_geometry->worldBound.radius > largest->worldBound.radius))
 					largest = a_geometry;
 				return RE::BSVisit::BSVisitControl::kContinue;
 			});
 			return largest;
 		}
 
-		/** @brief The static that covers the most of the view ahead of the player, near ones that would hold the camera left out. */
+		/** @brief The static that covers the most of the view ahead of the player, near ones that would hold the camera and those off its middle left out. */
 		RE::NiPointer<RE::TESObjectREFR> StaticAhead()
 		{
 			auto* player = RE::PlayerCharacter::GetSingleton();  // engine-read: a main thread task of the test runner
@@ -59,7 +59,7 @@ namespace Testing
 					const auto offset = root->worldBound.center - player->GetPosition();
 					const float distance = offset.Length();
 					const float size = distance > 0.0f ? root->worldBound.radius / distance : 0.0f;
-					if (distance > 200.0f && size < 0.8f && size > most && offset.Dot(ahead) > 0.9f * distance) {
+					if (distance > 400.0f && size < 2.0f && size > most && offset.Dot(ahead) > 0.96f * distance) {
 						most = size;
 						best.reset(a_reference);
 					}
