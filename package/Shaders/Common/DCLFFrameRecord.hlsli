@@ -51,11 +51,27 @@ static const uint kDCLFBackingMaterialRows = 2;
 static const uint kDCLFBackingAnimatedRows = 3;
 static const uint kDCLFBackingShadowRows = 4;
 
+#	if defined(DCLF_D3D12_FRAME) && !defined(DCLF_D3D12_SHADOW_FRAME) && !defined(__spirv__)
+// A D3D12 main layout build reads the record as a bound constant buffer, after the pass-wide blocks in their table (DrawPipelines.h,
+// kFrameTableRecord). Its heap indices are then constants of the draw: a raw load of each would hold a register from the stage's
+// start to the texture's last read.
+struct DCLFFrameRecordBlock
+{
+	uint4 Rows[64];  // DrawBindings
+};
+ConstantBuffer<DCLFFrameRecordBlock> DCLFFrameRecordView : register(b16, space9);
+// a_byte and a_backing are literals, or uniform.
+uint DCLFFrameRecordWord(uint a_byte) { return DCLFFrameRecordView.Rows[a_byte >> 4][(a_byte >> 2) & 3u]; }
+
+// Backing a_backing's ref (xy) and device address (zw).
+uint4 DCLFRecordBacking(uint a_backing) { return DCLFFrameRecordView.Rows[(kDCLFRecordBackings >> 4) + 2 * a_backing]; }
+#	else
 // The record is the pass's (its ref pushed), the same for every lane: its loads are uniform (DeviceLoadUniform).
 uint DCLFFrameRecordWord(uint a_byte) { return DeviceLoadUniform(uint, DeviceRefAdd(DCLFFrameRecordRef, a_byte)); }
 
 // Backing a_backing's ref (xy) and device address (zw).
 uint4 DCLFRecordBacking(uint a_backing) { return DeviceLoadUniform(uint4, DeviceRefAdd(DCLFFrameRecordRef, kDCLFRecordBackings + 32 * a_backing)); }
+#	endif
 // A device address into backing a_backing as a ref (the null ref for 0).
 DeviceRef DCLFRefFromBacking(uint a_backing, uint2 a_address)
 {
