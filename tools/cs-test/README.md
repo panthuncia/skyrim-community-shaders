@@ -59,7 +59,7 @@ Each file's first lines say what it covers and what a failure looks like. Put a 
 | Shared | `base`; `make-calm-save` makes the save it loads |
 | First look | `quick` (one shot at the save), `native-tour` (cells and menus), `native-interior`, `quit-cycles` (to the main menu and back, five times) |
 | Views and menus | `first-person-switch`, `fp-spells`, `menu-scenes`, `menu-main`, `menu-window-resize`, `map`, `map-local-interior`, `cs-editor` |
-| Window and output | `window-resize-stress-taa`, `tabout`, `upscale-quality`, `fg`, `hdr` |
+| Window and output | `window-resize-stress-taa`, `tabout`, `upscale-quality`, `upscale-slots`, `fg`, `hdr` |
 | Water, sky and light | `river`, `water-pitch`, `underwater`, `sky-native`, `clouds`, `rain`, `llf-local-shadows`, `interior-sun-windows`, `emat-terrain-vt` |
 | Threads and streaming | `lane-tour`, `lane-combat`, `switchin-stress`, `vram-stream-budget` |
 | Settings | `feature-toggles`, `feature-toggles-post`, `effects11`, `shader-reload` |
