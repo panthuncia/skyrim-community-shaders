@@ -296,9 +296,10 @@ namespace FrameAnchors
 
 		/**
 		* @brief A stage's key at Begin. Passes wanted within kKeyHold stay present. A steady scene asks for no build. Render owner.
-		* A build is asked for when the key wants a pass the newest build lacks. Unused passes drop only at a load, a kind switch or after a provisional key.
+		* A build is asked for when the key wants a pass the newest build lacks. Unused passes drop only at a load or after a provisional
+		* key. Until then their gates skip them: opening a menu switches the frame's kind and must not cost a build.
 		*/
-		void UpdateKey(State& a_state, std::uint32_t a_declared, bool a_inRecipe, const RenderGraph::Frame::Description& a_frame, bool a_kindSwitch)
+		void UpdateKey(State& a_state, std::uint32_t a_declared, bool a_inRecipe, const RenderGraph::Frame::Description& a_frame)
 		{
 			if (!a_state.host)
 				return;
@@ -338,8 +339,8 @@ namespace FrameAnchors
 				}
 			} else {
 				use.last = {};
-				// Outside the stage's frames a key changes only at a load or a kind switch, and only once the stage was described.
-				if ((!load && !a_kindSwitch) || use.clients.empty())
+				// Outside the stage's frames a key changes only at a load, and only once the stage was described.
+				if (!load || use.clients.empty())
 					return;
 			}
 			// The key keeps what was wanted within the hold. A client never described is unlisted, so it is present whole.
@@ -393,10 +394,9 @@ namespace FrameAnchors
 					why = "a frame wants passes the build left out";
 			} else if (stale) {
 				const bool provisional = KeyProvisional(built.get(), clients);
-				if ((provisional || load || a_kindSwitch) && !(inFlight && equal(next.get(), keep)))
+				if ((provisional || load) && !(inFlight && equal(next.get(), keep)))
 					why = provisional ? (!built || built->all ? "the stage's first key" : "a client registered since the build") :
-					      load        ? "unused passes leave at a load" :
-					                    "unused passes leave at a frame-kind switch";
+					      "unused passes leave at a load";
 			}
 			if (why) {
 				keep->serial = ++a_state.keySerial;
@@ -1250,7 +1250,6 @@ namespace FrameAnchors
 		auto lock = Guard();
 		if (!RenderGraphRuntime::Get().IsActive())
 			return;
-		using Kind = RenderGraph::Frame::Kind;
 		// Drop values the last frame staged but never committed. The driver counts those.
 		for (std::uint32_t d = 0; d < kDeclared; ++d)
 			if (state.stagedFrame[d] && state.stagedFrame[d] != a_frame.frame) {
@@ -1275,12 +1274,10 @@ namespace FrameAnchors
 			}
 		}
 		// Each stage's key for its next build. The build is made off the render thread and switches in like any other.
-		const bool kindSwitch = state.keyKind != Kind::Count && state.keyKind != a_frame.kind;
-		state.keyKind = a_frame.kind;
 		for (std::uint32_t d = 0; d < kDeclared; ++d)
 			if (state.declaredEpochs[d]) {
 				ZoneScopedN("CS.Anchors.UpdateKey");
-				UpdateKey(state, d, RenderGraph::Frame::Recipes::KindHas(a_frame.kind, a_frame.capture, static_cast<SegmentId>(d)), a_frame, kindSwitch);
+				UpdateKey(state, d, RenderGraph::Frame::Recipes::KindHas(a_frame.kind, a_frame.capture, static_cast<SegmentId>(d)), a_frame);
 			}
 	}
 

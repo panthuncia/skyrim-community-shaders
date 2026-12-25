@@ -379,7 +379,6 @@ namespace FrameAnchors
 			// While a client's rows are described for a frame: the build's key the frame is described against, and the client (KeyHasRow).
 			const BuildKey* describingAgainst = nullptr;
 			const ClientDesc* describingClient = nullptr;
-			RenderGraph::Frame::Kind keyKind = RenderGraph::Frame::Kind::Count;  // the last frame's kind, for the key's kind switch
 			// Each stage's frame inputs, staged by its taps until the commit. stagedFrame is 0 when nothing is staged. Render owner.
 			std::array<std::uint64_t, kDeclared> stagedFrame{};
 			std::array<org::RunRef, kDeclared> stagingRun{};
