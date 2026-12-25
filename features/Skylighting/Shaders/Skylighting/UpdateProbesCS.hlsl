@@ -26,7 +26,7 @@ struct UpdateProbesShadows
 	X(UAV, RWTexture3D<float>, outShadowVisibility, 3)       \
 	X(UAV, RWTexture3D<uint>, outCoverage, 4)                \
 	X(SAMPLER, SamplerComparisonState, comparisonSampler, 0) \
-	X(LATCH, UpdateProbesShadows, Shadows, 0)
+	X(CBUFFER, UpdateProbesShadows, Shadows, 0)
 ORG_PUSH_BLOCK(UPDATE_PROBES_RESOURCES(ORG_HANDLE))
 
 #include "Common/FrameBuffer.hlsli"
@@ -45,10 +45,10 @@ namespace UpdateProbes
 	DirectionalShadowLightData ShadowLight()
 	{
 		DirectionalShadowLightData light = (DirectionalShadowLightData)0;
-		light.ShadowProj[0] = transpose(float4x4(Shadows.ShadowProj[0], Shadows.ShadowProj[1], Shadows.ShadowProj[2], Shadows.ShadowProj[3]));
-		light.ShadowProj[1] = transpose(float4x4(Shadows.ShadowProj[4], Shadows.ShadowProj[5], Shadows.ShadowProj[6], Shadows.ShadowProj[7]));
-		light.EndSplitDistances = Shadows.SplitDistances.xy;
-		light.StartSplitDistances = Shadows.SplitDistances.zw;
+		light.ShadowProj[0] = transpose(float4x4(ORG_CB(Shadows).ShadowProj[0], ORG_CB(Shadows).ShadowProj[1], ORG_CB(Shadows).ShadowProj[2], ORG_CB(Shadows).ShadowProj[3]));
+		light.ShadowProj[1] = transpose(float4x4(ORG_CB(Shadows).ShadowProj[4], ORG_CB(Shadows).ShadowProj[5], ORG_CB(Shadows).ShadowProj[6], ORG_CB(Shadows).ShadowProj[7]));
+		light.EndSplitDistances = ORG_CB(Shadows).SplitDistances.xy;
+		light.StartSplitDistances = ORG_CB(Shadows).SplitDistances.zw;
 		return light;
 	}
 #else

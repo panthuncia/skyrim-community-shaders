@@ -101,7 +101,7 @@ namespace
 		ShaderBindings::Handle occlusion, shadowCascades, esramShadows, zenith;
 		ShaderBindings::Handle volumes[kVolumes];
 		ShaderBindings::Handle comparisonSampler;
-		ShaderBindings::Latch shadows;
+		ShaderBindings::Handle shadows;
 	};
 
 	constexpr std::uint32_t kGroupX = 8, kGroupY = 8;
@@ -270,7 +270,7 @@ struct ORGSkylighting::Impl
 		for (const auto& volume : resources->volumes)
 			probeBindings.push_back(Bind::Uav(*volume));
 		probeBindings.push_back(Bind::Handle(resources->sampler.Index()));
-		probeBindings.push_back(Bind::Latch(0));
+		probeBindings.push_back(Bind::Constants(0));
 		builder.Add(AnchorPasses::Dispatch{ .name = "update-probes", .program = resources->program.Get(), .bindings = std::move(probeBindings), .gate = kUpdateEntry });
 		builder.Add("clear-occlusion", FrameAnchors::PassKind::Render, [resources = resources]() -> std::shared_ptr<org::RenderPass> {
 			return std::make_shared<OcclusionClearPass>(*resources);
