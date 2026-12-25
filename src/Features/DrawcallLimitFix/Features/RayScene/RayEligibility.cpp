@@ -78,7 +78,7 @@ namespace DCLF::Features::RayScene
 				return Refusal::Decal;
 			const std::uint32_t raster = a_tables.pipelines[object.pipelineIndex].rasterFlags;
 			// A line list has no triangle for a ray to hit.
-			if (RasterLines(raster))
+			if (RasterLines(raster) || RasterRefractionLines(raster))
 				return Refusal::NoDraw;
 			if ((raster & kRasterParticleShader) || ((flags & kObjectPaletteBlock) && (raster & kRasterEffect) && !BlendsBones(a_tables, a_slot)))
 				return Refusal::Particles;

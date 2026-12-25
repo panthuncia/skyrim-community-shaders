@@ -663,7 +663,9 @@ namespace SceneRenderer::Scene
 		object.flags = kObjectNoBindings | kObjectNoShadow |
 		               ((property->flags & static_cast<std::uint64_t>(RE::BSShaderProperty::EShaderPropertyFlag::kTwoSided)) ? kObjectTwoSided : 0u);
 		tables.objectSeen[slot] = walkSerial;
-		tables.FreeBones(slot);
+		// A skinned shape's layer is posed by the shape's own palette. The base's write, which can move the block, rewrites its layer.
+		tables.BorrowBones(slot, a_base);
+		object.flags |= tables.objects[a_base].flags & kObjectPaletteBlock;
 		tables.shadowTechnique[slot] = 0;
 		tables.shadowReject[slot] = static_cast<std::uint8_t>(ShadowReject::Layer);
 		for (std::uint32_t v = 0; v < kOcclusionViews; ++v)
@@ -801,7 +803,11 @@ namespace SceneRenderer::Scene
 
 	std::uint32_t Coordinator::ResolveLayerGeometrySlot(const SceneCapture::GeometryRecord& a_geometry, PartTimer& a_timer)
 	{
-		// As the engine's hint-12 draw (FUN_140e465d0): the second index list (altIndexBuffer) as R16, from index 0.
+		// The engine draws every pass of a skinned shape by its skin's partitions (BSBatchRenderer::RenderPassImmediately, AE 0x1414f3dc0,
+		// and NiSkinPartition::Unk_25), a layer's too: it covers the whole shape.
+		if (a_geometry.mesh)
+			return ResolveGeometrySlot(a_geometry, a_timer);
+		// Any other shape as the engine's hint-12 draw (FUN_140e465d0): the second index list (altIndexBuffer) as R16, from index 0.
 		if (!a_geometry.rendererData || !a_geometry.altIndexBuffer || !a_geometry.altPrimCount)
 			return Tables::kSlotFree;
 		GeometrySource source;

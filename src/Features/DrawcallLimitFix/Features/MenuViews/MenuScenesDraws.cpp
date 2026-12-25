@@ -1,5 +1,5 @@
 // The menu scenes family's render graph side. One client per batch at the EngineDraws anchor draws its draws in order.
-// The menu clients are steps of the UI stage in every frame kind; the world membranes' client is a step of the deferred+water stage.
+// The menu clients are steps of the UI stage in every frame kind; the world membranes' clients are steps of the deferred+water stage.
 // The draw list is a frame input stored per run, so the stage's kept recording never changes with the draws.
 // The clients are declared at setup and registered by the next frame revision.
 // First person's membranes have no client: DCLF's first-person colour epoch holds their pass, between its opaque and blended draws,
@@ -168,6 +168,8 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 				return "WorldMembrane";
 			case View::FirstPersonMembrane:
 				return "FirstPersonMembrane";
+			case View::WorldBlockOut:
+				return "WorldBlockOut";
 			default:
 				return "MenuColour";
 			}
@@ -322,14 +324,21 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 			return {};
 		}
 
-		/** @brief ProgramKey::variant's defines for Effect: EFFECT_ORG_OBJECT_ROWS for kEffectObjectRowsVariant, EFFECT_ORG_OPAQUE for kEffectOpaqueVariant. */
+		/**
+		 * @brief ProgramKey::variant's defines for Effect: EFFECT_ORG_OBJECT_ROWS for kEffectObjectRowsVariant, EFFECT_ORG_OPAQUE for
+		 * kEffectOpaqueVariant, and EFFECT_ORG_HOLES where kEffectHolesVariant is added.
+		 */
 		Family::Defines EffectVariantDefines(std::uint32_t a_variant)
 		{
-			if (a_variant == kEffectObjectRowsVariant)
-				return { { L"EFFECT_ORG_OBJECT_ROWS", L"" } };
-			if (a_variant == kEffectOpaqueVariant)
-				return { { L"EFFECT_ORG_OPAQUE", L"" } };
-			return {};
+			Family::Defines defines;
+			const std::uint32_t base = a_variant & ~kEffectHolesVariant;
+			if (base == kEffectObjectRowsVariant)
+				defines.push_back({ L"EFFECT_ORG_OBJECT_ROWS", L"" });
+			else if (base == kEffectOpaqueVariant)
+				defines.push_back({ L"EFFECT_ORG_OPAQUE", L"" });
+			if (a_variant & kEffectHolesVariant)
+				defines.push_back({ L"EFFECT_ORG_HOLES", L"" });
+			return defines;
 		}
 
 		/** @brief First person's membranes: what its epoch's pass and its programs read. Setup gives the formats. */
@@ -426,7 +435,7 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 			client->id = std::string("cs.menu-scenes.") + NameOf(a_view);
 			// The world's membranes draw into the world's targets. Every other view is in the UI stage, after the upscale, where kMAIN and
 			// its depth are the display pair's.
-			const bool afterUpscale = a_view != View::WorldMembrane;
+			const bool afterUpscale = !DrawsInWorld(a_view);
 			for (const auto target : TargetsOf(a_view)) {
 				if (client->colourCount >= kMaxImports)
 					break;
@@ -715,6 +724,8 @@ namespace DCLF::Features::MenuViews::Scenes
 			return "world-membrane";
 		case View::FirstPersonMembrane:
 			return "first-person-membrane";
+		case View::WorldBlockOut:
+			return "world-block-out";
 		default:
 			return "?";
 		}
@@ -728,7 +739,7 @@ namespace DCLF::Features::MenuViews::Scenes
 			return {};
 		if (a_view == View::MenuColour)
 			return kMenuColourTargets;
-		if (a_view == View::WorldMembrane)
+		if (a_view == View::WorldMembrane || a_view == View::WorldBlockOut)
 			return kWorldTargets;
 		if (a_view == View::FirstPersonMembrane)
 			return kFirstPersonTargets;
@@ -742,6 +753,6 @@ namespace DCLF::Features::MenuViews::Scenes
 
 	std::uint32_t SegmentOf(View a_view)
 	{
-		return static_cast<std::uint32_t>(a_view == View::WorldMembrane ? ::RenderGraph::Frame::SegmentId::Deferred : ::RenderGraph::Frame::SegmentId::Ui);
+		return static_cast<std::uint32_t>(DrawsInWorld(a_view) ? ::RenderGraph::Frame::SegmentId::Deferred : ::RenderGraph::Frame::SegmentId::Ui);
 	}
 }

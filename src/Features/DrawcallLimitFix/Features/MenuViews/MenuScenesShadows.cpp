@@ -238,7 +238,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		FrameRows(a_in, view.frame);
 		std::vector<RE::BSGeometry*> geometry;
 		for (const auto& pass : a_passes)
-			if (!pass.membrane)
+			if (pass.kind == ScenePass::Kind::Own)
 				geometry.push_back(pass.geometry);
 		AddDraws(view, geometry, *depth);
 		SubmitRun(std::move(depth));

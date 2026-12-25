@@ -31,6 +31,8 @@ namespace DCLF::Features::Effects
 	inline constexpr std::uint32_t kEffectVSSubTexOffset = 11;
 	inline constexpr std::uint32_t kEffectVSPosAdjust = 12;
 	inline constexpr std::uint32_t kEffectVSMatProj = 13;
+	/** @brief The pixel slot of a ProjectedUv pass's noise texture. */
+	inline constexpr std::uint32_t kEffectProjectedNoiseSlot = 2;
 
 	inline constexpr std::uint32_t kEffectPSPropertyColor = 0;
 	inline constexpr std::uint32_t kEffectPSAlphaTestRef = 1;

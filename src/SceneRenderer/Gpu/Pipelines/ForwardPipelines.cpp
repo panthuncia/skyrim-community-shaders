@@ -107,7 +107,15 @@ namespace SceneRenderer
 
 	void DrawPipelines::Impl::TryRequestRefraction()
 	{
-		auto& r = lane.refraction;
+		TryRequestRefraction(lane.refraction, false);
+		// After the triangles', whose inputs, program and startup verdict it shares. The manifest doesn't list it: its Lighting keys ask.
+		if (lane.refraction.built)
+			TryRequestRefraction(lane.refractionLines, true);
+	}
+
+	void DrawPipelines::Impl::TryRequestRefraction(Lane::Refraction& a_entry, bool a_lines)
+	{
+		auto& r = a_entry;
 		if (!r.asked || r.requested || r.built || r.failed)
 			return;
 		// Missing inputs arrive later, and DrainLane retries each pass.
@@ -118,7 +126,7 @@ namespace SceneRenderer
 		ProgramFailure programFailed;
 		const auto program = ShaderPrograms::Get().FindShadow(kRefractionTechnique, *input->refractionUtility, true, nullptr, nullptr, &programFailed);
 		if (programFailed.failed) {
-			if (precompile.refractionStartupOnly)
+			if (!a_lines && precompile.refractionStartupOnly)
 				return ForgetStartupRefraction(ProgramFailureReason(programFailed));
 			RequireCompiled(programFailed);
 			r.failed = r.programFailed = true;
@@ -134,9 +142,9 @@ namespace SceneRenderer
 		const std::uint8_t writeMask = input->refractionWriteMask;
 		const bool frontCCW = *input->frontCCW;
 		auto manifestIdentity = RefractionManifestIdentity(format, depthFormat, writeMask, frontCCW);
-		const std::string id = "dclf.refraction";
-		const auto build = [device = device, layout = ShadowLayout(), format, depthFormat, writeMask, frontCCW](const ShaderPrograms::ShadowProgram& a_program) {
-			return BuildRefraction(device, layout, &a_program, format, depthFormat, writeMask, frontCCW);
+		const std::string id = a_lines ? "dclf.refraction.lines" : "dclf.refraction";
+		const auto build = [device = device, layout = ShadowLayout(), format, depthFormat, writeMask, frontCCW, a_lines](const ShaderPrograms::ShadowProgram& a_program) {
+			return BuildRefraction(device, layout, &a_program, format, depthFormat, writeMask, frontCCW, a_lines);
 		};
 		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*input->refractionUtility), *program,
 			[utility = input->refractionUtility](ShaderPrograms::Rebuilt<ShaderPrograms::ShadowProgram> a_done) {
@@ -147,16 +155,18 @@ namespace SceneRenderer
 		r.format = format;
 		// A built pipeline is listed in the pipeline manifest for the next startup, and a failed one is dropped from it.
 		RequestBuild([build, program] { return build(*program); },
-			[completions = completions, generation = r.generation, format, live = std::move(live), manifestIdentity = std::move(manifestIdentity)](Artifact a_artifact) {
-				if (a_artifact)
-					PipelineManifest::Get().Record(std::string(kRefractionPipelineTag), manifestIdentity, {});
-				else
-					PipelineManifest::Get().Forget(std::string(kRefractionPipelineTag), manifestIdentity);
-				completions->refraction.Push({ generation, format, a_artifact, live });
+			[completions = completions, a_lines, generation = r.generation, format, live = std::move(live), manifestIdentity = std::move(manifestIdentity)](Artifact a_artifact) {
+				if (!a_lines) {
+					if (a_artifact)
+						PipelineManifest::Get().Record(std::string(kRefractionPipelineTag), manifestIdentity, {});
+					else
+						PipelineManifest::Get().Forget(std::string(kRefractionPipelineTag), manifestIdentity);
+				}
+				completions->refraction.Push({ a_lines, generation, format, a_artifact, live });
 				WakePipelineLane();
 			});
 		r.counters.requested.fetch_add(1, std::memory_order_relaxed);
-		if (!precompile.refraction)
+		if (!precompile.refraction && !a_lines)
 			logger::warn("[DCLF] on-demand pipeline build: refraction, normals format {}, depth format {}, write mask {:X}", static_cast<int>(format),
 				static_cast<int>(depthFormat), writeMask);
 	}
@@ -264,7 +274,7 @@ namespace SceneRenderer
 	}
 
 	org::services::PipelinePayload DrawPipelines::Impl::BuildRefraction(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, const ShaderPrograms::ShadowProgram* a_program,
-		DXGI_FORMAT a_format, DXGI_FORMAT a_depthFormat, std::uint8_t a_writeMask, bool a_frontCCW)
+		DXGI_FORMAT a_format, DXGI_FORMAT a_depthFormat, std::uint8_t a_writeMask, bool a_frontCCW, bool a_lines)
 	{
 		auto stages = Parse<2>({ a_program->vertex, a_program->pixel });
 		CheckBindings(stages[0], false);
@@ -273,6 +283,7 @@ namespace SceneRenderer
 		PipelineDesc desc(a_layout, a_program->vertex, a_program->pixel, a_depthFormat);
 		desc.raster.rs.cull = rhi::CullMode::None;
 		desc.raster.rs.frontCCW = a_frontCCW;
+		desc.Lines(a_lines);
 		desc.depth.ds.depthEnable = true;
 		desc.depth.ds.depthWrite = false;
 		desc.depth.ds.depthFunc = rhi::CompareOp::LessEqual;

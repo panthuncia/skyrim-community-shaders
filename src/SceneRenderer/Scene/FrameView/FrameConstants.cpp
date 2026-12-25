@@ -109,24 +109,32 @@ namespace SceneRenderer::Scene
 			frameCapture.characterLightView = view;
 	}
 
-	void FrameView::NoteProjectedTextures()
+	FrameView::ProjectedTextures FrameView::ProjectedTextures::Of(const RE::BSGraphics::State* a_state)
 	{
 		// What BSLightingShader::SetupGeometry binds for a ProjectedUV pass (SE 0x1412f2bb0, AE 0x1414dd040), read from the start of
 		// BSGraphics::State (SE 0x14302c890, AE 0x14328cc20). DCLF takes all four even when projected normals are off.
-		static_assert(ProjectedTextures::kSlots[0] == 3 && ProjectedTextures::kSlots[1] == 8 && ProjectedTextures::kSlots[2] == 10 && ProjectedTextures::kSlots[3] == 11);
-		const auto* engineState = reinterpret_cast<RE::NiSourceTexture* const*>(CS_ENGINE_READ(GraphicsState, RecordTime, RE::BSGraphics::State::GetSingleton()));
+		static_assert(kSlots[0] == 3 && kSlots[1] == 8 && kSlots[2] == 10 && kSlots[3] == 11);
+		const auto* engineState = reinterpret_cast<RE::NiSourceTexture* const*>(a_state);
 		if (!engineState)
-			return;
+			return {};
 		constexpr std::array<std::size_t, 4> kStateIndex{ 1, 2, 3, 0 };
 		ProjectedTextures seen{};
-		for (std::size_t i = 0; i < ProjectedTextures::kSlots.size(); ++i) {
+		for (std::size_t i = 0; i < kSlots.size(); ++i) {
 			const auto* texture = engineState[kStateIndex[i]];
 			const auto* renderer = texture ? texture->rendererTexture : nullptr;
 			seen.views[i] = renderer ? reinterpret_cast<ID3D11ShaderResourceView*>(renderer->resourceView) : nullptr;
 			if (!seen.views[i])
-				return;
+				return {};
 		}
 		seen.valid = true;
+		return seen;
+	}
+
+	void FrameView::NoteProjectedTextures()
+	{
+		const auto seen = ProjectedTextures::Of(CS_ENGINE_READ(GraphicsState, RecordTime, RE::BSGraphics::State::GetSingleton()));
+		if (!seen.valid)
+			return;
 		if (projectedTextures.valid && projectedTextures.views == seen.views)
 			return;
 		projectedTextures = seen;

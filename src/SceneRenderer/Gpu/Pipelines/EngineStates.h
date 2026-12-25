@@ -27,4 +27,6 @@ namespace SceneRenderer
 	 * Opaque decals use 6 + disableSunShadows while ToggleDepthBias is set. Blended decals always use 10 + disableSunShadows.
 	 */
 	std::uint32_t DecalDepthBiasMode(std::uint32_t a_decalGroup);
+	/** @brief The same for an accumulator other than the world's, with its +0x51 (disableSunShadows there, the closest point sort in a menu). */
+	std::uint32_t DecalDepthBiasMode(std::uint32_t a_decalGroup, bool a_variant);
 }

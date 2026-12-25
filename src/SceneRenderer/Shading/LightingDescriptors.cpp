@@ -79,8 +79,10 @@ namespace SceneRenderer
 	{
 		if (!MultiIndexGeometryType(static_cast<std::uint8_t>(const_cast<RE::BSGeometry&>(a_geometry).GetType().get())))
 			return nullptr;
+		// A skinned shape's layer draws the skin's partitions, not the second index list.
 		const auto& data = static_cast<const RE::BSMultiIndexTriShape&>(a_geometry).GetMultiIndexTrishapeRuntimeData();
-		if (!data.altIndexBuffer || !*reinterpret_cast<ID3D11Buffer* const*>(data.altIndexBuffer) || data.altPrimCount == 0)
+		if (!a_geometry.GetGeometryRuntimeData().skinInstance &&
+			(!data.altIndexBuffer || !*reinterpret_cast<ID3D11Buffer* const*>(data.altIndexBuffer) || data.altPrimCount == 0))
 			return nullptr;
 		return static_cast<const RE::BSMultiIndexTriShape&>(a_geometry).GetMultiIndexTrishapeMaterialData().additionalShaderProperty.get();
 	}
@@ -368,12 +370,28 @@ namespace SceneRenderer
 			const bool translucent = blending || a_property.materialAlpha < 1.0f || fading;
 			if (a_out.refraction) {
 				// The refraction draw's forward state. Alpha property not applied.
+			} else if (a_property.blockOut && a_out.decalGroup == 2 && !a_layer && Extensions::ObjectClassOn(Api::ObjectClass::Forward)) {
+				// A blended decal on a block-out host, such as a face's brows: the engine moves it to the hosts' group with its host (below),
+				// where it takes no depth bias and so stays out of the holes too.
+				a_out.forward = true;
+				a_out.forwardBlendMode = a_out.decalBlendMode;
+				a_out.forwardDepthTest = a_out.forwardDepthWrite = true;
+				a_out.decalGroup = a_out.decalBlendMode = a_out.decalWriteMode = 0;
 			} else if (translucent && a_out.decalGroup == 0 && !a_layer && a_out.terrainGroup == 0 &&
 			           Extensions::ObjectClassOn(Api::ObjectClass::Forward)) {
 				// SetupAlphaBlend (FUN_14150bc80) uses source-alpha blending for material fades even without NiAlphaProperty blending.
 				// Mode 0 would make hidden outfit meshes with alpha 0 draw opaque.
 				a_out.forward = true;
 				a_out.forwardBlendMode = blending ? DrawnBlendModeOf(*alpha) : 1u;
+				a_out.forwardDepthTest = (f & Bit(Flag::kZBufferTest)) != 0;
+				a_out.forwardDepthWrite = (f & Bit(Flag::kZBufferWrite)) != 0;
+			} else if (a_property.blockOut && a_out.decalGroup == 0 && !a_layer && a_out.terrainGroup == 0 && Extensions::ObjectClassOn(Api::ObjectClass::Forward)) {
+				// Effect data with a block-out texture cuts holes into its host. The engine (FUN_1414b3390, groups 11 and 12) keeps such a
+				// host out of the Z-prepass and draws it opaque after the water: first the holes' depth, a little nearer than the host, then
+				// the membrane, then the host, which fails its depth test in the holes. MenuScenesMembranes.cpp draws the first two.
+				a_out.forward = true;
+				a_out.forwardBlendMode = 0;
+				a_out.forwardWriteMode = kBlockOutHostWriteMode;
 				a_out.forwardDepthTest = (f & Bit(Flag::kZBufferTest)) != 0;
 				a_out.forwardDepthWrite = (f & Bit(Flag::kZBufferWrite)) != 0;
 			} else if (blending && a_out.decalGroup != 2 && !a_layer) {

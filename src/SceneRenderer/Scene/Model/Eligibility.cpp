@@ -72,8 +72,8 @@ namespace SceneRenderer::Eligibility
 		// A taken entry class such as a face shape gets the same checks. Its positions come from its component, bound as the second stream.
 		const auto entryClass = a_leaf.parent ? Extensions::EntryClassOf(g.type, a_leaf.parent->kind) : Api::EntryClass::None;
 		const bool entryShape = entryClass != Api::EntryClass::None && Extensions::EntryClassTaken(entryClass);
-		// A multi-index shape draws every pass as a tri-shape except its main-pass layer (hint 12), which draws from the second index list
-		// as DCLF's layer object. Shadow modes register only the main property's passes (FUN_1414b2a60), so it casts as a tri-shape.
+		// A multi-index shape draws every pass as a tri-shape except its main-pass layer (hint 12), which draws from the second index list,
+		// or a skin's own partitions (Coordinator::ResolveLayerGeometrySlot), as DCLF's layer object. Shadow modes register only the main property's passes (FUN_1414b2a60), so it casts as a tri-shape.
 		const bool multiIndex = MultiIndexGeometryType(g.type);
 		const auto layerVerdict = [&] {
 			if (!g.layerProperty || EmptyLayer(a_leaf))
@@ -132,10 +132,7 @@ namespace SceneRenderer::Eligibility
 			return Ineligible::AlphaBlend;
 
 		LightingDescriptors descriptors;
-		Ineligible reason = DeriveLightingDescriptors(*property, a_leaf, a_accumulated, descriptors);
-		// The refraction pass has no line pipeline.
-		if (reason == Ineligible::None && descriptors.refraction && LineGeometryType(g.type))
-			reason = Ineligible::NotTriShape;
+		const Ineligible reason = DeriveLightingDescriptors(*property, a_leaf, a_accumulated, descriptors);
 		if (a_descriptors) {
 			if (reason == Ineligible::None) {
 				*a_descriptors = descriptors;
@@ -153,8 +150,6 @@ namespace SceneRenderer::Eligibility
 		const auto* layer = SceneCapture::LeafView::Lighting(a_leaf.layer);
 		if (!layer)
 			return Ineligible::NotLightingShader;
-		if (a_leaf.Skinned())
-			return Ineligible::Skinned;  // a skinned layer is not modelled
 		LightingDescriptors descriptors;
 		const Ineligible reason = DeriveLightingDescriptors(*layer, a_leaf, a_accumulated, descriptors, true);
 		if (a_descriptors) {

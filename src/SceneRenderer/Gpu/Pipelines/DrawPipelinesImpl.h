@@ -735,6 +735,7 @@ namespace SceneRenderer
 		};
 		struct RefractionDone
 		{
+			bool lines = false;
 			std::uint32_t generation = 0;  // Refraction::generation at its request
 			DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;  // the refraction normals format it was built for
 			Artifact artifact;
@@ -1151,6 +1152,7 @@ namespace SceneRenderer
 				void Reset();
 			};
 			Refraction refraction;
+			Refraction refractionLines;  // the same program for line lists, asked for by the first key of one (TryRequest)
 			/** @brief The forward pipelines. Recordings bind each by handle with no set, so every build is kept for the process. */
 			struct Forward : PipelineFamily<ForwardPipelineKey, ForwardPipelineKeyHash, ForwardEntry, ankerl::unordered_dense::set<ForwardPipelineKey, ForwardPipelineKeyHash>>
 			{
@@ -1453,6 +1455,7 @@ namespace SceneRenderer
 		void RetryFamilyPrograms(const ShaderPrograms::Finished& a_finished);
 		void TryRequestForward(const ForwardPipelineKey& a_key);
 		void TryRequestRefraction();
+		void TryRequestRefraction(Lane::Refraction& a_entry, bool a_lines);
 		/** @brief The forward targets changed, so every forward key is built again. */
 		void RecreateForward(const ForwardTargets& a_from, const ForwardTargets& a_to);
 		void AdmitFamiliesAndForward();
@@ -1624,7 +1627,7 @@ namespace SceneRenderer
 		 * No culling, because the pixel stage discards one-sided back faces itself.
 		 */
 		static org::services::PipelinePayload BuildRefraction(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, const ShaderPrograms::ShadowProgram* a_program,
-			DXGI_FORMAT a_format, DXGI_FORMAT a_depthFormat, std::uint8_t a_writeMask, bool a_frontCCW);
+			DXGI_FORMAT a_format, DXGI_FORMAT a_depthFormat, std::uint8_t a_writeMask, bool a_frontCCW, bool a_lines);
 
 		/** @brief A forward pipeline. A second target for first-person motion vectors is written unblended, since those members are opaque. */
 		static org::services::PipelinePayload BuildForward(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const ShaderPrograms::ForwardProgram* a_program,

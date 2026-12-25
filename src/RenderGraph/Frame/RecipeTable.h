@@ -213,6 +213,9 @@ namespace RenderGraph::Frame::Recipes::Table
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.skeleton.frame@image-space", "cs.engine.imagespace.world.water" } },
 				// The post-water composite of the medium into kMAIN, after the water is blended in (ViewAtmosphere's post-water hook).
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.view-atmosphere.composite" } },
+				// The holes and membranes of block-out hosts, after the water and right before DCLF's forward epoch draws the hosts
+				// (MenuScenesMembranes.cpp, RenderWorldBlockOut).
+				{ .anchor = Anchor::EngineDraws, .clients = { "cs.menu-scenes.world-block-out" } },
 				{ .point = true },
 			} },
 			.commitBefore = Segments({ kWaterEpochs[0], kWaterEpochs[2], kEndsWorld[0], kEndsWorld[1], kEndsWorld[2] }),
@@ -238,6 +241,7 @@ namespace RenderGraph::Frame::Recipes::Table
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.water.surface" } },
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.skeleton.frame@image-space", "cs.engine.imagespace.world.water" } },
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.view-atmosphere.composite" } },
+				{ .anchor = Anchor::EngineDraws, .clients = { "cs.menu-scenes.world-block-out" } },
 				{ .point = true },
 			} },
 			.commitBefore = Segments({ kWaterEpochs[2], kEndsWorld[0], kEndsWorld[1], kEndsWorld[2] }),
@@ -257,6 +261,7 @@ namespace RenderGraph::Frame::Recipes::Table
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.water.surface" } },
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.skeleton.frame@image-space", "cs.engine.imagespace.world.water" } },
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.view-atmosphere.composite" } },
+				{ .anchor = Anchor::EngineDraws, .clients = { "cs.menu-scenes.world-block-out" } },
 				{ .point = true },
 			} },
 			.commitBefore = Segments({ kEndsWorld[0], kEndsWorld[1], kEndsWorld[2] }),

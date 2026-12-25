@@ -262,7 +262,7 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kSetClassShift = 16, kSetClassIndexMask = 0xFFFFu, kNoSetClass = ~0u;
 	/**
 	 * @brief The refraction draw's Utility technique. The engine's technique also varies by Vc, Skinned and normal options, but the
-	 * pulled build reads those per draw, so one pipeline draws every refraction object.
+	 * pulled build reads those per draw, so one pipeline draws every refraction object, and one more every refracting line list.
 	 */
 	inline constexpr std::uint32_t kRefractionTechnique = 0x20Au;
 	/** @brief Shadow pipeline classes, drawn in this order. */
@@ -358,7 +358,9 @@ namespace SceneRenderer
 			DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
 			bool failed = false;
 		};
-		RefractionEntry refraction;
+		RefractionEntry refraction, refractionLines;
+		/** @brief The entry a refraction key draws with. */
+		const RefractionEntry& RefractionOf(std::uint32_t a_rasterFlags) const { return RasterRefractionLines(a_rasterFlags) ? refractionLines : refraction; }
 		struct ForwardEntry
 		{
 			std::shared_ptr<const void> pipeline;  // an rhi::PipelinePtr

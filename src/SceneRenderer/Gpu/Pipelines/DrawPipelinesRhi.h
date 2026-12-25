@@ -61,6 +61,7 @@ namespace SceneRenderer
 		rhi::CommandSignatureHandle zDrawSignature{};
 		// Null while it waits or once it failed.
 		rhi::PipelineHandle refraction{};
+		rhi::PipelineHandle refractionLines{};  // for line lists, null until one asks for it
 		DXGI_FORMAT refractionFormat = DXGI_FORMAT_UNKNOWN;
 		rhi::PipelineLayoutHandle refractionLayout{};
 		rhi::CommandSignatureHandle refractionDrawSignature{};
@@ -76,7 +77,7 @@ namespace SceneRenderer
 		{
 			using enum FieldUse;
 			const auto& [layout_, classes_, classOf_, zGroups_, zPipelines_, zAlphaTested_, zMarkPipelines_, plainColour_, colour_, depth_, plainDepth_, deferred_,
-				deferredAlternate_, deferredStencil_, zLayout_, zDrawSignature_, refraction_, refractionFormat_, refractionLayout_, refractionDrawSignature_, version_, valid_] = *this;
+				deferredAlternate_, deferredStencil_, zLayout_, zDrawSignature_, refraction_, refractionLines_, refractionFormat_, refractionLayout_, refractionDrawSignature_, version_, valid_] = *this;
 			return std::make_tuple(FieldOf("indirect.valid", valid_), FieldOf<Versioned>("indirect.layout", layout_), FieldOf<Versioned>("indirect.classes", classes_),
 				FieldOf<Versioned>("indirect.classOf", classOf_), FieldOf<Versioned>("indirect.zGroups", zGroups_), FieldOf<Versioned>("indirect.zPipelines", zPipelines_),
 				FieldOf<Versioned>("indirect.zAlphaTested", zAlphaTested_), FieldOf<Versioned>("indirect.zMarkPipelines", zMarkPipelines_),
@@ -85,8 +86,8 @@ namespace SceneRenderer
 				FieldOf<Versioned>("indirect.deferredAlternate", deferredAlternate_),
 				FieldOf<Versioned>("indirect.deferredStencil", deferredStencil_), FieldOf<Versioned>("indirect.zLayout", zLayout_),
 				FieldOf<Versioned>("indirect.zDrawSignature", zDrawSignature_),
-				// The refraction pipeline is the catalog's own, not part of the set version.
-				FieldOf("indirect.refraction", refraction_), FieldOf("indirect.refractionFormat", refractionFormat_), FieldOf("indirect.refractionLayout", refractionLayout_),
+				// The refraction pipelines are the catalog's own, not part of the set version.
+				FieldOf("indirect.refraction", refraction_), FieldOf("indirect.refractionLines", refractionLines_), FieldOf("indirect.refractionFormat", refractionFormat_), FieldOf("indirect.refractionLayout", refractionLayout_),
 				FieldOf("indirect.refractionDrawSignature", refractionDrawSignature_), FieldOf<KeyOnly>("indirect.version", version_));
 		}
 	};

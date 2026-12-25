@@ -69,6 +69,9 @@ namespace SceneRenderer
 		"water-variant",
 	};
 
+	/** @brief The engine's alphaBlendWriteMode for the blended group. FUN_1414b3390 sets 11 before FUN_1414b39d0's draws. */
+	inline constexpr std::uint32_t kForwardWriteMode = 11;
+
 	struct LightingDescriptors
 	{
 		std::uint32_t technique = 0;  // descriptor bits 24-29, as GetRenderPasses selects it
@@ -92,6 +95,7 @@ namespace SceneRenderer
 		// A blended object the forward epoch draws, with the engine's alphaBlendMode and depth flags.
 		bool forward = false;
 		std::uint32_t forwardBlendMode = 0;
+		std::uint32_t forwardWriteMode = kForwardWriteMode;
 		bool forwardDepthTest = false, forwardDepthWrite = false;
 		bool wireframe = false;  // only the triangles' edges (kRasterWireframe)
 		// The key draws both faces whatever the property's kTwoSided, for a port whose quads always face the camera.
@@ -271,9 +275,6 @@ namespace SceneRenderer
 	 * bit-19 property or a screen-door fade of an unblended property. The engine then draws it blended, without depth write or shadow bits.
 	 */
 	bool BlendFading(const SceneCapture::LeafView& a_leaf, const SceneCapture::PropertyRecord* a_property);
-
-	/** @brief The engine's alphaBlendWriteMode for the blended group. FUN_1414b3390 sets 11 before FUN_1414b39d0's draws. */
-	inline constexpr std::uint32_t kForwardWriteMode = 11;
 
 	/**
 	 * @brief The native main pass's descriptors, derived without running GetRenderPasses. Returns why the object is not drawn, or None.

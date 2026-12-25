@@ -216,24 +216,27 @@ namespace SceneRenderer
 				logger::info("[DCLF] {} pipelines ready", family.label);
 			});
 		}
-		auto& r = lane.refraction;
 		completions->refraction.Drain([&](RefractionDone&& a_done) {
+			auto& r = a_done.lines ? lane.refractionLines : lane.refraction;
 			if (a_done.generation != r.generation || !r.requested || r.built)
 				return;  // built for earlier inputs
 			lane.dirty = true;
 			if (!a_done.artifact) {
-				if (precompile.refractionStartupOnly)
+				if (!a_done.lines && precompile.refractionStartupOnly)
 					return ForgetStartupRefraction(a_done.artifact.error);
 				r.failed = true;
 				r.counters.failed.fetch_add(1, std::memory_order_relaxed);
-				logger::warn("[DCLF] the refraction pipeline failed: {}; refraction draws nothing", a_done.artifact.error);
+				logger::warn("[DCLF] the refraction pipeline{} failed: {}; its objects draw nothing", a_done.lines ? " of line lists" : "", a_done.artifact.error);
 				NoteDropped("pipelines", "the refraction pipeline cannot be built", "refraction");
 				return;
 			}
 			r.built = a_done.artifact.payload;
 			r.slot = RegisterLive(a_done.live, r.built);
 			r.counters.ready.fetch_add(1, std::memory_order_relaxed);
-			logger::info("[DCLF] refraction pipeline ready (Utility {:08X}, refraction normals format {})", kRefractionTechnique, static_cast<int>(a_done.format));
+			logger::info("[DCLF] refraction pipeline{} ready (Utility {:08X}, refraction normals format {})", a_done.lines ? " of line lists" : "", kRefractionTechnique,
+				static_cast<int>(a_done.format));
+			if (!a_done.lines)
+				TryRequestRefraction();  // the line lists' waits for this one
 		});
 		auto& f = lane.forward;
 		completions->forward.Drain([&](ForwardDone&& a_done) {

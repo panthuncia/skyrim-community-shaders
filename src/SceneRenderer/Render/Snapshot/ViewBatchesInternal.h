@@ -454,6 +454,8 @@ namespace SceneRenderer::Draws::detail
 				const std::uint32_t raster = tables->pipelines[lane.pipelineSlot].rasterFlags;
 				lane.flags |= (raster & kRasterParticleShader) ? Direct::kLaneForwardLast : 0u;
 				lane.flags |= RasterRefraction(raster) ? Direct::kLaneRefraction : 0u;
+				lane.flags |= RasterRefractionLines(raster) ? Direct::kLaneRefractionLines : 0u;
+				lane.flags |= RasterBlockOutHost(raster) ? Direct::kLaneBlockOutHost : 0u;
 			}
 			return lane;
 		}

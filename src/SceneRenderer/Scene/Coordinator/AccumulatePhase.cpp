@@ -512,7 +512,7 @@ namespace SceneRenderer::Scene
 			permutation.extraFeatureDescriptor = 0u;
 		}
 		// One key bit with two meanings: only ENABLE_LL's Effect and particle shaders read the first, only Lighting's hair the second.
-		if (key.rasterFlags & kRasterSourceAlphaBlend)
+		if ((key.rasterFlags & kRasterSourceAlphaBlend) && !RasterRefraction(key.rasterFlags))
 			permutation.extraShaderDescriptor |= static_cast<std::uint32_t>((key.rasterFlags & (kRasterEffect | kRasterParticleShader)) ?
 			                                                                    State::ExtraShaderDescriptors::SourceAlphaBlend :
 			                                                                    State::ExtraShaderDescriptors::HairNormalFlow);
@@ -822,7 +822,7 @@ namespace SceneRenderer::Scene
 				return !entry || !entry->failed;
 			}
 		case 11:
-			return !lookupsCatalog || !lookupsCatalog->refraction.failed;
+			return !lookupsCatalog || a_pipeline >= tables.pipelines.size() || !lookupsCatalog->RefractionOf(tables.pipelines[a_pipeline].rasterFlags).failed;
 		case 1:
 		case 2:
 		case 3:
@@ -1045,13 +1045,13 @@ namespace SceneRenderer::Scene
 		// As Terrain Blending's replay sets it.
 		if (descriptors.terrainGroup)
 			rasterFlags |= PackTerrainRasterFlags(descriptors.terrainGroup, descriptors.terrainGroup == 1 ? 1u : 0u, 1u);
-		// As the engine's blended draw (FUN_1414b39d0) leaves it.
+		// As the engine's blended draw (FUN_1414b39d0) leaves it, or its block-out group for a block-out host.
 		if (descriptors.forward)
-			rasterFlags |= PackForwardRasterFlags(descriptors.forwardBlendMode, kForwardWriteMode, descriptors.forwardDepthTest, descriptors.forwardDepthWrite);
+			rasterFlags |= PackForwardRasterFlags(descriptors.forwardBlendMode, descriptors.forwardWriteMode, descriptors.forwardDepthTest, descriptors.forwardDepthWrite);
 		if (descriptors.forward && descriptors.forwardDecalGroup)
 			rasterFlags |= ((decalBiasMode[descriptors.forwardDecalGroup & 3] & 15u) << kRasterDepthBiasShift) | kRasterDecalNudge;
 		if (descriptors.refraction)
-			rasterFlags |= PackRefractionRasterFlags(descriptors.refractionFalloff, descriptors.refractionClamp);
+			rasterFlags |= PackRefractionRasterFlags(descriptors.refractionFalloff, descriptors.refractionClamp, LineGeometryType(r.leaf.Type()));
 		else
 			rasterFlags |= ShapeRasterFlags(descriptors, r.leaf.Type());
 		// A refraction key never draws its Lighting pipeline.

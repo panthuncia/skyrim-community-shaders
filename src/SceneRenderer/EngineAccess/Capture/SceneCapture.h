@@ -197,8 +197,8 @@ namespace SceneRenderer::SceneCapture
 
 		std::uint32_t Differ(const GeometryRecord& a_other) const;
 		void Assign(const GeometryRecord& a_from, std::uint32_t a_fields);
-		/** @brief The layer the engine draws: the additional property, if it has an alt index buffer and count. */
-		const void* Layer() const { return altIndexBuffer && altPrimCount ? layerProperty : nullptr; }
+		/** @brief The layer the engine draws: the additional property, if there are triangles for it: a skin's own, else an alt index buffer and count. */
+		const void* Layer() const { return mesh || (altIndexBuffer && altPrimCount) ? layerProperty : nullptr; }
 	};
 
 	struct PropertyRecord
@@ -244,6 +244,7 @@ namespace SceneRenderer::SceneCapture
 		std::array<float, 4> landBlend{};
 		bool shadowPasses = false;
 		bool effectData = false;  // a Lighting property has effect data, which adds a membrane pass (EffectDataShapes.h)
+		bool blockOut = false;    // that data has a block-out texture, whose holes the shape's own draw leaves (DeriveForward). Compared as effect data
 
 		// NextSequence at the capture's start. Not compared.
 		std::uint64_t sequence = 0;

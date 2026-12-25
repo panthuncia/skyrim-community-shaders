@@ -492,40 +492,12 @@ namespace SceneRenderer::Scene
 			rows[kExtraRowLandBlend * 4 + 1] = property->landBlend[1];
 		}
 		if (object.flags & kObjectProjectedUV) {
-			const bool multiIndex = MultiIndexGeometryType(leaf.Type());
-			const auto& m = leaf.geometry->multiParams;
 			const std::uint32_t technique = (tables.pipelines[object.pipelineIndex].passDescriptor >> 24) & 0x3f;
+			const float projection = WriteProjectedRows(leaf, *property, technique, rows);
 			if (!(object.flags & kObjectLandBlend))
-				rows[kExtraRowLandBlend * 4] = multiIndex ? kTextureProjShape : technique == 1 ? kTextureProjProjection : kTextureProjWorld;
-			// A multi-index shape's passes take the shape's own projection, as SetupGeometry's ProjectedUV block does.
-			if (multiIndex) {
-				float* proj = rows.data() + kExtraRowTextureProj * 4;
-				for (std::uint32_t r = 0; r < 3; ++r) {
-					proj[r * 4 + 0] = m[0 * 4 + r];  // materialProjection.m[column][row], as stored
-					proj[r * 4 + 1] = m[1 * 4 + r];
-					proj[r * 4 + 2] = m[2 * 4 + r];
-					proj[r * 4 + 3] = m[3 * 4 + r];
-				}
-			}
-			// The pixel parameters as FUN_1414e00c0 builds them. The globals are the frame's.
-			const std::array<float, 4> params = multiIndex ? std::array<float, 4>{ m[16], m[17], m[18], m[19] } :
-			                                                 std::array<float, 4>{ property->projected[0], property->projected[1], property->projected[2], property->projected[3] };
-			float* out = rows.data() + kExtraRowProjectedParams * 4;
-			const float fade = 1.0f - params[3];
-			out[0] = fade * params[0];
-			out[1] = 0.0f;  // never written by the engine
-			out[2] = params[2];
-			out[3] = fade * params[1] + params[3];
-			if (multiIndex) {
-				out[4] = m[21];  // normalDampener
-				out[5] = m[20];  // materialScale
-			} else {
-				out[4] = property->projected[4];  // projectedUVColor
-				out[5] = property->projected[5];
-				out[6] = property->projected[6];
-			}
+				rows[kExtraRowLandBlend * 4] = projection;
 			// The engine's w is a constant the shaders never read, so a feature's value takes its place.
-			out[7] = Extensions::ProjectedValueOf({ *property, leaf, leaf.node ? leaf.node->facts : Extensions::ReferenceFactsNone(), property->contributorBits });
+			rows[(kExtraRowProjectedParams + 1) * 4 + 3] = Extensions::ProjectedValueOf({ *property, leaf, leaf.node ? leaf.node->facts : Extensions::ReferenceFactsNone(), property->contributorBits });
 		}
 		float* held = &tables.extraRows[std::size_t(tables.extraOffset[a_object]) * 4];
 		if (std::memcmp(held, rows.data(), sizeof(rows)) == 0)

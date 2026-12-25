@@ -124,6 +124,9 @@ namespace SceneRenderer::Scene
 			static constexpr std::int32_t kNoise = 3;  // kSlots' index of the noise texture
 			std::array<ID3D11ShaderResourceView*, 4> views{};
 			bool valid = false;
+
+			/** @brief The textures the graphics state holds, not valid while one is missing. Reads the engine. */
+			static ProjectedTextures Of(const RE::BSGraphics::State* a_state);
 		};
 		/** @brief Latched by each commit into its frame blocks. */
 		struct FrameCapture

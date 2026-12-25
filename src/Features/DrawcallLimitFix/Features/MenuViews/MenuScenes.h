@@ -12,6 +12,7 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
+#include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
 #include "SceneRenderer/Shading/GeometryPort.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
@@ -27,6 +28,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -67,6 +69,9 @@ namespace DCLF::Features::MenuViews::Scenes
 		// The same passes on the first-person arms and what they hold, between first person's opaque and blended draws (the first-person
 		// accumulator's membrane group). A pass of DCLF's first-person colour epoch draws them, so this view has no client of its own.
 		FirstPersonMembrane,
+		// The world's membranes with a block-out texture, each after the holes that texture cuts into its host: after the water, right before
+		// the forward epoch draws the hosts. First person's are at the end of its membranes.
+		WorldBlockOut,
 		Count
 	};
 
@@ -77,7 +82,10 @@ namespace DCLF::Features::MenuViews::Scenes
 	inline constexpr std::uint32_t kMenuScenePlaces = 3;
 
 	/** @brief Whether a_view draws scene objects into the game's world, not a menu's own scene. */
-	constexpr bool DrawsInWorld(View a_view) { return a_view == View::WorldMembrane || a_view == View::FirstPersonMembrane; }
+	constexpr bool DrawsInWorld(View a_view) 
+	{
+		return a_view == View::WorldMembrane || a_view == View::FirstPersonMembrane || a_view == View::WorldBlockOut;
+	}
 
 	/** @brief The view's name for logs and client ids. */
 	const char* NameOf(View a_view);
@@ -218,6 +226,8 @@ namespace DCLF::Features::MenuViews::Scenes
 	inline constexpr std::uint32_t kEffectObjectRowsVariant = 1;
 	/** @brief ProgramKey::variant of a menu model's unblended Effect draw into HDR's UI texture: alpha 1 (EFFECT_ORG_OPAQUE). */
 	inline constexpr std::uint32_t kEffectOpaqueVariant = 2;
+	/** @brief Added to the two above, the depth-only draw of a block-out texture's holes (EFFECT_ORG_HOLES). */
+	inline constexpr std::uint32_t kEffectHolesVariant = 4;
 	/**
 	 * @brief Where such a draw finds its object, in place of vsGeometry's World and PreviousWorld: the frame values the object's own
 	 * draws read. Only a view whose client declares those reads may use it (ReadsObjectRows).
@@ -414,6 +424,7 @@ namespace DCLF::Features::MenuViews::Scenes
 			EffectSceneConstants constants{};
 			std::uint32_t pass = 0, vertex = 0, pixel = 0, rawPixel = 0;
 			MaterialRecord record{};
+			bool holes = false;  // a block-out texture's holes (AddHoles)
 		};
 
 		/**
@@ -428,6 +439,8 @@ namespace DCLF::Features::MenuViews::Scenes
 			RE::NiColor emittance{ 1.0f, 1.0f, 1.0f };
 			float alpha = 1.0f;  // the property's
 			RE::NiTransform world, previousWorld;
+			std::array<float, 12> projection{};                 // a ProjectedUv pass's MatProj
+			ID3D11ShaderResourceView* projectedNoise = nullptr;  // and its noise texture
 			RE::NiPoint3 modelCentre{};  // the model bound's centre
 			bool particles = false;      // a particle system's quads
 			// The geometry, for what is read only where the scene is written: a lit pass's lights, weapon blood's alpha property, a
@@ -464,11 +477,11 @@ namespace DCLF::Features::MenuViews::Scenes
 			winrt::com_ptr<ID3D11Buffer> vertexBuffer, indexBuffer;
 			std::uint64_t vertexDesc = 0;
 			std::uint32_t triangles = 0;
-			bool triShape = false;  // a plain one, not a dynamic shape
+			bool triShape = false;  // one the engine draws from its buffers alone, not a dynamic shape
 			bool skinMesh = false;  // drawn with its skin's partitions, so only with palettes
 		};
-		/** @brief Reads a_geometry's buffers. A capture point. */
-		ShapeFacts ShapeFactsOf(const RE::BSGeometry& a_geometry);
+		/** @brief Reads a_geometry's buffers, with a_layer a multi-index shape's second index list. A capture point. */
+		ShapeFacts ShapeFactsOf(const RE::BSGeometry& a_geometry, bool a_layer = false);
 
 		/** @brief A draw's lights as GetRenderPasses gives a menu pass: the scene node's sun, its shadow lights, then its point lights. */
 		struct Lights
@@ -493,12 +506,24 @@ namespace DCLF::Features::MenuViews::Scenes
 			bool hairNormalFlow = false;   // Hair Specular's flow map
 			bool waterReflection = false;  // the diffuse is the water reflection target
 			ID3D11ShaderResourceView* heightMap = nullptr;  // the local map's: the graphics state's default height map
+			/** @brief What a ProjectedUV pass reads besides: its rows (kExtraRow*, LandBlend's x a kTextureProj*), the frame's part and the four textures. */
+			struct Projected
+			{
+				std::array<float, kExtraRows * 4> rows{};
+				std::array<float, 4> globals{};
+				Scene::FrameView::ProjectedTextures textures;
+				bool diffuseSRGB = false;
+			};
+			std::optional<Projected> projected;
 			// Only read where the scene is written: the local map's land has the sun alone, whose light row is empty.
 			Lights lights;
 			DrawState state;  // the caller's
 		};
-		/** @brief Reads a_geometry's Lighting facts but the state. False, with why, when it has no pass or its material has no port. A capture point. */
-		bool LightingFactsOf(const Inputs& a_in, const RE::BSGeometry& a_geometry, LightingFacts& a_out, std::string& a_why);
+		/**
+		 * @brief Reads the Lighting facts of a_geometry's own property, or with a_layer of a multi-index shape's layer property, but the
+		 * state. False, with why, when it has no pass or its material has no port. A capture point.
+		 */
+		bool LightingFactsOf(const Inputs& a_in, const RE::BSGeometry& a_geometry, LightingFacts& a_out, std::string& a_why, bool a_layer = false);
 
 		/** @brief The states of a land draw of the local map, which tests no stencil (its render leaves stencil mode 0). A capture point. */
 		DrawState LandStateOf(const RE::BSGeometry& a_geometry);
@@ -535,15 +560,23 @@ namespace DCLF::Features::MenuViews::Scenes
 		 */
 		bool ComputeWater(const Water::Port::FrameInputs& a_frame, const WaterFacts& a_facts, WaterResult& a_out, std::string& a_why);
 
-		/** @brief One pass of a menu scene in draw order: a geometry's own pass, or the membrane pass its Lighting property adds. */
+		/** @brief One pass of a menu scene in draw order. */
 		struct ScenePass
 		{
+			enum class Kind : std::uint8_t
+			{
+				Own,       // the geometry's own pass
+				Layer,     // a multi-index shape's layer, of its second property
+				Holes,     // the depth of the holes a block-out texture cuts into it
+				Membrane,  // the membrane pass its Lighting property adds
+			};
 			RE::BSGeometry* geometry = nullptr;
-			bool membrane = false;
+			Kind kind = Kind::Own;
 		};
 		/**
-		 * @brief A menu root's visible passes in draw order: the batches' in scene order, the opaque decals, the blended decals (each decal
-		 * group in reverse scene order), the membrane group, then the blended list sorted far to near.
+		 * @brief A menu root's visible passes in draw order: the batches' in scene order, the opaque decals, the layers, the blended decals
+		 * (each of these groups in reverse scene order), the membrane group, the block-out hosts' holes, their membranes and the hosts, then the blended list
+		 * sorted far to near.
 		 */
 		void SceneGeometry(RE::NiAVObject* a_root, const RE::NiCamera& a_camera, bool a_closestPoint, std::vector<ScenePass>& a_out);
 		/** @brief Whether the menu's colour accumulator sorts its blended list by each bound's closest point. */
@@ -667,6 +700,7 @@ namespace DCLF::Features::MenuViews::Scenes
 			const RE::NiBound* fadeBound = nullptr;  // the fade node's world bound, null without one
 			const RE::NiTexture* normalTexture = nullptr;  // the material's
 			const RE::NiTexture* diffuseTexture = nullptr;
+			std::array<float, 4> textureTransform{ 0.0f, 0.0f, 1.0f, 1.0f };  // the material's texture offset and scale
 			bool alpha = false;  // an alpha property
 			std::uint16_t alphaFlags = 0;
 			std::uint8_t alphaThreshold = 0;
@@ -693,6 +727,9 @@ namespace DCLF::Features::MenuViews::Scenes
 
 		std::uint32_t MembranePassOf(const RE::BSGeometry& a_geometry);
 
+		/** @brief Whether a_facts' membrane has a block-out texture, which cuts holes into its host. */
+		bool CutsHoles(const MembraneFacts& a_facts);
+
 		/** @brief The reason a draw is left out while its program builds on the program service (the next session prebuilds it). */
 		inline constexpr const char* kBuilding = "its program is still building";
 
@@ -710,7 +747,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		 */
 		const char* AddGeometry(const RE::BSGeometry& a_geometry, Run& a_run, Draw& a_draw, RenderGraph::BufferRef& a_vertexRef,
 			RenderGraph::BufferRef& a_indexRef, std::uint32_t* a_layout, std::uint32_t& a_stride, std::uint32_t& a_firstIndex, std::string& a_detail,
-			const MembraneFacts* a_facts = nullptr);
+			const MembraneFacts* a_facts = nullptr, bool a_layer = false);
 
 		/**
 		 * @brief A Lighting property's membrane pass, in the membrane group (accumulation hint 3). The engine gave every observed menu
@@ -719,6 +756,14 @@ namespace DCLF::Features::MenuViews::Scenes
 		 */
 		const char* AddMembrane(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, bool a_closestPoint, const std::array<std::int32_t, kMaxColours>& a_targets,
 			Run& a_run, std::uint32_t& a_frame, std::string& a_detail);
+
+		/**
+		 * @brief The holes a membrane's block-out texture cuts into its host, as the Utility pass GetRenderPasses adds for them (accumulation
+		 * hint 14, technique 0x102082): depth only, a little nearer than the host, wherever the texture's green reaches the data's
+		 * reference. What is drawn into the holes afterwards is the membrane, which takes the same bias. The host fails its depth test there.
+		 */
+		const char* AddHoles(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, const std::array<std::int32_t, kMaxColours>& a_targets, Run& a_run,
+			std::uint32_t& a_frame, std::string& a_detail);
 
 		/** @brief Whether a bound is outside the camera's frustum: a sphere is outside a plane when n.c - d < -r (ShadowCameras::Planes). */
 		bool Outside(const RE::NiBound& a_bound, const ShadowCameras::Planes& a_planes);
@@ -730,6 +775,12 @@ namespace DCLF::Features::MenuViews::Scenes
 		 * is left out and logged once by reason.
 		 */
 		void RenderWorldMembranes();
+
+		/**
+		 * @brief The engine's groups 11 and 12 (FUN_1414b3390, after the water) but their hosts: the holes of every block-out texture, then
+		 * those textures' membranes. The forward epoch that follows draws the hosts first (kLaneBlockOutHost).
+		 */
+		void RenderWorldBlockOut();
 
 		/**
 		 * @brief The first-person view's membrane passes, computed from what its epochs draw with: the first-person camera and depth range,

@@ -152,6 +152,13 @@ namespace SceneRenderer
 	 * ProjectedUV and land blend never coexist, so this rides in the static land-blend row's x.
 	 */
 	inline constexpr float kTextureProjWorld = 0.0f, kTextureProjProjection = 1.0f, kTextureProjShape = 2.0f;
+	/** @brief The ProjectedUV projection at a_eye (ExtrasFrame::projection): the engine's fixed rotation about Z. */
+	void ProjectedUvProjection(const RE::NiPoint3& a_eye, float (&a_out)[16]);
+	/**
+	 * @brief Writes the TextureProj and ProjectedUVParams rows of a ProjectedUV pass of a_property on a_leaf into its extras rows
+	 * (kExtraRow*), as SetupGeometry's ProjectedUV block and FUN_1414e00c0 make them, and returns the kTextureProj* they are for.
+	 */
+	float WriteProjectedRows(const SceneCapture::LeafView& a_leaf, const SceneCapture::PropertyRecord& a_property, std::uint32_t a_technique, std::span<float, kExtraRows * 4> a_rows);
 
 	GeometryPatchOffsets GeometryPatchOffsetsOf(std::span<const std::uint8_t> a_vsTable, std::span<const std::uint8_t> a_psTable);
 

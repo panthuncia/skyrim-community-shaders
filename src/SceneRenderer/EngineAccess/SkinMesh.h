@@ -20,7 +20,8 @@ namespace RE
 namespace SceneRenderer
 {
 	/**
-	 * @brief A skin partition set as one mesh: the vertex buffer its partitions share, and an index list per set of shown partitions.
+	 * @brief A skin partition set as one mesh: the vertex buffer its partitions share, or one of ours that joins theirs, and an index
+	 * list per set of shown partitions.
 	 * Shared by every geometry on the set. Any thread may read it: only the lists grow, each published whole.
 	 */
 	class SkinMesh
@@ -71,6 +72,8 @@ namespace SceneRenderer
 		struct Partition
 		{
 			const void* rendererData = nullptr;
+			winrt::com_ptr<ID3D11Buffer> vertexBuffer;  // the engine's
+			const void* rawVertices = nullptr;
 			winrt::com_ptr<ID3D11Buffer> indexBuffer;
 			std::uint32_t first = 0, count = 0;  // in indices, when the set has several partitions
 			std::uint8_t lodByte = 0;
@@ -84,9 +87,12 @@ namespace SceneRenderer
 		}
 		static std::shared_ptr<const SkinMesh> Make(const RE::BSGeometry& a_geometry, const RE::NiSkinPartition& a_partition, bool a_morphed);
 
-		winrt::com_ptr<ID3D11Buffer> engineBuffer;  // the partitions' own
-		winrt::com_ptr<ID3D11Buffer> vertexBuffer;  // engineBuffer, or our copy of a morphed set's
-		const void* rawVertices = nullptr;
+		/** @brief Why the partitions' vertex buffers can't be joined into one, null when they are: the indices then count from its start. */
+		const char* JoinVertices(bool a_morphed);
+
+		winrt::com_ptr<ID3D11Buffer> vertexBuffer;  // the partitions' own, or ours for a morphed set or one with several
+		bool copied = false;                        // vertexBuffer is ours
+		bool joined = false;                        // it joins several, so no engine index buffer fits it
 		std::uint64_t vertexDesc = 0;
 		std::uint32_t vertexCount = 0;
 		const char* refusal = nullptr;

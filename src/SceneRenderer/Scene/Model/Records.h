@@ -308,6 +308,8 @@ namespace SceneRenderer
 		kRasterWireframe = kRasterRefractionFalloff,
 		// Likewise: the index list holds lines, not triangles.
 		kRasterLines = kRasterRefractionClamp,
+		// And the same for a key with kRasterRefraction, on a bit such a key has no other use for.
+		kRasterRefractionLines = kRasterSourceAlphaBlend,
 	};
 	inline constexpr std::uint32_t kRasterLightingSpareMask = 7u << kRasterLightingSpareShift;
 
@@ -318,6 +320,10 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t RasterTerrainGroup(std::uint32_t a_flags) { return (a_flags >> kRasterTerrainGroupShift) & 3u; }
 	inline constexpr bool RasterWireframe(std::uint32_t a_flags) { return (a_flags & (kRasterRefraction | kRasterWireframe)) == kRasterWireframe; }
 	inline constexpr bool RasterLines(std::uint32_t a_flags) { return (a_flags & (kRasterRefraction | kRasterLines)) == kRasterLines; }
+	inline constexpr bool RasterRefractionLines(std::uint32_t a_flags)
+	{
+		return (a_flags & (kRasterRefraction | kRasterRefractionLines)) == (kRasterRefraction | kRasterRefractionLines);
+	}
 	inline constexpr std::uint32_t RasterStateBits(std::uint32_t a_flags)
 	{
 		return a_flags & ~(kRasterTwoSided | kRasterLightingSpareMask | kRasterEffect | kRasterWater | kRasterParticleShader | kRasterSourceAlphaBlend | kRasterDecalNudge |
@@ -339,9 +345,17 @@ namespace SceneRenderer
 
 	inline constexpr bool RasterForward(std::uint32_t a_flags) { return (a_flags & kRasterForward) != 0; }
 	inline constexpr bool RasterRefraction(std::uint32_t a_flags) { return (a_flags & kRasterRefraction) != 0; }
-	inline constexpr std::uint32_t PackRefractionRasterFlags(bool a_falloff, bool a_clamp)
+	/** @brief The write mode of a block-out host's forward key: every target, as an opaque draw. The blended keys have another. */
+	inline constexpr std::uint32_t kBlockOutHostWriteMode = 1;
+	/** @brief An opaque forward key: the host of a membrane with a block-out texture, drawn after the texture's holes and before the blended draws. */
+	inline constexpr bool RasterBlockOutHost(std::uint32_t a_flags)
 	{
-		return kRasterRefraction | (a_falloff ? kRasterRefractionFalloff : 0u) | (a_clamp ? kRasterRefractionClamp : 0u);
+		return RasterForward(a_flags) && !RasterRefraction(a_flags) && RasterWriteMode(a_flags) == kBlockOutHostWriteMode;
+	}
+	inline constexpr std::uint32_t PackRefractionRasterFlags(bool a_falloff, bool a_clamp, bool a_lines)
+	{
+		return kRasterRefraction | (a_falloff ? kRasterRefractionFalloff : 0u) | (a_clamp ? kRasterRefractionClamp : 0u) |
+		       (a_lines ? kRasterRefractionLines : 0u);
 	}
 
 	inline constexpr std::uint32_t PackForwardRasterFlags(std::uint32_t a_blendMode, std::uint32_t a_writeMode, bool a_depthTest, bool a_depthWrite)
