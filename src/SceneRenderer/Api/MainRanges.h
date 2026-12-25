@@ -55,7 +55,7 @@ namespace SceneRenderer::Api
 	 * - heldWhile: outside this input they are ordinary objects.
 	 * - slot: Appended0 or Appended1. Registered as a main range too.
 	 * - propertyFlags: the first group in registration order whose flags match takes the object.
-	 * - Decals and layers in a held group are always Ineligible::Held.
+	 * - Decals and layers are never held: they draw in their own groups.
 	 */
 	struct HeldGroupContribution
 	{

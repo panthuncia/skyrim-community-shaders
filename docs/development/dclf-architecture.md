@@ -2418,6 +2418,7 @@ Lighting geometry with `kRefraction` or `kTempRefraction` (heat haze, streams, i
 -   **Classification.** A refraction property (not a layer's; material alpha above 0) gets
     `refraction` and `forward` (blend 0, depth tested, not written), `kRasterRefraction` and its falloff and clamp bits; membership
     pass hint 4; view mask `kViewRefraction`. A refraction object is also dropped under a fade root FadeStateCS found stopped.
+    As in `GetRenderPasses`, refraction goes before the decal flags.
 -   **Record and range.** `DCLFRecordFlags` bits 2-7 (`kRecordRefraction` and its falloff, clamp, no-normals, vertex-colour and
     two-sided variants, `RefractionRecordFlagsOf`; other records use some of these bits for flags of their own); the shading row
     holds the property's `+0x104` in `MaterialData.x` and `refractionPower` in `MaterialData.w`. The range follows the forward

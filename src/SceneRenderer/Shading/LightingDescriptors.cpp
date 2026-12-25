@@ -321,19 +321,18 @@ namespace SceneRenderer
 		}
 
 		// The held group the object joins.
-		Ineligible DeriveHeldGroup(LightingDescriptors& a_out, std::uint64_t f)
+		void DeriveHeldGroup(LightingDescriptors& a_out, std::uint64_t f)
 		{
 			// Held groups a CS feature replays after the opaque pass, as Terrain Blending does. DCLF draws them in terrain groups 1 and 2,
-			// after its opaque and decal groups. The first matching group takes the object.
+			// after its opaque and decal groups. The first matching group takes the object. A decal or layer stays in its own group.
+			if (a_out.decalGroup)
+				return;
 			for (const auto& group : Extensions::HeldGroups()) {
 				if (!(f & group.propertyFlags) || !Extensions::ClassifyInputOn(group.heldWhile))
 					continue;
-				if (a_out.decalGroup)
-					return Ineligible::Held;
 				a_out.terrainGroup = group.group;
 				break;
 			}
-			return Ineligible::None;
 		}
 
 		// Refraction and the forward epoch's blended draws.
@@ -343,12 +342,15 @@ namespace SceneRenderer
 			const auto* alpha = a_leaf.alpha;
 			// Refraction: one Utility RENDER_NORMAL pass (hint 4) drawn into the refraction normals after the world, none past its LOD fade's end.
 			// The forward epoch draws it, fading as GetRenderPasses would. A material alpha of 0 registers nothing, so it is refused.
+			// GetRenderPasses tests refraction before the decal flags, so a refracting decal is not a decal.
 			if (f & (Bit(Flag::kRefraction) | Bit(Flag::kTempRefraction))) {
 				if (!Extensions::ObjectClassOn(Api::ObjectClass::Refraction) || !Extensions::ObjectClassOn(Api::ObjectClass::Forward) ||
-				    a_out.decalGroup || a_layer || a_out.terrainGroup || a_property.materialAlpha <= 0.0f) {
+				    a_layer || a_property.materialAlpha <= 0.0f) {
 					a_out.rejectedTechnique = kRefractionReject;
 					return Ineligible::Technique;
 				}
+				a_out.decalGroup = a_out.decalBlendMode = a_out.decalWriteMode = 0;
+				a_out.terrainGroup = 0;
 				a_out.refraction = true;
 				a_out.refractionFalloff = (f & Bit(Flag::kRefractionFalloff)) != 0;
 				a_out.refractionClamp = (f & Bit(Flag::kNonProjectiveShadows)) != 0;
@@ -448,8 +450,7 @@ namespace SceneRenderer
 			f &= ~Bit(Flag::kSkinned);
 		else if ((f & Bit(Flag::kSkinned)) && !Extensions::ObjectClassOn(Api::ObjectClass::Skinned))
 			return Ineligible::Skinned;
-		if (const Ineligible reason = DeriveHeldGroup(a_out, f); reason != Ineligible::None)
-			return reason;
+		DeriveHeldGroup(a_out, f);
 		if (const Ineligible reason = DeriveForward(a_property, a_leaf, a_accumulated, a_out, a_layer, f, blending); reason != Ineligible::None)
 			return reason;
 

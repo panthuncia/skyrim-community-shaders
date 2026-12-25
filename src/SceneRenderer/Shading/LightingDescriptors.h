@@ -39,7 +39,6 @@ namespace SceneRenderer
 		SkinShape,           // a skin the skinned path does not take: dismember instance, several partitions, too many bones
 		Billboard,           // under an NiBillboardNode (the main cull turns it to the camera)
 		Switch,              // under an NiSwitchNode not selecting it (or its leaves not admitted: Features/SwitchNodes)
-		Held,                // a CS feature redraws it after the opaque pass (Api::HeldGroupContribution) and a decal
 		MultiIndex,          // BSMultiIndexTriShape: its main pass is the engine's (the snow layer), its shadow a tri-shape's
 		EffectOpaque,        // an effect without a blending alpha property
 		EffectVariant,       // an effect permutation not ported
@@ -64,7 +63,6 @@ namespace SceneRenderer
 		"skin-shape",
 		"billboard",
 		"switch",
-		"terrain-no-blend",  // Held's: Integrations/TerrainBlending's groups, the only held ones (the census's text kept)
 		"multi-index",
 		"effect-opaque",
 		"effect-variant",
