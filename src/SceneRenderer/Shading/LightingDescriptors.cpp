@@ -437,10 +437,6 @@ namespace SceneRenderer
 	{
 		std::uint64_t f = a_property.flags;
 
-		// The techniques' property flag rules, such as terrain and object LOD. A flagged object counts only with its geometry type.
-		for (const auto& rule : Extensions::PropertyFlagRules())
-			if ((f & rule.propertyFlags) && a_leaf.Type() != rule.geometryType)
-				return Ineligible::Lod;
 		const bool blending = a_leaf.AlphaBlending();
 		if (const Ineligible reason = DeriveDecalGroup(a_property, a_leaf, a_out, a_layer, f, blending); reason != Ineligible::None)
 			return reason;
