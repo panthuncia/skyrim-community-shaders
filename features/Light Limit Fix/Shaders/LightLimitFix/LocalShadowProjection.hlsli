@@ -29,8 +29,9 @@ struct LocalShadowLookup
 	float scale;          // the sampled visibility's factor (a spot light's cone falloff)
 };
 
-// shadowPosition is in the space the data's ShadowProj takes (relative to its Origin); texel is the map's texel size in UV.
-LocalShadowLookup GetLocalShadowLookup(LocalShadowData data, float3 shadowPosition, float texel)
+// positionLS is the position through ShadowProj, which takes it relative to Origin. params and coneExponent are the data's Params and
+// Params2.x, texel the map's texel size in UV.
+LocalShadowLookup GetLocalShadowLookup(float4 positionLS, float4 params, float coneExponent, float texel)
 {
 	LocalShadowLookup lookup;
 	lookup.sampled = false;
@@ -44,8 +45,7 @@ LocalShadowLookup GetLocalShadowLookup(LocalShadowData data, float3 shadowPositi
 	lookup.lowerHalf = false;
 	lookup.scale = 1.0;
 
-	float4 positionLS = mul(data.ShadowProj, float4(shadowPosition, 1.0));
-	const uint shadowType = (uint)data.Params.x;
+	const uint shadowType = (uint)params.x;
 	[branch] if (shadowType == LOCAL_SHADOW_TYPE_SPOT)
 	{
 		// The vanilla mask only draws the frustum volume: behind the light and outside the cone is dark.
@@ -57,8 +57,8 @@ LocalShadowLookup GetLocalShadowLookup(LocalShadowData data, float3 shadowPositi
 			{
 				lookup.sampled = true;
 				lookup.uv = positionLS.xy * 0.5 + 0.5;
-				lookup.receiverDepth = positionLS.z - data.Params.z;
-				lookup.scale = saturate(1.0 - pow(length(positionLS.xy), data.Params2.x));
+				lookup.receiverDepth = positionLS.z - params.z;
+				lookup.scale = saturate(1.0 - pow(length(positionLS.xy), coneExponent));
 			}
 		}
 	}
@@ -84,7 +84,7 @@ LocalShadowLookup GetLocalShadowLookup(LocalShadowData data, float3 shadowPositi
 			lookup.paraboloid = true;
 			lookup.omni = omni;
 			lookup.lowerHalf = lowerHalf;
-			lookup.receiverDepth = saturate(length(positionLS.xyz) / data.Params.y) - data.Params.z;
+			lookup.receiverDepth = saturate(length(positionLS.xyz) / params.y) - params.z;
 		}
 	}
 	return lookup;
