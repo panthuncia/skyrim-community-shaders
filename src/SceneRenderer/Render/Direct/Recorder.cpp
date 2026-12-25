@@ -198,6 +198,23 @@ namespace SceneRenderer::Direct
 			return a_context.boundPipeline.valid();
 		}
 
+		/** @brief Whether a pass's draws bind their rows: with bound rows, those whose pipelines may have Lighting's colour pixel stage. */
+		bool BindsRows(RecordPass a_pass)
+		{
+			return ::RenderGraph::Backend::BoundDrawRows() && (a_pass == RecordPass::Colour || a_pass == RecordPass::DecalDepth);
+		}
+
+		/** @brief A main draw's row addresses, the pipeline row's and then the material row's, from its packed rows (DrawArgs::rows). */
+		std::array<std::uint64_t, 2> RowAddresses(const ViewBatchSet& a_set, const RecordBindings& a_bindings, std::uint32_t a_rows)
+		{
+			const std::uint32_t material = a_rows & Draws::kRowMaterialMask;
+			// A row past the copy's count has no copy this frame, so it draws the installed row. ~0u (no animated row) is past every count.
+			const std::uint32_t animated = a_bindings.animatedRows && material < a_set.animatedRowOf.size() ? a_set.animatedRowOf[material] : ~0u;
+			return { a_set.pipelineRowsBase + std::uint64_t(a_rows >> Draws::kRowPipelineShift) * kPipelineRowBytes,
+				animated < a_bindings.animatedRowsCount ? a_bindings.animatedRows + std::uint64_t(animated) * kMaterialRowBytes :
+														  a_set.materialRowsBase + std::uint64_t(material) * kMaterialRowBytes };
+		}
+
 		/** @brief One sequence's direct draw, pushing the same words the GPU path's plain draws push, then its arguments. */
 		bool DrawSequenceDirect(RecordContext& a_context, std::uint32_t a_sequence, std::uint32_t a_objectWord)
 		{
@@ -219,11 +236,9 @@ namespace SceneRenderer::Direct
 				if (!source)
 					return false;
 				DrawSequence s = *source;
-				s.pipelineRowAddress += set.pipelineRowsBase;
-				const std::uint64_t row = s.materialRowAddress / kMaterialRowBytes;
-				// A row past the copy's count has no copy this frame, so it draws the installed row. ~0u (no animated row) is past every count.
-				const std::uint32_t animated = bindings.animatedRows && row < set.animatedRowOf.size() ? set.animatedRowOf[row] : ~0u;
-				s.materialRowAddress = animated < bindings.animatedRowsCount ? bindings.animatedRows + std::uint64_t(animated) * kMaterialRowBytes : s.materialRowAddress + set.materialRowsBase;
+				const auto rows = RowAddresses(set, bindings, args.rows);
+				s.pipelineRowAddress = rows[0];
+				s.materialRowAddress = rows[1];
 				s.objectIndex = a_objectWord;
 				SetSequenceBlocks(s);
 				std::uint32_t pushed[kDrawPushArgumentWords];
@@ -259,6 +274,13 @@ namespace SceneRenderer::Direct
 			words[kDirectDrawPushFlags] = kDirectFlagObjectWord | kDirectFlagRelativeRows;
 			list.PushConstants(rhi::ShaderStage::AllGraphics, 0, kDrawPushBinding, 0, kDirectDrawWords, words);
 			++a_context.pushes;
+			if (BindsRows(a_context.pass)) {
+				const auto rows = RowAddresses(set, bindings, args.rows);
+				std::uint32_t bound[kDrawPushBoundRowWords];
+				Split(bound, rows[0]);
+				Split(bound + 2, rows[1]);
+				list.PushConstants(rhi::ShaderStage::AllGraphics, 0, kDrawPushBinding, kDrawPushBoundRows, kDrawPushBoundRowWords, bound);
+			}
 			a_context.indices += args.indexCount;
 			list.DrawIndexed(args.indexCount, 1, poolFirst + args.firstIndex, 0, 0);
 			return true;
@@ -377,11 +399,12 @@ namespace SceneRenderer::Direct
 		void RecordRuns(RecordContext& a_context, const CulledBatch& a_batch, std::uint32_t a_part)
 		{
 			const IndirectBuffer& buffer = *a_context.indirect;
-			const rhi::CommandSignatureHandle signature = SignatureFor(buffer, a_context.layout);
+			const bool rows = BindsRows(a_context.pass);
+			const rhi::CommandSignatureHandle signature = rows ? buffer.rowsSignature : SignatureFor(buffer, a_context.layout);
 			if (!signature.valid())
 				return;
 			const std::span<const IndirectRun> runs(a_batch.runs + a_batch.runStart[a_part], a_batch.runStart[a_part + 1] - a_batch.runStart[a_part]);
-			const org::services::IndirectRunSource source{ .signature = signature, .buffer = buffer.buffer, .stride = static_cast<std::uint64_t>(sizeof(IndirectDraw)), .argumentsOffset = buffer.argumentsOffset };
+			const org::services::IndirectRunSource source{ .signature = signature, .buffer = buffer.buffer, .stride = IndirectDrawStride(), .argumentsOffset = rows ? 0u : buffer.argumentsOffset };
 			org::services::IndirectRunState state{ .bound = a_context.boundPipeline, .wordsPushed = a_context.runWordsPushed, .binds = a_context.binds, .pushes = a_context.pushes, .indirects = a_context.indirects };
 			const std::uint32_t drawn = org::services::RecordIndirectRuns(a_context.list, runs, source, state, [&a_context](rhi::CommandList& a_list, const IndirectRun& a_run) {
 				std::uint32_t words[kDirectDrawWords]{};
@@ -514,7 +537,9 @@ namespace SceneRenderer::Direct
 			binding.pipeline = PulledBucketPipeline(a_set, a_view, pass, a_bindings, a_bucket, binding.tag);
 			return binding;
 		};
-		IndirectDraw* const mapped = a_buffer.mapped;
+		std::byte* const mapped = a_buffer.mapped;
+		const std::uint32_t prefix = IndirectDrawPrefix(), stride = IndirectDrawStride();
+		const bool rows = BindsRows(pass);
 		const auto poolFirsts = a_bindings.poolFirsts;
 		for (std::uint32_t k = 0; k < a_batch.count; ++k) {
 			const std::uint32_t lane = a_batch.lanes[k];
@@ -540,9 +565,15 @@ namespace SceneRenderer::Direct
 					continue;
 				// Buckets sharing a pipeline, such as the Z groups, make one run.
 				const std::uint32_t at = writer.Append(part);
-				// Write-combined memory, so write in order and never read.
-				IndirectDraw& draw = mapped[at];
-				draw.instance = at;
+				// Write-combined memory, so write in order and never read. Each prefix word is a draw's last instance or its rows.
+				std::byte* const record = mapped + std::uint64_t(at) * stride;
+				if (rows) {
+					const auto addresses = RowAddresses(a_set, a_bindings, args->rows);
+					std::memcpy(record, addresses.data(), sizeof(addresses));
+				} else {
+					std::memcpy(record + prefix - sizeof(at), &at, sizeof(at));
+				}
+				IndirectDraw& draw = *reinterpret_cast<IndirectDraw*>(record + prefix);
 				draw.indexCount = args->indexCount;
 				indices += args->indexCount;
 				draw.instanceCount = 1;

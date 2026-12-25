@@ -258,6 +258,9 @@ namespace RenderGraph::Engine
 				                options21.ExtendedCommandInfoSupported;
 			}
 			::RenderGraph::Backend::SetD3D12StartInstance(startInstance);
+			::IndirectCommandsFeatureInfo indirect{};
+			::RenderGraph::Backend::SetBoundDrawRows(startInstance && a_device.QueryFeatureInfo(&indirect.header) == rhi::Result::Ok &&
+													 indirect.constantBufferArguments && indirect.fastConstantBufferArguments);
 			return true;
 		}
 	}

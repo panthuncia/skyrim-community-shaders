@@ -539,6 +539,13 @@ namespace SceneRenderer
 				if (utility)
 					request.defines.push_back({ DxilStages::kShadowFrameDefine, L"1" });
 			}
+			// The CPU pipeline's draw records also hold the rows' addresses then (DrawPipelinesRhi.h, IndirectDrawPrefix), and Lighting's colour
+			// pixel stage reads the rows its draw binds. The other families' stages share those draws and keep their raw reads.
+			if (a_pulled && ::RenderGraph::Backend::BoundDrawRows()) {
+				request.defines.push_back({ L"DCLF_DRAW_RECORD_STRIDE", std::to_wstring(IndirectDrawStride()) });
+				if (a_pixel && !a_depthOnly && a_sourceName == kSourcePath)
+					request.defines.push_back({ L"DCLF_BOUND_ROWS", L"1" });
+			}
 			// D3D12 indexes device refs as uniform. Pushed refs and backing slots are constants, and per-sequence refs come from the
 			// draw's sequence, so a ref's buffer slot is uniform while a wave's lanes are one draw's. Texture and sampler indices
 			// do not rely on that and keep NonUniformResourceIndex (PulledSource.cpp, and the stages' own per-draw indices), and so do the

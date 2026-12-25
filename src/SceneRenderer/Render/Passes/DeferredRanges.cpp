@@ -204,7 +204,7 @@ namespace SceneRenderer::Draws
 						reference = call.stencilRef;
 						commands.SetStencilRef(reference);
 					}
-					RecordBucketDraw(commands, frame.indirect.zDrawSignature, sequences, sequencesRef, call.first, a_prepared.alternate ? call.alternate : call.pipeline, counts, call.countWord, call.capacity);
+					RecordBucketDraw(commands, PlainDepthDraws(frame.indirect), sequences, sequencesRef, call.first, a_prepared.alternate ? call.alternate : call.pipeline, counts, call.countWord, call.capacity);
 				}
 				commands.EndPass();
 				// A list's reference starts at 0, and later passes on this list expect that.
@@ -442,7 +442,7 @@ namespace SceneRenderer::Draws
 				reference = call.stencilRef;
 				a_list.SetStencilRef(reference);
 			}
-			RecordBucketDraw(a_list, frame.indirect.zDrawSignature, sequences, sequencesRef, call.first, a_range.alternate ? call.alternate : call.pipeline, counts, call.countWord, call.capacity);
+			RecordBucketDraw(a_list, PlainDepthDraws(frame.indirect), sequences, sequencesRef, call.first, a_range.alternate ? call.alternate : call.pipeline, counts, call.countWord, call.capacity);
 		}
 		a_list.EndPass();
 		// A list's reference starts at 0, and later passes on this list expect that.

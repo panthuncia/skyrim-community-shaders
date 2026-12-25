@@ -294,7 +294,8 @@ namespace SceneRenderer::Direct::detail
 		WindowCounters window;
 		std::array<std::uint32_t, kViewTypes> lastDrawn{};
 		bool loggedNotAdopted = false, loggedNoLatePass = false, loggedExternal = false;
-		rhi::CommandSignaturePtr indirectSignature;  // one indexed draw at IndirectDraw's stride, read past its instance word
+		rhi::CommandSignaturePtr indirectSignature;  // one indexed draw at a draw record's stride, read past its prefix
+		rhi::CommandSignaturePtr rowsSignature;      // with bound rows, a record's rows and its draw
 		// D3D12 below Shader Model 6.8 needs one per layout: the instance word, then the indexed draw. Made once, before the first slot
 		// has a draw buffer, and only read from then on.
 		std::array<LayoutSignature, 2> layoutSignatures{};

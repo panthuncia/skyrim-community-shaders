@@ -166,7 +166,8 @@ namespace SceneRenderer::Draws::detail
 			s.vertexOffset = 0;
 			s.firstInstance = 0;
 			sequences.push_back(s);
-			args.push_back({ s.indexCount, s.firstIndex, a_slot });
+			args.push_back({ s.indexCount, s.firstIndex, a_slot,
+				RowsOf(static_cast<std::uint32_t>(s.pipelineRowAddress / kPipelineRowBytes), static_cast<std::uint32_t>(s.materialRowAddress / kMaterialRowBytes)) });
 		}
 		/**
 		 * @brief Emit a sequence for each of the input's drawn ranges. A LOD skin gets kLodSequences, which the cull picks from. Must

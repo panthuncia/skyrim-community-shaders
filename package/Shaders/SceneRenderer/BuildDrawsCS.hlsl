@@ -880,7 +880,11 @@ void StoreShadowSequence(RWByteAddressBuffer sequences, uint slot, uint instance
 	const bool pooled = a_poolFirst != 0xFFFFFFFFu;
 	sequences.Store4(slot * kSequenceStride + kSequenceDrawOffset, uint4(pooled ? indexCount : 0, 1, pooled ? a_poolFirst + firstIndex : 0, 0));
 	sequences.Store(slot * kSequenceStride + kSequenceFirstInstance, instance);
-#if !defined(__spirv__)
+#if defined(DCLF_BOUND_ROWS)
+	// The colour draws' command signature binds the rows from the addresses before the draw's arguments (DrawPipelines.h,
+	// kSequenceBoundRowsOffset). Only a device-generated draw reads the index buffer view they replace.
+	sequences.Store4(slot * kSequenceStride + kSequenceDrawOffset - 16, rows);
+#elif !defined(__spirv__)
 	// D3D12's SV_InstanceID does not count the first instance, so the plain draws' command signature also writes this word into the push data.
 	sequences.Store(slot * kSequenceStride + kSequenceDrawOffset - 4, instance);
 #endif

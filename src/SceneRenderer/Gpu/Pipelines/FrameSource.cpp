@@ -390,8 +390,8 @@ namespace SceneRenderer::FrameSource
 					if (p >= a_text.size() || a_text[p] != ')')
 						return Fail(std::format("a register binding is not understood near: {}", a_text.substr(keyword, 40)));
 					p = SkipSpace(a_text, p + 1);
-					if (registerClass == 'b' && space == kBoundBlockSpace) {
-						at = p;  // already in the pass's block table: the frame record (Common/DCLFFrameRecord.hlsli)
+					if (registerClass == 'b' && (space == kBoundBlockSpace || space == kBoundRowSpace)) {
+						at = p;  // already bound: the frame record (Common/DCLFFrameRecord.hlsli) or the draw's rows (Common/DCLFObjects.hlsli)
 						continue;
 					}
 					std::size_t colon = keyword;

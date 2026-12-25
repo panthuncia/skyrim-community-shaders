@@ -191,9 +191,11 @@ namespace SceneRenderer
 		// On D3D12 nothing draws with the unpulled builds, and the pulled builds read everything but the pass-wide blocks themselves
 		// (FrameSource). Those are one table, register(b<ordinal>, space9), with the frame record after them (Common/DCLFFrameRecord.hlsli).
 		// The frame textures are a table too, register(t<n>, space11).
-		const std::vector<rhi::LayoutBindingRange> d3d12Ranges{ FrameBlockRange(FrameSource::kBoundBlockSpace, 0, kFrameTableSlots, rhi::ShaderStage::AllGraphics, 0),
+		std::vector<rhi::LayoutBindingRange> d3d12Ranges{ FrameBlockRange(FrameSource::kBoundBlockSpace, 0, kFrameTableSlots, rhi::ShaderStage::AllGraphics, 0),
 			FrameBlockRange(FrameSource::kBoundBlockSpace + 1, 0, kFrameBlocks, rhi::ShaderStage::AllGraphics, 0),
 			FrameTextureRange() };
+		if (::RenderGraph::Backend::BoundDrawRows())
+			d3d12Ranges.push_back(BoundRowsRange());
 		const auto mainRanges = d3d12 ? d3d12Ranges : MainLayoutRanges(false);
 		const auto zRanges = d3d12 ? d3d12Ranges : MainLayoutRanges(true);
 		// No input assembler, since every vertex stage pulls its attributes.
@@ -265,6 +267,16 @@ namespace SceneRenderer
 			supported = false;
 			logger::error("[DCLF] Could not create the Z-prepass's draw signature");
 			return false;
+		}
+		if (::RenderGraph::Backend::BoundDrawRows()) {
+			const auto rowsDraw = BoundRowsDrawArguments();
+			rhi::CommandSignatureDesc rowsDrawDesc = drawDesc;
+			rowsDrawDesc.args = { rowsDraw.data(), static_cast<std::uint32_t>(rowsDraw.size()) };
+			if (device.CreateCommandSignature(rowsDrawDesc, zLayout->GetHandle(), boundRowsDrawSignature) != rhi::Result::Ok) {
+				supported = false;
+				logger::error("[DCLF] Could not create the colour draws' signature");
+				return false;
+			}
 		}
 		// Every draw family slot's signature, because this may run before InstallFeatures resolves them.
 		rhi::IndirectArg familyDraw{};

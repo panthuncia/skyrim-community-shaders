@@ -515,7 +515,7 @@ namespace SceneRenderer
 	org::services::PipelinePayload DrawPipelines::Impl::BuildLean(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const Built& a_full,
 		const ShaderPrograms::LeanProgram& a_program, std::string_view a_name)
 	{
-		CheckPulledBindings(Parse<1>({ a_program.pixel })[0], true);
+		CheckPulledBindings(Parse<1>({ a_program.pixel })[0], true, true);
 		const auto& state = *a_full.colourState;
 		PipelineDesc desc(a_zLayout, state.vertex, a_program.pixel, DXGI_FORMAT_UNKNOWN);
 		desc.depthFormat = state.depthFormat;
@@ -1039,7 +1039,7 @@ namespace SceneRenderer
 		try {
 			auto [vertex, pixel] = Parse<2>({ a_vertex, a_pixel });
 			CheckPulledBindings(vertex, false);
-			CheckPulledBindings(pixel, true);
+			CheckPulledBindings(pixel, true, true);
 			PipelineDesc plain(a_zLayout, a_vertex, a_pixel, DXGI_FORMAT_UNKNOWN);
 			plain.depthFormat = a_colour.depthFormat;
 			plain.raster = a_colour.raster;
@@ -1580,6 +1580,7 @@ namespace SceneRenderer
 		}
 		state.zLayout = impl.zLayout->GetHandle();
 		state.zDrawSignature = impl.zDrawSignature->GetHandle();
+		state.colourDrawSignature = impl.boundRowsDrawSignature ? impl.boundRowsDrawSignature->GetHandle() : state.zDrawSignature;
 		if (a_catalog.refraction.pipeline && impl.shadowLayout && impl.shadowDrawSignature) {
 			state.refraction = (*static_cast<const rhi::PipelinePtr*>(a_catalog.refraction.pipeline.get()))->GetHandle();
 			if (a_catalog.refractionLines.pipeline)

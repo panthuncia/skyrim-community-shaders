@@ -58,13 +58,12 @@ namespace SceneRenderer::Direct
 	ForwardSortRow ForwardSortRowOf(const BindlessPlacement& a_row);
 
 	/**
-	 * @brief One draw in a frame slot's draw buffer, also the stride of an indirect run. D3D12's SV_InstanceID does not count
-	 * the first instance, so below Shader Model 6.8 D3D12's signature writes the instance word into kDrawPushInstance first.
-	 * Vulkan, and D3D12 with 6.8 (SV_StartInstanceLocation), read the arguments alone.
+	 * @brief One draw in a frame slot's draw buffer, after its record's prefix (IndirectDrawPrefix). D3D12's SV_InstanceID does not
+	 * count the first instance, so below Shader Model 6.8 D3D12's signature writes the prefix's instance word into kDrawPushInstance.
+	 * With bound rows the colour draws' signature binds the prefix's rows. Every other signature reads the arguments alone.
 	 */
 	struct IndirectDraw
 	{
-		std::uint32_t instance;  // its index in the buffer, as firstInstance
 		std::uint32_t indexCount;
 		std::uint32_t instanceCount;
 		std::uint32_t firstIndex;
@@ -73,7 +72,7 @@ namespace SceneRenderer::Direct
 		std::uint32_t sequence;    // the resident sequence's index
 		std::uint32_t objectWord;  // with its per-frame bits
 	};
-	static_assert(sizeof(IndirectDraw) == 32 && offsetof(IndirectDraw, indexCount) == 4 && offsetof(IndirectDraw, sequence) == 24);  // must match DCLFDrawSequence
+	static_assert(sizeof(IndirectDraw) == kIndirectDrawBytes && offsetof(IndirectDraw, sequence) == 20);  // must match DCLFDrawSequence
 
 	/** @brief An indirect draw signature that names its layout's root signature. */
 	struct LayoutSignature
@@ -89,11 +88,13 @@ namespace SceneRenderer::Direct
 		// The instance word signatures (D3D12 below Shader Model 6.8), one per layout a recording binds. Else empty. Many threads record
 		// at once, so all are made before the first recording.
 		std::span<const LayoutSignature> layoutSignatures;
-		std::uint64_t argumentsOffset = 0;  // the plain signature starts past the instance word
+		// With bound rows, the signature of the passes whose pipelines may read them (BindsRows), which starts at a record's first byte.
+		rhi::CommandSignatureHandle rowsSignature{};
+		std::uint64_t argumentsOffset = 0;  // the plain signature starts past the prefix
 		rhi::ResourceHandle buffer{};
-		RenderGraph::BufferRef ref;  // the draws' buffer view ref, which the pulled stages read their records through
+		RenderGraph::BufferRef ref;  // the first IndirectDraw's buffer view ref, which the pulled stages read their records through
 		// Draws past capacity are not written. Those batches draw directly, and the slot's next frame gets a larger buffer.
-		IndirectDraw* mapped = nullptr;
+		std::byte* mapped = nullptr;
 		std::uint32_t capacity = 0;
 		std::atomic<std::uint32_t>* cursor = nullptr;
 	};

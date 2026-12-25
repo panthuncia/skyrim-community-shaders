@@ -178,6 +178,9 @@ namespace SceneRenderer
 				if ((binding.kind == Kind::Texture || binding.kind == Kind::StorageBuffer) && binding.set == FrameSource::kBoundTextureSpace &&
 					binding.binding < kTextureRegisters)
 					continue;
+				// The draw's bound rows. CheckPulledBindings refuses them where the draws' signature does not set them.
+				if (binding.kind == Kind::ConstantBuffer && a_pixel && binding.set == FrameSource::kBoundRowSpace && binding.binding < FrameSource::kBoundRows)
+					continue;
 				// DXIL builds declare VS_PerFrame at register(b12, space1) beside FrameBuffer's b12 (DCLFObjects.hlsli): the same block.
 				if (binding.kind == Kind::ConstantBuffer && !a_pixel && binding.set == 1 && binding.binding == kPerFrameVertexRegister)
 					continue;
@@ -208,11 +211,14 @@ namespace SceneRenderer
 		}
 
 		// A pulled stage reads its rows itself, so it may declare none of a row's bindings. The Z-prepass layout leaves them out.
-		inline void CheckPulledBindings(const SpirvReflection& a_module, bool a_pixel)
+		// a_boundRows: every draw of the pipeline binds its rows (IndirectState::colourDrawSignature), so the stage may read them there.
+		inline void CheckPulledBindings(const SpirvReflection& a_module, bool a_pixel, bool a_boundRows = false)
 		{
 			CheckBindings(a_module, a_pixel);
 			using Kind = SpirvReflection::BindingKind;
 			for (const auto& binding : a_module.bindings) {
+				if (binding.set == FrameSource::kBoundRowSpace && !a_boundRows)
+					throw std::runtime_error("a pulled stage reads bound rows that its pipeline's draws do not bind");
 				if (binding.binding >= kDescriptorHeapBindings || binding.set != 0)
 					continue;
 				const std::uint32_t b = binding.binding - kBindingShiftB, t = binding.binding - kBindingShiftT;
@@ -348,6 +354,14 @@ namespace SceneRenderer
 			auto range = RangeFrom(LayoutRange(0, kTextureRegisters, rhi::ShaderStage::AllGraphics, rhi::LayoutRangeSource::PushIndex, 0), 1, kFramePushTextures);
 			range.set = FrameSource::kBoundTextureSpace;
 			range.shaderResources = true;
+			return range;
+		}
+
+		// Backend::BoundDrawRows: the draw's rows as constant buffers, register(b0, space12) and b1.
+		inline rhi::LayoutBindingRange BoundRowsRange()
+		{
+			auto range = RangeFrom(LayoutRange(0, FrameSource::kBoundRows, rhi::ShaderStage::Pixel, rhi::LayoutRangeSource::PushAddress, 0), 0, kDrawPushBoundRows);
+			range.set = FrameSource::kBoundRowSpace;
 			return range;
 		}
 
@@ -609,6 +623,8 @@ namespace SceneRenderer
 		rhi::PipelineLayoutPtr shadowLayout;
 		rhi::PipelineLayoutPtr zLayout;
 		rhi::CommandSignaturePtr zDrawSignature;
+		// With bound rows, the draw's rows and then its arguments (kSequenceBoundRowsOffset). Else null, and zDrawSignature serves.
+		rhi::CommandSignaturePtr boundRowsDrawSignature;
 		// Draw families' signatures. Their pipelines belong to the lane.
 		std::array<rhi::CommandSignaturePtr, kDrawFamilyLanes> familySignatures;
 		// A 20-byte record, an instance word then DrawInstanced's arguments. D3D12 below Shader Model 6.8 reads both, else only the draw.

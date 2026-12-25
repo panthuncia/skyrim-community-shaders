@@ -198,6 +198,8 @@ namespace SceneRenderer::Direct
 		std::uint32_t indexCount = 0;
 		std::uint32_t firstIndex = 0;
 		std::uint32_t geometrySlot = 0;
+		// A main input's packed rows (Payload/MainPayload.h, RowsOf), for a draw that binds them. Meaningless in a shadow set.
+		std::uint32_t rows = 0;
 	};
 
 	/**
