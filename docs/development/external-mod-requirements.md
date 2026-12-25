@@ -325,6 +325,49 @@ stored the bit (`HiddenStores.cpp`, `HairVisibility`).
 The `cs-test` configs are `compat-helmet-hair`, `compat-helmet-hair-ks` (SMP hair) and `compat-face-push` (reported positions, no mod
 needed).
 
+## Debug Menu
+
+Based on the source of Nexus 136456, 4.0.2.
+
+With markers on, the mod walks the references near the player and shows their markers, and hides them again when markers go off or a
+marker leaves the range. All of it runs on the main thread. It shows and hides with CommonLib's `SetAppCulled` and `CullNode`, which
+store the hidden bit inline, so no engine writer runs. The engine hides marker references and `EditorMarker` nodes as they load
+(`bShowMarkers=0`), and DCLF keeps the bit it captured then:
+
+- a marker that was loaded hidden stays hidden after the mod shows it;
+- a marker whose 3D the mod attached and DCLF captured as shown stays on screen after the mod hides it.
+
+**Needed:** every change is to 3D that is already in the world, on the thread that makes the store. Keep the store of today for when
+`SWF_Connect` returns null.
+
+1. `Utils::CullNode(a_obj, a_cullNode, a_cullEditorMarker)` (`Utils.cpp`): replace its three `SetAppCulled` calls with
+   `swf->Write(SWF_WRITE_HIDDEN, object, culled ? 1 : 0)`. Its last branch, `node->CullNode(a_cullNode)`, hides or shows the whole tree:
+   walk it with `BSVisit::TraverseScenegraphObjects` and call `Write` for each object. This covers `ShowStaticMarker`,
+   `ShowFurnitureMarker`, `ShowNodeIfNeeded` and `Marker::SetDefaultState`.
+2. `MarkerHandler::ShowSoundMarker` (`MarkerHandler.cpp`): replace `node->CullNode(false)` with `Utils::CullNode(node, false)`.
+3. `MarkerHandler::ShowLightMarker` (`MarkerHandler.cpp`), where the bulb is made an alpha tested shape after it was attached: replace
+   `SetAlphaBlending(false)` and `SetAlphaTesting(true)` with one
+   `swf->Write(SWF_WRITE_ALPHA_FLAGS, alphaProperty, (alphaProperty->alphaFlags & ~1) | (1 << 9))`, and after storing
+   `alphaThreshold` call `swf->NotifyWritten(shape, SWF_FIELD_PROPERTIES)`. Making these stores before the attach would need no report.
+
+One helper is enough for the first two:
+
+```cpp
+void SetHidden(RE::NiAVObject* a_object, bool a_hidden)
+{
+	if (swf)
+		swf->Write(SWF_WRITE_HIDDEN, a_object, a_hidden ? 1 : 0);
+	else
+		a_object->SetAppCulled(a_hidden);
+}
+```
+
+**Not needed:** a report for the models the mod attaches or detaches, for their state before the attach (`TrySet3DByName` hides its
+clone first), for the bulb's place, which the engine's `InitNonNPCAnimation` writes and SWF reports, or for the bulb's material, which goes
+through the engine's `SetMaterial` and `SetMaterialAlpha`.
+
+The `cs-test` config is `compat-ck-markers`: the command `ck-markers` makes the same stores, plainly and through SWF, with no mod needed.
+
 ## Better Facial Animations
 
 Based on the public source (`github.com/cyberquach/better-facial-animations`, 7.0.1, which matches Nexus 193598's 7.0.1).

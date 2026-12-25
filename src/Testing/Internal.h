@@ -198,6 +198,9 @@ namespace Testing
 	/** @brief The "unreported-writes" command (UnreportedWrites.cpp): plugins' direct stores into attached 3D, logged or reported. */
 	void RegisterUnreportedWritesCommand();
 
+	/** @brief The "ck-markers" command (CkMarkers.cpp): editor markers shown and hidden as a debug menu plugin does, plainly or through SceneWriterFramework. */
+	void RegisterCkMarkersCommand();
+
 	/** @brief The loaded actor nearest to the player, dead ones too, or null (IedProbe.cpp). */
 	RE::Actor* NearestNpc();
 

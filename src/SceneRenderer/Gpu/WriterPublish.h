@@ -277,7 +277,7 @@ namespace SceneRenderer::WriterPublish
 	{
 		GraphAnimation,  // SWF_MOVE_GRAPH_ANIMATION
 		WorldPass,       // SWF_MOVE_SELECTIVE_UPDATE
-		Reference3D,     // SWF_MOVE_REFERENCE_3D_POSITION
+		Reference3D,     // SWF_MOVE_REFERENCE_3D_POSITION, SWF_MOVE_ANIMATION_START
 		Projectile,      // SWF_MOVE_PROJECTILE_3D
 		HavokJob,        // Animated cell object update's end
 		HavokOther,      // a Havok node write outside that job

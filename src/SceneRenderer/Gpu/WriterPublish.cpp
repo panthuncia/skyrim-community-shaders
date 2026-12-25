@@ -928,6 +928,8 @@ namespace SceneRenderer::WriterPublish
 					PublishKey(a_key, ObjectSource::GraphAnimation);
 					return;
 				case SWF_MOVE_REFERENCE_3D_POSITION:
+				// It writes the worlds of a model a plugin attached to the reference: no later update of a still reference does.
+				case SWF_MOVE_ANIMATION_START:
 					PublishKey(a_key, ObjectSource::Reference3D);
 					return;
 				case SWF_MOVE_PROJECTILE_3D:
