@@ -1904,6 +1904,19 @@ bool HasRimLighting()
 #	endif
 }
 
+#	if defined(WETNESS_EFFECTS)
+bool WetnessAttachedToModel()
+{
+	return (Permutation::VertexShaderDescriptor & Permutation::LightingFlags::Skinned) != 0 || ((Permutation::VertexShaderDescriptor >> 24) & 0x3F) == Permutation::LightingTechnique::TreeAnim;
+}
+
+// A program without parallax evaluates the wall rain before anything else, because nothing else is held in registers then
+// (WetnessEffects::GetSurfaceWallRain). A program with parallax needs its offset first.
+#		if !defined(MODELSPACENORMALS) && !(defined(EMAT) && (defined(PARALLAX) || defined(ENVMAP) || defined(MULTI_LAYER_PARALLAX) || defined(EYE) || defined(TRUE_PBR) || defined(LANDSCAPE)))
+#			define WALL_RAIN_FIRST
+#		endif
+#	endif
+
 bool HasBackLighting()
 {
 #	if defined(EYE)
@@ -2404,6 +2417,12 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 
 	float3x3 tbnTr = transpose(tbn);
 
+#		if defined(WALL_RAIN_FIRST)
+	const bool attachWetnessToModel = WetnessAttachedToModel();
+	const WetnessEffects::WallRainState wallRain = WetnessEffects::GetSurfaceWallRain(input.WorldPosition.xyz,
+		attachWetnessToModel ? input.ModelPosition.xyz : input.WorldPosition.xyz + FrameBuffer::CameraPosAdjust.xyz, normalize(tbnTr[2]), nearFactor, attachWetnessToModel, 0.0);
+#		endif
+
 	tbnTr[0] = normalize(tbnTr[0]);
 	tbnTr[1] = normalize(tbnTr[1]);
 	tbnTr[2] = normalize(tbnTr[2]);
@@ -2829,8 +2848,10 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	wetnessParallaxOffset = WetnessEffects::GetParallaxSampleOffset(uv - uvOriginal, uvOriginal_ddx, uvOriginal_ddy, parallaxSurfaceHeight.y);
 #		endif
 	const bool wetnessSkinned = (Permutation::VertexShaderDescriptor & Permutation::LightingFlags::Skinned) != 0;
-	const bool attachWetnessToModel = wetnessSkinned || ((Permutation::VertexShaderDescriptor >> 24) & 0x3F) == Permutation::LightingTechnique::TreeAnim;
-#		if !defined(MODELSPACENORMALS)
+#		if !defined(WALL_RAIN_FIRST)
+	const bool attachWetnessToModel = WetnessAttachedToModel();
+#		endif
+#		if !defined(MODELSPACENORMALS) && !defined(WALL_RAIN_FIRST)
 	const WetnessEffects::WallRainState wallRain = WetnessEffects::GetSurfaceWallRain(input.WorldPosition.xyz,
 		attachWetnessToModel ? input.ModelPosition.xyz : input.WorldPosition.xyz + FrameBuffer::CameraPosAdjust.xyz, vertexNormal, nearFactor, attachWetnessToModel, wetnessParallaxOffset);
 #		endif
@@ -4375,6 +4396,16 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 		float3 lightColor = Color::PointLight(light.color.xyz) * intensityMultiplier * light.fade;
 		float lightShadow = localContactShadow;
 		float3 normalizedLightDirection = normalize(lightDirection);
+
+#			if defined(SKIPS_LIGHTS_BEHIND)
+		[branch] if (IsBehindSurface(material, worldNormal.xyz, viewDirection, normalizedLightDirection, lightColor)
+#				if defined(WETNESS_EFFECTS)
+			// A wet surface reflects with a normal of its own.
+			&& waterRoughnessSpecular >= 1
+#				endif
+		)
+			continue;
+#			endif
 
 #			if defined(SKYLIGHTING)
 		if (light.lightFlags & LightLimitFix::LightFlags::Lightning)
