@@ -51,6 +51,7 @@ namespace Testing::SwitchRegistry
 			{ .name = "BASICRHI_VK_DUMP_ISA", .kind = Diagnostic, .description = "<dir>: each Vulkan pipeline's executable statistics and ISA, where the driver gives them (VK_KHR_pipeline_executable_properties), written there" },
 			{ .name = "BASICRHI_VK_DUMP_LOWERED", .kind = Diagnostic, .description = "<dir>: each shader module the binding model lowers, written there, so a GPU fault's shader hash can be matched to its shader" },
 			{ .name = "BASICRHI_VK_FRAGMENT_HEAP_STORAGE_USE", .kind = Test, .description = "1|0: forces on or off the dead storage buffer read the lowering gives fragment modules on AMD's proprietary driver, whose pipeline creation fails without it" },
+			{ .name = "BASICRHI_VK_LATE_ACQUIRE", .kind = Test, .description = "1, Vulkan: without v-sync the next swap chain image is acquired just before the frame is copied into it, not right after the last present, to tell whether uneven frame times come from waiting for the display" },
 			{ .name = "BASICRHI_VK_LIMITS", .kind = Test, .description = "base: every device limit the binding model evaluation reads is clamped to the Vulkan base-spec minimum, to try a smaller device's capacities" },
 			{ .name = "BASICRHI_VK_MAX_DESCRIPTORS", .kind = Test, .description = "<n>: every device descriptor count is clamped to n, to try a smaller device's capacities" },
 			{ .name = "BASICRHI_VK_MODULE_IDENTIFIERS", .description = "0: no module identifier store; where the pipeline binary store is off, every run lowers its pipelines' modules again" },
