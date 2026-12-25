@@ -128,6 +128,7 @@ namespace SceneRenderer::Draws
 		};
 		view(kShadowPushSharedData, kSharedDataRegister);
 		view(kShadowPushFeatureData, kFeatureDataRegister);
+		a_out[kShadowPushRecordView] = a_blocks.TableBase(0) + kFrameTableRecord;
 	}
 
 	std::uint64_t LodFadeFrameAddress(std::uint64_t a_frameConstants)

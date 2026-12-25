@@ -263,7 +263,7 @@ namespace SceneRenderer::Draws
 			std::uint32_t index = 0;  // into frame->views (its target's slice: the bindings' depth view)
 		};
 		std::vector<View> views;
-		std::array<std::uint32_t, 2> blockViews{};
+		std::array<std::uint32_t, 3> blockViews{};  // SharedData, FeatureData, the frame record
 		bool blockViewsMade = false;
 	};
 
@@ -403,7 +403,7 @@ namespace SceneRenderer::Draws
 					ref(kShadowPushPerFrame, viewBlock + kShadowPerFrameOffset);
 					ref(kShadowPushZeros, constantsRef + kShadowArenaBlocksOffset);  // the zero block heads the arena (ShadowArenaBlocksOf)
 					push[kShadowPushSharedData] = a_prepared.blockViews[0];
-					push[kShadowPushSharedData + 1] = 0;
+					push[kShadowPushRecordView] = a_prepared.blockViews[2];
 					push[kShadowPushFeatureData] = a_prepared.blockViews[1];
 					push[kShadowPushFeatureData + 1] = 0;
 				}

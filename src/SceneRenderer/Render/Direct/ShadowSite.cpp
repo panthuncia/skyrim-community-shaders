@@ -274,7 +274,7 @@ namespace SceneRenderer::Direct
 				ref(kShadowPushPerFrame, viewBlock + Draws::kShadowPerFrameOffset);
 				ref(kShadowPushZeros, resources.constantsRef + Draws::kShadowArenaBlocksOffset);  // the zero block heads the arena
 				push[kShadowPushSharedData] = resources.blockViewIndices[0];
-				push[kShadowPushSharedData + 1] = 0;
+				push[kShadowPushRecordView] = resources.blockViewIndices[2];
 				push[kShadowPushFeatureData] = resources.blockViewIndices[1];
 				push[kShadowPushFeatureData + 1] = 0;
 			}

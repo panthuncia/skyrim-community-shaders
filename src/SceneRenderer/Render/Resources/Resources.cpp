@@ -1025,20 +1025,21 @@ namespace SceneRenderer
 			shadowSetupFailed = true;
 			return ShadowNotReady(2, "no device address or buffer view ref for the shadow buffers");
 		}
-		// D3D12 reaches SharedData and FeatureData through constant buffer views. A view covers whole 256-byte rows, at most 64 KiB.
+		// D3D12 reaches SharedData, FeatureData and the frame record through constant buffer views. A view covers whole 256-byte rows, at most 64 KiB.
 		if (::RenderGraph::Backend::IsD3D12()) {
 			const auto arena = ShadowArenaBlocksOf();
 			const auto rows = [](std::uint32_t a_bytes) {
 				return static_cast<std::uint32_t>(std::min<std::uint64_t>((std::max<std::uint64_t>(a_bytes, 1) + kConstantAlignment - 1) & ~(kConstantAlignment - 1), 65536));
 			};
-			const std::array<FrameBlockViews::Block, 2> blocks{ { { arena.sharedData, rows(arena.sharedBytes ? arena.sharedBytes : static_cast<std::uint32_t>(kShadowZeroBlockBytes)) },
-				{ arena.featureData, rows(arena.featureBytes ? arena.featureBytes : static_cast<std::uint32_t>(kShadowZeroBlockBytes)) } } };
+			const std::array<FrameBlockViews::Block, 3> blocks{ { { arena.sharedData, rows(arena.sharedBytes ? arena.sharedBytes : static_cast<std::uint32_t>(kShadowZeroBlockBytes)) },
+				{ arena.featureData, rows(arena.featureBytes ? arena.featureBytes : static_cast<std::uint32_t>(kShadowZeroBlockBytes)) },
+				{ kShadowFrameRecordOffset, rows(sizeof(DrawBindings)) } } };
 			state->blockViews = FrameBlockViews::CreateFor(device, state->constants, blocks, "shadow block");
 			if (!state->blockViews) {
 				shadowSetupFailed = true;
-				return ShadowNotReady(1, "the shadow views' SharedData and FeatureData views could not be made");
+				return ShadowNotReady(1, "the shadow views' SharedData, FeatureData and frame record views could not be made");
 			}
-			state->blockViewIndices = { state->blockViews->indices[0], state->blockViews->indices[1] };
+			state->blockViewIndices = { state->blockViews->indices[0], state->blockViews->indices[1], state->blockViews->indices[2] };
 		}
 		shadow = state;
 		shadowHost.ShadowResourcesMade(state);
