@@ -27,12 +27,12 @@ namespace SceneRenderer::Draws
 			logger::error("[DCLF] frame block views: no descriptor service");
 			return nullptr;
 		}
-		// One range, so a face's table is kFrameBlocks consecutive slots a PushIndex range binds from its first.
-		auto range = service->AllocateDescriptorSlotRange(rhi::DescriptorHeapType::CbvSrvUav, true, faces * kFrameBlocks);
-		if (range.size() != faces * kFrameBlocks) {
+		// One range, so a face's table is kFrameTableSlots consecutive slots a PushIndex range binds from its first.
+		auto range = service->AllocateDescriptorSlotRange(rhi::DescriptorHeapType::CbvSrvUav, true, faces * kFrameTableSlots);
+		if (range.size() != faces * kFrameTableSlots) {
 			for (const auto& slot : range)
 				service->RetireDescriptorSlot(slot);
-			logger::error("[DCLF] frame block views: the descriptor service gave no range of {} slots", faces * kFrameBlocks);
+			logger::error("[DCLF] frame block views: the descriptor service gave no range of {} slots", faces * kFrameTableSlots);
 			return nullptr;
 		}
 		auto views = std::make_shared<FrameBlockViews>();
@@ -49,7 +49,7 @@ namespace SceneRenderer::Draws
 			ForEachFrameBlock([&](bool a_pixel, std::uint32_t a_register, std::uint32_t a_block) {
 				if (!made)
 					return;
-				const rhi::DescriptorSlot& slot = views->slots[f * kFrameBlocks + a_block];
+				const rhi::DescriptorSlot& slot = views->slots[f * kFrameTableSlots + a_block];
 				const bool face = a_faceBlocks && a_register == kPerFrameVertexRegister;
 				// The shared light block is half a slot.
 				const std::uint64_t bytes = face ? a_faceStride : a_pixel && a_register == 3 ? kSharedLightBlockBytes : kFrameSlotBytes;
@@ -60,6 +60,15 @@ namespace SceneRenderer::Draws
 					made = false;
 				}
 			});
+		// Each face's record (ViewEpoch's push words name the same one).
+		for (std::uint32_t f = 0; f < faces && made; ++f) {
+			const rhi::CbvDesc desc{ .byteOffset = std::uint64_t(kFrameSlotRecord) * kFrameSlotBytes + std::uint64_t(f) * sizeof(DrawBindings),
+				.byteSize = static_cast<std::uint32_t>(sizeof(DrawBindings)) };
+			if (a_device.CreateConstantBufferView(views->slots[f * kFrameTableSlots + kFrameTableRecord], constants, desc) != rhi::Result::Ok) {
+				logger::error("[DCLF] frame block views: face {}'s record ({} bytes at {}) could not be made", f, desc.byteSize, desc.byteOffset);
+				made = false;
+			}
+		}
 		if (!made)
 			return nullptr;
 		views->indices = views->FaceIndices(0);
@@ -69,7 +78,7 @@ namespace SceneRenderer::Draws
 	std::array<std::uint32_t, kFrameBlocks> FrameBlockViews::FaceIndices(std::uint32_t a_face) const
 	{
 		std::array<std::uint32_t, kFrameBlocks> out{};
-		const std::uint32_t first = std::min(a_face, faces - 1) * kFrameBlocks;
+		const std::uint32_t first = std::min(a_face, faces - 1) * kFrameTableSlots;
 		for (std::uint32_t b = 0; b < kFrameBlocks && first + b < slots.size(); ++b)
 			out[b] = slots[first + b].index;
 		return out;

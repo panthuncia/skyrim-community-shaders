@@ -374,12 +374,12 @@ namespace SceneRenderer::FrameSource
 					if (!ReadNumber(a_text, p, number))
 						return Fail(std::format("a register binding is not understood near: {}", a_text.substr(keyword, 40)));
 					p = SkipSpace(a_text, p);
+					std::uint32_t space = 0;
 					if (p < a_text.size() && a_text[p] == ',') {  // the register's own number is what the pass gives
 						p = SkipSpace(a_text, p + 1);
 						if (a_text.compare(p, 5, "space") != 0)
 							return Fail(std::format("a register binding is not understood near: {}", a_text.substr(keyword, 40)));
 						p += 5;
-						std::uint32_t space = 0;
 						if (!ReadNumber(a_text, p, space))
 							return Fail(std::format("a register binding is not understood near: {}", a_text.substr(keyword, 40)));
 						p = SkipSpace(a_text, p);
@@ -387,6 +387,10 @@ namespace SceneRenderer::FrameSource
 					if (p >= a_text.size() || a_text[p] != ')')
 						return Fail(std::format("a register binding is not understood near: {}", a_text.substr(keyword, 40)));
 					p = SkipSpace(a_text, p + 1);
+					if (registerClass == 'b' && space == kBoundBlockSpace) {
+						at = p;  // already in the pass's block table: the frame record (Common/DCLFFrameRecord.hlsli)
+						continue;
+					}
 					std::size_t colon = keyword;
 					while (colon > 0 && IsSpace(a_text[colon - 1]))
 						--colon;

@@ -142,7 +142,7 @@ namespace SceneRenderer::Draws
 	}
 
 	/**
-	 * @brief The uniform buffer views of one frame constants buffer's pass-wide blocks, a table of kFrameBlocks views per face in one
+	 * @brief The uniform buffer views of one frame constants buffer's pass-wide blocks and record, a table of kFrameTableSlots views per face in one
 	 * contiguous descriptor range, so a layout's PushIndex range binds a face's table from its first slot (TableBase). The views
 	 * retire with the buffers.
 	 */
@@ -174,7 +174,7 @@ namespace SceneRenderer::Draws
 		/** @brief Face a_face's view indices, in ordinal order (a frame record's frameBlocks). */
 		std::array<std::uint32_t, kFrameBlocks> FaceIndices(std::uint32_t a_face) const;
 		/** @brief The first slot of face a_face's table (the frame push word kFramePushBlocks). Meaningful when contiguous. */
-		std::uint32_t TableBase(std::uint32_t a_face) const { return indices[0] + a_face * kFrameBlocks; }
+		std::uint32_t TableBase(std::uint32_t a_face) const { return indices[0] + a_face * kFrameTableSlots; }
 
 		std::array<std::uint32_t, kFrameBlocks> indices{};  // face 0's, or CreateFor's blocks'
 		bool contiguous = false;                             // the faces' tables are one range from indices[0]

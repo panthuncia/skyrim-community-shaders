@@ -48,6 +48,9 @@ namespace SceneRenderer
 	// Pass-wide blocks, in the frame push words' order. Read through uniform buffer descriptors rather than pushed addresses,
 	// because address-sourced blocks cost the colour pixel stage about 40 registers on NVIDIA.
 	inline constexpr std::uint32_t kFrameBlocks = std::popcount(kFramePushVS) + std::popcount(kFramePushPS);
+	// A block table's slots: the pass-wide blocks, then the frame record as a uniform buffer.
+	inline constexpr std::uint32_t kFrameTableRecord = kFrameBlocks;
+	inline constexpr std::uint32_t kFrameTableSlots = kFrameBlocks + 1;
 	// D3D12 pulled stages read the pass-wide blocks as bound constant buffers: a descriptor table the layout's PushIndex
 	// range binds.
 	// A draw's push words (DrawSequence bytes 4-99). These must match DCLFPushData's packoffsets in DCLFObjects.hlsli.
@@ -228,6 +231,7 @@ namespace SceneRenderer
 		RecordBacking backings[kRecordBackings];
 	};
 	static_assert(offsetof(DrawBindings, backings) == 864 && sizeof(DrawBindings) == 864 + 32 * kRecordBackings);
+	static_assert(sizeof(DrawBindings) % 256 == 0, "a uniform buffer view of a face's record starts and ends on 256 bytes");
 
 	/** @brief The registers a pipeline's shaders declare, which a draw's DrawBindings must supply. */
 	struct RegisterUsage

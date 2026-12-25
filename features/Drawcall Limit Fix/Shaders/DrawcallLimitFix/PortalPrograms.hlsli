@@ -74,9 +74,12 @@ bool PortalViewTest(ByteAddressBuffer a_programs, uint a_base, float3 a_centre, 
 #endif
 }
 
-// Both bytecode operations share one fixed six-plane calculation. No per-plane early exits.
+// Kind 7 holds when no active plane has the bound wholly outside, kind 8 when any has part of it outside. The first plane that says so
+// decides either: most sets are occluders that a bound leaves at its first plane, so the others are not read.
 bool PortalPlaneSetTest(ByteAddressBuffer a_programs, uint a_base, uint a_kind, float3 a_centre, float a_radius)
 {
+#ifdef DCLF_PORTAL_UNIFORM_SCAN
+	// AMD's: one fixed six-plane calculation, without per-plane exits.
 	const uint mask = a_programs.Load(a_base + 96u);
 	bool outside = false;
 	bool notContained = false;
@@ -88,6 +91,19 @@ bool PortalPlaneSetTest(ByteAddressBuffer a_programs, uint a_base, uint a_kind, 
 		notContained = notContained || (active && (d <= -a_radius || d < a_radius));
 	}
 	return a_kind == 7u ? !outside : notContained;
+#else
+	uint planes = a_programs.Load(a_base + 96u) & 63u;
+	const bool outsideDecides = a_kind == 7u;
+	[loop] while (planes != 0u)
+	{
+		const uint p = firstbitlow(planes);
+		planes &= planes - 1u;
+		const precise float d = PortalDistance(asfloat(a_programs.Load4(a_base + p * 16u)), a_centre);
+		if (d <= -a_radius || (!outsideDecides && d < a_radius))
+			return !outsideDecides;
+	}
+	return outsideDecides;
+#endif
 }
 
 // Forward-only compact instructions {kind, set, true target, false target}, validated on the CPU.

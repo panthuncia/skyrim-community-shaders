@@ -188,8 +188,8 @@ namespace SceneRenderer
 		pushConstants[1].binding = kFramePushBinding;
 
 		// On D3D12 nothing draws with the unpulled builds, and the pulled builds read everything but the pass-wide blocks themselves
-		// (FrameSource). Those are one table, register(b<ordinal>, space9).
-		const std::vector<rhi::LayoutBindingRange> d3d12Ranges{ FrameBlockRange(FrameSource::kBoundBlockSpace, 0, kFrameBlocks, rhi::ShaderStage::AllGraphics, 0),
+		// (FrameSource). Those are one table, register(b<ordinal>, space9), with the frame record after them (Common/DCLFFrameRecord.hlsli).
+		const std::vector<rhi::LayoutBindingRange> d3d12Ranges{ FrameBlockRange(FrameSource::kBoundBlockSpace, 0, kFrameTableSlots, rhi::ShaderStage::AllGraphics, 0),
 			FrameBlockRange(FrameSource::kBoundBlockSpace + 1, 0, kFrameBlocks, rhi::ShaderStage::AllGraphics, 0) };
 		const auto mainRanges = d3d12 ? d3d12Ranges : MainLayoutRanges(false);
 		const auto zRanges = d3d12 ? d3d12Ranges : MainLayoutRanges(true);

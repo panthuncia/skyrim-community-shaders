@@ -1915,6 +1915,8 @@ shader is `<- LIGHTING SHADER`.
 
 -   **The pass-wide blocks** (`SupplyFixedBlocks`, `SceneRenderer/Render/Epochs/MainEpochs.cpp`): the PerFrame block from CS's frame camera, SharedData
     and the feature data from CS's state. No bound D3D11 constant buffer is read.
+-   **On D3D12 the frame record is a constant buffer too**: the last slot of the blocks' table (`kFrameTableRecord`), so the frame
+    textures' heap indices are constants of the draw. Vulkan reads the record through its pushed reference.
 -   **Frame data** (`Api::FrameData`): a structured buffer at t16 and up whose contents a feature gives from the CPU, such as the sun
     shadow's light record at t98. The main commits and each view with its own frame constants latch copies of their own.
 -   **The frame lighting** (`DCLFFrameLighting`, PS b13, frame slot `kFrameSlotLighting`): `DirLightDirection`, `DirLightColor`,
