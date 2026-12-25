@@ -49,7 +49,10 @@ namespace Scheduling::TaskFramework
 			if (state.state == TSF_ENGINE_JOBS_DISABLED) {
 				// The lane's hooks expect the lists on the host threads.
 				if (Switches::Value("CS_SIM_LANE") != "off")
-					Fail(fmt::format("Skyrim's job lists do not run on the shared task scheduler ({}), which needs CS_SIM_LANE=off", state.reason));
+					Fail(fmt::format(
+						"Skyrim's job lists do not run on the shared task scheduler: {}. CS needs them there. Remove the line \"Enable = 0\" under [EngineJobs] in "
+						"Data/SKSE/Plugins/SSETaskSchedulingFramework.ini (or the switch CS_ENGINE_JOBS=0), or set CS_SIM_LANE=off as well",
+						state.reason));
 				logger::info("[EngineJobs] Skyrim's JobThreads run its job lists: {}", state.reason);
 				return;
 			}
@@ -65,11 +68,15 @@ namespace Scheduling::TaskFramework
 			const auto* provider = TSF_FindProvider();
 			if (!provider)
 				Fail("no copy of SSETaskSchedulingFramework could start; its lines above say why");
-			// This copy is a candidate, so only a pin in SSETaskSchedulingFramework.ini makes an older one the provider.
+			// This copy is a candidate, so only a pin in SSETaskSchedulingFramework.ini makes an older one the provider. A newer one may have
+			// dropped a pre-release ABI.
+			if (!made.api && provider->abiOldestMajor > TSF_ABI_MAJOR)
+				Fail(fmt::format("the shared task scheduler is {}, which no longer serves the version that CS was built for (ABI {}). Update CS", NameOf(*provider),
+					TSF_ABI_MAJOR));
 			if (!made.api)
 				Fail(fmt::format(
-					"the shared task scheduler is {}, which is older than CS needs (ABI {}.{}). Update it, or remove PinHost and PinVersion from "
-					"SSETaskSchedulingFramework.ini",
+					"the shared task scheduler is {}, which is older than CS needs (ABI {}.{}). Remove PinHost and PinVersion from [Election] in "
+					"Data/SKSE/Plugins/SSETaskSchedulingFramework.ini",
 					NameOf(*provider), TSF_ABI_MAJOR, TSF_ABI_MINOR));
 			// The threads outside the scheduler that run most of the time, beside the main thread: in graph mode the native render thread or
 			// guest's DXVK command-stream thread. GraphMode is set at plugin load.
