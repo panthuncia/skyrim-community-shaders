@@ -109,6 +109,9 @@ PHYS_SKY_ORG_HANDLES(ParticleDraw.PhysSky)
 #include "Common/Game.hlsli"
 #include "Common/SharedData.hlsli"
 #if defined(DCLF_BINDLESS)
+#	if !defined(DCLF_UNKEYED_DRAWS)
+#		define DCLF_KEYED_MATERIAL_ROWS  // the pulled mains shade one draw of a wave at a time
+#	endif
 #	include "Common/DCLFObjects.hlsli"
 #endif
 #if defined(PHYSICAL_SKY) && defined(RAIN)
@@ -600,7 +603,7 @@ VS_OUTPUT DCLFPulledVertex(uint a_vertex, uint a_instance)
 	const uint4 rows = DCLFSequenceRows(sequence);
 	DCLFObjectWord = DCLFSequenceObjectWord(sequence);
 	DCLFPipelineRowAddress = rows.xy;
-	DCLFMaterialRowAddress = rows.zw;
+	DCLFMaterialRowAddress.ref = rows.zw;
 	VS_OUTPUT vsout = DCLFParticleVertex(a_vertex);
 	vsout.DCLFDrawInstance = a_instance;
 	return vsout;
@@ -1072,7 +1075,7 @@ PS_OUTPUT DCLFPulledPixel(PS_INPUT input, bool frontFace, uint a_instance)
 	const uint4 rows = DCLFSequenceRows(sequence);
 	DCLFObjectWord = DCLFSequenceObjectWord(sequence);
 	DCLFPipelineRowAddress = rows.xy;
-	DCLFMaterialRowAddress = rows.zw;
+	DCLFMaterialRowAddress.ref = rows.zw;
 	Permutation::VertexShaderDescriptor = DCLFPermutationVertexDescriptor();
 	Permutation::PixelShaderDescriptor = DCLFPermutationPixelDescriptor();
 	Permutation::ExtraShaderDescriptor = DCLFRowUint(DCLFPipelineRowAddress, kDCLFPermutationBlock + 8);

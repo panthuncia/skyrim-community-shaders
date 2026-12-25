@@ -228,8 +228,25 @@ uint2 DCLFPushedVertexLayout()
 // blocks and its shadow mask (t14, s14), which a device-generated draw's layout would map from the rows' addresses in the
 // draw's push data. A pulled build reads them itself, from the rows its sequence names (ShaderPrograms.cpp,
 // PulledLightingSource, which turns Lighting.hlsl's declarations of them into these reads; Permutation.hlsli, DCLF_PULLED_ROWS).
-static DeviceRef DCLFMaterialRowAddress;  // refs
-static DeviceRef DCLFPipelineRowAddress;
+// The material row's ref, as a type of its own so that its loads differ from the other refs' (DCLFMaterialBuffer).
+struct DCLFMaterialRow
+{
+	DeviceRef ref;
+};
+static DCLFMaterialRow DCLFMaterialRowAddress;
+static DeviceRef DCLFPipelineRowAddress;  // a ref
+// A material row is in one of two buffers: the installed rows, or the frame's copy of the animated ones (DCLFSequenceRows). A wave
+// can hold lanes of draws of both, so the buffer's index is non-uniform, even where DEVICE_REF_ASSUME_UNIFORM makes other refs
+// uniform. A stage that shades one draw of the wave at a time defines DCLF_KEYED_DRAWS or DCLF_KEYED_MATERIAL_ROWS.
+ByteAddressBuffer DCLFMaterialBuffer(DCLFMaterialRow a_row)
+{
+#		if defined(DCLF_KEYED_DRAWS) || defined(DCLF_KEYED_MATERIAL_ROWS)
+	return DeviceRefBuffer(a_row.ref);
+#		else
+	return ResourceDescriptorHeap[NonUniformResourceIndex(a_row.ref.x)];
+#		endif
+}
+#		define DCLFMaterialLoad(T, a_row, a_offset) DCLFMaterialBuffer(a_row).Load<T>((a_row).ref.y + (a_offset))
 static const uint kDCLFMaterialRowHeader = 768;
 static const uint kDCLFPipelineRowHeader = 1536;
 static const uint kDCLFPermutationBlock = 1280;  // one block, both stages
@@ -264,7 +281,7 @@ uint DCLFMaterialTextureIndex(uint a_register)
 #		endif
 	// MaterialRowHeader: four words (the animated row, reserved), textures[16], samplers[16], features (TruePBR's t80-t91: Manifest.cpp).
 	const uint slot = a_register >= 80 ? 32 + (a_register - 80) : a_register;
-	const uint index = DeviceLoad(uint, DeviceRefAdd(DCLFMaterialRowAddress, kDCLFMaterialRowHeader + 16 + 4 * slot), 4);
+	const uint index = DCLFMaterialLoad(uint, DCLFMaterialRowAddress, kDCLFMaterialRowHeader + 16 + 4 * slot);
 	return index;
 }
 uint DCLFMaterialSamplerIndex(uint a_register)
@@ -273,7 +290,7 @@ uint DCLFMaterialSamplerIndex(uint a_register)
 	if (a_register == 0)
 		return DCLFDepthTexIndices.y;
 #		endif
-	const uint index = DeviceLoad(uint, DeviceRefAdd(DCLFMaterialRowAddress, kDCLFMaterialRowHeader + 80 + 4 * a_register), 4);
+	const uint index = DCLFMaterialLoad(uint, DCLFMaterialRowAddress, kDCLFMaterialRowHeader + 80 + 4 * a_register);
 	return index;
 }
 // PipelineRowHeader: six reserved addresses, the shadow mask's texture and sampler, the vertex layout.
@@ -285,6 +302,11 @@ float3 DCLFRowFloat3(DeviceRef a_row, uint a_offset) { return asfloat(DeviceLoad
 float2 DCLFRowFloat2(DeviceRef a_row, uint a_offset) { return asfloat(DeviceLoad(uint2, DeviceRefAdd(a_row, a_offset), 4)); }
 float DCLFRowFloat(DeviceRef a_row, uint a_offset) { return asfloat(DeviceLoad(uint, DeviceRefAdd(a_row, a_offset), 4)); }
 uint DCLFRowUint(DeviceRef a_row, uint a_offset) { return DeviceLoad(uint, DeviceRefAdd(a_row, a_offset), 4); }
+float4 DCLFRowFloat4(DCLFMaterialRow a_row, uint a_offset) { return asfloat(DCLFMaterialLoad(uint4, a_row, a_offset)); }
+float3 DCLFRowFloat3(DCLFMaterialRow a_row, uint a_offset) { return asfloat(DCLFMaterialLoad(uint3, a_row, a_offset)); }
+float2 DCLFRowFloat2(DCLFMaterialRow a_row, uint a_offset) { return asfloat(DCLFMaterialLoad(uint2, a_row, a_offset)); }
+float DCLFRowFloat(DCLFMaterialRow a_row, uint a_offset) { return asfloat(DCLFMaterialLoad(uint, a_row, a_offset)); }
+uint DCLFRowUint(DCLFMaterialRow a_row, uint a_offset) { return DCLFMaterialLoad(uint, a_row, a_offset); }
 // The permutation block's runtime descriptors (Permutation::VertexShaderDescriptor, PixelShaderDescriptor). DCLF compiles a pulled
 // stage for its pipeline key's values (ShaderPrograms.cpp, DCLF_RUNTIME_VS_DESCRIPTOR and DCLF_RUNTIME_PS_DESCRIPTOR), so the
 // compiler folds the permutation branches away. Without the define, the stage reads the pipeline row's word.
@@ -314,6 +336,18 @@ float4x4 DCLFRowFloat4x4(DeviceRef a_row, uint a_offset)
 	return float4x4(DCLFRowFloat4(a_row, a_offset), DCLFRowFloat4(a_row, a_offset + 16), DCLFRowFloat4(a_row, a_offset + 32), DCLFRowFloat4(a_row, a_offset + 48));
 }
 float3x3 DCLFRowFloat3x3(DeviceRef a_row, uint a_offset)
+{
+	return float3x3(DCLFRowFloat3(a_row, a_offset), DCLFRowFloat3(a_row, a_offset + 16), DCLFRowFloat3(a_row, a_offset + 32));
+}
+float3x4 DCLFRowFloat3x4(DCLFMaterialRow a_row, uint a_offset)
+{
+	return float3x4(DCLFRowFloat4(a_row, a_offset), DCLFRowFloat4(a_row, a_offset + 16), DCLFRowFloat4(a_row, a_offset + 32));
+}
+float4x4 DCLFRowFloat4x4(DCLFMaterialRow a_row, uint a_offset)
+{
+	return float4x4(DCLFRowFloat4(a_row, a_offset), DCLFRowFloat4(a_row, a_offset + 16), DCLFRowFloat4(a_row, a_offset + 32), DCLFRowFloat4(a_row, a_offset + 48));
+}
+float3x3 DCLFRowFloat3x3(DCLFMaterialRow a_row, uint a_offset)
 {
 	return float3x3(DCLFRowFloat3(a_row, a_offset), DCLFRowFloat3(a_row, a_offset + 16), DCLFRowFloat3(a_row, a_offset + 32));
 }

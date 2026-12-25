@@ -255,6 +255,9 @@ void WaterOrgPermutation()
 //   object record's (LightLimitFix.hlsli, RoomIndexOf).
 // The three row buffers are frame bindings. The vertex stage's layout maps no register there, so both stages read them through the
 // frame record's descriptor indices. Features/Water/Scene/WaterScene.h and Features/Water/Draw/WaterDraw.h must match the constants below.
+#		if !defined(DCLF_UNKEYED_DRAWS)
+#			define DCLF_KEYED_MATERIAL_ROWS  // the pulled mains shade one draw of a wave at a time
+#		endif
 #		include "Common/DCLFObjects.hlsli"
 
 // The water material pool's row (WaterScene::WaterMaterialRow): VS b1 c0-c5, then PS b1 c0-c13, then NormalsScroll0 and 1's change
@@ -398,7 +401,7 @@ DeviceRef DCLFWaterSequence(uint a_instance)
 	const uint4 rows = DCLFSequenceRows(sequence);  // the pipeline row's ref, the material row's
 	DCLFObjectWord = DCLFSequenceObjectWord(sequence);
 	DCLFPipelineRowAddress = rows.xy;
-	DCLFMaterialRowAddress = rows.zw;
+	DCLFMaterialRowAddress.ref = rows.zw;
 	DCLFWaterPermutation();
 	return sequence;
 }

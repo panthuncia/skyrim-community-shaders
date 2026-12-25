@@ -655,7 +655,7 @@ VS_OUTPUT DCLFRefractionVertex(uint index, uint a_instance)
 	const uint4 rows = DCLFSequenceRows(sequence);  // the pipeline row's ref, the material row's
 	DCLFObjectWord = DCLFSequenceObjectWord(sequence);
 	DCLFPipelineRowAddress = rows.xy;
-	DCLFMaterialRowAddress = rows.zw;
+	DCLFMaterialRowAddress.ref = rows.zw;
 	DCLFDrawVertexLayout = DCLFPipelineVertexLayout();  // the draw's slot's (one pipeline draws every layout)
 	const uint4 vertexBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 24));  // ref, size, stride
 	const uint4 streamBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 40));

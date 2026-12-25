@@ -34,7 +34,8 @@ DeviceRef DeviceRefFromVA(DeviceRef a_base, uint2 a_baseVA, uint2 a_va)
 
 // A ref may differ between the lanes of a wave, so its buffer is indexed as non-uniform by default. D3D12 drivers compile that
 // index into a loop around every load. A ref's buffer is uniform within a draw in DCLF's builds, which is what D3D12 and Vulkan
-// ask for, so DCLF's D3D12 builds define DEVICE_REF_ASSUME_UNIFORM (ShaderPrograms.cpp, MakeStageRequest).
+// ask for, so DCLF's D3D12 builds define DEVICE_REF_ASSUME_UNIFORM (ShaderPrograms.cpp, MakeStageRequest). A material row's
+// buffer can differ between the draws of a wave, so its loads are marked on their own (DCLFObjects.hlsli, DCLFMaterialBuffer).
 ByteAddressBuffer DeviceRefBuffer(DeviceRef a_ref)
 {
 #	if defined(DEVICE_REF_ASSUME_UNIFORM)

@@ -769,7 +769,7 @@ VS_INPUT DCLFPulledInput(uint a_index, DCLFStream a_first, DCLFStream a_second)
 void DCLFRowStatics(uint4 a_rows)
 {
 	DCLFPipelineRowAddress = a_rows.xy;
-	DCLFMaterialRowAddress = a_rows.zw;
+	DCLFMaterialRowAddress.ref = a_rows.zw;
 	DCLFPerTechniqueStatics();
 	DCLFPerMaterialStatics();
 	DCLFPerGeometryStatics();
@@ -1815,13 +1815,9 @@ float3 GetWorldMapBaseColor(float3 sampledBaseColor, float3 workingBaseColor, fl
 #	if defined(EMAT)
 #		if defined(LANDSCAPE) && defined(DCLF_BINDLESS)
 // Terrain Helper's height map flags: per material, so from the draw's material row (the permutation is the pipeline's). Set before
-// anything reads them, from the row's ref: MaterialRowHeader::featureFlags (DrawPipelines.h).
+// anything reads them, from the row: MaterialRowHeader::featureFlags (DrawPipelines.h).
 static uint DCLFTerrainHelperFlags;
 static const uint kDCLFMaterialFeatureFlags = 984;
-void DCLFTerrainHelperStatics(DeviceRef a_materialRow)
-{
-	DCLFTerrainHelperFlags = DeviceLoad(uint, DeviceRefAdd(a_materialRow, kDCLFMaterialFeatureFlags), 4);
-}
 #			define TERRAIN_HELPER_FLAGS DCLFTerrainHelperFlags
 #		else
 #			define TERRAIN_HELPER_FLAGS Permutation::ExtraFeatureDescriptor
@@ -2014,11 +2010,11 @@ void DCLFTextureFeedback(float2 a_uv, uint2 a_pixel)
 		return;
 	// MaterialRowHeader (DrawPipelines.h, at kMaterialRowHeader 768): the animated row, the slot, the buffer's ref.
 #		if defined(DCLF_PULLED)
-	const DeviceRef row = DCLFMaterialRowAddress;
+	const uint3 feedback = DCLFMaterialLoad(uint3, DCLFMaterialRowAddress, 768 + 4);
 #		else
 	const DeviceRef row = DCLFMaterialRowRef(DCLFMaterialRowAddress);  // the push data's is the layout's device address
-#		endif
 	const uint3 feedback = DeviceLoad(uint3, DeviceRefAdd(row, 768 + 4), 4);
+#		endif
 	DCLFReportTexture(feedback.yz, feedback.x, dx, dy);
 }
 #	endif
@@ -2360,7 +2356,7 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	PS_OUTPUT psout;
 
 #	if defined(EMAT) && defined(LANDSCAPE) && defined(DCLF_BINDLESS) && !defined(DCLF_PULLED)
-	DCLFTerrainHelperStatics(DCLFMaterialRowRef(DCLFMaterialRowAddress));  // the push data's is the layout's device address
+	DCLFTerrainHelperFlags = DeviceLoad(uint, DeviceRefAdd(DCLFMaterialRowRef(DCLFMaterialRowAddress), kDCLFMaterialFeatureFlags), 4);  // the push data's is the layout's device address
 #	endif
 
 	float3 viewPosition = mul(FrameBuffer::CameraView, float4(input.WorldPosition.xyz, 1)).xyz;
@@ -4117,7 +4113,14 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	// Directional Lighting
 	DirectContext dirLightContext;
 	DirectLightingOutput dirLightOutput;
-	const bool dirLightVisible = dirDetailedShadow != 0 || dirSoftShadow != 0;
+	// Only these materials read the soft shadow. For any other, sunlight without detailed shadow visibility adds nothing, and leaving
+	// the soft shadow out of the test lets the compiler drop its lookups.
+#	if defined(TRUE_PBR) || defined(PBR_MATO) || defined(CS_HAIR_SHADING) || defined(CS_SKIN_SHADING)
+	const bool readsSoftShadow = true;
+#	else
+	const bool readsSoftShadow = HasSoftLighting() || HasRimLighting() || HasBackLighting();
+#	endif
+	const bool dirLightVisible = dirDetailedShadow != 0 || (readsSoftShadow && dirSoftShadow != 0);
 #	if defined(TRUE_PBR)
 	dirLightContext = CreateDirectLightingContext(worldNormal.xyz, coatWorldNormal, vertexNormal.xyz, refractedViewDirection, viewDirection, refractedDirLightDirection, DirLightDirection, dirLightColor, dirDetailedShadow, dirSoftShadow);
 	dirLightContext.frontTransmissionVisibility = dirFrontContactShadow;
@@ -5126,14 +5129,14 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 void DCLFRowStatics(uint4 a_rows)
 {
 	DCLFPipelineRowAddress = a_rows.xy;
-	DCLFMaterialRowAddress = a_rows.zw;
+	DCLFMaterialRowAddress.ref = a_rows.zw;
 	DCLFPerTechniqueStatics();
 	DCLFPerMaterialStatics();
 	DCLFPerGeometryStatics();
 	DCLFPermutationStatics();
 #		if defined(DCLF_BINDLESS)
 #			if defined(EMAT) && defined(LANDSCAPE)
-	DCLFTerrainHelperStatics(DCLFMaterialRowAddress);
+	DCLFTerrainHelperFlags = DCLFMaterialLoad(uint, DCLFMaterialRowAddress, kDCLFMaterialFeatureFlags);
 #			endif
 	// A reflection face's draws are reflection draws, as on D3D11: the pipeline row is shared with the main view's.
 	if (DCLFViewBits.x & kDCLFViewReflection)
