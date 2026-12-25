@@ -66,8 +66,8 @@ namespace
 	constexpr std::uint32_t kParametersBytes = 256;
 	static_assert(sizeof(ViewAtmosphere::Parameters) == kParametersBytes);
 
-	// Composite.cs.hlsl's push block: the shared constants, then one handle per entry (eleven of its own, five of Physical Sky's).
-	constexpr std::uint32_t kCompositeWords = 4 + 11 + 5;
+	// Composite.cs.hlsl's push block: the shared constants, then one handle per entry (twelve of its own, five of Physical Sky's).
+	constexpr std::uint32_t kCompositeWords = 4 + 12 + 5;
 
 	D3D11_TEXTURE3D_DESC VolumeDesc(UINT a_bind)
 	{
@@ -481,11 +481,13 @@ struct ORGViewAtmosphere::Impl
 		MakeNull();
 		const auto null = Bind::Handle(nullIndex);
 		const auto cloud = [&](std::string_view a_id) { return inputs.clouds ? Bind::Published(a_id) : null; };
-		RenderGraph::AnchorPasses::Builder builder(Anchor::EngineDraws, kCompositeClientId, 0, nullptr, gate);
+		RenderGraph::AnchorPasses::Builder builder(Anchor::EngineDraws, kCompositeClientId, 0, latch, gate);
 		builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "dispatch",
 			.program = a_key.program,
 			.bindings = { Bind::Shared(), Bind::Handle(sampler.Index()), Bind::Srv(a_key.depth), Bind::Uav(a_key.main), Bind::Published(kLuminanceId),
-				Bind::Published(kTransmittanceId), Bind::Published(kParametersId), fogVolume(ORGExponentialHeightFog::kNearIntegratedId),
+				Bind::Published(kTransmittanceId), Bind::Published(kParametersId),
+				// The medium's commit writes the parameters into the latch on every run.
+				Bind::Constants(0), fogVolume(ORGExponentialHeightFog::kNearIntegratedId),
 				fogVolume(ORGExponentialHeightFog::kFarIntegratedId), inputs.ibl ? Bind::Published(ORGIBL::kEnvId) : Bind::Unused(),
 				inputs.ibl ? Bind::Published(ORGIBL::kSkyId) : Bind::Unused(), inputs.cubemap ? Bind::Published(ORGDynamicCubemaps::kEnvBC6HId) : Bind::Unused(),
 				// Physical Sky's, the filtered cloud targets, not the reprojected ones.

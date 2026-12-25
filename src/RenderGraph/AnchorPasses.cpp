@@ -160,7 +160,7 @@ namespace RenderGraph::AnchorPasses
 		}
 
 		PushWords FillWords(const std::vector<Bind>& a_bindings, const DeclaredBindings& a_declared, const org::LatchBlock* a_latch,
-			org::PassRecordContext& a_recording, const org::LatchBlock* a_table = nullptr)
+			org::PassRecordContext& a_recording, const org::LatchBlock* a_table = nullptr, std::uint32_t a_step = 0)
 		{
 			PushWords words;
 			for (std::size_t i = 0; i < a_bindings.size(); ++i) {
@@ -199,6 +199,9 @@ namespace RenderGraph::AnchorPasses
 					break;
 				case Bind::Kind::ConstantTable:
 					words.data[words.count++] = ShaderBindings::ConstantsOf(*a_table, a_recording.Run());
+					break;
+				case Bind::Kind::Step:
+					words.data[words.count++] = a_step;
 					break;
 				}
 			}
@@ -384,7 +387,12 @@ namespace RenderGraph::AnchorPasses
 			static bool SkipsAtExecution(const DispatchBindings&, const SpecFrame<Dispatch>& a_frame, const org::PassRecordContext& a_recording)
 			{
 				const auto& spec = *a_frame.spec;
-				return spec.step.gate && spec.gate && !spec.gate->IsOpen(a_recording.Run(), *spec.step.gate);
+				if (!spec.step.gate || !spec.gate)
+					return false;
+				for (std::uint32_t i = 0; i < spec.step.steps; ++i)
+					if (spec.gate->IsOpen(a_recording.Run(), *spec.step.gate + i))
+						return false;
+				return true;
 			}
 
 			static void Record(const DispatchBindings& a_bindings, const SpecFrame<Dispatch>& a_frame, org::PassRecordContext& a_recording)
@@ -392,13 +400,16 @@ namespace RenderGraph::AnchorPasses
 				const auto& spec = *a_frame.spec;
 				const auto& dispatch = spec.step;
 				const auto* table = dispatch.table.empty() ? nullptr : &TableOf(dispatch.table, a_bindings.declared, *spec.table, dispatch.name, a_recording);
-				const auto words = FillWords(dispatch.bindings, a_bindings.declared, spec.latch.get(), a_recording, table);
-				if (dispatch.gate)
-					spec.gate->Dispatch(a_recording, *dispatch.program, words.Span(), *dispatch.gate);
-				else if (dispatch.latchArgs)
-					dispatch.program->DispatchIndirect(a_recording, words.Span(), *spec.latch, *dispatch.latchArgs);
-				else
-					dispatch.program->Dispatch(a_recording, words.Span(), dispatch.groups[0], dispatch.groups[1], dispatch.groups[2]);
+				for (std::uint32_t i = 0; i < dispatch.steps; ++i) {
+					const auto words = FillWords(dispatch.bindings, a_bindings.declared, spec.latch.get(), a_recording, table, i);
+					// A closed entry's group counts are 0.
+					if (dispatch.gate)
+						spec.gate->Dispatch(a_recording, *dispatch.program, words.Span(), *dispatch.gate + i);
+					else if (dispatch.latchArgs)
+						dispatch.program->DispatchIndirect(a_recording, words.Span(), *spec.latch, *dispatch.latchArgs);
+					else
+						dispatch.program->Dispatch(a_recording, words.Span(), dispatch.groups[0], dispatch.groups[1], dispatch.groups[2]);
+				}
 			}
 
 		private:
@@ -803,6 +814,10 @@ namespace RenderGraph::AnchorPasses
 		}
 		if (!Check(a_dispatch.name, a_dispatch.bindings, a_dispatch.program->constantWords, a_dispatch.gate, a_dispatch.table))
 			return;
+		if (!a_dispatch.steps || (a_dispatch.steps > 1 && (!a_dispatch.gate || *a_dispatch.gate + a_dispatch.steps > gate->Entries()))) {
+			Fail(std::format("{}: {} dispatches need as many gate entries", a_dispatch.name, a_dispatch.steps));
+			return;
+		}
 		if (a_dispatch.latchArgs && !latch) {
 			Fail(std::format("{}: indirect group counts without the client's latch", a_dispatch.name));
 			return;

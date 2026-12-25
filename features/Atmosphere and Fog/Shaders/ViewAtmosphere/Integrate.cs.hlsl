@@ -3,11 +3,12 @@
 #endif
 
 // Dual-target (Common/OrgResources.hlsli). On the render graph every handle this program reads comes from one table
-// (ViewAtmosphere/MediumTableList.hlsli), written by ORGViewAtmosphereVolume. The push block holds the shared constants
-// and the table. Under D3D11 every declaration is the register it was, so FXC output is unchanged.
+// (ViewAtmosphere/MediumTableList.hlsli), written by ORGViewAtmosphereVolume. The push block holds the shared constants,
+// the table, the grid the dispatch works on (D3D11's b0) and the medium's parameters. Under D3D11 every declaration is the register it was, so FXC output is unchanged.
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES
 #define VIEW_ATMOSPHERE_ORG_HANDLES
+#define VIEW_ATMOSPHERE_CONSTANT_DATA
 #include "Common/OrgResources.hlsli"
 #include "ViewAtmosphere/MediumTableList.hlsli"
 
@@ -19,7 +20,7 @@ struct ViewAtmosphereIntegrateTable
 };
 #	undef VIEW_ATMOSPHERE_TABLE_FIELD
 #endif
-#define VIEW_ATMOSPHERE_INTEGRATE_PUSH(X) 	X(SHARED, ConstantBuffer, Shared, 0)  	X(LATCH, ViewAtmosphereIntegrateTable, MediumTable, 0)
+#define VIEW_ATMOSPHERE_INTEGRATE_PUSH(X) 	X(SHARED, ConstantBuffer, Shared, 0)  	X(LATCH, ViewAtmosphereIntegrateTable, MediumTable, 0) 	X(PUSH, uint, MediumLevel, 0) 	X(EXTERN, Parameters, ViewAtmosphereConstants, 0)
 ORG_PUSH_BLOCK(VIEW_ATMOSPHERE_INTEGRATE_PUSH(ORG_HANDLE))
 #if defined(CS_ORG_BINDLESS)
 ORG_RESOURCE(LATCH, ViewAtmosphereIntegrateTable, MediumTable, 0)
@@ -45,7 +46,6 @@ ORG_RESOURCE(UNREAD, Texture3D<float>, TexShadowVolume, 112)
 ORG_RESOURCE(UNREAD, Texture2D<float4>, TexLightningChannels, 113)
 ORG_RESOURCE(UNREAD, TextureCube<float>, TexVolCubeTr, 114)
 ORG_RESOURCE(UNREAD, TextureCube<float4>, TexVolCubeLum, 115)
-static uint MediumLevel = OrgHandle_MediumLevel;
 #endif
 
 #include "Common/ViewAtmosphere.hlsli"
@@ -66,7 +66,7 @@ cbuffer MediumDispatch : register(b0)
 #endif
 
 [numthreads(8, 8, 1)] void main(uint2 coord : SV_DispatchThreadID) {
-	const ViewAtmosphere::Grid grid = ViewAtmosphere::Data[0].grids[MediumLevel];
+	const ViewAtmosphere::Grid grid = VIEW_ATMOSPHERE_PARAMETERS.grids[MediumLevel];
 	if (any(coord >= grid.size.xy))
 		return;
 	float3 light = 0.0;
@@ -91,14 +91,14 @@ cbuffer MediumDispatch : register(b0)
 		if (SharedData::physSkyData.lightningColorIntensity.w > 0.0) {
 			const float3 worldPosition = position + FrameBuffer::CameraPosAdjust.xyz;
 			sh2 visibilitySH = Skylighting::UNIT_SH;
-			if (ViewAtmosphere::Data[0].flags.z & 8u)
+			if (VIEW_ATMOSPHERE_PARAMETERS.flags.z & 8u)
 				visibilitySH = Skylighting::Sample(position, 0.0);
 			[unroll] for (uint emitter = 0u; emitter < 2u; ++emitter)
 			{
 				const float3 direction = normalize(Lightning::Emitter(emitter).xyz - worldPosition);
 				const float cosine = dot(normalize(position), direction);
 				float visibility = SharedData::InInterior ? 0.0 : 1.0;
-				if (ViewAtmosphere::Data[0].flags.z & 8u)
+				if (VIEW_ATMOSPHERE_PARAMETERS.flags.z & 8u)
 					visibility *= Skylighting::EvaluateDiffuse(visibilitySH, direction, Skylighting::GetFadeOutFactor(position));
 				transient += Lightning::IncidentFrom(emitter, worldPosition) * visibility *
 				             (rayleigh * PhysSky::Phase::Rayleigh(cosine) + mie * PhysSky::Phase::CornetteShanks(cosine, SharedData::physSkyData.aerosolPhaseG) + source.a * (1.0 / (4.0 * 3.14159265)));

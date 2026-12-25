@@ -46,6 +46,7 @@
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <Resources/GloballyIndexedResource.h>
+#include <Render/ConstantViews.h>
 #include <Render/LatchBlock.h>
 
 #include <array>
@@ -61,10 +62,11 @@ namespace
 	constexpr const char* kIntegrateShader = "ViewAtmosphere/Integrate.cs.hlsl";
 	constexpr const char* kPyramidBaseShader = "Common/HiZ/GrassHiZCS.hlsl";
 	constexpr const char* kPyramidMipsShader = "Common/HiZ/SPD.hlsl";
-	// LightScattering.cs.hlsl's push block: the shared handles, the table, the engine local shadows' latch, the pyramid's.
-	constexpr std::uint32_t kInjectWords = 4 + 2 + 2 + 2;
-	// Integrate.cs.hlsl's: the shared handles and the table.
-	constexpr std::uint32_t kIntegrateWords = 4 + 2;
+	// LightScattering.cs.hlsl's push block: the shared handles, the table, the engine local shadows' latch, the pyramid's, the grid and the
+	// medium's parameters.
+	constexpr std::uint32_t kInjectWords = 4 + 2 + 2 + 2 + 1 + 1;
+	// Integrate.cs.hlsl's: the shared handles, the table, the grid and the medium's parameters.
+	constexpr std::uint32_t kIntegrateWords = 4 + 2 + 1 + 1;
 	constexpr std::uint32_t kGrids = 3;
 
 	// GrassHiZCS.hlsl's HIZ_DOWNSAMPLE_FACTOR, and what SPD.hlsl makes from the base: a group covers 64x64 texels down to one.
@@ -123,7 +125,8 @@ namespace
 		float size[2]{};
 	};
 
-	/** @brief The latch: the directional shadow light (copied into the t98 buffer), the engine local shadows (b1), the pyramid's constants. */
+	/** @brief The latch: the directional shadow light (copied into the t98 buffer), the engine local shadows (b1), the pyramid's constants, the medium's
+	 *  parameters as the inject and integrate passes read them. */
 	struct LatchData
 	{
 		Deferred::DirectionalShadowLightData light{};
@@ -131,6 +134,7 @@ namespace
 		FarthestDepthSize farthestDepth;
 		std::uint32_t pyramidBase[4]{};  // HiZParameters: the depth's size, then the base's
 		std::uint32_t pyramidMips[4]{};  // SpdParameters
+		alignas(org::ConstantViews::kAlignment) ViewAtmosphere::Parameters parameters{};
 	};
 	constexpr std::uint32_t kEngineShadowsOffset = static_cast<std::uint32_t>(offsetof(LatchData, engineShadows));
 	static_assert(sizeof(Deferred::DirectionalShadowLightData) == ORGViewAtmosphereVolume::kLightBytes && kEngineShadowsOffset % 16 == 0 &&
@@ -367,9 +371,8 @@ std::shared_ptr<GraphResources::Texture2D> ORGViewAtmosphereVolume::AddPasses(co
 	integrateTable[IntegrateSlot::ViewAtmosphereData] = Bind::Srv(a_parameters);
 	integrateTable[IntegrateSlot::SkylightingProbeArray] = published(a_inputs.probes, ORGSkylighting::kProbeArrayId);
 
-	const std::vector<Bind> injectPush{ Bind::Shared(), Bind::Table(), Bind::Latch(kEngineShadowsOffset),
-		Bind::Latch(static_cast<std::uint32_t>(offsetof(LatchData, farthestDepth))) };
-	const std::vector<Bind> integratePush{ Bind::Shared(), Bind::Table() };
+	const auto constants = Bind::Constants(static_cast<std::uint32_t>(offsetof(LatchData, parameters)));
+	const std::vector<Bind> integratePush{ Bind::Shared(), Bind::Table(), Bind::Step(), constants };
 	const auto injectProgram = impl->inject.Get();
 	const auto integrateProgram = impl->integrate.Get();
 	a_builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "farthest-depth",
@@ -391,24 +394,26 @@ std::shared_ptr<GraphResources::Texture2D> ORGViewAtmosphereVolume::AddPasses(co
 		const auto& from = *impl->pair[history];
 		const auto& to = *impl->pair[1 - history];
 		const char direction = history == 0 ? 'a' : 'b';
-		for (std::uint32_t grid = 0; grid < kGrids; ++grid) {
-			auto table = injectTable;
-			table[InjectSlot::MediumLevel] = Bind::Handle(grid);
-			table[InjectSlot::MediumHistory] = Bind::Srv(from);
-			table[InjectSlot::MediumSource] = Bind::Uav(to);
-			a_builder.Add(RenderGraph::AnchorPasses::Dispatch{
-				.name = std::format("{}.inject.{}", direction, grid), .program = injectProgram, .bindings = injectPush, .gate = Entry(history, false, grid), .table = std::move(table) });
-		}
-		for (std::uint32_t grid = 0; grid < kGrids; ++grid) {
-			auto table = integrateTable;
-			table[IntegrateSlot::MediumLevel] = Bind::Handle(grid);
-			table[IntegrateSlot::MediumSource] = Bind::Srv(to);
-			a_builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = std::format("{}.integrate.{}", direction, grid),
-				.program = integrateProgram,
-				.bindings = integratePush,
-				.gate = Entry(history, true, grid),
-				.table = std::move(table) });
-		}
+		auto inject = injectTable;
+		inject[InjectSlot::MediumHistory] = Bind::Srv(from);
+		inject[InjectSlot::MediumSource] = Bind::Uav(to);
+		// One pass per grid: side by side the three injects take a quarter longer on D3D12 on NVIDIA.
+		for (std::uint32_t grid = 0; grid < kGrids; ++grid)
+			a_builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = std::format("{}.inject.{}", direction, grid),
+				.program = injectProgram,
+				.bindings = { Bind::Shared(), Bind::Table(), Bind::Latch(kEngineShadowsOffset),
+					Bind::Latch(static_cast<std::uint32_t>(offsetof(LatchData, farthestDepth))), Bind::Handle(grid), constants },
+				.gate = Entry(history, false, grid),
+				.table = inject });
+		// The grids are separate boxes of the same textures, so one pass integrates them side by side.
+		auto integrate = integrateTable;
+		integrate[IntegrateSlot::MediumSource] = Bind::Srv(to);
+		a_builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = std::format("{}.integrate", direction),
+			.program = integrateProgram,
+			.bindings = integratePush,
+			.gate = Entry(history, true, 0),
+			.steps = kGrids,
+			.table = std::move(integrate) });
 	}
 	return pyramid;
 }
@@ -550,6 +555,7 @@ void ORGViewAtmosphereVolume::Commit(const Inputs* a_held, ViewAtmosphere::Param
 	const std::uint32_t mips[4]{ pyramid[0], pyramid[1], kPyramidOutputs, tilesX * tilesY };
 	std::ranges::copy(base, data.pyramidBase);
 	std::ranges::copy(mips, data.pyramidMips);
+	data.parameters = a_parameters;
 	state.latch->WriteValue(org::host::CurrentRun(*host), 0, data);
 	state.gate->OpenDispatch(kPyramidBase, pyramid[0] / 8, pyramid[1] / 8);
 	state.gate->OpenDispatch(kPyramidMips, tilesX, tilesY);

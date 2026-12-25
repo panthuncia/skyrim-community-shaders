@@ -1,9 +1,8 @@
 // The handle tables of the shared volume's programs on the render graph: one uint per
 // resource the program reads, in this order. HLSL (LightScattering.cs.hlsl, Integrate.cs.hlsl) and C++
 // (ORGViewAtmosphereVolume) both include this file, so keep it to these two macros. Names are the shaders' declared
-// names. MediumLevel is a value, not a handle: the grid the dispatch works on (D3D11's b0).
+// names.
 #define VIEW_ATMOSPHERE_INJECT_TABLE(X) \
-	X(MediumLevel)                      \
 	X(LinearSampler)                    \
 	X(ShadowSampler)                    \
 	X(MediumHistory)                    \
@@ -32,7 +31,6 @@
 	X(EngineLocalShadowMaps)
 
 #define VIEW_ATMOSPHERE_INTEGRATE_TABLE(X) \
-	X(MediumLevel)                         \
 	X(MediumSource)                        \
 	X(IntegratedLuminance)                 \
 	X(IntegratedTransmittance)             \
