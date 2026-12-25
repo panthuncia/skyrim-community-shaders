@@ -262,6 +262,9 @@ namespace SceneRenderer::Draws::detail
 				a_set.animatedRowOf[m] = reinterpret_cast<const MaterialRowHeader*>(row->bytes.data() + kMaterialRowHeader)->animatedRow;
 	}
 
+	/** @brief The kept inputs of a payload, the main one's or the shadow one's. */
+	inline const KeptView<DrawInput>& RegionOf(const ViewBatchInputs& a_in) { return a_in.main ? a_in.main->resident : a_in.shadow->regionInputs; }
+
 	/** @brief The lane flags an input's object flags carry. */
 	inline std::uint32_t LaneFlagsOf(const DrawInput& a_input)
 	{

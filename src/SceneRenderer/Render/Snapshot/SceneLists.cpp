@@ -149,7 +149,6 @@ namespace SceneRenderer::Draws::detail
 			}
 		}
 
-		const KeptView<DrawInput>& RegionOf(const ViewBatchInputs& a_in) { return a_in.main ? a_in.main->resident : a_in.shadow->regionInputs; }
 		const GeometryDrawsOut& GeometriesOf(const ViewBatchInputs& a_in) { return a_in.main ? a_in.main->body->geometryDraws : a_in.shadow->geometries; }
 
 		/** @brief Visit every volatile input in ForEachInput's order. */

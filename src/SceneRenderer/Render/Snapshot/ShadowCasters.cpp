@@ -45,7 +45,6 @@ namespace SceneRenderer::Draws::detail
 			return out;
 		}
 
-		const KeptView<DrawInput>& RegionOf(const ViewBatchInputs& a_in) { return a_in.main ? a_in.main->resident : a_in.shadow->regionInputs; }
 		std::uint32_t ObjectOf(const DrawInput& a_input) { return a_input.objectIndex & kObjectIndexMask; }
 	}
 
