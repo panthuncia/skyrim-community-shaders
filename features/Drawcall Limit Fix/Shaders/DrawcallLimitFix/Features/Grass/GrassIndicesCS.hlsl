@@ -66,9 +66,10 @@ uint3 SourceTriangle(DeviceRef a_source, uint a_triangle, uint a_vertices)
 		[loop] for (triangle_ = thread; triangle_ < triangles; triangle_ += kThreads)
 		{
 			const uint3 corners = SourceTriangle(source, triangle_, vertices);
-			bool led = false;
-			[loop] for (uint earlier = 0; earlier < round; ++earlier)
-				led = led || arena.Load(leadBytes + corners[earlier] * 4) == ((earlier << 16) | triangle_);
+			// The earlier rounds' vertices, spelled out: AMD's RDNA2 Vulkan compiler crashes on a loop over them.
+			bool led = round > 0 && arena.Load(leadBytes + corners.x * 4) == triangle_;
+			if (round > 1)
+				led = led || arena.Load(leadBytes + corners.y * 4) == ((1u << 16) | triangle_);
 			if (!led) {
 				uint previous;
 				arena.InterlockedMin(leadBytes + corners[round] * 4, (round << 16) | triangle_, previous);
