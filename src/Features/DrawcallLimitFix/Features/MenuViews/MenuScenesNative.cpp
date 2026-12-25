@@ -23,6 +23,7 @@
 #include "SceneRenderer/Extensions/QuadPattern.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/GpuResources.h"
+#include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
@@ -404,10 +405,10 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 	}
 
-	bool LightingFactsOf(const Inputs& a_in, const RE::BSGeometry& a_geometry, LightingFacts& a_out, std::string& a_why)
+	bool LightingFactsOf(const Inputs& a_in, const RE::BSGeometry& a_geometry, LightingFacts& a_out, std::string& a_why, bool a_layer)
 	{
 		a_out = {};
-		const auto* property = netimmerse_cast<const RE::BSLightingShaderProperty*>(a_geometry.GetGeometryRuntimeData().shaderProperty.get());
+		const auto* property = netimmerse_cast<const RE::BSLightingShaderProperty*>(a_layer ? LayerPropertyOf(a_geometry) : a_geometry.GetGeometryRuntimeData().shaderProperty.get());
 		if (!property || !property->material) {
 			a_why = "not a Lighting property with a material";
 			return false;
@@ -417,8 +418,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		SelectLights(a_in, a_geometry, a_out.lights);
 		{
 			SceneCapture::LiveLeaf leaf(a_geometry);
+			const auto* record = a_layer ? leaf.view.layer : leaf.view.property;
 			LightingDescriptors derived{};
-			const auto reason = leaf.view.property ? DeriveLightingDescriptors(*leaf.view.property, leaf.view, nullptr, derived) : Ineligible::NotLightingShader;
+			const auto reason = record ? DeriveLightingDescriptors(*record, leaf.view, nullptr, derived, a_layer) : Ineligible::NotLightingShader;
 			if (derived.derivedPass == kNotDerived) {
 				a_why = std::format("no pass descriptor ({})", kIneligibleNames[static_cast<std::size_t>(reason)]);
 				return false;
@@ -427,7 +429,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			a_out.rawPixel = derived.rawPixel;
 			if (a_out.pass & static_cast<std::uint32_t>(SIE::ShaderCache::LightingShaderFlags::ProjectedUV)) {
 				auto& projected = a_out.projected.emplace();
-				projected.rows[kExtraRowLandBlend * 4] = WriteProjectedRows(leaf.view, *leaf.view.property, (a_out.pass >> 24) & 0x3f, projected.rows);
+				projected.rows[kExtraRowLandBlend * 4] = WriteProjectedRows(leaf.view, *record, (a_out.pass >> 24) & 0x3f, projected.rows);
 				std::array<float, 2> landBlend;
 				CaptureExtrasInputs(landBlend, projected.globals);
 				projected.textures = Scene::FrameView::ProjectedTextures::Of(CS_ENGINE_READ(GraphicsState, CapturePoint, RE::BSGraphics::State::GetSingleton()));
@@ -1560,10 +1562,21 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 	}
 
-	ShapeFacts ShapeFactsOf(const RE::BSGeometry& a_geometry)
+	namespace
+	{
+		/** @brief The triangle shapes the engine draws from their buffers alone, but land LOD's, whose hidden segments no menu or local map draw knows. */
+		constexpr bool MenuGeometryType(std::uint8_t a_type)
+		{
+			constexpr auto kLand = static_cast<std::uint8_t>(RE::BSGeometry::Type::kSubIndexLandTriShape);
+			return IndexedGeometryType(a_type) && !LineGeometryType(a_type) && a_type != kLand;
+		}
+	}
+
+	ShapeFacts ShapeFactsOf(const RE::BSGeometry& a_geometry, bool a_layer)
 	{
 		ShapeFacts out;
-		out.triShape = a_geometry.GetType().get() == RE::BSGeometry::Type::kTriShape;
+		const auto type = static_cast<std::uint8_t>(a_geometry.GetType().get());
+		out.triShape = MenuGeometryType(type);
 		auto* const triShape = const_cast<RE::BSGeometry&>(a_geometry).AsTriShape();
 		if (!triShape)
 			return out;
@@ -1573,6 +1586,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			out.indexBuffer.copy_from(shape->indexBuffer);
 			out.vertexDesc = shape->vertexDesc;
 			out.triangles = triShape->GetTrishapeRuntimeData().triangleCount;
+			if (LevelGeometryType(type) || a_layer) {
+				// All three levels of a shape with its own, as the engine draws one at its highest detail.
+				const auto record = SceneCapture::CaptureGeometry(a_geometry, false);
+				out.triangles = a_layer ? record.altPrimCount : record.triangleCount;
+				if (a_layer)
+					out.indexBuffer = record.altIndexHeld;
+			}
 			return out;
 		}
 		const auto* skin = runtime.skinInstance.get();
@@ -1620,12 +1640,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 	const char* AddGeometry(const RE::BSGeometry& a_geometry, Run& a_run, Draw& a_draw, RenderGraph::BufferRef& a_vertexRef,
 		RenderGraph::BufferRef& a_indexRef, std::uint32_t* a_layout, std::uint32_t& a_stride, std::uint32_t& a_firstIndex, std::string& a_detail,
-		const MembraneFacts* a_facts)
+		const MembraneFacts* a_facts, bool a_layer)
 	{
 		const auto type = a_geometry.GetType().get();
 		// Only the Lighting and Effect builds read latched positions.
 		const bool dynamic = type == RE::BSGeometry::Type::kDynamicTriShape && (a_draw.shader == Shader::Lighting || a_draw.shader == Shader::Effect);
-		if (type != RE::BSGeometry::Type::kTriShape && !dynamic)
+		if (!MenuGeometryType(static_cast<std::uint8_t>(type)) && !dynamic)
 			return "not a BSTriShape";
 		if (dynamic && a_draw.positionsAt == ~0u) {
 			a_draw.positionsAt = a_facts ? a_facts->positionsAt : AppendPositions(a_geometry, a_run);
@@ -1637,7 +1657,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				return kNotDrawn;
 			return LatchShape(*a_facts->shape, dynamic, a_run, a_draw, a_vertexRef, a_indexRef, a_layout, a_stride, a_firstIndex, a_detail);
 		}
-		const auto shape = ShapeFactsOf(a_geometry);
+		const auto shape = ShapeFactsOf(a_geometry, a_layer);
 		if (shape.skinMesh) {
 			auto* skin = a_geometry.GetGeometryRuntimeData().skinInstance.get();
 			SkinPalettes::Update(skin, a_geometry.world);
@@ -1663,6 +1683,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		{
 			const RE::BSGeometry* live = nullptr;
 			const ShapeFacts* copied = nullptr;
+			bool layer = false;  // live's second index list
 		};
 
 		/** @brief a_shape's buffers for a_draw, whose constants a_constants take their refs. */
@@ -1671,7 +1692,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		{
 			auto& c = a_constants;
 			if (a_shape.live)
-				return AddGeometry(*a_shape.live, a_run, a_draw, c.vertexRef, c.indexRef, c.vertexLayout, c.vertexStride, c.firstIndex, a_detail);
+				return AddGeometry(*a_shape.live, a_run, a_draw, c.vertexRef, c.indexRef, c.vertexLayout, c.vertexStride, c.firstIndex, a_detail, nullptr, a_shape.layer);
 			const auto& copied = *a_shape.copied;
 			if (!copied.triShape)
 				return "not a BSTriShape";
@@ -1853,14 +1874,32 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				return "its Lighting constants could not be computed";
 			auto& state = facts.state;
 			state = StateOf(a_geometry, *a_geometry.GetGeometryRuntimeData().shaderProperty.get(), false, a_targets[0]);
+			const auto group = DecalGroup(a_geometry);
+			if (group == 2)
+				state.depthBias = DecalDepthBiasMode(1, a_in.closestPoint);
 			// A blended decal (hint 3) draws in the membrane group's state (FUN_1414b3d50): depth tested, not written, bias mode 10, one
 			// more with the closest point sort. Checked against the engine's draws of a loading model's face paint, brows and hairline.
 			// A block-out host is in the hosts' group instead, with depth written and no bias.
-			if (DecalGroup(a_geometry) == 3 && !CutsHoles(FactsOf(a_geometry))) {
+			if (group == 3 && !CutsHoles(FactsOf(a_geometry))) {
 				state.depth = 1;
 				state.depthBias = a_in.closestPoint ? 11u : 10u;
 			}
 			return DrawLighting(a_in, facts, { .live = &a_geometry }, a_targets, a_run, a_frame, a_detail);
+		}
+
+		/** @brief The draw of a multi-index shape's layer (accumulation hint 12), in the opaque decals' state and without the alpha property (FUN_1414b3bb0). */
+		const char* AddLayer(const Inputs& a_in, const RE::BSGeometry& a_geometry, const std::array<std::int32_t, kMaxColours>& a_targets, Run& a_run,
+			std::uint32_t& a_frame, std::string& a_detail)
+		{
+			LightingFacts facts;
+			if (!LightingFactsOf(a_in, a_geometry, facts, a_detail, true))
+				return "its layer's Lighting constants could not be computed";
+			auto& state = facts.state;
+			state = {};
+			state.depthBias = DecalDepthBiasMode(3, a_in.closestPoint);
+			state.cull = LayerPropertyOf(a_geometry)->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kTwoSided) ? 0u : 1u;
+			state.write = a_targets[0] == kFramebufferTarget ? 12u : 1u;
+			return DrawLighting(a_in, facts, { .live = &a_geometry, .layer = true }, a_targets, a_run, a_frame, a_detail);
 		}
 
 		/**
@@ -2269,10 +2308,14 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		std::vector<RE::BSGeometry*> list;
 		std::vector<std::vector<RE::BSGeometry*>> groups(groupNodes.size());
 		std::array<std::vector<RE::BSGeometry*>, 2> decals;  // the opaque and the blended decal groups
+		std::vector<RE::BSGeometry*> layers;                 // the multi-index shapes with a layer
 		std::array<std::vector<RE::BSGeometry*>, 2> hosts;   // with holes: the opaque ones, and the blended decals over them
 		for (const auto& v : visible) {
 			if (Undrawn(*v.geometry))
 				continue;
+			// A shape's layer is registered after its own passes, and only when it has some.
+			if (const auto* layer = netimmerse_cast<const RE::BSLightingShaderProperty*>(LayerPropertyOf(*v.geometry)); layer && LightingAlphaOf(*layer) > 0.0f)
+				layers.push_back(v.geometry);
 			const auto facts = FactsOf(*v.geometry);
 			const bool holes = CutsHoles(facts) && MembranePassOf(facts);
 			if (const auto group = DecalGroup(*v.geometry))
@@ -2294,12 +2337,15 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		const auto isEffect = [](const RE::BSGeometry* a_geometry) {
 			return netimmerse_cast<const RE::BSEffectShaderProperty*>(a_geometry->GetGeometryRuntimeData().shaderProperty.get()) != nullptr;
 		};
-		for (auto& group : decals) {
-			std::ranges::reverse(group);
-			std::ranges::stable_partition(group, isEffect);
-			for (auto* geometry : group)
-				a_out.push_back({ geometry });
-		}
+		const auto addDecals = [&](std::vector<RE::BSGeometry*>& a_group, PassKind a_kind) {
+			std::ranges::reverse(a_group);
+			std::ranges::stable_partition(a_group, isEffect);
+			for (auto* geometry : a_group)
+				a_out.push_back({ geometry, a_kind });
+		};
+		addDecals(decals[0], PassKind::Own);
+		addDecals(layers, PassKind::Layer);  // FUN_1414b3bb0 draws their group after the opaque decals', the same way
+		addDecals(decals[1], PassKind::Own);
 		std::vector<RE::BSGeometry*> cut;
 		for (const auto& v : visible)
 			if (const auto facts = FactsOf(*v.geometry); MembranePassOf(facts)) {
@@ -2562,6 +2608,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				why = AddHoles(in, FactsOf(*geometry), false, targets, *run, frame, detail);
 			else if (kind == ScenePass::Kind::Membrane)
 				why = AddMembrane(in, FactsOf(*geometry), false, closestPoint, targets, *run, frame, detail);
+			else if (kind == ScenePass::Kind::Layer)
+				why = AddLayer(in, *geometry, targets, *run, frame, detail);
 			else if (netimmerse_cast<const RE::BSLightingShaderProperty*>(property))
 				why = AddLighting(in, *geometry, targets, *run, frame, detail);
 			else if (netimmerse_cast<const RE::BSEffectShaderProperty*>(property)) {

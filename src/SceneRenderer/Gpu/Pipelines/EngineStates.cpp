@@ -38,9 +38,14 @@ namespace SceneRenderer
 
 	std::uint32_t DecalDepthBiasMode(std::uint32_t a_decalGroup)
 	{
+		return DecalDepthBiasMode(a_decalGroup, CS_ENGINE_READ(Camera, CapturePoint, RE::DrawWorld::GetSingleton()).disableSunShadows);
+	}
+
+	std::uint32_t DecalDepthBiasMode(std::uint32_t a_decalGroup, bool a_variant)
+	{
 		// The byte the ToggleDepthBias console command flips, read by FUN_1414b3bb0. The same logic on SE 1.5.97.
 		static const REL::Relocation<std::uint8_t*> depthBiasEnabled{ REL::Offset(Engine::Address::kDepthBiasEnabled) };
-		const std::uint32_t variant = CS_ENGINE_READ(Camera, CapturePoint, RE::DrawWorld::GetSingleton()).disableSunShadows ? 1u : 0u;
+		const std::uint32_t variant = a_variant ? 1u : 0u;
 		switch (a_decalGroup) {
 		case 1:
 			return *depthBiasEnabled ? 6u + variant : 0u;

@@ -477,11 +477,11 @@ namespace DCLF::Features::MenuViews::Scenes
 			winrt::com_ptr<ID3D11Buffer> vertexBuffer, indexBuffer;
 			std::uint64_t vertexDesc = 0;
 			std::uint32_t triangles = 0;
-			bool triShape = false;  // a plain one, not a dynamic shape
+			bool triShape = false;  // one the engine draws from its buffers alone, not a dynamic shape
 			bool skinMesh = false;  // drawn with its skin's partitions, so only with palettes
 		};
-		/** @brief Reads a_geometry's buffers. A capture point. */
-		ShapeFacts ShapeFactsOf(const RE::BSGeometry& a_geometry);
+		/** @brief Reads a_geometry's buffers, with a_layer a multi-index shape's second index list. A capture point. */
+		ShapeFacts ShapeFactsOf(const RE::BSGeometry& a_geometry, bool a_layer = false);
 
 		/** @brief A draw's lights as GetRenderPasses gives a menu pass: the scene node's sun, its shadow lights, then its point lights. */
 		struct Lights
@@ -519,8 +519,11 @@ namespace DCLF::Features::MenuViews::Scenes
 			Lights lights;
 			DrawState state;  // the caller's
 		};
-		/** @brief Reads a_geometry's Lighting facts but the state. False, with why, when it has no pass or its material has no port. A capture point. */
-		bool LightingFactsOf(const Inputs& a_in, const RE::BSGeometry& a_geometry, LightingFacts& a_out, std::string& a_why);
+		/**
+		 * @brief Reads the Lighting facts of a_geometry's own property, or with a_layer of a multi-index shape's layer property, but the
+		 * state. False, with why, when it has no pass or its material has no port. A capture point.
+		 */
+		bool LightingFactsOf(const Inputs& a_in, const RE::BSGeometry& a_geometry, LightingFacts& a_out, std::string& a_why, bool a_layer = false);
 
 		/** @brief The states of a land draw of the local map, which tests no stencil (its render leaves stencil mode 0). A capture point. */
 		DrawState LandStateOf(const RE::BSGeometry& a_geometry);
@@ -563,6 +566,7 @@ namespace DCLF::Features::MenuViews::Scenes
 			enum class Kind : std::uint8_t
 			{
 				Own,       // the geometry's own pass
+				Layer,     // a multi-index shape's layer, of its second property
 				Holes,     // the depth of the holes a block-out texture cuts into it
 				Membrane,  // the membrane pass its Lighting property adds
 			};
@@ -570,8 +574,8 @@ namespace DCLF::Features::MenuViews::Scenes
 			Kind kind = Kind::Own;
 		};
 		/**
-		 * @brief A menu root's visible passes in draw order: the batches' in scene order, the opaque decals, the blended decals (each decal
-		 * group in reverse scene order), the membrane group, the block-out hosts' holes, their membranes and the hosts, then the blended list
+		 * @brief A menu root's visible passes in draw order: the batches' in scene order, the opaque decals, the layers, the blended decals
+		 * (each of these groups in reverse scene order), the membrane group, the block-out hosts' holes, their membranes and the hosts, then the blended list
 		 * sorted far to near.
 		 */
 		void SceneGeometry(RE::NiAVObject* a_root, const RE::NiCamera& a_camera, bool a_closestPoint, std::vector<ScenePass>& a_out);
@@ -743,7 +747,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		 */
 		const char* AddGeometry(const RE::BSGeometry& a_geometry, Run& a_run, Draw& a_draw, RenderGraph::BufferRef& a_vertexRef,
 			RenderGraph::BufferRef& a_indexRef, std::uint32_t* a_layout, std::uint32_t& a_stride, std::uint32_t& a_firstIndex, std::string& a_detail,
-			const MembraneFacts* a_facts = nullptr);
+			const MembraneFacts* a_facts = nullptr, bool a_layer = false);
 
 		/**
 		 * @brief A Lighting property's membrane pass, in the membrane group (accumulation hint 3). The engine gave every observed menu
