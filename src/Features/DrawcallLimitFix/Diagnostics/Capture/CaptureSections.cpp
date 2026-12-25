@@ -49,6 +49,7 @@
 #include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Settings/Toggles.h"
 #include "Snapshot/EngineReads.h"
+#include "Snapshot/FaceTint.h"
 #include "Utils/Switches.h"
 
 #include <algorithm>
@@ -201,6 +202,7 @@ namespace DCLF::CaptureSections
 			{
 				Take(a_context, "end");
 				a_context.RunOn(Capture::Thread::Game, "end/actor-shapes.tsv", [](Capture::Answer& a_answer) { a_answer.File("end/actor-shapes.tsv", ActorShapes::Text()); });
+				a_context.RunOn(Capture::Thread::Game, "end/face-tints.tsv", [](Capture::Answer& a_answer) { a_answer.File("end/face-tints.tsv", Snapshot::FaceTint::Text()); });
 			}
 
 		private:

@@ -88,6 +88,12 @@ namespace Snapshot::FaceTint
 	std::string TakeStatsLine();
 
 	/**
+	* @brief Game thread: the last bakes with their layers, and the tint texture each face reads (a capture's end/face-tints.tsv). Two rows
+	* naming one target drew into one texture, the later one last.
+	*/
+	std::string Text();
+
+	/**
 	* @brief The heads (NiSourceTextures) of the engine's queued tint jobs, read under the queue's lock. Any mode. Guest's Drawcall Limit
 	* Fix reads them before UpdatePending gives those heads new textures. A job with no head, as the race menu queues, gives a null.
 	*/
