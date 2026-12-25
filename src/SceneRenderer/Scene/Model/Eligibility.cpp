@@ -75,6 +75,11 @@ namespace SceneRenderer::Eligibility
 		// A multi-index shape draws every pass as a tri-shape except its main-pass layer (hint 12), which draws from the second index list
 		// as DCLF's layer object. Shadow modes register only the main property's passes (FUN_1414b2a60), so it casts as a tri-shape.
 		const bool multiIndex = MultiIndexGeometryType(g.type);
+		const auto layerVerdict = [&] {
+			if (!g.layerProperty || EmptyLayer(a_leaf))
+				return Ineligible::None;  // nothing but its own passes: a tri-shape
+			return Extensions::ObjectClassOn(Api::ObjectClass::Layer) && Layer(a_leaf, nullptr, nullptr) == Ineligible::None ? Ineligible::None : Ineligible::MultiIndex;
+		};
 		// A shape of a type a contribution takes by its property flags, such as object LOD's BSSubIndexTriShape, or without them under the
 		// contribution's class root, such as DynDOLOD's tree LOD in the same blocks, waits for the contribution. Any other shape of the
 		// type is drawn as it is.
@@ -113,8 +118,7 @@ namespace SceneRenderer::Eligibility
 			const auto* port = SceneCapture::LeafView::Port(a_leaf.property);
 			if (!port || !Extensions::PortOn(port->port))
 				return Ineligible::NotLightingShader;
-			// The layer of a multi-index shape under a port's property is not drawn, so the shape would show without it.
-			if (g.Layer())
+			if (g.Layer() && layerVerdict() != Ineligible::None)
 				return Ineligible::MultiIndex;
 			LightingDescriptors descriptors;
 			const Ineligible reason = Extensions::DerivePort(port->port, *port, a_leaf, descriptors);
@@ -140,11 +144,7 @@ namespace SceneRenderer::Eligibility
 				a_descriptors->rejectedTechnique = descriptors.rejectedTechnique;
 			}
 		}
-		if (!multiIndex || reason != Ineligible::None)
-			return reason;
-		if (!g.layerProperty)
-			return Ineligible::None;  // nothing but its own passes: a tri-shape
-		return Extensions::ObjectClassOn(Api::ObjectClass::Layer) && Layer(a_leaf, nullptr, nullptr) == Ineligible::None ? Ineligible::None : Ineligible::MultiIndex;
+		return reason == Ineligible::None && multiIndex ? layerVerdict() : reason;
 	}
 
 	Ineligible Layer(const SceneCapture::LeafView& a_leaf, LightingDescriptors* a_descriptors, const AccumulatedPass* a_accumulated)
@@ -155,8 +155,6 @@ namespace SceneRenderer::Eligibility
 			return Ineligible::NotLightingShader;
 		if (a_leaf.Skinned())
 			return Ineligible::Skinned;  // a skinned layer is not modelled
-		if (layer->materialAlpha < 1.0f)
-			return Ineligible::AlphaBlend;
 		LightingDescriptors descriptors;
 		const Ineligible reason = DeriveLightingDescriptors(*layer, a_leaf, a_accumulated, descriptors, true);
 		if (a_descriptors) {

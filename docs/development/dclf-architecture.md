@@ -3573,8 +3573,8 @@ families of its own (water, sky with the effects under its root, grass, precipit
 menus' scenes; `Features/`). Each family registers a geometry claim (`Api::GeometryClaimContribution`) for what it draws
 outside the set. What no one draws is a gap:
 -   **Classes DCLF refuses**: another shader's object that no family claims,
-    a membrane with a block-out texture, and an object whose geometry buffer has neither a stable place nor a
-    followed copy (`UnstableBuffer`). The log names them, each name once and up to
+    a membrane with a block-out texture, a skinned multi-index shape with a layer, and an object whose geometry buffer has neither a
+    stable place nor a followed copy (`UnstableBuffer`). The log names them, each name once and up to
     16 a reason, hidden objects apart (`RefusedNames`). A name may be of an object of which nothing would show, such as an unused
     overlay slot.
 -   **Objects still waiting**: not yet a member, a pair a register is missing for, a texture still importing.
