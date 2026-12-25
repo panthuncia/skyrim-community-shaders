@@ -246,7 +246,11 @@ Report what your change adds or saves in its own passes, hooks or jobs. A whole 
   resource; it fails the run. "submitted before" means a kept list was not recorded again when its texture went; "first submission"
   means the list was stale when it was recorded or its texture went before it was submitted. The ledger's stats line ends with the
   number of descriptors checked: 0 means that the switch was not on. No finding, but a fault that reads a freed texture, means that the
-  index did not come from a pass's declared views, or that the GPU did not read what the CPU wrote.
+  index did not come from a pass's declared views, or that the GPU did not read what the CPU wrote. To tell those apart on D3D12, look at
+  `passes` of the stopped list in the device loss's `GpuLedger-<n>.json` (it needs crash markers): `pushes` has the root constants that
+  the list set, and `declared` has each view's slot, with the slots that the same view had before in `others`. An old slot among the
+  pushed words means that our list was stale. If only new slots were pushed and the GPU still faulted on an old texture, the shader did
+  not use the pushed words.
 - `ORG_RELOCATION_POISON=1` and `BASICRHI_VK_VIEW_REF_POISON=1` turn late reads of freed memory into visible faults.
 - An intermittent fault needs many runs. At one loss in twenty, 14 clean runs are a coin toss and about 60 are 95 % sure. Run the
   unfixed build again at the end, to show that it still fails.
