@@ -15,6 +15,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstring>
+#include <deque>
 #include <memory>
 #include <string>
 #include <utility>
@@ -37,7 +38,9 @@ namespace Snapshot::FaceTint
 		{
 			std::vector<std::shared_ptr<Bake>> pending;  // serial order
 			std::uint64_t serial = 0;
+			std::deque<std::string> history;  // the last kHistory bakes' layers, for a capture (Text)
 		};
+		constexpr std::size_t kHistory = 32;
 		Game& GameSide()
 		{
 			static Game game;
@@ -143,6 +146,32 @@ namespace Snapshot::FaceTint
 			return found ? kept.get() : nullptr;
 		}
 
+		/** @brief A bake's layers with an opacity above 0, a row each: its mask and what native has of it, and its colour. */
+		std::string LayersText(const Bake& a_bake, const std::byte* a_job, const RE::NiSourceTexture& a_target, const char* a_kind)
+		{
+			const auto* masks = reinterpret_cast<const RE::ImageSpaceTexture*>(a_job);
+			const auto bake = fmt::format("{}\t{}\t{}\t{}", a_bake.serial, a_kind, static_cast<const void*>(&a_target), a_target.name.c_str());
+			std::string text;
+			for (std::size_t i = 0; i < kJobMasks && (i + 1) * sizeof(float[4]) <= a_bake.rows.size; ++i) {
+				float colour[4];
+				std::memcpy(colour, a_bake.rows.bytes.data() + i * sizeof(colour), sizeof(colour));
+				if (colour[3] <= 0.0f)
+					continue;
+				const auto* mask = masks[i].texture.get();
+				std::string state = "no view";
+				if (auto* view = a_bake.views[i]) {
+					winrt::com_ptr<ID3D11Resource> resource;
+					view->GetResource(resource.put());
+					D3D11_TEXTURE2D_DESC desc{};
+					if (const auto texture = resource.try_as<ID3D11Texture2D>())
+						texture->GetDesc(&desc);
+					state = fmt::format("{}x{}, format {}, {} mips", desc.Width, desc.Height, static_cast<int>(desc.Format), desc.MipLevels);
+				}
+				text += fmt::format("{}\t{}\t{}\t{}\t{:.3f} {:.3f} {:.3f}\t{:.3f}\n", bake, i, mask ? mask->name.c_str() : "none", state, colour[0], colour[1], colour[2], colour[3]);
+			}
+			return text.empty() ? bake + "\t-\tno layer\t-\t-\t0\n" : text;
+		}
+
 		/**
 		* @brief A job's bake: its masks, its rows, and the head's own texture as the result. UpdatePending gave the head a new
 		* texture instead, but Drawcall Limit Fix keeps the view a material named when it was captured, so a new texture would
@@ -206,6 +235,10 @@ namespace Snapshot::FaceTint
 			}
 			bake->destination.copy_from(destination);
 			bake->source.copy_from(Tripwire::Unwrap(source));
+			auto& history = GameSide().history;
+			history.push_back(LayersText(*bake, a_job, *head, playerFace ? "player's face" : "head"));
+			if (history.size() > kHistory)
+				history.pop_front();
 			return bake;
 		}
 
@@ -334,6 +367,40 @@ namespace Snapshot::FaceTint
 			return {};
 		return fmt::format("face tint bakes queued {}, drawn {}, copied {} ({} frames waited for the step or a mask)", stats.queued.exchange(0), stats.drawn.exchange(0),
 			stats.copied.exchange(0), stats.waits.exchange(0));
+	}
+
+	std::string Text()
+	{
+		if (!installed)
+			return "face tints are the engine's own outside native mode\n";
+		std::string text = "bake\tkind\ttarget\ttarget name\tlayer\tmask\tmask texture\tcolour\topacity\n";
+		for (const auto& bake : GameSide().history)
+			text += bake;
+		text += fmt::format("\nbakes made {}, done {}\n\nactor\t3D\tshape\ttint texture\tname\tnative texture\n", GameSide().serial, g_done.load(std::memory_order_acquire));
+		const auto faces = [&](const RE::Actor& a_actor, RE::NiAVObject* a_root, const char* a_which) {
+			if (!a_root)
+				return;
+			RE::BSVisit::TraverseScenegraphGeometries(a_root, [&](RE::BSGeometry* a_geometry) {
+				const auto* property = a_geometry->GetGeometryRuntimeData().shaderProperty.get();
+				const auto* base = property ? property->material : nullptr;
+				if (!base || base->GetFeature() != RE::BSShaderMaterial::Feature::kFaceGen)
+					return RE::BSVisit::BSVisitControl::kContinue;
+				const auto* tint = static_cast<const RE::BSLightingShaderMaterialFacegen*>(base)->tintTexture.get();
+				const auto* data = tint ? tint->rendererTexture : nullptr;
+				text += fmt::format("{:08X}\t{}\t{}\t{}\t{}\t{}\n", a_actor.GetFormID(), a_which, a_geometry->name.c_str(), static_cast<const void*>(tint),
+					tint ? tint->name.c_str() : "none", static_cast<const void*>(data ? data->texture : nullptr));
+				return RE::BSVisit::BSVisitControl::kContinue;
+			});
+		};
+		if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton())) {
+			faces(*player, player->Get3D1(false), "third");
+			faces(*player, player->Get3D1(true), "first");
+		}
+		if (auto* lists = CS_ENGINE_READ(Data, CapturePoint, RE::ProcessLists::GetSingleton()))
+			for (const auto& handle : lists->highActorHandles)
+				if (const auto actor = handle.get())
+					faces(*actor, actor->Get3D1(false), "third");
+		return text;
 	}
 
 	std::vector<RE::NiPointer<RE::NiSourceTexture>> QueuedHeads()

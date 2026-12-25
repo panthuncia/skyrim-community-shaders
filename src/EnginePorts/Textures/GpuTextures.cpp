@@ -20,6 +20,7 @@
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Native/Native.h"
 #include "EnginePorts/Textures/EngineTextures.h"
+#include "EnginePorts/Textures/SideTextures.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Relocation/DxvkSource.h"
 #include "RenderGraph/Relocation/Holders.h"
@@ -59,6 +60,8 @@
 
 namespace DCLF
 {
+	namespace SideTextures = RenderGraph::Engine::SideTextures;
+
 	namespace
 	{
 		// Indexed by the shadow state's PSTextureAddressMode and PSTextureFilterMode. The engine's table is [6][5] on AE 1.6.1170 and
@@ -859,6 +862,15 @@ namespace DCLF
 			// A view of an engine texture may be a tripwire handle, which DXVK must never see.
 			if (auto engine = RenderGraph::Engine::Textures::Find(a_entry.view.get()))
 				return ImportEngineTexture(a_entry, std::move(engine), a_context, a_sourceTag);
+			if (SideTextures::Follow(a_entry.view.get())) {
+				auto copy = SideTextures::Current(a_entry.view.get());
+				if (!copy) {
+					a_entry.retry = true;
+					return Refused(a_entry, Reject::NotImage, "another plugin made it, and it could not be copied; the plugin's next write to it tries again");
+				}
+				a_entry.window = copy.get();
+				return ImportEngineTexture(a_entry, std::move(copy), a_context, a_sourceTag);
+			}
 			winrt::com_ptr<ID3D11ShaderResourceView> window;
 			TextureStreaming::GraphWindow graph;
 			{
@@ -1068,13 +1080,17 @@ namespace DCLF
 			a_importer.requestsAnswered.fetch_add(1, std::memory_order_relaxed);
 		}
 
-		/** @brief Whether a streamed texture has a window now. */
-		static bool HasWindow(ID3D11ShaderResourceView* a_view)
+		/** @brief What a_view's import reads now: a streamed texture's window or a plugin texture's copy, or null. An identity. */
+		static const void* WindowOf(ID3D11ShaderResourceView* a_view)
 		{
+			if (const auto copy = SideTextures::Current(a_view))
+				return copy.get();
 			winrt::com_ptr<ID3D11ShaderResourceView> window;
 			window.attach(TextureStreaming::CurrentWindow(a_view));
-			return window != nullptr;
+			return window.get();
 		}
+
+		static bool HasWindow(ID3D11ShaderResourceView* a_view) { return WindowOf(a_view) != nullptr; }
 
 		/** @brief An entry for a_view that the registry's lookups do not find. Call under the registry lock. */
 		static std::shared_ptr<Entry> MakeEntry(const std::shared_ptr<Registry>& a_registry, const ImportContext& a_context, ID3D11ShaderResourceView* a_view)
@@ -1130,12 +1146,8 @@ namespace DCLF
 				} else {
 					Register(a_registry, a_entry);
 					// The window changed between the import and here, so no listener could supersede the entry.
-					if (a_entry->window) {
-						winrt::com_ptr<ID3D11ShaderResourceView> window;
-						window.attach(TextureStreaming::CurrentWindow(a_entry->key));
-						if (window.get() != a_entry->window)
-							Supersede(a_registry, *a_entry);
-					}
+					if (a_entry->window && WindowOf(a_entry->key) != a_entry->window)
+						Supersede(a_registry, *a_entry);
 				}
 				waiters.swap(a_entry->waiters);
 			}
@@ -1395,6 +1407,8 @@ namespace DCLF
 			if (known(impl->Find(*registry, a_view, binding), binding, answer))
 				return answer;
 		}
+		if (SideTextures::Waiting(a_view))
+			return Result::Pending(Util::Wake::CopyMade, "another plugin made it, and its copy is not there yet");
 		// Imports are legal only inside an epoch. Do not cache that as a rejection, since the view may import fine at the next epoch.
 		Impl::ImportContext context;
 		if (!Impl::MakeContext(context))
@@ -1547,16 +1561,19 @@ namespace DCLF
 		importer.requestsPending.fetch_add(1, std::memory_order_relaxed);
 		const auto streamed = TextureStreaming::IdOf(a_view);
 		const bool gate = streamed && !TextureStreaming::BaseReady(a_view);
+		const bool sideGate = !streamed && SideTextures::Waiting(a_view);
 		{
-			Impl::Importer::Waiting waiting{ a_view, a_sourceTag, gate ? Impl::Importer::Stage::Gated : Impl::Importer::Stage::Queued, std::chrono::steady_clock::now(), {} };
+			Impl::Importer::Waiting waiting{ a_view, a_sourceTag, gate || sideGate ? Impl::Importer::Stage::Gated : Impl::Importer::Stage::Queued, std::chrono::steady_clock::now(), {} };
 			std::uint32_t resident = 0, wanted = 0;
 			if (streamed)
 				TextureStreaming::Describe(a_view, waiting.path, resident, wanted);
+			else if (sideGate)
+				waiting.path = "another plugin's texture";
 			std::scoped_lock lock(importer.waitingLock);
 			work.serial = ++importer.nextSerial;
 			importer.waiting.emplace(work.serial, std::move(waiting));
 		}
-		// A streamed texture is answered once its base window exists. Until then its objects are not admitted.
+		// A streamed texture is answered once its base window exists, another plugin's once its copy does. Until then its objects are not admitted.
 		if (gate) {
 			TextureStreaming::RequestBase(a_view);
 			auto gated = std::make_shared<Impl::Work>(std::move(work));
@@ -1565,6 +1582,15 @@ namespace DCLF
 				impl->Queue(std::move(*gated));
 			};
 			if (GpuTextures::sceneHooks.postGate && GpuTextures::sceneHooks.postGate(streamed, TextureStreaming::kBaseRevision, gateRun))
+				return;
+			work = std::move(*gated);
+			importer.Enter(work.serial, Impl::Importer::Stage::Queued);
+		} else if (sideGate) {
+			auto gated = std::make_shared<Impl::Work>(std::move(work));
+			if (SideTextures::WhenSettled(a_view, [impl = impl.get(), gated] {
+					impl->importer->Enter(gated->serial, Impl::Importer::Stage::Queued);
+					impl->Queue(std::move(*gated));
+				}))
 				return;
 			work = std::move(*gated);
 			importer.Enter(work.serial, Impl::Importer::Stage::Queued);

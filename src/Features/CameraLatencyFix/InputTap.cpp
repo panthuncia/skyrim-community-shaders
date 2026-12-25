@@ -65,8 +65,8 @@ namespace CameraLatency::InputTap
 		}
 
 		/**
-		* @brief The game's window, whether the input thread may confine the cursor (not while paused or with bBackgroundMouse), and the
-		* mouse source setting as adopted. Game poll.
+		* @brief The game's window, whether the input thread may confine the cursor (not with bBackgroundMouse), and the mouse source
+		* setting as adopted. Game poll.
 		*/
 		void PublishGameState()
 		{
@@ -78,11 +78,8 @@ namespace CameraLatency::InputTap
 			if (!window)
 				if (auto* renderer = CS_ENGINE_READ(Renderer, Other, RE::BSGraphics::Renderer::GetSingleton()))
 					window = reinterpret_cast<void*>(renderer->GetRuntimeData().renderWindows[0].hWnd);
-			const auto* main = RE::Main::GetSingleton();
-			const auto* ui = CS_ENGINE_READ(UI, Other, RE::UI::GetSingleton());
-			const bool paused = !ui || ui->numPausesGame != 0 || (main && main->GetRuntimeData().freezeTime);
 			const bool background = CS_ENGINE_READ(Ini, Other, backgroundMouse && backgroundMouse->GetBool());
-			Input::Thread::SetGameState(window, !paused && !background);
+			Input::Thread::SetGameState(window, !background);
 			Input::Thread::SetRawInput(globals::features::cameraLatencyFix.settings.RawInput.Adopted());
 		}
 

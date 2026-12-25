@@ -198,11 +198,20 @@ namespace Testing
 	/** @brief The "unreported-writes" command (UnreportedWrites.cpp): plugins' direct stores into attached 3D, logged or reported. */
 	void RegisterUnreportedWritesCommand();
 
+	/** @brief The "ck-markers" command (CkMarkers.cpp): editor markers shown and hidden as a debug menu plugin does, plainly or through SceneWriterFramework. */
+	void RegisterCkMarkersCommand();
+
 	/** @brief The loaded actor nearest to the player, dead ones too, or null (IedProbe.cpp). */
 	RE::Actor* NearestNpc();
 
 	/** @brief The "tint" command (Tint.cpp): effect data on an object with no engine effect behind it, as plugins put it. */
 	void RegisterTintCommand();
+
+	/** @brief The "plugin-texture" command (PluginTexture.cpp): a texture another plugin makes, on the player's hair. */
+	void RegisterPluginTextureCommand();
+
+	/** @brief The "plugin-texture" command's writes, queued to the main thread. Once per step clock frame. */
+	void TickPluginTexture();
 
 	/** @brief The "unreported-writes" command's sample, queued to the main thread. Once per step clock frame. */
 	void TickUnreportedWrites();

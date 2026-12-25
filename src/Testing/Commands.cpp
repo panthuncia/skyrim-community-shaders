@@ -1040,7 +1040,9 @@ namespace Testing
 			RegisterPlayerInputCommands();
 			RegisterIedProbeCommands();
 			RegisterUnreportedWritesCommand();
+			RegisterCkMarkersCommand();
 			RegisterTintCommand();
+			RegisterPluginTextureCommand();
 			RegisterCommand("signal", [](const std::string& a_arg, std::string&) {
 				auto& registry = Commands();
 				std::scoped_lock lock(registry.mutex);
@@ -2604,6 +2606,7 @@ namespace Testing
 		TickPlayerInput();
 		TickIedProbe();
 		TickUnreportedWrites();
+		TickPluginTexture();
 	}
 }
 

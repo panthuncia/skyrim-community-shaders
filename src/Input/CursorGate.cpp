@@ -32,7 +32,9 @@ namespace Input::CursorGate
 			std::atomic<DWORD> thread{ 0 };         // the window's
 			std::atomic<bool> background{ false };  // opened with CS_WINDOW_BACKGROUND=1, and nobody has given it the focus yet
 			std::atomic<bool> hadFocus{ false };
-			std::mutex mutex;  // confining and releasing, so a release never misses a clip being set
+			std::atomic<bool> hidden{ false };                 // the callers' display count hides the cursor
+			std::atomic<bool> sizing{ false }, menu{ false };  // Windows' own loops for the frame and the system menu
+			std::mutex mutex;                                  // confining and releasing, so a release never misses a clip being set
 			bool confined = false;
 			RECT clip{};  // as Windows took it
 		};
@@ -141,6 +143,19 @@ namespace Input::CursorGate
 			return TRUE;
 		}
 
+		/** @brief Reads the display count, which only a change to it tells. Window thread. */
+		void LearnCount()
+		{
+			auto& cursor = WindowCursor();
+			if (cursor.known)
+				return;
+			const int shown = g_showCursor(TRUE);
+			cursor.shown = g_showCursor(FALSE);
+			cursor.count = shown - 1;
+			cursor.known = true;
+			Get().hidden.store(cursor.count < 0, std::memory_order_release);
+		}
+
 		/** @brief Brings Windows' display count to the callers' count, or to a visible one while the window is unfocused. Window thread. */
 		void ApplyCount()
 		{
@@ -163,13 +178,9 @@ namespace Input::CursorGate
 			if (!OnWindowThread())
 				return g_showCursor(a_show);
 			auto& cursor = WindowCursor();
-			if (!cursor.known) {
-				const int shown = g_showCursor(TRUE);
-				cursor.shown = g_showCursor(FALSE);
-				cursor.count = shown - 1;
-				cursor.known = true;
-			}
+			LearnCount();
 			cursor.count += a_show ? 1 : -1;
+			Get().hidden.store(cursor.count < 0, std::memory_order_release);
 			if (!a_show && cursor.count < 0 && !Focused())
 				LogHeld("ShowCursor", a_caller);
 			ApplyCount();
@@ -350,6 +361,7 @@ namespace Input::CursorGate
 			auto& cursor = WindowCursor();
 			shared.hadFocus.store(true, std::memory_order_release);
 			LeaveBackground(a_window);
+			LearnCount();
 			ApplyCount();
 			if (std::exchange(cursor.replaced, false))
 				g_setCursor(cursor.wanted);
@@ -422,6 +434,14 @@ namespace Input::CursorGate
 			if (shared.window.load(std::memory_order_acquire) == a_window)
 				shared.window.store(nullptr, std::memory_order_release);
 			break;
+		case WM_ENTERSIZEMOVE:
+		case WM_EXITSIZEMOVE:
+			shared.sizing.store(a_message == WM_ENTERSIZEMOVE, std::memory_order_release);
+			break;
+		case WM_ENTERMENULOOP:
+		case WM_EXITMENULOOP:
+			shared.menu.store(a_message == WM_ENTERMENULOOP, std::memory_order_release);
+			break;
 		case WM_STYLECHANGING:
 			if (background && static_cast<int>(a_wParam) == GWL_EXSTYLE)
 				reinterpret_cast<STYLESTRUCT*>(a_lParam)->styleNew |= static_cast<DWORD>(kBackgroundStyle);
@@ -472,6 +492,16 @@ namespace Input::CursorGate
 		RECT current{};
 		if (GetClipCursor(&current) && EqualRect(&current, &shared.clip))
 			g_clipCursor(nullptr);
+	}
+
+	bool Hidden()
+	{
+		return Get().hidden.load(std::memory_order_acquire);
+	}
+
+	bool InWindowLoop()
+	{
+		return Get().sizing.load(std::memory_order_acquire) || Get().menu.load(std::memory_order_acquire);
 	}
 
 	bool TakeForeground()

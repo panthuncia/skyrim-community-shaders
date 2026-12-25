@@ -4,6 +4,7 @@
 // The load coordinator (SE 13214 / AE 13363) ends a load by posting the loading menu's close at +0x211. The hold keeps that
 // message, so the menu stays open, keeps presenting and pauses the game while the world's frames run under it.
 // A load with no loading menu, or a re-entry such as after a coc or a closed map, holds the presents instead.
+// A menu that freezes the background does so only once the hold ended (FreezeTest).
 // It ends after two settled frames in a row, or after a stall.
 //
 // Install and the hooks run on the main thread. Active and MenuHeld on any thread. The rest on the render thread.

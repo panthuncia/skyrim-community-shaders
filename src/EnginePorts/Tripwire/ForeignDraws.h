@@ -259,6 +259,33 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	 */
 	std::uint64_t WatchSideTexture(ID3D11Texture2D* a_texture, SideContentsCallback a_onContents);
 
+	/** @brief A side texture's contents in a mapped staging texture, for one reader on any thread. */
+	struct SideTextureMapping
+	{
+		D3D11_TEXTURE2D_DESC desc{};
+		std::vector<D3D11_SUBRESOURCE_DATA> levels;  // pointers into the mapping, valid until read is set
+		std::atomic<bool> read{ false };             // the reader's last act: a later present unmaps
+
+		std::size_t Bytes() const
+		{
+			std::size_t bytes = 0;
+			for (const auto& level : levels)
+				bytes += level.SysMemSlicePitch;
+			return bytes;
+		}
+	};
+
+	/** @brief Called on the render thread at native's present. It only passes the mapping on. Null: the contents could not be read. */
+	using SideMappedCallback = std::function<void(std::shared_ptr<SideTextureMapping>)>;
+
+	/**
+	 * @brief WatchSideTexture for large textures: the render thread only maps and unmaps, and a worker reads the mapped bytes. It also
+	 * hands over what the texture holds now, once the lists recorded so far ran. The next contents come after the reader is done with
+	 * the last, and are the newest then, however often the plugin wrote. The staging texture goes once there is nothing left to read. A
+	 * mapping outlives its watch until its reader is done. Any thread.
+	 */
+	std::uint64_t WatchSideTextureMapped(ID3D11Texture2D* a_texture, SideMappedCallback a_onMapped);
+
 	/** @brief Ends a watch. Its callback is not called after this returns. Any thread. */
 	void UnwatchSideTexture(std::uint64_t a_token);
 

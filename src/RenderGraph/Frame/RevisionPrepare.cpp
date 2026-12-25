@@ -5,6 +5,8 @@
 #include "RenderGraph/Frame/RevisionInternal.h"
 
 #include <OpenRenderGraph/Host/GraphHostClass.h>
+#include <OpenRenderGraph/Host/HostAccess.h>
+#include <OpenRenderGraph/Runtime.h>
 #include <Render/Runtime/IUploadService.h>
 
 namespace RenderGraph::Frame::Revision
@@ -26,7 +28,7 @@ namespace RenderGraph::Frame::Revision
 					continue;
 				RevisionBuffer entry{ .key = buffer->Key(), .buffer = buffer, .elements = input.elements, .payload = std::move(input.payload), .bytes = std::move(input.bytes),
 					.twinAlive = input.twinAlive, .twin = input.twin };
-				entry.version = buffer->MakeStructured(input.elements);
+				entry.version = buffer->MakeStructured(input.elements, a_job.keepsSlots);
 				entry.name = entry.version->buffer ? entry.version->buffer->GetName() : std::string("a buffer");
 				if (!entry.bytes) {
 					entries.push_back(std::move(entry));
@@ -232,7 +234,7 @@ namespace RenderGraph::Frame::Revision
 			for (const auto& changed : a_layout->ChangedVersions(a_host.AdoptedFramePlacement().get())) {
 				auto* twin = GraphResources::FindBySlot(changed.slotID);
 				const auto extent = twin ? twin->CurrentExtent() : Extent{};
-				auto plan = twin ? twin->PlanPrepare(extent, a_layout) : nullptr;
+				auto plan = twin ? twin->PlanPrepare(extent, a_layout, a_job.keepsSlots) : nullptr;
 				if (!plan) {
 					// Its versions stay in memory of their own, so the place is left empty.
 					if (changed.placed && unknown++ == 0)
@@ -252,6 +254,21 @@ namespace RenderGraph::Frame::Revision
 				a_layout->Id(), a_job.plans.size(), fmt::format("{}", fmt::join(a_job.reshapeEpochs, ", ")),
 				unknown ? fmt::format("; {} others stay in memory of their own", unknown) : std::string());
 			a_job.layout = std::move(a_layout);
+		}
+
+		/**
+		* @brief Whether the next revision changes the display or render size on a driver that needs the old descriptor slots kept
+		* (OpenRenderGraph/DriverWorkarounds.h). False everywhere else, and before the first adopted frame. Render thread.
+		*/
+		bool KeepsSlots(const org::GraphHost& a_host, const org::services::VariableSnapshot* a_next)
+		{
+			if (!org::host::GetRuntime(a_host).KeepsSlotsAcrossSizeChange() || !a_next)
+				return false;
+			const auto& adopted = Vars::Lane::Adopted();
+			if (!adopted)
+				return false;
+			return Vars::Lane::ValueIn(*a_next, Vars::DisplaySize()) != Vars::Lane::ValueIn(*adopted, Vars::DisplaySize()) ||
+			       Vars::Lane::ValueIn(*a_next, Vars::RenderSize()) != Vars::Lane::ValueIn(*adopted, Vars::RenderSize());
 		}
 
 		/** @brief Starts the work outside the frame that the revision's variable changes need. Render thread. */
@@ -324,6 +341,7 @@ namespace RenderGraph::Frame::Revision
 			static std::shared_ptr<PreparedRevision> s_spare;
 			auto job = s_spare ? std::move(s_spare) : std::make_shared<PreparedRevision>();
 			job->firstInput = UINT64_MAX;
+			job->keepsSlots = host && KeepsSlots(*host, a_coordinator.variables.get());
 			// The declarations follow the values this revision starts with. Their new extents are collected below.
 			if (host && a_coordinator.variables) {
 				job->needs = std::exchange(a_coordinator.carriedNeeds, {});
@@ -352,7 +370,7 @@ namespace RenderGraph::Frame::Revision
 					}
 					if (array2D && slot && (reshapePending || twin->CurrentExtent()[2] != input.extent[2]))
 						job->reshapes.emplace_back(slot, input.extent[2]);
-					auto plan = twin->PlanPrepare(input.extent, host->AdoptedFramePlacement());
+					auto plan = twin->PlanPrepare(input.extent, host->AdoptedFramePlacement(), job->keepsSlots);
 					if (!plan)
 						RenderGraph::Fatal("frame revision", fmt::format("{} has no version at {}: {}", twin->Name(), ExtentText(input.extent),
 							twin->WhyNotPreparable(input.extent).value_or("the plan could not be made")));
@@ -388,8 +406,12 @@ namespace RenderGraph::Frame::Revision
 				job->firstInput = (std::min)(job->firstInput, a_coordinator.variablesFirstChange);
 			// A new frame placement, when nothing else waits: it is never urgent.
 			if (host && !variablesChanged && job->needs.empty() && job->plans.empty() && job->bufferRequests.empty() && job->textureRequests.empty())
-				if (auto layout = LayoutToAdopt(*host))
+				if (auto layout = LayoutToAdopt(*host)) {
+					// It moves textures that the size change just made. Any other move takes new slots and waits for nothing.
+					if (org::host::GetRuntime(*host).KeepsSlotsAcrossSizeChange() && a_coordinator.sizeMoves.Follows(layout->ContinuesBase()))
+						job->keepsSlots = true;
 					PlanLayout(*job, *host, std::move(layout));
+				}
 			const bool lane = !job->plans.empty() || !job->bufferRequests.empty() || !job->textureRequests.empty();
 			if (!lane && !(host && FrameAnchors::StagedStages()) && !variablesChanged && job->needs.empty() && !job->layout) {
 				s_spare = std::move(job);

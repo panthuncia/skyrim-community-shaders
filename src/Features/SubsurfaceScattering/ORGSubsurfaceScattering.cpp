@@ -40,6 +40,8 @@
 
 namespace
 {
+	namespace Vars = RenderGraph::Frame::Vars;
+
 	constexpr const char* kClientId = "cs.subsurface";
 	constexpr const char* kExtractionShader = "SubsurfaceScattering/DiffuseExtractionCS.hlsl";
 	constexpr const char* kBlurShader = "SubsurfaceScattering/SeparableSSSCS.hlsl";
@@ -155,29 +157,33 @@ namespace
 			FrameAnchors::EngineTexture(FrameAnchors::Colour(NORMALROUGHNESS)), FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY)) };
 	}
 
-	/** @brief Made at setup and kept. The working textures are declared transients: each registration makes its own at its size. */
+	/**
+	* @brief Made at setup and kept. The working textures are versioned transients: they keep their descriptor slots over a size
+	* change where the driver needs that (OpenRenderGraph/DriverWorkarounds.h). blurTemp is one texel for Burley.
+	*/
 	struct Fixed
 	{
-		RenderGraph::Frame::DeclaredTransient2D diffuseNoAlbedo, blurTemp;
+		RenderGraph::Frame::DeclaredTexture2D diffuseNoAlbedo, blurTemp;
 		std::shared_ptr<org::LatchBlock> latch;
 		std::shared_ptr<RenderGraph::RunGate> gate;
 		org::OwnedDescriptorBinding pointSampler;
 	};
+
+	/** @brief The render size, at least one texel. */
+	Vars::Extent2D RenderExtent(const RenderGraph::Frame::Inputs& a_in)
+	{
+		const auto render = a_in.Get(Vars::RenderSize());
+		return { (std::max)(render.width, 1u), (std::max)(render.height, 1u) };
+	}
 
 	/** @brief What a registration is made for: the mode's programs, the imported targets and the working textures' extent. */
 	struct Shape
 	{
 		std::shared_ptr<const ModePrograms> programs;
 		Targets targets;
-		RenderGraph::Frame::DeclaredTransient2D::Extent extent{};
+		Vars::Extent2D extent{};
 
 		bool operator==(const Shape&) const = default;
-	};
-
-	/** @brief One registration's working textures, transients aliased in its builds' pool. blurTemp is null for Burley. */
-	struct Working
-	{
-		std::shared_ptr<GraphResources::Texture2D> diffuseNoAlbedo, blurTemp;
 	};
 
 	/** @brief The registration for a new shape, when a revision starts. Only the shape's mode has passes. */
@@ -187,14 +193,10 @@ namespace
 		a_client.sharedConstants = true;
 		a_client.gates = { a_fixed->gate };
 		const int mode = a_shape.programs->mode;
-		// Written and read in this run only, so the builds alias them. The passes write only the frame's
+		// Both are written and read in this run only, so they can share memory. The passes write only the frame's
 		// SkinRect of them, which holds every pixel a later pass reads (SubsurfaceScattering::SkinRect).
-		auto working = std::make_shared<Working>();
-		working->diffuseNoAlbedo = a_fixed->diffuseNoAlbedo.Make(a_shape.extent);
-		if (mode != kBurley)
-			working->blurTemp = a_fixed->blurTemp.Make(a_shape.extent);
-		const auto diffuse = RenderGraph::AnchorPasses::TextureOf(*working->diffuseNoAlbedo);
-		const auto temp = working->blurTemp ? RenderGraph::AnchorPasses::TextureOf(*working->blurTemp) : FrameAnchors::Texture();
+		const auto diffuse = RenderGraph::AnchorPasses::TextureOf(*a_fixed->diffuseNoAlbedo);
+		const auto temp = RenderGraph::AnchorPasses::TextureOf(*a_fixed->blurTemp);
 		// After SSGI's passes, below 200, and before the composite. Every pass waits on the gate entry, so
 		// the anchor can run in a frame phase.
 		using namespace RenderGraph::AnchorPasses;
@@ -203,7 +205,7 @@ namespace
 		if (mode == kBurley) {
 			// Burley's extraction writes only masked pixels. The clear defines the others, so the texture never
 			// shows what its aliased memory held.
-			builder.Add(ClearOf("clear", *working->diffuseNoAlbedo, {}, kGateEntry));
+			builder.Add(ClearOf("clear", *a_fixed->diffuseNoAlbedo, {}, kGateEntry));
 		}
 		// The main target without albedo, into the albedo-free copy.
 		builder.Add(Dispatch{ .name = "extract",
@@ -225,8 +227,9 @@ namespace
 			blur("vertical", a_shape.programs->secondBlur, temp, targets.main);
 		}
 		a_client.passes = builder.TakeOrFatal(ORGSubsurfaceScattering::kName);
-		a_client.registerResources = [working](org::RenderGraph& a_graph) {
-			RenderGraph::Frame::RegisterTransients(a_graph, { working->diffuseNoAlbedo.get(), working->blurTemp.get() });
+		a_client.registerResources = [a_fixed](org::RenderGraph& a_graph) {
+			a_fixed->diffuseNoAlbedo->Register(a_graph);
+			a_fixed->blurTemp->Register(a_graph);
 		};
 		a_client.commit = [a_fixed, mode](const FrameAnchors::Point&) {
 			auto& feature = globals::features::subsurfaceScattering;
@@ -242,8 +245,8 @@ namespace
 				a_fixed->gate->OpenDispatch(kGateEntry, (rect.Width() + 7) / 8, (rect.Height() + 7) / 8, 1);
 			ORGSubsurfaceScattering::Get().NoteRan();
 		};
-		logger::info("[ORG] Subsurface Scattering: a client for the next revision ({} blur, working textures {}x{}{})", ModeName(mode), a_shape.extent[0],
-			a_shape.extent[1], working->diffuseNoAlbedo->Aliasable() ? "" : ", kept apart");
+		logger::info("[ORG] Subsurface Scattering: a client for the next revision ({} blur, working textures {}x{}{})", ModeName(mode), a_shape.extent.width,
+			a_shape.extent.height, a_fixed->diffuseNoAlbedo->FramePlaceable() ? "" : ", kept apart");
 		return true;
 	}
 }
@@ -278,21 +281,23 @@ void ORGSubsurfaceScattering::Setup(const D3D11_TEXTURE2D_DESC& a_desc)
 		// Deferred::pointSampler's description.
 		fixed->pointSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::PointClamp);
 		// kMAIN's description on the render size: the albedo-free copy and the blur's temporary hold what the world drew,
-		// and the shaders read them by pixel or at UVs over the render size. A new size registers the
-		// client again with transients of that size, and the revision switches in with its builds.
+		// and the shaders read them by pixel or at UVs over the render size. A new size is a new version of
+		// each and registers the client again, and the revision switches in with its builds.
 		const auto onRender = [a_desc](const Inputs& a_in) {
-			const auto render = a_in.Get(Vars::RenderSize());
+			const auto render = RenderExtent(a_in);
 			D3D11_TEXTURE2D_DESC desc = a_desc;
-			desc.Width = (std::max)(render.width, 1u);
-			desc.Height = (std::max)(render.height, 1u);
+			desc.Width = render.width;
+			desc.Height = render.height;
 			return desc;
 		};
-		// Transients, aliased in the deferred stage's pool. CS_ORG_SSS_KEEP_APART=1 keeps the albedo-free copy out of it.
+		// Both are Transient, so they may share memory with others. CS_ORG_SSS_KEEP_APART=1 gives the albedo-free copy its own.
 		const bool keepApart = Switches::On("CS_ORG_SSS_KEEP_APART");
-		fixed->diffuseNoAlbedo = DeclareTransient2D("SSS::DiffuseNoAlbedo", SizedDesc2D{ DependsOn(Vars::RenderSize()), onRender },
-			GraphResources::Options{ .lifetime = keepApart ? GraphResources::Lifetime::History : GraphResources::Lifetime::Transient });
-		fixed->blurTemp = DeclareTransient2D("SSS::BlurHorizontalTemp", SizedDesc2D{ DependsOn(Vars::RenderSize()), onRender },
-			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
+		fixed->diffuseNoAlbedo = DeclareTexture2D("SSS::DiffuseNoAlbedo", SizedDesc2D{ DependsOn(Vars::RenderSize()), onRender },
+			keepApart ? GraphResources::Options{ .lifetime = GraphResources::Lifetime::History, .birth = Birth::Zero() } :
+						GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
+		fixed->blurTemp = DeclareTexture2D("SSS::BlurHorizontalTemp", SizedDesc2D{ DependsOn(Vars::RenderSize()), onRender },
+			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient },
+			ExistsWhen(DependsOn(settings.SSMode), [](const Inputs& a_in) { return ModeOf(a_in.Get(globals::features::subsurfaceScattering.settings.SSMode)) != kBurley; }));
 		fixed->latch = RenderGraph::MakeLatch("cs.subsurface.latch", static_cast<std::uint32_t>(sizeof(LatchData)));
 		fixed->gate = RenderGraph::RunGate::Create("cs.subsurface.dispatch");
 		if (!fixed->pointSampler)
@@ -315,19 +320,16 @@ void ORGSubsurfaceScattering::Setup(const D3D11_TEXTURE2D_DESC& a_desc)
 		auto* self = made.get();
 		// Registered at setup's build, so the first frame has it. A frame whose stage lags draws nothing.
 		// The working textures' size is part of the key, so a new display size registers the client again.
-		auto dependencies = DependsOn(settings.SSMode);
-		for (const auto& dependency : fixed->diffuseNoAlbedo.Depends())
-			dependencies.push_back(dependency);
+		auto dependencies = DependsOn(settings.SSMode, Vars::RenderSize());
 		made->client = DeclareClient<Shape>(
 			kClientId, std::move(dependencies),
-			[self, shared](const Inputs& a_in) -> std::optional<Shape> {
-				return Shape{ self->program.For(a_in), self->targets, shared->diffuseNoAlbedo.ExtentAt(a_in) };
+			[self](const Inputs& a_in) -> std::optional<Shape> {
+				return Shape{ self->program.For(a_in), self->targets, RenderExtent(a_in) };
 			},
 			[shared](const Shape& a_shape, FrameAnchors::ClientDesc& a_client) { return MakeClient(shared, a_shape, a_client); });
 		made->fixed = shared;
 		impl = std::move(made);
-		logger::info("[ORG] Subsurface Scattering runs on the render graph ({}x{}, {} blur); its programs and client follow the frame revisions, and each "
-					 "registration makes its working textures as transients",
+		logger::info("[ORG] Subsurface Scattering runs on the render graph ({}x{}, {} blur); its programs, client and working textures follow the frame revisions",
 			a_desc.Width, a_desc.Height, ModeName(ModeOf(Inputs(nullptr).Get(settings.SSMode))));
 	} catch (const std::exception& e) {
 		Fatal(fmt::format("setup threw: {}", e.what()));

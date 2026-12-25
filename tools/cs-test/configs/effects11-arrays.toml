@@ -1,0 +1,32 @@
+# An Effects11 preset (data/fx-arrays) of shader and state arrays: vertex and pixel shader arrays indexed by constants and by a
+# uint uniform, blend state arrays, texture arguments with defaults, and structs inside the vertex outputs.
+# The shot shows the scene, tone mapped, with a red square in the upper left quarter and a green one in the lower left. Magenta, a
+# small picture in the middle or a black screen is a wrong array element.
+# Compose it: native-vulkan+effects11-arrays, native-d3d12+effects11-arrays.
+extends = ["base"]
+steps = """
+world-ready+400  shot arrays
++10              exit
+"""
+
+[run]
+timeout_s = 240
+
+[game]
+data_files = ["fx-arrays"]
+
+[features]
+Effects11 = true
+
+# The chain runs only in Effects11 mode, so [saved_settings] sets it for the run.
+[saved_settings.General]
+"Post Processing Mode" = "Effects11"
+
+[expect]
+reach = "world-ready"
+shots = ["arrays"]
+log = ["enbeffect.fx parsed and lowered", "enblens.fx parsed and lowered", "enbeffectpostpass.fx parsed and lowered", "FX chain built for the next revision"]
+no_log = ["does not parse for the render graph", ".fx does not run", "fatal: Effects11:", "the FX chain could not be built"]
+
+[expect.graph_frames]
+min = { "cs.effects11" = 60 }

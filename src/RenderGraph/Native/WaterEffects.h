@@ -21,8 +21,8 @@ namespace RE
 * @brief Native's Main::RenderPlayerView without SetupSunAndSky's and RenderWaterEffects' engine calls. The game half runs on the game thread, the render half is CS's.
 *
 * - Main::SetupSunAndSky (SE 35562, AE 36561) is CPU work on the scene graph and the camera (the sky nodes follow the camera, the FOV,
-*   the culler setup, DrawWorld's player data). The capture runs it on world snapshots, before the main camera is captured. Main::Draw's
-*   call of it is CS's point (DCLF's frame start), which calls no engine function in native.
+*   the culler setup, DrawWorld's player data). The capture runs it on world snapshots, before the main camera is captured, and a menu's
+*   frozen background runs it before its game half. Main::Draw's call of it is CS's point (DCLF's frame start), which calls no engine function in native.
 * - Main::RenderWaterEffects (SE 35561, AE 36560) is not called by Main::Draw in native. The capture runs its game half: the early-out
 *   resets, TESWaterSystem::Update (game logic), the flow-map ring
 *   and, when the update recorded no face, CS's exterior reflection (Water Reflection Cubemap Fix). Inside the update, TESWaterReflections::Update runs
@@ -125,7 +125,8 @@ namespace RenderGraph::Engine::Native::WaterEffects
 	bool Owns();
 
 	/**
-	* @brief Game thread, inside the capture, on a world snapshot before the main camera is captured: Main::SetupSunAndSky. Its result,
+	* @brief Game thread: Main::SetupSunAndSky. Runs inside the capture, on a world snapshot before the main camera is captured, and
+	* before the game half of a menu's frozen background, whose snapshot is not a world one. Its result,
 	* which Main::Draw keeps, is SunAndSkyResult().
 	*/
 	void SetupSunAndSky();

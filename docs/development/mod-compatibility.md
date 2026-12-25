@@ -182,9 +182,10 @@ are unchanged.
   A hook on `BSDirectInputManager::GetDeviceState` for the mouse no longer runs for it (CS's call thunk replaces that call).
 - Camera Latency Fix's "Read the Mouse With Raw Input" (on by default) turned off makes the thread read the DirectInput mouse
   from the start. That is the setting for a mod that needs the mouse's Raw Input for itself. Keyboard stays on DirectInput.
-- The cursor: the thread confines it to the game window with `ClipCursor` while the game is in the foreground, the cursor is
-  hidden and the game is not paused, as DirectInput's exclusive mode did. A mod that calls `ClipCursor` itself is overridden
-  within 5 ms while those hold; it is released on focus loss, pause and exit.
+- The cursor: the thread confines it to the game window with `ClipCursor` while the game is in the foreground and hides the
+  cursor (its `ShowCursor` count), in menus and loading screens too, as DirectInput's exclusive mode did. A clip that another
+  mod or program sets inside the window stays. One that lets the cursor out is replaced once the cursor has left the window.
+  The clip goes on focus loss, while the window is moved or sized, while its system menu is open, and at exit.
 - The gamepad: XInput is read every 1 ms with `XInputGetState`, which consumes nothing, so the game and other mods read it as
   before.
 
@@ -595,6 +596,20 @@ Responsive Foliage 2.1 does this each time a plant bends, and reports nothing, s
 
 The test command `unreported-writes <frames>,<player|radius>[,report]` finds such stores: it logs each hidden bit, buffer and position
 that changed with no report, and with `report` it also reports them, which shows whether a report is all a mod needs.
+
+### Plugins that give a material a texture of their own
+
+A plugin that recolours hair or skin can make the texture itself with `CreateTexture2D` and store its view in a `NiSourceTexture`. In
+native mode that texture belongs to the side device, and the graph cannot read it. So the first material that names it gets a native
+copy (`src/EnginePorts/Textures/SideTextures.h`). The object joins the scene once the copy is there.
+
+- The copy follows the plugin's later draws, clears, copies, updates, maps and mips on the same texture. One copy is made at a time, from the
+  newest contents, on a worker, and the material draws with the last complete one meanwhile. Nothing is compared per frame.
+- It lives as long as the view and takes as much video memory again: 21 MB for 2048x2048 RGBA8 with mips.
+- Another view stored in a material that is drawn already has to be reported (`NotifyWritten` with `SWF_FIELD_MATERIAL`).
+- Texture arrays and multisampled textures are not copied. The log says so once, and the material draws without the texture.
+
+The test command `plugin-texture <rrggbb>`, `again=<rrggbb>`, `every=<n>` or `check` puts such a texture on the player's hair and draws it again.
 
 ### Plugins that tint an object
 

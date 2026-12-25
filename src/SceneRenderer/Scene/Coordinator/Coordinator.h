@@ -254,6 +254,8 @@ namespace SceneRenderer
 		json FadeCensus();
 		/** @brief Scene lane only. The sizes of the coordinator's growable containers, one line each. */
 		std::vector<std::string> SceneGrowthLines();
+		/** @brief Scene lane only. The tracked shapes DCLF does not draw, a tab separated line each with the reason. */
+		std::string LeftOutText() const;
 
 		// A member's accumulated half is patched once from its membership pass and kept until a rewrite, a release or a failed patch.
 		struct ResidentStats
