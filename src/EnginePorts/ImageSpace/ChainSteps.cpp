@@ -19,6 +19,7 @@
 #include "EnginePorts/ImageSpace/WorldSteps.h"
 #include "Deferred.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
+#include "EnginePorts/Targets/DisplayFill.h"
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/Upscaling.h"
 #include "Globals.h"
@@ -194,7 +195,8 @@ namespace RenderGraph::Engine::ImageSpace
 				return std::nullopt;
 			const auto temporal = TemporalOf(a_values);
 			return ChainKey{ a_values.Get(Frame::Vars::DisplaySize()), Frame::Vars::WorldSize(a_values), a_values.Get(Frame::Vars::HdrOutputTarget()),
-				shape->luminanceLevels, shape->effects, shape->states, temporal.taa, temporal.taaWater, temporal.saoCs };
+				shape->luminanceLevels, shape->effects, shape->states, temporal.taa, temporal.taaWater, temporal.saoCs,
+				Engine::Targets::DisplayFill::WorldAtDisplaySize(a_values) && a_values.Get(Frame::Vars::UpscaleMethod()) <= Frame::Vars::Upscaler::TAA };
 		}
 
 		void BuildChainSteps(ChainBuild& a_build);
@@ -450,6 +452,15 @@ namespace RenderGraph::Engine::ImageSpace
 				SlotCopy(1, 0, false, "worldmap");
 				Single(1, 1, false, E::ISRefraction, "refraction", kLinear, Engine(T::kREFRACTION_NORMALS), kPoint, StepArea::Dynamic);
 				SlotCopy(1, 1, false, "refraction");
+				if (key.refractionDirect) {
+					// Refraction writes every texel of its image and reads the scene around it. From kMAIN it needs no scratch target.
+					StepDesc d{ .name = "refraction.direct", .output = displayMain, .area = StepArea::Dynamic };
+					d.inputs[0] = Engine(T::kMAIN);
+					d.samplers[0] = kLinear;
+					d.inputs[1] = Engine(T::kREFRACTION_NORMALS);
+					d.samplers[1] = kPoint;
+					Add(1, SlotGroup(1, false), WorldScope::PreSlot, E::ISRefraction, Variant::kRefractionDirect, std::move(d));
+				}
 				Single(1, 2, false, E::ISFXAA, "fxaa", kLinear);
 				SlotCopy(1, 2, false, "fxaa");
 				Dof(1, false);
@@ -1465,8 +1476,12 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto found = chain.group.Find(a_key);
 			return found.found == StepFound::Draw && RowOn(segment, found.Part().RowOf(found.at.entry));
 		};
-		bool routedTonemap = false, routedReader = false;
-		if (key.scope == WorldScope::Tonemap) {
+		bool routedTonemap = false, routedReader = false, direct = false;
+		if (key.scope == WorldScope::PreSlot && key.effect == Effects::ISRefraction && key.variant == Variant::kRefractionDirect) {
+			direct = heldOn(key);
+			if (!direct)
+				key.variant = 0;
+		} else if (key.scope == WorldScope::Tonemap) {
 			auto routedKey = key;
 			routedKey.variant |= Variant::kTonemapRouted;
 			if (heldOn(routedKey)) {
@@ -1540,6 +1555,8 @@ namespace RenderGraph::Engine::ImageSpace
 		if (client.batch.size() > staged) {
 			chain.scratchWritten |= routedTonemap;
 			chain.scratchRead |= routedReader;
+			if (direct)
+				Engine::Targets::DisplayFill::ColourDrawn();
 		}
 		return taken;
 	}

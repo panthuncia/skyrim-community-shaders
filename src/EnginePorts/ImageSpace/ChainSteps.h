@@ -52,6 +52,8 @@ namespace RenderGraph::Engine::ImageSpace
 		std::uint32_t levels = 0, effects = 0, states = 0;
 		// The steps whose histories the revision makes at full size (TemporalOf).
 		bool taa = false, taaWater = false, saoCs = false;
+		// The world has the display's size and no SDK upscaler writes the display colour, so kMAIN is the scene that refraction reads.
+		bool refractionDirect = false;
 		friend bool operator==(const ChainKey&, const ChainKey&) = default;
 	};
 

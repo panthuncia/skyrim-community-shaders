@@ -142,6 +142,9 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief The routed form of the depth of field's downsample and composites after the tonemap: they read the LDR scratch. */
 		inline constexpr std::uint16_t kDofRouted = 1u << 13;
 
+		/** @brief Refraction from kMAIN straight into the display colour (ChainKey::refractionDirect). */
+		inline constexpr std::uint16_t kRefractionDirect = 1;
+
 		/** @brief The compute SAO's raw AO and horizontal blur: the downscale flag in bit 0, the helper's parity in bit 1. Its vertical blur has the flag alone. */
 		constexpr std::uint16_t SaoCs(std::uint32_t a_downscaled, std::uint32_t a_parity)
 		{
