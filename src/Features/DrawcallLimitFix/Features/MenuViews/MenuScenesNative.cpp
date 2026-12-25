@@ -3,6 +3,7 @@
 // MaterialPort, GeometryPort) and Light Limit Fix's light rows. No engine setup function runs.
 
 // volk must precede every Vulkan header in this translation unit.
+#include <DirectXTex.h>
 #include <rhi_interop_vulkan.h>
 
 #include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
@@ -317,6 +318,31 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 	namespace
 	{
+		/**
+		 * @brief TextureProj's rows for a pass without a projection of its own: the columns of World x the ProjectedUV projection, or, for
+		 * an Envmap pass, of the projection alone. World is absolute, as SetupGeometry (AE 0x1414dd040) puts the eye back into it.
+		 */
+		std::array<float, 12> ProjectionRows(const RE::NiTransform& a_world, const RE::NiPoint3& a_eye, bool a_projectionAlone)
+		{
+			float projection[16];
+			ProjectedUvProjection(a_eye, projection);
+			// The routine subtracts the camera's position, which is the eye here.
+			projection[12] = projection[13] = projection[14] = 0.0f;
+			std::array<float, 12> rows{};
+			float world[12];
+			WorldRows(a_world, {}, world);
+			for (std::uint32_t c = 0; c < 3; ++c)
+				for (std::uint32_t k = 0; k < 4; ++k) {
+					float& out = rows[c * 4 + k];
+					if (a_projectionAlone)
+						out = projection[k * 4 + c];
+					else
+						for (std::uint32_t j = 0; j < 3; ++j)
+							out += world[j * 4 + k] * projection[j * 4 + c];
+				}
+			return rows;
+		}
+
 		/** @brief A draw's lights as GetRenderPasses gives a menu pass: the scene node's sun, its shadow lights, then its point lights. */
 		void SelectLights(const Inputs& a_in, const RE::BSGeometry& a_geometry, Lights& a_out)
 		{
@@ -399,6 +425,18 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			}
 			a_out.pass = derived.derivedPass;
 			a_out.rawPixel = derived.rawPixel;
+			if (a_out.pass & static_cast<std::uint32_t>(SIE::ShaderCache::LightingShaderFlags::ProjectedUV)) {
+				auto& projected = a_out.projected.emplace();
+				projected.rows[kExtraRowLandBlend * 4] = WriteProjectedRows(leaf.view, *leaf.view.property, (a_out.pass >> 24) & 0x3f, projected.rows);
+				std::array<float, 2> landBlend;
+				CaptureExtrasInputs(landBlend, projected.globals);
+				projected.textures = Scene::FrameView::ProjectedTextures::Of(CS_ENGINE_READ(GraphicsState, CapturePoint, RE::BSGraphics::State::GetSingleton()));
+				if (projected.textures.valid) {
+					D3D11_SHADER_RESOURCE_VIEW_DESC desc{};
+					projected.textures.views[0]->GetDesc(&desc);
+					projected.diffuseSRGB = DirectX::IsSRGB(desc.Format);
+				}
+			}
 			// Without shadow maps a shadow light is a plain light of the pass (GetRenderPasses reads the colour accumulator's +0x178). The raw
 			// pixel descriptor takes the same bits: DefShadow reaches the shader through CS's permutation block.
 			if (a_out.lights.shadow && a_in.shadowMaps) {
@@ -482,6 +520,26 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					geometry.ps.floats[psLayout.offset[kPSEmitColor] + i] = shading.shading.emitColor[i];
 			if (shading.written & 0x80u)
 				geometry.ps.floats[psLayout.offset[kPSSSRParams] + 3] = shading.shading.ssrSpecular;
+			if (const auto& projected = a_facts.projected) {
+				const float mode = projected->rows[kExtraRowLandBlend * 4];
+				const auto made = ProjectionRows(a_facts.world, a_in.eye, mode == kTextureProjProjection);
+				const float* rows = mode == kTextureProjShape ? &projected->rows[kExtraRowTextureProj * 4] : made.data();
+				std::copy_n(rows, 12, &geometry.vs.floats[vsLayout.offset[kVSTextureProj]]);
+				const float* params = &projected->rows[kExtraRowProjectedParams * 4];
+				for (std::uint32_t i = 0; i < 2; ++i)
+					std::copy_n(params + i * 4, 4, &geometry.ps.floats[psLayout.offset[kPSProjectedUVParams + i]]);
+				std::copy_n(projected->globals.data(), 4, &geometry.ps.floats[psLayout.offset[kPSProjectedUVParams + 2]]);
+				// A slot SetupMaterial wrote keeps its texture, as in DCLF's main pass.
+				for (std::size_t i = 0; projected->textures.valid && i < projected->textures.kSlots.size(); ++i) {
+					const std::uint32_t slot = projected->textures.kSlots[i];
+					if ((a_out.record.textureWritten >> slot) & 1)
+						continue;
+					a_out.record.textures[slot] = projected->textures.views[i];
+					a_out.record.addressModes[slot] = 3;
+					a_out.record.filterModes[slot] = 1;
+					a_out.record.textureWritten |= 1u << slot;
+				}
+			}
 			Pack(geometry.vs, vsLayout, vsTable, kVSGroups[kPerGeometry], kVSFirstVariable[kPerGeometry], c.vsGeometry, kLightingVSGeometryRows);
 			Pack(geometry.ps, psLayout, psTable, kPSGroups[kPerGeometry], kPSFirstVariable[kPerGeometry], c.psGeometry, kLightingPSGeometryRows);
 			// The point light rows replace what the pipeline block left there.
@@ -546,6 +604,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			out.extra = FrameExtraDescriptor();
 			if (a_facts.hairNormalFlow)
 				out.extra |= static_cast<std::uint32_t>(State::ExtraShaderDescriptors::HairNormalFlow);
+			if (a_facts.projected && a_facts.projected->diffuseSRGB)
+				out.extra |= static_cast<std::uint32_t>(State::ExtraShaderDescriptors::ProjectedTextureIsSRGB);
 			auto& linear = globals::features::linearLighting;
 			if (!linear.loaded || !linear.IsLinearLightingActive())
 				return out;
@@ -797,6 +857,18 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			a_out.vertex = derived.vertex;
 			a_out.pixel = derived.pixel;
 			a_out.rawPixel = derived.rawPixel;
+			if (a_out.pass & Effects::EffectFlag::ProjectedUv) {
+				// SetupGeometry (AE 0x1414eab10) copies MatProj from where a multi-index shape has its projection, and so from past the end of
+				// any other shape. Those take a Lighting pass's projection instead, as DCLF's own draws do (Effect.hlsl, EffectProjectionRow).
+				if (MultiIndexGeometryType(leaf.view.Type())) {
+					std::array<float, kExtraRows * 4> rows{};
+					WriteProjectedRows(leaf.view, *leaf.view.property, 0, rows);
+					std::copy_n(&rows[kExtraRowTextureProj * 4], a_out.projection.size(), a_out.projection.begin());
+				} else
+					a_out.projection = ProjectionRows(a_geometry.world, {}, false);
+				a_out.projectedNoise = Scene::FrameView::ProjectedTextures::Of(CS_ENGINE_READ(GraphicsState, CapturePoint, RE::BSGraphics::State::GetSingleton()))
+				                           .views[Scene::FrameView::ProjectedTextures::kNoise];
+			}
 		}
 		if (!MaterialPort::Capture(*property->material, a_out.material) || a_out.material.port != Effects::kMaterialKindEffect) {
 			a_why = "the Effect material port does not cover its material";
@@ -814,7 +886,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		return true;
 	}
 
-	/** @brief The Effect draw of a_facts as BSEffectShader's Setup functions would bind it. Membranes and the projected variant are refused. */
+	/** @brief The Effect draw of a_facts as BSEffectShader's Setup functions would bind it. A membrane is not one (ComputeMembrane). */
 	bool ComputeEffect(const Inputs& a_in, const EffectFacts& a_facts, EffectResult& a_out, std::string& a_why)
 	{
 		namespace EF = Effects::EffectFlag;
@@ -827,7 +899,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// draw's bones are its palettes (BoneRows).
 		const bool particles = a_facts.particles;
 		constexpr std::uint32_t kParticles = EF::Particles | EF::StripParticles | EF::TexCoordIndex;
-		if (a_out.pass & (EF::Membrane | EF::ProjectedUv | (particles ? 0u : kParticles))) {
+		if (a_out.pass & (EF::Membrane | (particles ? 0u : kParticles))) {
 			a_why = std::format("an Effect variant the native menu scene does not draw (pass {:#x})", a_out.pass);
 			return false;
 		}
@@ -873,6 +945,15 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				WorldRows(a_facts.world, a_in.eye, Variable(vs2, vsLayout, Effects::kEffectVSPreviousWorld), centre);
 			else
 				WorldRows(a_facts.previousWorld, a_in.havePrevious ? a_in.previousEye : a_in.eye, Variable(vs2, vsLayout, Effects::kEffectVSPreviousWorld), centre);
+		}
+		if (a_out.pass & EF::ProjectedUv) {
+			std::ranges::copy(a_facts.projection, Variable(vs2, vsLayout, Effects::kEffectVSMatProj));
+			if (a_facts.projectedNoise) {
+				a_out.record.textures[Effects::kEffectProjectedNoiseSlot] = a_facts.projectedNoise;
+				a_out.record.addressModes[Effects::kEffectProjectedNoiseSlot] = 3;
+				a_out.record.filterModes[Effects::kEffectProjectedNoiseSlot] = 3;
+				a_out.record.textureWritten |= 1u << Effects::kEffectProjectedNoiseSlot;
+			}
 		}
 		{
 			float* colour = Variable(ps2, psLayout, Effects::kEffectPSPropertyColor);
@@ -1206,12 +1287,14 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 
 		/**
-		 * @brief Whether a_geometry's own pass draws nothing in a menu: a Lighting material with alpha zero registers no pass.
+		 * @brief Whether a_geometry's own pass draws nothing in a menu. A Lighting material with alpha zero registers no pass, and a
+		 * refracting property registers one refraction pass, which the engine draws for the world and first person only (FUN_1414b4860).
 		 */
 		bool Undrawn(const RE::BSGeometry& a_geometry)
 		{
+			using Flag = RE::BSShaderProperty::EShaderPropertyFlag;
 			const auto* property = netimmerse_cast<const RE::BSLightingShaderProperty*>(a_geometry.GetGeometryRuntimeData().shaderProperty.get());
-			return property && LightingAlphaOf(*property) <= 0.0f;
+			return property && (property->flags.any(Flag::kRefraction, Flag::kTempRefraction) || LightingAlphaOf(*property) <= 0.0f);
 		}
 
 		/**

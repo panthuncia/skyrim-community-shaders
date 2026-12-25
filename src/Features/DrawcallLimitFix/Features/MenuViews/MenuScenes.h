@@ -12,6 +12,7 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
+#include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
 #include "SceneRenderer/Shading/GeometryPort.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
@@ -27,6 +28,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -437,6 +439,8 @@ namespace DCLF::Features::MenuViews::Scenes
 			RE::NiColor emittance{ 1.0f, 1.0f, 1.0f };
 			float alpha = 1.0f;  // the property's
 			RE::NiTransform world, previousWorld;
+			std::array<float, 12> projection{};                 // a ProjectedUv pass's MatProj
+			ID3D11ShaderResourceView* projectedNoise = nullptr;  // and its noise texture
 			RE::NiPoint3 modelCentre{};  // the model bound's centre
 			bool particles = false;      // a particle system's quads
 			// The geometry, for what is read only where the scene is written: a lit pass's lights, weapon blood's alpha property, a
@@ -502,6 +506,15 @@ namespace DCLF::Features::MenuViews::Scenes
 			bool hairNormalFlow = false;   // Hair Specular's flow map
 			bool waterReflection = false;  // the diffuse is the water reflection target
 			ID3D11ShaderResourceView* heightMap = nullptr;  // the local map's: the graphics state's default height map
+			/** @brief What a ProjectedUV pass reads besides: its rows (kExtraRow*, LandBlend's x a kTextureProj*), the frame's part and the four textures. */
+			struct Projected
+			{
+				std::array<float, kExtraRows * 4> rows{};
+				std::array<float, 4> globals{};
+				Scene::FrameView::ProjectedTextures textures;
+				bool diffuseSRGB = false;
+			};
+			std::optional<Projected> projected;
 			// Only read where the scene is written: the local map's land has the sun alone, whose light row is empty.
 			Lights lights;
 			DrawState state;  // the caller's

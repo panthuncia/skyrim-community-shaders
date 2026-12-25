@@ -187,7 +187,15 @@ namespace SceneRenderer
 		frame.landBlend[0] = globals.landBlend[0];
 		frame.landBlend[1] = globals.landBlend[1];
 		std::memcpy(frame.projectedGlobals, globals.projectedGlobals.data(), sizeof(frame.projectedGlobals));
-		// The ProjectedUV projection: a fixed rotation about Z at posAdjust, built by the engine's own NiTransform-to-matrix routine.
+		// The frame camera's eye (the posAdjust SetCameraData gives the main camera).
+		const auto& eye = Snapshot::FrameCamera::Main().GetCameraPosAdjust();
+		ProjectedUvProjection({ eye.x, eye.y, eye.z }, frame.projection);
+		return frame;
+	}
+
+	void ProjectedUvProjection(const RE::NiPoint3& a_eye, float (&a_out)[16])
+	{
+		// A fixed rotation about Z at posAdjust, built by the engine's own NiTransform-to-matrix routine.
 		using ToMatrix = void (*)(float*, const RE::NiTransform*);
 		static const REL::Relocation<ToMatrix> toMatrix{ REL::Offset(Engine::Address::kTransformToMatrix) };
 		RE::NiTransform projection;
@@ -200,12 +208,42 @@ namespace SceneRenderer
 		projection.rotate.entry[2][0] = 0.0f;
 		projection.rotate.entry[2][1] = 0.0f;
 		projection.rotate.entry[2][2] = 1.0f;
-		// The frame camera's eye (the posAdjust SetCameraData gives the main camera).
-		const auto& eye = Snapshot::FrameCamera::Main().GetCameraPosAdjust();
-		projection.translate = { eye.x, eye.y, eye.z };
+		projection.translate = a_eye;
 		projection.scale = 1.0f;
-		toMatrix(frame.projection, &projection);
-		return frame;
+		toMatrix(a_out, &projection);
+	}
+
+	float WriteProjectedRows(const SceneCapture::LeafView& a_leaf, const SceneCapture::PropertyRecord& a_property, std::uint32_t a_technique, std::span<float, kExtraRows * 4> a_rows)
+	{
+		const bool multiIndex = MultiIndexGeometryType(a_leaf.Type());
+		const auto& m = a_leaf.geometry->multiParams;
+		// A multi-index shape's passes take the shape's own projection.
+		if (multiIndex) {
+			float* proj = a_rows.data() + kExtraRowTextureProj * 4;
+			for (std::uint32_t r = 0; r < 3; ++r) {
+				proj[r * 4 + 0] = m[0 * 4 + r];  // materialProjection.m[column][row], as stored
+				proj[r * 4 + 1] = m[1 * 4 + r];
+				proj[r * 4 + 2] = m[2 * 4 + r];
+				proj[r * 4 + 3] = m[3 * 4 + r];
+			}
+		}
+		const std::array<float, 4> params = multiIndex ? std::array<float, 4>{ m[16], m[17], m[18], m[19] } :
+		                                                 std::array<float, 4>{ a_property.projected[0], a_property.projected[1], a_property.projected[2], a_property.projected[3] };
+		float* out = a_rows.data() + kExtraRowProjectedParams * 4;
+		const float fade = 1.0f - params[3];
+		out[0] = fade * params[0];
+		out[1] = 0.0f;  // never written by the engine
+		out[2] = params[2];
+		out[3] = fade * params[1] + params[3];
+		if (multiIndex) {
+			out[4] = m[21];  // normalDampener
+			out[5] = m[20];  // materialScale
+		} else {
+			out[4] = a_property.projected[4];  // projectedUVColor
+			out[5] = a_property.projected[5];
+			out[6] = a_property.projected[6];
+		}
+		return multiIndex ? kTextureProjShape : a_technique == 1 ? kTextureProjProjection : kTextureProjWorld;
 	}
 
 	GeometryPatchOffsets GeometryPatchOffsetsOf(std::span<const std::uint8_t> a_vsTable, std::span<const std::uint8_t> a_psTable)
