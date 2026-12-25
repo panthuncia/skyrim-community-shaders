@@ -182,9 +182,10 @@ are unchanged.
   A hook on `BSDirectInputManager::GetDeviceState` for the mouse no longer runs for it (CS's call thunk replaces that call).
 - Camera Latency Fix's "Read the Mouse With Raw Input" (on by default) turned off makes the thread read the DirectInput mouse
   from the start. That is the setting for a mod that needs the mouse's Raw Input for itself. Keyboard stays on DirectInput.
-- The cursor: the thread confines it to the game window with `ClipCursor` while the game is in the foreground, the cursor is
-  hidden and the game is not paused, as DirectInput's exclusive mode did. A mod that calls `ClipCursor` itself is overridden
-  within 5 ms while those hold; it is released on focus loss, pause and exit.
+- The cursor: the thread confines it to the game window with `ClipCursor` while the game is in the foreground and hides the
+  cursor (its `ShowCursor` count), in menus and loading screens too, as DirectInput's exclusive mode did. A clip that another
+  mod or program sets inside the window stays. One that lets the cursor out is replaced once the cursor has left the window.
+  The clip goes on focus loss, while the window is moved or sized, while its system menu is open, and at exit.
 - The gamepad: XInput is read every 1 ms with `XInputGetState`, which consumes nothing, so the game and other mods read it as
   before.
 

@@ -31,6 +31,12 @@ namespace Input::CursorGate
 	/** @brief Releases the cursor if this process still confines it while the game's window is not the foreground window. Any thread. */
 	void ReleaseIfUnfocused();
 
+	/** @brief Whether the callers' display count hides the cursor over the game's window, wherever the cursor is now. Any thread. */
+	bool Hidden();
+
+	/** @brief Whether Windows is moving or sizing the window, or shows its system menu: the user needs the cursor outside. Any thread. */
+	bool InWindowLoop();
+
 	/** @brief Asks Windows for the focus on purpose (a click, or a test's step). False when Windows refuses. Any thread. */
 	bool TakeForeground();
 }
