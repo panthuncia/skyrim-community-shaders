@@ -117,7 +117,7 @@ float4 BurleyNormalizedSS(uint2 DTid, float2 texCoord, float sssAmount, bool hum
 		bool mask = maskSample > 1e-5f;
 
 		// The rect covers the skin without the blur's reach: a sample past it is not skin.
-		if (!mask || !SSSInSkinRect(samplePixcoord, ORG_CB(PerFrameSSS).SkinRect))
+		if (!mask || !SSSInSkinRect(samplePixcoord, SSS_SKIN_RECT))
 			continue;
 
 		float3 sampleColor = ColorTexture[samplePixcoord].xyz * maskSample;

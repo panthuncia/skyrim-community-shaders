@@ -54,8 +54,9 @@ namespace
 		SharedConstants::Handles shared;
 		Handle output, color, mask, albedo;
 		Handle perFrame;
+		std::uint32_t skinRect;
 	};
-	static_assert(sizeof(ExtractionBlock) == 36, "matches the shader's push block (check-dual-target-shaders reports 36 bytes)");
+	static_assert(sizeof(ExtractionBlock) == 40, "matches the shader's push block (check-dual-target-shaders reports 40 bytes)");
 
 	// In SEPARABLE_SSS_RESOURCES order.
 	struct BlurBlock
@@ -63,13 +64,15 @@ namespace
 		SharedConstants::Handles shared;
 		Handle output, color, depth, mask, albedo, normal, pointSampler;
 		Handle perFrame;
+		std::uint32_t skinRect;
 	};
-	static_assert(sizeof(BlurBlock) == 48, "matches the shader's push block (check-dual-target-shaders reports 48 bytes)");
+	static_assert(sizeof(BlurBlock) == 52, "matches the shader's push block (check-dual-target-shaders reports 52 bytes)");
 
-	// SSSConstants per run. The group counts are in the gate's one entry, open only in a frame with skin in view.
+	// SSSConstants per run. Each skin rect's group counts are in a gate entry of its own, open only while the frame has that many.
 	using LatchData = SubsurfaceScattering::BlurCB;
 	static_assert(sizeof(LatchData) % 16 == 0);
-	constexpr std::uint32_t kGateEntry = 0;
+	constexpr std::uint32_t kGateEntry = 0;  // the first rect's, open in every frame with skin in view
+	constexpr std::uint32_t kSkinRects = static_cast<std::uint32_t>(SubsurfaceScattering::SkinRects::kMax);
 
 	enum Mode : int
 	{
@@ -194,7 +197,8 @@ namespace
 		a_client.gates = { a_fixed->gate };
 		const int mode = a_shape.programs->mode;
 		// Both are written and read in this run only, so they can share memory. The passes write only the frame's
-		// SkinRect of them, which holds every pixel a later pass reads (SubsurfaceScattering::SkinRect).
+		// skin rects of them, which hold every pixel a later pass reads (SubsurfaceScattering::FrameSkinRects). The rects do not
+		// overlap and a blur reads only inside its own, so each pass runs them side by side.
 		const auto diffuse = RenderGraph::AnchorPasses::TextureOf(*a_fixed->diffuseNoAlbedo);
 		const auto temp = RenderGraph::AnchorPasses::TextureOf(*a_fixed->blurTemp);
 		// After SSGI's passes, below 200, and before the composite. Every pass waits on the gate entry, so
@@ -210,15 +214,17 @@ namespace
 		// The main target without albedo, into the albedo-free copy.
 		builder.Add(Dispatch{ .name = "extract",
 			.program = a_shape.programs->extraction,
-			.bindings = { Bind::Shared(), Bind::Uav(diffuse), Bind::Srv(targets.main), Bind::Srv(targets.mask), Bind::Srv(targets.albedo), Bind::Constants(0) },
-			.gate = kGateEntry });
+			.bindings = { Bind::Shared(), Bind::Uav(diffuse), Bind::Srv(targets.main), Bind::Srv(targets.mask), Bind::Srv(targets.albedo), Bind::Constants(0), Bind::Step() },
+			.gate = kGateEntry,
+			.steps = kSkinRects });
 		// Horizontal into the temporary, vertical into the main target, or Burley's from the albedo-free copy into the main target.
 		const auto blur = [&](const char* a_name, const Program& a_program, const FrameAnchors::Texture& a_color, const FrameAnchors::Texture& a_output) {
 			builder.Add(Dispatch{ .name = a_name,
 				.program = a_program,
 				.bindings = { Bind::Shared(), Bind::Uav(a_output), Bind::Srv(a_color), Bind::Srv(targets.depth), Bind::Srv(targets.mask), Bind::Srv(targets.albedo),
-					Bind::Srv(targets.normal), Bind::Handle(a_fixed->pointSampler.Index()), Bind::Constants(0) },
-				.gate = kGateEntry });
+					Bind::Srv(targets.normal), Bind::Handle(a_fixed->pointSampler.Index()), Bind::Constants(0), Bind::Step() },
+				.gate = kGateEntry,
+				.steps = kSkinRects });
 		};
 		if (mode == kBurley) {
 			blur("burley", a_shape.programs->blur, diffuse, targets.main);
@@ -233,16 +239,14 @@ namespace
 		};
 		a_client.commit = [a_fixed, mode](const FrameAnchors::Point&) {
 			auto& feature = globals::features::subsurfaceScattering;
-			const auto rect = feature.SkinRect(mode);
+			const auto skin = feature.FrameSkinRects(mode);
 			auto constants = feature.BuildBlurConstants(mode);
-			constants.SkinRect[0] = rect.left;
-			constants.SkinRect[1] = rect.top;
-			constants.SkinRect[2] = rect.right;
-			constants.SkinRect[3] = rect.bottom;
+			for (std::uint32_t i = 0; i < skin.count; ++i) {
+				const auto& rect = skin.rects[i];
+				std::ranges::copy(std::array{ rect.left, rect.top, rect.right, rect.bottom }, constants.SkinRects[i]);
+				a_fixed->gate->OpenDispatch(kGateEntry + i, (rect.Width() + 7) / 8, (rect.Height() + 7) / 8, 1);
+			}
 			a_fixed->latch->WriteValue(RenderGraph::RunGate::Current(), 0, constants);
-			// Only when skin is in view.
-			if (!rect.Empty())
-				a_fixed->gate->OpenDispatch(kGateEntry, (rect.Width() + 7) / 8, (rect.Height() + 7) / 8, 1);
 			ORGSubsurfaceScattering::Get().NoteRan();
 		};
 		logger::info("[ORG] Subsurface Scattering: a client for the next revision ({} blur, working textures {}x{}{})", ModeName(mode), a_shape.extent.width,
@@ -299,7 +303,7 @@ void ORGSubsurfaceScattering::Setup(const D3D11_TEXTURE2D_DESC& a_desc)
 			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient },
 			ExistsWhen(DependsOn(settings.SSMode), [](const Inputs& a_in) { return ModeOf(a_in.Get(globals::features::subsurfaceScattering.settings.SSMode)) != kBurley; }));
 		fixed->latch = RenderGraph::MakeLatch("cs.subsurface.latch", static_cast<std::uint32_t>(sizeof(LatchData)));
-		fixed->gate = RenderGraph::RunGate::Create("cs.subsurface.dispatch");
+		fixed->gate = RenderGraph::RunGate::Create("cs.subsurface.dispatch", kSkinRects);
 		if (!fixed->pointSampler)
 			Fatal("its sampler could not be made");
 		auto made = std::make_unique<Impl>();

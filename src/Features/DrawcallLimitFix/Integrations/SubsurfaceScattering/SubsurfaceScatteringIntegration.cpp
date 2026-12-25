@@ -128,12 +128,14 @@ namespace DCLF::Integrations::SubsurfaceScattering
 			sss.validMaterials = !frameSkin.empty();
 		}
 
-		/** @brief SubsurfaceScattering::skinRect. */
-		Util::ScreenRect SkinRect(float a_reach)
+		using SkinRects = ::SubsurfaceScattering::SkinRects;
+
+		/** @brief SubsurfaceScattering::skinRects. */
+		SkinRects FrameSkinRects(float a_reach, std::size_t a_limit)
 		{
 			const float2 size = Util::RenderSize();
 			const Util::ScreenRect whole{ 0, 0, static_cast<uint>(std::ceil(size.x)), static_cast<uint>(std::ceil(size.y)) };
-			Util::ScreenRect rect;
+			SkinRects skinRects;
 			// The rows the frame draws with: blended between the game's steps, like the camera their bounds are projected with.
 			const auto* rows = FrameValues::Get().RowsIfDone();
 			const char* unknown = rows ? nullptr : "the frame's placements are still being made";
@@ -155,23 +157,30 @@ namespace DCLF::Integrations::SubsurfaceScattering
 					break;
 				}
 				const float extent = bound[3] * kPoseSlack + a_reach;
-				rect.Include(Util::ProjectBoxToScreenRect({ bound[0], bound[1], bound[2] }, { extent, extent, extent }, size));
+				skinRects.Add(Util::ProjectBoxToScreenRect({ bound[0], bound[1], bound[2] }, { extent, extent, extent }, size), a_limit);
 			}
-			if (unknown)
-				rect = whole;
+			if (unknown) {
+				skinRects = {};
+				skinRects.Add(whole);
+			}
+			// Whole groups can reach past the render size, where the targets hold other frames' pixels.
+			for (auto& rect : std::span(skinRects.rects).first(skinRects.count)) {
+				rect.right = std::min(rect.right, whole.right);
+				rect.bottom = std::min(rect.bottom, whole.bottom);
+			}
 
 			static bool wholeLogged = false, rectLogged = false;
 			if (unknown && !std::exchange(wholeLogged, true))
 				logger::info("[DCLF] subsurface scattering runs over the whole render size: {} ({} skin objects; logged once)", unknown, frameSkin.size());
-			else if (!unknown && !rect.Empty() && !std::exchange(rectLogged, true))
-				logger::info("[DCLF] subsurface scattering runs over {}x{} at {},{} of {}x{} ({} skin objects; logged once)", rect.Width(), rect.Height(),
-					rect.left, rect.top, whole.right, whole.bottom, frameSkin.size());
-			return rect;
+			else if (!unknown && skinRects.count && !std::exchange(rectLogged, true))
+				logger::info("[DCLF] subsurface scattering runs over {} rects of {}x{}, the first {}x{} at {},{} ({} skin objects; logged once)", skinRects.count,
+					whole.right, whole.bottom, skinRects.rects[0].Width(), skinRects.rects[0].Height(), skinRects.rects[0].left, skinRects.rects[0].top, frameSkin.size());
+			return skinRects;
 		}
 
 		void Install(Api::InstallContext& a_context)
 		{
-			globals::features::subsurfaceScattering.skinRect = &SkinRect;
+			globals::features::subsurfaceScattering.skinRects = &FrameSkinRects;
 			// True for a node without a reference, matching the record's default.
 			beastFact = a_context.RegisterReferenceFact({ .name = "beast race", .none = true, .sample = &BeastOf });
 			a_context.RegisterLightingObjectFlag({ .objectFlag = kObjectBeastRace, .recordFlag = kRecordBeastRace, .applies = &BeastRaceFace });

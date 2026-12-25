@@ -11,7 +11,8 @@
 	X(SRV, Texture2D<float4>, ColorTexture, 0)  \
 	X(SRV, Texture2D<float4>, MaskTexture, 2)   \
 	X(SRV, Texture2D<float4>, AlbedoTexture, 3) \
-	X(CBUFFER, SSSConstants, PerFrameSSS, 1)
+	X(CBUFFER, SSSConstants, PerFrameSSS, 1)     \
+	X(PUSH, uint, SkinRectIndex, 2)
 ORG_PUSH_BLOCK(DIFFUSE_EXTRACTION_RESOURCES(ORG_HANDLE))
 
 #include "Common/Color.hlsli"
@@ -21,7 +22,7 @@ ORG_PUSH_BLOCK(DIFFUSE_EXTRACTION_RESOURCES(ORG_HANDLE))
 DIFFUSE_EXTRACTION_RESOURCES(ORG_RESOURCE)
 
 [numthreads(8, 8, 1)] void main(uint3 DTid : SV_DispatchThreadID) {
-	DTid.xy += ORG_CB(PerFrameSSS).SkinRect.xy;
+	DTid.xy += SSS_SKIN_RECT.xy;
 	if (any(DTid.xy >= uint2(SharedData::BufferDim.xy)))
 		return;
 	// The output is render size: an image write past it is undefined on Vulkan.

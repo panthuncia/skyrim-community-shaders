@@ -53,6 +53,21 @@ public:
 	};
 	STATIC_ASSERT_ALIGNAS_16(Kernel);
 
+	/**
+	 * @brief Where the passes run: up to kMax rects that do not overlap, each starting on an 8x8 group. Characters far apart get a rect each,
+	 * so the passes skip the pixels between them.
+	 */
+	struct SkinRects
+	{
+		static constexpr std::size_t kMax = 8;
+
+		std::array<Util::ScreenRect, kMax> rects{};
+		std::size_t count = 0;
+
+		/** @brief Covers a_rect too, with at most a_limit rects: it joins the rects it overlaps, or the one that grows least. */
+		void Add(Util::ScreenRect a_rect, std::size_t a_limit = kMax);
+	};
+
 	struct alignas(16) BlurCB
 	{
 		Kernel BaseKernel;
@@ -65,7 +80,7 @@ public:
 		uint pad;
 		float4 MeanFreePathBase;
 		float4 MeanFreePathHuman;
-		uint SkinRect[4];
+		uint SkinRects[SkinRects::kMax][4];
 	};
 	STATIC_ASSERT_ALIGNAS_16(BlurCB);
 
@@ -78,10 +93,11 @@ public:
 	/** @brief The frame drew skin: set by Drawcall Limit Fix's commit, cleared once the passes ran (DrawSSS). Render thread. */
 	bool validMaterials = false;
 	/**
-	 * @brief The render size pixels that hold the frame's skin, with a_reach world units around each object. The whole render size while
-	 * an object's bound is unknown, empty when no skin is in view. Set at Drawcall Limit Fix's install, called while validMaterials.
+	 * @brief The render size pixels that hold the frame's skin, in at most a_limit rects, with a_reach world units around each object. The
+	 * whole render size while an object's bound is unknown, none when no skin is in view. Set at Drawcall Limit Fix's install, called while
+	 * validMaterials.
 	 */
-	Util::ScreenRect (*skinRect)(float a_reach) = nullptr;
+	SkinRects (*skinRects)(float a_reach, std::size_t a_limit) = nullptr;
 
 	RE::BGSKeyword* isBeastRaceKeyword = nullptr;
 
@@ -151,11 +167,11 @@ public:
 	BlurCB BuildBlurConstants(int a_mode);
 
 	/**
-	 * @brief The render size pixels the passes run over: the frame's skin, and around it what the blur reads. Empty when no skin is in
+	 * @brief The render size pixels the passes run over: the frame's skin, and around it what the blur reads. None when no skin is in
 	 * view. Render thread.
 	 * @param a_mode The SSMode the passes run (0 separable, 1 Burley).
 	 */
-	Util::ScreenRect SkinRect(int a_mode) const;
+	SkinRects FrameSkinRects(int a_mode) const;
 
 	/** @brief After the DeferredPasses anchor, which ran the passes: ends the frame's skin (validMaterials). Render thread. */
 	void DrawSSS();
