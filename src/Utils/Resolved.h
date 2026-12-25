@@ -23,7 +23,8 @@ namespace Util
 	{
 		ContextPublished,  // the render graph is up and can import
 		ImportAnswered,    // the import another thread is doing has settled
-		WindowInstalled    // the streamed texture has the window that was asked for
+		WindowInstalled,   // the streamed texture has the window that was asked for
+		CopyMade           // the native copy of another plugin's texture is there (SideTextures)
 	};
 
 	/** @brief A Resolved's state without its value, for a log line or a caller's decision. */

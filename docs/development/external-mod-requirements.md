@@ -47,6 +47,8 @@ There are two calls:
 - `SWF_FIELD_MATERIAL` on a shader property covers its material's values and textures, and a `BSEffectShaderData` the plugin puts on it to
   tint or highlight an object. No report is needed for that data when the plugin uses the engine's setter, or asks `AcceptsEffectData`
   first on the main thread, as CommonLib's `TintScenegraph` does.
+- Report `SWF_FIELD_MATERIAL` too after storing another shader resource view in a `NiSourceTexture` that a drawn material uses. A later
+  write into the same texture needs no report when it goes through the game's own device context.
 - `Write(kind, object, value)` makes the store for the plugin and reports it (`SWF_WRITE_HIDDEN`, `SWF_WRITE_SHADER_PROPERTY`,
   `SWF_WRITE_ALPHA_PROPERTY`, `SWF_WRITE_ALPHA_FLAGS`). Prefer it where a `kind` exists. It reports nothing when the field
   already holds the value, so it cannot report a store made before it.
