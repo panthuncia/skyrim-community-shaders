@@ -584,7 +584,7 @@ namespace WetnessEffects
 	WallRainState GetSurfaceWallRain(float3 worldPosition, float3 rainPosition, float3 vertexNormal, float nearFactor, bool attachToModel, float2 parallaxOffset)
 	{
 		WallRainState state = (WallRainState)0;
-#if !defined(DCLF_LEAN)  // drawn only while no rain falls
+#if !defined(DCLF_DRY)  // drawn only while no rain falls
 		// Differentiate the camera-relative position to preserve nearby detail far from the origin.
 		float3 positionDx = ddx(worldPosition);
 		float3 positionDy = ddy(worldPosition);
@@ -690,7 +690,7 @@ namespace WetnessEffects
 			                                (SharedData::wetnessEffectsSettings.EnableRaindropFx) &&
 			                                (wetnessOcclusion > impactOcclusionCutoff) && (calculateRipples || calculateSplashes);
 
-#if !defined(DCLF_LEAN)
+#if !defined(DCLF_DRY)
 			[branch] if (shouldCalculateRaindrops)
 			{
 				float3 impactPosition = enablePuddleEffects ? puddlePosition : ripplePosition;
@@ -747,7 +747,7 @@ namespace WetnessEffects
 			float3 rippleNormal = normalize(lerp(float3(0, 0, 1), raindropInfo.xyz, lerp(flatnessAmount, 1.0, 0.5)));
 			state.normal = normalize(lerp(shadingNormal, rippleNormal, puddleCoverage));
 
-#if !defined(DCLF_LEAN)
+#if !defined(DCLF_DRY)
 			if (enableRainFlowEffects) {
 				float rainFlowBlend = GetWallRainSurfaceBlend(worldPosition, vertexNormal, wetnessOcclusion, nearFactor) * beadCoverage;
 				[branch] if (rainFlowBlend > 0.0 && worldPosition.z > waterHeight)

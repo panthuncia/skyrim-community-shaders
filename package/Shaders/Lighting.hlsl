@@ -2381,7 +2381,11 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 #	else
 	const bool inWorld = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld);
 #	endif
+#	if defined(DCLF_VIEW_MEDIUM)
+	const bool inReflection = false;
+#	else
 	const bool inReflection = Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection;
+#	endif
 
 	float nearFactor = smoothstep(4096.0 * 2.5, 0.0, viewPosition.z);
 
@@ -3927,14 +3931,14 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	// Interior Sun mapped windows: the sun reaches a receiver only through an open pane
 	// rasterized into the window entry map of its cascade.
 	float windowVisibility = 1.0;
-#	if defined(DCLF_LEAN)
+#	if defined(DCLF_DRY)
 	const bool hasWindowShadows = false;
 #	else
 	const bool hasWindowShadows = SharedData::InInterior && SharedData::HasDirectionalShadows && WindowShadow::AnyActive();
 #	endif
 	// Builds without window entry maps (WindowShadow.hlsli) leave the block out. DCLF's reads the sun record's fields one at a time:
 	// DXC's DXIL lowering crashes copying the whole record out of the latched DirectionalShadowLights array.
-#	if defined(WINDOW_SHADOW_RECEIVERS) && !defined(DCLF_LEAN)
+#	if defined(WINDOW_SHADOW_RECEIVERS) && !defined(DCLF_DRY)
 	if (hasWindowShadows) {
 #		if defined(DCLF_BINDLESS)
 #			define WINDOW_SUN DirectionalShadowLights[0]
@@ -4855,7 +4859,12 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 #		endif
 
 #		if defined(PHYSICAL_SKY) || defined(EXP_HEIGHT_FOG)
-	if (SharedData::PostWaterComposite && inWorld && !inReflection) {
+#			if defined(DCLF_VIEW_MEDIUM)
+	const bool composeMedium = true;
+#			else
+	const bool composeMedium = SharedData::PostWaterComposite && inWorld && !inReflection;
+#			endif
+	if (composeMedium) {
 		const ViewAtmosphere::Medium medium = ViewMedium::SampleViewMedium(input.WorldPosition.xyz, screenUV, SampColorSampler);
 		const bool additive = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::AdditiveLighting) != 0;
 		color.xyz = ColorManagement::SceneColor::ScaleAndAddLinear(color.xyz, medium.transmittance, additive ? 0.0.xxx : medium.luminance);

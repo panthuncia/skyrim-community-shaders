@@ -255,6 +255,12 @@ namespace SceneRenderer::Draws
 		 * bucket. BuildDraws puts a draw in one of the two. Their map section and count words are the last.
 		 */
 		std::vector<PlainBucket> lean;
+		/**
+		 * The dry twins' count words, the last ones: one per main bucket, or none while no main key has a dry pipeline. A twin draws its
+		 * main bucket's own sequences, and BuildDraws counts a frame's draws in one of the two words. The map marks the buckets that have
+		 * one (kDryTwin).
+		 */
+		std::uint32_t dryWords = 0;
 		bool operator==(const SetClassPlan&) const = default;
 		std::uint32_t DeferredBuckets() const
 		{
@@ -263,13 +269,14 @@ namespace SceneRenderer::Draws
 				buckets += range.size();
 			return static_cast<std::uint32_t>(buckets);
 		}
-		// classCounts' words in order: per class and range, then main, terrain, decal, deferred and lean buckets.
+		// classCounts' words in order: per class and range, then main, terrain, decal, deferred and lean buckets, then the dry twins.
 		std::uint32_t Words() const
 		{
 			return static_cast<std::uint32_t>(classes.size()) * kClassRanges + static_cast<std::uint32_t>(main.size() + terrain.size() + decals.size()) +
-			       DeferredBuckets() + static_cast<std::uint32_t>(lean.size());
+			       DeferredBuckets() + static_cast<std::uint32_t>(lean.size()) + dryWords;
 		}
-		std::uint32_t LeanCountWord(std::size_t a_bucket) const { return Words() - static_cast<std::uint32_t>(lean.size() - a_bucket); }
+		std::uint32_t LeanCountWord(std::size_t a_bucket) const { return Words() - dryWords - static_cast<std::uint32_t>(lean.size() - a_bucket); }
+		std::uint32_t DryCountWord(std::size_t a_bucket) const { return Words() - dryWords + static_cast<std::uint32_t>(a_bucket); }
 		std::uint32_t DecalCountWord(std::size_t a_bucket) const
 		{
 			return static_cast<std::uint32_t>(classes.size()) * kClassRanges + static_cast<std::uint32_t>(main.size() + terrain.size() + a_bucket);
@@ -291,6 +298,8 @@ namespace SceneRenderer::Draws
 	static_assert(kLeanMapHeaderWord < kClassHeaderWords);
 	/** @brief In a lean bucket's capacity word: its draws' vertices can leave their bounds by more (BoundReach::Wide). Must match BuildDrawsCS.hlsl. */
 	inline constexpr std::uint32_t kLeanWideBound = 1u << 31;
+	/** @brief In a main bucket's capacity word: the bucket has a dry pipeline. Must match BuildDrawsCS.hlsl. */
+	inline constexpr std::uint32_t kDryTwin = 1u << 31;
 
 	/** @brief A main epoch's frame block sizes per stage and register, which its latched copies take. */
 	struct FrameBlockSizes

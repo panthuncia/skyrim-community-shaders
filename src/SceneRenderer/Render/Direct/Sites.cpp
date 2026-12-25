@@ -2,36 +2,37 @@
 // pre-work and direct draws into DXVK's command buffer on its CS thread.
 
 // Main/Resources.h first: volk must precede every Vulkan header of the translation unit.
-#include "SceneRenderer/Render/Main/Resources.h"
 #include "Render/Runtime/LateRecordingThread.h"
+#include "RenderGraph/Async/Retirement.h"
+#include "RenderGraph/Backend.h"
 #include "RenderGraph/BufferRefs.h"
-#include "Utils/ThreadSide.h"
-#include "Utils/Zones.h"
-#include "SceneRenderer/Render/Internal.h"
-#include "SceneRenderer/Render/Direct/IndexContents.h"
-#include "SceneRenderer/Render/Direct/SiteFrame.h"
-#include "SceneRenderer/Render/Direct/SiteStats.h"
-#include "SceneRenderer/Render/Direct/ViewSites.h"
+#include "RenderGraph/Fatal.h"
+#include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/Native/Native.h"
 #include "SceneRenderer/Extensions/DeferredRanges.h"
+#include "SceneRenderer/Extensions/LightVolumes.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
+#include "SceneRenderer/Render/Direct/IndexContents.h"
+#include "SceneRenderer/Render/Direct/SiteFrame.h"
+#include "SceneRenderer/Render/Direct/SiteStats.h"
+#include "SceneRenderer/Render/Direct/ViewSites.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
+#include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Passes/DrawHelpers.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Render/Resources/IndexPool.h"
 #include "SceneRenderer/Render/Revision/Shapes.h"
 #include "SceneRenderer/Render/Snapshot/ViewBatches.h"
-#include "RenderGraph/Async/Retirement.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Settings/Toggles.h"
-#include "RenderGraph/Backend.h"
-#include "RenderGraph/Native/Native.h"
-#include "RenderGraph/Fatal.h"
-#include "RenderGraph/Frame/FrameDriver.h"
+#include "Utils/ThreadSide.h"
+#include "Utils/Zones.h"
 
 #include <ORGModuleServices/BackingPool.h>
 #include <OpenRenderGraph/Host/GpuPoint.h>
@@ -2122,6 +2123,7 @@ namespace SceneRenderer::Direct
 		if (!run)
 			return false;
 		run->refraction = a_refraction;
+		run->bindings.leanForward = Extensions::LeanForwardNow();
 		slot->refractionBegun = a_refraction;
 		DCLF_ZONE("CS.DCLF.Cpu.ForwardHandOff");
 		// The upload job may still run. The pool sorts the forward draws after their culls, and the recording waits for that.

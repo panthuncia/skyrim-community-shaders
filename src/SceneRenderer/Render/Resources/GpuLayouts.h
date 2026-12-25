@@ -80,7 +80,7 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kNoRecord = ~0u;
 	constexpr std::uint32_t kNoSkip = ~0u;
 	// BuildDrawsCS counter words. [0] is drawn, [1] culled, [2] tested. The rest are named below.
-	constexpr std::uint32_t kCountWords = 53;
+	constexpr std::uint32_t kCountWords = 54;
 	// Casters a shadow view dropped because it ran out of caster rows.
 	constexpr std::uint32_t kCountCasterRowsLostWord = 52;
 	/** @brief Zeros uploaded to reset the counters. */
@@ -129,6 +129,8 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kCountMemberRejectedWord = 50;
 	// Main draws in their lean buckets.
 	constexpr std::uint32_t kCountLeanWord = 51;
+	// Main draws in their main buckets with the dry program.
+	constexpr std::uint32_t kCountDryWord = 53;
 	// Phase 2's dispatch reset value. Phase 1 adds one group per 64 retests.
 	inline constexpr std::uint32_t kRetestDispatchReset[4] = { 0, 1, 1, 0 };
 	// Byte offset of a count word the indirect draws read. Must match BuildDrawsCS.hlsl.

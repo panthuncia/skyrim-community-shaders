@@ -374,6 +374,9 @@ namespace SceneRenderer::Draws
 						for (std::size_t b = 0; b < plan.main.size(); ++b) {
 							const auto& bucket = plan.main[b];
 							drawBucket(b, bucket, frame.indirect.plainColour[bucket.set], plan.MainCountWord(b));
+							// The dry twin draws the same sequences. One of the two counts is 0 in every frame.
+							if (plan.dryWords && bucket.set < frame.indirect.plainDry.size() && frame.indirect.plainDry[bucket.set].valid())
+								drawBucket(b, bucket, frame.indirect.plainDry[bucket.set], plan.DryCountWord(b));
 							if (lean < plan.lean.size() && plan.lean[lean].set == bucket.set) {
 								drawBucket(b, plan.lean[lean], frame.indirect.plainLean[bucket.set], plan.LeanCountWord(lean));
 								++lean;
