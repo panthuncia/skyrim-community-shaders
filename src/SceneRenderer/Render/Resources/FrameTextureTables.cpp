@@ -4,55 +4,68 @@
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/RenderGraph/RenderGraph.h>
+#include <Render/Runtime/EventQueue.h>
 #include <Render/Runtime/IDescriptorService.h>
 
 namespace SceneRenderer::Draws
 {
-	/** @brief The tables Hold gives out. One comes back when its last holder lets go, which is after the GPU's last use. */
-	struct FrameTextureTables::Pool
+	namespace
 	{
-		explicit Pool(std::shared_ptr<org::runtime::IDescriptorService> a_service) :
-			service(std::move(a_service)) {}
-		~Pool()
+		std::vector<rhi::DescriptorSlot> AllocateTables(org::runtime::IDescriptorService& a_service, std::uint32_t a_tables)
 		{
-			for (auto& table : free)
-				Retire(table);
-		}
-
-		std::vector<rhi::DescriptorSlot> Allocate()
-		{
-			auto slots = service->AllocateDescriptorSlotRange(rhi::DescriptorHeapType::CbvSrvUav, true, kTextureRegisters);
-			if (slots.size() != kTextureRegisters)
-				::RenderGraph::Fatal("DCLF frame textures", fmt::format("the descriptor service gave no range of {} slots", kTextureRegisters));
+			auto slots = a_service.AllocateDescriptorSlotRange(rhi::DescriptorHeapType::CbvSrvUav, true, a_tables * kTextureRegisters);
+			if (slots.size() != std::size_t(a_tables) * kTextureRegisters)
+				::RenderGraph::Fatal("DCLF frame textures", fmt::format("the descriptor service gave no range of {} slots", a_tables * kTextureRegisters));
 			return slots;
 		}
-		void Retire(std::vector<rhi::DescriptorSlot>& a_table)
+		void RetireSlots(org::runtime::IDescriptorService& a_service, std::span<const rhi::DescriptorSlot> a_slots)
 		{
-			for (const auto& slot : a_table)
-				service->RetireDescriptorSlot(slot);
-			a_table.clear();
+			for (const auto& slot : a_slots)
+				a_service.RetireDescriptorSlot(slot);
 		}
-		std::vector<rhi::DescriptorSlot> Take()
+	}
+
+	/**
+	 * @brief The tables Hold gives out. The last holder of one, on any thread, lets go after the GPU's last use and queues it here. Only
+	 * the render thread takes tables, so the free list is its own.
+	 */
+	struct FrameTextureTables::Pool
+	{
+		// More than the frames in flight hold: one a written record, for the depth and colour records and the views' own.
+		static constexpr std::uint32_t kGrow = 32;
+
+		explicit Pool(std::shared_ptr<org::runtime::IDescriptorService> a_service) :
+			service(std::move(a_service)) { Grow(); }
+		~Pool()
 		{
-			{
-				std::scoped_lock hold(lock);
-				if (!free.empty()) {
-					auto table = std::move(free.back());
-					free.pop_back();
-					return table;
-				}
+			RetireSlots(*service, slots);
+		}
+
+		void Grow()
+		{
+			const auto made = AllocateTables(*service, kGrow);
+			for (std::uint32_t t = 0; t < kGrow; ++t)
+				free.push_back(made[std::size_t(t) * kTextureRegisters]);
+			slots.insert(slots.end(), made.begin(), made.end());
+		}
+		/** @brief Render thread. A table's first slot. */
+		rhi::DescriptorSlot Take()
+		{
+			if (free.empty())
+				returned.Drain([this](rhi::DescriptorSlot&& a_table) { free.push_back(a_table); });
+			if (free.empty()) {
+				Grow();
+				logger::info("[DCLF] frame texture tables: {} held tables", slots.size() / kTextureRegisters);
 			}
-			return Allocate();
-		}
-		void Return(std::vector<rhi::DescriptorSlot> a_table)
-		{
-			std::scoped_lock hold(lock);
-			free.push_back(std::move(a_table));
+			const auto table = free.back();
+			free.pop_back();
+			return table;
 		}
 
 		std::shared_ptr<org::runtime::IDescriptorService> service;
-		std::mutex lock;
-		std::vector<std::vector<rhi::DescriptorSlot>> free;
+		org::runtime::EventQueue<rhi::DescriptorSlot, 64> returned;
+		std::vector<rhi::DescriptorSlot> free;   // each table's first slot
+		std::vector<rhi::DescriptorSlot> slots;  // all of them, to retire
 	};
 
 	std::shared_ptr<FrameTextureTables> FrameTextureTables::Create(rhi::Device a_device)
@@ -67,21 +80,45 @@ namespace SceneRenderer::Draws
 	}
 
 	FrameTextureTables::FrameTextureTables(rhi::Device a_device, std::shared_ptr<org::runtime::IDescriptorService> a_service) :
-		device(a_device), pool(std::make_shared<Pool>(std::move(a_service))) {}
+		device(a_device), service(std::move(a_service)), pool(std::make_shared<Pool>(service))
+	{
+		heap = pool->slots.front().heap;
+		for (auto& range : ranges)
+			range.store(kNoRange, std::memory_order_relaxed);
+		(void)MakeRange(0);
+	}
 
 	FrameTextureTables::~FrameTextureTables()
 	{
-		for (auto& [lease, table] : byLease)
-			pool->Retire(table);
+		for (const auto& range : ranges)
+			if (const std::uint32_t first = range.load(std::memory_order_acquire); first != kNoRange)
+				for (std::uint32_t s = 0; s < kRangeLeases * kTextureRegisters; ++s)
+					service->RetireDescriptorSlot(rhi::DescriptorSlot(heap, first + s));
+	}
+
+	std::uint32_t FrameTextureTables::MakeRange(std::uint32_t a_range)
+	{
+		const auto made = AllocateTables(*service, kRangeLeases);
+		std::uint32_t first = kNoRange;
+		if (ranges[a_range].compare_exchange_strong(first, made.front().index, std::memory_order_acq_rel, std::memory_order_acquire)) {
+			if (a_range)
+				logger::info("[DCLF] frame texture tables: made those of run leases {} to {}", a_range * kRangeLeases, (a_range + 1) * kRangeLeases - 1);
+			return made.front().index;
+		}
+		// Another recording thread published the range first.
+		RetireSlots(*service, made);
+		return first;
 	}
 
 	rhi::DescriptorSlot FrameTextureTables::TableOf(const org::RunRef& a_run)
 	{
-		std::scoped_lock hold(lock);
-		auto& table = byLease[a_run.lease];
-		if (table.empty())
-			table = pool->Allocate();
-		return table.front();
+		const std::uint32_t range = a_run.lease / kRangeLeases;
+		if (range >= kRanges)
+			::RenderGraph::Fatal("DCLF frame textures", fmt::format("run lease {} is past the {} that have tables", a_run.lease, kRanges * kRangeLeases));
+		std::uint32_t first = ranges[range].load(std::memory_order_acquire);
+		if (first == kNoRange) [[unlikely]]
+			first = MakeRange(range);
+		return rhi::DescriptorSlot(heap, first + (a_run.lease % kRangeLeases) * kTextureRegisters);
 	}
 
 	std::uint32_t FrameTextureTables::First(const org::RunRef& a_run)
@@ -123,15 +160,15 @@ namespace SceneRenderer::Draws
 			::RenderGraph::Fatal("DCLF frame textures", "a table was asked for before the first frame record");
 		struct Table final : Held
 		{
-			std::vector<rhi::DescriptorSlot> slots;
+			rhi::DescriptorSlot slot;
 			std::shared_ptr<Pool> pool;
-			~Table() override { pool->Return(std::move(slots)); }
+			~Table() override { pool->returned.Push(slot); }
 		};
 		auto table = std::make_shared<Table>();
 		table->pool = pool;
-		table->slots = pool->Take();
-		table->first = table->slots.front().index;
-		Copy(table->slots.front());
+		table->slot = pool->Take();
+		table->first = table->slot.index;
+		Copy(table->slot);
 		held = std::move(table);
 		return held;
 	}
