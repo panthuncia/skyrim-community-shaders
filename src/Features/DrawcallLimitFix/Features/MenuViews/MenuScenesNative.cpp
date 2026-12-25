@@ -832,11 +832,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 		auto& linear = globals::features::linearLighting;
 		const bool linearOn = linear.loaded && linear.IsLinearLightingActive();
-		// A Soft pass's LightingInfluence.y is far * near / softFalloffDepth (SetupMaterial, with the camera SetupTechnique took); the port
-		// keeps the depth itself for DCLF's shader, which divides.
+		// A Soft pass fades where the menu scene's own depth (t3) lies close behind it. That depth is the pass's depth target here, so t3 is
+		// the null texture, whose zero reads as the far plane's distance with far * far / softFalloffDepth in LightingInfluence.y: the pass
+		// shows as over a cleared depth. The engine's far * near (SetupMaterial) would make zero the near plane and hide it.
 		if (a_out.pass & EF::Soft) {
 			const auto& camera = a_in.camera.frustum;
-			a_out.record.ps.floats[psLayout.offset[Effects::kEffectPSLightingInfluence] + 1] = camera.fFar * camera.fNear / a_facts.softFalloffDepth;
+			a_out.record.ps.floats[psLayout.offset[Effects::kEffectPSLightingInfluence] + 1] = camera.fFar * camera.fFar / a_facts.softFalloffDepth;
 		}
 		Pack(a_out.record.vs, vsLayout, Effects::kEffectVSPlaces, Effects::kEffectVSGroups[1], Effects::kEffectVSFirstVariable[1], c.vsMaterial, kEffectVSMaterialRows);
 		Pack(a_out.record.ps, psLayout, Effects::kEffectPSPlaces, Effects::kEffectPSGroups[1], Effects::kEffectPSFirstVariable[1], c.psMaterial, kEffectPSMaterialRows);
