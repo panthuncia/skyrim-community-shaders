@@ -408,7 +408,7 @@ namespace RenderGraph::Frame::Revision
 			if (host && !variablesChanged && job->needs.empty() && job->plans.empty() && job->bufferRequests.empty() && job->textureRequests.empty())
 				if (auto layout = LayoutToAdopt(*host)) {
 					// It moves textures that the size change just made. Any other move takes new slots and waits for nothing.
-					if (org::host::GetRuntime(*host).KeepsSlotsAcrossSizeChange() && a_coordinator.sizeMoves.Follows(!layout->Emptied().empty()))
+					if (org::host::GetRuntime(*host).KeepsSlotsAcrossSizeChange() && a_coordinator.sizeMoves.Follows(layout->ContinuesBase()))
 						job->keepsSlots = true;
 					PlanLayout(*job, *host, std::move(layout));
 				}

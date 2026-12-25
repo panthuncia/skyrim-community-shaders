@@ -151,7 +151,7 @@ namespace RenderGraph::Frame::Revision
 			if (revision->keepsSlots && (!revision->versions.empty() || revision->buffers))
 				WriteKeptSlots(*revision);
 			if (revision->layout)
-				a_coordinator.sizeMoves.PlacementAdopted(!revision->layout->Emptied().empty());
+				a_coordinator.sizeMoves.PlacementAdopted(revision->layout->ContinuesBase());
 			else if (revision->keepsSlots)
 				a_coordinator.sizeMoves.SizeAdopted();
 			std::uint32_t fragmentCount = 0;

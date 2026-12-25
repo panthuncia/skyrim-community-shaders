@@ -255,12 +255,17 @@ makes its new twins and buffers in the descriptor slots of the ones they replace
 may only be written when nothing reads them, so the adoption first empties the submission thread and waits until the GPU has finished
 (`WriteKeptSlots` in `RenderGraph/Frame/RevisionAdopt.cpp`). This is one long frame per size change. A size change is mostly followed by a
 new frame placement, which makes the G-buffer again at new places, so that move does the same (`SizeChangeMoves`): the first
-placement adopted after the size change, and those after it that close the gaps it left. The menu, dynamic resolution, placement moves
-with another cause and other revisions don't do it. The log has a line with the slots kept and the times waited: `NVIDIA D3D12 driver workaround`.
+placement adopted after the size change, and those after it that only continue it (`FramePlacementVersion::ContinuesBase`): they close
+the gaps it left, or place what graphs had reported before it was adopted. The menu, dynamic resolution, placement moves with another
+cause and other revisions don't do it. The log has a line with the slots kept and the times waited: `NVIDIA D3D12 driver workaround`.
 
 **What it doesn't cover.** Slots that change for another reason: a frame placement that changed because a pass started or stopped using a
-texture, a graph's own transients (each build of the graph makes them again), texture streaming, a buffer that grows, a relocation. No
-device loss was traced to those.
+texture, a graph's own transients (each registration of a client makes them again), texture streaming, a buffer that grows, a
+relocation. No device loss was traced to those. So a transient of the render size whose memory goes away after a size change is declared with
+`DeclareTexture2D` and a Transient lifetime, not made per registration: its versions keep their slots like the G-buffer's. SSGI's
+radiance and blur inputs and Subsurface Scattering's working textures are declared so. Still without cover are the transients that are replaced when the
+first world frame's layout takes over from the loading one (Post Processing's scratch at 4K). They are left alone because the
+configuration that lost the device after size changes passed that point in 27 runs without a loss.
 
 **Testing a later driver.** Run with `ORG_NV_STABLE_SLOTS=0`, which gives every new texture new slots without a wait, as on other GPUs.
 Change the upscaler quality many times while other programs load the CPU. If the device survives a long series of such runs, remove the

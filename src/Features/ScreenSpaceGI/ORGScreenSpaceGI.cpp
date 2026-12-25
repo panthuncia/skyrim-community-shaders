@@ -268,6 +268,18 @@ namespace
 		return { (std::max)(a_render.width >> shift, 1u), (std::max)(a_render.height >> shift, 1u) };
 	}
 
+	/** @brief The extent of a declared texture of kMips mips while it does not exist: one texel at its last mip. */
+	constexpr Vars::Extent2D kSmallestMipped{ 1u << (kMips - 1), 1u << (kMips - 1) };
+
+	/**
+	* @brief Whether the declared radiance chain holds a_config's content. A declared texture's mip count is fixed, so a render size
+	* too small for kMips levels (a minimized window) uses a transient of the registration in its place.
+	*/
+	bool RadianceDeclared(const Config& a_config, const Vars::Extent2D& a_internal)
+	{
+		return a_config.enabled && a_config.gi && Util::MipChainLength(a_internal.width, a_internal.height, kMips) == kMips;
+	}
+
 	D3D11_TEXTURE2D_DESC TextureDesc(DXGI_FORMAT a_format, UINT a_mips, const Vars::Extent2D& a_size)
 	{
 		return { .Width = a_size.width,
@@ -320,18 +332,21 @@ namespace
 	* change is a new version of each. The history (the accumulation, the previous geometry and the partners) holds the chain's
 	* internal-size content, so it is InternalSize; the outputs and the scratch are render size. The composite reads the
 	* outputs by pixel, so their size needs nothing from it.
+	* The radiance and the blur's inputs are declared transients too, of InternalSize. As transients of the registration they
+	* would get new descriptor slots with each size, which NVIDIA's D3D12 driver does not follow (OpenRenderGraph/DriverWorkarounds.h).
 	*/
 	struct Fixed
 	{
 		Frame::DeclaredTexture2D accum, prevGeo;
 		std::array<Frame::DeclaredTexture2D, kOutputs> outputs, partners, scratch;
+		Frame::DeclaredTexture2D radianceTemp, radiance, yBlurInput, coCgBlurInput;
 		std::shared_ptr<org::LatchBlock> latch;  // SSGICB, written by the commit each run
 		std::shared_ptr<RenderGraph::RunGate> gate;  // one entry per step, then the history clears
 		org::OwnedDescriptorBinding pointSampler, linearSampler;
 
 		std::vector<const Frame::DeclaredTexture2D*> All() const
 		{
-			std::vector<const Frame::DeclaredTexture2D*> all{ &accum, &prevGeo };
+			std::vector<const Frame::DeclaredTexture2D*> all{ &accum, &prevGeo, &radianceTemp, &radiance, &yBlurInput, &coCgBlurInput };
 			for (std::uint32_t i = 0; i < kOutputs; ++i) {
 				all.push_back(&outputs[i]);
 				all.push_back(&partners[i]);
@@ -362,11 +377,15 @@ namespace
 		std::shared_ptr<const Fixed> fixed;
 
 		// Aliasable, made for this registration.
-		Texture workingDepth, normal, radiance, radianceTemp, accumScratch, yBlurInput, coCgBlurInput;
+		Texture workingDepth, normal, accumScratch;
+		// The radiance chain of a size the declared one does not hold (RadianceDeclared).
+		Texture smallRadiance;
 		// The mips the working depth (display size) and the normal and radiance chains (internal size) hold, and one-texel
 		// targets for the prefilter writes past them, made only when that is under kMips.
 		std::uint32_t depthMips = kMips, internalMips = kMips;
 		Texture workingDepthPad, normalPad, radiancePad;
+		// Declared transients, written and read in one run.
+		const GraphResources::Texture2D *radianceTemp = nullptr, *radiance = nullptr, *yBlurInput = nullptr, *coCgBlurInput = nullptr;
 		// Read by the next frame's disocclusion pass.
 		const GraphResources::Texture2D *accum = nullptr, *prevGeo = nullptr, *ao = nullptr, *y = nullptr, *coCg = nullptr, *spec = nullptr;
 		// Written by the disocclusion pass and, below full resolution, by the upsample.
@@ -376,7 +395,7 @@ namespace
 
 		std::vector<const Texture*> Transients() const
 		{
-			return { &workingDepth, &normal, &radiance, &radianceTemp, &accumScratch, &yBlurInput, &coCgBlurInput, &workingDepthPad, &normalPad, &radiancePad };
+			return { &workingDepth, &normal, &accumScratch, &smallRadiance, &workingDepthPad, &normalPad, &radiancePad };
 		}
 	};
 
@@ -407,8 +426,8 @@ namespace
 		const auto& in = s.shape.inputs;
 		// With the blur, GI writes scratch that the blur reads, and the blur writes the history.
 		const bool blur = s.shape.config.blur;
-		const auto* yBlurInput = s.yBlurInput.get();
-		const auto* coCgBlurInput = s.coCgBlurInput.get();
+		const auto* yBlurInput = s.yBlurInput;
+		const auto* coCgBlurInput = s.coCgBlurInput;
 		std::vector<Bind> binds;
 		const auto add = [&](std::vector<Bind> a_more) { binds.insert(binds.end(), a_more.begin(), a_more.end()); };
 		switch (a_step) {
@@ -420,19 +439,19 @@ namespace
 			// The scene depth masks the sky out of the radiance.
 			add({ Srv(in.main), Srv(s.workingDepth.get()), Srv(in.normalRoughness), Srv(s.prevGeo), Srv(in.motionVectors),
 				Srv(s.accum), Srv(s.ao), Srv(s.y), Srv(s.coCg), Srv(s.spec), Srv(in.depth),
-				Uav(s.radianceTemp.get()), Uav(s.accumScratch.get()), Uav(s.aoScratch), Uav(s.yScratch),
+				Uav(s.radianceTemp), Uav(s.accumScratch.get()), Uav(s.aoScratch), Uav(s.yScratch),
 				Uav(s.coCgScratch), Uav(s.specScratch) });
 			break;
 		case kPrefilterRadiance:
-			add({ Srv(s.radianceTemp.get()) });
-			add(UavMips(s.radiance.get(), s.radiancePad.get(), s.internalMips));
+			add({ Srv(s.radianceTemp) });
+			add(UavMips(s.radiance, s.radiancePad.get(), s.internalMips));
 			break;
 		case kPrefilterNormal:
 			add({ Srv(in.normalRoughness) });
 			add(UavMips(s.normal.get(), s.normalPad.get(), s.internalMips));
 			break;
 		case kGi:
-			add({ Srv(s.workingDepth.get()), Srv(in.normalRoughness), Srv(s.radiance.get()), Srv(in.noise), Srv(s.accumScratch.get()),
+			add({ Srv(s.workingDepth.get()), Srv(in.normalRoughness), Srv(s.radiance), Srv(in.noise), Srv(s.accumScratch.get()),
 				Srv(s.yScratch), Srv(s.coCgScratch), Srv(s.specScratch), Srv(s.normal.get()), Srv(s.aoScratch),
 				Uav(s.ao), Uav(blur ? yBlurInput : s.y), Uav(blur ? coCgBlurInput : s.coCg), Uav(s.spec),
 				Uav(s.prevGeo), Uav(s.aoResolved) });
@@ -545,8 +564,12 @@ struct ORGScreenSpaceGI::Impl
 			state->internalMips = Util::MipChainLength(internal.width, internal.height, kMips);
 			state->workingDepth = MakeTransient(DXGI_FORMAT_R16_FLOAT, state->depthMips, "SSGI::WorkingDepth", size);
 			state->normal = MakeTransient(DXGI_FORMAT_R8G8_UNORM, state->internalMips, "SSGI::Normal", internal);
-			if (config.gi)
-				state->radiance = MakeTransient(DXGI_FORMAT_R11G11B10_FLOAT, state->internalMips, "SSGI::Radiance", internal);
+			if (RadianceDeclared(config, internal)) {
+				state->radiance = fixed->radiance.Get();
+			} else if (config.gi) {
+				state->smallRadiance = MakeTransient(DXGI_FORMAT_R11G11B10_FLOAT, state->internalMips, "SSGI::SmallRadiance", internal);
+				state->radiance = state->smallRadiance.get();
+			}
 			const Vars::Extent2D texel{ 1, 1 };
 			if (state->depthMips < kMips)
 				state->workingDepthPad = MakeTransient(DXGI_FORMAT_R16_FLOAT, 1, "SSGI::WorkingDepthPad", texel);
@@ -555,11 +578,11 @@ struct ORGScreenSpaceGI::Impl
 				if (config.gi)
 					state->radiancePad = MakeTransient(DXGI_FORMAT_R11G11B10_FLOAT, 1, "SSGI::RadiancePad", texel);
 			}
-			state->radianceTemp = MakeTransient(DXGI_FORMAT_R11G11B10_FLOAT, 1, "SSGI::RadianceTemp", internal);
+			state->radianceTemp = fixed->radianceTemp.Get();
 			state->accumScratch = MakeTransient(DXGI_FORMAT_R8_UNORM, 1, "SSGI::AccumFramesScratch", internal);
 			if (config.blur) {
-				state->yBlurInput = MakeTransient(DXGI_FORMAT_R16G16B16A16_FLOAT, 1, "SSGI::IlYBlurInput", internal);
-				state->coCgBlurInput = MakeTransient(DXGI_FORMAT_R16G16_FLOAT, 1, "SSGI::IlCoCgBlurInput", internal);
+				state->yBlurInput = fixed->yBlurInput.Get();
+				state->coCgBlurInput = fixed->coCgBlurInput.Get();
 			}
 			for (const auto* texture : state->Transients()) {
 				if (*texture && !**texture) {
@@ -707,6 +730,29 @@ void ORGScreenSpaceGI::Setup()
 				},
 				GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
 		};
+		// The internal-size transients: the radiance GI reads, and what it writes for the blur. Versioned and Transient like the
+		// scratch, so they keep their descriptor slots over a size change where the driver needs that.
+		const auto declareInternal = [&](const char* a_name, DXGI_FORMAT a_format, bool a_blur) {
+			return Frame::DeclareTexture2D(
+				a_name, DependsOn(Vars::RenderSize(), s.Enabled, s.EnableGI, s.EnableExperimentalSpecularGI, s.ResolutionMode, s.EnableTemporalDenoiser, s.EnableBlur),
+				[a_format, a_blur](const Frame::Inputs& a_in) {
+					const auto config = Config::For(a_in);
+					const bool exists = config.enabled && (!a_blur || config.blur);
+					return TextureDesc(a_format, 1, exists ? InternalSize(RenderSizeFor(a_in), config.resolutionMode) : Vars::Extent2D{ 1, 1 });
+				},
+				GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
+		};
+		fixed->radianceTemp = declareInternal("SSGI::RadianceTemp", DXGI_FORMAT_R11G11B10_FLOAT, false);
+		fixed->yBlurInput = declareInternal("SSGI::IlYBlurInput", DXGI_FORMAT_R16G16B16A16_FLOAT, true);
+		fixed->coCgBlurInput = declareInternal("SSGI::IlCoCgBlurInput", DXGI_FORMAT_R16G16_FLOAT, true);
+		fixed->radiance = Frame::DeclareTexture2D(
+			"SSGI::Radiance", DependsOn(Vars::RenderSize(), s.Enabled, s.EnableGI, s.EnableExperimentalSpecularGI, s.ResolutionMode, s.EnableTemporalDenoiser, s.EnableBlur),
+			[](const Frame::Inputs& a_in) {
+				const auto config = Config::For(a_in);
+				const auto internal = InternalSize(RenderSizeFor(a_in), config.resolutionMode);
+				return TextureDesc(DXGI_FORMAT_R11G11B10_FLOAT, kMips, RadianceDeclared(config, internal) ? internal : kSmallestMipped);
+			},
+			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
 		fixed->accum = declare("SSGI::AccumFrames", DXGI_FORMAT_R8_UNORM, false, false, true);
 		fixed->prevGeo = declare("SSGI::PrevGeo", DXGI_FORMAT_R11G11B10_FLOAT, false, false, true);
 		for (std::uint32_t i = 0; i < kOutputs; ++i) {
