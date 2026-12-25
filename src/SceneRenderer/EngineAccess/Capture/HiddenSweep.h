@@ -82,7 +82,7 @@ namespace SceneRenderer::HiddenSweep
 	{
 		std::uint64_t updates = 0;  // with a read
 		std::uint64_t slots = 0, objects = 0;
-		double microseconds = 0.0, longestMicroseconds = 0.0;
+		double microseconds = 0.0, medianMicroseconds = 0.0, longestMicroseconds = 0.0;  // the first is a sum
 		double longestGapMilliseconds = 0.0;  // between two updates that read, in the world
 		std::uint64_t noBatch = 0;            // updates that read nothing, since the lane had all the batches
 		std::uint64_t mismatches = 0, unknown = 0, outranked = 0;

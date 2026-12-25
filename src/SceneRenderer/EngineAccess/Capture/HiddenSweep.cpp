@@ -79,8 +79,20 @@ namespace SceneRenderer::HiddenSweep
 		{
 			std::atomic<std::uint64_t> updates{ 0 }, slots{ 0 }, objects{ 0 }, ns{ 0 }, longestNs{ 0 }, longestGapNs{ 0 }, noBatch{ 0 };
 			std::atomic<std::uint64_t> mismatches{ 0 }, unknown{ 0 }, outranked{ 0 };
+			std::array<std::atomic<std::uint32_t>, 256> byMicrosecond{};  // updates by their time, the last for all longer ones
 			RoundCounts player, actors, world;
 		} g_counts;
+
+		double Median()
+		{
+			std::uint64_t all = 0, below = 0;
+			for (const auto& count : g_counts.byMicrosecond)
+				all += count.load(std::memory_order_relaxed);
+			for (std::size_t i = 0; i < g_counts.byMicrosecond.size(); ++i)
+				if ((below += g_counts.byMicrosecond[i].load(std::memory_order_relaxed)) * 2 > all)
+					return static_cast<double>(i) + 0.5;
+			return 0.0;
+		}
 
 		// ---- The main thread's ----
 
@@ -264,6 +276,7 @@ namespace SceneRenderer::HiddenSweep
 			const auto ns = Nanoseconds(Clock::now() - now);
 			Add(g_counts.ns, ns);
 			Max(g_counts.longestNs, ns);
+			g_counts.byMicrosecond[std::min<std::uint64_t>(ns / 1000, g_counts.byMicrosecond.size() - 1)].fetch_add(1, std::memory_order_relaxed);
 		}
 	}
 
@@ -280,7 +293,7 @@ namespace SceneRenderer::HiddenSweep
 			logger::info("{}", Describe(now, {}));
 			const auto updates = static_cast<double>(std::max<std::uint64_t>(now.updates, 1));
 			::Testing::SetReport("hidden_sweep", { { "updates", now.updates }, { "slots", static_cast<double>(now.slots) / updates }, { "us", now.microseconds / updates },
-													 { "longest_us", now.longestMicroseconds }, { "mismatches", now.mismatches }, { "outranked", now.outranked },
+													 { "median_us", now.medianMicroseconds }, { "longest_us", now.longestMicroseconds }, { "mismatches", now.mismatches }, { "outranked", now.outranked },
 													 { "no_batch", now.noBatch }, { "longest_gap_ms", now.longestGapMilliseconds } });
 		});
 	}
@@ -349,6 +362,7 @@ namespace SceneRenderer::HiddenSweep
 			.slots = get(c.slots),
 			.objects = get(c.objects),
 			.microseconds = static_cast<double>(get(c.ns)) / 1e3,
+			.medianMicroseconds = Median(),
 			.longestMicroseconds = static_cast<double>(get(c.longestNs)) / 1e3,
 			.longestGapMilliseconds = static_cast<double>(get(c.longestGapNs)) / 1e6,
 			.noBatch = get(c.noBatch),
@@ -369,10 +383,10 @@ namespace SceneRenderer::HiddenSweep
 			return ended ? fmt::format("{:.0f} ms", (a_round.milliseconds - a_last.milliseconds) / static_cast<double>(ended)) : std::string("none ended");
 		};
 		return fmt::format(
-			"[DCLF] hidden sweep: {:.0f} objects in {:.0f} slots and {:.1f} us an update (longest {:.1f} us); a round of the player {}, of the actors {}, of the world {} (longest {:.0f} ms); "
+			"[DCLF] hidden sweep: {:.0f} objects in {:.0f} slots and {:.1f} us an update (median {:.1f} us, longest {:.1f} us, both since the start); a round of the player {}, of the actors {}, of the world {} (longest {:.0f} ms); "
 			"{} bits differed, {} reads of objects with no record, {} older than the record's; {} updates without a free batch, {:.0f} ms the longest without a read",
 			static_cast<double>(a_now.objects - a_before.objects) / updates, static_cast<double>(a_now.slots - a_before.slots) / updates, (a_now.microseconds - a_before.microseconds) / updates,
-			a_now.longestMicroseconds, round(a_now.player, a_before.player), round(a_now.actors, a_before.actors), round(a_now.world, a_before.world), a_now.world.longestMilliseconds,
+			a_now.medianMicroseconds, a_now.longestMicroseconds, round(a_now.player, a_before.player), round(a_now.actors, a_before.actors), round(a_now.world, a_before.world), a_now.world.longestMilliseconds,
 			a_now.mismatches - a_before.mismatches, a_now.unknown - a_before.unknown, a_now.outranked - a_before.outranked, a_now.noBatch - a_before.noBatch, a_now.longestGapMilliseconds);
 	}
 }
