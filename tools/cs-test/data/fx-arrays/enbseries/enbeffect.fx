@@ -19,5 +19,7 @@ technique11 Draw
 	{
 		SetVertexShader(Quads[Choice]);
 		SetPixelShader(Draws[Choice]);
+		// A pass keeps the state the pass before it set, across effects too: without this the lens's adding blend stays on.
+		SetBlendState(Blends[0], float4(0, 0, 0, 0), 0xFFFFFFFF);
 	}
 }
