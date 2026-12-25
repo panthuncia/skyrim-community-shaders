@@ -224,11 +224,11 @@ namespace ORGPostChain
 					}
 				}
 
-				// Fused, Composite writes the grading's output or kMAIN (Fusion).
+				// Fused, Composite writes the grading's output, or as the last effect the posted scene or kMAIN (Fusion).
 				const auto fusion = a_builder.GetFusion();
 				const bool last = fusion == Fusion::Converted || fusion == Fusion::GradedLast;
-				const bool posted = last && a_builder.ReadsMain() && a_builder.Posted();
-				const bool intoMain = last && !a_builder.ReadsMain();
+				const bool posted = last && a_builder.Posted();
+				const bool intoMain = last && !posted && !a_builder.ReadsMain();
 				auto program = CompositeProgram(a_builder, contributors, intoMain || posted);
 				if (!program)
 					return nullptr;

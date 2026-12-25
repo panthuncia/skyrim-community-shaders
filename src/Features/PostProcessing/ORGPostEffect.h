@@ -142,8 +142,9 @@ namespace ORGPostChain
 	* @brief How the chain ends Composite's draw (#3199). Only with linear lighting, where
 	* Composite's own output is RGBA32F. Graded: Composite applies Color Grading's LUT and writes the grading's RGBA16F output, and
 	* Color Grading builds before it, baking the LUT only. Converted: with no grading and nothing after Composite, it applies the
-	* output conversion and writes kMAIN, which the output copy then skips. GradedLast: as Graded with nothing after it. The output
-	* conversion of a graded image is the identity, so Composite writes kMAIN. Where it reads kMAIN it writes Builder::Posted, if there is one.
+	* output conversion. GradedLast: as Graded with nothing after it, where the output conversion is the identity. In both, Composite
+	* writes Builder::Posted if there is one, else kMAIN, and no output copy follows. A GradedLast that reads kMAIN with no Posted keeps
+	* the copy.
 	*/
 	enum class Fusion : std::uint8_t
 	{
@@ -284,8 +285,8 @@ namespace ORGPostChain
 		bool ReadsMain() const { return Current().graph == Main().graph; }
 
 		/**
-		* @brief Where Composite writes the chain's result while it reads kMAIN (ImageSpace::PostedScene): the tonemap reads it there.
-		* Null when the result must be in kMAIN.
+		* @brief Where a Composite that ends the chain writes the result (ImageSpace::PostedScene): the tonemap reads it there. Null when the
+		* revision's tonemap has no step that reads it (ORGPostProcessing::PostsScene).
 		*/
 		const Image& Posted() const;
 
