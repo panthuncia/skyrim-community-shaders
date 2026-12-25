@@ -67,6 +67,7 @@ namespace RenderGraph::AnchorPasses
 			Constants,
 			Shared,
 			Table,
+			ConstantTable,
 		};
 
 		Kind kind = Kind::Handle;
@@ -106,6 +107,11 @@ namespace RenderGraph::AnchorPasses
 		static Bind Shared() { return { Kind::Shared, nullptr, 0 }; }
 		/** @brief The pass's handle table, as a LATCH entry (two words). */
 		static Bind Table() { return { Kind::Table, nullptr, 0 }; }
+		/**
+		* @brief The pass's handle table, as a CBUFFER entry (one word). On NVIDIA a full-screen pass that uses many of its handles is faster
+		* with it on D3D12, but not every pass is (the fog's light injection is slower), so measure.
+		*/
+		static Bind ConstantTable() { return { Kind::ConstantTable, nullptr, 0 }; }
 
 	private:
 		/** @brief An Srv or Uav of a handle: its slot, or its plain resource. */

@@ -197,6 +197,9 @@ namespace RenderGraph::AnchorPasses
 					words.data[words.count++] = a_table->SrvIndex();
 					words.data[words.count++] = 0;
 					break;
+				case Bind::Kind::ConstantTable:
+					words.data[words.count++] = ShaderBindings::ConstantsOf(*a_table, a_recording.Run());
+					break;
 				}
 			}
 			return words;
@@ -714,7 +717,7 @@ namespace RenderGraph::AnchorPasses
 	bool Builder::Check(std::string_view a_name, const std::vector<Bind>& a_bindings, std::uint32_t a_programWords, std::optional<std::uint32_t> a_gate,
 		const std::vector<Bind>& a_table)
 	{
-		const auto tables = std::ranges::count_if(a_bindings, [](const Bind& a_bind) { return a_bind.kind == Bind::Kind::Table; });
+		const auto tables = std::ranges::count_if(a_bindings, [](const Bind& a_bind) { return a_bind.kind == Bind::Kind::Table || a_bind.kind == Bind::Kind::ConstantTable; });
 		if (tables != (a_table.empty() ? 0 : 1)) {
 			Fail(std::format("{}: {} table entries in the push block and {} table words", a_name, tables, a_table.size()));
 			return false;
