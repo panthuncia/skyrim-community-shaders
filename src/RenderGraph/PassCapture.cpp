@@ -127,7 +127,7 @@ namespace RenderGraph::PassCapture
 			explicit Observer(std::string a_passes) :
 				passes(std::move(a_passes)) {}
 
-			void List(const rhi::CommandList& a_list) noexcept override { List() = &a_list; }
+			void Into(const rhi::CommandList& a_list) noexcept override { List() = &a_list; }
 			rhi::notes::Sink* Begin(std::string_view a_pass, bool, bool) noexcept override
 			{
 				{

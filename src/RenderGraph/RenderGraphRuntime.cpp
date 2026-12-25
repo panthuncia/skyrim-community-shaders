@@ -15,6 +15,7 @@
 #include "RenderGraphRuntimeInternal.h"
 #include "RenderGraph/DeviceFeatures.h"
 #include "RenderGraph/OrgSwitches.h"
+#include "RenderGraph/PassCapture.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Frame/FrameDriver.h"
