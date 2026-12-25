@@ -1359,7 +1359,7 @@ PS_OUTPUT GRASS_PIXEL_MAIN(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 #					else
 	float wetnessOcclusion = 1.0;
 #					endif
-	WetnessEffects::SurfaceWetnessState wetnessState = WetnessEffects::GetSurfaceWetnessState(input.WorldPosition.xyz, wetnessWorldPosition, wetnessWorldPosition, normal, vertexNormal, waterHeight, wetnessOcclusion, nearFactor, GetGrassRainWetness(vertexNormal), 0.0, false, false);
+	WetnessEffects::SurfaceWetnessState wetnessState = WetnessEffects::GetSurfaceWetnessState(input.WorldPosition.xyz, wetnessWorldPosition, wetnessWorldPosition, normal, vertexNormal, waterHeight, wetnessOcclusion, nearFactor, GetGrassRainWetness(vertexNormal), 0.0, false, false, (WetnessEffects::WallRainState)0);
 	float wetnessPorosity = 1.0;
 	WetnessEffects::ApplySurfaceWetnessAlbedo(material.BaseColor, wetnessState, wetnessPorosity);
 #				endif
@@ -1710,7 +1710,7 @@ PS_OUTPUT GRASS_PIXEL_MAIN(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 #					else
 	float wetnessOcclusion = 1.0;
 #					endif
-	WetnessEffects::SurfaceWetnessState wetnessState = WetnessEffects::GetSurfaceWetnessState(input.WorldPosition.xyz, wetnessWorldPosition, wetnessWorldPosition, normal, vertexNormal, waterHeight, wetnessOcclusion, nearFactor, GetGrassRainWetness(vertexNormal), 0.0, false, false);
+	WetnessEffects::SurfaceWetnessState wetnessState = WetnessEffects::GetSurfaceWetnessState(input.WorldPosition.xyz, wetnessWorldPosition, wetnessWorldPosition, normal, vertexNormal, waterHeight, wetnessOcclusion, nearFactor, GetGrassRainWetness(vertexNormal), 0.0, false, false, (WetnessEffects::WallRainState)0);
 	float wetnessPorosity = 1.0;
 	WetnessEffects::ApplySurfaceWetnessAlbedo(baseColor.xyz, wetnessState, wetnessPorosity);
 #				endif
