@@ -438,6 +438,37 @@ uint LocalShadowMask(float3 a_centre, float a_radius, bool a_landscape, uint a_o
 	return mask;
 }
 
+// A bound's vertices can leave it by this much: a tree's leaves move along their normals by about its wind amplitude, a few units.
+static const float kLeanBoundMargin = 32.0;
+// The same for a skinned tree, whose branches turn with the wind, and for LOD land, which drops by 230 units under the loaded cells.
+static const float2 kLeanWideMargin = float2(256.0, 0.25);
+// Resources.h, kLeanWideBound.
+static const uint kLeanWideBound = 0x80000000;
+
+// Whether a main draw may take its key's lean program (IndirectState::plainLean): this frame allows it, and the draw's bound
+// touches the sphere of no light the clustered light loop could add. The spheres are the list the light culling gets this frame.
+bool LeanDraw(float4 a_bound, bool a_wide)
+{
+	if (a_bound.w < 0.0)
+		return false;
+	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
+	// The volume header's spare words: the spheres' offset from the header, and their count plus one, 0 while no draw may be lean.
+	const uint2 region = latch.Load2(LocalShadowOffset + 4);
+	if (region.y == 0)
+		return false;
+	const uint lights = min(region.y - 1, kMaxLatchRegionEntries);
+	const float radius = a_bound.w + (a_wide ? kLeanWideMargin.x + kLeanWideMargin.y * a_bound.w : kLeanBoundMargin);
+	[loop] for (uint i = 0; i < lights; ++i)
+	{
+		const float4 light = asfloat(latch.Load4(LocalShadowOffset + region.x + i * 16));
+		const float3 offset = a_bound.xyz - light.xyz;
+		const float reach = light.w + radius;
+		if (dot(offset, offset) <= reach * reach)
+			return false;
+	}
+	return true;
+}
+
 // Whether the bound meets any cascade, using SunAccumulation's sphere test as the engine's cascade culls do.
 bool InSunCascades(float3 a_centre, float a_radius)
 {
@@ -652,7 +683,8 @@ static const uint kCountDeferredDropped = 188;
 static const uint kCountMemberStaleRooted = 192;
 static const uint kCountMemberStale = 196;
 static const uint kCountMemberRejected = 200;
-// Word 204 is unused.
+// Main draws in their lean buckets.
+static const uint kCountLean = 204;
 // Casters a shadow view dropped for want of a caster row.
 static const uint kCountCasterRowsLost = 208;
 
@@ -739,6 +771,8 @@ static const uint kNoPlainBucket = 0xFFFFFFFFu;  // GpuLayouts.h, kNoBucket
 static const uint kForwardSection = 1, kMainSection = 2, kTerrainSection = 3, kDecalSection = 4;  // their header words
 // The deferred ranges' sections follow, one per range (Resources.h, DeferredMapHeaderWord).
 static const uint kDeferredSection = 5, kDeferredRanges = 2;
+// The main buckets' lean twins (Resources.h, kLeanMapHeaderWord).
+static const uint kLeanSection = kDeferredSection + kDeferredRanges;
 uint PlainBuckets(uint a_section)
 {
 	if (ClassMapOffset == 0)
@@ -1776,7 +1810,11 @@ void BuildInput(uint draw, DrawInputWords a_words)
 				// Plain main buckets, pooled and unsorted.
 				uint bucket, countWord;
 				uint2 range;
-				if (!PlainBucketOf(kMainSection, drawKey, bucket, range, countWord)) {
+				// A key without a lean pipeline has no lean bucket.
+				const bool leanBucket = PlainBuckets(kLeanSection) != 0 && PlainBucketOf(kLeanSection, drawKey, bucket, range, countWord) &&
+				                        LeanDraw(ObjectRow(objectIndex, kObjectBoundRow), (range.y & kLeanWideBound) != 0);
+				range.y &= ~kLeanWideBound;
+				if (!leanBucket && !PlainBucketOf(kMainSection, drawKey, bucket, range, countWord)) {
 					count.InterlockedAdd(kCountClassUnplanned, 1, scratch);
 					return;
 				}
@@ -1788,6 +1826,8 @@ void BuildInput(uint draw, DrawInputWords a_words)
 					return;
 				}
 				count.InterlockedAdd(kCountDrawn, 1, scratch);
+				if (leanBucket)
+					count.InterlockedAdd(kCountLean, 1, scratch);
 				ByteAddressBuffer mainFirsts = ResourceDescriptorHeap[PoolFirstsIndex];
 				StoreShadowSequence(sequences, range.x + taken, taken, rows, drawWord, vertexBuffer, secondStream, indexBuffer, indexCount, firstIndex,
 					mainFirsts.Load(geometryIndex * 4));

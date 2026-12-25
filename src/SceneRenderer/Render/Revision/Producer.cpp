@@ -2,20 +2,21 @@
 // from a publication and the posted RevisionInputs, then AssembleRevision seals them. Also the main shape's plans, which the
 // commits share.
 
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
-#include "Utils/Hash.h"
-#include "SceneRenderer/Gpu/PooledBackings.h"
-#include "Utils/Zones.h"
-#include "SceneRenderer/Render/Internal.h"
-#include "SceneRenderer/Render/Resources/FrameRecords.h"
-#include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/DeferredRanges.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
+#include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Extensions/SceneResources.h"
+#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
+#include "SceneRenderer/Gpu/PooledBackings.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Observe/Observation.h"
+#include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Render/Resources/FrameRecords.h"
+#include "SceneRenderer/Shading/LightingDescriptors.h"
+#include "Utils/Hash.h"
+#include "Utils/Zones.h"
 
 namespace SceneRenderer
 {
@@ -326,6 +327,43 @@ namespace SceneRenderer
 			}
 		}
 
+		namespace
+		{
+			/** @brief The lean twins of the main buckets that have a lean pipeline, after the deferred ranges' sequences and map sections. */
+			void PlanLeanBuckets(const MainLayout& a_layout, const Lookups& a_lookups, const SceneTables& a_tables, const IndirectState& a_indirect, SetClassPlan& a_plan)
+			{
+				if (a_indirect.plainLean.empty())
+					return;
+				std::uint64_t first = std::uint64_t(a_layout.sequenceDraws) + a_layout.terrainCapacity[0] + a_layout.terrainCapacity[1] + 2ull * a_layout.forwardCapacity +
+				                      a_layout.refractionCapacity;
+				for (const std::uint64_t capacity : a_layout.deferredCapacity)
+					first += capacity;
+				std::vector<std::uint32_t> bucketOf(a_indirect.classOf.size(), kNoBucket), wide(a_indirect.classOf.size(), 0u);
+				const std::size_t slots = std::min({ a_layout.slotCapacity.size(), a_tables.pipelines.size(), a_lookups.pipelines.size() });
+				for (std::size_t p = 0; p < slots; ++p)
+					if (const std::uint32_t set = a_lookups.pipelines[p].setIndex; set < wide.size() && BoundReachOf(a_tables.pipelines[p].passDescriptor) == BoundReach::Wide)
+						wide[set] = kLeanWideBound;
+				for (const auto& bucket : a_plan.main) {
+					if (bucket.set >= a_indirect.plainLean.size() || !a_indirect.plainLean[bucket.set].valid())
+						continue;
+					// The sequences are sized for both twins at their full capacity (IndirectDraws::Impl's requirements).
+					if (first + bucket.capacity > 2ull * a_layout.sequenceDraws)
+						break;
+					bucketOf[bucket.set] = static_cast<std::uint32_t>(a_plan.lean.size());
+					a_plan.lean.push_back({ bucket.set, static_cast<std::uint32_t>(first), bucket.capacity });
+					first += bucket.capacity;
+				}
+				if (a_plan.lean.empty())
+					return;
+				a_plan.map[kLeanMapHeaderWord] = static_cast<std::uint32_t>(a_plan.lean.size());
+				a_plan.map.insert(a_plan.map.end(), bucketOf.begin(), bucketOf.end());
+				for (const auto& bucket : a_plan.lean) {
+					a_plan.map.push_back(bucket.first);
+					a_plan.map.push_back(bucket.capacity | wide[bucket.set]);
+				}
+			}
+		}
+
 		void PlanSetClasses(const MainLayout& a_layout, const Lookups& a_lookups, const SceneTables& a_tables, const IndirectState& a_indirect, SetClassPlan& a_out)
 		{
 			a_out = {};
@@ -358,10 +396,12 @@ namespace SceneRenderer
 			}
 			LayOutSetClasses(a_layout, a_indirect, decals, mainSets, terrainSets, terrainGroups, decalGroups, decalPasses, a_out);
 			PlanDeferredRanges(a_layout, a_lookups, a_tables, a_indirect, a_out);
+			PlanLeanBuckets(a_layout, a_lookups, a_tables, a_indirect, a_out);
 			static std::atomic<std::uint64_t> lastBuckets{ ~0ull };
-			const std::uint64_t buckets = std::uint64_t(a_out.main.size()) | (std::uint64_t(a_out.terrain.size()) << 16) | (std::uint64_t(a_out.decals.size()) << 32);
+			const std::uint64_t buckets = std::uint64_t(a_out.main.size()) | (std::uint64_t(a_out.terrain.size()) << 16) | (std::uint64_t(a_out.decals.size()) << 32) | (std::uint64_t(a_out.lean.size()) << 48);
 			if (lastBuckets.exchange(buckets, std::memory_order_relaxed) != buckets)
-				logger::info("[DCLF] plain buckets: main {}, terrain {}, decals {} (of {} set indices, {} with main slots)", a_out.main.size(),
+				logger::info("[DCLF] plain buckets: main {} ({} with a lean twin, {} lean pipelines ready), terrain {}, decals {} (of {} set indices, {} with main slots)", a_out.main.size(), a_out.lean.size(),
+					std::ranges::count_if(a_indirect.plainLean, [](const auto& a_pipeline) { return a_pipeline.valid(); }),
 					a_out.terrain.size(), a_out.decals.size(), a_indirect.classOf.size(),
 					std::ranges::count_if(mainSets, [](std::uint32_t a_capacity) { return a_capacity != 0; }));
 		}

@@ -477,6 +477,7 @@ namespace SceneRenderer
 		// A shader reload began, so keys parked on a program and failed keys are requested again.
 		if (ShaderPrograms::Get().FollowSources()) {
 			RetryAfterSourcesMoved();
+			ResetLean();
 			inputsChanged = true;
 		}
 		if (inputsChanged) {
@@ -513,12 +514,14 @@ namespace SceneRenderer
 		}
 		// Adopt reload swaps before this pass's admissions publish the sets.
 		AdoptLivePipelines();
+		TakeLean();
 		AdmitLane();
 		AdmitShadow();
 		AdmitFamiliesAndForward();
 		l.RetryRefused([&](const auto& a_key) { TryRequest(a_key); });
 		s.RetryRefused([&](const auto& a_key) { TryRequestShadow(a_key); });
 		UpdatePrecompile();
+		RequestLean();
 		if (l.dirty)
 			PublishCatalog();
 	}
@@ -580,6 +583,8 @@ namespace SceneRenderer
 			++main;
 		}
 		if (main) {
+			// A lean pipeline must keep its full one's vertex stage, or its depth differs from the Z-prepass's.
+			ResetLean();
 			ReindexMainSet();
 			// Every version starts over. A version a recording still holds keeps its pipelines until it lets go.
 			l.versions.Retire();
