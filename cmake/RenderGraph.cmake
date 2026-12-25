@@ -155,10 +155,13 @@ if(NOT TARGET TBB::tbb)
     find_package(TBB CONFIG REQUIRED)
 endif()
 target_link_libraries(${PROJECT_NAME} PRIVATE TBB::tbb)
-# CS's executor, OMS's org::async::TbbScheduler (src/RenderGraph/Async/Lanes.h): the frame's lanes, graph and program builds, and
-# DCLF's jobs run on it.
+# CS's executor (src/RenderGraph/Async/Lanes.h): the frame's lanes, graph and program builds, and DCLF's jobs run on it. The scheduler
+# under it is SSETaskSchedulingFramework's (extern/SSETaskSchedulingFramework), shared with every plugin that uses the framework and with
+# Skyrim's job lists. CS's copy is one candidate in its provider election (Scheduling::TaskFramework). It is built on OMS's
+# TbbScheduler, from the target that FrameExecutor defines.
 include(${CMAKE_CURRENT_LIST_DIR}/FrameExecutor.cmake)
-target_link_libraries(${PROJECT_NAME} PRIVATE FrameExecutor)
+include(${CMAKE_SOURCE_DIR}/extern/SSETaskSchedulingFramework/cmake/TSFEmbed.cmake)
+target_link_libraries(${PROJECT_NAME} PRIVATE FrameExecutor tsf::embedded)
 if(CS_ORG_D3D12)
     # d3d12.h and the DXGI headers of the DirectX-Headers package come with BasicRHI (Microsoft::DirectX-Headers).
     target_compile_definitions(${PROJECT_NAME} PRIVATE CS_ORG_HAS_D3D12=1)

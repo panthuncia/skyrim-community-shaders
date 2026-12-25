@@ -19,12 +19,12 @@ namespace org::runtime
 namespace RenderGraph::Frame
 {
 	/**
-	 * @brief CS's one executor: OMS's oneTBB scheduler. Made on first use and never destroyed, because joining
-	 * threads in a DLL's static destruction is unreliable. The process's CPUs less the hot threads (the main thread, and the render
-	 * thread or DXVK's command-stream thread in graph mode) are split between the host threads that run Skyrim's job lists
-	 * (Scheduling::EngineJobs) and the oneTBB workers. Frame-critical jobs and the Coordinator and Scene strands run at high priority,
-	 * Preparation at normal, Background at low (a quarter of the workers, all while no world frame renders), Streaming on two
-	 * blocking threads at the lowest priority. Host threads also take Preparation jobs while no list waits.
+	 * @brief CS's one executor, on the scheduler it shares with other plugins (Scheduling::TaskFramework). Made on first use and never
+	 * destroyed, because joining threads in a DLL's static destruction is unreliable. The process's CPUs less the hot threads (the main
+	 * thread, and the render thread or DXVK's command-stream thread in graph mode) are split between the host threads that run Skyrim's
+	 * job lists and the oneTBB workers. Frame-critical jobs and the Coordinator and Scene strands run at high priority, Preparation at
+	 * normal, Background at low (a quarter of the workers, all while no world frame renders), Streaming on two blocking threads at the
+	 * lowest priority. Host threads also take Preparation jobs while no list waits. Other plugins' tasks get at most half of each.
 	 */
 	Executor& SharedExecutor();
 

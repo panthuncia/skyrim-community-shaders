@@ -1,10 +1,8 @@
 // Lanes: CS's shared scheduler and the lanes that run on it.
 #include "RenderGraph/Async/Lanes.h"
 
-#include "EnginePorts/Engine.h"
 #include "RenderGraph/Fatal.h"
-#include "Utils/Switches.h"
-#include "Scheduling/EngineJobs.h"
+#include "Scheduling/TaskFramework.h"
 
 #include <ORGModuleServices/Async/SchedulerTaskService.h>
 #include <Render/Runtime/ITaskService.h>
@@ -16,17 +14,6 @@
 
 namespace RenderGraph::Frame
 {
-	namespace
-	{
-		// The threads outside the scheduler that run most of the time: the main thread, and in graph mode
-		// the native render thread or guest's DXVK command-stream thread. GraphMode is read once and is set at plugin load, before
-		// the scheduler's first use.
-		unsigned HotThreads()
-		{
-			return Engine::GraphMode() ? 2u : 1u;
-		}
-	}
-
 	unsigned SharedWorkers()
 	{
 		return SharedExecutor().Workers();
@@ -36,26 +23,19 @@ namespace RenderGraph::Frame
 	{
 		// Never destroyed, because joining threads in a DLL's static destruction, under the loader lock after ExitProcess ended them, is unreliable.
 		static auto* executor = [] {
-			Executor::Desc desc;
-			const unsigned hot = HotThreads();
-			desc.hotThreads = hot;
-			desc.namePrefix = "CS";
-			// Skyrim's job lists (Scheduling::EngineJobs) run on host threads, a fixed set out of the workers, which take Preparation
-			// jobs while no list waits (one stays free for the lists). Two workers stay at least: a frame values job may wait for its
-			// turn behind another frame job, which then needs a second worker.
-			const unsigned free = Executor::DefaultWorkers(desc.hotThreads);
-			desc.hostThreads = Scheduling::EngineJobs::HostThreads(free);
-			desc.workers = free > desc.hostThreads + 2 ? free - desc.hostThreads : 2u;
-			auto* made = new Executor(std::move(desc));
-			// No world frame renders before the first one does: the startup compiles may take every worker (Q-2). FrameDriver sets it
-			// from each render frame's snapshot from then on.
-			made->SetBackgroundWide(true);
+			const auto& framework = Scheduling::TaskFramework::Get();
+			auto* made = new Executor(*framework.api, framework.client);
+			const auto& budget = made->Budget();
+			// The budget is fixed at the scheduler's first use in the process, by whichever plugin, so CS's render thread may have come too late.
+			if (budget.hotThreads < 1 + framework.hotThreads)
+				logger::warn("[Scheduler] another plugin started the shared scheduler before CS connected: it counts {} hot threads, not {}", budget.hotThreads,
+					1 + framework.hotThreads);
 			// cs-test reads the CPU count from this line and checks it against the run's affinity.
 			logger::info(
 				"[Scheduler] oneTBB: {} CPUs, {} workers ({} hot threads); at once: {} frame-critical, {} preparation, {} background ({} while no world "
 				"frame renders) jobs; {} host threads for Skyrim's job lists, which also take preparation jobs (all but one); {} blocking threads",
-				Executor::ProcessCpus(), made->Workers(), hot, made->FrameJobs(), made->Workers(Executor::Preparation.domain), made->BackgroundLimit(),
-				made->Workers(), made->HostJobs(), made->Workers(Executor::Streaming.domain));
+				budget.cpus, budget.workers, budget.hotThreads, made->FrameJobs(), made->Workers(Executor::Preparation.domain), made->BackgroundLimit(),
+				made->Workers(), budget.hostThreads, made->Workers(Executor::Streaming.domain));
 			return made;
 		}();
 		return *executor;

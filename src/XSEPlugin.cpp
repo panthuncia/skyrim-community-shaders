@@ -47,7 +47,7 @@
 #include "Simulation/Lane/Physics.h"
 #include "Simulation/Publication.h"
 #include "Simulation/Step.h"
-#include "Scheduling/EngineThreads.h"
+#include "Scheduling/TaskFramework.h"
 #include "Testing/LodCoverage.h"
 #include "Testing/PageHeapReads.h"
 #include "Testing/Testing.h"
@@ -176,6 +176,12 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 		}
 	case SKSE::MessagingInterface::kPostLoad:
 		{
+			// First, before anything can use the scheduler: every plugin is loaded, so SSETaskSchedulingFramework's copies elect the one that runs
+			// it and takes over Skyrim's job lists, before Main's init makes the JobThreads.
+			if (errors.empty())
+				Scheduling::TaskFramework::Connect();
+			else
+				Scheduling::TaskFramework::ElectOnly();
 			// Every SKSE plugin is loaded: the other mods CS works around.
 			Compat::Detect();
 			Compat::LocalMapUpgrade::Listen();
@@ -249,8 +255,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				globals::OnDataLoaded();
 				// The render thread's watchdog, from the first Present after the data loaded (HangWatchdog.h).
 				HangWatchdog::Start();
-				Scheduling::EngineThreads::RaiseServingThread();
-				Scheduling::EngineJobs::LogEngineState();
+				Scheduling::EngineJobs::OnDataLoaded(*Scheduling::TaskFramework::Get().engineJobs);
 				Simulation::Lane::OnDataLoaded();
 				Diagnostics::RefWatch::Install();
 				Simulation::Physics::OnDataLoaded();
@@ -386,6 +391,8 @@ bool Load()
 		errors.push_back(errorMessage);
 	};
 
+	Scheduling::TaskFramework::Prepare();
+
 	if (!LoadLibrary(L"Data/SKSE/Plugins/EngineFixes.dll")) {
 		pushMissingDllError(stl::utf16_to_utf8(L"Data/SKSE/Plugins/EngineFixes.dll").value_or("<unicode conversion error>"s));
 	}
@@ -409,8 +416,6 @@ bool Load()
 		Testing::MenuUnderlay::Install();
 		// Test runs: the test commands' engine hooks.
 		Testing::InstallCommandHooks();
-		// Before Main's init makes the JobThreads, so every job list is counted from its first Begin.
-		Scheduling::EngineJobs::Install();
 		// With the simulation lane or without it, as the setting says.
 		Simulation::Install();
 		Simulation::Publication::Install();

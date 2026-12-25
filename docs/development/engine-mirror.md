@@ -40,7 +40,7 @@ the scene path: a miss is a write hook coverage gap.
 ## Adding a value
 
 1. Find the engine's writer. If SWF has no hook for it, add one to SWF as a hook family (`include/swf/swf.h`, the family plan
-   in `src/families/Calls.cpp`, `tests/abi_layout.cpp`, the CHANGELOG, an `SWF_ABI_MINOR` bump), not a CS-local detour.
+   in `src/families/Calls.cpp`, `tests/abi_layout.cpp`, the CHANGELOG, an `SWF_ABI_MINOR` bump and a new version in `cmake/SWFVersion.cmake`), not a CS-local detour.
 2. Subscribe to it, compare the value before and after, and on a change write the record and name the rows that read it.
 3. Read the record downstream. Handle `OutOfWorld`, and count `Unknown` with a `Miss` kind.
 4. Run `native-vulkan+native-tour` and `native-vulkan+quick` with `dclf.mirror_strict=true`.

@@ -83,9 +83,8 @@ namespace Compat::SimpleDualSheath
 	{
 		if (!IsLoaded(Mod::SimpleDualSheath))
 			return;
-		const auto* api = SceneRenderer::SceneWriter::Api();
-		if (!api || api->abiMinor < 2 || !SceneRenderer::SceneWriter::Has(SWF_CAP_STRUCTURE)) {
-			logger::warn("[Compat] Simple Dual Sheath: SceneWriterFramework has no attach events or no writes; its sheathed left-hand weapons stay hidden in the render graph modes");
+		if (!SceneRenderer::SceneWriter::Has(SWF_CAP_STRUCTURE)) {
+			logger::warn("[Compat] Simple Dual Sheath: SceneWriterFramework has no attach events; its sheathed left-hand weapons stay hidden in the render graph modes");
 			return;
 		}
 		if (!SceneRenderer::SceneWriter::Subscribe(SWF_EVENT_CHILD_ATTACHED, &OnChildAttached))

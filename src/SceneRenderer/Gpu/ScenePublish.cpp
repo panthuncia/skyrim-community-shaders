@@ -1589,8 +1589,7 @@ namespace SceneRenderer::ScenePublish
 
 	void SubscribeWriters()
 	{
-		const auto* api = SceneWriter::Api();
-		if (!api || api->abiMinor < 8 || !SceneWriter::SubscribeCall(SWF_HOOK_PARTICLES_JOB, &OnParticlesJob, SWF_PHASE_PRE | SWF_PHASE_POST) ||
+		if (!SceneWriter::SubscribeCall(SWF_HOOK_PARTICLES_JOB, &OnParticlesJob, SWF_PHASE_PRE | SWF_PHASE_POST) ||
 			!SceneWriter::SubscribeCall(SWF_HOOK_UPDATE_CELL_NODE, &OnUpdateCellNode, SWF_PHASE_PRE | SWF_PHASE_POST) ||
 			!SceneWriter::SubscribeCall(SWF_HOOK_ADD_LIGHT, &OnAddLight, SWF_PHASE_POST) || !SceneWriter::SubscribeCall(SWF_HOOK_ADD_BSLIGHT, &OnAddBSLight, SWF_PHASE_POST) ||
 			!SceneWriter::SubscribeCall(SWF_HOOK_REMOVE_LIGHT, &OnRemoveLight, SWF_PHASE_PRE | SWF_PHASE_POST) ||
@@ -1600,7 +1599,7 @@ namespace SceneRenderer::ScenePublish
 			!SceneWriter::SubscribeCall(SWF_HOOK_REFERENCE_DISABLE, &OnReferenceFade, SWF_PHASE_POST) ||
 			!SceneWriter::SubscribeCall(SWF_HOOK_REFERENCE_ENABLE, &OnReferenceFade, SWF_PHASE_POST))
 			::RenderGraph::Fatal("simulation snapshot",
-				"the scene family needs SceneWriterFramework's particles job, root update and light queue calls (ABI minor 8)");
+				"the scene family needs SceneWriterFramework's particles job, root update and light queue calls");
 	}
 
 	void NoteLightWritten(const void* a_niLight)

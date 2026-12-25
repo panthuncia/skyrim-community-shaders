@@ -3,46 +3,26 @@
 #include <atomic>
 #include <cstdint>
 
-// Skyrim's job lists as tasks on CS's scheduler.
-//
-// The engine's job system is id Tech 5's job lists: JobList::Begin hands a list to Submit, which runs it inline or
-// dispatches it (NotifyJobThreadForBegin). A worker signs up, runs RunJobsInternal, which claims entries one at a time and
-// calls fn(data), and signs off. JobList::Finish waits for the list and clears it.
-//
-// Dispatch makes a list into tasks on the scheduler's host threads: each signs up, runs the list and signs off, and a task that
-// passes a sync point others stalled at enqueues one task for each of them, within a bound per round. The host threads are a
-// fixed set, because the engine keeps per-thread state in tables of fixed size (TES's per-thread task queues hold 10, AE 13238),
-// so the oneTBB workers, any of which may take any task, cannot run the lists. The wait is replaced whole: a host thread runs
-// the list's unclaimed entries, as a JobThread helps, then every waiter blocks on the list's progress, never spinning. Main's
-// init makes one JobThread, which no list reaches. Host threads get the scrap heap and Havok's thread memory before their first
-// job.
-//
-// Every list round (Begin to its Clear) is still counted and checked against the engine's own bookkeeping: every entry before
-// the end marker claimed and run once, every signal count at zero, every sign-up signed off. With the stall probe on (AE), the
-// probe's frame-job thunks are compared with the hook's counts at each update's end. A mismatch is fatal. Installed in every
-// mode, not in VR.
+#include <tsf/tsf_engine.h>
+
+// What CS needs from Skyrim's job lists, which SSETaskSchedulingFramework runs as tasks on the scheduler's host threads
+// (extern/SSETaskSchedulingFramework, src/engine/EngineJobs.h): an observer that makes the render-safe barrier, traces the lists for the
+// diagnostic capture and checks the stall probe's frame-job thunks against the jobs that ran. The framework checks every list round
+// (Begin to its Clear) against the engine's own bookkeeping, and a mismatch is fatal.
 
 namespace Scheduling::EngineJobs
 {
-	/** @brief The most threads a list runs on: Skyrim's frame and dynamic lists ask for 6 workers (AE 0x142011e48). */
-	inline constexpr unsigned kListThreads = 6;
+	/**
+	* @brief Adds CS's observer, when the framework runs the job lists. Main thread, at kPostLoad after the election, before Main's init makes
+	* the JobThreads, so every job list is seen from its first Begin.
+	*/
+	void Attach(const TSF_EngineJobsApi& a_api);
 
 	/**
-	* @brief The scheduler's host threads for a_workers workers (before the host threads come out of them): half, at least 2 and
-	* at most kListThreads, and 3 for 2 workers; 0 when Install wrote nothing. Any thread, after Install.
+	* @brief The framework's own checks, which also raise the thread that serves the frame's lists above the workers, then finds the lists the
+	* render-safe barrier needs. Fatal when they are not as expected. Main thread, at kDataLoaded.
 	*/
-	unsigned HostThreads(unsigned a_workers) noexcept;
-
-	/**
-	* @brief Writes the hooks and raises the main thread above normal. Main thread, at plugin load, before Main's init makes the
-	* JobThreads. Fatal when a site's bytes are not the engine's. Installs nothing on runtimes other than AE 1.6.1170 and SE
-	* 1.5.97, or in VR: there the JobThreads run the lists.
-	*/
-	void Install();
-
-	/** @brief Logs the job threads' count, iMaxJobThreads and the JobThread callbacks; fatal unless one JobThread was made. Main
-	* thread, at kDataLoaded. */
-	void LogEngineState();
+	void OnDataLoaded(const TSF_EngineJobsApi& a_api);
 
 	/** @brief Whether the calling thread runs a Skyrim job list's entries now: a host thread, or a list's Begin thread running it inline. Any thread. */
 	bool InJob() noexcept;

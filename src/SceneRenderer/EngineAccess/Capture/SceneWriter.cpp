@@ -10,8 +10,8 @@ namespace SceneRenderer::SceneWriter
 	namespace
 	{
 		std::atomic<const SWF_Api*> api{ nullptr };
-		// The oldest provider DCLF runs on: SWF_HOOK_LIGHTING_ACCEPTS_EFFECT_DATA.
-		constexpr std::uint32_t kMinAbiMinor = 18;
+		// The oldest provider DCLF runs on, of the headers' ABI major.
+		constexpr std::uint32_t kMinAbiMinor = 0;
 
 		void LogSink(std::int32_t a_level, const char* a_message)
 		{
@@ -55,7 +55,7 @@ namespace SceneRenderer::SceneWriter
 	void Elect()
 	{
 		SWF_Embed_SetLogSink(&LogSink);
-		// The embedded copy's answer is null for a provider older than this build, which another plugin may host.
+		// The embedded copy's answer is null for a provider with an older minor than its own, which DCLF may still run on.
 		const auto* provider = SWF_Embed_OnPostLoad();
 		api.store(provider ? provider : SWF_Connect(kMinAbiMinor), std::memory_order_release);
 	}
@@ -78,9 +78,14 @@ namespace SceneRenderer::SceneWriter
 	{
 		const auto* provider = Api();
 		if (!provider) {
-			if (const auto* older = SWF_Connect(0))
-				return fmt::format("another plugin's SceneWriterFramework is too old: its interface is {0}.{1}, DCLF needs {0}.{2} or newer", SWF_ABI_MAJOR, older->abiMinor, kMinAbiMinor);
-			return "no SceneWriterFramework provider (see the [SWF] log lines)";
+			// CS's copy is a candidate, so only a pin or an earlier election makes an older one the provider. A newer one may have dropped a
+			// pre-release ABI. A copy of ABI major 1 is not found here; the [SWF] lines name it.
+			if (const auto* other = SWF_FindProvider())
+				return fmt::format("the SceneWriterFramework in {} {} hooks the engine, and it does not serve ABI {}.{}, which DCLF needs. {}", other->hostName,
+					swf::VersionString(other->implVersion), SWF_ABI_MAJOR, kMinAbiMinor,
+					other->abiOldestMajor > SWF_ABI_MAJOR ? "Update CS" :
+															"Update that plugin, or remove PinHost and PinVersion from Data/SKSE/Plugins/SceneWriterFramework.ini");
+			return "no SceneWriterFramework provider for DCLF (see the [SWF] log lines)";
 		}
 		const SWF_Caps missing = kRequiredCaps & ~provider->GetCaps();
 		if (!missing)
