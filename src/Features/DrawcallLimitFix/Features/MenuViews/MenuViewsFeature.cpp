@@ -126,6 +126,11 @@ namespace DCLF::Features::MenuViews
 		Scenes::Native::RenderWorldMembranes();
 	}
 
+	void DrawWorldBlockOut()
+	{
+		Scenes::Native::RenderWorldBlockOut();
+	}
+
 	Api::Feature Feature()
 	{
 		return { .name = "menu views", .install = &Install, .status = &Status };

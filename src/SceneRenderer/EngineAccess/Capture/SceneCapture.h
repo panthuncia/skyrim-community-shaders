@@ -244,6 +244,7 @@ namespace SceneRenderer::SceneCapture
 		std::array<float, 4> landBlend{};
 		bool shadowPasses = false;
 		bool effectData = false;  // a Lighting property has effect data, which adds a membrane pass (EffectDataShapes.h)
+		bool blockOut = false;    // that data has a block-out texture, whose holes the shape's own draw leaves (DeriveForward). Compared as effect data
 
 		// NextSequence at the capture's start. Not compared.
 		std::uint64_t sequence = 0;

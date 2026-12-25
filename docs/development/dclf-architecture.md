@@ -2401,6 +2401,11 @@ Core keeps the ranges, the `kRasterForward` bits, `ForwardSortCS`, the shared ep
         and a few hundred of recording.
 -   **Views.** Main camera and first person's forward part. Shadow views draw no blended Lighting: the caster rule rejects
     alpha-blended properties.
+-   **Block-out hosts.** Effect data with a block-out texture cuts holes into its host: a body dissolves, and the holes show the membrane with the
+    scene behind it. `DeriveForward` gives an opaque host an opaque forward key (`RasterBlockOutHost`), which keeps it out of the
+    Z-prepass, as the engine does. A stage step right before the epoch (`cs.menu-scenes.world-block-out`, `RenderWorldBlockOut`) draws the
+    holes' depth, a little nearer than the host, then the membranes. The epoch draws the hosts first (`kLaneBlockOutHost`), and they
+    fail their depth test in the holes. First person's holes are at the end of its membranes' pass.
 
 ### Refraction
 
@@ -3574,7 +3579,7 @@ families of its own (water, sky with the effects under its root, grass, precipit
 menus' scenes; `Features/`). Each family registers a geometry claim (`Api::GeometryClaimContribution`) for what it draws
 outside the set. What no one draws is a gap:
 -   **Classes DCLF refuses**: another shader's object that no family claims,
-    a membrane with a block-out texture, a skinned multi-index shape with a layer, and an object whose geometry buffer has neither a
+    a skinned multi-index shape with a layer, and an object whose geometry buffer has neither a
     stable place nor a followed copy (`UnstableBuffer`). The log names them, each name once and up to
     16 a reason, hidden objects apart (`RefusedNames`). A name may be of an object of which nothing would show, such as an unused
     overlay slot.

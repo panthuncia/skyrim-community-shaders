@@ -330,7 +330,8 @@ namespace SceneRenderer::Direct
 		/** @brief A forward draw's sort key, as in ForwardSortCS.hlsl. */
 		struct ForwardDraw
 		{
-			std::uint32_t phase = 0;  // 1: the engine's grouped alphas (kLaneForwardLast), after every other forward draw
+			// 0: the block-out hosts (kLaneBlockOutHost), before the rest. 2: the engine's grouped alphas (kLaneForwardLast), after it.
+			std::uint32_t phase = 1;
 			float depth = 0.0f;
 			std::uint32_t group = 0;
 			std::uint32_t ordinal = 0;  // 0 for a plain draw
@@ -668,7 +669,7 @@ namespace SceneRenderer::Direct
 					ForwardDraw draw{};
 					draw.object = object;
 					draw.bucket = batch.pipelineBucket ? batch.pipelineBucket[lane] : 0u;
-					draw.phase = (FlagsOf(batch, lane) & kLaneForwardLast) ? 1u : 0u;
+					draw.phase = (FlagsOf(batch, lane) & kLaneBlockOutHost) ? 0u : (FlagsOf(batch, lane) & kLaneForwardLast) ? 2u : 1u;
 					const std::uint32_t laneWord = culled->objectWords[k];
 					const std::uint32_t mask = MaskOf(*culled, k);
 					if (object < a_bindings.sortRows.size()) {

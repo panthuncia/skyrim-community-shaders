@@ -1045,9 +1045,9 @@ namespace SceneRenderer::Scene
 		// As Terrain Blending's replay sets it.
 		if (descriptors.terrainGroup)
 			rasterFlags |= PackTerrainRasterFlags(descriptors.terrainGroup, descriptors.terrainGroup == 1 ? 1u : 0u, 1u);
-		// As the engine's blended draw (FUN_1414b39d0) leaves it.
+		// As the engine's blended draw (FUN_1414b39d0) leaves it, or its block-out group for a block-out host.
 		if (descriptors.forward)
-			rasterFlags |= PackForwardRasterFlags(descriptors.forwardBlendMode, kForwardWriteMode, descriptors.forwardDepthTest, descriptors.forwardDepthWrite);
+			rasterFlags |= PackForwardRasterFlags(descriptors.forwardBlendMode, descriptors.forwardWriteMode, descriptors.forwardDepthTest, descriptors.forwardDepthWrite);
 		if (descriptors.forward && descriptors.forwardDecalGroup)
 			rasterFlags |= ((decalBiasMode[descriptors.forwardDecalGroup & 3] & 15u) << kRasterDepthBiasShift) | kRasterDecalNudge;
 		if (descriptors.refraction)

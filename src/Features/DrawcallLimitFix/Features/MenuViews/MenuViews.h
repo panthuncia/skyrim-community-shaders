@@ -16,4 +16,7 @@ namespace DCLF::Features::MenuViews
 
 	/** @brief The world's membrane passes at the main pass's membrane group (MenuScenesMembranes.cpp, RenderWorldMembranes). Render thread. */
 	void DrawWorldMembranes();
+
+	/** @brief The holes and membranes of the world's block-out hosts, right before the forward epoch (RenderWorldBlockOut). Render thread. */
+	void DrawWorldBlockOut();
 }

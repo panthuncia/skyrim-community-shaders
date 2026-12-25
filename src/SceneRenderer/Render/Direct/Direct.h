@@ -125,6 +125,8 @@ namespace SceneRenderer::Direct
 		kLaneForwardLast = 1u << 13,
 		// A refraction key: drawn into the refraction normals, never with the forward draws.
 		kLaneRefraction = 1u << 14,
+		// A block-out host's key (RasterBlockOutHost): opaque, drawn before the other forward draws.
+		kLaneBlockOutHost = 1u << 15,
 		// A Sun lane's sun caster exclusion (DrawInput::sunCasterExclusion), shifted. Feature object bits stay below 1 << 8.
 		kLaneSunCasterExclusionShift = 16,
 		kLaneSunCasterExclusionMask = 0xFFu << kLaneSunCasterExclusionShift,

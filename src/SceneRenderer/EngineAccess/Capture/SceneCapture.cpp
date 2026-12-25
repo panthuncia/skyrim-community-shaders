@@ -208,7 +208,7 @@ namespace SceneRenderer::SceneCapture
 		d |= std::memcmp(projected.data(), a_o.projected.data(), sizeof(projected)) != 0 ? kProjected : 0u;
 		d |= std::memcmp(landBlend.data(), a_o.landBlend.data(), sizeof(landBlend)) != 0 ? kLandBlend : 0u;
 		d |= shadowPasses != a_o.shadowPasses ? kShadowPasses : 0u;
-		d |= effectData != a_o.effectData ? kEffectData : 0u;
+		d |= (effectData != a_o.effectData || blockOut != a_o.blockOut) ? kEffectData : 0u;
 		return d;
 	}
 
@@ -368,8 +368,10 @@ namespace SceneRenderer::SceneCapture
 			landBlend = a_o.landBlend;
 		if (a_f & kShadowPasses)
 			shadowPasses = a_o.shadowPasses;
-		if (a_f & kEffectData)
+		if (a_f & kEffectData) {
 			effectData = a_o.effectData;
+			blockOut = a_o.blockOut;
+		}
 		writer = 2;
 		writtenFrame = SceneClock::Step();
 	}
@@ -639,6 +641,8 @@ namespace SceneRenderer::SceneCapture
 			r.lighting = true;
 			r.shadowPasses = lighting->shadowMapOrMaskPasses.head != nullptr;
 			r.effectData = lighting->effectData != nullptr;
+			// The property flag that adds no membrane pass (bit 17) adds no holes either.
+			r.blockOut = r.effectData && lighting->effectData->blockOutTexture && !(r.flags & (1ull << 17));
 			r.alpha = a_property.alpha;  // GetRenderPasses' update carries it
 			r.emissive = lighting->emissiveColor;
 			const auto& params = lighting->projectedUVParams;

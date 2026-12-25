@@ -8,7 +8,8 @@
 // stages' PerTechnique, PerMaterial and PerGeometry, the alpha test reference), CS's permutation block, its textures' and samplers'
 // heap indices and its geometry are one latch region; a skinned draw's palettes are another (Common/Skinned.hlsli). Under
 // EFFECT_ORG_OBJECT_ROWS the draw is a scene object's (a world membrane): the vertex stage reads its placement row and palettes by
-// object slot, the ones the object itself is drawn with, so both land on the same depth. FrameBuffer
+// object slot, the ones the object itself is drawn with, so both land on the same depth. EFFECT_ORG_HOLES is the depth-only
+// draw of the holes a membrane's block-out texture cuts into its host. FrameBuffer
 // (the engine's VS_PerFrame), SharedData and FeatureData are the shared constants. The world's CS features are off, as in
 // Lighting.hlsl's ORG build.
 #	define EFFECT_ORG
@@ -1295,6 +1296,12 @@ PS_OUTPUT main(PS_INPUT input)
 {
 	PS_OUTPUT psout = (PS_OUTPUT)0;
 
+#	if defined(EFFECT_ORG_HOLES)
+	// The depth-only draw of a block-out texture's holes (MenuScenesNative.cpp, AddHoles): Utility.hlsl's GRAYSCALE_MASK test.
+	if (TexBaseSampler.Sample(SampBaseSampler, input.TexCoord0.xy).y < AlphaTestRefRS)
+		discard;
+	return psout;
+#	else
 	float4 fogMul = 1;
 #	if !defined(MULTBLEND)
 	fogMul.xyz = input.FogAlpha;
@@ -1827,6 +1834,7 @@ PS_OUTPUT main(PS_INPUT input)
 	psout.Diffuse.w = 1.0;
 #	endif
 	return psout;
+#	endif  // EFFECT_ORG_HOLES
 }
 #	if defined(DCLF_PULLED)
 // The permutation block (b4) as the draw's pipeline row holds it (the vertex stage's DCLFPermutationStatics).

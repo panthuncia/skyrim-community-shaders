@@ -455,7 +455,7 @@ namespace SceneRenderer::Scene
 			kClassification | kBinding | kShadingRow,  // projected UV: for a material port, what it classifies by
 			kShadingRow,                               // land blend
 			kClassification | kBinding,                // shadow passes
-			kClassification,                           // effect data: the evaluation lists the shape (ListDependents)
+			kClassification | kBinding,                // effect data: the evaluation lists the shape (ListDependents), and a block-out texture moves its host to the forward draws
 		};
 		static_assert(SceneCapture::GeometryRecord::kRanges == 1u << 9 && SceneCapture::PropertyRecord::kEffectData == 1u << 12);
 	}

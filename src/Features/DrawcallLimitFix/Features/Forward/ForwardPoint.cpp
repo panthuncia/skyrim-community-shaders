@@ -3,6 +3,7 @@
 // off it) commits, every world frame, even when the forward epoch does not run.
 
 #include "Features/DrawcallLimitFix/Features/Forward/Forward.h"
+#include "Features/DrawcallLimitFix/Features/MenuViews/MenuViews.h"
 
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "SceneRenderer/Extensions/Triggers.h"
@@ -30,6 +31,8 @@ namespace DCLF::Features::Forward
 			if (!std::exchange(logged, true))
 				logger::info("[DCLF] forward: the main pass's blended draw came before the water (the camera is under water)");
 		}
+		// The forward epoch draws the hosts after it.
+		MenuViews::DrawWorldBlockOut();
 		// The stages before the blended draw end here, in frame order: DCLF's water epochs may have split deferred+water.
 		for (const auto stage : { ::RenderGraph::Frame::SegmentId::Deferred, ::RenderGraph::Frame::SegmentId::Water, ::RenderGraph::Frame::SegmentId::PostWater })
 			(void)FrameAnchors::TapPoint(stage);

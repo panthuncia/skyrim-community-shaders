@@ -935,6 +935,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(property->material)) {
 				f.normalTexture = material->normalTexture.get();
 				f.diffuseTexture = material->diffuseTexture.get();
+				if (f.data && f.data->blockOutTexture) {
+					const auto* shaders = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
+					const std::uint32_t buffer = shaders ? shaders->textureTransformCurrentBuffer & 1u : 0u;
+					const auto &offset = material->texCoordOffset[buffer], &scale = material->texCoordScale[buffer];
+					f.textureTransform = { offset.x, offset.y, scale.x, scale.y };
+				}
 			}
 		}
 		if (const auto* alpha = runtime.alphaProperty.get()) {
@@ -1001,24 +1007,31 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		return MembranePassOf(FactsOf(a_geometry));
 	}
 
+	bool CutsHoles(const MembraneFacts& a_facts)
+	{
+		return a_facts.data && a_facts.data->blockOutTexture;
+	}
+
 	namespace
 	{
-		/** @brief The membrane pass of a_geometry as BSEffectShader's Setup functions would bind it (the material is the Lighting property's). */
-		bool ComputeMembrane(const Inputs& a_in, const MembraneFacts& a_facts, EffectResult& a_out, std::string& a_why)
+		/**
+		 * @brief The membrane pass of a_geometry as BSEffectShader's Setup functions would bind it (the material is the Lighting property's).
+		 * With a_holes, the pass of its block-out texture's holes instead: the same vertex stage, so both land on the same depth, with that
+		 * texture under the material's own texture transform.
+		 */
+		bool ComputeMembrane(const Inputs& a_in, const MembraneFacts& a_facts, EffectResult& a_out, std::string& a_why, bool a_holes = false)
 		{
 			namespace EF = Effects::EffectFlag;
 			a_out = {};
-			const std::uint32_t d = MembranePassOf(a_facts);
+			a_out.holes = a_holes;
+			std::uint32_t d = MembranePassOf(a_facts);
+			if (a_holes)
+				d &= EF::Membrane | EF::Texture | EF::TexCoord | EF::Vc | EF::Skinned | EF::Normals | EF::BinormalTangent;
 			if (!d || !a_facts.material || !a_facts.fadeBound) {
 				a_why = "not a membrane pass of a Lighting property with a material and a fade node";
 				return false;
 			}
 			const auto& data = *a_facts.data;
-			// A block-out texture adds a Utility pass.
-			if (data.blockOutTexture) {
-				a_why = std::format("a membrane with a block-out texture (pass {:#x})", d);
-				return false;
-			}
 			// The descriptors as SetupTechnique splits them (FUN_141521300, FUN_141521310) and State::ModifyShaderLookup clears them.
 			constexpr std::uint32_t kPermutationBits = EF::GrayscaleToColor | EF::GrayscaleToAlpha | EF::IgnoreTexAlpha;
 			a_out.pass = d;
@@ -1044,7 +1057,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				record.filterModes[a_slot] = a_filter;
 				record.textureWritten |= 1u << a_slot;
 			};
-			bind(0, data.baseTexture.get(), 3, 3);
+			bind(0, a_holes ? data.blockOutTexture.get() : data.baseTexture.get(), 3, 3);
 			if (!(d & EF::Normals))
 				bind(1, a_facts.normalTexture, 3, 3);
 			if (d & EF::AlphaTest)
@@ -1073,10 +1086,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			}
 			{
 				float* texcoord = Variable(vs2, vsLayout, Effects::kEffectVSTexcoordOffsetMembrane);
-				texcoord[0] = data.uOffset;
-				texcoord[1] = data.vOffset;
-				texcoord[2] = data.uScale;
-				texcoord[3] = data.vScale;
+				const std::array<float, 4> transform = a_holes ? a_facts.textureTransform : std::array<float, 4>{ data.uOffset, data.vOffset, data.uScale, data.vScale };
+				std::ranges::copy(transform, texcoord);
 				// PosAdjust: the camera offset's z, then the fade node's bound bottom and height.
 				const auto& bound = *a_facts.fadeBound;
 				float* posAdjust = Variable(vs2, vsLayout, Effects::kEffectVSPosAdjust);
@@ -1142,8 +1153,14 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			// membrane setup culls back faces and turns the alpha test off; SetupGeometry writes mode 11 for a hint 3 pass.
 			a_out.depth = 1;
 			a_out.depthBias = a_closestPoint ? 11u : 10u;
-			a_out.cull = 1;
 			a_out.write = 11;
+			// With a block-out texture the membrane takes accumulation hint 16 instead. That group writes mode 1, and the membrane setup
+			// gives it bias mode 1, the holes' own.
+			if (CutsHoles(a_facts)) {
+				a_out.depthBias = 1;
+				a_out.write = 1;
+			}
+			a_out.cull = 1;
 			a_out.alphaRef = 0.0f;
 			return true;
 		}
@@ -1271,7 +1288,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// The passes GetRenderPasses registers: the depth pass takes what writes depth and is not blended, a shadow map its casters.
 		std::uint32_t technique = 0;
 		if (a_view.view == View::MenuDepth) {
-			if (!property->flags.any(Flag::kZBufferWrite) || BlendedList(a_geometry) || property->flags.any(Flag::kDecal, Flag::kDynamicDecal))
+			// A block-out host is drawn after its holes, so it is in no depth pass.
+			if (!property->flags.any(Flag::kZBufferWrite) || BlendedList(a_geometry) || property->flags.any(Flag::kDecal, Flag::kDynamicDecal) ||
+				(property->effectData && property->effectData->blockOutTexture))
 				return false;
 			technique = ShadowUtilityTechnique(flags, testing) | ShadowModeBits(0xC);
 		} else if (a_view.view == View::LocalMap) {
@@ -1666,7 +1685,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (!Family::DescribeStates(a_draw.key, Pipeline::EngineBlendState(a_state.blend, 0, a_state.write, 0), Pipeline::EngineDepthStencilState(a_state.depth, a_state.stencil),
 					Pipeline::EngineRasterState(0, a_state.cull, a_state.depthBias, 0)))
 				return "a depth-stencil, blend or rasterizer state with no description";
-			if (a_draw.intoHdrUi)
+			// A draw that writes no colour covers nothing.
+			if (a_draw.intoHdrUi && a_state.write)
 				WriteCoverage(a_draw.key);
 			return nullptr;
 		}
@@ -1752,7 +1772,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			state = StateOf(a_geometry, *a_geometry.GetGeometryRuntimeData().shaderProperty.get(), false, a_targets[0]);
 			// A blended decal (hint 3) draws in the membrane group's state (FUN_1414b3d50): depth tested, not written, bias mode 10, one
 			// more with the closest point sort. Checked against the engine's draws of a loading model's face paint, brows and hairline.
-			if (DecalGroup(a_geometry) == 3) {
+			// A block-out host is in the hosts' group instead, with depth written and no bias.
+			if (DecalGroup(a_geometry) == 3 && !CutsHoles(FactsOf(a_geometry))) {
 				state.depth = 1;
 				state.depthBias = a_in.closestPoint ? 11u : 10u;
 			}
@@ -1876,8 +1897,10 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			}
 			if (a_facts && a_facts->object)
 				draw.key.variant = kEffectObjectRowsVariant;
-			else if (draw.intoHdrUi && !a_state.blend)
+			else if (draw.intoHdrUi && !a_state.blend && !a_result.holes)
 				draw.key.variant = kEffectOpaqueVariant;
+			if (a_result.holes)
+				draw.key.variant |= kEffectHolesVariant;
 			bool building = false;
 			draw.program = SceneDraws::EffectProgram(draw.key, *shader, &building);
 			if (!draw.program)
@@ -1921,6 +1944,25 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		if (!MembraneStateOf(a_facts, a_closestPoint, state))
 			return "a membrane without effect data";
 		// A world view draws after the deferred composite, where nothing reads the stencil its membranes would write.
+		if (DrawsInWorld(a_run.view))
+			state.stencil = 0;
+		return AddEffect(a_in, *a_facts.geometry, result, state, a_targets, a_run, a_frame, a_detail, a_copied ? &a_facts : nullptr);
+	}
+
+	const char* AddHoles(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, const std::array<std::int32_t, kMaxColours>& a_targets, Run& a_run,
+		std::uint32_t& a_frame, std::string& a_detail)
+	{
+		EffectResult result;
+		if (!ComputeMembrane(a_in, a_facts, result, a_detail, true))
+			return "its block-out constants could not be computed";
+		// BSUtilityShader::SetupGeometry's states for GRAYSCALE_MASK (AE 0x1414fae40): bias mode 1, depth tested and written, no colour, the
+		// property's culling, and the data's reference.
+		DrawState state;
+		state.write = 0;
+		state.depth = 3;
+		state.depthBias = 1;
+		state.cull = a_facts.flags & static_cast<std::uint64_t>(RE::BSShaderProperty::EShaderPropertyFlag::kTwoSided) ? 0u : 1u;
+		state.alphaRef = static_cast<float>(static_cast<std::uint8_t>(a_facts.data->alphaTestRef)) / 255.0f;
 		if (DrawsInWorld(a_run.view))
 			state.stencil = 0;
 		return AddEffect(a_in, *a_facts.geometry, result, state, a_targets, a_run, a_frame, a_detail, a_copied ? &a_facts : nullptr);
@@ -2139,17 +2181,25 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		Walk(a_root, a_camera, planes, -1, visible, groupNodes);
 
 		// The batches first, in registration (scene) order, then the decal groups, then the membrane group (FinishAccumulating's
-		// FUN_1414b3d50, before the blended list).
+		// FUN_1414b3d50), then the block-out holes, their membranes and their hosts (FUN_1414b3390), before the blended list.
+		using PassKind = ScenePass::Kind;
 		std::vector<RE::BSGeometry*> list;
 		std::vector<std::vector<RE::BSGeometry*>> groups(groupNodes.size());
 		std::array<std::vector<RE::BSGeometry*>, 2> decals;  // the opaque and the blended decal groups
+		std::array<std::vector<RE::BSGeometry*>, 2> hosts;   // with holes: the opaque ones, and the blended decals over them
 		for (const auto& v : visible) {
 			if (Undrawn(*v.geometry))
 				continue;
+			const auto facts = FactsOf(*v.geometry);
+			const bool holes = CutsHoles(facts) && MembranePassOf(facts);
 			if (const auto group = DecalGroup(*v.geometry))
-				decals[group - 2].push_back(v.geometry);
-			else if (!BlendedList(*v.geometry))
-				a_out.push_back({ v.geometry, false });
+				(holes && group == 3 ? hosts[1] : decals[group - 2]).push_back(v.geometry);
+			else if (!BlendedList(*v.geometry)) {
+				if (holes)
+					hosts[0].push_back(v.geometry);
+				else
+					a_out.push_back({ v.geometry });
+			}
 			else if (v.group >= 0)
 				groups[static_cast<std::size_t>(v.group)].push_back(v.geometry);
 			else
@@ -2165,11 +2215,22 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			std::ranges::reverse(group);
 			std::ranges::stable_partition(group, isEffect);
 			for (auto* geometry : group)
-				a_out.push_back({ geometry, false });
+				a_out.push_back({ geometry });
 		}
+		std::vector<RE::BSGeometry*> cut;
 		for (const auto& v : visible)
-			if (MembranePassOf(*v.geometry))
-				a_out.push_back({ v.geometry, true });
+			if (const auto facts = FactsOf(*v.geometry); MembranePassOf(facts)) {
+				if (CutsHoles(facts))
+					cut.push_back(v.geometry);
+				else
+					a_out.push_back({ v.geometry, PassKind::Membrane });
+			}
+		for (const auto kind : { PassKind::Holes, PassKind::Membrane })
+			for (auto* geometry : cut)
+				a_out.push_back({ geometry, kind });
+		for (const auto& group : hosts)
+			for (auto* geometry : group)
+				a_out.push_back({ geometry });
 		// The blended list, merge sorted far to near (a stable sort), drawn with the ordered groups (FUN_1414f5330): the last opened
 		// group is the stack's top, drawn whole, in registration order, before the list's head when its bound lies farther.
 		const auto key = [&](const RE::NiBound& a_bound) {
@@ -2185,9 +2246,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (top > 0 && (head == list.size() || key(groupNodes[top - 1]->worldBound) > key(list[head]->worldBound))) {
 				--top;
 				for (auto* geometry : groups[top])
-					a_out.push_back({ geometry, false });
+					a_out.push_back({ geometry });
 			} else
-				a_out.push_back({ list[head++], false });
+				a_out.push_back({ list[head++] });
 		}
 	}
 
@@ -2408,13 +2469,15 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		run->view = View::MenuColour;
 		std::uint32_t frame = ~0u;
 		std::string leftOut;  // the last draw left out of this render, for the log
-		for (const auto& [geometry, membrane] : passes) {
+		for (const auto& [geometry, kind] : passes) {
 			const auto* property = geometry->GetGeometryRuntimeData().shaderProperty.get();
 			if (!property)
 				continue;
 			std::string detail;
 			const char* why = nullptr;
-			if (membrane)
+			if (kind == ScenePass::Kind::Holes)
+				why = AddHoles(in, FactsOf(*geometry), false, targets, *run, frame, detail);
+			else if (kind == ScenePass::Kind::Membrane)
 				why = AddMembrane(in, FactsOf(*geometry), false, closestPoint, targets, *run, frame, detail);
 			else if (netimmerse_cast<const RE::BSLightingShaderProperty*>(property))
 				why = AddLighting(in, *geometry, targets, *run, frame, detail);
