@@ -31,8 +31,9 @@
 #include "PhysicalSky/CloudConstants.hlsli"
 #include "PhysicalSky/CloudTableList.hlsli"
 
-// The push block (25 words). Each latch is a handle and a byte offset.
-// - CloudTable: the handle table, one uint per PHYSSKY_CLOUD_TABLE entry, at offset 0 of the pass's own buffer.
+// The push block (25 words, 24 with CLOUD_CONSTANT_TABLE). Each latch is a handle and a byte offset.
+// - CloudTable: the handle table, one uint per PHYSSKY_CLOUD_TABLE entry, at offset 0 of the pass's own buffer. With
+//   CLOUD_CONSTANT_TABLE it is a constant buffer view: one handle, no offset.
 // - CloudConstants: the D3D11 b1 bytes (VolumetricCloudCB, 1344 bytes), a constant buffer view: one handle, no offset.
 // - CloudDispatch: the D3D11 b3 bytes (one uint4: StormScreenRect, or VoxelScreenRect in the voxel view).
 // - CloudAmbientVolumeConstants: the D3D11 b2 bytes (CloudAmbientVolumeCB, 32 bytes).
@@ -42,9 +43,14 @@
 // - CloudStorms, LocalNdfWeights, VoxelClouds, LightningSegments: the D3D11 structured buffers' elements, packed at
 //   their D3D11 strides (1840, 16, 96 and 32 bytes).
 // Every program lists all of them, read or not.
+#if defined(CLOUD_CONSTANT_TABLE)
+#	define PHYSSKY_CLOUD_TABLE_ENTRY(X) X(CBUFFER, PhysSkyCloudTable, CloudTable, 0)
+#else
+#	define PHYSSKY_CLOUD_TABLE_ENTRY(X) X(LATCH, PhysSkyCloudTable, CloudTable, 0)
+#endif
 #define PHYSSKY_CLOUD_PUSH(X)                                                  \
 	X(SHARED, ConstantBuffer, Shared, 0)                                       \
-	X(LATCH, PhysSkyCloudTable, CloudTable, 0)                                 \
+	PHYSSKY_CLOUD_TABLE_ENTRY(X)                                               \
 	X(EXTERN, CloudConstantsData, CloudConstants, 1)                           \
 	X(EXTERN_LATCH, CloudDispatchData, CloudDispatch, 3)                       \
 	X(EXTERN_LATCH, CloudAmbientVolumeData, CloudAmbientVolumeConstants, 2)    \
@@ -63,11 +69,13 @@ struct PhysSkyCloudTable
 	PHYSSKY_CLOUD_TABLE(PHYSSKY_CLOUD_TABLE_FIELD)
 };
 #	undef PHYSSKY_CLOUD_TABLE_FIELD
-#endif
 ORG_PUSH_BLOCK(PHYSSKY_CLOUD_PUSH(ORG_HANDLE))
-#if defined(CS_ORG_BINDLESS)
-ORG_RESOURCE(LATCH, PhysSkyCloudTable, CloudTable, 0)
-#	define PHYSSKY_CLOUD_TABLE_STATIC(N) static uint OrgHandle_##N = CloudTable.OrgHandle_##N;
+PHYSSKY_CLOUD_TABLE_ENTRY(ORG_RESOURCE)
+#	if defined(CLOUD_CONSTANT_TABLE)
+#		define PHYSSKY_CLOUD_TABLE_STATIC(N) static uint OrgHandle_##N = ORG_CB(CloudTable).OrgHandle_##N;
+#	else
+#		define PHYSSKY_CLOUD_TABLE_STATIC(N) static uint OrgHandle_##N = CloudTable.OrgHandle_##N;
+#	endif
 PHYSSKY_CLOUD_TABLE(PHYSSKY_CLOUD_TABLE_STATIC)
 #	undef PHYSSKY_CLOUD_TABLE_STATIC
 
@@ -1082,7 +1090,8 @@ enum CloudTableSlot : uint
 float CirrusDensity(float2 position, out float profile)
 {
 	const VolumetricCloudData info = VolumetricCloudBuffer[0];
-#if defined(CS_ORG_BINDLESS)
+	// No program with CLOUD_CONSTANT_TABLE samples the cirrus.
+#if defined(CS_ORG_BINDLESS) && !defined(CLOUD_CONSTANT_TABLE)
 	// Works around a suspected NVIDIA D3D12 driver fault. With the handles loaded at the shader's start, projectCloudAmbient's cirrus
 	// sample read a wrong address and hung the GPU, though the table, descriptors and textures were right. Loading them here avoids it.
 	// The offset is always 0. The compiler can't know that, so it doesn't merge these loads with the ones at the start.

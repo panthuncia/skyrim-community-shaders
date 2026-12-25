@@ -347,6 +347,10 @@ namespace RenderGraph::Engine::ImageSpace
 		// The draw's viewport in its render area, as fractions: scale x and y, then offset x and y. A pass made with the latch
 		// viewport (Spec::latchViewport) draws its quad there, so a new ratio is a new value, not a new registration.
 		std::array<float, 4> viewport{ 1.0f, 1.0f, 0.0f, 0.0f };
+		// The same bytes as srv and frameSrv name, as constant buffer views. The D3D12 shaders read these.
+		std::uint32_t rowsView = 0;
+		std::uint32_t frameView = 0;
+		std::uint32_t padding2[2]{};
 	};
 
 	/** @brief Mirrors OrgEngineSourcesAt in Common/OrgEngineConstants.hlsli. */

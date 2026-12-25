@@ -228,6 +228,11 @@ void ORGVolumetricClouds::Setup(const PhysicalSky& a_feature)
 			const auto equals = text.find(L'=');
 			desc.defines.emplace_back(std::wstring(text.substr(0, equals)), equals == std::wstring_view::npos ? std::wstring() : std::wstring(text.substr(equals + 1)));
 		}
+		if (ReadsConstantTable(static_cast<CloudProgram>(i))) {
+			// The table takes one word instead of two.
+			desc.constantWords = kCloudWords - 1;
+			desc.defines.emplace_back(L"CLOUD_CONSTANT_TABLE", std::wstring());
+		}
 		next->programs[i] = RenderGraph::Programs::Queue("VolumetricClouds", std::move(desc));
 	}
 	next->middleBounds = RenderGraph::Programs::Queue("VolumetricClouds", ComputeProgram::Desc{ .source = kMiddleBoundsShader, .constantWords = kMiddleBoundsWords });

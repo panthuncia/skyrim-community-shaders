@@ -22,6 +22,7 @@
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/RasterProgram.h"
+#include <Render/ConstantViews.h>
 #include <Render/RunReadback.h>
 
 #include <Render/RunRef.h>
@@ -187,6 +188,12 @@ namespace ORGPostChain
 		{
 			return { Base::Latch(a_region.offset) };
 		}
+		/** @brief A region of Builder::ConstantLatch, for a CBUFFER entry. */
+		template <class T>
+		static Bind Constants(const LatchRegion<T>& a_region)
+		{
+			return { Base::Constants(a_region.offset) };
+		}
 	};
 
 	struct FullscreenDraw
@@ -341,6 +348,14 @@ namespace ORGPostChain
 			return { Reserve(static_cast<std::uint32_t>(sizeof(T))) };
 		}
 
+		/** @brief A region a pass may also read as a constant buffer (Bind::Constants), which needs a coarser alignment. */
+		template <class T>
+		LatchRegion<T> ConstantLatch()
+		{
+			static_assert(sizeof(T) % 4 == 0, "a latch region is whole 32-bit words");
+			return { Reserve(static_cast<std::uint32_t>(sizeof(T)), org::ConstantViews::kAlignment) };
+		}
+
 		/** @brief The regions are offsets into a run's region of it. */
 		std::shared_ptr<const org::LatchBlock> LatchBlock() const;
 
@@ -369,7 +384,7 @@ namespace ORGPostChain
 		std::shared_ptr<const ComputeProgram> TakeCompute(std::string a_key, ComputeProgram::Desc a_desc) override;
 
 	private:
-		std::uint32_t Reserve(std::uint32_t a_bytes);
+		std::uint32_t Reserve(std::uint32_t a_bytes, std::uint32_t a_alignment = 16);
 		std::string Step(std::string_view a_step) const;
 		std::optional<std::uint32_t> FixedEntry(const std::array<std::uint32_t, 3>& a_groups);
 		void PublishLatchBytes(std::string_view a_name, std::uint32_t a_offset, std::uint32_t a_size);

@@ -1102,7 +1102,7 @@ namespace RenderGraph::Engine::ImageSpace
 			std::uint32_t sprites = 0;
 			std::uint32_t verticesPerSprite = 0;
 			std::array<float, 4> viewport{ 1.0f, 1.0f, 0.0f, 0.0f };  // the draw's viewport in kMAIN as fractions: scale xy, offset xy
-			std::array<std::uint32_t, 20> unused{};
+			std::array<std::uint32_t, 24> unused{};
 		};
 		static_assert(sizeof(LensFlareSpritesAt) == kLatchStride);
 
@@ -1113,7 +1113,7 @@ namespace RenderGraph::Engine::ImageSpace
 			std::uint32_t vertexSrv = 0, vertexOffset = 0, vertexSize = 0, firstIndex = 0;  // VS b2, then the first index
 			std::uint32_t vertexBuffer = 0, vertexBufferOffset = 0, indexBuffer = 0, indexBufferOffset = 0;  // buffer view refs
 			std::uint32_t layoutLow = 0, layoutHigh = 0, stride = 0, unusedWord = 0;
-			std::array<std::uint32_t, 12> unused{};
+			std::array<std::uint32_t, 16> unused{};
 		};
 		static_assert(sizeof(LensFlareSpriteRecord) == kLatchStride);
 

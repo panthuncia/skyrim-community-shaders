@@ -88,9 +88,9 @@ namespace
 		}
 
 		// The push block: the shared handles, the table, the cloud constants, then the latches in Volumetrics.cs.hlsl's order.
-		static auto push(std::uint32_t a_dispatchRect)
+		static auto push(CloudProgram a_program, std::uint32_t a_dispatchRect)
 		{
-			return std::vector<Bind>{ Bind::Shared(), Bind::Table(), Bind::Constants(kCloudOffset), Bind::Latch(a_dispatchRect), Bind::Latch(kAmbientOffset),
+			return std::vector<Bind>{ Bind::Shared(), ReadsConstantTable(a_program) ? Bind::ConstantTable() : Bind::Table(), Bind::Constants(kCloudOffset), Bind::Latch(a_dispatchRect), Bind::Latch(kAmbientOffset),
 				Bind::Latch(kSingleStormOffset), Bind::Latch(kVoxelUpdateOffset), Bind::Latch(kShadowLightOffset), Bind::Latch(kStormsOffset),
 				Bind::Latch(kWeightsOffset), Bind::Latch(kVoxelsOffset), Bind::Latch(kSegmentsOffset) };
 		}
@@ -101,7 +101,7 @@ namespace
 		auto dispatch(std::string a_name, CloudProgram a_program, std::uint32_t a_entry, std::vector<Bind> a_table,
 			std::uint32_t a_rect = kZeroRectOffset)
 		{
-			builder.Add(AnchorPasses::Dispatch{ .name = std::move(a_name), .program = program(a_program), .bindings = push(a_rect), .gate = a_entry, .table = std::move(a_table) });
+			builder.Add(AnchorPasses::Dispatch{ .name = std::move(a_name), .program = program(a_program), .bindings = push(a_program, a_rect), .gate = a_entry, .table = std::move(a_table) });
 		}
 		auto gatedClear(std::string a_name, const FrameAnchors::Texture& a_target, const float (&a_value)[4], std::uint32_t a_entry)
 		{

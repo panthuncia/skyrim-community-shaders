@@ -26,12 +26,12 @@ namespace ORGPostChain
 		constexpr std::uint32_t kLutGroups = ColorGrading::LUTDim >> 3;
 		constexpr std::size_t kExternalSlots = ColorGrading::kMaxExternalLuts * 2;
 
-		// COLOR_GRADING_RESOURCES, then the ColorGradingFrame latch.
+		// COLOR_GRADING_RESOURCES, then ColorGradingFrame.
 		struct ColorBlock
 		{
 			ShaderBindings::Handle texColor, texLUT, rwLUT, linearSampler;
 			std::array<ShaderBindings::Handle, kExternalSlots> externalLuts;  // TexDisplayLut0-3, then TexFinishingLut0-3
-			ShaderBindings::Latch colorGradingFrame;
+			ShaderBindings::Handle colorGradingFrame;
 		};
 
 		using ExternalTwins = std::array<std::shared_ptr<GraphResources::Texture3D>, kExternalSlots>;
@@ -281,15 +281,15 @@ namespace ORGPostChain
 				auto [bake, grade] = LoadPrograms(a_builder, a_inputs);
 				// Fused, Composite draws the grading after this effect's bake, so this effect draws no image of its own.
 				const bool fused = Grades(a_builder.GetFusion());
-				const auto constants = a_builder.Latch<ColorGrading::ColorCB>();
+				const auto constants = a_builder.ConstantLatch<ColorGrading::ColorCB>();
 				const auto bakeGate = a_builder.Gate();
 				const auto linear = Bind::Handle(sampler.Index());
-				// In COLOR_GRADING_RESOURCES order: colour, LUT, RW LUT, sampler, the external LUTs, then the latch.
+				// In COLOR_GRADING_RESOURCES order: colour, LUT, RW LUT, sampler, the external LUTs, then the constants.
 				const auto bindings = [&](Bind a_color, Bind a_lut, Bind a_rwLut) {
 					std::vector<Bind> list{ a_color, a_lut, a_rwLut, linear };
 					for (const auto& twin : bound)
 						list.push_back(twin ? Bind::Srv(*twin) : Bind::Unused());
-					list.push_back(Bind::Latch(constants));
+					list.push_back(Bind::Constants(constants));
 					return list;
 				};
 				a_builder.Dispatch({ .name = "lut",

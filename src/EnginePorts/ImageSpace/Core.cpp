@@ -97,7 +97,7 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 
 		constexpr std::uint32_t kStencilModes = 40;
-		static_assert(sizeof(ConstantsAt) == 48);
+		static_assert(sizeof(ConstantsAt) == 64);
 		static_assert(sizeof(SourcesAt) == 64);
 
 		/** @brief The engine target a field handle is (Targets::Identify). Empty for anything else: a loaded texture, a CS texture. */

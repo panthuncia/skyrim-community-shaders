@@ -212,9 +212,9 @@ namespace ORGPostChain
 		return found->second.first;
 	}
 
-	std::uint32_t Builder::Reserve(std::uint32_t a_bytes)
+	std::uint32_t Builder::Reserve(std::uint32_t a_bytes, std::uint32_t a_alignment)
 	{
-		const std::uint32_t offset = (state.latchUsed + 15u) & ~15u;
+		const std::uint32_t offset = (state.latchUsed + a_alignment - 1u) & ~(a_alignment - 1u);
 		if (offset + a_bytes > kLatchBytes) {
 			Fail(std::format("the chain's latch is full ({} bytes)", kLatchBytes));
 			return 0;

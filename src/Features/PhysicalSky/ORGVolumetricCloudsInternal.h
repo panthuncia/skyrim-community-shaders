@@ -180,6 +180,15 @@ namespace ORGVolumetricCloudsDetail
 	};
 	inline constexpr auto kCloudProgramCount = static_cast<std::size_t>(CloudProgram::Count);
 
+	/**
+	 * @brief Whether a program reads its handle table as a constant buffer (CLOUD_CONSTANT_TABLE). The full-screen reprojection and filter are
+	 * faster with it on NVIDIA's D3D12 driver. The others keep the raw table, which CirrusDensity needs.
+	 */
+	constexpr bool ReadsConstantTable(CloudProgram a_program)
+	{
+		return a_program >= CloudProgram::Filter && a_program <= CloudProgram::ReprojectFast;
+	}
+
 	/** @brief The run gate's entries: every dispatch, draw, copy group and clear group a frame may take. */
 	enum CloudEntry : std::uint32_t
 	{

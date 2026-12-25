@@ -9,7 +9,7 @@
 // The same constants and LUT are used by the standalone and fused pixel shaders.
 // The standalone one (colorgrading.hlsl) declares TexLUT and GradingSampler in its own resource list, with its push block,
 // before it includes this file. The fused one (Composite) declares them here. Under ORG its push block holds TexLUT and the
-// ColorGradingFrame latch after its own entries, and the grading samples with Composite's LinearSampler, the same linear clamp.
+// ColorGradingFrame constants after its own entries, and the grading samples with Composite's LinearSampler, the same linear clamp.
 #ifdef COMPOSITE_APPLY_LUT
 #	if defined(CS_ORG_BINDLESS)
 #		define OrgHandle_GradingSampler OrgHandle_LinearSampler
@@ -43,17 +43,27 @@ struct FinishingLutSlotCB
 };
 
 // ColorGrading::ColorCB. D3D11: cbuffer ColorCB, at b0 in the fused shader and b1 in the standalone one. ORG: the
-// fields of the ColorGradingFrame latch, read through statics of the same names (Common/OrgResources.hlsli).
+// fields of the ColorGradingFrame constants, read through statics of the same names (Common/OrgResources.hlsli).
 #define COLOR_CB_FIELDS(M, A)                                                                    	A(float4, asccdl, 3)                                                                         	A(float4, liftgammagain, 3) /* lift，gamma，gain */                                          	M(float4, inOutGamma)       /* .z = input gamma, .w = output gamma */                        	M(float4, oklchSaturation)                                                                   	A(float4, oklchColorMixer, 7)                                                                	M(float4, contrast)                                                                          	M(float4, pivot)                                                                             	M(float4, exposureTemperatureTint)                                                           	M(float4, shadows)                                                                           	M(float4, midtones)                                                                          	M(float4, highlights)                                                                        	M(float4, shadowsHighlightsRange) /* shadowBegin, shadowEnd, highlightBegin, highlightEnd */ 	A(float4, tonemapParams, 2)                                                                  	A(float4, inputToWorking, 3)   /* scene RGB → working color space */                         	A(float4, workingToTonemap, 3) /* working → tonemapper native space */                       	A(float4, tonemapToOutput, 3)  /* tonemapper native → output space */                        	A(float4, workingToXYZ, 3)     /* working → XYZ D65 (white balance and Oklab) */             	A(float4, xyzToWorking, 3)     /* XYZ D65 → working */                                       	M(float4, workingWhitePoint)   /* .xy = D65 reference white of the XYZ matrices */           	M(float4, shadowsOffset)       /* SMH color offsets */                                       	M(float4, midtonesOffset)                                                                    	M(float4, highlightsOffset)                                                                  	M(float4, cinematic) /* game value: saturation, brightness, contrast */                      	M(float4, fade)      /* color */                                                             	M(float4, tint)      /* color */                                                             	M(uint, logType)                                                                             	M(uint, skipLDR)                                                                             	M(uint, skipLUT)                                                                             	M(uint, enableTonemap)                                                                       	M(uint, enableColorSpaceTransform)                                                           	M(uint, enableHDR)          /* HDR display is enabled (auto-set from HDR feature) */         	M(float, hdrPeakNits)       /* Maximum display brightness in nits for HDR */                 	M(float, hdrPaperWhiteNits) /* Reference white brightness in nits for HDR */                 	M(OpenDRTConfig, odrtConfig)	M(float, builtinGradingWeight)	M(uint, displayLutCount)	M(float, finishingIdentityWeight)	M(uint, finishingLutCount)	A(DisplayTransformLutSlotCB, displayLuts, MAX_EXTERNAL_LUTS)	A(FinishingLutSlotCB, finishingLuts, MAX_EXTERNAL_LUTS)
 
-#ifdef COMPOSITE_APPLY_LUT
-ORG_GLOBAL_LATCH_BEGIN(ColorConstants, ColorCB, 0)
+#if defined(CS_ORG_BINDLESS)
+struct ColorConstants
+{
+	COLOR_CB_FIELDS(ORG_GLOBAL_MEMBER, ORG_GLOBAL_ARRAY)
+};
+ORG_RESOURCE(CBUFFER, ColorConstants, ColorGradingFrame, 1)
+#elif defined(COMPOSITE_APPLY_LUT)
+cbuffer ColorCB : register(b0)
+{
+	COLOR_CB_FIELDS(ORG_GLOBAL_MEMBER, ORG_GLOBAL_ARRAY)
+};
 #else
-ORG_GLOBAL_LATCH_BEGIN(ColorConstants, ColorCB, 1)
+cbuffer ColorCB : register(b1)
+{
+	COLOR_CB_FIELDS(ORG_GLOBAL_MEMBER, ORG_GLOBAL_ARRAY)
+};
 #endif
-COLOR_CB_FIELDS(ORG_GLOBAL_MEMBER, ORG_GLOBAL_ARRAY)
-ORG_GLOBAL_LATCH_END(ColorConstants, ColorGradingFrame, 1)
-#define ORG_GLOBAL_LATCH ColorGradingFrame
+#define ORG_GLOBAL_LATCH ORG_CB(ColorGradingFrame)
 COLOR_CB_FIELDS(ORG_GLOBAL_STATIC, ORG_GLOBAL_STATIC_ARRAY)
 #undef ORG_GLOBAL_LATCH
 

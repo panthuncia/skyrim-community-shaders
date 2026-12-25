@@ -48,8 +48,10 @@ namespace RenderGraph::Engine::Constants
 		constexpr std::uint32_t kChunkBytes = 1u << 20;
 		// D3D11's 4096 constants.
 		constexpr std::uint32_t kMaxConstantBytes = 4096 * 16;
-		// Shaders load them with Load4.
-		constexpr std::uint32_t kAlignment = 16;
+		// A shader may read each copy through a constant buffer view.
+		constexpr std::uint32_t kAlignment = org::ConstantViews::kAlignment;
+		// D3D11 constant buffers are whole rows.
+		constexpr std::uint32_t kRowBytes = 16;
 		// Open addressing, a power of two. The engine has 146 constant buffers, CS and other plugins a few dozen.
 		constexpr std::uint32_t kIndexSize = 1u << 14;
 		// A frame that never ends stops capturing here instead of growing without bound.
@@ -274,7 +276,7 @@ namespace RenderGraph::Engine::Constants
 			{
 				if (!Active() || !FrameAnchors::IsRenderOwner() || a_bytes.empty())
 					return {};
-				const auto size = static_cast<std::uint32_t>(Util::AlignUp<std::size_t>(a_bytes.size(), kAlignment));
+				const auto size = static_cast<std::uint32_t>(Util::AlignUp<std::size_t>(a_bytes.size(), kRowBytes));
 				std::array<std::byte, 4096> padded{};
 				if (size > padded.size())
 					return {};
@@ -284,7 +286,7 @@ namespace RenderGraph::Engine::Constants
 					return {};
 				bytesThisFrame += size;
 				const auto& region = frameChunks[at->first]->region;
-				return { region, region->srvIndex, static_cast<std::uint32_t>(region->offset) + at->second, size };
+				return { region, region->srvIndex, static_cast<std::uint32_t>(region->offset) + at->second, size, region->ConstantView(at->second) };
 			}
 
 			Location Where(const SlotConstants& a_slot) const
@@ -292,7 +294,7 @@ namespace RenderGraph::Engine::Constants
 				if (a_slot.chunk >= frameChunks.size())
 					return {};
 				const auto& region = frameChunks[a_slot.chunk]->region;
-				return { region, region->srvIndex, static_cast<std::uint32_t>(region->offset) + a_slot.offset, a_slot.size };
+				return { region, region->srvIndex, static_cast<std::uint32_t>(region->offset) + a_slot.offset, a_slot.size, region->ConstantView(a_slot.offset) };
 			}
 
 			void EndFrame()

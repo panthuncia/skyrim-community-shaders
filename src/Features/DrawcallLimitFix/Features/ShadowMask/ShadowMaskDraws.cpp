@@ -56,9 +56,9 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 		struct ShadowMaskBlock
 		{
 			SharedConstants::Handles shared;
-			ShaderBindings::Latch draw;
+			ShaderBindings::Handle draw;
 		};
-		static_assert(sizeof(ShadowMaskBlock) == 24, "Utility.hlsl's ORG push block is 24 bytes");
+		static_assert(sizeof(ShadowMaskBlock) == 20, "Utility.hlsl's ORG push block is 20 bytes");
 
 		/**
 		 * @brief The main depth's published id for a_view, whose stencil the focus masks read. The menu view draws after the upscale,
@@ -166,7 +166,7 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 					if (!draw.program)
 						continue;
 					const auto& program = *static_cast<const RasterProgram*>(draw.program.get());
-					const ShadowMaskBlock block{ shared, ShaderBindings::LatchOf(*storage.latch, latchRun, i * kDrawStride) };
+					const ShadowMaskBlock block{ shared, ShaderBindings::ConstantsOf(*storage.latch, latchRun, i * kDrawStride) };
 					program.Draw(passes, { .colours = std::span<const RasterProgram::Colour>(&colour, 1),
 											 .viewport = { .x = draw.viewport.rect[0], .y = draw.viewport.rect[1], .width = draw.viewport.rect[2], .height = draw.viewport.rect[3], .minDepth = draw.viewport.depthRange[0], .maxDepth = draw.viewport.depthRange[1] },
 											 .constants = ShaderBindings::Data(block),

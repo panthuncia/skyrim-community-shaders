@@ -13,7 +13,7 @@
 	X(SRV, Texture2D<float4>, AlbedoTexture, 3) \
 	X(SRV, Texture2D<float4>, NormalTexture, 4) \
 	X(SAMPLER, SamplerState, PointSampler, 0)   \
-	X(LATCH, SSSConstants, PerFrameSSS, 1)
+	X(CBUFFER, SSSConstants, PerFrameSSS, 1)
 ORG_PUSH_BLOCK(SEPARABLE_SSS_RESOURCES(ORG_HANDLE))
 
 #include "Common/Color.hlsli"
@@ -38,7 +38,7 @@ uint2 SSSRenderDim()
 #endif
 
 [numthreads(8, 8, 1)] void main(uint3 DTid : SV_DispatchThreadID) {
-	DTid.xy += PerFrameSSS.SkinRect.xy;
+	DTid.xy += ORG_CB(PerFrameSSS).SkinRect.xy;
 	// Early exit if dispatch thread is outside screen bounds
 	if (any(DTid.xy >= uint2(SharedData::BufferDim.xy)))
 		return;
@@ -77,7 +77,7 @@ uint2 SSSRenderDim()
 		float4 originalColor = SSSRW[DTid.xy];
 		float4 color = SSSSBlurCS(texCoord, float2(0.0, 1.0), sssAmount, humanProfile);
 		float3 albedo = SSSDecodeAlbedo(AlbedoTexture[DTid.xy].rgb);
-		color.rgb = SSSApplyAlbedo(color.rgb, ColorManagement::SceneToLinear(originalColor.rgb), albedo, PerFrameSSS.ScatterMode);
+		color.rgb = SSSApplyAlbedo(color.rgb, ColorManagement::SceneToLinear(originalColor.rgb), albedo, ORG_CB(PerFrameSSS).ScatterMode);
 		color.rgb = ColorManagement::LinearToScene(color.rgb);
 		SSSRW[DTid.xy] = float4(color.rgb, originalColor.a);
 	}

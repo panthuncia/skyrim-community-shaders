@@ -52,19 +52,21 @@ namespace
 	using ScreenSpaceShadowsDetail::DepthLabel;
 	using ScreenSpaceShadowsDetail::DepthSource;
 
-	// Three handles, then PerFrame's latch region.
+	// In RAYMARCH_RESOURCES order.
 	struct RaymarchBlock
 	{
-		ShaderBindings::Handle depthTexture, outputTexture, pointBorderSampler;
-		ShaderBindings::Latch perFrame;
+		ShaderBindings::Handle depthTexture, outputTexture, pointBorderSampler, perFrame;
 	};
 
-	// Each dispatch's RaymarchConstants. The group counts are in the run gate.
+	// Each dispatch's RaymarchConstants, at the alignment its constant buffer view needs. The group counts are in the run gate.
 	struct RaymarchLatchData
 	{
-		ScreenSpaceShadows::RaymarchCB constants[kMaxDispatches];
+		struct alignas(org::ConstantViews::kAlignment) Entry
+		{
+			ScreenSpaceShadows::RaymarchCB constants;
+		};
+		Entry dispatches[kMaxDispatches];
 	};
-	static_assert(sizeof(ScreenSpaceShadows::RaymarchCB) % 16 == 0);
 
 	struct Program
 	{
@@ -184,8 +186,8 @@ namespace
 			RaymarchBlock block{ a_recording.Index(a_bindings.depth), a_recording.Index(a_bindings.output), a_frame.sampler, {} };
 			// Bend's dispatches write separate pixels, so they need no barrier between them.
 			for (std::uint32_t i = 0; i < kMaxDispatches; ++i) {
-				block.perFrame = ShaderBindings::LatchOf(*a_frame.latch, run,
-					static_cast<std::uint32_t>(offsetof(RaymarchLatchData, constants) + i * sizeof(ScreenSpaceShadows::RaymarchCB)));
+				block.perFrame = ShaderBindings::ConstantsOf(*a_frame.latch, run,
+					static_cast<std::uint32_t>(offsetof(RaymarchLatchData, dispatches) + i * sizeof(RaymarchLatchData::Entry)));
 				a_frame.gate->Dispatch(a_recording, *a_frame.program->compute, ShaderBindings::Data(block), i);
 			}
 		}
@@ -231,7 +233,7 @@ namespace
 			const auto dispatches = globals::features::screenSpaceShadows.BuildDispatches();
 			RaymarchLatchData data{};
 			for (std::uint32_t i = 0; i < dispatches.count; ++i)
-				data.constants[i] = dispatches.constants[i];
+				data.dispatches[i].constants = dispatches.constants[i];
 			a_fixed->latch->WriteValue(RenderGraph::RunGate::Current(), 0, data);
 			for (std::uint32_t i = 0; i < dispatches.count; ++i)
 				a_fixed->gate->OpenDispatch(i, dispatches.groups[i][0], dispatches.groups[i][1], dispatches.groups[i][2]);

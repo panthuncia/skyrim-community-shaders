@@ -53,18 +53,18 @@ namespace
 	{
 		SharedConstants::Handles shared;
 		Handle output, color, mask, albedo;
-		ShaderBindings::Latch perFrame;
+		Handle perFrame;
 	};
-	static_assert(sizeof(ExtractionBlock) == 40, "matches the shader's push block (check-dual-target-shaders reports 40 bytes)");
+	static_assert(sizeof(ExtractionBlock) == 36, "matches the shader's push block (check-dual-target-shaders reports 36 bytes)");
 
 	// In SEPARABLE_SSS_RESOURCES order.
 	struct BlurBlock
 	{
 		SharedConstants::Handles shared;
 		Handle output, color, depth, mask, albedo, normal, pointSampler;
-		ShaderBindings::Latch perFrame;
+		Handle perFrame;
 	};
-	static_assert(sizeof(BlurBlock) == 52, "matches the shader's push block (check-dual-target-shaders reports 52 bytes)");
+	static_assert(sizeof(BlurBlock) == 48, "matches the shader's push block (check-dual-target-shaders reports 48 bytes)");
 
 	// SSSConstants per run. The group counts are in the gate's one entry, open only in a frame with skin in view.
 	using LatchData = SubsurfaceScattering::BlurCB;
@@ -210,14 +210,14 @@ namespace
 		// The main target without albedo, into the albedo-free copy.
 		builder.Add(Dispatch{ .name = "extract",
 			.program = a_shape.programs->extraction,
-			.bindings = { Bind::Shared(), Bind::Uav(diffuse), Bind::Srv(targets.main), Bind::Srv(targets.mask), Bind::Srv(targets.albedo), Bind::Latch(0) },
+			.bindings = { Bind::Shared(), Bind::Uav(diffuse), Bind::Srv(targets.main), Bind::Srv(targets.mask), Bind::Srv(targets.albedo), Bind::Constants(0) },
 			.gate = kGateEntry });
 		// Horizontal into the temporary, vertical into the main target, or Burley's from the albedo-free copy into the main target.
 		const auto blur = [&](const char* a_name, const Program& a_program, const FrameAnchors::Texture& a_color, const FrameAnchors::Texture& a_output) {
 			builder.Add(Dispatch{ .name = a_name,
 				.program = a_program,
 				.bindings = { Bind::Shared(), Bind::Uav(a_output), Bind::Srv(a_color), Bind::Srv(targets.depth), Bind::Srv(targets.mask), Bind::Srv(targets.albedo),
-					Bind::Srv(targets.normal), Bind::Handle(a_fixed->pointSampler.Index()), Bind::Latch(0) },
+					Bind::Srv(targets.normal), Bind::Handle(a_fixed->pointSampler.Index()), Bind::Constants(0) },
 				.gate = kGateEntry });
 		};
 		if (mode == kBurley) {

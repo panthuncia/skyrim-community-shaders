@@ -23,7 +23,7 @@ namespace ORGPostChain
 			SharedConstants::Handles shared;
 			ShaderBindings::Handle texColor, texBloom, texFlare, texGlare, texAdaptation, texLocalExposureLog, texLuminanceGrid,
 				texBlurredLuminance, linearSampler, bloomSampler;
-			ShaderBindings::Latch autoExposure, localExposure, composite;
+			ShaderBindings::Handle autoExposure, localExposure, composite;
 		};
 
 		// The HAS_PHYSICAL_LENS list: the above, then the lens's entries.
@@ -41,14 +41,14 @@ namespace ORGPostChain
 		{
 			Block base;
 			ShaderBindings::Handle texLUT;
-			ShaderBindings::Latch colorGradingFrame;
+			ShaderBindings::Handle colorGradingFrame;
 		};
 
 		template <class Block>
 		struct ConvertedBlock
 		{
 			Block base;
-			ShaderBindings::Latch conversion;
+			ShaderBindings::Handle conversion;
 		};
 
 		template <class Block>
@@ -241,16 +241,16 @@ namespace ORGPostChain
 					image = a_builder.CreateImage("PostProcessing::Composite::Graded", kGradedFormat, D3D11_BIND_RENDER_TARGET);
 				else
 					image = a_builder.CreateImage("PostProcessing::Composite::Output", CompositeFormat(contributors), D3D11_BIND_RENDER_TARGET);
-				const auto constants = run->constants = a_builder.Latch<Composite::CompositeCB>();
+				const auto constants = run->constants = a_builder.ConstantLatch<Composite::CompositeCB>();
 
 				// Left-out contributors' entries are never read, so they get placeholders.
 				const auto srvOrUnused = [](bool a_on, const Image& a_image) { return a_on ? Bind::Srv(a_image) : Bind::Unused(); };
-				const auto unusedLatch = Bind::Latch(constants);
+				const auto unusedConstants = Bind::Constants(constants);
 				std::vector<Bind> bindings{ Bind::Shared(), Bind::Srv(a_builder.Current()), srvOrUnused(hasBloom, bloom), srvOrUnused(hasFlare, flare),
 					srvOrUnused(hasGlare, glare), srvOrUnused(hasExposure, adaptation), srvOrUnused(hasLocalExposure, logLuminance),
 					srvOrUnused(hasLocalExposure, grid), srvOrUnused(hasLocalExposure, blurred), Bind::Handle(linearSampler.Index()),
-					Bind::Handle(borderSampler.Index()), hasExposure ? Bind::Latch(*autoExposure) : unusedLatch,
-					hasLocalExposure ? Bind::Latch(*localExposure) : unusedLatch, Bind::Latch(constants) };
+					Bind::Handle(borderSampler.Index()), hasExposure ? Bind::Constants(*autoExposure) : unusedConstants,
+					hasLocalExposure ? Bind::Constants(*localExposure) : unusedConstants, Bind::Constants(constants) };
 				if (hasPhysical) {
 					// Without the lens's ghosts or starburst their branches stay off (HasPhysicalFlare, DiffractionEnabled), so they get placeholders.
 					const auto arrayOrUnused = [](const Image& a_image) { return a_image ? Bind::SrvArray(a_image) : Bind::Unused(); };
@@ -266,10 +266,10 @@ namespace ORGPostChain
 						a_builder.Fail("the fused grading has no LUT or constants from Color Grading");
 						return nullptr;
 					}
-					bindings.insert(bindings.end(), { Bind::Srv(lut), Bind::Latch(*grading) });
+					bindings.insert(bindings.end(), { Bind::Srv(lut), Bind::Constants(*grading) });
 				} else if (fusion == Fusion::Converted) {
-					run->conversion = a_builder.Latch<PostProcessing::CopyCB>();
-					bindings.push_back(Bind::Latch(*run->conversion));
+					run->conversion = a_builder.ConstantLatch<PostProcessing::CopyCB>();
+					bindings.push_back(Bind::Constants(*run->conversion));
 				}
 				a_builder.Draw({ .name = "draw", .program = std::move(program), .bindings = std::move(bindings), .target = image });
 				a_builder.SetCurrent(image);
