@@ -43,6 +43,7 @@ namespace SceneRenderer::Extensions
 		std::uint64_t landscapeFlags = 0;  // properties that take only affectsLand volumes
 		decltype(Api::LightVolumesContribution::sample) sample = nullptr;
 		decltype(Api::LightVolumesContribution::leanSpheres) leanSpheres = nullptr;
+		decltype(Api::LightVolumesContribution::dryFrame) dryFrame = nullptr;
 		decltype(Api::LightVolumesContribution::pointLightsActive) pointLightsActive = nullptr;
 		decltype(Api::LightVolumesContribution::pointLights) pointLights = nullptr;
 	};
@@ -68,6 +69,8 @@ namespace SceneRenderer::Extensions
 	void EnableLeanDraws(bool a_on);
 	/** @brief Render thread, once per colour commit. The frame's light spheres for the lean draws, or none when no draw may be lean. */
 	std::optional<std::uint32_t> SampleLeanSpheres(Api::LightSphere* a_out, std::uint32_t a_capacity);
+	/** @brief Render thread, at the colour commit. Whether the frame's main draws take their dry programs where they are not lean. */
+	bool DryFrame();
 	/** @brief Any thread, after InstallFeatures. Whether Lighting draws read the point light table. */
 	bool PointLightsActive();
 	/** @brief Render thread, per commit while PointLightsActive. Writes at most a_capacity point lights and returns how many. */

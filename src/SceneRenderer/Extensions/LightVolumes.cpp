@@ -61,7 +61,7 @@ namespace SceneRenderer::Extensions
 		// A table needs both: whether it is read, and what fills it.
 		if (!a_registered.pointLightsActive != !a_registered.pointLights)
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s point lights need both pointLightsActive and pointLights", a_registered.name));
-		resolvedVolumes = { true, std::string(a_registered.name), a_registered.landscapeFlags, a_registered.sample, a_registered.leanSpheres, a_registered.pointLightsActive, a_registered.pointLights };
+		resolvedVolumes = { true, std::string(a_registered.name), a_registered.landscapeFlags, a_registered.sample, a_registered.leanSpheres, a_registered.dryFrame, a_registered.pointLightsActive, a_registered.pointLights };
 	}
 
 	const LightVolumesEntry& LightVolumes() { return resolvedVolumes; }
@@ -74,7 +74,7 @@ namespace SceneRenderer::Extensions
 
 	void ResolveViewMedium(const Api::ViewMediumContribution& a_registered) { viewMediumOn = a_registered.on; }
 
-	bool LeanDrawsWanted() { return LeanSwitch() && resolvedVolumes.leanSpheres && !PointLightsActive(); }
+	bool LeanDrawsWanted() { return LeanSwitch() && resolvedVolumes.leanSpheres && resolvedVolumes.dryFrame && !PointLightsActive(); }
 
 	bool LeanForwardWanted() { return LeanSwitch() && viewMediumOn; }
 
@@ -88,6 +88,8 @@ namespace SceneRenderer::Extensions
 			return std::nullopt;
 		return resolvedVolumes.leanSpheres(a_out, a_capacity);
 	}
+
+	bool DryFrame() { return LeanDrawsWanted() && leanEnabled.load(std::memory_order_relaxed) && resolvedVolumes.dryFrame(); }
 
 	bool PointLightsActive()
 	{

@@ -3931,14 +3931,14 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	// Interior Sun mapped windows: the sun reaches a receiver only through an open pane
 	// rasterized into the window entry map of its cascade.
 	float windowVisibility = 1.0;
-#	if defined(DCLF_LEAN)
+#	if defined(DCLF_DRY)
 	const bool hasWindowShadows = false;
 #	else
 	const bool hasWindowShadows = SharedData::InInterior && SharedData::HasDirectionalShadows && WindowShadow::AnyActive();
 #	endif
 	// Builds without window entry maps (WindowShadow.hlsli) leave the block out. DCLF's reads the sun record's fields one at a time:
 	// DXC's DXIL lowering crashes copying the whole record out of the latched DirectionalShadowLights array.
-#	if defined(WINDOW_SHADOW_RECEIVERS) && !defined(DCLF_LEAN)
+#	if defined(WINDOW_SHADOW_RECEIVERS) && !defined(DCLF_DRY)
 	if (hasWindowShadows) {
 #		if defined(DCLF_BINDLESS)
 #			define WINDOW_SUN DirectionalShadowLights[0]

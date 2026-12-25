@@ -507,7 +507,8 @@ namespace SceneRenderer
 			// Held while a recording holds the version. Null at a free index.
 			std::vector<org::services::PipelinePayload> pipelines;
 			// By set index, the lean colour pipelines built so far (LeanBuilt), null where there is none.
-			std::vector<org::services::PipelinePayload> lean;
+			// By twin: the unlit or medium one, then the dry one.
+			std::array<std::vector<org::services::PipelinePayload>, kLeanTwins> lean;
 			// kNoZGroup for a free index, and for a free group's first.
 			std::vector<std::uint32_t> zGroupOf, zGroupFirst;
 			std::uint32_t applied = 0;  // the lane's set serial it was brought up to
@@ -750,6 +751,7 @@ namespace SceneRenderer
 		struct LeanDone
 		{
 			PipelineKey key;
+			std::uint32_t twin = 0;
 			std::uint32_t generation = 0;
 			bool compile = false;
 			std::shared_ptr<const ShaderPrograms::LeanProgram> program;
@@ -1147,14 +1149,18 @@ namespace SceneRenderer
 					bool asked = false, failed = false;
 					std::vector<PipelineKey> waiting;
 				};
+				struct Twin
+				{
+					// By set index: the pipeline, and whether it was asked for.
+					std::vector<org::services::PipelinePayload> pipelines;
+					std::vector<std::uint8_t> asked;
+				};
 				std::uint32_t generation = 0;                                   // moves when the sources or the full pipelines were swapped
-				// By LightingProgramId or FamilyProgramId, the main keys' then the forward keys', whose lean stages differ.
-				std::array<ankerl::unordered_dense::map<std::uint64_t, Program>, 2> programs;
-				Program& Of(const PipelineKey& a_key);
-				// By set index: the pipeline, and whether it was asked for.
-				std::vector<org::services::PipelinePayload> pipelines;
-				std::vector<std::uint8_t> asked;
-				std::vector<PipelineKey> pending;  // keys to ask for
+				// By stage, then by LightingProgramId or FamilyProgramId.
+				std::array<ankerl::unordered_dense::map<std::uint64_t, Program>, static_cast<std::size_t>(LeanStage::Count)> programs;
+				Program& Of(const PipelineKey& a_key, std::uint32_t a_twin);
+				std::array<Twin, kLeanTwins> twins;
+				std::vector<std::pair<PipelineKey, std::uint32_t>> pending;  // keys and twins to ask for, the last first
 				std::uint32_t scannedSerial = 0;   // the set serial pending was made for
 				std::uint32_t inFlight = 0;
 				std::uint32_t unpublished = 0;  // built, but in no set version yet
@@ -1497,9 +1503,10 @@ namespace SceneRenderer
 		/** @brief Pipeline lane. Starts the builds RequestCode asked for. */
 		void TakeCodeRequests();
 		/**
-		 * @brief Whether a_key may have a lean pipeline. A main key's vertices must stay near its bound. A forward key's program must read
-		 * the medium: Lighting's and the Effect family's do.
+		 * @brief The lean build of a_key's twin, None for a key without that twin. A main key's unlit one needs vertices that stay near
+		 * its bound. A forward key's program must read the medium: Lighting's and the Effect family's do.
 		 */
+		static LeanStage LeanStageOf(const PipelineKey& a_key, std::uint32_t a_twin);
 		static bool LeanEligible(const PipelineKey& a_key);
 		/** @brief Any thread. Builds the lean twin of a_full's plain colour pipeline. */
 		static org::services::PipelinePayload BuildLean(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const Built& a_full,

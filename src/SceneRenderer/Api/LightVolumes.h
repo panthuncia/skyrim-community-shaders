@@ -77,6 +77,8 @@ namespace SceneRenderer::Api
 	 * - leanSpheres: render thread, once per colour commit. A sphere around every light the Lighting pixel stages can add this frame, for
 	 *   the draws of the lean programs (ShaderPrograms::LeanProgram). None when a draw could need the full program whatever its place:
 	 *   rain, interior window maps, a light without a bound, or more lights than a_capacity.
+	 * - dryFrame: render thread, once per colour commit, with leanSpheres. Whether the frame has neither rain nor interior window maps, so
+	 *   every main draw may take its dry program.
 	 * - pointLights: shadow lights first, in mask bit order, then plain lights. Returns how many were written.
 	 */
 	struct LightVolumesContribution
@@ -85,6 +87,7 @@ namespace SceneRenderer::Api
 		std::uint64_t landscapeFlags = 0;
 		void (*sample)(LightVolumeSink& a_sink) = nullptr;
 		std::optional<std::uint32_t> (*leanSpheres)(LightSphere* a_out, std::uint32_t a_capacity) = nullptr;
+		bool (*dryFrame)() = nullptr;
 		bool (*pointLightsActive)() = nullptr;
 		std::uint32_t (*pointLights)(PointLight* a_out, std::uint32_t a_capacity) = nullptr;
 	};

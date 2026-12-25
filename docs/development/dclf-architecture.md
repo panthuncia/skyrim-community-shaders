@@ -1722,6 +1722,9 @@ rebuilds the graph there, so a frame's passes always match its conditions.
         lean program (`LeanEligible`): their vertices can leave their bounds by any amount, or they draw in other ranges.
     -   The full program alone decides whether an object draws. The pipeline lane compiles and builds lean ones a few at a time, in the
         background, only while no full one is on its way (`RequestLean`), and only for the scene's keys. A key without one draws full.
+    -   The main draws that a light reaches, and those that can't be lean, take a third build (`DCLF_DRY`) in every frame without rain and
+        window maps: the full one without the code for those two. It draws the main bucket's own sequences with a second count, and
+        BuildDraws counts a frame's draws in one of the two (`kDryTwin`), so the recording stays the same when the rain starts.
     -   A main bucket and its lean twin draw one after the other, so the order of the buckets stays. Each twin is as large as its main
         bucket, in the second half of the sequences.
     -   Forward draws have a lean program of another kind (`DCLF_VIEW_MEDIUM`): it takes the fog and atmosphere from the shared medium
