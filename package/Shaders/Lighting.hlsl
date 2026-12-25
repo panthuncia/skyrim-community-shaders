@@ -1910,7 +1910,7 @@ bool WetnessAttachedToModel()
 	return (Permutation::VertexShaderDescriptor & Permutation::LightingFlags::Skinned) != 0 || ((Permutation::VertexShaderDescriptor >> 24) & 0x3F) == Permutation::LightingTechnique::TreeAnim;
 }
 
-// A program without parallax evaluates the wall rain before anything else, because nothing else is held in registers then
+// A program without parallax evaluates the wall rain first in main, because nothing else is held in registers then
 // (WetnessEffects::GetSurfaceWallRain). A program with parallax needs its offset first.
 #		if !defined(MODELSPACENORMALS) && !(defined(EMAT) && (defined(PARALLAX) || defined(ENVMAP) || defined(MULTI_LAYER_PARALLAX) || defined(EYE) || defined(TRUE_PBR) || defined(LANDSCAPE)))
 #			define WALL_RAIN_FIRST
@@ -2372,6 +2372,23 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	DCLFTerrainHelperFlags = DeviceLoad(uint, DeviceRefAdd(DCLFMaterialRowRef(DCLFMaterialRowAddress), kDCLFMaterialFeatureFlags), 4);  // the push data's is the layout's device address
 #	endif
 
+#	if defined(WALL_RAIN_FIRST)
+	float3 rainNormal = float3(input.TBN0.z, input.TBN1.z, input.TBN2.z);
+	const float rainNearFactor = smoothstep(4096.0 * 2.5, 0.0, mul(FrameBuffer::CameraView, float4(input.WorldPosition.xyz, 1)).z);
+#		if !defined(TREE_ANIM) && !defined(LOD)
+	// As the tangent frame's flip below
+#			if defined(TRUE_PBR)
+	if (!frontFace && !PBR::IsThinSurfaceMaterial(PBRFlags))
+#			else
+	if (!frontFace)
+#			endif
+		rainNormal = lerp(rainNormal, -rainNormal, rainNearFactor);
+#		endif
+	const bool attachWetnessToModel = WetnessAttachedToModel();
+	const WetnessEffects::WallRainState wallRain = WetnessEffects::GetSurfaceWallRain(input.WorldPosition.xyz,
+		attachWetnessToModel ? input.ModelPosition.xyz : input.WorldPosition.xyz + FrameBuffer::CameraPosAdjust.xyz, normalize(rainNormal), rainNearFactor, attachWetnessToModel, 0.0);
+#	endif
+
 	float3 viewPosition = mul(FrameBuffer::CameraView, float4(input.WorldPosition.xyz, 1)).xyz;
 	float3 viewDirection = -normalize(input.WorldPosition.xyz);
 #	if defined(TRUE_PBR)
@@ -2416,12 +2433,6 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 #		endif
 
 	float3x3 tbnTr = transpose(tbn);
-
-#		if defined(WALL_RAIN_FIRST)
-	const bool attachWetnessToModel = WetnessAttachedToModel();
-	const WetnessEffects::WallRainState wallRain = WetnessEffects::GetSurfaceWallRain(input.WorldPosition.xyz,
-		attachWetnessToModel ? input.ModelPosition.xyz : input.WorldPosition.xyz + FrameBuffer::CameraPosAdjust.xyz, normalize(tbnTr[2]), nearFactor, attachWetnessToModel, 0.0);
-#		endif
 
 	tbnTr[0] = normalize(tbnTr[0]);
 	tbnTr[1] = normalize(tbnTr[1]);

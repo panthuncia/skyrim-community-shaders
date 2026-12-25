@@ -183,6 +183,16 @@ namespace LightLimitFix
 		return shadow;
 	}
 
+	float SampleLocalShadow(Texture2DArray<float> shadowMaps, SamplerState samp, uint slice, float4 positionLS, float4 params, float coneExponent, float noise, float texel, uint sampleCount, float radiusUV, float backHalfShadow)
+	{
+		const LocalShadowLookup lookup = GetLocalShadowLookup(positionLS, params, coneExponent, texel);
+		// An unsampled hemisphere position is behind the light.
+		const float unsampled = (uint)params.x == LOCAL_SHADOW_TYPE_HEMISPHERE ? backHalfShadow : lookup.unsampled;
+		return lookup.sampled ? SampleLocalShadowPCF(shadowMaps, samp, slice, lookup.uv, lookup.receiverDepth, noise, lookup.clampMin, lookup.clampMax, texel,
+									sampleCount, radiusUV, lookup.paraboloid, lookup.omni, lookup.lowerHalf) * lookup.scale :
+		                        unsampled;
+	}
+
 	// position is relative to eyePosition; each cached projection is relative to its own Origin.
 	// Shadow behind a hemisphere light; Skyrim's vanilla mask leaves it lit.
 	float GetLocalShadow(Texture2DArray<float> shadowMaps, SamplerState samp, LocalShadowData data, uint slice, float3 position, float3 eyePosition, float3 towardLight, bool skinnedReceiver, float noise, float texel, uint sampleCount, float radiusUV, float backHalfShadow = 1.0)
@@ -193,22 +203,35 @@ namespace LightLimitFix
 		[branch] if (data.Params.y > 0.0)
 		{
 			fade = data.Params.w;
-			float3 shadowPosition = position + (eyePosition - data.Origin.xyz) + towardLight * (skinnedReceiver ? data.Params2.y : 0.0);
-			const LocalShadowLookup lookup = GetLocalShadowLookup(data, shadowPosition, texel);
-			// An unsampled hemisphere position is behind the light.
-			const float unsampled = (uint)data.Params.x == LOCAL_SHADOW_TYPE_HEMISPHERE ? backHalfShadow : lookup.unsampled;
-			rawShadow = lookup.sampled ? SampleLocalShadowPCF(shadowMaps, samp, slice, lookup.uv, lookup.receiverDepth, noise, lookup.clampMin, lookup.clampMax, texel,
-											 sampleCount, radiusUV, lookup.paraboloid, lookup.omni, lookup.lowerHalf) * lookup.scale :
-			                             unsampled;
+			const float3 shadowPosition = position + (eyePosition - data.Origin.xyz) + towardLight * (skinnedReceiver ? data.Params2.y : 0.0);
+			rawShadow = SampleLocalShadow(shadowMaps, samp, slice, mul(data.ShadowProj, float4(shadowPosition, 1.0)), data.Params, data.Params2.x, noise, texel, sampleCount, radiusUV, backHalfShadow);
 		}
 
 		return lerp(1.0, rawShadow, fade);
 	}
 
+	// The cached shadow of a slot. A light loop has little room in registers, so this reads the record piece by piece instead of
+	// holding its 28 values at once.
 	float GetLocalShadow(SamplerState samp, uint slice, float3 position, float3 eyePosition, float3 towardLight, bool skinnedReceiver, float noise, float backHalfShadow = 1.0)
 	{
-		return GetLocalShadow(LocalShadowMaps, samp, LocalShadows[slice], slice, position, eyePosition, towardLight, skinnedReceiver, noise,
-			SharedData::lightLimitFixSettings.LocalShadowTexelSize, SharedData::lightLimitFixSettings.LocalShadowSamples, SharedData::lightLimitFixSettings.LocalShadowFilterRadius, backHalfShadow);
+		float rawShadow = 1.0;
+		float fade = 0.0;
+		const float4 params = LocalShadows[slice].Params;
+
+		[branch] if (params.y > 0.0)
+		{
+			fade = params.w;
+			const float2 params2 = LocalShadows[slice].Params2.xy;
+			const float3 shadowPosition = position + (eyePosition - LocalShadows[slice].Origin.xyz) + towardLight * (skinnedReceiver ? params2.y : 0.0);
+			float4 positionLS = LocalShadows[slice].ShadowProj._m00_m10_m20_m30 * shadowPosition.x;
+			positionLS = LocalShadows[slice].ShadowProj._m01_m11_m21_m31 * shadowPosition.y + positionLS;
+			positionLS = LocalShadows[slice].ShadowProj._m02_m12_m22_m32 * shadowPosition.z + positionLS;
+			positionLS += LocalShadows[slice].ShadowProj._m03_m13_m23_m33;
+			rawShadow = SampleLocalShadow(LocalShadowMaps, samp, slice, positionLS, params, params2.x, noise,
+				SharedData::lightLimitFixSettings.LocalShadowTexelSize, SharedData::lightLimitFixSettings.LocalShadowSamples, SharedData::lightLimitFixSettings.LocalShadowFilterRadius, backHalfShadow);
+		}
+
+		return lerp(1.0, rawShadow, fade);
 	}
 
 	// For receivers that skip a caster until it is cached: fades in the whole light, not just its shadow.
