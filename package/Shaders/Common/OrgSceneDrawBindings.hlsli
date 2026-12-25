@@ -13,6 +13,7 @@ struct OrgSceneFrameAt
 };
 static OrgSceneFrameAt OrgSceneFrame = { OrgHandle_Frame, OrgOffset_Frame };
 #define ORG_SHARED_FRAMEBUFFER_AT OrgSceneFrame
+#define ORG_SHARED_FRAMEBUFFER_RAW
 
 // A shader whose draws are never skinned defines ORG_SCENE_DRAW_NO_BONES.
 #if !defined(ORG_SCENE_DRAW_NO_BONES)

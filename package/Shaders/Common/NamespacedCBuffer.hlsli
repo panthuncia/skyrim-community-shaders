@@ -62,9 +62,14 @@ float4x4 OrgSharedRawValue(float4x4 a_value)
 }
 #		define ORG_SHARED_FIX_FrameBuffer(value) OrgSharedRawValue(value)
 #		define ORG_SHARED_VIEW(view) ORG_SHARED_VIEW_##view
+#		if defined(ORG_ENGINE_CONSTANT_VIEWS) && !defined(ORG_SHARED_FRAMEBUFFER_RAW)
+// The same bytes through their constant buffer view, which D3D12 reads faster (Common/OrgEngineConstants.hlsli).
+#			define ORG_SHARED_VIEW_FrameBuffer static ConstantBuffer<OrgSharedValues_FrameBuffer> OrgSharedView_FrameBuffer = ResourceDescriptorHeap[ORG_SHARED_FRAMEBUFFER_AT.FrameView];
+#		else
 #		define ORG_SHARED_VIEW_FrameBuffer                                                                                  \
 			static ByteAddressBuffer OrgSharedRing_FrameBuffer = ResourceDescriptorHeap[ORG_SHARED_FRAMEBUFFER_AT.FrameSrv]; \
 			static OrgSharedValues_FrameBuffer OrgSharedView_FrameBuffer = OrgSharedRing_FrameBuffer.Load<OrgSharedValues_FrameBuffer>(ORG_SHARED_FRAMEBUFFER_AT.FrameOffset);
+#		endif
 #		define ORG_SHARED_VIEW_SharedData ORG_SHARED_HEAP_VIEW(SharedData)
 #		define ORG_SHARED_VIEW_FeatureData ORG_SHARED_HEAP_VIEW(FeatureData)
 #		define ORG_SHARED_VIEW_Permutation ORG_SHARED_HEAP_VIEW(Permutation)

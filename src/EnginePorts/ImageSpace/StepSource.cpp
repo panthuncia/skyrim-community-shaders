@@ -100,7 +100,7 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto rowsAt = Constants::Upload({ native.rows.bytes.data(), native.rows.size });
 				if (!rowsAt.owner)
 					RenderGraph::Fatal(kEffects[a_effect].effectName, "its computed constants have no ring chunk");
-				a_pending.at = { .srv = rowsAt.srvIndex, .offset = rowsAt.offset, .size = native.rows.size };
+				a_pending.at = { .srv = rowsAt.srvIndex, .offset = rowsAt.offset, .size = native.rows.size, .rowsView = rowsAt.constantView };
 				a_blocks.push_back(rowsAt.owner);
 				return;
 			}
@@ -115,7 +115,7 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto at = slot ? Constants::Where(*slot) : Constants::Location{};
 				if (!slot || !at.owner)
 					RenderGraph::Fatal(kEffects[a_effect].effectName, "the capture holds no compute constants for its dispatch");
-				a_pending.at = { .srv = at.srvIndex, .offset = at.offset, .size = at.size };
+				a_pending.at = { .srv = at.srvIndex, .offset = at.offset, .size = at.size, .rowsView = at.constantView };
 				a_blocks.push_back(at.owner);
 				return;
 			}
@@ -124,7 +124,8 @@ namespace RenderGraph::Engine::ImageSpace
 			                                                                             frameAt;
 			if (!frameAt.owner || !rowsAt.owner)
 				RenderGraph::Fatal(kEffects[a_effect].effectName, "its computed constants have no ring chunk");
-			a_pending.at = { .srv = rowsAt.srvIndex, .offset = rowsAt.offset, .frameSrv = frameAt.srvIndex, .frameOffset = frameAt.offset, .size = native.rows.size, .frameSize = frameAt.size };
+			a_pending.at = { .srv = rowsAt.srvIndex, .offset = rowsAt.offset, .frameSrv = frameAt.srvIndex, .frameOffset = frameAt.offset, .size = native.rows.size, .frameSize = frameAt.size,
+				.rowsView = rowsAt.constantView, .frameView = frameAt.constantView };
 			a_blocks.push_back(rowsAt.owner);
 			a_blocks.push_back(frameAt.owner);
 			if (a_spec && a_spec->latchViewport) {

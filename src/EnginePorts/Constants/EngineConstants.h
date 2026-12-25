@@ -68,7 +68,7 @@ namespace RenderGraph::Engine::Constants
 		Group group = Group::Other;
 		std::uint8_t poolIndex = 0;  // bytes = poolIndex * 16, or the custom ring's index
 		std::uint16_t chunk = 0;
-		std::uint32_t offset = 0;    // 16-byte aligned
+		std::uint32_t offset = 0;    // aligned for a constant buffer view
 		std::uint32_t size = 0;
 	};
 
@@ -79,6 +79,7 @@ namespace RenderGraph::Engine::Constants
 		std::uint32_t srvIndex = 0;
 		std::uint32_t offset = 0;
 		std::uint32_t size = 0;
+		std::uint32_t constantView = 0;  // the heap index of a constant buffer view of the same bytes
 	};
 
 	/** @name The consumer API (main thread). */

@@ -47,6 +47,10 @@ struct OrgEngineConstantsAt
 	// A render-size step's viewport in its render area: scale xy, then offset xy, as fractions. Only its vertex stage reads it
 	// (RenderGraph/FullscreenLatchViewportVS.hlsl).
 	float4 Viewport;
+	// The PerGeometry and PerFrame bytes again, as constant buffer views. Only the D3D12 build reads them.
+	uint RowsView;
+	uint FrameView;
+	uint2 Padding2;
 };
 
 #	define ORG_ENGINE_NO_SOURCE 0xFFFFFFFF
@@ -66,11 +70,26 @@ uint OrgEngineSource(OrgEngineSourcesAt a_at, uint a_slot)
 	return a_at.Index[a_slot / 4][a_slot % 4];
 }
 
+// D3D12 reads the rows through a constant buffer view: on NVIDIA a full-screen pixel shader that loads them raw is up to a
+// quarter slower. Vulkan keeps the raw load: DXC's SPIR-V is invalid for some constant buffers a vertex stage reads from the heap.
+#	if !defined(BASICRHI_SHADER_API_VULKAN)
+#		define ORG_ENGINE_CONSTANT_VIEWS
+struct OrgEngineRows
+{
+	float4 Row[256];
+};
+#	endif
+
 /** One 16-byte row of a draw's PerGeometry; 0 past its bound size. */
 float4 OrgEngineRow(OrgEngineConstantsAt a_at, uint a_row)
 {
+#	if defined(ORG_ENGINE_CONSTANT_VIEWS)
+	ConstantBuffer<OrgEngineRows> rows = ResourceDescriptorHeap[a_at.RowsView];
+	return a_row * 16 < a_at.Size ? rows.Row[a_row] : 0.0.xxxx;
+#	else
 	ByteAddressBuffer ring = ResourceDescriptorHeap[a_at.Srv];
 	return a_row * 16 < a_at.Size ? asfloat(ring.Load4(a_at.Offset + a_row * 16)) : 0.0.xxxx;
+#	endif
 }
 
 #	define ORG_ENGINE_ROWS16(AT, FIRST) { OrgEngineRow(AT, (FIRST) + 0), OrgEngineRow(AT, (FIRST) + 1), OrgEngineRow(AT, (FIRST) + 2), OrgEngineRow(AT, (FIRST) + 3), OrgEngineRow(AT, (FIRST) + 4), OrgEngineRow(AT, (FIRST) + 5), OrgEngineRow(AT, (FIRST) + 6), OrgEngineRow(AT, (FIRST) + 7), OrgEngineRow(AT, (FIRST) + 8), OrgEngineRow(AT, (FIRST) + 9), OrgEngineRow(AT, (FIRST) + 10), OrgEngineRow(AT, (FIRST) + 11), OrgEngineRow(AT, (FIRST) + 12), OrgEngineRow(AT, (FIRST) + 13), OrgEngineRow(AT, (FIRST) + 14), OrgEngineRow(AT, (FIRST) + 15) }
