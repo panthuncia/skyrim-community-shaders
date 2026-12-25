@@ -55,6 +55,8 @@ namespace SceneRenderer
 		bool depthAlpha = false;
 		// A pixel stage with its view set's own define (ViewKeyRule::pixelDefine): the set's index plus one, or 0.
 		std::uint8_t pixelView = 0;
+		// A pulled Lighting colour pixel stage without the code its draws cannot need (DCLF_LEAN, ShaderPrograms::LeanProgram).
+		bool lean = false;
 	};
 
 	/**
@@ -242,6 +244,17 @@ namespace SceneRenderer
 		std::shared_ptr<const ShadowProgram> FindShadow(std::uint32_t a_technique, RE::BSShader& a_utility, bool a_allowRequest = true, bool* a_requested = nullptr,
 			std::uint8_t* a_onDemand = nullptr, ProgramFailure* a_failed = nullptr);
 
+		/**
+		 * @brief A Lighting key's lean colour pixel stage (DCLF_LEAN): without the clustered light loop, the rain and the interior
+		 * window maps. Those cost time and registers even in draws where they add nothing. It is right only for a draw that no
+		 * light reaches, in a frame without rain and window maps (LeanDraw in BuildDrawsCS.hlsl, Extensions::SampleLeanSpheres).
+		 */
+		struct LeanProgram
+		{
+			StageBinary pixel;
+			std::uint64_t fingerprint = 0, sourcesGeneration = 0;
+		};
+
 		/** @brief A draw family's programs: colour and depth, each a pulled vertex and pixel stage, plus an optional second colour program. */
 		struct DrawProgram
 		{
@@ -323,6 +336,8 @@ namespace SceneRenderer
 		template <class P>
 		using Rebuilt = std::function<void(std::shared_ptr<const P>, std::string)>;
 		void RebuildLighting(const PipelineKey& a_key, const RE::BSShader& a_lighting, Rebuilt<Program> a_done);
+		/** @brief Any thread. Compiles a_key's lean pixel stage, apart from every program entry, so nothing waits for it. */
+		void CompileLean(const PipelineKey& a_key, const RE::BSShader& a_lighting, Rebuilt<LeanProgram> a_done);
 		void RebuildFamily(Api::ProgramFamily a_family, const PipelineKey& a_key, const RE::BSShader& a_shader, Rebuilt<Program> a_done);
 		void RebuildShadow(std::uint32_t a_technique, const RE::BSShader& a_utility, Rebuilt<ShadowProgram> a_done);
 		void RebuildDrawFamily(Api::DrawFamily a_family, const RE::BSShader& a_shader, Rebuilt<DrawProgram> a_done);

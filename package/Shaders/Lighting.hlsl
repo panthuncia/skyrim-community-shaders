@@ -3927,10 +3927,14 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	// Interior Sun mapped windows: the sun reaches a receiver only through an open pane
 	// rasterized into the window entry map of its cascade.
 	float windowVisibility = 1.0;
+#	if defined(DCLF_LEAN)
+	const bool hasWindowShadows = false;
+#	else
 	const bool hasWindowShadows = SharedData::InInterior && SharedData::HasDirectionalShadows && WindowShadow::AnyActive();
+#	endif
 	// Builds without window entry maps (WindowShadow.hlsli) leave the block out. DCLF's reads the sun record's fields one at a time:
 	// DXC's DXIL lowering crashes copying the whole record out of the latched DirectionalShadowLights array.
-#	if defined(WINDOW_SHADOW_RECEIVERS)
+#	if defined(WINDOW_SHADOW_RECEIVERS) && !defined(DCLF_LEAN)
 	if (hasWindowShadows) {
 #		if defined(DCLF_BINDLESS)
 #			define WINDOW_SUN DirectionalShadowLights[0]
@@ -4310,7 +4314,8 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 		transmissionColor += pointLightOutput.transmission;
 	}
 
-#		else
+// Drawcall Limit Fix's lean build shades only draws that no light of the frame reaches, so it has no light loop.
+#		elif !defined(DCLF_LEAN)
 
 	uint numClusteredLights = 0;
 	uint totalLightCount = LightLimitFix::NumStrictLights;
@@ -4980,7 +4985,7 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 
 #	if !defined(DCLF_DEPTH_ONLY)
 
-#	if defined(LIGHT_LIMIT_FIX) && defined(LLFDEBUG)
+#	if defined(LIGHT_LIMIT_FIX) && defined(LLFDEBUG) && !defined(DCLF_LEAN)
 	if (SharedData::lightLimitFixSettings.EnableLightsVisualisation) {
 		if (SharedData::lightLimitFixSettings.LightsVisualisationMode == 0) {
 			psout.Diffuse.xyz = Color::TurboColormap(LightLimitFix::NumStrictLights >= 7.0);

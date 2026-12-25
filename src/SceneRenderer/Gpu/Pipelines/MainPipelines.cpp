@@ -3,21 +3,22 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "SceneRenderer/Gpu/BuildExecutor.h"
-#include "Utils/Zones.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
-#include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
+#include "RenderGraph/Async/EventQueue.h"
+#include "RenderGraph/Async/LatestSlot.h"
 #include "SceneRenderer/Extensions/DeferredRanges.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
+#include "SceneRenderer/Extensions/LightVolumes.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/Materials.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
 #include "SceneRenderer/Extensions/Views.h"
-#include "RenderGraph/Async/EventQueue.h"
-#include "RenderGraph/Async/LatestSlot.h"
+#include "SceneRenderer/Gpu/BuildExecutor.h"
+#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
+#include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
+#include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
 #include "SceneRenderer/Scene/SceneWake.h"
 #include "SceneRenderer/Settings/Switches.h"
+#include "Utils/Zones.h"
 
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneRenderer/Gpu/Pipelines/SpirvReflection.h"
@@ -455,6 +456,7 @@ namespace SceneRenderer
 			if (!ApplyClasses(a_version))
 				return false;
 			a_version.pipelines = l.setPipelines;
+			a_version.lean = l.lean.pipelines;
 			a_version.zGroupOf = l.zGroupOf;
 			a_version.zGroupOf.resize(l.setPipelines.size(), kNoZGroup);
 			a_version.zGroupFirst = l.zGroupFirst;
@@ -479,6 +481,145 @@ namespace SceneRenderer
 			if (const auto version = l.versions.published.Load())
 				if (deviceGenerated)
 					CheckClasses(*version);
+	}
+
+	bool DrawPipelines::Impl::LeanEligible(const PipelineKey& a_key)
+	{
+		const std::uint32_t flags = a_key.rasterFlags;
+		if (KeyFamily(flags) != Api::ProgramFamily::Count || RasterDecalGroup(flags) || RasterTerrainGroup(flags) || RasterForward(flags) || ShaderPrograms::LateDepthOf(a_key))
+			return false;
+		return BoundReachOf(a_key.passDescriptor) != BoundReach::Unknown;
+	}
+
+	org::services::PipelinePayload DrawPipelines::Impl::BuildLean(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const Built& a_full,
+		const ShaderPrograms::LeanProgram& a_program, std::string_view a_name)
+	{
+		CheckPulledBindings(Parse<1>({ a_program.pixel })[0], true);
+		const auto& state = *a_full.colourState;
+		PipelineDesc desc(a_zLayout, state.vertex, a_program.pixel, DXGI_FORMAT_UNKNOWN);
+		desc.depthFormat = state.depthFormat;
+		desc.raster = state.raster;
+		desc.depth = state.depth;
+		desc.blend = state.blend;
+		desc.targets = state.targets;
+		desc.topology = state.topology;
+		auto built = std::make_shared<LeanBuilt>();
+		desc.Create(a_device, built->colour, a_name);
+		if (!built->colour)
+			throw std::runtime_error("the pipeline was not created");
+		return built;
+	}
+
+	void DrawPipelines::Impl::ResetLean()
+	{
+		auto& lean = lane.lean;
+		++lean.generation;
+		lean.programs.clear();
+		lean.pipelines.clear();
+		lean.asked.clear();
+		lean.pending.clear();
+		lean.scannedSerial = 0;
+		lean.unpublished = 0;
+	}
+
+	void DrawPipelines::Impl::TakeLean()
+	{
+		auto& l = lane;
+		auto& lean = l.lean;
+		completions->lean.Drain([&](LeanDone&& a_done) {
+			--lean.inFlight;
+			if (a_done.generation != lean.generation)
+				return;
+			if (a_done.artifact.error.empty())
+				++(a_done.compile ? lean.compiled : lean.built);
+			else if (lean.failures++ < kMaxLoggedFailures)
+				logger::error("[DCLF] lean {} of {} failed; its draws keep the full program: {}", a_done.compile ? "program" : "pipeline", DescribeKey(a_done.key),
+					a_done.artifact.error);
+			if (a_done.compile) {
+				auto& program = lean.programs[ShaderPrograms::Get().LightingProgramId(a_done.key)];
+				program.program = std::move(a_done.program);
+				program.failed = !program.program;
+				lean.pending.insert(lean.pending.end(), program.waiting.begin(), program.waiting.end());
+				program.waiting.clear();
+				return;
+			}
+			// The key may have left the scene meanwhile, or come back at another index.
+			const auto found = l.entries.find(a_done.key);
+			if (!a_done.artifact || found == l.entries.end() || found->second.slot == kNotReady)
+				return;
+			const std::uint32_t index = found->second.slot;
+			if (index >= lean.asked.size() || !lean.asked[index])
+				return;
+			lean.pipelines[index] = std::move(a_done.artifact.payload);
+			++lean.unpublished;
+		});
+		constexpr std::uint32_t kLeanBatch = 32;
+		if (lean.unpublished && (lean.unpublished >= kLeanBatch || lean.inFlight == 0)) {
+			lean.unpublished = 0;
+			++l.setSerial;
+			l.dirty = true;
+		}
+	}
+
+	void DrawPipelines::Impl::RequestLean()
+	{
+		auto& l = lane;
+		auto& lean = l.lean;
+		if (!Extensions::LeanDrawsWanted() || !l.input || !l.input->lighting || !zLayout)
+			return;
+		// Full pipelines come first. The last one's completion runs this pass again.
+		if (precompile.pending.load(std::memory_order_relaxed) || buildsInFlight.load(std::memory_order_relaxed) || !l.programWaiters.empty())
+			return;
+		if (lean.scannedSerial != l.setSerial) {
+			lean.scannedSerial = l.setSerial;
+			lean.pipelines.resize(l.setPipelines.size());
+			lean.asked.resize(l.setPipelines.size(), 0u);
+			lean.pending.clear();
+			for (const auto& [key, slot] : l.used)
+				if (LeanEligible(key))
+					lean.pending.push_back(key);
+		}
+		constexpr std::uint32_t kLeanInFlight = 4;
+		while (!lean.pending.empty() && lean.inFlight < kLeanInFlight) {
+			const PipelineKey key = lean.pending.back();
+			lean.pending.pop_back();
+			const auto entry = l.entries.find(key);
+			if (entry == l.entries.end() || entry->second.slot == kNotReady || lean.asked[entry->second.slot])
+				continue;
+			const std::uint32_t index = entry->second.slot;
+			const auto full = l.setPipelines[index];
+			if (!full || !static_cast<const Built*>(full.get())->colourState)
+				continue;
+			auto& program = lean.programs[ShaderPrograms::Get().LightingProgramId(key)];
+			if (program.failed)
+				continue;
+			if (!lean.compiled && !lean.built)
+				lean.started = std::chrono::steady_clock::now();
+			if (!program.program) {
+				if (std::ranges::none_of(program.waiting, [&](const PipelineKey& a_waiting) { return a_waiting == key; }))
+					program.waiting.push_back(key);
+				if (std::exchange(program.asked, true))
+					continue;
+				++lean.inFlight;
+				ShaderPrograms::Get().CompileLean(key, *l.input->lighting,
+					[completions = completions, key, generation = lean.generation](std::shared_ptr<const ShaderPrograms::LeanProgram> a_program, std::string a_error) {
+						completions->lean.Push({ key, generation, true, std::move(a_program), { {}, std::move(a_error) } });
+						WakePipelineLane();
+					});
+				continue;
+			}
+			lean.asked[index] = 1;
+			++lean.inFlight;
+			org::services::BuildPipeline(BackgroundSubmitter(std::make_shared<BackgroundBuild>()), [device = device, layout = zLayout->GetHandle(), full, program = program.program, name = fmt::format("Lighting lean vs {:08X} ps {:08X} flags {:08X} runtime {:08X} {:08X}", key.vertexDescriptor, key.pixelDescriptor, key.rasterFlags, key.runtimeVertex, key.runtimePixel)] { return BuildLean(device, layout, *static_cast<const Built*>(full.get()), *program, name); }, [completions = completions, key, generation = lean.generation](org::services::LiveBuild a_built) {
+					completions->lean.Push({ key, generation, false, {}, { std::move(a_built.payload), std::move(a_built.error) } });
+					WakePipelineLane(); });
+		}
+		if (lean.pending.empty() && !lean.inFlight && (lean.compiled || lean.built)) {
+			logger::info("[DCLF] lean pipelines: {} programs compiled or read and {} pipelines built in {:.0f} ms, {} failed so far; {} of {} set indices have one",
+				lean.compiled, lean.built, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - lean.started).count(), lean.failures,
+				std::ranges::count_if(lean.pipelines, [](const auto& a_payload) { return a_payload != nullptr; }), ResidentMain());
+			lean.compiled = lean.built = 0;
+		}
 	}
 
 	std::uint32_t DrawPipelines::Impl::ResidentMain() const
@@ -618,6 +759,10 @@ namespace SceneRenderer
 			}
 		}
 		l.setPipelines[a_index] = {};
+		if (a_index < l.lean.pipelines.size()) {
+			l.lean.pipelines[a_index] = {};
+			l.lean.asked[a_index] = 0;
+		}
 		l.setSlots[a_index] = {};
 		l.usage[a_index] = {};
 		l.constantTables[a_index] = {};
@@ -1035,6 +1180,9 @@ namespace SceneRenderer
 			if (!DrawPipelines::Get().impl->d3d12)
 				desc.Create(a_device, built->pipelines[variant], fmt::format("{} {}", keyName, depthOnly ? "depth" : "color"));
 			if (!depthOnly) {
+				if (LeanEligible(a_key) && Extensions::LeanDrawsWanted())
+					built->colourState = std::make_shared<const PipelineColourState>(PipelineColourState{ a_program->pulledVertex, desc.raster, desc.depth, desc.blend, desc.targets,
+						desc.depthFormat, desc.topology });
 				BuildPulledColour(a_device, a_zLayout, a_program->pulledVertex, a_program->pulledPixel, desc,
 					fmt::format("{} {}", forward ? "Lighting forward" : terrainGroup ? "Lighting terrain" : RasterDecalGroup(a_key.rasterFlags) ? "Lighting decal" : "Lighting main", keyName), *built);
 				continue;
@@ -1351,6 +1499,12 @@ namespace SceneRenderer
 			if (payload)
 				for (const auto& pipeline : static_cast<const DrawPipelines::Impl::Built*>(payload.get())->pulledDeferred)
 					anyDeferred = anyDeferred || pipeline;
+		if (std::ranges::any_of(version->lean, [](const auto& a_payload) { return a_payload != nullptr; })) {
+			state.plainLean.resize(version->pipelines.size());
+			for (std::size_t i = 0; i < std::min(version->lean.size(), version->pipelines.size()); ++i)
+				if (version->lean[i])
+					state.plainLean[i] = static_cast<const DrawPipelines::Impl::LeanBuilt*>(version->lean[i].get())->colour->GetHandle();
+		}
 		state.colour.reserve(version->pipelines.size());
 		state.depth.reserve(version->pipelines.size());
 		for (const auto& payload : version->pipelines) {

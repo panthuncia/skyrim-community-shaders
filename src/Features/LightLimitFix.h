@@ -324,6 +324,14 @@ struct LightLimitFix : OverlayFeature
 	bool lightsVisualisationDefine = false;  ///< Whether LLFDEBUG is in the compile defines.
 
 	std::uint32_t lightCount = 0;
+	/** @brief Where this frame's lights reach, from the same list the light culling gets. Render owner. */
+	struct LightReach
+	{
+		std::vector<float4> spheres;  ///< Absolute centre and the radius past which the light adds nothing
+		std::uint32_t frame = ~0u;    ///< State::frameCount the list was made in
+		bool bounded = false;         ///< No light reaches past its radius: lightning's attenuation never ends
+	};
+	LightReach reach;
 	/// Larger lights fill a room rather than burn in one spot. Pillars and walls would cast their contact shadows, which
 	/// come and go as the caster crosses the edge of the screen. A forge has 512.
 	static constexpr float CONTACT_MAX_LIGHT_RADIUS = 768.0f;

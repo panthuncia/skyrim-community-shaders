@@ -1709,6 +1709,22 @@ rebuilds the graph there, so a frame's passes always match its conditions.
     writes each sequence at its pipeline's first slot plus its rank (the rank word: pipeline in the top 12 bits, rank in the low 20;
     `kSortRankLimit = 1 << 20`). It covers phase 1 and the colour segment, not phase 2's rescues. Not for the shadow views:
     sorting them gained no measurable draw time and the scan costs more than it saves.
+-   **Lean draws.** On NVIDIA's D3D12, code that is present in a pixel shader and idle still costs time. So a main draw may take a
+    second build of its key's pixel stage (`DCLF_LEAN`, `ShaderPrograms::LeanProgram`) without the clustered light loop, the rain on
+    walls, the raindrops and the interior window maps. The vertex stage is the full pipeline's, so the depth is the same.
+    -   The picture must be the full program's. BuildDraws (`LeanDraw`) lets a draw be lean only if its bound touches the sphere of no
+        light. The spheres are the list `LightLimitFix::UpdateLights` gives the light culling in the same frame, so they include
+        particle, portal and shadow lights where this frame draws them. The bound gets a margin for the leaves' wind, and a wide one
+        for skinned trees and LOD land (`BoundReachOf`), which leave their bounds by more.
+    -   The frame decides first (`LightVolumesContribution::leanSpheres`): rain, window maps, a lightning flash (its attenuation never
+        ends), the light visualisation or more than `kLeanSpheres` lights turn every draw to its full program in that frame.
+    -   Actors, object LOD with vertex colours (its trees bend with the tree wind), decals, blended terrain and forward draws have no
+        lean program (`LeanEligible`): their vertices can leave their bounds by any amount, or they draw in other ranges.
+    -   The full program alone decides whether an object draws. The pipeline lane compiles and builds lean ones a few at a time, in the
+        background, only while no full one is on its way (`RequestLean`), and only for the scene's keys. A key without one draws full.
+    -   A main bucket and its lean twin draw one after the other, so the order of the buckets stays. Each twin is as large as its main
+        bucket, in the second half of the sequences.
+    -   `CS_DCLF_LEAN` (unset: NVIDIA's D3D12 only). `dclf:lean` switches the draws in a test run, and the statistics report counts them.
 -   **The Z-prepass** draws with plain `DrawIndexedIndirectCount` per bucket; the buckets are the depth pipelines' groups
     (`ZPipelineKey`: the pulled stages' SPIR-V and the depth variant's cull, depth write, compare and bias; the pixel stage is left
     out when it cannot defer the depth test, `FragmentDefersDepth`). The slots-to-buckets map is in the latch

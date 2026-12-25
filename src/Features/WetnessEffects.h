@@ -123,6 +123,8 @@ public:
 
 	/** @brief Builds the per-frame constant buffer data including weather state and settings. */
 	PerFrame GetCommonBufferData() const;
+	/// Raining as the feature buffer last got it, so as the shaders read it. Render owner.
+	float uploadedRaining = 0.0f;
 
 	/**
 	* @brief Wetness Effects' snapshot block: the weathers' rain and wetness, computed from the sky on the game thread. The rain
