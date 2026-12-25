@@ -1,15 +1,14 @@
 #pragma once
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 
+#include <OpenRenderGraph/Runtime.h>
 #include <Render/RunRef.h>
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <memory>
-#include <mutex>
 #include <span>
-#include <unordered_map>
-#include <vector>
 
 // D3D12's descriptor tables of the frame record's textures, which the main layouts bind (DrawPipelines.h, kFramePushTextures).
 
@@ -28,6 +27,9 @@ namespace SceneRenderer::Draws
 	 * run's lease index. The run's commit writes it, next to the record, before the submission. ORG gives a lease to a new run only once the
 	 * GPU is done with the last one, so a table never changes while it is read. Recordings that are not submitted again take a table of
 	 * their own (Hold).
+	 *
+	 * The render thread takes no lock here. The leases' tables come in ranges of kRangeLeases. The first range is made with this
+	 * object, and a later one once a lease in it is first used, normally by the thread that records the run, before its commit.
 	 */
 	class FrameTextureTables
 	{
@@ -48,7 +50,7 @@ namespace SceneRenderer::Draws
 		FrameTextureTables(const FrameTextureTables&) = delete;
 		FrameTextureTables& operator=(const FrameTextureTables&) = delete;
 
-		/** @brief Any thread. The first slot of the run's table, for a recording to bind. */
+		/** @brief Any thread, without a lock. The first slot of the run's table, for a recording to bind. */
 		std::uint32_t First(const org::RunRef& a_run);
 
 		/** @brief Render thread, inside the run's commit. Writes the textures of the record the run's draws read. */
@@ -65,14 +67,22 @@ namespace SceneRenderer::Draws
 
 	private:
 		struct Pool;
+		// ORG gives out no lease index at or past kMaxSlots (LatchBlock's stable leases rely on it too). One is fatal here.
+		static constexpr std::uint32_t kRangeLeases = 64;
+		static constexpr std::uint32_t kRanges = org::Runtime::kMaxSlots / kRangeLeases;
+
 		void Copy(const rhi::DescriptorSlot& a_first);
 		rhi::DescriptorSlot TableOf(const org::RunRef& a_run);
+		std::uint32_t MakeRange(std::uint32_t a_range);
 
 		rhi::Device device;
-		std::shared_ptr<Pool> pool;
-		std::mutex lock;  // byLease: recording threads make tables too
-		std::unordered_map<std::uint32_t, std::vector<rhi::DescriptorSlot>> byLease;
+		std::shared_ptr<org::runtime::IDescriptorService> service;
+		rhi::DescriptorHeapHandle heap{};  // every range's, set with the first
+		// Each range's first slot, published once and never changed. kNoRange until it is made.
+		static constexpr std::uint32_t kNoRange = ~0u;
+		std::array<std::atomic<std::uint32_t>, kRanges> ranges;
 		// The render thread's.
+		std::shared_ptr<Pool> pool;
 		std::array<std::uint32_t, kTextureRegisters> current{};
 		bool written = false;
 		std::shared_ptr<const Held> held;  // current's table, once asked for
