@@ -551,7 +551,7 @@ namespace SceneRenderer
 					}
 					continue;
 				}
-				// One build per adoption. New work is taken only while the publication gate is open, and the coordinator does not
+				// One build per adoption. New work is taken while the publication gate is open or by a make for moved inputs, and the coordinator does not
 				// publish again until it is taken. The gate opening wakes the builder.
 				if (auto next = WorkToBuild())
 					takeWork(std::move(next));
@@ -589,6 +589,12 @@ namespace SceneRenderer
 						return;
 					}
 					b.timing = {};
+					// This make posts a snapshot, which closes the gate again. When the inputs move every frame, a held publication
+					// would never find the gate open, so the make takes it.
+					if (b.held) {
+						takeWork(std::move(b.held));
+						b.fresh = false;
+					}
 				}
 				snapshotInputsMoved.store(false, std::memory_order_release);
 				b.inputsUnposted = true;

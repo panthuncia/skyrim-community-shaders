@@ -42,6 +42,7 @@ namespace SceneRenderer::Extensions
 		std::string name;
 		std::uint64_t landscapeFlags = 0;  // properties that take only affectsLand volumes
 		decltype(Api::LightVolumesContribution::sample) sample = nullptr;
+		decltype(Api::LightVolumesContribution::leanSpheres) leanSpheres = nullptr;
 		decltype(Api::LightVolumesContribution::pointLightsActive) pointLightsActive = nullptr;
 		decltype(Api::LightVolumesContribution::pointLights) pointLights = nullptr;
 	};
@@ -52,6 +53,15 @@ namespace SceneRenderer::Extensions
 	const LightVolumesEntry& LightVolumes();
 	/** @brief Render thread, once per colour commit. The frame's volumes, or nothing without a contribution. */
 	void SampleLightVolumes(Api::LightVolumeSink& a_sink);
+	/**
+	 * @brief Any thread, after InstallFeatures and the device's creation. Whether lean pipelines are built and drawn at all
+	 * (CS_DCLF_LEAN). Unset: only on NVIDIA's D3D12, whose shaders pay for code that is present and idle.
+	 */
+	bool LeanDrawsWanted();
+	/** @brief Any thread. Draws every object with its full program, or lets the frame decide again (the test command dclf:lean). */
+	void EnableLeanDraws(bool a_on);
+	/** @brief Render thread, once per colour commit. The frame's light spheres for the lean draws, or none when no draw may be lean. */
+	std::optional<std::uint32_t> SampleLeanSpheres(Api::LightSphere* a_out, std::uint32_t a_capacity);
 	/** @brief Any thread, after InstallFeatures. Whether Lighting draws read the point light table. */
 	bool PointLightsActive();
 	/** @brief Render thread, per commit while PointLightsActive. Writes at most a_capacity point lights and returns how many. */

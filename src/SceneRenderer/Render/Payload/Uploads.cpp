@@ -398,6 +398,7 @@ namespace SceneRenderer
 			Api::LightVolumeSink sink(shadowVolumes);
 			Extensions::SampleLightVolumes(sink);
 			shadowVolumesLatched = static_cast<std::uint32_t>(shadowVolumes.size());
+			leanSphereCount = Extensions::SampleLeanSpheres(leanSpheres.data(), kLeanSpheres);
 		}
 		if (sunCascades.size() > a_shape.latchLayout.cascades || shadowVolumesLatched > a_shape.latchLayout.shadowVolumes) {
 			++revisions.latchClamped[a_revisionEpoch];
@@ -601,7 +602,10 @@ namespace SceneRenderer
 		LatchWrite(latchBlock, "main sun cascades", a_latchRun, MainLatchLayout::CascadeOffset(), std::as_bytes(std::span(header)));
 		if (!sunCascades.empty())
 			LatchWrite(latchBlock, "main sun cascades", a_latchRun, MainLatchLayout::CascadeOffset() + kSunRegionHeader, std::as_bytes(std::span(sunCascades)));
-		const std::uint32_t volumeHeader[4] = { shadowVolumesLatched, 0, 0, 0 };
+		static_assert(sizeof(Api::LightSphere) == 4 * sizeof(float));
+		const std::uint32_t volumeHeader[4] = { shadowVolumesLatched, layout.LeanSphereOffset() - layout.ShadowVolumeOffset(), leanSphereCount ? *leanSphereCount + 1 : 0u, 0 };
+		if (leanSphereCount && *leanSphereCount)
+			LatchWrite(latchBlock, "main lean spheres", a_latchRun, layout.LeanSphereOffset(), std::as_bytes(std::span(leanSpheres).first(*leanSphereCount)));
 		LatchWrite(latchBlock, "main shadow volumes", a_latchRun, layout.ShadowVolumeOffset(), std::as_bytes(std::span(volumeHeader)));
 		if (shadowVolumesLatched)
 			LatchWrite(latchBlock, "main shadow volumes", a_latchRun, layout.ShadowVolumeOffset() + kSunRegionHeader,
