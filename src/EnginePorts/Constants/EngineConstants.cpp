@@ -496,6 +496,11 @@ namespace RenderGraph::Engine::Constants
 
 			void LogWindow()
 			{
+				// Nothing to report: the usual frame takes only uploads.
+				if (!window.uses && !window.unwritten && !window.dropped) {
+					window = {};
+					return;
+				}
 				const auto frames = window.frames;
 				std::string groups;
 				for (std::uint32_t group = 0; group < kGroups; ++group) {

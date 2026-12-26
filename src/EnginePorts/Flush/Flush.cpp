@@ -246,6 +246,8 @@ namespace RenderGraph::Engine::Flush
 					counts.windowCalls = counts.windowFellThrough = counts.windowDropped = 0;
 				}
 			}
+			if (!calls)
+				return;
 			logger::info("[ORG] scene views: {} frames: {} engine scene renders, {} fell through{}{}{}{}", a_frames, calls, fellCalls,
 				fell.empty() ? "" : "; fell through: ", fell, claimed.empty() ? "" : "; no draw dropped: ", claimed);
 		}
@@ -369,8 +371,9 @@ namespace RenderGraph::Engine::Flush
 				return;
 			const auto frames = counters.frames;
 			counters.frames = 0;
-			logger::info("[ORG] engine draws: {} frames: {} engine draws and dispatches dropped in the draw functions, {} outside them", frames,
-				counters.dropped.exchange(0), counters.outside.exchange(0));
+			const auto dropped = counters.dropped.exchange(0), outside = counters.outside.exchange(0);
+			if (dropped || outside)
+				logger::info("[ORG] engine draws: {} frames: {} engine draws and dispatches dropped in the draw functions, {} outside them", frames, dropped, outside);
 			if (const auto byCaller = DroppedByCaller(); !byCaller.empty())
 				logger::info("[ORG] engine draws: {} frames: dropped by caller: {}", frames, byCaller);
 			ReportViews(frames);
