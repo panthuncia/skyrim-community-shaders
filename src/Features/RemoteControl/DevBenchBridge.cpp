@@ -33,7 +33,6 @@
 #	include "RenderGraph/RenderGraphRuntime.h"
 #	include "RenderGraph/ScheduleWindow.h"
 #	include <ORGModuleServices/PipelineRegistry.h>
-#	include "Testing/Testing.h"
 
 #	include <DevBenchAPI.h>
 #	include <nlohmann/json.hpp>
@@ -101,10 +100,7 @@ namespace
 
 	void RunHandler(const char* a_tool, json (*a_build)(const json&), const char* a_argsJson, void* a_sink, DevBenchAPI::WriteFn a_write)
 	{
-		{
-			std::scoped_lock lock(g_lastRequestMutex);
-			g_lastRequest = DevBenchBridge::Request{ a_tool, std::filesystem::file_time_type::clock::now() };
-		}
+		DevBenchBridge::NoteRequest(a_tool);
 		json out;
 		try {
 			json args = json::object();
@@ -964,21 +960,6 @@ namespace
 		RunHandler("communityshaders.schedule", &BuildScheduleResult, a_argsJson, a_sink, a_write);
 	}
 
-	/** @brief Test commands by their cs-test step names (src/Testing/Testing.h), queued for the next Present. */
-	json BuildDclfResult(const json& a_args)
-	{
-		const std::string command = a_args.value("command", std::string{});
-		if (command.empty())
-			return json{ { "error", "no command" } };
-		Testing::QueueCommandLine(command);
-		return json{ { "queued", command }, { "enqueued_at_frame", EnqueuedFrame() } };
-	}
-
-	void DclfToolHandler(void*, const char* a_argsJson, void* a_sink, DevBenchAPI::WriteFn a_write)
-	{
-		RunHandler("communityshaders.dclf", &BuildDclfResult, a_argsJson, a_sink, a_write);
-	}
-
 	/**
 	 * @brief Builds a JSON response for global settings operations.
 	 *
@@ -1184,10 +1165,12 @@ namespace DevBenchBridge
 		static constexpr const char* scheduleDesc =
 			R"({"description":"The render graph's persistent schedule, explained (docs/development/render-graph-schedule.md): every executable (the whole frame and each epoch) with its batches per queue, passes, each pass's accesses and the barriers before it, and every cross-queue wait with its causes, plus the last frame's submission waits. Action-dispatched. enable: start tracing (the graph traces while this tool or the menu's Render graph schedule window wants it) -> {tracing}; wait a frame before reading. disable: stop this tool's request -> {tracing}. json -> the snapshot as ScheduleTraceToJson writes it ({executables,lastSubmission}). text: optional label (an executable's, e.g. frame or epoch 3; default every executable concatenated) -> {labels,text}. json/text fail with an error while nothing is traced.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["enable","disable","json","text"]},"label":{"type":"string"}},"required":["action"]}})";
 		dvb->RegisterTool("communityshaders.schedule", scheduleDesc, &ScheduleToolHandler, nullptr);
+	}
 
-		static constexpr const char* dclfDesc =
-			R"({"description":"Test harness commands, run at the next Present: <command>[=<arg>] with a cs-test step name (tools/cs-test/README.md), such as shot=<name>, mark[=label], feature=<ShortName>=0|1, pov=first|third, draw=0|1, signal=<name>, dclf:<toggle>=0|1 (a live DCLF toggle), dclf:cull=<mode>, org:rebuild, org:reload-shaders[=all|=<file>]; any other line is a console command. -> {queued, enqueued_at_frame}","inputSchema":{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}})";
-		dvb->RegisterTool("communityshaders.dclf", dclfDesc, &DclfToolHandler, nullptr);
+	void NoteRequest(const char* a_tool)
+	{
+		std::scoped_lock lock(g_lastRequestMutex);
+		g_lastRequest = Request{ a_tool, std::filesystem::file_time_type::clock::now() };
 	}
 
 	std::optional<Request> GetLastRequest()
@@ -1209,6 +1192,8 @@ namespace DevBenchBridge
  * If DevBench is unavailable, no action is taken.
  */
 	void Install() {}  // inert until built with DEVBENCH_BRIDGE_ENABLED
+
+	void NoteRequest(const char*) {}
 
 	std::optional<Request> GetLastRequest() { return std::nullopt; }
 }

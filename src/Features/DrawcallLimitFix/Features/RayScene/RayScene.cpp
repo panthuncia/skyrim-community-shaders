@@ -1,4 +1,4 @@
-// Ray scene feature registration: its switches, whether the device can hold it, and its test commands.
+// Ray scene feature registration: its switches, and whether the device can hold it.
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayScene.h"
 
@@ -6,7 +6,6 @@
 #include "Features/DrawcallLimitFix/Features/RayScene/RayVerify.h"
 #include "RenderGraph/Mode.h"
 #include "SceneRenderer/Settings/Switches.h"
-#include "Testing/Testing.h"
 
 #include <rhi.h>
 #include <rhi_feature_info.h>
@@ -41,21 +40,6 @@ namespace DCLF::Features::RayScene
 			return missing.empty() ? std::string() : fmt::format("the device has no {}", missing);
 		}
 
-		void RegisterTestCommands()
-		{
-			::Testing::RegisterFeatureCommand("rayscene", "verify", [](const std::string& a_arg, std::string& a_error) {
-				if (a_arg != "smoke")
-					return AskVerify(a_arg, a_error);
-				AskSmoke();
-				return true;
-			});
-			::Testing::RegisterFeatureCommand("rayscene", "census", [](const std::string&, std::string&) {
-				AskCensus();
-				return true;
-			});
-			::Testing::RegisterWait("rayscene", [] { return SmokeAnswered() && CensusAnswered() && VerifyAnswered(); });
-		}
-
 		void Install(Api::InstallContext& a_context)
 		{
 			wantedSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE", .kind = Api::SwitchKind::Feature, .description = "1: keep a ray tracing acceleration structure of the scene (native Vulkan and native D3D12)", .after = "CS_DCLF_VIEW_OCCLUSION" });
@@ -75,7 +59,6 @@ namespace DCLF::Features::RayScene
 			if (!Verifying())
 				return;
 			RegisterCensus(a_context);
-			RegisterTestCommands();
 		}
 	}
 

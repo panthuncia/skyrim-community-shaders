@@ -21,7 +21,6 @@
 #include "EnginePorts/ImageSpace/NativeSteps.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "Snapshot/Publication.h"
-#include "Testing/Testing.h"
 
 #include <algorithm>
 #include <array>
@@ -80,30 +79,6 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		void InstallScreenshots()
 		{
-	#if !defined(CS_RELEASE_PROFILE)
-			::Testing::RegisterFeatureCommand("imagespace", "printscreen", [](const std::string&, std::string& a_error) {
-				auto* controls = RE::MenuControls::GetSingleton();
-				if (!controls || !controls->screenshotHandler) {
-					a_error = "no screenshot handler";
-					return false;
-				}
-				controls->screenshotHandler->screenshotQueued = true;
-				return true;
-			});
-			::Testing::RegisterFeatureCommand("imagespace", "save", [](const std::string& a_arg, std::string& a_error) {
-				// The save request pump's codes (SE 34859 / AE 35769 queues one): QuickSaveLoadHandler's quicksave, the autosave handler's.
-				const std::uint32_t code = a_arg == "quick" ? 0xF0000200u : a_arg == "auto" ? 0xF0000040u :
-				                                                                              0u;
-				auto* manager = RE::BGSSaveLoadManager::GetSingleton();
-				if (!code || !manager) {
-					a_error = "not quick or auto, or no save manager";
-					return false;
-				}
-				using Queue = void (*)(RE::BGSSaveLoadManager*, std::uint32_t);
-				reinterpret_cast<Queue>(REL::RelocationID(34859, 35769).address())(manager, code);
-				return true;
-			});
-	#endif
 			stl::write_thunk_call<SaveScreenshotTarget>(REL::RelocationID(35882, 36853).address() + REL::Relocate(0x73, 0x69));
 			logger::info("[ORG] ImageSpace: the vanilla screenshot is a snapshot event, saved by the Screenshot feature");
 		}

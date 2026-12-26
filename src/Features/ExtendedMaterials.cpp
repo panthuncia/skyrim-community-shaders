@@ -14,7 +14,6 @@
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "ShaderCache.h"
 #include "State.h"
-#include "Testing/Testing.h"
 #include "TruePBR.h"
 #include "Utils/DebugSection.h"
 #include "Utils/Hash.h"
@@ -165,24 +164,6 @@ void ExtendedMaterials::RestoreDefaultSettings()
 void ExtendedMaterials::PostPostLoad()
 {
 	Snapshot::RegisterCapture(&ExtendedMaterials::Capture);
-	// A test compares land drawn through the pages with land that blends its layers itself, at one view.
-	::Testing::RegisterFeatureCommand("emat", "terrain-pages", [](const std::string& a_arg, std::string& a_error) {
-		using Mode = TerrainPages::TestMode;
-		const auto mode = a_arg == "on" ? std::optional(Mode::Pages) : a_arg == "direct" ? std::optional(Mode::Direct) :
-		                                                           a_arg == "broken"     ? std::optional(Mode::Broken) :
-		                                                                                   std::nullopt;
-		if (!mode) {
-			a_error = "on, direct or broken";
-			return false;
-		}
-		const auto& pages = globals::features::extendedMaterials.terrainPages;
-		if (!pages) {
-			a_error = "the terrain virtual texture is off";
-			return false;
-		}
-		pages->SetTestMode(*mode);
-		return true;
-	});
 }
 
 RE::TESWorldSpace* ExtendedMaterials::LandWorldSpace()

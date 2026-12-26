@@ -5,6 +5,7 @@
 #include "RenderGraph/Mode.h"
 #include "Snapshot/EngineReads.h"
 #include "Testing/Internal.h"
+#include "Testing/Providers/Providers.h"
 #include "Testing/SwitchDump.h"
 
 #include "Features/DrawcallLimitFix.h"
@@ -88,6 +89,7 @@ namespace Testing
 		case SKSE::MessagingInterface::kPostPostLoad:
 			// Every feature's PostPostLoad ran: DCLF's feature switches are registered if it installed.
 			DumpSwitchesIfAsked();
+			Providers::Register();
 			if (Configured()) {
 				RecheckSwitches();
 				// The commands' game work runs at the main tick through the game-thread queue. VR has no main tick.
@@ -97,6 +99,7 @@ namespace Testing
 			return;
 		case SKSE::MessagingInterface::kDataLoaded:
 			{
+				Providers::RegisterDevBenchTool();
 				std::vector<std::string> missing;
 				{
 					std::scoped_lock lock(run.mutex);
