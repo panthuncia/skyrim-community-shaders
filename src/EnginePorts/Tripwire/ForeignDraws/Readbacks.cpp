@@ -5,8 +5,6 @@
 #include "Snapshot/Holders.h"
 #include "Utils/D3D.h"
 
-#include <d3d10.h>
-
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -69,30 +67,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::Readbacks
 			},
 			.limit = "the staging resources plugins copy engine textures into: one only CS holds goes at the next present",
 			.holds = "a plugin's staging resource and CS's copies of it" });
-
-		/**
-		 * @brief Holds the side immediate context's own lock (ID3D10Multithread), taken before the table's. A plugin may hold it around its
-		 * calls and then need the table, so the table's holder must never wait for it.
-		 */
-		class ContextLock
-		{
-		public:
-			explicit ContextLock(SideDevice::Backend& a_side)
-			{
-				if (SUCCEEDED(a_side.immediate->QueryInterface(IID_PPV_ARGS(multithread.put()))))
-					multithread->Enter();
-			}
-			~ContextLock()
-			{
-				if (multithread)
-					multithread->Leave();
-			}
-			ContextLock(const ContextLock&) = delete;
-			ContextLock& operator=(const ContextLock&) = delete;
-
-		private:
-			winrt::com_ptr<ID3D10Multithread> multithread;
-		};
 
 		/** @brief A staging resource like a_staging that the CPU reads. Both side devices make it with zeros in it. Null on failure (logged once). */
 		winrt::com_ptr<ID3D11Resource> MakeLike(ID3D11Device* a_device, ID3D11Resource* a_staging)
@@ -252,7 +226,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::Readbacks
 		auto* const immediate = a_side.immediate.get();
 		std::vector<std::shared_ptr<Readback>> gone;  // released after the lock
 		bool copied = false;
-		const ContextLock context(a_side);
+		const SideDevice::ContextLock context(a_side);
 		std::scoped_lock lock(table.lock);
 		std::erase_if(table.readbacks, [&](const auto& a_readback) {
 			if (a_readback->done != a_readback->recorded || !OnlyOurs(a_readback->staging.get()))
@@ -291,7 +265,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::Readbacks
 			return false;
 		bool stale = false;
 		{
-			const ContextLock context(a_side);
+			const SideDevice::ContextLock context(a_side);
 			std::scoped_lock lock(table.lock);
 			const auto readback = table.Find(a_resource);
 			if (!readback)
@@ -321,7 +295,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::Readbacks
 		auto& table = GetTable();
 		if (!a_resource || table.count.load(std::memory_order_acquire) == 0)
 			return false;
-		const ContextLock context(a_side);
+		const SideDevice::ContextLock context(a_side);
 		std::scoped_lock lock(table.lock);
 		const auto readback = table.Find(a_resource);
 		if (!readback)

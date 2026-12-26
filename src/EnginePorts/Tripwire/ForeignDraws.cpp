@@ -539,6 +539,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			if (!side)
 				return;
 			auto* immediate = side->immediate.get();
+			const SideDevice::ContextLock context(*side);
 			std::scoped_lock lock(watches.lock);
 			bool copied = false;
 			if (std::erase_if(watches.ended, [&](const EndedMapping& a_ended) {

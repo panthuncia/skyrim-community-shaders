@@ -7,6 +7,7 @@
 // (native copies an engine texture into one, the side device reads it). ForeignDraws does the rest the same way for both: routing
 // plugins' calls, the lists, the ring and its display, the mirrors' copies (EngineMirrors.h).
 
+#include <d3d10.h>
 #include <d3d11.h>
 #include <rhi.h>
 #include <winrt/base.h>
@@ -60,6 +61,30 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 
 		/** @brief Before the flush after a present's lists: gives the GPU work even when the lists hold none (SideDeviceD3D12.cpp). */
 		virtual void EnsureWork() {}
+	};
+
+	/**
+	 * @brief Holds the side immediate context's own lock (ID3D10Multithread). A plugin may hold it around its calls, and those take CS's
+	 * locks. So code that calls the immediate context, or the device where that may use the context, under a lock of CS's takes this first.
+	 */
+	class ContextLock
+	{
+	public:
+		explicit ContextLock(Backend& a_side)
+		{
+			if (SUCCEEDED(a_side.immediate->QueryInterface(IID_PPV_ARGS(multithread.put()))))
+				multithread->Enter();
+		}
+		~ContextLock()
+		{
+			if (multithread)
+				multithread->Leave();
+		}
+		ContextLock(const ContextLock&) = delete;
+		ContextLock& operator=(const ContextLock&) = delete;
+
+	private:
+		winrt::com_ptr<ID3D10Multithread> multithread;
 	};
 
 	/** @brief DXVK on the native Vulkan device. Null when it cannot be made (logged). */

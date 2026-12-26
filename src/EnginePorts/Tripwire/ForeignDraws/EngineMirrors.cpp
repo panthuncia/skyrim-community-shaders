@@ -120,7 +120,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 			       shape.Format == a_desc.Format && shape.SampleDesc.Count == a_desc.SampleDesc.Count;
 		}
 
-		/** @brief a_texture's mirror, made or remade (a new shape) under the cache lock. Null when it cannot be mirrored. */
+		/** @brief a_texture's mirror, made or remade (a new shape) under the side context's lock (making one uses it) and the cache's. Null when it cannot be mirrored. */
 		MirrorPtr MirrorOfLocked(Cache& a_cache, SideDevice::Backend& a_side, ID3D11Texture2D* a_texture)
 		{
 			if (!a_texture || a_cache.refused.contains(a_texture))
@@ -217,6 +217,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 		ViewT* ViewFor(SideDevice::Backend& a_side, ViewT* a_handle, MirrorPtr& a_used, MakeFn&& a_make)
 		{
 			auto& cache = GetCache();
+			const SideDevice::ContextLock context(a_side);
 			std::lock_guard guard(cache.lock);
 			const auto known = cache.byHandle.find(a_handle);
 			const auto texture = known != cache.byHandle.end() ? known->second.source : SourceOf(a_handle);
@@ -261,6 +262,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 			if (FAILED(a_resource->QueryInterface(IID_PPV_ARGS(texture.put()))))
 				texture = nullptr;
 			auto& cache = GetCache();
+			const SideDevice::ContextLock context(a_side);
 			std::lock_guard guard(cache.lock);
 			auto mirror = MirrorOfLocked(cache, a_side, texture.get());
 			if (!mirror)
@@ -318,6 +320,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 		if (!a_handle || FAILED(a_handle->QueryInterface(IID_PPV_ARGS(texture.put()))))
 			return nullptr;
 		auto& cache = GetCache();
+		const SideDevice::ContextLock context(a_side);
 		std::lock_guard guard(cache.lock);
 		a_used = MirrorOfLocked(cache, a_side, texture.get());
 		return a_used ? a_used->texture->texture.get() : nullptr;
