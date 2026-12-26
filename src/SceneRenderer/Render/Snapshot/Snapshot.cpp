@@ -55,7 +55,12 @@ namespace SceneRenderer
 		if (!main || !main->scene)
 			return false;
 		auto* lighting = EngineShaders::Lighting();
-		if (!lighting || !DrawPipelines::Get().Enabled() || !FrameIndirectStateValid())
+		if (!lighting || !DrawPipelines::Get().Enabled())
+			return true;
+		// The main epochs' first run needs an installed publication's pipelines, and gives the masks. A load inside the session ends the
+		// world with its publication, so the new world's frames have none until the first one installs, but the masks stay. The scenes
+		// made meanwhile are adopted after DCLF draws again, so they need complete draws like any other.
+		if (!FrameIndirectStateValid() && !(epochMasks[kAsyncZPrepass].known && epochMasks[kAsyncColour].known))
 			return true;
 		for (const std::size_t j : { kAsyncZPrepass, kAsyncColour }) {
 			const auto& masks = epochMasks[j];

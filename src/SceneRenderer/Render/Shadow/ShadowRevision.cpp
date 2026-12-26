@@ -247,8 +247,9 @@ namespace SceneRenderer
 	{
 		auto& c = a_context;
 		const auto& tables = Scene::FrameView::Get().GetTables();
-		if (shadow && lastShadow.known && TicketUtilityShader() && !tables.objects.empty() &&
-			tables.shadowTechnique.size() == tables.objects.size()) {
+		// The build reads its publication's tables, not the frame's. A new world's frames have none until its first publication installs,
+		// and the scenes made meanwhile need their shadow draws too.
+		if (shadow && lastShadow.known && TicketUtilityShader() && tables.shadowTechnique.size() == tables.objects.size()) {
 			c.shadowInputs = PrepareShadowInputs(*shadow, lastShadow.modes, lastShadow.rasterStates);
 			c.shadowTarget = shadow;
 			c.shadow = true;
