@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdlib>
 #include <fstream>
 #include <vector>
@@ -94,10 +95,13 @@ namespace Diagnostics::Sections::Recovery
 			out << a_value.dump(1);
 		}
 
-		void WriteNote(bool a_closing)
+		// What this session's note says of its end so far.
+		std::atomic<bool> closing{ false }, deviceLost{ false };
+
+		void WriteNote()
 		{
 			if (!note.empty())
-				WriteJson(note, { { "process", GetCurrentProcessId() }, { "started", CreatedAt(GetCurrentProcess()) }, { "closing", a_closing } });
+				WriteJson(note, { { "process", GetCurrentProcessId() }, { "started", CreatedAt(GetCurrentProcess()) }, { "closing", closing.load() }, { "deviceLost", deviceLost.load() } });
 		}
 
 		/** @brief The fault a file in the log folder tells of. None: it is no fault's. */
@@ -121,26 +125,39 @@ namespace Diagnostics::Sections::Recovery
 			return a_name == "communityshaders.log" || a_name.ends_with("_d3d11.log") || a_name.ends_with("_dxgi.log");
 		}
 
-		/** @brief Keeps the last session's logs under names this session does not write to. */
-		void KeepLogs()
+		/** @brief The logs KeepLogs renamed, by the record. Another plugin's log can end in "-Last.log" too, so the name does not tell. */
+		std::vector<fs::path> KeptLogs()
 		{
+			std::vector<fs::path> logs;
+			if (const auto record = ReadJson(root / kRecord); record.is_object() && record.contains("logs"))
+				for (const auto& name : record["logs"])
+					if (name.is_string())
+						logs.push_back(root / Util::PathHelpers::FromUtf8(name.get<std::string>()).filename());
+			return logs;
+		}
+
+		/** @brief Keeps the last session's logs under names this session does not write to, and returns the names. */
+		nlohmann::json KeepLogs()
+		{
+			auto names = nlohmann::json::array();
 			std::vector<fs::path> logs;
 			std::error_code error;
 			for (const auto& entry : fs::directory_iterator(root, error))
 				if (IsLog(Lower(ToUtf8(entry.path().filename()))))
 					logs.push_back(entry.path());
-			for (const auto& log : logs)
-				fs::rename(log, log.parent_path() / log.stem().concat(kLast), error);
+			for (const auto& log : logs) {
+				const auto kept = log.stem().concat(kLast);
+				fs::rename(log, log.parent_path() / kept, error);
+				if (!error)
+					names.push_back(ToUtf8(kept));
+			}
+			return names;
 		}
 
 		void ForgetLogs()
 		{
 			std::error_code error;
-			std::vector<fs::path> logs;
-			for (const auto& entry : fs::directory_iterator(root, error))
-				if (entry.path().filename().native().ends_with(L"-Last.log"))
-					logs.push_back(entry.path());
-			for (const auto& log : logs)
+			for (const auto& log : KeptLogs())
 				fs::remove(log, error);
 			fs::remove(root / kRecord, error);
 		}
@@ -169,11 +186,12 @@ namespace Diagnostics::Sections::Recovery
 						finished.push_back(path);
 					else if (!LeftAsFolder(path))
 						a_found.cutOff.push_back(path);
-				} else if (name.ends_with(kLast))
-					a_found.logs.push_back(path);
-				else if (const auto fault = FaultOf(Lower(name)); fault && during(path))
+				} else if (const auto fault = FaultOf(Lower(name)); fault && during(path))
 					a_found.files.push_back({ path, *fault });
 			}
+			for (auto& log : KeptLogs())
+				if (fs::exists(log, error))
+					a_found.logs.push_back(std::move(log));
 			// Beside the game, where the crash dump helper writes it.
 			std::array<wchar_t, 1024> game{};
 			GetModuleFileNameW(nullptr, game.data(), static_cast<DWORD>(game.size()));
@@ -268,28 +286,33 @@ namespace Diagnostics::Sections::Recovery
 		const auto path = root / kNote;
 		const auto last = ReadJson(path);
 		Found look{ .ended = Now() };
-		bool unwell = false, kept = false;
+		bool unwell = false, kept = false, lost = false;
 		if (last.is_object()) {
 			look.started = last.value("started", std::uint64_t{ 0 });
 			if (Runs(last.value("process", 0u), look.started))
 				return;
-			unwell = !last.value("closing", false);
+			lost = last.value("deviceLost", false);
+			unwell = lost || !last.value("closing", false);
 			kept = true;
-			KeepLogs();
-			WriteJson(root / kRecord, { { "started", look.started }, { "ended", look.ended }, { "unwell", unwell } });
+			// Those of an earlier session that nobody packaged.
+			ForgetLogs();
+			WriteJson(root / kRecord, { { "started", look.started }, { "ended", look.ended }, { "unwell", unwell }, { "deviceLost", lost }, { "logs", KeepLogs() } });
 		} else if (const auto record = ReadJson(root / kRecord); record.is_object()) {
 			// Of an earlier session, still not packaged.
 			look.started = record.value("started", std::uint64_t{ 0 });
 			look.ended = record.value("ended", std::uint64_t{ 0 });
 			unwell = record.value("unwell", false);
+			lost = record.value("deviceLost", false);
 			kept = true;
 		}
 		note = path;
-		WriteNote(false);
+		WriteNote();
 		std::atexit(&EndedWell);
 		if (!kept)
 			look.ended = 0;  // no session to look for: only the cut-off captures
 		Look(look);
+		if (lost)
+			look.end = End::DeviceLost;
 		if (look.files.empty() && !unwell) {
 			if (kept)
 				ForgetLogs();
@@ -316,7 +339,17 @@ namespace Diagnostics::Sections::Recovery
 			});
 	}
 
-	void Closing() { WriteNote(true); }
+	void Closing()
+	{
+		closing.store(true);
+		WriteNote();
+	}
+
+	void NoteDeviceLost()
+	{
+		deviceLost.store(true);
+		WriteNote();
+	}
 
 	void EndedWell()
 	{
