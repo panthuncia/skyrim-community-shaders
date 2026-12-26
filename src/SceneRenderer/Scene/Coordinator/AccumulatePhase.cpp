@@ -397,11 +397,11 @@ namespace SceneRenderer::Scene
 			binding.staticFlags = derived.staticFlags;
 			binding.featureBits = derived.featureBits;
 			binding.key = derived.key;
-			tables.MarkMaterialUsed(binding.materialSlot);
+			tables.SetMaterialUsed(binding.materialSlot, true);
 			joinMarkedMaterials.push_back(binding.materialSlot);
 			// A pipeline's template is always a member's property, so a slot never points at a freed property.
 			if (!tables.PipelineUsed(binding.pipelineSlot)) {
-				tables.MarkPipelineUsed(binding.pipelineSlot);
+				tables.SetPipelineUsed(binding.pipelineSlot, true);
 				joinMarkedPipelines.push_back(binding.pipelineSlot);
 				tables.geometryTemplate[binding.pipelineSlot] = property;
 			}
@@ -460,7 +460,7 @@ namespace SceneRenderer::Scene
 		const bool newPipeline = pipelineIt == pipelineIndex.end();
 		if (!newPipeline && !tables.PipelineUsed(pipelineIt->second)) {
 			// The slot's first member's property is the template.
-			tables.MarkPipelineUsed(pipelineIt->second);
+			tables.SetPipelineUsed(pipelineIt->second, true);
 			joinMarkedPipelines.push_back(pipelineIt->second);
 			tables.geometryTemplate[pipelineIt->second] = property;
 		}
@@ -471,7 +471,7 @@ namespace SceneRenderer::Scene
 			a_timer.Add(BuildPart::PipelineEval);
 		}
 		const std::uint32_t pipelineSlot = pipelineIt->second;
-		tables.MarkPipelineUsed(pipelineSlot);
+		tables.SetPipelineUsed(pipelineSlot, true);
 		joinMarkedPipelines.push_back(pipelineSlot);
 		return pipelineSlot;
 	}
@@ -601,7 +601,7 @@ namespace SceneRenderer::Scene
 			a_timer.Add(BuildPart::MaterialEval);
 		}
 		a_materialSlot = materialIt->second;
-		tables.MarkMaterialUsed(a_materialSlot);
+		tables.SetMaterialUsed(a_materialSlot, true);
 		joinMarkedMaterials.push_back(a_materialSlot);
 		a_timer.Add(BuildPart::DedupHit);
 		return Placement::Drawn();

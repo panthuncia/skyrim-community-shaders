@@ -33,7 +33,6 @@ namespace SceneRenderer::Scene
 		const bool pipelineInputsMoved = portFrame.sun && (!geometryPortFrame || !portFrame.SamePipelineInputs(*geometryPortFrame));
 		if (portFrame.sun) {
 			geometryPortFrame = portFrame;
-			geometryPortFrameNumber = renderStep;
 			PostPipelineFrame(portFrame);
 		}
 		// Versioned only when it differs.
@@ -76,7 +75,6 @@ namespace SceneRenderer::Scene
 					GeometryPort::RefreshFrameValues(passDescriptor, portFrame, held);
 				}
 				if (ownChanged) {
-					frameTables.pipelineConstantsVersion[i] = frameTables.NextVersion();
 					++geometryStats.changed;
 					PostPipelineConstants(i);
 				}

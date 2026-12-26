@@ -6,7 +6,6 @@
 
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/Native.h"
-#include "RenderGraph/Native/WorldPass.h"
 #include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
@@ -56,11 +55,12 @@ namespace SceneRenderer::Scene
 			return listing;
 		}
 
-		template <class AddFn>
-		class CategoryRootVisitor final : public Api::CategoryRootSink
+		/** @brief Calls a_add for each root a contributor hands to a Sink, but not for null. */
+		template <class Sink, class AddFn>
+		class RootVisitor final : public Sink
 		{
 		public:
-			explicit CategoryRootVisitor(AddFn& a_add) :
+			explicit RootVisitor(AddFn& a_add) :
 				add(a_add) {}
 			void Add(RE::NiNode* a_root) override
 			{
@@ -79,26 +79,10 @@ namespace SceneRenderer::Scene
 			const auto& gathers = Extensions::RegisteredCategoryRootGathers();
 			for (std::uint32_t c = 0; c < kObjectClasses; ++c)
 				if ((a_listing & (1u << c)) && gathers[c]) {
-					CategoryRootVisitor<std::remove_reference_t<AddFn>> visitor(a_add);
+					RootVisitor<Api::CategoryRootSink, std::remove_reference_t<AddFn>> visitor(a_add);
 					gathers[c](visitor);
 				}
 		}
-
-		template <class AddFn>
-		class UnheldRootVisitor final : public Api::UnheldRootSink
-		{
-		public:
-			explicit UnheldRootVisitor(AddFn& a_add) :
-				add(a_add) {}
-			void Add(RE::NiNode* a_root) override
-			{
-				if (a_root)
-					add(a_root);
-			}
-
-		private:
-			AddFn& add;
-		};
 
 		/** @brief The caller must be inside UnheldRootsScope. */
 		template <class AddFn>
@@ -107,7 +91,7 @@ namespace SceneRenderer::Scene
 			const auto& unheld = Extensions::RegisteredUnheldRoots();
 			if (!unheld.gather)
 				return;
-			UnheldRootVisitor<std::remove_reference_t<AddFn>> visitor(a_add);
+			RootVisitor<Api::UnheldRootSink, std::remove_reference_t<AddFn>> visitor(a_add);
 			unheld.gather(visitor);
 		}
 
@@ -653,24 +637,5 @@ namespace SceneRenderer::Scene
 		static const REL::Relocation<RE::BSShader**> lightingShader{ REL::Offset(Engine::Address::kLightingShader) };
 		if (auto* shader = *lightingShader.get(); shader && shader->shaderType.get() == RE::BSShader::Type::Lighting)
 			EngineShaders::SetLighting(shader);
-	}
-
-	void FrameView::LatchAccumulator()
-	{
-		// CS's RenderWorld starts no accumulator: the main camera's is the main accumulator (StartAccumulating made it current).
-		static REL::Relocation<RE::BSGraphics::BSShaderAccumulator**> mainAccumulator{ REL::Offset(Engine::Address::kMainAccumulator) };
-		auto* accumulator = ::RenderGraph::Engine::Native::WorldPass::InRenderWorld() ? *mainAccumulator.get() :
-		                                                                                *CS_ENGINE_READ(Accumulator, CapturePoint, globals::game::currentAccumulator).get();
-		if (!accumulator || accumulator == latchedAccumulator)
-			return;
-		if (latchedAccumulator) {
-			static bool logged = false;
-			if (!logged) {
-				logged = true;
-				logger::warn("[DCLF] the main camera's accumulator changed ({} -> {}); the tables follow it",
-					static_cast<const void*>(latchedAccumulator), static_cast<const void*>(accumulator));
-			}
-		}
-		latchedAccumulator = accumulator;
 	}
 }

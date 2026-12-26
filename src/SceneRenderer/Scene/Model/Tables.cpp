@@ -339,18 +339,4 @@ namespace SceneRenderer
 		objectsRetiring = 0;
 		++slotEpoch;
 	}
-
-	void SceneTables::MarkMaterialUsed(std::uint32_t a_slot)
-	{
-		if (usedMaterialBits.size() <= a_slot / 64)
-			usedMaterialBits.resize(a_slot / 64 + 1, 0);
-		usedMaterialBits[a_slot / 64] |= 1ull << (a_slot % 64);
-	}
-
-	void SceneTables::MarkPipelineUsed(std::uint32_t a_slot)
-	{
-		if (usedPipelineBits.size() <= a_slot / 64)
-			usedPipelineBits.resize(a_slot / 64 + 1, 0);
-		usedPipelineBits[a_slot / 64] |= 1ull << (a_slot % 64);
-	}
 }

@@ -175,7 +175,7 @@ namespace SceneRenderer::Scene
 		ReleaseMaterialViews(a_slot);
 		tables.materialSlotKey[a_slot] = { nullptr, 0u };
 		tables.NoteMaterial(a_slot);
-		tables.UnmarkMaterial(a_slot);
+		tables.SetMaterialUsed(a_slot, false);
 		tables.Retire(Tables::kRetiredMaterialLookup, a_slot);
 	}
 
@@ -277,7 +277,7 @@ namespace SceneRenderer::Scene
 		freed += tables.pipelineSlots.DrainUnreferenced([&](std::uint32_t a_slot) {
 			pipelineIndex.erase(tables.pipelines[a_slot]);
 			tables.geometryTemplate[a_slot] = nullptr;
-			tables.UnmarkPipeline(a_slot);
+			tables.SetPipelineUsed(a_slot, false);
 			tables.Retire(Tables::kRetiredPipelineLookup, a_slot);
 		});
 		freed += tables.materialSlots.DrainUnreferenced([&](std::uint32_t a_slot) {

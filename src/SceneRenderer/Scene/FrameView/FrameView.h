@@ -186,11 +186,6 @@ namespace SceneRenderer::Scene
 		/** @brief LoadShownIn from the live UI: game side only (a capture). */
 		static bool LoadShownNow();
 		/**
-		 * @brief Call where `globals::game::currentAccumulator` is set. That global is null before the main pass even though the
-		 * accumulator is built before the shadow maps, so earlier readers use the latch.
-		 */
-		void LatchAccumulator();
-		/**
 		 * @brief Prepass. Must run against the main camera, since before it the renderer holds the shadow camera's state.
 		 * The Z-prepass epoch runs earlier on last frame's values, which is harmless only because World is patched per object.
 		 */
@@ -372,7 +367,6 @@ namespace SceneRenderer::Scene
 		void PublishFrameClaims(std::shared_ptr<const SetSnapshot> a_claims);
 		/** @brief The coordinator drops it. */
 		void ReturnPublication(std::shared_ptr<const ScenePublication>&& a_publication);
-		std::shared_ptr<const ScenePublication> Newest() const { return RenderSide() ? renderFrame->publication : installed; }
 		FrameCapture frameCapture;  // GetFrameCapture
 		FrameTables frameTables;    // the frame's values, out of the tables (render thread)
 		// The category captures and their counters are the game half's alone.
@@ -396,7 +390,6 @@ namespace SceneRenderer::Scene
 		std::vector<std::shared_ptr<const PlacementPlan>> framePlans;
 		std::vector<ShadingItem> frameShading;
 		std::vector<std::vector<FadeSeedItem>> frameComponentSeeds;  // by coordinator component
-		RE::BSGraphics::BSShaderAccumulator* latchedAccumulator = nullptr;
 		std::shared_ptr<const Lookups> frameLookups;
 		std::shared_ptr<const PipelineCatalog> frameCatalog;
 		std::shared_ptr<const Tables> acceptedTables;
@@ -424,7 +417,6 @@ namespace SceneRenderer::Scene
 		/** @brief Game half: withdraws every claim for the stops asked since the last call. */
 		void ApplyAskedStops();
 		std::optional<GeometryPort::PipelineFrame> geometryPortFrame;
-		std::uint32_t geometryPortFrameNumber = ~0u;
 		// The first refresh evaluates every pipeline in full. That seeds frame lighting variables the sample's pipeline does not write.
 		bool constantsRefreshed = false;
 		std::uint32_t verdictsRequested = 0;  // render thread: bumped by each request to drop the classifications
