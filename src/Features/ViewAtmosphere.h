@@ -142,6 +142,8 @@ public:
 	void Prepare();
 	/** @brief Reports whether post-water composition is available for the active media. */
 	bool CompositeEnabled() const;
+	/** @brief SharedData's PostWaterComposite: bit 0 while the composite runs, bit 1 while the shared volume's air is part of it. Stable within a frame. */
+	std::uint32_t CompositeState() const;
 	/** @brief Composes the finished medium once after water and before transparency. */
 	void CompositeAfterWater();
 	/** @brief Notes what ORGViewAtmosphereReflection's passes read, for the next revision. After the ReflectionsPrepass anchor. */

@@ -458,8 +458,8 @@ bool CloudAirFromViewAtmosphere()
 {
 #if defined(CS_ORG_BINDLESS)
 	// The graph's cloud programs do not bind the view medium, so ViewAtmosphere::Enabled() is always false in them.
-	// The composite runs in every frame where PostWaterComposite is on, as D3D11's Enabled() requires.
-	return SharedData::PostWaterComposite != 0u;
+	// The composite runs for the fog alone too, and then puts no air in front of the clouds. Bit 1 is the shared volume's.
+	return (SharedData::PostWaterComposite & 2u) != 0u;
 #else
 	return ViewAtmosphere::Enabled();
 #endif

@@ -24,7 +24,7 @@ struct alignas(16) SharedDataCB
 	uint HideSky;
 	float MipBias;
 	float WaterSystemHeight;  // TES::GetWaterHeight in camera-relative Z; -NI_INFINITY when no water body found
-	uint PostWaterComposite;
+	uint PostWaterComposite;  // ViewAtmosphere::CompositeState
 	uint ResetHistory;
 	uint TonemapOwner;
 	float4 AmbientSHR;
