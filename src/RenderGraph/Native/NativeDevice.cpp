@@ -641,7 +641,15 @@ namespace RenderGraph::Engine::Native
 		// DLSS-G attaches to every swap chain made while it is loaded, and this one has no presentation layer.
 		Streamline::GetSingleton()->UnloadDLSSGBeforeFirstSwapchain();
 		rhi::SwapchainPtr swapchain;
-		if (state->Rhi().CreateSwapchain(swapchainDesc, swapchain) != rhi::Result::Ok || !swapchain)
+		rhi::Result created = state->Rhi().CreateSwapchain(swapchainDesc, swapchain);
+		if (created == rhi::Result::PresentOccluded) {
+			// A minimized Vulkan window can have no swap chain, and the engine takes its back buffer from this one. This is the
+			// window's own thread, so the window has its size back when the call returns.
+			logger::info("[ORG native] the game's window is minimized: restoring it for the first swap chain");
+			::ShowWindow(state->window, SW_SHOWNOACTIVATE);
+			created = state->Rhi().CreateSwapchain(swapchainDesc, swapchain);
+		}
+		if (created != rhi::Result::Ok || !swapchain)
 			Fail("the native swap chain", "BasicRHI could not create a swap chain on the game's window");
 		// A surface without the format asked for gets another (NVIDIA's X11 has no 10-bit format at 24-bit depth). kFRAMEBUFFER takes
 		// the images' format, since the present copies it bit for bit: a 10-bit frame copied into 8-bit images shows as noise.
