@@ -3533,11 +3533,13 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 #		endif
 #	endif
 
+#	if defined(CS_HAIR_SHADING) || defined(EYE)
 	float3 screenSpaceNormal = normalize(FrameBuffer::WorldToView(worldNormal, false));
 #	if defined(TRUE_PBR)
 	// Lighting uses the face-oriented normal. Deferred reflections need it facing the camera.
 	if (thinSurfaceNormals)
 		screenSpaceNormal = normalize(FrameBuffer::WorldToView(PBR::GetThinSurfaceNormal(worldNormal, viewDirection), false));
+#	endif
 #	endif
 
 #	if defined(CS_HAIR_SHADING)
@@ -3923,27 +3925,10 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 
 	float3 dirLightColor = Color::DirectionalLight(DirLightColor.xyz);
 
-#	if defined(EXP_HEIGHT_FOG)
-	if (SharedData::exponentialHeightFogSettings.enabled) {
-		dirLightColor *= ExponentialHeightFog::GetSunlightFogAttenuation(input.WorldPosition.xyz, FrameBuffer::CameraPosAdjust.xyz);
-	}
-#	endif
-
-#	if defined(PHYSICAL_SKY)
-	if (SharedData::physSkyData.enabled) {
-		dirLightColor *= PhysSky::SampleDirLightTr(SampShadowMaskSampler);
-		dirLightColor *= PhysSky::GetDirlightTransmittance(input.WorldPosition.xyz + FrameBuffer::CameraPosAdjust.xyz, SampColorSampler, true);
-	}
-#	endif
-
 #	if defined(WATER_EFFECTS)
 	if (inWorld || inReflection)
 		dirLightColor *= WaterEffects::ComputeCaustics(waterData, input.WorldPosition.xyz, input.Position.xy);
 #	endif
-
-	// Apply world shadow (terrain shadows, cloud shadows) directly to light color
-	if (inWorld || inReflection)
-		dirLightColor *= ShadowSampling::GetWorldShadow(input.WorldPosition.xyz, FrameBuffer::CameraPosAdjust.xyz);
 
 	float dirLightAngle = dot(worldNormal.xyz, DirLightDirection.xyz);
 
@@ -4142,6 +4127,15 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	worldNormal = baseWorldNormal;
 #	endif
 
+	// The lights take unit vectors (CreateDirectLightingContext). Model space normals and hair tangents may not be.
+#	if defined(MODELSPACENORMALS) || defined(CS_HAIR_SHADING)
+	const float3 lightingNormal = normalize(worldNormal.xyz);
+	const float3 lightingVertexNormal = normalize(vertexNormal.xyz);
+#	else
+	const float3 lightingNormal = worldNormal.xyz;
+	const float3 lightingVertexNormal = vertexNormal.xyz;
+#	endif
+
 	// Directional Lighting
 	DirectContext dirLightContext;
 	DirectLightingOutput dirLightOutput;
@@ -4153,8 +4147,29 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	const bool readsSoftShadow = HasSoftLighting() || HasRimLighting() || HasBackLighting();
 #	endif
 	const bool dirLightVisible = dirDetailedShadow != 0 || (readsSoftShadow && dirSoftShadow != 0);
+
+	// The light's colour is read only where the light is visible, so shadowed pixels skip what dims it on the way.
+	[branch] if (dirLightVisible)
+	{
+#	if defined(EXP_HEIGHT_FOG)
+		if (SharedData::exponentialHeightFogSettings.enabled) {
+			dirLightColor *= ExponentialHeightFog::GetSunlightFogAttenuation(input.WorldPosition.xyz, FrameBuffer::CameraPosAdjust.xyz);
+		}
+#	endif
+
+#	if defined(PHYSICAL_SKY)
+		if (SharedData::physSkyData.enabled) {
+			dirLightColor *= PhysSky::SampleDirLightTr(SampShadowMaskSampler);
+			dirLightColor *= PhysSky::GetDirlightTransmittance(input.WorldPosition.xyz + FrameBuffer::CameraPosAdjust.xyz, SampColorSampler, true);
+		}
+#	endif
+
+		// Apply world shadow (terrain shadows, cloud shadows) directly to light color
+		if (inWorld || inReflection)
+			dirLightColor *= ShadowSampling::GetWorldShadow(input.WorldPosition.xyz, FrameBuffer::CameraPosAdjust.xyz);
+	}
 #	if defined(TRUE_PBR)
-	dirLightContext = CreateDirectLightingContext(worldNormal.xyz, coatWorldNormal, vertexNormal.xyz, refractedViewDirection, viewDirection, refractedDirLightDirection, DirLightDirection, dirLightColor, dirDetailedShadow, dirSoftShadow);
+	dirLightContext = CreateDirectLightingContext(lightingNormal, coatWorldNormal, lightingVertexNormal, refractedViewDirection, viewDirection, refractedDirLightDirection, DirLightDirection, dirLightColor, dirDetailedShadow, dirSoftShadow);
 	dirLightContext.frontTransmissionVisibility = dirFrontContactShadow;
 	float directNdotV = dot(dirLightContext.worldNormal, dirLightContext.viewDir);
 	if (!isThinSurface)
@@ -4165,7 +4180,7 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	if (thinSurfaceNormals)
 		dirLightContext.backTransmissionVisibility = PBR::GetThinSurfaceBackTransmissionVisibility(thinSurfaceFaceNormal, DirLightDirection);
 #	else
-	dirLightContext = CreateDirectLightingContext(worldNormal.xyz, vertexNormal.xyz, viewDirection, DirLightDirection, dirLightColor, dirDetailedShadow, dirSoftShadow);
+	dirLightContext = CreateDirectLightingContext(lightingNormal, lightingVertexNormal, viewDirection, DirLightDirection, dirLightColor, dirDetailedShadow, dirSoftShadow);
 #		if defined(CS_SKIN_SHADING)
 	if (skinEnabled) {
 		float NdotV = saturate(abs(dot(dirLightContext.worldNormal, dirLightContext.viewDir)) + EPSILON_DOT_CLAMP);
@@ -4306,12 +4321,12 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 					refractedLightDirection = -refract(-normalizedLightDirection, coatWorldNormal, eta);
 			}
 #				endif
-			pointLightContext = CreateDirectLightingContext(worldNormal.xyz, coatWorldNormal, vertexNormal.xyz, refractedViewDirection, viewDirection, refractedLightDirection, normalizedLightDirection, lightColor, lightShadow, lightShadow);
+			pointLightContext = CreateDirectLightingContext(lightingNormal, coatWorldNormal, lightingVertexNormal, refractedViewDirection, viewDirection, refractedLightDirection, normalizedLightDirection, lightColor, lightShadow, lightShadow);
 			if (thinSurfaceNormals)
 				pointLightContext.backTransmissionVisibility = PBR::GetThinSurfaceBackTransmissionVisibility(thinSurfaceFaceNormal, normalizedLightDirection);
 		}
 #			else
-		pointLightContext = CreateDirectLightingContext(worldNormal.xyz, vertexNormal.xyz, viewDirection, normalizedLightDirection, lightColor, lightShadow, lightShadow);
+		pointLightContext = CreateDirectLightingContext(lightingNormal, lightingVertexNormal, viewDirection, normalizedLightDirection, lightColor, lightShadow, lightShadow);
 #				if defined(CS_HAIR_SHADING)
 		if (SharedData::hairSpecularSettings.Enabled) {
 			float hairShadow = Hair::HairSelfShadow(input.WorldPosition.xyz, normalizedLightDirection, screenNoise);
@@ -4400,7 +4415,7 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 		float3 normalizedLightDirection = normalize(lightDirection);
 
 #			if defined(SKIPS_LIGHTS_BEHIND)
-		[branch] if (IsBehindSurface(material, worldNormal.xyz, viewDirection, normalizedLightDirection, lightColor)
+		[branch] if (IsBehindSurface(material, lightingNormal, viewDirection, normalizedLightDirection, lightColor)
 #				if defined(WETNESS_EFFECTS)
 			// A wet surface reflects with a normal of its own.
 			&& waterRoughnessSpecular >= 1
@@ -4479,11 +4494,11 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 			pointLightDetailedShadow *= ScreenSpaceShadows::GetLocalContactFaceShadow(contactFaceNormal, normalizedLightDirection);
 #			endif
 #			if defined(TRUE_PBR)
-		pointLightContext = CreateDirectLightingContext(worldNormal.xyz, coatWorldNormal, vertexNormal.xyz, refractedViewDirection, viewDirection, refractedLightDirection, normalizedLightDirection, lightColor, pointLightDetailedShadow, pointLightShadow);
+		pointLightContext = CreateDirectLightingContext(lightingNormal, coatWorldNormal, lightingVertexNormal, refractedViewDirection, viewDirection, refractedLightDirection, normalizedLightDirection, lightColor, pointLightDetailedShadow, pointLightShadow);
 		if (thinSurfaceNormals)
 			pointLightContext.backTransmissionVisibility = PBR::GetThinSurfaceBackTransmissionVisibility(thinSurfaceFaceNormal, normalizedLightDirection);
 #			else
-		pointLightContext = CreateDirectLightingContext(worldNormal.xyz, vertexNormal.xyz, viewDirection, normalizedLightDirection, lightColor, pointLightDetailedShadow, pointLightShadow);
+		pointLightContext = CreateDirectLightingContext(lightingNormal, lightingVertexNormal, viewDirection, normalizedLightDirection, lightColor, pointLightDetailedShadow, pointLightShadow);
 #				if defined(CS_HAIR_SHADING)
 		if (SharedData::hairSpecularSettings.Enabled) {
 			float hairShadow = Hair::HairSelfShadow(input.WorldPosition.xyz, normalizedLightDirection, screenNoise);
@@ -4561,6 +4576,20 @@ PS_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 
 #	if defined(MULTI_LAYER_PARALLAX) && !defined(PROJECTED_MLP)
 	material.BaseColor = BlendMultilayerParallax(float4(material.BaseColor, baseColor.w), uv, normalColor.xyz, viewDirection, tbn, viewNormalAngle);
+#	endif
+
+#	if !defined(CS_HAIR_SHADING) && !defined(EYE)
+	// Made after the lights, so that their loop does not hold it. Hair and eyes change the normal on the way and make it before.
+#		if defined(PBR_MATO)
+	float3 screenSpaceNormal = normalize(FrameBuffer::WorldToView(coverageNormal, false));
+#		else
+	float3 screenSpaceNormal = normalize(FrameBuffer::WorldToView(worldNormal, false));
+#		endif
+#		if defined(TRUE_PBR)
+	// Lighting uses the face-oriented normal. Deferred reflections need it facing the camera.
+	if (thinSurfaceNormals)
+		screenSpaceNormal = normalize(FrameBuffer::WorldToView(PBR::GetThinSurfaceNormal(worldNormal, viewDirection), false));
+#		endif
 #	endif
 
 	float3 ambientNormal = worldNormal.xyz;

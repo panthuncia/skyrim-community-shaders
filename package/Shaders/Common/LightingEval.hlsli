@@ -21,10 +21,11 @@ DirectContext CreateDirectLightingContext(float3 worldNormal, float3 coatWorldNo
 DirectContext CreateDirectLightingContext(float3 worldNormal, float3 vertexNormal, float3 viewDir, float3 lightDir, float3 lightColor, float detailedShadow, float softShadow)
 #endif
 {
+	// The normals and the view directions are unit vectors. Normalizing them again would make second copies for the light loop to hold.
 	DirectContext context = (DirectContext)0;
-	context.worldNormal = normalize(worldNormal);
-	context.vertexNormal = normalize(vertexNormal);
-	context.viewDir = normalize(viewDir);
+	context.worldNormal = worldNormal;
+	context.vertexNormal = vertexNormal;
+	context.viewDir = viewDir;
 	context.lightDir = normalize(lightDir);
 	context.halfVector = normalize(context.viewDir + context.lightDir);
 	context.lightColor = lightColor;
@@ -33,8 +34,8 @@ DirectContext CreateDirectLightingContext(float3 worldNormal, float3 vertexNorma
 #if defined(TRUE_PBR)
 	context.frontTransmissionVisibility = 1.0f;
 	context.backTransmissionVisibility = 1.0f;
-	context.coatWorldNormal = normalize(coatWorldNormal);
-	context.coatViewDir = normalize(coatViewDir);
+	context.coatWorldNormal = coatWorldNormal;
+	context.coatViewDir = coatViewDir;
 	context.coatLightDir = normalize(coatLightDir);
 	context.coatHalfVector = normalize(context.coatViewDir + context.coatLightDir);
 	[branch] if ((PBRFlags & PBR::Flags::InterlayerParallax) != 0)
@@ -155,7 +156,7 @@ bool IsBehindSurface(MaterialProperties material, float3 worldNormal, float3 vie
 {
 	if (dot(worldNormal, lightDir) >= 0.0 || HasSoftLighting() || HasRimLighting() || HasBackLighting())
 		return false;
-	const float lobe = material.Shininess > 0.0 ? pow(saturate(dot(normalize(normalize(viewDir) + lightDir), normalize(worldNormal))), material.Shininess) : 1.0;
+	const float lobe = material.Shininess > 0.0 ? pow(saturate(dot(normalize(viewDir + lightDir), worldNormal)), material.Shininess) : 1.0;
 	const float3 specular = lightColor * material.SpecularColor * material.Glossiness * lobe;
 	return max(max(specular.x, specular.y), specular.z) <= 1e-6;
 }
