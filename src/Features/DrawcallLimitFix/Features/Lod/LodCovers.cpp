@@ -570,6 +570,9 @@ namespace DCLF::Features::Lod::Covers
 			std::vector<RE::TESObjectCELL*> cells;
 			{
 				TerrainLock lock;
+					// The attached cell hid its LOD already.
+					if (const auto* cell = Find(Kind::Cell, x, y); cell && cell->whole)
+						cover->holds = false;
 				for (auto& cover : covers) {
 					if (cover.kind == Kind::Land || cover.whole)
 						continue;
@@ -603,6 +606,9 @@ namespace DCLF::Features::Lod::Covers
 		 * @brief The position to choose LOD levels from. Any thread that runs the terrain manager's update.
 		 *
 		 * In the free camera (tfc) the engine updates the terrain manager from two places: PlayerCharacter's free camera update passes
+						// The cell's LOD hides now, so its large references can't wait any longer for the ones that are not there.
+						if (auto* large = Find(Kind::LargeReferences, cover.x, cover.y))
+							ReleaseHeld(*large);
 		 * the camera's position, and the "Partial Terrain Manager Update" job passes PlayerCamera's cached one, which stays where the
 		 * camera was when tfc began. Far from there the two want different levels, so each update undoes the other's block swaps, for
 		 * as long as the camera is away. The job gets the free camera's position instead.
