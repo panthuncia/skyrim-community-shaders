@@ -136,6 +136,8 @@ public:
 		bool sky = false;            // there is a sky
 		bool fullSky = false;        // Sky::mode is kFull
 		bool precipitation = false;  // the sky has a precipitation object
+		bool gameRains = false;      // Sky::IsRaining, with a current weather
+		float weatherPct = 0.0f;     // Sky::currentWeatherPct
 		float raining = 0.0f;        // the weathers' rain intensity, faded as Sky::IsRaining fades it
 		float wetness = 0.0f;        // the weathers' wetness, current plus last, at most 1
 		float puddleWetness = 0.0f;  // the same for puddles
