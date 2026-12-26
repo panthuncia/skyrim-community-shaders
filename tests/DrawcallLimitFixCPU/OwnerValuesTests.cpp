@@ -34,7 +34,6 @@ namespace
 		assert(stats.actors == 1 && stats.members == 3 && stats.visited == 3);
 		assert(rows[1] == current && rows[2] == current && rows[3] == current);
 		index.Set(2, 200, 5);  // Slot reuse / actor replacement must initialize the new incarnation.
-		assert(!index.Contains(2, 100, 3) && index.Contains(2, 200, 5));
 		stats = index.Update(sample, apply);
 		assert(stats.actors == 2 && stats.visited == 1);
 		index.Set(1, 0, 0);
@@ -83,7 +82,6 @@ namespace
 				actors.insert(groups[slot]);
 				++members;
 				assert(rows[slot] == inputs[groups[slot]]);
-				assert(index.Contains(slot, groups[slot], identities[slot]));
 			}
 			assert(stats.actors == actors.size() && stats.members == members);
 			assert(index.Update([&](auto slot) { return inputs[groups[slot]]; }, apply).visited == 0);

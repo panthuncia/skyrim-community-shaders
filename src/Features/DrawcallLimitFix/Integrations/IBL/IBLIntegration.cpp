@@ -25,7 +25,6 @@ namespace DCLF::Integrations::IBL
 		}
 
 		// Set, so the reflection's faces read the ids too.
-		void* NoView() { return nullptr; }
 
 		template <const std::string_view& Id>
 		std::string_view StaticId()
@@ -35,10 +34,10 @@ namespace DCLF::Integrations::IBL
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "ibl environment", .textureRegister = kEnvironmentRegister, .view = &NoView, .graphResources = { IBLPasses::kEnvId }, .graphId = &ShId<IBLPasses::kEnvId> });
-			a_context.RegisterFrameTexture({ .name = "ibl sky", .textureRegister = kSkyRegister, .view = &NoView, .graphResources = { IBLPasses::kSkyId }, .graphId = &ShId<IBLPasses::kSkyId> });
-			a_context.RegisterFrameTexture({ .name = "ibl static diffuse", .textureRegister = kStaticDiffuseRegister, .view = &NoView, .graphResources = { ::IBL::kStaticDiffuseId }, .graphId = &StaticId<::IBL::kStaticDiffuseId> });
-			a_context.RegisterFrameTexture({ .name = "ibl static specular", .textureRegister = kStaticSpecularRegister, .view = &NoView, .graphResources = { ::IBL::kStaticSpecularId }, .graphId = &StaticId<::IBL::kStaticSpecularId> });
+			a_context.RegisterFrameTexture({ .name = "ibl environment", .textureRegister = kEnvironmentRegister, .faces = true, .graphResources = { IBLPasses::kEnvId }, .graphId = &ShId<IBLPasses::kEnvId> });
+			a_context.RegisterFrameTexture({ .name = "ibl sky", .textureRegister = kSkyRegister, .faces = true, .graphResources = { IBLPasses::kSkyId }, .graphId = &ShId<IBLPasses::kSkyId> });
+			a_context.RegisterFrameTexture({ .name = "ibl static diffuse", .textureRegister = kStaticDiffuseRegister, .faces = true, .graphResources = { ::IBL::kStaticDiffuseId }, .graphId = &StaticId<::IBL::kStaticDiffuseId> });
+			a_context.RegisterFrameTexture({ .name = "ibl static specular", .textureRegister = kStaticSpecularRegister, .faces = true, .graphResources = { ::IBL::kStaticSpecularId }, .graphId = &StaticId<::IBL::kStaticSpecularId> });
 		}
 	}
 

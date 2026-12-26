@@ -93,8 +93,8 @@ namespace SceneRenderer::Extensions
 	{
 		std::string name;
 		std::uint32_t textureRegister = ~0u;
-		decltype(Api::FrameTexture::view) view = nullptr;  // null means graphId names it, for the colour commits only
-		decltype(Api::FrameTexture::standingView) standingView = nullptr;
+		decltype(Api::FrameTexture::view) view = nullptr;                        // null means graphId names it, or the null texture
+		bool faces = false;                                                      // the reflection faces read it
 		decltype(Api::FrameTexture::graphResources) graphResources{};            // static strings. Empty ones are unused.
 		decltype(Api::FrameTexture::facesGraphResources) facesGraphResources{};  // the same, read by the reflection faces in place of the above
 		decltype(Api::FrameTexture::graphId) graphId = nullptr;                  // the id of graphResources the producer reads this commit

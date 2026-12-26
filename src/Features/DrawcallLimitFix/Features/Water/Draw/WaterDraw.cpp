@@ -2,7 +2,6 @@
 
 #include "Features/DrawcallLimitFix/Features/Water/Draw/WaterDraw.h"
 #include "RenderGraph/Native/WorldPass.h"
-#include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
 
@@ -134,19 +133,6 @@ namespace DCLF::Features::Water::Indirect
 		bool MaskHostReady() { return WaterDraws::Registered(View::Mask); }
 		bool SurfaceHostReady() { return WaterDraws::Registered(View::Surface); }
 
-		void* ColourView(RE::RENDER_TARGET a_target)
-		{
-			return CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer) ? static_cast<void*>(CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetRuntimeData().renderTargets[a_target].SRV) : nullptr;
-		}
-		/**
-		 * @brief The refraction at t1: kMAIN's copy texture, which the engine fills from kMAIN just before the water draws. Not the
-		 * kMAIN_COPY target, which holds no scene of this frame.
-		 */
-		void* RefractionView()
-		{
-			return CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer) ? static_cast<void*>(CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGET::kMAIN].SRVCopy) : nullptr;
-		}
-		void* DisplacementView() { return ColourView(RE::RENDER_TARGET::kWATER_DISPLACEMENT); }
 		/**
 		 * @brief The flow map SetupGeometry binds at t8 for a Flowmap draw: the flow map source texture's view (AE 0x1414e2957).
 		 * Unified Water makes that source its world flow map; otherwise it is the ImageSpace port's map, which the commit reads by id.
@@ -159,8 +145,6 @@ namespace DCLF::Features::Water::Indirect
 			const auto* source = reinterpret_cast<const RE::NiPointer<RE::NiSourceTexture>*>(REL::Module::get().base() + offset)->get();
 			return source && source->rendererTexture ? static_cast<void*>(source->rendererTexture->resourceView) : nullptr;
 		}
-		void* SsrView() { return ColourView(RE::RENDER_TARGET::kSSR); }
-		void* SsrRawView() { return ColourView(RE::RENDER_TARGET::kSSR_RAW); }
 		/**
 		 * @brief Whether CS's cubemap fix leaves t3 empty where the engine binds kREFLECTIONS: in an interior, outside the map menu
 		 * (Port's nullReflectionCube).
@@ -168,23 +152,10 @@ namespace DCLF::Features::Water::Indirect
 		bool GlobalCubeUnbound()
 		{
 			// The test as the update's capture took it (the water port's game block).
-			if (const auto* block = Snapshot::CurrentBlock<Port::GameBlock>())
-				return block->inputs.cubemapFixInterior && !(globals::state && globals::state->isMapMenuOpen);
-			auto* tes = CS_ENGINE_READ(TES, RecordTime, RE::TES::GetSingleton());
-			if (!tes || (globals::state && globals::state->isMapMenuOpen))
-				return false;
-			auto* player = CS_ENGINE_READ(Player, RecordTime, RE::PlayerCharacter::GetSingleton());
-			auto* cell = player ? player->GetParentCell() : nullptr;
-			return tes->interiorCell || (cell && cell->IsInteriorCell());
+			const auto* block = Snapshot::CurrentBlock<Port::GameBlock>();
+			return block && block->inputs.cubemapFixInterior && !(globals::state && globals::state->isMapMenuOpen);
 		}
-		void* GlobalCubeView()
-		{
-			if (!CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer) || GlobalCubeUnbound())
-				return nullptr;
-			return static_cast<void*>(CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGET_CUBEMAP::kREFLECTIONS].SRV);
-		}
-		// The published ids of the engine's targets the surface reads. The renderer's SRVs are not their exports, so each frame texture
-		// names its id through graphId rather than matching the view. Only wading water reads the displacement swap, and it is not claimed.
+		// The published ids of the engine's targets the surface reads. Only wading water reads the displacement swap, and it is not claimed.
 		constexpr std::string_view kRefractionId = "Engine::kMAIN Copy", kDisplacementId = "Engine::kWATER_DISPLACEMENT",
 								   kDepthId = "Engine::Depth::kPOST_ZPREPASS_COPY", kSsrId = "Engine::kSSR", kSsrRawId = "Engine::kSSR_RAW",
 								   kGlobalCubeId = "Engine::Cubemap::kREFLECTIONS";
@@ -194,13 +165,6 @@ namespace DCLF::Features::Water::Indirect
 		std::string_view SsrId() { return kSsrId; }
 		std::string_view SsrRawId() { return kSsrRawId; }
 		std::string_view GlobalCubeId() { return GlobalCubeUnbound() ? std::string_view{} : kGlobalCubeId; }
-
-		void* DepthView()
-		{
-			return CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer) ?
-			           static_cast<void*>(CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY].depthSRV) :
-			           nullptr;
-		}
 	}
 
 	void Register(Api::InstallContext& a_context)
@@ -239,30 +203,30 @@ namespace DCLF::Features::Water::Indirect
 			.alternate = &CameraUnderwater,
 			.state = &SurfaceState,
 			.hostReady = &SurfaceHostReady });
-		// The engine's targets are graph textures written by CS passes, published under their declared names. Their D3D11 views hold
-		// nothing, so each frame texture reads its graph resource, as the batch hooks read them by published id.
+		// The engine's targets are graph textures written by CS passes, published under their declared names. Each frame texture
+		// reads its graph resource by that id, as the batch hooks do.
 		a_context.RegisterFrameTexture({ .name = "water refraction",
 			.textureRegister = kRefractionRegister,
-			.view = &RefractionView,
+			.faces = true,
 			.graphResources = { kRefractionId },
 			.graphId = &RefractionId });
 		a_context.RegisterFrameTexture({ .name = "water displacement",
 			.textureRegister = kDisplacementRegister,
-			.view = &DisplacementView,
+			.faces = true,
 			.graphResources = { kDisplacementId },
 			.graphId = &DisplacementId });
 		a_context.RegisterFrameTexture(
-			{ .name = "water depth", .textureRegister = kDepthRegister, .view = &DepthView, .graphResources = { kDepthId }, .graphId = &DepthId });
+			{ .name = "water depth", .textureRegister = kDepthRegister, .faces = true, .graphResources = { kDepthId }, .graphId = &DepthId });
 		a_context.RegisterFrameTexture({ .name = "water flow map",
 			.textureRegister = kFlowMapRegister,
 			.view = &FlowMapView,
 			.graphResources = { ::RenderGraph::Engine::ImageSpace::kFlowMapId } });
-		a_context.RegisterFrameTexture({ .name = "water SSR", .textureRegister = kSsrRegister, .view = &SsrView, .graphResources = { kSsrId }, .graphId = &SsrId });
+		a_context.RegisterFrameTexture({ .name = "water SSR", .textureRegister = kSsrRegister, .faces = true, .graphResources = { kSsrId }, .graphId = &SsrId });
 		a_context.RegisterFrameTexture(
-			{ .name = "water SSR raw", .textureRegister = kSsrRawRegister, .view = &SsrRawView, .graphResources = { kSsrRawId }, .graphId = &SsrRawId });
+			{ .name = "water SSR raw", .textureRegister = kSsrRawRegister, .faces = true, .graphResources = { kSsrRawId }, .graphId = &SsrRawId });
 		a_context.RegisterFrameTexture({ .name = "water global cube",
 			.textureRegister = kGlobalCubeRegister,
-			.view = &GlobalCubeView,
+			.faces = true,
 			.graphResources = { kGlobalCubeId },
 			.graphId = &GlobalCubeId });
 		logger::info("[DCLF] water: the Water program family and the water-mask and water-surface deferred ranges are registered");

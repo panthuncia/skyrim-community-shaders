@@ -533,10 +533,8 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			{
 				a_builder.PreferQueue(org::QueueKind::Graphics);
 				DepthBindings bindings;
-				const std::span<const org::SrvView> noViews{};
 				for (std::uint32_t c = 0; c < kCascades; ++c)
 					bindings.entries[c] = a_builder.ShaderResource(org::ResourceResolverAndRange(*resources->entries[c]->Versioned())).View();
-				(void)noViews;
 				if (slots->depth[0])
 					for (std::uint32_t slice = 0; slice < slots->depthLayers[0]; ++slice)
 						bindings.slices.push_back(a_builder.DepthReadWrite(slots->depth[0], org::DsvView{ UINT32_MAX, 0, slice }).View());
@@ -600,8 +598,6 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 				return nullptr;
 			return std::make_shared<DepthPass>(resources, a_context.Build().shadowSlots);
 		}
-
-		void* NoView() { return nullptr; }
 
 		template <std::uint32_t Cascade>
 		std::string_view EntriesId()
@@ -699,8 +695,8 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 	{
 		a_context.RegisterCommitHook({ .name = "interior sun window entries", .commit = &Commit });
 		Extensions::SetSunCasterClipIds(kEntryIds);
-		a_context.RegisterFrameTexture({ .name = "window entries near", .textureRegister = kEntryRegisters[0], .view = &NoView, .graphResources = { kEntryIds[0] }, .graphId = &EntriesId<0> });
-		a_context.RegisterFrameTexture({ .name = "window entries far", .textureRegister = kEntryRegisters[1], .view = &NoView, .graphResources = { kEntryIds[1] }, .graphId = &EntriesId<1> });
-		a_context.RegisterFrameTexture({ .name = "window entries distant", .textureRegister = kEntryRegisters[2], .view = &NoView, .graphResources = { kEntryIds[2] }, .graphId = &EntriesId<2> });
+		a_context.RegisterFrameTexture({ .name = "window entries near", .textureRegister = kEntryRegisters[0], .faces = true, .graphResources = { kEntryIds[0] }, .graphId = &EntriesId<0> });
+		a_context.RegisterFrameTexture({ .name = "window entries far", .textureRegister = kEntryRegisters[1], .faces = true, .graphResources = { kEntryIds[1] }, .graphId = &EntriesId<1> });
+		a_context.RegisterFrameTexture({ .name = "window entries distant", .textureRegister = kEntryRegisters[2], .faces = true, .graphResources = { kEntryIds[2] }, .graphId = &EntriesId<2> });
 	}
 }
