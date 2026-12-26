@@ -1625,6 +1625,7 @@ void PerformanceOverlay::UpdateMetrics()
 		auto* streamline = Streamline::GetSingleton();
 		const bool fsrOwnsPresent = streamline->IsFSRFGPresentOwner();
 		const uint64_t presented = fsrOwnsPresent ? streamline->GetTotalPresentedFrames() : 0u;
+		double presents = 0.0;  // the presents this frame adds to the readouts' window
 		if (fsrOwnsPresent) {
 			// The FSR present counter is authoritative only while it advances. It sits at zero until sl.fsr_g's present loop
 			// publishes it, and it is not written while the game is paused or a menu is up, because the capture call lives on the
@@ -1637,6 +1638,7 @@ void PerformanceOverlay::UpdateMetrics()
 					state.postFGFrameTimeMs = (deltaTime * 1000.0f) / static_cast<float>(deltaPresented);
 					state.postFGFps = state.postFGFrameTimeMs > 0.0f ? 1000.0f / state.postFGFrameTimeMs : 0.0f;
 					state.presentedStalledSeconds = 0.0f;
+					presents = static_cast<double>(deltaPresented);
 				} else if (state.postFGFrameTimeMs <= 0.0f ||
 						   (state.presentedStalledSeconds += deltaTime) > 0.5f) {
 					// Either nothing has been published yet, or the counter has stopped advancing --
@@ -1646,6 +1648,7 @@ void PerformanceOverlay::UpdateMetrics()
 						std::max(streamline->GetFrameGenerationMultiplier(), 2u));
 					state.postFGFps = state.fps * fsrMultiplier;
 					state.postFGFrameTimeMs = state.frameTimeMs / fsrMultiplier;
+					presents = static_cast<double>(intervalCount) * fsrMultiplier;
 				}
 			}
 		} else {
@@ -1654,10 +1657,10 @@ void PerformanceOverlay::UpdateMetrics()
 			const float multiplier = static_cast<float>(std::max(rawMultiplier, 2u));
 			state.postFGFrameTimeMs = state.frameTimeMs / multiplier;
 			state.postFGFps = state.fps * multiplier;
-			// Drop any partial window left by FSR-FG so a switch back starts clean.
-			state.presentedAccum = 0.0f;
-			state.presentedElapsed = 0.0f;
+			presents = static_cast<double>(intervalCount) * multiplier;
 		}
+		state.window.postFGMs += deltaTime * 1000.0;
+		state.window.postFGPresents += presents;
 		state.lastPresentedFrames = presented;
 		if (state.postFGFrameTimeMs > 0.0f)
 			state.postFGFrameTimeHistory.Push(state.postFGFrameTimeMs);
@@ -1665,8 +1668,6 @@ void PerformanceOverlay::UpdateMetrics()
 		state.postFGFrameTimeMs = 0.0f;
 		state.postFGFps = 0.0f;
 		state.lastPresentedFrames = 0;
-		state.presentedAccum = 0.0f;
-		state.presentedElapsed = 0.0f;
 	}
 
 	// Periodic present-rate trace. The overlay is the only place these numbers exist, so when the
@@ -1761,6 +1762,8 @@ void PerformanceOverlay::UpdateMetrics()
 				state.smoothFps = 1000.0f / r.presentMs;
 			}
 		}
+		state.postFGSmoothFrameTimeMs = w.postFGPresents > 0.0 ? static_cast<float>(w.postFGMs / w.postFGPresents) : 0.0f;
+		state.postFGSmoothFps = state.postFGSmoothFrameTimeMs > 0.0f ? 1000.0f / state.postFGSmoothFrameTimeMs : 0.0f;
 		w = {};
 		w.started = true;
 		w.renderCpuMs = renderCpu;
@@ -1771,8 +1774,6 @@ void PerformanceOverlay::UpdateMetrics()
 		w.snapshot = snapshot;
 		w.mouseEvents = state.lastMouseEvents;
 		w.padPolls = state.lastPadPolls;
-		state.postFGSmoothFps = state.postFGFps;
-		state.postFGSmoothFrameTimeMs = state.postFGFrameTimeMs;
 
 		// Average and 1% low, the way an overlay usually reports them: the 1% low is the mean of the worst one percent of
 		// intervals, converted to a frame rate, so a handful of long frames shows up as a number instead of disappearing into

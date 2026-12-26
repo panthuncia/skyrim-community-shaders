@@ -253,8 +253,6 @@ struct PerformanceOverlay : OverlayFeature
 		/// Seconds the FSR-FG presented-frame counter has not advanced. A swapchain recreate stops
 		/// it permanently, and holding the last derived rate then reports a stale figure forever.
 		float presentedStalledSeconds = 0.0f;
-		float presentedAccum = 0.0f;
-		float presentedElapsed = 0.0f;
 		float postFGSmoothFps = 0.0f;
 		float postFGSmoothFrameTimeMs = 0.0f;
 
@@ -297,6 +295,8 @@ struct PerformanceOverlay : OverlayFeature
 			double presentMs = 0.0;
 			std::uint32_t presents = 0;
 			float maxPresentMs = 0.0f;
+			double postFGMs = 0.0;  // the time with frame generation on, and the frames it presented
+			double postFGPresents = 0.0;
 			std::uint32_t renders = 0;  // render-thread frames (UpdateMetrics calls)
 			double waitMs = 0.0;        // the presenting thread blocked on the GPU or the display
 			double renderCpuMs = 0.0;
