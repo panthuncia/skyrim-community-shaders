@@ -12,7 +12,6 @@
 #include "SceneRenderer/Render/Payload/Geometry.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
-#include "Utils/Switches.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -160,15 +159,12 @@ namespace DCLF::Diagnostics::MeshCapture
 						continue;
 					a_scene.objects.emplace(object, FactsOfShape(*shape, OwnMesh(*a_scene.tables, mesh.slot, *shape)));
 				}
-			bool pretend = ::Switches::Value("CS_DCLF_MESH_DAMAGE") == "stale";
 			// Every object, since the one that is wrong may be behind the camera by the time the capture records.
 			for (std::uint32_t object = 0; object < tables.objects.size() && object < tables.setPhases.size() && object < tables.objectGeometry.size(); ++object) {
 				const auto* shape = tables.setPhases[object] ? ShapeOf(*a_scene.tables, tables, object) : nullptr;
 				if (!shape)
 					continue;
 				auto own = OwnMesh(tables, tables.objects[object].geometryIndex, *shape);
-				if (own == kSame && std::exchange(pretend, false))
-					own = "DIFFERS: a test (CS_DCLF_MESH_DAMAGE)";
 				a_scene.compared += own != "-" ? 1u : 0u;
 				if (own != "-" && own != kSame)
 					a_scene.stale.emplace(object, FactsOfShape(*shape, std::move(own)));
@@ -520,38 +516,5 @@ namespace DCLF::Diagnostics::MeshCapture
 			compare(suspect.vertices, engine.vertices, "vertices", "vertices-engine", mesh.engineVertices, mesh.vertices);
 			compare(suspect.indices, engine.indices, "indices", "indices-engine", mesh.engineIndices, mesh.indices);
 		}
-	}
-
-	void Damage::Start(const FrameScene& a_scene, const DrawnMeshes& a_drawn, const std::string& a_what)
-	{
-		const Mesh* target = nullptr;
-		for (const auto& mesh : a_drawn.meshes)
-			if (mesh.lod && mesh.vertexRange && mesh.pool.first != Draws::IndexRanges::kNoRange && (!target || mesh.pixels > target->pixels))
-				target = &mesh;
-		if (!target) {
-			what = "nothing: no object LOD is drawn here";
-			return;
-		}
-		const auto& geometry = a_scene.tables->geometries[target->slot];
-		const bool index = a_what == "index";
-		buffer = index ? a_scene.pool->indices : target->vertexRange->Resource();
-		offset = index ? std::uint64_t(target->pool.first) * 2 : target->vertexRange->Offset();
-		first = index ? geometry.firstIndex : 0;
-		count = index ? geometry.indexCount : geometry.vertexCount;
-		stride = index ? 2 : geometry.vertexStride;
-		const std::uint64_t size = index ? std::uint64_t(target->pool.count) * 2 : count * stride;
-		what = fmt::format("shuffled {} of mesh {} (object {}, {} pixels)", index ? "the index pool's indices" : "the geometry pool's vertices", target->slot, target->objects[0],
-			target->pixels);
-		read = ::RenderGraph::HostCopy::Submit("cs.dclf.mesh-capture.damage", { { buffer, offset, size } });
-	}
-
-	void Damage::Shuffle()
-	{
-		const auto from = read->Bytes(0);
-		std::vector<std::byte> to(from.begin(), from.end());
-		// Every element stays a valid one of the mesh, in another's place.
-		for (std::uint64_t i = 0; i < count; ++i)
-			std::memcpy(to.data() + (first + i) * stride, from.data() + (first + (i * 7919 + 13) % count) * stride, stride);
-		write = ::RenderGraph::HostCopy::Write("cs.dclf.mesh-capture.damage", buffer, offset, to);
 	}
 }

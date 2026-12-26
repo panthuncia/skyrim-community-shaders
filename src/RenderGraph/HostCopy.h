@@ -36,9 +36,6 @@ namespace RenderGraph
 		 */
 		static std::shared_ptr<HostCopy> Submit(std::string_view a_label, std::vector<Part> a_parts, std::shared_ptr<const void> a_keep = {});
 
-		/** @brief Render thread. The other direction, for tests: a_bytes into a_to at a_offset. Done says when it is written. */
-		static std::shared_ptr<HostCopy> Write(std::string_view a_label, std::shared_ptr<org::Buffer> a_to, std::uint64_t a_offset, std::span<const std::byte> a_bytes);
-
 		/** @brief Whether the GPU is done. Any thread. */
 		bool Done() const;
 
@@ -53,7 +50,7 @@ namespace RenderGraph
 	private:
 		HostCopy() = default;
 		struct Gpu;
-		void Make(std::uint64_t a_bytes, bool a_upload);
+		void Make(std::uint64_t a_bytes);
 		std::byte* Map() const;
 
 		std::unique_ptr<Gpu> gpu;
