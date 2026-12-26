@@ -44,15 +44,19 @@ namespace DCLF::Features::Fades
 		std::vector<const void*> rechecked;
 		std::atomic<std::uint32_t> recheckPending{ 0 };
 
-		// The roots DCLF writes whose fade was stored straight. The update that stores them runs on the simulation lane, before the
-		// main thread's next step begins with the write-back.
+		// Nodes whose fade was stored straight, by a reported write or a placement snap. The update that stores them runs on the
+		// simulation lane, before the main thread's next step begins with the write-back.
 		RenderGraph::Frame::EventQueue<const void*> storedFadeEvents;
 		// Main thread only: the generation seeded since, 0 for none yet. An entry goes with the first report of that state.
 		ankerl::unordered_dense::map<const void*, std::uint32_t> storedFades;
 
 		void TakeStoredFades()
 		{
-			storedFadeEvents.Drain([](const void* a_node) { storedFades.insert_or_assign(a_node, 0u); });
+			// Looked up here and not at the store, whose thread can be one that nothing keeps the writer tables for.
+			storedFadeEvents.Drain([](const void* a_node) {
+				if (FadeWrittenByDclf(a_node))
+					storedFades.insert_or_assign(a_node, 0u);
+			});
 		}
 
 		/**
@@ -69,8 +73,7 @@ namespace DCLF::Features::Fades
 			auto* node = object ? object->AsFadeNode() : nullptr;
 			if (!node)
 				return;
-			if (FadeWrittenByDclf(node))
-				storedFadeEvents.Push(node);
+			storedFadeEvents.Push(node);
 			ChangeOrder::Push([&] { Extensions::PushNodeUpdate(node, Scene::kFadeStatics | Scene::kFadeState | Api::kNodeFieldFadeAmount); }, [&] { fadeSnapEvents.Push(node); });
 			Extensions::WakeChannel(Scene::FadeSnapsChannelId());
 		}
@@ -79,6 +82,8 @@ namespace DCLF::Features::Fades
 		void OnFadeSnap(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			if (auto* node = SceneWriter::Arg<RE::NiAVObject*>(a_event, 0)) {
+				// A report from before the snap may still be on its way to the node, which the new seed is read from.
+				storedFadeEvents.Push(node);
 				ChangeOrder::Push(
 					[&] {
 						if (netimmerse_cast<RE::BSFadeNode*>(node))
