@@ -148,7 +148,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		NoDevice,       // before SetDependentVideoMode, or without a renderer
 		NoImage,        // InitTexture with no image or no image data
 		Format,         // a GImage or dynamic format the D3D1x renderer does not take either
-		Levels,         // an image level past its data
 		CreateTexture,  // the device's CreateTexture2D failed
 		CreateView,     // the device's CreateShaderResourceView failed
 	};
