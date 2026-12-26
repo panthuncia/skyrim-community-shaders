@@ -4,6 +4,7 @@
 #include "SceneRenderer/Render/Epochs/BuildState.h"
 #include "SceneRenderer/Render/Epochs/ViewEpoch.h"
 #include "SceneRenderer/Render/Resources/SceneBufferSet.h"
+#include "SceneRenderer/Render/Revision/Epochs.h"
 #include "SceneRenderer/Render/Shadow/ShadowPayload.h"
 #include "Snapshot/Holders.h"
 #include "Utils/Hash.h"
@@ -198,6 +199,13 @@ namespace SceneRenderer::Draws
 				return composed ? composed.get() : static_cast<const org::IResourceVersions*>(versions.get());
 			return nullptr;
 		}
+	};
+
+	/** @brief Why a sealed revision names no recording for an epoch, per epoch. Empty where it names one. */
+	struct EmptyRecordings
+	{
+		std::uint64_t sequence = 0;
+		std::array<std::string, kMaxEpochs> why;
 	};
 
 	/** @brief The shadow epoch's shapes in a revision, one recording each. */

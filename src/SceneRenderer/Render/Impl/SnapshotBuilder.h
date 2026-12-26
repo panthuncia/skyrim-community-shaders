@@ -10,6 +10,7 @@
 #include "SceneRenderer/Render/Payload/KeptStores.h"
 #include "SceneRenderer/Render/Payload/MainPayload.h"
 #include "SceneRenderer/Render/Payload/PayloadVersions.h"
+#include "SceneRenderer/Render/Revision/Revision.h"
 #include "SceneRenderer/Render/Shadow/ShadowBuild.h"
 #include "SceneRenderer/Render/Shadow/ShadowFrame.h"
 #include "SceneRenderer/Render/Shadow/ShadowPayload.h"
@@ -87,6 +88,7 @@ namespace SceneRenderer
 			// Null without draws or when a version's build failed. A snapshot without one draws nothing.
 			std::shared_ptr<const ScenePayload> payload;
 			org::async::RevisionAssembler::Lease revision;
+			std::shared_ptr<const EmptyRecordings> emptyRecordings;
 			// Both main payloads were built for the main resources. Without them its frames have no claims.
 			bool drawsComplete = false;
 			// Its toggles are its publication's, which become the frame's once installed, so they are never stale.

@@ -698,6 +698,7 @@ namespace SceneRenderer
 		b.drawsPosted = true;
 		snapshot->payload = b.payload;
 		snapshot->revision = std::move(a_revision);
+		snapshot->emptyRecordings = revisions.emptyRecordings;
 		// With a revision, what it was sealed from: the frame attaches the builds named here, and its recordings are of those.
 		const SnapshotBuilder::SealedInputs of = snapshot->revision ? b.sealedInputs :
 		                                                              SnapshotBuilder::SealedInputs{ inputs.mainGeneration, inputs.epochBuilds, inputs.build };

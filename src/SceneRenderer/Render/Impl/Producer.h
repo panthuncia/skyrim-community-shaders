@@ -10,7 +10,6 @@
 #include "SceneRenderer/Render/Revision/Revision.h"
 #include "SceneRenderer/Render/Shadow/ShadowPayload.h"
 
-#include <mutex>
 #include <optional>
 #include <string>
 
@@ -94,16 +93,8 @@ namespace SceneRenderer
 				std::atomic<std::uint64_t> droppedTotal = 0;
 			};
 			std::array<EpochStats, kMaxEpochs> epochs;
-			/** @brief Why a sealed revision names no recording for an epoch: the revision's sequence and the reason. */
-			struct EmptyRecording
-			{
-				std::uint64_t sequence = 0;
-				std::string why;  // empty when that revision names a recording
-			};
-			// Per epoch, as of the builder's last seal. The builder writes them, and the frame reads them when it names an uncovered
-			// epoch (CoverageState).
-			mutable std::mutex emptyMutex;
-			std::array<EmptyRecording, kMaxEpochs> emptyRecordings;
+			// The builder's last seal. Each posted snapshot takes it along, for CoverageState.
+			std::shared_ptr<const EmptyRecordings> emptyRecordings;
 			// The frame owns everything from here on.
 			org::async::RevisionAssembler::Lease active;
 			std::uint64_t latchedMisses = 0;
