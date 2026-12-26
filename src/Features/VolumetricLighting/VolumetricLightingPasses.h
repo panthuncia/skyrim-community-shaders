@@ -66,12 +66,15 @@ public:
 	/** @brief The VL colour (SE 100300, AE 107017) from the snapshot's block, in Linear Lighting's working space while it is on. Render thread. */
 	static std::array<float, 3> NativeColour();
 
-	/** @brief Which VL target the apply writes this frame (0 or 1), from CS's own VL counter. Render thread. */
+	/** @brief After ApplyNative: whether the targets hold a result to composite, this frame's or, when its run was skipped, the last one. Render thread. */
+	static bool NativeDrawn();
+
+	/** @brief After ApplyNative: which VL target the composite reads (0 or 1), from CS's own VL counter. Render thread. */
 	static std::uint32_t NativeParity();
 
 	/**
-	* @brief The VL render's CPU work, from the snapshot and CS's frame: this frame's generate constants and CS's VL counter
-	* (which picks the targets). Where Main::Draw rendered VL; before RenderPostProcess's reads. Render thread.
+	* @brief The VL render's CPU work, from the snapshot and CS's frame: this frame's generate constants and the target its
+	* apply writes. Where Main::Draw rendered VL; before RenderPostProcess's reads. Render thread.
 	*/
 	void RenderNative();
 

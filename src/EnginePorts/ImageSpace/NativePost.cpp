@@ -1138,7 +1138,6 @@ namespace RenderGraph::Engine::ImageSpace
 			if (f.eof && G().refractionDrawn[1])
 				f.slots |= 1u << 1;
 			R().lastSlots = f.slots;
-			f.vlParity = Frame::PostChain::VolumetricParity();
 			// CS's VL render, from the snapshot.
 			f.volumetric = VolumetricLightingPasses::NativeActive();
 			f.vlColour = VolumetricLightingPasses::NativeColour();
@@ -1473,8 +1472,11 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			ZoneScopedN("CS.PostNative.Body");
 			auto& r = R();
-			if (r.frame.volumetric)
+			if (r.frame.volumetric) {
 				VolumetricLightingPasses::Get().ApplyNative();
+				r.frame.volumetric = VolumetricLightingPasses::NativeDrawn();
+				r.frame.vlParity = Frame::PostChain::VolumetricParity();
+			}
 			{
 				ZoneScopedN("CS.PostNative.LensFlares");
 				RunLensFlares();
