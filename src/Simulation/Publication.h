@@ -101,7 +101,4 @@ namespace Simulation::Publication
 
 	/** @brief At plugin load, after Simulation::Install. */
 	void Install();
-
-	/** @brief The [SimPub] line. Any thread. */
-	std::string StatsLine();
 }
