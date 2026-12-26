@@ -1415,7 +1415,7 @@ class SceneSettingsCatalogGeneratorTests(unittest.TestCase):
             GENERATOR.write_catalog(entries, Path(directory))
             adapters = (Path(directory) / "FeatureSceneSettingsAdapters.generated.cpp").read_text(encoding="utf-8")
             self.assertIn("&typedFeature->cinematicCamera.settings.Enabled", adapters)
-            self.assertIn("&typedFeature->cinematicCamera.settings.Lens.FocalLengthMM", adapters)
+            self.assertIn("&typedFeature->cinematicCamera.settings.Lens.Get().FocalLengthMM", adapters)
 
     def test_post_processing_lens_proxies_are_scene_controls(self):
         for path, keys in (("Depth of Field/settings", ("FocalLength", "FNumber", "SensorWidthMM",
