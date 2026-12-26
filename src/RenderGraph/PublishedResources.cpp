@@ -105,12 +105,12 @@ namespace PublishedResources
 			return a_entry.srv;
 		}
 
-		/** @brief A cube gets TextureCube, a 2D array its full array, else Texture2D. */
-		std::optional<org::SRVViewType> WholeView(const D3D11_TEXTURE2D_DESC& a_desc)
+		/** @brief A cube gets TextureCube, a 2D array (a_array: also one of a single slice) its full array, else Texture2D. */
+		std::optional<org::SRVViewType> WholeView(const D3D11_TEXTURE2D_DESC& a_desc, bool a_array)
 		{
 			if (a_desc.MiscFlags & D3D11_RESOURCE_MISC_TEXTURECUBE)
 				return a_desc.ArraySize > 6 ? std::nullopt : std::optional(org::SRVViewType::TextureCube);
-			return a_desc.ArraySize > 1 ? std::optional(org::SRVViewType::Texture2DArrayFull) : std::optional(org::SRVViewType::Texture2D);
+			return a_array || a_desc.ArraySize > 1 ? std::optional(org::SRVViewType::Texture2DArrayFull) : std::optional(org::SRVViewType::Texture2D);
 		}
 
 		/** @brief What an entry is published from, either a twin, whose new versions it follows, or an import. */
@@ -187,7 +187,7 @@ namespace PublishedResources
 
 	void Publish(std::string_view a_id, const GraphResources::Texture2D& a_texture)
 	{
-		PublishAs(a_id, a_texture, WholeView(a_texture.Desc()));
+		PublishAs(a_id, a_texture, WholeView(a_texture.Desc(), a_texture.ArrayViews()));
 	}
 
 	void Publish(const GraphResources::Resource& a_resource)

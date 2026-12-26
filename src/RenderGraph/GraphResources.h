@@ -362,6 +362,9 @@ namespace GraphResources
 
 		const D3D11_TEXTURE2D_DESC& Desc() const { return desc; }
 
+		/** @brief Its shaders declare it as an array, however many slices it has. */
+		bool ArrayViews() const { return options.array; }
+
 		/** @brief The exported D3D11 texture (for CopyResource and the like); null when not exported. */
 		ID3D11Texture2D* D3D11() const { return static_cast<ID3D11Texture2D*>(d3d11.get()); }
 		ID3D11RenderTargetView* RTV() const { return rtv.get(); }
