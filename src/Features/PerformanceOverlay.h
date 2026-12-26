@@ -198,7 +198,7 @@ struct PerformanceOverlay : OverlayFeature
 	// ============================================================================
 	// A/B TESTING FUNCTIONS
 	// ============================================================================
-	void DrawABTestSection(const std::vector<DrawCallRow>& a_rows);
+	void DrawABTestSection();
 	void DrawABTestResultsTable();
 	void DrawABTestStatisticalValidity(const Menu::ThemeSettings& theme, const ABTestAggregator& aggregator) const;
 	void ConvertABTestResultsToRows(const std::vector<AggregatedDrawCallStats>& results, std::vector<DrawCallRow>& rows) const;
@@ -213,7 +213,7 @@ struct PerformanceOverlay : OverlayFeature
 	DrawCallLegends BuildDrawCallLegends(const Menu::ThemeSettings& theme) const;
 	std::vector<ColumnConfig> BuildDrawCallTableColumns(const Menu::ThemeSettings& theme, const DrawCallLegends& legends, bool anyTestData);
 	/** @brief A row of draws per view of the scene, then the frame time's summary rows. a_timePasses times every pass on the GPU. */
-	std::pair<std::vector<DrawCallRow>, std::vector<DrawCallRow>> BuildDrawCallRows(bool a_timePasses) const;
+	std::pair<std::vector<DrawCallRow>, std::vector<DrawCallRow>> BuildDrawCallRows(bool a_timePasses, float a_frameTimeMs) const;
 
 	/** @brief Keeps the frame times of an A/B test's variant B while it runs, for the table's test column. */
 	void UpdateTestData();

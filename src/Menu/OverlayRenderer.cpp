@@ -657,8 +657,9 @@ void OverlayRenderer::HandleABTesting()
 
 		// Add A/B test aggregator data collection here
 		auto& overlay = globals::features::performanceOverlay;
-		// A test compares the CS passes' GPU time too, so it times passes while it runs.
-		auto [mainRows, summaryRows] = overlay.BuildDrawCallRows(true);
+		// A test compares the CS passes' GPU time too, so it times passes while it runs. It takes each frame's own time: the shown
+		// one is a mean over the update interval, which would hide the outliers and count one variant's frames for the other.
+		auto [mainRows, summaryRows] = overlay.BuildDrawCallRows(true, overlay.state.frameTimeMs);
 
 		// Update the A/B test aggregator with current frame data
 		abTestingManager->GetAggregator().OnFrame(summaryRows);

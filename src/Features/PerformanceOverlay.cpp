@@ -445,7 +445,7 @@ void PerformanceOverlay::DrawOverlay()
 
 	// Build draw call rows ONCE per frame and reuse
 	// Only the pass breakdown times passes: the profiler records a timestamp per pass while something keeps it active.
-	auto [mainRows, summaryRows] = this->BuildDrawCallRows(this->settings.ShowPassBreakdown);
+	auto [mainRows, summaryRows] = this->BuildDrawCallRows(this->settings.ShowPassBreakdown, state.smoothFrameTimeMs);
 
 	// Set window flags - no decoration and only movable when ShowBorder is true
 	ImGuiWindowFlags windowFlags = ImGuiWindowFlags_NoDecoration;
@@ -511,7 +511,7 @@ void PerformanceOverlay::DrawOverlay()
 	ImGui::SetWindowFontScale(1.0f);  // Reset font scale
 
 	// --- A/B Test Section ---
-	DrawABTestSection(summaryRows);
+	DrawABTestSection();
 
 	ImGui::End();
 	ImGui::PopStyleVar(2);   // WindowPadding, WindowBorderSize
@@ -1144,14 +1144,12 @@ std::vector<ColumnConfig> PerformanceOverlay::BuildABTestResultsTableColumns(con
   * @brief Draws the A/B testing section of the performance overlay
   *
   * This function handles all A/B testing related UI including:
-  * - A/B test state management and data collection
+  * - A/B test state management
   * - Display of aggregated A/B test results
   * - Settings difference comparison table
   * - A/B test controls (clear results, show/hide settings diff)
-  *
-  * @param a_rows The current summary rows for data collection
   */
-void PerformanceOverlay::DrawABTestSection(const std::vector<DrawCallRow>& a_rows)
+void PerformanceOverlay::DrawABTestSection()
 {
 	auto* menu = Menu::GetSingleton();
 	auto* abTestingManager = ABTestingManager::GetSingleton();
@@ -1185,11 +1183,6 @@ void PerformanceOverlay::DrawABTestSection(const std::vector<DrawCallRow>& a_row
 	}
 	wasAbTestActive = abTestingEnabled;
 	lastUsingTestConfig = currentUsingTestConfig;
-
-	// --- A/B Test Data Collection ---
-	if (abTestingEnabled) {
-		aggregator.OnFrame(a_rows);
-	}
 
 	// Display A/B test results if available
 	if (aggregator.HasResults()) {
@@ -1450,7 +1443,7 @@ std::vector<ColumnConfig> PerformanceOverlay::BuildDrawCallTableColumns(const Me
 	return columns;
 }
 
-std::pair<std::vector<DrawCallRow>, std::vector<DrawCallRow>> PerformanceOverlay::BuildDrawCallRows(bool a_timePasses) const
+std::pair<std::vector<DrawCallRow>, std::vector<DrawCallRow>> PerformanceOverlay::BuildDrawCallRows(bool a_timePasses, float a_frameTimeMs) const
 {
 	const auto counts = DrawcallLimitFix::GetDrawCounts();
 	std::vector<DrawCallRow> viewRows;
@@ -1468,12 +1461,11 @@ std::pair<std::vector<DrawCallRow>, std::vector<DrawCallRow>> PerformanceOverlay
 	view(T(TKEY("draws_local_shadows"), "Light shadows:"), counts.localShadows ? T(TKEY("draws_local_shadows_tooltip"), "Shadow casters of spot and point lights.") : gpuTooltip, counts.localShadows);
 	view(T(TKEY("draws_other_views"), "Other views:"), counts.otherViews ? T(TKEY("draws_other_views_tooltip"), "Sky and rain occlusion, reflections and the features' own cameras.") : gpuTooltip, counts.otherViews);
 
-	const auto frameTime = static_cast<float>(state.smoothFrameTimeMs);
-	const float presentTime = CalculatePresentTime(frameTime);
-	const float otherTime = std::max(0.0f, frameTime - presentTime);
+	const float presentTime = CalculatePresentTime(a_frameTimeMs);
+	const float otherTime = std::max(0.0f, a_frameTimeMs - presentTime);
 	const auto summary = [&](const char* a_label, SpecialShaderType a_type, float a_time, const char* a_tooltip) {
 		const auto test = testData.find(magic_enum::enum_integer(a_type));
-		return DrawCallRow{ .label = a_label, .shaderType = magic_enum::enum_integer(a_type), .frameTime = a_time, .percent = Util::CalculatePercentage(a_time, frameTime), .tooltip = a_tooltip, .testFrameTime = test == testData.end() ? std::nullopt : std::optional(test->second.frameTime) };
+		return DrawCallRow{ .label = a_label, .shaderType = magic_enum::enum_integer(a_type), .frameTime = a_time, .percent = Util::CalculatePercentage(a_time, a_frameTimeMs), .tooltip = a_tooltip, .testFrameTime = test == testData.end() ? std::nullopt : std::optional(test->second.frameTime) };
 	};
 	std::vector<DrawCallRow> summaryRows;
 	if (a_timePasses) {
@@ -1482,7 +1474,7 @@ std::pair<std::vector<DrawCallRow>, std::vector<DrawCallRow>> PerformanceOverlay
 	}
 	summaryRows.push_back(summary("Present:", SpecialShaderType::Present, presentTime, "CPU time spent waiting inside the swap chain Present call. Capped at the frame time."));
 	summaryRows.push_back(summary("Other:", SpecialShaderType::Other, otherTime, "Frame time not spent waiting in Present."));
-	summaryRows.push_back(summary("Total:", SpecialShaderType::Total, frameTime, "Total frame time."));
+	summaryRows.push_back(summary("Total:", SpecialShaderType::Total, a_frameTimeMs, "Total frame time."));
 	summaryRows.back().drawCalls = static_cast<int>(counts.Total());
 	return { viewRows, summaryRows };
 }
