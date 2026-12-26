@@ -164,13 +164,36 @@ jobs:
               env:
                   CS_SIGN_PASSWORD: ${{ inputs.sign && secrets.CS_SIGNING_PFX_PASSWORD || '' }}
 
-            - name: Verify packaged Vulkan runtimes
+            # They take their packages from the vcpkg folder of the build above.
+            - name: Run the C++ unit tests
+              shell: pwsh
+              run: |
+                  $packages = "$PWD/${{ matrix.compiler.build-dir }}/vcpkg_installed/x64-windows-static-md-release"
+                  $failed = @()
+                  foreach ($test in 'CursorClip', 'DiagnosticCapture', 'DrawcallLimitFixCPU', 'EngineWaits') {
+                    $dir = "build/unit-tests/$test"
+                    cmake -S "tests/$test" -B $dir -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_TOOLCHAIN_FILE=$PWD/cmake/toolchains/clang-cl.cmake" "-DCMAKE_PREFIX_PATH=$packages"
+                    if ($LASTEXITCODE -ne 0) { throw "Configuring tests/$test failed" }
+                    cmake --build $dir
+                    if ($LASTEXITCODE -ne 0) { throw "Building tests/$test failed" }
+                    # EngineWaits times real waits, so a busy runner can fail it once.
+                    $tries = $test -eq 'EngineWaits' ? 5 : 1
+                    ctest --test-dir $dir --output-on-failure --no-tests=error --repeat "until-pass:$tries"
+                    if ($LASTEXITCODE -ne 0) { $failed += $test }
+                  }
+                  if ($failed.Count -ne 0) {
+                    throw "Unit tests failed: $($failed -join ', ')"
+                  }
+
+            - name: Verify packaged runtimes
               shell: pwsh
               run: |
                   $aioDir = '${{ matrix.compiler.build-dir }}/aio'
                   $runtimeDir = Join-Path $aioDir 'SKSE/Plugins/CommunityShaders/bin'
                   $required = @(
+                    'amd_fidelityfx_dx12.dll',
                     'amd_fidelityfx_vk.dll',
+                    'dxcompiler.dll',
                     'dxvk_d3d11.dll',
                     'dxvk_dxgi.dll',
                     'dxvk.license.txt',
@@ -198,11 +221,16 @@ jobs:
                     -not (Test-Path (Join-Path $runtimeDir $_) -PathType Leaf)
                   })
                   if ($missing.Count -ne 0) {
-                    throw "AIO is missing required Vulkan runtimes: $($missing -join ', ')"
+                    throw "AIO is missing required runtimes: $($missing -join ', ')"
                   }
 
-                  $legacy = @(Get-ChildItem -LiteralPath $aioDir -Recurse -File | Where-Object {
-                    $_.Name -match '(?i)(dx12|d3d12)'
+                  if (-not (Test-Path (Join-Path $aioDir 'SKSE/Plugins/CommunityShaders/D3D12/D3D12Core.dll') -PathType Leaf)) {
+                    throw 'AIO is missing the D3D12 Agility SDK runtime'
+                  }
+
+                  # Native D3D12 has these two. Any other one is left over from the old upscaling backend.
+                  $legacy = @(Get-ChildItem -LiteralPath $aioDir -Recurse -File -Filter *.dll | Where-Object {
+                    $_.Name -match '(?i)(dx12|d3d12)' -and $_.Name -notin 'amd_fidelityfx_dx12.dll', 'D3D12Core.dll'
                   })
                   if ($legacy.Count -ne 0) {
                     throw "AIO contains legacy DX12 runtimes: $($legacy.FullName -join ', ')"

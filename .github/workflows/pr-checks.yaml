@@ -27,6 +27,7 @@ on:
             - "features/**"
             - "src/Features/**"
             - "package/Shaders/**"
+            - "tests/**/CMakeLists.txt"
             - ".github/configs/**"
 
 # Least-privilege defaults; individual jobs override where needed.
@@ -84,6 +85,7 @@ jobs:
                         - 'vcpkg-configuration.json'
                         - '.gitmodules'
                         - 'extern/**'
+                        - 'tests/**/CMakeLists.txt'
                       cmake:
                         - 'CMakeLists.txt'
                         - 'CMakePresets.json'
