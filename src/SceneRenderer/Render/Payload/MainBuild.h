@@ -15,13 +15,11 @@ namespace SceneRenderer::Draws
 {
 	/**
 	 * @brief A material and pipeline pair's verdict for one build. Its rows, or why it cannot draw.
-	 * Skip counters are per draw, so every draw of a failing pair raises its reason.
 	 */
 	struct ResolvedBindings
 	{
 		std::uint32_t recordIndex = kNoRecord;  // RowsOf(pipeline, material)
 		std::uint32_t skipReason = kNoSkip;
-		bool deferred = false;
 		std::uint32_t missingTexture = 0;  // the register that failed, for the skip sample
 	};
 
@@ -31,24 +29,21 @@ namespace SceneRenderer::Draws
 	{
 		std::vector<std::byte> vs;
 		std::vector<std::byte> ps;
-		GeometryPatchOffsets offsets;
 	};
 
 	/**
-	 * @brief A pipeline's PerGeometry template. Under DCLF_BINDLESS, values the draws never read from the block pack as zero,
+	 * @brief A pipeline's PerGeometry template. Values the draws never read from the block pack as zero,
 	 * so the bytes change only with the pipeline's own values.
 	 */
-	inline void PackGeometryTemplate(const GeometryConstants& a_constants, std::span<const std::uint8_t> a_vsTable, std::span<const std::uint8_t> a_psTable, bool a_bindless,
+	inline void PackGeometryTemplate(const GeometryConstants& a_constants, std::span<const std::uint8_t> a_vsTable, std::span<const std::uint8_t> a_psTable,
 		GeometryTemplate& a_out)
 	{
 		const auto vsSize = ConstantGroupSize(LightingVSLayout(), a_vsTable, kVSGroups[kPerGeometry], kVSFirstVariable[kPerGeometry]);
 		const auto psSize = ConstantGroupSize(LightingPSLayout(), a_psTable, kPSGroups[kPerGeometry], kPSFirstVariable[kPerGeometry]);
 		a_out.vs.assign(std::max<std::size_t>(vsSize, 16), std::byte{});
 		a_out.ps.assign(std::max<std::size_t>(psSize, 16), std::byte{});
-		const std::uint64_t vsUnread = a_bindless ? kVSBindlessGeometryUnread : 0, psUnread = a_bindless ? kPSBindlessGeometryUnread : 0;
-		PackConstantGroup(a_constants.vs, LightingVSLayout(), a_vsTable, kVSGroups[kPerGeometry] & ~vsUnread, kVSFirstVariable[kPerGeometry], a_out.vs);
-		PackConstantGroup(a_constants.ps, LightingPSLayout(), a_psTable, kPSGroups[kPerGeometry] & ~psUnread, kPSFirstVariable[kPerGeometry], a_out.ps);
-		a_out.offsets = GeometryPatchOffsetsOf(a_vsTable, a_psTable);
+		PackConstantGroup(a_constants.vs, LightingVSLayout(), a_vsTable, kVSGroups[kPerGeometry] & ~kVSBindlessGeometryUnread, kVSFirstVariable[kPerGeometry], a_out.vs);
+		PackConstantGroup(a_constants.ps, LightingPSLayout(), a_psTable, kPSGroups[kPerGeometry] & ~kPSBindlessGeometryUnread, kPSFirstVariable[kPerGeometry], a_out.ps);
 		a_out.vs.resize(vsSize);
 		a_out.ps.resize(psSize);
 	}
@@ -223,9 +218,7 @@ namespace SceneRenderer::Draws
 		SceneFit fit;                                          // what the scene's buffers held at its last build: their growth reads every slot again
 		std::array<std::uint32_t, kDecalGroups> decalCount{};  // the decal ranges it was built for (MainBuild::decalCount)
 		std::vector<std::uint32_t> touched;                    // this build: the slots whose entry it wrote or removed, or whose log entry it read
-		// Whole-scene mode puts every drawable object, cull-only candidate, decal and face shape in the list, not only residents.
-		// The few that cannot be listed go to the per-frame loop.
-		bool wholeScene = false;
+		// The list holds every drawable object, cull-only candidate, decal and face shape. The few it cannot take go to the per-frame loop.
 		std::vector<std::uint32_t> loopList;   // the slots the loop visits
 		std::vector<std::uint32_t> loopIndex;  // per slot: its place in loopList, or kNoRegion
 		std::vector<std::uint8_t> candidate;   // per slot: a culling candidate only (no bindings, or shadow-only)
@@ -299,23 +292,16 @@ namespace SceneRenderer::Draws
 	};
 
 	/**
-	 * @brief Builds the main-pass epoch's draws from the tables and lookups. Pure.
+	 * @brief Builds both main segments' draws from one list, so a member draws in both or neither. A segment with no inputs is skipped.
 	 * An entry the render thread has not resolved yet defers the draw. The frame's own textures are left for the commit to patch.
-	 */
-	void BuildMainPayload(const MainInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, MainPayload& a_out, MainRows& a_rows,
-		BuildCache* a_cache = nullptr, std::shared_ptr<const StreamViews> a_streams = nullptr);
-	/** @brief Builds both main segments from one list, so a member draws in both or neither. A segment with no inputs is skipped. */
-	void BuildMainPayloads(const std::array<const MainInputs*, 2>& a_in, const SceneTables& a_tables, const Lookups& a_lookups,
-		const std::array<MainPayload*, 2>& a_out, MainRows& a_rows, BuildCache* a_cache, std::shared_ptr<const StreamViews> a_streams);
-	/**
-	 * @brief BuildMainPayloads split in two, so the stream views can be made alongside it. Finish is the part that reads them.
-	 * Call Run then Finish once each, from one thread at a time.
+	 * Finish is the part that reads the stream views, so they can be made while Run runs. Call Run then Finish once each, from one
+	 * thread at a time.
 	 */
 	class MainBuildStages
 	{
 	public:
 		MainBuildStages(const std::array<const MainInputs*, 2>& a_in, const SceneTables& a_tables, const Lookups& a_lookups,
-			const std::array<MainPayload*, 2>& a_out, MainRows& a_rows, BuildCache* a_cache);
+			const std::array<MainPayload*, 2>& a_out, MainRows& a_rows, BuildCache& a_cache);
 		~MainBuildStages();
 		MainBuildStages(const MainBuildStages&) = delete;
 		MainBuildStages& operator=(const MainBuildStages&) = delete;

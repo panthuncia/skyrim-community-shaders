@@ -11,6 +11,7 @@
 #include "Snapshot/Publication.h"
 #include "Utils/Zones.h"
 
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
@@ -39,8 +40,6 @@ namespace SceneRenderer
 		using Engine::Global;
 
 		// Address Library ids. The readers' notes name each.
-		constexpr Engine::Offset kTechniqueByte12{ { 390937 }, { 513196 } };
-		constexpr Engine::Offset kTechniqueByte7{ { 391632 }, { 513692 } };
 		constexpr Engine::Offset kShadowGlobal{ { 391108 }, { 513334 } };
 		constexpr std::size_t kAccumulatorDeferredShadow = 0x178;
 		constexpr Engine::Offset kLodRadiusBase{ { 390882 }, { 513158 } };
@@ -251,13 +250,8 @@ namespace SceneRenderer
 			DCLF::Diagnostics::Notify(DCLF::Diagnostics::RootSubtreeSynced{ a_moment, a_frameStart, subtree.root, subtree.nodes, subtree.culled, subtree.walks, subtree.changes });
 		}
 
-		// The render thread's latest capture and a few before it. An unscoped reader, which is a defect, may hold one past its replacement.
+		// The render thread's latest capture.
 		std::shared_ptr<const FrameGlobals> latest = std::make_shared<FrameGlobals>();
-		std::array<std::shared_ptr<const FrameGlobals>, 8> recent;
-		std::uint32_t recentNext = 0;
-		// A read off the render owner with no capture bound, counted by the live-read detector.
-		constinit Snapshot::EngineReads::Site unscopedRead{ Snapshot::EngineReads::Object::FrameGlobals, Snapshot::EngineReads::Category::RecordTime, std::source_location::current() };
-		std::uint64_t unscopedTaken = 0;
 		thread_local const FrameGlobals* scoped = nullptr;
 		// The driver's game half's capture (BeginGameHalf), on the game thread.
 		thread_local std::shared_ptr<const FrameGlobals> gameHalf;
@@ -265,25 +259,6 @@ namespace SceneRenderer
 		std::shared_ptr<const FrameGlobals> ofUpdate;
 		[[maybe_unused]] const bool ofUpdateHolder = Snapshot::Holders::Register({ .name = "FrameGlobals.OfUpdate", .bound = Snapshot::Holders::Bound::World, .side = Snapshot::Holders::Side::Game, .count = [] { return Snapshot::Holders::Count{ .items = ofUpdate ? 1u : 0u }; }, .holds = "the newest update's engine globals, with their views", .end = [] { ofUpdate = nullptr; } });
 
-		/** @brief The first unscoped read's thread and callers, as module+offset, for the log line. */
-		std::string UnscopedReader()
-		{
-			std::array<void*, 8> frames{};
-			const auto count = ::RtlCaptureStackBackTrace(2, static_cast<DWORD>(frames.size()), frames.data(), nullptr);
-			std::string text = fmt::format("thread {}", ::GetCurrentThreadId());
-			for (std::uint16_t i = 0; i < count; ++i) {
-				HMODULE module = nullptr;
-				char path[MAX_PATH]{};
-				if (!::GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCSTR>(frames[i]), &module) ||
-					!module || !::GetModuleFileNameA(module, path, MAX_PATH)) {
-					text += fmt::format(", {}", frames[i]);
-					continue;
-				}
-				const char* slash = std::strrchr(path, '\\');
-				text += fmt::format(", {}+{:#x}", slash ? slash + 1 : path, reinterpret_cast<std::uintptr_t>(frames[i]) - reinterpret_cast<std::uintptr_t>(module));
-			}
-			return text;
-		}
 	}
 
 	void FrameGlobals::NoteFirstPersonCulled(const RE::NiAVObject* a_root)
@@ -326,8 +301,6 @@ namespace SceneRenderer
 		g->envmapEnd = iniEnvmapEnd.Get();
 		g->refractionStart = iniRefractionStart.Get();
 		g->refractionEnd = iniRefractionEnd.Get();
-		g->techniqueByte12 = Global<std::uint8_t>(kTechniqueByte12);
-		g->techniqueByte7 = Global<std::uint8_t>(kTechniqueByte7);
 		g->shadowGlobal = Global<std::uint8_t>(kShadowGlobal);
 		if (const auto* accumulator = Global<std::uint8_t*>(Engine::Address::kMainAccumulator)) {
 			g->accumulator = true;
@@ -353,7 +326,7 @@ namespace SceneRenderer
 			g->lodAdjust = camera->GetRuntimeData2().lodAdjust;
 		}
 		CaptureExtrasInputs(g->landBlend, g->projectedGlobals);
-		g->pipeline = std::make_shared<const GeometryPort::PipelineFrame>(GeometryPort::SamplePipelineFrame(true));
+		g->pipeline = std::make_shared<const GeometryPort::PipelineFrame>(GeometryPort::SamplePipelineFrame());
 		Extensions::CaptureFrameGlobals(g->features);
 		// Roots whose hidden bit the frame changes around the scene's views, as the views see it, at the frame's start.
 		if (!g->loading) {
@@ -425,10 +398,7 @@ namespace SceneRenderer
 	{
 		if (!a_globals || a_globals == latest)
 			return;
-		// Never empty in between: a reader on another thread (native's game thread outside a scope) may load it meanwhile.
-		auto previous = latest;
 		latest = std::move(a_globals);
-		recent[recentNext++ % recent.size()] = std::move(previous);
 	}
 
 	void FrameGlobals::BeginGameHalf(std::shared_ptr<const FrameGlobals> a_globals)
@@ -455,22 +425,9 @@ namespace SceneRenderer
 			return *gameHalf;
 		// The thread that owns rendering reads the latest adopted capture: the one that adopted it, or a loading screen's serving thread
 		// (its menu scene) or the main menu's frames, which take ownership inside Renderer::Lock after it.
-		if (::FrameAnchors::IsRenderOwner())
-			return *latest;
-		unscopedRead.Count();
-		if (unscopedRead.Live() == 1)
-			logger::error(
-				"[DCLF] the frame's engine globals were read off the render owner with no frame's capture bound (step 6e F2); it got the "
-				"latest adopted. Reader: {}",
-				UnscopedReader());
+		if (!::FrameAnchors::IsRenderOwner())
+			::RenderGraph::Fatal("the scene's frame globals", "a thread that has no frame's capture bound read them.");
 		return *latest;
-	}
-
-	std::uint64_t FrameGlobals::TakeUnscopedReads()
-	{
-		// Reporting thread only, so the last total needs no atomic.
-		const auto total = unscopedRead.Live();
-		return total - std::exchange(unscopedTaken, total);
 	}
 
 	FrameGlobals::Scope::Scope(std::shared_ptr<const FrameGlobals> a_globals) :

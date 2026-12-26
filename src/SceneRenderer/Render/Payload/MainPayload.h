@@ -77,10 +77,9 @@ namespace SceneRenderer::Draws
 		std::uint32_t vsFrameMask = 0, psFrameMask = 0;  // the frame slots the commit supplies
 		std::array<std::uint32_t, kDecalGroups> decalCount{};
 		ResourceAddresses addresses{};
-		std::uint32_t lookupGeneration = 0, tablesGeneration = 0;
+		std::uint32_t tablesGeneration = 0;
 		// The oldest content epoch any backing of the payload's pools holds. The journals keep changes back to it. ~0 means none.
 		std::uint64_t inputsOldestContentEpoch = 0;
-		TablesContentEpochs tablesOldestContentEpochs;
 		std::uint64_t materialRowsOldestContentEpoch = 0, pipelineRowsOldestContentEpoch = 0;
 	};
 
@@ -90,9 +89,7 @@ namespace SceneRenderer::Draws
 	 */
 	struct MainBody
 	{
-		std::vector<std::shared_ptr<const void>> bindingOwners;              // exact roots used by this payload, including clean kept rows
-		std::vector<DrawSequence> sequences;                                 // CPU templates of BuildDraws' output
-		std::array<std::vector<DrawSequence>, kDecalGroups> decalTemplates;  // by group and slot
+		std::vector<std::shared_ptr<const void>> bindingOwners;  // exact roots used by this payload, including clean kept rows
 		std::vector<DrawInput> inputList;
 		GeometryDrawsOut geometryDraws;
 		// The vertex stream rows. This points into the publication's tables, which the draws holding this payload keep alive.
@@ -109,14 +106,13 @@ namespace SceneRenderer::Draws
 		std::array<std::uint32_t, 4> missingTextures{};
 		std::uint32_t missingNext = 0;
 		std::uint32_t missingVertexConstants = 0, missingPixelConstants = 0;
-		std::uint32_t decalsDrawn = 0, deferredTextures = 0;
+		std::uint32_t decalsDrawn = 0;
 		std::uint32_t residentDraws = 0, residentPairs = 0, residentUndrawable = 0;
 
 		void Reset()
 		{
 			residentDraws = residentPairs = residentUndrawable = 0;
 			bindingOwners.clear();
-			sequences.clear();
 			inputList.clear();
 			geometryDraws.Reset();
 			streams.reset();
@@ -126,14 +122,12 @@ namespace SceneRenderer::Draws
 			pipelineRows.Reset();
 			for (auto& product : products)
 				product.reset();
-			for (auto& templates : decalTemplates)
-				templates.clear();
 			decalCount = {};
 			skipped = {};
 			missingTextures = {};
 			missingNext = 0;
 			missingVertexConstants = missingPixelConstants = 0;
-			decalsDrawn = deferredTextures = 0;
+			decalsDrawn = 0;
 		}
 	};
 	inline const std::shared_ptr<const MainBody>& EmptyMainBody()
@@ -155,7 +149,6 @@ namespace SceneRenderer::Draws
 		// Only the primary segment carries these. The other's are zero.
 		std::uint64_t materialRowsWritten = 0, pipelineRowsWritten = 0;
 		std::uint32_t rowTableConflicts = 0;  // pairs whose pipeline cannot read their material row, which another pipeline's constant tables packed
-		std::array<double, 7> partMs{};
 		// The resident region's inputs, which lead the payload's scene list. The body's inputList follows them.
 		KeptView<DrawInput> resident;
 		std::uint32_t residentResyncs = 0;
@@ -170,7 +163,6 @@ namespace SceneRenderer::Draws
 			frameRegisters = {};
 			materialRowsWritten = pipelineRowsWritten = 0;
 			rowTableConflicts = 0;
-			partMs = {};
 		}
 	};
 }

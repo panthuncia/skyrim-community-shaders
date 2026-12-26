@@ -1,5 +1,7 @@
-// The D3D12 builds' frame rewrite. Standard library only, so an offline tool can build it as the game does.
+// The D3D12 builds' frame rewrite.
 #include "SceneRenderer/Gpu/Pipelines/FrameSource.h"
+
+#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 
 #include <bit>
 #include <cctype>
@@ -160,7 +162,6 @@ namespace SceneRenderer::FrameSource
 			const Options& options;
 			std::string out;
 			Result result;
-			std::uint32_t blockNumber = 0;
 			// Bound blocks declared per ordinal: a second block at one register (FrameBuffer's PerFrame beside VS_PerFrame at VS
 			// b12) takes the next space, since DXIL allows one block per register.
 			std::uint8_t boundUses[32]{};
@@ -182,14 +183,12 @@ namespace SceneRenderer::FrameSource
 				if (a_class == 'u')
 					return Fail(std::format("{} is a UAV at u{}, which DCLF's layouts do not map", declarator.name, a_register));
 				if (a_class == 't') {
-					if (options.boundTextures && !options.shadow)
+					if (!options.shadow)
 						out += std::format("{} {} : register(t{}, space{});", declarator.type, declarator.name, a_register, kBoundTextureSpace);
 					else
 						out += std::format("static {} {} = ResourceDescriptorHeap[DCLFFrameTextureIndex({})];", declarator.type, declarator.name, a_register);
-					++result.textures;
 				} else {
 					out += std::format("static {} {} = SamplerDescriptorHeap[DCLFFrameSamplerIndex({})];", declarator.type, declarator.name, a_register);
-					++result.samplers;
 				}
 				return true;
 			}
@@ -256,7 +255,7 @@ namespace SceneRenderer::FrameSource
 				if (!Members(a_body, members))
 					return false;
 				const std::string name(a_name);
-				const std::uint32_t mask = options.pixel ? options.pixelBlocks : options.vertexBlocks;
+				const std::uint32_t mask = options.pixel ? kFramePushPS : kFramePushVS;
 				// A shadow view's SharedData and FeatureData have a view each. Its other blocks have a ref each.
 				const bool passWide = options.shadow ? (a_register == 5 || a_register == 6) : (a_register < 32 && ((mask >> a_register) & 1));
 				if (a_register >= 14)
@@ -268,20 +267,19 @@ namespace SceneRenderer::FrameSource
 					packed += member.second ? 1 : 0;
 				if (packed != 0 && packed != members.size())
 					return Fail(std::format("constant buffer {} places some members with packoffset and not others", name));
-				const std::uint32_t ordinal = (options.pixel ? static_cast<std::uint32_t>(std::popcount(options.vertexBlocks)) : 0u) +
+				const std::uint32_t ordinal = (options.pixel ? static_cast<std::uint32_t>(std::popcount(kFramePushVS)) : 0u) +
 				                              static_cast<std::uint32_t>(std::popcount(mask & ((1u << a_register) - 1)));
 				const std::string stage = options.pixel ? "PS" : "VS";
 				// Bound: a register of its own per block (DXIL allows one block per register), which a PushIndex range binds.
-				const bool bound = passWide && options.boundBlocks && !options.shadow;
+				const bool bound = passWide && !options.shadow;
 				const std::uint32_t space = kBoundBlockSpace + (bound && ordinal < 32 ? boundUses[ordinal]++ : 0u);
 				if (bound && space >= kBoundBlockSpace + kBoundBlockSpaces)
 					return Fail(std::format("constant buffer {} is the {}th block at {} b{}; bound blocks allow {} per register", name, space - kBoundBlockSpace + 1, stage,
 						a_register, kBoundBlockSpaces));
-				const std::string view = options.shadow ? std::format("DCLFShadowBlockView({})", a_register) : std::format("DCLFFrameBlockIndex({})", ordinal);
+				const std::string view = std::format("DCLFShadowBlockView({})", a_register);
 				const std::string byRef = options.shadow ? std::format("DCLFShadowBlockRef({})", a_register) :
 				                                           std::format("DCLFFrameBlockSpan({}, {})", options.pixel ? "true" : "false", a_register);
 				out += std::format("// {} b{} ({}): the pass's {} (DCLF FrameSource)\n", name, a_register, stage, passWide ? "view of the block" : "block, by address");
-				++result.blocks;
 				if (packed == 0) {
 					// Without packoffset, read the same members as a ConstantBuffer struct to keep cbuffer packing.
 					if (!passWide)
@@ -300,7 +298,6 @@ namespace SceneRenderer::FrameSource
 							out += std::format("#define {} DCLFBlockView_{}.{}\n", member.name, name, member.name);
 						else
 							out += std::format("static const {} {} = DCLFBlockView_{}.{};\n", member.type, member.name, name, member.name);
-						++result.members;
 					}
 					return true;
 				}
@@ -343,7 +340,6 @@ namespace SceneRenderer::FrameSource
 							out += (e ? ", " : "") + element(row + e * span);
 						out += " };\n";
 					}
-					++result.members;
 				}
 				return true;
 			}
@@ -409,7 +405,7 @@ namespace SceneRenderer::FrameSource
 					const bool block = trimmed.compare(0, 7, "cbuffer") == 0 && trimmed.size() > 7 && IsSpace(trimmed[7]);
 					if (block != (registerClass == 'b'))
 						return Fail(std::format("register {}{} binds {}", registerClass, number, trimmed));
-					if (block && number >= options.keepFirst && number <= options.keepLast) {
+					if (block && (number == kDrawPushBinding || number == kFramePushBinding)) {
 						at = p;  // a push block, kept as it is
 						continue;
 					}

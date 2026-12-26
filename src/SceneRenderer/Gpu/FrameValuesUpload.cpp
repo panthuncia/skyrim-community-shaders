@@ -168,13 +168,11 @@ namespace SceneRenderer
 			EndStep(Step::Write);
 			uploadUs += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
 		} catch (const std::exception& e) {
-			if (failures++ == 0)
-				logger::error("[DCLF] frame values {} failed: {}; the frame draws the rows its buffers held", a_job.seq, e.what());
-			LoseChanges(a_job);
+			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("frame values {} failed: {}", a_job.seq, e.what()));
 		}
-		// A failed job may not have published the frame's CullFrame. Recorders of its forward draws wait for the culls it starts.
+		// The CPU stage may not have published the frame's CullFrame. Recorders of its forward draws wait for the culls it starts.
 		Direct::SettleCullFrame(a_job.cullPromise);
-		// Always signal, from the CPU: the frame's scatters wait for it. A failed job's header still says nothing to copy.
+		// Always signal, from the CPU: the frame's scatters wait for it.
 		if (!a_job.timeline || !*a_job.timeline || (*a_job.timeline)->HostSignal(a_job.seq) != rhi::Result::Ok)
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("frame values {} could not signal the frame's wait; the GPU would wait for it forever", a_job.seq));
 		const auto total = std::exchange(pendingSampleUs, 0) +
@@ -186,7 +184,6 @@ namespace SceneRenderer
 		renderShading = drawn.shading.Shared();
 		renderNewest = std::exchange(newest, nullptr);
 		done.store(a_job.seq, std::memory_order_release);
-		done.notify_all();
 		if (probedAt) {
 			probed.copiedKb = static_cast<std::uint32_t>((CopiedBytes(drawn.rows, drawn.palettes, drawn.shading) - copiedBefore) / 1024);
 			probed.runs = static_cast<std::uint32_t>(runs.load(std::memory_order_relaxed) - runsBefore);
@@ -228,7 +225,7 @@ namespace SceneRenderer
 	{
 		const auto& held = confirmed[a_buffer];
 		if (!held.valid || !a_job.targets[a_buffer].serial || held.serial != a_job.targets[a_buffer].serial)
-			return std::nullopt;
+			return std::nullopt;  // written whole next, so it needs no history
 		return held.epoch;
 	}
 
@@ -273,8 +270,7 @@ namespace SceneRenderer
 		if (!target.ref || !target.units || !a_job.header)
 			return;
 		// A version the confirmed upload did not fill, a new one after a growth or shrink, is written whole.
-		const auto& held = confirmed[b];
-		const std::uint64_t from = !sendWhole && held.valid && held.serial == target.serial ? held.epoch : 0;
+		const std::uint64_t from = sendWhole ? 0 : HeldEpoch(a_job, b).value_or(0);
 		if (a_rows.Size() > target.units)
 			rowsPastVersion += a_rows.Size() - target.units;
 		auto& ranges = gatherRanges;
@@ -296,13 +292,7 @@ namespace SceneRenderer
 
 	std::array<std::optional<std::uint64_t>, FrameValues::kBuiltInPools> FrameValues::Impl::DrawnFloors(const Job& a_job, bool a_lateCounted) const
 	{
-		const auto holds = [&](FrameValueBuffer a_buffer) -> std::optional<std::uint64_t> {
-			const auto b = static_cast<std::size_t>(a_buffer);
-			const auto& held = confirmed[b];
-			if (!held.valid || !a_job.targets[b].serial || held.serial != a_job.targets[b].serial)
-				return std::nullopt;  // written whole next, so it needs no history
-			return held.epoch;
-		};
+		const auto holds = [&](FrameValueBuffer a_buffer) { return HeldEpoch(a_job, static_cast<std::size_t>(a_buffer)); };
 		const auto lower = [](std::optional<std::uint64_t> a_a, std::optional<std::uint64_t> a_b) {
 			return a_a && a_b ? std::optional(std::min(*a_a, *a_b)) : (a_a ? a_a : a_b);
 		};
@@ -450,10 +440,11 @@ namespace SceneRenderer
 		// Only a load's or a burst's uploads need the larger areas, and every frame in flight has one. In video memory they would add a
 		// few hundred MB to a load's peak, for rows the GPU reads once.
 		const auto memoryFor = [](std::uint64_t a_bytes) { return a_bytes > kVideoStagingBytes ? org::FrameArena::OversizeMemory::Host : kStagingMemory; };
+		const std::uint64_t asked = a_job.layout.Bytes();  // AcquireParts raises the layout to all the parts hold
 		a_job.header = AcquireParts("frame values scatter", a_job.layout, step, memoryFor(step), a_job.headerParts);
 		// Past three quarters of a split step, half again its parts are made ahead on a background worker, empty. A larger step then
 		// takes parts that exist, and their driver allocations (a few ms each on D3D12) leave this thread.
-		if (step > kStagingPartBytes && a_job.layout.Bytes() * 4 > step * 3 && step != prewarmedStep) {
+		if (step > kStagingPartBytes && asked * 4 > step * 3 && step != prewarmedStep) {
 			prewarmedStep = step;
 			(void)::RenderGraph::PrewarmStaging("frame values scatter", kStagingPartBytes,
 				static_cast<std::uint32_t>(a_job.headerParts.size() / 2 + 1), memoryFor(step + step / 2));

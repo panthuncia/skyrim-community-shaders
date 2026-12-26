@@ -142,18 +142,6 @@ namespace SceneRenderer::Draws
 			return a_view.frameBlocks != nullptr;
 		}
 
-		/** @brief A D3D11 view of a word buffer's first a_bytes, for readbacks. Words past it read as zero. */
-		auto WrapWords(org::Buffer& a_buffer, std::uint64_t a_bytes)
-		{
-			D3D11_BUFFER_DESC desc{};
-			desc.ByteWidth = static_cast<UINT>(a_bytes);
-			desc.Usage = D3D11_USAGE_DEFAULT;
-			desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-			desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-			desc.StructureByteStride = sizeof(std::uint32_t);
-			return RenderGraphRuntime::Get().WrapBuffer(a_buffer, desc);
-		}
-
 		std::uint64_t AddressOf(rhi::Device a_device, org::Buffer& a_buffer)
 		{
 			// Shaders read the address from GPU data, and nothing follows it, so the buffer never moves once it went out.
@@ -326,18 +314,16 @@ namespace SceneRenderer::Draws
 							passStats->offsets[f] = layout.fields.data[i].byteOffset;
 				if (const auto elementSize = passStats->pool->GetQueryResultInfo().elementSize)
 					passStats->stride = elementSize;
-				const std::uint64_t rangeBytes = std::uint64_t(PassStats::kKinds) * passStats->stride;
-				for (std::uint32_t i = 0; i < slots; ++i) {
-					passStats->readback.push_back(org::Buffer::CreateShared(rhi::ContentLifetime::Transient, rhi::HeapType::Readback, rangeBytes));
-					passStats->readback.back()->SetName("cs.dclf.pass-stats-readback");
-					// The sentinel (every bit set) until the GPU first resolves into it (PassStats::ReadLatest).
-					auto resource = passStats->readback.back()->GetAPIResource();
-					void* mapped = nullptr;
-					resource.Map(&mapped);
-					if (mapped) {
-						std::memset(mapped, 0xFF, static_cast<std::size_t>(rangeBytes));
-						resource.Unmap(0, 0);
-					}
+				const std::uint64_t bytes = passStats->RangeAt(slots, PassStats::kDepth);
+				passStats->readback = org::Buffer::CreateShared(rhi::ContentLifetime::Transient, rhi::HeapType::Readback, bytes);
+				passStats->readback->SetName("cs.dclf.pass-stats-readback");
+				// The sentinel (every bit set) until the GPU first resolves into a range (PassStats::ReadLatest).
+				auto resource = passStats->readback->GetAPIResource();
+				void* mapped = nullptr;
+				resource.Map(&mapped);
+				if (mapped) {
+					std::memset(mapped, 0xFF, static_cast<std::size_t>(bytes));
+					resource.Unmap(0, 0);
 				}
 				passStats->written.resize(slots);
 				{
@@ -351,7 +337,7 @@ namespace SceneRenderer::Draws
 
 		/** @brief Imports the engine's refraction normals (kREFRACTION_NORMALS), bound as RT0 for group 5 by FUN_1414b4860.
 		 * Without them DCLF draws no refraction. */
-		void ImportRefractionNormals(Resources& a_state, rhi::Device a_device)
+		void ImportRefractionNormals(Resources& a_state)
 		{
 			if (auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)) {
 				const auto& normals = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGET::kREFRACTION_NORMALS];
@@ -368,7 +354,7 @@ namespace SceneRenderer::Draws
 					normalsDesc.channels = 4;
 					normalsDesc.hasRTV = true;
 					normalsDesc.rtvFormat = normalsDesc.format;
-					a_state.refractionNormals = ImportImage(a_device, REX::W32::AsReal(normals.texture), normalsInfo.image, normalsDesc, "DCLF refraction normals");
+					a_state.refractionNormals = FrameAnchors::ShareImage(REX::W32::AsReal(normals.texture), normalsInfo.image, normalsDesc, "DCLF refraction normals");
 					a_state.refractionFormat = a_state.refractionNormals ? rtvDesc.Format : DXGI_FORMAT_UNKNOWN;
 				}
 				if (!a_state.refractionNormals)
@@ -377,7 +363,7 @@ namespace SceneRenderer::Draws
 		}
 
 		/** @brief Imports the engine's screen-space shadow mask (kSHADOW_MASK), which the colour draws read as t14. */
-		void ImportShadowMask(Resources& a_state, rhi::Device a_device)
+		void ImportShadowMask(Resources& a_state)
 		{
 			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
 			if (!renderer)
@@ -400,35 +386,35 @@ namespace SceneRenderer::Draws
 			// Declared so there is a barrier after the engine's mask draws.
 			maskDesc.hasSRV = true;
 			maskDesc.srvFormat = maskDesc.format;
-			a_state.shadowMask = ImportImage(a_device, REX::W32::AsReal(mask.texture), info.image, maskDesc, "DCLF shadow mask");
+			a_state.shadowMask = FrameAnchors::ShareImage(REX::W32::AsReal(mask.texture), info.image, maskDesc, "DCLF shadow mask");
 		}
 
-		/** @brief The HZB, the pyramid store's main entry. Without the pyramid's producer, culling stays frustum-only with no phase 2 passes. */
 		/**
-		 * @brief A two-pass view set's pyramid over its faces' depth array, a layer per face, made in Core's store. Null without the
+		 * @brief A two-pass view set's pyramid over its faces' depth array, a layer per face. Null without the
 		 * gpu-occlusion feature or for any other set.
 		 */
 		std::shared_ptr<DepthPyramid> MakeViewPyramid(const ViewTraits& a_traits, const ViewResources& a_view, std::uint32_t a_width, std::uint32_t a_height)
 		{
-			if (a_traits.pipeline.cull != Api::ViewPipeline::Cull::TwoPass || !DepthPyramidStore::Enabled() || !a_view.retests || !a_view.hzbProgram || !a_width || !a_height)
+			if (a_traits.pipeline.cull != Api::ViewPipeline::Cull::TwoPass || !DepthPyramidsEnabled() || !a_view.retests || !a_view.hzbProgram || !a_width || !a_height)
 				return nullptr;
 			// The cap on mip 0's longer side: a coarser base is cheaper and still conservative.
 			constexpr std::uint32_t kMaxBase = 512;
 			const auto layout = org::services::PlanHzbArrayLayout(a_width, a_height, a_traits.faces, kMaxBase);
-			auto pyramid = DepthPyramidStore::Get().Make(DepthPyramidStore::EntryOf(a_traits.kind), fmt::format("{}.hzb", a_traits.prefix), layout);
+			auto pyramid = MakeDepthPyramid(fmt::format("{}.hzb", a_traits.prefix), layout);
 			if (pyramid)
 				logger::info("[DCLF] {} depth pyramid: {} layers of {}x{}, {} mips, first stored level {}", a_traits.name, layout.layers, layout.width, layout.height,
 					layout.mips, layout.firstStoredLevel);
 			return pyramid;
 		}
 
+		/** @brief The main view's pyramid, the HZB. Without the pyramid's producer, culling stays frustum-only with no phase 2 passes. */
 		void SetUpHzb(Resources& a_state, rhi::Device a_device)
 		{
 			a_state.hzbState = Extensions::SetUpDepthPyramid(a_device, a_state.width, a_state.height);
 			const auto* producer = Extensions::DepthPyramidOf();
 			if (!producer)
 				return;
-			a_state.hzbPyramid = DepthPyramidStore::Get().Make(DepthPyramidStore::kMain, producer->resource, org::services::PlanHzbLayout(a_state.width, a_state.height));
+			a_state.hzbPyramid = MakeDepthPyramid(producer->resource, org::services::PlanHzbLayout(a_state.width, a_state.height));
 			if (!a_state.hzbPyramid)
 				return;
 			const auto& layout = a_state.hzbPyramid->layout;
@@ -456,7 +442,6 @@ namespace SceneRenderer::Draws
 			a_next.buildDraws = a_from.buildDraws;
 			a_next.clearPortalQueries = a_from.clearPortalQueries;
 			a_next.preparePortalQueries = a_from.preparePortalQueries;
-			a_next.countD3D11 = a_from.countD3D11;
 			a_next.frameConstants = a_from.frameConstants;
 			a_next.latchedTargets.store(a_from.latchedTargets.load(std::memory_order_acquire), std::memory_order_release);
 			a_next.frameConstantsAddress = a_from.frameConstantsAddress;
@@ -548,7 +533,7 @@ namespace SceneRenderer
 		auto device = host->Device();
 		auto state = std::make_shared<Resources>();
 		// Targets first, so a setup retried each frame until they import does not remake its buffers and programs.
-		if (!ImportMainTargets(*state, a_capture, device, target, targets))
+		if (!ImportMainTargets(*state, a_capture, target, targets))
 			return false;
 		if (!EnsureSceneBuffers(device)) {
 			logger::error("[DCLF] The face positions buffer has no device address");
@@ -561,8 +546,8 @@ namespace SceneRenderer
 		state->width = target.Width;
 		state->height = target.Height;
 
-		ImportRefractionNormals(*state, device);
-		ImportShadowMask(*state, device);
+		ImportRefractionNormals(*state);
+		ImportShadowMask(*state);
 		state->shadow = shadowEngine->shadow;
 
 		SetUpHzb(*state, device);
@@ -586,11 +571,11 @@ namespace SceneRenderer
 		formats = targets;
 		width = target.Width;
 		height = target.Height;
-		// The views draw from the main resources, so they are rebuilt at their next import, before the graph is built.
+		// The views draw from the main resources. A depth target's view is given its graph again at its next import.
 		for (const auto& slot : ViewSlots())
 			if (const auto& view = View(slot.view).resources) {
 				view->main = state;
-				view->rebuildPending = true;
+				view->rebuildPending = Extensions::ViewEntryOf(slot.view).targetImport == Api::ViewTargetImport::DepthTarget;
 				MatchViewFrameBuffers(*view, state->frameBuffers);
 				state->views[ViewIndex(slot.view)] = view;
 			}
@@ -724,10 +709,7 @@ namespace SceneRenderer
 		a_state.zBucketCounts[0] = MakeVersioned(CreateWords(64, true, "cs.dclf.z.bucket-counts"), bucketWords);
 		a_state.zBucketCounts[1] = MakeVersioned(CreateWords(64, true, "cs.dclf.z.bucket-counts2"), bucketWords);
 		a_state.pool = EnsureIndexPool(*scene, a_device, smallTables);
-		if (!a_state.pool)
-			return NotReady(7, "the index pool's dispatch signature could not be created");
 		// The view covers every count word. A short view would read zeros that look clean.
-		a_state.countD3D11 = WrapWords(*a_state.count, kCountWords * sizeof(std::uint32_t));
 		a_state.frameConstants = FrameDeviceBuffer(kFrameConstantBytes, "cs.dclf.frame-constants");
 		a_state.frameConstantsAddress = AddressOf(a_device, *a_state.frameConstants);
 		a_state.frameConstantsRef = RenderGraph::DeclaredRefOf(a_device, *a_state.frameConstants);
@@ -742,7 +724,7 @@ namespace SceneRenderer
 		return true;
 	}
 
-	bool IndirectDraws::Impl::ImportMainTargets(Resources& a_state, const Capture& a_capture, rhi::Device a_device, const D3D11_TEXTURE2D_DESC& a_target,
+	bool IndirectDraws::Impl::ImportMainTargets(Resources& a_state, const Capture& a_capture, const D3D11_TEXTURE2D_DESC& a_target,
 		const TargetFormats& a_targets)
 	{
 		a_state.targetCount = a_targets.colorCount;
@@ -756,7 +738,7 @@ namespace SceneRenderer
 			desc.channels = 4;
 			desc.hasRTV = true;
 			desc.rtvFormat = desc.format;
-			a_state.native[i] = ImportImage(a_device, a_capture.targets[i].get(), info.image, desc, "DCLF native target");
+			a_state.native[i] = FrameAnchors::ShareImage(a_capture.targets[i].get(), info.image, desc, "DCLF native target");
 			if (!a_state.native[i])
 				return NotReady(6, "a main-pass target could not be imported");
 		}
@@ -777,7 +759,7 @@ namespace SceneRenderer
 		depthDesc.dsvFormat = depthDesc.format;
 		depthDesc.hasSRV = true;
 		depthDesc.srvFormat = rhi::helpers::DepthReadFormat(depthDesc.format);
-		a_state.nativeDepth = ImportImage(a_device, a_capture.depth.get(), info.image, depthDesc, "DCLF native depth");
+		a_state.nativeDepth = FrameAnchors::ShareImage(a_capture.depth.get(), info.image, depthDesc, "DCLF native depth");
 		if (!a_state.nativeDepth)
 			return NotReady(11, "the main-pass depth could not be imported");
 		// The near twin target (Terrain Blending's terrain depth) is declared as itself, so its clear and the blend are ordered
@@ -1046,10 +1028,6 @@ namespace SceneRenderer
 			return ShadowNotReady(1, "the BuildDraws dispatch signature could not be created");
 		}
 		state->pool = EnsureIndexPool(*state->scene, device, smallSlots);
-		if (!state->pool) {
-			shadowSetupFailed = true;
-			return ShadowNotReady(1, "the index pool's dispatch signature could not be created");
-		}
 		state->constantsAddress = AddressOf(device, *state->constants);
 		state->constantsRef = RenderGraph::DeclaredRefOf(device, *state->constants);
 		if (!state->constantsAddress || !state->constantsRef) {
@@ -1129,7 +1107,7 @@ namespace SceneRenderer
 		const std::uint32_t phases = ViewLatchLayout::Initial(traits).phases;
 		state->sequences = MakeVersioned(CreateWords(std::uint64_t(phases) * traits.faces * 64u * sizeof(DrawSequence) / 4, true, name("sequences").c_str()),
 			{ .extent = { 0, phases * traits.faces * sizeof(DrawSequence), 4 }, .policy = org::services::GrowthPolicy::Doubling(64) });
-		if (traits.pipeline.cull == Api::ViewPipeline::Cull::TwoPass && DepthPyramidStore::Enabled()) {
+		if (traits.pipeline.cull == Api::ViewPipeline::Cull::TwoPass && DepthPyramidsEnabled()) {
 			// Without any of these the set culls in one pass.
 			auto retestProgram = kViewFacesRetest.Get();
 			auto hzbProgram = kViewHzb.Get();
@@ -1212,7 +1190,7 @@ namespace SceneRenderer
 		desc.channels = 4;
 		desc.hasRTV = true;
 		desc.rtvFormat = desc.format;
-		auto cube = ImportImage(host->Device(), a_texture, info.image, desc, fmt::format("DCLF {} {}", traits.name, traits.target).c_str());
+		auto cube = FrameAnchors::ShareImage(a_texture, info.image, desc, fmt::format("DCLF {} {}", traits.name, traits.target));
 		if (!cube) {
 			static std::uint32_t logged = 0;
 			if (logged++ < 4)
@@ -1427,7 +1405,7 @@ namespace SceneRenderer
 		desc.srvFormat = rhi::helpers::DepthReadFormat(desc.format);
 		static constexpr const char* kNames[kFirstOcclusionTarget] = { "DCLF shadow maps (ESRAM)", "DCLF shadow maps", "DCLF volumetric shadow maps (ESRAM)" };
 		const char* name = IsOcclusionTarget(a_index) ? Extensions::OcclusionMapOf(a_index - kFirstOcclusionTarget).targetName.c_str() : kNames[a_index];
-		auto imported = ImportImage(host->Device(), a_texture, info.image, desc, name);
+		auto imported = FrameAnchors::ShareImage(a_texture, info.image, desc, name);
 		if (!imported)
 			return ShadowNotReady(5, "the shadow map could not be imported (not in the general layout?)");
 		adopt(std::move(imported), info.image.arrayLayers);

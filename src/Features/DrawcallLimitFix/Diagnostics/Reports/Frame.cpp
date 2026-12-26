@@ -61,10 +61,10 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 	if (due) {
 		const auto tickets = FrameDriver::Get().TakeTicketCounts();
 		logger::info(
-			"[DCLF] frame-start tickets: {} made, {} retired unused, {} made again for a repeat that adopted a newer scene, {} renders whose ticket's "
+			"[DCLF] frame-start tickets: {} made, {} retired unused, {} renders whose ticket's "
 			"scene was not adopted (no DCLF draws), {} scenes handed on from a ticket no render took; of the scenes a retired ticket never handed "
 			"on, {} went back to the post and {} were let go for a newer one",
-			tickets.made, tickets.unrendered, tickets.remade, tickets.unpaired, tickets.carried, tickets.returned, tickets.released);
+			tickets.made, tickets.unrendered, tickets.unpaired, tickets.carried, tickets.returned, tickets.released);
 	}
 	// The CPU pipeline's line whenever CPU frames ran. It says whether its sites draw.
 	if (due)
@@ -194,11 +194,6 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 			}
 			logger::warn("[DCLF] frame textures (last colour epoch): {} reads of registers the commit could not resolve, which read zero:{}", draws.frameTexturesMissing, registers);
 		}
-		std::string epochParts;
-		for (std::size_t i = 0; i < draws.partMs.size(); ++i)
-			epochParts += fmt::format("{}{} {:.3f} ms", epochParts.empty() ? "" : ", ", SceneRenderer::kEpochPartNames[i], draws.partMs[i]);
-		// Build parts are measured where the payload was built. "graph execute" is all the render thread spent on the epoch.
-		logger::info("[DCLF] indirect epoch CPU by part (build parts where built): {}", epochParts);
 		if (draws.commitEpochs) {
 			static constexpr std::array<const char*, 7> kCommitParts{ "join", "lookups", "frame textures and patches", "frame blocks",
 				"payload uploads", "drawn set", "rest" };
@@ -282,19 +277,18 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 		if (draws.residentInputs || draws.residentResyncs)
 			logger::info(
 				"[DCLF] persistent draws (last frame, colour): {} kept inputs, {} sequences, {} pairs, {} not drawable; since the start {} region "
-				"versions uploaded, {} resyncs (log {}, segment {}, shrunk {}, scope {}, fit {}), {} decal count moves",
+				"versions uploaded, {} resyncs (log {}, segment {}, shrunk {}, fit {}), {} decal count moves",
 				draws.residentInputs, draws.residentDraws, draws.residentPairs, draws.residentUndrawable, draws.residentEpochs, draws.residentResyncs,
-				draws.residentResyncBy[0], draws.residentResyncBy[1], draws.residentResyncBy[2], draws.residentResyncBy[3], draws.residentResyncBy[4], draws.residentDecalRetakes);
+				draws.residentResyncBy[0], draws.residentResyncBy[1], draws.residentResyncBy[2], draws.residentResyncBy[3], draws.residentDecalRetakes);
 		if (draws.fadeTested)
 			logger::info("[DCLF] fade on the GPU (sampled frame): {} draws under a fade root in view, {} dropped by their root's fade; {} roots",
 				draws.fadeTested, draws.fadeHidden, draws.fadeRoots);
 		const auto gpu = SceneRenderer::GpuResources::Scene().GetStats();
 		const auto treeGpu = SceneRenderer::GpuResources::Frame().GetStats();
 		logger::info(
-			"[DCLF] game buffers for the render graph: {} stable, {} rejected; {} resolved so far in {:.1f} ms (slowest {:.3f} ms); parity: {} prefetched "
-			"descriptions taken, {} of buffers the game had released by then (held by the prefetch's reference); tree LOD's (render thread): {} stable, "
+			"[DCLF] game buffers for the render graph: {} stable, {} rejected; {} resolved so far in {:.1f} ms (slowest {:.3f} ms); tree LOD's (render thread): {} stable, "
 			"{} rejected, {} resolved in {:.1f} ms (slowest {:.3f} ms)",
-			gpu.cached, gpu.rejected, gpu.resolvedTotal, gpu.resolveMsTotal, gpu.resolveMsMax, gpu.prefetchTaken, gpu.prefetchReleased, treeGpu.cached,
+			gpu.cached, gpu.rejected, gpu.resolvedTotal, gpu.resolveMsTotal, gpu.resolveMsMax, treeGpu.cached,
 			treeGpu.rejected, treeGpu.resolvedTotal, treeGpu.resolveMsTotal, treeGpu.resolveMsMax);
 		// Render thread scene time per frame. The scene passes themselves are the coordinator's.
 		logger::info(

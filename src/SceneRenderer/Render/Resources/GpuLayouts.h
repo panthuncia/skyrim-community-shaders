@@ -61,7 +61,8 @@ namespace SceneRenderer::Draws
 	constexpr std::uint64_t kShadowViewSlotBytes = 256 + 1024;
 	constexpr std::uint64_t kShadowFrameRecordOffset = 0;
 	constexpr std::uint64_t kShadowArenaBlocksOffset = 1024;
-	// The arena's blocks sit at fixed offsets so shapes can name them without a build.
+	// The blocks sit at fixed offsets so shapes can name them without a build. They start with a zero block, for the registers a
+	// Utility shader declares and nothing supplies: a read at address zero would lose the device.
 	constexpr std::uint64_t kShadowZeroBlockBytes = 1024;
 	// 256-byte aligned for D3D11 constant buffer offsets. The descriptor-buffer model needs 16.
 	static_assert(kShadowPerFrameOffset % 256 == 0 && kShadowViewSlotBytes % 256 == 0 && kShadowFrameRecordOffset % 256 == 0 &&
@@ -126,7 +127,7 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kCountTerrainGroupWord = 28;  // group 1 at word 28, group 2 at word 29
 	constexpr std::uint32_t kCountTerrainNearTestedWord = 30;
 	constexpr std::uint32_t kCountTerrainNearWord = 31;
-	// Forward counters. Must also match ForwardSortCS.hlsl.
+	// Forward counters.
 	constexpr std::uint32_t kCountForwardWord = 32;
 	constexpr std::uint32_t kCountForwardTestedWord = 33;
 	constexpr std::uint32_t kCountForwardInViewWord = 34;
@@ -155,8 +156,6 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kCountMemberRejectedWord = 50;
 	// Phase 2's dispatch reset value. Phase 1 adds one group per 64 retests.
 	inline constexpr std::uint32_t kRetestDispatchReset[4] = { 0, 1, 1, 0 };
-	// Byte offset of a count word the indirect draws read. Must match BuildDrawsCS.hlsl.
-	constexpr std::uint64_t kCountDrawnPhaseTwoBytes = 68;
 	constexpr const char* kBuildDrawsShader = "SceneRenderer/BuildDrawsCS.hlsl";
 	constexpr const char* kIndexPoolShader = "SceneRenderer/IndexPoolCS.hlsl";
 	struct IndexPoolConstants
@@ -196,7 +195,6 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kVisibilityKindRootFade = 2, kVisibilityKindFrame = 3;
 	constexpr std::uint32_t kTrackSourceShift = 16, kTrackInView = 1u << 18, kTrackServiced = 1u << 19, kTrackDrawn = 1u << 20;
 	constexpr std::uint32_t kVisibilityBitVisible = 1u << 0;     // root: InView. object: stamped and not fade-hidden
-	constexpr std::uint32_t kVisibilityBitInMargin = 1u << 1;    // reserved, not implemented
 	constexpr std::uint32_t kVisibilityBitVerdict = 1u << 2;     // root: FadeStateCS updated it this frame
 	constexpr std::uint32_t kVisibilityBitFadeHidden = 1u << 3;  // object: in view but hidden by its root's fade
 	// Header: the appended count, which can pass capacity and sets how far the list grows, then the run's readback stamp.
@@ -290,8 +288,8 @@ namespace SceneRenderer::Draws
 	{
 		return MainRangeFixed(a_slot) ? DecalCountWord(a_slot) : kCountTerrainGroupWord + (a_slot - kDecalGroups);
 	}
-	// The forward range follows the terrain ranges. BuildDraws appends to a staging half with view depth in firstInstance,
-	// then ForwardSortCS fills the sorted half back to front per state class.
+	// The forward range follows the terrain ranges. BuildDraws appends a decal bucket's draws to its staging half with their sort key,
+	// then ForwardSortCS fills its sorted half.
 	constexpr const char* kForwardSortShader = "SceneRenderer/ForwardSortCS.hlsl";
 	// The refraction range follows the forward halves. It is drawn with one plain indexed indirect draw.
 	// The deferred ranges follow the refraction range, Range0 first (Api/DeferredRanges.h). Each is drawn by plain buckets.
@@ -747,5 +745,4 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kCullParabolicBothSides = 0x200000;
 	// Which key word a view reads, in bits 16-17. 0 is the pipeline word, 1 shadowKey, 2 and 3 occlusionKey[0] and [1].
 	constexpr std::uint32_t kCullKeyShift = 16;
-	constexpr std::uint32_t kCullKeyCaster = 1u << kCullKeyShift;
 }

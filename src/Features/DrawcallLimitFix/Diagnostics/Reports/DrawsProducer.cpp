@@ -71,15 +71,15 @@ namespace SceneRenderer
 		std::string epochs;
 		for (std::uint32_t e = 0, count = EpochCount(); e < count; ++e) {
 			auto& s = rv.epochs[e];
-			const auto recorded = s.recorded.exchange(0), failedCount = s.failed.exchange(0), dropped = s.dropped.exchange(0), shapes = s.shapes.exchange(0);
+			const auto recorded = s.recorded.exchange(0), dropped = s.dropped.exchange(0), shapes = s.shapes.exchange(0);
 			// A hosted epoch reports only its shape's changes. Its host's recordings carry its passes.
 			if (const auto hostedBy = EpochTraitsOf(e).hostedBy; hostedBy != kNoEpoch) {
 				epochs += fmt::format("{}{} {} changed (recorded in the {} epoch's)", epochs.empty() ? "" : "; ", EpochTraitsOf(e).name, s.changed, EpochTraitsOf(hostedBy).name);
 				s.changed = s.requested = s.refused = 0;
 				continue;
 			}
-			epochs += fmt::format("{}{} {} changed, {} requested, {} recorded ({} shapes), {} failed{}{}", epochs.empty() ? "" : "; ", EpochTraitsOf(e).name, s.changed,
-				s.requested, recorded, shapes, failedCount, dropped ? fmt::format(", {} dropped by a graph build", dropped) : std::string(),
+			epochs += fmt::format("{}{} {} changed, {} requested, {} recorded ({} shapes){}{}", epochs.empty() ? "" : "; ", EpochTraitsOf(e).name, s.changed,
+				s.requested, recorded, shapes, dropped ? fmt::format(", {} dropped by a graph build", dropped) : std::string(),
 				s.refused ? fmt::format(", {} refused", s.refused) : std::string());
 			s.changed = s.requested = s.refused = 0;
 		}
@@ -212,11 +212,11 @@ namespace SceneRenderer
 		}
 		text += Draws::MainPairsReport(mainRows);
 		{
-			// Payloads installed, sealed draws that waited or were replaced, then per part its versions, uploads, copies, suspensions and failures,
+			// Payloads installed, sealed draws that waited, then per part its versions, uploads, copies, suspensions and failures,
 			// its pool and its journals' floor.
 			auto& b = snapshotBuilder;
-			text += fmt::format("[DCLF] scene payload (D5): {} installed; {} draws waited for the frame to publish, {} replaced unpublished\n",
-				payloadsInstalled.exchange(0, std::memory_order_relaxed), std::exchange(b.publicationsWaited, 0), std::exchange(b.replacedUnpublished, 0));
+			text += fmt::format("[DCLF] scene payload (D5): {} installed; {} draws waited for the frame to publish\n",
+				payloadsInstalled.exchange(0, std::memory_order_relaxed), std::exchange(b.publicationsWaited, 0));
 			const auto parts = Draws::PayloadPools::TakeReport();
 			for (std::size_t p = 0; p < Draws::kPayloadParts; ++p) {
 				const auto& r = parts[p];
@@ -231,9 +231,9 @@ namespace SceneRenderer
 		auto& kept = DCLF::Diagnostics::DrawsState::Get().kept;
 		if (auto* store = &objectStore; store->updates) {
 			auto& parity = kept.objects;
-			text += fmt::format("[DCLF] persistent object records: {} updates, {:.1f} records rewritten an update, {} records held, {} resyncs, {} collisions; parity {} checked, {} differ{}\n",
-				store->updates, static_cast<double>(store->rewritten) / store->updates, store->records.Size(), store->resyncs, store->collisions, parity.checks,
-				parity.mismatches, store->collisions && parity.checks ? std::string(" <- DIFFER") : parity.Verdict(true));
+			text += fmt::format("[DCLF] persistent object records: {} updates, {:.1f} records rewritten an update, {} records held, {} resyncs; parity {} checked, {} differ{}\n",
+				store->updates, static_cast<double>(store->rewritten) / store->updates, store->records.Size(), store->resyncs, parity.checks,
+				parity.mismatches, parity.Verdict(true));
 			std::string causes;
 			for (std::uint32_t c = 0; c < kChangeCauseCount; ++c)
 				if (store->byCause[c])
@@ -242,16 +242,15 @@ namespace SceneRenderer
 				store->structural, causes.empty() ? "" : " (by cause: ", causes.empty() ? "" : causes + ")");
 			store->streamOnly = store->structural = 0;
 			store->byCause = {};
-			store->updates = store->rewritten = store->resyncs = store->collisions = 0;
+			store->updates = store->rewritten = store->resyncs = 0;
 			parity.Reset();
 		}
 		if (auto& k = shadowEngine->shadowKept; k.builds) {
-			// The objects it holds. Its own region exists only under CS_DCLF_BUILD_PARITY.
 			const std::size_t entries = static_cast<std::size_t>(std::count_if(k.heldModes.begin(), k.heldModes.end(), [](std::uint8_t a_modes) { return a_modes != 0; }));
 			text += fmt::format(
-				"[DCLF] persistent shadow state: {} builds, {:.1f} entries and {:.1f} material rows written a build, {:.1f} list entries recounted a build, {} entries "
+				"[DCLF] persistent shadow state: {} builds, {:.1f} entries and {:.1f} material rows written a build, {} entries "
 				"and {} material rows held, {} resyncs; parity {} inputs checked, {} differ{}\n",
-				k.builds, static_cast<double>(k.entriesWritten) / k.builds, static_cast<double>(k.rowsWritten) / k.builds, static_cast<double>(k.entriesCounted) / k.builds,
+				k.builds, static_cast<double>(k.entriesWritten) / k.builds, static_cast<double>(k.rowsWritten) / k.builds,
 				entries, k.rows.Size(), k.resyncs, kept.shadow.checks, kept.shadow.mismatches, kept.shadow.Verdict(true));
 			if (!kept.shadowMissingBy.empty()) {
 				std::string why;
@@ -261,7 +260,7 @@ namespace SceneRenderer
 				kept.shadowMissingBy.clear();
 				kept.shadowMissingFirst.clear();
 			}
-			k.builds = k.entriesWritten = k.rowsWritten = k.resyncs = k.entriesCounted = 0;
+			k.builds = k.entriesWritten = k.rowsWritten = k.resyncs = 0;
 			kept.shadow.Reset();
 		}
 		if (auto* store = &extrasStore; store->updates || kept.extras.checks) {

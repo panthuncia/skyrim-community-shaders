@@ -415,8 +415,8 @@ namespace DCLF::Features::RayScene
 			++a_world.measureAsked;
 			if (a_world.measuring)
 				return;
-			(void)FrameValues::Get().TakeRaySceneSpheres();  // an answer to an ended world's question
-			FrameValues::Get().RequestRaySceneSpheres();
+			(void)FrameValues::Get().TakeSpheres(FrameValues::SphereReader::RayScene);  // an answer to an ended world's question
+			FrameValues::Get().RequestSpheres(FrameValues::SphereReader::RayScene);
 			a_world.measuring = a_world.measureAsked;
 		}
 
@@ -605,12 +605,12 @@ namespace DCLF::Features::RayScene
 					AskMeasure(a_world);
 				return;
 			}
-			const auto spheres = FrameValues::Get().TakeRaySceneSpheres();
+			const auto spheres = FrameValues::Get().TakeSpheres(FrameValues::SphereReader::RayScene);
 			if (!spheres)
 				return;
 			a_world.measured = std::exchange(a_world.measuring, 0);
 			if (a_world.measured != a_world.measureAsked) {
-				FrameValues::Get().RequestRaySceneSpheres();
+				FrameValues::Get().RequestSpheres(FrameValues::SphereReader::RayScene);
 				a_world.measuring = a_world.measureAsked;
 			}
 			a_world.measuredFrom = a_eye;

@@ -24,10 +24,6 @@ namespace DCLF::Integrations::AdvancedSkin
 		{
 			std::uint32_t actors = 0, changed = 0, visited = 0, members = 0;
 		};
-		bool Contains(std::uint32_t slot, std::uint64_t group, std::uint64_t identity) const
-		{
-			return group && slot < slots.size() && slots[slot].group == group && slots[slot].identity == identity;
-		}
 		void Clear()
 		{
 			groups.clear();

@@ -1,11 +1,10 @@
 // The shadow epoch, on the render thread. Each frame it commits the installed shadow payload, writes a culling latch
-// per shadow view and occlusion map, uploads the arena, and submits the recorded work.
+// per shadow view and occlusion map, latches the constants, and submits the recorded work.
 // Also here: the shadow inputs, the occlusion maps' readiness check and the culling counter readback.
 
 #include "SceneRenderer/Render/Shadow/ShadowEpochs.h"
 #include "Diagnostics/History/History.h"
 #include "RenderGraph/Fatal.h"
-#include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
@@ -20,7 +19,6 @@
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Resources/FrameRecords.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
-#include "Snapshot/EngineReads.h"
 #include "Utils/Switches.h"
 #include "Utils/Zones.h"
 
@@ -90,15 +88,6 @@ namespace SceneRenderer
 		// Which latch regions already hold this revision's tables. Render thread only.
 		// Part ids are 2 * view slot for a bucket table and 2 * map row + 1 for a map row.
 		LatchRegionsHeld shadowLatchRegions;
-		// The arena bytes past the frame record that the constants buffer holds now. Render thread only.
-		struct ShadowArenaHeld
-		{
-			std::weak_ptr<const void> target;
-			std::uint64_t serial = 0;
-			std::vector<std::byte> bytes;
-		} shadowArenaHeld;
-		// A new arena mostly repeats the last one, so it is compared in chunks and only differing runs are staged.
-		constexpr std::size_t kArenaChunk = 256;
 
 		/**
 		 * @brief Points the latch at its rasterizer state's pipeline-map row, and writes the row when a_write is set.
@@ -226,7 +215,7 @@ namespace SceneRenderer
 			struct ShadowCommit
 			{
 				ShadowResources& resources;
-				ShadowPayload& payload;
+				const ShadowPayload& payload;
 				const PayloadVersions& parts;
 				const NamedVersions& adopted;
 				CommitUploads& uploads;
@@ -253,8 +242,6 @@ namespace SceneRenderer
 				shadowStats.records = static_cast<std::uint32_t>(payload.materialRows.Count());
 				shadowStats.skippedTexture = payload.skippedTexture;
 				shadowStats.skippedPipeline = payload.skippedPipeline;
-				shadowStats.deferredTextures = payload.deferredTextures;
-				shadowStats.deferredPipelines = payload.deferredPipelines;
 				std::size_t casterInputs = 0;
 				for (std::uint32_t m = 0; m < kShadowModeCount; ++m)
 					if (a_modeUsed[m])
@@ -348,7 +335,7 @@ namespace SceneRenderer
 					// BuildDraws tests each input's entry sphere against the sun's full-frustum processes, written once per frame.
 					if (view.sunView) {
 						if (!sunEntryOffset)
-							sunEntryOffset = WriteSunEntryRegion(latchBlock, latchLayout, latchRun, payload.inputs.sunEntryProcesses);
+							sunEntryOffset = WriteSunEntryRegion(latchBlock, latchLayout, latchRun, a_commit.in.sunEntryProcesses);
 						latch.sunEntryOffset = sunEntryOffset;
 					}
 					// The shape's state, which its buckets follow. The view's may have changed since the shape was made, and its row would
@@ -393,7 +380,6 @@ namespace SceneRenderer
 				auto& held = Draws::shadowLatchRegions.Of(latchRun, target.latch, a_revisionShape, 0);
 				const std::uint32_t seedsIndex = CullBindingIndex(Api::CullBindingSlot::RootSeeds, scene, frameNumber, a_commit.adopted);
 				const std::uint32_t statesIndex = CullBindingIndex(Api::CullBindingSlot::RootStates, scene, frameNumber, a_commit.adopted);
-				static const REL::Relocation<const std::uint8_t*> fadesOn{ REL::Offset(Engine::Address::kFadesOn) };
 				const auto inputCount = static_cast<std::uint32_t>(a_commit.payload.Inputs());
 				const auto layouts = LayoutOf(target);
 				std::uint32_t latched = 0;
@@ -411,7 +397,7 @@ namespace SceneRenderer
 					// Match the engine's occlusion cull. Never draw a root the main camera faded out or has not seen yet.
 					auto latch = ShadowViewLatch(view, inputCount, frameNumber, seedsIndex);
 					const auto& map = Extensions::OcclusionMapOf(v);
-					latch.cullFlags = 1u | (map.minRadius ? kCullMinRadius : 0u) | (*fadesOn.get() ? kCullFadeOnVisible : 0u) | KeyWordOf(mode);
+					latch.cullFlags = 1u | (map.minRadius ? kCullMinRadius : 0u) | (FrameGlobals::Current().fadesOn ? kCullFadeOnVisible : 0u) | KeyWordOf(mode);
 					// Skylighting's probe grid floor, as an upward-facing cull plane at this commit's height.
 					if (map.floorHeight) {
 						latch.cullPlanes[0][0] = 0.0f;
@@ -442,74 +428,25 @@ namespace SceneRenderer
 			}
 
 			/**
-			 * @brief Stages the arena around the frame record and returns the record patched for this frame.
-			 * The record itself goes through the latched copies, which run after the staged ones.
+			 * @brief Latches the frame record patched for this frame, and CS's SharedData and FeatureData as they are now. The water
+			 * reflection prepasses refresh the two after the build. The zero block is staged once for the buffer. Returns the latch misses.
 			 */
-			std::optional<DrawBindings> UploadShadowArena(const ShadowCommit& a_commit)
+			std::uint32_t LatchShadowConstants(const ShadowCommit& a_commit, const org::RunRef& a_latchRun)
 			{
 				auto& resources = a_commit.resources;
-				auto& payload = a_commit.payload;
 				const auto& parts = a_commit.parts;
 				const auto& in = a_commit.in;
-				auto& uploads = a_commit.uploads;
-				auto& arena = payload.arena;
-				if (const auto& bytes = arena.Bytes(); !bytes.empty()) {
-					DrawBindings record = payload.frameRecord;
-					WriteRecordBuffers(record, parts, { in.addresses.placementsIndex, in.addresses.palettesIndex, in.addresses.shadingIndex }, a_commit.adopted,
-						*resources.scene, a_commit.frameNumber);
-					WriteRecordBackings(record, resources.constantsRef, resources.constantsAddress, resources.constants->GetBufferSize(), parts);
-					constexpr std::size_t recordEnd = kShadowFrameRecordOffset + sizeof(DrawBindings);
-					static_assert(recordEnd <= kShadowArenaBlocksOffset, "the frame record overlaps the arena's blocks");
-					if (bytes.size() < recordEnd)
-						::RenderGraph::Fatal("Drawcall Limit Fix", "a shadow arena without its frame record");
-					// A kept publication commits the same build every frame, so stage nothing then.
-					// For a new build, stage only the chunks that differ.
-					auto& staged = Draws::shadowArenaHeld;
-					const std::shared_ptr<const void> arenaTarget = resources.constants;
-					const bool sameTarget = Draws::LatchRegionsHeld::Same(staged.target, arenaTarget);
-					const bool arenaHeld = sameTarget && staged.serial == payload.arenaSerial;
-					if (kShadowFrameRecordOffset && !arenaHeld)
-						uploads(resources.constants, bytes.data(), kShadowFrameRecordOffset, 0);
-					if (!arenaHeld) {
-						const auto tail = std::span<const std::byte>(bytes).subspan(recordEnd);
-						if (!sameTarget)
-							staged.bytes.clear();
-						const std::size_t compared = std::min(staged.bytes.size(), tail.size());
-						std::size_t run = 0;
-						bool inRun = false;
-						for (std::size_t at = 0; at < tail.size(); at += Draws::kArenaChunk) {
-							const std::size_t size = std::min(Draws::kArenaChunk, tail.size() - at);
-							const bool differs = at + size > compared || std::memcmp(tail.data() + at, staged.bytes.data() + at, size) != 0;
-							if (differs && !inRun) {
-								run = at;
-								inRun = true;
-							} else if (!differs && inRun) {
-								uploads(resources.constants, tail.data() + run, at - run, recordEnd + run);
-								inRun = false;
-							}
-						}
-						if (inRun)
-							uploads(resources.constants, tail.data() + run, tail.size() - run, recordEnd + run);
-						staged.bytes.assign(tail.begin(), tail.end());
-						staged.target = arenaTarget;
-						staged.serial = payload.arenaSerial;
-					}
-					return record;
+				DrawBindings record = a_commit.payload.frameRecord;
+				WriteRecordBuffers(record, parts, { in.addresses.placementsIndex, in.addresses.palettesIndex, in.addresses.shadingIndex }, a_commit.adopted,
+					*resources.scene, a_commit.frameNumber);
+				WriteRecordBackings(record, resources.constantsRef, resources.constantsAddress, resources.constants->GetBufferSize(), parts);
+				static_assert(kShadowFrameRecordOffset + sizeof(DrawBindings) <= kShadowArenaBlocksOffset, "the frame record overlaps the blocks after it");
+				if (!std::exchange(resources.zerosStaged, true)) {
+					static constexpr std::array<std::byte, kShadowZeroBlockBytes> kZeros{};
+					a_commit.uploads(resources.constants, kZeros.data(), kZeros.size(), kShadowArenaBlocksOffset);
 				}
-				return std::nullopt;
-			}
-
-			/**
-			 * @brief Latches CS's SharedData and FeatureData as they are now, with the frame record. The water reflection
-			 * prepasses refresh them after the build. Returns the latch misses.
-			 */
-			std::uint32_t LatchShadowCsBlocks(const ShadowCommit& a_commit, const org::RunRef& a_latchRun, const std::optional<DrawBindings>& a_record)
-			{
-				auto& resources = a_commit.resources;
-				const auto& in = a_commit.in;
 				auto latched = LatchedUploads(a_commit.target.latched[ShadowFrame::kCommitList], a_commit.uploads, a_latchRun);
-				if (a_record)
-					latched(resources.constants, &*a_record, sizeof(DrawBindings), kShadowFrameRecordOffset);
+				latched(resources.constants, &record, sizeof(DrawBindings), kShadowFrameRecordOffset);
 				const auto blocks = ShadowArenaBlocksOf();
 				const auto writeBlock = [&](std::uint64_t a_offset, std::uint32_t a_size, const std::vector<std::byte>& a_bytes) {
 					if (!a_size)
@@ -700,7 +637,7 @@ namespace SceneRenderer
 		const std::vector<ShadowViewLayout>& layouts = engine.shadowPlacements;
 		const std::uint32_t epoch = EpochOfShape(ShapeKind::Shadow, kShadowShape);
 		const auto revision = impl->RevisionOf(epoch);
-		const std::shared_ptr<ShadowPayload> ahead = impl->installedDraws ? impl->installedDraws->shadow : nullptr;
+		const std::shared_ptr<const ShadowPayload> ahead = impl->installedDraws ? impl->installedDraws->shadow : nullptr;
 		if (!revision || !ahead || ahead->inputs.addresses.identity != in.addresses.identity) {
 			if (revision && impl->shadowUnbuilt++ == 0)
 				logger::warn("[DCLF] the shadow epoch of frame {} has no payload for its resources in the installed publication: not submitted <- UNBUILT", frameNumber);
@@ -722,10 +659,8 @@ namespace SceneRenderer
 			TracyCZoneN(shadowPrepareZone, "CS.DCLF.ShadowInputs.Prepare", true);
 			const auto prepareStart = std::chrono::steady_clock::now();
 			++stats.async[kAsyncShadow].used;
-			// The publication was built before this frame's full-frustum cull, so take the current processes.
-			ahead->inputs.sunEntryProcesses = in.sunEntryProcesses;
-			ShadowPayload& payload = *ahead;
-			// The payload's buffers are already uploaded. Only the arena is uploaded here.
+			const ShadowPayload& payload = *ahead;
+			// The payload's buffers are already uploaded.
 			const PayloadVersions& parts = *impl->InstalledPayload();
 			Draws::HoldShadowCommit(payload, impl->adoptedSnapshot, owners.List());
 			prepareMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - prepareStart).count();
@@ -764,10 +699,9 @@ namespace SceneRenderer
 			mapsDrawn = Draws::LatchOcclusionViews(commit, latchRun, revisionShape, engine.occlusion, maps, active, revision.direct ? &directViews : nullptr);
 			occlusionMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - occlusionStart).count();
 			TracyCZoneEnd(occlusionZone);
-			TracyCZoneN(arenaZone, "CS.DCLF.ShadowInputs.Arena", true);
-			const auto record = Draws::UploadShadowArena(commit);
-			impl->revisions.latchedMisses += Draws::LatchShadowCsBlocks(commit, latchRun, record);
-			TracyCZoneEnd(arenaZone);
+			TracyCZoneN(constantsZone, "CS.DCLF.ShadowInputs.Constants", true);
+			impl->revisions.latchedMisses += Draws::LatchShadowConstants(commit, latchRun);
+			TracyCZoneEnd(constantsZone);
 			engine.lastActiveViews = active | engine.heldViews;
 			engine.holdableViews |= engine.heldViews;
 			// Views that share draw arguments must not draw in the same frame, or they overwrite each other's draws.
@@ -792,7 +726,7 @@ namespace SceneRenderer
 					impl->SubmitRevisionRecording(epoch, *revision.recordings,
 						Draws::ShadowVariantToSubmit(commit, latchRun, revision.shape->Value<ShadowVariants>()->shapes, active));
 				}
-				Direct::ShadowCommitted({ revisionShape, resources, &adopted, directViews, payload.inputs.sunEntryProcesses, &payload.materialRows, latchRun });
+				Direct::ShadowCommitted({ revisionShape, resources, &adopted, directViews, in.sunEntryProcesses, &payload.materialRows });
 			} else {
 				FrameValues::Get().LatchScatter(latchRun);
 				impl->SubmitRevisionRecording(epoch, *revision.recordings, Draws::ShadowVariantToSubmit(commit, latchRun, revision.shape->Value<ShadowVariants>()->shapes, active));
@@ -812,10 +746,9 @@ namespace SceneRenderer
 		shadowStats.blocksMs += blocksMs;
 		shadowStats.executeMs += totalMs - bodyMs;  // the graph's own overhead
 		shadowStats.cpuMs += totalMs;
-		if (!ok) {
-			logger::error("[DCLF] the shadow epoch failed; the render graph is disabled");
+		// A failed epoch has stopped the game. This one ran out of published copies, which the runtime notes.
+		if (!ok)
 			return notReady(ShadowNotReady::Epoch);
-		}
 		engine.NoteShadowEpochDrawn(*ahead, modeUsed, frameNumber, epochRun, mapsDrawn, occlusionMs, shadowStats);
 		impl->revisions.occlusionSubmitted += mapsDrawn != 0;
 		return mapsNotDrawn(mapsDrawn);
@@ -865,8 +798,6 @@ namespace SceneRenderer
 		++epochStats.epochs;
 		epochStats.viewsDrawn += static_cast<std::uint32_t>(pendingViews.size());
 		for (std::uint32_t v = 0; v < kOcclusionViews; ++v) {
-			if (modeUsed[OcclusionModeOf(v)])
-				occlusion[v].inputs = static_cast<std::uint32_t>(payload.ModeInputs(OcclusionModeOf(v)));
 			epochStats.occlusionDrawn[v] += (a_mapsDrawn >> v) & 1;
 		}
 		if (a_mapsDrawn) {
@@ -897,13 +828,11 @@ namespace SceneRenderer
 		// because it is posted before this frame's UpdateCamera.
 		Api::SunEntryPlanesSink entryPlanes(in.sunEntryProcesses);
 		(void)Extensions::SampleSunEntryPlanes(entryPlanes, in.frameNumber);
-		in.addresses.constants = a_resources.constantsAddress;
 		in.addresses.placementsIndex = FrameValues::Get().PlacementsIndex();
 		in.addresses.palettesIndex = FrameValues::Get().PalettesIndex();
 		in.addresses.shadingIndex = FrameValues::Get().ShadingIndex();
 		in.addresses.identity = &a_resources;
 		in.tablesGeneration = Scene::FrameView::Get().GetTablesGeneration();
-		in.lookupGeneration = Scene::FrameView::Get().GetLookups().shadowGeneration;
 		// The frame's capture names the buffer and the flip it was read at: the engine's index flips while the build runs.
 		const auto& vanilla = FrameGlobals::Current().material.vanilla;
 		in.textureBuffer = vanilla.textureTransformBuffer & 1u;

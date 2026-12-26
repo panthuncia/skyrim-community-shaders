@@ -110,10 +110,8 @@ namespace SceneRenderer::Direct
 		kLaneSunTest = 1u << 2,     // sun-miss bit computed per draw (kObjectSunTest)
 		kLaneMover = 1u << 3,       // its sphere is resampled per frame (the live column)
 		kLaneForward = 1u << 4,
-		kLaneDecal = 1u << 5,
 		kLaneVolumetricOnly = 1u << 6,  // a shadow caster drawn only by the volumetric copy (kObjectVolumetricOnly)
 		kLaneLandscapeLights = 1u << 7,
-		kLaneCrossfadeCopy = 1u << 8,  // a lane that draws the cross-fade copy
 		// Terrain Blending's held groups. Drawn in depth with the rest, but in colour by their own range after the decals.
 		kLaneTerrainGroup1 = 1u << 9,
 		kLaneTerrainGroup2 = 1u << 10,
@@ -252,10 +250,8 @@ namespace SceneRenderer::Direct
 		std::vector<std::uint32_t> decalGroupFirst;
 		// Per geometry slot, the index buffer its sequences were resolved against (IndexContentsOf).
 		std::vector<std::uint64_t> indexContents;
-		std::uint64_t geometrySerial = 0;  // the same for sets with the same indexContents (IndexContentsSerials)
-		// object -> [moverLaneFirst[object], moverLaneFirst[object + 1]) in moverLanes. Only movers have lanes there.
-		std::vector<std::uint32_t> moverLaneFirst;
-		std::vector<LaneRef> moverLanes;
+		std::uint64_t geometrySerial = 0;      // the same for sets with the same indexContents (IndexContentsSerials)
+		std::vector<LaneRef> moverLanes;       // the lanes FrameValues writes the live spheres of
 		std::shared_ptr<std::byte[]> storage;  // recycled block, returned when the set goes
 		// Bound to the retirement point of every frame that draws with the set, so its backing is not reused while read.
 		std::shared_ptr<const org::services::PublishedBufferVersion> sequencesVersion;
@@ -307,17 +303,12 @@ namespace SceneRenderer::Direct
 		std::array<std::array<float, 4>, 6> planes{};  // world space, inward, pushed out by planeMargin
 		std::uint32_t planeMask = 0;
 		std::uint32_t cullFlags = 0;
-		std::array<float, 3> eye{};
-		float fadeEyeDistanceScale = 1.0f;
-		float treeHeight = 0.0f;
 		std::uint32_t focusRoot = 0;  // 0 none, else root + 1
-		std::uint32_t frame = 0;
-		bool frustumCull = true;  // false lets first person draw every member
+		bool frustumCull = true;      // false lets first person draw every member
 		// Six normalised world-space clip planes, inward, tested as spheres and pushed out by planeMargin.
 		std::array<std::array<float, 4>, 6> clipPlanes{};
 		// Added to a bound's radius so rounding on absolute positions cannot cull it.
 		float planeMargin = 0.0f;
-		float treeHeightBase = 0.0f;            // BSTreeNode::OnVisible's height test base, +infinity when off
 		float minCasterRadius = 0.0f;           // kCullMinTexels
 		std::uint32_t excludedFeatureBits = 0;  // BuildDrawsLatch::viewExcludedFeatureBits
 		// A view set's reach, as BuildDrawsCS's ReachRejected tests it: kCullSphere's world sphere, grown by planeMargin, and
@@ -327,8 +318,6 @@ namespace SceneRenderer::Direct
 		float minPixels = 0.0f, pixelScale = 0.0f;
 		std::uint32_t strictContext = 0;  // portal-strict point light's atlas entry + 1, 0 when not gated
 		bool sunTest = false;             // the colour pass's sun test (kSunTestOn)
-		// Main camera lists culled only for their kAccumulated verdicts. Nothing is kept.
-		bool stampOnly = false;
 		// A main-camera view that stamps nothing: the water surface's, since the mask's culls the same lanes and stamps them.
 		bool noStamp = false;
 		// A focus mark view: the main list, culled by the frustum alone, with no portal test, fade verdicts or stamps.
@@ -358,7 +347,6 @@ namespace SceneRenderer::Direct
 		const std::uint32_t* objectWords = nullptr;  // index, local shadow mask, cross-fade copy, sun miss
 		// Per kept lane: bits 0-15 the sequences drawn, bits 16-31 those drawn as the LOD cross-fade copy. Null draws every sequence.
 		const std::uint32_t* drawMasks = nullptr;
-		bool last = false;  // the view's list ends with it
 		// Indirect mode's runs by part: 0 the pass's draws, 1 and 2 main colour's terrain groups. Null means the lanes draw directly.
 		const IndirectRun* runs = nullptr;
 		std::array<std::uint32_t, 4> runStart{};

@@ -245,7 +245,7 @@ namespace DCLF::Features::Water::WaterScene
 				// A slot without a texture reads white, as SetupGeometry binds it. An empty one would unpack to a normal that points down.
 				if (a_port.HasTexture(a_field))
 					a_port.BindTexture(a_slot, a_port.View(a_field), kWrap);
-				else if (auto* white = a_port.frame.hook.defaultWhiteView)
+				else if (auto* white = a_port.frame.vanilla.defaultWhiteView)
 					a_port.BindTexture(a_slot, white, kWrap);
 				a_port.SetFilterMode(a_slot, kAnisotropic);
 			};

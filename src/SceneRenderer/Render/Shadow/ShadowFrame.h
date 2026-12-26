@@ -151,6 +151,7 @@ namespace SceneRenderer::Draws
 	struct ShadowResources
 	{
 		std::shared_ptr<org::Buffer> constants;
+		bool zerosStaged = false;  // render thread: the constants hold their zero block
 		Versioned visibility;
 		// Inputs, geometries and material rows come from the installed payload.
 		std::shared_ptr<SceneBuffers> scene;

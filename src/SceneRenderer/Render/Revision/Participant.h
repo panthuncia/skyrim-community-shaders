@@ -88,8 +88,6 @@ namespace SceneRenderer
 		const SceneTables& tables;
 		const Lookups& lookups;
 		std::uint32_t generation = 0, frame = 0;
-		const TablesContentEpochs& oldestTables;
-		const PayloadFloors& payloads;  // oldest journal position each payload pool's backing still holds
 		ResidentRegion& mainRegion;
 		MainRows::PairStats& stats;
 	};

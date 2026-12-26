@@ -21,19 +21,6 @@ namespace SceneRenderer::Draws
 			       a_bits.samplers == a_usage.samplers;
 		}
 
-		/** @brief Called when the set was recreated, so every index a build may hold is stale. */
-		void BeginPipelineLookups(const SceneTables& a_tables, const PipelineCatalog* a_catalog, Lookups& a_lookups)
-		{
-			const std::uint32_t setGeneration = a_catalog ? a_catalog->generation : 0u;
-			if (a_lookups.pipelineSetGeneration != setGeneration) {
-				a_lookups.pipelineSetGeneration = setGeneration;
-				++a_lookups.generation;
-				++a_lookups.shadowGeneration;
-			}
-			if (a_lookups.pipelines.size() != a_tables.pipelines.size())
-				a_lookups.pipelines.resize(a_tables.pipelines.size());
-		}
-
 		void ResolvePipelineSlot(const SceneTables& a_tables, const PipelineCatalog* a_catalog, Lookups& a_lookups, std::size_t p)
 		{
 			// Read before writing. A write copies the entry's shared chunk, so unchanged entries must not be written.
@@ -115,14 +102,13 @@ namespace SceneRenderer::Draws
 		void ResolveChangedPipelineLookups(const SceneTables& a_tables, const PipelineCatalog* a_catalog, Lookups& a_lookups, LookupsResolveState& a_state)
 		{
 			DCLF_ZONE("CS.DCLF.Scene.PipelineLookups");
-			BeginPipelineLookups(a_tables, a_catalog, a_lookups);
+			if (a_lookups.pipelines.size() != a_tables.pipelines.size())
+				a_lookups.pipelines.resize(a_tables.pipelines.size());
 			const std::uint64_t revision = a_catalog ? a_catalog->revision : 0;
-			const std::uint32_t generation = a_catalog ? a_catalog->generation : ~0u;
-			if (a_state.pipelineCatalog != a_catalog || a_state.pipelineCatalogRevision != revision || a_state.pipelineCatalogGeneration != generation ||
+			if (a_state.pipelineCatalog != a_catalog || a_state.pipelineCatalogRevision != revision ||
 				a_state.pipelineInstance != a_lookups.instance) {
 				a_state.pipelineCatalog = a_catalog;
 				a_state.pipelineCatalogRevision = revision;
-				a_state.pipelineCatalogGeneration = generation;
 				a_state.pipelineInstance = a_lookups.instance;
 				a_state.pipelineWitness.assign(a_tables.pipelines.size(), ~0ull);
 				++a_state.pipelineSweeps;
@@ -152,16 +138,6 @@ namespace SceneRenderer::Draws
 		// Shadow pipelines resolve only from the catalog the lookups are published with, so the indices and the set agree.
 		if (!a_catalog)
 			return;
-		// The shadow set was recreated by a shadow map format change, so every index a build may hold is stale.
-		if (a_lookups.shadowSetGeneration != a_catalog->shadowGeneration) {
-			a_lookups.shadowSetGeneration = a_catalog->shadowGeneration;
-			for (auto& found : a_lookups.shadowPipelines)
-				found.second = Lookups::kNone;
-			for (auto& modeRows : a_lookups.shadowMapRows)
-				for (auto& row : modeRows)
-					std::ranges::fill(row, Lookups::kNone);
-			++a_lookups.shadowGeneration;
-		}
 		static_assert(std::tuple_size_v<decltype(a_state.shadowModeStates)> == kShadowModeCount);
 		auto& modeStates = a_state.shadowModeStates;
 		for (std::uint32_t m = 0; m < kShadowModeCount; ++m) {
@@ -170,11 +146,11 @@ namespace SceneRenderer::Draws
 			std::set_union(states.casters.begin(), states.casters.end(), states.volumetric.begin(), states.volumetric.end(), std::back_inserter(modeStates[m]));
 		}
 		// A resolution that found every pipeline for the same inputs would find the same ones again, so it is skipped.
-		// A found pipeline stays in the set until the set is recreated. A failed one may be built in any later catalog.
+		// A found pipeline stays in the set. A failed one may be built in any later catalog.
 		auto& resolvedFor = a_state.shadowResolvedScratch;
 		resolvedFor.clear();
 		resolvedFor.push_back(a_lookups.instance);
-		resolvedFor.push_back((std::uint64_t(a_catalog->shadowGeneration) << 32) | a_catalog->shadowFormat);
+		resolvedFor.push_back(a_catalog->shadowFormat);
 		for (std::uint32_t m = 0; m < kShadowModeCount; ++m) {
 			if (!a_inputs.modes[m])
 				continue;

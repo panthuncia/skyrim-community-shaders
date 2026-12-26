@@ -176,7 +176,6 @@ namespace SceneRenderer
 		work->context = s.aheadTaken.context;
 		work->frame = store.SceneStep();
 		work->world = a_world;
-		work->aheadNumber = s.aheadKicked.fetch_add(1, std::memory_order_acq_rel) + 1;
 		// Latest wins, so publications made while the builder is busy coalesce here. The replaced one is dropped on this thread.
 		s.snapshotWorkSlot.Post(std::move(work));
 		(void)s.SnapshotPump();
@@ -300,8 +299,6 @@ namespace SceneRenderer
 		std::shared_ptr<const DrawPublication> built;
 		if (publication.tables && publication.lookups)
 			built = RunAhead(publication.tables, context, *publication.lookups, publication.tablesGeneration, work.frame);
-		aheadDone.store(work.aheadNumber, std::memory_order_release);
-		aheadDone.notify_all();
 		b.draws = std::move(built);
 		b.drawsPosted = false;
 		++b.buildsStarted;
@@ -337,11 +334,9 @@ namespace SceneRenderer
 			in = c.inputs[j];
 			in.frameNumber = a_frame;
 			in.tablesGeneration = a_generation;
-			in.lookupGeneration = a_lookups.generation;
 			in.materialRowsOldestContentEpoch = oldest(PayloadPart::MaterialRows);
 			in.pipelineRowsOldestContentEpoch = oldest(PayloadPart::PipelineRows);
 			in.inputsOldestContentEpoch = oldest(PayloadPart::Inputs);
-			in.tablesOldestContentEpochs = oldestTables;
 			out->payloads[j] = AcquirePayload();
 			segmentIn[j] = &in;
 			segmentOut[j] = out->payloads[j].get();
@@ -353,9 +348,8 @@ namespace SceneRenderer
 			return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a_start).count();
 		};
 		const auto stagesStart = std::chrono::steady_clock::now();
-		Draws::MainBuildStages mainBuild(segmentIn, *a_tables, a_lookups, segmentOut, mainRows, &mainCache);
-		static constexpr PayloadFloors kPayloadFloors{};
-		const AheadBuild build{ *out, c, *a_tables, a_lookups, a_generation, a_frame, oldestTables, kPayloadFloors, mainCache.region,
+		Draws::MainBuildStages mainBuild(segmentIn, *a_tables, a_lookups, segmentOut, mainRows, mainCache);
+		const AheadBuild build{ *out, c, *a_tables, a_lookups, a_generation, a_frame, mainCache.region,
 			pairStats };
 		const auto stage = [&](std::size_t a_stage) {
 			const auto start = std::chrono::steady_clock::now();
@@ -579,9 +573,6 @@ namespace SceneRenderer
 					b.payloadFailed = false;
 					b.drawsSerial = b.posted.drawsSerial;
 					b.publicationWaited = false;
-					// The frame's fallback streams wait on this, as in BuildSnapshotDraws.
-					aheadDone.store(b.work->aheadNumber, std::memory_order_release);
-					aheadDone.notify_all();
 					++b.passedThrough;
 					PostSnapshot(b.posted.revision);
 					b.stage = Stage::Idle;
@@ -616,7 +607,7 @@ namespace SceneRenderer
 					b.sealedSequence = rv.assembler.LatestSequence();
 					b.sealedAt = std::chrono::steady_clock::now();
 					const auto& sealed = producer.inputs;
-					b.sealedInputs = { sealed.generation, sealed.mainGeneration, sealed.epochBuilds, sealed.build };
+					b.sealedInputs = { sealed.mainGeneration, sealed.epochBuilds, sealed.build };
 					// Rebuild the draws when the sealed set names other versions than they embed. A snapshot must never pair draws
 					// and a revision of different versions.
 					const auto& versions = rv.revisionVersions;
@@ -628,15 +619,15 @@ namespace SceneRenderer
 					b.stage = Stage::Recordings;
 					continue;
 				}
-				// Nothing sealed. Without claims or main resources, post the publication alone so the frame still gets its tables.
+				// Nothing sealed. Without main resources, post the publication alone so the frame still gets its tables.
 				// Otherwise a growth or build is pending and will wake the builder.
-				if (!producer.inputs.claims || !producer.inputs.main) {
+				if (!producer.inputs.main) {
 					if (!b.draws)
 						BuildSnapshotDraws(nullptr, nullptr);
 					PostSnapshot(nullptr);
 					b.inputsUnposted = false;
 					b.stage = Stage::Idle;
-					waitsFor("claims or main resources");
+					waitsFor("main resources");
 					return;
 				}
 				b.stage = Stage::Waiting;
@@ -707,10 +698,10 @@ namespace SceneRenderer
 		b.drawsPosted = true;
 		snapshot->payload = b.payload;
 		snapshot->revision = std::move(a_revision);
+		snapshot->emptyRecordings = revisions.emptyRecordings;
 		// With a revision, what it was sealed from: the frame attaches the builds named here, and its recordings are of those.
 		const SnapshotBuilder::SealedInputs of = snapshot->revision ? b.sealedInputs :
-		                                                              SnapshotBuilder::SealedInputs{ inputs.generation, inputs.mainGeneration, inputs.epochBuilds, inputs.build };
-		snapshot->inputsGeneration = of.generation;
+		                                                              SnapshotBuilder::SealedInputs{ inputs.mainGeneration, inputs.epochBuilds, inputs.build };
 		// Complete means both main payloads exist for the current main resources. Without that, frames make no claims.
 		bool complete = b.draws != nullptr && inputs.main != nullptr;
 		for (const std::size_t j : { kAsyncZPrepass, kAsyncColour })
@@ -890,7 +881,6 @@ namespace SceneRenderer
 		}
 		TracyCZoneEnd(adoptVersions);
 		s.revisions.active = snapshot->revision;
-		s.revisions.activeInputs = snapshot->inputsGeneration;
 		s.adoptedSet = versions.get();
 		s.installedDraws = snapshot->draws;
 		if (s.installedPayload != snapshot->payload) {

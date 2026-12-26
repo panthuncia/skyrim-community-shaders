@@ -11,8 +11,6 @@
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
-#include "SceneRenderer/Settings/Switches.h"
-#include "SceneRenderer/Settings/Toggles.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "ShaderCache.h"
 #include "State.h"
@@ -191,14 +189,7 @@ namespace SceneRenderer
 
 	std::uint32_t SetupTechniqueDescriptor(std::uint32_t a_pass)
 	{
-		const std::uint32_t technique = a_pass & 0x3f000000u;
-		// The engine's bytes at 0x2032fdb and 0x2035500, as the frame captured them.
-		const auto& g = FrameGlobals::Current();
-		if (technique == 0x12000000u && !g.techniqueByte12)
-			return (a_pass & 0xc9ffffffu) | 0x9000000u;
-		if (technique == 0x7000000u && !g.techniqueByte7)
-			return a_pass & 0xc0ffffffu;
-		return a_pass;
+		return MaterialPort::TechniqueDescriptor(a_pass, FrameGlobals::Current().material.vanilla);
 	}
 
 	std::uint32_t SelectLightingTechnique(std::uint64_t f)

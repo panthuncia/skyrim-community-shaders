@@ -102,7 +102,6 @@ namespace Snapshot
 		{
 			std::vector<CaptureFn> captures;
 			std::vector<CaptureFn> firstFrames;  // RegisterFirstFramesCapture
-			std::vector<UnrenderedFn> unrendered;
 			std::vector<UpdateEndFn> updateEnds;
 			std::shared_ptr<const FrameSnapshot> previous;   // the last published, adopted or not
 			std::shared_ptr<const FrameSnapshot> building;   // the newest game update's (Capture), never a frame-only one
@@ -563,13 +562,6 @@ namespace Snapshot
 						StallProbe::OnLookHop(StallProbe::LookHop::DrawOut, 0.0f, 0.0f, fresh->id);
 					}
 				}
-				// The cadence rendered nothing for this update: its game halves run all the same, in the update's copy group. They touch the
-				// render side's DCLF state, so the render thread stops first (no Main::DrawFrame parked it).
-				if (!rendered) {
-					Routed::Park(Routed::ParkReason::UnrenderedUpdate);
-					for (const auto fn : Game().unrendered)
-						fn(*Game().previous);
-				}
 				// The update's game side ends here. The seal releases the engine's next writers (stages 5-9);
 				// the main thread does not wait for the group. The update's game-side end runs after the frame-job wait (UpdateEndAtTick).
 				SideEffects::AtSeal(rendered);
@@ -660,11 +652,6 @@ namespace Snapshot
 	void RegisterFirstFramesCapture(CaptureFn a_capture)
 	{
 		Game().firstFrames.push_back(a_capture);
-	}
-
-	void RegisterUnrenderedUpdate(UnrenderedFn a_fn)
-	{
-		Game().unrendered.push_back(a_fn);
 	}
 
 	void RegisterUpdateEnd(UpdateEndFn a_fn)

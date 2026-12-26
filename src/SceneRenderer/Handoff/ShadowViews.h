@@ -29,8 +29,7 @@ namespace SceneRenderer
 	enum class ShadowReject : std::uint8_t
 	{
 		None,
-		NotLighting,  // the rule is that property's
-		DeclZero,
+		NotLighting,   // the rule is that property's
 		Faded,         // material->materialAlpha < 1. The fade node's share is the GPU's
 		Refraction,    // kTempRefraction (2) or kRefraction (15)
 		AlphaBlended,  // outside the decal exception
@@ -64,12 +63,6 @@ namespace SceneRenderer
 		return IsLodObject(a_property.flags.underlying(), static_cast<std::uint8_t>(const_cast<RE::BSGeometry&>(a_geometry).GetType().get()));
 	}
 
-	/**
-	 * @brief The previous transform BSLightingShader::SetupGeometry (0x1414dd040) draws with. LOD techniques use the current one with
-	 * the previous posAdjust. A placed terrain LOD chunk keeps the previousWorld it was loaded with, the origin, for good.
-	 */
-	inline const RE::NiTransform& DrawnPreviousWorld(const RE::BSGeometry& a_geometry);
-
 	/** @brief Terrain LOD: a BSTriShape whose Lighting property has the LOD landscape flag. */
 	inline bool IsLodLand(std::uint64_t a_flags, std::uint8_t a_type)
 	{
@@ -81,6 +74,10 @@ namespace SceneRenderer
 		return IsLodLand(a_property.flags.underlying(), static_cast<std::uint8_t>(const_cast<RE::BSGeometry&>(a_geometry).GetType().get()));
 	}
 
+	/**
+	 * @brief The previous transform BSLightingShader::SetupGeometry (0x1414dd040) draws with. LOD techniques use the current one with
+	 * the previous posAdjust. A placed terrain LOD chunk keeps the previousWorld it was loaded with, the origin, for good.
+	 */
 	inline const RE::NiTransform& DrawnPreviousWorld(const RE::BSGeometry& a_geometry)
 	{
 		const auto* lighting = netimmerse_cast<const RE::BSLightingShaderProperty*>(a_geometry.GetGeometryRuntimeData().shaderProperty.get());
@@ -171,25 +168,12 @@ namespace SceneRenderer
 		static constexpr std::uint32_t kKindCount = static_cast<std::uint32_t>(Kind::Count);
 		static const char* KindName(Kind a_kind);
 
-		/** @brief A rectangle of an array slice, as NiRect holds it (left, right, top, bottom, y up). */
-		struct Port
-		{
-			std::int32_t left = 0, right = 0, top = 0, bottom = 0;
-		};
-
 		struct View
 		{
 			const RE::BSShadowLight* light = nullptr;
-			std::uint32_t lightIndex = 0;
 			Kind kind = Kind::Other;
 			std::uint32_t descriptor = 0;  // index in the light's descriptor array
 			bool focus = false;
-			const RE::BSShaderAccumulator* accumulator = nullptr;
-			std::uint32_t renderTarget = 0;  // ~0u until the draw assigns one
-			std::uint32_t slice = 0;
-			Port port;
-			bool clear = false;
-			bool enabled = false;
 			/**
 			 * @brief The render mode the view was drawn with last frame (0xD plain, 0xE clamped, 0xF paraboloid), stable per descriptor.
 			 * 0 before its first draw.
@@ -261,7 +245,7 @@ namespace SceneRenderer
 		std::vector<std::uint32_t> captures;
 		void PredictTargets();
 		/** @brief Appends a light's descriptor views, then its focus views. */
-		void AddLightViews(RE::BSShadowLight& a_light, std::uint32_t a_lightIndex, std::uint32_t a_focusCount);
+		void AddLightViews(RE::BSShadowLight& a_light, std::uint32_t a_focusCount);
 		ankerl::unordered_dense::map<const void*, std::uint32_t> accumulatorToView;
 		bool valid = false;
 		std::uint32_t viewCapacity = UINT32_MAX;

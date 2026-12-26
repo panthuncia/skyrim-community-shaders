@@ -3,8 +3,6 @@
 #include "SceneRenderer/Runtime/SceneGraph.h"
 #include "RenderGraph/Async/Executor.h"
 #include "Snapshot/Holders.h"
-#include <mutex>
-#include <vector>
 
 #include <ORGModuleServices/Async/GraphDiagnostics.h>
 #include <ORGModuleServices/Async/StateGraph.h>
@@ -14,6 +12,7 @@
 #include <ORGModuleServices/Async/WindowGates.h>
 
 #include <array>
+#include <atomic>
 #include <format>
 #include <span>
 
@@ -28,8 +27,6 @@ namespace SceneRenderer::Runtime
 			hooks.producerDispatch = { org::async::TaskDispatch::Controlled, org::async::TaskDispatch::Cpu, org::async::TaskDispatch::Controlled, org::async::TaskDispatch::Cpu,
 				org::async::TaskDispatch::Cpu };  // per domain: coordinator, preparation, scene, streaming, background
 			static_assert(static_cast<std::size_t>(SceneArtifact::Count) <= org::async::DefaultStateGraphTypes::kArtifactKindCount);
-			// The scene's revisions are its events, in order, so none is replaced by a later one.
-			hooks.artifactPolicies[static_cast<std::size_t>(SceneArtifact::SceneState)].allowCoalescing = false;
 			// Each growth has its own address and is never replaced.
 			hooks.artifactPolicies[static_cast<std::size_t>(SceneArtifact::BufferVersion)].allowCoalescing = false;
 			// So does each payload part version, since a part's versions form a chain built one from the next.
@@ -46,18 +43,17 @@ namespace SceneRenderer::Runtime
 
 	namespace
 	{
-		// The live graph, for its census row. Its stats are published, so they read on any thread.
-		std::mutex g_liveLock;
-		SceneGraph* g_live = nullptr;
+		// The graph, for its census row: it is never destroyed. Its stats are published, so they read on any thread.
+		std::atomic<SceneGraph*> g_graph{ nullptr };
 
 		[[maybe_unused]] const bool g_tableHolders = ::Snapshot::Holders::Register({ .name = "DCLF.SceneGraph.VersionTables",
 			.bound = ::Snapshot::Holders::Bound::Process,
 			.side = ::Snapshot::Holders::Side::Any,
 			.count = [] {
-				std::scoped_lock held(g_liveLock);
-				if (!g_live)
+				auto* const graph = g_graph.load(std::memory_order_acquire);
+				if (!graph)
 					return ::Snapshot::Holders::Count{};
-				const auto stats = g_live->Get().Stats();
+				const auto stats = graph->Get().Stats();
 				return ::Snapshot::Holders::Count{ .items = stats.versionSignatures + stats.generationAliases + stats.versionGenerations };
 			},
 			.limit = "the revisions still asked for or held: a superseded revision's entries go with its last version",
@@ -77,10 +73,6 @@ namespace SceneRenderer::Runtime
 		// on a texture that reads zero instead of waiting forever. A window the render graph uploads is GPU ready once its copy pass was submitted.
 		textureGates->RegisterWindows(*graph, ::RenderGraph::Frame::Executor::Streaming.lane, ::RenderGraph::Frame::Executor::Streaming.domain, "DCLF texture window");
 		// A gate runs its request once the base window is ready. The graph does the wake.
-		{
-			std::scoped_lock held(g_liveLock);
-			g_live = this;
-		}
 		textureGates->RegisterGates(*graph, ::RenderGraph::Frame::Executor::Preparation.lane, ::RenderGraph::Frame::Executor::Preparation.domain, "DCLF texture gate");
 		// Growth runs on the preparation pool and is ready once its uploads complete.
 		org::async::RegisterVersionGrowthProducer(*graph, kBufferVersion, ::RenderGraph::Frame::Executor::Preparation.lane, ::RenderGraph::Frame::Executor::Preparation.domain, "DCLF buffer version");
@@ -94,6 +86,7 @@ namespace SceneRenderer::Runtime
 		static constexpr std::array<std::uint16_t, 1> kPayloadKinds{ kPayloadPart };
 		org::services::RegisterVersionedBufferProducer(*graph, std::span<const std::uint16_t>(kPayloadKinds), ::RenderGraph::Frame::Executor::Preparation.lane,
 			::RenderGraph::Frame::Executor::Preparation.domain, "DCLF payload part", std::move(hooks));
+		g_graph.store(this, std::memory_order_release);
 	}
 
 	bool SceneGraph::PostTextureWindow(std::uint64_t a_texture, std::uint64_t a_revision, std::function<std::shared_ptr<const org::async::GpuSubmissionSet>()> a_build)
@@ -129,17 +122,6 @@ namespace SceneRenderer::Runtime
 	bool SceneGraph::PostPayloadPart(org::services::VersionedBufferBuildInput a_input, PayloadPartDone a_done)
 	{
 		return org::services::PostVersionedBuffer(*graph, *payloadParts, std::move(a_input), std::move(a_done));
-	}
-
-	SceneGraph::~SceneGraph()
-	{
-		{
-			std::scoped_lock held(g_liveLock);
-			if (g_live == this)
-				g_live = nullptr;
-		}
-		if (graph)
-			graph->Shutdown();
 	}
 
 	SceneGraph::Graph& SceneGraph::Get()

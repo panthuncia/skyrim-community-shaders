@@ -4,7 +4,6 @@
 #include "SceneRenderer/Render/Snapshot/ViewBatches.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
 #include "SceneRenderer/Gpu/PooledBackings.h"
-#include "SceneRenderer/Render/Direct/IndexContents.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Snapshot/ShadowCasters.h"
 #include "SceneRenderer/Render/Snapshot/ViewBatchesInternal.h"
@@ -61,137 +60,41 @@ namespace SceneRenderer::Draws
 			return lanes;
 		}
 
-	}
-
-	std::shared_ptr<Direct::ViewBatchSet> MakeViewBatches(const ViewBatchInputs& a_in, const Direct::SnapshotSpheres* a_spheres, std::vector<DrawSequence>& a_sequences)
-	{
-		DCLF_ZONE("CS.DCLF.ViewBatches");
-		if (!a_in.tables || !a_in.payload || (!a_in.main && !a_in.shadow))
-			return nullptr;
-		auto set = std::make_shared<Direct::ViewBatchSet>();
-		set->lanes = BatchLanes();
-		set->forwardOnly = a_in.forwardOnly;
-		set->keep = a_in.keep;
-		const auto& geometries = a_in.main ? a_in.main->body->geometryDraws : a_in.shadow->geometries;
-		set->indexContents = Direct::IndexContentsOf(a_in.tables->geometries);  // the tables the payloads were built from
-		static Direct::IndexContentsSerials s_contentsSerials;
-		set->geometrySerial = s_contentsSerials.Of(set->indexContents);
-		RowBases rows;
-		rows.pipelineRows = RowBases::AddressOf(*a_in.payload, PayloadPart::PipelineRows);
-		rows.materialRows = RowBases::AddressOf(*a_in.payload, PayloadPart::MaterialRows);
-		rows.shadowRows = RowBases::AddressOf(*a_in.payload, PayloadPart::ShadowRows);
-		rows.pipelineRowsRef = RowBases::RefOf(*a_in.payload, PayloadPart::PipelineRows);
-		rows.materialRowsRef = RowBases::RefOf(*a_in.payload, PayloadPart::MaterialRows);
-		rows.shadowRowsRef = RowBases::RefOf(*a_in.payload, PayloadPart::ShadowRows);
-		rows.slotKeys = a_in.lookups ? &a_in.lookups->shadowSlotKeys : nullptr;
-		set->pipelineRowsBase = rows.pipelineRows;
-		set->materialRowsBase = rows.materialRows;
-		set->shadowRowsBase = rows.shadowRows;
-		set->pipelineRowsRef = rows.pipelineRowsRef;
-		set->materialRowsRef = rows.materialRowsRef;
-		set->shadowRowsRef = rows.shadowRowsRef;
-		FillAnimatedRows(*set, a_in);
-		auto& scratch = BuilderScratch();
-		for (auto& lanes : scratch.lanes)
-			lanes.clear();
-		a_sequences.clear();
-		a_sequences.reserve(scratch.lastSequences + scratch.lastSequences / 8);
-		set->sequenceArgs.reserve(scratch.lastSequences + scratch.lastSequences / 8);
-		SequenceSink sink{ a_sequences, set->sequenceArgs, geometries };
-		ListBuilder lists(a_in, rows, sink, scratch);
+		/** @brief Builder thread. Make a_in's forward-only set and write its sequences to a_sequences. Its few lanes are all movers. */
+		std::shared_ptr<Direct::ViewBatchSet> MakeForwardBatches(const ViewBatchInputs& a_in, std::vector<DrawSequence>& a_sequences)
 		{
-			DCLF_ZONE("CS.DCLF.ViewBatches.Lists");
+			DCLF_ZONE("CS.DCLF.ViewBatches");
+			const RowBases rows = RowBasesOf(a_in);
+			auto set = NewSet(a_in, rows, BatchLanes());
+			set->forwardOnly = true;
+			auto& scratch = BuilderScratch();
+			for (auto& lanes : scratch.lanes)
+				lanes.clear();
+			a_sequences.reserve(scratch.lastSequences + scratch.lastSequences / 8);
+			set->sequenceArgs.reserve(scratch.lastSequences + scratch.lastSequences / 8);
+			SequenceSink sink{ a_sequences, set->sequenceArgs, GeometriesOf(a_in) };
+			ListBuilder lists(a_in, rows, sink, scratch);
 			lists.FindActorRoots(a_in);
 			ForEachInput(a_in, [&](const DrawInput& a_input) { lists.Add(a_input); });
-		}
-		set->sequenceCount = static_cast<std::uint32_t>(a_sequences.size());
-		scratch.lastSequences = a_sequences.size();
-		// One allocation for every batch's columns.
-		ankerl::unordered_dense::map<std::uint32_t, std::uint32_t> bucketOf;
-		const std::uint32_t laneCount = set->lanes;
-		std::size_t batches = 0;
-		{
-			DCLF_ZONE("CS.DCLF.ViewBatches.Sort");
+			set->sequenceCount = static_cast<std::uint32_t>(a_sequences.size());
+			scratch.lastSequences = a_sequences.size();
+			ankerl::unordered_dense::map<std::uint32_t, std::uint32_t> bucketOf;
+			std::size_t batches = 0;
 			for (std::size_t v = 0; v < Direct::kViewTypes; ++v) {
 				SortList(scratch.lanes[v], set->buckets[v], bucketOf);
-				batches += (scratch.lanes[v].size() + laneCount - 1) / laneCount;
+				batches += (scratch.lanes[v].size() + set->lanes - 1) / set->lanes;
 			}
-		}
-		const std::size_t batchBytes = std::size_t(laneCount) * kLaneBytes;
-		{
-			DCLF_ZONE("CS.DCLF.ViewBatches.Storage");
-			// Not zeroed, because every column is written below and nothing past a batch's count is read.
+			// One allocation for every batch's columns. Not zeroed, because nothing past a batch's count is read.
+			const std::size_t batchBytes = std::size_t(set->lanes) * kLaneBytes;
 			set->storage = StoragePool::Get().Take(batches * batchBytes);
-		}
-		DCLF_ZONE_NAMED(fillZone, "CS.DCLF.ViewBatches.Fill", true);
-		const std::size_t objects = a_in.tables->objects.size();
-		auto& moverCount = scratch.moverCount;
-		moverCount.assign(objects + 1, 0u);
-		std::size_t next = 0;
-		for (std::size_t v = 0; v < Direct::kViewTypes; ++v) {
-			const auto& lanes = scratch.lanes[v];
-			auto& list = set->lists[v];
-			list.resize((lanes.size() + laneCount - 1) / laneCount);
-			for (std::size_t b = 0; b < list.size(); ++b) {
-				auto& batch = list[b];
-				batch.index = static_cast<std::uint32_t>(b);
-				batch.count = static_cast<std::uint32_t>(std::min<std::size_t>(laneCount, lanes.size() - b * laneCount));
-				LayOut(batch, set->storage.get() + (next++) * batchBytes, laneCount);
-				for (std::uint32_t l = 0; l < batch.count; ++l) {
-					const auto& lane = lanes[b * laneCount + l];
-					batch.object[l] = lane.object;
-					batch.sequence[l] = lane.sequence;
-					batch.sequenceCount[l] = lane.sequenceCount;
-					batch.pipelineBucket[l] = lane.bucketKey;
-					batch.fadeRoot[l] = lane.fadeRoot;
-					batch.fadeDistance[l] = lane.fadeDistance;
-					batch.ranges[l] = lane.ranges;
-					std::array<float, 4> sphere{ 0.0f, 0.0f, 0.0f, -1.0f };
-					std::uint32_t flags = lane.flags;
-					if (!SnapshotSphere(*a_in.tables, a_spheres, lane.object, sphere)) {
-						flags |= Direct::kLaneMover;
-						if (lane.object < objects)
-							++moverCount[lane.object];
-					}
-					batch.flags[l] = flags;
-					batch.cx[l] = sphere[0];
-					batch.cy[l] = sphere[1];
-					batch.cz[l] = sphere[2];
-					batch.r[l] = sphere[3];
-					// Both live columns start from the snapshot. FrameValues rewrites the movers every frame.
-					for (const auto& live : batch.liveSpheres) {
-						live.cx[l] = sphere[0];
-						live.cy[l] = sphere[1];
-						live.cz[l] = sphere[2];
-						live.r[l] = sphere[3];
-					}
-				}
+			std::size_t next = 0;
+			for (std::size_t v = 0; v < Direct::kViewTypes; ++v) {
+				LayOutLanes(scratch.lanes[v], static_cast<std::uint32_t>(v), set->lanes, set->storage.get() + next * batchBytes, 0, set->lists[v], *a_in.tables, nullptr,
+					set->moverLanes);
+				next += set->lists[v].size();
 			}
+			return set;
 		}
-		// FrameValues writes the movers' live spheres every frame.
-		auto& first = set->moverLaneFirst;
-		first.assign(objects + 1, 0u);
-		for (std::size_t o = 0; o < objects; ++o)
-			first[o + 1] = first[o] + moverCount[o];
-		set->moverLanes.resize(first[objects]);
-		std::fill(moverCount.begin(), moverCount.end(), 0u);
-		for (std::size_t v = 0; v < Direct::kViewTypes; ++v)
-			for (const auto& batch : set->lists[v])
-				for (std::uint32_t l = 0; l < batch.count; ++l)
-					if (const std::uint32_t o = batch.object[l]; (batch.flags[l] & Direct::kLaneMover) && o < objects)
-						set->moverLanes[first[o] + moverCount[o]++] = { static_cast<std::uint16_t>(v), batch.index, static_cast<std::uint16_t>(l) };
-		// Decal group g uses main range slot g - 1. The lanes are already sorted by group.
-		const auto& decals = scratch.lanes[View(ViewType::Decal)];
-		if (!decals.empty()) {
-			auto& groupFirst = set->decalGroupFirst;
-			groupFirst.assign(Extensions::kMainRangeSlots + 1, 0u);
-			for (const auto& lane : decals)
-				if (lane.decalGroup >= 1 && lane.decalGroup <= kDecalGroups)
-					++groupFirst[lane.decalGroup];
-			for (std::size_t g = 1; g < groupFirst.size(); ++g)
-				groupFirst[g] += groupFirst[g - 1];
-		}
-		return set;
 	}
 
 	// ---- The sequences' version. Same rules as the payload: written into a backing no frame reads, GPU ready before posting.
@@ -258,39 +161,32 @@ namespace SceneRenderer::Draws
 		if (!a_in.payload || set || failed)
 			return true;
 		if (!pending) {
-			// A forward-only set asks for no spheres, because its few lanes are all treated as movers.
-			auto& values = FrameValues::Get();
-			if (!a_in.forwardOnly) {
-				if (auto taken = values.TakeSnapshotSpheres())
-					spheres = std::move(taken);
-				values.RequestSnapshotSpheres();
+			if (!a_in.tables || (!a_in.main && !a_in.shadow)) {
+				failed = true;
+				return true;
 			}
-			// The incremental lists make the set. A forward-only set is a full build.
 			SequencesUpload upload;
-			if (!lists)
-				lists = std::make_unique<SceneLists>();
-			if (!a_in.forwardOnly)
-				building = lists->Make(a_in, spheres, versions + 1, upload);
-			const bool fromLists = building != nullptr;
-			if (fromLists && ++listSets % 128 == 0)
-				if (const auto line = lists->TakeReport(); !line.empty())
-					logger::info("{}", line);
-			if (!building) {
+			if (a_in.forwardOnly) {
 				auto sequences = std::make_shared<std::vector<DrawSequence>>();
-				building = MakeViewBatches(a_in, a_in.forwardOnly ? nullptr : spheres.get(), *sequences);
-				if (building)
-					building->ownSequences = sequences;
+				building = MakeForwardBatches(a_in, *sequences);
+				building->ownSequences = sequences;
 				const auto* view = sequences.get();
-				upload = {};
 				upload.total = view->size();
 				upload.emit = [view](const std::function<void(const void*, std::size_t, std::uint64_t)>& a_write) {
 					a_write(view->data(), view->size() * sizeof(DrawSequence), 0);
 				};
 				upload.keep = sequences;
-			}
-			if (!building) {
-				failed = true;
-				return true;
+			} else {
+				auto& values = FrameValues::Get();
+				if (auto taken = values.TakeSpheres(FrameValues::SphereReader::ViewLists))
+					spheres = std::move(taken);
+				values.RequestSpheres(FrameValues::SphereReader::ViewLists);
+				if (!lists)
+					lists = std::make_unique<SceneLists>();
+				building = lists->Make(a_in, spheres, versions + 1, upload);
+				if (++listSets % 128 == 0)
+					if (const auto line = lists->TakeReport(); !line.empty())
+						logger::info("{}", line);
 			}
 			if (ShadowEvents::On()) {
 				if (!casters)
@@ -311,7 +207,7 @@ namespace SceneRenderer::Draws
 			}
 			auto posted = std::make_shared<Pending>();
 			posted->write = ++versions;
-			posted->lists = fromLists;
+			posted->lists = !a_in.forwardOnly;
 			if (!PostSequences(std::move(upload), a_in.uploads, posted->write, posted)) {
 				if (lists)
 					lists->Reset();

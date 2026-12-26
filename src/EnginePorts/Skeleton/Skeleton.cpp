@@ -54,7 +54,7 @@
 
 namespace SceneRenderer
 {
-	// From DCLF's ShadowPoints.cpp. Render thread.
+	// From DCLF's ShadowViews.cpp. Render thread.
 	bool DrawsShadowViews();
 	// From DCLF's FrameView.cpp. False during a load hold.
 	bool EpochsRun();

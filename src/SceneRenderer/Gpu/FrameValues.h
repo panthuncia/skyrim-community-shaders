@@ -171,18 +171,18 @@ namespace SceneRenderer
 		const Direct::ViewBatchSet* ViewBatches() const { return viewBatches.get(); }
 		/** @brief Render thread. The last kick's upload, as DrawnChanges::Upload has it. */
 		std::uint64_t LastUpload() const;
+		/** @brief Who asks for the slots' bounds. Each has its own request and answer. */
+		enum class SphereReader
+		{
+			ViewLists,
+			Streaming,  // with each slot's transform while meshes have chunks, and without what moves
+			RayScene,   // the sphere column alone
+			Count
+		};
 		/** @brief Any thread. Asks the next producer for every slot's bound. Costly, so made only when asked. Latest wins. */
-		void RequestSnapshotSpheres();
-		/** @brief The newest bounds posted since the last take, or null. */
-		std::unique_ptr<Direct::SnapshotSpheres> TakeSnapshotSpheres();
-		/** @brief Any thread. Like RequestSnapshotSpheres, in its own slot for texture streaming. */
-		void RequestStreamingSpheres();
-		/** @brief The newest streaming bounds since the last take, or null. */
-		std::unique_ptr<Direct::SnapshotSpheres> TakeStreamingSpheres();
-		/** @brief Any thread. Like RequestStreamingSpheres, in its own slot for the ray scene. Only the sphere column is filled. */
-		void RequestRaySceneSpheres();
-		/** @brief The newest ray scene bounds since the last take, or null. */
-		std::unique_ptr<Direct::SnapshotSpheres> TakeRaySceneSpheres();
+		void RequestSpheres(SphereReader a_reader);
+		/** @brief The newest bounds posted for a_reader since its last take, or null. */
+		std::unique_ptr<Direct::SnapshotSpheres> TakeSpheres(SphereReader a_reader);
 		/**
 		 * @brief First-person particle writes since the last call. The farthest distance from the first-person eye flags a snapshot taken
 		 * while the skeleton was in its root's space.
@@ -284,41 +284,45 @@ namespace SceneRenderer
 		 * the uploads to keep these, so the first render after it may answer null.
 		 */
 		const float* NewestWorld(std::uint32_t a_slot) const;
-		/** @brief The producer's counters since the last take. */
-		struct Counters
+		/** @brief The producer's counts since the last take: atomics where they are counted, plain numbers in Counters. Only T members. */
+		template <class T>
+		struct Counts
 		{
-			std::uint64_t frames = 0, sampled = 0, settled = 0, seeded = 0, rowsChanged = 0, skins = 0, paletteRowsChanged = 0, shadingSampled = 0, shadingChanged = 0,
-						  wetnessChanged = 0, runs = 0, bytes = 0, sampleUs = 0, uploadUs = 0, maxTotalUs = 0,
-						  failures = 0;
-			std::uint64_t movers = 0, moversDue = 0, roots = 0, rootsDue = 0;
+			T frames{ 0 }, sampled{ 0 }, settled{ 0 }, seeded{ 0 }, rowsChanged{ 0 }, skins{ 0 }, paletteRowsChanged{ 0 }, shadingSampled{ 0 }, shadingChanged{ 0 },
+				wetnessChanged{ 0 }, runs{ 0 }, bytes{ 0 }, sampleUs{ 0 }, uploadUs{ 0 }, maxTotalUs{ 0 };
+			T movers{ 0 }, moversDue{ 0 }, roots{ 0 }, rootsDue{ 0 };
 			// Movers and roots whose settling re-sample was skipped between two main-only passes of one lane step (only the player moves).
-			std::uint64_t npcSettlesSkipped = 0;
-			// Sampling jobs whose copy group had started before the index lane had made their table.
-			ValuesChain::Waits tableWaits;
+			T npcSettlesSkipped{ 0 };
 			// Skin palettes taken from the actor's record while its publish saw the skin replaced and the plan held the older one.
-			std::uint64_t unplannedSkins = 0;
+			T unplannedSkins{ 0 };
 			// Palette blocks that kept their rows, or drew nothing, because the skin's bone count changed before the plan did.
-			std::uint64_t waitingSkins = 0;
-			std::uint64_t plans = 0, planResets = 0, planItems = 0;
-			// Native: rows and palette blocks a repeated render drew still. Uploads that sent a later ticket's rows than their own (0 unless
+			T waitingSkins{ 0 };
+			T plansApplied{ 0 }, planResets{ 0 }, planItems{ 0 };
+			// Rows and palette blocks a repeated render drew still. Uploads that sent a later ticket's rows than their own (0 unless
 			// renders stopped while tickets piled up), and uploads that held a later ticket's staged rows back. Still entries dropped
 			// because their palette block was retired or placed again in another shape.
-			std::uint64_t stillRows = 0, stillBlocks = 0, staleBlocks = 0, aheadUploads = 0, heldBack = 0;
+			T stillRows{ 0 }, stillBlocks{ 0 }, staleBlocks{ 0 }, aheadUploads{ 0 }, heldBack{ 0 };
 			// Field values that waited for a row set's row past the frame's version, and rows past their buffer's version, summed over uploads.
-			std::uint64_t fieldsHeld = 0, rowsPastVersion = 0;
-			// Native, the presentation blend: rows and palette blocks drawn blended (summed over uploads), entries made, discontinuities
+			T fieldsHeld{ 0 }, rowsPastVersion{ 0 };
+			// The presentation blend: rows and palette blocks drawn blended (summed over uploads), entries made, discontinuities
 			// that drew a newest sample unblended, and the blend step's time.
-			std::uint64_t blendRows = 0, blendBlocks = 0, blendMade = 0, blendBreaks = 0, blendUs = 0;
+			T blendRows{ 0 }, blendBlocks{ 0 }, blendMade{ 0 }, blendBreaks{ 0 }, blendUs{ 0 };
 			// The rows under billboards (summed over uploads), those turned anew, and the turn step's time.
-			std::uint64_t turnRows = 0, turnComputed = 0, turnUs = 0, turnMaxUs = 0;
-			// Native, the class blocks each render expands with its drawn camera (summed over uploads): blocks expanded and their rows,
+			T turnRows{ 0 }, turnComputed{ 0 }, turnUs{ 0 }, turnMaxUs{ 0 };
+			// The class blocks each render expands with its drawn camera (summed over uploads): blocks expanded and their rows,
 			// blocks kept because their copy and the camera were unchanged, blocks expanded by renders that applied no new ticket, and
 			// the step's time.
-			std::uint64_t heldExpanded = 0, heldRows = 0, heldSkipped = 0, heldRepeats = 0, heldUs = 0;
+			T heldExpanded{ 0 }, heldExpandedRows{ 0 }, heldSkipped{ 0 }, heldRepeats{ 0 }, heldUs{ 0 };
 			// The scatter's staging: the own regions' bytes Kick reserved (summed over uploads), the job's time writing it, uploads whose
-			// runs outgrew the table and went whole, uploads written to the overflow region, uploads whose own region held the bound
-			// because the overflow was busy, and the overflow region's size.
-			std::uint64_t stagingReserved = 0, stagingWriteUs = 0, wholeResends = 0, overflowUploads = 0, fullReservations = 0, overflowBytes = 0;
+			// runs outgrew the table and went whole, uploads written to the overflow region, and uploads whose own region held the bound
+			// because the overflow was busy.
+			T stagingReserved{ 0 }, stagingWriteUs{ 0 }, wholeResends{ 0 }, overflowUploads{ 0 }, fullReservations{ 0 };
+		};
+		struct Counters : Counts<std::uint64_t>
+		{
+			// Sampling jobs whose copy group had started before the index lane had made their table.
+			ValuesChain::Waits tableWaits;
+			std::uint64_t overflowBytes = 0;  // the overflow regions' size
 		};
 		/** @brief Takes and resets the counters. */
 		Counters TakeCounters();

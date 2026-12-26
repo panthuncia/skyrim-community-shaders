@@ -532,12 +532,13 @@ namespace SceneRenderer::Scene
 	{
 		// While the witness holds every row is already this sample's. It moves with the loaded grid, the shadow mask target and the INI clamps.
 		const auto& g = FrameGlobals::Current();
+		const auto& vanilla = g.material.vanilla;
 		auto& w = techniqueWitness;
-		if (w.valid && w.byte12 == g.techniqueByte12 && w.byte7 == g.techniqueByte7 && SameTechniqueWitness(w.inputs, g.technique))
+		if (w.valid && w.byte12 == vanilla.techniqueByte12 && w.byte7 == vanilla.techniqueByte7 && SameTechniqueWitness(w.inputs, g.technique))
 			return;
 		w.inputs = g.technique;
-		w.byte12 = g.techniqueByte12;
-		w.byte7 = g.techniqueByte7;
+		w.byte12 = vanilla.techniqueByte12;
+		w.byte7 = vanilla.techniqueByte7;
 		w.valid = true;
 		++constantsPostStats.techniqueInputsMoved;
 		for (std::uint32_t r = 0; r < tables.techniqueConstants.size(); ++r)

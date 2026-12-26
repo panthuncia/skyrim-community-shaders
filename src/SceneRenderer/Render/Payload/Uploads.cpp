@@ -106,17 +106,16 @@ namespace SceneRenderer
 		views->tables = std::move(a_hold);
 		views->generation = a_generation;
 		// The three stores are independent, so they run as pool tasks.
-		GeometryDrawsOut geometries;
 		const auto store = [&](std::size_t a_store) {
 			switch (a_store) {
 			case 0:
-				UpdateObjectRecords(&a_objects, a_oldest.objects, a_tables, a_generation, a_frame, views->objects);
+				UpdateObjectRecords(a_objects, a_oldest.objects, a_tables, a_generation, a_frame, views->objects);
 				break;
 			case 1:
-				UpdateExtras(&a_extras, a_oldest.extras, a_tables, a_generation, views->extras);
+				UpdateExtras(a_extras, a_oldest.extras, a_tables, a_generation, views->extras);
 				break;
 			default:
-				UpdateGeometryDraws(&a_geometries, a_oldest.geometries, a_tables, a_generation, a_frame, geometries);
+				UpdateGeometryDraws(a_geometries, a_oldest.geometries, a_tables, a_generation, a_frame, views->geometries);
 				break;
 			}
 		};
@@ -125,7 +124,6 @@ namespace SceneRenderer
 			for (std::size_t s = a_begin; s < a_end; ++s)
 				store(s);
 		});
-		views->geometries = std::move(geometries.slots);
 		return views;
 	}
 
@@ -267,10 +265,7 @@ namespace SceneRenderer
 			stats.missingTextures = payload.body->missingTextures;
 			stats.missingVertexConstants = payload.body->missingVertexConstants;
 			stats.missingPixelConstants = payload.body->missingPixelConstants;
-			stats.deferredTextures = payload.body->deferredTextures;
 			stats.rowTableConflicts += payload.rowTableConflicts;
-			for (std::size_t i = 0; i < payload.partMs.size(); ++i)
-				stats.partMs[i] = payload.partMs[i];
 			if (!a_commit.depthOnly)
 				stats.decalsDrawn = payload.body->decalsDrawn;
 			// The snapshot builder's payload uploads are counted separately in PayloadVersions.
@@ -290,8 +285,7 @@ namespace SceneRenderer
 			const auto& payload = a_commit.payload;
 			const auto& shape = a_commit.shape;
 			const bool depthOnly = a_commit.depthOnly;
-			// The resident region's draws and inputs come first.
-			const std::uint32_t drawCount = static_cast<std::uint32_t>(payload.body->sequences.size() + payload.body->residentDraws);
+			const std::uint32_t drawCount = payload.body->residentDraws;
 			const auto decalCount = depthOnly ? std::array<std::uint32_t, kDecalGroups>{} : payload.body->decalCount;
 			// The depth segment covers more inputs than drawCount because of cull-only candidates.
 			a_cull.inputCount = static_cast<std::uint32_t>(payload.body->inputList.size() + (payload.resident.Count()));
@@ -603,8 +597,11 @@ namespace SceneRenderer
 		const auto& latchBlock = a_commit.latchBlock;
 		const auto& layout = a_commit.latchLayout;
 		const auto& plan = a_commit.shape.classPlan;
-		if (!plan || plan->classes.size() > layout.classes || plan->map.size() > kClassHeaderWords + layout.classMapWords)
-			return;  // never: the revision reserved its layout for its plan (RequireMainClasses)
+		if (!plan)
+			return;
+		if (plan->classes.size() > layout.classes || plan->map.size() > kClassHeaderWords + layout.classMapWords)
+			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} state classes and {} map words past the culling latch's {} and {}", plan->classes.size(), plan->map.size(),
+														   layout.classes, kClassHeaderWords + layout.classMapWords));
 		auto& held = mainClassRegions.Of(a_latchRun, a_commit.shape.latch, a_commit.revisionShape, 0);
 		if (!Draws::LatchRegionsHeld::Hold(held, 0)) {
 			LatchWrite(latchBlock, "main class table", a_latchRun, layout.ClassTableOffset(), std::as_bytes(std::span(plan->table)));
@@ -732,39 +729,21 @@ namespace SceneRenderer
 			for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e)
 				revisions.submitted[e] += (hostedDrawn >> e) & 1;
 		}
-		// Without the index pool's dispatch when this commit gave out no range, since it would be zero groups.
-		// The CPU pipeline's graph has no recording. Its site draws the frame from this commit.
-		if (a_revision.direct) {
-			// The site executes the CPU pipeline passes in DXVK's buffer ahead of its draws.
-			if (a_revision.recordings && !a_revision.recordings->recordings.empty()) {
-				const auto& recordings = *a_revision.recordings;
-				const std::size_t variant = depthOnly && !poolCopies && recordings.Variants() > 1 ? 1 : 0;
-				if (depthOnly)
-					FrameValues::Get().LatchScatter(latchRun);
-				SubmitRevisionRecording(revisionEpoch, recordings, recordings.IndexOf(variant, hostedDrawn));
-			}
-			const Direct::MainCommitInputs site{ revisionShape, a_resources, &adopted, &latch, sunCascades, std::span(shadowVolumes.data(), shadowVolumesLatched), latchRun,
-				poolCopies };
-			if (depthOnly)
-				Direct::DepthCommitted(site);
-			else
-				Direct::ColourCommitted(site);
-			lap(6);
-			return true;
-		}
-		// The GPU-driven graph's forward families draw on the CPU pipeline's sites, from this commit.
-		const Direct::MainCommitInputs forwardSite{ revisionShape, a_resources, &adopted, &latch, sunCascades, std::span(shadowVolumes.data(), shadowVolumesLatched), latchRun,
-			poolCopies };
+		const Direct::MainCommitInputs site{ revisionShape, a_resources, &adopted, &latch, sunCascades, std::span(shadowVolumes.data(), shadowVolumesLatched) };
 		if (depthOnly)
-			Direct::DepthCommitted(forwardSite);
+			Direct::DepthCommitted(site);
 		else
-			Direct::ColourCommitted(forwardSite);
-		const auto& recordings = *a_revision.recordings;
-		const std::size_t variant = depthOnly && !poolCopies && recordings.Variants() > 1 ? 1 : 0;
-		// The depth epoch's scatter copies the frame values when no shadow epoch did this frame.
-		if (depthOnly)
-			FrameValues::Get().LatchScatter(latchRun);
-		SubmitRevisionRecording(revisionEpoch, recordings, recordings.IndexOf(variant, hostedDrawn));
+			Direct::ColourCommitted(site);
+		// The CPU pipeline's site draws the frame from this commit, and its graph may have no recording.
+		if (!a_revision.direct || (a_revision.recordings && !a_revision.recordings->recordings.empty())) {
+			const auto& recordings = *a_revision.recordings;
+			// Without the index pool's dispatch when this commit gave out no range, since it would be zero groups.
+			const std::size_t variant = depthOnly && !poolCopies && recordings.Variants() > 1 ? 1 : 0;
+			// The depth epoch's scatter copies the frame values when no shadow epoch did this frame.
+			if (depthOnly)
+				FrameValues::Get().LatchScatter(latchRun);
+			SubmitRevisionRecording(revisionEpoch, recordings, recordings.IndexOf(variant, hostedDrawn));
+		}
 		lap(6);
 		return true;
 	}

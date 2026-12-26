@@ -276,14 +276,14 @@ namespace SceneRenderer
 		}
 
 		// The rewrite's game inputs: the material textures, the shadow mask and the rows' samplers.
-		PulledSource::Options PulledOptions(const std::unordered_set<std::string>* a_eager)
+		PulledSource::Options PulledOptions(const std::unordered_set<std::string>& a_eager)
 		{
 			PulledSource::Options options;
 			for (std::uint32_t r = 0; r < options.materialTexture.size(); ++r)
 				options.materialTexture[r] = (r < kPixelTextureSlots && r != kShadowMaskSlot) || Extensions::FeatureTextureSlotOf(r) >= 0;
 			options.shadowMaskSlot = kShadowMaskSlot;
 			options.samplerSlots = 16;
-			options.eager = a_eager;
+			options.eager = &a_eager;
 			return options;
 		}
 
@@ -339,7 +339,7 @@ namespace SceneRenderer
 		}
 		const auto& dependencies = RenderGraphRuntime::ShaderSourceFiles();
 		const auto eager = PulledSource::EagerRowNames(dependencies);
-		const auto pulledOptions = PulledOptions(&eager);
+		const auto pulledOptions = PulledOptions(eager);
 		if (!SwitchValue(Switch::StageDump).empty()) {
 			std::string textures;
 			for (std::size_t r = 0; r < pulledOptions.materialTexture.size(); ++r)
@@ -359,7 +359,7 @@ namespace SceneRenderer
 				continue;
 			drawFamilySources[f] = ReadShaderFile(family.sourcePath);
 			if (drawFamilySources[f].empty())
-				logger::warn("[DCLF] {} is missing; {}", family.sourcePath, family.nativeNote);
+				logger::warn("[DCLF] {} is missing; {} {}", family.sourcePath, family.name, LeftOutPhrase(false));
 		}
 		for (std::size_t f = 0; f < Extensions::kProgramFamilies; ++f) {
 			const auto& family = Extensions::ProgramFamilies()[f];
@@ -369,7 +369,7 @@ namespace SceneRenderer
 			if (!familySources[f].empty())
 				familyPulledSources[f] = PulledLightingSource(familySources[f], pulledOptions);
 			else
-				logger::warn("[DCLF] {} is missing; {}", family.sourcePath, family.nativeNote);
+				logger::warn("[DCLF] {} is missing; {} {}", family.sourcePath, family.name, LeftOutPhrase(false));
 		}
 		logger::info("[DCLF] SPIR-V builds of {}: {} shader files seen (sources generation {})", kSourcePath, dependencies.size(), generation);
 		if (ShaderDebug())
@@ -1252,8 +1252,8 @@ namespace SceneRenderer
 	}
 
 	template <class E, class MakeStages>
-	E& ShaderPrograms::MakeEntry(std::unique_ptr<E>& a_slot, [[maybe_unused]] std::uint8_t a_user, [[maybe_unused]] std::uint64_t a_id, std::atomic<std::uint32_t>* a_requested,
-		[[maybe_unused]] std::atomic<std::uint32_t>& a_failed, [[maybe_unused]] MakeStages&& a_makeStages)
+	E& ShaderPrograms::MakeEntry(std::unique_ptr<E>& a_slot, std::uint8_t a_user, std::uint64_t a_id, std::atomic<std::uint32_t>* a_requested,
+		std::atomic<std::uint32_t>& a_failed, MakeStages&& a_makeStages)
 	{
 		a_slot = std::make_unique<E>();
 		auto& entry = *a_slot;
@@ -1320,21 +1320,17 @@ namespace SceneRenderer
 		return Found(slot.get(), a_failed);
 	}
 
-	std::shared_ptr<const ShaderPrograms::ShadowProgram> ShaderPrograms::FindShadow(std::uint32_t a_technique, RE::BSShader& a_utility, bool a_allowRequest, bool* a_requested,
+	std::shared_ptr<const ShaderPrograms::ShadowProgram> ShaderPrograms::FindShadow(std::uint32_t a_technique, RE::BSShader& a_utility,
 		std::uint8_t* a_onDemand, ProgramFailure* a_failed)
 	{
-		if (a_requested)
-			*a_requested = false;
 		if (a_onDemand)
 			*a_onDemand = 0;
-		if (!Enabled() || (!a_allowRequest && !shadowEntries.contains(a_technique)))
+		if (!Enabled())
 			return Found<ShadowEntry>(nullptr, a_failed);
 		auto& slot = shadowEntries[a_technique];
 		if (!slot) {
 			MakeEntry(slot, static_cast<std::uint8_t>(StageUser::Shadow), a_technique, &laneStats.shadowRequested, laneStats.shadowFailed,
 				[&](bool* a_created) { return stages->RequestAll(*this, a_utility, ShadowStages(a_technique), a_created); });
-			if (a_requested)
-				*a_requested = true;
 			if (a_onDemand)
 				*a_onDemand = slot->onDemand;
 		}
@@ -1477,7 +1473,7 @@ namespace SceneRenderer
 		auto& entry = *drawFamilyEntries[f];
 		FinishEntry(entry, nullptr, laneStats.failed, [&](std::size_t a_stage, const org::services::ShaderArtifact& a_artifact) {
 			static constexpr const char* kStages[] = { "VS", "PS", "VS (depth)", "PS (depth)", "VS (colour 2)", "PS (colour 2)" };
-			return fmt::format("SPIR-V build of {} {} failed; {}:\n{}", family.name, kStages[a_stage], family.nativeNote, a_artifact.diagnostics.substr(0, 1500));
+			return fmt::format("SPIR-V build of {} {} failed; it {}:\n{}", family.name, kStages[a_stage], LeftOutPhrase(false), a_artifact.diagnostics.substr(0, 1500));
 		});
 		if (entry.program) {
 			KeepColourPrograms(static_cast<Api::DrawFamily>(f), *entry.program);
@@ -1552,9 +1548,9 @@ namespace SceneRenderer
 					const auto& family = Extensions::ProgramFamilies()[f];
 					auto& entry = *familyEntries[f].find(id)->second;
 					FinishEntry(entry, &laneStats.ready, laneStats.failed, [&](std::size_t a_stage, const org::services::ShaderArtifact& a_artifact) {
-						return fmt::format("SPIR-V build of {} {}{} {:08X} failed; its {}:\n{}", family.name, a_stage == 0 || a_stage == 3 ? "VS" : "PS",
+						return fmt::format("SPIR-V build of {} {}{} {:08X} failed; its objects {}:\n{}", family.name, a_stage == 0 || a_stage == 3 ? "VS" : "PS",
 							a_stage >= 3 ? " (pulled)" : "", a_stage == 0 || a_stage == 3 ? vertex : pixel,
-							family.nativeNote, a_artifact.diagnostics.substr(0, 1500));
+							LeftOutPhrase(true), a_artifact.diagnostics.substr(0, 1500));
 					});
 					if (entry.program)
 						entry.program->vertexAttributes = entry.stages[0]->vertexAttributes;

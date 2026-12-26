@@ -10,6 +10,7 @@
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
+#include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/Main/FrameLayout.h"
 #include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Payload/Latched.h"
@@ -37,6 +38,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -256,7 +258,7 @@ namespace SceneRenderer::Draws
 	/** @brief At graph build, whether a view's passes can be added, in its own epochs or hosted by a main epoch. */
 	bool ViewPassesReady(const ViewBuild& a_view, const Resources& a_main);
 	/** @brief The targets a view's latched copies write. Declared by its own epoch or by the main epoch hosting it. */
-	std::vector<LatchedTarget> ViewLatchedTargets(const ViewResources& a_view, const SceneBuffers& a_scene);
+	std::vector<LatchedTarget> ViewLatchedTargets(const ViewBuild& a_view, const SceneBuffers& a_scene);
 
 	/** @brief A view's buckets, each slot's bucket, and the forward range after them. */
 	struct ViewPlan
@@ -391,7 +393,6 @@ namespace SceneRenderer
 			out.depth = static_cast<DXGI_FORMAT>(laneDepth.load(std::memory_order_acquire));
 			return out;
 		}
-		std::vector<rhi::PipelineHandle> slotPipelines;
 		std::shared_ptr<Draws::ViewResources> resources;
 		FrameAnchors::Texture ownedTarget;  // IndirectDraws::SetViewOwnedTarget
 		bool setupFailed = false;
@@ -420,6 +421,18 @@ namespace SceneRenderer
 		std::uint32_t rootsShown = ~0u;
 		// The lighting techniques (bit = technique) the view's slots do not draw, a revision input. The scene lane reads it.
 		std::atomic<std::uint64_t> techniquesLeftOut{ 0 };
+		// The last ResolveViewPipelines and all it depends on. Render thread.
+		struct ResolvedPipelines
+		{
+			std::uint32_t tablesGeneration = 0;
+			std::uint64_t pipelinesStamp = 0, catalogRevision = 0, leftOut = 0;
+			ForwardTargets targets;
+			bool programs = false;
+			std::vector<std::uint64_t> used;
+			std::vector<std::uint8_t> wanted;
+			IndirectDraws::ViewPipelineCounts counts;
+		};
+		std::optional<ResolvedPipelines> resolved;
 		// Frame textures (t16 up) as its last commit resolved them. Each binding is kept while its register names the same view.
 		std::array<std::uint32_t, kTextureRegisters> frameTextures{};
 		std::array<ID3D11ShaderResourceView*, kTextureRegisters> frameTextureViews{};

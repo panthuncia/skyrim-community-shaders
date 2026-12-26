@@ -177,8 +177,8 @@ namespace SceneRenderer::Direct
 	/** @brief Render thread: whether a queued upload job publishes a_sceneFrame's CullFrame, or did already. */
 	bool CullFramePromised(std::uint32_t a_sceneFrame);
 	/**
-	 * @brief Producer thread, on every way out of the upload job. When the CPU stage did not publish the promised CullFrame, because
-	 * the job failed before it, publishes a plain one, so nothing waits for it forever. The plain frame only leaves things in.
+	 * @brief Producer thread, on every way out of the upload job. When the CPU stage did not publish the promised CullFrame,
+	 * publishes a plain one, so nothing waits for it forever. The plain frame only leaves things in.
 	 */
 	void SettleCullFrame(const CullPromise& a_promise);
 	/**
@@ -197,25 +197,26 @@ namespace SceneRenderer::Direct
 	// ---- The cull ----
 
 	/**
-	 * @brief Any pool thread: culls a_batch for a_view into a_arena with the live spheres of a_parity. The caller sets `last`.
+	 * @brief Any pool thread: culls a_batch for a_view into a_arena with the live spheres of a_parity.
 	 */
 	const CulledBatch& CullBatch(const ViewBatch& a_batch, std::uint32_t a_parity, const CullView& a_view, const CullFrame& a_frame, CullArena& a_arena);
+	/** @brief Any pool thread, once after each CullBatch: true when a_view's batch was the frame's last to stamp, whose thread calls DiffVisibility. */
+	bool LastStamps(const CullView& a_view, const CullFrame& a_frame);
+	/**
+	 * @brief Any pool thread: posts what changed in the frame's verdicts (kAccumulated). It reads every object, so a cull job calls it
+	 * after handing on its draws: no recording needs it.
+	 */
+	void DiffVisibility(const CullFrame& a_frame);
 
 	const CulledBatch& ColourObjectWords(const CulledBatch& a_depth, const CullView& a_colour, const CullFrame& a_frame, CullArena& a_arena);
 
 	// ---- The views, from the latches the GPU path writes at the same point ----
 
-	/** @brief Any view from its BuildDrawsLatch. */
+	/** @brief Any view from its BuildDrawsLatch. a_viewIndex: a shadow or occlusion slot, or a view set's face. */
 	CullView CullViewOfLatch(ViewType a_type, std::uint32_t a_viewIndex, const Draws::BuildDrawsLatch& a_latch);
-	/** @brief The main camera's per-frame view, from the depth segment's latch. */
-	CullView MainCullView(const Draws::BuildDrawsLatch& a_depthLatch);
 	/** @brief A colour segment view. The caller holds the latched cascades and shadow volumes. */
 	CullView ColourCullView(ViewType a_type, const Draws::BuildDrawsLatch& a_colourLatch, std::span<const Draws::GpuCascade> a_cascades,
 		std::span<const Draws::GpuShadowVolume> a_volumes);
 	/** @brief A shadow view from its slot's latch, with the sun entry processes for a sun view. */
 	CullView ShadowCullView(ViewType a_type, std::uint32_t a_slot, const Draws::BuildDrawsLatch& a_latch, std::span<const Draws::SunEntryProcess> a_sunEntry);
-	/** @brief An occlusion map view. */
-	CullView OcclusionCullView(ViewType a_type, std::uint32_t a_view, const Draws::BuildDrawsLatch& a_latch);
-	/** @brief A face of a view set's list. */
-	CullView ViewSetCullView(ViewType a_type, std::uint32_t a_face, const Draws::BuildDrawsLatch& a_latch);
 }

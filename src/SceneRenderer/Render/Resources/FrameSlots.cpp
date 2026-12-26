@@ -41,7 +41,6 @@ namespace SceneRenderer::Draws
 		views->service = std::move(service);
 		views->slots = std::move(range);
 		views->owner = std::make_shared<std::pair<std::shared_ptr<org::Buffer>, std::shared_ptr<org::Buffer>>>(a_frameConstants, a_faceBlocks);
-		views->contiguous = true;
 		views->faces = faces;
 		// The views name the buffers' native resources, so the buffers never move.
 		const auto constants = ::RenderGraph::Relocation::PinnedResource(*a_frameConstants).GetHandle();

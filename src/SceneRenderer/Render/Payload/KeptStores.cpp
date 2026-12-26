@@ -14,26 +14,15 @@ namespace SceneRenderer::Draws
 		// Resyncs this large go to the thread pool. Each record reads only the immutable tables.
 		constexpr std::size_t kRecordsFanoutMin = 4096;
 		constexpr std::size_t kRecordsGrain = 1024;
-
-		template <class Kept>
-		void PrepareKeptWrites(Kept& a_kept, std::size_t a_first, std::size_t a_count)
-		{
-			if constexpr (requires { a_kept.PrepareWrites(a_first, a_count); })
-				a_kept.PrepareWrites(a_first, a_count);
-			else
-				(void)a_kept.Mutable();
-		}
 	}
 
-	void UpdateExtras(ExtrasStore* a_store, std::uint64_t a_oldestContentEpoch, const SceneTables& a_tables, std::uint32_t a_generation, ExtrasOut& a_out)
+	void UpdateExtras(ExtrasStore& a_store, std::uint64_t a_oldestContentEpoch, const SceneTables& a_tables, std::uint32_t a_generation, ExtrasOut& a_out)
 	{
 		DCLF_ZONE("CS.DCLF.Build.UpdateExtras");
 		a_out = {};
 		a_out.extraRows = static_cast<std::uint32_t>(a_tables.extraRows.size() / 4);
 		a_out.extras = a_tables.extraRows.data();
-		if (!a_store)
-			return;
-		auto& s = *a_store;
+		auto& s = a_store;
 		++s.updates;
 		s.rows.BeginBuild(a_oldestContentEpoch);
 		if (!s.cursor.Continues(a_tables.changeLog, a_generation)) {
@@ -51,22 +40,12 @@ namespace SceneRenderer::Draws
 		a_out.changes = s.rows.Take();
 	}
 
-	void UpdateObjectRecords(ObjectRecordStore* a_store, std::uint64_t a_oldestContentEpoch, const SceneTables& a_tables, std::uint32_t a_generation,
+	void UpdateObjectRecords(ObjectRecordStore& a_store, std::uint64_t a_oldestContentEpoch, const SceneTables& a_tables, std::uint32_t a_generation,
 		std::uint32_t a_frame, ObjectRecordsOut& a_out)
 	{
 		DCLF_ZONE("CS.DCLF.Build.UpdateObjectRecords");
 		const std::size_t count = a_tables.objects.size();
-		if (!a_store) {
-			auto records = std::make_shared<std::vector<BindlessObject>>(count);
-			for (std::size_t r = 0; r < count; ++r)
-				BuildObjectRecord(a_tables, static_cast<std::uint32_t>(r), GeometryPort::kMainPassRenderFlags, (*records)[r]);
-			a_out = {};
-			a_out.elements = std::move(records);
-			return;
-		}
-		auto& s = *a_store;
-		if (s.busy.exchange(1, std::memory_order_acquire) != 0)
-			++s.collisions;
+		auto& s = a_store;
 		++s.updates;
 		s.records.BeginBuild(a_oldestContentEpoch);
 		TracyCZoneN(updateRecordsZone, "CS.DCLF.Build.Objects.ApplyChanges", true);
@@ -75,15 +54,15 @@ namespace SceneRenderer::Draws
 			auto& records = s.records.Mutable();
 			records.resize(count);
 			if (count >= kRecordsFanoutMin) {
-				PrepareKeptWrites(s.records, 0, count);
+				s.records.PrepareWrites(0, count);
 				::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.Build.Objects.Resync", count, kRecordsGrain, [&](std::size_t a_begin, std::size_t a_end) {
 					DCLF_ZONE("CS.DCLF.Build.Objects.ResyncShards");
 					for (std::size_t r = a_begin; r < a_end; ++r)
-						BuildObjectRecord(a_tables, static_cast<std::uint32_t>(r), GeometryPort::kMainPassRenderFlags, records[r]);
+						BuildObjectRecord(a_tables, static_cast<std::uint32_t>(r), records[r]);
 				});
 			} else {
 				for (std::size_t r = 0; r < count; ++r)
-					BuildObjectRecord(a_tables, static_cast<std::uint32_t>(r), GeometryPort::kMainPassRenderFlags, records[r]);
+					BuildObjectRecord(a_tables, static_cast<std::uint32_t>(r), records[r]);
 			}
 			s.records.Resync();
 			s.cursor.Restart(a_generation);
@@ -94,7 +73,7 @@ namespace SceneRenderer::Draws
 				const auto first = records.size();
 				records.resize(count);
 				for (std::size_t r = first; r < count; ++r) {
-					BuildObjectRecord(a_tables, static_cast<std::uint32_t>(r), GeometryPort::kMainPassRenderFlags, records[r]);
+					BuildObjectRecord(a_tables, static_cast<std::uint32_t>(r), records[r]);
 					s.records.Mark(r);
 				}
 			}
@@ -114,7 +93,7 @@ namespace SceneRenderer::Draws
 				// Each event reads the final table row, not an intermediate value.
 				if (!(change.causes & kObjectRecordCauses) || change.slot >= count || (org::async::keptStorageOptions.reuseStorage && !s.changedObjects.Add(change.slot)))
 					continue;
-				BuildObjectRecord(a_tables, change.slot, GeometryPort::kMainPassRenderFlags, fresh);
+				BuildObjectRecord(a_tables, change.slot, fresh);
 				s.rewritten += s.records.Set(change.slot, fresh) ? 1u : 0u;
 			}
 		}
@@ -125,7 +104,6 @@ namespace SceneRenderer::Draws
 			DCLF_ZONE("CS.DCLF.Build.Objects.Snapshot");
 			a_out = s.records.View();
 		}
-		s.busy.store(0, std::memory_order_release);
 	}
 
 	namespace
@@ -150,35 +128,16 @@ namespace SceneRenderer::Draws
 		}
 	}
 
-	void TakeGeometryDraws(const StreamViews* a_streams, const SceneTables& a_tables, std::uint32_t a_generation, std::uint32_t a_frame,
-		GeometryDrawsOut& a_out)
-	{
-		if (!a_streams) {
-			UpdateGeometryDraws(nullptr, 0, a_tables, a_generation, a_frame, a_out);
-			return;
-		}
-		a_out = {};
-		a_out.slots = a_streams->geometries;
-	}
-
-	void UpdateGeometryDraws(GeometryStore* a_store, std::uint64_t a_oldestContentEpoch, const SceneTables& a_tables, std::uint32_t a_generation,
-		std::uint32_t a_frame, GeometryDrawsOut& a_out)
+	void UpdateGeometryDraws(GeometryStore& a_store, std::uint64_t a_oldestContentEpoch, const SceneTables& a_tables, std::uint32_t a_generation,
+		std::uint32_t a_frame, KeptView<GeometryDraw>& a_out)
 	{
 		DCLF_ZONE("CS.DCLF.Build.UpdateGeometryDraws");
-		a_out = {};
 		const std::size_t count = a_tables.geometries.size();
 		auto pack = [&](std::size_t a_slot) {
 			CheckSlices(a_tables.geometries[a_slot], a_slot);
 			return PackGeometryDraw(a_tables, static_cast<std::uint32_t>(a_slot), count);
 		};
-		if (!a_store) {
-			auto packed = std::make_shared<std::vector<GeometryDraw>>(count);
-			for (std::size_t g = 0; g < count; ++g)
-				(*packed)[g] = pack(g);
-			a_out.slots.elements = std::move(packed);
-			return;
-		}
-		auto& s = *a_store;
+		auto& s = a_store;
 		++s.updates;
 		s.packed.BeginBuild(a_oldestContentEpoch);
 		if (!s.cursor.Continues(a_tables.geometryLog, a_generation) || s.packed.Size() > count) {
@@ -205,6 +164,6 @@ namespace SceneRenderer::Draws
 		}
 		s.cursor.Advance(a_tables.geometryLog);
 		DCLF::Diagnostics::Notify(DCLF::Diagnostics::StoreUpdated<GeometryStore>{ s, a_tables, a_frame });
-		a_out.slots = s.packed.View();
+		a_out = s.packed.View();
 	}
 }

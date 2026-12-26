@@ -134,14 +134,13 @@ namespace SceneRenderer
 			try {
 				Sample(a_job);
 			} catch (const std::exception& e) {
-				if (failures++ == 0)
-					logger::error("[DCLF] frame values' sampling {} failed: {}; the next upload sends the rows as they are", a_job.seq, e.what());
+				// Half a sample is not a state to go on from: slots stay listed, and movers that were due are not asked for again.
+				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("frame values' sampling {} failed: {}", a_job.seq, e.what()));
 			}
 		}
 		// The engine reads are done: the copy group may end and release the engine's later lists. What follows reads only DCLF's rows.
 		a_member.Release();
-		MarkSampled(a_job.seq);
-		// Staged even after a failure: what the job wrote is in the sampled rows, and the next job's build forgets it.
+		NoteSampleDone(a_job.seq);
 		StageSampled(a_job.seq, a_job.times);
 		if (staged.size() > kMaxStaged) {
 			OpenDrawnBuilds(drawnFloors);
@@ -460,48 +459,44 @@ namespace SceneRenderer
 					for (std::uint32_t slot = first; slot < first + count; ++slot)
 						a_visit(slot);
 		};
-		if (streamSpheresWanted.exchange(false, std::memory_order_acq_rel)) {
-			DCLF_ZONE("CS.DCLF.FrameValues.StreamingSpheres");
+		const std::size_t slots = a_out.size();
+		const auto copyColumn = [&](auto& a_column, auto BindlessPlacement::* a_field) {
+			a_column.resize(slots);
+			for (std::size_t i = 0; i < slots; ++i)
+				std::memcpy(a_column[i].data(), a_out[i].*a_field, sizeof(a_out[i].*a_field));
+		};
+		const auto make = [&](bool a_owners) {
 			auto table = std::make_unique<Direct::SnapshotSpheres>();
 			table->seq = a_job.seq;
-			table->sphere.resize(a_out.size());
-			for (std::size_t i = 0; i < a_out.size(); ++i)
-				std::memcpy(table->sphere[i].data(), a_out[i].bound, sizeof(a_out[i].bound));
-			if (MeshDetail::Enabled()) {
-				table->world.resize(a_out.size());
-				for (std::size_t i = 0; i < a_out.size(); ++i)
-					std::memcpy(table->world[i].data(), a_out[i].world, sizeof(a_out[i].world));
+			copyColumn(table->sphere, &BindlessPlacement::bound);
+			if (a_owners) {
+				table->owner.resize(slots, nullptr);
+				for (std::size_t i = 0; i < std::min(rowOwners.size(), slots); ++i)
+					table->owner[i] = rowOwners[i].geometry;
 			}
-			table->owner.resize(a_out.size(), nullptr);
-			for (std::size_t i = 0; i < std::min(rowOwners.size(), a_out.size()); ++i)
-				table->owner[i] = rowOwners[i].geometry;
+			return table;
+		};
+		const auto asked = [&](SphereReader a_reader) { return sphereRequests[static_cast<std::size_t>(a_reader)].wanted.exchange(false, std::memory_order_acq_rel); };
+		const auto post = [&](SphereReader a_reader, auto a_table) { sphereRequests[static_cast<std::size_t>(a_reader)].slot.Post(std::move(a_table)); };
+		if (asked(SphereReader::Streaming)) {
+			DCLF_ZONE("CS.DCLF.FrameValues.StreamingSpheres");
+			auto table = make(true);
+			if (MeshDetail::Enabled())
+				copyColumn(table->world, &BindlessPlacement::world);
 			forStaged([&](std::uint32_t a_slot) {
-				if (a_slot < table->owner.size())
+				if (a_slot < slots)
 					table->owner[a_slot] = nullptr;
 			});
-			streamSpheresSlot.Post(std::move(table));
+			post(SphereReader::Streaming, std::move(table));
 		}
-		if (raySpheresWanted.exchange(false, std::memory_order_acq_rel)) {
+		if (asked(SphereReader::RayScene)) {
 			DCLF_ZONE("CS.DCLF.FrameValues.RaySceneSpheres");
-			auto table = std::make_unique<Direct::SnapshotSpheres>();
-			table->seq = a_job.seq;
-			table->sphere.resize(a_out.size());
-			for (std::size_t i = 0; i < a_out.size(); ++i)
-				std::memcpy(table->sphere[i].data(), a_out[i].bound, sizeof(a_out[i].bound));
-			raySpheresSlot.Post(std::move(table));
+			post(SphereReader::RayScene, make(false));
 		}
-		if (!spheresWanted.exchange(false, std::memory_order_acq_rel))
+		if (!asked(SphereReader::ViewLists))
 			return;
 		DCLF_ZONE("CS.DCLF.FrameValues.SnapshotSpheres");
-		auto table = std::make_unique<Direct::SnapshotSpheres>();
-		const std::size_t slots = a_out.size();
-		table->seq = a_job.seq;
-		table->sphere.resize(slots);
-		for (std::size_t i = 0; i < slots; ++i)
-			std::memcpy(table->sphere[i].data(), a_out[i].bound, sizeof(a_out[i].bound));
-		table->owner.resize(slots, nullptr);
-		for (std::size_t i = 0; i < std::min(rowOwners.size(), slots); ++i)
-			table->owner[i] = rowOwners[i].geometry;
+		auto table = make(true);
 		// Moving slots take the live column every frame.
 		table->moving.assign(slots, 0);
 		for (std::size_t i = 0; i < std::min(slots, sphereSeq.size()); ++i)
@@ -521,7 +516,7 @@ namespace SceneRenderer
 		for (const auto& [slot, entry] : turnedRows)
 			mark(slot);
 		forStaged(mark);
-		spheresSlot.Post(std::move(table));
+		post(SphereReader::ViewLists, std::move(table));
 	}
 
 	void FrameValues::Impl::StoreForwardRows(Job& a_job, const std::vector<BindlessPlacement>& a_out)
@@ -618,34 +613,14 @@ namespace SceneRenderer
 		Direct::NoteLiveSpheres(*set, a_job.seq);
 	}
 
-	void FrameValues::RequestSnapshotSpheres()
+	void FrameValues::RequestSpheres(SphereReader a_reader)
 	{
-		impl->spheresWanted.store(true, std::memory_order_release);
+		impl->sphereRequests[static_cast<std::size_t>(a_reader)].wanted.store(true, std::memory_order_release);
 	}
 
-	std::unique_ptr<Direct::SnapshotSpheres> FrameValues::TakeSnapshotSpheres()
+	std::unique_ptr<Direct::SnapshotSpheres> FrameValues::TakeSpheres(SphereReader a_reader)
 	{
-		return impl->spheresSlot.Take();
-	}
-
-	void FrameValues::RequestStreamingSpheres()
-	{
-		impl->streamSpheresWanted.store(true, std::memory_order_release);
-	}
-
-	std::unique_ptr<Direct::SnapshotSpheres> FrameValues::TakeStreamingSpheres()
-	{
-		return impl->streamSpheresSlot.Take();
-	}
-
-	void FrameValues::RequestRaySceneSpheres()
-	{
-		impl->raySpheresWanted.store(true, std::memory_order_release);
-	}
-
-	std::unique_ptr<Direct::SnapshotSpheres> FrameValues::TakeRaySceneSpheres()
-	{
-		return impl->raySpheresSlot.Take();
+		return impl->sphereRequests[static_cast<std::size_t>(a_reader)].slot.Take();
 	}
 
 	// First-person items are sampled by the render thread, except palette rows class items.
@@ -716,8 +691,7 @@ namespace SceneRenderer
 				std::memcpy(layer.previousWorld, layer.world, sizeof(layer.world));
 			}
 			// As SampleListed: the drawn rows take the previous transform from what the last render drew.
-			const bool drawnPrevious = claim.continued && !(GeometryPort::kMainPassRenderFlags & 0x10);
-			const auto mode = drawnPrevious ? kDrawnPrevious : kSampledPrevious;
+			const auto mode = claim.continued ? kDrawnPrevious : kSampledPrevious;
 			// The first-person skeleton steps with the main passes and blends in the first-person camera's space.
 			constexpr std::uint8_t clock = kMainClock | kFirstPersonRow;
 			const RowTurn turn(sample.turn, sample.boneOffset, sample.boneRows), layerTurn(sample.turn, 0, 0);
@@ -992,7 +966,7 @@ namespace SceneRenderer
 		                         object    ? object->drawnIsWorld :
 		                         placement ? placement->drawnIsWorld :
 		                                     false;
-		const bool drawnPrevious = sampled && continued && !lodPrevious && !(GeometryPort::kMainPassRenderFlags & 0x10);
+		const bool drawnPrevious = sampled && continued && !lodPrevious;
 		const auto mode = drawnPrevious ? kDrawnPrevious : kSampledPrevious;
 		// The record's clock times the row for the presentation blend. A row with no actor or object record has none and draws its newest value.
 		const std::uint8_t clock = published && record ? ActorClockOf(*record) : object ? RowClockOf(object->clock) :

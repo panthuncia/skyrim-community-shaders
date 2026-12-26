@@ -7,7 +7,6 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 
 #include "RenderGraph/Async/EventQueue.h"
-#include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
@@ -24,7 +23,6 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <cstddef>
 #include <cstring>
 #include <memory>
@@ -53,28 +51,25 @@ namespace SceneRenderer::MaterialWrites
 			ShadingQueue().Push(a_property);
 		}
 		// The transform moves, for the kept shadow build.
-		RenderGraph::Frame::EventQueue<const RE::BSShaderMaterial*, 8192>& TransformMoves()
+		constexpr std::size_t kTransformMoves = 8192;
+		using TransformMoveQueue = RenderGraph::Frame::EventQueue<const RE::BSShaderMaterial*, kTransformMoves>;
+		TransformMoveQueue& TransformMoves()
 		{
-			static RenderGraph::Frame::EventQueue<const RE::BSShaderMaterial*, 8192> queue;
+			static TransformMoveQueue queue;
 			return queue;
 		}
-		// The kept shadow build only runs while DCLF draws shadows. Without a drain a full queue allocates on every push,
-		// so pushes stop after kTransformConsumerIdle and the next drain is told moves were lost.
-		constexpr auto kTransformConsumerIdle = std::chrono::seconds(2);
-		std::atomic<std::int64_t> transformConsumerSeen{ 0 };  // steady_clock ticks of the last drain, 0 before the first
+		// The kept shadow build only runs while DCLF draws shadows. A push past the queue's room would allocate, so a full queue
+		// takes no more, and the next drain is told that moves were lost.
 		std::atomic<bool> transformMovesLost{ false };
 		std::atomic<std::uint64_t> transformMovesDropped{ 0 };
 		void PushTransformMove(const RE::BSShaderMaterial* a_material)
 		{
-			const auto seen = transformConsumerSeen.load(std::memory_order_relaxed);
-			const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
-			if (seen && now - seen < std::chrono::duration_cast<std::chrono::steady_clock::duration>(kTransformConsumerIdle).count())
+			if (TransformMoves().Count() < kTransformMoves) {
 				TransformMoves().Push(a_material);
-			else {
-				transformMovesDropped.fetch_add(1, std::memory_order_relaxed);
-				if (!transformMovesLost.load(std::memory_order_relaxed))
-					transformMovesLost.store(true, std::memory_order_relaxed);
+				return;
 			}
+			transformMovesDropped.fetch_add(1, std::memory_order_relaxed);
+			transformMovesLost.store(true, std::memory_order_release);
 		}
 
 		// ---- Hooks.
@@ -437,7 +432,7 @@ namespace SceneRenderer::MaterialWrites
 			std::mutex lock;
 			ankerl::unordered_dense::map<SetterKey, SetterWrite, SetterKeyHash> entries;
 			std::atomic<std::uint64_t> readPoints{ 0 };
-			std::atomic<std::uint64_t> taken{ 0 }, unchanged{ 0 };
+			std::atomic<std::uint64_t> taken{ 0 };
 		};
 		SetterWrites& Setters()
 		{
@@ -562,11 +557,9 @@ namespace SceneRenderer::MaterialWrites
 					NoteWritten(entry.material);
 					if (property) {
 						NoteShading(property);
-						ScenePublish::PublishShading(property);
 						Scene::PushPropertyChange(property, (1u << SceneCapture::PropertyRecord::kFieldCount) - 1);
 					}
-				} else
-					writes.unchanged.fetch_add(1, std::memory_order_relaxed);
+				}
 			}
 			MaterialPort::ReleaseTaken(entry.material);
 			if (entry.property)
@@ -590,8 +583,7 @@ namespace SceneRenderer::Extensions
 	bool DrainTransformMoves(std::vector<const RE::BSShaderMaterial*>& a_out)
 	{
 		using namespace MaterialWrites;
-		// Store seen first, then read the flag. A push that found the consumer idle has set the flag before this read, or pushes after it.
-		transformConsumerSeen.store(std::chrono::steady_clock::now().time_since_epoch().count(), std::memory_order_relaxed);
+		// The flag before the drain, so a move dropped after this read is told to the next call.
 		const bool lost = transformMovesLost.exchange(false, std::memory_order_acq_rel);
 		TransformMoves().Drain([&](const RE::BSShaderMaterial* a_material) { a_out.push_back(a_material); });
 		return lost;

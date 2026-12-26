@@ -80,7 +80,7 @@ namespace DCLF::Diagnostics
 		const auto& records = a_updated.store.records.Get();
 		const std::size_t count = a_tables.objects.size();
 		for (std::size_t r = 0; r < count; ++r) {
-			BuildObjectRecord(a_tables, static_cast<std::uint32_t>(r), GeometryPort::kMainPassRenderFlags, fresh);
+			BuildObjectRecord(a_tables, static_cast<std::uint32_t>(r), fresh);
 			parity.Check(std::memcmp(&fresh, &records[r], sizeof(fresh)) == 0, [&] {
 				const auto* geometry = r < a_tables.objectGeometry.size() ? a_tables.objectGeometry[r] : nullptr;
 				return fmt::format("record {} '{}'", r, geometry && geometry->name.c_str() ? geometry->name.c_str() : "?");
@@ -147,7 +147,7 @@ namespace DCLF::Diagnostics
 		auto& kept = DrawsState::Get().kept;
 		auto& parity = kept.shadow;
 		ShadowPayload reference;
-		BuildShadowPayload(a_in, a_tables, a_built.lookups, reference);
+		BuildShadowPayload(a_in, a_tables, a_built.lookups, reference, a_kept.streams);
 		auto fail = [&](std::uint32_t a_object, const std::string& a_what) {
 			if (parity.mismatches++ == 0)
 				parity.first = fmt::format("object {}: {}", a_object, a_what);

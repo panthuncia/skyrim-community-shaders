@@ -10,6 +10,7 @@
 #include "SceneRenderer/Render/Payload/KeptStores.h"
 #include "SceneRenderer/Render/Payload/MainPayload.h"
 #include "SceneRenderer/Render/Payload/PayloadVersions.h"
+#include "SceneRenderer/Render/Revision/Revision.h"
 #include "SceneRenderer/Render/Shadow/ShadowBuild.h"
 #include "SceneRenderer/Render/Shadow/ShadowFrame.h"
 #include "SceneRenderer/Render/Shadow/ShadowPayload.h"
@@ -70,17 +71,13 @@ namespace SceneRenderer
 		::RenderGraph::Frame::LatestSlot<AheadContext, ::RenderGraph::Frame::WholeValue> resourcesAheadSlot;
 		AheadContext resourcesAhead;                            // the builder's
 		std::vector<std::shared_ptr<MainPayload>> payloadPool;  // the snapshot builder's
-		// Builds ahead posted by the coordinator and done by the builder. Fallback streams are refused while one is pending.
-		std::atomic<std::uint64_t> aheadKicked{ 0 };
-		std::atomic<std::uint64_t> aheadDone{ 0 };
 		/** @brief The coordinator's hand-off to the snapshot builder, latest wins. */
 		struct SnapshotWork
 		{
 			std::shared_ptr<const ScenePublication> publication;
 			AheadContext context;
 			std::uint32_t frame = 0;
-			std::uint64_t aheadNumber = 0;  // aheadKicked when posted
-			std::uint64_t world = 0;        // Holders::WorldStamp at the start of the pass that made the publication
+			std::uint64_t world = 0;  // Holders::WorldStamp at the start of the pass that made the publication
 		};
 		/** @brief A complete scene snapshot handed from the builder to the frame. */
 		struct SceneSnapshot
@@ -91,7 +88,7 @@ namespace SceneRenderer
 			// Null without draws or when a version's build failed. A snapshot without one draws nothing.
 			std::shared_ptr<const ScenePayload> payload;
 			org::async::RevisionAssembler::Lease revision;
-			std::uint64_t inputsGeneration = 0;  // the RevisionInputs it was made from
+			std::shared_ptr<const EmptyRecordings> emptyRecordings;
 			// Both main payloads were built for the main resources. Without them its frames have no claims.
 			bool drawsComplete = false;
 			// Its toggles are its publication's, which become the frame's once installed, so they are never stale.
@@ -225,7 +222,7 @@ namespace SceneRenderer
 			std::chrono::steady_clock::time_point sealedAt{};
 			SnapshotTiming timing;
 			// Report counters, reset by StoresReport.
-			std::uint64_t publicationsWaited = 0, replacedUnpublished = 0;
+			std::uint64_t publicationsWaited = 0;
 			bool publicationWaited = false;  // the draws' publication has waited (publicationsWaited counted)
 			// Report counters for ProducerReport.
 			std::uint64_t passes = 0, idlePasses = 0, passedThrough = 0;
@@ -239,7 +236,7 @@ namespace SceneRenderer
 			/** @brief What a posted snapshot says of the RevisionInputs its revision was sealed from. */
 			struct SealedInputs
 			{
-				std::uint64_t generation = 0, mainGeneration = 0;
+				std::uint64_t mainGeneration = 0;
 				std::array<std::uint64_t, static_cast<std::size_t>(RenderGraphRuntime::Segment::Count)> epochBuilds{};
 				std::shared_ptr<const Draws::BuildState> build;
 			} sealedInputs;
@@ -281,9 +278,8 @@ namespace SceneRenderer
 				std::uint64_t shadowRows = 0;  // and the shadow map rows the shapes read (ShadowRowsWitness)
 				std::uint64_t volatiles = 0;   // other inputs, such as the event lists' asks
 			} key;
-			bool valid = false;           // key is the last sealed revision's, which stands (not failed since)
-			bool reusedNow = false;       // this make kept the last revision (SnapshotPass takes it as sealed)
-			std::uint64_t setSerial = 0;  // the set's serial the last seal named (the parity's)
+			bool valid = false;      // key is the last sealed revision's, which stands (not failed since)
+			bool reusedNow = false;  // this make kept the last revision (SnapshotPass takes it as sealed)
 			// Report counters for ProducerReport.
 			std::uint64_t kept = 0, ran = 0;
 			// Report counters for makes that ran with nothing to keep, and the others by which part of the key moved.

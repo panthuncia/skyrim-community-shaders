@@ -152,9 +152,4 @@ namespace SceneRenderer::Draws
 		inline constexpr std::array<const char*, kPayloadParts> kPartNames{ "objects", "extras", "geometries", "material rows", "pipeline rows", "inputs",
 			"shadow rows" };
 	}
-
-	struct PayloadFloors
-	{
-		[[nodiscard]] std::optional<std::uint64_t> OldestContentEpoch(PayloadPart a_part) const { return PayloadPools::OldestContentEpoch(a_part); }
-	};
 }

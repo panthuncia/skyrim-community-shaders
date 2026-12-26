@@ -6,6 +6,7 @@
 #include "SceneRenderer/Render/Direct/ShadowSite.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/BufferRefs.h"
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Gpu/ShadowEvents.h"
 #include "SceneRenderer/Render/Direct/ShadowEventCheck.h"
 #include "SceneRenderer/Render/Direct/SiteFrame.h"
@@ -24,7 +25,6 @@
 #include <Tracy/TracyC.h>
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <deque>
 #include <memory>
 #include <optional>
@@ -47,7 +47,6 @@ namespace SceneRenderer::Direct::detail
 			std::array<std::uint32_t, Draws::kShadowDepthTargets> first{};  // its slice 0's DSV in the heap
 			std::array<rhi::Format, Draws::kShadowDepthTargets> formats{};
 			std::array<rhi::ResourceHandle, Draws::kShadowDepthTargets> resources{};
-			std::array<bool, Draws::kShadowDepthTargets> valid{};
 			rhi::DescriptorHeapPtr dsvHeap;
 		};
 
@@ -77,31 +76,24 @@ namespace SceneRenderer::Direct::detail
 			std::vector<ShadowPass> passes;  // in the latch's order, placement views then occlusion maps
 		};
 
-		/** @brief The site's own state across frames. Render thread. */
-		struct ShadowSiteState
-		{
-			std::shared_ptr<const ShadowTargets> targets;
-			bool loggedTargets = false;
-		};
-
-		ShadowSiteState& Own()
-		{
-			static ShadowSiteState state;
-			return state;
-		}
-
 		/** @brief Render thread: the shadow maps' DSVs, made once per import set. */
 		std::shared_ptr<const ShadowTargets> ShadowTargetsOf(FrameSlot& a_slot, const Draws::ShadowResources& a_resources)
 		{
-			auto& own = Own();
+			static std::shared_ptr<const ShadowTargets> current;
 			// A new version of an engine target's slot is a new image, so it gets new views.
 			std::array<std::shared_ptr<org::GloballyIndexedResource>, Draws::kShadowDepthTargets> depths{};
 			for (std::size_t t = 0; t < depths.size(); ++t)
 				depths[t] = a_resources.depth[t].Current();
-			if (own.targets && own.targets->depth == depths && own.targets->layers == a_resources.depthLayers)
-				return own.targets;
-			if (own.targets)
-				a_slot.holds.push_back(std::move(own.targets));
+			const auto sameImages = [&] {
+				for (std::size_t t = 0; t < depths.size(); ++t)
+					if (depths[t] && !SameImage(depths[t]->GetAPIResource().GetHandle(), current->resources[t]))
+						return false;
+				return true;
+			};
+			if (current && current->depth == depths && current->layers == a_resources.depthLayers && sameImages())
+				return current;
+			if (current)
+				a_slot.holds.push_back(std::move(current));
 			auto& device = S().device;
 			auto targets = std::make_shared<ShadowTargets>();
 			targets->depth = depths;
@@ -122,22 +114,19 @@ namespace SceneRenderer::Direct::detail
 				targets->resources[t] = depth->GetAPIResource().GetHandle();
 				// A DSV per array layer, matching the graph's declared views.
 				const std::uint32_t layers = std::max(1u, targets->layers[t]);
-				bool valid = true;
-				for (std::uint32_t slice = 0; valid && slice < layers; ++slice) {
+				for (std::uint32_t slice = 0; made && slice < layers; ++slice) {
 					rhi::DsvDesc desc{};
 					desc.dimension = targets->layers[t] > 1 ? rhi::DsvDim::Texture2DArray : rhi::DsvDim::Texture2D;
 					desc.range = { 0, 1, targets->layers[t] > 1 ? slice : 0u, 1 };
 					desc.formatOverride = targets->formats[t];
-					valid = device.CreateDepthStencilView(rhi::DescriptorSlot(targets->dsvHeap->GetHandle(), targets->first[t] + slice), targets->resources[t], desc) ==
-					        rhi::Result::Ok;
+					made = device.CreateDepthStencilView(rhi::DescriptorSlot(targets->dsvHeap->GetHandle(), targets->first[t] + slice), targets->resources[t], desc) ==
+					       rhi::Result::Ok;
 				}
-				targets->valid[t] = valid;
-				made = made && valid;
 			}
-			if (!made && !std::exchange(own.loggedTargets, true))
-				logger::error("[DCLF] CPU pipeline: the shadow maps' views could not be made; the shadow site draws no view into a map without one");
-			own.targets = targets;
-			return own.targets;
+			if (!made)
+				::RenderGraph::Fatal("Drawcall Limit Fix", "the CPU pipeline's views of the shadow maps could not be made");
+			current = std::move(targets);
+			return current;
 		}
 
 		/**
@@ -224,7 +213,7 @@ namespace SceneRenderer::Direct
 			}
 		common.poolFirsts = slot->poolFirsts;
 		const auto& targets = *state->targets;
-		bool drawable = shape.indirect.valid && common.indexPool.valid() && shape.rows;
+		const bool drawable = shape.indirect.valid && common.indexPool.valid() && shape.rows;
 		// D3D12's layout holds root constants only, so a view's push words name its blocks by ref and by view.
 		// Vulkan's layout reads the shape's addresses.
 		const bool d3d12 = ::RenderGraph::Backend::IsD3D12();
@@ -235,12 +224,8 @@ namespace SceneRenderer::Direct
 					viewBlocksRef = RenderGraph::MakeBufferRef(s.device, version->buffer->GetAPIResource().GetHandle(), 0, std::source_location::current());
 					slot->holds.push_back(std::move(version));
 				}
-			if (!viewBlocksRef || !resources.constantsRef || !resources.blockViews) {
-				drawable = false;
-				static std::atomic<bool> warned{ false };
-				if (!warned.exchange(true))
-					logger::error("[DCLF] D3D12 CPU shadow site: no buffer view ref of the view blocks or the constants, or no SharedData view; its views draw nothing");
-			}
+			if (!viewBlocksRef || !resources.constantsRef || !resources.blockViews)
+				::RenderGraph::Fatal("Drawcall Limit Fix", "the D3D12 CPU shadow site has no buffer view ref of the view blocks or the constants, or no SharedData view");
 		}
 		TracyCZoneEnd(sState);
 		std::optional<ShadowEventCheck> check;
@@ -251,7 +236,7 @@ namespace SceneRenderer::Direct
 				continue;
 			const auto& view = shape.views[latched.index];
 			// A target grown since the shape was made has slices it cannot name.
-			if (view.target >= Draws::kShadowDepthTargets || !targets.depth[view.target] || !targets.valid[view.target] ||
+			if (view.target >= Draws::kShadowDepthTargets || !targets.depth[view.target] ||
 				view.slice >= std::max(1u, targets.layers[view.target]))
 				continue;
 			if (slot->set->List(latched.type).empty())
@@ -279,7 +264,7 @@ namespace SceneRenderer::Direct
 			}
 			bindings.shadowMapRow = mapRow;
 			const bool occlusion = IsOcclusionView(latched.type);
-			CullView cull = occlusion ? OcclusionCullView(latched.type, latched.slot, latched.latch) :
+			CullView cull = occlusion ? CullViewOfLatch(latched.type, latched.slot, latched.latch) :
 			                            ShadowCullView(latched.type, latched.slot, latched.latch, state->sunEntry);
 			cull.strict = state->strict.get();
 			auto& site = NewView(*slot, run, latched.type, cull, false);

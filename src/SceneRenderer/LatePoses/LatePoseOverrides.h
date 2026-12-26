@@ -81,13 +81,6 @@ namespace SceneRenderer::LatePoses
 	bool ConfirmFrame();
 
 	/**
-	 * @brief Main thread, at the update's game-side end, for diagnostics: the search walks the player's tree, which the engine's jobs may
-	 * change until their wait. When the depth commit found nothing under a named root, searches again
-	 * and counts frames where the plugin hid nodes after the depth commit, which the plan cannot follow.
-	 */
-	void CheckAtUpdateEnd();
-
-	/**
 	 * @brief The producer. Applies a_plan to the frame's rows into a_out, cleared first. a_find gives a geometry's rows.
 	 * A skin whose palette block is not the plan's size is left out.
 	 */

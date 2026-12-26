@@ -1,7 +1,6 @@
 // GeometryPort.h's SetupGeometry port: the render thread's PipelineFrame sample and the pure block writers.
 
 #include "SceneRenderer/Shading/GeometryPort.h"
-#include "RenderGraph/Native/WorldPass.h"
 #include "Snapshot/EngineReads.h"
 
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -34,10 +33,7 @@ namespace SceneRenderer::GeometryPort
 		constexpr std::size_t kNiLightFade = 0x134;
 		constexpr std::size_t kNiLightDirection = 0x140;                         // NiDirectionalLight's world direction
 		constexpr Engine::Offset kDirectionalAmbient{ { 390984 }, { 513243 } };  // BSShaderManager::State+0xc8
-		constexpr Engine::Offset kCurrentAccumulator{ { 414600 }, { 527650 } };  // FUN_141480b20's
-		constexpr std::size_t kAccumulatorEye = 0x16c;
-		constexpr Engine::Offset kPosAdjust{ { 388909 }, { 524862 } };  // RendererShadowState (0x14202ab70) +0x35c
-		constexpr Engine::Offset kSsrX{ { 391427 }, { 513554 } };       // Setting values (ConfigureR)
+		constexpr Engine::Offset kSsrX{ { 391427 }, { 513554 } };                // Setting values (ConfigureR)
 		constexpr Engine::Offset kSsrY{ { 391430 }, { 513556 } };
 		constexpr Engine::Offset kSsrAuxiliary{ { 415095 }, { 528149 } };
 		constexpr Engine::Offset kWorldMapVS{ { 414639 }, { 527677 } };
@@ -83,19 +79,13 @@ namespace SceneRenderer::GeometryPort
 		constexpr std::uint32_t kWorldMap = 1u << 18;
 		constexpr std::uint32_t kEyeFlags = 0x21c00u;  // SoftLighting, RimLighting, BackLighting, AmbientSpecular
 
-		// The template pass's numLights: the sun alone, as the engine's main passes carry it.
-		constexpr int kTemplateLights = 1;
-
 		/**
 		 * @brief The descriptor SetupGeometry reads at BSLightingShader+0x94: SetupTechnique's, then the pass rules' raw rule,
-		 * with bits 3-5 set to min(numLights - 1, 7), which is 0 for the template pass.
+		 * with bits 3-5, the lights past the sun, 0 for the template pass.
 		 */
 		std::uint32_t RawTechniqueOf(std::uint32_t a_passDescriptor)
 		{
-			std::uint32_t raw = Extensions::LightingRawTechnique(SetupTechniqueDescriptor(a_passDescriptor));
-			raw &= ~0x38u;
-			raw |= static_cast<std::uint32_t>(std::min(kTemplateLights - 1, 7)) << 3;
-			return raw;
+			return Extensions::LightingRawTechnique(SetupTechniqueDescriptor(a_passDescriptor)) & ~0x38u;
 		}
 
 		/** @brief Whether SetupGeometry writes EyePosition for a raw technique (its bVar13): Envmap, MultilayerParallax, Eye, Specular, 0x21c00. */
@@ -120,7 +110,7 @@ namespace SceneRenderer::GeometryPort
 			std::memcpy(VariableAt(a_out.ps, psLayout, kPSDirLightDirection), a_frame.dirLightDirection, sizeof(a_frame.dirLightDirection));
 			std::memcpy(VariableAt(a_out.ps, psLayout, kPSDirectionalAmbient), a_frame.directionalAmbient, sizeof(a_frame.directionalAmbient));
 			// EyePosition xyz, for the passes that write it, True PBR's AmbientSpecular included.
-			if (WritesEye(a_raw) && a_frame.eye)
+			if (WritesEye(a_raw))
 				std::memcpy(VariableAt(a_out.vs, vsLayout, kVSEyePosition), a_frame.eyePosition, sizeof(a_frame.eyePosition));
 			// AmbientSpecularTintAndFresnelPower, all four, for AmbientSpecular passes where Engine Fixes' patch writes it.
 			if ((a_raw & kAmbientSpecular) && a_frame.ambientSpecularFix)
@@ -134,15 +124,15 @@ namespace SceneRenderer::GeometryPort
 		       std::memcmp(worldMapPS, a_other.worldMapPS, sizeof(worldMapPS)) == 0;
 	}
 
-	PipelineFrame SamplePipelineFrame(bool a_eyeZero)
+	PipelineFrame SamplePipelineFrame()
 	{
 		// The sun: ShadowSceneNode[0]->sunLight. SetupGeometry reads it through BSLight+0x48.
 		const auto* shaderState = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
 		auto* sceneNode = shaderState ? shaderState->shadowSceneNode[0] : nullptr;
-		return SamplePipelineFrame(sceneNode ? sceneNode->GetRuntimeData().sunLight : nullptr, a_eyeZero);
+		return SamplePipelineFrame(sceneNode ? sceneNode->GetRuntimeData().sunLight : nullptr);
 	}
 
-	PipelineFrame SamplePipelineFrame(const RE::BSLight* a_sun, bool a_eyeZero, const float* a_hdr, Units a_units)
+	PipelineFrame SamplePipelineFrame(const RE::BSLight* a_sun, const float* a_hdr, Units a_units)
 	{
 		Snapshot::CopyGroup::Touch("SamplePipelineFrame");
 		// The sun, the DALC and ambient specular, read from engine globals.
@@ -188,18 +178,6 @@ namespace SceneRenderer::GeometryPort
 			frame.directionalAmbient[r * 4 + 3] = ambient[9 + r];
 		}
 
-		// EyePosition (0x1414de12c): the current accumulator's eye less posAdjust, one subtraction a component. In native's RenderWorld
-		// the main accumulator is current and its eye is the world camera's position, which is posAdjust too, so the difference is zero.
-		if (a_eyeZero || ::RenderGraph::Engine::Native::WorldPass::InRenderWorld()) {
-			frame.eye = true;
-			for (auto& c : frame.eyePosition)
-				c = 0.0f;
-		} else if (const auto* accumulator = Global<const std::byte* const>(kCurrentAccumulator)) {
-			frame.eye = true;
-			const float* posAdjust = &Global<const float>(kPosAdjust);
-			for (std::uint32_t c = 0; c < 3; ++c)
-				frame.eyePosition[c] = At<const float>(accumulator, kAccumulatorEye + c * sizeof(float)) - posAdjust[c];
-		}
 		// SSRParams.xyz (0x1414de283): x, then y + x, then the auxiliary-target switch. addss gives the same bits either way round.
 		frame.ssrParams[0] = Global<const float>(kSsrX);
 		frame.ssrParams[1] = Global<const float>(kSsrY) + Global<const float>(kSsrX);
@@ -215,8 +193,7 @@ namespace SceneRenderer::GeometryPort
 		return frame;
 	}
 
-	bool PipelineGeometryConstants(std::uint32_t a_passDescriptor, [[maybe_unused]] std::uint32_t a_renderFlags, const PipelineFrame& a_frame, GeometryConstants& a_out,
-		bool a_forward)
+	bool PipelineGeometryConstants(std::uint32_t a_passDescriptor, const PipelineFrame& a_frame, GeometryConstants& a_out, bool a_forward)
 	{
 		a_out.vs.Reset();
 		a_out.ps.Reset();
@@ -250,26 +227,14 @@ namespace SceneRenderer::GeometryPort
 		return true;
 	}
 
-	void MergeFrameLighting(const PipelineFrame& a_frame, std::array<float, 24>& a_out, std::uint32_t& a_written)
+	void WriteFrameLighting(const PipelineFrame& a_frame, std::array<float, 24>& a_out)
 	{
-		if (!a_frame.sun)
-			return;
-		auto put = [&](std::uint32_t a_index, float a_value) {
-			if ((a_written >> a_index) & 1)
-				return;
-			a_out[a_index] = a_value;
-			a_written |= 1u << a_index;
-		};
 		// FrameLighting's rows: DirLightDirection (0), DirLightColor (1), DirectionalAmbient (2-4), AmbientSpecularTintAndFresnelPower (5).
-		for (std::uint32_t c = 0; c < 3; ++c) {
-			put(c, a_frame.dirLightDirection[c]);
-			put(4 + c, a_frame.dirLightColor[c]);
-		}
-		for (std::uint32_t i = 0; i < 12; ++i)
-			put(8 + i, a_frame.directionalAmbient[i]);
+		std::ranges::copy(a_frame.dirLightDirection, a_out.begin());
+		std::ranges::copy(a_frame.dirLightColor, a_out.begin() + 4);
+		std::ranges::copy(a_frame.directionalAmbient, a_out.begin() + 8);
 		if (a_frame.ambientSpecularFix)
-			for (std::uint32_t c = 0; c < 4; ++c)
-				put(20 + c, a_frame.ambientSpecular[c]);
+			std::ranges::copy(a_frame.ambientSpecular, a_out.begin() + 20);
 	}
 
 }

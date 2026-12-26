@@ -73,8 +73,7 @@ namespace SceneRenderer::Draws
 		ResourceAddresses addresses{};
 		// Community Shaders' SharedData (b5) and FeatureData (b6).
 		std::vector<std::byte> sharedData, featureData;
-		std::uint32_t lookupGeneration = 0, tablesGeneration = 0;
-		TablesContentEpochs tablesOldestContentEpochs;
+		std::uint32_t tablesGeneration = 0;
 		// How far back the shadow journals must keep changes. 0 means send everything whole.
 		std::uint64_t inputsOldestContentEpoch = 0;
 		std::uint64_t materialRowsOldestContentEpoch = 0;
@@ -89,22 +88,13 @@ namespace SceneRenderer::Draws
 		ShadowInputs inputs;
 		std::vector<std::shared_ptr<const void>> bindingOwners;
 		std::shared_ptr<const StreamViews> streams;
-		ConstantArena arena;
 		DrawBindings frameRecord{};  // every texture and sampler except the diffuse
-		// Unique per build. A commit stages the arena only into a buffer that does not already hold this serial.
-		std::uint64_t arenaSerial = 0;
 		KeptView<ShadowMaterialRow> materialRows;
-		// The most draws each mode's inputs can produce. A ranged input draws once per range.
-		std::array<std::uint32_t, kShadowModeCount> modeDraws{};
-		// The same per key slot. This sizes each view's buckets.
-		std::array<std::vector<std::uint32_t>, kShadowModeCount> keySlotDraws;
-		std::vector<std::uint32_t> objectRecord;  // material row per object, or ~0u when it cannot draw
 		// One shadow list for every mode. The kept region comes first, then the per-frame inputs such as face shapes.
-		bool kept = false;
 		KeptView<DrawInput> regionInputs;
 		std::vector<DrawInput> inputList;
 		std::array<std::uint32_t, kShadowModeCount> modeBits{};
-		std::array<std::uint32_t, kShadowModeCount> modeInputs{};
+		std::array<std::uint32_t, kShadowModeCount> modeInputs{};  // how many of them each mode draws, for the report
 		// The main payloads' per-frame tail sits between the region and the shadow inputs in one buffer.
 		// Shadow views scan all of it and their view bits pick their own.
 		std::size_t mainTail = 0;
@@ -131,18 +121,10 @@ namespace SceneRenderer::Draws
 					a_visit(a_input);
 			});
 		}
-		/** @brief The mode's inputs copied into one list, for diagnostics. */
-		std::vector<DrawInput> Flat(std::uint32_t a_mode) const
-		{
-			std::vector<DrawInput> out;
-			out.reserve(ModeInputs(a_mode));
-			ForEachInput(a_mode, [&](const DrawInput& a_input) { out.push_back(a_input); });
-			return out;
-		}
 		GeometryDrawsOut geometries;
 		// A view into the published tables, which outlive the payload.
 		std::span<const Api::VertexStreamRow> streamRows;
-		std::uint32_t skippedTexture = 0, skippedPipeline = 0, deferredTextures = 0, deferredPipelines = 0;
+		std::uint32_t skippedTexture = 0, skippedPipeline = 0, deferredPipelines = 0;
 		// Set members a mode could not draw. This is a defect, because nothing else draws them.
 		std::uint32_t setWaiting = 0;
 		std::string setWaitingFirst;  // the first one, and why
@@ -151,18 +133,10 @@ namespace SceneRenderer::Draws
 		{
 			setWaiting = 0;
 			setWaitingFirst.clear();
-			arena.Reset(kShadowConstantBytes);
 			frameRecord = {};
-			static std::atomic<std::uint64_t> arenaSerials{ 0 };
-			arenaSerial = arenaSerials.fetch_add(1, std::memory_order_relaxed) + 1;
 			materialRows.Reset();
-			modeDraws = {};
-			for (auto& slots : keySlotDraws)
-				slots.clear();
 			bindingOwners.clear();
-			objectRecord.clear();
 			inputList.clear();
-			kept = false;
 			regionInputs = {};
 			mainTail = 0;
 			modeBits = {};
@@ -170,7 +144,7 @@ namespace SceneRenderer::Draws
 			geometries.Reset();
 			streams.reset();
 			streamRows = {};
-			skippedTexture = skippedPipeline = deferredTextures = deferredPipelines = 0;
+			skippedTexture = skippedPipeline = deferredPipelines = 0;
 		}
 	};
 
@@ -199,9 +173,8 @@ namespace SceneRenderer::Draws
 		ShadowIndirectState indirect{};
 		std::vector<ShadowViewLayout> views;
 		std::vector<RowBuckets> rows;  // per view
-		const ShadowPayload* payload = nullptr;
 		// Capacities are sized for these scene bounds, so the revision's draws stay within them.
-		const ShadowBounds* bounds = nullptr;
+		ShadowBounds bounds;
 		ShadowCapacity capacity;
 		std::uint64_t viewBlocks = 0;
 		std::shared_ptr<const ShadowFrame> previous;  // slot capacities only grow from this shape

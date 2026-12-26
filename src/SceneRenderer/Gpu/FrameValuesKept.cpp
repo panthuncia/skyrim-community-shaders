@@ -145,7 +145,7 @@ namespace SceneRenderer
 		claim.continued = claim.own && owner.continues;
 		owner.geometry = a_geometry;
 		owner.generation = a_generation;
-		// A sample that fails clears it again (MarkSampled).
+		// An item that could not be sampled clears it again (MarkSampled).
 		owner.continues = true;
 		return claim;
 	}

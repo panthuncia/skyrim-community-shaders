@@ -69,14 +69,12 @@ namespace SceneRenderer::Draws
 			std::uint32_t generation = 0;
 			bool known = false;  // FadeStateCS updated the listing this frame, so it has a verdict
 			bool visible = false;
-			std::uint32_t lastFrame = 0;  // the last scene frame it was in view
-			std::uint32_t outFrame = 0;   // the scene frame it went out of view
+			std::uint32_t outFrame = 0;  // the scene frame it went out of view
 		};
 		/** @brief An object slot's verdict, for its occupant in the tables it was decoded with. */
 		struct ObjectVisibility
 		{
 			bool visible = false;
-			std::uint32_t lastFrame = 0;
 			std::uint32_t outFrame = 0;
 		};
 		/** @brief A write's node kind. */
@@ -99,7 +97,6 @@ namespace SceneRenderer::Draws
 				bool wide = false;
 			};
 			std::uint32_t frame = 0;        // the scene frame of the batch the writes follow
-			bool full = false;              // every owned root and geometry, not only the changes
 			std::uint64_t publication = 0;  // its nodes are alive while EngineReleases::Alive(publication)
 			std::shared_ptr<const SceneTables> tables;
 			std::shared_ptr<const EntrySpace> candidates;
@@ -127,7 +124,6 @@ namespace SceneRenderer::Draws
 			std::shared_ptr<const SceneTables> tables;  // released only by the render thread
 			std::shared_ptr<const EntrySpace> candidates;
 			std::vector<VisibilityEvent> events;
-			std::vector<std::pair<std::uint8_t, const void*>> firsts;  // (category, node), named while `tables` holds the node
 			Batch* next = nullptr;
 		};
 		/** @brief What a range's last arm was for. Render thread. */

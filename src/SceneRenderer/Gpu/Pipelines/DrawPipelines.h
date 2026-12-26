@@ -354,7 +354,6 @@ namespace SceneRenderer
 			std::shared_ptr<const ConstantTables> tables;
 		};
 		ankerl::unordered_dense::map<PipelineKey, Entry, PipelineKeyHash> entries;
-		std::uint32_t generation = 0;  // a reset of the set starts a new one and every earlier index is stale
 		std::uint64_t revision = 0;
 		std::shared_ptr<const void> setVersion;  // holds every setIndex above
 
@@ -364,7 +363,6 @@ namespace SceneRenderer
 			bool failed = false;
 		};
 		ankerl::unordered_dense::map<ShadowPipelineKey, ShadowEntry, ShadowPipelineKeyHash> shadowEntries;
-		std::uint32_t shadowGeneration = 0;  // a reset of the shadow set starts a new one
 		DXGI_FORMAT shadowFormat = DXGI_FORMAT_UNKNOWN;
 		std::shared_ptr<const void> shadowSetVersion;
 
@@ -659,6 +657,7 @@ namespace SceneRenderer
 		Stats stats;
 
 		friend struct IndirectState GetIndirectState(const PipelineCatalog&);
+		friend std::vector<std::uint32_t> ZGroupsOf(const PipelineCatalog&);
 		friend bool IndirectStateValid(const PipelineCatalog&);
 		friend bool ZGroupPipelineReady(const PipelineCatalog&, std::uint32_t);
 		friend struct ForwardPipelineAccess;  // CatalogFamilyPipelines

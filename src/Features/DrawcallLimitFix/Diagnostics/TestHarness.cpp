@@ -405,7 +405,7 @@ namespace DCLF
 		});
 		Testing::RegisterExitReport([] {
 			const auto moves = SceneRenderer::Extensions::TransformMoveStats();
-			logger::info("[DCLF] transform moves at exit: {} spilled (allocated past the queue), {} dropped while no build drained", moves.spilled, moves.dropped);
+			logger::info("[DCLF] transform moves at exit: {} spilled (allocated past the queue), {} dropped on a full queue", moves.spilled, moves.dropped);
 		});
 	}
 }

@@ -49,11 +49,6 @@ namespace SceneRenderer::Draws
 	constexpr std::uint8_t kObjectStateDecal = 0xF1;
 	constexpr std::uint8_t kObjectStateAbsent = 0xFF;
 
-	// Imports an image for the graph to use in place, in the layout it rests in. Every importer shares the one graph
-	// resource. The slot keeps a_texture alive.
-	FrameAnchors::Texture ImportImage(rhi::Device a_device, ID3D11Texture2D* a_texture, const NativeImageInfo& a_image, org::TextureDescription a_desc,
-		const char* a_name);
-
 	/** @brief The scene's index pool, made by whichever extension sets up first. Null, logged, when its copy program cannot be created. */
 	std::shared_ptr<IndexPool> EnsureIndexPool(SceneBuffers& a_scene, rhi::Device a_device, bool a_small);
 
@@ -94,25 +89,14 @@ namespace SceneRenderer::Draws
 		a_out.push_back(std::move(desc.Epoch(a_epoch)));
 	}
 
-	/** @brief A forward range's back-to-front sort, one dispatch per state class with a forward sub-range. No program means nothing to sort. */
-	struct ForwardSortSource
-	{
-		struct Range
-		{
-			std::uint32_t stagingBase = 0, capacity = 0, countOffset = 0;
-			std::uint32_t options = 0;  // added to the range's kCountOffset
-		};
-		std::shared_ptr<const ComputeProgram> program;
-		std::vector<Range> ranges;
-	};
-	/** @brief Sorts a forward range of a_sequences, the main one or a view's, reading class counts from a_counts. */
-	std::shared_ptr<org::RenderPass> MakeForwardSortPass(Versioned a_sequences, LatchedTarget a_counts, std::function<ForwardSortSource(const org::PassPrepareContext&)> a_source);
+	/** @brief Sorts the main view's decal buckets by engine ordinal, a dispatch per bucket. */
+	std::shared_ptr<org::RenderPass> MakeDecalSortPass(std::shared_ptr<Resources> a_resources);
 
 	/** @brief Sets the row strides in BuildDraws' constants. */
-	inline void SetRowStrides(BuildDrawsConstants& a_constants, bool a_pipelineRows = true)
+	inline void SetRowStrides(BuildDrawsConstants& a_constants)
 	{
 		a_constants.materialRowStride = kMaterialRowBytes;
-		a_constants.pipelineRowStride = a_pipelineRows ? kPipelineRowBytes : 0u;
+		a_constants.pipelineRowStride = kPipelineRowBytes;
 	}
 	/** @brief Writes the installed payload's main parts into a culling latch. */
 	inline void PayloadLatch(const PayloadVersions& a_payload, BuildDrawsLatch& a_latch)

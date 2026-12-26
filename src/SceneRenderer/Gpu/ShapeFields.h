@@ -3,9 +3,11 @@
 // One field list per recorded shape. Whether a kept shape still serves, the key that asks for a remake and the development
 // audit all read the shape's Fields(), so a field cannot be in one of them and missing from another.
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <memory>
+#include <span>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -58,6 +60,11 @@ namespace SceneRenderer
 	bool SameValue(const T& a_left, const T& a_right)
 	{
 		return a_left == a_right;
+	}
+	template <class T>
+	bool SameValue(const std::span<T>& a_left, const std::span<T>& a_right)
+	{
+		return std::ranges::equal(a_left, a_right);
 	}
 	// The same object, whether or not it still lives.
 	template <class T>

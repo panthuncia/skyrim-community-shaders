@@ -58,8 +58,7 @@ namespace SceneRenderer
 	/**
 	 * @brief The engine's frame globals the scene reads, captured by the frame start's game half once per game update, after the engine's
 	 * update and before the culls. Immutable after. The render half adopts its ticket's.
-	 * Scene work reads no engine memory, only the capture its frame carries. Reading it from any other thread without a scope is a defect,
-	 * which is counted and logged once.
+	 * Scene work reads no engine memory, only the capture its frame carries. Reading it from any other thread without a scope is fatal.
 	 */
 	struct FrameGlobals
 	{
@@ -70,8 +69,6 @@ namespace SceneRenderer
 		// [LightingShader] specular and envmap LOD fade thresholds.
 		float specularStart = 0.09f, specularEnd = 0.10f, envmapStart = 0.09f, envmapEnd = 0.10f;
 		float refractionStart = 0.025f, refractionEnd = 0.03f;  // fRefractionLODFade*
-		// SetupTechniqueDescriptor's bytes at 0x2032fdb and 0x2035500.
-		std::uint8_t techniqueByte12 = 0, techniqueByte7 = 0;
 		// GetRenderPasses_ShadowMapOrMask's global (0x2033498): 1 means no caster without kCastShadows, 2 the volumetric copy only.
 		std::uint8_t shadowGlobal = 0;
 		// StaticShadowBits: the main accumulator's deferred-shadow byte at +0x178, and whether it exists.
@@ -85,8 +82,7 @@ namespace SceneRenderer
 		float lodRadiusBase = 0.0f, lodExponentScale = 0.0f, lodPowBase = 0.0f;  // FUN_14147a430's scale: 0x2032e40, 0x2032e54, 0x2032e44
 		std::array<float, 3> eye{};
 		float lodAdjust = 0.0f;
-		// The pipelines' PerGeometry frame (GeometryPort::SamplePipelineFrame) taken here; its eye is zero where Prepass runs (inside
-		// RenderWorld).
+		// The pipelines' PerGeometry frame (GeometryPort::SamplePipelineFrame) taken here.
 		std::shared_ptr<const GeometryPort::PipelineFrame> pipeline;
 		// ExtrasFrame's game inputs (CaptureExtrasInputs): the land blend position and ProjectedUVParams3.
 		std::array<float, 2> landBlend{};
@@ -139,10 +135,8 @@ namespace SceneRenderer
 		 * with a Scope. Null before the world's first.
 		 */
 		static std::shared_ptr<const FrameGlobals> OfUpdate();
-		/** @brief The capture this thread reads: its Scope's, the game half's on the game thread, or the latest adopted on the thread that owns rendering. */
+		/** @brief The capture this thread reads: its Scope's, the game half's on the game thread, or the latest adopted on the thread that owns rendering. Fatal on any other. */
 		static const FrameGlobals& Current();
-		/** @brief Reads since the last call from a thread with neither a scope nor render ownership. The live-read detector's FrameGlobals site holds the count. */
-		static std::uint64_t TakeUnscopedReads();
 
 		/** @brief Binds a capture to this thread for the scene work's frame. Engine reads inside it count as captures (Snapshot/EngineReads.h). */
 		class Scope

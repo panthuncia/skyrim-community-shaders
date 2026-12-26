@@ -76,9 +76,9 @@ namespace SceneRenderer::PulledSource
 				const auto load = std::format("{}({}, {} + {})", PulledRowLoad(type), block.row, block.offset, a_offset);
 				return columns ? "transpose(" + load + ")" : load;
 			};
-			// With eager names set, a member nothing writes is loaded where it is read. Statics loaded at entry hold registers for the whole
+			// A member nothing writes is loaded where it is read. Statics loaded at entry hold registers for the whole
 			// stage, and a large block like Landscape's spills.
-			if (a_rewrite.options->eager && !a_match[5].matched && !a_rewrite.options->eager->contains(name)) {
+			if (!a_match[5].matched && !a_rewrite.options->eager->contains(name)) {
 				out << a_match[1].str() << "#define " << name << " (" << source(offset) << ")" << a_match[8].str() << "\n";
 				++a_rewrite.members;
 				++a_rewrite.lazy;

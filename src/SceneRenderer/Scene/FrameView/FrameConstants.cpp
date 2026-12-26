@@ -24,10 +24,8 @@ namespace SceneRenderer::Scene
 		RefreshCharacterLightView();
 		if (!EngineShaders::Lighting())
 			return;
-		// The frame start's game half took it; its eye is zero, as at this point inside RenderWorld.
-		// A sample without a sun makes nothing and is not kept.
-		const auto& taken = FrameGlobals::Current().pipeline;
-		const GeometryPort::PipelineFrame portFrame = taken ? *taken : GeometryPort::SamplePipelineFrame(false);
+		// The frame start's game half took it. A sample without a sun makes nothing and is not kept.
+		const GeometryPort::PipelineFrame& portFrame = *FrameGlobals::Current().pipeline;
 		++geometryStats.samples;
 		const bool pipelineInputsMoved = portFrame.sun && (!geometryPortFrame || !portFrame.SamePipelineInputs(*geometryPortFrame));
 		if (portFrame.sun) {
@@ -35,10 +33,9 @@ namespace SceneRenderer::Scene
 			PostPipelineFrame(portFrame);
 		}
 		// Versioned only when it differs.
-		FrameLighting frameLighting;
-		std::memcpy(frameLighting.data(), frameCapture.lighting.data(), sizeof(frameLighting));
-		std::uint32_t lightingWritten = 0;
-		GeometryPort::MergeFrameLighting(portFrame, frameLighting, lightingWritten);
+		FrameLighting frameLighting = frameCapture.lighting;
+		if (portFrame.sun)
+			GeometryPort::WriteFrameLighting(portFrame, frameLighting);
 		// The technique rows keep the fog they were made with, so the time of day versions none of them. No engine read.
 		FrameFog frameFog = frameCapture.fog;
 		std::uint32_t fogWritten = 0;
@@ -59,7 +56,7 @@ namespace SceneRenderer::Scene
 					continue;
 				++pipelinesMade;
 				GeometryConstants constants;
-				if (!GeometryPort::PipelineGeometryConstants(view.pipelines[i].passDescriptor, GeometryPort::kMainPassRenderFlags, portFrame, constants, RasterForward(view.pipelines[i].rasterFlags)))
+				if (!GeometryPort::PipelineGeometryConstants(view.pipelines[i].passDescriptor, portFrame, constants, RasterForward(view.pipelines[i].rasterFlags)))
 					continue;
 				++geometryStats.full;
 				auto& held = frameTables.geometryConstants[i];
@@ -81,8 +78,8 @@ namespace SceneRenderer::Scene
 					frameTables.geometryConstantsValid[p] = 0;
 		if (fogWritten)
 			frameCapture.fog = frameFog;
-		if (lightingWritten && std::memcmp(frameLighting.data(), frameCapture.lighting.data(), sizeof(frameLighting)) != 0) {
-			std::memcpy(frameCapture.lighting.data(), frameLighting.data(), sizeof(frameLighting));
+		if (std::memcmp(frameLighting.data(), frameCapture.lighting.data(), sizeof(frameLighting)) != 0) {
+			frameCapture.lighting = frameLighting;
 			++geometryStats.lightingVersions;
 		}
 		++geometryStats.frames;

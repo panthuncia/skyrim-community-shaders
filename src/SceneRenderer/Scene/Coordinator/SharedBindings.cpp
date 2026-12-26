@@ -379,7 +379,7 @@ namespace SceneRenderer::Scene
 		// The view is alive because a member's record names it.
 		auto binding = SharedViewBinding(a_view, kShadowSourceTag, SharedBindings::kShadow);
 		if (binding.pending)
-			return;  // not in the lookups' table until answered, so its casters wait (deferredTextures)
+			return;  // not in the lookups' table until answered, so its casters wait
 		// A rejection is permanent, so neither outcome is asked again.
 		it->second.pending = false;
 		--sb.shadowPending;

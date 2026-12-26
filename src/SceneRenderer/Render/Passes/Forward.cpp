@@ -1,4 +1,4 @@
-// The forward sort for the colour epoch and the views, and the frame slot addresses that draw passes outside IndirectDraws push.
+// The decal buckets' sort for the colour epoch, and the frame slot addresses that draw passes outside IndirectDraws push.
 
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Passes/PassesInternal.h"
@@ -8,86 +8,81 @@
 namespace SceneRenderer::Draws
 {
 	/*
-	 * The colour BuildDraws appends visible forward draws with their view depth to their class's staging half. ForwardSortPass
-	 * sorts each class back to front into its sorted half, which Features/Forward draws after the deferred composite.
+	 * The colour BuildDraws appends visible decals with their sort key to their bucket's staging half. The pass ranks each bucket
+	 * by engine ordinal into its sorted half, which the bucket's plain draw reads.
 	 */
 	namespace
 	{
-		struct ForwardSortBindings
+		struct DecalSortBindings
 		{
 			org::DeclaredViewToken sequences, count;
 		};
 
-		// A dispatch per state class with a forward sub-range.
-		struct ForwardSortFrame
+		// A dispatch per bucket.
+		struct DecalSortFrame
 		{
 			std::shared_ptr<const ComputeProgram> program;
 			std::vector<ForwardSortConstants> constants;
-			std::vector<std::uint32_t> groups;
 		};
 
-		class ForwardSortPass final : public org::TypedRenderGraphPass<ForwardSortPass, ForwardSortFrame, ForwardSortBindings>
+		class DecalSortPass final : public org::TypedRenderGraphPass<DecalSortPass, DecalSortFrame, DecalSortBindings>
 		{
 		public:
-			ForwardSortPass(Versioned a_sequences, LatchedTarget a_counts, std::function<ForwardSortSource(const org::PassPrepareContext&)> a_source) :
-				sequences(std::move(a_sequences)), counts(std::move(a_counts)), source(std::move(a_source)) {}
+			explicit DecalSortPass(std::shared_ptr<Resources> a_resources) :
+				resources(std::move(a_resources)) {}
 
-			ForwardSortBindings Declare(org::PassBuilder& a_builder)
+			DecalSortBindings Declare(org::PassBuilder& a_builder)
 			{
 				a_builder.PreferQueue(org::QueueKind::Graphics);
-				return { a_builder.UnorderedAccess(*sequences).View(),
-					counts.versioned ? a_builder.ShaderResource(*counts.versioned).View() : a_builder.ShaderResource(counts.buffer).View() };
+				return { a_builder.UnorderedAccess(*resources->sequences).View(), a_builder.ShaderResource(*resources->classCounts).View() };
 			}
 
 			void Revision(std::vector<std::uint64_t>&) const {}
 
-			ForwardSortFrame Prepare(const ForwardSortBindings&, const org::PassPrepareContext& a_preparation) const
+			DecalSortFrame Prepare(const DecalSortBindings&, const org::PassPrepareContext& a_preparation) const
 			{
-				ForwardSortFrame prepared{};
-				const auto sorted = source(a_preparation);
-				if (!sorted.program || sorted.ranges.empty())
+				DecalSortFrame prepared{};
+				const auto frame = CurrentFrame(a_preparation, RenderGraphRuntime::Segment::MainOpaque);
+				if (!frame || !frame->classPlan || !BuildsDraws(a_preparation, *resources, RenderGraphRuntime::Segment::MainOpaque))
 					return prepared;
-				prepared.program = sorted.program;
-				for (const auto& range : sorted.ranges) {
-					if (!range.capacity)
+				prepared.program = resources->forwardSort;
+				const auto& plan = *frame->classPlan;
+				for (std::size_t b = 0; b < plan.decals.size(); ++b) {
+					const auto& bucket = plan.decals[b];
+					if (!bucket.capacity)
 						continue;
 					ForwardSortConstants constants{};
-					constants.stagingBase = range.stagingBase;
-					constants.capacity = range.capacity;
+					constants.stagingBase = bucket.first;
+					constants.capacity = bucket.capacity;
 					constants.sequenceStride = static_cast<std::uint32_t>(sizeof(DrawSequence));
-					constants.countOffset = range.countOffset;
-					constants.options = ForwardSortConstants::kCountOffset | range.options;
+					constants.countOffset = plan.DecalCountWord(b) * static_cast<std::uint32_t>(sizeof(std::uint32_t));
 					prepared.constants.push_back(constants);
-					// Full capacity. Threads past the count return.
-					prepared.groups.push_back((range.capacity + kForwardSortGroup - 1) / kForwardSortGroup);
 				}
 				return prepared;
 			}
 
-			static void Record(const ForwardSortBindings& a_bindings, const ForwardSortFrame& a_frame, org::PassRecordContext& a_recording)
+			static void Record(const DecalSortBindings& a_bindings, const DecalSortFrame& a_frame, org::PassRecordContext& a_recording)
 			{
 				if (!a_frame.program || a_frame.constants.empty())
 					return;
 				const std::uint32_t sequencesIndex = a_recording.Index(a_bindings.sequences);
 				const std::uint32_t countIndex = a_recording.Index(a_bindings.count);
-				for (std::size_t r = 0; r < a_frame.constants.size(); ++r) {
-					auto constants = a_frame.constants[r];
+				for (auto constants : a_frame.constants) {
 					constants.sequencesIndex = sequencesIndex;
 					constants.countIndex = countIndex;
-					RecordDispatch(a_recording, *a_frame.program, constants, a_frame.groups[r]);
+					// Full capacity. Threads past the count return.
+					RecordDispatch(a_recording, *a_frame.program, constants, (constants.capacity + kForwardSortGroup - 1) / kForwardSortGroup);
 				}
 			}
 
 		private:
-			Versioned sequences;
-			LatchedTarget counts;
-			std::function<ForwardSortSource(const org::PassPrepareContext&)> source;
+			std::shared_ptr<Resources> resources;
 		};
 	}
 
-	std::shared_ptr<org::RenderPass> MakeForwardSortPass(Versioned a_sequences, LatchedTarget a_counts, std::function<ForwardSortSource(const org::PassPrepareContext&)> a_source)
+	std::shared_ptr<org::RenderPass> MakeDecalSortPass(std::shared_ptr<Resources> a_resources)
 	{
-		return std::make_shared<ForwardSortPass>(std::move(a_sequences), std::move(a_counts), std::move(a_source));
+		return std::make_shared<DecalSortPass>(std::move(a_resources));
 	}
 
 	std::array<std::uint32_t, kFramePushWords> MainFramePushWords(std::uint64_t a_frameConstants, RenderGraph::BufferRef a_frameConstantsRef, const FrameBlockViews* a_blocks)

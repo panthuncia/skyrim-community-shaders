@@ -364,11 +364,7 @@ namespace SceneRenderer
 
 		try {
 			const std::uint64_t sequence = rv.assembler.Seal(std::move(draft));
-			{
-				const std::lock_guard lock(rv.emptyMutex);
-				for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e)
-					rv.emptyRecordings[e] = { sequence, std::move(whyEmpty[e]) };
-			}
+			rv.emptyRecordings = std::make_shared<const EmptyRecordings>(EmptyRecordings{ sequence, std::move(whyEmpty) });
 			rv.revisionVersions = versions;
 			rv.revisionLayout = rv.layout;
 			++rv.seals;

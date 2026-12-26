@@ -129,7 +129,6 @@ namespace SceneRenderer
 			const auto& conditions = next.build->Conditions();
 			next.cpuPipeline = conditions.cpuPipeline;
 		}
-		next.claims = true;
 		next.shadowCandidates = ShadowViews::Rendered().Candidates();
 		next.mainKnown = mainEpochInputs.known;
 		next.viewport = mainEpochInputs.viewport;
@@ -229,13 +228,10 @@ namespace SceneRenderer
 				                                                                                                                    "stale";
 				// Why no recording: the reason the builder gave when it sealed this revision, or else its last one's.
 				std::string why;
-				if (!recorded) {
-					const std::lock_guard lock(s.revisions.emptyMutex);
-					if (const auto& empty = s.revisions.emptyRecordings[owner]; !empty.why.empty())
-						why = empty.sequence == active->Sequence() ?
-						          fmt::format(", none at its seal: {}", empty.why) :
-						          fmt::format(", none at the builder's last seal (revision {}, this one {}): {}", empty.sequence, active->Sequence(), empty.why);
-				}
+				if (const auto* empty = adopted ? adopted->emptyRecordings.get() : nullptr; !recorded && empty && !empty->why[owner].empty())
+					why = empty->sequence == active->Sequence() ?
+					          fmt::format(", none at its seal: {}", empty->why[owner]) :
+					          fmt::format(", none at the builder's last seal (revision {}, this one {}): {}", empty->sequence, active->Sequence(), empty->why[owner]);
 				inputs = fmt::format(" [shape {}, recording {}{}]", active->Fragment(R::kShapeSlot + e) != nullptr, recording, why);
 			}
 			epochs += fmt::format("{}{} {}{}{}", e ? ", " : "", EpochTraitsOf(e).name,

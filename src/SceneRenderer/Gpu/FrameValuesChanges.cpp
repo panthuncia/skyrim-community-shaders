@@ -70,22 +70,6 @@ namespace SceneRenderer
 		a_job.changesReady->Open();
 	}
 
-	void FrameValues::Impl::LoseChanges(const Job& a_job)
-	{
-		if (!a_job.changesReady)
-			return;
-		// What this upload was to send reaches the GPU with a later one, so that one may change any row.
-		auto& c = drawnChanges;
-		c.placements.journal = c.palettes.journal = c.shading.journal = 0;
-		if (a_job.changesReady->IsOpen())
-			return;
-		c.upload = a_job.seq;
-		c.placements.all = c.palettes.all = c.shading.all = a_job.seq;
-		c.rows = nullptr;
-		c.paletteRows = nullptr;
-		a_job.changesReady->Open();
-	}
-
 	void FrameValues::AfterValues(std::function<void(const DrawnChanges&)> a_then)
 	{
 		auto& s = *impl;

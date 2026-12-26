@@ -20,11 +20,11 @@ namespace SceneRenderer::Extensions
 	/**
 	 * @brief Kept shadow build thread only. Takes every material whose texture transform moved since the last call.
 	 * The kept build rewrites rows on events, so it needs every move. The plain build rereads every row and drains nothing.
-	 * Returns true when moves were dropped, because hooks stop queueing while nothing drains. The caller then treats every material as moved.
+	 * Returns true when moves were dropped, because the hooks queue no more into a full queue. The caller then treats every material as moved.
 	 */
 	bool DrainTransformMoves(std::vector<const RE::BSShaderMaterial*>& a_out);
 
-	/** @brief Transform move counts since startup: moves the full queue allocated for, and moves dropped while nothing drained. */
+	/** @brief Transform move counts since startup: moves the full queue allocated for, and moves a full queue did not take. */
 	struct TransformMoveCounts
 	{
 		std::uint64_t spilled = 0;

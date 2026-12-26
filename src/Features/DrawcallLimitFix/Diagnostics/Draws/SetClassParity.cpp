@@ -284,7 +284,7 @@ namespace DCLF::Diagnostics
 		if ((state.setClassEpochs++ % Reports::kInterval) != Reports::kInterval / 2)
 			return;
 		const auto& resources = a_epoch.resources;
-		if (!resources || !resources->countD3D11 || !resources->classCounts)
+		if (!resources || !resources->count || !resources->classCounts)
 			return;
 		// The adopted revision's shape and its sub-ranges.
 		const auto& active = DrawsView::Get().revisions.active;
@@ -322,7 +322,7 @@ namespace DCLF::Diagnostics
 		for (const auto& input : payload.body->inputList)
 			note(input);
 		armed.sequences = Staging(sequencesView);
-		armed.count = Staging(resources->countD3D11.get());
+		armed.count = Staging(WrappedVersion::WrapWords(*resources->count).get());
 		armed.classCounts = Staging(classCountsView);
 		armed.armedEpoch = state.setClassEpochs - 1;
 		armed.framesLeft = kReadDelay;

@@ -438,8 +438,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 				return "movie";
 			case ParkReason::Interface:
 				return "interface";
-			case ParkReason::UnrenderedUpdate:
-				return "unrendered update";
 			default:
 				return "unknown";
 			}

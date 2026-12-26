@@ -240,6 +240,6 @@ namespace SceneRenderer::Draws
 		if (!entry.taken)
 			return nullptr;
 		a_variant = VariantNow(entry);
-		return Direct::TakeWaterRun(a_range, a_variant, AlternateNow(entry));
+		return Direct::TakeWaterRun(a_range, AlternateNow(entry));
 	}
 }

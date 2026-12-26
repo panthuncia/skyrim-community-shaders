@@ -11,38 +11,6 @@ namespace SceneRenderer
 {
 	namespace Draws
 	{
-		/**
-		 * @brief Trims a_row to a_words buckets. Buckets with claimed draws come first, then as many others as fit.
-		 * Dropping a bucket with claimed draws is a defect, counted in a_lost.
-		 */
-		RowBuckets TrimmedRow(const RowBuckets& a_row, std::uint32_t a_words, std::span<const std::uint32_t> a_draws, std::uint64_t& a_lost)
-		{
-			if (a_row.pipelines.size() <= a_words)
-				return a_row;
-			std::vector<std::uint64_t> need(a_row.pipelines.size(), 0);
-			for (std::size_t k = 0; k < a_row.bucketOfSlot.size() && k < a_draws.size(); ++k)
-				if (a_row.bucketOfSlot[k] != Lookups::kNone)
-					need[a_row.bucketOfSlot[k]] += a_draws[k];
-			std::vector<std::uint32_t> order(a_row.pipelines.size());
-			std::iota(order.begin(), order.end(), 0u);
-			std::stable_partition(order.begin(), order.end(), [&](std::uint32_t a_bucket) { return need[a_bucket] != 0; });
-			std::vector<std::uint32_t> newOf(a_row.pipelines.size(), Lookups::kNone);
-			RowBuckets out;
-			for (std::size_t n = 0; n < order.size(); ++n) {
-				if (n >= a_words) {
-					a_lost += need[order[n]];
-					continue;
-				}
-				newOf[order[n]] = static_cast<std::uint32_t>(out.pipelines.size());
-				out.pipelines.push_back(a_row.pipelines[order[n]]);
-			}
-			out.bucketOfSlot = a_row.bucketOfSlot;
-			for (auto& bucket : out.bucketOfSlot)
-				if (bucket != Lookups::kNone)
-					bucket = newOf[bucket];
-			return out;
-		}
-
 		RowBuckets BucketsOfRow(std::span<const std::uint32_t> a_row, const ShadowIndirectState& a_indirect)
 		{
 			RowBuckets out;
@@ -217,9 +185,6 @@ namespace SceneRenderer
 
 	std::shared_ptr<ShadowFrame> Draws::MakeShadowShape(const ShadowResources& a_resources, const ShadowShapeInputs& a_in)
 	{
-		// A revision's shape has no payload, so the scene's bound sizes it.
-		static const ShadowPayload kNoPayload;
-		const auto& payload = a_in.payload ? *a_in.payload : kNoPayload;
 		auto frame = std::make_shared<ShadowFrame>();
 		frame->resourceHeap = a_in.resourceHeap;
 		frame->samplerHeap = a_in.samplerHeap;
@@ -228,53 +193,18 @@ namespace SceneRenderer
 		frame->latchLayout = a_in.latchLayout;
 		frame->slotLayouts = a_in.slotLayouts;
 		const ShadowCapacity& sizing = a_in.capacity;
-		std::vector<RowBuckets> rows;
-		rows.reserve(a_in.rows.size());
-		std::uint64_t lost = 0;
-		for (std::size_t v = 0; v < a_in.rows.size(); ++v) {
-			const auto m = v < a_in.views.size() ? a_in.views[v].modeIndex : 0u;
-			const auto& draws = a_in.payload || !a_in.bounds ? payload.keySlotDraws[m] : a_in.bounds->keySlotDraws[m];
-			rows.push_back(TrimmedRow(a_in.rows[v], sizing.bucketCountWords, draws, lost));
-		}
-		if (lost) {
-			static std::uint32_t reported = 0;
-			if (reported++ < 8)
-				logger::error("[DCLF] {} claimed shadow draws past the bucket counts' {} words: a claim past the set it was sealed with", lost,
-					sizing.bucketCountWords);
-		}
-		frame->rows = std::make_shared<const std::vector<RowBuckets>>(rows);
+		// ReserveShadowLatch asks for a word per key slot, and a row has no more buckets than key slots.
+		for (const auto& row : a_in.rows)
+			if (row.pipelines.size() > sizing.bucketCountWords)
+				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("a shadow row of {} buckets past the counts' {} words", row.pipelines.size(), sizing.bucketCountWords));
+		frame->rows = std::make_shared<const std::vector<RowBuckets>>(a_in.rows);
 		const std::uint64_t viewBlocks = a_in.viewBlocks;
-		std::vector<std::uint32_t> slotDraws;
 		for (std::size_t v = 0; v < a_in.views.size(); ++v) {
 			const auto& view = a_in.views[v];
 			const auto* previous = PreviousView(a_in.previous, view.slot);
-			// Size from the payload's draws and the scene's bound, within the slot.
-			// The payload can exceed the bound for an object changed since the bound was read.
-			const std::uint32_t m = view.modeIndex;
-			const auto& own = payload.keySlotDraws[m];
-			slotDraws.assign(own.begin(), own.end());
-			std::uint32_t draws = payload.modeDraws[m];
-			// Use the bound when it fits the slot. Else use the payload's own draws, which fit the set the claims were made under.
-			if (a_in.bounds) {
-				const auto& bound = a_in.bounds->keySlotDraws[m];
-				std::vector<std::uint32_t> merged(slotDraws);
-				if (bound.size() > merged.size())
-					merged.resize(bound.size(), 0u);
-				std::uint64_t total = 0;
-				for (std::size_t k = 0; k < merged.size(); ++k) {
-					if (k < bound.size())
-						merged[k] = std::max(merged[k], bound[k]);
-					total += merged[k];
-				}
-				const std::uint32_t boundDraws = std::max(draws, a_in.bounds->modeDraws[m]);
-				if (boundDraws <= sizing.sequenceDraws && total <= ShadowSlotSequences(sizing.sequenceDraws)) {
-					slotDraws = std::move(merged);
-					draws = boundDraws;
-				}
-			}
-			const std::uint32_t capacity = ShadowViewCapacity(previous ? previous->capacity : 0, draws, sizing.sequenceDraws);
+			const std::uint32_t capacity = ShadowViewCapacity(previous ? previous->capacity : 0, a_in.bounds.modeDraws[view.modeIndex], sizing.sequenceDraws);
 			auto& out = frame->views.emplace_back(FrameViewOf(view, capacity, a_resources, sizing, viewBlocks));
-			out.buckets = SizeShadowBuckets(rows[v], slotDraws, previous, ShadowSlotSequences(sizing.sequenceDraws));
+			out.buckets = SizeShadowBuckets(a_in.rows[v], a_in.bounds.keySlotDraws[view.modeIndex], previous, ShadowSlotSequences(sizing.sequenceDraws));
 		}
 		// Latched copies per view. Blocks come from the latch, draw and bucket counts are zeroed, then the commit's values apply.
 		if (a_in.zeros) {
@@ -318,7 +248,7 @@ namespace SceneRenderer
 		const void* key = a_resources.constants.get();
 		if (!targets || std::find(targets->begin(), targets->end(), key) == targets->end())
 			return out;
-		// Same order as LatchShadowCsBlocks: the frame record, SharedData, then FeatureData when CS has it.
+		// Same order as LatchShadowConstants: the frame record, SharedData, then FeatureData when CS has it.
 		const auto blocks = ShadowArenaBlocksOf();
 		std::size_t used = 0;
 		for (const auto& [offset, bytes] : { std::pair{ kShadowFrameRecordOffset, static_cast<std::uint32_t>(sizeof(DrawBindings)) },

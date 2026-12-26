@@ -8,7 +8,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <string>
 
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
@@ -58,10 +57,7 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kVSFirstVariable[3] = { kVSHighDetailRange, kVSLeftEyeCenter, kVSWorld };
 	inline constexpr std::uint32_t kPSFirstVariable[3] = { kPSFogColor, kPSLODTexParams, kPSDirLightDirection };
 
-	// PerGeometry variables that are frame globals, the same in every pipeline: DirLightDirection, DirLightColor, DirectionalAmbient,
-	// AmbientSpecularTintAndFresnelPower and AmbientColor. CS_DCLF_PERSISTENT_PARITY checks this.
 	inline constexpr std::uint32_t kVSEyePosition = 2;
-	inline constexpr std::uint32_t kPSFrameGeometry[5] = { 3, 4, 5, 6, 18 };
 	// The bindless pixel stage reads these from DCLFFrameLighting in PS b13, so no pipeline's block changes with the sun.
 	inline constexpr std::uint32_t kFrameLightingRegister = 13;
 	inline constexpr std::uint32_t kFrameLightingRows = 6;
@@ -84,11 +80,6 @@ namespace SceneRenderer
 	/** @brief Whether two PerGeometry evaluations agree in everything a DCLF_BINDLESS draw reads from the pipeline's block. */
 	bool SameBindlessGeometry(const GeometryConstants& a_a, const GeometryConstants& a_b);
 
-	/**
-	 * @brief Merges a PS PerGeometry block's frame lighting into a_out where a_written lacks it.
-	 * Techniques write different components, so the frame merges every evaluation.
-	 */
-	void MergeFrameLighting(const ConstantBlock& a_ps, FrameLighting& a_out, std::uint32_t& a_written);
 	/** @brief Merges the vertex fog a technique writes into a_out where a_written lacks it. */
 	void MergeFrameFog(const TechniqueConstants& a_technique, FrameFog& a_out, std::uint32_t& a_written);
 	/** @brief Copies a_from's fog floats into a_to, so a technique row keeps the fog it was made with. */
@@ -109,23 +100,6 @@ namespace SceneRenderer
 	/** @brief Packs a constant group into a cbuffer layout using a constant table, reflected or fixed. Unwritten components become 0. Returns bytes spanned. */
 	std::size_t PackConstantGroup(const ConstantBlock& a_block, const StageLayout& a_layout, std::span<const std::uint8_t> a_table, std::uint64_t a_variables,
 		std::uint32_t a_firstVariable, std::span<std::byte> a_out);
-
-	/** @brief Where the per-object PerGeometry variables land in a group packed once per pipeline, in floats. ~0 means not declared. */
-	struct GeometryPatchOffsets
-	{
-		std::uint32_t vsWorld = ~0u, vsWorldSize = 0;
-		std::uint32_t vsPreviousWorld = ~0u, vsPreviousWorldSize = 0;
-		std::uint32_t psMaterialData = ~0u, psMaterialDataSize = 0;
-		std::uint32_t psEmitColor = ~0u, psEmitColorSize = 0;
-		std::uint32_t psSSRParams = ~0u, psSSRParamsSize = 0;
-		// The feature block's variables, in its order, a word each at most.
-		std::array<std::uint32_t, 8> vsBlock{ ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u };
-		std::array<std::uint32_t, 8> vsBlockSize{};
-		std::uint32_t vsLandBlendParams = ~0u, vsLandBlendParamsSize = 0;
-		std::uint32_t vsTextureProj = ~0u, vsTextureProjSize = 0;
-		std::array<std::uint32_t, 3> psProjectedUVParams{ ~0u, ~0u, ~0u };
-		std::array<std::uint32_t, 3> psProjectedUVParamsSize{};
-	};
 
 	/**
 	 * @brief The ProjectedUV projection, row-major: the engine's fixed rotation about Z, from absolute world space. SetupGeometry moves it
@@ -162,8 +136,6 @@ namespace SceneRenderer
 	 * (kExtraRow*), as SetupGeometry's ProjectedUV block and FUN_1414e00c0 make them, and returns the kTextureProj* they are for.
 	 */
 	float WriteProjectedRows(const SceneCapture::LeafView& a_leaf, const SceneCapture::PropertyRecord& a_property, std::uint32_t a_technique, std::span<float, kExtraRows * 4> a_rows);
-
-	GeometryPatchOffsets GeometryPatchOffsetsOf(std::span<const std::uint8_t> a_vsTable, std::span<const std::uint8_t> a_psTable);
 
 	/**
 	 * @brief One object's record: what changes with its structure. Placement and shading have their own rows,
@@ -342,7 +314,7 @@ namespace SceneRenderer
 	constexpr PaletteRows PaletteRowsOf(std::uint32_t a_offset, std::uint32_t a_rows) { return { 2 * a_offset, 2 * a_offset + a_rows }; }
 
 	/** @brief Fills one placement from the same inputs PatchObjectGeometry uses. */
-	void BuildObjectRecord(const SceneTables& a_tables, std::uint32_t a_objectIndex, std::uint32_t a_renderFlags, BindlessObject& a_out);
+	void BuildObjectRecord(const SceneTables& a_tables, std::uint32_t a_objectIndex, BindlessObject& a_out);
 
 	/** @brief The packed dword offset of a block's float, or ~0 when no variable covers it. */
 	std::uint32_t PackedPositionOf(const StageLayout& a_layout, std::span<const std::uint8_t> a_table, std::uint64_t a_variables, std::uint32_t a_firstVariable,

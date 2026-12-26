@@ -189,8 +189,6 @@ namespace SceneRenderer
 		void RequireView(GrowthBuild& a_build, ViewResources& a_view, std::uint32_t a_slots, std::uint32_t a_buckets, std::uint32_t a_draws, std::uint32_t a_classMapWords);
 		/** @brief Imports a DepthTarget view's target, kPOST_ZPREPASS_COPY, again whenever it changes. */
 		bool ImportViewDepthTarget(ViewKind a_kind);
-		/** @brief Whether a LodTechniques view has the object's forward pipeline ready. */
-		bool LodPhaseReady(std::uint8_t a_phase, const SceneTables& a_tables, std::uint32_t a_slot) const;
 		/** @brief Imports a ColourWithOwnDepth view's engine target with DCLF's own depth, again whenever it changes. */
 		bool ImportViewColourTarget(ViewKind a_kind, ID3D11Texture2D* a_texture);
 		/** @brief An Owned view's colour array and depth, made once its target formats are set. */
@@ -288,7 +286,6 @@ namespace SceneRenderer
 		std::uint32_t shadowVolumesLatched = 0;
 		// The volumes of the last view commit that takes them (TakesShadowVolumes), clamped to its layout.
 		std::vector<GpuShadowVolume> viewShadowVolumes;
-		ZBucketPlan zBucketPlan;
 		std::vector<std::uint32_t> zBucketZeros;
 		std::vector<std::uint32_t> classCountZeros;
 
@@ -383,7 +380,7 @@ namespace SceneRenderer
 
 		bool Setup(const Draws::Capture& a_capture, bool a_depthOnly = false);
 		bool CreateMainBuffers(Resources& a_state, org::GraphHost& a_host, rhi::Device a_device);
-		bool ImportMainTargets(Resources& a_state, const Draws::Capture& a_capture, rhi::Device a_device, const D3D11_TEXTURE2D_DESC& a_target,
+		bool ImportMainTargets(Resources& a_state, const Draws::Capture& a_capture, const D3D11_TEXTURE2D_DESC& a_target,
 			const TargetFormats& a_targets);
 	};
 }

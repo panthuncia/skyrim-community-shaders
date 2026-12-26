@@ -247,7 +247,7 @@ namespace SceneRenderer
 					// Read through device addresses, but declared so the graph orders them after their uploads.
 					a_builder.ShaderResource(resources->frameConstants ? resources->frameConstants : main.frameConstants, noViews);
 					// A view with its own frame constants also has its own copies of the main frame buffers.
-					if (const auto frameBuffers = resources->frameBuffers.Load())
+					if (const auto& frameBuffers = view.frameBuffers)
 						for (const auto& frameBuffer : *frameBuffers)
 							a_builder.ShaderResource(frameBuffer.copy, noViews);
 					if (scene.vertexStream)
@@ -421,7 +421,7 @@ namespace SceneRenderer
 					Register(a_graph, id(traits.blocks), resources->blocks);
 					if (resources->frameConstants)
 						Register(a_graph, id("frame-constants"), resources->frameConstants);
-					if (const auto frameBuffers = resources->frameBuffers.Load())
+					if (const auto& frameBuffers = view.frameBuffers)
 						for (const auto& frameBuffer : *frameBuffers)
 							Register(a_graph, id(fmt::format("frame-buffer.t{}", frameBuffer.textureRegister)), frameBuffer.copy);
 					if (view.depth)
@@ -453,8 +453,11 @@ namespace SceneRenderer
 
 			std::shared_ptr<org::RenderPass> ViewLatchedCopies(const Api::PassContext& a_context)
 			{
-				const auto& resources = a_context.View();
-				return MakeLatchedCopiesPass(a_context.Conditions(), [resources, scene = a_context.Main()->scene] { return ViewLatchedTargets(*resources, *scene); }, [kind = resources->traits->kind](const org::PassPrepareContext& a_preparation) {
+				auto view = ViewBuildOf(a_context);
+				if (!view.resources)
+					return nullptr;
+				const auto kind = view.resources->traits->kind;
+				return MakeLatchedCopiesPass(a_context.Conditions(), [view = std::move(view), scene = a_context.Main()->scene] { return ViewLatchedTargets(view, *scene); }, [kind](const org::PassPrepareContext& a_preparation) {
 					const auto frame = CurrentViewFrame(a_preparation, kind);
 					return frame ? LatchedSource{ frame, frame->latched } : LatchedSource{}; });
 			}
@@ -556,27 +559,28 @@ namespace SceneRenderer
 			       (!a_view.resources->traits->depthPass || (a_main.nativeDepth && a_main.native[0] && a_main.native[1]));
 		}
 
-		std::vector<LatchedTarget> ViewLatchedTargets(const ViewResources& a_view, const SceneBuffers& a_scene)
+		std::vector<LatchedTarget> ViewLatchedTargets(const ViewBuild& a_build, const SceneBuffers& a_scene)
 		{
-			std::vector<LatchedTarget> out{ { a_view.count, nullptr }, { a_view.blocks, nullptr } };
-			if (a_view.retestDispatch)
-				out.push_back({ a_view.retestDispatch, nullptr });
-			if (a_view.pyramid)
-				out.push_back({ a_view.pyramid->counter, nullptr });
-			if (a_view.frameConstants)
-				out.push_back({ a_view.frameConstants, nullptr });
-			if (const auto frameBuffers = a_view.frameBuffers.Load())
+			const auto& view = *a_build.resources;
+			std::vector<LatchedTarget> out{ { view.count, nullptr }, { view.blocks, nullptr } };
+			if (view.retestDispatch)
+				out.push_back({ view.retestDispatch, nullptr });
+			if (view.pyramid)
+				out.push_back({ view.pyramid->counter, nullptr });
+			if (view.frameConstants)
+				out.push_back({ view.frameConstants, nullptr });
+			if (const auto& frameBuffers = a_build.frameBuffers)
 				for (const auto& frameBuffer : *frameBuffers)
 					out.push_back({ frameBuffer.copy, nullptr });
 			std::array<bool, Extensions::kDrawFamilies> families{};
 			for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d)
-				families[d] = FamilySetUp(a_scene, static_cast<Api::DrawFamily>(d)) && a_view.faceLists[d][0];
-			out.push_back({ nullptr, a_view.bucketCounts });
-			for (std::uint32_t f = 0; f < a_view.traits->faces; ++f) {
+				families[d] = FamilySetUp(a_scene, static_cast<Api::DrawFamily>(d)) && view.faceLists[d][0];
+			out.push_back({ nullptr, view.bucketCounts });
+			for (std::uint32_t f = 0; f < view.traits->faces; ++f) {
 				for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d)
 					if (families[d]) {
-						out.push_back({ a_view.faceRows[d][f], nullptr });
-						out.push_back({ nullptr, a_view.faceLists[d][f] });
+						out.push_back({ view.faceRows[d][f], nullptr });
+						out.push_back({ nullptr, view.faceLists[d][f] });
 					}
 			}
 			return out;

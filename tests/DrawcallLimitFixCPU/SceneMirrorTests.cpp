@@ -69,6 +69,7 @@ namespace RE
 }
 
 #include "SceneRenderer/EngineAccess/Capture/HiddenSweepRules.h"
+#include "SceneRenderer/EngineAccess/Capture/SceneRecords.cpp"
 #include "SceneRenderer/Scene/Model/SceneMirror.cpp"
 
 #include <cassert>
@@ -76,46 +77,10 @@ namespace RE
 #include <cstdlib>
 
 using namespace SceneRenderer;
+using SceneCapture::AlphaRecord;
 using SceneCapture::GeometryRecord;
 using SceneCapture::NodeRecord;
 using SceneCapture::PropertyRecord;
-
-namespace SceneRenderer::SceneCapture
-{
-	// Of the fields an update carries, the tests read these.
-	void NodeRecord::Assign(const NodeRecord& a_from, std::uint32_t a_fields)
-	{
-		if (a_fields & kChildren)
-			children = a_from.children;
-		if (a_fields & kSwitch)
-			switchIndex = a_from.switchIndex;
-		if (a_fields & kHidden)
-			flags = (flags & ~1u) | (a_from.flags & 1u);
-	}
-	void GeometryRecord::Assign(const GeometryRecord& a_from, std::uint32_t a_fields)
-	{
-		if (a_fields & kSkin) {
-			skin = a_from.skin;
-			skinPartition = a_from.skinPartition;
-			mesh = a_from.mesh;
-		}
-		if (a_fields & (kSkin | kDismember))
-			shown = a_from.shown;
-	}
-	void PropertyRecord::Assign(const PropertyRecord& a_from, std::uint32_t a_fields)
-	{
-		if (a_fields & kFlags)
-			flags = a_from.flags;
-	}
-	void AlphaRecord::Assign(const AlphaRecord&, std::uint32_t) {}
-	std::uint32_t GeometryRecord::Differ(const GeometryRecord& a_other) const
-	{
-		return (skin != a_other.skin || skinPartition != a_other.skinPartition ? kSkin : 0u) | (shown != a_other.shown ? kDismember : 0u) |
-		       (property != a_other.property ? kProperty : 0u);
-	}
-	std::uint32_t PropertyRecord::Differ(const PropertyRecord& a_other) const { return flags != a_other.flags ? kFlags : 0u; }
-	std::uint32_t AlphaRecord::Differ(const AlphaRecord&) const { return 0; }
-}
 
 namespace
 {
@@ -500,10 +465,81 @@ namespace
 		Check(judge(true, 28) == Verdict::Outranked, "a read between an older capture and the store");
 		Check(judge(true, 40) == Verdict::Differs, "a read after both");
 	}
+
+	/** @brief a_full differs from an empty record in every field. Each one that is copied over no longer does. */
+	template <class Record>
+	void EveryFieldIsCopied(const Record& a_full, std::uint32_t a_uncompared = 0)
+	{
+		Record record;
+		Check(a_full.Differ(record) == (((1u << Record::kFieldCount) - 1) & ~a_uncompared), "a field's change isn't seen");
+		for (std::uint32_t n = 0; n < Record::kFieldCount; ++n) {
+			record.Assign(a_full, 1u << n);
+			Check(!(a_full.Differ(record) & (1u << n)), "a field isn't copied");
+		}
+		Check(!a_full.Differ(record), "the copied fields undo each other");
+	}
+
+	void RecordsCopyEveryField()
+	{
+		NodeRecord node;
+		node.parent = node.rtti = node.userData = node.switchChild = node.treeLodSwitch = kA;
+		node.kind = SceneCapture::kKindGeometry;
+		node.gate = 1;
+		node.flags = 1u | NodeRecord::RecordFlags(node.kind);
+		node.formType = 1;
+		node.formID = 1;
+		node.actor = node.controllers = node.body = node.switchCurrent = node.emittance = true;
+		node.children = { kB };
+		node.captured = { kC };
+		node.switchIndex = 1;
+		node.switchFlags = 1;
+		node.bsx = 1;
+		node.facts = 1;
+		node.currentFade = node.fadeAmount = 0.5f;
+		node.fadeLevel = node.fadeDoor = node.fade109 = node.fadeType = 1;
+		node.fadeNear = node.fadeFar = 1.0f;
+		EveryFieldIsCopied(node, NodeRecord::kName);
+
+		GeometryRecord geometry;
+		geometry.type = 1;
+		geometry.ownBuffers = true;
+		geometry.rendererData = geometry.skin = geometry.skinRtti = geometry.skinPartition = geometry.skinData = kA;
+		geometry.property = geometry.alpha = geometry.layerProperty = geometry.altIndexList = kB;
+		const auto buffer = static_cast<ID3D11Buffer*>(const_cast<void*>(kC));
+		geometry.vertexBuffer = geometry.indexBuffer = geometry.altIndexBuffer = buffer;
+		geometry.vertexDesc = geometry.shapeVertexDesc = 1;
+		geometry.vertexCount = geometry.triangleCount = geometry.boneCount = geometry.altPrimCount = 1;
+		geometry.levelEnds[1][1] = 1;
+		geometry.particles.capacity = 1;
+		geometry.mesh = { std::shared_ptr<const void>(), static_cast<const SkinMesh*>(kA) };
+		geometry.shown = { 1 };
+		geometry.extraValues[1] = 1;
+		geometry.multiParams.back() = 1.0f;
+		geometry.ranges.resize(1);
+		EveryFieldIsCopied(geometry);
+
+		PropertyRecord property;
+		property.rtti = property.material = property.diffuseView = property.fadeNode = property.emissive = kA;
+		property.flags = 1;
+		property.materialAlpha = property.alpha = 0.5f;
+		property.feature = 1;
+		property.contributorBits = 1;
+		property.emptyOverlay = property.controllers = property.shadowPasses = property.effectData = property.blockOut = true;
+		property.projected.back() = property.landBlend.back() = 1.0f;
+		EveryFieldIsCopied(property);
+
+		AlphaRecord alpha;
+		alpha.flags = 1;
+		alpha.threshold = 1;
+		alpha.rtti = kA;
+		alpha.controllers = true;
+		EveryFieldIsCopied(alpha);
+	}
 }
 
 int main()
 {
+	RecordsCopyEveryField();
 	AReadHiddenBit();
 	AnAttachTakesItsSlot();
 	AParentCapturedLater();
