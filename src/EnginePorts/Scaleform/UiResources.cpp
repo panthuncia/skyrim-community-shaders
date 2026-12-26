@@ -742,6 +742,10 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		const auto textureVtable = REL::RelocationID(292188, 243114).address();
 		std::memcpy(g_textureVtable.data(), reinterpret_cast<void* const*>(textureVtable) - 1, sizeof(g_textureVtable));
 		std::memcpy(g_targetVtable.data(), reinterpret_cast<void* const*>(textureVtable + kTargetVtableOffset) - 1, sizeof(g_targetVtable));
+		// The target's vtable is found by its distance from the texture's, so both are checked by a function each must hold.
+		if (g_textureVtable[1 + 3] != reinterpret_cast<void*>(REL::RelocationID(82940, 85058).address()) ||
+			g_targetVtable[1 + 1] != reinterpret_cast<void*>(REL::RelocationID(82861, 84982).address()))
+			RenderGraph::Fatal("Scaleform", "GFx's texture or render target vtable is not the one CS copies");
 		void** texture = g_textureVtable.data() + 1;
 		Set(texture, 0, &TextureDestroy);
 		Set(texture, 1, &TextureInit);
