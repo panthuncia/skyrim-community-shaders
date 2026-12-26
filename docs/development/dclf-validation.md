@@ -136,7 +136,7 @@ other paths.
 - **No parity and no validation layer.** The Vulkan Configurator can force the layer on for every program, and `VK_LOADER_LAYERS_DISABLE` doesn't
   override it. Check that `VkLayer_khronos_validation.dll` is not loaded.
 - **Alternate the builds:** A, B, A, B. Two runs of one build can differ by more than your change.
-- Compare whole frames first (`[Perf] rendered` in the log). `CS_GPU_EVENT_TIMERS=<frames>` then times every pass ([GPU
+- Compare whole frames first (`[Perf] rendered` in the log, with `CS_FRAME_RATE_LOG=1`, which `cs-test` sets). `CS_GPU_EVENT_TIMERS=<frames>` then times every pass ([GPU
   timers](./render-graph.md#gpu-timers-from-the-graph)). Range profilers wait for the GPU around each range, so many small passes look dearer than one
   large one ([nsight-perf.md](./nsight-perf.md)).
 

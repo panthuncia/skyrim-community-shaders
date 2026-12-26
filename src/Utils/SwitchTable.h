@@ -95,6 +95,7 @@ namespace SwitchRegistry
 		{ .name = "CS_ENGINE_ZONES", .kind = Kind::Diagnostic, .description = "1: the engine-render detector's call sites without its log (EngineZones.h): Tracy zones around the engine's render function calls in Tracy builds (AE 1.6.1170; SE 1.5.97 for sites with an SE match)" },
 		{ .name = "CS_FORCE_FSR_FG", .kind = Kind::Test, .description = "1: Streamline's hardware probe reports no DLSS-G, so the FSR frame generation path is taken" },
 		{ .name = "CS_FOREIGN_DRAWS", .kind = Kind::Feature, .description = "0: other plugins' draws on the engine's context (ImGui menus) are dropped instead of composited over the frame at the present (EnginePorts/Tripwire/ForeignDraws.h)" },
+		{ .name = "CS_FRAME_RATE_LOG", .kind = Kind::Diagnostic, .description = "1: a line every five seconds with the mean frame rate and update rate" },
 		{ .name = "CS_GPU_COUNTERS_RANGES", .description = "a headless run's hardware counter capture, queued once the counter backend is ready" },
 		{ .name = "CS_GPU_COUNTERS_SAMPLES", .description = "that capture's samples (default 3)" },
 		{ .name = "CS_GPU_COUNTERS_START_FRAME", .description = "the frame that capture starts at" },

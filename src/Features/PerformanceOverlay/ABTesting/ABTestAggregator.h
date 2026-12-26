@@ -30,7 +30,6 @@ struct DrawCallRow;
 
 struct AggregatedDrawCallStats
 {
-	std::string label;
 	int shaderType;
 	float meanA = 0.0f, meanB = 0.0f, delta = 0.0f;
 	float medianA = 0.0f, medianB = 0.0f;

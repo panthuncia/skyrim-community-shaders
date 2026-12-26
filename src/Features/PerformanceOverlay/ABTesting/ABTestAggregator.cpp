@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <map>
 #include <numeric>
+#include <set>
 
 void ABTestAggregator::OnABSwitch(ABVariant variant)
 {
@@ -106,15 +107,14 @@ std::vector<AggregatedDrawCallStats> ABTestAggregator::GetAggregatedResults() co
 	if (cachedResults)
 		return *cachedResults;
 
-	// Map: shaderType -> label
-	std::map<int, std::string> labelMap;
+	std::set<int> shaderTypes;
 	// Map: shaderType -> all frame times for A and B
 	std::map<int, std::vector<float>> aFrameTimes, bFrameTimes;
 
 	for (const auto& interval : intervals) {
 		for (const auto& frameRows : interval.frameRows) {
 			for (const auto& row : frameRows) {
-				labelMap[row.shaderType] = row.label;
+				shaderTypes.insert(row.shaderType);
 				if (interval.variant == ABVariant::A) {
 					aFrameTimes[row.shaderType].push_back(row.frameTime);
 				} else {
@@ -125,9 +125,8 @@ std::vector<AggregatedDrawCallStats> ABTestAggregator::GetAggregatedResults() co
 	}
 
 	std::vector<AggregatedDrawCallStats> result;
-	for (const auto& [shaderType, label] : labelMap) {
+	for (const int shaderType : shaderTypes) {
 		AggregatedDrawCallStats stats;
-		stats.label = label;
 		stats.shaderType = shaderType;
 		stats.meanA = Util::Mean(aFrameTimes[shaderType]);
 		stats.meanB = Util::Mean(bFrameTimes[shaderType]);
@@ -169,14 +168,12 @@ std::vector<AggregatedDrawCallStats> ABTestAggregator::GetAggregatedResults() co
 
 	if (!hasTotal) {
 		AggregatedDrawCallStats totalStat;
-		totalStat.label = "Total:";
 		totalStat.shaderType = -1;
 		result.push_back(totalStat);
 	}
 
 	if (!hasOther) {
 		AggregatedDrawCallStats otherStat;
-		otherStat.label = "Other:";
 		otherStat.shaderType = -2;
 		result.push_back(otherStat);
 	}

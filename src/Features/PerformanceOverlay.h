@@ -273,8 +273,7 @@ struct PerformanceOverlay : OverlayFeature
 		LARGE_INTEGER overlayTimingFrequency = { 0 };
 		LARGE_INTEGER lastUpdateTime = { 0 };
 
-		// The frame time graph's range
-		float smoothedMinFrameTime = 0.0f;
+		// The frame time graph's top
 		float smoothedMaxFrameTime = 50.0f;
 		// The update and input graphs' tops, as the frame time graph's: up at once, down slowly.
 		float updateGraphMax = 50.0f;
@@ -345,9 +344,7 @@ struct PerformanceOverlay : OverlayFeature
 		static constexpr float kFrameTimeGoodThreshold = 2.0f;            // ms - Good performance threshold
 		static constexpr float kFrameTimeWarningThreshold = 5.0f;         // ms - Warning performance threshold
 		static constexpr float kPercentDisplayThreshold = 0.01f;          // Minimum percent difference to display
-		static constexpr float kGraphSpreadMultiplier = 2.0f;             // Standard deviation multiplier for graph range
 		static constexpr float kGraphMinSpread = 2.0f;                    // ms - Minimum graph spread
-		static constexpr float kGraphMaxSpread = 20.0f;                   // ms - Maximum graph spread
 		static constexpr float kGraphMaxRangeMs = 100.0f;                 // ms - The frame time graph's highest top
 		static constexpr float kUpdateGraphMaxRangeMs = 250.0f;           // ms - The update graph's highest top: a long update shows whole
 		static constexpr float kInputGraphMinRange = 125.0f;              // events/s - The input graph's lowest top
@@ -358,7 +355,6 @@ struct PerformanceOverlay : OverlayFeature
 		static constexpr float kDrawCallsTestTableWidth = 620.0f;         // pixels - Classic content width while the table shows test columns
 		static constexpr ImVec2 kClassicWindowPadding = { 10.0f, 8.0f };  // pixels - Classic window padding
 		static constexpr ImVec2 kClassicCellPadding = { 6.0f, 2.0f };     // pixels - Classic draw calls table cell padding
-		static constexpr float kDefaultFrameTimeMs = 16.67f;              // ms - Default frame time (60 FPS)
 		static constexpr int kMinFrameHistorySize = 120;                  // 2s @ 60fps, 0.5s @ 240fps
 		static constexpr int kMaxFrameHistorySize = 1800;                 // 30s @ 60fps, 7.5s @ 240fps
 		static constexpr float kMinTargetFPS = 30.0f;                     // Target FPS slider range
