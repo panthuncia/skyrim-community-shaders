@@ -80,7 +80,7 @@ CS never writes the engine's dynamic resolution ratios. The engine's automatic d
 (`EngineFixes/AutoDynamicResolutionFix.h`): the render size is a fixed fraction of the display size.
 
 Code that needs a size asks for it by name: `Util::RenderSize()` before the upscale, `Util::DisplaySize()` after it, and
-`Util::RenderDispatchCount()` / `Util::DisplayDispatchCount()` for 8x8 compute groups over them.
+`Util::RenderDispatchCount()` for 8x8 compute groups over the render size.
 
 Still display-sized:
 

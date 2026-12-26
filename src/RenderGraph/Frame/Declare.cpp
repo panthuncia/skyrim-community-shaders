@@ -916,11 +916,6 @@ namespace RenderGraph::Frame
 
 	namespace Declarations
 	{
-		bool Dirty()
-		{
-			return DeclarationsOf().dirty || Programs::Pending();
-		}
-
 		std::vector<FrameAnchors::StageBuildNeed> Evaluate(const org::services::VariableSnapshot& a_values, const TextureExtentFn& a_textures,
 			const BufferElementsFn& a_buffers)
 		{

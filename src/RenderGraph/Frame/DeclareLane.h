@@ -33,9 +33,6 @@ namespace RenderGraph::Frame::Declarations
 	*/
 	using BufferElementsFn = std::function<void(GraphResources::StructuredBuffer&, std::uint32_t a_elements, bool a_zero)>;
 
-	/** @brief Whether a declaration was made or invalidated since the last Evaluate, so a revision must start. */
-	bool Dirty();
-
 	/**
 	* @brief When a revision starts with a_values, on the render owner (fatal elsewhere). Evaluates every declaration whose
 	* dependencies changed since its last evaluation, or that is new or invalidated. Textures with a new extent or renew count go

@@ -261,8 +261,6 @@ namespace SceneRenderer
 		std::uint32_t pixelConstants = 0;
 		std::array<std::uint64_t, kTextureRegisters / 64> textures{};
 		std::uint32_t samplers = 0;
-
-		bool UsesTexture(std::uint32_t a_register) const { return (textures[a_register / 64] >> (a_register % 64)) & 1; }
 	};
 
 	/**

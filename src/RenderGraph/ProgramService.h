@@ -95,9 +95,6 @@ namespace RenderGraph::Programs
 	 */
 	inline bool Collect() { return Service().Collect(); }
 
-	/** @brief Render thread. Whether a build is in flight, gating or not. */
-	inline bool Pending() { return Service().Pending(); }
-
 	/**
 	 * @brief Render thread, once at the end of CS's setup, before its setup graphs are built. Waits for the setup batch and
 	 * collects it. Fatal when a build failed. Setup only: no frame runs yet.

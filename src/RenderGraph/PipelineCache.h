@@ -25,7 +25,4 @@ namespace RenderGraph::PipelineCache
 
 	/** @brief Any thread. Whether a save runs, or one RequestSave asked for has not started (PipelineCacheSaver::SavePending). */
 	bool SavePending();
-
-	/** @brief Before the device goes: waits up to two seconds for a save in progress, which holds the device. */
-	void WaitForSave();
 }

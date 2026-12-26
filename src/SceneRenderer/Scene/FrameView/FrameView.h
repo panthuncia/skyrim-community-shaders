@@ -197,7 +197,6 @@ namespace SceneRenderer::Scene
 		void NoteProjectedTextures();
 		/** @brief Never the coordinator's tables. Empty before the first publication. */
 		const Tables& GetTables() const { return View(); }
-		const FrameTables& GetFrameTables() const { return frameTables; }
 		/** @brief Render thread, frame start, before any build. */
 		void SyncFrameTables()
 		{
@@ -367,7 +366,7 @@ namespace SceneRenderer::Scene
 		void ReturnPublication(std::shared_ptr<const ScenePublication>&& a_publication);
 		std::shared_ptr<const ScenePublication> Newest() const { return RenderSide() ? renderFrame->publication : installed; }
 		FrameCapture frameCapture;  // GetFrameCapture
-		FrameTables frameTables;    // GetFrameTables: the frame's values, out of the tables (render thread)
+		FrameTables frameTables;    // the frame's values, out of the tables (render thread)
 		std::shared_ptr<const CategoryCapture> categoryCapture;  // render thread: the newest made
 		// Their engine references are dropped here on the render thread.
 		std::deque<std::shared_ptr<const CategoryCapture>> categoryCapturesHeld;

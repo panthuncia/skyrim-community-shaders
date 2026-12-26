@@ -91,7 +91,6 @@ namespace SceneRenderer::Api
 		std::span<std::uint32_t, kFixedMainRanges> RangeCounts() const;
 		/** @brief Reports that a_slot's ordinal moved or it left its range, so its draw's inputs changed. */
 		void NoteRangeOrdinalChanged(std::uint32_t a_slot) const;
-		std::uint64_t PassSerial() const;
 		/** @brief The pass's stamp, never 0, for a check run once per pass. */
 		std::uint32_t PassStamp() const;
 

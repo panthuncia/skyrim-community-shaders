@@ -185,11 +185,6 @@ namespace SceneRenderer::Draws
 	};
 	constexpr std::uint32_t kForwardSortConstantWords = sizeof(ForwardSortConstants) / 4;
 	constexpr std::uint32_t kForwardSortGroup = 64;  // must match ForwardSortCS.hlsl
-	/** @brief The forward range's first slot in a colour shape's sequences, after phase 2's terrain ranges. */
-	inline std::uint64_t ForwardStagingSlot(const PassFrame& a_frame)
-	{
-		return std::uint64_t(a_frame.sequenceDraws) + a_frame.terrainCapacity[0] + a_frame.terrainCapacity[1];
-	}
 	/** @brief Whether a colour shape's deferred range a_range has any bucket. */
 	inline bool DeferredRangeDrawn(const PassFrame& a_frame, std::uint32_t a_range) { return a_range < kDeferredRanges && !a_frame.deferred[a_range].empty(); }
 	constexpr std::uint32_t kSortSequencesGroup = org::services::kSortScatterGroupSize;

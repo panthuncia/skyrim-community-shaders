@@ -100,9 +100,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 	void AddRef(void* a_object);
 	void Release(void* a_object);
 
-	/** @brief The object's refcount now. */
-	std::int32_t RefCount(const void* a_object);
-
 	/** @name The video mode. SetDependentVideoMode keeps the engine's device and context; textures are made and written through them. */
 	/** @{ */
 	void SetVideoMode(ID3D11Device* a_device, ID3D11DeviceContext* a_context);

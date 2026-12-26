@@ -384,13 +384,6 @@ namespace SceneRenderer::HookSites
 
 	void RequireChainedCall(std::string_view a_name, std::uintptr_t a_site, std::uintptr_t a_target) { ChainedBranch(a_name, a_site, 0xE8, a_target); }
 
-	void RequireChainedJump(std::string_view a_name, std::uintptr_t a_site, std::uintptr_t a_target) { ChainedBranch(a_name, a_site, 0xE9, a_target); }
-
-	void RequireSkippingJump(std::string_view a_name, std::uintptr_t a_site, std::string_view a_when, std::uintptr_t a_target)
-	{
-		SkippingBranch(a_name, a_site, 0xE9, a_when, a_target);
-	}
-
 	void RequireSkippingEntry(std::string_view a_name, std::uintptr_t a_function, std::string_view a_when)
 	{
 		++Get().checked;
