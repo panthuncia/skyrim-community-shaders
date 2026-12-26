@@ -60,12 +60,6 @@ namespace RenderGraph::Frame::PostChain
 	 */
 	std::uint32_t LuminanceLevels();
 
-	/**
-	 * @brief The luminance chain's last-level parity (528109 / 415054). The engine flips it just before drawing the last level,
-	 * which goes to target 27 + levels - 1 + 2 * parity.
-	 */
-	std::uint32_t LuminanceParity();
-
 	/** @brief The VL target this frame is kIMAGESPACE_VOLUMETRIC_LIGHTING + (~counter & 1), by CS's counter. */
 	std::uint32_t VolumetricParity();
 

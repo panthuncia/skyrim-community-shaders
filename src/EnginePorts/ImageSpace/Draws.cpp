@@ -118,7 +118,8 @@ namespace RenderGraph::Engine::ImageSpace
 			a_shape.flowCopySize = desc.Width;
 		}
 		a_shape.flowMap = reinterpret_cast<std::uint64_t>(FlowMapTexture());
-		a_shape.heightmapSteps = HeightmapStepBound();
+		const auto* block = NativePost::NativeBlock();
+		a_shape.heightmapSteps = block ? block->heightmapSteps : Block{}.heightmapSteps;
 	}
 
 	bool TaaWaterNow()

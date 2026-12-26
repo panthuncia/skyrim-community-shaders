@@ -179,7 +179,7 @@ namespace RenderGraph::Engine::ImageSpace
 		const auto twins = AdaptedPairOf();
 		if (!twins[0] || !twins[1])
 			return {};
-		return { .twins = twins, .format = Chain().adapt[0].format, .engineTarget = AdaptedEngineTargetOf(Frame::PostChain::LuminanceParity()) };
+		return { .twins = twins, .format = Chain().adapt[0].format, .engineTarget = AdaptedEngineTargetOf(static_cast<std::uint32_t>(NativePost::R().state.lumParity) & 1u) };
 	}
 
 	bool ChainTonemapTargets(TonemapTargets& a_out)

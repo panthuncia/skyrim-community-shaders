@@ -66,7 +66,6 @@ namespace RenderGraph::Engine::ImageSpace
 			const float* taaBlend = nullptr;      // 391593, four floats
 			const float* taaThreshold = nullptr;  // 391611 fTAAEffectThreshold
 			// State the HDR effect keeps.
-			std::int32_t* lumParity = nullptr;         // 415054
 			RE::ImageSpaceTexture* adapted = nullptr;  // 391302, its target at +8 (391303)
 			// The bloom blur's weights by radius (0x142033cf8: 0xF0 bytes per radius, a float4 per tap, the weight in x).
 			const std::byte* blurWeights = nullptr;       // 391307 - 0xE8
@@ -116,21 +115,19 @@ namespace RenderGraph::Engine::ImageSpace
 			bool fullBlurAtLeast2 = false;        // the full-screen blur's camera test (Main::RenderWorld)
 			// The end-of-frame entry: Upscaling's call-site hook turns TAA on just before it.
 			bool taa = false;
-			std::int32_t taaMode = 0;
 
 			float D(std::uintptr_t a_offset) const { return data[(a_offset - kDataFirst) / 4]; }
 		};
 
 		/**
-		* @brief CS's post state: what the engine's containers kept between frames. It starts each frame from the engine's copy at A, which
-		* CS's write-back keeps current.
+		* @brief CS's post state, kept between frames. Only the adapted target is read back from the engine at A: the game's lighting reads
+		* it there, so CS writes it back.
 		*/
 		struct PostState
 		{
 			std::int32_t lumParity = 0;     // flips on the luminance chain's last level
 			std::int32_t adaptTarget = -1;  // the adapted luminance's engine target, -1 for none
 			bool resetPending = false;      // the adaptation reset
-			std::int32_t taaParity = 0;     // TAA object +0x34
 			bool operator==(const PostState&) const = default;
 		};
 
@@ -174,9 +171,6 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			return *reinterpret_cast<T*>(a_object + a_offset);
 		}
-
-		/** @brief The engine's state copy, which CS writes back. */
-		PostState EngineState();
 
 		/**
 		* @brief The game's inputs at Renderer::Begin (A), read in the snapshot's capture: the ImageSpace data, the HDR, adaptation and TAA settings, the
@@ -385,7 +379,7 @@ namespace RenderGraph::Engine::ImageSpace
 		void RunReflections();
 
 		/**
-		* @brief RenderSSAO without its container: its first call (the SAO and its blur, which bumps the SAO counter at +0x54), or with
+		* @brief RenderSSAO without its container: its first call (the SAO and its blur), or with
 		* a_composite its second, the composite into kMAIN.
 		*/
 		void RunSsao(bool a_composite);

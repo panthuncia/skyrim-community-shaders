@@ -127,6 +127,8 @@ namespace RenderGraph::Engine::ImageSpace
 		// Clears of the water blend's history the game asked for so far (its effect's +0x0C, bit 0; the capture takes it). The first
 		// native water blend after the count moves starts without a history.
 		std::uint32_t waterClears = 0;
+		// The most heightmap steps the water simulation can take in one update, from the game's timer settings (HeightmapStepBound).
+		std::uint32_t heightmapSteps = 9;
 		// Save screenshots asked for so far: the capture takes the manager's request (+0x211) as a count. The render side copies the
 		// frame into kSAVE_GAME_SCREENSHOT once the count moves (NativePost::SaveShot). The capture after the copy's submission completes
 		// the request.

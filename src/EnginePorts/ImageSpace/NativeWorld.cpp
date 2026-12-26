@@ -20,12 +20,12 @@
 #include "EnginePorts/ImageSpace/StartSteps.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
-#include "EnginePorts/Skeleton/SkeletonSites.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
+#include "EnginePorts/Skeleton/Skeleton.h"
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Variables.h"
+#include "RenderGraph/Native/EngineAccess.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/WorldPass.h"
 #include "Snapshot/FrameCamera.h"
@@ -431,10 +431,8 @@ namespace RenderGraph::Engine::ImageSpace
 			/** @brief Clears one of the water blend's histories to zero, before the blend: zero coverage is no history. */
 			void ClearWaterHistory(RE::RENDER_TARGET a_target)
 			{
-				constexpr FLOAT kZero[4]{};
-				auto* view = REX::W32::AsReal(globals::game::renderer->GetRuntimeData().renderTargets[a_target].RTV);
-				if (view && !RenderGraph::Engine::Skeleton::Sites::TakeColourClear(globals::d3d::context, view, kZero))
-					globals::d3d::context->ClearRenderTargetView(Tripwire::Unwrap(view), kZero);
+				constexpr float kZero[4]{};
+				Native::Access::MustTake(Skeleton::ClearColour(a_target, kZero), "the water blend history's clear");
 			}
 
 			/** @brief Takes the water blend effect's clear request (ImageSpaceManager +0x200, +0x0C): whether it asks for its histories' clear. */
@@ -577,6 +575,7 @@ namespace RenderGraph::Engine::ImageSpace
 			block.waterClears = s_waterClears;
 			block.adaptResets = s_adaptResets;
 			block.taaResets = s_taaResets;
+			block.heightmapSteps = HeightmapStepBound();
 			CaptureScreenshots(block);
 			// The mod's settings can change while the map is closed, so its file is read as the map opens.
 			static bool s_mapWasOpen = false;
@@ -592,6 +591,7 @@ namespace RenderGraph::Engine::ImageSpace
 				return;
 			Block block;
 			ReadGameA(block.inputs);
+			block.heightmapSteps = HeightmapStepBound();
 			a_builder.Set(block);
 		}
 
@@ -654,8 +654,7 @@ namespace RenderGraph::Engine::ImageSpace
 		void RunReflections()
 		{
 			ZoneScopedN("CS.PostNative.Reflections");
-			const auto ssr = Field<std::uintptr_t>(ManagerBase(), 0x1c0);
-			if (!ssr || !Field<bool>(ssr, 0x10))
+			if (!WorldSettingsNow().ssrOn)
 				return;
 			// No render state is written back here or in the passes below: nothing after them reads the camera data or targets a pass leaves
 			// (the driver leaves the resolve functions' end state itself).
@@ -665,14 +664,10 @@ namespace RenderGraph::Engine::ImageSpace
 		void RunSsao(bool a_composite)
 		{
 			ZoneScopedN("CS.PostNative.Ssao");
-			const auto sao = Field<std::uintptr_t>(ManagerBase(), 0x1c8);
-			if (a_composite) {
-				StageScope({ CompositeStep(ReadComposite(sao)) });
-				return;
-			}
-			auto& counter = Field<std::int32_t>(sao, 0x54);
-			counter = counter + 1 > 1 ? 0 : counter + 1;
-			StageScope(SsaoSteps(ReadSsao()));
+			if (a_composite)
+				StageScope({ CompositeStep(ReadComposite(Field<std::uintptr_t>(ManagerBase(), 0x1c8))) });
+			else
+				StageScope(SsaoSteps(ReadSsao()));
 		}
 
 		void RunWaterBlend()
