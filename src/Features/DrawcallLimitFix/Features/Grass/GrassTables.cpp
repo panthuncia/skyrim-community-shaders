@@ -113,10 +113,11 @@ namespace DCLF::Features::Grass
 			a_out[kAlphaParams] = Engine::Global<float>(Address::kAlphaParams);
 			a_out[kAlphaParams + 1] = Engine::Global<float>(Address::kAlphaParams + 4);
 			// Once per capture (each game update's frame start), so a repeated render or a ticket that is never rendered changes nothing.
-			static float fadeClock = 0.0f;
+			// A double: after a day and a half a frame's time is below a float's step and the clock would stand still.
+			static double fadeClock = 0.0;
 			if (state)
 				fadeClock += state->timerValues[1];
-			a_out[kFadeClock] = fadeClock;
+			a_out[kFadeClock] = static_cast<float>(fadeClock);
 		}
 
 		/** @brief A game value as the frame's ticket took it. */
