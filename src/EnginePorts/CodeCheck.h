@@ -76,6 +76,14 @@ namespace RenderGraph::Engine::CodeCheck
 		return a_module && ModuleAt(a_address) == a_module;
 	}
 
+	/** @brief Whether a_address is in committed memory that may run. */
+	inline bool IsExecutable(std::uintptr_t a_address) noexcept
+	{
+		MEMORY_BASIC_INFORMATION info{};
+		return VirtualQuery(reinterpret_cast<LPCVOID>(a_address), &info, sizeof(info)) && info.State == MEM_COMMIT &&
+		       (info.Protect & (PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY));
+	}
+
 	/** @brief The file name of the module a_address leads to (through FollowJumps), or the address when it is in no module. */
 	inline std::string ModuleName(std::uintptr_t a_address)
 	{
@@ -86,7 +94,7 @@ namespace RenderGraph::Engine::CodeCheck
 			const auto cut = name.find_last_of("\\/");
 			return std::string(cut == std::string_view::npos ? name : name.substr(cut + 1));
 		}
-		return fmt::format("{:#x} (no module)", a_address);
+		return fmt::format("{:#x} ({})", a_address, IsExecutable(a_address) ? "generated code" : "no module");
 	}
 
 	/** @brief Whether a_address lies in the game's code section. */
@@ -97,13 +105,15 @@ namespace RenderGraph::Engine::CodeCheck
 	}
 
 	/**
-	* @brief Whether a_address is another module's hook: it leads, through FollowJumps, into a loaded module that is not the game.
+	* @brief Whether a_address is another module's hook: it leads, through FollowJumps, into a loaded module that is not the game, or
+	* into code made at run time, as a plugin that fixes registers before its own function writes into its trampoline.
 	* Community Shaders' own module counts too, since its hooks call on like any other plugin's.
 	*/
 	inline bool IsHook(std::uintptr_t a_address) noexcept
 	{
-		const auto module = ModuleAt(FollowJumps(a_address));
-		return module && reinterpret_cast<std::uintptr_t>(module) != REL::Module::get().base();
+		const auto address = FollowJumps(a_address);
+		const auto module = ModuleAt(address);
+		return module ? reinterpret_cast<std::uintptr_t>(module) != REL::Module::get().base() : IsExecutable(address);
 	}
 
 	/** @brief Whether code at a_address starts with a jump (E9, or FF 25) to another module's hook. */
@@ -127,10 +137,9 @@ namespace RenderGraph::Engine::CodeCheck
 			if (InGameCode(target))
 				continue;
 			// A target that is not committed code is just bytes that look like a branch.
-			MEMORY_BASIC_INFORMATION info{};
-			if (!VirtualQuery(reinterpret_cast<LPCVOID>(target), &info, sizeof(info)) || info.State != MEM_COMMIT ||
-				!(info.Protect & (PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)))
+			if (!IsExecutable(target))
 				continue;
+			// Code in no module is left out: CS puts stubs of its own there, and nothing tells them from a plugin's.
 			const auto module = ModuleAt(FollowJumps(target));
 			if (module && module != OwnModule() && reinterpret_cast<std::uintptr_t>(module) != REL::Module::get().base())
 				return at;
@@ -171,7 +180,7 @@ namespace RenderGraph::Engine::CodeCheck
 	/**
 	* @brief A call-site thunk that chains: CS's thunk will call whatever the call at a_site holds. Fatal unless a_site is a rel32 CALL
 	* to a_engine (with 0: to any function in the game's code), or to another module's hook. A hook is logged with its module, and
-	* the thunk calls through it. A call to some other engine function, or to code in no module, is a real mismatch.
+	* the thunk calls through it. A call to some other engine function, or to memory that is not code, is a real mismatch.
 	* Returns whether the call goes to a hook.
 	*/
 	inline bool RequireChainedCall(std::string_view a_port, std::string_view a_what, std::uintptr_t a_site, std::uintptr_t a_engine = 0)
@@ -220,7 +229,7 @@ namespace RenderGraph::Engine::CodeCheck
 	/**
 	* @brief A call-site thunk that skips its call a_when (or replaces it always). Fatal unless a_site is a rel32 CALL to a_engine, or to
 	* another module's hook, which the skip skips too: that is logged once, with the module. A call to some other engine function, or to
-	* code in no module, is a real mismatch. Returns whether the call goes to a hook. A thunk that calls on calls through the hook.
+	* memory that is not code, is a real mismatch. Returns whether the call goes to a hook. A thunk that calls on calls through the hook.
 	*/
 	inline bool RequireSkippingCall(std::string_view a_port, std::string_view a_what, std::uintptr_t a_site, std::uintptr_t a_engine, std::string_view a_when,
 		std::string_view a_effect = "does not run then")
