@@ -43,6 +43,7 @@
 #include "WeatherUtils.h"
 #include "imgui_internal.h"
 
+#include <ORGModuleServices/Async/PublishedValue.h>
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -224,8 +225,7 @@ std::string EditorWindow::ResolveEditorId(RE::TESForm* form, const WidgetVec& wi
 
 void EditorWindow::DrawActiveWeatherIndicator(bool drawTrailer)
 {
-	auto* sky = CS_ENGINE_READ(Sky, Other, globals::game::sky);
-	auto* weather = sky ? sky->currentWeather : nullptr;
+	auto* weather = PublishedGameView().currentWeather;
 	if (!weather)
 		return;
 
@@ -980,10 +980,9 @@ void EditorWindow::RenderUI()
 				ImGui::Separator();
 
 				// Current cell lighting
-				auto player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-				if (player && player->parentCell && player->parentCell->IsInteriorCell()) {
+				if (auto* cell = PublishedGameView().interior) {
 					if (ImGui::MenuItem(T(TKEY("edit_current_cell_lighting"), "Edit Current Cell Lighting")))
-						OpenCellLighting(player->parentCell, true);
+						OpenCellLighting(cell, true);
 				} else {
 					ImGui::BeginDisabled();
 					ImGui::MenuItem(T(TKEY("edit_current_cell_lighting"), "Edit Current Cell Lighting"));
@@ -2201,24 +2200,17 @@ void EditorWindow::UnlockWeather()
 
 namespace
 {
-	struct PublishedView
+	org::async::PublishedValue<const EditorWindow::GameView>& Published()
 	{
-		std::mutex mutex;
-		EditorWindow::GameView view;
-	};
-
-	PublishedView& Published()
-	{
-		static PublishedView s_published;
+		static org::async::PublishedValue<const EditorWindow::GameView> s_published;
 		return s_published;
 	}
 }
 
 EditorWindow::GameView EditorWindow::PublishedGameView()
 {
-	auto& published = Published();
-	std::scoped_lock lock(published.mutex);
-	return published.view;
+	const auto view = Published().Read();
+	return view ? *view : GameView{};
 }
 
 void EditorWindow::InstallGameTick()
@@ -2238,16 +2230,23 @@ void EditorWindow::InstallGameTick()
 			}
 			if (const auto* sky = CS_ENGINE_READ(Sky, Other, globals::game::sky)) {
 				view.hasSky = true;
+				view.fullSky = sky->mode.get() == RE::Sky::Mode::kFull;
 				view.skyGameHour = sky->currentGameHour;
+				view.skyWindSpeed = sky->windSpeed;
 				view.currentWeather = sky->currentWeather;
 				view.lastWeather = sky->lastWeather;
 				view.defaultWeather = sky->defaultWeather;
 				view.currentWeatherPct = sky->currentWeatherPct;
 				view.climate = sky->currentClimate;
 			}
-			auto& published = Published();
-			std::scoped_lock lock(published.mutex);
-			published.view = view;
+			const auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+			if (auto* cell = player ? player->parentCell : nullptr) {
+				view.hasCell = true;
+				view.interior = cell->IsInteriorCell() ? cell : nullptr;
+				view.lightingTemplate = cell->GetRuntimeData().lightingTemplate;
+			}
+			Published().Publish(std::make_shared<const GameView>(view));
+			LightEditor::CopySceneLightsIfWanted();
 		}))
 		RenderGraph::Fatal("CS Editor", "the frame-job wait is not hooked, so the weather lock and the editor's game view would never update");
 }
@@ -2428,10 +2427,10 @@ namespace
 	{
 		PeriodSegments segments;
 		if (periodSet == EditorWindow::TimePeriodSet::Weather) {
-			const auto sky = CS_ENGINE_READ(Sky, Other, globals::game::sky);
-			if (!sky || !sky->currentClimate)
+			const auto* climate = EditorWindow::PublishedGameView().climate;
+			if (!climate)
 				return segments;
-			const auto day = Util::Climate::GetDayHours(*sky->currentClimate);
+			const auto day = Util::Climate::GetDayHours(*climate);
 			segments.items = { { { day.nightEnd, day.dayStart, kSunriseColor },
 				{ day.dayStart, day.dayEnd, kDayColor },
 				{ day.dayEnd, day.nightStart, kSunsetColor },

@@ -80,10 +80,9 @@ public:
 	// --- Refactor helpers for RenderCoreWeatherDetails ---
 	/**
 	 * Renders the weather information display section.
-	 * @param sky Active sky instance.
 	 * @param showInteractiveElements Enables interactive controls when true.
 	 */
-	static void RenderWeatherInformationDisplay(RE::Sky* sky, bool showInteractiveElements = true, bool showSectionHeader = true);
+	static void RenderWeatherInformationDisplay(bool showInteractiveElements = true, bool showSectionHeader = true);
 
 	struct WeatherDetailsWindowSettings
 	{
@@ -129,15 +128,15 @@ public:
 	/** @brief Rebuilds the filtered weather list (and clears the selection) if the flag filter changed. */
 	static void SyncWeatherFilter();
 	/** @brief Switches to the weather at @p filteredIdx of the filtered list, honouring accelerate and the weather lock. The sky changes on the game thread. */
-	static void SelectWeather(RE::Sky* sky, int filteredIdx);
+	static void SelectWeather(int filteredIdx);
 	/** @brief Returns the sky to its default weather, releasing the weather lock first so the reset can take hold. The sky changes on the game thread. */
-	static void ResetWeatherToDefault(RE::Sky* sky);
+	static void ResetWeatherToDefault();
 	/**
 	 * Draws the transition progress bar for the current -> last weather blend.
 	 * @param width Bar width in pixels (negative fills the available width).
 	 * @param verboseOverlay Include the "Transitioning from X" text in the overlay.
 	 */
-	static void DrawWeatherTransitionBar(RE::Sky* sky, float width, bool verboseOverlay);
+	static void DrawWeatherTransitionBar(float width, bool verboseOverlay);
 	/**
 	 * Draws the weather-type filter chips plus the accelerate toggle as a 2-column grid of
 	 * colour-coded text toggles (dim = off, bright = on). Updates the shared filter state.

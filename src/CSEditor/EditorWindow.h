@@ -215,8 +215,8 @@ public:
 	void Draw();
 
 	/**
-	 * @brief What the menu reads of the game's clock and sky: the game thread publishes it at each main tick (GameTick), so the
-	 * ImGui frame never reads the calendar or the sky itself.
+	 * @brief What the menu reads of the game's clock, sky and the player's cell: the game thread publishes it at each main tick
+	 * (GameTick), so the ImGui frame never reads them itself. The forms it points at live as long as the game's data.
 	 */
 	struct GameView
 	{
@@ -224,12 +224,17 @@ public:
 		float gameHour = 12.0f;
 		float timeScale = 20.0f;
 		bool hasSky = false;
+		bool fullSky = false;       // the sky draws in full, not an interior's
 		float skyGameHour = 12.0f;  // the sky's currentGameHour
+		float skyWindSpeed = 0.0f;
 		RE::TESWeather* currentWeather = nullptr;
 		RE::TESWeather* lastWeather = nullptr;  // the weather being left during a transition
 		RE::TESWeather* defaultWeather = nullptr;
 		float currentWeatherPct = 1.0f;
-		RE::TESClimate* climate = nullptr;  // the sky's current climate
+		RE::TESClimate* climate = nullptr;                    // the sky's current climate
+		bool hasCell = false;                                 // the player has a parent cell
+		RE::TESObjectCELL* interior = nullptr;                // that cell, when it is an interior
+		RE::BGSLightingTemplate* lightingTemplate = nullptr;  // that cell's
 	};
 
 	/** @brief Any thread. The game view as the last main tick published it. */

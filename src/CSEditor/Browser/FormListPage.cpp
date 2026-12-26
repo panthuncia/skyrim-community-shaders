@@ -1,5 +1,4 @@
 #include "FormListPage.h"
-#include "Snapshot/EngineReads.h"
 
 #include "../../I18n/I18n.h"
 #include "../EditorWindow.h"
@@ -330,8 +329,8 @@ namespace
 	{
 		EditorWindow& editor = *context.editor;
 		std::vector<ActiveRecord> records;
-		auto* sky = CS_ENGINE_READ(Sky, Other, globals::game::sky);
-		auto* weather = sky ? sky->currentWeather : nullptr;
+		const auto view = EditorWindow::PublishedGameView();
+		auto* weather = view.currentWeather;
 
 		auto add = [&](RE::TESForm* form, WidgetVec& widgets, std::string suffix, bool outgoing, std::string_view category) {
 			if (!form)
@@ -359,19 +358,15 @@ namespace
 		const std::string& category = context.category;
 		if (category == kWeather) {
 			add(weather, editor.weatherWidgets, "", false, kWeather);
-			if (sky && sky->lastWeather != weather)
-				add(sky->lastWeather, editor.weatherWidgets, T(TKEY("transitioning"), "transitioning"), true, kWeather);
+			if (view.lastWeather != weather)
+				add(view.lastWeather, editor.weatherWidgets, T(TKEY("transitioning"), "transitioning"), true, kWeather);
 		} else if (category == kImageSpace) {
 			if (weather)
 				addTimesOfDay(weather->imageSpaces, editor.imageSpaceWidgets, kImageSpace);
 		} else if (category == kLightingTemplate) {
-			auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-			if (player && player->parentCell)
-				add(player->parentCell->GetRuntimeData().lightingTemplate, editor.lightingTemplateWidgets, "", false, kLightingTemplate);
+			add(view.lightingTemplate, editor.lightingTemplateWidgets, "", false, kLightingTemplate);
 		} else if (category == kCellLighting) {
-			auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-			if (player && player->parentCell && player->parentCell->IsInteriorCell()) {
-				auto* cell = player->parentCell;
+			if (auto* cell = view.interior) {
 				const char* cellName = cell->GetName();
 				records.push_back({ cellName && cellName[0] ? cellName : T(TKEY("unnamed_cell"), "[Unnamed Cell]"), "",
 					cell->GetFormID(), false, std::string(kCellLighting), [&editor, cell]() { editor.OpenCellLighting(cell, false); } });
@@ -1095,9 +1090,7 @@ namespace
 
 	void DrawLightingTemplateUsage(Widget& widget)
 	{
-		auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-		auto* cell = player ? player->parentCell : nullptr;
-		if (!cell || !widget.form || cell->GetRuntimeData().lightingTemplate != widget.form)
+		if (!widget.form || EditorWindow::PublishedGameView().lightingTemplate != widget.form)
 			return;
 		ImGui::Spacing();
 		Util::Badge(T(TKEY("used_by_current_cell"), "Used by the current cell"), Util::Colors::GetSuccess());
@@ -1188,13 +1181,13 @@ namespace
 	void DrawCellLightingCard(FormListState& state, const Context& context)
 	{
 		EditorWindow& editor = *context.editor;
-		auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-		auto* cell = player ? player->parentCell : nullptr;
-		if (!cell) {
+		const auto view = EditorWindow::PublishedGameView();
+		if (!view.hasCell) {
 			BrowserUI::EmptyState(T(TKEY("player_cell_unavailable"), "Player cell not available."));
 			return;
 		}
-		if (!cell->IsInteriorCell()) {
+		auto* cell = view.interior;
+		if (!cell) {
 			BrowserUI::EmptyState(T(TKEY("cell_lighting_interior_only"), "Cell Lighting is only available for interior cells."),
 				T(TKEY("currently_exterior_cell"), "You are currently in an exterior cell."));
 			return;
