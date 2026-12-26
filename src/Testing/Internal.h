@@ -107,6 +107,15 @@ namespace Testing
 	/** @brief Writes the status file now (temporary file, then rename). Takes the mutex. Does nothing outside a test run. */
 	void WriteStatus();
 
+	/** @brief Any thread: the shader compiler's progress, for the status file and the phase timeouts. */
+	struct CompileProgress
+	{
+		std::uint64_t done = 0;
+		std::uint64_t total = 0;
+		bool compiling = false;
+	};
+	CompileProgress GetCompileProgress();
+
 	/** @brief The status file writer's thread: about once a second, and the phase timeouts. */
 	void StartStatusThread();
 

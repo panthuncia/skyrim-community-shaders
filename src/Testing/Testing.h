@@ -176,13 +176,4 @@ namespace Testing
 	 * box holds the game until the hang watchdog fires. Returns outside a test run, or when the run already has its outcome.
 	 */
 	void ReportFatal(std::string_view a_reason);
-
-	/** @brief Any thread: the shader compiler's progress, for the status file and the watchdog. */
-	struct CompileProgress
-	{
-		std::uint64_t done = 0;
-		std::uint64_t total = 0;
-		bool compiling = false;
-	};
-	CompileProgress GetCompileProgress();
 }

@@ -3,6 +3,8 @@
 #include "Utils/Switches.h"
 
 #include "CrashDump.h"
+#include "Globals.h"
+#include "ShaderCache.h"
 #include "Testing/Testing.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/Native/Native.h"
@@ -49,7 +51,11 @@ namespace HangWatchdog
 		};
 
 		/** @brief The progress count: shaders compiled and loading events. A change is a beat. */
-		std::uint64_t Progress() { return progressEvents.load(std::memory_order_relaxed) + Testing::GetCompileProgress().done; }
+		std::uint64_t Progress()
+		{
+			auto* cache = globals::shaderCache;
+			return progressEvents.load(std::memory_order_relaxed) + (cache ? cache->GetCompletedTasks() + cache->GetFailedTasks() : 0);
+		}
 
 #if !defined(CS_RELEASE_PROFILE)
 		// CS_TEST_HANG=<seconds> (a development switch, not in Release builds): the render thread sleeps past the threshold once, that
