@@ -74,8 +74,15 @@ namespace SceneRenderer
 	{
 		auto& state = impl->View(a_view);
 		auto& drawPipelines = DrawPipelines::Get();
-		ViewPipelineCounts counts;
 		const std::uint64_t leftOut = state.techniquesLeftOut.load(std::memory_order_relaxed);
+		// The keys come from the tables' pipelines and the rest from the catalog, so while neither moved the last answer stands.
+		const std::uint32_t generation = Scene::FrameView::Get().GetTablesGeneration();
+		const std::uint64_t revision = a_catalog ? a_catalog->revision : 0;
+		if (const auto& last = state.resolved; last && last->tablesGeneration == generation && last->pipelinesStamp == a_tables.pipelinesStamp &&
+											   last->catalogRevision == revision && last->leftOut == leftOut && last->targets == state.targets && last->programs == a_programs &&
+											   last->used == a_tables.usedPipelineBits && std::ranges::equal(last->wanted, a_wanted))
+			return last->counts;
+		ViewPipelineCounts counts;
 		for (std::size_t p = 0; p < a_tables.pipelines.size(); ++p) {
 			ForwardPipelineKey key;
 			if ((!a_wanted.empty() && !a_wanted[p]) || !ViewForwardKey(a_view, a_tables, p, leftOut, key))
@@ -90,6 +97,8 @@ namespace SceneRenderer
 			else
 				counts.waited |= a_programs && !(entry && entry->failed);
 		}
+		state.resolved = ViewEpochState::ResolvedPipelines{ generation, a_tables.pipelinesStamp, revision, leftOut, state.targets, a_programs, a_tables.usedPipelineBits,
+			std::vector<std::uint8_t>(a_wanted.begin(), a_wanted.end()), counts };
 		return counts;
 	}
 
