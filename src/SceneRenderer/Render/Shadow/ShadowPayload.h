@@ -88,10 +88,7 @@ namespace SceneRenderer::Draws
 		ShadowInputs inputs;
 		std::vector<std::shared_ptr<const void>> bindingOwners;
 		std::shared_ptr<const StreamViews> streams;
-		ConstantArena arena;
 		DrawBindings frameRecord{};  // every texture and sampler except the diffuse
-		// Unique per build. A commit stages the arena only into a buffer that does not already hold this serial.
-		std::uint64_t arenaSerial = 0;
 		KeptView<ShadowMaterialRow> materialRows;
 		// One shadow list for every mode. The kept region comes first, then the per-frame inputs such as face shapes.
 		KeptView<DrawInput> regionInputs;
@@ -136,10 +133,7 @@ namespace SceneRenderer::Draws
 		{
 			setWaiting = 0;
 			setWaitingFirst.clear();
-			arena.Reset(kShadowConstantBytes);
 			frameRecord = {};
-			static std::atomic<std::uint64_t> arenaSerials{ 0 };
-			arenaSerial = arenaSerials.fetch_add(1, std::memory_order_relaxed) + 1;
 			materialRows.Reset();
 			bindingOwners.clear();
 			inputList.clear();

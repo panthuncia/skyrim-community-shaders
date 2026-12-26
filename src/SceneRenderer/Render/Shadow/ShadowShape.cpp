@@ -248,7 +248,7 @@ namespace SceneRenderer
 		const void* key = a_resources.constants.get();
 		if (!targets || std::find(targets->begin(), targets->end(), key) == targets->end())
 			return out;
-		// Same order as LatchShadowCsBlocks: the frame record, SharedData, then FeatureData when CS has it.
+		// Same order as LatchShadowConstants: the frame record, SharedData, then FeatureData when CS has it.
 		const auto blocks = ShadowArenaBlocksOf();
 		std::size_t used = 0;
 		for (const auto& [offset, bytes] : { std::pair{ kShadowFrameRecordOffset, static_cast<std::uint32_t>(sizeof(DrawBindings)) },

@@ -61,7 +61,8 @@ namespace SceneRenderer::Draws
 	constexpr std::uint64_t kShadowViewSlotBytes = 256 + 1024;
 	constexpr std::uint64_t kShadowFrameRecordOffset = 0;
 	constexpr std::uint64_t kShadowArenaBlocksOffset = 1024;
-	// The arena's blocks sit at fixed offsets so shapes can name them without a build.
+	// The blocks sit at fixed offsets so shapes can name them without a build. They start with a zero block, for the registers a
+	// Utility shader declares and nothing supplies: a read at address zero would lose the device.
 	constexpr std::uint64_t kShadowZeroBlockBytes = 1024;
 	// 256-byte aligned for D3D11 constant buffer offsets. The descriptor-buffer model needs 16.
 	static_assert(kShadowPerFrameOffset % 256 == 0 && kShadowViewSlotBytes % 256 == 0 && kShadowFrameRecordOffset % 256 == 0 &&

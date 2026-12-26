@@ -605,8 +605,8 @@ namespace SceneRenderer::Draws
 
 	namespace
 	{
-		/** @brief Writes the geometry table, the frame record and the shared blocks. Returns row 0, which serves every caster without alpha testing. */
-		ShadowMaterialRow WriteSharedBlocks(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, ShadowPayload& a_out,
+		/** @brief Writes the geometry table and the frame record. Returns row 0, which serves every caster without alpha testing. */
+		ShadowMaterialRow WriteShared(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, ShadowPayload& a_out,
 			std::shared_ptr<const StreamViews>& a_streams)
 		{
 			a_out.Reset();
@@ -615,32 +615,12 @@ namespace SceneRenderer::Draws
 				a_out.modeBits[m] = ModeViewBits(m);
 			if (a_lookups.sharedBindingBlock)
 				a_out.bindingOwners.push_back(a_lookups.sharedBindingBlock);
-			const std::uint64_t base = a_in.addresses.constants;
-			auto& arena = a_out.arena;
-			auto block = [&](const void* a_data, std::size_t a_size) -> std::uint64_t {
-				const auto offset = arena.Allocate(a_size);
-				if (offset == ~0ull)
-					return 0;
-				if (a_data)
-					std::memcpy(arena.At(offset, a_size).data(), a_data, a_size);
-				return base + offset;
-			};
 
 			a_out.geometries.slots = a_streams->geometries;
 			a_out.streams = std::move(a_streams);
 			AppendStreamRows(a_tables, a_in.addresses.streamBuffer, a_out.geometries);
 			if (a_in.addresses.streamBuffer)
 				a_out.streamRows = a_tables.streamRows;  // a view, safe because the published tables outlive the payload
-			// No register the Utility shaders declare may sit at address zero. A late-compiled pipeline reading one would lose
-			// the device, so unsupplied registers point at a zero block.
-			const auto blocks = ShadowArenaBlocksOf();
-			const std::uint64_t end = std::max({ blocks.zeros + kShadowZeroBlockBytes, blocks.sharedData + blocks.sharedBytes, blocks.featureData + blocks.featureBytes });
-			if (block(nullptr, static_cast<std::size_t>(end)) != base)
-				::RenderGraph::Fatal("Drawcall Limit Fix", "the shadow arena's blocks were not laid out from its start");
-			if (a_in.sharedData.size() == blocks.sharedBytes)
-				std::memcpy(arena.At(blocks.sharedData, blocks.sharedBytes).data(), a_in.sharedData.data(), blocks.sharedBytes);
-			if (blocks.featureBytes && a_in.featureData.size() == blocks.featureBytes)
-				std::memcpy(arena.At(blocks.featureData, blocks.featureBytes).data(), a_in.featureData.data(), blocks.featureBytes);
 			// The diffuse comes from the material row. Everything else is here.
 			auto& frameRecord = a_out.frameRecord;
 			const std::uint32_t nullIndex = a_lookups.nullTexture == Lookups::kNone ? 0u : a_lookups.nullTexture;
@@ -653,7 +633,6 @@ namespace SceneRenderer::Draws
 			const std::uint32_t alphaSampler = a_lookups.ShadowAlphaSampler();
 			for (auto& index : frameRecord.samplers)
 				index = alphaSampler == Lookups::kNone ? 0u : alphaSampler;
-			std::memcpy(arena.At(kShadowFrameRecordOffset, sizeof(DrawBindings)).data(), &frameRecord, sizeof(DrawBindings));
 			ShadowMaterialRow plain;
 			plain.diffuse = nullIndex;
 			return plain;
@@ -800,7 +779,7 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<const StreamViews> a_streams, ShadowKept& a_kept, ShadowBuildSplit& a_split)
 	{
 		DCLF_ZONE("CS.DCLF.BuildShadowPayload.Shared");
-		BuildKeptShadowShared(a_in, a_tables, a_lookups, a_out, a_kept, WriteSharedBlocks(a_in, a_tables, a_lookups, a_out, a_streams), a_split);
+		BuildKeptShadowShared(a_in, a_tables, a_lookups, a_out, a_kept, WriteShared(a_in, a_tables, a_lookups, a_out, a_streams), a_split);
 		a_split.pending = true;
 	}
 
@@ -817,7 +796,7 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<const StreamViews> a_streams)
 	{
 		DCLF_ZONE("CS.DCLF.BuildShadowPayload");
-		const ShadowMaterialRow plain = WriteSharedBlocks(a_in, a_tables, a_lookups, a_out, a_streams);
+		const ShadowMaterialRow plain = WriteShared(a_in, a_tables, a_lookups, a_out, a_streams);
 		BuildModeInputs(a_in, a_tables, a_lookups, BuildMaterialRows(a_in, a_tables, a_lookups, a_out, plain), a_out);
 	}
 }

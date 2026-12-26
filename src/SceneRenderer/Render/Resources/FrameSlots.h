@@ -27,34 +27,6 @@ namespace SceneRenderer::Draws
 	// The registered frame data's shapes and sources. The caller makes their copies.
 	std::vector<FrameBuffer> FrameBuffersOf();
 
-	// A growing byte arena of 256-byte aligned constant blocks.
-	class ConstantArena
-	{
-	public:
-		void Reset(std::uint64_t a_capacity)
-		{
-			bytes.clear();
-			capacity = a_capacity;
-		}
-
-		// Offset of a zeroed block, or ~0 when the arena is full.
-		std::uint64_t Allocate(std::size_t a_size)
-		{
-			const std::uint64_t offset = (bytes.size() + kConstantAlignment - 1) & ~(kConstantAlignment - 1);
-			if (offset + a_size > capacity)
-				return ~0ull;
-			bytes.resize(offset + std::max<std::size_t>(a_size, 16));
-			return offset;
-		}
-
-		std::span<std::byte> At(std::uint64_t a_offset, std::size_t a_size) { return { bytes.data() + a_offset, a_size }; }
-		const std::vector<std::byte>& Bytes() const { return bytes; }
-
-	private:
-		std::vector<std::byte> bytes;
-		std::uint64_t capacity = 0;
-	};
-
 	// The per-frame constant blocks live at fixed slots so a record can name a block before its contents exist.
 	// A slot is D3D11's constant buffer maximum, so no block overflows.
 	constexpr std::uint64_t kFrameSlotBytes = 65536;
