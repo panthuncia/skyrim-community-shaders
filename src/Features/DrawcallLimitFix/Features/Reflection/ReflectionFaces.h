@@ -37,9 +37,10 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 	void Preflight();
 
 	/**
-	 * @brief Called with a face's camera when the face is drawn. Render thread.
+	 * @brief Called with a face's camera. a_drawn: the face's sky was drawn or cleared, so its LOD is to follow. Without it the face keeps
+	 * its last picture. Render thread.
 	 */
-	using FaceOriented = void (*)(const ShadowCameras::Camera& a_camera, std::uint32_t a_face);
+	using FaceOriented = void (*)(const ShadowCameras::Camera& a_camera, std::uint32_t a_face, bool a_drawn);
 	void SetFaceOriented(FaceOriented a_callback);
 
 	/** @brief TESWaterReflections::Update of a reflection CS owns, which no hooked call runs. */
