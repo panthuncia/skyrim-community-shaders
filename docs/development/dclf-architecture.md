@@ -699,6 +699,9 @@ steps the fades (`Features/Fades`, `FadeStateCS.hlsl`).
 that time. Two things differ from the engine: a fading part writes depth when its property asks for it, and the parts of one root sort as one group at the
 fade node's centre (`StoreForwardSort`). Without that, an actor's back parts show through its front.
 
+An opaque decal on a fading object is blended too, as in the engine, and whether or not the object fades by screen door (`DecalFading`). It moves from the
+opaque decal group to the blended one while the fade lasts.
+
 ### DCLF as the single fade writer
 
 DCLF is the only writer of the fade nodes it draws under. `Features::Fades::FadeWrittenByDclf(node)` says which those are. The engine's `OnVisible` functions

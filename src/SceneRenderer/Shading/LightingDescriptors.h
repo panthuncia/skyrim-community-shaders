@@ -207,6 +207,8 @@ namespace SceneRenderer
 		bool sunTest = false;
 		// A resident pass. The accumulate phase patches its record once and keeps the patch.
 		bool resident = false;
+		// Its pass only while its fade node fades (BlendFading, DecalFading). Another one follows when the fade settles.
+		bool fading = false;
 		// A resident pass under a fade root: the distance BuildDraws tests, or 0 when no test is needed.
 		float fadeDistance = 0.0f;
 		// A resident tree pass: BuildDraws applies BSTreeNode::OnVisible's height test.
@@ -257,6 +259,12 @@ namespace SceneRenderer
 	 * bit-19 property or a screen-door fade of an unblended property. The engine then draws it blended, without depth write or shadow bits.
 	 */
 	bool BlendFading(const SceneCapture::LeafView& a_leaf, const SceneCapture::PropertyRecord* a_property);
+
+	/**
+	 * @brief Whether GetRenderPasses blends an opaque decal (hint 3 in place of 2) because its fade node is fading. It does so whether or not the
+	 * object under it fades by screen door.
+	 */
+	bool DecalFading(const SceneCapture::LeafView& a_leaf, const SceneCapture::PropertyRecord* a_property);
 
 	/**
 	 * @brief The native main pass's descriptors, derived without running GetRenderPasses. Returns why the object is not drawn, or None.

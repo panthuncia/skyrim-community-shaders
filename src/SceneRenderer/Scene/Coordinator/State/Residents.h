@@ -62,7 +62,7 @@ namespace SceneRenderer::Scene
 			static constexpr std::uint32_t kNone = ~0u;
 			std::uint32_t pipeline = kNone, material = kNone;
 			const void* geometry = nullptr;
-			bool fading = false;  // bound from a fading pass (kFadingHint)
+			bool fading = false;  // bound from a fading pass (AccumulatedPass::fading)
 		};
 		std::vector<ResidentCounted> residentCounted;
 		std::vector<std::uint32_t> residentsTouched;  // since the last KeepResidentsAlive

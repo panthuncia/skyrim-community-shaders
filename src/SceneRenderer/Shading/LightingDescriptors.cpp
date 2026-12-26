@@ -130,6 +130,15 @@ namespace SceneRenderer
 		return !screenDoor || a_leaf.AlphaBlending();
 	}
 
+	bool DecalFading(const SceneCapture::LeafView& a_leaf, const SceneCapture::PropertyRecord* a_property)
+	{
+		const auto* lighting = SceneCapture::LeafView::Lighting(a_property);
+		if (!lighting || !(lighting->flags & 0xc000000ull) || (lighting->flags & 0x8004ull) || lighting->materialAlpha < 1.0f || a_leaf.AlphaBlending())
+			return false;
+		const auto* fadeNode = lighting->fadeNode ? a_leaf.FadeNodeOf(lighting) : nullptr;
+		return fadeNode && fadeNode->currentFade < 1.0f;
+	}
+
 	LodFadeFrame SampleLodFadeFrame()
 	{
 		const auto& g = FrameGlobals::Current();
@@ -294,8 +303,8 @@ namespace SceneRenderer
 		// DeriveLightingDescriptors' stages, in order. Each returns why the object is not drawn, or None to go on.
 
 		// The decal and layer groups.
-		Ineligible DeriveDecalGroup(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, LightingDescriptors& a_out,
-			bool a_layer, std::uint64_t f, bool blending)
+		Ineligible DeriveDecalGroup(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf,
+			const AccumulatedPass* a_accumulated, LightingDescriptors& a_out, bool a_layer, std::uint64_t f, bool blending)
 		{
 			if (a_layer) {
 				// A multi-index shape's layer: every pass goes in geometry group 2 with hint 12, and FUN_1414b3bb0 draws it after the opaque decals
@@ -309,12 +318,12 @@ namespace SceneRenderer
 				// Decals. Hint 2 is depth test and write, opaque bias, no blending, alpha property not applied.
 				// Hint 3 is depth test only, blended bias, alpha property applied, write mode 1 with kZBufferWrite or else 11.
 				// Neither occludes more than its host, so DCLF draws them in a second pass without depth writes.
-				// The hint is 3 for a blending alpha property or a material alpha below one, else 2, as GetRenderPasses picks it.
+				// The hint is 3 for a blending alpha property or an alpha below one, its material's or its fade node's, else 2, as GetRenderPasses picks it.
 				// Both groups test depth whatever kZBufferTest says, since SetupGeometry applies the depth flags to other passes only.
 				if (!Extensions::ObjectClassOn(Api::ObjectClass::Decal))
 					return Ineligible::Decal;
-				if (blending || a_property.materialAlpha < 1.0f) {
-					// The alpha setup blends alpha over for a material alpha below one without a blending alpha property.
+				if (blending || a_property.materialAlpha < 1.0f || (a_accumulated && a_accumulated->fading)) {
+					// The alpha setup blends alpha over for an alpha below one without a blending alpha property.
 					a_out.decalGroup = 2;
 					a_out.decalBlendMode = blending ? DrawnBlendModeOf(*a_leaf.alpha) : 1u;
 					a_out.decalWriteMode = (f & Bit(Flag::kZBufferWrite)) ? 1u : 11u;
@@ -469,7 +478,7 @@ namespace SceneRenderer
 		}
 
 		const bool blending = a_leaf.AlphaBlending();
-		if (const Ineligible reason = DeriveDecalGroup(a_property, a_leaf, a_out, a_layer, f, blending); reason != Ineligible::None)
+		if (const Ineligible reason = DeriveDecalGroup(a_property, a_leaf, a_accumulated, a_out, a_layer, f, blending); reason != Ineligible::None)
 			return reason;
 		// kSkinned selects the SKINNED permutation, whose palette comes from the skin instance. A shape flagged without one has no bones:
 		// the engine draws it with the last skin's. Here it is a rigid shape, drawn where its node puts it.

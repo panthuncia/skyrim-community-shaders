@@ -52,6 +52,7 @@ namespace SceneRenderer
 			// cascade miss. A layer takes none, since registrations write light masks on the main property alone (FUN_1414b2140).
 			std::uint32_t sun = a_layer ? 0u : StaticShadowBits(a_leaf, true);
 			std::uint32_t hint = 0;
+			bool fading = false;
 			if (a_layer) {
 				// Every pass of a layer is hint 12 (FUN_1414b2330), whose draw applies no alpha property and does not blend.
 				hint = kLayerHint;
@@ -61,11 +62,14 @@ namespace SceneRenderer
 					!Extensions::ObjectClassOn(Api::ObjectClass::Forward))
 					return false;
 				hint = 4;
-			} else if (flags & 0xc000000ull)
-				hint = translucent ? 3 : 2;  // the decal groups
-			else if (!a_settled && BlendFading(a_leaf, lighting) && Extensions::ObjectClassOn(Api::ObjectClass::Forward)) {
+			} else if (flags & 0xc000000ull) {
+				// The decal groups. A fading node's opaque decals are blended while the fade lasts.
+				fading = !a_settled && DecalFading(a_leaf, lighting);
+				hint = translucent || fading ? 3 : 2;
+			} else if (!a_settled && BlendFading(a_leaf, lighting) && Extensions::ObjectClassOn(Api::ObjectClass::Forward)) {
 				// The engine's fading pass (hint 9), drawn by the forward epoch while the fade lasts. Translucent, so no shadow bits.
 				hint = kFadingHint;
+				fading = true;
 				sun = 0;
 			} else if (translucent && !Extensions::ObjectClassOn(Api::ObjectClass::Forward))
 				return false;
@@ -82,6 +86,7 @@ namespace SceneRenderer
 			a_out.technique = DrawnPassDescriptor((a_derivedPass & ~kShadowBits) | sun, a_out.subPass);
 			a_out.passEnum = a_out.technique + 0x4800002Du;
 			a_out.hint = hint;
+			a_out.fading = fading;
 			a_out.lodRow = SceneCapture::LodRowOf(a_leaf, lighting);
 			a_out.sunTest = (sun & 0x2000u) != 0;
 			return true;
