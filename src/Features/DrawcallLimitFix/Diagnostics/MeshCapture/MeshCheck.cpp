@@ -151,8 +151,8 @@ namespace DCLF::Diagnostics::MeshCapture
 
 		void DescribeAll(FrameScene& a_scene, DrawnMeshes& a_drawn)
 		{
-			const auto now = ::SceneRenderer::Scene::FrameView::Get().AcceptedTables();
-			const auto& tables = *now;
+			// Empty when the world was left since the frame: no shape is read then.
+			const auto& tables = ::SceneRenderer::Scene::FrameView::Get().GetTables();
 			for (const auto& mesh : a_drawn.meshes)
 				for (const auto object : mesh.objects) {
 					const auto* shape = ShapeOf(*a_scene.tables, tables, object);
@@ -500,10 +500,10 @@ namespace DCLF::Diagnostics::MeshCapture
 
 	void CompareWithEngine(const FrameScene& a_scene, std::vector<Mesh>& a_meshes, const std::vector<Suspect>& a_suspects, Totals& a_totals, std::vector<File>& a_files)
 	{
-		const auto now = ::SceneRenderer::Scene::FrameView::Get().AcceptedTables();
+		const auto& now = ::SceneRenderer::Scene::FrameView::Get().GetTables();
 		for (const auto& suspect : a_suspects) {
 			auto& mesh = a_meshes[suspect.mesh];
-			const auto engine = EngineCopyOf(*a_scene.tables, *now, mesh);
+			const auto engine = EngineCopyOf(*a_scene.tables, now, mesh);
 			const auto compare = [&](ByteSpan a_gpu, ByteSpan a_engine, const char* a_what, const char* a_file, const char*& a_state, Check a_check) {
 				if (a_engine.empty() || a_gpu.empty())
 					return;
