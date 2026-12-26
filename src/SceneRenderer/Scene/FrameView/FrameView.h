@@ -1,7 +1,8 @@
 #pragma once
 
-// The render thread's view of the scene: the publication the frame installed, the publication log up to it, the frame's captures
-// and the requests it serves for the coordinator. Render thread only, plus the frame's builds that read the installed publication.
+// The frame's view of the scene: the publication it installed, the publication log up to it, the frame's captures
+// and the requests it serves for the coordinator. The game half installs and serves, the render half reads what its ticket
+// carried, and the frame's builds read the installed publication.
 // It reaches the coordinator only through Scene::Channels.
 
 #include <array>
@@ -52,7 +53,7 @@ namespace SceneRenderer::Scene
 		/**
 		 * @brief DCLF's scene step: moves once per world render, only while DCLF runs (at the game half's BeginFrame, or at a render's
 		 * StepRender), and at an update the cadence renders nothing for. Not the CS frame (RenderGraph::FrameClock). Every step comes
-		 * from one counter, so steps are unique and grow on each side. Inside native's game half (GameHalfScope, on its thread) it is
+		 * from one counter, so steps are unique and grow on each side. Inside native's game half (SetGameHalf, on its thread) it is
 		 * the game half's step, and on the game thread while the render thread runs (GameSide); anywhere else the render's.
 		 */
 		std::uint32_t SceneStep() const { return GameSide() ? gameStep : renderStep; }
@@ -148,14 +149,14 @@ namespace SceneRenderer::Scene
 		 * value: the game half's capture, or LoadingScreenInFrame at Present. Returns a_loading.
 		 */
 		bool NoteLoadingScreen(bool a_loading);
-		/** @brief Render thread, frame start, not during a load. */
+		/** @brief Game thread, in the game half, not during a load. */
 		void ServeFrameRequests();
 		/**
 		 * @brief NiSwitchNode::OnVisible's catch-up (AE 0x140d29700), run outside the cull. True when it ran.
-		 * Render thread only, since engine code writes the subtree's transforms.
+		 * Game thread only, since engine code writes the subtree's transforms.
 		 */
 		static bool CatchUpSwitch(RE::NiSwitchNode& a_switch);
-		/** @brief Render thread, before the culls. The coordinator's listed switches, each caught up unless its selection is current. */
+		/** @brief Game thread, in the game half. The coordinator's listed switches, each caught up unless its selection is current. */
 		void CatchUpSwitches(const Scene::SwitchCatchUp& a_request);
 		/** @brief The switches are keys, never dereferenced. True when the caller must reread every switch. */
 		bool TakeSwitchChanges(std::vector<const RE::NiAVObject*>& a_out);
@@ -186,8 +187,7 @@ namespace SceneRenderer::Scene
 		/** @brief LoadShownIn from the live UI: game side only (a capture). */
 		static bool LoadShownNow();
 		/**
-		 * @brief Prepass. Must run against the main camera, since before it the renderer holds the shadow camera's state.
-		 * The Z-prepass epoch runs earlier on last frame's values, which is harmless only because World is patched per object.
+		 * @brief Render thread. Evaluates the ticket's frame globals.
 		 */
 		void RefreshFrameConstants();
 		/** @brief Never the coordinator's tables. Empty before the first publication. */
@@ -243,12 +243,12 @@ namespace SceneRenderer::Scene
 		void DropLeftWorldDeltas();
 		/** @brief Render side, when the world ended: the installed frame goes through the frame lane. */
 		void LeaveWorldRenderSide();
-		/** @brief Render thread, frame start before the culls. The deltas are by component, oldest first, cleared by ClearAdoptedDeltas. */
+		/** @brief Game thread, in the game half. The deltas are by component, oldest first, cleared by ClearAdoptedDeltas. */
 		const SetSnapshot* AdoptedClaims() const;
 		std::span<const std::vector<std::shared_ptr<const void>>> AdoptedDeltas() const { return frameComponentDeltas; }
 		void ClearAdoptedDeltas();
 		PublicationStats TakePublicationStats() { return std::exchange(publicationStats, PublicationStats{}); }
-		/** @brief Render thread, frame start. Reads no coordinator state. Installs a_adopted when it is newer. */
+		/** @brief Game thread, in the game half. Reads no coordinator state. Installs a_adopted when it is newer. */
 		void HandOverAtFrameStart(std::shared_ptr<const void> a_adopted);
 		const std::shared_ptr<const Tables>& AcceptedTables() const { return RenderSide() ? renderFrame->tables : acceptedTables; }
 		const FrameCapture& GetFrameCapture() const { return frameCapture; }
@@ -272,11 +272,11 @@ namespace SceneRenderer::Scene
 			return a_object >= 0 && static_cast<std::size_t>(a_object) < resident.size() && resident[a_object] != 0;
 		}
 		/**
-		 * @brief Render thread, frame start. The frame reads only its own state, immutable publications and the log.
+		 * @brief Game thread, in the game half. The frame reads only its own state, immutable publications and the log.
 		 * Everything else arrives as a message.
 		 */
 		void BeginFrame();
-		/** @brief Render thread, or any thread between commits. */
+		/** @brief The set phases the frame's set has a_object in, 0 for none. */
 		std::uint8_t SetPhasesOf(std::int32_t a_object) const
 		{
 			const auto& phases = View().setPhases;
@@ -296,7 +296,7 @@ namespace SceneRenderer::Scene
 				return counts[1];
 			return (a_phase & lacking[2]) == a_phase ? counts[2] : 0u;
 		}
-		/** @brief Render thread. Posted latest-wins for the next scene pass. */
+		/** @brief Game thread, in the game half. Posted latest-wins for the next scene pass. */
 		void PostOwnedRoots(const std::vector<const void*>& a_roots)
 		{
 			// No wake. The frame's next pass takes it.
@@ -394,8 +394,8 @@ namespace SceneRenderer::Scene
 		std::shared_ptr<const Lookups> frameLookups;
 		std::shared_ptr<const PipelineCatalog> frameCatalog;
 		std::shared_ptr<const Tables> acceptedTables;
-		bool loadingPosted = false;     // render thread: the load's marker is posted
-		bool loadSinceCapture = false;  // render thread: a load came since the last category capture (the next one is full)
+		bool loadingPosted = false;     // the load's marker is posted
+		bool loadSinceCapture = false;  // a load came since the last category capture (the next one is full)
 		std::vector<std::vector<std::shared_ptr<const void>>> frameComponentDeltas;
 		std::shared_ptr<const ScenePublication> installed;
 		// Render side (native): the installed frame its ticket carried, and its claims for FrameClaims from any thread.
@@ -406,7 +406,7 @@ namespace SceneRenderer::Scene
 		org::async::PublicationLog<PublicationDeltas>::Node* notesCursor = nullptr;
 		std::vector<std::vector<const RE::BSGeometry*>> installNotes;
 		bool installPending = false;
-		// Written by the render thread through PublishFrameClaims, read from any thread.
+		// Written by the game half through PublishFrameClaims, read from any thread.
 		org::async::PublishedValue<const SetSnapshot> frameClaims;
 		PublicationStats publicationStats;
 		std::atomic<bool> drawingStarted{ false };  // the first claims installed (InstallClaims; NotDrawingYet until then), never cleared
@@ -417,7 +417,7 @@ namespace SceneRenderer::Scene
 		/** @brief Game half: withdraws every claim for the stops asked since the last call. */
 		void ApplyAskedStops();
 		std::optional<GeometryPort::PipelineFrame> geometryPortFrame;
-		std::uint32_t verdictsRequested = 0;  // render thread: bumped by each request to drop the classifications
+		std::uint32_t verdictsRequested = 0;  // game half: bumped by each request to drop the classifications
 		// SceneStep. The game half's step is written only by the game half; the render's only by the render owner.
 		std::atomic<std::uint32_t> stepCounter{ 0 };
 		std::uint32_t gameStep = 0;

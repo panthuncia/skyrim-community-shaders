@@ -1,4 +1,4 @@
-// The coordinator's classification on the scene lane: category nodes refreshed from the render thread's capture, subtrees tracked
+// The coordinator's classification on the scene lane: category nodes refreshed from the game half's capture, subtrees tracked
 // from the mirror by prepare then merge in event order, and the per-entry verdicts.
 
 #include "Internal.h"
@@ -104,7 +104,7 @@ namespace SceneRenderer::Scene
 	{
 		// Taken before the drains so the portal roots it pushed are in this pass's batch.
 		if (auto taken = channels.categoryPosted.Take()) {
-			// Out of the world the render thread no longer holds the captures it made, so the replaced one may hold the last references
+			// Out of the world the game half no longer holds the captures it made, so the replaced one may hold the last references
 			// to the world's cell nodes. The engine lane lets go of them on the main thread.
 			if (LeftWorld() && categoryTaken)
 				SceneRenderer::EngineReleases::PushOwner(std::move(categoryTaken));
@@ -265,7 +265,7 @@ namespace SceneRenderer::Scene
 		if (!a.mirrorBatches && !a.geometryRounds && !a.categoriesLeft && !anyKind && !a.structuralEvents)
 			return {};
 		std::string line = fmt::format(
-			"[DCLF] attach burst (W8): mirror {} batches, {} captures prepared ({} batches on the pool), {} records, prepare {:.2f} ms, apply {:.2f} ms; subtree geometries "
+			"[DCLF] attach burst: mirror {} batches, {} captures prepared ({} batches on the pool), {} records, prepare {:.2f} ms, apply {:.2f} ms; subtree geometries "
 			"{} rounds ({} on the pool), {} prepared ({} on the pool); category nodes left {}, members dropped {}, portal-category members scanned {}",
 			a.mirrorBatches, a.mirrorCaptures, a.mirrorPooled, a.mirrorRecords, a.mirrorPrepareMs, a.mirrorApplyMs, a.geometryRounds, a.geometryPooled, a.geometries,
 			a.geometriesPooled, a.categoriesLeft, a.categoryMembersDropped, a.rootsLeftScanned);
@@ -581,8 +581,7 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::PrepareSubtreeWalk(RE::NiAVObject* a_root, SubtreeSource a_source, SubtreePrep& a_out) const
 	{
-		// Pure over the mirror, category nodes and portal roots, so any thread under a ShardScope. The root is a key only, except for
-		// the mirror-read parity's live check, which runs on the pass's thread.
+		// Pure over the mirror, category nodes and portal roots, so any thread under a ShardScope. The root is a key only.
 		a_out.root = a_root;
 		a_out.source = a_source;
 		a_out.category = nullptr;

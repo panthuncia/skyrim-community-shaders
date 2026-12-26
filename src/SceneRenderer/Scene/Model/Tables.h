@@ -39,7 +39,7 @@ namespace SceneRenderer
 	enum ChangeCause : std::uint32_t
 	{
 		kChangeBindings = 1u << 0,       // flags, material, pipeline (the draw's too), the fade distance, whether it has a fade node
-		kChangeAncestorValue = 1u << 1,  // the ancestor value (Integrations/LightLimitFix's room index)
+		kChangeAncestorValue = 1u << 1,  // the ancestor value (Light Limit Fix's room index)
 		kChangeSkin = 1u << 2,           // drawn ranges, palette block (offset and rows)
 		kChangeExtras = 1u << 3,         // the extras block and its rows
 		kChangeShadow = 1u << 4,         // shadow technique and reason, sky technique, shadow material and diffuse
@@ -107,7 +107,7 @@ namespace SceneRenderer
 				std::uint64_t group = 0, identity = 0;
 			};
 			std::vector<Owner> owners;
-			// Moved onto the publication log for the render thread's fields.
+			// Moved onto the publication log for the game half's fields.
 			std::vector<Api::ClassMemberChange> changes;
 			bool Grouped(std::uint32_t a_slot) const { return a_slot < owners.size() && owners[a_slot].group; }
 		};

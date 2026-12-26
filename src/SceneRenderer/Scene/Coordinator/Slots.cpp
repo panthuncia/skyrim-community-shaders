@@ -1,4 +1,4 @@
-// The coordinator's slot lifetimes on the scene lane. Engine references freed here go through the retirement chain to the render thread.
+// The coordinator's slot lifetimes on the scene lane. Engine references freed here go through the retirement chain to the engine lane.
 
 #include "Internal.h"
 

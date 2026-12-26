@@ -13,7 +13,7 @@ namespace SceneRenderer::Scene
 	{
 		MaterialBindings materialBindings;
 		SharedBindings sharedBindings;
-		// Resolved against the newest catalog before each commit and publication. A publication's copy is the render thread's only view.
+		// Resolved against the newest catalog before each commit and publication. A publication's copy is the frame's only view.
 		Lookups lookups;
 		LookupsResolveState lookupsResolve;
 		std::shared_ptr<const PipelineCatalog> lookupsCatalog;  // the catalog they were last resolved against

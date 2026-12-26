@@ -13,7 +13,7 @@
 namespace SceneRenderer::Eligibility
 {
 	// Geometry under a billboard turns to the drawn camera, so its rows need a turn. A switch draws one child at a time.
-	// An ordered node orders its leaves' blended passes, and that order does not survive drawing outside the native loop.
+	// An ordered node orders its leaves' blended passes, and that order does not survive DCLF's own sorting.
 	inline Ineligible ParentReason(RE::NiNode* a_node)
 	{
 		if (a_node->AsSwitchNode())
@@ -109,9 +109,9 @@ namespace SceneRenderer::Eligibility
 		if (!a_entry.classified)
 			return false;
 		// The answer must hold for a frame or two. An actor's hidden part's does not: the behaviour graph can
-		// show it during Main::Draw, as a shield every 150-360 ms.
+		// show it during Main::Draw, as it does a shield.
 		switch (a_entry.reason) {
-		case Ineligible::NotLightingShader:  // no class but Lighting casts into the cascades (measured)
+		case Ineligible::NotLightingShader:  // no class but Lighting casts into the cascades
 		case Ineligible::AlphaBlend:         // the caster rule: no pass for an alpha-blended property
 			return true;
 		case Ineligible::Hidden:  // app-culled, so no view draws it

@@ -1,4 +1,4 @@
-// The eligibility rules that need more than a header. Pure functions of the records passed in, called on the scene lane and the render thread.
+// The eligibility rules that need more than a header. Pure functions of the records passed in, called on the scene lane and the game thread.
 
 #include "SceneRenderer/Scene/Model/Eligibility.h"
 

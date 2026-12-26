@@ -428,7 +428,7 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::ResetSharedBindings()
 	{
-		// The posted projected capture is the render thread's and stays for the next pass.
+		// The posted projected capture is the game half's and stays for the next pass.
 		auto& sb = sharedBindings;
 		sb.projectedSeen.reset();
 		sb.projectedPending = 0;
