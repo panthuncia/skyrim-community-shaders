@@ -18,7 +18,7 @@
 #include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
 #include "SceneRenderer/Scene/SceneWake.h"
 #include "SceneRenderer/Settings/Switches.h"
-#include "Utils/SpirvPlacement.h"
+#include "Utils/SpirvDecorations.h"
 #include "Utils/Zones.h"
 
 #include "RenderGraph/RenderGraphRuntime.h"

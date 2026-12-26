@@ -12,8 +12,6 @@
 #include <utility>
 #include <vector>
 
-#include "Utils/DxcShaderStore.h"
-
 #include <rhi.h>
 
 namespace RE::BSGraphics

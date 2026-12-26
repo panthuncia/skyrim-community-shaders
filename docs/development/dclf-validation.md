@@ -158,7 +158,6 @@ switches file all set it. Those marked "lab" are compiled out of Release builds 
 | `CS_PASS_SAMPLE` | `GpuEventTimers.cpp`, lab | Set: a sampler thread profiles the main thread during `CS_PASS_SKIP` runs and logs each thread's share of wall time (`[PassSkip] thread ...`). |
 | `CS_GPU_EVENT_STATS` | `GpuEventTimers.cpp`, lab | `<event>\|<event>...`: D3D11 pipeline statistics for those engine events, logged every `CS_GPU_EVENT_TIMERS` frames (`[GpuStats]`). |
 | `CS_GPU_OP_PROBE` | `GpuEventTimers.cpp`, lab | Set: each D3D11 call is an event of its own, unless it sits inside a native batch. |
-| `CS_SHADER_DXC` | `Utils/DxcShaderStore.cpp` | A regex over `<path>:<target>` choosing the game shaders built with DXC; unset: the image-space blurs only; empty: none. |
 | `CS_FXC_REQUEST_DUMP` | `Utils/FxcShaderStore.cpp` | `<folder>`: one line per FXC request in `fxc-requests.jsonl`, with what is needed to repeat the build outside the game. |
 | `CS_RENDERDOC_DLL` | `Features/RenderDoc.cpp` | The RenderDoc DLL to load instead of the installed one. |
 | `CS_RENDERDOC_REF_ALL` | `Features/RenderDoc.cpp` | `0`: RenderDoc's "reference all resources" option off (on by default: DXVK resources outlive its frame tracking). |
