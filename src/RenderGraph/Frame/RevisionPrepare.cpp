@@ -358,12 +358,16 @@ namespace RenderGraph::Frame::Revision
 			if (host && !a_coordinator.extents.empty() && a_coordinator.plannedSerial != a_coordinator.extentSerial) {
 				for (auto it = a_coordinator.extents.begin(); it != a_coordinator.extents.end();) {
 					auto& [twin, input] = *it;
+					if (input.alive.expired()) {
+						it = a_coordinator.extents.erase(it);
+						continue;
+					}
 					// A 2D texture's slice count is the extent's third value. A new one is a reshape (ORG array-size versions), and so is
 					// a pending one that this extent takes back: graphs may be staged for it, and must be built again.
 					const bool array2D = dynamic_cast<GraphResources::Texture2D*>(twin) != nullptr;
 					const auto& slot = twin->Versioned();
-					const bool reshapePending = !input.alive.expired() && array2D && slot && slot->Reshaped();
-					if (input.alive.expired() || (!input.renew && twin->CurrentExtent() == input.extent && !reshapePending)) {
+					const bool reshapePending = array2D && slot && slot->Reshaped();
+					if (!input.renew && twin->CurrentExtent() == input.extent && !reshapePending) {
 						it = a_coordinator.extents.erase(it);
 						continue;
 					}
