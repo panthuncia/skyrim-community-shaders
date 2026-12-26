@@ -3,7 +3,6 @@
 #include "RenderGraph/FrameAnchors.h"
 
 #include <cstdint>
-#include <functional>
 
 namespace RenderGraph::Engine
 {
@@ -18,9 +17,9 @@ namespace RenderGraph::Engine
 	};
 
 	/**
-	* @brief CS's work at the HDR effect's call site in RenderEndOfFrameEffects, in order: the Tonemap anchor, which runs
-	* Post Processing's chain, then Effects11, which may replace the effect. a_render draws the HDR effect from the source it is
-	* given into a_output. Hooks.cpp's call-site hook and the native end-of-frame effects both run it. Render thread.
+	* @brief CS's work at the HDR effect's place in the end-of-frame effects, in order: the Tonemap anchor, which runs Post
+	* Processing's chain, then Effects11, which may replace the effect. Returns whether the caller still draws the HDR effect from
+	* a_input into a_output. Render thread.
 	*/
-	void TonemapCallSite(std::uint32_t a_input, std::uint32_t a_output, const std::function<void(std::uint32_t)>& a_render);
+	[[nodiscard]] bool TonemapCallSite(std::uint32_t a_input, std::uint32_t a_output);
 }

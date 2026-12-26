@@ -8,7 +8,6 @@
 #include "CSEditor/EditorWindow.h"
 #include "GpuEventTimers.h"
 #include "HangWatchdog.h"
-#include "I18n/I18n.h"
 #include "EnginePorts/Constants/EngineConstants.h"
 #include "EnginePorts/Engine.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
@@ -76,7 +75,6 @@
 #include "EnginePorts/Bink/Bink.h"
 #include "EnginePorts/LoadingScreen/LoadingScreen.h"
 #include "EnginePorts/Buffers/EngineBuffers.h"
-#include "EnginePorts/TonemapAnchor.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Utils/ImportCallSites.h"
 #include "Vram/BlockTrim.h"
@@ -366,18 +364,6 @@ namespace WeatherExtensions
 			}
 
 			func(DirectionalAmbientColors, AmbientSpecularTint, AmbientSpecularFresnel);
-		}
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
-}
-
-namespace PostProcessingExtensions
-{
-	struct Main_HDRTonemapBlendCinematic_Render
-	{
-		static void thunk(RE::ImageSpaceManager* a1, RE::ImageSpaceEffect* a2, uint32_t a3, uint32_t a4, RE::ImageSpaceShaderParam* a5)
-		{
-			RenderGraph::Engine::TonemapCallSite(a3, a4, [&](uint32_t a_source) { func(a1, a2, a_source, a4, a5); });
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
@@ -768,26 +754,14 @@ HRESULT WINAPI hk_CreateDXGIFactory(REFIID, void** ppFactory)
 	return hr;
 }
 
-void Hooks::RequireDevice(HRESULT a_result, const wchar_t* a_adapter)
-{
-	if (SUCCEEDED(a_result))
-		return;
-	RenderGraph::Fatal("the game's device creation",
-		fmt::format("D3D11CreateDeviceAndSwapChain failed on {} (0x{:08X})", Util::WStringToString(a_adapter), static_cast<std::uint32_t>(a_result)),
-		{ .what = I18n::GetSingleton()->Format("ui.fatal.device", { { "gpu", Util::WStringToString(a_adapter) } }, "Skyrim could not start drawing on this graphics card: {gpu}"),
-			.advice = T("ui.fatal.device_advice", "Update the graphics driver. If the PC has more than one graphics card, try turning the others off in Device Manager.") });
-}
-
-decltype(&D3D11CreateDeviceAndSwapChain) ptrD3D11CreateDeviceAndSwapChain;
-
 HRESULT WINAPI hk_D3D11CreateDeviceAndSwapChain(
 	IDXGIAdapter* pAdapter,
-	D3D_DRIVER_TYPE DriverType,
-	HMODULE Software,
-	UINT Flags,
-	[[maybe_unused]] const D3D_FEATURE_LEVEL* pFeatureLevels,
-	[[maybe_unused]] UINT FeatureLevels,
-	UINT SDKVersion,
+	D3D_DRIVER_TYPE,
+	HMODULE,
+	UINT,
+	const D3D_FEATURE_LEVEL*,
+	UINT,
+	UINT,
 	DXGI_SWAP_CHAIN_DESC* pSwapChainDesc,
 	IDXGISwapChain** ppSwapChain,
 	ID3D11Device** ppDevice,
@@ -800,9 +774,6 @@ HRESULT WINAPI hk_D3D11CreateDeviceAndSwapChain(
 	globals::state->SetAdapterDescription(adapterDesc.Description);
 
 	logger::info("[Display] The game creates its device on {}", Util::WStringToString(adapterDesc.Description));
-	logger::info("D3D11CreateDeviceAndSwapChain intercepted (forcing D3D_FEATURE_LEVEL_11_1)");
-
-	const D3D_FEATURE_LEVEL featureLevel = D3D_FEATURE_LEVEL_11_1;
 
 	DXGI_SWAP_CHAIN_DESC modifiedDesc = *pSwapChainDesc;
 
@@ -818,24 +789,7 @@ HRESULT WINAPI hk_D3D11CreateDeviceAndSwapChain(
 	}
 
 	// There is no D3D11 device: BasicRHI's device and ORG's swap chain, with tripwire handles for the engine.
-	if (RenderGraph::Engine::Native::Requested())
-		return RenderGraph::Engine::Native::CreateDeviceAndSwapChain(pAdapter, &modifiedDesc, ppSwapChain, ppDevice, pFeatureLevel, ppImmediateContext);
-
-	auto ret = ptrD3D11CreateDeviceAndSwapChain(pAdapter,
-		DriverType,
-		Software,
-		Flags,
-		&featureLevel,
-		1,
-		SDKVersion,
-		&modifiedDesc,
-		ppSwapChain,
-		ppDevice,
-		pFeatureLevel,
-		ppImmediateContext);
-	Hooks::RequireDevice(ret, adapterDesc.Description);
-
-	return ret;
+	return RenderGraph::Engine::Native::CreateDeviceAndSwapChain(pAdapter, &modifiedDesc, ppSwapChain, ppDevice, pFeatureLevel, ppImmediateContext);
 }
 
 struct ID3D11Device_CreateVertexShader
@@ -1145,27 +1099,6 @@ namespace Hooks
 			if (HardwareCursor::HandleMessage(a_hwnd, a_msg, a_wParam, a_lParam))
 				return TRUE;
 			auto menu = globals::menu;
-			// A monitor that turns off or is removed makes Windows shrink the window to what is left of the desktop, and the engine
-			// answers by creating its render targets again. CS's resources are not made for that: State::Setup runs a second time
-			// (about 1 GB more each time), and with Drawcall Limit Fix the game crashes recording its shadow views. Nothing the
-			// player asked for changed, so the window keeps its size. Moving and minimizing still work.
-			// Dragging the window frame resizes it on purpose, and keeps the size lock off. In graph modes CS owns the engine's
-			// targets (Engine/Targets/EngineTargetSet.h): a new set only records shapes, so no size is locked there at all.
-			const bool dragging = Upscaling::s_windowModifying.load(std::memory_order_relaxed);
-			static bool s_dragLogged = false;
-			if (!dragging)
-				s_dragLogged = false;
-			if (a_msg == WM_WINDOWPOSCHANGING && menu->initialized && !dragging && !RenderGraph::Engine::GraphMode() && !IsIconic(a_hwnd)) {
-				auto* position = reinterpret_cast<WINDOWPOS*>(a_lParam);
-				RECT rect{};
-				if (!(position->flags & SWP_NOSIZE) && position->x > -32000 && GetWindowRect(a_hwnd, &rect) &&
-					(position->cx != rect.right - rect.left || position->cy != rect.bottom - rect.top)) {
-					if (!dragging || !std::exchange(s_dragLogged, true))
-						logger::info("[Hooks] window kept at {}x{}, not resized to {}x{}{}", rect.right - rect.left, rect.bottom - rect.top, position->cx,
-							position->cy, dragging ? " (a frame drag in a graph mode; later sizes of this drag are not logged)" : "");
-					position->flags |= SWP_NOSIZE | SWP_NOMOVE;
-				}
-			}
 			// The display timeout does not count a controller as input: the screen stays on while the game has focus.
 			if (a_msg == WM_ACTIVATEAPP) {
 				(void)SetThreadExecutionState(a_wParam ? ES_CONTINUOUS | ES_DISPLAY_REQUIRED : ES_CONTINUOUS);
@@ -1440,24 +1373,6 @@ namespace Hooks
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 
-	void PatchMemory(uintptr_t Address, const uint8_t* Data, size_t Size)
-	{
-		DWORD d = 0;
-		VirtualProtect(reinterpret_cast<LPVOID>(Address), Size, PAGE_EXECUTE_READWRITE, &d);
-
-		for (uintptr_t i = Address; i < (Address + Size); i++) {
-			*reinterpret_cast<volatile uint8_t*>(i) = *Data++;
-		}
-
-		VirtualProtect(reinterpret_cast<LPVOID>(Address), Size, d, &d);
-		FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<LPVOID>(Address), Size);
-	}
-
-	void PatchMemory(uintptr_t Address, std::initializer_list<uint8_t> Data)
-	{
-		PatchMemory(Address, Data.begin(), Data.size());
-	}
-
 	struct BSImageSpace_Init_IBLF
 	{
 		static void thunk(char* a1,
@@ -1583,36 +1498,6 @@ namespace Hooks
 		logger::info("Hooking BSGrassShaderProperty's constructor");
 		stl::write_thunk_call<GrassExtensions::BSGrassShaderProperty_ctor>(REL::RelocationID(15214, 15383).address() + Util::VersionedRelocation::Select(0x45B, 0x4F5, 0x4FD));
 		NativeHooks::Reached<GrassExtensions::BSGrassShaderProperty_ctor>("a cell with grass");
-
-		logger::info("Installing post-processing hooks");
-		// CS's own post chain calls RenderGraph::Engine::TonemapCallSite itself.
-		if (!RenderGraph::Engine::GraphMode()) {
-			stl::write_thunk_call<PostProcessingExtensions::Main_HDRTonemapBlendCinematic_Render>(REL::RelocationID(99023, 105674).address() + REL::Relocate(0x1EA, 0x178));
-			if (REL::Module::IsSE())
-				stl::write_thunk_call<PostProcessingExtensions::Main_HDRTonemapBlendCinematic_Render>(REL::RelocationID(99023, 105674).address() + REL::Relocate(0x230, 0x178));
-		}
-
-		// Patch render space in BSLightingShader::SetupGeometry to always use world space
-		// The variable updateEyePosition is set to 1 when not skinned. By patching to be 0 it will always use world space
-		// We offset from the base address of the containing function to the start of the patch
-		{
-			logger::info("Patching BSLightingShader::SetupGeometry::updateEyePosition");
-			auto setupGeometryUpdateRenderSpace = REL::RelocationID(100565, 107300).address();
-
-			if (REL::Module::IsAE()) {
-				std::uint8_t patch[] = { 0x41, 0x83, 0xE7, 0x00 };  // and r15d, 0
-				REL::safe_write(setupGeometryUpdateRenderSpace + 0x71, patch, sizeof(patch));
-			} else {
-				std::uint8_t patch1[] = { 0x83, 0xE0, 0x00 };  // and eax, 0
-				REL::safe_write(setupGeometryUpdateRenderSpace + 0x73, patch1, sizeof(patch1));
-
-				std::uint8_t patch2[] = { 0x45, 0x31, 0xC9 };  // xor r9d, r9d (zeros r9d)
-				REL::safe_write(setupGeometryUpdateRenderSpace + 0x36D, patch2, sizeof(patch2));
-
-				std::uint8_t patch3[] = { 0x45, 0x31, 0xC0 };  // xor r8d, r8d (zeros r8d)
-				REL::safe_write(setupGeometryUpdateRenderSpace + 0x378, patch3, sizeof(patch3));
-			}
-		}
 	}
 
 	void InstallEarlyHooks()
@@ -1629,8 +1514,7 @@ namespace Hooks
 		GpuCounters::BeforeDeviceCreation();
 		if (!globals::features::upscaling.loaded) {
 			logger::info("Hooking D3D11CreateDeviceAndSwapChain");
-			const auto iatOriginal = SKSE::PatchIAT(hk_D3D11CreateDeviceAndSwapChain, "d3d11.dll", "D3D11CreateDeviceAndSwapChain");
-			*(uintptr_t*)&ptrD3D11CreateDeviceAndSwapChain = iatOriginal;
+			SKSE::PatchIAT(hk_D3D11CreateDeviceAndSwapChain, "d3d11.dll", "D3D11CreateDeviceAndSwapChain");
 			// The IAT patch alone does not survive RenderDoc; see RedirectImportCallSites.
 			Util::RedirectImportCallSites(::GetModuleHandleW(nullptr), "d3d11.dll", "D3D11CreateDeviceAndSwapChain",
 				reinterpret_cast<void*>(&hk_D3D11CreateDeviceAndSwapChain));

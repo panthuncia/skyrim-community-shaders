@@ -534,10 +534,10 @@ of adding a `Segment` and editing the epoch order. Each anchor is one of CS's ho
 | `Sky` | DCLF's sky family (`Features/Sky`): the main pass's sky batch, after the opaque groups |
 | `DeferredPasses` | `Deferred::DeferredPasses`, after the final depth copy |
 | `DeferredComposite` | `Deferred::DeferredPasses`, where the composite runs |
-| `PostComposite` | the end of `Deferred::DeferredPasses`, after the composite (D3D11 or ORG), where Effects11's rays draw |
+| `PostComposite` | the end of `Deferred::DeferredPasses`, after the composite, where Effects11's rays draw |
 | `PostProcessing` | `Upscaling::AroundEndOfFrame`, before the upscaler |
 | `Upscale` | `Upscaling::PerformUpscaling`: the upscaler's evaluate and the display pair, before the end-of-frame effects |
-| `Tonemap` | `Main_HDRTonemapBlendCinematic_Render` (`Hooks.cpp`), through the seam `RenderGraph::Engine::RunTonemapAnchor` (the FX runtime's and Post Processing's preparation, then the run) |
+| `Tonemap` | `RenderGraph::Engine::TonemapCallSite` (`TonemapAnchor.cpp`), which the native end-of-frame and menu effects call (the FX runtime's and Post Processing's preparation, then the run) |
 | `FrameGeneration` | `Upscaling::CopyHudlessColor`, after the ImageSpace chain, where frame generation's hudless colour is captured |
 | `Present` | `IDXGISwapChain_Present` (`Hooks.cpp`), before DCLF's `BeforePresent` |
 | `Overlay` | `OverlayRenderer::FinalizeImGuiFrame`, where CS's ImGui frame is drawn (`ImGuiRenderer::RenderDrawData`) |
