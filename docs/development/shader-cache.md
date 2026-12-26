@@ -1,6 +1,6 @@
 # Shader cache
 
-Every shader Community Shaders builds, with FXC or DXC, goes through one store: `org::services::ShaderStore`
+Every shader Community Shaders builds goes through one store: `org::services::ShaderStore`
 (`extern/ORGModuleServices`). It lives in `Data/ShaderCacheORG/v3`. The rule it follows is simple: a saved shader is used
 only when every file it read last time still has the same contents.
 
@@ -24,8 +24,7 @@ the read. A hot reload or a shader clear starts a new generation.
 The engine's shader load hands Community Shaders every descriptor it has. With the disk cache on and background compilation off, each one
 the graph needs becomes a counted compile task, and the loading screen shows them.
 
-FXC compiles none of the game's shaders. A task (`ShaderCache::QueueStages`) builds the stages the graph draws its descriptor with, with
-DXC, for the types `DrawcallLimitFix::HasShaderStages` names: Lighting, Utility and the water family. The other types' stages come from the
+A task (`ShaderCache::QueueStages`) builds the stages the graph draws its descriptor with, for the types `DrawcallLimitFix::HasShaderStages` names: Lighting, Utility and the water family. The other types' stages come from the
 pipeline precompile and from the draws. The engine keeps its own shader objects.
 
 Native draws place their latched constants by the shader's `packoffset`s, kept in C++ (`LightingVSPlaces`, `LightingPSPlaces`,
@@ -42,8 +41,8 @@ record of it survives the next package. The game never writes to a shipped store
 
 `tools/make-shipped-shaders.py` makes each from the cache a cold run left. A run that already reads the earlier ones leaves only
 what they lack: a cold Vulkan run makes `1-vulkan`, then a cold D3D12 run with it installed makes `2-d3d12`. It must be a run of the package's own build, with its own
-shaders and default settings: a store made with other shader files never hits. The package also ships both compilers
-(`dxcompiler.dll` and `d3dcompiler_47.dll`), because the key names the compiler: Windows and some game folders have other copies of FXC.
+shaders and default settings: a store made with other shader files never hits. The package also ships its
+compiler (`dxcompiler.dll`), because the key names the compiler.
 
 ## Reading the log
 

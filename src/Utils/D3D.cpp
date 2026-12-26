@@ -1,14 +1,11 @@
 #include "D3D.h"
 #include "Snapshot/EngineReads.h"
-#include "Utils/FxcShaderStore.h"
-#include "Utils/SharedShaderStore.h"
 
 #include "Buffer.h"
 #include "Deferred.h"
 #include "Feature.h"
 #include "Features/TerrainBlending.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
-#include "ShaderCache.h"
 #include "State.h"
 #include "Utils/FileRename.h"
 #include "Utils/FileSystem.h"
@@ -16,10 +13,6 @@
 #include "Utils/Logging.h"
 #include <DDSTextureLoader.h>
 #include <DirectXTex.h>
-#include <d3dcompiler.h>
-#include <fstream>
-#include <mutex>
-#include <unordered_set>
 
 namespace Util
 {
@@ -177,65 +170,6 @@ namespace Util
 			a_resource->SetPrivateData(WKPDID_D3DDebugObjectNameT, static_cast<UINT>(a_name.size()), a_name.data());
 	}
 
-	// Per-frame getters would otherwise retry a failed compile every frame.
-	namespace
-	{
-		std::mutex shaderCompileFailuresMutex;
-		std::unordered_set<std::string> shaderCompileFailures;
-		std::uint64_t shaderCompileGeneration = 0;
-	}
-
-	void ClearShaderCompileFailures()
-	{
-		std::lock_guard lock(shaderCompileFailuresMutex);
-		++shaderCompileGeneration;
-		shaderCompileFailures.clear();
-	}
-
-	std::uint64_t GetShaderCompileFailureGeneration()
-	{
-		std::lock_guard lock(shaderCompileFailuresMutex);
-		return shaderCompileGeneration;
-	}
-
-	// CompileShader's shaders share the main cache's persistent store, which survives cache invalidation.
-	namespace
-	{
-		/**
-		 * @brief Creates the shader object for a CompileShader target.
-		 * @return The device's result; a target without a creation path returns S_OK and no shader.
-		 */
-		HRESULT CreateShaderObject(ID3D11Device* device, const char* programType, ID3DBlob* blob, ID3D11DeviceChild** shader)
-		{
-			*shader = nullptr;
-			const void* code = blob->GetBufferPointer();
-			const SIZE_T size = blob->GetBufferSize();
-			HRESULT result = S_OK;
-			if (!_stricmp(programType, "ps_5_0")) {
-				ID3D11PixelShader* regShader = nullptr;
-				result = device->CreatePixelShader(code, size, nullptr, &regShader);
-				*shader = regShader;
-			} else if (!_stricmp(programType, "vs_5_0")) {
-				ID3D11VertexShader* regShader = nullptr;
-				result = device->CreateVertexShader(code, size, nullptr, &regShader);
-				*shader = regShader;
-			} else if (!_stricmp(programType, "hs_5_0")) {
-				ID3D11HullShader* regShader = nullptr;
-				result = device->CreateHullShader(code, size, nullptr, &regShader);
-				*shader = regShader;
-			} else if (!_stricmp(programType, "ds_5_0")) {
-				ID3D11DomainShader* regShader = nullptr;
-				result = device->CreateDomainShader(code, size, nullptr, &regShader);
-				*shader = regShader;
-			} else if (!_stricmp(programType, "cs_5_0") || !_stricmp(programType, "cs_4_0")) {
-				ID3D11ComputeShader* regShader = nullptr;
-				result = device->CreateComputeShader(code, size, nullptr, &regShader);
-				*shader = regShader;
-			}
-			return result;
-		}
-	}
-
 	std::vector<std::pair<std::string, std::string>> GetCommonShaderDefines(std::span<const std::string_view> a_explicit)
 	{
 		std::vector<std::pair<std::string, std::string>> defines;
@@ -253,115 +187,6 @@ namespace Util
 					defines.emplace_back(name, value);
 		}
 		return defines;
-	}
-
-	ID3D11DeviceChild* CompileShader(const wchar_t* FilePath, const std::vector<std::pair<const char*, const char*>>& Defines, const char* ProgramType, const char* Program, ID3DBlob** OutBlob)
-	{
-		if (OutBlob)
-			*OutBlob = nullptr;
-		auto device = globals::d3d::device;
-
-		// Build defines (aka convert vector->D3DCONSTANT array)
-		std::vector<D3D_SHADER_MACRO> macros;
-		std::string str = Util::WStringToString(FilePath);
-
-		for (auto& i : Defines) {
-			if (i.first && _stricmp(i.first, "") != 0) {
-				macros.push_back({ i.first, i.second });
-			} else {
-				logger::error("Failed to process shader defines for {}", str);
-			}
-		}
-
-		const bool debugCompile = SIE::ShaderCache::IsDebugCompile();
-		if (debugCompile) {
-			macros.push_back({ "D3DCOMPILE_SKIP_OPTIMIZATION", "" });
-			macros.push_back({ "D3DCOMPILE_DEBUG", "" });
-		}
-		std::vector<std::string_view> explicitNames;
-		for (const auto& macro : macros)
-			explicitNames.push_back(macro.Name);
-		const auto commonDefines = GetCommonShaderDefines(explicitNames);
-		for (const auto& [name, value] : commonDefines)
-			macros.push_back({ name.c_str(), value.c_str() });
-		if (!_stricmp(ProgramType, "ps_5_0"))
-			macros.push_back({ "PSHADER", "" });
-		else if (!_stricmp(ProgramType, "vs_5_0"))
-			macros.push_back({ "VSHADER", "" });
-		else if (!_stricmp(ProgramType, "hs_5_0"))
-			macros.push_back({ "HULLSHADER", "" });
-		else if (!_stricmp(ProgramType, "ds_5_0"))
-			macros.push_back({ "DOMAINSHADER", "" });
-		else if (!_stricmp(ProgramType, "cs_5_0"))
-			macros.push_back({ "COMPUTESHADER", "" });
-		else if (!_stricmp(ProgramType, "cs_4_0"))
-			macros.push_back({ "COMPUTESHADER", "" });
-		else if (!_stricmp(ProgramType, "cs_5_1"))
-			macros.push_back({ "COMPUTESHADER", "" });
-		else
-			return nullptr;
-
-		// Add null terminating entry
-		macros.push_back({ "WINPC", "" });
-		macros.push_back({ "DX11", "" });
-		macros.push_back({ nullptr, nullptr });
-
-		// Compiler setup
-		const uint32_t flags = Util::FxcCompileFlags(debugCompile);
-
-		const auto failureKey = std::format("{}|{}|{}|{}|{}", str, ProgramType, Program, flags, DefinesToString(macros));
-		std::uint64_t generation;
-		{
-			std::lock_guard lock(shaderCompileFailuresMutex);
-			if (shaderCompileFailures.contains(failureKey))
-				return nullptr;
-			generation = shaderCompileGeneration;
-		}
-		const auto recordFailure = [&]() {
-			std::lock_guard lock(shaderCompileFailuresMutex);
-			// A compile started before an edit must not poison the retry.
-			if (generation == shaderCompileGeneration)
-				shaderCompileFailures.insert(failureKey);
-		};
-
-		Util::FxcRequest request;
-		request.root = FilePath;
-		request.includeBase = L"Data\\Shaders";
-		request.defines = macros.data();
-		request.entryPoint = Program;
-		request.profile = ProgramType;
-		request.flags = flags;
-		request.debug = debugCompile;
-
-		logger::debug("Building {} with {}", str, DefinesToString(macros));
-		auto built = Util::ResolveFxcShader(request);
-		ID3D11DeviceChild* shader = nullptr;
-		HRESULT hr = built.blob ? CreateShaderObject(device, ProgramType, built.blob.get(), &shader) : S_OK;
-		if (FAILED(hr) && built.store.outcome != org::services::ShaderStoreOutcome::Compiled) {
-			// A whole artifact can still hold bytecode the device rejects. Drop it and build from source once.
-			logger::warn("Discarding the stored copy of {}, rejected by the device", str);
-			Util::SharedShaderStore()->RemoveArtifact(built.store.compileKey);
-			built = Util::ResolveFxcShader(request);
-			shader = nullptr;
-			hr = built.blob ? CreateShaderObject(device, ProgramType, built.blob.get(), &shader) : S_OK;
-		}
-		if (!built.blob) {
-			logger::warn("Shader compilation failed:\n\n{}", built.store.diagnostics.empty() ? "Unknown error" : built.store.diagnostics);
-			recordFailure();
-			return nullptr;
-		}
-		if (!built.store.diagnostics.empty())
-			logger::debug("Shader logs:\n{}", built.store.diagnostics);
-		// Returned as a failure, not thrown: async callers read the result through a future.
-		if (FAILED(hr) || !shader) {
-			logger::warn("Shader creation failed for {}:{} (0x{:08X})", str, Program, static_cast<uint32_t>(hr));
-			recordFailure();
-			return nullptr;
-		}
-		Util::SetResourceName(shader, "%s:%s", str.c_str(), Program);
-		if (OutBlob)
-			built.blob.copy_to(OutBlob);
-		return shader;
 	}
 
 	// RAII wrapper for D3D mapped resources

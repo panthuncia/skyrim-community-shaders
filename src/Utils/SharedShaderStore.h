@@ -9,7 +9,7 @@ namespace org::services
 	class ShaderStore;
 }
 
-/// The plugin's one shader store. FXC and DXC builds share it, and a cache folder can only have one owner.
+/// The plugin's one shader store. Every compile shares it, because a cache folder can only have one owner.
 namespace Util
 {
 	/// The folder of everything this build caches on disk. Not Data/ShaderCache: builds without the render graph keep their cache

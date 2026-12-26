@@ -10,9 +10,6 @@ namespace Util
 	/** @brief Dev build label: "[branch][describe]". */
 	std::string GetBuildLabel();
 
-	std::string DefinesToString(const std::vector<std::pair<const char*, const char*>>& defines);
-	std::string DefinesToString(const std::vector<D3D_SHADER_MACRO>& defines);
-
 	/**
 	 * @brief Normalizes a file path by replacing backslashes with forward slashes,
 	 *        removing redundant slashes, and converting all characters to lowercase.

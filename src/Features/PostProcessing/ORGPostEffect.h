@@ -251,7 +251,7 @@ namespace ORGPostChain
 		virtual void Publishes(std::string_view a_name) { (void)a_name; }
 
 		/**
-		* @brief A program. Common and stage defines are added as Util::CompileShader adds them. In a build, a program its
+		* @brief A program. The common and stage defines are added to a_defines. In a build, a program its
 		* effect's Programs did not list fails the build and returns null. In a plan it is listed, and the result is null.
 		*/
 		std::shared_ptr<const RasterProgram> Raster(std::string_view a_source, std::uint32_t a_words, std::vector<DXGI_FORMAT> a_targets,
