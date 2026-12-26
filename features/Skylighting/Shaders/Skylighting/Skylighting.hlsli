@@ -227,6 +227,24 @@ namespace Skylighting
 		const bool roofAbove = RoofBelowUpperProbes(positionMS, normalWS, (1 - trilinearPos.z) * CELL_SIZE.z);
 #	endif
 
+		// The probes are the corners of a cell, so each axis has two offsets, weights and texel numbers.
+		// cellCentreMS - positionMSAdjusted == probeOffset * CELL_SIZE, and CELL_SIZE is the same on every axis.
+		const float3 probeOffsets[2] = { -trilinearPos, 1 - trilinearPos };
+		// The position is inside the volume, so a lower probe can only be before the first cell and an upper one past the last.
+		const float3 axisWeights[2] = { (1 - abs(probeOffsets[0])) * (cell000 >= 0), (1 - abs(probeOffsets[1])) * (cell000 < int3(ARRAY_DIM) - 1) };
+		const uint3 axisTexels[2] = { (cell000 + arrayOrigin) & (ARRAY_DIM - 1), (cell000 + 1 + arrayOrigin) & (ARRAY_DIM - 1) };
+		const float3 axisDots[2] = { probeOffsets[0] * normalWS, probeOffsets[1] * normalWS };
+		const float3 axisSquares[2] = { probeOffsets[0] * probeOffsets[0], probeOffsets[1] * probeOffsets[1] };
+#	if defined(SKYLIGHTING_COVERAGE)
+		// Only the upper layer can see sky through the receiver's roof.
+		bool4 openAbove = false;
+		[branch] if (roofAbove)
+		{
+			[unroll] for (uint c = 0; c < 4; ++c)
+				openAbove[c] = SkylightingProbeCoverage[uint3(axisTexels[c >> 1].x, axisTexels[c & 1].y, axisTexels[1].z)] == COVERAGE_OPEN;
+		}
+#	endif
+
 		sh2 shSum = 0;
 		float shWsum = 0;
 #	if defined(SKYLIGHTING_SHADOW_VIS) && !defined(SKYLIGHTING_LINEAR_WRAP_SAMPLER)
@@ -238,27 +256,17 @@ namespace Skylighting
 			[unroll] for (int j = 0; j < 2; j++)
 				[unroll] for (int k = 0; k < 2; k++)
 		{
-			int3 cellOffset = int3(i, j, k);
-			int3 cellID = cell000 + cellOffset;
-
-			// cellCentreMS - positionMSAdjusted == probeOffset * CELL_SIZE, and CELL_SIZE is the same on every axis.
-			float3 probeOffset = cellOffset - trilinearPos;
-			float3 trilinearWeights = 1 - abs(probeOffset);
-			bool inGrid = all(cellID >= 0) && all((uint3)cellID < ARRAY_DIM);
-			float triW = inGrid ? trilinearWeights.x * trilinearWeights.y * trilinearWeights.z : 0;
-
-			uint3 cellTexID = (cellID + arrayOrigin) % ARRAY_DIM;
+			const float triW = axisWeights[i].x * axisWeights[j].y * axisWeights[k].z;
+			const uint3 cellTexID = uint3(axisTexels[i].x, axisTexels[j].y, axisTexels[k].z);
 
 			// https://handmade.network/p/75/monter/blog/p/7288-engine_work__global_illumination_with_irradiance_probes
 			// Hard tangent check: a wrapped weight lets probes across thin occluders (roofs) leak the probe grid in.
-			float tangentWeight = saturate(dot(probeOffset, normalWS) * rsqrt(max(dot(probeOffset, probeOffset), EPSILON_LENGTH_SQ))) + MIN_TANGENT_WEIGHT;
+			const float normalDistance = axisDots[i].x + axisDots[j].y + axisDots[k].z;
+			const float squaredDistance = axisSquares[i].x + axisSquares[j].y + axisSquares[k].z;
+			float tangentWeight = saturate(normalDistance * rsqrt(max(squaredDistance, EPSILON_LENGTH_SQ))) + MIN_TANGENT_WEIGHT;
 #	if defined(SKYLIGHTING_COVERAGE)
-			// Only the upper layer can see sky through the receiver's roof.
-			[branch] if (k == 1 && roofAbove)
-			{
-				if (SkylightingProbeCoverage[cellTexID] == COVERAGE_OPEN)
-					tangentWeight = MIN_TANGENT_WEIGHT;
-			}
+			if (k == 1 && openAbove[i * 2 + j])
+				tangentWeight = MIN_TANGENT_WEIGHT;
 #	endif
 			float shW = triW * tangentWeight;
 			shSum = SphericalHarmonics::Add(shSum, SphericalHarmonics::Scale(SkylightingProbeArray[cellTexID], shW));
