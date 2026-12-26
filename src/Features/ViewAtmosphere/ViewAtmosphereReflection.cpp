@@ -24,6 +24,7 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Observed.h"
+#include "RenderGraph/Frame/OneShot.h"
 #include "RenderGraph/Frame/TemporalHistory.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameClock.h"
@@ -199,7 +200,8 @@ struct ViewAtmosphereReflection::Impl
 	RenderGraph::Frame::DeclaredClientOf<const ReflectionInputs> client;
 	RenderGraph::Frame::Observed<ReflectionInputs> observed{ "ViewAtmosphere.Reflection" };
 
-	bool transportWritten = false;        // the sky SH holds a run's output, so it is cleared when the medium stops
+	bool transportWritten = false;  // the sky SH holds a run's output, so it is cleared when the medium stops
+	RenderGraph::Frame::OneShot transportClear{ "the reflection sky SH's clear" };
 	bool reportedRun = false;             // the first run is logged once
 	std::uint64_t ranFrame = UINT64_MAX;  // the render frame (FrameClock) whose first cubemap render ran the client
 	// The medium runs with the reflection's faces, once a game update. Its flags are the key.
@@ -303,7 +305,11 @@ struct ViewAtmosphereReflection::Impl
 			mediumHistory.Clear();
 			// Without the medium there is no cloud diffuse transport. Zero reads as no transport.
 			if (std::exchange(transportWritten, false))
+				transportClear.Request();
+			if (transportClear.Due()) {
 				gate->OpenDispatch(kClearEntry, 1, 1, 1);
+				transportClear.Take();
+			}
 		}
 		// Every run copies the parameters, so the faces read no medium on runs without one.
 		latch->WriteValue(org::host::CurrentRun(*host), 0, words);
