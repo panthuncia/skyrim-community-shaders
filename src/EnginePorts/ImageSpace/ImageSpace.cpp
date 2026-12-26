@@ -88,7 +88,7 @@ namespace RenderGraph::Engine::ImageSpace
 		DeclareSteps();
 	}
 
-	void OnEndOfFrame(bool a_begin, std::int32_t a_source, std::int32_t a_final)
+	void OnEndOfFrame(bool a_begin, std::int32_t a_final)
 	{
 		auto& chain = Chain();
 		if (!IS().on || !chain.group.Registered()) {
@@ -99,7 +99,9 @@ namespace RenderGraph::Engine::ImageSpace
 			// Earlier draws belong to the stage's earlier steps, so their batch runs first.
 			if (Usable())
 				Flush();
-			CheckEndOfFrame(a_source, a_final);
+			// A frozen world's capture frame runs the chain into kMENUBG. CS's chain still ends in the final target, and its last pass copies it there.
+			const auto& frame = Frame::Driver::Current();
+			chain.captureFrame = frame.kind == Frame::Kind::FrozenWorld && frame.capture && a_final == RE::RENDER_TARGET::kMENUBG;
 			chain.scratchWritten = false;
 			chain.scratchRead = false;
 			chain.inEndOfFrame = true;

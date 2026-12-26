@@ -124,9 +124,9 @@ namespace RenderGraph::Frame::PostChain
 
 	void RunEndOfFrame(std::int32_t a_source, std::int32_t a_final)
 	{
-		Engine::ImageSpace::OnEndOfFrame(true, a_source, a_final);
+		Engine::ImageSpace::OnEndOfFrame(true, a_final);
 		Engine::ImageSpace::WorldEndOfFrame(a_source, a_final);
-		Engine::ImageSpace::OnEndOfFrame(false, 0, 0);
+		Engine::ImageSpace::OnEndOfFrame(false);
 		// The post chain's steps end here. A later tap at their anchors, such as a menu scene's tonemap, is not the world's.
 		FrameAnchors::EndWorldSteps(SegmentId::Ui);
 	}

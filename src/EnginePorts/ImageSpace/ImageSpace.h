@@ -96,8 +96,8 @@ namespace RenderGraph::Engine::ImageSpace
 	/** @brief State::Setup, once the graph is up. */
 	void Setup();
 
-	/** @brief The world chain's RenderEndOfFrameEffects. True at entry with its arguments, false at return. Render owner. */
-	void OnEndOfFrame(bool a_begin, std::int32_t a_source, std::int32_t a_final);
+	/** @brief The world chain's RenderEndOfFrameEffects. True at entry with the target it runs into, false at return. Render owner. */
+	void OnEndOfFrame(bool a_begin, std::int32_t a_final = -1);
 
 	/**
 	* @brief Native: a menu scene's HDR effect from a_source into a_final, as UI3DSceneManager::Render's RenderEndOfFrameEffects draws it
