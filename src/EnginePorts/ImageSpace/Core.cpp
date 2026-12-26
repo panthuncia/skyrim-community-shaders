@@ -540,19 +540,24 @@ namespace RenderGraph::Engine::ImageSpace
 		return mip == AnchorPasses::kAllMips ? fmt::format("rt{}", index) : fmt::format("rt{}.mip{}", index, mip);
 	}
 
+	const RE::BSImagespaceShader* ManagerShader(RE::ImageSpaceManager::ImageSpaceEffectEnum a_effect)
+	{
+		auto* manager = CS_ENGINE_READ(ImageSpace, RecordTime, RE::ImageSpaceManager::GetSingleton());
+		const std::uint32_t index = RE::ImageSpaceManager::GetCurrentIndex(a_effect);
+		// NiTArray::size() counts non-null entries and would cut off the last effects. free_idx() is one past the highest set index.
+		if (!manager || index >= manager->effects.free_idx() || index >= manager->effects.capacity())
+			return nullptr;
+		return static_cast<const RE::BSImagespaceShader*>(manager->effects[static_cast<decltype(manager->effects)::size_type>(index)]);
+	}
+
 	const RE::BSImagespaceShader* ShaderOf(std::size_t a_effect)
 	{
 		static std::array<const RE::BSImagespaceShader*, kEffects.size()> s_made{};
 		if (kEffects[a_effect].own)
 			return nullptr;
-		if (s_made[a_effect])
-			return s_made[a_effect];
-		auto* manager = CS_ENGINE_READ(ImageSpace, RecordTime, RE::ImageSpaceManager::GetSingleton());
-		const std::uint32_t index = RE::ImageSpaceManager::GetCurrentIndex(kEffects[a_effect].id);
-		// NiTArray::size() counts non-null entries and would cut off the last effects. free_idx() is one past the highest set index.
-		if (!manager || index >= manager->effects.free_idx() || index >= manager->effects.capacity())
-			return nullptr;
-		return s_made[a_effect] = static_cast<const RE::BSImagespaceShader*>(manager->effects[static_cast<decltype(manager->effects)::size_type>(index)]);
+		if (!s_made[a_effect])
+			s_made[a_effect] = ManagerShader(kEffects[a_effect].id);
+		return s_made[a_effect];
 	}
 
 	bool EffectReady(std::size_t a_effect)

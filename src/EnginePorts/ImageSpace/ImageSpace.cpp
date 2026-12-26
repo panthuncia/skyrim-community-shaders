@@ -284,12 +284,8 @@ namespace RenderGraph::Engine::ImageSpace
 	const char* BuildTintRows(const void* a_param, TintRows& a_out)
 	{
 		a_out = {};
-		// The manager's own lookup, not ShaderOf's cache, which the render thread fills.
-		auto* manager = RE::ImageSpaceManager::GetSingleton();
-		const std::uint32_t index = RE::ImageSpaceManager::GetCurrentIndex(Effects::ISAlphaBlend);
-		if (!manager || index >= manager->effects.free_idx() || index >= manager->effects.capacity())
-			return "the ImageSpace manager has no ISAlphaBlend effect yet";
-		const auto* shader = static_cast<const RE::BSImagespaceShader*>(manager->effects[static_cast<decltype(manager->effects)::size_type>(index)]);
+		// Not ShaderOf, whose cache the render thread fills.
+		const auto* shader = ManagerShader(Effects::ISAlphaBlend);
 		if (!shader)
 			return "the ImageSpace manager has no ISAlphaBlend effect yet";
 		NativeSteps::Rows rows;

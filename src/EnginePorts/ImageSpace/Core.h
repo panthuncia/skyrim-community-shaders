@@ -445,8 +445,11 @@ namespace RenderGraph::Engine::ImageSpace
 
 	std::string NameForLog(std::int32_t a_name);
 
+	/** @brief Any thread. The ImageSpace manager's shader object of an engine effect, or null before the manager made it. */
+	const RE::BSImagespaceShader* ManagerShader(RE::ImageSpaceManager::ImageSpaceEffectEnum a_effect);
+
 	/**
-	* @brief The engine's shader object of a covered effect, or null before the manager made it. The manager keeps an effect object
+	* @brief Render owner. The engine's shader object of a covered effect, or null before the manager made it. The manager keeps an effect object
 	* for the session once it made it, so the first one found is kept.
 	*/
 	const RE::BSImagespaceShader* ShaderOf(std::size_t a_effect);
@@ -454,6 +457,7 @@ namespace RenderGraph::Engine::ImageSpace
 	/** @brief Whether an effect's pass can be built: the engine has made its object, or it is CS's own. */
 	bool EffectReady(std::size_t a_effect);
 
+	/** @brief Render owner. The covered effect of an engine shader object, or -1. The capture looks a few effects up with ManagerShader. */
 	std::int32_t EffectOf(const RE::BSImagespaceShader* a_shader);
 
 	std::int32_t EffectNamed(std::string_view a_name);
