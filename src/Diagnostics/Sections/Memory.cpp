@@ -15,7 +15,7 @@
 #include "TextureStreaming/Streamer.h"
 #include "Utils/FileSystem.h"
 #include "Utils/SystemInfo.h"
-#include "Vram/OrgMemory.h"
+#include "Vram/GraphMemory.h"
 #include "Vram/Target.h"
 #include "Vram/VramLedger.h"
 
@@ -179,8 +179,8 @@ namespace Diagnostics::Sections
 			else
 				j["kernelGpu"] = "unavailable: D3DKMTQueryVideoMemoryInfo did not answer";
 			// BasicRHI's segment groups (the graph device's budget query) and its live ledger.
-			const auto org = Vram::Org::ReadHeaps();
-			const auto segment = [](const Vram::Org::Segment& a_segment) {
+			const auto org = Vram::GraphMemory::ReadHeaps();
+			const auto segment = [](const Vram::GraphMemory::Segment& a_segment) {
 				return json{ { "capacity", a_segment.capacity }, { "usage", a_segment.usage }, { "budget", a_segment.budget }, { "usageAtBudget", a_segment.usageAtBudget },
 					{ "allocatorBlocks", a_segment.allocatorBlocks }, { "allocatorUsed", a_segment.allocatorUsed } };
 			};

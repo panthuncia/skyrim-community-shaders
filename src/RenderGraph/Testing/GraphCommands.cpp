@@ -1,5 +1,5 @@
 // The render graph's test commands (owner "org"), moved out of DCLF's test harness. Not in Release builds.
-#include "RenderGraph/Testing/OrgCommands.h"
+#include "RenderGraph/Testing/GraphCommands.h"
 
 #include <OpenRenderGraph/Host/GraphHostClass.h>
 
@@ -34,39 +34,39 @@ namespace RenderGraph::TestSupport
 {
 	namespace
 	{
-		using OrgCommand = std::function<bool(const std::string& a_arg, std::string& a_error)>;
+		using GraphCommand = std::function<bool(const std::string& a_arg, std::string& a_error)>;
 
-		void AddOrgCommand(const char* a_name, OrgCommand a_command)
+		void AddGraphCommand(const char* a_name, GraphCommand a_command)
 		{
 			::Testing::RegisterFeatureCommand("org", a_name, std::move(a_command));
 		}
 
 		/** @brief The last reload asked for and the last NvPerf capture started, for the waits. Render thread. */
-		struct OrgHarnessState
+		struct GraphHarnessState
 		{
 			bool reloadAsked = false;
 			std::uint64_t reloadSerial = 0;  // the registry's before the reload was asked
 			std::uint64_t nvperfCapture = 0;                         // 0 for none started
 		};
 
-		OrgHarnessState& OrgHarness()
+		GraphHarnessState& GraphHarness()
 		{
-			static OrgHarnessState state;
+			static GraphHarnessState state;
 			return state;
 		}
 
 		/** @brief The next builds read a diagnostic switch: every graph is built again at the next adoption point. */
-		void OrgRebuildForSwitch(std::string_view a_command)
+		void RebuildForSwitch(std::string_view a_command)
 		{
 			RenderGraph::Builds::Ask({ .all = true }, fmt::format("test command org:{}", a_command));
 		}
 
-		std::uint32_t OrgParseCount(const std::string& a_arg)
+		std::uint32_t ParseCount(const std::string& a_arg)
 		{
 			return static_cast<std::uint32_t>(std::strtoul(a_arg.c_str(), nullptr, 10));
 		}
 
-		bool OrgStartNvPerf(const std::string& a_arg, std::string& a_error)
+		bool StartNvPerf(const std::string& a_arg, std::string& a_error)
 		{
 			std::string value = a_arg;
 			::GpuCounters::CaptureConfiguration configuration;
@@ -104,15 +104,15 @@ namespace RenderGraph::TestSupport
 				a_error = fmt::format("no NvPerf capture: {}", error);
 				return false;
 			}
-			OrgHarness().nvperfCapture = id;
+			GraphHarness().nvperfCapture = id;
 			logger::info("[ORG] test command: NvPerf capture {} of {} ranges, {} samples", id, configuration.ranges.size(), configuration.samples);
 			return true;
 		}
 
-		void OrgRegisterGraphCommands()
+		void RegisterGraphCommands()
 		{
 			// Builds, kept until the next adoption point (Builds::Ask). Nothing is rebuilt inside a frame.
-			AddOrgCommand("rebuild", [](const std::string&, std::string& a_error) {
+			AddGraphCommand("rebuild", [](const std::string&, std::string& a_error) {
 				if (!RenderGraphRuntime::Get().Host()) {
 					a_error = "no render graph host to rebuild";
 					return false;
@@ -120,7 +120,7 @@ namespace RenderGraph::TestSupport
 				RenderGraph::Builds::Ask({ .all = true }, "test command org:rebuild");
 				return true;
 			});
-			AddOrgCommand("refresh", [](const std::string& a_arg, std::string& a_error) {
+			AddGraphCommand("refresh", [](const std::string& a_arg, std::string& a_error) {
 				if (!RenderGraphRuntime::Get().Host()) {
 					a_error = "no render graph host to refresh";
 					return false;
@@ -135,7 +135,7 @@ namespace RenderGraph::TestSupport
 				return true;
 			});
 			// "<epoch>,<epoch>...": those epochs' graphs are built again, and attach together when staged in the same frame.
-			AddOrgCommand("rebuild-epochs", [](const std::string& a_arg, std::string& a_error) {
+			AddGraphCommand("rebuild-epochs", [](const std::string& a_arg, std::string& a_error) {
 				if (!RenderGraphRuntime::Get().Host()) {
 					a_error = "no render graph host to rebuild";
 					return false;
@@ -153,15 +153,15 @@ namespace RenderGraph::TestSupport
 				return true;
 			});
 			// "1": frame alias reservations made from now on are shifted every other time (org::diagnostics::DiagnosticFrameAliasJitter).
-			AddOrgCommand("alias-jitter", [](const std::string& a_arg, std::string&) {
+			AddGraphCommand("alias-jitter", [](const std::string& a_arg, std::string&) {
 				org::diagnostics::DiagnosticFrameAliasJitter().store(a_arg == "1", std::memory_order_relaxed);
 				return true;
 			});
 			// Shader hot reload, served at the next present. Plain reloads every live pipeline and keeps the unchanged ones.
 			// "all" rebuilds and publishes every one even when unchanged. "<file>" reloads those built from that file, or all for an include.
-			AddOrgCommand("reload-shaders", [](const std::string& a_arg, std::string&) {
+			AddGraphCommand("reload-shaders", [](const std::string& a_arg, std::string&) {
 				if (const auto* registry = RenderGraphRuntime::PipelineRegistry()) {
-					auto& harness = OrgHarness();
+					auto& harness = GraphHarness();
 					harness.reloadAsked = true;
 					harness.reloadSerial = registry->LastReload().serial;
 				}
@@ -172,50 +172,50 @@ namespace RenderGraph::TestSupport
 				return true;
 			});
 			// The GPU event timers from the next frame on, as one window. "-" is not logged. Needs CS_GPU_EVENT_TIMERS.
-			AddOrgCommand("gpu-window", [](const std::string& a_arg, std::string&) {
+			AddGraphCommand("gpu-window", [](const std::string& a_arg, std::string&) {
 				if (!GpuTimingSource::Collecting())
 					logger::warn("[ORG] test command org:gpu-window={}: the GPU event timers are off (CS_GPU_EVENT_TIMERS)", a_arg);
 				GpuTimingSource::StartWindow(a_arg);
 				return true;
 			});
 			// "<range>|<range>...[#<samples>][@<metric>,...]": those ranges with NvPerf from the next frame, 3 samples by default.
-			AddOrgCommand("nvperf", OrgStartNvPerf);
-			AddOrgCommand("ts-dump", [](const std::string& a_arg, std::string&) {
-				RenderGraphRuntime::RequestTimestampDump(OrgParseCount(a_arg));
+			AddGraphCommand("nvperf", StartNvPerf);
+			AddGraphCommand("ts-dump", [](const std::string& a_arg, std::string&) {
+				RenderGraphRuntime::RequestTimestampDump(ParseCount(a_arg));
 				return true;
 			});
 			// What the next builds record.
-			AddOrgCommand("pass-queries", [](const std::string& a_arg, std::string&) {
+			AddGraphCommand("pass-queries", [](const std::string& a_arg, std::string&) {
 				org::diagnostics::DiagnosticSkipPassQueries().store(a_arg == "0", std::memory_order_relaxed);
-				OrgRebuildForSwitch("pass-queries");
+				RebuildForSwitch("pass-queries");
 				return true;
 			});
-			AddOrgCommand("heap-dedupe", [](const std::string& a_arg, std::string&) {
+			AddGraphCommand("heap-dedupe", [](const std::string& a_arg, std::string&) {
 				rhi::DiagnosticDedupeHeapBinds().store(a_arg == "1", std::memory_order_relaxed);
-				OrgRebuildForSwitch("heap-dedupe");
+				RebuildForSwitch("heap-dedupe");
 				return true;
 			});
-			AddOrgCommand("list-heaps", [](const std::string& a_arg, std::string&) {
+			AddGraphCommand("list-heaps", [](const std::string& a_arg, std::string&) {
 				org::diagnostics::DiagnosticSkipListHeapBinds().store(a_arg == "0", std::memory_order_relaxed);
-				OrgRebuildForSwitch("list-heaps");
+				RebuildForSwitch("list-heaps");
 				return true;
 			});
-			AddOrgCommand("list-barriers", [](const std::string& a_arg, std::string&) {
+			AddGraphCommand("list-barriers", [](const std::string& a_arg, std::string&) {
 				org::diagnostics::DiagnosticSkipListBarriers().store(a_arg == "external" ? 1 : a_arg == "all" ? 2 : 0, std::memory_order_relaxed);
-				OrgRebuildForSwitch("list-barriers");
+				RebuildForSwitch("list-barriers");
 				return true;
 			});
-			AddOrgCommand("rhi-globals", [](const std::string& a_arg, std::string&) {
+			AddGraphCommand("rhi-globals", [](const std::string& a_arg, std::string&) {
 				rhi::DiagnosticSkipGlobalBarriers().store(a_arg == "0", std::memory_order_relaxed);
-				OrgRebuildForSwitch("rhi-globals");
+				RebuildForSwitch("rhi-globals");
 				return true;
 			});
 			// "<frames>": memcheck's content checks for that many presents (ORG_MEMCHECK=content).
-			AddOrgCommand("memcheck", [](const std::string& a_arg, std::string& a_error) {
+			AddGraphCommand("memcheck", [](const std::string& a_arg, std::string& a_error) {
 				const auto frames = std::strtoul(a_arg.c_str(), nullptr, 10);
 				return RenderGraph::Memcheck::Arm(frames ? static_cast<std::uint32_t>(frames) : 1u, a_error);
 			});
-			AddOrgCommand("queue-boundary", [](const std::string& a_arg, std::string& a_error) {
+			AddGraphCommand("queue-boundary", [](const std::string& a_arg, std::string& a_error) {
 				auto* host = RenderGraphRuntime::Get().Host();
 				if (!host) {
 					a_error = "no render graph host";
@@ -227,7 +227,7 @@ namespace RenderGraph::TestSupport
 			});
 			// "reload" waits until the last reload finished and a frame revision adopted its pipeline generation.
 			::Testing::RegisterWait("reload", [] {
-				auto& harness = OrgHarness();
+				auto& harness = GraphHarness();
 				const auto* registry = RenderGraphRuntime::PipelineRegistry();
 				if (!registry || !harness.reloadAsked)
 					return true;
@@ -239,10 +239,10 @@ namespace RenderGraph::TestSupport
 			// "nvperf" waits until the last capture is done or failed.
 			// "org.capture-pass[=<pass>;...]" dumps passes for offline replay at their next run (RenderGraph/PassCapture.h). The wait
 			// "pass-capture" holds once the ones armed by their full name are written.
-			AddOrgCommand("capture-pass", &RenderGraph::PassCapture::Arm);
+			AddGraphCommand("capture-pass", &RenderGraph::PassCapture::Arm);
 			::Testing::RegisterWait("pass-capture", &RenderGraph::PassCapture::Done);
 			::Testing::RegisterWait("nvperf", [] {
-				auto& harness = OrgHarness();
+				auto& harness = GraphHarness();
 				if (!harness.nvperfCapture)
 					return true;
 				const auto latest = ::GpuCounters::LatestResult();
@@ -259,7 +259,7 @@ namespace RenderGraph::TestSupport
 			::Testing::RegisterCommandPrefix("org:", [](const std::string& a_name, const std::string& a_arg, std::string& a_error) {
 				return ::Testing::RunFeatureCommand("org", std::string_view(a_name).substr(4), a_arg, a_error);
 			});
-			OrgRegisterGraphCommands();
+			RegisterGraphCommands();
 			::Testing::RegisterExitReport([] { GraphFrames::Report(); });
 		});
 	}

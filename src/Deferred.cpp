@@ -18,8 +18,8 @@
 #include "Features/TerrainBlending.h"
 #include "Features/Upscaling.h"
 
-#include "ORGDeferredClears.h"
-#include "ORGDeferredComposite.h"
+#include "DeferredClears.h"
+#include "DeferredComposite.h"
 #include "Features/DrawcallLimitFix/Native/RenderDepth.h"
 #include "Features/DrawcallLimitFix/Native/RenderWorld.h"
 #include "RenderGraph/Native/EngineAccess.h"
@@ -80,9 +80,9 @@ namespace
 void Deferred::SetupResources()
 {
 	// The composite on the render graph.
-	ORGDeferredComposite::Get().Setup();
+	DeferredComposite::Get().Setup();
 	// The GBuffer clears at the Prepass anchor, once the targets exist.
-	ORGDeferredClears::Get().Setup();
+	DeferredClears::Get().Setup();
 }
 
 void Deferred::PlanTargets()
@@ -188,8 +188,8 @@ void Deferred::DeferredPasses()
 	{
 		ZoneScopedN("CS.Deferred.CompositeInputs");
 		// The render graph's passes here; the ORG composite among them.
-		auto& orgComposite = ORGDeferredComposite::Get();
-		orgComposite.SetFrame({ .interior = interior,
+		auto& composite = DeferredComposite::Get();
+		composite.SetFrame({ .interior = interior,
 			.ssgiSpecular = ssgi.loaded && ssgi.FrameSpecularGI(),
 			.main = static_cast<std::uint32_t>(forwardRenderTargets[0]),
 			.normals = static_cast<std::uint32_t>(forwardRenderTargets[2]),
@@ -197,14 +197,14 @@ void Deferred::DeferredPasses()
 			.groupsY = dispatchCount.y });
 		FrameAnchors::Run(FrameAnchors::Anchor::DeferredComposite);
 
-		if (orgComposite.Lagged()) {
+		if (composite.Lagged()) {
 			static Util::ReasonLog s_lag("[ORG] Deferred composite: the composite lags (its stage's schedule does not hold it yet); nothing composites this frame");
 			s_lag.Report("first build");
-		} else if (orgComposite.Composited()) {
+		} else if (composite.Composited()) {
 			// The graph composited.
 		} else {
 			RenderGraph::Frame::Driver::NoteTapError(RenderGraph::Frame::Driver::TapError::Refused, RenderGraph::Frame::SegmentId::Count,
-				fmt::format("the deferred composite could not run on the graph: {}", orgComposite.Refusal()));
+				fmt::format("the deferred composite could not run on the graph: {}", composite.Refusal()));
 		}
 	}
 

@@ -90,18 +90,18 @@ bool RenderGraphRuntime::RegisterHolders()
 	H::Register({ .name = "ORG.Deletions", .bound = H::Bound::Frame, .side = H::Side::Any,
 		.count = [] {
 			auto* impl = Get().impl.get();
-			if (!impl || !impl->orgRuntime)
+			if (!impl || !impl->graphRuntime)
 				return H::Count{};
-			const auto pending = impl->orgRuntime->Pending();
+			const auto pending = impl->graphRuntime->Pending();
 			return H::Count{ .items = pending.objects + pending.allocations + pending.owners, .bytes = pending.allocationBytes, .oldest = pending.oldestDeletion };
 		},
 		.watch = true, .holds = "a GPU object, allocation or owner marked for release, waiting for its frontier (bytes: allocations only)" });
 	H::Register({ .name = "ORG.DescriptorReleases", .bound = H::Bound::Frame, .side = H::Side::Any,
 		.count = [] {
 			auto* impl = Get().impl.get();
-			if (!impl || !impl->orgRuntime)
+			if (!impl || !impl->graphRuntime)
 				return H::Count{};
-			const auto pending = impl->orgRuntime->Pending();
+			const auto pending = impl->graphRuntime->Pending();
 			return H::Count{ .items = pending.descriptorReleases, .oldest = pending.oldestDescriptorRelease };
 		},
 		.watch = true, .holds = "a descriptor heap release waiting for its frontier" });

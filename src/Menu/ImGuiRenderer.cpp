@@ -72,7 +72,7 @@ namespace ImGuiRenderer
 			if (ImGuiBasicRHI::Binding overlay; RenderGraph::Engine::Tripwire::ForeignDraws::ResolveNativeOverlay(a_texture, overlay.index, overlay.owner))
 				return overlay;
 			// An icon's ORG copy is one of the backend's exempt textures, read through its own views.
-			if (auto icon = Util::IconLoader::OrgBinding(view); icon.texture)
+			if (auto icon = Util::IconLoader::GraphBinding(view); icon.texture)
 				return icon;
 			const RenderGraph::KeptBindings::Kept* kept = nullptr;
 			if (!Renderer().bindings.Resolve(view, DCLF::GpuTextures::Tag(DCLF::GpuTextures::Source::ImGui)).Take(kept).Ready())

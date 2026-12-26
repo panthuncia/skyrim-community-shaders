@@ -122,7 +122,7 @@ struct RenderGraphRuntime::Impl
 	bool profilerTimestamps = false;
 	std::uint32_t profilerIdleFrames = 0;
 	// ORG's runtime on the adopted device: outlives the host, goes before the device.
-	std::shared_ptr<org::Runtime> orgRuntime;
+	std::shared_ptr<org::Runtime> graphRuntime;
 	std::unique_ptr<org::GraphHost> host;
 	// Closed after the host, since the host commits its moves, and before the runtime it allocates from.
 	std::shared_ptr<org::RangePool> geometry;

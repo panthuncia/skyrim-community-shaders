@@ -1,7 +1,7 @@
-// The resource list builds for every backend (Common/OrgResources.hlsli). Its order is SaturationBlock's in ORGNewFeature.cpp.
+// The resource list builds for every backend (Common/OrgResources.hlsli). Its order is SaturationBlock's in NewFeaturePasses.cpp.
 #include "Common/OrgResources.hlsli"
 
-// Mirrors SaturationConstants in ORGNewFeature.cpp.
+// Mirrors SaturationConstants in NewFeaturePasses.cpp.
 struct SaturationConstants
 {
 	float Saturation;

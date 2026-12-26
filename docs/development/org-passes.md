@@ -126,7 +126,7 @@ A feature's graph side is a port, a class deriving from `RenderGraph::Port<T>` (
 `SetupResources`:
 
 ```cpp
-bool ORGFoo::Setup()
+bool FooPasses::Setup()
 {
 	if (!BeginSetup())  // null once set up; fatal when the graph does not run
 		return IsActive();

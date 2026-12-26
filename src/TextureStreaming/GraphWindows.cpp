@@ -2,7 +2,7 @@
 #include <rhi_interop_vulkan.h>
 #include "Snapshot/Holders.h"
 
-#include "TextureStreaming/ORGWindows.h"
+#include "TextureStreaming/GraphWindows.h"
 
 #include "Utils/Switches.h"
 
@@ -31,7 +31,7 @@
 #include <format>
 #include <mutex>
 
-namespace TextureStreaming::ORG
+namespace TextureStreaming::GraphWindows
 {
 	namespace
 	{
@@ -123,7 +123,7 @@ namespace TextureStreaming::ORG
 			return *state;
 		}
 
-		[[maybe_unused]] const bool g_orgWindowHolders = ::Snapshot::Holders::Register({ .name = "TextureStreaming.WindowsRetired", .bound = ::Snapshot::Holders::Bound::Frame,
+		[[maybe_unused]] const bool g_windowHolders = ::Snapshot::Holders::Register({ .name = "TextureStreaming.WindowsRetired", .bound = ::Snapshot::Holders::Bound::Frame,
 			.side = ::Snapshot::Holders::Side::Any,
 			.count = [] {
 				auto& state = S();
@@ -131,7 +131,7 @@ namespace TextureStreaming::ORG
 				return ::Snapshot::Holders::Count{ .items = state.retired.size() + state.staged.size() };
 			},
 			.holds = "a retired window waiting for the frame tick, or a staged one waiting to install" });
-		[[maybe_unused]] const bool g_orgWindowLiveHolders = ::Snapshot::Holders::Register({ .name = "TextureStreaming.WindowsLive", .bound = ::Snapshot::Holders::Bound::Record,
+		[[maybe_unused]] const bool g_windowLiveHolders = ::Snapshot::Holders::Register({ .name = "TextureStreaming.WindowsLive", .bound = ::Snapshot::Holders::Bound::Record,
 			.side = ::Snapshot::Holders::Side::Any,
 			.count = [] {
 				auto& state = S();

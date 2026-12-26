@@ -17,7 +17,7 @@
 #include "Features/ViewAtmosphere.h"
 #include "Features/ViewAtmosphere/ViewAtmosphereReflection.h"
 #include "Globals.h"
-#include "ORGDeferredComposite.h"
+#include "DeferredComposite.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/DepthViewSource.h"
@@ -314,7 +314,7 @@ struct PhysicalSkyPasses::Impl
 		const auto held = compositeClient.Adopted();
 		if (compositeFrame != RenderGraph::FrameClock::BeginFrame() || !held)
 			return;
-		const auto frame = ORGDeferredComposite::Get().GraphComposite();
+		const auto frame = DeferredComposite::Get().GraphComposite();
 		// Interiors get no aerial perspective, though the sky may be forced on there.
 		if (!frame || frame->interior || frame->main != held->main)
 			return;
@@ -735,7 +735,7 @@ void PhysicalSkyPasses::StageComposite(const PhysicalSky& a_feature)
 		return;
 	auto& state = *impl;
 	// SetFrame of this frame comes later, so this is the last frame's target. The commit checks this frame's.
-	const auto frame = ORGDeferredComposite::Get().GraphComposite();
+	const auto frame = DeferredComposite::Get().GraphComposite();
 	if (!frame)
 		return;
 	// ViewAtmosphere's medium replaces the aerial perspective (ViewAtmosphere::Enabled() in the shader), and this pass has no medium.

@@ -13,7 +13,7 @@ The engine needs its texture objects: it keeps the view's pointer, reads its des
 before anything knows who will use it, and different objects share a file. So each streamed file has two textures:
 
 - **The shell** is what the engine holds: a texture and view with the file's real description and no storage.
-- **The window** holds the mips from some top mip down to the last. It is an ordinary texture of the render graph's allocator (`ORGWindows.cpp`), made
+- **The window** holds the mips from some top mip down to the last. It is an ordinary texture of the render graph's allocator (`GraphWindows.cpp`), made
   and filled on a background thread. The renderer finds it through the shell's address.
 
 The hook is on the engine's DDS loader. It reads the header through a stream of its own, because the engine's load needs its stream untouched. These

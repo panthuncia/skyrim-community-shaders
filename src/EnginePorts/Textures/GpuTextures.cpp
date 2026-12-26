@@ -29,7 +29,7 @@
 #include "EnginePorts/Textures/TextureFeedback.h"
 #include "TextureStreaming/Policy.h"
 #include "TextureStreaming/Streamer.h"
-#include "Vram/OrgMemory.h"
+#include "Vram/GraphMemory.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
@@ -763,7 +763,7 @@ namespace DCLF
 				a_why += std::format("; {}", streamed);
 			else
 				a_why += "; not streamed";
-			if (const auto memory = Vram::Org::ReadHeaps().local; memory.valid)
+			if (const auto memory = Vram::GraphMemory::ReadHeaps().local; memory.valid)
 				a_why += std::format("; video memory {} of {} MB", memory.usage >> 20, memory.budget >> 20);
 			static constexpr std::uint32_t kLogged = 64;
 			static std::atomic<std::uint32_t> s_logged{ 0 };

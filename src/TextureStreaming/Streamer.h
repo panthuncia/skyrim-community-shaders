@@ -120,7 +120,7 @@ namespace TextureStreaming
 	void BuildWindow(TextureId a_id, std::uint32_t a_top);
 
 	/**
-	 * @brief A window build that ends after its call: with graph windows (TextureStreaming/ORGWindows.h)
+	 * @brief A window build that ends after its call: with graph windows (TextureStreaming/GraphWindows.h)
 	 * the window is in place only once the render thread installed it (after the next Present). Whoever waits for the window gates on this
 	 * rather than on the call, so no frame waits for it.
 	 */

@@ -21,7 +21,7 @@
 * a copy in new memory that the shell shows in its place at the frame boundary's commit.
 * A window that cannot be made stops the game. Windows built before the graph is up are D3D11's.
 */
-namespace TextureStreaming::ORG
+namespace TextureStreaming::GraphWindows
 {
 	/** @brief Render thread, after each Present. Releases let-go windows and installs new ones. */
 	void FrameTick();

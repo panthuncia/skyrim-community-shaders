@@ -1,13 +1,13 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "Vram/OrgMemory.h"
+#include "Vram/GraphMemory.h"
 
 #include "RenderGraph/RenderGraphRuntime.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 
-namespace Vram::Org
+namespace Vram::GraphMemory
 {
 	std::string OwnerPath(std::string_view a_label)
 	{

@@ -7,11 +7,11 @@
 #include "Policy.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Native/Native.h"
-#include "TextureStreaming/ORGWindows.h"
+#include "TextureStreaming/GraphWindows.h"
 #include "TextureStreaming/Report.h"
 #include "Utils/Logging.h"
 #include "Utils/Switches.h"
-#include "Vram/OrgMemory.h"
+#include "Vram/GraphMemory.h"
 #include "Vram/Target.h"
 
 #include <DirectXTex.h>
@@ -136,7 +136,7 @@ namespace TextureStreaming
 			BuildStep lastStep = BuildStep::None;
 			std::uint32_t lastTop = 0;  // the mip that build asked for
 			std::chrono::steady_clock::time_point lastStepAt;
-			std::shared_ptr<ORG::Window> graphWindow;  // the shell's current window, when the render graph owns it
+			std::shared_ptr<GraphWindows::Window> graphWindow;  // the shell's current window, when the render graph owns it
 
 			std::mutex buildMutex;  // one build of a texture at a time
 			std::atomic<std::uint32_t> residentTop{ Policy::kNoWindow };
@@ -445,14 +445,14 @@ namespace TextureStreaming
 
 		/**
 		 * @brief Shows a new window: the shell's binds read a_view from here on, and the listener hears of the swap. a_owner keeps a graph
-		 * window's memory (ORG::Window); a D3D11 window needs none, since the shell's reference to its view holds it.
+		 * window's memory (GraphWindows::Window); a D3D11 window needs none, since the shell's reference to its view holds it.
 		 */
-		void Install(Texture& a_texture, std::uint32_t a_top, std::uint64_t a_bytes, ID3D11ShaderResourceView* a_view, std::shared_ptr<ORG::Window> a_owner)
+		void Install(Texture& a_texture, std::uint32_t a_top, std::uint64_t a_bytes, ID3D11ShaderResourceView* a_view, std::shared_ptr<GraphWindows::Window> a_owner)
 		{
 			const ID3D11ShaderResourceView* shell = nullptr;
 			std::uint32_t resident = Policy::kNoWindow;
 			bool hadFailed = false;
-			std::shared_ptr<ORG::Window> replaced;  // let go outside the texture's lock
+			std::shared_ptr<GraphWindows::Window> replaced;  // let go outside the texture's lock
 			{
 				std::scoped_lock state(a_texture.stateMutex);
 				if (!a_texture.shell || !Policy::Shows(a_texture.pinned.load(std::memory_order_relaxed), a_texture.residentTop.load(std::memory_order_relaxed), a_top)) {
@@ -467,7 +467,7 @@ namespace TextureStreaming
 				// A replaced graph window goes once its imports let go of it too, and then after D3D11's last use of it.
 				replaced = std::exchange(a_texture.graphWindow, std::move(a_owner));
 				if (replaced)
-					ORG::NoteHidden(*replaced);
+					GraphWindows::NoteHidden(*replaced);
 				resident = a_texture.residentTop.exchange(a_top, std::memory_order_acq_rel);
 				hadFailed = a_texture.failures.exchange(0, std::memory_order_acq_rel) != 0;
 				NoteStep(a_texture, BuildStep::Shown, a_top);
@@ -491,19 +491,19 @@ namespace TextureStreaming
 		 * @brief Shows a_to, the relocation mover's copy of a_from, if the shell still shows a_from: the same top and bytes in new memory.
 		 * The listener hears of it as of any new window. Render thread (the frame boundary's relocation commit).
 		 */
-		bool ReplaceGraphWindow(Texture& a_texture, const std::shared_ptr<ORG::Window>& a_from, const std::shared_ptr<ORG::Window>& a_to)
+		bool ReplaceGraphWindow(Texture& a_texture, const std::shared_ptr<GraphWindows::Window>& a_from, const std::shared_ptr<GraphWindows::Window>& a_to)
 		{
 			const ID3D11ShaderResourceView* shell = nullptr;
-			std::shared_ptr<ORG::Window> replaced;  // let go outside the texture's lock
+			std::shared_ptr<GraphWindows::Window> replaced;  // let go outside the texture's lock
 			{
 				std::scoped_lock state(a_texture.stateMutex);
 				if (!a_texture.shell || !a_to || a_texture.graphWindow != a_from)
 					return false;
 				shell = a_texture.shell;
-				RenderGraph::Engine::Native::StreamSetWindow(a_texture.shell, ORG::ViewOf(*a_to));
+				RenderGraph::Engine::Native::StreamSetWindow(a_texture.shell, GraphWindows::ViewOf(*a_to));
 				replaced = std::exchange(a_texture.graphWindow, a_to);
 				if (replaced)
-					ORG::NoteHidden(*replaced);
+					GraphWindows::NoteHidden(*replaced);
 			}
 			std::function<void(const ID3D11ShaderResourceView*)> listener;
 			{
@@ -542,11 +542,11 @@ namespace TextureStreaming
 
 		/**
 		 * @brief A scheduled build. With graph windows the mips are staged here, and the window is made and installed on the render thread
-		 * (ORG::Queue). Before the graph is up it is built through the device at once.
+		 * (GraphWindows::Queue). Before the graph is up it is built through the device at once.
 		 */
 		std::shared_ptr<PendingWindow> BuildAsync(const std::shared_ptr<Texture>& a_texture, std::uint32_t a_top)
 		{
-			if (!ORG::Available()) {
+			if (!GraphWindows::Available()) {
 				Build(*a_texture, a_top);
 				return nullptr;
 			}
@@ -554,22 +554,22 @@ namespace TextureStreaming
 			WindowRead read;
 			if (ReadWindow(*a_texture, a_top, read) != ReadResult::Ready)
 				return nullptr;
-			ORG::Upload upload;
+			GraphWindows::Upload upload;
 			upload.desc = read.desc;
 			upload.path = a_texture->path;
 			upload.mips = read.data;
-			upload.install = [texture = std::weak_ptr<Texture>(a_texture), top = read.top, bytes = read.bytes](const std::shared_ptr<ORG::Window>& a_window) {
+			upload.install = [texture = std::weak_ptr<Texture>(a_texture), top = read.top, bytes = read.bytes](const std::shared_ptr<GraphWindows::Window>& a_window) {
 				if (const auto locked = texture.lock(); locked && a_window)
-					Install(*locked, top, bytes, ORG::ViewOf(*a_window), a_window);
+					Install(*locked, top, bytes, GraphWindows::ViewOf(*a_window), a_window);
 			};
-			upload.shell.shows = [texture = std::weak_ptr<Texture>(a_texture)](const ORG::Window& a_window) {
+			upload.shell.shows = [texture = std::weak_ptr<Texture>(a_texture)](const GraphWindows::Window& a_window) {
 				const auto locked = texture.lock();
 				if (!locked)
 					return false;
 				std::scoped_lock state(locked->stateMutex);
 				return locked->shell && locked->graphWindow.get() == &a_window;
 			};
-			upload.shell.replace = [texture = std::weak_ptr<Texture>(a_texture)](const std::shared_ptr<ORG::Window>& a_from, const std::shared_ptr<ORG::Window>& a_to) {
+			upload.shell.replace = [texture = std::weak_ptr<Texture>(a_texture)](const std::shared_ptr<GraphWindows::Window>& a_from, const std::shared_ptr<GraphWindows::Window>& a_to) {
 				const auto locked = texture.lock();
 				return locked && ReplaceGraphWindow(*locked, a_from, a_to);
 			};
@@ -578,7 +578,7 @@ namespace TextureStreaming
 				std::scoped_lock state(a_texture->stateMutex);
 				NoteStep(*a_texture, BuildStep::Queued, read.top);
 			}
-			auto pending = ORG::Queue(std::move(upload));
+			auto pending = GraphWindows::Queue(std::move(upload));
 			CountBuild(read);
 			return pending;
 		}
@@ -600,7 +600,7 @@ namespace TextureStreaming
 		void OnGone(std::uint64_t a_id)
 		{
 			std::shared_ptr<Texture> texture;
-			std::shared_ptr<ORG::Window> graphWindow;  // let go outside the texture's lock
+			std::shared_ptr<GraphWindows::Window> graphWindow;  // let go outside the texture's lock
 			{
 				std::unique_lock lock(g_mutex);
 				const auto it = g_textures.find(a_id);
@@ -618,7 +618,7 @@ namespace TextureStreaming
 				texture->residentBytes = 0;
 				graphWindow = std::move(texture->graphWindow);
 				if (graphWindow)
-					ORG::NoteHidden(*graphWindow);
+					GraphWindows::NoteHidden(*graphWindow);
 			}
 			if (texture->residentTop.load(std::memory_order_acquire) != Policy::kNoWindow)
 				g_withWindow.fetch_sub(1, std::memory_order_relaxed);
@@ -829,10 +829,10 @@ namespace TextureStreaming
 			bool clamped = false;            // the driver's use is at its budget: what is beyond it cannot be read
 		};
 
-		/** @brief BasicRHI's memory budget and ORG's allocator (Vram/OrgMemory.h). False when the driver reports no budget. */
+		/** @brief BasicRHI's memory budget and ORG's allocator (Vram/GraphMemory.h). False when the driver reports no budget. */
 		bool ReadMemory(MemoryReading& a_reading)
 		{
-			const auto heaps = Vram::Org::ReadHeaps();
+			const auto heaps = Vram::GraphMemory::ReadHeaps();
 			if (!heaps.local.valid || !heaps.local.budget)
 				return false;
 			a_reading.heapSize = heaps.local.capacity;
@@ -841,12 +841,12 @@ namespace TextureStreaming
 			// The spill pool's blocks hold the graph windows.
 			const auto blocks = org::relocation::Mover::Get().Figures();
 			a_reading.slack = blocks.freeBytes - std::min(blocks.freeBytes, blocks.spillFreeBytes);
-			if (ORG::Available())
+			if (GraphWindows::Available())
 				a_reading.windowSlack = blocks.spillFreeBytes;
 			a_reading.allocated = heaps.local.allocatorBlocks;
 			a_reading.used = heaps.local.allocatorUsed;
 			// Spillable allocations placed in system memory: the windows past the budget.
-			a_reading.overflow = Vram::Org::SpilledBytes();
+			a_reading.overflow = Vram::GraphMemory::SpilledBytes();
 			a_reading.clamped = heaps.local.usageAtBudget ||
 			                    static_cast<double>(a_reading.driverUsage) >= static_cast<double>(a_reading.driverBudget) * kClampedShare;
 			return true;
@@ -1395,8 +1395,8 @@ namespace TextureStreaming
 		// Both change under this lock.
 		std::scoped_lock state(texture->stateMutex);
 		auto* window = RenderGraph::Engine::Native::StreamGetWindow(a_shell);
-		if (window && texture->graphWindow && ORG::ViewOf(*texture->graphWindow) == window) {
-			a_graph.index = ORG::IndexOf(*texture->graphWindow);
+		if (window && texture->graphWindow && GraphWindows::ViewOf(*texture->graphWindow) == window) {
+			a_graph.index = GraphWindows::IndexOf(*texture->graphWindow);
 			a_graph.owner = texture->graphWindow;
 		}
 		return window;
@@ -1410,9 +1410,9 @@ namespace TextureStreaming
 		if (!texture)
 			return false;
 		std::scoped_lock state(texture->stateMutex);
-		if (!texture->graphWindow || ORG::ViewOf(*texture->graphWindow) != a_window)
+		if (!texture->graphWindow || GraphWindows::ViewOf(*texture->graphWindow) != a_window)
 			return false;
-		a_out.index = ORG::IndexOf(*texture->graphWindow);
+		a_out.index = GraphWindows::IndexOf(*texture->graphWindow);
 		a_out.owner = texture->graphWindow;
 		return true;
 	}
@@ -1563,7 +1563,7 @@ namespace TextureStreaming
 		auto text = resident == Policy::kNoWindow ? std::string("streamed, nothing loaded") :
 		                                            std::format("streamed, loaded from mip {} of {}", resident, texture->desc.MipLevels);
 		text += !window                                                              ? ", the device has no window for it" :
-		        texture->graphWindow && ORG::ViewOf(*texture->graphWindow) == window.get() ? ", its window is the render graph's" :
+		        texture->graphWindow && GraphWindows::ViewOf(*texture->graphWindow) == window.get() ? ", its window is the render graph's" :
 		                                                                               ", its window is a D3D11 texture";
 		if (texture->pinned.load(std::memory_order_relaxed))
 			text += ", pinned to full size";
@@ -1624,7 +1624,7 @@ namespace TextureStreaming
 		stats.otherBuilds = g_otherBuilds.load(std::memory_order_relaxed);
 		stats.otherReadMicroseconds = g_otherReadMicros.load(std::memory_order_relaxed);
 		stats.otherCreateMicroseconds = g_otherCreateMicros.load(std::memory_order_relaxed);
-		const auto graph = ORG::GetCounters();
+		const auto graph = GraphWindows::GetCounters();
 		stats.graphWindows = graph.made;
 		stats.graphInstallFrames = graph.installFrames;
 		stats.cardBytes = g_cardBytes.load(std::memory_order_relaxed);

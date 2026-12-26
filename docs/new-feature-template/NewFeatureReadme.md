@@ -12,7 +12,7 @@ Read [engine-rules.md](../development/engine-rules.md) first. [org-passes.md](..
 | File | What it does |
 |---|---|
 | `NewFeature.h`, `NewFeature.cpp` | Settings, menu, lifecycle. No GPU code |
-| `NewFeature/ORGNewFeature.h`, `.cpp` | The port: program, latch, run gate and the client that puts the pass in the frame |
+| `NewFeature/NewFeaturePasses.h`, `.cpp` | The port: program, latch, run gate and the client that puts the pass in the frame |
 | `New Feature/Shaders/NewFeature/SaturationCS.hlsl` | The shader, written once for every backend |
 | `New Feature/Shaders/Features/NewFeature.ini` | The version and release stage. The file name must be the feature's `GetShortName()` |
 

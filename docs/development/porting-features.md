@@ -72,7 +72,7 @@ python tools/check-dual-target-shaders.py "features/My Feature/Shaders/MyFeature
 
 ### 3. Write the port class
 
-Put the GPU work in `src/Features/MyFeature/ORGMyFeature.cpp`, shaped like the template's. For each dispatch or draw, decide:
+Put the GPU work in `src/Features/MyFeature/MyFeaturePasses.cpp`, shaped like the template's. For each dispatch or draw, decide:
 
 1. **Where it runs.** `Prepass()` becomes the `Prepass` anchor, `EarlyPrepass()` becomes `EarlyPrepass`, and so on. Add the client to that step in
    `src/RenderGraph/Frame/RecipeTable.h`.
@@ -82,7 +82,7 @@ Put the GPU work in `src/Features/MyFeature/ORGMyFeature.cpp`, shaped like the t
 
 A per-frame value in the key rebuilds the graph every frame. Look for `built` in `CommunityShaders.log` if frame times jump.
 
-`SetupResources` then only calls `ORGMyFeature::Get().Setup()`. `Prepass()` and the other callbacks still run just before their anchor, but most ports
+`SetupResources` then only calls `MyFeaturePasses::Get().Setup()`. `Prepass()` and the other callbacks still run just before their anchor, but most ports
 don't need them.
 
 **Delete the D3D11 code**: textures, buffers, samplers, states and views, draws and dispatches with their binds, `Util::CompileShader` calls, and

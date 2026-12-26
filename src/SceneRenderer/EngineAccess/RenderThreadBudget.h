@@ -21,7 +21,7 @@ namespace SceneRenderer
 			SceneCaptures,  // the frame start's engine captures for the scene
 			Capture,  // copying state only the render thread can read
 			Submit,  // ORG's submission proper
-			OrgOverhead,  // ORG's other render-thread work in an epoch
+			GraphOverhead,  // ORG's other render-thread work in an epoch
 			EngineBoundary,  // engine code DCLF calls and engine writes it applies
 			Other,  // work that belongs off the render thread
 			Count

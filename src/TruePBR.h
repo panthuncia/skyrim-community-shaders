@@ -73,7 +73,7 @@ public:
 	virtual bool HasDebugSection() const override { return true; }
 	virtual void DrawDebugSection() override;
 
-	/** @brief The render graph's glints noise is filled again (ORGGlintsNoise::ClearShaderCache). */
+	/** @brief The render graph's glints noise is filled again (GlintsNoise::ClearShaderCache). */
 	virtual void ClearShaderCache() override;
 	/** @brief Loads PBR texture set and material object configurations from disk. */
 	virtual void SetupResources() override;

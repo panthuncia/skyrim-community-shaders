@@ -9,7 +9,7 @@
 /**
  * @brief VRAM attribution: every byte of the process's device memory, by owner.
  *
- * Merges the render graph's tracked resources with BasicRHI's heaps and ORG's allocator by owner label (Vram/OrgMemory.h), attributes
+ * Merges the render graph's tracked resources with BasicRHI's heaps and ORG's allocator by owner label (Vram/GraphMemory.h), attributes
  * each to an owner path ("CS/ScreenSpaceGI", "Game/Engine/TriShape", "ORG/Alias pools"), and reconciles
  * the sum against what the driver reports per heap, so that memory nothing claims shows up as an explicit residual rather than
  * as a gap.
@@ -75,7 +75,7 @@ namespace Vram
 		std::vector<Heap> heaps;
 		std::vector<Line> reconciliation;  // device-local heaps, from driver usage down to resources
 		std::vector<Line> nonLocalReconciliation;  // the other heaps (system memory the GPU maps), the same way
-		bool hasOrg = false;
+		bool hasGraph = false;
 	};
 
 	/**

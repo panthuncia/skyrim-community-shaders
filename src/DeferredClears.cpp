@@ -1,4 +1,4 @@
-#include "ORGDeferredClears.h"
+#include "DeferredClears.h"
 #include "Snapshot/EngineReads.h"
 
 // volk must precede every Vulkan header in this translation unit.
@@ -100,7 +100,7 @@ namespace
 			for (std::size_t i = 1; i < targets.size(); ++i) {
 				const auto other = targets[i].PreparedSize(a_context);
 				if (other.width != size.width || other.height != size.height)
-					RenderGraph::Fatal(ORGDeferredClears::kName, "the GBuffer targets differ in size");
+					RenderGraph::Fatal(DeferredClears::kName, "the GBuffer targets differ in size");
 			}
 			return { CurrentColour(), size.width, size.height };
 		}
@@ -144,16 +144,16 @@ namespace
 	};
 }
 
-struct ORGDeferredClears::Impl
+struct DeferredClears::Impl
 {
 	// Registered at the first revision start, which waits for the stage builds that hold it.
 	RenderGraph::Frame::DeclaredClient client;
 };
 
-ORGDeferredClears::ORGDeferredClears() = default;
-ORGDeferredClears::~ORGDeferredClears() = default;
+DeferredClears::DeferredClears() = default;
+DeferredClears::~DeferredClears() = default;
 
-void ORGDeferredClears::Setup()
+void DeferredClears::Setup()
 {
 	if (!BeginSetup())
 		return;

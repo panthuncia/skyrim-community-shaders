@@ -1,7 +1,7 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "TruePBR/ORGGlintsNoise.h"
+#include "TruePBR/GlintsNoise.h"
 
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
@@ -57,7 +57,7 @@ namespace
 	}
 }
 
-struct ORGGlintsNoise::Impl
+struct GlintsNoise::Impl
 {
 	RenderGraph::Programs::Fixed<ComputeProgram> program;
 	std::unique_ptr<GraphResources::Texture2D> noise;
@@ -69,7 +69,7 @@ struct ORGGlintsNoise::Impl
 
 namespace
 {
-	using Impl = ORGGlintsNoise::Impl;
+	using Impl = GlintsNoise::Impl;
 	using RenderGraph::AnchorPasses::Bind;
 
 	/** @brief Render thread. A later queue gates the next revision, so the client's make sees it built. */
@@ -79,12 +79,12 @@ namespace
 	}
 }
 
-bool ORGGlintsNoise::Filled() const
+bool GlintsNoise::Filled() const
 {
 	return impl && impl->filled;
 }
 
-void ORGGlintsNoise::DeclareClient()
+void GlintsNoise::DeclareClient()
 {
 	GlintsClient() = RenderGraph::Frame::DeclareClient<GlintsKey>(
 		kClientId, RenderGraph::Frame::DependsOn(GlintsProgramSerial().Var()),
@@ -102,7 +102,7 @@ void ORGGlintsNoise::DeclareClient()
 		});
 }
 
-bool ORGGlintsNoise::MakeClient(const std::shared_ptr<Impl>& a_impl, FrameAnchors::ClientDesc& a_client)
+bool GlintsNoise::MakeClient(const std::shared_ptr<Impl>& a_impl, FrameAnchors::ClientDesc& a_client)
 {
 	// The dispatch stays in the graph and takes its group counts from the gate, which this registration's commit opens
 	// until a run with the fill submits. Other runs dispatch nothing.
@@ -138,7 +138,7 @@ bool ORGGlintsNoise::MakeClient(const std::shared_ptr<Impl>& a_impl, FrameAnchor
 	return true;
 }
 
-void ORGGlintsNoise::Setup()
+void GlintsNoise::Setup()
 {
 	if (!BeginSetup())
 		return;
@@ -168,7 +168,7 @@ void ORGGlintsNoise::Setup()
 	logger::info("[ORG] TruePBR glints: the {}x{} noise is filled on the render graph at EarlyPrepass", kNoiseSize, kNoiseSize);
 }
 
-void ORGGlintsNoise::ClearShaderCache()
+void GlintsNoise::ClearShaderCache()
 {
 	if (!impl)
 		return;
@@ -179,6 +179,6 @@ void ORGGlintsNoise::ClearShaderCache()
 	logger::info("[ORG] TruePBR glints: the noise is filled again after a shader reload, from the next revision");
 }
 
-ORGGlintsNoise::ORGGlintsNoise() = default;
-ORGGlintsNoise::~ORGGlintsNoise() = default;
+GlintsNoise::GlintsNoise() = default;
+GlintsNoise::~GlintsNoise() = default;
 

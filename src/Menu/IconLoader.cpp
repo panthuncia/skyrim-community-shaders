@@ -36,7 +36,7 @@ namespace Util
 
 		/**
 		 * @brief One single-level view per mip of an icon, owned by the icon's full view through D3D private data. It also keeps the
-		 * icon's pixels until its ORG copy is made (OrgBinding).
+		 * icon's pixels until its ORG copy is made (GraphBinding).
 		 */
 		class IconMipViews final : public IUnknown
 		{
@@ -71,8 +71,8 @@ namespace Util
 			int width;
 			int height;
 			std::vector<std::vector<uint8_t>> levels;  // the pixels, per level, until the ORG copy is made
-			std::shared_ptr<ImGuiBasicRHI::Texture> orgTexture;
-			bool orgFailed = false;
+			std::shared_ptr<ImGuiBasicRHI::Texture> graphTexture;
+			bool graphFailed = false;
 
 		private:
 			std::atomic<ULONG> refs{ 1 };
@@ -248,7 +248,7 @@ namespace Util::IconLoader
 		return view;
 	}
 
-	ImGuiBasicRHI::Binding OrgBinding(ID3D11ShaderResourceView* texture)
+	ImGuiBasicRHI::Binding GraphBinding(ID3D11ShaderResourceView* texture)
 	{
 		if (!texture)
 			return {};
@@ -266,15 +266,15 @@ namespace Util::IconLoader
 				return {};
 			holder = static_cast<Util::IconMipViews*>(raw);
 		}
-		if (!holder->orgTexture && !holder->orgFailed && !holder->levels.empty()) {
+		if (!holder->graphTexture && !holder->graphFailed && !holder->levels.empty()) {
 			std::vector<std::span<const std::byte>> spans;
 			for (const auto& pixels : holder->levels)
 				spans.push_back(std::as_bytes(std::span(pixels)));
-			holder->orgTexture = ImGuiBasicRHI::MakeTexture(static_cast<std::uint32_t>(holder->width), static_cast<std::uint32_t>(holder->height), spans, "cs.imgui.icon");
-			holder->orgFailed = !holder->orgTexture;
+			holder->graphTexture = ImGuiBasicRHI::MakeTexture(static_cast<std::uint32_t>(holder->width), static_cast<std::uint32_t>(holder->height), spans, "cs.imgui.icon");
+			holder->graphFailed = !holder->graphTexture;
 			holder->levels.clear();
 		}
-		auto binding = ImGuiBasicRHI::BindingOf(holder->orgTexture, level);
+		auto binding = ImGuiBasicRHI::BindingOf(holder->graphTexture, level);
 		if (raw)
 			raw->Release();  // GetPrivateData added a reference
 		return binding;

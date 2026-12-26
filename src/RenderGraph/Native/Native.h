@@ -108,7 +108,7 @@ namespace RenderGraph::Engine::Native
 	 * @brief ORG's runtime, made with the device at stage 3 for the external client. RenderGraphRuntime::Initialize takes it once;
 	 * null after that and before the device.
 	 */
-	std::shared_ptr<org::Runtime> TakeOrgRuntime();
+	std::shared_ptr<org::Runtime> TakeGraphRuntime();
 
 	/**
 	 * @brief kFRAMEBUFFER's slot, made with the swap chain at stage 3. Every present copies its current version through the ledger.

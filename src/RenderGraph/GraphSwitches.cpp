@@ -1,4 +1,4 @@
-#include "RenderGraph/OrgSwitches.h"
+#include "RenderGraph/GraphSwitches.h"
 
 #include "Utils/Switches.h"
 
@@ -7,7 +7,7 @@
 
 namespace RenderGraph
 {
-	void InstallOrgSwitches()
+	void InstallGraphSwitches()
 	{
 		static std::once_flag once;
 		std::call_once(once, [] {

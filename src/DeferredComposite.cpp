@@ -1,4 +1,4 @@
-#include "ORGDeferredComposite.h"
+#include "DeferredComposite.h"
 
 #include "RenderGraph/FrameStaging.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -257,7 +257,7 @@ namespace
 	}
 }
 
-struct ORGDeferredComposite::Impl
+struct DeferredComposite::Impl
 {
 	std::shared_ptr<Shared> shared;
 	// Queued at Setup. Hot reload swaps their pipelines in place (RenderGraphRuntime::RequestShaderReload).
@@ -423,10 +423,10 @@ struct ORGDeferredComposite::Impl
 	}
 };
 
-ORGDeferredComposite::ORGDeferredComposite() = default;
-ORGDeferredComposite::~ORGDeferredComposite() = default;
+DeferredComposite::DeferredComposite() = default;
+DeferredComposite::~DeferredComposite() = default;
 
-void ORGDeferredComposite::Setup()
+void DeferredComposite::Setup()
 {
 	if (!BeginSetup())
 		return;
@@ -437,7 +437,7 @@ void ORGDeferredComposite::Setup()
 	logger::info("[ORG] Deferred composite runs on the render graph");
 }
 
-void ORGDeferredComposite::SetFrame(const Frame& a_frame)
+void DeferredComposite::SetFrame(const Frame& a_frame)
 {
 	if (!impl)
 		return;
@@ -464,24 +464,24 @@ void ORGDeferredComposite::SetFrame(const Frame& a_frame)
 	impl->frameReady = true;
 }
 
-bool ORGDeferredComposite::Composited() const
+bool DeferredComposite::Composited() const
 {
 	return impl && impl->composited;
 }
 
-bool ORGDeferredComposite::Lagged() const
+bool DeferredComposite::Lagged() const
 {
 	return impl && !impl->composited && impl->refusal.empty();
 }
 
-std::string_view ORGDeferredComposite::Refusal() const
+std::string_view DeferredComposite::Refusal() const
 {
 	if (!impl)
 		return "the composite was not set up";
 	return impl->composited ? std::string_view{} : impl->refusal;
 }
 
-std::optional<ORGDeferredComposite::GraphFrame> ORGDeferredComposite::GraphComposite() const
+std::optional<DeferredComposite::GraphFrame> DeferredComposite::GraphComposite() const
 {
 	if (!impl || !impl->client.Registered() || !impl->frameReady)
 		return std::nullopt;

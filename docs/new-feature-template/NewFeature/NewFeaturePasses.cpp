@@ -1,7 +1,7 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "ORGNewFeature.h"
+#include "NewFeaturePasses.h"
 
 #include "Features/NewFeature.h"
 #include "Globals.h"
@@ -45,7 +45,7 @@ namespace
 	};
 }
 
-struct ORGNewFeature::Impl
+struct NewFeaturePasses::Impl
 {
 	RenderGraph::Programs::Fixed<ComputeProgram> program;
 	std::shared_ptr<org::LatchBlock> latch;      // the values a run reads
@@ -65,7 +65,7 @@ struct ORGNewFeature::Impl
 			.gate = kDispatchEntry });
 
 		a_client.id = kClientId;
-		a_client.passes = builder.TakeOrFatal(ORGNewFeature::kName);
+		a_client.passes = builder.TakeOrFatal(NewFeaturePasses::kName);
 		a_client.gates = { gate };
 		// Adopted is the value of the frame being drawn. The plain setting may already be the next frame's.
 		a_client.active = [] { return globals::features::newFeature.settings.Enabled.Adopted(); };
@@ -79,7 +79,7 @@ struct ORGNewFeature::Impl
 	}
 };
 
-bool ORGNewFeature::Setup()
+bool NewFeaturePasses::Setup()
 {
 	if (!BeginSetup())
 		return IsActive();
@@ -99,5 +99,5 @@ bool ORGNewFeature::Setup()
 }
 
 // After Impl's definition: Clang instantiates unique_ptr<Impl>'s deleter where these are defined.
-ORGNewFeature::ORGNewFeature() = default;
-ORGNewFeature::~ORGNewFeature() = default;
+NewFeaturePasses::NewFeaturePasses() = default;
+NewFeaturePasses::~NewFeaturePasses() = default;

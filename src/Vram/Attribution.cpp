@@ -71,7 +71,7 @@ namespace Vram
 		return Resolve(prefix);
 	}
 
-	std::string OwnerFromOrgName(std::string_view a_name)
+	std::string OwnerFromResourceName(std::string_view a_name)
 	{
 		// The graph's own ("org.staged-uploads", "ORG frame arena", "UploadManager page").
 		if (a_name.starts_with("org.") || a_name.starts_with("ORG ") || a_name.starts_with("UploadManager"))

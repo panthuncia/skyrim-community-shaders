@@ -27,7 +27,7 @@ struct TextureStreamingFeature : Feature
 	/** @brief On by default, unlike other pre-release core features. */
 	virtual bool IsDisabledByDefault() const override { return false; }
 
-	/** @brief After each Present, on the render thread: graph windows' installs and releases (TextureStreaming/ORGWindows.h). */
+	/** @brief After each Present, on the render thread: graph windows' installs and releases (TextureStreaming/GraphWindows.h). */
 	virtual void Reset() override;
 
 	/** @brief Draws the settings and the current totals. */

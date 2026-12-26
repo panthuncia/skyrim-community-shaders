@@ -10,7 +10,7 @@
 *
 * The pass loads each target as a clear. A new clear colour re-records the pass with no build. Render thread. Free of ORG/Vulkan includes.
 */
-class ORGDeferredClears : public RenderGraph::Port<ORGDeferredClears>
+class DeferredClears : public RenderGraph::Port<DeferredClears>
 {
 public:
 	static constexpr std::string_view kName = "Deferred clears";
@@ -18,11 +18,11 @@ public:
 	/** @brief At Deferred::SetupResources, once the GBuffer targets exist. A failure is fatal. */
 	void Setup();
 
-	~ORGDeferredClears();
+	~DeferredClears();
 
 private:
-	friend class RenderGraph::Port<ORGDeferredClears>;
-	ORGDeferredClears();
+	friend class RenderGraph::Port<DeferredClears>;
+	DeferredClears();
 
 	struct Impl;
 	std::unique_ptr<Impl> impl;

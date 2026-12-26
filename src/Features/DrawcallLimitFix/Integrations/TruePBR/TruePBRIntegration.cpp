@@ -11,7 +11,7 @@
 #include "TruePBR.h"
 #include "TruePBR/BSLightingShaderMaterialPBR.h"
 #include "TruePBR/BSLightingShaderMaterialPBRLandscape.h"
-#include "TruePBR/ORGGlintsNoise.h"
+#include "TruePBR/GlintsNoise.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace DCLF::Integrations::TruePBR
@@ -80,7 +80,7 @@ namespace DCLF::Integrations::TruePBR
 		// The glints noise, once its fill was submitted. Commits read it ordered after the fill.
 		std::string_view GlintsNoiseId()
 		{
-			return globals::features::truePBR.loaded && ORGGlintsNoise::Get().Filled() ? ORGGlintsNoise::kNoiseId : std::string_view{};
+			return globals::features::truePBR.loaded && GlintsNoise::Get().Filled() ? GlintsNoise::kNoiseId : std::string_view{};
 		}
 
 		void Install(Api::InstallContext& a_context)
@@ -96,7 +96,7 @@ namespace DCLF::Integrations::TruePBR
 				.takesPass = &PBRTakesPass,
 				.evaluate = &EvaluatePBR });
 			a_context.RegisterPropertyBits({ .name = "true pbr", .bits = kGlints | kPbrObject | kPbrLandscape, .capture = &CaptureMaterial });
-			a_context.RegisterFrameTexture({ .name = "true pbr glints noise", .textureRegister = kGlintsNoiseRegister, .graphResources = { ORGGlintsNoise::kNoiseId }, .facesGraphResources = { ORGGlintsNoise::kNoiseId }, .graphId = &GlintsNoiseId });
+			a_context.RegisterFrameTexture({ .name = "true pbr glints noise", .textureRegister = kGlintsNoiseRegister, .graphResources = { GlintsNoise::kNoiseId }, .facesGraphResources = { GlintsNoise::kNoiseId }, .graphId = &GlintsNoiseId });
 			// The pass changes apply whether or not it is loaded:
 			// the GetRenderPasses swap, the GetPixelTechnique split, and SetupGeometry's raw technique.
 			// GetPixelTechnique moves the hybrid bit: in a pixel descriptor its place is Deferred's.

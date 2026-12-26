@@ -4,7 +4,7 @@
 #include "RenderGraph/MemoryWindow.h"
 
 #include "RenderGraph/RenderGraphRuntime.h"
-#include "Vram/OrgMemory.h"
+#include "Vram/GraphMemory.h"
 #include "Vram/VramLedger.h"
 
 #include <DebugUI/MemoryIntrospectionWidget.h>
@@ -208,8 +208,8 @@ namespace RenderGraphMemory
 		// The allocator's owner labels cover memory outside tracked resources.
 		std::unordered_map<std::string, Sum> owners;
 		std::uint64_t spilled = 0;
-		for (const auto& owner : Vram::Org::ReadOwners()) {
-			auto& sum = owners[Vram::Org::OwnerPath(owner.label)];
+		for (const auto& owner : Vram::GraphMemory::ReadOwners()) {
+			auto& sum = owners[Vram::GraphMemory::OwnerPath(owner.label)];
 			sum.bytes += owner.videoBytes;
 			sum.count += owner.count;
 			spilled += owner.spilledBytes;

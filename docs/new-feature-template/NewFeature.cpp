@@ -1,6 +1,6 @@
 #include "NewFeature.h"
 
-#include "NewFeature/ORGNewFeature.h"
+#include "NewFeature/NewFeaturePasses.h"
 
 #include "Diagnostics/Capture/Helpers.h"
 #include "I18n/I18n.h"
@@ -51,7 +51,7 @@ void NewFeature::DrawSettings()
 
 void NewFeature::SetupResources()
 {
-	ORGNewFeature::Get().Setup();
+	NewFeaturePasses::Get().Setup();
 }
 
 void NewFeature::PostPostLoad()
@@ -67,7 +67,7 @@ std::string NewFeature::DescribeState() const
 	json j;
 	j["enabledThisFrame"] = settings.Enabled.Adopted();
 	j["saturation"] = settings.Saturation.Adopted();
-	j["onGraph"] = ORGNewFeature::Get().IsActive();
+	j["onGraph"] = NewFeaturePasses::Get().IsActive();
 	return j.dump(1);
 }
 

@@ -15,7 +15,7 @@
 * A frame the graph cannot composite is a tap error.
 * Render thread. Free of ORG/Vulkan includes.
 */
-class ORGDeferredComposite : public RenderGraph::Port<ORGDeferredComposite>
+class DeferredComposite : public RenderGraph::Port<DeferredComposite>
 {
 public:
 	static constexpr std::string_view kName = "Deferred composite";
@@ -60,11 +60,11 @@ public:
 	* Render thread.
 	*/
 	std::optional<GraphFrame> GraphComposite() const;
-	~ORGDeferredComposite();
+	~DeferredComposite();
 
 private:
-	friend class RenderGraph::Port<ORGDeferredComposite>;
-	ORGDeferredComposite();
+	friend class RenderGraph::Port<DeferredComposite>;
+	DeferredComposite();
 
 	struct Impl;
 	std::unique_ptr<Impl> impl;

@@ -19,7 +19,7 @@ namespace FrameAnchors
 * The texture is persistent and published for DCLF, which reads it at t20 once the fill ran.
 * A setup failure is fatal. Render thread throughout. Free of ORG/Vulkan includes.
 */
-class ORGGlintsNoise : public RenderGraph::Port<ORGGlintsNoise>
+class GlintsNoise : public RenderGraph::Port<GlintsNoise>
 {
 public:
 	static constexpr std::string_view kName = "TruePBR glints";
@@ -35,13 +35,13 @@ public:
 
 	/** @brief Rebuilds the fill program and fills again. A failed compile keeps the last fill. */
 	void ClearShaderCache();
-	~ORGGlintsNoise();
+	~GlintsNoise();
 
 	struct Impl;
 
 private:
-	friend class RenderGraph::Port<ORGGlintsNoise>;
-	ORGGlintsNoise();
+	friend class RenderGraph::Port<GlintsNoise>;
+	GlintsNoise();
 
 	/** @brief The fill's registration for the current program, made when a revision starts. A new one fills again. Fatal on failure. */
 	bool MakeClient(const std::shared_ptr<Impl>& a_impl, FrameAnchors::ClientDesc& a_client);

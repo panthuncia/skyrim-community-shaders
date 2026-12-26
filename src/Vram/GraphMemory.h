@@ -14,7 +14,7 @@
  *
  * Without the render graph every call returns nothing.
  */
-namespace Vram::Org
+namespace Vram::GraphMemory
 {
 	using Segment = org::services::memory::HeapSegment;
 	using Heaps = org::services::memory::DeviceHeaps;
