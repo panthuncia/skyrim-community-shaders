@@ -523,8 +523,10 @@ std::shared_ptr<LandscapeSeamsFix::Resources> LandscapeSeamsFix::CreateResources
 	}
 
 	winrt::com_ptr<ID3D11Texture2D> texture;
-	if (FAILED(device->CreateTexture2D(&textureDesc, textureData.data(), texture.put())))
+	if (const auto result = device->CreateTexture2D(&textureDesc, textureData.data(), texture.put()); FAILED(result)) {
+		logger::error("[Landscape Seams] a quad's weight texture was not made ({:#010x}); its seams stay visible", static_cast<std::uint32_t>(result));
 		return nullptr;
+	}
 	Util::SetResourceName(texture.get(), "LandscapeSeamsFix::Weights");
 
 	D3D11_SHADER_RESOURCE_VIEW_DESC textureViewDesc{};
@@ -532,8 +534,10 @@ std::shared_ptr<LandscapeSeamsFix::Resources> LandscapeSeamsFix::CreateResources
 	textureViewDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
 	textureViewDesc.Texture2DArray.MipLevels = 1;
 	textureViewDesc.Texture2DArray.ArraySize = sliceCount;
-	if (FAILED(device->CreateShaderResourceView(texture.get(), &textureViewDesc, resources->weights.put())))
+	if (const auto result = device->CreateShaderResourceView(texture.get(), &textureViewDesc, resources->weights.put()); FAILED(result)) {
+		logger::error("[Landscape Seams] a quad's weight view was not made ({:#010x}); its seams stay visible", static_cast<std::uint32_t>(result));
 		return nullptr;
+	}
 	Util::SetResourceName(resources->weights.get(), "LandscapeSeamsFix::Weights SRV");
 
 	resources->quad = data;
