@@ -5,7 +5,7 @@ rem
 rem   tools\lab-build.cmd [--configure] [--fresh] <worktree> [build dir] [-j N]
 rem
 rem The build dir defaults to build\Opt and N to 4 (three leads share 16 cores with the game). --configure first runs the Dev-Fast preset into the build dir
-rem (optimized, the libraries in extern\ too, no Aftermath, no Tracy). It keeps what is built, so it is safe on a seeded build dir.
+rem (optimized, the libraries in extern\ too, no Aftermath, no Tracy; build\Dev-Fast stays unoptimized). It keeps what is built, so it is safe on a seeded build dir.
 rem --fresh configures from nothing and compiles everything again. From bash: cmd //c "tools\lab-build.cmd C:\path\to\worktree".
 rem A build dir configured here sees its worktree as W:\ (build-root.py), so seed-build.py can copy it to another worktree.
 rem One build at a time in a build dir: a second one waits and says who it waits for. Killing this script does not stop its build,

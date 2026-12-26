@@ -24,7 +24,9 @@ import ninja_deps
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIGURE = ["cmake", "--preset=Dev-Fast"]
-OPTIONS = ["-DSC_DEVFAST_OPTS=OFF", "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob3 /DNDEBUG", "-DAFTERMATH=OFF", "-DTRACY_SUPPORT=OFF"]
+OPTIONS = ["-DAFTERMATH=OFF", "-DTRACY_SUPPORT=OFF"]
+# Every build folder but build/Dev-Fast, which keeps the preset's own unoptimized flags.
+OPTIMIZED = ["-DSC_DEVFAST_OPTS=OFF", "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob3 /DNDEBUG"]
 
 
 def load_build_root():
@@ -103,7 +105,8 @@ def main():
             say(f"configuring {args.build_dir} from nothing: {reason}. Its {objects(build)} objects are compiled again")
         else:
             say(f"configuring {args.build_dir}, keeping its {objects(build)} objects")
-        if root.run(worktree, [*CONFIGURE, *(["--fresh"] if reason else []), "-B", args.build_dir, *OPTIONS], inherit=[handle]):
+        options = OPTIONS if os.path.basename(build).lower() == "dev-fast" else [*OPTIONS, *OPTIMIZED]
+        if root.run(worktree, [*CONFIGURE, *(["--fresh"] if reason else []), "-B", args.build_dir, *options], inherit=[handle]):
             say("configure failed")
             return 1
 
