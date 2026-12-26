@@ -253,7 +253,6 @@ namespace SceneRenderer
 		// covered before a stop never lets the game half install the claims again after it.
 		std::atomic<std::uint64_t> coveredLast{ 0 };
 		std::atomic<std::uint64_t> ticketsMade{ 0 }, ticketsUnrendered{ 0 }, ticketsRemade{ 0 }, ticketsUnpaired{ 0 }, ticketScenesCarried{ 0 };
-		std::uint32_t latePosesStep = ~0u;  // native, render side: the ticket whose late poses a depth pass used
 		// The World rows' ends (Holders::EndOrder), registered with the rows in RegisterHolders.
 		static void EndGameTickets();
 		static void EndSceneFragment();

@@ -765,8 +765,8 @@ namespace SceneRenderer
 	{
 		Extensions::TriggerScope trigger(Draws::CoreTriggerOf(Draws::CoreTrigger::DepthCommitted));
 		// Late poses are parts a plugin hid after the shadow maps. Confirm them before the depth epoch, so later epochs read the late copies.
-		// The game half confirmed them at its end, into the ticket; only the ticket's first depth pass uses them.
-		if (ticket && ticket->latePosesConfirmed && std::exchange(latePosesStep, ticket->sceneStep) != ticket->sceneStep)
+		// The game half confirmed them at its end, into the ticket. Every render of the ticket uses them: each upload starts on the plain rows.
+		if (ticket && ticket->latePosesConfirmed)
 			FrameValues::Get().UseLatePoses();
 		// The depth epoch hosts the view passes, such as reflection faces and first-person depth, so they draw after its index pool copies.
 		// Drawn against the previous frame's pool, a reused slot would read old indices with new vertices and fault the device.

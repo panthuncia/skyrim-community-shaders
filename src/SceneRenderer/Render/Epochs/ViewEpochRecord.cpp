@@ -282,7 +282,9 @@ namespace SceneRenderer
 				{
 					DrawPrepared prepared{};
 					auto frame = CurrentViewFrame(a_preparation, resources->traits->kind);
-					if (!frame || !frame->indirect.valid || !frame->width || !frame->height || (mode != DrawMode::Faces && frame->buckets.empty()))
+					// The faces' and a depth-only set's pass also clears its targets, so it runs with nothing to draw.
+					const bool clears = mode == DrawMode::Faces || resources->traits->depthOnly;
+					if (!frame || !frame->indirect.valid || !frame->width || !frame->height || (!clears && frame->buckets.empty()))
 						return prepared;
 					// The second pass draws only while the set culls in two passes.
 					if (phase == 2 && (!frame->pyramid || frame->pyramid != view.pyramid || frame->buckets.empty()))
