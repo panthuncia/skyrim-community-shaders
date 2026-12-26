@@ -546,8 +546,12 @@ namespace SceneRenderer::Direct
 		auto state = std::make_shared<FirstPersonRun>();
 		state->view = view;
 		state->colour = face.bindings;
+		// The view was prepared at the depth commit, whose record has no colour textures. D3D12 binds the record's textures as a table, so
+		// the draws take the table of the colour commit.
+		if (std::shared_ptr<const void> table; Draws::HeldFrameWords(state->colour.framePush, view->resources->frameBlocks.get(), table), table)
+			slot->holds.push_back(std::move(table));
 		// The forward part uses the main set's pipelines, sorted by the first-person camera.
-		state->forward = face.bindings;
+		state->forward = state->colour;
 		state->forward.main = &view->shape->indirect;
 		state->forward.viewProj = face.view.viewProj;
 		state->refraction = face.refraction;
