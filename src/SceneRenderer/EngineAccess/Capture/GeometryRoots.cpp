@@ -71,7 +71,7 @@ namespace SceneRenderer::GeometryRoots
 
 		void Join(const RE::BSGeometry& a_geometry, RE::NiNode& a_node)
 		{
-			// An attach above one already in the world captures it again. The render thread's retakes come here too, so the first to add it
+			// An attach above one already in the world captures it again. The game half's retakes come here too, so the first to add it
 			// lists it.
 			if (!g_listed.Add(&a_node)) {
 				g_listed.Remove(&a_node);

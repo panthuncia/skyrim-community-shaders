@@ -145,7 +145,7 @@ namespace SceneRenderer::Family
 		Current,  // whatever is loaded, for a draw resolved again each time and too small on screen to need more
 	};
 
-	/** @brief A draw's texture slot: a_view's import, or the null view of the slot's kind. a_view is unwrapped first. */
+	/** @brief A draw's texture slot: a_view's import, or the null view of the slot's kind. */
 	SlotResult SlotTexture(ID3D11ShaderResourceView* a_view, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, std::uint32_t& a_index, Owners& a_owners,
 		Util::Outcome* a_failure = nullptr, SlotWindow a_window = SlotWindow::Full);
 
@@ -215,7 +215,7 @@ namespace SceneRenderer::Family
 		void AddEngine(RE::RENDER_TARGET_DEPTHSTENCIL a_target);
 		void AddEngine(RE::RENDER_TARGET_CUBEMAP a_target);
 		/**
-		 * @brief Render thread, at setup. Lists a target's copy texture and publishes it when ORG owns the target.
+		 * @brief Render thread, at setup. Lists a target's copy texture, which the target set publishes.
 		 * The engine binds the copy where a pass reads the target it draws into.
 		 */
 		void AddEngineCopy(RE::RENDER_TARGET a_target);

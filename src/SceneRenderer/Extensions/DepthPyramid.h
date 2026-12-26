@@ -36,7 +36,7 @@ namespace SceneRenderer::Extensions
 	void ResolveDepthPyramid(const Api::DepthPyramidContribution& a_registered);
 	/** @brief Any thread, after InstallFeatures. Null without a contribution. */
 	const DepthPyramidEntry* DepthPyramidOf();
-	/** @brief Render thread, per main resource set. Runs setup. Null without a contribution. */
+	/** @brief Render thread or the build executor, per main resource set. Runs setup. Null without a contribution. */
 	std::shared_ptr<const void> SetUpDepthPyramid(rhi::Device a_device, std::uint32_t a_width, std::uint32_t a_height);
 	/** @brief Render thread, at graph build. The state setup made for a_context's main resources, as the producer's type. */
 	const std::shared_ptr<const void>& DepthPyramidState(const Api::PassContext& a_context);

@@ -19,7 +19,7 @@
 
 namespace SceneRenderer::Scene
 {
-	/** @brief Render thread, PostPostLoad. Installs every scene event hook below. */
+	/** @brief Main thread, PostPostLoad. Installs every scene event hook below. */
 	void InstallSceneEvents();
 
 	/**
@@ -134,7 +134,7 @@ namespace SceneRenderer::Scene
 
 	/**
 	 * @brief A shared colour that external emittance points at changed: a light's, a region's or the sky's.
-	 * Both updates write through Sky::SetColor (0x14040d970), whose detour pushes on change.
+	 * Pushed on change by Sky::SetColor's detour (AE 0x14040d970) and, for a light, by the cell's emittance update.
 	 */
 	// Per frame, so no wake.
 	inline RenderGraph::Frame::EventQueue<const void*> emittanceEvents;

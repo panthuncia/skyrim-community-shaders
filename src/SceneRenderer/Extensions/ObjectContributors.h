@@ -259,7 +259,7 @@ namespace SceneRenderer::Extensions
 	};
 	/** @brief Any thread, after InstallFeatures. */
 	const ShadingBlock& ShadingBlockRule();
-	/** @brief Render thread. Fills a_out, zeroed, with every frame-globals contribution's floats. */
+	/** @brief Game thread, in the game half. Fills a_out, zeroed, with every frame-globals contribution's floats. */
 	void CaptureFrameGlobals(std::array<float, kFrameGlobalsFloats>& a_out);
 
 	// ---- The Lighting join rules.

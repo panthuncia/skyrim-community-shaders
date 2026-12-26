@@ -41,7 +41,7 @@ namespace SceneRenderer
 		// The pipeline. CPU-driven means draws culled on the CPU and recorded as direct draws into the epochs' command lists.
 		// Changing it changes the graph's conditions at the Begin that adopts it. dclf:pipeline=auto|gpu|cpu.
 		Pipeline pipeline = Pipeline::Auto;
-		// dclf:cpu-record: the per-frame views' Direct::RecordMode, 0 Serial, 2 Indirect. 1 was Parallel and reads as Indirect.
+		// dclf:cpu-record: the per-frame views' Direct::RecordMode, 0 Serial, 2 Indirect. Anything else reads as Indirect.
 		std::uint8_t cpuRecord = 2;
 
 		// A multi-index snow layer with the plain material class, as on vanilla glaciers, where SetupMaterial reads SparkleParams past the material's end.

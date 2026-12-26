@@ -112,7 +112,6 @@ namespace SceneRenderer::Extensions
 			// Per entry class, whether the component that follows it takes it.
 			std::array<bool, static_cast<std::size_t>(Api::EntryClass::Count)> entryClassesTaken{};
 			TechniqueEntries techniques{};
-			// At most one property flag rule per technique.
 			GeometryTypesPorted geometryTypes{};
 			// Per geometry type, its contribution. geometryType 0xFF means none.
 			GeometryTypeContributions geometryTypeContributions{};
@@ -958,7 +957,7 @@ namespace SceneRenderer::Extensions
 
 			void RegisterShading(const Api::ShadingContribution& a_shading) override
 			{
-				// Each variable must lie in the block and take at most a word, because the VS mask has one bit per variable.
+				// Each variable must lie in the block, and there may be at most one per block word, so each has a bit in the VS mask.
 				const auto blockValid = [&] {
 					if (a_shading.blockWords > Api::kShadingBlockWords || (a_shading.blockWords && !a_shading.objectFlags) ||
 						a_shading.vsVariables.size() > a_shading.blockWords)

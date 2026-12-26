@@ -84,7 +84,7 @@ namespace SceneRenderer::Api
 	struct PaletteRowsWrite
 	{
 		void* state = nullptr;     // its PaletteRowsItem::state
-		bool firstPerson = false;  // the render thread owns a first-person item's row
+		bool firstPerson = false;  // the game half takes a first-person item's row
 		std::uint32_t rows = 0;
 		float* palette = nullptr;  // rows float4s, all for the class to write
 		// Out: the placement row's world as row-major 3x4, its previous world, and bound. placed false keeps Core's sample.

@@ -135,7 +135,7 @@ namespace SceneRenderer::Api
 		ParentLeaves leaves = ParentLeaves::TurnedShapes;
 	};
 
-	/** @brief An object class Core can derive but leaves native until a feature takes it. */
+	/** @brief An object class Core can derive but draws only once a feature takes it. */
 	enum class ObjectClass : std::uint8_t
 	{
 		// Decals (accumulation hints 2 and 3) and the opaque effects drawn through the opaque decal group.
@@ -332,7 +332,7 @@ namespace SceneRenderer::Api
 
 	/**
 	 * @brief Engine globals a feature's derivations read, captured once per frame so workers never read the engine.
-	 * capture runs on the render thread at the frame's start and fills a zeroed array of `floats`.
+	 * capture runs on the game thread, in the game half, and fills a zeroed array of `floats`.
 	 */
 	struct FrameGlobalsContribution
 	{

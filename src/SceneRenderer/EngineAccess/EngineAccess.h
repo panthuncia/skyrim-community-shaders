@@ -334,8 +334,8 @@ namespace SceneRenderer::Engine
 
 	inline bool SwitchSelects(const RE::NiSwitchNode& a_switch, const RE::NiAVObject* a_child)
 	{
-		// NiSwitchNode::OnVisible (AE 140d29700) brings a newly selected child up to date in the cull, after this walk read its transforms.
-		// So leave it native for that frame.
+		// NiSwitchNode::OnVisible (AE 140d29700) brings a newly selected child up to date in the cull, after this walk read its transforms. So it
+		// does not count as selected for that frame.
 		const auto selection = SelectionOf(a_switch, ReadSwitch(a_switch));
 		return selection.child && selection.child == a_child && selection.current;
 	}

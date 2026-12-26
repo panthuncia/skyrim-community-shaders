@@ -142,14 +142,14 @@ namespace SceneRenderer
 			return false;
 		}
 
-		// An immutable sorted set the hooks read lock-free inside a SetRead. The render thread frees a replaced set once no SetRead can have it.
+		// An immutable sorted set the hooks read lock-free inside a SetRead. The game thread frees a replaced set once no SetRead can have it.
 		std::atomic<const std::vector<const void*>*> categoryNodes{ nullptr };
 		// Read and retired like categoryNodes.
 		std::atomic<const std::vector<const void*>*> subtreeMembers{ nullptr };
 		std::unique_ptr<const std::vector<const void*>> subtreeCurrent;
 		std::atomic<std::uint64_t> categoryEdits{ 0 };
-		std::unique_ptr<const std::vector<const void*>> categoryCurrent;                       // render thread
-		org::async::Retired<std::unique_ptr<const std::vector<const void*>>> categoryRetired;  // render thread: replaced, maybe still read
+		std::unique_ptr<const std::vector<const void*>> categoryCurrent;                       // game thread
+		org::async::Retired<std::unique_ptr<const std::vector<const void*>>> categoryRetired;  // game thread: replaced, maybe still read
 		std::atomic<std::uint32_t> renderThread{ 0 };
 		// Compared by the hooks, never dereferenced.
 		std::atomic<const RE::NiAVObject*> unheldOwner{ nullptr };
@@ -533,7 +533,7 @@ namespace SceneRenderer
 	void SceneTracker::WatchCategoryNodes(std::vector<const void*> a_nodes)
 	{
 		if (const auto thread = static_cast<std::uint32_t>(::GetCurrentThreadId()); renderThread.exchange(thread, std::memory_order_relaxed) != thread)
-			logger::info("[DCLF] scene tracker: the render thread is {}", thread);
+			logger::info("[DCLF] scene tracker: the game thread is {}", thread);
 		std::erase(a_nodes, nullptr);
 		std::ranges::sort(a_nodes);
 		a_nodes.erase(std::unique(a_nodes.begin(), a_nodes.end()), a_nodes.end());
@@ -584,6 +584,6 @@ namespace SceneRenderer
 
 	namespace
 	{
-		[[maybe_unused]] const bool g_heldDetachHolders = ::Snapshot::Holders::Register({ .name = "DCLF.SceneTracker.HeldDetaches", .bound = ::Snapshot::Holders::Bound::Frame, .side = ::Snapshot::Holders::Side::Any, .count = [] { return ::Snapshot::Holders::Count{ .items = heldDetachCount.load(std::memory_order_relaxed) }; }, .holds = "a detach event held until the render side's capture took the frame it happened in" });
+		[[maybe_unused]] const bool g_heldDetachHolders = ::Snapshot::Holders::Register({ .name = "DCLF.SceneTracker.HeldDetaches", .bound = ::Snapshot::Holders::Bound::Frame, .side = ::Snapshot::Holders::Side::Any, .count = [] { return ::Snapshot::Holders::Count{ .items = heldDetachCount.load(std::memory_order_relaxed) }; }, .holds = "a detach event held until its root's next attach or capture" });
 	}
 }

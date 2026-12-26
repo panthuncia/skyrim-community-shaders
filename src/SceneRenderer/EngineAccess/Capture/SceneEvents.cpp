@@ -1,4 +1,5 @@
 // The scene's event handlers. Each SceneWriterFramework hook pushes the mirror's update and the scene pass's event on the writer's thread.
+// FUN_ addresses are AE 1.6.1170's.
 
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "RenderGraph/Fatal.h"
