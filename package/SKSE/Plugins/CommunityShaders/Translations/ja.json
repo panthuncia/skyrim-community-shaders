@@ -3369,7 +3369,6 @@
     "feature.post_processing.physical_lens.zoom": "ズームの位置 (広角から望遠)",
     "feature.post_processing.physical_lens.zoom_hint": "レンズフレアの見た目を広角から望遠へ変えます。シーンのフレーミングは固定されます。",
     "feature.post_processing.pipeline_order_hint": "効果は上から下へ実行されます。効果の名前をクリックすると、その設定を編集できます。",
-    "feature.post_processing.recompile_shaders_for_this_sub_feature_only": "このサブ機能のシェーダーのみを再コンパイルします。",
     "feature.post_processing.section_camera": "カメラ",
     "feature.post_processing.section_effects": "エフェクト",
     "feature.post_processing.tint_values": "ティント",

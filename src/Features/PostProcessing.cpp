@@ -268,7 +268,7 @@ void PostProcessing::DrawSettings()
 			const float headerBottom = ImGui::GetCursorPosY();
 			ImGui::SetCursorPos(ImVec2(ImGui::GetContentRegionMax().x - Util::IconButtonSize(), headerTop));
 			if (Util::IconButton("##RecompileShaders", Icons::TI(ICON_TI_REFRESH),
-					T("feature.post_processing.recompile_shaders_for_this_sub_feature_only", "Recompile shaders for this sub-feature only."))) {
+					T("feature.post_processing.recompile_shaders", "Recompile the Post Processing shaders."))) {
 				globals::shaderCache->ReloadShaderSources();
 				feat->OnShadersRecompiled();
 				PostProcessingPasses::Get().ClearShaderCache();

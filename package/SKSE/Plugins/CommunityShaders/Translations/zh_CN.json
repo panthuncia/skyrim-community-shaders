@@ -3369,7 +3369,6 @@
     "feature.post_processing.physical_lens.zoom": "变焦位置（广角至长焦）",
     "feature.post_processing.physical_lens.zoom_hint": "调整从广角到长焦的镜头光效。场景取景保持不变。",
     "feature.post_processing.pipeline_order_hint": "效果从上到下依次运行。点击效果名称即可编辑其设置。",
-    "feature.post_processing.recompile_shaders_for_this_sub_feature_only": "仅重新编译此子功能的着色器。",
     "feature.post_processing.section_camera": "相机",
     "feature.post_processing.section_effects": "效果",
     "feature.post_processing.tint_values": "染色数值：",

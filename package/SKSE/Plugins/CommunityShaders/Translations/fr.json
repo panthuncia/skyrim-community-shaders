@@ -3371,7 +3371,6 @@
     "feature.post_processing.physical_lens.zoom": "Position du zoom (grand angle à téléobjectif)",
     "feature.post_processing.physical_lens.zoom_hint": "Fait passer l'aspect des reflets de lentille du grand angle au téléobjectif. Le cadrage de la scène reste fixe.",
     "feature.post_processing.pipeline_order_hint": "Les effets s'exécutent de haut en bas. Cliquez sur le nom d'un effet pour modifier ses paramètres.",
-    "feature.post_processing.recompile_shaders_for_this_sub_feature_only": "Recompiler les shaders pour cette sous-fonctionnalité uniquement.",
     "feature.post_processing.section_camera": "Caméra",
     "feature.post_processing.section_effects": "Effets",
     "feature.post_processing.tint_values": "Teinte",

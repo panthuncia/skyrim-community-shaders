@@ -3371,7 +3371,6 @@
     "feature.post_processing.physical_lens.zoom": "Положение зума (от широкого к телеобъективу)",
     "feature.post_processing.physical_lens.zoom_hint": "Меняет вид бликов объектива от широкоугольного к телеобъективному. Кадрирование сцены остаётся фиксированным.",
     "feature.post_processing.pipeline_order_hint": "Эффекты работают сверху вниз. Нажмите на название эффекта, чтобы изменить его настройки.",
-    "feature.post_processing.recompile_shaders_for_this_sub_feature_only": "Перекомпилировать шейдеры только для этой подфункции.",
     "feature.post_processing.section_camera": "Камера",
     "feature.post_processing.section_effects": "Эффекты",
     "feature.post_processing.tint_values": "Оттенок",

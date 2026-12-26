@@ -3371,7 +3371,6 @@
     "feature.post_processing.physical_lens.zoom": "Pozycja zoomu (od szerokiego do tele)",
     "feature.post_processing.physical_lens.zoom_hint": "Zmienia wygląd rozbłysków obiektywu od szerokokątnego do teleobiektywowego. Kadr sceny pozostaje stały.",
     "feature.post_processing.pipeline_order_hint": "Efekty działają od góry do dołu. Kliknij nazwę efektu, aby edytować jego ustawienia.",
-    "feature.post_processing.recompile_shaders_for_this_sub_feature_only": "Przekompiluj shadery tylko dla tej podfunkcji.",
     "feature.post_processing.section_camera": "Kamera",
     "feature.post_processing.section_effects": "Efekty",
     "feature.post_processing.tint_values": "Odcień",

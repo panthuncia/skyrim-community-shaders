@@ -3371,7 +3371,6 @@
     "feature.post_processing.physical_lens.zoom": "Posición del zoom (gran angular a teleobjetivo)",
     "feature.post_processing.physical_lens.zoom_hint": "Cambia el aspecto del destello de lente de gran angular a teleobjetivo. El encuadre de la escena se mantiene fijo.",
     "feature.post_processing.pipeline_order_hint": "Los efectos se ejecutan de arriba abajo. Haga clic en el nombre de un efecto para editar sus ajustes.",
-    "feature.post_processing.recompile_shaders_for_this_sub_feature_only": "Recompilar los shaders solo para esta subfunción.",
     "feature.post_processing.section_camera": "Cámara",
     "feature.post_processing.section_effects": "Efectos",
     "feature.post_processing.tint_values": "Tinte",

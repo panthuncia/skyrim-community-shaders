@@ -3371,7 +3371,6 @@
     "feature.post_processing.physical_lens.zoom": "Zoompositie (breed tot tele)",
     "feature.post_processing.physical_lens.zoom_hint": "Verandert het uiterlijk van de lensflare van groothoek naar telelens. De kadrering van de scène blijft vast.",
     "feature.post_processing.pipeline_order_hint": "Effecten worden van boven naar beneden uitgevoerd. Klik op de naam van een effect om de instellingen te bewerken.",
-    "feature.post_processing.recompile_shaders_for_this_sub_feature_only": "Shaders alleen voor deze subfunctie opnieuw compileren.",
     "feature.post_processing.section_camera": "Camera",
     "feature.post_processing.section_effects": "Effecten",
     "feature.post_processing.tint_values": "Tint",

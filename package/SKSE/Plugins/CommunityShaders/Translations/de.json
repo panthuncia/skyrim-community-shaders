@@ -3371,7 +3371,6 @@
     "feature.post_processing.physical_lens.zoom": "Zoomposition (Weitwinkel bis Tele)",
     "feature.post_processing.physical_lens.zoom_hint": "Verändert das Erscheinungsbild des Linsenreflexes von Weitwinkel zu Tele. Der Bildausschnitt der Szene bleibt fest.",
     "feature.post_processing.pipeline_order_hint": "Effekte laufen von oben nach unten. Klicke auf den Namen eines Effekts, um seine Einstellungen zu bearbeiten.",
-    "feature.post_processing.recompile_shaders_for_this_sub_feature_only": "Shader nur für dieses Unterfeature neu kompilieren.",
     "feature.post_processing.section_camera": "Kamera",
     "feature.post_processing.section_effects": "Effekte",
     "feature.post_processing.tint_values": "Tönung",
