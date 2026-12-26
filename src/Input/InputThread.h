@@ -3,7 +3,7 @@
 #include <cstdint>
 
 /**
-* @brief The input thread (native only).
+* @brief The input thread.
 *
 * One thread reads the mouse and the gamepad at the devices' own rate and publishes running totals that any thread reads without
 * blocking. The mouse comes from Raw Input on a message-only window (RIDEV_INPUTSINK, never RIDEV_NOLEGACY). Counts and buttons
@@ -46,7 +46,7 @@ namespace Input::Thread
 		Source source = Source::None;
 	};
 
-	/** @brief Starts the thread. Native only, at load, once. */
+	/** @brief Starts the thread. At load, once. */
 	void Start();
 
 	/** @brief Whether the thread runs. Any thread. */
