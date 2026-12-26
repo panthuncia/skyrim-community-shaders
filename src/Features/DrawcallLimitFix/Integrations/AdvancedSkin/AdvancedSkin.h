@@ -47,11 +47,11 @@ namespace DCLF::Integrations::AdvancedSkin
 
 	void InstallMaterials(Api::InstallContext& a_context);
 
-	/** @brief Render thread. The material table's sizes, as "<name> <value>" lines. */
+	/** @brief Main thread. The material table's sizes, as "<name> <value>" lines. */
 	std::vector<std::string> MaterialGrowthLines();
 
 	Api::Feature Integration();
 
-	/** @brief Render thread. The wetness index's sizes and the last capture's counts, as "<name> <value>" lines. */
+	/** @brief Main thread. The wetness index's sizes and the last capture's counts, as "<name> <value>" lines. */
 	std::vector<std::string> GrowthLines();
 }
