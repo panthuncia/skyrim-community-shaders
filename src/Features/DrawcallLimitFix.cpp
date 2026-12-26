@@ -203,7 +203,7 @@ DrawcallLimitFix::PipelinePrecompileProgress DrawcallLimitFix::GetPipelinePrecom
 	if (!installed)
 		return {};
 	const auto progress = SceneRenderer::DrawPipelines::Get().GetPrecompileProgress();
-	return { progress.pending, progress.total, progress.finished, progress.failed, progress.preparing, progress.stages, progress.stagesFinished };
+	return { progress.pending, progress.total, progress.finished, progress.preparing, progress.stages, progress.stagesFinished };
 }
 
 DrawcallLimitFix::PlayPipelineProgress DrawcallLimitFix::GetPlayPipelineProgress() const
