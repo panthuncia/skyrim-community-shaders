@@ -1997,9 +1997,7 @@ namespace SIE
 			return nullptr;
 		}
 
-		auto state = globals::state;
-
-		if (!((ShaderCache::IsSupportedShader(shader) || state->IsDeveloperMode() && state->IsShaderEnabled(shader)) && state->enableVShaders)) {
+		if (!IsSupportedShader(shader)) {
 			return nullptr;
 		}
 
@@ -2040,9 +2038,7 @@ namespace SIE
 	{
 		if (a_precompile && backgroundCompilation)
 			return nullptr;
-		auto state = globals::state;
-
-		if (!((ShaderCache::IsSupportedShader(shader) || state->IsDeveloperMode() && state->IsShaderEnabled(shader)) && state->enablePShaders)) {
+		if (!IsSupportedShader(shader)) {
 			return nullptr;
 		}
 
@@ -2099,8 +2095,7 @@ namespace SIE
 	{
 		if (RenderGraph::Mode::Native())
 			return nullptr;  // the graph's passes dispatch their own
-		auto state = globals::state;
-		if (!((ShaderCache::IsSupportedShader(shader) || state->IsDeveloperMode() && state->IsShaderEnabled(shader)) && state->enableCShaders)) {
+		if (!IsSupportedShader(shader)) {
 			return nullptr;
 		}
 

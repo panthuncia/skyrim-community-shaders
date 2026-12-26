@@ -630,9 +630,7 @@ void ExtendedHorizon::Reset()
 	// Scene Manager applies the resolved settings on the render thread. Send only changes.
 	static Control sent;
 	Control next;
-	const auto state = globals::state;
-	if (userSettings.Enabled && state->enableVShaders && state->enablePShaders &&
-		state->ShaderEnabled(RE::BSShader::Type::Water)) {
+	if (userSettings.Enabled) {
 		next.enabled = true;
 		next.radius = userSettings.WaterSkirtRadius;
 		next.quality = userSettings.WaterSkirtRimQuality;

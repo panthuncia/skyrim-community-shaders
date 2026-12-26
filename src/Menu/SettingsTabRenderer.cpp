@@ -41,7 +41,6 @@ namespace
 	// Setting labels the Settings page search matches, per section; keep in step with the widgets below
 	constexpr SettingsSearchEntry kSearchIndex[] = {
 		// Shaders & Cache
-		{ Ids::kShadersCache, "menu.settings.use_custom_shaders", "Use Custom Shaders" },
 		{ Ids::kShadersCache, "menu.settings.enable_disk_cache", "Enable Disk Cache" },
 		{ Ids::kShadersCache, "menu.settings.enable_async", "Enable Async" },
 		{ Ids::kShadersCache, "menu.settings.skip_clear_cache_dialogue", "Skip Clear Cache Dialogue" },

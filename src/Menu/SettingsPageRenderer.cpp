@@ -131,7 +131,7 @@ namespace
 	const char* GetSectionDescription(std::string_view id)
 	{
 		if (id == Ids::kShadersCache)
-			return T("menu.settings.desc_shaders_cache", "Whether Community Shaders replaces the game's shaders, how compiled shaders are cached, and how many threads compile them.");
+			return T("menu.settings.desc_shaders_cache", "How compiled shaders are cached, and how many threads compile them.");
 		if (id == Ids::kKeybindings)
 			return T("menu.settings.desc_keybindings", "Keys that open the menu and editors, toggle overlays, take screenshots and drive debugging.");
 		if (id == Ids::kLanguage)
@@ -155,7 +155,7 @@ namespace
 		if (id == Ids::kLogging)
 			return T("menu.advanced.desc_logging", "How much goes into CommunityShaders.log, extra shader defines, and quick access to the logs.");
 		if (id == Ids::kShaderDebug)
-			return T("menu.advanced.desc_shader_debug", "Choose which game shaders Community Shaders replaces, to compare against vanilla or isolate a problem.");
+			return T("menu.advanced.desc_shader_debug", "A viewer for the textures of the frame, to find where a rendering problem starts.");
 		if (id == Ids::kTesting)
 			return T("menu.advanced.desc_testing", "A/B comparisons and test setups for checking changes in game.");
 		if (id == Ids::kDisableAtBoot)

@@ -18,7 +18,7 @@ public:
 	static void RenderCompilerSection();
 	/** @brief Log level, shader defines, and the log and ini dump buttons. */
 	static void RenderLoggingSection();
-	/** @brief Shader replacement toggles and the texture viewer. */
+	/** @brief The texture viewer. */
 	static void RenderShaderDebugSection();
 	/** @brief Developer mode, file watcher, compiler flags, the content store and build statistics. */
 	static void RenderDeveloperSection();

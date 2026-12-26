@@ -62,7 +62,6 @@ namespace
 		{ Ids::kLogging, "menu.advanced.dump_ini_settings", "Dump Ini Settings" },
 		{ Ids::kLogging, "menu.advanced.open_logs", "Open Logs" },
 		// Shader Debug
-		{ Ids::kShaderDebug, "menu.advanced.replace_original_shaders", "Replace Original Shaders" },
 		{ Ids::kShaderDebug, "menu.advanced.texture_viewer", "Texture Viewer" },
 		// Simulation
 		{ Ids::kSimulation, "menu.advanced.simulation_decoupled", "Decouple NPC Simulation" },
@@ -264,56 +263,8 @@ void AdvancedSettingsRenderer::RenderLoggingSection()
 
 void AdvancedSettingsRenderer::RenderShaderDebugSection()
 {
-	auto state = globals::state;
-
-	Util::DrawSectionHeader(T("menu.advanced.replace_original_shaders", "Replace Original Shaders"));
-
-	if (ImGui::BeginTable("##ReplaceToggles", 3, ImGuiTableFlags_SizingStretchSame)) {
-		globals::state->ForEachShaderTypeWithIndex([&](auto type, int classIndex) {
-			ImGui::TableNextColumn();
-
-			if (!(SIE::ShaderCache::IsSupportedShader(type) || state->IsDeveloperMode())) {
-				ImGui::BeginDisabled();
-				ImGui::Checkbox(std::format("{}", magic_enum::enum_name(type)).c_str(), &state->enabledClasses[classIndex]);
-				ImGui::EndDisabled();
-			} else
-				ImGui::Checkbox(std::format("{}", magic_enum::enum_name(type)).c_str(), &state->enabledClasses[classIndex]);
-		});
-		ImGui::EndTable();
-	}
-
-	ImGui::Spacing();
 	Util::DrawSectionHeader(T("menu.advanced.texture_viewer", "Texture Viewer"));
 	TextureViewer::DrawPanel();
-
-	if (!state->IsDeveloperMode())
-		return;
-
-	ImGui::Spacing();
-	Util::DrawSectionHeader(T("menu.advanced.replace_shader_stages", "Replace Shader Stages"));
-	if (ImGui::BeginTable("##ReplaceStages", 3, ImGuiTableFlags_SizingStretchSame)) {
-		ImGui::TableNextColumn();
-		ImGui::Checkbox(T("menu.advanced.vertex", "Vertex"), &state->enableVShaders);
-		Util::HoverTip(T("menu.advanced.vertex_tooltip",
-			"Replace Vertex Shaders. "
-			"When false, will disable the custom Vertex Shaders for the types above. "
-			"For developers to test whether CS shaders match vanilla behavior. "));
-
-		ImGui::TableNextColumn();
-		ImGui::Checkbox(T("menu.advanced.pixel", "Pixel"), &state->enablePShaders);
-		Util::HoverTip(T("menu.advanced.pixel_tooltip",
-			"Replace Pixel Shaders. "
-			"When false, will disable the custom Pixel Shaders for the types above. "
-			"For developers to test whether CS shaders match vanilla behavior. "));
-
-		ImGui::TableNextColumn();
-		ImGui::Checkbox(T("menu.advanced.compute", "Compute"), &state->enableCShaders);
-		Util::HoverTip(T("menu.advanced.compute_tooltip",
-			"Replace Compute Shaders. "
-			"When false, will disable the custom Compute Shaders for the types above. "
-			"For developers to test whether CS shaders match vanilla behavior. "));
-		ImGui::EndTable();
-	}
 }
 
 void AdvancedSettingsRenderer::RenderDeveloperSection()
