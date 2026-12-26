@@ -25,10 +25,8 @@ namespace SceneRenderer::Scene
 		NoteProjectedTextures();
 		if (!EngineShaders::Lighting())
 			return;
-		// The frame start's game half took it; its eye is zero, as at this point inside RenderWorld.
-		// A sample without a sun makes nothing and is not kept.
-		const auto& taken = FrameGlobals::Current().pipeline;
-		const GeometryPort::PipelineFrame portFrame = taken ? *taken : GeometryPort::SamplePipelineFrame(false);
+		// The frame start's game half took it. A sample without a sun makes nothing and is not kept.
+		const GeometryPort::PipelineFrame& portFrame = *FrameGlobals::Current().pipeline;
 		++geometryStats.samples;
 		const bool pipelineInputsMoved = portFrame.sun && (!geometryPortFrame || !portFrame.SamePipelineInputs(*geometryPortFrame));
 		if (portFrame.sun) {
@@ -67,7 +65,7 @@ namespace SceneRenderer::Scene
 				bool ownChanged = false;
 				if (!constantsRefreshed || !frameTables.geometryConstantsValid[i] || pipelineInputsMoved) {
 					GeometryConstants constants;
-					if (!GeometryPort::PipelineGeometryConstants(passDescriptor, GeometryPort::kMainPassRenderFlags, portFrame, constants, RasterForward(view.pipelines[i].rasterFlags)))
+					if (!GeometryPort::PipelineGeometryConstants(passDescriptor, portFrame, constants, RasterForward(view.pipelines[i].rasterFlags)))
 						continue;
 					++geometryStats.full;
 					ownChanged = !frameTables.geometryConstantsValid[i] || !SameBindlessGeometry(constants, held);

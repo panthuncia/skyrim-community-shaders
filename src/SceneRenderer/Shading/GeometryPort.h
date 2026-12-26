@@ -5,7 +5,6 @@
 
 #include <array>
 #include <cstdint>
-#include <string>
 
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
 
@@ -16,11 +15,6 @@ namespace RE
 
 namespace SceneRenderer::GeometryPort
 {
-	/**
-	 * @brief The render flags the native main pass hands SetupGeometry: 0x41, or 0x45 for blended decals.
-	 * SetupGeometry only reads bits 0x2, 0x8 and 0x10, which the main pass never sets, so 0x41 stands for both.
-	 */
-	inline constexpr std::uint32_t kMainPassRenderFlags = 0x41;
 
 	/**
 	 * @brief The per-frame inputs of a pipeline's PerGeometry block, as BSLightingShader::SetupGeometry (AE 0x1414dd040) would compute them now.
@@ -37,8 +31,7 @@ namespace SceneRenderer::GeometryPort
 		float dirLightColor[3]{};
 		// PS DirectionalAmbient (5): BSShaderManager::State+0xc8 (0x142033128), a 3x3 then a column. Stored as the 3x3's rows with the column in w.
 		float directionalAmbient[12]{};
-		// VS EyePosition (2), xyz: the current accumulator's eye (+0x16c) less posAdjust (shadow state +0x35c). eye is false without an accumulator.
-		bool eye = false;
+		// VS EyePosition (2), xyz: the accumulator's eye less posAdjust. Zero in a scene drawn with its own camera, which sets both.
 		float eyePosition[3]{};
 		// PS SSRParams (16), xyz: the settings at 0x142034e80 and 0x142034e98, and the auxiliary-target switch 0x14338ca08.
 		// The switch is 1 only inside the post-resolve-depth passes FUN_1414b3390 and FUN_1414b3f20.
@@ -63,27 +56,21 @@ namespace SceneRenderer::GeometryPort
 		Engine,  // the engine's own, for a target that shows the shader's output with no exposure or tonemapping after it
 	};
 
+	/** @brief The world's sun (ShadowSceneNode 0). The frame start's game half takes it (FrameGlobals::pipeline). */
+	PipelineFrame SamplePipelineFrame();
 	/**
-	 * @brief The world's sun (ShadowSceneNode 0). The frame start's game half takes it with a_eyeZero
-	 * (FrameGlobals::pipeline): Prepass runs inside RenderWorld, where the eye less posAdjust is zero. Without it the eye and posAdjust
-	 * are the engine's, which belong to the shadow-map camera until Prepass.
+	 * @brief The same for another scene's sun, such as a menu scene node's. a_hdr, when given, is the HDR multiplier DirLightColor scales
+	 * by in place of the ImageSpace manager's current one. a_units chooses the colours' units for the sun and the ambient.
 	 */
-	PipelineFrame SamplePipelineFrame(bool a_eyeZero);
-	/**
-	 * @brief The same for another scene's sun, such as a menu scene node's. With a_eyeZero, EyePosition is zero: the camera that set
-	 * posAdjust is the scene's own, so its eye less posAdjust is zero. a_hdr, when given, is the HDR multiplier DirLightColor scales by
-	 * in place of the ImageSpace manager's current one. a_units chooses the colours' units for the sun and the ambient.
-	 */
-	PipelineFrame SamplePipelineFrame(const RE::BSLight* a_sun, bool a_eyeZero, const float* a_hdr = nullptr, Units a_units = Units::Scene);
+	PipelineFrame SamplePipelineFrame(const RE::BSLight* a_sun, const float* a_hdr = nullptr, Units a_units = Units::Scene);
 
 	/**
 	 * @brief What SetupGeometry on a pipeline's template pass, the sun alone, writes into its PerGeometry block. kUnwrittenBits mark the rest.
-	 * Per-object variables are left unwritten rather than taken from a template object. a_renderFlags is kept only for the call sites.
+	 * Per-object variables are left unwritten rather than taken from a template object.
 	 * a_forward: the pipeline draws in the engine's blended draw, where the auxiliary-target switch is 1, so the shader marks the TAA mask.
 	 * Returns false without a sun, since the template pass would not exist.
 	 */
-	bool PipelineGeometryConstants(std::uint32_t a_passDescriptor, std::uint32_t a_renderFlags, const PipelineFrame& a_frame, GeometryConstants& a_out,
-		bool a_forward = false);
+	bool PipelineGeometryConstants(std::uint32_t a_passDescriptor, const PipelineFrame& a_frame, GeometryConstants& a_out, bool a_forward = false);
 
 	/**
 	 * @brief Writes in place the parts of a pipeline's block that move every frame: the sun lighting, AmbientSpecular where patched, and EyePosition.
@@ -93,9 +80,4 @@ namespace SceneRenderer::GeometryPort
 
 	/** @brief MergeFrameLighting's contract, but taken from the frame instead of an evaluation. Fills only floats a_written lacks. */
 	void MergeFrameLighting(const PipelineFrame& a_frame, std::array<float, 24>& a_out, std::uint32_t& a_written);
-
-	// The PerGeometry variables left to the objects: World, PreviousWorld, LandBlendParams, TreeParams, WindTimers, TextureProj,
-	// MaterialData, EmitColor and ProjectedUVParams 1-3. Of SSRParams only w is the object's.
-	inline constexpr std::uint64_t kObjectVS = (1ull << 0) | (1ull << 1) | (1ull << 3) | (1ull << 4) | (1ull << 5) | (1ull << 6);
-	inline constexpr std::uint64_t kObjectPS = (1ull << 7) | (1ull << 8) | (1ull << 12) | (1ull << 13) | (1ull << 14);
 }

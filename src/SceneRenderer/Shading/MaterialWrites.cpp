@@ -437,7 +437,7 @@ namespace SceneRenderer::MaterialWrites
 			std::mutex lock;
 			ankerl::unordered_dense::map<SetterKey, SetterWrite, SetterKeyHash> entries;
 			std::atomic<std::uint64_t> readPoints{ 0 };
-			std::atomic<std::uint64_t> taken{ 0 }, unchanged{ 0 };
+			std::atomic<std::uint64_t> taken{ 0 };
 		};
 		SetterWrites& Setters()
 		{
@@ -565,8 +565,7 @@ namespace SceneRenderer::MaterialWrites
 						ScenePublish::PublishShading(property);
 						Scene::PushPropertyChange(property, (1u << SceneCapture::PropertyRecord::kFieldCount) - 1);
 					}
-				} else
-					writes.unchanged.fetch_add(1, std::memory_order_relaxed);
+				}
 			}
 			MaterialPort::ReleaseTaken(entry.material);
 			if (entry.property)

@@ -9,7 +9,6 @@
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
-#include "SceneRenderer/Shading/GeometryPort.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "ShaderCache.h"
@@ -95,34 +94,6 @@ namespace SceneRenderer
 					return false;
 		}
 		return true;
-	}
-
-	namespace
-	{
-		/** @brief Each frame lighting component's float in a PS PerGeometry block and its FrameLighting index. */
-		template <class F>
-		void ForEachFrameLightingFloat(F&& a_f)
-		{
-			const auto& layout = LightingPSLayout();
-			std::uint32_t row = 0;
-			for (std::uint32_t i = 0; i < 4; ++i) {
-				const std::uint32_t v = kPSFrameGeometry[i];
-				for (std::uint32_t c = 0; c < layout.size[v] && row * 4 + c < kFrameLightingRows * 4; ++c)
-					a_f(v, c, layout.offset[v] + c, row * 4 + c);
-				row += (layout.size[v] + 3) / 4;
-			}
-		}
-	}
-
-	void MergeFrameLighting(const ConstantBlock& a_ps, FrameLighting& a_out, std::uint32_t& a_written)
-	{
-		static_assert(kFrameLightingRows * 4 <= 32);
-		ForEachFrameLightingFloat([&](std::uint32_t, std::uint32_t, std::uint32_t a_float, std::uint32_t a_index) {
-			if (!((a_written >> a_index) & 1) && a_ps.Written(a_float)) {
-				a_out[a_index] = a_ps.floats[a_float];
-				a_written |= 1u << a_index;
-			}
-		});
 	}
 
 	namespace
@@ -225,38 +196,7 @@ namespace SceneRenderer
 		                                                           kTextureProjWorld;
 	}
 
-	GeometryPatchOffsets GeometryPatchOffsetsOf(std::span<const std::uint8_t> a_vsTable, std::span<const std::uint8_t> a_psTable)
-	{
-		const auto& vsLayout = LightingVSLayout();
-		const auto& psLayout = LightingPSLayout();
-		GeometryPatchOffsets offsets;
-		offsets.vsWorld = OffsetOf(a_vsTable, kVSWorld, kVSFirstVariable[kPerGeometry]);
-		offsets.vsWorldSize = vsLayout.size[kVSWorld];
-		offsets.vsPreviousWorld = OffsetOf(a_vsTable, kVSPreviousWorld, kVSFirstVariable[kPerGeometry]);
-		offsets.vsPreviousWorldSize = vsLayout.size[kVSPreviousWorld];
-		offsets.psMaterialData = OffsetOf(a_psTable, kPSMaterialData, kPSFirstVariable[kPerGeometry]);
-		offsets.psMaterialDataSize = psLayout.size[kPSMaterialData];
-		offsets.psEmitColor = OffsetOf(a_psTable, kPSEmitColor, kPSFirstVariable[kPerGeometry]);
-		offsets.psEmitColorSize = psLayout.size[kPSEmitColor];
-		offsets.psSSRParams = OffsetOf(a_psTable, kPSSSRParams, kPSFirstVariable[kPerGeometry]);
-		offsets.psSSRParamsSize = psLayout.size[kPSSSRParams];
-		const auto& block = Extensions::ShadingBlockRule();
-		for (std::size_t i = 0; i < block.variables.size(); ++i) {
-			offsets.vsBlock[i] = OffsetOf(a_vsTable, block.variables[i].variable, kVSFirstVariable[kPerGeometry]);
-			offsets.vsBlockSize[i] = vsLayout.size[block.variables[i].variable];
-		}
-		offsets.vsLandBlendParams = OffsetOf(a_vsTable, kVSLandBlendParams, kVSFirstVariable[kPerGeometry]);
-		offsets.vsLandBlendParamsSize = vsLayout.size[kVSLandBlendParams];
-		offsets.vsTextureProj = OffsetOf(a_vsTable, kVSTextureProj, kVSFirstVariable[kPerGeometry]);
-		offsets.vsTextureProjSize = vsLayout.size[kVSTextureProj];
-		for (std::uint32_t i = 0; i < 3; ++i) {
-			offsets.psProjectedUVParams[i] = OffsetOf(a_psTable, kPSProjectedUVParams + i, kPSFirstVariable[kPerGeometry]);
-			offsets.psProjectedUVParamsSize[i] = psLayout.size[kPSProjectedUVParams + i];
-		}
-		return offsets;
-	}
-
-	void BuildObjectRecord(const SceneTables& a_tables, std::uint32_t a_objectIndex, std::uint32_t a_renderFlags, BindlessObject& a_out)
+	void BuildObjectRecord(const SceneTables& a_tables, std::uint32_t a_objectIndex, BindlessObject& a_out)
 	{
 		const auto& object = a_tables.objects[a_objectIndex];
 		a_out.ancestorValue = a_tables.ancestorValue[a_objectIndex].value;
@@ -282,7 +222,7 @@ namespace SceneRenderer
 		std::uint32_t fades = 0;
 		if (!(object.flags & kObjectNoBindings) && object.pipelineIndex < a_tables.pipelines.size()) {
 			const std::uint32_t pass = a_tables.pipelines[object.pipelineIndex].passDescriptor;
-			fades = ((pass & 0x200u) ? kLodFadeSpecular | ((a_renderFlags & 2) ? 0u : kLodFadeSsr) : 0u) | (((pass >> 24) & 0x3f) == 1 ? kLodFadeEnvmap : 0u);
+			fades = ((pass & 0x200u) ? kLodFadeSpecular | kLodFadeSsr : 0u) | (((pass >> 24) & 0x3f) == 1 ? kLodFadeEnvmap : 0u);
 		}
 		a_out.lodFades = fades;
 		// Refraction variant bits from the key, the program family's bits, and a decal's nudge.
@@ -398,7 +338,7 @@ namespace SceneRenderer
 		}
 		for (float& c : shading.emitColor)
 			c *= mult;
-		shading.ssrSpecular = ((GeometryPort::kMainPassRenderFlags & 2) ? 0.0f : 1.0f) * (specular ? a_inputs.specularLODFade : 0.0f);
+		shading.ssrSpecular = specular ? a_inputs.specularLODFade : 0.0f;
 		a_out.padding = 0u;
 		// The feature block as its contribution derives it now. The rest is zero.
 		float block[Api::kShadingBlockWords]{};

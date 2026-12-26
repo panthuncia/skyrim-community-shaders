@@ -80,7 +80,7 @@ namespace DCLF::Diagnostics
 		const auto& records = a_updated.store.records.Get();
 		const std::size_t count = a_tables.objects.size();
 		for (std::size_t r = 0; r < count; ++r) {
-			BuildObjectRecord(a_tables, static_cast<std::uint32_t>(r), GeometryPort::kMainPassRenderFlags, fresh);
+			BuildObjectRecord(a_tables, static_cast<std::uint32_t>(r), fresh);
 			parity.Check(std::memcmp(&fresh, &records[r], sizeof(fresh)) == 0, [&] {
 				const auto* geometry = r < a_tables.objectGeometry.size() ? a_tables.objectGeometry[r] : nullptr;
 				return fmt::format("record {} '{}'", r, geometry && geometry->name.c_str() ? geometry->name.c_str() : "?");

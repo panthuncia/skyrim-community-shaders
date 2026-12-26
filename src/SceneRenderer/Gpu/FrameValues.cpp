@@ -122,11 +122,7 @@ namespace SceneRenderer
 		PlacementRows::Turn SampleTransformHalf(const RE::BSGeometry& a_geometry, BindlessPlacement& a_out)
 		{
 			StoreTransform(a_geometry.world, a_out.world);
-			// Render flag 0x10 means the previous transform is the current one (SetupGeometry).
-			if (GeometryPort::kMainPassRenderFlags & 0x10)
-				std::memcpy(a_out.previousWorld, a_out.world, sizeof(a_out.world));
-			else
-				StoreTransform(DrawnPreviousWorld(a_geometry), a_out.previousWorld);
+			StoreTransform(DrawnPreviousWorld(a_geometry), a_out.previousWorld);
 			a_out.bound[0] = a_geometry.worldBound.center.x;
 			a_out.bound[1] = a_geometry.worldBound.center.y;
 			a_out.bound[2] = a_geometry.worldBound.center.z;

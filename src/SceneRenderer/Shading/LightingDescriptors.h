@@ -122,12 +122,7 @@ namespace SceneRenderer
 	/** @brief derivedPass when the derivation leaves the object native. */
 	inline constexpr std::uint32_t kNotDerived = ~0u;
 
-	/**
-	 * @brief Pass bits GetRenderPasses sets from per-frame state, not the property: ShadowDir (13), DefShadow (14), shadow light count (6-8)
-	 * and DoAlphaTest (20), which for alpha-tested geometry also follows an early-Z global other renders toggle.
-	 */
-	inline constexpr std::uint32_t kRuntimePassBits = 0x1061c0u;
-	/** @brief Bits a registered pass supplies over the derivation: the runtime bits, screen-door fade (23) and the snow bits 19 and 21. */
+	/** @brief Bits a registered pass supplies over the derivation: DoAlphaTest (20), which also follows an early-Z global, screen-door fade (23) and the snow bits 19 and 21. */
 	inline constexpr std::uint32_t kRegisteredPassBits = (1u << 20) | (1u << 23) | (1u << 19) | (1u << 21);
 	/**
 	 * @brief The light-independent shadow bits GetRenderPasses (AE 0x1414adfb0) would set. DefShadow alone adds one shadow light,

@@ -59,7 +59,7 @@ namespace SceneRenderer::Draws
 		if (!a_store) {
 			auto records = std::make_shared<std::vector<BindlessObject>>(count);
 			for (std::size_t r = 0; r < count; ++r)
-				BuildObjectRecord(a_tables, static_cast<std::uint32_t>(r), GeometryPort::kMainPassRenderFlags, (*records)[r]);
+				BuildObjectRecord(a_tables, static_cast<std::uint32_t>(r), (*records)[r]);
 			a_out = {};
 			a_out.elements = std::move(records);
 			return;
@@ -79,11 +79,11 @@ namespace SceneRenderer::Draws
 				::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.Build.Objects.Resync", count, kRecordsGrain, [&](std::size_t a_begin, std::size_t a_end) {
 					DCLF_ZONE("CS.DCLF.Build.Objects.ResyncShards");
 					for (std::size_t r = a_begin; r < a_end; ++r)
-						BuildObjectRecord(a_tables, static_cast<std::uint32_t>(r), GeometryPort::kMainPassRenderFlags, records[r]);
+						BuildObjectRecord(a_tables, static_cast<std::uint32_t>(r), records[r]);
 				});
 			} else {
 				for (std::size_t r = 0; r < count; ++r)
-					BuildObjectRecord(a_tables, static_cast<std::uint32_t>(r), GeometryPort::kMainPassRenderFlags, records[r]);
+					BuildObjectRecord(a_tables, static_cast<std::uint32_t>(r), records[r]);
 			}
 			s.records.Resync();
 			s.cursor.Restart(a_generation);
@@ -94,7 +94,7 @@ namespace SceneRenderer::Draws
 				const auto first = records.size();
 				records.resize(count);
 				for (std::size_t r = first; r < count; ++r) {
-					BuildObjectRecord(a_tables, static_cast<std::uint32_t>(r), GeometryPort::kMainPassRenderFlags, records[r]);
+					BuildObjectRecord(a_tables, static_cast<std::uint32_t>(r), records[r]);
 					s.records.Mark(r);
 				}
 			}
@@ -114,7 +114,7 @@ namespace SceneRenderer::Draws
 				// Each event reads the final table row, not an intermediate value.
 				if (!(change.causes & kObjectRecordCauses) || change.slot >= count || (org::async::keptStorageOptions.reuseStorage && !s.changedObjects.Add(change.slot)))
 					continue;
-				BuildObjectRecord(a_tables, change.slot, GeometryPort::kMainPassRenderFlags, fresh);
+				BuildObjectRecord(a_tables, change.slot, fresh);
 				s.rewritten += s.records.Set(change.slot, fresh) ? 1u : 0u;
 			}
 		}

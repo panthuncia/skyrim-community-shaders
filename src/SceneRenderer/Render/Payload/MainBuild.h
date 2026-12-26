@@ -31,24 +31,21 @@ namespace SceneRenderer::Draws
 	{
 		std::vector<std::byte> vs;
 		std::vector<std::byte> ps;
-		GeometryPatchOffsets offsets;
 	};
 
 	/**
-	 * @brief A pipeline's PerGeometry template. Under DCLF_BINDLESS, values the draws never read from the block pack as zero,
+	 * @brief A pipeline's PerGeometry template. Values the draws never read from the block pack as zero,
 	 * so the bytes change only with the pipeline's own values.
 	 */
-	inline void PackGeometryTemplate(const GeometryConstants& a_constants, std::span<const std::uint8_t> a_vsTable, std::span<const std::uint8_t> a_psTable, bool a_bindless,
+	inline void PackGeometryTemplate(const GeometryConstants& a_constants, std::span<const std::uint8_t> a_vsTable, std::span<const std::uint8_t> a_psTable,
 		GeometryTemplate& a_out)
 	{
 		const auto vsSize = ConstantGroupSize(LightingVSLayout(), a_vsTable, kVSGroups[kPerGeometry], kVSFirstVariable[kPerGeometry]);
 		const auto psSize = ConstantGroupSize(LightingPSLayout(), a_psTable, kPSGroups[kPerGeometry], kPSFirstVariable[kPerGeometry]);
 		a_out.vs.assign(std::max<std::size_t>(vsSize, 16), std::byte{});
 		a_out.ps.assign(std::max<std::size_t>(psSize, 16), std::byte{});
-		const std::uint64_t vsUnread = a_bindless ? kVSBindlessGeometryUnread : 0, psUnread = a_bindless ? kPSBindlessGeometryUnread : 0;
-		PackConstantGroup(a_constants.vs, LightingVSLayout(), a_vsTable, kVSGroups[kPerGeometry] & ~vsUnread, kVSFirstVariable[kPerGeometry], a_out.vs);
-		PackConstantGroup(a_constants.ps, LightingPSLayout(), a_psTable, kPSGroups[kPerGeometry] & ~psUnread, kPSFirstVariable[kPerGeometry], a_out.ps);
-		a_out.offsets = GeometryPatchOffsetsOf(a_vsTable, a_psTable);
+		PackConstantGroup(a_constants.vs, LightingVSLayout(), a_vsTable, kVSGroups[kPerGeometry] & ~kVSBindlessGeometryUnread, kVSFirstVariable[kPerGeometry], a_out.vs);
+		PackConstantGroup(a_constants.ps, LightingPSLayout(), a_psTable, kPSGroups[kPerGeometry] & ~kPSBindlessGeometryUnread, kPSFirstVariable[kPerGeometry], a_out.ps);
 		a_out.vs.resize(vsSize);
 		a_out.ps.resize(psSize);
 	}

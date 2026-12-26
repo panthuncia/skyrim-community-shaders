@@ -83,8 +83,7 @@ namespace SceneRenderer
 		float lodRadiusBase = 0.0f, lodExponentScale = 0.0f, lodPowBase = 0.0f;  // FUN_14147a430's scale: 0x2032e40, 0x2032e54, 0x2032e44
 		std::array<float, 3> eye{};
 		float lodAdjust = 0.0f;
-		// The pipelines' PerGeometry frame (GeometryPort::SamplePipelineFrame) taken here; its eye is zero where Prepass runs (inside
-		// RenderWorld).
+		// The pipelines' PerGeometry frame (GeometryPort::SamplePipelineFrame) taken here.
 		std::shared_ptr<const GeometryPort::PipelineFrame> pipeline;
 		// ExtrasFrame's game inputs (CaptureExtrasInputs): the land blend position and ProjectedUVParams3.
 		std::array<float, 2> landBlend{};

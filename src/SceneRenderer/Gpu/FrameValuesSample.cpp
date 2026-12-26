@@ -696,8 +696,7 @@ namespace SceneRenderer
 				std::memcpy(layer.previousWorld, layer.world, sizeof(layer.world));
 			}
 			// As SampleListed: the drawn rows take the previous transform from what the last render drew.
-			const bool drawnPrevious = claim.continued && !(GeometryPort::kMainPassRenderFlags & 0x10);
-			const auto mode = drawnPrevious ? kDrawnPrevious : kSampledPrevious;
+			const auto mode = claim.continued ? kDrawnPrevious : kSampledPrevious;
 			// The first-person skeleton steps with the main passes and blends in the first-person camera's space.
 			constexpr std::uint8_t clock = kMainClock | kFirstPersonRow;
 			const RowTurn turn(sample.turn, sample.boneOffset, sample.boneRows), layerTurn(sample.turn, 0, 0);
@@ -973,7 +972,7 @@ namespace SceneRenderer
 		                         object    ? object->drawnIsWorld :
 		                         placement ? placement->drawnIsWorld :
 		                                     false;
-		const bool drawnPrevious = sampled && continued && !lodPrevious && !(GeometryPort::kMainPassRenderFlags & 0x10);
+		const bool drawnPrevious = sampled && continued && !lodPrevious;
 		const auto mode = drawnPrevious ? kDrawnPrevious : kSampledPrevious;
 		// The record's clock times the row for the presentation blend. A row with no actor or object record has none and draws its newest value.
 		const std::uint8_t clock = published && record ? ActorClockOf(*record) : object ? RowClockOf(object->clock) :

@@ -268,7 +268,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// the land reads the camera's position negated.
 		for (std::uint32_t c = 0; c < 3; ++c)
 			in.pipeline.eyePosition[c] = 0.0f - (&in.eye.x)[c];
-		in.pipeline.eye = true;
 		return in;
 	}
 

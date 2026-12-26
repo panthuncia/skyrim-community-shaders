@@ -315,7 +315,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 		// The engine's render makes the menu's scene node the current scene graph for its draws; SetupTechnique's fog is that node's.
 		SampleFog(in.sceneNode, in.technique);
-		in.pipeline = GeometryPort::SamplePipelineFrame(in.sceneNode ? in.sceneNode->GetRuntimeData().sunLight : nullptr, true, a_hdrOverride, a_units);
+		in.pipeline = GeometryPort::SamplePipelineFrame(in.sceneNode ? in.sceneNode->GetRuntimeData().sunLight : nullptr, a_hdrOverride, a_units);
 		// The material port reads the engine's Lighting shader object, which DCLF captures only in a world frame.
 		if (!EngineShaders::Lighting())
 			if (auto* lighting = LightingShader(); lighting && lighting->shaderType.get() == RE::BSShader::Type::Lighting)
@@ -521,7 +521,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 			// PerGeometry (SetupGeometry): the pipeline's frame values from the menu's scene node, then the object's.
 			GeometryConstants geometry{};
-			if (!GeometryPort::PipelineGeometryConstants(a_facts.pass, GeometryPort::kMainPassRenderFlags, a_in.pipeline, geometry)) {
+			if (!GeometryPort::PipelineGeometryConstants(a_facts.pass, a_in.pipeline, geometry)) {
 				a_why = "the menu's scene node has no sun light";
 				return false;
 			}
