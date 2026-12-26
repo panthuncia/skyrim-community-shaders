@@ -224,6 +224,14 @@ namespace RenderGraph::Engine::Tripwire
 		TW_STRIP Fail return ::RenderGraph::Engine::Tripwire::Detail::Failure<Ret>();                  \
 	}
 
+// The device and the swap chain wrap nothing: recorded, then failed.
+#define TW_TRIP_NATIVE(Ret, Name, Params, Args, Fail)                                                  \
+	Ret STDMETHODCALLTYPE Name Params override                                                         \
+	{                                                                                                  \
+		core.Record(static_cast<std::uint16_t>(Slot::Name), #Name, _ReturnAddress(), false, {});       \
+		TW_STRIP Fail return ::RenderGraph::Engine::Tripwire::Detail::Failure<Ret>();                  \
+	}
+
 // The context forwards nothing it does not implement itself to D3D11. Another plugin's call goes to its thread's
 // deferred context (ForeignDraws), with handle arguments unwrapped (Args' TW_UNWRAP, null for a native handle). Its
 // getters of bound state are answered there too.
@@ -296,8 +304,12 @@ namespace RenderGraph::Engine::Tripwire
 #pragma warning(disable: 4100)
 	TW_DECLARE_TRIPS_AS(ID3D11DeviceContext, TW_TRIP_CONTEXT)
 #pragma warning(pop)
-	TW_DECLARE_TRIPS(ID3D11Device)
-	TW_DECLARE_TRIPS(IDXGISwapChain)
+	// Theirs name parameters they never read.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-parameter"
+	TW_DECLARE_TRIPS_AS(ID3D11Device, TW_TRIP_NATIVE)
+	TW_DECLARE_TRIPS_AS(IDXGISwapChain, TW_TRIP_NATIVE)
+#pragma clang diagnostic pop
 
 	namespace Detail
 	{
