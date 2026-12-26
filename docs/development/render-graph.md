@@ -1,952 +1,366 @@
-# OpenRenderGraph in Community Shaders
+# The render graph in Community Shaders
 
-Community Shaders draws the game through [OpenRenderGraph](https://github.com/panthuncia/OpenRenderGraph)
-(ORG). ORG owns the device and draws the whole frame ([Native mode](#native-mode)). There is no D3D11 path to fall back to.
+Community Shaders (CS) draws the whole game through [OpenRenderGraph](https://github.com/panthuncia/OpenRenderGraph) (ORG). CS makes the GPU device
+itself, on Vulkan (the default) or D3D12. The engine gets D3D11 objects that only look like a device ([Tripwire handles](#tripwire-handles)). If the
+graph cannot run, the game stops. No other path draws a frame.
 
-This page is the reference for how the graph runs. To write a pass, read [org-passes.md](./org-passes.md) first, then "Frame anchors" below for the list of hooks.
+This page says what exists, who owns it and in what order it runs. Other pages:
 
-## Runtime shape
+- [org-passes.md](./org-passes.md): how to write a pass. Start there if that is all you need.
+- [engine-rules.md](./engine-rules.md): the threads, and the rules for code that runs in a frame.
+- [render-thread.md](./render-thread.md): how game data reaches the render thread.
+- [dclf-architecture.md](./dclf-architecture.md): Drawcall Limit Fix (DCLF), the scene renderer that draws the world with this graph.
 
--   **One device.** `RenderGraphRuntime` (`src/RenderGraph/`) runs on the BasicRHI device that native mode creates.
--   **Persistent graphs.** An `org::GraphHost` drives a graph per epoch (segment) in persistent mode: each is compiled
-    once and each frame runs prepare + record + submit. A resize or a pass-set change rebuilds only the epochs whose
-    graph conditions changed (`RequestRebuild(epoch)`), with no device wait. Embedding ORG is described in
-    `extern/OpenRenderGraph/docs/persistent-epochs.md`.
--   **Epoch.** `RenderGraphRuntime::ExecuteEpoch` runs the graph once, on the thread that drives the
-    D3D11 immediate context (LLF calls it from `UpdateLights`). CPU data for a frame, such as the light
-    list, is uploaded by the graph's own `BUFFER_UPLOAD` path inside the epoch.
--   **Frames in flight.** `GraphHost::Desc::framesInFlight` is game frames: whole frames of the epoch order
-    (4, `kGameFramesInFlight`). Each run of an epoch (a submission) takes a run lease of the host's
-    (`org::RunRef`, ORG's persistent-epochs.md, "Run leases"). The lease holds what the run uses beyond its recording:
-    its upload lists, its frame arena regions (every `LatchBlock`), its statistics range and its upload pages. It retires
-    once the run's GPU work is done, and lease indices are reused, so memory follows the runs in flight. Nothing waits
-    for a run of the same frame. The only waits are frame pacing (the synchronous path's run of `framesInFlight` frames
-    back) and a revision-driven epoch's published copy (DCLF's epochs: `framesInFlight` copies of each recording, a
-    submission waiting only for a copy whose last run a Present sealed).
+## The parts
 
-## Third-party GPU work
+| Part | Where | What it does |
+| --- | --- | --- |
+| BasicRHI | `extern/BasicRHI` | The device, queues, command lists and memory, on Vulkan and D3D12. |
+| ORG | `extern/OpenRenderGraph` | The graph: passes declare what they read and write, ORG makes the order, barriers and memory. |
+| ORGModuleServices (OMS) | `extern/ORGModuleServices` | Reusable parts over ORG: programs, the presenter, the ImGui backend, common passes. |
+| The runtime | `src/RenderGraph/RenderGraphRuntime.h` | CS's one graph host, its epochs, frame pacing and deferred releases. |
+| Frame anchors | `src/RenderGraph/FrameAnchors.h` | The points in a frame where a feature's passes run. |
+| The recipe | `src/RenderGraph/Frame/RecipeTable.h` | The whole frame as one table: stages in order, their steps, and the clients each step holds. |
+| Frame revisions | `src/RenderGraph/Frame/Revision.h` | How sizes, settings and graphs change between two frames. |
+| Native mode | `src/RenderGraph/Native/` | The device, the D3D11 stand-ins, the present, the render thread's loop. |
+| Engine ports | `src/EnginePorts/` | The engine's own rendering on the graph: targets, textures, buffers, ImageSpace, Scaleform, Bink. |
 
-Streamline's evaluates (DLSS, FSR, XeSS) are a pass of the post stage, and frame generation's inputs (FSR-FG's prepare, DLSS-G's tags)
-a pass of the UI stage at the `FrameGeneration` anchor. Both record into the pass's own command list, so no command buffer of an SDK
-follows an epoch, and the pass binds the graph's descriptor heaps again afterwards. The interpolation runs inside the present, directly
-behind the graph's last list.
+## How a frame runs
 
-New SDK work goes into a graph pass the same way. The reason: a consumer that reads through `VK_EXT_descriptor_heap` in a command buffer
-of its own, right behind an epoch that binds descriptor heaps, was seen to compute from the wrong descriptors on NVIDIA. Its output then
-alternates frame to frame between black, garbage (±65504 with alpha intact) and right, with correct inputs, and a device idle before or
-after it hides the defect. The graph binds descriptor buffers on Vulkan, where this does not show.
+**Epochs.** A frame is a fixed sequence of epochs. Each epoch has a graph of its own, compiled once and kept. A frame prepares, records and submits it
+again, and a pass whose inputs did not change keeps its command list. How ORG does this is in `extern/OpenRenderGraph/docs/persistent-epochs.md`. One
+`ResourceSequencer` serves every graph, so a pass that reads what an earlier epoch wrote waits for that write, also over queues.
 
-## Hazard: driver frees on a thread the GPU waits for
+**Stages.** The recipe table names the epochs of each kind of frame. A stage is either one of DCLF's graphs or a CS stage, which holds features'
+passes. A world frame runs these, in order:
 
-**Rule.** ORG's graph host thread never frees driver memory. Its deferred deletions and descriptor-backed objects go to the ORG
-runtime's deleter thread (`org::Runtime::RetireDetached`, `DestroyDetached`). The render thread must not free them either: the
-frees take the device's memory locks.
+| Stage | Owner | What it draws |
+| --- | --- | --- |
+| shadows | DCLF | shadow maps |
+| pre-depth | CS | reflections, early feature work, clears |
+| depth | DCLF | the depth prepass, reflection faces, first person's depth |
+| pre-main | CS | the depth copy, shadow masks, light culling and other work the opaque draws read |
+| opaque | DCLF | the G-buffer |
+| deferred+water | CS | screen-space effects, the deferred composite, water |
+| forward | DCLF | blended draws |
+| sun, sun water | CS | precipitation, glare, the sun's query, water that comes after them |
+| first person | DCLF | first person's colour |
+| post+UI | CS | the upscaler, tonemap, post processing, frame generation, the interface, the present chain |
 
-**What happened.** On the RX 6600 (AMD's Windows driver, 2026-11-11), Community Shaders deadlocked on the first world frame after
-`coc`. That frame rebuilds DCLF's epochs about 200 times, so many old graphs' resources retire at once. A dump showed:
+A loading screen, a main menu, a Bink movie and a frame of a paused world have only the last one.
 
--   The render thread in `SceneRenderer::IndirectDraws::AdoptCurrentSnapshot`, timed out after 5 s waiting for epoch recordings from ORG's host
-    thread.
--   The host thread in `GraphHost::PrepareTicket` -> `Runtime::Retire` -> `TrackedHandle::Reset` -> `Allocation::ReleaseThis` ->
-    `vkDestroyBuffer` -> `NtGdiDdDDIFreeGpuVirtualAddress`, blocked in the kernel with little CPU time.
--   No other thread with work to submit.
+**A CS stage is one submission.** It is a list of steps, each an anchor and the clients it holds. Reaching an anchor only *stages* a run: the clients'
+commits write their per-frame data. The stage's last step submits everything at once.
 
-On WDDM, freeing a GPU virtual address waits for the GPU. Submitted work was waiting (wait before signal) for a timeline value that
-only later work gives: work the host thread prepares, or the render thread submits, and the render thread waits for the host
-thread. So the free never returned.
+**Runs.** Each submission takes a run lease (`org::RunRef`): its upload lists, its latch memory, its statistics range. It goes back when the GPU is
+done. An anchor can run any number of times in a frame, and no run waits for another one of its frame. The frame waits for the GPU only for pacing,
+with `FrameClock::kSlots` (4) game frames in flight.
 
-**What ORG changed.**
+**Queues.** Compute passes may go to the async compute queue. On AMD they stay on graphics unless `CS_ORG_ASYNC_COMPUTE` says otherwise.
 
--   Frees leave the host thread (the deleter thread above). One still running after a second logs
-    `ORG runtime: the deleter thread has been in one free for N ms` at the next hand-off. A batch that took over 100 ms logs
-    `ORG runtime: freeing a batch of ... took N ms`.
--   The deletion frontier also covers the values external streams signal after their own uses of ORG objects
-    (`Runtime::NoteExternalPoint`). Descriptor releases already waited for DCLF's CPU-frame timeline; deletions did not. A buffer
-    those draws read could be freed once ORG's own values were reached, before those
-    draws ran.
--   A deferred deletion batch is not sealed while a submission holds values it has not published yet (`Runtime::AssignmentScope`).
+**The render owner.** One thread at a time runs anchors: the one that last began an engine frame. That is CS's render thread, or the main thread or a
+loading thread when they draw. The hook on `Renderer::Begin` claims ownership (`FrameAnchors::ClaimRenderOwnership`), and
+`FrameAnchors::IsRenderOwner` answers without taking it. A claim also hands over the right to write staged runs. Never keep a `RunRef` to write later
+or from another thread; `ORG_LATCH_OWNER_CHECK=1` logs such a write.
 
-**Reading a slow free.** Every retired object's free that takes over 100 ms logs one line,
-`ORG runtime: freeing <kind> '<name>' (<bytes> bytes) took N ms on the <deleter|calling> thread`, with:
+**Graph builds** run off the render thread. The old graph draws until the new one is adopted at a frame's start (`src/RenderGraph/BuildManager.h`).
 
--   where it was marked (the `MarkForDelete` caller; a backing's name is its resource's), where its batch was sealed and how long
-    before the free, and where it was retired;
--   the frontier it was sealed with: each point's sealed value and its timeline's completed value at the free. `queue#n` are the
-    runtime's queues in registration order (graphics, compute, copy, each once when kinds share a queue, then the upload queue); `host timeline#0..2` the host's graphics, compute and
-    copy timelines; `external#n` a value noted by `NoteExternalPoint` (DCLF's CPU-frame timeline);
--   every timeline's last value and completed value now;
--   a verdict. `A sealed point is not reached` means a gap in the frontier: the object was retired while GPU work still used it.
-    `Every sealed point was reached` means the free waited for something else: other queued GPU work (a queue whose last value
-    is above its completed one, often work waiting before a signal), or the kernel's paging under memory pressure.
+### Frame revisions
 
-The first 100 are logged, then one in 100.
+What recordings bind must change in one frame for every pass that uses it. A frame revision does that. Its inputs are new extents of declared
+textures, new element counts of declared buffers, new contents of versioned buffers, staged graph builds, and changed frame-wide variables (render
+size, settings). A worker lane makes the new versions and records the affected stages against them. When all of it is ready, one frame's Begin adopts
+it whole. One revision is prepared at a time, and the newest input wins meanwhile. A new size therefore needs no code in a feature and no device wait,
+apart from the [driver workaround below](#hazard-nvidias-d3d12-driver-keeps-old-descriptor-indices).
 
-**What is left.** D3D11 exports are released through `RenderGraphRuntime::ReleaseAfterD3D11`, which waits for D3D11's last use
-before the graph resource is dropped; nothing ORG-side covers a D3D11 reader that bypasses it. The allocator (`extern/BasicRHI`, `rhi_allocator.cpp`) runs the driver free
-under its own mutexes, so a free blocked on the deleter thread also blocks other threads' allocations from the same allocator.
+An import or a version may only change at that adoption point. Anywhere else it is a tap error (`TapError::OutsideAdoption`).
 
-## Hazard: NVIDIA's D3D12 driver keeps old descriptor indices
+### Failures
 
-**Last seen** with driver 621.47 on an RTX 5080, in native D3D12. Not seen on Vulkan or on another vendor's GPU.
-
-**What the driver does.** Shaders get their textures as descriptor indices in root constants. The driver makes versions of a shader with
-the constants' values built in. After a size change our lists push the new textures' indices, and the driver still runs a version with
-the old ones. The shader reads a destroyed texture, the GPU faults, and the device is lost. This was seen after DLSS quality changes on
-a loaded PC. `ORG_GPU_LEDGER_HANDLES=1` shows the pushed words in the device loss's report: only new indices, and a fault on an old
-texture.
-
-**The workaround.** Only on NVIDIA with D3D12 (`OpenRenderGraph/DriverWorkarounds.h`), a revision that changes the display or render size
-makes its new twins and buffers in the descriptor slots of the ones they replace. A built-in index then names the new texture. The slots
-may only be written when nothing reads them, so the adoption first empties the submission thread and waits until the GPU has finished
-(`WriteKeptSlots` in `RenderGraph/Frame/RevisionAdopt.cpp`). This is one long frame per size change. A size change is mostly followed by a
-new frame placement, which makes the G-buffer again at new places, so that move does the same (`SizeChangeMoves`): the first
-placement adopted after the size change, and those after it that only continue it (`FramePlacementVersion::ContinuesBase`): they close
-the gaps it left, or place what graphs had reported before it was adopted. The menu, dynamic resolution, placement moves with another
-cause and other revisions don't do it. The log has a line with the slots kept and the times waited: `NVIDIA D3D12 driver workaround`.
-
-**What it doesn't cover.** Slots that change for another reason: a frame placement that changed because a pass started or stopped using a
-texture, a graph's own transients (each registration of a client makes them again), texture streaming, a buffer that grows, a
-relocation. No device loss was traced to those. So a transient of the render size whose memory goes away after a size change is declared with
-`DeclareTexture2D` and a Transient lifetime, not made per registration: its versions keep their slots like the G-buffer's. SSGI's
-radiance and blur inputs and Subsurface Scattering's working textures are declared so. Still without cover are the transients that are replaced when the
-first world frame's layout takes over from the loading one (Post Processing's scratch at 4K). They are left alone because the
-configuration that lost the device after size changes passed that point in 27 runs without a loss.
-
-**Testing a later driver.** Run with `ORG_NV_STABLE_SLOTS=0`, which gives every new texture new slots without a wait, as on other GPUs.
-Change the upscaler quality many times while other programs load the CPU. If the device survives a long series of such runs, remove the
-workaround: the header says what depends on it.
-
-**Rule.** The workaround is no cover for a stale index of ours. The ledger's handle check compares the resource that a slot names, not the
-slot's number, so it still finds a kept list that was not recorded again.
-
-## Static geometry
-
-The engine's static vertex and index buffers (`EnginePorts/Buffers/EngineBuffers.h`) lie in one `org::RangePool`,
-`RenderGraphRuntime::GeometryPool()`. `MakeGeometryPool` (`RenderGraphRuntime.cpp`) makes it with the graph host and is the only
-place that says how objects are packed:
-
--   Objects lie one after the other in pages of 16 MB. Space in a page is used again only when the whole page is
-    empty, so cells that go leave holes. The pool's worker moves what is left out of pages with many holes, as long as the holes are
-    more than 10 % of the geometry plus 32 MB.
--   Objects above 2 MB have a buffer of their own and never move.
-
-`ORG_RELOCATION_POISON` and `ORG_RELOCATION_OVERLAP_CHECK` find whoever keeps a place that he doesn't hold.
-
-Each buffer the engine makes is one object, a `RangeItem`. The object's `Current()` is a `Range`: bytes at a place, which never change
-and never move. A moved object gets another range, with the same bytes. The one exception is a plugin that writes into a mesh
-(`WriteGeometry`, `RangePool::Write`): the current range gets the bytes, and a move under way is dropped so that it can't miss them.
-
--   **The D3D11 buffer holds the object.** It is a handle over nothing else.
--   **Who reads the bytes holds the range.** `Engine::Buffers::Resolve` gives the range with its ref and address, and those are right
-    exactly as long as it is held. DCLF holds it through `GpuResources` leases, which go behind the frames in flight.
--   **The ref has an offset.** A shader gets the view slot and the byte offset together. Nothing may assume that a buffer starts at
-    byte 0 of its view, or that the view ends with it.
--   **The size is the object's**, rounded up to 4 bytes, not the range's and not the view's. A read past it is not caught: it can
-    return another object's bytes.
--   **Bytes are named by `Contents()`**, which no other object has, which a move keeps and which a write changes, once the GPU is past
-    it. Whoever caches something made from the bytes (the index pool, the ray scene's structures) keys it by that. Who caches a ref
-    or such a number asks the pool what moved or was written (`ReadMoves`). `GpuResources` does that for DCLF and passes it on with
-    `MovedSince`.
--   **A pass capture stops the moves** while it is armed (`RangePool::SetPaused`) and writes only the bytes the captured draws fetch.
--   **A range given to somebody who keeps no lease stays where it is.** `Native::DescribeResource` calls the object's `HandOut` and keeps the range
-    for the life of the D3D11 buffer. The log names each module that asks.
--   **Every build but a release profile checks the rows** that go to the GPU (`Diagnostics/Draws/LeaseCheck.cpp`): each ref and address
-    must lie in what the same snapshot's leases hold. A miss stops the game, as other mismatches do (`CS_ORG_MISMATCH_FATAL`).
-
-## Graph-backed feature resources
-
-`src/RenderGraph/GraphResources.h` has the features' own resources, the twins: `Texture2D`, `Texture3D` and `StructuredBuffer`.
-Constant buffers have none: a pass's constants are a `LatchBlock` or push constants.
-
--   **Graph side.** Each twin owns an ORG resource named `Feature::Name` (ORG reads the
-    `::` as namespaces). The client registers it in `registerResources` (`tex.Register(graph)`), and its passes declare `Graph()`.
--   **Lifetime.** `Options::lifetime` is `Transient`, `History` or `Persistent`. A transient resource is aliasable: an
-    unmaterialized `PixelBuffer` or buffer with `allowAlias`, placed by the graph.
-    Its first use in each frame must be a write. The others are materialized when made.
--   **D3D11 export.** `Options::d3d11` (`Export::SRV`, `UAV`, `RTV`) adds D3D11 views of the same memory for readers not ported
-    yet: an engine draw that binds the output as a PS SRV, or another feature. They are named `Feature::Name SRV` / `UAV` / `RTV`
-    (`Util::SetResourceName`), the texture or buffer `Feature::Name (D3D11)`.
-    -   A buffer goes through `RenderGraphRuntime::WrapBuffer`.
-    -   A texture is a BasicRHI image wrapped by `RenderGraphRuntime::WrapTexture`. The graph sees it as a host-owned texture whose home state is the
-        layout it rests in, so every epoch gives it back in that layout. It is zeroed when it is wrapped.
-    -   The image has no mutable format, so D3D11 views use the texture's own typed format. 3D textures take no RTV.
--   **Rule: exported means not aliasable**, whatever the lifetime. D3D11's use is outside the graph, which would otherwise reuse
-    the memory across it. A resource becomes aliasable when its last D3D11 reader is ported and the export goes.
--   **Teardown and new versions.** `Reset`, the destructor and a new version's adoption release the D3D11 views and resource first. Then
-    `RenderGraphRuntime::ReleaseAfterD3D11` holds the graph resource until an event query issued after that release completes
-    (checked every frame). When D3D11 cannot make the query then, the owner is parked and a later frame issues it: nothing waits,
-    and the query still follows the release.
-    A twin keeps its size for life. A development build logs an error for a plain Persistent or History twin that the GPU writes and
-    that is made at the display's or the render size, or a half or a quarter of it. An owner that makes
-    its textures again for a new size says so with `Options::remadeOnResize`. A texture whose size follows a variable is declared
-    (`Frame::DeclareTexture2D`,
-    `src/RenderGraph/Frame/Declare.h`): a new extent is a new version of the same slot, made on the revision lane and adopted
-    at a frame's Begin with every stage that declares it. Passes declare the
-    slot (`Versioned()`), so no build follows. A pass reads `Graph()` when it is made, never across builds.
-
-```cpp
-// A transient output written at DeferredPasses and bound by engine draws as a PS SRV until P5.
-GraphResources::Texture2D out(desc /* RGBA16F, SRV | UAV */, "MyFeature::Output",
-	{ .lifetime = GraphResources::Lifetime::Transient, .d3d11 = GraphResources::Export::SRV });
-// In the make function of the feature's Frame::DeclareClient:
-a_client.id = "cs.myfeature";
-a_client.passes = { { .name = "cs.myfeature.resolve", .anchor = FrameAnchors::Anchor::DeferredPasses, .order = 100,
-	.kind = FrameAnchors::PassKind::Compute, .make = [&] { return std::make_shared<MyPass>(out.Graph(), program); } } };
-a_client.registerResources = [&](org::RenderGraph& g) { out.Register(g); };
-// Later in the frame, the D3D11 reader:
-ID3D11ShaderResourceView* srv = out.SRV();
-context->PSSetShaderResources(45, 1, &srv);
-```
-
-Declared textures' new versions are covered by the `resize` tests.
-
-### Publishing a graph resource to other epochs
-
-A client's `registerResources` registers its twins with the anchor graphs only. To let a pass in another epoch read one (DCLF's
-colour passes reading a feature's output), the producer publishes it (`src/RenderGraph/PublishedResources.h`):
-
--   `PublishedResources::Publish(id, twin)` registers the twin's graph resource under `id` with every epoch's graph: the anchors' and
-    DCLF's. It uses ORG's own cross-epoch machinery (persistent-epochs.md, "What ties the graphs together"): every graph admits
-    against the runtime's one `ResourceSequencer`, so a read declared in a later epoch waits for the producer's write and enters
-    the state it left. Nothing is copied.
--   Only a resource the graph never aliases can be published: `History`, `Persistent`, or exported. An aliased transient keeps no
-    contents across executions, and the reader's epoch is another execution. Publish refuses an aliasable twin.
--   A reader in an epoch earlier in the frame than the producer's reads the previous frame's contents.
--   Publish every id at setup, also one whose feature is off: it is then one texel. The host extension
-    `cs.org.published-resources` registers the entries at every build. A new id after the first graph build is fatal, since the
-    passes that read it were built without it, and so is another resource under a known id. A versioned twin is published as its
-    slot, so its new versions need nothing. `PublishedResources::IsRegistered` is false only for a feature that is not loaded.
--   `ShaderResourceIndex(id, index)` gives the bindless index of the whole-resource SRV (every mip; a cube's `TextureCube` view, a 2D
-    array's full array view), false while it is not published. That index is what a frame record holds for a bindless reader.
-
-```cpp
-// The producer, after creating its output:
-out = std::make_unique<GraphResources::Texture2D>(desc, "MyFeature::Output",
-	GraphResources::Options{ .lifetime = GraphResources::Lifetime::History, .d3d11 = GraphResources::Export::SRV });
-PublishedResources::Publish(*out);  // id "MyFeature::Output"
-```
-
-DCLF reads a published texture through its frame texture contract (`Api::FrameTexture::graphResources`; dclf-architecture.md,
-"Frame graph textures"): when the view a commit resolved is the id's export (`PublishedResources::IsExportOf`).
-
-## Known limitation: resources the graph writes don't move
-
-ORG compacts video memory by moving resources out of sparse blocks while the game runs. It moves only resources whose contents stay the
-same: an old copy is then as good as the new one, and a recording made earlier may still read it. A resource that a pass writes (render
-targets, histories, GPU scene buffers) stays where it was allocated, for as long as it lives. So does one that code outside the graph
-holds by address, such as the engine's native buffers and targets.
-
-A recording made before the move would write the old copy, and the write would be lost. Moving such a resource would need every recording
-that uses it to be made again before the move, and all of them to switch at one point. That is a large change for little memory: in the block
-report (`ORG_BLOCK_REPORT`) after several loads, it would let go of one more 64 MB block out of about 2.4 GB.
-
-What follows from it: a block with one such resource in it is never given back. Allocate large, long-lived written resources early
-and together, and don't count on compaction to free what lies next to them.
-
-## GPU timers from the graph
-
-Every GPU timer comes from the graph's own timestamp queries (ORG's statistics service on BasicRHI query pools). The profiler
-and the event timers read them.
-
--   The profiler (`Profiler.cpp`, behind the profiling window and the performance overlay): the graph's passes report through
-    `AddExternalSample` as `<Feature>::<segment> / <pass>`, the upscaler's evaluate among them. Its `BeginPass` / `EndPass` ranges
-    have CPU times only.
--   `CS_GPU_EVENT_TIMERS=<frames>` (`src/RenderGraph/GpuTimingSource.{h,cpp}`) logs the graph's ranges per Present:
-    `[GpuEvents] graph N frames ...` with the graphics queue's span from the first graph range to the last, each queue's
-    time inside graph ranges, then per range the inclusive and self (along its queue) time and calls. `CS_GPU_LOAD` adds a compute pass at the Present anchor (`GpuLoadPass.cpp`) as a fixed load.
-
-Each epoch submission (`MarkEpoch`) records its host frame, the Present it belongs to and the CPU time. The completed-frame callback
-adds that host frame's timestamp pairs (`IStatisticsService::GetCompletedTimestamps`: passes, barrier batches of kept recordings,
-sub-ranges) to the Present. A Present is handed on once every epoch submitted in it has completed (given up after 32 Presents).
-
-What the graph source cannot see:
-
--   Work the graph does not time: barrier batches (timed only in recordings kept across frames), the kept recordings
-    themselves unless `CS_ORG_RECORDING_TIMESTAMPS=1`, upload lists, the present and the presenter's blit.
--   The exact queue submission time. The graph knows when the render thread submitted the epoch, which is no later than the
-    queue submission, so it still bounds the GPU-to-CPU clock offset but less tightly. BasicRHI enables
-    `VK_EXT_calibrated_timestamps` only for Tracy and does not expose it, so there is no exact calibration.
+An epoch that fails to build, prepare or submit stops the game (`RenderGraph::Fatal`) with the epoch's name and the error. A stage's failed build also
+names its clients. A frame that would otherwise be drawn wrongly, such as work no stage took, is a **tap error**
+(`src/RenderGraph/Frame/FrameDriver.h`). It stops every build but a release profile's, which logs it. `CS_ORG_MISMATCH_FATAL=0` logs it in the others
+too.
 
 ## Frame anchors: attaching feature passes
 
-A feature that moves its GPU work onto the graph attaches its passes to a frame anchor (`src/RenderGraph/FrameAnchors.h`) instead
-of adding a `Segment` and editing the epoch order. Each anchor is one of CS's hook points:
+A feature attaches its passes to an anchor. The feature's group of passes is a *client*, declared once at setup with `Frame::DeclareClient` and named
+at a step in the recipe table. [org-passes.md](./org-passes.md) shows how. The anchors, roughly in frame order:
 
-| Anchor | Hook |
+| Anchor | Where it runs |
 | --- | --- |
-| `ReflectionsPrepass` | `Deferred::ReflectionsPrepasses` (`BSCubeMapCamera::RenderCubemap`) |
-| `SkyReflections` | DCLF's sky family (`Features/Sky`): a reflection face's sky batch, once per face |
-| `EarlyPrepass` | `Deferred::EarlyPrepasses` (after `Main::RenderShadowMaps`) |
-| `DepthDone` | `ORGTerrainBlending::Blend` (`Main::RenderDepth` returned; only with Terrain Blending on) |
-| `Prepass` | `Deferred::PrepassPasses` (the main pass's first opaque batch) |
-| `Sky` | DCLF's sky family (`Features/Sky`): the main pass's sky batch, after the opaque groups |
+| `ReflectionsPrepass` | `Deferred::ReflectionsPrepasses`: each reflection cubemap render |
+| `SkyReflections` | a reflection face's sky, once per face (DCLF's sky) |
+| `EngineShadowClear`, `EngineFrameClear` | the engine's shadow and frame target clears |
+| `EarlyPrepass` | `Deferred::EarlyPrepasses`, after the shadow maps |
+| `EngineDepthCopy` | the engine's copies of the main depth to `kPOST_ZPREPASS_COPY` |
+| `DepthDone` | after the depth prepass, for Terrain Blending |
+| `Prepass` | `Deferred::PrepassPasses`, before the main pass's first opaque batch |
+| `Sky` | the main pass's sky, after the opaque groups |
 | `DeferredPasses` | `Deferred::DeferredPasses`, after the final depth copy |
-| `DeferredComposite` | `Deferred::DeferredPasses`, where the composite runs |
-| `PostComposite` | the end of `Deferred::DeferredPasses`, after the composite, where Effects11's rays draw |
-| `PostProcessing` | `Upscaling::AroundEndOfFrame`, before the upscaler |
-| `Upscale` | `Upscaling::PerformUpscaling`: the upscaler's evaluate and the display pair, before the end-of-frame effects |
-| `Tonemap` | `RenderGraph::Engine::TonemapCallSite` (`TonemapAnchor.cpp`), which the native end-of-frame and menu effects call (the FX runtime's and Post Processing's preparation, then the run) |
-| `FrameGeneration` | `Upscaling::CopyHudlessColor`, after the ImageSpace chain, where frame generation's hudless colour is captured |
-| `Present` | `IDXGISwapChain_Present` (`Hooks.cpp`), before DCLF's `BeforePresent` |
-| `Overlay` | `OverlayRenderer::FinalizeImGuiFrame`, where CS's ImGui frame is drawn (`ImGuiRenderer::RenderDrawData`) |
-| `HDROutput` | `HDRDisplay::ApplyHDR`, HDR's output composite inside its present chain |
-| `Capture` | `ScreenshotFeature::ProcessCaptureRequest`, at the end of HDRDisplay's present chain, before the native Present |
-| `EngineShadowClear`, `EngineCubeClear`, `EngineFrameClear` | the engine skeleton's clear sites (`Renderer::ApplyState`, `SetDirtyStates`, `ClearColor`, `ClearDepthStencil`), before the engine's bind (`engine/skeleton.md`) |
-| `EngineDepthCopy` | the engine skeleton's `kPOST_ZPREPASS_COPY` copies: `Main::RenderDepth`, FinishAccumulating, `Deferred::DeferredPasses` |
-| `Interface` | each Scaleform `EndDisplay` the graph draws (`EnginePorts/Scaleform`), inside `UI::DrawInterface`, several times a frame |
-| `ImageSpace` | a batch of the engine's ImageSpace draws the graph draws in the engine's place (`EnginePorts/ImageSpace`): at the end of the HDR effect's or the pre-tonemap composites' render, or before the first engine draw that is not the graph's; up to 4 times a frame (`engine/imagespace.md`) |
-| `EngineDraws` | DCLF's engine draw families, up to five runs a frame where the engine would draw them: the world's shadow masks and a menu scene's, the water mask and the water, the screen blood. It is the 32nd segment, the most `TakeSubmittedSegments`' mask holds |
-| `EngineQueries` | the sun's occlusion draw, where the engine submits it (`Sun::SubmitOcclusionQuery`). A client of its own (`cs.sky.sun`), so every run's queries are that client's |
-| `VolumetricLighting` | the engine's VL blur call in RenderWorldPostProcess (SE 100486, AE 107206), detoured by `Features/VolumetricLighting/ORGVolumetricLighting`: once a frame, the generate, raymarch, apply, blurs and the depth copy |
+| `DeferredComposite` | the deferred composite |
+| `PostComposite` | the end of `Deferred::DeferredPasses`, for Effects11's rays |
+| `EngineDraws` | engine draws the graph makes: shadow masks, water, precipitation, blood, menu scenes, glare |
+| `EngineCopy` | the engine's copy of `kMAIN` that refraction reads |
+| `EngineQueries` | the sun's occlusion queries |
+| `ImageSpace` | batches of the engine's ImageSpace effects |
+| `VolumetricLighting` | the engine's volumetric lighting, once a frame |
+| `PostProcessing` | before the upscaler |
+| `Upscale` | the upscaler and the change to display size |
+| `Tonemap` | the tonemap, with the FX runtime's and Post Processing's effects |
+| `FrameGeneration` | after the end-of-frame effects: the frame without interface, frame generation's inputs |
+| `Interface` | each Scaleform display |
+| `Present` | CS's present hook, before the overlay |
+| `Overlay` | CS's ImGui frame |
+| `HDROutput` | HDR's output composite |
+| `Capture` | screenshots |
 
-Within an anchor, passes run by order key, lowest first; equal keys keep the registration order. The key only decides between
-passes that do not depend on each other, since the graph orders a reader after its writer anyway. Leave gaps of 100 between
-features' keys. An anchor runs after the D3D11 work CS's features do at its hook.
+`EngineQueries` is apart from `EngineDraws` because a query heap is reset and resolved in the pass: a client that runs without drawing would overwrite
+counts nobody read yet.
 
-**How a feature uses one.**
-
-1.  Name the client at the step of the stage its work belongs to (`src/RenderGraph/Frame/RecipeTable.h`). Every anchor is a stage's
-    step, so nothing is reserved before the graph starts.
-2.  Once the runtime is active (`SetupResources`): make its programs and resources, then declare the client with `Frame::DeclareClient`.
-    A client is an id, its passes (name, anchor, order key, kind, and a `make` that returns a new `TypedRenderGraphPass` at each
-    build), and optional callbacks: `registerResources`, `commit` (latch writes inside the epoch), `active`, `tapped` and
-    `executed`, and its run gates (below, "Per-run work").
-3.  The passes declare what they read and write as any graph pass does. There are three import entry points. Engine targets
-    come from `FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGET))`, or `Depth(...)` and `Cubemap(...)`: the
-    engine target set's declared slots, stable for the session. Any other D3D11 texture comes from
-    `ImportTexture(id, { .texture, .srv, .uav, .rtv })`, with `.depth` for a depth target outside the engine's table, `.views`
-    for exact views, and `.immutable` for a file texture. A feature's own texture is named `cs.d3d11.<name>`. `ShareImage` serves
-    an image a graph outside the anchors uses. Every import describes all its mips and slices; a
-    `D3D11_RESOURCE_MISC_TEXTURECUBE` texture gets cube views.
-4.  A graph mode has no D3D11 path to return a client to. When the anchor's epoch fails with the client in it, or the graph
-    stops, the client fails (below, "Failure isolation").
-5.  CS's shared constant buffers (FrameBuffer, SharedData, FeatureData, Permutation): set `.sharedConstants = true`. The anchor's
-    epoch then writes their values into a `LatchBlock` at the hook (the bytes D3D11 sees there: CS's cached `PerFrame` mapping and
-    State's last uploads) and copies them into four CBV buffers (`cs.shared.*`, a set per step) in the stage's first pass. Such a client may
-    register before CS's first upload has sized the buffers: it is held, and joins the graphs at the first run after they can
-    be made. A pass declares them
-    with `SharedConstants::Declare` and pushes `SharedConstants::Index` as the shader's `SHARED` entry.
-6.  Textures D3D11 features produce (not engine targets) can be read in place, untracked, through
-    `DCLF::GpuTextures::ResolveBinding(srv)` (the ORG deferred composite does, `src/ORGDeferredComposite.cpp`). Keep the binding's
-    owner until no submission can read it: the recording that names it retains it (`RecordingContext::Retain` at record time),
-    which covers every resubmission of a kept recording, with no frame count.
-
-```cpp
-// A compute pass at DeferredPasses that reads kMAIN and writes a graph texture.
-struct Bindings { org::DeclaredViewToken main, out; };
-class MyPass final : public org::TypedRenderGraphPass<MyPass, Frame, Bindings> {
-	Bindings Declare(org::PassBuilder& b) {
-		b.PreferQueue(org::QueueKind::Graphics);
-		return { b.ShaderResource(main).View(), b.UnorderedAccess(out).View() };
-	}
-	// Revision, Prepare and Record as in ORGLightCulling.cpp: bind program->layout and Pipeline(), push indices, Dispatch.
-};
-
-auto main = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGET::kMAIN));
-// Frame::DeclareClient's make function fills in the registration.
-a_client.id = "cs.myfeature";
-a_client.passes = { { .name = "cs.myfeature.resolve", .anchor = FrameAnchors::Anchor::DeferredPasses, .order = 100,
-	.kind = FrameAnchors::PassKind::Compute, .make = [=] { return std::make_shared<MyPass>(main, out, program); } } };
-a_client.registerResources = [=](org::RenderGraph& g) { g.RegisterResource(org::ResourceIdentifier("cs.myfeature.out"), out); };
-```
-
-**How anchors map onto epochs.**
-
--   Anchors have no epochs of their own. Each CS stage of the recipe table is one epoch (`RenderGraphRuntime::StageSegment`), and
-    an anchor's passes go into the graphs of the stages with a step at it. Profiler names are the stages'.
--   `RenderGraphRuntime::Initialize` asks `FrameAnchors::AddToFrame` for the stages' epochs, then `FrameAnchors::Attach` adds one
-    host extension (`cs.org.frame-anchors`). At each build it gives a stage's graph its steps' passes in order, and the clients'
-    resources. Other epochs' graphs get nothing from it.
--   A client change rebuilds only its anchors' epochs (`GraphHost::RequestRebuild(epoch)`). DCLF's condition changes no longer
-    rebuild them (`RenderGraphRuntime::IsDclfSegment`).
--   **Cost.** An anchor whose clients are all inactive (`active`) submits nothing at its hook.
--   **Runs a frame.** An anchor may run any number of times a frame (`ReflectionsPrepass` at each cubemap render, the engine
-    skeleton's clears and depth copy, `ImageSpace`'s batches). Each run takes a run lease of its own and waits for nothing. A run costs a
-    pooled upload list, the arena bytes its latches take and a statistics range while it is in flight.
-    -   This used to be a ring of frame slots per anchor, sized by a runs-a-frame table and a slot budget of 512 (a run past the
-        ring was skipped, `RunStatus::RingFull`). Run leases replaced both.
-    -   Per-run CPU data handed from a commit to its pass goes through `RenderGraph::RunSlots<T>` (Store at
-        `GraphHost::CurrentRun`, Take at `RecordingContext::Run`).
--   **The render owner only.** A loading screen presents from a job thread (SE 38085) while the main thread loads, and the
-    startup logo from the MoviePlayer thread. Anchors run only on the render owner (`FrameAnchors::IsRenderOwner`, a pure
-    query that never moves ownership). The owner is the thread that last began an engine frame: the one claim point is a detour of
-    `Renderer::Begin` (SE 75460, AE 77245; `RenderGraph/Frame/FrameDriver.cpp`), whose only callers are the main frame, the
-    loading loop and the logo's movie tick. `FrameAnchors::ClaimRenderOwnership` moves the graph's frame upload instance with
-    it. `Run` checks ownership under the anchors' mutex, which a claim takes
-    too. Per-Present work that feeds an anchor checks the same query (texture streaming's `FrameTick`, Scaleform's capture,
-    Bink's tick, `PublishedResources`' thread check).
--   **Imports.** An import is kept while its D3D11 texture stays the same, and replaced when it changes. A feature texture that
-    is destroyed or renamed is dropped with `FrameAnchors::ReleaseImport(id)` (`cs.d3d11.<name>`): the anchors build again
-    without it, and the texture goes through `ReleaseAfterD3D11`.
--   **Not shared with DCLF.** DCLF keeps its schedule (`Schedule/Frame.cpp`, `Api/Passes.h`): its passes depend on its scene
-    revisions and recorded shapes. Anchors are the thin layer for every other feature. DCLF's imports and the anchors' imports of
-    the same engine image are separate graph resources; that is safe because they never share an epoch.
-
-### Failure isolation
-
-A graph mode has no other path for an epoch's work, so a failure stops the game (`RenderGraph::Fatal`) with the epoch's label and the
-error, in every build.
-
--   **What fails.** An epoch's graph can fail to build (a client's `registerResources`, a pass's `Declare`, the compile) or to
-    prepare (a pass's `Prepare` or `Record`, or a bindless view it resolves that its resource does not have).
--   **A stage's build.** The message names the clients of the failed build (`FailBuild`, `FrameAnchors.cpp`).
--   **Where it is raised.** At the failed epoch's submission (`TryExecuteEpoch`), or before it at a frame's adoption point
-    (`RenderGraphRuntime::PollEpochFailures`) or at the build's poll. A failed GPU wait or a lost device stops the host's thread and
-    is raised the same way.
--   **An epoch with no graph.** Until the first world frame ends, an epoch with no graph is built at its submission. Afterwards every
-    build is staged, so a submission without a graph is fatal too.
-
-### The setup template
-
-Every port sets up the same way:
-
-```cpp
-// SetupResources: Port<T>::BeginSetup is the prologue. It returns null outside graph mode or once set up, and is fatal when the
-// graph does not run. Then programs, resources and the client. Every setup factory (RunGate::Create, Declare*, the graph
-// textures) is fatal when it cannot make what it is asked for, so a port checks none of them.
-bool ORGFoo::Setup()
-{
-	if (!BeginSetup())
-		return IsActive();
-	auto state = std::make_unique<Impl>();
-	// ...
-	impl = std::move(state);
-	return true;
-}
-```
-
--   Declare the client in `SetupResources`, also when it reads the shared constants (above).
--   A resize needs no call: declared textures get a new version.
-
-### Per-run work, one-time work and the executed signal
-
-Use these instead of counters, flags or frame counts. A pass's revision stays a function of what it was made with, so its recording is kept.
-
--   **Run gates** (`src/RenderGraph/RunGate.h`, over ORG's `org::RunGate` in `Render/RunGate.h`). A dispatch or draw that runs on some runs of its anchor only records
-    `RunGate::Dispatch` (`ComputeProgram::DispatchIndirect`) or a `RasterProgram::DrawDesc` with `indirect` set to the gate's
-    latch and offset. The group or vertex counts are in a latch block, so a zero there does no work. List the gate in
-    `ClientDesc::gates`: each run of the client's anchors closes it before any commit, and the commit opens the entries this run
-    does (`OpenDispatch`, `OpenDraw`). An inactive client, or a commit that opens nothing, therefore costs a kept recording with
-    no work, and never repeats an older run's counts. A copy has no indirect form: one that runs on some runs only is a raster
-    copy through a gate, or a separate one-shot pass.
--   **Work that runs once.** A clear, an upload, a fill or a capture is a run gate entry with a `Frame::OneShot`
-    (`src/RenderGraph/Frame/OneShot.h`): `Request()` where the need arises, and in the commit `if (shot.Due()) { open the entry;
-    shot.Take(); }`. The request completes when the stage is submitted. A dropped stage leaves it due, and so does a new version of
-    the texture it wrote. `Expect()` where the frame reaches its pass reports a request nothing takes (`TapError::Untaken`). The
-    pass never leaves the graph. Its work must give the same result if it ran twice. A reset is a declared texture's renew count
-    instead (a History version is born cleared). `CS_ORG_DROP_COMMIT_TEST=<n>` drops a stage's work every n frames to test this.
--   **The executed signal** (`ClientDesc::executed`). Called on the render thread after the stage was submitted with this
-    registration's passes in its graph, once for each tap whose commit ran. `Run` has returned by then: a stage's taps only stage,
-    and its last step submits. `ClientDesc::tapped` is the call at the tap itself, for a caller that checks whether its run reached
-    the client. Nothing counts as done there.
-    What that commit wrote is then in a submitted execution, and every later GPU use of the client's resources is ordered after
-    it. Use it for work that counts as done once it ran (a regenerated table, a history reset), instead of counting frames.
-
-How the anchors know: every `Publish` of the clients has a serial, each client remembers the serial that first held its passes as
-they are now, and an anchor graph's build records the serial it was made from. A run's commit reads that serial, so it compares
-two numbers instead of watching passes prepare.
-
--   **Retired gates.** A registration that leaves (`Unregister`, a `Register` that replaces it with other gates, a client dropped
-    by an epoch failure) keeps its passes in the graphs built before it left, and those passes replay whenever another client
-    runs the anchor. The anchors keep its gates and close them at every such run, until each of its anchors is built from a
-    snapshot without it. So an old pass never draws with open entries or reads latch slots nobody wrote for that run.
-
-Who writes a run's latches and gates: one thread per lease, the one holding the lease's write window (ORG's
-`org::LatchBlock` class comment has the full rule).
-
--   A stage's staging run: the render owner, from `OpenInputs` at `FrameAnchors::BeginFrame` to the stage's commit
-    (`SubmitSegment`) or `DropStaged`. Every tap's client commit, `StageInputs` and `RunDraws::Commit` write it there.
--   A run's own copy: the render owner, inside `CommitTicket` from the copy's reset to the end of `beforeSubmit`. The DCLF epoch
-    commits and the stage's `CopyStableRun` write it there.
--   A live epoch's kept copy: the host's thread clears it in `PrepareTicket`. The ticket then goes through the host's mailbox to
-    the render owner, which writes it in `CommitTicket`.
--   When render ownership changes (park, loading screen, Bink, pausing menus), the new owner takes the staging windows
-    (`FrameAnchors::ClaimRenderOwnership` calls `TransferWrites`). The old owner is parked, so the hand-off is ordered.
--   Recorders only read: `At` to locate a region on any thread, and `RunGate::IsOpen` once the run's window closed. A late
-    recording worker starts after its commit, so it reads what the commit wrote.
--   Never keep a `RunRef` to write later, and never write from another thread. Take the run from `CurrentRun()` or
-    `RunGate::Current()` inside the window. `ORG_LATCH_OWNER_CHECK=1` logs a write from the wrong thread, 2 logs every distinct
-    place with its stack, and 3 also ends the process.
-
-### Joining, running and withholding
-
-The one pattern for a family that computes the engine's work and draws it on the graph (sky, water, blood, ImageSpace, Bink,
-Scaleform):
-
-1.  **Declare at setup** with `Frame::DeclareClient` (DCLF's families: `Family::Client::Declare`, from their `Family::AddSetup`). A
-    frame revision registers the client, the setup's graph build holds it, and both happen before the first world frame. A registration
-    that changes every frame rebuilds every frame: register once, gate per run.
-2.  **Check before a run** with `FrameAnchors::Place(id, anchor)`: whether an open stage holds the client and its schedule has it on.
-    When not, nobody draws the batch, so it is a tap error that names the client (`Family::HeldForBatch`).
-3.  **Run** with `FrameAnchors::Run(point)`, which returns a `RunResult`: `RunStatus::Ran` (staged, or at the stage's last step submitted), `Idle` (nothing active,
-    or no stage takes the tap), `Refused` (not the render owner, or no runtime) or `Failed` (the epoch failed; its clients
-    are dropped at the next poll). It converts to true only for `Ran`. Anything else: the work is not drawn this frame, which is an
-    error (DCLF's families report it in `RunClient`).
-4.  **Count it done** in the client's `executed` callback, which runs once the stage was submitted with this registration's
-    passes in its graph. It is the standard signal that the work reached submission.
-
-#### Engine draws in graph mode
-
-In graph mode the engine's context (a handle) keeps every bind and drops every draw and dispatch
-(`src/EnginePorts/Flush/Flush.h`). So work no client takes is not drawn. The engine draw census names each dropped
-draw once per caller chain. With `CS_ORG_ENGINE_DRAW_TAP=1` each one is a tap error. A draw of grass or tree LOD groups
-(`DrawInstancedTriShape`) always is. A game draw outside the engine's draw
-functions is a tap error by default; `CS_ORG_ENGINE_CENSUS_TAP=0` logs it instead.
+- **Order.** In an anchor, passes run by order key, lowest first. The key only matters between passes that don't depend on each other. Leave gaps of
+  100.
+- **Idle.** An anchor whose clients are all inactive submits nothing.
+- **A client that left** still has passes in graphs built before it left. The anchors close its run gates at each run until those graphs are replaced,
+  so its passes do nothing.
+- **DCLF has a schedule of its own** (`src/Features/DrawcallLimitFix/Schedule/Frame.cpp`), because its passes follow scene revisions.
 
 ### Rebuilds during play
 
-Graph builds run off the render thread. The old graph keeps running until the new one is adopted at a frame's start
-(`src/RenderGraph/BuildManager.h`). A rebuild costs no wait, but it does cost CPU time, and the change it brings arrives some frames
-later. So the first question about a rebuild in play is what triggered it, and how to remove the trigger.
+A rebuild costs CPU time and its change arrives some frames later. So first ask what triggered it and whether the trigger can go. New versions of
+declared resources, values written in a commit and run gates need no build. A changed client key or pass list does.
 
--   **Ask for a build** with `RenderGraph::Builds::Ask(wanted, why)`, from any thread. The request is kept until the frame's adoption
-    point. Never call the host's `RequestRebuild`. A structural request made on the render thread inside a frame is reported as a late change.
--   **What needs no build:** a new version of a declared texture or buffer, a setting read in a commit, a gate that opens or closes, a run
-    slot. Prefer these.
--   **What needs one:** a client whose key changed, a pass list that changed, a shader reload that changes a pass.
--   **The log names the cause** of each build. Search `CommunityShaders.log` for `built`. A rebuild that repeats every frame almost always
-    comes from a per-frame value in a client's key.
--   **Published ids are fixed.** Another resource under a published id is fatal. Size what you publish for the session, or publish a
-    declared texture, and change its contents with a pass.
+Ask for one with `RenderGraph::Builds::Ask(wanted, why)`, from any thread; it is kept until the adoption point. Never call the host's
+`RequestRebuild`. The log names each cause: search `CommunityShaders.log` for `built`. A build every frame mostly comes from a per-frame value in a
+client's key.
 
-### Pass helpers
+### Engine draws the graph takes over
 
-`src/RenderGraph/AnchorPasses.h` makes a client's common passes from plain descriptions, generalised from Post Processing's chain
-builder with the anchor, the pass-name prefix and the order keys as parameters:
+The engine's context keeps every bind and drops every draw and dispatch (`src/EnginePorts/Flush/Flush.h`), so work no client takes is not drawn. Each
+dropped draw is logged once per caller. `CS_ORG_ENGINE_DRAW_TAP=1` makes it a tap error. A game draw outside the engine's known draw functions is one
+already (`CS_ORG_ENGINE_CENSUS_TAP=0` logs it instead).
 
--   `Draw`: a fullscreen pixel stage into one target or one mip of it (`RasterProgram`), optionally through a run gate entry.
--   `Dispatch`: a compute program with fixed group counts, a run gate entry, or group counts at a latch offset.
--   `Copy`: a whole texture's first mip into another of the same size and format.
--   `Clear`: a UAV clear to a float or uint value, a one-shot pass by default.
--   `Upload`: a staging buffer into one subresource of a texture, always a one-shot pass (a heightmap, a lookup table).
--   `Bind` lists a pass's push block in the shader's resource order: `Srv`, `Uav` (whole or one mip), `Handle`, `Latch` (an offset
-    into the client's latch), `Shared` (the shared constants; `ReadsSharedConstants` then tells the client to set
-    `sharedConstants`).
+A family that draws the engine's work of a batch (sky, water, blood) uses `src/SceneRenderer/EngineAccess/Family/`. It declares its client once, at
+setup, and gates each run. Before a run it asks whether an open stage holds the client (`Client::CanTake`), then runs it (`RunClient`). If either says
+no, the batch is missing from the frame, which is a tap error. `RunDraws` holds a run's draws, so a family has no draw limit. What a run leases goes
+to `FrameAnchors::HoldForRun`, which lets go when the GPU is done.
 
-`Builder::Take` returns the `PassDesc`s for `ClientDesc::passes`. Each pass's revision is its immutable spec, so its recording
-is kept; per-frame values reach it only through the latch and the gate. Programs add the D3D11 defines themselves ("Raster
-programs", Defines); `AnchorPasses::Defines` widens a port's own list.
+### Third-party GPU work
 
-`ComputeProgram` owns its dispatch command signature (`DispatchIndirect`, from a buffer or a latch region of the run),
-and `RasterProgram` its draw signature (`DrawDesc::indirect`). `ShaderBindings::SamplerFromD3D11` (and `CreateSampler` of a
-`D3D11_SAMPLER_DESC`) is the one D3D11-to-rhi sampler converter.
+An SDK's GPU work (Streamline, FSR, XeSS) is recorded inside a graph pass, into the pass's own list. The pass binds the graph's descriptor heaps again
+afterwards. Do new SDK work the same way. An SDK that reads descriptor heaps in a command buffer of its own, right behind an epoch that binds heaps,
+computed from wrong descriptors on NVIDIA. Its output changed from frame to frame while its inputs were right, and an idle device hid it.
 
-### Shared helpers for engine families
+`RenderGraphRuntime::EmitCommands` records commands outside any epoch, between full barriers. It is for the few things that cannot be a pass.
 
-What every family that draws the engine's work on the graph needs, in one place each. The families move onto them in their own
-lanes; new code uses them from the start.
+## Graph-backed feature resources
 
--   **Programs: the program service** (`src/RenderGraph/ProgramService.h`, `RenderGraph::Programs`). Every graph program is built
-    there, several at once on CS's executor. A program keyed on frame variables or observed state is declared with
-    `Frame::DeclareProgram` (`Frame/Declare.h`) or `Frame::ProgramSet`: its builds gate the next revision, so a revision starts only
-    once its programs are built. A fixed program is queued at setup, and CS's setup joins the batch once. A failed build is fatal.
-    The render thread never builds a program and never waits for one in a frame.
--   **Per-run CPU data: `RenderGraph::AcquireStaging`** (`src/RenderGraph/FrameStaging.h`). An oversize region of ORG's frame
-    arena (`FrameArena::AcquireOversize`): a chunk of its own, at offset 0, of at least the size asked for. It goes back to the
-    arena when the recording that retained it is done, and a steady frame reuses the freed chunks. The engine constants' upload
-    ring takes its chunks the same way. `RenderGraph::RunSlots<T>` (ORG's `org::RunSlots`, `Render/RunSlots.h`) hands one immutable frame object per run from the commit
-    (`Store` at `GraphHost::CurrentRun`) to `Record` (`Take` at `RecordingContext::Run`), which retains it. A pass without a
-    revision is prepared again after the commit, for the same run, so its Take finds the object.
--   **Main-thread tick: `RenderGraph::Engine::MainTick::Add(name, callback)`** (`src/EnginePorts/MainTick.h`). Runs on the
-    main thread after Main::Update's frame-job wait (SE 34554, AE 35409), the frame's jobs done. One detour for every user;
-    SKSE tasks run on job threads, so this is the main-thread point.
--   **Fallback logs: `Util::ReasonLog`** (`src/Utils/Logging.h`). `Report(reason, detail)` logs the first time of each reason
-    under one prefix and counts the rest (`Count`). For what can happen every frame.
--   **Engine startup: `RenderGraph::Engine::InstallGameHooks`, `Reserve`, `Setup`** (`src/EnginePorts/Engine.h`). The
-    one call each from `Hooks::Install` and `State::Setup` into the engine subsystems; a new subsystem is added there.
--   **Engine draw families: `SceneRenderer::Family`** (`src/SceneRenderer/EngineAccess/Family/`). What a family that computes the
-    engine's draws of a batch needs (the sky, the water, the shadow masks and the screen blood use it):
-    - `BeginBatch()` at each batch: once a game frame it runs `GpuResources::Frame().BeginFrame()` (dropped leases, buffer
-      moves), which grass and tree LOD otherwise ran alone. A family leases its buffers at each batch, so it follows a move by itself;
-      whoever keeps refs across frames reads the moves with its own cursor (`MovedSince`).
-    - `LatchGeometry` (both buffers leased, the index range checked to its last byte and the stride against them, a triangle list only; an odd range's last index word reads 2 bytes past the buffer, inside DXVK's padded allocation; a refusal's numbers in its detail), `LatchViewport`
-      (the camera's depth range less the depth bias mode's offset), `SlotTexture` (an
-      import, a published export refused, an empty slot a null view of its declared kind: `GpuTextures::NullOf`), `SlotSampler`,
-      and `ResolveHeader`, the one header resolver (a published resource's id first, else a D3D11 view's import or the kind's null
-      view, a D3D11 buffer refused).
-    - `EngineDrawPrograms`: a family's programs keyed by `ProgramKey` (descriptor and its stage, the engine's blend, depth-stencil and
-      rasterizer objects, the formats, a variant, write-masked targets), described from `Pipeline::FindBlend`, `FindDepthStencil`
-      and `FindRaster` and ShaderCache's defines, built by `ProgramCache`: null while building. The draw is then left out, and a load hold waits for it.
-    - `RunDraws` (`DrawStorage.h`): the runs a client's commits stored, with the storage their draws' constants and counts are in. The
-      commit takes storage that holds the whole run, larger than the last when needed, and the pass reads the run at execution. So a
-      family has no draw limit, and more draws never register its client again.
-    - A run's leases and imports (`Run::owners`) go with the submission that reads them: the client's commit hands them to
-      `FrameAnchors::HoldForRun`, and they are let go once the GPU is done. `RecentOwners` keeps the last two frames' besides, only so
-      the registries, which hold them weakly, do not import the same resources each frame. It ages at every frame's end, so a family
-      that stops drawing does not keep its last scene.
-    - `RunClient(family, client, anchor, pending)`: the run of a batch's client, a tap error for any status but `Ran`.
-    The pattern, per batch: the draws computed, `Client::CanTake` before the run, `RunClient`, and `executed` to count runs that drew.
-    - `RefusalLog`: why a draw or a batch is not drawn. Nothing else draws it, so a report is a tap error (`Refused`) that names the
-      family and the object. The exception is a draw that only lags (its program still builds, or its texture still streams in): it is
-      logged once, drawn once ready, and waited for by the load hold (`LoadHold::NoteLag`).
+`src/RenderGraph/GraphResources.h` has the types: `Texture2D`, `Texture3D`, `StructuredBuffer`. A feature mostly makes them through
+`Frame::DeclareTexture2D` and `Frame::DeclareBuffer` (`src/RenderGraph/Frame/Declare.h`), which give a slot that gets new versions when its size
+changes. Constants have no resource: they are latch data or push constants.
 
-## Raster programs
+- **Lifetime.** `Transient` memory is shared with other transients, so the first use in a frame must be a write. `History` keeps its contents to the
+  next frame. `Persistent` lives until its owner drops it.
+- **Exports.** `Export` adds D3D11 views of the same memory, for code that still takes an `ID3D11ShaderResourceView*`. An exported resource never
+  shares memory, because the graph cannot see that code's use.
+- **Release.** The memory goes through `RenderGraphRuntime::ReleaseAfterD3D11`, which holds it until the GPU has finished everything submitted so far.
+- **Names** are `Feature::Name`. ORG reads the `::` as namespaces, and captures show them.
 
-`RasterProgram` (OMS `Programs/RasterProgram.h`; CS's `src/RenderGraph/RasterProgram.h` forwards to it) is `ComputeProgram`'s raster twin, for fullscreen vertex and pixel shader
-passes on ORG render passes.
+### Publishing a graph resource to other epochs
 
--   **Compile.** Both stages compile with DXC through the same path (OMS `Programs/ProgramBuild.h`, shared with `ComputeProgram`; CS sets its environment in `Programs::InstallEnvironment`, `src/RenderGraph/ProgramService.cpp`):
-    ORGModuleServices' shader store, SPIR-V, BasicRHI's bindless ABI. The default vertex stage is `ORGModuleServices/FullscreenVS.hlsl`,
-    a three-vertex triangle with `TEXCOORD0` as in PostProcessing's `fullscreen.hlsli`.
--   **Defines.** Compute and raster programs get these defines, after their own:
-    CS's common shader defines (`Util::GetCommonShaderDefines`), the stage's (`COMPUTESHADER`, `VSHADER`, `PSHADER`), `WINPC`
-    and `DX11` (`ProgramBuild::WithCommonDefines`). A
-    name the program already gives is not added again. They are resolved once at `Load`, so a hot reload keeps them.
-    `Desc::commonDefines = false` opts out (the FX runtime's generated stages, which Effects11 builds without them).
--   **State.** `Desc` gives up to eight colour targets, each with its format and `rhi::BlendAttachment`, an optional depth format
-    and `DepthStencilState` (off by default), the `RasterState` (no culling by default) and the push-block size. The push block is a
-    `cbuffer` at b0 that both stages read.
--   **Draw.** A pass declares its targets (`RenderTarget`, a mip or slice through `RtvView`) and depth (`DepthRead` or
-    `DepthReadWrite`), then calls `Draw` at record time with the declared views, load ops and clear values, the viewport, and the
-    constants. The viewport is the render area, so a mip's size is set there.
--   **Hot reload.** As for compute programs: registered with the pipeline registry with both sources as dependencies.
--   **Blend factor.** A kept recording fixes the blend constants, so a factor that follows a setting cannot be one. The ORG
-    COD Bloom upsample, which D3D11 blends by `D3D11_BLEND_BLEND_FACTOR`, returns the factor in alpha and blends by `SrcAlpha`
-    with alpha masked out of the write (`ORG/ORGCODBloom.cpp`).
--   **Not covered:** a viewport smaller than the render area, or a separate scissor.
+A client's resources are known only in its own stages' graphs. A pass in another epoch, such as DCLF's colour pass, can read one that is published
+(`src/RenderGraph/PublishedResources.h`).
+
+- `PublishedResources::Publish(texture)` registers it with every graph under its name. Nothing is copied; the sequencer orders the reader after the
+  writer.
+- A reader earlier in the frame than the writer sees the last frame's contents.
+- Only `History`, `Persistent` or exported resources can be published. A shared transient has no contents outside its epoch's run.
+- Publish every id at setup, also for a feature that is off: its texture is then one texel. A new id after the first graph build is fatal, because the
+  passes that would read it were built without it.
+- `PublishedResources::ShaderResourceIndex` gives the descriptor index of the whole resource.
+
+## Static geometry
+
+The engine's static vertex and index buffers (`src/EnginePorts/Buffers/EngineBuffers.h`) lie in one `org::RangePool`,
+`RenderGraphRuntime::GeometryPool()`. Objects are packed into pages. When cells go, they leave holes, so the pool moves objects out of pages with many
+holes. Large objects have a buffer of their own and never move. What follows:
+
+- **The D3D11 buffer holds the object; a reader of its bytes holds the range.** `Engine::Buffers::Resolve` gives the range, its descriptor and its
+  address, which are right as long as the range is held. A moved object gets another range with the same bytes.
+- **A shader needs the view and the byte offset.** A buffer does not start at byte 0 of its view. A read past its end returns another object's bytes
+  and nothing catches it.
+- **Bytes are named by `Contents()`.** A move keeps that number and a write changes it. Key anything made from the bytes by it. Code that keeps an
+  address asks the pool what moved (`ReadMoves`).
+- **A range given to code that holds no lease** (`HandOut`) never moves again.
+- **Development builds check** that each address sent to the GPU lies in a held range
+  (`src/Features/DrawcallLimitFix/Diagnostics/Draws/LeaseCheck.cpp`). `ORG_RELOCATION_POISON` and `ORG_RELOCATION_OVERLAP_CHECK` help to find who kept
+  an old one.
+
+**Resources the graph writes don't move.** ORG also compacts video memory, by moving textures nothing writes any more. An older recording may still
+read the old copy, which is as good as the new one. With a written resource, such a recording would write to the old copy and the write would be lost.
+So a memory block with one written resource in it is never given back. Allocate large, long-lived written resources early and together.
+
+## Hazard: driver frees on a thread the GPU waits for
+
+**Rule.** ORG's host thread and the render thread never free driver memory. Frees go to the runtime's deleter thread (`org::Runtime::RetireDetached`,
+`DestroyDetached`).
+
+**Why.** On Windows, freeing a GPU address can wait for the GPU inside the kernel. The GPU may be waiting for a timeline value that only later work
+gives, and the host thread or the render thread prepares that work. A free on either one is then a deadlock. It showed on AMD's driver, when many old
+graphs' resources retired in one frame.
+
+For the same reason a deletion waits for more than ORG's own queues: values signalled outside ORG are noted with `Runtime::NoteExternalPoint`, and a
+batch is not sealed while a submission holds values it has not published (`Runtime::AssignmentScope`).
+
+**Reading a slow free.** One over 100 ms logs `ORG runtime: freeing <kind> '<name>' (<bytes> bytes) took N ms`, with where it was marked, the timeline
+values it waited for and where they stand. `A sealed point is not reached` means the object was retired while the GPU still used it.
+`Every sealed point was reached` means the free waited for something else, such as other queued work or paging. A free still running after a second
+logs `the deleter thread has been in one free for`. The allocator frees under its own locks, so a blocked free can also block other threads'
+allocations.
+
+## Hazard: NVIDIA's D3D12 driver keeps old descriptor indices
+
+**What the driver does.** Shaders get textures as descriptor indices in root constants. The driver makes versions of a shader with the constants'
+values built in. After a size change our lists push the new textures' indices, and the driver can still run a version with the old ones. The shader
+then reads a destroyed texture and the device is lost. In a build with `CS_GPU_LEDGER`, `ORG_GPU_LEDGER=2` with `ORG_GPU_LEDGER_HANDLES=1` shows the
+pushed words in the device loss report: only new indices, and a fault on an old texture. It has not been seen on Vulkan or other vendors.
+
+**The workaround**, only on NVIDIA with D3D12 (`OpenRenderGraph/DriverWorkarounds.h`): a revision that changes the display or render size makes its
+new textures and buffers in the descriptor slots of the ones they replace. An index that is built in then names the new texture. The slots may only be
+written while nothing reads them, so the adoption waits until the GPU has finished (`WriteKeptSlots` in `src/RenderGraph/Frame/RevisionAdopt.cpp`).
+That is one long frame per size change. The frame placement that follows from the size change does the same. The log line is
+`NVIDIA D3D12 driver workaround`.
+
+**What it does not cover:** slots that change for another reason, such as a transient made per registration, streamed textures or a growing buffer. So
+declare a transient of the render size with `DeclareTexture2D` and a Transient lifetime, not per registration, when its memory goes away after a size
+change.
+
+**Rule.** The workaround is no cover for a stale index of ours. The ledger compares the resource a slot names, not the slot's number, so it still
+finds a list that should have been recorded again.
+
+**Testing a later driver.** Run with `ORG_NV_STABLE_SLOTS=0` and change the upscaler's quality many times while other programs load the CPU. If the
+device survives a long series, the workaround can go. Its header says what depends on it.
 
 ## ImGui on the graph
 
-CS's ImGui frames are drawn by a render-graph pass (OMS's `ORGModuleServices/ImGui/ImGuiBackend.h`, behind CS's adapter
-`src/RenderGraph/ImGuiBasicRHI.{h,cpp}`, run by `src/Menu/ImGuiRenderer.{h,cpp}`).
+CS's menu and overlays are ImGui frames drawn by a graph pass at the `Overlay` anchor: OMS's backend (`ORGModuleServices/ImGui/ImGuiBackend.h`) behind
+the adapter `src/RenderGraph/ImGuiBasicRHI.h`. It draws onto the interface's target (`Engine::UiTargets`), which is the framebuffer, or HDR's UI
+texture. An `ImTextureID` may be a D3D11 view; the adapter resolves it to a graph texture. Draw callbacks (`ImDrawList::AddCallback`) are not run.
 
--   **When.** `Menu::Init` installs the backend. The first `NewFrame` with the render graph running declares its pipeline and its
-    client. A failure is fatal.
--   **Target.** The interface's target (`Engine::UiTargets`): the engine's framebuffer, or HDR's UI texture. HDR's switch makes a
-    new registration, and no overlay is drawn until a revision adopts it.
--   **Textures.** ImGui's own textures use 1.92's protocol (`RendererHasTextures`):
-    - The font atlas pages are BasicRHI textures that the backend creates, updates by rectangle and destroys. The graph does
-      not track them: the pass records their copies and barriers itself, and the shaders read them by descriptor index.
-    - D3D11 views used as `ImTextureID` get a descriptor at commit time. Icons and cursors use their ORG copies, made from the
-      pixels `IconLoader` keeps (`IconLoader::OrgBinding`; one view per mip, as `ViewForSize` picks). Any other view (a preset
-      screenshot, a feature's debug view) is DXVK's image imported by `DCLF::GpuTextures::ResolveBinding`.
--   **Per frame.** The client's commit copies the vertices, indices and texture rows into one host-visible staging buffer, a
-    `LatchBlock` from a small pool. It stores the frame for the host's current run. The pass takes its run's frame at record time
-    and keeps it, with its textures and descriptors, until the recording's GPU work retires (`RecordingContext::Retain`). The
-    staging buffer then goes back to the pool. The vertex stage reads the geometry by index (`ORGModuleServices/ImGui.hlsl`). Each
-    command gets its own scissor (`SetScissors`) and push block.
--   **Not drawn.** Draw callbacks (`ImDrawList::AddCallback`), which are D3D11 code. `ImDrawCallback_ResetRenderState` needs
-    nothing. The screenshot editor's opaque preview blend is the one callback CS has: its preview is alpha-blended on this
-    path.
+## GPU timers from the graph
 
-## Shader bindings for ported passes
+The graph's own timestamp queries are the only GPU timers. The profiler (the menu's profiling window and the performance overlay) shows each pass as
+`<stage> / <pass>`. `CS_GPU_EVENT_TIMERS=<frames>` logs them every that many frames in development builds, as `[GpuEvents]` lines. Kept recordings are
+timed as a whole unless `CS_ORG_RECORDING_TIMESTAMPS=1`. Upload lists are not in any pass's time.
 
-A pass's shader lists its resources once: `Common/OrgResources.hlsli` turns the list into push-block handles and
-descriptor-heap fetches (`CS_ORG_BINDLESS`, which `ProgramBuild` defines for every ORG compile). How to write one, the limits and the checks are in
-[shader-workflow.md](./shader-workflow.md), "Dual-target shaders".
+To see what the graph executes (passes, barriers, waits between queues), use the [schedule inspector](./render-graph-schedule.md).
 
-On the C++ side (`src/RenderGraph/ShaderBindings.h`, over ORG's `Render/ShaderBindings.h`):
-
--   **The block.** A struct that mirrors the shader's push block: one `ShaderBindings::Handle` per resource entry in list order,
-    then the `PUSH` structs as `alignas(16)` members. `ShaderBindings::Words<Block>()` is its size for `constantWords`, checked
-    at compile time against the 32-word limit.
--   **Handles.** At record time from the pass's declared views: `a_recording.Index(token)`. A `CBUFFER` entry is a declared
-    `PassBuilder::ConstantBuffer` use. Samplers are not graph resources: `ShaderBindings::CreateSampler` at setup returns an
-    owned binding, kept as long as the program, whose `Index()` is the handle.
--   **Push.** `ComputeProgram::Dispatch(a_recording, ShaderBindings::Data(block), x, y, z)` binds the program, pushes the block
-    and dispatches. Raster passes give `ShaderBindings::Data(block)` as `DrawDesc::constants`.
--   **DXIL.** The ORG expansion compiles to DXIL unchanged (`tools/check-dual-target-shaders.py` builds both). BasicRHI's D3D12
-    layout already matches it: the program's push range (set 0, binding 0) becomes root constants at `b0`, and the root
-    signature has `CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED` and `SAMPLER_HEAP_DIRECTLY_INDEXED` (`rhi_dx12.cpp`).
 ## Native mode
 
-CS creates a BasicRHI device itself (Vulkan by default, or D3D12), the engine's device, immediate context and swap chain are tripwire
-handles over it, the graph host runs natively, and ORG presents. It is the only mode. The code is in `src/RenderGraph/Native/`.
+CS makes the device, answers the engine's D3D11 calls and presents. This is the only mode; the code is in `src/RenderGraph/Native/`.
 
 ### Startup
 
-Each stage from the checks on logs one `[ORG native] stage <n>: <name>: ...` line, so a start that stops shows how far it got:
+1. **Switches.** Turning Drawcall Limit Fix off (`CS_DCLF=0`, or its name in `CS_DISABLE_FEATURES`) is an error. The engine's draws are dropped and
+   DCLF draws the world, so nothing would be left.
+2. **Checks.** No other mod may have loaded a DXVK DLL as the game's D3D11.
+3. **Device, swap chain, handles.** At the game's `D3D11CreateDeviceAndSwapChain`, CS makes a BasicRHI device on the adapter the game chose and a
+   borderless swap chain. The engine gets tripwire handles and writes them into its own fields.
+4. **Engine init.** CS checks that those fields still hold its handles. If another module replaced one, the error names it.
+5. **Render graph.** `RenderGraphRuntime::Initialize` puts the graph host on the device.
 
-1.  **switches** (`SKSEPlugin_Load`, right after `CommunityShaders.env`): Drawcall Limit Fix off
-    (`CS_DISABLE_FEATURES` naming `DrawcallLimitFix`, or `CS_DCLF=0`) is a startup error: the engine's draws are dropped and DCLF
-    draws the world.
-2.  **checks** (`Hooks::InstallEarlyHooks`): no DXVK DLL is in the process, and the RenderDoc feature is off.
-3.  **device** (the game's `D3D11CreateDeviceAndSwapChain`, SE 75589 / AE 77396, through CS's hook): `rhi::CreateVulkanDevice`
-    on the adapter the game enumerated (its LUID), on descriptor buffers, with every supported core feature but
-    robustBufferAccess and sparse binding, robustness2's null descriptors, and the Vulkan 1.2 features the graph needs
-    (memory model device scope, separate depth/stencil layouts, variable descriptor counts). This is the one place
-    a D3D12 device would be made (`CreateBasicRhiDevice`).
-4.  **swap chain**: a BasicRHI swap chain on the game's window, borderless only, and the back buffer.
-5.  **handles**: the native services are installed (`Tripwire::SetNativeServices`) and the engine gets a device, a context
-    and a swap chain handle. The engine writes them into `RendererData` +0x38/+0x40, window 0's swap chain (+0x60 from
-    `RendererData`'s window table) and the device and context globals (SE 524729 / 524771, AE 411348 / 411391) itself.
-6.  **engine init** (CS's InitD3D hook): those fields are checked to hold the handles.
-7.  **render graph** (`State::Setup`, `RenderGraphRuntime::Initialize`): the host runs on BasicRHI's device.
-8.  **first present**.
+From the checks on, each part logs an `[ORG native] stage` line, so a start that stops shows how far it got.
 
-### What the handles do
+### What the engine's D3D11 calls do
 
-A native device handle answers through the native services instead of failing:
+The engine still makes textures, buffers and states through its device handle. The handle makes BasicRHI objects:
 
--   **Textures** (1D, 2D, 3D): a BasicRHI image, or a graph-owned texture once the graph is up. Its initial data goes in
-    through the context's route below (a graph-owned texture's through ORG's external client, which leaves its state in its
-    ledger), and a host-made image rests in Common (GENERAL on Vulkan). Typeless formats are made in the format their binding implies. A
-    STAGING texture is a buffer in readback or upload memory, each subresource at a 512-byte offset with 256-byte rows. A
-    DYNAMIC texture is an image plus such an upload buffer, which Map hands out and Unmap copies in. Multisampled textures
-    are not built (logged once, `E_NOTIMPL`).
--   **Buffers**: a BasicRHI buffer, in readback memory with CPU read access, in upload memory when it has contents or other
-    CPU access, else device-local.
--   **The context's resource work**: `Map`/`Unmap` (buffers and staging textures in host memory; a read or a write waits only
-    for the context's own GPU work that last used the memory, `DO_NOT_WAIT` returns `DXGI_ERROR_WAS_STILL_DRAWING`,
-    `WRITE_NO_OVERWRITE` never waits), `UpdateSubresource`, `CopyResource`, `CopySubresourceRegion`, `GenerateMips` (a
-    compute mip chain with ORGModuleServices' `GenerateMips.hlsl`), `ClearRenderTargetView`, `ClearDepthStencilView` and both UAV clears.
-    They are BasicRHI commands on both backends. Once the graph is
-    up each goes through ORG's external client when the call is made: an image the graph tracks takes its barriers from its
-    ledger, every other resource moves from Common into its command's state and back. Before the graph is up they go on the
-    context's own lists. Nothing waits for the GPU unless Map needs the memory. `Flush` does nothing.
--   **Wrapped port resources**: `RenderGraphRuntime::WrapTexture` and `WrapBuffer` make native handles over the port's own
-    BasicRHI image or buffer (the image moved into GENERAL, uploaded or zeroed), so `GraphResources::ExportTexture`, the
-    engine targets, textures, buffers and texture streaming work on it. A port's handle that wraps a native
-    handle reaches the same record.
--   **Texture streaming**: the native device makes the streamer's shells (`Native::CreateStreamShell`, a texture handle
-    without storage and its SRV) and answers the streamer's calls (`Native::StreamEnableView` and the rest).
-    `DescribeResource` reads a shell through its window. The gone callback runs when the shell's SRV is released. Engine
-    draws do not read shells natively, so binds stay 0 and the missing callback never runs: DCLF schedules every window.
--   **Format swizzles**: a format BasicRHI stores as another (A8 as R8, the 16-bit packed formats) is described with the
-    swizzle its views add, so graph imports read the channels the format names.
--   **Commands outside the graph**: `RenderGraphRuntime::EmitCommands` records the client's BasicRHI commands into a command
-    list of native mode's own and submits it on the graphics queue at the call, with the client's timeline waits and signals,
-    between full memory barriers, on Vulkan and D3D12. Work that
-    belongs to an epoch is a pass recorded at execution, recorded inline.
--   **Device features**: every supported core and Vulkan 1.1-1.3 feature (but robustBufferAccess, sparse binding and
-    protected memory) is enabled, as DXVK enables them; DCLF's counted indirect draws need `drawIndirectCount`.
--   **Binds**: the native context stores what D3D11 code binds (shaders, shader resources, constant buffers, samplers, compute
-    UAVs, render targets and depth, blend, depth-stencil and rasterizer states, viewports, scissors, input layout, topology,
-    vertex and index buffers) and its getters answer it, so readers such as DCLF's main-pass capture (`OMGetRenderTargets`)
-    work. `ClearState` clears them.
--   **State descriptions** are stored as D3D11 and DXVK store them: blend targets copied from the first without independent
-    blending and given the default factors when blending is off, depth and stencil defaults when those are off, valid sampler
-    addresses and anisotropy. GetDesc then answers what the pipeline conversions expect.
--   **Buffers in imports**: `DescribeResource` describes a native buffer (its Vulkan buffer, size and device
-    address), and a shader resource view of a native image with its own mips, slices and depth aspect.
--   **Private data**: a native handle keeps `SetPrivateDataInterface` objects and answers `GetPrivateData` for them, so
-    `AttachGraphResource` and the pipeline descriptions' tokens work; other GUIDs answer `DXGI_ERROR_NOT_FOUND`.
--   **Context queries**: `End` marks the context's work submitted so far, and `GetData` answers `S_FALSE` until it is done on
-    the GPU. Nothing is measured: events are done, occlusion counts 0 samples, timestamps are 0 and disjoint.
--   **Queries**: `CheckFormatSupport` and `CheckFeatureSupport` (threading, doubles, format support 1 and 2, the D3D10.x,
-    D3D11 and D3D9 options, architecture, min precision) answer from BasicRHI's format support. The context answers
-    `ID3DUserDefinedAnnotation` with an object that reports no capture tool. The later device, context and swap chain
-    interfaces (`ID3D11DeviceContext1`, `IDXGISwapChain3`, ...) are refused without a tripwire line; CS's callers check.
--   **Views, shaders, input layouts, states, queries**: native handles that keep their description (and resource), which is
-    what the ports read. A null view description gets D3D11's default for a 2D texture.
--   **`IDXGIDevice1`**: `SetMaximumFrameLatency` goes to the swap chain; `GetAdapter` and `GetParent` answer the adapter
-    the game chose.
--   **The swap chain**: `GetBuffer(0)` is the back buffer (a native texture); `ResizeBuffers` resizes the swap chain and
-    makes a new back buffer; `GetFullscreenState` says windowed, and `SetFullscreenState` and `ResizeTarget` change nothing.
-    It is made SDR with the frame latency through `Engine::ConfigureSwapchain`. HDR Display switches its colour space through
-    `Native::SetSwapChainColorSpace`, since the handle answers no `IDXGISwapChain4`.
-    `GetContainingOutput` is the game adapter's output on the window's monitor.
+- **Textures and buffers** are real GPU resources that the graph imports. `STAGING` and `DYNAMIC` ones have upload or readback memory. A texture the
+  graph tracks gets its barriers from the graph.
+- **Views, states, shaders and layouts** only keep their description, which the ports read.
+- **The context** keeps binds and does copies, clears, `Map`, `UpdateSubresource` and mip generation. `Map` waits for the GPU only if the GPU still
+  uses that memory. Draws and dispatches do nothing.
+- **Queries** measure nothing. Events answer when the GPU is done, and occlusion counts are zero.
+- **The swap chain** gives its one back buffer. Fullscreen calls change nothing.
 
-Everything else on the device, and every context method, is a tripwire: logged once per call site, failed. A call from
-another plugin is an `[ORG native] <module> calls ...` error line. `globals::d3d::device` and `context` are the native handles,
-so CS's own remaining D3D11 calls show up the same way, with CS's module offset.
-
-The graph imports a native texture through its record: `RenderGraphRuntime::DescribeResource` answers from native
-mode's records (`Native::DescribeResource`), and `FrameAnchors`' engine imports do not unwrap native handles.
+A call the handle does not answer fails and is logged with the caller.
 
 ### Present
 
-`Native::Present`, on the swap chain handle's Present (the end of CS's Present chain), on the presenting thread under the
-engine's lock: wait until the slot's last copy is done, record a copy of the back buffer into the acquired swap chain image
-(Common to CopySource and back, Undefined to CopyDest to Present), submit it on the graphics queue with a timeline signal,
-and `rhi::Swapchain::Present` on that point. The graph gives the back buffer back in Common on the graphics queue, so the
-copy is ordered after the frame's last write by submission order.
+`Native::Present` runs at the end of CS's present chain. OMS's `Presenter` copies the finished back buffer into the swap chain image and presents it.
+Both go through the submission thread, behind the frame's epochs, so the copy follows the frame's last write by queue order. On D3D12 it first waits
+for the swap chain's frame-latency object, because D3D12's Present does not wait for it.
 
-### The host
-
-In native mode `RenderGraphRuntime::Initialize` takes `Native::Device()`. The host has no queue
-boundaries, no in-stream or external epochs and no stream points. A pass recorded at execution is recorded inline into its epoch's own command
-list (`org::GraphHost::SetInlineAtExecution`). Its submissions go to BasicRHI's queues directly
-(BasicRHI's queue lock orders them against the present's). `ReleaseAfterD3D11` keeps an owner until the graph's
-submissions made before its release have retired (the host's retired callback). DXC loads from CS's runtime directory
-(`Native::RuntimeDirectory`, `CommunityShaders/bin`). `WrapTexture` and `WrapBuffer` make native handles over the graph's
-image or buffer (`Native::WrapTexture`, `Native::WrapBuffer`), so the ports that export ORG resources to D3D11 readers work as
-they do on DXVK. At the window's close presents stop; the device and the graph are
-left to the process exit.
+Other plugins may draw overlays through D3D11. They get a separate DXVK device (`src/DxvkLoader.h`, `src/EnginePorts/Tripwire/ForeignDraws.h`). What
+they draw goes into a texture that CS draws over the frame.
 
 ### Native mode on D3D12
 
-`CS_ORG_NATIVE_BACKEND=d3d12` makes the native device with BasicRHI's D3D12 backend (`CreateBasicRhiDevice` calls
-`Engine::CreateD3D12Device` on the game's adapter) and records it (`RenderGraph::Backend::SetActive`), so the runtime
-shaders build to DXIL. The rest of native mode is the same code, except:
+The Graphics API menu, or `CS_ORG_NATIVE_BACKEND=d3d12`, picks D3D12. The rest of the code is the same, except:
 
--   **The context's work** is the same BasicRHI route as on Vulkan. D3D12's imports of images resting in Common are
-    exclusive.
--   **Descriptions for imports**: `DescribeResource` puts the `ID3D12Resource` where the `VkImage` or `VkBuffer` goes, with
-    a buffer's GPU virtual address and no Vulkan format. `ImportRawImage` imports it with `rhi::dx12::import_resource`.
-    D3D12's Common layout cannot be a render target, depth or UAV, so a texture resting in Common is imported for
-    exclusive use (the graph moves it into each pass's layout and back), not Common-only.
--   **Present** waits on the swap chain's frame-latency waitable object first: D3D12's Present does not block for it.
--   **Queue sharing**: BasicRHI's queue sharing hooks are not installed (no Vulkan queue lock).
--   **Drawcall Limit Fix** draws the main view's Lighting geometry (Z-prepass and colour) with its pulled builds and plain
-    counted draws only. Its layouts are root constants and descriptor tables of the pass's blocks and frame textures (`FrameBlockViews`,
-    `FrameTextureTables`); a pulled build reads the rest of the pass's frame record itself (preprocessed,
-    then `FrameSource::Rewrite`, as the OMS compiler's source transform), and its stages are reflected from DXIL (`DxilStages`). D3D12 sets no DCLF switch: DCLF reads the
-    device's indirect-command features at setup, and without pipeline sets it draws colour with plain draws only. Shaders read DCLF's buffers through buffer view refs (`DeviceLoad`, `Common/DeviceRef.hlsli`: a raw view's
-    heap slot and a byte offset, BasicRHI's `Device::GetBufferViewRef`), the same code on SPIR-V and DXIL.
+- Shaders are built to DXIL instead of SPIR-V.
+- The system's D3D12 runtime is used when it is new enough, else the Agility SDK the package ships. When neither works, the game runs on Vulkan and a
+  warning says so.
+- D3D12's Common layout cannot be a render target, depth or UAV, so an engine texture that rests in Common is imported for the graph's exclusive use.
 
-`CS_ORG_NATIVE_VALIDATION=1` turns on the debug layer.
+`CS_ORG_NATIVE_VALIDATION=1` turns on the Vulkan validation layer or the D3D12 debug layer.
 
 ### Memory write validation
 
-Memcheck (`BasicRHI::MemCheck`, `extern/BasicRHI/memcheck/`) checks that each pass writes only what it declares. It is built
-with `CS_ORG_MEMCHECK` (on in Dev-Fast and ALL, off in the Release and PR presets) and does nothing until `ORG_MEMCHECK` turns it
-on, in native mode on Vulkan only. `src/RenderGraph/Validation/Memcheck.cpp` installs it on the device in `NativeDevice.cpp`,
-right after the device is made: the layer replaces the device's table, logs every command list's copies, clears and attachment
-writes, and reads the pass annotations ORG attaches to each list (`Render/Validation/Memcheck.h`).
+Memcheck (`extern/BasicRHI/memcheck/`, installed by `src/RenderGraph/Validation/Memcheck.cpp`) checks that a pass writes only what it declares. It
+needs a build with `CS_ORG_MEMCHECK` (off in the `Release` and `PR` presets) and Vulkan. `ORG_MEMCHECK` turns it on:
 
--   `ORG_MEMCHECK=guards`: ORG's allocator leaves `ORG_MEMCHECK_GUARD` bytes (4096) after every allocation in its blocks. The
-    layer fills them with a pattern that names the allocation and hashes them on the GPU once per frame, at the present. A
-    damaged pad is read back and reported with the allocation it follows and the one above it. Each list's commands with an
-    exact destination (copies, clears, attachments) are checked at submission against the pass they are recorded in. Execution
-    is unchanged.
--   `ORG_MEMCHECK=content`: the same, and while armed (`ORG_MEMCHECK_FRAMES=<from>-<to>`) every submission goes through a serializer thread that runs one list at a time, waits for it and
-    hashes every device-local buffer in 4 KiB tiles. A tile that changed without a declared write of that range is a finding.
-    The graph runs one pass per batch and no async compute (`onePassPerBatch`, `useAsyncCompute`), so a finding names one pass.
-    Armed frames take seconds each.
+- **`guards`** leaves a filled pad after each allocation (`ORG_MEMCHECK_GUARD` bytes) and checks the pads each frame. Copies, clears and attachments
+  are checked against the pass's declaration. The frame runs as usual.
+- **`content`** does the same, and in the frames of `ORG_MEMCHECK_FRAMES=<from>-<to>` runs one command list at a time and hashes every device-local
+  buffer after each. Passes are not batched and there is no async compute, so a finding names one pass. Such a frame takes seconds.
 
-Findings are log lines, `[MEMCHECK] error: <kind> in pass '<pass>' ...` (the first of each kind, pass and resource, the rest
-counted), and `findings.jsonl` and `summary.json` in `CommunityShaders-Memcheck\<time>` beside the log (`ORG_MEMCHECK_DIR`).
-`findings.jsonl` gets each new finding as it is found, and `summary.json` is rewritten every 300 frames and at exit.
-The kinds: `command-undeclared` (a copy, clear or attachment outside the pass's declared writes, or in a skipped pass),
-`undeclared-write` (a tile changed outside them), `static-write` (a sealed resource changed), `third-party-write` (the same in
-a pass marked third-party), `guard` (a damaged pad), and `unannotated-write`, a warning unless `ORG_MEMCHECK_STRICT=1`, for lists
-that declare nothing (work outside ORG's passes). `ORG_MEMCHECK_STOP=first` ends the game at the first error with
-`fatal: memcheck: <kind> in '<pass>'`.
+A finding is a log line, `[MEMCHECK] error: <kind> in pass '<pass>'`, and an entry in `findings.jsonl` in `CommunityShaders-Memcheck\<time>` beside
+the log:
 
-`ORG_MEMCHECK_SELFTEST=1` submits one pass that declares bytes 0-4096 of the layer's own buffer and also writes bytes
-8192-12288, at the first present (the first armed one in content mode). It logs `[MEMCHECK] self-test found: command-undeclared`
-and, in content mode, `[MEMCHECK] self-test found: undeclared-write`; these are not errors.
+| Kind | Meaning |
+| --- | --- |
+| `command-undeclared` | a copy, clear or attachment outside the pass's declared writes |
+| `undeclared-write` | a buffer changed outside them |
+| `static-write` | a sealed resource changed |
+| `third-party-write` | an undeclared write in a pass marked third-party |
+| `guard` | a damaged pad; the allocations on both sides are named |
+| `unannotated-write` | a write by a list outside ORG's passes; a warning unless `ORG_MEMCHECK_STRICT=1` |
 
-Not covered yet: textures' contents (only their copies, clears and attachments), host-visible memory, pads around committed
-allocations and sub-allocators' ranges, and native D3D12.
-
-### Known gaps
-
--   **The ports' D3D11 sides.** Every P4 port makes DXVK objects of ORG resources (`WrapTexture`, `WrapBuffer`,
-    `GraphResources::ExportTexture`) and installs tripwire handles that wrap them. In native mode those calls fail, so the
-    engine's targets, file textures and geometry buffers are native textures and buffers instead (the native services),
-    which the graph imports by their records. What reads them through the context (Map, UpdateSubresource, CopyResource,
-    its binds) gets nothing.
--   **Context work.** The engine's draws and dispatches do nothing. A DYNAMIC buffer is not renamed on
-    `WRITE_DISCARD`, because no native GPU work reads a buffer except the context's own copies; the graph does not import
-    native buffers yet.
--   **Depth-stencil copies** through staging memory carry the depth aspect only.
--   **HDR**: the colour space follows HDR Display (`Native::SetSwapChainColorSpace`, through `Engine::ConfigureSwapchain`), and
-    the output reaches the swap chain through the back buffer: ORGHDRDisplay copies it there on the graph, and the present copies
-    the back buffer. Not checked on an HDR display yet.
+`ORG_MEMCHECK_STOP=first` ends the game at the first error. `ORG_MEMCHECK_SELFTEST=1` makes one deliberate bad write, to check that the tool finds it.
+Texture contents, host-visible memory and D3D12 are not covered.
 
 ## Tripwire handles
 
-These stand in the engine's `ID3D11*` and `IDXGISwapChain` fields once ORG owns what is behind
-them (`src/EnginePorts/Tripwire/Tripwire.h`). Each engine port installs them for its creation
-functions. The engine queries a resource or view only for its own interface chain, and the device for its `IDXGIDevice`,
-`IDXGIDevice1` and `ID3D11Debug`.
+The objects in the engine's `ID3D11*` fields are tripwire handles (`src/EnginePorts/Tripwire/Tripwire.h`). A handle counts references, answers its own
+interfaces and returns its description. Every other method fails harmlessly and logs its caller once, as module and offset, so the log's tripwire
+lines name code that still expects a real D3D11 device. `CS_ORG_TRIPWIRE_LOG=1` adds reports with counts.
 
--   **What a handle does.** IUnknown works (atomic count, Release from any thread). `QueryInterface` answers only the
-    handle's interface chain. `GetDesc` returns the creation description, and debug names are kept. Every other method
-    logs its caller once per call site (module+offset, with the Address Library ID for the game) and fails with E_FAIL,
-    null or zeroed outputs, or zero.
--   **Wrapping handles.** A resource, view, shader, state or query handle made with another object (`a_wrap`, mostly a native
-    handle) forwards every call to it (`CS_ORG_TRIPWIRE_WATCH_ALL=1` also records every forwarded call).
--   **The device, the context and the swap chain** wrap nothing. The native services answer them, and what they don't answer
-    trips. They go into the engine's pointers (the device and context globals, `RendererData` +0x38/+0x40, which Scaleform also
-    reads) in place of the engine's own device (`EngineDevice.h`). A handle given straight to another plugin's D3D11 device
-    crashes there.
--   **ORG resource lookup.** `Tripwire::GraphResourceOf(pointer)` returns the ORG resource behind a handle, or behind a
-    plain D3D11 object that `AttachGraphResource` tagged (private data). A wrapping handle tags its wrapped object, so the
-    lookup also works on what a forwarded getter returns.
--   **Releases.** The last Release drops the wrapped object at once and queues the ORG resource and owner. The render
-    thread hands them to `ReleaseAfterD3D11` through `Tripwire::ServiceRetired`, every frame at the frame pace point
-    (`RenderGraphRuntime::ServiceFrameEnd`, beside `ServiceD3D11Releases`). A tagged object queues them again
-    when it is destroyed (after its last binding is gone), so the GPU memory outlives both.
--   **Report.** A periodic report lists only the sites that are new or were called again since the last one (`(new)`,
-    `(+n)`), so it stays short over a long tour. The exit report lists them all. It runs on a joinable thread that `Tripwire::Stop` stops and joins at the
-    game window's close, before the exit report.
--   **Generated vtables.** `tools/generate-tripwire-interfaces.py` reads the SDK's `d3d11.h` and `dxgi.h` into
-    `TripwireInterfaces.inl`: each method's signature, its forwarding arguments and its failure outputs (from the SAL
-    annotations). `TripwireHandles.h` expands that into one class per interface. Every method is an `override`, and a
-    class with a missing slot stays abstract, so a list that does not match the SDK fails to compile. Run the script
-    again after an SDK change.
+- A wrapping handle has another object behind it and forwards calls to it. The device, context and swap chain wrap nothing; native mode answers them.
+- `Tripwire::GraphResourceOf(pointer)` gives the ORG resource behind a handle.
+- The last release can come from any thread. The ORG resource goes through `ReleaseAfterD3D11`, so the memory outlives the GPU's use.
+- Never give a handle to another D3D11 device, such as the one for other plugins' overlays. It takes the object for one of its own class and crashes.
 
-## The schedule inspector
-
-To see what the persistent graph executes (batches per queue, the barriers before each pass, and every cross-queue wait with its cause), use the menu's
-"Render graph schedule" window or the `communityshaders.schedule` DevBench tool. See [render-graph-schedule.md](./render-graph-schedule.md).
+`tools/generate-tripwire-interfaces.py` makes the method lists (`TripwireInterfaces.inl`) from the Windows SDK's headers. A list that does not match
+the SDK does not compile.
 
 ## Switches
 
-Every switch is read once, through `src/Utils/Switches.h` (`Switches::On`, `Off`, `Equals`, `Value`, `Find`, `Number`, `List`,
-`Path`): the first read of a name is kept for the session, from any thread, whole at any length. A value comes from the environment,
-then a test configuration's `dclf_ini`, then the switches file `CommunityShaders-DCLF.ini` beside the log. New switches go through it, get a row in
-the switch table (`kSwitches` in `src/Utils/SwitchTable.h`) and get a row here. A list switch (names or numbers separated by
-commas) is read with `Switches::List`: each item trimmed, empty items left out, case kept. Never parse one by hand.
+`src/Utils/SwitchTable.h` lists every switch with its description. Read one only through `src/Utils/Switches.h`; each is read once and kept for the
+session. A value comes from the environment, `CommunityShaders.env` or `CommunityShaders-DCLF.ini`, both beside `CommunityShaders.log`, with one
+`NAME=value` per line.
 
-| Variable | Effect |
+The ones used most for the graph:
+
+| Switch | Effect |
 | --- | --- |
-| `CS_ORG_NATIVE_VALIDATION=1` | BasicRHI creates the device with Vulkan validation. |
-| `CS_ORG_NATIVE_BACKEND=d3d12` | The native device's API: `vulkan` (default) or `d3d12` ("Native mode on D3D12", which needs a build with `CS_ORG_D3D12`, default on). It overrides the Graphics API page's choice. With `CS_ORG_NATIVE_VALIDATION=1` the D3D12 debug layer is on, and `SARP_D3D12_GPU_VALIDATION=1` adds GPU-based validation. |
-| `CS_ORG_PIPELINE_CACHE=0` | No on-disk pipeline cache. By default the graph's device keeps one in `Data/ShaderCacheORG/v3/pipelines-vulkan.bin` (Vulkan) or `pipelines-d3d12.bin`, saved a few seconds after each burst of new pipelines; `[ORG] pipeline cache` lines report it. |
-| `BASICRHI_D3D12_RESET_TRACE=1` | BasicRHI's D3D12 backend keeps the stack of each command list's last reset, and logs it with the warning for a list reset while it records. |
-| `CS_ORG_D3D12_SDK=<0\|1\|version>` | With `CS_ORG_NATIVE_BACKEND=d3d12`, forces the D3D12 runtime: `0` the system's, `1` the Agility SDK the package ships in `SKSE/Plugins/CommunityShaders/D3D12`, a number the Agility SDK of that `D3D12SDKVersion` from `CS_ORG_D3D12_SDK_PATH` (else the shipped folder), loaded through a device factory. A forced runtime that fails stops the device creation. Unset: the system runtime when its devices have `ID3D12Device10`, else the shipped SDK; when neither works, DirectX 12 runs on native Vulkan with a warning. |
-| `CS_ORG_D3D12_SIMULATE=win10\|win10-old` | Plays an older Windows for the runtime choice above: `win10` a system runtime without `ID3D12Device10` (the shipped SDK is used), `win10-old` one without `ID3D12SDKConfiguration1` too (DirectX 12 falls back to Vulkan). |
-| `BASICRHI_VK_CRASH_MARKERS=1` | BasicRHI's native crash markers and fault reports (`VK_AMD_buffer_marker`, `VK_NV_device_diagnostic_checkpoints`, `VK_EXT_device_fault`, whichever the device has) on any BasicRHI device, also an adopted one, where `DeviceCreateInfo::enableCrashMarkers` is not set. Read by BasicRHI (`rhi.h`). They mark BasicRHI's own lists; DXVK's markers (`DXVK_DEBUG=hang`, which also enables `VK_AMD_buffer_marker`) cover only DXVK's commands. On device loss the first timeline that reads `UINT64_MAX` dumps them. A test run sets it in its config's `[env]`. |
-| `CS_GRASS_COLLISION_STATS=1` | Every 120 frames, log the frame's collider and collision-shape counts and the path that ran them (`[GRASS COLLISION] frame N (ORG or D3D11): ...`). |
-| `CS_ORG_SSS_KEEP_APART=1` | Subsurface Scattering's `SSS::DiffuseNoAlbedo` is a history texture, born cleared, to test whether it overwrites other memory. |
-| `CS_ORG_FOG_DEBUG=<n>` | A diagnostic of Exponential Height Fog's graph path (`ORGExponentialHeightFog`). 1: the volumes ignore the scene depth (no conservative-depth culling); 2: DCLF's draws get no volume at t19 and t22, while the graph readers (post-water composite, SSAO composite) still read them by id; 7: the far volume is cleared to no fog every run instead of computed, so every reader sees only the near volume; 8: no temporal history (the volumes neither read nor copy one); 9: every run clears each volume's scattering, conservative depth and both histories to zero before its steps, so the history reads stay but read zeros (the fog looks faint, since 96% of each froxel is the zero history); 10: the same clears as one-shot passes of a second client (`cs.exp-height-fog.reset`): they run at the first run after each build, then again every 600 frames (`FrameAnchors::Rearm`, logged as `debug mode 10 clears the histories again at frame N`). Modes 9 and 10 also turn off the scattering's history check (`historyParameters.w`), so the original symptom shows. Reading them: 9 clean means the history contents are bad, not the reads or the reprojection; 10 clean from the first clear on means bad data got in once (a history read before anything was copied into it) and the blend kept it; 10 going bad again within frames of each clear means the copies keep bringing it in. The fog's textures are versioned, so ORG never aliases them. Outside these modes the scattering treats a history texel that is not finite or is above 65504 (where the half-float integrated volume overflows) as no history, on every path. The first graph frame logs its constants once (`[ORG] Exponential Height Fog: the first graph frame: ...`). |
-| `ORG_NV_STABLE_SLOTS=0` | Turns off the workaround for NVIDIA's D3D12 driver that keeps descriptor slots over a size change, to test a later driver ("Hazard: NVIDIA's D3D12 driver keeps old descriptor indices"). |
-| `ORG_RELOCATION_STRESS=<n>` | ORG moves n resources marked ReadOnly at each relocation commit: a new backing, a copy, and new bindless indices, to test the follow path. ORG reads it, and `RenderGraphRuntime::Initialize` passes the switch on (`Service::SetStress`). CS marks a resource ReadOnly once its last write was submitted (`RenderGraph::Relocation::Seal`: Terrain Shadows' heightmap, Volumetric Lighting's noise volume). The VRAM JSON's `relocation` object counts moves, ignored moves by reason and retirements; the ledger shows "Relocations awaiting retirement". Screenshots should match a run without it. `ORG_RELOCATION_STRESS_FRAMES=<n>` stops it after n frames: what its moves left behind must be gone from the next block reports (`ORG_BLOCK_REPORT`). While it runs, a few old copies stay, because the resource moves again before every frame slot has recorded the last move. |
-| `CS_UPSCALE_UNFOCUSED`, `CS_SL_VERBOSE`, `CS_FORCE_FSR_FG` | Upscaling and frame generation diagnostics, read through `Switches`: frame generation and HDR while unfocused (dclf-validation.md), Streamline's verbose log, and forcing the FSR frame generation path. |
-| `CS_ORG_TRIPWIRE_LOG=1` | Log every tripwire call site with its count ("Tripwire handles"): `[ORG] tripwire report (<reason>)`, a line per interface and one per site, every `CS_ORG_TRIPWIRE_LOG_INTERVAL` seconds (default 60, 0 = only at exit) when calls changed, and at exit. Without it each site still logs its first call (`[ORG] tripwire: <Interface>::<Method> from ...`). |
-| `CS_ORG_TRIPWIRE_WATCH_ALL=1` | Wrapping resource, view, shader, state and query handles log the first use of every method per call site. |
-| `CS_ORG_TRIPWIRE_SELFTEST=1` | At startup, make every handle type standalone and check refcounting, `QueryInterface`, `GetDesc`, debug names, forbidden calls (fail, zeroed outputs, counted), forwarding and unwrapping (handle arguments recorded at their site), refusal of other D3D11 object interfaces without a trip, device and context pairing, `AttachGraphResource` lifetime, Release from several threads, and caller naming. Logs `[ORG] tripwire self-test: PASS (<n> checks, 20 interfaces)` or a `FAIL` line per check. |
-| `CS_ORG_BUFFER_CENSUS=1` | Graph modes: counts, per thread, the calls of the engine's eight vertex and index buffer creators (`src/EnginePorts/Buffers/`), the buffers served on ORG, and the engine's releases (`ReleaseTriShape`, `ReleaseDynamicTriShapeData`, `ReleaseSharedVertexBuffer`) with those that drop the last reference of a shape whose buffers ORG owns. Logs `[ORG] engine buffers census:` lines every 600 frames when something changed. |
-| `ORG_MEMCHECK=guards\|content` | Native Vulkan, builds with `CS_ORG_MEMCHECK`: memory write validation ("Memory write validation"). `guards`: allocation pads and command checks; `content`: also, while armed, one list at a time and every device-local buffer hashed after each. |
-| `ORG_MEMCHECK_FRAMES=<from>-<to>`, `ORG_MEMCHECK_STOP=collect\|first\|break`, `ORG_MEMCHECK_GUARD=<bytes>`, `ORG_MEMCHECK_STRICT=1`, `ORG_MEMCHECK_SELFTEST=1` | Memcheck's arming window (presents from the first), what an error does, the pad size (4096), writes of undeclared lists as errors, and the self-test pass. |
-| `ORG_MEMCHECK_RESOURCES`, `ORG_MEMCHECK_EXCLUDE`, `ORG_MEMCHECK_DIR` | Memcheck's content checks only on, or never on, buffers whose names match these comma-separated globs; the folder for its findings. |
-| `CS_ORG_DEFRAG` | Native: ORG's mover (`org::relocation::Mover`) compacts the allocator's shared blocks while video memory use is over the target (`src/Vram/Target.h`); `1`: always, `0`: never. Textures the engine loads from files are sealed and have blocks of their own (`org::MemoryGroup::StaticTextures`), which are compacted too. A block that holds a buffer or a written texture never empties. A worker prepares moves out of the sparsest blocks, and each frame's relocation commit copies and switches up to 32 MB and 64 of them. Only Static textures move; they take new bindless indices, and their native records follow through the relocation journal (`Native::FollowRelocations`). Logs `ORG relocation: mover batch` for the first batches and a `mover, last 10 s` line while anything happens. |
-| `CS_ORG_RAW_ACCESS_CHECK=1` | Native: logs `[ORG raw access] ...` for each raw use of an image the graph tracks (the immediate context's own path, DCLF's GENERAL views), flags races, and logs counts every 600 frames. |
-| `CS_ORG_BINK_SHOT=<n>[,<n>...]` | Saves the Present of each listed decoded Bink frame (main thread, either path) as `dclf-shots/bink-<n>.png`. |
-| `CS_DISABLE_FEATURES=<short name>,...` | Not a graph switch, but read through `Switches::List` (`State.cpp`): those features are disabled at boot for this run only. See dclf-validation.md, "Switches for one run". |
-| `CS_ORG_RECORDING_TIMESTAMPS=1` | Kept recordings carry ORG's pass timestamps (by default they carry them only while the profiler has a reader, such as the performance overlay). |
-| `CS_ORG_PASS_STATISTICS=0` | No ORG pass timestamps and no readback, in every build. The performance overlay's pass graph then says it has no GPU times. On by default, Release too: with the profiler idle, no timestamp is written. |
-| `ORG_FRAME_PLACEMENT=0` | Each graph packs its own transients. By default the host places every epoch's transients over the whole frame (`GraphHost::SetFramePlacement`). A new layout is an input of a frame revision: its textures' versions, graphs and recordings switch in at one Begin, and nothing else waiting is held up for it. The first one is made once the world has drawn for two seconds. `ORG_FRAME_PLACEMENT_LOG=1` logs the lifetimes, and each submission that still uses a resource's old place ("Frame placement check"). |
-| `CS_ORG_ENGINE_DRAW_TAP=1` | Graph modes: an engine draw no port takes (it is dropped) is a tap error instead of a log line. |
-| `CS_ORG_ENGINE_CENSUS_TAP=0` | Graph modes: a game draw outside the engine's draw functions is logged instead of being a tap error. |
-| `CS_ORG_ALIAS_LOG=1` | Log every alias plan's placements, ranks and exclusions (ORG's `autoAliasEnableLogging`), and each pair of one graph's transients that share memory (`Persistent alias overlap: ...`). Each plan line names its epoch and whether it runs in DXVK's stream (`inHostStream`); `Persistent alias epoch N: ... queue slots=...` lists the queues its batches use. The epochs share alias pools; the runtime's alias ledger orders their transients (`GraphHost::SetPrivateAliasEpochs` keeps an epoch out). |
-| `CS_GPU_LOAD=<groups>` | A synthetic GPU load of that many groups each frame, a graph pass at the Present anchor (`GpuLoadPass`). |
-| `CS_GPU_EVENT_TIMERS=<frames>` | Log the GPU event timers every that many frames ("GPU timers from the graph"). |
-| `CS_PROFILER_LOG=<frames>` | Log the profiling window's rolling averages every that many collected frames, sorted by cost. For comparing two configurations from their logs. |
+| `CS_ORG_NATIVE_BACKEND=vulkan\|d3d12` | The graphics API, over the menu's choice. |
+| `CS_ORG_NATIVE_VALIDATION=1` | API validation. `SARP_D3D12_GPU_VALIDATION=1` adds GPU-based validation on D3D12. |
+| `BASICRHI_VK_CRASH_MARKERS=1` | GPU crash markers and fault reports on Vulkan. |
+| `ORG_FRAME_PLACEMENT=0` | Each graph packs its own transients, instead of one layout for the whole frame. |
+| `CS_ORG_DROP_COMMIT_TEST=<n>` | Drops a stage's work every nth commit, to test work that must happen once. |
 
-Every `CS_*` switch can also be set in the switches file `CommunityShaders-DCLF.ini`, or in `CommunityShaders.env`, both beside
-`CommunityShaders.log` (`Documents\My Games\Skyrim Special Edition\SKSE`): one `NAME=value` per line, `#` for comments, read
-when the plugin loads. This covers launches that do not pass a new environment to the game, such as an MO2
-instance that was already running. `CommunityShaders.env` is written into the process environment, so DXVK and the Vulkan loader
-see its variables too. A variable set in the real environment wins, and every value taken from `CommunityShaders.env` is logged
-(`[Switches]`).
+## Building
 
-## DXVK fork: allocation-pool locking
-
-`DxvkResourceAllocationPool` is an unsynchronized free list that `DxvkMemoryAllocator` may touch only under `m_mutex`
-(`extern/dxvk/src/dxvk/dxvk_memory.cpp`). Upstream DXVK has three paths that call `m_allocationPool.create` without the lock:
--   `importBufferResource`: a Vulkan buffer wrapped as a D3D11 one.
--   `importImageResource`: swapchain images and D3D11on12.
--   `createAllocation(DxvkSparsePageTable*, ...)`: every sparse or tiled resource.
-
-**The crash.** When one of these runs while another thread allocates or releases under the lock (Skyrim's loading thread
-creating buffers), both threads can take the same storage. The symptom is an access violation reading `0x1` in
-`DxvkResourceAllocationPool::alloc`, inside an engine `CreateBuffer`.
-
-**The fix.** The fork takes `m_mutex` around the pool access on those three paths only. None of their callers holds the lock,
-which is not recursive.
-
-**Status.** The patch is not yet listed in `extern/dxvk/FORK.md` or offered upstream. Keep it when rebasing the fork.
-
-## Building and tests
-
--   The libraries are submodules under `extern/` (`OpenRenderGraph`, `BasicRHI`, `BasicTelemetry`,
-    `volk`); `git submodule update --init` fetches them. `cmake/RenderGraph.cmake` builds them from
-    source (Vulkan only) and compiles the SPIR-V at build time with BasicRHI's DXC flags
-    (`BasicRHIShaderFlags.cmake`). Set `CS_ORG_ROOT` to another directory with the same side-by-side
-    layout to build against local changes to those libraries. They are required: configure fails if
-    any is missing.
+`cmake/RenderGraph.cmake` builds ORG and its libraries from the submodules in `extern/` (`git submodule update --init` fetches them). They are
+required. Set `CS_ORG_ROOT` to another folder with the same layout to build against a local copy.

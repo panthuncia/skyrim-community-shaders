@@ -26,7 +26,7 @@ public:
 	virtual void RestoreDefaultSettings() override;
 	virtual void LoadSettings(json& o_json) override;
 	virtual void SaveSettings(json& o_json) override;
-	/** @brief Draws the settings. In native mode the menu runs on the render thread. */
+	/** @brief Draws the settings. The menu runs on the render thread. */
 	virtual void DrawSettings() override;
 	/** @brief Sets the graph port up. */
 	virtual void SetupResources() override;

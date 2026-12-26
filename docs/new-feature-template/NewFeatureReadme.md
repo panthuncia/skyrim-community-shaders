@@ -3,7 +3,7 @@
 This folder is a small feature that works: it scales the saturation of the world with one compute pass on the render graph. Copy it, make sure
 it runs, then change it into yours.
 
-If you already have a feature that works in D3D11, read [porting-features.md](../development/porting-features.md) as well.
+If you have a feature written for D3D11, read [porting-features.md](../development/porting-features.md) as well.
 
 Read [engine-rules.md](../development/engine-rules.md) first. [org-passes.md](../development/org-passes.md) explains every graph type used here.
 
@@ -16,7 +16,7 @@ Read [engine-rules.md](../development/engine-rules.md) first. [org-passes.md](..
 | `New Feature/Shaders/NewFeature/SaturationCS.hlsl` | The shader, written once for every backend |
 | `New Feature/Shaders/Features/NewFeature.ini` | The version and release stage. The file name must be the feature's `GetShortName()` |
 
-Don't create D3D11 resources, and don't add a D3D11 path. Native mode, the default, has no D3D11 device.
+Don't create D3D11 resources or call the D3D11 context. There is no D3D11 device: the context drops every draw and dispatch.
 
 ## 1. Copy and rename
 
@@ -46,7 +46,7 @@ A step holds at most `kMaxNames` clients. The compiler reports it when a step is
 
 1. `./BuildDevFast.bat`
 2. `python tools/check-dual-target-shaders.py "features/New Feature/Shaders/NewFeature/SaturationCS.hlsl"`
-3. Install the build and start the game in native Vulkan mode ([debugging.md](../development/debugging.md) says how to choose the mode).
+3. Install the build and start the game on Vulkan, the default ([debugging.md](../development/debugging.md) says how to choose a mode).
 
 Set Saturation to 0 and the world turns grey. Now you have a working starting point.
 
@@ -55,9 +55,9 @@ Set Saturation to 0 and the world turns grey. Now you have a working starting po
 | You want to | Do this |
 |---|---|
 | Run at another point of the frame | Pick another anchor (render-graph.md, "Frame anchors"). Change it in the `Builder` and in the recipe |
-| Read depth, normals or albedo | `Bind::Srv(FrameAnchors::EngineTexture(...))`. `ORGSubsurfaceScattering.cpp` reads several |
+| Read depth, normals or albedo | `Bind::Srv(FrameAnchors::EngineTexture(...))`. `src/Features/SubsurfaceScattering/ORGSubsurfaceScattering.cpp` reads several |
 | Keep a texture of your own | `Frame::DeclareTexture2D`, and register it in `registerResources` (org-passes.md, "Resources") |
-| Use CS's camera and shared data | Add `Bind::Shared()` and set `sharedConstants`. `ORGIBL.cpp` does |
+| Use CS's camera and shared data | Add `Bind::Shared()` and set `sharedConstants`. `src/Features/IBL/ORGIBL.cpp` does |
 | Use game data (weather, player, time) | Capture it in a snapshot block (org-passes.md, "Game data for a pass"). Never read engine memory in `commit` |
 | Pick shaders or passes by a setting | Put the setting in `DependsOn` and the client's key. Never put a per-frame value there |
 | Turn passes on and off with the weather or the place | A run gate, not the key (org-passes.md, "Conditions") |
@@ -86,9 +86,9 @@ menu use, `Thread::Game` for engine data and what a game hook writes. It returns
 ## Before you open a pull request
 
 - [ ] It builds, and the shader builds for every backend.
-- [ ] It works in `native-vulkan` and `native-d3d12`.
+- [ ] It works on Vulkan and on D3D12 (the menu's graphics API setting, or the test configurations `native-vulkan` and `native-d3d12`).
 - [ ] It works after a resolution or upscaler change, a loading screen and a cell change.
 - [ ] Turning it off in the menu removes its effect. Settings save and load.
 - [ ] A GPU-heavy feature can be switched off by the user.
-- [ ] A diagnostic capture (Advanced, Debug) holds the feature's file, and it says why the feature is off when it is.
+- [ ] A diagnostic capture (Settings, Diagnostic Capture) holds the feature's file, and it says why the feature is off when it is.
 - [ ] The checks in engine-rules.md, "Before you hand over a change", show nothing new.

@@ -10,7 +10,7 @@ Switches go in the environment, in `CommunityShaders.env` beside `CommunityShade
 ## The workflow
 
 1. **Say what is wrong in one sentence**, with the place, the mode and the graphics card.
-2. **Look whether it is known:** the project's issues and [known-mod-issues.md](./known-mod-issues.md).
+2. **Look whether it is known:** the project's issues, and [issues that come from other mods](./mod-compatibility.md#known-issues-that-come-from-other-mods).
 3. **Find the shortest way to show it:** a save near the place, as few steps as possible, the same way every time.
 4. **Find out which modes show it** (next section). That alone often names the half of the code at fault.
 5. **Measure it** with the tool for that kind of problem ([Pick the tool](#pick-the-tool)), so "better" is a number.
@@ -24,9 +24,9 @@ of them.
 
 The "Graphics API" settings choose the mode for the next start. The switches override them.
 
-| Mode | Set by | What runs | Use it as |
+| Mode | Set by | What runs | Use it for |
 |---|---|---|---|
-| Vulkan | `CS_ORG_NATIVE_BACKEND=vulkan` | The render graph on its own render thread | The main native mode |
+| Vulkan | `CS_ORG_NATIVE_BACKEND=vulkan` | The render graph on its own render thread | The default |
 | DirectX 12 | `CS_ORG_NATIVE_BACKEND=d3d12` | The same on D3D12 | Tells a Vulkan or driver fault from one of ours |
 | Lockstep, on either API | "Multithreaded engine" off, or `CS_ORG_NATIVE_LOCKSTEP=1` | No render thread: input, update and render in order on the main thread | The compatibility mode; tells a threading fault from a port's |
 
@@ -50,7 +50,7 @@ The "Graphics API" settings choose the mode for the next start. The switches ove
 | Growing or high memory | [Memory](#memory) |
 | A crash, hang or lost device | [Crashes, hangs and lost devices](#crashes-hangs-and-lost-devices) |
 | The game stops at an address lookup | [Address Library audit](#address-library-audit) |
-| A problem on a player's machine | Ask for a [diagnostic capture](../dclf-test-build.md): one zip with logs, settings, timings and the scene's state |
+| A problem on a player's machine | Ask for a [diagnostic capture](./diagnostic-capture.md): one zip with logs, settings, timings and the scene's state |
 
 ## Wrong pictures
 
@@ -61,7 +61,7 @@ The "Graphics API" settings choose the mode for the next start. The switches ove
 - Switch features off one at a time in the menu, and DCLF's parts with its toggles.
 - Iterating on a shader needs no restart: [hot reload](./dclf-hot-reload.md). To show that a refactored shader is unchanged, see
   [shader-workflow.md](./shader-workflow.md#verifying-refactors).
-- On RDNA2, read `AGENTS.md`'s rule on `||` guards first: that compiler fault looks like bad data.
+- On AMD's RDNA2 cards, read the rule on `||` guards in `AGENTS.md` first: that compiler fault looks like bad data.
 
 ## Flicker
 
@@ -94,7 +94,7 @@ From the least effort to the most:
    - Every result has a stamp that says which run wrote it. Compare it before you believe a value.
    - Examples: `Diagnostics/Draws/CullCounters.cpp` (DCLF) and the wrapper in `PostProcessing/ORGPostEffect.h`.
    - Keep it in your branch only, or behind a switch.
-5. **RenderDoc** captures the next frame from its panel in the menu. It captures the render graph's device, if your RenderDoc version supports the device's descriptor extensions.
+5. **RenderDoc** captures the next frame from its panel in the menu, if your version supports the device's descriptor extensions.
 6. **The driver's shader code,** when the HLSL is right and the result isn't: `BASICRHI_VK_DUMP_ISA=<folder>`.
 
 In a running game, the DevBench tools (`communityshaders.*`) change settings, reload pipelines and read the schedule. They suit
@@ -109,11 +109,8 @@ the frames.
 3. **Find the side.** A long frame with little render thread time is the GPU's or a wait. A diagnostic capture's `frames.csv` and
    `gpu-summary.txt` show both.
 4. **CPU:** Tracy or AMD uProf over a part of the session. Single long frames are in a capture's `frames.csv`.
-5. **GPU:** [Nsight Perf](./nsight-perf.md) for counters per pass on NVIDIA. On AMD take an RGP profile and read it in the
-   Radeon GPU Profiler. On Intel, turn on the "Intel GPU capture" setting (or `CS_INTEL_GPU_CAPTURE=1`): a
-   diagnostic capture's `intel/passes.csv` then has the driver's counters per pass, and the log each pipeline's SIMD width and
-   scratch memory. On Linux the driver hides its counters until `sysctl dev.i915.perf_stream_paranoid=0` (with the xe kernel driver,
-   `dev.xe.observation_paranoid=0`) is set, before the game starts.
+5. **GPU:** [Nsight Perf](./nsight-perf.md) for counters per pass on NVIDIA. For AMD and Intel, a diagnostic capture can add an RGP profile or the driver's
+   counters per pass ([GPU captures](./diagnostic-capture.md#amd-and-intel-gpu-captures)).
 6. **Uneven motion at a good frame rate:** a diagnostic capture's `motion/` folder ([the bundle](./diagnostic-capture.md#the-bundle)).
 
 Report what your change adds or saves in its own passes, hooks or jobs. A whole frame includes the engine and hides it.
@@ -139,31 +136,21 @@ Report what your change adds or saves in its own passes, hooks or jobs. A whole 
 
 - `DXVK_DEBUG=hang` records how far the GPU got. Set it before you try to catch a lost device: without it the loss says nothing.
 - Then do the same with `CS_ORG_NATIVE_VALIDATION=1`.
-- Leave the menu's "Crash dump (RGD)" mode off. On an RX 7800 XT, AMD's crash capture froze the game at start or crashed it at its
-  first pipelines, and the PC once crashed while AMD's tool was starting. The
-  RGP profile mode worked in a small test program.
+- Leave the menu's "Crash dump (RGD)" mode off unless you need it: AMD's crash capture has frozen and crashed the game at start.
 - The GPU memory ledger names memory that was reused or freed while the GPU still used it. `ORG_GPU_LEDGER=2`
   turns all of it on, and its findings are `[GPULEDGER]` lines; a device loss or a GPU stall also leaves `GpuLedger-<n>.json` beside
   the log. It is only in builds with `CS_GPU_LEDGER` (Dev-Fast and debug builds). For a fault that needs full speed, compare
   with `ORG_GPU_LEDGER=1` and `0`. `extern/OpenRenderGraph/docs/gpu-memory-ledger.md` describes the checks and the report.
-- `ORG_GPU_LEDGER_HANDLES=1` (with `ORG_GPU_LEDGER=2`) also checks the textures and buffers that
-  passes read through descriptors, on both APIs. Use it for a page fault or a device loss after textures were replaced (a resize, an
-  upscaler quality change), and for garbage that looks like another texture. A line `[GPULEDGER] handle of a dead resource` names the
-  pass, the binding (the view's place among the pass's declared views, from 0), the slot, and the dead and the live version of the
-  resource. "submitted before" means a kept list was not recorded again when its texture went; "first submission"
-  means the list was stale when it was recorded or its texture went before it was submitted. The ledger's stats line ends with the
-  number of descriptors checked: 0 means that the switch was not on. No finding, but a fault that reads a freed texture, means that the
-  index did not come from a pass's declared views, or that the GPU did not read what the CPU wrote. To tell those apart on D3D12, look at
-  `passes` of the stopped list in the device loss's `GpuLedger-<n>.json` (it needs crash markers): `pushes` has the root constants that
-  the list set, and `declared` has each view's slot, with the slots that the same view had before in `others`. An old slot among the
-  pushed words means that our list was stale. If only new slots were pushed and the GPU still faulted on an old texture, the shader did
-  not use the pushed words. That is an NVIDIA driver bug with a workaround (`ORG_NV_STABLE_SLOTS`):
-  [NVIDIA's D3D12 driver keeps old descriptor indices](./render-graph.md#hazard-nvidias-d3d12-driver-keeps-old-descriptor-indices).
+- `ORG_GPU_LEDGER_HANDLES=1` (with `ORG_GPU_LEDGER=2`) also checks the textures and buffers that passes read through descriptors. Use it for a page fault or
+  a lost device after textures were replaced (a resize, an upscaler change), and for garbage that looks like another texture. `[GPULEDGER] handle of a dead
+  resource` names the pass, the binding and the slot: a kept list was not recorded again when its texture went.
+- If it finds nothing and a freed texture is still read, the index didn't come from a pass's declared views, or the shader didn't use the index that we gave it.
+  The second is a known fault of NVIDIA's D3D12 driver, with a workaround (`ORG_NV_STABLE_SLOTS`):
+  [how to tell](./render-graph.md#hazard-nvidias-d3d12-driver-keeps-old-descriptor-indices).
 - `ORG_RELOCATION_POISON=1` and `BASICRHI_VK_VIEW_REF_POISON=1` turn late reads of freed memory into visible faults.
 - An intermittent fault needs many tries. At one loss in twenty, 14 clean tries are a coin toss and about 60 are 95 % sure. Run the
   unfixed build again at the end, to show that it still fails.
 - If the render graph itself is suspected, reproduce it in OpenRenderGraph's own tests, without the game.
-- Don't attach a debugger in native mode: the game stops with `0x80000003` when the render graph is set up.
 
 ## Address Library audit
 

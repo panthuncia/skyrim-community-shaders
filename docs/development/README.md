@@ -5,7 +5,7 @@
 1. **Build.** The [README](../../README.md) lists what to install. Then run `./BuildDev.bat` once: it makes the DLL and the full mod folder. After
    that, `./BuildDevFast.bat` builds the DLL alone and is the fastest.
 2. **Read [Engine rules](./engine-rules.md).** One page: the threads, what may wait, how data crosses threads, and which helper to use.
-3. **Start the game** with your build and look at a place you know. [Debugging](./debugging.md) says how to choose the mode.
+3. **Start the game** with your build and look at a place you know. [Debugging](./debugging.md) says how to choose the graphics API.
 4. **Copy [the feature template](../new-feature-template/NewFeatureReadme.md)**, register it, and see it change the picture.
 5. **Read [Writing ORG passes](./org-passes.md)** while you turn the template into your own feature.
 
@@ -19,44 +19,56 @@
 | Draw scene objects from your own cameras | [View sets](./view-sets.md) |
 | Use game data in a pass | [Writing ORG passes](./org-passes.md#game-data-for-a-pass), [Engine mirror rule](./engine-mirror.md) |
 | Hold a pointer to an engine object | [Lifetimes](./lifetimes.md) |
-| Change threading, snapshots or interpolation | [Native render thread](./render-thread.md) |
+| Change threading, snapshots or interpolation | [The render thread](./render-thread.md) |
 | Change the scene renderer | [DCLF architecture](./dclf-architecture.md), [DCLF layout](./dclf-layout.md) |
 | Fix a flicker, crash or slow frame | [Debugging](./debugging.md) |
+| Read a capture that a user sent | [Diagnostic capture](./diagnostic-capture.md) |
 | Run the game from a script | [Developer tools](./devtools.md), [Testing](./testing.md) |
-| Support another mod | [Mod compatibility](./mod-compatibility.md), [Known mod issues](./known-mod-issues.md) |
+| Support another mod | [Mod compatibility](./mod-compatibility.md) |
 
 ## All pages
 
-- **[Engine rules](./engine-rules.md)** - The rules every change to the renderer follows, the threads, and which helper to use
+**The engine**
+
+- **[Engine rules](./engine-rules.md)** - The threads, the rules every change to the renderer follows, and which helper to use
+- **[The render thread](./render-thread.md)** - Snapshots, the two halves of a frame, interpolation, and the rules that keep them correct
 - **[Lifetimes](./lifetimes.md)** - Who may hold engine objects, and where they are released
-- **[Known mod issues](./known-mod-issues.md)** - Defects that come from other mods
-- **[VSCode Setup](./vscode-setup.md)** - IDE configuration, extensions, and auto-deploy
-- **[Debugging](./debugging.md)** - Start here when something looks wrong, is slow or crashes: the workflow, which tool to use, crashes, and the Address Library audit
-- **[Shader Workflow](./shader-workflow.md)** - Fast shader iteration and deployment
-- **[Writing ORG passes](./org-passes.md)** - How to write and schedule render-graph passes in CS: the pass contract, scheduling, recording ahead and on workers, resources, readback, synchronization rules, worked examples
-- **[Porting a feature from D3D11](./porting-features.md)** - For a feature that works in D3D11: what changes, the order of work, reaching the scene shaders, and what usually goes wrong
-- **[View sets](./view-sets.md)** - Drawing every scene object in a set of view bits from your own cameras: registering a set, its pipeline rule, targets, face culls and scheduling
-- **[Ray scene](./ray-scene.md)** - The acceleration structure of the static world: what it holds, how it is built within a budget, and how it is checked
-- **[Shader rules](./shader-rules.md)** - Correctness and performance rules for native-path shaders, per GPU generation: early exits, helper lanes, early depth, constants, descriptor indexing, unwritten reads, waves, precision
-- **[Build speed](./build-speed.md)** - Why incremental builds are fast (unity batches, the render-graph PCH, narrow headers) and the rules that keep them fast
-- **[Nsight Perf](./nsight-perf.md)** - GPU hardware counters per render pass, D3D11 and DXVK/Vulkan backends (Developer Tools, `NVPERF_SUPPORT`, `CS_NVPERF_*`)
-- **[OpenRenderGraph in Community Shaders](./render-graph.md)** - The reference for how the graph runs: anchors, imports, publishing, native mode, switches
-- **[Render graph schedule](./render-graph-schedule.md)** - The persistent schedule inspector window and the `communityshaders.schedule` DevBench tool: batches per queue, barriers, cross-queue waits and their causes
-- **[DCLF architecture](./dclf-architecture.md)** - Drawcall Limit Fix's design: the frame by thread, the scene from engine events to GPU draws, ownership, shading, fades, object classes and views
-- **[DCLF layout](./dclf-layout.md)** - DCLF's code layout: the folders, the extension points, the view and schedule contracts, and the rules `tools/dclf-layout-check.py` enforces
-- **[Engine mirror rule](./engine-mirror.md)** - Engine memory is read only in its write hooks; downstream reads CS records. Where values come from, missing records and strict mode, the live-read census, adding a value, observe mode and the ratchet
-- **[The diagnostic capture](./diagnostic-capture.md)** - What a player's capture zip holds, how to read it, what a crashed session leaves, and how a feature adds to it
-- **[DCLF validation](./dclf-validation.md)** - DCLF's switches, parity checks, diagnostics and probes, how to validate a change, crash triage, and the bugs parity found
-- **[Mod compatibility](./mod-compatibility.md)** - The mods checked, per group: install, load checks without CS, categories, and the `src/Compat` home
-- **[External mod requirements](./external-mod-requirements.md)** - Per mod, what it would change for DCLF to draw it without workarounds (RaceMenu first)
-- **[CS plugins API needs](./cs-plugins-api.md)** - What a CS plugins API needs, built on ORG's contributor ABI and SWF: the consumers per mode, the capabilities, the constraints, the `src/Compat` workarounds it would remove, open questions
-- **[Native render thread](./render-thread.md)** - Native mode's render thread: frame snapshots, the game and render halves, where each part lives, the rules that keep it correct, how to test it, and what is open
-- **[Developer tools](./devtools.md)** - Automated game runs: setting up cs-test, reading a run, flicker hunts, page heap and sharing one machine
-- **[Testing](./testing.md)** - The contract between cs-test and the game: configurations, commands, the status file and what a run checks
-- **[DCLF hot reload](./dclf-hot-reload.md)** - How a shader edit reaches the render graph's live pipelines without a restart
-- **[Shader cache](./shader-cache.md)** - The V2 shader store
-- **[ORG FX runtime](./org-fx-runtime.md)** - How Effects11 loads ENB-style `.fx` presets and runs them on the render graph
-- **[Texture streaming](./texture-streaming.md)** - DCLF's texture streaming and its budget
+- **[Engine mirror rule](./engine-mirror.md)** - Engine memory is read only in its write hooks. Where values come from and how to add one
+
+**The render graph**
+
+- **[Writing ORG passes](./org-passes.md)** - How to write and schedule a pass, with examples
+- **[The render graph](./render-graph.md)** - How the graph runs inside the game: anchors, epochs, resources, switches
+- **[Render graph schedule](./render-graph-schedule.md)** - The schedule inspector: batches, barriers and waits
+- **[Porting a feature](./porting-features.md)** - From D3D11 to the graph: what changes, and what usually goes wrong
+
+**The scene renderer (Drawcall Limit Fix, DCLF)**
+
+- **[DCLF architecture](./dclf-architecture.md)** - From engine events to GPU draws: who owns what, on which thread, in what order
+- **[DCLF layout](./dclf-layout.md)** - The folders, the contracts features build on, and the layout rules
+- **[DCLF validation](./dclf-validation.md)** - Switches, parity checks and probes, and how to check a change
+- **[DCLF hot reload](./dclf-hot-reload.md)** - How a shader edit reaches running pipelines
+- **[View sets](./view-sets.md)** - Drawing the scene from your own cameras
+- **[Ray scene](./ray-scene.md)** - The acceleration structure of the world, and how to trace it
+- **[Texture streaming](./texture-streaming.md)** - What is loaded at which size, and the budget
+
+**Shaders**
+
+- **[Shader rules](./shader-rules.md)** - Correctness and performance, per GPU generation
+- **[Shader workflow](./shader-workflow.md)** - Fast iteration and validation
+- **[Shader cache](./shader-cache.md)** - Where compiled shaders are kept, and when they are thrown away
+- **[ORG FX runtime](./org-fx-runtime.md)** - How Effects11 runs ENB-style `.fx` presets
+
+**Working on it**
+
+- **[Debugging](./debugging.md)** - Start here when something looks wrong, is slow or crashes
+- **[Diagnostic capture](./diagnostic-capture.md)** - What a user's capture holds, and how to read it
+- **[Developer tools](./devtools.md)** - Automated game runs with cs-test
+- **[Testing](./testing.md)** - The contract between cs-test and the game
+- **[Nsight Perf](./nsight-perf.md)** - GPU hardware counters per render pass
+- **[Build speed](./build-speed.md)** - Why incremental builds are fast, and the rules that keep them so
+- **[Mod compatibility](./mod-compatibility.md)** - What other plugins do to the renderer, how to report writes, known issues
+- **[VSCode setup](./vscode-setup.md)** - IDE configuration, extensions and auto-deploy
 
 ## Subsystems
 

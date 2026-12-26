@@ -8,7 +8,7 @@
 /**
 * @brief New Feature's render graph work: one compute pass that scales the world colour's saturation at PostComposite.
 *
-* Render owner throughout. A setup failure is fatal, since a graph mode has no other path. Keep this header free of ORG and Vulkan
+* Render owner throughout. A setup failure is fatal, since nothing else can draw the effect. Keep this header free of ORG and Vulkan
 * includes.
 */
 class ORGNewFeature : public RenderGraph::Port<ORGNewFeature>
@@ -16,7 +16,7 @@ class ORGNewFeature : public RenderGraph::Port<ORGNewFeature>
 public:
 	static constexpr std::string_view kName = "New Feature";
 
-	/** @brief At SetupResources. @return Whether the graph path runs: false only in plain D3D11, where this feature does nothing. */
+	/** @brief At SetupResources. Always true: a failure stops the game. */
 	bool Setup();
 	~ORGNewFeature();
 
