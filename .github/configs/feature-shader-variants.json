@@ -265,7 +265,5 @@
         "RealRain/DropSkyLight.hlsl",
         "RealRain/Layers.hlsl"
     ],
-    "skip": {
-        "Upscaling/UpscaleVS.hlsl": "included by the pixel shaders for its VS_OUTPUT, never built"
-    }
+    "skip": {}
 }

@@ -90,8 +90,7 @@ public:
 
 	/**
 	 * @brief Before a Bink movie's tiles draw (BSMovie::DrawTiles) with HDR output on: asks the composite to clear the scene first, since
-	 * the movie draws into the UI texture. Nothing with HDR output off. The tile draw's detour calls it, and so does Bink's render-graph
-	 * path for the ticks whose draw it withholds.
+	 * the movie draws into the UI texture. Nothing with HDR output off. Bink's detour of the tile draw calls it.
 	 */
 	void PrepareMovieDraw();
 	/** @brief Clears the UI texture, unless the graph cleared it after this frame's composite. */

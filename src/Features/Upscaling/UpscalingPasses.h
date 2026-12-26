@@ -62,12 +62,6 @@ public:
 	*/
 	bool EvaluateScheduled() const;
 
-	/** @brief The D3D11 handle of the display pair's colour, which the evaluate writes. Null before Setup. */
-	ID3D11Texture2D* DisplayColour() const;
-
-	/** @brief The adopted revision's hudless texture, as D3D11 code reads it. Null while that revision has none. */
-	ID3D11Texture2D* Hudless() const;
-
 	/**
 	* @brief Records the SDK's commands on the native list, a VkCommandBuffer or ID3D12GraphicsCommandList.
 	* Images in order: colour in (kMAIN), colour out, depth, motion vectors, the reactive mask, the transparency mask. False when the SDK refused, which is logged once a label.
@@ -127,8 +121,12 @@ public:
 	/** @brief One line describing a render frame's trace, for the flicker watch's events. "not traced" when the ring holds another frame. */
 	static std::string DescribeFrame(std::uint64_t a_frame);
 
-	/** @brief @return False when nothing was drawn. */
-	bool CopyHudless(ID3D11ShaderResourceView* a_source);
+	/**
+	* @brief Copies the finished frame without the interface for frame generation: the back buffer, or with HDR output on the last HDR
+	* composite, which has the presented 10-bit format. FFX subtracts one from the other. Render thread.
+	* @return False when nothing was drawn.
+	*/
+	bool CopyHudless();
 	~UpscalingPasses();
 
 	struct Impl;

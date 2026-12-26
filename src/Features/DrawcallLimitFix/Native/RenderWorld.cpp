@@ -44,12 +44,14 @@ namespace RenderGraph::Engine::Native
 			// The second window, to the end: the opaque batches end, the water mask, the reflections.
 			const WorldPass::ShiftWindow window;
 			globals::deferred->WorldOpaqueEnd();
-			// The water mask block (SE +0x3C5, AE +0x3B4) runs while the water port has its mask range: the stencil clear, the mask batch, and TAA's form 1 (the engine's ImageSpaceManager +0x1f0 +0x2c, CS's
-			// WorldPass::TaaForm), which the post chain reads and the water blend's test needs.
-			if (DCLF::Features::Water::Indirect::MaskBatchWanted()) {
+			// The water mask block (SE +0x3C5, AE +0x3B4) runs while the water port has its mask range: the stencil clear and the mask batch.
+			// TAA's form is 1 only in a render that ran it, which the water blend's test needs: without the reset, a frame without water
+			// would clear and blend the water histories for nothing.
+			const bool mask = DCLF::Features::Water::Indirect::MaskBatchWanted();
+			WorldPass::SetTaaForm(mask ? 1 : 0);
+			if (mask) {
 				Access::MustTake(Skeleton::ClearDepth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN, D3D11_CLEAR_STENCIL), "the water mask's stencil clear");
 				DCLF::Features::Water::NativeMaskBatch();
-				WorldPass::SetTaaForm(1);
 			}
 			// With flag 0x40, the reflections pass.
 			if (a_flags & 0x40)

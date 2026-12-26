@@ -86,7 +86,6 @@ namespace RenderGraph::Engine::ImageSpace
 					History sun;
 					std::array<Float4, kSlots> slots{};  // the visibility pass's texel positions; a texel not used this frame keeps its last
 					std::uint32_t rotation = 0;          // the kLENSFLAREVIS channel this frame's visibility pass writes
-					std::uint64_t frames = 0, drawn = 0, sprites = 0;
 				};
 
 				State& S()
@@ -319,7 +318,8 @@ namespace RenderGraph::Engine::ImageSpace
 				void Stage(std::size_t a_effect, const RE::BSImagespaceShader* a_shader)
 				{
 					auto& state = IS();
-					EnterScope(ScopeKind::LensFlare);
+					// The batch stays open, so the frame's sprites run in one pass. The composites' scope, next in the chain, runs it.
+					EnterScope(true);
 					if (state.scopeDepth == 0)
 						return;
 					const auto previous = state.current;
@@ -369,7 +369,6 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto* camera = snapshot ? &Snapshot::FrameCamera::View() : nullptr;
 			if (block && block->lensFlares.on && camera && camera->valid) {
 				const auto& in = block->lensFlares;
-				++s.frames;
 				if (Gather(s, in, *camera, Snapshot::Render().frame, lights) != 0) {
 					// The sprites draw into kMAIN.
 					const auto [width, height] = OutputExtent({ WorldScope::LensFlare, Effects::ISLensFlare, 0 });
@@ -414,7 +413,6 @@ namespace RenderGraph::Engine::ImageSpace
 									native.sprite))
 								RenderGraph::Fatal("lens flares", std::format("a sprite: {}", why));
 							Stage(static_cast<std::size_t>(spriteEffect), sprites);
-							++s.sprites;
 						}
 					};
 					flare(nullptr);
@@ -423,7 +421,6 @@ namespace RenderGraph::Engine::ImageSpace
 							flare(&light);
 					native.sprite = {};
 					s.rotation = (s.rotation + 1) & 3;
-					++s.drawn;
 				}
 			}
 		}

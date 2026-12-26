@@ -164,34 +164,19 @@ namespace RenderGraph::Engine::ImageSpace
 		{ Effects::ISCopyDynamicFetchDisabled, "ISCopyDynamicFetchDisabled", "ISCopy.hlsl", 1, 0b1, 1, 0, false },
 		{ Effects::ISCopyCustomViewport, "ISCopyCustomViewport", "ISCopy.hlsl", 1, 0b1, 1, 0, false },
 		{ Effects::ISCopyGrayScale, "ISCopyGrayScale", "ISCopy.hlsl", 1, 0b1, 1, 0, false },
-		// These copies change coordinates in the vertex shader. ISCopy.hlsl's ORG vertex stage does the same.
-		{ Effects::ISCopyScaleBias, "ISCopyScaleBias", "ISCopy.hlsl", 1, 0b1, 1, 0, false, 1, false, false, false, true },
-		{ Effects::ISCopyTextureMask, "ISCopyTextureMask", "ISCopy.hlsl", 1, 0b1, 1, 0, false, 1, false, false, false, true },
 		// t0 image, t1 its blurred copy.
 		{ Effects::ISDoubleVision, "ISDoubleVision", "ISDoubleVision.hlsl", 2, 0b11, 2, 0, false },
 		// Water displacement simulation. The ripple makers draw one quad per ripple.
 		{ Effects::ISWaterDisplacementClearSimulation, "ISWaterDisplacementClearSimulation", "ISWaterDisplacement.hlsl", 0, 0, 0 },
 		{ Effects::ISWaterDisplacementTexOffset, "ISWaterDisplacementTexOffset", "ISWaterDisplacement.hlsl", 1, 0b1, 1 },
 		{ Effects::ISWaterWadingHeightmap, "ISWaterWadingHeightmap", "ISWaterDisplacement.hlsl", 1, 0b1, 1 },
-		{ Effects::ISWaterRainHeightmap, "ISWaterRainHeightmap", "ISWaterDisplacement.hlsl", 1, 0b1, 1 },
-		{ Effects::ISWaterBlendHeightmaps, "ISWaterBlendHeightmaps", "ISWaterDisplacement.hlsl", 2, 0b11, 2 },
-		{ Effects::ISWaterSmoothHeightmap, "ISWaterSmoothHeightmap", "ISWaterDisplacement.hlsl", 1, 0b1, 1 },
-		{ Effects::ISWaterDisplacementNormals, "ISWaterDisplacementNormals", "ISWaterDisplacement.hlsl", 1, 0b1, 1 },
 		{ Effects::ISWaterDisplacementWadingRipple, "ISWaterDisplacementWadingRipple", "ISWaterDisplacement.hlsl", 0, 0, 0, 0, false, 1, false,
 			false, true },
-		{ Effects::ISWaterDisplacementRainRipple, "ISWaterDisplacementRainRipple", "ISWaterDisplacement.hlsl", 0, 0, 0, 0, false, 1, false,
-			false, true },
 		{ Effects::ISCompositeVolumetricLighting, "ISCompositeVolumetricLighting", "ISCompositeLensFlareVolumetricLighting.hlsl", 2, 0b01, 2 },
-		// The SSR mask's compute downsample, at reflection divider 4.
-		{ Effects::ISDownsampleIgnoreBrightestCS, "ISDownsampleIgnoreBrightestCS", "ISDownsampleCS.hlsl", 3, 0b001, 3, 0, true },
 		// Lens flares (SE 100274, in RenderWorldPostProcess). The visibility pass reads depth and writes a texel per light into
 		// kLENSFLAREVIS. Each sprite draws the engine's sprite quad: t0 is its loaded texture, read by heap index, t1 the visibility.
 		{ Effects::ISLensFlareVisibility, "ISLensFlareVisibility", "LensFlare.hlsl", 1, 0b1, 1, 0, false },
 		{ Effects::ISLensFlare, "ISLensFlare", "ISLensFlare.hlsl", 2, 0b11, 1, 0, false, 1, false, false, true, true, false, 0b01 },
-		// t0 source, t1 indirect lighting.
-		{ Effects::ISSILComposite, "ISSILComposite", "ISSILComposite.hlsl", 2, 0b11, 2 },
-		// t0 depth, t1 normals, t2 motion vectors, t3 emissive, t4 accumulated indirect lighting.
-		{ Effects::ISSILRawInd, "ISSILRawInd", "ISSILRawInd.hlsl", 5, 0b11111, 5 },
 		{ Effects::ISSAOCameraZ, "ISSAOCameraZ", "ISSAOCameraZ.hlsl", 1, 0b1, 1 },
 		{ Effects::ISMinify, "ISMinify", "ISSAOMinify.hlsl", 1, 0b1, 1 },
 		{ Effects::ISMinifyContrast, "ISMinifyContrast", "ISSAOMinify.hlsl", 1, 0b1, 1 },
@@ -200,11 +185,11 @@ namespace RenderGraph::Engine::ImageSpace
 		{ Effects::ISSAORawAONoTemporal, "ISSAORawAONoTemporal", "ISSAORawAO.hlsl", 4, 0b0011, 4 },
 		{ Effects::ISSAOBlurH, "ISSAOBlurH", "ISSAOBlur.hlsl", 1, 0b1, 1 },
 		{ Effects::ISSAOBlurV, "ISSAOBlurV", "ISSAOBlur.hlsl", 1, 0b1, 1 },
-		// t0 source, t1 kSAO, t2 depth, t3 SSR mask, t4 snow specular alpha, t5 shadow mask, t6 reflections.
+		// t0 source, t1 kSAO, t2 depth, t3 SSR mask, t6 reflections. t4 and t5 are not read.
 		// CS's IBL and fog headers also read their features' outputs.
-		{ Effects::ISSAOCompositeSAO, "ISSAOCompositeSAO", "ISSAOComposite.hlsl", 7, 0b1101111, 7, 0, false, 1, true },
-		{ Effects::ISSAOCompositeFog, "ISSAOCompositeFog", "ISSAOComposite.hlsl", 7, 0b1101101, 7, 0, false, 1, true },
-		{ Effects::ISSAOCompositeSAOFog, "ISSAOCompositeSAOFog", "ISSAOComposite.hlsl", 7, 0b1101111, 7, 0, false, 1, true },
+		{ Effects::ISSAOCompositeSAO, "ISSAOCompositeSAO", "ISSAOComposite.hlsl", 7, 0b1001111, 7, 0, false, 1, true },
+		{ Effects::ISSAOCompositeFog, "ISSAOCompositeFog", "ISSAOComposite.hlsl", 7, 0b1001101, 7, 0, false, 1, true },
+		{ Effects::ISSAOCompositeSAOFog, "ISSAOCompositeSAOFog", "ISSAOComposite.hlsl", 7, 0b1001111, 7, 0, false, 1, true },
 		// The compute SAO (Main::Draw, SE 100526 / AE 107252). Depth to the first three camera Z mips (u0 to u2), the raw AO from
 		// t0 camera Z, t1 the other history and t2 motion vectors, then the two blur passes.
 		{ Effects::ISSAOCameraZAndMipsCS, "ISSAOCameraZAndMipsCS", "ISSAOCameraZAndMipsCS.hlsl", 1, 0b1, 0, 0, true, 3 },
@@ -234,8 +219,6 @@ namespace RenderGraph::Engine::ImageSpace
 		// Reads depth at t1 (DEPTH_THRESHOLD).
 		{ Effects::ISDepthOfFieldBlurHCS, "ISDepthOfFieldBlurHCS", "ISBlurCS.hlsl", 2, 0b11, 2, 0, true },
 		{ Effects::ISDepthOfFieldBlurVCS, "ISDepthOfFieldBlurVCS", "ISBlurCS.hlsl", 2, 0b11, 2, 0, true },
-		{ Effects::ISParallaxMaskBlurHCS, "ISParallaxMaskBlurHCS", "ISBlurCS.hlsl", 2, 0b01, 2, 0, true },
-		{ Effects::ISParallaxMaskBlurVCS, "ISParallaxMaskBlurVCS", "ISBlurCS.hlsl", 2, 0b01, 2, 0, true },
 		// t0 to u0, no sampler. Main::RenderWaterEffects' flow copies read their source by heap index.
 		{ Effects::ISCopySubRegionCS, "ISCopySubRegionCS", "ISCopySubRegionCS.hlsl", 1, 0b1, 0, 0, true },
 		// t0 image, t1 water history, t2 motion vectors, t3 depth, t4 water mask. Writes kMAIN and the next history.
@@ -250,14 +233,6 @@ namespace RenderGraph::Engine::ImageSpace
 		{ Effects::ISLocalMap, "ISLocalMap", "ISLocalMap.hlsl", 1, 0b1, 1, 0, false },
 		// Sixteen loaded tint masks, read by heap index from the latch.
 		{ Effects::ISAlphaBlend, "ISAlphaBlend", "ISAlphaBlend.hlsl", 16, 0xFFFF, 16, 0, false, 1, false, false, false, false, false, 0xFFFF },
-		// t0 blurred reflections, t1 water mask, t2 image.
-		{ Effects::ISApplyReflections, "ISApplyReflections", "ISApplyReflections.hlsl", 3, 0b111, 3, 0, false },
-		// The directional form reads all eight slots. The plain form has no light, the menu form no SAO or shadow mask.
-		{ Effects::ISLightingComposite, "ISLightingComposite", "ISLightingComposite.hlsl", 8, 0xFF, 8, 0, false },
-		{ Effects::ISLightingCompositeNoDirectionalLight, "ISLightingCompositeNoDirectionalLight", "ISLightingComposite.hlsl", 8, 0b10011111, 8, 0,
-			false },
-		{ Effects::ISLightingCompositeMenu, "ISLightingCompositeMenu", "ISLightingComposite.hlsl", 8, 0b01110111, 8, 0, false },
-		{ Effects::ISUpsampleDynamicResolution, "ISUpsampleDynamicResolution", "ISUpsampleDynamicResolution.hlsl", 1, 0b1, 1, 0, false },
 		{ Effects::ISMap, "ISMap", "ISMap.hlsl", 0, 0, 0, 0, false, 1, false, false, false, false, true },
 		{ Effects::ISNoiseScrollAndBlend, "ISNoiseScrollAndBlend", "ISNoise.hlsl", 0, 0, 0, 0, false, 1, false, false, false, false, true },
 		{ Effects::ISNoiseNormalmap, "ISNoiseNormalmap", "ISNoise.hlsl", 0, 0, 0, 0, false, 1, false, false, false, false, true },
@@ -394,23 +369,6 @@ namespace RenderGraph::Engine::ImageSpace
 		std::vector<Pending> batch;
 	};
 
-	/** @brief Engine functions whose ImageSpace draws are batched. The batch runs at the scope's end at the latest. */
-	enum class ScopeKind : std::uint32_t
-	{
-		Composites,   // 99024 / 105675
-		HDR,          // 100465 / 107183
-		SSAO,         // 100520 / 107245
-		Reflections,  // 100428 / 107146
-		Effect,
-		FlowMap,
-		Water,  // 31385 / 32176
-		// The compute SAO (100526 / 107252), from Main::Draw after the world render.
-		SaoCs,
-		// A lens flare draw (SE 100274). Its batch stays open: the sprites share one pass, which opens once a run.
-		LensFlare,
-		Count
-	};
-
 	struct ImageSpaceState
 	{
 		bool installed = false;
@@ -427,7 +385,7 @@ namespace RenderGraph::Engine::ImageSpace
 		std::map<std::uint32_t, D3D11_DEPTH_STENCIL_DESC> depthDescs;
 		const ID3D11Texture2D* publishedFlowMap = nullptr;
 		const RE::NiSourceTexture* setupFlowMap = nullptr;  // MakeFlowMap's, with a reference of its own
-		std::uint32_t scope = 0;
+		bool keepOpen = false;                              // the outermost scope leaves its batch for the next flush
 		std::uint32_t frame = UINT32_MAX;
 		std::uint32_t scopeDepth = 0;
 		std::optional<EffectScope> current;
@@ -438,7 +396,7 @@ namespace RenderGraph::Engine::ImageSpace
 		bool saoCsRan = false;
 		std::array<PostClient, 11> post{};
 		std::vector<std::shared_ptr<const void>> postKeep;
-		std::uint64_t taken = 0, batches = 0, lost = 0;
+		std::uint64_t taken = 0, batches = 0;
 	};
 
 	ImageSpaceState& IS();
@@ -491,8 +449,6 @@ namespace RenderGraph::Engine::ImageSpace
 	FrameAnchors::Texture ImportOf(std::int32_t a_name);
 
 	rhi::Format RtvFormatOf(std::int32_t a_name, const FrameAnchors::Texture& a_import);
-
-	bool FlowCopyBound();
 
 	/** @brief ISReflectionsRayTracing with ENABLESSR (Dynamic Cubemaps' EnabledSSR). The only feature define an effect's key carries. */
 	inline constexpr std::uint32_t kSsrPermutation = 1;

@@ -236,7 +236,9 @@ namespace
 			if (!globals::features::hdrDisplay.outputTexture)
 				return src;
 			// Generated frames are made by the presenter, after the back buffer: the back buffer is the composite.
+			// Only the present copy writes the swap chain's buffer, after every capture point, so the pass reads kFRAMEBUFFER's slot.
 			src.texture = ResolveDisplayedBackBuffer(holder);
+			src.engineTarget = static_cast<std::int32_t>(RE::RENDER_TARGETS::kFRAMEBUFFER);
 			src.description = "Swap chain back buffer (display composite)";
 			src.importName = "screenshot.back-buffer";
 			return src;

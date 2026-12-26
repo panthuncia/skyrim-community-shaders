@@ -37,7 +37,6 @@ namespace RenderGraph::Frame::PostChain
 		constexpr REL::RelocationID kAdaptTarget{ 513465, 391303 };
 		constexpr REL::RelocationID kLuminanceStopAt2{ 513488, 391336 };
 		constexpr REL::RelocationID kLuminanceStopOverride{ 528106, 415051 };
-		constexpr REL::RelocationID kLuminanceParity{ 528109, 415054 };
 
 		// RenderWorld scope state. The minify loop in RenderSSAO (100520 / 107245) runs levels 1 to count - 1.
 		constexpr REL::RelocationID kSaoLevels{ 528105, 415050 };
@@ -124,9 +123,9 @@ namespace RenderGraph::Frame::PostChain
 
 	void RunEndOfFrame(std::int32_t a_source, std::int32_t a_final)
 	{
-		Engine::ImageSpace::OnEndOfFrame(true, a_source, a_final);
+		Engine::ImageSpace::OnEndOfFrame(true, a_final);
 		Engine::ImageSpace::WorldEndOfFrame(a_source, a_final);
-		Engine::ImageSpace::OnEndOfFrame(false, 0, 0);
+		Engine::ImageSpace::OnEndOfFrame(false);
 		// The post chain's steps end here. A later tap at their anchors, such as a menu scene's tonemap, is not the world's.
 		FrameAnchors::EndWorldSteps(SegmentId::Ui);
 	}
@@ -208,11 +207,6 @@ namespace RenderGraph::Frame::PostChain
 	std::uint32_t LuminanceLevels()
 	{
 		return Levels();
-	}
-
-	std::uint32_t LuminanceParity()
-	{
-		return static_cast<std::uint32_t>(Global<std::int32_t>(kLuminanceParity)) & 1u;
 	}
 
 	std::uint32_t VolumetricParity()

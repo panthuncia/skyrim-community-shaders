@@ -1,9 +1,7 @@
 #include "EnginePorts/Bink/Bink.h"
-#include "RenderGraph/Native/Native.h"
 #include "Snapshot/EngineReads.h"
 
 #include "EnginePorts/Bink/BinkGraph.h"
-#include "EnginePorts/LoadingScreen/LoadingScreen.h"
 #include "Features/HDRDisplay.h"
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
@@ -272,15 +270,11 @@ namespace RenderGraph::Engine::Bink
 			static void thunk(const void* a_set)
 			{
 				auto* tick = t_tick;
-				bool graph = false;
-				if (tick && tick->movie && !tick->lags && a_set == tick->set) {
-					// A graph tick does not call through HDR Display's detour of this function, so its preparation is done here.
-					// The tiles go where the interface draws (Engine::UiTargets): with HDR on, the UI texture the composite reads.
-					if (auto& hdr = globals::features::hdrDisplay; hdr.loaded)
-						hdr.PrepareMovieDraw();
-					graph = Graph::Queue(tick->movie);
-				}
-				if (graph) {
+				// The tiles go where the interface draws (Engine::UiTargets): with HDR on, the UI texture the composite reads. The scene
+				// below is cleared for a tick that lags too, so it does not show through.
+				if (auto& hdr = globals::features::hdrDisplay; hdr.loaded)
+					hdr.PrepareMovieDraw();
+				if (tick && tick->movie && !tick->lags && a_set == tick->set && Graph::Queue(tick->movie)) {
 					GraphDrew(a_set);
 					return;
 				}
@@ -390,5 +384,8 @@ namespace RenderGraph::Engine::Bink
 		stl::detour_thunk<CreateTileTextures>(REL::RelocationID(87904, 90275));
 		stl::detour_thunk<FreeTiles>(REL::RelocationID(87905, 90276));
 		stl::detour_thunk<ClosePlayer>(REL::RelocationID(87891, 90260));
+		if (!PlayerTick::func.address() || !LockTexture::func.address() || !UnlockTexture::func.address() || !DrawTiles::func.address() ||
+			!CreateTileTextures::func.address() || !FreeTiles::func.address() || !ClosePlayer::func.address())
+			RenderGraph::Fatal("Bink", "a function of the movie player could not be hooked, so movies would not be drawn");
 	}
 }

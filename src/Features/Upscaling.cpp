@@ -1,5 +1,4 @@
 #include "Upscaling.h"
-#include "DrawcallLimitFix.h"
 #include "RenderGraph/Frame/PostChain.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
@@ -8,7 +7,6 @@
 #include "../I18n/I18n.h"
 #include "Diagnostics/Capture/Helpers.h"
 #include "EngineFixes/AutoDynamicResolutionFix.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "HDRDisplay.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
@@ -21,7 +19,7 @@
 #include "State.h"
 #include "Testing/Providers/Providers.h"
 #include "Upscaling/FrameGenController.h"
-#include "Upscaling/FramePresenter.h"
+#include "Upscaling/NativePresenter.h"
 #include "Upscaling/PresentationRevision.h"
 #include "Upscaling/Streamline.h"
 #include "Upscaling/UpscalingPasses.h"
@@ -155,7 +153,7 @@ static bool DrawStepper(const char* a_label, int* a_index, const std::vector<con
 
 static bool DrawToggleStepper(const char* a_label, bool* a_value, bool a_disabled = false)
 {
-	const std::vector<const char*> onOff = { "Off", "On" };
+	const std::vector<const char*> onOff = { T(TKEY("off"), "Off"), T(TKEY("on"), "On") };
 	int idx = *a_value ? 1 : 0;
 	if (DrawStepper(a_label, &idx, onOff, a_disabled)) {
 		*a_value = (idx == 1);
@@ -221,7 +219,7 @@ void Upscaling::DrawSettings()
 
 	ImGui::SeparatorText(T(TKEY("upscaling_header"), "Upscaling"));
 	{
-		std::vector<const char*> techLabels = { "Off", T(TKEY("method_taa"), "TAA"), "FSR" };
+		std::vector<const char*> techLabels = { T(TKEY("off"), "Off"), T(TKEY("method_taa"), "TAA"), "FSR" };
 		std::vector<UpscaleMethod> techMethods = { UpscaleMethod::kNONE, UpscaleMethod::kTAA, UpscaleMethod::kFSR };
 		if (xessAvailable) {
 			techLabels.push_back("XeSS");
@@ -360,7 +358,7 @@ void Upscaling::DrawSettings()
 
 	if (reflexAvailable) {
 		ImGui::SeparatorText(T(TKEY("ll_header"), "Low Latency"));
-		const std::vector<const char*> reflexStates = { "Off", "On", T(TKEY("reflex_on_boost"), "On + Boost") };
+		const std::vector<const char*> reflexStates = { T(TKEY("off"), "Off"), T(TKEY("on"), "On"), T(TKEY("reflex_on_boost"), "On + Boost") };
 		const bool fgForcesReflex = IsFrameGenerationActive() &&
 		                            (GetFrameGenMethod() == FrameGenMethod::kDLSSG || GetFrameGenMethod() == FrameGenMethod::kFSR);
 		if (fgForcesReflex) {
@@ -619,14 +617,14 @@ uint Upscaling::FrameQualityMode() const
 
 bool Upscaling::IsFrameGenerationActive() const
 {
-	return IsFrameGenerationSelected() && FrameGen::ActivePresenter().Surface().ready;
+	return IsFrameGenerationSelected() && FrameGen::NativePresenter::Get().Surface().ready;
 }
 
 bool Upscaling::IsFrameGenerationSelected() const
 {
 	if (!loaded || !settings.frameGeneration)
 		return false;
-	if (!FrameGen::ActivePresenter().Available())
+	if (!FrameGen::NativePresenter::Get().Available())
 		return false;
 	auto fgMethod = GetFrameGenMethod();
 	if (fgMethod == FrameGenMethod::kDLSSG)
@@ -643,7 +641,7 @@ void Upscaling::BeginRenderFrame()
 
 	// The presenter's committed format, for the hudless texture. Written every frame, so only a change is an event. Unknown means
 	// no format is committed yet (at startup, and during a colour space change), so the last one stays.
-	if (const auto surface = FrameGen::ActivePresenter().Surface(); surface.format != rhi::Format::Unknown) {
+	if (const auto surface = FrameGen::NativePresenter::Get().Surface(); surface.format != rhi::Format::Unknown) {
 		DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
 		if (surface.format == rhi::Format::R8G8B8A8_UNorm)
 			format = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -653,11 +651,6 @@ void Upscaling::BeginRenderFrame()
 			format = DXGI_FORMAT_R10G10B10A2_UNORM;
 		RenderGraph::Frame::Vars::Set(RenderGraph::Frame::Vars::PresenterFormat(), { static_cast<std::uint32_t>(format), surface.hdr10 }, "Upscaling::BeginRenderFrame");
 	}
-}
-
-ID3D11Texture2D* Upscaling::UpscaledResource() const
-{
-	return UpscalingPasses::Get().DisplayColour();
 }
 
 int32_t GetJitterPhaseCount(int32_t renderWidth, int32_t displayWidth)
@@ -800,8 +793,6 @@ void Upscaling::SetupResources()
 	Streamline::GetSingleton()->SetNativeDevice(onVulkan ? static_cast<void*>(vulkan.instance) : nullptr,
 		onVulkan ? reinterpret_cast<void*>(vulkan.getInstanceProcAddr) : nullptr, onVulkan ? static_cast<void*>(vulkan.physicalDevice) : nullptr,
 		RenderGraph::Engine::Native::AdapterLuid());
-	// Frame generation's plugins load and unload between a replacement's destroy and create.
-	FrameGen::ActivePresenter().SetTornDown(&Streamline::CompleteSwapchainTeardown);
 	hardwareKnown = true;
 	ApplyHardwareDefaults();
 }
@@ -856,54 +847,40 @@ void Upscaling::Upscale()
 		return;
 
 	auto state = globals::state;
-	auto renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
 	const auto method = FrameUpscaleMethod();
 	// The SDK options are this frame's: the adopted quality, the display size and the pre-exposure (Streamline sets them when
 	// the evaluate records).
 	const uint qualityMode = FrameQualityMode();
 
-	auto& motionVector = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMOTION_VECTOR];
-
 	{
 		state->BeginPerfEvent("Upscaling");
 
-		// Engine target fields can be tripwire handles: Streamline takes the wrapped objects.
-		using RenderGraph::Engine::Tripwire::Unwrap;
-		auto* mainTexture = Unwrap(renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN].texture);
-		auto* depthTexture = Unwrap(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].texture);
-		auto* motionTexture = Unwrap(motionVector.texture);
 		const auto displaySize = Util::DisplaySize();
 		const auto renderSize = Util::RenderSize();
 		auto result = Streamline::EvaluationResult::kFailed;
 
-		auto* upscaled = UpscaledResource();
-		if (upscaled) {
-			switch (method) {
-			case UpscaleMethod::kFSR:
-				result = Streamline::GetSingleton()->EvaluateFSR(
-					mainTexture, upscaled, depthTexture, motionTexture,
-					(uint32_t)renderSize.x, (uint32_t)renderSize.y,
-					(uint32_t)displaySize.x, (uint32_t)displaySize.y,
-					qualityMode, settings.sharpnessFSR, jitter.x, jitter.y);
-				break;
-			case UpscaleMethod::kDLSS:
-				result = Streamline::GetSingleton()->EvaluateDLSS(
-					mainTexture, upscaled, depthTexture, motionTexture,
-					(uint32_t)renderSize.x, (uint32_t)renderSize.y,
-					(uint32_t)displaySize.x, (uint32_t)displaySize.y,
-					qualityMode, settings.presetDLSS, jitter.x, jitter.y);
-				break;
-			case UpscaleMethod::kXeSS:
-				result = Streamline::GetSingleton()->EvaluateXeSS(
-					mainTexture, upscaled, depthTexture, motionTexture,
-					(uint32_t)renderSize.x, (uint32_t)renderSize.y,
-					(uint32_t)displaySize.x, (uint32_t)displaySize.y,
-					qualityMode, settings.sharpnessFSR, jitter.x, jitter.y);
-				break;
-			default:
-				result = Streamline::EvaluationResult::kSkipped;
-				break;
-			}
+		switch (method) {
+		case UpscaleMethod::kFSR:
+			result = Streamline::GetSingleton()->EvaluateFSR(
+				(uint32_t)renderSize.x, (uint32_t)renderSize.y,
+				(uint32_t)displaySize.x, (uint32_t)displaySize.y,
+				qualityMode, settings.sharpnessFSR, jitter.x, jitter.y);
+			break;
+		case UpscaleMethod::kDLSS:
+			result = Streamline::GetSingleton()->EvaluateDLSS(
+				(uint32_t)renderSize.x, (uint32_t)renderSize.y,
+				(uint32_t)displaySize.x, (uint32_t)displaySize.y,
+				qualityMode, settings.presetDLSS, jitter.x, jitter.y);
+			break;
+		case UpscaleMethod::kXeSS:
+			result = Streamline::GetSingleton()->EvaluateXeSS(
+				(uint32_t)renderSize.x, (uint32_t)renderSize.y,
+				(uint32_t)displaySize.x, (uint32_t)displaySize.y,
+				qualityMode, jitter.x, jitter.y);
+			break;
+		default:
+			result = Streamline::EvaluationResult::kSkipped;
+			break;
 		}
 
 		// The evaluate's pass runs at the Upscale anchor, which comes after this point (PerformUpscaling).
@@ -1038,11 +1015,8 @@ void Upscaling::AroundEndOfFrame(const std::function<void()>& a_effects)
 
 	if (windowUsable && upscaling.IsFrameGenerationActive()) {
 		const auto fgMethod = upscaling.GetFrameGenMethod();
-		const bool presenterReady = FrameGen::ActivePresenter().Surface().ready;
-		const bool fsrReady = fgMethod != FrameGenMethod::kFSR ||
-		                      FrameGen::Controller::GetSingleton()->IsFSRPresenterReady();
-		if (presenterReady && fsrReady)
-			upscaling.PrepareFrameGeneration(upscaling.CaptureHudlessColor());
+		if (fgMethod != FrameGenMethod::kFSR || FrameGen::Controller::GetSingleton()->IsFSRPresenterReady())
+			upscaling.PrepareFrameGeneration(UpscalingPasses::Get().CopyHudless());
 		else
 			Streamline::NoteFrameGenSkip("the presenter is not ready");
 	} else if (!windowUsable)

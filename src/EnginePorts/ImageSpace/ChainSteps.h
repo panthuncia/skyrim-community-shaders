@@ -102,19 +102,11 @@ namespace RenderGraph::Engine::ImageSpace
 		std::uint16_t lensVisibilityChannel = 0;
 		// The compute SAO's helper (ImageSpaceManager+0x1d0) while its render function runs, else null (SaoCsGuard). Render owner.
 		const std::byte* saoCsHelper = nullptr;
-		// Whether the engine's bindings at each compute SAO dispatch were checked against its step's. Once a session per effect.
-		std::array<bool, 4> saoCsChecked{};
 	};
 
 	ChainSteps& Chain();
 
 	std::uint8_t SlotGroup(std::uint32_t a_slot, bool a_ldr);
-
-	/**
-	* @brief Replays the engine's end-of-frame loop (SE 0x141297410) only to check it against CS's description.
-	* An active effect the schedule lacks is a mismatch unless the frame's description at Begin has it, which a later build brings.
-	*/
-	void CheckEndOfFrame(std::int32_t a_source, std::int32_t a_final);
 
 	inline constexpr std::array<std::string_view, 2> kAdaptedIds{ "ImageSpace::AdaptedLuminance0", "ImageSpace::AdaptedLuminance1" };
 

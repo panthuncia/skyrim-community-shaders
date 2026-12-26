@@ -40,7 +40,6 @@ struct DrawcallLimitFix : Feature
 		bool pending = false;  // the startup gate holds while set, unless shader compilation went to the background
 		std::uint32_t total = 0;
 		std::uint32_t finished = 0;
-		std::uint32_t failed = 0;
 		bool preparing = false;  // the pipelines' shader stages are being read or compiled, and none of the pipelines has finished
 		std::uint32_t stages = 0;
 		std::uint32_t stagesFinished = 0;

@@ -66,7 +66,7 @@
 #include "Features/Skin.h"
 #include "Features/SkySync.h"
 #include "Features/Upscaling.h"
-#include "Features/Upscaling/FramePresenter.h"
+#include "Features/Upscaling/NativePresenter.h"
 #include "Features/Upscaling/Streamline.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -420,6 +420,7 @@ struct IDXGISwapChain_Present
 		// DLSS-G on Vulkan requires SyncInterval 0.
 		{
 			auto& up = globals::features::upscaling;
+			up.PublishPacing();
 			if (up.loaded) {
 				const bool dlssgActive = up.IsFrameGenerationActive() &&
 				                         up.GetFrameGenMethod() == Upscaling::FrameGenMethod::kDLSSG;
@@ -445,7 +446,7 @@ struct IDXGISwapChain_Present
 		// The frame's end, once a frame, after the UI stage's commit (in the present below; after the chain when it did not present): what
 		// DCLF does before the present (its features' Reset, EndFrame, runs after it), then the render graph's service point
 		// (RenderGraphRuntime::ServiceFrameEnd).
-		auto& presenter = FrameGen::ActivePresenter();
+		auto& presenter = FrameGen::NativePresenter::Get();
 		bool frameEndQueued = false;
 		const auto queueFrameEnd = [&] {
 			if (std::exchange(frameEndQueued, true))
@@ -830,13 +831,12 @@ struct BSInputDeviceManager_PollInputDevices
 	{
 		{
 			auto& upscaling = globals::features::upscaling;
-			const bool wantReflex = upscaling.GetEffectiveReflex();
+			const auto pacing = upscaling.PublishedPacing();
+			const bool wantReflex = pacing.reflex;
 			// One limiter: the cap the engine's lock or SSE Display Tweaks would apply after the record is Reflex's too, in
 			// rendered frames. DLSS-G's limit is on the presented cadence (GetRenderedFrameRateLimit), so it is multiplied there.
-			double externalFpsLimit = ExternalLimits::RenderedFrameRateLimit();
-			if (externalFpsLimit > 0.0 && upscaling.IsFrameGenerationActive() && upscaling.GetFrameGenMethod() == Upscaling::FrameGenMethod::kDLSSG)
-				externalFpsLimit *= static_cast<double>(upscaling.GetFrameGenerationFactor());
-			const double renderedFpsLimit = ExternalLimits::Tighter(upscaling.GetRenderedFrameRateLimit(), externalFpsLimit);
+			const double externalFpsLimit = ExternalLimits::RenderedFrameRateLimit() * pacing.externalLimitFactor;
+			const double renderedFpsLimit = ExternalLimits::Tighter(pacing.renderedLimit, externalFpsLimit);
 			// Reflex takes the cap even when its low-latency mode is off. The frame limiter is independent of the mode
 			// (sl_reflex.h: "it can even be used with mode == ReflexMode::eOff"), and it sleeps in the render loop before
 			// simulation. A limiter that waits after the present paces nothing, and a second one beside it causes spikes.

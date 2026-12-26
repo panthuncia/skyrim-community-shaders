@@ -6,7 +6,7 @@
 //    4-6: 1-3, multiply (3; 4, 8; 7)
 //    7 outer shadow (9)                  8 outer highlight (10)            9 outer highlight knockout (14)
 //   10 outer shadow knockout (13)        11-14: 7-10, multiply (11, 12, 16, 15)
-//   15 shadow only (17, 18)              16 highlight only (no slot)       17-18: 15-16, multiply (19, 20; none)
+//   15 shadow only (17, 18)              17 the same, multiply (19, 20)    16, 18 highlight only (no slot, not built)
 //   19 one-pass blur (21)                20 the same, multiply (23)        21 two-dimensional blur (22)  22 multiply (24)
 //   23 colour matrix (25)                24 colour matrix, multiply (26)
 // "Highlight" sums the alpha at +offset into a and at -offset into r: a bevel's two sides.
@@ -73,11 +73,6 @@
 #	define FILTER_TAPS TAPS_BOX
 #	define FILTER_BASE 0
 #	define FILTER_COMBINE COMBINE_SHADOW
-#elif FILTER == 16 || FILTER == 18
-#	define FILTER_CB CB_B
-#	define FILTER_TAPS TAPS_HIGHLIGHT
-#	define FILTER_BASE 0
-#	define FILTER_COMBINE COMBINE_SHADOW
 #elif FILTER == 19 || FILTER == 20
 #	define FILTER_CB CB_C
 #	define FILTER_TAPS TAPS_BLUR1
@@ -97,7 +92,7 @@
 #ifndef FILTER_KNOCKOUT
 #	define FILTER_KNOCKOUT 0
 #endif
-#define FILTER_MULTIPLY (FILTER == 4 || FILTER == 5 || FILTER == 6 || (FILTER >= 11 && FILTER <= 14) || FILTER == 17 || FILTER == 18 || FILTER == 20 || FILTER == 22 || FILTER == 24)
+#define FILTER_MULTIPLY (FILTER == 4 || FILTER == 5 || FILTER == 6 || (FILTER >= 11 && FILTER <= 14) || FILTER == 17 || FILTER == 20 || FILTER == 22 || FILTER == 24)
 
 #include "Scaleform/Filter.hlsli"
 

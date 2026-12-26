@@ -213,15 +213,6 @@ namespace
 
 	FrameAnchors::Texture Import(const ScreenshotPasses::Source& a_source)
 	{
-		// The swap chain's back buffer is written only by the present copy, after every capture point. Once the target set holds
-		// kFRAMEBUFFER, its slot has the frame (HDR's composite included).
-		if (auto* field = RenderGraph::Engine::UiTargets::BackBufferTexture(); field && a_source.texture && !a_source.cleanScene) {
-			winrt::com_ptr<ID3D11Texture2D> swapChainBuffer;
-			if (globals::d3d::swapChain)
-				globals::d3d::swapChain->GetBuffer(0, IID_PPV_ARGS(swapChainBuffer.put()));
-			if (a_source.texture == field || (swapChainBuffer && a_source.texture == swapChainBuffer.get()))
-				return RenderGraph::Engine::UiTargets::Current().backBuffer;
-		}
 		// An engine target is a declared slot whose versions change at a resize, and its field can hold one version's
 		// object for a while (after an adoption). An import of that object would outlive the version once it is released, so the copy
 		// reads the slot. kFRAMEBUFFER's slot is UiTargets' back buffer.

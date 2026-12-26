@@ -32,7 +32,7 @@ namespace RenderGraph::Engine::ImageSpace
 		struct State
 		{
 			bool computeRows = false;                                                 // a compute step's CS b0 rows are these (the native post chain), not the engine's buffer
-			ID3D11ShaderResourceView* flowSource = nullptr;                           // a flow copy's source (native water work), not the shadow state's
+			ID3D11ShaderResourceView* flowSource = nullptr;                           // a flow copy's source
 			const std::array<ID3D11ShaderResourceView*, kMaxSlots>* masks = nullptr;  // a face tint bake's mask views (StageFaceTint)
 			Rows rows;
 			const RE::BSImagespaceShader* shader = nullptr;  // the step's shader, while armed
@@ -45,14 +45,13 @@ namespace RenderGraph::Engine::ImageSpace
 				ID3D11ShaderResourceView* view = nullptr;  // a loaded texture, unwrapped
 				std::int32_t target = -1;                  // or an engine target
 			} sprite;
-			// The rows already in the ring: an explicit step's PS b2 as its setter bound it. Null to upload rows.
+			// The rows already in the ring, which the ripples' draw puts there itself. Null to upload rows.
 			Constants::Location rowsAt;
 			std::size_t effect = 0;
 			// The PerFrame bytes uploaded last, reused while they do not change.
 			std::array<std::byte, kFrameBytes> frame{};
 			Constants::Location frameAt;
 			std::uint64_t frameAtFrame = ~0ull;
-			std::uint64_t taken = 0;
 		};
 
 		State& Get();
@@ -79,13 +78,6 @@ namespace RenderGraph::Engine::ImageSpace
 		* name the shader lists (+0x160), each at its offset in the pixel shader's table. None when the shader's +0x1A0 is set.
 		*/
 		const char* BuildRows(const RE::BSImagespaceShader& a_shader, const void* a_param, Rows& a_out);
-
-		/**
-		* @brief An explicit step's rows (the SAO family, SSR): its per-shader setter (ISMinify's at AE 0x14151f710 and the rest) maps an
-		* engine pool buffer, copies its struct and binds it at PS b2 on the context before the explicit Render. The capture tracks that
-		* bind and answers the map from CS memory, so the rows are read here without applying the engine's state.
-		*/
-		const char* BoundRows(Rows& a_out);
 
 		/**
 		* @brief A lens flare sprite's draw as the generic SetupGeometry (AE 0x1414f8500) and RenderPassImmediately would make it into an

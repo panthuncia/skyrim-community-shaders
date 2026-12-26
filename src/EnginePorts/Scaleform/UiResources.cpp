@@ -35,13 +35,11 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		// GImage formats.
 		constexpr std::uint32_t kImageARGB = 1;
 		constexpr std::uint32_t kImageRGB = 2;
-		constexpr std::uint32_t kImageL8 = 8;
 		constexpr std::uint32_t kImageA8 = 9;
 		constexpr std::uint32_t kImageDXT1 = 10;
 		constexpr std::uint32_t kImageDXT3 = 11;
 		constexpr std::uint32_t kImageDXT5 = 12;
 		constexpr std::uint32_t kImageDepthStencil = 0x12E;  // InitDynamicTexture's depth-stencil format
-		constexpr std::uint32_t kImageP8 = 100;
 		// ImageTexUsage.
 		constexpr std::uint32_t kUsageMap = 0x20;
 		constexpr std::uint32_t kUsageRenderTarget = 0x40;
@@ -98,16 +96,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		// The stream an upload made now belongs to: the open one, or the next.
 		std::atomic<std::uint64_t> g_uploadSequence{ 1 };
 
-		struct Stats
-		{
-			std::atomic<std::uint64_t> textures{ 0 }, targets{ 0 }, live{ 0 }, uploads{ 0 }, uploadBytes{ 0 }, applied{ 0 }, versions{ 0 };
-		};
-
-		Stats& Counts()
-		{
-			static Stats s_stats;
-			return s_stats;
-		}
+		std::atomic<std::uint64_t> g_newVersions{ 0 };
 
 		/** @brief The live CS textures, for the census. A texture is in it from CreateTexture to its destructor. */
 		struct Registry
@@ -233,58 +222,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			return true;
 		}
 
-		/** @brief GImageBase::GetMipMapLevelData (SE 0x140f65eb0): a level's data, size and pitch. Null past the image. */
-		const std::uint8_t* LevelData(const RE::GImageBase& a_image, std::uint32_t a_level, std::uint32_t& a_width, std::uint32_t& a_height, std::uint32_t& a_pitch)
-		{
-			const std::uint32_t format = a_image.format.underlying();
-			a_width = a_image.width;
-			a_height = a_image.height;
-			a_pitch = a_image.pitch;
-			if (a_image.mipMapCount < a_level)
-				return nullptr;
-			const std::uint8_t* data = a_image.data;
-			for (std::uint32_t i = 0; i < a_level; ++i) {
-				std::uint64_t size = 0;
-				const std::uint32_t blocksX = (std::max)((a_width + 3) >> 2, 1u), blocksY = (std::max)((a_height + 3) >> 2, 1u);
-				if (format == kImageDXT1)
-					size = std::uint64_t(blocksX) * blocksY * 8;
-				else if (format == kImageDXT3 || format == kImageDXT5)
-					size = std::uint64_t(blocksX) * blocksY * 16;
-				else if (format == kImageARGB)
-					size = std::uint64_t(a_width) * 4 * a_height;
-				else if (format == kImageRGB)
-					size = std::uint64_t(((a_width + 1) * 3) & ~3u) * a_height;
-				else if (format == kImageL8 || format == kImageA8 || format == kImageP8)
-					size = std::uint64_t(a_width) * a_height;
-				data += size;
-				a_width = (std::max)(a_width >> 1, 1u);
-				a_height = (std::max)(a_height >> 1, 1u);
-				a_pitch >>= 1;
-			}
-			if (a_level && data >= a_image.data + a_image.dataSize)
-				return nullptr;
-			return data;
-		}
-
-		/** @brief The D3D1x renderer's A8 mip step (SE 0x140f60df0): a 2x2 box filter when both sides halve exactly, else the bytes as they are. */
-		std::vector<std::uint8_t> HalveA8(const std::vector<std::uint8_t>& a_level, std::uint32_t& a_width, std::uint32_t& a_height)
-		{
-			const std::uint32_t width = (std::max)(a_width >> 1, 1u), height = (std::max)(a_height >> 1, 1u);
-			std::vector<std::uint8_t> out(std::size_t(width) * height);
-			if (width * 2 == a_width && height * 2 == a_height) {
-				for (std::uint32_t y = 0; y < height; ++y)
-					for (std::uint32_t x = 0; x < width; ++x) {
-						const std::uint8_t* p = a_level.data() + std::size_t(y) * 2 * a_width + std::size_t(x) * 2;
-						out[std::size_t(y) * width + x] = static_cast<std::uint8_t>((p[0] + p[1] + p[a_width] + p[a_width + 1]) >> 2);
-					}
-			} else {
-				std::memcpy(out.data(), a_level.data(), (std::min)(out.size(), a_level.size()));
-			}
-			a_width = width;
-			a_height = height;
-			return out;
-		}
-
 		std::uint32_t BytesPerPixel(DXGI_FORMAT a_format)
 		{
 			return a_format == DXGI_FORMAT_A8_UNORM ? 1u : 4u;
@@ -292,9 +229,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 
 		void Queue(Upload a_upload)
 		{
-			auto& counts = Counts();
-			counts.uploads.fetch_add(1, std::memory_order_relaxed);
-			counts.uploadBytes.fetch_add(a_upload.bytes.size(), std::memory_order_relaxed);
 			auto& uploads = UiResources::Queue();
 			std::scoped_lock lock(uploads.mutex);
 			uploads.queue.push_back(std::move(a_upload));
@@ -348,7 +282,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 				a_texture.texture = made.detach();
 				a_texture.view = view.detach();
 			}
-			Counts().versions.fetch_add(1, std::memory_order_relaxed);
+			g_newVersions.fetch_add(1, std::memory_order_relaxed);
 			return true;
 		}
 
@@ -364,13 +298,15 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			}
 			ReleaseData(*a_self);
 			FreeHandlers(a_self->multipleHandlers, a_self->handlers);
-			Counts().live.fetch_sub(1, std::memory_order_relaxed);
 			if (a_flags & 1)
 				delete a_self;
 			return a_self;
 		}
 
-		/** @brief InitTexture (slot 1, SE 0x140f602c0): the image's levels, converted as the D3D1x renderer converts them. */
+		/**
+		 * @brief InitTexture (slot 1, SE 0x140f602c0): the image's top level, converted as the D3D1x renderer converts it. The UI's
+		 * samplers read no other level.
+		 */
 		bool TextureInit(Texture* a_self, const RE::GImageBase* a_image, std::uint32_t)
 		{
 			a_self->made = static_cast<std::uint8_t>(TextureMade::Image);
@@ -408,11 +344,11 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 				a_self->failed = static_cast<std::uint8_t>(TextureFailure::Format);
 				return false;
 			}
-			std::vector<std::vector<std::uint8_t>> owned;
-			std::vector<D3D11_SUBRESOURCE_DATA> data;
+			std::vector<std::uint8_t> rgba;
+			D3D11_SUBRESOURCE_DATA data{ image.data, image.pitch, 0 };
 			if (format == kImageRGB) {
-				// One RGBA level with opaque alpha, whatever levels the image has.
-				auto& rgba = owned.emplace_back(std::size_t(image.width) * 4 * image.height);
+				// RGBA with opaque alpha.
+				rgba.resize(std::size_t(image.width) * 4 * image.height);
 				for (std::uint32_t y = 0; y < image.height; ++y) {
 					const std::uint8_t* from = image.data + std::size_t(y) * image.pitch;
 					std::uint8_t* to = rgba.data() + std::size_t(y) * image.width * 4;
@@ -423,50 +359,18 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 						to[3] = 0xFF;
 					}
 				}
-				data.push_back({ rgba.data(), image.width * 4, 0 });
-			} else if ((format >= kImageDXT1 && format <= kImageDXT5) || image.mipMapCount > 1) {
-				const std::uint32_t levels = (std::max)(image.mipMapCount, 1u);
-				for (std::uint32_t level = 0; level < levels; ++level) {
-					std::uint32_t width = 0, height = 0, pitch = 0;
-					const auto* bytes = LevelData(image, level, width, height, pitch);
-					if (!bytes) {
-						a_self->failed = static_cast<std::uint8_t>(TextureFailure::Levels);
-						return false;
-					}
-					data.push_back({ bytes, pitch, 0 });
-				}
-			} else if (format == kImageA8) {
-				// A one-level alpha image gets the full chain, each level a box filter of the one before.
-				std::uint32_t width = image.width, height = image.height;
-				auto& top = owned.emplace_back(std::size_t(width) * height);
-				for (std::uint32_t y = 0; y < height; ++y)
-					std::memcpy(top.data() + std::size_t(y) * width, image.data + std::size_t(y) * image.pitch, width);
-				std::uint32_t levels = 1;
-				for (std::uint32_t w = width, h = height; w > 1 || h > 1; w >>= 1, h >>= 1)
-					++levels;
-				owned.reserve(levels);
-				for (std::uint32_t level = 1; level < levels; ++level) {
-					auto next = HalveA8(owned.back(), width, height);
-					owned.push_back(std::move(next));
-				}
-				width = image.width;
-				for (const auto& level : owned) {
-					data.push_back({ level.data(), width, 0 });
-					width = (std::max)(width >> 1, 1u);
-				}
-			} else {
-				data.push_back({ image.data, image.pitch, 0 });
+				data = { rgba.data(), image.width * 4, 0 };
 			}
 			a_self->desc = {};
 			a_self->desc.Width = image.width;
 			a_self->desc.Height = image.height;
-			a_self->desc.MipLevels = static_cast<UINT>(data.size());
+			a_self->desc.MipLevels = 1;
 			a_self->desc.ArraySize = 1;
 			a_self->desc.Format = dxgi;
 			a_self->desc.SampleDesc.Count = 1;
 			a_self->desc.Usage = D3D11_USAGE_DEFAULT;
 			a_self->desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-			if (!Make(*a_self, data.data(), true))
+			if (!Make(*a_self, &data, true))
 				return false;
 			DataChanged(*a_self);
 			return true;
@@ -520,7 +424,8 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		 */
 		void TextureUpdate(Texture* a_self, std::int32_t a_level, std::int32_t a_count, const RE::GTexture::UpdateRect* a_rects, const RE::GImageBase* a_image)
 		{
-			if (!a_self->texture || a_count <= 0 || !a_rects || !a_image)
+			// An image texture has its top level only.
+			if (!a_self->texture || a_count <= 0 || !a_rects || !a_image || a_level < 0 || static_cast<UINT>(a_level) >= a_self->desc.MipLevels)
 				return;
 			const std::uint32_t format = a_image->format.underlying();
 			if (format >= kImageDXT1 && format <= kImageDXT5)
@@ -707,7 +612,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			Release(a_self->depth);
 			Release(a_self->target);
 			FreeHandlers(a_self->multipleHandlers, a_self->handlers);
-			Counts().live.fetch_sub(1, std::memory_order_relaxed);
 			if (a_flags & 1)
 				delete a_self;
 			return a_self;
@@ -756,6 +660,10 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		const auto textureVtable = REL::RelocationID(292188, 243114).address();
 		std::memcpy(g_textureVtable.data(), reinterpret_cast<void* const*>(textureVtable) - 1, sizeof(g_textureVtable));
 		std::memcpy(g_targetVtable.data(), reinterpret_cast<void* const*>(textureVtable + kTargetVtableOffset) - 1, sizeof(g_targetVtable));
+		// The target's vtable is found by its distance from the texture's, so both are checked by a function each must hold.
+		if (g_textureVtable[1 + 3] != reinterpret_cast<void*>(REL::RelocationID(82940, 85058).address()) ||
+			g_targetVtable[1 + 1] != reinterpret_cast<void*>(REL::RelocationID(82861, 84982).address()))
+			RenderGraph::Fatal("Scaleform", "GFx's texture or render target vtable is not the one CS copies");
 		void** texture = g_textureVtable.data() + 1;
 		Set(texture, 0, &TextureDestroy);
 		Set(texture, 1, &TextureInit);
@@ -782,8 +690,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		texture->vtable = g_textureVtable.data() + 1;
 		texture->refCount = 1;
 		texture->renderer = a_renderer;
-		Counts().textures.fetch_add(1, std::memory_order_relaxed);
-		Counts().live.fetch_add(1, std::memory_order_relaxed);
 		{
 			auto& live = Live();
 			std::scoped_lock lock(live.mutex);
@@ -799,8 +705,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		target->vtable = g_targetVtable.data() + 1;
 		target->refCount = 1;
 		target->renderer = a_renderer;
-		Counts().targets.fetch_add(1, std::memory_order_relaxed);
-		Counts().live.fetch_add(1, std::memory_order_relaxed);
 		return target;
 	}
 
@@ -857,6 +761,23 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 	ID3D11DeviceContext* Context()
 	{
 		return Mode().context.get();
+	}
+
+	namespace
+	{
+		/**
+		 * @brief Gives a pooled texture its size without data: the replay draws a pushed target into a scratch image and reads it from
+		 * there, so nothing would draw into the texture or read it.
+		 */
+		void SetPooledSize(Texture& a_texture, std::uint32_t a_width, std::uint32_t a_height, DXGI_FORMAT a_format)
+		{
+			a_texture.desc = {};
+			a_texture.desc.Width = a_width;
+			a_texture.desc.Height = a_height;
+			a_texture.desc.MipLevels = a_texture.desc.ArraySize = 1;
+			a_texture.desc.Format = a_format;
+			a_texture.desc.SampleDesc.Count = 1;
+		}
 	}
 
 	RenderTarget* AcquireTempTarget(void* a_renderer, std::uint32_t a_width, std::uint32_t a_height, bool a_stencil)
@@ -918,7 +839,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 					pools.stencils.push_back(stencil);
 					Release(stencil);
 				}
-				TextureInitDynamic(stencil, static_cast<std::int32_t>(width), static_cast<std::int32_t>(height), kImageDepthStencil, 0, kUsageRenderTarget);
+				SetPooledSize(*stencil, width, height, DXGI_FORMAT_D24_UNORM_S8_UINT);
 			}
 		} else if (!fresh) {
 			target->width = a_width;
@@ -926,7 +847,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			return target;
 		}
 		if (width != texture->desc.Width || height != texture->desc.Height)
-			TextureInitDynamic(texture, static_cast<std::int32_t>(width), static_cast<std::int32_t>(height), kImageARGB, 0, kUsageRenderTarget);
+			SetPooledSize(*texture, width, height, DXGI_FORMAT_R8G8B8A8_UNORM);
 		auto* stencilTexture = reinterpret_cast<RE::GTexture*>(stencil);
 		TargetInit(target, target->target, stencilTexture, stencilTexture);
 		target->width = a_width;
@@ -1003,7 +924,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			context->UpdateSubresource(upload.texture.get(), upload.subresource, upload.whole ? nullptr : &upload.box, upload.bytes.data(), upload.rowPitch, 0);
 			textures->push_back(std::move(upload.texture));
 		}
-		Counts().applied.fetch_add(ready.size(), std::memory_order_relaxed);
 		std::uint64_t applied = g_appliedSequence.load(std::memory_order_relaxed);
 		while (applied < a_sequence && !g_appliedSequence.compare_exchange_weak(applied, a_sequence, std::memory_order_relaxed)) {}
 		// The uploads' texture references go to the retire queue: the frame's copies may still read them.
@@ -1022,8 +942,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			return "no image data";
 		case TextureFailure::Format:
 			return "a format the D3D1x renderer does not take";
-		case TextureFailure::Levels:
-			return "an image level past its data";
 		case TextureFailure::CreateTexture:
 			return "CreateTexture2D failed";
 		case TextureFailure::CreateView:
@@ -1115,17 +1033,8 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		return out;
 	}
 
-	std::string TakeStatsLine()
+	std::uint64_t NewVersions()
 	{
-		auto& counts = Counts();
-		std::size_t queued = 0;
-		{
-			auto& uploads = Queue();
-			std::scoped_lock lock(uploads.mutex);
-			queued = uploads.queue.size();
-		}
-		return fmt::format("CS UI objects: {} textures and {} targets made, {} alive; {} uploads ({} KiB) queued, {} applied, {} waiting, {} new versions; temp pool {} targets, {} stencils",
-			counts.textures.exchange(0), counts.targets.exchange(0), counts.live.load(), counts.uploads.exchange(0), counts.uploadBytes.exchange(0) / 1024,
-			counts.applied.exchange(0), queued, counts.versions.exchange(0), Pool().targets.size(), Pool().stencils.size());
+		return g_newVersions.load(std::memory_order_relaxed);
 	}
 }

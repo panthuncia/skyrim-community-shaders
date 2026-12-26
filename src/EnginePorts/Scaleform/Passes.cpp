@@ -97,14 +97,14 @@ namespace RenderGraph::Engine::Scaleform::Passes
 		{
 			std::uint32_t geometry;
 			std::uint32_t record;
-			std::uint32_t textures[4];
-			std::uint32_t samplers[4];
-			std::uint32_t padding[2];
+			std::uint32_t textures[2];
+			std::uint32_t sampler;
+			std::uint32_t padding[3];
 		};
-		static_assert(sizeof(FillBlock) == 48);
+		static_assert(sizeof(FillBlock) == 32);
 		constexpr std::uint32_t kConstantWords = ShaderBindings::Words<FillBlock>();
 
-		// Must match the push block in Scaleform/Filter.hlsli. Padded to the fill block's size so every program has one layout.
+		// Must match the push block in Scaleform/Filter.hlsli. The fill block's size, so every program has one layout.
 		struct FilterBlock
 		{
 			std::uint32_t geometry;
@@ -115,7 +115,6 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			std::uint32_t second;
 			std::uint32_t sampler0;
 			std::uint32_t sampler1;
-			std::uint32_t padding[4];
 		};
 		static_assert(sizeof(FilterBlock) == sizeof(FillBlock));
 
@@ -493,8 +492,9 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			add({ .vertexKind = 0, .pixelKind = 0, .filter = 24 }, { 12, 14, 7 });
 			// The blur's last pass uses the filters' blend for the mode. Earlier passes use the normal one.
 			for (std::uint8_t filter = 1; filter <= 22; ++filter) {
-				const bool multiplies = filter == 4 || filter == 5 || filter == 6 || (filter >= 11 && filter <= 14) || filter == 17 || filter == 18 || filter == 20 ||
-				                        filter == 22;
+				if (filter == 16 || filter == 18)
+					continue;  // no filter of the game uses them
+				const bool multiplies = filter == 4 || filter == 5 || filter == 6 || (filter >= 11 && filter <= 14) || filter == 17 || filter == 20 || filter == 22;
 				add({ .vertexKind = 0, .pixelKind = 0, .filter = filter }, multiplies ? std::vector<std::uint8_t>{ 12, 14, 7 } : std::vector<std::uint8_t>{ 9, 10, 11, 13, 15, 7 });
 			}
 			return states;
@@ -698,14 +698,18 @@ namespace RenderGraph::Engine::Scaleform::Passes
 					a_engineTarget = read.engineTarget;
 					return read.texture.Key();
 				}
+			// A texture made with its contents is not tracked, as most icons are. The engine's targets are made without any.
+			auto promoted = Engine::Native::PromotedTextureOf(a_view);
+			if (!promoted && !Engine::Native::IsTrackedTexture(a_view))
+				return nullptr;
 			FrameAnchors::Texture texture;
 			const auto target = EngineTargetOfView(a_view);
 			if (target >= 0) {
 				// An engine target the UI stage draws (the local map's image): read through the graph, by its declared index only.
 				texture = AfterUpscale(FrameAnchors::Colour(static_cast<std::uint32_t>(target)));
-			} else if (auto promoted = Engine::Native::PromotedTextureOf(a_view)) {
+			} else if (promoted) {
 				texture = FrameAnchors::Texture(std::move(promoted));
-			} else if (Engine::Native::IsTrackedTexture(a_view)) {
+			} else {
 				winrt::com_ptr<ID3D11Resource> resource;
 				a_view->GetResource(resource.put());
 				const auto texture2D = resource.try_as<ID3D11Texture2D>();
@@ -916,11 +920,9 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				}
 				out.block.geometry = frame->staging->srvIndex;
 				out.block.record = command.record;
-				for (std::uint32_t stage = 0; stage < 2; ++stage) {
+				for (std::uint32_t stage = 0; stage < 2; ++stage)
 					out.block.textures[stage] = textureOf(stage);
-					out.block.samplers[stage] = state.samplers[command.samplers[stage] & 3].Index();
-				}
-				out.block.samplers[2] = out.block.samplers[3] = out.block.samplers[0];
+				out.block.sampler = state.samplers[command.samplers[0] & 3].Index();
 			}
 			if (tracing)
 				for (std::size_t i = first; i < last; ++i)
@@ -965,8 +967,6 @@ namespace RenderGraph::Engine::Scaleform::Passes
 					state.gate->OpenDraw(instance * kGateEntries + static_cast<std::uint32_t>(i - first), display.commands[i].vertexCount);
 			state.committed = true;
 		}
-
-		void RegisterReads(PathState& a_state);
 
 		FrameAnchors::ClientDesc MakeClient(const PathState& a_state)
 		{

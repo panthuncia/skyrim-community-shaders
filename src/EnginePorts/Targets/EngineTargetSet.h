@@ -74,12 +74,6 @@ namespace RenderGraph::Engine::Targets
 	/** @brief Slot(Colour(kFRAMEBUFFER)): the scene back buffer, which present copies into the swap chain. For Engine::UiTargets. */
 	FrameAnchors::Texture FramebufferSlot();
 
-	/**
-	* @brief kFRAMEBUFFER's field texture handle (the engine's renderTargets[kFRAMEBUFFER].texture). Stable for the session.
-	* Null before DeclareSet.
-	*/
-	ID3D11Texture2D* FramebufferTexture();
-
 	/** @brief The format kFRAMEBUFFER is declared in: the swap chain's, without sRGB. UNKNOWN before DeclareSet. Any thread. */
 	DXGI_FORMAT FramebufferFormat();
 

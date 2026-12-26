@@ -82,37 +82,6 @@ namespace RenderGraph::Engine::ImageSpace
 
 	namespace
 	{
-		Frame::SegmentId SegmentOfPart(std::size_t)
-		{
-			return Frame::SegmentId::Ui;
-		}
-
-		/** @brief Whether any of the group's rows are on in the post stage, in the builds the frame runs. Render owner. */
-		bool GroupScheduled(std::uint8_t a_group)
-		{
-			const auto& chain = Chain();
-			for (std::size_t p = 0; p < kChainParts.size(); ++p) {
-				const auto held = chain.group.Held(p);
-				if (!held)
-					continue;
-				const auto& part = held->table->parts[p];
-				for (std::uint32_t entry = 0; entry < part.count; ++entry)
-					if (part.group[entry] == a_group && RowOn(SegmentOfPart(p), part.RowOf(entry)))
-						return true;
-			}
-			return false;
-		}
-
-		/** @brief usesLDR (manager +0x210) and a slot from 3 to 7. */
-		bool SlotIsLdr(std::uint32_t a_slot)
-		{
-			auto* manager = RE::ImageSpaceManager::GetSingleton();
-			const bool ldr = manager && *reinterpret_cast<const bool*>(reinterpret_cast<std::uintptr_t>(manager) + 0x210);
-			return ldr && a_slot >= 3 && a_slot <= 7;
-		}
-
-		std::array<bool, ChainGroup::kCount> ChainGroupsOn(const Frame::PostFields& a_post);
-
 		std::string ChainGroupName(std::uint8_t a_group)
 		{
 			using namespace ChainGroup;
@@ -152,16 +121,6 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 		}
 
-		/** @brief The engine target the adapted luminance of a_parity replaces for a_levels luminance levels, or -1 for none. */
-		std::int32_t AdaptTargetOf(std::uint32_t a_levels, std::uint32_t a_parity)
-		{
-			using T = RE::RENDER_TARGET;
-			constexpr auto kFirst = static_cast<std::int32_t>(T::kHDR_DOWNSAMPLE1), kLast = static_cast<std::int32_t>(T::kHDR_DOWNSAMPLE13);
-			if (a_levels == 0 || kFirst + static_cast<std::int32_t>(a_levels) + 1 > kLast)
-				return -1;
-			return kFirst + static_cast<std::int32_t>(a_levels) - 1 + 2 * static_cast<std::int32_t>(a_parity);
-		}
-
 		/** @brief Which of the chain's temporal steps can run at a revision's values. */
 		struct Temporal
 		{
@@ -194,8 +153,6 @@ namespace RenderGraph::Engine::ImageSpace
 				Engine::Targets::DisplayFill::WorldAtDisplaySize(a_values) && a_values.Get(Frame::Vars::UpscaleMethod()) <= Frame::Vars::Upscaler::TAA,
 				PostProcessingPasses::PostsScene(a_values) };
 		}
-
-		void BuildChainSteps(ChainBuild& a_build);
 
 		/**
 		* @brief The engine target an owned texture is made like: a_target when the engine made it, else a_full. The compute SAO's downscaled
@@ -802,13 +759,13 @@ namespace RenderGraph::Engine::ImageSpace
 				return false;
 			a_build.levels = a_key.levels;
 			using T = RE::RENDER_TARGET;
-			if (AdaptTargetOf(a_key.levels, 1) < 0) {
+			if (!HdrLevelsFit(a_key.levels)) {
 				// The kept pair is one texel then, and no step could write it.
 				logger::error("[ORG] ImageSpace: the luminance chain has {} levels, which the adapted pair cannot follow; the post chain has no CS passes", a_key.levels);
 				return false;
 			}
 			for (std::uint32_t parity = 0; parity < 2; ++parity)
-				KeptExtentLike(chain.adapt[parity], AdaptTargetOf(a_key.levels, parity));
+				KeptExtentLike(chain.adapt[parity], HdrLastTarget(a_key.levels, parity));
 			KeptExtentLike(chain.bloom, T::kHDR_BLOOM);
 			for (auto& history : chain.taaHistory)
 				KeptExtentLike(history, T::kTEMPORAL_AA_ACCUMULATION_1);
@@ -1162,104 +1119,6 @@ namespace RenderGraph::Engine::ImageSpace
 			static REL::Relocation<const bool*> downscaled{ REL::RelocationID(528131, 415076) };
 			return *downscaled.get();
 		}
-
-		/**
-		* @brief Logs once a session per effect when the engine's UAVs, textures or CS samplers at a compute SAO dispatch differ from its
-		* step's. The step's are read from the engine's code (SE 100526 / AE 107252), so a difference means that reading is wrong.
-		* The samplers at t1 and t2 of the raw AO are a guess: the engine sets none there.
-		*/
-		void CheckSaoCsState(std::size_t a_effect, const Spec& a_spec)
-		{
-			using E = Effects;
-			auto& chain = Chain();
-			const auto id = kEffects[a_effect].id;
-			const std::size_t index = id == E::ISSAOCameraZAndMipsCS ? 0 : id == E::ISSAORawAOCS ? 1 :
-			                                                           id == E::ISSAOBlurHCS     ? 2 :
-			                                                                                       3;
-			if (chain.saoCsChecked[index])
-				return;
-			chain.saoCsChecked[index] = true;
-			const auto& info = kEffects[a_effect];
-			const auto& shadow = RE::BSGraphics::RendererShadowState::GetSingleton()->GetRuntimeData();
-			// A UAV of a mip view target names its source and mip. Mip 0 and the whole target are one UAV.
-			const auto mipOf = [](std::int32_t a_name) {
-				const auto mip = MipOfName(a_name);
-				return mip == AnchorPasses::kAllMips ? 0u : mip;
-			};
-			const auto sameUav = [&](std::int32_t a_engine, std::int32_t a_step) {
-				if (a_engine < 0 || a_step < 0)
-					return a_engine == a_step;
-				return ImportOfName(a_engine) == ImportOfName(a_step) && mipOf(a_engine) == mipOf(a_step);
-			};
-			std::string differences;
-			const auto note = [&](std::string a_text) { differences += (differences.empty() ? "" : "; ") + std::move(a_text); };
-			// The step's own textures (the history, blur and result) have name 0 in the key. No compute SAO step uses rt0, so those are skipped.
-			const auto owned = [](std::int32_t a_name) { return a_name >= 0 && (a_name & ~kMipBits) == 0; };
-			// A view the target set does not know: the engine target whose own UAV or SRV it is, by the unwrapped pointer, or -1.
-			const auto rawTarget = [](const auto* a_view, bool a_uav) {
-				if (!a_view)
-					return -1;
-				const auto& targets = globals::game::renderer->GetRuntimeData().renderTargets;
-				for (std::int32_t i = 0; i < static_cast<std::int32_t>(RE::RENDER_TARGET::kTOTAL); ++i) {
-					const void* own = a_uav ? static_cast<const void*>(Tripwire::Unwrap(static_cast<const ID3D11UnorderedAccessView*>(REX::W32::AsReal(targets[i].UAV)))) :
-					                          static_cast<const void*>(Tripwire::Unwrap(static_cast<const ID3D11ShaderResourceView*>(REX::W32::AsReal(targets[i].SRV))));
-					if (own && own == static_cast<const void*>(Tripwire::Unwrap(a_view)))
-						return i;
-				}
-				return -1;
-			};
-			const auto viewName = [&](std::int32_t a_name, const auto* a_view, bool a_uav) {
-				if (a_name >= 0 || !a_view)
-					return NameForLog(a_name);
-				const auto raw = rawTarget(a_view, a_uav);
-				return raw >= 0 ? fmt::format("rt{}'s own {} (not a target set handle)", raw, a_uav ? "UAV" : "SRV") : std::string("a view no target owns");
-			};
-			// A raw UAV is the step's output when it views the same texture as the step's target, at the step's mip (its view desc's slice).
-			const auto rawUavIs = [&](ID3D11UnorderedAccessView* a_view, std::int32_t a_step) {
-				if (!a_view || a_step < 0)
-					return false;
-				const auto source = a_step & ~kMipBits;
-				const auto& targets = globals::game::renderer->GetRuntimeData().renderTargets;
-				if (source < 0 || source >= static_cast<std::int32_t>(RE::RENDER_TARGET::kTOTAL) || !targets[source].texture)
-					return false;
-				auto* raw = Tripwire::Unwrap(a_view);
-				winrt::com_ptr<ID3D11Resource> resource;
-				raw->GetResource(resource.put());
-				D3D11_UNORDERED_ACCESS_VIEW_DESC desc{};
-				raw->GetDesc(&desc);
-				const auto* texture = Tripwire::Unwrap(static_cast<ID3D11Resource*>(REX::W32::AsReal(targets[source].texture)));
-				return resource.get() == texture && desc.ViewDimension == D3D11_UAV_DIMENSION_TEXTURE2D && desc.Texture2D.MipSlice == mipOf(a_step);
-			};
-			// Slots the shadow state holds nothing for: the engine binds those past it (camera Z's UAVs, the raw AO's t0), so they go unchecked.
-			std::string unseen;
-			const std::array<std::int32_t, 3> outputs{ a_spec.key.output, a_spec.key.output1, a_spec.key.output2 };
-			for (std::uint32_t u = 0; u < info.targets && u < outputs.size(); ++u)
-				if (const auto engine = TargetOfUav(REX::W32::AsReal(shadow.CSUAV[u])); engine < 0 && shadow.CSUAV[u] == nullptr)
-					unseen += fmt::format(" u{}", u);
-				else if (!owned(outputs[u]) && !sameUav(engine, outputs[u]) && !(engine < 0 && rawUavIs(REX::W32::AsReal(shadow.CSUAV[u]), outputs[u])))
-					note(fmt::format("u{} is {}, the step's {}", u, viewName(engine, shadow.CSUAV[u], true), NameForLog(outputs[u])));
-			for (std::uint32_t slot = 0; slot < info.slots; ++slot) {
-				if (!(info.reads >> slot & 1u))
-					continue;
-				const auto engine = InputOfView(REX::W32::AsReal(shadow.CSTexture[slot]));
-				if (engine < 0 && shadow.CSTexture[slot] == nullptr)
-					unseen += fmt::format(" t{}", slot);
-				else if (!owned(a_spec.key.inputs[slot]) && engine != a_spec.key.inputs[slot] &&
-						 !(engine < 0 && rawTarget(shadow.CSTexture[slot], false) == a_spec.key.inputs[slot]))
-					note(fmt::format("t{} is {}, the step's {}", slot, viewName(engine, shadow.CSTexture[slot], false), NameForLog(a_spec.key.inputs[slot])));
-				if (slot >= info.samplers)
-					continue;
-				const auto address = static_cast<std::uint32_t>(shadow.CSTextureAddressMode[slot].underlying());
-				const auto filter = static_cast<std::uint32_t>(shadow.CSTextureFilterMode[slot].underlying());
-				if (address != a_spec.key.address[slot] || filter != a_spec.key.filter[slot])
-					note(fmt::format("s{} is address {} filter {}, the step's {} and {}", slot, address, filter, a_spec.key.address[slot], a_spec.key.filter[slot]));
-			}
-			if (differences.empty())
-				logger::info("[ORG] ImageSpace: the engine's {} binds what its step reads and writes ({}){}", info.effectName, a_spec.name,
-					unseen.empty() ? std::string() : fmt::format("; not in the shadow state, unchecked:{}", unseen));
-			else
-				logger::error("[ORG] ImageSpace: the engine's {} differs from its step {}: {}", info.effectName, a_spec.name, differences);
-		}
 	}
 
 	ChainSteps& Chain()
@@ -1271,46 +1130,6 @@ namespace RenderGraph::Engine::ImageSpace
 	std::uint8_t SlotGroup(std::uint32_t a_slot, bool a_ldr)
 	{
 		return static_cast<std::uint8_t>(a_ldr ? ChainGroup::kLdrSlot + (a_slot - 3) : ChainGroup::kPreSlot + a_slot);
-	}
-
-	void CheckEndOfFrame(std::int32_t a_source, std::int32_t a_final)
-	{
-		auto& chain = Chain();
-		static REL::Relocation<const bool*> hdrSwitch{ REL::RelocationID(513463, 391301) };
-		auto* manager = RE::ImageSpaceManager::GetSingleton();
-		if (!manager)
-			return;
-		constexpr auto segment = Frame::SegmentId::Ui;
-		// A frozen world's capture frame runs the chain into kMENUBG. CS's chain still ends in the final target and its last pass copies to kMENUBG.
-		const auto& frame = Frame::Driver::Current();
-		const bool capture = frame.kind == Frame::Kind::FrozenWorld && frame.capture;
-		chain.captureFrame = capture && a_final == RE::RENDER_TARGET::kMENUBG;
-		const auto expected = capture ? RE::RENDER_TARGET::kMENUBG : RE::RENDER_TARGET::kFRAMEBUFFER;
-		if (a_source != RE::RENDER_TARGET::kMAIN || a_final != expected)
-			Frame::Driver::NoteTapError(Frame::Driver::TapError::NotInDescription, segment,
-				fmt::format("the engine's end-of-frame effects run from target {} into target {}; CS's chain runs from kMAIN into {}", a_source, a_final,
-					capture ? "the final target and copies it into kMENUBG (the frozen world's capture frame)" : "the final target"));
-		const auto base = reinterpret_cast<std::uintptr_t>(manager);
-		const auto member = [&](std::uintptr_t a_offset) { return reinterpret_cast<const std::byte*>(base + a_offset); };
-		const auto wanted = ChainGroupsOn(Frame::Driver::Current().post);
-		const auto check = [&](std::uint8_t a_group) {
-			if (GroupScheduled(a_group) || wanted[a_group])
-				return;
-			Frame::Driver::NoteTapError(Frame::Driver::TapError::NotInDescription, segment,
-				fmt::format("{} runs in the engine's end-of-frame effects, and the frame's description at Begin does not have it", ChainGroupName(a_group)));
-		};
-		const auto count = (std::min)(*reinterpret_cast<const std::int32_t*>(member(0x40)), 7);
-		// CS draws the slots the snapshot turns on, and refraction's (its geometry turns it on).
-		const auto* inputs = SnapshotInputs();
-		for (std::int32_t slot = 0; slot <= count; ++slot) {
-			auto* effect = slot < static_cast<std::int32_t>(manager->effects.free_idx()) ? manager->effects[static_cast<std::uint16_t>(slot)] : nullptr;
-			const bool game = inputs && inputs->read && slot != 1;
-			if (game ? (inputs->gameSlots >> slot & 1u) != 0 : effect && effect->IsActive())
-				check(SlotGroup(static_cast<std::uint32_t>(slot), SlotIsLdr(static_cast<std::uint32_t>(slot))));
-		}
-		check(*hdrSwitch.get() ? ChainGroup::kHdr : ChainGroup::kHdrCopy);
-		if (const auto taa = *reinterpret_cast<const std::uintptr_t*>(member(0x1f0)); taa && *reinterpret_cast<const bool*>(taa + 0x18))
-			check(ChainGroup::kTaa);
 	}
 
 	void DeclareChainSteps()
@@ -1344,9 +1163,9 @@ namespace RenderGraph::Engine::ImageSpace
 		for (std::uint32_t parity = 0; parity < 2; ++parity)
 			DeclareKept(chain.adapt[parity], kAdaptedIds[parity], Frame::DependsOn(Frame::Vars::DisplaySize(), Frame::Vars::EngineImageSpace()),
 				[parity](const Frame::Inputs& a_in, D3D11_TEXTURE2D_DESC& a_desc) {
-					const auto target = AdaptTargetOf(a_in.Get(Frame::Vars::EngineImageSpace()).luminanceLevels, parity);
-					if (target >= 0)
-						return OwnedDescLike(target, a_desc, &a_in);
+					const auto levels = a_in.Get(Frame::Vars::EngineImageSpace()).luminanceLevels;
+					if (HdrLevelsFit(levels))
+						return OwnedDescLike(HdrLastTarget(levels, parity), a_desc, &a_in);
 					if (!OwnedDescLike(T::kHDR_DOWNSAMPLE1, a_desc, &a_in))
 						return false;
 					a_desc.Width = a_desc.Height = 1;
@@ -1605,7 +1424,6 @@ namespace RenderGraph::Engine::ImageSpace
 			Frame::Driver::NoteStepLag(segment, client.id, what());
 			return true;
 		}
-		CheckSaoCsState(a_effect, *part.SpecOf(entry));
 		return StageStep(client, entry, part.SpecOf(entry), a_effect, true, a_groups);
 	}
 
@@ -1676,7 +1494,7 @@ namespace RenderGraph::Engine::ImageSpace
 	std::int32_t AdaptedEngineTargetOf(std::uint32_t a_parity)
 	{
 		const auto held = Chain().group.Held(1);
-		return held ? AdaptTargetOf(held->levels, a_parity) : -1;
+		return held && HdrLevelsFit(held->levels) ? HdrLastTarget(held->levels, a_parity) : -1;
 	}
 
 	std::string_view AdaptedLuminanceIdOf(const ID3D11ShaderResourceView* a_view)
@@ -1685,17 +1503,14 @@ namespace RenderGraph::Engine::ImageSpace
 		// The levels of the build the frame holds for the HDR part, as the draws count them.
 		const auto held = chain.group.Held(1);
 		const auto levels = held ? held->levels : 0u;
-		if (!IS().on || !chain.group.Registered() || !chain.adapt[0] || !chain.adapt[1] || !a_view || levels == 0)
+		if (!IS().on || !chain.group.Registered() || !chain.adapt[0] || !chain.adapt[1] || !a_view || !HdrLevelsFit(levels))
 			return {};
 		auto* view = Tripwire::Unwrap(const_cast<ID3D11ShaderResourceView*>(a_view));
 		if (!view)
 			view = const_cast<ID3D11ShaderResourceView*>(a_view);
 		const auto& targets = globals::game::renderer->GetRuntimeData().renderTargets;
 		for (std::uint32_t p = 0; p < 2; ++p) {
-			const auto index = RE::RENDER_TARGET::kHDR_DOWNSAMPLE1 + static_cast<std::int32_t>(levels) - 1 + 2 * static_cast<std::int32_t>(p);
-			if (index > RE::RENDER_TARGET::kHDR_DOWNSAMPLE13)
-				return {};
-			auto* engine = REX::W32::AsReal(targets[index].SRV);
+			auto* engine = REX::W32::AsReal(targets[HdrLastTarget(levels, p)].SRV);
 			auto* engineView = Tripwire::Unwrap(engine);
 			if (!engineView)
 				engineView = engine;

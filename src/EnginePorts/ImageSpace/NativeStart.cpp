@@ -129,7 +129,7 @@ namespace RenderGraph::Engine::ImageSpace
 					Frame::Driver::NoteStepLag(Frame::SegmentId::PreDepth, IS().post[static_cast<std::size_t>(PostPart::Start)].id, "the water displacement");
 					return;
 				}
-				EnterScope(ScopeKind::Water);
+				EnterScope();
 				start.scope = WorldScope::WaterDisplacement;
 				start.quads = 1;
 				if (waiting.clear) {
@@ -189,7 +189,7 @@ namespace RenderGraph::Engine::ImageSpace
 			void StageFlowCopies(std::vector<Native::WaterEffects::FlowCopy>& a_copies)
 			{
 				auto& start = Start();
-				EnterScope(ScopeKind::FlowMap);
+				EnterScope();
 				start.scope = WorldScope::FlowCopy;
 				const auto effect = NativePost::EffectIndex(Effects::ISCopySubRegionCS);
 				std::erase_if(a_copies, [&](const Native::WaterEffects::FlowCopy& copy) {
@@ -210,7 +210,7 @@ namespace RenderGraph::Engine::ImageSpace
 			void StageUnderwaterMask(const Native::WaterEffects::UnderwaterMask& a_mask)
 			{
 				auto& start = Start();
-				EnterScope(ScopeKind::Water);
+				EnterScope();
 				start.scope = WorldScope::UnderwaterMask;
 				const auto effect = NativePost::EffectIndex(Effects::ISUnderwaterMask);
 				StepSource::SetRows(NativePost::RowsOf(effect));

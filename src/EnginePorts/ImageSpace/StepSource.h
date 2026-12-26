@@ -55,9 +55,6 @@ namespace RenderGraph::Engine::ImageSpace
 		*/
 		const char* SpriteConstants(Constants::Location& a_pixel, Constants::Location& a_vertex);
 
-		/** @brief A flow copy's source texture: the native water work's, else the one the engine's flow copy set at CS t0. */
-		ID3D11ShaderResourceView* FlowSource();
-
 		/**
 		* @brief A step's constants into a_pending (and the vertex count of a render-size quad), holding their ring chunks in a_blocks:
 		* the step's rows and CS's FrameBuffer, or the CS b0 buffer a compute effect filled. a_spec is the step's spec in the build the

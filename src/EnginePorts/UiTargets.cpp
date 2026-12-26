@@ -38,10 +38,4 @@ namespace RenderGraph::Engine::UiTargets
 	{
 		return Frame::Vars::Adopted(Frame::Vars::HdrEnabled()) && static_cast<bool>(HDRDisplayPasses::Get().Slot(HDRDisplayPasses::Texture::Ui));
 	}
-
-	ID3D11Texture2D* BackBufferTexture()
-	{
-		// Null before DeclareSet.
-		return Engine::Targets::FramebufferTexture();
-	}
 }

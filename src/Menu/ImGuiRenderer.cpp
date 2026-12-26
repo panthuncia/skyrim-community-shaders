@@ -1,10 +1,5 @@
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "Menu/ImGuiRenderer.h"
-#include "Snapshot/EngineReads.h"
 
-#include "Globals.h"
 #include "Menu/IconLoader.h"
 #include "Menu/TextureViewer.h"
 #include "RenderGraph/Fatal.h"
@@ -22,27 +17,10 @@
 
 #include <optional>
 
-#include <cstring>
-
 namespace ImGuiRenderer
 {
 	namespace
 	{
-		struct State
-		{
-			// The client follows the interface's target (Engine::UiTargets), declared on HdrEnabled.
-			RenderGraph::Frame::DeclaredClient declared;
-			// What the registration the adopted revision holds draws onto. Set by the adopted call.
-			bool held = false;
-			bool heldHdr = false;
-			FrameAnchors::Texture heldTarget;
-			std::uint32_t heldFormat = 0;  // rhi::Format, as its value
-			std::shared_ptr<const RasterProgram> heldProgram;
-			ImDrawData* pending = nullptr;  // the frame RenderDrawData is drawing, for the commit
-			// The draws' D3D11 views' bindings, kept while the same views are drawn.
-			RenderGraph::KeptBindings bindings;
-		};
-
 		/** @brief What the client's registration is made for: the interface's target, a stable slot, its format and its pipeline. */
 		struct TargetKey
 		{
@@ -51,6 +29,17 @@ namespace ImGuiRenderer
 			bool hdr = false;          // the target is HDR Display's UI texture
 			std::shared_ptr<const RasterProgram> program;
 			bool operator==(const TargetKey&) const = default;
+		};
+
+		struct State
+		{
+			// The client follows the interface's target (Engine::UiTargets), declared on HdrEnabled.
+			RenderGraph::Frame::DeclaredClient declared;
+			// What the registration the adopted revision holds draws onto. Set by the adopted call.
+			std::optional<TargetKey> held;
+			ImDrawData* pending = nullptr;  // the frame RenderDrawData is drawing, for the commit
+			// The draws' D3D11 views' bindings, kept while the same views are drawn.
+			RenderGraph::KeptBindings bindings;
 		};
 
 		State& Renderer()
@@ -113,7 +102,7 @@ namespace ImGuiRenderer
 		 */
 		bool HoldsFrameTarget(const State& a_state)
 		{
-			return a_state.held && a_state.heldHdr == RenderGraph::Engine::UiTargets::DrawsIntoHdrUi();
+			return a_state.held && a_state.held->hdr == RenderGraph::Engine::UiTargets::DrawsIntoHdrUi();
 		}
 
 		FrameAnchors::ClientDesc MakeClient(const TargetKey& a_key)
@@ -139,7 +128,7 @@ namespace ImGuiRenderer
 				if (!state.pending)
 					return;
 				// The bound version's size: a resize is a new version of the same slot.
-				const ImGuiBasicRHI::Target target{ state.heldTarget.Width(), state.heldTarget.Height(), state.heldFormat, state.heldProgram };
+				const ImGuiBasicRHI::Target target{ state.held->target.Width(), state.held->target.Height(), state.held->format, state.held->program };
 				if (!ImGuiBasicRHI::Commit(state.pending, target, Resolve))
 					RenderGraph::Fatal("ImGui", "the overlay's frame could not be committed");
 			};
@@ -164,25 +153,14 @@ namespace ImGuiRenderer
 		/** @brief Declares the pipeline and the client for the session, keyed on the interface's target, which only HDR switches. */
 		void Declare(State& a_state)
 		{
-			auto* renderer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer);
-			auto* framebufferRTV = renderer ? renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGET::kFRAMEBUFFER].RTV : nullptr;
 			// A revision starts once its target's pipeline is built. A failed build is fatal.
 			namespace RF = ::RenderGraph::Frame;
-			if (framebufferRTV) {
-				ImGuiBasicRHI::DeclareProgram();
-				TextureViewer::Setup();
-				a_state.declared = RF::DeclareClient<TargetKey>(
-					kClientId, RF::DependsOn(RF::Vars::HdrEnabled()), [](const RF::Inputs& a_in) { return CurrentTarget(a_in); },
-					[](const TargetKey& a_key, FrameAnchors::ClientDesc& a_desc) { return MakeRegistration(a_key, a_desc); },
-					[](const TargetKey& a_key) {
-						auto& state = Renderer();
-						state.held = true;
-						state.heldHdr = a_key.hdr;
-						state.heldTarget = a_key.target;
-						state.heldFormat = a_key.format;
-						state.heldProgram = a_key.program;
-					});
-			}
+			ImGuiBasicRHI::DeclareProgram();
+			TextureViewer::Setup();
+			a_state.declared = RF::DeclareClient<TargetKey>(
+				kClientId, RF::DependsOn(RF::Vars::HdrEnabled()), [](const RF::Inputs& a_in) { return CurrentTarget(a_in); },
+				[](const TargetKey& a_key, FrameAnchors::ClientDesc& a_desc) { return MakeRegistration(a_key, a_desc); },
+				[](const TargetKey& a_key) { Renderer().held = a_key; });
 			if (!a_state.declared)
 				RenderGraph::Fatal("ImGui", "the overlay's client could not be declared");
 		}
@@ -200,6 +178,7 @@ namespace ImGuiRenderer
 			state.declared = {};
 			FrameAnchors::Unregister(kClientId);
 		}
+		state.held.reset();
 		state.bindings.Clear();
 		ImGuiBasicRHI::Shutdown();
 	}

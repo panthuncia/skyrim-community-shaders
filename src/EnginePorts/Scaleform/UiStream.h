@@ -134,7 +134,7 @@ namespace RenderGraph::Engine::Scaleform
 		SetWorld3D,          // payload: float[16], or none for null
 		SetVertexData,       // payload: the array; a = count, b = format
 		SetIndexData,        // payload: the array; a = count, b = format
-		DrawIndexedTriList,  // a = base, b = min, c = count, d = start, e = triangles
+		DrawIndexedTriList,  // a = base, d = start, e = triangles
 		DrawLineStrip,       // a = base, b = lines
 		LineStyleDisable,
 		LineStyleColor,  // a = colour

@@ -88,7 +88,7 @@ namespace RenderGraph::Engine::ImageSpace
 		DeclareSteps();
 	}
 
-	void OnEndOfFrame(bool a_begin, std::int32_t a_source, std::int32_t a_final)
+	void OnEndOfFrame(bool a_begin, std::int32_t a_final)
 	{
 		auto& chain = Chain();
 		if (!IS().on || !chain.group.Registered()) {
@@ -99,7 +99,9 @@ namespace RenderGraph::Engine::ImageSpace
 			// Earlier draws belong to the stage's earlier steps, so their batch runs first.
 			if (Usable())
 				Flush();
-			CheckEndOfFrame(a_source, a_final);
+			// A frozen world's capture frame runs the chain into kMENUBG. CS's chain still ends in the final target, and its last pass copies it there.
+			const auto& frame = Frame::Driver::Current();
+			chain.captureFrame = frame.kind == Frame::Kind::FrozenWorld && frame.capture && a_final == RE::RENDER_TARGET::kMENUBG;
 			chain.scratchWritten = false;
 			chain.scratchRead = false;
 			chain.inEndOfFrame = true;
@@ -177,7 +179,7 @@ namespace RenderGraph::Engine::ImageSpace
 		const auto twins = AdaptedPairOf();
 		if (!twins[0] || !twins[1])
 			return {};
-		return { .twins = twins, .format = Chain().adapt[0].format, .engineTarget = AdaptedEngineTargetOf(Frame::PostChain::LuminanceParity()) };
+		return { .twins = twins, .format = Chain().adapt[0].format, .engineTarget = AdaptedEngineTargetOf(static_cast<std::uint32_t>(NativePost::R().state.lumParity) & 1u) };
 	}
 
 	bool ChainTonemapTargets(TonemapTargets& a_out)
@@ -312,7 +314,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return false;
 		auto& state = IS();
 		const auto before = state.taken;
-		EnterScope(ScopeKind::Effect);
+		EnterScope();
 		NativeSteps::Rows rows;
 		std::memcpy(rows.bytes.data(), a_rows.bytes.data(), sizeof(a_rows.bytes));
 		rows.size = a_rows.size;
@@ -322,7 +324,7 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			const ArmedStep armed(static_cast<std::size_t>(effect), nullptr);
 			NativeSteps::Get().masks = &a_masks;
-			(void)TakeMenuStep(static_cast<std::size_t>(effect), false, {});
+			(void)TakeMenuStep(static_cast<std::size_t>(effect));
 		}
 		LeaveScope();
 		return state.taken != before;

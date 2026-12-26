@@ -22,7 +22,7 @@
 #include "ShaderCache.h"
 #include "State.h"
 #include "Upscaling.h"
-#include "Upscaling/FramePresenter.h"
+#include "Upscaling/NativePresenter.h"
 #include "Upscaling/PresentationRevision.h"
 #include "Util.h"
 #include "Utils/NativeHooks.h"
@@ -246,17 +246,6 @@ namespace
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
-
-	// Bink movies draw into the UI texture like the interface, over a scene that must be black (PrepareMovieDraw).
-	struct HDR_Movie_Draw
-	{
-		static void thunk(void* a_movie)
-		{
-			globals::features::hdrDisplay.PrepareMovieDraw();
-			func(a_movie);
-		}
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
 }
 
 bool HDRDisplay::isHDRMonitor = false;
@@ -276,7 +265,7 @@ void HDRDisplay::DiagnoseHostHdr()
 		return;
 	hostSnap = wine.snap;
 	hostWaylandSocket = wine.waylandSocket;
-	const auto hdr10 = FrameGen::ActivePresenter().OutputTakesHdr10();
+	const auto hdr10 = FrameGen::NativePresenter::Get().OutputTakesHdr10();
 	if (hdr10.value_or(false))
 		hostHdr = HostHdr::kOutputTakesHdr10;
 	else if (wine.gamescope)
@@ -744,7 +733,6 @@ void HDRDisplay::PostPostLoad()
 		NativeHooks::Reached<HDR_Main_UpdateJitter>();
 	}
 
-	stl::detour_thunk<HDR_Movie_Draw>(REL::RelocationID(87907, 90279));
 	// The engine target set declares the LDR targets in the HDR format from the start.
 	for (auto targetId : kLDRTargets)
 		RenderGraph::Engine::Targets::PlanTarget(targetId, { .owner = "HDR Display", .format = DXGI_FORMAT_R16G16B16A16_FLOAT });
@@ -1338,6 +1326,4 @@ void HDRDisplay::UpdateSwapChainColorSpace() const
 	// The output's HDR state can change under us (the user toggling Windows HDR, or the swap
 	// chain moving to another monitor), so the cached luminance is read again here.
 	RefreshDisplayLuminance();
-
-	FrameGen::ActivePresenter().SetColorSpace(IsHDREnabledForFrame());
 }

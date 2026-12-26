@@ -20,7 +20,7 @@
 #include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
-#include "EnginePorts/Skeleton/SkeletonSites.h"
+#include "EnginePorts/Skeleton/Skeleton.h"
 #include "EnginePorts/TonemapAnchor.h"
 #include "Features/HDRDisplay.h"
 #include "Features/PostProcessing.h"
@@ -32,9 +32,9 @@
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/Frame/Variables.h"
+#include "RenderGraph/Native/EngineAccess.h"
 #include "RenderGraph/Native/RenderScene.h"
 #include "RenderGraph/Native/RenderThread.h"
-#include "RenderGraph/Native/WorldPass.h"
 #include "ShaderTools/LegacyGraphicsCompatibility.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
@@ -373,20 +373,14 @@ namespace RenderGraph::Engine::ImageSpace
 				std::vector<std::uint32_t> pre, ldr;  // the slots drawn before and after the tonemap, in order
 				bool direct = false;
 				std::int32_t hdrSource = 0, hdrOut = 0;
-				std::int32_t lastSlot = -1, slotCount = 0;
 			};
 
 			EofRoute RouteOf(const ImageSpaceFrame& a_f, std::int32_t a_source, std::int32_t a_final, std::int32_t a_spare)
 			{
 				EofRoute route;
 				const auto active = [&](std::uint32_t a_slot) { return (a_f.slots >> a_slot & 1u) != 0; };
-				for (std::uint32_t slot = 0; slot < 8; ++slot)
-					if (active(slot)) {
-						++route.slotCount;
-						route.lastSlot = static_cast<std::int32_t>(slot);
-					}
 				std::int32_t source = a_source, spare = a_spare, lastLdr = -1;
-				for (std::int32_t slot = 0; slot <= route.lastSlot; ++slot) {
+				for (std::int32_t slot = 0; slot < 8; ++slot) {
 					if (!active(static_cast<std::uint32_t>(slot)))
 						continue;
 					if (a_f.usesLdr && slot >= 3 && slot <= 7) {
@@ -406,14 +400,12 @@ namespace RenderGraph::Engine::ImageSpace
 				return route;
 			}
 
-			/** @brief The end-of-frame steps after the HDR effect (or its copy): TAA and the screenshot copy. Advances a_state. */
-			std::vector<NativeStep> EofTailSteps(const ImageSpaceFrame& a_f, PostState& a_state, const EofRoute& route)
+			/** @brief The end-of-frame steps after the HDR effect (or its copy): TAA and the screenshot copy. */
+			std::vector<NativeStep> EofTailSteps(const ImageSpaceFrame& a_f, const EofRoute& route)
 			{
 				using E = Effects;
 				std::vector<NativeStep> steps;
 				if (!route.direct && a_f.taa) {
-					if (a_f.taaMode != 2)
-						a_state.taaParity = 1 - a_state.taaParity;
 					const auto history = static_cast<std::uint16_t>(Frame::Driver::Current().parity & 1u);
 					const auto normals = EngineNormalsParity();
 					const auto effect = a_f.taaWater ? E::ISTemporalAA_Water : E::ISTemporalAA;
@@ -782,7 +774,6 @@ namespace RenderGraph::Engine::ImageSpace
 			void WriteBackHdr(const PostState& a_state)
 			{
 				auto& g = G();
-				*g.lumParity = a_state.lumParity;
 				auto& adapted = *g.adapted;
 				// As the engine's ImageSpaceTexture assignment and reset (AE 0x1414e8d60, 0x1414e8b50): a target, no texture, no depth.
 				if (adapted.texture)
@@ -883,17 +874,13 @@ namespace RenderGraph::Engine::ImageSpace
 					g.refractionDrawn[1] = false;
 				}
 				// The depth of field's Render (AE 107385) clears the underwater mask to zero after a composite once the mask was drawn, and
-				// its flag. The skeleton's clear pass at the post chain's place takes the clear; without one it is the D3D11 clear.
-				// Native draws the mask itself, and the game half is an update ahead: the flag is the render side's there.
-				bool& maskDrawn = Native::WaterEffects::Owns() ? Start().maskDrawn : *g.underwaterMaskWritten;
-				if (a_slot == 3 && composite && maskDrawn) {
-					constexpr FLOAT kZero[4]{};
-					auto* view = REX::W32::AsReal(globals::game::renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGET::kUNDERWATER_MASK].RTV);
-					if (view && !RenderGraph::Engine::Skeleton::Sites::TakeColourClear(globals::d3d::context, view, kZero))
-						globals::d3d::context->ClearRenderTargetView(view, kZero);
-					maskDrawn = false;
+				// its flag.
+				// CS draws the mask, so the flag is the render side's.
+				if (a_slot == 3 && composite && Start().maskDrawn) {
+					constexpr float kZero[4]{};
+					Native::Access::MustTake(Skeleton::ClearColour(RE::RENDER_TARGET::kUNDERWATER_MASK, kZero), "the underwater mask's clear");
+					Start().maskDrawn = false;
 				}
-				++r.slotNative;
 			}
 		}
 	}
@@ -932,12 +919,10 @@ namespace RenderGraph::Engine::ImageSpace
 			g.taaK = At<float>(513664, 391592);
 			g.taaBlend = At<float>(513665, 391593);
 			g.taaThreshold = At<float>(513677, 391611);
-			g.lumParity = At<std::int32_t>(528109, 415054);
 			g.adapted = At<RE::ImageSpaceTexture>(513464, 391302);
 			g.blurWeights = At<std::byte>(513468, 391307, -0xE8);
 			g.eof = At<bool>(513299, 391055);
 			g.hdr = At<bool>(513463, 391301);
-			g.worldSceneGraph = At<std::uintptr_t>(528087, 415032);
 			g.frameCounter = At<std::uint32_t>(525008, 411489);
 			g.refractionDrawn = At<bool>(528345, 415291);
 			g.underwater = At<std::int32_t>(513267, 391008);
@@ -946,7 +931,6 @@ namespace RenderGraph::Engine::ImageSpace
 				g.dofCustom[i] = At<float>(528191 + i, 415136 + i);
 			}
 			g.dofCompute = At<bool>(513727, 391684);
-			g.underwaterMaskWritten = At<bool>(513680, 391616);
 			g.blurCameraGate = At<bool>(527646, 414598);
 			g.getHitScale = At<float>(528473, 415419);
 			g.getHitAmount = At<float>(528474, 415420);
@@ -964,19 +948,6 @@ namespace RenderGraph::Engine::ImageSpace
 		std::uintptr_t ManagerBase()
 		{
 			return reinterpret_cast<std::uintptr_t>(RE::ImageSpaceManager::GetSingleton());
-		}
-
-		PostState EngineState()
-		{
-			PostState out;
-			const auto& g = G();
-			out.lumParity = *g.lumParity;
-			out.adaptTarget = g.adapted->renderTarget;
-			out.resetPending = *g.adaptReset;
-			if (const auto base = ManagerBase())
-				if (const auto taa = Field<std::uintptr_t>(base, 0x1f0))
-					out.taaParity = Field<std::int32_t>(taa, 0x34);
-			return out;
 		}
 
 		void ReadGameA(GameInputs& a_in)
@@ -1122,16 +1093,10 @@ namespace RenderGraph::Engine::ImageSpace
 			for (const auto effect : { f.radialEffect, f.worldMapEffect })
 				if (effect >= 0)
 					(void)EffectOf(ShaderOf(static_cast<std::size_t>(effect)));
-			r.state = EngineState();
+			r.state.adaptTarget = g.adapted->renderTarget;
 			// The resets come from the snapshot's count (RunHdr), not the engine's flag.
 			r.state.resetPending = false;
 			f.screenshot = SaveScreenshotDue();
-			if (Frame::Driver::Current().frame % 300 == 0)
-				logger::info(
-					"[ORG] post chain: {} steps staged; HDR effect {}, end of frame {} (last slots {:#x}, slot effects {}), composites {}, "
-					"chain {}, reflections {}, SSAO parts {}, water blends {}",
-					r.staged, r.native[0], r.native[1], r.lastSlots, r.slotNative, r.native[2], r.native[3], r.native[4], r.native[5], r.native[6]);
-			r.frameNumber = Frame::Driver::Current().frame;
 		}
 
 		void ReadB()
@@ -1149,7 +1114,6 @@ namespace RenderGraph::Engine::ImageSpace
 			// Refraction's IsActive returns this flag, which its geometry's draws set on the render side.
 			if (f.eof && G().refractionDrawn[1])
 				f.slots |= 1u << 1;
-			R().lastSlots = f.slots;
 			// CS's VL render, from the snapshot.
 			f.volumetric = VolumetricLightingPasses::NativeActive();
 			f.vlColour = VolumetricLightingPasses::NativeColour();
@@ -1176,7 +1140,6 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			auto& f = R().frame;
 			f.taa = Util::GetTemporal();
-			f.taaMode = RenderGraph::Engine::Native::WorldPass::TaaForm();
 		}
 
 		NativeSteps::Rows RowsOf(std::size_t a_effect)
@@ -1284,7 +1247,6 @@ namespace RenderGraph::Engine::ImageSpace
 				taken = WorldStepKey(a_step.key) ? StageWorldKey(a_step.key, a_step.effect, a_step.compute, a_step.groups) :
 				                                   StageChainKey(a_step.key, a_step.group, a_step.effect, a_step.compute, a_step.groups);
 			}
-			++R().staged;
 			return taken;
 		}
 
@@ -1316,6 +1278,7 @@ namespace RenderGraph::Engine::ImageSpace
 				RaiseShape("ImageSpace: the HDR effect's luminance chain changed");
 			const auto levels = HeldLevels();
 			if (levels == 0) {
+				Frame::Driver::NoteStepLag(Frame::SegmentId::Ui, IS().post[static_cast<std::size_t>(Chain().group.PartOf(1))].id, "the HDR effect");
 				return;
 			}
 			// The adaptation reset follows the snapshot's count: the first HDR effect after the count moved resets, however often a
@@ -1324,7 +1287,7 @@ namespace RenderGraph::Engine::ImageSpace
 				r.state.resetPending = true;
 				r.adaptResets = block->adaptResets;
 			}
-			EnterScope(ScopeKind::HDR);
+			EnterScope();
 			{
 				const ChainHdrGuard chain;
 				for (const auto& step : HdrSteps({}, r.frame, r.state, levels))
@@ -1333,7 +1296,6 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 			WriteBackHdr(r.state);
 			KeepTargets(a_output);
-			++r.native[0];
 		}
 
 		bool RunMenuHdr(std::int32_t a_source, std::int32_t a_final)
@@ -1344,19 +1306,21 @@ namespace RenderGraph::Engine::ImageSpace
 			if (!f.read || !MenuData(f.data))
 				return false;
 			const auto held = Menu().group.Held(0);
-			if (!Menu().group.Registered() || !held || !held->levels) {
+			if (!Menu().group.Registered())
+				return true;
+			if (!held || !held->levels) {
+				Frame::Driver::NoteStepLag(Frame::SegmentId::Ui, IS().post[static_cast<std::size_t>(Menu().group.PartOf(0))].id, "a menu's HDR effect");
 				return true;
 			}
 			auto state = r.state;
-			EnterScope(ScopeKind::HDR);
+			EnterScope();
 			if (RenderGraph::Engine::TonemapCallSite(static_cast<std::uint32_t>(a_source), static_cast<std::uint32_t>(a_final))) {
 				for (const auto& step : MenuHdrSteps(f, state, a_source, a_final, held->levels)) {
 					StepSource::SetRows(step.rows);
 					{
 						const ArmedStep armed(step.effect, ShaderOf(step.effect));
-						StageMenuKey(step.key, true, step.effect, false, {});
+						StageMenuKey(step.key, true, step.effect);
 					}
-					++r.staged;
 				}
 			}
 			LeaveScope();
@@ -1376,16 +1340,15 @@ namespace RenderGraph::Engine::ImageSpace
 			SetId(step.rows, 0, a_form.texel[0], a_form.texel[1]);
 			SetId(step.rows, 1, a_form.look.colour ? 1.0f : 0.0f, a_form.look.round ? 1.0f : 0.0f, a_form.fogOfWar ? 0.0f : 1.0f, a_form.look.minOpacity);
 			// As the engine's RenderEffect: one effect scope, whose end runs the staged step at the ImageSpace anchor.
-			EnterScope(ScopeKind::Effect);
+			EnterScope();
 			if (IS().scopeDepth == 0)
 				return false;
 			StepSource::SetRows(step.rows);
 			bool taken = false;
 			{
 				const ArmedStep armed(step.effect, ShaderOf(step.effect));
-				taken = StageMenuKey(step.key, true, step.effect, false, {});
+				taken = StageMenuKey(step.key, true, step.effect);
 			}
-			++R().staged;
 			LeaveScope();
 			return taken;
 		}
@@ -1407,17 +1370,13 @@ namespace RenderGraph::Engine::ImageSpace
 			ZoneScopedN("CS.PostNative.EndOfFrame");
 			auto& r = R();
 			auto& f = r.frame;
-			const auto base = ManagerBase();
 			for (std::uint32_t slot = 0; slot < 8; ++slot)
 				if (const char* why = (f.slots >> slot & 1u) ? SlotGap(f, slot) : nullptr) {
 					Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, Frame::SegmentId::Ui, fmt::format("end-of-frame slot {} is not drawn: {}", slot, why));
 					f.slots &= static_cast<std::uint8_t>(~(1u << slot));
 				}
 			const auto route = RouteOf(f, a_source, a_final, SpareTarget());
-			// The active slot count and the last slot, as the engine counts them.
-			Field<std::int32_t>(base, 0x3c) = route.slotCount;
-			Field<std::int32_t>(base, 0x40) = route.lastSlot;
-			EnterScope(ScopeKind::Effect);
+			EnterScope();
 			for (const auto slot : route.pre)
 				RunSlot(slot, false);
 			LeaveScope();
@@ -1426,13 +1385,12 @@ namespace RenderGraph::Engine::ImageSpace
 				if (RenderGraph::Engine::TonemapCallSite(static_cast<std::uint32_t>(route.hdrSource), static_cast<std::uint32_t>(route.hdrOut)))
 					RunHdr(route.hdrOut);
 			} else {
-				EnterScope(ScopeKind::Effect);
+				EnterScope();
 				Stage(Step(WorldScope::HdrCopy, Effects::ISCopy, 0, ChainGroup::kHdrCopy));
 				LeaveScope();
 			}
-			const auto taa = Field<std::uintptr_t>(base, 0x1f0);
-			EnterScope(ScopeKind::Effect);
-			const auto tail = EofTailSteps(f, r.state, route);
+			EnterScope();
+			const auto tail = EofTailSteps(f, route);
 			SaveShot().Expect();
 			for (const auto& step : tail) {
 				if (step.key.scope == WorldScope::Screenshot)
@@ -1442,18 +1400,9 @@ namespace RenderGraph::Engine::ImageSpace
 			for (const auto slot : route.ldr)
 				RunSlot(slot, true);
 			LeaveScope();
-			// TAA's helper (AE 107270): the reset is consumed, the parity and row 0 kept on the object, the form back to 0.
-			if (taa && !route.direct && f.taa) {
-				Field<std::int32_t>(taa, 0x30) = 0;
-				Field<std::int32_t>(taa, 0x34) = r.state.taaParity;
-				if (const auto step = std::ranges::find(tail, WorldScope::Taa, [](const NativeStep& a_step) { return a_step.key.scope; }); step != tail.end())
-					std::memcpy(&Field<float>(taa, 0x1c), step->rows.bytes.data(), 16);
-				RenderGraph::Engine::Native::WorldPass::SetTaaForm(0);
-			}
 			if (f.screenshot)
 				globals::game::renderer->UpdateViewPort(0, 0, false);
 			KeepTargets(a_final);
-			++r.native[1];
 		}
 
 		/**
@@ -1469,7 +1418,7 @@ namespace RenderGraph::Engine::ImageSpace
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, Frame::SegmentId::Ui,
 					fmt::format("{} on, which CS does not draw", r.frame.sil ? "the engine's screen-space indirect lighting (SIL) is" :
 																			   "the engine's image-based lens flares (ToggleIBLF) are"));
-			StageScope(ScopeKind::Composites, CompositeSteps(r.frame));
+			StageScope(CompositeSteps(r.frame));
 			// The composite (AE 107213) unbinds its target and resets the blend mode.
 			KeepTargets(-1);
 			auto& shadow = RE::BSGraphics::RendererShadowState::GetSingleton()->GetRuntimeData();
@@ -1477,7 +1426,6 @@ namespace RenderGraph::Engine::ImageSpace
 				shadow.alphaBlendMode = 0;
 				shadow.stateUpdateFlags.set(RE::BSGraphics::ShaderFlags::DIRTY_ALPHA_BLEND);
 			}
-			++r.native[2];
 		}
 
 		void RunNativeBody(std::uint32_t a_target)
@@ -1503,7 +1451,6 @@ namespace RenderGraph::Engine::ImageSpace
 				endOfFrame();
 				globals::features::screenshotFeature.SnapshotCleanSceneOnGraph();
 			}
-			++r.native[3];
 		}
 	}
 }

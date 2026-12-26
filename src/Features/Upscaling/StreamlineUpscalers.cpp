@@ -169,7 +169,6 @@ namespace StreamlineDetail
  * output is the previous one.
  */
 	sl::Result cs_EvaluateFeatureAsPass(sl::Feature a_feature, const sl::ViewportHandle& a_viewport,
-		ID3D11Resource* a_colorIn, ID3D11Resource* a_colorOut, ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
 		uint32_t a_renderWidth, uint32_t a_renderHeight, uint32_t a_outputWidth, uint32_t a_outputHeight,
 		float a_jitterX, float a_jitterY, bool& a_outputReady, bool& a_skipped, cs_SetOptions a_options)
 	{
@@ -191,11 +190,6 @@ namespace StreamlineDetail
 		const uint32_t frame = g_sl.renderFrameId.load(std::memory_order_acquire);
 		if (vpId < 2 && s_evalFrameByVp[vpId] == frame)
 			return skip("the viewport already evaluated this frame id");
-		if (!a_colorIn || !a_colorOut || !a_depth || !a_motionVectors) {
-			static std::once_flag logged;
-			std::call_once(logged, [] { logger::error("[Streamline] the evaluate pass needs colour, depth and motion vectors; skipped (logged once)"); });
-			return skip("missing images");
-		}
 		sl::Constants consts;
 		if (!cs_BuildConstants(consts, a_outputWidth, a_outputHeight, a_jitterX, a_jitterY))
 			return skip("the constants could not be built");
@@ -292,9 +286,7 @@ static Streamline::EvaluationResult cs_ClassifyEvaluation(
 	return a_skipped ? Streamline::EvaluationResult::kSkipped : Streamline::EvaluationResult::kFailed;
 }
 
-Streamline::EvaluationResult Streamline::EvaluateDLSS(ID3D11Resource* a_colorIn, ID3D11Resource* a_colorOut,
-	ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
-	uint32_t a_renderWidth, uint32_t a_renderHeight,
+Streamline::EvaluationResult Streamline::EvaluateDLSS(uint32_t a_renderWidth, uint32_t a_renderHeight,
 	uint32_t a_outputWidth, uint32_t a_outputHeight,
 	uint32_t a_qualityMode, uint32_t a_preset,
 	float a_jitterX, float a_jitterY)
@@ -303,8 +295,6 @@ Streamline::EvaluationResult Streamline::EvaluateDLSS(ID3D11Resource* a_colorIn,
 	bool evaluationSkipped = false;
 	EvaluationResult result = EvaluationResult::kFailed;
 	if (!initialized || !featureDLSS)
-		return result;
-	if (!a_colorIn || !a_colorOut || !a_depth || !a_motionVectors)
 		return result;
 	// Minimizing the window shrinks the engine's targets to 8x8, which NGX rejects (eErrorNGXFailed).
 	if (std::min({ a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight }) < 16u)
@@ -381,7 +371,6 @@ Streamline::EvaluationResult Streamline::EvaluateDLSS(ID3D11Resource* a_colorIn,
 	const cs_SetOptions setOptions = [viewport, options] { return g_sl.slDLSSSetOptions(viewport, options); };
 
 	const sl::Result evalRes = cs_EvaluateFeatureAsPass(sl::kFeatureDLSS, g_sl.viewport,
-		a_colorIn, a_colorOut, a_depth, a_motionVectors,
 		a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight, a_jitterX, a_jitterY,
 		outputReady, evaluationSkipped, setOptions);
 	result = cs_ClassifyEvaluation(evalRes, outputReady, evaluationSkipped);
@@ -398,19 +387,15 @@ Streamline::EvaluationResult Streamline::EvaluateDLSS(ID3D11Resource* a_colorIn,
 	return result;
 }
 
-Streamline::EvaluationResult Streamline::EvaluateXeSS(ID3D11Resource* a_colorIn, ID3D11Resource* a_colorOut,
-	ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
-	uint32_t a_renderWidth, uint32_t a_renderHeight,
+Streamline::EvaluationResult Streamline::EvaluateXeSS(uint32_t a_renderWidth, uint32_t a_renderHeight,
 	uint32_t a_outputWidth, uint32_t a_outputHeight,
-	uint32_t a_qualityMode, float a_sharpness,
+	uint32_t a_qualityMode,
 	float a_jitterX, float a_jitterY)
 {
 	bool outputReady = false;
 	bool evaluationSkipped = false;
 	EvaluationResult result = EvaluationResult::kFailed;
 	if (!initialized || !featureXeSS)
-		return result;
-	if (!a_colorIn || !a_colorOut || !a_depth || !a_motionVectors)
 		return result;
 
 	sl::XeSSMode xessMode = sl::XeSSMode::eQuality;
@@ -436,7 +421,6 @@ Streamline::EvaluationResult Streamline::EvaluateXeSS(ID3D11Resource* a_colorIn,
 	xessOpts.mode = xessMode;
 	xessOpts.outputWidth = a_outputWidth;
 	xessOpts.outputHeight = a_outputHeight;
-	xessOpts.sharpness = a_sharpness;
 	xessOpts.colorBuffersHDR = sl::Boolean::eTrue;
 	// The input color is pre-exposed. The plugin gives XeSS its inverse as the exposure multiplier, as Intel's guide asks.
 	xessOpts.preExposure = globals::state->preExposure;
@@ -445,7 +429,6 @@ Streamline::EvaluationResult Streamline::EvaluateXeSS(ID3D11Resource* a_colorIn,
 	const cs_SetOptions setOptions = [viewport, xessOpts] { return g_sl.slXeSSSetOptions(viewport, xessOpts); };
 
 	const sl::Result evalRes = cs_EvaluateFeatureAsPass(sl::kFeatureXeSS, g_sl.viewport,
-		a_colorIn, a_colorOut, a_depth, a_motionVectors,
 		a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight, a_jitterX, a_jitterY,
 		outputReady, evaluationSkipped, setOptions);
 	result = cs_ClassifyEvaluation(evalRes, outputReady, evaluationSkipped);
@@ -462,9 +445,7 @@ Streamline::EvaluationResult Streamline::EvaluateXeSS(ID3D11Resource* a_colorIn,
 	return result;
 }
 
-Streamline::EvaluationResult Streamline::EvaluateFSR(ID3D11Resource* a_colorIn, ID3D11Resource* a_colorOut,
-	ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
-	uint32_t a_renderWidth, uint32_t a_renderHeight,
+Streamline::EvaluationResult Streamline::EvaluateFSR(uint32_t a_renderWidth, uint32_t a_renderHeight,
 	uint32_t a_outputWidth, uint32_t a_outputHeight,
 	uint32_t a_qualityMode, float a_sharpness,
 	float a_jitterX, float a_jitterY)
@@ -472,8 +453,6 @@ Streamline::EvaluationResult Streamline::EvaluateFSR(ID3D11Resource* a_colorIn, 
 	bool outputReady = false;
 	bool evaluationSkipped = false;
 	EvaluationResult result = EvaluationResult::kFailed;
-	if (!a_colorIn || !a_colorOut || !a_depth || !a_motionVectors)
-		return result;
 	if (!initialized || !featureFSR)
 		return result;
 
@@ -508,7 +487,6 @@ Streamline::EvaluationResult Streamline::EvaluateFSR(ID3D11Resource* a_colorIn, 
 	const cs_SetOptions setOptions = [viewport, fsrOpts] { return g_sl.slFSRSetOptions(viewport, fsrOpts); };
 
 	const sl::Result evalRes = cs_EvaluateFeatureAsPass(sl::kFeatureFSR, g_sl.viewport,
-		a_colorIn, a_colorOut, a_depth, a_motionVectors,
 		a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight, a_jitterX, a_jitterY,
 		outputReady, evaluationSkipped, setOptions);
 	result = cs_ClassifyEvaluation(evalRes, outputReady, evaluationSkipped);

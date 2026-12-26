@@ -294,8 +294,7 @@ namespace RenderGraph::Engine::Native
 			// The step gets this request's method: the render thread may already want a frame generation plugin for a later request, and a
 			// plugin loaded now would wrap a swap chain that BasicRHI was not told has a layer.
 			const auto tornDown = [&] {
-				const auto step = FrameGen::NativePresenter::Get().TornDown();
-				if (step && !step(a_config.method))
+				if (!Streamline::CompleteSwapchainTeardown(a_config.method))
 					RenderGraph::Fatal("native device", fmt::format("the presentation's torn-down step failed for {}", describe()));
 			};
 			// A presentation layer keeps the vsync it was made for in its presents.
@@ -517,18 +516,6 @@ namespace RenderGraph::Engine::Native
 			return g_device->backBuffer->QueryInterface(a_riid, a_out);
 		}
 
-		/** @brief Runs the presentation's leaving step (NativePresenter::SetTornDown sets it) on this thread. */
-		void RunPresentationLeaving()
-		{
-			std::function<void()> leaving;
-			{
-				std::lock_guard guard(g_device->presentationLock);
-				leaving = g_device->leaving;
-			}
-			if (leaving)
-				leaving();
-		}
-
 		HRESULT SwapChainResizeBuffers(UINT a_count, UINT a_width, UINT a_height, DXGI_FORMAT a_format, UINT)
 		{
 			// The engine passes 0x0, which means the window's client area, as with DXGI.
@@ -539,7 +526,7 @@ namespace RenderGraph::Engine::Native
 				wantedWidth = (std::max)(static_cast<UINT>(client.right - client.left), 1u);
 				wantedHeight = (std::max)(static_cast<UINT>(client.bottom - client.top), 1u);
 			}
-			RunPresentationLeaving();
+			Streamline::GetSingleton()->TurnDLSSGOffBeforeSwapchainChange();
 			// The render thread only takes the new size. The submission thread resizes the swap chain after the queued presents.
 			NativeState::ResizeRequest request;
 			HRESULT result;

@@ -1,5 +1,4 @@
 #include "Streamline.h"
-#include "Features/DrawcallLimitFix.h"
 #include "Features/Upscaling.h"
 #include "Snapshot/CoreFrame.h"
 #include "Snapshot/EngineReads.h"
@@ -496,7 +495,6 @@ void Streamline::SetNativeDevice(void* a_vkInstance, void* a_vkGetInstanceProcAd
 	featureDLSSG = dlssgHardware && supported(sl::kFeatureDLSS_G);
 	featureFSRFG = supported(sl::kFeatureFSR_G);
 	if (featureDLSS) {
-		g_sl.slGetFeatureFunction(sl::kFeatureDLSS, "slDLSSGetOptimalSettings", reinterpret_cast<void*&>(g_sl.slDLSSGetOptimalSettings));
 		g_sl.slGetFeatureFunction(sl::kFeatureDLSS, "slDLSSSetOptions", reinterpret_cast<void*&>(g_sl.slDLSSSetOptions));
 		featureDLSS = g_sl.slDLSSSetOptions != nullptr;
 	}

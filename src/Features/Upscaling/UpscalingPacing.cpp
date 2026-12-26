@@ -7,12 +7,12 @@
 
 #include "Features/Upscaling/ExternalLimits.h"
 #include "Features/Upscaling/Streamline.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "Utils/Game.h"
 #include <Windows.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <mutex>
 
 bool Upscaling::GetEffectiveReflex() const
 {
@@ -36,47 +36,36 @@ bool Upscaling::GetEffectiveReflex() const
 
 int Upscaling::GetMonitorRefreshRate() const
 {
-	// Re-query rather than trust the rate latched at swapchain creation. The display is still
-	// settling then -- the mode changes under us during startup -- and latching that pinned the
-	// frame cap for the whole session: the main menu ran at 10 fps because the target is
-	// refresh/divisor and FSR-FG halves it again, so a stale 60 Hz became a 10 fps rendered cap
-	// while the real rate was far higher. GetRenderedFrameRateLimit is called once per input
-	// poll, so the result is cached for a second; QueryDisplayConfig is far too heavy per frame.
-	static std::mutex s_mutex;
-	static double s_cachedHz = 0.0;
-	static std::chrono::steady_clock::time_point s_lastQuery{};
+	if (const int live = displayRefreshHz.load(std::memory_order_acquire))
+		return live;
+	return refreshRate >= 1.0 ? static_cast<int>(std::lround(refreshRate)) : 60;
+}
 
+void Upscaling::PublishPacing()
+{
+	// The rate read when the swap chain is made can be wrong: the display mode still changes during startup. A stale rate would hold
+	// the frame cap at a fraction of the real one for the whole session, so it is read again once a second. The query can take a
+	// millisecond, so it runs off the frame.
+	static std::chrono::steady_clock::time_point s_nextQuery{};
 	const auto now = std::chrono::steady_clock::now();
-	std::lock_guard lock(s_mutex);
-	if (s_cachedHz < 1.0 || now - s_lastQuery >= std::chrono::seconds(1)) {
-		s_lastQuery = now;
-		double queried = 0.0;
-		if (auto* chain = globals::d3d::swapChain) {
-			DXGI_SWAP_CHAIN_DESC desc{};
-			if (SUCCEEDED(chain->GetDesc(&desc)) && desc.OutputWindow)
-				queried = GetRefreshRate(desc.OutputWindow);
-		}
-		if (queried < 1.0) {
-			DEVMODEA dm{};
-			dm.dmSize = sizeof(dm);
-			if (EnumDisplaySettingsA(nullptr, ENUM_CURRENT_SETTINGS, &dm) &&
-				(dm.dmFields & DM_DISPLAYFREQUENCY) && dm.dmDisplayFrequency > 1)
-				queried = static_cast<double>(dm.dmDisplayFrequency);
-		}
-		// Only fall back to the creation-time value while nothing live has answered.
-		if (queried < 1.0)
-			queried = refreshRate;
-
-		if (queried >= 1.0) {
-			const int before = static_cast<int>(std::lround(s_cachedHz));
-			const int after = static_cast<int>(std::lround(queried));
-			if (before != after)
-				logger::info("[Upscaling] display refresh {} Hz (was {})", after, before);
-			s_cachedHz = queried;
-		}
+	if (loaded && now >= s_nextQuery) {
+		s_nextQuery = now + std::chrono::seconds(1);
+		DXGI_SWAP_CHAIN_DESC desc{};
+		if (auto* chain = globals::d3d::swapChain; chain && SUCCEEDED(chain->GetDesc(&desc)) && desc.OutputWindow)
+			(void)RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Streaming, "display refresh rate", [this, window = desc.OutputWindow] {
+				const int hz = static_cast<int>(std::lround(GetRefreshRate(window)));
+				if (hz < 1)
+					return;
+				if (const int before = displayRefreshHz.exchange(hz, std::memory_order_acq_rel); before != hz)
+					logger::info("[Upscaling] display refresh {} Hz (was {})", hz, before);
+			});
 	}
 
-	return s_cachedHz >= 1.0 ? static_cast<int>(std::lround(s_cachedHz)) : 60;
+	const bool dlssg = IsFrameGenerationActive() && GetFrameGenMethod() == FrameGenMethod::kDLSSG;
+	pollPacing.store({ .renderedLimit = static_cast<float>(GetRenderedFrameRateLimit()),
+						 .externalLimitFactor = static_cast<std::uint16_t>(dlssg ? GetFrameGenerationFactor() : 1u),
+						 .reflex = GetEffectiveReflex() },
+		std::memory_order_release);
 }
 
 std::vector<int> Upscaling::FrameRateDivisorOptions(int a_refresh)
@@ -109,12 +98,7 @@ int Upscaling::ResolveFrameRateDivisor(int a_saved, int a_refresh)
 	}
 	// Not offered at this refresh rate: fall back to the fastest capped option, which is what the
 	// stepper lands on and therefore what the user is shown.
-	int best = 1;
-	for (int d : options) {
-		if (d > 0)
-			best = std::min(best == 1 ? d : best, d);
-	}
-	return best;
+	return 1;
 }
 
 double Upscaling::GetTargetFrameRate() const

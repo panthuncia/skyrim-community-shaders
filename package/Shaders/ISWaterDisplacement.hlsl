@@ -1,26 +1,18 @@
-#if defined(HEIGHTMAP_SMOOTH) || defined(HEIGHTMAP_RAIN) || defined(HEIGHTMAP_WADING)
-#	define HEIGHTMAP
-#endif
-
 // The pixel stage (EnginePorts/ImageSpace): the slots each form reads from the heap, the shared constants, and PerGeometry from the
-// engine-constants capture through the pass's latch. The vertex stage is the graph's fullscreen triangle: the heightmaps' four
-// neighbour coordinates are made here instead. The ripple makers draw their own geometry: their ORG vertex stage below pulls it by
+// engine-constants capture through the pass's latch. The vertex stage is the graph's fullscreen triangle: the heightmap's four
+// neighbour coordinates are made here instead. The ripple maker draws its own geometry: its ORG vertex stage below pulls it by
 // device address, which the port writes into the latch's PerFrame words (a ripple maker reads no PerFrame).
 #define ORG_SHARED_CONSTANTS
 // A ripple maker's PerFrame words hold its geometry's addresses instead (its vertex stage, below).
-#if !defined(RIPPLE_MAKER_WADING) && !defined(RIPPLE_MAKER_RAIN)
+#if !defined(RIPPLE_MAKER_WADING)
 #	define ORG_SHARED_FRAMEBUFFER_AT PerGeometryAt
 #endif
 #include "Common/DeviceRef.hlsli"
 #include "Common/OrgEngineConstants.hlsli"
 #include "Common/OrgResources.hlsli"
-#if defined(BLEND_HEIGHTMAPS)
-#	define ISWATERDISPLACEMENT_ORG_RESOURCES(X) X(SHARED, ConstantBuffer, Shared, 0) X(SRV, Texture2D<float4>, HeightMap01Tex, 0) X(SRV, Texture2D<float4>, HeightMap02Tex, 1) X(SAMPLER, SamplerState, HeightMap01Sampler, 0) X(SAMPLER, SamplerState, HeightMap02Sampler, 1) X(LATCH, OrgEngineConstantsAt, PerGeometryAt, 2)
-#elif defined(NORMALS)
-#	define ISWATERDISPLACEMENT_ORG_RESOURCES(X) X(SHARED, ConstantBuffer, Shared, 0) X(SRV, Texture2D<float4>, DisplaceMapTex, 0) X(SAMPLER, SamplerState, DisplaceMapSampler, 0) X(LATCH, OrgEngineConstantsAt, PerGeometryAt, 2)
-#elif defined(TEXCOORD_OFFSET)
+#if defined(TEXCOORD_OFFSET)
 #	define ISWATERDISPLACEMENT_ORG_RESOURCES(X) X(SHARED, ConstantBuffer, Shared, 0) X(SRV, Texture2D<float4>, DisplaySamplerTex, 0) X(SAMPLER, SamplerState, DisplaySamplerSampler, 0) X(LATCH, OrgEngineConstantsAt, PerGeometryAt, 2)
-#elif defined(HEIGHTMAP)
+#elif defined(HEIGHTMAP_WADING)
 #	define ISWATERDISPLACEMENT_ORG_RESOURCES(X) X(SHARED, ConstantBuffer, Shared, 0) X(SRV, Texture2D<float4>, HeightMapTex, 0) X(SAMPLER, SamplerState, HeightMapSampler, 0) X(LATCH, OrgEngineConstantsAt, PerGeometryAt, 2)
 #else
 #	define ISWATERDISPLACEMENT_ORG_RESOURCES(X) X(SHARED, ConstantBuffer, Shared, 0) X(LATCH, OrgEngineConstantsAt, PerGeometryAt, 2)
@@ -41,10 +33,8 @@ struct VS_OUTPUT
 };
 
 #if defined(VSHADER)
-#	if defined(RIPPLE_MAKER_WADING)
 // One draw makes every ripple of a step, the quad's six indices once each.
 static const uint RippleIndices = 6;
-#	endif
 
 // The ripple's geometry (ImageSpace.cpp, TakeDraw): FrameSrv and FrameOffset the vertex buffer's view ref, FrameSize and Source the
 // 16-bit index buffer's, Padding the vertex stride (low 16 bits) and the first index (high 16 bits). The position is the vertex's
@@ -65,21 +55,15 @@ VS_INPUT PullRippleVertex(uint a_vertexID)
 
 VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
-#	if defined(RIPPLE_MAKER_WADING)
 	const VS_INPUT input = PullRippleVertex(a_vertexID % RippleIndices);
-#	else
-	const VS_INPUT input = PullRippleVertex(a_vertexID);
-#	endif
 	VS_OUTPUT vsout;
 	vsout.Position = float4(input.Position.xyz, 1);
-#	if defined(RIPPLE_MAKER_WADING)
 	// The two rows of the 2D affine transform that places the ripple's quad (PerGeometry c1 and c2, then two more a ripple).
 	const uint firstRow = 1 + a_vertexID / RippleIndices * 2;
 	const float4 TranslationMatrix0 = OrgEngineRow(PerGeometryAt, firstRow);
 	const float4 TranslationMatrix1 = OrgEngineRow(PerGeometryAt, firstRow + 1);
 	vsout.Position.x = dot(float3(input.Position.xy, 1), TranslationMatrix0.xyz);
 	vsout.Position.y = dot(float3(input.Position.xy, 1), TranslationMatrix1.xyz);
-#	endif
 	vsout.TexCoord = input.TexCoord.xy;
 	return vsout;
 }
@@ -93,24 +77,10 @@ struct PS_OUTPUT
 };
 
 #if defined(PSHADER)
-static float4 PerGeometryRow0 = OrgEngineRow(PerGeometryAt, 0);
-static float4 PerGeometryRow1 = OrgEngineRow(PerGeometryAt, 1);
-static float Time = PerGeometryRow0.x;
-static float BlendAmount = PerGeometryRow0.y;
-static float2 TextureOffset = PerGeometryRow0.zw;
-static float fDamp = PerGeometryRow1.x;
-static float3 RainVars = PerGeometryRow1.yzw;
+static float2 TextureOffset = OrgEngineRow(PerGeometryAt, 0).zw;
 static float4 WadingVars = OrgEngineRow(PerGeometryAt, 2);
 
-#	if defined(NORMALS)
-float GetDisplacementNormalValue(float2 texCoord)
-{
-	float displaceValue = DisplaceMapTex.Sample(DisplaceMapSampler, texCoord).x;
-	return fDamp * pow(abs(displaceValue), 7);
-}
-#	endif
-
-#	if defined(HEIGHTMAP)
+#	if defined(HEIGHTMAP_WADING)
 // The vertex shader's four neighbour coordinates, made here: the graph's fullscreen triangle writes TEXCOORD0 only.
 #		define HEIGHTMAP_TEXCOORD1(input) ((input).TexCoord + float2(-0.0009765625, -0.0009765625))
 #		define HEIGHTMAP_TEXCOORD2(input) ((input).TexCoord + float2(-0.0009765625, 0.0009765625))
@@ -136,52 +106,15 @@ PS_OUTPUT main(PS_INPUT input)
 {
 	PS_OUTPUT psout;
 
-#	if defined(BLEND_HEIGHTMAPS)
-	float height01 = HeightMap01Tex.Sample(HeightMap01Sampler, input.TexCoord).x;
-	float height02 = HeightMap02Tex.Sample(HeightMap02Sampler, input.TexCoord).x;
-
-	psout.Color.xyz = lerp((0.8 / fDamp) * abs(height01), abs(height02), BlendAmount);
-	psout.Color.w = 1;
-#	elif defined(CLEAR_SIMULATION)
+#	if defined(CLEAR_SIMULATION)
 	psout.Color = 0.5;
-#	elif defined(NORMALS)
-
-	float offset = 0.001953125;
-	float valueRL = 0;
-	float valueTB = 0;
-	[unroll] for (int i = -1; i <= 1; ++i)
-	{
-		[unroll] for (int j = -1; j <= 1; ++j)
-		{
-			if (i == 0 && j == 0) {
-				continue;
-			}
-
-			float currentValue = GetDisplacementNormalValue(input.TexCoord + float2(i * offset, j * offset));
-
-			float centerMul = 1;
-			if (i == 0 || j == 0) {
-				centerMul = 2;
-			}
-
-			valueRL += i * centerMul * currentValue;
-			valueTB += j * centerMul * currentValue;
-		}
-	}
-
-	psout.Color = float4(normalize(float3(-valueRL, valueTB, 1)), 1) * 0.5 + 0.5;
-
-#	elif defined(RIPPLE_MAKER_RAIN) || defined(RIPPLE_MAKER_WADING)
+#	elif defined(RIPPLE_MAKER_WADING)
 	psout.Color = float4(1, 0.5, 0.5, 0.5);
 #	elif defined(TEXCOORD_OFFSET)
 	float lerpFactor = saturate(10 * (-0.4 + length(input.TexCoord - 0.5)));
 	float4 displayColor = DisplaySamplerTex.Sample(DisplaySamplerSampler, TextureOffset + input.TexCoord);
 	psout.Color.xy = displayColor.xy;
 	psout.Color.zw = lerp(displayColor.zw, 0.5, lerpFactor);
-#	elif defined(HEIGHTMAP_SMOOTH)
-	psout.Color = HeightMapTex.Sample(HeightMapSampler, input.TexCoord);
-#	elif defined(HEIGHTMAP_RAIN)
-	psout.Color = GetHeight(input, RainVars);
 #	elif defined(HEIGHTMAP_WADING)
 	psout.Color = GetHeight(input, WadingVars.xyz);
 #	endif

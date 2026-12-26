@@ -13,8 +13,6 @@
  * The submission thread's replacement (NativePresenter::RequestConfig) is the revision's input. A change between two presentations
  * without a presentation layer switches at the revision's adoption instead: the replacement is asked for inside the adoption point,
  * after the presents queued so far, so the old swap chain presents every frame of the old revision.
- *
- * Before revisions run, a request goes to the presenter at once.
  */
 namespace FrameGen::PresentationRevision
 {
