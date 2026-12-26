@@ -436,7 +436,7 @@ namespace SceneRenderer::Scene
 			const auto* leafRecord = geometry ? mirror.Node(geometry) : nullptr;
 			const auto* nodeRecord = mirror.Node(a_node);
 			r.fadeNodeFirst += fmt::format("{}'{}' {}: fade node '{}' {} ({}{}), {} the geometry's mirror chain, wanted at {}, the batch {} pins", r.fadeNodeFirst.empty() ? "" : "; ",
-				leafRecord && leafRecord->name ? leafRecord->name : "", static_cast<const void*>(geometry), nodeRecord && nodeRecord->name ? nodeRecord->name : "", a_node,
+				leafRecord ? leafRecord->name.c_str() : "", static_cast<const void*>(geometry), nodeRecord ? nodeRecord->name.c_str() : "", a_node,
 				!nodeRecord ? "no record" : (nodeRecord->kind & SceneCapture::kKindTree) ? "a tree node" :
 										(nodeRecord->kind & SceneCapture::kKindFadeNode) ? "a fade node" :
 																						   "another node",

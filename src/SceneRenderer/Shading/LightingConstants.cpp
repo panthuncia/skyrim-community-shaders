@@ -324,7 +324,7 @@ namespace SceneRenderer
 		void ReadEffectInputs(const RE::BSEffectShaderProperty& a_property, LightingShadingInputs& a_in)
 		{
 			const MaterialPort::ScopedMaterial held(a_property);
-			if (const auto* material = static_cast<const RE::BSEffectShaderMaterial*>(held.Get())) {
+			if (const auto* material = static_cast<const RE::BSEffectShaderMaterial*>(held.Get())) {  // lifetime-ok: held
 				a_in.hasMaterial = true;
 				a_in.materialAlpha = material->baseColor.alpha;
 				if (const std::uint8_t port = Extensions::PortOfRtti(a_property.GetRTTI()))
@@ -351,7 +351,7 @@ namespace SceneRenderer
 			in.specularLODFade = fadeNode ? a_property.specularLODFade : 1.0f;
 			in.emissiveMult = a_property.emissiveMult;
 			const MaterialPort::ScopedMaterial held(a_property);
-			if (const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(held.Get())) {
+			if (const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(held.Get())) {  // lifetime-ok: held
 				in.hasMaterial = true;
 				in.materialAlpha = material->materialAlpha;
 				in.refractionPower = material->refractionPower;

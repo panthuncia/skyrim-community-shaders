@@ -32,6 +32,22 @@ namespace SceneRenderer
 		* same one.
 		*/
 		bool Remove(const void* a_key) { return Has(a_key) && Change(a_key, -1) == 1; }
+		/**
+		* @brief Any thread, for keys that are listed once or not at all: a_key is listed, or isn't. Whether that changed it. Threads that set the same key at
+		* once don't add up, as those that ask Has first and then add would.
+		*/
+		bool Set(const void* a_key, bool a_listed)
+		{
+			const auto version = table.Read();
+			std::unique_ptr<Entry> entry(new Entry{ a_key, a_listed ? 1 : -1, newest.load(std::memory_order_seq_cst) });
+			do {
+				Points::At();
+				if ((Count(*version, entry->next, a_key) > 0) == a_listed)
+					return false;
+			} while (!newest.compare_exchange_weak(entry->next, entry.get(), std::memory_order_seq_cst, std::memory_order_seq_cst));
+			(void)entry.release();
+			return true;
+		}
 		/** @brief Any thread. */
 		bool Has(const void* a_key) const
 		{

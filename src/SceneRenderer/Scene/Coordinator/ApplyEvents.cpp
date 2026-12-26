@@ -748,7 +748,7 @@ namespace SceneRenderer::Scene
 				outranked += verdict == HiddenSweep::Verdict::Outranked;
 				if (verdict != HiddenSweep::Verdict::Differs)
 					continue;
-				HiddenSweep::NoteMismatch({ .key = sample.Key(), .hidden = sample.Hidden(), .name = record->name ? record->name : "", .form = formOf(record) });
+				HiddenSweep::NoteMismatch({ .key = sample.Key(), .hidden = sample.Hidden(), .name = record->name.c_str(), .form = formOf(record) });
 				Node bit;
 				bit.key = sample.Key();
 				bit.flags = sample.Hidden() ? 1u : 0u;

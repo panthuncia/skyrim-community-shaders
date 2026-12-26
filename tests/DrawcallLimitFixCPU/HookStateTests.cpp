@@ -141,6 +141,41 @@ namespace
 		owner.join();
 	}
 
+	void AKeyIsSetOnce()
+	{
+		g_case = "set keys";
+		constexpr int kThreads = 8, kRounds = 400;
+		KeyCounts<Yields> counts;
+		static int key;
+		std::atomic<bool> stop{ false };
+		std::atomic<int> changes{ 0 }, arrived{ 0 };
+		std::thread owner([&] {
+			for (std::size_t most = 0; !stop.load(); most = (most + 1) % 7)
+				counts.Fold(most);
+		});
+		const auto meet = [&](int a_phase) {
+			arrived.fetch_add(1);
+			while (arrived.load() < a_phase * kThreads)
+				std::this_thread::yield();
+		};
+		std::vector<std::thread> threads;
+		for (int t = 0; t < kThreads; ++t)
+			threads.emplace_back([&] {
+				int phase = 0;
+				for (int round = 0; round < 2 * kRounds; ++round) {
+					const bool listed = round % 2 == 0;
+					changes += counts.Set(&key, listed);
+					meet(++phase);
+					Require(changes.load() == round + 1 && counts.Has(&key) == listed, "threads that set one key change it once");
+					meet(++phase);
+				}
+			});
+		for (auto& thread : threads)
+			thread.join();
+		stop = true;
+		owner.join();
+	}
+
 	// ---- SceneLights, against a small engine whose threads are fibers that stop between their steps ----
 
 	// The mutations of the hooks that the test has to notice.
@@ -531,6 +566,7 @@ int main()
 {
 	NumbersBelowTheFloorAreDone();
 	EachKeyHasOneFirstAndOneLast();
+	AKeyIsSetOnce();
 	ASweptLightLeaves();
 	LightsEndWithWhatTheEngineHolds();
 	std::puts("HookStateTests: passed");

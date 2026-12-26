@@ -87,7 +87,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 				return {};
 			// Another thread may swap the material meanwhile and free it.
 			const MaterialPort::ScopedMaterial held(a_property);
-			const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(held.Get());
+			const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(held.Get());  // lifetime-ok: held
 			return material ? MaterialAlpha{ material->materialAlpha } : MaterialAlpha{};
 		}
 		GeometryValues ReadPointers(const RE::BSGeometry& a_geometry)

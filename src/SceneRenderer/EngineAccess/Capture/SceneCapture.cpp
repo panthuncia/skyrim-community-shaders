@@ -6,7 +6,6 @@
 #include "SceneRenderer/EngineAccess/Capture/LoadedCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/NumberHolds.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
-#include "SceneRenderer/EngineAccess/Capture/SkinPartitionWatch.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/EngineAccess/SceneClock.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
@@ -469,7 +468,7 @@ namespace SceneRenderer::SceneCapture
 		r.rtti = object.GetRTTI();
 		r.onVisible = (*reinterpret_cast<const std::uintptr_t* const*>(&a_object))[0x34];
 		r.flags = FlagsOf(a_object);
-		r.name = a_object.name.c_str();
+		r.name = a_object.name;
 		r.controllers = object.GetControllers() != nullptr;
 		r.body = NonFixedBody(a_object);
 		if (const auto* reference = a_object.GetUserData()) {
@@ -591,7 +590,6 @@ namespace SceneRenderer::SceneCapture
 				if (partition)
 					r.mesh = SkinMesh::Capture(a_geometry, *partition);
 				r.shown = SkinMesh::ShownOf(*skin);
-				SkinPartitionWatch::Captured(partition);
 			}
 		}
 		r.property = data.shaderProperty.get();
@@ -662,9 +660,11 @@ namespace SceneRenderer::SceneCapture
 		if (const auto* lighting = netimmerse_cast<const RE::BSLightingShaderProperty*>(&a_property)) {
 			r.lighting = true;
 			r.shadowPasses = lighting->shadowMapOrMaskPasses.head != nullptr;
-			r.effectData = lighting->effectData != nullptr;
+			// Read once: the main thread may clear it meanwhile.
+			const auto* effectData = lighting->effectData.get();
+			r.effectData = effectData != nullptr;
 			// The property flag that adds no membrane pass (bit 17) adds no holes either.
-			r.blockOut = r.effectData && lighting->effectData->blockOutTexture && !(r.flags & (1ull << 17));
+			r.blockOut = effectData && effectData->blockOutTexture && !(r.flags & (1ull << 17));
 			r.alpha = a_property.alpha;  // GetRenderPasses' update carries it
 			r.emissive = lighting->emissiveColor;
 			const auto& params = lighting->projectedUVParams;

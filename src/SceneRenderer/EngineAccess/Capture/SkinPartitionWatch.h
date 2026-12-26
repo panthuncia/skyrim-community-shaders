@@ -49,7 +49,7 @@ namespace SceneRenderer::SkinPartitionWatch
 	 */
 	void CheckHolders();
 
-	/** @brief A capture recorded a_partition in a skin instance, inside a write hook: a watched copy stored and seen ends its watch. */
+	/** @brief A capture that found a_partition in a skin instance goes to the mirror, inside a write hook: a watched copy stored and seen ends its watch. */
 	void Captured(const void* a_partition);
 
 	/** @brief Copies seen since start, how their watches ended, and the copies watched now. */

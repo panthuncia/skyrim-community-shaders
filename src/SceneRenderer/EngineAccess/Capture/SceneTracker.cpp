@@ -5,6 +5,7 @@
 #include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
+#include "SceneRenderer/EngineAccess/Capture/SkinPartitionWatch.h"
 #include "SceneRenderer/EngineAccess/SceneClock.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "Snapshot/EngineReads.h"
@@ -38,6 +39,20 @@ namespace SceneRenderer
 			std::uint32_t wakes = 0;
 		};
 		thread_local MoveGroup t_move;
+
+		/** @brief Skins that go to the mirror: their partitions need no watch any more. A capture taken for something else ends none. */
+		void EndPartitionWatches(const SceneCapture::GeometryRecord& a_geometry)
+		{
+			// A skinned decal's record has none to give (SceneCapture::CaptureGeometry).
+			if (a_geometry.skinPartition && !a_geometry.ownBuffers)
+				SkinPartitionWatch::Captured(a_geometry.skinPartition);
+		}
+		void EndPartitionWatches(const SceneCapture::Records& a_records)
+		{
+			if (SkinPartitionWatch::Any())
+				for (const auto& geometry : a_records.geometries)
+					EndPartitionWatches(geometry);
+		}
 
 		// Plain detaches by child. Each waits for an attach of the same child or the game update's capture.
 		struct HeldDetach
@@ -247,6 +262,8 @@ namespace SceneRenderer
 		if (!a_event)
 			return;
 		a_event->mirrorOnly = true;
+		if (a_event->captured)
+			EndPartitionWatches(*a_event->captured);
 		// A held detach of the root goes first, so the scene pass applies it before the capture, never after.
 		if (a_root && a_event->type == EventType::Attached)
 			if (const HeldDetach detach = TakeHeldDetach(a_root); detach.oldest) {
@@ -302,6 +319,7 @@ namespace SceneRenderer
 		const std::uint64_t ticket = SceneCapture::NextSequence();
 		event->captured = ScenePublish::TreeLane::Share(SceneCapture::CaptureAttached(*a_child, true));
 		if (event->captured) {
+			EndPartitionWatches(*event->captured);
 			PushWorldRoot();
 			if (const auto* parent = a_child->parent)  // lifetime-ok: in the attach's hook
 				event->update = SceneCapture::CaptureChildEdit(*parent, *a_child, event->captured->sequence);
@@ -417,6 +435,10 @@ namespace SceneRenderer
 		if (!installed)
 			return;
 		LoadedCapture::NoteUpdate(a_update);
+		if (const auto* geometry = std::get_if<SceneCapture::GeometryRecord>(&a_update.record); geometry && (a_update.fields & SceneCapture::GeometryRecord::kSkin))
+			EndPartitionWatches(*geometry);
+		if (a_update.leaf)
+			EndPartitionWatches(*a_update.leaf);
 		if (a_update.hiddenSite != ~0u)
 			if (watchedRoot.load(std::memory_order_acquire))
 				if (const auto* record = std::get_if<SceneCapture::NodeRecord>(&a_update.record)) {

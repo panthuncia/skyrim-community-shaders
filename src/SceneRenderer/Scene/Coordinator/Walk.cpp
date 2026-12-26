@@ -864,7 +864,7 @@ namespace SceneRenderer::Scene
 			return;
 		const auto nameOf = [&](const void* a_key) {
 			const auto* record = mirror.Node(a_key);
-			return record && record->name ? record->name : "";
+			return record ? record->name.c_str() : "";
 		};
 		const auto& bound = shape->worldBound;
 		logger::warn("[DCLF] '{}' under '{}' at {:.0f} {:.0f} {:.0f} (radius {:.0f}) asks for indices {}+{} of a buffer with {}: {} are drawn, the rest are not in its mesh",
