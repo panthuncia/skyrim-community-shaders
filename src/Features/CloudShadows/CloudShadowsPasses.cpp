@@ -536,7 +536,8 @@ void CloudShadowsPasses::SetupLayerOps(const D3D11_TEXTURE2D_DESC& a_layer)
 	const std::uint32_t entrySets = static_cast<std::uint32_t>(kLayerAnchors.size()) * kFaces;
 	next->gate = RenderGraph::RunGate::Create("CloudShadows::LayerOpsGate", entrySets * kLayerEntries);
 	next->latch = RenderGraph::MakeLatch(std::string(kLayersClientId) + ".latch", entrySets * kLatchBytes);
-	// Every run writes the slots it reads.
+	// Every run writes the slots it reads, and the scatter reads a slot only when the same run's gather wrote it, so nothing is kept
+	// between frames and a run without a gather may leave the memory to others.
 	const D3D11_TEXTURE2D_DESC scratchDesc{ .Width = a_layer.Width,
 		.Height = a_layer.Height,
 		.MipLevels = 1,
@@ -546,7 +547,7 @@ void CloudShadowsPasses::SetupLayerOps(const D3D11_TEXTURE2D_DESC& a_layer)
 		.Usage = D3D11_USAGE_DEFAULT,
 		.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
 	next->scratch = std::make_unique<GraphResources::Texture2D>(scratchDesc, "CloudShadows::LayerScratch",
-		GraphResources::Options{ .lifetime = GraphResources::Lifetime::History });
+		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
 
 	// First at each anchor that follows a layer op.
 	FrameAnchors::ClientDesc client{};
