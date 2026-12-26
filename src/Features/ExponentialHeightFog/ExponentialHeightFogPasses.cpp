@@ -1059,8 +1059,8 @@ void ExponentialHeightFogPasses::Setup()
 	QueuePrograms(fixed->nearPrograms, false);
 	QueuePrograms(fixed->farPrograms, true);
 	// Linear clamp, and the comparison sampler for the directional shadow map.
-	fixed->linearSampler = ShaderBindings::CreateSamplerFromD3D11(ExponentialHeightFog::SamplerDesc(false));
-	fixed->shadowSampler = ShaderBindings::CreateSamplerFromD3D11(ExponentialHeightFog::SamplerDesc(true));
+	fixed->linearSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
+	fixed->shadowSampler = ShaderBindings::CreateSamplerFromD3D11(ExponentialHeightFog::ShadowSamplerDesc());
 	fixed->latch = RenderGraph::MakeLatch("cs.exp-height-fog.latch", static_cast<std::uint32_t>(sizeof(LatchData)));
 	fixed->gate = RenderGraph::RunGate::Create("cs.exp-height-fog.gate", 2 * static_cast<std::uint32_t>(Step::Count));
 	if (!fixed->linearSampler || !fixed->shadowSampler)

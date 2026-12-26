@@ -287,18 +287,17 @@ void ExponentialHeightFog::DrawSettings()
 	}
 }
 
-D3D11_SAMPLER_DESC ExponentialHeightFog::SamplerDesc(bool a_comparison)
+D3D11_SAMPLER_DESC ExponentialHeightFog::ShadowSamplerDesc()
 {
 	D3D11_SAMPLER_DESC samplerDesc = {};
-	samplerDesc.Filter = a_comparison ? D3D11_FILTER_COMPARISON_MIN_MAG_MIP_LINEAR : D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+	samplerDesc.Filter = D3D11_FILTER_COMPARISON_MIN_MAG_MIP_LINEAR;
 	samplerDesc.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
 	samplerDesc.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
 	samplerDesc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
 	samplerDesc.MaxAnisotropy = 1;
 	samplerDesc.MinLOD = 0;
 	samplerDesc.MaxLOD = D3D11_FLOAT32_MAX;
-	if (a_comparison)
-		samplerDesc.ComparisonFunc = D3D11_COMPARISON_LESS_EQUAL;
+	samplerDesc.ComparisonFunc = D3D11_COMPARISON_LESS_EQUAL;
 	return samplerDesc;
 }
 

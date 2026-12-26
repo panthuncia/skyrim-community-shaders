@@ -255,8 +255,8 @@ void ViewAtmosphereVolume::Setup(const AtlasDeclaration& a_atlas)
 					.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
 			} },
 		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
-	state->linearSampler = ShaderBindings::CreateSamplerFromD3D11(ViewAtmosphere::SamplerDesc(false));
-	state->shadowSampler = ShaderBindings::CreateSamplerFromD3D11(ViewAtmosphere::SamplerDesc(true));
+	state->linearSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
+	state->shadowSampler = ShaderBindings::CreateSamplerFromD3D11(ExponentialHeightFog::ShadowSamplerDesc());
 	if (!state->linearSampler || !state->shadowSampler)
 		Impl::Fatal("the shared volume's samplers could not be made");
 	state->latch = RenderGraph::MakeLatch("cs.view-atmosphere.volume.latch", static_cast<std::uint32_t>(sizeof(LatchData)));
