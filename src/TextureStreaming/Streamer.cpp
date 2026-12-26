@@ -100,7 +100,7 @@ namespace TextureStreaming
 			return settings;
 		}
 
-		// The base window's largest side. Above 32: Lighting treats a texture of 32 or less as absent (skin extras, hair flow).
+		// The base window's largest side. Above Policy::kAbsentSide.
 		std::uint32_t BaseSize()
 		{
 			static const std::uint32_t size = std::clamp(GetSettings().baseSize, 64u, 1024u);
@@ -245,26 +245,6 @@ namespace TextureStreaming
 			for (std::uint32_t mip = a_top; mip < a_desc.MipLevels; ++mip)
 				bytes += MipBytes(a_desc, mip);
 			return bytes;
-		}
-
-		// A block-compressed texture's top level has sides of whole blocks.
-		bool TopAllowed(const D3D11_TEXTURE2D_DESC& a_desc, std::uint32_t a_top)
-		{
-			return (MipSide(a_desc.Width, a_top) % 4) == 0 && (MipSide(a_desc.Height, a_top) % 4) == 0;
-		}
-
-		// The first window whose largest side is within the base size, or the coarsest a texture's sides allow.
-		std::uint32_t BaseTop(const D3D11_TEXTURE2D_DESC& a_desc)
-		{
-			std::uint32_t top = 0;
-			for (std::uint32_t mip = 0; mip < a_desc.MipLevels; ++mip) {
-				if (!TopAllowed(a_desc, mip))
-					break;
-				top = mip;
-				if (std::max(MipSide(a_desc.Width, mip), MipSide(a_desc.Height, mip)) <= BaseSize())
-					break;
-			}
-			return top;
 		}
 
 		std::uint32_t LimitTop(const Texture& a_texture, std::uint32_t a_top)
@@ -764,7 +744,7 @@ namespace TextureStreaming
 			entry->path = std::move(path);
 			entry->shell = view.get();
 			entry->device.copy_from(a_device);
-			entry->baseTop = BaseTop(entry->desc);
+			entry->baseTop = Policy::BaseTop(entry->desc.Width, entry->desc.Height, entry->desc.MipLevels, BaseSize());
 			entry->fullBytes = bytes;
 			entry->bytesFrom.resize(entry->desc.MipLevels);
 			for (std::uint32_t top = 0; top < entry->desc.MipLevels; ++top)

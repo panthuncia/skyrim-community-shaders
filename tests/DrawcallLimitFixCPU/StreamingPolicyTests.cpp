@@ -168,6 +168,15 @@ namespace
 		assert(!std::isfinite(FootprintsOf({}, {}, 1024.0f, 1.0f).any));
 	}
 
+	void BaseKeepsBothSidesPresent()
+	{
+		assert(BaseTop(2048, 2048, 12, 128) == 4);
+		assert(BaseTop(1024, 256, 11, 128) == 2);  // 256x64, not 128x32
+		assert(BaseTop(256, 1024, 11, 64) == 2);
+		assert(BaseTop(1024, 32, 11, 128) == 3);    // absent at any size
+		assert(BaseTop(1000, 1000, 10, 128) == 1);  // 250 is not whole blocks
+	}
+
 	void InsideIsNotNear()
 	{
 		assert(InsideSphere(11999.0f, 12000.0f));
@@ -191,6 +200,7 @@ int main()
 	GrassFloorIsModest();
 	MergedMeshAsksByItsParts();
 	FlatUvAsksForNothing();
+	BaseKeepsBothSidesPresent();
 	InsideIsNotNear();
 	AllowanceKeepsToTheTarget();
 	UnwantedWindowShrinks();
