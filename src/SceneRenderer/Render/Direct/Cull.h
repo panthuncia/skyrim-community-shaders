@@ -200,6 +200,13 @@ namespace SceneRenderer::Direct
 	 * @brief Any pool thread: culls a_batch for a_view into a_arena with the live spheres of a_parity.
 	 */
 	const CulledBatch& CullBatch(const ViewBatch& a_batch, std::uint32_t a_parity, const CullView& a_view, const CullFrame& a_frame, CullArena& a_arena);
+	/** @brief Any pool thread, once after each CullBatch: true when a_view's batch was the frame's last to stamp, whose thread calls DiffVisibility. */
+	bool LastStamps(const CullView& a_view, const CullFrame& a_frame);
+	/**
+	 * @brief Any pool thread: posts what changed in the frame's verdicts (kAccumulated). It reads every object, so a cull job calls it
+	 * after handing on its draws: no recording needs it.
+	 */
+	void DiffVisibility(const CullFrame& a_frame);
 
 	const CulledBatch& ColourObjectWords(const CulledBatch& a_depth, const CullView& a_colour, const CullFrame& a_frame, CullArena& a_arena);
 

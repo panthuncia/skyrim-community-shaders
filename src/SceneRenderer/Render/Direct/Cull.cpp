@@ -545,8 +545,6 @@ namespace SceneRenderer::Direct
 			lane.bound[3] = a_spheres.r[a_i];
 			return lane;
 		}
-
-		void DiffVisibility(const CullFrame& a_frame);
 	}
 
 	// ---- The frame state ----
@@ -856,10 +854,13 @@ namespace SceneRenderer::Direct
 		out.lanes = lanes;
 		out.objectWords = words;
 		out.drawMasks = masks;
-		// The frame's last main-camera list diffs the verdicts for kAccumulated.
-		if (mainCamera && !a_view.noStamp && a_frame.reportsVisibility && a_frame.pendingStamps.fetch_sub(1, std::memory_order_acq_rel) == 1)
-			DiffVisibility(a_frame);
 		return out;
+	}
+
+	bool LastStamps(const CullView& a_view, const CullFrame& a_frame)
+	{
+		return MainCamera(a_view.type) && !a_view.focusMark && !a_view.noStamp && a_frame.reportsVisibility &&
+		       a_frame.pendingStamps.fetch_sub(1, std::memory_order_acq_rel) == 1;
 	}
 
 	const CulledBatch& ColourObjectWords(const CulledBatch& a_depth, const CullView& a_colour, const CullFrame& a_frame, CullArena& a_arena)
@@ -925,34 +926,34 @@ namespace SceneRenderer::Direct
 				last = kReportedValid | bits;
 			}
 		}
+	}
 
-		void DiffVisibility(const CullFrame& a_frame)
-		{
-			DCLF_ZONE("CS.DCLF.Cpu.DiffVisibility");
-			auto& diff = visibilityDiff;
-			if (bool idle = false; !diff.running.compare_exchange_strong(idle, true, std::memory_order_acq_rel))
-				return;
-			auto* batch = new Draws::VisibilityReadback::Batch();
-			batch->frame = a_frame.sceneFrame;
-			// A frame of before the reset leaves it to a later one.
-			std::uint64_t reset = visibilityResetFrame.load(std::memory_order_acquire);
-			batch->reset = reset && static_cast<std::int32_t>(a_frame.sceneFrame - static_cast<std::uint32_t>(reset)) >= 0;
-			if (batch->reset)
-				visibilityResetFrame.compare_exchange_strong(reset, 0, std::memory_order_acq_rel);
-			batch->tables = a_frame.tables;
-			batch->publication = a_frame.publication;
-			batch->retirement = a_frame.retirement;
-			batch->candidates = a_frame.candidates;
-			// A reset reports every verdict again, as a new reset epoch does on the GPU.
-			if (batch->reset) {
-				diff.objectReported.clear();
-				diff.roots.clear();
-			}
-			DiffRoots(a_frame, diff, batch->events);
-			DiffObjects(a_frame, a_frame.tables ? a_frame.tables->objects.size() : 0u, diff, batch->events);
-			diff.running.store(false, std::memory_order_release);
-			Draws::PostCpuVisibility(batch);
+	void DiffVisibility(const CullFrame& a_frame)
+	{
+		DCLF_ZONE("CS.DCLF.Cpu.DiffVisibility");
+		auto& diff = visibilityDiff;
+		if (bool idle = false; !diff.running.compare_exchange_strong(idle, true, std::memory_order_acq_rel))
+			return;
+		auto* batch = new Draws::VisibilityReadback::Batch();
+		batch->frame = a_frame.sceneFrame;
+		// A frame of before the reset leaves it to a later one.
+		std::uint64_t reset = visibilityResetFrame.load(std::memory_order_acquire);
+		batch->reset = reset && static_cast<std::int32_t>(a_frame.sceneFrame - static_cast<std::uint32_t>(reset)) >= 0;
+		if (batch->reset)
+			visibilityResetFrame.compare_exchange_strong(reset, 0, std::memory_order_acq_rel);
+		batch->tables = a_frame.tables;
+		batch->publication = a_frame.publication;
+		batch->retirement = a_frame.retirement;
+		batch->candidates = a_frame.candidates;
+		// A reset reports every verdict again, as a new reset epoch does on the GPU.
+		if (batch->reset) {
+			diff.objectReported.clear();
+			diff.roots.clear();
 		}
+		DiffRoots(a_frame, diff, batch->events);
+		DiffObjects(a_frame, a_frame.tables ? a_frame.tables->objects.size() : 0u, diff, batch->events);
+		diff.running.store(false, std::memory_order_release);
+		Draws::PostCpuVisibility(batch);
 	}
 
 	// ---- The views ----

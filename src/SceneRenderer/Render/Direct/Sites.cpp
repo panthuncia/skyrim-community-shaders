@@ -302,7 +302,8 @@ namespace SceneRenderer::Direct::detail
 		return out;
 	}
 
-	void CullJob(FrameSlot& a_slot, SiteRun& a_run, SiteView& a_view, const CullFrame& a_frame, std::size_t a_first, std::size_t a_end)
+	/** @brief Returns whether the caller is to report the frame's visibility (DiffVisibility), once the view's draws are handed on. */
+	bool CullJob(FrameSlot& a_slot, SiteRun& a_run, SiteView& a_view, const CullFrame& a_frame, std::size_t a_first, std::size_t a_end)
 	{
 		DCLF_ZONE("CS.DCLF.Cpu.Cull");
 		[[maybe_unused]] const auto viewName = CpuViewName(static_cast<std::size_t>(a_view.type));
@@ -313,16 +314,20 @@ namespace SceneRenderer::Direct::detail
 		const std::uint32_t parity = static_cast<std::uint32_t>(LiveParity(a_frame.frameValuesSeq));
 		const bool depthMain = a_run.site == Site::Depth && a_view.type == ViewType::Main && !a_view.focusMark;
 		const auto& bindings = a_view.bindings ? *a_view.bindings : a_run.bindings;
+		bool lastStamps = false;
 		for (std::size_t i = a_first; i < a_end; ++i) {
 			const auto& batch = list[i];
 			const CulledBatch* culled = nullptr;
 			if (a_view.colourWords) {
 				const CulledBatch* depth = i < a_slot.mainDepthCount ? a_slot.mainDepth[i].load(std::memory_order_acquire) : nullptr;
-				if (!depth)
+				if (!depth) {
 					depth = &CullBatch(batch, parity, a_view.mainView, a_frame, arena);
+					lastStamps |= LastStamps(a_view.mainView, a_frame);
+				}
 				culled = &ColourObjectWords(*depth, a_view.view, a_frame, arena);
 			} else {
 				culled = &CullBatch(batch, parity, a_view.view, a_frame, arena);
+				lastStamps |= LastStamps(a_view.view, a_frame);
 			}
 			auto* out = FinishCulled(a_slot, a_run, a_view, arena, *culled, bindings);
 			if (depthMain && i < a_slot.mainDepthCount)
@@ -332,6 +337,7 @@ namespace SceneRenderer::Direct::detail
 		Add(a_slot.counters.cullUs[static_cast<std::size_t>(a_view.type)], MicrosecondsSince(start));
 		if (depthMain && a_slot.mainDepthPending.fetch_sub(static_cast<std::uint32_t>(a_end - a_first), std::memory_order_acq_rel) == a_end - a_first)
 			ArriveColour(a_slot);
+		return lastStamps;
 	}
 
 	void TakeSortRows(FrameSlot& a_slot, RecordBindings& a_bindings)
@@ -408,7 +414,7 @@ namespace SceneRenderer::Direct::detail
 			a_slot.outstanding.fetch_add(1, std::memory_order_acq_rel);
 			if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(SceneScheduler::Scope(), "dclf cpu cull",
 					[slot = &a_slot, run = &a_run, view = &a_view, frame = a_frame, first, end](const auto&) {
-						CullJob(*slot, *run, *view, *frame, first, end);
+						const bool lastStamps = CullJob(*slot, *run, *view, *frame, first, end);
 						// The last cull job of a staged view sorts it here, on this worker: the frame's sort rows were filled before
 						// its culls began. Any other view is drawable once its batches are all queued.
 						if (view->cullJobs.fetch_sub(1, std::memory_order_acq_rel) == 1) {
@@ -417,6 +423,8 @@ namespace SceneRenderer::Direct::detail
 							else
 								view->drawable->Arrive();
 						}
+						if (lastStamps)
+							DiffVisibility(*frame);
 						slot->outstanding.fetch_sub(1, std::memory_order_acq_rel);
 					}))
 				::RenderGraph::Fatal("Drawcall Limit Fix", "the preparation pool refused a CPU-pipeline cull");
@@ -686,11 +694,8 @@ namespace SceneRenderer::Direct::detail
 				RecordStagedForward(context, a_run.forward->stagedDraws);
 			a_list.EndPass();
 		}
-		if (a_run.refractionView) {
+		if (const auto& targets = *a_run.targets; a_run.refractionView && a_run.refraction && targets.refractionResource.valid()) {
 			AwaitStaged(*a_run.refractionView);
-			const auto& targets = *a_run.targets;
-			if (!a_run.refraction || !targets.refractionResource.valid())
-				return;
 			const auto& shape = *a_run.shape;
 			BeginRefractionNormals(a_list, { targets.refraction, targets.refractionResource }, targets.depth, shape.width, shape.height, shape.minDepth, shape.maxDepth, true,
 				"DCLF direct refraction normals");
@@ -1259,6 +1264,9 @@ namespace SceneRenderer::Direct
 			if (std::atomic_ref<bool>(a_run.valid).load(std::memory_order_acquire))
 				for (auto* view : a_run.views) {
 					if (a_run.marksOnly && !view->focusMark)
+						continue;
+					// Culled for its stamps alone when nothing refracts this frame.
+					if (view == a_run.refractionView && !a_run.refraction)
 						continue;
 					a_run.recordable->Expect(1);
 					view->drawable->Then([latch = a_run.recordable] { latch->Arrive(); });
