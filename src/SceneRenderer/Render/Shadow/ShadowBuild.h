@@ -220,7 +220,7 @@ namespace SceneRenderer::Draws
 	 * because the engine captures the views while it draws them, after this build may have started.
 	 */
 	void BuildShadowPayload(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, ShadowPayload& a_out,
-		std::shared_ptr<const StreamViews> a_streams = nullptr, ShadowKept* a_kept = nullptr, ResidentRegion* a_scene = nullptr);
+		std::shared_ptr<const StreamViews> a_streams, ShadowKept* a_kept = nullptr, ResidentRegion* a_scene = nullptr);
 
 	/** @brief What the shared half of the shadow build passes to the region half. The vectors are reused across builds. */
 	struct ShadowBuildSplit
@@ -272,8 +272,8 @@ namespace SceneRenderer::Draws
 	void ResolveShadowLookups(const SceneTables& a_tables, const PipelineCatalog* a_catalog, const ShadowLookupInputs& a_inputs, LookupsResolveState& a_state,
 		Lookups& a_lookups);
 
-	// Resync reasons for the resident region, in order: log, segment, shrunk, scope, fit.
-	constexpr std::size_t kResyncReasons = 5;
+	// Resync reasons for the resident region, in order: log, segment, shrunk, fit.
+	constexpr std::size_t kResyncReasons = 4;
 	constexpr std::size_t kAsyncColour = 0;
 	constexpr std::size_t kAsyncZPrepass = 1;
 	constexpr std::size_t kAsyncShadow = 2;

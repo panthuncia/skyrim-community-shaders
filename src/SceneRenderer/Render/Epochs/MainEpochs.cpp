@@ -288,9 +288,6 @@ namespace SceneRenderer
 			return;
 		}
 		const bool ok = Direct::ExecuteEpoch(segment, [&] {
-			// The lookups stay fixed for the whole frame.
-			const auto& lookups = Scene::FrameView::Get().GetLookups();
-			in.lookupGeneration = lookups.generation;
 			MainPayload* payload = ahead.get();
 			++async.used;
 			committed = payload;
@@ -316,8 +313,6 @@ namespace SceneRenderer
 		}
 
 		stats.cpuMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-		// The payload was built ahead, so the render thread's time is all remainder.
-		stats.partMs[7] = stats.cpuMs;
 		if (!ok)
 			logger::error("[DCLF] The main-pass epoch failed; the render graph is disabled");
 	}
@@ -389,7 +384,6 @@ namespace SceneRenderer
 		in.addresses.shadingIndex = FrameValues::Get().ShadingIndex();
 		in.addresses.identity = &a_resources;
 		in.tablesGeneration = Scene::FrameView::Get().GetTablesGeneration();
-		in.lookupGeneration = Scene::FrameView::Get().GetLookups().generation;
 		return in;
 	}
 }

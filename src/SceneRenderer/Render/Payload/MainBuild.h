@@ -15,7 +15,6 @@ namespace SceneRenderer::Draws
 {
 	/**
 	 * @brief A material and pipeline pair's verdict for one build. Its rows, or why it cannot draw.
-	 * Skip counters are per draw, so every draw of a failing pair raises its reason.
 	 */
 	struct ResolvedBindings
 	{
@@ -220,9 +219,7 @@ namespace SceneRenderer::Draws
 		SceneFit fit;                                          // what the scene's buffers held at its last build: their growth reads every slot again
 		std::array<std::uint32_t, kDecalGroups> decalCount{};  // the decal ranges it was built for (MainBuild::decalCount)
 		std::vector<std::uint32_t> touched;                    // this build: the slots whose entry it wrote or removed, or whose log entry it read
-		// Whole-scene mode puts every drawable object, cull-only candidate, decal and face shape in the list, not only residents.
-		// The few that cannot be listed go to the per-frame loop.
-		bool wholeScene = false;
+		// The list holds every drawable object, cull-only candidate, decal and face shape. The few it cannot take go to the per-frame loop.
 		std::vector<std::uint32_t> loopList;   // the slots the loop visits
 		std::vector<std::uint32_t> loopIndex;  // per slot: its place in loopList, or kNoRegion
 		std::vector<std::uint8_t> candidate;   // per slot: a culling candidate only (no bindings, or shadow-only)
@@ -296,23 +293,16 @@ namespace SceneRenderer::Draws
 	};
 
 	/**
-	 * @brief Builds the main-pass epoch's draws from the tables and lookups. Pure.
+	 * @brief Builds both main segments' draws from one list, so a member draws in both or neither. A segment with no inputs is skipped.
 	 * An entry the render thread has not resolved yet defers the draw. The frame's own textures are left for the commit to patch.
-	 */
-	void BuildMainPayload(const MainInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, MainPayload& a_out, MainRows& a_rows,
-		BuildCache* a_cache = nullptr, std::shared_ptr<const StreamViews> a_streams = nullptr);
-	/** @brief Builds both main segments from one list, so a member draws in both or neither. A segment with no inputs is skipped. */
-	void BuildMainPayloads(const std::array<const MainInputs*, 2>& a_in, const SceneTables& a_tables, const Lookups& a_lookups,
-		const std::array<MainPayload*, 2>& a_out, MainRows& a_rows, BuildCache* a_cache, std::shared_ptr<const StreamViews> a_streams);
-	/**
-	 * @brief BuildMainPayloads split in two, so the stream views can be made alongside it. Finish is the part that reads them.
-	 * Call Run then Finish once each, from one thread at a time.
+	 * Finish is the part that reads the stream views, so they can be made while Run runs. Call Run then Finish once each, from one
+	 * thread at a time.
 	 */
 	class MainBuildStages
 	{
 	public:
 		MainBuildStages(const std::array<const MainInputs*, 2>& a_in, const SceneTables& a_tables, const Lookups& a_lookups,
-			const std::array<MainPayload*, 2>& a_out, MainRows& a_rows, BuildCache* a_cache);
+			const std::array<MainPayload*, 2>& a_out, MainRows& a_rows, BuildCache& a_cache);
 		~MainBuildStages();
 		MainBuildStages(const MainBuildStages&) = delete;
 		MainBuildStages& operator=(const MainBuildStages&) = delete;

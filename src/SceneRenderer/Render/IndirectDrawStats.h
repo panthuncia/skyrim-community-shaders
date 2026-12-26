@@ -36,8 +36,6 @@ namespace SceneRenderer
 		std::uint32_t records = 0;      // binding records built, last epoch
 		std::uint64_t uploadBytes = 0;  // last epoch
 		double cpuMs = 0.0;             // last epoch, assembly and epoch
-		// Parts 0-2 are per binding record, not per draw.
-		std::array<double, 8> partMs{};
 		// The render thread's part of the main epochs, summed since the last report, by stage.
 		std::array<double, 7> commitUs{};
 		std::uint32_t commitEpochs = 0;
@@ -82,7 +80,7 @@ namespace SceneRenderer
 		// Persistent resident draws. Last epoch, except the resync counts, which run since the start.
 		std::uint32_t residentInputs = 0, residentDraws = 0, residentPairs = 0, residentUndrawable = 0;
 		std::uint64_t residentEpochs = 0, residentResyncs = 0;
-		std::array<std::uint64_t, 5> residentResyncBy{};  // since the start, by reason (MainBuild::UpdateRegionEntries)
+		std::array<std::uint64_t, 4> residentResyncBy{};  // since the start, by reason (MainBuild::UpdateRegionEntries)
 		std::uint64_t residentDecalRetakes = 0;           // since the start: decal group counts moved (decals re-taken, no resync)
 		std::array<std::uint64_t, 2> residentLastEpoch{};
 		std::uint32_t extraRows = 0;  // extras rows uploaded by the last epoch
@@ -155,11 +153,6 @@ namespace SceneRenderer
 		std::array<std::uint32_t, kOcclusionViews> occlusionInputs{};    // occluders, last map
 		double occlusionMs = 0.0;                                        // render thread, their latches in the shadow commits
 		std::uint32_t occlusionEpochs = 0;                               // shadow epochs that drew a map
-	};
-
-	inline constexpr std::array<const char*, 8> kEpochPartNames{
-		"textures/samplers", "constant groups", "record push", "per-draw tail", "per-draw prologue",
-		"uploads", "epoch prologue", "graph execute"
 	};
 
 	inline constexpr std::array<const char*, static_cast<std::size_t>(ShadowViewNotReady::Count)> kShadowNotReadyNames{

@@ -261,14 +261,12 @@ namespace SceneRenderer
 		const auto& c = a_build.context;
 		if (!c.shadow || !c.shadowTarget || !c.shadowTarget->scene)
 			return;
-		const auto oldest = [&a_build](PayloadPart a_part) { return a_build.payloads.OldestContentEpoch(a_part).value_or(~std::uint64_t{ 0 }); };
+		const auto oldest = [](PayloadPart a_part) { return PayloadPools::OldestContentEpoch(a_part).value_or(~std::uint64_t{ 0 }); };
 		auto& a = aheadShadow;
 		auto& in = a.in;
 		in = c.shadowInputs;
 		in.frameNumber = a_build.frame;
 		in.tablesGeneration = a_build.generation;
-		in.lookupGeneration = a_build.lookups.shadowGeneration;
-		in.tablesOldestContentEpochs = a_build.oldestTables;
 		in.materialRowsOldestContentEpoch = oldest(PayloadPart::ShadowRows);
 		in.inputsOldestContentEpoch = oldest(PayloadPart::Inputs);
 		a.payload = AcquireShadowPayload();

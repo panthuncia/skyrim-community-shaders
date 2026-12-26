@@ -231,9 +231,9 @@ namespace SceneRenderer
 		auto& kept = DCLF::Diagnostics::DrawsState::Get().kept;
 		if (auto* store = &objectStore; store->updates) {
 			auto& parity = kept.objects;
-			text += fmt::format("[DCLF] persistent object records: {} updates, {:.1f} records rewritten an update, {} records held, {} resyncs, {} collisions; parity {} checked, {} differ{}\n",
-				store->updates, static_cast<double>(store->rewritten) / store->updates, store->records.Size(), store->resyncs, store->collisions, parity.checks,
-				parity.mismatches, store->collisions && parity.checks ? std::string(" <- DIFFER") : parity.Verdict(true));
+			text += fmt::format("[DCLF] persistent object records: {} updates, {:.1f} records rewritten an update, {} records held, {} resyncs; parity {} checked, {} differ{}\n",
+				store->updates, static_cast<double>(store->rewritten) / store->updates, store->records.Size(), store->resyncs, parity.checks,
+				parity.mismatches, parity.Verdict(true));
 			std::string causes;
 			for (std::uint32_t c = 0; c < kChangeCauseCount; ++c)
 				if (store->byCause[c])
@@ -242,7 +242,7 @@ namespace SceneRenderer
 				store->structural, causes.empty() ? "" : " (by cause: ", causes.empty() ? "" : causes + ")");
 			store->streamOnly = store->structural = 0;
 			store->byCause = {};
-			store->updates = store->rewritten = store->resyncs = store->collisions = 0;
+			store->updates = store->rewritten = store->resyncs = 0;
 			parity.Reset();
 		}
 		if (auto& k = shadowEngine->shadowKept; k.builds) {

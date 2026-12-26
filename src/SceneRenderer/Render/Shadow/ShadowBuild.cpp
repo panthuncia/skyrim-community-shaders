@@ -819,7 +819,7 @@ namespace SceneRenderer::Draws
 				return base + offset;
 			};
 
-			TakeGeometryDraws(a_streams.get(), a_tables, a_in.tablesGeneration, a_in.frameNumber, a_out.geometries);
+			a_out.geometries.slots = a_streams->geometries;
 			a_out.streams = std::move(a_streams);
 			AppendStreamRows(a_tables, a_in.addresses.streamBuffer, a_out.geometries);
 			if (a_in.addresses.streamBuffer)

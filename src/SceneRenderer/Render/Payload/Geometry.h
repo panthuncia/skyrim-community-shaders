@@ -85,23 +85,6 @@ namespace SceneRenderer::Draws
 		a_input.fadeDistance = a_tables.fadeDistance[a_object];
 	}
 
-	// Sets a draw template's geometry. The second stream repeats the first unless the draw has its own, such as face positions.
-	inline void SetSequenceGeometry(DrawSequence& a_sequence, const GeometryBuffers& a_geometry, bool a_ownStream = false)
-	{
-		if (!a_ownStream) {
-			a_sequence.streamBufferRef = a_geometry.vertexRef;
-			a_sequence.streamBufferSize = static_cast<std::uint32_t>(std::min<std::uint64_t>(a_geometry.vertexBytes, UINT32_MAX));
-			a_sequence.streamStride = a_geometry.vertexStride;
-		}
-		a_sequence.vertexBufferRef = a_geometry.vertexRef;
-		a_sequence.vertexBufferSize = static_cast<std::uint32_t>(std::min<std::uint64_t>(a_geometry.vertexBytes, UINT32_MAX));
-		a_sequence.vertexStride = a_geometry.vertexStride;
-		a_sequence.indexBufferAddress = a_geometry.indexAddress;
-		a_sequence.indexBufferSize = static_cast<std::uint32_t>(std::min<std::uint64_t>(a_geometry.indexBytes, UINT32_MAX));
-		a_sequence.indexCount = a_geometry.indexCount;
-		a_sequence.firstIndex = a_geometry.firstIndex;
-	}
-
 	inline GeometryDraw PackGeometryDraw(const SceneTables& a_tables, std::uint32_t a_slot, std::size_t a_count)
 	{
 		const auto& geometry = a_tables.geometries[a_slot];
@@ -110,9 +93,9 @@ namespace SceneRenderer::Draws
 			geometry.nextRange < a_count ? geometry.nextRange : kNoNextRange, geometry.lodEnds };
 	}
 
-	/** @brief Updates the geometry slots' draws from the store's log, or packs them all without a store. */
-	void UpdateGeometryDraws(GeometryStore* a_store, std::uint64_t a_oldestContentEpoch, const SceneTables& a_tables, std::uint32_t a_generation,
-		std::uint32_t a_frame, GeometryDrawsOut& a_out);
+	/** @brief Updates the geometry slots' draws from the store's log. */
+	void UpdateGeometryDraws(GeometryStore& a_store, std::uint64_t a_oldestContentEpoch, const SceneTables& a_tables, std::uint32_t a_generation,
+		std::uint32_t a_frame, KeptView<GeometryDraw>& a_out);
 
 	// ---- The vertex stream, used for face positions. Each row gets a GeometryDraw after the geometry slots,
 	// whose vertex buffer view is the row's range of the stream buffer.
@@ -149,13 +132,5 @@ namespace SceneRenderer::Draws
 			draw.nextRange = kNoNextRange;
 			a_out.push_back(draw);
 		}
-	}
-
-	inline void SetSequenceStream(DrawSequence& a_sequence, const SceneTables& a_tables, std::size_t a_object, RenderGraph::BufferRef a_vertices)
-	{
-		const auto& row = a_tables.streamRows[a_tables.streamRow[a_object]];
-		a_sequence.streamBufferRef = a_vertices + std::uint64_t(row.first) * kStreamVertexBytes;
-		a_sequence.streamBufferSize = row.count * kStreamVertexBytes;
-		a_sequence.streamStride = kStreamVertexBytes;
 	}
 }

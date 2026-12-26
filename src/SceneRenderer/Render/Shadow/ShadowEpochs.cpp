@@ -903,7 +903,6 @@ namespace SceneRenderer
 		in.addresses.shadingIndex = FrameValues::Get().ShadingIndex();
 		in.addresses.identity = &a_resources;
 		in.tablesGeneration = Scene::FrameView::Get().GetTablesGeneration();
-		in.lookupGeneration = Scene::FrameView::Get().GetLookups().shadowGeneration;
 		// The frame's capture names the buffer and the flip it was read at: the engine's index flips while the build runs.
 		const auto& vanilla = FrameGlobals::Current().material.vanilla;
 		in.textureBuffer = vanilla.textureTransformBuffer & 1u;

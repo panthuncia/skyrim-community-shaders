@@ -30,18 +30,14 @@ namespace SceneRenderer::Draws
 		bool operator==(const ResourceAddresses&) const = default;
 	};
 
-	/**
-	 * @brief Per-object records kept across frames. A record is rewritten only when the change log names a column it uses.
-	 * MakeStreamViews should never run twice at once. `collisions` counts it if it ever does.
-	 */
+	/** @brief Per-object records kept across frames. A record is rewritten only when the change log names a column it uses. */
 	struct ObjectRecordStore
 	{
 		LogCursor cursor;
 		MarkedList changedObjects;
 		KeptArray<BindlessObject> records;
-		std::atomic<std::uint32_t> busy{ 0 };
 		// Counters since the last report.
-		std::uint64_t updates = 0, rewritten = 0, resyncs = 0, collisions = 0;
+		std::uint64_t updates = 0, rewritten = 0, resyncs = 0;
 		// Updates with only per-frame placement and palette changes, versus updates with other causes.
 		std::uint64_t streamOnly = 0, structural = 0;
 		std::array<std::uint64_t, kChangeCauseCount> byCause{};
@@ -57,6 +53,8 @@ namespace SceneRenderer::Draws
 		std::vector<std::uint32_t> bucketOfSlot;  // by key slot: its bucket, or Lookups::kNone
 		bool operator==(const RowBuckets&) const = default;
 	};
+
+	using ModeKeyDraws = std::array<ankerl::unordered_dense::map<ShadowPipelineKey, std::uint64_t, ShadowPipelineKeyHash>, kShadowModeCount>;
 
 	/**
 	 * @brief The draws the scene's objects can produce, kept up to date from the change log.
@@ -87,7 +85,7 @@ namespace SceneRenderer::Draws
 		// Draws per mode and caster key for every object that can cast. Shadow view capacities are sized from this,
 		// so they change with the scene, not the frame's casters.
 		std::vector<ShadowShare> shadow;  // by object slot
-		std::array<ankerl::unordered_dense::map<ShadowPipelineKey, std::uint64_t, ShadowPipelineKeyHash>, kShadowModeCount> modeKeyDraws;
+		ModeKeyDraws modeKeyDraws;
 		// Caster rows over all modes. Each view family takes one draw, not each mode.
 		std::uint64_t casterRows = 0;
 		// Counters since the last report.
@@ -102,7 +100,6 @@ namespace SceneRenderer::Draws
 		}
 	};
 
-	using ModeKeyDraws = std::array<ankerl::unordered_dense::map<ShadowPipelineKey, std::uint64_t, ShadowPipelineKeyHash>, kShadowModeCount>;
 	/** @brief The draw bound from a full scan of a_tables. Reference for checking DrawBoundStore. */
 	struct ScannedDrawBound
 	{
@@ -112,7 +109,7 @@ namespace SceneRenderer::Draws
 	};
 	ScannedDrawBound ScanDrawBound(const SceneTables& a_tables);
 
-	/** @brief The store's object records, or a full set of its own without a store. */
+	/** @brief The store's object records. */
 	using ObjectRecordsOut = KeptView<BindlessObject>;
 
 	/** @brief The extras rows, read straight from the tables and journalled so only changed rows are sent. */
@@ -120,7 +117,7 @@ namespace SceneRenderer::Draws
 	{
 		LogCursor cursor;
 		ChangeJournal rows;
-		std::uint64_t updates = 0, rowsSent = 0, resyncs = 0;
+		std::uint64_t updates = 0, resyncs = 0;
 	};
 
 	/** @brief A build's view of the extras rows. Content epoch 0 means sent whole. */
@@ -135,7 +132,7 @@ namespace SceneRenderer::Draws
 		void Reset() { *this = {}; }
 	};
 
-	void UpdateExtras(ExtrasStore* a_store, std::uint64_t a_oldestContentEpoch, const SceneTables& a_tables, std::uint32_t a_generation, ExtrasOut& a_out);
+	void UpdateExtras(ExtrasStore& a_store, std::uint64_t a_oldestContentEpoch, const SceneTables& a_tables, std::uint32_t a_generation, ExtrasOut& a_out);
 
 	/**
 	 * @brief Emits the rows a buffer at a_contentEpoch lacks, clipped to a_bufferRows. Rows past it wait for growth.
@@ -168,14 +165,6 @@ namespace SceneRenderer::Draws
 		std::size_t SlotCount() const { return slots.Count(); }
 		std::size_t Count() const { return SlotCount() + streamRows.size(); }
 		std::uint64_t ContentEpoch() const { return slots.ContentEpoch(); }
-		std::vector<GeometryDraw> Flat() const
-		{
-			std::vector<GeometryDraw> flat;
-			if (slots.elements)
-				flat = *slots.elements;
-			flat.insert(flat.end(), streamRows.begin(), streamRows.end());
-			return flat;
-		}
 		void Reset() { *this = {}; }
 	};
 
@@ -188,9 +177,6 @@ namespace SceneRenderer::Draws
 		ExtrasOut extras;
 		KeptView<GeometryDraw> geometries;
 	};
-	/** @brief A build's geometry slots, from the stream views or packed from the tables when there are none. */
-	void TakeGeometryDraws(const StreamViews* a_streams, const SceneTables& a_tables, std::uint32_t a_generation, std::uint32_t a_frame,
-		GeometryDrawsOut& a_out);
 
 	/** @brief The geometry slots' draws kept across builds, repacked from the tables' geometry log. */
 	struct GeometryStore
@@ -208,7 +194,7 @@ namespace SceneRenderer::Draws
 	// The change causes a record is built from.
 	constexpr std::uint32_t kObjectRecordCauses = kChangeBindings | kChangeAncestorValue | kChangeSkin | kChangeExtras;
 
-	/** @brief Updates the object records from the store's change log, or builds them all without a store. */
-	void UpdateObjectRecords(ObjectRecordStore* a_store, std::uint64_t a_oldestContentEpoch, const SceneTables& a_tables, std::uint32_t a_generation,
+	/** @brief Updates the object records from the store's change log. */
+	void UpdateObjectRecords(ObjectRecordStore& a_store, std::uint64_t a_oldestContentEpoch, const SceneTables& a_tables, std::uint32_t a_generation,
 		std::uint32_t a_frame, ObjectRecordsOut& a_out);
 }

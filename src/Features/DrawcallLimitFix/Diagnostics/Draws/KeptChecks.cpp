@@ -147,7 +147,7 @@ namespace DCLF::Diagnostics
 		auto& kept = DrawsState::Get().kept;
 		auto& parity = kept.shadow;
 		ShadowPayload reference;
-		BuildShadowPayload(a_in, a_tables, a_built.lookups, reference);
+		BuildShadowPayload(a_in, a_tables, a_built.lookups, reference, a_kept.streams);
 		auto fail = [&](std::uint32_t a_object, const std::string& a_what) {
 			if (parity.mismatches++ == 0)
 				parity.first = fmt::format("object {}: {}", a_object, a_what);

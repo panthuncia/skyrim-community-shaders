@@ -73,8 +73,7 @@ namespace SceneRenderer::Draws
 		ResourceAddresses addresses{};
 		// Community Shaders' SharedData (b5) and FeatureData (b6).
 		std::vector<std::byte> sharedData, featureData;
-		std::uint32_t lookupGeneration = 0, tablesGeneration = 0;
-		TablesContentEpochs tablesOldestContentEpochs;
+		std::uint32_t tablesGeneration = 0;
 		// How far back the shadow journals must keep changes. 0 means send everything whole.
 		std::uint64_t inputsOldestContentEpoch = 0;
 		std::uint64_t materialRowsOldestContentEpoch = 0;
