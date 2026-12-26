@@ -1327,8 +1327,8 @@ namespace SceneRenderer
 		rebuilds->errors.resize(a_keys.size());
 		rebuilds->remaining.store(a_keys.size(), std::memory_order_relaxed);
 		rebuilds->done = std::move(a_done);
-		for (std::size_t i = 0; i < a_keys.size(); ++i)
-			ShaderPrograms::Get().RebuildFamily(a_family, a_keys[i], a_shader, [rebuilds, i](std::shared_ptr<const ShaderPrograms::Program> a_program, std::string a_error) {
+		for (std::size_t i = 0; i < a_keys.size(); ++i) {
+			auto done = [rebuilds, i](std::shared_ptr<const ShaderPrograms::Program> a_program, std::string a_error) {
 				rebuilds->programs[i] = std::move(a_program);
 				rebuilds->errors[i] = std::move(a_error);
 				if (rebuilds->remaining.fetch_sub(1, std::memory_order_acq_rel) != 1)
@@ -1337,7 +1337,9 @@ namespace SceneRenderer
 					if (!rebuilds->programs[p])
 						return rebuilds->done(nullptr, std::move(rebuilds->errors[p]));
 				rebuilds->done(JoinDeferredPrograms(std::move(rebuilds->programs)), {});
-			});
+			};
+			ShaderPrograms::Get().RebuildFamily(a_family, a_keys[i], a_shader, ShaderPrograms::Rebuilt<ShaderPrograms::Program>{ std::move(done), rebuilds->done.superseded });
+		}
 	}
 
 	org::services::PipelinePayload DrawPipelines::Impl::BuildDeferred(const ProgramFamilySlot& a_slot, std::string_view a_keyName, rhi::Device a_device,

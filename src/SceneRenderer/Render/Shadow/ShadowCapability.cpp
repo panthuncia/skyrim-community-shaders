@@ -248,8 +248,8 @@ namespace SceneRenderer
 							REX::W32::AsReal(view)->GetDesc(&desc);
 							i.shadowTargetFormat = desc.Format;
 						}
-					// Caster modes are sun, spot (clamped) and point (paraboloid). No view uses the plain mode.
-					i.readyModes[kSunShadowMode] = i.readyModes[kParabolicShadowMode] = true;
+					// The sun and clamped spot lights, points (paraboloid), and spot lights whose casters clip at the near plane.
+					i.readyModes[kSunShadowMode] = i.readyModes[kParabolicShadowMode] = i.readyModes[kPlainShadowMode] = true;
 					i.NoteCapability(false, "the casters' modes and the catalog set up");
 				}
 			}
