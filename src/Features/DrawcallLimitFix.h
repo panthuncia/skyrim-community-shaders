@@ -97,10 +97,10 @@ struct DrawcallLimitFix : Feature
 	virtual void SetupResources() override;
 	/** @brief After every feature's SetupResources. Sets up the engine draw families. */
 	virtual void PostSetupResources() override;
-	/** @brief Locked while DCLF draws the world. A saved change applies at the next launch. */
+	/** @brief Nothing else draws the world, and a start without DCLF is fatal. So a saved or a pack's "Disable at Boot" does not count. */
+	virtual bool IsAlwaysEnabled() const override { return true; }
+	/** @brief Always locked: the menu says why the toggle does nothing. */
 	virtual BootToggleLock GetBootToggleLock() const override;
-	/** @brief Refuses the change while the toggle is locked. */
-	virtual bool ToggleAtBootSetting() override;
 	virtual void Reset() override;
 	/** @brief The Present hook, before the present. */
 	void BeforePresent();

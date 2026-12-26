@@ -108,11 +108,16 @@ namespace FrameGen
 
 	void Controller::Reconcile()
 	{
+		namespace Vars = RenderGraph::Frame::Vars;
 		// Wait for settings and hardware fallbacks to settle.
 		if (!globals::features::upscaling.loaded ||
 			!Streamline::GetSingleton()->IsFeatureSupportResolved() ||
 			Util::DisplaySize().x <= 0.0f)
 			return;
+
+		// Before the window is asked: without a swap chain an unfocused window shows nothing either.
+		if (NativePresenter::Get().LayerSurfaceLost() && !PresentationRevision::Pending())
+			(void)PresentationRevision::Request(Vars::Written(Vars::PresentationConfig()), "the window's surface was lost");
 
 		if (Upscaling::IsWindowUnusable())
 			return;

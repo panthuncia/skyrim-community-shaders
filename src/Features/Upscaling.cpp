@@ -569,6 +569,10 @@ void Upscaling::ApplyHardwareDefaults()
 		return;
 	settings.hardwareDefaultsApplied = true;
 
+	// FSR is the code's default, so the value alone does not say that somebody chose it.
+	if (globals::state->IsSettingChosen(this, "upscaleMethod"))
+		return;
+
 	auto* sl = Streamline::GetSingleton();
 
 	if (settings.upscaleMethod == (uint)UpscaleMethod::kFSR) {

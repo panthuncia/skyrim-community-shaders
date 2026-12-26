@@ -250,6 +250,14 @@ public:
 	}
 
 	/**
+	 * @brief Whether the user's file or an enabled Baseline pack holds this setting, whatever its value. A value equal to the
+	 * code's default does not show in the layered settings. Edits given back to the layers no longer count.
+	 * @param feature The feature the setting belongs to.
+	 * @param key The setting's name at the top of the feature's settings.
+	 */
+	bool IsSettingChosen(Feature* feature, const std::string& key) const;
+
+	/**
 	 * @brief A feature's code defaults, captured on the first load before any settings layer applies.
 	 * @param featureName The feature's GetName().
 	 * @return Null before the first load or when the feature has no settings.

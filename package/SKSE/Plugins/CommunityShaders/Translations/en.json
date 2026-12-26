@@ -1087,7 +1087,7 @@
     "feature.dclf.draws.pipeline_tooltip": "GPU-driven: the draws culled and recorded on the GPU. CPU-driven: culled on DCLF's worker threads and drawn with direct draws recorded into the frame's command lists. Auto draws exteriors GPU-driven and interiors CPU-driven. Takes effect at the next graph build (entering or leaving an interior builds it); Save Settings keeps it (CS_DCLF_PIPELINE seeds it).",
     "feature.dclf.draws.title": "How DCLF draws",
     "feature.dclf.graph_mode_locked": "Locked by the render graph",
-    "feature.dclf.graph_mode_locked_tooltip": "The render graph draws the world through Drawcall Limit Fix, so it cannot be turned off while the game runs. A change saved in the settings applies at the next launch.",
+    "feature.dclf.graph_mode_locked_tooltip": "The render graph draws the world through Drawcall Limit Fix, so it cannot be turned off.",
     "feature.dclf.scene_writer.families": "Hook families: %s",
     "feature.dclf.scene_writer.integrity_change": "%s +0x%x: now leads to %s",
     "feature.dclf.scene_writer.integrity_changed": "Integrity: %zu patch(es) rewritten by another plugin after install. A later hook that calls on still reaches SWF's; one that does not hides those writes from DCLF.",
