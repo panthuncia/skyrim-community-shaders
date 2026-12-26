@@ -823,7 +823,8 @@ namespace RenderGraph::Engine::Tripwire
 
 	std::string ReplacingModule(const void* a_object)
 	{
-		if (IsHandle(a_object) || !Readable(a_object, sizeof(void*)))
+		// IsHandle reads the object, so an unreadable one is refused first.
+		if (!Readable(a_object, sizeof(void*)) || IsHandle(a_object))
 			return {};
 		const auto* const table = *static_cast<const void* const* const*>(a_object);
 		if (const HMODULE module = ModuleAt(table); module && !IsOwnCode(table))
