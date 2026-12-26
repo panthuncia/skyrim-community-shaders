@@ -130,6 +130,7 @@ namespace DCLF::Features::TreeLod
 			row.mesh = mesh != meshes.end() ? mesh->second.slot : ~0u;
 			MarkSlot(group.slot);
 		});
+		hasGroups.store(!groups.empty(), std::memory_order_release);
 	}
 
 	std::uint32_t Mirror::AcquireSlot()

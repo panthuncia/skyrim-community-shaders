@@ -84,6 +84,9 @@ namespace DCLF::Features::TreeLod
 	 */
 	bool TreeLodTextureBinding(OwnedRow<TreeInstances::DrawRow>& a_row);
 
-	/** @brief Whether the frame ticket has a tree LOD atlas to draw with. Render thread. */
+	/**
+	 * @brief Game half. Whether the last ticket made has a tree LOD atlas to draw with. The rendered ticket is the render thread's,
+	 * which replaces it beside the game half.
+	 */
 	bool TreeLodAtlasReady();
 }

@@ -134,6 +134,7 @@ namespace DCLF::Features::Grass
 		});
 		ResolveLods();
 		PruneTombstones();
+		hasBuckets.store(!buckets.empty(), std::memory_order_release);
 	}
 
 	bool Mirror::Stale(const Event& a_event) const

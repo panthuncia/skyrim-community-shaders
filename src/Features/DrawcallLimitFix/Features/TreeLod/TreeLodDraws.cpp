@@ -51,7 +51,7 @@ namespace DCLF::Features::TreeLod
 		bool Decide(const Api::DrawFamilyFrame& a_frame)
 		{
 			// Some LOD setups have no tree LOD at all, drawing their distant trees as object LOD.
-			if (!RenderMirror().Size()) {
+			if (!RenderMirror().HasGroups()) {
 				if (a_frame.empty)
 					*a_frame.empty = true;
 				return false;

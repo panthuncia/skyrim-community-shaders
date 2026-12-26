@@ -51,7 +51,6 @@ namespace SceneRenderer
 		Membranes,      // the shader effects' membrane geometry, the world's and first person's (Features/MenuViews/MenuScenesMembranes.cpp)
 		Precipitation,  // the rain and snow geometry (Features/Precipitation/PrecipitationNative.cpp)
 		TreeLodAtlas,   // the worldspace's tree LOD atlas, held (Features/TreeLod/TreeLodTables.cpp)
-		GrassShown,     // there while the engine shows its grass node (Features/Grass/GrassDraws.cpp)
 		LocalMap,       // the local map another plugin asked for (Features/MenuViews/MenuScenesLocalMapRender.cpp)
 		Count
 	};
@@ -69,7 +68,10 @@ namespace SceneRenderer
 	/** @brief At install, before the first frame. One capture per part. Without a fold, a superseded ticket's part is dropped. */
 	void RegisterTicketPart(TicketPart a_part, TicketPartCapture a_capture, TicketPartFold a_fold = nullptr);
 
-	/** @brief Render thread: the rendered ticket's part, or null (before the first ticket, or when its capture took nothing). */
+	/**
+	 * @brief Render thread: the rendered ticket's part, or null (before the first ticket, or when its capture took nothing).
+	 * Never the game half beside a render: the ticket is replaced meanwhile. A development build stops there.
+	 */
 	const void* TicketPartOf(TicketPart a_part);
 	/** @brief Like TicketPartOf, for a reader that keeps the part past the render (a frame-value producer). */
 	std::shared_ptr<const void> TicketPartHeld(TicketPart a_part);
