@@ -10,6 +10,7 @@
 #include "ORGModuleServices/RetestList.hlsli"
 #include "ORGModuleServices/ViewCull.hlsli"
 #include "SceneRenderer/CullEye.hlsli"
+#include "SceneRenderer/FadeRoots.hlsli"
 #include "SceneRenderer/FoliageVisibility.hlsli"
 
 // Push constants hold only what is fixed for a pass across executions. Per-execution values come from the latch block, written
@@ -99,39 +100,6 @@ static uint FoliageNumbersIndex;
 static uint FadeStatesIndex;
 // The frame's fade seeds, two rows per slot.
 static uint FadeSeedsIndex;
-
-// Must match Records.h's FadeNodeState and FadeRootStatic.
-struct FadeNodeState
-{
-	uint Flags;
-	float CurrentFade;
-	float SnapRadius;
-	int LastVisible;
-	float AmountFade;
-	float Metric;
-	float PreviousMetric;
-	float Blend;
-	uint Levels;
-	uint Generation;
-	uint Verdict;
-	uint Frame;
-};
-struct FadeRootStatic
-{
-	FadeNodeState Initial;
-	float Radius;
-	float FadeAmount;
-	float NearDistance;
-	float FarDistance;
-	uint Object;
-	uint Bits;
-	float LodScale;
-	uint Generation;
-};
-static const uint kFadeVerdictServiced = 1u << 2;
-static const uint kFadeVerdictDrawn = 1u << 3;
-static const uint kFadeFlagFadedIn = 1u << 14;
-static const uint kFadeFlagSettled = 1u << 15;
 
 // A root's state until FadeStateCS first updates its generation: its seed, else the row's. The seed carries what the engine's
 // first OnVisible does before the node's first draw (FadeState::FirstUpdate): a node long unseen goes to 1 or 0 by its fade

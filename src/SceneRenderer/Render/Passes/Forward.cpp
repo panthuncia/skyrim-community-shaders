@@ -56,7 +56,6 @@ namespace SceneRenderer::Draws
 					constants.capacity = range.capacity;
 					constants.sequenceStride = static_cast<std::uint32_t>(sizeof(DrawSequence));
 					constants.countOffset = range.countOffset;
-					constants.options = ForwardSortConstants::kCountOffset | range.options;
 					prepared.constants.push_back(constants);
 					// Full capacity. Threads past the count return.
 					prepared.groups.push_back((range.capacity + kForwardSortGroup - 1) / kForwardSortGroup);

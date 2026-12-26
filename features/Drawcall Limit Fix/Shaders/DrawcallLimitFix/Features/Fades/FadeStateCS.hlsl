@@ -11,6 +11,7 @@
 #include "DrawcallLimitFix/PortalPrograms.hlsli"
 #include "DrawcallLimitFix/PortalQueries.hlsli"
 #include "SceneRenderer/CullEye.hlsli"
+#include "SceneRenderer/FadeRoots.hlsli"
 
 // Must match FadeStateConstants (Features/Fades/FadeLayout.h).
 cbuffer FadeStateConstants : register(b0)
@@ -33,91 +34,6 @@ cbuffer FadeStateConstants : register(b0)
 	uint PortalResultsIndex;
 }
 
-// Must match Records.h and VisibilityEventsCS.hlsl's copies.
-struct FadeNodeState
-{
-	uint Flags;
-	float CurrentFade;
-	float SnapRadius;
-	int LastVisible;
-	float AmountFade;
-	float Metric;
-	float PreviousMetric;
-	float Blend;
-	uint Levels;
-	uint Generation;
-	uint Verdict;
-	uint Frame;
-};
-
-struct FadeRootStatic
-{
-	FadeNodeState Initial;
-	float Radius;
-	float FadeAmount;
-	float NearDistance;
-	float FarDistance;
-	uint Object;
-	uint Bits;
-	float LodScale;
-	uint Generation;
-};
-
-struct FadeFrame
-{
-	float3 Eye;
-	float LodAdjust;
-	int Counter;
-	float DeltaTime;
-	uint FadesOn;
-	uint LodUpdates;
-	float FadeInTime;
-	float FadeOutTime;
-	float FadeInAbove;
-	float FadeOutBelow;
-	float BlendTime;
-	float DistanceMult;
-	float StepMax;
-	float AmountTime;
-	float MetricScale;
-	float DefaultScale;
-	float MetricOverride;
-	uint Overridden;
-	float LodFar;
-	float LodNear;
-	float TreeLodFar;
-	float TreeLodNear;
-	float LodMinimum;
-	float One;
-	float AmountSnapAbove;
-	float AmountSnapOffset;
-	float SnapRadiusLimit;
-	float TreeHeightBase;
-	float TreeHeightLimit;
-	uint Updates;  // the game updates this render stands for, 1 at least
-	float4 Divisors[4];
-	// Per-frame values. The pass is prepared before the commit that writes this row.
-	uint RootCount;
-	uint SceneFrame;
-	uint OutSlot;     // the published states this render writes
-	uint CarryIndex;  // StructuredBuffer<FadeNodeState>, the states last published while States is a version not stepped yet, or 0
-	// The animation job's update inputs.
-	float3 AnimEye;
-	float AnimLodAdjust;
-	int AnimCounter;
-	float AnimDeltaTime;
-	float AnimStepMax;
-	uint AnimPadding;
-};
-
-static const uint kFadeFlagFadedIn = 1u << 14;
-static const uint kFadeFlagSettled = 1u << 15;
-static const uint kFadeFlagLodInUpdate = 1u << 27;
-static const uint kFadeVerdictInView = 1u << 0;
-static const uint kFadeVerdictAnimated = 1u << 4;
-static const uint kFadeVerdictAboveLimit = 1u << 1;
-static const uint kFadeVerdictServiced = 1u << 2;
-static const uint kFadeVerdictDrawn = 1u << 3;
 static const uint kFadeRootPlanMask = 0x3u;
 static const uint kFadeRootFade = 0;
 static const uint kFadeRootLeaf = 1;
@@ -587,26 +503,27 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 	RWStructuredBuffer<PortalQuery> queries = ResourceDescriptorHeap[PortalQueriesIndex];
 	uint capacity, stride;
 	queries.GetDimensions(capacity, stride);
-	if (LinearThread(id.xy, 64) >= capacity)
+	const uint slot = LinearThread(id.xy, 64);
+	if (slot >= capacity)
 		return;
 	StructuredBuffer<FadeFrame> frames = ResourceDescriptorHeap[FrameIndex];
 	F = frames[0];
 	PortalQuery query = (PortalQuery)0;
-	query.Destination = LinearThread(id.xy, 64);
+	query.Destination = slot;
 	query.Generation = F.SceneFrame;
 	query.Flags = 0x80000000u;  // rejected unless a live, seeded root fills this slot
-	if (LinearThread(id.xy, 64) < F.RootCount) {
+	if (slot < F.RootCount) {
 		StructuredBuffer<FadeRootStatic> roots = ResourceDescriptorHeap[RootsIndex];
-		FadeRootStatic root = roots[LinearThread(id.xy, 64)];
+		FadeRootStatic root = roots[slot];
 		float4 bound;
-		if (min(root.Object ^ kNoObject, root.Generation) != 0u && MergeSeed(LinearThread(id.xy, 64), root) &&
-			RootBound(LinearThread(id.xy, 64), root.Generation, bound)) {
+		if (min(root.Object ^ kNoObject, root.Generation) != 0u && MergeSeed(slot, root) &&
+			RootBound(slot, root.Generation, bound)) {
 			ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
 			query.Bound = bound;
 			uint program = kPortalNoProgram;
 			if (RootProgramsIndex != 0) {
 				StructuredBuffer<uint> programs = ResourceDescriptorHeap[RootProgramsIndex];
-				program = programs[LinearThread(id.xy, 64)];
+				program = programs[slot];
 			}
 			uint programCount = 0;
 			// The frame's published programs, 0 for frustum only.
@@ -624,5 +541,5 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 			}
 		}
 	}
-	queries[LinearThread(id.xy, 64)] = query;
+	queries[slot] = query;
 }

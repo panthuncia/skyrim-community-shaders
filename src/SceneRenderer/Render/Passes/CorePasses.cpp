@@ -144,7 +144,7 @@ namespace SceneRenderer::Draws
 				if (frame->classPlan)
 					for (std::size_t b = 0; b < frame->classPlan->decals.size(); ++b) {
 						const auto& bucket = frame->classPlan->decals[b];
-						source.ranges.push_back({ bucket.first, bucket.capacity, frame->classPlan->DecalCountWord(b) * kWord, ForwardSortConstants::kRankInstance });
+						source.ranges.push_back({ bucket.first, bucket.capacity, frame->classPlan->DecalCountWord(b) * kWord });
 					}
 				return source;
 			});
