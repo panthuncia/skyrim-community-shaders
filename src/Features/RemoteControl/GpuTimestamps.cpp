@@ -83,8 +83,7 @@ namespace GpuCounters::Timestamps
 
 	bool Start(std::string& a_error)
 	{
-		auto* host = Host();
-		if (!host) {
+		if (!Host()) {
 			a_error = "the render graph is not active";
 			return false;
 		}
@@ -93,9 +92,8 @@ namespace GpuCounters::Timestamps
 			std::lock_guard lock(state.mutex);
 			state.frames.clear();
 		}
-		host->SetRecordingTimestamps(true);
 		state.collecting.store(true, std::memory_order_release);
-		logger::info("[NvPerf] timestamps: recording timestamps on (graph rebuild requested: {})", host->RebuildRequested());
+		logger::info("[NvPerf] timestamps: collecting");
 		return true;
 	}
 
@@ -108,9 +106,7 @@ namespace GpuCounters::Timestamps
 			std::lock_guard lock(state.mutex);
 			state.frames.clear();
 		}
-		if (auto* host = Host())
-			host->SetRecordingTimestamps(false);
-		logger::info("[NvPerf] timestamps: recording timestamps off");
+		logger::info("[NvPerf] timestamps: no longer collecting");
 	}
 
 	bool Ready()

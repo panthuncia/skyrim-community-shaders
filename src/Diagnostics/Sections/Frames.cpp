@@ -166,6 +166,12 @@ namespace Diagnostics::Sections
 				a_figures = figures;
 				state.store(State::Idle, std::memory_order_release);
 			}
+			/** @brief Lets go of a finished read: it is of the time before now. Render thread. */
+			void Drop()
+			{
+				SlowFigures old;
+				Take(old);
+			}
 
 		private:
 			enum class State : std::uint8_t
@@ -529,14 +535,15 @@ namespace Diagnostics::Sections
 				for (std::size_t i = 0; i < kThreads.size(); ++i)
 					c.lastCpuMs[i] = FrameTiming::ThreadCpuMs(kThreads[i]);
 				c.adapter = GameAdapter();
+				g_slow.Drop();
 			}
 			void Sample(Capture::Context& a_context) override
 			{
 				auto& c = g_carried;
 				c.keys = a_context.Now();
+				g_slow.Take(c.slow);
 				if (c.presents++ % kSlowEvery == 0)
 					g_slow.Ask(c.adapter);
-				g_slow.Take(c.slow);
 				table.Sample();
 			}
 			void Write(Capture::Writer& a_writer) override

@@ -26,6 +26,12 @@ namespace CrashDump
 	 */
 	void KeepFilter();
 
+	/**
+	 * @brief Runs a_walk(a_data), a walk of a stack that may be broken. A fault in it ends the walk alone: it is not logged as a crash
+	 * and writes no dump. False then. Nothing in a_walk may have a destructor.
+	 */
+	bool GuardedWalk(void (*a_walk)(void*), void* a_data);
+
 	/** @brief Whether the helper runs (it is missing, or could not start, in a broken install). */
 	bool Available();
 

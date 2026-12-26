@@ -646,14 +646,14 @@ void HDRDisplay::LoadSettings(json& o_json)
 	if (!std::isfinite(settings.hdrUIBrightness))
 		settings.hdrUIBrightness = 1.0f;
 
-	// Defer auto-detection to SetupResources where the swap chain is available.
-	// DetectHDR() needs globals::d3d::swapChain which isn't valid during early plugin init.
+	// Defer auto-detection to PreCreateRenderTargets, where the swap chain is available.
+	// It needs globals::d3d::swapChain, which isn't valid during early plugin init.
 	// hdrAutoDetected starts false in defaults and is only set true after auto-detect
-	// completes in SetupResources, so this correctly triggers on first launch even
+	// completes, so this correctly triggers on first launch even
 	// when the default config was auto-generated with enableHDR: false.
 	if (!settings.hdrAutoDetected) {
 		pendingAutoDetect = true;
-		logger::info("[HDR] Auto-detection not yet run - deferring to SetupResources");
+		logger::info("[HDR] Auto-detection not yet run - deferring until the swap chain exists");
 	}
 }
 
@@ -677,6 +677,15 @@ void HDRDisplay::PreCreateRenderTargets()
 		bool enableHDR = false;
 		{
 			std::lock_guard lock(settingsMutex);
+			// A first start follows the display. The main target's format is fixed here for the session, so HDR is chosen before it.
+			if (std::exchange(pendingAutoDetect, false)) {
+				bool supported = false, enabled = false;
+				if (globals::d3d::swapChain)
+					IsHDRSupportedAndEnabled(globals::d3d::swapChain, supported, enabled);
+				settings.enableHDR = enabled;
+				settings.hdrAutoDetected = true;
+				logger::info("[HDR] Auto-configured HDR based on display: {}", enabled ? "enabled" : "disabled");
+			}
 			enableHDR = settings.enableHDR;
 		}
 		// The session's first value stays, so kMAIN's format never changes at a later target set (a fatal shape change).
@@ -748,13 +757,6 @@ void HDRDisplay::SetupResources()
 
 	DetectHDR();
 
-	if (pendingAutoDetect) {
-		pendingAutoDetect = false;
-		std::lock_guard<std::mutex> lock(settingsMutex);
-		settings.enableHDR = isHDRMonitor;
-		settings.hdrAutoDetected = true;
-		logger::info("[HDR] Auto-configured HDR based on display: {}", isHDRMonitor ? "enabled" : "disabled");
-	}
 	// The setting reaches the frame as the HdrEnabled variable, written below and at every BeginRenderFrame.
 	bool enableHDR;
 	{
@@ -949,8 +951,6 @@ namespace
 			if (globals::features::hdrDisplay.IsPresentSuppressed())
 				return S_OK;
 
-			globals::features::screenshotFeature.ProcessCaptureRequest();
-
 			return TimedPresent(This, SyncInterval, Flags);
 		}
 
@@ -1079,7 +1079,6 @@ ID3D11BlendState* HDRDisplay::GetPatchedAlphaBlendState(ID3D11BlendState* origin
 
 HRESULT HDRDisplay::PresentToSwapChain(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags)
 {
-	globals::features::screenshotFeature.ProcessCaptureRequest();
 	return SwapChainPresentBottom::TimedPresent(swapChain, syncInterval, flags);
 }
 

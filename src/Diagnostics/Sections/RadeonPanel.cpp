@@ -293,8 +293,6 @@ namespace Diagnostics::Sections::Radeon
 			return std::string(rest);
 		}
 
-		std::filesystem::path FromUtf8(const std::string& a_text) { return std::filesystem::path(std::u8string(a_text.begin(), a_text.end())); }
-
 		/** @brief Reads one line of the tool's output into the state. Lock held. */
 		void OnLine(Tool& a_tool, std::string_view a_line)
 		{
@@ -316,7 +314,8 @@ namespace Diagnostics::Sections::Radeon
 				++a_tool.connections;
 			} else if (const auto saved = After(a_line, "Trace saved to: ")) {
 				// The tool writes every capture to the one -o path, so the next capture would overwrite this one: number it now.
-				const auto path = FromUtf8(*saved);
+				// It is in the tool's folder, whose path is not read back: its encoding is the tool's choice, and a user name can be in it.
+				const auto path = a_tool.dir / saved->substr(saved->find_last_of("\\/") + 1);
 				auto numbered = path;
 				numbered.replace_filename(fmt::format("{}-{}{}", path.stem().string(), a_tool.results.size() + 1, path.extension().string()));
 				std::error_code error;

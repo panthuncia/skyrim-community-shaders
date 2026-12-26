@@ -76,12 +76,12 @@ void RenderGraphRuntime::NoteGpuCompleted(std::uint64_t a_frame)
 namespace
 {
 	/**
-	 * @brief Times the kept recordings per pass while the profiler has a consumer (the performance overlay, DevBench, a test) or a
-	 * diagnostic capture times epochs (BeginCaptureTiming). Most epochs are kept recordings, and
+	 * @brief Times the kept recordings per pass while the profiler has a consumer (the performance overlay, DevBench, a test), a
+	 * diagnostic capture times epochs (BeginCaptureTiming) or a timestamp trace collects them. Most epochs are kept recordings, and
 	 * those record timestamps only in that mode, so without it the overlay listed no render graph pass. Back to the startup mode
-	 * once both have been idle a while. A switch builds nothing: the stages and the scene revision record again, and the frames run
-	 * the recordings they have until then. A capture overrides CS_ORG_RECORDING_TIMESTAMPS; the profiler
-	 * does not.
+	 * once all have been idle a while. A switch builds nothing: the stages and the scene revision record again, and the frames run
+	 * the recordings they have until then. A capture and a trace override CS_ORG_RECORDING_TIMESTAMPS;
+	 * the profiler does not.
 	 */
 	/**
 	 * @brief Sets the kept recordings' timestamp mode, and keeps ORG's shared pass-timing pools only while some mode is on.
@@ -103,25 +103,29 @@ namespace
 			return;
 		const bool capture = a_state.captureTiming.load(std::memory_order_relaxed);
 		const bool profiler = !a_state.timestampModeForced && globals::profiler && globals::profiler->IsActive();
-		if (!capture && !profiler && !a_state.profilerTimestamps)
+		const bool trace = GpuCounters::Timestamps::Collecting();
+		const bool wanted = capture || trace || profiler;
+		if (!wanted && !a_state.profilerTimestamps)
 			return;
 		constexpr std::uint32_t kIdleFrames = 300;
-		if (capture || profiler) {
+		if (wanted) {
 			a_state.profilerIdleFrames = 0;
 			if (!a_state.profilerTimestamps) {
 				a_state.profilerTimestamps = true;
 				SetTimestampMode(a_state, org::RecordingTimestampMode::Passes);
-				logger::info("[ORG] {}: the kept recordings record a timestamp per pass", capture ? "a diagnostic capture times epochs" : "the profiler is in use");
+				logger::info("[ORG] {}: the kept recordings record a timestamp per pass", capture ? "a diagnostic capture times epochs" :
+																						  trace   ? "a timestamp trace collects them" :
+																									"the profiler is in use");
 				// Only epochs submitted from here count toward the capture's readiness.
 				if (capture && globals::state)
 					a_state.captureFromRenderFrame = globals::state->frameCountAtomic.load(std::memory_order_relaxed);
 			}
 			return;
 		}
-		if (a_state.profilerTimestamps && ++a_state.profilerIdleFrames > kIdleFrames) {
+		if (++a_state.profilerIdleFrames > kIdleFrames) {
 			a_state.profilerTimestamps = false;
 			SetTimestampMode(a_state, a_state.startupTimestampMode);
-			logger::info("[ORG] the profiler and the diagnostic capture are idle: the kept recordings' timestamps go back to the startup mode");
+			logger::info("[ORG] the profiler, the diagnostic capture and the traces are idle: the kept recordings' timestamps go back to the startup mode");
 		}
 	}
 }

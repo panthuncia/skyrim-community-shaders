@@ -3,6 +3,7 @@
 #include "Capture.h"
 #include "Helpers.h"
 #include "Section.h"
+#include "Session.h"
 
 #include <algorithm>
 #include <cctype>
@@ -15,6 +16,8 @@
 #include <set>
 #include <stdexcept>
 #include <thread>
+
+#include <Windows.h>
 
 using namespace Diagnostics::Capture;
 using namespace std::chrono_literals;
@@ -244,6 +247,72 @@ namespace
 		Check(lastResult.empty() && logCopies == 0, std::format("the cancel while {} gives no result and ends the log copy", a_name));
 	}
 
+	std::string Encoded(std::wstring_view a_text, UINT a_codePage)
+	{
+		std::string out(a_text.size() * 4, '\0');
+		out.resize(static_cast<std::size_t>(WideCharToMultiByte(a_codePage, 0, a_text.data(), static_cast<int>(a_text.size()), out.data(), static_cast<int>(out.size()), nullptr, nullptr)));
+		return out;
+	}
+
+	std::string Utf16(std::wstring_view a_text) { return { reinterpret_cast<const char*>(a_text.data()), a_text.size() * sizeof(wchar_t) }; }
+
+	/** @brief The user's name leaves a text in every way a file can hold its path. The names are invented. */
+	void TestRedaction()
+	{
+		const std::string name = "%USERPROFILE%";
+		// Tamsin Oakfern, Zo\u00EB Br\u00FCnhild and Mirela in Cyrillic.
+		for (const std::wstring user : { L"Tamsin Oakfern", L"Zo\u00EB Br\u00FCnhild", L"\u041C\u0438\u0440\u0435\u043B\u0430" }) {
+			const Redaction redact(std::vector<PrivatePath>{ { L"C:\\Users\\" + user, name } });
+			for (const std::wstring slash : { L"\\", L"\\\\", L"\\\\\\\\", L"/", L"\\/" }) {
+				const auto path = L"C:" + slash + L"Users" + slash + user;
+				const auto text = L"at " + path + slash + L"Documents, " + path + slash + L"AppData";
+				const auto clean = L"at %USERPROFILE%" + slash + L"Documents, %USERPROFILE%" + slash + L"AppData";
+				for (const UINT codePage : { UINT{ CP_UTF8 }, UINT{ CP_ACP }, UINT{ CP_OEMCP } })
+					Check(redact(Encoded(text, codePage)) == Encoded(clean, codePage), std::format("the path is redacted in code page {}", codePage));
+				Check(redact(Utf16(text)) == Utf16(clean), "the path is redacted in UTF-16");
+				auto upper = text;
+				CharUpperBuffW(upper.data(), static_cast<DWORD>(upper.size()));
+				Check(redact(Encoded(upper, CP_UTF8)).starts_with("AT %USERPROFILE%"), "the path is redacted in capitals");
+			}
+			// A JSON writer that keeps to ASCII, and one that does not.
+			const nlohmann::json json = Encoded(L"C:\\Users\\" + user + L"\\x", CP_UTF8);
+			for (const bool ascii : { false, true })
+				Check(redact(json.dump(-1, ' ', ascii)) == "\"%USERPROFILE%\\\\x\"", "the path is redacted in JSON");
+		}
+		const Redaction drive(std::vector<PrivatePath>{ { L"D:\\", "%DOCUMENTS%" }, { L"", name } });
+		Check(drive("D:\\Games\\x") == "D:\\Games\\x", "a drive alone and an unknown path redact nothing");
+		const Redaction both(std::vector<PrivatePath>{ { L"D:\\Home\\Tamsin\\", "%DOCUMENTS%" }, { L"C:\\Users\\TAMSIN~1", name } });
+		Check(both("d:\\home\\tamsin\\a C:\\Users\\Tamsin~1\\b") == "%DOCUMENTS%\\a %USERPROFILE%\\b", "each path has its own name");
+	}
+
+	/** @brief A text file that cannot be read may name the user, so it is not in the zip. */
+	void TestUnreadableFile()
+	{
+		HANDLE held = INVALID_HANDLE_VALUE;
+		Check(PackageFiles("held", [&](Writer& a_writer) {
+			std::ofstream(a_writer.Folder() / "held.txt") << "text";
+			held = CreateFileW((a_writer.Folder() / "held.txt").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+		}),
+			"files with a held one are packaged");
+		Check(StepTo(Phase::Idle), "the packaging with a held file ends");
+		Check(held != INVALID_HANDLE_VALUE && !lastResult.empty() && lastResult.extension() != ".zip", "a file that cannot be redacted stops the zip");
+		CloseHandle(held);
+		std::filesystem::remove_all(lastResult);
+	}
+
+	/** @brief A cancel after the zip is whole, before the capture saw that. */
+	void TestLateCancel()
+	{
+		lastResult.clear();
+		Request(1.0f, true);
+		Check(StepTo(Phase::Packaging), "a capture is packaged");
+		RunWorker();
+		Cancel();
+		Check(StepTo(Phase::Idle), "the late cancel ends");
+		RunWorker();
+		Check(CaptureFolders() == 0 && lastResult.empty(), "the late cancel leaves no zip and no result");
+	}
+
 	/** @brief Files that are already there become a zip without a window. */
 	void TestFiles()
 	{
@@ -368,6 +437,9 @@ int main(int a_argc, char** a_argv)
 	Check(CaptureFolders() == 0 && lastResult.empty(), "the cancel while packaging leaves no files and no result");
 
 	TestFiles();
+	TestRedaction();
+	TestUnreadableFile();
+	TestLateCancel();
 
 	// A capture still works after every cancel.
 	TestFaults();

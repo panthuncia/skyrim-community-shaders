@@ -94,7 +94,7 @@ namespace ScreenshotBurst
 	bool Taker::Take(ScreenshotFeature& a_feature, const std::shared_ptr<Burst>& a_burst, std::string& a_why)
 	{
 		winrt::com_ptr<ID3D11Texture2D> holder;
-		const auto src = SelectCaptureSource(holder, /*forCapture=*/true, a_burst->engineTarget);
+		const auto src = SelectCaptureSource(holder, a_burst->engineTarget);
 		D3D11_TEXTURE2D_DESC srcDesc{};
 		if (!DescribeSource(src, srcDesc)) {
 			a_why = "no source";
@@ -147,7 +147,7 @@ namespace ScreenshotBurst
 		return true;
 	}
 
-	void Taker::Step(ScreenshotFeature& a_feature)
+	void Taker::Step(ScreenshotFeature& a_feature, bool a_shotTaken)
 	{
 		const std::uint32_t present = globals::state->frameCount;
 		// Once a Present: a frame may pass here twice.
@@ -185,7 +185,7 @@ namespace ScreenshotBurst
 			if (Snapshot::CurrentId() < burst.minSnapshot)
 				return;
 			winrt::com_ptr<ID3D11Texture2D> holder;
-			const auto src = SelectCaptureSource(holder, /*forCapture=*/true, burst.engineTarget);
+			const auto src = SelectCaptureSource(holder, burst.engineTarget);
 			// The render graph's ring must be built before the first capture, or the first frames would be skipped.
 			if (ScreenshotPasses::Get().IsActive()) {
 				ScreenshotPasses::Get().SetRing(kRing);
@@ -216,7 +216,7 @@ namespace ScreenshotBurst
 		}
 		++burst.attempts;
 		std::string why;
-		if (burst.watch && a_feature.captureRequested.load()) {
+		if (burst.watch && a_shotTaken) {
 			// A single capture takes this Present (ProcessCaptureRequest).
 			++burst.skippedTotal;
 			if (burst.skipped.size() < 1000)

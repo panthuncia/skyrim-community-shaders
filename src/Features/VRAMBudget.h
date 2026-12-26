@@ -112,7 +112,8 @@ private:
 	Phase phase = Phase::kIdle;
 	std::int64_t phaseEnd = 0;
 	double stepUsageMiB = 0.0;
-	double stepExcessMiB = 0.0;  // how far the step's usage was over the target
+	double stepAimMiB = 0.0;     // what the step was to free: the usage over the target, or its cells' share of it
+	RE::FormID stepSpace = 0;    // the interior the step was taken in; 0 outside
 	std::int64_t hold = 0;       // the wait after the last step that did not pay, doubled by each further one; 0 after one that paid
 	std::int64_t holdUntil = 0;  // steady_clock ticks: no step before this
 	std::uint32_t stepCells = 0;

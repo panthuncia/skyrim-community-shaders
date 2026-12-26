@@ -2,6 +2,8 @@
 
 #include "SectionsInternal.h"
 
+#include "Utils/FileSystem.h"
+
 #include <algorithm>
 #include <fstream>
 
@@ -24,13 +26,13 @@ namespace Diagnostics::Sections
 				for (const auto& entry : std::filesystem::directory_iterator(*folder, error)) {
 					if (!entry.is_regular_file())
 						continue;
-					const auto file = entry.path().filename().string();
+					const auto file = Util::PathHelpers::ToUtf8(entry.path().filename());
 					auto name = file;
 					std::ranges::transform(name, name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 					const auto target = "logs/" + file;
 					if (name.ends_with("_device_fault.bin")) {
 						std::filesystem::create_directories(a_writer.Folder() / "logs", error);
-						std::filesystem::copy_file(entry.path(), a_writer.Folder() / target, std::filesystem::copy_options::overwrite_existing, error);
+						std::filesystem::copy_file(entry.path(), a_writer.Folder() / "logs" / entry.path().filename(), std::filesystem::copy_options::overwrite_existing, error);
 						a_writer.Note(target, error ? "failed: " + error.message() : "ok");
 						continue;
 					}

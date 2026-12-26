@@ -17,10 +17,10 @@
 #include "Globals.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
+#include "Menu/TextureViewer.h"
 #include "Snapshot/Publication.h"
 #include "State.h"
 #include "Utils/Clipboard.h"
-#include "Utils/D3D.h"
 #include "Utils/FileSystem.h"
 #include "Utils/GameThread.h"
 #include "Utils/Switches.h"
@@ -47,10 +47,6 @@ namespace
 	{
 		ID3D11Texture2D* texture = nullptr;
 		ID3D11ShaderResourceView* srv = nullptr;
-		// kFRAMEBUFFER's SRV aliases the swap-chain backbuffer, which ImGui's DX11
-		// backend can't sample directly. When true, the preview path copies through
-		// the SRV-readable cache instead.
-		bool needsPreviewCache = false;
 		const char* description = "(none)";
 		// The render graph's copy (ScreenshotPasses): the engine target it is (-1: none), else its import name.
 		std::int32_t engineTarget = -1;
@@ -183,8 +179,7 @@ namespace
 	//   HDR + CS menu open -> clean HDR composite (no UI, no menu blur): the render graph's.
 	//   HDR                -> swap-chain back buffer after ApplyHDR.
 	//   otherwise          -> kFRAMEBUFFER (tonemapped UNORM).
-	// forCapture: false for the crop preview, which with HDR and the menu open shows the last composite.
-	CaptureSource SelectCaptureSource(winrt::com_ptr<ID3D11Texture2D>& holder, bool forCapture, std::int32_t a_engineTarget = -1)
+	CaptureSource SelectCaptureSource(winrt::com_ptr<ID3D11Texture2D>& holder, std::int32_t a_engineTarget = -1)
 	{
 		CaptureSource src;
 		auto* renderer = CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer);
@@ -198,7 +193,6 @@ namespace
 			if (cube.texture) {
 				src.texture = REX::W32::AsReal(cube.texture);
 				src.srv = REX::W32::AsReal(cube.SRV);
-				src.needsPreviewCache = true;
 				src.description = "a face of the water reflection cube (the request's)";
 				src.importName = "screenshot.cube";
 				src.cubeFace = a_engineTarget - ScreenshotFeature::kCubeFaceTarget;
@@ -216,7 +210,6 @@ namespace
 			if (auto* texture = ResolveSlotTexture(target, holder)) {
 				src.texture = texture;
 				src.srv = REX::W32::AsReal(target.SRV);
-				src.needsPreviewCache = true;
 				src.description = "an engine target (the request's)";
 				src.engineTarget = a_engineTarget;
 				src.importName = "screenshot.target";
@@ -232,7 +225,7 @@ namespace
 
 		if (IsFlatHdrScreenshotCapture()) {
 			// The graph composed the scene alone this frame, since the menu is open (HDRDisplayPasses::Compose).
-			if (forCapture && Menu::GetSingleton()->IsOpen()) {
+			if (Menu::GetSingleton()->IsOpen()) {
 				if (auto* clean = HDRDisplayPasses::Get().CleanOutputThisFrame()) {
 					src.texture = clean;
 					src.description = "HDR clean composite on the render graph (no UI, no menu blur)";
@@ -240,36 +233,17 @@ namespace
 					return src;
 				}
 			}
-			auto& hdr = globals::features::hdrDisplay;
-			if (!hdr.outputTexture)
+			if (!globals::features::hdrDisplay.outputTexture)
 				return src;
-			if (!forCapture && Menu::GetSingleton()->IsOpen() && hdr.outputTexture->srv) {
-				src.texture = hdr.outputTexture->resource.get();
-				src.srv = hdr.outputTexture->srv.get();
-				src.description = "HDR composite";
-				return src;
-			}
-		}
-
-		if (!IsFlatHdrScreenshotCapture()) {
-			if (forCapture && ScreenshotPasses::Get().HasFreshCleanScene()) {
-				src.graphCleanScene = true;
-				src.description = "Pre-UI scene snapshot on the render graph (no HUD, no menu blur)";
-				return src;
-			}
-			if (auto* clean = globals::features::screenshotFeature.GetFreshCleanScene()) {
-				src.texture = clean;
-				src.description = "Pre-UI scene snapshot (no HUD, no menu blur)";
-				return src;
-			}
-		}
-
-		// Generated frames are made by the presenter, after the back buffer: the back buffer is the composite.
-		if (IsFlatHdrScreenshotCapture()) {
+			// Generated frames are made by the presenter, after the back buffer: the back buffer is the composite.
 			src.texture = ResolveDisplayedBackBuffer(holder);
-			src.needsPreviewCache = true;
 			src.description = "Swap chain back buffer (display composite)";
 			src.importName = "screenshot.back-buffer";
+			return src;
+		}
+		if (ScreenshotPasses::Get().HasFreshCleanScene()) {
+			src.graphCleanScene = true;
+			src.description = "Pre-UI scene snapshot on the render graph (no HUD, no menu blur)";
 			return src;
 		}
 
@@ -281,7 +255,6 @@ namespace
 			if (auto* texture = ResolveSlotTexture(target, holder)) {
 				src.texture = texture;
 				src.srv = REX::W32::AsReal(target.SRV);
-				src.needsPreviewCache = true;
 				src.description = "an engine target (CS_ORG_SHOT_TARGET)";
 				src.engineTarget = shotTarget;
 				src.importName = "screenshot.target";
@@ -291,7 +264,6 @@ namespace
 		auto& slot = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kFRAMEBUFFER];
 		src.texture = ResolveSlotTexture(slot, holder);
 		src.srv = REX::W32::AsReal(slot.SRV);
-		src.needsPreviewCache = true;
 		if (a_engineTarget < 0)
 			src.description = "kFRAMEBUFFER";
 		src.engineTarget = static_cast<std::int32_t>(RE::RENDER_TARGETS::kFRAMEBUFFER);
@@ -334,30 +306,6 @@ namespace
 		return combo.size() == 1 &&
 		       combo[0].GetDevice() == InputDeviceType::Keyboard &&
 		       combo[0].GetKey() == VK_SNAPSHOT;
-	}
-
-	// Forces BlendEnable=FALSE and opaque alpha for the preview Image draw.
-	// Paired with ImDrawCallback_ResetRenderState queued by Subrect::DrawEditor.
-	void OpaquePreviewBlendCallback(const ImDrawList*, const ImDrawCmd*)
-	{
-		const bool writeAlpha = IsFlatHdrScreenshotCapture() && Menu::GetSingleton()->IsOpen();
-
-		static winrt::com_ptr<ID3D11BlendState> rgbBlend;
-		static winrt::com_ptr<ID3D11BlendState> rgbaBlend;
-		auto& blend = writeAlpha ? rgbaBlend : rgbBlend;
-		if (!blend) {
-			D3D11_BLEND_DESC desc{};
-			desc.RenderTarget[0].BlendEnable = FALSE;
-			desc.RenderTarget[0].RenderTargetWriteMask =
-				D3D11_COLOR_WRITE_ENABLE_RED |
-				D3D11_COLOR_WRITE_ENABLE_GREEN |
-				D3D11_COLOR_WRITE_ENABLE_BLUE |
-				(writeAlpha ? D3D11_COLOR_WRITE_ENABLE_ALPHA : 0);
-			globals::d3d::device->CreateBlendState(&desc, blend.put());
-		}
-		if (blend) {
-			globals::d3d::context->OMSetBlendState(blend.get(), nullptr, 0xFFFFFFFF);
-		}
 	}
 
 	std::filesystem::path BuildScreenshotPath(const std::string& screenshotPath, const char* extension)
@@ -734,136 +682,47 @@ void ScreenshotFeature::DrawSettings()
 
 	ImGui::SeparatorText(T(TKEY("crop"), "Crop"));
 
-	// Preview reflects what Capture() would save; asks next frame's pre-UI hook for a snapshot.
+	// The next frame copies its scene for the preview, before the interface.
 	previewVisible = true;
-	winrt::com_ptr<ID3D11Texture2D> previewTextureKeepAlive;
-	const auto src = SelectCaptureSource(previewTextureKeepAlive, /*forCapture=*/false);
-
-	ID3D11ShaderResourceView* previewView = src.srv;
-	if (src.texture && (src.needsPreviewCache || !previewView)) {
-		EnsurePreviewCache(src.texture);
-		if (previewCacheSRV && previewCacheTexture) {
-			globals::d3d::context->CopySubresourceRegion(
-				previewCacheTexture.get(), 0, 0, 0, 0, src.texture, 0, nullptr);
-			previewView = previewCacheSRV.get();
-		}
+	auto& passes = ScreenshotPasses::Get();
+	const bool hdr = IsFlatHdrScreenshotCapture();
+	const auto preview = hdr                         ? HDRDisplayPasses::Get().Slot(HDRDisplayPasses::Texture::Output) :
+	                     passes.HasFreshCleanScene() ? passes.CleanSceneTexture() :
+	                                                   FrameAnchors::Texture{};
+	const auto width = preview.Width(), height = preview.Height();
+	if (!width || !height) {
+		subrect.DrawEditor({}, 1.0f);
+		return;
 	}
-
-	subrect.DrawEditor(previewView, src.texture, 1.0f, 0.0f, OpaquePreviewBlendCallback);
+	subrect.DrawEditor([&](float a_width) { TextureViewer::Image(preview, {}, a_width); }, static_cast<float>(width) / static_cast<float>(height));
 }
 
-void ScreenshotFeature::EnsurePreviewCache(ID3D11Texture2D* sourceTexture)
+bool ScreenshotFeature::WantsCleanScene()
 {
-	if (!sourceTexture) {
-		return;
-	}
-	D3D11_TEXTURE2D_DESC srcDesc{};
-	sourceTexture->GetDesc(&srcDesc);
-
-	// Reuse the cache when the source dimensions/format haven't changed.
-	if (previewCacheTexture) {
-		D3D11_TEXTURE2D_DESC cacheDesc{};
-		previewCacheTexture->GetDesc(&cacheDesc);
-		if (cacheDesc.Width == srcDesc.Width &&
-			cacheDesc.Height == srcDesc.Height &&
-			cacheDesc.Format == srcDesc.Format) {
-			return;
-		}
-		previewCacheSRV = nullptr;
-		previewCacheTexture = nullptr;
-	}
-
-	// SRV-readable copy. Match source format for CopySubresourceRegion compatibility.
-	D3D11_TEXTURE2D_DESC cacheDesc = srcDesc;
-	cacheDesc.MipLevels = 1;
-	cacheDesc.ArraySize = 1;
-	cacheDesc.SampleDesc.Count = 1;
-	cacheDesc.SampleDesc.Quality = 0;
-	cacheDesc.Usage = D3D11_USAGE_DEFAULT;
-	cacheDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-	cacheDesc.CPUAccessFlags = 0;
-	cacheDesc.MiscFlags = 0;
-
-	if (FAILED(globals::d3d::device->CreateTexture2D(&cacheDesc, nullptr, previewCacheTexture.put()))) {
-		previewCacheTexture = nullptr;
-		return;
-	}
-	Util::SetResourceName(previewCacheTexture.get(), "Screenshot::PreviewCache");
-	if (FAILED(globals::d3d::device->CreateShaderResourceView(
-			previewCacheTexture.get(), nullptr, previewCacheSRV.put()))) {
-		previewCacheSRV = nullptr;
-		previewCacheTexture = nullptr;
-		return;
-	}
-	Util::SetResourceName(previewCacheSRV.get(), "Screenshot::PreviewCache SRV");
-}
-
-void ScreenshotFeature::Reset()
-{
-	if (previewCacheTexture && !Menu::GetSingleton()->IsOpen()) {
-		previewCacheSRV = nullptr;
-		previewCacheTexture = nullptr;
-	}
-}
-
-void ScreenshotFeature::SnapshotCleanScene()
-{
-	const bool previewWanted = std::exchange(previewVisible, false);
-	// The render graph took this frame's capture snapshot already.
-	const bool captureWanted = captureRequested && !ScreenshotPasses::Get().HasFreshCleanScene();
-	if (!loaded || !(captureWanted || previewWanted) || IsFlatHdrScreenshotCapture() || !CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)) {
-		if (cleanSceneTexture && globals::state->frameCount - cleanSceneFrame > 600)
-			cleanSceneTexture.reset();
-		return;
-	}
-
-	winrt::com_ptr<ID3D11Texture2D> sceneKeepAlive;
-	auto* scene = ResolveSlotTexture(CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kFRAMEBUFFER], sceneKeepAlive);
-	if (!scene)
-		return;
-
-	D3D11_TEXTURE2D_DESC desc{};
-	scene->GetDesc(&desc);
-	if (!cleanSceneTexture || cleanSceneTexture->desc.Width != desc.Width || cleanSceneTexture->desc.Height != desc.Height || cleanSceneTexture->desc.Format != desc.Format) {
-		desc.MipLevels = 1;
-		desc.ArraySize = 1;
-		desc.SampleDesc.Count = 1;
-		desc.SampleDesc.Quality = 0;
-		desc.Usage = D3D11_USAGE_DEFAULT;
-		desc.BindFlags = 0;
-		desc.CPUAccessFlags = 0;
-		desc.MiscFlags = 0;
-		cleanSceneTexture = std::make_unique<Texture2D>(desc, "Screenshot::CleanScene");
-	}
-	globals::d3d::context->CopyResource(cleanSceneTexture->resource.get(), scene);
-	cleanSceneFrame = globals::state->frameCount;
-}
-
-ID3D11Texture2D* ScreenshotFeature::GetFreshCleanScene() const
-{
-	return cleanSceneTexture && cleanSceneFrame == globals::state->frameCount ? cleanSceneTexture->resource.get() : nullptr;
+	// A scripted capture is of the back buffer, so only the user's asks for the scene without the interface.
+	return std::exchange(previewVisible, false) || captureRequested || ((captureDeferred || captureWaiting) && captureOutputPath.empty());
 }
 
 void ScreenshotFeature::SnapshotCleanSceneOnGraph()
 {
-	if (!loaded || !captureRequested || IsFlatHdrScreenshotCapture() || !ScreenshotPasses::Get().IsActive())
+	if (!loaded || !WantsCleanScene() || IsFlatHdrScreenshotCapture() || !ScreenshotPasses::Get().IsActive())
 		return;
-	// A frame it does not copy, such as before the copy's first build switches in, falls back to SnapshotCleanScene's copy.
+	// A frame it does not copy, such as before the copy's first build switches in, is captured from kFRAMEBUFFER.
 	(void)ScreenshotPasses::Get().SnapshotCleanScene();
-}
-
-bool ScreenshotFeature::HasFreshCleanScene() const
-{
-	return GetFreshCleanScene() || ScreenshotPasses::Get().HasFreshCleanScene();
 }
 
 void ScreenshotFeature::ProcessCaptureRequest()
 {
-	// A deferred or waiting capture keeps the path it was requested with.
-	if (!captureDeferred && !captureWaiting) {
+	// A deferred or waiting capture comes first and keeps the path it was requested with. The user's comes before the scripted ones,
+	// which wait for a later Present.
+	bool take = captureDeferred || captureWaiting;
+	if (!take) {
 		captureOutputPath.clear();
 		captureKeep.reset();
 		captureEngineTarget = -1;
+		take = captureRequested.exchange(false);
+	}
+	if (!take) {
 		std::lock_guard lock(requestedPathsMutex);
 		// A request waits for a frame that renders the snapshot it names.
 		if (!requestedPaths.empty() &&
@@ -873,29 +732,23 @@ void ScreenshotFeature::ProcessCaptureRequest()
 			captureKeep = std::move(requestedPaths.front().keep);
 			captureEngineTarget = requestedPaths.front().engineTarget;
 			requestedPaths.pop();
-			captureRequested = true;
+			take = true;
 		}
 	}
-	ScreenshotBurst::Taker::Step(*this);
-	if (captureRequested.exchange(false)) {
+	ScreenshotBurst::Taker::Step(*this, take);
+	if (take) {
 		// Hotkeys and the button are handled after the UI draws, so the pre-UI snapshot needs a one-frame wait.
 		// Scripted captures (RequestCapture) keep the frame they were asked for.
-		if (!IsFlatHdrScreenshotCapture() && captureOutputPath.empty() && !HasFreshCleanScene() && !captureDeferred) {
+		if (!IsFlatHdrScreenshotCapture() && captureOutputPath.empty() && !ScreenshotPasses::Get().HasFreshCleanScene() && !captureDeferred && !captureWaiting) {
 			captureDeferred = true;
-			captureRequested = true;
 		} else {
 			captureDeferred = false;
 			captureWaiting = false;
-			try {
-				Capture();
-			} catch (const std::exception& e) {
-				logger::error("Screenshot capture failed: {}", e.what());
-			} catch (...) {
-				logger::error("Screenshot capture failed with an unknown exception.");
-			}
-			if (captureWaiting)
-				captureRequested = true;
+			Capture();
 			ScreenshotBurst::Taker::LogShot(*this);
+			// The capture holds it from here on, or was lost.
+			if (!captureWaiting)
+				captureKeep.reset();
 		}
 	}
 	// The render graph's readbacks: finished ones go to the screenshot lane.
@@ -927,6 +780,8 @@ void ScreenshotFeature::ProcessScreenshot(PendingScreenshot& a_screenshot)
 		}
 	} comScope{ com };
 	auto& screenshot = a_screenshot;
+	// Let go once the file is written, whichever way this returns.
+	const auto keep = std::move(screenshot.keep);
 	if (ScreenshotBurst::Taker::Process(*this, screenshot))
 		return;
 
@@ -948,7 +803,7 @@ void ScreenshotFeature::ProcessScreenshot(PendingScreenshot& a_screenshot)
 		if (!copied) {
 			logger::error("Screenshot failed: the render graph's readback ({}x{}) does not hold the {}x{} capture at {},{}.",
 				readbackWidth, readbackHeight, screenshot.width, screenshot.height, screenshot.cropX, screenshot.cropY);
-			ShowInGameNotification("Screenshot failed - see CommunityShaders.log");
+			NotifyFailed();
 			return;
 		}
 	}
@@ -1000,7 +855,7 @@ void ScreenshotFeature::ProcessScreenshot(PendingScreenshot& a_screenshot)
 	}
 
 	if (!saveOk) {
-		ShowInGameNotification("Screenshot failed - see CommunityShaders.log");
+		NotifyFailed();
 	} else {
 		logger::info("Saved screenshot to {}", Util::PathHelpers::ToUtf8(screenshot.outputPath));
 		// A scripted capture's notification would show in the next one.
@@ -1008,9 +863,6 @@ void ScreenshotFeature::ProcessScreenshot(PendingScreenshot& a_screenshot)
 			ShowInGameNotification(std::format("Screenshot saved: {}",
 				Util::PathHelpers::ToUtf8(screenshot.outputPath.filename())));
 	}
-	// A scripted capture is done (saved or failed): the file is whole or absent.
-	if (!screenshot.notify && scriptedInFlight.load(std::memory_order_acquire) != 0)
-		scriptedInFlight.fetch_sub(1, std::memory_order_acq_rel);
 }
 
 void ScreenshotFeature::ShowInGameNotification(std::string message)
@@ -1021,23 +873,36 @@ void ScreenshotFeature::ShowInGameNotification(std::string message)
 	});
 }
 
+void ScreenshotFeature::NotifyFailed()
+{
+	ShowInGameNotification("Screenshot failed - see CommunityShaders.log");
+}
+
 void ScreenshotFeature::Capture()
 {
 	std::string why;
-	if (TakeCapture(why) || captureWaiting || captureOutputPath.empty())
-		return;
-	// The test runner's exit waits for every scripted capture, so a lost one is counted off.
-	logger::error("[TEST] shot {} was lost ({}); it has no file", Util::PathHelpers::ToUtf8(captureOutputPath.filename()), why);
-	if (scriptedInFlight.load(std::memory_order_acquire) != 0)
-		scriptedInFlight.fetch_sub(1, std::memory_order_acq_rel);
+	try {
+		if (TakeCapture(why) || captureWaiting)
+			return;
+	} catch (const std::exception& e) {
+		why = e.what();
+	} catch (...) {
+		why = "an unknown exception";
+	}
+	if (captureOutputPath.empty()) {
+		logger::error("Screenshot failed: {}.", why);
+		NotifyFailed();
+	} else {
+		logger::error("[TEST] shot {} was lost ({}); it has no file", Util::PathHelpers::ToUtf8(captureOutputPath.filename()), why);
+	}
 }
 
 bool ScreenshotFeature::Prepare(PendingScreenshot& a_screenshot, const D3D11_TEXTURE2D_DESC& a_source, const std::filesystem::path& a_outputPath, std::string& a_why)
 {
 	a_screenshot.width = a_source.Width;
 	a_screenshot.height = a_source.Height;
-	// The whole source is copied, and the screenshot lane crops it.
-	if (applyCropToScreenshot) {
+	// The whole source is copied, and the screenshot lane crops it. A scripted capture stays whole: what reads it goes by pixel positions.
+	if (applyCropToScreenshot && a_outputPath.empty()) {
 		const auto region = subrect.GetPixelRegion(a_source.Width, a_source.Height);
 		a_screenshot.cropX = region.x;
 		a_screenshot.cropY = region.y;
@@ -1071,7 +936,7 @@ bool ScreenshotFeature::Prepare(PendingScreenshot& a_screenshot, const D3D11_TEX
 bool ScreenshotFeature::TakeCapture(std::string& a_why)
 {
 	winrt::com_ptr<ID3D11Texture2D> sourceTextureKeepAlive;
-	const auto src = SelectCaptureSource(sourceTextureKeepAlive, /*forCapture=*/true, captureEngineTarget);
+	const auto src = SelectCaptureSource(sourceTextureKeepAlive, captureEngineTarget);
 	D3D11_TEXTURE2D_DESC srcDesc{};
 	if (!DescribeSource(src, srcDesc)) {
 		a_why = "no source";
@@ -1083,13 +948,12 @@ bool ScreenshotFeature::TakeCapture(std::string& a_why)
 	shared->keep = captureKeep;
 	shared->cubeFace = src.cubeFace;
 	auto onPixels = [this, shared](ScreenshotPasses::Pixels&& a_pixels) {
-		// A lost capture: a scripted one is done, with no file.
+		// A lost capture has no file.
 		if (a_pixels.data.empty()) {
-			if (!shared->notify) {
+			if (shared->notify)
+				NotifyFailed();
+			else
 				logger::error("[TEST] shot {} was lost on the render graph; it has no file", Util::PathHelpers::ToUtf8(shared->outputPath.filename()));
-				if (scriptedInFlight.load(std::memory_order_acquire) != 0)
-					scriptedInFlight.fetch_sub(1, std::memory_order_acq_rel);
-			}
 			return;
 		}
 		shared->readback = std::move(a_pixels);
@@ -1116,9 +980,21 @@ bool ScreenshotFeature::TakeCapture(std::string& a_why)
 
 void ScreenshotFeature::RequestCapture(std::filesystem::path a_outputPath, std::uint64_t a_minSnapshot, std::int32_t a_engineTarget, std::shared_ptr<const void> a_keep)
 {
-	std::lock_guard lock(requestedPathsMutex);
-	requestedPaths.push({ .path = std::move(a_outputPath), .minSnapshot = a_minSnapshot, .engineTarget = a_engineTarget, .keep = std::move(a_keep) });
+	// Whatever ends the capture lets go of this, so a lost one is counted off too.
 	scriptedInFlight.fetch_add(1, std::memory_order_acq_rel);
+	struct Counted
+	{
+		std::atomic<std::uint32_t>& inFlight;
+		std::shared_ptr<const void> keep;
+		Counted(std::atomic<std::uint32_t>& a_inFlight, std::shared_ptr<const void> a_kept) :
+			inFlight(a_inFlight), keep(std::move(a_kept)) {}
+		~Counted() { inFlight.fetch_sub(1, std::memory_order_acq_rel); }
+		Counted(const Counted&) = delete;
+		Counted& operator=(const Counted&) = delete;
+	};
+	auto counted = std::make_shared<const Counted>(scriptedInFlight, std::move(a_keep));
+	std::lock_guard lock(requestedPathsMutex);
+	requestedPaths.push({ .path = std::move(a_outputPath), .minSnapshot = a_minSnapshot, .engineTarget = a_engineTarget, .keep = std::move(counted) });
 }
 
 #undef I18N_KEY_PREFIX

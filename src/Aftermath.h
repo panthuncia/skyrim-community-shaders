@@ -28,6 +28,9 @@ namespace Aftermath
 	/** @brief Register a stable, producer-qualified ORG Vulkan checkpoint ID. Never blocks a crash callback. */
 	const void* RegisterGraphCheckpoint(void*, const char* a_name) noexcept;
 
+	/** @brief After a lost device, before the process is ended: waits for the driver to finish its dump, at most 3 seconds. */
+	void WaitForDump();
+
 	/** @brief Disarms collection. Safe to call when never enabled. */
 	void Disable();
 }

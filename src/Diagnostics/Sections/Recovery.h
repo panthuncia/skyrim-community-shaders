@@ -16,7 +16,7 @@ namespace Diagnostics::Sections::Recovery
 	/** @brief How the session ended, by what it left. The first that fits. */
 	enum class End : std::uint8_t
 	{
-		DeviceLost,  // the GPU's fault files
+		DeviceLost,  // its own note, or the GPU's fault files
 		Hang,        // a hang report
 		Crash,       // a crash dump or a crash logger's report
 		CutOff,      // it ended well, and a capture was still being written
@@ -31,6 +31,9 @@ namespace Diagnostics::Sections::Recovery
 
 	/** @brief The player closes the game: from now on an end without a fault is a good one. */
 	void Closing();
+
+	/** @brief The process is about to end because the graphics device was lost. Most drivers leave no file that says so. Any thread. */
+	void NoteDeviceLost();
 
 	/** @brief The process is ended on purpose, without the exit handlers. */
 	void EndedWell();
