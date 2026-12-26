@@ -862,10 +862,13 @@ namespace SceneRenderer::Scene
 		const auto* shape = static_cast<const RE::BSGeometry*>(a_source.shape);
 		if (!shape || !clampedShapes.insert(shape).second)
 			return;
-		const auto nameOf = [](const RE::NiAVObject* a_object) { return a_object && a_object->name.c_str() ? a_object->name.c_str() : ""; };
+		const auto nameOf = [&](const void* a_key) {
+			const auto* record = mirror.Node(a_key);
+			return record && record->name ? record->name : "";
+		};
 		const auto& bound = shape->worldBound;
 		logger::warn("[DCLF] '{}' under '{}' at {:.0f} {:.0f} {:.0f} (radius {:.0f}) asks for indices {}+{} of a buffer with {}: {} are drawn, the rest are not in its mesh",
-			nameOf(shape), nameOf(shape->parent), bound.center.x, bound.center.y, bound.center.z, bound.radius, a_source.firstIndex, a_source.indexCount,
+			nameOf(shape), nameOf(mirror.Parent(shape)), bound.center.x, bound.center.y, bound.center.z, bound.radius, a_source.firstIndex, a_source.indexCount,
 			a_indexBytes / sizeof(std::uint16_t), a_drawn);
 	}
 
@@ -1300,7 +1303,7 @@ namespace SceneRenderer::Scene
 		// A blended leaf under an ordered node is a mover, since its forward sort reads the node's live bound, which other children move.
 		const bool orderedLeaf = Eligibility::OrderedLeaf(leaf);
 		const void* key = &a_geometry;
-		for (const auto* record = leaf.node; record; key = record->parent, record = record->parent ? mirror.Node(record->parent) : nullptr) {
+		for (const auto* record = leaf.node; record; key = record->parent, record = record->parent ? mirror.Node(record->parent) : nullptr) {  // lifetime-ok: the mirror's records, keys
 			if (record->controllers || record->body || (orderedLeaf && (record->kind & SceneCapture::kKindOrdered))) {
 				traits |= kTraitMoves;
 				break;

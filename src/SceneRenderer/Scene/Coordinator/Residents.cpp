@@ -16,13 +16,15 @@ namespace SceneRenderer::Scene
 			return on;
 		}
 
-		std::string TraceName(const RE::NiAVObject* a_object)
+		/** @brief a_object's name and its parents', from the mirror. Empty for one without a record. */
+		std::string TraceName(const SceneMirror& a_mirror, const void* a_object)
 		{
 			std::string name;
-			for (std::uint32_t depth = 0; a_object && depth < 4; ++depth, a_object = a_object->parent) {
+			const auto* record = a_mirror.Node(a_object);
+			for (std::uint32_t depth = 0; record && depth < 4; ++depth, record = a_mirror.Node(record->parent)) {  // lifetime-ok: the mirror's records, keys
 				if (depth)
 					name += " < ";
-				name += a_object->name.c_str() ? a_object->name.c_str() : "?";
+				name += record->name ? record->name : "?";
 			}
 			return name;
 		}
@@ -36,7 +38,7 @@ namespace SceneRenderer::Scene
 			traceDrops.resize(std::size_t(a_slot) + 1);
 		auto& drop = traceDrops[a_slot];
 		const auto* geometry = a_slot < tables.objectGeometry.size() ? tables.objectGeometry[a_slot] : nullptr;
-		drop = { TraceName(geometry), a_why, geometry, a_slot, sceneFrame, true };
+		drop = { TraceName(mirror, geometry), a_why, geometry, a_slot, sceneFrame, true };
 	}
 
 	void Coordinator::HoldHiddenPipeline(const RE::BSGeometry* a_geometry, std::uint32_t a_slot)
@@ -312,11 +314,11 @@ namespace SceneRenderer::Scene
 			ResidencyTraceLeave left;
 			if (object != ~0u && IsResidentSlot(object)) {
 				const auto now = tables.objects[object].pipelineIndex;
-				left = { TraceName(geometry), now < tables.pipelines.size() ? "rekeyed to " + keyText(tables.pipelines[now]) : std::string("rekeyed"), geometry, object, sceneFrame, true };
+				left = { TraceName(mirror, geometry), now < tables.pipelines.size() ? "rekeyed to " + keyText(tables.pipelines[now]) : std::string("rekeyed"), geometry, object, sceneFrame, true };
 			} else if (object < traceDrops.size() && traceDrops[object].valid && traceDrops[object].frame == sceneFrame)
 				left = traceDrops[object];
 			else
-				left = { TraceName(geometry), "unstaged or unknown", geometry, object, sceneFrame, true };
+				left = { TraceName(mirror, geometry), "unstaged or unknown", geometry, object, sceneFrame, true };
 			traceLeft.insert_or_assign(key, std::move(left));
 			return;
 		}
@@ -332,7 +334,7 @@ namespace SceneRenderer::Scene
 		const std::uint32_t object = staged ? stagedPipelineMembers.First(a_pipeline) : pipelineMembers.First(a_pipeline);
 		const auto* geometry = object < tables.objectGeometry.size() ? tables.objectGeometry[object] : nullptr;
 		logger::info("[DCLF] residency trace: {} back after {} scene frames; left with object {} '{}' ({}), back with object {} '{}' ({}{})", keyText(key),
-			sceneFrame - left.frame, left.object, left.name, left.why, object, TraceName(geometry), staged ? "staged" : "resident",
+			sceneFrame - left.frame, left.object, left.name, left.why, object, TraceName(mirror, geometry), staged ? "staged" : "resident",
 			geometry == left.geometry ? ", same geometry" : "");
 	}
 

@@ -371,7 +371,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		c.descriptors[1] = Util::ShaderDescriptor::UploadedPixelDescriptor(descriptor, a_out.pixel, State::GetRuntimePixelBits(*shader));
 		c.descriptors[2] = Port::ExtraShaderDescriptor(permutation.ExtraShaderDescriptor, a_frame);
 		c.descriptors[3] = permutation.ExtraFeatureDescriptor;
-		c.effectRadius = 0.0f;
 		// The states: SetupGeometry's water stencil test (mode 30, reference 1) and depth test without write; the batch leaves no blend,
 		// colour writes (mode 1) and no culling.
 		a_out.state.blend = 0;

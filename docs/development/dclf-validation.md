@@ -161,11 +161,6 @@ turns those off), and synchronization validation doesn't see reads through descr
 - `VUID-VkGraphicsPipelineCreateInfo-pDynamicStates-00749`: FSR frame generation makes its UI pipelines with a line width of 0. It also warns of the
   format of `rw_luma_history`, and of a descriptor pool without storage buffers.
 
-### The layout check
-
-`python tools/dclf-layout-check.py` checks the include rules of [dclf-layout.md](./dclf-layout.md) and the size of functions. It fails on a broken
-rule. `--update` rewrites its baselines (`tools/dclf-layout-baseline.json`) after a cleanup.
-
 ## Crash triage
 
 ### CPU crashes

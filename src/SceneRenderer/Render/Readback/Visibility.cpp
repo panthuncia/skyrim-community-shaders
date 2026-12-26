@@ -6,6 +6,7 @@
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
+#include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Render/Direct/Cull.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Scene/Coordinator/EntrySpaceTable.h"
@@ -860,14 +861,15 @@ namespace SceneRenderer
 			float FadeOf(std::uint32_t a_word) { return static_cast<float>(a_word & 0xFFFFu) / 65535.0f; }
 			std::uint32_t SourceOf(std::uint32_t a_word) { return (a_word >> kTrackSourceShift) & 3u; }
 
-			/** @brief The name and reference of a root's node, read while the batch's tables hold it. */
+			/** @brief The name and reference of a root's node, which the batch's tables list and so hold. */
 			std::string RootName(const void* a_node)
 			{
 				if (!a_node)
 					return "(none)";
-				const auto* node = static_cast<const RE::NiAVObject*>(a_node);
-				const auto* reference = node->GetUserData();
-				return fmt::format("'{}' ref {:08X}", node->name.c_str(), reference ? reference->GetFormID() : 0u);
+				const auto* node = static_cast<const RE::NiAVObject*>(a_node);  // lifetime-ok: the tables hold their listed roots' nodes
+				ScenePublish::ChainFacts chain;
+				(void)ScenePublish::ChainFactsOf(a_node, chain);
+				return fmt::format("'{}' ref {:08X}", node->name.c_str(), chain.ownerID);
 			}
 
 			void Found(Kind a_kind, std::uint32_t a_frame, const std::function<std::string()>& a_what)
@@ -1018,7 +1020,10 @@ namespace SceneRenderer
 							object.previousBits, object.bits, bits, root, track ? track->generation : 0u, rootNode ? RootName(rootNode) : std::string("(none)"), rootNode,
 							track ? fmt::format("{} (first {} at frame {})", WordText(track->word), WordText(track->firstWord), track->firstFrame) : std::string("not tracked"),
 							track ? a_frame - track->listedFrame : 0u, object.previousRoot, object.previousRootGeneration,
-							object.previousRootNode ? RootName(object.previousRootNode) : std::string("(none)"), object.previousRootNode);
+							!object.previousRootNode                                     ? std::string("(none)") :
+							roots.NodeOf(object.previousRoot) == object.previousRootNode ? RootName(object.previousRootNode) :
+																						   std::string("(no longer listed)"),
+							object.previousRootNode);
 					};
 					if (edge)
 						(visible ? edgeDrops : edgeFlashes).fetch_add(1, std::memory_order_relaxed);

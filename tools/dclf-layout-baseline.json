@@ -1,9 +1,0 @@
-{
-    "overThresholds": {
-        "DCLF::Diagnostics::Check": [123, 65],
-        "DCLF::Diagnostics::CheckSetParity": [386, 222],
-        "DCLF::Reports::Coordinator": [202, 80],
-        "DCLF::Reports::SceneLines": [136, 66],
-        "DCLF::Reports::Stats": [220, 90]
-    }
-}

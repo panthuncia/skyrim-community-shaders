@@ -545,7 +545,7 @@ void PerformanceOverlay::DrawFrameTiming(float a_width)
 	};
 
 	row(T(TKEY("present_interval"), "Present interval"),
-		T(TKEY("present_interval_tooltip"), "Time between frames handed to the swap chain, averaged over the update interval, with the longest one. Measured where the frame is presented: in native mode the submission thread, else the Present call."),
+		T(TKEY("present_interval_tooltip"), "Time between frames handed to the swap chain, averaged over the update interval, with the longest one. Measured on the submission thread, where the frame is presented."),
 		ms(r.presentMs),
 		i18n->Format(TKEY("present_max"), { { "max", std::format("{:.1f}", r.maxPresentMs) } }, "max {max} ms"));
 	row(r.rendersOnMain ? T(TKEY("main_render_thread"), "Main thread (draws)") : T(TKEY("render_thread"), "Render thread"),
@@ -554,7 +554,7 @@ void PerformanceOverlay::DrawFrameTiming(float a_width)
 		i18n->Format(TKEY("render_detail"), { { "busy", busy(r.renderBusy) }, { "wait", std::format("{:.2f}", r.waitMs) } }, "{busy}, wait {wait} ms"));
 	if (r.submitBusy > 0.0f)
 		row(T(TKEY("submit_thread"), "Submit thread"),
-			T(TKEY("submit_thread_tooltip"), "CPU time of the submission thread per rendered frame (native mode): it hands the recorded work and the present to the GPU."),
+			T(TKEY("submit_thread_tooltip"), "CPU time of the submission thread per rendered frame. It hands the recorded work and the present to the GPU."),
 			ms(r.submitCpuMs), busy(r.submitBusy));
 	if (!r.rendersOnMain && r.mainBusy > 0.0f)
 		row(T(TKEY("main_thread"), "Main thread"),

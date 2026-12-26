@@ -9,7 +9,9 @@
 #if !defined(CS_RELEASE_PROFILE)
 
 #	include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
+#	include "SceneRenderer/EngineAccess/EngineReleases.h"
 #	include "SceneRenderer/Scene/FrameView/FrameView.h"
+#	include "Snapshot/Holders.h"
 
 namespace Testing
 {
@@ -19,13 +21,18 @@ namespace Testing
 
 		struct Shown
 		{
-			RE::NiPointer<RE::TESObjectREFR> reference;
-			bool cullNode = false;  // the reference's own 3D was shown, not only a model attached to it
+			RE::NiPointer<RE::TESObjectREFR> reference;  // holder: Testing.CkMarkers
+			bool cullNode = false;                       // the reference's own 3D was shown, not only a model attached to it
 		};
 
 		// The main thread's.
 		std::vector<Shown> g_shown;
 		RE::BSEffectShaderMaterial* g_bulbMaterial = nullptr;
+
+		namespace H = ::Snapshot::Holders;
+		[[maybe_unused]] const bool g_shownHolders = H::Register({ .name = "Testing.CkMarkers", .bound = H::Bound::World, .side = H::Side::Game, .count = [] { return H::Count{ .items = g_shown.size() }; }, .holds = "a reference whose markers the test command shows", .end = [] {
+				if (!g_shown.empty())
+					SceneRenderer::EngineReleases::PushOwner(std::make_shared<std::vector<Shown>>(std::exchange(g_shown, {}))); }, .endSide = H::Side::Game, .order = H::EndOrder::Default });
 
 		/** @brief The stores of one command, plain or through SceneWriterFramework. */
 		class Writer
@@ -195,8 +202,8 @@ namespace Testing
 
 		void Show(float a_radius, bool a_swf, bool a_tested)
 		{
-			auto* player = RE::PlayerCharacter::GetSingleton();
-			auto* tes = RE::TES::GetSingleton();
+			auto* player = RE::PlayerCharacter::GetSingleton();  // engine-read: a main thread task of the test runner
+			auto* tes = RE::TES::GetSingleton();                 // engine-read: a main thread task of the test runner
 			if (!player || !tes)
 				return;
 			std::vector<RE::NiPointer<RE::TESObjectREFR>> found;
@@ -252,8 +259,8 @@ namespace Testing
 		/** @brief A row of one marker of each kind, a_distance ahead of the player at a_height over their feet. */
 		void Place(float a_distance, float a_height)
 		{
-			auto* player = RE::PlayerCharacter::GetSingleton();
-			auto* data = RE::TESDataHandler::GetSingleton();
+			auto* player = RE::PlayerCharacter::GetSingleton();  // engine-read: a main thread task of the test runner
+			auto* data = RE::TESDataHandler::GetSingleton();     // engine-read: a main thread task of the test runner
 			if (!player || !data)
 				return;
 			std::vector<RE::TESBoundObject*> bases;

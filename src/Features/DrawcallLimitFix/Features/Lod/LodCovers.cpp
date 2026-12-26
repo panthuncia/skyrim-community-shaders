@@ -142,7 +142,7 @@ namespace DCLF::Features::Lod::Covers
 				auto* geometry = object ? object->AsGeometry() : nullptr;
 				if (!geometry || geometry->GetType().get() != RE::BSGeometry::Type::kSubIndexTriShape)
 					continue;
-				const auto& data = static_cast<RE::BSSubIndexTriShape*>(geometry)->GetSubIndexedTrishapeRuntimeData();
+				const auto& data = static_cast<RE::BSSubIndexTriShape*>(geometry)->GetSubIndexedTrishapeRuntimeData();  // lifetime-ok: its holder in the block's node holds it
 				if (data.segmentData && segment < data.numSegments && data.segmentData[segment].unkTriCount)
 					return true;
 			}

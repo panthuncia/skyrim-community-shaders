@@ -138,16 +138,13 @@ struct WaterOrgDraw
 	float4 PSMaterial[14];  // PS b1
 	float4 PSGeometry[22];  // PS b2: TextureProj (its columns), ReflectPlane, ProjData, LightPos[8], LightColor[8]
 	uint4 Descriptors;      // CS's permutation block: vertex, pixel, extra and extra feature descriptors
-	float EffectRadius;
 	uint VertexStride;
 	uint FirstIndex;
-	uint Padding;
+	uint2 VertexLayout;
 	uint4 Textures[3];  // t0-t11 heap indices
 	uint4 Samplers[3];  // s0-s11 sampler heap indices
 	uint2 VertexAddress;
 	uint2 IndexAddress;
-	uint2 VertexLayout;
-	uint2 Padding2;
 	PhysSkyOrgHandles PhysSky;  // Physical Sky's resources and samplers, the same for every draw of a batch
 };
 

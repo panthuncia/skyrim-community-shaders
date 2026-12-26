@@ -474,7 +474,6 @@ namespace DCLF::Features::Water::Native
 			c.descriptors[1] = Util::ShaderDescriptor::UploadedPixelDescriptor(descriptor, pixelDescriptor, State::GetRuntimePixelBits(shader));
 			c.descriptors[2] = Port::ExtraShaderDescriptor(permutation.ExtraShaderDescriptor, frame);
 			c.descriptors[3] = permutation.ExtraFeatureDescriptor;
-			c.effectRadius = 0.0f;
 			c.physSky = a_frame.inputs.physSky;
 
 			// The geometry: the TriShape's buffers and its whole index range, as the dispatcher draws it.

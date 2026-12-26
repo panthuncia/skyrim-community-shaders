@@ -231,9 +231,9 @@ namespace SceneRenderer::PlacementRows
 		// The vtable and not netimmerse_cast: every sampled geometry's chain is walked.
 		static const std::uintptr_t billboard = REL::Relocation<std::uintptr_t>{ RE::VTABLE_NiBillboardNode[0] }.address();
 		const auto above = [](const RE::NiAVObject* a_object) {
-			const RE::NiNode* node = a_object->parent;
+			const RE::NiNode* node = a_object->parent;  // lifetime-ok: in a write hook or the main thread's check, on a geometry in the world
 			while (node && Engine::At<std::uintptr_t>(node, 0) != billboard)
-				node = node->parent;
+				node = node->parent;  // lifetime-ok: as above
 			return node;
 		};
 		const RE::NiNode* node = above(&a_geometry);
@@ -244,7 +244,7 @@ namespace SceneRenderer::PlacementRows
 		chain.clear();
 		for (const RE::NiAVObject* below = &a_geometry; node; below = node, node = above(node)) {
 			RE::NiTransform relative = below->local;
-			for (const RE::NiNode* between = below->parent; between != node; between = between->parent)
+			for (const RE::NiNode* between = below->parent; between != node; between = between->parent)  // lifetime-ok: as above
 				relative = between->local * relative;
 			chain.emplace_back(node, relative);
 		}
@@ -256,7 +256,7 @@ namespace SceneRenderer::PlacementRows
 		auto rows = std::make_shared<TurnRows>(4 * (chain.size() + 1) + 6 * bones.size());
 		// The outermost node's base as 0x140d3e650 rebuilds it before turning.
 		const auto* outermost = chain.back().first;
-		StoreRows(outermost->parent ? outermost->parent->world * outermost->local : outermost->local, rows->data());
+		StoreRows(outermost->parent ? outermost->parent->world * outermost->local : outermost->local, rows->data());  // lifetime-ok: as above
 		auto* next = rows->data() + 3 * (chain.size() + 1);
 		for (const auto& bone : bones) {
 			StoreRows(bone.toSkin, next);

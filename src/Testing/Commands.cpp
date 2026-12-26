@@ -922,7 +922,7 @@ namespace Testing
 			if (blend) {
 				editor->UnlockWeather();
 				GameThread::Write(GameWrite::kEditorLockWeather, [weather] {
-					if (auto* sky = RE::Sky::GetSingleton())
+					if (auto* sky = RE::Sky::GetSingleton())  // engine-read: a write on the game thread
 						sky->SetWeather(weather, true, false);
 				});
 				return true;
@@ -1113,7 +1113,7 @@ namespace Testing
 					return false;
 				}
 				AddTask([mode] {
-					if (auto* sky = RE::Sky::GetSingleton()) {
+					if (auto* sky = RE::Sky::GetSingleton()) {  // engine-read: a main thread task of the test runner
 						logger::info("[TEST] sky mode {} -> {}", static_cast<int>(sky->mode.get()), static_cast<int>(mode));
 						sky->mode = mode;
 					}
@@ -1240,7 +1240,7 @@ namespace Testing
 						values->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kPermanent, RE::ActorValue::kCarryWeight, 1.0f);
 					}
 					// A plugin's item as "equip" finds it: a light plugin's forms are FE, its light index, then the local id's low 12 bits.
-					auto* handler = RE::TESDataHandler::GetSingleton();
+					auto* handler = RE::TESDataHandler::GetSingleton();  // engine-read: a main thread task of the test runner
 					const auto* file = !plugin.empty() && handler ? handler->LookupModByName(plugin) : nullptr;
 					const RE::FormID formId = plugin.empty()             ? item :
 					                          !file                      ? 0 :
@@ -1352,7 +1352,7 @@ namespace Testing
 				AddTask([plugin = a_arg.substr(0, bar), id = static_cast<RE::FormID>(std::strtoul(rest.c_str(), nullptr, 16)),
 							off = bar2 != std::string::npos && rest.substr(bar2 + 1) == "off"] {
 					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-					auto* handler = RE::TESDataHandler::GetSingleton();
+					auto* handler = RE::TESDataHandler::GetSingleton();  // engine-read: a main thread task of the test runner
 					const auto* file = handler ? handler->LookupModByName(plugin) : nullptr;
 					// A light plugin's forms are FE, its light index, then the low 12 bits of the local id.
 					const RE::FormID formId = !file                      ? 0 :
@@ -1386,7 +1386,7 @@ namespace Testing
 				AddTask([plugin = a_arg.substr(0, bar), id = static_cast<RE::FormID>(std::strtoul(a_arg.c_str() + bar + 1, nullptr, 16))] {
 					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
 					auto* base = player ? player->GetActorBase() : nullptr;
-					auto* handler = RE::TESDataHandler::GetSingleton();
+					auto* handler = RE::TESDataHandler::GetSingleton();  // engine-read: a main thread task of the test runner
 					auto* part = handler ? handler->LookupForm<RE::BGSHeadPart>(id, plugin) : nullptr;
 					if (!base || !part) {
 						logger::info("[TEST] head-part: no head part {:X} in {}", id, plugin);
@@ -1540,7 +1540,7 @@ namespace Testing
 						return;
 					RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> none;
 					if (hair) {
-						auto* handler = RE::TESDataHandler::GetSingleton();
+						auto* handler = RE::TESDataHandler::GetSingleton();  // engine-read: a main thread task of the test runner
 						auto* form = handler ? handler->LookupForm<RE::BGSColorForm>(0x801, "RaceMenu.esp") : nullptr;
 						if (!form) {
 							logger::info("[TEST] player-tint: no colour form 801 in RaceMenu.esp");
@@ -1821,7 +1821,7 @@ namespace Testing
 					return false;
 				}
 				AddTask([button] {
-					auto* ui = RE::UI::GetSingleton();
+					auto* ui = RE::UI::GetSingleton();  // engine-read: a main thread task of the test runner
 					auto menu = ui ? ui->GetMenu<RE::MessageBoxMenu>() : nullptr;
 					if (!menu || !menu->uiMovie) {
 						logger::warn("[TEST] msgbox: no message box is open");
@@ -2014,7 +2014,7 @@ namespace Testing
 				}
 				AddTask([id] {
 					auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(id);
-					const bool done = reference && reference->ActivateRef(RE::PlayerCharacter::GetSingleton(), 0, nullptr, 0, false);
+					const bool done = reference && reference->ActivateRef(RE::PlayerCharacter::GetSingleton(), 0, nullptr, 0, false);  // engine-read: a main thread task of the test runner
 					logger::info("[TEST] activate: {:08X} {}", id, !reference ? "not found" : done ? "activated" :
 																									 "refused");
 				});
@@ -2229,7 +2229,7 @@ namespace Testing
 				}
 				AddTask([x, y] {
 					auto* cursor = RE::MenuCursor::GetSingleton();
-					const auto* graphics = RE::BSGraphics::State::GetSingleton();
+					const auto* graphics = RE::BSGraphics::State::GetSingleton();  // engine-read: a main thread task of the test runner
 					if (!cursor || !graphics)
 						return;
 					auto& data = cursor->GetRuntimeData();
@@ -2257,7 +2257,7 @@ namespace Testing
 			// the end of the frame).
 			RegisterCommand("quit-to-menu", [](const std::string&, std::string&) {
 				AddTask([] {
-					if (auto* main = RE::Main::GetSingleton())
+					if (auto* main = RE::Main::GetSingleton())  // engine-read: a main thread task of the test runner
 						main->GetRuntimeData().resetGame = true;
 				});
 				return true;

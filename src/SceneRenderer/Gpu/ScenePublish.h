@@ -217,6 +217,9 @@ namespace SceneRenderer::ScenePublish
 	*/
 	ChainState ChainFactsOf(const void* a_object, ChainFacts& a_out);
 
+	/** @brief Any thread, for a log: the quoted names of a_object and what is above it, nearest first, at most a_most. Empty out of the world. */
+	std::string NamesOf(const void* a_object, std::size_t a_most);
+
 	/** @brief Any thread: whether a_node is a_geometry or on its chain (a_under). An object out of the world is under nothing. */
 	ChainState OnChainOf(const void* a_geometry, const void* a_node, bool& a_under);
 

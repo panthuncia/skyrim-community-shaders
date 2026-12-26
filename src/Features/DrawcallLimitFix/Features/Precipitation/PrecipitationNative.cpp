@@ -132,7 +132,6 @@ namespace DCLF::Features::Precipitation
 			RE::NiPoint3 cameraOffset, compositeOffset, offset, velocity, frameVelocity, windVelocity;
 			float rotation = 0.0f, cubeSize = 0.0f, density = 0.0f;
 			std::array<RE::NiPoint3, kMaxLayers> instanceOffsets{};
-			float radius = 0.0f;  // the geometry's world bound radius: CS's permutation block's EffectRadius
 		};
 
 		/** @brief A frame's precipitation, taken once per game update (TicketPart::Precipitation). */
@@ -155,7 +154,7 @@ namespace DCLF::Features::Precipitation
 		{
 			if (!a_object || !a_object->parent)
 				return false;
-			for (std::uint32_t depth = 0; a_object && depth < 64; a_object = a_object->parent, ++depth)
+			for (std::uint32_t depth = 0; a_object && depth < 64; a_object = a_object->parent, ++depth)  // lifetime-ok: the main thread, on the sky's own geometry
 				if (a_object->GetFlags().any(RE::NiAVObject::Flag::kHidden))
 					return false;
 			return true;
@@ -185,7 +184,7 @@ namespace DCLF::Features::Precipitation
 				return false;
 			const auto& data = a_geometry.GetGeometryRuntimeData();
 			auto* property = netimmerse_cast<RE::BSParticleShaderProperty*>(data.shaderProperty.get());
-			const auto* emitter = property ? reinterpret_cast<const RE::BSParticleShaderCubeEmitter*>(property->particleEmitter) : nullptr;
+			const auto* emitter = property ? reinterpret_cast<const RE::BSParticleShaderCubeEmitter*>(property->particleEmitter) : nullptr;  // lifetime-ok: the engine's GetRenderPasses follows it too for a shown fall
 			if (!emitter)
 				return false;
 			using Type = RE::BSParticleShaderEmitter::EMITTER_TYPE;
@@ -198,7 +197,6 @@ namespace DCLF::Features::Precipitation
 			a_out.geometry.reset(const_cast<RE::BSGeometry*>(&a_geometry));
 			a_out.shape = reinterpret_cast<const Family::TriShape*>(data.rendererData);
 			a_out.triangles = shape.triangleCount;
-			a_out.radius = a_geometry.worldBound.radius;
 			a_out.technique = emitter->emitterType.get() == Type::kSnow ? 4u : kRainTechnique;
 			const auto flags = property->flags.underlying();
 			a_out.depthMode = (flags & kZBufferTest) ? ((flags & kZBufferWrite) ? 3u : 1u) : 0u;
@@ -484,7 +482,6 @@ namespace DCLF::Features::Precipitation
 			c.descriptors[1] = 0;
 			c.descriptors[2] = permutation.ExtraShaderDescriptor & ~static_cast<std::uint32_t>(State::ExtraShaderDescriptors::SourceAlphaBlend);
 			c.descriptors[3] = permutation.ExtraFeatureDescriptor;
-			c.effectRadius = a_fall.radius;
 			c.physSky = a_frame.physSky;
 			if (rain)
 				c.rain = a_frame.rain;

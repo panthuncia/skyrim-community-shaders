@@ -576,7 +576,7 @@ namespace DCLF::Features::Shadows::Native
 			return;
 		auto notes = std::exchange(pickNotes, {});
 		for (auto& note : notes)
-			note.drawn = note.picked && DrewMaps(static_cast<const RE::BSShadowLight*>(note.light));
+			note.drawn = note.picked && DrewMaps(static_cast<const RE::BSShadowLight*>(note.light));  // lifetime-ok: a key, which DrewMaps only compares
 		const std::uint64_t renderFrame = globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0;
 		History::NoteShadowPicks(renderFrame, Scene::FrameView::Get().SceneStep(), "render pick", notes);
 	}

@@ -589,7 +589,7 @@ namespace DCLF::Features::TreeWind
 		{
 			a_out = a_object.local;
 			bool under = false;
-			for (const RE::NiNode* parent = a_object.parent; parent; parent = parent->parent) {
+			for (const RE::NiNode* parent = a_object.parent; parent; parent = parent->parent) {  // lifetime-ok: in a_object's capture, a write hook or the main thread
 				under = under || parent == a_root;
 				a_out = parent->local * a_out;
 			}
@@ -630,7 +630,7 @@ namespace DCLF::Features::TreeWind
 		const std::uint32_t mode = captureMode.load(std::memory_order_acquire);
 		if (!a_geometry || !(mode & kModeSways) || !Extensions::ObjectClassOn(Api::ObjectClass::LodObjects))
 			return nullptr;
-		const auto& geometry = *static_cast<const RE::BSGeometry*>(a_geometry);
+		const auto& geometry = *static_cast<const RE::BSGeometry*>(a_geometry);  // lifetime-ok: in a_geometry's capture
 		const auto& data = geometry.GetGeometryRuntimeData();
 		const auto* property = data.shaderProperty.get();
 		auto* renderer = data.rendererData;

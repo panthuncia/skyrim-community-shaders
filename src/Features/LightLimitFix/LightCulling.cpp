@@ -468,7 +468,7 @@ void LightCulling::Setup(const std::array<uint32_t, 3>& a_clusterCapacity, uint3
 		auto resources = std::make_shared<Resources>();
 		const auto queue = [](const char* a_source) {
 			return RenderGraph::Programs::Queue("LightLimitFix",
-				ComputeProgram::Desc{ .source = a_source, .constantWords = kConstantWords, .defines = { { L"LLF_ORG_BINDLESS", L"1" } } });
+				ComputeProgram::Desc{ .source = a_source, .constantWords = kConstantWords });
 		};
 		resources->build = queue(kBuildShader);
 		resources->cull = queue(kCullShader);

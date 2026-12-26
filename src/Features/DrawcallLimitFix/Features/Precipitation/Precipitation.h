@@ -64,27 +64,24 @@ namespace DCLF::Features::Precipitation
 	};
 	static_assert(sizeof(RainConstants) == 128, "ParticleOrgRain's layout");
 
-	/** @brief ParticleOrgDraw in Particle.hlsl, 736 bytes. */
+	/** @brief ParticleOrgDraw in Particle.hlsl, 720 bytes. */
 	struct DrawConstants
 	{
 		float vsTechnique[kVSTechniqueRows][4];
 		float vsGeometry[kVSGeometryRows][4];
 		float psGeometry[kPSGeometryRows][4];
 		std::uint32_t descriptors[4];  // CS's permutation block: vertex, pixel, extra, extra feature
-		float effectRadius;
 		std::uint32_t vertexStride;
 		std::uint32_t firstIndex;
-		std::uint32_t padding0;
+		std::uint32_t vertexLayout[2];  // the draw's VertexDesc
 		std::uint32_t textures[kMaterialSlots];
 		std::uint32_t samplers[kMaterialSlots];
-		RenderGraph::BufferRef vertexRef;  // the vertex buffer view ref the vertex stage pulls through
-		RenderGraph::BufferRef indexRef;   // the index buffer's
-		std::uint32_t vertexLayout[2];     // the draw's VertexDesc
-		std::uint32_t padding[2];
+		RenderGraph::BufferRef vertexRef;                   // the vertex buffer view ref the vertex stage pulls through
+		RenderGraph::BufferRef indexRef;                    // the index buffer's
 		Integrations::PhysicalSky::LatchedHandles physSky;  // the same for every draw of a run
 		RainConstants rain;
 	};
-	static_assert(sizeof(DrawConstants) == 736, "ParticleOrgDraw's layout");
+	static_assert(sizeof(DrawConstants) == 720, "ParticleOrgDraw's layout");
 
 	/** @brief One draw's latch region: values, strict lights, then the directional shadow record, as the water's. */
 	struct DrawLatch

@@ -26,7 +26,7 @@ namespace SceneRenderer::ScenePublish::LightLane
 			/** @brief The BSLight holds its NiLight, whose count stays as it is: the engine's purge reads that. */
 			static Hold Adopt(const void* a_light)
 			{
-				return Hold(static_cast<RE::BSLight*>(const_cast<void*>(a_light)), [](RE::BSLight* a_held) {
+				return Hold(static_cast<RE::BSLight*>(const_cast<void*>(a_light)), [](RE::BSLight* a_held) {  // lifetime-ok: the log's reference on it
 					RE::NiPointer<RE::NiRefObject> reference(a_held);
 					a_held->DecRefCount();  // not the last: reference has one
 					EngineReleases::Push(std::move(reference));
@@ -49,7 +49,7 @@ namespace SceneRenderer::ScenePublish::LightLane
 		/** @brief Whether a_object's nearest reference is the player or a projectile, which the main thread writes between seals. */
 		bool MainOwned(const RE::NiAVObject* a_object)
 		{
-			for (std::uint32_t depth = 0; a_object && depth < 64; ++depth, a_object = a_object->parent)
+			for (std::uint32_t depth = 0; a_object && depth < 64; ++depth, a_object = a_object->parent)  // lifetime-ok: a held light's node, whose parents live while they are its parents
 				if (const auto* owner = Engine::Lifetime::ReferenceOf(*a_object))
 					return MainOwner(owner, owner->GetFormType());
 			return false;
@@ -64,13 +64,13 @@ namespace SceneRenderer::ScenePublish::LightLane
 			static const REL::Relocation<const RE::NiRTTI*> orderedRtti{ RE::BSOrderedNode::Ni_RTTI };
 			a_out.clear();
 			a_out.push_back(&a_node);
-			for (const RE::NiAVObject* at = &a_node; at; at = at->parent)
-				if (const auto* owner = at->GetUserData())  // lifetime-ok: in the event that names the node
+			for (const RE::NiAVObject* at = &a_node; at; at = at->parent)  // lifetime-ok: as in MainOwned
+				if (const auto* owner = at->GetUserData())                 // lifetime-ok: in the event that names the node
 					a_out.push_back(owner);
 			if (a_out.size() == 1)
-				for (const RE::NiAVObject* at = a_node.parent; at; at = at->parent)
+				for (const RE::NiAVObject* at = a_node.parent; at; at = at->parent)  // lifetime-ok: as in MainOwned
 					a_out.push_back(at);
-			for (const RE::NiAVObject* at = a_node.parent; at; at = at->parent)
+			for (const RE::NiAVObject* at = a_node.parent; at; at = at->parent)  // lifetime-ok: as in MainOwned
 				if (at->GetRTTI() == orderedRtti.get()) {
 					a_out.push_back(at);
 					break;
@@ -96,7 +96,7 @@ namespace SceneRenderer::ScenePublish::LightLane
 			if (a_keyed) {
 				KeysOf(*node, t_keys);
 				read.keys = static_cast<std::uint32_t>(t_keys.size());
-				for (const RE::NiAVObject* at = node->parent; at && t_keys.size() - read.keys < Engine::kMaxParentDepth; at = at->parent)
+				for (const RE::NiAVObject* at = node->parent; at && t_keys.size() - read.keys < Engine::kMaxParentDepth; at = at->parent)  // lifetime-ok: as in MainOwned
 					t_keys.push_back(at);
 				if (const auto* owner = Engine::Lifetime::ReferenceOf(*node))
 					read.cell = owner->GetParentCell();
@@ -118,7 +118,7 @@ namespace SceneRenderer::ScenePublish::LightLane
 		void ReadAgain(const void* a_light, bool a_keyed)
 		{
 			// Kept by the scene.
-			ReadLight(*static_cast<const RE::BSLight*>(a_light), a_keyed, [](const auto& a_read, std::span<const void* const> a_keys) { Scene().Take(a_read, a_keys); });
+			ReadLight(*static_cast<const RE::BSLight*>(a_light), a_keyed, [](const auto& a_read, std::span<const void* const> a_keys) { Scene().Take(a_read, a_keys); });  // lifetime-ok: as above
 		}
 
 		/** @brief Every log so far, and the index that the hooks look in. */
@@ -300,7 +300,7 @@ namespace SceneRenderer::ScenePublish::LightLane
 		// One that was read since then was on its way.
 		for (const auto& found : differing)
 			if (scene.Differs(found.read, found.keys) == found.order) {
-				const auto* light = static_cast<const RE::BSLight*>(found.read.light);
+				const auto* light = static_cast<const RE::BSLight*>(found.read.light);  // lifetime-ok: Differs found it, so the scene still holds it
 				const auto* held = scene.Find(light);
 				const auto& live = found.read.value;
 				if (g_counts.unreported.fetch_add(1, std::memory_order_relaxed) < 16)
@@ -311,7 +311,7 @@ namespace SceneRenderer::ScenePublish::LightLane
 			return;
 		scene.ForEach([&](const void* a_light, const void*, const LightRecord& a_held) {
 			g_counts.checked.fetch_add(1, std::memory_order_relaxed);
-			ReadLight(*static_cast<const RE::BSLight*>(a_light), true, [&](auto a_found, std::span<const void* const> a_keys) {
+			ReadLight(*static_cast<const RE::BSLight*>(a_light), true, [&](auto a_found, std::span<const void* const> a_keys) {  // lifetime-ok: the scene holds it
 				// Nobody uses this one's values: they are read from the engine.
 				if (a_found.value.mainOwned && a_held.mainOwned)
 					a_found.value = a_held;

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "SceneRenderer/Scene/Coordinator/State/Slots.h"
+
 // The residents: the resident slots and their patches, and the pipelines and materials they keep alive.
 // A private base of Scene::Coordinator. Its functions are declared in Coordinator.h.
 

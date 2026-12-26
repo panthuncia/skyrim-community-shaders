@@ -7,9 +7,11 @@
 #include "EnginePorts/CodeCheck.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsView.h"
 #include "SceneRenderer/Gpu/GpuResources.h"
+#include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Payload/Geometry.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
+#include "SceneRenderer/Shading/MaterialPort.h"
 #include "Utils/Switches.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -75,12 +77,9 @@ namespace DCLF::Diagnostics::MeshCapture
 					a_mesh.lod = a_mesh.lod || facts->lod;
 		}
 
-		std::string Chain(const RE::NiAVObject* a_object)
+		std::string Chain(const void* a_object)
 		{
-			std::string chain;
-			std::uint32_t depth = 0;
-			for (const auto* at = a_object; at && depth < 5; at = at->parent, ++depth)
-				chain += fmt::format("{}'{}'", depth ? " < " : "", at->name.c_str() ? at->name.c_str() : "");
+			auto chain = ::SceneRenderer::ScenePublish::NamesOf(a_object, 5);
 			std::ranges::replace(chain, '\t', ' ');
 			return chain;
 		}
@@ -92,12 +91,16 @@ namespace DCLF::Diagnostics::MeshCapture
 				return "no shader";
 			std::string text = property->GetRTTI() ? property->GetRTTI()->GetName() : "?";
 			const auto* lighting = netimmerse_cast<const RE::BSLightingShaderProperty*>(property);
-			if (const auto* material = lighting ? static_cast<const RE::BSLightingShaderMaterialBase*>(lighting->material) : nullptr) {
+			// The main thread may give the property another material meanwhile, so this one is held.
+			const auto taken = lighting ? MaterialPort::TakeMaterial(*lighting) : MaterialPort::TakenMaterial{};
+			if (taken.referenced) {
+				const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(taken.material);  // lifetime-ok: the reference taken above
 				const char* path = material->diffuseTexture ? material->diffuseTexture->name.c_str() : nullptr;
 				// Many loaded textures have no name. The set they were loaded from has the path.
 				if ((!path || !*path) && material->textureSet)
 					path = material->textureSet->GetTexturePath(RE::BSTextureSet::Texture::kDiffuse);
 				text += fmt::format(" feature {}, diffuse '{}'", static_cast<int>(material->GetFeature()), path ? path : "");
+				MaterialPort::ReleaseTaken(taken.material);
 			}
 			std::ranges::replace(text, '\t', ' ');
 			return text;

@@ -4,6 +4,9 @@
 
 #include "RenderGraph/Frame/EpochRecordings.h"
 #include "SceneRenderer/Observe/ParityCounter.h"
+#include "SceneRenderer/Render/Payload/KeptStores.h"
+#include "SceneRenderer/Render/Revision/Revision.h"
+#include "SceneRenderer/Render/Shadow/ShadowPayload.h"
 
 #include <mutex>
 #include <optional>

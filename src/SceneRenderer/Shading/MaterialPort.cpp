@@ -214,12 +214,12 @@ namespace SceneRenderer::MaterialPort
 
 	TakenMaterial TakeMaterial(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial* a_expected)
 	{
-		static auto* lock = reinterpret_cast<RE::BSSpinLock*>(REL::Offset(Engine::Address::kMaterialDatabaseLock).address());
+		static auto* lock = reinterpret_cast<RE::BSSpinLock*>(REL::Offset(Engine::Address::kMaterialDatabaseLock).address());  // lifetime-ok: the engine's global lock
 		TakenMaterial taken;
 		const void* vtable = nullptr;
 		// A property-snapshot port's key is the property: the caller holds it alive, and the database lock guards only materials.
 		if (!NamesMaterial(a_property)) {
-			taken.material = reinterpret_cast<RE::BSShaderMaterial*>(&const_cast<RE::BSShaderProperty&>(a_property));
+			taken.material = reinterpret_cast<RE::BSShaderMaterial*>(&const_cast<RE::BSShaderProperty&>(a_property));  // lifetime-ok: the property itself, which the caller holds
 			if (!a_expected || taken.material == a_expected)
 				taken.referenced = TakeCount(taken.material);
 			if (taken.referenced)
@@ -254,7 +254,7 @@ namespace SceneRenderer::MaterialPort
 		// Its last release runs the engine's destructor, so the count goes to the engine lane, which lets go of it on the main thread.
 		// The NiPointer takes its own count first, so dropping the held one here never reaches zero.
 		if (Extensions::PortSnapshotsProperty(Extensions::PortOfVtable(*reinterpret_cast<const void* const*>(a_referenced)))) {
-			RE::NiPointer<RE::NiRefObject> property(reinterpret_cast<RE::NiRefObject*>(a_referenced));
+			RE::NiPointer<RE::NiRefObject> property(reinterpret_cast<RE::NiRefObject*>(a_referenced));  // lifetime-ok: the count taken on it holds it
 			property->DecRefCount();
 			EngineReleases::Push(std::move(property));
 			return;

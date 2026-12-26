@@ -6,21 +6,18 @@
 #include "Globals.h"
 #include "Snapshot/EngineReads.h"
 
-#include <atomic>
 #include <cstring>
 
 namespace DCLF::Features::Effects
 {
 	namespace
 	{
-		std::atomic<RE::NiNode*> weatherNode{ nullptr };
-
 		/**
 		 * @brief The world scene node's "Weather" child, or null. The engine makes it once with the scene graph and keeps it for the
 		 * session. It holds the precipitation geometries (Features/Precipitation draws them) and the 3D of the weathers' visual
 		 * effects (Sky::currentReferenceEffect and lastReferenceEffect, art such as camera-attached fluff or ash), which the main
-		 * cull draws as any effect. No other engine reference names the node, so it is found once by name and then kept while it
-		 * is still the scene node's child.
+		 * cull draws as any effect. No other engine reference names the node, so it is found by name among the scene node's few
+		 * children.
 		 */
 		RE::NiNode* WeatherNode()
 		{
@@ -28,18 +25,12 @@ namespace DCLF::Features::Effects
 			auto* sceneNode = state ? state->shadowSceneNode[0] : nullptr;
 			if (!sceneNode)
 				return nullptr;
-			if (auto* known = weatherNode.load(std::memory_order_relaxed); known && known->parent == sceneNode)
-				return known;
-			RE::NiNode* found = nullptr;
 			for (const auto& child : sceneNode->GetChildren()) {
 				auto* node = child ? child->AsNode() : nullptr;
-				if (node && node->name.c_str() && std::strcmp(node->name.c_str(), "Weather") == 0) {
-					found = node;
-					break;
-				}
+				if (node && node->name.c_str() && std::strcmp(node->name.c_str(), "Weather") == 0)
+					return node;
 			}
-			weatherNode.store(found, std::memory_order_relaxed);
-			return found;
+			return nullptr;
 		}
 
 		/** @brief Game thread, every update and at each category capture: the effects' own category roots. */

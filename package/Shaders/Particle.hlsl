@@ -30,7 +30,7 @@
 #	include "Common/PhysicalSkyOrgHandles.hlsli"
 
 // A draw's latched values, as the engine's SetupTechnique and SetupGeometry wrote its constant buffers (c rows in the engine's layout).
-// Matrices are rows: a latch is loaded with Load<T>, which does not keep row_major. 736 bytes. The vertex stage takes no shared view: DXC
+// Matrices are rows: a latch is loaded with Load<T>, which does not keep row_major. 720 bytes. The vertex stage takes no shared view: DXC
 // 1.9's SPIR-V for a stage that pulls its vertices (raw buffer loads) and reads one (a static ConstantBuffer) fails validation. What it
 // needs of the shared constants belongs in this struct. Real Rain's part, 128 bytes: SharedData::realRainSettings' values the vertex
 // stage reads under the same names, and what it derives from the frame's constants. Zero for snow.
@@ -61,16 +61,13 @@ struct ParticleOrgDraw
 	float4 VSGeometry[23];  // VS b2: WorldViewProj, WorldView, PrecipitationOcclusionWorldViewProj, fVars0-4, Color1-3, Velocity, Acceleration, Wind
 	float4 PSGeometry[2];   // PS b2: ColorScale, TextureSize
 	uint4 Descriptors;      // CS's permutation block: vertex, pixel, extra and extra feature descriptors
-	float EffectRadius;
 	uint VertexStride;
 	uint FirstIndex;
-	uint Padding0;
-	uint4 Textures;  // t0-t3 heap indices
-	uint4 Samplers;  // s0-s3 sampler heap indices
+	uint2 VertexLayout;  // an ENVCUBE draw's VertexDesc
+	uint4 Textures;      // t0-t3 heap indices
+	uint4 Samplers;      // s0-s3 sampler heap indices
 	uint2 VertexAddress;
 	uint2 IndexAddress;
-	uint2 VertexLayout;  // an ENVCUBE draw's VertexDesc
-	uint2 Padding;
 	PhysSkyOrgHandles PhysSky;  // Physical Sky's resources and samplers, the same for every draw of a run
 	ParticleOrgRain Rain;
 };

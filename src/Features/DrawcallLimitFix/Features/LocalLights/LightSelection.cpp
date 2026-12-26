@@ -129,7 +129,7 @@ namespace DCLF
 			std::string walk = "not a shadow light";
 			bool differ = false;
 			if (a_shadow) {
-				const auto* shadow = static_cast<const RE::BSShadowLight*>(a_light);
+				const auto* shadow = static_cast<const RE::BSShadowLight*>(a_light);  // lifetime-ok: one of the scene's activeShadowLights
 				const auto it = lightRooms.find(shadow);
 				if (it == lightRooms.end() || (it->second.walk != PortalViews::kLightWalked && it->second.walk != PortalViews::kLightBounds)) {
 					walk = it == lightRooms.end() ? std::string("never walked") : fmt::format("walk kind {}", it->second.walk);

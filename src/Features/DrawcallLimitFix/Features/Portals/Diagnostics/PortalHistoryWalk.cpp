@@ -33,7 +33,7 @@ namespace DCLF
 
 		const char* ClassOf(const void* a_object)
 		{
-			const auto* rtti = a_object ? static_cast<const RE::NiObject*>(a_object)->GetRTTI() : nullptr;
+			const auto* rtti = a_object ? static_cast<const RE::NiObject*>(a_object)->GetRTTI() : nullptr;  // lifetime-ok: a graph's object, read in the walk
 			return rtti && rtti->GetName() ? rtti->GetName() : "?";
 		}
 
@@ -149,7 +149,7 @@ namespace DCLF
 			// A child whose world bound pokes out of the room's: the room's bound was not refreshed since it moved or attached.
 			std::uint32_t children = 0, outside = 0;
 			std::string firstOutside;
-			const auto* asNode = static_cast<const RE::NiNode*>(room);
+			const auto* asNode = static_cast<const RE::NiNode*>(room);  // lifetime-ok: a room of the graph's list, in the walk
 			for (const auto& child : asNode->GetChildren()) {
 				if (!child)
 					continue;

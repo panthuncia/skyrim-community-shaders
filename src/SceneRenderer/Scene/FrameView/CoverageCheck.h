@@ -9,7 +9,7 @@ namespace SceneRenderer::Scene
 	struct CategoryCapture;
 
 	/**
-	 * @brief Render thread, at each category capture. Does nothing unless CS_DCLF_COVERAGE_STRICT is on, and walks only at every
+	 * @brief The game half, at each category capture. Does nothing unless CS_DCLF_COVERAGE_STRICT is on, and walks only at every
 	 * 120th call. A geometry is noted (NoteDropped) when two walks in a row with a_capture's generation find it uncovered, so an
 	 * object between a cell's attach and its capture is not named.
 	 */
