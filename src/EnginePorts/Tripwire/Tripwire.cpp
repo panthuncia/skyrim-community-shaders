@@ -1,4 +1,3 @@
-#include "EnginePorts/Buffers/EngineBuffers.h"
 #include "EnginePorts/Tripwire/PluginGaps.h"
 #include "EnginePorts/Tripwire/TripwireHandles.h"
 #include "EnginePorts/Tripwire/TripwireInternal.h"
@@ -8,27 +7,22 @@
 #include <d3d11_4.h>
 #include <dxgi1_6.h>
 
-#include "EnginePorts/Pipeline/StateConversion.h"
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "Utils/D3D.h"
 #include "Utils/Switches.h"
 
 #include "RenderGraph/Frame/BoundaryCheck.h"
-#include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
-#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <thread>
 #include <unordered_map>
-#include <unordered_set>
 
 namespace RenderGraph::Engine::Tripwire
 {
@@ -39,13 +33,6 @@ namespace RenderGraph::Engine::Tripwire
 		bool LogRequested()
 		{
 			static const bool requested = Switches::On("CS_ORG_TRIPWIRE_LOG");
-			return requested;
-		}
-
-		// Watch every method of wrapping resources, views, shaders, states and queries.
-		bool WatchAllRequested()
-		{
-			static const bool requested = Switches::On("CS_ORG_TRIPWIRE_WATCH_ALL");
 			return requested;
 		}
 
@@ -439,28 +426,15 @@ namespace RenderGraph::Engine::Tripwire
 																					   },
 			.holds = "a tripwire handle's ORG resource, released by its last D3D11 reference and waiting for ServiceRetired" });
 
-		void Retire(std::shared_ptr<org::Resource> a_graph, std::shared_ptr<const void> a_owner, std::shared_ptr<org::RangeItem> a_geometry)
+		/** @brief Queues objects for ServiceRetired, except null ones. Any thread. */
+		void Retire(std::initializer_list<std::shared_ptr<const void>> a_objects)
 		{
-			if (!a_graph && !a_owner && !a_geometry)
-				return;
 			auto& retired = GetRetired();
 			std::lock_guard guard(retired.lock);
-			if (a_graph)
-				retired.owners.push_back(std::move(a_graph));
-			if (a_owner)
-				retired.owners.push_back(std::move(a_owner));
-			if (a_geometry)
-				retired.owners.push_back(std::move(a_geometry));
-		}
-
-		/** @brief Queues one object for ServiceRetired. Any thread. */
-		void RetireObject(std::shared_ptr<const void> a_object)
-		{
-			if (!a_object)
-				return;
-			auto& retired = GetRetired();
-			std::lock_guard guard(retired.lock);
-			retired.owners.push_back(std::move(a_object));
+			for (const auto& object : a_objects) {
+				if (object)
+					retired.owners.push_back(object);
+			}
 		}
 
 		// Private-data slot and IID of the tag AttachGraphResource puts on an object.
@@ -475,7 +449,7 @@ namespace RenderGraph::Engine::Tripwire
 			GraphTag(const GraphTag&) = delete;
 			GraphTag& operator=(const GraphTag&) = delete;
 			// Can run on any thread. The GPU free waits for ServiceRetired.
-			~GraphTag() { Retire(std::move(graph), std::move(owner), std::move(geometry)); }
+			~GraphTag() { Retire({ std::move(graph), std::move(owner), std::move(geometry) }); }
 
 			HRESULT STDMETHODCALLTYPE QueryInterface(REFIID a_riid, void** a_out) override
 			{
@@ -870,7 +844,7 @@ namespace RenderGraph::Engine::Tripwire
 		if (auto* object = wrapped.load(std::memory_order_acquire))
 			object->Release();
 		if (const std::unique_ptr<const HandleState> current{ state.load(std::memory_order_acquire) })
-			Retire(current->graph, current->owner, current->geometry);
+			Retire({ current->graph, current->owner, current->geometry });
 	}
 
 	void HandleCore::Init(Kind a_kind, Options&& a_options, IUnknown* a_wrap)
@@ -883,7 +857,6 @@ namespace RenderGraph::Engine::Tripwire
 		if (!a_wrap)
 			return;
 		a_wrap->AddRef();
-		watchAll = WatchAllRequested();
 		// The wrapped object carries the ORG resource too, since it can outlive the handle in a getter's result.
 		if (const auto* current = state.load(std::memory_order_acquire); current && !Detail::CoreOf(a_wrap))
 			(void)AttachGraphResource(a_wrap, current->graph, current->owner, current->geometry);
@@ -1420,9 +1393,9 @@ namespace RenderGraph::Engine::Tripwire
 		}
 	}
 
-	winrt::com_ptr<ID3D11Texture1D> CreateTexture1D(const D3D11_TEXTURE1D_DESC& a_desc, Options a_options, ID3D11Texture1D* a_wrap)
+	winrt::com_ptr<ID3D11Texture1D> CreateTexture1D(const D3D11_TEXTURE1D_DESC& a_desc, Options a_options)
 	{
-		return Texture1DHandle::Make(std::move(a_options), a_wrap, a_desc);
+		return Texture1DHandle::Make(std::move(a_options), nullptr, a_desc);
 	}
 	winrt::com_ptr<ID3D11Texture2D> CreateTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, Options a_options, ID3D11Texture2D* a_wrap)
 	{
@@ -1456,41 +1429,41 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		return MarkUnbackedView(UnorderedAccessViewHandle::Make(std::move(a_options), a_wrap, a_resource, a_desc), a_resource, a_wrap);
 	}
-	winrt::com_ptr<ID3D11VertexShader> CreateVertexShader(Options a_options, ID3D11VertexShader* a_wrap)
+	winrt::com_ptr<ID3D11VertexShader> CreateVertexShader(Options a_options)
 	{
-		return VertexShaderHandle::Make(std::move(a_options), a_wrap);
+		return VertexShaderHandle::Make(std::move(a_options), nullptr);
 	}
-	winrt::com_ptr<ID3D11PixelShader> CreatePixelShader(Options a_options, ID3D11PixelShader* a_wrap)
+	winrt::com_ptr<ID3D11PixelShader> CreatePixelShader(Options a_options)
 	{
-		return PixelShaderHandle::Make(std::move(a_options), a_wrap);
+		return PixelShaderHandle::Make(std::move(a_options), nullptr);
 	}
-	winrt::com_ptr<ID3D11ComputeShader> CreateComputeShader(Options a_options, ID3D11ComputeShader* a_wrap)
+	winrt::com_ptr<ID3D11ComputeShader> CreateComputeShader(Options a_options)
 	{
-		return ComputeShaderHandle::Make(std::move(a_options), a_wrap);
+		return ComputeShaderHandle::Make(std::move(a_options), nullptr);
 	}
-	winrt::com_ptr<ID3D11InputLayout> CreateInputLayout(std::span<const D3D11_INPUT_ELEMENT_DESC> a_elements, Options a_options, ID3D11InputLayout* a_wrap)
+	winrt::com_ptr<ID3D11InputLayout> CreateInputLayout(std::span<const D3D11_INPUT_ELEMENT_DESC> a_elements, Options a_options)
 	{
-		return InputLayoutHandle::Make(std::move(a_options), a_wrap, a_elements);
+		return InputLayoutHandle::Make(std::move(a_options), nullptr, a_elements);
 	}
-	winrt::com_ptr<ID3D11BlendState> CreateBlendState(const D3D11_BLEND_DESC& a_desc, Options a_options, ID3D11BlendState* a_wrap)
+	winrt::com_ptr<ID3D11BlendState> CreateBlendState(const D3D11_BLEND_DESC& a_desc, Options a_options)
 	{
-		return BlendStateHandle::Make(std::move(a_options), a_wrap, a_desc);
+		return BlendStateHandle::Make(std::move(a_options), nullptr, a_desc);
 	}
-	winrt::com_ptr<ID3D11DepthStencilState> CreateDepthStencilState(const D3D11_DEPTH_STENCIL_DESC& a_desc, Options a_options, ID3D11DepthStencilState* a_wrap)
+	winrt::com_ptr<ID3D11DepthStencilState> CreateDepthStencilState(const D3D11_DEPTH_STENCIL_DESC& a_desc, Options a_options)
 	{
-		return DepthStencilStateHandle::Make(std::move(a_options), a_wrap, a_desc);
+		return DepthStencilStateHandle::Make(std::move(a_options), nullptr, a_desc);
 	}
-	winrt::com_ptr<ID3D11RasterizerState> CreateRasterizerState(const D3D11_RASTERIZER_DESC& a_desc, Options a_options, ID3D11RasterizerState* a_wrap)
+	winrt::com_ptr<ID3D11RasterizerState> CreateRasterizerState(const D3D11_RASTERIZER_DESC& a_desc, Options a_options)
 	{
-		return RasterizerStateHandle::Make(std::move(a_options), a_wrap, a_desc);
+		return RasterizerStateHandle::Make(std::move(a_options), nullptr, a_desc);
 	}
-	winrt::com_ptr<ID3D11SamplerState> CreateSamplerState(const D3D11_SAMPLER_DESC& a_desc, Options a_options, ID3D11SamplerState* a_wrap)
+	winrt::com_ptr<ID3D11SamplerState> CreateSamplerState(const D3D11_SAMPLER_DESC& a_desc, Options a_options)
 	{
-		return SamplerStateHandle::Make(std::move(a_options), a_wrap, a_desc);
+		return SamplerStateHandle::Make(std::move(a_options), nullptr, a_desc);
 	}
-	winrt::com_ptr<ID3D11Query> CreateQuery(const D3D11_QUERY_DESC& a_desc, Options a_options, ID3D11Query* a_wrap)
+	winrt::com_ptr<ID3D11Query> CreateQuery(const D3D11_QUERY_DESC& a_desc, Options a_options)
 	{
-		return QueryHandle::Make(std::move(a_options), a_wrap, a_desc);
+		return QueryHandle::Make(std::move(a_options), nullptr, a_desc);
 	}
 	winrt::com_ptr<ID3D11DeviceContext> CreateDeviceContext(Options a_options)
 	{
@@ -1522,11 +1495,7 @@ namespace RenderGraph::Engine::Tripwire
 	bool IsUnbacked(const void* a_object)
 	{
 		const auto* core = Detail::CoreOf(a_object);
-		if (!core)
-			return false;
-		if (core->unbacked.load(std::memory_order_acquire))
-			return true;
-		return false;
+		return core && core->unbacked.load(std::memory_order_acquire);
 	}
 
 	namespace
@@ -1537,17 +1506,6 @@ namespace RenderGraph::Engine::Tripwire
 			if (GetSites().selfTest.load(std::memory_order_relaxed))
 				return true;
 			return Frame::Boundary::InAdoptionPoint();
-		}
-
-		/** @brief Whether a plain D3D11 object already carries a graph tag, which a second AttachGraphResource would replace. */
-		bool HasGraphTag(const void* a_object)
-		{
-			const auto child = AsDeviceChild(a_object);
-			if (!child)
-				return false;
-			winrt::com_ptr<IUnknown> stored;
-			UINT size = sizeof(IUnknown*);
-			return SUCCEEDED(child->GetPrivateData(kGraphTagGuid, &size, stored.put_void())) && stored;
 		}
 
 		template <class HandleT, class Interface, class Desc>
@@ -1566,7 +1524,7 @@ namespace RenderGraph::Engine::Tripwire
 			if (next) {
 				next->AddRef();
 				// As Init: the wrapped object carries the ORG resource too, unless it has a tag of its own already.
-				if ((a_target.graph || a_target.owner) && !Detail::CoreOf(next) && !HasGraphTag(next))
+				if ((a_target.graph || a_target.owner) && !Detail::CoreOf(next) && !TagOf(next))
 					(void)AttachGraphResource(next, a_target.graph, a_target.owner);
 			}
 			const HandleState* fresh = a_target.graph || a_target.owner ? new HandleState{ std::move(a_target.graph), std::move(a_target.owner), {} } : nullptr;
@@ -1576,9 +1534,9 @@ namespace RenderGraph::Engine::Tripwire
 			core->unbacked.store(next == nullptr, std::memory_order_release);
 			// The GPU may still use the old ones, so they go through ServiceRetired.
 			if (oldWrap)
-				RetireObject(std::shared_ptr<const void>(oldWrap, [](const void* a_object) { static_cast<IUnknown*>(const_cast<void*>(a_object))->Release(); }));
+				Retire({ std::shared_ptr<const void>(oldWrap, [](const void* a_object) { static_cast<IUnknown*>(const_cast<void*>(a_object))->Release(); }) });
 			if (oldState)
-				RetireObject(std::shared_ptr<const HandleState>(oldState));
+				Retire({ std::shared_ptr<const HandleState>(oldState) });
 		}
 	}
 

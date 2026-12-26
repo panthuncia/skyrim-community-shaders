@@ -24,7 +24,7 @@ namespace org
  * @brief Tripwire handles are COM objects that stand in the engine's ID3D11* and IDXGISwapChain fields once ORG owns the resource.
  *
  * IUnknown, GetDesc and debug names work. Every other method is a tripwire that logs its call site once and fails harmlessly.
- * A handle can wrap another object, mostly a native handle, and forwards every call to it, logging only watched methods. The device,
+ * A handle can wrap another object, mostly a native handle, and forwards every call to it. The device,
  * the context and the swap chain wrap nothing: the native services answer them (NativeServices), and the context keeps binds and drops
  * draws (see DeviceContextHandle). Never pass a handle to the side device (ForeignDraws), which casts it to its own class and crashes.
  * The last Release frees the handle on any thread, but its ORG resource is queued for ServiceRetired so GPU memory outlives use.
@@ -79,9 +79,9 @@ namespace RenderGraph::Engine::Tripwire
 	};
 
 	/** @name Factories
-	 * Each makes a handle with one reference. a_wrap is the object it forwards to, or null. They never fail.
+	 * Each makes a handle with one reference. a_wrap, where there is one, is the object it forwards to, or null. They never fail.
 	 * @{ */
-	winrt::com_ptr<ID3D11Texture1D> CreateTexture1D(const D3D11_TEXTURE1D_DESC& a_desc, Options a_options = {}, ID3D11Texture1D* a_wrap = nullptr);
+	winrt::com_ptr<ID3D11Texture1D> CreateTexture1D(const D3D11_TEXTURE1D_DESC& a_desc, Options a_options = {});
 	winrt::com_ptr<ID3D11Texture2D> CreateTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, Options a_options = {}, ID3D11Texture2D* a_wrap = nullptr);
 	winrt::com_ptr<ID3D11Texture3D> CreateTexture3D(const D3D11_TEXTURE3D_DESC& a_desc, Options a_options = {}, ID3D11Texture3D* a_wrap = nullptr);
 	winrt::com_ptr<ID3D11Buffer> CreateBuffer(const D3D11_BUFFER_DESC& a_desc, Options a_options = {}, ID3D11Buffer* a_wrap = nullptr);
@@ -94,16 +94,16 @@ namespace RenderGraph::Engine::Tripwire
 	winrt::com_ptr<ID3D11UnorderedAccessView> CreateUnorderedAccessView(ID3D11Resource* a_resource, const D3D11_UNORDERED_ACCESS_VIEW_DESC& a_desc,
 		Options a_options = {}, ID3D11UnorderedAccessView* a_wrap = nullptr);
 	/** @brief Shader handles keep no bytecode: nothing reads it, since the native pipelines are built from the HLSL sources. */
-	winrt::com_ptr<ID3D11VertexShader> CreateVertexShader(Options a_options = {}, ID3D11VertexShader* a_wrap = nullptr);
-	winrt::com_ptr<ID3D11PixelShader> CreatePixelShader(Options a_options = {}, ID3D11PixelShader* a_wrap = nullptr);
-	winrt::com_ptr<ID3D11ComputeShader> CreateComputeShader(Options a_options = {}, ID3D11ComputeShader* a_wrap = nullptr);
+	winrt::com_ptr<ID3D11VertexShader> CreateVertexShader(Options a_options = {});
+	winrt::com_ptr<ID3D11PixelShader> CreatePixelShader(Options a_options = {});
+	winrt::com_ptr<ID3D11ComputeShader> CreateComputeShader(Options a_options = {});
 	/** @brief Keeps a copy of the elements. */
-	winrt::com_ptr<ID3D11InputLayout> CreateInputLayout(std::span<const D3D11_INPUT_ELEMENT_DESC> a_elements, Options a_options = {}, ID3D11InputLayout* a_wrap = nullptr);
-	winrt::com_ptr<ID3D11BlendState> CreateBlendState(const D3D11_BLEND_DESC& a_desc, Options a_options = {}, ID3D11BlendState* a_wrap = nullptr);
-	winrt::com_ptr<ID3D11DepthStencilState> CreateDepthStencilState(const D3D11_DEPTH_STENCIL_DESC& a_desc, Options a_options = {}, ID3D11DepthStencilState* a_wrap = nullptr);
-	winrt::com_ptr<ID3D11RasterizerState> CreateRasterizerState(const D3D11_RASTERIZER_DESC& a_desc, Options a_options = {}, ID3D11RasterizerState* a_wrap = nullptr);
-	winrt::com_ptr<ID3D11SamplerState> CreateSamplerState(const D3D11_SAMPLER_DESC& a_desc, Options a_options = {}, ID3D11SamplerState* a_wrap = nullptr);
-	winrt::com_ptr<ID3D11Query> CreateQuery(const D3D11_QUERY_DESC& a_desc, Options a_options = {}, ID3D11Query* a_wrap = nullptr);
+	winrt::com_ptr<ID3D11InputLayout> CreateInputLayout(std::span<const D3D11_INPUT_ELEMENT_DESC> a_elements, Options a_options = {});
+	winrt::com_ptr<ID3D11BlendState> CreateBlendState(const D3D11_BLEND_DESC& a_desc, Options a_options = {});
+	winrt::com_ptr<ID3D11DepthStencilState> CreateDepthStencilState(const D3D11_DEPTH_STENCIL_DESC& a_desc, Options a_options = {});
+	winrt::com_ptr<ID3D11RasterizerState> CreateRasterizerState(const D3D11_RASTERIZER_DESC& a_desc, Options a_options = {});
+	winrt::com_ptr<ID3D11SamplerState> CreateSamplerState(const D3D11_SAMPLER_DESC& a_desc, Options a_options = {});
+	winrt::com_ptr<ID3D11Query> CreateQuery(const D3D11_QUERY_DESC& a_desc, Options a_options = {});
 	/** @brief The immediate context, the device and the swap chain. */
 	winrt::com_ptr<ID3D11DeviceContext> CreateDeviceContext(Options a_options = {});
 	winrt::com_ptr<ID3D11Device> CreateDevice(Options a_options = {});
