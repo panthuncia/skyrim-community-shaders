@@ -246,17 +246,6 @@ namespace
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
-
-	// Bink movies draw into the UI texture like the interface, over a scene that must be black (PrepareMovieDraw).
-	struct HDR_Movie_Draw
-	{
-		static void thunk(void* a_movie)
-		{
-			globals::features::hdrDisplay.PrepareMovieDraw();
-			func(a_movie);
-		}
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
 }
 
 bool HDRDisplay::isHDRMonitor = false;
@@ -744,7 +733,6 @@ void HDRDisplay::PostPostLoad()
 		NativeHooks::Reached<HDR_Main_UpdateJitter>();
 	}
 
-	stl::detour_thunk<HDR_Movie_Draw>(REL::RelocationID(87907, 90279));
 	// The engine target set declares the LDR targets in the HDR format from the start.
 	for (auto targetId : kLDRTargets)
 		RenderGraph::Engine::Targets::PlanTarget(targetId, { .owner = "HDR Display", .format = DXGI_FORMAT_R16G16B16A16_FLOAT });
