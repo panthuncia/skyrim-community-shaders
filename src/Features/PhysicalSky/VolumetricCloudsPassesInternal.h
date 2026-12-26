@@ -303,6 +303,7 @@ namespace VolumetricCloudsPassesDetail
 		std::string terrain;              // Terrain Shadows' published heights, empty for none
 		std::string cloudLayer;           // Cloud Shadows' last layer, published, empty for none
 		std::uint64_t twins = 0;
+		CloudMapSets mapSets;  // which placements the inputs' maps are for (CloudPlacement)
 
 		bool operator==(const CloudRegistrationKey&) const = default;
 	};

@@ -8,6 +8,7 @@
 #include <d3d11.h>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string_view>
 
 namespace GraphResources
@@ -65,6 +66,9 @@ public:
 	* frame a new version is bound, and while the clouds are off. Render thread.
 	*/
 	static bool OutputsWritten();
+
+	/** @brief The map sets of the adopted registration, for CloudPlacement::Bind. None without a registration. Render thread. */
+	static std::optional<CloudMapSets> AdoptedMapSets();
 
 	/** @brief The inputs the last staged frame read, for the settings page's preview. Null before the first. Render thread. */
 	static const CloudInputs::Inputs* LatestInputs();
@@ -134,7 +138,7 @@ public:
 	/**
 	* @brief RenderVolumetricClouds', at the feature's Prepass. Stages the frame's steps for the client's commit and updates the
 	* feature's cloud state.
-	* Notes the inputs the client's key reads. Until the adopted revision holds a registration the frame renders nothing, and the
+	* Notes the inputs the client's key reads, and keeps the placements their maps are for. Until the adopted revision holds a registration the frame renders nothing, and the
 	* targets hold their neutral clears.
 	*/
 	void Stage(PhysicalSky& a_feature, const Frame& a_frame);

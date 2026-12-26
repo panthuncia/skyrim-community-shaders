@@ -64,7 +64,8 @@ void LocalNdfManager::SetupResources()
 	height = CreateLocalTexture(1, 1, "PhysicalSky::LocalNdfHeight");
 	modeling = CreateLocalTexture(1, 1, "PhysicalSky::LocalNdfModeling");
 	maximum = CreateLocalTexture(1, 1, "PhysicalSky::LocalNdfMaximum");
-	layerWeights.assign(1, float4{});
+	++mapSet;
+	placement = {};
 	activeAssets.clear();
 }
 
@@ -161,7 +162,7 @@ bool LocalNdfManager::Update(const NdfSettings& settings, NdfTextureManager& tex
 		nextWeights.push_back({ layer.weight, static_cast<float>(layer.data.modelingBlend), 0.f, 0.f });
 	if (nextWeights.empty())
 		nextWeights.push_back({});
-	layerWeights = std::move(nextWeights);
+	placement.layerWeights = std::move(nextWeights);
 	std::string nextKey = worldspace;
 	nextKey.push_back('\0');
 	for (const auto& layer : layers) {
@@ -173,7 +174,7 @@ bool LocalNdfManager::Update(const NdfSettings& settings, NdfTextureManager& tex
 	if (key == nextKey && textureRevision == textures.revision)
 		return false;
 	activeAssets.clear();
-	rect = altitude = float4{};
+	placement.rect = placement.altitude = float4{};
 	uint32_t dimension = 1;
 	effectiveTexelSize = 0.f;
 	if (!layers.empty()) {
@@ -183,14 +184,15 @@ bool LocalNdfManager::Update(const NdfSettings& settings, NdfTextureManager& tex
 		minimum.y = std::floor(minimum.y / effectiveTexelSize) * effectiveTexelSize - effectiveTexelSize;
 		dimension = std::clamp(static_cast<uint32_t>(std::ceil(std::max(maximumPosition.x - minimum.x, maximumPosition.y - minimum.y) / effectiveTexelSize)) + 1u, 1u, 2048u);
 		const float side = dimension * effectiveTexelSize;
-		rect = float4{ minimum.x, minimum.y, 1.f / side, 1.f / side };
-		altitude = float4{ minAltitude <= maxAltitude ? minAltitude : 0.f, minAltitude <= maxAltitude ? maxAltitude - minAltitude : 0.f, 1.f, static_cast<float>(layers.size()) };
+		placement.rect = float4{ minimum.x, minimum.y, 1.f / side, 1.f / side };
+		placement.altitude = float4{ minAltitude <= maxAltitude ? minAltitude : 0.f, minAltitude <= maxAltitude ? maxAltitude - minAltitude : 0.f, 1.f, static_cast<float>(layers.size()) };
 	}
 	const auto count = static_cast<uint32_t>(std::max<size_t>(layers.size(), 1));
 	if (!height || height->Desc().Width != dimension || height->Desc().ArraySize != count) {
 		height = CreateLocalTexture(dimension, count, "PhysicalSky::LocalNdfHeight");
 		modeling = CreateLocalTexture(dimension, count, "PhysicalSky::LocalNdfModeling");
 		maximum = CreateLocalTexture(dimension, count, "PhysicalSky::LocalNdfMaximum");
+		++mapSet;
 	}
 	using Input = CloudMaps::Input;
 	CloudMaps::Work work;
@@ -209,8 +211,8 @@ bool LocalNdfManager::Update(const NdfSettings& settings, NdfTextureManager& tex
 	std::vector<std::string> nextActive;
 	for (size_t index = 0; index < layers.size(); ++index) {
 		auto& layer = layers[index];
-		layer.data.rect = rect;
-		layer.data.altitude = altitude;
+		layer.data.rect = placement.rect;
+		layer.data.altitude = placement.altitude;
 		layer.data.dimension = dimension;
 		add(std::format("local.{}", index), layer.data, layer.sources, static_cast<uint32_t>(index));
 		nextActive.push_back(layer.asset);
@@ -369,9 +371,9 @@ void LocalNdfManager::DrawDebug()
 		return;
 	ImGui::Text("%s: %zu", T(TKEY("local_ndf_active"), "Active transition endpoints"), activeAssets.size());
 	ImGui::Text("%s: %.2f", T(TKEY("local_ndf_effective_texel"), "Effective texel size (m; atlas limited to 2048)"), effectiveTexelSize);
-	ImGui::Text("XY: %.2f, %.2f; Z: %.2f .. %.2f", rect.x, rect.y, altitude.x, altitude.x + altitude.y);
+	ImGui::Text("XY: %.2f, %.2f; Z: %.2f .. %.2f", placement.rect.x, placement.rect.y, placement.altitude.x, placement.altitude.x + placement.altitude.y);
 	for (size_t i = 0; i < activeAssets.size(); ++i)
-		ImGui::Text("%s: %.4f", activeAssets[i].c_str(), layerWeights[i].x);
+		ImGui::Text("%s: %.4f", activeAssets[i].c_str(), placement.layerWeights[i].x);
 	ImGui::TreePop();
 }
 
