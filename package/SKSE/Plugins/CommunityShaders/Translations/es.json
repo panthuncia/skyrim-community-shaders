@@ -4145,7 +4145,7 @@
     "feature.terrain_helper.key_feature_4": "Compatibilidad con modificaciones avanzadas del terreno",
     "feature.terrain_helper.key_feature_5": "Capa de compatibilidad para mods de mejora del terreno",
     "feature.terrain_helper.name": "Asistente de terreno",
-    "feature.terrain_shadows.debug_current_worldspace": "Mundo actual: {editor_id} ({name})",
+    "feature.terrain_shadows.debug_current_worldspace": "Mundo actual: {editor_id}",
     "feature.terrain_shadows.debug_has_height_map": "Tiene mapa de altura: {value}",
     "feature.terrain_shadows.debug_no": "no",
     "feature.terrain_shadows.debug_yes": "sí",

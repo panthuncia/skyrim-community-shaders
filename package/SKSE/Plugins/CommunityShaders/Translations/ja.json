@@ -4143,7 +4143,7 @@
     "feature.terrain_helper.key_feature_4": "高度な地形の改変への対応",
     "feature.terrain_helper.key_feature_5": "地形の強化 Mod のための互換性レイヤー",
     "feature.terrain_helper.name": "Terrain Helper",
-    "feature.terrain_shadows.debug_current_worldspace": "現在のワールドスペース: {editor_id} ({name})",
+    "feature.terrain_shadows.debug_current_worldspace": "現在のワールドスペース: {editor_id}",
     "feature.terrain_shadows.debug_has_height_map": "ハイトマップあり: {value}",
     "feature.terrain_shadows.debug_no": "いいえ",
     "feature.terrain_shadows.debug_yes": "はい",

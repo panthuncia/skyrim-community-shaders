@@ -4145,7 +4145,7 @@
     "feature.terrain_helper.key_feature_4": "Ondersteuning voor geavanceerde terreinaanpassingen",
     "feature.terrain_helper.key_feature_5": "Compatibiliteitslaag voor mods die terrein verbeteren",
     "feature.terrain_helper.name": "Terreinhulp",
-    "feature.terrain_shadows.debug_current_worldspace": "Huidige wereldruimte: {editor_id} ({name})",
+    "feature.terrain_shadows.debug_current_worldspace": "Huidige wereldruimte: {editor_id}",
     "feature.terrain_shadows.debug_has_height_map": "Heeft hoogtekaart: {value}",
     "feature.terrain_shadows.debug_no": "nee",
     "feature.terrain_shadows.debug_yes": "ja",

@@ -4145,7 +4145,7 @@
     "feature.terrain_helper.key_feature_4": "Поддержка расширенных модификаций рельефа",
     "feature.terrain_helper.key_feature_5": "Слой совместимости для модов улучшения рельефа",
     "feature.terrain_helper.name": "Terrain Helper",
-    "feature.terrain_shadows.debug_current_worldspace": "Текущий мир: {editor_id} ({name})",
+    "feature.terrain_shadows.debug_current_worldspace": "Текущий мир: {editor_id}",
     "feature.terrain_shadows.debug_has_height_map": "Есть карта высот: {value}",
     "feature.terrain_shadows.debug_no": "нет",
     "feature.terrain_shadows.debug_yes": "да",

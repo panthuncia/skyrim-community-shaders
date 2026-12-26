@@ -242,19 +242,11 @@ void TerrainShadows::DrawDebugSection()
 	if (!section)
 		return;
 
-	std::string curr_worldspace = "N/A";
-	std::string curr_worldspace_name = "N/A";
-	auto tes = CS_ENGINE_READ(TES, Other, RE::TES::GetSingleton());
-	if (tes) {
-		auto worldspace = tes->GetRuntimeData2().worldSpace;
-		if (worldspace) {
-			curr_worldspace = worldspace->GetFormEditorID();
-			curr_worldspace_name = worldspace->GetName();
-		}
-	}
+	const auto* frame = Snapshot::CurrentBlock<Block>();
+	const std::string worldspace = frame && !frame->landWorldspace.empty() ? frame->landWorldspace : "N/A";
 	const auto* i18n = I18n::GetSingleton();
-	ImGui::TextUnformatted(i18n->Format(TKEY("debug_current_worldspace"), { { "editor_id", curr_worldspace }, { "name", curr_worldspace_name } }, "Current worldspace: {editor_id} ({name})").c_str());
-	ImGui::TextUnformatted(i18n->Format(TKEY("debug_has_height_map"), { { "value", globals::terrainHeightMap->Contains(curr_worldspace) ? T(TKEY("debug_yes"), "yes") : T(TKEY("debug_no"), "no") } }, "Has height map: {value}").c_str());
+	ImGui::TextUnformatted(i18n->Format(TKEY("debug_current_worldspace"), { { "editor_id", worldspace } }, "Current worldspace: {editor_id}").c_str());
+	ImGui::TextUnformatted(i18n->Format(TKEY("debug_has_height_map"), { { "value", globals::terrainHeightMap->Contains(worldspace) ? T(TKEY("debug_yes"), "yes") : T(TKEY("debug_no"), "no") } }, "Has height map: {value}").c_str());
 
 	ImGui::Separator();
 

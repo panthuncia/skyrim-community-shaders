@@ -4145,7 +4145,7 @@
     "feature.terrain_helper.key_feature_4": "Wsparcie dla zaawansowanego parallaxu podłoża",
     "feature.terrain_helper.key_feature_5": "Dynamiczne czyszczenie pamięci podręcznej terenu",
     "feature.terrain_helper.name": "Terrain Helper",
-    "feature.terrain_shadows.debug_current_worldspace": "Bieżący świat: {editor_id} ({name})",
+    "feature.terrain_shadows.debug_current_worldspace": "Bieżący świat: {editor_id}",
     "feature.terrain_shadows.debug_has_height_map": "Ma mapę wysokości: {value}",
     "feature.terrain_shadows.debug_no": "nie",
     "feature.terrain_shadows.debug_yes": "tak",

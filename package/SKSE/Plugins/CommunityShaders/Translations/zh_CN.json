@@ -4143,7 +4143,7 @@
     "feature.terrain_helper.key_feature_4": "支持高级地形修改",
     "feature.terrain_helper.key_feature_5": "地形增强模组的兼容层",
     "feature.terrain_helper.name": "地形辅助",
-    "feature.terrain_shadows.debug_current_worldspace": "当前世界空间：{editor_id}（{name}）",
+    "feature.terrain_shadows.debug_current_worldspace": "当前世界空间：{editor_id}",
     "feature.terrain_shadows.debug_has_height_map": "是否有高度图：{value}",
     "feature.terrain_shadows.debug_no": "否",
     "feature.terrain_shadows.debug_yes": "是",

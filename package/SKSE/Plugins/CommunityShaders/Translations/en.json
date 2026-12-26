@@ -4664,7 +4664,7 @@
     "feature.terrain_helper.key_feature_4": "Support for advanced terrain modifications",
     "feature.terrain_helper.key_feature_5": "Compatibility layer for terrain enhancement mods",
     "feature.terrain_helper.name": "Terrain Helper",
-    "feature.terrain_shadows.debug_current_worldspace": "Current worldspace: {editor_id} ({name})",
+    "feature.terrain_shadows.debug_current_worldspace": "Current worldspace: {editor_id}",
     "feature.terrain_shadows.debug_has_height_map": "Has height map: {value}",
     "feature.terrain_shadows.debug_no": "no",
     "feature.terrain_shadows.debug_yes": "yes",
