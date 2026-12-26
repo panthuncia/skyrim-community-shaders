@@ -72,11 +72,12 @@ public:
 		kFailed,
 	};
 
+	/** @brief a_preset is Upscaling::Settings::presetDLSS. */
 	[[nodiscard]] EvaluationResult EvaluateDLSS(ID3D11Resource* a_colorIn, ID3D11Resource* a_colorOut,
 		ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
 		uint32_t a_renderWidth, uint32_t a_renderHeight,
 		uint32_t a_outputWidth, uint32_t a_outputHeight,
-		uint32_t a_qualityMode,
+		uint32_t a_qualityMode, uint32_t a_preset,
 		float a_jitterX, float a_jitterY);
 
 	[[nodiscard]] EvaluationResult EvaluateXeSS(ID3D11Resource* a_colorIn, ID3D11Resource* a_colorOut,

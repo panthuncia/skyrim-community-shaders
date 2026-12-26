@@ -295,7 +295,7 @@ Streamline::EvaluationResult Streamline::EvaluateDLSS(ID3D11Resource* a_colorIn,
 	ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
 	uint32_t a_renderWidth, uint32_t a_renderHeight,
 	uint32_t a_outputWidth, uint32_t a_outputHeight,
-	uint32_t a_qualityMode,
+	uint32_t a_qualityMode, uint32_t a_preset,
 	float a_jitterX, float a_jitterY)
 {
 	bool outputReady = false;
@@ -340,8 +340,18 @@ Streamline::EvaluationResult Streamline::EvaluateDLSS(ID3D11Resource* a_colorIn,
 	options.useAutoExposure = sl::Boolean::eTrue;
 	options.preExposure = globals::state->preExposure;
 
-	// Use the recommended preset for the detected NVIDIA architecture.
-	if (isRTXBelow40Series) {
+	// The menu's model preset (Upscaling::Settings::presetDLSS) for every quality mode, or for its Default the recommended ones for
+	// the detected NVIDIA architecture. sl.dlss makes its feature again when a preset changes.
+	constexpr std::array kChosenPresets{ sl::DLSSPreset::ePresetJ, sl::DLSSPreset::ePresetK, sl::DLSSPreset::ePresetL, sl::DLSSPreset::ePresetM };
+	if (a_preset >= 1 && a_preset <= kChosenPresets.size()) {
+		const auto preset = kChosenPresets[a_preset - 1];
+		options.dlaaPreset = preset;
+		options.ultraQualityPreset = preset;
+		options.qualityPreset = preset;
+		options.balancedPreset = preset;
+		options.performancePreset = preset;
+		options.ultraPerformancePreset = preset;
+	} else if (isRTXBelow40Series) {
 		options.dlaaPreset = sl::DLSSPreset::ePresetJ;
 		options.ultraQualityPreset = sl::DLSSPreset::ePresetJ;
 		options.qualityPreset = sl::DLSSPreset::ePresetJ;
@@ -357,11 +367,11 @@ Streamline::EvaluationResult Streamline::EvaluateDLSS(ID3D11Resource* a_colorIn,
 		options.ultraPerformancePreset = sl::DLSSPreset::ePresetL;
 	}
 
-	static bool s_loggedPreset = false;
-	if (!s_loggedPreset) {
-		s_loggedPreset = true;
-		logger::info("[Streamline] DLSS presets set (mode {}): quality={} (RTX40+={} below40={})",
-			static_cast<int>(dlssMode), static_cast<int>(options.qualityPreset),
+	static uint32_t s_loggedPreset = UINT32_MAX;
+	if (s_loggedPreset != a_preset) {
+		s_loggedPreset = a_preset;
+		logger::info("[Streamline] DLSS presets set (mode {}, setting {}): quality={} (RTX40+={} below40={})",
+			static_cast<int>(dlssMode), a_preset, static_cast<int>(options.qualityPreset),
 			isNvidiaGPU && !isRTXBelow40Series, isRTXBelow40Series);
 	}
 

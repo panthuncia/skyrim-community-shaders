@@ -60,6 +60,11 @@ public:
 		CS::Setting<uint> upscaleMethodNoDLSS = (uint)UpscaleMethod::kFSR;
 		CS::Setting<uint> qualityMode = 1;
 		float sharpnessFSR = 0.0f;
+		// RCAS after DLSS adds a pass and a display-size texture.
+		CS::Setting<bool> sharpnessEnabledDLSS = false;
+		float sharpnessDLSS = 0.0f;
+		// The DLSS model: 0 the default for the GPU and the quality mode, then presets J, K, L and M.
+		uint presetDLSS = 0;
 		bool reflexEnabled = false;
 		bool reflexBoost = false;
 		// Legacy fields kept for JSON backward compatibility.

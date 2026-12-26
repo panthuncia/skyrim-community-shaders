@@ -42,7 +42,9 @@
 #include <Resources/VersionedTexture.h>
 #include <rhi_helpers.h>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -70,6 +72,8 @@ namespace
 	constexpr const char* kCopyShader = "Upscaling/CopyHudlessPS.hlsl";
 	// The masks the SDK upscalers take, from the TAA mask and the frame's normals target.
 	constexpr const char* kEncodeShader = "Upscaling/EncodeTexturesCS.hlsl";
+	// The sharpening DLSS can have after it. FSR sharpens inside its own dispatch.
+	constexpr const char* kSharpenShader = "Upscaling/RCASCS.hlsl";
 	constexpr std::int32_t kOrderBase = 100;
 	// The evaluate client's passes come before the display client's.
 	constexpr std::int32_t kEvaluateOrder = kOrderBase - 10;
@@ -86,7 +90,8 @@ namespace
 
 	// The evaluate client's gated dispatches.
 	constexpr std::uint32_t kEncodeEntry = 0;
-	constexpr std::uint32_t kEvaluateEntries = 1;
+	constexpr std::uint32_t kSharpenEntry = 1;
+	constexpr std::uint32_t kEvaluateEntries = 2;
 	constexpr std::uint32_t kGroupSize = 8;  // the shaders' numthreads
 
 	// Push blocks in list order.
@@ -103,6 +108,12 @@ namespace
 	struct EncodeBlock
 	{
 		ShaderBindings::Handle taaMask, normals, normalsSwap, reactive, transparency;
+		ShaderBindings::Latch evaluate;
+	};
+
+	struct SharpenBlock
+	{
+		ShaderBindings::Handle source, target;
 		ShaderBindings::Latch evaluate;
 	};
 
@@ -216,11 +227,13 @@ struct ORGUpscaling::Impl
 	org::OwnedDescriptorBinding linearSampler;
 	std::shared_ptr<org::LatchBlock> latch;
 	std::shared_ptr<RenderGraph::RunGate> hudlessGate, displayGate;
-	RenderGraph::Programs::Fixed<ComputeProgram> encodeProgram;
+	RenderGraph::Programs::Fixed<ComputeProgram> encodeProgram, sharpenProgram;
 	std::shared_ptr<org::LatchBlock> evaluateLatch;
 	std::shared_ptr<RenderGraph::RunGate> evaluateGate;
 	// Render-sized under an SDK upscaler, one texel otherwise.
 	RenderGraph::Frame::DeclaredTexture2D reactiveMask, transparencyMask;
+	// What DLSS writes while its sharpening is on, at the display size. One texel otherwise.
+	RenderGraph::Frame::DeclaredTexture2D sharpenSource;
 
 	// What the evaluate writes: the display pair's colour. Fixed at setup.
 	FrameAnchors::Texture output;
@@ -555,6 +568,19 @@ namespace
 		return a_method == Vars::Upscaler::FSR || a_method == Vars::Upscaler::DLSS || a_method == Vars::Upscaler::XeSS;
 	}
 
+	/** @brief Whether a revision's values sharpen after the evaluate. Inputs or the adopted revision. */
+	template <class Values>
+	bool SharpensIn(const Values& a_values)
+	{
+		return a_values.Get(Vars::UpscaleMethod()) == Vars::Upscaler::DLSS && a_values.Get(globals::features::upscaling.settings.sharpnessEnabledDLSS);
+	}
+
+	/** @brief RCAS's strength for the slider, as FSR maps its own: exp2(2 * slider - 2). Zero leaves the image as it is. */
+	float SharpenStrength(float a_slider)
+	{
+		return a_slider > 0.0f ? std::exp2(2.0f * (std::min)(a_slider, 1.0f) - 2.0f) : 0.0f;
+	}
+
 	/** @brief Which hudless texture a revision's values choose: none without frame generation. Inputs or the adopted revision. */
 	template <class Values>
 	std::optional<std::uint32_t> HudlessIndexIn(const Values& a_values)
@@ -605,15 +631,16 @@ namespace
 
 	/**
 	* @brief The evaluate's registration, first at the Upscale anchor: the masks, then the evaluate, recorded at execution and not
-	* gated. Its commit hands the run the frame's evaluate.
+	* gated. With a_sharpen the evaluate writes a texture of its own, and the sharpening pass writes the display colour from it. Its
+	* commit hands the run the frame's evaluate.
 	*/
-	bool MakeEvaluateClient(const std::shared_ptr<Impl>& a_impl, FrameAnchors::ClientDesc& a_evaluate)
+	bool MakeEvaluateClient(const std::shared_ptr<Impl>& a_impl, bool a_sharpen, FrameAnchors::ClientDesc& a_evaluate)
 	{
 		auto& impl = *a_impl;
 		const std::weak_ptr<Impl> weak = a_impl;
 		auto shared = impl.evaluateShared;
 		auto inputs = impl.inputs;
-		auto output = impl.output;
+		const auto output = a_sharpen ? SlotOf(impl.sharpenSource) : impl.output;
 		RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::Upscale, kPassPrefix, kEvaluateOrder, impl.evaluateLatch, impl.evaluateGate);
 		builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "encode-masks",
 			.program = impl.encodeProgram.Get(),
@@ -622,12 +649,18 @@ namespace
 			.gate = kEncodeEntry });
 		builder.Add("evaluate", FrameAnchors::PassKind::Compute,
 			[shared, inputs, output]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<EvaluatePass>(shared, inputs, output); }, true);
+		if (a_sharpen)
+			builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "sharpen",
+				.program = impl.sharpenProgram.Get(),
+				.bindings = { Bind::Srv(output), Bind::Uav(impl.output), Bind::Latch(0) },
+				.gate = kSharpenEntry });
 		a_evaluate.passes = builder.TakeOrFatal("Upscaling");
 		a_evaluate.gates = { impl.evaluateGate };
 		a_evaluate.registerResources = [weak](org::RenderGraph& a_graph) {
 			if (const auto impl = weak.lock()) {
 				impl->reactiveMask->Register(a_graph);
 				impl->transparencyMask->Register(a_graph);
+				impl->sharpenSource->Register(a_graph);
 			}
 		};
 		a_evaluate.declared = [] { return RenderGraph::Frame::Driver::Current().post.upscaler; };
@@ -635,7 +668,7 @@ namespace
 			const auto current = weak.lock();
 			return current && (current->queued & kEvaluate) != 0;
 		};
-		a_evaluate.commit = [weak](const FrameAnchors::Point&) {
+		a_evaluate.commit = [weak, a_sharpen](const FrameAnchors::Point&) {
 			const auto impl = weak.lock();
 			if (!impl)
 				return;
@@ -643,9 +676,15 @@ namespace
 			impl->evaluateShared->runs.Store(run, impl->evaluate);
 			EvaluateConstants constants;
 			constants.normalsSwap = RenderGraph::Engine::ImageSpace::EngineNormalsParity();
+			constants.sharpness = SharpenStrength(globals::features::upscaling.settings.sharpnessDLSS);
 			impl->evaluateLatch->WriteValue(run, 0, constants);
-			const auto render = RenderGraph::Frame::Revision::Adopted().Get(Vars::RenderSize());
+			const auto& adopted = RenderGraph::Frame::Revision::Adopted();
+			const auto render = adopted.Get(Vars::RenderSize());
 			impl->evaluateGate->OpenDispatch(kEncodeEntry, Util::DivideRoundUp(render.width, kGroupSize), Util::DivideRoundUp(render.height, kGroupSize));
+			if (a_sharpen) {
+				const auto display = adopted.Get(Vars::DisplaySize());
+				impl->evaluateGate->OpenDispatch(kSharpenEntry, Util::DivideRoundUp(display.width, kGroupSize), Util::DivideRoundUp(display.height, kGroupSize));
+			}
 		};
 		return true;
 	}
@@ -802,6 +841,26 @@ namespace
 		a_impl.inputs.transparency = SlotOf(a_impl.transparencyMask);
 	}
 
+	/** @brief What DLSS writes while its sharpening is on: the display colour's format at the display size. */
+	void DeclareSharpenSource(Impl& a_impl)
+	{
+		using namespace RenderGraph::Frame;
+		D3D11_TEXTURE2D_DESC display{};
+		Targets::DisplayColourTexture()->GetDesc(&display);
+		const D3D11_TEXTURE2D_DESC desc{ .Width = 1,
+			.Height = 1,
+			.MipLevels = 1,
+			.ArraySize = 1,
+			.Format = display.Format,
+			.SampleDesc = { .Count = 1 },
+			.Usage = D3D11_USAGE_DEFAULT,
+			.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
+		// Born black: a first evaluate that the SDK refuses writes nothing, and the sharpening still reads it.
+		a_impl.sharpenSource = DeclareTexture2D("Upscaling::SharpenSource", DisplaySized(desc),
+			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .birth = Birth::Zero() },
+			ExistsWhen(DependsOn(Vars::UpscaleMethod(), globals::features::upscaling.settings.sharpnessEnabledDLSS), [](const Inputs& a_in) { return SharpensIn(a_in); }));
+	}
+
 	/** @brief The textures, declared on the variables they follow. Fatal when one has no D3D11 export. */
 	void DeclareTextures(const std::shared_ptr<Impl>& a_impl)
 	{
@@ -811,6 +870,7 @@ namespace
 		if (!a_impl->output || !Targets::DisplayColourTexture())
 			RenderGraph::Fatal(ORGUpscaling::kName, "the display colour is not declared");
 		DeclareMasks(*a_impl);
+		DeclareSharpenSource(*a_impl);
 		for (std::uint32_t i = 0; i < kHudlessFormats.size(); ++i) {
 			const D3D11_TEXTURE2D_DESC hudlessDesc{ .Width = 1,
 				.Height = 1,
@@ -872,18 +932,18 @@ namespace
 		const auto& settings = globals::features::upscaling.settings;
 		const std::weak_ptr<Impl> weak = a_impl;
 		a_impl->evaluateClient = DeclareClient<bool>(
-			kEvaluateClientId, DependsOn(Vars::UpscaleMethod()),
+			kEvaluateClientId, DependsOn(Vars::UpscaleMethod(), settings.sharpnessEnabledDLSS),
 			[weak](const Inputs& a_in) -> std::optional<bool> {
 				const auto impl = weak.lock();
 				// Only the SDK upscalers evaluate. The evaluate's images are legacy interop uses, which would keep TAA's display colour out
 				// of the frame placement if the pass were in its build.
 				if (!impl || !SdkMethod(a_in.Get(Vars::UpscaleMethod())))
 					return std::nullopt;
-				return true;
+				return SharpensIn(a_in);
 			},
-			[weak](const bool&, FrameAnchors::ClientDesc& a_client) {
+			[weak](const bool& a_sharpen, FrameAnchors::ClientDesc& a_client) {
 				const auto impl = weak.lock();
-				return impl && MakeEvaluateClient(impl, a_client);
+				return impl && MakeEvaluateClient(impl, a_sharpen, a_client);
 			});
 		a_impl->displayClient = DeclareClient<DisplayFill>(
 			kDisplayClientId, DependsOn(Vars::DisplaySize(), Vars::RenderSize(), Vars::UpscaleMethod()),
@@ -982,6 +1042,8 @@ void ORGUpscaling::Setup()
 			DepthOnlyDesc(FormatOf(Targets::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN, Targets::View::Dsv))));
 		next->encodeProgram = RenderGraph::Programs::Queue("Upscaling masks",
 			ComputeProgram::Desc{ .source = kEncodeShader, .constantWords = ShaderBindings::Words<EncodeBlock>(), .commonDefines = false });
+		next->sharpenProgram = RenderGraph::Programs::Queue("Upscaling sharpening",
+			ComputeProgram::Desc{ .source = kSharpenShader, .constantWords = ShaderBindings::Words<SharpenBlock>(), .commonDefines = false });
 		for (const auto format : kHudlessFormats)
 			QueueCopyProgram(*next, rhi::helpers::ToRHI(format));
 		if (!next->linearSampler || !next->latch || !next->evaluateLatch)
