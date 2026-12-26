@@ -15,7 +15,8 @@
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "Utils/Zones.h"
 
-#include <atomic>
+#include <ORGModuleServices/Async/PublishedValue.h>
+
 #include <cstring>
 #include <memory>
 #include <utility>
@@ -81,7 +82,7 @@ namespace DCLF::Features::TreeWind
 		// The producers' too, for StillListings.
 		std::vector<std::uint32_t> still;
 		bool stillChanged = false;
-		std::atomic<std::shared_ptr<const std::vector<std::uint32_t>>> stillShared;
+		org::async::PublishedValue<const std::vector<std::uint32_t>> stillShared;
 
 		/**
 		 * Game half, every ticket's start: the seeds the installed publications asked for (the component's listings: FrameView). The
@@ -146,7 +147,7 @@ namespace DCLF::Features::TreeWind
 		{
 			a_producer.Send(seeds);
 			if (std::exchange(stillChanged, false))
-				stillShared.store(std::make_shared<const std::vector<std::uint32_t>>(still), std::memory_order_release);
+				stillShared.Publish(std::make_shared<const std::vector<std::uint32_t>>(still));
 		}
 	}
 
@@ -158,7 +159,7 @@ namespace DCLF::Features::TreeWind
 											  } });
 	}
 
-	std::shared_ptr<const std::vector<std::uint32_t>> StillListings() { return stillShared.load(std::memory_order_acquire); }
+	std::shared_ptr<const std::vector<std::uint32_t>> StillListings() { return stillShared.Load(); }
 
 	std::uint32_t SeedsIndex()
 	{

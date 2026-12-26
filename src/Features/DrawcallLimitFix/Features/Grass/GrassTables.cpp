@@ -36,6 +36,7 @@
 
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/ShaderBindings.h"
 #include <Resources/Buffers/Buffer.h>
@@ -454,10 +455,6 @@ namespace DCLF::Features::Grass
 			tables->args = kArgsProgram.Get();
 			tables->copyIndices = kIndicesProgram.Get();
 			tables->lighting = kLightingProgram.Get();
-			if (!tables->copyIndices || !tables->lighting) {
-				logger::warn("[DCLF] Grass's index copy or lighting program is missing; grass is not drawn");
-				return nullptr;
-			}
 			const bool smallStart = a_setup.smallStart;
 			tables->smallStart = smallStart;
 			const std::uint32_t instances = smallStart ? 4u : kInitialInstances;
@@ -485,10 +482,8 @@ namespace DCLF::Features::Grass
 			bool addressed = tables->drawRef && tables->lightRef;
 			for (const auto* table : { &tables->instances, &tables->owners, &tables->frame, &tables->visible, &tables->shapes, &tables->buckets, &tables->meshes, &tables->indexArena })
 				addressed = addressed && static_cast<bool>(refOf(*(*table)->Get()));
-			if (!addressed) {
-				logger::warn("[DCLF] Grass's tables have no buffer view ref; grass is not drawn");
-				return nullptr;
-			}
+			if (!addressed)
+				::RenderGraph::Fatal("Drawcall Limit Fix", "grass's tables have no buffer view ref");
 			if (RenderGraphRuntime::Get().Host()) {
 				auto counts = std::make_shared<GrassCounts>();
 				counts->readback = org::RunReadback::CreateRegions("cs.dclf.grass-counts-readback", sizeof(DrawsHeader), Draws::kReadbackRanges,
@@ -779,8 +774,6 @@ namespace DCLF::Features::Grass
 			a_tables.ready.store(false, std::memory_order_release);
 			if (!a_tables.instances)
 				return;
-			if (!a_tables.cull)
-				return ClearUnsentMeshes(a_sealed, a_tables, a_uploads, 0);
 			a_mirror.FollowMoves();
 			const bool fits = Fits(a_sealed, a_mirror, a_tables);
 			if (fits) {

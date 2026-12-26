@@ -38,6 +38,7 @@
 #include "SceneRenderer/Scene/Model/SceneMirror.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "Snapshot/EngineReads.h"
+#include "Snapshot/Holders.h"
 
 #include <ORGModuleServices/Buffers/RangeAllocator.h>
 
@@ -556,13 +557,17 @@ namespace DCLF::Features::TreeWind
 			return under;
 		}
 
+		// Main thread. The attached LOD shapes to capture again under changed settings.
+		// Never destroyed, because nothing may release engine objects while the process is torn down.
+		auto& recapture = *new std::vector<RE::NiPointer<RE::BSGeometry>>();
+		[[maybe_unused]] const bool g_recaptureHolders = Snapshot::Holders::Register({ .name = "DCLF.TreeLodWind.Recapture", .bound = Snapshot::Holders::Bound::World, .side = Snapshot::Holders::Side::Game, .count = [] { return Snapshot::Holders::Count{ .items = recapture.size() }; }, .holds = "an attached LOD shape waiting to be captured under the changed settings", .end = [] { recapture.clear(); } });
+
 		/**
 		 * @brief Main thread, at the frame start: a change of the settings captures every attached LOD shape again, a few a frame,
 		 * because the copies are made for the settings they were captured under.
 		 */
 		void Adopt(const Api::AdoptionContext&)
 		{
-			static std::vector<RE::NiPointer<RE::BSGeometry>> recapture;
 			const auto& treeWind = globals::features::treeWind;
 			const std::uint32_t mode = !treeWind.loaded || !treeWind.settings.Enabled ? 0u : kModeSways | (treeWind.settings.TreeModSupport ? kModeTreeMods : 0u);
 			// Stored before the walk: a shape attached during it is captured with the new mode.
