@@ -340,6 +340,8 @@ namespace RenderGraph::Engine::Targets
 					RenderGraph::Fatal("engine targets", fmt::format("{} views mip {} of {}, which the set declares with one mip", ColourName(i), record.props.mipLevel, ColourName(source)));
 				mipViews += fmt::format("{}{} (of {})", mipViews.empty() ? "" : ", ", ColourName(i), ColourName(source));
 			}
+			if (!engineOwned.empty())
+				RenderGraph::Fatal("engine targets", fmt::format("{} would stay the engine's own, which no known set asks for", engineOwned));
 			logger::info("[ORG] engine target set: the engine's own (mip-generating and their mip views): {}; mip views of declared targets: {}",
 				engineOwned.empty() ? "none" : engineOwned, mipViews.empty() ? "none" : mipViews);
 		}

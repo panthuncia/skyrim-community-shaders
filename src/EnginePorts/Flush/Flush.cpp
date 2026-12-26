@@ -408,6 +408,7 @@ namespace RenderGraph::Engine::Flush
 			if (t_view)
 				++t_view->dropped;
 			void* const site = t_dispatchScope > 0 ? DispatchFunction() : a_caller;
+			RenderGraph::Fatal("engine draws", fmt::format("engine {} in {} at {}, which no pass replaces", SlotName(a_slot), FunctionName(site), Tripwire::DescribeCaller(site)));
 			const auto tapError = [&] {
 				if (!EngineDrawTap() && !GroupDraw(site))
 					return;

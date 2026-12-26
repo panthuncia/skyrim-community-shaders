@@ -222,6 +222,7 @@ namespace RenderGraph::Engine::Constants
 				CS_ENGINE_READ_MARK(BoundState, BoundState);
 				if (!Active() || !FrameAnchors::IsRenderOwner())
 					return {};
+				RenderGraph::Fatal("engine constants", "a pass asked for the constants the engine bound, and every pass has its own");
 				if (uses.size() >= kMaxUsesPerFrame) {
 					++window.dropped;
 					return {};
