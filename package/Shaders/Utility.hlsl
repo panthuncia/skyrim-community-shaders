@@ -869,7 +869,8 @@ float4x4 UtilityOrgMatrix4x4(uint a_row)
 		ORG_CB(ShadowMaskDraw).PSGeometry[a_row + 3]));
 }
 
-static float4x3 FocusShadowMapProj[4] = { UtilityOrgMatrix4x3(4), UtilityOrgMatrix4x3(7), UtilityOrgMatrix4x3(10), UtilityOrgMatrix4x3(13) };
+// Built where it is used: AMD keeps a static array that a pixel indexes in scratch memory.
+float4x3 FocusShadowMapProjOf(uint a_index) { return UtilityOrgMatrix4x3(4 + 3 * a_index); }
 #		if defined(RENDER_SHADOWMASK)
 static float4x3 ShadowMapProj[3] = { UtilityOrgMatrix4x3(16), UtilityOrgMatrix4x3(19), UtilityOrgMatrix4x3(22) };
 #		else
@@ -1268,7 +1269,7 @@ PS_OUTPUT main(PS_INPUT input)
 
 		if (stencilValue != 0) {
 			uint focusShadowIndex = stencilValue - 1;
-			float3 focusShadowMapPosition = mul(transpose(FocusShadowMapProj[focusShadowIndex]), float4(positionMS.xyz, 1));
+			float3 focusShadowMapPosition = mul(transpose(FocusShadowMapProjOf(focusShadowIndex)), float4(positionMS.xyz, 1));
 			float3 focusShadowMapUv = float3(focusShadowMapPosition.xy, StartSplitDistances.w + focusShadowIndex);
 			float focusShadowMapCompareValue = focusShadowMapPosition.z - 3 * shadowMapThreshold;
 #				if SHADOWFILTER == 4 || SHADOWFILTER == 8
@@ -1342,7 +1343,7 @@ PS_OUTPUT main(PS_INPUT input)
 
 	if (stencilValue != 0) {
 		uint focusShadowIndex = stencilValue - 1;
-		float3 focusShadowMapPosition = mul(transpose(FocusShadowMapProj[focusShadowIndex]), float4(positionMS.xyz, 1));
+		float3 focusShadowMapPosition = mul(transpose(FocusShadowMapProjOf(focusShadowIndex)), float4(positionMS.xyz, 1));
 		float3 focusShadowMapUv = float3(focusShadowMapPosition.xy, StartSplitDistances.w + focusShadowIndex);
 		float focusShadowMapCompareValue = focusShadowMapPosition.z - 3 * AlphaTestRef.y;
 		float focusShadowVisibility = 0;
