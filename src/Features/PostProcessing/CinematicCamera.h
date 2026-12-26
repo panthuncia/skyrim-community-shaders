@@ -241,10 +241,11 @@ namespace CinematicCamera
 		// run (bypassed, Effects11 owns the tonemap, main/loading menu open). Reads the settings adopted.
 		void Update(bool runnable, float viewportAspect);
 
+		// Game thread. The render side, with the menu, reads Post Processing's snapshot block.
 		[[nodiscard]] const PhysicalCameraState* GetState() const { return stateValid ? &activeState : nullptr; }
 
 		[[nodiscard]] const char* GetFilmbackPresetName() const;
-		[[nodiscard]] const char* GetFovStateText() const;
+		[[nodiscard]] static const char* GetFovStateText(FovState a_state);
 
 		// Filmback / Lens / Focus / Exposure parameter page with readouts.
 		void DrawSettings(PhysicalLens* physicalLens = nullptr);
