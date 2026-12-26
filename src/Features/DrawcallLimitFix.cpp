@@ -688,8 +688,8 @@ std::shared_ptr<const void> DrawcallLimitFix::NativeGameTicket() const
 
 void DrawcallLimitFix::NativeTicketSuperseded(const std::shared_ptr<const void>& a_old, const std::shared_ptr<const void>& a_fresh)
 {
-	if (installed && a_old && a_fresh)
-		SceneRenderer::FrameDriver::Get().TicketSuperseded(*static_cast<const SceneRenderer::FrameTicket*>(a_old.get()), *static_cast<const SceneRenderer::FrameTicket*>(a_fresh.get()));
+	if (installed && a_old)
+		SceneRenderer::FrameDriver::Get().TicketSuperseded(*static_cast<const SceneRenderer::FrameTicket*>(a_old.get()), static_cast<const SceneRenderer::FrameTicket*>(a_fresh.get()));
 }
 
 void DrawcallLimitFix::OnNativeGameHalfEnd()

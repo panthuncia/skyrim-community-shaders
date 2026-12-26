@@ -431,18 +431,31 @@ namespace SceneRenderer
 			FrameGlobals::BeginGameHalf(gameTicket->globals);
 	}
 
-	void FrameDriver::TicketSuperseded(const FrameTicket& a_old, const FrameTicket& a_fresh)
+	namespace
 	{
-		// The parts every update adds to carry the old ticket's updates, which no render will see otherwise.
-		for (std::size_t part = 0; part < kTicketParts; ++part)
-			if (const auto fold = s_ticketPartFolds[part])
-				a_fresh.parts[part] = fold(a_old.parts[part], a_fresh.parts[part]);
+		/** @brief Game side. The parts every update adds to carry the old ticket's updates, which no render will see otherwise. */
+		void FoldTicketParts(const FrameTicket& a_old, const FrameTicket& a_fresh)
+		{
+			for (std::size_t part = 0; part < kTicketParts; ++part)
+				if (const auto fold = s_ticketPartFolds[part])
+					a_fresh.parts[part] = fold(a_old.parts[part], a_fresh.parts[part]);
+		}
+	}
+
+	void FrameDriver::TicketSuperseded(const FrameTicket& a_old, const FrameTicket* a_fresh)
+	{
+		if (!a_fresh) {
+			// The scene goes back to the post with the old ticket.
+			a_old.partsLeft.store(true, std::memory_order_release);
+			return;
+		}
+		FoldTicketParts(a_old, *a_fresh);
 		// Neither ticket reached a render yet: the game thread owns both scenes until the publish. A revision may wait for exactly the
 		// old one's fragment, so the fresh ticket takes it when it brought none; a fresh one supersedes it.
 		if (a_old.sceneHanded.exchange(true, std::memory_order_acq_rel) || !a_old.scene)
 			return;
-		if (!a_fresh.scene) {
-			a_fresh.scene = std::exchange(a_old.scene, std::nullopt);
+		if (!a_fresh->scene) {
+			a_fresh->scene = std::exchange(a_old.scene, std::nullopt);
 			ticketScenesCarried.fetch_add(1, std::memory_order_relaxed);
 		}
 	}
@@ -475,6 +488,7 @@ namespace SceneRenderer
 	{
 		ScenePassWakeBatch wakes;
 		MakeTicket(a_snapshot, false);
+		gameTicket->partsLeft.store(true, std::memory_order_release);
 	}
 
 	void FrameDriver::MakeTicket(std::uint64_t a_snapshot, bool a_takeScene)
@@ -488,6 +502,8 @@ namespace SceneRenderer
 		ticketsMade.fetch_add(1, std::memory_order_relaxed);
 		if (!previous)
 			return;
+		if (previous->partsLeft.exchange(false, std::memory_order_acq_rel))
+			FoldTicketParts(*previous, *gameTicket);
 		// It may hold a publication's last reference, so it goes to the frame lane, after the newest frame that may have rendered it. A
 		// ticket no render took retires unused; its sampling job ran all the same.
 		if (!previous->rendered.load(std::memory_order_acquire))

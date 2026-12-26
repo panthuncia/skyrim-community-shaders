@@ -158,9 +158,11 @@ namespace SceneRenderer
 		TicketCounts TakeTicketCounts();
 		/**
 		 * @brief Native, game thread, at a publish: a_old's snapshot was never rendered (the cadence dropped it, or a newer publish
-		 * replaced it before a render took it). Its scene fragment goes to a_fresh when a_fresh took none.
+		 * replaced it before a render took it). Its scene fragment goes to a_fresh when a_fresh took none, and its parts fold into it.
+		 * a_fresh is null when the newer snapshot brought no ticket (a menu that freezes its background, a loading screen, a movie):
+		 * the next ticket made takes the parts then.
 		 */
-		void TicketSuperseded(const FrameTicket& a_old, const FrameTicket& a_fresh);
+		void TicketSuperseded(const FrameTicket& a_old, const FrameTicket* a_fresh);
 		/**
 		 * @brief Main thread, when the world ends (the main menu opens after a game was loaded). Lets go of DCLF's last world scene.
 		 * Until the next world frame nothing replaces it, so without this the publication, its tables' geometry leases and the engine
