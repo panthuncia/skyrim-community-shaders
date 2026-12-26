@@ -905,6 +905,17 @@ json State::BuildFeatureBase(Feature* feature)
 	return base;
 }
 
+bool State::IsSettingChosen(Feature* feature, const std::string& key) const
+{
+	const auto name = feature->GetName();
+	const auto released = releasedFeatureEdits.find(name);
+	const bool isReleased = released != releasedFeatureEdits.end() && (released->second.is_boolean() || released->second.contains(key));
+	const auto edits = userFeatureEdits.find(name);
+	if (!isReleased && edits != userFeatureEdits.end() && edits->second.contains(key))
+		return true;
+	return std::ranges::any_of(BaselineManager::GetSingleton()->GetFeatureFiles(feature->GetShortName()), [&](const auto* file) { return file->values.contains(key); });
+}
+
 json State::DiffFromFeatureBase(const std::string& featureName, const json& current) const
 {
 	static const json empty = json::object();
