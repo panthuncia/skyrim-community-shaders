@@ -326,9 +326,8 @@ namespace SceneRenderer
 		for (std::size_t f = 0; f < Extensions::kProgramFamilies; ++f)
 			if (Extensions::ProgramFamilies()[f].taken && !ShaderPrograms::FamilyShader(static_cast<Api::ProgramFamily>(f)))
 				return;
-		if (p.stagesAsked.exchange(true, std::memory_order_acq_rel))
+		if (std::uint32_t none = Impl::Precompile::kNoStageBase; !p.stageBase.compare_exchange_strong(none, ShaderPrograms::CountStages().finished, std::memory_order_acq_rel))
 			return;
-		p.stageBase.store(ShaderPrograms::CountStages().finished, std::memory_order_relaxed);
 		(void)::RenderGraph::Frame::SharedExecutor().Dispatch(SceneScheduler::Scope(), ::RenderGraph::Frame::Executor::Background, org::async::TaskDispatch::Cpu,
 			"DCLF startup stages", [this, lighting](const org::async::TaskContext&) {
 				PipelineKeySet keys;
@@ -571,9 +570,7 @@ namespace SceneRenderer
 			return;
 		}
 		const auto stageCounts = ShaderPrograms::CountStages();
-		if (!p.stagesAsked.exchange(true, std::memory_order_acq_rel))
-			p.stageBase.store(stageCounts.finished, std::memory_order_relaxed);
-		else
+		if (std::uint32_t none = Impl::Precompile::kNoStageBase; !p.stageBase.compare_exchange_strong(none, stageCounts.finished, std::memory_order_acq_rel))
 			logger::info("[DCLF] pipeline precompile: {} of the stages asked for ahead are still to come", stageCounts.requested - stageCounts.finished);
 		job->started = startedAt;
 		job->mainInputs = input.lighting && input.frontCCW && input.states;
@@ -625,9 +622,10 @@ namespace SceneRenderer
 		progress.total = p.total.load(std::memory_order_relaxed);
 		progress.failed = p.failed.load(std::memory_order_relaxed);
 		progress.finished = p.built.load(std::memory_order_relaxed) + progress.failed + p.deferred.load(std::memory_order_relaxed);
-		if (p.stagesAsked.load(std::memory_order_acquire) && !p.ended.load(std::memory_order_acquire) && !progress.finished) {
+		// The base first: a count taken after it is never below it.
+		const auto base = p.stageBase.load(std::memory_order_acquire);
+		if (base != Impl::Precompile::kNoStageBase && !p.ended.load(std::memory_order_acquire) && !progress.finished) {
 			const auto counts = ShaderPrograms::CountStages();
-			const auto base = p.stageBase.load(std::memory_order_relaxed);
 			progress.stages = counts.requested - base;
 			progress.stagesFinished = counts.finished - base;
 			progress.preparing = counts.finished < counts.requested;
@@ -1022,7 +1020,6 @@ namespace SceneRenderer
 			::RenderGraph::Fatal("DCLF shaders", a_failure.compile);
 	}
 
-	void DrawPipelines::Impl::ForgetStartupKey(const PipelineKey& a_key, std::string_view a_why)
 	namespace
 	{
 		/** @brief A listed line whose startup build failed. The shipped manifest may list it too, so the next start must know not to try it. */
@@ -1033,6 +1030,7 @@ namespace SceneRenderer
 		}
 	}
 
+	void DrawPipelines::Impl::ForgetStartupKey(const PipelineKey& a_key, std::string_view a_why)
 	{
 		// The caller's key may be one of those erased here.
 		const PipelineKey key = a_key;

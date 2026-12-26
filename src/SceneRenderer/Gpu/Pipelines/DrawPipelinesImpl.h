@@ -1285,9 +1285,9 @@ namespace SceneRenderer
 			std::vector<PipelineKey> rebuild;
 			// CS_DCLF_COLD_REFRACTION_MS: refraction Lighting keys left for play, and the delay before their builds.
 			std::uint32_t coldRefractionMs = 0;
-			// The stages finished before PrepareStages or the step asked for its own (ShaderPrograms::CountStages), and whether either did.
-			std::atomic<std::uint32_t> stageBase{ 0 };
-			std::atomic<bool> stagesAsked{ false };
+			// The stages finished before PrepareStages or the step, whichever came first, asked for its own (ShaderPrograms::CountStages).
+			static constexpr std::uint32_t kNoStageBase = ~0u;
+			std::atomic<std::uint32_t> stageBase{ kNoStageBase };
 			std::atomic<bool> ended{ false };
 			std::uint32_t stageCompiles = 0;
 			std::uint32_t otherTargets = 0;
