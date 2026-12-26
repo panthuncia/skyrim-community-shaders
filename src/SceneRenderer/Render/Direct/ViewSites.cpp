@@ -370,7 +370,7 @@ namespace SceneRenderer::Direct::detail
 			const auto& shape = *a_view.shape;
 			Barrier(a_list, kAttachments);
 			rhi::DepthAttachment depth{};
-			depth.dsv = a_view.main->depth;
+			depth.dsv = a_run.targets->depth;  // the main depth this recording binds (UseSiteImages)
 			depth.depthLoad = rhi::LoadOp::Load;
 			depth.depthStore = rhi::StoreOp::Store;
 			depth.stencilLoad = rhi::LoadOp::Load;
