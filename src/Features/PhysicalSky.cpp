@@ -27,7 +27,6 @@
 #include "PostProcessingMode.h"
 #include "SkySync.h"
 
-#include "I18n/I18n.h"
 #include "State.h"
 
 #define I18N_KEY_PREFIX "feature.physical_sky."
@@ -225,13 +224,12 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	supercellStorms)
 
 using PhysicalSkyDetail::ClampLightColor;
-using PhysicalSkyDetail::GetCurrentWorldspaceEditorID;
 using PhysicalSkyDetail::GetWorkingLuminance;
 using PhysicalSkyDetail::sceneAerosolPicker;
 
 namespace
 {
-	// The settings UI's live reads, and the capture's. The frame reads the worldspace from PhysicalSky::Block.
+	// The capture's reads. The frame and the settings page read PhysicalSky::Block.
 	RE::TESWorldSpace* GetCurrentWorldspace()
 	{
 		auto* tes = CS_ENGINE_READ(TES, Other, globals::game::tes);
@@ -245,6 +243,15 @@ namespace
 			worldspace = cell->GetRuntimeData().worldSpace;
 
 		return worldspace;
+	}
+
+	std::string GetCurrentWorldspaceEditorID()
+	{
+		auto* worldspace = GetCurrentWorldspace();
+		if (!worldspace)
+			return {};
+
+		return worldspace->GetFormEditorID();
 	}
 
 	// Transform a float3 color/coefficient by a 3x3 color space matrix stored in a 4x4 Matrix
@@ -312,15 +319,6 @@ namespace
 
 namespace PhysicalSkyDetail
 {
-	std::string GetCurrentWorldspaceEditorID()
-	{
-		auto* worldspace = GetCurrentWorldspace();
-		if (!worldspace)
-			return {};
-
-		return worldspace->GetFormEditorID();
-	}
-
 	/** @brief Zeroes negative or non-finite channels of a light color, since light cannot be negative. */
 	void ClampLightColor(float3& color)
 	{
@@ -477,6 +475,9 @@ void PhysicalSky::Capture(Snapshot::Builder& a_builder)
 	globals::features::physicalSky.ResolveSkyReplacement();
 	Block block{};
 	block.worldspace = GetCurrentWorldspaceEditorID();
+	const auto* player = CS_ENGINE_READ(Player, CapturePoint, globals::game::player);
+	const auto* cell = player ? player->GetParentCell() : nullptr;
+	block.interior = cell && cell->IsInteriorCell();
 	if (const auto* graphicsState = CS_ENGINE_READ(GraphicsState, CapturePoint, globals::game::graphicsState)) {
 		block.screenWidth = graphicsState->screenWidth;
 		block.screenHeight = graphicsState->screenHeight;
