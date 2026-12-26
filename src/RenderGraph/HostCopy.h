@@ -27,7 +27,7 @@ namespace RenderGraph
 			std::uint64_t offset = 0, bytes = 0;
 		};
 
-		/** @brief Null when copies can be submitted, else why not. Guest mode cannot: the copies go through native mode's client. Any thread. */
+		/** @brief Null when copies can be submitted, else why not. Any thread. */
 		static const char* Unavailable();
 
 		/**

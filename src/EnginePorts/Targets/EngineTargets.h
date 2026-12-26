@@ -55,8 +55,7 @@ namespace RenderGraph::Engine::Targets
 	bool Resize(std::uint32_t a_width, std::uint32_t a_height);
 
 	/**
-	* @brief Puts tripwire handles in the fields once the guest device and context exist (guest mode: the Renderer::Init state
-	* setup hook; native mode: DeclareSet itself). Fills Identify's map. Once; later calls do nothing.
+	* @brief Puts tripwire handles in the fields, at DeclareSet's end. Fills Identify's map. Once; later calls do nothing.
 	*/
 	void InstallHandles();
 

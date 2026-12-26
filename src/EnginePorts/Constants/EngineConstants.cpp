@@ -12,10 +12,8 @@
 #include "Globals.h"
 #include "EnginePorts/Buffers/UploadRing.h"
 #include "EnginePorts/Constants/BufferContents.h"
-#include "EnginePorts/Flush/Flush.h"
 #include "RenderGraph/Native/Native.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
-#include "EnginePorts/Tripwire/GuestDevice.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameStaging.h"
@@ -170,7 +168,6 @@ namespace RenderGraph::Engine::Constants
 
 			void Enable() { enabled = true; }
 
-
 			void OnMap(ID3D11Resource* a_resource, D3D11_MAP a_mapType, void* a_data)
 			{
 				if (a_mapType == D3D11_MAP_READ || !a_data)
@@ -196,7 +193,6 @@ namespace RenderGraph::Engine::Constants
 					entry->contents.OnUpdate(a_box, a_data, entry->byteWidth);
 				}
 			}
-
 
 			void Bind(Stage a_stage, UINT a_start, UINT a_count, ID3D11Buffer* const* a_buffers, const UINT* a_first, const UINT* a_constants)
 			{
@@ -224,7 +220,6 @@ namespace RenderGraph::Engine::Constants
 				bindings = {};
 				bound = {};
 			}
-
 
 			UseId Capture(std::uint32_t a_stageMask)
 			{
@@ -337,7 +332,6 @@ namespace RenderGraph::Engine::Constants
 				ring({ .name = "engine constants", .chunkBytes = kChunkBytes, .alignment = kAlignment, .make = &MakeConstantsChunk })
 			{}
 
-
 			static std::uint32_t Hash(const void* a_pointer)
 			{
 				const auto value = reinterpret_cast<std::uintptr_t>(a_pointer) >> 4;
@@ -430,7 +424,6 @@ namespace RenderGraph::Engine::Constants
 					}
 				}
 			}
-
 
 			/** @brief Once per version and window. Nullopt when nothing was written. */
 			std::optional<SlotConstants> CaptureSlot(Entry& a_entry, const Binding& a_binding, Stage a_stage, std::uint32_t a_slot)
@@ -544,15 +537,13 @@ namespace RenderGraph::Engine::Constants
 			std::uint32_t peakChunksThisFrame = 0;
 			std::uint64_t bytesThisFrame = 0;
 
-
 			Stats totals;
 			Window window;
 		};
 
-
 		/**
 		* @brief The engine's pool buffers, answered from CS memory in graph mode. Each has two copies: a discard map takes the other
-		* one, so the last mapping stays readable until the map after next, as BufferContents and DCLF's mirror expect of DXVK.
+		* one, so the last mapping stays readable until the map after next, as BufferContents and DCLF's mirror expect.
 		* Runs on whichever thread drives the immediate context, under Renderer::Lock.
 		*/
 		class EnginePools
@@ -567,12 +558,12 @@ namespace RenderGraph::Engine::Constants
 
 			bool Map(ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, D3D11_MAPPED_SUBRESOURCE* a_out)
 			{
-				if (a_subresource != 0 || !Answering())
+				if (a_subresource != 0)
 					return false;
 				Pool* pool = Find(a_resource);
 				if (!pool) {
-					// Native mode's context keeps no service for the pool buffers: these maps answer every one of them.
-					if (Native::Requested() && !built.load(std::memory_order_acquire) && InEngineBlock(a_resource))
+					// The native context keeps no service for the pool buffers: these maps answer every one of them.
+					if (!built.load(std::memory_order_acquire) && InEngineBlock(a_resource))
 						RenderGraph::Frame::Driver::NoteTapError(RenderGraph::Frame::Driver::TapError::EngineWork, RenderGraph::Frame::SegmentId::Count,
 							"the engine mapped a pool constant buffer before the pools exist, so the map reached the native context");
 					return false;
@@ -584,9 +575,6 @@ namespace RenderGraph::Engine::Constants
 				pool->mapped = true;
 				a_out->pData = pool->copies[pool->current].get();
 				a_out->RowPitch = a_out->DepthPitch = pool->byteWidth;
-				// Guest mode hooks DXVK's context, which this map never reaches. Native mode hooks the handle, which calls it after this returns.
-				if (!Native::Requested())
-					globals::OnContextMap(a_resource, a_type, a_out);
 				return true;
 			}
 
@@ -598,8 +586,6 @@ namespace RenderGraph::Engine::Constants
 				Pool* pool = Find(a_resource);
 				if (!pool || !pool->mapped)
 					return false;
-				if (!Native::Requested())
-					globals::OnContextUnmap(a_resource);
 				pool->mapped = false;
 				return true;
 			}
@@ -615,23 +601,12 @@ namespace RenderGraph::Engine::Constants
 				std::array<std::unique_ptr<std::byte[]>, 2> copies;
 			};
 
-			/** @brief Native mode has no D3D11 path at all. Guest mode answers once the engine's context drops its draws, so none reaches DXVK. */
-			static bool Answering() { return Native::Requested() || Flush::EngineDrawsDropped(); }
-
-			/** @brief In guest mode the hook gets DXVK's buffer, in native mode the handle the engine holds. */
-			static const void* KeyOf(ID3D11Buffer* a_engine)
-			{
-				if (Native::Requested())
-					return a_engine;
-				return Tripwire::Unwrap(a_engine);
-			}
-
 			/** @brief Whether a_resource is one of the engine's pool buffers, before the index exists. */
 			static bool InEngineBlock(const ID3D11Resource* a_resource)
 			{
 				ID3D11Buffer* const* block = EngineBlock();
 				for (std::uint32_t i = 0; i < kEngineBlockSlots; ++i)
-					if (block[i] && KeyOf(block[i]) == a_resource)
+					if (block[i] && block[i] == a_resource)
 						return true;
 				return false;
 			}
@@ -665,7 +640,7 @@ namespace RenderGraph::Engine::Constants
 					if (desc.Usage != D3D11_USAGE_DYNAMIC || !desc.ByteWidth)
 						RenderGraph::Fatal("engine constants", fmt::format("the engine's pool constant buffer {} is not a dynamic buffer", i));
 					Pool pool;
-					pool.key = KeyOf(buffer);
+					pool.key = buffer;
 					pool.byteWidth = desc.ByteWidth;
 					for (auto& copy : pool.copies) {
 						copy = std::make_unique<std::byte[]>(desc.ByteWidth);
@@ -701,7 +676,7 @@ namespace RenderGraph::Engine::Constants
 		{
 			static void thunk(ID3D11DeviceContext* a_this, UINT a_start, UINT a_count, ID3D11Buffer* const* a_buffers)
 			{
-				// Native mode hooks the engine's context handle: another plugin's bind goes to its own list (ForeignDraws).
+				// The hook is on the engine's context handle: another plugin's bind goes to its own list (ForeignDraws).
 				const void* const caller = _ReturnAddress();
 				{
 					const Tripwire::ForeignDraws::OuterCaller outer(caller);
@@ -732,48 +707,6 @@ namespace RenderGraph::Engine::Constants
 
 		/** @brief Vtable 110. Renderer::Begin calls it every frame. */
 		struct ClearState
-		{
-			static void thunk(ID3D11DeviceContext* a_this)
-			{
-				const void* const caller = _ReturnAddress();
-				{
-					const Tripwire::ForeignDraws::OuterCaller outer(caller);
-					func(a_this);
-				}
-				if (!Tripwire::ForeignDraws::IsForeign(caller))
-					Tracker::Get().Unbind();
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-
-		/**
-		 * @brief The engine context handle's vtable 7, 16, 71 in guest mode, where the engine's binds stay in the handle and never
-		 * reach DXVK's context. Tracked as DXVK's buffers, which the map hooks name.
-		 */
-		template <Stage S>
-		struct EngineSetConstantBuffers
-		{
-			static void thunk(ID3D11DeviceContext* a_this, UINT a_start, UINT a_count, ID3D11Buffer* const* a_buffers)
-			{
-				// Another plugin's bind goes to its own list (ForeignDraws) and is not an engine constant buffer.
-				const void* const caller = _ReturnAddress();
-				{
-					const Tripwire::ForeignDraws::OuterCaller outer(caller);
-					func(a_this, a_start, a_count, a_buffers);
-				}
-				if (Tripwire::ForeignDraws::IsForeign(caller))
-					return;
-				std::array<ID3D11Buffer*, D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT> buffers{};
-				const UINT count = (std::min)(a_count, static_cast<UINT>(buffers.size()));
-				for (UINT i = 0; i < count; ++i)
-					buffers[i] = a_buffers ? Tripwire::Unwrap(a_buffers[i]) : nullptr;
-				Tracker::Get().Bind(S, a_start, count, buffers.data(), nullptr, nullptr);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-
-		/** @brief The engine context handle's vtable 110 in guest mode. */
-		struct EngineClearState
 		{
 			static void thunk(ID3D11DeviceContext* a_this)
 			{
@@ -861,13 +794,6 @@ namespace RenderGraph::Engine::Constants
 			stl::detour_vfunc<124, SetConstantBuffers1<Stage::Compute>>(context1.get());
 		} else {
 			logger::warn("[ORG] engine constants: no ID3D11DeviceContext1; windowed constant-buffer binds are not seen");
-		}
-		// Guest mode: a_context is DXVK's, which sees CS's binds. The engine's stay in its context handle. Native mode has one context.
-		if (auto* engine = Tripwire::EngineContext(); engine && engine != a_context && Tripwire::IsHandle(engine)) {
-			stl::detour_vfunc<7, EngineSetConstantBuffers<Stage::Vertex>>(engine);
-			stl::detour_vfunc<16, EngineSetConstantBuffers<Stage::Pixel>>(engine);
-			stl::detour_vfunc<71, EngineSetConstantBuffers<Stage::Compute>>(engine);
-			stl::detour_vfunc<110, EngineClearState>(engine);
 		}
 	}
 

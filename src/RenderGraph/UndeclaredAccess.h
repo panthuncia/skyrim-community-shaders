@@ -24,7 +24,7 @@ namespace org
 */
 namespace RenderGraph::UndeclaredAccess
 {
-	/** @brief Whether the check runs: a development build in guest or native mode. Release builds never run it. Any thread. */
+	/** @brief Whether the check runs: a development build. Release builds never run it. Any thread. */
 	bool On();
 
 	/** @brief A raw index of a_view's resource, made by a_what at a_where. Any thread. */

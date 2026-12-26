@@ -24,8 +24,8 @@ namespace RenderGraph
 		bool operator==(const DepthViewSource& a_other) const { return engineDepth == a_other.engineDepth && other.get() == a_other.other.get(); }
 
 		/**
-		* @brief What a_view is. A field handle is identified by the target set. The view may also be DXVK's own object, which the set
-		* cannot identify, so it is compared with the engine's depth targets by what they wrap. Empty for null.
+		* @brief What a_view is. A field handle is identified by the target set. The view may also be an object the set
+		* does not know, so it is compared with the engine's depth targets by what they wrap. Empty for null.
 		*/
 		static DepthViewSource Of(ID3D11ShaderResourceView* a_view);
 

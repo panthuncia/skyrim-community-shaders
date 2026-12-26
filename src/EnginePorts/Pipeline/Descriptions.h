@@ -24,23 +24,12 @@ namespace RE::BSGraphics
 }
 
 /**
-* @brief Descriptions of the engine's input layouts, state objects and queries.
+* @brief Descriptions of the engine's blend, depth-stencil and rasterizer states, made from GetDesc at each lookup.
 *
-* In graph mode every input layout is described at creation. Shader bytecode is not kept: nothing reads it, since the native
-* pipelines are built from the HLSL sources (DCLF's ShaderPrograms). State objects and queries are described
-* from GetDesc on first lookup, in any mode. A token in the object's private data removes the description
-* when the object goes. Every Find accepts a tripwire handle or a D3D11 object and returns null if nothing was described.
-* Any thread.
+* Every Find takes a tripwire handle or a D3D11 object and returns null for null. Any thread.
 */
 namespace RenderGraph::Engine::Pipeline
 {
-
-	struct InputLayoutDescription
-	{
-		std::vector<std::string> semantics;
-		std::vector<D3D11_INPUT_ELEMENT_DESC> elements;  ///< SemanticName points into semantics
-	};
-
 	struct BlendDescription
 	{
 		D3D11_BLEND_DESC d3d{};
@@ -63,44 +52,14 @@ namespace RenderGraph::Engine::Pipeline
 		bool scissorEnable = false;  ///< no rhi field. False means the pass sets a scissor covering the target.
 	};
 
-	struct SamplerDescription
-	{
-		D3D11_SAMPLER_DESC d3d{};  ///< as created, with the anisotropy cap
-		rhi::SamplerDesc rhi{};
-	};
-
-	enum class QueryMapping : std::uint8_t
-	{
-		Occlusion,  ///< resolved to a readback
-		Timestamp,
-		Disjoint,  ///< no object. Uses the queue's timestamp frequency, never disjoint.
-		Event,  ///< a timeline value the CPU waits on
-		Unsupported  ///< the engine creates none
-	};
-
-	struct QueryDescription
-	{
-		D3D11_QUERY_DESC d3d{};
-		QueryMapping mapping = QueryMapping::Unsupported;
-	};
-
 	/** @brief The engine never writes the blend factor SetDirtyStates passes (SE 512153 / AE 388963). */
 	inline constexpr float kEngineBlendFactor[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 
-	/** @name Recording. Each replaces an earlier description of the same object.
-	* @{ */
-	std::shared_ptr<const InputLayoutDescription> RecordInputLayout(ID3D11InputLayout* a_object, std::span<const D3D11_INPUT_ELEMENT_DESC> a_elements);
-	/** @} */
-
 	/** @name Lookups. a_object may be a tripwire handle or a D3D11 object.
 	* @{ */
-	std::shared_ptr<const InputLayoutDescription> FindInputLayout(ID3D11InputLayout* a_object);
-	/** @brief Described on first sight, so these answer for any live state object. */
 	std::shared_ptr<const BlendDescription> FindBlend(ID3D11BlendState* a_object);
 	std::shared_ptr<const DepthStencilDescription> FindDepthStencil(ID3D11DepthStencilState* a_object);
 	std::shared_ptr<const RasterDescription> FindRaster(ID3D11RasterizerState* a_object);
-	std::shared_ptr<const SamplerDescription> FindSampler(ID3D11SamplerState* a_object);
-	std::shared_ptr<const QueryDescription> FindQuery(ID3D11Query* a_object);
 	/** @} */
 
 	/** @name The engine's state tables. Read live, since Deferred swaps entries at runtime. Null when out of range.

@@ -1537,12 +1537,12 @@ namespace RenderGraph::Engine::Skeleton
 			return true;
 		}
 
-		/** @brief The same handle, or in native mode the same graph texture behind two handles. */
+		/** @brief The same handle, or the same graph texture behind two handles. */
 		bool SameImage(const void* a_engine, const void* a_call)
 		{
 			if (a_engine == a_call)
 				return true;
-			// Guest mode: an engine field may hold the guest context's handle, and a call the resource behind it.
+			// An engine field's handle may wrap the native handle a call names.
 			if (a_engine && a_call && Tripwire::UnwrapObject(static_cast<IUnknown*>(const_cast<void*>(a_engine))) == a_call)
 				return true;
 			if (!a_engine || !a_call || !Native::Active())
@@ -2230,9 +2230,6 @@ namespace RenderGraph::Engine::Skeleton
 		if (Engine::Native::Active() && !globals::features::upscaling.loaded)
 			state.displayFill = DeclareDisplayFill();
 		state.setUp = true;
-		// Native mode answers its own copies before the hook is asked.
-		if (const auto* main = state.copies[static_cast<std::size_t>(CopyKind::Main)].facts->Latest(); main && main->source && main->target)
-			Tripwire::SetGuestCopyHook(&Sites::TakeContextCopy);
 		RenderGraphRuntime::SetEpochHooks({ .starting = &EpochStarting, .commit = &EpochCommit });
 		logger::info("[ORG] engine skeleton: on; the engine's clears and its main depth copy are declared and register with the first revision");
 	}

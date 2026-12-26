@@ -539,9 +539,6 @@ namespace FrameAnchors
 				if (auto slot = RenderGraph::Engine::Targets::Slot(*ref))
 					return slot;
 			}
-			// Import DXVK's own texture, never a tripwire handle. Native mode has no DXVK texture under its handles.
-			if (!RenderGraph::Engine::Native::Active())
-				a_texture = RenderGraph::Engine::Tripwire::Unwrap(a_texture);
 			const auto found = state.imports.find(a_id);
 			const std::shared_ptr<EngineImport> previous = found != state.imports.end() ? found->second : nullptr;
 			if (previous && previous->texture.get() == a_texture) {

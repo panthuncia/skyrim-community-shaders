@@ -12,7 +12,6 @@
 #include "RenderGraph/Native/RenderThread.h"
 #include "EnginePorts/Scaleform/Display.h"
 #include "EnginePorts/Scaleform/GRendererLayout.h"
-#include "EnginePorts/Scaleform/GfxTextures.h"
 #include "EnginePorts/Scaleform/Passes.h"
 #include "EnginePorts/Scaleform/UiResources.h"
 #include "EnginePorts/Scaleform/UiStream.h"
@@ -1078,7 +1077,7 @@ namespace RenderGraph::Engine::Scaleform
 
 		/**
 		* @brief An offscreen menu's PreDisplay. The frame calls it before the world, through the offscreen menus' loop (SE 79948 /
-		* AE 82085). In graph mode, native and guest, it runs at DrawInterface's start instead, inside the UI stage, where its draws are
+		* AE 82085). It runs at DrawInterface's start instead, inside the UI stage, where its draws are
 		* CS's steps. Nothing in the world reads the targets they draw, so the move changes no image.
 		* - BookMenu::PreDisplay (SE 50121 / AE 51052): the page copies into kBOOK_TEXT_n and the pages' displays.
 		* - MapMenu::PreDisplay (SE 52216 / AE 53103, vtable slot 7): the local map's render while the local map shows (LocalMapRenderer::
@@ -1496,7 +1495,6 @@ namespace RenderGraph::Engine::Scaleform
 			return;
 		logger::info("[ORG] Scaleform: hooking the renderer's factory");
 		stl::detour_thunk<CreateRenderer>(REL::RelocationID(82831, 84952));
-		GfxTextures::Install();
 		if (!REL::Module::IsVR()) {
 			stl::detour_thunk<DrawInterface>(REL::RelocationID(79947, 82084));
 			stl::detour_thunk<BookPreDisplay>(REL::RelocationID(50121, 51052));

@@ -198,7 +198,6 @@ namespace RenderGraph::Engine::Native
 			}
 #endif
 			if (!d3d12) {
-				// Native mode's own device, or in guest mode the one over DXVK's VkDevice.
 				const VkDevice device = rhi::vulkan::get_device(org::host::Device(*RenderGraphRuntime::Get().Host()));
 				const auto getDeviceProc = rhi::vulkan::get_device_proc_addr();
 				auto create = getDeviceProc ? reinterpret_cast<PFN_vkCreateImageView>(getDeviceProc(device, "vkCreateImageView")) : nullptr;
@@ -373,7 +372,7 @@ namespace RenderGraph::Engine::Native
 		const auto record = Resolve(a_object);
 		if (!record)
 			return false;
-		// A shell is read through its window, as DXVK's binds read it.
+		// A shell is read through its window, as binds read it.
 		if (record->kind == NativeResource::Kind::Shell) {
 			winrt::com_ptr<ID3D11ShaderResourceView> window;
 			{
@@ -396,7 +395,7 @@ namespace RenderGraph::Engine::Native
 			return false;
 		a_info.kind = NativeResourceKind::Image;
 		a_info.image = record->image;
-		// An SRV is described with its mips and slices, and only the depth aspect for a depth image, as DXVK does.
+		// An SRV is described with its mips and slices, and only the depth aspect for a depth image.
 		if (Tripwire::KindOf(a_object) == Tripwire::Kind::ShaderResourceView) {
 			D3D11_SHADER_RESOURCE_VIEW_DESC view{};
 			static_cast<ID3D11ShaderResourceView*>(const_cast<IUnknown*>(a_object))->GetDesc(&view);

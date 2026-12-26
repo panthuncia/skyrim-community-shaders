@@ -1,7 +1,6 @@
-// Screenshots in the graph modes: the vanilla screenshot and a save's screenshot.
+// Screenshots: the vanilla screenshot and a save's screenshot.
 //
-// The vanilla screenshot takes the same route in native and guest mode, since neither has a CS pass for DrawFrame's copies from
-// kFRAMEBUFFER. The game side keeps its part on the game thread. PrintScreen's request is taken in the snapshot capture, before Main::DrawFrame
+// No CS pass stands for DrawFrame's copies of a vanilla screenshot from kFRAMEBUFFER. The game side keeps its part on the game thread. PrintScreen's request is taken in the snapshot capture, before Main::DrawFrame
 // sees it, and the engine's own screenshot function (SE 35882 / AE 36853) runs there: it names the file, shows the HUD message,
 // moves iScreenShotIndex and saves the INI. Its one render call, Renderer::SaveRenderTargetToFile of kSCREENSHOT (0x4C), only
 // records the file. The capture mode (AE 36591) and Papyrus's TakeScreenshot call the same function. The snapshot carries the files,

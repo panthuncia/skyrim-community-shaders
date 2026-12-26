@@ -24,9 +24,9 @@ namespace org
  * @brief Tripwire handles are COM objects that stand in the engine's ID3D11* and IDXGISwapChain fields once ORG owns the resource.
  *
  * IUnknown, GetDesc and debug names work. Every other method is a tripwire that logs its call site once and fails harmlessly.
- * A guest handle wraps a D3D11 object and forwards every call to it, logging only watched methods. The context is the exception:
- * in both modes it keeps binds and drops draws, and a guest one forwards only the work outside draws (see DeviceContextHandle).
- * Never pass a handle straight to DXVK's own device or context, since DXVK casts it to its own class and crashes. Use Unwrap.
+ * A handle can wrap another object, mostly a native handle, and forwards every call to it, logging only watched methods. The device,
+ * the context and the swap chain wrap nothing: the native services answer them (NativeServices), and the context keeps binds and drops
+ * draws (see DeviceContextHandle). Never pass a handle to the side device (ForeignDraws), which casts it to its own class and crashes.
  * The last Release frees the handle on any thread, but its ORG resource is queued for ServiceRetired so GPU memory outlives use.
  * CS_ORG_TRIPWIRE_LOG=1 logs call site reports, and CS_ORG_TRIPWIRE_SELFTEST=1 runs a self-test at startup.
  */
@@ -79,7 +79,7 @@ namespace RenderGraph::Engine::Tripwire
 	};
 
 	/** @name Factories
-	 * Each makes a handle with one reference. a_wrap is the D3D11 object for guest mode, or null for native mode. They never fail.
+	 * Each makes a handle with one reference. a_wrap is the object it forwards to, or null. They never fail.
 	 * @{ */
 	winrt::com_ptr<ID3D11Texture1D> CreateTexture1D(const D3D11_TEXTURE1D_DESC& a_desc, Options a_options = {}, ID3D11Texture1D* a_wrap = nullptr);
 	winrt::com_ptr<ID3D11Texture2D> CreateTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, Options a_options = {}, ID3D11Texture2D* a_wrap = nullptr);
@@ -104,17 +104,17 @@ namespace RenderGraph::Engine::Tripwire
 	winrt::com_ptr<ID3D11RasterizerState> CreateRasterizerState(const D3D11_RASTERIZER_DESC& a_desc, Options a_options = {}, ID3D11RasterizerState* a_wrap = nullptr);
 	winrt::com_ptr<ID3D11SamplerState> CreateSamplerState(const D3D11_SAMPLER_DESC& a_desc, Options a_options = {}, ID3D11SamplerState* a_wrap = nullptr);
 	winrt::com_ptr<ID3D11Query> CreateQuery(const D3D11_QUERY_DESC& a_desc, Options a_options = {}, ID3D11Query* a_wrap = nullptr);
-	/** @brief The immediate context, the device and the swap chain. Everything but IUnknown is a tripwire. */
-	winrt::com_ptr<ID3D11DeviceContext> CreateDeviceContext(Options a_options = {}, ID3D11DeviceContext* a_wrap = nullptr);
-	winrt::com_ptr<ID3D11Device> CreateDevice(Options a_options = {}, ID3D11Device* a_wrap = nullptr);
-	winrt::com_ptr<IDXGISwapChain> CreateSwapChain(const DXGI_SWAP_CHAIN_DESC& a_desc, Options a_options = {}, IDXGISwapChain* a_wrap = nullptr);
+	/** @brief The immediate context, the device and the swap chain. */
+	winrt::com_ptr<ID3D11DeviceContext> CreateDeviceContext(Options a_options = {});
+	winrt::com_ptr<ID3D11Device> CreateDevice(Options a_options = {});
+	winrt::com_ptr<IDXGISwapChain> CreateSwapChain(const DXGI_SWAP_CHAIN_DESC& a_desc, Options a_options = {});
 	/** @} */
 
 	/** @brief What a handle stands for after Retarget. a_wrap gets one reference. */
 	template <class Desc>
 	struct Target
 	{
-		IUnknown* wrap = nullptr;               // DXVK's object (guest) or the native handle (native); null = unbacked
+		IUnknown* wrap = nullptr;               // the native handle; null = unbacked
 		Desc desc{};                            // what GetDesc answers from now on
 		std::shared_ptr<org::Resource> graph;   // what GraphResourceOf answers
 		std::shared_ptr<const void> owner;      // kept alive with it
@@ -122,7 +122,7 @@ namespace RenderGraph::Engine::Tripwire
 
 	/**
 	 * @brief Points a_handle at another object. Calls made after it forward to a_target.wrap. The old object, graph resource and
-	 * owner go to the retire queue (ServiceRetired), so DXVK and the GPU can finish with them. Fatal for a handle that is not a
+	 * owner go to the retire queue (ServiceRetired), so the GPU can finish with them. Fatal for a handle that is not a
 	 * resource or view handle, for a kind mismatch, and off the render owner. Only at the frame's adoption point.
 	 * The engine's shadow state still holds the same pointer, so the caller marks its bindings dirty afterwards.
 	 */
@@ -141,7 +141,7 @@ namespace RenderGraph::Engine::Tripwire
 	winrt::com_ptr<ID3D11Texture3D> CreateUnbackedTexture3D(const D3D11_TEXTURE3D_DESC& a_desc, Options a_options);
 	/** @} */
 
-	/** @brief Whether the handle has nothing behind it, in either mode. The context drops work that passes one. Any thread. */
+	/** @brief Whether the handle has nothing behind it. The context drops work that passes one. Any thread. */
 	bool IsUnbacked(const void* a_object);
 
 	/**
@@ -159,7 +159,7 @@ namespace RenderGraph::Engine::Tripwire
 		Kind kind = Kind::Count;
 		std::string name;
 		std::shared_ptr<org::Resource> graph;
-		/** @brief The wrapped D3D11 object without a reference added. Null in native mode. */
+		/** @brief The wrapped object without a reference added, or null. */
 		IUnknown* wrapped = nullptr;
 	};
 
@@ -189,7 +189,7 @@ namespace RenderGraph::Engine::Tripwire
 	std::shared_ptr<org::RangeItem> GeometryOf(const void* a_object);
 
 	/**
-	 * @brief Ties an ORG resource or a geometry object to a plain DXVK object through private data, so GraphResourceOf and GeometryOf
+	 * @brief Ties an ORG resource or a geometry object to a plain D3D11 object through private data, so GraphResourceOf and GeometryOf
 	 * find it. Released through ServiceRetired when the object dies. Call once at creation, before the object is shared.
 	 */
 	bool AttachGraphResource(void* a_object, std::shared_ptr<org::Resource> a_graph, std::shared_ptr<const void> a_owner = {},
@@ -228,25 +228,6 @@ namespace RenderGraph::Engine::Tripwire
 		using Real = std::remove_pointer_t<decltype(real)>;
 		return Unwrap(static_cast<std::conditional_t<std::is_const_v<T>, const Real, Real>*>(real));
 	}
-
-	/** @brief Makes a texture in place of a device handle's CreateTexture2D. False lets the call go on to the wrapped device. */
-	using CreateTexture2DHook = bool (*)(const D3D11_TEXTURE2D_DESC& a_desc, const D3D11_SUBRESOURCE_DATA* a_data, ID3D11Texture2D** a_out);
-
-	/**
-	 * @brief While alive, a device handle's CreateTexture2D on this thread asks a_hook first. No vtable is patched.
-	 * Scopes nest, and the hook runs with none set so the textures it makes are plain.
-	 */
-	class ScopedCreateTexture2DHook
-	{
-	public:
-		explicit ScopedCreateTexture2DHook(CreateTexture2DHook a_hook);
-		~ScopedCreateTexture2DHook();
-		ScopedCreateTexture2DHook(const ScopedCreateTexture2DHook&) = delete;
-		ScopedCreateTexture2DHook& operator=(const ScopedCreateTexture2DHook&) = delete;
-
-	private:
-		CreateTexture2DHook previous;
-	};
 
 	/** @brief Hands resources of released handles to the runtime, which keeps them until the GPU is past the D3D11 work. Render thread. */
 	void ServiceRetired();
@@ -300,8 +281,8 @@ namespace RenderGraph::Engine::Tripwire
 	std::shared_ptr<const void> OwnerOf(const void* a_object);
 
 	/**
-	 * @brief What native device and swap chain handles answer instead of failing, since there is no DXVK to forward to.
-	 * A null entry leaves its method a tripwire. Guest handles never use these.
+	 * @brief What native device and swap chain handles answer instead of failing.
+	 * A null entry leaves its method a tripwire.
 	 */
 	struct NativeServices
 	{
@@ -357,7 +338,7 @@ namespace RenderGraph::Engine::Tripwire
 	void SetNativeServices(const NativeServices& a_services);
 
 	/**
-	 * @brief Told of every context call that reaches nothing, draws and dispatches among them, in either mode, before it is recorded.
+	 * @brief Told of every context call that reaches nothing, draws and dispatches among them, before it is recorded.
 	 * Must be cheap and must not call the context. Any thread.
 	 */
 	using ContextObserver = void (*)(std::uint16_t a_slot, void* a_caller);
@@ -366,9 +347,8 @@ namespace RenderGraph::Engine::Tripwire
 	void SetContextObserver(ContextObserver a_observer);
 
 	/**
-	 * @brief Lets the engine constants answer a Map or Unmap of the engine's pool constant buffers from CS memory, so it reaches
-	 * neither DXVK nor the native context. Asked first in both graph modes. In guest mode a_resource is unwrapped, in native mode
-	 * it is the handle the engine passed. Must not call the context. Any thread that drives the immediate context.
+	 * @brief Lets the engine constants answer a Map or Unmap of the engine's pool constant buffers from CS memory, so it never reaches
+	 * the native context. a_resource is the handle the engine passed. Must not call the context. Any thread that drives the immediate context.
 	 */
 	struct MapHooks
 	{
@@ -377,9 +357,4 @@ namespace RenderGraph::Engine::Tripwire
 	};
 
 	void SetMapHooks(const MapHooks& a_hooks);
-
-	/** @brief Lets the skeleton's kMAIN copy run on the graph instead of DXVK. Must not call the guest context. Any thread. */
-	using GuestCopyHook = bool (*)(ID3D11Resource* a_destination, ID3D11Resource* a_source);
-
-	void SetGuestCopyHook(GuestCopyHook a_hook);
 }

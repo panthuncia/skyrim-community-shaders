@@ -20,7 +20,7 @@ namespace RenderGraph::Engine::Targets
 			return nullptr;
 		}
 
-		bool GuestsInstalled()
+		bool DeviceIsHandle()
 		{
 			const auto& data = Renderer()->GetRuntimeData();
 			return Tripwire::IsHandle(static_cast<const void*>(data.context)) && Tripwire::IsHandle(static_cast<const void*>(data.forwarder));
@@ -41,16 +41,16 @@ namespace RenderGraph::Engine::Targets
 		}
 
 		/**
-		* @brief Every engine target is exported: the export is the marker for a user outside the graphs. In guest mode the image is
-		* DXVK's, so no target is a candidate of ORG's frame placement. In native mode each version is an ORG texture and its D3D11
+		* @brief Every engine target is exported: the export is the marker for a user outside the graphs. Each
+		* version is an ORG texture and its D3D11
 		* texture a native handle over it (Options::nativeOwned), which follows ORG's moves and placements. kFRAMEBUFFER joins
 		* native's swap chain slot and keeps native's own images.
 		*
 		* Each target's lifetime comes from one table (ColourLifetime, DepthLifetime):
-		* - Transient: contents that live within one frame, so in native mode the frame placement may place their versions: the
+		* - Transient: contents that live within one frame, so the frame placement may place their versions: the
 		*   G-buffer (kINDIRECT, kINDIRECT_DOWNSCALED, kRAWINDIRECT, kRAWINDIRECT_DOWNSCALED, kRAWINDIRECT_PREVIOUS and its
 		*   DOWNSCALED), kSHADOW_MASK, kSNOW_SWAP, the kMAIN, kREFRACTION_NORMALS and kUNDERWATER_MASK copies, and depth
-		*   kPOST_ZPREPASS_COPY. Guest mode keeps them Persistent: DXVK owns the images, so nothing could place them.
+		*   kPOST_ZPREPASS_COPY.
 		* - History: read in a later frame. kMAIN_COPY, kREFRACTION_NORMALS, kUNDERWATER_MASK, kWATER_DISPLACEMENT and its SWAP,
 		*   depth kMAIN_COPY (the next frame reads them); kNORMAL_TAAMASK_SSRMASK
 		*   and its SWAP (parity); the temporal accumulations (kTEMPORAL_AA_ACCUMULATION, _UI_ACCUMULATION and _WATER, 1 and 2),
@@ -136,9 +136,7 @@ namespace RenderGraph::Engine::Targets
 			using Use = Frame::MemoryDemand::Use;
 			if (a_index >= RT::kBOOK_TEXT_0 && a_index <= RT::kBOOK_TEXT_3)
 				return Use::Book;
-			// Guest's Scaleform keeps a D3D11 view of the kLOCAL_MAP texture it finds when the map opens, and that view doesn't follow a new
-			// version. Native reads the target through the graph.
-			if (a_index == RT::kLOCAL_MAP_SWAP || (a_index == RT::kLOCAL_MAP && Native::Active()))
+			if (a_index == RT::kLOCAL_MAP_SWAP || a_index == RT::kLOCAL_MAP)
 				return Use::LocalMap;
 			return std::nullopt;
 		}
@@ -626,9 +624,7 @@ namespace RenderGraph::Engine::Targets
 			if (state.colours[entry.target].mode == Mode::Unbacked)
 				logger::info("[ORG] engine target set: {} has no memory (format {}): {}", ColourName(entry.target), static_cast<int>(table.colours[entry.target].format),
 					entry.users);
-		// Native mode's device and context are handles from the start. The guest ones come with the state setup hook.
-		if (GuestsInstalled())
-			InstallHandles();
+		InstallHandles();
 	}
 
 	void InstallHandles()
@@ -639,7 +635,7 @@ namespace RenderGraph::Engine::Targets
 			logger::warn("[ORG] engine target set: the handles were asked for before the set was declared; they come with DeclareSet");
 			return;
 		}
-		if (!GuestsInstalled())
+		if (!DeviceIsHandle())
 			RenderGraph::Fatal("engine targets", "the engine's device and context are not tripwire handles, so the target fields cannot hold handles");
 		auto& state = Set();
 		for (std::uint32_t i = 0; i < kColourSlots; ++i)

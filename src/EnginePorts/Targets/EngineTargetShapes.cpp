@@ -44,7 +44,7 @@ namespace RenderGraph::Engine::Targets
 
 	namespace detail
 	{
-		/** @brief The swap chain's format without sRGB: native's declared one, or the guest swap chain's. */
+		/** @brief The swap chain's format without sRGB. */
 		DXGI_FORMAT SwapChainFormat()
 		{
 			if (Native::Active())

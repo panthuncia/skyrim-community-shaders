@@ -10,7 +10,6 @@
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/LoadingScreen/LoadingScreen.h"
 #include "RenderGraph/Native/Native.h"
-#include "EnginePorts/Pipeline/EngineHooks.h"
 #include "EnginePorts/Queries/OcclusionQueries.h"
 #include "EnginePorts/Scaleform/Passes.h"
 #include "EnginePorts/Scaleform/Scaleform.h"
@@ -40,7 +39,6 @@ namespace RenderGraph::Engine
 		LoadingScreen::Install();
 		// The frame driver detours Renderer::Begin. After the Bink hooks, which mark their own ticks.
 		Frame::Driver::Install();
-		Pipeline::InstallGameHooks();
 		Targets::Install();
 		Skeleton::Install();
 		ImageSpace::Install();

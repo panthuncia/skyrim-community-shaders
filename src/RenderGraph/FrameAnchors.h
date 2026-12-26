@@ -397,7 +397,7 @@ namespace FrameAnchors
 
 	/**
 	* @brief Which engine depth target a_view is, or UINT32_MAX. A field handle is identified by the target set. A view the engine
-	* bound may be DXVK's own object, which the set cannot identify, so it is compared by what the fields wrap. Render thread.
+	* bound may be an object the set does not know, so it is compared by what the fields wrap. Render thread.
 	*/
 	std::uint32_t EngineDepthOf(ID3D11ShaderResourceView* a_view);
 

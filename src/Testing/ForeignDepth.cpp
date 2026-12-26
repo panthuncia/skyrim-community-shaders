@@ -66,7 +66,7 @@ float4 PSMain(V i) : SV_Target
 		 */
 		void ProbeEngineViews()
 		{
-			// The engine's device, as plugins take it: a handle in both graph modes, where CS's own is DXVK's in guest mode.
+			// The engine's device, as plugins take it: a handle.
 			auto* renderer = RE::BSGraphics::Renderer::GetSingleton();
 			auto* device = renderer ? reinterpret_cast<ID3D11Device*>(renderer->GetRuntimeData().forwarder) : nullptr;
 			using CreateRTV = HRESULT(STDMETHODCALLTYPE*)(ID3D11Device*, ID3D11Resource*, const D3D11_RENDER_TARGET_VIEW_DESC*, ID3D11RenderTargetView**);

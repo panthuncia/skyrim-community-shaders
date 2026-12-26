@@ -144,8 +144,6 @@ RenderGraphRuntime::EpochResult RenderGraphRuntime::TryExecuteEpoch(Segment a_se
 		// Stages whose commit point this epoch is commit first.
 		FrameAnchors::BeforeGpuWork("another epoch", static_cast<std::uint32_t>(a_segment));
 	}
-	// Read by passes while the frame prepares and records, all before ExecuteFrame returns.
-	segment = a_segment;
 	ZoneText(Impl::SegmentLabel(a_segment), std::strlen(Impl::SegmentLabel(a_segment)));
 	// Undeclared accesses made meanwhile on this thread (the commits, the inputs) name this epoch.
 	RenderGraph::UndeclaredAccess::EpochScope undeclaredScope(Impl::SegmentLabel(a_segment));

@@ -65,7 +65,7 @@ namespace SceneRenderer::Draws
 
 	/**
 	 * @brief Writes every pixel row before any draw of the frame reads it.
-	 * Full memory barriers on both sides keep guest-mode epochs ordered, because the pool's backing is reused across frames.
+	 * Full memory barriers on both sides keep the frames ordered, because the pool's backing is reused across frames.
 	 * Declaring the sequences as written keeps the pass before the depth build.
 	 */
 	class PixelRowsPass final : public org::TypedRenderGraphPass<PixelRowsPass, PixelRowsPrepared, PixelRowsBindings>

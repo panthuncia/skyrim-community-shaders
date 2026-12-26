@@ -44,7 +44,7 @@ namespace RenderGraph::Engine::Buffers::detail
 			return *offset;
 		}
 
-		/** @brief An upload ring chunk the engine binds: the ORG buffer, its DXVK buffer and the engine's view of it. */
+		/** @brief An upload ring chunk the engine binds: the ORG buffer, its D3D11 buffer and the engine's view of it. */
 		struct DynamicChunk final : UploadRing::Chunk
 		{
 			Backing backing;
@@ -84,7 +84,7 @@ namespace RenderGraph::Engine::Buffers::detail
 		public:
 			static Ring& Get()
 			{
-				// Never destroyed, since DXVK may still bind chunks and retirements may come back during shutdown.
+				// Never destroyed, since frames may still use chunks and retirements may come back during shutdown.
 				static Ring* ring = new Ring;
 				return *ring;
 			}
@@ -112,7 +112,6 @@ namespace RenderGraph::Engine::Buffers::detail
 
 			/**
 			* @brief After Present, releases the full chunks of ended frames, since every execution of that frame has been submitted.
-			* Not done when the next chunk fills, because that is inside a stage's window and in guest mode the release's query would reach DXVK's stream there.
 			*/
 			void ReleaseEndedFrames()
 			{

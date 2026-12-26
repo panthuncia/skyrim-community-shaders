@@ -409,23 +409,23 @@ namespace RenderGraph::Engine::Native
 		// ---- Queue access and commands outside the graph ---------------------------------------------------------------------
 
 		/**
-		 * @brief Guards the graphics queue, the one queue guests use (DXVK for other plugins' overlays, NvPerf's frame boundaries).
+		 * @brief Guards the graphics queue, the one queue others use too (DXVK for other plugins' overlays, NvPerf's frame boundaries).
 		 * BasicRHI takes it through its sharing hooks around its own calls on that queue. It has a lock of its own for each queue, so
 		 * its calls on the others don't take this one: a long present would hold them all up.
 		 */
 		std::mutex g_queueLock;
 
-		/** @brief Whether BasicRHI's access to a_queue meets the guests'. a_graphics is the hooks' user; a null queue means every queue. */
-		bool GuestsUse(void* a_graphics, VkQueue a_queue) { return !a_queue || a_queue == static_cast<VkQueue>(a_graphics); }
+		/** @brief Whether BasicRHI's access to a_queue meets the others'. a_graphics is the hooks' user; a null queue means every queue. */
+		bool OthersUse(void* a_graphics, VkQueue a_queue) { return !a_queue || a_queue == static_cast<VkQueue>(a_graphics); }
 
 		void LockQueue(void* a_graphics, VkQueue a_queue)
 		{
-			if (GuestsUse(a_graphics, a_queue))
+			if (OthersUse(a_graphics, a_queue))
 				g_queueLock.lock();
 		}
 		void UnlockQueue(void* a_graphics, VkQueue a_queue)
 		{
-			if (GuestsUse(a_graphics, a_queue))
+			if (OthersUse(a_graphics, a_queue))
 				g_queueLock.unlock();
 		}
 
@@ -608,7 +608,7 @@ namespace RenderGraph::Engine::Native
 						 "errors are logged as \"Vulkan validation: ...\" lines, drained at every present");
 		state->graphics = state->Rhi().GetQueue(rhi::QueueKind::Graphics);
 		if (!OnD3D12()) {
-			// BasicRHI's accesses to the graphics queue take the guests' lock.
+			// BasicRHI's accesses to the graphics queue take the lock the queue's other users take.
 			if (rhi::vulkan::ShareVulkanDevice(state->Rhi(), rhi::vulkan::QueueSubmissionHooks{ rhi::vulkan::get_queue(state->graphics), &LockQueue, &UnlockQueue, nullptr }) != rhi::Result::Ok)
 				Fail("the native device", "BasicRHI could not take the queue lock hooks");
 		}

@@ -9,7 +9,7 @@
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "Globals.h"
 #include "EnginePorts/Engine.h"
-#include "EnginePorts/Tripwire/GuestDevice.h"
+#include "EnginePorts/Tripwire/EngineDevice.h"
 #include "RenderGraph/Fatal.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 

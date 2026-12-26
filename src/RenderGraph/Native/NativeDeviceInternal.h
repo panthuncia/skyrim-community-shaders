@@ -29,7 +29,7 @@
 #include "Globals.h"
 #include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/Relocation/Holders.h"
-#include "EnginePorts/Tripwire/GuestDevice.h"
+#include "EnginePorts/Tripwire/EngineDevice.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/BuildManager.h"

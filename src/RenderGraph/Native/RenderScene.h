@@ -32,8 +32,7 @@ struct LightLimitFixLights;
 *   splatter. None of them enters the engine's function;
 * - the skeleton's clears before RenderWorld (the normals target and kMAIN), through CS's skeleton.
 *
-* Not made: the render state bookkeeping that only fed the engine's own render functions (SetCameraData and the camera cache, except
-* guest's one call for other plugins' D3D11 draws, the clear colours, the target binds, the dirty bits, the first-person accumulator's
+* Not made: the render state bookkeeping that only fed the engine's own render functions (SetCameraData and the camera cache, the clear colours, the target binds, the dirty bits, the first-person accumulator's
 * and BSShaderManager::State's eye, the list processes' resets, the scene list and clear jobs, the map menu flag, the refraction group's
 * count and clears). Plain D3D11 installs nothing.
 */

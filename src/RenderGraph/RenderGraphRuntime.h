@@ -62,7 +62,7 @@ class RenderGraphRuntime
 {
 public:
 	/** @brief Where in the frame an epoch runs. Each epoch runs every pass, so a pass records work only in its own
-	*  segment (CurrentSegment) and includes it in its revision. */
+	*  segment and includes it in its revision. */
 	enum class Segment : std::uint32_t
 	{
 		ZPrepass,      // Drawcall Limit Fix's depth, inside Main::RenderDepth after the world's depth draws, before kPOST_ZPREPASS_COPY
@@ -198,10 +198,6 @@ public:
 		std::uint64_t epochs = 0;
 	};
 	const EpochCpuTotals& RenderThreadEpochTotals() const { return epochTotals; }
-
-	/** @brief The segment of the epoch being executed (valid while passes prepare and record). */
-	Segment CurrentSegment() const { return segment; }
-
 
 	/** @brief Render thread, at the frame's end, before the present: shader hot reload's owner point, and where finished releases are freed. */
 	void ServiceFrameEnd();
@@ -414,7 +410,6 @@ private:
 	std::uint64_t pipelineGenerationRaised = 0;     // the last ShaderGeneration that ServicePipelineReload wrote. Render thread
 	double reloadProgressLoggedAt = 0.0;           // the running reload's age at its last progress line. Render thread
 	std::uint64_t definesRevisionSeen = 0;          // State's defines revision at ServicePipelineReload's last call. Render thread
-	Segment segment = Segment::Count;
 	bool attempted = false;
 	FrameConfig frameConfig;  // ConfigureFrame's (frameConfigured)
 	bool frameConfigured = false;

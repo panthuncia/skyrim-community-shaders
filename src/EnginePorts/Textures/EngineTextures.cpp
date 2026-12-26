@@ -10,7 +10,6 @@
 
 #include "Globals.h"
 #include "RenderGraph/Native/NativeInterop.h"
-#include "EnginePorts/Tripwire/GuestDevice.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/ImageRegistry.h"
 #include "RenderGraph/Relocation/Holders.h"
@@ -282,25 +281,22 @@ namespace RenderGraph::Engine::Textures
 			return fail(g_loggedView, "the D3D11 texture did not take private data");
 		}
 
-		// Handles only once every engine bind goes through the guest context.
 		winrt::com_ptr<ID3D11Resource> textureHandle;
 		winrt::com_ptr<ID3D11ShaderResourceView> viewHandle;
-		if (Tripwire::GuestContextInstalled()) {
-			Tripwire::Options options;
-			options.name = a_info.name;
-			options.graph = record->graph;
-			options.owner = record;
-			if (a_info.Is3D()) {
-				D3D11_TEXTURE3D_DESC desc3D{ a_info.width, a_info.height, a_info.depthOrArraySize, a_info.MipCount(), a_info.format, D3D11_USAGE_DEFAULT,
-					a_info.bindFlags, 0, a_info.miscFlags };
-				textureHandle.copy_from(Tripwire::CreateTexture3D(desc3D, options, texture.as<ID3D11Texture3D>().get()).get());
-			} else {
-				textureHandle.copy_from(Tripwire::CreateTexture2D(record->desc, options, texture.as<ID3D11Texture2D>().get()).get());
-			}
-			options.name = a_info.name + " SRV";
-			viewHandle = Tripwire::CreateShaderResourceView(textureHandle.get(), a_info.srv, options, view.get());
-			g_handles.fetch_add(1, std::memory_order_relaxed);
+		Tripwire::Options options;
+		options.name = a_info.name;
+		options.graph = record->graph;
+		options.owner = record;
+		if (a_info.Is3D()) {
+			D3D11_TEXTURE3D_DESC desc3D{ a_info.width, a_info.height, a_info.depthOrArraySize, a_info.MipCount(), a_info.format, D3D11_USAGE_DEFAULT,
+				a_info.bindFlags, 0, a_info.miscFlags };
+			textureHandle.copy_from(Tripwire::CreateTexture3D(desc3D, options, texture.as<ID3D11Texture3D>().get()).get());
+		} else {
+			textureHandle.copy_from(Tripwire::CreateTexture2D(record->desc, options, texture.as<ID3D11Texture2D>().get()).get());
 		}
+		options.name = a_info.name + " SRV";
+		viewHandle = Tripwire::CreateShaderResourceView(textureHandle.get(), a_info.srv, options, view.get());
+		g_handles.fetch_add(1, std::memory_order_relaxed);
 
 		{
 			std::unique_lock lock(g_registryMutex);
