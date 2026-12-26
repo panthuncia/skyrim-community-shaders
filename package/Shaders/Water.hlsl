@@ -41,7 +41,6 @@ VS_OUTPUT UnderwaterMaskVertex(VS_INPUT input)
 }
 
 #		if defined(CS_ORG_BINDLESS)
-#			if defined(__spirv__)
 // The draw's geometry (ImageSpace.cpp, TakeDraw): FrameSrv and FrameOffset the vertex buffer's view ref, FrameSize and Source the
 // 16-bit index buffer's, Padding the vertex stride (low 16 bits) and the first index (high 16 bits). The position is the vertex's
 // first attribute, four floats.
@@ -57,14 +56,6 @@ VS_INPUT PullUnderwaterMaskVertex(uint a_vertexID)
 	input.Position = asfloat(DeviceLoad(uint4, DeviceRefAdd(vertices, index * stride)));
 	return input;
 }
-#			else
-// The D3D12 build has no vertex pulling yet: it compiles, and draws nothing.
-VS_INPUT PullUnderwaterMaskVertex(uint a_vertexID)
-{
-	VS_INPUT input = (VS_INPUT)0;
-	return input;
-}
-#			endif
 
 VS_OUTPUT main(uint a_vertexID: SV_VertexID)
 {
