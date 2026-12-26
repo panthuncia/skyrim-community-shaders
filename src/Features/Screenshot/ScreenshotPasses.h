@@ -7,8 +7,8 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <span>
 #include <string_view>
-#include <vector>
 
 namespace DirectX
 {
@@ -50,14 +50,18 @@ public:
 		bool repeat = false;
 	};
 
-	/** @brief Rows rowPitch bytes apart. */
+	/** @brief Rows rowPitch bytes apart, in the mapped readback buffer itself. The buffer is taken again once every copy of hold is gone. */
 	struct Pixels
 	{
-		std::vector<std::byte> data;
+		std::span<const std::byte> data;
+		std::shared_ptr<const void> hold;
 		std::uint32_t rowPitch = 0;
 		std::uint32_t width = 0;
 		std::uint32_t height = 0;
 		Frame frame;
+
+		/** @brief Copies the bytes, so the buffer is free at once. For a burst, whose frames come faster than the lane saves them. */
+		void Own();
 	};
 
 	/** @brief Called on the render thread from Poll. Empty data means the capture was lost: its copy never ran or its readback failed. */

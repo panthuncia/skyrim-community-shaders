@@ -3,6 +3,7 @@
 #include <DirectXTex.h>
 
 #include <cstring>
+#include <vector>
 
 bool ScreenshotPasses::Crop(const Pixels& a_pixels, std::uint32_t a_x, std::uint32_t a_y, std::uint32_t a_width, std::uint32_t a_height, DXGI_FORMAT a_format,
 	DirectX::ScratchImage& a_image)
@@ -25,6 +26,13 @@ bool ScreenshotPasses::Crop(const Pixels& a_pixels, std::uint32_t a_x, std::uint
 	for (std::size_t row = 0; row < a_height; ++row)
 		std::memcpy(destImage->pixels + row * destImage->rowPitch, source + (a_y + row) * a_pixels.rowPitch, rowBytes);
 	return true;
+}
+
+void ScreenshotPasses::Pixels::Own()
+{
+	auto bytes = std::make_shared<const std::vector<std::byte>>(data.begin(), data.end());
+	data = *bytes;
+	hold = std::move(bytes);
 }
 
 // volk must precede every Vulkan header in this translation unit.
@@ -212,6 +220,8 @@ struct ScreenshotPasses::Impl
 	std::uint64_t nextId = 0;
 	std::vector<std::shared_ptr<Request>> outstanding;  // taken, not read back yet
 	std::size_t ring = kBuffers;                        // readback buffers SetSource makes (SetRing)
+	// Buffers whose mapped bytes a capture's pixels still show (Pixels::hold). The render thread unmaps one once nobody else holds it.
+	std::vector<std::shared_ptr<const std::shared_ptr<org::Buffer>>> lent;
 
 	// The pre-UI clean scene: kFRAMEBUFFER's copy at the FrameGeneration anchor.
 	std::shared_ptr<CleanScene> clean;
@@ -363,10 +373,12 @@ bool ScreenshotPasses::SetSource(const Source& a_source)
 namespace
 {
 	/** @brief kNoBuffer when none is free. */
-	std::size_t FreeBuffer(const Shared& a_shared, const std::vector<std::shared_ptr<Request>>& a_outstanding)
+	std::size_t FreeBuffer(const Shared& a_shared, const std::vector<std::shared_ptr<Request>>& a_outstanding,
+		const std::vector<std::shared_ptr<const std::shared_ptr<org::Buffer>>>& a_lent)
 	{
 		for (std::size_t i = 0; i < a_shared.buffers.size(); ++i)
-			if (std::ranges::none_of(a_outstanding, [&](const std::shared_ptr<Request>& a_request) { return a_request->buffer == i; }))
+			if (std::ranges::none_of(a_outstanding, [&](const auto& a_request) { return a_request->buffer == i; }) &&
+				std::ranges::none_of(a_lent, [&](const auto& a_buffer) { return *a_buffer == a_shared.buffers[i]; }))
 				return i;
 		return kNoBuffer;
 	}
@@ -412,7 +424,7 @@ ScreenshotPasses::Taken ScreenshotPasses::Capture(const Source& a_source, OnPixe
 		return inFlight ? Taken::Busy : Taken::Unsupported;
 	if (shared.armed)
 		return Taken::Busy;
-	const auto buffer = FreeBuffer(shared, state.outstanding);
+	const auto buffer = FreeBuffer(shared, state.outstanding, state.lent);
 	if (buffer == kNoBuffer)
 		return Taken::Busy;
 	auto request = std::make_shared<Request>();
@@ -446,6 +458,14 @@ void ScreenshotPasses::Poll()
 		Shared& shared;
 		~Next() { ++shared.points; }
 	} next{ shared };
+	std::erase_if(state.lent, [](const auto& a_buffer) {
+		if (a_buffer.use_count() != 1)
+			return false;
+		// The lane's last read came before it let go.
+		std::atomic_thread_fence(std::memory_order_acquire);
+		(*a_buffer)->GetAPIResource().Unmap(0, 0);
+		return true;
+	});
 	TryTake(shared);
 	std::vector<std::shared_ptr<Request>> lost;
 	std::erase_if(state.outstanding, [&](const std::shared_ptr<Request>& a_request) {
@@ -487,9 +507,8 @@ void ScreenshotPasses::Poll()
 		pixels.height = request->height;
 		pixels.frame = request->frame;
 		const auto size = std::size_t(request->rowPitch) * request->height;
-		pixels.data.resize(size);
-		std::memcpy(pixels.data.data(), mapped, size);
-		buffer->GetAPIResource().Unmap(0, 0);
+		pixels.data = { static_cast<const std::byte*>(mapped), size };
+		pixels.hold = state.lent.emplace_back(std::make_shared<const std::shared_ptr<org::Buffer>>(buffer));
 		logger::debug("[ORG] Screenshot: capture {} read back ({}x{}, {} bytes) after {} capture points", request->id, pixels.width, pixels.height, size,
 			shared.points - request->armedAt);
 		request->onPixels(std::move(pixels));

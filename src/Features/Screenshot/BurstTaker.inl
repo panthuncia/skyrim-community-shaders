@@ -127,6 +127,7 @@ namespace ScreenshotBurst
 			shared->burst->frame.frame = a_pixels.frame;
 			++shared->burst->burst->handed;
 			shared->readback = std::move(a_pixels);
+			shared->readback.Own();
 			try {
 				a_feature.EnqueueScreenshot(std::move(*shared));
 			} catch (const std::exception& e) {
