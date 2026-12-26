@@ -118,8 +118,7 @@ uint2 OutFrameLastTexel()
 * accumulation scratch, the history and the blur's inputs, and at full resolution the outputs and the scratch too. It
 * is the render size (FrameDim, which C++ sets to the exact render size) shifted down by RES_MIP, as ScreenSpaceGIPasses'
 * InternalSize makes them. INTERNAL_FRAME_SCALE maps a UV over the internal frame to a UV of these textures, as
-* OUT_FRAME_SCALE does for display-size ones. The inputs and the working depth stay display size and are read through
-* frameScale.
+* OUT_FRAME_SCALE does for render-size ones. The inputs and the working depth are render size.
 */
 #define INTERNAL_TEX_DIM float2(max(uint2(SsgiFrame.FrameDim) >> RES_MIP, 1))
 #define RCP_INTERNAL_TEX_DIM (1.0 / INTERNAL_TEX_DIM)
@@ -132,6 +131,12 @@ uint2 OutFrameLastTexel()
 bool InsideInternalMip(uint2 texel, uint mip)
 {
 	return all(texel < max(uint2(INTERNAL_TEX_DIM) >> mip, 1));
+}
+
+/** Whether a texel lies inside a mip of the working depth, which is render size. */
+bool InsideDepthMip(uint2 texel, uint mip)
+{
+	return all(texel < max(uint2(SsgiFrame.TexDim) >> mip, 1));
 }
 
 /**

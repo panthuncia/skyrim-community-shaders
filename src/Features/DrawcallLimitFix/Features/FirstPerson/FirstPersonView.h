@@ -20,12 +20,12 @@ namespace DCLF::Features::FirstPerson
 		std::uint32_t slots = 0, pipelinesReady = 0;
 		bool latch = false;
 		std::uint32_t latchFrame = ~0u;
-		// World space. previous is last frame's camera, for the motion vectors.
+		// World space. previous is the camera of the render previousRender (FrameView::RenderSerial), for the motion vectors.
 		std::array<std::byte, Draws::kViewBlockBytes> perFrame{};
 		std::array<float, 16> viewProj{};
 		RE::NiPoint3 eye;
 		Draws::PreviousCamera previous;
-		bool havePrevious = false;
+		std::uint64_t previousRender = ~0ull;
 		// The frame whose depth epoch built the sequences the colour epoch draws.
 		std::uint32_t depthFrame = ~0u;
 		// Since the last report.

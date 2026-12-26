@@ -7,6 +7,9 @@
 #include "Section.h"
 
 #include <chrono>
+#include <filesystem>
+#include <string>
+#include <vector>
 
 namespace Diagnostics::Capture
 {
@@ -66,6 +69,38 @@ namespace Diagnostics::Capture
 		/** @brief Notes the answers of a_section that did not come, and forgets them. */
 		void NoteLate(Running& a_section);
 	};
+
+	/** @brief A path that names the user, and what stands in for it. */
+	struct PrivatePath
+	{
+		std::wstring path;
+		std::string name;
+	};
+
+	/** @brief Replaces paths in a text, whatever their letters' case, encoding (UTF-8, code page, UTF-16), slashes and JSON escaping. */
+	class Redaction
+	{
+	public:
+		explicit Redaction(const std::vector<PrivatePath>& a_paths);
+		std::string operator()(std::string a_text) const;
+
+	private:
+		struct Spelling
+		{
+			std::string text;  // lower case
+			std::string with;
+		};
+		std::vector<Spelling> spellings;
+	};
+
+	/** @brief Lower case of the ASCII letters only, so that it works on every encoding and keeps each byte's place. */
+	std::string Lower(std::string a_text);
+	/** @brief A path for text: path::string() gives the code page's bytes, and throws on a name outside it. */
+	inline std::string Utf8(const std::filesystem::path& a_path)
+	{
+		const auto text = a_path.u8string();
+		return { text.begin(), text.end() };
+	}
 
 	const Host& TheHost();
 	/** @brief Posts a_job to a_thread. False when it will not run. */

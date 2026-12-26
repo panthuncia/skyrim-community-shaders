@@ -55,7 +55,7 @@ namespace Diagnostics::Sections
 				on = globals::features::cameraLatencyFix.loaded && CameraLatency::InputTap::Installed();
 				if (!on) {
 					for (const auto* name : { "start/late-look.txt", "end/late-look.txt" })
-						a_context.Note(name, "skipped: late look is not installed (Camera Latency Fix off, or not the native renderer)");
+						a_context.Note(name, "skipped: late look is not installed (Camera Latency Fix is off)");
 					return;
 				}
 				LateLook::BeginTrace();

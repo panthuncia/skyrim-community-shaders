@@ -1,7 +1,5 @@
 #pragma once
 
-// Only built with the render graph.
-
 #include <cstddef>
 #include <cstdint>
 #include <functional>

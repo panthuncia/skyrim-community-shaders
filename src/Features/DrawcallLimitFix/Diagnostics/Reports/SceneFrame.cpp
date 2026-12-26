@@ -10,7 +10,9 @@
 #include "SceneRenderer/Observe/Spread.h"
 #include "SceneRenderer/Scene/Coordinator/Internal.h"
 
-// The render thread's scene lines, and the lines at the gate releases' point.
+#include <sstream>
+
+// The render thread's scene lines, and the game half's lines at the gate releases' point.
 
 namespace DCLF::Reports
 {
@@ -35,44 +37,57 @@ namespace DCLF::Reports
 			ss = {};
 		}
 		Extensions::ReportTextAt(Api::ReportPoint::SceneFrame, text);
-		auto& captureNs = V::captureNs();
-		auto& categoryCaptureNs = V::categoryCaptureNs();
-		auto& categoryCapturesMade = V::categoryCapturesMade();
-		auto& captureFrames = V::captureFrames();
-		auto& categoryMirrorCaptures = V::categoryMirrorCaptures();
-		auto& categoryMirrorRecords = V::categoryMirrorRecords();
-		if (captureFrames) {
-			const auto unscoped = FrameGlobals::TakeUnscopedReads();
-			text += fmt::format(
-				"[DCLF] frame capture (6e F2): render thread {:.1f} us/frame for the globals, {:.1f} us/frame for the categories ({} captures made; {} subtrees the "
-				"mirror lacked captured, {} records); {} reads off the render owner and outside a game half with no frame's capture bound{}\n",
-				static_cast<double>(captureNs) / 1000.0 / captureFrames, static_cast<double>(categoryCaptureNs) / 1000.0 / captureFrames, categoryCapturesMade, categoryMirrorCaptures,
-				categoryMirrorRecords, unscoped, unscoped ? " <- CAPTURE" : " <- OK");
-			captureNs = categoryCaptureNs = categoryCapturesMade = captureFrames = 0;
-			categoryMirrorCaptures = categoryMirrorRecords = 0;
-			// What only the held captures keep alive.
-			Diagnostics::SoleHolds pins, nodes, roots;
-			for (const auto& capture : V::categoryCapturesHeld()) {
-				for (const auto& pin : capture->pins)
-					pins.Add(pin.get());
-				for (const auto& node : capture->held)
-					nodes.Add(node.get());
-				for (const auto& [key, root] : capture->roots)
-					roots.Add(root.root.get());
-			}
-			text += fmt::format("[DCLF] category captures held: {} (generations {}..{}); {}; {}; {}\n", V::categoryCapturesHeld().size(),
-				V::categoryCapturesHeld().empty() ? 0 : V::categoryCapturesHeld().front()->generation,
-				V::categoryCapturesHeld().empty() ? 0 : V::categoryCapturesHeld().back()->generation, pins.Text("pins"), nodes.Text("category nodes"),
-				roots.Text("roots"));
-		}
 		return text;
+	}
+
+	namespace
+	{
+		/** @brief What the game half keeps of its captures, newline-terminated. */
+		std::string CaptureLines()
+		{
+			std::string text;
+			auto& captureNs = V::captureNs();
+			auto& categoryCaptureNs = V::categoryCaptureNs();
+			auto& categoryCapturesMade = V::categoryCapturesMade();
+			auto& captureFrames = V::captureFrames();
+			auto& categoryMirrorCaptures = V::categoryMirrorCaptures();
+			auto& categoryMirrorRecords = V::categoryMirrorRecords();
+			if (captureFrames) {
+				text += fmt::format(
+					"[DCLF] frame capture: game half {:.1f} us/frame for the globals, {:.1f} us/frame for the categories ({} captures made; {} subtrees the "
+					"mirror lacked captured, {} records)\n",
+					static_cast<double>(captureNs) / 1000.0 / captureFrames, static_cast<double>(categoryCaptureNs) / 1000.0 / captureFrames, categoryCapturesMade, categoryMirrorCaptures,
+					categoryMirrorRecords);
+				captureNs = categoryCaptureNs = categoryCapturesMade = captureFrames = 0;
+				categoryMirrorCaptures = categoryMirrorRecords = 0;
+				// What only the held captures keep alive.
+				Diagnostics::SoleHolds pins, nodes, roots;
+				for (const auto& capture : V::categoryCapturesHeld()) {
+					for (const auto& pin : capture->pins)
+						pins.Add(pin.get());
+					for (const auto& node : capture->held)
+						nodes.Add(node.get());
+					for (const auto& [key, root] : capture->roots)
+						roots.Add(root.root.get());
+				}
+				text += fmt::format("[DCLF] category captures held: {} (generations {}..{}); {}; {}; {}\n", V::categoryCapturesHeld().size(),
+					V::categoryCapturesHeld().empty() ? 0 : V::categoryCapturesHeld().front()->generation,
+					V::categoryCapturesHeld().empty() ? 0 : V::categoryCapturesHeld().back()->generation, pins.Text("pins"), nodes.Text("category nodes"),
+					roots.Text("roots"));
+			}
+			return text;
+		}
 	}
 
 	void GateReleases(std::uint32_t a_frame)
 	{
-		// Gate release lines once a report window. The render thread sees each frame number once.
+		// Once a report window. The game half sees each frame number once.
 		static Crossing crossing;
-		if (crossing.Due(a_frame))
-			Extensions::ReportLinesAt(Api::ReportPoint::GateReleases, a_frame);
+		if (!crossing.Due(a_frame))
+			return;
+		std::istringstream lines(CaptureLines());
+		for (std::string line; std::getline(lines, line);)
+			logger::info("{}", line);
+		Extensions::ReportLinesAt(Api::ReportPoint::GateReleases, a_frame);
 	}
 }

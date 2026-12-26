@@ -1,9 +1,10 @@
 #include "MoonTexture.h"
 
+#include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/Async/Lanes.h"
+#include "Utils/ThreadSide.h"
 
 #include <DirectXTex.h>
-#include <mutex>
 #include <unordered_map>
 
 namespace
@@ -74,29 +75,34 @@ namespace
 		bool linearLighting = false;
 	};
 
-	/** @brief The measurements by mode and path, and the lane that makes them. */
+	/** @brief A finished measurement, on its way back to the render side. */
+	struct MeasuredMean
+	{
+		MeasureJob job;
+		std::optional<float3> color;
+	};
+
+	/** @brief The measurements by mode and path, which the render side owns, and the lane that makes them. */
 	struct MeanCache
 	{
-		std::mutex mutex;
+		RenderGraph::Frame::EventQueue<MeasuredMean, 16> finished;                // the lane's results, taken at the next request
 		std::array<std::unordered_map<std::string, MoonTexture::Mean>, 2> means;  // a queued path holds a mean that is not ready
 		RenderGraph::Frame::JobLane<MeasureJob>* lane = nullptr;                  // made on first use, lives as long as the process
 	};
 
 	MeanCache& Cache()
 	{
-		static MeanCache s_cache;
+		static auto& s_cache = *new MeanCache;  // never destroyed: the lane may still post at exit
 		return s_cache;
 	}
 
-	/** @brief Runs one measurement on the lane and stores it. */
+	/** @brief Runs one measurement on the lane and posts it. */
 	void RunMeasure(MeasureJob& a_job)
 	{
 		const auto mean = Measure(a_job.resourcePath, a_job.linearLighting);
 		if (!mean)
 			logger::warn("[Physical Sky] Cannot read moon texture '{}'; its disc falls back to vanilla brightness", a_job.resourcePath);
-		auto& cache = Cache();
-		std::scoped_lock lock(cache.mutex);
-		cache.means[a_job.linearLighting][a_job.resourcePath] = { .ready = true, .color = mean };
+		Cache().finished.Push({ std::move(a_job), mean });
 	}
 }
 
@@ -105,21 +111,18 @@ MoonTexture::Mean MoonTexture::GetMeanColor(std::string_view path, bool linearLi
 	if (path.empty())
 		return { .ready = true };
 
-	auto resourcePath = ResourcePath(path);
+	ThreadSide::ExpectRender("the moon textures' means");
 	auto& cache = Cache();
-	{
-		std::scoped_lock lock(cache.mutex);
-		auto& means = cache.means[linearLighting];
-		if (const auto found = means.find(resourcePath); found != means.end())
-			return found->second;
-		means.emplace(resourcePath, Mean{});
-		// Reading an archive blocks on the disk, so the decode runs on the streaming lane.
-		if (!cache.lane)
-			cache.lane = new RenderGraph::Frame::JobLane<MeasureJob>({ "Physical Sky moon textures", RenderGraph::Frame::Executor::Streaming }, RunMeasure);
-	}
-	if (!cache.lane->Post(MeasureJob{ resourcePath, linearLighting })) {
-		std::scoped_lock lock(cache.mutex);
-		cache.means[linearLighting][resourcePath] = { .ready = true };
-	}
-	return {};
+	cache.finished.Drain([&](MeasuredMean&& a_mean) {
+		cache.means[a_mean.job.linearLighting][a_mean.job.resourcePath] = { .ready = true, .color = a_mean.color };
+	});
+	const auto [found, added] = cache.means[linearLighting].try_emplace(ResourcePath(path));
+	if (!added)
+		return found->second;
+	// Reading an archive blocks on the disk, so the decode runs on the streaming lane.
+	if (!cache.lane)
+		cache.lane = new RenderGraph::Frame::JobLane<MeasureJob>({ "Physical Sky moon textures", RenderGraph::Frame::Executor::Streaming }, RunMeasure);
+	if (!cache.lane->Post(MeasureJob{ found->first, linearLighting }))
+		found->second.ready = true;
+	return found->second;
 }

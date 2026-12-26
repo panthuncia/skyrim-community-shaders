@@ -55,8 +55,8 @@
 #include <vector>
 
 /**
-* @brief Shared by the frame revision's files (Revision.cpp and Revision*.cpp): the revision's slots, the requests and the prepared
-* revision, the fragment sources' state, the coordinator, and the helpers more than one of them uses. Only those files include it.
+* @brief Shared by the frame revision's files (Revision.cpp and Revision*.cpp): the requests and the prepared
+* revision, the fragment source's state, the coordinator, and the helpers more than one of them uses. Only those files include it.
 */
 namespace RenderGraph::Frame::Revision
 {
@@ -72,25 +72,6 @@ namespace RenderGraph::Frame::Revision
 		};
 
 		VersionsAdoptedListeners& VersionsAdopted();
-
-		// The revision's fragments. Inputs hold the variables' snapshot. Input waits hold the work
-		// outside the frame that changed variables need (RegisterInputProducer), such as a swap chain replacement.
-		inline constexpr std::uint32_t kRevisionInputs = 0;
-		inline constexpr std::uint32_t kRevisionTextures = 1;
-		inline constexpr std::uint32_t kRevisionBuffers = 2;
-		inline constexpr std::uint32_t kRevisionBuilds = 3;
-		inline constexpr std::uint32_t kRevisionRecordings = 4;
-		inline constexpr std::uint32_t kRevisionInputWaits = 5;
-		// Each fragment source's fragments: its fragment, then the buffer set its recordings name. They
-		// inherit like the others, so a revision of CS stages keeps a source's adopted fragment and a fragment alone keeps the rest.
-		inline constexpr std::uint32_t kRevisionFragmentSlots = 6;
-		inline constexpr std::uint32_t kRevisionSlots = kRevisionFragmentSlots + 2 * kMaxFragmentSources;
-
-		constexpr std::uint32_t FragmentSlot(FragmentSourceId a_source) { return kRevisionFragmentSlots + 2 * a_source; }
-		constexpr std::uint32_t FragmentBuffersSlot(FragmentSourceId a_source) { return kRevisionFragmentSlots + 2 * a_source + 1; }
-
-		// Segment values a source may own. RenderGraphRuntime::Segment has fewer.
-		inline constexpr std::uint32_t kMaxSegments = 256;
 
 		/** @brief A declared texture's newest extent, held by its twin's Alive() token since the twin may go first. */
 		struct ExtentRequest
@@ -138,7 +119,7 @@ namespace RenderGraph::Frame::Revision
 			GraphResources::StructuredBuffer* twin = nullptr;  // a declared buffer's twin, which takes the version at adoption
 		};
 
-		/** @brief The value of the buffers fragment: names its buffers' pending versions to the recordings made for the revision. */
+		/** @brief A revision's buffers. Names their pending versions to the recordings made for the revision. */
 		class RevisionBuffers final : public org::IResourceVersions
 		{
 		public:
@@ -156,49 +137,12 @@ namespace RenderGraph::Frame::Revision
 			std::vector<RevisionBuffer> buffers;
 		};
 
-		/** @brief The value of the inputs fragment: the variables' values the revision started with. */
-		struct RevisionInputs
-		{
-			std::shared_ptr<const org::services::VariableSnapshot> variables;
-		};
-
 		/** @brief One input a revision waits for, from a variable's producer. */
 		struct RevisionInputWait
 		{
 			std::string variable;
 			InputWait wait;
 			bool ready = false;
-		};
-
-		/** @brief The value of the input waits fragment: what adoption runs for each input. */
-		struct RevisionInputWaits
-		{
-			std::vector<std::function<void()>> adopt;
-		};
-
-		/** @brief The value of the builds fragment: the staged builds the revision attaches. */
-		struct RevisionBuilds
-		{
-			std::vector<std::uint32_t> epochs;
-		};
-
-		/** @brief The value of the recordings fragment. */
-		struct RevisionMemberRecordings
-		{
-			std::shared_ptr<FrameAnchors::RevisionRecordings> recordings;
-		};
-
-		/** @brief The value of a source's fragment slot. It names the fragment, and the source owns it. */
-		struct RevisionSourceFragment
-		{
-			std::uint64_t serial = 0;
-			std::uint64_t frameVersions = 0;
-		};
-
-		/** @brief The value of a source's buffers slot: the serial of the source's buffer set its recordings name. */
-		struct RevisionSourceBuffers
-		{
-			std::uint64_t serial = 0;
 		};
 
 		/** @brief One revision: what the render thread planned, what the lane made of it, and its recordings. */
@@ -221,9 +165,8 @@ namespace RenderGraph::Frame::Revision
 			// The newest variables when it started, and the names of those changed since the revision before.
 			std::shared_ptr<const org::services::VariableSnapshot> variables;
 			std::string changedVariables;
-			// What its variable changes need outside the frame, and the fragment that resolves once all of it is ready.
+			// What its variable changes need outside the frame.
 			std::vector<RevisionInputWait> inputWaits;
-			std::shared_ptr<org::async::RevisionFragment> inputWaitsFragment;
 			// The newest pipeline generation an input wait needs every graph at (InputWait::pipelineGeneration), 0 for none.
 			std::uint64_t pipelineGeneration = 0;
 			// The stage builds its declared clients' registrations need (Frame/Declare.h).
@@ -252,8 +195,8 @@ namespace RenderGraph::Frame::Revision
 			std::shared_ptr<const org::services::ComposedVersions> versionSet;
 			std::shared_ptr<FrameAnchors::RevisionRecordings> recordings;
 			std::vector<std::uint32_t> others;  // closure epochs that are not CS stages
-			// A bit per fragment source with epochs among others. Each records a fragment against versionSet, adopted with it.
-			std::uint32_t sourceMembers = 0;
+			// Whether the fragment source has epochs among others. It records a fragment against versionSet, adopted with it.
+			bool sourceMember = false;
 			std::uint32_t recordingCount = 0;
 			// Render thread: whether the builds for its reshapes were asked for, and the epochs asked.
 			bool reshapeBuildsAsked = false;
@@ -303,8 +246,6 @@ namespace RenderGraph::Frame::Revision
 			std::shared_ptr<const void> payload;
 		};
 
-		std::array<std::uint8_t, kMaxSegments> MakeSegmentSources();
-
 		struct Coordinator
 		{
 			bool installed = false;
@@ -320,11 +261,8 @@ namespace RenderGraph::Frame::Revision
 			std::uint64_t textureFirstInput = 0;
 			// Under bufferMutex. An entry goes when its buffer does (ReleaseRetired).
 			std::map<const void*, AdoptedPayloadEntry> adoptedPayloads;
-			// The fragment sources, registered before the first frame and read without a lock after.
-			std::array<std::unique_ptr<SourceState>, kMaxFragmentSources> sources;
-			std::uint32_t sourceCount = 0;
-			// The source of each segment, kMaxFragmentSources for none.
-			std::array<std::uint8_t, kMaxSegments> segmentSource = MakeSegmentSources();
+			// The fragment source, or null. Registered before the first frame and read without a lock after.
+			std::unique_ptr<SourceState> source;
 			// Render thread from here.
 			std::map<GraphResources::Resource*, ExtentRequest> extents;
 			std::uint64_t extentSerial = 0;
@@ -349,7 +287,6 @@ namespace RenderGraph::Frame::Revision
 			std::mutex heldMutex;
 			std::vector<HeldVersion> held;
 			std::uint64_t heldPublished = 0;  // the frame of the last publication
-			std::unique_ptr<org::async::RevisionAssembler> assembler = std::make_unique<org::async::RevisionAssembler>(kRevisionSlots);
 			std::uint64_t adoptedLines = 0;
 			// Which frame placements follow from a size change. Only where the driver needs its slots kept.
 			org::runtime::SizeChangeMoves sizeMoves;
@@ -363,25 +300,24 @@ namespace RenderGraph::Frame::Revision
 		Coordinator& GetCoordinator();
 		std::string ExtentText(const Extent& a_extent);
 
-		// --- Fragment sources and their fragments (RevisionFragments.cpp) ---
+		// --- The fragment source and its fragments (RevisionFragments.cpp) ---
 
 		std::string EpochText(std::uint32_t a_epoch);
-		void NoteSourceMembers(const Coordinator& a_coordinator, PreparedRevision& a_revision);
-		bool HasSourceMember(const PreparedRevision* a_revision, FragmentSourceId a_source);
+		void NoteSourceMember(const Coordinator& a_coordinator, PreparedRevision& a_revision);
 		RenderGraph::BuildManager& RequireBuilds(std::string_view a_what);
-		std::optional<Fragment> TakePosted(Coordinator& a_coordinator, FragmentSourceId a_source, std::optional<Fragment> a_fragment);
+		std::optional<Fragment> TakePosted(Coordinator& a_coordinator, std::optional<Fragment> a_fragment);
 		std::vector<std::uint32_t> ReshapeClosure(const PreparedRevision& a_revision);
 		bool FragmentOnReshapeBuilds(const PreparedRevision& a_revision, const Fragment& a_fragment);
 		bool AttachLayoutBuilds(Coordinator& a_coordinator, PreparedRevision& a_revision, std::string& a_why);
-		bool AttachFragmentBuilds(SourceState& a_state, Fragment& a_fragment);
-		void SetFragment(org::async::RevisionAssembler::Draft& a_draft, FragmentSourceId a_source, const Fragment& a_fragment);
-		void InstallFragment(SourceState& a_state, const Fragment& a_fragment);
-		bool AdoptAlone(Coordinator& a_coordinator, FragmentSourceId a_source, std::optional<Fragment>& a_fragment);
+		bool AttachFragmentBuilds(Coordinator& a_coordinator, Fragment& a_fragment);
+		void InstallFragment(const Coordinator& a_coordinator, const Fragment& a_fragment);
+		void AdoptAlone(Coordinator& a_coordinator, std::optional<Fragment>& a_fragment);
 		bool FragmentPinned(const Fragment& a_fragment, std::uint64_t a_generation);
-		void DropHeldFragments(Coordinator& a_coordinator, std::string_view a_why);
+		void DropHeldFragment(Coordinator& a_coordinator, std::string_view a_why);
 
 		// --- Inputs and the lane's preparation (RevisionPrepare.cpp) ---
 
+		std::vector<const org::IVersionedResource*> ChangedSlots(const PreparedRevision& a_revision, std::vector<std::shared_ptr<org::VersionedBuffer>>& a_held);
 		void NoteNewInput(Coordinator& a_coordinator);
 		void OnExtent(GraphResources::Resource& a_twin, const Extent& a_extent, bool a_renew);
 		void OnBufferElements(Coordinator& a_coordinator, GraphResources::StructuredBuffer& a_buffer, std::uint32_t a_elements, bool a_zero,

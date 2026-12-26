@@ -2,12 +2,13 @@
 
 // The scene side of the LOD gates, as a coordinator component. LodGates.h has the engine side.
 // A gate opens when its swap event arrives. The commit holds back its incoming geometries until all of them are ready,
-// then flips it. The render thread releases the flip when it adopts that publication.
+// then flips it. The game half releases the flip when it adopts that publication.
 // See dclf-architecture.md, "LOD gates: the scene side".
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/CoordinatorComponents.h"
 #include "SceneRenderer/Api/Feature.h"
+#include "SceneRenderer/Scene/Model/Tables.h"  // kNoObjectSlot
 
 #include <ankerl/unordered_dense.h>
 
@@ -26,11 +27,7 @@ namespace DCLF::Features::Lod::Gates
 	inline Api::CoordinatorComponentId component;
 	inline Api::EngineChannelId channel;
 
-	/** @brief Steady clock in ns, and a span on it in ms (0 without a start). */
-	inline std::uint64_t GateNowNs()
-	{
-		return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
-	}
+	/** @brief A span of Util::SteadyNowNs in ms (0 without a start). */
 	inline double GateMs(std::uint64_t a_from, std::uint64_t a_to)
 	{
 		return a_from && a_to > a_from ? static_cast<double>(a_to - a_from) / 1.0e6 : 0.0;
@@ -41,7 +38,7 @@ namespace DCLF::Features::Lod::Gates
 	{
 		std::uint64_t token = 0;
 		std::uint64_t requestNs = 0, flipNs = 0;
-		std::uint32_t requestFrame = 0, flipFrame = 0;  // render thread frames
+		std::uint32_t requestFrame = 0, flipFrame = 0;  // scene steps
 	};
 
 	inline constexpr std::uint8_t kGateIncoming = 1, kGateOutgoing = 2;
@@ -62,8 +59,6 @@ namespace DCLF::Features::Lod::Gates
 		std::uint64_t flipNs = 0;
 		std::uint32_t flipFrame = 0;
 	};
-	/** @brief Must match Core's kNoObjectSlot. */
-	inline constexpr std::uint32_t kNoSlot = ~0u;
 	struct GateTag
 	{
 		std::uint64_t token = 0;
@@ -102,10 +97,10 @@ namespace DCLF::Features::Lod::Gates
 		if (a_entry.leafWaiting || !a_entry.classified)
 			return false;
 		// No slot and no reason means the verdict has not been written yet.
-		if (a_entry.slot == kNoSlot && a_entry.layerSlot == kNoSlot)
+		if (a_entry.slot == kNoObjectSlot && a_entry.layerSlot == kNoObjectSlot)
 			return a_entry.reason != 0;
 		for (const std::uint32_t slot : { a_entry.slot, a_entry.layerSlot })
-			if (slot != kNoSlot)
+			if (slot != kNoObjectSlot)
 				if (const Api::ObservedState observed = a_observedOf(slot); observed.geometry != a_geometry || !observed.ready)
 					return false;
 		return true;
@@ -115,7 +110,7 @@ namespace DCLF::Features::Lod::Gates
 	inline GateState* StateOf(void* a_componentState) { return static_cast<GateState*>(a_componentState); }
 	inline bool IsGateMark(const Api::Mark& a_mark) { return a_mark.component.index == component.index; }
 
-	/** @brief Installs the engine hooks, then registers the rest only if they installed. */
+	/** @brief Installs the engine hooks, then registers the rest. */
 	void RegisterGates(Api::InstallContext& a_context);
 
 	/** @brief Creates the GateState. */
@@ -134,12 +129,12 @@ namespace DCLF::Features::Lod::Gates
 	void Forgot(const Api::CoordinatorComponentContext& a_context, const void* a_entry);
 
 	/**
-	 * @brief Render thread, at the frame's start before the culls. Calls LodGates::Flip for each flip the installed
+	 * @brief Game thread, in the game half. Calls LodGates::Flip for each flip the installed
 	 * publications carry, so the swap shows in the first frame whose claims cover it.
 	 */
 	void Adopt(const Api::AdoptionContext& a_context);
 
-	/** @brief Render thread. Taken by ReleaseLines. */
+	/** @brief Game thread, in the game half. Taken by ReleaseLines. */
 	struct ReleaseStats
 	{
 		std::uint64_t released = 0, refused = 0, beforeDrawing = 0;  // beforeDrawing: before DCLF's first covered frame
@@ -151,6 +146,6 @@ namespace DCLF::Features::Lod::Gates
 
 	/** @brief Empty while nothing happened. */
 	void GateLines(const Api::CoordinatorComponentContext& a_context, std::string& a_text);
-	/** @brief Render thread, once a report window. */
+	/** @brief Game thread, in the game half, once a report window. */
 	void ReleaseLines(std::uint32_t a_frame);
 }

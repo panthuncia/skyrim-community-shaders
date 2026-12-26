@@ -506,7 +506,23 @@ namespace DCLF::Integrations::InteriorSun::Openings
 		struct PassFrame
 		{
 			std::shared_ptr<const Resources> resources;
+			FrameAnchors::Texture::Size depth;  // of the depth the preparation binds
 		};
+
+		PassFrame FrameOf(const std::shared_ptr<const Resources>& a_resources, const org::PassPrepareContext& a_context)
+		{
+			return { a_resources, FrameAnchors::Texture("InteriorSun::OpeningShell", a_resources->depth->Versioned()).PreparedSize(a_context) };
+		}
+
+		/**
+		 * @brief The detection a recording's run holds, or null. A kept copy's run can still hold an earlier frame's after the grids'
+		 * memory went (Vars::InteriorSunOpeningsWork). That detection ran already.
+		 */
+		std::shared_ptr<const RunData> RunOf(const PassFrame& a_frame, const org::PassRecordContext& a_recording)
+		{
+			auto run = a_frame.resources->runs.Find(a_recording.Run());
+			return run && run->width <= a_frame.depth.width && run->height <= a_frame.depth.height ? run : nullptr;
+		}
 
 		struct ShellBindings
 		{
@@ -531,15 +547,15 @@ namespace DCLF::Integrations::InteriorSun::Openings
 			}
 
 			void Revision(std::vector<std::uint64_t>&) const {}
-			PassFrame Prepare(const ShellBindings&, const org::PassPrepareContext&) const { return { resources }; }
+			PassFrame Prepare(const ShellBindings&, const org::PassPrepareContext& a_context) const { return FrameOf(resources, a_context); }
 			static bool SkipsAtExecution(const ShellBindings&, const PassFrame& a_frame, const org::PassRecordContext& a_recording)
 			{
-				return !a_frame.resources->runs.Find(a_recording.Run());
+				return !RunOf(a_frame, a_recording);
 			}
 
 			static void Record(const ShellBindings& a_bindings, const PassFrame& a_frame, org::PassRecordContext& a_recording)
 			{
-				const auto run = a_frame.resources->runs.Find(a_recording.Run());
+				const auto run = RunOf(a_frame, a_recording);
 				const auto program = a_frame.resources->shell.Get(), twoSided = a_frame.resources->shellTwoSided.Get();
 				if (!run || !program || !twoSided)
 					return;
@@ -586,15 +602,15 @@ namespace DCLF::Integrations::InteriorSun::Openings
 			}
 
 			void Revision(std::vector<std::uint64_t>&) const {}
-			PassFrame Prepare(const DetectBindings&, const org::PassPrepareContext&) const { return { resources }; }
+			PassFrame Prepare(const DetectBindings&, const org::PassPrepareContext& a_context) const { return FrameOf(resources, a_context); }
 			static bool SkipsAtExecution(const DetectBindings&, const PassFrame& a_frame, const org::PassRecordContext& a_recording)
 			{
-				return !a_frame.resources->runs.Find(a_recording.Run());
+				return !RunOf(a_frame, a_recording);
 			}
 
 			static void Record(const DetectBindings& a_bindings, const PassFrame& a_frame, org::PassRecordContext& a_recording)
 			{
-				const auto run = a_frame.resources->runs.Find(a_recording.Run());
+				const auto run = RunOf(a_frame, a_recording);
 				if (!run)
 					return;
 				const auto work = a_recording.Resolve(a_bindings.workBuffer).GetHandle();
@@ -632,12 +648,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 
 		D3D11_BUFFER_DESC BufferDesc(std::uint32_t a_words)
 		{
-			D3D11_BUFFER_DESC desc{};
-			desc.ByteWidth = a_words * 4;
-			desc.Usage = D3D11_USAGE_DEFAULT;
-			desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-			desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-			desc.StructureByteStride = 4;
+			CD3D11_BUFFER_DESC desc(a_words * 4, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS, D3D11_USAGE_DEFAULT, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, 4);
 			return desc;
 		}
 
@@ -671,12 +682,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 		made->work = buffer("InteriorSun::OpeningWork", Vars::InteriorSunOpeningsWork(), WorkWords());
 		const auto depthDesc = [](const Inputs& a_in) {
 			const std::uint32_t size = a_in.Get(Vars::InteriorSunOpeningsWork()) ? kMaxGrid : 1u;
-			D3D11_TEXTURE2D_DESC desc{};
-			desc.Width = desc.Height = size;
-			desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
-			desc.Format = DXGI_FORMAT_R32_FLOAT;
-			desc.Usage = D3D11_USAGE_DEFAULT;
-			desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+			CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R32_FLOAT, size, size, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET);
 			return desc;
 		};
 		made->depth = DeclareTexture2D("InteriorSun::OpeningShell", DependsOn(Vars::InteriorSunOpeningsWork()), depthDesc, options);

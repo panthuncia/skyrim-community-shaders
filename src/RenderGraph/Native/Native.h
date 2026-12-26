@@ -73,9 +73,6 @@ namespace RenderGraph::Engine::Native
 	/** @brief Stage 2. Fails when another mod loaded DXVK. Needs the features' boot state. */
 	void CheckStartup();
 
-	/** @brief CS's runtime DLL directory, CommunityShaders/bin. */
-	std::filesystem::path RuntimeDirectory();
-
 	/** @brief Stage 3, in place of D3D11CreateDeviceAndSwapChain. Returns tripwire handles over BasicRHI's device and ORG's swap chain. */
 	HRESULT CreateDeviceAndSwapChain(IDXGIAdapter* a_adapter, DXGI_SWAP_CHAIN_DESC* a_desc, IDXGISwapChain** a_swapChain, ID3D11Device** a_device,
 		D3D_FEATURE_LEVEL* a_featureLevel, ID3D11DeviceContext** a_context);
@@ -230,6 +227,9 @@ namespace RenderGraph::Engine::Native
 
 	/** @brief The adapter LUID as one 64-bit pattern, or 0. */
 	std::uint64_t AdapterLuid();
+
+	/** @brief The adapter's Direct3D driver version, four 16-bit parts from the highest down, or 0. */
+	std::uint64_t AdapterDriverVersion();
 
 	/** @brief The game's window, or null before the native device exists. */
 	HWND Window();

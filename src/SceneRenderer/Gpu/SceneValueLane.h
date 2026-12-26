@@ -284,7 +284,7 @@ namespace SceneRenderer::ScenePublish
 
 		/** @brief Reads what a hook's publish named before the hook could know of it. */
 		void PublishOwed();
-		/** @brief The check (dclf.value_check): everything in the world is read, for the lane to compare with what the hooks told it. */
+		/** @brief The check (CS_DCLF_VALUE_CHECK): everything in the world is read, for the lane to compare with what the hooks told it. */
 		void ReadToCheck();
 
 		// ---- The lane ----

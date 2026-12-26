@@ -49,25 +49,6 @@ namespace SceneRenderer
 		using Engine::kMaxParentDepth;
 		constexpr std::size_t kValidationSlice = 256;
 		constexpr std::uint32_t kIndexFormatR16 = 57;  // DXGI_FORMAT_R16_UINT
-		constexpr std::uint32_t kSpecularBit = 0x200;  // pass descriptor Specular
-		constexpr std::uint32_t kTechniqueEnvmap = 1;
-
-		inline void StoreTransform(const RE::NiTransform& a_transform, float (&a_out)[12])
-		{
-			// Row-major 3x4: rotation scaled, translation in the last column.
-			const auto& r = a_transform.rotate.entry;
-			const float s = a_transform.scale;
-			for (int row = 0; row < 3; ++row) {
-				a_out[row * 4 + 0] = r[row][0] * s;
-				a_out[row * 4 + 1] = r[row][1] * s;
-				a_out[row * 4 + 2] = r[row][2] * s;
-			}
-			a_out[3] = a_transform.translate.x;
-			a_out[7] = a_transform.translate.y;
-			a_out[11] = a_transform.translate.z;
-		}
-
-		inline bool IsHidden(const RE::NiAVObject* a_object) { return Engine::IsHidden(a_object); }
 
 		template <class Map, class At, class Key>
 		void List(Map& a_map, At& a_at, Key a_key, RE::BSGeometry* a_geometry)
@@ -110,33 +91,12 @@ namespace SceneRenderer
 			return true;
 		}
 
-		inline bool SameTransform(const RE::NiTransform& a_lhs, const RE::NiTransform& a_rhs)
-		{
-			return std::memcmp(&a_lhs, &a_rhs, sizeof(RE::NiTransform)) == 0;
-		}
-
-		/** @brief A rigid body on this node whose motion type is not kFixed, so Havok moves it. */
-		inline bool NonFixedBody(const RE::NiAVObject& a_object)
-		{
-			auto* collision = a_object.collisionObject.get();
-			auto* ni = collision ? collision->AsBhkNiCollisionObject() : nullptr;
-			if (!ni || !ni->body || !ni->body->GetRTTI() || !std::strstr(ni->body->GetRTTI()->GetName(), "RigidBody"))
-				return false;
-			auto* entity = static_cast<RE::hkpEntity*>(static_cast<RE::hkReferencedObject*>(ni->body->referencedObject.get()));
-			return entity && entity->motion.type.get() != RE::hkpMotion::MotionType::kFixed;
-		}
 		inline ObjectRecord FreeObjectRecord()
 		{
 			ObjectRecord record{};
 			record.flags = kObjectFree | kObjectNoBindings | kObjectNoShadow;
 			return record;
 		}
-
-		// EyePosition is written only for some passes. Other passes leave whatever the buffer last held there, which none of their draws read.
-		// ObjectGeometryConstants writes the rest per object over the pipeline's block.
-		constexpr std::uint64_t kObjectGeometryVS = (1ull << 0) | (1ull << 1) | (1ull << 3) | (1ull << 4) | (1ull << 5) | (1ull << 6);
-		constexpr std::uint64_t kObjectGeometryPS = (1ull << 0) | (1ull << 1) | (1ull << 2) | (1ull << 7) | (1ull << 8) | (1ull << 10) | (1ull << 12) |
-		                                            (1ull << 13) | (1ull << 14) | (1ull << 16);
 
 		inline constexpr auto kGrowColumn = [](auto& a_column, auto&&... a_initial) { a_column.emplace_back(a_initial...); };
 
@@ -196,7 +156,7 @@ namespace SceneRenderer
 	 */
 	struct Scene::Coordinator::EventBatch
 	{
-		SceneTracker::Event* head = nullptr;  // SceneTracker's attach and detach events (and the render thread's mirror-only captures)
+		SceneTracker::Event* head = nullptr;  // SceneTracker's attach and detach events (and the game half's mirror-only captures)
 		SceneTracker::Event* tail = nullptr;
 		std::vector<const void*> properties;
 		std::vector<RE::NiPointer<RE::NiAVObject>> nodes;
@@ -225,7 +185,7 @@ namespace SceneRenderer
 	};
 
 	/**
-	 * @brief Hands the batch to the render thread if the pass unwinds while holding it. The engine's destructors must never run on
+	 * @brief Hands the batch to the engine lane if the pass unwinds while holding it. The engine's destructors must never run on
 	 * the pump. A batch passed on leaves it null and the guard does nothing.
 	 */
 	struct Scene::Coordinator::BatchUnwindGuard

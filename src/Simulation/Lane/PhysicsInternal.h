@@ -17,8 +17,10 @@ namespace Simulation::Physics
 	{
 		extern bool g_installed;
 		extern std::atomic<bool> g_tailStep;
-		extern float* g_frameDelta;
+		extern float* g_stepTime;
 		extern float* g_stepSize;
+		extern float* g_carry;
+		extern const std::uint32_t* g_maxSteps;
 		extern thread_local bool t_inStep;
 		extern std::atomic<DWORD> g_stepThread;
 

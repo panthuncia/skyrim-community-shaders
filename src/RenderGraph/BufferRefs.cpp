@@ -26,12 +26,6 @@ namespace RenderGraph
 {
 	namespace logger = SKSE::log;
 
-	BufferRef BufferRefOf(rhi::ResourceHandle a_buffer, std::uint64_t a_offset, std::source_location a_where)
-	{
-		auto* host = RenderGraphRuntime::Get().Host();
-		return host ? BufferRefOf(org::host::Device(*host), a_buffer, a_offset, a_where) : BufferRef{};
-	}
-
 	namespace
 	{
 		/** @brief The ref of a_buffer's current backing. It names the backing, so whoever keeps it must hold the buffer still or follow its moves. */
@@ -203,15 +197,19 @@ namespace RenderGraph
 		DeclareLateRef(a_builder, buffer, a_access, name, latch, a_out);
 	}
 
-	BufferRef DeclaredBufferRef(const org::FramePreparationContext& a_preparation, const org::ResourceBindingToken& a_binding, std::uint64_t a_offset)
+	namespace
 	{
-		// The preparation's bindings hold the version a versioned buffer binds this frame.
-		const auto resource = a_preparation.ResolveCapturedResource(a_preparation.CaptureResource(a_binding));
-		rhi::Device device = a_preparation.device;
-		if (!device)
-			if (auto* host = RenderGraphRuntime::Get().Host())
-				device = org::host::Device(*host);
-		return MakeBufferRef(device, resource.GetHandle(), a_offset, std::source_location::current());
+		/** @brief The ref of the declared buffer's bound backing. A late-bound buffer resolves to its stand-in. */
+		BufferRef DeclaredBufferRef(const org::FramePreparationContext& a_preparation, const org::ResourceBindingToken& a_binding)
+		{
+			// The preparation's bindings hold the version a versioned buffer binds this frame.
+			const auto resource = a_preparation.ResolveCapturedResource(a_preparation.CaptureResource(a_binding));
+			rhi::Device device = a_preparation.device;
+			if (!device)
+				if (auto* host = RenderGraphRuntime::Get().Host())
+					device = org::host::Device(*host);
+			return MakeBufferRef(device, resource.GetHandle(), 0, std::source_location::current());
+		}
 	}
 
 	void CheckDeclaredRefs(const DeclaredRefs& a_refs, const org::FramePreparationContext& a_preparation, std::string_view a_site)

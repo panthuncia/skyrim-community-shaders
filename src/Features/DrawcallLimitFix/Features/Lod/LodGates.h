@@ -20,7 +20,7 @@ namespace DCLF::Features::Lod::LodGates
 {
 	// LOD gates hold the engine's LOD swaps until DCLF has the new blocks ready, so no frame shows a hole.
 	// A swap hides the incoming blocks and steals the outgoing ones so the engine does not release them.
-	// When the scene publishes claims that cover the incoming blocks, the render thread calls Flip to show them
+	// When the scene publishes claims that cover the incoming blocks, the game half calls Flip to show them
 	// and hide the outgoing. The next LOD drain then releases the outgoing through the engine's own functions.
 	// Each gate's state is one atomic. Flip and forced releases race by compare-exchange, and DCLF adds no lock.
 
@@ -32,12 +32,8 @@ namespace DCLF::Features::Lod::LodGates
 	/** @brief Must run before any gate opens. */
 	void NoteRegistered(Api::EngineChannelId a_channel, std::uint32_t a_hiddenSite);
 
-	/** @brief Installs the thunks and detours once. */
+	/** @brief Installs the thunks and detours. Called once. */
 	void Install();
-	/** @brief Install patched every site. */
-	bool Enabled();
-	/** @brief Idempotent. */
-	void InstallDetours();
 	/**
 	 * @brief Checks every hook site before anything is written. A detour that fails to attach forces DCLF off,
 	 * because only the detours give stolen LOD handles back.
@@ -52,7 +48,7 @@ namespace DCLF::Features::Lod::LodGates
 	bool Vetoes(const void* a_object);
 
 	/**
-	 * @brief Render thread. Shows the incoming blocks, hides the outgoing and queues their release for the next LOD drain.
+	 * @brief Game thread, in the game half. Shows the incoming blocks, hides the outgoing and queues their release for the next LOD drain.
 	 * Returns false for a gate that was already force-released or is unknown.
 	 */
 	bool Flip(std::uint64_t a_token);
@@ -75,11 +71,10 @@ namespace DCLF::Features::Lod::LodGates
 		DrainOutcomes([](void* a_context, const Outcome& a_outcome) { (*static_cast<F*>(a_context))(a_outcome); }, &a_visit);
 	}
 
-	/** @brief Counters since the last Take, then reset. Empty while not installed. */
-	inline constexpr std::size_t kFlushKinds = 9;
+	/** @brief Counters since the last Take, then reset. */
+	inline constexpr std::size_t kFlushKinds = 8;
 	struct Totals
 	{
-		bool installed = false;
 		std::uint64_t opened = 0, initialOpened = 0, initialLoadScreen = 0, flipped = 0, flipMisses = 0, forced = 0, superseded = 0, held = 0, released = 0;
 		std::uint64_t reused = 0, handedOff = 0, deferred = 0, reattached = 0, kept = 0, reusedHidden = 0, orphansShown = 0, vetoes = 0;
 		std::uint64_t flipFrames = 0, releases = 0;
@@ -89,5 +84,4 @@ namespace DCLF::Features::Lod::LodGates
 	};
 	Totals Take();
 	const char* FlushName(std::size_t a_index);
-	double TicksToMilliseconds(std::int64_t a_ticks);
 }

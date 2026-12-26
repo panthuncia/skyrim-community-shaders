@@ -57,7 +57,6 @@ Vertex VSMain(uint vertexId : SV_VertexID, uint instance : SV_InstanceID)
 {
 	uint vertex = BeamIndices[vertexId];
 	uint band = RenderChannel;
-	uint cellStep = 1;
 	Vertex output;
 	output = (Vertex)0;
 	output.Position.w = 1;
@@ -71,7 +70,8 @@ Vertex VSMain(uint vertexId : SV_VertexID, uint instance : SV_InstanceID)
 	if (job.Weight <= 0)
 #else
 	float areaWeight = 1;
-	if (CoarsePass != 0 || job.Weight <= 0)
+	// One compare, for AMD's equality miscompile (docs/development/shader-rules.md).
+	if ((CoarsePass != 0 ? 0 : job.Weight) <= 0)
 #endif
 		RETURN_BEAM;
 	if (vertex < 4) {
@@ -103,11 +103,11 @@ Vertex VSMain(uint vertexId : SV_VertexID, uint instance : SV_InstanceID)
 	if (areaWeight <= 0)
 		RETURN_BEAM;
 	uint2 xy = uint2(cell % (Grid - 1), cell / (Grid - 1));
-	if (any(xy + cellStep >= grid) || bundle.Covariance.w >= 1 || bundle.CenterFlux.w <= 0)
+	if (any(xy + 1 >= grid) || bundle.Covariance.w >= 1 || bundle.CenterFlux.w <= 0)
 		RETURN_BEAM;
 	uint base = (instance * 3 + band) * Vertices;
 	uint start = base + xy.y * grid + xy.x;
-	uint indices[4] = { start, start + cellStep, start + grid * cellStep, start + grid * cellStep + cellStep };
+	uint indices[4] = { start, start + 1, start + grid, start + grid + 1 };
 	float4 hits[4], powers[4];
 	bool valid = true;
 	[unroll] for (uint i = 0; i < 4; ++i)
@@ -286,12 +286,6 @@ float ApertureClearance(float2 p)
 		clearance = CameraIrisClearance(p, Blades, Rotation, BladeCurvature);
 	return clearance;
 }
-struct GhostColor
-{
-	float Band: SV_Target0;
-	float Violet: SV_Target1;
-};
-
 float ShadeGhost(Vertex input)
 {
 	bool isPoint = input.PointCoverage.x < 0;
@@ -358,16 +352,6 @@ float PSMain(Vertex input) :
 {
 	return ShadeGhost(input);
 }
-GhostColor PSViolet(Vertex input)
-{
-	GhostColor output;
-	output.Band = ShadeGhost(input);
-	// Keep the short-wave red response at its blue beam position instead of
-	// inventing an intermediate position by averaging separated spectral lobes.
-	output.Violet = output.Band * input.VioletGain;
-	return output;
-}
-
 float4 PSArea(Vertex input) : SV_Target0
 {
 	float value = ShadeGhost(input);
@@ -375,6 +359,7 @@ float4 PSArea(Vertex input) : SV_Target0
 	                                                                          float4(value * input.VioletGain, 0, value, 0);
 }
 
+// The short-wave red response stays at its blue beam position. Averaging separated spectral lobes would invent one between.
 float2 PSPackedViolet(Vertex input) :
 	SV_Target0
 {

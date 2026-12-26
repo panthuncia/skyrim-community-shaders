@@ -35,6 +35,9 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cpp_code import strip_code  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 SCOPES = (ROOT / "src" / "SceneRenderer", ROOT / "src" / "Features" / "DrawcallLimitFix")
 BASELINE = ROOT / "tools" / "engine-lifetimes-baseline.json"
@@ -54,7 +57,7 @@ RULES = {
     ),
     "userData": (
         re.compile(r"\bGetUserData\s*\(\s*\)"),
-        "a node's user data: use Engine::Lifetime::ReferenceOf (attached) or ReferenceAtHook (in the hook)",
+        "a node's user data: use Engine::Lifetime::ReferenceOf",
     ),
     "bones": (
         re.compile(r"\bboneWorldTransforms\b|->bones\s*\["),
@@ -70,7 +73,7 @@ RULES = {
     ),
     "keyCast": (
         re.compile(r"\b(?:static_cast|reinterpret_cast)\s*<\s*(?:const\s+)?RE::\w+\s*\*\s*>\s*\("),
-        "a cast to an engine pointer: a stored key cast back may name a freed object; store EngineKey or hold it",
+        "a cast to an engine pointer: a stored key cast back may name a freed object; store const void* or hold it",
     ),
 }
 
@@ -118,39 +121,6 @@ def value_only(rule: str, code: str, match: re.Match) -> bool:
     return after.startswith((")", ";", "&&", "||")) and (negated or bool(NULL_TEST_BEFORE.search(before)))
 
 
-def mask(text: str) -> str:
-    """Blanks comments and string literals, keeping newlines, so only code is matched."""
-    out, i, n = [], 0, len(text)
-    while i < n:
-        c = text[i]
-        if c == '"' or c == "'":
-            j = i + 1
-            while j < n and text[j] != c and text[j] != "\n":
-                j += 2 if text[j] == "\\" else 1
-            if j < n and text[j] == c:
-                out.append(c + " " * (j - i - 1) + c)
-                i = j + 1
-            else:
-                # Unclosed on this line (a digit separator such as 10'000): blank to the line's end, keep the newline.
-                j = min(j, n)
-                out.append(" " * (j - i))
-                i = j
-        elif text.startswith("//", i):
-            j = text.find("\n", i)
-            j = n if j < 0 else j
-            out.append(" " * (j - i))
-            i = j
-        elif text.startswith("/*", i):
-            j = text.find("*/", i + 2)
-            j = n if j < 0 else j + 2
-            out.append("".join("\n" if ch == "\n" else " " for ch in text[i:j]))
-            i = j
-        else:
-            out.append(c)
-            i += 1
-    return "".join(out)
-
-
 def scan():
     """Returns {rule: {file: [(line number, text)]}} over the scope."""
     found = {rule: {} for rule in RULES}
@@ -162,7 +132,7 @@ def scan():
             continue
         raw = path.read_text(encoding="utf-8", errors="replace")
         raw_lines = raw.splitlines()
-        code_lines = mask(raw).splitlines()
+        code_lines = strip_code(raw).splitlines()
         for number, code in enumerate(code_lines, 1):
             original = raw_lines[number - 1] if number <= len(raw_lines) else ""
             if OK_MARK.search(original):

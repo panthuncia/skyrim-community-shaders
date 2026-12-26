@@ -1,6 +1,6 @@
 // The ray scene's structures on the render thread: what the adopted scene needs, what the next run builds and compacts within its
-// limits, and what the GPU is done with. A run's results are its own evidence: a structure's address reaches the instances in the
-// same commands that build the structure, and its state moves on only once the run's stamp came back.
+// limits, and what the GPU is done with. A run's results are its own evidence: a mesh's address reaches the instances in the
+// same commands that build its structure, and its state moves on only once the run's stamp came back.
 
 // Main/Resources.h first, because volk must precede every Vulkan header.
 #include "SceneRenderer/Render/Main/Resources.h"
@@ -46,6 +46,7 @@
 #include <cstring>
 #include <deque>
 #include <map>
+#include <span>
 
 namespace DCLF::Features::RayScene
 {
@@ -153,6 +154,7 @@ namespace DCLF::Features::RayScene
 			};
 			std::deque<Release> releases;
 			std::uint64_t measureAsked = 0, measured = 0;  // questions for the objects' bounds
+			std::uint64_t measuring = 0;                   // the question whose answer is on its way, or 0
 			RE::NiPoint3 measuredFrom;                     // the eye, at the last answer
 			std::shared_ptr<const Scene> measuredScene;    // the scene, then
 			std::uint32_t evicted = 0;                     // the last run that took structures away to make room
@@ -321,10 +323,24 @@ namespace DCLF::Features::RayScene
 			Draws::Register(a_graph.graph, org::ResourceIdentifier(made.frame->GetName()), made.frame);
 		}
 
+		// What Require reads of the render thread's state, which posts it.
+		enum Input : std::uint32_t
+		{
+			kTreeLodRoomInput,
+			kInputWords
+		};
+
 		void Require(const Api::SceneResourcesRequirements& a_requirements)
 		{
 			const auto& made = a_requirements.State<Resources>();
-			Draws::UnitGroup{}.Add(made.rows).Add(made.objects).Add(made.instances).Add(made.top).Add(made.topScratch).Require(a_requirements.build, a_requirements.objectRows + MostGrass() + TreeLodRoom());
+			Draws::UnitGroup{}.Add(made.rows).Add(made.objects).Add(made.instances).Add(made.top).Add(made.topScratch).Require(a_requirements.build, a_requirements.objectRows + MostGrass() + a_requirements.inputs[kTreeLodRoomInput]);
+		}
+
+		void PostInputs(std::span<std::uint32_t> a_words)
+		{
+			// A change of the word makes a new revision, so it goes up in steps.
+			constexpr std::uint32_t kStep = 1024;
+			a_words[kTreeLodRoomInput] = (TreeLodRoom() + kStep - 1) / kStep * kStep;
 		}
 
 		/** @brief The object slots every buffer of the adopted set holds. */
@@ -343,12 +359,18 @@ namespace DCLF::Features::RayScene
 			logger::error("[RayScene] refused build: {} ({} indices, {} vertices of {} bytes)", a_why, key.indexCount, key.vertexCount, key.vertexStride);
 		}
 
-		/** @brief Asks for the objects' bounds, which Measure sorts the waiting geometries by. */
+		/**
+		 * @brief Asks for the objects' bounds, which Measure sorts the waiting geometries by. A question that is out already is answered
+		 * first: while a scene changes with every run, dropping its answer would leave the new geometries waiting until the changes end.
+		 */
 		void AskMeasure(World& a_world)
 		{
 			++a_world.measureAsked;
-			(void)FrameValues::Get().TakeRaySceneSpheres();  // an answer to an older question
-			FrameValues::Get().RequestRaySceneSpheres();
+			if (a_world.measuring)
+				return;
+			(void)FrameValues::Get().TakeSpheres(FrameValues::SphereReader::RayScene);  // an answer to an ended world's question
+			FrameValues::Get().RequestSpheres(FrameValues::SphereReader::RayScene);
+			a_world.measuring = a_world.measureAsked;
 		}
 
 		/** @brief Sends the addresses this commit cleared, and those of the deformed objects. Each once: the order of two copies is open. */
@@ -531,15 +553,19 @@ namespace DCLF::Features::RayScene
 		/** @brief Finds how near the eye every geometry's nearest object is, once the bounds asked for are here, and sorts the waiting ones by it. */
 		void Measure(World& a_world, const RE::NiPoint3& a_eye)
 		{
-			if (a_world.measured == a_world.measureAsked) {
+			if (!a_world.measuring) {
 				if ((a_world.overBudget || a_world.bodies.FollowDistances()) && a_eye.GetDistance(a_world.measuredFrom) > kMeasureStep)
 					AskMeasure(a_world);
 				return;
 			}
-			const auto spheres = FrameValues::Get().TakeRaySceneSpheres();
+			const auto spheres = FrameValues::Get().TakeSpheres(FrameValues::SphereReader::RayScene);
 			if (!spheres)
 				return;
-			a_world.measured = a_world.measureAsked;
+			a_world.measured = std::exchange(a_world.measuring, 0);
+			if (a_world.measured != a_world.measureAsked) {
+				FrameValues::Get().RequestSpheres(FrameValues::SphereReader::RayScene);
+				a_world.measuring = a_world.measureAsked;
+			}
 			a_world.measuredFrom = a_eye;
 			a_world.measuredScene = a_world.scene;
 			for (auto& entry : a_world.entries)
@@ -693,14 +719,15 @@ namespace DCLF::Features::RayScene
 			std::uint32_t triangles = 0;
 			std::size_t taken = 0;
 			bool demoted = false;
-			// Without the distances only those that replace a stand-in go. They are first, and their object is there already.
+			// Those without a distance wait for the newest answer, unless they replace a stand-in: those are first, and their object is
+			// there already. The others are last.
 			const bool measured = a_world.measured == a_world.measureAsked;
 			for (; taken < a_world.pending.size() && batch.builds.size() < kMaxBuilds; ++taken) {
 				const std::uint32_t index = a_world.pending[taken];
 				auto& entry = a_world.entries[index];
 				const auto& key = entry.geometry->key;
 				const auto& ranges = entry.geometry->ranges;
-				if (!measured && !entry.replacing)
+				if (!measured && entry.distance == FLT_MAX && !entry.replacing)
 					break;
 				if (triangles && triangles + key.indexCount / 3 > kBatchTriangles)
 					break;
@@ -1112,7 +1139,7 @@ namespace DCLF::Features::RayScene
 		RegisterRegistry(a_context, &StructureSet::InstallScene);
 		if (!Wanted())
 			return;
-		StructureSet::resourcesId = a_context.RegisterSceneResources({ .name = "ray scene", .setup = &StructureSet::Setup, .registerGraph = &StructureSet::RegisterGraph, .require = &StructureSet::Require });
+		StructureSet::resourcesId = a_context.RegisterSceneResources({ .name = "ray scene", .setup = &StructureSet::Setup, .registerGraph = &StructureSet::RegisterGraph, .require = &StructureSet::Require, .postInputs = &StructureSet::PostInputs, .inputWords = StructureSet::kInputWords });
 		a_context.RegisterCommitHook({ .name = "ray scene", .commit = &StructureSet::Commit });
 	}
 }

@@ -34,10 +34,11 @@ namespace Snapshot::EngineReads
 		std::array<std::atomic<std::uint64_t>, kKinds> g_frames{};
 
 		constexpr std::array<const char*, static_cast<std::size_t>(Object::Count)> kObjectNames{ "Sky", "TES", "Player", "Camera", "ShadowState", "GraphicsState",
-			"Renderer", "ShaderManagerState", "Accumulator", "Shaders", "Timer", "Calendar", "Ini", "UI", "ImageSpace", "Water", "Data", "BoundState", "FrameGlobals",
+			"Renderer", "ShaderManagerState", "Accumulator", "Shaders", "Timer", "Calendar", "Ini", "UI", "ImageSpace", "Water", "Data", "BoundState",
 			"ShadowLights", "Scene" };
 		constexpr std::array<const char*, static_cast<std::size_t>(Category::Count)> kCategoryNames{ "capture-point", "record-time", "bound-state", "other" };
 
+#ifndef CS_RELEASE_PROFILE
 		void List(Site& a_site) noexcept
 		{
 			if (a_site.listed.exchange(true, std::memory_order_relaxed))
@@ -47,6 +48,7 @@ namespace Snapshot::EngineReads
 				a_site.next = head;
 			while (!g_sites.compare_exchange_weak(head, &a_site, std::memory_order_release, std::memory_order_relaxed));
 		}
+#endif
 
 		/** @brief The path below src/, with forward slashes. */
 		std::string SourcePath(const char* a_file)
@@ -90,6 +92,7 @@ namespace Snapshot::EngineReads
 			}
 		}
 
+#ifndef CS_RELEASE_PROFILE
 		/**
 		* @brief A live read of the game's camera while native records a world frame. The frame draws from FrameCamera::View(), which
 		* the presentation blend and late look move off the game camera, so placing, culling or fading by the game's camera there is
@@ -101,7 +104,6 @@ namespace Snapshot::EngineReads
 				SourcePath(a_site.where.file_name()), a_site.where.line());
 		}
 
-#ifndef CS_RELEASE_PROFILE
 		/** @brief A site's first misplaced read. */
 		void WarnMisplaced(const Site& a_site)
 		{
@@ -122,6 +124,7 @@ namespace Snapshot::EngineReads
 		};
 	}
 
+#ifndef CS_RELEASE_PROFILE
 	void Site::Count() noexcept
 	{
 		if (t_captureDepth)
@@ -138,14 +141,13 @@ namespace Snapshot::EngineReads
 			}
 			if (t_frameStartDepth)
 				frameStart.fetch_add(1, std::memory_order_relaxed);
-#ifndef CS_RELEASE_PROFILE
 			if (!t_uiDepth && Misplaced() && !misplaced.exchange(true, std::memory_order_relaxed)) [[unlikely]]
 				WarnMisplaced(*this);
-#endif
 		}
 		if (!listed.load(std::memory_order_relaxed))
 			List(*this);
 	}
+#endif
 
 	bool Site::Misplaced() const noexcept
 	{

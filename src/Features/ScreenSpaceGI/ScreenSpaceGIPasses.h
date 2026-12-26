@@ -11,11 +11,11 @@
 * The chain runs as compute passes at the DeferredPasses anchor. Each dispatch goes through its run gate entry, which the
 * commit opens with this frame's group counts, so a kept recording follows the render size.
 * Its textures, programs and client follow the frame revisions: the textures the next frame reads
-* are declared on the display size and the settings that make them exist, one texel while they do not; the programs on the
+* are declared on the render size and the settings that make them exist, one texel while they do not; the programs on the
 * define settings; the client on the shape settings, with the transients made at each registration. The composite's inputs
-* are four published slots, which read zero while SSGI is off. A history reset is a gated clear the commit
-* opens: on a loading screen, a new version, a new configuration or size, or opening a flat world map (which turns SSGI off).
-* Any failure is fatal. Render thread throughout. Free of ORG/Vulkan includes.
+* are four published slots, which read zero while SSGI is off. A history reset is a new version of the history, born zero: on a
+* loading screen, a shader reload, a new configuration or size, or opening a flat world map (which turns SSGI off).
+* Any failure is fatal. Render thread throughout.
 */
 class ScreenSpaceGIPasses : public RenderGraph::Port<ScreenSpaceGIPasses>
 {

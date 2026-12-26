@@ -1,9 +1,7 @@
 // The game's separable compute blur, transcribed from the vanilla shader so it can build with DXC. The defines are the
-// game's (BSImagespaceShader::GetShaderMacros), one set per blur:
+// game's (BSImagespaceShader::GetShaderMacros), one set per blur CS draws:
 //
 //   Reflection     TEXTAP=9  BLUR_SCALE=2 SIGMA=2  OUTPUT_CHANNEL_COUNT=4
-//   Volumetric     TEXTAP=5  BLUR_SCALE=6 SIGMA=3  OUTPUT_CHANNEL_COUNT=1 DEPTH_THRESHOLD=0.002f EARLY_DEPTH_REJECT
-//   Parallax mask  TEXTAP=11 BLUR_SCALE=8 SIGMA=18 OUTPUT_CHANNEL_COUNT=1 (INPUT_CHANNEL_ALPHA on the horizontal pass)
 //   Depth of field TEXTAP=5  BLUR_SCALE=1 SIGMA=1  DEPTH_THRESHOLD=0.04f (three channels)
 //
 // plus GRIDSIZE_X (horizontal) or GRIDSIZE_Y (vertical). The thread group sizes are vanilla's, because the game sizes the
@@ -24,19 +22,13 @@ ISBLURCS_ORG_RESOURCES(ORG_RESOURCE)
 
 #if TEXTAP == 9 && SIGMA == 2
 static const float TapWeights[9] = { 0.028532, 0.067234, 0.124009, 0.179044, 0.202360, 0.179044, 0.124009, 0.067234, 0.028532 };
-#elif TEXTAP == 5 && SIGMA == 3
-static const float TapWeights[5] = { 0.178400, 0.210431, 0.222338, 0.210431, 0.178400 };
-#elif TEXTAP == 11 && SIGMA == 18
-static const float TapWeights[11] = { 0.088821, 0.090063, 0.091041, 0.091746, 0.092172, 0.092314, 0.092172, 0.091746, 0.091041, 0.090063, 0.088821 };
 #elif TEXTAP == 5 && SIGMA == 1
 static const float TapWeights[5] = { 0.061360, 0.244770, 0.387740, 0.244770, 0.061360 };
 #else
 #	error ISBlurCS.hlsl has no weights for this TEXTAP and SIGMA
 #endif
 
-#if OUTPUT_CHANNEL_COUNT == 1
-typedef float Texel;
-#elif OUTPUT_CHANNEL_COUNT == 3
+#if OUTPUT_CHANNEL_COUNT == 3
 typedef float3 Texel;
 #else
 typedef float4 Texel;
@@ -62,11 +54,7 @@ groupshared float LineDepth[GROUP];
 Texel ReadInput(float2 uv)
 {
 	const float4 value = InputTexture.SampleLevel(LinearSampler, uv, 0);
-#if defined(INPUT_CHANNEL_ALPHA)
-	return value.w;
-#elif OUTPUT_CHANNEL_COUNT == 1
-	return value.x;
-#elif OUTPUT_CHANNEL_COUNT == 3
+#if OUTPUT_CHANNEL_COUNT == 3
 	return value.xyz;
 #else
 	return value;
@@ -75,9 +63,7 @@ Texel ReadInput(float2 uv)
 
 float4 ToOutput(Texel value)
 {
-#if OUTPUT_CHANNEL_COUNT == 1
-	return value.xxxx;
-#elif OUTPUT_CHANNEL_COUNT == 3
+#if OUTPUT_CHANNEL_COUNT == 3
 	return value.xyzx;
 #else
 	return value;
@@ -128,20 +114,10 @@ float4 ToOutput(Texel value)
 #endif
 
 		Texel sum = 0;
-#if defined(EARLY_DEPTH_REJECT)
-		// Across a depth edge the pixel keeps its own value.
-		[branch] if (abs(depthDifference) > DEPTH_THRESHOLD)
-		{
-			sum = center;
-		}
-		else
-#endif
-		{
-			[unroll] for (int i = 0; i < TEXTAP; ++i)
-				sum += Line[lane + (i - TEXTAP / 2) * BLUR_SCALE] * TapWeights[i];
-		}
+		[unroll] for (int i = 0; i < TEXTAP; ++i)
+			sum += Line[lane + (i - TEXTAP / 2) * BLUR_SCALE] * TapWeights[i];
 
-#if defined(DEPTH_THRESHOLD) && !defined(EARLY_DEPTH_REJECT)
+#if defined(DEPTH_THRESHOLD)
 		// Near a depth edge, blend halfway back toward the unblurred pixel (a smoothstep of the difference).
 		const float edge = min(abs(depthDifference) * (1.0 / DEPTH_THRESHOLD), 1.0);
 		const float keep = edge * edge * (3.0 - 2.0 * edge) * 0.5;

@@ -34,6 +34,45 @@ struct PhysicalSky::VolumetricCloudRenderState
 	uint32_t renderH = 0;
 };
 
+void PhysicalSky::BindCloudPlacement()
+{
+	const auto adopted = VolumetricCloudsPasses::AdoptedMapSets();
+	cloudPlacement.Bind(localNdfManager, cloudStormManager, voxelCloudManager, adopted ? &*adopted : nullptr, cloudAmbientWorldspace);
+}
+
+float2 PhysicalSky::CloudVolumeRangeKm() const
+{
+	auto range = settings.cloudLayer.low.GetNdfAltitudeRangeKm();
+	const auto include = [&](float a_bottom, float a_top) {
+		range.x = std::min(range.x, a_bottom * 0.001f);
+		range.y = std::max(range.y, a_top * 0.001f);
+	};
+	if (const auto& local = cloudPlacement.Local().altitude; local.y > 0.f)
+		include(local.x, local.x + local.y);
+	if (const auto& storms = cloudPlacement.Storms(); !storms.Empty())
+		include(storms.altitude.x, storms.altitude.y);
+	if (const auto& voxels = cloudPlacement.Voxels(); !voxels.Empty())
+		include(voxels.altitude.x, voxels.altitude.y);
+	if (const auto& middle = settings.cloudLayer.middle; middle.enabled) {
+		const auto altitude = middle.GetAltitudeRange();
+		include(altitude.x, altitude.y);
+	}
+	return range;
+}
+
+void PhysicalSky::SetCloudAltitudes()
+{
+	const auto& layers = settings.cloudLayer;
+	const auto range = CloudVolumeRangeKm();
+	const float shadowBottomKm = layers.low.GetShadowBottomKm(range.x, settings.shadowVolumeRange, kShadowVolW);
+	const float traceBottomKm = layers.cirrus.enabled ? std::min(range.x, layers.cirrus.GetAltitudeKm()) : range.x;
+	const float traceTopKm = layers.cirrus.enabled ? std::max(range.y, layers.cirrus.GetAltitudeKm()) : range.y;
+	cbData.lowestCloudAltitude = KilometersToGameUnits(traceBottomKm);
+	cbData.highestCloudAltitude = KilometersToGameUnits(traceTopKm);
+	cbData.volCloudLowBottom = KilometersToGameUnits(shadowBottomKm);
+	cbData.volCloudLowThickness = KilometersToGameUnits(range.y - shadowBottomKm);
+}
+
 void PhysicalSky::RenderVolumetricClouds()
 {
 	const bool unified = globals::features::viewAtmosphere.IsPrepared();
@@ -123,24 +162,12 @@ void PhysicalSky::StageVolumetricClouds(const VolumetricCloudRenderState& f)
 	const float lowCloudBaseKm = lowAltitudeRange.x;
 	const float lowCloudTopKm = lowAltitudeRange.y;
 	const float cloudCurvatureRadius = KilometersToGameUnits(low.GetCurvatureRadiusKm());
-	const auto localRect = localNdfManager.GetRect();
-	const auto localAltitude = localNdfManager.GetAltitude();
-	const float lowCloudTraceBottomKm = localAltitude.y > 0.f ? std::min(lowCloudBaseKm, localAltitude.x * 0.001f) : lowCloudBaseKm;
-	const float lowCloudTraceTopKm = localAltitude.y > 0.f ? std::max(lowCloudTopKm, (localAltitude.x + localAltitude.y) * 0.001f) : lowCloudTopKm;
-	const auto stormAltitude = cloudStormManager.Altitude();
-	const bool stormActive = cloudStormManager.Count() > 0;
-	float volumeBottomKm = stormActive ? std::min(lowCloudTraceBottomKm, stormAltitude.x * 0.001f) : lowCloudTraceBottomKm;
-	float volumeTopKm = stormActive ? std::max(lowCloudTraceTopKm, stormAltitude.y * 0.001f) : lowCloudTraceTopKm;
-	if (middle.enabled) {
-		volumeBottomKm = std::min(volumeBottomKm, middleAltitude.x * .001f);
-		volumeTopKm = std::max(volumeTopKm, middleAltitude.y * .001f);
-	}
-	const bool voxelActive = voxelCloudManager.Count() > 0;
-	if (voxelActive) {
-		const auto altitude = voxelCloudManager.Altitude();
-		volumeBottomKm = std::min(volumeBottomKm, altitude.x * .001f);
-		volumeTopKm = std::max(volumeTopKm, altitude.y * .001f);
-	}
+	const auto& local = cloudPlacement.Local();
+	const float lowCloudTraceBottomKm = local.altitude.y > 0.f ? std::min(lowCloudBaseKm, local.altitude.x * 0.001f) : lowCloudBaseKm;
+	const float lowCloudTraceTopKm = local.altitude.y > 0.f ? std::max(lowCloudTopKm, (local.altitude.x + local.altitude.y) * 0.001f) : lowCloudTopKm;
+	const auto volumeRangeKm = CloudVolumeRangeKm();
+	const auto& storms = cloudPlacement.Storms();
+	const auto& voxels = cloudPlacement.Voxels();
 
 	const uint32_t traceScale = settings.cloudHalfResTrace ? 2u : 1u;
 	const uint32_t traceStride = 4u * traceScale;
@@ -175,8 +202,8 @@ void PhysicalSky::StageVolumetricClouds(const VolumetricCloudRenderState& f)
 		.previousCamera = volHistoryCamera,
 		.planetRadius = cbData.rPlanet,
 
-		.lowestCloudAltitude = KilometersToGameUnits(volumeBottomKm),
-		.highestCloudAltitude = KilometersToGameUnits(volumeTopKm),
+		.lowestCloudAltitude = KilometersToGameUnits(volumeRangeKm.x),
+		.highestCloudAltitude = KilometersToGameUnits(volumeRangeKm.y),
 		.lowCloudBaseAltitude = KilometersToGameUnits(lowCloudBaseKm),
 		.lowCloudTopAltitude = KilometersToGameUnits(lowCloudTopKm),
 
@@ -185,8 +212,8 @@ void PhysicalSky::StageVolumetricClouds(const VolumetricCloudRenderState& f)
 		.cloudCurvatureRadius = cloudCurvatureRadius,
 		.cloudEvolutionDelta = static_cast<float>((volWind.phase - previousWind.phase) / (phasePeriod * 0.0034834063 * Util::Units::GAME_UNIT_TO_M)),
 
-		.shadowVolumeBottom = KilometersToGameUnits(low.GetShadowBottomKm(volumeBottomKm, settings.shadowVolumeRange, kShadowVolW)),
-		.shadowVolumeTop = KilometersToGameUnits(volumeTopKm),
+		.shadowVolumeBottom = KilometersToGameUnits(low.GetShadowBottomKm(volumeRangeKm.x, settings.shadowVolumeRange, kShadowVolW)),
+		.shadowVolumeTop = KilometersToGameUnits(volumeRangeKm.y),
 		.historyValid = volMainHistoryValid ? 1u : 0u,
 		.cirrusEnabled = renderCirrus ? 1u : 0u,
 
@@ -229,13 +256,13 @@ void PhysicalSky::StageVolumetricClouds(const VolumetricCloudRenderState& f)
 		.previousViewProj = volHistoryViewProj,
 
 		.ndfBoundaryRect = { boundaryOrigin.x, boundaryOrigin.y, boundaryOrigin.x + boundaryExtent.x, boundaryOrigin.y + boundaryExtent.y },
-		.localNdfRect = localRect,
-		.localNdfAltitude = localAltitude,
+		.localNdfRect = local.rect,
+		.localNdfAltitude = local.altitude,
 		.localNdfAuxiliary = ndfManager.GetHeightAuxiliaryRange(),
 		.lowCloudPhase = lowCloudPhase.coefficients,
-		.stormCount = cloudStormManager.Count(),
-		.voxelCount = voxelCloudManager.Count(),
-		.voxelAltitude = voxelCloudManager.Altitude(),
+		.stormCount = storms.Count(),
+		.voxelCount = voxels.Count(),
+		.voxelAltitude = voxels.altitude,
 		.skipShapeNoise = settings.cloudNoise.skipShapeNoise ? 1u : 0u,
 		.useVoxelNoise = ndfVoxelNoise ? 1u : 0u,
 		.noisePadding = { volMainHistoryValid ? volHistoryCurvatureRadius : cloudCurvatureRadius, cloudWeatherChanged ? 1.f / 32.f : 0.f },
@@ -258,9 +285,14 @@ void PhysicalSky::StageVolumetricClouds(const VolumetricCloudRenderState& f)
 		.cloudCascadeShadows = settings.cloudCascadeShadows ? 1u : 0u,
 	};
 	cloudStormManager.UpdateLighting(lighting.dropletDiameter);
-	cloudStormManager.UpdateMotion(volWind.stormTime, previousWind.stormTime,
-		CloudVelocity(settings.cloudLayer.wind.lowVelocity), CloudVelocity(settings.cloudLayer.wind.highVelocity),
-		(lowAltitudeRange.x + lowAltitudeRange.y) * 500.f, settings.cloudLayer.cirrus.GetAltitudeKm() * 1000.f);
+	// The storms kept for older maps move too, so they do not stand still while they are the ones drawn.
+	const auto moveStorms = [&](auto& a_storms) {
+		a_storms.UpdateMotion(volWind.stormTime, previousWind.stormTime,
+			CloudVelocity(settings.cloudLayer.wind.lowVelocity), CloudVelocity(settings.cloudLayer.wind.highVelocity),
+			(lowAltitudeRange.x + lowAltitudeRange.y) * 500.f, settings.cloudLayer.cirrus.GetAltitudeKm() * 1000.f);
+	};
+	moveStorms(cloudStormManager.Storms());
+	moveStorms(cloudPlacement);
 	cloudData.msTransportExtinction = 1.f - cloudData.msAlbedo * static_cast<float>(lowCloudPhase.MeanCosine());
 	cloudData.msBoundaryWidth = std::clamp(lighting.msBoundaryWidth, 1.f, 200.f);
 	cloudData.msCalibration = CloudMsCoefficients(cloudData.msAlbedo, lowCloudPhase);
@@ -277,6 +309,6 @@ void PhysicalSky::StageVolumetricClouds(const VolumetricCloudRenderState& f)
 		.noiseWindOffset = noiseWindOffset,
 		.ambientPhase = lowCloudPhase.AmbientPhase(cloudData.msAlbedo),
 		.renderCirrus = renderCirrus,
-		.voxelActive = voxelActive };
+		.voxelActive = !voxels.Empty() };
 	VolumetricCloudsPasses::Get().Stage(*this, frame);
 }

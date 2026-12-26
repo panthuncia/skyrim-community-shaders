@@ -1,7 +1,7 @@
 #pragma once
 
-// What crosses from the coordinator to the render thread with a publication: the immutable ScenePublication, and the
-// publication log's per-publication deltas. Made on the scene lane, read on the render thread once installed.
+// What crosses from the coordinator to the frame with a publication: the immutable ScenePublication, and the
+// publication log's per-publication deltas. Made on the scene lane, read by both halves once installed.
 
 #include "Snapshot/Holders.h"
 
@@ -53,7 +53,7 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kSetTransientWaits = (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3) | (1u << 4) | (1u << 7) | (1u << 9) | (1u << 10) |
 	                                                    (1u << 12) | (1u << 13);
 
-	/** @brief Everything a frame reads of the scene, complete and immutable. The render thread adopts the newest one whole. */
+	/** @brief Everything a frame reads of the scene, complete and immutable. The game half installs the newest one whole. */
 	struct ScenePublication
 	{
 		std::uint64_t sequence = 0;
@@ -73,7 +73,7 @@ namespace SceneRenderer
 		// Waiting slots by the first reason of their wait, read by a load's hold.
 		std::array<std::uint32_t, kSetWaitReasons> waiting{};
 		bool built = false;
-		// The pass built the scene and no slot waits on a transient reason. The render thread adds what only it sees.
+		// The pass built the scene and no slot waits on a transient reason. The game half adds what only it sees.
 		bool settled = false;
 		// What the pass tracked, made only while SceneCoverage wants it, else null.
 		std::shared_ptr<const SceneCoverage::Tracked> tracked;
@@ -98,7 +98,7 @@ namespace SceneRenderer
 
 	/**
 	 * @brief What FrameValues samples: per-frame movers, the sun entries of roots the walk took, and the slots it wrote in full.
-	 * The tables hold no placement or palette, so these are the only rows the frames draw with. References are held and dropped on the render thread.
+	 * The tables hold no placement or palette, so these are the only rows the frames draw with. Its references are released on the main thread.
 	 *
 	 * A plan is a delta of the placement set. FrameValues applies every plan in order, so none may be skipped.
 	 */
@@ -115,8 +115,8 @@ namespace SceneRenderer
 			// The skin partition the mirror holds, never dereferenced. RaceMenu's body morphs store a new partition straight into the skin
 			// instance with no hook, so the producer compares against this and captures the geometry again when they differ.
 			const void* skinPartition = nullptr;
-			// The engine moves the first-person skeleton's translations into its root's space on the render thread (FUN_1414cb020), so the
-			// producer never samples it. The render thread takes its row at frame start, before the shift.
+			// The engine moves the first-person skeleton's translations into its root's space later in the game half (FUN_1414cb020), so the
+			// producer never samples it. The game half takes its row at its start, before the shift.
 			bool firstPerson = false;
 			// A palette rows class's block is filled by the class's registration every frame, as for a particle system's quads.
 			Api::FrameValueItemClass itemClass = Api::FrameValueItemClass::None;
@@ -226,9 +226,6 @@ namespace SceneRenderer
 	};
 	namespace Scene
 	{
-		/** @brief Latency histogram buckets in frames: 0, 1, 2, 3, 4-7, 8-15, 16-63, 64+. */
-		inline constexpr std::size_t kAgeBuckets = 8;
-		inline constexpr std::array<const char*, kAgeBuckets> kAgeBucketNames{ "0", "1", "2", "3", "4-7", "8-15", "16-63", "64+" };
 		/** @brief 0 past the column. */
 		inline std::uint8_t PhasesIn(const SceneTables& a_tables, std::uint32_t a_slot) { return a_slot < a_tables.setPhases.size() ? a_tables.setPhases[a_slot] : std::uint8_t{ 0 }; }
 		/** @brief Whether the pipeline is compiled into the set for the slot's current key. */

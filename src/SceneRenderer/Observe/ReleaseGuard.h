@@ -9,13 +9,13 @@ namespace SceneRenderer
 	/**
 	 * @brief CS_DCLF_RELEASE_GUARD=1. Counts engine objects whose last reference is dropped on the executor's threads (RenderGraph/Async/Lanes.h).
 	 * Their destructors belong on engine threads, since a node's takes its collision object out of the Havok world.
-	 * The switch replaces NiRefObject::DeleteThis (AE 0x140d27520) with a counting call. Counted only. CS_DCLF_LIFETIME_CHECK=1 installs
+	 * The switch replaces NiRefObject::DeleteThis (AE 1.6.1170 0x140d27520) with a counting call. Counted only. CS_DCLF_LIFETIME_CHECK=1 installs
 	 * the same patch to remember freed addresses for Engine::Lifetime (Lifetime::NoteFreed).
 	 */
 	class ReleaseGuard
 	{
 	public:
-		/** @brief Patches DeleteThis under either switch, once, checking its bytes first. Render thread, at install. */
+		/** @brief Patches DeleteThis under either switch, once, checking its bytes first. Main thread, at install. */
 		static void Install();
 		/** @brief Release counts since the last Take, on the scene lane and other executor threads, with the first and last class. */
 		struct Counters

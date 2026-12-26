@@ -33,14 +33,8 @@ namespace DCLF::Features::Precipitation
 			Family::Header header;
 			Util::Outcome failure;
 			ID3D11ShaderResourceView* view = nullptr;
-			const auto result = Family::ResolveHeader(reg, kind, GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(h)), header, a_run.owners,
-				&failure, &view);
-			if (result == Family::HeaderResult::Buffer) {
-				// A D3D11 buffer cannot be imported, so nothing is drawn.
-				Refusals().Report(std::format("t{} is a D3D11 buffer the graph cannot read", reg), "turn on its feature's ORG path");
-				return false;
-			}
-			if (result != Family::HeaderResult::Ok) {
+			if (!Family::ResolveHeader(reg, kind, GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(h)), header, a_run.owners,
+					&failure, &view)) {
 				Refusals().Report(std::format("t{} could not be imported", reg), GpuTextures::DescribeFailure(view, reg, failure));
 				return false;
 			}

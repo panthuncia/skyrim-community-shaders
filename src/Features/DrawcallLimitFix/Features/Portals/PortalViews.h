@@ -40,7 +40,7 @@ namespace DCLF
 	 * @brief A port of the engine's portal and occluder walk for the main camera (FUN_1401a43c0, Traverse FUN_1414a41e0).
 	 * Builds one compound-frustum program per visible room and one for unbound space, using DCLF's own copy of the shape scratch.
 	 * The main walk also builds each portal shared node's (BuildShared) and numbers them after the rooms'.
-	 * It writes no engine object and reads nothing the engine's culls wrote. Render thread, right after Main::Update's walk.
+	 * It writes no engine object and reads nothing the engine's culls wrote. Game thread, right after Main::Update's walk.
 	 */
 	class PortalViews
 	{
@@ -77,11 +77,11 @@ namespace DCLF
 			NoteGraphLists();
 		}
 
-		/** @brief Builds this frame's programs. Render thread, after Main::Update's walk. */
+		/** @brief Builds this frame's programs. Game thread, after Main::Update's walk. */
 		void Build();
 		/**
 		 * @brief The room the last Build's camera is in, as the engine's walk picks it: a_previous while it still holds the near-plane
-		 * centre, else the graph's first room holding it, else null. Render thread, after Build.
+		 * centre, else the graph's first room holding it, else null. Game thread, after Build.
 		 */
 		const void* CameraRoom(const void* a_previous) const;
 		/** @brief A walker of graph copies (WalkCopy), with its own walk state. */
@@ -93,7 +93,7 @@ namespace DCLF
 		 */
 		bool WalkCopy(const Portals::Context& a_context, const std::byte* a_camera, std::vector<std::uint32_t>& a_words);
 		/**
-		 * @brief Native's game half, when it takes its scene step: the main walk and its context carry that step. Build ran in
+		 * @brief The game half, when it takes its scene step: the main walk and its context carry that step. Build ran in
 		 * Main::Update before the step existed, and the light walks and the light context atlas compare against it.
 		 */
 		void StampMainStep(std::uint32_t a_step);
@@ -105,7 +105,7 @@ namespace DCLF
 		 * shared node programs and the always-render program after the rooms'. a_header is the view planes the words carry.
 		 */
 		void Encode(std::vector<std::uint32_t>& a_words, bool a_main, const PlaneSet& a_header) const;
-		/** @brief Owned main-view context, independent of mutable walk scratch. Render thread. */
+		/** @brief Owned main-view context, independent of mutable walk scratch. Game thread. */
 		Portals::ContextHold MainContext() const
 		{
 			NoteWalkRead();
@@ -118,26 +118,25 @@ namespace DCLF
 		static int Visible(std::span<const std::uint32_t> a_words, std::uint32_t a_program, const float a_centre[3], float a_radius, std::uint32_t a_nodeFlags,
 			std::string& a_why);
 		/**
-		 * @brief The main walk the caller's frame reads. Native's render side: its ticket's (the game thread's next walk rewrites this
-		 * object meanwhile). Otherwise the last walk's. Null before the first.
+		 * @brief The main walk the caller's frame reads. The render side: its ticket's (the game thread's next walk rewrites this
+		 * object meanwhile). Otherwise the last walk's, for the game half on the walk's own thread. Null before the first.
 		 */
 		const Portals::Context* FrameContext() const;
 		/** @brief FrameContext's programs, empty without one. */
 		std::span<const std::uint32_t> FramePrograms() const;
 		/**
-		 * @brief The program a node is culled through, from its nearest room or portal shared node: 1 + a room's index, a shared node's
-		 * own program, the always-render program for a parentless always-render child, else 0 for unbound space. FrameContext's.
-		 * The chain comes from the scene family's records (Portals::GateFactsOf), so any thread; a node with no record has no program.
+		 * @brief The program each of a_nodes is culled through, into a_out (as long), from its nearest room or portal shared node:
+		 * 1 + a room's index, a shared node's own program, the always-render program for a parentless always-render child, else 0 for
+		 * unbound space. FrameContext's. The chains come from one version of the scene family's records, each walked once. A node with no
+		 * record has no program.
 		 */
-		std::uint32_t ProgramOf(const void* a_node) const;
-		/** @brief ProgramOf for each of a_nodes, into a_out (as long), from one version of the scene tree, each chain walked once. */
 		void ProgramsOf(std::span<const void* const> a_nodes, std::span<std::uint32_t> a_out) const;
 		/** @brief A walked room's program (1 + its room index), else kPortalNoProgram. FrameContext's rooms. */
 		std::uint32_t ProgramOfRoom(const void* a_room) const;
-		/** @brief Changes whenever ProgramOf's or Portals::ChainOf's answers may have changed. Read it before them, so that they are never older than it. */
+		/** @brief Changes whenever ProgramsOf's or Portals::ChainOf's answers may have changed. Read it before them, so that they are never older than it. */
 		std::uint64_t ProgramsVersion() const;
 		/**
-		 * @brief After a dump, the first full judge writes a sample of the roots with their chains, the program ProgramOf gave each,
+		 * @brief After a dump, the first full judge writes a sample of the roots with their chains, the program ProgramsOf gave each,
 		 * and how the engine's culls would reach each root (Diagnostics/PortalDump.cpp). CS_DCLF_PORTAL_DUMP's go to the log, the
 		 * capture's to portals.txt. The judge's thread.
 		 */
@@ -163,28 +162,11 @@ namespace DCLF
 				ankerl::unordered_dense::set<const void*> rooms;
 				ankerl::unordered_dense::set<const void*> shared;
 			};
-			enum Kind : std::uint8_t
-			{
-				kNoKey,  // a null key: true
-				kRoom,
-				kShared,
-				kOther,  // not a room or shared node (or no graph): true, as the engine's
-			};
-			struct Answer
-			{
-				bool visible = true;
-				Kind kind = kNoKey;
-			};
-
-			std::uint64_t generation = 0;
-			std::uint32_t sceneFrame = ~0u;
 			std::shared_ptr<const GraphKeys> graph;  // null: no walk this frame
-			std::uint32_t graphAge = 0;              // publishes since the graph last changed
 			Keys current;
-			Keys previous;  // the previous set's current (for observers' frame alignment)
 
-			/** @brief Main::IsRoomVisible on keys alone. a_previous reads the previous walk's keys. */
-			Answer Visible(const void* a_key, bool a_previous = false) const;
+			/** @brief Main::IsRoomVisible on keys alone. True for a null key and for one that is no room or shared node, as the engine's. */
+			bool Visible(const void* a_key) const;
 		};
 
 		/**
@@ -225,7 +207,7 @@ namespace DCLF
 			kLightWalked,
 			kLightNoGraph,  // no portal graph with rooms: nothing for a strict light's walk to reach, nor to gate
 		};
-		/** @brief Walks a_light's entry as FUN_1414a2530 would this frame. Render thread, after Build. */
+		/** @brief Walks a_light's entry as FUN_1414a2530 would this frame. Game thread, after Build. */
 		void WalkLight(const void* a_light, LightRooms& a_rooms);
 		/** @brief Keeps the last walked light, so its edge flags become the shapes'. The engine walks only kept lights. */
 		void CommitLightWalk();
@@ -267,13 +249,13 @@ namespace DCLF
 		void WalkFrom(const void* a_graph, const RE::NiPoint3& a_nearPoint);
 		/**
 		 * @brief Brings the shared node and always-render indexes up to the graph's portals and always-render list. A change bumps
-		 * graphVersion, since the programs' numbers or ProgramOf's answers move. a_roomsChanged: the room index was just rebuilt (and
-		 * graphVersion bumped). Render thread, in Build.
+		 * graphVersion, since the programs' numbers or ProgramsOf's answers move. a_roomsChanged: the room index was just rebuilt (and
+		 * graphVersion bumped). Game thread, in Build.
 		 */
 		void IndexGraph(const void* a_graph, bool a_roomsChanged, bool a_listsWritten);
 		/** @brief The shared nodes' frustums, as DrawWorld_BuildSceneLists builds them for the popped rooms' portals. After the walks. */
 		void BuildShared();
-		void BuildRoom(const void* a_room, std::uint32_t a_parent, bool a_parentUnbound, const void* a_portal, const void* a_startRoom);
+		void BuildRoom(const void* a_room, std::uint32_t a_parent, bool a_parentUnbound, const void* a_portal);
 		void BuildUnbound(std::uint32_t a_parent, bool a_parentUnbound, const void* a_portal, const void* a_graph);
 		Program& ProgramAt(std::uint32_t a_index, bool a_unbound) { return a_unbound ? frame.unbound : frame.rooms[a_index]; }
 		std::int32_t FindRoom(const void* a_room) const;
@@ -445,7 +427,6 @@ namespace DCLF
 		// A replaced VisibleSet is freed at a later publish once no VisibleSetHold can have it.
 		std::atomic<bool> publishVisible{ false };
 		org::async::PublishedValue<const VisibleSet> visibleSet;
-		std::atomic<std::uint64_t> visibleGeneration{ 0 };
 		std::shared_ptr<const VisibleSet> visibleOwned;          // Build's thread: the set it published last
 		std::shared_ptr<const VisibleSet::GraphKeys> graphKeys;  // reused while graphVersion and the graph's counts hold
 		Reports::Window visibleReports;                          // RoomVisibility's line every 300 sets

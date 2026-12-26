@@ -1,8 +1,6 @@
 // Toggles: the flag table with seeds and menu entries, the packed active set, and its writes through a setting.
 #include "SceneRenderer/Settings/Toggles.h"
 
-#include "RenderGraph/Fatal.h"
-#include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Render/Direct/Direct.h"
@@ -39,7 +37,7 @@ namespace SceneRenderer
 		/**
 		 * @brief The record mode with no CS_DCLF_CPU_RECORD: indirect, which moves the driver's per-draw cost off the CPU.
 		 * Its pulled pipelines find each draw through a chain of dependent loads that AMD's driver makes none of scalar.
-		 * On an RX 6600 serial's colour pass was 0.5 ms of GPU time faster. CS_DCLF_CPU_RECORD=serial records direct draws again.
+		 * CS_DCLF_CPU_RECORD=serial records direct draws again.
 		 */
 		Direct::RecordMode DefaultRecordMode()
 		{
@@ -50,9 +48,12 @@ namespace SceneRenderer
 		{
 			ToggleSet set;
 			const auto& cull = SwitchValue(Switch::Cull);
-			set.cullMode = cull.empty() ? DefaultCullMode() : cull == "occlusion" ? 2 :
-			                                              cull == "frustum"       ? 1 :
-			                                                                        0;
+			set.cullMode = cull == "occlusion" ? 2 :
+			               cull == "frustum"   ? 1 :
+			               cull == "off"       ? 0 :
+			                                     DefaultCullMode();
+			if (!cull.empty() && cull != "occlusion" && cull != "frustum" && cull != "off")
+				logger::warn("[DCLF] CS_DCLF_CULL={}: not a cull mode (occlusion, frustum, off); the default", cull);
 			if (const auto& name = SwitchValue(Switch::CpuPipeline); !name.empty()) {
 				const auto pipeline = PipelineOf(name);
 				if (!pipeline)
@@ -63,6 +64,8 @@ namespace SceneRenderer
 			set.cpuRecord = static_cast<std::uint8_t>(record == "serial"   ? Direct::RecordMode::Serial :
 													  record == "indirect" ? Direct::RecordMode::Indirect :
 																			 DefaultRecordMode());
+			if (!record.empty() && record != "serial" && record != "indirect")
+				logger::warn("[DCLF] CS_DCLF_CPU_RECORD={}: not a record mode (serial, indirect); the default", record);
 			for (const auto& toggle : kToggles) {
 				const auto& value = SwitchValue(toggle.seed);
 				SetToggleValue(set, toggle, value.empty() || value == toggle.onValue);
@@ -73,7 +76,7 @@ namespace SceneRenderer
 		/** @brief Clamps the CPU pipeline's state to what it can be. */
 		ToggleSet Normalised(ToggleSet a_set)
 		{
-			// Only Serial and Indirect exist. Anything else, such as the removed Parallel's 1, is Indirect.
+			// Only Serial and Indirect exist. Anything else is Indirect.
 			a_set.cpuRecord = a_set.cpuRecord == static_cast<std::uint8_t>(Direct::RecordMode::Serial) ? a_set.cpuRecord : static_cast<std::uint8_t>(Direct::RecordMode::Indirect);
 			return a_set;
 		}
@@ -123,9 +126,9 @@ namespace SceneRenderer
 		return toggles;
 	}
 
-	Toggles::Toggles()
+	Toggles::Toggles() :
+		seeded(FromSwitches())
 	{
-		const auto seeded = FromSwitches();
 		requested = Pack(seeded);
 		requested.Bind(CS::SettingRegistry::Declare("DCLF.Toggles"));
 		active.store(Pack(Normalised(seeded)), std::memory_order_relaxed);
@@ -161,9 +164,6 @@ namespace SceneRenderer
 
 	void Toggles::Commit(const ToggleSet& a_set, std::string_view a_writer)
 	{
-		// The frame driver installs before DCLF in every mode, so a commit always goes through a frame revision.
-		if (!RenderGraph::Frame::Driver::Installed())
-			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} committed toggles before the frame driver was installed", a_writer));
 		const auto word = Pack(a_set);
 		if (word == requested.Get())
 			return;

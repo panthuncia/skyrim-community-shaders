@@ -18,8 +18,7 @@ namespace SceneRenderer::Draws
 	{
 		std::shared_ptr<const IndexPool> pool;
 		std::shared_ptr<const org::LatchBlock> latch;
-		std::uint32_t poolOffset = 0;  // ShadowLatchLayout::PoolOffset
-		IndexPoolConstants constants{};
+		std::uint32_t poolOffset = 0;  // the PoolOffset of the epoch's latch layout
 	};
 
 	/** @brief Copies this frame's new index pool ranges before draws read the pool. Dispatched from the latch. */
@@ -62,7 +61,7 @@ namespace SceneRenderer::Draws
 		{
 			if (!a_prepared.pool || !a_prepared.latch)
 				return;
-			auto constants = a_prepared.constants;
+			IndexPoolConstants constants{};
 			constants.copiesIndex = a_recording.Index(a_bindings.copies);
 			constants.poolIndex = a_recording.Index(a_bindings.indices);
 			const auto region = a_prepared.latch->At(a_recording.Run());
@@ -71,7 +70,7 @@ namespace SceneRenderer::Draws
 			constants.latchOffset = static_cast<std::uint32_t>(offset);
 			auto& commands = a_recording.Commands();
 			const auto& program = *a_prepared.pool->program;
-			commands.BindLayout(program.layout->GetHandle());
+			commands.BindLayout(program.Layout(a_recording));
 			commands.BindPipeline(program.Pipeline(a_recording));
 			commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, kIndexPoolConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
 			commands.ExecuteIndirect(a_prepared.pool->dispatchSignature->GetHandle(), region.buffer->GetAPIResource().GetHandle(), offset, {}, 0, 1);

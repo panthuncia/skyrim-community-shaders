@@ -4,9 +4,8 @@
 //   [16..22] tag x = (p.x >> 6) & 0x7F, [23..29] tag y, [31] valid; a stale entry's tag misses.
 // The pool, bordered tiles, EM_VT_TILES a row:
 //   albedo (display gamma) + coverage; normal xy, specular power (EncodeSpecPower, 0 on TruePBR land), gloss; RMAOS; height (EncodeHeight).
-//   Bindless builds: TerrainVTAlbedo (t57), TerrainVTPool (t32) slice 0 the normals and slice 1 RMAOS, TerrainVTHeight (t68). The pool has as many
+//   TerrainVTAlbedo (t57), TerrainVTPool (t32) slice 0 the normals and slice 1 RMAOS, TerrainVTHeight (t68). The pool has as many
 //   rows as the display needs, and no RMAOS slice when no TruePBR texture set is installed.
-//   Others: TerrainVTPool (t32) slices 0 albedo, 1 normals, 2 RMAOS, 3 height in alpha, EM_VT_TILES rows.
 // Sample takes gradients of absolute world xy; MipLevel is shared with TerrainVTFeedback.cs.hlsl.
 
 #ifndef EM_TERRAIN_VT_HLSLI

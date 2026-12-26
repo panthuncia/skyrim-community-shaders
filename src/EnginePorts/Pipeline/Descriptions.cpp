@@ -1,6 +1,5 @@
 #include "EnginePorts/Pipeline/Descriptions.h"
 #include "RenderGraph/Native/Native.h"
-#include "Snapshot/EngineReads.h"
 
 #include "Utils/Switches.h"
 
@@ -87,27 +86,5 @@ namespace RenderGraph::Engine::Pipeline
 		if (a_addressMode >= 6 || a_filterMode >= 5)
 			return nullptr;
 		return TableEntry<ID3D11SamplerState>(RELOCATION_ID(524751, 411366), a_addressMode * 5 + a_filterMode);
-	}
-
-	EngineDrawState EngineDrawState::Latch()
-	{
-		EngineDrawState out;
-		auto& shadow = CS_ENGINE_READ(ShadowState, CapturePoint, RE::BSGraphics::RendererShadowState::GetSingleton())->GetRuntimeData();
-		out.vertexShader = shadow.currentVertexShader;
-		out.pixelShader = shadow.currentPixelShader;
-		out.inputLayoutKey = shadow.currentVertexShader ? (shadow.currentVertexShader->vertexDesc & shadow.vertexDesc) : 0;
-		out.depthMode = static_cast<std::uint32_t>(shadow.depthStencilDepthMode);
-		out.stencilMode = shadow.depthStencilStencilMode;
-		out.stencilRef = shadow.stencilRef;
-		out.fill = shadow.rasterStateFillMode;
-		out.cull = shadow.rasterStateCullMode;
-		out.depthBias = shadow.rasterStateDepthBiasMode;
-		out.scissor = shadow.rasterStateScissorMode;
-		out.blendMode = shadow.alphaBlendMode;
-		out.alphaToCoverage = shadow.alphaBlendAlphaToCoverage;
-		out.writeMode = shadow.alphaBlendWriteMode;
-		out.blendExtra = shadow.alphaBlendModeExtra;
-		out.topology = static_cast<D3D11_PRIMITIVE_TOPOLOGY>(shadow.topology);
-		return out;
 	}
 }

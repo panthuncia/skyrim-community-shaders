@@ -182,20 +182,14 @@ namespace DCLF
 
 	struct GpuTextures::Impl
 	{
-		/** @brief NullOf's binding per view kind and the generation it was resolved in. Immutable once stored. */
-		struct NullCache
-		{
-			Binding binding;
-			std::uint32_t generation = ~0u;
-		};
-		// NullOf runs on the render thread and on the families' preparation jobs, so each kind's cache is swapped whole.
-		std::array<org::async::PublishedValue<const NullCache>, 4> nullOf;
+		// NullOf's binding per view kind. It runs on the render thread and on the families' preparation jobs, so each is swapped whole.
+		std::array<org::async::PublishedValue<const Binding>, 4> nullOf;
 
 		struct Entry;
 		struct Registry
 		{
 			/**
-			 * @brief A view's import. Rejections are permanent per device generation, except of a streamed texture that had not loaded
+			 * @brief A view's import. Rejections are permanent, except of a streamed texture that had not loaded
 			 * (Reopen), and kept by key without holding the view.
 			 * The view is tagged with the slot's serial, so a new view at a freed address is not mistaken for it.
 			 */
@@ -401,11 +395,8 @@ namespace DCLF
 		static bool EngineSamplerDesc(std::size_t a_tableKey, D3D11_SAMPLER_DESC& a_out);
 		/** @brief Makes the sampler at a key once, from the engine's state at a_tableKey with its anisotropy capped. */
 		std::uint32_t SamplerAt(std::size_t a_key, std::size_t a_tableKey, UINT a_maxAnisotropy, Stats& a_stats);
-		org::OwnedDescriptorBinding nullBinding;
-		std::uint32_t nullIndex = kInvalid;
-		// [0] structured or raw, [1] typed.
-		std::array<org::OwnedDescriptorBinding, 2> nullBufferBindings{};
-		std::array<std::uint32_t, 2> nullBufferIndices{ kInvalid, kInvalid };
+		// The null views by NullViewKind, made when first asked for.
+		std::array<org::OwnedDescriptorBinding, static_cast<std::size_t>(org::runtime::NullViewKind::Count)> nullViews{};
 
 		~Impl()
 		{
@@ -562,7 +553,7 @@ namespace DCLF
 		/** @brief After a relocation commit: the imports of the graph textures it moved are superseded. Not complete: every import is checked. */
 		static void FollowMovedTextures(Registry& a_registry, std::span<const std::uint64_t> a_ids, bool a_complete)
 		{
-			// Entries locked here may be the last references, and an Entry's end takes the registry's lock.
+			// Entries locked here may be the last references: they end after the lock.
 			std::vector<std::shared_ptr<Entry>> held;
 			std::scoped_lock lock(a_registry.mutex);
 			const auto follow = [&](const std::vector<std::weak_ptr<Entry>>& a_entries) {
@@ -631,7 +622,8 @@ namespace DCLF
 			return Found::Unknown;
 		}
 
-		// A streamed shell has no storage of its own, so import its current window. An ungated view makes its base now. False if no window exists.
+		// A streamed shell has no storage of its own, so import its current window. False if no window exists. A worker makes the base of an
+		// ungated view. A frame thread never reads the file: without a window there, the load has failed, and the streamer tries it again.
 		// a_graph gets an owner when the render graph owns the window.
 		static bool StreamedWindow(Entry& a_entry, winrt::com_ptr<ID3D11ShaderResourceView>& a_window, TextureStreaming::GraphWindow& a_graph)
 		{
@@ -640,6 +632,8 @@ namespace DCLF
 				const auto streamed = TextureStreaming::IdOf(a_entry.view.get());
 				if (!streamed)
 					return true;
+				if (!RenderGraph::Frame::OnExecutorThread())
+					return false;
 				TextureStreaming::BuildWindow(streamed, TextureStreaming::kBaseTop);
 				a_window.attach(TextureStreaming::CurrentWindow(a_entry.view.get(), a_graph));
 				if (!a_window)
@@ -821,7 +815,7 @@ namespace DCLF
 				StepTimer timer{ t_importSteps.window };
 				if (!StreamedWindow(a_entry, window, graph)) {
 					a_entry.retry = TextureStreaming::TriesAgain(a_entry.view.get());
-					return Refused(a_entry, Reject::NotImage, "no part of its file is loaded, and building its smallest window gave none");
+					return Refused(a_entry, Reject::NotImage, "no part of its file could be loaded");
 				}
 			}
 			if (graph.owner) {
@@ -911,9 +905,7 @@ namespace DCLF
 					if (auto entry = RenderGraph::ImageRegistry::Find(reinterpret_cast<std::uint64_t>(image.image));
 						entry && entry->resource && !entry->resource->CommonLayoutOnly())
 						graphResource = std::move(entry->resource);
-				if (graphResource) {
-					RenderGraph::RawAccess::Count(RenderGraph::RawAccess::Kind::ViewFromGraph);
-				} else {
+				if (!graphResource) {
 					DCLF_ZONE("CS.DCLF.Texture.Import.WrapImage");
 					StepTimer timer{ t_importSteps.wrap };
 					a_entry.image = RenderGraph::ImportRawImage(a_context.device, image, importName.c_str());
@@ -1213,6 +1205,11 @@ namespace DCLF
 
 	Util::Resolved<GpuTextures::Binding> GpuTextures::ResolveFollowingWindow(ID3D11ShaderResourceView* a_view, std::uint32_t a_sourceTag, std::source_location a_where)
 	{
+		// The first window is loaded in the background. An import without one would read its file here.
+		if (a_view && !TextureStreaming::BaseReady(a_view)) {
+			TextureStreaming::RequestBase(a_view);
+			return Util::Resolved<Binding>::Pending(Util::Wake::WindowInstalled, "it is streaming in");
+		}
 		return Resolve(a_view, a_sourceTag, a_where, false);
 	}
 
@@ -1236,12 +1233,10 @@ namespace DCLF
 		};
 		thread_local std::vector<FrameCached> t_frameCache;
 		thread_local std::uint64_t t_cacheFrame = ~0ull;
-		thread_local std::uint32_t t_cacheGeneration = ~0u;
 		const std::uint64_t frame = ::RenderGraph::Frame::Driver::Current().frame;
-		if (t_cacheFrame != frame || t_cacheGeneration != Generation()) {
+		if (t_cacheFrame != frame) {
 			t_frameCache.clear();
 			t_cacheFrame = frame;
-			t_cacheGeneration = Generation();
 		}
 		for (const auto& entry : t_frameCache)
 			if (entry.view == a_view && entry.line == a_where.line() && entry.file == a_where.file_name() && entry.pinFull == a_pinFull)
@@ -1312,10 +1307,10 @@ namespace DCLF
 		}
 		if (SideTextures::Waiting(a_view))
 			return Result::Pending(Util::Wake::CopyMade, "another plugin made it, and its copy is not there yet");
-		// Imports are legal only inside an epoch. Do not cache that as a rejection, since the view may import fine at the next epoch.
+		// Without the graph's host, descriptor service and cleanup queue nothing can be imported yet. That is not cached as a rejection.
 		Impl::ImportContext context;
 		if (!Impl::MakeContext(context))
-			return Result::Pending(Util::Wake::ContextPublished, "it was asked for outside a frame's recording, where nothing can be imported");
+			return Result::Pending(Util::Wake::ContextPublished, "the render graph's host or services are not there yet");
 		{
 			DCLF_ZONE("CS.DCLF.Texture.Import");
 			impl->cleanup.store(context.cleanup, std::memory_order_release);
@@ -1399,13 +1394,12 @@ namespace DCLF
 	GpuTextures::Binding GpuTextures::NullOf(ViewKind a_kind)
 	{
 		if (a_kind == ViewKind::Buffer)
-			return { .index = NullBufferIndex(false) };
-		// The null views never change: an empty slot of every draw reuses the one binding until the device's generation moves.
+			return { .index = NullIndex(org::runtime::NullViewKind::StructuredBuffer) };
+		// The null views never change: an empty slot of every draw reuses the one binding.
 		// Two threads that miss together both resolve; either result is valid, and the last one stored stays.
 		auto& cached = impl->nullOf[static_cast<std::size_t>(a_kind)];
-		if (const auto hit = cached.Read();
-			hit && hit->binding.index != kInvalid && hit->generation == Generation() && !Superseded(hit->binding.owner.get()))
-			return hit->binding;
+		if (const auto hit = cached.Read(); hit && !Superseded(hit->owner.get()))
+			return *hit;
 		auto* view = NullView(a_kind);
 		Impl::ImportContext context;
 		if (!view || !Impl::MakeContext(context))
@@ -1422,7 +1416,7 @@ namespace DCLF
 			entry->index == kInvalid)
 			return {};
 		Binding binding{ entry->index, entry };
-		cached.Publish(std::make_shared<const Impl::NullCache>(Impl::NullCache{ binding, Generation() }));
+		cached.Publish(std::make_shared<const Binding>(binding));
 		return binding;
 	}
 
@@ -1514,6 +1508,7 @@ namespace DCLF
 		// The samplers read the engine's table, which is a render thread read. The scene work only takes these from Fixed.
 		FixedBindings fixed;
 		fixed.null = NullBinding();
+		fixed.nullCube = NullBinding(org::runtime::NullViewKind::TextureCube);
 		for (std::uint32_t address = 0; address < kAddressModes; ++address)
 			for (std::uint32_t filter = 0; filter < kFilterModes; ++filter)
 				fixed.samplers[address * kFilterModes + filter] = SamplerBinding(address, filter);
@@ -1521,7 +1516,7 @@ namespace DCLF
 		auto same = [](const Binding& a_a, const Binding& a_b) { return a_a.index == a_b.index && a_a.owner == a_b.owner; };
 		auto& importer = *impl->importer;
 		const auto current = importer.published.Load();
-		const bool sameFixed = current && same(current->fixed->null, fixed.null) &&
+		const bool sameFixed = current && same(current->fixed->null, fixed.null) && same(current->fixed->nullCube, fixed.nullCube) &&
 		                       std::equal(fixed.samplers.begin(), fixed.samplers.end(), current->fixed->samplers.begin(), same);
 		if (current && sameFixed && current->context.service == context.service && current->context.cleanup == context.cleanup &&
 			current->context.deviceOwner == context.deviceOwner && current->registry == registry && current->counters == impl->counters)
@@ -1550,59 +1545,28 @@ namespace DCLF
 		return org::ExecutionResourceLease::Create(published->context.cleanup, std::move(a_owners)).Owner();
 	}
 
-	std::uint32_t GpuTextures::NullIndex()
+	std::uint32_t GpuTextures::NullIndex(org::runtime::NullViewKind a_kind)
 	{
-		if (impl->nullIndex != kInvalid)
-			return impl->nullIndex;
-		std::shared_ptr<org::runtime::IDescriptorService> retained;
-		auto* service = Impl::ServiceNow(retained);
-		if (!service)
-			return kInvalid;
-		impl->nullBinding = service->Null(RenderGraphRuntime::Get().DeviceOwner(), org::runtime::NullViewKind::Texture2D);
-		if (!impl->nullBinding) {
-			logger::warn("[DCLF] Null texture descriptors are unsupported (VK_EXT_robustness2 nullDescriptor)");
-			return kInvalid;
-		}
-		impl->nullIndex = impl->nullBinding.Index();
-		return impl->nullIndex;
-	}
-
-	std::uint32_t GpuTextures::NullBufferIndex(bool a_typed)
-	{
-		auto& index = impl->nullBufferIndices[a_typed ? 1 : 0];
-		if (index != kInvalid)
-			return index;
-		std::shared_ptr<org::runtime::IDescriptorService> retained;
-		auto* service = Impl::ServiceNow(retained);
-		if (!service)
-			return kInvalid;
-		auto& binding = impl->nullBufferBindings[a_typed ? 1 : 0];
-		binding = service->Null(RenderGraphRuntime::Get().DeviceOwner(),
-			a_typed ? org::runtime::NullViewKind::TypedBuffer : org::runtime::NullViewKind::StructuredBuffer);
+		static_assert(org::runtime::NullViewKind{} == org::runtime::NullViewKind::Texture2D, "the default kind is a Texture2D");
+		auto& binding = impl->nullViews[static_cast<std::size_t>(a_kind)];
 		if (!binding) {
-			logger::warn("[DCLF] Null buffer descriptors are unsupported (VK_EXT_robustness2 nullDescriptor)");
-			return kInvalid;
+			std::shared_ptr<org::runtime::IDescriptorService> retained;
+			auto* service = Impl::ServiceNow(retained);
+			if (!service)
+				return kInvalid;
+			binding = service->Null(RenderGraphRuntime::Get().DeviceOwner(), a_kind);
+			if (!binding) {
+				logger::warn("[DCLF] Null descriptors are unsupported (VK_EXT_robustness2 nullDescriptor)");
+				return kInvalid;
+			}
 		}
-		index = binding.Index();
-		return index;
+		return binding.Index();
 	}
 
-	std::uint32_t GpuTextures::NullIndexFor(ID3D11ShaderResourceView* a_view)
+	GpuTextures::Binding GpuTextures::NullBinding(org::runtime::NullViewKind a_kind)
 	{
-		if (!a_view)
-			return NullIndex();
-		D3D11_SHADER_RESOURCE_VIEW_DESC desc{};
-		a_view->GetDesc(&desc);
-		if (desc.ViewDimension == D3D11_SRV_DIMENSION_BUFFEREX)
-			return NullBufferIndex(false);
-		if (desc.ViewDimension == D3D11_SRV_DIMENSION_BUFFER)
-			return NullBufferIndex(desc.Format != DXGI_FORMAT_UNKNOWN);
-		return NullIndex();
-	}
-
-	GpuTextures::Binding GpuTextures::NullBinding()
-	{
-		return { NullIndex(), impl->nullBinding.Owner() };
+		const auto index = NullIndex(a_kind);
+		return { index, impl->nullViews[static_cast<std::size_t>(a_kind)].Owner() };
 	}
 
 	bool GpuTextures::Impl::EngineSamplerDesc(std::size_t a_tableKey, D3D11_SAMPLER_DESC& a_out)
@@ -1704,7 +1668,7 @@ namespace DCLF
 			return;
 		auto& registry = *published->registry;
 		auto* key = const_cast<ID3D11ShaderResourceView*>(a_view);
-		// Before the lock: this may be the last reference, and an Entry's end takes the registry's lock.
+		// Before the lock: this may be the last reference, and it ends after the lock.
 		std::shared_ptr<Impl::Entry> entry;
 		std::scoped_lock lock(registry.mutex);
 		const auto found = registry.entries.find(key);
@@ -1801,23 +1765,6 @@ namespace DCLF
 		if (const auto cleanup = impl->cleanup.load(std::memory_order_acquire).lock())
 			result.cleanupPending = cleanup->Pending();
 		return result;
-	}
-
-	void GpuTextures::Clear()
-	{
-		++generation;
-		impl->registry.Publish(nullptr);
-		// Imports in flight settle into the old registry and counters, which their requests hold.
-		impl->counters = std::make_shared<Impl::Counters>();
-		impl->samplers.fill(kInvalid);
-		impl->samplerBindings = {};
-		impl->biasedSamplers.clear();
-		impl->samplerFailed.fill(false);
-		impl->nullIndex = kInvalid;
-		impl->nullBinding = {};
-		impl->nullBufferIndices.fill(kInvalid);
-		impl->nullBufferBindings = {};
-		stats = {};
 	}
 
 	namespace

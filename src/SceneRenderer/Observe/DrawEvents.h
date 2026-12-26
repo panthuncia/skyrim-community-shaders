@@ -53,16 +53,9 @@ namespace DCLF::Diagnostics
 		const Draws::IndexRanges& pool;
 	};
 
-	/** @brief The main epochs' graph passes are being listed. An observer may append its own at `point`. */
+	/** @brief The colour epoch's graph passes are being listed, after the colour draws. An observer may append its own. */
 	struct MainGraphPasses
 	{
-		enum Point : std::uint8_t
-		{
-			kBeforeColour,  // before the colour draws (the colour epoch)
-			kAfterColour,   // after them, before the depth segment's two-phase tail
-			kAfterDepth,    // after the depth segment's passes (the Z-prepass epoch)
-		};
-		Point point;
 		const std::shared_ptr<Draws::Resources>& resources;
 		std::uint32_t epoch;  // RenderGraphRuntime::EpochOf
 		std::vector<org::ExternalPassDesc>& out;

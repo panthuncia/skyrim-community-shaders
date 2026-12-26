@@ -104,7 +104,7 @@ namespace DCLF::PortalBytecode
 		return a_kind == kPortal ? !outside : notContained;
 	}
 
-	/** @brief Reference evaluator for validated compact programs, including the diagnostic uniform scan. */
+	/** @brief Reference evaluator for validated compact programs, including the uniform scan. */
 	template <class PlaneSet>
 	bool Run(const Compiled& a_program, std::span<const PlaneSet> a_sets, const float a_centre[3], float a_radius, bool a_uniformScan = false)
 	{

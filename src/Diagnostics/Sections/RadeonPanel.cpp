@@ -9,6 +9,7 @@
 #include "I18n/I18n.h"
 #include "Menu.h"
 #include "Utils/FileSystem.h"
+#include "Utils/Format.h"
 #include "Utils/Switches.h"
 #include "Utils/UI.h"
 
@@ -18,7 +19,6 @@
 #include <array>
 #include <condition_variable>
 #include <cstdlib>
-#include <ctime>
 #include <cwctype>
 #include <fstream>
 #include <optional>
@@ -218,16 +218,6 @@ namespace Diagnostics::Sections::Radeon
 			return any ? Vendor::Other : Vendor::Unknown;
 		}
 
-		std::string Stamp()
-		{
-			const auto t = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
-			std::tm local{};
-			localtime_s(&local, &t);
-			char text[32]{};
-			std::strftime(text, sizeof(text), "%Y%m%d-%H%M%S", &local);
-			return text;
-		}
-
 		std::uint64_t Ticks(FILETIME a_time) { return (static_cast<std::uint64_t>(a_time.dwHighDateTime) << 32) | a_time.dwLowDateTime; }
 
 		/**
@@ -293,8 +283,6 @@ namespace Diagnostics::Sections::Radeon
 			return std::string(rest);
 		}
 
-		std::filesystem::path FromUtf8(const std::string& a_text) { return std::filesystem::path(std::u8string(a_text.begin(), a_text.end())); }
-
 		/** @brief Reads one line of the tool's output into the state. Lock held. */
 		void OnLine(Tool& a_tool, std::string_view a_line)
 		{
@@ -316,7 +304,8 @@ namespace Diagnostics::Sections::Radeon
 				++a_tool.connections;
 			} else if (const auto saved = After(a_line, "Trace saved to: ")) {
 				// The tool writes every capture to the one -o path, so the next capture would overwrite this one: number it now.
-				const auto path = FromUtf8(*saved);
+				// It is in the tool's folder, whose path is not read back: its encoding is the tool's choice, and a user name can be in it.
+				const auto path = a_tool.dir / saved->substr(saved->find_last_of("\\/") + 1);
 				auto numbered = path;
 				numbered.replace_filename(fmt::format("{}-{}{}", path.stem().string(), a_tool.results.size() + 1, path.extension().string()));
 				std::error_code error;
@@ -599,7 +588,7 @@ namespace Diagnostics::Sections::Radeon
 		const auto root = *logDir / "AmdGpuCapture";
 		StopLeftovers(root);
 		const auto previous = PruneSessions(root);
-		const auto dir = root / Stamp();
+		const auto dir = root / Util::FileStamp();
 		std::filesystem::create_directories(dir, error);
 		if (error) {
 			setState(State::StartFailed, fmt::format("could not create {}: {}", Util::PathHelpers::ToUtf8(dir), error.message()));
@@ -645,8 +634,7 @@ namespace Diagnostics::Sections::Radeon
 			arguments = L"-m memory -o " + quoted(dir / L"memory.rmv");
 			break;
 		default:
-			// rgd.exe beside the tool writes the summaries. Enhanced crash analysis is left off on native D3D12, where a crash
-			// capture once locked the whole machine on an RX 6600.
+			// rgd.exe beside the tool writes the summaries. Enhanced crash analysis is left off on native D3D12, where a crash capture can lock the whole machine.
 			arguments = L"-m crash -o " + quoted(dir / L"crash.rgd") + L" --rgd-text-summary --rgd-json-summary --rgd-expand-markers --rgd-cli-path " +
 			            quoted(toolDir) + (d3d12 ? L"" : L" --rgd-enhanced");
 			break;

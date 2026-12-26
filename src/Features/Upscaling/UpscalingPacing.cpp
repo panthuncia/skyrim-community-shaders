@@ -7,12 +7,12 @@
 
 #include "Features/Upscaling/ExternalLimits.h"
 #include "Features/Upscaling/Streamline.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "Utils/Game.h"
 #include <Windows.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <mutex>
 
 bool Upscaling::GetEffectiveReflex() const
 {
@@ -23,9 +23,8 @@ bool Upscaling::GetEffectiveReflex() const
 			// without it. Reflex's frame limiter works on this path.
 			return true;
 		case FrameGenMethod::kFSR:
-			// Off. FidelityFX's replacement swapchain owns present, and Reflex paces through the
-			// present it owns, so the limit it is handed cannot be applied, and low-latency mode does
-			// not improve this path's pacing.
+			// Off. FidelityFX's replacement swapchain owns the present, so low-latency mode does not
+			// improve this path's pacing. The frame limit still holds (GetRenderedFrameRateLimit).
 			return false;
 		default:
 			break;
@@ -36,47 +35,36 @@ bool Upscaling::GetEffectiveReflex() const
 
 int Upscaling::GetMonitorRefreshRate() const
 {
-	// Re-query rather than trust the rate latched at swapchain creation. The display is still
-	// settling then -- the mode changes under us during startup -- and latching that pinned the
-	// frame cap for the whole session: the main menu ran at 10 fps because the target is
-	// refresh/divisor and FSR-FG halves it again, so a stale 60 Hz became a 10 fps rendered cap
-	// while the real rate was far higher. GetRenderedFrameRateLimit is called once per input
-	// poll, so the result is cached for a second; QueryDisplayConfig is far too heavy per frame.
-	static std::mutex s_mutex;
-	static double s_cachedHz = 0.0;
-	static std::chrono::steady_clock::time_point s_lastQuery{};
+	if (const int live = displayRefreshHz.load(std::memory_order_acquire))
+		return live;
+	return refreshRate >= 1.0 ? static_cast<int>(std::lround(refreshRate)) : 60;
+}
 
+void Upscaling::PublishPacing()
+{
+	// The rate read when the swap chain is made can be wrong: the display mode still changes during startup. A stale rate would hold
+	// the frame cap at a fraction of the real one for the whole session, so it is read again once a second. The query can take a
+	// millisecond, so it runs off the frame.
+	static std::chrono::steady_clock::time_point s_nextQuery{};
 	const auto now = std::chrono::steady_clock::now();
-	std::lock_guard lock(s_mutex);
-	if (s_cachedHz < 1.0 || now - s_lastQuery >= std::chrono::seconds(1)) {
-		s_lastQuery = now;
-		double queried = 0.0;
-		if (auto* chain = globals::d3d::swapChain) {
-			DXGI_SWAP_CHAIN_DESC desc{};
-			if (SUCCEEDED(chain->GetDesc(&desc)) && desc.OutputWindow)
-				queried = GetRefreshRate(desc.OutputWindow);
-		}
-		if (queried < 1.0) {
-			DEVMODEA dm{};
-			dm.dmSize = sizeof(dm);
-			if (EnumDisplaySettingsA(nullptr, ENUM_CURRENT_SETTINGS, &dm) &&
-				(dm.dmFields & DM_DISPLAYFREQUENCY) && dm.dmDisplayFrequency > 1)
-				queried = static_cast<double>(dm.dmDisplayFrequency);
-		}
-		// Only fall back to the creation-time value while nothing live has answered.
-		if (queried < 1.0)
-			queried = refreshRate;
-
-		if (queried >= 1.0) {
-			const int before = static_cast<int>(std::lround(s_cachedHz));
-			const int after = static_cast<int>(std::lround(queried));
-			if (before != after)
-				logger::info("[Upscaling] display refresh {} Hz (was {})", after, before);
-			s_cachedHz = queried;
-		}
+	if (loaded && now >= s_nextQuery) {
+		s_nextQuery = now + std::chrono::seconds(1);
+		DXGI_SWAP_CHAIN_DESC desc{};
+		if (auto* chain = globals::d3d::swapChain; chain && SUCCEEDED(chain->GetDesc(&desc)) && desc.OutputWindow)
+			(void)RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Streaming, "display refresh rate", [this, window = desc.OutputWindow] {
+				const int hz = static_cast<int>(std::lround(GetRefreshRate(window)));
+				if (hz < 1)
+					return;
+				if (const int before = displayRefreshHz.exchange(hz, std::memory_order_acq_rel); before != hz)
+					logger::info("[Upscaling] display refresh {} Hz (was {})", hz, before);
+			});
 	}
 
-	return s_cachedHz >= 1.0 ? static_cast<int>(std::lround(s_cachedHz)) : 60;
+	const bool dlssg = IsFrameGenerationActive() && GetFrameGenMethod() == FrameGenMethod::kDLSSG;
+	pollPacing.store({ .renderedLimit = static_cast<float>(GetRenderedFrameRateLimit()),
+						 .externalLimitFactor = static_cast<std::uint16_t>(dlssg ? GetFrameGenerationFactor() : 1u),
+						 .reflex = GetEffectiveReflex() },
+		std::memory_order_release);
 }
 
 std::vector<int> Upscaling::FrameRateDivisorOptions(int a_refresh)
@@ -97,9 +85,7 @@ int Upscaling::ResolveFrameRateDivisor(int a_saved, int a_refresh)
 {
 	// Single source of truth for "which divisor is actually in force", shared by the settings UI
 	// and GetFrameRateSettingLimit so the number on screen and the number the limiter uses cannot
-	// disagree. They did: a divisor saved against a faster display is not offered at a slower one,
-	// the UI fell back to its own default while the limiter kept honouring the stale value, and the
-	// menu ran at a fraction of the rate the setting claimed.
+	// disagree: a divisor saved against a faster display is not offered at a slower one.
 	if (a_saved <= 0)
 		return 0;  // unlocked
 	const std::vector<int> options = FrameRateDivisorOptions(a_refresh);
@@ -109,29 +95,7 @@ int Upscaling::ResolveFrameRateDivisor(int a_saved, int a_refresh)
 	}
 	// Not offered at this refresh rate: fall back to the fastest capped option, which is what the
 	// stepper lands on and therefore what the user is shown.
-	int best = 1;
-	for (int d : options) {
-		if (d > 0)
-			best = std::min(best == 1 ? d : best, d);
-	}
-	return best;
-}
-
-uint32_t Upscaling::GetPresentModePreference() const
-{
-	// Match the Streamline sample, which is NVIDIA's reference for DLSS-G presentation on Vulkan.
-	// donut's DeviceManager_VK.cpp builds its swapchain with
-	//
-	//     .setPresentMode(vsyncEnabled ? vk::PresentModeKHR::eFifo : vk::PresentModeKHR::eImmediate)
-	//
-	// and nothing in the sample varies that by frame-generation method or frame cap. MAILBOX is
-	// never used. So the mode follows the sync interval and nothing else: 0 (tear-free) with vsync
-	// on gives FIFO, 1 (tearing) with vsync off gives IMMEDIATE.
-	//
-	// PresentMon rates MAILBOX far better for DLSS-G, but it cannot see through software flip
-	// metering, which submits the frame pair together and spaces the flips below the level
-	// PresentMon observes.
-	return settings.vsync ? 0u : 1u;
+	return 1;
 }
 
 double Upscaling::GetTargetFrameRate() const
@@ -188,6 +152,17 @@ uint32_t Upscaling::GetFixedDLSSGMultiplier() const
 	return multiplier;
 }
 
+uint32_t Upscaling::GetFrameGenerationFactor() const
+{
+	if (!IsFrameGenerationActive() || !presentHasInputs.load(std::memory_order_acquire))
+		return 1;
+	if (GetFrameGenMethod() != FrameGenMethod::kDLSSG)
+		return 2;
+	// Only DLSS-G knows the count it picks in its dynamic mode. That count is of the frames since the last query, so it is not used for
+	// a fixed multiplier: it can change from query to query, and the limit would jump with it.
+	return settings.dlssgDynamic ? std::max(1u, Streamline::GetSingleton()->GetFrameGenerationMultiplier()) : GetFixedDLSSGMultiplier();
+}
+
 double Upscaling::GetRenderedFrameRateLimit() const
 {
 	const double targetFps = GetTargetFrameRate();
@@ -196,14 +171,9 @@ double Upscaling::GetRenderedFrameRateLimit() const
 
 	switch (GetFrameGenMethod()) {
 	case FrameGenMethod::kFSR:
-		{
-			// FFX's replacement swapchain owns the present loop, so the limiter sees rendered frames
-			// only: the target is divided by what FFX presents per rendered frame. That is not always 2:
-			// where the render pass supplies no interpolation inputs (the main menu, load screens) FFX
-			// presents one frame per rendered frame and passes them through.
-			const uint32_t presented = Streamline::GetSingleton()->GetFrameGenerationMultiplier();
-			return static_cast<double>(targetFps) / static_cast<double>(std::max(1u, presented));
-		}
+		// FFX's replacement swapchain owns the present loop, so the limiter sees rendered frames
+		// only: the target is divided by what FFX presents per rendered frame.
+		return static_cast<double>(targetFps) / static_cast<double>(GetFrameGenerationFactor());
 	case FrameGenMethod::kDLSSG:
 		// sl.dlss_g emits its generated frame from inside the present that Reflex's frame limit
 		// throttles, so the limit lands on the presented cadence. The limiter gets the output
@@ -224,18 +194,14 @@ HRESULT Upscaling::PresentWithFrameGeneration(IDXGISwapChain* a_swapChain, UINT 
 	if (GetFrameGenMethod() != FrameGenMethod::kDLSSG) {
 		// On frames where the render pass prepared no interpolation frame (the main menu, load screens, anywhere Main_UpdateJitter does
 		// not run) FFX passes the real frame through.
-		(void)streamline->EnsureFSRFGPresentState();
+		presentHasInputs.store(streamline->EnsureFSRFGPresentState(), std::memory_order_release);
 		return a_present(a_swapChain, a_syncInterval, a_flags);
 	}
 
-	// DLSS-G requires a valid or passthrough tag for every present -- but only once it actually owns
-	// the present. Between selecting it and sl.dlss_g being loaded (a swapchain recreate apart), the
-	// tag path legitimately has nothing to do, and treating that as a fault tore frame generation
-	// down on every enable.
-	if (!streamline->IsDLSSGLoaded())
-		return a_present(a_swapChain, a_syncInterval, a_flags);
-
-	(void)streamline->EnsureDLSSGPresentTag();
+	// DLSS-G requires a valid or passthrough tag for every present, but only once it owns the
+	// present. Between selecting it and sl.dlss_g being loaded (a swapchain recreate apart), the tag
+	// call does nothing and says so, which is not a fault.
+	presentHasInputs.store(streamline->EnsureDLSSGPresentTag(), std::memory_order_release);
 	return a_present(a_swapChain, a_syncInterval, a_flags);
 }
 

@@ -128,6 +128,16 @@ namespace RenderGraph::Engine::Flush
 			return s_counters;
 		}
 
+		/**
+		* @brief Whether an engine draw the context drops is a tap error. By default it is only counted. CS_ORG_ENGINE_DRAW_TAP=1 turns
+		* it on.
+		*/
+		bool EngineDrawTap()
+		{
+			static const bool on = Switches::On("CS_ORG_ENGINE_DRAW_TAP");
+			return on;
+		}
+
 		// ---- The scene views: Renderer::SubmitAccumulator ---------------------------------------------------------------------
 
 		/**
@@ -210,7 +220,7 @@ namespace RenderGraph::Engine::Flush
 			if (firstFall) {
 				logger::error("[ORG] scene views: the scene from {} on {} fell through to the engine: {} of its draws were dropped", Tripwire::DescribeCaller(a_view.caller),
 					NameOf(thread), a_view.dropped);
-				if (Switches::On("CS_ORG_ENGINE_DRAW_TAP"))
+				if (EngineDrawTap())
 					::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::EngineDraw, ::RenderGraph::Frame::SegmentId::Count,
 						fmt::format("the engine's scene from {} fell through: {} draws dropped", Tripwire::DescribeCaller(a_view.caller), a_view.dropped));
 			}
@@ -236,6 +246,8 @@ namespace RenderGraph::Engine::Flush
 					counts.windowCalls = counts.windowFellThrough = counts.windowDropped = 0;
 				}
 			}
+			if (!calls)
+				return;
 			logger::info("[ORG] scene views: {} frames: {} engine scene renders, {} fell through{}{}{}{}", a_frames, calls, fellCalls,
 				fell.empty() ? "" : "; fell through: ", fell, claimed.empty() ? "" : "; no draw dropped: ", claimed);
 		}
@@ -359,24 +371,15 @@ namespace RenderGraph::Engine::Flush
 				return;
 			const auto frames = counters.frames;
 			counters.frames = 0;
-			logger::info("[ORG] engine draws: {} frames: {} engine draws and dispatches dropped in the draw functions, {} outside them", frames,
-				counters.dropped.exchange(0), counters.outside.exchange(0));
+			const auto dropped = counters.dropped.exchange(0), outside = counters.outside.exchange(0);
+			if (dropped || outside)
+				logger::info("[ORG] engine draws: {} frames: {} engine draws and dispatches dropped in the draw functions, {} outside them", frames, dropped, outside);
 			if (const auto byCaller = DroppedByCaller(); !byCaller.empty())
 				logger::info("[ORG] engine draws: {} frames: dropped by caller: {}", frames, byCaller);
 			ReportViews(frames);
 		}
 
 		// ---- The census ---------------------------------------------------------------------------------------------------
-
-		/**
-		* @brief Whether an engine draw the context drops is a tap error. Off by default: loading screens and some world draws are still
-		* dropped until their sources are ported. CS_ORG_ENGINE_DRAW_TAP=1 turns it on.
-		*/
-		bool EngineDrawTap()
-		{
-			static const bool on = Switches::On("CS_ORG_ENGINE_DRAW_TAP");
-			return on;
-		}
 
 		/**
 		* @brief Whether a dropped draw in a_site is of grass or tree LOD groups, which nobody draws then: their records are DCLF's, and the
@@ -405,6 +408,7 @@ namespace RenderGraph::Engine::Flush
 			if (t_view)
 				++t_view->dropped;
 			void* const site = t_dispatchScope > 0 ? DispatchFunction() : a_caller;
+			RenderGraph::Fatal("engine draws", fmt::format("engine {} in {} at {}, which no pass replaces", SlotName(a_slot), FunctionName(site), Tripwire::DescribeCaller(site)));
 			const auto tapError = [&] {
 				if (!EngineDrawTap() && !GroupDraw(site))
 					return;
@@ -503,7 +507,7 @@ namespace RenderGraph::Engine::Flush
 
 		/**
 		* @brief Renderer::SubmitAccumulator (SE 99789, AE 106436), the scene views' choke point: a fall-through detector for every engine
-		* scene view, including ones no test reaches. Wraps the engine's code only.
+		* scene view. Wraps the engine's code only.
 		*/
 		struct SubmitAccumulator
 		{

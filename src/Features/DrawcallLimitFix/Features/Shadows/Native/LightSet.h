@@ -1,7 +1,7 @@
 #pragma once
 
 // The shadow light set. What the shadow maps,
-// the shadow masks and the lens flares read of the frame's kept shadow lights, as values. Native's caster selection makes it on the
+// the shadow masks and the lens flares read of the frame's kept shadow lights, as values. The caster selection makes it on the
 // game side, right after it keeps the lights: it does the shadow maps' bookkeeping there (each descriptor's target, slice and light
 // transform, which the light's Render did inside the shadow maps), copies what the render side needs, then gives the lights' maps back
 // (the masks' loop did that after its draws). The render half adopts the set and reads only it: no shadow light, light camera or
@@ -74,17 +74,7 @@ namespace DCLF::Features::Shadows::Native
 		std::int32_t target = -1;         // the depth target and slice the draw clears when clear is set
 		std::uint32_t slice = 0;
 		bool clear = false;
-		bool reused = false;  // native's render side: the slice keeps an earlier frame's draw (ReuseSun), so it is neither cleared nor drawn
-	};
-
-	/** @brief What the light's last draw leaves for the world's later passes: SetCameraData's inputs, the accumulator and render mode. */
-	struct LeftState
-	{
-		RE::NiPoint3 eye;
-		std::array<float, 3> dir{}, up{}, right{};
-		RE::NiFrustum frustum;
-		const RE::BSShaderAccumulator* accumulator = nullptr;  // written into the current accumulator global, never read
-		std::uint32_t mode = 0;
+		bool reused = false;  // the render side: the slice keeps an earlier frame's draw (ReuseSun), so it is neither cleared nor drawn
 	};
 
 	/** @brief A kept shadow light, as values. */
@@ -111,12 +101,11 @@ namespace DCLF::Features::Shadows::Native
 		std::vector<MapValues> descriptors;  // shadowmapDescriptors, in order
 		// focusShadowmapDescriptors, one per focus target, while the light draws focus shadows. The masks project with their transforms.
 		std::vector<MapValues> focus;
-		// The shadow maps: what the light lacks for them (null for nothing), its draws and the state they leave.
+		// The shadow maps: what the light lacks for them (null for nothing), and its draws.
 		const char* missing = nullptr;
 		std::vector<MapDraw> draws;
-		LeftState left;
 		const RE::BSLensFlareRenderData* lensFlare = nullptr;  // set when the light has a lens flare and lens flares are on
-		// Native's game half, for the render side's pick (PickLights): the light's index in activeShadowLights, and a frustum
+		// The game half, for the render side's pick (PickLights): the light's index in activeShadowLights, and a frustum
 		// light's camera, which the drawn camera's frustum is tested against.
 		std::uint32_t order = 0;
 		bool hasCamera = false;
@@ -144,7 +133,7 @@ namespace DCLF::Features::Shadows::Native
 		std::array<float, 3> start{}, end{};
 		// The sun's descriptors after the maps' bookkeeping, kept or not (CaptureSet only): Deferred's cascade record reads them.
 		std::vector<MapValues> descriptors;
-		// Native's render side: which cascades' boxes the refit to the drawn camera moved, and their light transforms as the game
+		// The render side: which cascades' boxes the refit to the drawn camera moved, and their light transforms as the game
 		// half made them (the sun trace's reference).
 		std::array<bool, 3> refit{};
 		std::array<std::array<float, 16>, 3> fitted{};
@@ -234,7 +223,7 @@ namespace DCLF::Features::Shadows::Native
 	SunSplits ReadSun(const RE::BSShadowLight* a_sun);
 
 	/**
-	 * @brief Game side, native, once the caster selection kept its lights and DCLF listed their views: each light's shadow maps'
+	 * @brief Game side, once the caster selection kept its lights and DCLF listed their views: each light's shadow maps'
 	 * bookkeeping (ShadowMapsNative), the set, then each light's maps given back (CS's port of ReturnShadowmaps, which the masks' loop
 	 * ran after its draws). The render half reads the set with LastSet.
 	 */

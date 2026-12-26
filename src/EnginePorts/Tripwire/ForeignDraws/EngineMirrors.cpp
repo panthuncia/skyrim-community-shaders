@@ -9,6 +9,7 @@
 #include "EnginePorts/Tripwire/ForeignDraws/SideObjects.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/TerrainBlending/TerrainBlendingPasses.h"
+#include "RenderGraph/DxgiFormats.h"
 #include "RenderGraph/ExternalWork.h"
 #include "RenderGraph/Frame/MemoryDemand.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -62,6 +63,22 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 			return *cache;
 		}
 
+		/** @brief Under the lock: takes out the views plugins made that only the cache still holds, for the caller to release after the lock. */
+		std::vector<View> TakeUnheld(Cache& a_cache)
+		{
+			std::vector<View> unheld;
+			for (auto it = a_cache.made.begin(); it != a_cache.made.end();) {
+				it->second.key->AddRef();
+				if (it->second.key->Release() == 1) {
+					unheld.push_back(std::move(it->second));
+					it = a_cache.made.erase(it);
+				} else {
+					++it;
+				}
+			}
+			return unheld;
+		}
+
 		/**
 		 * @brief The world's end: lets go of every engine texture and view handle and their mirrors, which lists still using them hold,
 		 * and of the views plugins made that only the cache still holds. A plugin's next bind mirrors its texture again.
@@ -78,15 +95,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 				textures.swap(cache.byTexture);
 				handles.swap(cache.byHandle);
 				refused.swap(cache.refused);
-				for (auto it = cache.made.begin(); it != cache.made.end();) {
-					it->second.key->AddRef();
-					if (it->second.key->Release() == 1) {
-						unheld.push_back(std::move(it->second));
-						it = cache.made.erase(it);
-					} else {
-						++it;
-					}
-				}
+				unheld = TakeUnheld(cache);
 			}
 		}
 
@@ -104,7 +113,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 							 std::scoped_lock lock(cache.lock);
 							 return H::Count{ .items = cache.made.size() };
 						 },
-				.limit = "the views plugins still hold: one only the cache holds goes at the world's end",
+				.limit = "the views plugins still hold: one only the cache holds goes at the next present",
 				.holds = "a view a plugin made on an engine texture's mirror, and the mirror" });
 			return true;
 		}();
@@ -119,7 +128,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 			       shape.Format == a_desc.Format && shape.SampleDesc.Count == a_desc.SampleDesc.Count;
 		}
 
-		/** @brief a_texture's mirror, made or remade (a new shape) under the cache lock. Null when it cannot be mirrored. */
+		/** @brief a_texture's mirror, made or remade (a new shape) under the side context's lock (making one uses it) and the cache's. Null when it cannot be mirrored. */
 		MirrorPtr MirrorOfLocked(Cache& a_cache, SideDevice::Backend& a_side, ID3D11Texture2D* a_texture)
 		{
 			if (!a_texture || a_cache.refused.contains(a_texture))
@@ -176,21 +185,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 			return resource ? resource.try_as<ID3D11Texture2D>() : nullptr;
 		}
 
-		/** @brief The format that reads the depth of a depth texture, or DXGI_FORMAT_UNKNOWN. */
-		DXGI_FORMAT DepthReadFormat(DXGI_FORMAT a_format)
-		{
-			switch (a_format) {
-			case DXGI_FORMAT_R24G8_TYPELESS:
-				return DXGI_FORMAT_R24_UNORM_X8_TYPELESS;
-			case DXGI_FORMAT_R32G8X24_TYPELESS:
-				return DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS;
-			case DXGI_FORMAT_R32_TYPELESS:
-				return DXGI_FORMAT_R32_FLOAT;
-			default:
-				return DXGI_FORMAT_UNKNOWN;
-			}
-		}
-
 		/**
 		 * @brief The engine texture whose mirror a view handle gets. While the render thread draws the world, Terrain Blending has its
 		 * blended depth in the engine's main depth view field. A plugin that takes the view on the game thread then means the main depth,
@@ -216,6 +210,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 		ViewT* ViewFor(SideDevice::Backend& a_side, ViewT* a_handle, MirrorPtr& a_used, MakeFn&& a_make)
 		{
 			auto& cache = GetCache();
+			const SideDevice::ContextLock context(a_side);
 			std::lock_guard guard(cache.lock);
 			const auto known = cache.byHandle.find(a_handle);
 			const auto texture = known != cache.byHandle.end() ? known->second.source : SourceOf(a_handle);
@@ -228,7 +223,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 				DescT desc{};
 				a_handle->GetDesc(&desc);
 				if constexpr (std::is_same_v<DescT, D3D11_SHADER_RESOURCE_VIEW_DESC>)
-					if (const auto depth = DepthReadFormat(mirror->shape.Format); depth != DXGI_FORMAT_UNKNOWN && desc.Format == DXGI_FORMAT_R32_FLOAT)
+					if (const auto depth = RenderGraph::DxgiFormats::DepthFormatsOf(mirror->shape.Format).srv; depth != DXGI_FORMAT_UNKNOWN && desc.Format == DXGI_FORMAT_R32_FLOAT)
 						desc.Format = depth;  // the blended depth's view, or already the depth's own format
 				winrt::com_ptr<ViewT> made;
 				if (FAILED(a_make(mirror->texture->texture.get(), &desc, made.put())) || !made) {
@@ -260,6 +255,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 			if (FAILED(a_resource->QueryInterface(IID_PPV_ARGS(texture.put()))))
 				texture = nullptr;
 			auto& cache = GetCache();
+			const SideDevice::ContextLock context(a_side);
 			std::lock_guard guard(cache.lock);
 			auto mirror = MirrorOfLocked(cache, a_side, texture.get());
 			if (!mirror)
@@ -317,6 +313,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 		if (!a_handle || FAILED(a_handle->QueryInterface(IID_PPV_ARGS(texture.put()))))
 			return nullptr;
 		auto& cache = GetCache();
+		const SideDevice::ContextLock context(a_side);
 		std::lock_guard guard(cache.lock);
 		a_used = MirrorOfLocked(cache, a_side, texture.get());
 		return a_used ? a_used->texture->texture.get() : nullptr;
@@ -436,6 +433,16 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 			return;
 		// The copy is an entry on the submission thread's queue: the side device submits straight to the queue, so it waits for it.
 		RenderGraphRuntime::Get().DrainSubmissions("foreign draws' engine texture mirrors", true);
+	}
+
+	void DropUnheldViews()
+	{
+		if (!g_anyMade.load(std::memory_order_acquire))
+			return;
+		std::vector<View> unheld;  // released after the lock
+		auto& cache = GetCache();
+		std::scoped_lock lock(cache.lock);
+		unheld = TakeUnheld(cache);
 	}
 
 	void BeginUse(SideDevice::Backend& a_side, std::span<const MirrorPtr> a_mirrors)

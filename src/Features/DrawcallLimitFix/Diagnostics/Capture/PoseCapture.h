@@ -6,7 +6,7 @@
 
 /**
  * @brief The capture's poses/ section: enough to rebuild every nearby character's skinned geometry for each game update and each
- * render of the window, offline (tools/dclf-capture-poses.py).
+ * render, from before the anchor frame to the window's end, offline (tools/dclf-capture-poses.py).
  *
  * Once per skin it keeps the skin's mesh (its bind transforms, triangles and the vertices as CS draws them, shared meshes once) and
  * the skeleton bones the skin names (name, parent). Then every time a bone pose is taken it keeps the bones' world transforms:
@@ -23,7 +23,7 @@
  */
 namespace PoseCapture
 {
-	/** @brief Install only: subscribes to the pose events and the snapshot's capture, and sets the faults CS_CAPTURE_POSE_FAULT names. */
+	/** @brief Install only: subscribes to the pose events and the snapshot's capture. */
 	void Install();
 
 	/** @brief Whether a capture is recording poses. Any thread. */

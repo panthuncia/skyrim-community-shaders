@@ -20,7 +20,7 @@ namespace Simulation::Lane
 			std::atomic<std::uint32_t> g_gate{ 0 };
 			thread_local std::uint32_t t_writerDepth = 0;
 			thread_local bool t_counted = false;
-			// Runs on the writer's thread once its outermost writer span ends, after the read window may open (AfterWriter).
+			// Runs on the writer's thread once its outermost writer span ends, after the read window may open (SetAfterWriter).
 			void (*g_afterWriter)() = nullptr;
 		}
 	}
@@ -89,10 +89,8 @@ namespace Simulation::Lane
 				while (!g_gate.compare_exchange_weak(s, (s & kCountMask) | id, std::memory_order_acq_rel, std::memory_order_acquire)) {}
 				s = (s & kCountMask) | id;
 				g_stats.windows.fetch_add(1, std::memory_order_relaxed);
-				if (!(s & kCountMask)) {
-					g_reading.store(true, std::memory_order_release);
+				if (!(s & kCountMask))
 					return id;
-				}
 				static_assert(Scheduling::EngineTrace::kReadWindows.size() == static_cast<std::size_t>(WindowSite::Epilogue) + 1);
 				const Scheduling::EngineTrace::Scope traced(Scheduling::EngineTrace::Part::ReadWindowWait, nullptr, static_cast<std::uint8_t>(a_site));
 				g_stats.windowWaits.fetch_add(1, std::memory_order_relaxed);
@@ -103,7 +101,6 @@ namespace Simulation::Lane
 				}
 				if ((s & kIdMask) != id)
 					return 0;
-				g_reading.store(true, std::memory_order_release);
 				return id;
 			}
 
@@ -118,7 +115,6 @@ namespace Simulation::Lane
 					if (!(s & kOpen) || (a_id && (s & kIdMask) != a_id))
 						return;
 				} while (!g_gate.compare_exchange_weak(s, s & kCountMask, std::memory_order_acq_rel, std::memory_order_acquire));
-				g_reading.store(false, std::memory_order_release);
 				if (s & kCountMask)
 					g_stats.windowBreaches.fetch_add(1, std::memory_order_relaxed);
 				g_gate.notify_all();

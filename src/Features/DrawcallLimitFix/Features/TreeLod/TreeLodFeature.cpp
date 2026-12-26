@@ -3,7 +3,6 @@
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLod.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"
-#include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "Snapshot/EngineReads.h"
 
@@ -40,10 +39,6 @@ namespace DCLF::Features::TreeLod
 
 		void Install(Api::InstallContext& a_context)
 		{
-			const auto tint = a_context.RegisterSwitch({ .name = "CS_DCLF_TREE_LOD_TINT", .kind = Api::SwitchKind::Diagnostic, .reduced = Api::SwitchReduced::Never, .description = "1: DCLF's tree LOD colour draws write solid magenta, so screen captures find its pixels", .after = "CS_DCLF_STAGE_DUMP" });
-			debugTint = SwitchEnabled(tint);
-			const auto stages = a_context.RegisterSwitch({ .name = "CS_DCLF_TREE_LOD_STAGES", .kind = Api::SwitchKind::Diagnostic, .reduced = Api::SwitchReduced::Never, .description = "1: each stage of the main tree LOD draws (depth and colour vertex and pixel stages) stamps the frame; frames a stage missed are logged", .after = "CS_DCLF_TREE_LOD_TINT" });
-			debugStages = SwitchEnabled(stages);
 			a_context.RegisterObjectClass({ .objectClass = Api::ObjectClass::TreeLod });
 			sunAmbientSlot = a_context.RegisterFrameGlobals({ .name = "tree LOD sun ambient", .floats = 4, .capture = &CaptureSunAmbient });
 			a_context.RegisterFrameConstantRow({ "tree LOD sun ambient", kSunAmbientFrameRow, &SampleSunAmbient });

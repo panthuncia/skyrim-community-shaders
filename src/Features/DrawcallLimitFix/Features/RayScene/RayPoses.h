@@ -85,7 +85,8 @@ namespace DCLF::Features::RayScene
 		// The objects whose vertices' weights this run looks at, which needs no choice. ~0: no region of the readback, and none.
 		std::uint32_t weightsRegion = ~0u;
 		std::vector<DeformJob> weighings;
-		std::vector<std::shared_ptr<BodyPose>> weighed;  // kWeightValues results each, in this order
+		// kWeightValues results each, in this order. Weak: a pose names the run that makes it, which can be this one.
+		std::vector<std::weak_ptr<BodyPose>> weighed;
 
 		OnceGate chosen;  // what follows is there
 		std::vector<DeformJob> deforms;

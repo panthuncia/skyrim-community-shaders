@@ -9,6 +9,7 @@
 #include "PhysicalSky/Aerosol.h"
 #include "PhysicalSky/AtmosphereLutCache.h"
 #include "PhysicalSky/CloudNoiseGenerator.h"
+#include "PhysicalSky/CloudPlacement.h"
 #include "PhysicalSky/Lightning.h"
 #include "PhysicalSky/LocalNdf.h"
 #include "PhysicalSky/Ndf.h"
@@ -109,6 +110,7 @@ struct PhysicalSky final : public Feature
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::PhysicalSky;
 
 		std::string worldspace;         // the current worldspace's editor ID (the TES worldspace, else the player cell's), empty for none
+		bool interior = false;          // the player's cell is an interior, for the settings page
 		std::uint32_t screenWidth = 0;  // BSGraphics::State's screen size
 		std::uint32_t screenHeight = 0;
 		bool skyRoot = false;  // the sky has a root node: the billboard tangents below are set
@@ -584,6 +586,14 @@ struct PhysicalSky final : public Feature
 	/// Looks up the newest spec's references and publishes skyReplacement when the spec changed. Game side, at the capture.
 	void ResolveSkyReplacement();
 	VoxelCloudManager voxelCloudManager;
+	/// Where the frame's local clouds, storms and voxel clouds are. All per-frame values come from it, not from the managers.
+	CloudPlacement cloudPlacement;
+	/// Binds cloudPlacement to the adopted cloud registration's maps. In Reset, and again after a revision was adopted.
+	void BindCloudPlacement();
+	/// Altitude range (km) of everything the shadow volume covers: the low, middle and placed clouds.
+	float2 CloudVolumeRangeKm() const;
+	/// cbData's cloud altitudes, for the bound placement.
+	void SetCloudAltitudes();
 	/// Works out the frame's cloud constants and stages them for the cloud passes (VolumetricCloudsRender.cpp).
 	void RenderVolumetricClouds();
 	struct VolumetricCloudRenderState;

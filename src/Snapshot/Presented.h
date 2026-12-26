@@ -88,15 +88,11 @@ namespace Snapshot
 		*/
 		void Push(double a_time, const T& a_value)
 		{
-			if (count) {
-				const double newest = time[count - 1];
-				if (a_time == newest) {
-					value[count - 1] = a_value;
-					return;
-				}
-				if (a_time < newest || traits.Discontinuous(value[count - 1], a_value))
-					count = 0;
-			}
+			// A replacement is compared with the sample before the one it replaces: a break can arrive this way too.
+			if (count && a_time == time[count - 1])
+				--count;
+			if (count && (a_time < time[count - 1] || traits.Discontinuous(value[count - 1], a_value)))
+				count = 0;
 			if (count == N)
 				Drop(1);
 			time[count] = a_time;

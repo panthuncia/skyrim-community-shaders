@@ -91,7 +91,7 @@ namespace DCLF::Diagnostics::MeshCapture
 				const auto& draw = a_picture.draws[i];
 				const auto& s = draw.sequence;
 				const auto mesh = a_drawn.drawMesh[i] == ObjectPicture::kNone ? -1ll : static_cast<long long>(a_drawn.drawMesh[i]);
-				text += fmt::format("{},{},{},{},{},{},{},{},{},{},{}\n", draw.slot, draw.phaseTwo ? 2 : 1, s.objectIndex & 0x03FFFFFFu, mesh, draw.pixels, s.indexCount,
+				text += fmt::format("{},{},{},{},{},{},{},{},{},{},{}\n", draw.slot, draw.phaseTwo ? 2 : 1, s.objectIndex & kObjectIndexMask, mesh, draw.pixels, s.indexCount,
 					s.firstIndex, s.firstInstance, s.vertexBufferRef.viewSlot, s.vertexBufferRef.byteOffset, s.vertexStride);
 			}
 			AddText(a_files, "draws.csv", text);

@@ -1,7 +1,5 @@
 #include "GrassCacheReadFix.h"
 
-#include "Utils/Switches.h"
-
 #include <atomic>
 
 namespace

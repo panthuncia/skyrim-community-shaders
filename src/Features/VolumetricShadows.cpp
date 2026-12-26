@@ -4,6 +4,8 @@
 #include "I18n/I18n.h"
 #include "State.h"
 #include "Utils/DebugSection.h"
+#include "Utils/GameThread.h"
+#include "Utils/GameWrites.h"
 #include "Utils/NativeHooks.h"
 #include "Utils/UI.h"
 #include "VolumetricShadows/VolumetricShadowsPasses.h"
@@ -41,8 +43,6 @@ void VolumetricShadows::SetupResources()
 void VolumetricShadows::OnShadowMaskDraw(ID3D11ShaderResourceView* a_shadowMap)
 {
 	sharedShadowMapWritten = a_shadowMap && globals::state->HasDirectionalShadows();
-	if (sharedShadowMapWritten)
-		VolumetricShadowsPasses::Get().CheckShadowMaskInput(a_shadowMap);
 }
 
 void VolumetricShadows::DrawDebugSection()
@@ -96,8 +96,8 @@ void VolumetricShadows::ApplyFocusShadows() const
 {
 	if (!engineFocusLimit)
 		return;
-	// The game thread reads the limit once a frame; a 32-bit store is all it can see change.
-	std::atomic_ref<std::uint32_t>(FocusTargetLimit()).store(settings.FocusShadows ? *engineFocusLimit : 0u, std::memory_order_relaxed);
+	const std::uint32_t limit = settings.FocusShadows ? *engineFocusLimit : 0u;
+	GameThread::Write(GameWrite::kFocusShadowLimit, [limit] { FocusTargetLimit() = limit; });
 }
 
 struct CreateDepthStencil_VolumetricLighting
@@ -112,11 +112,6 @@ struct CreateDepthStencil_VolumetricLighting
 	}
 	static inline REL::Relocation<decltype(thunk)> func;
 };
-
-void VolumetricShadows::EarlyPrepass()
-{
-	VolumetricShadowsPasses::Get().UpdateImports();
-}
 
 void VolumetricShadows::PostPostLoad()
 {

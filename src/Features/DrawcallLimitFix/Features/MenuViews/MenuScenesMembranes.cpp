@@ -11,64 +11,37 @@
 #include "SceneRenderer/EngineAccess/Capture/EffectDataShapes.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
-#include "SceneRenderer/EngineAccess/Lifetime.h"
-#include "SceneRenderer/EngineAccess/SkinPalettes.h"
+#include "SceneRenderer/EngineAccess/EngineReleases.h"
+#include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
-#include "SceneRenderer/Gpu/GpuResources.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
-#include "SceneRenderer/Shading/ConstantEvaluator.h"
-#include "SceneRenderer/Shading/EngineShaders.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
-#include "SceneRenderer/Shading/GeometryPort.h"
-#include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
-#include "SceneRenderer/Shading/MaterialSources.h"
 #include "Snapshot/ShadowCameras.h"
 
-#include "EngineFixes/LandscapeSeamsFix.h"
-#include "EnginePorts/ImageSpace/ImageSpace.h"
-#include "EnginePorts/Pipeline/Descriptions.h"
-#include "EnginePorts/Scaleform/Scaleform.h"
-#include "EnginePorts/Skeleton/Skeleton.h"
-#include "EnginePorts/Textures/GpuTextures.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "Features/LightLimitFix.h"
-#include "Features/LinearLighting.h"
 #include "Globals.h"
-#include "RenderGraph/Fatal.h"
-#include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/Frame/MemoryDemand.h"
-#include "RenderGraph/FrameClock.h"
-#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/WorldPass.h"
-#include "RenderGraph/PublishedResources.h"
 #include "SceneRenderer/Render/Dropped.h"
-#include "SceneRenderer/Settings/Switches.h"
-#include "ShaderCache.h"
-#include "Snapshot/CoreFrame.h"
 #include "Snapshot/EngineReads.h"
 #include "State.h"
-#include "TruePBR/BSLightingShaderMaterialPBRLandscape.h"
 #include "Utils/Logging.h"
 
 #include <algorithm>
-#include <atomic>
-#include <bit>
 #include <cstring>
 #include <deque>
 #include <iterator>
 #include <memory>
-#include <mutex>
+#include <utility>
 #include <vector>
 
 namespace DCLF::Features::MenuViews::Scenes::Native
@@ -79,18 +52,14 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		struct MembraneLog
 		{
 			const char* what;  // whose membranes, for the log
-			std::mutex lock;
 			std::vector<std::string> refused;
 			std::vector<std::string> skipped;
-			std::uint64_t leftOut = 0;
-			// Since the last summary: frames with membranes, the membranes found, drawn, left out and refused.
-			std::uint64_t frames = 0, found = 0, drawn = 0, leftOutSince = 0, refusedSince = 0;
+			bool leftOutLogged = false;
 			bool drawnLogged = false;
 
 			/** @brief Logs a_why once: a reason a frame draws none, with the frame's effect count. */
 			void Skipped(const char* a_why, std::size_t a_shapes)
 			{
-				std::scoped_lock guard(lock);
 				if (std::ranges::find(skipped, std::string(a_why)) != skipped.end())
 					return;
 				skipped.emplace_back(a_why);
@@ -101,10 +70,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			void Refuse(const RE::BSGeometry& a_geometry, const char* a_why, const std::string& a_detail)
 			{
 				const char* name = a_geometry.name.c_str() ? a_geometry.name.c_str() : "?";
-				std::scoped_lock guard(lock);
-				++(LeftOut(a_why) ? leftOutSince : refusedSince);
 				if (LeftOut(a_why)) {
-					if (leftOut++ == 0)
+					if (!std::exchange(leftOutLogged, true))
 						logger::info("[DCLF] {} membranes: {} is left out of this frame: {} ({})", what, name, a_why, a_detail);
 					return;
 				}
@@ -115,20 +82,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				logger::warn("[DCLF] {} membranes: {} is not drawn: {} ({}); further membranes refused for this reason are not logged", what, name, a_why, a_detail);
 			}
 
-			/** @brief Counts a frame with a_found membranes and a_draws draws, which a_taken says were handed on. */
-			void Count(std::size_t a_found, std::size_t a_draws, bool a_taken)
+			/** @brief Logs the first frame with draws: a_draws of a_found membranes, which a_taken says were handed on. */
+			void Drawn(std::size_t a_found, std::size_t a_draws, bool a_taken)
 			{
-				std::scoped_lock guard(lock);
-				found += a_found;
-				drawn += a_taken ? a_draws : 0;
 				if (a_draws && !std::exchange(drawnLogged, true))
 					logger::info("[DCLF] {} membranes: the first render with membranes: {} draws of {} geometries{}", what, a_draws, a_found,
 						a_taken ? "" : " (its client cannot take them; nothing drawn)");
-				if (++frames < 300)
-					return;
-				logger::info("[DCLF] {} membranes: {} frames with membranes: {} found, {} draws, {} left out for a frame, {} refused", what, frames, found, drawn, leftOutSince,
-					refusedSince);
-				frames = found = drawn = leftOutSince = refusedSince = 0;
 			}
 		};
 
@@ -157,7 +116,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			const auto& previous = frame.GetCameraPreviousPosAdjust();
 			in.eye = { eye.x, eye.y, eye.z };
 			in.previousEye = { previous.x, previous.y, previous.z };
-			in.havePrevious = true;
 			in.technique = FrameGlobals::Current().technique;
 			in.camera = Snapshot::FrameCamera::View();
 			// The driver's RenderWorld writes no shadow state, so the world pass's viewport, the render size and the depth window it draws
@@ -303,14 +261,10 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		/**
 		 * @brief The game half (TicketPart::Membranes): the shown shapes with effect data (EffectDataShapes.h), copied, whoever gave it to
 		 * them: a shader effect or a plugin. Frustum culling is the render half's, with the frame camera. First person's parts take none,
-		 * as its own draws don't. The captures the render half let go are released here, on the game thread, so the last reference to a
-		 * geometry or texture is never dropped on the render thread.
+		 * as its own draws don't. Whichever thread lets a capture go, its references are dropped on the engine lane.
 		 */
 		std::shared_ptr<const void> CaptureMembranes()
 		{
-			static std::deque<std::shared_ptr<MembraneCapture>> retained;
-			while (!retained.empty() && retained.front().use_count() == 1)
-				retained.pop_front();
 			const auto list = EffectDataShapes::Take();
 			// The shapes whose data has a block-out texture. It can come and go while the data stays, and it decides how the shape itself is
 			// drawn (DeriveForward), so its record is taken again then.
@@ -319,10 +273,21 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				hosts.clear();
 				return nullptr;
 			}
+			// A shape that left the list may be freed, and another made at its address.
+			static std::uint64_t version = 0;
+			if (std::exchange(version, list->version) != list->version) {
+				ankerl::unordered_dense::set<const RE::BSGeometry*> listed;
+				for (const auto& shape : list->shapes)
+					if (hosts.contains(shape.get()))
+						listed.insert(shape.get());
+				hosts = std::move(listed);
+			}
 			auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
 			const auto* firstPerson = player ? player->Get3D(true) : nullptr;
 			CS_ENGINE_READ_MARK(Scene, CapturePoint);
-			auto out = std::make_shared<MembraneCapture>();
+			const std::shared_ptr<MembraneCapture> out(new MembraneCapture, [](MembraneCapture* a_capture) {
+				SceneRenderer::EngineReleases::PushOwner(std::shared_ptr<MembraneCapture>(a_capture));
+			});
 			out->shapes = list->shapes.size();
 			for (const auto& shape : list->shapes) {
 				const auto* lighting = netimmerse_cast<const RE::BSLightingShaderProperty*>(shape->GetGeometryRuntimeData().shaderProperty.get());
@@ -342,7 +307,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				if (shown != Shown::No && CopyMembrane(*shape, copy))
 					(shown == Shown::FirstPerson ? out->firstPerson : out->world).push_back(std::move(copy));
 			}
-			retained.push_back(out);
 			return out;
 		}
 
@@ -468,7 +432,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			ShadowCameras::FrustumPlanes(in.camera.frustum, camera, planes);
 			std::vector<const MembraneCopy*> geometries;
 			for (const auto& copy : captured->world)
-				if (chosen(copy) && !Outside(copy.worldBound, planes))
+				if (chosen(copy) && !Family::Outside(copy.worldBound, planes))
 					geometries.push_back(&copy);
 			auto& log = WorldLog();
 			if (geometries.empty())
@@ -481,7 +445,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				taken = SceneDraws::Hand(run);
 			else
 				SceneDraws::Keep(std::move(run->owners));
-			log.Count(geometries.size(), draws, taken);
+			log.Drawn(geometries.size(), draws, taken);
 		}
 	}
 
@@ -516,6 +480,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			SceneDraws::StageFirstPerson(std::move(run), *a_context.owners);
 		else
 			SceneDraws::Keep(std::move(run->owners));
-		log.Count(geometries.size(), draws, draws != 0);
+		log.Drawn(geometries.size(), draws, draws != 0);
 	}
 }

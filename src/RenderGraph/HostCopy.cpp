@@ -10,7 +10,6 @@
 #include <Resources/Buffers/Buffer.h>
 
 #include <algorithm>
-#include <cstring>
 #include <stdexcept>
 
 namespace RenderGraph
@@ -32,7 +31,7 @@ namespace RenderGraph
 		return ExternalWork::Available() ? nullptr : "there is no native device to read GPU buffers back with";
 	}
 
-	void HostCopy::Make(std::uint64_t a_bytes, bool a_upload)
+	void HostCopy::Make(std::uint64_t a_bytes)
 	{
 		if (const char* why = Unavailable())
 			throw std::runtime_error(why);
@@ -42,8 +41,8 @@ namespace RenderGraph
 		gpu = std::make_unique<Gpu>();
 		if (rhi::Failed(org::host::Device(*host).CreateTimeline(gpu->done, 0, "cs.host-copy")))
 			throw std::runtime_error("no timeline for the copy");
-		gpu->host = org::Buffer::CreateShared(rhi::ContentLifetime::Transient, a_upload ? rhi::HeapType::Upload : rhi::HeapType::Readback, a_bytes);
-		gpu->host->SetName(a_upload ? "cs.host-copy.upload" : "cs.host-copy.readback");
+		gpu->host = org::Buffer::CreateShared(rhi::ContentLifetime::Transient, rhi::HeapType::Readback, a_bytes);
+		gpu->host->SetName("cs.host-copy.readback");
 		size = a_bytes;
 	}
 
@@ -70,7 +69,7 @@ namespace RenderGraph
 			copy->sizes.push_back(part.bytes);
 			bytes += (part.bytes + 63) & ~std::uint64_t(63);
 		}
-		copy->Make(std::max<std::uint64_t>(bytes, 64), false);
+		copy->Make(std::max<std::uint64_t>(bytes, 64));
 		const rhi::TimelinePoint point{ copy->gpu->done->GetHandle(), 1 };
 		struct Held
 		{
@@ -87,33 +86,6 @@ namespace RenderGraph
 				for (std::size_t i = 0; i < held->parts.size(); ++i)
 					if (const auto& part = held->parts[i]; part.bytes)
 						a_list.CopyBufferRegion(to, held->copy->offsets[i], part.from->GetAPIResource().GetHandle(), part.offset, part.bytes);
-				const auto full = rhi::FullMemoryBarrier();
-				a_list.Barriers({ .globals = { &full, 1u } });
-			},
-			held, { &point, 1 });
-		if (!submitted)
-			throw std::runtime_error("the game is closing");
-		return copy;
-	}
-
-	std::shared_ptr<HostCopy> HostCopy::Write(std::string_view a_label, std::shared_ptr<org::Buffer> a_to, std::uint64_t a_offset, std::span<const std::byte> a_bytes)
-	{
-		std::shared_ptr<HostCopy> copy(new HostCopy());
-		if (!a_to || a_offset + a_bytes.size() > a_to->GetSize())
-			throw std::runtime_error("the write runs past its buffer");
-		copy->Make(a_bytes.size(), true);
-		std::memcpy(copy->Map(), a_bytes.data(), a_bytes.size());
-		const rhi::TimelinePoint point{ copy->gpu->done->GetHandle(), 1 };
-		struct Held
-		{
-			std::shared_ptr<org::Buffer> to;
-			std::shared_ptr<HostCopy> copy;
-		};
-		auto held = std::make_shared<Held>(Held{ std::move(a_to), copy });
-		const bool submitted = ExternalWork::SubmitInOrder(
-			a_label, {},
-			[held, a_offset](rhi::CommandList& a_list) {
-				a_list.CopyBufferRegion(held->to->GetAPIResource().GetHandle(), a_offset, held->copy->gpu->host->GetAPIResource().GetHandle(), 0, held->copy->size);
 				const auto full = rhi::FullMemoryBarrier();
 				a_list.Barriers({ .globals = { &full, 1u } });
 			},

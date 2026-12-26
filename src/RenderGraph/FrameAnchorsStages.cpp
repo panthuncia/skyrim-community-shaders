@@ -4,72 +4,29 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameAnchorsInternal.h"
 #include "RenderGraph/FrameClock.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/Runtime/ResourceCleanupQueue.h>
 
-#include "EnginePorts/LoadingScreen/LoadingScreen.h"
-#include "EnginePorts/Targets/EngineTargetSet.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
-#include "Globals.h"
 #include "RenderGraph/BuildManager.h"
-#include "RenderGraph/ExternalWork.h"
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/Frame/BoundaryCheck.h"
-#include "RenderGraph/Frame/Declare.h"
-#include "RenderGraph/Frame/DeclareRegistration.h"
-#include "RenderGraph/Frame/EpochRecordings.h"
-#include "RenderGraph/Frame/FrameDescription.h"
-#include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Recipe.h"
-#include "RenderGraph/Frame/RecipeTable.h"
 #include "RenderGraph/Frame/Revision.h"
-#include "RenderGraph/Frame/RevisionRecordings.h"
 #include "RenderGraph/FrameStaging.h"
-#include "RenderGraph/GraphResources.h"
-#include "RenderGraph/ImageImport.h"
-#include "RenderGraph/ImageRegistry.h"
-#include "RenderGraph/Native/Native.h"
-#include "RenderGraph/PublishedResources.h"
-#include "RenderGraph/RenderGraphRuntime.h"
-#include "RenderGraph/RunGate.h"
-#include "RenderGraph/SharedConstants.h"
 #include "Snapshot/EngineReads.h"
 #include "Utils/Hash.h"
 #include "Utils/Switches.h"
 
-#include <DirectXTex.h>
-#include <OpenRenderGraph/Host/EpochRecording.h>
 #include <OpenRenderGraph/Host/GraphHostClass.h>
 #include <Render/LatchBlock.h>
-#include <Render/PassExecutionContext.h>
-#include <Render/PreparedPass.h>
 #include <Render/RunReadback.h>
 #include <RenderPasses/Base/RenderGraphPass.h>
 
-#include <Resources/ExternalTextureResource.h>
-#include <Resources/PixelBuffer.h>
-#include <Resources/TextureDescription.h>
-#include <Resources/VersionedTexture.h>
-#include <rhi_helpers.h>
-#include <unordered_set>
-
 #include <algorithm>
-#include <array>
-#include <atomic>
 #include <bit>
-#include <chrono>
-#include <condition_variable>
-#include <map>
-#include <mutex>
 #include <optional>
-#include <set>
-#include <source_location>
-#include <thread>
-#include <typeindex>
 
 namespace FrameAnchors
 {
@@ -95,13 +52,6 @@ namespace FrameAnchors
 			RunDepthScope(const RunDepthScope&) = delete;
 			RunDepthScope& operator=(const RunDepthScope&) = delete;
 		};
-
-		/** @brief A lasting copy of a_text, since the census keeps pointers. Render owner. */
-		const char* Interned(std::string a_text)
-		{
-			static std::set<std::string> texts;
-			return texts.insert(std::move(a_text)).first->c_str();
-		}
 
 		/** @brief Turns off in a_fields what a_key leaves out of a_clients' passes. Nothing without a key, or with a key that has all. */
 		template <class Clients>
@@ -241,6 +191,7 @@ namespace FrameAnchors
 			// The same when the timestamp mode was switched: the old recording stays valid and only lacks the timings asked for.
 			const bool retimed = active.recording && !host.EpochRecordingTimestampsCurrent(*active.recording);
 			// While a build is staged the attached graph's bindings are frozen, so slots keep what they have.
+			bool waits = false;
 			if (!(active.recording && active.fields == wanted && !heldRevision && !backingsMoved && !retimed) && !stillStaged) {
 				std::shared_ptr<SegmentRecording> entry;
 				for (std::uint32_t ahead = 0; ahead < RenderGraphRuntime::kGameFramesInFlight; ++ahead) {
@@ -254,8 +205,9 @@ namespace FrameAnchors
 					a_state.waitFrame[a_declared] = a_frame.frame;
 				}
 				auto ready = recordings.cache.RecordingOf(*entry);
-				if (ready && host.EpochRecordingCurrent(*ready) && host.EpochRecordingVersionsCurrent(*ready, slot) &&
-					!OutOfDate(host, *ready, slot)) {
+				waits = !(ready && host.EpochRecordingCurrent(*ready) && host.EpochRecordingVersionsCurrent(*ready, slot) &&
+						  !OutOfDate(host, *ready, slot));
+				if (!waits) {
 					const auto what = backingsMoved && active.fields == wanted ? std::string("recorded again after a relocation") :
 					                  heldRevision && active.recording && active.fields == wanted ?
 					                                                             fmt::format("recorded again off revision {}'s named versions", heldRevision) :
@@ -276,6 +228,9 @@ namespace FrameAnchors
 					}
 				}
 			}
+			// Nothing waits any more, so the next wait for the same description counts from its own frame.
+			if (!waits && std::ranges::all_of(a_state.schedule[a_declared], [&](const auto& a_slot) { return a_slot.recording && a_slot.fields == wanted; }))
+				a_state.waitHash[a_declared] = 0;
 			if (!active.recording) {
 				wanted.graph = 0;
 				return wanted;
@@ -307,7 +262,7 @@ namespace FrameAnchors
 			const auto& info = declaredInfo[a_declared];
 			const auto& clients = SegmentClients(*snapshot, a_declared);
 			std::erase_if(use.clients, [&](const KeyUse::Client& a_client) { return std::ranges::find(clients, a_client.desc) == clients.end(); });
-			const bool load = Driver::LoadStartedThisFrame();
+			const bool load = Driver::LoadStartedLastFrame();
 			if (a_inRecipe) {
 				const auto now = std::chrono::steady_clock::now();
 				if (use.last != std::chrono::steady_clock::time_point{})
@@ -315,7 +270,6 @@ namespace FrameAnchors
 				use.last = now;
 				a_state.describingKey = true;
 				const SegmentFields wanted = DescribeDeclaredFrom(a_state, a_declared, true, snapshot, nullptr, 1, nullptr, false);
-				const SegmentFields other{};
 				a_state.describingKey = false;
 				if (wanted.graph) {
 					for (std::size_t i = 0; i < clients.size(); ++i) {
@@ -324,13 +278,13 @@ namespace FrameAnchors
 							use.clients.emplace_back().desc = clients[i];
 							found = std::prev(use.clients.end());
 						}
-						const bool on = i >= RenderGraph::Frame::kSegmentClients || ((wanted.clientsOn | other.clientsOn) >> i & 1u);
+						const bool on = i >= RenderGraph::Frame::kSegmentClients || (wanted.clientsOn >> i & 1u);
 						if (!on)
 							continue;
 						found->used = use.clock;
-						const auto own = RowsOf(*clients[i]);
+						const auto own = clients[i]->passRows;
 						for (std::uint32_t w = 0; w < 4; ++w)
-							for (std::uint64_t bits = own[w] & (wanted.rows[w] | other.rows[w]); bits; bits &= bits - 1)
+							for (std::uint64_t bits = own[w] & wanted.rows[w]; bits; bits &= bits - 1)
 								found->rows[w * 64 + std::countr_zero(bits)] = use.clock;
 					}
 				}
@@ -357,7 +311,7 @@ namespace FrameAnchors
 				}
 				BuildKey::Client part{ .desc = client, .present = use.clock - found->used <= kKeyHold };
 				if (part.present) {
-					const auto own = RowsOf(*client);
+					const auto own = client->passRows;
 					for (std::uint32_t w = 0; w < 4; ++w)
 						for (std::uint64_t bits = own[w]; bits; bits &= bits - 1) {
 							const std::uint32_t r = w * 64 + static_cast<std::uint32_t>(std::countr_zero(bits));
@@ -371,7 +325,7 @@ namespace FrameAnchors
 			// A stage is never left with nothing to record: its first client stays.
 			if (!any && !keep->clients.empty()) {
 				keep->clients.front().present = true;
-				keep->clients.front().rows = RowsOf(*keep->clients.front().desc);
+				keep->clients.front().rows = keep->clients.front().desc->passRows;
 			}
 			const auto epoch = EpochOfDeclared(a_declared);
 			const bool hasStaged = a_state.host->StagedGeneration(epoch) != 0 && a_state.stagedSnapshots[a_declared].load(std::memory_order_acquire);
@@ -382,9 +336,8 @@ namespace FrameAnchors
 			};
 			const bool covered = KeyCovers(built.get(), keep, clients);
 			const bool stale = !KeyCovers(keep, built.get(), clients);
-			// A requested build that has not arrived is in flight. One that never came, after a failure, is asked for again.
-			constexpr std::uint64_t kRequestFrames = 600;
-			const bool inFlight = use.requestedSerial && (!built || built->serial < use.requestedSerial) && a_frame.frame - use.requestedFrame < kRequestFrames;
+			// A requested build that has not arrived is in flight, however long it takes: a build that fails is fatal.
+			const bool inFlight = use.requestedSerial && (!built || built->serial < use.requestedSerial);
 			const char* why = nullptr;
 			if (!covered) {
 				if (!(inFlight && next && KeyCovers(next.get(), keep, clients)))
@@ -412,12 +365,7 @@ namespace FrameAnchors
 
 		void UpdateStagesOpen(State& a_state)
 		{
-			std::uint32_t mask = 0;
-			for (std::uint32_t d = 0; d < kDeclared; ++d)
-				if (a_state.stagedFrame[d] != 0)
-					mask |= 1u << d;
-			a_state.stagesOpenMask.store(mask, std::memory_order_release);
-			a_state.stagesOpen.store(mask != 0, std::memory_order_release);
+			a_state.stagesOpen.store(std::ranges::any_of(a_state.stagedFrame, [](std::uint64_t a_frame) { return a_frame != 0; }), std::memory_order_release);
 		}
 
 		/** @brief Gives up the staging run's latch write window, once its values are committed or dropped. */
@@ -537,7 +485,6 @@ namespace FrameAnchors
 			}
 			if (result != RenderGraphRuntime::EpochResult::Submitted)
 				RenderGraph::Fatal("frame segments", fmt::format("the {} could not be submitted: the render graph is not active", declaredInfo[a_declared].names.label));
-			PruneRetired(a_state);
 			// Last, since these may register or refresh.
 			for (const auto& completed : done)
 				completed();
@@ -722,30 +669,6 @@ namespace FrameAnchors
 					if (const auto k = TapStepAt(a_state, d, a_anchor); k < kMaxSteps)
 						return { d, k };
 			return { kDeclared, kMaxSteps };
-		}
-
-		/**
-		 * @brief Asks for one stage's first recording for every slot, and does not wait. The first Begin whose slot finds its
-		 * recording done installs it as the slot's schedule (Schedule keeps the requested entries). Until then the stage is absent.
-		 */
-		void PrimeStage(State& state, Segment a_segment, std::string_view a_caller)
-		{
-			auto lock = Guard();
-			if (!RenderGraphRuntime::Get().IsActive())
-				return;
-			std::uint32_t ui = kDeclared;
-			for (std::uint32_t d = 0; d < kDeclared; ++d)
-				if (state.declaredEpochs[d] && declaredInfo[d].segment == a_segment)
-					ui = d;
-			if (ui == kDeclared || state.host->StagedGeneration(EpochOfDeclared(ui)) != 0)
-				return;
-			const RenderGraph::Frame::SegmentFields wanted = DescribeDeclared(state, ui, true);
-			if (wanted.graph)
-				for (std::uint32_t s = 0; s < RenderGraphRuntime::kGameFramesInFlight; ++s)
-					(void)RequestDeclared(state, ui, wanted, s, 0, fmt::format(" (the first frame's, at {})", a_caller));
-			if (wanted.graph)
-				logger::info("[ORG] frame segments: the {}'s first schedule is asked for at {} for every frame slot (build {}); each slot switches it in when it is recorded",
-					declaredInfo[ui].names.label, a_caller, wanted.graph);
 		}
 	}
 
@@ -983,31 +906,19 @@ namespace FrameAnchors
 			for (std::uint32_t d = 0; d < kDeclared; ++d)
 				if (std::ranges::find(declaredInfo[d].commitBefore, static_cast<Segment>(a_segment)) != declaredInfo[d].commitBefore.end())
 					(void)TapPoint(static_cast<RenderGraph::Frame::SegmentId>(d));
-		// While a stage holds its ticket, other GPU work submitted now runs ahead of the stage's work. Counted by reason for the census.
+		// While a stage holds its ticket, other GPU work submitted now runs ahead of the stage's work.
 		if (state.stagesOpen.load(std::memory_order_acquire) && IsRenderOwner()) {
 			auto lock = Guard();
 			bool own = false;
 			for (std::uint32_t d = 0; d < kDeclared; ++d)
 				own = own || (state.stagedFrame[d] && a_segment == static_cast<std::uint32_t>(declaredInfo[d].segment));
-			// Run already counted this epoch, and its submission is the same GPU work.
-			const bool counted = a_segment != UINT32_MAX && state.insideHeldCounted == a_segment;
-			if (counted)
-				state.insideHeldCounted = UINT32_MAX;
-			if (!own && !counted && !state.submittingStage.load(std::memory_order_relaxed)) {
-				const char* why = a_segment != UINT32_MAX ? Interned(fmt::format("{} (epoch {})", a_why, a_segment)) : a_why;
-				auto found = std::ranges::find_if(state.insideHeld, [&](const auto& a_entry) { return std::string_view(a_entry.first) == why; });
-				if (found == state.insideHeld.end())
-					state.insideHeld.emplace_back(why, 1);
-				else
-					++found->second;
-				if (++state.insideHeldLines <= 32) {
-					std::string held;
-					for (std::uint32_t d = 0; d < kDeclared; ++d)
-						if (state.stagedFrame[d])
-							held += fmt::format("{}{}", held.empty() ? "" : ", ", declaredInfo[d].names.label);
-					logger::warn("[ORG] frame segments: {} was submitted between the first tap and the commit of the {}; it runs ahead of the stage's work (frame {})", why, held,
-						RenderGraph::FrameClock::BeginFrame());
-				}
+			if (!own && !state.submittingStage.load(std::memory_order_relaxed) && ++state.insideHeldLines <= 32) {
+				std::string held;
+				for (std::uint32_t d = 0; d < kDeclared; ++d)
+					if (state.stagedFrame[d])
+						held += fmt::format("{}{}", held.empty() ? "" : ", ", declaredInfo[d].names.label);
+				logger::warn("[ORG] frame segments: {}{} was submitted between the first tap and the commit of the {}; it runs ahead of the stage's work (frame {})", a_why,
+					a_segment != UINT32_MAX ? fmt::format(" (epoch {})", a_segment) : std::string(), held, RenderGraph::FrameClock::BeginFrame());
 			}
 		}
 	}
@@ -1104,12 +1015,13 @@ namespace FrameAnchors
 			if (const auto closed = ClosedSteps(state, d); closed && !(client->steps[d] & ~closed))
 				continue;
 			const auto& built = state.frameBuilt[d];
-			if (!built || !built->HoldsDesc(client->desc))
+			if (!built)
 				continue;
-			// The client must be on in the frame's schedule: its passes do work only then.
+			// An older registration that the schedule still holds counts, as for Place and Held.
 			const auto& clients = SegmentClients(*built, d);
-			const auto i = static_cast<std::size_t>(std::ranges::find(clients, client->desc) - clients.begin());
-			if (i >= RenderGraph::Frame::kSegmentClients || !(frame.Segment(static_cast<SegmentId>(d)).clientsOn >> i & 1u))
+			const auto i = static_cast<std::size_t>(std::ranges::find_if(clients, [&](const auto& a_client) { return SameClient(a_client, client->desc); }) - clients.begin());
+			// The client must be on in the frame's schedule: its passes do work only then.
+			if (i >= clients.size() || i >= RenderGraph::Frame::kSegmentClients || !(frame.Segment(static_cast<SegmentId>(d)).clientsOn >> i & 1u))
 				continue;
 			// The stage opens here as at a first tap. The window was open, so the earlier stages staged nothing: ending them submits
 			// nothing and runs no callback.
@@ -1139,7 +1051,9 @@ namespace FrameAnchors
 		auto lock = Guard();
 		// Each id's named steps, from the table's map.
 		std::array<const std::array<StepMask, kDeclared>*, 8> namedSteps{};
-		const std::size_t idCount = (std::min)(a_ids.size(), namedSteps.size());
+		const std::size_t idCount = a_ids.size();
+		if (idCount > namedSteps.size())
+			RenderGraph::Fatal("frame anchors", fmt::format("StagePlace takes at most {} places, not {}", namedSteps.size(), idCount));
 		for (std::size_t i = 0; i < idCount; ++i)
 			namedSteps[i] = &NamedSteps(a_ids[i]);
 		const auto named = [&](std::uint32_t a_declared, std::uint32_t a_step) -> std::int32_t {
@@ -1237,7 +1151,7 @@ namespace FrameAnchors
 		// Drop values the last frame staged but never committed. The driver counts those.
 		for (std::uint32_t d = 0; d < kDeclared; ++d)
 			if (state.stagedFrame[d] && state.stagedFrame[d] != a_frame.frame) {
-				if (!Driver::LoadStartedThisFrame())
+				if (!Driver::LoadStartedLastFrame())
 					logger::warn("[ORG] frame segments: the {} staged values that its commit never took by the frame's end; they are dropped",
 						declaredInfo[d].names.label);
 				DropStaged(state, d);
@@ -1280,7 +1194,6 @@ namespace FrameAnchors
 		auto& runtime = RenderGraphRuntime::Get();
 		if (!runtime.IsActive())
 			return { RunStatus::Refused };
-		ServiceRetiredTextures();
 		// Failed epochs' clients were dropped at the adoption point (Frame::Driver::OnBegin), never in the middle of a frame.
 		// The run happens when a client is active. Only active clients are listed: nothing below reads an inactive one.
 		// A client registered after the build waits for the next build.
@@ -1381,7 +1294,21 @@ namespace FrameAnchors
 		auto& state = Anchors();
 		if (!state.host || !IsRenderOwner())
 			return;
+		auto lock = Guard();
+		if (!RenderGraphRuntime::Get().IsActive())
+			return;
 		// The session's first frames are a Bink movie's, then the main menu's: the UI stage is ready before them.
-		PrimeStage(state, RenderGraphRuntime::StageSegment(static_cast<std::uint32_t>(RenderGraph::Frame::SegmentId::Ui)), a_caller);
+		const auto ui = static_cast<std::uint32_t>(RenderGraph::Frame::SegmentId::Ui);
+		if (!state.declaredEpochs[ui] || state.host->StagedGeneration(EpochOfDeclared(ui)) != 0)
+			return;
+		const SegmentFields wanted = DescribeDeclared(state, ui, true);
+		if (!wanted.graph)
+			return;
+		// Not waited for. The first Begin whose slot finds its recording done installs it as the slot's schedule (Schedule keeps the
+		// requested entries). Until then the stage is absent.
+		for (std::uint32_t s = 0; s < RenderGraphRuntime::kGameFramesInFlight; ++s)
+			(void)RequestDeclared(state, ui, wanted, s, 0, fmt::format(" (the first frame's, at {})", a_caller));
+		logger::info("[ORG] frame segments: the {}'s first schedule is asked for at {} for every frame slot (build {}); each slot switches it in when it is recorded",
+			declaredInfo[ui].names.label, a_caller, wanted.graph);
 	}
 }

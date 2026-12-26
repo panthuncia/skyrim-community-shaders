@@ -6,7 +6,7 @@
 // (src/Features/RemoteControl/DevBenchBridge.cpp), exposed over both MCP and REST. This feature is a read-only
 // panel: it reports whether devbench is present, what was registered, and the port
 // devbench bound, so users can confirm the integration without leaving the game. It also
-// hosts the Nsight Perf capture controls (Features/RemoteControl/NvPerf), which the devbench
+// hosts the GPU counter capture controls (Features/RemoteControl/GpuCounters), which the devbench
 // tool communityshaders.nvperf drives too.
 
 #include "Features/RemoteControl.h"
@@ -86,7 +86,7 @@ namespace
 
 	bool IsTimeMetric(const GpuCounters::MetricRequest& a_metric)
 	{
-		return a_metric.name == "gpu__time_duration";
+		return a_metric.name == "gpu__time_duration" || a_metric.name == "GpuTime";  // NVIDIA's and Intel's
 	}
 }
 
@@ -203,7 +203,7 @@ void RemoteControl::DrawDevBenchPanel()
 	Util::AddTooltip(AdvancedSettingsRenderer::GetDevelopmentConditionsTooltip());
 
 	ImGui::Separator();
-	ImGui::TextUnformatted(T("feature.remote_control.devbench.tools_header", "Tools exposed through devbench:"));
+	ImGui::TextUnformatted(T("feature.remote_control.devbench.tools_header", "Main tools exposed through devbench:"));
 	ImGui::BulletText("%s", T("feature.remote_control.devbench.tool_feature", "communityshaders.feature — list / get / set / reset / toggle features"));
 	ImGui::BulletText("%s", T("feature.remote_control.devbench.tool_inspect", "communityshaders.inspect — engine state and shader-cache status"));
 	ImGui::BulletText("%s", T("feature.remote_control.devbench.tool_shadercache", "communityshaders.shadercache — clear / delete the compiled cache"));
@@ -336,12 +336,13 @@ void RemoteControl::DrawNvPerfPanel()
 	if (!device.gpuSupported) {
 		ImGui::TextColored(theme.Warning, T(TKEY("unavailable"), "GPU counters are unavailable: %s"), device.error.c_str());
 		ImGui::TextDisabled(T(TKEY("library_path"), "Library: %s"), Util::PathHelpers::ToUtf8(device.libraryPath).c_str());
+		DrawNvPerfTraces(false);
 		return;
 	}
 	ImGui::TextColored(theme.SuccessColor, T(TKEY("device"), "%s (chip %s)"), device.deviceName.c_str(), device.chipName.c_str());
 	ImGui::TextDisabled(T(TKEY("backend"), "Backend: %s"), device.backend.c_str());
 
-	DrawNvPerfTraces();
+	DrawNvPerfTraces(true);
 	if (!ImGui::TreeNode(T(TKEY("manual"), "Single capture")))
 		return;
 	struct TreeClose
@@ -461,9 +462,9 @@ void RemoteControl::DrawNvPerfPanel()
 
 /**
  * @brief The trace controls (GpuCountersTrace.h): a template, a label and an optional baseline report; the running trace's
- * progress; the latest report's groups, rows and warnings.
+ * progress; the latest report's groups, rows and warnings. Without a_counters only the traces that need no profiler are offered.
  */
-void RemoteControl::DrawNvPerfTraces()
+void RemoteControl::DrawNvPerfTraces(bool a_counters)
 {
 	const auto& theme = Menu::GetSingleton()->GetTheme().StatusPalette;
 	auto& panel = nvperfPanel;
@@ -474,15 +475,21 @@ void RemoteControl::DrawNvPerfTraces()
 		~TreeClose() { ImGui::TreePop(); }
 	} treeClose;
 
-	const auto templates = GpuCounters::Trace::Templates();
+	auto templates = GpuCounters::Trace::Templates();
+	if (!a_counters)
+		std::erase_if(templates, [](const auto& t) { return t.timingSource != GpuCounters::Trace::TimingSource::Timestamps; });
 	const GpuCounters::Trace::Template* selected = nullptr;
 	for (const auto& t : templates)
 		if (t.name == panel.traceTemplate)
 			selected = &t;
+	if (!selected && !templates.empty()) {
+		selected = &templates.front();
+		panel.traceTemplate = selected->name;
+	}
 	if (ImGui::BeginCombo(T(TKEY("trace_template"), "Template"), panel.traceTemplate.c_str())) {
 		for (const auto& t : templates) {
 			const std::string label = t.source.empty() ? t.name : std::format("{} ({})", t.name, t.source.filename().string());
-			if (ImGui::Selectable(label.c_str(), t.name == panel.traceTemplate))
+			if (Util::Selectable(label.c_str(), t.name == panel.traceTemplate))
 				panel.traceTemplate = t.name;
 			if (!t.description.empty())
 				if (auto _tt = Util::HoverTooltipWrapper())
@@ -516,17 +523,17 @@ void RemoteControl::DrawNvPerfTraces()
 	const auto saved = GpuCounters::Trace::SavedReports();
 	const char* none = T(TKEY("trace_no_baseline"), "(none)");
 	if (ImGui::BeginCombo(T(TKEY("trace_baseline"), "Compare with"), panel.traceBaseline.empty() ? none : panel.traceBaseline.c_str())) {
-		if (ImGui::Selectable(none, panel.traceBaseline.empty()))
+		if (Util::Selectable(none, panel.traceBaseline.empty()))
 			panel.traceBaseline.clear();
 		for (const auto& label : saved)
-			if (ImGui::Selectable(label.c_str(), label == panel.traceBaseline))
+			if (Util::Selectable(label.c_str(), label == panel.traceBaseline))
 				panel.traceBaseline = label;
 		ImGui::EndCombo();
 	}
 
 	const auto status = GpuCounters::Trace::GetStatus();
 	if (status.state == GpuCounters::Trace::State::Running) {
-		if (ImGui::Button(T(TKEY("trace_cancel"), "Cancel trace")))
+		if (Util::Button(T(TKEY("trace_cancel"), "Cancel trace")))
 			GpuCounters::Trace::Cancel();
 		ImGui::SameLine();
 		if (status.captures)
@@ -548,7 +555,7 @@ void RemoteControl::DrawNvPerfTraces()
 				ImGui::TextDisabled(T(TKEY("trace_convergence_worst"), "Furthest: %s at +/-%.1f%% (target %.1f%%)"), status.worst.c_str(),
 					100.0 * status.worstRelativeHalfWidth, 100.0 * status.targetRelativeHalfWidth);
 		}
-	} else if (ImGui::Button(T(TKEY("trace_run"), "Run trace"))) {
+	} else if (Util::Button(T(TKEY("trace_run"), "Run trace"))) {
 		panel.traceError.clear();
 		GpuCounters::Trace::Start(panel.traceTemplate, panel.traceLabel, panel.traceBaseline, panel.traceError);
 	}
@@ -687,8 +694,10 @@ void RemoteControl::DrawNvPerfTraces()
 		}
 		ImGui::EndTable();
 	}
-	ImGui::TextDisabled(T(TKEY("trace_report_path"), "Report: %s"), report->textPath.string().c_str());
-	ImGui::SameLine();
+	if (!report->textPath.empty()) {
+		ImGui::TextDisabled(T(TKEY("trace_report_path"), "Report: %s"), Util::PathHelpers::ToUtf8(report->textPath).c_str());
+		ImGui::SameLine();
+	}
 	if (ImGui::SmallButton(T(TKEY("trace_copy_report"), "Copy report")))
 		ImGui::SetClipboardText(GpuCounters::Trace::FormatReport(*report).c_str());
 }

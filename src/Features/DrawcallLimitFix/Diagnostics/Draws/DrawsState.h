@@ -16,6 +16,13 @@ namespace DCLF::Diagnostics
 	 */
 	struct WrappedVersion
 	{
+		/** @brief A D3D11 view of a word buffer. */
+		static auto WrapWords(org::Buffer& a_buffer)
+		{
+			CD3D11_BUFFER_DESC desc(static_cast<UINT>(a_buffer.GetSize()), D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_DEFAULT, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, sizeof(std::uint32_t));
+			return RenderGraphRuntime::Get().WrapBuffer(a_buffer, desc);
+		}
+
 		std::shared_ptr<const org::BufferVersion> wrapped;
 		winrt::com_ptr<ID3D11Buffer> view;
 
@@ -27,13 +34,7 @@ namespace DCLF::Diagnostics
 			if (!current || !current->buffer)
 				return nullptr;
 			if (!view || wrapped != current) {
-				D3D11_BUFFER_DESC desc{};
-				desc.ByteWidth = static_cast<UINT>(current->buffer->GetSize());
-				desc.Usage = D3D11_USAGE_DEFAULT;
-				desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-				desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-				desc.StructureByteStride = sizeof(std::uint32_t);
-				view = RenderGraphRuntime::Get().WrapBuffer(*current->buffer, desc);
+				view = WrapWords(*current->buffer);
 				wrapped = std::move(current);
 			}
 			return view.get();
@@ -58,7 +59,7 @@ namespace DCLF::Diagnostics
 			std::vector<std::uint32_t> pipelines, classOf;
 			// Per object, the set indices of the payload inputs naming it. Each of its draws' class and index must come from these.
 			ankerl::unordered_dense::map<std::uint32_t, std::vector<std::uint32_t>> setsOf;
-			std::uint32_t sequenceDraws = 0, sequenceDecals = 0;
+			std::uint32_t sequenceDecals = 0;
 			bool sorted = false;  // each class's main sub-range is in pipeline order
 			std::uint32_t framesLeft = 0, tries = 0;
 			std::uint32_t armedEpoch = 0;  // setClassEpochs when copied
@@ -75,7 +76,8 @@ namespace DCLF::Diagnostics
 		struct SetParityFrame
 		{
 			winrt::com_ptr<ID3D11Buffer> staging;
-			std::uint32_t frame = 0;
+			std::uint32_t frame = 0;   // the scene step, which the GPU's words carry
+			std::uint64_t render = 0;  // the render's ordinal: steps skip the numbers game halves take, so only this tells consecutive renders
 			std::uint32_t framesLeft = 0;
 			std::vector<std::uint8_t> depthState, colourState;  // MainBody::objectState of the two builds
 			// Per object. Bit 0 in the main set, bit 1 bound, bit 2 alpha tested, bit 3 kObjectMember disagrees with the set.
@@ -116,15 +118,13 @@ namespace DCLF::Diagnostics
 			// Each is culled there too, in view there and flagged, in view by the newer preprocessed flags, or unjudged.
 			std::uint32_t programCulled = 0, programInView = 0, programPreprocessed = 0, programUnjudged = 0;
 			// Fade-rejected in view while the engine (still culling the root) has its node fully faded in.
-			std::uint32_t fadeContradicted = 0, fadeContradictedLast = 0;
-			std::string fadeContradictedFirst;
 			// Main claims outside the set are drawn by nobody. Unclaimed members are drawn twice.
 			std::uint32_t claimedOutside = 0, unclaimedMembers = 0, claimSamples = 0;
 		} setParity;
 		// Gap detector per geometry. State 0 is not resident, 1 drawn, 2 in the set and GPU-culled.
 		struct GapHistory
 		{
-			std::uint32_t frame = 0, first = 0;
+			std::uint64_t render = 0, first = 0;  // SetParityFrame::render
 			std::uint8_t last = 0;
 			// The current culled run. drawnBy is 1 for outside the set, 2 for DCLF.
 			std::uint8_t run = 0, runClass = 0, runVerdict = 0, runInView = 0, drawnBy = 0, runDrawnBy = 0;

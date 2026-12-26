@@ -63,8 +63,8 @@ namespace SceneRenderer::Scene
 			return false;
 		const char* rootName = "";
 		if (const auto entry = tracked.find(a_geometry); entry != tracked.end() && entry->second.categoryNode)
-			if (const auto* record = mirror.Node(entry->second.categoryNode); record && record->name)
-				rootName = record->name;
+			if (const auto* record = mirror.Node(entry->second.categoryNode))
+				rootName = record->name.c_str();
 		return Extensions::ClaimedBy({ .propertyRtti = a_leaf.property->rtti, .geometryType = a_leaf.Type(), .rootName = rootName }).empty();
 	}
 
@@ -85,7 +85,7 @@ namespace SceneRenderer::Scene
 		if (HiddenInMirror(a_geometry))
 			return Placement::NotMissed("it is hidden");
 		return Placement::Dropped(a_shadowOnly ? "shadows" : "scene", a_reason,
-			fmt::format("{}' under '{}", leaf.node->name ? leaf.node->name : "", leaf.parent && leaf.parent->name ? leaf.parent->name : ""));
+			fmt::format("{}' under '{}", leaf.node->name.c_str(), leaf.parent ? leaf.parent->name.c_str() : ""));
 	}
 
 	Placement Coordinator::Refuse(RE::BSGeometry* a_geometry, Ineligible a_reason, bool a_shadowOnly)
@@ -107,15 +107,14 @@ namespace SceneRenderer::Scene
 		// wants to see must not use up the names of those missing from the picture.
 		const Placement placement = LeaveOut(a_geometry, otherShader ? "no family draws its shader" : kIneligibleNames[static_cast<std::size_t>(a_reason)], a_shadowOnly);
 		const bool hidden = placement.IsNotMissed();
-		const char* name = leaf.node->name ? leaf.node->name : "";
-		const char* parent = leaf.parent && leaf.parent->name ? leaf.parent->name : "";
+		const char* name = leaf.node->name.c_str();
+		const char* parent = leaf.parent ? leaf.parent->name.c_str() : "";
 		if (refusedNames.Full(a_reason))
 			return placement;
 		const auto claim = refusedNames.Take(a_reason, hidden, name, parent);
 		if (claim == RefusedNames::Claim::Skipped)
 			return placement;
-		const auto reject = ShadowCasterReject(leaf);
-		const bool caster = reject == ShadowReject::None || reject == ShadowReject::VolumetricOnly;
+		const bool caster = ShadowCasterReject(leaf) == ShadowReject::None;
 		const char* shadow = caster ? "nor is its shadow" : "it casts no shadow";
 		if (a_shadowOnly)
 			shadow = "its shadow is";

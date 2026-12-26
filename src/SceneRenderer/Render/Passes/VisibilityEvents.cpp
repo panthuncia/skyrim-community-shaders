@@ -79,7 +79,7 @@ namespace SceneRenderer::Draws
 			constants.objectReportedIndex = a_recording.Index(a_bindings.objectReported);
 			constants.eventsIndex = a_recording.Index(a_bindings.events);
 			auto& commands = a_recording.Commands();
-			commands.BindLayout(a_frame.program->layout->GetHandle());
+			commands.BindLayout(a_frame.program->Layout(a_recording));
 			commands.BindPipeline(a_frame.program->Pipeline(a_recording));
 			commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, kVisibilityEventsConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
 			commands.Dispatch(a_frame.groups, 1, 1);

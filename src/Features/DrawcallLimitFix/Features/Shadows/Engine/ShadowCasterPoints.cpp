@@ -9,10 +9,10 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
-#include "SceneRenderer/EngineAccess/ShellState.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "Snapshot/EngineReads.h"
 #include "Utils/NativeHooks.h"
+#include "Utils/VersionedRelocation.h"
 
 namespace DCLF::Features::Shadows::Engine
 {
@@ -38,7 +38,7 @@ namespace DCLF::Features::Shadows::Engine
 	void InstallCasterHooks()
 	{
 		const auto base = REL::Module::get().base();
-		if (const auto site = base + Address::kCastersCallSite; !SceneRenderer::Engine::CallsTo(site, base + Address::kCalculateAndDrawShadowCasterLights))
+		if (const auto site = base + Address::kCastersCallSite; !Util::VersionedRelocation::IsCallTo(site, base + Address::kCalculateAndDrawShadowCasterLights))
 			logger::info("[DCLF] shadow casters: Main::Draw's shadow caster lights call is hooked by {}; DCLF's selection takes its place", HookSites::BranchTargetModule(site));
 		stl::write_thunk_call<CalculateAndDrawShadowCasterLights>(base + Address::kCastersCallSite);
 		NativeHooks::Reached<CalculateAndDrawShadowCasterLights>();

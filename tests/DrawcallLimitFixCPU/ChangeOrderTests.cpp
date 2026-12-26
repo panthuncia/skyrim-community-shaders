@@ -2,6 +2,7 @@
 // pushes between the pass's two drains, the key must be used with the record it names.
 
 #include "SceneRenderer/EngineAccess/Capture/ChangeOrder.h"
+#include "SceneRenderer/EngineAccess/Capture/NumberHolds.h"
 #include "SceneRenderer/EngineAccess/Capture/PushStack.h"
 
 #include <cstdint>
@@ -95,6 +96,43 @@ namespace
 		loads.Apply(kLoad + 1, [&](int) { kept = true; });
 		return held == kNew && !kept;
 	}
+
+	// One writer has read a field when a second one writes it and pushes. The newer value has the higher number, and until the first
+	// one's push its number is open.
+	bool NewerValueHasHigherNumber()
+	{
+		struct Tag;
+		using Numbers = SceneRenderer::NumberHolds<Tag>;
+		struct Hold
+		{
+			Hold() { Numbers::Open(); }
+			~Hold() { Numbers::Close(); }
+		};
+		int field = kOld;
+		std::uint64_t number = 0, floorBetween = 0;
+		int kept = 0;
+		const auto write = [&](auto&& a_afterRead) {
+			std::uint64_t mine = 0;
+			SceneRenderer::ChangeOrder::PushNumbered<Hold>(&Numbers::Next, [&] {
+					const int read = field;
+					a_afterRead();
+					return read; }, [&](int a_value, std::uint64_t a_number) {
+					mine = a_number;
+					if (a_number > number) {
+						number = a_number;
+						kept = a_value;
+					} });
+			return mine;
+		};
+		const auto first = write([&] {
+			std::thread([&] {
+				field = kNew;
+				write([] {});
+			}).join();
+			floorBetween = Numbers::Floor();
+		});
+		return kept == kNew && floorBetween <= first && Numbers::Floor() > number;
+	}
 }
 
 int main()
@@ -111,8 +149,12 @@ int main()
 			++failed;
 			std::fprintf(stderr, "ChangeOrderTests: a capture taken %d passes after its texture's load did not get the view, or the load was kept\n", pass);
 		}
+	if (!NewerValueHasHigherNumber()) {
+		++failed;
+		std::fprintf(stderr, "ChangeOrderTests: an older value got the higher number, or its number was not held until its push\n");
+	}
 	if (failed)
 		return EXIT_FAILURE;
-	std::printf("ChangeOrderTests: every order of two pushes and two drains, and captures after their texture's load: passed\n");
+	std::printf("ChangeOrderTests: every order of two pushes and two drains, captures after their texture's load, and two writers of a field: passed\n");
 	return EXIT_SUCCESS;
 }

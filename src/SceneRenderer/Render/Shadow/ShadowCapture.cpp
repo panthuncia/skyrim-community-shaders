@@ -9,8 +9,6 @@
 #include "SceneRenderer/Render/Shadow/ShadowEpochs.h"
 #include "Snapshot/EngineReads.h"
 
-#include <OpenRenderGraph/Host/HostOptions.h>
-
 namespace SceneRenderer
 {
 	namespace Draws

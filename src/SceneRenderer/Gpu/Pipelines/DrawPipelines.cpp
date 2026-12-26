@@ -23,6 +23,7 @@
 #include "SceneRenderer/Settings/Switches.h"
 
 #include "EnginePorts/Pipeline/Descriptions.h"
+#include "EnginePorts/Pipeline/StateConversion.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -54,67 +55,6 @@
 
 namespace SceneRenderer
 {
-	bool DrawPipelines::Impl::ToRHI(D3D11_BLEND a_factor, rhi::BlendFactor& a_out)
-	{
-		switch (a_factor) {
-		case D3D11_BLEND_ONE:
-			a_out = rhi::BlendFactor::One;
-			return true;
-		case D3D11_BLEND_ZERO:
-			a_out = rhi::BlendFactor::Zero;
-			return true;
-		case D3D11_BLEND_SRC_COLOR:
-			a_out = rhi::BlendFactor::SrcColor;
-			return true;
-		case D3D11_BLEND_INV_SRC_COLOR:
-			a_out = rhi::BlendFactor::InvSrcColor;
-			return true;
-		case D3D11_BLEND_SRC_ALPHA:
-			a_out = rhi::BlendFactor::SrcAlpha;
-			return true;
-		case D3D11_BLEND_INV_SRC_ALPHA:
-			a_out = rhi::BlendFactor::InvSrcAlpha;
-			return true;
-		case D3D11_BLEND_DEST_COLOR:
-			a_out = rhi::BlendFactor::DstColor;
-			return true;
-		case D3D11_BLEND_INV_DEST_COLOR:
-			a_out = rhi::BlendFactor::InvDstColor;
-			return true;
-		case D3D11_BLEND_DEST_ALPHA:
-			a_out = rhi::BlendFactor::DstAlpha;
-			return true;
-		case D3D11_BLEND_INV_DEST_ALPHA:
-			a_out = rhi::BlendFactor::InvDstAlpha;
-			return true;
-		default:
-			return false;  // SRC_ALPHA_SAT, BLEND_FACTOR and the SRC1 family are not in the RHI
-		}
-	}
-
-	bool DrawPipelines::Impl::ToRHI(D3D11_BLEND_OP a_op, rhi::BlendOp& a_out)
-	{
-		switch (a_op) {
-		case D3D11_BLEND_OP_ADD:
-			a_out = rhi::BlendOp::Add;
-			return true;
-		case D3D11_BLEND_OP_SUBTRACT:
-			a_out = rhi::BlendOp::Sub;
-			return true;
-		case D3D11_BLEND_OP_REV_SUBTRACT:
-			a_out = rhi::BlendOp::RevSub;
-			return true;
-		case D3D11_BLEND_OP_MIN:
-			a_out = rhi::BlendOp::Min;
-			return true;
-		case D3D11_BLEND_OP_MAX:
-			a_out = rhi::BlendOp::Max;
-			return true;
-		default:
-			return false;
-		}
-	}
-
 	DrawPipelines::Impl::EngineState DrawPipelines::Impl::ReadEngineState(std::uint32_t a_stateBits, std::string& a_error)
 	{
 		EngineState state{};
@@ -123,8 +63,8 @@ namespace SceneRenderer
 		const std::uint32_t writeMode = RasterWriteMode(a_stateBits);
 		const std::uint32_t alphaToCoverage = (a_stateBits & kRasterAlphaToCoverage) ? 1u : 0u;
 		const std::uint32_t extra = (a_stateBits & kRasterBlendExtra) ? 1u : 0u;
-		if (bias >= 12 || blendMode >= 7 || writeMode >= 13) {
-			a_error = fmt::format("state indices out of range (bias {}, blend {}, write {})", bias, blendMode, writeMode);
+		if (bias >= std::extent_v<RasterStateArray, 2>) {
+			a_error = fmt::format("depth bias mode {} is out of range", bias);
 			return state;
 		}
 		// The cull mode comes from the key, and bias is the same across the table's cull modes.
@@ -143,20 +83,14 @@ namespace SceneRenderer
 		state.slopeScaledDepthBias = rasterDesc.SlopeScaledDepthBias;
 		D3D11_BLEND_DESC blendDesc{};
 		blend->GetDesc(&blendDesc);
-		state.blend.alphaToCoverage = blendDesc.AlphaToCoverageEnable != FALSE;
-		state.blend.independentBlend = true;
-		state.blend.numAttachments = 8;
-		for (std::uint32_t i = 0; i < 8; ++i) {
-			const auto& source = blendDesc.RenderTarget[blendDesc.IndependentBlendEnable ? i : 0];
-			auto& target = state.blend.attachments[i];
-			target.enable = source.BlendEnable != FALSE;
-			target.writeMask = static_cast<rhi::ColorWriteEnable>(source.RenderTargetWriteMask & 0xF);
-			if (!ToRHI(source.SrcBlend, target.srcColor) || !ToRHI(source.DestBlend, target.dstColor) || !ToRHI(source.BlendOp, target.colorOp) ||
-				!ToRHI(source.SrcBlendAlpha, target.srcAlpha) || !ToRHI(source.DestBlendAlpha, target.dstAlpha) || !ToRHI(source.BlendOpAlpha, target.alphaOp)) {
-				a_error = fmt::format("blend [{}][{}][{}][{}] target {} uses a blend factor or op the RHI does not express", blendMode, alphaToCoverage, writeMode, extra, i);
-				return state;
-			}
+		namespace Pipeline = ::RenderGraph::Engine::Pipeline;
+		std::string refused;
+		if (!Pipeline::BlendFromD3D11(blendDesc, state.blend, refused) || Pipeline::ReadsBlendFactor(blendDesc) || Pipeline::UsesDualSource(blendDesc)) {
+			a_error = fmt::format("blend [{}][{}][{}][{}]: {}", blendMode, alphaToCoverage, writeMode, extra, refused.empty() ? "it reads a blend factor or a second source" : refused);
+			return state;
 		}
+		// The builds change single attachments.
+		state.blend.independentBlend = true;
 		state.valid = true;
 		return state;
 	}
@@ -364,29 +298,15 @@ namespace SceneRenderer
 		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f)
 			if (device.CreateCommandSignature(familyDesc, zLayout->GetHandle(), familySignatures[f]) != rhi::Result::Ok) {
 				const auto& family = Extensions::DrawFamilies()[f];
-				logger::warn("[DCLF] Could not create {}'s draw signature; {}", family.taken ? std::string_view(family.label) : std::string_view("a draw family"),
-					family.taken ? std::string_view(family.nativeNote) : std::string_view(fmt::format("it {}", LeftOutPhrase(false))));
+				logger::warn("[DCLF] Could not create {}'s draw signature; it {}", family.taken ? std::string_view(family.label) : std::string_view("a draw family"),
+					LeftOutPhrase(false));
 			}
-		// The first instance word, then the draw. The instance word signature writes the word into kDrawPushInstance, else the draw
-		// starts past it.
-		rhi::IndirectArg instanceFamilyDraw[2]{};
-		instanceFamilyDraw[0].kind = rhi::IndirectArgKind::Constant;
-		instanceFamilyDraw[0].u.rootConstants = { 0, kDrawPushInstance, 1 };
-		instanceFamilyDraw[1].kind = rhi::IndirectArgKind::Draw;
-		rhi::CommandSignatureDesc instanceFamilyDesc = familyDesc;
-		instanceFamilyDesc.byteStride = 5 * sizeof(std::uint32_t);
-		if (instanceWord)
-			instanceFamilyDesc.args = { instanceFamilyDraw, 2 };
-		if (device.CreateCommandSignature(instanceFamilyDesc, zLayout->GetHandle(), familyInstanceWordSignature) != rhi::Result::Ok)
-			logger::warn("[DCLF] Could not create the draw families' first instance word signature; the families that draw with it {}", LeftOutPhrase(true));
-		rhi::IndirectArg indexedFamilyDraw{};
-		indexedFamilyDraw.kind = rhi::IndirectArgKind::DrawIndexed;
-		rhi::IndirectArg instanceIndexedFamilyDraw[2]{ instanceFamilyDraw[0], indexedFamilyDraw };
-		rhi::CommandSignatureDesc instanceIndexedFamilyDesc{};
-		instanceIndexedFamilyDesc.args = { &indexedFamilyDraw, 1 };
+		// The first instance word, then the indexed draw. The instance word signature writes the word into kDrawPushInstance, else the
+		// draw starts past it.
+		rhi::CommandSignatureDesc instanceIndexedFamilyDesc = drawDesc;
 		instanceIndexedFamilyDesc.byteStride = 6 * sizeof(std::uint32_t);
 		if (instanceWord)
-			instanceIndexedFamilyDesc.args = { instanceIndexedFamilyDraw, 2 };
+			instanceIndexedFamilyDesc.args = { instanceDraw, 2 };
 		if (device.CreateCommandSignature(instanceIndexedFamilyDesc, zLayout->GetHandle(), familyInstanceWordIndexedSignature) != rhi::Result::Ok)
 			logger::warn("[DCLF] Could not create the draw families' indexed first instance word signature; the families that draw with it {}", LeftOutPhrase(true));
 		return true;
@@ -525,14 +445,9 @@ namespace SceneRenderer
 		auto& l = lane;
 		auto& s = l.shadow;
 		auto& f = l.forward;
-		// The main targets and the shadow format are set once at setup. New forward targets restart the forward pipelines.
+		// The main targets, the shadow format and each view's forward targets are set once. The refraction's inputs may change.
 		bool inputsChanged = false;
 		if (auto input = inputSlot.Take()) {
-			for (std::size_t v = 0; l.input && v < Extensions::kViewSets; ++v)
-				if (l.input->viewTargets[v].colour != DXGI_FORMAT_UNKNOWN && !(l.input->viewTargets[v] == input->viewTargets[v])) {
-					RecreateForward(l.input->viewTargets[v], input->viewTargets[v]);
-					break;
-				}
 			if (l.input && (l.input->refractionFormat != input->refractionFormat || l.input->refractionWriteMask != input->refractionWriteMask))
 				l.refraction.Reset(), l.refractionLines.Reset();
 			l.input = std::shared_ptr<const FrameInput>(std::move(input));
@@ -544,22 +459,19 @@ namespace SceneRenderer
 		TakeWarmRequests();
 		TakeCodeRequests();
 		completions->shadowRequests.Drain([&](ShadowRequest&& a_request) {
-			precompile.startupOnlyShadow.erase(a_request.viewKey);
+			precompile.shadow.startupOnly.erase(a_request.viewKey);
 			if (s.asked.try_emplace(a_request.viewKey, a_request).second) {
 				TryRequestShadow(a_request.viewKey);
 			} else {
-				PromoteExpandedShadow(a_request.viewKey);
-				PromoteBackgroundShadow(a_request.viewKey);
+				Promote(s, precompile.shadow, a_request.viewKey);
 			}
 		});
 		completions->forwardRequests.Drain([&](ForwardPipelineKey&& a_key) {
-			precompile.startupOnlyForward.erase(a_key);
+			precompile.forward.startupOnly.erase(a_key);
 			if (f.asked.insert(a_key).second) {
 				TryRequestForward(a_key);
 			} else {
-				// In this order, since the first looks the key up among the expander's.
-				PromoteBackgroundForward(a_key);
-				PromoteExpandedForward(a_key);
+				Promote(f, precompile.forward, a_key);
 			}
 		});
 		TakeFamilyRequests();
@@ -640,10 +552,10 @@ namespace SceneRenderer
 		// What failed for good is forgotten.
 		for (auto& t : l.families)
 			if (t.failed && !t.built)
-				t.failed = t.programFailed = t.requested = false;
+				t.failed = t.requested = false;
 		for (auto* r : { &l.refraction, &l.refractionLines })
 			if (r->failed && !r->built)
-				r->failed = r->programFailed = r->requested = false;
+				r->failed = r->requested = false;
 		if (main || shadow || forward)
 			logger::info("[DCLF] pipeline lane: the shader sources moved; {} main, {} shadow and {} forward keys waiting on a program or failed are requested again",
 				main, shadow, forward);
@@ -726,7 +638,6 @@ namespace SceneRenderer
 			}
 			catalog->entries.emplace(key, out);
 		}
-		catalog->generation = l.generation;
 		catalog->revision = ++l.revision;
 		// An index is handed out only once a published version holds its pipeline, and a released key leaves the entries, so this
 		// covers every index the entries name.
@@ -739,7 +650,6 @@ namespace SceneRenderer
 			out.setIndex = entry.index != kNotReady ? entry.index : PipelineCatalog::kNone;
 			catalog->shadowEntries.emplace(key, out);
 		}
-		catalog->shadowGeneration = s.generation;
 		catalog->shadowFormat = l.input ? l.input->shadowFormat : DXGI_FORMAT_UNKNOWN;
 		catalog->shadowSetVersion = s.versions.published.Load();
 		for (std::size_t d = 0; d < kDrawFamilyLanes; ++d)
@@ -805,10 +715,11 @@ namespace SceneRenderer
 					else if (state.valid)
 						logger::info("[DCLF] opaque write mode {}: rt0 mask {:X}, rt1 mask {:X}", writeMode, static_cast<unsigned>(state.blend.attachments[0].writeMask),
 							static_cast<unsigned>(state.blend.attachments[1].writeMask));
-				} else if (!state.valid && impl->loggedStateFailures++ < kMaxLoggedFailures) {
-					logger::warn("[DCLF] pipeline state {:05X} cannot be built: {}; its objects {}", a_bits, error, LeftOutPhrase(true));
+				} else if (!state.valid) {
+					if (impl->loggedStateFailures++ < kMaxLoggedFailures)
+						logger::warn("[DCLF] pipeline state {:05X} cannot be built: {}; its objects {}", a_bits, error, LeftOutPhrase(true));
 					NoteDropped("pipelines", "a pipeline state cannot be built", fmt::format("pipeline state {:05X}", a_bits));
-				} else if (state.valid) {
+				} else {
 					logger::info("[DCLF] pipeline state {:05X}: depth bias {} (clamp {}, slope {}), blend rt0 {} mask {:X}, rt1 {} mask {:X}",
 						a_bits, state.depthBias, state.depthBiasClamp, state.slopeScaledDepthBias, state.blend.attachments[0].enable ? "on" : "off",
 						static_cast<unsigned>(state.blend.attachments[0].writeMask), state.blend.attachments[1].enable ? "on" : "off",
@@ -901,7 +812,7 @@ namespace SceneRenderer
 			}
 			if (!formats || !read.count)
 				continue;
-			// The other target sets draw with set 0's pipelines, so they must match it. A set that does not keeps the range's keys native.
+			// The other target sets draw with set 0's pipelines, so they must match it. A set that does not leaves the range's keys undrawn.
 			bool sameSets = true;
 			for (std::uint32_t v = 1; v < entry.contribution.variants && sameSets; ++v)
 				for (std::uint32_t i = 0; i < Api::kDeferredRangeTargets && sameSets; ++i) {

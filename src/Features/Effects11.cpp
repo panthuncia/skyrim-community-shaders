@@ -14,6 +14,7 @@
 #include "Effects11/WeatherManager.h"
 
 #include "CloudShadows.h"
+#include "EnginePorts/Targets/EngineTargetSet.h"
 #include "Globals.h"
 #include "IBL.h"
 #include "InteriorSun.h"
@@ -67,25 +68,19 @@ namespace
 		return volumetricLighting;
 	}
 
-	/** @brief Whether Interior Sun lights the current cell; reads the cell itself, since sky updates can precede
-	 *  Interior Sun's early prepass on a cell change. */
+	/** @brief Whether Interior Sun lights the current cell. For the sky's hooks on the game thread, which can come before the
+	 *  snapshot of a cell change. */
 	bool InInteriorSunCell()
 	{
 		const auto* tes = globals::game::tes;
-		return globals::features::interiorSun.loaded && tes && InteriorSun::IsInteriorWithSun(tes->interiorCell);
+		return globals::features::interiorSun.loaded && tes && InteriorSun::CellHasSun(tes->interiorCell);
 	}
 
 	/** @brief Largest radiance the main render target can hold; the procedural sun is encoded below it for alpha blending. */
 	float GetMainTargetRadianceLimit()
 	{
-		const auto renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-		const auto rtv = renderer ? REX::W32::AsReal(renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN].RTV) : nullptr;
-		if (!rtv)
-			return 1.0f;
-
-		D3D11_RENDER_TARGET_VIEW_DESC desc{};
-		rtv->GetDesc(&desc);
-		switch (desc.Format) {
+		namespace Targets = RenderGraph::Engine::Targets;
+		switch (Targets::ViewFormat(Targets::Colour(RE::RENDER_TARGETS::kMAIN, Targets::View::Rtv))) {
 		case DXGI_FORMAT_R16G16B16A16_FLOAT:
 		case DXGI_FORMAT_R32G32B32A32_FLOAT:
 		case DXGI_FORMAT_R11G11B10_FLOAT:
@@ -176,9 +171,9 @@ void Effects11::UpdateSkyScattering(PerFrame& a_data)
 	const float colorFromSun = timeOfDay("ColorFromSun");
 	const auto scatteringColor = settingManager.GetInterpolatedColorTimeOfDayValue("ScatteringColor", "SKYSCATTERING");
 	const float3 color = {
-		(1.0f + (scatteringSunColor.x - 1.0f) * colorFromSun) * scatteringColor.x * sunFade,
-		(1.0f + (scatteringSunColor.y - 1.0f) * colorFromSun) * scatteringColor.y * sunFade,
-		(1.0f + (scatteringSunColor.z - 1.0f) * colorFromSun) * scatteringColor.z * sunFade
+		(1.0f + (frame.scatteringSunColor.x - 1.0f) * colorFromSun) * scatteringColor.x * sunFade,
+		(1.0f + (frame.scatteringSunColor.y - 1.0f) * colorFromSun) * scatteringColor.y * sunFade,
+		(1.0f + (frame.scatteringSunColor.z - 1.0f) * colorFromSun) * scatteringColor.z * sunFade
 	};
 	a_data.SkyScatteringColor = color;
 
@@ -298,12 +293,14 @@ Effects11::PerFrame Effects11::GetCommonBufferData()
 	data.VolumetricFogEnableLighting = settingManager.GetValue<bool>("EnableLighting", "VOLUMETRICFOG");
 	data.VolumetricFogEnableShadows = settingManager.GetValue<bool>("EnableShadows", "VOLUMETRICFOG");
 
-	data.GameVolumetricRaysDisableDithering = !InInteriorSunCell() && settingManager.GetValue<bool>("DisableGameDithering", "GAMEVOLUMETRICRAYS");
-	const auto& gameVolumetricLighting = GetGameVolumetricLighting();
+	const auto& frame = FrameBlock();
+	const auto* sunCell = Snapshot::CurrentBlock<InteriorSun::Block>();
+	const bool interiorSun = globals::features::interiorSun.loaded && sunCell && sunCell->cellHasSun;
+	data.GameVolumetricRaysDisableDithering = !interiorSun && settingManager.GetValue<bool>("DisableGameDithering", "GAMEVOLUMETRICRAYS");
 	// Interiors light VL from the lighting template, which the sunlight grade never touched
-	data.GameVolumetricRaysLightScale = Util::IsInterior() ? float3{ 1.0f, 1.0f, 1.0f } : directLightingUngradeScale;
-	data.GameVolumetricRaysCustomContribution = gameVolumetricLighting.customColor.contribution;
-	data.GameVolumetricRaysCustomColor = float3{ gameVolumetricLighting.color.red, gameVolumetricLighting.color.green, gameVolumetricLighting.color.blue };
+	data.GameVolumetricRaysLightScale = Util::IsInterior() ? float3{ 1.0f, 1.0f, 1.0f } : frame.directLightingUngradeScale;
+	data.GameVolumetricRaysCustomContribution = frame.volumetricContribution;
+	data.GameVolumetricRaysCustomColor = frame.volumetricColor;
 
 	data.ParticleIntensity = settingManager.GetInterpolatedTimeOfDayValue("Intensity", "PARTICLE");
 	data.ParticleLightingInfluence = settingManager.GetInterpolatedTimeOfDayValue("LightingInfluence", "PARTICLE");
@@ -317,7 +314,7 @@ Effects11::PerFrame Effects11::GetCommonBufferData()
 	// Indexed by [VOLUMETRICRAYS] Quality + 1; lower Quality values are finer.
 	static constexpr uint32_t volumetricRaysSamples[4] = { 24, 16, 12, 8 };
 	data.VolumetricRaysSampleCount = volumetricRaysSamples[std::clamp(static_cast<int>(std::lround(settingManager.GetValue<float>("Quality", "VOLUMETRICRAYS"))) + 1, 0, 3)];
-	if (const auto& frame = FrameBlock(); frame.hasSky)
+	if (frame.hasSky)
 		data.VolumetricRaysSkyColor = frame.horizonColor;
 
 	data.EnableCloudsScattering = enableEffect && settingManager.GetValue<bool>("EnableCloudsScattering", "EFFECT");
@@ -501,6 +498,13 @@ void Effects11::Capture(Snapshot::Builder& a_builder)
 			block.moonDirection = toFloat3(skySync.GetCelestialDirection(sky, caster));
 		}
 	}
+	// The sky's update graded these, on this thread.
+	const auto& self = globals::features::effects11;
+	block.scatteringSunColor = self.scatteringSunColor;
+	block.directLightingUngradeScale = self.directLightingUngradeScale;
+	const auto& volumetricLighting = GetGameVolumetricLighting();
+	block.volumetricContribution = volumetricLighting.customColor.contribution;
+	block.volumetricColor = float3{ volumetricLighting.color.red, volumetricLighting.color.green, volumetricLighting.color.blue };
 	// The FOV the world is drawn with, fovOffset included.
 	block.worldFOV = Util::GetWorldFOVDegrees();
 	if (const auto* imageSpace = CS_ENGINE_READ(ImageSpace, CapturePoint, globals::game::imageSpaceManager))
@@ -520,7 +524,7 @@ void Effects11::SetupPreset()
 	if (const auto presetId = UnifiedPresetCatalog::GetSingleton().GetActiveEffects11PresetId(); !presetId.empty())
 		presetManager.SetActivePreset(presetId);
 	EffectManager::GetSingleton().Initialize();
-	// No shader has compiled against presetActive yet, so boot skips the Reload and its wait on queued compiles.
+	// No shader has compiled against presetActive yet, so boot skips the Reload.
 	resourcesReady = true;
 	SyncPresetActive(false);
 }
@@ -651,10 +655,10 @@ namespace
 			a_sky->extLightingOverride || a_sky->currentRoom || a_sky->previousRoom || Util::IsInterior())
 			return std::nullopt;
 
-		auto& effectManager = EffectManager::GetSingleton();
-		auto& weatherManager = WeatherManager::GetSingleton();
+		// The effect manager's weather ids are the render side's.
+		const auto& frame = Effects11::GameSideBlock();
 		if (!SettingManager::GetSingleton().IsWeatherSystemEnabled() ||
-			weatherManager.FindWeatherEntry(effectManager.currentWeatherID) == weatherManager.FindWeatherEntry(effectManager.previousWeatherID))
+			WeatherManager::GetSingleton().ShareWeatherEntry(frame.currentWeather, frame.previousWeather))
 			return std::nullopt;
 
 		GradedTransition result{ pct };

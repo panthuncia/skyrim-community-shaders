@@ -158,6 +158,7 @@ struct TerrainVTPasses::Impl
 	// Render thread.
 	GroundSource ground = nullptr;
 	WorkSource source = nullptr;
+	SourceDone groundDone = nullptr, sourceDone = nullptr;
 	bool feedbackOn = false;
 
 	// Render thread. Stamps of the runs whose feedback ran, and the first stamp a readback may come from.
@@ -387,6 +388,10 @@ namespace
 			auto uploads = impl->ground ? impl->ground() : std::vector<std::shared_ptr<const TerrainVTPasses::Upload>>{};
 			impl->groundSlots->Store(RenderGraph::RunGate::Current(), uploads.empty() ? nullptr : std::make_shared<UploadFrame>(std::move(uploads)));
 		};
+		a_client.executed = [impl](const FrameAnchors::Point&) {
+			if (impl->groundDone)
+				impl->groundDone();
+		};
 		return true;
 	}
 
@@ -431,6 +436,10 @@ namespace
 		};
 		auto* mutableImpl = &a_impl;
 		a_client.commit = [mutableImpl](const FrameAnchors::Point&) { CommitBakes(*mutableImpl); };
+		a_client.executed = [impl](const FrameAnchors::Point&) {
+			if (impl->sourceDone)
+				impl->sourceDone();
+		};
 		return true;
 	}
 
@@ -441,15 +450,15 @@ namespace
 		return std::clamp(static_cast<std::uint32_t>(std::ceil(pixels * 32.0 / 8.0)) * 8, TerrainVT::kTilesY / 2, TerrainVT::kTilesY);
 	}
 
-	/** @brief A pool texture of a_desc's format and slices, PoolRows tiles high. */
-	RenderGraph::Frame::DeclaredTexture2D DeclarePool(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name)
+	/** @brief A pool texture of a_desc's format and slices, PoolRows tiles high. a_array: the shaders declare it as an array. */
+	RenderGraph::Frame::DeclaredTexture2D DeclarePool(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name, bool a_array = false)
 	{
 		using namespace RenderGraph::Frame;
 		auto texture = DeclareTexture2D(a_name, DependsOn(Vars::DisplaySize()), [a_desc](const Inputs& a_in) {
 				auto desc = a_desc;
 				desc.Width = TerrainVT::kTilesX * kTile;
 				desc.Height = PoolRows(a_in.Get(Vars::DisplaySize())) * kTile;
-				return desc; }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .array = a_desc.ArraySize > 1 });
+				return desc; }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .array = a_array });
 		if (!texture || !texture->Graph())
 			RenderGraph::Fatal(TerrainVTPasses::kName, std::format("{} could not be made", a_name));
 		return texture;
@@ -560,7 +569,7 @@ void TerrainVTPasses::Setup()
 	desc.Format = DXGI_FORMAT_BC3_UNORM;
 	// Legacy land's RMAOS is the same everywhere, which the shaders know.
 	desc.ArraySize = globals::features::truePBR.pbrTextureSets.empty() ? 1 : kPoolSlices;
-	next->pool = DeclarePool(desc, "ExtendedMaterials::TerrainVT::Pool");
+	next->pool = DeclarePool(desc, "ExtendedMaterials::TerrainVT::Pool", true);
 
 	desc = base;
 	desc.Width = desc.Height = TerrainVT::kTableSize;
@@ -818,11 +827,13 @@ std::shared_ptr<const TerrainVTPasses::Upload> TerrainVTPasses::Writes::Stage()
 	return upload;
 }
 
-void TerrainVTPasses::SetSources(GroundSource a_ground, WorkSource a_work)
+void TerrainVTPasses::SetSources(GroundSource a_ground, SourceDone a_groundDone, WorkSource a_work, SourceDone a_workDone)
 {
 	if (IsActive()) {
 		impl->ground = a_ground;
+		impl->groundDone = a_groundDone;
 		impl->source = a_work;
+		impl->sourceDone = a_workDone;
 	}
 }
 

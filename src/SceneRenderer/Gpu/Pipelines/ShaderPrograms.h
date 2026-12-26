@@ -112,18 +112,6 @@ namespace SceneRenderer
 		std::shared_ptr<const std::vector<std::byte>> bytes;
 	};
 
-	// DCLF_BINDLESS builds read the per-object values from the record table at t127 instead of the draw's constant buffers.
-	// That makes the binding record identical for every draw of a (material, pipeline) pair, so it is deduplicated.
-
-	/**
-	 * @brief SPIR-V builds of the shader permutations DCLF draws.
-	 *
-	 * Each stage is compiled once, asynchronously, from the same source and defines as the D3D11 build plus DCLF_ORG. Results are
-	 * content-addressed and cached on disk. Every vertex stage pulls its own attributes.
-	 *
-	 * Completions push to a lock-free queue and wake the pipeline lane, which owns every program entry. Nothing polls a compile.
-	 * For hot reload, every stage, entry and program belongs to one sources generation. When it moves, the lane drops its entries.
-	 */
 	/** @brief Whether a program can never be made from the current sources, and what the compiler said. */
 	struct ProgramFailure
 	{
@@ -137,6 +125,15 @@ namespace SceneRenderer
 	 */
 	inline constexpr std::uint32_t kShadowWindowCasterTechnique = 1u << 31;
 
+	/**
+	 * @brief SPIR-V builds of the shader permutations DCLF draws.
+	 *
+	 * Each stage is compiled once, asynchronously, from the game's shader sources with DCLF_ORG and DCLF_BINDLESS defined. Results are
+	 * content-addressed and cached on disk. Every vertex stage pulls its own attributes.
+	 *
+	 * Completions push to a lock-free queue and wake the pipeline lane, which owns every program entry. Nothing polls a compile.
+	 * For hot reload, every stage, entry and program belongs to one sources generation. When it moves, the lane drops its entries.
+	 */
 	class ShaderPrograms
 	{
 	public:
@@ -158,7 +155,7 @@ namespace SceneRenderer
 			StageBinary pulledDepthTexVertex;
 			// The foliage visibility path's. Empty when the program has none (FoliageVisibility::ProgramHasStages).
 			StageBinary foliageIdVertex, foliageIdPixel, foliagePose, foliageLight;
-			// The vertex attributes the stages read. A key whose vertex layout lacks one fails, as the input assembler's layout did.
+			// The vertex attributes the stages read. A key whose vertex layout lacks one fails.
 			std::uint32_t vertexAttributes = 0;
 			// The sources generation is the oldest the stages were compiled for.
 			std::uint64_t fingerprint = 0, sourcesGeneration = 0;
@@ -250,11 +247,8 @@ namespace SceneRenderer
 			StageBinary pixel;
 			std::uint64_t fingerprint = 0, sourcesGeneration = 0;
 		};
-		/**
-		 * @brief The pipeline lane. The Utility technique's programs, or null while they build. A pipeline build holds what it uses.
-		 * a_allowRequest false returns null for an unseen technique without starting builds.
-		 */
-		std::shared_ptr<const ShadowProgram> FindShadow(std::uint32_t a_technique, RE::BSShader& a_utility, bool a_allowRequest = true, bool* a_requested = nullptr,
+		/** @brief The pipeline lane. The Utility technique's programs, or null while they build. A pipeline build holds what it uses. */
+		std::shared_ptr<const ShadowProgram> FindShadow(std::uint32_t a_technique, RE::BSShader& a_utility,
 			std::uint8_t* a_onDemand = nullptr, ProgramFailure* a_failed = nullptr);
 
 		/** @brief A draw family's programs: colour and depth, each a pulled vertex and pixel stage, plus an optional second colour program. */
@@ -333,10 +327,17 @@ namespace SceneRenderer
 
 		/**
 		 * @brief Any thread. A program compiled from the current files with the same requests as the lane's Find*, so caches serve both.
-		 * Never blocks. a_done runs once with the program, or null and why.
+		 * Never blocks. a_done runs once with the program, or null and why. Once superseded is set the program is no longer needed:
+		 * its queued compiles do not run, and a_done may run with null.
 		 */
 		template <class P>
-		using Rebuilt = std::function<void(std::shared_ptr<const P>, std::string)>;
+		struct Rebuilt
+		{
+			std::function<void(std::shared_ptr<const P>, std::string)> done;
+			std::shared_ptr<const std::atomic<bool>> superseded;
+
+			void operator()(std::shared_ptr<const P> a_program, std::string a_error) const { done(std::move(a_program), std::move(a_error)); }
+		};
 		void RebuildLighting(const PipelineKey& a_key, const RE::BSShader& a_lighting, Rebuilt<Program> a_done);
 		void RebuildFamily(Api::ProgramFamily a_family, const PipelineKey& a_key, const RE::BSShader& a_shader, Rebuilt<Program> a_done);
 		void RebuildShadow(std::uint32_t a_technique, const RE::BSShader& a_utility, Rebuilt<ShadowProgram> a_done);

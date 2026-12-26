@@ -8,10 +8,10 @@
 //
 // The rules:
 // - A pointer DCLF stores is either held (an NiPointer, a com_ptr) or a key. A key is compared and hashed, never followed. Store keys
-//   as EngineKey, which cannot be followed.
+//   as const void*, which cannot be followed.
 // - The engine's unowned fields are read only through the accessors here. Each accessor checks what makes the read safe.
 // - A pointer an engine hook passes is alive for the hook's call. Take a reference to keep it, or a key to name it.
-// - Anything else needs Unchecked(pointer, "why it is alive"), so a reviewer can find it.
+// - Anything else needs a "lifetime-ok: why it is alive" comment on its line, so a reviewer can find it.
 // - tools/check-engine-lifetimes.py fails CI on new raw reads of these fields outside this file.
 //
 // Engine facts these rules rest on (Ghidra, SE 1.5.97 and AE 1.6.1170):
@@ -27,7 +27,6 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <string>
 
 namespace RE
@@ -42,38 +41,6 @@ namespace RE
 
 namespace SceneRenderer::Engine::Lifetime
 {
-	/**
-	 * @brief An engine object's identity: compared and hashed, never followed. Keeps a record's key from being cast back into a pointer
-	 * whose object may be gone. Raw() gives the address for maps keyed by const void*.
-	 */
-	template <class T>
-	class EngineKey
-	{
-	public:
-		constexpr EngineKey() noexcept = default;
-		constexpr explicit EngineKey(const T* a_object) noexcept :
-			address(a_object)
-		{}
-
-		constexpr const void* Raw() const noexcept { return address; }
-		constexpr explicit operator bool() const noexcept { return address != nullptr; }
-		constexpr bool operator==(const EngineKey&) const noexcept = default;
-		constexpr bool operator==(const void* a_address) const noexcept { return address == a_address; }
-
-	private:
-		const void* address = nullptr;
-	};
-
-	/**
-	 * @brief Marks a raw engine pointer whose object the caller knows is alive, with the reason. Changes nothing at run time: it is
-	 * there so a reviewer, and tools/check-engine-lifetimes.py, can find every such claim.
-	 */
-	template <class T, std::size_t N>
-	constexpr T* Unchecked(T* a_object, const char (&)[N]) noexcept
-	{
-		return a_object;
-	}
-
 	/** @brief True when a_node is one of a_object's parents. Safe where the chain is stable (see the file comment). */
 	bool OnChain(const RE::NiAVObject& a_object, const void* a_node);
 
@@ -85,16 +52,13 @@ namespace SceneRenderer::Engine::Lifetime
 	RE::BSFadeNode* FadeNodeOf(const RE::NiAVObject& a_geometry, const RE::BSShaderProperty* a_property);
 
 	/** @brief a_property's fade node as a key, never followed: for comparing with records. */
-	EngineKey<RE::BSFadeNode> FadeNodeKeyOf(const RE::BSShaderProperty* a_property);
+	const void* FadeNodeKeyOf(const RE::BSShaderProperty* a_property);
 
 	/**
 	 * @brief The reference whose 3D a_node is (its user data), only while a_node is attached. A detached node DCLF keeps can outlive
-	 * its reference. Inside an engine hook on a node the engine has not attached yet, use ReferenceAtHook.
+	 * its reference.
 	 */
 	RE::TESObjectREFR* ReferenceOf(const RE::NiAVObject& a_node);
-
-	/** @brief a_node's user data inside an engine hook that passed a_node: the engine is working on the node, so its reference is alive. */
-	RE::TESObjectREFR* ReferenceAtHook(const RE::NiAVObject& a_node);
 
 	/**
 	 * @brief True when a_geometry's skin bones may be read for a_reference: the geometry is under the reference's current 3D (third or
@@ -129,13 +93,8 @@ namespace SceneRenderer::Engine::Lifetime
 	bool CheckEnabled();
 	/**
 	 * @brief Remembers a_object as freed. Called from the NiRefObject::DeleteThis patch, before the destructor. Any thread. The table
-	 * is lossy: a later free in the same slot replaces it, so "not freed" means "not seen freed".
+	 * is lossy: a later free in the same slot replaces it, so "not freed" means "not seen freed". No allocation clears a slot, so "freed"
+	 * also covers an address the engine has used again for a new object.
 	 */
 	void NoteFreed(const void* a_object);
 }
-
-template <class T>
-struct std::hash<SceneRenderer::Engine::Lifetime::EngineKey<T>>
-{
-	std::size_t operator()(const SceneRenderer::Engine::Lifetime::EngineKey<T>& a_key) const noexcept { return std::hash<const void*>{}(a_key.Raw()); }
-};

@@ -127,6 +127,7 @@ namespace RenderGraph::Engine::Buffers::detail
 			/** @brief On the first map with the graph active, puts the engine's three buffers aside. */
 			void Activate(DynamicChunk& a_first)
 			{
+				RenderGraph::Fatal("engine buffers", "the engine mapped its dynamic buffer, and no engine draw reads it");
 				auto* ring = EngineRing();
 				for (std::uint32_t slot = 0; slot < kEngineSlots; ++slot) {
 					originals[slot].attach(std::exchange(ring[slot], nullptr));

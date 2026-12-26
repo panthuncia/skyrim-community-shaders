@@ -110,82 +110,49 @@ namespace DCLF::Features::Grass
 		return Mix(hash, std::uint64_t(std::bit_cast<std::uint32_t>(a_key.windDirection[0])) | (std::uint64_t(std::bit_cast<std::uint32_t>(a_key.windDirection[1])) << 32));
 	}
 
-	std::uint64_t GroupKeyHash::operator()(const GroupKey& a_key) const noexcept
-	{
-		return Mix(reinterpret_cast<std::uintptr_t>(a_key.shape), a_key.group);
-	}
-
 	Mirror& RenderMirror()
 	{
 		static Mirror mirror;
 		return mirror;
 	}
 
-	void Mirror::Drain(std::uint32_t, float a_fadeClock)
+	void Mirror::Drain(float a_fadeClock)
 	{
-		++drains;
 		fadeClock = a_fadeClock;
-		events.Drain([&](Event&& a_event) {
-			if (Stale(a_event)) {
-				++stats.stale;
-				return;
-			}
-			Apply(std::move(a_event));
-		});
+		events.Drain([&](Event&& a_event) { Apply(std::move(a_event)); });
 		ResolveLods();
-		PruneTombstones();
 		hasBuckets.store(!buckets.empty(), std::memory_order_release);
-	}
-
-	bool Mirror::Stale(const Event& a_event) const
-	{
-		// Older than the shape's removal means it belongs to the destroyed shape, not a new one at the same address.
-		if (const auto tomb = tombstones.find(a_event.shape); tomb != tombstones.end() && a_event.seq < tomb->second.first)
-			return true;
-		if (a_event.kind == Event::Kind::Remove)
-			return false;
-		if (const auto it = shapes.find(a_event.shape); it != shapes.end()) {
-			if (const auto group = it->second.slots.find(a_event.group); group != it->second.slots.end() && a_event.seq < group->second.seq)
-				return true;
-		}
-		const auto tomb = groupTombstones.find(GroupKey{ a_event.shape, a_event.group });
-		return tomb != groupTombstones.end() && a_event.seq < tomb->second.first;
 	}
 
 	void Mirror::Apply(Event&& a_event)
 	{
 		if (a_event.kind == Event::Kind::Remove) {
-			RemoveShape(a_event.shape, a_event.seq);
-			tombstones[a_event.shape] = { a_event.seq, drains };
+			RemoveShape(a_event.shape);
 			return;
 		}
-		const GroupKey key{ a_event.shape, a_event.group };
 		if (a_event.kind == Event::Kind::RemoveGroup) {
-			if (const auto it = shapes.find(a_event.shape); it != shapes.end() && it->second.slots.contains(a_event.group)) {
+			if (const auto it = shapes.find(a_event.shape); it != shapes.end() && it->second.contains(a_event.group)) {
 				++stats.groupRemoves;
 				RemoveGroup(it->second, a_event.group);
-				if (it->second.slots.empty())
+				if (it->second.empty())
 					shapes.erase(it);
 			}
-			groupTombstones[key] = { a_event.seq, drains };
 			return;
 		}
-		groupTombstones.erase(key);
 		if (freeBuckets.empty() && buckets.size() >= GrassInstances::kMaxBuckets && !bucketIndex.contains(a_event.key)) {
 			::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::DrawInputs, ::RenderGraph::Frame::SegmentId::Count,
 				fmt::format("a grass group needs a kind of grass past DCLF's {}; it is left out", GrassInstances::kMaxBuckets));
 			return;
 		}
 		auto& shape = shapes[a_event.shape];
-		if (shape.slots.contains(a_event.group))
+		if (shape.contains(a_event.group))
 			RemoveGroup(shape, a_event.group);
 		++stats.adds;
 		const std::uint32_t slot = AcquireSlot();
 		slotShapes[slot] = a_event.shape;
 		auto& group = groups[slot];
 		const auto count = static_cast<std::uint32_t>(a_event.instances.size());
-		shape.slots[a_event.group] = { slot, a_event.seq };
-		shape.records += count;
+		shape[a_event.group] = slot;
 		group.first = AllocateRange(count);
 		group.bucket = AddBucketUser(a_event).slot;
 		group.instances = std::move(a_event.instances);
@@ -200,32 +167,24 @@ namespace DCLF::Features::Grass
 		MarkSlot(slot);
 	}
 
-	void Mirror::RemoveShape(const void* a_shape, std::uint64_t a_seq)
+	void Mirror::RemoveShape(const void* a_shape)
 	{
 		const auto it = shapes.find(a_shape);
 		if (it == shapes.end())
 			return;
-		// Only groups older than the removal. A later one belongs to a new shape at the same address.
-		std::vector<std::uint32_t> removed;
-		for (const auto& [index, group] : it->second.slots)
-			if (group.seq < a_seq)
-				removed.push_back(index);
-		if (!removed.empty())
-			++stats.removes;
-		for (const std::uint32_t index : removed)
-			RemoveGroup(it->second, index);
-		if (it->second.slots.empty())
-			shapes.erase(it);
+		++stats.removes;
+		while (!it->second.empty())
+			RemoveGroup(it->second, it->second.begin()->first);
+		shapes.erase(it);
 	}
 
 	void Mirror::RemoveGroup(Shape& a_shape, std::uint32_t a_group)
 	{
-		const auto it = a_shape.slots.find(a_group);
-		if (it == a_shape.slots.end())
+		const auto it = a_shape.find(a_group);
+		if (it == a_shape.end())
 			return;
-		const std::uint32_t slot = it->second.slot;
-		a_shape.slots.erase(it);
-		a_shape.records -= static_cast<std::uint32_t>(groups[slot].instances.size());
+		const std::uint32_t slot = it->second;
+		a_shape.erase(it);
 		ReleaseGroup(groups[slot]);
 		slotShapes[slot] = nullptr;
 		freeSlots.push_back(slot);
@@ -471,24 +430,6 @@ namespace DCLF::Features::Grass
 		}
 	}
 
-	void Mirror::PruneTombstones()
-	{
-		if (drains % kTombstoneDrains)
-			return;
-		for (auto it = tombstones.begin(); it != tombstones.end();) {
-			if (drains - it->second.second >= kTombstoneDrains)
-				it = tombstones.erase(it);
-			else
-				++it;
-		}
-		for (auto it = groupTombstones.begin(); it != groupTombstones.end();) {
-			if (drains - it->second.second >= kTombstoneDrains)
-				it = groupTombstones.erase(it);
-			else
-				++it;
-		}
-	}
-
 	void Mirror::MarkAllChanged()
 	{
 		for (std::uint32_t slot = 0; slot < slotShapes.size(); ++slot)
@@ -549,6 +490,11 @@ namespace DCLF::Features::Grass
 		}
 		changedBuckets.clear();
 		a_changes.freedRanges = std::exchange(freedRanges, {});
+		// The slots end can have dropped below a range since it was freed. Rows past the end are not read, are written again before they are,
+		// and may lie outside a buffer that has not grown to them.
+		std::erase_if(a_changes.freedRanges, [&](const auto& a_range) { return a_range.first >= instanceSlots; });
+		for (auto& [first, count] : a_changes.freedRanges)
+			count = std::min(count, instanceSlots - first);
 	}
 
 	const GrassInstances::ShapeRow& Mirror::SlotRow(std::uint32_t a_slot) const

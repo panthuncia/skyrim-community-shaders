@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <unordered_map>
 #include <variant>
@@ -23,8 +24,8 @@
  * @brief Decides which terrain virtual texture pages to bake, on a lane of the shared executor.
  *
  * The lane owns TerrainVT's residency, TerrainVTBake's record of the loaded land and LodTerrain's window. The render thread tells it what it sees
- * (BeginFrame, SeeDraws) and takes one plan at a time: uploads already in staging memory, and the pages to bake. The plan stays until a commit has
- * run it (TakeWork), which reports the pages it baked. A page whose loaded land did not draw stays requested. The next plan follows that report.
+ * (BeginFrame, SeeLand) and takes one plan at a time: uploads already in staging memory, and the pages to bake. The plan stays until a commit
+ * takes it (TakeWork), and once that work is submitted the pages it baked are reported (WorkDone). A page whose loaded land did not draw stays requested. The next plan follows that report.
  * So nothing waits: until a page is there, land shows a coarser page or blends its layers itself (Lighting.hlsl).
  *
  * A worldspace change makes every page wrong at once, and so does a new pool after a resize. The render thread then uploads an empty page table made at setup, and takes from a plan
@@ -92,7 +93,7 @@ private:
 		std::uint64_t world = 0;
 		std::vector<std::uint32_t> words;
 	};
-	/** @brief The commit's report. */
+	/** @brief The report of a submitted plan. */
 	struct Done
 	{
 		std::uint32_t baked = 0;                           // bit i is set when page i of the plan baked
@@ -102,7 +103,10 @@ private:
 
 	/** @brief TerrainVTPasses' sources. A frame asks for the ground first. */
 	std::vector<std::shared_ptr<const TerrainVTPasses::Upload>> TakeGround();
+	void GroundDone() { groundTaken.clear(); }
 	TerrainVTPasses::Work TakeWork();
+	/** @brief The work is submitted: the lane hears of the pages it baked. */
+	void WorkDone();
 
 	void Run();
 	void ScanLand(const LandQuads& a_land);
@@ -134,6 +138,9 @@ private:
 	bool tableStale = false;                           // the GPU's page table is another worldspace's or another pool's
 	bool windowStale = false;                          // and so are its window's constants
 	bool landDrawn = false;
+	std::vector<std::shared_ptr<const TerrainVTPasses::Upload>> groundTaken;  // until submitted. A dropped stage's go with the next.
+	bool workTaken = false;                                                   // work was taken and is not submitted yet
+	std::optional<Done> report;                                               // that work's plan, for the lane
 	TerrainVT::Counters shown;
 
 	// The lane's.

@@ -32,15 +32,12 @@ namespace DCLF::Features::Water::Indirect
 	inline constexpr std::uint32_t kObjectRowsRegister = 42;
 
 	/** @brief The frame textures Water.hlsl's DCLF path reads in place of the engine's per-draw slots. */
-	inline constexpr std::uint32_t kRefractionRegister = 46;    // t1: kMAIN's copy
-	inline constexpr std::uint32_t kDisplacementRegister = 47;  // t2: kWATER_DISPLACEMENT
-	inline constexpr std::uint32_t kDepthRegister = 48;         // t7: kPOST_ZPREPASS_COPY
-	inline constexpr std::uint32_t kFlowMapRegister = 49;       // t8: the flow map source (Unified Water's world flow map, or the ImageSpace port's map)
-	inline constexpr std::uint32_t kSsrRegister = 56;           // t10: kSSR
-	inline constexpr std::uint32_t kSsrRawRegister = 75;        // t11: kSSR_RAW
-	inline constexpr std::uint32_t kGlobalCubeRegister = 101;   // t3 for a material that reads the global cube: kREFLECTIONS
-	inline constexpr std::array<std::uint32_t, 7> kFrameTextureRegisters{ kRefractionRegister, kDisplacementRegister, kDepthRegister, kFlowMapRegister, kSsrRegister,
-		kSsrRawRegister, kGlobalCubeRegister };
+	inline constexpr std::uint32_t kRefractionRegister = 46;   // t1: kMAIN's copy
+	inline constexpr std::uint32_t kDepthRegister = 48;        // t7: kPOST_ZPREPASS_COPY
+	inline constexpr std::uint32_t kFlowMapRegister = 49;      // t8: the flow map source (Unified Water's world flow map, or the ImageSpace port's map)
+	inline constexpr std::uint32_t kSsrRegister = 56;          // t10: kSSR
+	inline constexpr std::uint32_t kSsrRawRegister = 75;       // t11: kSSR_RAW
+	inline constexpr std::uint32_t kGlobalCubeRegister = 101;  // t3 for a material that reads the global cube: kREFLECTIONS
 
 	/**
 	 * @brief The depth modes. The engine's mask tests and writes depth (3) and its surface tests it (1). The SSR ray march between
@@ -55,7 +52,7 @@ namespace DCLF::Features::Water::Indirect
 
 	/**
 	 * @brief Install time, main thread. Registers the program family, the two deferred ranges, their frame textures and the drawn
-	 * input. Only while the water port is registered (WaterScene::On), since a program family needs its material port.
+	 * input. Only while the water port is registered , since a program family needs its material port.
 	 */
 	void Register(Api::InstallContext& a_context);
 

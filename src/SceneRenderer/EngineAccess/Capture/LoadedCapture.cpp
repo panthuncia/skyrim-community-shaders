@@ -16,7 +16,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <fstream>
 
 namespace SceneRenderer::LoadedCapture
 {
@@ -32,11 +31,6 @@ namespace SceneRenderer::LoadedCapture
 		// About 1.2 times the most that a flight at 8,000 units a second left waiting.
 		constexpr std::size_t kMaxEntries = 12'000;
 		constexpr std::size_t kMaxBytes = 96u << 20;
-
-		std::uint64_t NowNs()
-		{
-			return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
-		}
 
 		/** @brief One load's capture. Owns a reference on every object it names. Its last owner lets go of it on the engine lane. */
 		struct Entry
@@ -193,7 +187,7 @@ namespace SceneRenderer::LoadedCapture
 				return;
 			auto entry = Capture(*root);
 			const auto bytes = BytesOf(*entry);
-			const auto now = NowNs();
+			const auto now = Util::SteadyNowNs();
 			std::vector<std::unique_ptr<Entry>> old;
 			if (auto replaced = Waiting().Put(root, std::move(entry), now, bytes))
 				old.push_back(std::move(replaced));
@@ -274,7 +268,7 @@ namespace SceneRenderer::LoadedCapture
 	void Update()
 	{
 		static std::uint64_t next = 0;
-		const auto now = NowNs();
+		const auto now = Util::SteadyNowNs();
 		if (now < next)
 			return;
 		next = now + 1'000'000'000;

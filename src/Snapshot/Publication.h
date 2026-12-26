@@ -36,16 +36,10 @@ namespace Snapshot
 	*/
 	void RegisterFirstFramesCapture(CaptureFn a_capture);
 
-	/** @brief The game half of an update the cadence test mode renders no frame for. Main thread, after the update's capture. */
-	using UnrenderedFn = void (*)(const FrameSnapshot& a_snapshot);
-
-	/** @brief Adds an unrendered update's game half. Call at load (PostPostLoad). */
-	void RegisterUnrenderedUpdate(UnrenderedFn a_fn);
-
 	/**
 	* @brief Game-side work at the end of an update's call of Main::DrawFrame. Main thread, once per game update, before the update's
-	* game logic. An update the game thread renders runs it after its renders (none on a dropped update). A routed update (native)
-	* runs it after CS's game frame and before the publish.
+	* game logic. An update the game thread renders runs it after its renders (none on a dropped update). A routed update runs it at
+	* the main tick, after the frame-job wait.
 	*/
 	using UpdateEndFn = void (*)(const FrameSnapshot& a_snapshot);
 

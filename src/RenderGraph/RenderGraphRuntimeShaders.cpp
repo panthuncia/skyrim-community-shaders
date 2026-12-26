@@ -23,6 +23,8 @@ org::services::PipelineRegistry* RenderGraphRuntime::PipelineRegistry()
 		made->Configure([](org::services::ServiceTask a_task) {
 			return RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Preparation, "ORG pipeline reload", std::move(a_task));
 		});
+		// The defines change some time before the reload they call for is asked for, and a rebuild reads them when it compiles.
+		made->SetInputs([] { return globals::state->GetCommonDefinesRevision(); });
 		return made;
 	}();
 	return registry;
@@ -130,6 +132,11 @@ void RenderGraphRuntime::ServicePipelineReload()
 		definesRevisionSeen = definesRevision;
 	}
 	const auto result = registry.Service();
+	if (result.superseded) {
+		reloadProgressLoggedAt = 0.0;
+		const auto running = registry.Running(0);
+		logger::info("[ORG] shader reload: a newer one took the running one's place, whose pipelines are dropped; {} to rebuild", running ? running->entries : 0u);
+	}
 	// A reload still running logs its progress every 10 s, naming rebuilds that are not in yet.
 	if (const auto running = registry.Running(); running && running->seconds >= reloadProgressLoggedAt + 10.0) {
 		reloadProgressLoggedAt = running->seconds;

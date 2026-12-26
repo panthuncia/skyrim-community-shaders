@@ -7,12 +7,13 @@
 #include "Common/DeviceRef.hlsli"
 #include "Common/LinearDispatch.hlsli"
 #include "Common/RayScene.hlsli"
+#include "DrawcallLimitFix/Features/RayScene/RayInstance.hlsli"
 
 // Must match TreeLodSet::Constants in RayTreeLod.cpp.
 cbuffer TreeLodConstants : register(b0)
 {
 	uint2 Draw;           // ref: TreeInstances::DrawRow
-	uint MeshesIndex;     // StructuredBuffer<TreeMesh>, by tree LOD mesh slot
+	uint MeshesIndex;     // StructuredBuffer<MeshSetRow>, by tree LOD mesh slot
 	uint InstancesIndex;  // RWStructuredBuffer<Instance>
 	uint ObjectsIndex;    // RWStructuredBuffer<RaySceneObject>
 	uint FrameIndex;      // RWStructuredBuffer<uint>: FrameRow in RayStructures.h
@@ -28,28 +29,6 @@ cbuffer TreeLodConstants : register(b0)
 
 static const uint kClear = 0;
 
-// Must match MeshSetRow in RayMeshSet.h.
-struct TreeMesh
-{
-	uint2 Structure;
-	uint Layout;
-	uint Padding;
-};
-
-// The APIs' instance layout.
-struct Instance
-{
-	float4 Transform[3];
-	uint IdAndMask;
-	uint ContributionAndFlags;
-	uint2 Structure;
-};
-static const uint kInstanceCullDisable = 1u << 0;
-static const uint kInstanceForceNonOpaque = 1u << 3;
-
-// FrameRow.
-static const uint kActiveInstancesWord = 5, kMissingInstancesWord = 6, kWaitingInstancesWord = 7, kTreeLodWord = 13;
-
 // TreeInstancesLayout.h: DrawRow, then the rows it names.
 static const uint kInstances = 0, kShapes = 8, kMeshes = 16, kTexture = 32, kSampler = 36, kAlphaRef = 40, kShapeSlots = 44;
 static const uint kShapeBytes = 32, kInstanceBytes = 32, kMeshBytes = 32, kMaxGroupInstances = 75;
@@ -60,8 +39,8 @@ uint Word(DeviceRef a_row, uint a_offset) { return DeviceLoad(uint, DeviceRefAdd
 void WriteRow(uint a_mesh)
 {
 	RaySceneObject object = (RaySceneObject)0;
-	StructuredBuffer<TreeMesh> meshes = ResourceDescriptorHeap[MeshesIndex];
-	const TreeMesh held = meshes[a_mesh];
+	StructuredBuffer<MeshSetRow> meshes = ResourceDescriptorHeap[MeshesIndex];
+	const MeshSetRow held = meshes[a_mesh];
 	// Without a structure no instance names the row.
 	if (any(held.Structure) && Word(Draw, kShapeSlots) != 0) {
 		const DeviceRef mesh = DeviceRefAdd(Table(kMeshes), a_mesh * kMeshBytes);
@@ -107,7 +86,7 @@ void WriteRow(uint a_mesh)
 		InterlockedAdd(frame[kWaitingInstancesWord], 1);
 		return;
 	}
-	StructuredBuffer<TreeMesh> meshes = ResourceDescriptorHeap[MeshesIndex];
+	StructuredBuffer<MeshSetRow> meshes = ResourceDescriptorHeap[MeshesIndex];
 	uint2 structure = 0;
 	if (mesh < Rows)
 		structure = meshes[mesh].Structure;

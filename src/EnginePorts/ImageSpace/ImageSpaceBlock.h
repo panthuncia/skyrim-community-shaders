@@ -7,7 +7,7 @@
 
 #include <array>
 #include <cstdint>
-#include <string>
+#include <filesystem>
 
 namespace RenderGraph::Engine::ImageSpace
 {
@@ -118,7 +118,8 @@ namespace RenderGraph::Engine::ImageSpace
 
 		GameInputs inputs{};
 		WorldSettings world{};
-		// Adaptation resets the game asked for so far (Sky::Update sets the engine's flag; the capture takes it). The render side
+		// Adaptation resets the game asked for so far (Sky::Update sets the engine's flag, some menus clear its adapted
+		// target; the capture takes both). The render side
 		// resets once when the count moves, so a repeated snapshot does not reset again and a dropped one is not lost.
 		std::uint32_t adaptResets = 0;
 		// TAA history resets the game asked for so far (the loading menu sets the engine's flag as it opens and closes; the capture
@@ -127,6 +128,8 @@ namespace RenderGraph::Engine::ImageSpace
 		// Clears of the water blend's history the game asked for so far (its effect's +0x0C, bit 0; the capture takes it). The first
 		// native water blend after the count moves starts without a history.
 		std::uint32_t waterClears = 0;
+		// The most heightmap steps the water simulation can take in one update, from the game's timer settings (HeightmapStepBound).
+		std::uint32_t heightmapSteps = 9;
 		// Save screenshots asked for so far: the capture takes the manager's request (+0x211) as a count. The render side copies the
 		// frame into kSAVE_GAME_SCREENSHOT once the count moves (NativePost::SaveShot). The capture after the copy's submission completes
 		// the request.
@@ -135,7 +138,7 @@ namespace RenderGraph::Engine::ImageSpace
 		// n at n % kScreenshotRing. The render side hands each new one to the Screenshot feature.
 		static constexpr std::uint32_t kScreenshotRing = 4;
 		std::uint32_t screenshots = 0;
-		std::array<std::string, kScreenshotRing> screenshotPaths{};
+		std::array<std::filesystem::path, kScreenshotRing> screenshotPaths{};
 		LensFlareInputs lensFlares{};
 		Compat::LocalMapUpgrade::Look mapLook{};  // how the map menu's local map is drawn
 

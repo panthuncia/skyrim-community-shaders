@@ -56,7 +56,7 @@ namespace SceneRenderer::Api
 	{
 		std::uint8_t blendMode = 0, alphaToCoverage = 0, writeMode = 0, blendExtra = 0;  // the blend table, [7][2][13][2]
 		std::uint8_t depthMode = 0, stencilMode = 0;                                     // the depth-stencil table
-		// The stencil write mask the engine's state at these indices must have. Another mask keeps the key native, so a wrong mode
+		// The stencil write mask the engine's state at these indices must have. With another mask the key is not drawn, so a wrong mode
 		// index is caught at the state read. 0 skips the check.
 		std::uint8_t stencilWriteMask = 0;
 		bool twoSided = true;
@@ -81,7 +81,7 @@ namespace SceneRenderer::Api
 	 *   A key it returns unchanged has one pipeline for every frame. Null for a range whose program never depends on the frame.
 	 * - alternate: render thread, inside the epoch's trigger, at its submission. Whether this frame draws the alternate programs. Set
 	 *   exactly when alternateKey is.
-	 * - state: the pipeline lane, pure. The range pipeline's state for a key. False keeps the key native.
+	 * - state: the pipeline lane, pure. The range pipeline's state for a key. A key it returns false for is not drawn.
 	 * - hostReady: render thread, at the frame's coverage, while a CS stage's pass draws the range. Whether that pass is in this frame's
 	 *   graphs. False keeps the frame from claiming draws, since nothing would draw the range's members. Null is always ready.
 	 */

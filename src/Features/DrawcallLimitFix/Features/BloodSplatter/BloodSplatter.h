@@ -32,7 +32,6 @@ namespace DCLF::Features::BloodSplatter
 		// What it writes, and what ScreenSplatter::Update writes, for SetupGeometry and SetupTechnique.
 		inline constexpr Engine::Offset kFlareScale{ { 414855 }, { 527908 } };
 		inline constexpr Engine::Offset kCtrl{ { 414856 }, { 527909 } };
-		inline constexpr Engine::Offset kHdrTarget{ { 414857 }, { 527910 } };
 		inline constexpr Engine::Offset kLightLoc{ { 414858 }, { 527911 } };
 		inline constexpr Engine::Offset kFlareAlphaScale{ { 391123 }, { 513344 } };
 		inline constexpr Engine::Offset kAlphaScale{ { 391124 }, { 513345 } };
@@ -85,13 +84,12 @@ namespace DCLF::Features::BloodSplatter
 		float alpha = 0.0f;
 		float alphaBeforeFlare = 0.0f;                     // a flare's alpha before the flare scale, which the render side takes from its camera
 		std::array<ID3D11ShaderResourceView*, 4> views{};  // unwrapped; null where the technique samples nothing
-		std::int32_t hdrTarget = 0;                        // the flare's t3 target
 		bool operator==(const DrawInputs&) const = default;
 	};
 
 	/**
 	 * @brief The screen blood's game inputs, captured on the game thread (Snapshot::BlockId::ScreenBlood). Main::RenderWorld's
-	 * light flare setup (SE 100269, AE 106979) computes the first three from the world camera and the sun; ScreenSplatter::Update writes
+	 * light flare setup (SE 100269, AE 106979) computes the first two from the world camera and the sun; ScreenSplatter::Update writes
 	 * the others. SetupGeometry and SetupTechnique read them. The draws are taken from ScreenSplatter's root and camera in the same
 	 * capture, so the render side never walks the live root; the block holds their geometries.
 	 */
@@ -100,11 +98,10 @@ namespace DCLF::Features::BloodSplatter
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::ScreenBlood;
 		std::array<float, 4> lightLoc{};  // VS LightLoc: the light's screen position, 0.1 in w
 		float flareScale = 0.0f;          // how much the camera faces the light: the flare's alpha factor
-		std::int32_t hdrTarget = 0;       // the render target the flare samples (t3)
 		float ctrl = 0.0f;                // VS Ctrl: fBloodSplatterFlareOffsetScale
 		float alphaScale = 0.0f;          // every draw's alpha factor
 		float flareAlphaScale = 0.0f;     // the flare's further alpha factor
-		// The world point the flare setup aimed at, when it found one. Native's render side projects it with the drawn camera.
+		// The world point the flare setup aimed at, when it found one. The render side projects it with the drawn camera.
 		std::array<float, 3> flarePoint{};
 		bool hasFlarePoint = false;
 		std::vector<DrawInputs> draws;                // RenderBatches' order: the flares, then the splatters
@@ -118,7 +115,7 @@ namespace DCLF::Features::BloodSplatter
 
 	/**
 	 * @brief Render thread. The draws Main::RenderScreenSplatter would make this frame, from the adopted snapshot's block, in
-	 * RenderBatches' order: the flares, then the splatters. False, with a_why, when the capture could not take them. Native: the
+	 * RenderBatches' order: the flares, then the splatters. False, with a_why, when the capture could not take them. The
 	 * flare's screen position and scale come from the drawn camera (Snapshot::FrameCamera::View) and the block's flare point.
 	 */
 	bool CollectDraws(std::vector<DrawInputs>& a_out, std::string& a_why);
@@ -142,7 +139,7 @@ namespace DCLF::Features::BloodSplatter
 		void Keep(Family::Owners&& a_owners);
 		/** @brief False means the draws were not drawn. Logged. */
 		bool Submit(std::shared_ptr<Run> a_run);
-		/** @brief How the client reads a published engine target (the flare's adapted luminance). */
+		/** @brief How the client reads a published target (the flare's adapted luminance). */
 		Family::InputResult ReadPublished(std::string_view a_id, std::uint32_t& a_index);
 		std::string Status();
 	}

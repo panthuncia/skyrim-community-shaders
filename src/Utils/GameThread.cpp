@@ -40,7 +40,6 @@ namespace GameThread
 		}
 
 		std::atomic<bool> g_installed{ false };
-		std::atomic<bool> g_inline{ false };  // VR: no main tick, so tasks run where queued
 		thread_local std::uint32_t t_taskDepth = 0;
 		thread_local std::uint32_t t_besideJobsDepth = 0;
 
@@ -52,14 +51,9 @@ namespace GameThread
 			--t_taskDepth;
 		}
 
-		/** @brief Queues a_task for the next main tick (VR: runs it now). */
+		/** @brief Queues a_task for the next main tick. */
 		void Enqueue(std::string_view a_what, std::function<void()> a_task)
 		{
-			if (g_inline.load(std::memory_order_acquire)) {
-				Task task{ std::string(a_what), std::move(a_task) };
-				RunTask(task);
-				return;
-			}
 			auto& queue = Get();
 			std::scoped_lock lock(queue.mutex);
 			queue.tasks.push_back({ std::string(a_what), std::move(a_task) });
@@ -83,12 +77,6 @@ namespace GameThread
 	{
 		if (g_installed.exchange(true))
 			return;
-		if (REL::Module::IsVR()) {
-			g_inline.store(true, std::memory_order_release);
-			logger::info("[GameThread] VR has no main tick: game-thread tasks run where they are queued");
-			RunTasks();
-			return;
-		}
 		if (!RenderGraph::Engine::MainTick::AddIdle("the game-thread command queue", RunTasks))
 			RenderGraph::Fatal("game-thread queue", "the frame-job wait is not hooked, so the UI's engine writes would never run");
 	}

@@ -54,12 +54,6 @@ namespace Util
 	}
 
 	/**
-	 * @brief The defines the render graph's programs get after their own: State's shader defines, then each loaded feature's
-	 * common defines that neither the program (a_explicit) nor an earlier entry already names.
-	 */
-	std::vector<std::pair<std::string, std::string>> GetCommonShaderDefines(std::span<const std::string_view> a_explicit = {});
-
-	/**
 	 * @brief Save a CPU image to a DDS file on disk, through a temporary file and a rename.
 	 * @param path Destination file path (parent directories are created if needed).
 	 * @param image The image to save, with all its mips and array slices.

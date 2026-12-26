@@ -101,8 +101,8 @@ namespace SceneRenderer::Api
 	 * - kick: the game half, with each ticket's sampling job. The input stays all zero without a kick.
 	 * - beginRun: lists this run's items of the class and sets each one's state.
 	 * - sampleChunk: runs concurrently with other chunks, and chunks hold distinct items. Writes every row of each block.
-	 *   May also supply the placement row's world and bound. It reads no engine memory. Where the chunk allows it
-	 *   (PaletteRowsChunk::renderExpands), a write may hand over an immutable copy of its source instead (PaletteRowsWrite::held).
+	 *   May also supply the placement row's world and bound. It reads no engine memory. With an
+	 *   expand, a write may hand over an immutable copy of its source instead (PaletteRowsWrite::held).
 	 * - expand: the render half, in every render's upload job: writes the rows of the blocks whose latest write handed a copy, faced
 	 *   to the camera the render draws with. A block keeps its copy until a later write replaces or drops it, or its owner goes.
 	 *   Calls run concurrently on disjoint blocks of one render.
@@ -135,7 +135,6 @@ namespace SceneRenderer::Api
 		FrameValueItemClass itemClass = FrameValueItemClass::Count;
 		BlockRule rule;
 		bool (*geometrySource)(PaletteGeometrySource& a_source) = nullptr;
-		void (*frameStart)() = nullptr;
 		void (*kick)(const PaletteRowsKick& a_kick) = nullptr;
 		void (*beginRun)(const PaletteRowsRun& a_run) = nullptr;
 		void (*sampleChunk)(const PaletteRowsChunk& a_chunk) = nullptr;

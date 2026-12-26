@@ -47,8 +47,7 @@ namespace org
 *   revision lane makes it off the render thread (PlanPrepare, then Prepare from the plan), and the revision's adoption at a
 *   frame's Begin makes it current (the slot's Adopt, then AdoptPrepared). An extent no version can serve is fatal.
 * - Passes that follow a declared texture declare its slot, never Graph(), so a new version needs no build.
-* - Nothing here publishes a version inside a frame.
-* Everything runs on the render thread, except Prepare and WhyNotPreparable (any thread). Prepare from a plan never touches the twin.
+* - Prepare never touches the twin. Render thread, except where a function says otherwise.
 */
 namespace GraphResources
 {
@@ -61,7 +60,7 @@ namespace GraphResources
 		Persistent,  // written once or on a settings change: never aliased
 	};
 
-	/** @brief The D3D11 views a resource exports for readers not ported yet, as bit flags. */
+	/** @brief The D3D11 views a resource exports for readers outside the graphs, as bit flags. */
 	enum class Export : std::uint8_t
 	{
 		None = 0,
@@ -92,8 +91,6 @@ namespace GraphResources
 	{
 		RequiredLifetime lifetime;  // required: how long the resource's contents live
 		Export d3d11 = Export::None;
-		// A transient's own alias pool, aliased only with resources naming the same pool. Unset means the shared pool. A diagnostic.
-		std::optional<std::uint64_t> aliasPool;
 		// Passes declare only the slot or published id, so a new extent is a new version, not a graph build. A versioned Transient
 		// texture (Frame::DeclareTexture2D) is graph-only: only ORG's frame placement places its versions.
 		bool versioned = false;
@@ -257,28 +254,21 @@ namespace GraphResources
 		RenderGraph::Frame::Birth BirthOf() const;
 
 		/**
-		* @brief Makes the next version at a_next without changing the twin: its graph resource with memory, and what adoption needs.
-		* Any thread. An exported twin's D3D11 wrap and views are made here too (WrapFlags::DeferInitialize, no GPU work), so
-		* adoption only moves pointers. Empty when WhyNotPreparable names a cause. Throws, naming the twin, when memory or a resource
-		* cannot be made. First contents follow the birth (BirthOf): graph-only versions and colour exports are filled by the
-		* uploader (Contents::Zero, Value or Fill; a colour export is zeroed even when Undefined), and depth or multisampled versions are
-		* born Undefined.
-		*/
-		PreparedVersion Prepare(const Extent& a_next) const;
-
-		/**
 		* @brief Render thread: what Prepare needs to make the version at a_next, copied from the twin. Null when WhyNotPreparable names a cause.
 		* Prepare(plan) then never touches the twin, so a twin destroyed meanwhile is no hazard.
-		*/
-		std::shared_ptr<const PreparePlan> PlanPrepare(const Extent& a_next) const;
-		/**
-		* @brief As above. The version is made where a_placement has the twin, when it does (ORG's frame placement). With a_keepSlots it
+		* The version is made where a_placement has the twin, when it does (ORG's frame placement). With a_keepSlots it
 		* takes the descriptor slots of the twin's version, which the revision writes at its adoption (RevisionAdopt.cpp, WriteKeptSlots).
 		*/
 		std::shared_ptr<const PreparePlan> PlanPrepare(const Extent& a_next, std::shared_ptr<const org::FramePlacementVersion> a_placement,
 			bool a_keepSlots = false) const;
 
-		/** @brief Prepare from a plan, on any thread, without the twin. Throws as Prepare does. */
+		/**
+		* @brief Makes the plan's version: its graph resource with memory, and what adoption needs. Any thread. An exported twin's
+		* wrap and views are made here too (WrapFlags::DeferInitialize, no GPU work), so adoption only moves pointers. Throws, naming
+		* the twin, when memory or a resource cannot be made. First contents follow the birth (BirthOf): graph-only versions and
+		* colour exports are filled by the uploader (Contents::Zero, Value or Fill; a colour export is zeroed even when Undefined),
+		* and depth or multisampled versions are born Undefined.
+		*/
 		static PreparedVersion Prepare(const PreparePlan& a_plan);
 
 		/**
@@ -361,6 +351,9 @@ namespace GraphResources
 		Texture2D(const D3D11_TEXTURE2D_DESC& a_desc, std::string a_name, Options a_options);
 
 		const D3D11_TEXTURE2D_DESC& Desc() const { return desc; }
+
+		/** @brief Its shaders declare it as an array, however many slices it has. */
+		bool ArrayViews() const { return options.array; }
 
 		/** @brief The exported D3D11 texture (for CopyResource and the like); null when not exported. */
 		ID3D11Texture2D* D3D11() const { return static_cast<ID3D11Texture2D*>(d3d11.get()); }

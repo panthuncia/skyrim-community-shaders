@@ -116,28 +116,6 @@ namespace SceneRenderer
 		impl->PostInput(*this);
 	}
 
-	std::string DrawPipelines::Impl::NearestShadowKey(const ShadowPipelineKey& a_key) const
-	{
-		const ShadowPipelineKey* nearest = nullptr;
-		KeyDifference best;
-		for (const auto& [key, entry] : lane.shadow.entries) {
-			if (key == a_key)
-				continue;
-			KeyDifference difference;
-			difference.Field("technique", key.technique, a_key.technique);
-			difference.Field("raster", key.rasterFlags, a_key.rasterFlags);
-			difference.Field("vertex layout", key.vertexLayout, a_key.vertexLayout);
-			difference.Field("view state", key.viewState, a_key.viewState);
-			if (!nearest || difference.bits < best.bits) {
-				nearest = &key;
-				best = std::move(difference);
-			}
-		}
-		if (!nearest)
-			return std::string("the first shadow pipeline");
-		return fmt::format("nearest requested shadow pipeline differs in {}", best.fields);
-	}
-
 	void DrawPipelines::Impl::TryRequestShadow(const ShadowPipelineKey& a_key)
 	{
 		auto& s = lane.shadow;
@@ -159,13 +137,13 @@ namespace SceneRenderer
 		const auto asked = s.asked.find(a_key);
 		const std::string casters = asked != s.asked.end() ? DescribeShadowCasters(asked->second.casterKey, asked->second.occlusion) : std::string("for no recorded caster");
 		// The startup pipeline step's keys build before play, so they are not logged as on demand.
-		const bool startup = precompile.shadow.contains(a_key);
+		const bool startup = precompile.shadow.keys.contains(a_key);
 		std::uint8_t onDemand = 0;
 		ProgramFailure programFailed;
 		const ShadowRasterState rasterState = (*input->shadowStates)[a_key.viewState - 1];
 		// A window-clip state's views draw their casters with the program that clips them at the window entries.
 		const std::uint32_t programTechnique = a_key.technique | (rasterState.windowClip ? kShadowWindowCasterTechnique : 0u);
-		const auto program = ShaderPrograms::Get().FindShadow(programTechnique, *input->utility, true, nullptr, &onDemand, &programFailed);
+		const auto program = ShaderPrograms::Get().FindShadow(programTechnique, *input->utility, &onDemand, &programFailed);
 		if (onDemand && startup)
 			++precompile.stageCompiles;
 		else if (onDemand)
@@ -177,12 +155,7 @@ namespace SceneRenderer
 		if (programFailed.failed) {
 			if (StartupOnly(a_key))
 				return ForgetStartupKey(a_key, ProgramFailureReason(programFailed));
-			RequireCompiled(programFailed);
-			// Its casters are not drawn in this key's views until a shader reload makes its program again.
-			s.FailForGood(a_key);
-			lane.dirty = true;
-			PipelineManifest::Get().Forget(std::string(kShadowPipelineTag), manifestIdentity);
-			return;
+			FailProgram(programFailed);
 		}
 		if (!program) {
 			s.programWaiters[programTechnique].push_back(a_key);
@@ -199,34 +172,32 @@ namespace SceneRenderer
 		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*input->utility), *program, [technique = programTechnique, utility = input->utility](ShaderPrograms::Rebuilt<ShaderPrograms::ShadowProgram> a_done) { ShaderPrograms::Get().RebuildShadow(technique, *utility, std::move(a_done)); }, build);
 		s.entries.try_emplace(a_key);
 		// A built key is listed in the pipeline manifest for the next startup, and a failed one is dropped from it. An expanded key
-		// is listed only once it is built and play asked for it (PromoteExpandedShadow).
+		// is listed only once it is built and play asked for it (Promote).
 		// The startup step's build queues behind play's until play asks for its key.
 		std::shared_ptr<BackgroundBuild> background;
-		if (startup && !precompile.playAskedShadow.contains(a_key))
-			precompile.backgroundShadow.insert_or_assign(a_key, background = std::make_shared<BackgroundBuild>());
+		if (startup && !precompile.shadow.playAsked.contains(a_key))
+			background = precompile.shadow.Background(a_key);
 		RequestBuild([build, program] { return build(*program); },
-			[completions = completions, key = a_key, generation = s.generation, live = std::move(live), manifestIdentity = std::move(manifestIdentity),
-				expanded = precompile.expandedShadow.contains(a_key)](Artifact a_artifact) {
+			[completions = completions, key = a_key, live = std::move(live), manifestIdentity = std::move(manifestIdentity),
+				expanded = precompile.shadow.expanded.contains(a_key)](Artifact a_artifact) {
 				if (!a_artifact)
 					PipelineManifest::Get().Forget(std::string(kShadowPipelineTag), manifestIdentity);
 				else if (!expanded)
 					PipelineManifest::Get().Record(std::string(kShadowPipelineTag), manifestIdentity, {});
-				completions->shadow.Push({ key, generation, a_artifact, live });
+				completions->shadow.Push({ key, a_artifact, live });
 				WakePipelineLane();
 			},
 			std::move(background));
 		s.counters.requested.fetch_add(1, std::memory_order_relaxed);
 		if (!startup)
-			logger::warn("[DCLF] on-demand pipeline build: shadow technique {:08X}, raster {:X}, vertex layout {:016X}, view state {}, format {}, {}; {}", a_key.technique,
-				a_key.rasterFlags, a_key.vertexLayout, a_key.viewState, static_cast<int>(depthFormat), casters, NearestShadowKey(a_key));
+			logger::warn("[DCLF] on-demand pipeline build: shadow technique {:08X}, raster {:X}, vertex layout {:016X}, view state {}, format {}, {}", a_key.technique,
+				a_key.rasterFlags, a_key.vertexLayout, a_key.viewState, static_cast<int>(depthFormat), casters);
 	}
 
 	void DrawPipelines::Impl::AdmitShadow()
 	{
 		auto& s = lane.shadow;
 		completions->shadow.Drain([&](ShadowDone&& a_done) {
-			if (a_done.generation != s.generation)
-				return;
 			const auto& key = a_done.key;
 			const auto& artifact = a_done.artifact;
 			const auto found = s.entries.find(key);
@@ -235,7 +206,7 @@ namespace SceneRenderer
 			auto& entry = found->second;
 			lane.dirty = true;
 			if (!artifact) {
-				precompile.listWhenBuiltShadow.erase(key);
+				precompile.shadow.listWhenBuilt.erase(key);
 				if (StartupOnly(key))
 					return ForgetStartupKey(key, artifact.error);
 				entry.failed = true;
@@ -246,7 +217,7 @@ namespace SceneRenderer
 				NoteDropped("pipelines", "a shadow pipeline failed to build", fmt::format("technique {:08X} layout {:016X}", key.technique, key.vertexLayout));
 				return;
 			}
-			ListBuilt(precompile.listWhenBuiltShadow, key);
+			ListBuilt(precompile.shadow.listWhenBuilt, key);
 			const auto* built = static_cast<const Built*>(artifact.payload.get());
 			entry.slot = static_cast<std::uint32_t>(s.setPipelines.size());
 			s.setPipelines.push_back(artifact.payload);
@@ -257,11 +228,13 @@ namespace SceneRenderer
 		const auto admitted = static_cast<std::uint32_t>(s.setPipelines.size());
 		if (!admitted)
 			return;
-		PublishAdmitted(s, s.versions, admitted, "shadow pipeline set", [&](ShadowSetVersion& a_version) {
+		PublishAdmitted(s, s.versions, admitted, [&](ShadowSetVersion& a_version) {
 			a_version.pipelines.assign(s.setPipelines.begin(), s.setPipelines.begin() + admitted);
+			a_version.handles.clear();
+			for (const auto& payload : a_version.pipelines)
+				a_version.handles.push_back(static_cast<const Built*>(payload.get())->pipelines[kColorVariant]->GetHandle());
 			a_version.layouts.assign(s.layouts.begin(), s.layouts.begin() + admitted);
-			a_version.discards.assign(s.discards.begin(), s.discards.begin() + admitted);
-			return true; }, [](const ShadowPipelineKey&) {});
+			a_version.discards.assign(s.discards.begin(), s.discards.begin() + admitted); }, [](const ShadowPipelineKey&) {});
 	}
 
 	org::services::PipelinePayload DrawPipelines::Impl::BuildShadow(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, ShadowPipelineKey a_key,
@@ -278,7 +251,7 @@ namespace SceneRenderer
 		desc.raster.rs.cull = (a_key.rasterFlags & kRasterTwoSided) ? rhi::CullMode::None : a_state.cull;
 		desc.raster.rs.frontCCW = a_state.frontCCW;
 		// The integer DepthBias passes through as the constant factor. Shadow maps are D16_UNORM, where Vulkan's default
-		// representation matches what D3D11 and DXVK mean by it.
+		// representation matches the engine's D3D11 bias.
 		desc.raster.rs.depthBias = a_state.depthBias;
 		desc.raster.rs.depthBiasClamp = a_state.depthBiasClamp;
 		desc.raster.rs.slopeScaledDepthBias = a_state.slopeScaledDepthBias;
@@ -287,13 +260,13 @@ namespace SceneRenderer
 		desc.depth.ds.depthWrite = true;
 		desc.depth.ds.depthFunc = rhi::CompareOp::Less;
 		desc.Create(a_device, built->pipelines[kColorVariant], "shadow");
-		built->discards = FragmentDefersDepth(a_program->pixel);
+		built->discards = FragmentFactsOf(a_program->pixel).defersDepth;
 		return built;
 	}
 
 	std::uint32_t DrawPipelines::ShadowRasterStateId(const D3D11_RASTERIZER_DESC& a_desc, std::uint32_t a_renderMode)
 	{
-		// The epoch's pass is bounded by the viewport, so no scissor. Depth clipping off becomes depth clamp, as DXVK draws it.
+		// The epoch's pass is bounded by the viewport, so no scissor. Depth clipping off becomes depth clamp.
 		// Setup fails on a device without depth clamp.
 		const bool clampable = Enabled();
 		if (a_desc.FillMode != D3D11_FILL_SOLID || (!a_desc.DepthClipEnable && !clampable)) {
@@ -379,9 +352,7 @@ namespace SceneRenderer
 			return state;
 		auto version = std::static_pointer_cast<const DrawPipelines::Impl::ShadowSetVersion>(a_catalog.shadowSetVersion);
 		state.layout = impl.ShadowLayout();
-		state.pipelines.reserve(version->pipelines.size());
-		for (const auto& payload : version->pipelines)
-			state.pipelines.push_back(static_cast<const DrawPipelines::Impl::Built*>(payload.get())->pipelines[kColorVariant]->GetHandle());
+		state.pipelines = version->handles;
 		state.vertexLayouts = version->layouts;
 		state.discards = version->discards;
 		state.drawSignature = impl.shadowViewDrawSignature->GetHandle();

@@ -13,8 +13,6 @@ namespace DCLF::RoomVisibility
 {
 	namespace
 	{
-		using Set = PortalViews::VisibleSet;
-
 		constexpr Engine::Offset kIsRoomVisible{ { 36618 }, { 35608 } };  // Main::IsRoomVisible(main, node)
 		// Its callers, from Ghidra on AE 1.6.1170 and SE 1.5.97: FUN_1402b41a0, Actor::UpdateRefLight and FUN_140771520, each passing the node at +0x30 of the reference's 3D.
 		constexpr std::array<Engine::Offset, 3> kCallSites{ { { { 18894, 0xc8 }, { 18463, 0xc8 } }, { { 19677, 0x22 }, { 19251, 0x22 } }, { { 41381, 0x167 }, { 40367, 0xe4 } } } };
@@ -36,7 +34,7 @@ namespace DCLF::RoomVisibility
 				const PortalViews::VisibleSetHold hold;
 				if (hold && live.load(std::memory_order_acquire)) {
 					answered.fetch_add(1, std::memory_order_relaxed);
-					return hold->Visible(a_node).visible;
+					return hold->Visible(a_node);
 				}
 				engineAnswered.fetch_add(1, std::memory_order_relaxed);
 				return func(a_main, a_node);
@@ -57,7 +55,7 @@ namespace DCLF::RoomVisibility
 		stl::write_thunk_call<IsRoomVisible<1>>(base + kCallSites[1]);
 		stl::write_thunk_call<IsRoomVisible<2>>(base + kCallSites[2]);
 		installed = true;
-		logger::info("[DCLF] room visibility (T7f checklist item 3): Main::IsRoomVisible's calls answered from PortalViews' VisibleSet while DCLF runs");
+		logger::info("[DCLF] room visibility: Main::IsRoomVisible's calls answered from PortalViews' VisibleSet while DCLF runs");
 	}
 
 	bool Installed()

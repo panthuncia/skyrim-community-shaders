@@ -9,7 +9,6 @@
 // - interior is ORed into the shader's run-time bits (Water.hlsl, DCLFWaterPermutation).
 // WaterPassesTests.cpp toggles every field and fails when a descriptor changes in any other way.
 
-#include <algorithm>
 #include <cstdint>
 
 namespace DCLF::Features::Water::Port
@@ -40,10 +39,8 @@ namespace DCLF::Features::Water::Port
 	/** @brief Those of kRuntimeBits Water.hlsl tests. It never tests Cubemap. */
 	inline constexpr std::uint32_t kTestedRuntimeBits = Flag::kReflections | Flag::kInterior;
 
-	/** @brief The technique of a raw descriptor: 0 surface, 1-7 lights, 8 underwater, 9 LOD, 10 stencil, 11 simple. */
+	/** @brief The technique of a raw descriptor: 0 surface, 1-7 lights (never made here), 8 underwater, 9 LOD, 10 stencil, 11 simple. */
 	constexpr std::uint32_t TechniqueOf(std::uint32_t a_descriptor) { return (a_descriptor >> 11) & 0xF; }
-	/** @brief How many lights a light technique carries: the technique when below 8, else 0. */
-	constexpr std::uint32_t LightCountOf(std::uint32_t a_descriptor) { return TechniqueOf(a_descriptor) < 8 ? TechniqueOf(a_descriptor) : 0; }
 
 	/** @brief What GetRenderPasses reads of a shape. */
 	struct PassShape
@@ -80,16 +77,14 @@ namespace DCLF::Features::Water::Port
 		std::uint32_t waterFlags = 0;         // the property's flags after kUnderwater follows the camera (GetRenderPasses writes bit 5)
 		PassSpec surface;                     // technique 0, 8 (underwater) or 9 (LOD)
 		PassSpec stencil;                     // the mask's: 0x5C00006D/6E, or 6F/70 when the surface has hint 13
-		PassSpec lights;                      // technique = light count (1-7), only when lit and not underwater
 		std::uint32_t surfaceDescriptor = 0;  // the surface pass's raw descriptor
 		std::uint32_t lookupDescriptor = 0;   // CS's lookup of it: without kRuntimeBits
 	};
 
 	/**
-	 * @brief GetRenderPasses as a pure function. a_lightCount is what the property's light data returns for the pass's lights (the
-	 * engine's FUN_141310e10), including the first entry: a light pass exists when it is above 1.
+	 * @brief GetRenderPasses as a pure function. Its light pass is left out: nothing here draws it.
 	 */
-	constexpr RenderPasses DeriveRenderPasses(const PassShape& a_shape, std::uint32_t a_renderMode, std::uint32_t a_lightCount, const PassFrame& a_frame)
+	constexpr RenderPasses DeriveRenderPasses(const PassShape& a_shape, std::uint32_t a_renderMode, const PassFrame& a_frame)
 	{
 		RenderPasses out;
 		// Render modes 12-17 take no water passes, nor does a disabled water system.
@@ -157,13 +152,6 @@ namespace DCLF::Features::Water::Port
 			out.stencil = { hasColors ? 0x5C000070u : 0x5C00006Fu, 0, true };
 		else
 			out.stencil = { hasColors ? 0x5C00006Eu : 0x5C00006Du, 0, true };
-		if (!underwater && a_lightCount > 1) {
-			const std::uint32_t lights = std::min(a_lightCount - 1, 7u);
-			std::uint32_t l = (vc ? Flag::kVc : 0) | Flag::kNormalTexCoord | lights << 11;
-			if (wading)
-				l |= Flag::kWading;
-			out.lights = { kSurfacePassBase + l, 0, true };
-		}
 		out.lookupDescriptor = out.surfaceDescriptor & ~kRuntimeBits;
 		return out;
 	}

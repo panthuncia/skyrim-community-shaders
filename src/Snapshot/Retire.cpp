@@ -59,11 +59,9 @@ namespace Snapshot
 				std::vector<std::pair<const std::type_info*, Row>> rows(a_rows.begin(), a_rows.end());
 				a_rows.clear();
 				std::sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.second.ticks > b.second.ticks; });
-				LARGE_INTEGER frequency{};
-				::QueryPerformanceFrequency(&frequency);
 				std::string text;
 				for (std::size_t i = 0; i < rows.size() && i < 6; ++i) {
-					const double ms = static_cast<double>(rows[i].second.ticks) * 1000.0 / static_cast<double>(frequency.QuadPart);
+					const double ms = Util::TicksToMs(rows[i].second.ticks);
 					if (ms < 0.5)
 						break;
 					// A local type's name spells its function out; the part after the last scope is enough.
@@ -217,14 +215,14 @@ namespace Snapshot
 			struct Gathered
 			{
 				std::vector<std::shared_ptr<const void>> objects;
-				std::vector<RE::NiPointer<RE::NiRefObject>> references;
+				std::vector<RE::NiPointer<RE::NiRefObject>> references;  // holder: Retire.EngineLane
 				~Gathered() { ReleaseOnWorker(std::move(references)); }
 			};
 
 			/** @brief References a worker found to be the last, let go by the engine lane's drain. */
 			struct LastReferences
 			{
-				std::vector<RE::NiPointer<RE::NiRefObject>> objects;
+				std::vector<RE::NiPointer<RE::NiRefObject>> objects;  // holder: Retire.EngineLane
 				~LastReferences()
 				{
 					for (auto& object : objects)
@@ -238,7 +236,7 @@ namespace Snapshot
 			*/
 			struct Handover
 			{
-				std::vector<std::vector<RE::NiPointer<RE::NiRefObject>>> references;
+				std::vector<std::vector<RE::NiPointer<RE::NiRefObject>>> references;  // holder: Retire.EngineLane
 				std::vector<std::vector<std::shared_ptr<void>>> plain;
 			};
 			Handover* g_handover = nullptr;  // the drain's, main thread
@@ -286,7 +284,7 @@ namespace Snapshot
 			struct Loose
 			{
 				std::shared_ptr<const void> object;
-				RE::NiPointer<RE::NiRefObject> reference;
+				RE::NiPointer<RE::NiRefObject> reference;  // holder: Retire.EngineLane
 			};
 
 			org::async::SingleConsumerInbox<Loose>& TheLoose()
@@ -336,6 +334,12 @@ namespace Snapshot
 			// Decremented already: the pointer is forgotten without its destructor's second decrement.
 			std::construct_at(&a_reference);
 			return true;
+		}
+
+		void Release(RE::NiPointer<RE::NiRefObject>&& a_reference)
+		{
+			if (a_reference && !ReleaseUnlessLast(a_reference))
+				Gather(std::move(a_reference));
 		}
 
 		void ReleaseOnWorker(std::vector<RE::NiPointer<RE::NiRefObject>>&& a_references, std::vector<std::shared_ptr<void>>&& a_plain)

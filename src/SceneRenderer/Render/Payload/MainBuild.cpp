@@ -26,7 +26,6 @@ namespace SceneRenderer::Draws
 			std::array<const Lookups::RegisterUsageBits*, 2> usage{};  // per segment (kAsyncColour, kAsyncZPrepass): its variant's
 			std::uint32_t shadowMaskIndex = Lookups::kNone;
 			std::uint64_t tables = 0;  // TablesHash of its constant tables
-			bool rowOk = false;        // its pipeline row's blocks fit (MainRows)
 		};
 
 		/** @brief FNV-1a hash of a pipeline's constant tables, to tell which tables a material row was packed with. */
@@ -62,46 +61,6 @@ namespace SceneRenderer::Draws
 		constexpr std::size_t kResyncGrain = 512;
 
 		std::uint64_t Mix(std::uint64_t a_value, std::uint64_t a_word) { return (a_value ^ a_word) * Util::Fnv1a::kPrime; }
-
-		// Prepares a kept array for writes from pool chunks.
-		// The marks are applied afterwards on the owner thread, in chunk order.
-		template <class Rows>
-		void PrepareMainKeptWrites(Rows& a_rows, std::size_t a_first, std::size_t a_count)
-		{
-			if constexpr (requires { a_rows.PrepareWrites(a_first, a_count); })
-				a_rows.PrepareWrites(a_first, a_count);
-			else
-				(void)a_rows.Mutable();
-		}
-		template <class Rows, class Row>
-		std::uint64_t WriteKeptParts(Rows& a_rows, std::size_t a_index, const Row& a_row, std::size_t a_parts)
-		{
-			if constexpr (requires { a_rows.WriteParts(a_index, a_row, a_parts); }) {
-				return a_rows.WriteParts(a_index, a_row, a_parts);
-			} else {
-				const std::size_t partBytes = sizeof(Row) / a_parts;
-				const auto* held = reinterpret_cast<const std::byte*>(&a_rows.Get()[a_index]);
-				const auto* value = reinterpret_cast<const std::byte*>(&a_row);
-				std::uint64_t mask = 0;
-				for (std::size_t p = 0; p < a_parts; ++p)
-					if (std::memcmp(held + p * partBytes, value + p * partBytes, partBytes) != 0)
-						mask |= 1ull << p;
-				if (mask)
-					a_rows.Mutable()[a_index] = a_row;
-				return mask;
-			}
-		}
-		template <class Rows>
-		void MarkKeptParts(Rows& a_rows, std::size_t a_index, std::uint64_t a_mask, std::size_t a_parts)
-		{
-			if constexpr (requires { a_rows.MarkParts(a_index, a_mask, a_parts); }) {
-				a_rows.MarkParts(a_index, a_mask, a_parts);
-			} else {
-				for (std::size_t p = 0; p < a_parts; ++p)
-					if ((a_mask >> p) & 1)
-						a_rows.Mark(a_index * a_parts + p);
-			}
-		}
 
 		/** @brief Which source gives each texture register: the pipeline row for t14, the material row, the payload, or the frame record. */
 		struct TextureClasses
@@ -141,7 +100,7 @@ namespace SceneRenderer::Draws
 		std::uint64_t MaterialStateWitness(const MainRows::MaterialState& a_state)
 		{
 			std::uint64_t value = Util::Fnv1a::kOffset;
-			value = Mix(value, (a_state.written ? 1u : 0u) | (a_state.texturesOk ? 2u : 0u) | (a_state.deferred ? 4u : 0u) | (a_state.blocksOk ? 8u : 0u) |
+			value = Mix(value, (a_state.written ? 1u : 0u) | (a_state.texturesOk ? 2u : 0u) | (a_state.blocksOk ? 8u : 0u) |
 								   (std::uint64_t(a_state.missingTexture) << 32));
 			value = Mix(value, (std::uint64_t(a_state.textures) << 32) | a_state.samplers);
 			value = Mix(value, a_state.features);
@@ -160,10 +119,9 @@ namespace SceneRenderer::Draws
 			std::uint64_t materialsWritten = 0, materialRowsWritten = 0;
 			std::uint32_t missingVertexConstants = 0, missingPixelConstants = 0;
 			std::uint32_t rowTableConflicts = 0, conflictMaterial = 0, conflictPipeline = 0;
-			// Region pairs that cannot draw, counted per resolution the way AssembleRecord counts a draw.
+			// Region pairs that cannot draw, counted per resolution.
 			std::array<std::uint32_t, static_cast<std::size_t>(Skip::Count)> skipped{};
 			std::vector<std::uint32_t> missingTextures;
-			std::uint32_t deferredTextures = 0;
 			// Each re-resolved pair's verdict, applied in check order.
 			struct Verdict
 			{
@@ -186,15 +144,13 @@ namespace SceneRenderer::Draws
 		};
 
 		/** @brief A body no payload holds, reset, or a new one. */
-		std::shared_ptr<MainBody> AcquireBody(BuildCache* a_cache)
+		std::shared_ptr<MainBody> AcquireBody(BuildCache& a_cache)
 		{
-			if (!a_cache)
-				return std::make_shared<MainBody>();
-			a_cache->ResetIdleBodies();
-			for (auto& held : a_cache->bodies)
+			a_cache.ResetIdleBodies();
+			for (auto& held : a_cache.bodies)
 				if (held.use_count() == 1)
 					return held;
-			return a_cache->bodies.emplace_back(std::make_shared<MainBody>());
+			return a_cache.bodies.emplace_back(std::make_shared<MainBody>());
 		}
 
 		/**
@@ -205,9 +161,9 @@ namespace SceneRenderer::Draws
 		{
 		public:
 			MainBuild(const std::array<const MainInputs*, 2>& a_in, const SceneTables& a_tables, const Lookups& a_lookups,
-				const std::array<MainPayload*, 2>& a_out, MainRows& a_rows, BuildCache* a_cache) :
+				const std::array<MainPayload*, 2>& a_out, MainRows& a_rows, BuildCache& a_cache) :
 				segmentIn(a_in), segmentOut(a_out), primary(PrimarySegment(a_in)), in(*a_in[primary]), tables(a_tables), lookups(a_lookups),
-				out(*a_out[primary]), rows(a_rows), cache(a_cache), heldBody(AcquireBody(a_cache)), body(*heldBody)
+				out(*a_out[primary]), rows(a_rows), region(a_cache.region), heldBody(AcquireBody(a_cache)), body(*heldBody)
 			{}
 
 			/** @brief Everything except the part that reads the stream views. */
@@ -225,32 +181,19 @@ namespace SceneRenderer::Draws
 			const Lookups& lookups;
 			MainPayload& out;  // the primary segment's
 			MainRows& rows;
-			BuildCache* cache;
+			ResidentRegion& region;
 			// Shared by both segments' payloads.
 			const std::shared_ptr<MainBody> heldBody;
 			MainBody& body;
-			std::shared_ptr<const StreamViews> streams;  // the frame's (Finish), or none: the build packs its own geometry slots
-			// Only read the clock when the report wants part timings.
-			const bool timeParts = DCLF::Diagnostics::Observe().stats || DCLF::Diagnostics::Observe().profile;
 			const std::uint8_t rootPhases = Extensions::Views().rootPhases;
-			PairWork loopWork;  // the object loop's resolutions (merged after each)
 
-			decltype(MainBody::sequences)& sequences = body.sequences;
 			decltype(MainBody::inputList)& drawInputs = body.inputList;
 			decltype(MainBody::decalCount)& decalCount = body.decalCount;
-			decltype(MainBody::decalTemplates)& decalTemplates = body.decalTemplates;
 			const bool colourBuilt = segmentIn[kAsyncColour] != nullptr;
-			const std::uint32_t frameNumber = in.frameNumber;
 
 			std::array<std::array<std::uint64_t, kConstantBufferRegisters>, 2> frameVS{}, framePS{};
 			std::array<std::uint32_t, 2> frameVSBits{}, framePSBits{};  // the registers above that are bound (bit per register)
 			std::vector<PipelineBlocks> pipelineBlocks;
-			ankerl::unordered_dense::map<std::uint64_t, ResolvedBindings> resolvedBindings;
-			std::uint32_t currentObject = ~0u;
-			std::chrono::steady_clock::time_point partStart;
-			ResidentRegion* region = nullptr;
-			bool wholeScene = false;
-			std::size_t regionInputs = 0, regionDraws = 0;
 
 			void Reset();
 			void BeginRows();
@@ -258,8 +201,6 @@ namespace SceneRenderer::Draws
 			void PackPipelines();
 			void BeginStates();
 			void PrepareObjects();
-			void Skipped(Skip a_reason);
-			void Mark(std::size_t a_part);
 			std::uint8_t Segments() const
 			{
 				return static_cast<std::uint8_t>((segmentIn[kAsyncColour] ? 1u << kAsyncColour : 0u) | (segmentIn[kAsyncZPrepass] ? 1u << kAsyncZPrepass : 0u));
@@ -270,12 +211,15 @@ namespace SceneRenderer::Draws
 				return o < tables.objects.size() && ((tables.objects[o].flags & kObjectMember) || (o < tables.setPhases.size() && (tables.setPhases[o] & rootPhases)));
 			}
 
-			// Checked once per build. kNoRecord after Skipped() recorded why.
-			std::uint32_t AssembleRecord(std::uint32_t o, const ObjectRecord& object, const PipelineBlocks& blocks);
 			/** @brief Checks what a pair's rows give against what its pipeline reads. Pure except for a_work, so any thread. */
 			void ResolvePair(std::uint32_t m, std::uint32_t p, const PipelineBlocks& blocks, const MainRows::MaterialState& a_material, ResolvedBindings& resolved,
 				std::array<std::uint64_t, 2>& a_registers, PairWork& a_work) const;
 			void WritePipelineRow(std::uint32_t p, const PipelineBlocks& blocks);
+			/** @brief Whether a pipeline's pass is ProjectedUV. Bit 15 is that on a Lighting key and Membrane on an effect key, so the family names it. */
+			bool Projected(std::uint32_t p) const
+			{
+				return (tables.pipelines[p].passDescriptor & Extensions::FamilyRules(tables.pipelines[p].rasterFlags).projectedPassBit) != 0;
+			}
 			std::array<std::uint32_t, 8> MaterialRowKey(std::uint32_t m, std::uint32_t p, const PipelineBlocks& blocks) const;
 			/** @brief Packs the material's row for pipeline p from scratch. Pure. */
 			void PackMaterialRow(std::uint32_t m, std::uint32_t p, const PipelineBlocks& blocks, const std::array<std::uint32_t, 8>& a_key, MainRows::MaterialState& a_state,
@@ -302,12 +246,13 @@ namespace SceneRenderer::Draws
 
 			void BuildResidentRegion();
 			static std::uint64_t PairKeyOf(const ObjectRecord& a_object) { return (std::uint64_t(a_object.materialIndex) << 32) | a_object.pipelineIndex; }
-			bool ResidentAt(std::uint32_t o) const { return o < tables.residentSlot.size() && tables.residentSlot[o] != 0; }
-			// With the whole scene, any single-input record and the depth segment's cull-only candidates can join the region.
+			// Any single-input record and the depth segment's cull-only candidates can join the region.
 			bool RegionEligible(std::uint32_t o) const;
-			std::uint8_t RegionEntry(std::uint32_t o, DrawInput& a_input) const;
+			std::uint16_t RegionEntry(std::uint32_t o, DrawInput& a_input) const;
 			void RegionAcquire(std::uint64_t a_key, std::uint32_t o);
 			void RegionRelease(std::uint64_t a_key, std::uint32_t o);
+			/** @brief The material's pairs that were refused its row are resolved again. */
+			void RetryRefused(std::uint32_t a_material);
 			// A pair's share of the bundle, kept by count.
 			void SetPairRegisters(ResidentRegion::Pair& a_pair, const std::array<std::uint64_t, 2>& a_registers);
 			void SetPairOwners(ResidentRegion::Pair& a_pair, std::uint32_t m, std::uint32_t p, const void* a_binding, const void* a_mask);
@@ -317,7 +262,7 @@ namespace SceneRenderer::Draws
 			void ResyncRegionParallel();
 			/** @brief Resolves whole materials of the check list into a_work. */
 			void ResolvePairsChunk(const std::vector<std::uint64_t>& a_check, std::size_t a_begin, std::size_t a_end, bool a_everyPair, PairWork& a_work);
-			void RegionSetDraws(std::uint32_t i, std::uint8_t a_draws);
+			void RegionSetDraws(std::uint32_t i, std::uint16_t a_draws);
 			void RegionRemove(std::uint32_t o);
 			/** @brief Writes entry i whole. The caller already merged its main part. */
 			void RegionWrite(std::uint32_t i, const DrawInput& a_entry);
@@ -354,8 +299,6 @@ namespace SceneRenderer::Draws
 		FrameRegisters();
 		PackPipelines();
 		BeginStates();
-		if (timeParts)
-			partStart = std::chrono::steady_clock::now();
 		PrepareObjects();
 		BuildResidentRegion();
 		RunObjectLoop();
@@ -393,8 +336,11 @@ namespace SceneRenderer::Draws
 			rows.productDirty.MarkEvery();
 		}
 		++rows.builds;
-		if (rows.material.Size() < tables.materials.size())
-			rows.material.Mutable().resize(tables.materials.size());
+		// New rows are marked whole. A write marks only what differs from the zeros here, and the GPU's new rows hold anything.
+		if (const std::size_t held = rows.material.Size(), slots = tables.materials.size(); held < slots) {
+			rows.material.Mutable().resize(slots);
+			rows.material.MarkRange(held * kMaterialRowParts, (slots - held) * kMaterialRowParts);
+		}
 		// Pipeline rows shrink with the pipeline table, so a slot reused past the cut starts unwritten
 		// and the part's next version can shrink too.
 		if (const auto slots = tables.pipelines.size(); rows.pipeline.Size() > slots) {
@@ -402,8 +348,10 @@ namespace SceneRenderer::Draws
 			rows.pipelines.resize(slots);
 			rows.tablesHashes.resize(std::min(rows.tablesHashes.size(), slots));
 		}
-		if (rows.pipeline.Size() < tables.pipelines.size())
-			rows.pipeline.Mutable().resize(tables.pipelines.size());
+		if (const std::size_t held = rows.pipeline.Size(), slots = tables.pipelines.size(); held < slots) {
+			rows.pipeline.Mutable().resize(slots);
+			rows.pipeline.MarkRange(held, slots - held);
+		}
 		rows.materials.resize(std::max(rows.materials.size(), tables.materials.size()));
 		rows.pipelines.resize(std::max(rows.pipelines.size(), tables.pipelines.size()));
 		if (rows.tablesHashes.size() < tables.pipelines.size())
@@ -457,7 +405,6 @@ namespace SceneRenderer::Draws
 				hashed = { lookups.instance, entry.version, TablesHash(blocks.vsTable, blocks.psTable) };
 			blocks.tables = hashed.hash;
 			WritePipelineRow(static_cast<std::uint32_t>(p), blocks);
-			blocks.rowOk = rows.pipelines[p].blocksOk;
 		}
 		TracyCZoneEnd(pipelinesZone);
 	}
@@ -467,8 +414,8 @@ namespace SceneRenderer::Draws
 		auto& state = rows.pipelines[p];
 		const auto& techniqueRow = tables.TechniqueOf(p);
 		const std::uint64_t vertexLayout = tables.pipelines[p].vertexLayout;
-		const std::array<std::uint32_t, 8> key{ tables.pipelineConstants[p].version, techniqueRow.constantsVersion,
-			techniqueRow.bindingVersion, lookups.pipelines[p].version, lookups.sharedVersion, 1u, static_cast<std::uint32_t>(vertexLayout),
+		const std::array<std::uint32_t, 7> key{ tables.pipelineConstants[p].version, techniqueRow.constantsVersion,
+			techniqueRow.bindingVersion, lookups.pipelines[p].version, lookups.sharedVersion, static_cast<std::uint32_t>(vertexLayout),
 			static_cast<std::uint32_t>(vertexLayout >> 32) };
 		if (state.written && state.key == key)
 			return;
@@ -488,7 +435,7 @@ namespace SceneRenderer::Draws
 			pack(technique.vs, LightingVSLayout(), blocks.vsTable, kVSGroups[kPerTechnique], kVSFirstVariable[kPerTechnique], kPipelineRowTechniqueVS, kPipelineRowTechniqueBytes);
 			pack(technique.ps, LightingPSLayout(), blocks.psTable, kPSGroups[kPerTechnique], kPSFirstVariable[kPerTechnique], kPipelineRowTechniquePS, kPipelineRowTechniqueBytes);
 			GeometryTemplate geometry;
-			PackGeometryTemplate(tables.pipelineConstants[p].constants, blocks.vsTable, blocks.psTable, true, geometry);
+			PackGeometryTemplate(tables.pipelineConstants[p].constants, blocks.vsTable, blocks.psTable, geometry);
 			if (geometry.vs.size() > kPipelineRowGeometryVSBytes || geometry.ps.size() > kPipelineRowGeometryPSBytes)
 				ok = false;
 			else {
@@ -499,7 +446,7 @@ namespace SceneRenderer::Draws
 		// The permutation is per pipeline. Its one per-object bit is read only by Effect.hlsl, never by Lighting.hlsl.
 		const auto& permutation = tables.permutations[p];
 		// A ProjectedUV pass samples the shared projected textures, so the diffuse's sRGB bit follows lookups.sharedVersion.
-		const bool projected = (tables.pipelines[p].passDescriptor & Extensions::FamilyRules(tables.pipelines[p].rasterFlags).projectedPassBit) != 0;
+		const bool projected = Projected(p);
 		const std::uint32_t extra = permutation.extraShaderDescriptor |
 		                            (projected && lookups.projectedDiffuseSRGB ? static_cast<std::uint32_t>(State::ExtraShaderDescriptors::ProjectedTextureIsSRGB) : 0u);
 		// Permutation.hlsli's block.
@@ -533,73 +480,18 @@ namespace SceneRenderer::Draws
 
 	void MainBuild::PrepareObjects()
 	{
-		// Object records come from the stream views and palettes from the frame values, not from this build.
-		Mark(6);
-		if (colourBuilt) {
-			for (std::uint32_t group = 0; group < kDecalGroups; ++group) {
-				// Decals past the range wait while its growth is outstanding.
-				decalCount[group] = std::min(tables.rangeCount[group], in.addresses.sequenceDecals);
-			}
-			// A decal past the scene's buffers keeps its slot with a blank input.
-			// Cutting the range would drop every later decal while the set claims them.
-			for (std::uint32_t group = 0; group < kDecalGroups; ++group)
-				decalTemplates[group].resize(decalCount[group]);
-		}
-	}
-
-	void MainBuild::Skipped(Skip a_reason)
-	{
-		++body.skipped[static_cast<std::size_t>(a_reason)];
-		if (currentObject < body.objectState.size())
-			body.objectState[currentObject] = static_cast<std::uint8_t>(a_reason);
-	}
-
-	void MainBuild::Mark(std::size_t a_part)
-	{
-		if (!timeParts)
+		if (!colourBuilt)
 			return;
-		const auto now = std::chrono::steady_clock::now();
-		out.partMs[a_part] += std::chrono::duration<double, std::milli>(now - partStart).count();
-		partStart = now;
-	}
-
-	std::uint32_t MainBuild::AssembleRecord(std::uint32_t o, const ObjectRecord& object, const PipelineBlocks& blocks)
-	{
-		(void)o;
-		auto [resolvedIt, newResolved] = resolvedBindings.try_emplace(PairKeyOf(object));
-		auto& resolved = resolvedIt->second;
-		if (newResolved) {
-			const std::uint32_t m = object.materialIndex, p = object.pipelineIndex;
-			if (m < lookups.materials.size() && lookups.materials[m].bindingBlock)
-				body.bindingOwners.push_back(lookups.materials[m].bindingBlock);
-			if (p < lookups.pipelines.size() && lookups.pipelines[p].shadowMaskOwner)
-				body.bindingOwners.push_back(lookups.pipelines[p].shadowMaskOwner);
-			// No row waits for a table, because the payload's row tables hold every row.
-			Mark(0);
-			WriteMaterialRow(m, p, blocks, loopWork);
-			Mark(1);
-			std::array<std::uint64_t, 2> registers{};
-			ResolvePair(m, p, blocks, rows.materials[m], resolved, registers, loopWork);
-			out.frameRegisters[0] |= registers[0];
-			out.frameRegisters[1] |= registers[1];
-			MergeWork(loopWork);
-		}
-		Mark(4);
-		if (resolved.skipReason != kNoSkip) {
-			if (resolved.skipReason == static_cast<std::uint32_t>(Skip::Texture) && body.missingNext < body.missingTextures.size())
-				body.missingTextures[body.missingNext++] = resolved.missingTexture;
-			if (resolved.deferred)
-				++body.deferredTextures;
-			Skipped(static_cast<Skip>(resolved.skipReason));  // per draw, not once per pair
-			return kNoRecord;
-		}
-		return resolved.recordIndex;
+		// Decals past the range wait while its growth is outstanding. A decal past the scene's buffers keeps its slot with a blank
+		// input: cutting the range would drop every later decal while the set claims them.
+		for (std::uint32_t group = 0; group < kDecalGroups; ++group)
+			decalCount[group] = std::min(tables.rangeCount[group], in.addresses.sequenceDecals);
 	}
 
 	void MainBuild::MergeWork(PairWork& a_work)
 	{
 		for (const auto& [m, parts] : a_work.rowMarks) {
-			MarkKeptParts(rows.material, m, parts, kMaterialRowParts);
+			rows.material.MarkParts(m, parts, kMaterialRowParts);
 			rows.productDirty.Mark(m);
 		}
 		for (std::size_t k = 0; k < rows.keyMoved.size(); ++k)
@@ -621,7 +513,6 @@ namespace SceneRenderer::Draws
 		for (const std::uint32_t texture : a_work.missingTextures)
 			if (body.missingNext < body.missingTextures.size())
 				body.missingTextures[body.missingNext++] = texture;
-		body.deferredTextures += a_work.deferredTextures;
 		a_work.Clear();
 	}
 
@@ -642,7 +533,6 @@ namespace SceneRenderer::Draws
 			return fail(Skip::Constants);
 		}
 		if (!material.texturesOk) {
-			resolved.deferred = material.deferred;
 			resolved.missingTexture = material.missingTexture;
 			return fail(Skip::Texture);
 		}
@@ -722,10 +612,8 @@ namespace SceneRenderer::Draws
 	{
 		// The technique's bindings matter for filter modes a material leaves unwritten.
 		const Lookups::Material* lookup = m < lookups.materials.size() ? &lookups.materials[m] : nullptr;
-		// Bit 15 is ProjectedUV on a Lighting key and Membrane on an effect key, so the family names its bit.
-		const bool projected = (tables.pipelines[p].passDescriptor & Extensions::FamilyRules(tables.pipelines[p].rasterFlags).projectedPassBit) != 0;
 		return { m < tables.materialVersion.size() ? tables.materialVersion[m] : 0u, m < tables.materialFrameVersion.size() ? tables.materialFrameVersion[m] : 0u,
-			lookup ? lookup->version : ~0u, lookups.sharedVersion, tables.TechniqueOf(p).bindingVersion, projected ? 1u : 0u, static_cast<std::uint32_t>(blocks.tables),
+			lookup ? lookup->version : ~0u, lookups.sharedVersion, tables.TechniqueOf(p).bindingVersion, Projected(p) ? 1u : 0u, static_cast<std::uint32_t>(blocks.tables),
 			static_cast<std::uint32_t>(blocks.tables >> 32) };
 	}
 
@@ -751,15 +639,15 @@ namespace SceneRenderer::Draws
 
 	std::uint32_t MainBuild::RowHolder(std::uint32_t m, std::uint32_t p, const MainRows::MaterialState& a_material) const
 	{
-		if (!region)
-			return ~0u;
-		const auto pairs = region->materialPairs.find(m);
-		if (pairs == region->materialPairs.end())
+		const auto pairs = region.materialPairs.find(m);
+		if (pairs == region.materialPairs.end())
 			return ~0u;
 		for (const std::uint64_t key : pairs->second) {
 			const auto q = static_cast<std::uint32_t>(key);
-			if (q != p && q < pipelineBlocks.size() && pipelineBlocks[q].setIndex != Lookups::kNone && pipelineBlocks[q].tables == a_material.tables && !RowServes(p, q))
-				return q;
+			if (q == p || q >= pipelineBlocks.size() || pipelineBlocks[q].setIndex == Lookups::kNone || !RowReadable(q, pipelineBlocks[q], a_material) || RowServes(p, q))
+				continue;
+			// A reader with other tables needs the layout of the pipeline the row is packed for, which may have no pair left.
+			return pipelineBlocks[q].tables == a_material.tables ? q : a_material.packedFor;
 		}
 		return ~0u;
 	}
@@ -772,7 +660,7 @@ namespace SceneRenderer::Draws
 			return;
 		if (state.written && state.tables != blocks.tables)
 			if (const std::uint32_t holder = RowHolder(m, p, state); holder != ~0u)
-				return WriteMaterialRow(m, holder, pipelineBlocks[holder], a_work);  // its own tables, so it has no other holder
+				return WriteMaterialRow(m, holder, pipelineBlocks[holder], a_work);  // the row's own tables, so it has no other holder
 		if (state.written)
 			for (std::size_t k = 0; k < key.size(); ++k)
 				a_work.keyMoved[k] += state.key[k] != key[k] ? 1u : 0u;
@@ -786,7 +674,7 @@ namespace SceneRenderer::Draws
 				++a_work.materialRowsWritten;
 			rows.productDirty.Mark(m);
 		} else {
-			const std::uint64_t parts = WriteKeptParts(rows.material, m, row, kMaterialRowParts);
+			const std::uint64_t parts = rows.material.WriteParts(m, row, kMaterialRowParts);
 			a_work.rowMarks.emplace_back(m, parts);
 			a_work.materialRowsWritten += parts ? 1u : 0u;
 		}
@@ -835,7 +723,6 @@ namespace SceneRenderer::Draws
 			if ((textureWritten >> t) & 1) {
 				if (!resolved) {
 					state.texturesOk = false;
-					state.deferred = true;
 					state.missingTexture = t;
 					break;
 				}
@@ -853,7 +740,6 @@ namespace SceneRenderer::Draws
 			if (material.featureTextures[f]) {
 				if (!resolved) {
 					state.texturesOk = false;
-					state.deferred = true;
 					state.missingTexture = Extensions::FeatureTextureRegister(f);
 					break;
 				}
@@ -914,28 +800,22 @@ namespace SceneRenderer::Draws
 	// or a pair's record failing. The loop skips its objects.
 	void MainBuild::BuildResidentRegion()
 	{
-		region = cache ? &cache->region : nullptr;
-		if (!region && cache && cache->region.cursor.active)
-			cache->region.Reset();
-		wholeScene = region != nullptr;
 		TracyCZoneN(residentRegionZone, "CS.DCLF.BuildMain.ResidentRegion", true);
-		if (region) {
-			{
-				DCLF_ZONE("CS.DCLF.BuildMain.Region.Entries");
-				UpdateRegionEntries();
-			}
-			{
-				DCLF_ZONE("CS.DCLF.BuildMain.Region.Pairs");
-				UpdateRegionPairs();
-			}
-			{
-				DCLF_ZONE("CS.DCLF.BuildMain.Region.Route");
-				RouteTouched();
-			}
-			{
-				DCLF_ZONE("CS.DCLF.BuildMain.Region.Publish");
-				PublishRegion();
-			}
+		{
+			DCLF_ZONE("CS.DCLF.BuildMain.Region.Entries");
+			UpdateRegionEntries();
+		}
+		{
+			DCLF_ZONE("CS.DCLF.BuildMain.Region.Pairs");
+			UpdateRegionPairs();
+		}
+		{
+			DCLF_ZONE("CS.DCLF.BuildMain.Region.Route");
+			RouteTouched();
+		}
+		{
+			DCLF_ZONE("CS.DCLF.BuildMain.Region.Publish");
+			PublishRegion();
 		}
 		TracyCZoneEnd(residentRegionZone);
 	}
@@ -944,9 +824,6 @@ namespace SceneRenderer::Draws
 	{
 		if (o >= tables.objects.size())
 			return false;
-		const bool resident = ResidentAt(o);
-		if (!resident && !wholeScene)
-			return false;
 		const auto& object = tables.objects[o];
 		if (object.flags & (kObjectFree | kObjectShadowOnly))
 			return false;
@@ -954,7 +831,7 @@ namespace SceneRenderer::Draws
 		if (!ObjectFits(tables, o, in.addresses.fit) && !ObjectDecalGroup(object.flags))
 			return false;
 		if (object.flags & kObjectNoBindings)
-			return wholeScene && object.geometryIndex < tables.geometries.size();
+			return object.geometryIndex < tables.geometries.size() && !ObjectDecalGroup(object.flags);
 		if (object.pipelineIndex >= pipelineBlocks.size() || object.pipelineIndex >= tables.pipelines.size() || object.geometryIndex >= tables.geometries.size())
 			return false;
 		const auto& geometry = tables.geometries[object.geometryIndex];
@@ -969,9 +846,9 @@ namespace SceneRenderer::Draws
 		return !needsStream || StreamGeometry(tables, o, in.addresses.streamBuffer) != ~0u;
 	}
 
-	std::uint8_t MainBuild::RegionEntry(std::uint32_t o, DrawInput& a_input) const
+	std::uint16_t MainBuild::RegionEntry(std::uint32_t o, DrawInput& a_input) const
 	{
-		auto& r = *region;
+		auto& r = region;
 		const auto& object = tables.objects[o];
 		if (object.flags & kObjectNoBindings) {
 			a_input = { 0, 0, object.geometryIndex, object.flags, { MainMaskOf(tables, o) }, o, 0 };
@@ -995,12 +872,12 @@ namespace SceneRenderer::Draws
 		SetFadeRow(a_input, objectRoots, tables, o);
 		if (!drawable)
 			return 0;
-		return decal ? kRegionDecal : static_cast<std::uint8_t>(RangeDraws(ranges));
+		return decal ? kRegionDecal : static_cast<std::uint16_t>(RangeDraws(ranges));
 	}
 
 	void MainBuild::RegionAcquire(std::uint64_t a_key, std::uint32_t o)
 	{
-		auto& r = *region;
+		auto& r = region;
 		auto [found, fresh] = r.pairs.try_emplace(a_key);
 		auto& pair = found->second;
 		if (fresh) {
@@ -1026,7 +903,7 @@ namespace SceneRenderer::Draws
 
 	void MainBuild::RegionRelease(std::uint64_t a_key, std::uint32_t o)
 	{
-		auto& r = *region;
+		auto& r = region;
 		if (a_key == kNoPair)
 			return;
 		if (const auto found = r.pairs.find(a_key); found != r.pairs.end()) {
@@ -1064,21 +941,27 @@ namespace SceneRenderer::Draws
 				unlist(r.pipelinePairs, static_cast<std::uint32_t>(a_key), pair.pipelineAt, &ResidentRegion::Pair::pipelineAt);
 				r.pairs.erase(found);
 				// Its pipeline may have held the material's row from these (RowHolder).
-				if (const auto left = r.materialPairs.find(static_cast<std::uint32_t>(a_key >> 32)); left != r.materialPairs.end())
-					for (const std::uint64_t other : left->second)
-						if (const auto waiting = r.pairs.find(other); waiting != r.pairs.end() && waiting->second.skip == static_cast<std::uint32_t>(Skip::Constants)) {
-							waiting->second.witness = 0;  // resolved again whatever the row looks like
-							r.freshPairs.push_back(other);
-						}
+				RetryRefused(static_cast<std::uint32_t>(a_key >> 32));
 			}
 		}
 		if (const auto state = r.pipelines.find(static_cast<std::uint32_t>(a_key)); state != r.pipelines.end() && --state->second.second == 0)
 			r.pipelines.erase(state);
 	}
 
+	void MainBuild::RetryRefused(std::uint32_t a_material)
+	{
+		auto& r = region;
+		if (const auto left = r.materialPairs.find(a_material); left != r.materialPairs.end())
+			for (const std::uint64_t other : left->second)
+				if (const auto waiting = r.pairs.find(other); waiting != r.pairs.end() && waiting->second.skip == static_cast<std::uint32_t>(Skip::Constants)) {
+					waiting->second.witness = 0;  // resolved again whatever the row looks like
+					r.freshPairs.push_back(other);
+				}
+	}
+
 	void MainBuild::SetPairRegisters(ResidentRegion::Pair& a_pair, const std::array<std::uint64_t, 2>& a_registers)
 	{
-		auto& r = *region;
+		auto& r = region;
 		for (std::size_t w = 0; w < 2; ++w) {
 			const std::uint64_t held = a_pair.frameRegisters[w], now = a_registers[w];
 			for (std::uint64_t gone = held & ~now; gone; gone &= gone - 1) {
@@ -1099,7 +982,7 @@ namespace SceneRenderer::Draws
 	{
 		if (!a_owner)
 			return;
-		auto& r = *region;
+		auto& r = region;
 		auto [owner, fresh] = r.ownerCounts.try_emplace(a_owner, std::pair{ a_held, 0u });
 		r.ownersChanged |= fresh;
 		++owner->second.second;
@@ -1109,7 +992,7 @@ namespace SceneRenderer::Draws
 	{
 		if (!a_owner)
 			return;
-		auto& r = *region;
+		auto& r = region;
 		if (const auto owner = r.ownerCounts.find(a_owner); owner != r.ownerCounts.end() && --owner->second.second == 0) {
 			r.ownerCounts.erase(owner);
 			r.ownersChanged = true;
@@ -1131,9 +1014,9 @@ namespace SceneRenderer::Draws
 		}
 	}
 
-	void MainBuild::RegionSetDraws(std::uint32_t i, std::uint8_t a_draws)
+	void MainBuild::RegionSetDraws(std::uint32_t i, std::uint16_t a_draws)
 	{
-		auto& r = *region;
+		auto& r = region;
 		r.undrawable += (a_draws ? 0 : 1) - (r.drawsOf[i] ? 0 : 1);
 		r.draws = r.draws - RegionDraws(r.drawsOf[i]) + RegionDraws(a_draws);
 		r.decals = r.decals - (r.drawsOf[i] == kRegionDecal ? 1 : 0) + (a_draws == kRegionDecal ? 1 : 0);
@@ -1150,7 +1033,7 @@ namespace SceneRenderer::Draws
 
 	void MainBuild::RegionWrite(std::uint32_t i, const DrawInput& a_entry)
 	{
-		auto& r = *region;
+		auto& r = region;
 		if (org::async::keptStorageOptions.reuseStorage)
 			r.inputs.Set(i, a_entry);
 		else {
@@ -1161,7 +1044,7 @@ namespace SceneRenderer::Draws
 
 	void MainBuild::RegionRemove(std::uint32_t o)
 	{
-		auto& r = *region;
+		auto& r = region;
 		const std::uint32_t i = r.EntryOf(o);
 		if (i == kNoRegion || !(r.sideOf[i] & kSideMain))
 			return;
@@ -1185,7 +1068,7 @@ namespace SceneRenderer::Draws
 
 	void MainBuild::RegionUpsert(std::uint32_t o)
 	{
-		auto& r = *region;
+		auto& r = region;
 		if (!RegionEligible(o)) {
 			RegionRemove(o);
 			return;
@@ -1220,22 +1103,18 @@ namespace SceneRenderer::Draws
 
 	void MainBuild::RegionTake(std::uint32_t o)
 	{
-		auto& r = *region;
-		if (!ResidentAt(o) && !wholeScene)
-			RegionRemove(o);
-		else
-			RegionUpsert(o);
-		r.touched.push_back(o);
+		RegionUpsert(o);
+		region.touched.push_back(o);
 	}
 
 	void MainBuild::UpdateRegionEntries()
 	{
-		auto& r = *region;
+		auto& r = region;
 		r.touched.clear();
 		// Once per publication, by whichever build writes first.
 		r.Begin(in.inputsOldestContentEpoch);
 		const std::array<bool, kResyncReasons> reasons{ !r.cursor.Continues(tables.changeLog, in.tablesGeneration), r.segments != Segments(),
-			r.indexOf.size() > tables.objects.size(), r.wholeScene != wholeScene, r.fit != in.addresses.fit };
+			r.indexOf.size() > tables.objects.size(), r.fit != in.addresses.fit };
 		const bool resync = std::find(reasons.begin(), reasons.end(), true) != reasons.end();
 		if (resync) {
 			for (std::size_t k = 0; k < reasons.size(); ++k)
@@ -1245,7 +1124,6 @@ namespace SceneRenderer::Draws
 			r.decalCount = decalCount;
 			r.cursor.Restart(in.tablesGeneration);
 			r.segments = Segments();
-			r.wholeScene = wholeScene;
 			r.indexOf.assign(tables.objects.size(), kNoRegion);
 			++out.residentResyncs;
 			++rows.pairStats.resyncs;
@@ -1286,10 +1164,11 @@ namespace SceneRenderer::Draws
 
 	void MainBuild::ResyncRegionParallel()
 	{
-		auto& r = *region;
+		auto& r = region;
 		const std::size_t count = tables.objects.size();
 		// 1. Per slot on the pool. The Reset emptied the pairs, so every entry waits for UpdateRegionPairs, as on the serial path.
-		std::vector<std::uint8_t> eligible(count, 0), draws(count, 0);
+		std::vector<std::uint8_t> eligible(count, 0);
+		std::vector<std::uint16_t> draws(count, 0);
 		std::vector<std::uint64_t> keys(count, kNoPair);
 		std::vector<DrawInput> entries(count);
 		auto& executor = ::RenderGraph::Frame::SharedExecutor();
@@ -1331,7 +1210,7 @@ namespace SceneRenderer::Draws
 			++i;
 		}
 		// 3. Scatter the entries on the pool, with one journal resync for them all.
-		PrepareMainKeptWrites(r.inputs, 0, held);
+		r.inputs.PrepareWrites(0, held);
 		auto& list = r.inputs.Mutable();
 		executor.ParallelFor("CS.DCLF.BuildMain.Region.Scatter", count, kResyncGrain, [&](std::size_t a_begin, std::size_t a_end) {
 			DCLF_ZONE("CS.DCLF.BuildMain.Region.ScatterShards");
@@ -1351,7 +1230,7 @@ namespace SceneRenderer::Draws
 		const auto& blocks = pipelineBlocks[p];
 		value = Mix(value, lookups.sharedVersion);
 		value = Mix(value, tables.TechniqueOf(p).bindingVersion);
-		value = Mix(value, (tables.pipelines[p].passDescriptor & 0x8000u) != 0 ? 1u : 0u);
+		value = Mix(value, Projected(p) ? 1u : 0u);
 		value = Mix(value, blocks.tables);
 		value = Mix(value, blocks.setIndex);
 		value = Mix(value, tables.pipelines[p].rasterFlags);
@@ -1371,7 +1250,7 @@ namespace SceneRenderer::Draws
 	void MainBuild::ResolvePairsChunk(const std::vector<std::uint64_t>& a_check, std::size_t a_begin, std::size_t a_end, bool a_everyPair, PairWork& a_work)
 	{
 		// No inserts or erases meanwhile, and each pair is a distinct slot, so chunks can run in parallel.
-		auto& r = *region;
+		auto& r = region;
 		for (std::size_t k = a_begin; k < a_end; ++k) {
 			const std::uint64_t key = a_check[k];
 			const auto found = r.pairs.find(key);
@@ -1396,13 +1275,11 @@ namespace SceneRenderer::Draws
 				ResolvedBindings resolved;
 				ResolvePair(m, p, pipelineBlocks[p], rows.materials[m], resolved, verdict.registers, a_work);
 				if (resolved.skipReason != kNoSkip) {
-					// Counted once per resolution, as AssembleRecord would refuse a draw.
+					// Counted once per resolution.
 					verdict.ok = false;
 					verdict.skip = resolved.skipReason;
 					if (resolved.skipReason == static_cast<std::uint32_t>(Skip::Texture))
 						a_work.missingTextures.push_back(resolved.missingTexture);
-					if (resolved.deferred)
-						++a_work.deferredTextures;
 					++a_work.skipped[resolved.skipReason];
 				} else {
 					verdict.slot = resolved.recordIndex;
@@ -1414,7 +1291,7 @@ namespace SceneRenderer::Draws
 
 	void MainBuild::ChangedPipelineSets(std::vector<std::uint32_t>& a_changed)
 	{
-		for (auto& [pipeline, state] : region->pipelines)
+		for (auto& [pipeline, state] : region.pipelines)
 			if (pipeline < pipelineBlocks.size() && pipelineBlocks[pipeline].setIndex != state.first) {
 				state.first = pipelineBlocks[pipeline].setIndex;
 				a_changed.push_back(pipeline);
@@ -1423,7 +1300,7 @@ namespace SceneRenderer::Draws
 
 	bool MainBuild::EveryPairMoved()
 	{
-		auto& r = *region;
+		auto& r = region;
 		std::uint64_t frameWitness = Util::Fnv1a::kOffset ^ Segments();
 		for (const auto* segment : segmentIn)
 			if (segment)
@@ -1446,7 +1323,7 @@ namespace SceneRenderer::Draws
 
 	void MainBuild::MovedPipelines(std::vector<std::uint32_t>& a_moved)
 	{
-		auto& r = *region;
+		auto& r = region;
 		TracyCZoneN(pairsPipelinesZone, "CS.DCLF.BuildMain.Pairs.Pipelines", true);
 		r.pipelineWitnessNow.assign(pipelineBlocks.size(), 0);
 		for (const auto& [pipeline, state] : r.pipelines) {
@@ -1464,7 +1341,7 @@ namespace SceneRenderer::Draws
 
 	void MainBuild::PairsToCheck(bool a_everyPair, const std::vector<std::uint32_t>& a_moved, std::vector<std::uint64_t>& a_check)
 	{
-		auto& r = *region;
+		auto& r = region;
 		auto& stats = rows.pairStats;
 		if (a_everyPair) {
 			++stats.everyPair;
@@ -1514,7 +1391,7 @@ namespace SceneRenderer::Draws
 			// Make the chunks' rows writable here on the builder's thread. MergeWork marks them later.
 			for (std::size_t k = 0; k < a_check.size(); ++k)
 				if (k == 0 || (a_check[k] >> 32) != (a_check[k - 1] >> 32))
-					PrepareMainKeptWrites(rows.material, static_cast<std::size_t>(a_check[k] >> 32), 1);
+					rows.material.PrepareWrites(static_cast<std::size_t>(a_check[k] >> 32), 1);
 			for (auto& work : works)
 				work.deferred = true;
 			::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.BuildMain.Pairs.Resolve", chunks, 1, [&](std::size_t a_begin, std::size_t a_end) {
@@ -1532,7 +1409,7 @@ namespace SceneRenderer::Draws
 
 	void MainBuild::ApplyVerdicts(std::vector<PairWork>& a_works, std::vector<std::uint64_t>& a_changedPairs)
 	{
-		auto& r = *region;
+		auto& r = region;
 		auto& stats = rows.pairStats;
 		// Apply in chunk order.
 		for (auto& work : a_works) {
@@ -1562,7 +1439,7 @@ namespace SceneRenderer::Draws
 
 	void MainBuild::BundleRegionPairs()
 	{
-		auto& r = *region;
+		auto& r = region;
 		for (std::size_t reason = 0; reason < r.skipCounts.size(); ++reason)
 			body.skipped[reason] += r.skipCounts[reason];
 		// Rebuild the owner list only when an owner joined or left.
@@ -1584,7 +1461,7 @@ namespace SceneRenderer::Draws
 	void MainBuild::RewriteChangedEntries(const std::vector<std::uint32_t>& a_changedPipelines, const std::vector<std::uint64_t>& a_changedPairs)
 	{
 		DCLF_ZONE("CS.DCLF.BuildMain.Pairs.Inputs");
-		auto& r = *region;
+		auto& r = region;
 		auto& stats = rows.pairStats;
 		if (!a_changedPipelines.empty() || !a_changedPairs.empty()) {
 			auto& inputs = r.inputs.Mutable();
@@ -1621,9 +1498,14 @@ namespace SceneRenderer::Draws
 		// A pair resolves again only when what it reads changed. Every pair when the frame's half moved or a log was lost.
 		const bool everyPair = EveryPairMoved();
 		std::vector<std::uint64_t> changedPairs;
-		currentObject = ~0u;
 		std::vector<std::uint32_t> movedPipelines;
 		MovedPipelines(movedPipelines);
+		// A pipeline without a set index holds no row (RowHolder), so the pairs it kept out may have one now.
+		for (const std::uint32_t p : movedPipelines)
+			if (pipelineBlocks[p].setIndex == Lookups::kNone)
+				if (const auto pairs = region.pipelinePairs.find(p); pairs != region.pipelinePairs.end())
+					for (const std::uint64_t key : pairs->second)
+						RetryRefused(static_cast<std::uint32_t>(key >> 32));
 		const auto resolveStart = std::chrono::steady_clock::now();
 		TracyCZoneN(pairsResolveZone, "CS.DCLF.BuildMain.Pairs.Resolve", true);
 		std::vector<std::uint64_t> check;
@@ -1646,7 +1528,7 @@ namespace SceneRenderer::Draws
 
 	void MainBuild::RouteTouched()
 	{
-		auto& r = *region;
+		auto& r = region;
 		if (r.loopIndex.size() < tables.objects.size()) {
 			r.loopIndex.resize(tables.objects.size(), kNoRegion);
 			r.candidate.resize(tables.objects.size(), 0);
@@ -1679,7 +1561,7 @@ namespace SceneRenderer::Draws
 
 	void MainBuild::PublishRegion()
 	{
-		auto& r = *region;
+		auto& r = region;
 		// Per-object states are only for set parity.
 		const auto& inputs = r.inputs.Get();
 		if (!body.objectState.empty()) {
@@ -1700,157 +1582,67 @@ namespace SceneRenderer::Draws
 		body.residentDraws = static_cast<std::uint32_t>(r.draws);
 		body.decalsDrawn += static_cast<std::uint32_t>(r.decals);
 		body.residentPairs = static_cast<std::uint32_t>(r.pairs.size());
-		regionInputs = inputs.size();
-		regionDraws = r.draws;
 	}
 
 	void MainBuild::RunObjectLoop()
 	{
 		TracyCZoneN(objectLoopZone, "CS.DCLF.BuildMain.ObjectLoop", true);
-		const std::vector<std::uint32_t>* loopObjects = region ? &region->loopList : nullptr;
-		const std::size_t loopCount = loopObjects ? loopObjects->size() : tables.objects.size();
-		if (loopObjects)
-			rows.pairStats.loopListed += loopCount;
-		for (std::size_t n = 0; n < loopCount; ++n) {
-			const std::uint32_t o = loopObjects ? (*loopObjects)[n] : static_cast<std::uint32_t>(n);
+		rows.pairStats.loopListed += region.loopList.size();
+		for (const std::uint32_t o : region.loopList)
 			if (o < tables.objects.size())
 				LoopObject(o);
-		}
 		TracyCZoneEnd(objectLoopZone);
 	}
 
+	// The objects the region could not take. None of them draws, but a decal's slot still needs its blank and the depth segment its
+	// cull-only candidates.
 	void MainBuild::LoopObject(std::uint32_t o)
 	{
-		currentObject = o;
 		const auto& object = tables.objects[o];
-		if (region && region->MainHolds(o))
+		if (region.MainHolds(o) || (object.flags & kObjectFree))
 			return;
-		if (object.flags & kObjectFree)
+		const auto skipped = [&](Skip a_reason) {
+			++body.skipped[static_cast<std::size_t>(a_reason)];
+			if (o < body.objectState.size())
+				body.objectState[o] = static_cast<std::uint8_t>(a_reason);
+		};
+		const auto cullOnly = [&] {
+			drawInputs.push_back({ 0, 0, object.geometryIndex, object.flags, { MainMaskOf(tables, o) }, o, 0 });
+			SetFadeRow(drawInputs.back(), objectRoots, tables, o);
+		};
+		// Whatever keeps a decal from drawing, its slot stays a zero-count draw until the decal order drops it.
+		const std::uint32_t decalGroup = ObjectDecalGroup(object.flags);
+		const bool decalSlot = decalGroup && o < tables.rangeOrdinal.size() && tables.rangeOrdinal[o] < decalCount[decalGroup - 1];
+		if (decalSlot)
+			drawInputs.push_back(DecalBlank(o));
+		if (object.flags & kObjectShadowOnly)
 			return;
-		if (object.flags & kObjectShadowOnly) {
-			// A decal whose record turned shadow-only keeps its ordinal until the decal order drops it. Its blank keeps the slot a
-			// zero-count draw.
-			if (const std::uint32_t group = ObjectDecalGroup(object.flags);
-				group && o < tables.rangeOrdinal.size() && tables.rangeOrdinal[o] < decalCount[group - 1])
-				drawInputs.push_back(DecalBlank(o));
-			if (!region)
-				Skipped(Skip::CandidateOnly);
-			return;
-		}
-		// Past the scene's buffers there is no input, except a decal's blank, which keeps its slot as a zero-count draw.
+		// Past the scene's buffers there is no input.
 		if (!ObjectFits(tables, o, in.addresses.fit)) {
-			if (const std::uint32_t group = ObjectDecalGroup(object.flags);
-				group && o < tables.rangeOrdinal.size() && tables.rangeOrdinal[o] < decalCount[group - 1])
-				drawInputs.push_back(DecalBlank(o));
-			Skipped(Skip::Capacity);
+			skipped(Skip::Capacity);
 			return;
 		}
 		if (object.flags & kObjectNoBindings) {
-			// No material or pipeline entry. The depth segment submits it cull-only.
-			drawInputs.push_back({ 0, 0, object.geometryIndex, object.flags, { MainMaskOf(tables, o) }, static_cast<std::uint32_t>(o), 0 });
-			SetFadeRow(drawInputs.back(), objectRoots, tables, o);
-			if (!region)
-				Skipped(Skip::CandidateOnly);
+			if (!decalGroup)
+				cullOnly();
 			return;
 		}
-		// Decals are not occluders. Only the colour segment's second pass draws them.
-		const std::uint32_t decalGroup = ObjectDecalGroup(object.flags);
-		if (decalGroup && (o >= tables.rangeOrdinal.size() || tables.rangeOrdinal[o] >= decalCount[decalGroup - 1]))
+		if (decalGroup && !decalSlot)
 			return;
-		// An undrawable decal must still reach BuildDraws so its slot is a zero-count draw, not a stale one.
-		// This guard pushes the blank on every early return below.
-		struct DecalSlot
-		{
-			std::vector<DrawInput>* inputs = nullptr;
-			DrawInput blank{};
-			~DecalSlot()
-			{
-				if (inputs)
-					inputs->push_back(blank);
-			}
-		} decalSlot;
-		if (decalGroup) {
-			decalSlot.inputs = &drawInputs;
-			decalSlot.blank = { 0, 0, object.geometryIndex, object.flags, { MainMaskOf(tables, o) }, static_cast<std::uint32_t>(o), tables.rangeOrdinal[o],
-				o < tables.drawnRanges.size() ? tables.drawnRanges[o] : 0u };
-		}
-		const auto& blocks = pipelineBlocks[object.pipelineIndex];
-		if (blocks.setIndex == Lookups::kNone) {
-			Skipped(Skip::Pipeline);
+		if (pipelineBlocks[object.pipelineIndex].setIndex == Lookups::kNone) {
+			skipped(Skip::Pipeline);
 			return;
 		}
 		const auto& geometry = tables.geometries[object.geometryIndex];
-		if (!geometry.vertexAddress || !geometry.indexAddress) {
-			Skipped(Skip::Geometry);
-			return;
-		}
-		// Outside the set nothing is drawn.
-		if (!InSet(o)) {
+		if (geometry.vertexAddress && geometry.indexAddress && !InSet(o)) {
 			// Still cull-only, because the colour segment reads every candidate's verdict from the depth segment.
-			if (!decalGroup) {
-				drawInputs.push_back({ 0, 0, object.geometryIndex, object.flags, { MainMaskOf(tables, o) }, static_cast<std::uint32_t>(o), 0 });
-				SetFadeRow(drawInputs.back(), objectRoots, tables, o);
-			}
-			Skipped(Skip::NotInSet);
+			if (!decalGroup)
+				cullOnly();
+			skipped(Skip::NotInSet);
 			return;
 		}
-		// A ranged shape writes a sequence per drawn range, a decal one per slot.
-		const std::uint32_t ranges = DrawnRangesOf(tables, o);
-		// Without its stream row, the geometry's other attributes would draw as positions.
-		const std::uint32_t streamIndex = StreamGeometry(tables, o, in.addresses.streamBuffer);
-		if (streamIndex == ~0u && (IsStreamObject(tables, o) || PositionInSecondStream(tables.pipelines[object.pipelineIndex].vertexLayout))) {
-			Skipped(Skip::Geometry);
-			return;
-		}
-		// No draw cap. The sequences hold every draw the scene can produce.
-		const std::uint32_t recordIndex = AssembleRecord(o, object, blocks);
-		if (recordIndex == kNoRecord)
-			return;
-		// A CPU template of what BuildDraws writes, for the build parity. Row addresses are byte offsets that the parity rebases.
-		Mark(2);
-		auto sequence = tables.draws[o];
-		SetSequenceGeometry(sequence, geometry);
-		sequence.pipelineIndex = blocks.setIndex;
-		sequence.objectIndex = o;
-		sequence.pipelineRowAddress = std::uint64_t(recordIndex >> kRowPipelineShift) * kPipelineRowBytes;
-		sequence.materialRowAddress = std::uint64_t(recordIndex & kRowMaterialMask) * kMaterialRowBytes;
-		if (streamIndex != ~0u)
-			SetSequenceStream(sequence, tables, o, in.addresses.streamBuffer);
-		if (decalGroup) {
-			const std::uint32_t ordinal = tables.rangeOrdinal[o];
-			decalSlot.inputs = nullptr;  // drawn: the blank is not needed
-			drawInputs.push_back({ blocks.setIndex, recordIndex, object.geometryIndex, object.flags | kInputDrawable, { MainMaskOf(tables, o) },
-				static_cast<std::uint32_t>(o), ordinal, ranges, streamIndex });
-			decalTemplates[decalGroup - 1][ordinal] = sequence;
-			++body.decalsDrawn;
-			if (o < body.objectState.size())
-				body.objectState[o] = kObjectStateDecal;
-		} else {
-			if (o < body.objectState.size())
-				body.objectState[o] = kObjectStateDrawable;
-			drawInputs.push_back({ blocks.setIndex, recordIndex, object.geometryIndex,
-				DrawableInputFlags(object.flags, tables.pipelines[object.pipelineIndex].rasterFlags), { MainMaskOf(tables, o) },
-				static_cast<std::uint32_t>(o), 0, ranges, streamIndex });
-			SetFadeRow(drawInputs.back(), objectRoots, tables, o);
-			if (!ranges) {
-				sequences.push_back(sequence);
-			} else {
-				ForEachDrawnGeometry(tables, object.geometryIndex, ranges, [&](std::uint32_t a_slot) {
-					auto rangeSequence = sequence;
-					SetSequenceGeometry(rangeSequence, tables.geometries[a_slot], streamIndex != ~0u);
-					sequences.push_back(rangeSequence);
-				});
-			}
-		}
-		// A short vertex or index slice reads zeros and the object silently collapses.
-		// Checked here because nothing on the D3D11 side sees the Vulkan slice.
-		const std::uint64_t vertexNeeded = std::uint64_t(geometry.vertexCount) * geometry.vertexStride;
-		const std::uint64_t indexNeeded = (std::uint64_t(geometry.firstIndex) + geometry.indexCount) * sizeof(std::uint16_t);
-		if (geometry.vertexBytes < vertexNeeded || geometry.indexBytes < indexNeeded) {
-			if (body.shortBuffers++ == 0)
-				body.shortBuffer = { o, vertexNeeded, indexNeeded };
-		}
-		Mark(3);
+		// No buffers, or no stream row for its positions.
+		skipped(Skip::Geometry);
 	}
 
 	void MainBuild::AssignAnimatedRows()
@@ -1889,9 +1681,8 @@ namespace SceneRenderer::Draws
 	void MainBuild::Finish(std::shared_ptr<const StreamViews> a_streams)
 	{
 		DCLF_ZONE("CS.DCLF.BuildMain.Finish");
-		streams = std::move(a_streams);
-		TakeGeometryDraws(streams.get(), tables, in.tablesGeneration, frameNumber, body.geometryDraws);
-		body.streams = streams;
+		body.geometryDraws.slots = a_streams->geometries;
+		body.streams = std::move(a_streams);
 		// The commit uploads the tables' own stream rows. The draws holding the payload keep the tables alive.
 		TracyCZoneN(streamRowsZone, "CS.DCLF.BuildMain.StreamRows", true);
 		AppendStreamRows(tables, in.addresses.streamBuffer, body.geometryDraws);
@@ -1916,7 +1707,6 @@ namespace SceneRenderer::Draws
 		rows.products = body.products;
 		dirty.Clear();
 		TracyCZoneEnd(textureListZone);
-		Mark(5);
 		// The other segment shares the body with its own inputs. One-off counts stay the primary's.
 		TracyCZoneN(zCopyZone, "CS.DCLF.BuildMain.ZCopy", true);
 		for (std::size_t j = 0; j < segmentOut.size(); ++j) {
@@ -1935,23 +1725,13 @@ namespace SceneRenderer::Draws
 		TracyCZoneEnd(zCopyZone);
 	}
 
-	void BuildMainPayloads(const std::array<const MainInputs*, 2>& a_in, const SceneTables& a_tables, const Lookups& a_lookups,
-		const std::array<MainPayload*, 2>& a_out, MainRows& a_rows, BuildCache* a_cache, std::shared_ptr<const StreamViews> a_streams)
-	{
-		if (!a_in[kAsyncColour] && !a_in[kAsyncZPrepass])
-			return;
-		MainBuild build(a_in, a_tables, a_lookups, a_out, a_rows, a_cache);
-		build.Run();
-		build.Finish(std::move(a_streams));
-	}
-
 	struct MainBuildStages::State
 	{
 		MainBuild build;
 	};
 
 	MainBuildStages::MainBuildStages(const std::array<const MainInputs*, 2>& a_in, const SceneTables& a_tables, const Lookups& a_lookups,
-		const std::array<MainPayload*, 2>& a_out, MainRows& a_rows, BuildCache* a_cache)
+		const std::array<MainPayload*, 2>& a_out, MainRows& a_rows, BuildCache& a_cache)
 	{
 		if (a_in[kAsyncColour] || a_in[kAsyncZPrepass])
 			state.reset(new State{ MainBuild(a_in, a_tables, a_lookups, a_out, a_rows, a_cache) });
@@ -1987,16 +1767,5 @@ namespace SceneRenderer::Draws
 		}
 		s = {};
 		return text;
-	}
-
-	void BuildMainPayload(const MainInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, MainPayload& a_out,
-		MainRows& a_rows, BuildCache* a_cache, std::shared_ptr<const StreamViews> a_streams)
-	{
-		const std::size_t j = a_in.depthOnly ? kAsyncZPrepass : kAsyncColour;
-		std::array<const MainInputs*, 2> in{};
-		std::array<MainPayload*, 2> out{};
-		in[j] = &a_in;
-		out[j] = &a_out;
-		BuildMainPayloads(in, a_tables, a_lookups, out, a_rows, a_cache, std::move(a_streams));
 	}
 }

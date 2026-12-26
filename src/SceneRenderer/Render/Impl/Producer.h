@@ -10,7 +10,6 @@
 #include "SceneRenderer/Render/Revision/Revision.h"
 #include "SceneRenderer/Render/Shadow/ShadowPayload.h"
 
-#include <mutex>
 #include <optional>
 #include <string>
 
@@ -44,7 +43,6 @@ namespace SceneRenderer
 			MainLayout mainLayout;
 			MainLayoutWindows mainWindows;
 			bool mainLayoutMade = false;
-			std::uint32_t shadowBucketWords = 0;
 			// The builds a frame request was made at, while the build it needs is outstanding. Nothing is sealed before a newer one, or
 			// the recordings would lack its declarations.
 			std::optional<SegmentBuilds> buildWantedAfter;
@@ -89,25 +87,15 @@ namespace SceneRenderer
 			{
 				std::uint64_t changed = 0, requested = 0, refused = 0;
 				// Written by completions on ORG's host thread.
-				std::atomic<std::uint64_t> recorded = 0, failed = 0, dropped = 0, shapes = 0;
+				std::atomic<std::uint64_t> recorded = 0, dropped = 0, shapes = 0;
 				// Drops in all, which paces their log lines. Written by completions on ORG's host thread.
 				std::atomic<std::uint64_t> droppedTotal = 0;
 			};
 			std::array<EpochStats, kMaxEpochs> epochs;
-			/** @brief Why a sealed revision names no recording for an epoch: the revision's sequence and the reason. */
-			struct EmptyRecording
-			{
-				std::uint64_t sequence = 0;
-				std::string why;  // empty when that revision names a recording
-			};
-			// Per epoch, as of the builder's last seal. The builder writes them, and the frame reads them when it names an uncovered
-			// epoch (CoverageState).
-			mutable std::mutex emptyMutex;
-			std::array<EmptyRecording, kMaxEpochs> emptyRecordings;
-			std::atomic<std::uint32_t> failuresLogged = 0;
+			// The builder's last seal. Each posted snapshot takes it along, for CoverageState.
+			std::shared_ptr<const EmptyRecordings> emptyRecordings;
 			// The frame owns everything from here on.
 			org::async::RevisionAssembler::Lease active;
-			std::uint64_t activeInputs = 0;  // the inputs generation the active revision's snapshot was made from
 			std::uint64_t latchedMisses = 0;
 			// Per epoch since the last report. variants counts submissions of a recording other than the first.
 			std::array<std::uint64_t, kMaxEpochs> unrevised{}, latchClamped{}, submitted{}, variants{};

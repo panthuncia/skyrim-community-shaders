@@ -152,7 +152,7 @@ namespace SceneRenderer
 		static_assert(sizeof(BindlessShading::skinPerGeometry) <= sizeof(ShadingFieldValue::value));
 	}
 
-	struct FrameValues::Impl
+	struct FrameValues::Impl : FrameValues::Counts<std::atomic<std::uint64_t>>
 	{
 		enum Part : std::size_t
 		{
@@ -187,8 +187,7 @@ namespace SceneRenderer
 			bool active = false;  // the kicked job writes the late twins, and UseLatePoses switches to them
 		} late;
 		// The scene set's buffers, set once the set is made. Read by pass declarations on any thread.
-		mutable std::mutex setBuffersLock;
-		FrameValueBuffers setBuffers;
+		std::atomic<std::shared_ptr<const FrameValueBuffers>> setBuffers;
 		std::shared_ptr<org::LatchBlock> scatterLatch;
 		std::once_flag scatterLatchMade;
 		// Render thread. The kicked job's targets and its scatter header, which the first scatter commit after Kick takes.
@@ -249,7 +248,6 @@ namespace SceneRenderer
 		// A writer pass's ref latch per pool, set by RowSetRef. Made with the pools, before any declaration.
 		std::vector<std::shared_ptr<RenderGraph::RefLatch>> poolRefLatches;
 		std::shared_ptr<const Plan> plan;
-		std::uint64_t planSerial = 0;
 		ankerl::unordered_dense::map<const void*, Plan::Item> rootViewMovers;
 		std::vector<std::shared_ptr<const Plan>> unsampled;
 		std::vector<ShadingItem> unsampledShading;
@@ -271,7 +269,6 @@ namespace SceneRenderer
 		// only rise, so an older one trims less and stays safe.
 		std::array<std::optional<std::uint64_t>, kBuiltInPools> drawnFloors;
 		std::uint64_t pendingSampleUs = 0;  // chain: the sampling time since the last upload
-		bool unavailableLogged = false;
 
 		// The sampled rows: what the newest sampling job read. Only the sampling jobs read and write them. Each job stages what it
 		// changed for the uploads (Staged), so a render never sends a later ticket's rows than its own.
@@ -324,7 +321,7 @@ namespace SceneRenderer
 		// How the drawn rows take a staged row's previous transform. Natively a written row's previous is what the last render drew.
 		enum RowPrevious : std::uint8_t
 		{
-			kKeepPrevious,     // no sample wrote the transform (a root's sun entry or fade node): keep the drawn row's previous
+			kKeepPrevious,     // no sample wrote the transform (a root's sun entry or fade node): the drawn row's motion goes on as it was
 			kDrawnPrevious,    // a continued object: what the last upload drew
 			kSampledPrevious,  // the sampled one: a new object, or LOD
 		};
@@ -538,7 +535,6 @@ namespace SceneRenderer
 			std::vector<std::uint32_t> moving, drawnMoving;
 			std::vector<std::pair<std::uint32_t, std::uint32_t>> movingBlocks, drawnMovingBlocks;
 		} drawn;
-		std::atomic<std::uint64_t> stillRows{ 0 }, stillBlocks{ 0 }, staleBlocks{ 0 }, aheadUploads{ 0 }, heldBack{ 0 };
 		// The class blocks the render half expands, by block offset: the newest applied ticket's copy with its first-person anchor, and
 		// the copy and camera the drawn rows were last expanded from. Chain owned.
 		struct HeldEntry
@@ -558,11 +554,8 @@ namespace SceneRenderer
 		std::vector<Api::PaletteRowsExpandWrite> heldWrites;
 		static constexpr std::size_t kExpandGrain = 32;  // blocks per expand call once a render's expansion fans out
 		std::vector<std::uint32_t> heldOffsets;
-		std::atomic<std::uint64_t> heldExpanded{ 0 }, heldExpandedRows{ 0 }, heldSkipped{ 0 }, heldRepeats{ 0 }, heldUs{ 0 };
 		/** @brief Drops the held class blocks whose rows overlap [a_offset, a_offset + a_rows), except, with a_keepSame, one at a_offset with a_rows rows. */
 		void EraseHeld(std::uint32_t a_offset, std::uint32_t a_rows, bool a_keepSame);
-		// Uploads: field values held for a pool row past the frame's version, and rows past their version, summed over uploads.
-		std::atomic<std::uint64_t> fieldsHeld{ 0 }, rowsPastVersion{ 0 };
 		void DrawStill();
 
 		// The presentation blend. Native, with Motion Interpolation on. Chain owned.
@@ -627,7 +620,6 @@ namespace SceneRenderer
 		std::array<double, Snapshot::PresentationClock::kClocks> appliedTime{}, appliedBefore{};
 		BlendCamera appliedCamera, appliedCameraBefore;
 		std::vector<std::uint64_t> blendRedo;
-		std::atomic<std::uint64_t> blendRows{ 0 }, blendBlocks{ 0 }, blendMade{ 0 }, blendBreaks{ 0 }, blendUs{ 0 };
 		/** @brief What ApplyOne's steps share. */
 		struct Applying
 		{
@@ -695,7 +687,6 @@ namespace SceneRenderer
 		};
 		ankerl::unordered_dense::map<std::uint32_t, Turned> turnedRows;  // by slot
 		Api::PaletteRowsCamera turnCamera;                               // the camera of the last turn
-		std::atomic<std::uint64_t> turnRows{ 0 }, turnComputed{ 0 }, turnUs{ 0 }, turnMaxUs{ 0 };
 		void EraseTurned(std::uint32_t a_slot)
 		{
 			turnedRows.erase(a_slot);
@@ -712,15 +703,15 @@ namespace SceneRenderer
 		std::shared_ptr<const Newest> newest, renderNewest;
 		std::vector<std::array<float, 4>> lastSphere;
 		std::vector<std::uint64_t> sphereSeq;
-		std::atomic<bool> spheresWanted{ false };
-		::RenderGraph::Frame::LatestSlot<Direct::SnapshotSpheres, ::RenderGraph::Frame::WholeValue> spheresSlot;
-		std::atomic<bool> streamSpheresWanted{ false };
-		::RenderGraph::Frame::LatestSlot<Direct::SnapshotSpheres, ::RenderGraph::Frame::WholeValue> streamSpheresSlot;
-		std::atomic<bool> raySpheresWanted{ false };
-		::RenderGraph::Frame::LatestSlot<Direct::SnapshotSpheres, ::RenderGraph::Frame::WholeValue> raySpheresSlot;
+		struct SphereRequest
+		{
+			std::atomic<bool> wanted{ false };
+			::RenderGraph::Frame::LatestSlot<Direct::SnapshotSpheres, ::RenderGraph::Frame::WholeValue> slot;
+		};
+		std::array<SphereRequest, static_cast<std::size_t>(SphereReader::Count)> sphereRequests;
 
 		// The moved-only sampling. Plans are applied in order as deltas onto kept movers and roots, indexed by move key.
-		// Each keeps engine references that go to the render thread when it leaves.
+		// Each keeps engine references that go to the engine lane when it leaves.
 		struct KeptMover
 		{
 			Plan::Item item;
@@ -752,7 +743,6 @@ namespace SceneRenderer
 		// Movers due every frame: palette rows class items.
 		std::vector<std::uint32_t> everyFrameMovers;
 		std::vector<std::uint32_t> newMovers, newRoots;  // due once
-		std::atomic<std::uint64_t> plansApplied{ 0 }, planResets{ 0 }, planItems{ 0 };
 		void ApplyPlan(const Plan& a_plan);
 		void ClearKept();
 		void KeyMover(std::uint32_t a_mover);
@@ -796,19 +786,12 @@ namespace SceneRenderer
 		// The newest sampling job applied to the drawn rows by an upload that held no field back (HoldFields). Uploads never go back to
 		// an older ticket's rows.
 		std::atomic<std::uint64_t> settledSample{ 0 };
-		void MarkSampled(std::uint64_t a_seq) { sampledSeq.store(a_seq, std::memory_order_release); }
+		void NoteSampleDone(std::uint64_t a_seq) { sampledSeq.store(a_seq, std::memory_order_release); }
 
-		// Since the last report.
-		std::atomic<std::uint64_t> frames{ 0 }, sampled{ 0 }, rowsChanged{ 0 }, skins{ 0 }, paletteRowsChanged{ 0 }, shadingSampled{ 0 }, shadingChanged{ 0 },
-			wetnessChanged{ 0 }, unplannedSkins{ 0 }, waitingSkins{ 0 }, runs{ 0 }, bytes{ 0 }, failures{ 0 }, settled{ 0 }, seeded{ 0 };
-		std::atomic<std::uint64_t> movers{ 0 }, moversDue{ 0 }, roots{ 0 }, rootsDue{ 0 }, npcSettlesSkipped{ 0 };
-		std::atomic<std::uint64_t> sampleUs{ 0 }, uploadUs{ 0 }, maxTotalUs{ 0 };
-		std::atomic<std::uint64_t> stagingReserved{ 0 }, stagingWriteUs{ 0 }, wholeResends{ 0 }, overflowUploads{ 0 }, fullReservations{ 0 };
 		// The scatter's staging. Each upload has a region of its own, sized for the recent uploads, and Kick lends it an overflow
 		// region, which holds any upload, when one is free: no earlier upload may still use it. Otherwise its own region holds any
-		// upload. One overflow region was busy for the frames its upload took on the GPU, so in a burst of large uploads most
-		// frames reserved the whole bound (tens of MB) in their own regions, and the arena made and freed chunks of that size
-		// as bursts came and went. A slot per frame in flight keeps one free.
+		// upload. An overflow region is busy while the GPU runs its upload, so there is a slot per frame in flight: with fewer,
+		// a burst of large uploads would reserve the whole bound in most frames' own regions.
 		// Each staging area is split in regions of at most FrameValuesScatter::kStagingPartBytes (StagingParts).
 		// Render thread: each slot's regions, the upload it is lent to, and the retirement point the GPU must pass before it is
 		// written again.
@@ -835,7 +818,7 @@ namespace SceneRenderer
 		std::atomic<std::uint64_t> needData{ 0 }, needEntries{ 0 };
 		std::atomic<std::uint64_t> overflowSize{ 0 };  // the overflow regions' bytes, for the report
 
-		/** @brief A first-person member's rows and palettes, sampled at Kick before Main::Draw moves the skeleton into its root's space. */
+		/** @brief A first-person member's rows and palettes, sampled in the game half before Main::Draw moves the skeleton into its root's space. */
 		struct RootViewSample
 		{
 			std::uint32_t slot = kNoObjectSlot, layerSlot = kNoObjectSlot, boneOffset = 0, boneRows = 0;
@@ -859,7 +842,6 @@ namespace SceneRenderer
 			std::uint64_t ticketSample = 0;           // an upload's: its ticket's sampling job, the newest staged ticket it may apply
 			std::int64_t kickNs = 0, dispatchNs = 0;  // an upload's, for the stall probe
 			const Plan* plan = nullptr;
-			std::uint64_t planSerial = 0;
 			std::vector<const Plan*> written;
 			std::vector<ShadingItem> shadingItems;
 			std::vector<ShadingFieldValue> fieldValues;
@@ -919,7 +901,6 @@ namespace SceneRenderer
 		std::shared_ptr<OnceGate> changesReady;  // likewise, the last kick's
 		void FollowChanges(const Job& a_job);
 		/** @brief After a failed upload. */
-		void LoseChanges(const Job& a_job);
 		// The late copies' rows and the ranges they overrode in the last send. The next build marks those ranges changed.
 		LatePoses::Rows lateRows;
 		std::vector<std::pair<std::uint32_t, std::uint32_t>> lateDirtyPlacements, lateDirtyPalettes;
@@ -1015,7 +996,7 @@ namespace SceneRenderer
 			std::uint32_t paletteClass = 0, write = 0, paletteAt = 0;
 			void* state = nullptr;
 			bool layerChanged = false;
-			bool renderExpands = false;  // its write could hand a copy (PaletteRowsChunk::renderExpands)
+			bool renderExpands = false;  // its write could hand a copy (PaletteRowsWrite::held)
 			bool hidden = false;         // under the ticket's hidden root
 			BindlessPlacement row{};
 		};
@@ -1131,7 +1112,9 @@ namespace SceneRenderer
 		void GatherAll(const Job& a_job);
 		// Chain. Set while an upload sends every version whole: its runs did not fit the table Kick sized.
 		bool sendWhole = false;
-		/** @brief The shading overrides of the held fields whose rows the job's versions lack. Releases the others. Drawn builds open. */
+		/** @brief Lets the held fields go whose pool rows this upload's versions hold. Before FollowChanges, which reports the rows it marks. */
+		void ReleaseFields(const Job& a_job);
+		/** @brief The shading overrides of the held fields whose rows the job's versions lack. Drawn builds open. */
 		void HoldFields(const Job& a_job, std::vector<org::StreamingUploadRange>& a_overrides);
 		/** @brief A registered row set's send: Gather for a_pool's version, through the row set's emit. */
 		void GatherPool(const Job& a_job, std::size_t a_pool, std::uint64_t a_contentEpoch, const void* a_view, Api::FrameRowSetProducer::EmitRowsFn a_emit);

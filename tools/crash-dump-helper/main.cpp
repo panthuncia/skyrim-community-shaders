@@ -42,7 +42,7 @@ namespace
 
 	/**
 	 * @brief MiniDumpWriteDump's callback: memory it cannot read is left out instead of failing the whole dump. A stack word that points
-	 * into an unreadable range (a driver's mapping, a guard page) made the indirectly referenced memory fail and left a 0-byte dump.
+	 * into an unreadable range (a driver's mapping, a guard page) would otherwise leave a 0-byte dump.
 	 */
 	BOOL CALLBACK DumpCallback(PVOID, const PMINIDUMP_CALLBACK_INPUT a_input, PMINIDUMP_CALLBACK_OUTPUT a_output)
 	{
@@ -195,7 +195,7 @@ namespace
 		SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS | SYMOPT_LOAD_LINES | SYMOPT_FAIL_CRITICAL_ERRORS | SYMOPT_NO_PROMPTS);
 		const auto searchPath = SymbolPath(processId);
 		const bool symbols = SymInitializeW(a_process, searchPath.c_str(), TRUE) != FALSE;
-		std::fprintf(out, "Community Shaders hang report: the render thread stopped presenting.\nEvery thread's stack follows, the stuck thread first%s.\n",
+		std::fprintf(out, "Community Shaders hang report: a thread stopped.\nEvery thread's stack follows, the stuck thread first%s.\n",
 			symbols ? "" : " (no symbols: SymInitialize failed)");
 		std::vector<DWORD> threads;
 		const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
@@ -238,13 +238,18 @@ int wmain(int a_argc, wchar_t** a_argv)
 			SetEvent(done);
 			return 1;
 		}
-		if (shared->kind == RequestKind::kHang) {
-			WriteStacks(process, shared);
-			WriteMinidump(process, shared->dumpPath, shared, false);
-			SetEvent(done);
-			continue;
+		// A copy: the plugin gives up on a request that takes too long, and writes the next one into the section meanwhile.
+		Shared work = *shared;
+		if (work.kind == RequestKind::kHang) {
+			WriteStacks(process, &work);
+			WriteMinidump(process, work.dumpPath, &work, false);
+		} else {
+			WriteMinidump(process, crashPath, &work, true);
 		}
-		WriteMinidump(process, crashPath, shared, true);
+		shared->written = work.written;
+		shared->error = work.error;
+		shared->bytes = work.bytes;
+		shared->answered = work.request;
 		SetEvent(done);
 	}
 }

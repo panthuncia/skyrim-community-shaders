@@ -47,7 +47,7 @@ namespace SceneRenderer::LoadedCapture
 			a_update.record);
 	}
 
-	/** @brief Subscribes to the loaded event. Off, logged, with a SceneWriterFramework that has none. */
+	/** @brief Subscribes to the loaded event. Fatal with a SceneWriterFramework that has none. */
 	void Install();
 	inline bool On() { return Detail::on.load(std::memory_order_relaxed); }
 

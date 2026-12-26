@@ -4,9 +4,6 @@
 * The set's other parts are in EngineTargetShapes.cpp, EngineTargetObjects.cpp, EngineTargetSizes.cpp, EngineTargetDetours.cpp and
 * EngineTargetDeclare.cpp.
 */
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "EnginePorts/Targets/EngineTargetSetInternal.h"
 
 namespace RenderGraph::Engine::Targets
@@ -109,7 +106,7 @@ namespace RenderGraph::Engine::Targets
 		}
 		std::string VolumeName(std::uint32_t a_index)
 		{
-			// The enum's names carry no k prefix after "Engine::3D::", as the 3D targets were named before.
+			// The enum's names carry no k prefix after "Engine::3D::".
 			auto name = EnumName<RE::RENDER_TARGET_3D>(a_index, RE::RENDER_TARGETS_3D::kTOTAL, "Volume");
 			if (name.size() > 1 && name[0] == 'k')
 				name.erase(0, 1);
@@ -205,13 +202,6 @@ namespace RenderGraph::Engine::Targets
 	FrameAnchors::Texture FramebufferSlot()
 	{
 		return Slot(Colour(kFramebuffer));
-	}
-
-	ID3D11Texture2D* FramebufferTexture()
-	{
-		if (!g_handles.load(std::memory_order_acquire))
-			return nullptr;
-		return Set().colours[kFramebuffer].texture.handle.get();
 	}
 
 	DXGI_FORMAT FramebufferFormat()

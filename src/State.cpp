@@ -1,5 +1,4 @@
 #include "State.h"
-#include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "Simulation/Lane/Lane.h"
@@ -41,6 +40,7 @@
 #include "Features/PostProcessing.h"
 #include "Features/PostProcessing/HistogramAutoExposure.h"
 #include "Features/RealRain.h"
+#include "Features/RemoteControl/DevBenchBridge.h"
 #include "Features/RemoteControl/GpuCounters.h"
 #include "Features/SkySync.h"
 #include "Features/Skylighting.h"
@@ -138,7 +138,7 @@ void State::OnShadowMaskDraw(ID3D11ShaderResourceView* a_shadowMap)
 		globals::features::volumetricShadows.OnShadowMaskDraw(a_shadowMap);
 	globals::deferred->CaptureDirectionalShadowMap(a_shadowMap);
 	if (globals::features::skylighting.loaded)
-		globals::features::skylighting.CaptureShadowCascadeSRV(a_shadowMap);
+		globals::features::skylighting.sunMaskDrawn = true;
 }
 
 State::TonemapOwner State::GetTonemapOwner()
@@ -212,18 +212,19 @@ bool State::HandlePostProcessing(RE::RENDER_TARGET a_output)
 /**
  * @brief The render frame's end: resets per-frame state and publishes the render frame counter to off-thread readers.
  *
- * Ends the current profiler frame, resets all loaded features, increments and atomically publishes the frame
- * count, and disables reflection and improved snow shaders.
+ * Ends the current profiler frame, resets all loaded features, and increments and atomically publishes the frame count.
  */
 void State::Reset()
 {
 	globals::profiler->EndFrame();
+	DevBenchBridge::RunRenderJobs();
 
 	// Scene settings resolve here, from the adopted snapshot's context (SceneSettingsManager::Capture), before the features' Reset
 	// reads them.
 	if (globals::features::sceneManager.loaded)
 		globals::features::sceneManager.Update();
 	Diagnostics::Sections::OnPresent();
+	globals::shaderCache->ServiceFrameEnd();
 	Feature::ForEachLoadedFeature("Reset", [](Feature* feature) { feature->Reset(); });
 
 	frameCount++;
@@ -283,11 +284,15 @@ void State::Setup()
 	globals::features::truePBR.SetupResources();
 	SetupResources();
 
+	// The programs' builds read them.
+	PublishCommonDefines();
 	// The render graph starts before features create resources, since they make theirs through it.
 	RenderGraphRuntime::Get().Initialize();
-	// Effects11's preset decides CS's common defines (Effects11::SetupPreset), which the programs set up from here on resolve.
-	if (auto& effects11 = globals::features::effects11; effects11.loaded)
+	// Effects11's preset decides CS's common defines (Effects11::SetupPreset), which the programs set up from here on compile with.
+	if (auto& effects11 = globals::features::effects11; effects11.loaded) {
 		effects11.SetupPreset();
+		PublishCommonDefines();
+	}
 	// The engine's targets move to ORG, then the engine subsystems that use them set up, before any feature reads them.
 	RenderGraph::Engine::Setup();
 
@@ -1193,6 +1198,49 @@ void State::PublishShaderDefines()
 	shaderDefinesHistory.push_back(shaderDefines);
 	shaderDefinesRevision = shaderDefinesHistory.size();
 	logger::info("Shader Defines compiled: {} (revision {})", compiled, shaderDefinesRevision);
+	JoinCommonDefines();
+}
+
+void State::PublishCommonDefines()
+{
+	std::vector<std::pair<std::string, std::string>> defines;
+	for (auto* feature : Feature::GetFeatureList())
+		if (feature->loaded)
+			for (const auto& [name, value] : feature->GetCommonShaderDefines())
+				defines.emplace_back(name, value);
+	std::vector<std::pair<std::string, std::string>> imageSpace;
+	for (auto* feature : Feature::GetFeatureList()) {
+		if (!feature->loaded || !feature->HasShaderDefine(RE::BSShader::Type::ImageSpace))
+			continue;
+		imageSpace.emplace_back(feature->GetShaderDefineName(), "");
+		for (const auto& [name, value] : feature->GetShaderDefineOptions())
+			imageSpace.emplace_back(name, value);
+	}
+	std::scoped_lock lock(shaderDefinesMutex);
+	if (imageSpace != *imageSpaceDefines) {
+		// First, for the same reason as in JoinCommonDefines.
+		commonDefinesRevision.fetch_add(1, std::memory_order_acq_rel);
+		imageSpaceDefines = std::make_shared<const std::vector<std::pair<std::string, std::string>>>(std::move(imageSpace));
+	}
+	featureCommonDefines = std::move(defines);
+	JoinCommonDefines();
+}
+
+void State::JoinCommonDefines()
+{
+	auto defines = *shaderDefines;
+	for (const auto& define : featureCommonDefines)
+		if (std::ranges::none_of(defines, [&](const auto& a_define) { return a_define.first == define.first; }))
+			defines.push_back(define);
+	if (defines == *commonDefines)
+		return;
+	std::string names;
+	for (const auto& [name, value] : defines)
+		names += (names.empty() ? "" : ";") + name + (value.empty() ? "" : "=" + value);
+	logger::info("Graph programs' common defines: {}", names);
+	// First, so a pipeline reload that has a pipeline built with the new list also sees that the list moved.
+	commonDefinesRevision.fetch_add(1, std::memory_order_acq_rel);
+	commonDefines = std::make_shared<const std::vector<std::pair<std::string, std::string>>>(std::move(defines));
 }
 
 std::string State::GetDefinesString()
@@ -1205,6 +1253,18 @@ std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> State::G
 {
 	std::scoped_lock lock(shaderDefinesMutex);
 	return shaderDefines;
+}
+
+std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> State::GetCommonDefines()
+{
+	std::scoped_lock lock(shaderDefinesMutex);
+	return commonDefines;
+}
+
+std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> State::GetImageSpaceDefines()
+{
+	std::scoped_lock lock(shaderDefinesMutex);
+	return imageSpaceDefines;
 }
 
 std::uint64_t State::GetDefinesRevision()
@@ -1305,7 +1365,7 @@ void State::ModifyShaderLookup(RE::BSShader::Type a_shaderType, uint& a_vertexDe
 					a_pixelDescriptor &= ~(uint32_t)SIE::ShaderCache::LightingShaderFlags::AdditionalAlphaMask;
 				}
 
-				// Improved snow is unsupported (forced off in Reset), and Lighting.hlsl has no SNOW permutation.
+				// Improved snow is unsupported (WriteCsEngineState turns it off), and Lighting.hlsl has no SNOW permutation.
 				a_pixelDescriptor &= ~((uint32_t)SIE::ShaderCache::LightingShaderFlags::Snow);
 
 				// MTLandLODBlend draws as MTLand: LOD terrain carries the real landscape layers (Extended
@@ -1533,7 +1593,6 @@ void State::UpdateSharedData(bool a_inWorld)
 				}
 		}
 
-		data.WaterSystemHeight = -RE::NI_INFINITY;
 		data.PostWaterComposite = a_inWorld ? globals::features::viewAtmosphere.CompositeState() : 0u;
 
 		data.InInterior = core.noSky;
@@ -1546,10 +1605,8 @@ void State::UpdateSharedData(bool a_inWorld)
 		if (upscaling.loaded) {
 			auto upscaleMethod = upscaling.FrameUpscaleMethod();
 			if (temporal && upscaleMethod != Upscaling::UpscaleMethod::kTAA) {
-				// Only a frame that draws the world renders below the display size. D3D11 has no frame driver: its world frames are
-				// told apart by nothing, and every frame takes the upscaler's ratio.
-				const bool world = !RenderGraph::Frame::Driver::Installed() || Upscaling::FrameRendersWorld();
-				const auto renderSize = world ? Util::RenderSize() : display;
+				// Only a frame that draws the world renders below the display size.
+				const auto renderSize = Upscaling::FrameRendersWorld() ? Util::RenderSize() : display;
 				data.MipBias = std::log2f(renderSize.x / display.x) - 1.0f;
 			} else {
 				data.MipBias = 0;

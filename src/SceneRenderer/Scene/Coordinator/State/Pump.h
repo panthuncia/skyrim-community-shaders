@@ -4,14 +4,14 @@
 #include "SceneRenderer/Scene/SceneWake.h"
 #include "Snapshot/Holders.h"
 
-// The scene pump: the pass mode, the publication key and its pacing, and what a pass holds for the render thread.
+// The scene pump: the pass mode, the publication key and its pacing, and what a pass holds for the frame.
 // A private base of Scene::Coordinator. Its functions are declared in Coordinator.h.
 
 namespace SceneRenderer::Scene
 {
 	struct CoordinatorPump
 	{
-		/** @brief Set by the render thread. Unchanged passes publish nothing. */
+		/** @brief Set at install and by the game half. Unchanged passes publish nothing. */
 		std::atomic<bool> passesFull{ false };
 		std::uint64_t unpublishedNs = 0;
 		std::uint32_t unpublishedFrame = 0;
@@ -49,7 +49,7 @@ namespace SceneRenderer::Scene
 			std::uint64_t replayLogEntries = 0, replayMaterialEntries = 0, replaySlots = 0, replayMaterials = 0, replayColumns = 0, replaySkipped = 0, replayRuns = 0,
 						  replayPooled = 0, replayNearer = 0;
 			double replayMs = 0.0;
-			std::uint64_t forwardCounted = 0, forwardKept = 0, waitingCompacted = 0, waitingKept = 0;
+			std::uint64_t waitingCompacted = 0, waitingKept = 0;
 		} paceStats;
 		std::uint32_t paceWindow = ~0u;
 		struct PumpStats
@@ -57,7 +57,7 @@ namespace SceneRenderer::Scene
 			std::vector<double> passMs;                // each pass's whole time
 			std::vector<std::uint32_t> passEvents;     // tracker events and queue entries drained
 			std::vector<double> publishMs;             // oldest unpublished event to its publication
-			std::vector<std::uint32_t> publishFrames;  // the same in render-thread frames
+			std::vector<std::uint32_t> publishFrames;  // the same in frames
 			std::uint64_t passes = 0, eventsOnly = 0, loading = 0, unchanged = 0, published = 0;
 			std::array<std::uint64_t, static_cast<std::size_t>(SceneWake::Count) + 1> bySource{}, unchangedBySource{};
 			std::uint64_t perFrameWalks = 0, eventWalks = 0;

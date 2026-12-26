@@ -45,7 +45,7 @@ namespace DCLF::Features::Sky
 		Count
 	};
 
-	/** @brief SkyOrgDraw in Sky.hlsl, 352 bytes. */
+	/** @brief SkyOrgDraw in Sky.hlsl. */
 	struct DrawConstants
 	{
 		float worldViewProj[16];
@@ -109,19 +109,6 @@ namespace DCLF::Features::Sky
 	inline constexpr std::array<GpuTextures::ViewKind, 4> kHeaderKinds{ GpuTextures::ViewKind::Texture2D, GpuTextures::ViewKind::Texture2D,
 		GpuTextures::ViewKind::Cube, GpuTextures::ViewKind::Cube };
 
-	/**
-	 * @brief What a view's client is made for: the targets it imports once at setup.
-	 * Headers and any t17 other than the prepass copy are read by heap index, resolved per batch.
-	 */
-	struct Shape
-	{
-		View view = View::Main;
-		std::array<std::int32_t, 3> colours{ -1, -1, -1 };  // RE::RENDER_TARGET, the main pass's
-		std::int32_t depth = -1;                            // RE::RENDER_TARGETS_DEPTHSTENCIL of the depth target
-		bool cloudShadows = false;                          // Cloud Shadows' published occlusion is read (t25)
-		bool operator==(const Shape&) const = default;
-	};
-
 	/** @brief A batch's draws, as the anchor's pass records them. */
 	struct Run
 	{
@@ -135,9 +122,7 @@ namespace DCLF::Features::Sky
 		std::uint64_t revision = 0;                             // what the recording depends on (SkyDraws.cpp, Run::Hash)
 		std::uint32_t latchBytes = 0;                           // every draw's constants, then the effects' bytes (Submit)
 		Family::Owners owners;                                  // the textures' imports and the buffers' leases
-		// View::Sun only. Whether the depth target is kPOST_ZPREPASS_COPY rather than kMAIN's.
-		bool sunCopyDepth = false;
-		std::int32_t query = -1;
+		std::int32_t query = -1;                                // View::Sun only: the query slot its draw answers
 
 		/** @brief What the recording depends on: everything but the latched values and counts (SkyDraws.cpp). */
 		std::uint64_t Hash() const;
@@ -187,8 +172,7 @@ namespace DCLF::Features::Sky
 	struct SunQueryBlock
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::SunQuery;
-		bool submit = false;           // the sun has its query geometry and the last results were read
-		Snapshot::EngineRef geometry;  // the query geometry, held
+		Snapshot::EngineRef geometry;  // the query geometry, held, or null
 		bool operator==(const SunQueryBlock&) const = default;
 	};
 

@@ -25,7 +25,7 @@
 * Its textures and clients are declared on variables, so they switch in with the revision that changes them. The hudless colour has
 * one texture per format (kHudlessFormats): the one HdrEnabled and the presenter's format choose is at the display size, the others
 * one texel. The hudless client follows the chosen format.
-* Any setup or record failure is fatal. Render thread throughout. Free of ORG/Vulkan includes.
+* A setup failure is fatal. An evaluate the SDK refuses is logged, and the frame keeps the previous output. Render thread throughout.
 */
 class UpscalingPasses : public RenderGraph::Port<UpscalingPasses>
 {
@@ -62,17 +62,11 @@ public:
 	*/
 	bool EvaluateScheduled() const;
 
-	/** @brief The D3D11 handle of the display pair's colour, which the evaluate writes. Null before Setup. */
-	ID3D11Texture2D* DisplayColour() const;
-
-	/** @brief The adopted revision's hudless texture, as D3D11 code reads it. Null while that revision has none. */
-	ID3D11Texture2D* Hudless() const;
-
+	static constexpr std::size_t kEvaluateImages = 6;
 	/**
 	* @brief Records the SDK's commands on the native list, a VkCommandBuffer or ID3D12GraphicsCommandList.
 	* Images in order: colour in (kMAIN), colour out, depth, motion vectors, the reactive mask, the transparency mask. False when the SDK refused, which is logged once a label.
 	*/
-	static constexpr std::size_t kEvaluateImages = 6;
 	using EvaluateRecord = std::function<bool(void* a_nativeList, std::span<const RenderGraph::Engine::Native::ExternalImageInfo> a_images)>;
 
 	/**
@@ -86,16 +80,16 @@ public:
 
 	/**
 	* @brief Runs frame generation's inputs pass now, after the hudless copy. a_record runs once, in the pass's Record, on whichever
-	* thread records the UI stage. Images in order: depth (kMAIN's, or kMAIN_COPY's when a_depthCopy), motion vectors, hudless.
+	* thread records the UI stage. Images in order: kMAIN's depth, motion vectors, hudless.
 	* False when the pass cannot run this frame: no graph hudless, an engine target missing, or its build not switched in yet.
 	*/
-	bool QueueFrameGenInputs(std::string a_label, EvaluateRecord a_record, bool a_depthCopy);
+	bool QueueFrameGenInputs(std::string a_label, EvaluateRecord a_record);
 
 	/** @brief After an evaluate was queued: it writes the display pair's colour, which the display client then leaves alone. */
 	bool NoteEvaluated();
 
-	/** @brief The jitter the display client's depth pass samples kMAIN's depth with. */
-	void QueueDisplayDepth(float2 a_jitter);
+	/** @brief The display client fills the display depth from kMAIN's at the next run. */
+	void QueueDisplayDepth();
 
 	/** @brief In PerformUpscaling. Runs the anchor when something was queued. */
 	void RunUpscale();
@@ -127,8 +121,12 @@ public:
 	/** @brief One line describing a render frame's trace, for the flicker watch's events. "not traced" when the ring holds another frame. */
 	static std::string DescribeFrame(std::uint64_t a_frame);
 
-	/** @brief @return False when nothing was drawn. */
-	bool CopyHudless(ID3D11ShaderResourceView* a_source);
+	/**
+	* @brief Copies the finished frame without the interface for frame generation: the back buffer, or with HDR output on the last HDR
+	* composite, which has the presented 10-bit format. FFX subtracts one from the other. Render thread.
+	* @return False when nothing was drawn.
+	*/
+	bool CopyHudless();
 	~UpscalingPasses();
 
 	struct Impl;

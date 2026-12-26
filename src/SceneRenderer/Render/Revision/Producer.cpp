@@ -83,7 +83,7 @@ namespace SceneRenderer
 		{
 			/**
 			 * @brief A slot's state class and colour range. Must route the same way as BuildDrawsCS does by object flags.
-			 * False when the slot has no pipeline in the set version, or no class call draws it, as with refraction.
+			 * False when the slot has no pipeline in the set version, or no class call draws it, as with the forward family.
 			 */
 			bool SlotClassRange(const Lookups& a_lookups, const SceneTables& a_tables, const IndirectState& a_indirect, std::uint32_t a_slot, std::uint32_t& a_class,
 				std::uint32_t& a_range)
@@ -94,20 +94,18 @@ namespace SceneRenderer
 				const auto& key = a_tables.pipelines[a_slot];
 				if (entry.setIndex == Lookups::kNone || !(entry.key == key) || entry.setIndex >= a_indirect.classOf.size() || a_indirect.classOf[entry.setIndex] == kNoSetClass)
 					return false;
-				// The deferred ranges draw these keys, never a class call.
-				if (Extensions::FamilyRules(key.rasterFlags).deferredRanges)
+				// The deferred ranges draw these keys, never a class call, and the CPU pipeline draws the forward family.
+				const std::uint32_t flags = key.rasterFlags;
+				if (Extensions::FamilyRules(flags).deferredRanges || (RasterForward(flags) && !RasterDecalGroup(flags)))
 					return false;
 				a_class = a_indirect.classOf[entry.setIndex] >> kSetClassShift;
-				const std::uint32_t flags = key.rasterFlags;
 				if (const std::uint32_t group = RasterDecalGroup(flags))
 					a_range = ClassRangeOfSlot(group - 1);
-				else if (RasterForward(flags))
-					a_range = kClassRangeForward;
 				else if (const std::uint32_t terrain = RasterTerrainGroup(flags))
 					a_range = ClassRangeOfSlot(kDecalGroups + terrain - 1);
 				else
 					a_range = kClassRangeMain;
-				return a_class < a_indirect.classes.size() && !(a_range == kClassRangeForward && RasterRefraction(flags));
+				return a_class < a_indirect.classes.size();
 			}
 
 			/** @brief Lay out a_plan's sub-ranges from their capacities, and fill its latch words. */
@@ -119,7 +117,6 @@ namespace SceneRenderer
 				auto& classes = a_plan.classes;
 				std::uint32_t keys = 0, main = 0, decals = 0;
 				std::array<std::uint32_t, kTerrainGroups> terrain{ a_layout.sequenceDraws, a_layout.sequenceDraws + a_layout.terrainCapacity[0] };
-				std::uint32_t forward = a_layout.sequenceDraws + a_layout.terrainCapacity[0] + a_layout.terrainCapacity[1];
 				for (std::size_t c = 0; c < classes.size(); ++c) {
 					auto& ranges = classes[c].ranges;
 					classes[c].keyBase = keys;
@@ -132,10 +129,6 @@ namespace SceneRenderer
 						range.first = terrain[g];
 						terrain[g] += range.capacity;
 					}
-					// Forward takes two halves per class, staging then sorted.
-					auto& pair = ranges[kClassRangeForward];
-					pair.first = forward;
-					forward += 2 * pair.capacity;
 				}
 				for (std::uint32_t g = 0; g < kDecalGroups; ++g)
 					for (std::size_t c = 0; c < classes.size(); ++c)
@@ -159,28 +152,12 @@ namespace SceneRenderer
 				a_plan.map.assign(kClassHeaderWords, 0u);
 				a_plan.map[0] = static_cast<std::uint32_t>(a_indirect.classOf.size());
 				a_plan.map.insert(a_plan.map.end(), a_indirect.classOf.begin(), a_indirect.classOf.end());
-				const bool deviceGenerated = DrawPipelines::Get().DeviceGenerated();
-				// Plain buckets for one range. All or nothing: if any set index with draws lacks a plain colour pipeline, there are none,
-				// or a frame would draw some draws twice or not at all.
-				const auto plan = [&](bool a_on, std::span<const std::uint32_t> a_sets, std::span<const std::uint32_t> a_groups, std::span<std::uint32_t> a_firsts,
+				// Plain buckets for one range. Every set index in a class has a plain colour pipeline, or its build would have failed.
+				const auto plan = [&](std::span<const std::uint32_t> a_sets, std::span<const std::uint32_t> a_groups, std::span<std::uint32_t> a_firsts,
 									  std::uint32_t a_halves, std::vector<SetClassPlan::PlainBucket>& a_buckets, std::uint32_t a_count) {
 					a_buckets.clear();
-					bool plain = a_on && std::ranges::any_of(a_sets, [](std::uint32_t a_capacity) { return a_capacity != 0; });
-					std::uint32_t missing = kNoBucket;
-					for (std::uint32_t set = 0; plain && set < a_sets.size(); ++set) {
-						plain = !a_sets[set] || (set < a_indirect.plainColour.size() && a_indirect.plainColour[set].valid());
-						if (!plain)
-							missing = set;
-					}
-					if (!plain) {
-						// Without device-generated commands this is a defect, because such a key should have failed its build.
-						// The range's draws are dropped.
-						static std::atomic<std::uint32_t> logged{ 0 };
-						if (missing != kNoBucket && !deviceGenerated && logged.fetch_add(1) < 4)
-							logger::error("[DCLF] plain buckets: set index {} has draws and no plain colour pipeline, and no device-generated commands draw it",
-								missing);
+					if (std::ranges::none_of(a_sets, [](std::uint32_t a_capacity) { return a_capacity != 0; }))
 						return;
-					}
 					std::vector<std::uint32_t> bucketOf(a_indirect.classOf.size(), kNoBucket);
 					for (std::uint32_t g = 0; g < a_firsts.size(); ++g)
 						for (std::uint32_t set = 0; set < a_sets.size(); ++set) {
@@ -201,48 +178,16 @@ namespace SceneRenderer
 				// The forward section has no buckets: the CPU pipeline's forward site draws the forward family.
 				std::array<std::uint32_t, 1> mainFirst{ 0u };
 				std::array<std::uint32_t, kTerrainGroups> terrainFirsts{ a_layout.sequenceDraws, a_layout.sequenceDraws + a_layout.terrainCapacity[0] };
-				plan(true, a_mainSets, {}, mainFirst, 1, a_plan.main, 2);
+				plan(a_mainSets, {}, mainFirst, 1, a_plan.main, 2);
 				// The buckets whose foliage compute passes light. The passes' tables have room for the first of them.
 				const std::size_t mainRows = a_plan.map.size() - 2 * a_plan.main.size();
 				for (std::size_t b = 0; b < std::min<std::size_t>(a_plan.main.size(), FoliageLayout::kBuckets); ++b)
 					if (LightsFoliage(a_indirect, a_plan.main[b].set))
 						a_plan.map[mainRows + 2 * b + 1] |= FoliageLayout::kMainBucketFoliage;
-				plan(true, a_terrainSets, a_terrainGroups, terrainFirsts, 1, a_plan.terrain, 3);
-				// Decal buckets take two decal sub-ranges per set index, after the classes' ones. All or nothing again, and groups with a
-				// depth prepass also need a plain depth pipeline.
+				plan(a_terrainSets, a_terrainGroups, terrainFirsts, 1, a_plan.terrain, 3);
+				// Decal buckets take two decal sub-ranges per set index, after the classes' ones.
 				a_plan.decals.clear();
-				std::array<bool, kDecalGroups> depthPrepass{};
-				for (const auto& range : Extensions::MainRanges().drawn)
-					if (range.slot < kDecalGroups && range.depthPrepass)
-						depthPrepass[range.slot] = true;
-				bool plainDecals = std::ranges::any_of(a_decalGroups, [](std::uint32_t a_group) { return a_group != 0; });
-				std::uint32_t declinedSet = kNoBucket;
-				const char* declined = "";
-				for (std::uint32_t set = 0; plainDecals && set < a_decalGroups.size(); ++set) {
-					const std::uint32_t group = a_decalGroups[set];
-					if (!group)
-						continue;
-					plainDecals = set < a_indirect.plainColour.size() && a_indirect.plainColour[set].valid();
-					if (!plainDecals)
-						declined = "no plain colour pipeline";
-					if (plainDecals && depthPrepass[group - 1]) {
-						plainDecals = set < a_indirect.plainDepth.size() && a_indirect.plainDepth[set].valid();
-						if (!plainDecals)
-							declined = "no plain depth pipeline for its group's depth prepass";
-					}
-					if (!plainDecals)
-						declinedSet = set;
-				}
-				static std::atomic<std::uint64_t> lastOutcome{ ~0ull };
-				const std::uint64_t outcome = plainDecals ? std::uint64_t(std::ranges::count_if(a_decalGroups, [](std::uint32_t a_group) { return a_group != 0; })) :
-				                                            (1ull << 32) | declinedSet;
-				if (lastOutcome.exchange(outcome, std::memory_order_relaxed) != outcome) {
-					if (plainDecals)
-						logger::info("[DCLF] decal buckets: {} decal set indices drawn plain", outcome);
-					else if (declinedSet != kNoBucket)
-						logger::info("[DCLF] decal buckets: none, decal set index {} (group {}) has {}", declinedSet, a_decalGroups[declinedSet], declined);
-				}
-				if (plainDecals) {
+				if (std::ranges::any_of(a_decalGroups, [](std::uint32_t a_group) { return a_group != 0; })) {
 					std::vector<std::uint32_t> bucketOf(a_indirect.classOf.size(), kNoBucket);
 					std::uint32_t ranges = decals;
 					// The engine draws a group's passes in ascending pass order, so a face's paint goes under its brows and beard.
@@ -271,7 +216,7 @@ namespace SceneRenderer
 		namespace
 		{
 			/**
-			 * @brief The deferred ranges' buckets, one per set index a deferred family's key resolves to, and their map sections after the
+			 * @brief The deferred ranges' buckets, one for each pipeline set the deferred families use, and their map sections after the
 			 * decals'. A range's sequences follow the refraction range, Range0 first. A set index without a deferred pipeline gets no bucket,
 			 * and BuildDraws drops and counts its draws.
 			 */
@@ -281,8 +226,7 @@ namespace SceneRenderer
 					range.clear();
 				const auto slots = static_cast<std::uint32_t>(std::min(a_layout.slotCapacity.size(), a_tables.pipelines.size()));
 				const auto sets = static_cast<std::uint32_t>(a_indirect.classOf.size());
-				std::uint64_t first = std::uint64_t(a_layout.sequenceDraws) + a_layout.terrainCapacity[0] + a_layout.terrainCapacity[1] + 2ull * a_layout.forwardCapacity +
-				                      a_layout.refractionCapacity;
+				std::uint64_t first = std::uint64_t(a_layout.sequenceDraws) + a_layout.terrainCapacity[0] + a_layout.terrainCapacity[1];
 				std::uint32_t countWord = static_cast<std::uint32_t>(a_plan.classes.size()) * kClassRanges +
 				                          static_cast<std::uint32_t>(a_plan.main.size() + a_plan.terrain.size() + a_plan.decals.size());
 				std::uint32_t missing = kNoBucket, missingRange = 0;
@@ -414,8 +358,6 @@ namespace SceneRenderer
 				add(a_resources.count.get(), 4 * sizeof(std::uint32_t), kCountDecalGroupWord * sizeof(std::uint32_t));
 				add(a_resources.count.get(), sizeof(std::uint32_t), kCountDecalLayerWord * sizeof(std::uint32_t));
 				add(a_resources.count.get(), kTerrainGroups * sizeof(std::uint32_t), kCountTerrainGroupWord * sizeof(std::uint32_t));
-				add(a_resources.count.get(), 4 * sizeof(std::uint32_t), kCountForwardWord * sizeof(std::uint32_t));
-				add(a_resources.count.get(), 4 * sizeof(std::uint32_t), kCountRefractionWord * sizeof(std::uint32_t));
 				add(a_resources.count.get(), 2 * sizeof(std::uint32_t), kCountClassUnplannedWord * sizeof(std::uint32_t));
 				add(a_resources.count.get(), 4 * sizeof(std::uint32_t), kCountDeferredTestedWord * sizeof(std::uint32_t));
 				if (a_resources.classCounts)
@@ -463,7 +405,7 @@ namespace SceneRenderer
 				SceneBufferSet::Require(a_build, a_latch, static_cast<std::uint32_t>(bytes), 0);
 		}
 
-		MainShapeInputs MainShapeInputsOf(const Resources&, const MainLayout& a_layout, const NamedVersions&, bool a_depthOnly, std::uint32_t a_cullMode)
+		MainShapeInputs MainShapeInputsOf(const MainLayout& a_layout, bool a_depthOnly, std::uint32_t a_cullMode)
 		{
 			MainShapeInputs in;
 			in.depthOnly = a_depthOnly;
@@ -514,12 +456,6 @@ namespace SceneRenderer
 
 	namespace
 	{
-		void MixWitness(std::uint64_t& a_hash, std::uint64_t a_value)
-		{
-			a_hash = (a_hash ^ a_value) * Util::Fnv1a::kPrime;
-			a_hash ^= a_hash >> 29;
-		}
-
 		/**
 		 * @brief A hash of only the lookup fields the requirements and shapes read. It skips versions and generations, because a
 		 * material lookup write moves those without changing any shape.
@@ -740,7 +676,7 @@ namespace SceneRenderer
 		// again then, naming the staged builds to record on.
 		if (inputs.build && inputs.build->serial > BuiltBuildSerial())
 			return;
-		if (!inputs.claims || !inputs.main || !inputs.main->scene || !host || !a_publication.tables) {
+		if (!inputs.main || !inputs.main->scene || !host || !a_publication.tables) {
 			reuse.valid = false;
 			return;
 		}
@@ -772,9 +708,7 @@ namespace SceneRenderer
 			AssembleRevision(a_frame);
 			if (revisions.assembler.LatestSequence() == sequenceBefore)
 				return;
-			const std::uint64_t setSerial = revisions.sealed.named->Serial();
 			reuse.key = std::move(key);
-			reuse.setSerial = setSerial;
 			reuse.valid = true;
 		};
 		RevisionMake make{ *this, a_publication, tables, lookups, catalog };
@@ -838,7 +772,6 @@ namespace SceneRenderer
 		if (!DCLF::Diagnostics::Observe().parity)
 			return;
 		const MadeShapes kept = producer.made;
-		const std::uint32_t bucketWords = producer.shadowBucketWords;
 		for (auto* participant : participants)
 			participant->MakeShapes(a_make, a_sealed, a_layout);
 		const auto compare = [this](const auto& a_kept, const auto& a_remade, const char* a_what, std::size_t a_index) {
@@ -858,7 +791,6 @@ namespace SceneRenderer
 		for (std::size_t v = 0; v < std::max(kept.shadow.size(), remade.shadow.size()); ++v)
 			compare(v < kept.shadow.size() ? kept.shadow[v] : none, v < remade.shadow.size() ? remade.shadow[v] : none, "shadow", v);
 		producer.made = kept;
-		producer.shadowBucketWords = bucketWords;
 	}
 
 	void IndirectDraws::Impl::RequireRevisionSet(RevisionMake& a_make, GrowthBuild& a_build)
@@ -900,7 +832,7 @@ namespace SceneRenderer
 			const std::size_t v = ViewIndex(kind);
 			const auto& traits = TraitsOf(kind);
 			const auto& view = inputs.views[v];
-			viewOn[v] = view.targets.colour != DXGI_FORMAT_UNKNOWN && inputs.claims;
+			viewOn[v] = view.targets.colour != DXGI_FORMAT_UNKNOWN;
 			ViewPipelinesOf(kind, a_make.catalog, tables, view.targets, viewOn[v], view.techniquesLeftOut, viewRevisionPipelines[v]);
 			if (traits.forwardPart)
 				ViewForwardSlotsOf(tables, viewOn[v] && producer.inputs.cpuPipeline, viewForwardSlots);
@@ -922,8 +854,7 @@ namespace SceneRenderer
 			ViewPlan plan;
 			PlanViewBuckets(traits, producer.mainLayout, &a_make.lookups, a_make.indirect, viewRevisionPipelines[v], traits.forwardPart ? std::span<const std::uint8_t>(viewForwardSlots) : std::span<const std::uint8_t>{}, plan);
 			RequireView(a_build, *view.resources, static_cast<std::uint32_t>(std::max<std::size_t>(plan.map.size(), request.pipelines)),
-				static_cast<std::uint32_t>(plan.buckets.size() + plan.forwardRanges.size()), plan.draws,
-				plan.forwardRanges.empty() ? 0u : static_cast<std::uint32_t>(a_make.indirect.classOf.size()));
+				static_cast<std::uint32_t>(plan.buckets.size()), plan.draws);
 		}
 	}
 
@@ -948,7 +879,6 @@ namespace SceneRenderer
 	void IndirectDraws::Impl::MakeMainShapes(RevisionMake& a_make, const NamedVersions& a_sealed, const MainLayout& a_layout)
 	{
 		const auto& inputs = producer.inputs;
-		auto& r = *inputs.main;
 		const auto& handles = producer.latchHandles;
 		const rhi::DescriptorHeapHandle resourceHeap = inputs.resourceHeap, samplerHeap = inputs.samplerHeap;
 		std::array<std::shared_ptr<const FamilyPipelines>, Extensions::kDrawFamilies> families{};
@@ -962,7 +892,7 @@ namespace SceneRenderer
 			if (!inputs.mainKnown[shape] || !a_make.indirect.valid)
 				continue;
 			const bool depthOnly = shape == kDepthShape;
-			auto in = MainShapeInputsOf(r, a_layout, a_sealed, depthOnly, producer.toggles.cullMode);
+			auto in = MainShapeInputsOf(a_layout, depthOnly, producer.toggles.cullMode);
 			in.latch = a_sealed.Latch(handles.main);
 			in.latchLayout = producer.latches.main;
 			in.viewport = inputs.viewport[shape];
@@ -1014,7 +944,7 @@ namespace SceneRenderer
 			ViewLatches viewLatches;
 			if (latches.viewsLaidOut[v])
 				viewLatches = { a_sealed.Latch(handles.views[v]), a_sealed.Latch(handles.viewZeros[v]), latches.views[v] };
-			const bool ready = traits.depthPass ? viewOn[v] && inputs.mainKnown[kColourShape] && viewLatches.latch : inputs.claims && inputs.scene;
+			const bool ready = traits.depthPass ? viewOn[v] && inputs.mainKnown[kColourShape] && viewLatches.latch : inputs.scene != nullptr;
 			if (!view.resources || !indirect.valid || !ready)
 				continue;
 			ViewShapeInputs in;
@@ -1045,7 +975,7 @@ namespace SceneRenderer
 			for (std::size_t d = 0; traits.trees && d < Extensions::kDrawFamilies; ++d)
 				if (viewRevisionFaces[d].valid() && a_make.familyOn[d] && familyUnits[d])
 					in.faces[d] = { viewRevisionFaces[d], a_make.familyPipelines[d].drawSignature, familyUnits[d] };
-			if (!traits.depthPass || ((!in.plan.buckets.empty() || !in.plan.forwardRanges.empty()) && viewLatches.zeros))
+			if (!traits.depthPass || ((!in.plan.buckets.empty() || in.plan.forward) && viewLatches.zeros))
 				shape = MakeViewShape(*view.resources, in);
 		}
 	}

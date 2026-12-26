@@ -8,7 +8,7 @@
 	M(float2, RcpTexDim)             \
 	M(float2, FrameDim)              \
 	M(float2, RcpFrameDim)           \
-	M(float, pad0)                   \
+	M(float, HistoryValid)           \
 	M(uint, NumSlices)               \
 	M(uint, NumSteps)                \
 	M(float, MinScreenRadius)        \

@@ -59,7 +59,7 @@ namespace StallProbe
 			std::array<std::uint32_t, kParts> partUs{};
 			std::array<std::uint32_t, kMaxSlots> siteUs{};
 			std::array<std::uint16_t, kMaxSlots> siteCalls{};
-			std::string slow;  // CS's steps of 4 ms or more (SlowScope)
+			std::string slow;  // CS's slow steps (SlowScope)
 		};
 
 		struct RenderRecord
@@ -67,6 +67,7 @@ namespace StallProbe
 			std::int64_t presentNs = 0;
 			std::int64_t publishedNs = 0;
 			std::uint64_t snapshot = 0;
+			std::uint32_t loadEpoch = 0;
 			std::array<std::uint32_t, kRenderParts> partUs{};
 			// The latency chain: the render's marks, the newest published snapshot at its camera and at its Present, and the drawn
 			// snapshot's chain (its poll, Main::UpdatePlayer, capture, camera angles). steady_clock ns; 0 when unknown.
@@ -129,9 +130,8 @@ namespace StallProbe
 			std::uint64_t id = 0;
 			// The movement table: data.location, the third-person root, its root bone, the character controller, the world camera.
 			RE::NiPoint3 location, root, bone, controller, cameraAt;
-			float pitch = 0.0f, cameraPitch = 0.0f;  // the player's data.angle.x and the world camera's elevation
 		};
-		// About nine minutes at 60 updates a second with ten hops an update.
+		// Each timed frame job adds a hop to the ten or so of an update, so a run of some minutes can fill it.
 		constexpr std::size_t kHops = 1 << 19;
 		// The copy group's parts: about twenty an update, so about three minutes at 300 updates a second.
 		constexpr std::size_t kGroupParts = 1 << 20;
@@ -160,14 +160,17 @@ namespace StallProbe
 			std::array<bool, kMaxSlots> siteJob{};  // a serving-thread frame job's slot
 			std::array<const char*, kMaxSlots> siteNames{};
 			std::array<std::int64_t, kParts> partTicks{};  // game thread
-			std::string slow;                              // game thread: this update's SlowScope steps of 4 ms or more
+			std::string slow;                              // game thread: this update's SlowScope steps
 			std::unique_ptr<UpdateRecord[]> updates = std::make_unique<UpdateRecord[]>(kUpdateRecords);
 			std::size_t updateCount = 0;  // main thread
 			std::unique_ptr<RenderRecord[]> renders = std::make_unique<RenderRecord[]>(kRenderRecords);
 			std::atomic<std::size_t> renderCount{ 0 };
-			std::uint32_t mainThread = 0;
+			// Presents never overlap, but their thread changes: the game's or the serving thread's during loads and menus.
+			std::atomic<std::uint32_t> presentThread{ 0 };
+			std::atomic<std::uint64_t> submitCycles{ 0 };  // the submission thread's count at the last Present
+			std::atomic<std::uint32_t> mainThread{ 0 };
 			std::int64_t lastStartNs = 0;
-			std::uint32_t loadEpoch = 0;  // one more for each update that ends with the loading menu open
+			std::atomic<std::uint32_t> loadEpoch{ 0 };  // one more for each update that ends with the loading menu open
 			// The latency chain. The poll is any thread's; the rest the game thread's.
 			std::atomic<std::int64_t> lastPollNs{ 0 };
 			std::uint32_t updatePlayerSlot = kMaxSlots;
@@ -182,10 +185,11 @@ namespace StallProbe
 			// The cycle counter against the steady clock at the start, so the report can turn thread cycles into time.
 			std::int64_t startNs = 0;
 			std::uint64_t startTsc = 0;
-			// The player's root bone, found on the main thread; every one found is held to the end, so any thread may read it.
+			// The player's third-person and first-person roots and the third-person root bone, found on the main thread; every one found is
+			// held to the end, so any thread may read it.
+			std::array<std::atomic<RE::NiAVObject*>, 2> roots{};
 			std::atomic<RE::NiAVObject*> bone{ nullptr };
-			const RE::NiAVObject* boneRoot = nullptr;              // main thread
-			std::vector<RE::NiPointer<RE::NiAVObject>> bonesHeld;  // main thread
+			std::vector<RE::NiPointer<RE::NiAVObject>> nodesHeld;  // main thread
 			// The watched bodies: per body the geometry (a key), its bone rows and its palette block (offset in the high half, rows in the
 			// low half; 0 for none). The geometry and rows are under watchMutex.
 			std::mutex watchMutex;
@@ -219,17 +223,19 @@ namespace StallProbe
 		thread_local std::array<RE::NiPoint3, static_cast<std::size_t>(WatchedPoint::kCount)> t_points{};
 		thread_local std::uint32_t t_havePoints = 0;
 		thread_local RelocationCommit t_relocations{};
-		thread_local std::uint64_t t_renderCycles = 0, t_submitCycles = 0;
+		thread_local std::uint64_t t_renderCycles = 0;
 		std::atomic<HANDLE> g_submitThread{ nullptr };  // kept open to the exit
 
-		std::int64_t CyclesSince(HANDLE a_thread, std::uint64_t& a_last)
+		/** @brief The cycles a thread has run, or 0 when it is not known. */
+		std::uint64_t CyclesOf(HANDLE a_thread)
 		{
 			ULONG64 cycles = 0;
-			if (!a_thread || !::QueryThreadCycleTime(a_thread, &cycles))
-				return 0;
-			const auto last = std::exchange(a_last, cycles);
-			return last ? static_cast<std::int64_t>(cycles - last) : 0;
+			return a_thread && ::QueryThreadCycleTime(a_thread, &cycles) ? cycles : 0;
 		}
+
+		std::int64_t CyclesBetween(std::uint64_t a_last, std::uint64_t a_now) { return a_last && a_now ? static_cast<std::int64_t>(a_now - a_last) : 0; }
+
+		void LogFull(const char* a_table) { logger::warn("[StallProbe] {} is full: it takes no more rows, and the run went on after its last one", a_table); }
 
 		std::int64_t Frequency() noexcept
 		{
@@ -276,10 +282,12 @@ namespace StallProbe
 		{
 			auto& s = *g_state;
 			const auto directory = logger::log_directory().value_or(std::filesystem::path{});
+			// QueryThreadCycleTime counts at the invariant TSC's rate on current CPUs.
+			const double nsPerCycle = static_cast<double>(Util::ClockNs() - s.startNs) / static_cast<double>(std::max<std::uint64_t>(1, __rdtsc() - s.startTsc));
 			std::uint32_t slots = 0;
 			while (slots < kMaxSlots && s.siteNames[slots])
 				++slots;
-			const auto updates = s.updateCount;
+			const auto updates = std::min(s.updateCount, kUpdateRecords);
 			const auto renders = std::min(s.renderCount.load(std::memory_order_acquire), kRenderRecords);
 			{
 				std::ofstream out(directory / "stall-updates.csv");
@@ -337,7 +345,7 @@ namespace StallProbe
 					out << ",miss." << name;
 				out << ",rec.reprepares,rec.reprepare_us,rec.ticket_waits,rec.ticket_wait_us,rec.record_late_us,rec.revision,rec.stage_switches,rec.heaviest,queued_present_ns";
 				out << '\n';
-				const double usPerCycle = static_cast<double>(Util::ClockNs() - s.startNs) / 1e3 / static_cast<double>(std::max<std::uint64_t>(1, __rdtsc() - s.startTsc));
+				const double usPerCycle = nsPerCycle / 1e3;
 				const auto point = [&out](bool a_have, const RE::NiPoint3& a_at) {
 					if (a_have)
 						out << ',' << a_at.x << ',' << a_at.y << ',' << a_at.z;
@@ -411,8 +419,6 @@ namespace StallProbe
 				}
 			}
 			{
-				// QueryThreadCycleTime counts at the invariant TSC's rate on current CPUs.
-				const double nsPerCycle = static_cast<double>(Util::ClockNs() - s.startNs) / static_cast<double>(std::max<std::uint64_t>(1, __rdtsc() - s.startTsc));
 				std::ofstream out(directory / "stall-group.csv");
 				out << "begin_ns,end_ns,cpu_ns,thread,part,id,value,value2,name\n";
 				const auto parts = std::min(s.groupPartCount.load(std::memory_order_acquire), kGroupParts);
@@ -424,7 +430,6 @@ namespace StallProbe
 				}
 			}
 			{
-				const double nsPerCycle = static_cast<double>(Util::ClockNs() - s.startNs) / static_cast<double>(std::max<std::uint64_t>(1, __rdtsc() - s.startTsc));
 				std::ofstream out(directory / "stall-values.csv");
 				out << "seq,kick_ns,dispatch_ns,start_ns,end_ns,cpu_ns";
 				for (const auto* name : kValuesStepNames)
@@ -464,7 +469,8 @@ namespace StallProbe
 					updateGaps.push_back(static_cast<double>((b.endNs - b.durUs * 1000ll) - (a.endNs - a.durUs * 1000ll)) / 1e6);
 			}
 			for (std::size_t i = 1; i < renders; ++i)
-				renderGaps.push_back(static_cast<double>(s.renders[i].presentNs - s.renders[i - 1].presentNs) / 1e6);
+				if (s.renders[i].loadEpoch == s.renders[i - 1].loadEpoch)
+					renderGaps.push_back(static_cast<double>(s.renders[i].presentNs - s.renders[i - 1].presentNs) / 1e6);
 			logger::info("[StallProbe] updates: {}", GapSummary(std::move(updateGaps)));
 			logger::info("[StallProbe] renders: {}", GapSummary(std::move(renderGaps)));
 			for (std::uint32_t k = 0; k < slots; ++k) {
@@ -544,6 +550,7 @@ namespace StallProbe
 	{
 		if (!On())
 			return;
+		// Quotes and commas would break the table's cell.
 		std::string text(a_text);
 		std::replace_if(text.begin(), text.end(), [](char a_c) { return a_c == '"' || a_c == ',' || a_c == ';'; }, ' ');
 		if (g_state->slow.size() < 1600)
@@ -557,11 +564,7 @@ namespace StallProbe
 		const auto us = ToUs(Util::ClockTicks() - start);
 		if (us < minUs)
 			return;
-		// Quotes and commas would break the table's cell.
-		std::string name = what;
-		std::replace_if(name.begin(), name.end(), [](char a_c) { return a_c == '"' || a_c == ',' || a_c == ';'; }, ' ');
-		if (g_state->slow.size() < 1600)
-			g_state->slow += fmt::format("{}{} {:.1f}", g_state->slow.empty() ? "" : "; ", name, us / 1000.0);
+		NoteSlow(fmt::format("{} {:.1f}", what, us / 1000.0));
 		if (us < 8000)
 			return;
 		static const auto base = reinterpret_cast<std::uintptr_t>(::GetModuleHandleW(L"CommunityShaders.dll"));
@@ -614,7 +617,7 @@ namespace StallProbe
 			record.siteUs[k] = ToUs(s.siteTicks[k].exchange(0, std::memory_order_relaxed));
 			record.siteCalls[k] = static_cast<std::uint16_t>(std::min<std::uint32_t>(s.siteCalls[k].exchange(0, std::memory_order_relaxed), UINT16_MAX));
 		}
-		// Plain D3D11 builds no snapshots, so loads are told by the loading menu in every mode.
+		// The kind comes from the snapshot, which not every update builds, so the loading menu tells the loads.
 		if (const auto& snapshot = Snapshot::Building()) {
 			record.kind = static_cast<std::uint8_t>(snapshot->kind);
 			record.interior = snapshot->interior;
@@ -636,8 +639,10 @@ namespace StallProbe
 			LogGap(record, static_cast<double>(gapNs) / 1e6);
 		record.slow = std::move(s.slow);
 		s.slow.clear();
-		if (s.updateCount < kUpdateRecords)
-			s.updates[s.updateCount++] = std::move(record);
+		if (const auto at = s.updateCount++; at < kUpdateRecords)
+			s.updates[at] = std::move(record);
+		else if (at == kUpdateRecords)
+			LogFull("stall-updates.csv");
 		OnLookHop(LookHop::UpdateEnd, 0.0f);
 	}
 
@@ -647,10 +652,14 @@ namespace StallProbe
 			return;
 		auto& s = *g_state;
 		const auto at = s.renderCount.fetch_add(1, std::memory_order_acq_rel);
-		if (at >= kRenderRecords)
+		if (at >= kRenderRecords) {
+			if (at == kRenderRecords)
+				LogFull("stall-renders.csv");
 			return;
+		}
 		RenderRecord record;
-		record.presentNs = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+		record.loadEpoch = s.loadEpoch.load(std::memory_order_relaxed);
+		record.presentNs = Util::ClockNs();
 		// This render's parts, with the open ones (End's) up to now.
 		const auto now = Util::ClockTicks();
 		for (std::size_t p = 0; p < kRenderParts; ++p) {
@@ -672,8 +681,14 @@ namespace StallProbe
 		record.points = t_points;
 		record.havePoints = std::exchange(t_havePoints, 0u);
 		record.relocations = std::exchange(t_relocations, {});
-		record.renderCycles = CyclesSince(::GetCurrentThread(), t_renderCycles);
-		record.submitCycles = CyclesSince(g_submitThread.load(std::memory_order_acquire), t_submitCycles);
+		// A thread that presents again after another did has run other work since its own last Present.
+		const auto thread = ::GetCurrentThreadId();
+		const bool samePresenter = s.presentThread.exchange(thread, std::memory_order_acq_rel) == thread;
+		const auto cycles = CyclesOf(::GetCurrentThread());
+		const auto lastCycles = std::exchange(t_renderCycles, cycles);
+		record.renderCycles = samePresenter ? CyclesBetween(lastCycles, cycles) : 0;
+		const auto submitCycles = CyclesOf(g_submitThread.load(std::memory_order_acquire));
+		record.submitCycles = CyclesBetween(s.submitCycles.exchange(submitCycles, std::memory_order_acq_rel), submitCycles);
 		record.recording = org::diagnostics::RecordFrameStats::TakeAndReset();
 		record.stageSwitches = s.stageSwitches.exchange(0, std::memory_order_relaxed);
 		record.newestAtPresentNs = s.newestNs.load(std::memory_order_acquire);
@@ -836,8 +851,13 @@ namespace StallProbe
 			return;
 		auto& s = *g_state;
 		const auto at = s.valuesJobCount.load(std::memory_order_relaxed);
-		if (at >= kValuesJobs)
+		if (at >= kValuesJobs) {
+			if (at == kValuesJobs) {
+				LogFull("stall-values.csv");
+				s.valuesJobCount.store(at + 1, std::memory_order_release);
+			}
 			return;
+		}
 		s.valuesJobs[at] = a_job;
 		s.valuesJobCount.store(at + 1, std::memory_order_release);
 	}
@@ -873,8 +893,11 @@ namespace StallProbe
 			return;
 		auto& s = *g_state;
 		const auto at = s.groupPartCount.fetch_add(1, std::memory_order_relaxed);
-		if (at >= kGroupParts)
+		if (at >= kGroupParts) {
+			if (at == kGroupParts)
+				LogFull("the copy group's table");
 			return;
+		}
 		s.groupParts[at] = { a_beginNs, a_endNs, a_cycles, a_id, a_name, ::GetCurrentThreadId(), a_value, a_value2, a_part };
 	}
 
@@ -899,50 +922,54 @@ namespace StallProbe
 			return;
 		auto& s = *g_state;
 		const auto at = s.hopCount.fetch_add(1, std::memory_order_relaxed);
-		if (at >= kHops)
+		if (at >= kHops) {
+			if (at == kHops)
+				LogFull("stall-hops.csv");
 			return;
-		const auto* player = RE::PlayerCharacter::GetSingleton();
-		// The world camera's yaw as CS's capture computes it.
-		float camera = 0.0f, cameraPitch = 0.0f;
-		if (const auto* worldCamera = RE::Main::WorldRootCamera()) {
-			const auto& rotation = worldCamera->world.rotate;
-			camera = Heading(rotation.entry);
-			cameraPitch = Elevation(rotation.entry);
 		}
+		const auto* player = RE::PlayerCharacter::GetSingleton();
+		// The nodes are looked up on the main thread only, since another thread's look is not safe beside a 3D change, and held.
+		const bool mainThread = ::GetCurrentThreadId() == s.mainThread.load(std::memory_order_relaxed);
+		for (std::size_t person = 0; mainThread && player && person < s.roots.size(); ++person) {
+			auto* root = const_cast<RE::PlayerCharacter*>(player)->Get3D(person == 1);
+			if (!root || root == s.roots[person].load(std::memory_order_relaxed))
+				continue;
+			s.nodesHeld.emplace_back(root);
+			s.roots[person].store(root, std::memory_order_release);
+			if (auto* found = person == 0 ? root->GetObjectByName("NPC Root [Root]") : nullptr) {
+				s.nodesHeld.emplace_back(found);
+				s.bone.store(found, std::memory_order_release);
+			}
+		}
+		// The world camera's yaw as CS's capture computes it.
+		float camera = 0.0f;
+		if (const auto* worldCamera = RE::Main::WorldRootCamera())
+			camera = Heading(worldCamera->world.rotate.entry);
 		// The third-person state's targetYaw when it is the current state, and the yaw of the player's current 3D root (first person:
 		// the first-person skeleton) as the world rotation's first column.
 		float target = 0.0f, node = 0.0f;
-		if (auto* playerCamera = RE::PlayerCamera::GetSingleton()) {
-			if (playerCamera->IsInThirdPerson())
-				target = static_cast<const RE::ThirdPersonState*>(playerCamera->currentState.get())->targetYaw;
-			if (player)
-				if (const auto* root = const_cast<RE::PlayerCharacter*>(player)->Get3D(playerCamera->IsInFirstPerson())) {
-					const auto& rotation = root->world.rotate;
-					node = std::atan2(rotation.entry[0][0], rotation.entry[1][0]);
-				}
+		// Read once: the main thread changes the state, and the camera keeps every state object.
+		const auto* playerCamera = RE::PlayerCamera::GetSingleton();
+		if (const auto* state = playerCamera ? playerCamera->currentState.get() : nullptr) {
+			if (state->id == RE::CameraState::kThirdPerson)
+				target = static_cast<const RE::ThirdPersonState*>(state)->targetYaw;
+			if (const auto* root = s.roots[state->id == RE::CameraState::kFirstPerson ? 1 : 0].load(std::memory_order_acquire)) {
+				const auto& rotation = root->world.rotate;
+				node = std::atan2(rotation.entry[0][0], rotation.entry[1][0]);
+			}
 		}
 		Hop hop{ Util::ClockNs(), ::GetCurrentThreadId(), a_hop, player ? player->data.angle.z : 0.0f, a_value, a_value2, camera, target, node, a_id };
-		hop.pitch = player ? player->data.angle.x : 0.0f;
-		hop.cameraPitch = cameraPitch;
 		if (const auto* worldCamera = RE::Main::WorldRootCamera())
 			hop.cameraAt = worldCamera->world.translate;
 		if (player) {
 			hop.location = player->data.location;
-			// The root bone is looked up on the main thread only (the walk is not safe beside a 3D change) and held.
-			auto* third = const_cast<RE::PlayerCharacter*>(player)->Get3D(false);
-			if (third && third != s.boneRoot && s.mainThread && ::GetCurrentThreadId() == s.mainThread) {
-				s.boneRoot = third;
-				if (auto* found = third->GetObjectByName("NPC Root [Root]")) {
-					s.bonesHeld.emplace_back(found);
-					s.bone.store(found, std::memory_order_release);
-				}
-			}
-			if (third)
+			if (const auto* third = s.roots[0].load(std::memory_order_acquire))
 				hop.root = third->world.translate;
 			if (const auto* bone = s.bone.load(std::memory_order_acquire))
 				hop.bone = bone->world.translate;
-			// Not beside the lane tail's Havok step (async Havok): the read would wait for it. The column keeps its last value.
-			if (const auto* controller = player->GetCharController(); controller && Simulation::Physics::QuietBegin()) {
+			// The main thread's only, and not beside the lane tail's Havok step (async Havok): the hold on that step is one bit, so only one
+			// thread may take it. The column keeps its last value elsewhere.
+			if (const auto* controller = mainThread ? player->GetCharController() : nullptr; controller && Simulation::Physics::QuietBegin()) {
 				RE::hkVector4 position;
 				controller->GetPosition(position, false);
 				Simulation::Physics::QuietEnd();
@@ -962,6 +989,7 @@ namespace StallProbe
 		{
 			static void thunk(RE::PlayerCharacter* a_player, float a_delta)
 			{
+				g_state->mainThread.store(::GetCurrentThreadId(), std::memory_order_relaxed);
 				OnLookHop(LookHop::PlayerIn, a_delta);
 				func(a_player, a_delta);
 				OnLookHop(LookHop::PlayerOut, 0.0f);
@@ -1043,6 +1071,9 @@ namespace StallProbe
 				stl::write_thunk_call<PlayerThirdPersonUpdate>(call);
 				logger::info("[StallProbe] the player's third-person 3D update (AE 40522 +0x94) is hooked");
 			}
+		} else {
+			// The places of Main::Update's parts are known for AE only.
+			logger::error("[StallProbe] game updates are not timed on SE: stall-updates.csv stays empty, and the summary has no update gaps");
 		}
 		logger::info(
 			"[StallProbe] look hops: hooking PlayerCharacter::Update, the player-controls movement agent, the player's transform "

@@ -40,14 +40,14 @@ namespace RenderGraph
 
 		/**
 		* @brief Any thread. Asks for graph builds, off the render thread. The request is kept until the frame's adoption point
-		* (Frame::Driver::OnBegin, IssueAdoptionRequests) and made there. Before the first frame, and inside the adoption point, it
-		* is made at once. a_why is logged with the builds.
+		* (Frame::Driver::OnBegin, IssueAdoptionRequests) and made there. Before the first present, and inside the adoption point,
+		* it is made at once. a_why is logged with the builds.
 		*/
 		void Ask(Wanted a_wanted, std::string_view a_why, const std::source_location& a_where = std::source_location::current());
 		/** @brief Inside the frame's adoption point (Frame::Driver::OnBegin), on the render owner: makes every request Ask kept. */
 		void IssueAdoptionRequests();
 
-		/** @brief Owner thread. Whether the first world frame has ended. From then on every graph build is staged. */
+		/** @brief Owner thread. Whether the first present was made. From then on every graph build is staged. */
 		bool Steady();
 
 		/** @brief Inside an extension's build, defers a_attached to the graph's attach and a_failed to its failure. Neither runs if it is dropped.

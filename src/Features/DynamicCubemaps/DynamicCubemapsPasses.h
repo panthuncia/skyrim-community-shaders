@@ -14,8 +14,7 @@
 * track, so writing them in its epoch would race the read.
 * A BC6H copy cannot be a dispatch, since there is no UAV of a block-compressed format.
 * The client is declared on the engine's reflection cubemap, so a change of it goes through a frame revision. The textures are made
-* once for its size, and another size is fatal. Any failure is fatal. Render thread throughout. Free of ORG/Vulkan
-* includes.
+* once for its size, and another size is fatal. Any failure is fatal. Render thread throughout.
 */
 class DynamicCubemapsPasses : public RenderGraph::Port<DynamicCubemapsPasses>
 {

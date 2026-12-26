@@ -18,8 +18,25 @@ namespace Compat
 
 		// One row per Mod, in its order.
 		constexpr std::array<Known, static_cast<std::size_t>(Mod::Count)> kKnown{ {
-			{ "SmoothCam", L"SmoothCam.dll" },
 			{ "Precision", L"Precision.dll" },
+			{ "Immersive Equipment Displays", L"ImmersiveEquipmentDisplays.dll" },
+			{ "Simple Dual Sheath", L"SimpleDualSheath.dll" },
+			{ "Improved Camera SE", L"ImprovedCameraSE.dll" },
+			{ "CBPC", L"cbp.dll" },
+			{ "HDT-SMP", L"hdtSMP64.dll" },
+			{ "Active Ragdoll", L"activeragdoll.dll" },
+			{ "EVLaS", L"EVLaS.dll" },
+			{ "Windswept Tree LOD", L"K747_LodWind.dll" },
+			{ "SSE Display Tweaks", L"SSEDisplayTweaks.dll" },
+			{ "Splashes of Storms", L"po3_SplashesOfStorms.dll" },
+			{ "Moon and Stars", L"po3_MoonMod.dll" },
+			{ "Flat Map Markers", L"FlatMapMarkersSSE.dll" },
+			{ "Local Map Upgrade", L"LocalMapUpgrade.dll" },
+		} };
+
+		// Mods that CS asks nothing about. Their names in the log help to read a report.
+		constexpr Known kNamedOnly[] = {
+			{ "SmoothCam", L"SmoothCam.dll" },
 			{ "TrueHUD", L"TrueHUD.dll" },
 			{ "Detection Meter", L"MaxsuDetectionMeter.dll" },
 			{ "Compass Navigation Overhaul", L"CompassNavigationOverhaul.dll" },
@@ -29,8 +46,6 @@ namespace Compat
 			{ "Better Third Person Selection", L"BetterThirdPersonSelection.dll" },
 			{ "FLICK", L"FUCK.dll" },
 			{ "DynDOLOD DLL", L"DynDOLOD.dll" },
-			{ "Immersive Equipment Displays", L"ImmersiveEquipmentDisplays.dll" },
-			{ "Simple Dual Sheath", L"SimpleDualSheath.dll" },
 			{ "Open Animation Replacer", L"OpenAnimationReplacer.dll" },
 			{ "Animation Motion Revolution", L"AnimationMotionRevolution.dll" },
 			{ "Animation Queue Fix", L"AnimationQueueFix.dll" },
@@ -47,22 +62,11 @@ namespace Compat
 			{ "Spell Perk Item Distributor", L"po3_SpellPerkItemDistributor.dll" },
 			{ "SkyPatcher", L"SkyPatcher.dll" },
 			{ "MergeMapper", L"MergeMapper.dll" },
-			{ "Improved Camera SE", L"ImprovedCameraSE.dll" },
-			{ "CBPC", L"cbp.dll" },
-			{ "HDT-SMP", L"hdtSMP64.dll" },
-			{ "Active Ragdoll", L"activeragdoll.dll" },
-			{ "EVLaS", L"EVLaS.dll" },
-			{ "Windswept Tree LOD", L"K747_LodWind.dll" },
-			{ "SSE Display Tweaks", L"SSEDisplayTweaks.dll" },
-			{ "Splashes of Storms", L"po3_SplashesOfStorms.dll" },
-			{ "Moon and Stars", L"po3_MoonMod.dll" },
-			{ "Flat Map Markers", L"FlatMapMarkersSSE.dll" },
 			{ "Magelight UI", L"Magelight.dll" },
 			{ "Prisma UI", L"PrismaUI.dll" },
 			{ "CinematicClash", L"CinematicClash.dll" },
 			{ "Media Keys Fix", L"MediaKeysFix.dll" },
-			{ "Local Map Upgrade", L"LocalMapUpgrade.dll" },
-		} };
+		};
 
 		std::array<std::atomic<bool>, static_cast<std::size_t>(Mod::Count)> g_loaded{};
 		std::atomic<bool> g_detected{ false };
@@ -73,13 +77,17 @@ namespace Compat
 		if (g_detected.exchange(true, std::memory_order_acq_rel))
 			return;
 		std::string found;
-		for (std::size_t i = 0; i < kKnown.size(); ++i) {
+		const auto detect = [&](const Known& a_mod) {
 			// GetModuleHandleW matches the name without case.
-			const bool loaded = ::GetModuleHandleW(std::wstring(kKnown[i].dll).c_str()) != nullptr;
-			g_loaded[i].store(loaded, std::memory_order_release);
+			const bool loaded = ::GetModuleHandleW(std::wstring(a_mod.dll).c_str()) != nullptr;
 			if (loaded)
-				found += (found.empty() ? "" : ", ") + std::string(kKnown[i].name);
-		}
+				found += (found.empty() ? "" : ", ") + std::string(a_mod.name);
+			return loaded;
+		};
+		for (std::size_t i = 0; i < kKnown.size(); ++i)
+			g_loaded[i].store(detect(kKnown[i]), std::memory_order_release);
+		for (const auto& mod : kNamedOnly)
+			(void)detect(mod);
 		logger::info("[Compat] known mods loaded: {}", found.empty() ? "none" : found);
 	}
 

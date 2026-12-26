@@ -111,8 +111,6 @@ struct RenderGraphRuntime::Impl
 #if defined(ORG_MODULE_SERVICES_HAS_DXC)
 	std::unique_ptr<org::services::ShaderCompiler> shaderCompiler;
 #endif
-	// Open while an epoch's BeforeGpuWork commits the stages due before it (TryExecuteEpoch), which that epoch's CPU time includes.
-	bool joinOpen = false;
 	std::vector<std::function<void()>> presentWaits;  // WaitBeforePresent: the next present's, render owner only
 	std::shared_ptr<rhi::DevicePtr> device = std::make_shared<rhi::DevicePtr>();
 	// The kept recordings' timestamp mode chosen at startup, and whether the profiler's consumers have it per pass now
@@ -121,7 +119,7 @@ struct RenderGraphRuntime::Impl
 	bool timestampModeForced = false;  // CS_ORG_RECORDING_TIMESTAMPS was set: the profiler leaves the mode alone
 	bool profilerTimestamps = false;
 	std::uint32_t profilerIdleFrames = 0;
-	// ORG's runtime on the adopted device: outlives the host, goes before the device.
+	// ORG's runtime on the device: outlives the host, goes before the device.
 	std::shared_ptr<org::Runtime> graphRuntime;
 	std::unique_ptr<org::GraphHost> host;
 	// Closed after the host, since the host commits its moves, and before the runtime it allocates from.
@@ -153,18 +151,22 @@ struct RenderGraphRuntime::Impl
 	std::array<std::atomic<Segment>, kSegmentRing> frameSegments{};
 	// The frame each host frame's epoch ran in while a timestamp trace collects. 0 when not collected.
 	std::array<std::atomic<std::uint64_t>, kSegmentRing> frameTimestampFrames{};
-	// Pacing measurement. Each host frame's begin frame (RenderGraph::FrameClock), and how far Begin ran ahead.
-	std::array<std::atomic<std::uint64_t>, kSegmentRing> frameGameFrames{};
+	// How many submissions the host had made when each begin frame ended, by begin frame. Its GPU work is done once that many are
+	// retired. Far more frames than ever run behind; one that is overwritten all the same is only seen done later.
+	std::array<std::atomic<std::uint64_t>, 64> endedSubmissions{};
+	std::atomic<std::uint64_t> endedFrame{ 0 };
 	// The render frame (State::frameCount) each host frame was submitted in: the profiler adds its pass times to that frame.
 	std::array<std::atomic<std::uint64_t>, kSegmentRing> frameRenderFrames{};
+	// Pacing measurement: how far Begin ran ahead of the GPU.
 	std::array<std::uint64_t, 10> aheadCounts{};
 	std::uint64_t aheadPeak = 0, aheadPeakSession = 0, aheadFrames = 0;
 	std::array<SegmentTime, kSegments> segmentTimes{};
-	// Per segment, each profiler name its timed epochs reported and how many of them since left it out. A segment can run
-	// several epochs a frame with different passes (Interface, ImageSpace, EngineDraws), so a pass counts as stopped only
-	// after kStoppedEpochs of them. It is then marked skipped, so its row reads 0 rather than its last time until it retires.
-	static constexpr std::uint32_t kStoppedEpochs = 16;
-	static constexpr std::uint32_t kForgottenEpochs = 256;
+	// Per segment, each profiler name its epochs reported and how many completions since left it out. The host reports an epoch once
+	// per queue, and a segment can run several epochs a frame with different passes (Interface, ImageSpace, EngineDraws), so a pass
+	// counts as stopped only after kStoppedEpochs of them. It is then marked skipped, so its row reads 0 rather than its last time
+	// until it retires.
+	static constexpr std::uint32_t kStoppedEpochs = 32;
+	static constexpr std::uint32_t kForgottenEpochs = 512;
 	std::array<std::unordered_map<std::string, std::uint32_t>, kSegments> profiledPasses{};
 	std::uint32_t timedEpochs = 0;
 	std::uint32_t completedFrames = 0;     // callbacks, timed or not: tells "no readback" from "no timestamps"
@@ -222,8 +224,11 @@ struct RenderGraphRuntime::Impl
 
 	static constexpr double kProfilerMinPassMs = 0.003;
 
-	/** @brief The feature whose client made a pass, from the client id the pass name starts with. Null for the engine's and CS's own. */
-	static const char* PassFeature(std::string_view a_pass);
+	/** @brief Render owner, before the frame clock leaves a_frame: every submission so far belongs to it or an earlier frame. */
+	void NoteFrameEnded(std::uint64_t a_frame);
+
+	/** @brief Any thread. Moves the frame clock's gpuCompleted to the newest ended frame whose submissions have all retired. */
+	void AdvanceGpuCompleted();
 
 	// "<Feature>::<segment> / <pass>" so the profiler groups passes by feature, and the menu's feature cost chip finds them. An
 	// anchor's or stage's pass goes under the feature its client belongs to. These are an epoch's only timings, since a D3D11

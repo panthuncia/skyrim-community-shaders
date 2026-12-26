@@ -60,8 +60,7 @@ namespace DCLF::TreeInstances
 		float alphaRef = 0.0f;
 		std::uint32_t shapeSlots = 0;
 		std::uint32_t maxIndices = 0;
-		RenderGraph::BufferRef stats;
-		std::uint32_t frame = 0;
+		std::uint32_t pad[3]{};
 		// Tree Wind's TreeWindCB for this frame, read by the vertex stage at kDCLFTreeWind. Zero (still) without the feature.
 		float wind[5][4]{};
 	};
@@ -77,26 +76,6 @@ namespace DCLF::TreeInstances
 	};
 	static_assert(sizeof(VisibleHeader) == 64);
 	inline constexpr std::uint32_t kVisibleHeaderWords = sizeof(VisibleHeader) / 4;
-	/** @brief CS_DCLF_TREE_LOD_STAGES' stamps: kStageSlots rings of kStageWords words, each stage writing the draw row's frame. */
-	inline constexpr std::uint32_t kStageSlots = 8, kStageWords = 32;
-	enum StageWord : std::uint32_t
-	{
-		kStageDepthVS = 0,
-		kStagePhaseTwoVS = 1,
-		kStageDepthPS = 2,
-		kStageColourVS = 3,
-		kStageColourPS = 4,
-		kStageColourSawPhaseOne = 5,
-		kStageColourSawPhaseTwo = 6,
-		kStageColourSawColour = 7,
-		kStageDepthClip = 8,
-		kStageColourClip = 12,
-		kStageColourEntry = 16,
-		kStageDepthEntry = 17,
-		kStageColourProbe = 18,
-		kStageDepthProbe = 25,
-		kStageProbeWords = 7,
-	};
 
 	/** @brief Whether a geometry's shader property is a BSDistantTreeShaderProperty. Any thread. */
 	inline bool IsEngineShape(const RE::BSGeometry* a_shape)

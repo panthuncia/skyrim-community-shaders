@@ -4,6 +4,7 @@
 #include "Features/Upscaling/Streamline.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "Snapshot/EngineReads.h"
+#include "Utils/Clocks.h"
 #include "Utils/Switches.h"
 
 #include <charconv>
@@ -115,20 +116,7 @@ namespace ExternalLimits
 			return {};
 		}
 		ZoneScopedN("CS.Present.EngineLock");
-		// The timer sleeps to within a millisecond of the deadline (its wake-up may be late by about that much, more under Wine), and
-		// a spin covers the rest, as the engine's own wait spins for all of it.
-		constexpr auto kSpin = std::chrono::milliseconds(1);
-		if (s_next - start > kSpin) {
-			static const HANDLE timer = ::CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
-			if (timer) {
-				LARGE_INTEGER due{};  // relative, in 100 ns units
-				due.QuadPart = -(std::max<LONGLONG>)(1, std::chrono::duration_cast<std::chrono::nanoseconds>(s_next - kSpin - start).count() / 100);
-				if (::SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE))
-					::WaitForSingleObject(timer, INFINITE);
-			}
-		}
-		while (clock::now() < s_next)
-			YieldProcessor();
+		Util::SleepUntil(s_next);
 		// The next interval starts at this one's deadline, so a late wake-up does not lengthen the average period.
 		s_next += kPeriod;
 		return clock::now() - start;

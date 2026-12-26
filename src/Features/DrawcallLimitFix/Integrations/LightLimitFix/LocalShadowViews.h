@@ -29,8 +29,9 @@ namespace DCLF::Integrations::LightLimitFix
 	 * The local lights whose first view this frame's submitted shadow epochs draw, once each, in the engine's order. Focus views,
 	 * views DCLF does not draw or could not draw yet, and lights past their first descriptor are left out: the slice of a view that
 	 * was not drawn holds no depth of its light. Empty when DCLF draws no shadow views this frame or its selection has not run this frame.
+	 * a_dropped: the local lights this frame's selection left without a slice. A light in neither list has a view that is only late.
 	 */
-	void DrawnLocalShadowViews(std::vector<LocalShadowView>& a_out);
+	void DrawnLocalShadowViews(std::vector<LocalShadowView>& a_out, std::vector<const RE::BSShadowLight*>& a_dropped);
 
 	/**
 	 * @brief Render thread, at the render pick: the lights of a_candidates (the game half's candidates the drawn camera sees) that

@@ -89,21 +89,21 @@ void CloudStormManager::LoadInstances()
 		selected = instances.empty() ? "" : instances.begin()->first;
 	std::erase_if(activation, [&](const auto& entry) { return !instances.contains(entry.first); });
 	key.reset();
-	++revision;
+	++storms.revision;
 }
 
 void CloudStormManager::Update(NdfTextureManager& textures, const CloudTexture& pattern, uint64_t noiseRevision,
 	const std::string& worldspace, bool enabled, const SceneBlend& selection, double time, float transitionSeconds)
 {
 	if (!enabled || !pattern) {
-		active.clear();
+		storms.active.clear();
 		activeIds.clear();
 		activation.clear();
 		activeWorldspace.clear();
-		wind.clear();
+		storms.wind.clear();
 		replacement.reset();
 		key.reset();
-		altitude = float2{};
+		storms.altitude = float2{};
 		return;
 	}
 	const bool worldChanged = activeWorldspace != worldspace || time < activationTime;
@@ -114,7 +114,7 @@ void CloudStormManager::Update(NdfTextureManager& textures, const CloudTexture& 
 	activeWorldspace = worldspace;
 	if (worldChanged)
 		activation.clear();
-	bool discontinuous = worldChanged && !active.empty();
+	bool discontinuous = worldChanged && !storms.active.empty();
 	NdfKey nextKey{ textures.revision, noiseRevision, {} };
 	for (const auto& [id, instance] : instances) {
 		if (instance.worldspace.empty() || instance.worldspace != worldspace)
@@ -133,18 +133,18 @@ void CloudStormManager::Update(NdfTextureManager& textures, const CloudTexture& 
 			nextKey.instances.push_back(id);
 	}
 	if (discontinuous)
-		++revision;
+		++storms.revision;
 	if (!worldChanged && key == nextKey) {
-		for (size_t index = 0; index < active.size(); ++index)
-			active[index].lifecycle.x = activation.at(activeIds[index]);
+		for (size_t index = 0; index < storms.active.size(); ++index)
+			storms.active[index].lifecycle.x = activation.at(activeIds[index]);
 		return;
 	}
 	const bool preserveMotion = key.has_value() && !worldChanged;
 	const auto previousIds = std::exchange(activeIds, {});
-	const auto previousStorms = std::exchange(active, {});
-	const auto previousWind = std::exchange(wind, {});
+	const auto previousStorms = std::exchange(storms.active, {});
+	const auto previousWind = std::exchange(storms.wind, {});
 	replacement.reset();
-	altitude = float2{ FLT_MAX, -FLT_MAX };
+	storms.altitude = float2{ FLT_MAX, -FLT_MAX };
 	auto next = std::make_shared<Replacement>();
 	std::vector<std::array<CloudTexture, 5>> sources;
 	for (const auto& id : nextKey.instances) {
@@ -207,19 +207,19 @@ void CloudStormManager::Update(NdfTextureManager& textures, const CloudTexture& 
 		gpu.animation = float4{ 0.f, 0.f, maps ? std::max(gpu.centerRadiusStrength.z, backSize) : gpu.centerRadiusStrength.z, backSize };
 		gpu.generation = float4{ instance.backRotation * 0.01745329252f, instance.mirrorBack ? 1.f : 0.f, std::clamp(instance.coreHeight, 0.f, 1.f), (maps ? 1.f : 0.f) + (coreMaps ? 2.f : 0.f) + (instance.mode == "Volcanic" ? 4.f : 0.f) };
 		gpu.lifecycle.x = activation.at(id);
-		wind.push_back({ .baseOffset = { gpu.driftDensity.x, gpu.driftDensity.y },
+		storms.wind.push_back({ .baseOffset = { gpu.driftDensity.x, gpu.driftDensity.y },
 			.influence = instance.mode == "Volcanic" ? std::clamp(instance.windInfluence, 0.f, 2.f) : 0.f });
 		if (preserveMotion && instance.mode == "Volcanic") {
 			const auto previous = std::ranges::lower_bound(previousIds, id);
 			if (previous != previousIds.end() && *previous == id) {
 				const auto index = static_cast<size_t>(previous - previousIds.begin());
-				wind.back() = previousWind[index];
+				storms.wind.back() = previousWind[index];
 				gpu.parcels = previousStorms[index].parcels;
 				gpu.plumeLower = previousStorms[index].plumeLower;
 				gpu.plumeUpper = previousStorms[index].plumeUpper;
 			}
 		}
-		active.push_back(gpu);
+		storms.active.push_back(gpu);
 		activeIds.push_back(id);
 		for (const auto& node : instance.replacementNodes)
 			if (!node.empty())
@@ -233,22 +233,23 @@ void CloudStormManager::Update(NdfTextureManager& textures, const CloudTexture& 
 		for (const auto& texture : instance.replacementTextures)
 			if (!texture.empty())
 				next->textures.push_back(texture);
-		altitude.x = std::min(altitude.x, gpu.altitudeMotion.x);
-		altitude.y = std::max(altitude.y, gpu.altitudeMotion.x + gpu.altitudeMotion.y);
+		storms.altitude.x = std::min(storms.altitude.x, gpu.altitudeMotion.x);
+		storms.altitude.y = std::max(storms.altitude.y, gpu.altitudeMotion.x + gpu.altitudeMotion.y);
 	}
 	nextKey.textureRevision = textures.revision;
 	key = std::move(nextKey);
 	lightingRevision = ~uint64_t(0);
-	if (!active.empty())
+	if (!storms.active.empty())
 		replacement = std::move(next);
-	if (active.empty()) {
-		altitude = float2{};
+	if (storms.active.empty()) {
+		storms.altitude = float2{};
 		return;
 	}
-	const auto count = Count();
+	const auto count = storms.Count();
 	if (!height || height->Desc().ArraySize != count) {
 		height = StormTexture(count, "PhysicalSky::StormHeight");
 		modeling = StormTexture(count, "PhysicalSky::StormModeling");
+		++mapSet;
 	}
 	using Input = CloudMaps::Input;
 	CloudMaps::Work work;
@@ -261,14 +262,14 @@ void CloudStormManager::Update(NdfTextureManager& textures, const CloudTexture& 
 				Input::UavArray(height), Input::UavArray(modeling), Input::SamplerOf(CloudMaps::Sampler::WrapLinear),
 				Input::Latch(), Input::Word(i) },
 			.groups = { kDimension / 8, kDimension / 8, 1 } };
-		dispatch.Constants(active[i]);
+		dispatch.Constants(storms.active[i]);
 		work.dispatches.push_back(std::move(dispatch));
 	}
 	work.owner = "storm";
 	CloudMaps::Get().Submit(std::move(work));
 }
 
-void CloudStormManager::UpdatePlume(CloudStormData& instance, WindState& motion, float2 lowWind, float2 highWind, float lowAltitude, float highAltitude, double time)
+void CloudStormSet::UpdatePlume(CloudStormData& instance, WindState& motion, float2 lowWind, float2 highWind, float lowAltitude, float highAltitude, double time)
 {
 	if ((static_cast<uint32_t>(instance.generation.w) & 4u) == 0u)
 		return;
@@ -376,7 +377,7 @@ void CloudStormManager::UpdatePlume(CloudStormData& instance, WindState& motion,
 	}
 }
 
-void CloudStormManager::UpdateMotion(double time, double previousTime, float2 lowWind, float2 highWind, float lowWindAltitude, float highWindAltitude)
+void CloudStormSet::UpdateMotion(double time, double previousTime, float2 lowWind, float2 highWind, float lowWindAltitude, float highWindAltitude)
 {
 	if (active.empty())
 		return;
@@ -399,7 +400,7 @@ void CloudStormManager::UpdateMotion(double time, double previousTime, float2 lo
 	}
 }
 
-void CloudStormManager::CommitMotion()
+void CloudStormSet::CommitMotion()
 {
 	for (size_t index = 0; index < active.size(); ++index)
 		wind[index].history = active[index].parcels;
@@ -433,7 +434,7 @@ bool CloudStormManager::Replacement::Replaces(const RE::BSGeometry* geometry) co
 	return false;
 }
 
-Util::ScreenRect CloudStormManager::ScreenRect(float bottomZ, uint32_t width, uint32_t viewHeight, float2 weatherAltitude, float curvatureRadius) const
+Util::ScreenRect CloudStormSet::ScreenRect(float bottomZ, uint32_t width, uint32_t viewHeight, float2 weatherAltitude, float curvatureRadius) const
 {
 	if (REL::Module::IsVR())
 		return active.empty() ? Util::ScreenRect{} : Util::ScreenRect{ 0, 0, width, viewHeight };
@@ -658,7 +659,7 @@ void CloudStormManager::DrawSettings()
 		Util::HoverTip(T(TKEY("storm_emission_height_tooltip"), "How far up the storm the emission reaches, as a fraction of its height. The glow fades exponentially with height."));
 		if (changed) {
 			key.reset();
-			++revision;
+			++storms.revision;
 			globals::features::physicalSky.volMainHistoryValid = false;
 		}
 		if (Util::Button(T(TKEY("storm_save"), "Save instance"))) {

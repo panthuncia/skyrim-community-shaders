@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 #include "SceneRenderer/EngineAccess/Capture/ChangeOrder.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
@@ -85,12 +87,18 @@ namespace SceneRenderer::Scene
 			bool appliedValid = false;
 		};
 		ankerl::unordered_dense::map<std::uint32_t, MaterialSignature> materialSignatures;
+		/** @brief The frame sources every applied signature was last evaluated against. */
+		struct SignatureWitness
+		{
+			std::optional<MaterialPort::FrameComponentsWitness> applied;
+			std::uint64_t passes = 0, moved = 0, held = 0;
+		} signatureWitness;
 		std::vector<std::uint32_t> materialSignatureListed;  // per material slot: its signature + 1, 0 when unlisted
 		struct MaterialRecordStats
 		{
 			std::uint64_t passes = 0, captured = 0, rewritten = 0, retried = 0, uncovered = 0, samples = 0, applications = 0, slotsApplied = 0,
-						  transformsWatched = 0, transformsWritten = 0;
-			std::uint64_t evaluationsPooled = 0, poolRounds = 0, joinPrepared = 0, joinInline = 0, watchesSkipped = 0, watchesDropped = 0,
+						  transformsWatched = 0;
+			std::uint64_t evaluationsPooled = 0, poolRounds = 0, joinPrepared = 0, joinInline = 0,
 						  appliedPooled = 0;
 		} materialRecordStats;
 		std::uint32_t materialReportWindow = ~0u;  // the report window (sceneFrame / Reports::Interval()) the material lines last printed in

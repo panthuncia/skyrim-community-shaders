@@ -83,9 +83,8 @@ namespace RenderGraph::Frame::Revision
 	* members prepare meanwhile. A superseded revision's inputs are produced again for the revision that replaces it, so a
 	* producer should reuse work already started for the same value. One producer per variable, for work outside the frame only:
 	* code that only wants a callback at the adoption uses Vars::OnAdopted.
-	* @return False without the render graph. There are no revisions then, and the caller does the work itself.
 	*/
-	bool RegisterInputProducer(std::string_view a_variable, InputProducer a_producer);
+	void RegisterInputProducer(std::string_view a_variable, InputProducer a_producer);
 
 	/**
 	* @brief The render owner, first in Frame::Driver::OnBegin inside the adoption point. Advances the revision in preparation,
@@ -104,7 +103,7 @@ namespace RenderGraph::Frame::Revision
 	* @brief Render owner, at setup's build point (Engine::PostSetup), after the setup batch of programs and before the setup build
 	* (FrameAnchors::BuildPending). Builds the declared programs for the newest values, waiting as the setup batch does, and
 	* evaluates every declaration. The clients registered here are in the setup build, so they run from the first frame and their
-	* states are adopted now. So no frame kind waits for a first registration. Does nothing without the render graph.
+	* states are adopted now. So no frame kind waits for a first registration.
 	*/
 	void EvaluateAtSetup(std::string_view a_point);
 
@@ -135,12 +134,6 @@ namespace RenderGraph::Frame::Revision
 	/** @brief Any thread. The payload of a_buffer's version adopted last. Null until a PublishBuffer of it was adopted. */
 	std::shared_ptr<const void> AdoptedPayload(const org::VersionedBuffer& a_buffer);
 
-	/** @brief A registered fragment source (RegisterFragmentSource). */
-	using FragmentSourceId = std::uint32_t;
-
-	/** @brief The most fragment sources. Each has two slots in a revision. */
-	inline constexpr std::uint32_t kMaxFragmentSources = 4;
-
 	/** @brief A fragment's frameVersions when it has no recordings, so any frame revision can run it. */
 	inline constexpr std::uint64_t kAnyFrameVersions = UINT64_MAX;
 
@@ -167,7 +160,6 @@ namespace RenderGraph::Frame::Revision
 	{
 		std::shared_ptr<const void> value;                // the source's. The source owns it: a drop hands it back
 		std::uint64_t serial = 0;                         // for the logs
-		std::uint64_t buffersSerial = 0;                  // the serial of the source's own buffer set its recordings name, 0 without one
 		std::uint64_t frameVersions = kAnyFrameVersions;  // the FragmentVersions serial its recordings named
 		// The build each of its epochs' recordings is of: (epoch, build generation). Each must be the attached or the staged one at
 		// its adoption. Staged ones attach with it.
@@ -235,53 +227,53 @@ namespace RenderGraph::Frame::Revision
 	};
 
 	/**
-	* @brief Main thread, before the render graph initializes (its segments become lane-only build epochs then). Registers a fragment
-	* source. A segment belongs to one source. More than kMaxFragmentSources is fatal.
+	* @brief Main thread, before the render graph initializes (its segments become lane-only build epochs then). Registers the fragment
+	* source. There is one, the scene renderer's; a second is fatal.
 	*/
-	FragmentSourceId RegisterFragmentSource(FragmentSource a_source);
+	void RegisterFragmentSource(FragmentSource a_source);
 
-	/** @brief Any thread, after registration. Every fragment source's segments. */
+	/** @brief Any thread, after registration. The fragment source's segments. */
 	std::vector<std::uint32_t> FragmentSegments();
 
 	/**
-	* @brief Any thread, after registration. The label its source gave a_segment (a RenderGraphRuntime::Segment value), or with a_inputs
-	* its inputs label. Null when no source owns it or gave none. Valid for the session.
+	* @brief Any thread, after registration. The label the source gave a_segment (a RenderGraphRuntime::Segment value), or with a_inputs
+	* its inputs label. Null when the source does not own it or gave none. Valid for the session.
 	*/
 	const char* FragmentSegmentLabel(std::uint32_t a_segment, bool a_inputs);
 
-	/** @brief Render owner. The frame start for every source (FragmentSource::frameStart). */
+	/** @brief Render owner. The source's frame start (FragmentSource::frameStart). */
 	void FragmentFrameStart(std::uint64_t a_frame);
 
-	/** @brief Render owner. Whether any source draws the world in the frame Begin describes. */
+	/** @brief Render owner. Whether the source draws the world in the frame Begin describes. */
 	bool FragmentsDrawWorld();
 
 	/**
-	* @brief Render thread. The versions a_source's next recordings name. While a revision with the source as a member is in
+	* @brief Render thread. The versions the source's next recordings name. While a revision with the source as a member is in
 	* preparation, its serial, with its pending versions or null when it changes none.
 	*/
-	FragmentVersions FrameVersionsFor(FragmentSourceId a_source);
+	FragmentVersions NextFragmentVersions();
 
 	/**
-	* @brief Any thread (the source's builder). a_fragment replaces any fragment of a_source posted and not taken yet. Latest wins. A
+	* @brief Any thread (the source's builder). a_fragment replaces any fragment posted and not taken yet. Latest wins. A
 	* post and every take check the fragment's stamp (FragmentSource::current): one no longer the source's goes to FragmentSource::stale,
 	* and the take returns nothing.
 	*/
-	void PublishFragment(FragmentSourceId a_source, Fragment a_fragment);
+	void PublishFragment(Fragment a_fragment);
 
 	/**
-	* @brief Takes a source's newest posted fragment out of the post, for a source whose take callback hands it to a later Begin (Given).
+	* @brief Takes the newest posted fragment out of the post, for a source whose take callback hands it to a later Begin (Given).
 	* The source's one game-side taker. Empty when nothing new was posted.
 	*/
-	std::optional<Fragment> TakePostedFragment(FragmentSourceId a_source);
+	std::optional<Fragment> TakePostedFragment();
 
-	/** @brief Any thread: whether a_source has a posted fragment nobody took. For the holder table's count. */
-	bool FragmentPosted(FragmentSourceId a_source);
+	/** @brief Any thread: whether a posted fragment waits that nobody took. For the holder table's count. */
+	bool FragmentPosted();
 
 	/**
 	* @brief Any thread. Puts back a fragment that TakePostedFragment took and no Begin was handed, so the next taker finds it. Only into
 	* an empty post: a newer fragment posted meanwhile replaces it, and a_fragment is released. True when it went back.
 	*/
-	bool ReturnPostedFragment(FragmentSourceId a_source, Fragment a_fragment);
+	bool ReturnPostedFragment(Fragment a_fragment);
 
 	/** @brief Any thread. The last adopted revision's serial, 0 before the first. */
 	std::uint64_t AdoptedSerial();

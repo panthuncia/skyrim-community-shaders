@@ -4,9 +4,9 @@ import difflib
 import pathlib
 import re
 import struct
-import zlib
 
 from frame import WORK, CaptureError, matches, natural, shape
+from pngio import write_rgb
 
 BARRIERS = ("barriers",)
 
@@ -397,19 +397,16 @@ def pictures(capture, folder, name=None):
         least = [v or 0.0 for v in row["min"]]
         # A channel with one value is black.
         spans = [(most or 0.0) - low or 1.0 for most, low in zip(row["max"], least)]
-        out = bytearray()
+        rows = []
         for y in range(height):
-            out.append(0)
+            out = bytearray()
             for x in range(width):
                 at = (y * width + x) * 4
                 for c in range(3):
                     v = cells[at + c]
-                    out.append(255 if v != v else max(0, min(255, int((v - least[c]) / spans[c] * 255))))
-
-        def chunk(kind, body):
-            return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
-
+                    out.append(255 if v != v else int(max(0.0, min(255.0, (v - least[c]) / spans[c] * 255))))
+            rows.append(out)
         path = folder / re.sub(r"[^\w.-]+", "_", f"{len(paths):03}-{label}-{row['name']}.png")
-        path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes(out), 6)) + chunk(b"IEND", b""))
+        write_rgb(path, width, rows)
         paths.append(path)
     return paths

@@ -61,7 +61,7 @@ threads start. Features install in the list's order, then the integrations. The 
 After that the registries are read-only.
 
 An invalid registration stops the game at install with a message: an unknown pass key, two features on one register, a second producer where only one is allowed.
-`Features/Manifest.cpp` checks at compile time that shader registers and flag bits do not clash.
+`Features/Manifest.cpp` checks at compile time that constants shared with the shaders have the shaders' values.
 
 The headers in `Api/` name no engine type. The core defines the contexts that callbacks get in companion headers under `SceneRenderer/Extensions/`. Each
 contract's header documents its thread and lifetime.
@@ -75,6 +75,9 @@ contract's header documents its thread and lifetime.
 | `EngineEvents.h`                                                   | event channels for its engine hooks, move writers, node captures, vetoes on show writes                                        |
 | `CoordinatorComponents.h`, `TableFamilies.h`                       | state on the scene lane that follows the members, and columns of its own in the tables                                         |
 | `EntryRanges.h`                                                    | parts of an index list that an entry draws, such as LOD segments                                                               |
+| `LightRecords.h`                                                   | nothing: it gives a CS feature the published values of the scene's lights                                                      |
+| `RayScene.h`                                                       | nothing: it gives a pass outside DCLF the ray scene ([ray-scene.md](./ray-scene.md))                                           |
+| `Epochs.h`                                                         | the frame's epochs and the engine points they are submitted at, which passes and views name                                    |
 | `ClassifyInputs.h`                                                 | a fact about the world that classification reads                                                                               |
 | `FrameValues.h`, `VertexStreams.h`                                 | rows sampled in every frame, palette rows, a second vertex stream                                                              |
 | `ShadingFields.h`, `AncestorValues.h`                              | per-object values that belong to an owner, or to a node above the object                                                       |

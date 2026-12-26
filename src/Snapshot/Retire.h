@@ -97,6 +97,12 @@ namespace Snapshot
 		bool ReleaseUnlessLast(RE::NiPointer<RE::NiRefObject>& a_reference);
 
 		/**
+		* @brief Any thread. For a reference nothing reads afterwards, the GPU included: dropped at once when another one remains, since a
+		* decrement that is not the last runs no destructor. A last reference goes to the engine lane (Gather).
+		*/
+		void Release(RE::NiPointer<RE::NiRefObject>&& a_reference);
+
+		/**
 		* @brief Main thread, in the engine lane's drain: a worker drops a_references (ReleaseUnlessLast) and a_plain, owners of memory
 		* that holds no engine reference, once the drain is over. The references that turn out to be the last go back to the lane, so the
 		* engine's destructors run in a later drain.
@@ -115,11 +121,11 @@ namespace Snapshot
 
 		/**
 		* @brief The render side retires the snapshot it rendered last in a_lastFrame: its UI stream goes to the render lane, the rest
-		* to the engine lane. Render side, at adoption.
+		* to the frame lane. Render side, at adoption.
 		*/
 		void RenderedSnapshot(std::shared_ptr<const FrameSnapshot>&& a_snapshot, std::uint64_t a_lastFrame);
 
-		/** @brief A producer lets go of a snapshot reference through the engine lane, at its next drain. Any thread. */
+		/** @brief A producer lets go of a snapshot reference through the frame lane, at its next drain. Any thread. */
 		void LetGo(std::shared_ptr<const FrameSnapshot>&& a_snapshot);
 
 		/** @brief Main thread, after the update's frame jobs. Lets go of the engine lane's entries whose GPU work is done. */

@@ -14,8 +14,6 @@
 #include <string>
 #include <vector>
 
-class Texture2D;
-
 struct ScreenshotFeature : public Feature
 {
 	/** @brief The screenshot lane is never destroyed: nothing is waited for here. */
@@ -32,28 +30,21 @@ struct ScreenshotFeature : public Feature
 	virtual void DrawSettings() override;
 	virtual void LoadSettings(json& a_json) override;
 	virtual void SaveSettings(json& a_json) override;
-	/** @brief Resets transient state (no-op for this feature). */
-	virtual void Reset() override;
 	/** @brief Called after all features are loaded: the vanilla screenshot setting, and the render graph's Capture anchor. */
 	virtual void PostPostLoad() override;
 	/** @brief Registers the render graph's capture copy (ScreenshotPasses). */
 	virtual void SetupResources() override;
 
-	/** @brief Captures a screenshot from the current back buffer and enqueues it for async encoding and save. */
-	void Capture();
-	/** @brief Executes Capture() if one is pending, then hands finished GPU readbacks to the screenshot lane. Render thread only; call before the wrapped buffers are cleared. */
-	void ProcessCaptureRequest();
-	/** @brief Copies the scene before the HUD draws when an SDR capture is pending, so screenshots exclude the HUD and menu blur. */
-	void SnapshotCleanScene();
 	/**
-	 * @brief At the end of the ImageSpace chain: a pending SDR capture's clean scene is copied on the render graph (ScreenshotPasses).
-	 * SnapshotCleanScene then copies only for the crop preview.
+	 * @brief Executes Capture() if one is pending, then hands finished GPU readbacks to the screenshot lane. Render thread, once a Present:
+	 * a capture that waits for the next frame's clean scene counts the calls.
+	 */
+	void ProcessCaptureRequest();
+	/**
+	 * @brief At the end of the ImageSpace chain, before the UI: the clean scene of a user's pending SDR capture, or of the crop preview,
+	 * is copied on the render graph (ScreenshotPasses).
 	 */
 	void SnapshotCleanSceneOnGraph();
-	/** @brief Returns SnapshotCleanScene's copy of this frame, or nullptr if it took none. */
-	ID3D11Texture2D* GetFreshCleanScene() const;
-	/** @brief Whether this frame has a pre-UI snapshot, SnapshotCleanScene's or the render graph's. */
-	bool HasFreshCleanScene() const;
 	/**
 	 * @brief Drops a queued vanilla Multi-Screenshot (Ctrl+PrintScreen) while vanilla screenshots are disabled.
 	 * Its TestCameraPath mode locks game time to 33 ms per frame, speeding the game up. Call after input dispatch.
@@ -62,10 +53,12 @@ struct ScreenshotFeature : public Feature
 	/**
 	 * @brief Any thread: the next Present's back buffer, saved to a_outputPath (its extension replaced by the format's). Later requests
 	 * wait behind it. With a_engineTarget (an RE::RENDER_TARGETS index) the shot copies that engine render target as it is at the capture
-	 * point, not the frame; a change of source waits for the copy's registration, so the shot is of a later Present. a_keep is let go
-	 * once the file is saved or the capture failed.
+	 * point, not the frame; a change of source waits for the copy's registration, so the shot is of a later Present. The user's crop does
+	 * not apply. a_keep is let go once the file is saved or the capture failed.
 	 */
 	void RequestCapture(std::filesystem::path a_outputPath, std::int32_t a_engineTarget = -1, std::shared_ptr<const void> a_keep = {});
+	/** @brief Render thread: whether the user's capture is asked for and not taken yet. It shows the scene without the interface. */
+	bool UserCapturePending() const;
 	/** @brief Any thread: whether a RequestCapture capture is still to be saved (requested, read back or being encoded). */
 	bool ScriptedCapturesPending() const { return scriptedInFlight.load(std::memory_order_acquire) != 0; }
 	bool applyCropToScreenshot = true;
@@ -84,6 +77,7 @@ struct ScreenshotFeature : public Feature
 	// Suppress the game's own PrintScreen capture by clearing bAllowScreenShot in memory, and its Multi-Screenshot.
 	bool disableVanillaScreenshot = true;
 
+	// Any thread: the user's capture (the hotkey, the button).
 	std::atomic<bool> captureRequested{ false };
 	// RequestCapture's captures not yet saved (or failed): whoever asked for them waits.
 	std::atomic<std::uint32_t> scriptedInFlight{ 0 };
@@ -102,8 +96,6 @@ private:
 		int hdrPngBitDepth = 11;
 		bool fixDiscordHdr = true;
 		bool copyToClipboard = true;
-		// Suppress the game's own PrintScreen capture by clearing bAllowScreenShot in memory.
-		bool disableVanillaScreenshot = true;
 		bool notify = true;  // the in-game "saved" message (not for RequestCapture's)
 		// A render-graph readback (ScreenshotPasses) of the whole source, which the lane crops at cropX, cropY.
 		ScreenshotPasses::Pixels readback;
@@ -123,35 +115,31 @@ private:
 	struct RequestedCapture
 	{
 		std::filesystem::path path;
-		std::int32_t engineTarget = -1;  // the engine render target the shot copies, or -1 for the frame
-		std::shared_ptr<const void> keep = {};
+		std::int32_t engineTarget = -1;         // the engine render target the shot copies, or -1 for the frame
+		std::shared_ptr<const void> keep = {};  // RequestCapture's a_keep, counted in scriptedInFlight while anything holds it
 	};
 	std::mutex requestedPathsMutex;
 	std::queue<RequestedCapture> requestedPaths;
 	std::filesystem::path captureOutputPath;  // render thread: the path Capture() saves to (empty: the user's capture, BuildScreenshotPath)
-	std::shared_ptr<const void> captureKeep;  // render thread: RequestCapture's, of that capture
+	std::shared_ptr<const void> captureKeep;  // render thread: the request's, of that capture
 	std::int32_t captureEngineTarget = -1;    // render thread: the engine render target that capture copies, or -1 for the frame
 
-	// SRV-readable copy used when the capture source's own SRV can't be sampled
-	// directly (kFRAMEBUFFER on flat aliases the swap-chain backbuffer).
-	winrt::com_ptr<ID3D11Texture2D> previewCacheTexture;
-	winrt::com_ptr<ID3D11ShaderResourceView> previewCacheSRV;
-	std::unique_ptr<Texture2D> cleanSceneTexture;
-	uint32_t cleanSceneFrame = UINT32_MAX;
-	// Render thread only: a request already waited one frame for its pre-UI snapshot.
+	// Render thread only: a request already waited a frame for the scene without the interface.
 	bool captureDeferred = false;
-	// Render thread only: the graph was busy, so the request is asked for again at the next capture point, with its path.
+	// Render thread only: the graph was busy, so the capture is tried again at the next capture point, with its path.
 	bool captureWaiting = false;
-	// Render thread only: set while the crop preview is drawn so the next frame snapshots the clean scene.
+	// Render thread only: set while the crop preview is drawn, so the next frame copies the clean scene.
 	bool previewVisible = false;
 
+	/** @brief Takes the pending capture and tells the player, or the log of a scripted run, when it is lost. */
+	void Capture();
 	/** @brief Capture()'s work. False, with a_why, when there is no capture; when the graph is only too busy for it, captureWaiting is set. */
 	bool TakeCapture(std::string& a_why);
 	/**
-	* @brief Fills a_screenshot for a source of a_source's size and format: the crop, how it is saved and where. An empty a_outputPath is
-	* the user's capture (BuildScreenshotPath, the clipboard and the "saved" message). False, with a_why, when the format cannot be saved.
+	* @brief Fills a_screenshot for a_source: the crop, how it is saved and where. An empty a_outputPath is
+	* the user's capture (BuildScreenshotPath, the clipboard and the "saved" message). False, with a_why, when there is no source or its format cannot be saved.
 	*/
-	bool Prepare(PendingScreenshot& a_screenshot, const D3D11_TEXTURE2D_DESC& a_source, const std::filesystem::path& a_outputPath, std::string& a_why);
+	bool Prepare(PendingScreenshot& a_screenshot, const ScreenshotPasses::Source& a_source, const std::filesystem::path& a_outputPath, std::string& a_why);
 
 	/** @brief Writes bAllowScreenShot:Display in memory from disableVanillaScreenshot, restoring the ini value when off. */
 	void ApplyVanillaScreenshotSetting();
@@ -159,6 +147,6 @@ private:
 	void EnqueueScreenshot(PendingScreenshot&& screenshot);
 	/** @brief The lane's job: a capture's crop, encode and save. */
 	void ProcessScreenshot(PendingScreenshot& a_screenshot);
-	void EnsurePreviewCache(ID3D11Texture2D* sourceTexture);
 	static void ShowInGameNotification(std::string message);
+	static void NotifyFailed();
 };

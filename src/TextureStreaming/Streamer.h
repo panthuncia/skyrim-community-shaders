@@ -45,8 +45,14 @@ namespace TextureStreaming
 	/** @brief Whether every window is the full chain, made as the texture loads (CS_DCLF_TEX_STREAM_FULL=1): the baseline to compare with. */
 	bool FullMode();
 
-	/** @brief Hooks the game's DDS loader. Main thread, at plugin load. */
-	void InstallGameHooks();
+	/**
+	* @brief The DDS loader's hook (EngineTextureHooks.cpp) asks for the file a_name as a shell. Null: the engine loads it. a_plain: the
+	* load has none of the loader's extra arguments. Loader threads.
+	*/
+	RE::BSGraphics::Texture* LoadShell(ID3D11Device* a_device, RE::NiBinaryStream* a_stream, void* a_header, const std::string& a_name, bool a_plain);
+
+	/** @brief The engine loaded a_name itself, after LoadShell gave null. a_texture is null if it made none. Loader threads. */
+	void EngineLoaded(const std::string& a_name, HRESULT a_result, RE::BSGraphics::Texture* a_texture);
 
 	using TextureId = std::uint64_t;
 

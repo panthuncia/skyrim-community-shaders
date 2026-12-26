@@ -263,12 +263,6 @@ namespace DCLF::ShadowCameras
 		return out;
 	}
 
-	RE::NiFrustum ShadowmapFrustum(const RE::NiCamera& a_camera, const std::array<std::int32_t, 4>& a_port, bool a_parabolic, std::uint32_t a_width,
-		std::uint32_t a_height, bool& a_toTexture)
-	{
-		return ShadowmapFrustum(const_cast<RE::NiCamera&>(a_camera).GetRuntimeData2().viewFrustum, a_port, a_parabolic, a_width, a_height, a_toTexture);
-	}
-
 	RE::NiFrustum ShadowmapFrustum(const RE::NiFrustum& a_frustum, const std::array<std::int32_t, 4>& a_port, bool a_parabolic, std::uint32_t a_width,
 		std::uint32_t a_height, bool& a_toTexture)
 	{

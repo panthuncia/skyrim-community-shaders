@@ -22,7 +22,7 @@ namespace GraphResources
 * Every ZENITH_INTERVAL-th map is the top-down zenith capture; the update's run copies it into the published zenith map first.
 * The sky occlusion map is a persistent published depth texture that DCLF's shadow epoch draws.
 * A run gate holds the group counts, so a frame without an update dispatches nothing.
-* Every setup failure is fatal. Render thread throughout. Free of ORG/Vulkan includes.
+* Every setup failure is fatal. Render thread throughout.
 */
 class SkylightingPasses : public RenderGraph::Port<SkylightingPasses>
 {

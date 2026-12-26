@@ -26,12 +26,6 @@ namespace DCLF::Features::Shadows::Sun
 		return frame;
 	}
 
-	SunViews& SunViews::Get()
-	{
-		static SunViews instance;
-		return instance;
-	}
-
 	namespace
 	{
 		/** @brief The fit's values: the view camera a_view, what UpdateCamera left on a_light, and the globals it read. */
@@ -72,7 +66,7 @@ namespace DCLF::Features::Shadows::Sun
 		}
 	}
 
-	void SunViews::Update(const void* a_light, const RE::NiCamera& a_view)
+	void RecordViews(const void* a_light, const RE::NiCamera& a_view)
 	{
 		auto* node = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState) ? CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState)->shadowSceneNode[0] : nullptr;
 		const auto* sun = node ? node->GetRuntimeData().sunShadowDirLight : nullptr;
@@ -113,7 +107,7 @@ namespace DCLF::Features::Shadows::Sun
 
 	namespace
 	{
-		/** @brief The board a reader reads: native's render side the copy its light set carries (with its own step), else the board. */
+		/** @brief The board a reader reads: the render side the copy its light set carries (with its own step), else the board. */
 		const SunFrame& ReadBoard(std::uint32_t& a_frame)
 		{
 			if (const auto* boards = Native::AdoptedBoards(); boards && boards->sun) {

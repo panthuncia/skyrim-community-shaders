@@ -41,7 +41,6 @@ namespace SceneRenderer::Direct
 			RenderGraph::DeclaredRefs sequences;  // the recorder pushes refs into these
 			// The declared colours, then depths, which the recording resolves to the images this frame's graph binds.
 			std::vector<org::DeclaredResourceUse> colours, depths;
-			std::vector<std::uint32_t> order;  // SitePass's a_order
 		};
 
 		struct PreparedSite
@@ -59,18 +58,14 @@ namespace SceneRenderer::Direct
 			// filled (TakeSiteRun), and the draws from the cull workers' batches of that run.
 			static constexpr bool kRecordOnWorker = true;
 
-			// Only in a GPU-driven graph, where ORG alone places the barriers. An external epoch's barriers are full anyway.
 			using Reads = std::function<void(org::PassBuilder&)>;
-			// a_order: the recording's colours as indices into a_colours, for a site that draws one of several target sets sharing
-			// targets (the water sites). Empty: a_colours in order.
-			SitePass(Site a_site, Textures a_colours, Textures a_depths, Reads a_reads, detail::SitePart a_part, std::vector<std::uint32_t> a_order = {}) :
-				site(a_site), part(a_part), colours(std::move(a_colours)), depths(std::move(a_depths)), reads(std::move(a_reads)), order(std::move(a_order)) {}
+			SitePass(Site a_site, Textures a_colours, Textures a_depths, Reads a_reads, detail::SitePart a_part) :
+				site(a_site), part(a_part), colours(std::move(a_colours)), depths(std::move(a_depths)), reads(std::move(a_reads)) {}
 
 			SiteBindings Declare(org::PassBuilder& a_builder)
 			{
 				a_builder.PreferQueue(org::QueueKind::Graphics);
 				SiteBindings bindings{ site, part };
-				bindings.order = order;
 				for (const auto& colour : colours)
 					bindings.colours.push_back(a_builder.RenderTarget(colour));
 				for (const auto& depth : depths)
@@ -113,8 +108,6 @@ namespace SceneRenderer::Direct
 
 			static void Record(const SiteBindings& a_bindings, const PreparedSite& a_prepared, org::PassRecordContext& a_recording)
 			{
-				// Find the run through the epoch's run, since the render thread may have opened the next site by now.
-				const org::RunRef run = a_recording.Run();
 				detail::SiteImages images;
 				const auto resolve = [&](const std::vector<org::DeclaredResourceUse>& a_uses, std::vector<detail::SiteImages::Image>& a_out) {
 					a_out.reserve(a_uses.size());
@@ -126,14 +119,7 @@ namespace SceneRenderer::Direct
 				for (std::size_t i = 0; i < images.colours.size(); ++i)
 					if ((a_prepared.noTarget >> i) & 1u)
 						images.colours[i] = {};
-				if (!a_bindings.order.empty()) {
-					std::vector<detail::SiteImages::Image> ordered;
-					ordered.reserve(a_bindings.order.size());
-					for (const std::uint32_t index : a_bindings.order)
-						ordered.push_back(images.colours[index]);
-					images.colours = std::move(ordered);
-				}
-				(void)detail::RecordExecutingSite(a_bindings.site, a_recording.Commands(), &run, &images, a_bindings.part);
+				detail::RecordExecutingSite(a_bindings.site, a_recording.Commands(), a_recording.Run(), images, a_bindings.part);
 			}
 
 		private:
@@ -141,7 +127,6 @@ namespace SceneRenderer::Direct
 			detail::SitePart part;
 			Textures colours, depths;
 			Reads reads;
-			std::vector<std::uint32_t> order;
 		};
 
 		/** @brief A site's pass, or null when it would declare no target, since a pass that writes nothing would be culled. */
@@ -167,8 +152,8 @@ namespace SceneRenderer::Direct
 		}
 
 		/**
-		 * @brief What a main site's draws read and write by buffer view ref, declared in every graph. External epochs have full
-		 * barriers, so the declarations are there for ordering.
+		 * @brief What a main site's draws read by buffer view ref, declared in every graph. The recording starts with a full barrier,
+		 * so the declarations are there for ordering.
 		 */
 		void DeclareFrameReads(org::PassBuilder& a_builder, const Draws::Resources& a_main)
 		{
@@ -249,12 +234,8 @@ namespace SceneRenderer::Direct
 		std::shared_ptr<org::RenderPass> ColourSite(const Api::PassContext& a_context)
 		{
 			const auto& main = *a_context.Main();
-			SitePass::Reads reads;
-			if (a_context.Conditions().cpuPipeline)
-				reads = [resources = a_context.Main()](org::PassBuilder& a_builder) { DeclareColourRecordReads(a_builder, *resources); };
-			else
-				reads = [resources = a_context.Main()](org::PassBuilder& a_builder) { DeclareFrameReads(a_builder, *resources); };
-			return MakeSitePass(Site::Colour, MainColours(main), { main.nativeDepth }, std::move(reads));
+			return MakeSitePass(Site::Colour, MainColours(main), { main.nativeDepth },
+				[resources = a_context.Main()](org::PassBuilder& a_builder) { DeclareColourRecordReads(a_builder, *resources); });
 		}
 
 		// forward: the forward range and refraction normals. The GPU-driven graph draws its forward family here too.

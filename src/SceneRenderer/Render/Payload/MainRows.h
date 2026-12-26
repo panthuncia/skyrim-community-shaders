@@ -10,7 +10,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -50,8 +49,7 @@ namespace SceneRenderer::Draws
 		{
 			std::array<std::uint32_t, 8> key{};
 			bool written = false;
-			bool texturesOk = false;  // every texture the material sets resolved (else deferred: waiting for them)
-			bool deferred = false;
+			bool texturesOk = false;  // every texture the material sets resolved (else the row waits for them)
 			std::uint32_t missingTexture = 0;
 			std::uint32_t textures = 0;  // t0-t15 the row gives a descriptor (bit per register)
 			std::uint32_t samplers = 0;  // s0-s15 likewise
@@ -67,7 +65,7 @@ namespace SceneRenderer::Draws
 		};
 		struct PipelineState
 		{
-			std::array<std::uint32_t, 8> key{};
+			std::array<std::uint32_t, 7> key{};
 			bool written = false;
 			bool blocksOk = false;
 			bool shadowMask = false, shadowMaskSampler = false;  // t14, s14 given
@@ -146,7 +144,6 @@ namespace SceneRenderer::Draws
 		std::uint64_t builds = 0, materialsWritten = 0, pipelinesWritten = 0, resyncs = 0;
 		// Material rows rewritten, by which key part moved. The constant tables take two words.
 		std::array<std::uint64_t, 8> keyMoved{};
-		std::atomic<std::uint32_t> busy{ 0 };
 		// Per pipeline slot, the tables hash and the lookup entry it came from, so a build rehashes only changed entries.
 		struct TablesHashOf
 		{

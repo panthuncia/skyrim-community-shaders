@@ -59,14 +59,6 @@ namespace DCLF::Features::Shadows::Native
 		constexpr std::size_t kSunSplitStart = 0x598;  // float[3]: BSShadowDirectionalLight's cascade starts
 		constexpr std::size_t kSunSplitEnd = 0x5A4;    // float[3]: and ends
 
-		template <class T>
-		T Field(const void* a_object, std::size_t a_offset)
-		{
-			T value;
-			std::memcpy(&value, static_cast<const std::byte*>(a_object) + a_offset, sizeof(T));
-			return value;
-		}
-
 		// Game side: the last set made. Render side: the set the render half adopted.
 		std::shared_ptr<const LightSet> made;
 		std::shared_ptr<const LightSet> adopted;
@@ -97,11 +89,11 @@ namespace DCLF::Features::Shadows::Native
 		out.maskIndex = data.maskIndex;
 		out.drawFocusShadows = data.drawFocusShadows;
 		out.biasScale = data.shadowBiasScale;
-		out.farFlag = Field<bool>(&a_light, kFarFlag);
+		out.farFlag = SceneRenderer::Engine::At<bool>(&a_light, kFarFlag);
 		out.affectsLand = a_light.affectLand;
 		out.lodDimmer = a_light.lodDimmer;
 		if (out.kind == LightKind::Frustum && light.GetIsFrustumLight())
-			out.spotFalloff = Field<float>(&a_light, kSpotFalloff);
+			out.spotFalloff = SceneRenderer::Engine::At<float>(&a_light, kSpotFalloff);
 		if (const auto* niLight = a_light.light.get()) {
 			out.hasNiLight = true;
 			out.hidden = niLight->GetFlags().any(RE::NiAVObject::Flag::kHidden);
@@ -184,7 +176,7 @@ namespace DCLF::Features::Shadows::Native
 			const float farSquared = fadeEnd * fadeEnd;
 			const auto* targets = SceneRenderer::Engine::Global<const std::byte*>(SceneRenderer::Engine::Address::kFocusTargets);
 			for (std::uint32_t i = 0; i < out.focusCount && targets; ++i) {
-				const float distance = Field<float>(targets, std::size_t(i) * 16);
+				const float distance = SceneRenderer::Engine::At<float>(targets, std::size_t(i) * 16);
 				out.focusFade[i] = start * farSquared <= distance ? (farSquared - distance) / (farSquared - start * farSquared) : 1.0f;
 			}
 		}
@@ -199,8 +191,8 @@ namespace DCLF::Features::Shadows::Native
 		out.light = a_sun;
 		out.maps = a_sun->shadowMapCount;
 		for (std::uint32_t i = 0; i < (std::min)(out.maps, 3u); ++i) {
-			out.start[i] = Field<float>(a_sun, kSunSplitStart + i * 4);
-			out.end[i] = Field<float>(a_sun, kSunSplitEnd + i * 4);
+			out.start[i] = SceneRenderer::Engine::At<float>(a_sun, kSunSplitStart + i * 4);
+			out.end[i] = SceneRenderer::Engine::At<float>(a_sun, kSunSplitEnd + i * 4);
 		}
 		return out;
 	}
@@ -526,8 +518,10 @@ namespace DCLF::Features::Shadows::Native
 				if (!refit)
 					*board = *a_set->boards.sun;
 				SunReuse reuse;
-				if (a_set->Find(a_set->sun.light))
-					reuse = ReuseSun(a_set->sun.light, drawn, *board, refitted, transforms);
+				using T = RE::RENDER_TARGETS_DEPTHSTENCIL;
+				if (const auto* sun = a_set->Find(a_set->sun.light))
+					reuse = ReuseSun(a_set->sun.light, drawn, *board, refitted, transforms,
+						std::ranges::any_of(sun->draws, [](const auto& a_draw) { return a_draw.target == T::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM; }));
 				else
 					ForgetSunMaps();
 				if (refit || reuse.Any()) {
@@ -546,7 +540,6 @@ namespace DCLF::Features::Shadows::Native
 							sunLight->descriptors[i].lightTransform = refitted[i];
 					}
 					set->sun.reused = reuse.reused;
-					using T = RE::RENDER_TARGETS_DEPTHSTENCIL;
 					if (sunLight != set->lights.end())
 						for (auto& draw : sunLight->draws)
 							draw.reused = (draw.target == T::kSHADOWMAPS_ESRAM || draw.target == T::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM) &&

@@ -43,12 +43,11 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 		RE::BSSpinLock& Lock(std::byte* a_manager, std::size_t a_offset = kLock) { return *reinterpret_cast<RE::BSSpinLock*>(a_manager + a_offset); }
 
 		bool installed = false;
-		bool enabled = false;
 		ankerl::unordered_dense::set<const RE::NiAVObject*> owned;
 		// Nodes DCLF took off the list, each holding the list's reference. Changed under the manager's lock from any thread.
 		// Never destroyed, because nothing may release engine objects while the process is torn down.
 		auto& detached = *new ankerl::unordered_dense::map<const RE::NiAVObject*, RE::NiAVObject*>();
-		// Nodes the engine added (FUN_1404376f0), for the render thread to take off again if owned. Identity only.
+		// Nodes the engine added (FUN_1404376f0), for the main thread to take off again if owned. Identity only.
 		auto& added = *new RenderGraph::Frame::EventQueue<const RE::NiAVObject*>();
 		std::atomic<std::uint32_t> held{ 0 };
 
@@ -100,7 +99,7 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 			static void Add(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 			{
 				auto* node = SceneWriter::Arg<RE::NiAVObject*>(a_event, 1);
-				if (node && enabled) {
+				if (node) {
 					added.Push(node);
 					stats.engineAdds.fetch_add(1, std::memory_order_relaxed);
 				}
@@ -172,11 +171,9 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 		SceneWriter::FollowCall(SWF_HOOK_TREE_ANIM_ADD, &Hooks::Add, SWF_PHASE_POST);
 		SceneWriter::AddFilter(SWF_FILTER_CALL(SWF_HOOK_TREE_ANIM_REMOVE), &Hooks::Remove);
 		SceneWriter::FollowCall(SWF_HOOK_TREE_ANIM_CLEAR, &Hooks::Clear, SWF_PHASE_POST);
-		installed = enabled = true;
+		installed = true;
 		logger::info("[DCLF] tree animation list: owned trees are taken off the tree manager's animation list");
 	}
-
-	bool Installed() { return installed; }
 
 	std::size_t OwnedCount()
 	{

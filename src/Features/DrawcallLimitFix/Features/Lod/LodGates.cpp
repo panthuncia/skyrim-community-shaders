@@ -1,8 +1,11 @@
 // LOD gates. The swap thunks and detours run on the engine's LOD threads under the terrain manager's lock.
-// The show veto table is read lock-free from any thread. Flip runs on the render thread.
+// The show veto table is read lock-free from any thread. Flip runs on the game thread, in the game half.
 #include "Features/DrawcallLimitFix/Features/Lod/LodGates.h"
+#include "Features/DrawcallLimitFix/Features/Lod/LodEngine.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
+#include "Utils/AtomicStats.h"
+#include "Utils/Clocks.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/SceneClock.h"
@@ -27,7 +30,7 @@ namespace DCLF::Features::Lod::LodGates
 {
 	namespace
 	{
-		// Engine layouts, the same on AE 1.6.1170 and SE 1.5.97.
+		// Engine layouts, the same on AE 1.6.1170 and SE 1.5.97. The addresses below are AE 1.6.1170's.
 		// Quadtree node (0x50 bytes): +0x08 terrain handle, +0x10 object handle, +0x18 tree handle,
 		// +0x20/+0x28 the map's fixed-level terrain/object handles, +0x30 four children, +0x40 flags.
 		// Handle: +0x0C state (bits 0x70000000) and references, +0x28 the block.
@@ -73,8 +76,6 @@ namespace DCLF::Features::Lod::LodGates
 		inline constexpr Offset kReleaseObject{ { 31633 }, { 30811 } };   // FUN_140501d00(handle): one reference (SE: (cache, handle), Release)
 		inline constexpr Offset kReleaseTerrain{ { 31794 }, { 31007 } };  // FUN_14050d170(handle) (SE: (cache, handle))
 		// Data.
-		inline constexpr Offset kManagerLock{ { 402330 }, { 516179 } };  // DAT_14315b8c8: the terrain manager's recursive BSSpinLock, held around the drain
-		inline constexpr Offset kLoadScreen{ { 402259 }, { 516108 } };   // DAT_14315b6a0: load screen up (FUN_1401a1150 sets it; its close runs the LOD full update, then clears it)
 		// Block cache pointers, read only on SE, whose release takes (cache + 0xD0, handle).
 		inline constexpr Offset kObjectCache{ { 402175 }, { 516081 } };
 		inline constexpr Offset kTerrainCache{ { 402238 }, { 516106 } };
@@ -101,8 +102,8 @@ namespace DCLF::Features::Lod::LodGates
 			{ kFullRebuild, 0xE8, kFullRebuildCallee },
 		} };
 		// Every one must resolve on the running runtime.
-		constexpr std::array<Offset, 17> kFunctions{ { kLodDrain, kRetire, kDeactivate, kMapHideAll, kMapEnter, kMapExit, kTerrainCacheFlush,
-			kObjectCacheFlush, kDetachObject, kDetachTerrain, kReleaseObject, kReleaseTerrain, kManagerLock, kLoadScreen, Engine::Address::kTlsIndex,
+		constexpr std::array<Offset, 15> kFunctions{ { kLodDrain, kRetire, kDeactivate, kMapHideAll, kMapEnter, kMapExit, kTerrainCacheFlush,
+			kObjectCacheFlush, kDetachObject, kDetachTerrain, kReleaseObject, kReleaseTerrain, Engine::Address::kTlsIndex,
 			kObjectCache, kTerrainCache } };
 
 		std::uintptr_t Base()
@@ -129,24 +130,6 @@ namespace DCLF::Features::Lod::LodGates
 			reinterpret_cast<void (*)(std::uintptr_t, std::uintptr_t)>(Base() + release)(cache, a_handle);
 		}
 
-		// The terrain manager's recursive lock guards all engine-side gate state, like the quadtree.
-		// Swaps and the drain already hold it. The forced paths take it here.
-		class EngineLock
-		{
-		public:
-			EngineLock() :
-				lock(*reinterpret_cast<RE::BSSpinLock*>(Base() + kManagerLock))
-			{
-				lock.Lock();
-			}
-			~EngineLock() { lock.Unlock(); }
-			EngineLock(const EngineLock&) = delete;
-			EngineLock& operator=(const EngineLock&) = delete;
-
-		private:
-			RE::BSSpinLock& lock;
-		};
-
 		enum class Kind : std::uint8_t
 		{
 			Object,
@@ -162,12 +145,8 @@ namespace DCLF::Features::Lod::LodGates
 		std::uintptr_t HandleSlot(Kind a_kind) { return a_kind == Kind::Object ? 0x10 : 0x08; }
 		std::uintptr_t MapHandleSlot(Kind a_kind) { return a_kind == Kind::Object ? 0x28 : 0x20; }
 
-		// FUN_140510a10's test before a detach: the handle's state 3 or 4 (loaded).
-		bool HandleReady(std::uintptr_t a_handle)
-		{
-			const std::uint32_t state = *reinterpret_cast<const volatile std::uint32_t*>(a_handle + 0x0C);
-			return (((state & 0x70000000u) + 0xD0000000u) & 0xEFFFFFFFu) == 0;
-		}
+		// FUN_140510a10's test before a detach.
+		bool HandleReady(std::uintptr_t a_handle) { return HandleLoaded(*reinterpret_cast<const volatile std::uint32_t*>(a_handle + 0x0C)); }
 
 		bool Attached(std::uintptr_t a_block, Kind a_kind)
 		{
@@ -198,30 +177,13 @@ namespace DCLF::Features::Lod::LodGates
 
 		bool IsHidden(const RE::NiAVObject* a_object) { return Engine::IsHidden(a_object); }
 
-		std::int64_t Ticks()
-		{
-			LARGE_INTEGER now;
-			QueryPerformanceCounter(&now);
-			return now.QuadPart;
-		}
-
-		double TicksToMs(std::int64_t a_ticks)
-		{
-			static const double msPerTick = [] {
-				LARGE_INTEGER frequency;
-				QueryPerformanceFrequency(&frequency);
-				return 1000.0 / static_cast<double>(frequency.QuadPart);
-			}();
-			return static_cast<double>(a_ticks) * msPerTick;
-		}
-
 		// State and token share one word, so an exchange with a stale token on a reused gate fails.
 		// Open, Flipping, Flipped, then Released. Or Open then Forced.
 		enum State : std::uint64_t
 		{
 			kFree = 0,
 			kOpen = 1,
-			kFlipping = 2,  // the render thread is writing the flip's app-cull bits
+			kFlipping = 2,  // Flip is writing the flip's app-cull bits
 			kFlipped = 3,
 			kForced = 4,
 			kReleased = 5,
@@ -264,7 +226,7 @@ namespace DCLF::Features::Lod::LodGates
 			}
 		};
 
-		// Gates are reused, never freed, so a stale pointer still reads a valid word. The render thread reads the
+		// Gates are reused, never freed, so a stale pointer still reads a valid word. Flip reads the
 		// vectors only while it holds the gate in Flipping. The engine side writes them only outside that window.
 		struct Gate
 		{
@@ -331,11 +293,10 @@ namespace DCLF::Features::Lod::LodGates
 			ObjectCache,
 			RootsHidden,
 			Rebuild,
-			Stopped,
 			Count
 		};
 		constexpr std::array<const char*, static_cast<std::size_t>(Flush::Count)> kFlushNames{ "deactivate", "map hide-all", "map enter", "map exit",
-			"terrain cache", "object cache", "roots hidden", "rebuild", "DCLF stopped" };
+			"terrain cache", "object cache", "roots hidden", "rebuild" };
 
 		struct Counters
 		{
@@ -350,13 +311,6 @@ namespace DCLF::Features::Lod::LodGates
 			std::atomic<std::int64_t> oldestTicks{ 0 };
 		};
 		Counters counters;
-
-		void NoteMax(std::atomic<std::int64_t>& a_max, std::int64_t a_value)
-		{
-			auto current = a_max.load(std::memory_order_relaxed);
-			while (a_value > current && !a_max.compare_exchange_weak(current, a_value, std::memory_order_relaxed)) {
-			}
-		}
 
 		// Lock-free stacks for outcomes and newly opened gates. They live as long as the process.
 		org::runtime::PushStack<Outcome, org::runtime::QueueTeardown::Leak> outcomes;
@@ -380,12 +334,9 @@ namespace DCLF::Features::Lod::LodGates
 		};
 		org::runtime::PushStack<Opened, org::runtime::QueueTeardown::Leak> opened;
 
-		// Render thread only.
+		// Game thread, in the game half.
 		ankerl::unordered_dense::map<std::uint64_t, Gate*> renderGates;
 		std::size_t renderPruneMark = 256;
-
-		bool installed = false;
-		bool detoursInstalled = false;
 
 		// Engine-side state, only touched under the manager's lock.
 		struct GateRef
@@ -494,11 +445,6 @@ namespace DCLF::Features::Lod::LodGates
 				outgoing.clear();
 			}
 		} build;
-
-		bool Active()
-		{
-			return installed;
-		}
 
 		Gate* AllocateGate(EngineSide& a_side)
 		{
@@ -652,9 +598,9 @@ namespace DCLF::Features::Lod::LodGates
 				ReleaseHeld(a_side, block, false);
 			}
 			ErasePendingOf(a_side, a_gate);
-			const auto ticks = Ticks() - a_gate.flippedTicks;
+			const auto ticks = Util::ClockTicks() - a_gate.flippedTicks;
 			counters.releaseTicks.fetch_add(ticks, std::memory_order_relaxed);
-			NoteMax(counters.releaseTicksMax, ticks);
+			Util::AtomicMax(counters.releaseTicksMax, ticks);
 			counters.releases.fetch_add(1, std::memory_order_relaxed);
 			a_gate.word.store(Word(a_gate.token, kReleased), std::memory_order_release);
 			Recycle(a_side, &a_gate);
@@ -663,9 +609,9 @@ namespace DCLF::Features::Lod::LodGates
 		// Resolves every gate now. A flip already in progress finishes first. That is the only wait here, and it is short.
 		void FlushAll(Flush a_reason)
 		{
-			if (!installed || engineWork.load(std::memory_order_acquire) == 0)
+			if (engineWork.load(std::memory_order_acquire) == 0)
 				return;
-			EngineLock lock;
+			TerrainLock lock;
 			auto& side = Side();
 			std::vector<Gate*> forced;
 			for (auto* gate : side.open) {
@@ -708,11 +654,7 @@ namespace DCLF::Features::Lod::LodGates
 		template <class F>
 		void OnAttach(std::uintptr_t a_block, Kind a_kind, std::uint32_t a_retireCalls, F&& a_original)
 		{
-			if (!Active()) {
-				a_original(a_block);
-				return;
-			}
-			EngineLock lock;
+			TerrainLock lock;
 			auto& b = build;
 			if (!b.expected)
 				b.Reset();
@@ -769,11 +711,11 @@ namespace DCLF::Features::Lod::LodGates
 		void Retire(std::uintptr_t a_node, std::uint32_t a_bits, F&& a_original)
 		{
 			auto& b = build;
-			if (!installed || (!b.retiring && engineWork.load(std::memory_order_acquire) == 0)) {
+			if (!b.retiring && engineWork.load(std::memory_order_acquire) == 0) {
 				a_original(a_node, a_bits);
 				return;
 			}
-			EngineLock lock;
+			TerrainLock lock;
 			auto& side = Side();
 			constexpr std::array<std::pair<std::uint32_t, Kind>, 2> kSlots{ { { 1u, Kind::Terrain }, { 2u, Kind::Object } } };
 			for (const auto& [bit, kind] : kSlots) {
@@ -828,7 +770,7 @@ namespace DCLF::Features::Lod::LodGates
 		// Runs at the swap's last retirement call. Opens a gate if any incoming block is pending.
 		void Emit(Build& a_build)
 		{
-			EngineLock lock;
+			TerrainLock lock;
 			auto& side = Side();
 			SweepOrphans(side);
 			if (a_build.incoming.empty()) {
@@ -851,7 +793,7 @@ namespace DCLF::Features::Lod::LodGates
 					if (node)
 						gate->outgoingNodes.push_back(node);
 			}
-			gate->openedTicks = Ticks();
+			gate->openedTicks = Util::ClockTicks();
 			gate->openedFrame = SceneClock::Step();
 			gate->word.store(Word(gate->token, kOpen), std::memory_order_release);
 			openGates.fetch_add(1, std::memory_order_acq_rel);
@@ -889,13 +831,9 @@ namespace DCLF::Features::Lod::LodGates
 		// Runs at the head of the LOD drain, under the manager's lock.
 		void DrainHead()
 		{
-			if (!installed || engineWork.load(std::memory_order_acquire) == 0)
+			if (engineWork.load(std::memory_order_acquire) == 0)
 				return;
-			if (!Active()) {
-				FlushAll(Flush::Stopped);
-				return;
-			}
-			EngineLock lock;
+			TerrainLock lock;
 			auto& side = Side();
 			ReleaseDeferred(side, false);
 			for (auto* gate : std::vector<Gate*>(side.open))
@@ -905,7 +843,7 @@ namespace DCLF::Features::Lod::LodGates
 			FreeRetiredTables(side);
 			std::uint32_t openNow = 0, oldestFrames = 0;
 			std::int64_t oldestTicks = 0;
-			const auto now = Ticks();
+			const auto now = Util::ClockTicks();
 			const auto frame = SceneClock::Step();
 			for (const auto* gate : side.open)
 				if ((gate->word.load(std::memory_order_acquire) & 7) == kOpen) {
@@ -940,9 +878,8 @@ namespace DCLF::Features::Lod::LodGates
 		{
 			static void thunk(std::uintptr_t a_block)
 			{
-				if (!Active() || *reinterpret_cast<const volatile std::uint8_t*>(Base() + kLoadScreen) != 0) {
-					if (Active())
-						counters.initialLoadScreen.fetch_add(1, std::memory_order_relaxed);
+				if (LoadScreenUp()) {
+					counters.initialLoadScreen.fetch_add(1, std::memory_order_relaxed);
 					func(a_block);
 					return;
 				}
@@ -1094,17 +1031,6 @@ namespace DCLF::Features::Lod::LodGates
 		}
 	}
 
-	void InstallDetours()
-	{
-		if (detoursInstalled)
-			return;
-		stl::detour_thunk<LodDrain>(Base() + kLodDrain);
-		stl::detour_thunk<LodRetire>(Base() + kRetire);
-		HookSites::NoteDetour("the LOD gates' drain detour", LodDrain::func.address());
-		HookSites::NoteDetour("the LOD gates' retirement detour", LodRetire::func.address());
-		detoursInstalled = true;
-	}
-
 	void Preflight()
 	{
 		HookSites::RequireKnown("the LOD gates' functions", std::ranges::all_of(kFunctions, [](const Offset& a_function) { return a_function.Known(); }));
@@ -1122,14 +1048,15 @@ namespace DCLF::Features::Lod::LodGates
 
 	void Install()
 	{
-		if (installed)
-			return;
 		// Each thunk chains onto whatever its site already branches to.
 		for (const auto& site : kCallSites)
 			if (!BranchesTo(Base() + site.offset, site.opcode, Base() + site.target))
 				logger::info("[DCLF] LOD gates: the {} at {:#x} is hooked by {}; DCLF's thunk chains onto it", site.opcode == 0xE9 ? "jump" : "call", 0x140000000 + site.offset.Get(),
 					HookSites::BranchTargetModule(Base() + site.offset));
-		InstallDetours();
+		stl::detour_thunk<LodDrain>(Base() + kLodDrain);
+		stl::detour_thunk<LodRetire>(Base() + kRetire);
+		HookSites::NoteDetour("the LOD gates' drain detour", LodDrain::func.address());
+		HookSites::NoteDetour("the LOD gates' retirement detour", LodRetire::func.address());
 		stl::write_thunk_call<ObjectUpgradeAttach>(Base() + kObjectUpgradeAttach);
 		stl::write_thunk_call<TerrainUpgradeAttach>(Base() + kTerrainUpgradeAttach);
 		stl::write_thunk_call<ObjectDowngradeAttach>(Base() + kObjectDowngradeAttach);
@@ -1157,13 +1084,7 @@ namespace DCLF::Features::Lod::LodGates
 		HookSites::NoteDetour("the LOD gates' map exit detour", MapExit::func.address());
 		HookSites::NoteDetour("the LOD gates' terrain cache flush detour", TerrainCacheFlush::func.address());
 		HookSites::NoteDetour("the LOD gates' object cache flush detour", ObjectCacheFlush::func.address());
-		installed = true;
-		logger::info("[DCLF] LOD gates (T6b5): {} call sites (the swaps', the initial loads', the early return's, the full rebuild's), the drain, the retirement and 6 forced paths' functions hooked", kCallSites.size());
-	}
-
-	bool Enabled()
-	{
-		return installed;
+		logger::info("[DCLF] LOD gates: {} call sites (the swaps', the initial loads', the early return's, the full rebuild's), the drain, the retirement and 6 forced paths' functions hooked", kCallSites.size());
 	}
 
 	void CaptureGate(std::uint64_t a_token, std::span<RE::NiAVObject* const> a_incoming, std::span<RE::NiAVObject* const> a_outgoing)
@@ -1209,8 +1130,6 @@ namespace DCLF::Features::Lod::LodGates
 
 	bool Flip(std::uint64_t a_token)
 	{
-		if (!installed)
-			return false;
 		AbsorbOpened();
 		const auto it = renderGates.find(a_token);
 		if (it == renderGates.end()) {
@@ -1239,11 +1158,11 @@ namespace DCLF::Features::Lod::LodGates
 				if (node && SetHidden(node, true))
 					Extensions::PushReservedHidden(node, gatesHiddenSite);
 		}
-		gate->flippedTicks = Ticks();
+		gate->flippedTicks = Util::ClockTicks();
 		gate->flippedFrame = SceneClock::Step();
 		const auto ticks = gate->flippedTicks - gate->openedTicks;
 		counters.flipTicks.fetch_add(ticks, std::memory_order_relaxed);
-		NoteMax(counters.flipTicksMax, ticks);
+		Util::AtomicMax(counters.flipTicksMax, ticks);
 		counters.flipFrames.fetch_add(gate->flippedFrame - gate->openedFrame, std::memory_order_relaxed);
 		gate->word.store(Word(a_token, kFlipped), std::memory_order_release);
 		flipActive.store(0, std::memory_order_release);
@@ -1260,9 +1179,6 @@ namespace DCLF::Features::Lod::LodGates
 	Totals Take()
 	{
 		Totals t;
-		t.installed = installed;
-		if (!installed)
-			return t;
 		auto take = [](auto& a_counter) { return a_counter.exchange(0, std::memory_order_relaxed); };
 		t.flipped = take(counters.flipped);
 		t.releases = take(counters.releases);
@@ -1286,8 +1202,4 @@ namespace DCLF::Features::Lod::LodGates
 		return kFlushNames[a_index];
 	}
 
-	double TicksToMilliseconds(std::int64_t a_ticks)
-	{
-		return TicksToMs(a_ticks);
-	}
 }

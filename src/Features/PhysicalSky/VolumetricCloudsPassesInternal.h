@@ -31,6 +31,7 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Observed.h"
+#include "RenderGraph/Frame/OneShot.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
@@ -41,6 +42,7 @@
 #include "RenderGraph/ShaderBindings.h"
 #include "State.h"
 #include <Render/RunReadback.h>
+#include <Render/Runtime/NullViews.h>
 
 // The handle table's names, in the shader's order.
 #include "../../../features/Physical Sky/Shaders/PhysicalSky/CloudTableList.hlsli"
@@ -48,6 +50,7 @@
 #include <Render/LatchBlock.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstring>
 #include <format>
@@ -300,6 +303,7 @@ namespace VolumetricCloudsPassesDetail
 		std::string terrain;              // Terrain Shadows' published heights, empty for none
 		std::string cloudLayer;           // Cloud Shadows' last layer, published, empty for none
 		std::uint64_t twins = 0;
+		CloudMapSets mapSets;  // which placements the inputs' maps are for (CloudPlacement)
 
 		bool operator==(const CloudRegistrationKey&) const = default;
 	};
@@ -356,17 +360,80 @@ namespace VolumetricCloudsPassesDetail
 		bool operator==(const CloudClientKey&) const = default;
 	};
 
-	/** @brief The handle table at one point of the passes: each slot's entry, or the null descriptor. */
+	/** @brief The dimension the shaders declare a texture slot with (their ORG_HEADER_SRV lines). */
+	constexpr org::runtime::NullViewKind NullKindOf(Slot a_slot)
+	{
+		using enum org::runtime::NullViewKind;
+		if ((a_slot >= Slot::TexVoxelModeling0 && a_slot <= Slot::TexVoxelModeling7) || (a_slot >= Slot::TexVoxelDistance0 && a_slot <= Slot::TexVoxelDistance7))
+			return Texture2DArray;
+		switch (a_slot) {
+		case Slot::TexDirectShadows:
+		case Slot::TexLocalNdfHeight:
+		case Slot::TexLocalNdfModeling:
+		case Slot::TexLocalNdfMaximum:
+		case Slot::TexStormHeight:
+		case Slot::TexStormModeling:
+		case Slot::TexVoxelLighting:
+			return Texture2DArray;
+		case Slot::TexShadowVolume:
+		case Slot::TexShadowVolumeHistory:
+		case Slot::TexAerialPerspective:
+		case Slot::TexCloudShapeNoise:
+		case Slot::NoiseVoxel:
+		case Slot::TexCloudAmbientDensity:
+		case Slot::TexCloudAmbientSweep:
+		case Slot::TexCloudAmbientSource0:
+		case Slot::TexCloudAmbientSource1:
+		case Slot::TexCloudAmbientSource2:
+		case Slot::TexCloudAmbientSource3:
+		case Slot::TexCloudAmbientView0:
+		case Slot::TexCloudAmbientView1:
+		case Slot::TexCloudAmbientView2:
+		case Slot::TexCloudAmbientView3:
+			return Texture3D;
+		case Slot::CloudShadowsTexture:
+		case Slot::TexCloudGroundReflection:
+		case Slot::TexLightningCubeTrace:
+		case Slot::TexLightningCubeHistory:
+		case Slot::LightningResolvedCubeMask:
+		case Slot::TexCubeStormMotion:
+		case Slot::TexCubeHistoryTr:
+		case Slot::TexCubeHistoryLum:
+		case Slot::TexCubeHistoryAux:
+		case Slot::TexCubeTraceTr:
+		case Slot::TexCubeTraceLum:
+		case Slot::TexCubeTraceAux:
+			return TextureCube;
+		default:
+			return Texture2D;
+		}
+	}
+
+	/** @brief The null descriptors' heap indices, by NullViewKind. */
+	using CloudNulls = std::array<std::uint32_t, static_cast<std::size_t>(org::runtime::NullViewKind::TextureCube) + 1>;
+
+	/** @brief The handle table at one point of the passes: each slot's entry, or the null descriptor of the slot's dimension. */
 	class CloudTable
 	{
 	public:
 		using Bind = RenderGraph::AnchorPasses::Bind;
 
-		explicit CloudTable(Bind a_null) :
-			null(a_null) { entries.fill(a_null); }
+		explicit CloudTable(const CloudNulls& a_nulls) :
+			nulls(a_nulls)
+		{
+			for (std::uint32_t i = 0; i < Slot::Count; ++i)
+				Reset(static_cast<Slot>(i));
+		}
 
-		void Set(Slot a_slot, Bind a_bind) { entries[a_slot] = std::move(a_bind); }
-		void Reset(Slot a_slot) { entries[a_slot] = null; }
+		/** @brief Sets a slot's entry. The null texture (nulls' first) becomes the null of the slot's dimension. */
+		void Set(Slot a_slot, Bind a_bind)
+		{
+			if (a_bind.kind == Bind::Kind::Handle && a_bind.value == nulls.front())
+				Reset(a_slot);
+			else
+				entries[a_slot] = std::move(a_bind);
+		}
+		void Reset(Slot a_slot) { entries[a_slot] = NullOf(a_slot); }
 
 		/**
 		* @brief The table for one dispatch writing a_outputs. A read of a resource the dispatch writes is left out: a pass cannot
@@ -377,7 +444,8 @@ namespace VolumetricCloudsPassesDetail
 			std::vector<Bind> table(entries.begin(), entries.end());
 			for (const auto& [slot, bind] : a_outputs)
 				table[slot] = bind;
-			for (auto& bind : table) {
+			for (std::uint32_t i = 0; i < Slot::Count; ++i) {
+				auto& bind = table[i];
 				if (bind.kind != Bind::Kind::Srv)
 					continue;
 				const bool written = std::ranges::any_of(a_outputs, [&](const auto& a_output) {
@@ -385,13 +453,15 @@ namespace VolumetricCloudsPassesDetail
 					return (bind.resource && bind.resource == output.resource) || (bind.slot && bind.slot == output.slot);
 				});
 				if (written)
-					bind = null;
+					bind = NullOf(static_cast<Slot>(i));
 			}
 			return table;
 		}
 
 	private:
-		Bind null;
+		Bind NullOf(Slot a_slot) const { return Bind::Handle(nulls[static_cast<std::size_t>(NullKindOf(a_slot))]); }
+
+		CloudNulls nulls;
 		std::array<Bind, Slot::Count> entries;
 	};
 }
@@ -412,9 +482,9 @@ struct VolumetricCloudsPasses::Impl
 	std::unique_ptr<GraphResources::StructuredBuffer> candidates;
 	std::unique_ptr<GraphResources::StructuredBuffer> reflectionLower;  // the cube trace's low layer, read by the upper pass
 
-	// The null descriptor, for what a pass does not have: it reads zero.
-	std::uint32_t nullIndex = DCLF::GpuTextures::kInvalid;
-	std::shared_ptr<const void> nullOwner;
+	// The null descriptors, for what a pass does not have: they read zero.
+	std::optional<CloudNulls> nulls;
+	std::array<std::shared_ptr<const void>, std::tuple_size_v<CloudNulls>> nullOwners;
 	// SampTr and SampSv, PhysicalSkyPasses'.
 	std::uint32_t samplerTr = PhysicalSkyPasses::kNoSampler, samplerSv = PhysicalSkyPasses::kNoSampler;
 	std::shared_ptr<const void> samplerTrOwner, samplerSvOwner;
@@ -432,6 +502,7 @@ struct VolumetricCloudsPasses::Impl
 		std::vector<std::pair<std::uint32_t, std::array<std::uint32_t, 3>>> dispatches;
 		bool boundary = false;
 		bool query = false;
+		bool middleBounds = false, heightBounds = false;  // this run builds them
 		// The shadow volume march. Commit opens it every other run, or whenever the key changed or the history restarted.
 		std::optional<std::pair<std::uint32_t, std::array<std::uint32_t, 3>>> shadowMarch;
 		ShadowVolumeKey shadowKey;
@@ -450,12 +521,15 @@ struct VolumetricCloudsPasses::Impl
 	std::uint32_t writtenSlot = 0;  // the slot the last commit wrote
 	// The screen targets' versions the last commit read, in Twins().screens' order. Its run's executed callback marks them written.
 	std::vector<const void*> committedScreens;
-	std::optional<std::uint32_t> queryStamp;    // the stamp of the run that last dispatched the lightning query
-	std::uint64_t middleCommits = 0;            // the middle weather map's updates committed when the bounds were last asked for
-	std::uint64_t ndfCommits = 0;               // the same for the NDF maps and the noise LUTs the height bounds read
-	FrameAnchors::Texture voxelLightingTarget;  // the voxel lighting cache the adopted registration binds, when PlanLighting last ran
-	ShadowVolumeKey shadowKey;                  // what the raw shadow volume was last marched from
-	float3 shadowIncrement{};                   // and the step it marched with, from which the resample takes its sub-voxel offsets
+	std::optional<std::uint32_t> queryStamp;  // the stamp of the run that last dispatched the lightning query
+	std::uint64_t middleCommits = 0;          // the middle weather map's updates committed when the bounds were last asked for
+	std::uint64_t ndfCommits = 0;             // the same for the NDF maps and the noise LUTs the height bounds read
+	RenderGraph::Frame::OneShot middleBoundsShot{ "the middle cloud bounds" };
+	RenderGraph::Frame::OneShot heightBoundsShot{ "the cloud height bounds" };
+	std::shared_ptr<const CloudClientKey> boundsRegistration;  // whose maps the bounds were last asked for
+	FrameAnchors::Texture voxelLightingTarget;                 // the voxel lighting cache the adopted registration binds, when PlanLighting last ran
+	ShadowVolumeKey shadowKey;                                 // what the raw shadow volume was last marched from
+	float3 shadowIncrement{};                                  // and the step it marched with, from which the resample takes its sub-voxel offsets
 	bool shadowMarchedLastRun = false;
 
 	void Open(Pending& a_pending, std::uint32_t a_entry, std::uint32_t a_x, std::uint32_t a_y = 1, std::uint32_t a_z = 1)
@@ -514,6 +588,10 @@ struct VolumetricCloudsPasses::Impl
 			gate->OpenDraw(kBoundary, PhysicalSky::kCloudBoundaryCells * PhysicalSky::kCloudBoundaryCells * 6u, 2);
 		if (frame.query)
 			queryStamp = stamp.value;
+		if (frame.middleBounds)
+			middleBoundsShot.Take();
+		if (frame.heightBounds)
+			heightBoundsShot.Take();
 		pending.reset();
 	}
 
@@ -533,15 +611,19 @@ struct VolumetricCloudsPasses::Impl
 		committedScreens.clear();
 	}
 
-	/** @brief The null descriptor and PhysicalSkyPasses' samplers. False, logged, when a sampler is missing. */
+	/** @brief The null descriptors and PhysicalSkyPasses' samplers. False, logged, when a sampler is missing. */
 	bool MakeHandles()
 	{
-		if (nullIndex == DCLF::GpuTextures::kInvalid) {
-			auto binding = DCLF::GpuTextures::Get().NullBinding();
-			if (!binding)
-				Fatal("the null descriptor could not be made");
-			nullIndex = binding.index;
-			nullOwner = std::move(binding.owner);
+		if (!nulls) {
+			CloudNulls made{};
+			for (std::size_t i = 0; i < made.size(); ++i) {
+				auto binding = DCLF::GpuTextures::Get().NullBinding(static_cast<org::runtime::NullViewKind>(i));
+				if (!binding)
+					Fatal("a null descriptor could not be made");
+				made[i] = binding.index;
+				nullOwners[i] = std::move(binding.owner);
+			}
+			nulls = made;
 		}
 		auto& sky = PhysicalSkyPasses::Get();
 		samplerTr = sky.SamplerIndex(PhysicalSkyPasses::Sampler::Transmittance, &samplerTrOwner);

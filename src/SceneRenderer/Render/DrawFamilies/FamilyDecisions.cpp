@@ -1,4 +1,4 @@
-// The draw families' frame decisions on the render thread. Each taken family decides, the result is published as the
+// The draw families' frame decisions, in the game half. Each taken family decides, the result is published as the
 // frame's ownership, and the pipeline lane is asked for the slot's pipelines.
 
 #include "SceneRenderer/Render/Direct/Sites.h"
@@ -102,10 +102,8 @@ namespace SceneRenderer
 			if (!entry.taken)
 				continue;
 			const auto family = static_cast<Api::DrawFamily>(f);
-			auto& expected = impl->familyExpected[f];
-			expected = false;
 			// A frame without claims draws no family, and neither is a family drawn that is off or not set up.
-			bool owned = false, waits = false, empty = false, building = false, failed = false;
+			bool owned = false, waits = false, empty = false, expected = false, building = false, failed = false;
 			// The CPU pipeline draws a family only through its main.direct. One without it is not drawn there.
 			if (scene && Draws::FamilySetUp(*scene, family) && Extensions::DrawFamilyOn(family) && !Scene::FrameView::Get().NotDrawingYet() &&
 				(!Direct::CpuFrame() || entry.contribution.main.direct)) {
@@ -124,6 +122,7 @@ namespace SceneRenderer
 			impl->familyEmpty[f].store(!owned && empty, std::memory_order_release);
 			impl->familyBuilding[f].store(building, std::memory_order_release);
 			impl->familyFailed[f].store(failed, std::memory_order_release);
+			impl->familyExpected[f].store(expected, std::memory_order_release);
 			if (entry.contribution.frame.owned)
 				entry.contribution.frame.owned(owned);
 		}

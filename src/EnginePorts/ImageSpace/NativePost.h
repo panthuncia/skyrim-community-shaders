@@ -37,7 +37,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 	namespace NativePost
 	{
-		/** @brief The engine globals the families read and write back, resolved once at Install. The comments give the AE ids. */
+		/** @brief The engine globals the chain reads, and the flags it takes, resolved once at Install. The comments give the AE ids. */
 		struct Globals
 		{
 			// HDR settings (:Display) and their world map forms.
@@ -65,15 +65,13 @@ namespace RenderGraph::Engine::ImageSpace
 			const float* taaK = nullptr;          // 391592
 			const float* taaBlend = nullptr;      // 391593, four floats
 			const float* taaThreshold = nullptr;  // 391611 fTAAEffectThreshold
-			// State the HDR effect keeps.
-			std::int32_t* lumParity = nullptr;         // 415054
-			RE::ImageSpaceTexture* adapted = nullptr;  // 391302, its target at +8 (391303)
+			// The engine's adapted luminance, its target at +8 (391303). Read only for the engine's clears (TakeAdaptationClear).
+			RE::ImageSpaceTexture* adapted = nullptr;  // 391302
 			// The bloom blur's weights by radius (0x142033cf8: 0xF0 bytes per radius, a float4 per tap, the weight in x).
-			const std::byte* blurWeights = nullptr;           // 391307 - 0xE8
-			const bool* eof = nullptr;                        // 391055 gEnableEOFImageSpace
-			const bool* hdr = nullptr;                        // 391301
-			const std::uintptr_t* worldSceneGraph = nullptr;  // 415032, its camera at +0x128
-			const std::uint32_t* frameCounter = nullptr;      // 411489
+			const std::byte* blurWeights = nullptr;       // 391307 - 0xE8
+			const bool* eof = nullptr;                    // 391055 gEnableEOFImageSpace
+			const bool* hdr = nullptr;                    // 391301
+			const std::uint32_t* frameCounter = nullptr;  // 411489
 			// The slot effects.
 			bool* refractionDrawn = nullptr;           // 415291 and 415292: refraction geometry was drawn; IsActive reads +1, Render clears both
 			const std::int32_t* underwater = nullptr;  // 391008: 1 or 2 under water, which picks the depth of field's underwater forms
@@ -82,7 +80,6 @@ namespace RenderGraph::Engine::ImageSpace
 			std::array<const float*, 7> underwaterFog{};
 			std::array<const float*, 7> dofCustom{};  // 415136 to 415142, the depth of field's custom range (mode bit 0x80)
 			const bool* dofCompute = nullptr;         // 391684: the depth of field blurs with its compute shaders
-			bool* underwaterMaskWritten = nullptr;    // 391616: the engine drew the underwater mask; the depth of field's Render clears it (native: StartSteps::maskDrawn)
 			// The full-screen blur and get hit.
 			const bool* blurCameraGate = nullptr;  // 414598: Main::RenderWorld tracks the camera for the blur
 			const float* getHitScale = nullptr;    // 415419
@@ -118,21 +115,16 @@ namespace RenderGraph::Engine::ImageSpace
 			bool fullBlurAtLeast2 = false;        // the full-screen blur's camera test (Main::RenderWorld)
 			// The end-of-frame entry: Upscaling's call-site hook turns TAA on just before it.
 			bool taa = false;
-			std::int32_t taaMode = 0;
 
 			float D(std::uintptr_t a_offset) const { return data[(a_offset - kDataFirst) / 4]; }
 		};
 
-		/**
-		* @brief CS's post state: what the engine's containers kept between frames. It starts each frame from the engine's copy at A, which
-		* CS's write-back keeps current.
-		*/
+		/** @brief CS's post state, kept between frames. */
 		struct PostState
 		{
-			std::int32_t lumParity = 0;     // flips on the luminance chain's last level
-			std::int32_t adaptTarget = -1;  // the adapted luminance's engine target, -1 for none
-			bool resetPending = false;      // the adaptation reset
-			std::int32_t taaParity = 0;     // TAA object +0x34
+			std::int32_t lumParity = 0;  // flips on the luminance chain's last level: the one of the pair written last
+			bool adapted = false;        // that one holds a luminance to adapt from
+			bool resetPending = false;   // the adaptation reset
 			bool operator==(const PostState&) const = default;
 		};
 
@@ -151,13 +143,8 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			ImageSpaceFrame frame;
 			PostState state;
-			std::uint64_t frameNumber = UINT64_MAX;
-			std::uint64_t staged = 0;
-			// Counts for the log: the HDR effect, the end-of-frame effects, the composites, the post chain, then the reflections,
-			// RenderSSAO's two parts and the water blend.
-			std::array<std::uint64_t, 7> native{};
-			std::uint64_t slotNative = 0;   // slot effects staged
-			std::uint8_t lastSlots = 0;     // the last B read's, for the log
+			// A menu scene's HDR effect writes the engine's targets, not CS's pair, so its parity must not move the world's.
+			PostState menuState;
 			std::uint32_t adaptResets = 0;  // the snapshot's adaptation reset count the HDR effect last applied (native)
 			// The snapshot's TAA reset count last applied, and whether the render frame taaResetFrame applies one (TaaResetDue, native).
 			std::uint32_t taaResets = 0, taaResetsApplied = 0;
@@ -183,9 +170,6 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			return *reinterpret_cast<T*>(a_object + a_offset);
 		}
-
-		/** @brief The engine's state copy, which CS writes back. */
-		PostState EngineState();
 
 		/**
 		* @brief The game's inputs at Renderer::Begin (A), read in the snapshot's capture: the ImageSpace data, the HDR, adaptation and TAA settings, the
@@ -295,8 +279,7 @@ namespace RenderGraph::Engine::ImageSpace
 		void RunLensFlares();
 
 		/**
-		* @brief The screenshot function records its file instead of saving the engine's target. Test commands that ask as the game does: "call imagespace.printscreen" (PrintScreen's request), "call imagespace.save=quick|auto"
-		* (the save request pump's quicksave or autosave, both of which wait for a save screenshot).
+		* @brief The screenshot function records its file instead of saving the engine's target.
 		*/
 		void InstallScreenshots();
 
@@ -309,10 +292,9 @@ namespace RenderGraph::Engine::ImageSpace
 
 		/** @brief Render owner, each render frame's Begin: the snapshot's new vanilla screenshots go to the Screenshot feature. */
 		void RenderScreenshots();
-		/** @brief The engine globals the deferred families read and write, resolved once at Install. The comments give the AE ids. */
+		/** @brief The engine globals the reflections, RenderSSAO and the water blend read, resolved once at Install. The comments give the AE ids. */
 		struct WorldGlobals
 		{
-			RE::NiCamera** ssrCamera = nullptr;        // 415058: the reflections pass keeps the world camera here for its ray march
 			const bool* ssrBlur = nullptr;             // 415059: the reflections are blurred (kSSR), else the composite reads kSSR_RAW
 			const bool* ssrDownsample = nullptr;       // 391448: the ray march reads a downsampled normals mask
 			const std::int32_t* ssrDivider = nullptr;  // 391287: the mask's divider; 4 downsamples with the compute shader
@@ -328,7 +310,6 @@ namespace RenderGraph::Engine::ImageSpace
 			const bool* saoHalf = nullptr;             // 415067: the raw AO and its blur at half size
 			const bool* saoContrastOn = nullptr;       // 415069
 			const bool* saoFog = nullptr;              // 415070: ToggleFog; the composite fogs with the portal graph's fog
-			bool* saoReflections = nullptr;            // 415072: Main::RenderWorld copies the reflections' activity here before the composite
 			const std::uint32_t* saoLevels = nullptr;  // 415050
 			const bool* saoTemporal = nullptr;         // 391450
 			// The snow sparkles (391479 to 391524) and two reflection settings of the composite's last row (391424, 391445).
@@ -345,7 +326,6 @@ namespace RenderGraph::Engine::ImageSpace
 			const float* ssrCompositeB = nullptr;                 // 391445
 			const std::int32_t* portalIndex = nullptr;            // 390982
 			std::uintptr_t (*portalFog)(std::int32_t) = nullptr;  // 105637: the portal graph's fog property, or null
-			// BSGraphics::State's camera data for a camera and jitter flag (77507), and the State object.
 			// BSShaderManager::State (390951). Its first word is shadowSceneNode[0], whose sunShadowDirLight (+0x210) and sunLight (+0x200)
 			// the rows read. CommonLib's State::GetSingleton() returns the same object.
 			const std::uintptr_t* shaderState = nullptr;
@@ -387,17 +367,17 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief Whether the world's steps can be staged now. Without them a_what is an error and draws nothing. */
 		bool HasWorld(std::string_view a_what);
 
-		/** @brief Stages a_steps in one scope of a_kind. */
-		void StageScope(ScopeKind a_kind, const std::vector<NativeStep>& a_steps);
+		/** @brief Stages a_steps in one scope. */
+		void StageScope(const std::vector<NativeStep>& a_steps);
 
 		/**
-		* @brief The reflections pass without its container. Write-back: the State's camera data for the world camera (the pass sets it
-		* for what follows in RenderPreResolve), the camera and normals target it keeps, its drawn flag, and the targets it leaves unbound.
+		* @brief The reflections pass without its container. Writes nothing back: no engine code after it reads what the engine's pass
+		* leaves.
 		*/
 		void RunReflections();
 
 		/**
-		* @brief RenderSSAO without its container: its first call (the SAO and its blur, which bumps the SAO counter at +0x54), or with
+		* @brief RenderSSAO without its container: its first call (the SAO and its blur), or with
 		* a_composite its second, the composite into kMAIN.
 		*/
 		void RunSsao(bool a_composite);

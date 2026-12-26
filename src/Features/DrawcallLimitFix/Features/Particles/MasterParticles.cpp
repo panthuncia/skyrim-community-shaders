@@ -14,6 +14,7 @@
 #include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Settings/Switches.h"
+#include "Utils/VersionedRelocation.h"
 
 #include <atomic>
 #include <mutex>
@@ -49,13 +50,13 @@ namespace DCLF::Features::Particles::MasterParticles
 			return *reinterpret_cast<RE::BSReadWriteLock*>(REL::Module::get().base() + kManager.Get() + sizeof(void*));
 		}
 
-		/** @brief The render frame. gFrameCounter moves once per game update in native, so held frames count renders here. */
+		/** @brief The render frame. gFrameCounter moves once per game update, so held frames count renders here. */
 		std::uint32_t FrameCounter()
 		{
 			return static_cast<std::uint32_t>(::RenderGraph::FrameClock::BeginFrame());
 		}
 
-		// Shared by the render thread's category capture, exclusive for the removal hook, so no removal lands between a master's listing
+		// Shared by the game thread's category capture, exclusive for the removal hook, so no removal lands between a master's listing
 		// and its capture's pushes. Lock order is gate, then the manager's lock. The removal hook runs on a job thread holding no lock
 		// (UpdateParticleSystemManagerJob 0x1402c7470), so nothing holds the manager's lock while waiting for the gate.
 		std::shared_mutex gate;
@@ -84,7 +85,7 @@ namespace DCLF::Features::Particles::MasterParticles
 			std::uint32_t lastListed = 0, maxListed = 0, idleEngine = 0, idleDclf = 0;
 			std::string firstUnseen, firstHeld, firstEngine;
 		} observed;
-		std::mutex observedLock;  // the render thread's gathers write, the report reads
+		std::mutex observedLock;  // the game thread's gathers write, the report reads
 
 		/** @brief Flags masters that left with no event, and idle ones held only by DCLF's pins. CS_DCLF_STATS only. */
 		void Observe(const std::vector<MasterRead>& a_masters)
@@ -249,7 +250,7 @@ namespace DCLF::Features::Particles::MasterParticles
 		// masters stay the engine's.
 		const auto removal = REL::Offset(kRemovalCall).address();
 		const auto setAt = REL::Offset(kArraySetAt).address();
-		if (!Engine::CallsTo(removal, setAt)) {
+		if (!Util::VersionedRelocation::IsCallTo(removal, setAt)) {
 			const auto module = HookSites::BranchTargetModule(removal);
 			if (module == HookSites::ModuleOf(setAt)) {
 				logger::warn("[DCLF] master particles: the call at {:#x} is not the master removal's SetAt; they stay the engine's", removal);
@@ -267,7 +268,7 @@ namespace DCLF::Features::Particles::MasterParticles
 		logger::info(
 			"[DCLF] master particles: on: the particle manager's masters are unheld category roots; removal hooked at {:#x}; "
 			"the world reset's remove-all at {:#x} {}",
-			removal, reset, Engine::CallsTo(reset, REL::Offset(kRemoveAll).address()) ? "is the engine's (SceneWriterFramework's detour fires its detaches)" : "is not a call to the remove-all <- FLAG");
+			removal, reset, Util::VersionedRelocation::IsCallTo(reset, REL::Offset(kRemoveAll).address()) ? "is the engine's (SceneWriterFramework's detour fires its detaches)" : "is not a call to the remove-all <- FLAG");
 	}
 
 	void Lines(std::string& a_text)

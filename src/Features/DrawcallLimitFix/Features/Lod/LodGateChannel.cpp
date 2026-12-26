@@ -3,15 +3,12 @@
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateComponent.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodGates.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "SceneRenderer/EngineAccess/ShellState.h"
 
 namespace DCLF::Features::Lod::Gates
 {
 	void RegisterGates(Api::InstallContext& a_context)
 	{
 		LodGates::Install();
-		if (!LodGates::Enabled())
-			return;
 		// A stack channel keeps gate events in order with the incoming blocks' attaches.
 		channel = a_context.RegisterEngineChannel({ .name = "LOD gates",
 			.kind = Api::ChannelKind::SceneStack,

@@ -10,6 +10,7 @@
 #	define NOMINMAX
 #endif
 #include <Windows.h>
+#include <process.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -29,11 +30,16 @@ namespace
 	using namespace SceneRenderer::ScenePublish;
 
 	std::string g_case;
+	bool g_mutated = false;
+	// The exit code of a mutated run that a check stopped. A crash has another one.
+	constexpr int kNoticed = 2;
 
 	void Require(bool a_holds, const char* a_what)
 	{
 		if (a_holds)
 			return;
+		if (g_mutated)
+			std::_Exit(kNoticed);
 		std::fprintf(stderr, "SceneWritesTests: %s (%s)\n", a_what, g_case.c_str());
 		std::fflush(stderr);
 		std::abort();
@@ -163,7 +169,7 @@ namespace
 		}
 	};
 
-	// The mutations that the tests have to notice.
+	// The mutations that the tests have to notice. main runs each in a process of its own.
 	enum class Wrong
 	{
 		None,
@@ -180,7 +186,8 @@ namespace
 		OneNumber,     // a hook's values have no number of their own
 		JudgesFirst,   // an attach asks whether a place is the world update's before its read has an order
 		RemembersNo,   // an attach remembers that an object wasn't placed yet
-		NoEnds         // the lane takes whatever has a value as in the world
+		NoEnds,        // the lane takes whatever has a value as in the world
+		Count
 	};
 	Wrong g_wrong = Wrong::None;
 
@@ -956,12 +963,24 @@ namespace
 			Require(a_narrow || (all.owed && all.waited && all.refused && all.older && all.same && leftOut && whole), "the orders don't reach every case");
 		}
 	}
+
+	void MutationsAreNoticed()
+	{
+		char* program = nullptr;
+		Require(!_get_pgmptr(&program), "the program's own path");
+		for (int wrong = 1; wrong < static_cast<int>(Wrong::Count); ++wrong) {
+			const auto number = std::to_string(wrong);
+			g_case = "mutation " + number;
+			Require(_spawnl(_P_WAIT, program, "SceneWritesTests", number.c_str(), nullptr) == kNoticed, "a mutation isn't noticed");
+		}
+	}
 }
 
 int main(int a_count, char** a_arguments)
 {
 	if (a_count > 1)
 		g_wrong = static_cast<Wrong>(std::atoi(a_arguments[1]));
+	g_mutated = g_wrong != Wrong::None;
 	(void)ConvertThreadToFiber(nullptr);
 	const unsigned from = a_count > 2 ? std::atoi(a_arguments[2]) : 0, to = a_count > 3 ? std::atoi(a_arguments[3]) : 4000;
 	ThreadNumbers();
@@ -970,6 +989,10 @@ int main(int a_count, char** a_arguments)
 	PlacedMeanwhile();
 	EveryOrder(from, to, true);
 	EveryOrder(from, to, false);
+	if (g_mutated)
+		return 0;
+	if (a_count == 1)
+		MutationsAreNoticed();
 	std::puts("SceneWritesTests: passed");
 	return 0;
 }

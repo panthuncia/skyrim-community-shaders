@@ -32,6 +32,7 @@ namespace SceneRenderer::ScenePublish::LightLane
 					EngineReleases::Push(std::move(reference));
 				});
 			}
+			static void KeepAbove(LightRecord& a_value, const LightRecord& a_from) { a_value.mainOwned = a_from.mainOwned; }
 		};
 		using Lights = SceneLights<Types>;
 		struct LogTag;
@@ -79,7 +80,10 @@ namespace SceneRenderer::ScenePublish::LightLane
 			a_out.erase(std::unique(a_out.begin(), a_out.end()), a_out.end());
 		}
 
-		/** @brief a_light's values now, and with a_keyed the keys and the objects above it, as the next read. a_take(read, keys then objects). */
+		/**
+		* @brief a_light's values now, as the next read, and with a_keyed what comes from the objects above it: whose it is, its keys, its cell and those objects. a_take(read, keys then
+		* objects). With a_keyed only where no other thread detaches what is above it: in the attach's own hook, or at the seal.
+		*/
 		template <class Take>
 		void ReadLight(const RE::BSLight& a_light, bool a_keyed, Take&& a_take)
 		{
@@ -89,11 +93,11 @@ namespace SceneRenderer::ScenePublish::LightLane
 			const Engine::LiveReads::HookScope hook;
 			LightRead<LightRecord> read{ &a_light, g_order.fetch_add(1, std::memory_order_seq_cst) + 1 };
 			read.value = RecordOf(*node);
-			read.value.mainOwned = MainOwned(node);
 			read.keyed = a_keyed;
 			thread_local std::vector<const void*> t_keys;
 			t_keys.clear();
 			if (a_keyed) {
+				read.value.mainOwned = MainOwned(node);
 				KeysOf(*node, t_keys);
 				read.keys = static_cast<std::uint32_t>(t_keys.size());
 				for (const RE::NiAVObject* at = node->parent; at && t_keys.size() - read.keys < Engine::kMaxParentDepth; at = at->parent)  // lifetime-ok: as in MainOwned
@@ -106,7 +110,6 @@ namespace SceneRenderer::ScenePublish::LightLane
 		void LogLight(const RE::BSLight& a_light, bool a_keyed)
 		{
 			ReadLight(a_light, a_keyed, [](const auto& a_read, std::span<const void* const> a_keys) { (void)Logs::Append(a_read, std::as_bytes(a_keys)); });
-			(a_keyed ? g_counts.rekeyed : g_counts.refreshed).fetch_add(1, std::memory_order_relaxed);
 		}
 		const RE::BSLight& At(const Lights::Light& a_light) { return *a_light.hold; }
 
@@ -121,8 +124,8 @@ namespace SceneRenderer::ScenePublish::LightLane
 			ReadLight(*static_cast<const RE::BSLight*>(a_light), a_keyed, [](const auto& a_read, std::span<const void* const> a_keys) { Scene().Take(a_read, a_keys); });  // lifetime-ok: as above
 		}
 
-		/** @brief Every log so far, and the index that the hooks look in. */
-		void TakeLogs()
+		/** @brief Every log so far, and the index that the hooks look in. a_seal: at the seal, the step's writers are done and the lights new in an index are read again. */
+		void TakeLogs(bool a_seal = false)
 		{
 			auto& scene = Scene();
 			// Before the logs: every add and removal numbered below it is in them.
@@ -167,14 +170,15 @@ namespace SceneRenderer::ScenePublish::LightLane
 					ReadAgain(a_one.light, false);
 				return true;
 			});
-			scene.Publish(floor, [](const void* a_light, const void*) { ReadAgain(a_light, true); });
+			scene.Publish(floor);
+			if (a_seal)
+				scene.ReadFresh([](const void* a_light) { ReadAgain(a_light, true); });
 		}
 
 		/** @brief Lights that the engine let go of without a removal call (its purge drops a light whose NiLight only the BSLight holds). */
 		void Sweep()
 		{
-			const auto swept = Scene().Sweep([](const Types::Hold& a_light) { return a_light->GetRefCount() == 1 && (!a_light->light || a_light->light->GetRefCount() == 1); });
-			g_counts.swept.fetch_add(swept, std::memory_order_relaxed);
+			(void)Scene().Sweep([](const Types::Hold& a_light) { return a_light->GetRefCount() == 1 && (!a_light->light || a_light->light->GetRefCount() == 1); });
 		}
 
 		std::shared_ptr<const SceneStep::Lights>& Table()
@@ -209,14 +213,12 @@ namespace SceneRenderer::ScenePublish::LightLane
 		a_light->IncRefCount();  // the log's (Adopt)
 		(void)Logs::Append(LightAdded{ a_light, node, SceneCapture::NextSequence() });
 		LogLight(*a_light, true);
-		g_counts.tracked.fetch_add(1, std::memory_order_relaxed);
 	}
 
 	void Forget(const void* a_light)
 	{
 		const SceneCapture::SequenceHold hold;
 		(void)Logs::Append(LightRemoved{ a_light, SceneCapture::NextSequence() });
-		g_counts.forgotten.fetch_add(1, std::memory_order_relaxed);
 	}
 
 	void Refresh(const void* a_key)
@@ -270,7 +272,7 @@ namespace SceneRenderer::ScenePublish::LightLane
 
 	std::shared_ptr<const SceneStep::Lights> Seal()
 	{
-		TakeLogs();
+		TakeLogs(true);
 		auto& scene = Scene();
 		static std::uint32_t seals = 0;
 		if (++seals % 256 == 0)
@@ -280,8 +282,6 @@ namespace SceneRenderer::ScenePublish::LightLane
 			auto lights = std::make_shared<SceneStep::Lights>();
 			lights->reserve(scene.Size());
 			scene.ForEach([&](const void* a_light, const void*, const LightRecord& a_value) { lights->emplace(a_light, a_value); });
-			g_counts.sealed.store(lights->size(), std::memory_order_relaxed);
-			g_counts.tables.fetch_add(1, std::memory_order_relaxed);
 			table = std::move(lights);
 		}
 		return table;

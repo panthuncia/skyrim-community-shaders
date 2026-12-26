@@ -495,7 +495,7 @@ namespace
 				if (!tile)
 					return false;
 				tile->name = ExtendedHorizon::kTileName;
-				// The engine tests against the short game frustum. Cull with the true size below.
+				// Any bound test would use the short game frustum, so the tiles pass them all.
 				tile->GetFlags().set(RE::NiAVObject::Flag::kAlwaysDraw);
 				tile->GetModelData().modelBound.radius = 1.0e9f;
 				root->AttachChild(tile, false);
@@ -512,7 +512,7 @@ namespace
 			return true;
 		}
 
-		void Update(RE::TES* tes, const RE::NiPoint3& player, float height, RE::NiCamera* camera)
+		void Update(RE::TES* tes, const RE::NiPoint3& player, float height)
 		{
 			if (!donor) {
 				// Water LOD may stream in after the scene has become active.
@@ -569,21 +569,11 @@ namespace
 
 			auto coverage = map;
 			coverage.AddWater(originX, originY);
-			// Extend only our copy of the far plane. The side and near planes then operate on
-			// real tile bounds without projecting every tile back towards the camera.
-			auto view = camera->GetRuntimeData2().viewFrustum;
-			view.fFar = (center - camera->world.translate).Length() + radius + kTileSize;
-			RE::NiFrustumPlanes frustum{};
-			Util::ComputeFrustumPlanes(frustum, view, camera->world);
-			// The graph can draw with a later camera than this one. The extra tenth of the distance covers about six degrees of turn.
-			constexpr float kTurnSlack = 0.1f;
+			// Only the coverage hides a tile. The drawn camera is a later one than this update's, so culling with this one would leave
+			// gaps at the screen's edge in a fast turn.
 			const auto& children = root->GetChildren();
 			for (uint16_t i = 0; i < tiles.size(); ++i) {
-				const auto& tile = tiles[i];
-				const RE::NiPoint3 position{ center.x + tile.x, center.y + tile.y, center.z };
-				// One side length leaves slack over the half-diagonal for camera motion.
-				const float slack = kTurnSlack * (position - camera->world.translate).Length();
-				const bool hide = tile.Covered(coverage) || !Util::IsSphereInFrustum(frustum, position, tile.size + slack);
+				const bool hide = tiles[i].Covered(coverage);
 				if (children[i]->GetAppCulled() != hide)
 					DrawcallLimitFix::WriteHidden(children[i].get(), hide);
 			}
@@ -594,20 +584,26 @@ namespace
 
 		RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override
 		{
-			// The map pauses sky updates and renders the local map with its own camera.
-			// Only show the root again after checking the fast-travel destination.
 			if (!event)
 				return RE::BSEventNotifyControl::kContinue;
-			if (event->menuName == RE::MapMenu::MENU_NAME) {
-				mapOpen = event->opening;
-				if (mapOpen && root) {
-					DrawcallLimitFix::WriteHidden(root.get(), true);
-					farWaterDistance = 0.0f;
-				}
-			} else if (event->menuName == RE::MainMenu::MENU_NAME || event->menuName == RE::LoadingMenu::MENU_NAME) {
-				(event->menuName == RE::MainMenu::MENU_NAME ? mainMenuOpen : loading) = event->opening;
-				if (event->opening)
-					Clear();
+			const bool map = event->menuName == RE::MapMenu::MENU_NAME;
+			const bool mainMenu = event->menuName == RE::MainMenu::MENU_NAME;
+			if (map || mainMenu || event->menuName == RE::LoadingMenu::MENU_NAME) {
+				// The sink runs on the UI job's thread, beside the update that uses the skirt.
+				GameThread::Write(GameWrite::kExtendedHorizonMenus, [this, map, mainMenu, opening = event->opening] {
+					// The map pauses sky updates and renders the local map with its own camera.
+					// Only show the root again after checking the fast-travel destination.
+					(map ? mapOpen : mainMenu ? mainMenuOpen :
+												loading) = opening;
+					if (!opening)
+						return;
+					if (!map) {
+						Clear();
+					} else if (root) {
+						DrawcallLimitFix::WriteHidden(root.get(), true);
+						farWaterDistance = 0.0f;
+					}
+				});
 			}
 			return RE::BSEventNotifyControl::kContinue;
 		}
@@ -668,12 +664,11 @@ void ExtendedHorizon::OnSkyUpdate()
 	}
 	const float height = control.heightOverride ? *control.heightOverride : GetLODWaterHeight(world);
 	const auto player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
-	const auto camera = CS_ENGINE_READ(Camera, CapturePoint, RE::Main::WorldRootCamera());
-	if (!player || !camera || !std::isfinite(height) || std::abs(height) > kMaxHeight) {
+	if (!player || !std::isfinite(height) || std::abs(height) > kMaxHeight) {
 		skirt.Clear();
 		return;
 	}
-	skirt.Update(tes, player->GetPosition(), height, camera);
+	skirt.Update(tes, player->GetPosition(), height);
 }
 
 void ExtendedHorizon::PostPostLoad()

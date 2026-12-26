@@ -20,7 +20,7 @@ Contents: [src/Compat](#where-a-workaround-goes-srccompat), [overlays](#overlays
 `[Compat] known mods loaded: ...`. After that `Compat::IsLoaded(Compat::Mod::...)` answers from any thread.
 
 A workaround for one mod goes in its own file there. One that belongs to a feature (EVLaS in Sky Sync, SSE Display Tweaks in Upscaling)
-stays in the feature and asks `IsLoaded`. To add a mod, add it to the enum and to the table in `Compat.cpp`, in the same order.
+stays in the feature and asks `IsLoaded`. To add a mod, add it to the enum and to the table in `Compat.cpp`, in the same order. A mod that is only named in the log goes in `kNamedOnly`.
 
 | File               | What it does                                                                                                   |
 | ------------------ | -------------------------------------------------------------------------------------------------------------- |
@@ -53,6 +53,10 @@ What a plugin sees:
 - **Writing the scene does not work.** A plugin's copy, update or clear into an engine texture is dropped: outside the render graph it would run at
   the wrong point of the frame. An effect that writes its result into the engine's main target therefore does not show.
 - **Reading a draw back in the same frame does not work** when the draw goes through the engine. It runs later in the frame.
+- **Only blends that layer by alpha are exact.** The overlay is laid over the picture by its alpha, so a blend that adds or multiplies acts on the
+  overlay and not on the scene.
+- **Queries around draws measure nothing.** An occlusion, statistics or timestamp query is answered at once, and the draws between its begin and end
+  run at the present, so an occlusion query finds no samples.
 - `CreateDeferredContext` fails on D3D12, where D3D11On12 faulted with such lists. It works on Vulkan.
 - The swap chain is always borderless, and `ResizeBuffers` to another size from a Present hook is refused.
 

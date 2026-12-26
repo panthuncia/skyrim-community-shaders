@@ -86,7 +86,6 @@ namespace SceneRenderer::Scene
 		ankerl::unordered_dense::map<std::uint32_t, std::vector<std::uint32_t>> headObjects;
 		std::vector<std::uint32_t> objectHead, objectHeadAt;                                 // per object slot: its head (kNoNextRange: none) and its index under it
 		ankerl::unordered_dense::map<std::uint32_t, std::vector<std::uint32_t>> linkedFrom;  // geometry slot: the slots linked to it
-		bool geometryResolvedLastWalk = false;
 		// Only a freed slot can leave a bound object pointing at a dead slot, so CheckObjectSlots runs only then.
 		bool slotsFreedThisFrame = true;
 		struct GeometrySource

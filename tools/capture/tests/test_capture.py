@@ -292,6 +292,20 @@ def test_contents_pictures(tmp_path):
     assert pixels == bytes([0, 0, 0, 0, 127, 0, 0, 0, 255, 0, 0, 255, 0, 0])
 
 
+def test_contents_pictures_take_an_infinite_cell(tmp_path):
+    source = with_contents(GOOD, tmp_path)
+    changed = tmp_path / "infinite.zip"
+    with zipfile.ZipFile(source) as old, zipfile.ZipFile(changed, "w") as new:
+        for name in old.namelist():
+            data = old.read(name)
+            if name.endswith("contents.bin"):
+                data = data[:16] + struct.pack("<2e", float("inf"), float("-inf")) + data[20:]
+            new.writestr(name, data)
+    path, = report.pictures(Capture.open(changed), tmp_path / "pictures")
+    data = path.read_bytes()
+    assert zlib.decompress(data[data.index(b"IDAT") + 4:data.index(b"IEND") - 8])[1:4] == bytes([255, 0, 0])
+
+
 def test_no_contents_says_why(made):
     with pytest.raises(CaptureError, match="CS_CAPTURE_CONTENTS"):
         report.contents(Capture.open(made()))

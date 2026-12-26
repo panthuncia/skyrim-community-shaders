@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -31,7 +32,7 @@ namespace RE
 *   the snapshot camera (no engine cull).
 * - What the game half asks to draw (the reflection faces, the displacement steps, the flow copies, the underwater mask) is queued with the snapshot id, like
 *   the UI uploads: the render side applies every queued item up to the snapshot it adopted, once, at CS's point. A
-*   repeated snapshot draws none of it again but the underwater mask, which the post chain clears after its use; a replaced one's
+*   repeated snapshot, and a menu's frozen background, draw none of it again but the underwater mask, which the post chain clears after its use; a replaced one's
 *   work is drawn with the next.
 */
 namespace RenderGraph::Engine::Native::WaterEffects
@@ -78,16 +79,6 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		void Append(Displacement&& a_newer);
 	};
 
-	/**
-	* @brief The displacement simulation as the render side has drawn it. It owns which texture of the pair (kWATER_DISPLACEMENT and its
-	* SWAP) holds the newest state: the game half plans steps for updates no frame has drawn yet, so it cannot know. Render owner.
-	*/
-	struct Simulation
-	{
-		Displacement waiting;     // not drawn yet
-		std::int32_t newest = 8;  // the pair's texture with the newest state
-	};
-
 	/** @brief One flow-map tile copy (ISCopySubRegionCS) of a loaded flow texture into the flow map. */
 	struct FlowCopy
 	{
@@ -96,13 +87,28 @@ namespace RenderGraph::Engine::Native::WaterEffects
 	};
 
 	/**
+	* @brief The displacement simulation as the render side has drawn it. It owns which texture of the pair (kWATER_DISPLACEMENT and its
+	* SWAP) holds the newest state: the game half plans steps for updates no frame has drawn yet, so it cannot know. Render owner.
+	*/
+	struct Simulation
+	{
+		Displacement waiting;          // not drawn yet
+		std::vector<FlowCopy> copies;  // not drawn yet, one for each place in the flow map: the game asks for a copy only once
+		std::int32_t newest = 8;       // the pair's texture with the newest state
+
+		/** @brief Adds an update's flow copies. A newer copy takes the place of one that waits for the same tile. */
+		void AddCopies(std::vector<FlowCopy>&& a_newer);
+	};
+
+	/**
 	* @brief The underwater mask TESWaterSystem::RenderUnderwaterMask (SE 31417, AE 32225) asked for while the camera's near plane crosses
 	* the water: the quad the mask render (SE 100555, AE 107290) builds from the waterline rows, made on the game thread as the engine
-	* makes it. The render side draws ISUnderwaterMask with it into kUNDERWATER_MASK.
+	* makes it. The render side draws ISUnderwaterMask with it into kUNDERWATER_MASK. The game half's next mask replaces the effect's own
+	* reference, so the renderer's is often the last: whoever lets go of the quad, it goes to the engine release lane (HoldQuad).
 	*/
 	struct UnderwaterMask
 	{
-		RE::NiPointer<RE::NiAVObject> quad;
+		std::shared_ptr<RE::NiAVObject> quad;  // holder: WaterEffects.MaskQuads
 	};
 
 	/** @brief What one game update's water game half asks the render side to draw. */

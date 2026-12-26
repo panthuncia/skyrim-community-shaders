@@ -2,6 +2,7 @@
 // The main thread writes those stores to the engine nodes at Main::Update's entry.
 
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
+#include "Features/DrawcallLimitFix/Features/Fades/FadeWriters.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadesInternal.h"
 #include "Utils/Zones.h"
 
@@ -46,7 +47,7 @@ namespace DCLF::Features::Fades
 		}
 	}
 
-	void WriteFadeStores(const std::function<bool(const void*)>& a_written)
+	void WriteFadeStores()
 	{
 		const auto* fades = CurrentScene();
 		if (!fades || !fades->fadeWriteBack)
@@ -70,18 +71,18 @@ namespace DCLF::Features::Fades
 		const auto start = std::chrono::steady_clock::now();
 		std::uint64_t applied = 0, notWritten = 0;
 		for (const auto& store : stores->stores) {
-			if (!a_written(store.node)) {
-				LogLost("[DCLF] fade write-back: store dropped (not written by DCLF): node {} fade {:.3f}", store.node, store.fade);
+			if (!FadeWrittenByDclf(store.node)) {
+				LogLost("[DCLF] fade write-back: store dropped (not listed): node {} fade {:.3f}", store.node, store.fade);
 				++notWritten;
 				continue;
 			}
 			if (FadeStoredSince(store.node, store.generation))
 				continue;
-			// The flag bits are changed atomically because the engine owns the other bits.
+			// The engine owns the other bits. One exchange, so no reader finds a shown node without any of these.
 			auto* node = static_cast<std::byte*>(store.node);
 			std::atomic_ref<std::uint32_t> flags(*reinterpret_cast<std::uint32_t*>(node + 0xF4));
-			flags.fetch_and(~kFadeFlagMask, std::memory_order_relaxed);
-			flags.fetch_or(store.flags, std::memory_order_relaxed);
+			for (std::uint32_t seen = flags.load(std::memory_order_relaxed);
+				!flags.compare_exchange_weak(seen, (seen & ~kFadeFlagMask) | store.flags, std::memory_order_relaxed);) {}
 			std::atomic_ref<float>(*reinterpret_cast<float*>(node + 0x130)).store(store.fade, std::memory_order_relaxed);
 			// amountFade with it: nothing else writes it on a DCLF-written root, and a seed taken from the node later (a placement
 			// snap, a new listing) reads both. A stale 1 beside a currentFade of 0 and the faded-in flag never fades back in.
@@ -90,12 +91,15 @@ namespace DCLF::Features::Fades
 			std::uint32_t fields = SceneCapture::NodeRecord::kFadeCurrent;
 			if (store.lod) {
 				std::atomic_ref<float>(*reinterpret_cast<float*>(node + 0x14C)).store(store.blend, std::memory_order_relaxed);
-				// The two level bytes (+0x152, +0x153) in one store, so no reader sees one level new and the other old.
-				std::atomic_ref<std::uint16_t>(*reinterpret_cast<std::uint16_t*>(node + 0x152)).store(static_cast<std::uint16_t>(store.levels), std::memory_order_relaxed);
+				// The two level bytes (+0x152, +0x153) in one store, so no reader sees one level new and the other old. The LOD type
+				// between them is the engine's, and may be newer than this state.
+				std::atomic_ref<std::uint16_t> levels(*reinterpret_cast<std::uint16_t*>(node + 0x152));
+				for (std::uint16_t seen = levels.load(std::memory_order_relaxed);
+					!levels.compare_exchange_weak(seen, static_cast<std::uint16_t>((store.levels & ~0xF00u) | (seen & 0xF00u)), std::memory_order_relaxed);) {}
 				fields |= SceneCapture::NodeRecord::kFadeLevel;
 			}
 			// Keeps the mirror current. This is a plain update, not a fade event.
-			SceneTracker::Get().PushUpdate(SceneCapture::Update{ fields, SceneCapture::CaptureNodeFields(*static_cast<const RE::NiAVObject*>(store.node), fields) });
+			SceneTracker::Get().PushWritten([&] { return SceneCapture::Update{ fields, SceneCapture::CaptureNodeFields(*static_cast<const RE::NiAVObject*>(store.node), fields) }; });
 			// The simulation publication's scene family takes the node's geometries' fade and sort again at the next take.
 			ScenePublish::NoteFade(store.node);
 			++applied;
@@ -130,6 +134,9 @@ namespace DCLF::Features::Fades
 			std::lock_guard lock(censusMutex);
 			censusWriteBack.store(&writeBack, std::memory_order_relaxed);
 		}
+		// A batch pushed after this waits for the next kick.
+		if (writeBack.batches.Empty())
+			return;
 		// One task at a time. A running task or the next one picks up the new batches.
 		if (bool idle = false; !writeBack.running.compare_exchange_strong(idle, true, std::memory_order_acq_rel)) {
 			writeBack.busy.fetch_add(1, std::memory_order_relaxed);
@@ -148,7 +155,6 @@ namespace DCLF::Features::Fades
 			state.pendingBatches.fetch_sub(batches.size(), std::memory_order_relaxed);
 			std::stable_sort(batches.begin(), batches.end(), [](const auto* a_a, const auto* a_b) { return a_a->frame < a_b->frame; });
 			auto stores = std::make_unique<FadeWriteBack::Stores>();
-			stores->tables = tables;
 			stores->publication = publication;
 			stores->retirement = retirement;
 			// Uncontended outside a diagnostic capture.
@@ -159,12 +165,12 @@ namespace DCLF::Features::Fades
 						break;
 					if (event.root >= state.appliedFrame.size())
 						state.appliedFrame.resize(std::size_t(event.root) + 1, 0u);
-					// Skip roots DCLF no longer writes, and events older than the last one applied.
+					// Skip roots listed again since, and events older than the last one applied.
 					if (event.root >= list.rows.size() || list.rows[event.root].generation != event.generation ||
-						!(list.rows[event.root].bits & kFadeRootWritten) || !list.nodes[event.root] || batch->frame < state.appliedFrame[event.root]) {
-						LogLost("[DCLF] fade write-back: event stale: root {} gen {} (list {} rows, row gen {}, written {}, node {}), frame {} applied {}, fade {:.3f}", event.root,
+						!list.nodes[event.root] || batch->frame < state.appliedFrame[event.root]) {
+						LogLost("[DCLF] fade write-back: event stale: root {} gen {} (list {} rows, row gen {}, node {}), frame {} applied {}, fade {:.3f}", event.root,
 							event.generation, list.rows.size(), event.root < list.rows.size() ? list.rows[event.root].generation : 0u,
-							event.root < list.rows.size() && (list.rows[event.root].bits & kFadeRootWritten) != 0, event.root < list.rows.size() ? list.nodes[event.root] : nullptr,
+							event.root < list.rows.size() ? list.nodes[event.root] : nullptr,
 							batch->frame, state.appliedFrame[event.root], event.currentFade);
 						state.stale.fetch_add(1, std::memory_order_relaxed);
 						continue;
@@ -180,7 +186,6 @@ namespace DCLF::Features::Fades
 			// Stores from an earlier task that were not written yet go first.
 			if (std::unique_ptr<FadeWriteBack::Stores> earlier{ state.ready.exchange(nullptr, std::memory_order_acq_rel) }) {
 				earlier->stores.insert(earlier->stores.end(), stores->stores.begin(), stores->stores.end());
-				earlier->tables = std::move(stores->tables);
 				// Keep the earlier retirement node, because an older node holds every newer one.
 				earlier->publication = std::min(earlier->publication, stores->publication);
 				stores = std::move(earlier);
@@ -190,7 +195,6 @@ namespace DCLF::Features::Fades
 				state.ready.store(stores.release(), std::memory_order_release);
 			}
 			state.running.store(false, std::memory_order_release);
-			state.running.notify_all();
 		};
 		if (!::RenderGraph::Frame::SharedExecutor().Dispatch(SceneScheduler::Scope(), ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu, "fade write-back",
 				[find = std::move(find)](const auto&) { find(); }))

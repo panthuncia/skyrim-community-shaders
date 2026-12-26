@@ -56,6 +56,7 @@ namespace DCLF::Features::Shadows::Native
 		{
 			const RE::BSShadowLight* light = nullptr;
 			std::uint32_t resolution = 0;
+			bool copies = false;  // the volumetric lighting copies were drawn with the maps
 			std::uint64_t snapshot = 0;
 			std::array<Map, 3> maps{};
 		};
@@ -193,7 +194,7 @@ namespace DCLF::Features::Shadows::Native
 	}
 
 	SunReuse ReuseSun(const RE::BSShadowLight* a_light, const Snapshot::CameraView& a_drawn, Sun::SunFrame& a_board, CascadeTransforms& a_transforms,
-		std::uint32_t a_transformCount)
+		std::uint32_t a_transformCount, bool a_copies)
 	{
 		SunReuse result;
 		auto& state = Maps();
@@ -211,10 +212,11 @@ namespace DCLF::Features::Shadows::Native
 		using enum Snapshot::Event;
 		const bool jumped = state.snapshot != snapshot->id && (snapshot->events.Has(LoadStarted) || snapshot->events.Has(FirstAfterLoad) || snapshot->events.Has(Teleport));
 		state.snapshot = snapshot->id;
-		if (jumped || state.light != a_light || state.resolution != fit.resolution)
+		if (jumped || state.light != a_light || state.resolution != fit.resolution || state.copies != a_copies)
 			ForgetSunMaps();
 		state.light = a_light;
 		state.resolution = fit.resolution;
+		state.copies = a_copies;
 
 		const std::uint32_t count = (std::min)({ a_board.count, a_transformCount, static_cast<std::uint32_t>(state.maps.size()) });
 		std::array<Range, 3> slices{};

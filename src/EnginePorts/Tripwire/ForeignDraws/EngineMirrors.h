@@ -1,8 +1,8 @@
 #pragma once
 
 // The engine's textures other plugins bind on the side device (ForeignDraws). The side device shares no D3D11
-// objects with native, so an engine handle used to become null there. Each engine texture a plugin binds gets a mirror instead:
-// a texture both devices use (SideDevice::Backend::MakeMirror), into which native copies the engine texture at the present that
+// objects with native, so an engine handle means nothing there. Each engine texture a plugin binds gets a mirror instead: a
+// texture both devices use (SideDevice::Backend::MakeMirror), into which native copies the engine texture at the present that
 // runs the plugin's lists, before the side device runs them. A plugin's draw then reads the frame's own depth or colour.
 //
 // Why a copy and not the engine's own image: the engine's targets move between layouts through the frame and are versioned, the
@@ -76,6 +76,9 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 	 * so the side device's submission reads it. A mirror whose engine texture changed shape since it was made is skipped.
 	 */
 	void Refresh(std::span<const MirrorPtr> a_mirrors);
+
+	/** @brief The present: lets go of the views plugins made on mirrors and released since. */
+	void DropUnheldViews();
 
 	/** @brief Brackets the side device's use of a_mirrors on its immediate context (D3D11On12 acquires and releases them). */
 	void BeginUse(SideDevice::Backend& a_side, std::span<const MirrorPtr> a_mirrors);

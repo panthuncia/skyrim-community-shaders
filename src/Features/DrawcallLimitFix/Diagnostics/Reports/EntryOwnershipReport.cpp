@@ -5,6 +5,7 @@
 #include "SceneRenderer/Handoff/EntryOwnership.h"
 #include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Observe/ReportSchedule.h"
+#include "Utils/Clocks.h"
 
 namespace DCLF::Reports
 {
@@ -28,7 +29,7 @@ namespace DCLF::Reports
 				"({} with a node without a mirror record), {} pool gatherings, switches read whole on {} frames and from {} events' entries; updated on {} of {} "
 				"frames, {:.3f} ms a frame",
 				c.entries, c.owned, c.waiting, rejected, reasons.empty() ? "none" : reasons, c.admitted, c.plans, c.plansUnrecorded, c.compactions, c.switchesReadWhole,
-				c.switchEntriesRead, c.updatedFrames, c.frames, c.ticks * MsPerTick() / std::max<double>(static_cast<double>(c.updatedFrames), 1.0));
+				c.switchEntriesRead, c.updatedFrames, c.frames, Util::TicksToMs(c.ticks) / std::max<double>(static_cast<double>(c.updatedFrames), 1.0));
 		}
 		Extensions::ReportLinesAt(Api::ReportPoint::EntryOwnership, a_frame);
 	}

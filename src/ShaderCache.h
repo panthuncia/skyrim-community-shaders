@@ -144,15 +144,6 @@ namespace SIE
 	};
 }
 
-template <>
-struct std::hash<SIE::ShaderCompilationTask>
-{
-	std::size_t operator()(const SIE::ShaderCompilationTask& task) const noexcept
-	{
-		return task.GetId();
-	}
-};
-
 struct TaskPriorityLess
 {
 	bool operator()(const SIE::ShaderCompilationTask& a, const SIE::ShaderCompilationTask& b) const
@@ -316,7 +307,7 @@ namespace SIE
 		bool IsDiskCache() const;
 		/** Sets whether the persistent disk cache is enabled. */
 		void SetDiskCache(bool value);
-		/** @brief Deletes the shader store and everything else in the on-disk cache folder, so every shader compiles again. */
+		/** @brief Deletes the shader store, so every shader compiles again. */
 		void DeleteDiskCache();
 		/** @brief True after a user action cleared every shader, until the menu banner is dismissed. */
 		bool IsRecachePending() const { return recachePending; }
@@ -355,8 +346,18 @@ namespace SIE
 		 */
 		bool ShaderModifiedSince(const std::string& a_type, system_clock::time_point a_current);
 
+		/** @brief Drops every shader and tells the features, whose ClearShaderCache changes state of the render side. Render owner. */
 		void Clear();
+		/** @brief Clear at the end of the frame, for other threads. Any thread. */
+		void RequestClear() { clearRequested.store(true, std::memory_order_release); }
+		/**
+		 * @brief Changes what shaders compile with: stops the compile jobs, calls activate, then clears. Render owner. While jobs still
+		 * run, that happens at the end of a later frame, and frames keep the old shaders until then. A call before it is done is
+		 * ignored, so call it each frame until activate ran.
+		 */
 		void Reload(const std::function<void()>& activate);
+		/** @brief Render owner, after each present: a requested clear, and a reload whose compile jobs have ended. */
+		void ServiceFrameEnd();
 		void Clear(RE::BSShader::Type a_type);
 		/**
    		* @brief Clears and marks shaders for recompilation based on the given path.
@@ -399,10 +400,6 @@ namespace SIE
 		/// @brief Source files may have changed, so the next builds must read them again.
 		///        A feature calls this before it recompiles its own shaders.
 		void ReloadShaderSources();
-
-		static std::string GetDefinesString(const RE::BSShader& shader, uint32_t descriptor);
-		/** @brief Returns the engine and feature defines for compiling a matching shader technique. */
-		static std::vector<std::pair<const char*, const char*>> GetTechniqueDefines(const RE::BSShader& shader, uint32_t descriptor);
 
 		/**
 		 * @brief The preprocessor defines a permutation is compiled with (without the developer-mode
@@ -499,19 +496,10 @@ namespace SIE
 			MTLandLODBlend = 19,
 		};
 
-		/** @brief Lighting pass enum of the first technique (None, no flags). */
-		static constexpr uint32_t LightingTechniqueStart = 0x4800002D;
-
 		/** @brief Decodes the lighting technique from a Lighting shader descriptor. */
 		static constexpr LightingShaderTechniques GetLightingTechnique(uint32_t a_descriptor)
 		{
 			return static_cast<LightingShaderTechniques>(SShaderCache::GetTechnique(a_descriptor));
-		}
-
-		/** @brief Decodes the lighting technique from a Lighting shader pass enum. */
-		static constexpr LightingShaderTechniques GetLightingPassTechnique(uint32_t a_passEnum)
-		{
-			return GetLightingTechnique(a_passEnum - LightingTechniqueStart);
 		}
 
 		enum class LightingShaderFlags
@@ -580,12 +568,6 @@ namespace SIE
 			RenderDepth = 8,
 			TruePbr = 9,
 		};
-
-		/** @brief Decodes the grass technique from a Grass shader descriptor. */
-		static constexpr GrassShaderTechniques GetGrassTechnique(uint32_t a_descriptor)
-		{
-			return static_cast<GrassShaderTechniques>(a_descriptor & 0b1111);
-		}
 
 		enum class GrassShaderFlags
 		{
@@ -707,10 +689,14 @@ namespace SIE
 		bool useFileWatcher = false;
 		bool recachePending = false;
 
-		std::stop_source ssource;
 		CompilationSet compilationSet;
-		// The compile jobs' scope, made at the first dispatch. StopCompilation and Reload cancel it; Reload makes a new one. Under
-		// compilationSet.compilationMutex, with compilationStopped.
+		/** @brief Finishes pendingReload once no compile job is queued or running. */
+		void FinishReload();
+
+		std::function<void()> pendingReload;  // Reload's activate until it ran. Render owner
+		std::atomic<bool> clearRequested{ false };
+		// The compile jobs' scope, made at the first dispatch. StopCompilation and Reload cancel it; after a reload a new one is made.
+		// Under compilationSet.compilationMutex, with compilationStopped.
 		org::async::Scope compileScope;
 		bool compilationStopped = false;
 		ankerl::unordered_dense::map<std::string, ShaderCacheResult> shaderMap{};
@@ -745,14 +731,11 @@ namespace SIE
 		 * @param filePath The path of the shader file to update.
 		 * @param cache Reference to the shader cache to update.
 		 * @param clearCache A boolean flag indicating whether the entire cache should be cleared.
-		 * @param fileDone A boolean flag that signals whether the update process is done for the current file.
 		 *
 		 * @note The function only processes files with an ".hlsl" extension and ignores directories.
 		 * It assumes case-insensitive handling for shader types and extensions.
-		 *
-		 * @return Void. Updates internal state and modifies `clearCache` and `fileDone` by reference.
 		 */
-		void UpdateCache(const std::filesystem::path& filePath, SIE::ShaderCache* cache, bool& clearCache, bool& retFlag);
+		void UpdateCache(const std::filesystem::path& filePath, SIE::ShaderCache* cache, bool& clearCache);
 		void processQueue();
 		void handleFileAction(efsw::WatchID, const std::string& dir, const std::string& filename, efsw::Action action, std::string) override;
 

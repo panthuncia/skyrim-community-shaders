@@ -58,7 +58,7 @@ namespace RenderGraph::Engine::Buffers
 			* @brief The ring's memory: ORG's choice for buffers the host writes every frame (video memory with resizable BAR, else
 			* upload memory, where D3D11 drivers keep dynamic buffers too).
 			*/
-			rhi::HeapType RingHeap(org::GraphHost&)
+			rhi::HeapType RingHeap()
 			{
 				return org::FrameArena::DeviceUploadHeap();
 			}
@@ -67,13 +67,12 @@ namespace RenderGraph::Engine::Buffers
 		std::optional<Backing> MakeBacking(const D3D11_BUFFER_DESC& a_desc, const char* a_name)
 		{
 			auto& runtime = RenderGraphRuntime::Get();
-			auto* host = runtime.Host();
-			if (!runtime.IsActive() || !host || !a_desc.ByteWidth)
+			if (!runtime.IsActive() || !runtime.Host() || !a_desc.ByteWidth)
 				return std::nullopt;
 			try {
 				org::Resource::ScopedECSRegistrationSuppression suppressECS;
 				const std::uint64_t bytes = WholeWords(a_desc.ByteWidth);
-				auto buffer = org::Buffer::CreateShared(rhi::ContentLifetime::Transient, RingHeap(*host), bytes);
+				auto buffer = org::Buffer::CreateShared(rhi::ContentLifetime::Transient, RingHeap(), bytes);
 				buffer->SetName(a_name);
 				void* data = nullptr;
 				auto api = buffer->GetAPIResource();
@@ -218,9 +217,9 @@ namespace RenderGraph::Engine::Buffers
 			counters.servedBy[static_cast<std::size_t>(a_creator)].fetch_add(1, std::memory_order_relaxed);
 		}
 
-		winrt::com_ptr<ID3D11Buffer> MakeStatic(detail::Creator a_creator, const D3D11_BUFFER_DESC& a_desc, const void* a_contents)
+		winrt::com_ptr<ID3D11Buffer> MakeStatic(detail::Creator a_creator, const D3D11_BUFFER_DESC& a_desc, const void* a_contents, std::uintptr_t a_maker)
 		{
-			auto item = MakeItem(a_creator, a_desc, a_contents, creatingFor);
+			auto item = MakeItem(a_creator, a_desc, a_contents, a_maker);
 			if (!item)
 				return nullptr;
 			auto view = detail::GeometryView(a_desc, std::move(item));
@@ -256,12 +255,12 @@ namespace RenderGraph::Engine::Buffers
 				const Tripwire::ForeignDraws::OuterCaller outer(_ReturnAddress());
 				const auto creator = creating;
 				if (creator != detail::Creator::kCount && a_buffer && a_desc && IsStaticGeometry(*a_desc, a_data)) {
-					if (auto made = MakeStatic(creator, *a_desc, a_data->pSysMem)) {
-						detail::CensusBuffer(creator, true);
+					if (auto made = MakeStatic(creator, *a_desc, a_data->pSysMem, creatingFor)) {
+						detail::CensusBuffer(true);
 						*a_buffer = made.detach();
 						return S_OK;
 					}
-					detail::CensusBuffer(creator, false);
+					detail::CensusBuffer(false);
 					detail::GetCounters().fallbacks.fetch_add(1, std::memory_order_relaxed);
 				}
 				const HRESULT result = func(a_this, a_desc, a_data, a_buffer);
@@ -285,7 +284,7 @@ namespace RenderGraph::Engine::Buffers
 	winrt::com_ptr<ID3D11Buffer> CreateOwnGeometry(bool a_index, const void* a_data, std::uint32_t a_bytes)
 	{
 		const D3D11_BUFFER_DESC desc{ .ByteWidth = a_bytes, .Usage = D3D11_USAGE_DEFAULT, .BindFlags = static_cast<UINT>(a_index ? D3D11_BIND_INDEX_BUFFER : D3D11_BIND_VERTEX_BUFFER) };
-		return MakeStatic(detail::Creator::SkinMesh, desc, a_data);
+		return MakeStatic(detail::Creator::SkinMesh, desc, a_data, 0);
 	}
 
 	void InstallGameHooks()

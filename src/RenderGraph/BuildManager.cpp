@@ -3,7 +3,6 @@
 #include "Diagnostics/History/History.h"
 #include "Diagnostics/History/MenuTimes.h"
 #include "RenderGraph/Async/Lanes.h"
-#include "RenderGraph/CensusWindow.h"
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/Recipe.h"
 #include "RenderGraph/HostHooks.h"
@@ -81,8 +80,9 @@ namespace RenderGraph
 				});
 			}
 		};
-		a_desc.isSteadyState = [] { return steadyBuilds = CensusWindow::Current() == CensusWindow::Kind::World; };
-		a_desc.steadyStateName = "first world frame";
+		// Asked at each frame's end until it answers true, so the first present ends the setup.
+		a_desc.isSteadyState = [] { return steadyBuilds = true; };
+		a_desc.steadyStateName = "first present";
 		a_desc.observer = &Observer();
 		a_desc.log = [](org::services::BuildLogLevel a_level, std::string_view a_line) {
 			if (a_level != org::services::BuildLogLevel::Info)

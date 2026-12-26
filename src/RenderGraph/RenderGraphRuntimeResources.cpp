@@ -9,15 +9,6 @@ bool RenderGraphRuntime::DescribeResource(IUnknown* a_object, NativeResourceInfo
 	return impl && RenderGraph::Engine::Native::DescribeResource(a_object, a_info);
 }
 
-bool RenderGraphRuntime::DescribeResources(std::span<IUnknown* const> a_objects, std::span<NativeResourceInfo> a_infos, std::span<HRESULT> a_results)
-{
-	if (!impl || a_infos.size() != a_objects.size() || a_results.size() != a_objects.size())
-		return false;
-	for (std::size_t i = 0; i < a_objects.size(); ++i)
-		a_results[i] = RenderGraph::Engine::Native::DescribeResource(a_objects[i], a_infos[i]) ? S_OK : E_INVALIDARG;
-	return true;
-}
-
 winrt::com_ptr<ID3D11Buffer> RenderGraphRuntime::WrapBuffer(org::Resource& a_buffer, const D3D11_BUFFER_DESC& a_desc)
 {
 	if (!IsActive())

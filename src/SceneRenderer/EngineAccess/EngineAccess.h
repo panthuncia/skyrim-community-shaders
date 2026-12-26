@@ -11,6 +11,7 @@
 #include <memory>
 
 #include "Snapshot/EngineReads.h"
+#include "Utils/Clocks.h"
 #include "Utils/Runtime.h"
 
 namespace SceneRenderer::Engine
@@ -92,17 +93,6 @@ namespace SceneRenderer::Engine
 		operator std::uintptr_t() const { return Get(); }
 	};
 
-	/** @brief Whether the instruction at a_address is a CALL rel32 to a_target, as reverse engineered. */
-	inline bool CallsTo(std::uintptr_t a_address, std::uintptr_t a_target)
-	{
-		const auto* bytes = reinterpret_cast<const std::uint8_t*>(a_address);
-		if (bytes[0] != 0xE8)
-			return false;
-		std::int32_t displacement = 0;
-		std::memcpy(&displacement, bytes + 1, sizeof(displacement));
-		return a_address + 5 + static_cast<std::intptr_t>(displacement) == a_target;
-	}
-
 	/** @brief A module global at a_offset. */
 	template <class T>
 	T& Global(std::uintptr_t a_offset)
@@ -120,9 +110,7 @@ namespace SceneRenderer::Engine
 	/** @brief The performance counter, for the hooks' timings. */
 	inline std::int64_t Now()
 	{
-		LARGE_INTEGER value{};
-		QueryPerformanceCounter(&value);
-		return value.QuadPart;
+		return Util::ClockTicks();
 	}
 
 	/**
@@ -143,7 +131,6 @@ namespace SceneRenderer::Engine
 		inline constexpr Offset kSceneLists{ { 415017 }, { 528072 } };              // BSTArray<NiPointer<NiAVObject>>*: the scene lists
 		inline constexpr Offset kExtraList{ { 415020 }, { 528075 } };               // BSTArray<NiPointer<NiAVObject>>: culled by the first list job only
 		inline constexpr Offset kListProcesses{ { 415022 }, { 528077 } };           // BSGeometryListCullingProcess**: one per scene list
-		inline constexpr Offset kDrawWorldEye{ { 415027 }, { 528082 } };            // Main::DrawWorld's camera position (float[3])
 		inline constexpr Offset kWorldSceneGraph{ { 415032 }, { 528087 } };         // the world scene graph; its camera at +0x128
 		inline constexpr Offset kSunOff{ { 415040 }, { 528095 } };                  // bool: the sun does not draw (no full-frustum cull, no cascades)
 		inline constexpr Offset kFadeTypeDivisors{ { 390867 }, { 513143 } };        // float per LOD type (+0x153 & 0xF): the LOD factor's divisor
@@ -166,9 +153,7 @@ namespace SceneRenderer::Engine
 		inline constexpr Offset kFocusShadows{ { 390932 }, { 513201 } };            // byte, 0x142032fd0: the focus shadows setting
 		inline constexpr Offset kShadowLightCount{ { 415036 }, { 528091 } };        // std::uint32_t, 0x14338c904: gLastFrameEnabledShadowCasterLightsCount2
 		inline constexpr Offset kShadowInsideMask{ { 415038 }, { 528093 } };        // std::uint32_t, 0x14338c90c: the shadow lights whose sphere holds the camera
-		inline constexpr Offset kLodFadeCutoff{ { 415264 }, { 528316 } };           // float, 0x1433dcfac: the shadow lights' UpdateCamera lodFade cutoff
 		inline constexpr Offset kTlsIndex{ { 415542 }, { 528600 } };                // std::uint32_t, 0x1435f0878: the executable's TLS index
-		inline constexpr Offset kTransformToMatrix{ { 106462 }, { 99814 } };        // FUN_1414aaf10: an NiTransform as the shaders' row-major matrix
 		inline constexpr Offset kLightingShader{ { 415094 }, { 528150 } };          // BSLightingShader*: the instance its constructor writes
 		inline constexpr Offset kImageSpaceManager{ { 414660 }, { 527731 } };       // ImageSpaceManager*; the HDR multiplier at +0xe0
 		inline constexpr Offset kHighDetailRange{ { 390958 }, { 513218 } };         // float[4]: the loaded grid's centre and half extents (FUN_141480ab0)
@@ -181,23 +166,11 @@ namespace SceneRenderer::Engine
 		inline constexpr Offset kMaterialDatabaseLock{ { 415284 }, { 528338 } };    // BSSpinLock, 0x1435ef070: held by the database's take and release
 		inline constexpr Offset kFloatControllerTargets{ { 415317 }, { 528371 } };  // std::uint32_t per type: the float controller's material float index
 		inline constexpr Offset kColorControllerTargets{ { 415344 }, { 528398 } };  // std::uint32_t per type: the colour controller's material byte offset
-
-		// The feature's hook sites, each checked with CallsTo before it is patched.
-		inline constexpr Offset kRenderPassImmediately{ { 107644 }, { 100854 } };              // what it calls: BSBatchRenderer::RenderPassImmediately
-		inline constexpr Offset kStagesReset{ { 69510 }, { 68163 } };                          // Main::Update's first call's function (its only caller)
-		inline constexpr Offset kCellAnimationsCall{ { 39067, 0xa2 }, { 38111, 0xaa } };       // the cell animations job's update call (FUN_1406d29d0, FUN_140640300)
-		inline constexpr Offset kCellAnimationsUpdate{ { 13291 }, { 13151 } };                 // what it calls: TES's animated references' update (TES, time)
-		inline constexpr Offset kAnimatedObjectsCall{ { 39100, 0x32 }, { 38143, 0x32 } };      // the "Animated cell object update" job's update call (FUN_1406d3770, FUN_140640fc0)
-		inline constexpr Offset kAnimatedObjectsUpdate{ { 36998 }, { 36022 } };                // what it calls: the animated objects' updates, queued on its job group
-		inline constexpr Offset kAnimatedObjectsWaitCall{ { 39100, 0x52 }, { 38143, 0x52 } };  // the job's wait for its group (after the group's start)
-		inline constexpr Offset kAnimatedObjectsWait{ { 69353 }, { 67992 } };                  // what it calls: the job group's wait
-		inline constexpr Offset kUpdateSkinInstance{ { 77461 }, { 75655 } };                   // FUN_140e4ff90(skin, world): a skin instance's palette update
-		inline constexpr Offset kFrameCounter{ { 411489 }, { 525008 } };                       // std::uint32_t gFrameCounter: Renderer::End (0x140e4482b) increments it
-		inline constexpr Offset kParabolaRadius{ { 391879 }, { 513818 } };                     // float: the paraboloid shadow map's radius (ParabolaParam.x's inverse)
-		inline constexpr Offset kParabolaSide{ { 391880 }, { 513819 } };                       // float: ParabolaParam.y
-		inline constexpr Offset kDepthBiasEnabled{ { 390939 }, { 513197 } };                   // byte: ToggleDepthBias (read by FUN_1414b3bb0)
-		inline constexpr Offset kCameraDepthRange{ { 388951 }, { 524904 } };                   // float[2]: the camera state's depth range (FUN_140e57e10)
-		inline constexpr Offset kMatrixMultiply{ { 109815 }, { 102357 } };                     // the engine's 4x4 multiply (out, a, b)
+		inline constexpr Offset kStagesReset{ { 69510 }, { 68163 } };               // Main::Update's first call's function (its only caller)
+		inline constexpr Offset kUpdateSkinInstance{ { 77461 }, { 75655 } };        // FUN_140e4ff90(skin, world): a skin instance's palette update
+		inline constexpr Offset kFrameCounter{ { 411489 }, { 525008 } };            // std::uint32_t gFrameCounter: Renderer::End (0x140e4482b) increments it
+		inline constexpr Offset kParabolaSide{ { 391880 }, { 513819 } };            // float: ParabolaParam.y
+		inline constexpr Offset kDepthBiasEnabled{ { 390939 }, { 513197 } };        // byte: ToggleDepthBias (read by FUN_1414b3bb0)
 	}
 
 	/**
@@ -360,8 +333,8 @@ namespace SceneRenderer::Engine
 
 	inline bool SwitchSelects(const RE::NiSwitchNode& a_switch, const RE::NiAVObject* a_child)
 	{
-		// NiSwitchNode::OnVisible (AE 140d29700) brings a newly selected child up to date in the cull, after this walk read its transforms.
-		// So leave it native for that frame.
+		// NiSwitchNode::OnVisible (AE 140d29700) brings a newly selected child up to date in the cull, after this walk read its transforms. So it
+		// does not count as selected for that frame.
 		const auto selection = SelectionOf(a_switch, ReadSwitch(a_switch));
 		return selection.child && selection.child == a_child && selection.current;
 	}

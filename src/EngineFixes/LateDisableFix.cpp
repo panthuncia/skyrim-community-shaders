@@ -1,6 +1,7 @@
 #include "LateDisableFix.h"
 
 #include "EnginePorts/CodeCheck.h"
+#include "Utils/VersionedRelocation.h"
 
 namespace
 {
@@ -19,11 +20,11 @@ namespace
 
 void LateDisableFix::Install()
 {
-	if (REL::Module::IsVR()) {
-		logger::info("[Engine Fixes] {} not applied: no verified VR addresses", GetName());
+	const auto site = REL::RelocationID(36016, 36991).address() + REL::Relocate(0xF81, 0x1128);
+	const auto target = Util::VersionedRelocation::GetCallTarget(site);
+	if (target != REL::RelocationID(36279, 37268).address() && !(target && RenderGraph::Engine::CodeCheck::IsHook(target))) {
+		logger::warn("[Engine Fixes] {} not applied: unexpected code at the task queue's Disable (another mod or an unverified runtime)", GetName());
 		return;
 	}
-	const auto site = REL::RelocationID(36016, 36991).address() + REL::Relocate(0xF81, 0x1128);
-	RenderGraph::Engine::CodeCheck::RequireChainedCall("late disable fix", "the task queue's Disable", site, REL::RelocationID(36279, 37268).address());
 	stl::write_thunk_call<DisableTask>(site);
 }

@@ -372,7 +372,7 @@ namespace DCLF
 					Features::Shadows::Native::FocusHost(*candidate, *camera);
 				}
 			}
-			Features::Shadows::Native::KeepLocal(*const_cast<RE::BSShadowLight*>(light), *camera, kept);
+			Features::Shadows::Native::KeepLocal(*const_cast<RE::BSShadowLight*>(light), *camera);
 			// The engine writes the light into one slot but its Accumulate takes one per hemisphere or cascade.
 			// The extra slots keep stale contents, so they are null here.
 			auto* shadowLight = const_cast<RE::BSShadowLight*>(light);

@@ -74,7 +74,7 @@ namespace FrameAnchors
 			"EngineDepthCopy",
 			// Runs once per Scaleform segment the graph draws, plus one per D3D11 part.
 			"Interface",
-			// Runs once per ImageSpace batch or effect call. ImageSpace.cpp's kScopeRuns has the counts.
+			// Runs once per ImageSpace batch or effect call.
 			"ImageSpace",
 			// Runs a frame: the world's shadow masks, the water mask, the water, a menu scene's shadow masks and the screen blood.
 			"EngineDraws",
@@ -92,8 +92,6 @@ namespace FrameAnchors
 		// Earlier steps only stage values. The last step commits them and submits the stage's one ticket.
 		constexpr std::uint32_t kDeclared = RenderGraph::Frame::kSegments;
 		constexpr std::uint32_t kMaxSteps = static_cast<std::uint32_t>(Table::kMaxSteps);
-		// Each step that reads CS's shared constants uploads them at its own point.
-		static_assert(kMaxSteps <= SharedConstants::kUploadPoints, "a stage's steps need an upload point each");
 		using Step = Table::Step;
 		/** @brief A stage's steps, a bit each. */
 		using StepMask = std::uint64_t;
@@ -230,24 +228,13 @@ namespace FrameAnchors
 			std::uint64_t switchedSerial = 0;  // the last requested key whose build switched in
 		};
 
-		/** @brief D3D11 textures dropped on any thread, released later on the render thread. */
-		struct RetiredTextures
-		{
-			std::mutex mutex;
-			std::vector<winrt::com_ptr<ID3D11Texture2D>> textures;
-			std::atomic<bool> any{ false };
-		};
-
-		/** @brief The D3D11 textures waiting for the render thread. Never destroyed. */
-		RetiredTextures& Retired();
-
 		/**
 		* @brief An image's graph slot. An id import lives while an id names it. A new texture of the same shape is its next version.
 		* A loose slot, from ShareImage before any id import, lives while its holders hold it. Each version owns this entry.
 		*/
 		struct EngineImport
 		{
-			winrt::com_ptr<ID3D11Texture2D> texture;         // the current version's D3D11 texture
+			winrt::com_ptr<ID3D11Texture2D> texture;         // the current version's texture handle, which any thread may let go
 			std::shared_ptr<org::VersionedTexture> slot;     // an id import's
 			std::weak_ptr<org::VersionedTexture> looseSlot;  // a loose one's
 			std::string id;                                  // the id (or the loose holder's name) it was made under, for the logs
@@ -259,21 +246,6 @@ namespace FrameAnchors
 			bool ownsBacking = false;  // the anchors imported it (retired when they let go), else another owner's (native's), which only loses the slot
 
 			std::shared_ptr<org::VersionedTexture> Slot() const { return slot ? slot : looseSlot.lock(); }
-
-			EngineImport() = default;
-			EngineImport(const EngineImport&) = default;
-			EngineImport& operator=(const EngineImport&) = default;
-
-			/** @brief Sends the D3D11 texture to the render thread, since the last owner may drop it on any thread. */
-			~EngineImport()
-			{
-				if (!texture)
-					return;
-				auto& retired = Retired();
-				const std::lock_guard lock(retired.mutex);
-				retired.textures.push_back(std::move(texture));
-				retired.any.store(true, std::memory_order_release);
-			}
 		};
 
 		/** @brief One pass of the build. The client keeps the desc alive. */
@@ -330,17 +302,6 @@ namespace FrameAnchors
 			std::array<StepMask, kDeclared> steps{};
 		};
 
-		/**
-		* @brief Gates of a registration that left the graphs. Older graphs still hold its passes and replay them,
-		* so the gates stay alive while those graphs run. Each stage's staging run is zeroed at its start, so the gates read closed.
-		*/
-		struct RetiredGates
-		{
-			std::vector<std::shared_ptr<RenderGraph::RunGate>> gates;
-			StageMask stages = 0;      // the stages that held its passes (StagesHolding)
-			std::uint64_t serial = 0;  // the first snapshot without them
-		};
-
 		/** @brief The anchors' state. Render thread, except the snapshot and built serials, which builds also touch. */
 		struct State
 		{
@@ -354,7 +315,6 @@ namespace FrameAnchors
 			std::map<std::string, std::shared_ptr<EngineImport>, std::less<>> imports;  // by graph id. Ids of one image share an entry
 			std::vector<std::weak_ptr<EngineImport>> loose;                             // the owners of ShareImage's slots no id names
 			std::uint64_t serial = 0;                                                   // bumped by every Publish
-			std::vector<RetiredGates> retired;
 			std::atomic<std::shared_ptr<const Snapshot>> snapshot;
 			// The stages with an epoch in the frame: all of them once AddToFrame ran.
 			std::array<bool, kDeclared> declaredEpochs{};
@@ -372,7 +332,7 @@ namespace FrameAnchors
 			std::array<KeyUse, kDeclared> keyUse;
 			std::uint64_t keySerial = 0;
 			bool describingKey = false;  // BeginFrame is describing a stage's key
-			// While a client's rows are described for a frame: the build's key the frame is described against, and the client (KeyHasRow).
+			// While a client's rows are described for a frame: the build's key the frame is described against, and the client.
 			const BuildKey* describingAgainst = nullptr;
 			const ClientDesc* describingClient = nullptr;
 			// Each stage's frame inputs, staged by its taps until the commit. stagedFrame is 0 when nothing is staged. Render owner.
@@ -407,16 +367,11 @@ namespace FrameAnchors
 			std::array<std::uint64_t, kDeclared> worldEndedFrame{};
 			// Taps so far of each step in the held run. Reset when the frame's first tap takes the ticket.
 			std::array<std::array<std::uint32_t, kMaxSteps>, kDeclared> stepTaps{};
-			std::uint32_t tapInstance = 0;                   // the instance the commits running now write (TapInstance)
-			std::atomic<bool> stagesOpen{ false };           // a stage holds uncommitted values. Lets BeforeGpuWork check without the mutex
-			std::atomic<std::uint32_t> stagesOpenMask{ 0 };  // a bit per declared segment, for the residue census
-			// A stage commit is submitting its block. The census does not count that submission.
+			std::uint32_t tapInstance = 0;          // the instance the commits running now write (TapInstance)
+			std::atomic<bool> stagesOpen{ false };  // a stage holds uncommitted values. Lets BeforeGpuWork check without the mutex
+			// A stage commit is submitting its block, which is no other work.
 			std::atomic<bool> submittingStage{ false };
-			// GPU work submitted between a stage's first tap and its commit, by reason. It runs ahead of the stage's work on the GPU.
-			std::vector<std::pair<const char*, std::uint64_t>> insideHeld;
-			std::uint64_t insideHeldLines = 0;
-			// The epoch whose run was already counted. Its submission calls BeforeGpuWork again, which then counts nothing. UINT32_MAX for none.
-			std::uint32_t insideHeldCounted = UINT32_MAX;
+			std::uint64_t insideHeldLines = 0;  // BeforeGpuWork's warnings so far
 		};
 
 		using RenderGraph::Frame::SegmentFields;
@@ -434,12 +389,10 @@ namespace FrameAnchors
 		bool SameClient(const std::shared_ptr<const ClientDesc>& a_built, const std::shared_ptr<const ClientDesc>& a_desc);
 		bool PointEnded(std::uint32_t a_declared);
 		std::uint32_t EpochOfDeclared(std::uint32_t a_declared);
-		std::array<std::uint64_t, 4> RowsOf(const ClientDesc& a_client);
 		std::pair<bool, std::array<std::uint64_t, 4>> KeyPart(const BuildKey* a_key, const ClientDesc& a_client, std::size_t a_hint = SIZE_MAX);
 		std::string DiffKeys(const BuildKey* a_before, const BuildKey* a_after, const std::vector<std::shared_ptr<const ClientDesc>>& a_clients);
 		bool KeyCovers(const BuildKey* a_outer, const BuildKey* a_inner, const std::vector<std::shared_ptr<const ClientDesc>>& a_clients);
 		bool KeyProvisional(const BuildKey* a_key, const std::vector<std::shared_ptr<const ClientDesc>>& a_clients);
-		void ServiceRetiredTextures();
 		State& Anchors();
 		std::unique_lock<std::recursive_mutex> Guard();
 		Client* FindClient(State& a_state, std::string_view a_id);
@@ -447,7 +400,6 @@ namespace FrameAnchors
 		std::uint32_t DeclaredOfAnchor(const State& a_state, std::uint32_t a_index);
 		void Publish(State& a_state);
 		void Rebuild(State& a_state, StageMask a_stages, std::string_view a_reason, bool a_structural = false);
-		void PruneRetired(State& a_state);
 		StageMask HeldStages(Client& a_client);
 		bool WaitsToJoin(const State& a_state, Client& a_client);
 		std::string IdsOf(const std::vector<std::shared_ptr<const ClientDesc>>& a_clients);

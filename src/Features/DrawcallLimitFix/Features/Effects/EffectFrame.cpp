@@ -23,15 +23,17 @@ namespace DCLF::Features::Effects
 	namespace
 	{
 		/** @brief Far, near and far - near, as SetupTechnique (0x1414ea2c0) passes them for a Soft pass. */
-		std::array<float, 4> SampleEffectCamera()
+		void SampleEffectCamera(float (&a_out)[4])
 		{
 			namespace WorldPass = ::RenderGraph::Engine::Native::WorldPass;
 			// RenderWorld: the world camera StartAccumulating made current, its far plane nearer inside a depth shift window.
-			if (const auto planes = WorldPass::CurrentCameraPlanes())
-				return { (*planes)[1], (*planes)[0], (*planes)[1] - (*planes)[0], 0.0f };
 			// Elsewhere: the world camera.
-			const auto world = WorldPass::CameraPlanes(false);
-			return { world[1], world[0], world[1] - world[0], 0.0f };
+			const auto current = WorldPass::CurrentCameraPlanes();
+			const auto planes = current ? *current : WorldPass::CameraPlanes(false);
+			a_out[0] = planes[1];
+			a_out[1] = planes[0];
+			a_out[2] = planes[1] - planes[0];
+			a_out[3] = 0.0f;
 		}
 
 		/** @brief Weapon blood's AlphaTestRef.yz globals (0x1433dccf0, 0x1433dccf4), written only by BSTempEffectWeaponBlood. Game side. */
@@ -89,16 +91,10 @@ namespace DCLF::Features::Effects
 			return row;
 		}
 
-		std::array<float, 4> SampleEffectLight() { return GameRow(kLightRow); }
-
-		std::array<float, 4> SampleEffectBlood() { return GameRow(kBloodRow); }
-
-		std::array<float, 4> SampleEffectCloudLight() { return GameRow(kCloudLightRow); }
-
-		template <std::array<float, 4> (*Sample)()>
-		void SampleRow(float (&a_out)[4])
+		template <std::uint32_t kRow>
+		void SampleGameRow(float (&a_out)[4])
 		{
-			const auto value = Sample();
+			const auto value = GameRow(kRow);
 			static_assert(sizeof(value) == sizeof(a_out));
 			std::memcpy(a_out, value.data(), sizeof(a_out));
 		}
@@ -115,10 +111,10 @@ namespace DCLF::Features::Effects
 	{
 		gameSlot = a_context.RegisterFrameGlobals({ .name = "effect rows", .floats = kGameFloats, .capture = &CaptureGameRows });
 		// Latched in row order regardless of registration order.
-		a_context.RegisterFrameConstantRow({ "effect camera", kEffectCameraFrameRow, &SampleRow<&SampleEffectCamera> });
-		a_context.RegisterFrameConstantRow({ "effect light", kEffectLightFrameRow, &SampleRow<&SampleEffectLight> });
-		a_context.RegisterFrameConstantRow({ "effect blood", kEffectBloodFrameRow, &SampleRow<&SampleEffectBlood> });
-		a_context.RegisterFrameConstantRow({ "effect cloud light", kEffectCloudLightFrameRow, &SampleRow<&SampleEffectCloudLight> });
+		a_context.RegisterFrameConstantRow({ "effect camera", kEffectCameraFrameRow, &SampleEffectCamera });
+		a_context.RegisterFrameConstantRow({ "effect light", kEffectLightFrameRow, &SampleGameRow<kLightRow> });
+		a_context.RegisterFrameConstantRow({ "effect blood", kEffectBloodFrameRow, &SampleGameRow<kBloodRow> });
+		a_context.RegisterFrameConstantRow({ "effect cloud light", kEffectCloudLightFrameRow, &SampleGameRow<kCloudLightRow> });
 		a_context.RegisterFrameTexture({ .name = "effect soft depth", .textureRegister = kSoftDepthRegister, .view = &SoftDepthView, .graphResources = { TerrainBlendingPasses::kBlendedDepthId } });
 	}
 }

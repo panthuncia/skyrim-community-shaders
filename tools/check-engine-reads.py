@@ -38,7 +38,7 @@ BASELINE = ROOT / "tools" / "engine-reads-baseline.json"
 _spec = importlib.util.spec_from_file_location("check_game_writes", ROOT / "tools" / "check-game-writes.py")
 _game_writes = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_game_writes)
-mask = _game_writes.mask
+strip_code = _game_writes.strip_code
 
 # The files that define the ways in.
 SKIPPED = {
@@ -86,7 +86,7 @@ def raw_reads(path: Path):
     text = path.read_text(encoding="utf-8", errors="replace")
     if not (READS.search(text) or FIELDS.search(text)):
         return []
-    masked = mask(text)
+    masked = strip_code(text)
     lines = text.split("\n")
     pairs = blocks_of(masked)
     counted = [(m.end() - 1, _game_writes.close_of(masked, m.end() - 1, "(", ")")) for m in READ_ARGS.finditer(masked)]

@@ -3,7 +3,6 @@
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "SceneRenderer/Settings/Switches.h"
 
-#include <atomic>
 #include <map>
 #include <mutex>
 #include <set>
@@ -24,7 +23,6 @@ namespace SceneRenderer
 
 		std::mutex lock;
 		std::map<std::string, Reason, std::less<>> reasons;  // keyed "family: reason"
-		std::atomic<std::uint64_t> total{ 0 };
 
 		bool PowerOfTen(std::uint64_t a_value)
 		{
@@ -41,7 +39,6 @@ namespace SceneRenderer
 
 	void NoteDropped(std::string_view a_family, std::string_view a_reason, std::string_view a_name)
 	{
-		total.fetch_add(1, std::memory_order_relaxed);
 		{
 			std::scoped_lock guard(lock);
 			auto& reason = reasons[fmt::format("{}: {}", a_family, a_reason)];

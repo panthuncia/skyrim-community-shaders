@@ -3,6 +3,7 @@
 #include "SceneRenderer/Observe/ReleaseGuard.h"
 
 #include "RenderGraph/Async/Lanes.h"
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/Observe/Observation.h"
 #include "Scheduling/EngineJobs.h"
@@ -20,16 +21,14 @@ namespace SceneRenderer
 		if (installed || (!observe.releaseGuard && !observe.lifetimeCheck))
 			return;
 		counting = observe.releaseGuard;
-		if (observe.lifetimeCheck)
-			Engine::Lifetime::EnableCheck();
 		// DeleteThis is the same 16 bytes on SE 1.5.97 and AE 1.6.1170, if (this) this->vtable[0](this, 1).
 		// It is replaced whole by a 14-byte absolute jump to the same call with a count.
 		const std::uintptr_t at = REL::RelocationID(69177, 70538).address();
 		constexpr std::array<std::uint8_t, 16> kExpected{ 0x48, 0x85, 0xC9, 0x74, 0x0B, 0x48, 0x8B, 0x01, 0xBA, 0x01, 0x00, 0x00, 0x00, 0x48, 0xFF, 0x20 };
-		if (std::memcmp(reinterpret_cast<const void*>(at), kExpected.data(), kExpected.size()) != 0) {
-			logger::error("[DCLF] release guard (CS_DCLF_RELEASE_GUARD): NiRefObject::DeleteThis is not the expected code; not installed");
-			return;
-		}
+		if (std::memcmp(reinterpret_cast<const void*>(at), kExpected.data(), kExpected.size()) != 0)
+			RenderGraph::Fatal("DCLF release guard", "CS_DCLF_RELEASE_GUARD or CS_DCLF_LIFETIME_CHECK is set, but NiRefObject::DeleteThis is not the expected code.");
+		if (observe.lifetimeCheck)
+			Engine::Lifetime::EnableCheck();
 		std::array<std::uint8_t, 14> jump{ 0xFF, 0x25, 0x00, 0x00, 0x00, 0x00 };
 		const auto target = reinterpret_cast<std::uintptr_t>(&ReleaseGuard::DeleteThis);
 		std::memcpy(jump.data() + 6, &target, sizeof(target));

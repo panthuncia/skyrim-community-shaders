@@ -2,10 +2,9 @@
 // the render's presentation time, by the CPU's widest kernels (Blend/Kernels.h).
 
 #include "SceneRenderer/Gpu/FrameValuesImpl.h"
-#include "SceneRenderer/Observe/Policy.h"
 #include "SceneRenderer/Observe/PoseEvents.h"
 #include "SceneRenderer/Render/Direct/CullSimd.h"
-#include "Utils/Switches.h"
+#include "Utils/AtomicStats.h"
 
 #include <bit>
 
@@ -14,10 +13,9 @@ namespace SceneRenderer
 	const Blend::Kernels& Blend::Active()
 	{
 		static const Blend::Kernels& kernels = [] -> const Blend::Kernels& {
-			const bool scalar = ::Switches::Value("CS_SIMD_LEVEL") == "scalar";
 			const auto level = Direct::Simd::Supported();
-			logger::info("[DCLF] presentation blend: {} kernels", scalar ? "scalar" : org::cpu::NameOf(level));
-			return scalar ? Blend::kScalar : Blend::Of(level);
+			logger::info("[DCLF] presentation blend: {} kernels", org::cpu::NameOf(level));
+			return Blend::Of(level);
 		}();
 		return kernels;
 	}
@@ -123,20 +121,13 @@ namespace SceneRenderer
 		return true;
 	}
 
-	// Native, after the blend: a test's wrong palette, then the event for a recorder.
+	// Native, after the blend: the event for a recorder.
 	void FrameValues::Impl::NotifyPalettesDrawn(const Job& a_job)
 	{
 		using ::DCLF::Diagnostics::PalettesDrawn;
 		if (!::DCLF::Diagnostics::Armed<PalettesDrawn>())
 			return;
 		std::vector<float> scratch;
-		if (std::uint32_t offset = 0; Policy::poseFaults.palette && Policy::poseFaults.palette(offset, scratch)) {
-			const auto rows = static_cast<std::uint32_t>(scratch.size() / 4);
-			if (const auto at = PaletteRowsOf(offset, rows); std::size_t(at.current) + rows <= drawn.palettes.Size()) {
-				std::memcpy(drawn.palettes.Mutable()[at.current].v, scratch.data(), scratch.size() * sizeof(float));
-				drawn.palettes.MarkRange(at.current, rows);
-			}
-		}
 		const std::function<bool(std::uint32_t, std::uint32_t, ::DCLF::Diagnostics::DrawnPalette&)> read =
 			[&](std::uint32_t a_offset, std::uint32_t a_rows, ::DCLF::Diagnostics::DrawnPalette& a_out) { return ReadDrawnPalette(a_job, a_offset, a_rows, a_out, scratch); };
 		::DCLF::Diagnostics::Notify(PalettesDrawn{ a_job.seq, read });
@@ -399,6 +390,8 @@ namespace SceneRenderer
 	{
 		Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::Rows, rowBlends.Size());
 		Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::Palettes, blockBlends.Size());
+		// Also with nothing to blend: a track that starts later has no sample from before the reset.
+		const bool reset = a_job.present.epoch != std::exchange(blendEpoch, a_job.present.epoch);
 		if (rowBlends.Empty() && blockBlends.Empty() && turnBlends.empty())
 			return;
 		DCLF_ZONE("CS.DCLF.FrameValues.Blend");
@@ -415,7 +408,7 @@ namespace SceneRenderer
 			.kernels = Blend::Active(),
 			// First-person members are placed at the render's first-person anchor, which its first-person view draws from.
 			.place = a_job.havePlace ? a_job.place : appliedCamera,
-			.reset = a_job.present.epoch != std::exchange(blendEpoch, a_job.present.epoch),
+			.reset = reset,
 			.bodyTurns = bodyTurns,
 			.bodyTurn = Blend::HeadingOf(bodyTurns ? a_job.bodyTurn.yaw : 0.0f, a_job.bodyTurn.pivot.x, a_job.bodyTurn.pivot.y),
 			.newest = made.get() };
@@ -497,6 +490,6 @@ namespace SceneRenderer
 		turnComputed += computed;
 		const auto us = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
 		turnUs += us;
-		for (auto max = turnMaxUs.load(std::memory_order_relaxed); us > max && !turnMaxUs.compare_exchange_weak(max, us, std::memory_order_relaxed);) {}
+		Util::AtomicMax(turnMaxUs, us);
 	}
 }

@@ -542,14 +542,13 @@ bool SkySync::Update(const RE::Sky* sky)
 
 void SkySync::PublishWorkingLightColors(const std::optional<std::array<RE::NiColor, 3>>& a_colors)
 {
-	const std::scoped_lock lock(workingLightColorsLock);
-	workingLightColors = a_colors;
+	workingLightColors.Publish(a_colors ? std::make_shared<const std::array<RE::NiColor, 3>>(*a_colors) : nullptr);
 }
 
 std::optional<std::array<RE::NiColor, 3>> SkySync::WorkingLightColors() const
 {
-	const std::scoped_lock lock(workingLightColorsLock);
-	return workingLightColors;
+	const auto colors = workingLightColors.Read();
+	return colors ? std::optional(*colors) : std::nullopt;
 }
 
 void SkySync::ApplyLightColor(const RE::Sky* sky) const

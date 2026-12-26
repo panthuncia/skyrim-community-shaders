@@ -29,8 +29,7 @@
 * adoption. OnAdopted runs listeners at the adoptions that change a value. CS::Setting::Adopted is the same for a setting, from
 * any thread.
 *
-* Without the render graph there are no revisions. HdrEnabled and PresentationConfig read back the newest written value, the
-* others their initial value. This header includes nothing of ORG or OMS, since features include it.
+* This header includes nothing of ORG or OMS, since features include it.
 */
 namespace RenderGraph::Frame::Vars
 {
@@ -255,7 +254,7 @@ namespace RenderGraph::Frame::Vars
 	constexpr Var<SurfaceFormat> PresenterFormat() { return Detail::TableVar<SurfaceFormat>("PresenterFormat"); }
 	/**
 	* @brief What the upscaler SDK context is made for. Named ...Var, since the struct has the plain name. Upscaling writes it
-	* from its settings; the method, the render size and the ratios are derived from it.
+	* from its settings; the method and the render size are derived from it.
 	*/
 	constexpr Var<UpscalerOptions> UpscalerOptionsVar() { return Detail::TableVar<UpscalerOptions>("UpscalerOptions"); }
 	/** @brief The engine's ImageSpace shape. */
@@ -341,9 +340,9 @@ namespace RenderGraph::Frame::Vars
 	template <class T>
 	T Written(Var<T> a_variable);
 
-	/** @brief Render thread. The value of the last adopted revision, or T{} before the first adoption. */
+	/** @brief Render thread. The value of the last adopted revision, or T{} before the first adoption. Copy it to keep it past the frame. */
 	template <class T>
-	T Adopted(Var<T> a_variable);
+	const T& Adopted(Var<T> a_variable);
 
 	/**
 	* @brief Any thread. a_listener runs on the render thread inside the adoption point of every revision that changes the adopted

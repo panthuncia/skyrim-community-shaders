@@ -3,7 +3,6 @@
 
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/Native.h"
-#include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
 #include "UpscalingPasses.h"
 
@@ -156,15 +155,6 @@ namespace
 		FrameAnchors::Texture taaMask, normals, normalsSwap;
 	};
 
-	/** @brief The hudless copy's source as the last copy found it. */
-	struct HudlessSource
-	{
-		winrt::com_ptr<ID3D11Texture2D> texture;
-		winrt::com_ptr<ID3D11ShaderResourceView> view;
-
-		bool operator==(const HudlessSource& a_other) const { return texture.get() == a_other.texture.get() && view.get() == a_other.view.get(); }
-	};
-
 	/** @brief What frame generation's inputs client is made for: the depth it reads, the motion vectors and the hudless texture. */
 	struct InputsKey
 	{
@@ -243,22 +233,17 @@ struct UpscalingPasses::Impl
 	// The evaluate's own client, under an SDK upscaler only.
 	RenderGraph::Frame::DeclaredClient evaluateClient;
 	RenderGraph::Frame::DeclaredClient displayClient;
-	// Frame generation's inputs, on the depth QueueFrameGenInputs reads (kMAIN's or its copy), observed.
+	// Frame generation's inputs.
 	// Each registration keeps the key it was made for.
 	RenderGraph::Frame::DeclaredClientOf<const InputsKey> inputsClient;
-	RenderGraph::Frame::Observed<bool> inputsDepthCopy{ "Upscaling.FrameGenDepthCopy" };
 
 	// The engine targets the evaluate reads, found once at setup: their slots never change in a session.
 	EvaluateInputs inputs;
 	EncodeInputs encodeInputs;
-	// The hudless copy's source texture and view, as the last copy found them. The hudless client's key imports
-	// them, so the copy makes no import mid-frame.
-	RenderGraph::Frame::Observed<HudlessSource> hudlessSource{ "Upscaling.HudlessSource" };
 
 	// Render thread.
 	std::uint32_t queued = 0;
 	std::uint64_t ranFrame = ~0ull;  // the render frame whose Upscale anchor ran
-	Upscaling::JitterCB jitter{};
 	// Each run's evaluate, stored by the commit.
 	std::shared_ptr<const EvaluateShared> evaluateShared;
 	std::shared_ptr<const EvaluateWork> evaluate;
@@ -600,19 +585,12 @@ namespace
 		bool operator==(const HudlessKey&) const = default;
 	};
 
-	/**
-	* @brief The hudless copy's source as the graph reads it: the back buffer, HDR's twin, or an import of the D3D11 texture.
-	* Call it only from the hudless client's key, where a new texture joins the revision.
-	*/
-	FrameAnchors::Texture HudlessSourceOf(ID3D11Texture2D* a_texture, ID3D11ShaderResourceView* a_view)
+	/** @brief The hudless copy's source: HDR's composite, else the back buffer. The declaration depends on Vars::HdrEnabled(). */
+	FrameAnchors::Texture HudlessSourceIn(const RenderGraph::Frame::Inputs& a_in)
 	{
-		// HDR's composite is its output twin, ordered after its writes.
-		const auto& framebuffer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kFRAMEBUFFER];
-		if (REX::W32::AsReal(framebuffer.texture) == a_texture)
-			return RenderGraph::Engine::UiTargets::Current().backBuffer;
-		if (auto slot = HDRDisplayPasses::Get().GraphOf(a_texture))
-			return slot;
-		return FrameAnchors::ImportTexture("cs.d3d11.Upscaling::HudlessSource", { .texture = a_texture, .srv = a_view });
+		if (a_in.Get(Vars::HdrEnabled()))
+			return HDRDisplayPasses::Get().Slot(HDRDisplayPasses::Texture::Output);
+		return RenderGraph::Engine::UiTargets::Current(a_in).backBuffer;
 	}
 
 	/** @brief A declared twin as passes declare it: its slot. */
@@ -621,11 +599,10 @@ namespace
 		return a_texture ? FrameAnchors::Texture(a_texture->Name(), a_texture->Versioned()) : FrameAnchors::Texture();
 	}
 
-	/** @brief Frame generation's inputs for the depth a_depthCopy names and a hudless texture. The engine slots never change. */
-	InputsKey InputsKeyFor(bool a_depthCopy, FrameAnchors::Texture a_hudless)
+	/** @brief Frame generation's inputs for a hudless texture. The engine slots never change. */
+	InputsKey InputsKeyFor(FrameAnchors::Texture a_hudless)
 	{
-		const auto depth = a_depthCopy ? RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN_COPY : RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN;
-		return InputsKey{ FrameAnchors::EngineTexture(FrameAnchors::Depth(depth)),
+		return InputsKey{ FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN)),
 			FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMOTION_VECTOR)), std::move(a_hudless) };
 	}
 
@@ -770,7 +747,7 @@ namespace
 			const auto impl = weak.lock();
 			if (!impl)
 				return;
-			impl->latch->WriteValue(RenderGraph::RunGate::Current(), 0, impl->jitter);
+			impl->latch->WriteValue(RenderGraph::RunGate::Current(), 0, Upscaling::JitterCB{ .jitter = globals::features::upscaling.jitter, .pad0 = {} });
 			// The evaluate wrote DisplayColour itself.
 			if (!Upscales(*impl))
 				impl->displayGate->OpenDraw(kDisplayColourEntry);
@@ -880,14 +857,12 @@ namespace
 				.SampleDesc = { .Count = 1 },
 				.Usage = D3D11_USAGE_DEFAULT,
 				.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET };
-			// FFX derives the UI as the back buffer minus the hudless colour, so the two agree in format and the copy draws through an RTV.
+			// FFX derives the UI as the back buffer minus the hudless colour, so the two agree in format.
 			// The display size while frame generation picks this format, one texel otherwise (the existence rule).
 			a_impl->hudless[i] = DeclareTexture2D(kHudlessNames[i], DisplaySized(hudlessDesc),
-				GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV | GraphResources::Export::RTV },
+				GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent },
 				ExistsWhen(DependsOn(Vars::HdrEnabled(), Vars::PresenterFormat(), settings.frameGeneration),
 					[i](const Inputs& a_in) { return HudlessIndexIn(a_in) == i; }));
-			if (!a_impl->hudless[i]->D3D11())
-				RenderGraph::Fatal(UpscalingPasses::kName, fmt::format("the hudless texture for format {} has no D3D11 export", static_cast<int>(kHudlessFormats[i])));
 		}
 	}
 
@@ -955,22 +930,12 @@ namespace
 				return impl && MakeDisplayClient(impl, a_fill, a_client);
 			});
 		a_impl->hudlessClient = DeclareClient<HudlessKey>(
-			kHudlessClientId, DependsOn(Vars::DisplaySize(), Vars::HdrEnabled(), Vars::PresenterFormat(), settings.frameGeneration, a_impl->hudlessSource.Var()),
-			[weak](const Inputs& a_in) -> std::optional<HudlessKey> {
-				const auto impl = weak.lock();
-				if (!impl)
-					return std::nullopt;
+			kHudlessClientId, DependsOn(Vars::DisplaySize(), Vars::HdrEnabled(), Vars::PresenterFormat(), settings.frameGeneration),
+			[](const Inputs& a_in) -> std::optional<HudlessKey> {
 				const auto index = HudlessIndexIn(a_in);
-				// The source comes from the last copy that named one. Before one did, the client waits for it.
-				const auto* seen = impl->hudlessSource.Get(a_in);
-				if (!index || !seen || !seen->texture)
+				auto source = HudlessSourceIn(a_in);
+				if (!index || !source)
 					return std::nullopt;
-				// Imported here, when the revision starts, so a new source texture joins the revision.
-				auto source = HudlessSourceOf(seen->texture.get(), seen->view.get());
-				if (!source) {
-					logger::error("[ORG] Upscaling: the hudless copy's source cannot be imported; the frame has no hudless colour");
-					return std::nullopt;
-				}
 				return HudlessKey{ *index, a_in.Get(Vars::DisplaySize()), std::move(source) };
 			},
 			[weak](const HudlessKey& a_key, FrameAnchors::ClientDesc& a_client) {
@@ -978,17 +943,15 @@ namespace
 				return impl && MakeHudlessClient(impl, a_key, a_client);
 			});
 		a_impl->inputsClient = DeclareClient<InputsKey, const InputsKey>(
-			kFrameGenInputsClientId, DependsOn(Vars::HdrEnabled(), Vars::PresenterFormat(), settings.frameGeneration, a_impl->inputsDepthCopy.Var()),
+			kFrameGenInputsClientId, DependsOn(Vars::HdrEnabled(), Vars::PresenterFormat(), settings.frameGeneration),
 			[weak](const Inputs& a_in) -> std::optional<InputsKey> {
 				const auto impl = weak.lock();
 				if (!impl)
 					return std::nullopt;
-				const auto* depthCopy = impl->inputsDepthCopy.Get(a_in);
 				const auto index = HudlessIndexIn(a_in);
-				// Until QueueFrameGenInputs first ran, and while there is no hudless texture, there is no client.
-				if (!depthCopy || !index)
+				if (!index)
 					return std::nullopt;
-				auto key = InputsKeyFor(*depthCopy, SlotOf(impl->hudless[*index]));
+				auto key = InputsKeyFor(SlotOf(impl->hudless[*index]));
 				if (!key.depth || !key.motion || !key.hudless)
 					return std::nullopt;
 				return key;
@@ -1060,19 +1023,6 @@ bool UpscalingPasses::EvaluateScheduled() const
 	return !IsActive() || FrameAnchors::Place(kEvaluateClientId, FrameAnchors::Anchor::Upscale).draws;
 }
 
-ID3D11Texture2D* UpscalingPasses::DisplayColour() const
-{
-	return IsActive() ? Targets::DisplayColourTexture() : nullptr;
-}
-
-ID3D11Texture2D* UpscalingPasses::Hudless() const
-{
-	if (!IsActive())
-		return nullptr;
-	const auto index = HudlessIndexIn(RenderGraph::Frame::Revision::Adopted());
-	return index ? impl->hudless[*index]->D3D11() : nullptr;
-}
-
 bool UpscalingPasses::QueueEvaluate(std::string a_label, EvaluateRecord a_record)
 {
 	if (!IsActive())
@@ -1087,14 +1037,12 @@ bool UpscalingPasses::RecordsFrameGenInputs() const
 	return IsActive();
 }
 
-bool UpscalingPasses::QueueFrameGenInputs(std::string a_label, EvaluateRecord a_record, bool a_depthCopy)
+bool UpscalingPasses::QueueFrameGenInputs(std::string a_label, EvaluateRecord a_record)
 {
 	if (!RecordsFrameGenInputs())
 		return false;
-	// A switch between kMAIN's depth and its copy is an event: the next revision remakes the client.
-	impl->inputsDepthCopy.Observe(a_depthCopy);
 	// The adopted revision's hudless texture. Its format follows HDR and the presenter.
-	const auto current = InputsKeyFor(a_depthCopy, AdoptedHudless(*impl));
+	const auto current = InputsKeyFor(AdoptedHudless(*impl));
 	if (!current.depth || !current.motion || !current.hudless)
 		return false;
 	// A new registration prepares once the UI stage's schedule holds one made for these textures. Until then the frame is
@@ -1117,11 +1065,10 @@ bool UpscalingPasses::NoteEvaluated()
 	return true;
 }
 
-void UpscalingPasses::QueueDisplayDepth(float2 a_jitter)
+void UpscalingPasses::QueueDisplayDepth()
 {
 	if (!IsActive())
 		return;
-	impl->jitter.jitter = a_jitter;
 	impl->queued |= kDisplayDepth;
 }
 
@@ -1206,20 +1153,10 @@ bool UpscalingPasses::RunDisplay()
 	return true;
 }
 
-bool UpscalingPasses::CopyHudless(ID3D11ShaderResourceView* a_source)
+bool UpscalingPasses::CopyHudless()
 {
-	if (!IsActive() || !a_source)
+	if (!IsActive())
 		return false;
-	winrt::com_ptr<ID3D11Resource> resource;
-	a_source->GetResource(resource.put());
-	winrt::com_ptr<ID3D11Texture2D> texture;
-	if (!resource || FAILED(resource->QueryInterface(IID_PPV_ARGS(texture.put()))) || !texture)
-		return false;
-	// A new source is an event: the next revision registers the client again, and its key imports it. No import is made here.
-	HudlessSource seen;
-	seen.texture = std::move(texture);
-	seen.view.copy_from(a_source);
-	impl->hudlessSource.Observe(seen);
 	// The adopted revision has no hudless texture while frame generation is off or the presenter has no format for it.
 	if (!AdoptedHudless(*impl))
 		return false;

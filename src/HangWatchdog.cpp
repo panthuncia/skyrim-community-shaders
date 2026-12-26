@@ -1,5 +1,7 @@
 #include "HangWatchdog.h"
+#include "Utils/Format.h"
 #include "Utils/MenuState.h"
+#include "Utils/Modules.h"
 #include "Utils/Switches.h"
 
 #include "CrashDump.h"
@@ -11,8 +13,8 @@
 #include <rhi_interop.h>
 #include <rhi_interop_vulkan.h>
 
+#include <array>
 #include <cstring>
-#include <ctime>
 #include <thread>
 
 namespace HangWatchdog
@@ -36,7 +38,7 @@ namespace HangWatchdog
 		// The main thread and its stack's bounds, written by it before its first beat.
 		std::uint32_t mainThread = 0;
 		std::uintptr_t mainStackLow = 0, mainStackHigh = 0;
-		std::atomic<std::uint64_t> progressEvents{ 0 };  // loading progress: cells attached, NoteProgress calls
+		std::atomic<std::uint64_t> progressEvents{ 0 };  // loading progress: cells attached
 
 		/** @brief Cells attaching while a load runs: progress, even when nothing presents. */
 		class CellAttachSink final : public RE::BSTEventSink<RE::TESCellAttachDetachEvent>
@@ -64,21 +66,6 @@ namespace HangWatchdog
 		std::uint64_t testMainHangAt = 0;
 #endif
 
-		std::uint64_t ReadSeconds(const char* a_name, std::uint64_t a_default)
-		{
-			return Switches::Number(a_name, a_default);
-		}
-
-		std::string Stamp()
-		{
-			const auto t = std::time(nullptr);
-			std::tm local{};
-			localtime_s(&local, &t);
-			char text[32]{};
-			std::strftime(text, sizeof(text), "%Y%m%d-%H%M%S", &local);
-			return text;
-		}
-
 		/**
 		 * @brief Main::SetActive(false), which a lost foreground causes unless bAlwaysActive is on: the engine's message loop then
 		 * sleeps instead of updating and drawing. The foreground alone does not tell: the game draws without it under bAlwaysActive,
@@ -96,22 +83,12 @@ namespace HangWatchdog
 			std::vector<std::filesystem::directory_entry> reports;
 			std::error_code error;
 			for (const auto& entry : std::filesystem::directory_iterator(a_dir, error))
-				if (entry.is_regular_file() && entry.path().filename().string().starts_with("CommunityShaders-Hang-"))
+				if (entry.is_regular_file() && entry.path().filename().native().starts_with(L"CommunityShaders-Hang-"))
 					reports.push_back(entry);
 			std::ranges::sort(reports, [](const auto& a, const auto& b) { return a.path().filename() > b.path().filename(); });
 			// Two files a report: the .dmp and the .txt.
 			for (std::size_t i = kKeptReports * 2; i < reports.size(); ++i)
 				std::filesystem::remove(reports[i].path(), error);
-		}
-
-		std::string ModuleOffset(const void* a_address)
-		{
-			HMODULE module = nullptr;
-			if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCSTR>(a_address), &module))
-				return fmt::format("{}", a_address);
-			char path[MAX_PATH]{};
-			GetModuleFileNameA(module, path, MAX_PATH);
-			return fmt::format("{}+{:#x}", std::filesystem::path(path).filename().string(), reinterpret_cast<std::uintptr_t>(a_address) - reinterpret_cast<std::uintptr_t>(module));
 		}
 
 		/** @brief A thread's name and whether it still runs, for a report. Windows reuses ids, so a dead owner's id can name another thread. */
@@ -166,9 +143,8 @@ namespace HangWatchdog
 			const auto dir = logger::log_directory();
 			if (!dir)
 				return;
-			const auto base = *dir / ("CommunityShaders-Hang-" + Stamp());
+			const auto base = *dir / ("CommunityShaders-Hang-" + Util::FileStamp());
 			const auto text = std::filesystem::path(base).concat(".txt"), dump = std::filesystem::path(base).concat(".dmp");
-			const auto thread = a_thread;
 			logger::critical("[HANG] {}; writing every thread's stack to {}", a_why, text.filename().string());
 			LogEngineLocks();
 			// The render graph host's runs in flight and what each waits for (read racily): a stall waiting on the GPU names its points.
@@ -189,7 +165,7 @@ namespace HangWatchdog
 			PruneReports(*dir);
 			const auto begin = GetTickCount64();
 			std::uint32_t error = 0;
-			switch (CrashDump::RequestHangDump(thread, dump, text, kHelperTimeoutMs, error)) {
+			switch (CrashDump::RequestHangDump(a_thread, dump, text, kHelperTimeoutMs, error)) {
 			case CrashDump::HangDumpResult::Written:
 				logger::critical("[HANG] wrote {} and {} in {:.1f} s", text.filename().string(), dump.filename().string(), (GetTickCount64() - begin) / 1000.0);
 				break;
@@ -224,6 +200,44 @@ namespace HangWatchdog
 			logger::warn("[HANG] presentation: {}", RenderGraph::Engine::Native::DescribePresentation());
 		}
 
+		/** @brief A copy of the main thread's stack, and the return addresses found in it. */
+		struct StackCopy
+		{
+			CONTEXT context;
+			std::uintptr_t low;
+			std::size_t size;
+			std::array<std::uintptr_t, 64> frames{};
+			std::size_t count = 0;
+		};
+
+		/** @brief Unwinds a StackCopy. Nothing here has a destructor: a fault ends it. */
+		__declspec(noinline) void WalkCopy(void* a_copy)
+		{
+			auto& walk = *static_cast<StackCopy*>(a_copy);
+			auto& context = walk.context;
+			// Stack addresses the thread saved point into its own stack, so each is moved into the copy before it is followed.
+			const auto rebase = [&](DWORD64& a_register) {
+				if (a_register >= mainStackLow && a_register < mainStackHigh)
+					a_register = a_register - mainStackLow + walk.low;
+			};
+			while (walk.count < walk.frames.size() && context.Rip) {
+				for (auto* saved : { &context.Rsp, &context.Rbp, &context.Rbx, &context.Rsi, &context.Rdi, &context.R12, &context.R13, &context.R14, &context.R15 })
+					rebase(*saved);
+				if (context.Rsp % 8 || context.Rsp < walk.low || context.Rsp + 8 > walk.low + walk.size)
+					break;
+				walk.frames[walk.count++] = context.Rip;
+				DWORD64 imageBase = 0;
+				if (auto* function = RtlLookupFunctionEntry(context.Rip, &imageBase, nullptr)) {
+					void* handlerData = nullptr;
+					DWORD64 establisher = 0;
+					RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, context.Rip, function, &context, &handlerData, &establisher, nullptr);
+				} else {
+					context.Rip = *reinterpret_cast<const DWORD64*>(context.Rsp);
+					context.Rsp += 8;
+				}
+			}
+		}
+
 		/**
 		 * @brief The main thread's return addresses, innermost first. The thread is suspended only while its registers are read and the
 		 * used part of its stack is copied. The walk runs on the copy after it was resumed: a walk takes loader locks, which the
@@ -231,13 +245,11 @@ namespace HangWatchdog
 		 */
 		std::vector<std::uintptr_t> SampleMainThread(std::string& a_error)
 		{
-			constexpr std::size_t kMaxFrames = 64;
 			constexpr std::size_t kTail = 256 * 1024;  // zeros after the copy, for a frame that claims to reach past the stack's end
 			const std::size_t size = mainStackHigh - mainStackLow;
 			const HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, mainThread);
 			auto* const copy = static_cast<std::byte*>(VirtualAlloc(nullptr, size + kTail, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
 			std::vector<std::uintptr_t> frames;
-			frames.reserve(kMaxFrames);
 			if (thread && copy) {
 				// Touched before the suspension, so the copy takes no page faults.
 				std::memset(copy, 0, size + kTail);
@@ -253,27 +265,11 @@ namespace HangWatchdog
 				}
 				if (!read)
 					a_error = "its registers could not be read";
-				const auto copyLow = reinterpret_cast<std::uintptr_t>(copy);
-				// Stack addresses the thread saved point into its own stack, so each is moved into the copy before it is followed.
-				const auto rebase = [&](DWORD64& a_register) {
-					if (a_register >= mainStackLow && a_register < mainStackHigh)
-						a_register = a_register - mainStackLow + copyLow;
-				};
-				while (read && frames.size() < kMaxFrames && context.Rip) {
-					for (auto* saved : { &context.Rsp, &context.Rbp, &context.Rbx, &context.Rsi, &context.Rdi, &context.R12, &context.R13, &context.R14, &context.R15 })
-						rebase(*saved);
-					if (context.Rsp % 8 || context.Rsp < copyLow || context.Rsp + 8 > copyLow + size)
-						break;
-					frames.push_back(context.Rip);
-					DWORD64 imageBase = 0;
-					if (auto* function = RtlLookupFunctionEntry(context.Rip, &imageBase, nullptr)) {
-						void* handlerData = nullptr;
-						DWORD64 establisher = 0;
-						RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, context.Rip, function, &context, &handlerData, &establisher, nullptr);
-					} else {
-						context.Rip = *reinterpret_cast<const DWORD64*>(context.Rsp);
-						context.Rsp += 8;
-					}
+				if (read) {
+					StackCopy walk{ .context = context, .low = reinterpret_cast<std::uintptr_t>(copy), .size = size };
+					// A frame without unwind data makes the walk guess, and a wrong guess can fault. The frames before it are kept.
+					(void)CrashDump::GuardedWalk(&WalkCopy, &walk);
+					frames.assign(walk.frames.begin(), walk.frames.begin() + walk.count);
 				}
 			} else {
 				a_error = thread ? "no memory for the copy of its stack" : fmt::format("it could not be opened (Win32 error {})", GetLastError());
@@ -312,7 +308,7 @@ namespace HangWatchdog
 				const auto frames = SampleMainThread(error);
 				std::string stack;
 				for (const auto frame : frames)
-					stack += fmt::format("\n    {}", ModuleOffset(reinterpret_cast<const void*>(frame)));
+					stack += fmt::format("\n    {}", Util::ModuleOffset(frame));
 				logger::warn("[HANG] the game has not updated for {:.1f} s; the main thread (thread {}) is at:{}", (a_now - update) / 1000.0,
 					mainThread, frames.empty() ? " unknown, " + error : stack);
 				spdlog::default_logger()->flush();
@@ -323,12 +319,6 @@ namespace HangWatchdog
 			std::uint64_t stoppedAt = 0;  // the last update before it
 			std::uint64_t excused = 0;    // the last tick under a loading screen or the main menu
 		};
-
-		void Report(std::uint64_t a_stalledMs)
-		{
-			const auto thread = renderThread.load(std::memory_order_relaxed);
-			WriteFiles(fmt::format("the render thread (thread {}) has not presented for {:.1f} s", thread, a_stalledMs / 1000.0), thread);
-		}
 
 		void Watch()
 		{
@@ -389,7 +379,8 @@ namespace HangWatchdog
 					continue;
 				}
 				++reports;
-				Report(stalledMs);
+				const auto thread = renderThread.load(std::memory_order_relaxed);
+				WriteFiles(fmt::format("the render thread (thread {}) has not presented for {:.1f} s", thread, stalledMs / 1000.0), thread);
 			}
 		}
 	}
@@ -398,7 +389,7 @@ namespace HangWatchdog
 	{
 		if (started.exchange(true))
 			return;
-		const auto seconds = ReadSeconds("CS_HANG_WATCHDOG", kDefaultSeconds);
+		const auto seconds = Switches::Number("CS_HANG_WATCHDOG", kDefaultSeconds);
 		if (seconds == 0) {
 			logger::info("[HANG] the render thread watchdog is off (CS_HANG_WATCHDOG=0)");
 			return;
@@ -414,10 +405,10 @@ namespace HangWatchdog
 		}
 		logger::info("[HANG] the render thread watchdog reports a Present stall of {} s or more", seconds);
 #if !defined(CS_RELEASE_PROFILE)
-		testHangAt = ReadSeconds("CS_TEST_HANG", 0);
+		testHangAt = Switches::Number("CS_TEST_HANG", 0);
 		if (testHangAt)
 			logger::warn("[HANG] CS_TEST_HANG: the render thread stalls for {} s, {} s after the watch starts", seconds + 10, testHangAt);
-		testMainHangAt = ReadSeconds("CS_TEST_MAIN_HANG", 0);
+		testMainHangAt = Switches::Number("CS_TEST_MAIN_HANG", 0);
 		if (testMainHangAt)
 			logger::warn("[HANG] CS_TEST_MAIN_HANG: the main thread stalls for {} s, {} s after its first update", kMainStopMs / 1000 + 4, testMainHangAt);
 #endif

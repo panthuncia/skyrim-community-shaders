@@ -118,9 +118,8 @@ features are off. Check your code in each. An edit recompiles everything that in
    `RenderGraph::PublishFileTexture`.
 2. An integration in `src/Features/DrawcallLimitFix/Integrations/MyFeature/` calls `RegisterFrameTexture` with the register and that id, and joins
    `IntegrationList.cpp`.
-3. The register goes in `src/Features/DrawcallLimitFix/Features/Manifest.cpp`, which fails the build when two features claim the same one.
 
-A register the scene's shaders read and nobody registered stops the game.
+Two features on one register stop the game at the install. A register the scene's shaders read and nobody registered stops the game.
 
 **Settings** in `FeatureData` reach every build without extra work.
 

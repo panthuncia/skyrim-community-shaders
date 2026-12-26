@@ -8,8 +8,8 @@
 /**
 * @brief Atmosphere and Fog's reflection medium on the render graph.
 *
-* Client "cs.view-atmosphere.reflection" at the ReflectionsPrepass anchor (pre-depth stage), declared at Setup. Each cubemap render
-* it runs, while the medium is wanted: the sky SH (Reflection.cs.hlsl with
+* Client "cs.view-atmosphere.reflection" at the ReflectionsPrepass anchor (pre-depth stage), declared at Setup. At the frame's
+* first cubemap render, while the medium is wanted, it runs the sky SH (Reflection.cs.hlsl with
 * REFLECTION_SKY_SH, one group), then the 32^3 omnidirectional medium (16x32 groups). It reads Physical Sky's LUTs and cloud
 * outputs, IBL, Skylighting, Terrain Shadows and Cloud Shadows by their published ids.
 *
@@ -21,7 +21,7 @@
 *   sky tail and the shared volume's light scattering read it by id. It is born zero, which reads as no transport (w = 0), and
 *   cleared to zero when the medium stops running.
 *
-* Setup failures are fatal. Render thread throughout. Free of ORG/Vulkan includes.
+* Setup failures are fatal. Render thread throughout.
 */
 class ViewAtmosphereReflection : public RenderGraph::Port<ViewAtmosphereReflection>
 {

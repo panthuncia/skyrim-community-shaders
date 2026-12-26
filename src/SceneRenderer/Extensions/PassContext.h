@@ -110,14 +110,6 @@ namespace SceneRenderer::Api
 		 * Their families decide nothing to draw there anyway.
 		 */
 		bool Interior() const;
-
-		/** @brief The segment whose shape the pass records against, following sharesWith. It searches, so call it from a make, not per frame. */
-		RenderGraphRuntime::Segment ShapeSegment() const
-		{
-			const std::uint32_t row = Draws::EpochById(epochId);
-			const std::uint32_t shared = row == Draws::kNoEpoch ? Draws::kNoEpoch : Draws::EpochTraitsOf(row).sharesWith;
-			return shared == Draws::kNoEpoch ? segment : Draws::EpochTraitsOf(shared).segment;
-		}
 	};
 
 	/** @brief What an anchor adds to its epoch, in order. */
@@ -161,7 +153,7 @@ namespace SceneRenderer::Draws
 	void RecordDispatch(org::RecordingContext& a_recording, const ComputeProgram& a_program, const Constants& a_constants, std::uint32_t a_groups)
 	{
 		auto& commands = a_recording.Commands();
-		commands.BindLayout(a_program.layout->GetHandle());
+		commands.BindLayout(a_program.Layout(a_recording));
 		commands.BindPipeline(a_program.Pipeline(a_recording));
 		commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, static_cast<std::uint32_t>(sizeof(Constants) / 4), reinterpret_cast<const std::uint32_t*>(&a_constants));
 		const auto grid = ::RenderGraph::LinearGroups(a_groups);

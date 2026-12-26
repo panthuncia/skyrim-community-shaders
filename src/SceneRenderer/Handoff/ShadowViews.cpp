@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <bit>
-#include <cstring>
 
 #include "Deferred.h"
 
@@ -32,7 +31,7 @@ namespace SceneRenderer
 
 	const char* ShadowRejectName(ShadowReject a_reason)
 	{
-		constexpr const char* kNames[] = { "eligible", "not-lighting", "decl-0", "faded", "refraction", "alpha-blended", "decal-no-zwrite", "no-cast-shadows", "volumetric-only", "decal-point-light", "layer", "lod", "lines" };
+		constexpr const char* kNames[] = { "eligible", "not-lighting", "faded", "refraction", "alpha-blended", "decal-no-zwrite", "no-cast-shadows", "decal-point-light", "layer", "lod", "lines" };
 		static_assert(std::size(kNames) == static_cast<std::size_t>(ShadowReject::Count));
 		const auto index = static_cast<std::size_t>(a_reason);
 		return index < std::size(kNames) ? kNames[index] : "?";
@@ -87,8 +86,6 @@ namespace SceneRenderer
 		// The engine keeps some non-casters for its volumetric lighting copy. Here a non-caster is in no shadow map.
 		if (!(a_flags & Bit(9)))
 			return ShadowReject::NoCastShadows;
-		if (UtilityShaderDecl(a_flags) == 0)
-			return ShadowReject::DeclZero;
 		return ShadowReject::None;
 	}
 
@@ -97,23 +94,8 @@ namespace SceneRenderer
 		const auto* lighting = SceneCapture::LeafView::Lighting(a_leaf.property);
 		if (!lighting || !a_leaf.geometry)
 			return false;
-		const std::uint64_t flags = lighting->flags;
-		if (IsLodObject(flags, a_leaf.Type()) || IsLodLand(flags, a_leaf.Type()))
-			return true;  // Lod
-		if (LineGeometryType(a_leaf.Type()))
-			return true;  // Lines
-		const bool blended = a_leaf.AlphaBlending();
-		const bool decal = (flags & (Bit(26) | Bit(27))) != 0;
-		const bool decalLike = decal && (flags & Bit(18));
-		if (decal && !(decalLike && (flags & Bit(32)) && blended))
-			return true;  // DecalNoZWrite, DecalPointLight
-		if (flags & 0x8004ull)
-			return true;  // Refraction
-		if (blended && !decalLike)
-			return true;  // AlphaBlended
-		if (!(flags & Bit(9)))
-			return true;  // NoCastShadows
-		return UtilityShaderDecl(flags) == 0;
+		// The material's alpha can change, so it does not count.
+		return ShadowCasterReject(lighting->flags, a_leaf.Type(), a_leaf.AlphaBlending(), 1.0f) != ShadowReject::None;
 	}
 
 	std::uint32_t ShadowUtilityTechnique(const SceneCapture::LeafView& a_leaf)
@@ -161,8 +143,7 @@ namespace SceneRenderer
 					continue;
 				for (const bool blended : { false, true }) {
 					// A faded caster is rejected, so only full alpha casts.
-					const auto reject = ShadowCasterReject(flags, type, blended, 1.0f);
-					if (reject != ShadowReject::None && reject != ShadowReject::VolumetricOnly)
+					if (ShadowCasterReject(flags, type, blended, 1.0f) != ShadowReject::None)
 						continue;
 					for (const bool alphaTesting : { false, true })
 						techniques.push_back(ShadowUtilityTechnique(flags, alphaTesting));
@@ -264,7 +245,7 @@ namespace SceneRenderer
 
 	void ShadowViews::CoverAdopted()
 	{
-		// DCLF's views are its candidates within the slots its buffers hold. On a frame whose views are not DCLF's, none is covered.
+		// DCLF draws all its candidates or none (SetViewCapacity). On a frame whose views are not DCLF's, none is covered.
 		const auto& shadowViews = Extensions::ShadowViewsSet();
 		for (auto& view : views) {
 			const auto source = shadowViews.sourceOf[static_cast<std::size_t>(view.kind)][view.focus ? 1 : 0];
@@ -277,10 +258,9 @@ namespace SceneRenderer
 		}
 	}
 
-	void ShadowViews::AddLightViews(RE::BSShadowLight& a_light, std::uint32_t a_lightIndex, std::uint32_t a_focusCount)
+	void ShadowViews::AddLightViews(RE::BSShadowLight& a_light, std::uint32_t a_focusCount)
 	{
 		auto* light = &a_light;
-		const std::uint32_t lightIndex = a_lightIndex;
 		const Kind kind = light->GetIsDirectionalLight() ? Kind::Directional :
 		                  light->GetIsFrustumLight()     ? Kind::Frustum :
 		                  light->GetIsParabolicLight()   ? Kind::Parabolic :
@@ -289,21 +269,13 @@ namespace SceneRenderer
 		const auto add = [&](const RE::BSShadowLight::ShadowmapDescriptor& a_descriptor, std::uint32_t a_index, bool a_focus) {
 			View view;
 			view.light = light;
-			view.lightIndex = lightIndex;
 			view.kind = kind;
 			view.descriptor = a_index;
 			view.focus = a_focus;
 			auto* accumulator = a_descriptor.shaderAccumulator.get();
-			view.accumulator = accumulator;
 			const auto* accumulatorData = accumulator ? &accumulator->GetRuntimeData() : nullptr;
 			// The selection made every focus descriptor's accumulator before the list is built (PrepareFocusAccumulators).
 			view.renderMode = accumulatorData ? static_cast<std::uint32_t>(accumulatorData->renderMode) : 0u;
-			view.renderTarget = static_cast<std::uint32_t>(a_descriptor.renderTarget);
-			view.slice = a_descriptor.shadowmapIndex;
-			static_assert(sizeof(a_descriptor.port) == sizeof(Port));
-			std::memcpy(&view.port, &a_descriptor.port, sizeof(view.port));
-			view.clear = a_descriptor.clearRenderTarget;
-			view.enabled = a_descriptor.isEnabled;
 			const auto id = static_cast<std::uint32_t>(views.size());
 			if (accumulator)
 				accumulatorToView.try_emplace(accumulator, id);
@@ -338,20 +310,12 @@ namespace SceneRenderer
 		const auto* selection = LightSlots().Current(Scene::FrameView::Get().SceneStep());
 		if (!selection)
 			return;
-		std::uint32_t lightIndex = 0;
-		std::vector<const RE::BSShadowLight*> focusAdded;
 		for (const auto* selected : selection->slots) {
-			auto* light = const_cast<RE::BSShadowLight*>(selected);
-			if (!light) {
-				++lightIndex;
+			// The sun takes a slot per cascade but is drawn once. Other lights leave their extra slots null.
+			if (!selected || std::ranges::any_of(views, [&](const View& a_view) { return a_view.light == selected; }))
 				continue;
-			}
-			const bool focusHost = std::find(selection->focusHosts.begin(), selection->focusHosts.end(), light) != selection->focusHosts.end() &&
-			                       std::find(focusAdded.begin(), focusAdded.end(), light) == focusAdded.end();
-			if (focusHost)
-				focusAdded.push_back(light);
-			AddLightViews(*light, lightIndex, focusHost ? selection->focusCount : 0u);
-			++lightIndex;
+			const bool focusHost = std::ranges::find(selection->focusHosts, selected) != selection->focusHosts.end();
+			AddLightViews(*const_cast<RE::BSShadowLight*>(selected), focusHost ? selection->focusCount : 0u);
 		}
 		PredictTargets();
 		captures.assign(views.size(), 0);
@@ -369,16 +333,10 @@ namespace SceneRenderer
 		const bool volumetric = *reinterpret_cast<const std::uint32_t*>(base + kVolumetricCopy) == 2;
 		const std::uint32_t focusBase = *reinterpret_cast<const std::uint32_t*>(base + kFocusTargetBase);
 		ankerl::unordered_dense::map<const RE::BSShadowLight*, std::uint32_t> firstTarget;
-		ankerl::unordered_dense::map<const void*, std::pair<std::uint32_t, std::uint32_t>> given;
 		// The target and slice the last clearing draw bound.
 		bool bound = false;
 		std::uint32_t boundTarget = 0, boundSlice = 0;
-		// A light's views repeat per slot it takes, but the engine renders them once, at the first.
-		ankerl::unordered_dense::map<const RE::BSShadowLight*, std::uint32_t> firstSlot;
-		bool repeat = false;
 		const auto draw = [&](View& a_view, bool a_clear) {
-			if (repeat)
-				return;
 			if (!a_clear && bound) {
 				a_view.drawTarget = boundTarget;
 				a_view.drawSlice = boundSlice;
@@ -388,7 +346,6 @@ namespace SceneRenderer
 			boundSlice = a_view.drawSlice;
 		};
 		for (auto& view : views) {
-			repeat = firstSlot.try_emplace(view.light, view.lightIndex).first->second != view.lightIndex;
 			auto& data = const_cast<RE::BSShadowLight*>(view.light)->GetRuntimeData();
 			if (view.focus) {
 				view.drawTarget = static_cast<std::uint32_t>(T::kSHADOWMAPS);
@@ -413,10 +370,7 @@ namespace SceneRenderer
 				draw(view, descriptor.clearRenderTarget);
 				continue;
 			}
-			if (const auto it = given.find(&descriptor); it != given.end()) {
-				view.drawTarget = it->second.first;
-				view.drawSlice = it->second.second;
-			} else if (static_cast<std::int32_t>(descriptor.renderTarget) != -1) {
+			if (static_cast<std::int32_t>(descriptor.renderTarget) != -1) {
 				view.drawTarget = static_cast<std::uint32_t>(descriptor.renderTarget);
 				view.drawSlice = descriptor.shadowmapIndex;
 			} else {
@@ -427,7 +381,6 @@ namespace SceneRenderer
 				}
 				view.drawTarget = static_cast<std::uint32_t>(T::kSHADOWMAPS);
 				view.drawSlice = slice;
-				given.emplace(&descriptor, std::make_pair(view.drawTarget, slice));
 			}
 			if (view.descriptor == 0)
 				firstTarget.try_emplace(view.light, view.drawTarget);
@@ -439,5 +392,11 @@ namespace SceneRenderer
 	{
 		const auto it = accumulatorToView.find(a_accumulator);
 		return it == accumulatorToView.end() ? ~0u : it->second;
+	}
+
+	/** @brief ShadowViews::DclfDraws, for the engine ports. They must not include the renderer, so they declare it themselves. */
+	bool DrawsShadowViews()
+	{
+		return ShadowViews::Get().DclfDraws();
 	}
 }

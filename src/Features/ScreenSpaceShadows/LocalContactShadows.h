@@ -11,7 +11,7 @@
 * At the Prepass anchor: a trace at a quarter of the render size, then the blur. Every frame traces its own depth and lights
 * (ScreenSpaceShadows::GatherContactLights), so nothing carries over a camera cut. The published result has half the render size, and
 * one texel while the setting is off or without Light Limit Fix, which the shaders read as unshadowed.
-* Any failure is fatal. Render thread throughout. Free of ORG/Vulkan includes.
+* Any failure is fatal. Render thread throughout.
 */
 class LocalContactShadows : public RenderGraph::Port<LocalContactShadows>
 {

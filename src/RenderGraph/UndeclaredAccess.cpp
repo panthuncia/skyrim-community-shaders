@@ -25,10 +25,9 @@ namespace RenderGraph::UndeclaredAccess
 	namespace
 	{
 		thread_local const char* t_epoch = nullptr;
-		thread_local bool t_declaredIndex = false;
 		thread_local bool t_declaredView = false;
 
-		/** @brief What an access reads, for the tap error. */
+		/** @brief What an access reads, for the warning. */
 		struct Subject
 		{
 			const char* type = "mutable D3D11 resource";
@@ -177,7 +176,7 @@ namespace RenderGraph::UndeclaredAccess
 
 		/**
 		 * @brief An undeclared access, warned once per site and resource. Menu and loading-screen textures that the immediate context
-		 * writes still reach passes this way, so it is not a tap error yet.
+		 * writes reach passes this way, so it only warns.
 		 */
 		void Raise(const std::source_location& a_where, std::string_view a_what, const Subject& a_subject)
 		{
@@ -235,14 +234,6 @@ namespace RenderGraph::UndeclaredAccess
 		Raise(a_where, a_what, { "graph-managed", a_resource.GetName(), "an ORG resource the graph manages" });
 	}
 
-	void NotePublished(std::string_view a_id, std::source_location a_where)
-	{
-		// The graph already orders a declared read. Only the index is not the declared view's yet.
-		if (t_declaredIndex)
-			return;
-		Raise(a_where, "ShaderResourceIndex", { "published twin", std::string(a_id), "its index from ShaderResourceIndex, not from a declared view" });
-	}
-
 	void NoteRhiBuffer(std::uint32_t a_index, std::uint32_t a_generation, std::source_location a_where)
 	{
 		Raise(a_where, "BufferRefOf",
@@ -258,17 +249,6 @@ namespace RenderGraph::UndeclaredAccess
 	void NoteHostFeedback(const std::shared_ptr<org::Resource>& a_resource)
 	{
 		Note(Feedbacks(), a_resource);
-	}
-
-	DeclaredIndexScope::DeclaredIndexScope() :
-		previous(t_declaredIndex)
-	{
-		t_declaredIndex = true;
-	}
-
-	DeclaredIndexScope::~DeclaredIndexScope()
-	{
-		t_declaredIndex = previous;
 	}
 
 	DeclaredViewScope::DeclaredViewScope() :

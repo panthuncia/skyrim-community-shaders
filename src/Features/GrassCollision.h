@@ -6,6 +6,7 @@
 #include "Utils/Setting.h"
 
 #include <numbers>
+#include <optional>
 
 struct GrassCollision : Feature
 {
@@ -129,15 +130,24 @@ public:
 	/** @brief Draws the Wind section of the settings page. */
 	void DrawWindSettings();
 
-	/** @brief The frame's per-frame values for a_eye and a_block; advances the clipmap origin and eye height kept from the last call. */
+	/** @brief The frame's per-frame values for a_eye and a_block: what changed since the last submitted update. */
 	PerFrame NextPerFrame(const RE::NiPoint3& a_eye, const Block& a_block);
+
+	/** @brief The update with NextPerFrame's last values is submitted. One whose stage is dropped leaves its changes to the next. */
+	void NoteUpdated();
 
 	/** @brief Logs the colliders of a_block every 120 frames when CS_GRASS_COLLISION_STATS=1. */
 	static void LogColliders(const Block& a_block);
 
-	float2 prevCellID = { 0, 0 };
-	RE::NiPoint3 prevEyePos{};
-	bool hasPrevEye = false;
+	/** @brief Where the collision texture lies: its centre cell, and the eye height its values count from. */
+	struct Placement
+	{
+		float2 cellID{ 0, 0 };
+		float eyeZ = 0.0f;
+	};
+	Placement staged;                      // the frame's
+	std::optional<Placement> updated;      // the last submitted update's
+	float unspentTime = 0.0f;              // the game time since that update
 	Snapshot::UpdateTick steppedSnapshot;  // the snapshot the collision decay last stepped for: a repeat does not step it
 
 	/** @brief Grass wind strength multiplier: 1 in calm weather, up to 1 + Storm Sway Boost in a full storm. */
@@ -151,11 +161,11 @@ public:
 	/** @brief Advances the storm wave time by the grass wave's own time step. */
 	void AdvanceStormTime(float a_step);
 
-	// Gust envelope samples for the gust front: this many, spanning +/- this many seconds around now. Matches GustTable in GrassWind.hlsli.
+	// Gust envelope samples for the gust front: this many, spanning +/- this many seconds around now. GrassWind.hlsli reads them with GustSample.
 	static constexpr uint32_t kGustTableSize = 64;
 	static constexpr float kGustTableHalfWindow = 8.0f;
 	// The shader hard-codes these two numbers in its table lookup (GrassWind.hlsli); change both together.
-	static_assert(kGustTableSize == 64 && kGustTableHalfWindow == 8.0f, "GustTable in GrassWind.hlsli must match");
+	static_assert(kGustTableSize == 64 && kGustTableHalfWindow == 8.0f, "the gust lookup in GrassWind.hlsli must match");
 	// The table covers +/- kGustTableHalfWindow seconds, so grass further downwind than speed x that window would all read the table's end.
 	// 800 units per second covers 6400 units each way; the default grass range is about 8000.
 	static constexpr float kMinFrontSpeed = 800.0f;
@@ -165,7 +175,7 @@ public:
 		return -kGustTableHalfWindow + (2.0f * kGustTableHalfWindow) * static_cast<float>(i) / static_cast<float>(kGustTableSize - 1);
 	}
 
-	// Matches GrassWindParams in GrassWind.hlsli.
+	// DCLF's grass cull reads it from its wind row (GrassCullCS.hlsl), for GrassWind.hlsli.
 	struct alignas(16) GrassWindCB
 	{
 		// Gust strength setting, 0-2: scales the gust envelope the shader looks up per instance.

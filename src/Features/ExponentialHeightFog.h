@@ -135,7 +135,7 @@ public:
 	/** @brief Reports whether height fog contributes in the current scene. */
 	bool IsActive() const { return loaded && settings.enabled && !IsSuppressed() && !IsHiddenInWorldMap(); }
 
-	/** @brief The volumetric fog passes' constants (VolumetricFogCB, b0; the shaders' VolumetricFogConstants). */
+	/** @brief The volumetric fog passes' constants, latched (the shaders' VolumetricFogConstants). */
 	struct VolumetricFogCB
 	{
 		DirectX::XMUINT4 gridSizeAndFlags = {};
@@ -185,7 +185,10 @@ public:
 		bool depthHistoryFar = false;
 	};
 
-	/** @brief The engine's local shadow lights, one per shadow mask channel (EngineLocalShadowCB, b1). */
+	/** @brief The directional shadow map's comparison sampler, for this fog's passes and Atmosphere and Fog's. */
+	static D3D11_SAMPLER_DESC ShadowSamplerDesc();
+
+	/** @brief The engine's local shadow lights, one per shadow mask channel. */
 	using EngineLocalShadows = std::array<LightLimitFix::LocalShadowData, LightLimitFix::SHADOW_MASK_CHANNEL_COUNT>;
 
 	/**
@@ -205,9 +208,6 @@ private:
 
 	/** @brief The frame's volumetric fog constants; a_farGridEnabled says whether the far volume covers any depth. */
 	VolumetricFogCB BuildConstants(const ConstantInputs& a_inputs, bool& a_farGridEnabled) const;
-
-	/** @brief The passes' samplers: linear clamp (s0), or the shadow map's comparison sampler (s1). */
-	static D3D11_SAMPLER_DESC SamplerDesc(bool a_comparison);
 
 	/** @brief Shaders see height fog as disabled: an ENB preset replaces it without handing it back to CS, or the flat world map is open. */
 	bool IsSuppressed() const;

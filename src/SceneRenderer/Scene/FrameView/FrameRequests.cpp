@@ -1,12 +1,12 @@
-// FrameView's service of the coordinator's requests and its engine captures: switch catch-ups, fade node and material requests,
-// the category capture and the mirror's capture requests. Render thread, since everything here reads or writes live engine state.
+// FrameView's service of the coordinator's requests and its engine captures: switch catch-ups,
+// the category capture and the mirror's capture requests.
+// Game thread, in the game half, since these read or write live engine state. PostAccumulateInputs runs on the render thread.
 
 #include "SceneRenderer/Scene/FrameView/CoverageCheck.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/Native.h"
-#include "RenderGraph/Native/WorldPass.h"
 #include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
@@ -56,11 +56,12 @@ namespace SceneRenderer::Scene
 			return listing;
 		}
 
-		template <class AddFn>
-		class CategoryRootVisitor final : public Api::CategoryRootSink
+		/** @brief Calls a_add for each root a contributor hands to a Sink, but not for null. */
+		template <class Sink, class AddFn>
+		class RootVisitor final : public Sink
 		{
 		public:
-			explicit CategoryRootVisitor(AddFn& a_add) :
+			explicit RootVisitor(AddFn& a_add) :
 				add(a_add) {}
 			void Add(RE::NiNode* a_root) override
 			{
@@ -72,33 +73,17 @@ namespace SceneRenderer::Scene
 			AddFn& add;
 		};
 
-		/** @brief Every root the classes in a_listing gather through categoryRoots. Render thread. */
+		/** @brief Every root the classes in a_listing gather through categoryRoots. */
 		template <class AddFn>
 		void ForEachGatheredRoot(std::uint32_t a_listing, AddFn&& a_add)
 		{
 			const auto& gathers = Extensions::RegisteredCategoryRootGathers();
 			for (std::uint32_t c = 0; c < kObjectClasses; ++c)
 				if ((a_listing & (1u << c)) && gathers[c]) {
-					CategoryRootVisitor<std::remove_reference_t<AddFn>> visitor(a_add);
+					RootVisitor<Api::CategoryRootSink, std::remove_reference_t<AddFn>> visitor(a_add);
 					gathers[c](visitor);
 				}
 		}
-
-		template <class AddFn>
-		class UnheldRootVisitor final : public Api::UnheldRootSink
-		{
-		public:
-			explicit UnheldRootVisitor(AddFn& a_add) :
-				add(a_add) {}
-			void Add(RE::NiNode* a_root) override
-			{
-				if (a_root)
-					add(a_root);
-			}
-
-		private:
-			AddFn& add;
-		};
 
 		/** @brief The caller must be inside UnheldRootsScope. */
 		template <class AddFn>
@@ -107,7 +92,7 @@ namespace SceneRenderer::Scene
 			const auto& unheld = Extensions::RegisteredUnheldRoots();
 			if (!unheld.gather)
 				return;
-			UnheldRootVisitor<std::remove_reference_t<AddFn>> visitor(a_add);
+			RootVisitor<Api::UnheldRootSink, std::remove_reference_t<AddFn>> visitor(a_add);
 			unheld.gather(visitor);
 		}
 
@@ -455,7 +440,7 @@ namespace SceneRenderer::Scene
 	{
 		DCLF_ZONE("CS.DCLF.FrameRequests");
 		RenderThreadBudget::Part budget(RenderThreadBudget::Bucket::SceneCaptures);
-		// Engine writes, before the culls. The requests' references are dropped here on the render thread.
+		// Engine writes, before the culls. The requests' references are dropped here.
 		{
 			const StallProbe::SlowScope slow("dclf: switch catch-ups", nullptr, 1000);
 			std::vector<std::shared_ptr<SwitchCatchUp>> requests;
@@ -488,9 +473,6 @@ namespace SceneRenderer::Scene
 			CaptureCategories(std::exchange(categoryCapturePending, false) || detached);
 			DCLF::Diagnostics::Notify<DCLF::Diagnostics::ScenePoint::MirrorProbePoint>();
 		}
-		// Native's game half leaves the draw families' mirrors to its renders (FrameDriver::BeginFrame): their commits read them.
-		if (!t_gameHalf)
-			Extensions::ServeDrawFamilies(SceneStep());
 	}
 
 	void FrameView::CatchUpSwitches(const SwitchCatchUp& a_request)
@@ -561,7 +543,7 @@ namespace SceneRenderer::Scene
 		const auto start = std::chrono::steady_clock::now();
 		const auto timed = [&] { categoryCaptureNs += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()); };
 		SceneTracker::RetireCategoryNodes();
-		// The coordinator let go of its copy before moving the generation, so these engine references are released here on the render thread.
+		// The coordinator let go of its copy before moving the generation, so these engine references are released here.
 		const std::uint64_t applied = channels.categoryAppliedGeneration.load(std::memory_order_acquire);
 		while (categoryCapturesHeld.size() > 1 && categoryCapturesHeld.front()->generation < applied) {
 			// Perhaps the last reference to a geometry's root and the meshes under it, which are freed on the main thread.
@@ -653,24 +635,5 @@ namespace SceneRenderer::Scene
 		static const REL::Relocation<RE::BSShader**> lightingShader{ REL::Offset(Engine::Address::kLightingShader) };
 		if (auto* shader = *lightingShader.get(); shader && shader->shaderType.get() == RE::BSShader::Type::Lighting)
 			EngineShaders::SetLighting(shader);
-	}
-
-	void FrameView::LatchAccumulator()
-	{
-		// CS's RenderWorld starts no accumulator: the main camera's is the main accumulator (StartAccumulating made it current).
-		static REL::Relocation<RE::BSGraphics::BSShaderAccumulator**> mainAccumulator{ REL::Offset(Engine::Address::kMainAccumulator) };
-		auto* accumulator = ::RenderGraph::Engine::Native::WorldPass::InRenderWorld() ? *mainAccumulator.get() :
-		                                                                                *CS_ENGINE_READ(Accumulator, CapturePoint, globals::game::currentAccumulator).get();
-		if (!accumulator || accumulator == latchedAccumulator)
-			return;
-		if (latchedAccumulator) {
-			static bool logged = false;
-			if (!logged) {
-				logged = true;
-				logger::warn("[DCLF] the main camera's accumulator changed ({} -> {}); the tables follow it",
-					static_cast<const void*>(latchedAccumulator), static_cast<const void*>(accumulator));
-			}
-		}
-		latchedAccumulator = accumulator;
 	}
 }

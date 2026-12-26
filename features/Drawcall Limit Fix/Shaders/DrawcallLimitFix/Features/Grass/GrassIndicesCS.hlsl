@@ -7,6 +7,7 @@
 // which stands for a copy of its first vertex. The words behind the indices tell a lead's triangle, and a copy's vertex.
 
 #include "Common/DeviceRef.hlsli"
+#include "DrawcallLimitFix/Features/Grass/GrassLayout.hlsli"
 
 // Must match GrassIndicesConstants in GrassTables.h.
 cbuffer GrassIndicesConstants : register(b0)
@@ -14,13 +15,9 @@ cbuffer GrassIndicesConstants : register(b0)
 	uint MeshesIndex;  // ByteAddressBuffer: GrassInstances::MeshRow per mesh slot
 	uint ArenaIndex;   // RWByteAddressBuffer: the arena's 16-bit indices
 	uint MeshSlots;    // the slots the dispatch covers
-	uint DrawsIndex;   // RWByteAddressBuffer: the draws buffer, whose header counts the copies
+	uint DrawsIndex;   // RWByteAddressBuffer: the draws buffer, whose header counts the copies (GRASS_STATS)
 }
 
-// GrassLayout.h, MeshRow: the index ref at 8, the index count at 24, the first index at 32, the vertex count at 36.
-static const uint kMeshRowBytes = 48;
-static const uint kNoIndices = 0xFFFFFFFFu;
-static const uint kStatCopies = 52;  // DrawsHeader
 static const uint kThreads = 64;
 
 groupshared uint Copies;
@@ -39,16 +36,16 @@ uint3 SourceTriangle(DeviceRef a_source, uint a_triangle, uint a_vertices)
 	const uint slot = group.x;
 	ByteAddressBuffer meshes = ResourceDescriptorHeap[MeshesIndex];
 	const uint row = slot * kMeshRowBytes;
-	const uint count = meshes.Load(row + 24);
-	const uint first = meshes.Load(row + 32);
-	const uint vertices = meshes.Load(row + 36);
+	const uint count = meshes.Load(row + kMeshIndexCount);
+	const uint first = meshes.Load(row + kMeshFirstIndex);
+	const uint vertices = meshes.Load(row + kMeshVertexCount);
 	// A row without a range gets no triangles, and no early exit tests the count: past `if (count == 0 || ...) return;` AMD's RDNA2 compiler
 	// reads the count as 0, which leaves the arena empty and all grass undrawn (docs/development/shader-rules.md).
 	const uint triangles = first != kNoIndices ? count / 3 : 0u;
 	const uint leads = first != kNoIndices ? vertices + triangles : 0u;
 	const uint indexBytes = first * 2;
 	const uint leadBytes = (first + ((count + 1) & ~1u)) * 2;
-	const DeviceRef source = meshes.Load2(row + 8);
+	const DeviceRef source = meshes.Load2(row + kMeshIndexRef);
 	globallycoherent RWByteAddressBuffer arena = ResourceDescriptorHeap[ArenaIndex];
 
 	if (thread == 0)
@@ -106,10 +103,12 @@ uint3 SourceTriangle(DeviceRef a_source, uint a_triangle, uint a_vertices)
 		if (pair * 2 + 1 < triangles)
 			arena.Store(at + 8, b.y | (b.z << 16));
 	}
+#ifdef GRASS_STATS
 	AllMemoryBarrierWithGroupSync();
 	if (thread == 0 && Copies != 0) {
 		RWByteAddressBuffer draws = ResourceDescriptorHeap[DrawsIndex];
 		uint before;
 		draws.InterlockedAdd(kStatCopies, Copies, before);
 	}
+#endif
 }

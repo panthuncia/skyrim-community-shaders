@@ -27,14 +27,11 @@ namespace DCLF::Features::Portals
 	struct Batch
 	{
 		std::string name;
-		// claims: the member queries' per-object claims, which BuildDrawsCS takes while it makes them (MemberClaims).
-		// traces: CS_DCLF_PORTAL_TRACE, each query's decision trace (PortalPrograms.hlsli).
-		Draws::Versioned queries, results, claims, traces;
+		Draws::Versioned queries, results;
 		std::shared_ptr<const ComputeProgram> program;
-		bool trace = false;
 	};
 	/** @brief Creates the batch's buffers and its evaluation program. */
-	std::shared_ptr<Batch> CreateBatch(const Api::SceneResourcesSetup& a_setup, std::string a_name = "cs.dclf.portal", bool a_contextAtlas = false);
+	std::shared_ptr<Batch> CreateBatch(const Api::SceneResourcesSetup& a_setup, std::string a_name);
 	/** @brief Register a batch under the same unique prefix used for its resource names. */
 	void RegisterBatch(org::RenderGraph& a_graph, const Batch& a_batch);
 	/** @brief The pass that evaluates its owner's queries, one thread per query against its own program. */

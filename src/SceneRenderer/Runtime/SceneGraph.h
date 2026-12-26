@@ -17,20 +17,11 @@ namespace SceneRenderer::Runtime
 {
 	/**
 	 * @brief The artifact kinds of DCLF's state graph, described in dclf-architecture.md, "The design".
-	 * SceneState, BufferVersion and PayloadPart requests are exact and never coalesced. The other kinds are replaceable,
-	 * so a newer request supersedes an unstarted older one.
+	 * A texture window is replaceable, so a newer request supersedes an
+	 * unstarted older one. The other kinds are exact and never coalesced.
 	 */
 	enum class SceneArtifact : std::uint32_t
 	{
-		SceneState,     // the scene tables after a frame's events
-		Lookups,        // material, pipeline and texture lookups
-		FrameValues,    // a frame's placements, palettes, shading samples and visibility
-		ShadowPayload,  // the per-segment payloads
-		ZPrepassPayload,
-		ColourPayload,
-		ReflectionPayload,
-		OcclusionPayload,
-		Publication,    // what the render thread accepts: claims, filters and every segment's payload
 		BufferVersion,  // a versioned buffer's next version, made and filled as graph work (growth: PostGrowth)
 		PayloadPart,    // a scene payload part's next version, built from its predecessor (PostPayloadPart)
 		TextureWindow,  // a streamed texture's window: read and made on the streaming domain, a newer one replacing an unstarted one
@@ -56,7 +47,6 @@ namespace SceneRenderer::Runtime
 
 		/** @brief a_scheduler must be the executor whose Layout the graph is built for. */
 		explicit SceneGraph(std::shared_ptr<org::async::GraphScheduler> a_scheduler);
-		~SceneGraph();
 		SceneGraph(const SceneGraph&) = delete;
 		SceneGraph& operator=(const SceneGraph&) = delete;
 

@@ -723,7 +723,7 @@ bool CloudInputs::Gather(const PhysicalSky& a_feature, Inputs& a_out)
 	a_out.stormHeight = HandleOf(a_feature.cloudStormManager.Height(), ok);
 	a_out.stormModeling = HandleOf(a_feature.cloudStormManager.Modeling(), ok);
 	const auto& voxel = a_feature.voxelCloudManager;
-	if (voxel.Count()) {
+	if (!voxel.Clouds().Empty()) {
 		const auto& bindings = voxel.Bindings();
 		for (std::uint32_t i = 0; i < VoxelCloudManager::kAssetSlots; ++i) {
 			a_out.voxelModeling[i] = HandleOf(bindings[i], ok);

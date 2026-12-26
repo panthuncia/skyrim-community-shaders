@@ -47,6 +47,17 @@ struct VoxelCloudData
 };
 static_assert(sizeof(VoxelCloudData) == 96);
 
+/** @brief The placed voxel clouds. */
+struct VoxelCloudSet
+{
+	std::vector<VoxelCloudData> active;
+	float2 altitude = {};
+
+	uint32_t Count() const { return static_cast<uint32_t>(active.size()); }
+	bool Empty() const { return active.empty(); }
+	Util::ScreenRect ScreenRect(float bottomZ, uint32_t width, uint32_t height) const;
+};
+
 struct VoxelCloudManager
 {
 	static constexpr uint32_t kAssetSlots = 8;
@@ -56,17 +67,16 @@ struct VoxelCloudManager
 	ID3D11ShaderResourceView* Noise();
 	/**
 	* @brief Picks the slices of the lighting cache to build this frame, for the cloud renderer (VolumetricCloudsPasses), which dispatches it.
+	* @param drawn The clouds the frame draws, which the bound cache belongs to.
 	* @return The first slice and the slice count to update this frame, or nothing.
 	*/
-	std::optional<std::array<uint32_t, 2>> PlanLighting(float3 direction);
-	/** @brief The placements, for the cloud renderer's latch. */
-	const std::vector<VoxelCloudData>& Instances() const { return active; }
+	std::optional<std::array<uint32_t, 2>> PlanLighting(const VoxelCloudSet& drawn, float3 direction);
+	const VoxelCloudSet& Clouds() const { return clouds; }
+	/** @brief Counts the sets of maps the placements needed (CloudMapSets). */
+	uint64_t MapSet() const { return mapSet; }
 	/** @brief The lighting cache's contents are lost (a new target), so PlanLighting builds it all again. */
 	void InvalidateLighting() { lightingValid = false; }
 	void DrawSettings(SceneBlend& selection, const std::string& worldspace, float3 cameraMeters);
-	uint32_t Count() const { return static_cast<uint32_t>(active.size()); }
-	float2 Altitude() const { return altitude; }
-	Util::ScreenRect ScreenRect(float bottomZ, uint32_t width, uint32_t height) const;
 	/** @brief The file textures the shader reads from t60 on: modeling 0-7, distance 0-7, the noise volume. */
 	const std::array<ID3D11ShaderResourceView*, kAssetSlots * 2 + 1>& Bindings() const { return bindings; }
 	/** @brief The noise volume if Noise() loaded it, else null. */
@@ -82,7 +92,8 @@ private:
 	};
 	std::map<std::string, VoxelCloudAsset> assets;
 	std::map<std::string, Resource> resources;
-	std::vector<VoxelCloudData> active;
+	VoxelCloudSet clouds;
+	uint64_t mapSet = 0;
 	std::array<ID3D11ShaderResourceView*, kAssetSlots * 2 + 1> bindings{};
 	winrt::com_ptr<ID3D11ShaderResourceView> noiseVoxel;
 	bool noiseAttempted = false;
@@ -92,7 +103,6 @@ private:
 	uint32_t lightingNextSlice = 0, lightingRemaining = 0;
 	bool lightingValid = false;
 	uint32_t plannedSlices = 0;  // PlanLighting's lighting array size
-	float2 altitude = {};
 	std::string key, error;
 	bool scanned = false;
 	Resource& LoadResource(const std::string& id, const VoxelCloudAsset& asset);

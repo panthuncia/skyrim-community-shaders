@@ -64,8 +64,8 @@ void TerrainBlending::SaveSettings(json& o_json)
 namespace
 {
 	/**
-	 * @brief Takes the depth fields' own views again when they wrap the saved ones. InstallHandles (CS_ORG_ENGINE_TARGET_HANDLES)
-	 * puts tripwire handles in the fields after SetupResources saved DXVK's views. Restoring those would drop the handles.
+	 * @brief Takes the depth fields' own views again when they wrap the saved ones. InstallHandles (EngineTargets.h) puts tripwire
+	 * handles in the fields after SetupResources saved the real views. Restoring those would drop the handles.
 	 */
 	void RefreshDepthBackups(TerrainBlending& a_singleton)
 	{
@@ -144,8 +144,7 @@ void TerrainBlending::AroundDepthPass(void (*a_render)(bool, bool), bool a1, boo
 	graph.Observe();
 
 	const bool blends = BlendsDepth();
-	if (blends)
-		graph.BeforeDepth();
+	graph.BeforeDepth(blends);
 	auto* const blendedDepth = blends ? GetBlendedDepthSRV() : nullptr;
 	mainDepth.depthSRV = REX::W32::AsW32(blends ? blendedDepth : depthSRVBackup);
 	zPrepassCopy.depthSRV = REX::W32::AsW32(blends ? blendedDepth : prepassSRVBackup);

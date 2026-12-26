@@ -16,8 +16,6 @@
 
 #include <rhi.h>
 
-#include <Render/RunRef.h>
-
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -54,13 +52,6 @@ namespace SceneRenderer::Direct
 	void FrameStart(std::shared_ptr<const ViewBatchSet> a_set);
 
 	/**
-	 * @brief Render thread, while frame start waits for GPU work. Submits what was queued since the last flush,
-	 * because anything waiting on it would otherwise wait for the waiting frame itself.
-	 * @param a_always Flush even when nothing counted is queued, for a wait that may hang on any queued work.
-	 */
-	void SubmitQueued(bool a_always = false);
-
-	/**
 	 * @brief Render thread, outside a CPU frame. Releases slots whose GPU work is done, without waiting. Their batch sets lease
 	 * backings a new payload version may need.
 	 */
@@ -94,8 +85,6 @@ namespace SceneRenderer::Direct
 		const Draws::BuildDrawsLatch* latch = nullptr;          // the segment's BuildDraws latch as written (the views' cull inputs)
 		std::span<const Draws::GpuCascade> cascades;            // the colour commit's: the sun's cascades it latched
 		std::span<const Draws::GpuShadowVolume> volumes;        // ... and the local shadow volumes (clamped)
-		org::RunRef latchRun{};                                 // the run whose latch regions it wrote (a published copy's, or the external run)
-		std::uint32_t poolCopies = 0;                           // 0 means its pre-work skips the dispatch
 	};
 
 	/** @brief Render thread, inside the depth epoch's commit. Runs the depth site. */
@@ -123,10 +112,10 @@ namespace SceneRenderer::Direct
 
 	/**
 	 * @brief Render thread, at deferred range a_range's engine batch (0 the water mask, 1 the surface). Takes the colour commit's water
-	 * site for it, drawing target set a_variant with the range's alternate programs or not, for the water family's anchor pass. Null
-	 * without one: no colour commit this frame, no water member, or a GPU-driven frame. It stays valid until the frame's slot retires.
+	 * site for it, drawing with the range's alternate programs or not, for the water family's anchor pass. Null without one: no
+	 * colour commit this frame, no water member, or a GPU-driven frame. It stays valid until the frame's slot retires.
 	 */
-	void* TakeWaterRun(std::uint32_t a_range, std::uint32_t a_variant, bool a_alternate);
+	void* TakeWaterRun(std::uint32_t a_range, bool a_alternate);
 
 	/**
 	 * @brief The thread recording the anchor pass. Records a_run's water draws into a_list, in a rendering of a_colours (the run's target

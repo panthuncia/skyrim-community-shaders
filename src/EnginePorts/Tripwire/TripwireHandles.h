@@ -50,12 +50,12 @@ namespace RenderGraph::Engine::Tripwire
 		/** @brief Set once by the factory, before the handle is handed out. */
 		void Init(Kind a_kind, Options&& a_options, IUnknown* a_wrap);
 
-		/** @brief Starts every tripwire method. Records the call when watched, and returns whether to forward it. */
+		/** @brief Starts every tripwire method: returns whether to forward the call, and records one that is not. */
 		bool Enter(std::uint16_t a_slot, const char* a_method, void* a_caller)
 		{
 			const bool forward = Wrapped() != nullptr;
-			if (!forward || watchAll)
-				Record(a_slot, a_method, a_caller, forward, {});
+			if (!forward)
+				Record(a_slot, a_method, a_caller, false, {});
 			return forward;
 		}
 
@@ -97,16 +97,19 @@ namespace RenderGraph::Engine::Tripwire
 		Kind kind = Kind::Count;
 		std::atomic<ULONG> refs{ 1 };
 		std::atomic<IUnknown*> wrapped{ nullptr };
-		/** @brief A wrapping handle with CS_ORG_TRIPWIRE_WATCH_ALL: every forwarded call is recorded too. */
-		bool watchAll = false;
 		/** @brief Null when the handle has no graph resource, geometry object or owner. Owned by the core; a replaced one is retired. */
 		std::atomic<const HandleState*> state{ nullptr };
 		/** @brief Nothing is behind the handle (CreateUnbacked*, or Retarget to null). */
 		std::atomic<bool> unbacked{ false };
 
-		/** @brief A native handle's private-data interfaces, held as D3D11 holds them until the handle goes or the GUID is set again. */
-		std::vector<std::pair<GUID, winrt::com_ptr<IUnknown>>> privateInterfaces;
-		std::vector<std::pair<GUID, std::vector<std::uint8_t>>> privateData;
+		/** @brief One entry of a native handle's private data: an interface, held until the handle goes or the GUID is set again, or bytes. */
+		struct PrivateData
+		{
+			GUID guid{};
+			winrt::com_ptr<IUnknown> held;
+			std::vector<std::uint8_t> bytes;
+		};
+		std::vector<PrivateData> privateData;
 		std::mutex privateLock;
 
 	private:
@@ -162,7 +165,7 @@ namespace RenderGraph::Engine::Tripwire
 			void* caller = nullptr;
 		};
 
-		/** @brief One argument of another plugin's call, as its own device takes it: the D3D11 object a handle wraps, null for a native handle. */
+		/** @brief One argument of another plugin's call, as its own device takes it: the object a handle wraps, null for a native handle. */
 		template <class T>
 		T* UnwrapAt(T* a_object, const CallSite& a_site)
 		{
@@ -187,8 +190,7 @@ namespace RenderGraph::Engine::Tripwire
 		 * When a_caller is inside the function such a patch leads to, this is the patch's own caller, the next frame up the stack;
 		 * otherwise a_caller. A plugin's own call through its patch stays its own. Handle methods and OuterCaller judge by it. Where
 		 * the patches lead is worked out once per state of the two vtables and CS's methods there, and a call site's verdict once
-		 * per thread and state, so a repeat call from another plugin costs a check of the slots and a lookup. Any
-		 * thread.
+		 * per thread, so a repeat call from another plugin costs a lookup. Any thread.
 		 */
 		const void* ThroughPatches(const void* a_caller);
 
@@ -206,7 +208,8 @@ namespace RenderGraph::Engine::Tripwire
 
 #define TW_SLOT_ENUM(Ret, Name, Params, Args, Fail) Name,
 #define TW_SLOT_NAME(Ret, Name, Params, Args, Fail) #Name,
-// Recorded as Enter decides, forwarded when an object is wrapped, else failed.
+// Recorded as Enter decides, forwarded when an object is wrapped, else failed. The wrapped object may be a handle too: it hears
+// who called, so a call it cannot answer is noted as that plugin's.
 #define TW_TRIP(Ret, Name, Params, Args, Fail)                                                         \
 	Ret STDMETHODCALLTYPE Name Params override                                                         \
 	{                                                                                                  \
@@ -214,6 +217,7 @@ namespace RenderGraph::Engine::Tripwire
 		if (core.Enter(static_cast<std::uint16_t>(Slot::Name), #Name, twCaller)) {                     \
 			[[maybe_unused]] const ::RenderGraph::Engine::Tripwire::Detail::CallSite twSite{          \
 				static_cast<std::uint16_t>(Slot::Name), #Name, twCaller };                             \
+			const ::RenderGraph::Engine::Tripwire::ForeignDraws::OuterCaller twOuter(twCaller);        \
 			return static_cast<Interface*>(core.Wrapped())->Name Args;                                 \
 		}                                                                                              \
 		TW_STRIP Fail return ::RenderGraph::Engine::Tripwire::Detail::Failure<Ret>();                  \
@@ -678,7 +682,7 @@ namespace RenderGraph::Engine::Tripwire
 		/** @} */
 		/** @brief Succeeds silently, since every native operation is submitted when made. */
 		void STDMETHODCALLTYPE Flush() override;
-		/** @brief The engine's context is the immediate one, in either mode. Plugins ask before they draw on it. */
+		/** @brief The engine's context is the immediate one. Plugins ask before they draw on it. */
 		D3D11_DEVICE_CONTEXT_TYPE STDMETHODCALLTYPE GetType() override { return D3D11_DEVICE_CONTEXT_IMMEDIATE; }
 		/** @brief An immediate context has no creation flags. */
 		UINT STDMETHODCALLTYPE GetContextFlags() override { return 0; }

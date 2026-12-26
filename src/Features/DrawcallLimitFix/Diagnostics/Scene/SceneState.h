@@ -1,20 +1,19 @@
 #pragma once
 
 // Scene diagnostics state kept between hook points and reports. Each struct names its owner thread.
-// Anything crossing between the coordinator and the render thread goes under a lock or by exchange.
+// What crosses between the coordinator and the game half goes through a queue, a slot or an atomic.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneView.h"
 
 #include <atomic>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <vector>
 
 namespace DCLF::Diagnostics
 {
-	/** @brief A mirror probe slice, sent to the render thread. The render thread drops the held geometries. */
+	/** @brief A mirror probe slice, sent to the game half, which drops the held geometries. */
 	struct MirrorProbeRequest
 	{
 		std::vector<RE::NiPointer<RE::BSGeometry>> geometries;
@@ -34,13 +33,14 @@ namespace DCLF::Diagnostics
 	/** @brief Mirror record parity, also used by the compatibility monitor. */
 	struct MirrorParityState
 	{
-		// Coordinator thread. The next slice's position, the frame it was asked in, and what the applied batch's events named.
+		// Coordinator thread. The next slice's position, the frame it was asked in, and what events named: the
+		// pass's, and all since the last check.
 		std::size_t probeCursor = 0;
 		std::uint32_t probeFrame = ~0u;
 		std::unique_ptr<MirrorProbe> batchProbe, probe;
-		SceneMirror::KeySet eventKeys;
+		SceneMirror::KeySet passKeys, eventKeys;
 		SceneMirror::FieldMap eventFields;
-		// Coordinator to render thread, one slice at a time, and the records back.
+		// Coordinator to game half, one slice at a time, and the records back.
 		RenderGraph::Frame::EventQueue<std::shared_ptr<MirrorProbeRequest>, 16> probeRequests;
 		::RenderGraph::Frame::LatestSlot<MirrorProbe, ::RenderGraph::Frame::WholeValue> probePosted;
 		std::atomic<bool> probeAsked{ false };

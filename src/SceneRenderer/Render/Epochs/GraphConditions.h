@@ -47,7 +47,7 @@ namespace SceneRenderer::Draws
 	bool CpuPipelineForCell(const ToggleSet& a_set, bool a_interior);
 
 	/**
-	 * @brief Main thread, inside the adoption point, after the scene step. Makes the conditions from the adopted values. Nothing before
+	 * @brief The thread that runs the adoption point, after the scene step. Makes the conditions from the adopted values. Nothing before
 	 * DCLF's first build point (FirstGraphConditions). A change requests a rebuild of DCLF's epochs here, and frames keep the attached
 	 * conditions until a scene recorded on those builds is adopted.
 	 */

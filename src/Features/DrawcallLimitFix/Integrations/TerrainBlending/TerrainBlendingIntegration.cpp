@@ -56,7 +56,7 @@ namespace DCLF::Integrations::TerrainBlending
 
 		void Install(Api::InstallContext& a_context)
 		{
-			// Switching it moves the terrain and its no-blend meshes between their held groups and the native loop.
+			// Switching it moves the terrain and its no-blend meshes between their held groups and the engine's loop.
 			const auto defers = a_context.RegisterClassifyInput({ .name = "terrain blending defers", .sample = &DefersTerrain });
 			// While Terrain Blending holds the terrain, it draws in a group of its own: its near blocks' depth into the terrain depth and,
 			// offset, into the main depth, and its colour blended after the opaque and decal draws, then the meshes that must not blend.

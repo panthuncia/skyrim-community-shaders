@@ -81,7 +81,7 @@ namespace DCLF::Features::Streaming
 		constexpr std::uint8_t kFeedbackTicks = 32;
 		std::vector<float> feedbackFootprint;
 		std::vector<std::uint8_t> feedbackAge;
-		// The newest copy's words (SceneRenderer/Gpu/TextureFeedback.h).
+		// The newest copy's words (EnginePorts/Textures/TextureFeedback.h).
 		std::vector<std::uint32_t> feedbackCopy;
 		std::vector<const RE::BSShaderMaterial*> reporter;  // the material each slot's report is of: a slot may pass to another
 
@@ -149,9 +149,9 @@ namespace DCLF::Features::Streaming
 			if (MeshDetail::Enabled())
 				MeshDetail::BuildWaiting(kMeshTime);
 			auto& values = FrameValues::Get();
-			if (auto taken = values.TakeStreamingSpheres())
+			if (auto taken = values.TakeSpheres(FrameValues::SphereReader::Streaming))
 				spheres = std::move(taken);
-			values.RequestStreamingSpheres();
+			values.RequestSpheres(FrameValues::SphereReader::Streaming);
 
 			const auto settings = TextureStreaming::GetSettings();
 			const bool useDistance = settings.distance, useFeedback = settings.feedback;
@@ -272,7 +272,7 @@ namespace DCLF::Features::Streaming
 			}
 		}
 
-		/** @brief A window build's readiness: null for a D3D11 window, else done once the render thread installed it. */
+		/** @brief A window build's readiness: null without one, else done once the render thread installed it. */
 		std::shared_ptr<const org::async::GpuSubmissionSet> Readiness(std::shared_ptr<TextureStreaming::PendingWindow> a_pending)
 		{
 			if (!a_pending)

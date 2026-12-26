@@ -12,6 +12,12 @@ namespace SceneRenderer::Scene
 		constexpr std::uint32_t kProjectedSourceTag = DCLF::GpuTextures::Tag(DCLF::GpuTextures::Source::Projected);
 		constexpr std::uint32_t kMaskSourceTag = DCLF::GpuTextures::Tag(DCLF::GpuTextures::Source::Mask);
 		constexpr std::uint32_t kShadowSourceTag = DCLF::GpuTextures::Tag(DCLF::GpuTextures::Source::ShadowDiffuse);
+
+		/** @brief Whether a mask's import was superseded. The null descriptor's own owner is no import and cannot be asked. */
+		bool MaskSuperseded(const Lookups& a_lookups, const Lookups::Pipeline& a_entry)
+		{
+			return a_entry.shadowMaskIndex != a_lookups.nullTexture && DCLF::GpuTextures::Superseded(a_entry.shadowMaskOwner.get());
+		}
 	}
 
 	void Coordinator::UpdateSharedBindings()
@@ -146,13 +152,11 @@ namespace SceneRenderer::Scene
 			sb.masks.resize(tables.pipelines.size());
 		if (lookups.pipelines.size() < tables.pipelines.size())
 			lookups.pipelines.resize(tables.pipelines.size());
-		// Only the masks that may have moved. Every used one when a row's bindings or the texture generation moved.
+		// Only the masks that may have moved. Every used one when a row's bindings moved.
 		auto* frameMask = FrameGlobals::Current().shadowMaskHeld.get();
 		{
 			auto& w = sb.work;
-			const std::uint32_t textureGeneration = DCLF::GpuTextures::Get().Generation();
-			bool sweep = textureGeneration != sb.textureGenerationSeen;
-			sb.textureGenerationSeen = textureGeneration;
+			bool sweep = false;
 			// The shadow mask's view names a new image after a resize (GpuTextures::NoteViewChanged), so its import was superseded.
 			{
 				std::vector<ID3D11ShaderResourceView*> moved;
@@ -178,8 +182,7 @@ namespace SceneRenderer::Scene
 				const auto& technique = tables.TechniqueOf(a_slot).value;
 				auto* view = technique.shadowMask ? technique.shadowMaskTexture : nullptr;
 				const auto& entry = lookups.pipelines[a_slot];
-				return mask.settled && mask.wanted == technique.shadowMask && entry.shadowMaskView == view && entry.shadowMaskTextureGeneration == textureGeneration &&
-				       !DCLF::GpuTextures::Superseded(entry.shadowMaskOwner.get());
+				return mask.settled && mask.wanted == technique.shadowMask && entry.shadowMaskView == view && !MaskSuperseded(lookups, entry);
 			};
 			auto resolve = [&](std::uint32_t a_slot) {
 				if (a_slot >= tables.pipelines.size() || !tables.PipelineUsed(a_slot) || !tables.TechniqueConstantsValid(a_slot))
@@ -325,9 +328,10 @@ namespace SceneRenderer::Scene
 		const auto& technique = tables.TechniqueOf(a_slot).value;
 		const bool wanted = technique.shadowMask;
 		auto* view = wanted ? technique.shadowMaskTexture : nullptr;
-		const std::uint32_t textureGeneration = DCLF::GpuTextures::Get().Generation();
-		if (mask.wanted == wanted && entry.shadowMaskView == view && entry.shadowMaskTextureGeneration == textureGeneration && mask.settled &&
-			!DCLF::GpuTextures::Superseded(entry.shadowMaskOwner.get()))
+		// A superseded import names an image the view no longer has (a resize's old version, which may be freed), so the members read
+		// the null descriptor until the new import arrives.
+		const bool superseded = MaskSuperseded(lookups, entry);
+		if (mask.wanted == wanted && entry.shadowMaskView == view && mask.settled && !superseded)
 			return false;
 		DCLF::GpuTextures::Binding binding{ Lookups::kNone, {} };
 		if (wanted && view) {
@@ -341,16 +345,12 @@ namespace SceneRenderer::Scene
 			else
 				binding.pending = true;
 		}
-		// A superseded import names an image the view no longer has (a resize's old version, which may be freed), so the members read
-		// the null descriptor until the new import arrives.
-		const bool superseded = DCLF::GpuTextures::Superseded(entry.shadowMaskOwner.get());
 		if (binding.pending && superseded && sb.fixed) {
 			binding = sb.fixed->null;
 			binding.pending = true;
 		}
 		// Held while the new view is asked for, since the set's members draw with it.
-		if (binding.pending && !superseded && entry.shadowMaskOwner && entry.shadowMaskIndex != Lookups::kNone &&
-			entry.shadowMaskTextureGeneration == textureGeneration) {
+		if (binding.pending && !superseded && entry.shadowMaskOwner && entry.shadowMaskIndex != Lookups::kNone) {
 			++sb.stats.masksHeld;
 			return true;
 		}
@@ -358,7 +358,6 @@ namespace SceneRenderer::Scene
 		mask.wanted = wanted;
 		auto& written = lookups.pipelines.Mutable(a_slot);
 		written.shadowMaskView = view;
-		written.shadowMaskTextureGeneration = textureGeneration;
 		const bool ownerChanged = written.shadowMaskOwner.get() != binding.owner.get();
 		const bool indexChanged = written.shadowMaskIndex != binding.index;
 		if (!ownerChanged && !indexChanged)
@@ -384,7 +383,7 @@ namespace SceneRenderer::Scene
 		// The view is alive because a member's record names it.
 		auto binding = SharedViewBinding(a_view, kShadowSourceTag, SharedBindings::kShadow);
 		if (binding.pending)
-			return;  // not in the lookups' table until answered, so its casters wait (deferredTextures)
+			return;  // not in the lookups' table until answered, so its casters wait
 		// A rejection is permanent, so neither outcome is asked again.
 		it->second.pending = false;
 		--sb.shadowPending;
@@ -415,7 +414,6 @@ namespace SceneRenderer::Scene
 		const bool ownerChanged = written.shadowMaskOwner != nullptr;
 		const bool indexChanged = written.shadowMaskIndex != Lookups::kNone;
 		written.shadowMaskView = nullptr;
-		written.shadowMaskTextureGeneration = 0;
 		written.shadowMaskOwner.reset();
 		written.shadowMaskIndex = Lookups::kNone;
 		if (!ownerChanged && !indexChanged)
@@ -430,7 +428,7 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::ResetSharedBindings()
 	{
-		// The posted projected capture is the render thread's and stays for the next pass.
+		// The posted projected capture is the game half's and stays for the next pass.
 		auto& sb = sharedBindings;
 		sb.projectedSeen.reset();
 		sb.projectedPending = 0;
@@ -440,7 +438,6 @@ namespace SceneRenderer::Scene
 		sb.dirty.clear();
 		sb.usedSeen.clear();
 		sb.techniqueSeen.clear();
-		sb.textureGenerationSeen = ~0u;
 		sb.shadowTextures.clear();
 		sb.shadowPending = 0;
 		sb.inFlight.clear();

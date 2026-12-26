@@ -193,6 +193,6 @@ namespace Diagnostics::Capture
 	/** @brief Install only, before the first Present. The registry is read-only after that. */
 	void Register(Section a_section, std::unique_ptr<Contributor> a_contributor);
 
-	/** @brief a_text with the user's profile path replaced by %USERPROFILE%, in each way a text file spells it. Any thread. */
+	/** @brief a_text without the user's name: the profile's path becomes %USERPROFILE%, and a Documents folder elsewhere %DOCUMENTS%. Any thread. */
 	std::string Redact(std::string a_text);
 }

@@ -15,16 +15,11 @@
 #include "Features/LightLimitFix/LightCulling.h"
 #include "Features/LightLimitFix/LocalShadowsPasses.h"
 
+#include <Render/Runtime/NullViews.h>
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <span>
-
-namespace SceneRenderer
-{
-	// SceneRenderer/Render/Shadow/ShadowPoints.cpp.
-	bool DrawsShadowViews();
-}
 
 namespace DCLF::Integrations::LightLimitFix
 {
@@ -88,8 +83,8 @@ namespace DCLF::Integrations::LightLimitFix
 			// t35-t37, which the colour passes declare.
 			a_context.RegisterFrameGraphBuffers({ .name = "light limit fix", .firstRegister = kLightsRegister, .resources = { LightCulling::kLightsId, LightCulling::kLightIndexListId, LightCulling::kLightGridId }, .indices = &GraphBufferIndices });
 			// The local shadow cache. EarlyPrepass updates it after the reflection's faces, which read null.
-			a_context.RegisterFrameTexture({ .name = "light limit fix local shadow data", .textureRegister = kLocalShadowDataRegister, .graphResources = { LocalShadowsPasses::kDataId }, .graphId = &LocalShadowsId<LocalShadowsPasses::kDataId> });
-			a_context.RegisterFrameTexture({ .name = "light limit fix local shadow maps", .textureRegister = kLocalShadowMapsRegister, .graphResources = { LocalShadowsPasses::kCacheId }, .graphId = &LocalShadowsId<LocalShadowsPasses::kCacheId> });
+			a_context.RegisterFrameTexture({ .name = "light limit fix local shadow data", .textureRegister = kLocalShadowDataRegister, .graphResources = { LocalShadowsPasses::kDataId }, .graphId = &LocalShadowsId<LocalShadowsPasses::kDataId>, .declared = org::runtime::NullViewKind::StructuredBuffer });
+			a_context.RegisterFrameTexture({ .name = "light limit fix local shadow maps", .textureRegister = kLocalShadowMapsRegister, .graphResources = { LocalShadowsPasses::kCacheId }, .graphId = &LocalShadowsId<LocalShadowsPasses::kCacheId>, .declared = org::runtime::NullViewKind::Texture2DArray });
 			// The effect sprites that give lights.
 			ParticleSprites::Install(a_context);
 			// StrictLightData, bound per draw, so frame blocks leave PS b3 out.
@@ -97,18 +92,20 @@ namespace DCLF::Integrations::LightLimitFix
 		}
 	}
 
-	void DrawnLocalShadowViews(std::vector<LocalShadowView>& a_out)
+	void DrawnLocalShadowViews(std::vector<LocalShadowView>& a_out, std::vector<const RE::BSShadowLight*>& a_dropped)
 	{
 		a_out.clear();
+		a_dropped.clear();
 		const auto& views = ShadowViews::Get();
-		if (!DrawsShadowViews() || !views.Valid())
+		if (!views.DclfDraws() || !views.Valid())
 			return;
 		for (const auto& view : views.All()) {
 			const bool local = view.kind == ShadowViews::Kind::Frustum || view.kind == ShadowViews::Kind::Parabolic;
-			if (!local || view.focus || !view.drawn || view.descriptor != 0 || !view.light)
+			if (!local || view.focus || view.descriptor != 0 || !view.light)
 				continue;
-			// A light's views repeat per slot it takes, but it draws once.
-			if (std::ranges::any_of(a_out, [&](const LocalShadowView& a_seen) { return a_seen.light == view.light; }))
+			if (view.dropped)
+				a_dropped.push_back(view.light);
+			if (!view.drawn)
 				continue;
 			a_out.push_back({ view.light, view.drawTarget, view.drawSlice });
 		}

@@ -35,7 +35,8 @@ public:
 	bool LoadOrGenerateFlowmap();
 	/**
 	 * @brief Loads a validated replacement before discarding the previous flowmap.
-	 * @return True if the replacement is live; it persists across launches only when UWFlowcells.json was saved.
+	 * @return True if the replacement loaded. A flowmap already in use stays until the next start, which takes the new one
+	 * only when UWFlowcells.json was saved.
 	 */
 	bool RegenerateAndLoadFlowmap();
 
@@ -53,7 +54,7 @@ private:
 	bool LoadFlowmap();
 	bool LoadFlowmap(const std::filesystem::path& file);
 	static bool FindFlowmaps(std::vector<std::filesystem::path>& paths);
-	/** @brief The flowmaps with a tile for every cell of the world, which this version doesn't read. */
+	/** @brief The flowmaps with a tile for every cell of the world and the file that names one, which this version doesn't read. */
 	static void FindUnpackedFlowmaps(std::vector<std::filesystem::path>& paths);
 	static bool GenerateFlowmap(std::filesystem::path& generatedPath);
 };

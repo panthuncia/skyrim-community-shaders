@@ -46,7 +46,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 	};
 
 	/**
-	* @brief Game thread, after the update's capture: whether native routes this update (design 3.1).
+	* @brief Game thread, after the update's capture: whether native routes this update.
 	*/
 	bool Routes(const Snapshot::FrameSnapshot& a_snapshot);
 
@@ -94,11 +94,10 @@ namespace RenderGraph::Engine::Native::RenderThread
 	/** @brief The producer that parks the render thread, counted by kind in the stats line. */
 	enum class ParkReason : std::uint8_t
 	{
-		DrawFrame,         // Main::DrawFrame
-		LoadingScreen,     // the loading screen's serving loop
-		MovieTick,         // a Bink tick
-		Interface,         // a routed update whose interface the producer draws
-		UnrenderedUpdate,  // an update the render thread does not render
+		DrawFrame,      // Main::DrawFrame
+		LoadingScreen,  // the loading screen's serving loop
+		MovieTick,      // a Bink tick
+		Interface,      // a routed update whose interface the producer draws
 		Count
 	};
 

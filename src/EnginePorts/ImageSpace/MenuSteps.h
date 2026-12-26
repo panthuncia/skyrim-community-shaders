@@ -11,7 +11,7 @@
 // The framebuffer here is the interface's target (Engine::UiTargets): HDR Display's UI texture while HDR is on. The frozen frame then
 // draws nothing, as the HDR composite reads the scene texture, which still holds it.
 // Each is a step of the UI stage in every frame kind. The player's face tint at a load is a step of the pre-depth stage in a
-// world frame and of the UI stage in a loading screen. Hooks only stage the engine's constants, and the stage records at execution.
+// world frame and of the UI stage in a loading screen. Hooks only stage, and the stage records at execution.
 
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
@@ -43,7 +43,7 @@ namespace RenderGraph::Engine::ImageSpace
 	*/
 	struct MenuBuild : StepBuild<MenuKey, 5>
 	{
-		std::uint32_t width = 0, height = 0, finalWidth = 0, finalHeight = 0, levels = 0;
+		std::uint32_t levels = 0;
 	};
 
 	struct MenuSteps
@@ -84,9 +84,9 @@ namespace RenderGraph::Engine::ImageSpace
 	* build the frame runs. A draw with no pass, or with no open stage holding the client, is a mismatch. Before the stage's first
 	* build it is lag.
 	*/
-	bool TakeMenuStep(std::size_t a_effect, bool a_compute, std::array<std::uint32_t, 3> a_groups);
+	bool TakeMenuStep(std::size_t a_effect);
 
-	bool StageMenuKey(const StepKey& a_key, bool a_known, std::size_t a_effect, bool a_compute, std::array<std::uint32_t, 3> a_groups);
+	bool StageMenuKey(const StepKey& a_key, bool a_known, std::size_t a_effect);
 
 	/** @brief RenderEffect's arguments, for the key of a copy outside the world chain. */
 	struct MenuEffectCall

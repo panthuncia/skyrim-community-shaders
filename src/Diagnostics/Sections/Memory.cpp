@@ -14,6 +14,8 @@
 #include "Snapshot/Holders.h"
 #include "TextureStreaming/Streamer.h"
 #include "Utils/FileSystem.h"
+#include "Utils/Format.h"
+#include "Utils/Modules.h"
 #include "Utils/SystemInfo.h"
 #include "Vram/GraphMemory.h"
 #include "Vram/Target.h"
@@ -43,19 +45,6 @@ namespace Diagnostics::Sections
 			if (!host)
 				return std::nullopt;
 			return org::host::Device(*host);
-		}
-
-		/** @brief The game's D3D11 device's DXGI adapter. */
-		winrt::com_ptr<IDXGIAdapter1> GameDxgiAdapter()
-		{
-			winrt::com_ptr<IDXGIAdapter1> adapter;
-			if (!globals::d3d::device)
-				return adapter;
-			winrt::com_ptr<IDXGIDevice> dxgiDevice;
-			winrt::com_ptr<IDXGIAdapter> base;
-			if (FAILED(globals::d3d::device->QueryInterface(IID_PPV_ARGS(dxgiDevice.put()))) || FAILED(dxgiDevice->GetAdapter(base.put())))
-				return adapter;
-			return base.try_as<IDXGIAdapter1>();
 		}
 
 		json LedgerJson(const LiveMemoryFeatureInfo& a_live)
@@ -128,25 +117,6 @@ namespace Diagnostics::Sections
 			}
 		}
 
-		/** @brief The file name of the module at a_base, empty when none is loaded there. */
-		std::string ModuleAt(const void* a_base)
-		{
-			HMODULE module = nullptr;
-			if (!::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCWSTR>(a_base), &module) ||
-				!module)
-				return {};
-			wchar_t path[MAX_PATH]{};
-			if (!::GetModuleFileNameW(module, path, MAX_PATH))
-				return {};
-			return Util::PathHelpers::ToUtf8(std::filesystem::path(path).filename());
-		}
-
-		std::string CsvField(std::string a_text)
-		{
-			std::ranges::replace(a_text, ',', ';');
-			return a_text;
-		}
-
 		/** @brief The process's, the machine's and the GPU's memory now, from the kernel and every allocator that reports. Any thread. */
 		std::string MemoryJson(Luid a_adapter)
 		{
@@ -154,10 +124,7 @@ namespace Diagnostics::Sections
 			json j;
 			const auto process = ReadProcess();
 			const auto system = ReadSystem();
-			auto gpu = ReadGpu(a_adapter.low, a_adapter.high);
-			// The game's adapter may not be one the kernel lists by that LUID (a translation layer's own): the one used most then.
-			if (!gpu.valid && (a_adapter.low || a_adapter.high))
-				gpu = ReadGpu();
+			const auto gpu = ReadGpu(a_adapter.low, a_adapter.high);
 			j["summary"] = { { "note",
 								 "MB. vram: this process's video memory as the kernel counts it; sharedGpu: system memory the GPU maps for it; private: "
 								 "the process's commit charge (RAM and page file, sharedGpu included); workingSet: its pages in RAM now" },
@@ -256,7 +223,7 @@ namespace Diagnostics::Sections
 			allocations.reserve(byBase.size());
 			for (const auto& [base, allocation] : byBase) {
 				if (allocation.type == MEM_IMAGE) {
-					auto& group = byModule[ModuleAt(base)];
+					auto& group = byModule[Util::ModuleFileName(Util::ModuleAt(base))];
 					group.regions += allocation.regions;
 					group.committed += allocation.committed;
 				} else
@@ -265,12 +232,12 @@ namespace Diagnostics::Sections
 			std::vector<std::pair<std::string, Group>> modules(byModule.begin(), byModule.end());
 			std::ranges::sort(modules, [](const auto& a, const auto& b) { return a.second.committed > b.second.committed; });
 			for (const auto& [name, group] : modules)
-				out += fmt::format("module,{},image,,{},{},\n", CsvField(name.empty() ? std::string("(unknown)") : name), group.regions, group.committed);
+				out += fmt::format("module,{},image,,{},{},\n", Util::CsvField(name.empty() ? std::string("(unknown)") : name), group.regions, group.committed);
 			std::ranges::sort(allocations, [](const Allocation& a, const Allocation& b) { return a.committed > b.committed; });
 			constexpr std::size_t kTopAllocations = 200;
 			for (std::size_t i = 0; i < allocations.size() && i < kTopAllocations; ++i) {
 				const auto& allocation = allocations[i];
-				out += fmt::format("allocation,{},{},{},{},{},{:#x}\n", CsvField(ModuleAt(allocation.base)), RegionType(allocation.type),
+				out += fmt::format("allocation,{},{},{},{},{},{:#x}\n", Util::CsvField(Util::ModuleFileName(Util::ModuleAt(allocation.base))), RegionType(allocation.type),
 					ProtectText(allocation.protect), allocation.regions, allocation.committed, reinterpret_cast<std::uintptr_t>(allocation.base));
 			}
 			if (allocations.size() > kTopAllocations) {
@@ -449,11 +416,8 @@ namespace Diagnostics::Sections
 
 	Luid GameAdapter()
 	{
-		const auto adapter = GameDxgiAdapter();
-		DXGI_ADAPTER_DESC1 desc{};
-		if (!adapter || FAILED(adapter->GetDesc1(&desc)))
-			return {};
-		return { desc.AdapterLuid.LowPart, desc.AdapterLuid.HighPart };
+		const auto luid = RenderGraph::Engine::Native::AdapterLuid();
+		return { static_cast<std::uint32_t>(luid), static_cast<std::int32_t>(luid >> 32) };
 	}
 
 	void RegisterMemory()
@@ -468,7 +432,10 @@ namespace Diagnostics::Sections
 	json DeviceJson()
 	{
 		json j;
-		if (const auto adapter = GameDxgiAdapter()) {
+		const auto [low, high] = GameAdapter();
+		winrt::com_ptr<IDXGIFactory4> factory;
+		winrt::com_ptr<IDXGIAdapter1> adapter;
+		if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(factory.put()))) && SUCCEEDED(factory->EnumAdapterByLuid({ low, high }, IID_PPV_ARGS(adapter.put())))) {
 			DXGI_ADAPTER_DESC1 desc{};
 			if (SUCCEEDED(adapter->GetDesc1(&desc))) {
 				LARGE_INTEGER umd{};

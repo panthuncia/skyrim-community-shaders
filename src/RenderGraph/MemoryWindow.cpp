@@ -80,7 +80,7 @@ namespace RenderGraphMemory
 		{
 			constexpr auto same = [](std::uint32_t a, std::uint32_t b) { return a == b; };
 			static_assert(same(Vram::kRowAliased, org::ui::MemoryRowFlag_Aliased) && same(Vram::kRowNotCounted, org::ui::MemoryRowFlag_NotCounted) &&
-						  same(Vram::kRowImported, org::ui::MemoryRowFlag_Imported) && same(Vram::kRowUnattributed, org::ui::MemoryRowFlag_Unattributed) &&
+						  same(Vram::kRowUnattributed, org::ui::MemoryRowFlag_Unattributed) &&
 						  same(Vram::kRowInternal, org::ui::MemoryRowFlag_Internal));
 
 			org::ui::MemorySnapshot out;

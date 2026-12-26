@@ -61,12 +61,5 @@ namespace SceneRenderer::MaterialWrites
 	 */
 	void ReadAfterSetters();
 
-	/** @brief Calls NoteWritten when the scope ends, for in-place rewrites with early returns. */
-	struct NoteWrittenOnExit
-	{
-		const RE::BSShaderMaterial* material;
-		~NoteWrittenOnExit() { NoteWritten(material); }
-	};
-
 	void DrainShadingChanges(std::vector<const void*>& a_out);
 }

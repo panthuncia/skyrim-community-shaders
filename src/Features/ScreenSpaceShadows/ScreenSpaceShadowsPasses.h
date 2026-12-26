@@ -12,7 +12,7 @@
 * At the Prepass anchor, a clear to white then one raymarch pass. Bend's dispatch list changes every frame but the recording
 * is kept, so the pass records the list's full capacity. Each dispatch reads constants from the latch and counts from the gate,
 * and unused entries stay closed. The output is published, and the colour passes read it at t45.
-* Any failure is fatal. Render thread throughout. Free of ORG/Vulkan includes.
+* Any failure is fatal. Render thread throughout.
 */
 class ScreenSpaceShadowsPasses : public RenderGraph::Port<ScreenSpaceShadowsPasses>
 {

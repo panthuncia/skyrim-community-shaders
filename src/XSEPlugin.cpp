@@ -38,6 +38,7 @@
 #include "ShaderCache.h"
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Lane/Physics.h"
+#include "Simulation/Publication.h"
 #include "Simulation/Step.h"
 #include "Snapshot/Publication.h"
 #include "State.h"
@@ -88,7 +89,7 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 #endif
 	Diagnostics::Sections::Recovery::AtLoad();
 	InitializeLog();
-	// SKSE loads plugins on the game's main thread, the one that renders: the render graph's anchors run only there.
+	// SKSE loads plugins on the game's main thread.
 	FrameAnchors::LatchMainThread();
 	CrashDump::Start();
 	logger::info("Loaded {} {} (build {})", Plugin::NAME, Plugin::VERSION.string(), Plugin::BUILD_DESCRIBE);
@@ -241,6 +242,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				// The render thread's watchdog, from the first Present after the data loaded (HangWatchdog.h).
 				HangWatchdog::Start();
 				Scheduling::EngineJobs::OnDataLoaded(*Scheduling::TaskFramework::Get().engineJobs);
+				Simulation::OnDataLoaded();
 				Simulation::Lane::OnDataLoaded();
 				Simulation::Physics::OnDataLoaded();
 				UnifiedPresetCatalog::GetSingleton().ShowStartupConflicts();
@@ -396,6 +398,7 @@ bool Load()
 		Hooks::InstallEarlyHooks();
 		// With the simulation lane or without it, as the setting says.
 		Simulation::Install();
+		Simulation::Publication::Install();
 		DrawcallLimitFix::InstallPublishers();
 		logger::info("Calling feature Load methods");
 		Feature::ForEachLoadedFeature("Load", [](Feature* feature) { feature->Load(); });

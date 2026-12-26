@@ -7,6 +7,7 @@
 #include "Snapshot/CopyGroup.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/GameCamera.h"
+#include "Snapshot/Retire.h"
 #include "StallProbe.h"
 #include "State.h"
 
@@ -53,9 +54,6 @@ namespace Snapshot::SideEffects
 		constexpr std::size_t kCurrentFade = 0x130;            // BSFadeNode::currentFade
 		// HighActorCuller::Operate's "fully faded in" threshold (AE 0x1417afdc4, SE 0x14156b7b4: 1e-5).
 		constexpr float kFadedIn = 9.99999975e-06f;
-		// The skin property the animation's visibility stamp is on (MiddleHighProcessData +0x178) and the stamp (+0x80), SE and AE.
-		constexpr std::size_t kMiddleHighSkinProperty = 0x178;
-		constexpr std::size_t kPropertyStamp = 0x80;
 		// The pre-cull's bits in the actor (AE +0x27C, SE +0x274): 1 occluder-tested, 2 visible, 4 faded in.
 		constexpr std::uint32_t kActorTested = 1u, kActorVisible = 2u, kActorFadedIn = 4u;
 		// BSTempEffectSimpleDecal states (BGSDecalManager's update, AE 15220): 3 waits for the test, 4 for its query, 5 places the decal.
@@ -74,12 +72,8 @@ namespace Snapshot::SideEffects
 			// Where the pre-cull's spheres came from: the actor family's published records, the live root bound, or the actor's last
 			// sphere because the live bound read zero (the lane was rebuilding it).
 			std::uint64_t actorsPublished = 0, actorsLive = 0, actorsHeld = 0;
-			// The hidden rate's audit: actors whose animation in this update ran at the hidden rate, those of them in view at this
-			// capture, and actors in view only through a camera drawn since the last capture.
-			std::uint64_t actorsSlow = 0, actorsSlowInView = 0, actorsDrawnOnly = 0;
-			// Actors whose hidden-rate update a render then drew: in a drawn camera of the snapshot that update made.
-			// Of those, the ones nearer than the animation's far distance: only there does the hidden rate lengthen the graph's interval.
-			std::uint64_t actorsSlowDrawn = 0, actorsSlowDrawnNear = 0;
+			// Actors in view only through a camera drawn since the last capture.
+			std::uint64_t actorsDrawnOnly = 0;
 			// The drawn cameras the captures counted, and those dropped as older than a history break.
 			std::uint64_t drawnViews = 0, drawnDropped = 0;
 			std::uint64_t animatedRoots = 0, animatedByDclf = 0, animatedInView = 0, animatedDrawnOnly = 0;
@@ -451,59 +445,6 @@ namespace Snapshot::SideEffects
 		}
 
 		/**
-		* @brief The animation's far interpolation distance (fAnimInterpFarDist:Animation, 800 by default). From it on the behavior graph
-		* updates at its longest interval whether the actor is visible or not, so the hidden rate shows only nearer.
-		*/
-		float AnimationNearDistance()
-		{
-			static const float distance = [] {
-				auto* ini = RE::INISettingCollection::GetSingleton();
-				const auto* setting = ini ? ini->GetSetting("fAnimInterpFarDist:Animation") : nullptr;
-				return setting && setting->GetType() == RE::Setting::Type::kFloat && setting->GetFloat() > 0.0f ? setting->GetFloat() : 800.0f;
-			}();
-			return distance;
-		}
-
-		bool WithinDistance(const RE::NiPoint3& a_eye, float a_x, float a_y, float a_z, float a_r, float a_distance)
-		{
-			const float dx = a_x - a_eye.x, dy = a_y - a_eye.y, dz = a_z - a_eye.z;
-			const float reach = a_distance + a_r;
-			return dx * dx + dy * dy + dz * dz < reach * reach;
-		}
-
-		/** @brief The spheres of the actors whose animation ran at the hidden rate in the update of snapshot `snapshot`. Game thread. */
-		struct SlowActors
-		{
-			std::uint64_t snapshot = 0;
-			RE::NiPoint3 eye{};
-			std::vector<float> x, y, z, r;
-		};
-		SlowActors g_slow;
-
-		/**
-		* @brief The audit of a visible hidden-rate step: the last capture's hidden-rate actors that a render of that capture's snapshot
-		* drew, so their slower animation was on screen.
-		*/
-		void CountSlowDrawn()
-		{
-			static std::vector<std::uint8_t> pass, any;
-			any.assign(g_slow.x.size(), 0);
-			for (const auto& view : g_drawn) {
-				if (view.snapshot != g_slow.snapshot)
-					continue;
-				CullSpheres(g_slow.x, g_slow.y, g_slow.z, g_slow.r, view.planes, pass);
-				for (std::size_t i = 0; i < any.size(); ++i)
-					any[i] |= pass[i];
-			}
-			const float nearDistance = AnimationNearDistance();
-			for (std::size_t i = 0; i < any.size(); ++i) {
-				stats.actorsSlowDrawn += any[i];
-				if (any[i] && WithinDistance(g_slow.eye, g_slow.x[i], g_slow.y[i], g_slow.z[i], g_slow.r[i], nearDistance))
-					++stats.actorsSlowDrawnNear;
-			}
-		}
-
-		/**
 		* @brief HighActorCuller::Operate (AE 40335, SE 39262) for every high actor, with the main camera's frustum
 		* tested by the SIMD sphere cull: BSFadeNodeCuller::Process1's six planes on the root's world bound, then the fade threshold.
 		* The occluder test (FUN_1414a8ba0) is not repeated: a root in view and faded in counts as tested and not occluded.
@@ -555,12 +496,8 @@ namespace Snapshot::SideEffects
 				r.push_back(sphere[3]);
 			}
 			std::swap(lastSphere, nextSphere);
-			CountSlowDrawn();
 			static std::vector<std::uint8_t> drawnOnly;
 			CullInView(x, y, z, r, active, pass, drawnOnly);
-			static std::vector<std::uint32_t> slow;
-			slow.clear();
-			const std::uint32_t counter = FrameCounter();
 			const std::size_t bitsOffset = REL::Relocate(0x274, 0x27C);
 			std::uint32_t lane = 0;
 			for (const auto& entry : entries) {
@@ -572,19 +509,6 @@ namespace Snapshot::SideEffects
 				} else if (entry.fade) {
 					const bool byDrawn = drawnOnly[lane] != 0;
 					const bool inView = pass[lane++] != 0;
-					// What this update's animation job read (Actor::ModifyAnimationUpdateData): the last capture's kNotVisible, and the
-					// skin property's stamp from Main::Update's entry (ActorRate.cpp) against the counter, which moves at the seal.
-					if (AtomicFlags(entry.fade, 0, 0) & kFlagNotVisible) {
-						const auto* process = entry.actor->GetActorRuntimeData().currentProcess;
-						const auto* middleHigh = process ? process->middleHigh : nullptr;
-						auto* property = middleHigh ? *reinterpret_cast<std::byte* const*>(reinterpret_cast<const std::byte*>(middleHigh) + kMiddleHighSkinProperty) : nullptr;
-						const bool stamped = property && std::atomic_ref<std::uint32_t>(*reinterpret_cast<std::uint32_t*>(property + kPropertyStamp)).load(std::memory_order_relaxed) == counter;
-						if (!stamped) {
-							slow.push_back(lane - 1);
-							++stats.actorsSlow;
-							stats.actorsSlowInView += inView ? 1 : 0;
-						}
-					}
 					stats.actorsDrawnOnly += byDrawn ? 1 : 0;
 					AtomicFlags(entry.fade, kFlagPreprocessed | (inView ? 0u : kFlagNotVisible), inView ? kFlagNotVisible : 0u);
 					const float currentFade = *reinterpret_cast<const float*>(reinterpret_cast<const std::byte*>(entry.fade) + kCurrentFade);
@@ -598,18 +522,6 @@ namespace Snapshot::SideEffects
 				std::atomic_ref<std::uint32_t> word(*reinterpret_cast<std::uint32_t*>(reinterpret_cast<std::byte*>(entry.actor) + bitsOffset));
 				word.store((word.load(std::memory_order_relaxed) & ~0xFu) | bits, std::memory_order_relaxed);
 			}
-			g_slow.snapshot = a_snapshot.id;
-			g_slow.eye = GameCameraAccess::Main(a_snapshot).position;
-			g_slow.x.clear();
-			g_slow.y.clear();
-			g_slow.z.clear();
-			g_slow.r.clear();
-			for (const auto i : slow) {
-				g_slow.x.push_back(x[i]);
-				g_slow.y.push_back(y[i]);
-				g_slow.z.push_back(z[i]);
-				g_slow.r.push_back(r[i]);
-			}
 		}
 
 		/**
@@ -621,7 +533,7 @@ namespace Snapshot::SideEffects
 		*/
 		struct AnimatedVerdict
 		{
-			RE::NiPointer<RE::NiAVObject> root;
+			RE::NiPointer<RE::NiAVObject> root;  // holder: Retire.EngineLane
 			bool visible;
 			std::uint32_t plan;  // the fade plan (FadeState::PlanOf), kFadeRootOther for a root StepFade does not step
 		};
@@ -719,7 +631,7 @@ namespace Snapshot::SideEffects
 			auto* tes = RE::TES::GetSingleton();
 			if (!tes || !MainPlanes(a_snapshot, planes))
 				return;
-			static std::vector<RE::NiPointer<RE::NiAVObject>> roots;
+			static std::vector<RE::NiPointer<RE::NiAVObject>> roots;  // holder: Retire.EngineLane
 			static std::vector<float> x, y, z, r;
 			static std::vector<std::uint8_t> pass;
 			roots.clear();
@@ -769,7 +681,7 @@ namespace Snapshot::SideEffects
 		{
 			float camera[4]{};
 			const bool haveCamera = FadeCamera(camera);
-			for (const auto& verdict : animatedVerdicts) {
+			for (auto& verdict : animatedVerdicts) {
 				AtomicFlags(verdict.root.get(), verdict.visible ? kFlagAccumulated : 0u, verdict.visible ? 0u : kFlagAccumulated);
 				if (verdict.visible && verdict.plan != SceneRenderer::kFadeRootOther && haveCamera) {
 					StepFade(reinterpret_cast<std::byte*>(verdict.root.get()), verdict.plan, camera);
@@ -777,25 +689,10 @@ namespace Snapshot::SideEffects
 					SceneRenderer::ScenePublish::NoteFade(verdict.root.get());
 					groupStats.fadesStepped.fetch_add(1, std::memory_order_relaxed);
 				}
+				// The update's jobs still run, so a root that was detached meanwhile is not destroyed here.
+				Retire::Release(std::move(verdict.root));
 			}
 			animatedVerdicts.clear();
-		}
-
-		/** @brief The calling thread's slot in Skyrim's TLS (the module's TLS directory index), or null before it has one. */
-		std::byte* EngineTls()
-		{
-			static const DWORD index = [] {
-				const auto base = REL::Module::get().base();
-				const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
-				const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
-				const auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS];
-				if (!dir.VirtualAddress)
-					RenderGraph::Fatal("snapshot side effects", "the game has no TLS directory, so the main thread's render-unsafe bit cannot be read");
-				const auto* tls = reinterpret_cast<const IMAGE_TLS_DIRECTORY64*>(base + dir.VirtualAddress);
-				return *reinterpret_cast<const DWORD*>(tls->AddressOfIndex);
-			}();
-			auto** slots = reinterpret_cast<std::byte**>(__readgsqword(0x58));
-			return slots ? slots[index] : nullptr;
 		}
 
 		/** @brief Main thread: its render-unsafe bit and stage set (TLS +0x688, +0x880; SE and AE). Fatal unless the set is 1 and the bit one bit. */
@@ -930,22 +827,15 @@ namespace Snapshot::SideEffects
 
 	namespace
 	{
-		/** @brief What a main iteration's side effects need from it. */
-		struct Iteration
-		{
-			bool world = false;      // the iteration shows the world (FrameKind::World): the fade count counts only those
-			float gameDelta = 0.0f;  // the game time it stepped (0 while paused): CS's own engine writes
-		};
-
 		/** @brief Once per main iteration: the main thread's render-unsafe bit, the decal tests, the fade enable count and CS's engine writes. */
-		void EveryIteration(const Iteration& a_iteration)
+		void EveryIteration(bool a_world)
 		{
 			if (!installed)
 				return;
 			++stats.updates;
 			ReadMainBit();
 			AcceptQueuedDecals();
-			CountFadeEnable(a_iteration.world);
+			CountFadeEnable(a_world);
 			WriteCsEngineState();
 		}
 
@@ -965,7 +855,7 @@ namespace Snapshot::SideEffects
 
 	void AfterCapture(const FrameSnapshot& a_snapshot)
 	{
-		EveryIteration({ .world = a_snapshot.kind == FrameKind::World, .gameDelta = a_snapshot.gameDelta });
+		EveryIteration(a_snapshot.kind == FrameKind::World);
 		EveryCapture(a_snapshot);
 	}
 
@@ -1031,6 +921,22 @@ namespace Snapshot::SideEffects
 			CopyGroup::SignalMainStage(stage);
 	}
 
+	std::byte* EngineTls()
+	{
+		static const DWORD index = [] {
+			const auto base = REL::Module::get().base();
+			const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+			const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
+			const auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS];
+			if (!dir.VirtualAddress)
+				RenderGraph::Fatal("snapshot side effects", "the game has no TLS directory, so the main thread's render-unsafe bit cannot be read");
+			const auto* tls = reinterpret_cast<const IMAGE_TLS_DIRECTORY64*>(base + dir.VirtualAddress);
+			return *reinterpret_cast<const DWORD*>(tls->AddressOfIndex);
+		}();
+		auto** slots = reinterpret_cast<std::byte**>(__readgsqword(0x58));
+		return slots ? slots[index] : nullptr;
+	}
+
 	RenderHalfScope::RenderHalfScope() { t_renderHalf = true; }
 	RenderHalfScope::~RenderHalfScope() { t_renderHalf = false; }
 
@@ -1053,16 +959,12 @@ namespace Snapshot::SideEffects
 				   double(s.actorsFadedIn) * perUpdate, double(s.actorsNoFadeNode) * perUpdate, double(s.actorsPublished) * perUpdate,
 				   double(s.actorsLive) * perUpdate, double(s.actorsHeld) * perUpdate) +
 		       fmt::format(
-				   "; hidden rate {:.1f} actors an update ({:.2f} of them in view at the capture, {:.3f} drawn by a render of their update, "
-				   "{:.3f} of those near), {:.2f} in view only by a drawn camera "
-				   "({:.2f} drawn cameras a capture, {} dropped by a history break)",
-				   double(s.actorsSlow) * perUpdate, double(s.actorsSlowInView) * perUpdate, double(s.actorsSlowDrawn) * perUpdate,
-				   double(s.actorsSlowDrawnNear) * perUpdate, double(s.actorsDrawnOnly) * perUpdate,
-				   double(s.drawnViews) * perUpdate, s.drawnDropped) +
+				   "; {:.2f} actors in view only by a drawn camera ({:.2f} drawn cameras a capture, {} dropped by a history break)",
+				   double(s.actorsDrawnOnly) * perUpdate, double(s.drawnViews) * perUpdate, s.drawnDropped) +
 		       fmt::format("; animated roots {:.1f} an update ({:.1f} DCLF's, {:.1f} of the rest in view, {:.2f} only by a drawn camera)",
 				   double(s.animatedRoots) * perUpdate, double(s.animatedByDclf) * perUpdate, double(s.animatedInView) * perUpdate,
 				   double(s.animatedDrawnOnly) * perUpdate) +
-		       fmt::format("; {:.1f} of their fades stepped (S8)", double(fadesStepped) * perUpdate) +
+		       fmt::format("; {:.1f} of their fades stepped", double(fadesStepped) * perUpdate) +
 		       fmt::format("; post-render jobs on the main thread: sky {}, shared particles {}, grass {} (at most {} for one job at one frame-job wait)",
 				   std::exchange(postRender.ran[kSkyJob], 0), std::exchange(postRender.ran[kSharedParticlesJob], 0), std::exchange(postRender.ran[kGrassJob], 0),
 				   std::exchange(postRender.mostPending, 0)) +

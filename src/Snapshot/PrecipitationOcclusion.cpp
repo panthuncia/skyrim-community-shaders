@@ -234,13 +234,14 @@ namespace Snapshot::PrecipitationOcclusion
 				block.cubeSize = inputs.cubeSize;
 				block.previousForward = inputs.previousForward;
 				block.mask = Compute(inputs);
-				block.maskProjection = Projection(block.mask, inputs.eye.position);
 				// The next update's call starts from this camera's forward, as the engine's camera kept it.
 				const auto& m = block.mask.world.rotate.entry;
 				game.previousForward = { m[0][0], m[1][0], m[2][0] };
 				// The rain emitter's projection, which the engine's particle setup reads. RenderMask, which would write it, does not run.
-				if (rain)
-					std::memcpy(&rain->occlusionProjection, block.maskProjection.data(), sizeof(rain->occlusionProjection));
+				if (rain) {
+					const auto projection = Projection(block.mask, inputs.eye.position);
+					std::memcpy(&rain->occlusionProjection, projection.data(), sizeof(rain->occlusionProjection));
+				}
 			}
 		}
 		a_builder.Set(block);

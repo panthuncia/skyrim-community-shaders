@@ -99,7 +99,8 @@ UTILITY_ORG_RESOURCES(ORG_RESOURCE)
 #	define DCLF_EMPTY_PIXEL
 #endif
 // A pulled shadow view's alpha test, the plain kind: the pixel stage only discards. So it takes its reference flat from the vertex stage,
-// does not take the upscaler's mip bias, and exports nothing (the view has no colour target). Foliage overdraws these views many times, so each of these is many wave's memory waits.
+// does not take the upscaler's mip bias, and exports nothing (the view has no colour target). Foliage overdraws these views many
+// times, so each saved read counts.
 #if defined(DCLF_PULLED) && defined(RENDER_SHADOWMAP) && defined(ALPHA_TEST) && !defined(ADDITIONAL_ALPHA_MASK) && !defined(GRAYSCALE_TO_ALPHA) && \
 	!defined(GRAYSCALE_MASK) && !defined(OPAQUE_EFFECT) && !defined(RENDER_SHADOWMASK_ANY) && !defined(DEBUG_SHADOWSPLIT) && !defined(DEBUG_COLOR)
 #	define DCLF_SHADOW_ALPHA
@@ -226,12 +227,10 @@ cbuffer PerTechnique : register(b0)
 {
 	float4 HighDetailRange : packoffset(c0);  // loaded cells center in xy, size in zw
 	float2 ParabolaParam : packoffset(c1);    // inverse radius in x, y is 1 for forward hemisphere or -1 for backward hemisphere
-#		if defined(DCLF_BINDLESS)
+#		if defined(DCLF_PULLED)
 	// Drawcall Limit Fix, per shadow view: the main camera's eye minus this view's, which turns the
 	// records' eye-relative transforms into this camera's (engine notes: shadow maps).
 	float4 DCLFEyeDelta : packoffset(c2);
-#		endif
-#		if defined(DCLF_PULLED)
 	// The view's viewport depth range (min, max - min): the engine's, which changes from frame to frame for some views. The
 	// pulled stage applies it, and the draw's viewport is [0, 1], so the view's recording does not change with it. z and w are the
 	// caster entry map of a sun view (INTERIOR_WINDOW_CASTER).
@@ -263,36 +262,19 @@ cbuffer PerGeometry : register(b2)
 #	endif  // UTILITY_ORG_SCENE
 
 #	if defined(DCLF_PULLED)
-// Set by main from the draw's object (DCLF_PULLED, below), as the DCLF_BINDLESS build's statics.
+// Set by main from the draw's object (DCLF_PULLED, below). The record's World is absolute; main makes it relative to the drawing
+// view's own eye (VS_PerFrame's CameraPosAdjust), as the engine's Utility World is.
 static precise row_major float4x4 World;
 static float4 TreeParams;
 // A shadow view's draw: whether it is skinned, which a SKINNED build decides per draw (CanonicalShadowTechnique compiles every
 // shadow caster's with SKINNED, the draw's technique in its sequence: DCLFShadowVertex). True elsewhere: the build's define decides.
 static bool DCLFDrawSkinned = true;
-#	elif defined(DCLF_BINDLESS)
-// Drawcall Limit Fix draws the shadow views indirectly: every object of a view shares one pipeline and
-// one PerGeometry block, so the values that differ between them come from the per-object record instead
-// (Common/DCLFObjects.hlsli). World is absolute in the record and made relative here to the drawing
-// view's own eye, the view's VS_PerFrame CameraPosAdjust - the engine's own Utility World is relative to
-// whichever camera is drawing (engine notes: shadow maps).
-static precise row_major float4x4 World = float4x4(
-	DCLFPlacements[DCLFObjectIndex].World[0] - float4(0, 0, 0, FrameBuffer::CameraPosAdjust.x),
-	DCLFPlacements[DCLFObjectIndex].World[1] - float4(0, 0, 0, FrameBuffer::CameraPosAdjust.y),
-	DCLFPlacements[DCLFObjectIndex].World[2] - float4(0, 0, 0, FrameBuffer::CameraPosAdjust.z),
-	float4(0, 0, 0, 1));
-static float4 TreeParams = DCLFTreeParamsOf(DCLFObjectIndex);
 #	endif
 
 float2 SmoothSaturate(float2 value)
 {
 	return value * value * (3 - 2 * value);
 }
-
-// Tree Wind binds its wind block and vertex data only for the engine's draws, so Drawcall Limit Fix's and ORG's draws build without it.
-#	if defined(TREE_WIND) && defined(VC) && !defined(TREE_ANIM) && !defined(LOD_LANDSCAPE) && !defined(SKINNED) && !defined(DCLF_PULLED) && !defined(UTILITY_ORG_SCENE)
-#		define TREE_WIND_VS
-#		include "TreeWind/TreeWind.hlsli"
-#	endif
 
 // ORG and Drawcall Limit Fix builds bind no terrain virtual texture here. Drawcall Limit Fix's depth pass draws LOD land with
 // Lighting.hlsl, and its shadow views keep the mesh's heights, as RENDER_SHADOWMAP does.
@@ -301,8 +283,6 @@ float2 SmoothSaturate(float2 value)
 VS_OUTPUT DCLFShade(VS_INPUT input)
 #	elif defined(UTILITY_ORG_SCENE)
 VS_OUTPUT UtilityOrgSceneShade(VS_INPUT input)
-#	elif defined(TREE_WIND_VS)
-VS_OUTPUT main(VS_INPUT input, uint vertexID : SV_VertexID)
 #	else
 VS_OUTPUT main(VS_INPUT input)
 #	endif
@@ -334,14 +314,6 @@ VS_OUTPUT main(VS_INPUT input)
 	float2 treeTmp1 = SmoothSaturate(abs(2 * frac(float2(0.1, 0.25) * (TreeParams.w * TreeParams.y * TreeParams.x) + dot(input.PositionMS.xyz, 1.0.xxx) + 0.5) - 1));
 	float normalMult = (treeTmp1.x + 0.1 * treeTmp1.y) * (input.Color.w * TreeParams.z);
 	positionMS.xyz += normalMS.xyz * normalMult;
-#		endif
-
-#		if defined(TREE_WIND_VS)
-	// Same offset as Lighting.hlsl, so depth and shadow passes match the swaying trees
-	if (TreeWind::IsEnabled()) {
-		float nearScale = TreeWind::GetNearScale(float3x4(World[0], World[1], World[2]), input.PositionMS.xyz);
-		positionMS.xy += TreeWind::GetOffset(input.PositionMS.xyz, TreeWind::Wind.x, vertexID, nearScale);
-	}
 #		endif
 
 #		if defined(LOD_LANDSCAPE)
@@ -505,8 +477,8 @@ VS_OUTPUT main(VS_INPUT input)
 // vertex buffer, or push data, per draw. So this stage reads its draw's sequence (BuildDrawsCS: DrawSequence, at
 // DCLFSequencesAddress + its instance's stride), and through it the draw's object word, material row and geometry. The draw
 // is indexed from the index pool (IndexPool), with no vertex offset, so the stage's vertex index is the geometry's own,
-// and the stage loads the attributes at it, decoded as the engine's input layout for the pipeline's vertex layout has them
-// (VertexInput.cpp, BuildVertexElements), with Common/DCLFObjects.hlsli's DCLFAttribute.
+// and the stage loads the attributes at it, decoded as the engine's input layout for the pipeline's vertex layout has them,
+// with Common/DCLFVertexPull.hlsli's DCLFAttribute.
 
 VS_OUTPUT DCLFShadowVertex(uint index, uint a_instance)
 {
@@ -564,7 +536,7 @@ VS_OUTPUT DCLFShadowVertex(uint index, uint a_instance)
 	}
 #		endif
 
-	// What the DCLF_BINDLESS build's statics hold, from this draw's object and material row.
+	// This draw's object and material row.
 	World = float4x4(
 		DCLFPlacements[DCLFObjectIndex].World[0] - float4(0, 0, 0, FrameBuffer::CameraPosAdjust.x),
 		DCLFPlacements[DCLFObjectIndex].World[1] - float4(0, 0, 0, FrameBuffer::CameraPosAdjust.y),
@@ -658,7 +630,7 @@ VS_OUTPUT DCLFRefractionVertex(uint index, uint a_instance)
 	VS_OUTPUT vsout = (VS_OUTPUT)0;
 	vsout.DCLFClip = float2(1, 1);
 
-	// The refraction LOD fade (EyePos.w): FUN_14147c470 at the fade node's metric, while the node's LOD fades apply (LodFadeNodeOf);
+	// The refraction LOD fade (EyePos.w), at the fade node's metric, while the node's LOD fades apply (LodFadeNodeOf);
 	// else the property's, as it holds it (the shading row's MaterialData.x). Past the end the engine registers no pass: no draw.
 	// LodFadeFrame (LightingDescriptors.h), in the frame constants: the push word is the layout's device address on Vulkan, and its
 	// ref on D3D12, where no layout reads it.
@@ -890,7 +862,8 @@ float4x4 UtilityOrgMatrix4x4(uint a_row)
 		ORG_CB(ShadowMaskDraw).PSGeometry[a_row + 3]));
 }
 
-static float4x3 FocusShadowMapProj[4] = { UtilityOrgMatrix4x3(4), UtilityOrgMatrix4x3(7), UtilityOrgMatrix4x3(10), UtilityOrgMatrix4x3(13) };
+// Built where it is used: AMD keeps a static array that a pixel indexes in scratch memory.
+float4x3 FocusShadowMapProjOf(uint a_index) { return UtilityOrgMatrix4x3(4 + 3 * a_index); }
 #		if defined(RENDER_SHADOWMASK)
 static float4x3 ShadowMapProj[3] = { UtilityOrgMatrix4x3(16), UtilityOrgMatrix4x3(19), UtilityOrgMatrix4x3(22) };
 #		else
@@ -956,6 +929,8 @@ cbuffer PerGeometry : register(b2)
 #		endif
 }
 
+float4x3 FocusShadowMapProjOf(uint a_index) { return FocusShadowMapProj[a_index]; }
+
 cbuffer AlphaTestRefCB : register(b11)
 {
 	float AlphaTestRefRS : packoffset(c0);
@@ -983,10 +958,6 @@ static float DCLFShadowAlphaRef;  // set by main, from its input
 #	elif defined(DCLF_PULLED)
 // One pipeline draws every threshold, so the reference is the object's own (its word set by main, below).
 #		define AlphaTestRefRS (DCLFObjects[DCLFObjectIndex].AlphaTestRef)
-#	elif defined(DCLF_BINDLESS)
-// One pipeline draws every threshold, so the reference is the object's own.
-static float DCLFAlphaTestRef = DCLFObjects[DCLFObjectIndex].AlphaTestRef;
-#		define AlphaTestRefRS DCLFAlphaTestRef
 #	endif
 
 #	if defined(DCLF_BINDLESS) && defined(RENDER_DEPTH) && defined(ALPHA_TEST)
@@ -1049,7 +1020,7 @@ float SampleDualParaboloidShadowPCF(Texture2DArray<float4> tex, SamplerCompariso
 }
 
 // Drawcall Limit Fix's depth-only draws of a technique without an alpha test: the stage has no output and no effect, so it is
-// compiled empty, so its pipeline tests depth before it shades and the empty stage is skipped (DrawPipelines::ShadowDiscards).
+// compiled empty, so its pipeline tests depth before it shades and the empty stage is skipped (DrawPipelines.h, kShadowDiscards).
 // (The engine's build writes a constant colour to no target.) A TEXTURE technique's test below cannot discard here: its alpha
 // is 1 and the reference at most 1. Left in, it put every textured opaque caster on late depth testing.
 #	if defined(DCLF_REFRACTION)
@@ -1204,7 +1175,7 @@ PS_OUTPUT main(PS_INPUT input)
 #					else
 	stencilValue = stencilTexel.y;
 #					endif
-	// Only the four focus slots index FocusShadowMapProj.
+	// There are four focus slots.
 	stencilValue = stencilValue <= 4 ? stencilValue : 0;
 #				endif
 	float4 positionCS = float4(2 * float2(depthUv.x, -depthUv.y + 1) - 1, depth, 1);
@@ -1293,7 +1264,7 @@ PS_OUTPUT main(PS_INPUT input)
 
 		if (stencilValue != 0) {
 			uint focusShadowIndex = stencilValue - 1;
-			float3 focusShadowMapPosition = mul(transpose(FocusShadowMapProj[focusShadowIndex]), float4(positionMS.xyz, 1));
+			float3 focusShadowMapPosition = mul(transpose(FocusShadowMapProjOf(focusShadowIndex)), float4(positionMS.xyz, 1));
 			float3 focusShadowMapUv = float3(focusShadowMapPosition.xy, StartSplitDistances.w + focusShadowIndex);
 			float focusShadowMapCompareValue = focusShadowMapPosition.z - 3 * shadowMapThreshold;
 #				if SHADOWFILTER == 4 || SHADOWFILTER == 8
@@ -1357,7 +1328,7 @@ PS_OUTPUT main(PS_INPUT input)
 
 	if (stencilValue != 0) {
 		uint focusShadowIndex = stencilValue - 1;
-		float3 focusShadowMapPosition = mul(transpose(FocusShadowMapProj[focusShadowIndex]), float4(positionMS.xyz, 1));
+		float3 focusShadowMapPosition = mul(transpose(FocusShadowMapProjOf(focusShadowIndex)), float4(positionMS.xyz, 1));
 		float3 focusShadowMapUv = float3(focusShadowMapPosition.xy, StartSplitDistances.w + focusShadowIndex);
 		float focusShadowMapCompareValue = focusShadowMapPosition.z - 3 * AlphaTestRef.y;
 		float focusShadowVisibility = 0;

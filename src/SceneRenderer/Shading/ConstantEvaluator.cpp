@@ -6,16 +6,12 @@
 
 #include "RenderGraph/Frame/Variables.h"
 #include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
-#include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 
 #include <array>
 #include <cstring>
-#include <string>
-
-#include <ankerl/unordered_dense.h>
 
 #include "FrameAnnotations.h"
 #include "State.h"
@@ -88,6 +84,8 @@ namespace SceneRenderer
 		const auto& shaderState = CS_ENGINE_READ(ShaderManagerState, CapturePoint, RE::BSShaderManager::State::GetSingleton());
 		SampleFog(shaderState.shadowSceneNode[shaderState.sceneGraph], in);
 		in.invFrameBufferRange = shaderState.invFrameBufferRange;
+		static const REL::Relocation<const float*> filterX{ RELOCATION_ID(513745, 391710) }, filterY{ RELOCATION_ID(513747, 391713) };
+		in.effectFiltering = { *filterX.get(), *filterY.get() };
 		// ColourOutputClamp from the fLightingOutputColourClamp* settings, copied when the shader is created.
 		static RE::Setting* clampSettings[3] = {
 			CS_ENGINE_READ(Ini, CapturePoint, RE::GetINISetting("fLightingOutputColourClampPostLit:General")),

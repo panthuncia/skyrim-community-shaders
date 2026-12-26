@@ -7,6 +7,7 @@
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/EntryRanges.h"
+#include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "Snapshot/CopyGroup.h"
 
 namespace DCLF::LodSegments
@@ -34,12 +35,6 @@ namespace DCLF::LodSegments
 	inline constexpr std::size_t kDirty = 0x170;          // the runs need rebuilding
 	inline constexpr std::size_t kNonSegmented = 0x171;   // drawn whole
 
-	template <class T>
-	const T& At(const void* a_object, std::size_t a_offset)
-	{
-		return *reinterpret_cast<const T*>(reinterpret_cast<const std::byte*>(a_object) + a_offset);
-	}
-
 	/**
 	 * @brief The index ranges the engine would draw for a_shape now. When dirty we read the enabled segments,
 	 * which cover the same triangles the rebuilt runs will. a_land is a BSSubIndexLandTriShape: the engine leaves out its first
@@ -58,17 +53,17 @@ namespace DCLF::LodSegments
 			else
 				a_out.push_back({ a_first, count, a_key });
 		};
-		if (At<std::uint8_t>(a_shape, kNonSegmented)) {
+		if (Engine::At<std::uint8_t>(a_shape, kNonSegmented)) {
 			// The land shape's draw skips segment 0, and a shape drawn whole has no other.
 			if (!a_land)
-				add(0, At<std::uint16_t>(a_shape, kTriangleCount), nullptr);
+				add(0, Engine::At<std::uint16_t>(a_shape, kTriangleCount), nullptr);
 			return;
 		}
-		const auto* segments = At<const Segment*>(a_shape, kSegments);
+		const auto* segments = Engine::At<const Segment*>(a_shape, kSegments);
 		if (!segments)
 			return;
-		const std::uint32_t count = At<std::uint32_t>(a_shape, kSegmentCount);
-		const bool dirty = At<std::uint8_t>(a_shape, kDirty) != 0;
+		const std::uint32_t count = Engine::At<std::uint32_t>(a_shape, kSegmentCount);
+		const bool dirty = Engine::At<std::uint8_t>(a_shape, kDirty) != 0;
 		for (std::uint32_t i = a_land ? 1u : 0u; i < count; ++i) {
 			const auto& segment = segments[i];
 			if (dirty) {
@@ -78,11 +73,5 @@ namespace DCLF::LodSegments
 				add(segment.firstIndex, segment.runTriangles, &segment);
 			}
 		}
-	}
-
-	/** @brief True when a_ranges are the whole index list, so the shape is drawn as its own geometry slot. */
-	inline bool Whole(const void* a_shape, const std::vector<Api::EntryRange>& a_ranges)
-	{
-		return Api::EntryRangesWhole(At<std::uint16_t>(a_shape, kTriangleCount), a_ranges);
 	}
 }

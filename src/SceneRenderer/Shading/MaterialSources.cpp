@@ -8,31 +8,23 @@
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 
-#include "RenderGraph/Async/EventQueue.h"
-#include "SceneRenderer/Scene/SceneWake.h"
-#include "SceneRenderer/Settings/Switches.h"
-#include "SceneRenderer/Settings/Toggles.h"
-
 #include <bit>
 
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
 #include <array>
-#include <atomic>
 #include <cstddef>
 #include <cstring>
-#include <memory>
 
 #include "Globals.h"
-#include "SceneRenderer/Observe/Observation.h"
+#include "ShaderCache.h"
 
 namespace SceneRenderer::MaterialSources
 {
 	namespace
 	{
 		// Pass descriptor flags that decide which frame-sourced groups SetupMaterial writes, plus the material contributors' own.
-		constexpr std::uint32_t kAmbientSpecular = 1u << 17;
 		constexpr std::uint32_t kSnow = 1u << 21;
 		constexpr std::uint32_t kCharacterLight = 1u << 22;
 
@@ -43,8 +35,7 @@ namespace SceneRenderer::MaterialSources
 			std::uint32_t variable;
 			std::uint32_t components;  // bit c is component c
 		};
-		constexpr std::array<FrameVariable, 5> kFrameVariables{ {
-			{ 6, 0xF },   // AmbientSpecularTintAndFresnelPower (AmbientSpecular): 0x14203315c..
+		constexpr std::array<FrameVariable, 4> kFrameVariables{ {
 			{ 34, 0xF },  // SnowRimLightParameters (Snow): 0x142035590, 0x1420355a8, 0x1420355c0, 0x1420355d8
 			{ 35, 0xF },  // CharacterLightParams (CharacterLight): 0x14203316c.., or smState (TruePBR)
 			{ 24, 0x4 },  // LODTexParams.z (MTLand, LODLand): 0x142032fda
@@ -81,7 +72,7 @@ namespace SceneRenderer::MaterialSources
 
 	std::uint32_t Signature(std::uint32_t a_passDescriptor)
 	{
-		std::uint32_t signature = a_passDescriptor & (kAmbientSpecular | kSnow | kCharacterLight | Extensions::MaterialSignatureBits());
+		std::uint32_t signature = a_passDescriptor & (kSnow | kCharacterLight | Extensions::MaterialSignatureBits());
 		const std::uint32_t technique = (a_passDescriptor >> 24) & 0x3f;
 		if (technique == 8 || technique == 0x13)
 			signature |= 1u << 24;  // MTLand, MTLandLODBlend: LODTexParams.z, the snow flags
@@ -173,6 +164,16 @@ namespace SceneRenderer::MaterialSources
 		return (a_passDescriptor & kCharacterLight) != 0;
 	}
 
+	std::uint32_t CubeSlots(std::uint8_t a_kind, std::uint32_t a_passDescriptor)
+	{
+		if (a_kind != kMaterialKindLighting)
+			return Extensions::PortRules(a_kind).cubeSlots;
+		// Lighting's t4 is the environment map of these techniques and a 2D texture of the others.
+		using Technique = SIE::ShaderCache::LightingShaderTechniques;
+		const auto technique = SIE::ShaderCache::GetLightingTechnique(a_passDescriptor);
+		return technique == Technique::Envmap || technique == Technique::MultilayerParallax || technique == Technique::Eye ? 1u << 4 : 0u;
+	}
+
 	void KeepUnreadFloats(const MaterialRecord& a_from, MaterialRecord& a_to)
 	{
 		if (a_from.kind != kMaterialKindLighting || a_to.kind != kMaterialKindLighting)
@@ -180,18 +181,5 @@ namespace SceneRenderer::MaterialSources
 		const auto& layout = LightingPSLayout();
 		for (std::uint32_t c = 0; c < layout.size[kPSIBLParams]; ++c)
 			a_to.ps.floats[layout.offset[kPSIBLParams] + c] = a_from.ps.floats[layout.offset[kPSIBLParams] + c];
-	}
-
-	ID3D11ShaderResourceView* FrameCharacterLightView(const MaterialPort::MaterialFrame& a_frame)
-	{
-		// What SetupMaterial binds at t11, from the frame's sample with no engine read: vanilla's render target, or TruePBR's texture.
-		const auto& vanilla = a_frame.vanilla;
-		if (vanilla.characterLightTarget >= 0 && static_cast<std::uint32_t>(vanilla.characterLightTarget) < MaterialPort::VanillaRenderTargets())
-			if (auto* view = vanilla.renderTargetViews[static_cast<std::size_t>(vanilla.characterLightTarget)])
-				return view;
-		const auto& hook = a_frame.hook;
-		if (hook.characterLightTarget >= 0 && static_cast<std::uint32_t>(hook.characterLightTarget) < MaterialPort::kHookRenderTargets)
-			return hook.renderTargetViews[static_cast<std::size_t>(hook.characterLightTarget)];
-		return nullptr;
 	}
 }

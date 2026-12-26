@@ -29,7 +29,7 @@ namespace RenderGraph::Engine::Native
 		void (*beginRenderHalf)() = nullptr;
 		/** @brief The world's depth draws are done. Render thread. */
 		void (*depthPassDrawn)() = nullptr;
-		/** @brief The render thread replaced the queued snapshot a_old with a_fresh before rendering it. */
+		/** @brief A newer snapshot replaced a_old's before a render took it. a_fresh is null when the newer one is not a routed update's. */
 		void (*ticketSuperseded)(const std::shared_ptr<const void>& a_old, const std::shared_ptr<const void>& a_fresh) = nullptr;
 		/** @brief The adopted snapshot's ticket, which this frame renders. Render thread. */
 		void (*expectTicket)(std::shared_ptr<const void> a_ticket) = nullptr;

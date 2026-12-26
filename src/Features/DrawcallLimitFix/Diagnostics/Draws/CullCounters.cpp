@@ -1,5 +1,6 @@
 // The culling's own counters, always on. The colour epoch's count words are copied to the host every execution and sampled
-// every 120th epoch, then compared with the CPU's side of the sun test. Set parity adds the terrain near test.
+// every 120th epoch, then compared with the CPU's side of the sun test under
+// full statistics or set parity. Set parity adds the terrain near test.
 
 #include "CullCounters.h"
 #include "CullHistory.h"
@@ -195,7 +196,7 @@ namespace DCLF::Diagnostics
 	void AppendCullCounterPass(const MainGraphPasses& a_passes)
 	{
 		const auto& resources = a_passes.resources;
-		if (a_passes.point != MainGraphPasses::kAfterColour || !resources->count)
+		if (!resources->count)
 			return;
 		// The colour shape's culling latch is at its slot region's start.
 		auto pass = Draws::MakeCounterReadbackPass(Draws::CullCounterView::kColour, { resources->count }, [](const org::PassPrepareContext& a_preparation) {
@@ -259,11 +260,10 @@ namespace DCLF::Diagnostics
 					sample.reset();
 				return;
 			}
-			if (!sample->cpu->done.load(std::memory_order_acquire))
+			if (sample->cpu && !sample->cpu->done.load(std::memory_order_acquire))
 				return;
 			{
 				const auto& words = sample->words;
-				const auto& cpu = *sample->cpu;
 				a_stats.cullDrawn = words[0];
 				a_stats.cullRejected = words[1];
 				a_stats.cullTested = words[2];
@@ -303,23 +303,18 @@ namespace DCLF::Diagnostics
 					if (const auto* fades = Features::Fades::SceneOf(*impl.scene))
 						a_stats.fadeRoots = fades->fadeRootCount;
 				}
-				a_stats.sunCpuTested = cpu.sunTested;
-				a_stats.sunCpuMissed = cpu.sunMissed;
-				a_stats.sunBorderMissed = cpu.sunBorderMissed;
-				a_stats.sunBorderMet = cpu.sunBorderMet;
+				a_stats.sunCpu = sample->cpu != nullptr;
+				if (const auto& cpu = sample->cpu) {
+					a_stats.sunCpuTested = cpu->sunTested;
+					a_stats.sunCpuMissed = cpu->sunMissed;
+					a_stats.sunBorderMissed = cpu->sunBorderMissed;
+					a_stats.sunBorderMet = cpu->sunBorderMet;
+					a_stats.terrainCpuTested = cpu->terrainTested;
+					a_stats.terrainCpuNear = cpu->terrainNearCount;
+				}
 				a_stats.terrainNearTested = words[kCountTerrainNearTestedWord];
 				a_stats.terrainNear = words[kCountTerrainNearWord];
 				a_stats.terrainCpu = sample->terrainCpu;
-				a_stats.terrainCpuTested = cpu.terrainTested;
-				a_stats.terrainCpuNear = cpu.terrainNearCount;
-				a_stats.forwardDrawn = words[kCountForwardWord];
-				a_stats.forwardTested = words[kCountForwardTestedWord];
-				a_stats.forwardInView = words[kCountForwardInViewWord];
-				a_stats.forwardOccluded = words[kCountForwardOccludedWord];
-				a_stats.refractionDrawn = words[kCountRefractionWord];
-				a_stats.refractionTested = words[kCountRefractionTestedWord];
-				a_stats.refractionInView = words[kCountRefractionInViewWord];
-				a_stats.refractionOccluded = words[kCountRefractionOccludedWord];
 				a_stats.classUnplanned = words[kCountClassUnplannedWord];
 				a_stats.classOverflow = words[kCountClassOverflowWord];
 				a_stats.deferredTested = words[kCountDeferredTestedWord];
@@ -332,13 +327,17 @@ namespace DCLF::Diagnostics
 		}
 		if ((counters.epochs++ % 120) != 0 || !readback || !noted || counters.colourSlot == org::RunReadback::kNoRegion)
 			return;
-		const auto rows = FrameValues::Get().SharedRowsIfDone();
-		if (!rows)
+		// The CPU's side costs a job over every resident, so it runs only where its result is read.
+		const bool compare = Reports::FullStatistics() || Diagnostics::Observe().parity;
+		const auto rows = compare ? FrameValues::Get().SharedRowsIfDone() : org::async::KeptElements<BindlessPlacement>{};
+		if (compare && !rows)
 			return;
 		// Armed on this execution's range and stamp.
 		readback->armed = { true, counters.colourSlot, 0, counters.colourStamp, 0, 0, {} };
 		auto& sample = counters.sample.emplace();
 		sample.on = readback;
+		if (!compare)
+			return;
 		const auto& terrainNearUpload = DrawsState::Get().terrainNearUpload;
 		sample.terrainCpu = Diagnostics::Observe().parity && terrainNearUpload[3] > 0.0f;
 		// The CPU side, off the render thread, in the collecting copy group or the next one.

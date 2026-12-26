@@ -177,9 +177,9 @@ private:
 	void Heal(const QuadKey& a_key, const Quad& a_quad, Healed& a_out) const;
 	std::shared_ptr<Resources> CreateResources(const Healed& a_healed) const;
 	void Rebuild(const std::vector<QuadKey>& a_keys);
-	/** @brief Queues a_keys for the build lane, and resources to let go of there. Any thread. */
-	void QueueRebuild(const std::vector<QuadKey>& a_keys, std::vector<std::shared_ptr<Resources>>&& a_release);
-	/** @brief The build lane's pass: rebuilds the queued quads and lets go of the queued resources. */
+	/** @brief Queues a_keys for the build lane. Any thread. */
+	void QueueRebuild(const std::vector<QuadKey>& a_keys);
+	/** @brief The build lane's pass: rebuilds the queued quads. */
 	void DrainRebuilds();
 
 	std::shared_mutex mutex;
@@ -189,8 +189,7 @@ private:
 	uint32_t currentWorldSpace = 0;
 	std::atomic<uint64_t> changes{ 0 };                // bumped under the unique lock after each change
 	std::shared_ptr<const LandscapeSeamsDrawn> drawn;  // game thread
-	// Quads waiting for the build lane, and resources it lets go of. Device creates and frees stay off the land attach.
+	// Quads waiting for the build lane. Device creates stay off the land attach.
 	std::mutex queueMutex;
-	std::vector<QuadKey> queuedKeys;
-	std::vector<std::shared_ptr<Resources>> queuedReleases;
+	std::unordered_set<QuadKey, QuadKeyHash> queuedKeys;
 };

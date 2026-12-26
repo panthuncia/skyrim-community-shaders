@@ -44,8 +44,8 @@ public:
 	/** @brief Serializes current lens flare settings to the JSON blob. */
 	void SaveSettings() override;
 
-	/** @brief Writes the current settings into the game's BGSLensFlare form. */
-	void ApplyChanges() override;
+	/** @brief Writes the edits into the game's BGSLensFlare form. */
+	void ApplyChanges(const Settings& edits) override;
 
 	/** @brief Collects all searchable lens flare settings for the search dropdown. */
 	std::vector<SearchResult> CollectSearchableSettings() const override;

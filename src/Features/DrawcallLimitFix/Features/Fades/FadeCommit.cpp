@@ -32,10 +32,7 @@ namespace DCLF::Features::Fades
 		void SampleFadeInputs(const Draws::NamedVersions& a_adopted, Draws::CommitUploads& a_uploads, FadeScene& a_buffers, std::uint32_t a_rootSlots,
 			FadeFrame& a_inputs)
 		{
-			a_inputs = FadeState::SampleFrame(nullptr);
-			const auto eye = FadeState::FadeEye();
-			std::copy_n(eye.data(), 3, a_inputs.eye);
-			a_inputs.lodAdjust = eye[3];
+			a_inputs = FadeState::SampleFrame();
 			// The ticket's animated batch, unless the CPU fade stage's kick took it this frame or a repeat already stepped it.
 			auto batch = TakeAnimatedBatch();
 			const AnimatedFadeInputs anim = batch ? batch->inputs : AnimatedFadeInputs{};
@@ -151,93 +148,27 @@ namespace DCLF::Features::Fades
 			a_uploads(a_scene.fadeFrameBuffer, &a_scene.fadeFrame, sizeof(FadeFrame), 0);
 		}
 
-		// Incrementally, roots written since the last judging plus new ones. Otherwise every root.
-		void CollectRootsToJudge(const Extensions::TableFamilyColumns* a_family, bool a_incremental, std::uint64_t a_judgedEpoch, std::size_t a_before,
-			std::size_t a_rootCount, std::vector<std::uint32_t>& a_roots)
-		{
-			a_roots.clear();
-			if (a_incremental) {
-				if (a_family)
-					a_family->Journal().Take().ForEachRun(a_judgedEpoch, a_before, [&](std::uint64_t a_first, std::uint64_t a_count) {
-						for (std::uint64_t r = a_first; r < a_first + a_count && r < a_before; ++r)
-							a_roots.push_back(static_cast<std::uint32_t>(r));
-					});
-				for (std::size_t r = a_before; r < a_rootCount; ++r)
-					a_roots.push_back(static_cast<std::uint32_t>(r));
-			} else {
-				for (std::size_t r = 0; r < a_rootCount; ++r)
-					a_roots.push_back(static_cast<std::uint32_t>(r));
-			}
-		}
-
-		// A root without a node gets noProgram without asking.
-		void JudgeRootPrograms(const Extensions::MainCullInputEntry& a_input, std::span<const void* const> a_nodes, FadeScene::RootProgramsBatch& a_batch)
-		{
-			a_batch.asked.clear();
-			a_batch.programs.assign(a_batch.roots.size(), a_input.contribution.noProgram);
-			for (std::size_t k = 0; k < a_batch.roots.size(); ++k)
-				if (a_nodes[a_batch.roots[k]])
-					a_batch.asked.push_back(static_cast<std::uint32_t>(k));
-			if (a_batch.asked.empty())
-				return;
-			Api::RootProgramsJudge judge{ a_nodes, a_batch.roots, a_batch.asked, a_batch.programs };
-			a_input.contribution.judge(judge);
-		}
-
-		// Each root's portal program. Rejudges only changed roots unless the input changed or the version does not hold the mirror.
-		// Without a main cull input nothing reads the programs.
+		// Each root's portal program. Without a main cull input nothing reads them.
 		void UploadFadeRootPrograms(const Draws::NamedVersions& a_adopted, Draws::CommitUploads& a_uploads, FadeScene& a_buffers)
 		{
-			const auto* input = Extensions::MainCullInput();
-			if (!input)
+			if (!Extensions::MainCullInput())
 				return;
-			const auto& rootTables = Scene::FrameView::Get().GetTables();
-			const auto rootList = Extensions::RootListOf(rootTables);
-			const std::uint64_t rootsEpoch = rootList.contentEpoch, inputVersion = input->contribution.programsVersion();
-			const std::uint64_t programsKey = rootsEpoch * 0x9E3779B97F4A7C15ull ^ inputVersion;
-			const auto& programsVersion = a_adopted.Of(a_buffers.fadeRootPrograms);
-			const auto programsFilledKey = a_buffers.fadeRootProgramsFilled.Since(programsVersion);
-			const std::size_t rootCount = rootList.nodes.size();
-			if (programsFilledKey != programsKey && rootCount <= programsVersion.units) {
-				auto& sent = a_buffers.fadeRootProgramsMirror;
-				const auto judged = a_buffers.fadeRootProgramsMirrorOf;
-				const bool incremental = programsFilledKey && *programsFilledKey == judged.key && judged.programs == inputVersion && sent.size() <= rootCount;
-				if (!programsFilledKey)
-					sent.clear();
-				if (!incremental)
-					sent.resize(std::min(sent.size(), rootCount));
-				auto& batch = a_buffers.fadeRootProgramsBatch;
-				CollectRootsToJudge(Draws::RootFamilyOf(rootTables), incremental, judged.rootsEpoch, sent.size(), rootCount, batch.roots);
-				// The CPU stage judges the same roots under the same key once a frame. Judge here only without its answers.
-				if (const auto shared = JudgedRootPrograms(rootTables); shared && shared->size() == rootCount) {
-					batch.programs.resize(batch.roots.size());
-					for (std::size_t k = 0; k < batch.roots.size(); ++k)
-						batch.programs[k] = (*shared)[batch.roots[k]];
-				} else {
-					JudgeRootPrograms(*input, rootList.nodes, batch);
-				}
-				// Upload only words that differ from the mirror.
-				std::vector<std::uint32_t> differing;
-				for (std::size_t k = 0; k < batch.roots.size(); ++k) {
-					const std::size_t root = batch.roots[k];
-					const std::uint32_t program = batch.programs[k];
-					if (root < sent.size() && sent[root] == program)
-						continue;
-					if (root >= sent.size())
-						sent.resize(root + 1, ~program);
-					sent[root] = program;
+			auto programs = JudgedRootPrograms(Scene::FrameView::Get().GetTables());
+			const auto& version = a_adopted.Of(a_buffers.fadeRootPrograms);
+			auto& sent = a_buffers.fadeRootProgramsSent;
+			const bool holds = a_buffers.fadeRootProgramsFilled.Holds(version);
+			if ((holds && sent == programs) || programs->size() > version.units)
+				return;
+			const std::size_t known = holds && sent ? sent->size() : 0;
+			std::vector<std::uint32_t> differing;
+			for (std::size_t root = 0; root < programs->size(); ++root)
+				if (root >= known || (*sent)[root] != (*programs)[root])
 					differing.push_back(static_cast<std::uint32_t>(root));
-				}
-				if (incremental) {
-					std::sort(differing.begin(), differing.end());
-					differing.erase(std::unique(differing.begin(), differing.end()), differing.end());
-				}
-				Draws::SendWordRuns(differing, [&](std::uint32_t a_first, std::uint32_t a_count) {
-					a_uploads(a_buffers.fadeRootPrograms, sent.data() + a_first, std::size_t(a_count) * sizeof(std::uint32_t), std::uint64_t(a_first) * sizeof(std::uint32_t));
-				});
-				a_buffers.fadeRootProgramsFilled.Filled(programsVersion, programsKey);
-				a_buffers.fadeRootProgramsMirrorOf = { programsKey, rootsEpoch, inputVersion };
-			}
+			Draws::SendWordRuns(differing, [&](std::uint32_t a_first, std::uint32_t a_count) {
+				a_uploads(a_buffers.fadeRootPrograms, programs->data() + a_first, std::size_t(a_count) * sizeof(std::uint32_t), std::uint64_t(a_first) * sizeof(std::uint32_t));
+			});
+			sent = std::move(programs);
+			a_buffers.fadeRootProgramsFilled.Filled(version);
 		}
 
 		/** @brief Harvests the range's last fade events for the write-back task, then resets the list and re-arms the range. */

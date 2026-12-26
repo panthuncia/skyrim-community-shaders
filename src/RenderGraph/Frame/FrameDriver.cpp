@@ -6,9 +6,7 @@
 #include "StallProbe.h"
 #include "State.h"
 
-#include "EnginePorts/Bink/Bink.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
-#include "EnginePorts/LoadingScreen/LoadingScreen.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/BuildManager.h"
@@ -57,10 +55,9 @@ namespace RenderGraph::Frame::Driver
 
 		struct State
 		{
-			bool installed = false;
 			// OnBegin writes these at Begin, the render owner reads them.
 			Description current{};
-			Description previous{};
+			std::uint64_t previousFrame = 0;  // the frame before the current one
 			bool began = false;
 			std::array<bool, kSegments> tapped{};
 			bool frozen = false;                            // a frozen menu's background was asked for, so no more until no menu freezes the world
@@ -115,17 +112,6 @@ namespace RenderGraph::Frame::Driver
 		// Set at a movie tick's start, cleared once its Begin made the Bink frame current.
 		thread_local bool t_movieFrameNext = false;
 
-		/** @brief BSMoviePlayer::Tick (SE 87890, AE 90259) when the Bink hooks do not detour it. A frame it begins is a Bink frame. */
-		struct PlayerTick
-		{
-			static std::uint64_t thunk(std::uintptr_t a_player, std::uintptr_t a_arg2, std::uintptr_t a_arg3, std::uintptr_t a_arg4)
-			{
-				const MovieTickScope frameKind;
-				return func(a_player, a_arg2, a_arg3, a_arg4);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-
 		/** @brief ServingThread::RunLoadingScreen (SE 38085, AE 39039), the serving thread's loop: a Begin inside it is a loading screen's. */
 		struct LoadingLoop
 		{
@@ -135,6 +121,27 @@ namespace RenderGraph::Frame::Driver
 				const bool outer = std::exchange(t_inLoadingLoop, true);
 				func();
 				t_inLoadingLoop = outer;
+			}
+			static inline REL::Relocation<decltype(thunk)> func;
+		};
+
+		/**
+		 * @brief ServingThread::SetLoadingScreenActive (SE 34552, AE 35407), on the main thread. The loop's frames count as a loading
+		 * screen from before the loop starts until after it ends: false returns only after its last iteration.
+		 */
+		struct SetLoadingScreenActive
+		{
+			static void thunk(bool a_active)
+			{
+				if (a_active) {
+					Snapshot::OnLoadingScreen(true);
+					// A load that starts inside a world frame ends that frame's world work where it is.
+					Get().loadStart.store(FrameClock::BeginFrame() + 1, std::memory_order_release);
+				}
+				func(a_active);
+				if (!a_active)
+					Snapshot::OnLoadingScreen(false);
+				logger::info("[ORG] loading screen: {}", a_active ? "the serving thread renders until the load ends" : "the load ended; the main thread's next frame takes rendering back");
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -171,6 +178,8 @@ namespace RenderGraph::Frame::Driver
 			case Snapshot::FrameKind::Movie:
 				return Kind::Bink;
 			case Snapshot::FrameKind::Loading:
+				// The world behind a menu that is open when the load ends is another one.
+				a_state.frozen = false;
 				return Kind::Loading;
 			default:
 				break;
@@ -186,10 +195,6 @@ namespace RenderGraph::Frame::Driver
 			if (opened)
 				background.Request();
 			a_capture = snapshot->worldLoaded && background.Due();
-			// Main::DrawFrame draws the world behind the menu only while gIsInMenuMode2 is clear, and sets it when it has. A frame of
-			// this kind is drawn by the game thread inside Main::DrawFrame, before that test.
-			if (a_capture)
-				*reinterpret_cast<bool*>(REL::RelocationID(516934, 403436).address()) = false;
 			return Kind::FrozenWorld;
 		}
 	}
@@ -229,7 +234,7 @@ namespace RenderGraph::Frame::Driver
 			{
 				StartRendererFrame();
 				func(a_renderer, a_flags);
-				// Native: the face tint bakes' render half, where Main::DrawFrame called FaceGen::UpdatePending.
+				// The face tint bakes' render half, where Main::DrawFrame called FaceGen::UpdatePending.
 				Snapshot::FaceTint::RenderFrame();
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -249,8 +254,8 @@ namespace RenderGraph::Frame::Driver
 			Snapshot::CaptureFrame(*source);
 		Snapshot::Adopt();
 		Engine::Native::RenderThread::OnAdopted();
-		// Native: a window resize is the adopted snapshot's event, applied at the frame's start with CS's resources. The engine's
-		// resize never runs.
+		// A window resize is the adopted snapshot's event, applied at the frame's start with CS's resources. The engine's resize
+		// never runs.
 		if (std::uint32_t width = 0, height = 0; Snapshot::WindowResizeToApply(width, height))
 			Engine::Native::RenderThread::ApplyWindowResize(width, height);
 		// The menu states the frame reads are the snapshot's.
@@ -272,28 +277,16 @@ namespace RenderGraph::Frame::Driver
 
 	void Install()
 	{
-		auto& state = Get();
-		state.installed = true;
 		Boundary::Install();
 		Revision::Install();
 		logger::info("[ORG] render ownership: Renderer::Begin claims rendering for its thread; the thread that owns rendering adopts revisions; main-thread fragment sources adopt on the main thread only");
 		stl::detour_thunk<RendererBegin>(REL::RelocationID(75460, 77245));
-		if (!REL::Module::IsVR())
-			stl::write_thunk_call<FreezeTestAtBegin>(REL::RelocationID(35556, 36555).address() + REL::Relocate(0x211, 0x217));
-		if (!REL::Module::IsVR()) {
-			stl::detour_thunk<LoadingLoop>(REL::RelocationID(38085, 39039));
-			if (!LoadingLoop::func.address())
-				Fatal("frame driver", "the serving thread's loading screen loop could not be hooked, so its frames could not be told apart");
-		}
-		// The Bink hooks mark their own ticks. Without them this detour only reads the kind.
-		if (!REL::Module::IsVR() && !Engine::Bink::TickHooked())
-			stl::detour_thunk<PlayerTick>(REL::RelocationID(87890, 90259));
+		stl::write_thunk_call<FreezeTestAtBegin>(REL::RelocationID(35556, 36555).address() + REL::Relocate(0x211, 0x217));
+		stl::detour_thunk<SetLoadingScreenActive>(REL::RelocationID(34552, 35407));
+		stl::detour_thunk<LoadingLoop>(REL::RelocationID(38085, 39039));
+		if (!LoadingLoop::func.address())
+			Fatal("frame driver", "the serving thread's loading screen loop could not be hooked, so its frames could not be told apart");
 		logger::info("[ORG] frame driver: each Renderer::Begin builds the frame's description (kind, slot, segments)");
-	}
-
-	bool Installed()
-	{
-		return Get().installed;
 	}
 
 	MovieTickScope::MovieTickScope() :
@@ -323,25 +316,22 @@ namespace RenderGraph::Frame::Driver
 		return t_inMovieTick && t_movieFrameNext;
 	}
 
-	void OnLoadingScreen(bool a_active)
-	{
-		auto& state = Get();
-		Snapshot::OnLoadingScreen(a_active);
-		// A load that starts inside a world frame ends that frame's world work where it is.
-		if (a_active)
-			state.loadStart.store(FrameClock::BeginFrame() + 1, std::memory_order_release);
-	}
-
 	bool LoadStartedThisFrame()
 	{
 		auto& state = Get();
-		return state.loadStart.load(std::memory_order_acquire) == FrameClock::BeginFrame() + 1;
+		return state.loadStart.load(std::memory_order_acquire) == state.current.frame + 1;
+	}
+
+	bool LoadStartedLastFrame()
+	{
+		auto& state = Get();
+		return state.loadStart.load(std::memory_order_acquire) == state.previousFrame + 1;
 	}
 
 	namespace
 	{
 		/**
-		* @brief The missed-writer check, in development builds only. A bound CS::Setting whose value
+		* @brief The missed-writer check, in every build but the Release profile. A bound CS::Setting whose value
 		* changed with no raise is logged once and is a tap error. It only reports and never feeds a revision.
 		*/
 		void CheckSettingsWriters()
@@ -384,8 +374,6 @@ namespace RenderGraph::Frame::Driver
 	void OnBegin()
 	{
 		auto& state = Get();
-		if (!state.installed)
-			return;
 		// The frame's adoption point. Versions, builds and registrations changed outside it are counted (BoundaryCheck.h).
 		const Boundary::Scope boundary;
 		// The thread that owns rendering adopts: the main thread, or a loading screen's or the startup movie's thread while it owns
@@ -416,8 +404,8 @@ namespace RenderGraph::Frame::Driver
 			ZoneScopedN("CS.Frame.Begin.CheckSettingsWriters");
 			CheckSettingsWriters();
 		}
-		// A declared segment of the last frame whose tap never fired is a tap error.
-		if (state.began)
+		// A declared segment of the last frame whose tap never fired is a tap error, unless a loading screen cut that frame short.
+		if (state.began && !LoadStartedThisFrame())
 			for (std::uint32_t s = 0; s < kSegments; ++s) {
 				const auto& fields = state.current.segments[s];
 				if (fields.declared && fields.graph && !state.tapped[s])
@@ -432,6 +420,10 @@ namespace RenderGraph::Frame::Driver
 		{
 			ZoneScopedN("CS.Frame.Begin.DecideKind");
 			next.kind = DecideKind(state, next.capture);
+			// Main::DrawFrame draws the world behind the menu only while gIsInMenuMode2 is clear, and sets it when it has. A frame of
+			// this kind is drawn by the game thread inside Main::DrawFrame, before that test.
+			if (next.capture)
+				*reinterpret_cast<bool*>(REL::RelocationID(516934, 403436).address()) = false;
 		}
 		// The fragment sources' build points run here for a world frame, before the schedule is chosen. They only stage builds. No anchor runs an epoch of its own. CS stage builds attach in
 		// AdoptLatest, and a source's with the fragment it adopts there.
@@ -459,7 +451,7 @@ namespace RenderGraph::Frame::Driver
 				logger::info("[ORG] frame kind: {} (frame {}, the first frame described)", KindName(next.kind), next.frame);
 		}
 		// The new frame is current from here, so per-slot reads use this frame's slot. Other threads read the frame clock.
-		state.previous = state.current;
+		state.previousFrame = state.current.frame;
 		state.current = next;
 		// A movie tick's work from here is the Bink frame's, which is now current.
 		t_movieFrameNext = false;
@@ -492,136 +484,51 @@ namespace RenderGraph::Frame::Driver
 		return Get().current;
 	}
 
-	const char* TapErrorName(TapError a_error)
+	namespace
 	{
-		switch (a_error) {
-		case TapError::NotDeclared:
-			return "not declared";
-		case TapError::Repeated:
-			return "repeated";
-		case TapError::NotInDescription:
-			return "not in the description";
-		case TapError::Missing:
-			return "missing";
-		case TapError::SlotMismatch:
-			return "slot mismatch";
-		case TapError::StaleRecording:
-			return "stale recording";
-		case TapError::HostSkipped:
-			return "host skipped";
-		case TapError::HostMissing:
-			return "host missing";
-		case TapError::LostToBuild:
-			return "lost to a build";
-		case TapError::InstanceNotDeclared:
-			return "instance not declared";
-		case TapError::NoPass:
-			return "no CS pass";
-		case TapError::Refused:
-			return "refused";
-		case TapError::Untappable:
-			return "not tappable";
-		case TapError::Starved:
-			return "staged build starved";
-		case TapError::Unbacked:
-			return "unbacked engine target used";
-		case TapError::NotExecuted:
-			return "run not executed";
-		case TapError::OwnEpoch:
-			return "own epoch";
-		case TapError::MissedSettingsWriter:
-			return "missed settings writer";
-		case TapError::OutsideAdoption:
-			return "outside the adoption point";
-		case TapError::ClientInputChanged:
-			return "client input changed after it drew";
-		case TapError::LateChange:
-			return "late change";
-		case TapError::EngineDraw:
-			return "engine draw on D3D11";
-		case TapError::EngineWork:
-			return "engine work on D3D11";
-		case TapError::Uncovered:
-			return "uncovered epoch";
-		case TapError::SceneMismatch:
-			return "scene mismatch";
-		case TapError::DrawInputs:
-			return "draw inputs incomplete";
-		case TapError::OutsideLedgers:
-			return "work outside the ledgers";
-		case TapError::UndeclaredAccess:
-			return "undeclared access";
-		case TapError::Untaken:
-			return "one-time work not taken";
-		default:
-			return "?";
-		}
-	}
-
-	const char* TapErrorMeaning(TapError a_error)
-	{
-		switch (a_error) {
-		case TapError::NotDeclared:
-			return "a segment's tap fired in a frame whose description does not contain the segment";
-		case TapError::Repeated:
-			return "a segment's tap fired a second time in one frame";
-		case TapError::NotInDescription:
-			return "a client had work at a tap whose passes the frame's description turned off";
-		case TapError::Missing:
-			return "the frame declared a segment, and its tap did not fire by the next Begin";
-		case TapError::SlotMismatch:
-			return "a segment's run was not the frame slot's published copy";
-		case TapError::StaleRecording:
-			return "a recording bound a version that a slot replaced while it was made";
-		case TapError::HostSkipped:
-			return "a clear or copy waiting for its host epoch saw another epoch submitted first";
-		case TapError::HostMissing:
-			return "a clear or copy was still waiting for its host epoch at the next Begin";
-		case TapError::LostToBuild:
-			return "a build of a segment's graph took back its held ticket between two taps";
-		case TapError::InstanceNotDeclared:
-			return "a step's hook fired more often in one segment run than the frame declared instances of its client";
-		case TapError::NoPass:
-			return "an engine effect step fired, and CS has no pass for that step";
-		case TapError::Refused:
-			return "a client could not draw the engine's work at its hook";
-		case TapError::Untappable:
-			return "a step's client is not in the build its stage runs, and no build with it is coming";
-		case TapError::Starved:
-			return "a staged build's recordings were asked for again and again, so it would never switch in";
-		case TapError::Unbacked:
-			return "GPU work reached an engine target that has no memory";
-		case TapError::NotExecuted:
-			return "a skeleton clear or copy run did not execute what it took";
-		case TapError::OwnEpoch:
-			return "an anchor would run an epoch of its own";
-		case TapError::MissedSettingsWriter:
-			return "a feature's size settings changed with no settings event";
-		case TapError::OutsideAdoption:
-			return "a version was adopted or a build attached outside the frame's adoption point";
-		case TapError::ClientInputChanged:
-			return "what a client's graphs are built for changed after it first drew";
-		case TapError::LateChange:
-			return "a registration or structural build request came inside the frame, outside its adoption point";
-		case TapError::EngineDraw:
-			return "an engine draw reached the D3D11 context, which has no path for it";
-		case TapError::EngineWork:
-			return "engine work (a clear, copy, map or query) reached the D3D11 context, which has no place for it";
-		case TapError::Uncovered:
-			return "work DCLF must draw was not drawn while DCLF draws";
-		case TapError::SceneMismatch:
-			return "a Drawcall Limit Fix scene check found tracked state that the scene does not match";
-		case TapError::DrawInputs:
-			return "a Drawcall Limit Fix draw's inputs were incomplete";
-		case TapError::OutsideLedgers:
-			return "the native immediate context ran work on a resource no graph pass or graph resource orders";
-		case TapError::UndeclaredAccess:
-			return "CS gave a shader a raw index or ref of a resource no pass declared, so the graph does not order it";
-		case TapError::Untaken:
-			return "work that must happen once was due, and the frame had no pass that took it";
-		default:
-			return "the frame did not match its schedule";
-		}
+		/** @brief A tap error's short name, and what went wrong as one sentence for its message. */
+		struct TapErrorText
+		{
+			TapError error;
+			std::string_view name;
+			std::string_view meaning;
+		};
+		constexpr std::array<TapErrorText, kErrors> kTapErrors{ {
+			{ TapError::NotDeclared, "not declared", "a segment's tap fired in a frame whose description does not contain the segment" },
+			{ TapError::Repeated, "repeated", "a segment's tap fired a second time in one frame" },
+			{ TapError::NotInDescription, "not in the description", "a client had work at a tap whose passes the frame's description turned off" },
+			{ TapError::Missing, "missing", "the frame declared a segment, and its tap did not fire by the next Begin" },
+			{ TapError::SlotMismatch, "slot mismatch", "a segment's run was not the frame slot's published copy" },
+			{ TapError::StaleRecording, "stale recording", "a recording bound a version that a slot replaced while it was made, so its work that frame is dropped" },
+			{ TapError::HostSkipped, "host skipped", "a clear or copy waiting for its host epoch saw another epoch submitted first" },
+			{ TapError::HostMissing, "host missing", "a clear or copy was still waiting for its host epoch at the next Begin" },
+			{ TapError::LostToBuild, "lost to a build", "a build of a segment's graph took back its held ticket between two taps" },
+			{ TapError::InstanceNotDeclared, "instance not declared", "a step's hook fired more often in one segment run than the frame declared instances of its client" },
+			{ TapError::NoPass, "no CS pass", "an engine effect step fired, and CS has no pass for that step" },
+			{ TapError::Refused, "refused", "a client could not draw the engine's work at its hook" },
+			{ TapError::Untappable, "not tappable", "a step's client is not in the build its stage runs, and no build with it is coming" },
+			{ TapError::Starved, "staged build starved", "a staged build's recordings were asked for again and again, so it would never switch in" },
+			{ TapError::Unbacked, "unbacked engine target used", "GPU work reached an engine target that has no memory" },
+			{ TapError::NotExecuted, "run not executed", "a skeleton clear or copy run did not execute what it took" },
+			{ TapError::OwnEpoch, "own epoch", "an anchor would run an epoch of its own" },
+			{ TapError::MissedSettingsWriter, "missed settings writer", "a bound setting changed with no settings event" },
+			{ TapError::OutsideAdoption, "outside the adoption point", "a version was adopted or a build attached outside the frame's adoption point" },
+			{ TapError::ClientInputChanged, "client input changed after it drew", "what a client's graphs are built for changed after it first drew" },
+			{ TapError::LateChange, "late change", "a registration or structural build request came inside the frame, outside its adoption point" },
+			{ TapError::EngineDraw, "engine draw", "an engine draw reached the context CS hands the engine, which has no path for it" },
+			{ TapError::EngineWork, "engine work", "engine work (a clear, copy, map or query) reached the context CS hands the engine, which has no place for it" },
+			{ TapError::Uncovered, "uncovered epoch", "work DCLF must draw was not drawn while DCLF draws" },
+			{ TapError::SceneMismatch, "scene mismatch", "a Drawcall Limit Fix scene check found tracked state that the scene does not match" },
+			{ TapError::DrawInputs, "draw inputs incomplete", "a Drawcall Limit Fix draw's inputs were incomplete" },
+			{ TapError::Untaken, "one-time work not taken", "work that must happen once was due, and the frame had no pass that took it" },
+		} };
+		static_assert([] {
+			for (std::uint32_t i = 0; i < kErrors; ++i)
+				if (kTapErrors[i].error != static_cast<TapError>(i))
+					return false;
+			return true;
+		}(),
+			"kTapErrors lists every tap error in the enum's order");
 	}
 
 	const char* ModeName()
@@ -679,10 +586,10 @@ namespace RenderGraph::Frame::Driver
 	bool MismatchFatal()
 	{
 		static const bool fatal = [] {
-#if defined(CS_RELEASE_PROFILE)
-			bool on = false;
-#else
+#if defined(CS_STOP_ON_MISMATCH)
 			bool on = true;
+#else
+			bool on = false;
 #endif
 			if (Switches::IsSet("CS_ORG_MISMATCH_FATAL"))
 				on = !Switches::Off("CS_ORG_MISMATCH_FATAL");
@@ -696,14 +603,15 @@ namespace RenderGraph::Frame::Driver
 	void NoteTapError(TapError a_error, SegmentId a_segment, std::string_view a_what, const std::source_location& a_where)
 	{
 		auto& state = Get();
+		const auto& text = kTapErrors[static_cast<std::size_t>(a_error)];
 		const auto where = a_segment < SegmentId::Count ? fmt::format("{} segment", SegmentName(a_segment)) : std::string("hosted work");
-		// The full error. A test greps "[ORG] frame tap error".
+		// The full error.
 		const auto message = fmt::format("{}: {} (tap error: {}). Frame {} ({}, slot {}), {}: {}. Raised at {}.", ModeName(),
-			TapErrorMeaning(a_error), TapErrorName(a_error), state.current.frame, KindName(state.current.kind), state.current.slot, where, a_what,
+			text.meaning, text.name, state.current.frame, KindName(state.current.kind), state.current.slot, where, a_what,
 			SiteOf(a_where));
 		// Fatal with MismatchFatal. Otherwise counted: one line per kind for the session, and the menu warning.
 		if (Violations().Note(static_cast<std::uint32_t>(a_error), message) == org::services::ViolationPolicy::Outcome::First)
-			RaiseViolationWarning(fmt::format("tap error: {}", TapErrorName(a_error)));
+			RaiseViolationWarning(fmt::format("tap error: {}", text.name));
 	}
 
 	void NoteUnbackedUse(std::string_view a_target, std::string_view a_what, const std::source_location& a_where)

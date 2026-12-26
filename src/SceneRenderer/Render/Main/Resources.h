@@ -72,12 +72,13 @@ namespace SceneRenderer::Draws
 		// Colour calls change only when a slot grows or the slots' classes move.
 		std::vector<std::uint32_t> slotCapacity;
 		std::uint64_t slotsLayout = 0;
-		// Phase 2's ranges in order: terrain groups, forward halves, refraction, then the deferred ranges. Each is the sum of its slots'
+		// Phase 2's ranges in order: terrain groups, then the deferred ranges. Each is the sum of its slots'
 		// capacities.
 		std::array<std::uint32_t, kTerrainGroups> terrainCapacity{};
+		std::array<std::uint32_t, kDeferredRanges> deferredCapacity{};
+		// The CPU pipeline draws these, so they take no room in the sequences. 0 means the scene has none and the forward epoch is empty.
 		std::uint32_t forwardCapacity = 0;
 		std::uint32_t refractionCapacity = 0;
-		std::array<std::uint32_t, kDeferredRanges> deferredCapacity{};
 		bool operator==(const MainLayout&) const = default;
 	};
 	/** @brief The first main layout. CS_DCLF_TABLE_START=small starts with a few draws to test growth. */
@@ -117,7 +118,6 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<IndexPool> pool;
 		std::shared_ptr<const ComputeProgram> buildDraws, clearPortalQueries, preparePortalQueries;
 		rhi::CommandSignaturePtr portalQuerySignature;
-		winrt::com_ptr<ID3D11Buffer> countD3D11;
 		// The per-frame constant blocks sit at fixed slots so a build can name them before their contents exist.
 		std::shared_ptr<org::Buffer> frameConstants;
 		// Targets declared for the latched copies. Anything else is staged.
@@ -155,7 +155,7 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<PreprocessStates> preprocessMain;
 		std::shared_ptr<const ComputeProgram> forwardSort;
 		// Null without the depth pyramid's producer. nativeDepth is imported with SRV and DSV so the graph sees one depth resource.
-		// The texture and counter of hzbPyramid, the pyramid store's main entry (Resources/DepthPyramids.h).
+		// The texture and counter of hzbPyramid, the main view's (Resources/DepthPyramids.h).
 		std::shared_ptr<DepthPyramid> hzbPyramid;
 		std::shared_ptr<org::PixelBuffer> hzb;
 		std::shared_ptr<const void> hzbState;
@@ -332,8 +332,8 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<const ZBucketPlan> zPlan;
 		LatchedList latched;
 	};
-	/** @brief A segment's shape inputs from the layout and the versions a_sealed names. The caller fills the latch and descriptor heaps. */
-	MainShapeInputs MainShapeInputsOf(const Resources& a_resources, const MainLayout& a_layout, const NamedVersions& a_sealed, bool a_depthOnly, std::uint32_t a_cullMode);
+	/** @brief A segment's shape inputs from the layout. The caller fills the latch and descriptor heaps. */
+	MainShapeInputs MainShapeInputsOf(const MainLayout& a_layout, bool a_depthOnly, std::uint32_t a_cullMode);
 	std::shared_ptr<PassFrame> MakeMainShape(const MainShapeInputs& a_in);
 
 	/**
@@ -356,9 +356,9 @@ namespace SceneRenderer::Draws
 		// What a readback range holds until the GPU resolves into it: no counter reaches it.
 		static constexpr std::uint64_t kNotRun = ~0ull;
 		rhi::QueryPoolPtr pool;
-		std::vector<std::shared_ptr<org::Buffer>> readback;
-		std::vector<std::array<bool, kKinds>> written;
-		std::vector<std::uint32_t> rangeOf;  // by lease index, UINT32_MAX for none
+		std::shared_ptr<org::Buffer> readback;          // a range per index and kind (RangeAt)
+		std::vector<std::array<bool, kKinds>> written;  // by index
+		std::vector<std::uint32_t> rangeOf;             // by lease index, UINT32_MAX for none
 		std::uint32_t ranges = 0;
 		std::mutex mutex;
 		std::array<std::array<std::uint64_t, kFields>, kKinds> totals{};
@@ -369,10 +369,12 @@ namespace SceneRenderer::Draws
 		std::uint32_t stride = kFields * sizeof(std::uint64_t);
 		std::array<std::uint32_t, kFields> offsets{ 0, 8, 16, 24 };
 
-		/** @brief The kind's counters in a mapped range, in kFields order. False while it holds the sentinel. */
-		bool Values(const void* a_mapped, Kind a_kind, std::array<std::uint64_t, kFields>& a_values) const
+		/** @brief Where an index's range for the kind starts in the readback. */
+		std::uint64_t RangeAt(std::size_t a_slot, Kind a_kind) const { return (std::uint64_t(a_slot) * kKinds + a_kind) * stride; }
+		/** @brief The range's counters in the mapped readback, in kFields order. False while it holds the sentinel. */
+		bool Values(const void* a_mapped, std::size_t a_slot, Kind a_kind, std::array<std::uint64_t, kFields>& a_values) const
 		{
-			const auto* range = static_cast<const std::byte*>(a_mapped) + std::size_t(a_kind) * stride;
+			const auto* range = static_cast<const std::byte*>(a_mapped) + RangeAt(a_slot, a_kind);
 			for (std::uint32_t f = 0; f < kFields; ++f) {
 				std::memcpy(&a_values[f], range + offsets[f], sizeof(std::uint64_t));
 				if (a_values[f] == kNotRun)
@@ -380,10 +382,10 @@ namespace SceneRenderer::Draws
 			}
 			return true;
 		}
-		/** @brief Writes the sentinel over the kind's range, so a range the GPU does not resolve into again reads as not run. */
-		void MarkNotRun(void* a_mapped, Kind a_kind) const
+		/** @brief Writes the sentinel over the range, so a range the GPU does not resolve into again reads as not run. */
+		void MarkNotRun(void* a_mapped, std::size_t a_slot, Kind a_kind) const
 		{
-			auto* range = static_cast<std::byte*>(a_mapped) + std::size_t(a_kind) * stride;
+			auto* range = static_cast<std::byte*>(a_mapped) + RangeAt(a_slot, a_kind);
 			for (std::uint32_t f = 0; f < kFields; ++f)
 				std::memcpy(range + offsets[f], &kNotRun, sizeof(std::uint64_t));
 		}
@@ -409,17 +411,12 @@ namespace SceneRenderer::Draws
 			sample.recorded = recorded;
 			sample.rangesUsed = ranges;
 			sample.rangesRefused = refused;
-			for (std::size_t slot = 0; slot < readback.size() && slot < written.size(); ++slot) {
-				bool any = false;
-				for (std::uint32_t kind = 0; kind < kKinds; ++kind)
-					any = any || written[slot][kind];
-				if (!any)
-					continue;
-				auto resource = readback[slot]->GetAPIResource();
-				void* mapped = nullptr;
-				resource.Map(&mapped);
-				if (!mapped)
-					continue;
+			auto resource = readback->GetAPIResource();
+			void* mapped = nullptr;
+			resource.Map(&mapped);
+			if (!mapped)
+				return sample;
+			for (std::size_t slot = 0; slot < written.size(); ++slot) {
 				for (std::uint32_t kind = 0; kind < kKinds; ++kind) {
 					if (!written[slot][kind])
 						continue;
@@ -427,17 +424,17 @@ namespace SceneRenderer::Draws
 					// lease moved on). The range holds the sentinel until the GPU resolves into it, and gets it back after each
 					// read, so a range still holding it was not run since the last sample.
 					std::array<std::uint64_t, kFields> run{};
-					if (!Values(mapped, Kind(kind), run)) {
+					if (!Values(mapped, slot, Kind(kind), run)) {
 						++sample.notRun[kind];
 						continue;
 					}
 					for (std::uint32_t f = 0; f < kFields; ++f)
 						sample.sums[kind][f] += run[f];
 					++sample.runs[kind];
-					MarkNotRun(mapped, Kind(kind));
+					MarkNotRun(mapped, slot, Kind(kind));
 				}
-				resource.Unmap(0, 0);
 			}
+			resource.Unmap(0, 0);
 			return sample;
 		}
 
@@ -452,7 +449,7 @@ namespace SceneRenderer::Draws
 			if (rangeOf.size() <= a_run.lease)
 				rangeOf.resize(std::size_t(a_run.lease) + 1, UINT32_MAX);
 			auto& range = rangeOf[a_run.lease];
-			if (range == UINT32_MAX && ranges < readback.size())
+			if (range == UINT32_MAX && ranges < written.size())
 				range = ranges++;
 			if (range == UINT32_MAX)
 				++refused;
@@ -462,16 +459,16 @@ namespace SceneRenderer::Draws
 		/** @brief Reads the range's results from its last use, then resets its query. Call before the pass begins. */
 		void Start(rhi::CommandList& a_commands, std::uint32_t a_slot, Kind a_kind)
 		{
-			if (a_slot >= readback.size())
+			if (a_slot >= written.size())
 				return;
 			const std::lock_guard lock(mutex);
 			if (written[a_slot][a_kind]) {
-				auto resource = readback[a_slot]->GetAPIResource();
+				auto resource = readback->GetAPIResource();
 				void* mapped = nullptr;
 				resource.Map(&mapped);
 				if (mapped) {
 					std::array<std::uint64_t, kFields> values{};
-					if (Values(mapped, a_kind, values)) {
+					if (Values(mapped, a_slot, a_kind, values)) {
 						for (std::uint32_t f = 0; f < kFields; ++f)
 							totals[a_kind][f] += values[f];
 						++samples[a_kind];
@@ -488,28 +485,26 @@ namespace SceneRenderer::Draws
 		}
 		void Begin(rhi::CommandList& a_commands, std::uint32_t a_slot, Kind a_kind) const
 		{
-			if (a_slot < readback.size())
+			if (a_slot < written.size())
 				a_commands.BeginQuery(pool->GetHandle(), a_slot * kKinds + a_kind);
 		}
 		void End(rhi::CommandList& a_commands, std::uint32_t a_slot, Kind a_kind) const
 		{
-			if (a_slot < readback.size())
+			if (a_slot < written.size())
 				a_commands.EndQuery(pool->GetHandle(), a_slot * kKinds + a_kind);
 		}
 		/** @brief Call after the pass ends. */
 		void Resolve(rhi::CommandList& a_commands, std::uint32_t a_slot, Kind a_kind)
 		{
-			if (a_slot >= readback.size())
+			if (a_slot >= written.size())
 				return;
-			a_commands.ResolveQueryData(pool->GetHandle(), a_slot * kKinds + a_kind, 1, readback[a_slot]->GetAPIResource().GetHandle(),
-				std::uint64_t(a_kind) * stride);
+			a_commands.ResolveQueryData(pool->GetHandle(), a_slot * kKinds + a_kind, 1, readback->GetAPIResource().GetHandle(),
+				RangeAt(a_slot, a_kind));
 			const std::lock_guard lock(mutex);
 			written[a_slot][a_kind] = true;
 			++recorded[a_kind];
 		}
 	};
-
-	inline std::array<std::uint32_t, kFramePushWords> FramePushWords(std::uint64_t a_frameConstants, RenderGraph::BufferRef a_frameConstantsRef);
 
 	/** @brief The pipelines a main pass draws a draw family with, null for nothing, and its row's ref. */
 	struct FamilyPrepared

@@ -61,9 +61,10 @@ namespace SceneRenderer::Draws
 	constexpr std::uint64_t kShadowViewSlotBytes = 256 + 1024;
 	constexpr std::uint64_t kShadowFrameRecordOffset = 0;
 	constexpr std::uint64_t kShadowArenaBlocksOffset = 1024;
-	// The arena's blocks sit at fixed offsets so shapes can name them without a build.
+	// The blocks sit at fixed offsets so shapes can name them without a build. They start with a zero block, for the registers a
+	// Utility shader declares and nothing supplies: a read at address zero would lose the device.
 	constexpr std::uint64_t kShadowZeroBlockBytes = 1024;
-	// 256-byte aligned for D3D11 constant buffer offsets. The descriptor-buffer model needs 16.
+	// 256-byte aligned for D3D12 constant buffer views. The descriptor-buffer model needs 16.
 	static_assert(kShadowPerFrameOffset % 256 == 0 && kShadowViewSlotBytes % 256 == 0 && kShadowFrameRecordOffset % 256 == 0 &&
 				  kShadowArenaBlocksOffset % 256 == 0 && kShadowZeroBlockBytes % 256 == 0);
 	// Depth targets: [0] cascades and spot lights, [1] point and focus lights, [2] the volumetric copy of each cascade, which
@@ -126,15 +127,6 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kCountTerrainGroupWord = 28;  // group 1 at word 28, group 2 at word 29
 	constexpr std::uint32_t kCountTerrainNearTestedWord = 30;
 	constexpr std::uint32_t kCountTerrainNearWord = 31;
-	// Forward counters. Must also match ForwardSortCS.hlsl.
-	constexpr std::uint32_t kCountForwardWord = 32;
-	constexpr std::uint32_t kCountForwardTestedWord = 33;
-	constexpr std::uint32_t kCountForwardInViewWord = 34;
-	constexpr std::uint32_t kCountForwardOccludedWord = 35;
-	constexpr std::uint32_t kCountRefractionWord = 36;
-	constexpr std::uint32_t kCountRefractionTestedWord = 37;
-	constexpr std::uint32_t kCountRefractionInViewWord = 38;
-	constexpr std::uint32_t kCountRefractionOccludedWord = 39;
 	// Draws dropped for lack of a state class sub-range, either unplanned or past capacity.
 	// Both must stay 0. A draw is never drawn with another class's state.
 	constexpr std::uint32_t kCountClassUnplannedWord = 40;
@@ -154,8 +146,6 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kCountMemberRejectedWord = 50;
 	// Phase 2's dispatch reset value. Phase 1 adds one group per 64 retests.
 	inline constexpr std::uint32_t kRetestDispatchReset[4] = { 0, 1, 1, 0 };
-	// Byte offset of a count word the indirect draws read. Must match BuildDrawsCS.hlsl.
-	constexpr std::uint64_t kCountDrawnPhaseTwoBytes = 68;
 	constexpr const char* kBuildDrawsShader = "SceneRenderer/BuildDrawsCS.hlsl";
 	constexpr const char* kIndexPoolShader = "SceneRenderer/IndexPoolCS.hlsl";
 	struct IndexPoolConstants
@@ -189,7 +179,6 @@ namespace SceneRenderer::Draws
 	static_assert(sizeof(VisibilityEvent) == 16);
 	constexpr std::uint32_t kVisibilityKindRoot = 0, kVisibilityKindObject = 1;
 	constexpr std::uint32_t kVisibilityBitVisible = 1u << 0;     // root: InView. object: stamped and not fade-hidden
-	constexpr std::uint32_t kVisibilityBitInMargin = 1u << 1;    // reserved, not implemented
 	constexpr std::uint32_t kVisibilityBitVerdict = 1u << 2;     // root: FadeStateCS updated it this frame
 	constexpr std::uint32_t kVisibilityBitFadeHidden = 1u << 3;  // object: in view but hidden by its root's fade
 	// Header: the appended count, which can pass capacity and sets how far the list grows, then the run's readback stamp.
@@ -218,24 +207,18 @@ namespace SceneRenderer::Draws
 		} view;
 		// Lets the colour segment find the visibility the depth segment published.
 		std::uint32_t objectIndex;
-		// Word 9 has one meaning per list. BuildDrawsCS reads decalOrdinal only for a main list's decal inputs, and sunCasterExclusion
-		// only for a shadow list's inputs (the CPU pipeline's cull reads the latter too).
-		union
-		{
-			std::uint32_t decalOrdinal;        // a main list's decal input: its slot in the group's range
-			std::uint32_t sunCasterExclusion;  // a shadow list's input: the object's feature bits that drop it from a sun view that excludes them
-		};
-		std::uint32_t ranges;  // what it draws of its geometry (Records.h's kRangeChain and kRangeLod bits)
+		std::uint32_t decalOrdinal;  // a decal's slot in its group's range
+		std::uint32_t ranges;        // what it draws of its geometry (Records.h's kRangeChain and kRangeLod bits)
 		// A face shape's second vertex stream: the GeometryDraw holding its row, or ~0u.
 		std::uint32_t streamIndex = ~0u;
 		// Fade root slot or ~0u. Depth phase 1 drops the input while OnVisible stops its root, shadow views while it fades.
 		std::uint32_t fadeRoot = ~0u;
-		std::uint32_t shadowRow = 0;  // a caster's ShadowMaterialRow
-		std::uint32_t reserved = 0;
+		std::uint32_t shadowRow = 0;           // a caster's ShadowMaterialRow
+		std::uint32_t sunCasterExclusion = 0;  // a caster's feature bits that drop it from a sun view that excludes them
 		float fadeDistance = 0.0f;
 	};
 	static_assert(sizeof(DrawInput) == 64);
-	static_assert(offsetof(DrawInput, decalOrdinal) == 36 && offsetof(DrawInput, sunCasterExclusion) == 36, "BuildDrawsCS reads word 9 as words[2].y");
+	static_assert(offsetof(DrawInput, decalOrdinal) == 36 && offsetof(DrawInput, sunCasterExclusion) == 56, "BuildDrawsCS reads words[2].y and words[3].z");
 	// The depth segment culls every candidate but records only inputs with a bindings record.
 	constexpr std::uint32_t kInputDrawable = 1u << 16;
 	// A forward draw whose pipeline tests no depth shows through walls, so the HZB must not cull it. Only an input's flags have it:
@@ -256,7 +239,7 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kViewPointCaster = 1u << 4;  // the point lights' paraboloids
 	// Bits 5 and 6 are the occlusion maps' (sky and precipitation). Bit 7 is the water reflection's.
 	constexpr std::uint32_t kViewDecal = 1u << 8;        // a decal: the colour segment's fixed ordinal slots only
-	constexpr std::uint32_t kViewForward = 1u << 9;      // a forward object: the colour segment's forward range only
+	constexpr std::uint32_t kViewForward = 1u << 9;      // a forward object, which the CPU pipeline draws
 	constexpr std::uint32_t kViewRefraction = 1u << 10;  // a refraction object (kRasterRefraction): the refraction range only
 	// Bit 11 is First Person's.
 	// An object of a deferred range family (water): the colour segment culls it once into its deferred ranges, which a later epoch
@@ -289,11 +272,9 @@ namespace SceneRenderer::Draws
 	{
 		return MainRangeFixed(a_slot) ? DecalCountWord(a_slot) : kCountTerrainGroupWord + (a_slot - kDecalGroups);
 	}
-	// The forward range follows the terrain ranges. BuildDraws appends to a staging half with view depth in firstInstance,
-	// then ForwardSortCS fills the sorted half back to front per state class.
+	// BuildDraws appends a decal bucket's draws to its staging half with their sort key, then ForwardSortCS fills its sorted half.
 	constexpr const char* kForwardSortShader = "SceneRenderer/ForwardSortCS.hlsl";
-	// The refraction range follows the forward halves. It is drawn with one plain indexed indirect draw.
-	// The deferred ranges follow the refraction range, Range0 first (Api/DeferredRanges.h). Each is drawn by plain buckets.
+	// The deferred ranges follow the terrain ranges, Range0 first (Api/DeferredRanges.h). Each is drawn by plain buckets.
 	constexpr std::uint32_t kDeferredRanges = 2;
 	// Marks a terrain group 1 bucket whose twin, the next bucket, takes the slot's near blocks.
 	constexpr std::uint32_t kBucketTerrainPair = 1u << 31;
@@ -302,8 +283,7 @@ namespace SceneRenderer::Draws
 	// BuildDrawsCS routes each draw through the latch's class map and class table. Must match BuildDrawsCS.hlsl.
 	constexpr std::uint32_t kClassRangeMain = 0;
 	inline constexpr std::uint32_t ClassRangeOfSlot(std::uint32_t a_slot) { return 1 + a_slot; }
-	constexpr std::uint32_t kClassRangeForward = 1 + kMainRangeSlotCount;
-	constexpr std::uint32_t kClassRanges = kClassRangeForward + 1;
+	constexpr std::uint32_t kClassRanges = 1 + kMainRangeSlotCount;
 	constexpr std::uint32_t kClassHeaderWords = 8;
 	constexpr std::uint32_t kClassWords = 16;
 	static_assert(2 + 2 * kClassRanges <= kClassWords);
@@ -332,7 +312,7 @@ namespace SceneRenderer::Draws
 		std::uint32_t latchIndex;      // the latch block's SRV
 		std::uint32_t sequencesIndex;  // ShadowViews: the views' table
 		std::uint32_t countIndex;      // ShadowViews: the table's rows
-		// Row strides. An input's y names a material row in its low 20 bits and a pipeline row in its high 12.
+		// Row strides. An input's y names a material row in the bits below kRowPipelineShift and a pipeline row above.
 		std::uint32_t materialRowStride;
 		std::uint32_t phaseBits;        // the culling phase in bits 4-7 (CullFlags' phase field)
 		std::uint32_t visibilityIndex;  // RWByteAddressBuffer: one uint per object in the tables
@@ -522,8 +502,6 @@ namespace SceneRenderer::Draws
 
 	// A pipeline slot with no bucket (BuildDrawsCS's kNoPipeline).
 	constexpr std::uint32_t kNoBucket = 0xFFFFFFFFu;
-	// A view forward part's slot map word (first person's). The low bits hold its range's table entry.
-	constexpr std::uint32_t kViewForwardBucket = 0x40000000u;
 	constexpr std::uint32_t kSunTestOn = 1u << 31;
 
 	/** @brief One view's row in the table read by BuildDrawsCS's single ShadowViews dispatch. */
@@ -725,9 +703,8 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kCullMinProjected = 0x800000;
 	// A clamped view (0xE) pancakes casters in front of its near plane onto it, so the near plane rejects nothing.
 	constexpr std::uint32_t kCullNoNearPlane = 0x200;
-	// Which caster class a shadow view draws. The volumetric copy draws only volumetric-only casters, other class-split views the rest.
-	constexpr std::uint32_t kCullCastersOnly = 0x400;
-	constexpr std::uint32_t kCullVolumetricOnly = 0x800;
+	// The volumetric lighting copy of a cascade. No object casts into that copy alone, so the view draws nothing.
+	constexpr std::uint32_t kCullNoCasters = 0x800;
 	// A sun view applies the sun's entry rule.
 	constexpr std::uint32_t kCullSunEntry = 0x1000;
 	// Skylighting's occlusion size test. A bound radius <= 32 draws nothing.
@@ -742,5 +719,4 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kCullParabolicBothSides = 0x200000;
 	// Which key word a view reads, in bits 16-17. 0 is the pipeline word, 1 shadowKey, 2 and 3 occlusionKey[0] and [1].
 	constexpr std::uint32_t kCullKeyShift = 16;
-	constexpr std::uint32_t kCullKeyCaster = 1u << kCullKeyShift;
 }

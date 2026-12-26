@@ -30,7 +30,7 @@ namespace DCLF::Diagnostics
 		std::uint32_t frame;
 	};
 
-	/** @brief The GateReleases report point, for the frame's scene step. Render thread, frame start. */
+	/** @brief The GateReleases report point, for the frame's scene step. Game half, frame start. */
 	struct GateReleasesReport
 	{
 		std::uint32_t frame;
@@ -54,6 +54,7 @@ namespace DCLF::Diagnostics
 	struct ColourSunTestReport
 	{
 		std::uint32_t empty;
+		std::uint32_t frames;  // the commits the report covers
 	};
 
 	/** @brief A shape's entry ranges changed, for the mesh history. */

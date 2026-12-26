@@ -69,14 +69,12 @@ namespace SceneRenderer::Draws
 			std::uint32_t generation = 0;
 			bool known = false;  // FadeStateCS updated the listing this frame, so it has a verdict
 			bool visible = false;
-			std::uint32_t lastFrame = 0;  // the last scene frame it was in view
-			std::uint32_t outFrame = 0;   // the scene frame it went out of view
+			std::uint32_t outFrame = 0;  // the scene frame it went out of view
 		};
 		/** @brief An object slot's verdict, for its occupant in the tables it was decoded with. */
 		struct ObjectVisibility
 		{
 			bool visible = false;
-			std::uint32_t lastFrame = 0;
 			std::uint32_t outFrame = 0;
 		};
 		/** @brief A write's node kind. */
@@ -99,7 +97,6 @@ namespace SceneRenderer::Draws
 				bool wide = false;
 			};
 			std::uint32_t frame = 0;        // the scene frame of the batch the writes follow
-			bool full = false;              // every owned root and geometry, not only the changes
 			std::uint64_t publication = 0;  // its nodes are alive while EngineReleases::Alive(publication)
 			std::shared_ptr<const SceneTables> tables;
 			std::shared_ptr<const EntrySpace> candidates;
@@ -127,7 +124,6 @@ namespace SceneRenderer::Draws
 			std::shared_ptr<const SceneTables> tables;  // released only by the render thread
 			std::shared_ptr<const EntrySpace> candidates;
 			std::vector<VisibilityEvent> events;
-			std::vector<std::pair<std::uint8_t, const void*>> firsts;  // (category, node), named while `tables` holds the node
 			Batch* next = nullptr;
 		};
 		/** @brief What a range's last arm was for. Render thread. */
@@ -181,7 +177,6 @@ namespace SceneRenderer::Draws
 		std::uint32_t cutWritten = 0;
 		std::uint32_t verdictPrunes = 0;     // passes since rootVerdicts was last pruned
 		std::vector<RE::NiAVObject*> chain;  // scratch for a geometry's nodes up to its root
-		std::string wideNoChainFirst;        // first geometries whose walk did not reach their root
 		// Main thread. Each listed root's verdict as last written, forgotten once the newest tables no longer list it.
 		ankerl::unordered_dense::map<const void*, bool> rootVerdicts;
 		// Report counters since the last report.
@@ -192,9 +187,8 @@ namespace SceneRenderer::Draws
 		// Main thread report counters for wide writes, chain walks and cell roots.
 		std::atomic<std::uint64_t> wideSet{ 0 }, wideCleared{ 0 }, wideUnchanged{ 0 }, wideNodesSet{ 0 }, wideNoChain{ 0 };
 		std::atomic<std::uint64_t> cellRootsSeen{ 0 }, cellRootsSet{ 0 };
-		// Main thread report counters for owned roots with controllers (water wheels, windmills), and the first names written.
+		// Main thread report counters for owned roots with controllers (water wheels, windmills).
 		std::atomic<std::uint64_t> animatedSet{ 0 }, animatedCleared{ 0 };
-		std::vector<std::string> animatedNames;
 		// Decode report counters since the last report.
 		std::atomic<std::uint64_t> batches{ 0 }, events{ 0 }, stale{ 0 }, busy{ 0 }, decodeNs{ 0 };
 

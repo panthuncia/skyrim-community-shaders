@@ -862,29 +862,45 @@ namespace SIE
 
 	void ShaderCache::Reload(const std::function<void()>& activate)
 	{
-		const bool watch = UseFileWatcher();
-		if (watch)
-			StopFileWatcher();
-		// Queued compile jobs are dropped and running ones finish without completing their task.
-		org::async::Scope stopped;
+		if (pendingReload)
+			return;
+		pendingReload = activate;
 		{
+			// Queued compile jobs are dropped and running ones finish without completing their task.
 			std::scoped_lock lock{ compilationSet.compilationMutex };
 			compilationStopped = true;
-			stopped = std::exchange(compileScope, {});
+			if (compileScope)
+				compileScope->Cancel();
 		}
-		if (stopped)
-			stopped->CancelAndWait();
-		activate();
+		FinishReload();
+	}
+
+	void ShaderCache::ServiceFrameEnd()
+	{
+		if (clearRequested.exchange(false, std::memory_order_acq_rel))
+			Clear();
+		if (pendingReload)
+			FinishReload();
+	}
+
+	void ShaderCache::FinishReload()
+	{
+		{
+			// A running job reads what the reload changes, and stores what it built when it ends.
+			std::scoped_lock lock{ compilationSet.compilationMutex };
+			if (compilationSet.dispatchedTasksInFlight.load(std::memory_order_relaxed) != 0)
+				return;
+			compileScope = {};
+		}
+		std::exchange(pendingReload, {})();
+		// Before the clear, whose rebuilds of the graph's programs compile with them.
+		globals::state->PublishCommonDefines();
 		Clear();
 		{
 			std::scoped_lock lock{ compilationSet.compilationMutex };
 			compilationStopped = false;
 		}
 		DispatchCompilations();
-		if (watch) {
-			useFileWatcher = true;
-			StartFileWatcher();
-		}
 	}
 
 	void ShaderCache::Clear()
@@ -1024,8 +1040,7 @@ namespace SIE
 
 	bool ShaderCache::IsCompiling()
 	{
-		// ORG requests retained before renderer initialization also run in this pool.
-		// Keep the initial compilation gate up until those stage futures have completed.
+		// The compile jobs outside the matrix (RunCompileJob) count too.
 		return (compilationSet.totalTasks && compilationSet.completedTasks + compilationSet.failedTasks < compilationSet.totalTasks) ||
 		       compilationSet.dispatchedTasksInFlight.load(std::memory_order_relaxed) != 0;
 	}
@@ -1040,7 +1055,6 @@ namespace SIE
 		if (IsCompiling()) {
 			logger::info("Stopping {} remaining shader compilation tasks", compilationSet.totalTasks - compilationSet.completedTasks - compilationSet.failedTasks);
 		}
-		ssource.request_stop();  // signals any legacy stop_token users
 		{
 			// No more compile jobs start; running ones finish without completing their task.
 			std::scoped_lock lock{ compilationSet.compilationMutex };
@@ -1216,14 +1230,6 @@ namespace SIE
 		return !modifiedShaderMap.empty() && modifiedShaderMap.contains(a_type) && modifiedShaderMap.at(a_type) > a_current;
 	}
 
-	std::string ShaderCache::GetDefinesString(const RE::BSShader& shader, uint32_t descriptor)
-	{
-		std::array<D3D_SHADER_MACRO, kMaxShaderDefines> defines{};
-		SIE::SShaderCache::GetShaderDefines(shader, descriptor, std::span{ defines });
-
-		return SIE::SShaderCache::MergeDefinesString(defines, true);
-	}
-
 	/** @brief The shader-class define, the global feature defines, then the permutation's. */
 	static std::vector<std::pair<std::string, std::string>> ComposeCompileDefines(ShaderClass shaderClass, std::span<const D3D_SHADER_MACRO> permutation)
 	{
@@ -1258,20 +1264,6 @@ namespace SIE
 		std::array<D3D_SHADER_MACRO, kMaxShaderDefines> defines{};
 		SIE::SShaderCache::GetShaderDefines(type, descriptor, std::span{ defines });
 		return ComposeCompileDefines(shaderClass, defines);
-	}
-
-	std::vector<std::pair<const char*, const char*>> ShaderCache::GetTechniqueDefines(const RE::BSShader& shader, uint32_t descriptor)
-	{
-		// The macro strings live in static storage owned by SShaderCache, so the pointers outlive this array.
-		std::array<D3D_SHADER_MACRO, kMaxShaderDefines> macros{};
-		SIE::SShaderCache::GetShaderDefines(shader, descriptor, std::span{ macros });
-		std::vector<std::pair<const char*, const char*>> defines;
-		for (const auto& macro : macros) {
-			if (!macro.Name)
-				break;
-			defines.emplace_back(macro.Name, macro.Definition);
-		}
-		return defines;
 	}
 
 	uint64_t ShaderCache::GetCompletedTasks()
@@ -1841,6 +1833,12 @@ namespace SIE
 		{
 			std::scoped_lock lock(compilationMutex);
 
+			// A task taken before a Clear() is no longer in progress, and the counters no longer have it. Its stages may come from
+			// the source or defines the clear was for, so it stays eligible for the next request.
+			if (!tasksInProgress.erase(task))
+				return;
+			processedTasks.insert(task);
+
 			// Update task counters
 			if (compiled) {
 				logger::debug("Compiling Task succeeded: {}", key);
@@ -1881,11 +1879,6 @@ namespace SIE
 				totalSnapshot = totalTasks.load(std::memory_order_relaxed);
 #endif
 			}
-
-			// Update task tracking. A task taken before a Clear() is no longer in progress: its stages may come from the
-			// source or defines the clear was for, so it stays eligible for the next request.
-			if (tasksInProgress.erase(task))
-				processedTasks.insert(task);
 		}
 
 		// Every failure the player sees counted has a line here, also one no compile error explains.
@@ -1968,9 +1961,8 @@ namespace SIE
 			GetHumanTime(totalMs));
 	}
 
-	void UpdateListener::UpdateCache(const std::filesystem::path& filePath, SIE::ShaderCache* cache, bool& clearCache, bool& fileDone)
+	void UpdateListener::UpdateCache(const std::filesystem::path& filePath, SIE::ShaderCache* cache, bool& clearCache)
 	{
-		fileDone = true;
 		// Skip directories
 		std::error_code fsError;
 		if (std::filesystem::is_directory(filePath, fsError) || fsError) {
@@ -2003,7 +1995,6 @@ namespace SIE
 			std::transform(lowerPath.begin(), lowerPath.end(), lowerPath.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 			if (lowerExtension == ".hlsl" && (lowerPath.find("/drawcalllimitfix/") != std::string::npos || lowerPath.find("/scenerenderer/") != std::string::npos)) {
 				logger::info("Shader watcher: {} is Drawcall Limit Fix's; its pipelines are rebuilt, the shader cache kept", filePath.string());
-				fileDone = false;
 				return;
 			}
 		}
@@ -2029,8 +2020,6 @@ namespace SIE
 				}
 			}
 		}
-		// Indicate that file processing is not yet complete
-		fileDone = false;
 	}
 
 	void UpdateListener::processQueue()
@@ -2050,11 +2039,10 @@ namespace SIE
 					try {
 						const std::filesystem::path filePath = std::filesystem::path(std::format("{}\\{}", fAction.dir, fAction.filename));
 						const std::string pathText = Util::PathHelpers::ToUtf8(filePath);
-						bool fileDone = false;
 						switch (fAction.action) {
 						case efsw::Actions::Add:
 							logger::debug("Detected Added path {}", pathText);
-							UpdateCache(filePath, cache, clearCache, fileDone);
+							UpdateCache(filePath, cache, clearCache);
 							break;
 						case efsw::Actions::Delete:
 							logger::debug("Detected Deleted path {}", pathText);
@@ -2066,7 +2054,7 @@ namespace SIE
 									logger::debug("Detected Changed path {}", pathText);
 								}
 							}
-							UpdateCache(filePath, cache, clearCache, fileDone);
+							UpdateCache(filePath, cache, clearCache);
 							break;
 						case efsw::Actions::Moved:
 							logger::debug("Detected Moved path {}", pathText);
@@ -2078,9 +2066,8 @@ namespace SIE
 						logger::warn("Filewatcher skipped a change in {}: {}", fAction.dir, e.what());
 					}
 				}
-				if (clearCache) {
-					cache->Clear();
-				}
+				if (clearCache)
+					cache->RequestClear();
 				queue.clear();
 			}
 			lock.unlock();

@@ -47,9 +47,6 @@ namespace RenderGraph::Programs
 	inline std::shared_ptr<const RasterProgram> Load(const RasterProgram::Desc& a_desc) { return Service().Load(a_desc); }
 	inline std::shared_ptr<const ComputeProgram> Load(const ComputeProgram::Desc& a_desc) { return Service().Load(a_desc); }
 
-	/** @brief Queues a_job on the programs pool, which runs several jobs at once in no set order. False after Stop. Any thread. */
-	inline bool Post(std::function<void()> a_job) { return Service().Post(std::move(a_job)); }
-
 	/** @brief Whether the render graph runs, with a device and a compiler. */
 	bool Available();
 

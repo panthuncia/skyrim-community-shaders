@@ -58,13 +58,13 @@ namespace SceneRenderer::Extensions
 		return facts;
 	}
 
-	std::uint16_t CapturePropertyBits(const RE::BSShaderProperty& a_property, bool a_port)
+	std::uint16_t CapturePropertyBits(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial* a_material, bool a_port)
 	{
 		const auto& rules = RegisteredLightingJoinRules();
 		std::uint16_t bits = 0;
 		for (std::uint32_t i = 0; i < rules.propertyBitsCount; ++i)
 			if (!a_port || rules.propertyBits[i].ports)
-				bits = static_cast<std::uint16_t>(bits | (rules.propertyBits[i].capture(a_property) & rules.propertyBits[i].bits));
+				bits = static_cast<std::uint16_t>(bits | (rules.propertyBits[i].capture(a_property, a_material) & rules.propertyBits[i].bits));
 		return bits;
 	}
 
@@ -129,20 +129,14 @@ namespace SceneRenderer::Extensions
 
 	std::uint32_t LightingKeyBitsOf(const Api::LightingJoinView& a_view)
 	{
-		const auto& rules = RegisteredLightingJoinRules();
-		for (std::uint32_t i = 0; i < rules.keyBitsCount; ++i)
-			if (const auto bits = rules.keyBits[i].keyBits(a_view) & ((1u << kLightingKeySpareBits) - 1))
-				return bits;
-		return 0;
+		const auto& claim = RegisteredLightingJoinRules().keyBits;
+		return claim.keyBits ? claim.keyBits(a_view) & ((1u << kLightingKeySpareBits) - 1) : 0;
 	}
 
 	std::uint32_t LightingKeyPermutation(std::uint32_t a_keyBits)
 	{
-		const auto& rules = RegisteredLightingJoinRules();
-		std::uint32_t permutation = 0;
-		for (std::uint32_t i = 0; i < rules.keyBitsCount; ++i)
-			permutation |= rules.keyBits[i].permutation(a_keyBits);
-		return permutation;
+		const auto& claim = RegisteredLightingJoinRules().keyBits;
+		return claim.permutation ? claim.permutation(a_keyBits) : 0;
 	}
 
 	std::uint32_t DeriveLightingPass(std::uint32_t a_pass, const Api::LightingJoinView& a_view)

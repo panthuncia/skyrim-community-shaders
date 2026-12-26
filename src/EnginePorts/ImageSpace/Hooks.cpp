@@ -67,51 +67,53 @@ namespace RenderGraph::Engine::ImageSpace
 				if (!CanTake(shader))
 					return;
 				const bool covered = EffectOf(shader) >= 0;
-				InScope(shader, [&] {
-					WithEffect(shader, false, covered ? Ineligible(a_quad, kEffects[static_cast<std::size_t>(EffectOf(shader))].geometry) : std::string_view{},
-						[&] { RenderStep(shader, a_param, a_quad); });
-				});
+				EnterScope();
+				WithEffect(shader, false, covered ? Ineligible(a_quad, kEffects[static_cast<std::size_t>(EffectOf(shader))].geometry) : std::string_view{},
+					[&] { RenderStep(shader, a_param); });
+				LeaveScope();
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief The explicit-target Render (100951 / 107733). Its this is the BSImagespaceShader itself. */
+		/**
+		* @brief The explicit-target Render (100951 / 107733). Its this is the BSImagespaceShader itself. CS stands in for every engine function
+		* that calls it, so only a plugin's call reaches it, and there is no step for that.
+		*/
 		struct ExplicitRender
 		{
-			static void thunk(RE::BSImagespaceShader* a_shader, void* a_geometry)
+			static void thunk(RE::BSImagespaceShader* a_shader, void*)
 			{
-				if (!CanTake(a_shader))
-					return;
-				const bool covered = EffectOf(a_shader) >= 0;
-				InScope(a_shader, [&] {
-					WithEffect(a_shader, false, covered ? IneligibleExplicit(a_geometry, kEffects[static_cast<std::size_t>(EffectOf(a_shader))].geometry) : std::string_view{},
-						[&] { RenderStep(a_shader, nullptr, a_geometry, true); });
-				});
+				if (CanTake(a_shader))
+					NoPassDraw(a_shader, false, "a draw into targets its caller set");
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief BSImagespaceShader::DispatchComputeShader (100952 / 107734). */
+		/** @brief BSImagespaceShader::DispatchComputeShader (100952 / 107734), which the engine still calls for the compute SAO. */
 		struct DispatchComputeShader
 		{
 			static void thunk(RE::BSImagespaceShader* a_shader, std::uint32_t a_x, std::uint32_t a_y, std::uint32_t a_z)
 			{
 				if (!CanTake(a_shader))
 					return;
-				InScope(a_shader, [&] { WithEffect(a_shader, true, IneligibleDispatch(), [&] { DispatchStep(a_shader, { a_x, a_y, a_z }); }); });
+				EnterScope();
+				WithEffect(a_shader, true, {}, [&] { DispatchStep(a_shader, { a_x, a_y, a_z }); });
+				LeaveScope();
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
 		/**
-		* @brief The compute SAO (100526 / 107252). Main::Draw calls it after the world render, before RenderWorldPostProcess, when
-		* its helper's flag is set (bSAO_CS_Enable:Display or ToggleSAOCS). Its this is the helper at ImageSpaceManager+0x1d0.
+		* @brief The compute SAO (100526 / 107252). CS's frame calls it after the world render, before the post chain, when its
+		* helper's flag is set (bSAO_CS_Enable:Display or ToggleSAOCS). Its this is the helper at ImageSpaceManager+0x1d0.
 		*/
 		struct RenderSaoCs
 		{
 			static void thunk(void* a_helper, void* a_camera)
 			{
-				EnterScope(ScopeKind::SaoCs);
+				// Its batch stays open: it runs before the post chain, where the sun stage may still be open, and its steps belong to the
+				// post stage.
+				EnterScope(true);
 				{
 					const SaoCsGuard guard(a_helper);
 					func(a_helper, a_camera);
@@ -407,9 +409,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return;
 		// The copy of kMAIN into kSNOW_SWAP at the render target manager's size (Main::RenderWorld, SE 100424 / AE 107142). The engine's
 		// other choice there, the snow pass, needs bEnableImprovedSnow, which CS keeps off.
-		NativePost::StageScope(ScopeKind::Effect, { NativePost::SnowCopyStep() });
-		// The composite reads whether the reflections ran (415072), which Main::RenderWorld copies from their helper.
-		*NativePost::WG().saoReflections = world->ssrOn;
+		NativePost::StageScope({ NativePost::SnowCopyStep() });
 		NativePost::RunSsao(true);
 	}
 }

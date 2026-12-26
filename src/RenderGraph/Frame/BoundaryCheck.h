@@ -13,14 +13,14 @@
 * - late attaches: graph builds attached or staged graphs switched in (TapError::OutsideAdoption);
 * - late changes: client registrations and structural build requests made inside the frame (TapError::LateChange). Other build
 *   requests are kept until the adoption point (Builds::Ask), so they are never late.
-* All are fatal in development builds. In release builds (CS_RELEASE_PROFILE) the first of each kind is logged and raises the
+* All are fatal in development builds (Driver::MismatchFatal). In the others the first of each kind is logged and raises the
 * DCLF menu's warning (Driver::NoteTapError). There are no exceptions.
 * The render thread is the render owner (FrameAnchors::IsRenderOwner), the thread that began the frame. Other threads are not
 * checked.
 */
 namespace RenderGraph::Frame::Boundary
 {
-	/** @brief Whether the calling thread is inside the adoption point (a Scope is open). Engine imports change only there (step 9b). */
+	/** @brief Whether the calling thread is inside the adoption point (a Scope is open). Engine imports change only there. */
 	bool InAdoptionPoint();
 
 	/** @brief Marks the adoption point on the calling thread. Frame::Driver::OnBegin opens it around its body. */

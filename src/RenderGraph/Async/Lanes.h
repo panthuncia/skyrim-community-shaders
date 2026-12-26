@@ -35,9 +35,6 @@ namespace RenderGraph::Frame
 	 */
 	std::shared_ptr<org::runtime::ITaskService> GraphTaskService();
 
-	/** @brief The shared executor's oneTBB workers (not the host threads). */
-	unsigned SharedWorkers();
-
 	/** @brief Any thread. Whether the calling thread is one of the shared executor's. */
 	bool OnExecutorThread();
 

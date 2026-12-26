@@ -6,8 +6,6 @@
 #include "SceneRenderer/Render/Shadow/ShadowEpochs.h"
 #include "Snapshot/EngineReads.h"
 
-#include <OpenRenderGraph/Host/HostOptions.h>
-
 namespace SceneRenderer
 {
 	void ShadowEngine::BuildShadowCatalog()
@@ -104,7 +102,7 @@ namespace SceneRenderer
 				} else if (index == 2) {
 					add(kSunShadowMode, index, slice, 0, desc.Width, desc.Height, plainState);
 				} else {
-					// A spot light gets a clamped and a plain placement. Plain is for lights whose near clip leaves casters in front, as in Window Shadows Ultimate.
+					// Spot lights draw with the plain mode (0xD), focus shadows with the clamped one (0xE).
 					// A point light's paraboloid pair takes the two halves.
 					add(kSunShadowMode, index, slice, 0, desc.Width, desc.Height, plainState);
 					add(kPlainShadowMode, index, slice, 0, desc.Width, desc.Height, unclampedState);
@@ -248,8 +246,8 @@ namespace SceneRenderer
 							REX::W32::AsReal(view)->GetDesc(&desc);
 							i.shadowTargetFormat = desc.Format;
 						}
-					// Caster modes are sun, spot (clamped) and point (paraboloid). No view uses the plain mode.
-					i.readyModes[kSunShadowMode] = i.readyModes[kParabolicShadowMode] = true;
+					// The sun and focus shadows (clamped), points (paraboloid), and spot lights (plain).
+					i.readyModes[kSunShadowMode] = i.readyModes[kParabolicShadowMode] = i.readyModes[kPlainShadowMode] = true;
 					i.NoteCapability(false, "the casters' modes and the catalog set up");
 				}
 			}
@@ -293,9 +291,6 @@ namespace SceneRenderer
 		};
 		const auto& tables = *static_cast<const SceneTables*>(a_tables);
 		const auto& lookups = a_lookups;
-		// A LodTechniques view's phase needs its slot's forward pipeline.
-		if (a_phase & Extensions::Views().lodPhases)
-			return impl->LodPhaseReady(a_phase, tables, a_slot) || no(8);
 		if (a_slot >= tables.objects.size() || a_slot >= tables.shadowTechnique.size())
 			return no(7);
 		const auto& object = tables.objects[a_slot];
@@ -316,7 +311,7 @@ namespace SceneRenderer
 			const std::uint32_t technique = ModeTechnique(tables, m, a_slot);
 			if (!technique)
 				continue;
-			const auto& states = inputs->rasterStates[m].Of(VolumetricClass(m, object.flags));
+			const auto& states = inputs->rasterStates[m].casters;
 			if (states.empty())
 				continue;
 			const ShadowPipelineKey key{ BaseTechnique(tables, m, a_slot), (object.flags & kObjectTwoSided) ? kRasterTwoSided : 0u,

@@ -13,8 +13,8 @@
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuViews.h"
 #include "RenderGraph/Fatal.h"
-#include "Snapshot/EngineReads.h"
 
+#include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
 #include "SceneRenderer/EngineAccess/Family/FamilyClient.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Extensions/Views.h"
@@ -49,7 +49,6 @@
 #include <rhi_helpers.h>
 
 #include <array>
-#include <atomic>
 #include <cstring>
 #include <format>
 #include <memory>
@@ -92,21 +91,7 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 			std::array<Family::RunDraws<Run>, kMenuScenePlaces> draws;
 			std::uint32_t instances = 1;
 			bool objectRows = false;  // its draws may read scene objects by slot (ReadsObjectRows)
-			// A committed run drew into the interface's target. Its first execution is logged once.
-			std::atomic<bool> interfaceCommitted{ false };
-			std::atomic<bool> interfaceLogged{ false };
 		};
-
-		/** @brief Whether a run has a draw into the interface's target, such as an item menu's model. */
-		bool DrawsIntoInterface(const Run& a_run)
-		{
-			const auto targets = TargetsOf(a_run.view);
-			for (const auto& draw : a_run.draws)
-				for (std::uint32_t k = 0; k < draw.colourCount; ++k)
-					if (draw.program && draw.colours[k] < targets.size() && (targets[draw.colours[k]] == kFramebufferTarget || targets[draw.colours[k]] == kHdrUiTarget))
-						return true;
-			return false;
-		}
 
 		/** @brief What a pass draws into. */
 		struct PassTargets
@@ -387,24 +372,6 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 			return state;
 		}
 
-		std::uint32_t FormatOf(ID3D11RenderTargetView* a_rtv)
-		{
-			if (!a_rtv)
-				return 0;
-			D3D11_RENDER_TARGET_VIEW_DESC desc{};
-			a_rtv->GetDesc(&desc);
-			return static_cast<std::uint32_t>(rhi::helpers::ToRHI(desc.Format));
-		}
-
-		std::uint32_t FormatOf(ID3D11DepthStencilView* a_dsv)
-		{
-			if (!a_dsv)
-				return 0;
-			D3D11_DEPTH_STENCIL_VIEW_DESC desc{};
-			a_dsv->GetDesc(&desc);
-			return static_cast<std::uint32_t>(rhi::helpers::ToRHI(desc.Format));
-		}
-
 		/**
 		 * @brief Every published id a batch's draws can read. Material textures are imports, so only engine targets are listed.
 		 * Exporting an id not listed here is refused and logged once. Add the id here.
@@ -429,7 +396,6 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 		/** @brief Makes the client of a_view. Fatal when a target cannot be imported. */
 		std::shared_ptr<Client> MakeClient(View a_view)
 		{
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
 			auto client = std::make_shared<Client>();
 			client->view = a_view;
 			client->instances = a_view == View::MenuColour ? kMenuScenePlaces : 1;
@@ -459,12 +425,11 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 				                                        FrameAnchors::Texture{};
 				if (!client->colours[index])
 					client->colours[index] = FrameAnchors::EngineTexture(FrameAnchors::Colour(static_cast<std::uint32_t>(target)));
-				client->colourFormats[index] = FormatOf(REX::W32::AsReal(renderer->GetRuntimeData().renderTargets[target].RTV));
+				client->colourFormats[index] = Family::ColourFormat(static_cast<std::uint32_t>(target));
 				if (!client->colours[index] || !client->colourFormats[index])
 					::RenderGraph::Fatal("menu scenes", std::format("render target {} cannot be imported for {}", target, client->id));
 			}
 			client->depthTarget = static_cast<std::uint32_t>(a_view == View::MenuShadow ? RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS : RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN);
-			const auto& depthData = renderer->GetDepthStencilData().depthStencils[client->depthTarget];
 			// The local map can be drawn in a world frame, whose depth is still read, so it has a depth of its own.
 			const bool localMap = a_view == View::LocalMap || a_view == View::LocalMapFog;
 			client->depth = localMap     ? ::RenderGraph::Engine::Targets::LocalMapDepth() :
@@ -472,12 +437,9 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 			                               FrameAnchors::Texture{};
 			if (!client->depth && !localMap)
 				client->depth = FrameAnchors::EngineTexture(FrameAnchors::Depth(client->depthTarget));
-			client->depthFormat = FormatOf(REX::W32::AsReal(depthData.views[0]));
-			if (a_view == View::MenuShadow && depthData.texture) {
-				D3D11_TEXTURE2D_DESC desc{};
-				REX::W32::AsReal(depthData.texture)->GetDesc(&desc);
-				client->depthSlices = (std::min)(desc.ArraySize, kMaxShadowSlices);
-			}
+			client->depthFormat = Family::DepthFormat(client->depthTarget);
+			if (a_view == View::MenuShadow)
+				client->depthSlices = (std::min)(::RenderGraph::Engine::Targets::Desc(::RenderGraph::Engine::Targets::Depth(client->depthTarget)).ArraySize, kMaxShadowSlices);
 			if (!client->depth || !client->depthFormat || !client->depthSlices)
 				::RenderGraph::Fatal("menu scenes", std::format("depth target {} cannot be imported for {}", client->depthTarget, client->id));
 			ListInputs(a_view, client->inputs);
@@ -530,17 +492,10 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 				if (instance >= client->instances)
 					return;
 				CommitRun(client->id, client->draws[instance], run, latchRun);
-				if (!run)
-					return;
-				if (!client->interfaceLogged.load(std::memory_order_relaxed) && DrawsIntoInterface(*run))
-					client->interfaceCommitted.store(true, std::memory_order_relaxed);
 			};
 			a_desc.executed = [client = a_client](const FrameAnchors::Point&) {
 				if (client->CountExecuted())
 					logger::info("[DCLF] menu scenes: the first {} run drawn by the graph", client->id);
-				// The model lands in the interface's target after its menu's movie.
-				if (client->interfaceCommitted.exchange(false, std::memory_order_relaxed) && !client->interfaceLogged.exchange(true, std::memory_order_relaxed))
-					logger::info("[DCLF] menu scenes: the first {} run into the interface's target drawn by the graph, such as an item menu's model", client->id);
 			};
 			a_desc.active = [client = a_client] { return client->pending; };
 			// Its stage's passes only (SegmentOf). A batch while no open stage holds the client is a mismatch.
@@ -552,11 +507,10 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 		/** @brief At setup: the formats a client without a registration draws into, those of its view's engine targets. */
 		void SetFormats(Client& a_client)
 		{
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
 			for (const auto target : TargetsOf(a_client.view))
-				if (!(a_client.colourFormats[a_client.colourCount++] = FormatOf(REX::W32::AsReal(renderer->GetRuntimeData().renderTargets[target].RTV))))
+				if (!(a_client.colourFormats[a_client.colourCount++] = Family::ColourFormat(static_cast<std::uint32_t>(target))))
 					::RenderGraph::Fatal("menu scenes", std::format("render target {} of {} has no format", target, a_client.id));
-			a_client.depthFormat = FormatOf(REX::W32::AsReal(renderer->GetDepthStencilData().depthStencils[a_client.depthTarget].views[0]));
+			a_client.depthFormat = Family::DepthFormat(a_client.depthTarget);
 			if (!a_client.depthFormat)
 				::RenderGraph::Fatal("menu scenes", std::format("depth target {} of {} has no format", a_client.depthTarget, a_client.id));
 		}
@@ -697,11 +651,9 @@ namespace DCLF::Features::MenuViews::Scenes
 	namespace
 	{
 		constexpr std::array<std::int32_t, 1> kLocalMapTargets{ kLocalMapSwapTarget };
-		constexpr std::array<std::int32_t, 4> kMenuTargets{ kMainTarget, kMotionVectorTarget, kNormalTaaMaskTarget, kNormalTaaMaskSwapTarget };
 		// An item menu's model (scene types 0-2 and 7) draws straight into the target its menu's movie drew into, the interface's.
 		// UI3DSceneManager::Render (AE 0x140972590) binds no colour target for it.
-		constexpr std::array<std::int32_t, 6> kMenuColourTargets{ kMainTarget, kMotionVectorTarget, kNormalTaaMaskTarget, kNormalTaaMaskSwapTarget,
-			kFramebufferTarget, kHdrUiTarget };
+		constexpr std::array<std::int32_t, 3> kMenuColourTargets{ kMainTarget, kFramebufferTarget, kHdrUiTarget };
 		// First person's opaque draws' targets. A membrane writes only the first.
 		constexpr std::array<std::int32_t, 2> kFirstPersonTargets{ kMainTarget, kMotionVectorTarget };
 		// The world pass's forward targets after the deferred composite (Deferred::EndDeferred restores them): kMAIN, the motion vectors and
@@ -737,15 +689,14 @@ namespace DCLF::Features::MenuViews::Scenes
 	{
 		if (a_view == View::LocalMap || a_view == View::LocalMapFog)
 			return kLocalMapTargets;
-		if (a_view == View::MenuShadow)
-			return {};
 		if (a_view == View::MenuColour)
 			return kMenuColourTargets;
 		if (a_view == View::WorldMembrane || a_view == View::WorldBlockOut)
 			return kWorldTargets;
 		if (a_view == View::FirstPersonMembrane)
 			return kFirstPersonTargets;
-		return kMenuTargets;
+		// MenuDepth and MenuShadow bind no colour target.
+		return {};
 	}
 
 	bool ReadsObjectRows(View a_view)

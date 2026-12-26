@@ -7,8 +7,8 @@
  *
  * The destructor of CommonLib's RE::BSResourceNiBinaryStream runs the engine's, which closes and releases the stream and leaves
  * the pointer set. CommonLib's smart pointer member then releases it again, which subtracts 0x1000 from a dword in freed game
- * heap memory and can free the stream twice. Every SKSE plugin built on CommonLib that reads a file this way does it, CS
- * included. This clears the pointer after the engine's destructor, so the second release finds nothing.
+ * heap memory and can free the stream twice. Other SKSE plugins built on CommonLib that read a file this way do it. This clears
+ * the pointer after the engine's destructor, so the second release finds nothing.
  */
 struct StreamReleaseFix : EngineFix
 {

@@ -1,5 +1,6 @@
 #include "RenderGraph/Frame/Recipe.h"
 #include "Menu/TextureViewer.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Transients.h"
 #include "Utils/Hash.h"
@@ -20,6 +21,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fmt/ranges.h>
 #include <fstream>
 #include <map>
 #include <mutex>
@@ -47,29 +49,29 @@ namespace RenderGraph::Frame::Recipes
 			}
 		}
 
-		const char* OwnerName(Owner a_owner)
-		{
-			return a_owner == Owner::Cs ? "CS, one ticket" : "Drawcall Limit Fix";
-		}
-
 		struct Traced
 		{
 			std::uint64_t generation = 0;
 			std::shared_ptr<const org::ScheduleTrace> trace;
 		};
 
+		using Traces = std::map<std::uint32_t, Traced>;  // by epoch
+
 		struct State
 		{
-			std::mutex mutex;
-			std::map<std::uint32_t, Traced> traces;          // by epoch
+			// Render owner.
 			std::map<std::uint32_t, std::uint64_t> checked;  // by epoch, the generation the last check saw
+			// The recipe check's lane.
 			std::uint64_t printedHash = 0;
 			std::uint32_t prints = 0;
-			std::uint32_t previousInputs = 0, outsideInputs = 0;
-			std::uint32_t sourceLater = 0;  // resources the fragment sources' stages declare and only later stages write
+
+			std::atomic<bool> complete{ false };  // the last check knew the build of every used epoch with a graph
+			// For the fields below. Held only to copy or insert, never over a check: the render thread takes it.
+			std::mutex mutex;
+			Traces traces;
+			Traces toCheck;  // the attached builds' traces, for the lane
 			std::set<std::string> loggedFindings;
-			std::set<std::string> loggedWrittenFirst;  // the lifetime check's names, each logged once (in Get()'s state)
-			bool complete = false;                     // a check has seen every epoch's build traced
+			std::set<std::string> loggedWrittenFirst;  // the lifetime check's names, each logged once
 		};
 
 		State& Get()
@@ -83,7 +85,7 @@ namespace RenderGraph::Frame::Recipes
 		using Pass = org::ReadOrderPass;
 
 		/** @brief The recipe's passes in order. Epoch a_epoch's come from a_trace when given. */
-		std::vector<Pass> RecipePasses(const State& a_state, std::uint32_t a_epoch, const org::ScheduleTrace* a_trace)
+		std::vector<Pass> RecipePasses(const Traces& a_traces, std::uint32_t a_epoch, const org::ScheduleTrace* a_trace)
 		{
 			std::vector<Pass> passes;
 			ForCheckedEpochs([&](std::uint32_t a_stage, const Table::Epoch& a_entry) {
@@ -92,33 +94,29 @@ namespace RenderGraph::Frame::Recipes
 					org::AppendReadOrderPasses(a_stage, *a_trace, passes);
 					return;
 				}
-				const auto found = a_state.traces.find(epoch);
-				if (found != a_state.traces.end() && found->second.trace)
+				const auto found = a_traces.find(epoch);
+				if (found != a_traces.end() && found->second.trace)
 					org::AppendReadOrderPasses(a_stage, *found->second.trace, passes);
 			});
 			return passes;
 		}
 
 		/** @brief Logs each finding once. In a development build the first one stops the game. */
-		void Report(State& a_state, const std::vector<std::string>& a_findings, std::string_view a_when)
+		void Report(const std::vector<std::string>& a_findings, std::string_view a_when)
 		{
 			for (const auto& finding : a_findings) {
-				if (!a_state.loggedFindings.insert(finding).second)
-					continue;
+				{
+					auto& state = Get();
+					const std::lock_guard lock(state.mutex);
+					if (!state.loggedFindings.insert(finding).second)
+						continue;
+				}
 				const bool fatal = Driver::MismatchFatal();
 				logger::error("[ORG] world recipe{}: {}", a_when, finding);
 				if (fatal)
 					RenderGraph::Fatal("world recipe", fmt::format("{}: the world recipe reads a resource before the pass that writes it{}: {}", Driver::ModeName(), a_when, finding));
 				Driver::RaiseViolationWarning("world recipe order");
 			}
-		}
-
-		std::string Join(const std::vector<std::string>& a_items)
-		{
-			std::string text;
-			for (const auto& item : a_items)
-				text += fmt::format("{}{}", text.empty() ? "" : ", ", item);
-			return text;
 		}
 
 		const char* PassStage(const Pass& a_pass) { return StageName(static_cast<StageId>(a_pass.position)); }
@@ -129,7 +127,7 @@ namespace RenderGraph::Frame::Recipes
 		 * which its resource must keep: its content lifetime is History, Persistent or Static (ScheduleTrace::Resource::acrossFrames).
 		 * A CS transient read with no writer in its own stage is a finding, since absent passes may drop the writer.
 		 */
-		void Validate(State& a_state, const std::vector<Pass>& a_passes, std::vector<std::string>& a_findings)
+		org::ReadOrderReport Validate(const std::vector<Pass>& a_passes, std::vector<std::string>& a_findings)
 		{
 			org::ReadOrderInputs inputs;
 			inputs.requiresLocalWriter = [](std::uint32_t a_stage) { return Table::kStageTable[a_stage].owner == Owner::Cs; };
@@ -145,7 +143,7 @@ namespace RenderGraph::Frame::Recipes
 					return std::nullopt;
 				return org::ReadOrderTransient{ transient->first, { transient->second.first, transient->second.last } };
 			};
-			const auto report = org::CheckReadOrder(a_passes, inputs);
+			auto report = org::CheckReadOrder(a_passes, inputs);
 			using Kind = org::ReadOrderFinding::Kind;
 			for (const auto& finding : report.findings) {
 				const auto& pass = a_passes[finding.pass];
@@ -184,16 +182,61 @@ namespace RenderGraph::Frame::Recipes
 					break;
 				}
 			}
-			a_state.previousInputs = report.previousInputs;
-			a_state.outsideInputs = report.outsideInputs;
-			a_state.sourceLater = report.laterDeclared;
-			// Logged against the shared state, since a new build's check runs on a scratch one. Its caller holds the shared mutex.
+			auto& state = Get();
+			const std::lock_guard lock(state.mutex);
 			for (const auto& name : report.writtenFirst)
-				if (Get().loggedWrittenFirst.insert(name).second)
+				if (state.loggedWrittenFirst.insert(name).second)
 					logger::warn(
 						"[ORG] lifetime check: {} keeps its contents across frames, but its first use in the frame writes it without "
 						"reading it, so a Transient lifetime would do",
 						name);
+			return report;
+		}
+
+		/** @brief The lane's part of Check: validates the attached builds' recipe and prints it when its passes changed. */
+		void CheckAttached()
+		{
+			auto& state = Get();
+			Traces traces;
+			{
+				const std::lock_guard lock(state.mutex);
+				traces.swap(state.toCheck);
+			}
+			if (traces.empty())
+				return;
+			const auto passes = RecipePasses(traces, UINT32_MAX, nullptr);
+			std::vector<std::string> findings;
+			const auto report = Validate(passes, findings);
+			Report(findings, "");
+#if !defined(CS_RELEASE_PROFILE)
+			Util::Fnv1a fnv;
+			for (const auto& pass : passes)
+				fnv.Bytes(pass.name);
+			const std::uint64_t hash = fnv.Value();
+			if (hash == state.printedHash)
+				return;
+			state.printedHash = hash;
+			if (++state.prints > 12)
+				return;
+			const auto join = [](const std::vector<std::string>& a_items) { return fmt::format("{}", fmt::join(a_items, ", ")); };
+			logger::info(
+				"[ORG] world recipe ({} passes; {} inputs from the previous frame, {} from outside the graphs, {} declared by the fragment sources' stages "
+				"and written later; {} findings):",
+				passes.size(), report.previousInputs, report.outsideInputs, report.laterDeclared, findings.size());
+			for (std::uint32_t s = 0; s < kStages; ++s) {
+				std::string text;
+				std::uint32_t count = 0;
+				for (const auto& pass : passes) {
+					if (pass.position != s)
+						continue;
+					++count;
+					text += fmt::format("{}{} [reads {}; writes {}]", text.empty() ? "" : "; ", pass.name, join(pass.reads), join(pass.writes));
+				}
+				const auto& stage = Table::kStageTable[s];
+				logger::info("[ORG] world recipe: {} {} ({}; commits at {}; {} passes): {}", s + 1, stage.name,
+					stage.owner == Owner::Cs ? "CS, one ticket" : "Drawcall Limit Fix", stage.commit, count, text);
+			}
+#endif
 		}
 	}
 
@@ -221,7 +264,8 @@ namespace RenderGraph::Frame::Recipes
 		return false;
 	}
 
-	std::string DescribeKind(Kind a_kind, bool a_capture)
+	/** @brief The kind's recipe as one line: "menu scene (tickets) | UI". */
+	static std::string DescribeKind(Kind a_kind, bool a_capture)
 	{
 		const auto& recipe = Table::KindOf(a_kind, a_capture);
 		std::string line;
@@ -338,11 +382,8 @@ namespace RenderGraph::Frame::Recipes
 			std::set<std::string> names;
 			for (const auto& resource : trace->resources)
 				names.insert(resource.name.empty() ? fmt::format("#{}", resource.id) : resource.name);
-			std::string text;
-			for (const auto& name : names)
-				text += fmt::format("{}{}", text.empty() ? "" : ", ", name);
 			logger::info("[ORG] graph resources: epoch {} build {} ({} passes, {} resources): {}", epoch, a_host.BuildGeneration(epoch), trace->passes.size(), names.size(),
-				text);
+				fmt::format("{}", fmt::join(names, ", ")));
 			if (!traceDir.empty()) {
 				std::ofstream file(traceDir / fmt::format("epoch-{}.txt", epoch), std::ios::binary);
 				file << org::ScheduleTraceToText(*trace);
@@ -354,81 +395,65 @@ namespace RenderGraph::Frame::Recipes
 	{
 		LogGraphResources(a_host);
 		auto& state = Get();
-		const std::lock_guard lock(state.mutex);
 		// Epochs whose build changed since the last check. A build the host made itself is traced here, at most two a frame.
 		bool changed = false;
 		bool complete = true;  // the recipe is checked only whole
+		bool whole = true;     // every stage has a graph
 		std::uint32_t traced = 0;
 		ForCheckedEpochs([&](std::uint32_t, const Table::Epoch& a_entry) {
 			if (FrameAnchors::IsUnusedSegment(static_cast<std::uint32_t>(a_entry.segment)))
 				return;
 			const auto epoch = EpochOfSegment(a_entry.segment);
 			auto* graph = a_host.Graph(epoch);
-			if (!graph)
+			if (!graph) {
+				whole = false;
 				return;
+			}
 			const auto generation = a_host.BuildGeneration(epoch);
 			if (const auto seen = state.checked.find(epoch); seen != state.checked.end() && seen->second == generation)
 				return;
-			auto& entry = state.traces[epoch];
-			if (entry.generation != generation || !entry.trace) {
+			const bool known = [&] {
+				const std::lock_guard lock(state.mutex);
+				const auto& entry = state.traces[epoch];
+				return entry.generation == generation && entry.trace;
+			}();
+			if (!known) {
 				auto trace = traced < 2 ? TraceEpochGraph(*graph, epoch) : nullptr;
 				if (!trace) {
 					complete = false;  // the next frame tries again
 					return;
 				}
 				++traced;
-				entry = { generation, std::move(trace) };
+				NoteTrace(epoch, generation, std::move(trace));
 			}
 			state.checked[epoch] = generation;
 			changed = true;
 		});
 		if (!changed || !complete)
 			return;
-		state.complete = true;
-		const auto passes = RecipePasses(state, UINT32_MAX, nullptr);
-		std::vector<std::string> findings;
-		Validate(state, passes, findings);
-		Report(state, findings, "");
-		// Printed when its passes changed.
-		Util::Fnv1a fnv;
-		for (const auto& pass : passes)
-			fnv.Bytes(pass.name);
-		const std::uint64_t hash = fnv.Value();
-		if (hash == state.printedHash)
-			return;
-		state.printedHash = hash;
-		if (++state.prints > 12)
-			return;
-		logger::info(
-			"[ORG] world recipe ({} passes; {} inputs from the previous frame, {} from outside the graphs, {} declared by the fragment sources' stages "
-			"and written later; {} findings):",
-			passes.size(), state.previousInputs, state.outsideInputs, state.sourceLater, findings.size());
-		for (std::uint32_t s = 0; s < kStages; ++s) {
-			std::string text;
-			std::uint32_t count = 0;
-			for (const auto& pass : passes) {
-				if (pass.position != s)
-					continue;
-				++count;
-				text += fmt::format("{}{} [reads {}; writes {}]", text.empty() ? "" : "; ", pass.name, Join(pass.reads), Join(pass.writes));
-			}
-			const auto& stage = Table::kStageTable[s];
-			logger::info("[ORG] world recipe: {} {} ({}; commits at {}; {} passes): {}", s + 1, stage.name, OwnerName(stage.owner), stage.commit, count, text);
+		state.complete.store(whole, std::memory_order_relaxed);
+		{
+			const std::lock_guard lock(state.mutex);
+			state.toCheck = state.traces;
 		}
+		// The check builds sets of every pass's resource names, so it runs beside the frame.
+		static auto& lane = MakeLane({ "world recipe check", Executor::Background, org::async::TaskDispatch::Cpu }, [] { CheckAttached(); });
+		(void)lane.Notify();
 	}
 
 	void Accept(std::uint32_t a_epoch, const std::shared_ptr<const org::ScheduleTrace>& a_trace)
 	{
-		if (!a_trace)
-			return;
 		auto& state = Get();
-		const std::lock_guard lock(state.mutex);
 		// Before the first whole check a later stage's writer could look like the first one.
-		if (!state.complete)
+		if (!a_trace || !state.complete.load(std::memory_order_relaxed))
 			return;
-		State scratch;
+		Traces traces;
+		{
+			const std::lock_guard lock(state.mutex);
+			traces = state.traces;
+		}
 		std::vector<std::string> findings;
-		Validate(scratch, RecipePasses(state, a_epoch, a_trace.get()), findings);
-		Report(state, findings, fmt::format(" (epoch {}'s new build, before its attach)", a_epoch));
+		(void)Validate(RecipePasses(traces, a_epoch, a_trace.get()), findings);
+		Report(findings, fmt::format(" (epoch {}'s new build, before its attach)", a_epoch));
 	}
 }

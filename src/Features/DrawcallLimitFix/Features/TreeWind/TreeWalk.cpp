@@ -19,7 +19,6 @@ namespace DCLF::Features::TreeWind::TreeWalk
 		constexpr std::array<std::uint8_t, 6> kWalkUpdateBytes{ 0xFF, 0x90, 0x68, 0x01, 0x00, 0x00 };
 		constexpr std::size_t kUpdateSelectedSlot = 0x2D;  // NiAVObject::UpdateSelectedDownwardPass (vtable +0x168)
 
-		bool installed = false;
 		Api::MoveWriterId moveWriter;
 
 		// Make the site's virtual call here, then push the event.
@@ -33,18 +32,15 @@ namespace DCLF::Features::TreeWind::TreeWalk
 
 	void Install(Api::InstallContext& a_context)
 	{
-		if (installed || !kWalkUpdateCall.Known())
+		if (!kWalkUpdateCall.Known())
 			return;
 		// Preflight checked the call's bytes before any hook was written.
 		const auto site = REL::Module::get().base() + kWalkUpdateCall;
 		moveWriter = a_context.ReserveMoveWriter("tree animation");
 		SKSE::GetTrampoline().write_call<5>(site, reinterpret_cast<std::uintptr_t>(&Walked));
 		REL::safe_write(site + 5, std::uint8_t{ 0x90 });
-		installed = true;
 		logger::info("[DCLF] tree manager walk: its trees' update pass followed by a move event");
 	}
-
-	bool Installed() { return installed; }
 
 	void Preflight()
 	{

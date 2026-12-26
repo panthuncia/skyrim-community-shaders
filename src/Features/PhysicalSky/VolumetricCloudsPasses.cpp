@@ -259,23 +259,13 @@ void VolumetricCloudsPasses::Setup(const PhysicalSky& a_feature)
 	next->latch = RenderGraph::MakeLatch("cs.physical-sky.clouds.latch", kLatchBytes);
 	next->readback = org::RunReadback::Create("PhysicalSky::LightningCandidates", { SkyLightning::kCandidates * static_cast<std::uint32_t>(sizeof(float4)) },
 		RenderGraph::FatalHandler(kName));
-	D3D11_BUFFER_DESC candidates{};
-	candidates.ByteWidth = SkyLightning::kCandidates * sizeof(float4);
-	candidates.Usage = D3D11_USAGE_DEFAULT;
-	candidates.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
-	candidates.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-	candidates.StructureByteStride = sizeof(float4);
+	CD3D11_BUFFER_DESC candidates(SkyLightning::kCandidates * sizeof(float4), D3D11_BIND_UNORDERED_ACCESS, D3D11_USAGE_DEFAULT, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, sizeof(float4));
 	// Written by the query and read back on later runs, so it keeps its contents.
 	next->candidates = std::make_unique<GraphResources::StructuredBuffer>(candidates, SkyLightning::kCandidates, "PhysicalSky::LightningCandidates",
 		GraphResources::Options{ .lifetime = GraphResources::Lifetime::History });
 	// Written by the cube trace and read by the upper pass right after it, so transient.
 	constexpr UINT kCubeTraceTexels = (PhysicalSky::kVolCubeSize / 4u) * (PhysicalSky::kVolCubeSize / 4u) * 6u;
-	D3D11_BUFFER_DESC lower{};
-	lower.ByteWidth = kCubeTraceTexels * sizeof(PhysicalSky::CloudReflectionLayer);
-	lower.Usage = D3D11_USAGE_DEFAULT;
-	lower.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
-	lower.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-	lower.StructureByteStride = sizeof(PhysicalSky::CloudReflectionLayer);
+	CD3D11_BUFFER_DESC lower(kCubeTraceTexels * sizeof(PhysicalSky::CloudReflectionLayer), D3D11_BIND_UNORDERED_ACCESS, D3D11_USAGE_DEFAULT, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, sizeof(PhysicalSky::CloudReflectionLayer));
 	next->reflectionLower = std::make_unique<GraphResources::StructuredBuffer>(lower, kCubeTraceTexels, "PhysicalSky::CloudReflectionLower", GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
 	next->tileable = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearWrap);
 	if (!next->readback || !*next->candidates || !*next->reflectionLower || !next->tileable)
@@ -383,6 +373,13 @@ void VolumetricCloudsPasses::FollowVersions(PhysicalSky& a_feature)
 	}
 }
 
+std::optional<CloudMapSets> VolumetricCloudsPasses::AdoptedMapSets()
+{
+	const auto& state = Get().impl;
+	const auto adopted = state ? state->client.Adopted() : nullptr;
+	return adopted ? std::optional(adopted->observed.mapSets) : std::nullopt;
+}
+
 const CloudInputs::Inputs* VolumetricCloudsPasses::LatestInputs()
 {
 	const auto& state = Get().impl;
@@ -458,7 +455,7 @@ namespace
 		const VolumetricCloudsPasses::Frame& a_frame;
 		const PhysicalSky::VolumetricCloudCB& c;
 		const bool mapMenu;
-		const CloudStormManager& storms;
+		const CloudStormSet& storms;
 		const bool volcanic;
 
 		/** @brief Puts the frame's values into the latch. */
@@ -496,14 +493,14 @@ void CloudFrameStager::PutLatch(const CloudShadowLight& light)
 		}
 		Impl::Put(frame, kCloudOffset, cloud);
 		Impl::Put(frame, kShadowLightOffset, light);
-		const auto& instances = storms.Instances();
+		const auto& instances = storms.active;
 		const auto stormCount = std::min<std::size_t>(instances.size(), kMaxLatchStorms);
 		std::memcpy(frame.latch.data() + kStormsOffset, instances.data(), stormCount * sizeof(CloudStormData));
 		if (instances.size() == 1)
 			Impl::Put(frame, kSingleStormOffset, instances.front());
-		const auto& weights = f.localNdfManager.LayerWeights();
+		const auto& weights = f.cloudPlacement.Local().layerWeights;
 		std::memcpy(frame.latch.data() + kWeightsOffset, weights.data(), std::min<std::size_t>(weights.size(), kMaxLatchWeights) * sizeof(float4));
-		const auto& voxels = f.voxelCloudManager.Instances();
+		const auto& voxels = f.cloudPlacement.Voxels().active;
 		std::memcpy(frame.latch.data() + kVoxelsOffset, voxels.data(), std::min<std::size_t>(voxels.size(), kMaxLatchVoxels) * sizeof(VoxelCloudData));
 		const auto& channel = f.lightning.Channel();
 		std::memcpy(frame.latch.data() + kSegmentsOffset, channel.data(), std::min<std::size_t>(channel.size(), SkyLightning::kMaxSegments) * sizeof(SkyLightning::Segment));
@@ -573,7 +570,7 @@ bool CloudFrameStager::StageVoxelLightingAndSH()
 		f.voxelCloudManager.InvalidateLighting();
 	}
 	if (a_frame.voxelActive && lightingTarget)
-		if (const auto update = f.voxelCloudManager.PlanLighting(c.dirlightDir)) {
+		if (const auto update = f.voxelCloudManager.PlanLighting(f.cloudPlacement.Voxels(), c.dirlightDir)) {
 			Impl::Put(frame, kVoxelUpdateOffset, std::array<std::uint32_t, 4>{ (*update)[0], (*update)[1], 0u, 0u });
 			state.Open(frame, kVoxelLighting, 64, 64, ((*update)[1] + 3u) / 4u);
 		}
@@ -587,19 +584,26 @@ bool CloudFrameStager::StageVoxelLightingAndSH()
 
 void CloudFrameStager::StageBounds()
 {
+	// A newly adopted registration can bind other maps or another adjustment LUT, which the bounds do not describe yet.
+	if (const auto registration = state.client.Adopted(); registration != state.boundsRegistration) {
+		state.boundsRegistration = registration;
+		f.middleBoundsDirty = f.cloudHeightBoundsDirty = true;
+	}
 	// The middle weather map is made on the graph, maybe frames after the manager's update. Its bounds are built again in the
 	// run after each committed update, so they never keep a map the update had not written yet.
 	if (const auto middleCommits = CloudMaps::Get().Committed("middle"); middleCommits != state.middleCommits) {
 		state.middleCommits = middleCommits;
 		f.middleBoundsDirty = true;
 	}
-	if (c.middleLayer.z > 0.f && f.middleBoundsDirty) {
+	if (std::exchange(f.middleBoundsDirty, false))
+		state.middleBoundsShot.Request();
+	if (c.middleLayer.z > 0.f && state.middleBoundsShot.Due()) {
+		frame.middleBounds = true;
 		state.Open(frame, kMiddleBounds, PhysicalSky::kMiddleBoundsSize, PhysicalSky::kMiddleBoundsSize);
 		for (std::uint32_t mip = 1; mip < PhysicalSky::kMiddleBoundsLevels; ++mip) {
 			const auto groups = ((PhysicalSky::kMiddleBoundsSize >> mip) + 7u) / 8u;
 			state.Open(frame, kMiddleBounds + mip, groups, groups);
 		}
-		f.middleBoundsDirty = false;
 	}
 	if (c.middleLayer.z > 0.f || a_frame.renderCirrus)
 		state.Open(frame, kUpperSunDepth, 32, 32);
@@ -608,10 +612,12 @@ void CloudFrameStager::StageBounds()
 		state.ndfCommits = maps.Committed("ndf") + maps.Committed("noise");
 		f.cloudHeightBoundsDirty = true;
 	}
-	if (!f.volMainHistoryValid || f.cloudHeightBoundsDirty) {
+	if (std::exchange(f.cloudHeightBoundsDirty, false) || !f.volMainHistoryValid)
+		state.heightBoundsShot.Request();
+	if (state.heightBoundsShot.Due()) {
+		frame.heightBounds = true;
 		state.Open(frame, kHeightBounds, 16, 16);
 		state.Open(frame, kHeightBoundsReduce, 1);
-		f.cloudHeightBoundsDirty = false;
 	}
 }
 
@@ -661,7 +667,7 @@ void CloudFrameStager::StageAmbientTransport(bool ambient)
 void CloudFrameStager::StageMainView()
 {
 	const auto lowW = a_frame.lowW, lowH = a_frame.lowH;
-	const auto voxelRect = f.voxelCloudManager.ScreenRect(c.bottomZ, lowW, lowH);
+	const auto voxelRect = f.cloudPlacement.Voxels().ScreenRect(c.bottomZ, lowW, lowH);
 	const bool voxelVisible = !voxelRect.Empty() && !mapMenu;
 	f.lightning.QuerySource();
 	if (!mapMenu) {
@@ -682,7 +688,8 @@ void CloudFrameStager::StageMainView()
 		Impl::Put(frame, kBoundaryOffset, boundary);
 		frame.boundary = true;
 
-		const auto stormRect = storms.ScreenRect(c.bottomZ, lowW, lowH, { c.lowCloudTraceBottomAltitude, c.lowCloudTraceTopAltitude }, c.cloudCurvatureRadius);
+		const auto stormRect = c.stormCount ? storms.ScreenRect(c.bottomZ, lowW, lowH, { c.lowCloudTraceBottomAltitude, c.lowCloudTraceTopAltitude }, c.cloudCurvatureRadius) :
+		                                      Util::ScreenRect{};
 		const bool stormVisible = !stormRect.Empty();
 		Impl::Put(frame, kStormRectOffset, stormRect);
 		if (stormVisible)
@@ -700,7 +707,7 @@ void CloudFrameStager::StageMainView()
 		}
 		if (voxelVisible) {
 			Impl::Put(frame, kVoxelRectOffset, voxelRect);
-			state.Open(frame, f.voxelCloudManager.Count() == 1 ? kVoxelViewSingle : kVoxelView, (lowW + 7u) / 8u, (lowH + 7u) / 8u);
+			state.Open(frame, f.cloudPlacement.Voxels().Count() == 1 ? kVoxelViewSingle : kVoxelView, (lowW + 7u) / 8u, (lowH + 7u) / 8u);
 			state.Open(frame, kVoxelCopy, 1);
 		}
 		if (c.middleLayer.z > 0.f || a_frame.renderCirrus) {
@@ -740,7 +747,8 @@ void CloudFrameStager::FinishHistory()
 	f.lightning.CloudFrameComplete(f.volMainHistoryValid && !mapMenu);
 	f.volMainHistoryValid = true;
 	f.volHistoryWind = f.volWind;
-	f.cloudStormManager.CommitMotion();
+	f.cloudStormManager.Storms().CommitMotion();
+	f.cloudPlacement.CommitMotion();
 	f.volHistoryViewProj = Snapshot::FrameCamera::Main().GetCameraViewProj();
 	f.volHistoryCamera = a_frame.camera;
 	f.volHistoryCurvatureRadius = c.cloudCurvatureRadius;
@@ -759,15 +767,18 @@ void VolumetricCloudsPasses::Stage(PhysicalSky& a_feature, const Frame& a_frame)
 		Fatal("no cloud inputs (CloudInputs) are wired");
 	CloudRegistrationKey key;
 	CloudSeen seen;
-	if (!inputs(f, key.inputs))
-		return;
+	// Without the frame's inputs (new maps may not be on the graph yet) the adopted registration goes on with its own.
+	const bool gathered = inputs(f, key.inputs);
 
 	const CloudShadowLight light = CloudObserveShadowInputs(state, key, seen);
-	key.twins = Twins().generation;
-
-	// What the client reads is not a variable yet. A change is an event: the next revision registers it again.
-	seen.key = std::move(key);
-	state.observed.Observe(seen);
+	if (gathered) {
+		key.twins = Twins().generation;
+		key.mapSets = { f.localNdfManager.MapSet(), f.cloudStormManager.MapSet(), f.voxelCloudManager.MapSet() };
+		f.cloudPlacement.Keep(f.localNdfManager, f.cloudStormManager, f.voxelCloudManager, key.mapSets);
+		// What the client reads is not a variable yet. A change is an event: the next revision registers it again.
+		seen.key = std::move(key);
+		state.observed.Observe(seen);
+	}
 	// Until the adopted revision holds a registration the clouds render nothing, and the targets keep their neutral clears.
 	if (!state.client.Adopted())
 		return;
@@ -776,7 +787,7 @@ void VolumetricCloudsPasses::Stage(PhysicalSky& a_feature, const Frame& a_frame)
 	state.pendingFrame = RenderGraph::FrameClock::BeginFrame();
 	const auto& c = *a_frame.cloud;
 	const bool mapMenu = globals::state->isMapMenuOpen;
-	const auto& storms = f.cloudStormManager;
+	const auto& storms = f.cloudPlacement.Storms();
 	const bool volcanic = storms.VolcanicOnly();
 
 	CloudFrameStager stager{ state, frame, f, a_frame, c, mapMenu, storms, volcanic };

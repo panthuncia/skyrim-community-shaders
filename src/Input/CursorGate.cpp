@@ -2,6 +2,7 @@
 
 #include "Input/CursorGate.h"
 
+#include "Utils/Modules.h"
 #include "Utils/RealignedEntry.h"
 #include "Utils/Switches.h"
 
@@ -95,13 +96,7 @@ namespace Input::CursorGate
 					return;
 				s_logged.push_back(a_call);
 			}
-			HMODULE module = nullptr;
-			char name[MAX_PATH] = "?";
-			if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCSTR>(a_caller), &module))
-				GetModuleFileNameA(module, name, MAX_PATH);
-			const std::string_view path(name);
-			logger::info("[Cursor] {} held back while the game's window is unfocused; first caller {}+0x{:X}", a_call, path.substr(path.find_last_of('\\') + 1),
-				reinterpret_cast<std::uintptr_t>(a_caller) - reinterpret_cast<std::uintptr_t>(module));
+			logger::info("[Cursor] {} held back while the game's window is unfocused; first caller {}", a_call, Util::ModuleOffset(a_caller));
 		}
 
 		// The whole process calls the detours below, so each is entered through Util::kRealigned, which gives it a_caller.
@@ -260,20 +255,29 @@ namespace Input::CursorGate
 		{
 			if (!Steals(a_window))
 				return g_showWindow(a_window, a_command);
+			// The same change without the focus. Windows has none for SW_SHOWMAXIMIZED, which passes; the rest take no focus.
+			int quiet = SW_SHOWNOACTIVATE;
 			switch (a_command) {
 			case SW_SHOWNORMAL:
-			case SW_SHOW:
 			case SW_SHOWDEFAULT:
+			case SW_RESTORE:
+				break;
+			case SW_SHOW:
+				quiet = SW_SHOWNA;
+				break;
+			case SW_SHOWMINIMIZED:
+				quiet = SW_SHOWMINNOACTIVE;
 				break;
 			default:
 				return g_showWindow(a_window, a_command);
 			}
 			LogHeld("ShowWindow", a_caller);
 			const BOOL visible = IsWindowVisible(a_window);
-			if (Get().background.load(std::memory_order_acquire))
+			const bool background = Get().background.load(std::memory_order_acquire);
+			if (!background || a_command == SW_SHOWMINIMIZED || a_command == SW_RESTORE)
+				g_showWindow(a_window, quiet);
+			if (background && a_command != SW_SHOWMINIMIZED)
 				g_setWindowPos(a_window, HWND_BOTTOM, 0, 0, 0, 0, SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-			else
-				g_showWindow(a_window, a_command == SW_SHOW ? SW_SHOWNA : SW_SHOWNOACTIVATE);
 			return visible;
 		}
 

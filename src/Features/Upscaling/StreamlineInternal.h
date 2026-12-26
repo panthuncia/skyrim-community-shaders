@@ -45,7 +45,6 @@ namespace StreamlineDetail
 		PFun_slGetFeatureFunction* slGetFeatureFunction = nullptr;
 		PFun_slSetFeatureLoaded* slSetFeatureLoaded = nullptr;
 
-		PFun_slDLSSGetOptimalSettings* slDLSSGetOptimalSettings = nullptr;
 		PFun_slDLSSSetOptions* slDLSSSetOptions = nullptr;
 		PFun_slReflexSetOptions* slReflexSetOptions = nullptr;
 		PFun_slReflexSleep* slReflexSleep = nullptr;
@@ -86,8 +85,10 @@ namespace StreamlineDetail
 		uint32_t reflexCachedFrameLimitUs = 0;
 		bool reflexCachedMarkers = false;
 
+		// DLSS-G's last mode. The render thread's alone.
 		bool dlssgModeCached = false;
 		bool dlssgModeOn = false;
+		uint32_t dlssgCachedRenderW = 0, dlssgCachedRenderH = 0;
 		uint32_t dlssgCachedDisplayW = 0, dlssgCachedDisplayH = 0;
 		uint32_t dlssgCachedNumFrames = 0;
 		bool dlssgCachedAuto = false;
@@ -155,7 +156,6 @@ namespace StreamlineDetail
 
 	/** @brief Sets the frame's constants and queues the evaluate as the post stage's pass (UpscalingPasses::QueueEvaluate). */
 	sl::Result cs_EvaluateFeatureAsPass(sl::Feature a_feature, const sl::ViewportHandle& a_viewport,
-		ID3D11Resource* a_colorIn, ID3D11Resource* a_colorOut, ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
 		uint32_t a_renderWidth, uint32_t a_renderHeight, uint32_t a_outputWidth, uint32_t a_outputHeight,
 		float a_jitterX, float a_jitterY, bool& a_outputReady, bool& a_skipped, cs_SetOptions a_options);
 

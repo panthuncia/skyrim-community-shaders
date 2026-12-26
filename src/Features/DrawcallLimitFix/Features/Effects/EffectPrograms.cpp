@@ -26,8 +26,6 @@ namespace DCLF::Features::Effects
 			.name = "Effect",
 			.keyName = "effect",
 			.sourcePath = "Data/Shaders/Effect.hlsl",
-			.nativeNote = "effect meshes are not drawn",
-			.stages = Api::ProgramStages::VertexPixel,
 			.build = Api::ProgramBuild::ForwardOrDecal,
 			.rowBlocks = false,
 			.rootViewsForwardOnly = true,

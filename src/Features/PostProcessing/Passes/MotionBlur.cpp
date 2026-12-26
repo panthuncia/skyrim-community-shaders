@@ -14,7 +14,7 @@ namespace PostChain
 {
 	namespace
 	{
-		constexpr DXGI_FORMAT kGridFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;  // MotionBlur::CheckAndResizeResources' grid textures
+		constexpr DXGI_FORMAT kGridFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 		constexpr UINT kGrid = MotionBlur::FixedGridSize;
 		constexpr std::uint32_t kGridGroups = (kGrid + 7) >> 3;
 
@@ -38,15 +38,7 @@ namespace PostChain
 
 		D3D11_TEXTURE2D_DESC GridDesc(UINT a_height, UINT a_width = kGrid)
 		{
-			D3D11_TEXTURE2D_DESC desc{};
-			desc.Width = a_width;
-			desc.Height = a_height;
-			desc.MipLevels = 1;
-			desc.ArraySize = 1;
-			desc.Format = kGridFormat;
-			desc.SampleDesc = { 1, 0 };
-			desc.Usage = D3D11_USAGE_DEFAULT;
-			desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+			CD3D11_TEXTURE2D_DESC desc(kGridFormat, a_width, a_height, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 			return desc;
 		}
 
@@ -59,7 +51,7 @@ namespace PostChain
 
 			void Commit(const CommitContext& a_commit, PostProcessFeature& a_feature) override
 			{
-				// The target resolution is the full texture size, as UpdateConstantBuffers.
+				// The target resolution is the full texture size.
 				const auto constants = static_cast<MotionBlur&>(a_feature).Constants(size);
 				a_commit.Write(reduction, constants.reduction);
 				a_commit.Write(blur, constants.blur);
@@ -73,8 +65,7 @@ namespace PostChain
 
 		/**
 		* @brief Velocity reductions into a 20 x 20 grid, its neighbour max, then the blur.
-		* The horizontal grid is declared on the display size. It is History: once the dispatches follow the dynamic size again,
-		* the rows below it carry over across frames.
+		* The horizontal grid is declared on the display size.
 		*/
 		class MotionBlurEffect final : public Effect
 		{
@@ -83,7 +74,7 @@ namespace PostChain
 			{
 				using namespace RenderGraph::Frame;
 				// One texel while the effect is off (the existence rule), so it holds no memory then.
-				horizontal = DeclareTexture2D("PostProcessing::MotionBlur::Horizontal", DependsOn(Vars::DisplaySize()), [](const Inputs& a_in) { return GridDesc((std::max)(a_in.Get(Vars::DisplaySize()).height, 1u)); }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::History }, ExistsWhen(a_feature.enabled));
+				horizontal = DeclareTexture2D("PostProcessing::MotionBlur::Horizontal", DependsOn(Vars::DisplaySize()), [](const Inputs& a_in) { return GridDesc((std::max)(a_in.Get(Vars::DisplaySize()).height, 1u)); }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient }, ExistsWhen(a_feature.enabled));
 			}
 
 			const char* Update(PostProcessFeature&, std::vector<std::uint64_t>&) override

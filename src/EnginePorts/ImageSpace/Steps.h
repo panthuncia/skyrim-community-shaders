@@ -1,8 +1,7 @@
 #pragma once
 
 // Step groups: what the world, post chain, start and menu steps share. A step is one engine ImageSpace effect draw as a CS pass,
-// held by a CS stage. The engine's draw is withheld and its hook stages the constants for the pass; a native step stages rows CS
-// computed instead (StepSource.h).
+// held by a CS stage. CS computes its rows and stages them for the pass (StepSource.h).
 
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
@@ -271,9 +270,6 @@ namespace RenderGraph::Engine::ImageSpace
 		* that holds the client: a hook's draws run at the next tap of whichever stage that is.
 		*/
 		Frame::Held<Build> Held(std::size_t a_part, Anchor a_anchor = Anchor::Count) const { return clients[a_part].Held(a_anchor); }
-
-		/** @brief The newest build, or null. For what is not drawn by a held build, such as the hooks' scopes. Render thread. */
-		std::shared_ptr<const Build> Newest() const { return builds.empty() ? nullptr : builds.back().build; }
 
 		/**
 		* @brief Whether the newest written variables, or the adopted revision's, give another key than a_key (null: any key). The

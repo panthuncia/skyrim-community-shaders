@@ -127,7 +127,7 @@ namespace SceneRenderer::Draws
 				constants.hzbIndex = a_recording.Index(a_bindings.hzb);
 			SetLatchWords(constants, *a_frame.latch, a_recording.Run());
 			auto& commands = a_recording.Commands();
-			commands.BindLayout(a_frame.program->layout->GetHandle());
+			commands.BindLayout(a_frame.program->Layout(a_recording));
 			commands.BindPipeline(a_frame.program->Pipeline(a_recording));
 			commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, DCLF::Features::Grass::kGrassCullConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
 			const auto grid = ::RenderGraph::LinearGroups(a_frame.groups);
@@ -201,7 +201,7 @@ namespace SceneRenderer::Draws
 			constants.meshesIndex = a_recording.Index(a_bindings.meshes);
 			constants.drawsIndex = a_recording.Index(a_bindings.draws);
 			auto& commands = a_recording.Commands();
-			commands.BindLayout(a_frame.program->layout->GetHandle());
+			commands.BindLayout(a_frame.program->Layout(a_recording));
 			commands.BindPipeline(a_frame.program->Pipeline(a_recording));
 			commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, DCLF::Features::Grass::kGrassArgsConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
 			commands.Dispatch(a_frame.groups, 1, 1);
@@ -221,6 +221,7 @@ namespace SceneRenderer::Draws
 	{
 		std::shared_ptr<const ComputeProgram> program;
 		DCLF::Features::Grass::GrassIndicesConstants constants{};
+		bool counted = false;  // true when the draws view is bound
 	};
 
 	/**
@@ -239,7 +240,8 @@ namespace SceneRenderer::Draws
 			GrassIndicesBindings bindings{};
 			bindings.meshes = a_builder.ShaderResource(*tables->meshes).View();
 			bindings.arena = a_builder.UnorderedAccess(*tables->indexArena).View();
-			bindings.draws = a_builder.UnorderedAccess(tables->draws).View();
+			if (tables->counts)
+				bindings.draws = a_builder.UnorderedAccess(tables->draws).View();
 			return bindings;
 		}
 
@@ -253,6 +255,7 @@ namespace SceneRenderer::Draws
 				return prepared;
 			prepared.program = tables->copyIndices;
 			prepared.constants.meshSlots = static_cast<std::uint32_t>(meshes);
+			prepared.counted = tables->counts != nullptr;
 			return prepared;
 		}
 
@@ -263,9 +266,10 @@ namespace SceneRenderer::Draws
 			auto constants = a_frame.constants;
 			constants.meshesIndex = a_recording.Index(a_bindings.meshes);
 			constants.arenaIndex = a_recording.Index(a_bindings.arena);
-			constants.drawsIndex = a_recording.Index(a_bindings.draws);
+			if (a_frame.counted)
+				constants.drawsIndex = a_recording.Index(a_bindings.draws);
 			auto& commands = a_recording.Commands();
-			commands.BindLayout(a_frame.program->layout->GetHandle());
+			commands.BindLayout(a_frame.program->Layout(a_recording));
 			commands.BindPipeline(a_frame.program->Pipeline(a_recording));
 			commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, DCLF::Features::Grass::kGrassIndicesConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
 			commands.Dispatch(constants.meshSlots, 1, 1);

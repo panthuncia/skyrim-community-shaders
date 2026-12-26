@@ -333,7 +333,8 @@ namespace DCLF::Features::RayScene
 			/** @brief Evaluates every slot whose tables changed since the last build. */
 			void Follow(const SceneTables& a_tables, std::uint32_t a_generation)
 			{
-				// The room index, the extras block and the shadow keys are not in Classify's rules.
+				// Classify reads neither the room index nor the extras block. It reads the shadow technique (BlendsBones), but the
+				// object's flags change with that.
 				constexpr std::uint32_t kCauses = kChangeAll & ~(kChangeAncestorValue | kChangeExtras | kChangeShadow);
 				const std::size_t slots = a_tables.objects.size();
 				const bool every = !changes.Continues(a_tables.changeLog, a_generation) || !geometryChanges.Continues(a_tables.geometryLog, a_generation) || rows.size() > slots;

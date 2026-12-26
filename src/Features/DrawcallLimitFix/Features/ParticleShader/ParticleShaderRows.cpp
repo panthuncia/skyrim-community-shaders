@@ -59,25 +59,15 @@ namespace DCLF::Features::ParticleShader
 			float vParams = 0.0f;
 		};
 
-		template <class T>
-		T Field(const void* a_base, std::size_t a_offset)
-		{
-			T value;
-			std::memcpy(&value, static_cast<const std::byte*>(a_base) + a_offset, sizeof(T));
-			return value;
-		}
-
-		const void* At(const Engine::Offset& a_offset) { return reinterpret_cast<const void*>(REL::Offset(a_offset).address()); }
-
 		void CaptureGlobals(float* a_out)
 		{
 			CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
-			const auto width = Field<std::uint32_t>(At(Address::kScreenWidth), 0);
-			const auto height = Field<std::uint32_t>(At(Address::kScreenHeight), 0);
-			const auto scale = Field<float>(At(Address::kParticleScale), 0);
+			const auto width = Engine::Global<std::uint32_t>(Address::kScreenWidth);
+			const auto height = Engine::Global<std::uint32_t>(Address::kScreenHeight);
+			const auto scale = Engine::Global<float>(Address::kParticleScale);
 			a_out[0] = 1.0f / scale;
 			a_out[1] = height ? (static_cast<float>(width) / static_cast<float>(height)) / scale : 0.0f;
-			a_out[2] = Field<float>(At(Address::kVParams), 0);
+			a_out[2] = Engine::Global<float>(Address::kVParams);
 			a_out[3] = 1.0f;
 		}
 
@@ -119,13 +109,13 @@ namespace DCLF::Features::ParticleShader
 		}
 
 		/** @brief Whether the particles lie in world space: the geometry's world does not carry them. */
-		bool WorldSpace(const Snapshots::Slot& a_slot) { return Field<std::uint8_t>(a_slot.property.data(), 0x88 - kPropertyStart) != 0; }
+		bool WorldSpace(const Snapshots::Slot& a_slot) { return Engine::At<std::uint8_t>(a_slot.property.data(), 0x88 - kPropertyStart) != 0; }
 
 		/** @brief The header rows from the snapshot's property values, as SetupGeometry writes its constants. */
 		void WriteHeader(const Snapshots::Slot& a_slot, const FrameInput& a_input, float* a_rows)
 		{
-			const auto P = [&](std::size_t a_offset) { return Field<float>(a_slot.property.data(), a_offset - kPropertyStart); };
-			const auto U = [&](std::size_t a_offset) { return Field<std::uint32_t>(a_slot.property.data(), a_offset - kPropertyStart); };
+			const auto P = [&](std::size_t a_offset) { return Engine::At<float>(a_slot.property.data(), a_offset - kPropertyStart); };
+			const auto U = [&](std::size_t a_offset) { return Engine::At<std::uint32_t>(a_slot.property.data(), a_offset - kPropertyStart); };
 			const auto set = [&](std::uint32_t a_row, float a_x, float a_y, float a_z, float a_w) {
 				float* row = a_rows + a_row * 4;
 				row[0] = a_x;

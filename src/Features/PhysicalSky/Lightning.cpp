@@ -206,7 +206,7 @@ void SkyLightning::SelectSource(PhysicalSky& sky, const float4* positions)
 			index = i;
 			break;
 		}
-	logger::info("[PhysicalSky] lightning {}: query candidate {} of {}", generation, index, kCandidates);
+	logger::debug("[PhysicalSky] lightning {}: query candidate {} of {}", generation, index, kCandidates);
 	if (selected.w <= 0.f) {
 		pendingPhase = Phase::Idle;
 		nextEvent = time + std::clamp(60.0 / std::max(sky.settings.lightning.rate, 1.f), 0.1, 3.0);
@@ -289,7 +289,7 @@ void SkyLightning::PromoteSource(PhysicalSky& sky)
 	eventSeed = pendingSeed;
 	randomState = eventSeed;
 	BuildChannel(sky.cbData.zBottom);
-	logger::info("[PhysicalSky] lightning {}: seed {:08x}, source {:.0f} {:.0f} {:.0f}, ground {:.0f} {:.0f} {:.0f}, {}{}, {} segments", generation, eventSeed, source.x, source.y,
+	logger::debug("[PhysicalSky] lightning {}: seed {:08x}, source {:.0f} {:.0f} {:.0f}, ground {:.0f} {:.0f} {:.0f}, {}{}, {} segments", generation, eventSeed, source.x, source.y,
 		source.z, ground.x, ground.y, ground.z, grounded ? "ground strike" : "cloud discharge", cloudBase ? " from the base" : "", channel.size());
 	activeLane ^= 1u;
 	preparedFrames = pendingFrames;

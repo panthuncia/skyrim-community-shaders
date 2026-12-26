@@ -1,12 +1,12 @@
 // Block encoder for the terrain RVT bake, one thread per 4x4 block, z = slice. Bounding-box fit (van Waveren,
 // "Real-Time DXT Compression"): endpoints are the inset min/max on the block's diagonal; alpha uses the 8-value mode.
-// BC3 output: one block per uint4, alpha in xy, colour in zw. The graph build stores albedo as BC1 and height as BC4, one block per uint2.
+// BC3 output: one block per uint4, alpha in xy, colour in zw. Albedo is BC1 and height BC4, one block per uint2.
 
 #include "Common/OrgResources.hlsli"
 
 static const uint kBlocks = 36;  // (144 / 4) blocks per side
 
-// The graph build (C++: TerrainVTPasses) encodes a row of tiles at once: a texture per slice, tile t at x = 144 t, and
+// A run (C++: TerrainVTPasses) encodes a row of tiles at once: a texture per slice, tile t at x = 144 t, and
 // z = slice + 4 t. Tile t's blocks go to x = 36 t: the normals and RMAOS to Blocks' slices, albedo and height to SmallBlocks'.
 // Those textures hold the LOD land. The loaded land is layer t of Land, a slice per channel as RGBA8 (Lighting.hlsl,
 // DCLFTerrainBakePS), and covers the LOD land wherever it was drawn: where its albedo's alpha is set.

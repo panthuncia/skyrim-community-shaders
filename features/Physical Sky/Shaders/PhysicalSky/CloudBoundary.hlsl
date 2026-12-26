@@ -40,7 +40,7 @@ float2 FieldUv(float2 worldXY)
 BoundaryVertex vertexMain(uint vertexId : SV_VertexID, uint instanceId : SV_InstanceID)
 {
 	const uint rowLength = gridCellCount + 1u;
-	// Cell by cell, each as v, v + 1, next, v + 1, next + 1, next with next one row up (VolumetricClouds.cpp's index buffer).
+	// Cell by cell, each as v, v + 1, next, v + 1, next + 1, next with next one row up.
 	// The masks hold each corner's x and y step.
 	const uint cell = vertexId / 6u;
 	const uint corner = vertexId - cell * 6u;

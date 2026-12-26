@@ -113,10 +113,6 @@ public:
 	 * @param cell The cell to check.
 	 * @return True if the cell is an interior configured for sun and sky lighting with sunlight shadows.
 	 */
-	static bool IsInteriorWithSun(const RE::TESObjectCELL* cell);
-	/** @brief The same test from captured data: a_interior is "the TES has an interior cell", a_cellHasSun is CellHasSun of that cell. */
-	static bool IsInteriorWithSun(bool a_interior, bool a_cellHasSun);
-	/** @brief Whether a cell carries the interior, sky, sky lighting and sunlight shadow flags. */
 	static bool CellHasSun(const RE::TESObjectCELL* cell);
 
 	/** @brief Interior Sun's snapshot block: the TES's interior cell and its flags, captured on the game thread. */
@@ -124,8 +120,7 @@ public:
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::InteriorSun;
 
-		bool interior = false;         // the TES has an interior cell
-		bool cellHasSun = false;       // CellHasSun of that cell
+		bool cellHasSun = false;       // CellHasSun of the TES's interior cell
 		bool unculledCasters = false;  // Settings::ForceDoubleSidedRendering
 		// The settings of the same names, for the window entry maps.
 		bool windows = false;  // Settings::WindowShadows

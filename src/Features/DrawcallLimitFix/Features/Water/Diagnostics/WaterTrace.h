@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -46,7 +47,7 @@ namespace DCLF::Features::Water::Trace
 	/** @brief NormalsScroll0 and 1. */
 	using Scroll = std::array<std::array<float, 4>, 2>;
 
-	/** @brief What native's game half did with a world update's water (RenderGraph::Engine::Native::WaterEffects::Capture). */
+	/** @brief What the game half did with a world update's water (RenderGraph::Engine::Native::WaterEffects::Capture). */
 	enum class Outcome : std::uint8_t
 	{
 		NoSystem,    // no water system, or no water culler
@@ -56,9 +57,9 @@ namespace DCLF::Features::Water::Trace
 		Count
 	};
 
-	/** @brief Game thread, native, before the water update can run: the engine's state it decides by. */
+	/** @brief Game thread, before the water update can run: the engine's state it decides by. */
 	void BeforeUpdate();
-	/** @brief Game thread, native, after it: what was done for a_snapshot and the displacement steps it recorded. */
+	/** @brief Game thread, after it: what was done for a_snapshot and the displacement steps it recorded. */
 	void AfterUpdate(std::uint64_t a_snapshot, double a_gameTime, Outcome a_outcome, std::size_t a_displacementSteps);
 
 	/** @brief One material of the pool at a kick. The pointer is read inside OnKick only. */

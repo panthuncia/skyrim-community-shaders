@@ -4,7 +4,7 @@
 #include "Common/DeviceRef.hlsli"
 
 // Drawcall Limit Fix's vertex pulling: no DCLF pipeline has input assembly, so every DCLF vertex stage loads its vertex's attributes
-// itself, decoded as the engine's input layout for the vertex layout has them (VertexInput.cpp, BuildVertexElements). Its own header,
+// itself, decoded as the engine's input layout for the vertex layout has them. Its own header,
 // apart from the object rows (DCLFObjects.hlsli, which includes it), so that a draw family's stage that binds none of those rows and
 // declares its own push data (RunGrass.hlsl) can pull its vertices too.
 #if defined(DCLF_PULLED) || defined(DCLF_PULLED_VERTICES)
@@ -48,15 +48,14 @@ void DCLFStreamsAt(uint a_index, inout DCLFStream a_first, inout DCLFStream a_se
 }
 
 // Whether the draw's vertex layout has attribute a_attribute (BSGraphics::Vertex::Attribute) in either stream (bit 44 + a or
-// 54 + a). The input assembler reads an attribute the layout lacks as (0, 0, 0, 1) (VertexInput.cpp, BuildVertexElements gives it no
-// element), so the decoders below return that without a load: nothing is read through a stream the attribute is not in.
+// 54 + a). The input assembler reads an attribute the layout lacks as (0, 0, 0, 1), so the decoders below return that without a
+// load: nothing is read through a stream the attribute is not in.
 bool DCLFHasAttribute(uint a_attribute) { return ((DCLFDrawVertexLayout.y >> (12 + a_attribute)) & 0x401u) != 0; }
 
 // The ref of attribute a_attribute (BSGraphics::Vertex::Attribute) of the streams' vertex (DCLFStreamsAt): its stream as the
 // layout flags it (bit 44 + a in stream 0, else bit 54 + a), and its offset the layout's nibble times four, except the position's (0).
-// As the engine's input layout for the vertex layout has them (VertexInput.cpp, BuildVertexElements). The nibble is bits 4a + 4 of the
-// 64-bit layout: from the land data's (7) on it is in the high word, and a 32-bit shift by 32 or more wraps (masked to five bits), which
-// read the land blend weights at the vertex size's nibble, the next vertex's position.
+// The nibble is bits 4a + 4 of the 64-bit layout: from the land data's (7) on it is in the high word, where a 32-bit shift by 32 or
+// more would wrap and read another attribute's nibble.
 DeviceRef DCLFAttribute(uint a_attribute, DCLFStream a_first, DCLFStream a_second)
 {
 	const bool first = ((DCLFDrawVertexLayout.y >> (12 + a_attribute)) & 1) != 0;
@@ -81,8 +80,8 @@ float4 DCLFUnorm4(uint a_word)
 }
 float2 DCLFHalf2(uint a_word) { return float2(f16tof32(a_word), f16tof32(a_word >> 16)); }
 
-// Attribute a_attribute of the streams' vertex (DCLFStreamsAt) in its input layout element's format (VertexInput.cpp,
-// BuildVertexElements), a_offset bytes into the attribute for its second element (BLENDINDICES, TEXCOORD3), or the input assembler's
+// Attribute a_attribute of the streams' vertex (DCLFStreamsAt) in its input layout element's format, a_offset bytes into the
+// attribute for its second element (BLENDINDICES, TEXCOORD3), or the input assembler's
 // (0, 0, 0, 1) where the layout lacks it (DCLFHasAttribute). An `if`, not `?:`: HLSL 2018's conditional evaluates both sides, and the
 // load would run anyway.
 float4 DCLFPullFloat4(uint a_attribute, DCLFStream a_first, DCLFStream a_second)  // R32G32B32A32_FLOAT

@@ -2,70 +2,27 @@
 // and the graph extension that puts each stage's passes into its builds.
 
 // volk must precede every Vulkan header in this translation unit.
-#include "Snapshot/Holders.h"
 #include <rhi_interop_vulkan.h>
 
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameAnchorsInternal.h"
 #include "RenderGraph/FrameClock.h"
 
-#include "EnginePorts/LoadingScreen/LoadingScreen.h"
-#include "EnginePorts/Targets/EngineTargetSet.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
-#include "Globals.h"
 #include "RenderGraph/BuildManager.h"
-#include "RenderGraph/ExternalWork.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/DeclareRegistration.h"
-#include "RenderGraph/Frame/EpochRecordings.h"
-#include "RenderGraph/Frame/FrameDescription.h"
-#include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/Frame/Recipe.h"
-#include "RenderGraph/Frame/RecipeTable.h"
-#include "RenderGraph/Frame/Revision.h"
-#include "RenderGraph/Frame/RevisionRecordings.h"
-#include "RenderGraph/FrameStaging.h"
-#include "RenderGraph/GraphResources.h"
-#include "RenderGraph/ImageImport.h"
-#include "RenderGraph/ImageRegistry.h"
-#include "RenderGraph/PublishedResources.h"
-#include "RenderGraph/RenderGraphRuntime.h"
-#include "RenderGraph/RunGate.h"
-#include "RenderGraph/SharedConstants.h"
-#include "Snapshot/EngineReads.h"
-#include "Utils/Hash.h"
+#include "Snapshot/Holders.h"
 
-#include <DirectXTex.h>
 #include <OpenRenderGraph/Host/GraphHostClass.h>
-#include <Render/LatchBlock.h>
-#include <Render/PassExecutionContext.h>
-#include <Render/PreparedPass.h>
 #include <Render/RenderGraph/RenderGraph.h>
-#include <Render/RunReadback.h>
 #include <RenderPasses/Base/RenderGraphPass.h>
 
-#include <Resources/ExternalTextureResource.h>
-#include <Resources/PixelBuffer.h>
-#include <Resources/TextureDescription.h>
-#include <Resources/VersionedTexture.h>
-#include <rhi_helpers.h>
-#include <unordered_set>
-
 #include <algorithm>
-#include <array>
-#include <atomic>
 #include <bit>
-#include <chrono>
-#include <condition_variable>
-#include <map>
-#include <mutex>
-#include <optional>
 #include <set>
 #include <source_location>
-#include <thread>
-#include <typeindex>
 
 namespace FrameAnchors
 {
@@ -137,17 +94,6 @@ namespace FrameAnchors
 				if (IndexOf(pass.anchor) < kAnchors)
 					mask |= 1u << IndexOf(pass.anchor);
 			return mask;
-		}
-
-		/** @brief Closes a departed registration's gates at every run until its stages are rebuilt without it. a_kept belongs to the replacement. */
-		void RetireGates(State& a_state, const ClientDesc& a_client, const std::vector<std::shared_ptr<RenderGraph::RunGate>>& a_kept = {})
-		{
-			std::vector<std::shared_ptr<RenderGraph::RunGate>> gates;
-			for (const auto& gate : a_client.gates)
-				if (gate && std::ranges::find(a_kept, gate) == a_kept.end())
-					gates.push_back(gate);
-			if (!gates.empty())
-				a_state.retired.push_back({ std::move(gates), StagesHolding(a_client), a_state.serial });
 		}
 
 		/** @brief A stage's graph failed to build. Stops the game, naming the clients of the build that are still registered. Render thread. */
@@ -452,12 +398,6 @@ namespace FrameAnchors
 
 		std::uint32_t EpochOfDeclared(std::uint32_t a_declared) { return RenderGraphRuntime::EpochOf(declaredInfo[a_declared].segment); }
 
-		/** @brief The rows a client's passes carry, a bit each. */
-		std::array<std::uint64_t, 4> RowsOf(const ClientDesc& a_client)
-		{
-			return a_client.passRows;
-		}
-
 		/** @brief A client's part of a key, whether it is present and which rows. */
 		std::pair<bool, std::array<std::uint64_t, 4>> KeyPart(const BuildKey* a_key, const ClientDesc& a_client, std::size_t a_hint)
 		{
@@ -527,28 +467,6 @@ namespace FrameAnchors
 			if (!a_key || a_key->all)
 				return true;
 			return std::ranges::any_of(a_clients, [&](const auto& a_client) { return !a_key->Find(a_client.get()); });
-		}
-
-		RetiredTextures& Retired()
-		{
-			// Never destroyed: entries let go of their textures during static destruction too.
-			static auto* retired = new RetiredTextures;
-			return *retired;
-		}
-
-		/** @brief Render thread. Releases the D3D11 textures dropped since the last call once D3D11 is done with them. */
-		void ServiceRetiredTextures()
-		{
-			auto& retired = Retired();
-			if (!retired.any.load(std::memory_order_acquire))
-				return;
-			auto textures = std::make_shared<std::vector<winrt::com_ptr<ID3D11Texture2D>>>();
-			{
-				const std::lock_guard lock(retired.mutex);
-				textures->swap(retired.textures);
-				retired.any.store(false, std::memory_order_release);
-			}
-			RenderGraphRuntime::Get().ReleaseAfterGpu(std::move(textures));
 		}
 
 		State& Anchors()
@@ -661,12 +579,6 @@ namespace FrameAnchors
 					epochs.push_back(EpochOfDeclared(d));
 			if (!epochs.empty())
 				RenderGraph::Builds::Ask({ .epochs = std::move(epochs), .structural = a_structural }, fmt::format("frame anchors: {}", a_reason));
-		}
-
-		/** @brief Retired gates whose stages' graphs were all built without their passes are let go. */
-		void PruneRetired(State& a_state)
-		{
-			std::erase_if(a_state.retired, [&](const RetiredGates& a_retired) { return StagesBuiltSince(a_state, a_retired.stages, a_retired.serial); });
 		}
 
 		/** @brief StagesHolding, cached per registration. Render thread. */
@@ -796,8 +708,6 @@ namespace FrameAnchors
 		}
 		Publish(state);
 		existing->serial = state.serial;  // its passes and resources, as of the snapshot just published
-		if (replaced)
-			RetireGates(state, *replaced, existing->desc->gates);
 		{
 			const RenderGraph::Frame::Boundary::Change change(existing->desc->id, replaced ? "register again" : "register", a_where);
 			Rebuild(state, stages, fmt::format("client '{}' registered{}", existing->desc->id, replaced ? " again" : ""));
@@ -836,7 +746,6 @@ namespace FrameAnchors
 		const auto desc = existing->desc;
 		state.clients.erase(existing);
 		Publish(state);
-		RetireGates(state, *desc);
 		const RenderGraph::Frame::Boundary::Change change(desc->id, "unregister", a_where);
 		Rebuild(state, stages, fmt::format("client '{}' unregistered", desc->id));
 	}
@@ -855,7 +764,7 @@ namespace FrameAnchors
 		const auto waiting = [&] { return std::ranges::count_if(state.clients, [&](Client& a_client) { return WaitsToJoin(state, a_client); }); };
 		if (waiting() == 0)
 			return true;
-		// Before the first world frame the graphs are built here. After it they build off the render thread and clients join at attach.
+		// Before the first present the graphs are built here. After it they build off the render thread and clients join at attach.
 		const bool builtNow = runtime.BuildSetupGraphs(a_caller);
 		const auto left = waiting();
 		if (left == 0)
@@ -903,13 +812,6 @@ namespace FrameAnchors
 
 	namespace
 	{
-		[[maybe_unused]] const bool g_anchorRetiredHolders = ::Snapshot::Holders::Register({ .name = "RenderGraph.FrameAnchors.RetiredGates", .bound = ::Snapshot::Holders::Bound::Frame, .side = ::Snapshot::Holders::Side::Render, .count = [] {
-																								std::size_t gates = 0;
-																								for (const auto& retired : detail::Anchors().retired)
-																									gates += retired.gates.size();
-																								return ::Snapshot::Holders::Count{ .items = gates };
-																							},
-			.holds = "a run gate of a registration that left the graphs, kept while older graphs replay its passes" });
 		[[maybe_unused]] const bool g_anchorImportHolders = ::Snapshot::Holders::Register({ .name = "RenderGraph.FrameAnchors.Imports", .bound = ::Snapshot::Holders::Bound::Process, .side = ::Snapshot::Holders::Side::Render, .count = [] { return ::Snapshot::Holders::Count{ .items = detail::Anchors().imports.size() }; }, .limit = "one per engine image a client imports", .holds = "an engine import shared by the stage graphs" });
 		[[maybe_unused]] const bool g_anchorClientHolders = ::Snapshot::Holders::Register({ .name = "RenderGraph.FrameAnchors.Clients", .bound = ::Snapshot::Holders::Bound::Process, .side = ::Snapshot::Holders::Side::Render, .count = [] { return ::Snapshot::Holders::Count{ .items = detail::Anchors().clients.size() }; }, .limit = "one per registered client", .holds = "a registered graph client and its passes" });
 	}

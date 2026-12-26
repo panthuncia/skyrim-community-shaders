@@ -8,6 +8,7 @@
 #include "Snapshot/EngineReads.h"
 #include "State.h"
 #include "Utils/FileSystem.h"
+#include "Utils/Format.h"
 
 #include <Psapi.h>
 
@@ -85,12 +86,6 @@ namespace Diagnostics::Sections
 			return fmt::format("{}.{}.{}.{}", HIWORD(info->dwFileVersionMS), LOWORD(info->dwFileVersionMS), HIWORD(info->dwFileVersionLS), LOWORD(info->dwFileVersionLS));
 		}
 
-		std::string Lower(std::string a_text)
-		{
-			std::ranges::transform(a_text, a_text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-			return a_text;
-		}
-
 		/** @brief The loaded DLLs, with game-folder paths shown relative. */
 		std::string Modules()
 		{
@@ -102,14 +97,14 @@ namespace Diagnostics::Sections
 			modules.resize(std::min<std::size_t>(modules.size(), needed / sizeof(HMODULE)));
 			wchar_t exe[MAX_PATH]{};
 			GetModuleFileNameW(nullptr, exe, MAX_PATH);
-			const auto gameDir = Lower(Util::PathHelpers::ToUtf8(std::filesystem::path(exe).parent_path())) + "\\";
+			const auto gameDir = Util::ToLower(Util::PathHelpers::ToUtf8(std::filesystem::path(exe).parent_path())) + "\\";
 			std::vector<std::string> lines;
 			for (auto module : modules) {
 				wchar_t path[MAX_PATH]{};
 				if (!GetModuleFileNameW(module, path, MAX_PATH))
 					continue;
 				auto text = Util::PathHelpers::ToUtf8(path);
-				if (Lower(text).starts_with(gameDir))
+				if (Util::ToLower(text).starts_with(gameDir))
 					text = text.substr(gameDir.size());
 				lines.push_back(fmt::format("{}  {}", text, FileVersion(path)));
 			}

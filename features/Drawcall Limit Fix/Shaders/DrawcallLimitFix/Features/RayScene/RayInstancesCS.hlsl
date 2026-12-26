@@ -13,6 +13,8 @@
 #include "Common/DeviceRef.hlsli"
 #include "Common/LinearDispatch.hlsli"
 #include "Common/RayScene.hlsli"
+#include "DrawcallLimitFix/Features/RayScene/RayInstance.hlsli"
+#include "SceneRenderer/FadeRoots.hlsli"
 
 // Must match InstanceConstants in RayPasses.cpp.
 cbuffer InstanceConstants : register(b0)
@@ -50,45 +52,6 @@ struct Row
 	uint Swaying;        // the geometry's index plus one of a rigid tree's own mesh, or 0
 };
 
-// Must match FadeNodeState and FadeRootStatic in Records.h.
-struct FadeNodeState
-{
-	uint Flags;
-	float CurrentFade;
-	float SnapRadius;
-	int LastVisible;
-	float AmountFade;
-	float Metric;
-	float PreviousMetric;
-	float Blend;
-	uint Levels;
-	uint Generation;
-	uint Verdict;
-	uint Frame;
-};
-struct FadeRootStatic
-{
-	FadeNodeState Initial;
-	float Radius;
-	float FadeAmount;
-	float NearDistance;
-	float FarDistance;
-	uint Object;
-	uint Bits;
-	float LodScale;
-	uint Generation;
-};
-static const uint kFadeVerdictServiced = 1u << 2;
-static const uint kFadeVerdictDrawn = 1u << 3;
-
-// The APIs' instance layout.
-struct Instance
-{
-	float4 Transform[3];
-	uint IdAndMask;
-	uint ContributionAndFlags;
-	uint2 Structure;
-};
 
 // Must match MeshRow in RayRegistry.h.
 struct Mesh
@@ -119,17 +82,6 @@ static const uint kCutout = 1u << 30;
 static const uint kTwoSided = 1u << 31;
 static const uint kVertexAlpha = 1u << 23;
 static const uint kMaterialSlotMask = 0x007FFFFF;
-
-static const uint kInstanceCullDisable = 1u << 0;
-static const uint kInstanceFrontCounterClockwise = 1u << 1;
-static const uint kInstanceForceNonOpaque = 1u << 3;
-
-static const uint kActiveInstancesWord = 5;
-static const uint kMissingInstancesWord = 6;
-static const uint kWaitingInstancesWord = 7;
-static const uint kMovingInstancesWord = 10;
-static const uint kSurfacesActiveWord = 16;
-static const uint kSurfacesMissingWord = 24;
 
 static const uint kMaterialRowBytes = 1024;
 static const uint kMaterialRowTexcoord = 32;
@@ -199,6 +151,11 @@ bool FadedOut(Row a_row, float3 a_fadeNode, out bool a_fading)
 			frame[9] = ObjectsIndex;
 			frame[11] = RangesIndex;
 			frame[12] = PartsIndex;
+			// The structure has one instance at least. Without objects nothing below writes it, and it may name an ended world's.
+			if (ObjectCount == 0) {
+				RWStructuredBuffer<Instance> first = ResourceDescriptorHeap[InstancesIndex];
+				first[0] = (Instance)0;
+			}
 		}
 		return;
 	}

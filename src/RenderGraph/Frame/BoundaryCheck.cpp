@@ -111,7 +111,7 @@ namespace RenderGraph::Frame::Boundary
 		org::VersionedResource::SetAdoptionObserver(&OnAdoption);
 		logger::info(
 			"[ORG] boundary: versions adopted, builds attached, clients registered and builds requested inside the frame, outside its "
-			"adoption point, are tap errors (rule R1)");
+			"adoption point, are tap errors");
 	}
 
 	void NoteAttach(std::string_view a_epoch)

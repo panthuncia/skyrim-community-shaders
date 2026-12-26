@@ -11,6 +11,7 @@
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
+#include <ORGModuleServices/Buffers/RangeAllocator.h>
 #include <ankerl/unordered_dense.h>
 
 #include <algorithm>
@@ -27,16 +28,13 @@ namespace DCLF::Features::Faces
 
 		struct FaceShapes
 		{
-			// Keys are valid for this walk only. The captured recordId lasts.
-			ankerl::unordered_dense::map<const RE::NiNode*, std::shared_ptr<const FaceSnapshots::HeadView>> capturedFaceHeads;
 			struct FaceRegion
 			{
 				std::uint32_t first = 0, count = 0;
 			};
 			using FaceRegions = ankerl::unordered_dense::map<const RE::BSGeometry*, FaceRegion>;
-			using FaceRegionFree = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
 			FaceRegions faceRegions;
-			FaceRegionFree faceRegionFree;  // (first, count), sorted, coalesced
+			org::buffers::FreeRuns faceRegionFree;
 			std::uint32_t faceRegionTop = 0;
 			ankerl::unordered_dense::map<const RE::NiNode*, std::vector<RE::BSGeometry*>> faceHeads;
 			std::vector<const RE::NiNode*> facePublished, faceStale;
@@ -57,23 +55,7 @@ namespace DCLF::Features::Faces
 				// Retire rather than free, since an installed publication's streams may still name it.
 				if (region.count)
 					a_context.RetireRange(region.first, region.count);
-				region = {};
-				for (auto it = a_state.faceRegionFree.begin(); it != a_state.faceRegionFree.end(); ++it) {
-					if (it->second < a_vertexCount)
-						continue;
-					region.first = it->first;
-					region.count = a_vertexCount;
-					it->first += a_vertexCount;
-					it->second -= a_vertexCount;
-					if (it->second == 0)
-						a_state.faceRegionFree.erase(it);
-					break;
-				}
-				if (!region.count) {
-					region.first = a_state.faceRegionTop;
-					region.count = a_vertexCount;
-					a_state.faceRegionTop += a_vertexCount;
-				}
+				region = { org::buffers::AllocateRange(a_state.faceRegionFree, a_state.faceRegionTop, a_vertexCount), a_vertexCount };
 			}
 			return region.first;
 		}
@@ -97,8 +79,7 @@ namespace DCLF::Features::Faces
 				return;
 			}
 			a_state.faceHeads.erase(it);
-			if (FaceSnapshots::Enabled())
-				FaceSnapshots::Get().Release(head);
+			FaceSnapshots::Get().Release(head);
 		}
 
 		// Existing streams take a new snapshot in place. Shapes that are waiting, mismatched or under a stale head are rewritten.
@@ -120,8 +101,6 @@ namespace DCLF::Features::Faces
 				const auto it = a_state.faceHeads.find(head);
 				if (it == a_state.faceHeads.end())
 					continue;
-				std::shared_ptr<const FaceSnapshots::HeadView> headView;
-				bool headTaken = false;
 				for (auto* geometry : it->second) {
 					const auto entry = a_context.TrackedWriteOf(geometry);
 					if (!entry.tracked)
@@ -142,14 +121,8 @@ namespace DCLF::Features::Faces
 						++a_scheduling.written;
 						continue;
 					}
-					if (!headTaken) {
-						headTaken = true;
-						if (auto snapshot = snapshots.HeadSnapshot(*head); snapshot.recordId && snapshot.generation && snapshot.owner)
-							headView = std::make_shared<const FaceSnapshots::HeadView>(std::move(snapshot));
-					}
 					stream.vertices = view.positions;
 					stream.generation = view.generation;
-					stream.group = headView && headView->generation == view.generation && headView->owner == view.owner ? headView : nullptr;
 					stream.owner = std::move(view.owner);
 					++tables.streamStamp;
 					++a_scheduling.updated;
@@ -162,16 +135,13 @@ namespace DCLF::Features::Faces
 		void WalkBegun(const Api::CoordinatorComponentContext& a_context)
 		{
 			auto& state = a_context.State<FaceShapes>();
-			state.capturedFaceHeads.clear();
-			if (FaceSnapshots::Enabled()) {
-				FaceSnapshots::Get().BeginWalk(state.facePublished, state.faceStale);
-				std::vector<RE::NiRefObject*> released;
-				FaceSnapshots::Get().TakeReleased(released);
-				for (auto* object : released) {
-					RE::NiPointer<RE::NiRefObject> reference(object);
-					object->DecRefCount();  // drop the count TakeReleased handed over, which the NiPointer now holds
-					a_context.HandBack(std::move(reference));
-				}
+			FaceSnapshots::Get().BeginWalk(state.facePublished, state.faceStale);
+			std::vector<RE::NiRefObject*> released;
+			FaceSnapshots::Get().TakeReleased(released);
+			for (auto* object : released) {
+				RE::NiPointer<RE::NiRefObject> reference(object);
+				object->DecRefCount();  // drop the count TakeReleased handed over, which the NiPointer now holds
+				a_context.HandBack(std::move(reference));
 			}
 		}
 
@@ -219,22 +189,6 @@ namespace DCLF::Features::Faces
 				state.faceRegions.erase(it);
 			}
 			tables.streamRowsReleased.clear();
-			auto& faceRegionFree = state.faceRegionFree;
-			std::sort(faceRegionFree.begin(), faceRegionFree.end());
-			std::size_t out = 0;
-			for (std::size_t i = 0; i < faceRegionFree.size(); ++i) {
-				if (out && faceRegionFree[out - 1].first + faceRegionFree[out - 1].second == faceRegionFree[i].first)
-					faceRegionFree[out - 1].second += faceRegionFree[i].second;
-				else
-					faceRegionFree[out++] = faceRegionFree[i];
-			}
-			faceRegionFree.resize(out);
-			if (!faceRegionFree.empty() && faceRegionFree.back().first + faceRegionFree.back().second == state.faceRegionTop) {
-				state.faceRegionTop = faceRegionFree.back().first;
-				faceRegionFree.pop_back();
-			}
-			if (FaceSnapshots::Enabled())
-				FaceSnapshots::Get().EndWalk();
 		}
 
 		void Reset(const Api::CoordinatorComponentContext& a_context)
@@ -253,7 +207,8 @@ namespace DCLF::Features::Faces
 
 		void Recycled(const Api::CoordinatorComponentContext& a_context, std::uint32_t a_first, std::uint32_t a_count)
 		{
-			a_context.State<FaceShapes>().faceRegionFree.push_back({ a_first, a_count });
+			auto& state = a_context.State<FaceShapes>();
+			org::buffers::ReturnRange(state.faceRegionFree, state.faceRegionTop, a_first, a_count);
 		}
 
 		void Listed(const Api::CoordinatorComponentContext& a_context, const Api::EntryWrite& a_write)
@@ -308,38 +263,23 @@ namespace DCLF::Features::Faces
 
 		void Streamed(const Api::CoordinatorComponentContext& a_context, std::uint32_t a_slot, Api::EntryWrite& a_write)
 		{
-			auto& state = a_context.State<FaceShapes>();
-			std::shared_ptr<const FaceSnapshots::HeadView> headView;
-			const RE::NiNode* head = a_write.source;
-			if (head) {
-				auto [headEntry, inserted] = state.capturedFaceHeads.try_emplace(head);
-				if (inserted) {
-					auto snapshot = FaceSnapshots::Get().HeadSnapshot(*head);
-					if (snapshot.recordId && snapshot.generation && snapshot.owner)
-						headEntry->second = std::make_shared<const FaceSnapshots::HeadView>(std::move(snapshot));
-				}
-				headView = headEntry->second;
-			}
-			if (headView && (headView->generation != a_write.generation || headView->owner != a_write.owner))
-				headView.reset();
 			a_context.tables.SetStreamRow(a_slot, { .object = a_slot,
 													  .first = a_write.region,
 													  .count = a_write.vertexCount,
 													  .generation = a_write.generation,
 													  .vertices = a_write.positions,
 													  .owner = a_write.owner,
-													  .group = std::move(headView),
 													  .source = &a_write.geometry });
 		}
 	}
 
-	void RegisterShapes(Api::InstallContext& a_context, bool a_taken)
+	void RegisterShapes(Api::InstallContext& a_context)
 	{
 		const auto component = a_context.RegisterCoordinatorComponent({ .name = "faces",
 			.make = &Make,
 			.walk = { .begun = &WalkBegun, .scheduling = &Scheduling, .ended = &WalkEnded },
 			.retirement = { .reset = &Reset, .forgot = &Forgot, .recycled = &Recycled },
-			.entryClass = { .follows = Api::EntryClass::DynamicShape, .takes = a_taken, .listed = &Listed, .resolve = &Resolve, .streamed = &Streamed } });
+			.entryClass = { .follows = Api::EntryClass::DynamicShape, .takes = true, .listed = &Listed, .resolve = &Resolve, .streamed = &Streamed } });
 		a_context.RegisterReportLines({ .name = "face publications", .point = Api::ReportPoint::SceneCoordinatorDelta, .component = component, .componentText = &DeltaLine });
 	}
 }

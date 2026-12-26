@@ -1,11 +1,6 @@
-// Main::RenderDepth, Main::RenderShadowMasks and Main::RenderFirstPersonView in native, driven by CS. See RenderDepth.h.
-// RenderDepth's order (AE 1.6.1170 0x1414ccb30, SE 1.5.97 0x1412e3520): the main depth bound with a clear and the colour targets unbound,
-// StartAccumulating of the depth accumulator (its pre-resolve, AE 106592), ClearItemsList and RenderFirstPersonView_End (DCLF's Z-prepass
-// point), the focus targets' stencil marks (one StartAccumulating each), the first-person block (cull, camera and node shift, its draw),
-// then the copy into kPOST_ZPREPASS_COPY. RenderShadowMasks (AE 0x1414cd600, SE 0x1412e3ac0): the clear colour, SetCameraData and the
-// current camera, the world's masks when the scene's shadows are on, the clear colours restored. RenderFirstPersonView (AE 0x1414cb6d0,
-// SE 0x1412e21a0): the depth range and targets set, the first-person accumulator rendered (DCLF's colour point) and finished, the sun
-// glare culled and drawn over first person (Sky's glare client), the sun's second occlusion query.
+// Main::RenderDepth, Main::RenderShadowMasks and Main::RenderFirstPersonView, driven by CS. See RenderDepth.h.
+// The engine's functions, AE 1.6.1170 and SE 1.5.97: RenderDepth 0x1414ccb30, 0x1412e3520; RenderShadowMasks 0x1414cd600, 0x1412e3ac0;
+// RenderFirstPersonView 0x1414cb6d0, 0x1412e21a0.
 
 #include "Features/DrawcallLimitFix/Native/RenderDepth.h"
 
@@ -70,20 +65,19 @@ namespace RenderGraph::Engine::Native
 
 	void RenderShadowMasks()
 	{
-		// The scene's shadows (SE 513204 / AE 390933), else a caster kept last frame (SE 528090 / AE 415035), runs the call's body.
+		// The scene's shadows (SE 513204 / AE 390933). For a caster kept last frame (SE 528090 / AE 415035) alone the engine enters the call and
+		// draws nothing.
 		const auto& frame = Scene::Current();
-		if (!frame.sceneShadows && frame.keptCasters <= 0)
+		if (!frame.sceneShadows)
 			return;
 		ZoneScopedN("CS.Native.RenderShadowMasks");
 		globals::state->BeginPerfEvent("Shadowmasks");
-		// The masks draw only with the scene's shadows on. Renderer::SetClearColor(r, 0, 0, 0): r is 0 with the sun's shadows off
+		// Renderer::SetClearColor(r, 0, 0, 0): r is 0 with the sun's shadows off
 		// (SE 528095 / AE 415040), else 1.
-		if (frame.sceneShadows) {
-			const float clear[4]{ frame.sunShadowsOff ? 0.0f : 1.0f, 0.0f, 0.0f, 0.0f };
-			DCLF::Features::ShadowMask::DrawWorldMasks(clear);
-		}
+		const float clear[4]{ frame.sunShadowsOff ? 0.0f : 1.0f, 0.0f, 0.0f, 0.0f };
+		DCLF::Features::ShadowMask::DrawWorldMasks(clear);
 		// Not written: the shadow state the masks leave (kSHADOW_MASK bound, no depth target) and the current camera, which nothing
-		// after reads in native. The game reads the current camera; the game side writes it (Snapshot/SideEffects.cpp).
+		// after reads. The game reads the current camera; the game side writes it (Snapshot/SideEffects.cpp).
 		globals::state->EndPerfEvent();
 	}
 

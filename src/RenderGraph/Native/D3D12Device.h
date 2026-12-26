@@ -40,23 +40,10 @@ namespace RenderGraph::Engine
 	* (enhanced barriers), which Windows 10's runtime lacks, and only an executable can export D3D12SDKVersion. So the system
 	* runtime is used when it has ID3D12Device10, else the Agility SDK shipped in SKSE/Plugins/CommunityShaders/D3D12, loaded
 	* through the system runtime's device factory (independent devices: Windows 10 22H2 with its 2023 updates, or Windows 11).
-	* CS_ORG_D3D12_SDK forces one, for tests. Makes and drops a device on the default adapter to check.
+	* CS_ORG_D3D12_SDK forces one, for tests. Makes and drops a device to check, on the default adapter or, where that fails,
+	* the first that makes one.
 	* @param a_agility Set when the device will come from the Agility SDK.
 	* @return False with a_reason set when DirectX 12 cannot run here.
 	*/
 	bool ResolveD3D12Runtime(std::string& a_reason, bool& a_agility);
-
-	struct D3D12PresentOptions
-	{
-		// HDR10 output in the ST.2084 PQ colour space with Rec. 2020 primaries.
-		bool hdr = false;
-		// The frame paces on the waitable object.
-		std::uint32_t maximumFrameLatency = 2;
-	};
-
-	/**
-	* @brief Also correct on Vulkan, through the same BasicRHI calls. HDR the display cannot take is logged and left off.
-	* @return False when a setting was refused.
-	*/
-	bool ConfigureSwapchain(rhi::Swapchain& a_swapchain, const D3D12PresentOptions& a_options);
 }

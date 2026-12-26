@@ -491,20 +491,25 @@ namespace DCLF::Features::Water::WaterScene
 			Trace::OnKick(a_state.gameTime, a_state.frame.timer, materials);
 		}
 
-		/**
-		 * @brief Game half, right after this frame's capture: every live row, evaluated with this frame. The material's writer is
-		 * TESWaterSystem::Update (SWF_HOOK_WATER_NORMALS_UPDATE), on the main thread, which runs the kick too: the kick is the
-		 * material's write point. CaptureMaterials has just resolved each row's material through its kept geometry's property.
-		 */
 		// Game half: the material rows made so far, posted to the revisions on the render thread. The rows only grow.
 		std::atomic<std::uint32_t> materialRows{ 0 };
+		// The kick's PoolSizes for the census, which runs on the render thread.
+		std::atomic<std::uint32_t> usedRows{ 0 }, poolMembers{ 0 };
+		std::atomic<bool> cameraUnderwater{ false };
 
+		/**
+		 * @brief Game half, right after this frame's capture: every live row, evaluated with this frame. The material's writer is
+		 * TESWaterSystem::Update, on the main thread, which runs the kick too. CaptureMaterials has just resolved each row's material.
+		 */
 		Api::FrameValueInput KickMaterials(const Api::FrameRowSetKick&)
 		{
 			const Engine::LiveReads::HookScope hook;
 			auto& state = Pool();
 			const auto count = static_cast<std::uint32_t>(state.rows.size());
 			materialRows.store(count, std::memory_order_release);
+			usedRows.store(static_cast<std::uint32_t>(state.rowOf.size()), std::memory_order_relaxed);
+			poolMembers.store(static_cast<std::uint32_t>(state.members.size()), std::memory_order_relaxed);
+			cameraUnderwater.store(state.haveFrame && state.frame.cameraUnderwater, std::memory_order_relaxed);
 			auto input = std::make_shared<MaterialTableInput>();
 			input->count = count;
 			if (state.haveFrame)
@@ -578,18 +583,11 @@ namespace DCLF::Features::Water::WaterScene
 			at(CameraData) = Float4(technique.cameraData);
 			at(SunDir) = Float4(technique.sunDir);
 			at(SunColor) = Float4(technique.sunColor);
-			at(ProjData) = { a_frame.proj00, a_frame.proj11, 0.0f, 0.0f };
-			at(PreviousPosAdjust) = { a_frame.previousPosAdjust[0], a_frame.previousPosAdjust[1], a_frame.previousPosAdjust[2], a_frame.invFrameBufferRange };
 			at(Eye) = { a_frame.eyePosition[0], a_frame.eyePosition[1], a_frame.eyePosition[2], a_frame.timer };
 			const auto& uw = a_frame.unifiedWater;
 			at(Flowmap) = { static_cast<float>(a_frame.flowmapSize), a_frame.meshFlowCellOffset[0], a_frame.meshFlowCellOffset[1], uw.active ? 1.0f : 0.0f };
 			at(UnifiedWaterFlow) = { static_cast<float>(uw.width), static_cast<float>(uw.height), static_cast<float>(uw.offsetX), static_cast<float>(uw.offsetY) };
-			at(DisplacementOffset) = a_frame.displacementOffset;
-			at(WaterLighting) = a_frame.waterLighting;
 			at(Flags) = Switches(a_frame.cameraUnderwater, a_frame.interior, a_frame.rawWater, a_frame.linearLighting);
-			for (std::size_t r = 0; r < 4; ++r)
-				for (std::size_t c = 0; c < 4; ++c)
-					out.rows[static_cast<std::size_t>(ViewProj0) + r][c] = a_frame.viewProj[r * 4 + c];
 			at(Presentation) = { a_toPresent, 0.0f, 0.0f, 0.0f };
 			return out;
 		}
@@ -617,8 +615,7 @@ namespace DCLF::Features::Water::WaterScene
 
 	PoolSizes CurrentPoolSizes()
 	{
-		const auto& state = Pool();
-		return { static_cast<std::uint32_t>(state.rowOf.size()), static_cast<std::uint32_t>(state.members.size()), state.haveFrame && state.frame.cameraUnderwater };
+		return { usedRows.load(std::memory_order_relaxed), poolMembers.load(std::memory_order_relaxed), cameraUnderwater.load(std::memory_order_relaxed) };
 	}
 
 	void RegisterRows(Api::InstallContext& a_context)

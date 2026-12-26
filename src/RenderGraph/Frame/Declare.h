@@ -56,8 +56,7 @@ namespace FrameAnchors
 * - a program whose key changes is built off the render thread first. The revision starts once it is built.
 * In the frame, a feature reads sizes and values from Revision::Adopted(), never from its live settings or a twin's Desc().
 *
-* This header includes nothing of ORG or OMS. Without the render graph the declarations are inert: a texture keeps the
-* description it was declared with, and a client is never registered.
+* This header includes nothing of ORG or OMS.
 */
 namespace RenderGraph::Frame
 {
@@ -284,8 +283,8 @@ namespace RenderGraph::Frame
 	* and it is never published. Render thread.
 	*
 	* A Transient DeclareTexture2D/3D is the same contract with versions in place of registrations. It is placed only by ORG's
-	* frame placement, while each registration's transient is also aliased in its stage's own pools. So this stays until the frame
-	* placement is on by default, and new transients may use either.
+	* frame placement, while each registration's transient is also aliased in its stage's own pools. New transients may use
+	* either.
 	*/
 	template <class Twin>
 	class DeclaredTransient
@@ -486,7 +485,7 @@ namespace RenderGraph::Frame
 
 	/**
 	* @brief A declared client with a state per registration (DeclareClient<Key, State>). Declare keeps each registration's state
-	* until the frames move past it.
+	* until no build and no schedule holds the registration.
 	*/
 	template <class State>
 	class DeclaredClientOf : public DeclaredClient
@@ -541,8 +540,11 @@ namespace RenderGraph::Frame
 	* - State void: a_make returns false for a failed make, which is fatal.
 	* - Otherwise a_make also returns the registration's state (null is fatal), such as its passes' shapes or its build. Declare
 	*   keeps the states and sets the generation, so the frame finds the registration its schedule holds with Held(anchor) and
-	*   the adopted one with Adopted(). The newest registration's commit runs for an older one the schedule still holds, so the
-	*   commit reads Held's state, never the newest.
+	*   the adopted one with Adopted().
+	*
+	* Until its build is in, the frame runs the older registration, with that one's own passes and commit. A commit therefore
+	* captures what its registration was made with, and reads shared state only for the frame's values. Whether there is work
+	* (active) is asked of the newest registration.
 	*
 	* a_adopted, if given, is called inside the adoption point of the first Begin whose adopted values give the registered key,
 	* once per registration, with the key (and the state). The frame runs that registration from then on. Use it to switch in
@@ -640,7 +642,7 @@ namespace RenderGraph::Frame
 	* - Every key built is kept for the session, so going back to one costs nothing. Keys compare with operator==.
 	* - A failed build is fatal.
 	* In the frame, read the program with Revision::Adopted().Program(), which is null until the first revision with the
-	* program is adopted. Empty without the graph.
+	* program is adopted.
 	*/
 	template <class KeyFn, class BuildFn>
 	auto DeclareProgram(std::string a_name, Dependencies a_dependencies, KeyFn a_key, BuildFn a_build)
@@ -667,7 +669,7 @@ namespace RenderGraph::Frame
 	* @brief Render thread, at setup. A frame variable "Derived.<a_name>" computed from one bound setting when a revision takes
 	* the values. Its event fires only when the result changes, so a declaration on it ignores edits that keep the result (Post
 	* Processing's COD Bloom: the used mips of its blend factors). Declaring a name again returns its variable and keeps the
-	* first function. A declaration depends on it and reads it as on any frame variable. Without the graph it reads zero.
+	* first function. A declaration depends on it and reads it as on any frame variable.
 	*/
 	template <class T>
 	Vars::Var<std::uint32_t> DeriveFromSetting(std::string_view a_name, const CS::Setting<T>& a_setting, std::function<std::uint32_t(const T&)> a_fn)

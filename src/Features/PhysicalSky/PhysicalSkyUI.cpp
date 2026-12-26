@@ -5,7 +5,7 @@
 
 #include "Features/PhysicalSky.h"
 #include "Features/PhysicalSky/PhysicalSkyInternal.h"
-#include "Snapshot/EngineReads.h"
+#include "Snapshot/Publication.h"
 
 #include <algorithm>
 #include <cctype>
@@ -27,19 +27,11 @@
 #include "Utils/DebugSection.h"
 
 using PhysicalSkyDetail::ClampLightColor;
-using PhysicalSkyDetail::GetCurrentWorldspaceEditorID;
 using PhysicalSkyDetail::GetWorkingLuminance;
 using PhysicalSkyDetail::sceneAerosolPicker;
 
 namespace
 {
-	bool IsCurrentCellInterior()
-	{
-		auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-		auto* cell = player ? player->GetParentCell() : nullptr;
-		return cell && cell->IsInteriorCell();
-	}
-
 	std::string TrimEditorID(std::string editorID)
 	{
 		const auto first = std::ranges::find_if_not(editorID, [](unsigned char c) {
@@ -310,8 +302,9 @@ void PhysicalSky::DrawSettings()
 
 void PhysicalSky::SettingsGeneral()
 {
-	const auto currentWorldspaceName = GetCurrentWorldspaceEditorID();
-	const bool inInterior = IsCurrentCellInterior();
+	const auto* frame = Snapshot::CurrentBlock<Block>();
+	const auto currentWorldspaceName = frame ? frame->worldspace : std::string{};
+	const bool inInterior = frame && frame->interior;
 
 	if (ImGui::BeginTable("Info", 2, ImGuiTableFlags_Borders | ImGuiTableFlags_SizingStretchSame, { -1, 0 })) {
 		ImGui::TableNextColumn();

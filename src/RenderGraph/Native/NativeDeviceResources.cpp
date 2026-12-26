@@ -141,7 +141,7 @@ namespace RenderGraph::Engine::Native
 
 		template <class Desc, class Out>
 		HRESULT MakeTextureHandle(const TextureRequest& a_request, const Desc& a_desc, Out** a_out,
-			winrt::com_ptr<Out> (*a_factory)(const Desc&, Tripwire::Options, Out*))
+			std::type_identity_t<winrt::com_ptr<Out> (*)(const Desc&, Tripwire::Options, Out*)> a_factory)
 		{
 			*a_out = nullptr;
 			std::shared_ptr<NativeResource> record;
@@ -164,8 +164,7 @@ namespace RenderGraph::Engine::Native
 	 *
 	 * Segments: 64 MB upload buffers, each handing out ranges first fit. A request takes a range of a segment that has room, else a
 	 * new segment. A range comes back when its last holder drops it (after the GPU copy). An emptied segment stays while it is the only
-	 * empty one; a second empty one is freed. Requests over half a segment get a buffer of their own, sizes rounded up to a power of
-	 * two, idle buffers kept up to a budget.
+	 * empty one; a second empty one is freed. Requests over half a segment get a buffer of their own.
 	 */
 		class TextureUploadPool
 		{
@@ -187,12 +186,11 @@ namespace RenderGraph::Engine::Native
 				a_offset = 0;
 				if (a_bytes <= kSegmentBytes / 2)
 					return TakeRange(a_device, a_bytes, a_mapped, a_offset);
-				return TakeBuffer(a_device, a_bytes, a_mapped);
+				auto buffer = std::make_shared<rhi::ResourcePtr>();
+				return MakeBuffer(a_device, a_bytes, "CS native texture upload", *buffer, a_mapped) ? buffer : nullptr;
 			}
 
 		private:
-			// ---- Segments ----
-
 			static constexpr uint64_t kSegmentBytes = 64ull << 20;
 			// D3D12's placement alignment for texture data, which every backend accepts.
 			static constexpr uint64_t kRangeAlignment = 512;
@@ -203,7 +201,6 @@ namespace RenderGraph::Engine::Native
 				std::byte* mapped = nullptr;
 				std::map<uint64_t, uint64_t> free;  // offset -> bytes, neighbours merged
 				uint64_t used = 0;                  // bytes in ranges handed out
-				uint64_t number = 0;
 			};
 
 			static bool MakeBuffer(rhi::Device a_device, uint64_t a_bytes, const char* a_name, rhi::ResourcePtr& a_buffer, std::byte*& a_mapped)
@@ -280,7 +277,6 @@ namespace RenderGraph::Engine::Native
 				}
 				// A new segment: the driver allocation runs without the pool's lock, so other loader threads' takes don't wait for it.
 				auto segment = std::make_unique<Segment>();
-				segment->number = made.fetch_add(1, std::memory_order_relaxed);
 				if (!MakeBuffer(a_device, kSegmentBytes, "CS native texture upload segment", segment->buffer, segment->mapped))
 					return nullptr;
 				segment->free.emplace(0, kSegmentBytes);
@@ -316,79 +312,16 @@ namespace RenderGraph::Engine::Native
 				}
 			}
 
-			// ---- One buffer per request over half a segment ----
-
-			std::shared_ptr<rhi::ResourcePtr> TakeBuffer(rhi::Device a_device, uint64_t a_bytes, std::byte*& a_mapped)
-			{
-				const uint32_t size = SizeClass(a_bytes);
-				Entry* entry = nullptr;
-				if (size < kClasses) {
-					std::scoped_lock lock(mutex);
-					if (!idle[size].empty()) {
-						entry = idle[size].back();
-						idle[size].pop_back();
-						idleBytes -= entry->bytes;
-					}
-				}
-				if (!entry) {
-					const uint64_t bytes = size < kClasses ? (kSmallest << size) : a_bytes;
-					auto made = std::make_unique<Entry>();
-					if (!MakeBuffer(a_device, bytes, "CS native texture upload", made->buffer, made->mapped))
-						return nullptr;
-					made->bytes = bytes;
-					made->size = size;
-					entry = made.release();
-				}
-				a_mapped = entry->mapped;
-				return std::shared_ptr<rhi::ResourcePtr>(&entry->buffer, [this, entry](rhi::ResourcePtr*) { Give(entry); });
-			}
-
-			static constexpr uint64_t kSmallest = 64ull << 10;
-			static constexpr uint32_t kClasses = 10;  // 64 KB to 32 MB; larger buffers are made and freed each time
-			static constexpr uint64_t kIdleBudget = 64ull << 20;
-
-			struct Entry
-			{
-				rhi::ResourcePtr buffer;
-				std::byte* mapped = nullptr;
-				uint64_t bytes = 0;
-				uint32_t size = kClasses;
-			};
-
-			static uint32_t SizeClass(uint64_t a_bytes)
-			{
-				uint32_t size = 0;
-				while (size < kClasses && (kSmallest << size) < a_bytes)
-					++size;
-				return size;
-			}
-
-			void Give(Entry* a_entry)
-			{
-				{
-					std::scoped_lock lock(mutex);
-					if (a_entry->size < kClasses && idleBytes + a_entry->bytes <= kIdleBudget) {
-						idle[a_entry->size].push_back(a_entry);
-						idleBytes += a_entry->bytes;
-						return;
-					}
-				}
-				delete a_entry;
-			}
-
 			std::mutex mutex;
 			std::vector<std::unique_ptr<Segment>> segments;  // oldest first
 			std::size_t peakSegments = 0;
-			std::atomic<uint64_t> made{ 0 };
-			std::array<std::vector<Entry*>, kClasses> idle;
-			uint64_t idleBytes = 0;
 		};
 	}
 
 	namespace detail
 	{
 		/**
-		 * @brief Upload buffers for context writes (UpdateSubresource), as records, kept and reused like TextureUploadPool's: each
+		 * @brief Upload buffers for context writes (UpdateSubresource), as records, kept and reused: each
 		 * new one is a driver allocation and each drop a driver free. Sizes round up to a power of two; idle ones past a budget are
 		 * freed. A record's size is the size asked for; its buffer may be larger.
 		 */
@@ -1434,7 +1367,7 @@ namespace RenderGraph::Engine::Native
 		HRESULT CreateTexture1D(const D3D11_TEXTURE1D_DESC& a_desc, const D3D11_SUBRESOURCE_DATA* a_data, ID3D11Texture1D** a_out)
 		{
 			const TextureRequest request{ ::RenderGraph::TextureShape::Of(a_desc), a_data, "Native::Texture1D" };
-			return MakeTextureHandle(request, a_desc, a_out, &Tripwire::CreateTexture1D);
+			return MakeTextureHandle(request, a_desc, a_out, [](const D3D11_TEXTURE1D_DESC& a_shape, Tripwire::Options a_options, ID3D11Texture1D*) { return Tripwire::CreateTexture1D(a_shape, a_options); });
 		}
 
 		HRESULT CreateTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, const D3D11_SUBRESOURCE_DATA* a_data, ID3D11Texture2D** a_out)

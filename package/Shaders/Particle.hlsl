@@ -500,7 +500,7 @@ VS_INPUT ParticlePullVertex(uint a_vertexID)
 	DCLFStream second = { DeviceRef(0, 0), 0u };
 	DCLFStreamsAt(index, first, second);
 	input.Position = DCLFPullPosition(first, second);
-	// TEXCOORD0 is R16G16 (the input assembler gives z 0 and w 1), TEXCOORD1 R16G16B16A16 (VertexInput.cpp, BuildVertexElements).
+	// TEXCOORD0 is R16G16 (the input assembler gives z 0 and w 1), TEXCOORD1 R16G16B16A16.
 	input.TexCoord0 = float4(DCLFPullHalf2(1, first, second), 0, 1);
 	input.TexCoord1 = DCLFPullHalf4(2, first, second);
 	return input;
@@ -619,7 +619,6 @@ static Texture2D<float4> TexUnderwaterMask = ResourceDescriptorHeap[ParticleDraw
 static Texture2D<float4> TexRaindropNormals = ResourceDescriptorHeap[ParticleDraw.Rain.RaindropNormals];
 #		endif
 
-static float ColorScale = ParticleDraw.PSGeometry[0].x;
 static float3 TextureSize = ParticleDraw.PSGeometry[1].xyz;
 #	else
 SamplerState SampSourceTexture : register(s0);
@@ -631,12 +630,6 @@ Texture2D<float4> TexSourceTexture : register(t0);
 #		if defined(GRAYSCALE_TO_COLOR) || defined(GRAYSCALE_TO_ALPHA)
 Texture2D<float4> TexGrayscaleTexture : register(t1);
 #		endif
-
-cbuffer PerGeometry : register(b2)
-{
-	float ColorScale : packoffset(c0);
-	float3 TextureSize : packoffset(c1);
-};
 #	endif
 
 #	define LinearSampler SampSourceTexture

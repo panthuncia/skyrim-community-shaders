@@ -71,6 +71,7 @@ namespace SceneRenderer
 			out.target = view->target;
 			out.depth = view->depth;
 			out.pyramid = view->pyramid;
+			out.frameBuffers = view->frameBuffers.Load();
 			out.width = view->width;
 			out.height = view->height;
 		}

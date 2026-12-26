@@ -15,7 +15,7 @@
 * A copy moves the frame's colliders from the latch into graph buffers, then the update writes the 512x512 collision texture.
 * The texture is History, since each update reads the last frame's. It is published for DCLF's grass draws and cull.
 * EarlyPrepass runs after Main::Update queued the colliders and before every main-view grass draw.
-* A setup failure is fatal. Render thread throughout. Free of ORG/Vulkan includes.
+* A setup failure is fatal. Render thread throughout.
 */
 class GrassCollisionPasses : public RenderGraph::Port<GrassCollisionPasses>
 {

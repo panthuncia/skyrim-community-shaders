@@ -136,23 +136,23 @@ void VolumetricLightingWidget::SaveSettings()
 	SaveSettingsToJson();
 }
 
-void VolumetricLightingWidget::ApplyChanges()
+void VolumetricLightingWidget::ApplyChanges(const Settings& edits)
 {
 	if (!volumetricLighting)
 		return;
 
-	volumetricLighting->intensity = settings.intensity;
-	volumetricLighting->customColor.contribution = settings.customColorContribution;
-	volumetricLighting->color.red = settings.red;
-	volumetricLighting->color.green = settings.green;
-	volumetricLighting->color.blue = settings.blue;
-	volumetricLighting->density.contribution = settings.densityContribution;
-	volumetricLighting->density.size = settings.densitySize;
-	volumetricLighting->density.windSpeed = settings.densityWindSpeed;
-	volumetricLighting->density.fallingSpeed = settings.densityFallingSpeed;
-	volumetricLighting->phaseFunction.contribution = settings.phaseFunctionContribution;
-	volumetricLighting->phaseFunction.scattering = settings.phaseFunctionScattering;
-	volumetricLighting->samplingRepartition.rangeFactor = settings.samplingRangeFactor;
+	volumetricLighting->intensity = edits.intensity;
+	volumetricLighting->customColor.contribution = edits.customColorContribution;
+	volumetricLighting->color.red = edits.red;
+	volumetricLighting->color.green = edits.green;
+	volumetricLighting->color.blue = edits.blue;
+	volumetricLighting->density.contribution = edits.densityContribution;
+	volumetricLighting->density.size = edits.densitySize;
+	volumetricLighting->density.windSpeed = edits.densityWindSpeed;
+	volumetricLighting->density.fallingSpeed = edits.densityFallingSpeed;
+	volumetricLighting->phaseFunction.contribution = edits.phaseFunctionContribution;
+	volumetricLighting->phaseFunction.scattering = edits.phaseFunctionScattering;
+	volumetricLighting->samplingRepartition.rangeFactor = edits.samplingRangeFactor;
 }
 
 std::vector<Widget::SearchResult> VolumetricLightingWidget::CollectSearchableSettings() const

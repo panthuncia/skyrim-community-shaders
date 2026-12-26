@@ -79,18 +79,20 @@ namespace SceneRenderer::Scene
 			DCLF_SCENE_PART(Prologue, "CS.DCLF.Scene.Prologue");
 			auto& gpu = GpuResources::Scene();
 			gpu.BeginFrame();
-			const bool resolveBuffers = gpu.Enabled();
-			frameResolveBuffers = resolveBuffers;
-			if (resolveBuffers)
-				FollowMovedGeometry();
-			if (resolveBuffers != graphWasActive) {
-				logger::info("[DCLF] tables frame {}: the render graph is {} (slots alive {} geometries / {} pipelines / {} materials)", sceneFrame,
-					resolveBuffers ? "active from this frame" : "inactive from this frame", stats.geometriesAlive, stats.pipelinesAlive, stats.materialsAlive);
-				graphWasActive = resolveBuffers;
-			}
+			FollowMovedGeometry();
 			// Read once, since these are the same for every object.
 			frameInterior = globals.interior;
-			frameDecalBias = globals.decalBias;
+			// A decal's binding is made from its group's bias mode, and no event names the change.
+			if (frameDecalBias != globals.decalBias) {
+				frameDecalBias = globals.decalBias;
+				const auto holdsBias = [&](std::uint32_t a_slot) { return a_slot < tables.objects.size() && (tables.objects[a_slot].flags & kDecalBindings); };
+				for (auto& [geometry, entry] : tracked) {
+					if (!holdsBias(entry.slot) && !holdsBias(entry.layerSlot))
+						continue;
+					entry.candidateFrame = 0;
+					pendingEvaluation.push_back(geometry);
+				}
+			}
 			geometryIndex.reserve(tracked.size());
 		}
 		timer.Add(BuildPart::Walk);
@@ -323,7 +325,7 @@ namespace SceneRenderer::Scene
 				a_out.shadowDiffuse = static_cast<ID3D11ShaderResourceView*>(const_cast<void*>(shadowProperty->diffuseView));
 			}
 		};
-		if (shadowReject == ShadowReject::None || shadowReject == ShadowReject::VolumetricOnly) {
+		if (shadowReject == ShadowReject::None) {
 			a_out.shadowTechnique = ShadowUtilityTechnique(leaf);
 			if (shadowProperty && !(shadowProperty->flags & static_cast<std::uint64_t>(PropertyFlag::kTwoSided)) &&
 				(shadowProperty->flags & (static_cast<std::uint64_t>(PropertyFlag::kAssumeShadowmask) | static_cast<std::uint64_t>(PropertyFlag::kSkinned))))
@@ -474,7 +476,7 @@ namespace SceneRenderer::Scene
 						a_visit(buffer);
 			}
 		};
-		// The game can map a DYNAMIC or CPU-access buffer, which DXVK renames on every discard map, so it cannot be imported (cause 0).
+		// The game can write a DYNAMIC or CPU-access buffer at any time, so a draw cannot keep a place in it (cause 0).
 		// A palette geometry (a particle system) has no buffers of its own (cause 2).
 		const void* key = nullptr;
 		forEachBuffer([&](ID3D11Buffer* a_buffer) { key = key ? key : a_buffer; });
@@ -507,7 +509,7 @@ namespace SceneRenderer::Scene
 			described += fmt::format("{}{} B usage {} CPU access {:#x}", described.empty() ? "" : ", ", desc.ByteWidth, static_cast<int>(desc.Usage), desc.CPUAccessFlags);
 		});
 		constexpr std::array<const char*, 3> kCauses{ "a buffer the game can map", "a buffer the render graph has no copy of", "no buffers to resolve (no renderer data or particle palette)" };
-		logger::info("[DCLF] unstable buffer: '{}' is not drawn: {} ({}){}", a_geometry && a_geometry->name.c_str() ? a_geometry->name.c_str() : "",
+		logger::info("[DCLF] unstable buffer: '{}' is not drawn: {} ({}){}", NameOf(a_geometry),
 			kCauses[cause], described.empty() ? "none" : described, unstableLogged == kMaxLogged ? "; no more such lines this session" : "");
 	}
 
@@ -566,11 +568,8 @@ namespace SceneRenderer::Scene
 			if (std::find_if(a_used.begin(), a_used.end(), [&](const auto& candidate) { return candidate == key; }) == a_used.end())
 				a_used.push_back(key);
 		};
-		const bool volumetricOnly = shadowReject == ShadowReject::VolumetricOnly;
-		if (shadowReject == ShadowReject::None || volumetricOnly) {
+		if (shadowReject == ShadowReject::None) {
 			++stats.shadowCasters;
-			if (volumetricOnly)
-				object.flags |= kObjectVolumetricOnly;
 			tables.shadowTechnique[objectId] = r.shadowTechnique;
 			useKey(tables.shadowKeysUsed, r.shadowTechnique);
 		} else {
@@ -825,88 +824,45 @@ namespace SceneRenderer::Scene
 		return ResolveGeometrySource(source, a_timer);
 	}
 
-	void Coordinator::PrefetchGeometryBuffers(std::size_t a_first)
-	{
-		// Names the round's buffers to GpuResources at once, so there is one sync with DXVK's worker per round, not per new buffer.
-		if (!frameResolveBuffers)
-			return;
-		DCLF_ZONE("CS.DCLF.Scene.PrefetchBuffers");
-		std::vector<ID3D11Buffer*> buffers;
-		auto add = [&](const void* a_shape, ID3D11Buffer* a_vertices, ID3D11Buffer* a_indices) {
-			if (!a_shape)
-				return;
-			buffers.push_back(a_vertices);
-			buffers.push_back(a_indices);
-		};
-		for (std::size_t i = a_first; i < order.size(); ++i) {
-			const Tracked& entry = *order[i].tracked;
-			if (entry.perFrame || (entry.slot == kNoObjectSlot && entry.candidateFrame != 0 && entry.candidateReason != Ineligible::None))
-				continue;
-			const auto* g = mirror.Geometry(order[i].geometry);
-			if (!g)
-				continue;
-			if (g->mesh) {
-				if (const auto* list = g->mesh->ListOf(g->shown))
-					add(g->mesh.get(), g->mesh->VertexBuffer(), list->indexBuffer.get());
-			} else {
-				add(g->rendererData, g->vertexBuffer, g->indexBuffer);
-			}
-			if (g->altIndexList)
-				buffers.push_back(g->altIndexBuffer);
-		}
-		GpuResources::Scene().Prefetch(buffers);
-	}
-
 	void Coordinator::NoteClampedIndices(const GeometrySource& a_source, std::uint32_t a_drawn, std::uint64_t a_indexBytes)
 	{
-		const auto* shape = static_cast<const RE::BSGeometry*>(a_source.shape);
+		const void* shape = a_source.shape;
 		if (!shape || !clampedShapes.insert(shape).second)
 			return;
-		const auto nameOf = [&](const void* a_key) {
-			const auto* record = mirror.Node(a_key);
-			return record && record->name ? record->name : "";
-		};
-		const auto& bound = shape->worldBound;
-		logger::warn("[DCLF] '{}' under '{}' at {:.0f} {:.0f} {:.0f} (radius {:.0f}) asks for indices {}+{} of a buffer with {}: {} are drawn, the rest are not in its mesh",
-			nameOf(shape), nameOf(mirror.Parent(shape)), bound.center.x, bound.center.y, bound.center.z, bound.radius, a_source.firstIndex, a_source.indexCount,
-			a_indexBytes / sizeof(std::uint16_t), a_drawn);
+		logger::warn("[DCLF] '{}' under '{}' asks for indices {}+{} of a buffer with {}: {} are drawn, the rest are not in its mesh", NameOf(shape),
+			NameOf(mirror.Parent(shape)), a_source.firstIndex, a_source.indexCount, a_indexBytes / sizeof(std::uint16_t), a_drawn);
 	}
 
 	std::uint32_t Coordinator::ResolveGeometrySource(const GeometrySource& a_source, PartTimer& a_timer)
 	{
 		auto& gpu = GpuResources::Scene();
-		const bool resolveBuffers = frameResolveBuffers;
 		const GeometryKey slotKey = a_source.SlotKey();
 		auto geometryIt = geometryIndex.find(slotKey);
 		const bool newGeometry = geometryIt == geometryIndex.end();
-		// A slot resolved while the graph was off, or a palette moved to other buffers. Any other key names its buffers.
+		// A slot whose buffers had no view yet, or a palette moved to other buffers. Any other key names its buffers.
 		const bool staleGeometry = !newGeometry &&
-		                           ((resolveBuffers && tables.geometries[geometryIt->second].vertexAddress == 0) ||
+		                           (tables.geometries[geometryIt->second].vertexAddress == 0 ||
 									   tables.geometries[geometryIt->second].firstIndex != a_source.firstIndex ||
 									   tables.geometries[geometryIt->second].indexCount != a_source.DrawnIndices(tables.geometries[geometryIt->second].indexBytes) ||
-									   (resolveBuffers && (!tables.geometryImports[geometryIt->second].vertexOwner || !tables.geometryImports[geometryIt->second].indexOwner)) ||
+									   !tables.geometryImports[geometryIt->second].vertexOwner || !tables.geometryImports[geometryIt->second].indexOwner ||
 									   tables.geometries[geometryIt->second].vertexBuffer != a_source.vertexBuffer ||
 									   tables.geometries[geometryIt->second].indexBuffer != a_source.indexBuffer);
 		if (staleGeometry)
 			++stats.geometriesRefreshed;
 		if (newGeometry || staleGeometry) {
 			// The leases keep the buffers and the place they were resolved at while the slot lives, since the graph reads them in place.
-			std::optional<GpuResources::LeasedBuffer> vertexLease, indexLease;
-			if (resolveBuffers) {
-				vertexLease = gpu.Acquire(a_source.vertexBuffer);
-				if (vertexLease)
-					indexLease = gpu.Acquire(a_source.indexBuffer);
-				if (!vertexLease || !indexLease) {
-					// Nothing inserted, so the next object sharing this TriShape retries.
-					if (staleGeometry) {
-						const std::uint32_t slot = geometryIt->second;
-						FreeGeometrySlot(slot);
-						freedGeometry.push_back(slot);
-						slotsFreedThisFrame = true;
-					}
-					a_timer.Add(BuildPart::Resolve);
-					return Tables::kSlotFree;
+			auto vertexLease = gpu.Acquire(a_source.vertexBuffer);
+			auto indexLease = vertexLease ? gpu.Acquire(a_source.indexBuffer) : std::nullopt;
+			if (!vertexLease || !indexLease) {
+				// Nothing inserted, so the next object sharing this TriShape retries.
+				if (staleGeometry) {
+					const std::uint32_t slot = geometryIt->second;
+					FreeGeometrySlot(slot);
+					freedGeometry.push_back(slot);
+					slotsFreedThisFrame = true;
 				}
+				a_timer.Add(BuildPart::Resolve);
+				return Tables::kSlotFree;
 			}
 			GeometryBuffers record;
 			record.vertexBuffer = a_source.vertexBuffer;
@@ -918,13 +874,12 @@ namespace SceneRenderer::Scene
 			record.indexCount = a_source.indexCount;
 			record.firstIndex = a_source.firstIndex;
 			record.lodEnds = a_source.lodEnds;
-			if (vertexLease && indexLease && (!vertexLease->buffer.ref || !indexLease->buffer.ref)) {
+			if (!vertexLease->buffer.ref || !indexLease->buffer.ref) {
 				static std::atomic<bool> logged{ false };
 				if (!logged.exchange(true))
 					logger::warn("[DCLF] a geometry's buffers resolved without a buffer view ref (vertex slot {}, index slot {}): its objects are not drawn",
 						vertexLease->buffer.ref.viewSlot, indexLease->buffer.ref.viewSlot);
-			}
-			if (vertexLease && indexLease && vertexLease->buffer.ref && indexLease->buffer.ref) {
+			} else {
 				record.vertexAddress = vertexLease->buffer.address;
 				record.vertexRef = vertexLease->buffer.ref;
 				record.vertexBytes = vertexLease->buffer.size;
@@ -948,9 +903,7 @@ namespace SceneRenderer::Scene
 			for (auto* owner : { &tables.geometryImports[slot].vertexOwner, &tables.geometryImports[slot].indexOwner })
 				if (*owner)
 					retirement.Open().imports.push_back(std::move(*owner));
-			tables.geometryImports[slot] = vertexLease && indexLease ? Tables::GeometryImport{ vertexLease->generation, indexLease->generation,
-				vertexLease->owner, indexLease->owner, a_source.detail } :
-			                                                           Tables::GeometryImport{};
+			tables.geometryImports[slot] = { vertexLease->generation, indexLease->generation, vertexLease->owner, indexLease->owner, a_source.detail };
 			tables.NoteGeometry(slot);
 			tables.geometrySlotKey[slot] = slotKey;
 			tables.geometryLayerKey[slot] = a_source.layer ? 1 : 0;
@@ -958,7 +911,7 @@ namespace SceneRenderer::Scene
 				geometryIt = geometryIndex.emplace(slotKey, slot).first;
 			DCLF::Diagnostics::Notify(DCLF::Diagnostics::MeshSlotWritten{ a_source.shape, ~0u, slot, tables.geometries[slot], tables.geometryImports[slot].vertexOwner });
 			a_timer.Add(BuildPart::Resolve);
-		} else if (resolveBuffers && tables.geometryLastUsed[geometryIt->second] != PassStamp()) {
+		} else if (tables.geometryLastUsed[geometryIt->second] != PassStamp()) {
 			a_timer.Add(BuildPart::DedupHit);
 		}
 		tables.geometryLastUsed[geometryIt->second] = PassStamp();
@@ -1229,7 +1182,7 @@ namespace SceneRenderer::Scene
 		if (const auto it = rootOwners.find(a_root); it != rootOwners.end())
 			return it->second;
 		if (unownedRoots++ == 0)
-			logger::error("[DCLF] a root no dependents list names was handed out (step 6e F1: its reference would be made from a key); left out");
+			logger::error("[DCLF] a root no dependents list names was handed out (its reference would be made from a key); left out");
 		return nullptr;
 	}
 
@@ -1335,12 +1288,10 @@ namespace SceneRenderer::Scene
 		return PerFrameFrom(traits, a_result.mayRecord);
 	}
 
-	std::uint32_t Coordinator::FanoutMode(std::size_t a_count, std::size_t a_least) const
+	bool Coordinator::UsePool(std::size_t a_count, std::size_t a_least) const
 	{
 		// The pool only from the scene lane, never the render thread, since ParallelFor waits.
-		if (!inSceneTask || a_count < a_least)
-			return 1;
-		return 2;
+		return inSceneTask && a_count >= a_least;
 	}
 
 	void Coordinator::EvaluateEntry(std::size_t a_index, bool a_light, EvalCounters& a_counters, EvalResult& a_out, PartTimer& a_timer) const
@@ -1559,26 +1510,12 @@ namespace SceneRenderer::Scene
 		const std::size_t count = order.size() - a_first;
 		const bool light = a_first == 0;
 		const bool profileKinds = light && DCLF::Diagnostics::Observe().profile;
-		const std::uint32_t mode = FanoutMode(count);
+		const bool parallel = UsePool(count);
 		auto& f = fanoutStats;
 		++f.rounds;
 		f.entries += count;
 		ShardScope passScope(*this, false);
-		if (mode == 0) {
-			EvalCounters counters;
-			for (std::size_t i = a_first; i < order.size(); ++i) {
-				EvalResult result;
-				{
-					ShardScope scope(*this, false, &counters.mirror);
-					EvaluateEntry(i, light, counters, result, a_timer);
-				}
-				MergeEntry(i, profileKinds, result, a_timer);
-			}
-			MergeCounters(counters);
-			return;
-		}
 		// Evaluations are pure, merges run in index order. Counters are per chunk so they do not depend on which thread ran it.
-		const bool parallel = mode == 2;
 		const std::size_t chunks = (count + kFanoutGrain - 1) / kFanoutGrain;
 		evalResults.clear();
 		evalResults.resize(count);
@@ -1587,21 +1524,6 @@ namespace SceneRenderer::Scene
 		f.parallelRounds += parallel ? 1 : 0;
 		f.parallelEntries += parallel ? count : 0;
 		f.chunks += chunks;
-		auto evaluate = [&](std::vector<EvalResult>& a_results, std::vector<EvalCounters>& a_counters, bool a_pool) {
-			auto body = [&](std::size_t a_begin, std::size_t a_end) {
-				auto& counters = a_counters[a_begin / kFanoutGrain];
-				ShardScope scope(*this, a_pool, &counters.mirror);
-				PartTimer timer(counters.partMs);
-				for (std::size_t i = a_begin; i < a_end; ++i)
-					EvaluateEntry(a_first + i, light, counters, a_results[i], timer);
-			};
-			if (a_pool) {
-				::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.Scene.Evaluate", count, kFanoutGrain, body);
-			} else {
-				for (std::size_t begin = 0; begin < count; begin += kFanoutGrain)
-					body(begin, std::min(count, begin + kFanoutGrain));
-			}
-		};
 		// Witnesses that nothing writes the mirror or the tracked set while evaluations read them.
 		[[maybe_unused]] const std::uint64_t mirrorWrites = mirror.Writes();
 		[[maybe_unused]] const std::uint64_t layout = trackedLayout;
@@ -1611,7 +1533,13 @@ namespace SceneRenderer::Scene
 		}
 		{
 			DCLF_SCENE_PART(EvaluateFanout, "CS.DCLF.Scene.EvaluateFanout");
-			evaluate(evalResults, evalCounters, parallel);
+			for (std::size_t begin = 0; begin < count; begin += kFanoutGrain) {
+				auto& counters = evalCounters[begin / kFanoutGrain];
+				ShardScope scope(*this, false, &counters.mirror);
+				PartTimer timer(counters.partMs);
+				for (std::size_t i = begin; i < std::min(count, begin + kFanoutGrain); ++i)
+					EvaluateEntry(a_first + i, light, counters, evalResults[i], timer);
+			}
 		}
 		assert(mirror.Writes() == mirrorWrites && trackedLayout == layout);
 		{
@@ -1667,7 +1595,7 @@ namespace SceneRenderer::Scene
 			for (std::size_t i = begin; i < end; ++i)
 				EvaluateEntry(a_first + i, light, chunkCounters, results[i], timer);
 		};
-		const std::size_t helpers = std::min<std::size_t>(chunks - 1, ::RenderGraph::Frame::SharedWorkers());
+		const std::size_t helpers = std::min<std::size_t>(chunks - 1, ::RenderGraph::Frame::SharedExecutor().Workers());
 		for (std::size_t h = 0; h < helpers; ++h)
 			if (!::RenderGraph::Frame::SharedExecutor().Dispatch(SceneScheduler::Scope(), ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu, "CS.DCLF.Scene.EvaluateShards",
 					[shards](const org::async::TaskContext&) { shards->Work(); }))
@@ -1748,7 +1676,6 @@ namespace SceneRenderer::Scene
 		}
 		{
 			DCLF_SCENE_PART(Evaluate, "CS.DCLF.Scene.Evaluate");
-			PrefetchGeometryBuffers(0);
 			EvaluateRound(timer, 0);
 		}
 		if (!shadowSetsDirty) {
@@ -1897,7 +1824,7 @@ namespace SceneRenderer::Scene
 		nodeChanged.erase(std::unique(nodeChanged.begin(), nodeChanged.end()), nodeChanged.end());
 		for (auto& node : nodeChanged)
 			ApplyNodeEvent(node.get());
-		// Their references are the render thread's to drop.
+		// Their references are dropped on the main thread.
 		HandBack(nodeChanged);
 		count(delta.node);
 		std::sort(dirtyRoots.begin(), dirtyRoots.end());
@@ -1940,7 +1867,6 @@ namespace SceneRenderer::Scene
 		std::optional<ScenePartScope> roundsScope(std::in_place, stats.scenePartMs[static_cast<std::size_t>(ScenePart::LaterRounds)],
 			stats.scenePartFrameMs[static_cast<std::size_t>(ScenePart::LaterRounds)]);
 		TracyCZoneN(roundsZone, "CS.DCLF.Scene.LaterRounds", true);
-		PrefetchGeometryBuffers(second);
 		EvaluateRound(a_timer, second);
 		// Every kept object drawing a slot re-resolved in place copied the old record.
 		if (!refreshedGeometry.empty())
@@ -1948,6 +1874,7 @@ namespace SceneRenderer::Scene
 		TracyCZoneEnd(roundsZone);
 		roundsScope.reset();
 		DCLF_SCENE_PART(ShadowSets, "CS.DCLF.Scene.ShadowSets");
+		// Consumers binary-search these lists.
 		for (auto& members : tables.classMembers)
 			std::sort(members.objects.begin(), members.objects.end());
 		tables.liveObjects = tables.CountLive();
@@ -1965,27 +1892,13 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::ScheduleStaleGeometry()
 	{
-		const bool resolveBuffers = frameResolveBuffers;
-		staleGeometrySlots.clear();
-		if (resolveBuffers && !geometryResolvedLastWalk) {
-			for (std::uint32_t g = 0; g < tables.geometries.size(); ++g) {
-				if (!tables.geometrySlots.Alive(g) || tables.geometryLastUsed[g] == PassStamp())
-					continue;  // free, or written this frame (resolved by the write)
-				if (!tables.geometries[g].vertexAddress)
-					staleGeometrySlots.push_back(g);
-			}
-		}
-		// When the graph comes back every unresolved slot is stale, so every object is checked. Else only those the index lists.
-		const bool whole = !staleGeometrySlots.empty();
-		geometryResolvedLastWalk = resolveBuffers;
-		staleGeometrySlots.insert(staleGeometrySlots.end(), freedGeometry.begin(), freedGeometry.end());
+		staleGeometrySlots.assign(freedGeometry.begin(), freedGeometry.end());
 		freedGeometry.clear();
 		if (!staleGeometrySlots.empty()) {
 			std::sort(staleGeometrySlots.begin(), staleGeometrySlots.end());
 			staleGeometrySlots.erase(std::unique(staleGeometrySlots.begin(), staleGeometrySlots.end()), staleGeometrySlots.end());
 			auto& d = placementDeltaStats;
 			++d.scans;
-			d.scansWhole += whole ? 1u : 0u;
 			d.staleSlots += staleGeometrySlots.size();
 			d.scanObjects += tables.objects.size();
 			const auto staleObject = [&](std::uint32_t s) {
@@ -2004,13 +1917,7 @@ namespace SceneRenderer::Scene
 				return stale;
 			};
 			std::vector<std::uint32_t> candidates, hits;
-			if (whole) {
-				candidates.resize(tables.objects.size());
-				for (std::uint32_t s = 0; s < candidates.size(); ++s)
-					candidates[s] = s;
-			} else {
-				ObjectsUnder(staleGeometrySlots, true, candidates);
-			}
+			ObjectsUnder(staleGeometrySlots, true, candidates);
 			d.scanChecked += candidates.size();
 			for (const std::uint32_t s : candidates)
 				if (staleObject(s))
@@ -2021,11 +1928,7 @@ namespace SceneRenderer::Scene
 				if (const auto it = tracked.find(tables.objectGeometry[s]); it != tracked.end()) {
 					Schedule(it->first, it->second);
 				} else {
-					ComponentsSlotReleased(s);
-					tables.ResetObject(s);
-					tables.RetireObject(s);
-					shadowSetsDirty = true;
-					shadowDirtySlots.push_back(s);
+					FreeObjectSlot(s, "its geometry is stale and nothing tracks it");
 				}
 			}
 		}
@@ -2079,7 +1982,6 @@ namespace SceneRenderer::Scene
 				Schedule(it->first, it->second);
 		delta.geometryDirty += order.size() - third;
 		d.scanScheduled += order.size() - third;
-		PrefetchGeometryBuffers(third);
 		EvaluateRound(a_timer, third);
 		refreshedGeometry.clear();
 	}

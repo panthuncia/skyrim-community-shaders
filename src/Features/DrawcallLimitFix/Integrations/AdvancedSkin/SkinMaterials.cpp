@@ -1,9 +1,10 @@
 // Advanced Skin's per-geometry material for DCLF draws. A table of material rows is a frame row set read at t38, and each
-// actor-owned slot's shading row names its row. Captured on the render thread at the frame's start, through Skin's own resolve.
+// actor-owned slot's shading row names its row. Captured on the game thread, in the game half, through Skin's own resolve.
 
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Integrations/AdvancedSkin/AdvancedSkin.h"
 #include "RenderGraph/ShaderBindings.h"
+#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
 #include "SceneRenderer/Extensions/FrameRowSets.h"
@@ -169,18 +170,16 @@ namespace DCLF::Integrations::AdvancedSkin
 			std::uint64_t revision = 0;  // Skin::MaterialRevision at the last resolve
 			// The actor family: the slot's geometry keyed under its actor, so the actor's records hold every actor-owned
 			// surface (head parts and settled items are not FrameValues movers). Held while keyed.
-			RE::NiPointer<RE::BSGeometry> keyed;
+			RE::NiPointer<RE::BSGeometry> keyed;  // holder: DCLF.AdvancedSkin.KeyedSlots
 			const void* keyedActor = nullptr;
 			std::uint64_t keyedGeneration = 0;  // WriterPublish::IndexGeneration at the key: a Clear since dropped it
 			std::uint32_t resolvedAt = 0;       // the capture of the last resolve
 		};
 
-		// Render thread only, apart from the replies the import lane pushes.
+		// Game thread, in the game half, apart from the replies the import lane pushes.
 		struct MaterialState
 		{
 			GpuTextures::Replies replies;
-			std::uint64_t cookie = 1;
-			std::uint32_t generation = ~0u;
 			std::uint32_t captures = 0;
 			std::uint64_t relocationCursor = 0;
 			std::vector<ID3D11ShaderResourceView*> relocated;
@@ -196,12 +195,13 @@ namespace DCLF::Integrations::AdvancedSkin
 			// Rows no kick handed over yet, and the most rows named. The table never shrinks.
 			std::vector<std::pair<std::uint32_t, MaterialRow>> unsent;
 			std::uint32_t rows = 1;
-			// The slots are walked again only when NPCs may have changed (a lane step), a slot joined or waits for a view, the device
-			// or Skin's revision changed, or a texture moved. Between lane steps only the player changes, and its new surfaces join.
+			// The slots are walked again only when NPCs may have changed (a lane step), a slot joined or waits for a view, Skin's
+			// revision changed, or a texture moved. Between lane steps only the player changes, and its new surfaces join.
 			Snapshot::LaneStep npcGeneration;
 			std::uint64_t walkedRevision = ~0ull;
 			std::uint32_t walkedAt = 0;  // the capture of the last walk
 			bool pending = true;
+			bool rebound = false;  // a reply gave a view already bound another binding, or the reply is stale: every slot resolves again
 		};
 
 		MaterialState& SkinMaterialState()
@@ -242,7 +242,6 @@ namespace DCLF::Integrations::AdvancedSkin
 			a_state.members.push_back(a_slot);
 		}
 
-		// Core zeroes the field of a slot that leaves the class.
 		/** @brief Keys a_geometry under its actor in the actor family's index, in place of the slot's last geometry. */
 		void KeySlot(MaterialSlotState& a_slot, RE::BSGeometry* a_geometry)
 		{
@@ -252,7 +251,7 @@ namespace DCLF::Integrations::AdvancedSkin
 			if (a_slot.keyedActor && a_slot.keyedGeneration == generation)
 				WriterPublish::Unindex({ &a_slot.keyedActor, 1 }, a_slot.keyed.get(), false);
 			a_slot.keyedGeneration = 0;
-			a_slot.keyed.reset();
+			SceneRenderer::EngineReleases::Push(std::move(a_slot.keyed));
 			a_slot.keyedActor = nullptr;
 			if (!a_geometry)
 				return;
@@ -267,9 +266,10 @@ namespace DCLF::Integrations::AdvancedSkin
 					break;
 				}
 			if (a_slot.keyedActor)
-				a_slot.keyedGeneration = WriterPublish::Index({ &a_slot.keyedActor, 1 }, { a_geometry, nullptr, false, false, actorID });
+				a_slot.keyedGeneration = WriterPublish::Index({ &a_slot.keyedActor, 1 }, { a_geometry, false, actorID });
 		}
 
+		// Core zeroes the field of a slot that leaves the class.
 		void LeaveSlot(MaterialState& a_state, std::uint32_t a_slot)
 		{
 			if (a_slot >= a_state.slots.size() || !a_state.slots[a_slot].member)
@@ -299,28 +299,9 @@ namespace DCLF::Integrations::AdvancedSkin
 			}
 		}
 
-		// Every binding and row is for the old device. The rows' indices stay, and every member is put again.
-		void ResetMaterialDevice(MaterialState& a_state, std::uint32_t a_generation)
-		{
-			a_state.generation = a_generation;
-			++a_state.cookie;
-			a_state.views.clear();
-			a_state.sampler = {};
-			for (std::uint32_t r = 1; r < a_state.table.size(); ++r)
-				a_state.table[r].owners.reset();
-			for (const auto slot : a_state.members) {
-				ReleaseRow(a_state, a_state.slots[slot].row);
-				a_state.slots[slot].row = 0;
-				a_state.slots[slot].force = true;
-			}
-			a_state.pending = true;
-		}
-
 		void DrainMaterialReplies(MaterialState& a_state)
 		{
 			a_state.replies.Drain([&](GpuTextures::Reply&& a_reply) {
-				if (a_reply.cookie != a_state.cookie)
-					return;
 				const auto it = a_state.views.find(a_reply.view);
 				if (it == a_state.views.end())
 					return;
@@ -332,7 +313,9 @@ namespace DCLF::Integrations::AdvancedSkin
 						static_cast<const void*>(a_reply.view));
 					return;
 				}
-				// Moved meanwhile: the next capture asks again, and the old binding stays in use until then.
+				// A slot that has the old binding counts as complete, so it resolves again only when told.
+				a_state.rebound |= it->second.binding.index != GpuTextures::kInvalid;
+				// Moved meanwhile: the resolve asks again, and the old binding stays in use until then.
 				if (GpuTextures::Superseded(a_reply.binding.owner.get()))
 					return;
 				it->second.binding = std::move(a_reply.binding);
@@ -349,7 +332,7 @@ namespace DCLF::Integrations::AdvancedSkin
 			entry.used = a_state.captures;
 			const bool bound = entry.binding.index != GpuTextures::kInvalid;
 			if (!entry.asked && !entry.failed && (!bound || GpuTextures::Superseded(entry.binding.owner.get()))) {
-				GpuTextures::Get().Request(a_view.get(), GpuTextures::Tag(GpuTextures::Source::Feature), a_state.replies, a_state.cookie);
+				GpuTextures::Get().Request(a_view.get(), GpuTextures::Tag(GpuTextures::Source::Feature), a_state.replies, 0);
 				entry.asked = true;
 			}
 			return bound ? &entry.binding : nullptr;
@@ -447,14 +430,11 @@ namespace DCLF::Integrations::AdvancedSkin
 
 		void CaptureMaterials(Api::ShadingFieldCapture& a_capture)
 		{
-			// Skin's state is the render thread's, so this is where DCLF's draws resolve their materials.
 			DCLF_ZONE("CS.DCLF.Capture.SkinMaterials");
 			auto& state = SkinMaterialState();
 			auto& skin = globals::features::skin;
 			++state.captures;
 			state.freeRows.Begin(a_capture);
-			if (const auto generation = GpuTextures::Get().Generation(); generation != state.generation)
-				ResetMaterialDevice(state, generation);
 			DrainMaterialReplies(state);
 			const bool active = skin.loaded;
 			const std::uint64_t revision = skin.MaterialRevision();
@@ -468,6 +448,7 @@ namespace DCLF::Integrations::AdvancedSkin
 			// A moved texture's binding is superseded, so every slot resolves again and asks for the new one.
 			state.relocated.clear();
 			bool resolveAll = !GpuTextures::Get().RelocatedViews(state.relocationCursor, state.relocated);
+			resolveAll |= std::exchange(state.rebound, false);
 			for (auto* view : state.relocated)
 				resolveAll |= state.views.contains(view);
 			const auto npcGeneration = Simulation::NpcGeneration();
@@ -537,10 +518,10 @@ namespace DCLF::Integrations::AdvancedSkin
 		// The producers run one at a time in frame order.
 		KeptWholeArray<MaterialRow> producedRows;
 
-		// Game half, at the sampling kick, after this frame's capture: every row made since the last kick.
 		// Game half: the material rows made so far, posted to the revisions on the render thread. The rows only grow.
 		std::atomic<std::uint32_t> materialRows{ 0 };
 
+		// Game half, at the sampling kick, after this frame's capture: every row made since the last kick.
 		Api::FrameValueInput KickMaterials(const Api::FrameRowSetKick&)
 		{
 			DCLF_ZONE("CS.DCLF.FV.Kick.SkinMaterials");
@@ -606,10 +587,10 @@ namespace DCLF::Integrations::AdvancedSkin
 
 	namespace
 	{
-		// Read where MaterialGrowthLines reads them, on the render side.
+		// The slots are the game half's: the capture joins and drops them.
 		[[maybe_unused]] const bool g_skinMaterialHolders = Snapshot::Holders::Register({ .name = "DCLF.AdvancedSkin.KeyedSlots",
 			.bound = Snapshot::Holders::Bound::Record,
-			.side = Snapshot::Holders::Side::Render,
+			.side = Snapshot::Holders::Side::Game,
 			.count = [] {
 				const auto& state = SkinMaterialState();
 				std::size_t keyed = 0;

@@ -20,7 +20,7 @@ namespace DCLF::ShadowCameras
 
 namespace DCLF::Features::Reflection
 {
-	// Features/Manifest.cpp checks these against Core's.
+	// The install checks these against Core's.
 	inline constexpr std::uint8_t kSetReflection = 1u << 5;
 	inline constexpr std::uint32_t kViewReflection = 1u << 7;
 	inline constexpr std::uint32_t kFaces = 6;
@@ -32,7 +32,7 @@ namespace DCLF::Features::Reflection
 	bool Covered(const Api::ViewCoverage& a_coverage);
 	// TESWaterReflections::Update hides the player's third-person 3D and the water shapes around the cube faces.
 	void CullHiddenByUpdate(Api::CullHiddenNodes& a_nodes);
-	void FaceOriented(const ShadowCameras::Camera& a_camera, std::uint32_t a_face);
+	void FaceOriented(const ShadowCameras::Camera& a_camera, std::uint32_t a_face, bool a_drawn);
 
 	// The faces' commit, inside the depth commit, and the report lines.
 	void Execute(const Api::ViewPointContext& a_context);

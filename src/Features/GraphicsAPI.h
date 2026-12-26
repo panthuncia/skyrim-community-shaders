@@ -17,10 +17,10 @@
  * 1. The switch CS_ORG_NATIVE_BACKEND, set by the user (environment, CommunityShaders.env or the switches file).
  * 2. The override in the feature's ini (Data\Shaders\Features\GraphicsAPI.ini, [Override] Mode).
  * 3. The menu choice, saved in SettingsUser.json ("Graphics API": { "Mode": ... }).
- * 4. The default (DefaultMode): Vulkan.
+ * 4. The default: Vulkan.
  *
- * The ini and the settings file take any capitalization of these names (see FromKey): vulkan or vk; d3d12 or dx12.
- * They may still hold the name of a mode Community Shaders no longer has (IsRemovedKey). That choice counts as none, and the menu
+ * The ini and the settings file take any capitalization of these names: vulkan or vk; d3d12 or dx12.
+ * They may still hold the name of a mode Community Shaders no longer has. That choice counts as none, and the menu
  * says so once.
  *
  * Both modes take "Multithreaded engine" (saved as "Multithreaded", on when missing): on, the render thread, the
@@ -34,15 +34,6 @@ struct GraphicsAPI : Feature
 		NativeVulkan,
 		NativeD3D12,
 		Count
-	};
-
-	/** @brief What decided the mode this session runs on. */
-	enum class Source : int
-	{
-		Default,
-		Menu,
-		Ini,
-		Environment,
 	};
 
 	static GraphicsAPI* GetSingleton();
@@ -59,24 +50,6 @@ struct GraphicsAPI : Feature
 	/** @brief The mode this session runs on. */
 	static Mode BootMode();
 
-	/** @brief Whether this session is multithreaded. */
-	static bool BootMultithreaded();
-
-	/** @brief What decided BootMode(). */
-	static Source BootSource();
-
-	/** @brief "vulkan" or "d3d12": the spelling the menu saves. */
-	static const char* Key(Mode a_mode);
-
-	/** @brief The mode a key names; Mode::Count when it names none. Ignores ASCII case and surrounding whitespace. */
-	static Mode FromKey(std::string_view a_key);
-
-	/** @brief Whether a key names a mode that runs the game on Direct3D 11 or DXVK, which settings files may still hold. */
-	static bool IsRemovedKey(std::string_view a_key);
-
-	/** @brief Whether this build can run a_mode (D3D12 needs its backend). */
-	static bool Available(Mode a_mode);
-
 	std::string GetName() override { return "Graphics API"; }
 	std::string GetDisplayName() override;
 	std::string GetShortName() override { return "GraphicsAPI"; }
@@ -85,16 +58,13 @@ struct GraphicsAPI : Feature
 	bool IsAlwaysEnabled() const override { return true; }
 	std::pair<std::string, std::vector<std::string>> GetFeatureSummary() override;
 
-	/** @brief Shows the notice about a removed mode (IsRemovedKey) that ApplyAtBoot found, and saves that it was shown. */
+	/** @brief Shows the notice about a removed mode that ApplyAtBoot found, and saves that it was shown. */
 	void DataLoaded() override;
 
 	void DrawSettings() override;
 	void LoadSettings(json& o_json) override;
 	void SaveSettings(json& o_json) override;
 	void RestoreDefaultSettings() override;
-
-	/** @brief The mode a start with no choice runs: Vulkan. */
-	static Mode DefaultMode();
 
 	// The menu's choices, applied at the next start.
 	Mode selected = Mode::NativeVulkan;

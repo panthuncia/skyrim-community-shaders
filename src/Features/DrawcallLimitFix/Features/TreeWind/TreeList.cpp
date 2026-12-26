@@ -6,6 +6,7 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
+#include "Utils/VersionedRelocation.h"
 
 namespace DCLF::Features::TreeWind::TreeList
 {
@@ -14,8 +15,6 @@ namespace DCLF::Features::TreeWind::TreeList
 		// SE's update calls the loop without AE's test of the process's camera (+0x18). The thunk reads neither, and the loop dereferences it on both.
 		constexpr Engine::Offset kListLoop{ { 27094 }, { 26498 } };                  // FUN_140437e50(manager, process): the tree list's loop
 		constexpr Engine::Offset kListLoopCall{ { 27093, 0xb1 }, { 26497, 0xb6 } };  // its call in FUN_140437d40 (the manager's update, Main::Update 0x140646176)
-
-		bool installed = false;
 
 		struct ListLoop
 		{
@@ -37,18 +36,13 @@ namespace DCLF::Features::TreeWind::TreeList
 
 	void Install()
 	{
-		if (installed)
-			return;
 		// Chained onto whatever the call holds (Preflight required a CALL).
 		const auto base = REL::Module::get().base();
-		if (!Engine::CallsTo(base + kListLoopCall, base + kListLoop))
+		if (!Util::VersionedRelocation::IsCallTo(base + kListLoopCall, base + kListLoop))
 			logger::info("[DCLF] tree manager: the list loop's call is hooked by {}; DCLF's thunk chains onto it", HookSites::BranchTargetModule(base + kListLoopCall));
 		stl::write_thunk_call<ListLoop>(base + kListLoopCall);
-		installed = true;
 		logger::info("[DCLF] tree manager: the list loop's call detoured (owned trees' multibound results from DCLF's verdicts)");
 	}
-
-	bool Installed() { return installed; }
 
 	void Preflight() { HookSites::RequireCall("the tree manager's list loop call", REL::Module::get().base() + kListLoopCall); }
 }

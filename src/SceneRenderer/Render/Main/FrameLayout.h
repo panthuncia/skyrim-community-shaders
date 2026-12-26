@@ -79,7 +79,7 @@ namespace SceneRenderer::Draws
 		// The colour segment's state class sub-ranges, in creation order. Empty in the depth segment, whose draws are bucketed.
 		std::vector<SetClassRanges> classes;
 		std::array<std::uint32_t, kTerrainGroups> terrainCapacity{};
-		// Each half of the forward range. BuildDraws appends to the staging half, the forward epoch draws the sorted half.
+		// MainLayout's. The CPU pipeline draws both. 0 for a scene without such draws.
 		std::uint32_t forwardCapacity = 0;
 		std::uint32_t refractionCapacity = 0;
 		// The colour segment's deferred ranges, bucket by bucket in draw order. A later epoch sharing this shape draws them.
@@ -164,23 +164,17 @@ namespace SceneRenderer::Draws
 	using SortSequencesConstants = org::services::SortScatterConstants;
 	constexpr std::uint32_t kSortSequencesConstantWords = org::services::kSortScatterConstantWords;
 	/**
-	 * @brief ForwardSortCS.hlsl's push constants. BuildDraws appends visible forward draws to the staging half with their view
-	 * depth in firstInstance, and the sort writes the sorted half the forward epoch draws.
+	 * @brief ForwardSortCS.hlsl's push constants. BuildDraws appends a bucket's visible decals to its staging half with their sort
+	 * key, and the sort writes the sorted half its plain draw reads.
 	 */
 	struct ForwardSortConstants
 	{
-		std::uint32_t sequencesIndex;  // the main sequences, or a view's
+		std::uint32_t sequencesIndex;  // the main sequences
 		std::uint32_t countIndex;
 		std::uint32_t stagingBase;
 		std::uint32_t capacity;        // slots per half
 		std::uint32_t sequenceStride;  // bytes
-		// With kCountOffset in options, the count is the word at countOffset bytes.
-		std::uint32_t countOffset = 0;
-		std::uint32_t options = 0;
-		std::uint32_t padding = 0;
-		static constexpr std::uint32_t kCountOffset = 1;
-		// The sorted draw's firstInstance is its rank, so a forward bucket's plain draw finds its sequence by its instance.
-		static constexpr std::uint32_t kRankInstance = 2;
+		std::uint32_t countOffset;     // the count word's byte offset
 	};
 	constexpr std::uint32_t kForwardSortConstantWords = sizeof(ForwardSortConstants) / 4;
 	constexpr std::uint32_t kForwardSortGroup = 64;  // must match ForwardSortCS.hlsl

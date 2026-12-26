@@ -22,8 +22,11 @@ public:
 	void LoadWeatherList();
 	void LoadLocationWeather();
 
-	/** @brief Looks up a listed weather independently of EnableMultipleWeathers. */
-	WeatherEntry* FindWeatherEntry(uint32_t weatherID);
+	/** @brief Looks up a listed weather independently of EnableMultipleWeathers. Render side; valid until the next Initialize. */
+	const WeatherEntry* FindWeatherEntry(uint32_t weatherID) const;
+
+	/** @brief Any thread. Whether two weathers use one listed entry, or neither is listed. */
+	bool ShareWeatherEntry(uint32_t a_first, uint32_t a_second) const;
 
 	/// @brief Gets the effective weather ID, checking for location-based overrides first.
 	/// @param actualWeatherID The real weather form ID from the game
@@ -34,7 +37,8 @@ public:
 	/// @return 0 when the weather is not listed or EnableMultipleWeathers is off ("weather not captured")
 	uint32_t GetWeatherIndex(uint32_t weatherID) const;
 
-	const std::unordered_map<std::string, WeatherEntry>& GetWeatherEntries() const { return weatherEntries; }
+	/** @brief Render side; valid until the next Initialize. */
+	const std::unordered_map<std::string, WeatherEntry>& GetWeatherEntries() const { return weatherList.load(std::memory_order_acquire)->entries; }
 
 	std::unordered_map<std::string, std::string> GetWeatherFiles() const;
 
@@ -42,11 +46,18 @@ public:
 	static constexpr uint32_t LocalFormIDMask = 0x00FFFFFF;
 
 private:
-	std::unordered_map<std::string, WeatherEntry> weatherEntries;
-	std::unordered_map<uint32_t, std::string> weatherIDMap;
+	// The listed weathers by section, and each weather's section. The editor's reload (render side) replaces the list whole while the
+	// game thread's sky update reads it.
+	struct WeatherList
+	{
+		std::unordered_map<std::string, WeatherEntry> entries;
+		std::unordered_map<uint32_t, std::string> sections;
+	};
+	std::atomic<std::shared_ptr<const WeatherList>> weatherList{ std::make_shared<const WeatherList>() };
+	WeatherList ReadWeatherList();
 
-	// Location weather: worldSpaceID -> (locationID -> fakeWeatherID)
-	// Worldspace -> location -> weather. The editor's reload (render side) replaces it whole while the game thread's capture reads it.
+	// Worldspace ID -> location ID -> fake weather ID. The editor's reload (render side) replaces it whole while the game thread's
+	// capture reads it.
 	using LocationWeatherMap = std::unordered_map<uint32_t, std::unordered_map<uint32_t, uint32_t>>;
 	std::atomic<std::shared_ptr<const LocationWeatherMap>> locationWeatherMap;
 

@@ -10,12 +10,13 @@
 #include "Common/DeviceRef.hlsli"
 #include "Common/LinearDispatch.hlsli"
 #include "Common/RayScene.hlsli"
+#include "DrawcallLimitFix/Features/RayScene/RayInstance.hlsli"
 
 // Must match GrassSet::Constants in RayGrass.cpp.
 cbuffer GrassConstants : register(b0)
 {
 	uint2 Draw;           // ref: GrassInstances::DrawRow
-	uint MeshesIndex;     // StructuredBuffer<GrassMesh>, by grass mesh slot
+	uint MeshesIndex;     // StructuredBuffer<MeshSetRow>, by grass mesh slot
 	uint InstancesIndex;  // RWStructuredBuffer<Instance>
 	uint ObjectsIndex;    // RWStructuredBuffer<RaySceneObject>
 	uint FrameIndex;      // RWStructuredBuffer<uint>: FrameRow in RayStructures.h
@@ -33,29 +34,6 @@ cbuffer GrassConstants : register(b0)
 
 static const uint kClear = 0, kCount = 1, kLimit = 2, kPlace = 3;
 static const uint kRings = 64;
-
-// Must match MeshSetRow in RayMeshSet.h.
-struct GrassMesh
-{
-	uint2 Structure;
-	uint Layout;
-	uint Padding;
-};
-
-// The APIs' instance layout.
-struct Instance
-{
-	float4 Transform[3];
-	uint IdAndMask;
-	uint ContributionAndFlags;
-	uint2 Structure;
-};
-static const uint kInstanceCullDisable = 1u << 0;
-static const uint kInstanceForceNonOpaque = 1u << 3;
-
-// FrameRow.
-static const uint kActiveInstancesWord = 5, kMissingInstancesWord = 6, kWaitingInstancesWord = 7;
-static const uint kSurfacesActiveWord = 16, kSurfacesMissingWord = 24;
 
 // GrassLayout.h: DrawRow, then the strides and fields of the rows it names.
 static const uint kInstances = 0, kShapes = 8, kBuckets = 16, kMeshes = 24, kOwners = 32;
@@ -92,7 +70,7 @@ void WriteBucket(uint a_bucket)
 	const DeviceRef bucket = DeviceRefAdd(Table(kBuckets), a_bucket * kBucketBytes);
 	const uint slot = Word(bucket, 0);
 	if (slot != kNone && Word(bucket, 28) != 0) {
-		StructuredBuffer<GrassMesh> meshes = ResourceDescriptorHeap[MeshesIndex];
+		StructuredBuffer<MeshSetRow> meshes = ResourceDescriptorHeap[MeshesIndex];
 		const DeviceRef mesh = DeviceRefAdd(Table(kMeshes), slot * kMeshBytes);
 		object.Vertices = DeviceLoad(uint2, mesh, 8);
 		object.Indices = DeviceLoad(uint2, DeviceRefAdd(mesh, 8), 8);
@@ -141,7 +119,7 @@ void Place(uint a_slot, DeviceRef a_shape)
 		InterlockedAdd(frame[kWaitingInstancesWord], 1);
 		return;
 	}
-	StructuredBuffer<GrassMesh> meshes = ResourceDescriptorHeap[MeshesIndex];
+	StructuredBuffer<MeshSetRow> meshes = ResourceDescriptorHeap[MeshesIndex];
 	const uint2 structure = meshes[slot].Structure;
 	if (!any(structure)) {
 		InterlockedAdd(frame[kMissingInstancesWord], 1);
@@ -156,7 +134,7 @@ void Place(uint a_slot, DeviceRef a_shape)
 	const DeviceRef record = DeviceRefAdd(Table(kInstances), a_slot * kInstanceBytes);
 	const uint4 raw0 = DeviceLoad(uint4, record, 4), raw1 = DeviceLoad(uint4, DeviceRefAdd(record, 16), 4);
 	const float3 local = float3(Halfs(raw0.x), f16tof32(raw0.y & 0xFFFF));
-	// RunGrass.hlsl's GetMSPosition.
+	// The instance's rotation and scale, as RunGrass.hlsl applies them.
 	const float3 rows[3] = { float3(Halfs(raw0.z), f16tof32(raw0.w & 0xFFFF)), float3(Halfs(raw1.x), f16tof32(raw1.y & 0xFFFF)),
 		float3(f16tof32(raw1.z & 0xFFFF), f16tof32(raw0.w >> 16), f16tof32(raw1.y >> 16)) };
 	const float3 scale = 1.0f + f16tof32(raw1.z >> 16) * asfloat(DeviceLoad(uint3, DeviceRefAdd(bucket, 80), 4));

@@ -11,7 +11,7 @@
 #include <vector>
 
 /**
- * @brief One segment of a Scaleform display as the ORG path draws it. Renderer.cpp builds it on the render thread
+ * @brief One segment of a Scaleform display as the ORG path draws it. Translation.cpp builds it on the render thread
  * and Passes.cpp commits and records it. Plain data, no ORG types.
  */
 namespace RenderGraph::Engine::Scaleform

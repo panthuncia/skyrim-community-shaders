@@ -21,7 +21,7 @@
 * with a frame revision. Effects11 reads the adopted toggles (raysToggles.Adopted()), and the
 * effects drawn are those of the registration the frame's schedule holds (DeclaredClientOf::Held).
 * A failed setup or an input the graph cannot read is fatal. A frame kind with no stage for the rays draws none.
-* Render thread throughout. Free of ORG/Vulkan includes.
+* Render thread throughout.
 */
 class SunRaysPasses : public RenderGraph::Port<SunRaysPasses>
 {

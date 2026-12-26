@@ -53,49 +53,32 @@ namespace RenderGraph::Frame
 	 */
 	struct PostFields
 	{
-		bool read = false;           // the snapshot has the ImageSpace manager's inputs
-		bool volumetric = false;     // VL enabled and its effect active
-		bool sil = false;            // +0x1d8
-		bool lensFlares = false;     // +0x180
-		bool eof = false;            // gEnableEOFImageSpace
-		bool ldr = false;            // usesLDR (+0x210), slots 3 to 7 run after the tonemap
-		std::uint8_t slots = 0;      // a bit per active end-of-frame slot 0 to 7
-		bool hdr = false;            // else a copy takes its place
-		bool effects11 = false;      // Effects11 owns the tonemap, so the HDR effect's tonemap is not called
-		std::uint8_t bloom = 0;      // bloom radius index, 0 to 6
-		bool fade = false;           // the manager's fade is above 0
-		bool adapt = false;          // last frame's adapted luminance exists
-		std::uint8_t lumLevels = 0;  // levels for kHDR_DOWNSAMPLE0's size
+		bool read = false;       // the snapshot has the ImageSpace manager's inputs
+		bool ldr = false;        // usesLDR (+0x210), slots 3 to 7 run after the tonemap
+		std::uint8_t slots = 0;  // a bit per active end-of-frame slot 0 to 7
+		bool hdr = false;        // else a copy takes its place
+		bool effects11 = false;  // Effects11 owns the tonemap, so the HDR effect's tonemap is not called
+		std::uint8_t bloom = 0;  // bloom radius index, 0 to 6
 		bool taa = false;
-		std::uint8_t taaMode = 0;  // 0 plain, 1 with the mask swap, 2 the UI form
-		bool taaWater = false;
-		bool dofCompute = false;
-		bool screenshot = false;  // +0x211
-		bool upscaler = false;    // DLSS, FSR or XeSS
+		bool upscaler = false;  // DLSS, FSR or XeSS
 
 		friend bool operator==(const PostFields&, const PostFields&) = default;
 	};
 
 	/**
-	 * @brief The RenderWorld scopes' state, read from the engine at each scope's entry.
+	 * @brief The RenderWorld scopes' state, from the snapshot.
 	 * Covers SAO (SE 100520 / AE 107245), SSR (100428 / 107146) and the water blend.
 	 */
 	struct WorldFields
 	{
-		bool read = false;             // the ImageSpace manager exists
-		bool saoDraws = true;          // the camera depth's mips, the raw AO and its blurs draw: the composite reads the result
-		bool saoFocus = false;         // without them, the depth of field's focus distance is dispatched on its own
-		std::uint8_t saoLevels = 0;    // the minify loop draws levels 1 to saoLevels - 1
-		std::uint8_t saoContrast = 0;  // the first level at most 16 pixels high, drawn with ISMinifyContrast; 0 for none
+		bool saoDraws = true;   // the camera depth's mips, the raw AO and its blurs draw: the composite reads the result
+		bool saoFocus = false;  // without them, the depth of field's focus distance is dispatched on its own
 		bool saoTemporal = false;
-		bool saoHalf = false;
-		std::uint8_t saoParity = 0;  // the helper's counter after RenderSSAO's increment
-		std::uint8_t saoForm = 0;    // 0 SAO, 1 SAO and fog, 2 fog, 3 a copy
-		bool saoComposite = true;    // the composite changes kMAIN, so it and the copy it reads are drawn
+		std::uint8_t saoForm = 0;  // 0 SAO, 1 SAO and fog, 2 fog, 3 a copy
+		bool saoComposite = true;  // the composite changes kMAIN, so it and the copy it reads are drawn
 		bool ssr = false;
 		std::uint8_t ssrDownsample = 0;  // 0 none, 1 raster, 2 compute
 		bool ssrBlur = false;
-		std::uint8_t normals = 4;  // GetImageSpaceRenderTarget_TAAMASK_SSRMASK_SWAP
 
 		friend bool operator==(const WorldFields&, const WorldFields&) = default;
 	};

@@ -1,6 +1,6 @@
-// The native menu scenes' draws: what a menu scene's Lighting draws bind,
+// The menu scenes' draws: what a menu scene's Lighting draws bind,
 // computed by CS from the menu's scene graph, its scene node's lights and camera, through DCLF's ports (EvaluateTechnique,
-// MaterialPort, GeometryPort) and Light Limit Fix's light rows. No engine setup function runs.
+// MaterialPort, GeometryPort) and Light Limit Fix's light rows. No engine setup function runs. Addresses are AE 1.6.1170's.
 
 // volk must precede every Vulkan header in this translation unit.
 #include <DirectXTex.h>
@@ -14,6 +14,7 @@
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
 #include "Features/DrawcallLimitFix/Integrations/LinearLighting/LinearLighting.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
+#include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/EngineAccess/SkinMesh.h"
 #include "SceneRenderer/EngineAccess/SkinPalettes.h"
@@ -202,12 +203,20 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			return a_light.lodDimmer;
 		}
 
-		/** @brief The point light rows (c15, c22, c29.x) as the latch writes Light Limit Fix's strict lights for a pass outside the world. */
-		void PointLightRows(const Inputs& a_in, const Lights& a_lights, const RE::NiPoint3& a_eye, LightingSceneConstants& a_out)
+		/** @brief The point light rows (c15, c22, c29.x) as the latch writes Light Limit Fix's strict lights for a pass outside the world.
+		 * Returns the shadow lights' mask channels, each at its light's row: a light Light Limit Fix has turned off takes no row. */
+		std::array<float, 4> PointLightRows(const Inputs& a_in, const Lights& a_lights, const RE::NiPoint3& a_eye, LightingSceneConstants& a_out)
 		{
+			std::array<float, 4> channels{};
+			const auto channelOf = [&](std::uint32_t a_light) {
+				return static_cast<float>(static_cast<const RE::BSShadowLight*>(a_lights.lights[a_light])->GetRuntimeData().maskIndex);
+			};
 			auto& llf = globals::features::lightLimitFix;
-			if (!llf.loaded)
-				return;
+			if (!llf.loaded) {
+				for (std::uint32_t i = 0; i < a_lights.shadow && i < channels.size(); ++i)
+					channels[i] = channelOf(1 + i);
+				return channels;
+			}
 			constexpr std::uint32_t kPositions = 15, kColours = 22, kCount = 29, kMaxLights = 7;
 			std::uint32_t count = 0;
 			for (std::uint32_t i = 1; i < a_lights.count && count < kMaxLights; ++i) {
@@ -224,9 +233,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				const float row1[4]{ light.color.x * light.fade, light.color.y * light.fade, light.color.z * light.fade, 0.0f };
 				std::memcpy(a_out.psGeometry[kPositions + count], row0, 16);
 				std::memcpy(a_out.psGeometry[kColours + count], row1, 16);
+				// The shadow lights come first, from place 1.
+				if (i <= a_lights.shadow && count < channels.size())
+					channels[count] = channelOf(i);
 				++count;
 			}
 			a_out.psGeometry[kCount][0] = static_cast<float>(count);
+			return channels;
 		}
 	}
 
@@ -234,8 +247,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	 * @brief The scene node's shadow lights' dimmers as MistMenu's shadow render leaves them (scheme 4 with iLoadingMenuShadowLightFlags set,
 	 * FUN_140973210): for each active shadow light in order, until four were visible, the camera update (vtable +0x80, AE 0x14151b620) sets
 	 * it to 1 when the light's bound sphere is in the camera's frustum and, for a light that fades by distance, (d^2 - r^2) times the
-	 * camera's LOD adjust is below the shadow fade distance (SE 528316, AE 415264); else to 0. CS draws no shadow map for an owned render;
-	 * only the dimmer, which the light rows read, is the render's.
+	 * camera's LOD adjust is below the shadow fade distance (SE 528316, AE 415264); else to 0.
 	 */
 	std::vector<std::pair<const RE::BSLight*, float>> ShadowLightDimmers(const RE::UI3DSceneManager& a_manager, const RE::NiCamera& a_camera)
 	{
@@ -271,23 +283,23 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		return out;
 	}
 
-	Inputs SampleInputs(const RE::UI3DSceneManager& a_manager, const RE::NiCamera& a_camera, const PreviousCamera& a_previous, bool a_shadowMaps)
+	Inputs SampleInputs(const RE::UI3DSceneManager& a_manager, const RE::NiCamera& a_camera, bool a_shadowMaps)
 	{
 		// DirLightColor scales by the ImageSpace data's HDR multiplier. MistMenu's scenes (main menu, loading model) have no world update
 		// behind them, so the engine's draws read the override's (manager +0xB0), which its last render copied into the current data
 		// (AE 0x141482ba0). Over a world, the game's blend replaces the current data each update.
-		const auto* imageSpace = reinterpret_cast<const std::byte*>(RE::ImageSpaceManager::GetSingleton());
+		const auto* imageSpace = RE::ImageSpaceManager::GetSingleton();
 		const auto* override = imageSpace && a_manager.GetSchemeData().currentlightScheme == RE::INTERFACE_LIGHT_SCHEME::kLoading ?
-		                           *reinterpret_cast<const float* const*>(imageSpace + 0xB0) :
+		                           imageSpace->GetOverrideBaseData() :
 		                           nullptr;
-		auto in = SampleSceneInputs(a_manager.GetRuntimeData().shadowSceneNode, a_camera, a_previous, override ? &override[6] : nullptr);
+		auto in = SampleSceneInputs(a_manager.GetRuntimeData().shadowSceneNode, a_camera, override ? &override->hdr.sunlightScale : nullptr);
 		in.shadowMaps = a_shadowMaps;
 		in.closestPoint = SortsByClosestPoint(a_manager);
 		in.shadowDimmers = ShadowLightDimmers(a_manager, a_camera);
 		return in;
 	}
 
-	Inputs SampleSceneInputs(const RE::ShadowSceneNode* a_sceneNode, const RE::NiCamera& a_camera, const PreviousCamera& a_previous, const float* a_hdrOverride,
+	Inputs SampleSceneInputs(const RE::ShadowSceneNode* a_sceneNode, const RE::NiCamera& a_camera, const float* a_hdrOverride,
 		GeometryPort::Units a_units)
 	{
 		Inputs in;
@@ -303,7 +315,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 		// The engine's render makes the menu's scene node the current scene graph for its draws; SetupTechnique's fog is that node's.
 		SampleFog(in.sceneNode, in.technique);
-		in.pipeline = GeometryPort::SamplePipelineFrame(in.sceneNode ? in.sceneNode->GetRuntimeData().sunLight : nullptr, true, a_hdrOverride, a_units);
+		in.pipeline = GeometryPort::SamplePipelineFrame(in.sceneNode ? in.sceneNode->GetRuntimeData().sunLight : nullptr, a_hdrOverride, a_units);
 		// The material port reads the engine's Lighting shader object, which DCLF captures only in a world frame.
 		if (!EngineShaders::Lighting())
 			if (auto* lighting = LightingShader(); lighting && lighting->shaderType.get() == RE::BSShader::Type::Lighting)
@@ -312,10 +324,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		if (a_units == GeometryPort::Units::Engine)
 			Integrations::LinearLighting::DropWorkingSpace(in.material.contributors);
 		Snapshot::FrameCamera::Capture(a_camera, in.camera);
-		// The previous camera is the menu scene's last one; the first render has none and takes its own, as the engine's first does not.
-		in.previous = a_previous.valid ? a_previous.camera : Snapshot::FrameCamera::Previous{ in.camera.viewProj, in.eye };
-		in.havePrevious = a_previous.valid;
-		in.previousEye = a_previous.valid ? a_previous.camera.eye : RE::NiPoint3{};
 		return in;
 	}
 
@@ -325,12 +333,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		 * @brief TextureProj's rows for a pass without a projection of its own: the columns of World x the ProjectedUV projection, or, for
 		 * an Envmap pass, of the projection alone. World is absolute, as SetupGeometry (AE 0x1414dd040) puts the eye back into it.
 		 */
-		std::array<float, 12> ProjectionRows(const RE::NiTransform& a_world, const RE::NiPoint3& a_eye, bool a_projectionAlone)
+		std::array<float, 12> ProjectionRows(const RE::NiTransform& a_world, bool a_projectionAlone)
 		{
-			float projection[16];
-			ProjectedUvProjection(a_eye, projection);
-			// The routine subtracts the camera's position, which is the eye here.
-			projection[12] = projection[13] = projection[14] = 0.0f;
+			constexpr auto& projection = kProjectedUvProjection;
 			std::array<float, 12> rows{};
 			float world[12];
 			WorldRows(a_world, {}, world);
@@ -382,7 +387,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	void FrameRows(const Inputs& a_in, float (*a_out)[4])
 	{
 		std::memset(a_out, 0, kFrameBytes);
-		Snapshot::FrameCamera::WriteCamera(a_in.camera.view, a_in.camera.proj, a_in.camera.viewProj, a_in.eye, { 0.0f, 0.0f }, a_in.localMap ? nullptr : &a_in.previous, &a_out[0][0]);
+		Snapshot::FrameCamera::WriteCamera(a_in.camera.view, a_in.camera.proj, a_in.camera.viewProj, a_in.eye, { 0.0f, 0.0f }, nullptr, &a_out[0][0]);
 		FrameTailRows(a_out);
 	}
 
@@ -512,14 +517,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 			// PerGeometry (SetupGeometry): the pipeline's frame values from the menu's scene node, then the object's.
 			GeometryConstants geometry{};
-			if (!GeometryPort::PipelineGeometryConstants(a_facts.pass, GeometryPort::kMainPassRenderFlags, a_in.pipeline, geometry)) {
+			if (!GeometryPort::PipelineGeometryConstants(a_facts.pass, a_in.pipeline, geometry)) {
 				a_why = "the menu's scene node has no sun light";
 				return false;
 			}
 			WorldRows(a_facts.world, a_in.eye, &geometry.vs.floats[vsLayout.offset[kVSWorld]]);
-			WorldRows(a_facts.previousWorld, a_in.localMap ? RE::NiPoint3{} : a_in.havePrevious ? a_in.previousEye :
-																								  a_in.eye,
-				&geometry.vs.floats[vsLayout.offset[kVSPreviousWorld]]);
+			WorldRows(a_facts.previousWorld, a_in.previousEye, &geometry.vs.floats[vsLayout.offset[kVSPreviousWorld]]);
 			const auto& shading = a_facts.shading;
 			for (std::uint32_t i = 0; i < 4; ++i)
 				if (shading.written & (1u << i))
@@ -531,7 +534,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				geometry.ps.floats[psLayout.offset[kPSSSRParams] + 3] = shading.shading.ssrSpecular;
 			if (const auto& projected = a_facts.projected) {
 				const float mode = projected->rows[kExtraRowLandBlend * 4];
-				const auto made = ProjectionRows(a_facts.world, a_in.eye, mode == kTextureProjProjection);
+				const auto made = ProjectionRows(a_facts.world, mode == kTextureProjProjection);
 				const float* rows = mode == kTextureProjShape ? &projected->rows[kExtraRowTextureProj * 4] : made.data();
 				std::copy_n(rows, 12, &geometry.vs.floats[vsLayout.offset[kVSTextureProj]]);
 				const float* params = &projected->rows[kExtraRowProjectedParams * 4];
@@ -555,16 +558,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			for (std::uint32_t r = 15; r < 29; ++r)
 				for (std::uint32_t i = 0; i < 4; ++i)
 					c.psGeometry[r][i] = 0.0f;
-			PointLightRows(a_in, a_facts.lights, a_in.eye, c);
+			const auto maskChannels = PointLightRows(a_in, a_facts.lights, a_in.eye, c);
 			if (a_in.shadowMaps && a_facts.lights.shadow) {
 				// The point light routine (AE 0x1414df650) zeroes ShadowLightMaskSelect, then gives each shadow light its mask channel.
 				ConstantBlock select;
 				select.Reset();
-				float* channels = &select.floats[psLayout.offset[kPSShadowLightMaskSelect]];
-				for (std::uint32_t i = 0; i < 4; ++i)
-					channels[i] = 0.0f;
-				for (std::uint32_t i = 0; i < a_facts.lights.shadow && i < 4; ++i)
-					channels[i] = static_cast<float>(static_cast<const RE::BSShadowLight*>(a_facts.lights.lights[1 + i])->GetRuntimeData().maskIndex);
+				std::ranges::copy(maskChannels, &select.floats[psLayout.offset[kPSShadowLightMaskSelect]]);
 				float rows[kLightingPSGeometryRows][4]{}, written[kLightingPSGeometryRows][4]{};
 				PackWritten(select, psLayout, psTable, kPSGroups[kPerGeometry], kPSFirstVariable[kPerGeometry], rows, written, kLightingPSGeometryRows);
 				for (std::uint32_t r = 0; r < kLightingPSGeometryRows; ++r)
@@ -572,8 +571,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 						if (written[r][i] != 0.0f)
 							c.psGeometry[r][i] = rows[r][i];
 			}
-			// The local map's land draws find the graphics state's default height map in t6 and t14 (observed in every one; the ORG build reads
-			// neither: no parallax layer, no shadows).
+			// The local map's land draws find the graphics state's default height map in t6 and t14. The ORG build reads neither.
 			if (a_in.localMap) {
 				for (const std::uint32_t slot : { 6u, 14u })
 					if (!((a_out.record.textureWritten >> slot) & 1)) {
@@ -700,12 +698,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				for (std::uint32_t i = 0; i < 3; ++i)
 					farColour[i] = a_in.technique.fogFarColor[i];
 			}
-			{
-				static const REL::Relocation<const float*> filterX{ RELOCATION_ID(513745, 391710) }, filterY{ RELOCATION_ID(513747, 391713) };
-				float* filter = Variable(ps0, a_psLayout, Effects::kEffectPSFilteringParam);
-				filter[0] = *filterX.get();
-				filter[1] = *filterY.get();
-			}
+			std::ranges::copy(a_in.technique.effectFiltering, Variable(ps0, a_psLayout, Effects::kEffectPSFilteringParam));
 			// A Soft pass: CameraDataEffect.yz, the current camera's near and far - near (the menu camera during the render), and VPOSOffset,
 			// the inverse render size.
 			if (a_pass & Effects::EffectFlag::Soft) {
@@ -752,8 +745,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					colour[1] = rgb.green;
 					colour[2] = rgb.blue;
 				} else {
-					const auto* imageSpace = reinterpret_cast<const std::byte*>(RE::ImageSpaceManager::GetSingleton());
-					const float scale = (imageSpace ? read(imageSpace, 0xe0) : 1.0f) * read(bytes, 0x134);
+					const auto* imageSpace = RE::ImageSpaceManager::GetSingleton();
+					const float scale = (imageSpace ? imageSpace->GetRuntimeData().data.baseData.hdr.sunlightScale : 1.0f) * read(bytes, 0x134);
 					colour[0] = scale * read(bytes, 0x14c);
 					colour[1] = scale * read(bytes, 0x150);
 					colour[2] = scale * read(bytes, 0x154);
@@ -874,7 +867,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					WriteProjectedRows(leaf.view, *leaf.view.property, 0, rows);
 					std::copy_n(&rows[kExtraRowTextureProj * 4], a_out.projection.size(), a_out.projection.begin());
 				} else
-					a_out.projection = ProjectionRows(a_geometry.world, {}, false);
+					a_out.projection = ProjectionRows(a_geometry.world, false);
 				a_out.projectedNoise = Scene::FrameView::ProjectedTextures::Of(CS_ENGINE_READ(GraphicsState, CapturePoint, RE::BSGraphics::State::GetSingleton()))
 				                           .views[Scene::FrameView::ProjectedTextures::kNoise];
 			}
@@ -953,7 +946,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (particles)
 				WorldRows(a_facts.world, a_in.eye, Variable(vs2, vsLayout, Effects::kEffectVSPreviousWorld), centre);
 			else
-				WorldRows(a_facts.previousWorld, a_in.havePrevious ? a_in.previousEye : a_in.eye, Variable(vs2, vsLayout, Effects::kEffectVSPreviousWorld), centre);
+				WorldRows(a_facts.previousWorld, a_in.previousEye, Variable(vs2, vsLayout, Effects::kEffectVSPreviousWorld), centre);
 		}
 		if (a_out.pass & EF::ProjectedUv) {
 			std::ranges::copy(a_facts.projection, Variable(vs2, vsLayout, Effects::kEffectVSMatProj));
@@ -1063,7 +1056,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	std::uint32_t MembranePassOf(const MembraneFacts& a_facts)
 	{
 		namespace EF = Effects::EffectFlag;
-		// Property flag bit 17 (refraction) adds none.
+		// Property flag bit 17 (kEyeReflect) adds none.
 		const std::uint64_t flags = a_facts.flags;
 		if (!a_facts.lighting || !a_facts.data || (flags & (1ull << 17)))
 			return 0;
@@ -1161,7 +1154,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			ps2.Reset();
 			if (!(d & EF::Skinned) && !a_facts.object) {
 				WorldRows(*a_facts.world, a_in.eye, Variable(vs2, vsLayout, Effects::kEffectVSWorld));
-				WorldRows(*a_facts.previousWorld, a_in.havePrevious ? a_in.previousEye : a_in.eye, Variable(vs2, vsLayout, Effects::kEffectVSPreviousWorld));
+				WorldRows(*a_facts.previousWorld, a_in.previousEye, Variable(vs2, vsLayout, Effects::kEffectVSPreviousWorld));
 			}
 			if (!a_facts.object) {
 				// EyePosition: the accumulator's eye in the geometry's model space (the inverse world). The vertex stage makes it from an
@@ -1178,7 +1171,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				float* texcoord = Variable(vs2, vsLayout, Effects::kEffectVSTexcoordOffsetMembrane);
 				const std::array<float, 4> transform = a_holes ? a_facts.textureTransform : std::array<float, 4>{ data.uOffset, data.vOffset, data.uScale, data.vScale };
 				std::ranges::copy(transform, texcoord);
-				// PosAdjust: the camera offset's z, then the fade node's bound bottom and height.
+				// PosAdjust: the fade node's bound bottom and height, then the camera offset's z.
 				const auto& bound = *a_facts.fadeBound;
 				float* posAdjust = Variable(vs2, vsLayout, Effects::kEffectVSPosAdjust);
 				posAdjust[0] = bound.center.z - bound.radius;
@@ -1910,7 +1903,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (group == 2)
 				state.depthBias = DecalDepthBiasMode(1, a_in.closestPoint);
 			// A blended decal (hint 3) draws in the membrane group's state (FUN_1414b3d50): depth tested, not written, bias mode 10, one
-			// more with the closest point sort. Checked against the engine's draws of a loading model's face paint, brows and hairline.
+			// more with the closest point sort.
 			// A block-out host is in the hosts' group instead, with depth written and no bias.
 			if (group == 3 && !CutsHoles(Native::FactsOf(a_geometry))) {
 				state.depth = 1;
@@ -1936,8 +1929,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		/**
 		 * @brief A particle system's quads as the engine draws them (FUN_140e51320): CS expands the system's state, read right after the
-		 * update half, faced to the menu camera, and the draw pulls them by the renderer's quad index list. A strip system's ribbons
-		 * (FUN_140e51f00) take a list of their own, two quads a point. a_block gets the latch region: room for the constants, the indexed
+		 * update half, faced to the menu camera, and the draw pulls them by a quad index list. A strip system's ribbons
+		 * (FUN_140e51f00) take two quads a point. a_block gets the latch region: room for the constants, the indexed
 		 * texture coordinates (row 0 the identity rect, the rects being resolved per particle), then five rows a particle or strip point.
 		 * No particles leaves the draw's index count 0.
 		 */
@@ -1953,13 +1946,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				count = (std::min)(static_cast<std::uint32_t>(data->GetParticlesRuntimeData().numVertices), Snapshots::kMaxQuads);
 			if (!count)
 				return nullptr;
-			auto* indices = Snapshots::QuadIndexBuffer();
-			if (isStrips) {
-				// One list a power of two, since a list stays once made.
-				Api::PaletteGeometrySource pattern{};
-				indices = Extensions::QuadPatternSource(std::bit_ceil(count * 2), pattern) ? pattern.indexBuffer : nullptr;
-			}
-			auto leased = indices ? GpuResources::Frame().Acquire(indices) : std::nullopt;
+			// One list a power of two, since a list stays once made.
+			Api::PaletteGeometrySource pattern{};
+			auto leased = Extensions::QuadPatternSource(std::bit_ceil(isStrips ? count * 2 : count), pattern) ? GpuResources::Frame().Acquire(pattern.indexBuffer) : std::nullopt;
 			if (!leased || !leased->buffer.ref)
 				return "the particles' quad index list could not be leased";
 			constexpr std::size_t kRowsAt = sizeof(EffectSceneConstants) + kEffectIndexedTexCoordBytes;
@@ -2122,18 +2111,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		return AddEffect(a_in, *a_facts.geometry, result, state, a_targets, a_run, a_frame, a_detail, a_copied ? &a_facts : nullptr);
 	}
 
-	bool Outside(const RE::NiBound& a_bound, const ShadowCameras::Planes& a_planes)
-	{
-		for (std::uint32_t i = 0; i < 6; ++i) {
-			if (!(a_planes.mask & (1u << i)))
-				continue;
-			const auto& p = a_planes.plane[i];
-			if (p[0] * a_bound.center.x + p[1] * a_bound.center.y + p[2] * a_bound.center.z - p[3] < -a_bound.radius)
-				return true;
-		}
-		return false;
-	}
-
 	namespace
 	{
 		/** @brief A visible geometry and the ordered group it registers into (-1 for none). */
@@ -2151,7 +2128,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		void Walk(RE::NiAVObject* a_object, const RE::NiCamera& a_camera, const ShadowCameras::Planes& a_planes, std::int32_t a_group, std::vector<Visible>& a_out,
 			std::vector<const RE::NiNode*>& a_groups)
 		{
-			if (!a_object || a_object->GetFlags().any(RE::NiAVObject::Flag::kHidden) || Outside(a_object->worldBound, a_planes))
+			if (!a_object || a_object->GetFlags().any(RE::NiAVObject::Flag::kHidden) || Family::Outside(a_object->worldBound, a_planes))
 				return;
 			if (auto* geometry = a_object->AsGeometry()) {
 				a_out.push_back({ geometry, a_group });
@@ -2183,9 +2160,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		struct NativeState
 		{
-			PreviousCamera previous;
 			std::uint64_t renders = 0;
-			std::array<bool, 8> schemesLogged{};  // a scheme's first native render with passes is logged
+			std::array<bool, 8> schemesLogged{};  // a scheme's first render with passes is logged
 			std::array<std::uint64_t, 8> schemeRenders{};
 			std::uint64_t building = 0;         // draws left out while their programs build
 			std::uint64_t streaming = 0;        // draws left out while a texture streams in
@@ -2472,7 +2448,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	void QueueLocalMapPrograms()
 	{
 		// The engine's shader objects pass through EngineDrawPrograms::Get, which reads only the key. Before the engine has made them (CS's
-		// setup can come first), the queue waits for the first native menu scene render, which comes before any local map.
+		// setup can come first), the queue waits for the first menu scene render, which comes before any local map.
 		const RE::BSShader* utility = RE::BSUtilityShader::GetSingleton();
 		const RE::BSShader* lighting = LightingShader();
 		const RE::BSShader* waterShaderObject = WaterShader();
@@ -2493,14 +2469,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			draw.key.variant = a_variant;
 			if (MapColours(a_view, { kLocalMapSwapTarget, -1, -1 }, 1, draw) || DescribeStates(draw, a_state))
 				return;
-			if (a_shader == Shader::Utility && utility)
+			if (a_shader == Shader::Utility)
 				SceneDraws::UtilityProgram(draw.key, *utility);
-			else if (a_shader == Shader::Lighting && lighting)
+			else if (a_shader == Shader::Lighting)
 				SceneDraws::LightingProgram(draw.key, *lighting);
-			else if (a_shader == Shader::Water && waterShaderObject)
-				SceneDraws::WaterProgram(draw.key, *waterShaderObject);
 			else
-				return;
+				SceneDraws::WaterProgram(draw.key, *waterShaderObject);
 			++queued;
 		};
 		using UF = SIE::ShaderCache::UtilityShaderFlags;
@@ -2518,7 +2492,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// The fog of war's overlay (model space normals and vertex colours).
 		queue(View::LocalMapFog, Shader::Utility, ShadowMask::Native::VertexDescriptorOf(UtilityShaderDecl(0x1000ull | 0x20'0000'0000ull) | static_cast<std::uint32_t>(UF::LocalMapFogOfWar)),
 			Family::DefineStage::Vertex, 0, DrawState{ .write = 8, .depth = 0, .cull = 0, .stencil = 0 });
-		// The land: MTLand and MTLandLODBlend with vertex colours, True PBR and glint, in the Linear Lighting variant. Landscape Seams is a
+		// The land: MTLand and MTLandLODBlend with vertex colours, True PBR and glint, in the plain variant. Landscape Seams is a
 		// runtime branch, so it names no program of its own.
 		using LF = SIE::ShaderCache::LightingShaderFlags;
 		for (const std::uint32_t technique : { 8u, 19u })
@@ -2564,7 +2538,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// the stage has once, a loading screen's targets and shadows and the HDR effect, only the first can use. A render without a place
 		// returns here, before its clears could erase what an earlier one drew.
 		const auto* imageSpace = RE::ImageSpaceManager::GetSingleton();
-		const bool hdr = imageSpace && *reinterpret_cast<const std::uintptr_t*>(reinterpret_cast<const std::byte*>(imageSpace) + 0xB0);
+		const bool hdr = imageSpace && imageSpace->GetOverrideBaseData();
 		if (const auto now = ::RenderGraph::FrameClock::BeginFrame(); std::exchange(native.placesFrame, now) != now)
 			native.placesUsed = 0;
 		const bool first = native.placesUsed == 0;
@@ -2606,7 +2580,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// The draw half: the colour pass from the scene graph into CS's frame.
 		// Scheme 4 with its depth pass renders the shadow lights' maps (RenderShadowsAndDepth); otherwise they are plain lights of their passes.
 		const bool shadowMaps = scheme == 4 && a_keepDepth;
-		const auto in = SampleInputs(*a_manager, *camera, native.previous, shadowMaps);
+		const auto in = SampleInputs(*a_manager, *camera, shadowMaps);
 		const bool closestPoint = SortsByClosestPoint(*a_manager);
 		std::vector<ScenePass> passes;
 		SceneGeometry(root, *camera, closestPoint, passes);
@@ -2683,7 +2657,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// RenderEndOfFrameEffects(1, 0) here does. Without one, and with the engine's TAA off (as CS keeps it while menus draw), nothing follows.
 		if (hdr && !::RenderGraph::Engine::ImageSpace::MenuSceneHdr(kMainTarget, kFramebufferTarget))
 			::RenderGraph::Fatal("menu scenes", std::format("scheme {}: the menu scene's HDR effect could not be staged", scheme));
-		native.previous = { true, { in.camera.viewProj, in.eye } };
 		++native.renders;
 		if (static_cast<std::uint32_t>(scheme) < native.schemesLogged.size()) {
 			auto& count = native.schemeRenders[scheme];

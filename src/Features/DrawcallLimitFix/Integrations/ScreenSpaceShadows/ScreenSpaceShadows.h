@@ -13,7 +13,7 @@ namespace DCLF::Integrations::ScreenSpaceShadows
 	// t45: the shadow texture.
 	inline constexpr std::uint32_t kShadowTextureRegister = 45;
 
-	// The contact shadows of Light Limit Fix's lights. The D3D11 draws read them at t46, where the graph water has its refraction.
+	// The contact shadows of Light Limit Fix's lights.
 	inline constexpr std::uint32_t kLocalContactRegister = 21;
 
 	Api::Feature Integration();

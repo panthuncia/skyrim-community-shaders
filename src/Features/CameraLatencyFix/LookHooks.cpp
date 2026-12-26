@@ -5,6 +5,7 @@
 #include "Features/CameraLatencyFix/UpdateChain.h"
 
 #include <ankerl/unordered_dense.h>
+#include <fmt/ranges.h>
 
 namespace CameraLatency::LookHooks
 {
@@ -70,14 +71,6 @@ namespace CameraLatency::LookHooks
 			return out;
 		}
 
-		std::string Join(const std::vector<std::string>& a_parts)
-		{
-			std::string text;
-			for (const auto& part : a_parts)
-				text += (text.empty() ? "" : "; ") + part;
-			return text;
-		}
-
 		struct Table
 		{
 			const char* name;
@@ -118,7 +111,7 @@ namespace CameraLatency::LookHooks
 			std::string next = fmt::format("calls on to {}", Where(hook.next));
 			if (CC::InGameCode(CC::FollowJumps(hook.next)))
 				if (const auto patches = Patches(CC::FollowJumps(hook.next)); !patches.empty())
-					next += fmt::format(" (patched: {})", Join(patches));
+					next += fmt::format(" (patched: {})", fmt::join(patches, "; "));
 			std::string dropped;
 			if (hook.replaced && !CC::InGameCode(CC::FollowJumps(hook.replaced)))
 				dropped = fmt::format("; replaced {}'s hook, which does not run", Where(hook.replaced));
@@ -173,7 +166,7 @@ namespace CameraLatency::LookHooks
 				if (!seen.insert(entry).second)
 					continue;
 				if (const auto patches = Patches(entry); !patches.empty()) {
-					lines.push_back(fmt::format("{} slot {:#x} (+{:#x}): {}", table.name, i, CC::Offset(entry), Join(patches)));
+					lines.push_back(fmt::format("{} slot {:#x} (+{:#x}): {}", table.name, i, CC::Offset(entry), fmt::join(patches, "; ")));
 					++found;
 				}
 			}
@@ -191,7 +184,7 @@ namespace CameraLatency::LookHooks
 			if (!seen.insert(address).second)
 				continue;
 			if (const auto patches = Patches(address); !patches.empty()) {
-				lines.push_back(fmt::format("{} (+{:#x}): {}", function.name, CC::Offset(address), Join(patches)));
+				lines.push_back(fmt::format("{} (+{:#x}): {}", function.name, CC::Offset(address), fmt::join(patches, "; ")));
 				++found;
 			}
 		}

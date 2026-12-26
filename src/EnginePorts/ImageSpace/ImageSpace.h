@@ -14,10 +14,9 @@
 * @brief The engine's ImageSpace draws on the render graph.
 *
 * Each engine effect step is a CS pass held by a CS stage (WorldSteps.cpp, ChainSteps.cpp, StartSteps.cpp, MenuSteps.cpp), which
-* draws through its run gate with CS's HLSL for the effect. A step's constants come from one of two places (StepSource.h): the
-* engine picks the effects, binds targets and writes constants, its draw or dispatch is withheld and the constants capture holds the
-* bytes; or a native step computes the rows from the game's values with no engine draw (NativeSteps, NativePost). A draw with no pass
-* is a mismatch. Effects whose vertex shader writes no SV_Position are taken with no pass.
+* draws through its run gate with CS's HLSL for the effect. In the world chain CS computes each step's rows from the game's values,
+* with no engine draw (NativeSteps, NativePost). A menu's copies come from a hook on the engine's draw, which is withheld
+* (StepSource.h). A draw with no pass is a mismatch. Effects whose vertex shader writes no SV_Position are taken with no pass.
 */
 struct ID3D11ShaderResourceView;
 
@@ -90,14 +89,14 @@ namespace RenderGraph::Engine::ImageSpace
 	/** @brief Whether a_source is the flow map CS made at setup. It lives as long as the process, so the slot may take another. */
 	bool IsSetupFlowMap(const RE::NiSourceTexture* a_source);
 
-	/** @brief Call with the other engine hooks. Installs nothing unless requested. */
+	/** @brief Call with the other engine hooks. A failure is fatal. */
 	void Install();
 
 	/** @brief State::Setup, once the graph is up. */
 	void Setup();
 
-	/** @brief The world chain's RenderEndOfFrameEffects. True at entry with its arguments, false at return. Render owner. */
-	void OnEndOfFrame(bool a_begin, std::int32_t a_source, std::int32_t a_final);
+	/** @brief The world chain's RenderEndOfFrameEffects. True at entry with the target it runs into, false at return. Render owner. */
+	void OnEndOfFrame(bool a_begin, std::int32_t a_final = -1);
 
 	/**
 	* @brief Native: a menu scene's HDR effect from a_source into a_final, as UI3DSceneManager::Render's RenderEndOfFrameEffects draws it
@@ -168,7 +167,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 	/**
 	* @brief Native: the water work the game side planned (Native/WaterEffects.h) as start steps with CS's rows: a_simulation's waiting
-	* displacement steps in order, then a_work's flow copies and mask. The displacement steps the frame's build has no room or no pass
+	* displacement steps in order and its flow copies, then a_work's mask. The steps and copies the frame's build has no room or no pass
 	* for go on waiting; a_work draws nothing while CS cannot stage the start steps. Render owner.
 	*/
 	void StageNativeWater(const Native::WaterEffects::Work& a_work, Native::WaterEffects::Simulation& a_simulation);
@@ -189,11 +188,12 @@ namespace RenderGraph::Engine::ImageSpace
 	void OnTargetsResized();
 
 	/**
-	* @brief The published id of the CS target that replaces the engine's adapted luminance target behind a_view.
-	* Empty when CS does not own the pair. DCLF's character light reads through it. Render owner.
+	* @brief The published id of the adapted luminance written last, one of AdaptedLuminanceIds. Empty before the first one. The HDR
+	* effect moves it, so a reader before the post chain gets the last frame's. Render owner.
 	*/
-	std::string_view AdaptedLuminanceOf(const ID3D11ShaderResourceView* a_view);
+	std::string_view AdaptedLuminanceId();
 
+	/** @brief Both ids of CS's adapted luminance pair, for a reader to declare. */
 	std::span<const std::string_view> AdaptedLuminanceIds();
 
 	/** @brief CS's adapted luminance pair (AdaptedLuminanceIds), for a client that writes it in place of the HDR effect. */
@@ -201,11 +201,13 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		std::array<const GraphResources::Resource*, 2> twins{};  // by parity, nulls when CS does not own the pair
 		rhi::Format format{};                                    // fixed for the session
-		std::int32_t engineTarget = -1;                          // the engine target this frame's parity stands in for, or -1
 	};
 
 	/** @brief Effects11's graph chain writes its adaptation into both parities. Render owner. */
 	AdaptedLuminancePair AdaptedLuminanceTargets();
+
+	/** @brief Says that such a client writes the pair this frame, so AdaptedLuminanceId names it. Render owner. */
+	void NoteAdaptedLuminanceWritten();
 
 	/** @brief World chain HDR effect only: kMAIN before the tonemap and the final target after. False elsewhere. Render owner. */
 	bool ChainTonemapTargets(TonemapTargets& a_out);

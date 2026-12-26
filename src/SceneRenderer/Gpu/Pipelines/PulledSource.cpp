@@ -76,9 +76,9 @@ namespace SceneRenderer::PulledSource
 				const auto load = std::format("{}({}, {} + {})", PulledRowLoad(type), block.row, block.offset, a_offset);
 				return columns ? "transpose(" + load + ")" : load;
 			};
-			// With eager names set, a member nothing writes is loaded where it is read. Statics loaded at entry hold registers for the whole
+			// A member nothing writes is loaded where it is read. Statics loaded at entry hold registers for the whole
 			// stage, and a large block like Landscape's spills.
-			if (a_rewrite.options->eager && !a_match[5].matched && !a_rewrite.options->eager->contains(name)) {
+			if (!a_match[5].matched && !a_rewrite.options->eager->contains(name)) {
 				out << a_match[1].str() << "#define " << name << " (" << source(offset) << ")" << a_match[8].str() << "\n";
 				++a_rewrite.members;
 				++a_rewrite.lazy;
@@ -110,7 +110,7 @@ namespace SceneRenderer::PulledSource
 				a_rewrite.opened = true;
 				out << "\n";
 			} else if (trimmed.rfind("};", 0) == 0 || trimmed == "}") {  // Effect.hlsl closes a block without the semicolon
-				// Members become statics, not macros, because other code reuses their names as struct fields.
+				// Members whose names other code reuses become statics. The others are macros.
 				a_rewrite.inBlock = false;
 				out << "void DCLF" << a_rewrite.blockName << "Statics()\n{\n"
 				    << a_rewrite.assignments.str() << "}\n";
@@ -153,10 +153,6 @@ namespace SceneRenderer::PulledSource
 
 	}
 
-	/**
-	 * @brief Names a block member may not become a macro of, because some shader names them as a field or assigns or declares them.
-	 * Read from every shader file with each sources generation.
-	 */
 	std::unordered_set<std::string> EagerRowNames(const std::vector<std::filesystem::path>& a_files)
 	{
 		const auto names = [&] {

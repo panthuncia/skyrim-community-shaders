@@ -237,7 +237,7 @@ namespace RenderGraph::Engine::Buffers::detail
 		++Row(census).calls[static_cast<std::size_t>(a_creator)];
 	}
 
-	void CensusBuffer(Creator, bool a_served)
+	void CensusBuffer(bool a_served)
 	{
 		if (!CensusOn())
 			return;

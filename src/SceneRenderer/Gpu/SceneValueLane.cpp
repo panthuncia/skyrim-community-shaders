@@ -9,6 +9,7 @@
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
+#include "SceneRenderer/Shading/MaterialPort.h"
 
 #include "RenderGraph/Fatal.h"
 
@@ -78,12 +79,15 @@ namespace SceneRenderer::ScenePublish::ValueLane
 
 		PropertyFlags ReadFlags(const RE::BSShaderProperty& a_property)
 		{
-			return { a_property.flags.underlying(), Engine::Lifetime::FadeNodeKeyOf(&a_property).Raw(), netimmerse_cast<const RE::BSLightingShaderProperty*>(&a_property) ? 1ull : 0ull };
+			return { a_property.flags.underlying(), Engine::Lifetime::FadeNodeKeyOf(&a_property), netimmerse_cast<const RE::BSLightingShaderProperty*>(&a_property) ? 1ull : 0ull };
 		}
 		MaterialAlpha ReadMaterialAlpha(const RE::BSShaderProperty& a_property)
 		{
-			const auto* lighting = netimmerse_cast<const RE::BSLightingShaderProperty*>(&a_property);
-			const auto* material = lighting ? static_cast<const RE::BSLightingShaderMaterialBase*>(lighting->material) : nullptr;  // lifetime-ok: the property holds its material
+			if (!netimmerse_cast<const RE::BSLightingShaderProperty*>(&a_property))
+				return {};
+			// Another thread may swap the material meanwhile and free it.
+			const MaterialPort::ScopedMaterial held(a_property);
+			const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(held.Get());  // lifetime-ok: held
 			return material ? MaterialAlpha{ material->materialAlpha } : MaterialAlpha{};
 		}
 		GeometryValues ReadPointers(const RE::BSGeometry& a_geometry)

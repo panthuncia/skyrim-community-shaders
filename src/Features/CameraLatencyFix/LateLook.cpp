@@ -12,6 +12,7 @@
 #include "Snapshot/Publication.h"
 #include "Snapshot/ShadowCameras.h"
 #include "Utils/CameraAngles.h"
+#include "Utils/Clocks.h"
 #include "Utils/ThreadSide.h"
 
 #include <atomic>
@@ -101,8 +102,6 @@ namespace CameraLatency::LateLook
 		/** @brief The render side's state and counters. Render owner, except under the lock. */
 		struct RenderSide
 		{
-			std::chrono::steady_clock::time_point logged{};
-			std::uint64_t loggedCorrected = 0;
 			// Counters: written by the render owner, read by the Debug section under the lock.
 			std::mutex statsMutex;
 			LateLookStats stats;
@@ -273,14 +272,6 @@ namespace CameraLatency::LateLook
 			return trace;
 		}
 
-		double TraceMs(std::int64_t a_start)
-		{
-			LARGE_INTEGER now, frequency;
-			QueryPerformanceCounter(&now);
-			QueryPerformanceFrequency(&frequency);
-			return static_cast<double>(now.QuadPart - a_start) * 1000.0 / static_cast<double>(frequency.QuadPart);
-		}
-
 		template <class Row>
 		void Record(const Row& a_row, std::vector<Row> TraceState::* a_rows, std::uint64_t TraceState::* a_dropped)
 		{
@@ -296,7 +287,7 @@ namespace CameraLatency::LateLook
 				return;
 			}
 			rows.push_back(a_row);
-			rows.back().ms = TraceMs(trace.start);
+			rows.back().ms = Util::TicksToMs(Util::ClockTicks() - trace.start);
 		}
 
 		void Record(const RenderRow& a_row) { Record(a_row, &TraceState::renders, &TraceState::rendersDropped); }
@@ -477,7 +468,8 @@ namespace CameraLatency::LateLook
 			bool continues = game.turnKnown && game.turnThird == a_block.thirdPerson && game.turnFree == a_block.freeRotation &&
 			                 game.turnMounted == a_block.mounted;
 			if (continues) {
-				step[0] = Wrap(a_block.yaw - game.yaw) - appliedYaw;
+				// Several applies between two captures can together pass half a turn, so CS's part comes off before the wrap.
+				step[0] = Wrap(static_cast<float>(a_block.yaw - game.yaw - appliedYaw));
 				step[1] = (a_block.elevation - game.elevation) - appliedElevation;
 				continues = std::sqrt(step[0] * step[0] + step[1] * step[1]) <= kMaxGameTurnBlend;
 			}
@@ -619,20 +611,6 @@ namespace CameraLatency::LateLook
 				a_stats.applied, a_stats.leftToGame, a_stats.renders, a_stats.corrected, a_stats.meanCorrectionDeg, a_stats.maxCorrectionDeg, a_stats.meanLagDeg,
 				a_stats.maxLagDeg, a_stats.historyResets, locked[1], locked[2], locked[3], locked[4], locked[5], a_stats.noBlock, a_stats.noView, a_stats.noInput,
 				a_stats.degenerate, a_stats.pitchAtLimit);
-		}
-
-		void LogStats()
-		{
-			auto& render = Render();
-			const auto now = std::chrono::steady_clock::now();
-			if (now - render.logged < std::chrono::seconds(10))
-				return;
-			const auto stats = GetStats();
-			if (stats.corrected == render.loggedCorrected)
-				return;
-			render.logged = now;
-			render.loggedCorrected = stats.corrected;
-			logger::info("{}", StatsLine(stats));
 		}
 	}
 
@@ -851,7 +829,6 @@ namespace CameraLatency::LateLook
 			Record(row);
 			return false;
 		};
-		LogStats();
 		if (!block)
 			return leave(Outcome::NoBlock, &LateLookStats::noBlock);
 		row.lock = block->lock;
@@ -978,9 +955,7 @@ namespace CameraLatency::LateLook
 		trace.applies.reserve(1024);
 		trace.updates.reserve(1024);
 		trace.rendersDropped = trace.appliesDropped = trace.updatesDropped = 0;
-		LARGE_INTEGER now;
-		QueryPerformanceCounter(&now);
-		trace.start = now.QuadPart;
+		trace.start = Util::ClockTicks();
 		trace.on.store(true, std::memory_order_release);
 	}
 

@@ -13,13 +13,11 @@
  * The submission thread's replacement (NativePresenter::RequestConfig) is the revision's input. A change between two presentations
  * without a presentation layer switches at the revision's adoption instead: the replacement is asked for inside the adoption point,
  * after the presents queued so far, so the old swap chain presents every frame of the old revision.
- *
- * Before revisions run, a request goes to the presenter at once.
  */
 namespace FrameGen::PresentationRevision
 {
 	/**
-	 * @brief Render thread. A replacement with a_config's method, vsync and tearing. The colour space stays the one HDR Display
+	 * @brief Render thread. A replacement with a_config's method and vsync. The colour space stays the one HDR Display
 	 * wrote. Every call is a new request, so it replaces the swap chain even with unchanged settings.
 	 * @return The request's number, for Has.
 	 */

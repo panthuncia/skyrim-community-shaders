@@ -29,10 +29,10 @@ namespace SceneRenderer::GeometryRoots
 			const void* left = nullptr;
 		};
 		RenderGraph::Frame::EventQueue<Change> g_changes;
-		// Render thread.
+		// The main thread's (Take).
 		std::vector<RE::NiPointer<RE::NiNode>> g_held;  // holder: DCLF.GeometryRoots
 
-		[[maybe_unused]] const bool g_geometryRootsHolder = Snapshot::Holders::Register({ .name = "DCLF.GeometryRoots", .bound = Snapshot::Holders::Bound::Record, .side = Snapshot::Holders::Side::Render, .count = [] { return Snapshot::Holders::Count{ .items = g_held.size() }; }, .holds = "the node a geometry in the world draws, until the geometry's detach" });
+		[[maybe_unused]] const bool g_geometryRootsHolder = Snapshot::Holders::Register({ .name = "DCLF.GeometryRoots", .bound = Snapshot::Holders::Bound::Record, .side = Snapshot::Holders::Side::Game, .count = [] { return Snapshot::Holders::Count{ .items = g_held.size() }; }, .holds = "the node a geometry in the world draws, until the geometry's detach" });
 
 		RE::NiNode* RootOf(const RE::BSGeometry& a_geometry)
 		{
@@ -71,14 +71,14 @@ namespace SceneRenderer::GeometryRoots
 
 		void Join(const RE::BSGeometry& a_geometry, RE::NiNode& a_node)
 		{
-			// An attach above one already in the world captures it again. The render thread's retakes come here too, so the first to add it
+			// An attach above one already in the world captures it again. The game half's retakes come here too, so the first to add it
 			// lists it.
 			if (!g_listed.Add(&a_node)) {
 				g_listed.Remove(&a_node);
 				return;
 			}
 			if (ChainHidden(a_geometry))
-				g_hidden.Add(&a_node);
+				g_hidden.Set(&a_node, true);
 			ForEachAbove(a_geometry, [](const RE::NiAVObject& a_object) { g_chains.Add(&a_object); });
 			inWorld.fetch_add(1, std::memory_order_acq_rel);
 			SceneTracker::Get().PushAttached(&a_node);
@@ -90,10 +90,8 @@ namespace SceneRenderer::GeometryRoots
 		/** @brief a_node, which a_geometry draws, is hidden as its geometry is now. An event where that changes it. */
 		void Follow(const RE::BSGeometry& a_geometry, RE::NiNode& a_node, std::uint32_t a_site)
 		{
-			const bool hidden = ChainHidden(a_geometry);
-			if (!g_listed.Has(&a_node) || hidden == g_hidden.Has(&a_node))
+			if (!g_listed.Has(&a_node) || !g_hidden.Set(&a_node, ChainHidden(a_geometry)))
 				return;
-			hidden ? g_hidden.Add(&a_node) : g_hidden.Remove(&a_node);
 			Scene::PushHiddenUpdate(&a_node, a_site);
 		}
 	}
@@ -143,7 +141,7 @@ namespace SceneRenderer::GeometryRoots
 			// Still listed, so the detach is seen as one in the world.
 			SceneTracker::Get().PushDetached(&a_node);
 			g_listed.Remove(&a_node);
-			g_hidden.Remove(&a_node);
+			g_hidden.Set(&a_node, false);
 			ForEachAbove(a_geometry, [](const RE::NiAVObject& a_object) { g_chains.Remove(&a_object); });
 			inWorld.fetch_sub(1, std::memory_order_acq_rel);
 			g_changes.Push(Change{ .left = &a_node });

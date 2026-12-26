@@ -6,7 +6,7 @@
 /**
 * @brief A main-thread point once per frame, after JobListManager's frame-job wait in Main::Update (SE 34554, AE 35409).
 * When it returns the frame's jobs are done and the engine is back to one thread.
-* SKSE's AddTask runs on job threads in this setup, so use this when code must run on the main thread.
+* SKSE's AddTask can run on job threads, so use this when code must run on the main thread.
 */
 namespace RenderGraph::Engine::MainTick
 {
@@ -37,7 +37,10 @@ namespace RenderGraph::Engine::MainTick
 	*/
 	using IdleJoin = bool (*)(bool a_wait);
 
-	/** @brief How long the idle callbacks may be skipped before the tick waits for the jobs beside it. */
+	/**
+	* @brief How long the idle callbacks may be skipped before the tick waits for the jobs beside it. It bounds how late queued engine
+	* writes and released engine objects can be, and orders nothing: most tails end by themselves long before it, so the wait is rare.
+	*/
 	inline constexpr int kIdleStarvedMs = 100;
 
 	/** @brief The simulation lane's hooks (Simulation/Lane/Lane.cpp). Main thread, at plugin load. */

@@ -2,13 +2,12 @@
 
 // The Lighting shader's constant layout and DCLF's per-object rows: variable groups, the frame blocks the bindless stages read
 // instead of per-pipeline constants, the object, shading and placement rows, and cbuffer packing.
-// Sample* run on the render thread. The rest are pure.
+// Sample* read the engine on the thread that captures it. The rest are pure.
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <string>
 
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
@@ -58,10 +57,7 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kVSFirstVariable[3] = { kVSHighDetailRange, kVSLeftEyeCenter, kVSWorld };
 	inline constexpr std::uint32_t kPSFirstVariable[3] = { kPSFogColor, kPSLODTexParams, kPSDirLightDirection };
 
-	// PerGeometry variables that are frame globals, the same in every pipeline: DirLightDirection, DirLightColor, DirectionalAmbient,
-	// AmbientSpecularTintAndFresnelPower and AmbientColor. CS_DCLF_PERSISTENT_PARITY checks this.
 	inline constexpr std::uint32_t kVSEyePosition = 2;
-	inline constexpr std::uint32_t kPSFrameGeometry[5] = { 3, 4, 5, 6, 18 };
 	// The bindless pixel stage reads these from DCLFFrameLighting in PS b13, so no pipeline's block changes with the sun.
 	inline constexpr std::uint32_t kFrameLightingRegister = 13;
 	inline constexpr std::uint32_t kFrameLightingRows = 6;
@@ -84,11 +80,6 @@ namespace SceneRenderer
 	/** @brief Whether two PerGeometry evaluations agree in everything a DCLF_BINDLESS draw reads from the pipeline's block. */
 	bool SameBindlessGeometry(const GeometryConstants& a_a, const GeometryConstants& a_b);
 
-	/**
-	 * @brief Merges a PS PerGeometry block's frame lighting into a_out where a_written lacks it.
-	 * Techniques write different components, so the frame merges every evaluation.
-	 */
-	void MergeFrameLighting(const ConstantBlock& a_ps, FrameLighting& a_out, std::uint32_t& a_written);
 	/** @brief Merges the vertex fog a technique writes into a_out where a_written lacks it. */
 	void MergeFrameFog(const TechniqueConstants& a_technique, FrameFog& a_out, std::uint32_t& a_written);
 	/** @brief Copies a_from's fog floats into a_to, so a technique row keeps the fog it was made with. */
@@ -110,22 +101,11 @@ namespace SceneRenderer
 	std::size_t PackConstantGroup(const ConstantBlock& a_block, const StageLayout& a_layout, std::span<const std::uint8_t> a_table, std::uint64_t a_variables,
 		std::uint32_t a_firstVariable, std::span<std::byte> a_out);
 
-	/** @brief Where the per-object PerGeometry variables land in a group packed once per pipeline, in floats. ~0 means not declared. */
-	struct GeometryPatchOffsets
-	{
-		std::uint32_t vsWorld = ~0u, vsWorldSize = 0;
-		std::uint32_t vsPreviousWorld = ~0u, vsPreviousWorldSize = 0;
-		std::uint32_t psMaterialData = ~0u, psMaterialDataSize = 0;
-		std::uint32_t psEmitColor = ~0u, psEmitColorSize = 0;
-		std::uint32_t psSSRParams = ~0u, psSSRParamsSize = 0;
-		// The feature block's variables, in its order, a word each at most.
-		std::array<std::uint32_t, 8> vsBlock{ ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u };
-		std::array<std::uint32_t, 8> vsBlockSize{};
-		std::uint32_t vsLandBlendParams = ~0u, vsLandBlendParamsSize = 0;
-		std::uint32_t vsTextureProj = ~0u, vsTextureProjSize = 0;
-		std::array<std::uint32_t, 3> psProjectedUVParams{ ~0u, ~0u, ~0u };
-		std::array<std::uint32_t, 3> psProjectedUVParamsSize{};
-	};
+	/**
+	 * @brief The ProjectedUV projection, row-major: the engine's fixed rotation about Z, from absolute world space. SetupGeometry moves it
+	 * to the eye and FUN_1414aaf10 takes the eye away again, so it has no translation.
+	 */
+	inline constexpr std::array<float, 16> kProjectedUvProjection{ 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
 
 	/**
 	 * @brief Per-frame inputs that complete an object's static extras with its placement. Sampled by each main commit.
@@ -135,9 +115,8 @@ namespace SceneRenderer
 	{
 		// VS b13 c3: the land blend position in xy, the clock's blend of two positions in BSShaderManager::State.
 		float landBlend[4]{};
-		// VS b13 c4-c7: the ProjectedUV projection, a fixed rotation about Z at posAdjust, row-major with zero translation.
-		// TextureProj's rows are the columns of World x this, or this alone for Envmap.
-		float projection[16]{};
+		// VS b13 c4-c7: TextureProj's rows are the columns of World x this, or this alone for Envmap.
+		std::array<float, 16> projection = kProjectedUvProjection;
 		// PS b13 c16: ProjectedUVParams3 from FUN_1414e00c0's globals: diffuse and detail tiling, 0, and the projected-normals switch.
 		float projectedGlobals[4]{};
 	};
@@ -145,22 +124,18 @@ namespace SceneRenderer
 	inline constexpr std::size_t kExtrasFrameVertexBytes = offsetof(ExtrasFrame, projectedGlobals);
 	/** @brief Game side, FrameGlobals::Capture: ExtrasFrame's inputs from the engine's globals (the land blend position, ProjectedUVParams3). */
 	void CaptureExtrasInputs(std::array<float, 2>& a_landBlend, std::array<float, 4>& a_projectedGlobals);
-	/** @brief Render thread. This frame's ExtrasFrame: the frame globals' inputs and the projection at the frame's eye. */
+	/** @brief Render thread. This frame's ExtrasFrame from the frame globals' inputs. */
 	ExtrasFrame SampleExtrasFrame();
 	/**
 	 * @brief How TextureProj is made: World x projection, the projection alone for Envmap, or the shape's own materialProjection.
 	 * ProjectedUV and land blend never coexist, so this rides in the static land-blend row's x.
 	 */
 	inline constexpr float kTextureProjWorld = 0.0f, kTextureProjProjection = 1.0f, kTextureProjShape = 2.0f;
-	/** @brief The ProjectedUV projection at a_eye (ExtrasFrame::projection): the engine's fixed rotation about Z. */
-	void ProjectedUvProjection(const RE::NiPoint3& a_eye, float (&a_out)[16]);
 	/**
 	 * @brief Writes the TextureProj and ProjectedUVParams rows of a ProjectedUV pass of a_property on a_leaf into its extras rows
 	 * (kExtraRow*), as SetupGeometry's ProjectedUV block and FUN_1414e00c0 make them, and returns the kTextureProj* they are for.
 	 */
 	float WriteProjectedRows(const SceneCapture::LeafView& a_leaf, const SceneCapture::PropertyRecord& a_property, std::uint32_t a_technique, std::span<float, kExtraRows * 4> a_rows);
-
-	GeometryPatchOffsets GeometryPatchOffsetsOf(std::span<const std::uint8_t> a_vsTable, std::span<const std::uint8_t> a_psTable);
 
 	/**
 	 * @brief One object's record: what changes with its structure. Placement and shading have their own rows,
@@ -338,8 +313,8 @@ namespace SceneRenderer
 	};
 	constexpr PaletteRows PaletteRowsOf(std::uint32_t a_offset, std::uint32_t a_rows) { return { 2 * a_offset, 2 * a_offset + a_rows }; }
 
-	/** @brief Fills one placement from the same inputs PatchObjectGeometry uses. */
-	void BuildObjectRecord(const SceneTables& a_tables, std::uint32_t a_objectIndex, std::uint32_t a_renderFlags, BindlessObject& a_out);
+	/** @brief Fills an object's record from its slots in the tables. */
+	void BuildObjectRecord(const SceneTables& a_tables, std::uint32_t a_objectIndex, BindlessObject& a_out);
 
 	/** @brief The packed dword offset of a block's float, or ~0 when no variable covers it. */
 	std::uint32_t PackedPositionOf(const StageLayout& a_layout, std::span<const std::uint8_t> a_table, std::uint64_t a_variables, std::uint32_t a_firstVariable,

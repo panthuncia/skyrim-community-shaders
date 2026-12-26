@@ -35,8 +35,8 @@ namespace SceneRenderer
 		// A Begin attaches a staged build with the snapshot recorded on it.
 		rv.explicitBuilds = true;
 		impl->RegisterGraphBuilds();
-		// The graph conditions change at a Begin, with the revision that carried their variables, and ask for builds there (plan
-		// step 10c). Only the first build point makes them. The attached graphs stay until a scene recorded on new builds is adopted.
+		// The graph conditions change at a Begin, with the revision that carried their variables, and ask for builds there. Only the first build
+		// point makes them. The attached graphs stay until a scene recorded on new builds is adopted.
 		Draws::FirstGraphConditions();
 		impl->BuildIfAsked();
 		// A failed build stops the graph, so nothing more may run on it.
@@ -129,13 +129,12 @@ namespace SceneRenderer
 			const auto& conditions = next.build->Conditions();
 			next.cpuPipeline = conditions.cpuPipeline;
 		}
-		next.claims = true;
 		next.shadowCandidates = ShadowViews::Rendered().Candidates();
 		next.mainKnown = mainEpochInputs.known;
 		next.viewport = mainEpochInputs.viewport;
 		next.blockSizes = mainEpochInputs.blockSizes;
 		// The frame's versions to record against: a frame revision's pending ones while its closure has DCLF epochs.
-		auto frameVersions = RenderGraph::Frame::Revision::FrameVersionsFor(SceneSource());
+		auto frameVersions = RenderGraph::Frame::Revision::NextFragmentVersions();
 		// The main shapes draw into kMAIN's version in that revision, so their size is its shape there at the revision's
 		// dynamic resolution. The engine's live viewport takes a new window size before the frame's targets do.
 		for (const std::size_t shape : { kDepthShape, kColourShape })
@@ -229,13 +228,10 @@ namespace SceneRenderer
 				                                                                                                                    "stale";
 				// Why no recording: the reason the builder gave when it sealed this revision, or else its last one's.
 				std::string why;
-				if (!recorded) {
-					const std::lock_guard lock(s.revisions.emptyMutex);
-					if (const auto& empty = s.revisions.emptyRecordings[owner]; !empty.why.empty())
-						why = empty.sequence == active->Sequence() ?
-						          fmt::format(", none at its seal: {}", empty.why) :
-						          fmt::format(", none at the builder's last seal (revision {}, this one {}): {}", empty.sequence, active->Sequence(), empty.why);
-				}
+				if (const auto* empty = adopted ? adopted->emptyRecordings.get() : nullptr; !recorded && empty && !empty->why[owner].empty())
+					why = empty->sequence == active->Sequence() ?
+					          fmt::format(", none at its seal: {}", empty->why[owner]) :
+					          fmt::format(", none at the builder's last seal (revision {}, this one {}): {}", empty->sequence, active->Sequence(), empty->why[owner]);
 				inputs = fmt::format(" [shape {}, recording {}{}]", active->Fragment(R::kShapeSlot + e) != nullptr, recording, why);
 			}
 			epochs += fmt::format("{}{} {}{}{}", e ? ", " : "", EpochTraitsOf(e).name,

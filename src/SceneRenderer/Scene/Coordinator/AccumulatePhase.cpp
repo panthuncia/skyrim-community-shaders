@@ -25,9 +25,6 @@ namespace SceneRenderer::Scene
 {
 	namespace
 	{
-		// Asked once each, since the pipeline lane keeps every key it built.
-		ankerl::unordered_dense::set<PipelineKey, PipelineKeyHash> accumulateSettledAsked;
-
 		// Read once, since the features install before any scene work.
 		std::uint32_t TechniqueFlags(std::uint32_t a_technique)
 		{
@@ -160,7 +157,7 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::MakeNewPipelineConstants()
 	{
-		// It draws until the render thread's own block supersedes it. Without a sample yet the slot waits.
+		// It draws until the frame's own block supersedes it. Without a sample yet the slot waits.
 		if (!scenePipelineFrame) {
 			for (std::size_t word = 0; word < tables.usedPipelineBits.size(); ++word)
 				for (std::uint64_t remaining = tables.usedPipelineBits[word]; remaining; remaining &= remaining - 1)
@@ -175,7 +172,7 @@ namespace SceneRenderer::Scene
 				if (p >= tables.pipelines.size() || p >= tables.pipelineConstants.size() || p >= tables.pipelineBindingVersion.size() || tables.PipelineConstantsCurrent(p))
 					continue;
 				GeometryConstants constants{};
-				if (!GeometryPort::PipelineGeometryConstants(tables.pipelines[p].passDescriptor, GeometryPort::kMainPassRenderFlags, *scenePipelineFrame, constants,
+				if (!GeometryPort::PipelineGeometryConstants(tables.pipelines[p].passDescriptor, *scenePipelineFrame, constants,
 						RasterForward(tables.pipelines[p].rasterFlags)))
 					continue;
 				auto& row = tables.pipelineConstants[p];
@@ -258,11 +255,8 @@ namespace SceneRenderer::Scene
 
 		TracyCZoneEnd(captureZone);
 
-		const bool interior = frameInterior;
-		const auto& decalBiasMode = frameDecalBias;
-		const std::uint32_t biasWitness = decalBiasMode[1] | (decalBiasMode[2] << 8) | (decalBiasMode[3] << 16);
 		const bool ancestorValueOn = Extensions::AncestorValueOn();
-		JoinFrame frame{ timer, interior, biasWitness, ancestorValueOn };
+		JoinFrame frame{ timer, frameInterior, DecalBiasWitness(), ancestorValueOn };
 
 		// Only the joins. Every other record keeps its binding, or has none and is only a culling candidate.
 		accumulateOrder.clear();
@@ -318,31 +312,20 @@ namespace SceneRenderer::Scene
 		auto& f = fanoutStats;
 		++f.joinRounds;
 		f.joinEntries += count;
-		const std::uint32_t mode = FanoutMode(count);
+		const bool parallel = UsePool(count);
 		joinMaterialPrepared.clear();
-		if (mode == 0) {
-			for (const auto& entry : accumulateOrder) {
-				JoinResult result;
-				{
-					ShardScope scope(*this, false);
-					EvaluateJoin(entry, false, result);
-				}
-				MergeJoin(entry, result, a_frame);
-			}
-		} else {
-			f.joinParallelRounds += mode == 2 ? 1 : 0;
-			{
-				DCLF_SCENE_PART(JoinsFanout, "CS.DCLF.Accumulate.JoinsFanout");
-				EvaluateJoins(count, mode == 2, joinResults, [&](std::size_t a_index, JoinResult& a_out) { EvaluateJoin(accumulateOrder[a_index], false, a_out); });
-			}
-			{
-				DCLF_SCENE_PART(JoinsFanout, "CS.DCLF.Accumulate.JoinMaterials");
-				PrepareJoinMaterials(count);
-			}
-			DCLF_SCENE_PART(JoinsMerge, "CS.DCLF.Accumulate.JoinsMerge");
-			for (std::size_t i = 0; i < count; ++i)
-				MergeJoin(accumulateOrder[i], joinResults[i], a_frame);
+		f.joinParallelRounds += parallel ? 1 : 0;
+		{
+			DCLF_SCENE_PART(JoinsFanout, "CS.DCLF.Accumulate.JoinsFanout");
+			EvaluateJoins(count, parallel, joinResults, [&](std::size_t a_index, JoinResult& a_out) { EvaluateJoin(accumulateOrder[a_index], false, a_out); });
 		}
+		{
+			DCLF_SCENE_PART(JoinsFanout, "CS.DCLF.Accumulate.JoinMaterials");
+			PrepareJoinMaterials(count);
+		}
+		DCLF_SCENE_PART(JoinsMerge, "CS.DCLF.Accumulate.JoinsMerge");
+		for (std::size_t i = 0; i < count; ++i)
+			MergeJoin(accumulateOrder[i], joinResults[i], a_frame);
 		assert(tables.geometries.size() == geometries && tablesGeneration == generation);
 	}
 
@@ -400,11 +383,11 @@ namespace SceneRenderer::Scene
 			binding.staticFlags = derived.staticFlags;
 			binding.featureBits = derived.featureBits;
 			binding.key = derived.key;
-			tables.MarkMaterialUsed(binding.materialSlot);
+			tables.SetMaterialUsed(binding.materialSlot, true);
 			joinMarkedMaterials.push_back(binding.materialSlot);
 			// A pipeline's template is always a member's property, so a slot never points at a freed property.
 			if (!tables.PipelineUsed(binding.pipelineSlot)) {
-				tables.MarkPipelineUsed(binding.pipelineSlot);
+				tables.SetPipelineUsed(binding.pipelineSlot, true);
 				joinMarkedPipelines.push_back(binding.pipelineSlot);
 				tables.geometryTemplate[binding.pipelineSlot] = property;
 			}
@@ -451,7 +434,7 @@ namespace SceneRenderer::Scene
 		EvaluateJoin(entry, true, result);
 		if (result.kind != JoinResult::Kind::Joined || result.key == a_result.key || pipelineIndex.contains(result.key))
 			return;
-		if (accumulateSettledAsked.insert(result.key).second)
+		if (settledAsked.insert(result.key).second)
 			DrawPipelines::Get().WarmLighting(result.key);
 	}
 
@@ -463,7 +446,7 @@ namespace SceneRenderer::Scene
 		const bool newPipeline = pipelineIt == pipelineIndex.end();
 		if (!newPipeline && !tables.PipelineUsed(pipelineIt->second)) {
 			// The slot's first member's property is the template.
-			tables.MarkPipelineUsed(pipelineIt->second);
+			tables.SetPipelineUsed(pipelineIt->second, true);
 			joinMarkedPipelines.push_back(pipelineIt->second);
 			tables.geometryTemplate[pipelineIt->second] = property;
 		}
@@ -474,7 +457,7 @@ namespace SceneRenderer::Scene
 			a_timer.Add(BuildPart::PipelineEval);
 		}
 		const std::uint32_t pipelineSlot = pipelineIt->second;
-		tables.MarkPipelineUsed(pipelineSlot);
+		tables.SetPipelineUsed(pipelineSlot, true);
 		joinMarkedPipelines.push_back(pipelineSlot);
 		return pipelineSlot;
 	}
@@ -500,17 +483,11 @@ namespace SceneRenderer::Scene
 		permutation.pixelShaderDescriptor = key.runtimePixel;
 		permutation.extraShaderDescriptor = static_cast<std::uint32_t>(State::ExtraShaderDescriptors::InWorld);
 		// AdditiveLighting sets destination blend ONE. Only blended decals and forward objects (FUN_1414b39d0's flag 4) apply their alpha property.
-		if ((descriptors.decalGroup == 2 || descriptors.forward) && alphaBlending &&
+		// A raw-permutation port reads the descriptors as the engine passed them.
+		if (!rules.rawPermutation && (descriptors.decalGroup == 2 || descriptors.forward) && alphaBlending &&
 			static_cast<RE::NiAlphaProperty::AlphaFunction>((alpha->flags >> 5) & 0xF) == RE::NiAlphaProperty::AlphaFunction::kOne)  // GetDestBlendMode
 			permutation.extraShaderDescriptor |= static_cast<std::uint32_t>(State::ExtraShaderDescriptors::AdditiveLighting);
-		permutation.extraFeatureDescriptor = RasterRefraction(key.rasterFlags) ? 0u : Extensions::LightingKeyPermutation(RasterLightingSpare(key.rasterFlags));
-		// A raw-permutation port's pass, which reads the descriptors as the engine passed them.
-		if (rules.rawPermutation) {
-			permutation.vertexShaderDescriptor = key.runtimeVertex;
-			permutation.pixelShaderDescriptor = key.runtimePixel;
-			permutation.extraShaderDescriptor = static_cast<std::uint32_t>(State::ExtraShaderDescriptors::InWorld);
-			permutation.extraFeatureDescriptor = 0u;
-		}
+		permutation.extraFeatureDescriptor = rules.rawPermutation || RasterRefraction(key.rasterFlags) ? 0u : Extensions::LightingKeyPermutation(RasterLightingSpare(key.rasterFlags));
 		// One key bit with two meanings: only ENABLE_LL's Effect and particle shaders read the first, only Lighting's hair the second.
 		if ((key.rasterFlags & kRasterSourceAlphaBlend) && !RasterRefraction(key.rasterFlags))
 			permutation.extraShaderDescriptor |= static_cast<std::uint32_t>((key.rasterFlags & (kRasterEffect | kRasterParticleShader)) ?
@@ -546,7 +523,7 @@ namespace SceneRenderer::Scene
 		if (materialIt == materialIndex.end()) {
 			a_timer.Add(BuildPart::Dedup);
 			// The capture comes from the material's hooks: an in-world attach, a swap or a write, each pushed before the event that names
-			// the material and drained before the batch's events. A join that finds none is a coverage gap. It waits, native meanwhile.
+			// the material and drained before the batch's events. A join that finds none is a coverage gap, and it waits.
 			auto& ms = materialSnapshotStats;
 			const auto held = materialSnapshots.find(material);
 			if (held == materialSnapshots.end() || !held->second.held) {
@@ -604,7 +581,7 @@ namespace SceneRenderer::Scene
 			a_timer.Add(BuildPart::MaterialEval);
 		}
 		a_materialSlot = materialIt->second;
-		tables.MarkMaterialUsed(a_materialSlot);
+		tables.SetMaterialUsed(a_materialSlot, true);
 		joinMarkedMaterials.push_back(a_materialSlot);
 		a_timer.Add(BuildPart::DedupHit);
 		return Placement::Drawn();
@@ -731,7 +708,7 @@ namespace SceneRenderer::Scene
 		{
 			// Slots are freed only when unreferenced. Parity neutralises any object that dangles.
 			if (Policy::NeutraliseDanglingSlots(slotsFreedThisFrame, passSerial))
-				CheckObjectSlots(frameResolveBuffers);
+				CheckObjectSlots();
 			slotsFreedThisFrame = false;
 		}
 	}
@@ -891,25 +868,14 @@ namespace SceneRenderer::Scene
 			++residentStats.membershipQueued;
 		};
 		const std::size_t count = queue.size();
-		const std::uint32_t mode = FanoutMode(count);
+		const bool parallel = UsePool(count);
 		auto& f = fanoutStats;
 		++f.joinRounds;
 		f.joinEntries += count;
-		if (mode == 0) {
-			for (const std::uint32_t slot : queue) {
-				JoinPre pre;
-				{
-					ShardScope scope(*this, false);
-					EvaluateJoinPre(slot, pre);
-				}
-				merge(slot, pre);
-			}
-			return;
-		}
-		f.joinParallelRounds += mode == 2 ? 1 : 0;
+		f.joinParallelRounds += parallel ? 1 : 0;
 		{
 			DCLF_SCENE_PART(JoinsFanout, "CS.DCLF.Accumulate.BindFanout");
-			EvaluateJoins(count, mode == 2, joinPres, [&](std::size_t a_index, JoinPre& a_out) { EvaluateJoinPre(queue[a_index], a_out); });
+			EvaluateJoins(count, parallel, joinPres, [&](std::size_t a_index, JoinPre& a_out) { EvaluateJoinPre(queue[a_index], a_out); });
 		}
 		{
 			DCLF_SCENE_PART(JoinsMerge, "CS.DCLF.Accumulate.BindMerge");
@@ -978,14 +944,11 @@ namespace SceneRenderer::Scene
 		r.alphaBelowOne = propertyRecord->materialAlpha < 1.0f;  // 1 without a material, or for a port without an alpha
 		// A flora's harvest raises the threshold in place.
 		r.alphaState = layer ? 0u : r.leaf.AlphaState();
-		const bool interior = frameInterior;
-		const auto& decalBiasMode = frameDecalBias;
-		const std::uint32_t biasWitness = decalBiasMode[1] | (decalBiasMode[2] << 8) | (decalBiasMode[3] << 16);
 		const auto& derived = layer ? entry.layerDerived : entry.derived;
 		r.derivedWitness = derived.valid && derived.generation == tablesGeneration && derived.geometrySlot == r.geometrySlot && derived.property == r.property &&
 		                   derived.material == r.material && derived.flags == r.flags && derived.technique == accumulated->technique &&
-		                   derived.subPass == accumulated->subPass && derived.hint == accumulated->hint && derived.interior == interior &&
-		                   derived.alphaBelowOne == r.alphaBelowOne && derived.alphaState == r.alphaState && derived.biasWitness == biasWitness;
+		                   derived.subPass == accumulated->subPass && derived.hint == accumulated->hint && derived.interior == frameInterior &&
+		                   derived.alphaBelowOne == r.alphaBelowOne && derived.alphaState == r.alphaState && derived.biasWitness == DecalBiasWitness();
 		r.classified = a_classify || !r.derivedWitness;
 		Ineligible reason = Ineligible::None;
 		if (r.classified)
@@ -1002,7 +965,7 @@ namespace SceneRenderer::Scene
 		}
 		r.kind = JoinResult::Kind::Joined;
 		if (r.classified)
-			KeyJoin(layer, *propertyRecord, interior, r);
+			KeyJoin(layer, *propertyRecord, frameInterior, r);
 		if (Extensions::AncestorValueOn() && entry.ancestorMapGeneration != ancestorMapGeneration) {
 			r.ancestorSet = true;
 			r.ancestorValue = Extensions::AncestorValue()->none;
@@ -1104,7 +1067,8 @@ namespace SceneRenderer::Scene
 		return derived.valid && (derived.hint == kFadingHint) == fading && derived.alphaState == alphaState && derived.generation == tablesGeneration && derived.geometrySlot == tables.objects[a_slot].geometryIndex &&
 		       derived.property == property && derived.material == material && derived.flags == (record ? record->flags : 0) &&
 		       derived.alphaBelowOne == alphaBelowOne && derived.interior == frameInterior && derived.pipelineSlot == tables.objects[a_slot].pipelineIndex &&
-		       derived.materialSlot == tables.objects[a_slot].materialIndex;
+		       derived.materialSlot == tables.objects[a_slot].materialIndex &&
+		       (derived.biasWitness == DecalBiasWitness() || !(tables.objects[a_slot].flags & kDecalBindings));
 	}
 
 	void Coordinator::ResetAccumulatedHalf(std::uint32_t a_slot)

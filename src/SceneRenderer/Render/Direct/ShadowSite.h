@@ -1,14 +1,11 @@
 #pragma once
 
 // The CPU-driven pipeline's shadow site. It draws the shadow views and occlusion maps at shadow-maps.after from the shadow
-// epoch's commit. Each latched view is culled on DCLF's pool and drawn into its map's slice with direct draws, after the
-// site's pre-work. The pre-work's copies are read by the frame's other sites too.
+// epoch's commit. Each latched view is culled on DCLF's pool and drawn into its map's slice with direct draws.
 
 #include "SceneRenderer/Render/Direct/Direct.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Runtime/KeptState.h"
-
-#include <Render/RunRef.h>
 
 #include <cstdint>
 #include <memory>
@@ -48,7 +45,6 @@ namespace SceneRenderer::Direct
 		std::span<const ShadowSiteView> views;
 		std::span<const Draws::SunEntryProcess> sunEntry;  // clamped
 		const KeptView<Draws::ShadowMaterialRow>* materialRows = nullptr;
-		org::RunRef latchRun{};  // a published copy's, or the external run
 	};
 
 	/**

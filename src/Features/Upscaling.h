@@ -8,6 +8,15 @@
 #include <functional>
 #include <winrt/base.h>
 
+/** @brief What the input poll's limiter takes from the render thread. */
+struct UpscalingPollPacing
+{
+	float renderedLimit = 0.0f;  // Upscaling::GetRenderedFrameRateLimit
+	// Shown frames per rendered one where the limit is on the shown frames (DLSS-G), for a limit in rendered frames. Else 1.
+	std::uint16_t externalLimitFactor = 1;
+	bool reflex = false;  // Upscaling::GetEffectiveReflex
+};
+
 /** @brief Provides temporal upscaling and frame generation. */
 struct Upscaling : Feature
 {
@@ -100,6 +109,7 @@ public:
 
 	// Runtime state
 	bool isWindowed = false;
+	bool hardwareKnown = false;  // SetupResources ran: Streamline says what the adapter supports
 
 	/** @brief Returns whether the game window is minimized. */
 	static bool IsWindowMinimized();
@@ -175,6 +185,7 @@ public:
 	/** @brief Render thread. The quality mode this frame runs, chosen as FrameUpscaleMethod is. */
 	uint FrameQualityMode() const;
 
+	/** @brief Picks the vendor's upscaler for settings that never had the choice made. Does nothing until the adapter is known. */
 	void ApplyHardwareDefaults();
 
 	void ConfigureTAA();
@@ -189,7 +200,6 @@ public:
 	/** @brief Returns the Reflex state required by the active frame generator. */
 	[[nodiscard]] bool GetEffectiveReflex() const;
 
-	/** @brief Returns the monitor refresh rate in hertz. */
 	/// Lowest frame-rate target the divisor list will offer. A divisor that cannot reach this at
 	/// the current refresh rate is clamped in GetFrameRateSettingLimit, so a setting saved against a
 	/// faster display cannot silently cap the game.
@@ -201,9 +211,13 @@ public:
 	/// fallback the stepper shows. Shared by the UI and GetFrameRateSettingLimit so they cannot disagree.
 	static int ResolveFrameRateDivisor(int a_saved, int a_refresh);
 
+	/** @brief Returns the monitor refresh rate in hertz. */
 	[[nodiscard]] int GetMonitorRefreshRate() const;
-	/** @brief Tearing preference implied by the frame-rate setting: 1 = tearing, 0 = tear-free. */
-	[[nodiscard]] uint32_t GetPresentModePreference() const;
+
+	/** @brief Publishes the limiter's values, and asks for the display's refresh rate again once a second. Render thread, at every present. */
+	void PublishPacing();
+	/** @brief The values the last present published. Any thread. */
+	[[nodiscard]] UpscalingPollPacing PublishedPacing() const { return pollPacing.load(std::memory_order_acquire); }
 	static constexpr float kMinReflexFps = 20.0f, kMaxReflexFps = 240.0f;
 	/** @brief The cap on shown frames, generated ones included: the tighter of the Frame Rate setting and the Reflex cap
 	 * (reflexUseFPSLimit). Zero when uncapped. */
@@ -214,6 +228,8 @@ public:
 	[[nodiscard]] double GetRenderedFrameRateLimit() const;
 	/** @brief Returns the fixed DLSS-G multiplier clamped to the reported hardware limit. */
 	[[nodiscard]] uint32_t GetFixedDLSSGMultiplier() const;
+	/** @brief Shown frames per rendered frame, for a limiter: 1 while the presents carry no interpolation inputs (menus, load screens). */
+	[[nodiscard]] uint32_t GetFrameGenerationFactor() const;
 	HRESULT PresentWithFrameGeneration(IDXGISwapChain* a_swapChain, UINT a_syncInterval, UINT a_flags,
 		const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>& a_present);
 
@@ -223,7 +239,6 @@ public:
 	/** @brief The frame's jitter in UV of its render-size textures, as the depth upscale takes it off. Zero when the frame is not
 	 * upscaled. Render thread. */
 	[[nodiscard]] float2 RenderJitterUv() const;
-	/** @brief The depth upscale's constants for this frame: the jitter, and the wide kernel's choice with its hysteresis. */
 
 	static double GetRefreshRate(HWND a_window);
 
@@ -234,27 +249,20 @@ public:
 	static void AroundEndOfFrame(const std::function<void()>& a_effects);
 
 private:
-	static constexpr size_t kUpscaleMethodCount = static_cast<size_t>(UpscaleMethod::kXeSS) + 1;
-
 	void BeginRenderFrame();
-	ID3D11Resource* CaptureHudlessColor();
-	/** @brief The texture the upscaler's evaluate writes: the display colour. Null when there is none. */
-	ID3D11Texture2D* UpscaledResource() const;
-	/** @brief Frame generation's hudless colour for the adopted revision. Null while that revision has none. */
-	ID3D11Texture2D* HudlessResource() const;
-	bool CopyHudlessColor(ID3D11ShaderResourceView* a_source);
-	void PrepareFrameGeneration(ID3D11Resource* a_hudlessColor);
+	/** @brief Hands the frame's inputs to the selected frame generation. a_hudless: the frame's hudless colour was copied. */
+	void PrepareFrameGeneration(bool a_hudless);
+
+	// Whether the last present carried interpolation inputs.
+	std::atomic<bool> presentHasInputs{ false };
+	std::atomic<UpscalingPollPacing> pollPacing{};
+	static_assert(std::atomic<UpscalingPollPacing>::is_always_lock_free);
+	// The display's refresh rate as last read, 0 before the first read.
+	std::atomic<int> displayRefreshHz{ 0 };
 
 	struct Main_UpdateJitter
 	{
 		static void thunk(RE::BSGraphics::State* a_state);
 		static inline REL::Relocation<decltype(thunk)> func;
-	};
-
-	class MenuOpenCloseEventHandler : public RE::BSTEventSink<RE::MenuOpenCloseEvent>
-	{
-	public:
-		virtual RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* a_event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override;
-		static bool Register();
 	};
 };

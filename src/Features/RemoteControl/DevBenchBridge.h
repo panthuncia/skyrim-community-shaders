@@ -24,6 +24,9 @@ namespace DevBenchBridge
 	// devbench is not present or the bridge was built disabled. Safe to call always.
 	void Install();
 
+	/** @brief Runs what the tools asked of the render thread, which owns the settings and the profiler. Render thread, the frame's end. */
+	void RunRenderJobs();
+
 	/** @brief One tool call devbench routed to Community Shaders. */
 	struct Request
 	{

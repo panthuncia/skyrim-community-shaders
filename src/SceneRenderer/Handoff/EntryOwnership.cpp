@@ -4,7 +4,6 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
 #include "SceneRenderer/EngineAccess/LiveReads.h"
-#include "SceneRenderer/EngineAccess/ShellState.h"
 #include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Extensions/RootStates.h"
@@ -13,6 +12,7 @@
 #include "SceneRenderer/Scene/EntrySpace.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "Snapshot/Holders.h"
+#include "Utils/Modules.h"
 #include "Utils/Zones.h"
 
 #include <algorithm>
@@ -173,17 +173,23 @@ namespace SceneRenderer
 			ChangedEntriesByLog(cut.candidates.get(), *candidates, changedEntries);
 			SyncCut(candidates, changedEntries);
 		}
+		const auto readAgain = [&](std::uint32_t a_e) {
+			RefreshLive(a_e);
+			// The member it waited for may be the one that is off now.
+			if (!cut.admitted[a_e])
+				cut.pendingAdmission.push_back(a_e);
+		};
 		// Switch events name the entries to read again. A resync or skipped frame reads all.
 		if (liveStale) {
 			std::fill(cut.memberLive.begin(), cut.memberLive.end(), std::uint8_t(1));
 			for (std::uint32_t e = 0; e < cut.switchBegin.size(); ++e)
 				if (cut.switchBegin[e] != cut.switchEnd[e])
-					RefreshLive(e);
+					readAgain(e);
 			++counters.switchesReadWhole;
 		} else {
 			for (const auto* node : switchChanges)
 				if (const auto it = cut.switchEntry.find(node); it != cut.switchEntry.end()) {
-					RefreshLive(it->second);
+					readAgain(it->second);
 					++counters.switchEntriesRead;
 				}
 		}
@@ -319,6 +325,8 @@ namespace SceneRenderer
 	{
 		const auto& candidates = *cut.candidates;
 		std::vector<std::uint32_t> retry;
+		std::ranges::sort(cut.pendingAdmission);
+		cut.pendingAdmission.erase(std::ranges::unique(cut.pendingAdmission).begin(), cut.pendingAdmission.end());
 		for (const std::uint32_t e : cut.pendingAdmission) {
 			if (e >= cut.admitted.size() || cut.admitted[e] || cut.plans[e] == EntryPlan::Rejected)
 				continue;
@@ -512,17 +520,9 @@ namespace SceneRenderer
 		wideOnVisible.dynamic = slot(REL::Relocation<std::uintptr_t>{ RE::VTABLE_BSDynamicTriShape[0] }.address());
 		wideOnVisible.subIndex = slot(REL::Relocation<std::uintptr_t>{ RE::VTABLE_BSSubIndexTriShape[0] }.address());
 		wideOnVisible.segmented = slot(REL::Relocation<std::uintptr_t>{ RE::VTABLE_BSSegmentedTriShape[0] }.address());
-		const auto where = [base](std::uintptr_t a_function) {
-			HMODULE module = nullptr;
-			char path[MAX_PATH]{};
-			if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(a_function), &module) &&
-				module && GetModuleFileNameA(module, path, MAX_PATH)) {
-				const std::string_view name(path);
-				const auto cut = name.find_last_of("\\/");
-				return fmt::format("{:#x} ({})", a_function - (reinterpret_cast<std::uintptr_t>(module) == base ? base : reinterpret_cast<std::uintptr_t>(module)),
-					cut == std::string_view::npos ? name : name.substr(cut + 1));
-			}
-			return fmt::format("{:#x}", a_function);
+		const auto where = [](std::uintptr_t a_function) {
+			const auto module = Util::ModuleAt(a_function);
+			return module ? fmt::format("{:#x} ({})", a_function - reinterpret_cast<std::uintptr_t>(module), Util::ModuleFileName(module)) : fmt::format("{:#x}", a_function);
 		};
 		logger::info(
 			"[DCLF] entry ownership: OnVisible slots: NiNode {}, BSMultiBoundNode {}, NiSwitchNode {}, NiBillboardNode {}, BSOrderedNode {}, BSGeometry {}, "

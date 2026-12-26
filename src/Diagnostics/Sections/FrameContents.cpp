@@ -118,7 +118,7 @@ namespace Diagnostics::Sections
 
 		Contents::ReduceProgram Reduce(const std::shared_ptr<const ComputeProgram>& a_program)
 		{
-			return { a_program->layout->GetHandle(), a_program->CurrentPipeline(), a_program };
+			return { a_program->CurrentLayout(), a_program->CurrentPipeline(), a_program };
 		}
 
 		/**

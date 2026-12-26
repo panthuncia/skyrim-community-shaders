@@ -75,7 +75,6 @@ namespace SceneRenderer::Draws
 			auto hooks = PooledBackings::PerFrameHooks();
 			hooks.telemetry = std::move(a_telemetry);
 			// One spare is enough. A fresh backing costs a GPU copy, not an upload, so more spares only hold VRAM.
-			// On HexRim five pipeline-row backings took 40 MB.
 			return org::services::BackingPool::Create(std::move(hooks), ::RenderGraph::Frame::Retirement::Clock(),
 				{ .name = fmt::format("cs.dclf.payload.{}", kPools[a_part].name), .maxPerClass = kBackingsPerClass, .framesInFlight = RenderGraphRuntime::kGameFramesInFlight, .spareFree = 1 });
 		}
@@ -97,7 +96,6 @@ namespace SceneRenderer::Draws
 			desc.wake = [] { WakeSnapshotBuilder(); };
 			desc.failed = ReportFailure;
 			// Grow with a quarter's headroom, not a power of two. A part that changes every frame keeps a backing per frame in flight.
-			// HexRim's pipeline rows used 4 backings of 16 MB for 9.5 MB of rows.
 			desc.growth = org::services::GrowthPolicy::Headroom(25, 64);
 			// Shrink once the part stays much smaller. The predecessor's copy is clipped to this version's rows.
 			desc.shrink = PooledBackings::Shrink();

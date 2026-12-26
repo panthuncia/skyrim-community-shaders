@@ -1,4 +1,4 @@
-// The GPU-to-host copies: the fade and visibility event rings.
+// The GPU-to-host copies: the fade and visibility event lists and the culling counters.
 
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Passes/PassesInternal.h"

@@ -38,6 +38,7 @@
 #include "Utils/Format.h"
 #include "Utils/FrameTiming.h"
 #include "Utils/Game.h"
+#include "Utils/Switches.h"
 #include "Utils/UI.h"
 
 #define I18N_KEY_PREFIX "feature.perf_overlay."
@@ -55,6 +56,8 @@
 #include <magic_enum/magic_enum.hpp>
 #include <map>
 #include <numeric>
+#include <span>
+#include <utility>
 
 // --- Constants ---
 constexpr float kDefaultFPS = 60.0f;
@@ -64,8 +67,8 @@ constexpr float kDefaultFrameTimeMs = 1000.0f / kDefaultFPS;
 
 /**
  * @brief A graph's top: from zero to a little over the longest value in its history, at least twice the average, within a_floor and
- * a_ceiling. It grows at once to show a spike and shrinks slowly once the spike left the history. A range centred on the mean with a
- * small floor drew a 1 ms jitter at 140 fps as a swing across the whole graph.
+ * a_ceiling. It grows at once to show a spike and shrinks slowly once the spike left the history. It starts at zero, so a small
+ * jitter does not fill the graph.
  */
 static float GraphTop(std::span<const float> a_history, float a_current, float a_empty, float a_floor, float a_ceiling)
 {
@@ -82,6 +85,33 @@ static float GraphTop(std::span<const float> a_history, float a_current, float a
 	const float avg = n ? static_cast<float>(sum / static_cast<double>(n)) : a_empty;
 	const float top = std::clamp((std::max)(avg * 2.0f, longest * 1.1f), a_floor, a_ceiling);
 	return top > a_current ? top : a_current + PerformanceOverlay::Settings::kSmoothingFactor * (top - a_current);
+}
+
+static bool IsTotal(const DrawCallRow& a_row)
+{
+	return a_row.shaderType == magic_enum::enum_integer(SpecialShaderType::Total);
+}
+
+struct SummaryText
+{
+	const char* label;
+	const char* tooltip;
+};
+
+/** @brief The text of a summary row, in the draw call table and in an A/B test's results. */
+static SummaryText SummaryTextOf(SpecialShaderType a_type)
+{
+	switch (a_type) {
+	case SpecialShaderType::CSPasses:
+		return { T(TKEY("summary_passes"), "CS Passes:"), T(TKEY("summary_passes_tooltip"), "GPU time of Community Shaders' passes.") };
+	case SpecialShaderType::Present:
+		return { T(TKEY("summary_present"), "Present:"), T(TKEY("summary_present_tooltip"), "CPU time spent waiting inside the swap chain's Present call. Capped at the frame time.") };
+	case SpecialShaderType::Other:
+		return { T(TKEY("summary_other"), "Other:"), T(TKEY("summary_other_tooltip"), "Frame time not spent waiting in Present.") };
+	case SpecialShaderType::Total:
+		return { T(TKEY("summary_total"), "Total:"), T(TKEY("summary_total_tooltip"), "Total frame time.") };
+	}
+	return { "", "" };
 }
 
 // Helper function to create metric columns with consistent formatting
@@ -414,7 +444,6 @@ void PerformanceOverlay::RestoreDefaultSettings()
 	this->state.smoothFrameTimeMs = 0.0f;
 	this->state.postFGSmoothFps = 0.0f;
 	this->state.postFGSmoothFrameTimeMs = 0.0f;
-	this->state.smoothedMinFrameTime = 0.0f;
 	this->state.smoothedMaxFrameTime = 50.0f;
 }
 
@@ -445,7 +474,7 @@ void PerformanceOverlay::DrawOverlay()
 
 	// Build draw call rows ONCE per frame and reuse
 	// Only the pass breakdown times passes: the profiler records a timestamp per pass while something keeps it active.
-	auto [mainRows, summaryRows] = this->BuildDrawCallRows(this->settings.ShowPassBreakdown);
+	auto [mainRows, summaryRows] = this->BuildDrawCallRows(this->settings.ShowPassBreakdown, state.smoothFrameTimeMs);
 
 	// Set window flags - no decoration and only movable when ShowBorder is true
 	ImGuiWindowFlags windowFlags = ImGuiWindowFlags_NoDecoration;
@@ -511,7 +540,7 @@ void PerformanceOverlay::DrawOverlay()
 	ImGui::SetWindowFontScale(1.0f);  // Reset font scale
 
 	// --- A/B Test Section ---
-	DrawABTestSection(summaryRows);
+	DrawABTestSection();
 
 	ImGui::End();
 	ImGui::PopStyleVar(2);   // WindowPadding, WindowBorderSize
@@ -740,23 +769,15 @@ void PerformanceOverlay::ConvertABTestResultsToRows(const std::vector<Aggregated
 	rows.clear();
 	for (const auto& stat : results) {
 		DrawCallRow row;
-		row.label = stat.label;
+		const auto text = SummaryTextOf(static_cast<SpecialShaderType>(stat.shaderType));
+		row.label = text.label;
+		row.tooltip = text.tooltip;
 		row.shaderType = stat.shaderType;
 		row.frameTime = stat.meanA;
 		row.percent = (stat.meanA > 0.0f) ? (stat.meanA / (stat.meanA + stat.meanB) * 100.0f) : 0.0f;
 		row.median = stat.medianA;
 		row.testFrameTime = stat.meanB;
 		row.testMedian = stat.medianB;
-		switch (static_cast<SpecialShaderType>(row.shaderType)) {
-		case SpecialShaderType::Total:
-			row.tooltip = "Total frame time.";
-			break;
-		case SpecialShaderType::Other:
-			row.tooltip = "Frame time not spent waiting in Present.";
-			break;
-		default:
-			break;
-		}
 		rows.push_back(row);
 	}
 }
@@ -871,7 +892,7 @@ std::vector<ColumnConfig> PerformanceOverlay::BuildABTestResultsTableColumns(con
 					if (auto _tt = Util::HoverTooltipWrapper()) {
 						ImGui::TextUnformatted(row.tooltip.c_str());
 						// Add FPS for Total row
-						if (row.label == "Total:") {
+						if (IsTotal(row)) {
 							float fps = row.frameTime > 0.0f ? 1000.0f / row.frameTime : 0.0f;
 							ImGui::Text("FPS: %.2f", fps);
 						}
@@ -903,7 +924,7 @@ std::vector<ColumnConfig> PerformanceOverlay::BuildABTestResultsTableColumns(con
 				ImGui::PopStyleColor();
 				if (ImGui::IsItemHovered()) {
 					if (auto _tt = Util::HoverTooltipWrapper()) {
-						if (row.label == "Total:") {
+						if (IsTotal(row)) {
 							ImGui::Text("A (USER) FPS: %.2f", Util::CalcFPS(value));
 						} else {
 							Util::DrawColoredMultiLineTooltip(legends.aAvg.tooltip);
@@ -938,7 +959,7 @@ std::vector<ColumnConfig> PerformanceOverlay::BuildABTestResultsTableColumns(con
 				ImGui::PopStyleColor();
 				if (ImGui::IsItemHovered()) {
 					if (auto _tt = Util::HoverTooltipWrapper()) {
-						if (row.label == "Total:") {
+						if (IsTotal(row)) {
 							ImGui::Text("B (TEST) FPS: %.2f", Util::CalcFPS(value));
 						} else {
 							Util::DrawColoredMultiLineTooltip(legends.bAvg.tooltip);
@@ -979,7 +1000,7 @@ std::vector<ColumnConfig> PerformanceOverlay::BuildABTestResultsTableColumns(con
 					if (auto _tt = Util::HoverTooltipWrapper()) {
 						if (row.testFrameTime.has_value()) {
 							// Show detailed values for rows with test data
-							if (row.label == "Total:") {
+							if (IsTotal(row)) {
 								ImGui::TextUnformatted(T(TKEY("ab_delta_header"), "Delta (B - A):"));
 								ImGui::Separator();
 								ImGui::Text("A (USER) FPS: %.2f", Util::CalcFPS(row.frameTime));
@@ -1026,7 +1047,7 @@ std::vector<ColumnConfig> PerformanceOverlay::BuildABTestResultsTableColumns(con
 				ImGui::PopStyleColor();
 				if (ImGui::IsItemHovered()) {
 					if (auto _tt = Util::HoverTooltipWrapper()) {
-						if (row.label == "Total:") {
+						if (IsTotal(row)) {
 							Util::ColoredTextLines fpsTooltip{
 								{ std::format("A (USER) Median FPS: {:.2f}", Util::CalcFPS(value)), ImVec4(1.0f, 1.0f, 1.0f, 1.0f) }
 							};
@@ -1064,7 +1085,7 @@ std::vector<ColumnConfig> PerformanceOverlay::BuildABTestResultsTableColumns(con
 				ImGui::PopStyleColor();
 				if (ImGui::IsItemHovered()) {
 					if (auto _tt = Util::HoverTooltipWrapper()) {
-						if (row.label == "Total:") {
+						if (IsTotal(row)) {
 							Util::ColoredTextLines fpsTooltip{
 								{ std::format("B (TEST) Median FPS: {:.2f}", Util::CalcFPS(value)), ImVec4(1.0f, 1.0f, 1.0f, 1.0f) }
 							};
@@ -1107,7 +1128,7 @@ std::vector<ColumnConfig> PerformanceOverlay::BuildABTestResultsTableColumns(con
 				ImGui::PopStyleColor();
 				if (ImGui::IsItemHovered()) {
 					if (auto _tt = Util::HoverTooltipWrapper()) {
-						if (row.label == "Total:" && row.testMedian.has_value()) {
+						if (IsTotal(row) && row.testMedian.has_value()) {
 							Util::ColoredTextLines fpsTooltip{
 								{ "Median Delta (B - A):", ImVec4(1.0f, 1.0f, 1.0f, 1.0f) },
 								{ "", ImVec4(1.0f, 1.0f, 1.0f, 1.0f) },
@@ -1144,14 +1165,12 @@ std::vector<ColumnConfig> PerformanceOverlay::BuildABTestResultsTableColumns(con
   * @brief Draws the A/B testing section of the performance overlay
   *
   * This function handles all A/B testing related UI including:
-  * - A/B test state management and data collection
+  * - A/B test state management
   * - Display of aggregated A/B test results
   * - Settings difference comparison table
   * - A/B test controls (clear results, show/hide settings diff)
-  *
-  * @param a_rows The current summary rows for data collection
   */
-void PerformanceOverlay::DrawABTestSection(const std::vector<DrawCallRow>& a_rows)
+void PerformanceOverlay::DrawABTestSection()
 {
 	auto* menu = Menu::GetSingleton();
 	auto* abTestingManager = ABTestingManager::GetSingleton();
@@ -1185,11 +1204,6 @@ void PerformanceOverlay::DrawABTestSection(const std::vector<DrawCallRow>& a_row
 	}
 	wasAbTestActive = abTestingEnabled;
 	lastUsingTestConfig = currentUsingTestConfig;
-
-	// --- A/B Test Data Collection ---
-	if (abTestingEnabled) {
-		aggregator.OnFrame(a_rows);
-	}
 
 	// Display A/B test results if available
 	if (aggregator.HasResults()) {
@@ -1350,7 +1364,7 @@ DrawCallLegends PerformanceOverlay::BuildDrawCallLegends(const Menu::ThemeSettin
 	};
 
 	legends.drawCalls = {
-		"Draw Calls",
+		T(TKEY("draw_calls"), "Draw Calls"),
 		{ { T(TKEY("scene_draws_tooltip"), "Scene draws in the last finished frame."), theme.Palette.Text } }
 	};
 
@@ -1450,7 +1464,7 @@ std::vector<ColumnConfig> PerformanceOverlay::BuildDrawCallTableColumns(const Me
 	return columns;
 }
 
-std::pair<std::vector<DrawCallRow>, std::vector<DrawCallRow>> PerformanceOverlay::BuildDrawCallRows(bool a_timePasses) const
+std::pair<std::vector<DrawCallRow>, std::vector<DrawCallRow>> PerformanceOverlay::BuildDrawCallRows(bool a_timePasses, float a_frameTimeMs) const
 {
 	const auto counts = DrawcallLimitFix::GetDrawCounts();
 	std::vector<DrawCallRow> viewRows;
@@ -1468,21 +1482,21 @@ std::pair<std::vector<DrawCallRow>, std::vector<DrawCallRow>> PerformanceOverlay
 	view(T(TKEY("draws_local_shadows"), "Light shadows:"), counts.localShadows ? T(TKEY("draws_local_shadows_tooltip"), "Shadow casters of spot and point lights.") : gpuTooltip, counts.localShadows);
 	view(T(TKEY("draws_other_views"), "Other views:"), counts.otherViews ? T(TKEY("draws_other_views_tooltip"), "Sky and rain occlusion, reflections and the features' own cameras.") : gpuTooltip, counts.otherViews);
 
-	const auto frameTime = static_cast<float>(state.smoothFrameTimeMs);
-	const float presentTime = CalculatePresentTime(frameTime);
-	const float otherTime = std::max(0.0f, frameTime - presentTime);
-	const auto summary = [&](const char* a_label, SpecialShaderType a_type, float a_time, const char* a_tooltip) {
+	const float presentTime = CalculatePresentTime(a_frameTimeMs);
+	const float otherTime = std::max(0.0f, a_frameTimeMs - presentTime);
+	const auto summary = [&](SpecialShaderType a_type, float a_time) {
+		const auto text = SummaryTextOf(a_type);
 		const auto test = testData.find(magic_enum::enum_integer(a_type));
-		return DrawCallRow{ .label = a_label, .shaderType = magic_enum::enum_integer(a_type), .frameTime = a_time, .percent = Util::CalculatePercentage(a_time, frameTime), .tooltip = a_tooltip, .testFrameTime = test == testData.end() ? std::nullopt : std::optional(test->second.frameTime) };
+		return DrawCallRow{ .label = text.label, .shaderType = magic_enum::enum_integer(a_type), .frameTime = a_time, .percent = Util::CalculatePercentage(a_time, a_frameTimeMs), .tooltip = text.tooltip, .testFrameTime = test == testData.end() ? std::nullopt : std::optional(test->second.frameTime) };
 	};
 	std::vector<DrawCallRow> summaryRows;
 	if (a_timePasses) {
 		globals::profiler->KeepActive();
-		summaryRows.push_back(summary("CS Passes:", SpecialShaderType::CSPasses, globals::profiler->GetTotalTimeMs(), "GPU time spent in Community Shaders compute passes (profiled)."));
+		summaryRows.push_back(summary(SpecialShaderType::CSPasses, globals::profiler->GetTotalTimeMs()));
 	}
-	summaryRows.push_back(summary("Present:", SpecialShaderType::Present, presentTime, "CPU time spent waiting inside the swap chain Present call. Capped at the frame time."));
-	summaryRows.push_back(summary("Other:", SpecialShaderType::Other, otherTime, "Frame time not spent waiting in Present."));
-	summaryRows.push_back(summary("Total:", SpecialShaderType::Total, frameTime, "Total frame time."));
+	summaryRows.push_back(summary(SpecialShaderType::Present, presentTime));
+	summaryRows.push_back(summary(SpecialShaderType::Other, otherTime));
+	summaryRows.push_back(summary(SpecialShaderType::Total, a_frameTimeMs));
 	summaryRows.back().drawCalls = static_cast<int>(counts.Total());
 	return { viewRows, summaryRows };
 }
@@ -1513,6 +1527,37 @@ std::string PerformanceOverlay::GetTestDataTooltip() const
 // ============================================================================
 // PERFORMANCE OVERLAY STATE MANAGEMENT
 // ============================================================================
+
+/** @brief CS_FRAME_RATE_LOG: a line every five seconds with the mean rates since the last one. */
+static void LogFrameRate(std::span<const float> a_presents, float a_seconds)
+{
+	static const bool on = Switches::On("CS_FRAME_RATE_LOG");
+	if (!on)
+		return;
+	static float seconds = 0.0f, presentMs = 0.0f, longestMs = 0.0f;
+	static std::uint32_t presents = 0;
+	static std::uint64_t snapshot = Snapshot::CurrentId();
+	seconds += a_seconds;
+	for (const float interval : a_presents) {
+		presentMs += interval;
+		longestMs = (std::max)(longestMs, interval);
+		++presents;
+	}
+	if (seconds < 5.0f || presents == 0)
+		return;
+	const float meanMs = presentMs / static_cast<float>(presents);
+	// One snapshot id an update, so its advance counts the dropped ones too.
+	const std::uint64_t now = Snapshot::CurrentId();
+	const auto updates = static_cast<float>(now - std::exchange(snapshot, now)) / seconds;
+	const auto& upscaling = globals::features::upscaling;
+	logger::info("[Perf] rendered {:.1f} fps ({:.2f} ms), longest {:.2f} ms | game {:.1f} updates/s | fg={} mult={}", Util::CalcFPS(meanMs), meanMs, longestMs, updates,
+		!upscaling.IsFrameGenerationActive()                               ? "off" :
+		upscaling.GetFrameGenMethod() == Upscaling::FrameGenMethod::kDLSSG ? "DLSS-G" :
+																			 "FSR-FG",
+		Streamline::GetSingleton()->GetFrameGenerationMultiplier());
+	seconds = presentMs = longestMs = 0.0f;
+	presents = 0;
+}
 
 void PerformanceOverlay::UpdateMetrics()
 {
@@ -1586,7 +1631,6 @@ void PerformanceOverlay::UpdateMetrics()
 		state.lastMouseEvents = mouse;
 		state.lastPadPolls = input.padPolls;
 		state.inputSeen = true;
-		state.inputGraphMax = GraphTop(state.inputRateHistory.GetData(), state.inputGraphMax, Settings::kInputGraphMinRange, Settings::kInputGraphMinRange, 1.0e5f);
 	}
 
 	// Every present goes into the history: the graph and the 1% low see each interval once.
@@ -1600,8 +1644,13 @@ void PerformanceOverlay::UpdateMetrics()
 	++state.window.renders;
 	state.window.waitMs += FrameTiming::TakeWaitMs();
 
-	state.smoothedMinFrameTime = 0.0f;
-	state.smoothedMaxFrameTime = GraphTop(state.frameTimeHistory.GetData(), state.smoothedMaxFrameTime, kDefaultFrameTimeMs, Settings::kGraphMinSpread, Settings::kGraphMaxRangeMs);
+	// The graphs' tops are only drawn with the overlay.
+	const bool visible = IsOverlayVisible();
+	if (visible)
+		state.smoothedMaxFrameTime = GraphTop(state.frameTimeHistory.GetData(), state.smoothedMaxFrameTime, kDefaultFrameTimeMs, Settings::kGraphMinSpread, Settings::kGraphMaxRangeMs);
+
+	if (visible && state.inputSeen)
+		state.inputGraphMax = GraphTop(state.inputRateHistory.GetData(), state.inputGraphMax, Settings::kInputGraphMinRange, Settings::kInputGraphMinRange, 1.0e5f);
 
 	// Game updates: every main-loop pass's interval goes into the update graph's history, as every present's goes into the frame
 	// time graph's.
@@ -1610,14 +1659,14 @@ void PerformanceOverlay::UpdateMetrics()
 		const std::size_t count = FrameTiming::TakeUpdateIntervals(updates);
 		for (std::size_t i = 0; i < count; ++i)
 			state.updateTimeHistory.Push(updates[i]);
-		state.updateGraphMax = GraphTop(state.updateTimeHistory.GetData(), state.updateGraphMax, kDefaultFrameTimeMs, Settings::kGraphMinSpread, Settings::kUpdateGraphMaxRangeMs);
+		if (visible)
+			state.updateGraphMax = GraphTop(state.updateTimeHistory.GetData(), state.updateGraphMax, kDefaultFrameTimeMs, Settings::kGraphMinSpread, Settings::kUpdateGraphMaxRangeMs);
 	}
 
 	if (state.isFrameGenerationActive) {
 		// Prefer the frame-generation swapchain's own presented-frame counter: differencing it over
-		// time gives the true post-FG rate. The per-present multiplier is a flag that reads 1 on any
-		// present with no prepared frame -- with FSR-FG roughly a third of presents are un-prepared,
-		// so sampling it instantaneously made Post-FG FPS flicker to the un-doubled value.
+		// time gives the true post-FG rate. The per-present multiplier reads 1 on any present with no
+		// prepared frame, which is common with FSR-FG, so a rate made from it would flicker.
 		// Pick the source by who owns present, not by whether the counter happens to read zero. The
 		// counter belongs to FSR-FG's swapchain and is a running total that is never reset, so after
 		// switching to DLSS-G it holds a stale non-zero value: it no longer advances, so the counter
@@ -1625,6 +1674,7 @@ void PerformanceOverlay::UpdateMetrics()
 		auto* streamline = Streamline::GetSingleton();
 		const bool fsrOwnsPresent = streamline->IsFSRFGPresentOwner();
 		const uint64_t presented = fsrOwnsPresent ? streamline->GetTotalPresentedFrames() : 0u;
+		double presents = 0.0;  // the presents this frame adds to the readouts' window
 		if (fsrOwnsPresent) {
 			// The FSR present counter is authoritative only while it advances. It sits at zero until sl.fsr_g's present loop
 			// publishes it, and it is not written while the game is paused or a menu is up, because the capture call lives on the
@@ -1637,6 +1687,7 @@ void PerformanceOverlay::UpdateMetrics()
 					state.postFGFrameTimeMs = (deltaTime * 1000.0f) / static_cast<float>(deltaPresented);
 					state.postFGFps = state.postFGFrameTimeMs > 0.0f ? 1000.0f / state.postFGFrameTimeMs : 0.0f;
 					state.presentedStalledSeconds = 0.0f;
+					presents = static_cast<double>(deltaPresented);
 				} else if (state.postFGFrameTimeMs <= 0.0f ||
 						   (state.presentedStalledSeconds += deltaTime) > 0.5f) {
 					// Either nothing has been published yet, or the counter has stopped advancing --
@@ -1646,6 +1697,7 @@ void PerformanceOverlay::UpdateMetrics()
 						std::max(streamline->GetFrameGenerationMultiplier(), 2u));
 					state.postFGFps = state.fps * fsrMultiplier;
 					state.postFGFrameTimeMs = state.frameTimeMs / fsrMultiplier;
+					presents = static_cast<double>(intervalCount) * fsrMultiplier;
 				}
 			}
 		} else {
@@ -1654,10 +1706,10 @@ void PerformanceOverlay::UpdateMetrics()
 			const float multiplier = static_cast<float>(std::max(rawMultiplier, 2u));
 			state.postFGFrameTimeMs = state.frameTimeMs / multiplier;
 			state.postFGFps = state.fps * multiplier;
-			// Drop any partial window left by FSR-FG so a switch back starts clean.
-			state.presentedAccum = 0.0f;
-			state.presentedElapsed = 0.0f;
+			presents = static_cast<double>(intervalCount) * multiplier;
 		}
+		state.window.postFGMs += deltaTime * 1000.0;
+		state.window.postFGPresents += presents;
 		state.lastPresentedFrames = presented;
 		if (state.postFGFrameTimeMs > 0.0f)
 			state.postFGFrameTimeHistory.Push(state.postFGFrameTimeMs);
@@ -1665,65 +1717,11 @@ void PerformanceOverlay::UpdateMetrics()
 		state.postFGFrameTimeMs = 0.0f;
 		state.postFGFps = 0.0f;
 		state.lastPresentedFrames = 0;
-		state.presentedAccum = 0.0f;
-		state.presentedElapsed = 0.0f;
 	}
 
-	// Periodic present-rate trace. The overlay is the only place these numbers exist, so when the
-	// question is "why is the frame rate not going above the refresh rate", there was nothing in
-	// the log to answer it. Samples what the overlay itself shows, once every few seconds.
-	{
-		static float s_traceTimer = 0.0f;
-		s_traceTimer += deltaTime;
-		if (s_traceTimer >= 5.0f) {
-			s_traceTimer = 0.0f;
-			auto& up = globals::features::upscaling;
-			logger::info("[Perf] rendered {:.1f} fps ({:.2f} ms) | post-FG {:.1f} fps ({:.2f} ms) | fg={} method={} mult={}",
-				state.fps, state.frameTimeMs, state.postFGFps, state.postFGFrameTimeMs,
-				state.isFrameGenerationActive ? "on" : "off",
-				up.GetFrameGenMethod() == Upscaling::FrameGenMethod::kDLSSG ? "DLSS-G" : "FSR-FG",
-				Streamline::GetSingleton()->GetFrameGenerationMultiplier());
-		}
-	}
+	LogFrameRate(std::span(intervals).first(intervalCount), deltaTime);
 
-	// Pacing trace. The averaged frame rate says nothing about how evenly frames land, which is
-	// the thing that actually gets noticed, so report the spread of the same history the graphs
-	// draw: median, 99th percentile and worst, for the render and true timelines.
-	{
-		static float s_pacingTimer = 0.0f;
-		s_pacingTimer += deltaTime;
-		if (s_pacingTimer >= 5.0f) {
-			s_pacingTimer = 0.0f;
-			// Same figures the overlay shows, so a log from a play session can be compared against
-			// what was on screen. p99 is included because it is the interval the 1% low is derived
-			// from, and it says how long the worst frames actually were.
-			const auto p99 = [](std::span<const float> a_hist) {
-				std::vector<float> v;
-				v.reserve(a_hist.size());
-				for (float s : a_hist)
-					if (s > 0.0f)
-						v.push_back(s);
-				if (v.empty())
-					return 0.0f;
-				std::sort(v.begin(), v.end());
-				return v[static_cast<size_t>(static_cast<double>(v.size() - 1) * 0.99)];
-			};
-			auto& up = globals::features::upscaling;
-			logger::info("[Pacing] render {:.0f} | {:.0f} (1%L), p99 {:.2f} ms | true {:.0f} | {:.0f} (1%L), p99 {:.2f} ms | fg={} method={}",
-				state.avgFps, state.low1PctFps, p99(state.frameTimeHistory.GetData()),
-				state.postFGAvgFps, state.postFGLow1PctFps, p99(state.postFGFrameTimeHistory.GetData()),
-				state.isFrameGenerationActive ? "on" : "off",
-				up.GetFrameGenMethod() == Upscaling::FrameGenMethod::kDLSSG ? "DLSS-G" : "FSR-FG");
-			// The frame timing rows as shown, from the last update interval.
-			const auto& r = state.readout;
-			logger::info("[Pacing] shown: present {:.2f} ms (max {:.1f}), {:.1f} presents/s, {:.1f} renders/s | {} thread {:.2f} ms/frame ({:.0f}%), wait {:.2f} ms | submit {:.2f} ms/frame ({:.0f}%) | main {:.2f} ms/pass ({:.0f}%), {:.0f} passes/s, {:.0f} lane steps/s",
-				r.presentMs, r.maxPresentMs, r.presentsPerS, r.rendersPerS, r.rendersOnMain ? "main" : "render", r.renderCpuMs, r.renderBusy * 100.0f, r.waitMs,
-				r.submitCpuMs, r.submitBusy * 100.0f, r.mainCpuMs, r.mainBusy * 100.0f, r.mainPassesPerS, r.laneStepsPerS);
-		}
-	}
-
-	// The readouts: means over the update interval, never one sampled frame (one frame of an uneven stream read as a different
-	// number every half second).
+	// The readouts: means over the update interval, never one sampled frame, which would jump in an uneven stream.
 	state.updateTimer += deltaTime;
 	if (state.updateTimer >= settings.UpdateInterval) {
 		auto& w = state.window;
@@ -1761,6 +1759,8 @@ void PerformanceOverlay::UpdateMetrics()
 				state.smoothFps = 1000.0f / r.presentMs;
 			}
 		}
+		state.postFGSmoothFrameTimeMs = w.postFGPresents > 0.0 ? static_cast<float>(w.postFGMs / w.postFGPresents) : 0.0f;
+		state.postFGSmoothFps = state.postFGSmoothFrameTimeMs > 0.0f ? 1000.0f / state.postFGSmoothFrameTimeMs : 0.0f;
 		w = {};
 		w.started = true;
 		w.renderCpuMs = renderCpu;
@@ -1771,8 +1771,6 @@ void PerformanceOverlay::UpdateMetrics()
 		w.snapshot = snapshot;
 		w.mouseEvents = state.lastMouseEvents;
 		w.padPolls = state.lastPadPolls;
-		state.postFGSmoothFps = state.postFGFps;
-		state.postFGSmoothFrameTimeMs = state.postFGFrameTimeMs;
 
 		// Average and 1% low, the way an overlay usually reports them: the 1% low is the mean of the worst one percent of
 		// intervals, converted to a frame rate, so a handful of long frames shows up as a number instead of disappearing into

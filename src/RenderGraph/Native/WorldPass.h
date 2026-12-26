@@ -26,12 +26,12 @@ namespace RenderGraph::Engine::Native::WorldPass
 		Count
 	};
 
+	/** @brief What differs between the points. Stencil reference 255, cull mode 1 and write mode 1 hold at each; the other modes are 0. */
 	struct State
 	{
 		std::array<std::int32_t, 3> colours{ -1, -1, -1 };  // RE::RENDER_TARGET, -1 for none
 		std::int32_t depth = 0;                             // RE::RENDER_TARGETS_DEPTHSTENCIL
-		std::uint32_t depthMode = 0, stencil = 0, stencilRef = 0, fill = 0, cull = 0, depthBias = 0, scissor = 0;
-		std::uint32_t blend = 0, alphaToCoverage = 0, write = 0, blendExtra = 0;
+		std::uint32_t depthMode = 0;
 		bool alphaTest = false;
 		float alphaRef = 128.0f / 255.0f;  // the pre-resolve sets 128/255 before the sky techniques; nothing in RenderWorld changes it after
 		bool shifted = false;              // inside the resolve's LOD depth shift window (SE 100407 to 100408, AE 107125 to 107126)
@@ -145,12 +145,12 @@ namespace RenderGraph::Engine::Native::WorldPass
 	bool RawWater();
 
 	/**
-	* @brief TAA's form, which the engine kept at ImageSpaceManager +0x1f0 +0x2c: 1 once the water mask point ran, 0 again after TAA's
-	* step. The water blend's test and the post chain read it. Native, render thread.
+	* @brief TAA's form, which the engine kept at ImageSpaceManager +0x1f0 +0x2c: 1 in a render whose water mask point ran, else 0.
+	* The water blend's test reads it. Render thread.
 	*/
 	std::int32_t TaaForm();
 
-	/** @brief Sets TaaForm: the water mask point (1) and TAA's step (0). */
+	/** @brief Sets TaaForm, at the water mask point of each render. */
 	void SetTaaForm(std::int32_t a_form);
 
 	/** @brief Whether native's RenderDepth driver is running on this thread. */

@@ -5,7 +5,7 @@
 /**
 * @brief The Havok world split.
 *
-* Installed on AE 1.6.1170 and SE 1.5.97 (not VR). Two parts:
+* Installed on SE 1.5.97, AE 1.6.1170, AE 1.7.104 and GOG 1.6.1179. Two parts:
 * - the input set: keyframed-body drives (SE 76268 / AE 78100) from any thread but the stepping one go into an input set.
 *   The stepping thread applies the set at the next step's start, so each drive uses the step time of the step that integrates it.
 *   A lane step's time inputs are kept and put back at its step's start.
@@ -13,8 +13,7 @@
 *   tail (Simulation::Lane). The step starts once the next main pass's player phase has ended, the main thread sleeps in the
 *   update-rate cap, or a join waits. The main thread's player phase and main tick never run beside the step proper: the step
 *   waits for them, and they wait for it. Below 8 CPUs, outside native, and while a Havok plugin that is not checked
-*   is loaded (Compat::UncheckedHavokMods), no lane step is overlapped: each runs whole inside its pass. The last of these is
-*   not tested.
+*   is loaded (Compat::UncheckedHavokMods), no lane step is overlapped: each runs whole inside its pass.
 *   Contact results written on the step's thread (the player's water state and underwater camera, collision damage and trap
 *   hits on the player, telekinesis contacts) reach game code at the join, up to one lane period (16.7 ms at 60 Hz) later than
 *   without the lane.
@@ -44,7 +43,7 @@ namespace Simulation::Physics
 
 	/**
 	* @brief The Cell animations job's thread: waits until the step may start (the main thread's next player phase has ended,
-	* or a join waits), then holds the main thread's player phase and tick off until the step ends or StepWindowClose.
+	* or a join waits).
 	*/
 	void StepWindowOpen() noexcept;
 

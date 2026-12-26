@@ -8,8 +8,8 @@
 /**
 * @brief The live-read detector. CS reads engine singletons (sky, TES, player, camera, shadow state, renderer data, timers, INI)
 * through CS_ENGINE_READ, which counts each read at its call site. A read inside a CaptureScope is a capture. Any other read is
-* a live read, which native's frame should not make. The counters are always on: one relaxed atomic
-* add per read, on a site object each call site owns. CS_SNAPSHOT_DETECT=1 logs the table at exit and at each load.
+* a live read, which native's frame should not make. Each site counts with relaxed atomics on
+* an object of its own. A release build counts nothing, so its table is empty. CS_SNAPSHOT_DETECT=1 logs the table at exit and at each load.
 *
 * Development builds also check a live read against the thread that makes it while native's render thread runs (Site::Misplaced) and
 * log each site once ("[Snapshot] misplaced engine read").
@@ -37,7 +37,6 @@ namespace Snapshot::EngineReads
 		Water,               // TESWaterSystem
 		Data,                // TESDataHandler, ProcessLists, the grass manager and other game data
 		BoundState,          // GPU state the engine bound to the D3D11 context
-		FrameGlobals,        // DCLF's FrameGlobals read off the render thread with no capture bound
 		ShadowLights,        // ShadowSceneNode's shadow lights: their NiLights, descriptors, cameras and the selection's results
 		Scene,               // a walk of the scene graph: nodes, geometry, properties and materials (counted once per walk)
 		Count
@@ -80,8 +79,12 @@ namespace Snapshot::EngineReads
 		Site(const Site&) = delete;
 		Site& operator=(const Site&) = delete;
 
-		/** @brief Counts one read: as a capture inside a CaptureScope, else as a live read by thread and frame kind. */
+		/** @brief Counts one read: as a capture inside a CaptureScope, else as a live read by thread and frame kind. A release counts nothing. */
+#ifdef CS_RELEASE_PROFILE
+		void Count() noexcept {}
+#else
 		void Count() noexcept;
+#endif
 		/** @brief Live reads at this site so far, every thread and kind. */
 		std::uint64_t Live() const noexcept;
 		/**

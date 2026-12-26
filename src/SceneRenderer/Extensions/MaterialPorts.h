@@ -59,12 +59,15 @@ namespace SceneRenderer::Api
 {
 	/**
 	 * @brief What a port's capture gets: the property, and the record fields its derive and shading read.
+	 * material is the property's, held for the call, or null when there is none to read. Never read property.material, which another
+	 * thread may swap and free.
 	 * values is the record's projected UV block, which only Lighting records use otherwise. A port may keep its own floats there.
 	 */
 	class MaterialPortCapture
 	{
 	public:
 		const RE::BSShaderProperty& property;
+		const RE::BSShaderMaterial* material;
 		const void*& emissive;
 		std::uint32_t& feature;
 		std::array<float, 8>& values;
@@ -266,7 +269,9 @@ namespace SceneRenderer::Extensions
 		std::memcpy(&alpha, a_material + offset, sizeof(alpha));
 		return alpha < 1.0f ? 0.0f : 1.0f;
 	}
-	void CapturePort(std::uint8_t a_kind, const RE::BSShaderProperty& a_property, const void*& a_emissive, std::uint32_t& a_feature, std::array<float, 8>& a_values);
+	/** @brief a_material is the property's, held by the caller, or null when it may not be read. */
+	void CapturePort(std::uint8_t a_kind, const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial* a_material, const void*& a_emissive, std::uint32_t& a_feature,
+		std::array<float, 8>& a_values);
 	/** @brief Port a_kind's derive. Returns why the object is not drawn, or None. */
 	Ineligible DerivePort(std::uint8_t a_kind, const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, LightingDescriptors& a_out);
 	/** @brief Port a_kind's evaluation of a_snapshot. Returns false if not covered. */

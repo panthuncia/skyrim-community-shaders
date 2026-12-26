@@ -29,11 +29,9 @@ namespace SceneRenderer
 			text += fmt::format("[DCLF] content owners: {} ranges naming descriptors, {} owners; {} snapshots made since the last report\n", content.ranges,
 				content.owners, content.snapshotsMade);
 		}
-		{
-			text += impl->RevisionReport();
-			// The snapshots, and the builder's own lines composed in its pass and taken here.
-			text += impl->SnapshotReport();
-		}
+		text += impl->RevisionReport();
+		// The snapshots, and the builder's own lines composed in its pass and taken here.
+		text += impl->SnapshotReport();
 		static constexpr const char* kNames[3] = { "colour", "zprepass", "shadow" };
 		for (std::size_t i = 0; i < stats.async.size(); ++i) {
 			auto& a = stats.async[i];

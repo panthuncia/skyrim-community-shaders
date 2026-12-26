@@ -21,6 +21,7 @@
 #include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/Buffers/Buffer.h>
+#include <Resources/Buffers/VersionedBuffer.h>
 #include <Resources/GloballyIndexedResource.h>
 #include <Resources/ResourceIdentifier.h>
 #include <Resources/VersionedTexture.h>
@@ -87,35 +88,23 @@ namespace RenderGraph::AnchorPasses
 		/** @brief The view an Srv, Uav or Published entry declares. Empty for the other kinds. */
 		org::DeclaredViewToken DeclareOne(org::PassBuilder& a_builder, const Bind& a_bind)
 		{
-			const auto& bind = a_bind;
-			const bool whole = bind.mip == kAllMips;
-			const bool variant = bind.variant != UINT32_MAX;
-			if (bind.slot && bind.kind == Bind::Kind::Srv && variant)
-				return a_builder.ShaderResource(SlotOf(*bind.slot, bind.mip), org::SrvView{ .variant = bind.variant, .mip = whole ? 0u : bind.mip }).View();
-			if (bind.slot && bind.kind == Bind::Kind::Srv)
-				return whole ? a_builder.ShaderResource(SlotOf(*bind.slot, kAllMips)).View() :
-				               a_builder.ShaderResource(SlotOf(*bind.slot, bind.mip), org::SrvView{ .mip = bind.mip }).View();
-			if (bind.slot && bind.kind == Bind::Kind::Uav && variant)
-				return a_builder.UnorderedAccess(SlotOf(*bind.slot, bind.mip), org::UavView{ .variant = bind.variant, .mip = whole ? 0u : bind.mip }).View();
-			if (bind.slot && bind.kind == Bind::Kind::Uav)
-				return whole ? a_builder.UnorderedAccess(SlotOf(*bind.slot, kAllMips)).View() :
-				               a_builder.UnorderedAccess(SlotOf(*bind.slot, bind.mip), org::UavView{ .mip = bind.mip }).View();
-			if (bind.kind == Bind::Kind::Srv && variant)
-				return whole ? a_builder.ShaderResource(bind.resource, org::SrvView{ .variant = bind.variant }).View() :
-				               a_builder.ShaderResource(MipOf(bind.resource, bind.mip), org::SrvView{ .variant = bind.variant, .mip = bind.mip }).View();
-			if (bind.kind == Bind::Kind::Srv)
-				return whole ? a_builder.ShaderResource(bind.resource).View() :
-				               a_builder.ShaderResource(MipOf(bind.resource, bind.mip), org::SrvView{ .mip = bind.mip }).View();
-			if (bind.kind == Bind::Kind::Uav && variant)
-				return whole ? a_builder.UnorderedAccess(bind.resource, org::UavView{ .variant = bind.variant }).View() :
-				               a_builder.UnorderedAccess(MipOf(bind.resource, bind.mip), org::UavView{ .variant = bind.variant, .mip = bind.mip }).View();
-			if (bind.kind == Bind::Kind::Uav)
-				return whole ? a_builder.UnorderedAccess(bind.resource).View() :
-				               a_builder.UnorderedAccess(MipOf(bind.resource, bind.mip), org::UavView{ .mip = bind.mip }).View();
-			if (bind.kind == Bind::Kind::Published)
-				return variant ? a_builder.ShaderResource(org::ResourceIdentifier(bind.id), org::SrvView{ .variant = bind.variant }).View() :
-				                 a_builder.ShaderResource(org::ResourceIdentifier(bind.id)).View();
-			return {};
+			if (a_bind.kind == Bind::Kind::ConstantBuffer)
+				return a_builder.ConstantBuffer(a_bind.resource).View();
+			if (a_bind.buffer)
+				return a_builder.ShaderResource(*a_bind.buffer).View();
+			const bool whole = a_bind.mip == kAllMips;
+			const std::uint32_t mip = whole ? 0u : a_bind.mip;
+			const auto view = [&](const auto& a_resource) {
+				return a_bind.kind == Bind::Kind::Uav ? a_builder.UnorderedAccess(a_resource, org::UavView{ .variant = a_bind.variant, .mip = mip }).View() :
+				                                        a_builder.ShaderResource(a_resource, org::SrvView{ .variant = a_bind.variant, .mip = mip }).View();
+			};
+			if (a_bind.kind == Bind::Kind::Published)
+				return view(org::ResourceIdentifier(a_bind.id));
+			if (a_bind.kind != Bind::Kind::Srv && a_bind.kind != Bind::Kind::Uav)
+				return {};
+			if (a_bind.slot)
+				return view(SlotOf(*a_bind.slot, a_bind.mip));
+			return whole ? view(a_bind.resource) : view(MipOf(a_bind.resource, a_bind.mip));
 		}
 
 		DeclaredBindings DeclareBindings(org::PassBuilder& a_builder, const std::vector<Bind>& a_bindings, const std::vector<Bind>& a_table = {})
@@ -169,6 +158,7 @@ namespace RenderGraph::AnchorPasses
 				case Bind::Kind::Srv:
 				case Bind::Kind::Uav:
 				case Bind::Kind::Published:
+				case Bind::Kind::ConstantBuffer:
 					words.data[words.count++] = a_recording.Index(a_declared.views[i]);
 					break;
 				case Bind::Kind::Handle:
@@ -230,6 +220,7 @@ namespace RenderGraph::AnchorPasses
 			std::vector<org::DeclaredViewToken> extraTargets;
 			DeclaredBindings declared;
 			std::optional<org::DeclaredViewToken> depth;
+			std::optional<org::ResourceBindingToken> arguments;
 		};
 
 		/**
@@ -288,7 +279,8 @@ namespace RenderGraph::AnchorPasses
 				if (draw.mayNotWrite && draw.load != rhi::LoadOp::Clear)
 					a_builder.MayNotWrite();
 				// An import's slot is declared as the slot, a plain resource as itself.
-				auto view = draw.mip == kAllMips ? a_builder.RenderTarget(draw.target).View() :
+				auto view = draw.slice           ? a_builder.RenderTarget(org::Subresources(draw.target.Plain(), org::Mip(0, 1), org::Slice(*draw.slice, 1)), org::RtvView{ .slice = *draw.slice }).View() :
+				            draw.mip == kAllMips ? a_builder.RenderTarget(draw.target).View() :
 				            draw.target.Slot()   ? a_builder.RenderTarget(SlotOf(*draw.target.Slot(), draw.mip), org::RtvView{ .mip = draw.mip }).View() :
 				                                   a_builder.RenderTarget(MipOf(draw.target.Plain(), draw.mip), org::RtvView{ .mip = draw.mip }).View();
 				std::vector<org::DeclaredViewToken> extra;
@@ -297,7 +289,10 @@ namespace RenderGraph::AnchorPasses
 				std::optional<org::DeclaredViewToken> depth;
 				if (draw.depth)
 					depth = draw.depthReadOnly ? a_builder.DepthRead(draw.depth).View() : a_builder.DepthReadWrite(draw.depth).View();
-				return { view, std::move(extra), DeclareBindings(a_builder, draw.bindings, draw.table), depth };
+				std::optional<org::ResourceBindingToken> arguments;
+				if (draw.arguments)
+					arguments = a_builder.IndirectArguments(draw.arguments);
+				return { view, std::move(extra), DeclareBindings(a_builder, draw.bindings, draw.table), depth, arguments };
 			}
 
 			// The recording depends only on what the pass was made with.
@@ -329,8 +324,7 @@ namespace RenderGraph::AnchorPasses
 				std::size_t colourCount = 0;
 				colours[colourCount++] = { .view = &a_bindings.target, .load = draw.load, .clear = draw.clear };
 				for (const auto& extra : a_bindings.extraTargets)
-					if (colourCount < colours.size())
-						colours[colourCount++] = { .view = &extra, .load = draw.load, .clear = draw.clear };
+					colours[colourCount++] = { .view = &extra, .load = draw.load, .clear = draw.clear };
 				RasterProgram::Depth depth{};
 				if (a_bindings.depth)
 					depth = { .view = &*a_bindings.depth, .readOnly = draw.depthReadOnly, .load = rhi::LoadOp::Load };
@@ -340,11 +334,12 @@ namespace RenderGraph::AnchorPasses
 					.dynamicViewport = a_frame.clippedViewport ? a_frame.clippedViewport : draw.dynamicViewport,
 					.scissor = draw.scissor,
 					.constants = words.Span(),
-					.vertexCount = draw.vertexCount,
-					.instanceCount = draw.instanceCount,
 					.debugName = draw.name.c_str(),
 					.stencilReference = draw.stencilReference };
-				if (draw.gate) {
+				if (a_bindings.arguments) {
+					desc.indirectBuffer = a_recording.Resolve(*a_bindings.arguments).GetHandle();
+					desc.indirectBufferOffset = draw.argumentsOffset;
+				} else if (draw.gate) {
 					desc.indirect = &spec.gate->Latch();
 					desc.indirectOffset = spec.gate->Offset(*draw.gate);
 				}
@@ -358,6 +353,7 @@ namespace RenderGraph::AnchorPasses
 		struct DispatchBindings
 		{
 			DeclaredBindings declared;
+			std::optional<org::ResourceBindingToken> arguments;
 		};
 
 		class DispatchPass final : public org::TypedRenderGraphPass<DispatchPass, SpecFrame<Dispatch>, DispatchBindings>
@@ -371,7 +367,10 @@ namespace RenderGraph::AnchorPasses
 				a_builder.PreferQueue(org::QueueKind::Graphics);
 				if (spec->step.mayNotWrite)
 					a_builder.MayNotWrite();
-				return { DeclareBindings(a_builder, spec->step.bindings, spec->step.table) };
+				std::optional<org::ResourceBindingToken> arguments;
+				if (spec->step.arguments)
+					arguments = a_builder.IndirectArguments(spec->step.arguments);
+				return { DeclareBindings(a_builder, spec->step.bindings, spec->step.table), arguments };
 			}
 
 			void Revision(std::vector<std::uint64_t>& a_out) const { a_out.push_back(reinterpret_cast<std::uintptr_t>(spec.get())); }
@@ -403,10 +402,10 @@ namespace RenderGraph::AnchorPasses
 				for (std::uint32_t i = 0; i < dispatch.steps; ++i) {
 					const auto words = FillWords(dispatch.bindings, a_bindings.declared, spec.latch.get(), a_recording, table, i);
 					// A closed entry's group counts are 0.
-					if (dispatch.gate)
+					if (a_bindings.arguments)
+						dispatch.program->DispatchIndirect(a_recording, words.Span(), a_recording.Resolve(*a_bindings.arguments).GetHandle(), dispatch.argumentsOffset);
+					else if (dispatch.gate)
 						spec.gate->Dispatch(a_recording, *dispatch.program, words.Span(), *dispatch.gate + i);
-					else if (dispatch.latchArgs)
-						dispatch.program->DispatchIndirect(a_recording, words.Span(), *spec.latch, *dispatch.latchArgs);
 					else
 						dispatch.program->Dispatch(a_recording, words.Span(), dispatch.groups[0], dispatch.groups[1], dispatch.groups[2]);
 				}
@@ -414,6 +413,63 @@ namespace RenderGraph::AnchorPasses
 
 		private:
 			std::shared_ptr<const Spec<Dispatch>> spec;
+		};
+
+		struct LatchCopyBindings
+		{
+			std::vector<org::ResourceBindingToken> targets;
+		};
+
+		struct LatchCopyFrame
+		{
+			std::vector<LatchPart> parts;
+			std::shared_ptr<const org::LatchBlock> latch;
+			std::shared_ptr<const RunGate> gate;
+			std::uint32_t entry = 0;
+		};
+
+		class LatchCopyPass final : public org::TypedRenderGraphPass<LatchCopyPass, LatchCopyFrame, LatchCopyBindings>
+		{
+		public:
+			explicit LatchCopyPass(LatchCopyFrame a_frame) :
+				frame(std::move(a_frame)) {}
+
+			LatchCopyBindings Declare(org::PassBuilder& a_builder)
+			{
+				a_builder.PreferQueue(org::QueueKind::Graphics);
+				LatchCopyBindings bindings;
+				for (const auto& part : frame.parts)
+					bindings.targets.push_back(a_builder.CopyDestination(part.target));
+				return bindings;
+			}
+
+			void Revision(std::vector<std::uint64_t>& a_out) const
+			{
+				FrameAnchors::RevisionOf(a_out, frame.latch.get(), frame.gate.get());
+				a_out.push_back(frame.entry);
+				for (const auto& part : frame.parts)
+					a_out.push_back(std::uint64_t{ part.offset } << 32 | part.bytes);
+			}
+
+			LatchCopyFrame Prepare(const LatchCopyBindings&, const org::PassPrepareContext&) const { return frame; }
+
+			// A kept recording copies on closed runs too. Its readers then do nothing, so the copy is harmless.
+			static bool SkipsAtExecution(const LatchCopyBindings&, const LatchCopyFrame& a_frame, const org::PassRecordContext& a_recording)
+			{
+				return a_frame.gate && !a_frame.gate->IsOpen(a_recording.Run(), a_frame.entry);
+			}
+
+			static void Record(const LatchCopyBindings& a_bindings, const LatchCopyFrame& a_frame, org::PassRecordContext& a_recording)
+			{
+				const auto region = a_frame.latch->At(a_recording.Run());
+				const auto source = region.buffer->GetAPIResource().GetHandle();
+				for (std::size_t i = 0; i < a_frame.parts.size(); ++i)
+					a_recording.Commands().CopyBufferRegion(a_recording.Resolve(a_bindings.targets[i]).GetHandle(), 0, source,
+						region.offset + a_frame.parts[i].offset, a_frame.parts[i].bytes);
+			}
+
+		private:
+			LatchCopyFrame frame;
 		};
 
 		struct CopyBindings
@@ -595,7 +651,7 @@ namespace RenderGraph::AnchorPasses
 
 		/**
 		 * @brief A depth copy as a fullscreen draw, so neither texture leaves a depth layout.
-		 * A transfer copy makes AMD's driver decompress and recompress the depth image, about 60 us a copy on the RX 6600.
+		 * A transfer copy makes AMD's driver decompress and recompress the depth image.
 		 */
 		class DepthCopyPass final : public org::TypedRenderGraphPass<DepthCopyPass, DepthCopyFrame, DepthCopyBindings>
 		{
@@ -693,15 +749,28 @@ namespace RenderGraph::AnchorPasses
 		                           org::services::MakeUavClearPass(std::move(target), a_clear.value, gate);
 	}
 
+	std::shared_ptr<org::RenderPass> MakeLatchCopy(std::vector<LatchPart> a_parts, std::shared_ptr<const org::LatchBlock> a_latch,
+		std::shared_ptr<const RunGate> a_gate, std::uint32_t a_entry)
+	{
+		return std::make_shared<LatchCopyPass>(LatchCopyFrame{ std::move(a_parts), std::move(a_latch), std::move(a_gate), a_entry });
+	}
+
 	Copy CopyOf(std::string a_name, const GraphResources::Resource& a_source, const GraphResources::Resource& a_target, std::uint32_t a_width,
 		std::uint32_t a_height)
 	{
 		return Copy{ .name = std::move(a_name), .source = TextureOf(a_source), .target = TextureOf(a_target), .width = a_width, .height = a_height };
 	}
 
-	Bind Bind::SrvArray(const FrameAnchors::Texture& a_texture)
+	Bind Bind::SrvBuffer(std::shared_ptr<org::VersionedBuffer> a_buffer)
 	{
-		Bind bind = Srv(a_texture);
+		Bind bind{ Kind::Srv };
+		bind.buffer = std::move(a_buffer);
+		return bind;
+	}
+
+	Bind Bind::SrvArray(const FrameAnchors::Texture& a_texture, std::uint32_t a_mip)
+	{
+		Bind bind = Srv(a_texture, a_mip);
 		bind.variant = static_cast<std::uint32_t>(org::SRVViewType::Texture2DArrayFull);
 		return bind;
 	}
@@ -748,7 +817,7 @@ namespace RenderGraph::AnchorPasses
 			}
 		}
 		for (const auto& bind : a_bindings) {
-			if ((bind.kind == Bind::Kind::Srv || bind.kind == Bind::Kind::Uav) && !bind.resource && !bind.slot) {
+			if ((bind.kind == Bind::Kind::Srv || bind.kind == Bind::Kind::Uav || bind.kind == Bind::Kind::ConstantBuffer) && !bind.resource && !bind.slot && !bind.buffer) {
 				Fail(std::format("{}: an input is missing", a_name));
 				return false;
 			}
@@ -758,6 +827,10 @@ namespace RenderGraph::AnchorPasses
 			}
 			if ((bind.kind == Bind::Kind::Latch || bind.kind == Bind::Kind::Constants) && !latch) {
 				Fail(std::format("{}: a latch entry without the client's latch", a_name));
+				return false;
+			}
+			if (bind.kind == Bind::Kind::Latch && bind.value >= latch->Stride()) {
+				Fail(std::format("{}: byte {} is past the latch's end", a_name, bind.value));
 				return false;
 			}
 			if (bind.kind == Bind::Kind::Constants && (bind.value % org::ConstantViews::kAlignment || bind.value >= latch->Stride())) {
@@ -797,6 +870,10 @@ namespace RenderGraph::AnchorPasses
 			Fail(std::format("{}: {}", a_draw.name, a_draw.program->hasDepth ? "the program has a depth format and no depth target is given" : "a depth target is given and the program has no depth format"));
 			return;
 		}
+		if (1 + a_draw.extraTargets.size() != a_draw.program->targetCount) {
+			Fail(std::format("{}: {} targets, the program has {}", a_draw.name, 1 + a_draw.extraTargets.size(), a_draw.program->targetCount));
+			return;
+		}
 		if (!Check(a_draw.name, a_draw.bindings, a_draw.program->constantWords, a_draw.gate, a_draw.table))
 			return;
 		const std::string step = a_draw.name;
@@ -815,10 +892,6 @@ namespace RenderGraph::AnchorPasses
 			return;
 		if (!a_dispatch.steps || (a_dispatch.steps > 1 && (!a_dispatch.gate || *a_dispatch.gate + a_dispatch.steps > gate->Entries()))) {
 			Fail(std::format("{}: {} dispatches need as many gate entries", a_dispatch.name, a_dispatch.steps));
-			return;
-		}
-		if (a_dispatch.latchArgs && !latch) {
-			Fail(std::format("{}: indirect group counts without the client's latch", a_dispatch.name));
 			return;
 		}
 		const std::string step = a_dispatch.name;

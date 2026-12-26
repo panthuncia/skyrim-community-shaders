@@ -97,6 +97,7 @@ namespace
 		DXGI_FORMAT format;
 		Lifetime lifetime;
 		bool uav = false;
+		float birth = 0.0f;  // what a kept row holds before its first write
 	};
 
 	// Textures a later effect reads even when their chain did not run are History, since presets then read last frame's.
@@ -120,7 +121,8 @@ namespace
 		{ "SunMasked", ENBAdaptation::kSunMaskSize, DXGI_FORMAT_R11G11B10_FLOAT, Lifetime::Transient },
 		{ "AdaptationCurrent", 16, DXGI_FORMAT_R32_FLOAT, Lifetime::History },
 		{ "Adaptation", 1, DXGI_FORMAT_R32_FLOAT, Lifetime::Transient },
-		{ "AdaptationHistory", 1, DXGI_FORMAT_R32_FLOAT, Lifetime::History },
+		// Born 1, so a preset that multiplies or divides by the previous adaptation starts from a usable value.
+		{ "AdaptationHistory", 1, DXGI_FORMAT_R32_FLOAT, Lifetime::History, false, 1.0f },
 		// The history copies are made after the frame's write.
 		// All kept, since a technique the effect lacks leaves its texture as it was.
 		{ "DofAperture", 1, DXGI_FORMAT_R32_FLOAT, Lifetime::History },
@@ -257,8 +259,9 @@ namespace
 			texture = RF::DeclareTexture2D(
 				fmt::format("Effects11::{}", a_spec.name), RF::DependsOn(RF::Vars::DisplaySize()),
 				[&a_spec](const RF::Inputs& a_in) { return DescOf(a_spec, DisplayOf(a_in)); },
-				// A kept row is born zero: an effect may read it before anything wrote it.
-				GraphResources::Options{ .lifetime = a_spec.lifetime, .birth = RF::Birth::Zero() });
+				// An effect may read a kept row before anything wrote it.
+				GraphResources::Options{ .lifetime = a_spec.lifetime,
+					.birth = a_spec.birth ? RF::Birth::Value({ a_spec.birth, a_spec.birth, a_spec.birth, a_spec.birth }) : RF::Birth::Zero() });
 			if (!texture || !*texture) {
 				texture = {};
 				return nullptr;
@@ -1232,7 +1235,7 @@ namespace
 				Request(std::string(kSunMaskKey), SunMaskDesc);
 				CsDraw("adaptation-sun-mask", std::string(kSunMaskKey), masked, ENBAdaptation::kSunMaskSize,
 					{ { PlanBind::Kind::Srv, Tex("Downsampled256") }, { PlanBind::Kind::LinearSampler }, { PlanBind::Kind::Latch, {}, region } });
-				// Without Downsample, Draw samples the masked image directly, as ENBAdaptation::Execute.
+				// Without Downsample, Draw samples the masked image directly.
 				const bool downsampled16 = Technique(Fx::Adaptation, "Downsample", "AdaptationCurrent", { { "TextureCurrent", masked } });
 				if (Technique(Fx::Adaptation, "Draw", "Adaptation",
 						{ { "TextureCurrent", downsampled16 ? Tex("AdaptationCurrent") : masked }, { "TexturePrevious", Tex("AdaptationHistory") } })) {
@@ -1249,7 +1252,7 @@ namespace
 				if (chain.executed && !chain.inOutput)
 					sdr = "SDRTemp2";
 				else if (!chain.executed)
-					// Side-target-only sequences leave the SDR texture unwritten, as ENBEffect::Execute.
+					// Side-target-only sequences leave the SDR texture unwritten.
 					Copy("copy-original", original, Tex("SDRTemp"), rhi::Format::R10G10B10A2_UNorm, 0.0f);
 			}
 
@@ -1266,8 +1269,8 @@ namespace
 
 			// Publish the adaptation: ENB's, or a neutral 1.0 when its Draw does not run, into CS's adapted pair,
 			// which stands in for the engine's last luminance level. The HDR effect does not run while Effects11 owns the tonemap,
-			// so the engine's next adaptation and every reader of the pair (DCLF's character light) see ENB's value. Both parities
-			// get it, so the history reads it whichever one it names.
+			// so its next adaptation and every reader of the pair (DCLF's character light) see ENB's value. Both parities
+			// get it, so a reader finds it in whichever one the parity names.
 			if (shape.adaptedFormat != rhi::Format::Unknown) {
 				const auto define = adaptation == Black() ? "NEUTRAL_LUMINANCE" : "BROADCAST_FIRST_TEXEL";
 				const auto key = fmt::format("cs|publish-adaptation|{}|{}", define, static_cast<int>(shape.adaptedFormat));
@@ -2174,22 +2177,6 @@ struct FxRuntime::Impl
 	/** @brief Prepare catches what it throws. */
 	void PrepareFrame(const RenderGraph::Engine::TonemapTargets& a_targets);
 
-	/**
-	* @brief The engine's luminance history names the target this frame's parity of the
-	* adapted pair stands in for, so its readers find the pair the plan writes. The fields the engine sets when it acquires a target.
-	*/
-	static void PointLuminanceHistory()
-	{
-		static REL::Relocation<RE::ImageSpaceTexture*> luminanceHistory{ RELOCATION_ID(513464, 391302) };
-		const auto target = RenderGraph::Engine::ImageSpace::AdaptedLuminanceTargets().engineTarget;
-		auto* history = CS_ENGINE_READ(ImageSpace, Other, luminanceHistory.get());
-		if (target < 0 || !history || static_cast<std::int32_t>(history->renderTarget) == target)
-			return;
-		history->texture.reset();
-		history->renderTarget = static_cast<RE::RENDER_TARGET>(target);
-		history->unk0C = UINT32_MAX;
-	}
-
 	/** @brief Keeps what Commit throws inside the epoch's callback. It is fatal. */
 	void SafeCommit(Frame& a_frame)
 	{
@@ -2203,14 +2190,16 @@ struct FxRuntime::Impl
 	/** @brief The run's values for a_frame, the plan the run's graph holds. */
 	void Commit(Frame& a_frame)
 	{
-		const bool wrote = a_frame.latch && Write(a_frame);
+		if (!a_frame.latch)
+			return;
+		Write(a_frame);
 		// Only a plan for this frame's targets replaces the game's tonemap.
-		if (wrote && a_frame.input == frameInput && a_frame.output == frameOutput)
+		if (a_frame.input == frameInput && a_frame.output == frameOutput)
 			ranFrame = globals::state->frameCount;
 	}
 
 	/** @brief Runs EffectManager::UpdateEffectValues on each effect's values and copies them into the regions. */
-	bool Write(const Frame& a_shape)
+	void Write(const Frame& a_shape)
 	{
 		auto& manager = EffectManager::GetSingleton();
 		for (std::size_t i = 0; i < kEffects; ++i) {
@@ -2264,18 +2253,13 @@ struct FxRuntime::Impl
 					break;
 				}
 			case RegionWrite::Kind::SunMask:
-				{
-					ENBAdaptation::SunMaskCB constants{};
-					manager.enbAdaptation.SunMaskConstants(constants);
-					latch.WriteValue(run, write.offset, constants);
-					break;
-				}
+				latch.WriteValue(run, write.offset, manager.enbAdaptation.SunMaskConstants());
+				break;
 			case RegionWrite::Kind::Dither:
 				latch.WriteValue(run, write.offset, DitherConstants{ frameCount, write.amplitude, { 0, 0 } });
 				break;
 			}
 		}
-		return true;
 	}
 };
 
@@ -2332,7 +2316,7 @@ void FxRuntime::Impl::PrepareFrame(const RenderGraph::Engine::TonemapTargets& a_
 	heldFrame = held.Shared();
 	activeNow = static_cast<bool>(heldFrame);
 	if (activeNow && heldFrame->adapted[0])
-		PointLuminanceHistory();
+		RenderGraph::Engine::ImageSpace::NoteAdaptedLuminanceWritten();
 	if (!activeNow) {
 		// The chain lags behind a revision, or this frame kind has no stage for it. A stage that never will is fatal.
 		const bool unregistered = held.Reason() == FrameAnchors::Reason::Unregistered;
@@ -2354,8 +2338,9 @@ std::vector<std::pair<std::string, std::string>> FxRuntime::GraphSkips() const
 	std::vector<std::pair<std::string, std::string>> skips;
 	if (!impl)
 		return skips;
-	for (const auto& effect : impl->effects)
-		if (effect && !effect->reason.empty())
+	// A file that is switched off stays loaded, and skipping it changes nothing.
+	for (std::size_t i = 0; i < kEffects; ++i)
+		if (const auto& effect = impl->effects[i]; effect && !effect->reason.empty() && Runs(static_cast<Fx>(i)))
 			skips.emplace_back(effect->name, effect->reason);
 	// The files the running plan was made without. One planned before a reload says nothing about the reloaded files.
 	if (const auto plan = RF::Revision::Adopted().Program(impl->programs); plan && plan->generation == impl->generation)

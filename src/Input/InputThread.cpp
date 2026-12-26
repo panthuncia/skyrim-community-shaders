@@ -3,6 +3,7 @@
 #include "Input/CursorClip.h"
 #include "Input/CursorGate.h"
 #include "Input/Seqlock.h"
+#include "Utils/Clocks.h"
 
 #include <Xinput.h>
 
@@ -11,6 +12,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <deque>
+#include <utility>
 #include <vector>
 
 namespace Input::Thread
@@ -67,13 +69,6 @@ namespace Input::Thread
 			return state;
 		}
 
-		std::int64_t Now()
-		{
-			LARGE_INTEGER counter;
-			QueryPerformanceCounter(&counter);
-			return counter.QuadPart;
-		}
-
 		double Frequency()
 		{
 			static const double frequency = [] {
@@ -114,6 +109,7 @@ namespace Input::Thread
 			double absoluteX = 0.0, absoluteY = 0.0, carryX = 0.0, carryY = 0.0;
 			XInputGetState_t getState = nullptr;
 			int pad = -1;
+			int nextPadSlot = 0;
 			std::int64_t lastPadPoll = 0, lastPadScan = 0, lastCheck = 0, lastClipCheck = 0, lastStep = 0;
 			std::deque<std::int64_t> losses;
 			bool loggedFallback = false;
@@ -180,6 +176,17 @@ namespace Input::Thread
 				sample.wheel += static_cast<SHORT>(a_mouse.usButtonData);
 		}
 
+		/** @brief The mouse buttons that are down now, a bit each in the order of OnMouse's. */
+		std::uint8_t ButtonsDown()
+		{
+			constexpr std::array<int, 5> kKeys{ VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2 };
+			std::uint8_t down = 0;
+			for (std::size_t i = 0; i < kKeys.size(); ++i)
+				if (GetAsyncKeyState(kKeys[i]) & 0x8000)
+					down |= static_cast<std::uint8_t>(1u << i);
+			return down;
+		}
+
 		void ReadMessages(Worker& a_worker)
 		{
 			MSG message;
@@ -203,17 +210,15 @@ namespace Input::Thread
 			if (!a_worker.getState)
 				return;
 			if (a_worker.pad < 0) {
-				// XInput's read of an empty slot is slow: look for a pad once a second.
-				if (a_now - a_worker.lastPadScan < static_cast<std::int64_t>(Frequency()))
+				// XInput's read of an empty slot is slow and the mouse waits for it: look at one slot at a time, at all of them in a second.
+				if (a_now - a_worker.lastPadScan < static_cast<std::int64_t>(Frequency() / XUSER_MAX_COUNT))
 					return;
 				a_worker.lastPadScan = a_now;
-				for (int i = 0; i < XUSER_MAX_COUNT && a_worker.pad < 0; ++i) {
-					XINPUT_STATE state{};
-					if (a_worker.getState(i, &state) == ERROR_SUCCESS)
-						a_worker.pad = i;
-				}
-				if (a_worker.pad < 0)
+				const int slot = std::exchange(a_worker.nextPadSlot, (a_worker.nextPadSlot + 1) % static_cast<int>(XUSER_MAX_COUNT));
+				XINPUT_STATE state{};
+				if (a_worker.getState(slot, &state) != ERROR_SUCCESS)
 					return;
+				a_worker.pad = slot;
 			}
 			if (a_now - a_worker.lastPadPoll < static_cast<std::int64_t>(Frequency() / 1000.0))
 				return;
@@ -397,7 +402,7 @@ namespace Input::Thread
 		{
 			auto& state = Get();
 			auto& sample = a_worker.sample;
-			const auto now = Now();
+			const auto now = Util::ClockTicks();
 			const double frequency = Frequency();
 
 			const HWND foreground = GetForegroundWindow();
@@ -412,6 +417,10 @@ namespace Input::Thread
 			}
 
 			ReadMessages(a_worker);
+			// Reports keep the buttons up to date without the focus too, so a click on the game's window counts. But Windows keeps an
+			// elevated window's input from this process, and a release there never arrives.
+			if (sample.foreground && !wasForeground)
+				sample.buttons &= ButtonsDown();
 
 			// The stick holds its value between polls: integrate the old value up to now, then read the new one.
 			const double seconds = a_worker.lastStep ? static_cast<double>(now - a_worker.lastStep) / frequency : 0.0;
@@ -475,7 +484,7 @@ namespace Input::Thread
 				Fallback(worker, fmt::format("RegisterRawInputDevices failed (error {})", GetLastError()).c_str());
 			else
 				logger::info("[Input] input thread: the mouse is read with Raw Input");
-			worker.lastCheck = Now();
+			worker.lastCheck = Util::ClockTicks();
 
 			for (const auto* name : { L"xinput1_4.dll", L"xinput1_3.dll", L"xinput9_1_0.dll" }) {
 				if (const auto module = LoadLibraryW(name)) {

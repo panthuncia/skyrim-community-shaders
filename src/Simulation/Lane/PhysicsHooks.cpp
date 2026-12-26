@@ -154,7 +154,7 @@ namespace Simulation::Physics
 			return;  // the lane's install stops there
 		// Before the lane, so the lease's tick wait runs before the lane's Player3D.
 		PhysicsLease::Install();
-		g_frameDelta = reinterpret_cast<float*>(REL::RelocationID(512261, 389089).address());
+		g_stepTime = reinterpret_cast<float*>(REL::RelocationID(512261, 389089).address());
 		g_stepSize = reinterpret_cast<float*>(REL::RelocationID(512263, 389091).address());
 
 		bool ok = true;
@@ -203,7 +203,7 @@ namespace Simulation::Physics
 			if (loaded.empty())
 				logger::info("[Physics] no unchecked Havok plugin is loaded: an overlapped lane step runs its Havok step in the tail");
 			else
-				logger::warn("[Physics] {} use the Havok world and are not checked against a step beside the main passes: every lane step runs inside its pass, which costs frame time and is not tested", loaded);
+				logger::warn("[Physics] {} use the Havok world and are not checked against a step beside the main passes: every lane step runs inside its pass, which costs frame time", loaded);
 		}
 	}
 }

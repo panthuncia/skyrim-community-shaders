@@ -20,6 +20,19 @@ namespace SceneRenderer::ChangeOrder
 	}
 
 	/**
+	 * @brief Pushes values that a_read reads, numbered before it reads them. Two threads can write one field and push in either order,
+	 * and the higher number stays. Numbered after the read, a value that was read first and is older could get it. Hold keeps the number
+	 * open until the push, so nobody takes it for one that has arrived.
+	 */
+	template <class Hold, class Number, class Read, class PushValue>
+	void PushNumbered(Number&& a_number, Read&& a_read, PushValue&& a_push)
+	{
+		const Hold hold;
+		const std::uint64_t number = a_number();
+		std::forward<PushValue>(a_push)(std::forward<Read>(a_read)(), number);
+	}
+
+	/**
 	 * @brief Drains a pass's changes: the keys, then the records, whose drain's result it returns. Every record whose key was taken was
 	 * pushed before that key, so it is in this pass or an earlier one. A record whose key is not taken yet waits for nothing: its key
 	 * comes with the next pass. The records' queue must show every finished push (a stack, not an EventQueue).

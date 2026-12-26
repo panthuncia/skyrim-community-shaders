@@ -1,7 +1,6 @@
 // The water port's pure functions: BSWaterShader's SetupTechnique, SetupMaterial and SetupGeometry, and GetRenderPasses.
 // SE 1.5.97 and AE 1.6.1170 compute the same.
 // Each value is computed in the engine's operation order, so the results match the engine's bit for bit.
-// CS compiles with /fp:fast, which may reorder float math, so this file asks for precise semantics.
 
 #include "Features/DrawcallLimitFix/Features/Water/Port/WaterPort.h"
 
@@ -14,7 +13,6 @@
 
 #include <DirectXMath.h>
 
-#include <algorithm>
 #include <bit>
 #include <cstring>
 
@@ -38,7 +36,6 @@ namespace DCLF::Features::Water::Port
 		constexpr std::size_t kReflectionColor = 0x80;
 		constexpr std::size_t kVarAmounts = 0x90;  // sun specular power, reflection amount, alpha, refraction magnitude
 		constexpr std::size_t kBlendRadiusZ = 0xA8;
-		constexpr std::size_t kLightScale = 0xAC;  // light passes' colour scale
 		constexpr std::size_t kSpecularPower = 0xC8;
 		constexpr std::size_t kSpecularRadius = 0xCC;  // FresnelRI.w is max(it * 0.1, 1)
 		constexpr std::size_t kWaterParams = 0xE0;     // noise falloff, reflection magnitude, sun sparkle magnitude, +0xEC
@@ -348,7 +345,6 @@ namespace DCLF::Features::Water::Port
 	ObjectRow EvaluateObject(const ObjectInputs& a_object, std::uint32_t a_descriptor, const FrameInputs& a_frame)
 	{
 		ObjectRow out;
-		out.stencilBit = a_object.stencilBit;
 		out.cellX = a_object.cellX;
 		out.cellY = a_object.cellY;
 		out.flowX = a_object.flowX;
@@ -397,7 +393,7 @@ namespace DCLF::Features::Water::Port
 		return (a_engine & ~atlas) | (a_frame.unifiedWater.active ? atlas : 0u);
 	}
 
-	GeometryRows EvaluateGeometry(const ObjectInputs& a_object, std::uint32_t a_descriptor, const FrameInputs& a_frame)
+	GeometryRows EvaluateGeometry(const ObjectInputs& a_object, const FrameInputs& a_frame)
 	{
 		GeometryRows out;
 		const auto object = ObjectMatrix(a_object.world, a_frame.posAdjust);
@@ -409,47 +405,12 @@ namespace DCLF::Features::Water::Port
 		// PreviousWorld is the current world with the previous position adjust, not the object's previous world.
 		const auto previous = ObjectMatrix(a_object.world, a_frame.previousPosAdjust);
 		out.previousWorld = Rows(Store(XMMatrixTranspose(XMLoadFloat4x4(&previous))));
-		if (LightCountOf(a_descriptor) == 0) {
-			// FUN_1412f83b0: the texture space times the transposed world-view-projection, stored as it is (its columns are rows).
-			out.textureProj = Rows(Store(XMMatrixMultiply(XMLoadFloat4x4(&kTextureSpace), XMLoadFloat4x4(&worldViewProj))));
-		}
+		// FUN_1412f83b0: the texture space times the transposed world-view-projection, stored as it is (its columns are rows).
+		out.textureProj = Rows(Store(XMMatrixMultiply(XMLoadFloat4x4(&kTextureSpace), XMLoadFloat4x4(&worldViewProj))));
 		const auto& p = a_object.plane;
 		const auto& eye = a_frame.eyePosition;
 		out.reflectPlane = Make(p[0], p[1], p[2], (p[1] * eye[1] + eye[0] * p[0] + p[2] * eye[2]) - p[3]);
 		out.projData = Make(a_frame.proj00, a_frame.proj11, 0.0f, 0.0f, 0x3);
-		return out;
-	}
-
-	PassLights EvaluateLights(const RE::BSRenderPass& a_pass, MaterialBytes a_material, std::uint32_t a_descriptor, const FrameInputs& a_frame)
-	{
-		PassLights out;
-		const std::uint32_t count = LightCountOf(a_descriptor);
-		if (!count || !a_pass.sceneLights)
-			return out;
-		out.any = true;
-		out.numLights = static_cast<float>(count);
-		const float lightScale = ReadFloat(a_material, kLightScale);
-		for (std::uint32_t i = 0; i < count; ++i) {
-			const RE::BSLight* bsLight = a_pass.sceneLights[i + 1];
-			const RE::NiLight* light = bsLight ? bsLight->light.get() : nullptr;
-			if (!bsLight || !bsLight->affectWater || !light) {
-				out.lightPos[i] = Make(0.0f, 0.0f, 0.0f, 0.0f);
-				const auto& c = a_frame.defaultLightColor;
-				out.lightColor[i] = Make(c[0], c[1], c[2], c[3]);
-				continue;
-			}
-			const auto& data = light->GetLightRuntimeData();
-			out.lightPos[i] = Make(light->world.translate.x, light->world.translate.y, light->world.translate.z, data.radius.x);
-			const float fade = data.fade * bsLight->lodDimmer;
-			out.lightColor[i] = Make(data.diffuse.red * fade * lightScale, data.diffuse.green * fade * lightScale, data.diffuse.blue * fade * lightScale, 0.0f);
-			// Linear Lighting's WaterGeometryUpload rewrites rgb for lights the pass holds.
-			if (a_frame.linearLighting && count < 8 && i + 1 < a_pass.numLights) {
-				const auto color = globals::features::linearLighting.LightColorToWorking(light) * (data.fade * bsLight->lodDimmer * lightScale);
-				out.lightColor[i].v[0] = color.red;
-				out.lightColor[i].v[1] = color.green;
-				out.lightColor[i].v[2] = color.blue;
-			}
-		}
 		return out;
 	}
 
@@ -496,8 +457,7 @@ namespace DCLF::Features::Water::Port
 		};
 	}
 
-	Constants Assemble(const TechniqueRows& a_technique, const MaterialRow& a_material, const ObjectRow& a_object, const GeometryRows& a_geometry,
-		const PassLights& a_lights)
+	Constants Assemble(const TechniqueRows& a_technique, const MaterialRow& a_material, const ObjectRow& a_object, const GeometryRows& a_geometry)
 	{
 		Constants out;
 		Writer w(out);
@@ -539,28 +499,17 @@ namespace DCLF::Features::Water::Port
 		w.Vs(VsVariable::ObjectUV, a_object.objectUV);
 		w.Ps(PsVariable::ReflectPlane, a_geometry.reflectPlane);
 		w.Ps(PsVariable::ProjData, a_geometry.projData);
-		if (a_lights.any) {
-			w.Ps(PsVariable::NumLights, Make(a_lights.numLights, 0.0f, 0.0f, 0.0f, 0x1));
-			const auto count = static_cast<std::size_t>(a_lights.numLights);
-			w.Ps(PsVariable::LightPos, std::span<const Row>(a_lights.lightPos.data(), count));
-			w.Ps(PsVariable::LightColor, std::span<const Row>(a_lights.lightColor.data(), count));
-		}
 		w.Vs(VsVariable::CellTexCoordOffset, a_object.cellTexCoordOffset);
 		return out;
 	}
 
-	RenderPasses DeriveRenderPasses(const ObjectInputs& a_object, std::uint32_t a_renderMode, std::uint32_t a_lightCount, const FrameInputs& a_frame)
+	RenderPasses DeriveRenderPasses(const ObjectInputs& a_object, std::uint32_t a_renderMode, const FrameInputs& a_frame)
 	{
-		return DeriveRenderPasses(PassShape{ .waterFlags = a_object.waterFlags, .vertexDescLow = a_object.vertexDescLow }, a_renderMode, a_lightCount,
+		return DeriveRenderPasses(PassShape{ .waterFlags = a_object.waterFlags, .vertexDescLow = a_object.vertexDescLow }, a_renderMode,
 			PassFrame{ .cameraUnderwater = a_frame.cameraUnderwater,
 				.interior = a_frame.interior,
 				.waterEnabled = a_frame.waterEnabled,
 				.localMapPasses = a_frame.localMapPasses });
-	}
-
-	BindingRewrites EvaluateBindingRewrites(const FrameInputs& a_frame)
-	{
-		return { .physicalSkySampler = a_frame.physicalSkySampler, .nullReflectionCube = a_frame.cubemapFixInterior && !a_frame.mapMenuOpen };
 	}
 }
 

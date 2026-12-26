@@ -1,6 +1,6 @@
 /**
  * @file HDROutputCS.hlsl
- * @brief HDR: gamma 2.2 decode, paper-white × (nits/203), BT.2020, PQ. SDR: passthrough + UI.
+ * @brief The composite with HDR on: gamma 2.2 decode, paper-white × (nits/203), BT.2020, PQ. SDR has no composite.
  */
 
 // The pass (HDRDisplayPasses.cpp) gives heap handles in the push block, the shared constant buffers'
@@ -11,10 +11,8 @@
 // HDRDisplay::HDRDataCB.
 struct HDROutputConstants
 {
-	float enableHDR;
 	float paperWhite;
 	float peakNits;
-	float hdrPad0;
 	float uiBrightness;
 	float isSceneLinear;
 	float isMainOrLoadingMenu;
@@ -44,60 +42,51 @@ HDR_OUTPUT_RESOURCES(ORG_RESOURCE)
 	float4 scene = SceneTex[dispatchID.xy];
 	float4 ui = PerFrame.omitUI > 0.5 ? float4(0.0, 0.0, 0.0, 0.0) : UITex[dispatchID.xy];
 
-	bool hdrEnabled = PerFrame.enableHDR > 0.5;
 	bool isMainLoading = PerFrame.isMainOrLoadingMenu > 0.5;
 	bool postProcessOutput = SharedData::TonemapOwner == SharedData::TonemapOwnerPostProcessing && !isMainLoading;
 
-	float3 finalColor;
+	bool sceneIsLinear = PerFrame.isSceneLinear > 0.5 || postProcessOutput;
 
-	if (hdrEnabled) {
-		bool sceneIsLinear = PerFrame.isSceneLinear > 0.5 || postProcessOutput;
+	if (PerFrame.applyAutoHDR > 0.5) {
+		float3 outputColor = sceneIsLinear ? scene.xyz : TransferFunctions::SignedGamma22ToLinear(scene.xyz);
+		outputColor = DisplayMapping::PumboAutoHDR(outputColor, PerFrame.peakNits, PerFrame.paperWhite, 2.75, 1.0);
+		scene.xyz = sceneIsLinear ? outputColor : TransferFunctions::LinearToSignedGamma22(outputColor);
+	}
 
-		if (PerFrame.applyAutoHDR > 0.5) {
-			float3 outputColor = sceneIsLinear ? scene.xyz : TransferFunctions::SignedGamma22ToLinear(scene.xyz);
-			outputColor = DisplayMapping::PumboAutoHDR(outputColor, PerFrame.peakNits, PerFrame.paperWhite, 2.75, 1.0);
-			scene.xyz = sceneIsLinear ? outputColor : TransferFunctions::LinearToSignedGamma22(outputColor);
+	float3 compositedColorLinear;
+
+	if (sceneIsLinear) {
+		float3 sceneLinear = max(0.0, scene.rgb);
+		float3 uiLinear = TransferFunctions::Gamma22ToLinear(max(0.0, ui.rgb));
+		if (!isMainLoading) {  // UI and scene can't be separated in main menu or loading screen
+			// scale UI brightness (multiplier based on paperWhite)
+			uiLinear *= PerFrame.uiBrightness;
 		}
+		if (postProcessOutput)
+			uiLinear = Color::BT709ToBT2020(uiLinear);
 
-		float3 compositedColorLinear;
-
-		if (sceneIsLinear) {
-			float3 sceneLinear = max(0.0, scene.rgb);
-			float3 uiLinear = TransferFunctions::Gamma22ToLinear(max(0.0, ui.rgb));
-			if (!isMainLoading) {  // UI and scene can't be separated in main menu or loading screen
-				// scale UI brightness (multiplier based on paperWhite)
-				uiLinear *= PerFrame.uiBrightness;
-			}
-			if (postProcessOutput)
-				uiLinear = Color::BT709ToBT2020(uiLinear);
-
-			// Menu opacity is authored for gamma-space blending; blending in linear lets far more of the scene through.
-			float3 compositedColorGamma22 = TransferFunctions::LinearToGamma22(uiLinear) + TransferFunctions::LinearToGamma22(sceneLinear) * (1.0 - ui.a);
-			compositedColorLinear = TransferFunctions::Gamma22ToLinear(compositedColorGamma22);
-		} else {
-			float3 sceneGamma22 = scene.rgb;
-			float3 uiGamma22 = ui.rgb;
-			if (!isMainLoading) {  // UI and scene can't be separated in main menu or loading screen
-				// scale UI brightness (multiplier based on paperWhite)
-				float3 uiLinear = TransferFunctions::Gamma22ToLinear(max(0, uiGamma22));
-				uiLinear *= PerFrame.uiBrightness;
-				uiGamma22 = TransferFunctions::LinearToGamma22(uiLinear);
-			}
-
-			float3 compositedColorGamma22 = uiGamma22 + sceneGamma22 * (1.0 - ui.a);
-
-			// Non-LL path: ISHDR output is gamma 2.2-encoded at this stage.
-			compositedColorLinear = TransferFunctions::SignedGamma22ToLinear(compositedColorGamma22);
-		}
-
-		if (!postProcessOutput)
-			compositedColorLinear = Color::BT709ToBT2020(compositedColorLinear);
-		finalColor = saturate(Color::pq::Encode(max(0.0, compositedColorLinear), PerFrame.paperWhite));
+		// Menu opacity is authored for gamma-space blending; blending in linear lets far more of the scene through.
+		float3 compositedColorGamma22 = TransferFunctions::LinearToGamma22(uiLinear) + TransferFunctions::LinearToGamma22(sceneLinear) * (1.0 - ui.a);
+		compositedColorLinear = TransferFunctions::Gamma22ToLinear(compositedColorGamma22);
 	} else {
 		float3 sceneGamma22 = scene.rgb;
-		finalColor = ui.rgb + sceneGamma22 * (1.0 - ui.a);
-		finalColor = saturate(finalColor);
+		float3 uiGamma22 = ui.rgb;
+		if (!isMainLoading) {  // UI and scene can't be separated in main menu or loading screen
+			// scale UI brightness (multiplier based on paperWhite)
+			float3 uiLinear = TransferFunctions::Gamma22ToLinear(max(0, uiGamma22));
+			uiLinear *= PerFrame.uiBrightness;
+			uiGamma22 = TransferFunctions::LinearToGamma22(uiLinear);
+		}
+
+		float3 compositedColorGamma22 = uiGamma22 + sceneGamma22 * (1.0 - ui.a);
+
+		// Non-LL path: ISHDR output is gamma 2.2-encoded at this stage.
+		compositedColorLinear = TransferFunctions::SignedGamma22ToLinear(compositedColorGamma22);
 	}
+
+	if (!postProcessOutput)
+		compositedColorLinear = Color::BT709ToBT2020(compositedColorLinear);
+	float3 finalColor = saturate(Color::pq::Encode(max(0.0, compositedColorLinear), PerFrame.paperWhite));
 
 	HDROutput[dispatchID.xy] = float4(finalColor, 1.0);
 }

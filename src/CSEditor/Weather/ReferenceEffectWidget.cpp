@@ -116,22 +116,22 @@ void ReferenceEffectWidget::SaveSettings()
 	originalSettings = settings;
 }
 
-void ReferenceEffectWidget::ApplyChanges()
+void ReferenceEffectWidget::ApplyChanges(const Settings& edits)
 {
 	if (!referenceEffect)
 		return;
 
 	auto& data = referenceEffect->data;
 	const auto previous = data;
-	data.artObject = settings.artObject;
-	data.effectShader = settings.effectShader;
+	data.artObject = edits.artObject;
+	data.effectShader = edits.effectShader;
 
 	data.flags.reset();
-	if (settings.faceTarget)
+	if (edits.faceTarget)
 		data.flags.set(RE::BGSReferenceEffect::Flag::kFaceTarget);
-	if (settings.attachToCamera)
+	if (edits.attachToCamera)
 		data.flags.set(RE::BGSReferenceEffect::Flag::kAttachToCamera);
-	if (settings.inheritRotation)
+	if (edits.inheritRotation)
 		data.flags.set(RE::BGSReferenceEffect::Flag::kInheritRotation);
 
 	RestartStaleSkyEffect(previous.artObject != data.artObject || previous.effectShader != data.effectShader ||
@@ -147,7 +147,7 @@ void ReferenceEffectWidget::RestartStaleSkyEffect(bool a_recordChanged) const
 	// The live effect was built from the record, so a shader or flag edit needs a restart as much as new art does.
 	auto& liveEffect = sky->currentReferenceEffect;
 	const auto* modelEffect = netimmerse_cast<RE::ModelReferenceEffect*>(liveEffect.get());
-	if (!modelEffect || (!a_recordChanged && modelEffect->artObject == settings.artObject))
+	if (!modelEffect || (!a_recordChanged && modelEffect->artObject == referenceEffect->data.artObject))
 		return;
 
 	// Mirrors the engine teardown: a controller-less effect plays stopEffect, then Sky::Update spawns one with the new art.

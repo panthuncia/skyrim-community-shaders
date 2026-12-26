@@ -1,5 +1,5 @@
 // ImageSpace steps without the engine's draw: a covered draw is staged from rows computed from the engine's param, and the engine's
-// Render returns at once. Steps NativeStepNow declines stay the capture's.
+// Render returns at once.
 
 #include "EnginePorts/ImageSpace/NativeSteps.h"
 #include "EnginePorts/Constants/EngineConstants.h"
@@ -80,7 +80,6 @@ namespace RenderGraph::Engine::ImageSpace
 		const char* BuildRowsFrom(const RE::BSImagespaceShader& a_shader, const float* a_constants, std::uint32_t a_rows, Rows& a_out)
 		{
 			a_out = {};
-			Get().rowsAt = {};
 			const auto* base = reinterpret_cast<const std::byte*>(&a_shader);
 			if (*reinterpret_cast<const bool*>(base + 0x1A0))
 				return nullptr;
@@ -113,36 +112,10 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto* base = reinterpret_cast<const std::byte*>(&a_shader);
 			if (!*reinterpret_cast<const bool*>(base + 0x1A0) && *reinterpret_cast<const std::uint32_t*>(base + 0x160) != 0 && !IsShaderParam(a_param)) {
 				a_out = {};
-				Get().rowsAt = {};
 				return "a param that is not an ImageSpaceShaderParam";
 			}
 			const auto* param = static_cast<const RE::ImageSpaceShaderParam*>(a_param);
 			return BuildRowsFrom(a_shader, param ? param->pixelConstantGroup : nullptr, param ? param->pixelConstantGroupSize : 0, a_out);
-		}
-
-		const char* BoundRows(Rows& a_out)
-		{
-			a_out = {};
-			auto& native = Get();
-			native.rowsAt = {};
-			const auto use = Constants::Capture(Constants::StageBit(Constants::Stage::Pixel));
-			if (!use.Valid())
-				return "the capture is not active";
-			const auto* slot = Constants::Find(use, Constants::Stage::Pixel, 2);
-			if (!slot)
-				return nullptr;
-			const auto bytes = Constants::Bytes(*slot);
-			const auto at = Constants::Where(*slot);
-			if (!at.owner)
-				return "bound rows the ring does not hold";
-			// The ring holds them all; the copy keeps the row count.
-			std::memcpy(a_out.bytes.data(), bytes.data(), (std::min)(bytes.size(), a_out.bytes.size()));
-			a_out.size = static_cast<std::uint32_t>(bytes.size());
-			a_out.count = (std::min)(a_out.size / 16u, static_cast<std::uint32_t>(a_out.offsets.size()));
-			for (std::uint32_t row = 0; row < a_out.count; ++row)
-				a_out.offsets[row] = static_cast<std::uint8_t>(row * 4);
-			native.rowsAt = at;
-			return nullptr;
 		}
 
 		const char* BuildSpriteFrom(const RE::BSImagespaceShader& a_shader, const std::pair<float, float>& a_output, const float* a_constants, std::uint32_t a_rows,

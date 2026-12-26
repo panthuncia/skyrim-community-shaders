@@ -20,7 +20,6 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <vector>
 
@@ -84,7 +83,6 @@ namespace DCLF::Features::Fades
 			};
 			std::uint64_t publication = 0;           // oldest publication among the stores' tables
 			std::shared_ptr<const void> retirement;  // the oldest publication's retirement node, which also holds every newer one
-			std::shared_ptr<const SceneTables> tables;
 			std::vector<Store> stores;
 		};
 		std::atomic<Stores*> ready{ nullptr };
@@ -114,20 +112,11 @@ namespace DCLF::Features::Fades
 		Draws::Versioned fadeRootPrograms;
 		Draws::Versioned fadeAnimated;  // per root slot, the scene frame whose animation batch last updated it
 		org::services::FilledVersion fadeAnimatedFilled;
-		// CPU mirrors. Only runs that differ are uploaded.
+		// CPU copies. Only runs that differ are uploaded.
 		std::vector<std::uint32_t> fadeAnimatedMirror;
-		std::vector<std::uint32_t> fadeRootProgramsMirror;
-		org::services::FilledContents<> fadeRootProgramsFilled;
-		// Inputs the programs mirror was last judged against.
-		struct ProgramsMirrorOf
-		{
-			std::uint64_t key = 0, rootsEpoch = 0, programs = 0;
-		} fadeRootProgramsMirrorOf;
-		// Kept between commits to reuse the allocations.
-		struct RootProgramsBatch
-		{
-			std::vector<std::uint32_t> roots, asked, programs;
-		} fadeRootProgramsBatch;
+		// The programs the version holds (JudgedRootPrograms).
+		std::shared_ptr<const std::vector<std::uint32_t>> fadeRootProgramsSent;
+		org::services::FilledVersion fadeRootProgramsFilled;
 		// Indexed by render parity (FrameView::RenderSerial). Every version is zero-filled. A version FadeStateCS has not written yet
 		// is read through the version it last wrote for the parity (FadeStatesReadCarry), so a growth does not drop roots to their seed.
 		std::array<Draws::Versioned, 2> fadeStatesOut;
@@ -176,13 +165,8 @@ namespace DCLF::Features::Fades
 	/** @brief Reads the last kicked write-back under the census lock. Any thread. */
 	WriteBackCensus PeekWriteBackCensus(bool a_frames);
 
-	/** @brief Seed copies waiting for a kick, and those a refused lease left behind. */
-	struct SeedCounts
-	{
-		std::size_t unsent = 0;
-	};
-	/** @brief Any thread. */
-	SeedCounts PeekSeedCounts();
+	/** @brief Seeds waiting for a kick, for the diagnostic capture. Any thread. */
+	std::size_t UnsentSeeds();
 
 	/** @brief Fades' resources in a_scene, or null if none were made. */
 	FadeScene* SceneOf(const Draws::SceneBuffers& a_scene);
@@ -208,9 +192,9 @@ namespace DCLF::Features::Fades
 	void KickFadeWriteBack();
 	/**
 	 * @brief Main thread, at Main::Update's entry while no cull or animation job runs. Writes the task's stores to roots DCLF owns.
-	 * Roots a_written rejects keep their fades.
+	 * Roots DCLF no longer lists keep their fades.
 	 */
-	void WriteFadeStores(const std::function<bool(const void*)>& a_written);
+	void WriteFadeStores();
 
 	// RegisterRender's parts, in the order FadeRender.cpp calls them.
 	void RegisterRootBounds(Api::InstallContext& a_context);

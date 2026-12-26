@@ -43,6 +43,7 @@
 #include "WeatherUtils.h"
 #include "imgui_internal.h"
 
+#include <ORGModuleServices/Async/PublishedValue.h>
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -224,8 +225,7 @@ std::string EditorWindow::ResolveEditorId(RE::TESForm* form, const WidgetVec& wi
 
 void EditorWindow::DrawActiveWeatherIndicator(bool drawTrailer)
 {
-	auto* sky = CS_ENGINE_READ(Sky, Other, globals::game::sky);
-	auto* weather = sky ? sky->currentWeather : nullptr;
+	auto* weather = PublishedGameView().currentWeather;
 	if (!weather)
 		return;
 
@@ -980,10 +980,9 @@ void EditorWindow::RenderUI()
 				ImGui::Separator();
 
 				// Current cell lighting
-				auto player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-				if (player && player->parentCell && player->parentCell->IsInteriorCell()) {
+				if (auto* cell = PublishedGameView().interior) {
 					if (ImGui::MenuItem(T(TKEY("edit_current_cell_lighting"), "Edit Current Cell Lighting")))
-						OpenCellLighting(player->parentCell, true);
+						OpenCellLighting(cell, true);
 				} else {
 					ImGui::BeginDisabled();
 					ImGui::MenuItem(T(TKEY("edit_current_cell_lighting"), "Edit Current Cell Lighting"));
@@ -1489,7 +1488,6 @@ void EditorWindow::UpdateOpenState()
 	if (open && !wasOpen) {
 		widgetsHidden = false;
 		widgetsFade = 1.0f;
-		HideGameMenus();
 		overlayWeatherLockPending = true;
 		Effects11Editor::GetSingleton().Close();  // Restores the menu first so returnToMenu below records it.
 		returnToMenu = globals::menu->IsOpen();
@@ -1505,10 +1503,12 @@ void EditorWindow::UpdateOpenState()
 		if (std::exchange(returnToMenu, false))
 			globals::menu->Open();
 		overlayWeatherLockPending = false;
-		if (weatherLockedByOverlay) {
-			UnlockWeather();
-			weatherLockedByOverlay = false;
-		} else if (auto* locked = GetLockedWeather(); locked && IsWeatherLocked()) {
+		// Unlocked on the game thread, after a lock attempt that is still queued or running there.
+		GameThread::Write(GameWrite::kEditorOverlayWeatherLock, [this] {
+			if (weatherLockedByOverlay.exchange(false))
+				UnlockWeather();
+		});
+		if (auto* locked = GetLockedWeather(); locked && IsWeatherLockedByUser()) {
 			const char* name = locked->GetFormEditorID();
 			const std::string weatherName = name && *name ? name : T(TKEY("unknown"), "Unknown");
 			ShowNotification(
@@ -1539,16 +1539,13 @@ void EditorWindow::UpdateOpenState()
 
 void EditorWindow::Draw()
 {
-	if (open)
+	if (open) {
 		lightEditor.GatherLights();
-
-	// Keep background blur in sync when HDR toggles while the editor stays open
-	{
-		static bool prevViewportActive = false;
-		const bool viewportActive = IsViewportActive();
-		if (viewportActive != prevViewportActive) {
-			prevViewportActive = viewportActive;
-		}
+		// The viewport setting and HDR can change while the editor is open.
+		if (IsViewportActive())
+			ShowGameMenus();
+		else
+			HideGameMenus();
 	}
 
 	if (!IsViewportActive()) {
@@ -2202,30 +2199,21 @@ void EditorWindow::UnlockWeather()
 
 namespace
 {
-	struct PublishedView
+	org::async::PublishedValue<const EditorWindow::GameView>& Published()
 	{
-		std::mutex mutex;
-		EditorWindow::GameView view;
-	};
-
-	PublishedView& Published()
-	{
-		static PublishedView s_published;
+		static org::async::PublishedValue<const EditorWindow::GameView> s_published;
 		return s_published;
 	}
 }
 
 EditorWindow::GameView EditorWindow::PublishedGameView()
 {
-	auto& published = Published();
-	std::scoped_lock lock(published.mutex);
-	return published.view;
+	const auto view = Published().Read();
+	return view ? *view : GameView{};
 }
 
 void EditorWindow::InstallGameTick()
 {
-	if (REL::Module::IsVR())
-		return;  // no main tick on VR
 	// After the game-thread queue's tasks (added earlier), so the view a frame reads includes the writes it asked for.
 	if (!RenderGraph::Engine::MainTick::AddIdle("CS Editor's game side", [] {
 			auto* editor = GetSingleton();
@@ -2241,16 +2229,23 @@ void EditorWindow::InstallGameTick()
 			}
 			if (const auto* sky = CS_ENGINE_READ(Sky, Other, globals::game::sky)) {
 				view.hasSky = true;
+				view.fullSky = sky->mode.get() == RE::Sky::Mode::kFull;
 				view.skyGameHour = sky->currentGameHour;
+				view.skyWindSpeed = sky->windSpeed;
 				view.currentWeather = sky->currentWeather;
 				view.lastWeather = sky->lastWeather;
 				view.defaultWeather = sky->defaultWeather;
 				view.currentWeatherPct = sky->currentWeatherPct;
 				view.climate = sky->currentClimate;
 			}
-			auto& published = Published();
-			std::scoped_lock lock(published.mutex);
-			published.view = view;
+			const auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+			if (auto* cell = player ? player->parentCell : nullptr) {
+				view.hasCell = true;
+				view.interior = cell->IsInteriorCell() ? cell : nullptr;
+				view.lightingTemplate = cell->GetRuntimeData().lightingTemplate;
+			}
+			Published().Publish(std::make_shared<const GameView>(view));
+			LightEditor::CopySceneLightsIfWanted();
 		}))
 		RenderGraph::Fatal("CS Editor", "the frame-job wait is not hooked, so the weather lock and the editor's game view would never update");
 }
@@ -2431,10 +2426,10 @@ namespace
 	{
 		PeriodSegments segments;
 		if (periodSet == EditorWindow::TimePeriodSet::Weather) {
-			const auto sky = CS_ENGINE_READ(Sky, Other, globals::game::sky);
-			if (!sky || !sky->currentClimate)
+			const auto* climate = EditorWindow::PublishedGameView().climate;
+			if (!climate)
 				return segments;
-			const auto day = Util::Climate::GetDayHours(*sky->currentClimate);
+			const auto day = Util::Climate::GetDayHours(*climate);
 			segments.items = { { { day.nightEnd, day.dayStart, kSunriseColor },
 				{ day.dayStart, day.dayEnd, kDayColor },
 				{ day.dayEnd, day.nightStart, kSunsetColor },
@@ -2646,10 +2641,6 @@ void EditorWindow::WarnOpeningBlocked()
 void EditorWindow::HideGameMenus()
 {
 	if (gameMenusHidden)
-		return;
-
-	// The viewport blur reads the live back buffer, which stops updating while game menus are hidden.
-	if (IsViewportActive())
 		return;
 
 	gameMenusHidden = true;

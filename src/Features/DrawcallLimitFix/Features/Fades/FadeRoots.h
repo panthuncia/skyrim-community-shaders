@@ -58,18 +58,6 @@ namespace SceneRenderer::Scene
 
 	void OwnerLines(const Api::CoordinatorComponentContext& a_context, std::string& a_text);
 
-	/** @brief Which code last changed a root's row, for the fade census. WriteBack is never stored, only reported. */
-	enum class FadeRootWriter : std::uint8_t
-	{
-		None,
-		Listed,
-		EngineEvent,  // fadeAmount event from Actor::SetAlpha
-		Recheck,      // recheck of a newly seeded actor root
-		Reseed,       // placement snap
-		WriteBack,
-	};
-	std::string_view FadeRootWriterName(FadeRootWriter a_writer);
-
 	/** @brief Diagnostic capture. */
 	void FadeRootsCensus(const Api::CoordinatorComponentContext& a_context, std::string& a_text);
 	/** @brief Diagnostic capture. */

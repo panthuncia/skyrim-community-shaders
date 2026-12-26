@@ -6,7 +6,6 @@
 
 #include "Scheduling/EngineTrace.h"
 #include "Utils/AtomicStats.h"
-#include "Utils/Runtime.h"
 
 #include <algorithm>
 #include <atomic>
@@ -23,9 +22,12 @@ namespace Simulation::Physics
 		bool g_installed = false;
 		std::atomic<bool> g_tailStep{ false };  // the split is installed and no unchecked Havok plugin is loaded (kDataLoaded)
 
-		// The Havok step's time globals: bhkWorld::SetFrameDelta's frame delta (the time the next step advances) and step size.
-		float* g_frameDelta = nullptr;  // SE 512261 / AE 389089
-		float* g_stepSize = nullptr;    // SE 512263 / AE 389091
+		// The Havok step's time globals: the time the next step advances, which is bhkWorld::SetFrameDelta's frame delta up to
+		// the cap, the psi-step size, the time over the cap and uMaxNumPhysicsStepsPerUpdate:HAVOK's value.
+		float* g_stepTime = nullptr;                // SE 512261 / AE 389089
+		float* g_stepSize = nullptr;                // SE 512263 / AE 389091
+		float* g_carry = nullptr;                   // SE 525047 / AE 411517
+		const std::uint32_t* g_maxSteps = nullptr;  // SE 512291 / AE 389139
 
 		thread_local bool t_inStep = false;  // this thread runs the step (its outermost call)
 
@@ -71,7 +73,7 @@ namespace Simulation::Physics
 		{
 			if (!g_time.valid.exchange(false, std::memory_order_acq_rel))
 				return;
-			*g_frameDelta = g_time.frameDelta;
+			*g_stepTime = g_time.frameDelta;
 			*g_stepSize = g_time.stepSize;
 		}
 	}
@@ -165,10 +167,11 @@ namespace Simulation::Physics
 		{
 			if (!g_tailStep.load(std::memory_order_relaxed))
 				return;
-			if (g_world.fetch_and(~kWorldTick, std::memory_order_acq_rel) & kWorldTick)
-				WakeWorld();
+			// Before the wake: the waiting tail reads them as soon as it wakes, and nothing wakes it again for them.
 			g_tickEndNs.store(Util::SteadyNowNs(), std::memory_order_relaxed);
 			g_tickEnds.fetch_add(1, std::memory_order_release);
+			if (g_world.fetch_and(~kWorldTick, std::memory_order_acq_rel) & kWorldTick)
+				WakeWorld();
 		}
 	}
 
@@ -306,30 +309,22 @@ namespace Simulation::Physics
 		 */
 		void KeepLaneStepTime() noexcept
 		{
-			if (!Util::Runtime::In(Util::Runtime::kAll))
+			if (*g_carry <= 1e-6f || *g_maxSteps == 0)
 				return;
-			static auto* const frameDelta = reinterpret_cast<float*>(REL::RelocationID(512261, 389089).address());
-			static auto* const stepSize = reinterpret_cast<float*>(REL::RelocationID(512263, 389091).address());
-			static auto* const carry = reinterpret_cast<float*>(REL::RelocationID(525047, 411517).address());
-			static const auto* const maxSteps = reinterpret_cast<const std::uint32_t*>(REL::RelocationID(512291, 389139).address());
-			if (*carry <= 1e-6f || *maxSteps == 0)
-				return;
-			const float want = *frameDelta + *carry;
-			const float size = want / static_cast<float>(*maxSteps);
+			const float want = *g_stepTime + *g_carry;
+			const float size = want / static_cast<float>(*g_maxSteps);
 			if (size > 1.0f / 30.0f)
 				return;
-			*stepSize = (std::max)(*stepSize, size);
-			*frameDelta = want;
-			*carry = 0.0f;
+			*g_stepSize = (std::max)(*g_stepSize, size);
+			*g_stepTime = want;
+			*g_carry = 0.0f;
 		}
 	}
 
 	void OnLaneStepTime() noexcept
 	{
 		KeepLaneStepTime();
-		if (!g_installed || !g_frameDelta)
-			return;
-		g_time.frameDelta = *g_frameDelta;
+		g_time.frameDelta = *g_stepTime;
 		g_time.stepSize = *g_stepSize;
 		g_time.valid.store(true, std::memory_order_release);
 	}

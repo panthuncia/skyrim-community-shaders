@@ -6,7 +6,6 @@
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
-#include "SceneRenderer/EngineAccess/ShellState.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
@@ -59,9 +58,9 @@ namespace DCLF::Features::Reflection
 		void InstallHooks()
 		{
 			ReflectionFaces::Install();
-			ReflectionFaces::SetFaceOriented([](const ShadowCameras::Camera& a_camera, std::uint32_t a_face) {
+			ReflectionFaces::SetFaceOriented([](const ShadowCameras::Camera& a_camera, std::uint32_t a_face, bool a_drawn) {
 				RenderThreadBudget::Hook budget(RenderThreadBudget::Site::ReflectionFace);
-				FaceOriented(a_camera, a_face);
+				FaceOriented(a_camera, a_face, a_drawn);
 			});
 			ReflectionFaces::SetRootStates([] {
 				RenderThreadBudget::Hook budget(RenderThreadBudget::Site::ReflectionFace);

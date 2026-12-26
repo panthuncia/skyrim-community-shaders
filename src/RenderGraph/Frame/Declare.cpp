@@ -108,8 +108,8 @@ namespace RenderGraph::Frame
 		using DeclaredExtent = std::array<unsigned int, 3>;
 
 		/**
-		* @brief Fatal when a size depends on a constants-only variable (the ratios, the shader generation). Render-size content
-		* is sized by Vars::RenderSize, which changes only with a setting or the display.
+		* @brief Fatal when a size depends on a constants-only variable (the shader generation). Render-size content is sized by
+		* Vars::RenderSize, which changes only with a setting or the display.
 		*/
 		void RequireSizes(const Dependencies& a_dependencies, const DependencyState& a_state, std::string_view a_owner)
 		{
@@ -135,8 +135,9 @@ namespace RenderGraph::Frame
 			std::uint64_t renewed = 0;  // the renew count of the last version asked for
 			// The first version is made again on the lane at the first evaluation, so it is born as the declaration says.
 			bool bornPending = false;
-			// For Written. The bound version a submitted run wrote (NoteWritten), compared with the bound one.
-			const void* writtenVersion = nullptr;
+			// For Written. The version a submitted run wrote (NoteWritten), compared with the bound one. Weak, since a later version may
+			// be made at a freed one's address.
+			std::weak_ptr<const void> writtenVersion;
 		};
 
 		struct BufferDeclaration
@@ -146,10 +147,18 @@ namespace RenderGraph::Frame
 			BufferDescFn desc;
 			D3D11_BUFFER_DESC shape{};  // the first description: only ByteWidth may change
 			std::shared_ptr<GraphResources::StructuredBuffer> twin;
-			std::uint32_t asked = 0;               // the element count of the last version asked for
-			bool zero = false;                     // born Zero: every version is uploaded as zeros on the lane
-			bool bornPending = false;              // the first version is made again on the lane at the first evaluation
-			const void* writtenVersion = nullptr;  // for Written, as a texture's
+			std::uint32_t asked = 0;                   // the element count of the last version asked for
+			bool zero = false;                         // born Zero: every version is uploaded as zeros on the lane
+			bool bornPending = false;                  // the first version is made again on the lane at the first evaluation
+			std::weak_ptr<const void> writtenVersion;  // for Written, as a texture's
+		};
+
+		/** @brief One registration's state, kept while a schedule or a build may still run that registration. */
+		struct RegistrationState
+		{
+			std::uint64_t generation = 0;
+			std::weak_ptr<const void> registration;  // ClientDesc::registration
+			ErasedState state;
 		};
 
 		struct ClientDeclaration
@@ -162,10 +171,9 @@ namespace RenderGraph::Frame
 			bool invalid = true;                 // evaluated at the next revision: a new declaration
 			bool adoptPending = false;           // the registration's adopted call has not run yet
 			std::uint64_t registeredSerial = 0;  // the change serial of the values the registration was made for
-			// A client with a state (makeState). Its registrations' states by generation, oldest first, until the frames move past
-			// them, and the adopted registration's.
-			std::uint64_t generation = 0;
-			std::deque<std::pair<std::uint64_t, ErasedState>> states;
+			std::uint64_t generation = 0;        // the newest registration's
+			// A client with a state (makeState). Its registrations' states, oldest first, and the adopted registration's.
+			std::deque<RegistrationState> states;
 			ErasedState adoptedState;
 		};
 
@@ -449,11 +457,13 @@ namespace RenderGraph::Frame
 			if (!made)
 				RenderGraph::Fatal("frame declaration", fmt::format("client {} could not be made for its new key", a_client.id));
 			desc.id = a_client.id;
-			// The generation names the registration, so Held finds the state of the one a schedule holds.
-			desc.generation = 0;
+			// The generation names the registration: a schedule that still holds the old one keeps running it until the new build is
+			// in, and Held finds that one's state.
+			desc.generation = ++a_client.generation;
 			if (state) {
-				desc.generation = ++a_client.generation;
-				a_client.states.emplace_back(desc.generation, std::move(state));
+				auto registration = std::make_shared<const std::uint64_t>(desc.generation);
+				a_client.states.push_back({ desc.generation, registration, std::move(state) });
+				desc.registration = std::move(registration);
 			}
 			if (!FrameAnchors::Register(std::move(desc)))
 				RenderGraph::Fatal("frame declaration", fmt::format("client {} was refused by the frame anchors", a_client.id));
@@ -471,7 +481,8 @@ namespace RenderGraph::Frame
 	template <class T>
 	T Inputs::Get(Vars::Var<T> a_variable) const
 	{
-		const auto index = Vars::Lane::IndexOf(a_variable.name);
+		// A row's table index is its variable's index. Only a derived variable is found by its name.
+		const auto index = a_variable.index != Vars::kNoTableIndex ? a_variable.index : Vars::Lane::IndexOf(a_variable.name);
 		if (index == UINT32_MAX)
 			RenderGraph::Fatal("frame declaration", fmt::format("{} is no frame variable", a_variable.name));
 		const org::services::Variable<T> variable{ index };
@@ -499,7 +510,7 @@ namespace RenderGraph::Frame
 	{
 		if (!a_id)
 			RenderGraph::Fatal("frame declaration", "a read of a setting that is not bound (CS::Setting::Bind)");
-		const auto index = Vars::Lane::SettingIndex(a_id, CS::SettingRegistry::Name(a_id), nullptr, 0);
+		const auto index = Vars::Lane::SettingIndex(a_id, {}, nullptr, 0);
 		if (const auto* values = DeclaredSnapshotOf(snapshot); values && index != UINT32_MAX && index < values->Size()) {
 			const auto& value = values->Get(org::services::Variable<Vars::Lane::SettingValue>{ index });
 			if (value.size != a_size)
@@ -779,15 +790,11 @@ namespace RenderGraph::Frame
 		// A client without a state has only its placement.
 		if (!out.placement.draws || !a_client->functions.makeState)
 			return out;
-		auto& states = a_client->states;
 		const auto generation = out.placement.generation;
-		const auto found = std::ranges::find_if(states, [&](const auto& a_state) { return a_state.first == generation; });
-		if (found == states.end())
-			RenderGraph::Fatal("frame declaration", fmt::format("the frame's schedule holds registration {} of client {}, which it never made or the frames moved past", generation,
-														a_client->id));
-		// Schedules only move forward, so the older registrations are done.
-		states.erase(states.begin(), found);
-		out.state = states.front().second;
+		const auto found = std::ranges::find(a_client->states, generation, &RegistrationState::generation);
+		if (found == a_client->states.end())
+			RenderGraph::Fatal("frame declaration", fmt::format("the frame's schedule holds registration {} of client {}, which it never made", generation, a_client->id));
+		out.state = found->state;
 		return out;
 	}
 
@@ -895,7 +902,7 @@ namespace RenderGraph::Frame
 	bool AdoptedRevision::WrittenOf(const Detail::TextureDeclaration* a_texture) const
 	{
 		const void* version = VersionOf(a_texture);
-		return version && a_texture->writtenVersion == version;
+		return version && a_texture->writtenVersion.lock().get() == version;
 	}
 
 	std::uint32_t AdoptedRevision::Elements(const DeclaredBuffer& a_buffer) const
@@ -911,19 +918,19 @@ namespace RenderGraph::Frame
 	bool AdoptedRevision::Written(const DeclaredBuffer& a_buffer) const
 	{
 		const void* version = Version(a_buffer);
-		return version && a_buffer.Declaration()->writtenVersion == version;
+		return version && a_buffer.Declaration()->writtenVersion.lock().get() == version;
 	}
 
 	void Detail::NoteWritten(TextureDeclaration* a_texture, const void* a_version)
 	{
 		if (a_texture && a_version && a_texture->twin && a_texture->twin->Graph().get() == a_version)
-			a_texture->writtenVersion = a_version;
+			a_texture->writtenVersion = a_texture->twin->Graph();
 	}
 
 	void NoteWritten(const DeclaredBuffer& a_buffer, const void* a_version)
 	{
 		if (a_buffer && a_version && a_buffer->Graph().get() == a_version)
-			a_buffer.Declaration()->writtenVersion = a_version;
+			a_buffer.Declaration()->writtenVersion = a_buffer->Graph();
 	}
 
 	namespace Declarations
@@ -1046,7 +1053,7 @@ namespace RenderGraph::Frame
 					continue;
 				client->adoptPending = false;
 				if (!client->states.empty())
-					client->adoptedState = client->states.back().second;
+					client->adoptedState = client->states.back().state;
 				if (client->functions.adopted)
 					client->functions.adopted(client->key.get(), client->adoptedState);
 				++adopted;
@@ -1054,10 +1061,9 @@ namespace RenderGraph::Frame
 			return adopted;
 		}
 
-		void NoteBegin(std::uint64_t)
+		void NoteBegin()
 		{
 			auto& registry = DeclarationsOf();
-			// Written compares the bound version with the one a run wrote, so a new version needs nothing here.
 			// The programs follow the adopted values. Their builds were done before the revision that carries them started.
 			const auto& adopted = Vars::Lane::Adopted();
 			if (!adopted)
@@ -1081,6 +1087,9 @@ namespace RenderGraph::Frame
 			const auto clients = registry.clients;
 			for (const auto& weak : clients) {
 				const auto client = weak.lock();
+				// Nothing can run a registration again once its last build and schedule are gone, so its state goes too.
+				if (client)
+					std::erase_if(client->states, [](const Detail::RegistrationState& a_state) { return a_state.registration.expired(); });
 				if (!client || !client->adoptPending || !client->registered || adopted->Serial() < client->registeredSerial)
 					continue;
 				const auto key = client->functions.key(values);
@@ -1089,7 +1098,7 @@ namespace RenderGraph::Frame
 				client->adoptPending = false;
 				// The newest registration is the registered key's.
 				if (!client->states.empty())
-					client->adoptedState = client->states.back().second;
+					client->adoptedState = client->states.back().state;
 				if (client->functions.adopted)
 					client->functions.adopted(client->key.get(), client->adoptedState);
 			}

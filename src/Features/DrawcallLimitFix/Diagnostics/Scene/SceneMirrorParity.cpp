@@ -1,4 +1,4 @@
-// Mirror record parity. The render thread captures a slice of tracked objects live at frame start, and the next pass compares
+// Mirror record parity. The game half captures a slice of tracked objects live, and the next pass compares
 // it with the mirror after its events. A differing field is "evented" when a value-less event named the object since its last
 // capture, "late" when the next batch names it, and "missed" when nothing does, meaning a writer no hook sees.
 
@@ -47,7 +47,7 @@ namespace DCLF::Diagnostics
 								for (const auto& [geometryKey, geometry] : geometries)
 									if (p.type == 2 ? (geometry.property == key || geometry.layerProperty == key) : geometry.alpha == key) {
 										const auto* node = a_mirror.Node(geometryKey);
-										t.firstMissedBy[p.type][f] += fmt::format(" (geometry {} '{}')", geometryKey, node && node->name ? node->name : "");
+										t.firstMissedBy[p.type][f] += fmt::format(" (geometry {} '{}')", geometryKey, node ? node->name.c_str() : "");
 										break;
 									}
 						}
@@ -56,16 +56,12 @@ namespace DCLF::Diagnostics
 					for (std::uint32_t b = 0; b < 32; ++b)
 						t.flagBitsMissed[b] += (p.flagBits >> b) & 1u;
 				// Missed writes feed the compatibility monitor's offenders, by owning reference.
-				if (!late)
+				if (!late && PlayerParity::Active())
 					PlayerParity::NoteMissed(key, p.owner, p.type, p.fields, p.what);
 				if (!late && t.firstMissed.empty())
 					t.firstMissed = std::move(p.what);
 			}
 			pending.clear();
-			// Only what the mirror holds. An event names many objects outside the world.
-			for (const void* key : a_eventKeys)
-				if (V::mirrorHolds(a_mirror, key))
-					named.insert(key);
 			++t.probes;
 			auto compare = [&](std::uint8_t a_type, const auto& a_live, const auto* a_mirror, auto a_fields, const char* a_name, std::uint32_t a_flagBits) {
 				++t.checked;
@@ -93,17 +89,6 @@ namespace DCLF::Diagnostics
 						what += fmt::format(" (current fade {} -> {}, LOD level {} -> {}, screen door {} -> {}; captured frame {} thread {}, updated frame {}, probed frame {})",
 							a_mirror->currentFade, a_live.currentFade, a_mirror->fadeLevel, a_live.fadeLevel, a_mirror->fadeDoor, a_live.fadeDoor, a_mirror->capturedFrame,
 							a_mirror->thread, a_mirror->updatedFrame, a_live.capturedFrame);
-					if (differ & SceneCapture::NodeRecord::kBody) {
-						// The probe just read this key, so it is alive.
-						const auto* node = static_cast<const RE::NiAVObject*>(a_live.key);
-						const auto* collision = node->collisionObject.get();
-						const auto* ni = collision ? const_cast<RE::NiCollisionObject*>(collision)->AsBhkNiCollisionObject() : nullptr;
-						const auto* body = ni ? ni->body.get() : nullptr;
-						const auto* rtti = body ? const_cast<RE::bhkWorldObject*>(body)->GetRTTI() : nullptr;
-						const auto* entity = body ? reinterpret_cast<const std::byte*>(body->referencedObject.get()) : nullptr;
-						what += fmt::format(" (live: collision {} body {} '{}' entity {} motion {})", static_cast<const void*>(collision), static_cast<const void*>(body),
-							rtti && rtti->name ? rtti->name : "", static_cast<const void*>(entity), entity ? static_cast<int>(*reinterpret_cast<const std::uint8_t*>(entity + 0x160)) : -1);
-					}
 					if (differ & (SceneCapture::NodeRecord::kBody | SceneCapture::NodeRecord::kFade109))
 						what += fmt::format(" (body {} -> {}, +0x109 {:#x} -> {:#x}; captured frame {} thread {}, updated frame {})", a_mirror->body, a_live.body, a_mirror->fade109,
 							a_live.fade109, a_mirror->capturedFrame, a_mirror->thread, a_mirror->updatedFrame);
@@ -146,11 +131,11 @@ namespace DCLF::Diagnostics
 			};
 			for (const auto& n : a_probe.records.nodes) {
 				const auto* mirrored = a_mirror.Node(n.key);
-				compare(0, n, mirrored, SceneMirror::Fields<SceneCapture::NodeRecord>, n.name, mirrored ? (mirrored->flags ^ n.flags) : 0u);
+				compare(0, n, mirrored, SceneMirror::Fields<SceneCapture::NodeRecord>, n.name.c_str(), mirrored ? (mirrored->flags ^ n.flags) : 0u);
 			}
 			for (const auto& g : a_probe.records.geometries) {
 				const auto* node = a_mirror.Node(g.key);
-				compare(1, g, a_mirror.Geometry(g.key), SceneMirror::Fields<SceneCapture::GeometryRecord>, node ? node->name : nullptr, 0u);
+				compare(1, g, a_mirror.Geometry(g.key), SceneMirror::Fields<SceneCapture::GeometryRecord>, node ? node->name.c_str() : nullptr, 0u);
 			}
 			for (const auto& p : a_probe.records.properties)
 				compare(2, p, a_mirror.Property(p.key), SceneMirror::Fields<SceneCapture::PropertyRecord>, nullptr, 0u);
@@ -221,15 +206,15 @@ namespace DCLF::Diagnostics
 			for (std::size_t k = 0; k < a_event.channelKeys.size(); ++k)
 				if (engineChannels[k].namesKeys)
 					for (const void* key : a_event.channelKeys[k])
-						m.eventKeys.insert(key);
+						m.passKeys.insert(key);
 			if (m.batchProbe)
 				m.probe = std::move(m.batchProbe);
 		}
 
 		void PostProbeRequest(const Scene::Coordinator& a_store)
 		{
-			// The next slice of tracked objects, asked of the render thread once a frame, one at a time. The request holds each geometry,
-			// since its entry may let go before the capture. The render thread drops the references.
+			// The next slice of tracked objects, asked of the game half once a frame, one at a time. The request holds each geometry,
+			// since its entry may let go before the capture. The game half drops the references.
 			auto& m = SceneDiagnostics().mirror;
 			const auto& tracked = V::tracked(a_store);
 			const std::uint32_t sceneFrame = V::sceneFrame(a_store);
@@ -263,13 +248,24 @@ namespace DCLF::Diagnostics
 				m.batchProbe.reset();
 				(void)m.probePosted.Take();
 				m.probeAsked.store(false, std::memory_order_release);
+				m.passKeys.clear();
 				m.eventKeys.clear();
 				m.eventFields.clear();
 				return;
 			}
+			// At the end of every pass, since a capture in a later pass clears a name. Only what the mirror holds: an event names many
+			// objects outside the world.
+			const auto& mirror = V::mirror(Scene::Coordinator::Get());
+			for (const void* key : m.passKeys)
+				if (V::mirrorHolds(mirror, key))
+					m.named.insert(key);
+			m.eventKeys.insert(m.passKeys.begin(), m.passKeys.end());
+			m.passKeys.clear();
 			if (m.probe) {
 				DCLF_ZONE("CS.DCLF.Scene.MirrorParity");
-				Check(V::mirror(Scene::Coordinator::Get()), *m.probe, m.eventKeys, m.eventFields);
+				Check(mirror, *m.probe, m.eventKeys, m.eventFields);
+				m.eventKeys.clear();
+				m.eventFields.clear();
 				// The next slice starts with what this one left out.
 				const auto count = V::tracked(Scene::Coordinator::Get()).size();
 				if (const auto left = m.probe->left; left && count)
@@ -277,14 +273,17 @@ namespace DCLF::Diagnostics
 				m.probe.reset();
 				PlayerParity::NoteCheck();
 			}
-			m.eventKeys.clear();
-			m.eventFields.clear();
+			// Most passes bring no probe. Their events still explain a difference that waits for the next check.
+			if (m.pending.empty()) {
+				m.eventKeys.clear();
+				m.eventFields.clear();
+			}
 			PostProbeRequest(Scene::Coordinator::Get());
 		}
 
 		void OnProbePoint(const On<ScenePoint::MirrorProbePoint>&)
 		{
-			// Render thread, frame start.
+			PlayerParity::NameOffenders();
 			auto& m = SceneDiagnostics().mirror;
 			// Take the newest slice and drop older ones with their references.
 			std::shared_ptr<MirrorProbeRequest> request;
@@ -390,7 +389,8 @@ namespace DCLF::Diagnostics
 		subscribe(OnEventsCollecting);
 		subscribe(OnEventsApplied);
 		subscribe(OnCheckPoint);
-		subscribe(OnProbePoint);
+		// Always on, so a slice asked for just before the monitor went off still lets go of its geometries.
+		Subscribe<On<ScenePoint::MirrorProbePoint>>(OnProbePoint);
 	}
 }
 

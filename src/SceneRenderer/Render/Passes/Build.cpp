@@ -19,7 +19,7 @@ namespace SceneRenderer::Draws
 	struct BuildDrawsBindings
 	{
 		org::DeclaredViewToken sequences, count, hzb, visibility, frustum;
-		org::DeclaredViewToken memberQueries, memberResults, memberClaims;
+		org::DeclaredViewToken memberQueries, memberResults;
 		org::DeclaredViewToken sortCounts, sortStaging, sortRanks;
 		org::DeclaredViewToken fadeRoots;
 		org::DeclaredViewToken bucketCounts, poolFirsts;        // the depth segment's buckets and the pool's firsts
@@ -115,7 +115,6 @@ namespace SceneRenderer::Draws
 					return buffer ? (writable ? a_builder.UnorderedAccess(*buffer).View() : a_builder.ShaderResource(*buffer).View()) : org::DeclaredViewToken{};
 				};
 				bindings.memberQueries = bind(Api::CullBindingSlot::MemberQueries, true);
-				bindings.memberClaims = bind(Api::CullBindingSlot::MemberClaims, true);
 				bindings.rootPrograms = bind(Api::CullBindingSlot::RootPrograms, false);
 				// Declared through their late-bound buffers so the copies that fill them come first, whatever queue this pass runs on.
 				Extensions::DeclareCullBindingPublications(a_builder, *resources->scene,
@@ -201,14 +200,13 @@ namespace SceneRenderer::Draws
 			auto& constants = prepared.constants;
 			auto& views = prepared.views;
 			if (queries) {
-				if (!a_bindings.memberQueries.layout || !a_bindings.memberClaims.layout)
+				if (!a_bindings.memberQueries.layout)
 					return {};
 				prepared.program = resources->preparePortalQueries;
 				prepared.clearQueries = resources->clearPortalQueries;
 				prepared.signature = resources->portalQuerySignature->GetHandle();
 				constants.phaseBits = 1u << 4;
 				views.Set(constants, constants.memberQueriesIndex, a_bindings.memberQueries);
-				views.Set(constants, constants.memberClaimsIndex, a_bindings.memberClaims);
 				const auto capacity = NamedUnitsOf(a_preparation, Extensions::CullBindingBuffer(Api::CullBindingSlot::MemberQueries, *resources->scene));
 				prepared.queryGroups = static_cast<std::uint32_t>((capacity + 63) / 64);
 				if (RootRowsCurrent(*resources->scene) && a_bindings.rootPrograms.layout)
@@ -268,7 +266,6 @@ namespace SceneRenderer::Draws
 				views.Set(constants, constants.classCountsIndex, a_bindings.classCounts);
 			if (now == RenderGraphRuntime::Segment::MainOpaque && a_bindings.objectGates.layout)
 				views.Set(constants, constants.objectGatesIndex, a_bindings.objectGates);
-			// The forward family draws on the CPU, so its ranges stay empty: forwardCapacity and refractionCapacity are 0.
 			if (now == RenderGraphRuntime::Segment::MainOpaque && resources->pool)
 				views.Set(constants, constants.poolFirstsIndex, a_bindings.poolFirsts);
 			return prepared;
@@ -283,7 +280,7 @@ namespace SceneRenderer::Draws
 			if (a_frame.clearQueries) {
 				auto constants = viewed;
 				SetLatchWords(constants, *a_frame.latch, a_recording.Run());
-				commands.BindLayout(a_frame.clearQueries->layout->GetHandle());
+				commands.BindLayout(a_frame.clearQueries->Layout(a_recording));
 				commands.BindPipeline(a_frame.clearQueries->Pipeline(a_recording));
 				commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, kBuildDrawsConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
 				const auto grid = ::RenderGraph::LinearGroups(a_frame.queryGroups);
@@ -292,7 +289,7 @@ namespace SceneRenderer::Draws
 				commands.Barriers(rhi::BarrierBatch{ {}, {}, { &barrier, 1 } });
 			}
 
-			commands.BindLayout(a_frame.program->layout->GetHandle());
+			commands.BindLayout(a_frame.program->Layout(a_recording));
 			commands.BindPipeline(a_frame.program->Pipeline(a_recording));
 			if (a_frame.retestIndirect) {
 				auto constants = viewed;

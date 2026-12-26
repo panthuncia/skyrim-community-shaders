@@ -9,11 +9,10 @@
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
-#include "SceneRenderer/Shading/GeometryPort.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
+#include "SceneRenderer/Shading/MaterialPort.h"
 #include "ShaderCache.h"
 #include "Snapshot/EngineReads.h"
-#include "Snapshot/FrameCamera.h"
 
 #include <bit>
 
@@ -99,34 +98,6 @@ namespace SceneRenderer
 
 	namespace
 	{
-		/** @brief Each frame lighting component's float in a PS PerGeometry block and its FrameLighting index. */
-		template <class F>
-		void ForEachFrameLightingFloat(F&& a_f)
-		{
-			const auto& layout = LightingPSLayout();
-			std::uint32_t row = 0;
-			for (std::uint32_t i = 0; i < 4; ++i) {
-				const std::uint32_t v = kPSFrameGeometry[i];
-				for (std::uint32_t c = 0; c < layout.size[v] && row * 4 + c < kFrameLightingRows * 4; ++c)
-					a_f(v, c, layout.offset[v] + c, row * 4 + c);
-				row += (layout.size[v] + 3) / 4;
-			}
-		}
-	}
-
-	void MergeFrameLighting(const ConstantBlock& a_ps, FrameLighting& a_out, std::uint32_t& a_written)
-	{
-		static_assert(kFrameLightingRows * 4 <= 32);
-		ForEachFrameLightingFloat([&](std::uint32_t, std::uint32_t, std::uint32_t a_float, std::uint32_t a_index) {
-			if (!((a_written >> a_index) & 1) && a_ps.Written(a_float)) {
-				a_out[a_index] = a_ps.floats[a_float];
-				a_written |= 1u << a_index;
-			}
-		});
-	}
-
-	namespace
-	{
 		/** @brief Each fog float's stage, block float and FrameFog index. FogColor has none. */
 		template <class F>
 		void ForEachFogFloat(F&& a_visit)
@@ -188,30 +159,7 @@ namespace SceneRenderer
 		frame.landBlend[0] = globals.landBlend[0];
 		frame.landBlend[1] = globals.landBlend[1];
 		std::memcpy(frame.projectedGlobals, globals.projectedGlobals.data(), sizeof(frame.projectedGlobals));
-		// The frame camera's eye (the posAdjust SetCameraData gives the main camera).
-		const auto& eye = Snapshot::FrameCamera::Main().GetCameraPosAdjust();
-		ProjectedUvProjection({ eye.x, eye.y, eye.z }, frame.projection);
 		return frame;
-	}
-
-	void ProjectedUvProjection(const RE::NiPoint3& a_eye, float (&a_out)[16])
-	{
-		// A fixed rotation about Z at posAdjust, built by the engine's own NiTransform-to-matrix routine.
-		using ToMatrix = void (*)(float*, const RE::NiTransform*);
-		static const REL::Relocation<ToMatrix> toMatrix{ REL::Offset(Engine::Address::kTransformToMatrix) };
-		RE::NiTransform projection;
-		projection.rotate.entry[0][0] = 0.0f;
-		projection.rotate.entry[0][1] = 1.0f;
-		projection.rotate.entry[0][2] = 0.0f;
-		projection.rotate.entry[1][0] = -1.0f;
-		projection.rotate.entry[1][1] = 0.0f;
-		projection.rotate.entry[1][2] = 0.0f;
-		projection.rotate.entry[2][0] = 0.0f;
-		projection.rotate.entry[2][1] = 0.0f;
-		projection.rotate.entry[2][2] = 1.0f;
-		projection.translate = a_eye;
-		projection.scale = 1.0f;
-		toMatrix(a_out, &projection);
 	}
 
 	float WriteProjectedRows(const SceneCapture::LeafView& a_leaf, const SceneCapture::PropertyRecord& a_property, std::uint32_t a_technique, std::span<float, kExtraRows * 4> a_rows)
@@ -248,38 +196,7 @@ namespace SceneRenderer
 		                                                           kTextureProjWorld;
 	}
 
-	GeometryPatchOffsets GeometryPatchOffsetsOf(std::span<const std::uint8_t> a_vsTable, std::span<const std::uint8_t> a_psTable)
-	{
-		const auto& vsLayout = LightingVSLayout();
-		const auto& psLayout = LightingPSLayout();
-		GeometryPatchOffsets offsets;
-		offsets.vsWorld = OffsetOf(a_vsTable, kVSWorld, kVSFirstVariable[kPerGeometry]);
-		offsets.vsWorldSize = vsLayout.size[kVSWorld];
-		offsets.vsPreviousWorld = OffsetOf(a_vsTable, kVSPreviousWorld, kVSFirstVariable[kPerGeometry]);
-		offsets.vsPreviousWorldSize = vsLayout.size[kVSPreviousWorld];
-		offsets.psMaterialData = OffsetOf(a_psTable, kPSMaterialData, kPSFirstVariable[kPerGeometry]);
-		offsets.psMaterialDataSize = psLayout.size[kPSMaterialData];
-		offsets.psEmitColor = OffsetOf(a_psTable, kPSEmitColor, kPSFirstVariable[kPerGeometry]);
-		offsets.psEmitColorSize = psLayout.size[kPSEmitColor];
-		offsets.psSSRParams = OffsetOf(a_psTable, kPSSSRParams, kPSFirstVariable[kPerGeometry]);
-		offsets.psSSRParamsSize = psLayout.size[kPSSSRParams];
-		const auto& block = Extensions::ShadingBlockRule();
-		for (std::size_t i = 0; i < block.variables.size(); ++i) {
-			offsets.vsBlock[i] = OffsetOf(a_vsTable, block.variables[i].variable, kVSFirstVariable[kPerGeometry]);
-			offsets.vsBlockSize[i] = vsLayout.size[block.variables[i].variable];
-		}
-		offsets.vsLandBlendParams = OffsetOf(a_vsTable, kVSLandBlendParams, kVSFirstVariable[kPerGeometry]);
-		offsets.vsLandBlendParamsSize = vsLayout.size[kVSLandBlendParams];
-		offsets.vsTextureProj = OffsetOf(a_vsTable, kVSTextureProj, kVSFirstVariable[kPerGeometry]);
-		offsets.vsTextureProjSize = vsLayout.size[kVSTextureProj];
-		for (std::uint32_t i = 0; i < 3; ++i) {
-			offsets.psProjectedUVParams[i] = OffsetOf(a_psTable, kPSProjectedUVParams + i, kPSFirstVariable[kPerGeometry]);
-			offsets.psProjectedUVParamsSize[i] = psLayout.size[kPSProjectedUVParams + i];
-		}
-		return offsets;
-	}
-
-	void BuildObjectRecord(const SceneTables& a_tables, std::uint32_t a_objectIndex, std::uint32_t a_renderFlags, BindlessObject& a_out)
+	void BuildObjectRecord(const SceneTables& a_tables, std::uint32_t a_objectIndex, BindlessObject& a_out)
 	{
 		const auto& object = a_tables.objects[a_objectIndex];
 		a_out.ancestorValue = a_tables.ancestorValue[a_objectIndex].value;
@@ -305,7 +222,7 @@ namespace SceneRenderer
 		std::uint32_t fades = 0;
 		if (!(object.flags & kObjectNoBindings) && object.pipelineIndex < a_tables.pipelines.size()) {
 			const std::uint32_t pass = a_tables.pipelines[object.pipelineIndex].passDescriptor;
-			fades = ((pass & 0x200u) ? kLodFadeSpecular | ((a_renderFlags & 2) ? 0u : kLodFadeSsr) : 0u) | (((pass >> 24) & 0x3f) == 1 ? kLodFadeEnvmap : 0u);
+			fades = ((pass & 0x200u) ? kLodFadeSpecular | kLodFadeSsr : 0u) | (((pass >> 24) & 0x3f) == 1 ? kLodFadeEnvmap : 0u);
 		}
 		a_out.lodFades = fades;
 		// Refraction variant bits from the key, the program family's bits, and a decal's nudge.
@@ -322,12 +239,13 @@ namespace SceneRenderer
 	{
 		void ReadEffectInputs(const RE::BSEffectShaderProperty& a_property, LightingShadingInputs& a_in)
 		{
-			if (const auto* material = static_cast<const RE::BSEffectShaderMaterial*>(a_property.material)) {  // lifetime-ok: the property holds it
+			const MaterialPort::ScopedMaterial held(a_property);
+			if (const auto* material = static_cast<const RE::BSEffectShaderMaterial*>(held.Get())) {  // lifetime-ok: held
 				a_in.hasMaterial = true;
 				a_in.materialAlpha = material->baseColor.alpha;
 				if (const std::uint8_t port = Extensions::PortOfRtti(a_property.GetRTTI()))
 					if (const auto colourOf = Extensions::MaterialPorts()[port].colourOf)
-						colourOf(a_property, a_in.portColour);
+						colourOf(a_property, *material, a_in.portColour);
 			}
 			// FUN_141480fc0 re-points emittanceColor as it does a Lighting property's emissiveColor.
 			if (const auto* colour = a_property.emittanceColor) {
@@ -348,7 +266,8 @@ namespace SceneRenderer
 			in.envmapLODFade = fadeNode ? a_property.envmapLODFade : 1.0f;
 			in.specularLODFade = fadeNode ? a_property.specularLODFade : 1.0f;
 			in.emissiveMult = a_property.emissiveMult;
-			if (const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(a_property.material)) {
+			const MaterialPort::ScopedMaterial held(a_property);
+			if (const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(held.Get())) {  // lifetime-ok: held
 				in.hasMaterial = true;
 				in.materialAlpha = material->materialAlpha;
 				in.refractionPower = material->refractionPower;
@@ -419,7 +338,7 @@ namespace SceneRenderer
 		}
 		for (float& c : shading.emitColor)
 			c *= mult;
-		shading.ssrSpecular = ((GeometryPort::kMainPassRenderFlags & 2) ? 0.0f : 1.0f) * (specular ? a_inputs.specularLODFade : 0.0f);
+		shading.ssrSpecular = specular ? a_inputs.specularLODFade : 0.0f;
 		a_out.padding = 0u;
 		// The feature block as its contribution derives it now. The rest is zero.
 		float block[Api::kShadingBlockWords]{};

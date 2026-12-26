@@ -31,19 +31,7 @@ public:
 
 	bool HasShaderDefine(RE::BSShader::Type shaderType) override;
 
-	/** @brief The settings block RaymarchCS reads, in RaymarchCB. Its layout is fixed. */
-	struct GpuBendSettings
-	{
-		float SurfaceThickness = 0.02f;
-		float BilinearThreshold = 0.02f;
-		float ShadowContrast = 1.0f;
-		uint Enable = 1;
-		uint SampleCount = 1;
-		uint pad0[3]{};
-	};
-	static_assert(sizeof(GpuBendSettings) == 32);
-
-	/** @brief The CPU settings. Enable sets the raymarch pass, SampleCount the program. */
+	/** @brief Enable sets the raymarch pass, SampleCount the program. */
 	struct BendSettings
 	{
 		float SurfaceThickness = 0.02f;
@@ -54,9 +42,6 @@ public:
 	};
 
 	BendSettings bendSettings;
-
-	/** @brief The GPU block from the settings. */
-	GpuBendSettings GetGpuSettings() const;
 
 	/** @brief Contact shadows for clustered local lights (the sun stays on Bend), kept short and traced without accumulation over frames. */
 	struct LocalContactSettings
@@ -92,6 +77,7 @@ public:
 	/** @brief Fills the light list with the nearest lights in view. */
 	void GatherContactLights(LocalContactCB& a_data);
 
+	/** @brief One dispatch's values. Must match RaymarchConstants in RaymarchCS.hlsl. */
 	struct alignas(16) RaymarchCB
 	{
 		// Runtime data returned from BuildDispatchList():
@@ -109,7 +95,9 @@ public:
 
 		float2 pad0{};
 
-		GpuBendSettings settings;
+		float SurfaceThickness;
+		float BilinearThreshold;
+		float ShadowContrast;
 	};
 	STATIC_ASSERT_ALIGNAS_16(RaymarchCB);
 

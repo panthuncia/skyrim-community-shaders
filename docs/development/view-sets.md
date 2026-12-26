@@ -113,7 +113,7 @@ Register the work with `RegisterViewWork` at two points of the frame (`Api::View
 (`src/SceneRenderer/Render/IndirectDraws.h`):
 
 1. **Prepare**, at `FrameStartAfterTreeLod`: `SetViewTargets` with the formats, `ResolveViewPipelines`, `SetUpView`, `ImportViewTarget`. With trees
-   also `ResolveViewFaces` and `DecideViewFaces`. While the feature is off: `DropViewPipelines`.
+   also `ResolveViewFaces` and `DecideViewFaces`. While the feature is off it asks for no pipelines.
 2. **Execute**, inside the host's commit (`DepthCommitted`), or at `DepthSubmitted` for an epoch of its own: ask `ViewCovered`, fill the faces, call
    `TakeViewInputs` and then `SubmitViewEpoch`. Its result says why nothing was drawn; count the reasons in the feature's report.
 

@@ -35,6 +35,8 @@ namespace Snapshot
 		float fovDegrees = 0.0f;
 		/** @brief Util::IsInterior: an interior cell, or a worldspace without sky or with fixed dimensions. */
 		bool noSky = true;
+		/** @brief The player's worldspace, null in an interior. A form, which lives as long as the session. */
+		const RE::TESWorldSpace* worldspace = nullptr;
 
 		/** @brief The shadow scene's directional (sun) light. */
 		RE::NiColor dirLightColor{};

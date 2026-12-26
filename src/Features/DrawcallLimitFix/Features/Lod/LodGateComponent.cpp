@@ -8,6 +8,7 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/SceneClock.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
+#include "Utils/AtomicStats.h"
 
 #include <algorithm>
 
@@ -93,7 +94,7 @@ namespace DCLF::Features::Lod::Gates
 			++gateStats.opened;
 			{
 				auto& gate = it->second;
-				gate.stampNs = a_stampNs ? a_stampNs : GateNowNs();
+				gate.stampNs = a_stampNs ? a_stampNs : Util::SteadyNowNs();
 				gate.stampFrame = a_stampFrame;
 			}
 			// A root another gate still names moves to this gate. Only incoming roots own their hide.
@@ -259,7 +260,7 @@ namespace DCLF::Features::Lod::Gates
 			flip.token = token;
 			flip.requestNs = gate.stampNs;
 			flip.requestFrame = gate.stampFrame;
-			gate.flipNs = GateNowNs();
+			gate.flipNs = Util::SteadyNowNs();
 			gate.flipFrame = SceneClock::Step();
 			flip.flipNs = gate.flipNs;
 			flip.flipFrame = gate.flipFrame;
@@ -294,8 +295,6 @@ namespace DCLF::Features::Lod::Gates
 	{
 		// Runs before the event stack is drained, so every outcome taken here was posted after its gate's events.
 		auto& state = a_context.State<GateState>();
-		if (!LodGates::Enabled() && state.lodGates.empty())
-			return;
 		auto& held = state.gateOutcomesHeld;
 		LodGates::DrainOutcomes([&held](const LodGates::Outcome& a_outcome) { held.push_back(GateOutcome{ a_outcome.token, a_outcome.forced, a_outcome.kept }); });
 	}

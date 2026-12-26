@@ -150,7 +150,6 @@ namespace DCLF::Features::Effects
 			}
 			if (a_draw.decal) {
 				// Matches BSEffectShader::SetupGeometry (0x1414eab10). Write mode is 11 without MotionVectorsNormals, else 10 for opaque.
-				// See the engine notes, "Decals".
 				a_out.decalGroup = a_draw.blending ? 2u : 1u;
 				a_out.decalBlendMode = a_draw.blendMode;
 				a_out.decalWriteMode = (!a_draw.blending && (d & MotionVectorsNormals)) ? 10u : 11u;

@@ -1,7 +1,7 @@
 // The draws of the water DCLF does not claim (WaterNative.h). Render thread.
 // The engine functions this follows (AE 1.6.1170): RenderBatches 0x1414b4fe0, its technique walk 0x1414f37c0 and group step
 // 0x1414f39c0, the pass draw 0x1414f3dc0, BSWaterShader::SetupTechnique 0x1414e0df0 and SetupGeometry 0x1414e1890 (which also
-// binds the textures). The constants are the water port's (Port/WaterPort.h), which the parity observer matched bit for bit.
+// binds the textures). The constants are the water port's (Port/WaterPort.h).
 
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
@@ -11,6 +11,7 @@
 #include "Features/DrawcallLimitFix/Features/Water/WaterNative.h"
 #include "RenderGraph/Native/WaterEffects.h"
 #include "RenderGraph/Native/WorldPass.h"
+#include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
 #include "SceneRenderer/Render/FrameDriver.h"
@@ -36,14 +37,13 @@
 #include "Utils/Logging.h"
 #include "Utils/ShaderDescriptor.h"
 
-#include <rhi_helpers.h>
-
 #include <ankerl/unordered_dense.h>
 
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cstring>
+#include <deque>
 #include <format>
 
 namespace DCLF::Features::Water::Native
@@ -53,46 +53,11 @@ namespace DCLF::Features::Water::Native
 		namespace Pipeline = ::RenderGraph::Engine::Pipeline;
 		using ::RenderGraph::Engine::Tripwire::Unwrap;
 
-		namespace Address
-		{
-			// The engine globals SetupGeometry reads that the water port does not (AE, SE).
-			inline constexpr Engine::Offset kWhiteTexture{ { 411503 }, { 525021 } };  // NiSourceTexture*: a normal map slot without a texture
-			// std::int32_t: the render target the wading displacement reads at t2, kWATER_DISPLACEMENT or its swap. ImageSpaceEffectWaterDisplacement
-			// (vtable slot 1) writes it after each simulation step; BSWaterShader::SetupGeometry reads it (AE 0x1433dcf0c, SE 0x143283adc).
-			inline constexpr Engine::Offset kDisplacementTarget{ { 415235 }, { 528285 } };
-		}
-
-		template <class T>
-		T Field(const void* a_object, std::size_t a_offset)
-		{
-			T value;
-			std::memcpy(&value, static_cast<const std::byte*>(a_object) + a_offset, sizeof(T));
-			return value;
-		}
-
 		// BSWaterShaderMaterial's texture fields (SetupGeometry): the static cube at +0x38, the normal maps at +0x40..+0x50, the flow
 		// normals at +0x58, and the byte that picks the global cube.
 		constexpr std::size_t kStaticCube = 0x38, kNormal1 = 0x40, kNormal2 = 0x48, kNormal3 = 0x50, kFlowNormals = 0x58, kGlobalCubeByte = 0x17D;
 		// The first of the two wading mask passes (the Stencil technique of a wading property).
 		constexpr std::uint32_t kWadingMaskFirst = 0x5C00006F;
-
-		/** @brief The D3D11 view of a NiSourceTexture's renderer texture (+0x48, then +0x10), or null. */
-		ID3D11ShaderResourceView* ViewOf(const void* a_texture)
-		{
-			if (!a_texture)
-				return nullptr;
-			const auto* renderer = Field<const std::byte*>(a_texture, 0x48);
-			return renderer ? Unwrap(Field<ID3D11ShaderResourceView*>(renderer, 0x10)) : nullptr;
-		}
-
-		std::uint32_t FormatOf(ID3D11RenderTargetView* a_rtv)
-		{
-			if (!a_rtv)
-				return 0;
-			D3D11_RENDER_TARGET_VIEW_DESC desc{};
-			a_rtv->GetDesc(&desc);
-			return static_cast<std::uint32_t>(rhi::helpers::ToRHI(desc.Format));
-		}
 
 		template <std::size_t N>
 		void PutRows(const std::array<Port::Row, N>& a_rows, float (*a_out)[4])
@@ -136,28 +101,20 @@ namespace DCLF::Features::Water::Native
 				const auto& world = *::RenderGraph::Engine::Native::WorldPass::Current();
 				Modes m;
 				m.depth = world.depthMode;
-				m.stencil = world.stencil;
-				m.stencilRef = world.stencilRef;
-				m.fill = world.fill;
-				m.cull = world.cull;
-				m.depthBias = world.depthBias;
-				m.scissor = world.scissor;
-				m.blend = world.blend;
-				m.alphaToCoverage = world.alphaToCoverage;
-				m.write = world.write;
-				m.blendExtra = world.blendExtra;
+				m.stencilRef = 255;
+				m.cull = 1;
+				m.write = 1;
 				return m;
 			}
 
 			/**
-			 * @brief SetupTechnique for a raw descriptor, after the group step: no culling, the light techniques blend additively, and the
-			 * Stencil and Simple passes (0x5C00006B..70) write the mask's channels, the others kMAIN or kRAW_WATER.
+			 * @brief SetupTechnique for a raw descriptor, after the group step: no culling, and the Stencil and Simple
+			 * passes (0x5C00006B..70) write the mask's channels, the others kMAIN or kRAW_WATER.
 			 */
-			void Technique(std::uint32_t a_passEnum, std::uint32_t a_descriptor, std::uint32_t a_batchBlend)
+			void Technique(std::uint32_t a_passEnum, std::uint32_t a_batchBlend)
 			{
 				cull = 0;
-				const std::uint32_t technique = Port::TechniqueOf(a_descriptor);
-				blend = technique >= 1 && technique <= 7 ? 2u : a_batchBlend;
+				blend = a_batchBlend;
 				write = a_passEnum - 0x5C00006Bu < 6 ? 9u : 1u;
 			}
 
@@ -209,26 +166,28 @@ namespace DCLF::Features::Water::Native
 			BatchInputs inputs;
 			State* state = nullptr;
 			Port::FrameInputs port;
-			Port::BindingRewrites rewrites;
+			const Port::GameBlock* game = nullptr;  // the rendered snapshot's
 			Modes start;
 			std::array<std::int32_t, 2> targets{ -1, -1 };  // the view's colour targets
 			std::array<std::uint8_t, 2> colours{};          // their indices in kMaskTargets or kSurfaceTargets
 			std::array<std::uint32_t, 4> colourFormats{};
 			std::array<std::byte, kStrictLightBytes> strictLights{};
 			bool llf = false;
-			int (*roomIndex)(const RE::NiAVObject*) = nullptr;
 
 			bool Read(const BatchInputs& a_inputs, std::string& a_why)
 			{
 				inputs = a_inputs;
 				state = globals::state;
-				auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-				if (!state || !renderer || !globals::shaderCache) {
+				if (!state || !globals::shaderCache) {
 					a_why = "no CS state";
 					return false;
 				}
+				game = Snapshot::CurrentBlock<Port::GameBlock>();
+				if (!game) {
+					a_why = "no snapshot";
+					return false;
+				}
 				port = Port::CaptureFrame();
-				rewrites = Port::EvaluateBindingRewrites(port);
 				start = Modes::AtPoint();
 				// The mask's targets are the point's. The surface's RT0 is SetupTechnique's: kRAW_WATER for ISWaterBlend, else kMAIN.
 				if (a_inputs.view == View::Mask) {
@@ -238,7 +197,6 @@ namespace DCLF::Features::Water::Native
 					targets = { port.rawWater ? 88 : 1, -1 };
 				}
 				const auto& allowed = a_inputs.view == View::Mask ? kMaskTargets : kSurfaceTargets;
-				const auto& engineTargets = renderer->GetRuntimeData().renderTargets;
 				for (std::uint32_t i = 0; i < TargetsOf(a_inputs.view); ++i) {
 					const auto found = std::ranges::find(allowed, targets[i]);
 					if (targets[i] < 0 || found == allowed.end()) {
@@ -246,13 +204,13 @@ namespace DCLF::Features::Water::Native
 						return false;
 					}
 					colours[i] = static_cast<std::uint8_t>(found - allowed.begin());
-					colourFormats[i] = FormatOf(REX::W32::AsReal(engineTargets[targets[i]].RTV));
+					colourFormats[i] = Family::ColourFormat(static_cast<std::uint32_t>(targets[i]));
 					if (!colourFormats[i]) {
 						a_why = "a colour target with no format";
 						return false;
 					}
 				}
-				// Light Limit Fix's strict lights for water: none, its room and the drawn eye.
+				// Light Limit Fix's block for water: its room and the drawn eye.
 				auto& lightLimitFix = globals::features::lightLimitFix;
 				llf = lightLimitFix.loaded;
 				if (llf) {
@@ -262,15 +220,14 @@ namespace DCLF::Features::Water::Native
 				return true;
 			}
 
-			void StrictLights(int a_roomIndex, std::byte* a_out) const
+			void StrictLights(const RE::NiNode* a_room, std::byte* a_out) const
 			{
 				std::memcpy(a_out, strictLights.data(), kStrictLightBytes);
 				if (!llf)
 					return;
 				auto data = reinterpret_cast<LightLimitFix::StrictLightDataCB*>(a_out);
-				data->NumStrictLights = 0;
 				data->ShadowBitMask = 0;
-				data->RoomIndex = a_roomIndex;
+				data->RoomIndex = globals::features::lightLimitFix.GetRoomIndexForRoom(a_room);
 			}
 		};
 
@@ -292,33 +249,27 @@ namespace DCLF::Features::Water::Native
 			const auto bind = [&](std::uint32_t a_slot, ID3D11ShaderResourceView* a_view, std::uint32_t a_address, std::uint32_t a_filter) {
 				a_slots[a_slot] = { Unwrap(a_view), a_address, a_filter };
 			};
-			const auto* white = Field<const void*>(reinterpret_cast<const void*>(REL::Offset(Address::kWhiteTexture).address()), 0);
 			const auto normal = [&](std::uint32_t a_slot, std::size_t a_field) {
-				const void* texture = Field<const void*>(a_material, a_field);
-				bind(a_slot, ViewOf(texture ? texture : white), 3, 3);
+				const void* texture = Engine::At<const void*>(a_material, a_field);
+				bind(a_slot, texture ? Family::ViewOf(texture) : a_frame.game->whiteView, 3, 3);
 			};
 			ID3D11ShaderResourceView* reflections = REX::W32::AsReal(renderer->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGET_CUBEMAP::kREFLECTIONS].SRV);
 			if (a_descriptor & Port::Flag::kReflections) {
 				bind(10, REX::W32::AsReal(targets[RE::RENDER_TARGET::kSSR].SRV), 0, 1);
 				bind(11, REX::W32::AsReal(targets[RE::RENDER_TARGET::kSSR_RAW].SRV), 0, 1);
 				// The material's static cube, or the global reflections cube when it has none or its byte picks the global one.
-				const void* cube = Field<const void*>(a_material, kStaticCube);
-				auto* view = !Field<std::uint8_t>(a_material, kGlobalCubeByte) && cube ? ViewOf(cube) : Unwrap(reflections);
-				if (a_frame.rewrites.nullReflectionCube && view == Unwrap(reflections))
+				const void* cube = Engine::At<const void*>(a_material, kStaticCube);
+				auto* view = !Engine::At<std::uint8_t>(a_material, kGlobalCubeByte) && cube ? Family::ViewOf(cube) : Unwrap(reflections);
+				// The cubemap fix leaves kREFLECTIONS unbound in interiors, outside the map menu.
+				if (a_frame.port.cubemapFixInterior && !a_frame.port.mapMenuOpen && view == Unwrap(reflections))
 					view = nullptr;
 				bind(3, view, 0, 1);
 			}
 			if (a_descriptor & Port::Flag::kRefractions)
 				bind(1, REX::W32::AsReal(targets[RE::RENDER_TARGET::kMAIN].SRVCopy), 0, 1);
 			if (a_descriptor & Port::Flag::kWading) {
-				// Native draws the simulation itself and knows which texture its last step wrote; else the engine's index says.
-				namespace Water = ::RenderGraph::Engine::Native::WaterEffects;
-				if (!Water::Owns() && !Address::kDisplacementTarget.Known()) {
-					a_why = "a wading pass on a runtime with no address for the displacement target";
-					return false;
-				}
-				const auto target = Water::Owns() ? Water::DisplacementTarget() :
-				                                    Field<std::int32_t>(reinterpret_cast<const void*>(REL::Offset(Address::kDisplacementTarget).address()), 0);
+				// The texture the simulation's last step wrote.
+				const auto target = ::RenderGraph::Engine::Native::WaterEffects::DisplacementTarget();
 				if (target < 0 || target >= RE::RENDER_TARGET::kTOTAL) {
 					a_why = std::format("a wading pass whose displacement target is {}", target);
 					return false;
@@ -329,11 +280,8 @@ namespace DCLF::Features::Water::Native
 				bind(7, REX::W32::AsReal(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY].depthSRV), 0, 0);
 			const bool flowmap = (a_descriptor & Port::Flag::kFlowmap) != 0;
 			if (flowmap) {
-				if (const auto offset = Port::Address::kFlowmapSource.Get()) {
-					const auto* source = reinterpret_cast<const RE::NiPointer<RE::NiSourceTexture>*>(REL::Module::get().base() + offset)->get();
-					if (source)
-						bind(8, ViewOf(source), 3, 0);
-				}
+				if (a_frame.game->flowMapView)
+					bind(8, a_frame.game->flowMapView, 3, 0);
 				normal(9, kFlowNormals);
 				normal(4, kNormal1);
 			}
@@ -348,23 +296,26 @@ namespace DCLF::Features::Water::Native
 			return true;
 		}
 
+		using MaterialCopy = std::array<std::byte, Port::kMaterialBytes>;
+
 		/**
 		 * @brief What a pass's draw reads of its geometry, property and material, as the game half took them into the frame ticket.
 		 */
 		struct PassObject
 		{
-			bool water = false;     // a BSWaterShaderProperty
-			bool triShape = false;  // a BSTriShape
-			bool material = false;  // with a water material
+			bool water = false;                      // a BSWaterShaderProperty
+			bool triShape = false;                   // a BSTriShape
+			const MaterialCopy* material = nullptr;  // its water material's bytes, in the ticket's part
 			Port::ObjectInputs object;
-			std::array<std::byte, Port::kMaterialBytes> bytes{};
 			const Family::TriShape* shape = nullptr;  // the geometry's renderer data
 			std::uint32_t triangles = 0;
-			int roomIndex = 0;  // Light Limit Fix's room of the geometry
+			// The room the geometry is under. Light Limit Fix numbers the rooms on the render thread, so the number is looked up there.
+			const RE::NiNode* room = nullptr;  // lifetime-ok: a key, only looked up
 		};
 
-		/** @brief Takes a_out from a geometry and its property. Reads the engine, in the game half's capture. */
-		void TakeObject(const RE::BSGeometry* a_geometry, const RE::BSShaderProperty* a_property, PassObject& a_out)
+		/** @brief Takes a_out from a geometry and its property, its material from a_copyOf. Reads the engine, in the game half's capture. */
+		template <class CopyOf>
+		void TakeObject(const RE::BSGeometry* a_geometry, const RE::BSShaderProperty* a_property, const CopyOf& a_copyOf, PassObject& a_out)
 		{
 			a_out = {};
 			a_out.water = a_geometry && a_property && a_property->GetRTTI() == globals::rtti::BSWaterShaderPropertyRTTI.get();
@@ -373,21 +324,20 @@ namespace DCLF::Features::Water::Native
 			a_out.triShape = a_geometry->GetType().get() == RE::BSGeometry::Type::kTriShape;
 			const auto& water = static_cast<const RE::BSWaterShaderProperty&>(*a_property);
 			const auto* material = static_cast<const RE::BSWaterShaderMaterial*>(water.material);
-			a_out.material = material && material->GetType() == RE::BSShaderMaterial::Type::kWater;
+			if (material && material->GetType() == RE::BSShaderMaterial::Type::kWater)
+				a_out.material = a_copyOf(*material);
 			if (!a_out.triShape || !a_out.material)
 				return;
 			a_out.object = Port::CaptureObject(water, *a_geometry);
-			const auto bytes = Port::BytesOf(*material);
-			std::memcpy(a_out.bytes.data(), bytes.data(), bytes.size());
 			a_out.shape = reinterpret_cast<const Family::TriShape*>(a_geometry->GetGeometryRuntimeData().rendererData);
 			a_out.triangles = static_cast<const RE::BSTriShape*>(a_geometry)->GetTrishapeRuntimeData().triangleCount;
 			if (globals::features::lightLimitFix.loaded)
-				a_out.roomIndex = globals::features::lightLimitFix.GetRoomIndex(const_cast<RE::BSGeometry*>(a_geometry));
+				a_out.room = globals::features::lightLimitFix.GetRoomNode(const_cast<RE::BSGeometry*>(a_geometry));
 		}
 
 		/**
 		 * @brief One pass's draw, as SetupTechnique, SetupMaterial, SetupGeometry and CS's hooks on them would make it, from a_object.
-		 * Of a_pass only the shader, the pass enum and its scene lights are read. a_stamp: Modes::Geometry's.
+		 * Of a_pass only the shader and the pass enum are read. a_stamp: Modes::Geometry's.
 		 */
 		bool BuildPass(const Frame& a_frame, RE::BSRenderPass* a_pass, const PassObject& a_object, bool a_stamp, Modes& a_modes, Draw& a_draw,
 			Family::Owners& a_owners, std::string& a_why)
@@ -410,7 +360,7 @@ namespace DCLF::Features::Water::Native
 			std::uint32_t vertexDescriptor = descriptor, pixelDescriptor = descriptor;
 			state->ModifyShaderLookup(shader, vertexDescriptor, pixelDescriptor);
 
-			a_modes.Technique(a_pass->passEnum, descriptor, a_frame.start.blend);
+			a_modes.Technique(a_pass->passEnum, a_frame.start.blend);
 			a_modes.Geometry(a_pass->passEnum, descriptor, a_object.object.stencilBit, a_stamp);
 			auto* depthStencil = Pipeline::EngineDepthStencilState(a_modes.depth, a_modes.stencil);
 			auto* blend = Pipeline::EngineBlendState(a_modes.blend, a_modes.alphaToCoverage, a_modes.write, a_modes.blendExtra);
@@ -455,9 +405,9 @@ namespace DCLF::Features::Water::Native
 			auto frame = a_frame.port;
 			frame.linearLighting = globals::features::linearLighting.IsLinearLightingActive();
 			const auto& object = a_object.object;
-			const Port::MaterialBytes bytes(a_object.bytes.data(), Port::kMaterialBytes);
+			const Port::MaterialBytes bytes(*a_object.material);
 			const auto rows = Port::Assemble(Port::EvaluateTechnique(descriptor, frame), Port::EvaluateMaterial(bytes, frame), Port::EvaluateObject(object, descriptor, frame),
-				Port::EvaluateGeometry(object, descriptor, frame), Port::EvaluateLights(*a_pass, bytes, descriptor, frame));
+				Port::EvaluateGeometry(object, frame));
 			auto& c = a_draw.latch.constants;
 			PutRows(rows.vsTechnique, c.vsTechnique);
 			PutRows(rows.vsMaterial, c.vsMaterial);
@@ -465,7 +415,7 @@ namespace DCLF::Features::Water::Native
 			PutRows(rows.psTechnique, c.psTechnique);
 			PutRows(rows.psMaterial, c.psMaterial);
 			PutRows(rows.psGeometry, c.psGeometry);
-			a_frame.StrictLights(a_object.roomIndex, a_draw.latch.strictLights);
+			a_frame.StrictLights(a_object.room, a_draw.latch.strictLights);
 			std::memcpy(a_draw.latch.directionalShadow, a_frame.inputs.directionalShadow, kDirectionalShadowBytes);
 			// CS's permutation block, as its BeginTechnique hook sets it for the engine's draws. The water shaders read the
 			// extra descriptor's InWorld and WaterFlowmapAtlas bits.
@@ -494,7 +444,7 @@ namespace DCLF::Features::Water::Native
 
 			// The textures. An unbound slot reads zero, with the first sampler.
 			std::array<Slot, kMaterialSlots> slots;
-			if (!SlotsOf(a_frame, descriptor, a_object.bytes.data(), slots, a_why))
+			if (!SlotsOf(a_frame, descriptor, a_object.material->data(), slots, a_why))
 				return false;
 			for (std::uint32_t t = 0; t < kMaterialSlots; ++t) {
 				const auto& slot = slots[t];
@@ -540,15 +490,18 @@ namespace DCLF::Features::Water::Native
 			RE::NiBound bound;
 			std::uint32_t cachedStencil = 0;  // GetRenderPasses' cached stencil pass id, or 0
 			std::uint32_t sub = 0;            // the pass group's sub-group
-			// A geometry type drawn over segments (terrain LOD water's BSSubIndexTriShape), of which some can be off.
-			bool ranged = false;
 			PassObject object;
 		};
 
-		/** @brief The tracked water shapes the main camera's cull would reach, taken once per game update (TicketPart::WaterScene). */
+		/**
+		 * @brief The tracked water shapes the main camera's cull would reach, taken once per game update (TicketPart::WaterScene). Without
+		 * those of a type drawn over segments (terrain LOD water's BSSubIndexTriShape), which only DCLF draws: a batch's draw takes
+		 * the whole index range, with the segments that are off.
+		 */
 		struct SceneShapes
 		{
 			std::vector<SceneShape> shapes;
+			std::deque<MaterialCopy> materials;  // one per material: a lake's tiles share theirs. The shapes point into it.
 		};
 
 		/**
@@ -604,19 +557,6 @@ namespace DCLF::Features::Water::Native
 			const RE::NiAVObject* worldRoot = nullptr;
 		};
 
-		/** @brief Whether a bound lies wholly outside a plane of the set (NiCullingProcess's test). */
-		bool Outside(const RE::NiBound& a_bound, const ShadowCameras::Planes& a_planes)
-		{
-			for (std::uint32_t p = 0; p < 6; ++p) {
-				if (!(a_planes.mask & (1u << p)))
-					continue;
-				const auto& plane = a_planes.plane[p];
-				if (plane[0] * a_bound.center.x + plane[1] * a_bound.center.y + plane[2] * a_bound.center.z - plane[3] < -a_bound.radius)
-					return true;
-			}
-			return false;
-		}
-
 		/** @brief The game half's capture (TicketPart::WaterScene): every tracked water shape under the world root, not hidden. */
 		std::shared_ptr<const void> CaptureSceneShapes()
 		{
@@ -647,28 +587,36 @@ namespace DCLF::Features::Water::Native
 			part->scene = out;
 			static ankerl::unordered_dense::set<const void*> held;
 			held.clear();
-			const auto holdTextures = [&](const std::array<std::byte, Port::kMaterialBytes>& a_bytes) {
-				for (const std::uint16_t field : WaterScene::kMaterialTextureFields)
-					if (auto* texture = Field<RE::NiSourceTexture*>(a_bytes.data(), field); texture && held.insert(texture).second)
-						part->textures.emplace_back(texture);
+			static ankerl::unordered_dense::map<const void*, const MaterialCopy*> copies;
+			copies.clear();
+			const auto copyOf = [&](const RE::BSWaterShaderMaterial& a_material) {
+				const auto [it, added] = copies.try_emplace(&a_material, nullptr);
+				if (added) {
+					auto& copy = out->materials.emplace_back();
+					std::ranges::copy(Port::BytesOf(a_material), copy.begin());
+					it->second = &copy;
+					for (const std::uint16_t field : WaterScene::kMaterialTextureFields)
+						if (auto* texture = Engine::At<RE::NiSourceTexture*>(copy.data(), field); texture && held.insert(texture).second)
+							part->textures.emplace_back(texture);
+				}
+				return it->second;
 			};
+			out->materials.clear();
 			out->shapes.clear();
 			out->shapes.reserve(tracked.size());
 			for (const void* entry : tracked) {
 				const auto* geometry = static_cast<const RE::BSGeometry*>(entry);
 				const auto* property = geometry ? geometry->GetGeometryRuntimeData().shaderProperty.get() : nullptr;
-				if (!property || property->GetRTTI() != globals::rtti::BSWaterShaderPropertyRTTI.get() || !reached(geometry))
+				if (!property || property->GetRTTI() != globals::rtti::BSWaterShaderPropertyRTTI.get() ||
+					Extensions::GeometryTypeRanged(static_cast<std::uint8_t>(geometry->GetType().get())) || !reached(geometry))
 					continue;
 				auto& shape = out->shapes.emplace_back();
 				shape.geometry = geometry;
 				shape.bound = geometry->worldBound;
-				shape.cachedStencil = Field<std::uint32_t>(property, kCachedStencilPass);
+				shape.cachedStencil = Engine::At<std::uint32_t>(property, kCachedStencilPass);
 				const auto* alpha = geometry->GetGeometryRuntimeData().alphaProperty.get();
 				shape.sub = SubPassOf(alpha && alpha->GetAlphaTesting(), property->flags.underlying());
-				shape.ranged = Extensions::GeometryTypeRanged(static_cast<std::uint8_t>(geometry->GetType().get()));
-				TakeObject(geometry, property, shape.object);
-				if (shape.object.material)
-					holdTextures(shape.object.bytes);
+				TakeObject(geometry, property, copyOf, shape.object);
 			}
 			return part;
 		}
@@ -700,10 +648,10 @@ namespace DCLF::Features::Water::Native
 				return;
 			for (const auto& shape : a_scene.shapes) {
 				const std::uint32_t bit = shape.object.object.stencilBit;
-				if (!std::has_single_bit(bit) || !(bit & tested) || shape.ranged || !(a_claims.PhasesOf(shape.geometry) & kSetMain) ||
-					Outside(shape.bound, a_planes))
+				if (!std::has_single_bit(bit) || !(bit & tested) || !(a_claims.PhasesOf(shape.geometry) & kSetMain) ||
+					Family::Outside(shape.bound, a_planes))
 					continue;
-				const auto passes = Port::DeriveRenderPasses(shape.object.object, kMainRenderMode, 0, a_port);
+				const auto passes = Port::DeriveRenderPasses(shape.object.object, kMainRenderMode, a_port);
 				const auto& stencil = passes.stencil;
 				if (stencil.present && stencil.passEnum < kWadingMaskFirst && stencil.passEnum >= a_inputs.first && stencil.passEnum <= a_inputs.last)
 					a_out.push_back({ &shape, stencil.passEnum, stencil.accumulationHint, true });
@@ -714,8 +662,8 @@ namespace DCLF::Features::Water::Native
 		 * @brief The passes the main camera's registration would hold in a batch's range and group: each water shape of the frame ticket
 		 * DCLF does not draw this frame (refused, or not claimed yet) in the render frame's main frustum (the snapshot's camera,
 		 * turned by late look), with GetRenderPasses' passes, in the batch's draw order (technique, then sub-group). None while no
-		 * claims are published: DCLF draws no world then. A ranged shape is only DCLF's to draw: a batch's draw takes the whole
-		 * index range, with the segments that are off. False, with a_why, without a main camera.
+		 * claims are published: DCLF draws no world then. False, with a_why,
+		 * without a main camera.
 		 */
 		bool ScenePasses(const SceneShapes& a_scene, const BatchInputs& a_inputs, const Port::FrameInputs& a_port, std::vector<ScenePass>& a_out, std::string& a_why)
 		{
@@ -737,15 +685,15 @@ namespace DCLF::Features::Water::Native
 				return true;
 			const bool group10 = a_inputs.group == 10;
 			for (const auto& shape : a_scene.shapes) {
-				if (shape.ranged || (claims->ClaimedPhasesOf(shape.geometry) & kSetMain) || Outside(shape.bound, planes))
+				if ((claims->ClaimedPhasesOf(shape.geometry) & kSetMain) || Family::Outside(shape.bound, planes))
 					continue;
-				const auto passes = Port::DeriveRenderPasses(shape.object.object, kMainRenderMode, 0, a_port);
+				const auto passes = Port::DeriveRenderPasses(shape.object.object, kMainRenderMode, a_port);
 				if (passes.none || passes.localMap)
 					continue;
 				auto stencil = passes.stencil;
 				if (shape.cachedStencil)
 					stencil.passEnum = shape.cachedStencil;
-				for (const auto& spec : { stencil, passes.surface, passes.lights }) {
+				for (const auto& spec : { stencil, passes.surface }) {
 					if (!spec.present || spec.passEnum < a_inputs.first || spec.passEnum > a_inputs.last || group10 != (spec.accumulationHint == kGroup10Hint))
 						continue;
 					a_out.push_back({ &shape, spec.passEnum, spec.accumulationHint });
@@ -838,7 +786,7 @@ namespace DCLF::Features::Water::Native
 		}
 		Modes modes = frame.start;
 		for (const auto& scenePass : passes) {
-			// BuildPass reads only the shader, the pass enum and the scene lights (none here) of the pass.
+			// BuildPass reads only the shader and the pass enum of the pass.
 			RE::BSRenderPass pass{};
 			pass.shader = shader;
 			pass.passEnum = scenePass.passEnum;

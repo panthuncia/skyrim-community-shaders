@@ -61,8 +61,8 @@ namespace SceneRenderer::Draws
 			// Keep the focus-only marker, which shares a bit with kObjectDecal. Views use it to skip the object outside focus shadows.
 			const std::uint32_t kept = ObjectFocusOnly(object.flags) ? kObjectFocusOnly : 0u;
 			return { casterKey == ~0u ? 0u : casterKey, a_record, object.geometryIndex, (object.flags & ~(kObjectDecal | kObjectForward)) | kept | kInputDrawable,
-				{ mask, casterKey, { occlusionKey[0], occlusionKey[1] } }, a_object, SunCasterExclusionOf(a_tables, a_object), DrawnRangesOf(a_tables, a_object), a_stream, FadeRootOf(a_tables, a_object),
-				a_record };
+				{ mask, casterKey, { occlusionKey[0], occlusionKey[1] } }, a_object, 0, DrawnRangesOf(a_tables, a_object), a_stream, FadeRootOf(a_tables, a_object),
+				a_record, SunCasterExclusionOf(a_tables, a_object) };
 		}
 
 		/**
@@ -126,7 +126,7 @@ namespace SceneRenderer::Draws
 			const Lookups& lookups;
 			ShadowPayload& out;
 			ShadowKept& k;
-			ResidentRegion* scene;
+			ResidentRegion* scene;  // null in the shared half
 			std::uint32_t objects;
 			std::uint64_t build;
 			std::uint32_t transformBuffer = 0;
@@ -153,7 +153,8 @@ namespace SceneRenderer::Draws
 				// A material not captured yet has no texcoord records, and its row waits as for a texture.
 				const bool ready = textureIt != lookups.shadowTextures.end() && textureIt->second != Lookups::kNone &&
 				                   WriterPublish::TexcoordsAt(k.slotMaterial[a_slot], transformBuffer, in.textureFlips, row.texcoord);
-				// A slot whose diffuse changed keeps drawing its written row, whose owner holds the old texture, until the new one resolves.
+				// A slot several objects share keeps drawing its written row when its diffuse changes, until the new one resolves. Its owner
+				// holds the old texture. With one user the slot was released, so its row waits.
 				k.slotReady[a_slot] = ready || k.slotOwner[a_slot] ? 1 : 0;
 				if (!ready)
 					return false;
@@ -276,8 +277,7 @@ namespace SceneRenderer::Draws
 					return wait("scene buffers", o);
 				if (record != 0 && !(record < k.slotReady.size() && k.slotReady[record]))
 					return wait("material row", record);
-				const bool volumetricOnly = VolumetricClass(m, object.flags);
-				const auto& classStates = in.modeRasterStates[m].Of(volumetricOnly);
+				const auto& classStates = in.modeRasterStates[m].casters;
 				if (classStates.empty())
 					return 0;
 				const std::uint32_t technique = BaseTechnique(tables, m, o);
@@ -302,8 +302,10 @@ namespace SceneRenderer::Draws
 			}
 			void Hold(std::uint32_t m, std::uint32_t o, bool a_held)
 			{
-				if (o < k.heldModes.size() && k.Holds(m, o) != a_held)
+				if (o < k.heldModes.size() && k.Holds(m, o) != a_held) {
 					k.heldModes[o] ^= static_cast<std::uint8_t>(1u << m);
+					k.heldCount[m] += a_held ? 1u : ~0u;
+				}
 				Touch(o);
 			}
 			void Take(std::uint32_t m, std::uint32_t o)
@@ -316,12 +318,13 @@ namespace SceneRenderer::Draws
 			}
 
 			/** @brief Writes o's shadow words into the shared region. The main build owns the rest of the entry. */
-			void WriteRegionEntry(std::uint32_t o, std::uint8_t a_heldNow)
+			void WriteEntry(std::uint32_t o)
 			{
+				const std::uint8_t heldNow = o < k.heldModes.size() && o < objects ? k.heldModes[o] : std::uint8_t{ 0 };
 				auto& r = *scene;
 				r.Cover(objects);
 				const std::uint32_t i = r.EntryOf(o);
-				if (!a_heldNow) {
+				if (!heldNow) {
 					if (i == kNoRegion || !(r.sideOf[i] & kSideShadow))
 						return;
 					if (r.sideOf[i] & kSideMain) {
@@ -335,7 +338,7 @@ namespace SceneRenderer::Draws
 					++k.entriesWritten;
 					return;
 				}
-				const DrawInput part = ShadowEntry(tables, lookups, o, k.objectRecord[o], a_heldNow, ~0u);
+				const DrawInput part = ShadowEntry(tables, lookups, o, k.objectRecord[o], heldNow, ~0u);
 				if (i == kNoRegion) {
 					DrawInput entry{};
 					SetShadowPart(entry, part, false);
@@ -348,31 +351,6 @@ namespace SceneRenderer::Draws
 				r.sideOf[i] |= kSideShadow;
 				if (r.inputs.Set(i, entry))
 					++k.entriesWritten;
-			}
-			void WriteEntry(std::uint32_t o)
-			{
-				const std::uint8_t heldNow = o < k.heldModes.size() && o < objects ? k.heldModes[o] : std::uint8_t{ 0 };
-				if (scene) {
-					WriteRegionEntry(o, heldNow);
-					return;
-				}
-				auto& own = k.scene;
-				own.Cover(objects);
-				const std::uint8_t modes = o < k.heldModes.size() ? k.heldModes[o] : std::uint8_t{ 0 };
-				if (!modes || o >= objects) {
-					if (own.Holds(o)) {
-						own.Remove(o);
-						++k.entriesWritten;
-					}
-					return;
-				}
-				const DrawInput input = ShadowEntry(tables, lookups, o, k.objectRecord[o], modes, ~0u);
-				if (const std::uint32_t i = own.indexOf[o]; i == kNoRegion) {
-					own.Add(o, input);
-					++k.entriesWritten;
-				} else if (own.inputs.Set(i, input)) {
-					++k.entriesWritten;
-				}
 			}
 		};
 
@@ -405,8 +383,6 @@ namespace SceneRenderer::Draws
 		/** @brief Starts the region half. On a resync it clears every shadow word in the shared region. */
 		void BeginRegion(KeptShadowBuild& b, bool a_resync)
 		{
-			if (!b.scene)
-				return;
 			auto& r = *b.scene;
 			r.Begin(b.in.inputsOldestContentEpoch);
 			if (!a_resync)
@@ -546,6 +522,8 @@ namespace SceneRenderer::Draws
 				if (streamIndex == ~0u)
 					continue;  // no positions this walk
 				out.inputList.push_back(ShadowEntry(b.tables, b.lookups, o, k.objectRecord[o], faceModes[o], streamIndex));
+				for (std::uint32_t m = 0; m < kShadowModeCount; ++m)
+					out.modeInputs[m] += (faceModes[o] >> m) & 1;
 			}
 		}
 	}
@@ -597,17 +575,17 @@ namespace SceneRenderer::Draws
 
 	/** @brief The kept path's region half. Updates each mode, writes the region entries and builds the per-frame list. */
 	void BuildKeptShadowRegion(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, ShadowPayload& a_out, ShadowKept& k,
-		ResidentRegion* a_scene, ShadowBuildSplit& a_split)
+		ResidentRegion& a_scene, ShadowBuildSplit& a_split)
 	{
 		DCLF_ZONE("CS.DCLF.BuildShadow.Kept");
 		const std::uint32_t objects = static_cast<std::uint32_t>(a_tables.objects.size());
-		KeptShadowBuild b{ a_in, a_tables, a_lookups, a_out, k, a_scene, objects, a_split.build };
+		KeptShadowBuild b{ a_in, a_tables, a_lookups, a_out, k, &a_scene, objects, a_split.build };
 		b.transformBuffer = a_split.transformBuffer;
 		b.touched.swap(a_split.touched);
 		BeginRegion(b, a_split.resync);
 		// The main build's resync emptied the region, so rewrite every held object.
-		if (a_scene && k.sceneResets != a_scene->resets) {
-			k.sceneResets = a_scene->resets;
+		if (k.sceneResets != a_scene.resets) {
+			k.sceneResets = a_scene.resets;
 			for (std::uint32_t o = 0; o < k.heldModes.size() && o < objects; ++o)
 				if (k.heldModes[o])
 					b.Touch(o);
@@ -618,188 +596,17 @@ namespace SceneRenderer::Draws
 			k.touchedMark[o] = 0;
 		}
 		b.touched.clear();
-		a_out.regionInputs = a_scene ? a_scene->inputs.View() : k.scene.inputs.View();
+		a_out.regionInputs = a_scene.inputs.View();
+		a_out.modeInputs = k.heldCount;
 		BuildFaceList(b);
-		a_out.kept = true;
 		a_out.materialRows = k.rows.View();
 		b.touched.swap(a_split.touched);
 	}
 
 	namespace
 	{
-		// CountModeDraws goes parallel past kCountFanoutMin inputs, in chunks of kCountGrain.
-		constexpr std::size_t kCountFanoutMin = 8192;
-		constexpr std::size_t kCountGrain = 4096;
-
-		/**
-		 * @brief Brings the kept counts up to date by recounting only the entries the region's journal changed.
-		 * Sums wrap mod 2^32 like a full count, so the result does not depend on order.
-		 */
-		void UpdateRegionCounts(ShadowKept::ModeCounts& a_counts, const ShadowPayload& a_out, const void* a_source, std::uint64_t& a_counted)
-		{
-			auto& c = a_counts;
-			const auto& region = a_out.regionInputs;
-			const std::size_t regionCount = region.elements ? region.elements->size() : 0;
-			if (!c.contentEpoch || c.source != a_source || c.modeBits != a_out.modeBits) {
-				c.source = a_source;
-				c.modeBits = a_out.modeBits;
-				c.entries.clear();
-				c.draws = {};
-				c.inputs = {};
-				for (std::uint32_t m = 0; m < kShadowModeCount; ++m) {
-					c.keyDraws[m].clear();
-					c.keyInputs[m].clear();
-				}
-				c.contentEpoch = 0;
-			}
-			const auto apply = [&](const ShadowKept::ModeCounts::Entry& a_entry, bool a_add) {
-				const std::uint32_t draws = RangeDraws(a_entry.ranges);
-				for (std::uint32_t m = 0; m < kShadowModeCount; ++m) {
-					if (!(a_entry.view.mask & c.modeBits[m]))
-						continue;
-					const std::uint32_t key = ShadowKeyOf(m, a_entry.view);
-					if (key == ~0u)
-						continue;
-					auto& slots = c.keyDraws[m];
-					auto& inputs = c.keyInputs[m];
-					if (key >= slots.size()) {
-						slots.resize(std::size_t(key) + 1, 0u);
-						inputs.resize(std::size_t(key) + 1, 0u);
-					}
-					if (a_add) {
-						++c.inputs[m];
-						c.draws[m] += draws;
-						slots[key] += draws;
-						++inputs[key];
-					} else {
-						--c.inputs[m];
-						c.draws[m] -= draws;
-						slots[key] -= draws;
-						--inputs[key];
-					}
-				}
-			};
-			const auto recount = [&](std::size_t a_entry) {
-				auto& entry = c.entries[a_entry];
-				apply(entry, false);
-				const DrawInput& input = (*region.elements)[a_entry];
-				entry = { input.view, input.ranges };
-				apply(entry, true);
-				++a_counted;
-			};
-			const std::size_t held = c.entries.size();
-			for (std::size_t n = regionCount; n < held; ++n)
-				apply(c.entries[n], false);
-			c.entries.resize(regionCount);  // a new entry has mask 0 and counts nothing until recounted
-			if (!c.contentEpoch) {
-				for (std::size_t n = 0; n < regionCount; ++n)
-					recount(n);
-			} else {
-				region.changes.ForEachRun(c.contentEpoch, regionCount, [&](std::uint64_t a_first, std::uint64_t a_count) {
-					for (std::uint64_t n = a_first; n < a_first + a_count; ++n)
-						recount(static_cast<std::size_t>(n));
-				});
-				// Recount appended entries too. Recounting twice is harmless.
-				for (std::size_t n = held; n < regionCount; ++n)
-					recount(n);
-			}
-			c.contentEpoch = region.ContentEpoch();
-			// Trim the key slots to the last used one, matching what a full count would size them to.
-			for (std::uint32_t m = 0; m < kShadowModeCount; ++m) {
-				auto& slots = c.keyDraws[m];
-				auto& inputs = c.keyInputs[m];
-				while (!inputs.empty() && !inputs.back()) {
-					inputs.pop_back();
-					slots.pop_back();
-				}
-			}
-		}
-
-		/**
-		 * @brief Counts the draws each used mode can produce, in total and per key slot. A ranged input draws once per range.
-		 * These sizes set the draw buckets.
-		 */
-		void CountModeDraws(ShadowPayload& a_out, ShadowKept::ModeCounts* a_counts = nullptr, const void* a_source = nullptr, std::uint64_t* a_counted = nullptr)
-		{
-			DCLF_ZONE("CS.DCLF.BuildShadow.CountModeDraws");
-			std::uint32_t used = 0, usedBits = 0;
-			for (std::uint32_t m = 0; m < kShadowModeCount; ++m) {
-				a_out.keySlotDraws[m].clear();
-				a_out.modeInputs[m] = 0;
-				if (a_out.inputs.modeUsed[m]) {
-					used |= 1u << m;
-					usedBits |= a_out.modeBits[m];
-				}
-			}
-			struct Counts
-			{
-				std::array<std::uint64_t, kShadowModeCount> draws{};
-				std::array<std::uint32_t, kShadowModeCount> inputs{};
-				std::array<std::vector<std::uint32_t>, kShadowModeCount> keySlots;
-			};
-			const std::size_t regionCount = a_out.regionInputs.elements ? a_out.regionInputs.elements->size() : 0;
-			const std::size_t count = regionCount + a_out.inputList.size();
-			auto countRange = [&](std::size_t a_begin, std::size_t a_end, Counts& a_counts) {
-				for (std::size_t n = a_begin; n < a_end; ++n) {
-					const DrawInput& input = n < regionCount ? (*a_out.regionInputs.elements)[n] : a_out.inputList[n - regionCount];
-					if (!(input.view.mask & usedBits))
-						continue;
-					const std::uint32_t inputDraws = RangeDraws(input.ranges);
-					for (std::uint32_t m = 0; m < kShadowModeCount; ++m) {
-						if (!((used >> m) & 1) || !(input.view.mask & a_out.modeBits[m]))
-							continue;
-						const std::uint32_t key = ShadowKeyOf(m, input);
-						if (key == ~0u)
-							continue;
-						++a_counts.inputs[m];
-						a_counts.draws[m] += inputDraws;
-						auto& slots = a_counts.keySlots[m];
-						if (key >= slots.size())
-							slots.resize(std::size_t(key) + 1, 0u);
-						slots[key] += inputDraws;
-					}
-				}
-			};
-			std::vector<Counts> chunks;
-			if (a_counts) {
-				// Chunk 0 is the region from the kept counts. Chunk 1 is the payload's own inputs.
-				UpdateRegionCounts(*a_counts, a_out, a_source, *a_counted);
-				chunks.resize(2);
-				for (std::uint32_t m = 0; m < kShadowModeCount; ++m) {
-					if (!((used >> m) & 1))
-						continue;
-					chunks[0].draws[m] = a_counts->draws[m];
-					chunks[0].inputs[m] = a_counts->inputs[m];
-					chunks[0].keySlots[m] = a_counts->keyDraws[m];
-				}
-				countRange(regionCount, count, chunks[1]);
-			} else if (count >= kCountFanoutMin) {
-				chunks.resize((count + kCountGrain - 1) / kCountGrain);
-				::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.BuildShadow.CountModeDraws", count, kCountGrain, [&](std::size_t a_begin, std::size_t a_end) {
-					DCLF_ZONE("CS.DCLF.BuildShadow.CountModeDrawsShards");
-					countRange(a_begin, a_end, chunks[a_begin / kCountGrain]);
-				});
-			} else {
-				chunks.resize(1);
-				countRange(0, count, chunks[0]);
-			}
-			std::array<std::uint64_t, kShadowModeCount> draws{};
-			for (const auto& chunk : chunks)
-				for (std::uint32_t m = 0; m < kShadowModeCount; ++m) {
-					draws[m] += chunk.draws[m];
-					a_out.modeInputs[m] += chunk.inputs[m];
-					auto& slots = a_out.keySlotDraws[m];
-					if (slots.size() < chunk.keySlots[m].size())
-						slots.resize(chunk.keySlots[m].size(), 0u);
-					for (std::size_t key = 0; key < chunk.keySlots[m].size(); ++key)
-						slots[key] += chunk.keySlots[m][key];
-				}
-			for (std::uint32_t m = 0; m < kShadowModeCount; ++m)
-				a_out.modeDraws[m] = static_cast<std::uint32_t>(std::min<std::uint64_t>(draws[m], UINT32_MAX));
-		}
-
-		/** @brief Writes the geometry table, the frame record and the shared blocks. Returns the null texture's index. */
-		std::uint32_t WriteSharedBlocks(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, ShadowPayload& a_out,
+		/** @brief Writes the geometry table and the frame record. Returns row 0, which serves every caster without alpha testing. */
+		ShadowMaterialRow WriteShared(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, ShadowPayload& a_out,
 			std::shared_ptr<const StreamViews>& a_streams)
 		{
 			a_out.Reset();
@@ -808,37 +615,18 @@ namespace SceneRenderer::Draws
 				a_out.modeBits[m] = ModeViewBits(m);
 			if (a_lookups.sharedBindingBlock)
 				a_out.bindingOwners.push_back(a_lookups.sharedBindingBlock);
-			const std::uint64_t base = a_in.addresses.constants;
-			auto& arena = a_out.arena;
-			auto block = [&](const void* a_data, std::size_t a_size) -> std::uint64_t {
-				const auto offset = arena.Allocate(a_size);
-				if (offset == ~0ull)
-					return 0;
-				if (a_data)
-					std::memcpy(arena.At(offset, a_size).data(), a_data, a_size);
-				return base + offset;
-			};
 
-			TakeGeometryDraws(a_streams.get(), a_tables, a_in.tablesGeneration, a_in.frameNumber, a_out.geometries);
+			a_out.geometries.slots = a_streams->geometries;
 			a_out.streams = std::move(a_streams);
 			AppendStreamRows(a_tables, a_in.addresses.streamBuffer, a_out.geometries);
 			if (a_in.addresses.streamBuffer)
 				a_out.streamRows = a_tables.streamRows;  // a view, safe because the published tables outlive the payload
-			// No register the Utility shaders declare may sit at address zero. A late-compiled pipeline reading one would lose
-			// the device, so unsupplied registers point at a zero block.
-			const auto blocks = ShadowArenaBlocksOf();
-			const std::uint64_t end = std::max({ blocks.zeros + kShadowZeroBlockBytes, blocks.sharedData + blocks.sharedBytes, blocks.featureData + blocks.featureBytes });
-			if (block(nullptr, static_cast<std::size_t>(end)) != base)
-				::RenderGraph::Fatal("Drawcall Limit Fix", "the shadow arena's blocks were not laid out from its start");
-			if (a_in.sharedData.size() == blocks.sharedBytes)
-				std::memcpy(arena.At(blocks.sharedData, blocks.sharedBytes).data(), a_in.sharedData.data(), blocks.sharedBytes);
-			if (blocks.featureBytes && a_in.featureData.size() == blocks.featureBytes)
-				std::memcpy(arena.At(blocks.featureData, blocks.featureBytes).data(), a_in.featureData.data(), blocks.featureBytes);
 			// The diffuse comes from the material row. Everything else is here.
 			auto& frameRecord = a_out.frameRecord;
 			const std::uint32_t nullIndex = a_lookups.nullTexture == Lookups::kNone ? 0u : a_lookups.nullTexture;
-			for (auto& index : frameRecord.textures)
-				index = nullIndex;
+			// The commit gives a frame register that is still empty its null descriptor, which only the render thread can ask for.
+			for (std::uint32_t t = 0; t < kTextureRegisters; ++t)
+				frameRecord.textures[t] = t < kPixelTextureSlots ? nullIndex : kInvalidIndex;
 			frameRecord.textures[kPlacementBufferRegister] = a_in.addresses.placementsIndex;
 			frameRecord.textures[kPaletteBufferRegister] = a_in.addresses.palettesIndex;
 			frameRecord.textures[kShadingBufferRegister] = a_in.addresses.shadingIndex;  // a tree's wind until its entry
@@ -846,18 +634,20 @@ namespace SceneRenderer::Draws
 			const std::uint32_t alphaSampler = a_lookups.ShadowAlphaSampler();
 			for (auto& index : frameRecord.samplers)
 				index = alphaSampler == Lookups::kNone ? 0u : alphaSampler;
-			std::memcpy(arena.At(kShadowFrameRecordOffset, sizeof(DrawBindings)).data(), &frameRecord, sizeof(DrawBindings));
-			return nullIndex;
+			ShadowMaterialRow plain;
+			plain.diffuse = nullIndex;
+			return plain;
 		}
 
-		/** @brief Non-kept path. Builds a record for every caster and Skylighting occluder, and the material rows. */
-		void BuildMaterialRows(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, ShadowPayload& a_out,
+		/**
+		 * @brief Non-kept path. Builds the material rows and returns each caster's and Skylighting occluder's row, or ~0u when it cannot draw.
+		 */
+		std::vector<std::uint32_t> BuildMaterialRows(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, ShadowPayload& a_out,
 			const ShadowMaterialRow& a_plain)
 		{
 			std::vector<ShadowMaterialRow> rows;
 			rows.push_back(a_plain);
-			auto& objectRecord = a_out.objectRecord;
-			objectRecord.assign(a_tables.objects.size(), ~0u);
+			std::vector<std::uint32_t> objectRecord(a_tables.objects.size(), ~0u);
 			ankerl::unordered_dense::map<const RE::BSShaderMaterial*, std::uint32_t> recordByMaterial;
 			const bool haveShadowMaterials = a_tables.shadowMaterial.size() == a_tables.objects.size();
 			for (std::size_t o = 0; o < a_tables.objects.size(); ++o) {
@@ -882,8 +672,6 @@ namespace SceneRenderer::Draws
 				auto* srv = a_tables.shadowDiffuse[o];
 				const auto textureIt = srv ? a_lookups.shadowTextures.find(srv) : a_lookups.shadowTextures.end();
 				if (textureIt == a_lookups.shadowTextures.end()) {
-					if (srv)
-						++a_out.deferredTextures;
 					++a_out.skippedTexture;
 					continue;
 				}
@@ -905,12 +693,12 @@ namespace SceneRenderer::Draws
 				objectRecord[o] = index;
 			}
 			a_out.materialRows = { std::make_shared<const std::vector<ShadowMaterialRow>>(std::move(rows)), {} };
+			return objectRecord;
 		}
 
 		/** @brief Non-kept path. Finds the modes that draw each object, then writes one input per object. */
-		void BuildModeInputs(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, ShadowPayload& a_out)
+		void BuildModeInputs(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, const std::vector<std::uint32_t>& a_records, ShadowPayload& a_out)
 		{
-			const auto& objectRecord = a_out.objectRecord;
 			std::vector<std::uint8_t> heldModes(a_tables.objects.size(), 0);
 			std::vector<std::uint32_t> streams(a_tables.objects.size(), ~0u);
 			for (std::uint32_t m = 0; m < kShadowModeCount; ++m) {
@@ -931,16 +719,11 @@ namespace SceneRenderer::Draws
 						std::uint32_t& count;
 						~MemberSkip() { count += armed ? 1 : 0; }
 					} memberSkip{ member, a_out.setWaiting };
-					if (objectRecord[o] == ~0u || !ObjectFits(a_tables, static_cast<std::uint32_t>(o), a_in.addresses.fit)) {
+					if (a_records[o] == ~0u || !ObjectFits(a_tables, static_cast<std::uint32_t>(o), a_in.addresses.fit)) {
 						continue;
 					}
-					const bool volumetricOnly = VolumetricClass(m, object.flags);
-					const auto& classStates = a_in.modeRasterStates[m].Of(volumetricOnly);
-					if (volumetricOnly && classStates.empty()) {
-						memberSkip.armed = false;
-						continue;
-					}
-					// No view of its class draws it.
+					const auto& classStates = a_in.modeRasterStates[m].casters;
+					// No view of the mode draws casters.
 					if (classStates.empty())
 						memberSkip.armed = false;
 					const std::uint32_t technique = ModeTechnique(a_tables, m, o);
@@ -982,46 +765,32 @@ namespace SceneRenderer::Draws
 			}
 			for (std::uint32_t o = 0; o < heldModes.size(); ++o)
 				if (heldModes[o])
-					a_out.inputList.push_back(ShadowEntry(a_tables, a_lookups, o, objectRecord[o], heldModes[o], streams[o]));
+					a_out.inputList.push_back(ShadowEntry(a_tables, a_lookups, o, a_records[o], heldModes[o], streams[o]));
 		}
 	}
 
 	void BuildShadowPayloadShared(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, ShadowPayload& a_out,
-		std::shared_ptr<const StreamViews> a_streams, ShadowKept* a_kept, ShadowBuildSplit& a_split)
+		std::shared_ptr<const StreamViews> a_streams, ShadowKept& a_kept, ShadowBuildSplit& a_split)
 	{
 		DCLF_ZONE("CS.DCLF.BuildShadowPayload.Shared");
-		const std::uint32_t nullIndex = WriteSharedBlocks(a_in, a_tables, a_lookups, a_out, a_streams);
-		// Row 0 serves every caster without alpha testing.
-		ShadowMaterialRow plain;
-		plain.diffuse = nullIndex;
-		if (a_kept)
-			BuildKeptShadowShared(a_in, a_tables, a_lookups, a_out, *a_kept, plain, a_split);
-		else
-			BuildMaterialRows(a_in, a_tables, a_lookups, a_out, plain);
+		BuildKeptShadowShared(a_in, a_tables, a_lookups, a_out, a_kept, WriteShared(a_in, a_tables, a_lookups, a_out, a_streams), a_split);
 		a_split.pending = true;
 	}
 
-	void BuildShadowPayloadRegion(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, ShadowPayload& a_out, ShadowKept* a_kept,
-		ResidentRegion* a_scene, ShadowBuildSplit& a_split)
+	void BuildShadowPayloadRegion(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, ShadowPayload& a_out, ShadowKept& a_kept,
+		ResidentRegion& a_scene, ShadowBuildSplit& a_split)
 	{
 		DCLF_ZONE("CS.DCLF.BuildShadowPayload.Region");
 		a_split.pending = false;
-		if (a_kept) {
-			BuildKeptShadowRegion(a_in, a_tables, a_lookups, a_out, *a_kept, a_scene, a_split);
-			CountModeDraws(a_out, &a_kept->modeCounts, a_scene ? static_cast<const void*>(a_scene) : &a_kept->scene, &a_kept->entriesCounted);
-			DCLF::Diagnostics::Notify(DCLF::Diagnostics::ShadowBuilt{ a_in, a_tables, a_lookups, a_out, *a_kept });
-			return;
-		}
-		BuildModeInputs(a_in, a_tables, a_lookups, a_out);
-		CountModeDraws(a_out);
+		BuildKeptShadowRegion(a_in, a_tables, a_lookups, a_out, a_kept, a_scene, a_split);
+		DCLF::Diagnostics::Notify(DCLF::Diagnostics::ShadowBuilt{ a_in, a_tables, a_lookups, a_out, a_kept });
 	}
 
 	void BuildShadowPayload(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, ShadowPayload& a_out,
-		std::shared_ptr<const StreamViews> a_streams, ShadowKept* a_kept, ResidentRegion* a_scene)
+		std::shared_ptr<const StreamViews> a_streams)
 	{
 		DCLF_ZONE("CS.DCLF.BuildShadowPayload");
-		ShadowBuildSplit split;
-		BuildShadowPayloadShared(a_in, a_tables, a_lookups, a_out, std::move(a_streams), a_kept, split);
-		BuildShadowPayloadRegion(a_in, a_tables, a_lookups, a_out, a_kept, a_scene, split);
+		const ShadowMaterialRow plain = WriteShared(a_in, a_tables, a_lookups, a_out, a_streams);
+		BuildModeInputs(a_in, a_tables, a_lookups, BuildMaterialRows(a_in, a_tables, a_lookups, a_out, plain), a_out);
 	}
 }

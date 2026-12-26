@@ -50,8 +50,6 @@ namespace SceneRenderer
 		kObjectTerrainGroupShift = kObjectDecalGroupShift,
 		// The engine draws no shadow-map pass for it, so no shadow view may accept it.
 		kObjectNoShadow = 1u << 22,
-		// The engine draws it only into the sun's volumetric lighting copy, so every other view skips it.
-		kObjectVolumetricOnly = 1u << 23,
 		// A record for the shadow epochs alone. Always with kObjectNoBindings.
 		kObjectShadowOnly = 1u << 24,
 		// A free slot. Always with kObjectNoBindings and kObjectNoShadow, so loops that skip those skip it too.
@@ -223,14 +221,19 @@ namespace SceneRenderer
 	 */
 	inline constexpr std::uint32_t kShadowKeepsCulling = 1u << 28;
 
-	struct ShadowPipelineKeyHash
+	/** @brief A map hash over a key's bytes, for keys without padding. */
+	template <class Key>
+	struct BytesHash
 	{
+		static_assert(std::has_unique_object_representations_v<Key>);
 		using is_avalanching = void;
-		std::uint64_t operator()(const ShadowPipelineKey& a_key) const noexcept
+		std::uint64_t operator()(const Key& a_key) const noexcept
 		{
 			return ankerl::unordered_dense::detail::wyhash::hash(&a_key, sizeof(a_key));
 		}
 	};
+
+	using ShadowPipelineKeyHash = BytesHash<ShadowPipelineKey>;
 
 	/**
 	 * @brief What a geometry slot is found by: the engine's TriShape and its buffers. The address alone is not enough. The scene holds the
@@ -245,23 +248,9 @@ namespace SceneRenderer
 		bool operator==(const GeometryKey&) const = default;
 	};
 
-	struct GeometryKeyHash
-	{
-		using is_avalanching = void;
-		std::uint64_t operator()(const GeometryKey& a_key) const noexcept
-		{
-			return ankerl::unordered_dense::detail::wyhash::hash(&a_key, sizeof(a_key));
-		}
-	};
+	using GeometryKeyHash = BytesHash<GeometryKey>;
 
-	struct PipelineKeyHash
-	{
-		using is_avalanching = void;
-		std::uint64_t operator()(const PipelineKey& a_key) const noexcept
-		{
-			return ankerl::unordered_dense::detail::wyhash::hash(&a_key, sizeof(a_key));
-		}
-	};
+	using PipelineKeyHash = BytesHash<PipelineKey>;
 
 	/**
 	 * @brief Fixed-function state of a pipeline, packed.
@@ -292,7 +281,7 @@ namespace SceneRenderer
 		kRasterSourceAlphaBlend = 1u << 20,
 		// On Lighting keys the same bit: hair whose normal map also holds the flow (State::ExtraShaderDescriptors::HairNormalFlow).
 		kRasterHairNormalFlow = kRasterSourceAlphaBlend,
-		// The next three bits mean different things by key family. On Lighting keys they belong to Api::LightingKeyBits' claimants.
+		// The next three bits mean different things by key family. On Lighting keys they belong to Api::LightingKeyBits' claimant.
 		kRasterLightingSpareShift = 21,
 		// Group 1 blends with depth LESS_EQUAL and writes. Group 2 does not blend and tests EQUAL. No depth bias.
 		kRasterTerrainGroupShift = 24,
@@ -445,24 +434,24 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kFadeRootBitsShift = 8;              // +0x109
 	inline constexpr std::uint32_t kFadeRootTreeLod = 1u << 16;         // a tree whose LOD switch selects past child 0 (+0x180's +0x12C)
 	inline constexpr std::uint32_t kFadeRootTreeThresholds = 1u << 17;  // a BSTreeNode: a type-4 node takes the tree LOD thresholds
-	// Members of a listed root follow FadeStateCS. Roots DCLF does not list keep the engine's update and the distance test.
-	inline constexpr std::uint32_t kFadeRootOwned = 1u << 18;
 	// Flags BSCullingProcess::Process1 (AE 0x140e28390) reads before OnVisible. kAlwaysDraw and kPreProcessedNode skip the bound tests.
 	inline constexpr std::uint32_t kFadeRootAlwaysDraw = 1u << 20;
 	inline constexpr std::uint32_t kFadeRootPreprocessed = 1u << 21;
 	inline constexpr std::uint32_t kFadeRootPreprocessHidden = 1u << 22;
-	// An owned root whose every part DCLF draws (EntryOwnership). FadeStateCS alone owns its state, and the fade write-back gives the
+	// A root whose every part DCLF draws (EntryOwnership). FadeStateCS alone owns its state, and the fade write-back gives the
 	// node the GPU's result.
 	inline constexpr std::uint32_t kFadeRootEntryOwned = 1u << 19;
 	inline constexpr std::uint32_t kNoFadeRoot = ~0u;
 	// Which of the slot's two seed rows holds the current generation. Toggling it keeps a new seed off the row the installed tables still read.
 	inline constexpr std::uint32_t kFadeRootSeedOdd = 1u << 23;
-	// The node is DCLF's alone to write. Neither OnVisible nor the animation gate steps it.
-	inline constexpr std::uint32_t kFadeRootWritten = 1u << 24;
+	// A LOD type (+0x153 & 0xF) stored after the seed was read, such as the one a disable with a fade sets. It replaces the state's.
+	inline constexpr std::uint32_t kFadeRootTypeShift = 24;
+	inline constexpr std::uint32_t kFadeRootTypeMask = 0xFu << kFadeRootTypeShift;
+	inline constexpr std::uint32_t kFadeRootTyped = 1u << 28;
 	// Bits from the node's seed, and bits from the coordinator's row.
 	inline constexpr std::uint32_t kFadeRootNodeBits = kFadeRootPlanMask | (0xFFu << kFadeRootBitsShift) | kFadeRootTreeThresholds | kFadeRootAlwaysDraw |
 	                                                   kFadeRootPreprocessed | kFadeRootPreprocessHidden;
-	inline constexpr std::uint32_t kFadeRootCoordinatorBits = kFadeRootTreeLod | kFadeRootOwned | kFadeRootEntryOwned | kFadeRootSeedOdd | kFadeRootWritten;
+	inline constexpr std::uint32_t kFadeRootCoordinatorBits = kFadeRootTreeLod | kFadeRootEntryOwned | kFadeRootSeedOdd | kFadeRootTypeMask | kFadeRootTyped;
 	inline constexpr std::size_t FadeSeedRow(std::uint32_t a_slot, std::uint32_t a_bits) { return 2ull * a_slot + ((a_bits & kFadeRootSeedOdd) ? 1u : 0u); }
 	/** @brief False while no seed of the row's generation is there. Must match FadeStateCS.hlsl's MergeSeed. */
 	inline bool MergeFadeSeed(const FadeRootStatic& a_root, const FadeRootStatic* a_seeds, std::size_t a_seedCount, std::uint32_t a_slot, FadeRootStatic& a_out)
@@ -478,6 +467,18 @@ namespace SceneRenderer
 		merged.bits = (a_seeds[at].bits & kFadeRootNodeBits) | (a_root.bits & kFadeRootCoordinatorBits);
 		a_out = merged;
 		return true;
+	}
+
+	/**
+	 * @brief The state of a root without a seed. A row at fade 1 with neither the faded-in nor the settled flag is a node no fade update
+	 * has reached, and reads as faded out. Must match BuildDrawsCS.hlsl's SeedState.
+	 */
+	inline FadeNodeState UnseededFadeState(const FadeRootStatic& a_root)
+	{
+		FadeNodeState state = a_root.initial;
+		if (state.currentFade >= 1.0f && !(state.flags & (kFadeFlagFadedIn | kFadeFlagSettled)))
+			state.currentFade = 0.0f;
+		return state;
 	}
 
 	/** @brief The main camera and the engine's fade globals. Addresses are AE. */

@@ -20,7 +20,6 @@ namespace Vram
 	{
 		kRowAliased = 1u << 0,       // placed in an aliasing pool, whose own row counts the bytes
 		kRowNotCounted = 1u << 1,    // shown, but counted elsewhere: left out of totals
-		kRowImported = 1u << 2,      // memory another allocator owns
 		kRowUnattributed = 1u << 3,  // no owner
 		kRowInternal = 1u << 4,      // the runtime's own (ORG's alias pools)
 	};
@@ -75,7 +74,6 @@ namespace Vram
 		std::vector<Heap> heaps;
 		std::vector<Line> reconciliation;          // device-local heaps, from driver usage down to resources
 		std::vector<Line> nonLocalReconciliation;  // the other heaps (system memory the GPU maps), the same way
-		bool hasGraph = false;
 	};
 
 	/**

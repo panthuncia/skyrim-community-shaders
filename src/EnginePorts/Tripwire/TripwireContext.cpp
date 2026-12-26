@@ -5,32 +5,11 @@
 #include "EnginePorts/Tripwire/PluginGaps.h"
 #include "EnginePorts/Tripwire/TripwireHandles.h"
 #include "EnginePorts/Tripwire/TripwireInternal.h"
-#include "Snapshot/EngineReads.h"
-
-#include <d3d11_4.h>
-#include <dxgi1_6.h>
-
-#include "EnginePorts/Pipeline/StateConversion.h"
-#include "Globals.h"
-#include "RenderGraph/Fatal.h"
-#include "RenderGraph/Native/Native.h"
-#include "Utils/D3D.h"
-#include "Utils/Switches.h"
-
-#include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/RenderGraphRuntime.h"
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
-#include <condition_variable>
-#include <cstdlib>
-#include <cstring>
 #include <mutex>
-#include <thread>
-#include <unordered_map>
-#include <unordered_set>
 
 namespace RenderGraph::Engine::Tripwire
 {
@@ -58,6 +37,18 @@ namespace RenderGraph::Engine::Tripwire
 		void NoteDropped(const void* a_caller, const char* a_method)
 		{
 			PluginGaps::Note(a_caller, "ID3D11DeviceContext", a_method, "on an engine resource, dropped");
+		}
+
+		/** @brief A plugin's query runs at once, and its draws at the present, so one that measures draws finds none. An event is right. */
+		void NoteMeasured(const void* a_caller, ID3D11Asynchronous* a_query)
+		{
+			winrt::com_ptr<ID3D11Query> query;
+			if (!a_query || FAILED(a_query->QueryInterface(IID_PPV_ARGS(query.put()))))
+				return;
+			D3D11_QUERY_DESC desc{};
+			query->GetDesc(&desc);
+			if (desc.Query != D3D11_QUERY_EVENT)
+				PluginGaps::Note(a_caller, "ID3D11DeviceContext", "End", "of a query around draws, which run later, so it measures nothing");
 		}
 	}
 
@@ -390,6 +381,8 @@ namespace RenderGraph::Engine::Tripwire
 	void STDMETHODCALLTYPE DeviceContextHandle::End(ID3D11Asynchronous* a_query)
 	{
 		TW_CONTEXT_SITE(End);
+		if (twNative && a_query && !IsHandle(a_query) && ForeignDraws::NativeImmediate(twCaller))
+			NoteMeasured(twCaller, a_query);
 		TW_FOREIGN_IMMEDIATE(return, End(a_query), a_query);
 		if (twNative && twNative->end)
 			return twNative->end(a_query);
@@ -407,239 +400,54 @@ namespace RenderGraph::Engine::Tripwire
 		return E_FAIL;
 	}
 
-	void STDMETHODCALLTYPE DeviceContextHandle::VSSetShaderResources(UINT a_start, UINT a_count, ID3D11ShaderResourceView* const* a_items)
-	{
-		TW_FOREIGN(VSSetShaderResources, VSSetShaderResources(a_start, a_count, twUnwrap.Array(a_items, a_count)));
-		Store(bindings.vs.srvs, a_start, a_count, a_items);
+	// One stage's bound views, constant buffers or samplers.
+#define TW_STAGE_SLOTS(Stage, Name, Item, Slots)                                                                                      \
+	void STDMETHODCALLTYPE DeviceContextHandle::Stage##Set##Name(UINT a_start, UINT a_count, Item* const* a_items)                    \
+	{                                                                                                                                 \
+		TW_FOREIGN(Stage##Set##Name, Stage##Set##Name(a_start, a_count, twUnwrap.Array(a_items, a_count)));                           \
+		Store(bindings.Slots, a_start, a_count, a_items);                                                                             \
+	}                                                                                                                                 \
+	void STDMETHODCALLTYPE DeviceContextHandle::Stage##Get##Name(UINT a_start, UINT a_count, Item** a_out)                            \
+	{                                                                                                                                 \
+		TW_FOREIGN_READ(Stage##Get##Name(a_start, a_count, a_out));                                                                   \
+		Load(bindings.Slots, a_start, a_count, a_out);                                                                                \
 	}
 
-	void STDMETHODCALLTYPE DeviceContextHandle::VSGetShaderResources(UINT a_start, UINT a_count, ID3D11ShaderResourceView** a_out)
-	{
-		TW_FOREIGN_READ(VSGetShaderResources(a_start, a_count, a_out));
-		Load(bindings.vs.srvs, a_start, a_count, a_out);
+	TW_STAGE_SLOTS(VS, ShaderResources, ID3D11ShaderResourceView, vs.srvs)
+	TW_STAGE_SLOTS(PS, ShaderResources, ID3D11ShaderResourceView, ps.srvs)
+	TW_STAGE_SLOTS(CS, ShaderResources, ID3D11ShaderResourceView, cs.srvs)
+	TW_STAGE_SLOTS(VS, ConstantBuffers, ID3D11Buffer, vs.cbs)
+	TW_STAGE_SLOTS(PS, ConstantBuffers, ID3D11Buffer, ps.cbs)
+	TW_STAGE_SLOTS(CS, ConstantBuffers, ID3D11Buffer, cs.cbs)
+	TW_STAGE_SLOTS(VS, Samplers, ID3D11SamplerState, vs.samplers)
+	TW_STAGE_SLOTS(PS, Samplers, ID3D11SamplerState, ps.samplers)
+	TW_STAGE_SLOTS(CS, Samplers, ID3D11SamplerState, cs.samplers)
+
+	// One stage's bound shader. The handle has no class linkage.
+#define TW_STAGE_SHADER(Stage, Shader, Bound)                                                                                                  \
+	void STDMETHODCALLTYPE DeviceContextHandle::Stage##SetShader(Shader* a_shader, ID3D11ClassInstance* const* a_instances, UINT a_instanceCount) \
+	{                                                                                                                                          \
+		TW_FOREIGN(Stage##SetShader, Stage##SetShader(twUnwrap.Essential(a_shader), a_instances, a_instanceCount));                            \
+		std::lock_guard guard(bindings.lock);                                                                                                  \
+		bindings.Bound.copy_from(a_shader);                                                                                                    \
+	}                                                                                                                                          \
+	void STDMETHODCALLTYPE DeviceContextHandle::Stage##GetShader(Shader** a_out, ID3D11ClassInstance** a_instances, UINT* a_instanceCount)     \
+	{                                                                                                                                          \
+		TW_FOREIGN_READ(Stage##GetShader(a_out, a_instances, a_instanceCount));                                                                \
+		Detail::ZeroAt(a_instances, a_instanceCount);                                                                                          \
+		Detail::Zero(a_instanceCount);                                                                                                         \
+		if (!a_out)                                                                                                                            \
+			return;                                                                                                                            \
+		std::lock_guard guard(bindings.lock);                                                                                                  \
+		bindings.Bound.copy_to(a_out);                                                                                                         \
 	}
 
-	void STDMETHODCALLTYPE DeviceContextHandle::PSSetShaderResources(UINT a_start, UINT a_count, ID3D11ShaderResourceView* const* a_items)
-	{
-		TW_FOREIGN(PSSetShaderResources, PSSetShaderResources(a_start, a_count, twUnwrap.Array(a_items, a_count)));
-		Store(bindings.ps.srvs, a_start, a_count, a_items);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::PSGetShaderResources(UINT a_start, UINT a_count, ID3D11ShaderResourceView** a_out)
-	{
-		TW_FOREIGN_READ(PSGetShaderResources(a_start, a_count, a_out));
-		Load(bindings.ps.srvs, a_start, a_count, a_out);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::CSSetShaderResources(UINT a_start, UINT a_count, ID3D11ShaderResourceView* const* a_items)
-	{
-		TW_FOREIGN(CSSetShaderResources, CSSetShaderResources(a_start, a_count, twUnwrap.Array(a_items, a_count)));
-		Store(bindings.cs.srvs, a_start, a_count, a_items);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::CSGetShaderResources(UINT a_start, UINT a_count, ID3D11ShaderResourceView** a_out)
-	{
-		TW_FOREIGN_READ(CSGetShaderResources(a_start, a_count, a_out));
-		Load(bindings.cs.srvs, a_start, a_count, a_out);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::VSSetConstantBuffers(UINT a_start, UINT a_count, ID3D11Buffer* const* a_items)
-	{
-		TW_FOREIGN(VSSetConstantBuffers, VSSetConstantBuffers(a_start, a_count, twUnwrap.Array(a_items, a_count)));
-		Store(bindings.vs.cbs, a_start, a_count, a_items);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::VSGetConstantBuffers(UINT a_start, UINT a_count, ID3D11Buffer** a_out)
-	{
-		TW_FOREIGN_READ(VSGetConstantBuffers(a_start, a_count, a_out));
-		Load(bindings.vs.cbs, a_start, a_count, a_out);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::PSSetConstantBuffers(UINT a_start, UINT a_count, ID3D11Buffer* const* a_items)
-	{
-		TW_FOREIGN(PSSetConstantBuffers, PSSetConstantBuffers(a_start, a_count, twUnwrap.Array(a_items, a_count)));
-		Store(bindings.ps.cbs, a_start, a_count, a_items);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::PSGetConstantBuffers(UINT a_start, UINT a_count, ID3D11Buffer** a_out)
-	{
-		TW_FOREIGN_READ(PSGetConstantBuffers(a_start, a_count, a_out));
-		Load(bindings.ps.cbs, a_start, a_count, a_out);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::CSSetConstantBuffers(UINT a_start, UINT a_count, ID3D11Buffer* const* a_items)
-	{
-		TW_FOREIGN(CSSetConstantBuffers, CSSetConstantBuffers(a_start, a_count, twUnwrap.Array(a_items, a_count)));
-		Store(bindings.cs.cbs, a_start, a_count, a_items);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::CSGetConstantBuffers(UINT a_start, UINT a_count, ID3D11Buffer** a_out)
-	{
-		TW_FOREIGN_READ(CSGetConstantBuffers(a_start, a_count, a_out));
-		Load(bindings.cs.cbs, a_start, a_count, a_out);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::VSSetSamplers(UINT a_start, UINT a_count, ID3D11SamplerState* const* a_items)
-	{
-		TW_FOREIGN(VSSetSamplers, VSSetSamplers(a_start, a_count, twUnwrap.Array(a_items, a_count)));
-		Store(bindings.vs.samplers, a_start, a_count, a_items);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::VSGetSamplers(UINT a_start, UINT a_count, ID3D11SamplerState** a_out)
-	{
-		TW_FOREIGN_READ(VSGetSamplers(a_start, a_count, a_out));
-		Load(bindings.vs.samplers, a_start, a_count, a_out);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::PSSetSamplers(UINT a_start, UINT a_count, ID3D11SamplerState* const* a_items)
-	{
-		TW_FOREIGN(PSSetSamplers, PSSetSamplers(a_start, a_count, twUnwrap.Array(a_items, a_count)));
-		Store(bindings.ps.samplers, a_start, a_count, a_items);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::PSGetSamplers(UINT a_start, UINT a_count, ID3D11SamplerState** a_out)
-	{
-		TW_FOREIGN_READ(PSGetSamplers(a_start, a_count, a_out));
-		Load(bindings.ps.samplers, a_start, a_count, a_out);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::CSSetSamplers(UINT a_start, UINT a_count, ID3D11SamplerState* const* a_items)
-	{
-		TW_FOREIGN(CSSetSamplers, CSSetSamplers(a_start, a_count, twUnwrap.Array(a_items, a_count)));
-		Store(bindings.cs.samplers, a_start, a_count, a_items);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::CSGetSamplers(UINT a_start, UINT a_count, ID3D11SamplerState** a_out)
-	{
-		TW_FOREIGN_READ(CSGetSamplers(a_start, a_count, a_out));
-		Load(bindings.cs.samplers, a_start, a_count, a_out);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::VSSetShader(ID3D11VertexShader* a_shader, ID3D11ClassInstance* const* a_instances, UINT a_instanceCount)
-	{
-		TW_FOREIGN(VSSetShader, VSSetShader(twUnwrap.Essential(a_shader), a_instances, a_instanceCount));
-		std::lock_guard guard(bindings.lock);
-		bindings.vsShader.copy_from(a_shader);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::VSGetShader(ID3D11VertexShader** a_out, ID3D11ClassInstance** a_instances, UINT* a_instanceCount)
-	{
-		TW_FOREIGN_READ(VSGetShader(a_out, a_instances, a_instanceCount));
-		// The handle has no class linkage.
-		if (a_instances && a_instanceCount)
-			Detail::ZeroN(a_instances, *a_instanceCount);
-		Detail::Zero(a_instanceCount);
-		std::lock_guard guard(bindings.lock);
-		if (a_out)
-			*a_out = nullptr;
-		if (a_out && bindings.vsShader)
-			bindings.vsShader.copy_to(a_out);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::PSSetShader(ID3D11PixelShader* a_shader, ID3D11ClassInstance* const* a_instances, UINT a_instanceCount)
-	{
-		TW_FOREIGN(PSSetShader, PSSetShader(twUnwrap.Essential(a_shader), a_instances, a_instanceCount));
-		std::lock_guard guard(bindings.lock);
-		bindings.psShader.copy_from(a_shader);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::PSGetShader(ID3D11PixelShader** a_out, ID3D11ClassInstance** a_instances, UINT* a_instanceCount)
-	{
-		TW_FOREIGN_READ(PSGetShader(a_out, a_instances, a_instanceCount));
-		// The handle has no class linkage.
-		if (a_instances && a_instanceCount)
-			Detail::ZeroN(a_instances, *a_instanceCount);
-		Detail::Zero(a_instanceCount);
-		std::lock_guard guard(bindings.lock);
-		if (a_out)
-			*a_out = nullptr;
-		if (a_out && bindings.psShader)
-			bindings.psShader.copy_to(a_out);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::CSSetShader(ID3D11ComputeShader* a_shader, ID3D11ClassInstance* const* a_instances, UINT a_instanceCount)
-	{
-		TW_FOREIGN(CSSetShader, CSSetShader(twUnwrap.Essential(a_shader), a_instances, a_instanceCount));
-		std::lock_guard guard(bindings.lock);
-		bindings.csShader.copy_from(a_shader);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::CSGetShader(ID3D11ComputeShader** a_out, ID3D11ClassInstance** a_instances, UINT* a_instanceCount)
-	{
-		TW_FOREIGN_READ(CSGetShader(a_out, a_instances, a_instanceCount));
-		// The handle has no class linkage.
-		if (a_instances && a_instanceCount)
-			Detail::ZeroN(a_instances, *a_instanceCount);
-		Detail::Zero(a_instanceCount);
-		std::lock_guard guard(bindings.lock);
-		if (a_out)
-			*a_out = nullptr;
-		if (a_out && bindings.csShader)
-			bindings.csShader.copy_to(a_out);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::GSSetShader(ID3D11GeometryShader* a_shader, ID3D11ClassInstance* const* a_instances, UINT a_instanceCount)
-	{
-		TW_FOREIGN(GSSetShader, GSSetShader(twUnwrap.Essential(a_shader), a_instances, a_instanceCount));
-		std::lock_guard guard(bindings.lock);
-		bindings.gsShader.copy_from(a_shader);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::GSGetShader(ID3D11GeometryShader** a_out, ID3D11ClassInstance** a_instances, UINT* a_instanceCount)
-	{
-		TW_FOREIGN_READ(GSGetShader(a_out, a_instances, a_instanceCount));
-		// The handle has no class linkage.
-		if (a_instances && a_instanceCount)
-			Detail::ZeroN(a_instances, *a_instanceCount);
-		Detail::Zero(a_instanceCount);
-		std::lock_guard guard(bindings.lock);
-		if (a_out)
-			*a_out = nullptr;
-		if (a_out && bindings.gsShader)
-			bindings.gsShader.copy_to(a_out);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::HSSetShader(ID3D11HullShader* a_shader, ID3D11ClassInstance* const* a_instances, UINT a_instanceCount)
-	{
-		TW_FOREIGN(HSSetShader, HSSetShader(twUnwrap.Essential(a_shader), a_instances, a_instanceCount));
-		std::lock_guard guard(bindings.lock);
-		bindings.hsShader.copy_from(a_shader);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::HSGetShader(ID3D11HullShader** a_out, ID3D11ClassInstance** a_instances, UINT* a_instanceCount)
-	{
-		TW_FOREIGN_READ(HSGetShader(a_out, a_instances, a_instanceCount));
-		// The handle has no class linkage.
-		if (a_instances && a_instanceCount)
-			Detail::ZeroN(a_instances, *a_instanceCount);
-		Detail::Zero(a_instanceCount);
-		std::lock_guard guard(bindings.lock);
-		if (a_out)
-			*a_out = nullptr;
-		if (a_out && bindings.hsShader)
-			bindings.hsShader.copy_to(a_out);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::DSSetShader(ID3D11DomainShader* a_shader, ID3D11ClassInstance* const* a_instances, UINT a_instanceCount)
-	{
-		TW_FOREIGN(DSSetShader, DSSetShader(twUnwrap.Essential(a_shader), a_instances, a_instanceCount));
-		std::lock_guard guard(bindings.lock);
-		bindings.dsShader.copy_from(a_shader);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::DSGetShader(ID3D11DomainShader** a_out, ID3D11ClassInstance** a_instances, UINT* a_instanceCount)
-	{
-		TW_FOREIGN_READ(DSGetShader(a_out, a_instances, a_instanceCount));
-		// The handle has no class linkage.
-		if (a_instances && a_instanceCount)
-			Detail::ZeroN(a_instances, *a_instanceCount);
-		Detail::Zero(a_instanceCount);
-		std::lock_guard guard(bindings.lock);
-		if (a_out)
-			*a_out = nullptr;
-		if (a_out && bindings.dsShader)
-			bindings.dsShader.copy_to(a_out);
-	}
+	TW_STAGE_SHADER(VS, ID3D11VertexShader, vsShader)
+	TW_STAGE_SHADER(PS, ID3D11PixelShader, psShader)
+	TW_STAGE_SHADER(CS, ID3D11ComputeShader, csShader)
+	TW_STAGE_SHADER(GS, ID3D11GeometryShader, gsShader)
+	TW_STAGE_SHADER(HS, ID3D11HullShader, hsShader)
+	TW_STAGE_SHADER(DS, ID3D11DomainShader, dsShader)
 
 	void STDMETHODCALLTYPE DeviceContextHandle::CSSetUnorderedAccessViews(UINT a_start, UINT a_count, ID3D11UnorderedAccessView* const* a_views, const UINT* a_initialCounts)
 	{
@@ -934,6 +742,8 @@ namespace RenderGraph::Engine::Tripwire
 	void STDMETHODCALLTYPE DeviceContextHandle::Flush()
 	{
 		TW_CONTEXT_SITE(Flush);
+		if (twNative && ForeignDraws::NativeImmediate(twCaller))
+			ForeignDraws::EndWorkerList();
 		TW_FOREIGN_IMMEDIATE(return, Flush());
 		if (twNative)
 			return;

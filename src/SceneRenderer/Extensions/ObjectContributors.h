@@ -259,7 +259,7 @@ namespace SceneRenderer::Extensions
 	};
 	/** @brief Any thread, after InstallFeatures. */
 	const ShadingBlock& ShadingBlockRule();
-	/** @brief Render thread. Fills a_out, zeroed, with every frame-globals contribution's floats. */
+	/** @brief Game thread, in the game half. Fills a_out, zeroed, with every frame-globals contribution's floats. */
 	void CaptureFrameGlobals(std::array<float, kFrameGlobalsFloats>& a_out);
 
 	// ---- The Lighting join rules.
@@ -278,8 +278,6 @@ namespace SceneRenderer::Extensions
 	inline constexpr std::uint32_t kLightingPixelSplitBits = 0x1f8u;
 	/** @brief Number of spare bits in a Lighting key. */
 	inline constexpr std::uint32_t kLightingKeySpareBits = 3;
-	/** @brief Lighting key bit claimants (Api::LightingKeyBits). */
-	inline constexpr std::uint32_t kLightingKeyBitsSlots = 2;
 
 	struct ReferenceFactEntry
 	{
@@ -325,8 +323,7 @@ namespace SceneRenderer::Extensions
 		std::uint32_t sunCasterExclusions = 0;  // the feature bits that exclude sun casters
 		std::uint32_t emissiveScaleBit = 0;     // the feature bit with an emissiveScale, or 0
 		decltype(Api::FeatureObjectBit::emissiveScale) emissiveScale = nullptr;
-		std::array<Api::LightingKeyBits, kLightingKeyBitsSlots> keyBits{};
-		std::uint32_t keyBitsCount = 0;
+		Api::LightingKeyBits keyBits{};
 		LightingPassMasks passMasks{};
 		std::array<decltype(Api::LightingPassRules::derivePass), kLightingPassDeriveSlots> derives{};
 		std::uint32_t deriveCount = 0;
@@ -350,8 +347,8 @@ namespace SceneRenderer::Extensions
 		const auto value = RegisteredLightingJoinRules().projectedValue;
 		return value ? value(a_view) : 0.0f;
 	}
-	/** @brief Every property bits capture's bits of a_property. */
-	std::uint16_t CapturePropertyBits(const RE::BSShaderProperty& a_property, bool a_port);
+	/** @brief Every property bits capture's bits of a_property. a_material is the property's, held by the caller, or null when there is none to read. */
+	std::uint16_t CapturePropertyBits(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial* a_material, bool a_port);
 	/** @brief Per join. The object flags whose applies holds for a_view. */
 	std::uint32_t LightingObjectFlagsOf(const Api::LightingJoinView& a_view);
 	/** @brief Per join. The feature object bits whose applies holds for a_view. */
@@ -441,7 +438,7 @@ namespace SceneRenderer::Extensions
 	}
 	/** @brief Per join. The Lighting key's spare bits for a_view, or 0 without a claimant. */
 	std::uint32_t LightingKeyBitsOf(const Api::LightingJoinView& a_view);
-	/** @brief Per new pipeline key. The extraFeatureDescriptor for a_keyBits: every claimant's bits, or 0 without one. */
+	/** @brief Per new pipeline key. The extraFeatureDescriptor for a_keyBits: the claimant's bits, or 0 without one. */
 	std::uint32_t LightingKeyPermutation(std::uint32_t a_keyBits);
 	inline const LightingPassMasks& LightingPassRule() { return RegisteredLightingJoinRules().passMasks; }
 	/** @brief The pixel split bits PixelDescriptorFromPass clears. */

@@ -25,10 +25,7 @@ namespace SceneRenderer
 	 */
 	namespace PlacementRows
 	{
-		/**
-		 * @brief An NiBillboardNode's face mode, userFlags (+0x128) & 7. Read at the offset because CommonLib's member is at the wrong
-		 * offset in this build and reads 0 for ROTATE_ABOUT_UP nodes.
-		 */
+		/** @brief An NiBillboardNode's face mode, userFlags (+0x128) & 7. */
 		std::uint32_t BillboardFaceMode(const void* a_node);
 
 		/** @brief A camera's world axes and position, as 0x140d3e650 reads them: its rotation's columns are forward, up and right. */

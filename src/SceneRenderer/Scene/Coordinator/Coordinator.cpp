@@ -7,7 +7,8 @@ namespace SceneRenderer::Scene
 {
 	Coordinator& Coordinator::Get()
 	{
-		static Coordinator store;
+		// Never destroyed: the scene lanes may have ended in the middle of a job at the process's end, and nothing may release engine objects there.
+		static auto& store = *new Coordinator;
 		return store;
 	}
 
@@ -22,14 +23,9 @@ namespace SceneRenderer::Scene
 		return it == tracked.end() || it->second.objectStamp != objectStamp ? -1 : static_cast<std::int32_t>(it->second.objectId);
 	}
 
-	Ineligible Coordinator::Classify(RE::BSGeometry* a_geometry) const
+	const char* Coordinator::NameOf(const void* a_key) const
 	{
-		auto it = tracked.find(a_geometry);
-		if (it == tracked.end())
-			return Ineligible::NotTriShape;
-		const SceneCapture::LiveLeaf leaf(*a_geometry);
-		const Ineligible reason = Eligibility::Static(leaf.view, nullptr, nullptr, RootAdmitted(it->second, leaf.view.Type()));
-		return reason != Ineligible::None ? reason : ClassifyFrame(it->second);
+		const auto* record = mirror.Node(a_key);
+		return record && !record->name.empty() ? record->name.c_str() : "?";
 	}
-
 }

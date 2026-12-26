@@ -68,6 +68,7 @@ public:
 
 	// Set by the game thread's menu event (the end of a load) and by the render side, taken by the render side's next capture.
 	std::atomic<bool> resetCapture[2] = { true, true };
+	bool resetTaken[2] = {};  // render owner: a taken reset, until a capture with it is submitted
 	bool cubemapValid[2] = {};
 	float previousHoursPassed = 0.0f;
 
@@ -119,16 +120,23 @@ public:
 		uint32_t irradianceStart = 0;  // the specular irradiance mips [irradianceStart, irradianceEnd)
 		uint32_t irradianceEnd = 0;
 		bool publish = false;  // encode BC6H and publish
+		NextTask next = NextTask::kCaptureInferAndIrradianceA;
+		// The capture's, which its cubemap's next capture blends from.
+		float captureTime = 0.0f;
+		float3 captureEye;
 	};
 
 	/** @brief Before a step: resets the capture after a game time jump. */
 	void BeginUpdate();
 
-	/** @brief The state machine's next step, advanced past it. */
-	UpdateStep NextUpdateStep();
+	/** @brief The state machine's next step. The same one until StepDone. */
+	UpdateStep NextUpdateStep() const;
 
-	/** @brief The capture's constants for one cubemap, advancing its capture time, camera position and reset flag. */
-	UpdateCubemapCB NextCaptureConstants(bool a_reflections);
+	/** @brief The constants of a_step's capture, and the time and eye it is taken at. */
+	UpdateCubemapCB CaptureConstants(UpdateStep& a_step);
+
+	/** @brief a_step's work is submitted: advances past it. */
+	void StepDone(const UpdateStep& a_step);
 
 	/** @brief After the composite: chooses the cubemap the next frame's draws read as their reflections. */
 	void PostDeferred();

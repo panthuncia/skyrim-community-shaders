@@ -21,7 +21,6 @@ using json = nlohmann::json;
 #include <FeatureBuffer.h>
 
 #include <Hooks.h>
-#include <mutex>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -51,6 +50,12 @@ public:
 	// Guarded by shaderDefinesMutex. Moves when shaderDefines changes; each revision's list is kept (GetDefinesAt).
 	std::uint64_t shaderDefinesRevision = 1;
 	std::vector<std::shared_ptr<const std::vector<std::pair<std::string, std::string>>>> shaderDefinesHistory{ shaderDefines };  // index: revision - 1
+	// Guarded by shaderDefinesMutex: the loaded features' common defines as last published, and the whole list the graph's programs build with.
+	std::vector<std::pair<std::string, std::string>> featureCommonDefines;
+	std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> commonDefines = std::make_shared<const std::vector<std::pair<std::string, std::string>>>();
+	std::atomic<std::uint64_t> commonDefinesRevision{ 0 };  // moves, under the mutex, before commonDefines or imageSpaceDefines does
+	// Guarded by shaderDefinesMutex: the loaded features' ImageSpace defines as last published.
+	std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> imageSpaceDefines = std::make_shared<const std::vector<std::pair<std::string, std::string>>>();
 	std::mutex shaderDefinesMutex;
 
 	float smoothPresentTimeMs = 0.0f;  ///< EMA-smoothed CPU time blocked in Present, in milliseconds.
@@ -67,7 +72,7 @@ public:
 	void Reset();
 
 	/**
-	 * @brief CS's own engine writes, once per game update: Landscape Seams Fix's geometry release, the sun's shadow mask bits,
+	 * @brief CS's own engine writes, once per game update: Landscape Seams Fix's geometry release,
 	 * reflections on water only and the "improved" snow shader off. Made on the game side, after the capture
 	 * (Snapshot/SideEffects).
 	 */
@@ -261,7 +266,6 @@ public:
 	/** @brief Loads the active theme preset from the menu settings. */
 	void LoadTheme();
 	/** @brief No-op kept for backward compatibility; theme is now saved with user settings. */
-	void SaveTheme();
 
 	/**
 	 * @brief Sets the global log level and flushes on that level.
@@ -289,6 +293,20 @@ public:
 	 * built again (RenderGraphRuntime::ServicePipelineReload).
 	 */
 	std::uint64_t GetDefinesRevision();
+	/** @brief Any thread. What every graph program compiles with after its own defines: GetDefines(), then the features' common defines. */
+	std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> GetCommonDefines();
+	/** @brief Any thread. Moves each time GetCommonDefines() or GetImageSpaceDefines() changes, before a build can read the new list. */
+	std::uint64_t GetCommonDefinesRevision() const { return commonDefinesRevision.load(std::memory_order_acquire); }
+	/**
+	 * @brief Any thread. The loaded features' names and options for ImageSpace shaders, as ShaderCache gives them to an engine ImageSpace shader.
+	 * A graph program takes them with RenderGraph::CommonDefines::kImageSpaceFeatures.
+	 */
+	std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> GetImageSpaceDefines();
+	/**
+	 * @brief Render owner. Takes the loaded features' common defines (Feature::GetCommonShaderDefines) and ImageSpace defines as they are now.
+	 * The builds read these lists off the thread, so whoever changes a value that they follow publishes, then reloads the shaders (ShaderCache::Reload does both).
+	 */
+	void PublishCommonDefines();
 	/** @brief Any thread. GetDefines() as it was at a revision, or null for a revision there never was. */
 	std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> GetDefinesAt(std::uint64_t revision);
 	/** @brief Returns a copy of the normalized define string; safe to call from any thread. */
@@ -310,7 +328,7 @@ public:
 	 */
 	void ModifyRenderTarget(RE::RENDER_TARGETS::RENDER_TARGET a_targetIndex, RE::BSGraphics::RenderTargetProperties& a_properties);
 
-	/** @brief Sizes FeatureData and makes the Tracy context and the profiler's resources. */
+	/** @brief Sizes FeatureData and starts the profiler. */
 	void SetupResources();
 
 	/**
@@ -385,9 +403,7 @@ public:
 		THLand4HasDisplacement = 1 << 4,
 		THLand5HasDisplacement = 1 << 5,
 		ETMaterialModel = 0b111 << 6,
-		THLandHasDisplacement = 1 << 9,
-		TVMeshVariation = 1 << 10,
-		TerrainNoBlend = 1 << 11
+		THLandHasDisplacement = 1 << 9
 	};
 
 	/**
@@ -562,6 +578,8 @@ private:
 
 	/** @brief Rebuilds shaderDefines from the user's and the feature defines; the caller holds shaderDefinesMutex. */
 	void PublishShaderDefines();
+	/** @brief Makes commonDefines from shaderDefines and featureCommonDefines; the caller holds shaderDefinesMutex. */
+	void JoinCommonDefines();
 	/// The core sections as last saved or loaded; partial saves patch it.
 	nlohmann::json savedCore;
 

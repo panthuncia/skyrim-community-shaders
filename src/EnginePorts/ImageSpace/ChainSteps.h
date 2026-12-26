@@ -56,6 +56,9 @@ namespace RenderGraph::Engine::ImageSpace
 		// Post Processing's chain writes PostedScene in this revision (PostProcessingPasses::PostsScene), so the tonemap has the steps that read it.
 		bool posted = false;
 		friend bool operator==(const ChainKey&, const ChainKey&) = default;
+
+		/** @brief The final target of a build with this key: HDR Display's scene texture, else kFRAMEBUFFER. */
+		std::int32_t Final() const { return hdr ? kHdrSceneOutput : static_cast<std::int32_t>(RE::RENDER_TARGET::kFRAMEBUFFER); }
 	};
 
 	/** @brief The chain's build for a key. Its three parts share the post stage's rows, in order. */
@@ -70,10 +73,6 @@ namespace RenderGraph::Engine::ImageSpace
 	struct ChainSteps
 	{
 		StepGroup<ChainBuild> group;
-		// The newest build's sizes, final target and HDR scene texture (null while HDR is off). Its specs and the hooks read them.
-		std::uint32_t width = 0, height = 0, finalWidth = 0, finalHeight = 0, levels = 0;
-		std::int32_t final = RE::RENDER_TARGET::kFRAMEBUFFER;
-		bool hdr = false;  // the registration's key has HDR on
 		OwnedTarget bloom, bloomSwap, dofDown, dofSwap;
 		std::array<OwnedTarget, 2> taaHistory;
 		OwnedTarget getHitA, getHitB, getHitSwap, fullBlurDown, fullBlurSwap;
@@ -103,19 +102,11 @@ namespace RenderGraph::Engine::ImageSpace
 		std::uint16_t lensVisibilityChannel = 0;
 		// The compute SAO's helper (ImageSpaceManager+0x1d0) while its render function runs, else null (SaoCsGuard). Render owner.
 		const std::byte* saoCsHelper = nullptr;
-		// Whether the engine's bindings at each compute SAO dispatch were checked against its step's. Once a session per effect.
-		std::array<bool, 4> saoCsChecked{};
 	};
 
 	ChainSteps& Chain();
 
 	std::uint8_t SlotGroup(std::uint32_t a_slot, bool a_ldr);
-
-	/**
-	* @brief Replays the engine's end-of-frame loop (SE 0x141297410) only to check it against CS's description.
-	* An active effect the schedule lacks is a mismatch unless the frame's description at Begin has it, which a later build brings.
-	*/
-	void CheckEndOfFrame(std::int32_t a_source, std::int32_t a_final);
 
 	inline constexpr std::array<std::string_view, 2> kAdaptedIds{ "ImageSpace::AdaptedLuminance0", "ImageSpace::AdaptedLuminance1" };
 
@@ -293,10 +284,4 @@ namespace RenderGraph::Engine::ImageSpace
 
 	/** @brief The adapted pair's twins, or nulls when CS does not own the pair. Render owner. */
 	std::array<const GraphResources::Resource*, 2> AdaptedPairOf();
-
-	/** @brief The engine target the pair's a_parity stands in for, with the levels of the build the frame holds for the HDR part. -1 for none. */
-	std::int32_t AdaptedEngineTargetOf(std::uint32_t a_parity);
-
-	/** @brief Empty when CS does not own the pair or a_view is another target. Render owner. */
-	std::string_view AdaptedLuminanceIdOf(const ID3D11ShaderResourceView* a_view);
 }

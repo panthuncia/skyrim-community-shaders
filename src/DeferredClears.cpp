@@ -1,5 +1,4 @@
 #include "DeferredClears.h"
-#include "Snapshot/EngineReads.h"
 
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
@@ -17,9 +16,7 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cstdint>
-#include <cstring>
 #include <limits>
 #include <memory>
 #include <vector>
@@ -37,8 +34,6 @@ namespace
 	// The passes read this state, so Impl only marks that setup finished.
 	struct Shared
 	{
-		// As float bit patterns. The render thread writes and the host's thread reads.
-		std::array<std::atomic<std::uint32_t>, 4> colour{};
 		// Recorded at execution, so a run that left it closed skips.
 		std::shared_ptr<RenderGraph::RunGate> gate;
 	};
@@ -49,16 +44,6 @@ namespace
 		return s_shared;
 	}
 
-	std::array<float, 4> CurrentColour()
-	{
-		std::array<float, 4> colour{};
-		for (std::size_t i = 0; i < colour.size(); ++i) {
-			const std::uint32_t bits = SharedState().colour[i].load(std::memory_order_relaxed);
-			std::memcpy(&colour[i], &bits, sizeof(bits));
-		}
-		return colour;
-	}
-
 	struct ClearBindings
 	{
 		std::array<org::DeclaredViewToken, kTargets.size()> targets{};
@@ -66,11 +51,10 @@ namespace
 
 	struct ClearFrame
 	{
-		std::array<float, 4> colour{};
 		std::uint32_t width = 0, height = 0;
 	};
 
-	/** @brief Loads each target as a clear and draws nothing. */
+	/** @brief Loads each target as a clear to zero and draws nothing. The composite reads zero as no surface: no reflection, no vertex AO. */
 	class ClearPass final : public org::TypedRenderGraphPass<ClearPass, ClearFrame, ClearBindings>
 	{
 	public:
@@ -85,15 +69,9 @@ namespace
 			return bindings;
 		}
 
-		// The colour is recorded into the pass, so a new one re-records it.
-		void Revision(std::vector<std::uint64_t>& a_out) const
-		{
-			for (const auto& component : SharedState().colour)
-				a_out.push_back(component.load(std::memory_order_relaxed));
-		}
-
 		// The size of the versions the preparation binds: a resize is a new version of each target, and a revision may be prepared
 		// while the old ones are adopted. The extent follows the bound versions, which a kept recording checks itself.
+		void Revision(std::vector<std::uint64_t>&) const {}
 		ClearFrame Prepare(const ClearBindings&, const org::PassPrepareContext& a_context) const
 		{
 			const auto size = targets[0].PreparedSize(a_context);
@@ -102,7 +80,7 @@ namespace
 				if (other.width != size.width || other.height != size.height)
 					RenderGraph::Fatal(DeferredClears::kName, "the GBuffer targets differ in size");
 			}
-			return { CurrentColour(), size.width, size.height };
+			return { size.width, size.height };
 		}
 
 		// A kept late batch keeps its list while SkipsAtExecution's answer holds.
@@ -127,7 +105,7 @@ namespace
 				attachment.loadOp = rhi::LoadOp::Clear;
 				attachment.storeOp = rhi::StoreOp::Store;
 				attachment.clear.type = rhi::ClearValueType::Color;
-				std::copy(a_frame.colour.begin(), a_frame.colour.end(), attachment.clear.rgba);
+				std::ranges::fill(attachment.clear.rgba, 0.0f);
 			}
 			rhi::PassBeginInfo begin{};
 			begin.colors = { colours.data(), static_cast<std::uint32_t>(colours.size()) };
@@ -179,15 +157,6 @@ void DeferredClears::Setup()
 		client.gates = { SharedState().gate };
 		client.commit = [](const FrameAnchors::Point&) {
 			SharedState().gate->OpenDispatch(0, 1);
-			auto* renderer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer);
-			if (!renderer)
-				return;
-			const auto& colour = renderer->GetRendererData().clearColor;
-			for (std::size_t i = 0; i < 4; ++i) {
-				std::uint32_t bits = 0;
-				std::memcpy(&bits, &colour[i], sizeof(bits));
-				SharedState().colour[i].store(bits, std::memory_order_relaxed);
-			}
 		};
 	};
 	auto next = std::make_unique<Impl>();

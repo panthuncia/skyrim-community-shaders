@@ -26,7 +26,7 @@ namespace SceneRenderer
 
 	namespace
 	{
-		// A producer never drops an engine reference. They go to the render thread.
+		// A producer never drops an engine reference. They go to the engine lane.
 		void ReleaseItem(Plan::Item& a_item)
 		{
 			ReleaseLater(a_item.geometry);
@@ -112,7 +112,7 @@ namespace SceneRenderer
 					[&] { return Engine::LiveReads::Describe(item.geometry.get(), "written item's owner"); });
 			// The new target before the old one goes, so a geometry that stays with its actor is never without one.
 			if (kept.actor)
-				WriterPublish::Index({ &kept.actor, 1 }, { item.geometry.get(), item.listedRoot.get(), item.layerSlot != kNoObjectSlot, true, kept.actorID, item.skinPartition, item.boneRows });
+				WriterPublish::Index({ &kept.actor, 1 }, { item.geometry.get(), true, kept.actorID, item.skinPartition, item.boneRows });
 			if (actorBefore)
 				WriterPublish::Unindex({ &actorBefore, 1 }, item.geometry.get());
 		}
@@ -145,7 +145,7 @@ namespace SceneRenderer
 		claim.continued = claim.own && owner.continues;
 		owner.geometry = a_geometry;
 		owner.generation = a_generation;
-		// A sample that fails clears it again (MarkSampled).
+		// An item that could not be sampled clears it again (MarkSampled).
 		owner.continues = true;
 		return claim;
 	}
@@ -288,7 +288,7 @@ namespace SceneRenderer
 		for (const void* key : mover.keys)
 			keyIndex[key].movers.push_back(a_mover);
 		mover.keyed = true;
-		WriterPublish::Index(mover.keys, { mover.item.geometry.get(), mover.item.listedRoot.get(), mover.item.layerSlot != kNoObjectSlot, true, actorID,
+		WriterPublish::Index(mover.keys, { mover.item.geometry.get(), true, actorID,
 											 mover.item.skinPartition, mover.item.boneRows });
 	}
 
@@ -486,7 +486,6 @@ namespace SceneRenderer
 		if (!std::exchange(keptChanged, false))
 			return;
 		DCLF_ZONE("CS.DCLF.FrameValues.SceneKept");
-		const auto start = std::chrono::steady_clock::now();
 		auto kept = std::make_shared<ScenePublish::Kept>();
 		kept->entries.reserve(liveMovers);
 		static std::uint64_t version = 0;
@@ -507,7 +506,6 @@ namespace SceneRenderer
 		// Written and settling items that are not movers: listed in the last kWrittenKeepJobs jobs.
 		for (const auto& [geometry, written] : writtenItems)
 			add(written.item, written.item.listedRoot);
-		kept->buildNs = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count());
 		ScenePublish::Keep(std::move(kept));
 	}
 

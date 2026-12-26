@@ -12,7 +12,7 @@
 #include "Features/DrawcallLimitFix/Features/Water/Water.h"
 #include "Features/DrawcallLimitFix/Features/Water/WaterNative.h"
 #include "RenderGraph/Native/WorldPass.h"
-#include "Snapshot/EngineReads.h"
+#include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
 #include "Utils/Zones.h"
 
 #include "Deferred.h"
@@ -20,8 +20,6 @@
 #include "Globals.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "Utils/Logging.h"
-
-#include <rhi_helpers.h>
 
 #include <algorithm>
 #include <format>
@@ -41,21 +39,11 @@ namespace DCLF::Features::Water
 			return log;
 		}
 
-		std::uint32_t FormatOf(ID3D11DepthStencilView* a_dsv)
-		{
-			if (!a_dsv)
-				return 0;
-			D3D11_DEPTH_STENCIL_VIEW_DESC desc{};
-			a_dsv->GetDesc(&desc);
-			return static_cast<std::uint32_t>(rhi::helpers::ToRHI(desc.Format));
-		}
-
 		/** @brief Reads the batch's depth format and header inputs. False, logged, when one cannot be read. */
 		bool ReadInputs(View a_view, Run& a_run, std::uint32_t& a_depthFormat)
 		{
 			constexpr auto main = RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN;
-			const auto& depths = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils;
-			a_depthFormat = FormatOf(REX::W32::AsReal(depths[main].views[0]));
+			a_depthFormat = Family::DepthFormat(main);
 			if (!a_depthFormat) {
 				Refusals().Report("the main depth has no format");
 				return false;
@@ -64,8 +52,10 @@ namespace DCLF::Features::Water
 			for (std::size_t h = 0; h < kHeaderRegisters.size(); ++h) {
 				if (!HeadersRead(a_view)) {
 					auto binding = GpuTextures::Get().NullOf(kHeaderKinds[h]);
-					if (binding.index == GpuTextures::kInvalid)
+					if (binding.index == GpuTextures::kInvalid) {
+						Refusals().Report(std::format("a {} batch without a null view for t{}", NameOf(a_view), kHeaderRegisters[h]));
 						return false;
+					}
 					a_run.headerIndices[h] = binding.index;
 					if (binding.owner)
 						a_run.owners.push_back(std::move(binding.owner));
@@ -74,14 +64,8 @@ namespace DCLF::Features::Water
 				Family::Header header;
 				Util::Outcome failure;
 				ID3D11ShaderResourceView* view = nullptr;
-				const auto result = Family::ResolveHeader(kHeaderRegisters[h], kHeaderKinds[h], GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(h)),
-					header, a_run.owners, &failure, &view);
-				if (result == Family::HeaderResult::Buffer) {
-					// A D3D11 buffer cannot be imported.
-					Refusals().Report(std::format("the water: t{} is a D3D11 buffer the graph cannot read", kHeaderRegisters[h]), "turn on its feature's ORG path");
-					return false;
-				}
-				if (result != Family::HeaderResult::Ok) {
+				if (!Family::ResolveHeader(kHeaderRegisters[h], kHeaderKinds[h], GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(h)),
+						header, a_run.owners, &failure, &view)) {
 					Refusals().Report(std::format("a {} batch whose t{} could not be imported", NameOf(a_view), kHeaderRegisters[h]),
 						GpuTextures::DescribeFailure(view, kHeaderRegisters[h], failure));
 					return false;
@@ -162,22 +146,25 @@ namespace DCLF::Features::Water
 			Run run;
 			run.view = view;
 			run.owners = std::move(claimedOwners);
-			if (!ReadInputs(view, run, inputs.depthFormat) || !WaterDraws::CanTake(view)) {
+			if (!WaterDraws::CanTake(view)) {
 				WaterDraws::Keep(std::move(run.owners));
 				return;
 			}
-			// The sun's shadow record is the frame's, so it is read once per batch rather than per draw.
-			static Deferred::DirectionalShadowLightData directionalShadow{};
-			if (globals::deferred)
-				globals::deferred->GetDirectionalShadowLightData(directionalShadow);
-			inputs.directionalShadow = &directionalShadow;
-			inputs.physSky = run.physSky;
 			std::vector<Draw> draws;
 			Family::Owners owners;
-			std::string why;
-			if (!Native::BuildScene(inputs, draws, owners, why)) {
-				Refusals().Report(std::format("a {} batch's water", NameOf(view)), why);
-				draws.clear();
+			// Claimed water reads none of these inputs, so a missing one only costs the draws computed here.
+			if (Native::SceneHasPasses(inputs) && ReadInputs(view, run, inputs.depthFormat)) {
+				// The sun's shadow record is the frame's, so it is read once per batch rather than per draw.
+				static Deferred::DirectionalShadowLightData directionalShadow{};
+				if (globals::deferred)
+					globals::deferred->GetDirectionalShadowLightData(directionalShadow);
+				inputs.directionalShadow = &directionalShadow;
+				inputs.physSky = run.physSky;
+				std::string why;
+				if (!Native::BuildScene(inputs, draws, owners, why)) {
+					Refusals().Report(std::format("a {} batch's water", NameOf(view)), why);
+					draws.clear();
+				}
 			}
 			SubmitDraws(run, std::move(draws), std::move(owners), std::move(claimed));
 		}

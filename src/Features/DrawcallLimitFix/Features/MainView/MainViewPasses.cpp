@@ -590,7 +590,7 @@ namespace SceneRenderer::Draws
 			begin.minDepth = frame.minDepth;
 			begin.maxDepth = frame.maxDepth;
 
-			// The Z-prepass draws inside the native depth pass, so everything after sees DCLF's objects in depth.
+			// The Z-prepass draws inside the depth pass, so everything after sees DCLF's objects in depth.
 			auto depth = LoadedDepth(a_recording, a_bindings.depth);
 			begin.depth = &depth;
 			begin.debugName = "DCLF depth";

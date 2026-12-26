@@ -287,18 +287,17 @@ void ExponentialHeightFog::DrawSettings()
 	}
 }
 
-D3D11_SAMPLER_DESC ExponentialHeightFog::SamplerDesc(bool a_comparison)
+D3D11_SAMPLER_DESC ExponentialHeightFog::ShadowSamplerDesc()
 {
 	D3D11_SAMPLER_DESC samplerDesc = {};
-	samplerDesc.Filter = a_comparison ? D3D11_FILTER_COMPARISON_MIN_MAG_MIP_LINEAR : D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+	samplerDesc.Filter = D3D11_FILTER_COMPARISON_MIN_MAG_MIP_LINEAR;
 	samplerDesc.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
 	samplerDesc.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
 	samplerDesc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
 	samplerDesc.MaxAnisotropy = 1;
 	samplerDesc.MinLOD = 0;
 	samplerDesc.MaxLOD = D3D11_FLOAT32_MAX;
-	if (a_comparison)
-		samplerDesc.ComparisonFunc = D3D11_COMPARISON_LESS_EQUAL;
+	samplerDesc.ComparisonFunc = D3D11_COMPARISON_LESS_EQUAL;
 	return samplerDesc;
 }
 
@@ -364,7 +363,8 @@ ID3D11ShaderResourceView* ExponentialHeightFog::BuildEngineLocalShadowData(Engin
 	auto& depthStencil = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS];
 	if (!depthStencil.texture || !depthStencil.depthSRV)
 		return nullptr;
-	// The render side: the casters gave every light's maps back on the game side (the light set's capture). No light holds a slice, so no entry is written, and no light is read.
+	// On the render side no light holds a slice: the casters gave every light's maps back on the game side (the light set's
+	// capture). So no entry is written, and no light is read.
 	if (DCLF::Features::Shadows::Native::RenderSet() && !Snapshot::EngineReads::InCapture())
 		return REX::W32::AsReal(depthStencil.depthSRV);
 	auto* smState = CS_ENGINE_READ(ShaderManagerState, RecordTime, globals::game::smState);

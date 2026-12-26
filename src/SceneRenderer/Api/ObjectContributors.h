@@ -57,8 +57,14 @@ namespace SceneRenderer::Api
 		ObjectExtras extras = ObjectExtras::None;
 	};
 
-	/** @brief Mirrored node kind bit every node has, tested by an entry class rule. */
+	/**
+	 * @brief Bits of a mirrored node's kind, equal to the capture's. Every node has Node. Tree is a BSTreeNode. Captured is a node capture
+	 * contribution's class. LeafAnim is a BSLeafAnimNode or a BSTreeNode: a node SetupGeometry's tree animation reads.
+	 */
 	inline constexpr std::uint32_t kMirroredKindNode = 1u << 1;
+	inline constexpr std::uint32_t kMirroredKindTree = 1u << 8;
+	inline constexpr std::uint32_t kMirroredKindCaptured = 1u << 9;
+	inline constexpr std::uint32_t kMirroredKindLeafAnim = 1u << 10;
 
 	/**
 	 * @brief An engine geometry type whose objects the feature ports.
@@ -129,7 +135,7 @@ namespace SceneRenderer::Api
 		ParentLeaves leaves = ParentLeaves::TurnedShapes;
 	};
 
-	/** @brief An object class Core can derive but leaves native until a feature takes it. */
+	/** @brief An object class Core can derive but draws only once a feature takes it. */
 	enum class ObjectClass : std::uint8_t
 	{
 		// Decals (accumulation hints 2 and 3) and the opaque effects drawn through the opaque decal group.
@@ -326,7 +332,7 @@ namespace SceneRenderer::Api
 
 	/**
 	 * @brief Engine globals a feature's derivations read, captured once per frame so workers never read the engine.
-	 * capture runs on the render thread at the frame's start and fills a zeroed array of `floats`.
+	 * capture runs on the game thread, in the game half, and fills a zeroed array of `floats`.
 	 */
 	struct FrameGlobalsContribution
 	{
@@ -360,6 +366,7 @@ namespace SceneRenderer::Api
 		// The pixel slot a ProjectedUV pass reads the projected noise at, when that is the only projected texture it reads.
 		std::uint32_t projectedNoiseSlot = ~0u;
 		std::uint32_t frameVSVariable = ~0u;  // VS variable a record takes from the frame
+		std::uint32_t cubeSlots = 0;          // the pixel texture slots the shader declares as cubes, a bit each
 		// Offset of the material's alpha, a float that blends the object below 1, or ~0. A writer that takes it across 1 reports the
 		// material as written.
 		std::uint32_t materialAlpha = ~0u;
@@ -418,9 +425,9 @@ namespace SceneRenderer::Api
 	 * - derive, evaluate, shading: pure. evaluate returns false for a material the port does not cover.
 	 * - name: the census label for this port's objects.
 	 * - emissiveOf: the colour the emissive points at after SetExternalEmittance. Any thread. Null if it is never re-pointed.
-	 * - colourOf: a colour of the property's material, taken with its shading inputs (LightingShadingInputs::portColour), which a feature
-	 *   follows per property. Leaves it zero for a property nothing follows. In the write hooks: the port calls NotePropertyShading
-	 *   when a writer moves it.
+	 * - colourOf: a colour of a_material, the property's, taken with its shading inputs (LightingShadingInputs::portColour), which a
+	 *   feature follows per property. Leaves it zero for a property nothing follows. In the write hooks: the port calls
+	 *   NotePropertyShading when a writer moves it. Reads the material given, which is held, not the property's own pointer.
 	 */
 	struct MaterialPortContribution
 	{
@@ -441,7 +448,7 @@ namespace SceneRenderer::Api
 		std::uint32_t (*variants)(const MaterialPortDerivation& a_derivation) = nullptr;
 		std::span<const std::string_view> variantNames;
 		const void* (*emissiveOf)(const RE::BSShaderProperty& a_property) = nullptr;
-		void (*colourOf)(const RE::BSShaderProperty& a_property, float (&a_colour)[4]) = nullptr;
+		void (*colourOf)(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial& a_material, float (&a_colour)[4]) = nullptr;
 	};
 
 	// ---- 5. Lighting join rules. These apply to Lighting objects only.
@@ -478,19 +485,20 @@ namespace SceneRenderer::Api
 
 	/**
 	 * @brief Per-property bits captured with a Lighting property's record, for pass and join rules to read.
-	 * capture runs per property capture and must return only bits within `bits`.
+	 * capture runs per property capture and must return only bits within `bits`. It gets the property's material held, or null when there
+	 * is none to read. It never reads a_property.material, which another thread may swap and free.
 	 */
 	struct PropertyBits
 	{
 		std::string_view name;
 		std::uint16_t bits = 0;
-		std::uint16_t (*capture)(const RE::BSShaderProperty& a_property) = nullptr;
+		std::uint16_t (*capture)(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial* a_material) = nullptr;
 		bool ports = false;  // also for the properties a material port draws, such as the Effect shader's
 	};
 
 	/**
 	 * @brief A per-object flag a feature's Lighting hook sets, carried as an object flag and a record flag.
-	 * Both bits are compile-time constants that Features/Manifest.cpp checks for clashes. applies runs per join.
+	 * Both bits are compile-time constants. The install checks them for clashes. applies runs per join.
 	 */
 	struct LightingObjectFlag
 	{
@@ -501,7 +509,7 @@ namespace SceneRenderer::Api
 
 	/**
 	 * @brief A bit of an object's feature bits (SceneTables::featureBits), the second per-object word, which a feature's Lighting join rule
-	 * sets. The bit is a compile-time constant that Features/Manifest.cpp checks against the other owners. applies runs per join.
+	 * sets. The bit is a compile-time constant that the install checks against the other owners. applies runs per join.
 	 *
 	 * - excludesSunCasters: shadow inputs carry the bit (DrawInput::SunCasterExclusion), so a sun view whose frame turns it on
 	 *   (BuildDrawsLatch::viewExcludedFeatureBits, CullView::excludedFeatureBits) drops the object from its casters.
@@ -521,9 +529,8 @@ namespace SceneRenderer::Api
 	};
 
 	/**
-	 * @brief The 3 spare bits of a Lighting key, which give the object a pipeline of its own. Claimants share their eight values:
-	 * keyBits returns the object's value or 0, and the first claimant registered with one sets the key. permutation maps a key's
-	 * value, any claimant's, to the claimant's own bits of the permutation's extraFeatureDescriptor. Values must not overlap.
+	 * @brief The 3 spare bits of a Lighting key, which give the object a pipeline of its own. One claimant.
+	 * keyBits returns the object's value or 0. permutation maps a key's value to bits of the permutation's extraFeatureDescriptor.
 	 */
 	struct LightingKeyBits
 	{

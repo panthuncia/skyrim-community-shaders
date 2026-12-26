@@ -68,15 +68,7 @@ namespace DCLF::CaptureSections
 		using Capture::Writer;
 		using namespace std::chrono_literals;
 
-		DrawcallLimitFix::CaptureInfo Dclf() { return globals::features::drawcallLimitFix.GetCaptureInfo(); }
-		bool Installed() { return Dclf().installed; }
-
-		/** @brief Whether DCLF does its scene work and draws this session. */
-		bool Runs()
-		{
-			const auto dclf = Dclf();
-			return dclf.installed && dclf.unavailableReason.empty();
-		}
+		bool Installed() { return globals::features::drawcallLimitFix.Installed(); }
 
 		constexpr const char* kNoSceneWork = "DCLF is not running its scene work this session";
 
@@ -105,7 +97,7 @@ namespace DCLF::CaptureSections
 
 		bool PostToSceneLane(std::string_view, LaneJob a_job)
 		{
-			if (!Runs())
+			if (!Installed())
 				return false;
 			LaneJobs().Push(std::move(a_job));
 			WakeScenePass(SceneWake::FrameInput);
@@ -182,9 +174,7 @@ namespace DCLF::CaptureSections
 				executor.push_back(fmt::format("parallel for {}: {} calls, {} chunks ({} by helpers), {} blocked for {:.3f} ms in all (longest {:.3f} ms)", loop.name, loop.calls,
 					loop.chunks, loop.helperChunks, loop.blocked, loop.blockedNanoseconds / 1e6, loop.maxBlockedNanoseconds / 1e6));
 			section("scene executor (cumulative since start)", executor);
-			auto growth = Fades::RenderGrowthLines();
-			std::ranges::move(Integrations::AdvancedSkin::GrowthLines(), std::back_inserter(growth));
-			section("render-thread growth", growth);
+			section("render-thread growth", Fades::RenderGrowthLines());
 			const auto skins = SkinPartitionWatch::GetCounts();
 			section("skin partition watch (RaceMenu's morph copies)",
 				{ fmt::format("copies since start {} (watches ended by a capture of the copy {}, by its free {}), watched now {}", skins.copies, skins.captured, skins.freed,
@@ -192,7 +182,7 @@ namespace DCLF::CaptureSections
 			return text;
 		}
 
-		/** @brief snapshot.txt, drawn-audit.txt and the scene lane's fades.json and scene-growth.txt, at the window's start and end. */
+		/** @brief snapshot.txt, drawn-audit.txt, game-growth.txt and the scene lane's fades.json and scene-growth.txt, at the window's start and end. */
 		class SceneState final : public Contributor
 		{
 		public:
@@ -212,7 +202,10 @@ namespace DCLF::CaptureSections
 				if (Installed())
 					a_context.RunOn(Capture::Thread::Render, a_label + "/drawn-audit.txt",
 						[&](Capture::Answer& a_answer) { a_answer.File(a_label + "/drawn-audit.txt", Diagnostics::AuditDrawnValues()); });
-				if (!Runs())
+				if (Installed())
+					a_context.RunOn(Capture::Thread::Game, a_label + "/game-growth.txt",
+						[a_label](Capture::Answer& a_answer) { a_answer.File(a_label + "/game-growth.txt", JoinLines(Integrations::AdvancedSkin::GrowthLines())); });
+				if (!Installed())
 					return a_context.Note(a_label + "/scene", fmt::format("skipped: {}", kNoSceneWork));
 				a_context.RunOn(Capture::Thread::SceneLane, a_label + "/scene", [a_label](Capture::Answer& a_answer) {
 					auto& coordinator = Scene::Coordinator::Get();
@@ -262,7 +255,7 @@ namespace DCLF::CaptureSections
 		public:
 			std::string Unavailable() const override
 			{
-				return RenderGraphRuntime::Get().IsActive() && Runs() ? std::string{} : "DCLF is not running its scene work on the render graph this session";
+				return RenderGraphRuntime::Get().IsActive() && Installed() ? std::string{} : "DCLF is not running its scene work on the render graph this session";
 			}
 			void Begin(Context& a_context) override
 			{
@@ -290,7 +283,7 @@ namespace DCLF::CaptureSections
 			{
 				sum = {};
 				samples = presents = 0;
-				on = Runs();
+				on = Installed();
 				if (on)
 					PassStatsCapture::active.store(true, std::memory_order_relaxed);
 				else
@@ -375,7 +368,7 @@ namespace DCLF::CaptureSections
 			PoseCapture::Result result;
 		};
 
-		/** @brief portals.txt: one portal dump, at the window's first walk of a portal graph with rooms, and the room placements of the player's cell. */
+		/** @brief portals.txt: one portal dump, at the window's first walk of a portal graph, and the room placements of the player's cell. */
 		class PortalDump final : public Contributor
 		{
 		public:
@@ -477,8 +470,11 @@ namespace DCLF::CaptureSections
 			{
 				Features::ShadowMask::EndSunTrace();
 				// The slot table the shots' object slots are read against, and the frame's rows and palettes against the engine now.
-				a_context.Note("shadows/slots.txt",
-					Diagnostics::WriteSlotTable(a_context.Folder("shadows") / "slots.txt") ? "ok" : "failed: could not write the file");
+				if (auto tables = Scene::FrameView::Get().AcceptedTables())
+					a_context.RunOn(Capture::Thread::Game, "shadows/slots.txt",
+						[tables = std::move(tables)](Capture::Answer& a_answer) { a_answer.File("shadows/slots.txt", Diagnostics::SlotTableText(*tables)); });
+				else
+					a_context.Note("shadows/slots.txt", fmt::format("skipped: {}", kNoSceneWork));
 				audit = Diagnostics::AuditFrameRows() + '\n' + Diagnostics::AuditFramePalettes() + '\n';
 			}
 			// The set's last shot may still be on its way to its file.
@@ -525,9 +521,6 @@ namespace DCLF::CaptureSections
 			}
 			bool Poll(Context& a_context) override
 			{
-				// Within the window there is nothing to wait for.
-				if (!reading)
-					return true;
 				if (!Features::Water::Shapes::Read() && !a_context.LastPoll())
 					return false;
 				AddFiles(files, "water/", Features::Water::Shapes::Files());
@@ -588,7 +581,7 @@ namespace DCLF::CaptureSections
 			std::string Unavailable() const override
 			{
 				if (!::Diagnostics::Sections::Intel::Active())
-					return "skipped: the Intel GPU capture setting is off";
+					return "the Intel GPU capture setting is off";
 				return Installed() ? std::string{} : "DCLF is not installed";
 			}
 			void Begin(Context&) override
@@ -684,10 +677,9 @@ namespace DCLF::CaptureSections
 
 		void FillEnvironment(json& a_json)
 		{
-			const auto dclf = Dclf();
 			if (a_json["device"].is_object())
 				a_json["device"]["dclfDrawPath"] = DrawPath();
-			a_json["dclf"] = { { "installed", dclf.installed }, { "unavailableReason", dclf.unavailableReason } };
+			a_json["dclf"] = { { "installed", Installed() } };
 			a_json["switches"] = SwitchSummary();
 			a_json["reducedFeatures"] = ReducedFeatures();
 			a_json["reportInterval"] = Reports::Interval();
@@ -702,7 +694,7 @@ namespace DCLF::CaptureSections
 			if (AnyObserverSwitch())
 				a_json["warning"] = "developer switches are set; several make the normal path slower";
 			a_json["compatibilityMonitor"] = Diagnostics::PlayerParity::Active();
-			if (!dclf.installed)
+			if (!Installed())
 				return;
 			a_json["toggles"] = { { "requested", ToggleText(Toggles::Get().Requested()) }, { "active", ToggleText(ActiveToggles()) } };
 			const auto& conditions = Draws::AttachedGraphConditions();
@@ -737,7 +729,7 @@ namespace DCLF::CaptureSections
 	void Install()
 	{
 		namespace Sections = ::Diagnostics::Sections;
-		Sections::SetScene({ .step = [] { return Installed() ? std::optional(Scene::FrameView::Get().SceneStep()) : std::nullopt; }, .draws = &Runs });
+		Sections::SetScene({ .step = [] { return Installed() ? std::optional(Scene::FrameView::Get().SceneStep()) : std::nullopt; }, .draws = &Installed });
 		Sections::AddToEnvironment(&FillEnvironment);
 		Sections::AddToFeatures([](json& a_json) { a_json["dclfIntegrations"] = Integrations::StatusLines(); });
 		Capture::SetThread(Capture::Thread::SceneLane, &PostToSceneLane);
@@ -756,7 +748,7 @@ namespace DCLF::CaptureSections
 		});
 
 		// The mesh check adds the object picture to the anchor frame, which frame/contents takes before these begin.
-		Diagnostics::MeshCapture::Install(&Runs);
+		Diagnostics::MeshCapture::Install(&Installed);
 		Capture::Register({ .name = "screen/", .stage = Stage::Contents, .order = 0 }, std::make_unique<ScreenBuffers>());
 		Capture::Register({ .name = "mesh/", .stage = Stage::Contents, .perturbs = Perturbs::Yes, .deadline = 60s, .order = 10 }, std::make_unique<Meshes>());
 		Capture::Register({ .name = "pass-stats.csv", .stage = Stage::Contents, .perturbs = Perturbs::Yes, .order = 20 }, std::make_unique<PassStatistics>());

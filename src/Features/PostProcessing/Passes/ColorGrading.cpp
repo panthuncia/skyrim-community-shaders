@@ -51,14 +51,7 @@ namespace PostChain
 		/** @brief The graph texture of a loaded LUT. */
 		std::shared_ptr<GraphResources::Texture3D> MakeExternalLut(const ColorGrading::LutVolume& a_volume, std::uint64_t a_version)
 		{
-			D3D11_TEXTURE3D_DESC desc{};
-			desc.Width = a_volume.width;
-			desc.Height = a_volume.height;
-			desc.Depth = a_volume.depth;
-			desc.MipLevels = 1;
-			desc.Format = a_volume.format;
-			desc.Usage = D3D11_USAGE_DEFAULT;
-			desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+			CD3D11_TEXTURE3D_DESC desc(a_volume.format, a_volume.width, a_volume.height, a_volume.depth, 1);
 			auto twin = std::make_shared<GraphResources::Texture3D>(desc, std::format("PostProcessing::ColorGrading::ExternalLUT{}", a_version),
 				GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
 			std::vector<GraphResources::SubresourceData> slices(a_volume.depth);
@@ -218,12 +211,7 @@ namespace PostChain
 				(void)a_dependencies;
 				lut = DeclareTexture3D("PostProcessing::ColorGrading::LUT", DependsOn(), [](const Inputs&) {
 						const UINT size = ColorGrading::LUTDim;
-						D3D11_TEXTURE3D_DESC desc{};
-						desc.Width = desc.Height = desc.Depth = size;
-						desc.MipLevels = 1;
-						desc.Format = kFormat;
-						desc.Usage = D3D11_USAGE_DEFAULT;
-						desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+						CD3D11_TEXTURE3D_DESC desc(kFormat, size, size, size, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 						return desc; }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent }, ExistsWhen(a_feature.enabled));
 			}
 

@@ -2,6 +2,7 @@
 
 #include "Feature.h"
 #include "I18n/I18n.h"
+#include "Utils/Setting.h"
 #include "Vram/Target.h"
 
 /**
@@ -16,6 +17,9 @@
  */
 struct VRAMBudget : Feature
 {
+	/** @brief Binds the threshold, which the menu writes and the controller reads. */
+	VRAMBudget();
+
 	virtual inline std::string GetName() override { return "VRAM Budget"; }
 	virtual std::string GetDisplayName() override { return T("feature.vram_budget.name", "VRAM Budget"); }
 	virtual inline std::string GetShortName() override { return "VRAMBudget"; }
@@ -38,9 +42,6 @@ struct VRAMBudget : Feature
 	virtual void SaveSettings(json& o_json) override;
 	virtual void RestoreDefaultSettings() override;
 
-	/** @brief Passes the threshold to the shared target and to DXVK's defragmentation. */
-	virtual void EarlyPrepass() override;
-
 	/** @brief Hooks Main::Update's frame-job wait, after which the controller runs. */
 	virtual void PostPostLoad() override;
 
@@ -49,7 +50,7 @@ struct VRAMBudget : Feature
 
 	struct Settings
 	{
-		float ThresholdPercent = org::services::memory::BudgetTarget::kDefaultPercent;  // Share of the driver's VRAM budget to keep to: Vram/Target.h. At 100, cells are never unloaded.
+		CS::Setting<float> ThresholdPercent = org::services::memory::BudgetTarget::kDefaultPercent;  // Share of the driver's VRAM budget to keep to: Vram/Target.h. At 100, cells are never unloaded.
 	};
 
 	Settings settings;
@@ -102,7 +103,6 @@ private:
 
 	// The controller (main thread).
 	std::int64_t nextTick = 0;  // steady_clock ticks
-	bool threadLogged = false;
 	enum class Phase
 	{
 		kIdle,
@@ -112,7 +112,8 @@ private:
 	Phase phase = Phase::kIdle;
 	std::int64_t phaseEnd = 0;
 	double stepUsageMiB = 0.0;
-	double stepExcessMiB = 0.0;  // how far the step's usage was over the target
+	double stepAimMiB = 0.0;     // what the step was to free: the usage over the target, or its cells' share of it
+	RE::FormID stepSpace = 0;    // the interior the step was taken in; 0 outside
 	std::int64_t hold = 0;       // the wait after the last step that did not pay, doubled by each further one; 0 after one that paid
 	std::int64_t holdUntil = 0;  // steady_clock ticks: no step before this
 	std::uint32_t stepCells = 0;

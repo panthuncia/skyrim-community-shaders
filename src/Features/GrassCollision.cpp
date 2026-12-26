@@ -55,7 +55,7 @@ namespace
 	};
 
 	/**
-	* @brief The actors' collision bodies, kept across reads: a walk of an actor's whole 3D takes about 15 us, and its bodies rarely
+	* @brief The actors' collision bodies, kept across reads: a walk of an actor's whole 3D is slow, and its bodies rarely
 	* change.
 	*/
 	struct BodyCache
@@ -225,6 +225,9 @@ namespace
 		const std::uint32_t key = a_actor.GetFormID();
 		auto& shard = published.shards[(key * 2654435761u >> 16) % PublishedBodies::kShards];
 		std::scoped_lock guard(shard.lock);
+		// The capture clears it, then prunes each shard once: bodies added after that would stay.
+		if (!published.on.load(std::memory_order_relaxed))
+			return false;
 		++shard.cache.reads;
 		Centres(BodiesOf(shard.cache, key, root, published.step.load(std::memory_order_relaxed)), a_out);
 		return true;
@@ -466,7 +469,7 @@ void GrassCollision::Capture(Snapshot::Builder& a_builder)
 		return;
 	Block block{};
 	const auto& camera = a_builder.GameCamera();
-	// The adopted value: the menu may write the setting on another thread once rendering moves off the game thread.
+	// The adopted value: the menu writes the setting on the render thread.
 	auto& published = Published();
 	if (!self.settings.EnableGrassCollision.Adopted() || !camera.valid) {
 		if (published.on.exchange(false, std::memory_order_relaxed))
@@ -716,8 +719,7 @@ GrassCollision::PerFrame GrassCollision::NextPerFrame(const RE::NiPoint3& a_eye,
 	PerFrame perFrameData{};
 
 	auto eyePosNI = a_eye;
-	if (!std::exchange(hasPrevEye, true))
-		prevEyePos = eyePosNI;
+	const float previousEyeZ = updated ? updated->eyeZ : eyePosNI.z;
 
 	auto eyePos = float2{ eyePosNI.x, eyePosNI.y };
 
@@ -730,8 +732,11 @@ GrassCollision::PerFrame GrassCollision::NextPerFrame(const RE::NiPoint3& a_eye,
 	cellID = float2{ round(cellID.x), round(cellID.y) };
 	auto cellOrigin = cellID * cellSize;
 
-	float2 cellIDDiff = prevCellID - cellID;
-	prevCellID = cellID;
+	staged = { cellID, eyePosNI.z };
+	// A move of the whole texture or more leaves no cell valid, which the shader sees in a margin of its size.
+	const float dims = static_cast<float>(textureArrayDims);
+	const float2 cellIDDiff = updated ? updated->cellID - cellID : float2{ dims, dims };
+	const bool left = std::abs(cellIDDiff.x) >= dims || std::abs(cellIDDiff.y) >= dims;
 
 	perFrameData.PosOffset = cellOrigin - eyePos;
 
@@ -740,17 +745,23 @@ GrassCollision::PerFrame GrassCollision::NextPerFrame(const RE::NiPoint3& a_eye,
 		((int)cellID.y - textureArrayDims / 2) % textureArrayDims
 	};
 
-	perFrameData.ValidMargin = { (int)cellIDDiff.x, (int)cellIDDiff.y };
+	perFrameData.ValidMargin = left ? DirectX::XMINT2(static_cast<int>(textureArrayDims), static_cast<int>(textureArrayDims)) : DirectX::XMINT2((int)cellIDDiff.x, (int)cellIDDiff.y);
 
 	// The grass springs back in game time (0 while paused), stepped once per new snapshot: a repeat holds it.
-	perFrameData.TimeDelta = Snapshot::StepOnce(steppedSnapshot);
+	unspentTime += Snapshot::StepOnce(steppedSnapshot);
+	perFrameData.TimeDelta = unspentTime;
 
-	perFrameData.CameraHeightDelta = prevEyePos.z - eyePosNI.z;
+	perFrameData.CameraHeightDelta = previousEyeZ - eyePosNI.z;
 
 	perFrameData.BoundingBoxCount = std::min((uint)a_block.boxes.size(), MAX_BOUNDING_BOXES);
 
-	prevEyePos = eyePosNI;
 	return perFrameData;
+}
+
+void GrassCollision::NoteUpdated()
+{
+	updated = staged;
+	unspentTime = 0.0f;
 }
 
 void GrassCollision::LoadSettings(json& o_json)
@@ -813,7 +824,7 @@ void GrassCollision::EarlyPrepass()
 	graph.Stage({ .perFrame = std::as_bytes(std::span(&perFrameData, 1)),
 		.boxes = std::as_bytes(std::span(block.boxes.data(), perFrameData.BoundingBoxCount)),
 		.instances = std::as_bytes(std::span(block.collisions.data(), perFrameData.BoundingBoxCount ? collisions : 0)),
-		.enabled = settings.EnableGrassCollision });
+		.enabled = settings.EnableGrassCollision.Adopted() });
 
 	// DCLF's grass reads these at the depth commit, later on this thread. They place the texture's cells, so DCLF must draw with this
 	// frame's values: they are published every frame. A draw with an older frame's values reads each cell where the eye was then, and

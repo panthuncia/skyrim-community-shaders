@@ -27,8 +27,8 @@ public:
 	void Discover();
 
 	/**
-	 * @brief Loads the current land worldspace's DDS if it differs from the cached map.
-	 * Callers use GetLoadGeneration() to detect reloads. A failed load is retried once
+	 * @brief Loads the current land worldspace's DDS if it differs from the cached map. The file is read off the
+	 * render thread, and the first call after the read takes it. Callers use GetLoadGeneration() to detect reloads. A failed load is retried once
 	 * per entry into its worldspace.
 	 */
 	void LoadForCurrentWorldspace();
@@ -64,6 +64,7 @@ private:
 	void ParseHeightmapPath(std::filesystem::path p, bool xlodgen_style);
 
 	bool discovered = false;
+	bool reading = false;  // A file's read is posted, and its result not taken yet.
 	uint32_t loadGeneration = 0;
 	std::string lastWorldspace;  // Land worldspace at the previous load call; empty in interiors.
 	std::unordered_map<std::string, Metadata> heightmaps;

@@ -14,6 +14,7 @@
 #include "Utils/Zones.h"
 
 #include "Deferred.h"
+#include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"
@@ -75,23 +76,11 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 			std::array<float, 4> port{};  // NiRect<float>: left, right, top, bottom
 		};
 
-		/** @brief The reflection cube's face size, read again only when the engine's cube texture changes. */
+		/** @brief The reflection cube's face size. */
 		std::array<std::uint32_t, 2> CubeSize()
 		{
-			static ID3D11Texture2D* texture = nullptr;
-			static std::array<std::uint32_t, 2> size{};
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-			auto* next = renderer ? ::RenderGraph::Engine::Tripwire::Unwrap(renderer->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS].texture) : nullptr;
-			if (next != texture) {
-				texture = next;
-				size = {};
-				if (texture) {
-					D3D11_TEXTURE2D_DESC desc{};
-					texture->GetDesc(&desc);
-					size = { desc.Width, desc.Height };
-				}
-			}
-			return size;
+			const auto shape = ::RenderGraph::Engine::Targets::AdoptedShape(::RenderGraph::Engine::Targets::Cubemap(RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS));
+			return { shape.width, shape.height };
 		}
 
 		/**
@@ -194,7 +183,7 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 				ClearFace(a_face, a_clear);
 			else if (!Sky::SubmitFace(std::move(run), inputs))
 				++faceStats.submitFailed;
-			faceOriented(camera, a_face);
+			faceOriented(camera, a_face, true);
 			globals::deferred->EndReflectionFace();
 			++faceStats.drawn;
 			faceStats.noSky += cleared ? 1u : 0u;
@@ -296,10 +285,10 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 				const std::uint32_t missing = (kLodRoots | kTreeRoot) & ~owned;
 				if (missing & ~(LoadHold::Active() ? failed : waiting))
 					LoadHold::NoteUndrawable(LoadHold::View::Reflection, fmt::format("reflection face {}: {}", face.face, faceStats.leftWhy));
-				// The face is still the view's: the view's coverage starts from its camera.
+				// The view still learns its targets from the face: its coverage starts from them.
 				ShadowCameras::Camera camera;
 				(void)FaceViewOf(view, face.face, CubeSize(), camera);
-				faceOriented(camera, face.face);
+				faceOriented(camera, face.face, false);
 				continue;
 			}
 			if (DrawFace(view, face.face, face.clear, face.noSky))

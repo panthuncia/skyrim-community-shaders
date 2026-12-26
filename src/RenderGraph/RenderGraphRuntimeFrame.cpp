@@ -3,8 +3,10 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
+#include "RenderGraph/DeviceFeatures.h"
 #include "RenderGraph/Frame/RevisionRecordings.h"
 #include "RenderGraphRuntimeInternal.h"
+#include "ScheduleWindow.h"
 #include "StallProbe.h"
 #include "Vram/BlockTrim.h"
 #include "Vram/Target.h"
@@ -37,9 +39,34 @@ void RenderGraphRuntime::ServiceFrameEnd()
 
 void RenderGraphRuntime::OnRendererBegin()
 {
+	auto& runtime = Get();
+	const bool owner = FrameAnchors::IsRenderOwner();
+	if (owner && runtime.impl && runtime.impl->host)
+		runtime.impl->NoteFrameEnded(RenderGraph::FrameClock::BeginFrame());
 	const auto frame = RenderGraph::FrameClock::clock.Begin();
-	if (FrameAnchors::IsRenderOwner())
-		Get().NoteFrameBegin(frame);
+	if (owner)
+		runtime.NoteFrameBegin(frame);
+}
+
+void RenderGraphRuntime::Impl::NoteFrameEnded(std::uint64_t a_frame)
+{
+	const std::uint64_t submissions = host->SubmissionsMade();
+	// Frames that another thread began have no entry yet.
+	for (auto frame = endedFrame.load(std::memory_order_relaxed) + 1; frame <= a_frame; ++frame)
+		endedSubmissions[frame % endedSubmissions.size()].store(submissions, std::memory_order_relaxed);
+	endedFrame.store(a_frame, std::memory_order_release);
+	// They may have retired already, and an idle host reports nothing more.
+	AdvanceGpuCompleted();
+}
+
+void RenderGraphRuntime::Impl::AdvanceGpuCompleted()
+{
+	const std::uint64_t ended = endedFrame.load(std::memory_order_acquire);
+	const std::uint64_t retired = retiredSubmissions.load(std::memory_order_acquire);
+	auto frame = RenderGraph::FrameClock::GpuCompleted();
+	while (frame < ended && endedSubmissions[(frame + 1) % endedSubmissions.size()].load(std::memory_order_relaxed) <= retired)
+		++frame;
+	RenderGraphRuntime::NoteGpuCompleted(frame);
 }
 
 void RenderGraphRuntime::NoteGpuCompleted(std::uint64_t a_frame)
@@ -49,14 +76,6 @@ void RenderGraphRuntime::NoteGpuCompleted(std::uint64_t a_frame)
 
 namespace
 {
-	/**
-	 * @brief Times the kept recordings per pass while the profiler has a consumer (the performance overlay, DevBench, a test) or a
-	 * diagnostic capture times epochs (BeginCaptureTiming). Most epochs are kept recordings, and
-	 * those record timestamps only in that mode, so without it the overlay listed no render graph pass. Back to the startup mode
-	 * once both have been idle a while. A switch builds nothing: the stages and the scene revision record again, and the frames run
-	 * the recordings they have until then. A capture overrides CS_ORG_RECORDING_TIMESTAMPS; the profiler
-	 * does not.
-	 */
 	/**
 	 * @brief Sets the kept recordings' timestamp mode, and keeps ORG's shared pass-timing pools only while some mode is on.
 	 * Those pools hold two queries per pass per run lease (about 800k), and while the mode is Off nothing reads them.
@@ -70,6 +89,14 @@ namespace
 		a_state.host->SetRecordingTimestampMode(a_mode, org::RecordingTimestampSwitch::RecordAgain);
 	}
 
+	/**
+	 * @brief Times the kept recordings per pass while the profiler has a consumer (such as the performance overlay), a
+	 * diagnostic capture times epochs (BeginCaptureTiming) or a timestamp trace collects them. Most epochs are kept recordings, and
+	 * those record timestamps only in that mode, so without it the overlay lists no render graph pass. Back to the startup mode
+	 * once all have been idle a while. A switch builds nothing: the stages and the scene revision record again, and the frames run
+	 * the recordings they have until then. A capture and a trace override CS_ORG_RECORDING_TIMESTAMPS;
+	 * the profiler does not.
+	 */
 	template <class State>
 	void FollowProfilerTimestamps(State& a_state)
 	{
@@ -77,25 +104,29 @@ namespace
 			return;
 		const bool capture = a_state.captureTiming.load(std::memory_order_relaxed);
 		const bool profiler = !a_state.timestampModeForced && globals::profiler && globals::profiler->IsActive();
-		if (!capture && !profiler && !a_state.profilerTimestamps)
+		const bool trace = GpuCounters::Timestamps::Collecting();
+		const bool wanted = capture || trace || profiler;
+		if (!wanted && !a_state.profilerTimestamps)
 			return;
 		constexpr std::uint32_t kIdleFrames = 300;
-		if (capture || profiler) {
+		if (wanted) {
 			a_state.profilerIdleFrames = 0;
 			if (!a_state.profilerTimestamps) {
 				a_state.profilerTimestamps = true;
 				SetTimestampMode(a_state, org::RecordingTimestampMode::Passes);
-				logger::info("[ORG] {}: the kept recordings record a timestamp per pass", capture ? "a diagnostic capture times epochs" : "the profiler is in use");
+				logger::info("[ORG] {}: the kept recordings record a timestamp per pass", capture ? "a diagnostic capture times epochs" :
+																						  trace   ? "a timestamp trace collects them" :
+																									"the profiler is in use");
 				// Only epochs submitted from here count toward the capture's readiness.
 				if (capture && globals::state)
 					a_state.captureFromRenderFrame = globals::state->frameCountAtomic.load(std::memory_order_relaxed);
 			}
 			return;
 		}
-		if (a_state.profilerTimestamps && ++a_state.profilerIdleFrames > kIdleFrames) {
+		if (++a_state.profilerIdleFrames > kIdleFrames) {
 			a_state.profilerTimestamps = false;
 			SetTimestampMode(a_state, a_state.startupTimestampMode);
-			logger::info("[ORG] the profiler and the diagnostic capture are idle: the kept recordings' timestamps go back to the startup mode");
+			logger::info("[ORG] the profiler, the diagnostic capture and the traces are idle: the kept recordings' timestamps go back to the startup mode");
 		}
 	}
 }
@@ -124,7 +155,7 @@ void RenderGraphRuntime::NoteFrameBegin(std::uint64_t a_frame)
 		if (state.aheadCounts[i])
 			counts += fmt::format("{}{}{}: {}", counts.empty() ? "" : ", ", i, i + 1 == state.aheadCounts.size() ? "+" : "", state.aheadCounts[i]);
 	logger::info(
-		"[ORG] pacing: Begin ahead of the GPU's last completed epoch, last {} frames: peak {} frames (session {}), by distance {}; published copies "
+		"[ORG] pacing: Begin ahead of the GPU's last completed frame, last {} frames: peak {} frames (session {}), by distance {}; published copies "
 		"per frame slot {}",
 		state.aheadFrames, state.aheadPeak, state.aheadPeakSession, counts, kGameFramesInFlight);
 	state.aheadCounts.fill(0);
@@ -203,6 +234,7 @@ void RenderGraphRuntime::SealPresented()
 		SealHost(*impl->host);
 		// The holders of moved buffers' device addresses follow the commit before anything is made for the next frame.
 		RenderGraph::Relocation::FollowBufferMoves();
+		RenderGraphSchedule::Service();
 	}
 	// After the seal's relocation commit: native records follow what moved, and the mover runs.
 	if (impl && impl->host && FrameAnchors::IsRenderOwner()) {
@@ -221,8 +253,9 @@ void RenderGraphRuntime::SealPresented()
 	// Empty allocator blocks go back to the driver over the video memory target.
 	if (impl && impl->host && FrameAnchors::IsRenderOwner())
 		Vram::BlockTrim::AtFrameEnd();
-	// Every stage committed and the present sent the frame's work on, so this release is outside every stage window.
-	if (impl) {
+	// Every stage committed and the present sent the frame's work on, so this release is outside every stage window. The list of releases
+	// is the render owner's.
+	if (impl && FrameAnchors::IsRenderOwner()) {
 		auto released = std::make_shared<std::vector<std::shared_ptr<const void>>>();
 		{
 			const std::lock_guard lock(impl->frameEndLock);
@@ -231,23 +264,18 @@ void RenderGraphRuntime::SealPresented()
 		if (!released->empty())
 			ReleaseAfterGpu(std::move(released));
 	}
+	// DCLF's payload, view batches and frame values are built on the uploader's own queue. Without one it cannot draw, and nothing
+	// else draws the world. The host has its uploader once it built a graph.
+	static bool s_uploadsChecked = false;
+	if (impl && impl->host && !s_uploadsChecked)
+		if (const auto uploads = impl->host->RetainUploads()) {
+			s_uploadsChecked = true;
+			if (!uploads->HasDedicatedStreamingQueue())
+				RenderGraph::DeviceCreationFailed(Describe().name, "it has no queue of its own for uploads");
+		}
 	// Logs the host's runs in flight every 600 presents, so a run that never retires shows early.
 	if (impl && impl->host) {
 		static std::uint64_t s_presents = 0;
-		// Once: what DCLF's frame values need (FrameValues::Available), the frame-wait timeline and a streaming queue of the uploader's own.
-		if (s_presents == 0) {
-			const auto uploads = impl->host->RetainUploads();
-			const bool dedicated = uploads && uploads->HasDedicatedStreamingQueue();
-			logger::info("[ORG native] frame values: frame-wait timeline {}, the uploader's own streaming queue {}", impl->frameWaitTimeline != nullptr, dedicated);
-			// DCLF's payload, view batches and frame values are built on the uploader's own queue. Without one DCLF never draws, and
-			// nothing else draws the world.
-			if (!dedicated || !impl->frameWaitTimeline) {
-				logger::error(
-					"[ORG native] the uploader has no queue of its own or there is no frame-wait timeline: Drawcall Limit Fix cannot draw, "
-					"so the world stays empty. The device's queue families are in the CreateVulkanDevice lines above");
-				RenderGraph::Frame::Driver::RaiseViolationWarning("no upload queue for Drawcall Limit Fix");
-			}
-		}
 		if (++s_presents % 600 == 0) {
 			logger::info("[ORG native] host state after {} presents: {}", s_presents, impl->host->DescribeAsyncState());
 			const auto logs = org::capture::Statistics();
@@ -258,10 +286,7 @@ void RenderGraphRuntime::SealPresented()
 	// The build point for frames DCLF does not run. Render owner only, since a loading screen's thread presents too.
 	// DCLF's finished builds are staged here like at any poll. They attach with a snapshot at a Begin.
 	if (impl && impl->builds && IsActive() && FrameAnchors::IsRenderOwner()) {
-		if (buildPoints == buildPointsAtSeal)
-			++buildPoints;
 		(void)GuardedBuild([&] { return impl->builds->Poll("frame end"); });
-		buildPointsAtSeal = buildPoints;
 		impl->builds->NoteFrameEnd();
 	}
 }

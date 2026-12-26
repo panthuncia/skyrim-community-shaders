@@ -1,11 +1,9 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "RenderGraph/Native/Native.h"
 #include "Snapshot/EngineReads.h"
 #include "VolumetricShadowsPasses.h"
 
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
@@ -18,7 +16,6 @@
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "State.h"
-#include "Utils/Switches.h"
 
 #include <Render/OwnedDescriptorBinding.h>
 #include <Resources/ExternalTextureResource.h>
@@ -104,15 +101,7 @@ namespace
 
 	D3D11_TEXTURE2D_DESC CopyDesc()
 	{
-		D3D11_TEXTURE2D_DESC desc{};
-		desc.Width = kCopySize;
-		desc.Height = kCopySize;
-		desc.MipLevels = kMips;
-		desc.ArraySize = 1;
-		desc.Format = DXGI_FORMAT_R16G16_UNORM;
-		desc.SampleDesc.Count = 1;
-		desc.Usage = D3D11_USAGE_DEFAULT;
-		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+		CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R16G16_UNORM, kCopySize, kCopySize, 1, kMips, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 		return desc;
 	}
 
@@ -207,11 +196,8 @@ namespace
 struct VolumetricShadowsPasses::Impl
 {
 	std::shared_ptr<Resources> resources;
-	// Whether the key last evaluated imported the cascades.
-	std::shared_ptr<bool> imported = std::make_shared<bool>(false);
 	// Declared at Setup and kept. New inputs are a new registration, switched in by a frame revision.
 	RenderGraph::Frame::DeclaredClient client;
-	bool inputChecked = false;
 };
 
 VolumetricShadowsPasses::VolumetricShadowsPasses() = default;
@@ -242,14 +228,9 @@ void VolumetricShadowsPasses::Setup()
 	state->resources = resources;
 	// The client follows the engine's cascades (one event a session, when the engine's targets are made). Its first evaluation is
 	// at the next revision.
-	auto imported = state->imported;
 	state->client = RenderGraph::Frame::DeclareClient<CascadeInputs>(
 		kClientId, RenderGraph::Frame::DependsOn(RenderGraph::Frame::Vars::ShadowCascades()),
-		[imported](const RenderGraph::Frame::Inputs& a_values) -> std::optional<CascadeInputs> {
-			auto inputs = CascadesAt(a_values);
-			*imported = static_cast<bool>(inputs.cascades);
-			return inputs;
-		},
+		[](const RenderGraph::Frame::Inputs& a_values) -> std::optional<CascadeInputs> { return CascadesAt(a_values); },
 		[resources](const CascadeInputs& a_inputs, FrameAnchors::ClientDesc& a_client) { return MakeClient(resources, a_inputs, a_client); });
 	// DCLF's colour passes read it by name, ordered after the blurs. Published once, for the session.
 	PublishedResources::Publish(*resources->shadowCopy);
@@ -258,28 +239,4 @@ void VolumetricShadowsPasses::Setup()
 		"[ORG] Volumetric Shadows runs on the render graph at EarlyPrepass (temporary aliasable {}); its client follows the "
 		"frame revisions",
 		resources->blurTemp->Aliasable());
-}
-
-void VolumetricShadowsPasses::UpdateImports()
-{
-	if (!IsActive() || !*impl->imported)
-		return;
-	// The engine makes its shadow maps once a session, so a lost map is an error, not a change to follow.
-	if (!CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils[kCascades].depthSRV)
-		Fatal("the engine's cascade shadow map could no longer be imported");
-}
-
-void VolumetricShadowsPasses::CheckShadowMaskInput(ID3D11ShaderResourceView* a_shadowMap)
-{
-	if (!IsActive() || impl->inputChecked || !a_shadowMap)
-		return;
-	impl->inputChecked = true;
-	// Either may be a tripwire handle, so compare what they wrap.
-	using RenderGraph::Engine::Tripwire::Unwrap;
-	auto* expected = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils[kCascades].depthSRV;
-	if (Unwrap(a_shadowMap) == Unwrap(expected)) {
-		logger::info("[ORG] Volumetric Shadows: the shadow mask's t4 is the engine's cascade map, as the passes read it");
-		return;
-	}
-	Fatal("the shadow mask's t4 is not the cascade map the passes read");
 }

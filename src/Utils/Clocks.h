@@ -1,5 +1,7 @@
 #pragma once
 
+#include <Windows.h>
+
 #include <chrono>
 #include <cstdint>
 
@@ -19,6 +21,20 @@ namespace Util
 		::QueryPerformanceCounter(&t);
 		return t.QuadPart;
 	}
+
+	/** @brief A span of ClockTicks in milliseconds. */
+	inline double TicksToMs(std::int64_t a_ticks) noexcept
+	{
+		static const double msPerTick = [] {
+			LARGE_INTEGER frequency{};
+			::QueryPerformanceFrequency(&frequency);
+			return 1000.0 / static_cast<double>(frequency.QuadPart);
+		}();
+		return static_cast<double>(a_ticks) * msPerTick;
+	}
+
+	/** @brief Sleeps the calling thread until a_deadline, to the precision of a spin. */
+	void SleepUntil(std::chrono::steady_clock::time_point a_deadline);
 
 	/** @brief The calling thread's CPU cycles (QueryThreadCycleTime). */
 	inline std::int64_t ThreadCycles() noexcept

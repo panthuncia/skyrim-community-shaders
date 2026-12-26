@@ -25,7 +25,7 @@ namespace DCLF::Features::Shadows::Native
 	void SelectCasters();
 
 	/**
-	 * @brief Render side, in place of Main::RenderShadowMaps: each kept light's native shadow maps, from the adopted light set. A light
+	 * @brief Render side, in place of Main::RenderShadowMaps: each kept light's shadow maps, from the adopted light set. A light
 	 * whose views DCLF cannot draw casts no shadow; nothing reaches the engine's Render.
 	 */
 	void RenderShadowMaps();
@@ -55,7 +55,7 @@ namespace DCLF::Features::Shadows::Native
 	void FocusHost(RE::BSShadowLight& a_light, const RE::NiCamera& a_worldCamera);
 
 	/** @brief A kept local light: its shadowLightsAccum slot, mask index, scissor rectangle, Accumulate bookkeeping and lens flare. */
-	void KeepLocal(RE::BSShadowLight& a_light, const RE::NiCamera& a_worldCamera, std::uint32_t a_kept);
+	void KeepLocal(RE::BSShadowLight& a_light, const RE::NiCamera& a_worldCamera);
 
 	/**
 	 * @brief After the selection, the engine's UpdateLight on each light KeepLocal kept, as CalculateActiveShadowCasterLights does:

@@ -107,7 +107,7 @@ void VoxelCloudManager::LoadInstances()
 	noiseVoxel = nullptr;
 	noiseAttempted = false;
 	lightingValid = false;
-	active.clear();
+	clouds.active.clear();
 	bindings.fill(nullptr);
 	key.clear();
 	error.clear();
@@ -177,9 +177,10 @@ void VoxelCloudManager::Update(const SceneBlend& selection, const std::string& w
 	if (key == nextKey)
 		return;
 	key = nextKey;
-	active.clear();
-	bindings.fill(nullptr);
-	altitude = float2{};
+	clouds.active.clear();
+	const auto previousBindings = std::exchange(bindings, {});
+	const auto previousLighting = lighting;
+	clouds.altitude = float2{};
 	if (!enabled)
 		return;
 	// Merge identical placements shared by scene endpoints. Their weights should
@@ -221,7 +222,7 @@ void VoxelCloudManager::Update(const SceneBlend& selection, const std::string& w
 			error = "At most 8 different voxel cloud assets can be visible across scene transition endpoints";
 			continue;
 		}
-		if (active.size() >= D3D11_REQ_TEXTURE2D_ARRAY_AXIS_DIMENSION / 32u) {
+		if (clouds.active.size() >= D3D11_REQ_TEXTURE2D_ARRAY_AXIS_DIMENSION / 32u) {
 			error = "Voxel cloud lighting supports at most 64 simultaneous placements";
 			break;
 		}
@@ -254,25 +255,27 @@ void VoxelCloudManager::Update(const SceneBlend& selection, const std::string& w
 			.noise = { frequency, noiseMips ? 1.f / mipDistance : 0.f, adjustmentDistance, 0.f }
 		};
 		const auto half = HalfBounds(cloud);
-		if (active.empty())
-			altitude = float2{ placement.center.z - half.z, placement.center.z + half.z };
+		if (clouds.active.empty())
+			clouds.altitude = float2{ placement.center.z - half.z, placement.center.z + half.z };
 		else {
-			altitude.x = std::min(altitude.x, placement.center.z - half.z);
-			altitude.y = std::max(altitude.y, placement.center.z + half.z);
+			clouds.altitude.x = std::min(clouds.altitude.x, placement.center.z - half.z);
+			clouds.altitude.y = std::max(clouds.altitude.y, placement.center.z + half.z);
 		}
-		active.push_back(cloud);
+		clouds.active.push_back(cloud);
 	}
-	if (active.empty())
+	if (clouds.active.empty())
 		return;
 	// The lighting cache exists before the first cloud pass, which reads it as an input.
 	EnsureLighting();
+	if (bindings != previousBindings || lighting != previousLighting)
+		++mapSet;
 }
 
-std::optional<std::array<uint32_t, 2>> VoxelCloudManager::PlanLighting(float3 direction)
+std::optional<std::array<uint32_t, 2>> VoxelCloudManager::PlanLighting(const VoxelCloudSet& drawn, float3 direction)
 {
-	if (active.empty())
+	if (drawn.active.empty())
 		return std::nullopt;
-	auto geometry = active;
+	auto geometry = drawn.active;
 	for (auto& cloud : geometry) {
 		// The cached integral is in local UVW under a directional light. Moving
 		// the placement cannot change it; density and fade are applied at lookup.
@@ -283,7 +286,7 @@ std::optional<std::array<uint32_t, 2>> VoxelCloudManager::PlanLighting(float3 di
 	const bool changed = geometry.size() != lightingGeometry.size() ||
 	                     std::memcmp(geometry.data(), lightingGeometry.data(), geometry.size() * sizeof(VoxelCloudData)) != 0;
 	// A new array size is a new lighting texture, whose contents are not valid yet.
-	const uint32_t slices = Count() * 32u;
+	const uint32_t slices = drawn.Count() * 32u;
 	if (plannedSlices != slices) {
 		plannedSlices = slices;
 		lightingValid = false;
@@ -307,9 +310,9 @@ std::optional<std::array<uint32_t, 2>> VoxelCloudManager::PlanLighting(float3 di
 
 void VoxelCloudManager::EnsureLighting()
 {
-	if (active.empty())
+	if (clouds.active.empty())
 		return;
-	const UINT slices = Count() * 32u;
+	const UINT slices = clouds.Count() * 32u;
 	if (!lighting || lighting->Desc().ArraySize != slices) {
 		D3D11_TEXTURE2D_DESC desc{};
 		desc.Width = desc.Height = 256;
@@ -323,7 +326,7 @@ void VoxelCloudManager::EnsureLighting()
 	}
 }
 
-Util::ScreenRect VoxelCloudManager::ScreenRect(float bottomZ, uint32_t width, uint32_t height) const
+Util::ScreenRect VoxelCloudSet::ScreenRect(float bottomZ, uint32_t width, uint32_t height) const
 {
 	if (active.empty())
 		return {};

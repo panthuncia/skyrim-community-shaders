@@ -1,34 +1,15 @@
 #ifndef __TREE_WIND_HLSLI__
 #define __TREE_WIND_HLSLI__
 
-// Wind sway for tree LOD. The Tree Wind feature binds the wind buffer for every Lighting and Utility
-// draw, with Params.z set only while it draws a DynDOLOD tree LOD shape, and for every standard tree LOD
-// (DistantTree) draw. Drawcall Limit Fix's draws define TREE_WIND_ROWS and fill the block themselves; its
-// Lighting draws also define TREE_WIND_BEND_ROW, which reads an object LOD tree shape's bend data.
+// Wind sway for tree LOD. The draws fill the block below from their draw row or the tree LOD wind buffer before any use.
+// Lighting's draws also define TREE_WIND_BEND_ROW, which reads an object LOD tree shape's bend data.
 namespace TreeWind
 {
-#if defined(TREE_WIND_ROWS)
-	// Drawcall Limit Fix binds no b3: its draws fill these from their draw row or the tree LOD wind buffer before any use.
-	static float4 Wind;
-	static float4 Params;
-	static float4 Shape;
-	static float4 Detail;
-	static float4 Gusts;
-#else
-	cbuffer TreeWindCB : register(b3)
-	{
-		float4 Wind;    // phase, previous phase, wind speed 0-1, wind angle (radians)
-		float4 Params;  // amplitude, near distance, enabled, unused
-		float4 Shape;   // bend exponent, use bend weights, flutter strength, per-tree phase spread
-		float4 Detail;  // flutter share, flutter speed, near scale, near ramp end
-		float4 Gusts;   // gust strength, gust rarity, unused, unused
-	};
-#endif
-
-#if !defined(TREE_WIND_ROWS)
-	Buffer<uint4> BendRows : register(t120);
-#	define TREE_WIND_BEND_ROW(a_row) BendRows[a_row]
-#endif
+	static float4 Wind;    // phase, previous phase, wind speed 0-1, wind angle (radians)
+	static float4 Params;  // amplitude, near distance, enabled, unused
+	static float4 Shape;   // bend exponent, use bend weights, flutter strength, per-tree phase spread
+	static float4 Detail;  // flutter share, flutter speed, near scale, near ramp end
+	static float4 Gusts;   // gust strength, gust rarity, unused, unused
 
 	bool IsEnabled()
 	{

@@ -1,7 +1,6 @@
 #define PHYSICAL_LENS_PLAN_BAKE 1
 #include "PostProcessing/PhysicalLensFlare/flare.cs.hlsl"
 PHYSICAL_LENS_PLANNING_RESOURCES(ORG_RESOURCE)
-static const uint PlanningGridCap = Grid;
 
 float PlanAngle(float2 uv)
 {
@@ -84,8 +83,8 @@ void BakePlan(uint path, uint row, uint lane)
 	job.Bounds = ExpandedBounds;
 	float2 footprint = abs(Paths[job.PathIndex].SensorMap.x) * (job.Bounds.zw - job.Bounds.xy) / float2(SensorWidth, SensorHeight) * float2(OutputWidth, OutputHeight);
 	uint grid = PupilRadius > 9 || max(footprint.x, footprint.y) > 96 ? 17 : 15;
-	if (PlanningGridCap > 33)
-		grid = PlanningGridCap;
+	if (Grid > 33)
+		grid = Grid;
 	// Importance probes use uncoated throughput: a green AR cancellation must
 	// not undersample a pupil that still transmits red/blue ghosts. Adjacent
 	// bands share the same geometry and sample positions.
@@ -138,7 +137,7 @@ void BakePlan(uint path, uint row, uint lane)
 		// Small two-cell steps avoid replacing a whole third of the lattice at a
 		// single threshold while the source moves. All levels retain a center ray.
 		uint cells = (uint)clamp(2 * ceil(desired * .5), 16, 32);
-		grid = PlanningGridCap > 33 ? PlanningGridCap : min(cells + 1, PlanningGridCap);
+		grid = Grid > 33 ? Grid : min(cells + 1, Grid);
 	}
 	job.Padding = grid;
 	if (lane == 0) {
@@ -197,7 +196,7 @@ float4 BoundUnion(float4 a, float4 b) { return float4(min(a.xy, b.xy), max(a.zw,
 	float4 original = lerp(PlanBounds(a, job.PathIndex), PlanBounds(b, job.PathIndex), t);
 	float2 expansion = (job.Bounds.zw - job.Bounds.xy) / max(original.zw - original.xy, 1e-5);
 	float cells = (max(ga, gb) - 1) * max(expansion.x, expansion.y);
-	uint grid = Reserved > 1 ? Grid : min(uint(2 * ceil(cells * .5) + 1), PlanningGridCap);
+	uint grid = Reserved > 1 ? Grid : min(uint(2 * ceil(cells * .5) + 1), Grid);
 	job.Padding = grid;
 	if (lane == 0)
 		OutJobs[group.y] = job;

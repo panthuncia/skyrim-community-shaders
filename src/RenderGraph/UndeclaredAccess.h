@@ -15,12 +15,12 @@ namespace org
 
 /**
 * @brief The undeclared-access check, on in development builds. A raw bindless index or buffer ref CS hands a shader
-* for a resource the graph should track is an UndeclaredAccess tap error.
+* for a resource the graph should track is logged as an undeclared access.
 *
 * A raw index bypasses the declarations, so the graph neither transitions the resource nor orders it after its writers.
-* Immutable resources, host feedback buffers and IMMUTABLE D3D11 resources are exempt. Lookups inside a DeclaredIndexScope or
-* DeclaredViewScope are declared interim indices and pass.
-* The error names the epoch running on the thread, else capture, else another thread.
+* Immutable resources, host feedback buffers and IMMUTABLE D3D11 resources are exempt. Views noted inside a
+* DeclaredViewScope are reads the caller declared and pass.
+* The warning names the epoch running on the thread, else capture, else another thread.
 */
 namespace RenderGraph::UndeclaredAccess
 {
@@ -36,9 +36,6 @@ namespace RenderGraph::UndeclaredAccess
 	/** @brief A raw index or ref of an ORG resource, made at a_where. ExternalImmutableShaderResource is exempt. Any thread. */
 	void NoteResource(const org::Resource& a_resource, std::string_view a_what, std::source_location a_where);
 
-	/** @brief A raw index of the published twin a_id, at a_where. Any thread. */
-	void NotePublished(std::string_view a_id, std::source_location a_where);
-
 	/** @brief A raw ref of a BasicRHI buffer by handle, at a_where. Any thread. */
 	void NoteRhiBuffer(std::uint32_t a_index, std::uint32_t a_generation, std::source_location a_where);
 
@@ -48,19 +45,6 @@ namespace RenderGraph::UndeclaredAccess
 	/** @brief Notes a_resource as a feedback buffer, written by shaders unordered and read by the CPU or a copy whose words need no ordering.
 	*  Only for buffers made for that use. Its creator calls it while On(). */
 	void NoteHostFeedback(const std::shared_ptr<org::Resource>& a_resource);
-
-	/** @brief For the scope, ShaderResourceIndex lookups on this thread are reads the reader declared. One thread-local flag. */
-	class DeclaredIndexScope
-	{
-	public:
-		DeclaredIndexScope();
-		~DeclaredIndexScope();
-		DeclaredIndexScope(const DeclaredIndexScope&) = delete;
-		DeclaredIndexScope& operator=(const DeclaredIndexScope&) = delete;
-
-	private:
-		bool previous = false;
-	};
 
 	/** @brief For the scope, raw views noted on this thread are fallbacks for reads the caller's pass declares.
 	*  Only for callers that declared the read themselves. */
@@ -76,7 +60,7 @@ namespace RenderGraph::UndeclaredAccess
 		bool previous = false;
 	};
 
-	/** @brief Names epoch a_label in the errors raised on this thread for the scope. */
+	/** @brief Names epoch a_label in the warnings logged on this thread for the scope. */
 	class EpochScope
 	{
 	public:

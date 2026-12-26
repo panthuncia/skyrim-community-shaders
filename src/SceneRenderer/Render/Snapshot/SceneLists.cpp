@@ -1,7 +1,6 @@
 // The CPU pipeline's incremental scene lists. Each set is a shared sorted base minus tombstoned lanes, plus a delta of added or
 // changed inputs and volatile lanes rebuilt every set. Persistent sequences live in an append-only store.
 
-#include "SceneRenderer/Render/Direct/IndexContents.h"
 #include "SceneRenderer/Render/Snapshot/ViewBatchesInternal.h"
 #include "Utils/Hash.h"
 #include "Utils/Zones.h"
@@ -108,49 +107,6 @@ namespace SceneRenderer::Draws::detail
 			}
 		}
 
-		/** @brief Lay out a_lanes into a_list's batches, and record the movers. */
-		void LayOutLanes(const std::vector<Lane>& a_lanes, std::uint32_t a_view, std::uint32_t a_laneCount, std::byte* a_storage, std::uint32_t a_first,
-			std::vector<Direct::ViewBatch>& a_list, const SceneTables& a_tables, const Direct::SnapshotSpheres* a_spheres, std::vector<Direct::LaneRef>& a_movers)
-		{
-			const std::size_t batchBytes = std::size_t(a_laneCount) * kLaneBytes;
-			const std::size_t batches = (a_lanes.size() + a_laneCount - 1) / a_laneCount;
-			for (std::size_t b = 0; b < batches; ++b) {
-				auto& batch = a_list.emplace_back();
-				batch.index = a_first + static_cast<std::uint32_t>(b);
-				batch.count = static_cast<std::uint32_t>(std::min<std::size_t>(a_laneCount, a_lanes.size() - b * a_laneCount));
-				LayOut(batch, a_storage + b * batchBytes, a_laneCount);
-				for (std::uint32_t l = 0; l < batch.count; ++l) {
-					const auto& lane = a_lanes[b * a_laneCount + l];
-					batch.object[l] = lane.object;
-					batch.sequence[l] = lane.sequence;
-					batch.sequenceCount[l] = lane.sequenceCount;
-					batch.pipelineBucket[l] = lane.bucketKey;
-					batch.fadeRoot[l] = lane.fadeRoot;
-					batch.fadeDistance[l] = lane.fadeDistance;
-					batch.ranges[l] = lane.ranges;
-					std::array<float, 4> sphere{ 0.0f, 0.0f, 0.0f, -1.0f };
-					std::uint32_t flags = lane.flags;
-					if (!SnapshotSphere(a_tables, a_spheres, lane.object, sphere)) {
-						flags |= Direct::kLaneMover;
-						a_movers.push_back({ static_cast<std::uint16_t>(a_view), batch.index, static_cast<std::uint16_t>(l) });
-					}
-					batch.flags[l] = flags;
-					batch.cx[l] = sphere[0];
-					batch.cy[l] = sphere[1];
-					batch.cz[l] = sphere[2];
-					batch.r[l] = sphere[3];
-					for (const auto& live : batch.liveSpheres) {
-						live.cx[l] = sphere[0];
-						live.cy[l] = sphere[1];
-						live.cz[l] = sphere[2];
-						live.r[l] = sphere[3];
-					}
-				}
-			}
-		}
-
-		const GeometryDrawsOut& GeometriesOf(const ViewBatchInputs& a_in) { return a_in.main ? a_in.main->body->geometryDraws : a_in.shadow->geometries; }
-
 		/** @brief Visit every volatile input in ForEachInput's order. */
 		template <class F>
 		void ForEachVolatile(const ViewBatchInputs& a_in, F&& a_visit)
@@ -165,19 +121,6 @@ namespace SceneRenderer::Draws::detail
 			if (a_in.shadow)
 				for (const auto& input : a_in.shadow->inputList)
 					a_visit(input);
-		}
-
-		RowBases RowsOf(const ViewBatchInputs& a_in)
-		{
-			RowBases rows;
-			rows.pipelineRows = RowBases::AddressOf(*a_in.payload, PayloadPart::PipelineRows);
-			rows.materialRows = RowBases::AddressOf(*a_in.payload, PayloadPart::MaterialRows);
-			rows.shadowRows = RowBases::AddressOf(*a_in.payload, PayloadPart::ShadowRows);
-			rows.pipelineRowsRef = RowBases::RefOf(*a_in.payload, PayloadPart::PipelineRows);
-			rows.materialRowsRef = RowBases::RefOf(*a_in.payload, PayloadPart::MaterialRows);
-			rows.shadowRowsRef = RowBases::RefOf(*a_in.payload, PayloadPart::ShadowRows);
-			rows.slotKeys = a_in.lookups ? &a_in.lookups->shadowSlotKeys : nullptr;
-			return rows;
 		}
 	}
 
@@ -535,20 +478,7 @@ namespace SceneRenderer::Draws::detail
 	{
 		DCLF_ZONE("CS.DCLF.SceneLists.Assemble");
 		const auto& b = *base;
-		auto set = std::make_shared<Direct::ViewBatchSet>();
-		set->lanes = b.lanes;
-		set->keep = a_in.keep;
-		set->indexContents = Direct::IndexContentsOf(a_in.tables->geometries);  // the tables the payloads were built from
-		static Direct::IndexContentsSerials s_contentsSerials;
-		set->geometrySerial = s_contentsSerials.Of(set->indexContents);
-		const RowBases rows = RowsOf(a_in);
-		set->pipelineRowsBase = rows.pipelineRows;
-		set->materialRowsBase = rows.materialRows;
-		set->shadowRowsBase = rows.shadowRows;
-		set->pipelineRowsRef = rows.pipelineRowsRef;
-		set->materialRowsRef = rows.materialRowsRef;
-		set->shadowRowsRef = rows.shadowRowsRef;
-		FillAnimatedRows(*set, a_in);
+		auto set = NewSet(a_in, RowBasesOf(a_in), b.lanes);
 		// Volatile sequences go after the store's.
 		for (auto& list : volatileScratch)
 			list.clear();
@@ -636,8 +566,6 @@ namespace SceneRenderer::Draws::detail
 		SequencesUpload& a_upload)
 	{
 		DCLF_ZONE("CS.DCLF.SceneLists");
-		if (!a_in.tables || !a_in.payload || (!a_in.main && !a_in.shadow))
-			return nullptr;
 		const auto start = Clock::now();
 		// Swap in a finished pool compaction. Update then catches it up from its snapshot to this one.
 		if (compaction && compaction->done.load(std::memory_order_acquire)) {
@@ -649,7 +577,7 @@ namespace SceneRenderer::Draws::detail
 			compaction.reset();
 		}
 		auto& s = *state;
-		const RowBases rows = RowsOf(a_in);
+		const RowBases rows = RowBasesOf(a_in);
 		const auto& geometries = GeometriesOf(a_in);
 		SequenceSink sink{ s.newSequences, s.newArgs, geometries };
 		ListBuilder builder(a_in, rows, sink, BuilderScratch());
@@ -667,7 +595,7 @@ namespace SceneRenderer::Draws::detail
 				"dclf scene lists compaction", [job](const auto&) {
 					auto made = std::make_unique<State>();
 					Scratch scratch;
-					const RowBases jobRows = RowsOf(job->in);
+					const RowBases jobRows = RowBasesOf(job->in);
 					SequenceSink jobSink{ made->newSequences, made->newArgs, GeometriesOf(job->in) };
 					ListBuilder jobBuilder(job->in, jobRows, jobSink, scratch);
 					made->Compact(job->in, job->spheres.get(), jobBuilder, jobSink);

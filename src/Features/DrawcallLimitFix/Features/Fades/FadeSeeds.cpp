@@ -1,5 +1,5 @@
 // Fade seeds, the "fade-seeds" frame row set. A seed is a root's node as it was at the start of the frame.
-// The render thread copies the node's bytes, and the producer turns the copy into a row. FadeStateCS and the builds read the rows.
+// The game half makes the row from the node, and the producer places it. FadeStateCS and the builds read the rows.
 
 #include "Features/DrawcallLimitFix/Features/Fades/FadeRoots.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
@@ -16,41 +16,29 @@
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "Utils/Zones.h"
 
-#include <cstring>
 #include <utility>
 
 namespace DCLF::Features::Fades
 {
 	namespace
 	{
-		/**
-		 * @brief A copy of the node's bytes taken before the frame's culls change it, with what the copy can't answer: whether its tree
-		 * LOD switch, a child it points at, selects past child 0. The producer reads only the copy.
-		 */
-		struct SeedCopy
+		struct Seed
 		{
-			alignas(16) std::array<std::byte, FadeState::kMaxNodeBytes> bytes{};
-			std::shared_ptr<const FrameGlobals> globals;  // for StaticOf's LOD scale
-			std::uint32_t row = 0, generation = 0;
-			bool treeLod = false;
-			// The node's fade and flags after its first OnVisible (FadeState::FirstUpdate), when it changes them.
-			bool updated = false;
-			float fade = 0.0f;
-			std::uint32_t flags = 0;
-			std::uint32_t verdict = 0;  // whether that OnVisible drew it: a node at fadeAmount 0 fades in unseen
+			std::uint32_t row = 0;
+			FadeRootStatic root;
 		};
 
-		/** @brief Copies taken since the last kick, in request order. */
+		/** @brief Seeds taken since the last kick, in request order. */
 		struct SeedInput
 		{
-			std::vector<SeedCopy> values;
+			std::vector<Seed> values;
 			std::uint32_t rows = 0;
 		};
 
 		Api::FrameRowSetId fadeSeedsPool;
 
 		// Game half. idleSeeds is reused while nothing is new, to avoid an allocation every frame.
-		std::vector<SeedCopy> unsentSeeds;
+		std::vector<Seed> unsentSeeds;
 		std::uint32_t seedRows = 0;
 		std::shared_ptr<const SeedInput> idleSeeds;
 
@@ -73,6 +61,7 @@ namespace DCLF::Features::Fades
 			// takes its first step. A fade of 0 would hide it for that render, when its LOD is already gone. FadeStateCS's first update,
 			// drawn by the next render, continues from the seed.
 			const FadeFrame frame = seeds.empty() ? FadeFrame{} : FadeState::FrameNow();
+			FrameGlobals::Scope globals(a_start.globals);  // for StaticOf's LOD scale
 			for (auto& seed : seeds) {
 				if (!seed.node)
 					continue;
@@ -80,24 +69,12 @@ namespace DCLF::Features::Fades
 				if (const auto* reference = SceneRenderer::Engine::Lifetime::ReferenceOf(*seed.node); reference && reference->IsActor())
 					RecheckFadeAmount(seed.node.get());
 				NoteFadeSeeded(seed.node.get(), seed.generation);
-				auto& copy = unsentSeeds.emplace_back();
-				std::memcpy(copy.bytes.data(), static_cast<const void*>(seed.node.get()), FadeState::NodeBytes(FadeState::PlanOf(*seed.node)));
-				copy.treeLod = FadeState::TreeLodSelected(*seed.node);
-				{
-					FadeNodeState state = FadeState::ReadNode(*seed.node);
-					const FadeRootStatic root = FadeState::StaticOf(*seed.node, copy.treeLod);
-					const auto& centre = seed.node->worldBound.center;
-					const float c[3] = { centre.x, centre.y, centre.z };
-					if (FadeState::FirstUpdate(state, root, c, frame)) {
-						copy.updated = true;
-						copy.fade = state.currentFade;
-						copy.flags = state.flags;
-					}
-					copy.verdict = state.verdict;
-				}
-				copy.globals = a_start.globals;
-				copy.row = seed.row;
-				copy.generation = seed.generation;
+				auto root = FadeState::StaticOf(*seed.node);
+				root.generation = seed.generation;
+				const auto& centre = seed.node->worldBound.center;
+				const float c[3] = { centre.x, centre.y, centre.z };
+				FadeState::FirstUpdate(root.initial, root, c, frame);
+				unsentSeeds.push_back({ seed.row, root });
 				seedRows = std::max(seedRows, seed.row + 1);
 			}
 			unsentSeedCount.store(unsentSeeds.size(), std::memory_order_relaxed);
@@ -135,21 +112,12 @@ namespace DCLF::Features::Fades
 			}
 			std::uint64_t seeded = 0;
 			if (input)
-				for (const auto& copy : input->values) {
-					FrameGlobals::Scope scope(copy.globals);
-					FadeRootStatic row = FadeState::StaticOf(*reinterpret_cast<const RE::NiAVObject*>(copy.bytes.data()), copy.treeLod);
-					row.generation = copy.generation;
-					if (copy.updated) {
-						row.initial.currentFade = copy.fade;
-						row.initial.flags = copy.flags;
-					}
-					row.initial.verdict = copy.verdict;
-					if (copy.row < out.size()) {
-						out[copy.row] = row;
-						fadeSeeds.Mark(copy.row);
+				for (const auto& seed : input->values)
+					if (seed.row < out.size()) {
+						out[seed.row] = seed.root;
+						fadeSeeds.Mark(seed.row);
 						++seeded;
 					}
-				}
 			a_producer.NoteSeeded(seeded);
 		}
 
@@ -175,8 +143,8 @@ namespace DCLF::Features::Fades
 		return fadeSeeds.Get();
 	}
 
-	SeedCounts PeekSeedCounts()
+	std::size_t UnsentSeeds()
 	{
-		return { unsentSeedCount.load(std::memory_order_relaxed) };
+		return unsentSeedCount.load(std::memory_order_relaxed);
 	}
 }

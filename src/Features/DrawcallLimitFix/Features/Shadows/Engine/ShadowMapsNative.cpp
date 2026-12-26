@@ -1,7 +1,7 @@
 // The shadow lights' maps. DCLF draws every view, so no light's Render runs, but the masks and features read what it leaves: the
 // descriptors' targets and slices, the light transforms and the released scene accumulate array. PrepareLightMaps does that
-// bookkeeping and lists the light's views, then DrawLightMaps captures them for the shadow epoch, clears the slices and leaves the
-// globals SubmitAccumulator leaves set. The first runs on the game side right after the caster selection, into the light set
+// bookkeeping and lists the light's views, then DrawLightMaps captures them for the shadow epoch and clears the slices. The
+// first runs on the game side right after the caster selection, into the light set
 // (Native/LightSet.h), the second on the render side.
 // Ports of BSShadowDirectionalLight::Render (AE 0x141511d60, SE 0x141324c30), BSShadowFrustumLight::Render (AE 0x14151aac0,
 // SE 0x14132d040), BSShadowParabolicLight::Render (AE 0x14151bd10, SE 0x14132e4e0) and BSShadowLight::RenderShadowmap (AE 0x1414f0cf0,
@@ -21,6 +21,7 @@
 #include "SceneRenderer/Render/Shadow/ShadowFrame.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "Snapshot/ShadowCameras.h"
+#include "Utils/Logging.h"
 #include "Utils/Zones.h"
 
 #include <array>
@@ -51,11 +52,7 @@ namespace DCLF::Features::Shadows::Engine
 			std::array<float, 2> parabola{};  // a paraboloid's radius and side, as its Render sets the globals
 		};
 
-		template <class T>
-		T& Global(const SceneRenderer::Engine::Offset& a_offset)
-		{
-			return SceneRenderer::Engine::Global<T>(a_offset);
-		}
+		using SceneRenderer::Engine::Global;
 
 		std::uint32_t FocusCount() { return Global<std::uint32_t>(SceneRenderer::Engine::Address::kFocusTargetCount); }
 
@@ -111,11 +108,10 @@ namespace DCLF::Features::Shadows::Engine
 		{
 			auto* renderer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer);
 			auto* view = a_slice < 8 ? REX::W32::AsReal(renderer->GetDepthStencilData().depthStencils[a_target].views[a_slice]) : nullptr;
-			auto* context = reinterpret_cast<ID3D11DeviceContext*>(renderer->GetRuntimeData().context);
-			if (!view || !context)
-				return;
-			if (!RenderGraph::Engine::Skeleton::Sites::TakeDepthClear(context, view, D3D11_CLEAR_DEPTH, 1.0f, 0))
-				context->ClearDepthStencilView(view, D3D11_CLEAR_DEPTH, 1.0f, 0);
+			if (view && !RenderGraph::Engine::Skeleton::Sites::TakeDepthClear(globals::d3d::context, view, D3D11_CLEAR_DEPTH, 1.0f, 0)) {
+				static Util::ReasonLog refused("[DCLF] shadow maps", spdlog::level::err);
+				refused.Report("a slice's clear was not taken by the graph", fmt::format("depth target {}, slice {}", a_target, a_slice));
+			}
 		}
 
 		/** @brief The descriptor's target size and port, as RenderShadowmap reads them once its target is set. */
@@ -143,59 +139,16 @@ namespace DCLF::Features::Shadows::Engine
 		}
 
 		/**
-		 * @brief The state the light's last draw leaves: RenderShadowmap's tail's SetCameraData from the camera's axes and grown frustum,
-		 * SubmitAccumulator's accumulator and the render mode.
-		 */
-		Native::LeftState LeftOf(RE::BSShadowLight& a_light, const Draw& a_last)
-		{
-			const auto& descriptor = *a_last.descriptor;
-			std::uint32_t width, height;
-			std::array<std::int32_t, 4> port;
-			TargetOf(descriptor, width, height, port);
-			const auto& camera = *descriptor.camera;
-			bool toTexture = false;
-			Native::LeftState left;
-			left.frustum = DCLF::ShadowCameras::ShadowmapFrustum(camera, port, a_light.GetIsParabolicLight(), width, height, toTexture);
-			const auto& r = camera.world.rotate.entry;
-			left.eye = camera.world.translate;
-			left.dir = { r[0][0], r[1][0], r[2][0] };
-			left.up = { r[0][1], r[1][1], r[2][1] };
-			left.right = { r[0][2], r[1][2], r[2][2] };
-			left.accumulator = descriptor.shaderAccumulator.get();
-			left.mode = a_last.mode;
-			return left;
-		}
-
-		/**
-		 * @brief Leaves a_left as the light's last draw does. The world's EarlyPrepass work reads the camera state before Main::RenderPlayerView
-		 * sets the main camera again (depth of field differs without it). A paraboloid's Render resets the radius.
-		 */
-		void ApplyLeft(const Native::LeftState& a_left, bool a_parabolic)
-		{
-			const float viewport[4] = { 0.0f, 1.0f, 1.0f, 0.0f };
-			using SetCameraVectors = void (*)(void*, const RE::NiPoint3*, const float*, const float*, const float*, const RE::NiFrustum*, const float*);
-			const auto base = REL::Module::get().base();
-			reinterpret_cast<SetCameraVectors>(base + Address::kSetCameraVectors)(reinterpret_cast<void*>(base + Address::kGraphicsState), &a_left.eye, a_left.dir.data(),
-				a_left.up.data(), a_left.right.data(), &a_left.frustum, viewport);
-			Global<const RE::BSShaderAccumulator*>(Address::kCurrentAccumulator) = a_left.accumulator;
-			RE::BSShaderManager::SetRenderMode(static_cast<RE::BSShaderManager::etRenderMode>(a_left.mode));
-			if (a_parabolic)
-				Global<float>(SceneRenderer::Engine::Address::kParabolaRadius) = -1.0f;
-		}
-
-		/**
 		 * @brief RenderShadowmap's bookkeeping for one draw, after its Render's writes to the descriptor. With a_record the slice's clear is
 		 * recorded for the render side instead of made.
 		 */
-		void Shadowmap(RE::BSShadowLight& a_light, const Draw& a_draw, std::uint32_t& a_index, bool& a_released, Native::MapDraw* a_record)
+		void Shadowmap(RE::BSShadowLight& a_light, const Draw& a_draw, bool& a_released, Native::MapDraw* a_record)
 		{
 			// The scene accumulate array is dropped at the light's first draw. Later draws find it empty.
 			if (!a_released) {
 				a_light.GetRuntimeData().sceneAccumArray.clear();
 				a_released = true;
 			}
-			if (a_draw.counts)
-				++a_index;
 			auto& descriptor = *a_draw.descriptor;
 			if (static_cast<std::int32_t>(descriptor.renderTarget) == -1) {
 				descriptor.renderTarget = static_cast<RE::RENDER_TARGET_DEPTHSTENCIL>(DepthTarget::kSHADOWMAPS);
@@ -219,7 +172,8 @@ namespace DCLF::Features::Shadows::Engine
 		}
 
 		/**
-		 * @brief The light's Render in full, without drawing and without the state its last draw leaves. Its writes to the descriptors come
+		 * @brief The light's Render without drawing and without the camera, accumulator and render mode its last draw leaves: every
+		 * later engine draw sets its own. Its writes to the descriptors come
 		 * first, as in each Render. With a_record each draw's view and slice clear go there instead of the clear being made.
 		 */
 		void Render(RE::BSShadowLight& a_light, Kind a_kind, const std::vector<Draw>& a_draws, std::uint32_t& a_index, std::vector<Native::MapDraw>* a_record)
@@ -228,7 +182,6 @@ namespace DCLF::Features::Shadows::Engine
 			auto* descriptors = data.shadowmapDescriptors.data();
 			bool released = false;
 			const std::uint32_t focusBase = Global<std::uint32_t>(Address::kFocusTargetBase);
-			std::uint32_t local = 0;  // the copy and focus draws' own counter
 			for (const auto& draw : a_draws) {
 				auto& descriptor = *draw.descriptor;
 				const bool focus = &descriptor >= data.focusShadowmapDescriptors && &descriptor < data.focusShadowmapDescriptors + std::size(data.focusShadowmapDescriptors);
@@ -255,7 +208,9 @@ namespace DCLF::Features::Shadows::Engine
 					record->mode = draw.mode;
 					record->parabola = draw.parabola;
 				}
-				Shadowmap(a_light, draw, draw.counts ? a_index : local, released, record);
+				if (draw.counts)
+					++a_index;
+				Shadowmap(a_light, draw, released, record);
 			}
 			// A spot light's focus descriptors without an accumulator still get target 4.
 			if (a_kind == Kind::Frustum && data.drawFocusShadows)
@@ -282,8 +237,6 @@ namespace DCLF::Features::Shadows::Engine
 		// Read after the bookkeeping, which gives the descriptors their targets, slices and light transforms.
 		auto light = Native::ReadLight(a_light);
 		light.missing = missing;
-		if (!maps.empty())
-			light.left = LeftOf(a_light, draws.back());
 		light.draws = std::move(maps);
 		return light;
 	}
@@ -301,7 +254,6 @@ namespace DCLF::Features::Shadows::Engine
 			return undrawn(a_light.missing);
 		if (a_light.draws.empty())
 			return false;
-		const bool parabolic = a_light.kind == Kind::Parabolic;
 		// Where the frame's views were decided, what keeps DCLF from drawing them was named already.
 		bool drawn = SceneRenderer::ShadowViews::Get().DclfDraws();
 		if (drawn)
@@ -316,7 +268,6 @@ namespace DCLF::Features::Shadows::Engine
 		for (const auto& draw : a_light.draws)
 			if (draw.clear && draw.target >= 0 && !draw.reused)
 				ClearSlice(static_cast<std::uint32_t>(draw.target), draw.slice);
-		ApplyLeft(a_light.left, parabolic);
 		return drawn;
 	}
 

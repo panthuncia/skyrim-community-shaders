@@ -6,7 +6,6 @@
 #include "SceneRenderer/Api/FrameValues.h"
 
 #include <array>
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -85,7 +84,7 @@ namespace SceneRenderer::Api
 	struct PaletteRowsWrite
 	{
 		void* state = nullptr;     // its PaletteRowsItem::state
-		bool firstPerson = false;  // the render thread owns a first-person item's row
+		bool firstPerson = false;  // the game half takes a first-person item's row
 		std::uint32_t rows = 0;
 		float* palette = nullptr;  // rows float4s, all for the class to write
 		// Out: the placement row's world as row-major 3x4, its previous world, and bound. placed false keeps Core's sample.
@@ -96,17 +95,10 @@ namespace SceneRenderer::Api
 		// that carry the item. False: the rows' own positions hold the motion (world space particles), and a render draws the newest world.
 		// Either way a render moves world and bound with the first-person view it draws.
 		bool blends = false;
-		// Out, only where the chunk's renderExpands allows it: an immutable copy of what the block is expanded from. palette is then
+		// Out, only for a class with an expand: an immutable copy of what the block is expanded from. palette is then
 		// left unwritten, and every render's upload hands the copy to the class's expand. Null: the rows written to palette stand.
 		// It holds no engine reference: it is released on DCLF's pool.
 		std::shared_ptr<const void> held;
-	};
-
-	/** @brief First-person writes since the report last took them. */
-	struct PaletteRowsFirstPerson
-	{
-		std::atomic<std::uint64_t> writes{ 0 }, units{ 0 };
-		std::atomic<std::uint32_t> farthest{ 0 };  // non-negative float bits, so they order as floats
 	};
 
 	/** @brief What a chunk gets: the frame's input and the chunk's writes, in run order. */
@@ -115,19 +107,6 @@ namespace SceneRenderer::Api
 	public:
 		const PaletteRowsInput& input;
 		std::span<PaletteRowsWrite> writes;
-		PaletteRowsFirstPerson& firstPerson;
-		// The class has an expand and the render half owns the frame camera (native): a write may hand a copy (PaletteRowsWrite::held).
-		bool renderExpands = false;
-
-		/** @brief Records a placed first-person write for the report. */
-		void NoteFirstPerson(std::uint32_t a_units, float a_distance) const
-		{
-			firstPerson.writes.fetch_add(1, std::memory_order_relaxed);
-			firstPerson.units.fetch_add(a_units, std::memory_order_relaxed);
-			const std::uint32_t bits = std::bit_cast<std::uint32_t>(a_distance);
-			for (std::uint32_t seen = firstPerson.farthest.load(std::memory_order_relaxed);
-				bits > seen && !firstPerson.farthest.compare_exchange_weak(seen, bits, std::memory_order_relaxed);) {}
-		}
 	};
 }
 
@@ -185,6 +164,4 @@ namespace SceneRenderer::Extensions
 	std::uint32_t PaletteRowsOf(Api::FrameValueItemClass a_class, std::uint32_t a_units);
 	/** @brief Scene lane, per record write. a_class's geometry slot. False when there is none yet. */
 	bool PaletteGeometryOf(Api::FrameValueItemClass a_class, std::uint32_t a_units, Api::PaletteGeometrySource& a_source);
-	/** @brief Render thread, at frame start. Every class's frameStart, in class order. */
-	void PaletteRowsFrameStart();
 }

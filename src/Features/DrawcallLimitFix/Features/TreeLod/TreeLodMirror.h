@@ -47,8 +47,6 @@ namespace DCLF::Features::TreeLod
 			Remove
 		};
 		const void* shape = nullptr;  // a key: never dereferenced by the drain
-		const void* block = nullptr;  // BGSDistantTreeBlock and TreeGroup, for the parity's repack (Add)
-		const void* group = nullptr;
 		std::vector<TreeInstances::Instance> instances;
 		Kind kind = Kind::Add;
 		bool intended = false;  // packed by the rule after a block update, not given to AddGroup (TreeLodMirror.cpp, BlockUpdate)
@@ -59,7 +57,6 @@ namespace DCLF::Features::TreeLod
 
 	/** @brief The engine's tree LOD groups as events, pushed by the hooks on any thread and drained by the render thread. */
 	inline RenderGraph::Frame::EventQueue<Event> events;
-	inline bool installed = false;
 
 	/** @brief Pushes a_event from a hook on any thread. Pushes off the drain's thread are counted. */
 	void Push(Event&& a_event);
@@ -75,8 +72,6 @@ namespace DCLF::Features::TreeLod
 	 */
 	struct Group
 	{
-		const void* block = nullptr;
-		const void* group = nullptr;
 		std::vector<TreeInstances::Instance> instances;
 		std::uint32_t slot = 0;
 		const void* mesh = nullptr;
@@ -107,7 +102,7 @@ namespace DCLF::Features::TreeLod
 	public:
 		using Groups = ankerl::unordered_dense::map<const void*, Group>;
 
-		void Drain(std::uint32_t a_frame);
+		void Drain();
 		std::size_t Size() const { return groups.size(); }
 		/** @brief Any thread. Whether the last drain left groups. */
 		bool HasGroups() const { return hasGroups.load(std::memory_order_acquire); }
@@ -121,7 +116,7 @@ namespace DCLF::Features::TreeLod
 		void MarkAllChanged();
 		/**
 		 * @brief The changed shape and mesh slots since the last call, each once.
-		 * A new mesh that cannot be leased draws nothing, and its shapes' rows name mesh slot ~0u.
+		 * A new mesh that cannot be leased draws nothing, and its shapes' rows name a mesh slot with no indices.
 		 */
 		void TakeChanges(std::vector<std::uint32_t>& a_slots, std::vector<std::uint32_t>& a_meshes);
 		/** @brief A shape slot's row (count 0 when free) and records. */

@@ -6,6 +6,7 @@
 #include "Features/PhysicalSky.h"
 #include "Features/PhysicalSky/PhysicalSkyInternal.h"
 #include "Snapshot/FrameCamera.h"
+#include "Snapshot/Publication.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -22,7 +23,15 @@
 #define I18N_KEY_PREFIX "feature.physical_sky."
 #include "Util.h"
 
-using PhysicalSkyDetail::GetCurrentWorldspaceEditorID;
+namespace
+{
+	/** @brief The adopted snapshot's worldspace editor ID, empty for none. */
+	std::string CurrentWorldspace()
+	{
+		const auto* frame = Snapshot::CurrentBlock<PhysicalSky::Block>();
+		return frame ? frame->worldspace : std::string{};
+	}
+}
 
 void PhysicalSky::SettingsClouds()
 {
@@ -240,7 +249,7 @@ void PhysicalSky::SettingsVolumetricClouds()
 	DrawCloudStormSection();
 	if (ImGui::CollapsingHeader(T(TKEY("voxel_section"), "Voxel Clouds"), ImGuiTreeNodeFlags_SpanAvailWidth)) {
 		const auto camera = Snapshot::FrameCamera::Main().GetCameraPosAdjust();
-		voxelCloudManager.DrawSettings(settings.voxelClouds, GetCurrentWorldspaceEditorID(),
+		voxelCloudManager.DrawSettings(settings.voxelClouds, CurrentWorldspace(),
 			{ camera.x * Util::Units::GAME_UNIT_TO_M, camera.y * Util::Units::GAME_UNIT_TO_M, (camera.z - cbData.zBottom) * Util::Units::GAME_UNIT_TO_M });
 	}
 	DrawCloudMotionSection();
@@ -412,7 +421,7 @@ void PhysicalSky::DrawLowCloudSection()
 			Util::Text::WrappedSecondary("%s", T(TKEY("cloud_local_desc"),
 												   "A single authored cloud map placed in the world for hero shapes; it replaces the weather map inside its rectangle."));
 			const auto camera = Snapshot::FrameCamera::Main().GetCameraPosAdjust();
-			localNdfManager.DrawSettings(settings.cloudMap, GetCurrentWorldspaceEditorID(),
+			localNdfManager.DrawSettings(settings.cloudMap, CurrentWorldspace(),
 				{ camera.x * Util::Units::GAME_UNIT_TO_M, camera.y * Util::Units::GAME_UNIT_TO_M });
 			ImGui::TreePop();
 		}

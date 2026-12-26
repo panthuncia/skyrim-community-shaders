@@ -9,6 +9,7 @@
 #include "Menu.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Utils/FileSystem.h"
+#include "Utils/Format.h"
 #include "Utils/Switches.h"
 #include "Utils/UI.h"
 
@@ -54,24 +55,16 @@ namespace Diagnostics::Sections::Intel
 				logger::info("[Intel capture] {} saved for the next launch", a_enabled ? "on" : "off");
 		}
 
-		std::string Quoted(std::string_view a_text)
-		{
-			std::string text = "\"";
-			for (const char c : a_text)
-				text += c == '"' ? std::string("\"\"") : std::string(1, c);
-			return text + "\"";
-		}
-
 		std::string Number(double a_value) { return std::isnan(a_value) ? std::string{} : std::format("{:.6g}", a_value); }
 
 		std::string PassTable(const GpuCounters::CaptureResult& a_result)
 		{
 			std::string text = "pass";
 			for (const auto& metric : a_result.metrics)
-				text += "," + Quoted(metric.name);
+				text += "," + Util::CsvField(metric.name);
 			text += "\n";
 			for (const auto& range : a_result.summary) {
-				text += Quoted(range.name);
+				text += Util::CsvField(range.name);
 				for (const double value : range.values)
 					text += "," + Number(value);
 				text += "\n";
@@ -83,7 +76,7 @@ namespace Diagnostics::Sections::Intel
 		{
 			std::string text = "name,category,description\n";
 			for (const auto& counter : GpuCounters::Counters())
-				text += Quoted(counter.name) + "," + Quoted(counter.category) + "," + Quoted(counter.description) + "\n";
+				text += Util::CsvField(counter.name) + "," + Util::CsvField(counter.category) + "," + Util::CsvField(counter.description) + "\n";
 			return text;
 		}
 
@@ -117,10 +110,10 @@ namespace Diagnostics::Sections::Intel
 			std::string Unavailable() const override
 			{
 				if (!g_session)
-					return "skipped: the Intel GPU capture setting is off";
+					return "the Intel GPU capture setting is off";
 				if (GpuCounters::Probe())
 					return {};
-				return "skipped: " + GpuCounters::GetDeviceInfo().error;
+				return GpuCounters::GetDeviceInfo().error;
 			}
 
 			void Begin(Capture::Context& a_context) override

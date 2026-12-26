@@ -82,27 +82,28 @@ struct PhysicalLens : PostProcessFeature
 	/// The flare passes' constants for an input of this size, from the current lens model. The caller sets beamState. manualExposure is
 	/// what the chain exposes the scene with when autoExposure is off.
 	Parameters FlareParameters(unsigned width, unsigned height, unsigned outputWidth, unsigned outputHeight, bool autoExposure, float manualExposure) const;
-	/// The diffraction cache's and the per-frame diffraction passes' constants for an input of this size.
+	/// The diffraction cache's and the per-frame diffraction passes' constants for an input of this size. a_mapped: the passes have the
+	/// lens's mapping, so the starbursts follow the distorted image.
 	struct DiffractionInputs
 	{
 		PhysicalLensImaging::GPUParameters optics;
 		PhysicalLensImaging::CameraTableParameters table;
 		PhysicalLensImaging::DiffractionParameters sampling;
 	};
-	DiffractionInputs DiffractionFor(unsigned width, unsigned height) const;
+	DiffractionInputs DiffractionFor(unsigned width, unsigned height, bool a_mapped) const;
 	/// Whether two inputs give the same diffraction cache.
 	static bool DiffractionCacheEqual(const DiffractionInputs& a_left, const DiffractionInputs& a_right);
-	/// The ghost-wave cache's constants (stage left zero).
+	/// The ghost-wave cache's constants.
 	PhysicalLensGhostWave::Parameters GhostWaveFor() const;
 	/// The current lens model's ghost paths, MaxPaths entries. The version changes with every new model.
 	const std::vector<PhysicalLensOptics::GhostPath>& GhostPaths() const { return ghostPaths; }
 	std::uint64_t GhostPathsVersion() const { return ghostPathsVersion; }
-	/// For the settings readout. The ORG path resolves the focus.
+	/// For the settings readout. The pass resolves the focus.
 	void SetResolvedFocus(float metres) { resolvedFocusM = metres; }
 	// C4324: the aligned diffraction block pads the struct.
 #pragma warning(push)
 #pragma warning(disable: 4324)
-	/// What the ORG Composite reads this frame, set by the ORG effect's commit before Composite's.
+	/// What Composite reads this frame, set by this effect's commit before Composite's.
 	struct CompositeReads
 	{
 		bool cameraMap = false, flare = false;
@@ -134,7 +135,7 @@ private:
 	PhysicalLensImaging::Model cachedImagingModel{}, cachedCameraInfinity{};
 	double projectionFocal = 0;
 	unsigned cachedPathCount = 0;
-	// The lens model's ghost paths, uploaded by the ORG path when their version changes.
+	// The lens model's ghost paths, uploaded by the pass when their version changes.
 	std::vector<PhysicalLensOptics::GhostPath> ghostPaths;
 	std::uint64_t ghostPathsVersion = 0;
 };

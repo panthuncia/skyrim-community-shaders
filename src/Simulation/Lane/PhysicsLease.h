@@ -1,8 +1,8 @@
 #pragma once
 
 /**
-* @brief The Havok plugin lease: with Improved Camera loaded, the main tick and HUDMenu::PostDisplay wait while a step runs, so its
-* collision bumper never swaps the player's shape beside a step.
+* @brief The Havok plugin lease: with Improved Camera loaded, the main tick waits for a running step, and no step starts while
+* HUDMenu::PostDisplay runs its hook, which can swap the player's shape.
 */
 namespace Simulation::PhysicsLease
 {

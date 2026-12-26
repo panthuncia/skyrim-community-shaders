@@ -51,7 +51,7 @@ namespace SceneRenderer
 		std::vector<rhi::PipelineHandle> zFoliageIds, foliagePose, foliageLight;
 		rhi::PipelineLayoutHandle foliagePoseLayout{}, foliageLightLayout{};
 		bool foliageFrontCCW = false;  // the ID pipelines' front faces, which the lighting finds a pixel's side by
-		// By set index, a forward key's plain colour pipeline. Null when the pulled stages would not build.
+		// By set index, the plain colour pipeline. Null for a deferred family key.
 		std::vector<rhi::PipelineHandle> plainColour;
 		// By set index, the colour pipeline for the CPU pipeline's pushed colour draws.
 		std::vector<rhi::PipelineHandle> colour;
@@ -131,6 +131,8 @@ namespace SceneRenderer
 	 * version is always for them.
 	 */
 	IndirectState GetIndirectState(const PipelineCatalog& a_catalog);
+	/** @brief GetIndirectState's zGroups alone. */
+	std::vector<std::uint32_t> ZGroupsOf(const PipelineCatalog& a_catalog);
 	/** @brief Whether GetIndirectState would be valid, without building it. */
 	bool IndirectStateValid(const PipelineCatalog& a_catalog);
 	/** @brief Whether a set index's Z-prepass group has a depth pipeline, without building the state. */
@@ -152,10 +154,10 @@ namespace SceneRenderer
 	struct ShadowIndirectState
 	{
 		rhi::PipelineLayoutHandle layout{};
-		// By index. Discarding pipelines draw after the other class.
-		std::vector<rhi::PipelineHandle> pipelines;
-		std::vector<std::uint64_t> vertexLayouts;
-		std::vector<std::uint8_t> discards;
+		// By index, in the set version held below. Discarding pipelines draw after the other class.
+		std::span<const rhi::PipelineHandle> pipelines;
+		std::span<const std::uint64_t> vertexLayouts;
+		std::span<const std::uint8_t> discards;
 		rhi::CommandSignatureHandle drawSignature{};
 		std::shared_ptr<const void> version;
 		bool valid = false;

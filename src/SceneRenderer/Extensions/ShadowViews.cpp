@@ -2,7 +2,6 @@
 
 // Internal.h first, because volk must precede every Vulkan header in the translation unit.
 #include "SceneRenderer/Extensions/ShadowViews.h"
-#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Render/Internal.h"
 
@@ -57,9 +56,6 @@ namespace SceneRenderer::Extensions
 	void ResolveShadowViews(std::span<const Api::OcclusionMapContribution, kOcclusionMaps> a_maps,
 		std::span<const Api::ShadowSourceContribution, kShadowSources> a_sources)
 	{
-		static bool once = false;
-		if (std::exchange(once, true))
-			::RenderGraph::Fatal("Drawcall Limit Fix", "the shadow views were resolved twice");
 		ShadowViewSet set;
 		for (std::size_t v = 0; v < a_maps.size(); ++v)
 			if (a_maps[v].map < Api::OcclusionMap::Count)

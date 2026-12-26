@@ -1,18 +1,14 @@
 #include "SunRaysPasses.h"
-#include "Snapshot/EngineReads.h"
 
 #include "RenderGraph/Fatal.h"
 #include "Utils/Switches.h"
-#include <winrt/base.h>
 
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
 #include "EnginePorts/Targets/EngineTargetSet.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
-#include "Features/TerrainBlending/TerrainBlendingPasses.h"
 #include "Features/TerrainShadows.h"
 #include "Features/TerrainShadows/TerrainShadowsPasses.h"
 #include "Globals.h"
@@ -22,6 +18,7 @@
 #include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
+#include "RenderGraph/ProgramBuild.h"
 #include "RenderGraph/RasterProgram.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
@@ -32,9 +29,6 @@
 #include "Utils/Game.h"
 #include "Utils/Logging.h"
 #include "VanillaBinding.h"
-#if defined(ORG_MODULE_SERVICES_HAS_DXC)
-#	include "RenderGraph/ProgramBuild.h"
-#endif
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/LatchBlock.h>
@@ -130,19 +124,17 @@ namespace
 	};
 	static_assert(sizeof(SunRaysBlock) == 40);
 
+	/** @brief A published texture's id, empty for none. */
 	struct Source
 	{
-		FrameAnchors::Texture resource;
 		std::string name;
 
-		explicit operator bool() const { return resource || !name.empty(); }
+		explicit operator bool() const { return !name.empty(); }
 		bool operator==(const Source&) const = default;
 	};
 
 	org::DeclaredViewToken Read(org::PassBuilder& a_builder, const Source& a_source)
 	{
-		if (a_source.resource)
-			return a_builder.ShaderResource(a_source.resource).View();
 		return a_builder.ShaderResource(org::ResourceIdentifier(a_source.name)).View();
 	}
 
@@ -431,27 +423,6 @@ namespace
 
 	// ---- Inputs and programs ----
 
-	/** @brief The engine's depth import when it is one of the engine's, else Terrain Blending's published blended depth. */
-	Source SceneDepth(ID3D11ShaderResourceView* a_view)
-	{
-		if (!a_view || !CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer))
-			return {};
-		winrt::com_ptr<ID3D11Resource> resource;
-		a_view->GetResource(resource.put());
-		const auto& depthStencils = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils;
-		for (std::uint32_t i = 0; i < static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kTOTAL); ++i)
-			// A field may be a tripwire handle that wraps the view's texture.
-			if (depthStencils[i].texture && RenderGraph::Engine::Tripwire::Unwrap(depthStencils[i].texture) == resource.get())
-				return { FrameAnchors::EngineTexture(FrameAnchors::Depth(i)), {} };
-		// By name on Terrain Blending's ORG path, since importing its export would make a second graph resource of the same image.
-		const auto& graphBlending = TerrainBlendingPasses::Get();
-		if (a_view == graphBlending.BlendedDepthSRV(false))
-			return { nullptr, std::string(TerrainBlendingPasses::kBlendedDepthId) };
-		if (a_view == graphBlending.BlendedDepthSRV(true))
-			return { nullptr, std::string(TerrainBlendingPasses::kBlendedDepth16Id) };
-		return {};
-	}
-
 	using DefineList = std::vector<std::pair<std::wstring, std::wstring>>;
 
 	/** @brief The programs add CS's common defines themselves. */
@@ -480,25 +451,21 @@ namespace
 		desc.constantWords = a_words;
 		desc.defines = Defines(a_defines);
 		desc.targets = std::move(a_targets);
-#if defined(ORG_MODULE_SERVICES_HAS_DXC)
 		desc.vertexStageDefines = RenderGraph::ProgramBuild::WithCommonDefines(desc.defines, L"vs_6_6");
 		desc.pixelStageDefines = RenderGraph::ProgramBuild::WithCommonDefines(desc.defines, L"ps_6_6");
 		desc.commonDefines = false;
-#endif
 		return desc;
 	}
 
 	ComputeProgram::Desc ComputeDesc(const char* a_source, const std::vector<std::string>& a_defines, std::uint32_t a_words)
 	{
 		ComputeProgram::Desc desc{ .source = std::string(kShaderDir) + a_source, .constantWords = a_words, .defines = Defines(a_defines) };
-#if defined(ORG_MODULE_SERVICES_HAS_DXC)
 		desc.defines = RenderGraph::ProgramBuild::WithCommonDefines(desc.defines, L"cs_6_6");
 		desc.commonDefines = false;
-#endif
 		return desc;
 	}
 
-	/** @brief As Effects11::EnsureAdditiveBlendState: colour added, the target's alpha kept. */
+	/** @brief Colour added, the target's alpha kept. */
 	rhi::BlendAttachment AdditiveBlend()
 	{
 		rhi::BlendAttachment blend{};
@@ -615,15 +582,7 @@ namespace
 	D3D11_TEXTURE2D_DESC HalfDesc(const RF::Inputs& a_in, DXGI_FORMAT a_format, UINT a_bindFlags)
 	{
 		const auto display = DisplayOf(a_in);
-		D3D11_TEXTURE2D_DESC desc{};
-		desc.Width = (display.width + 1) / 2;
-		desc.Height = (display.height + 1) / 2;
-		desc.MipLevels = 1;
-		desc.ArraySize = 1;
-		desc.Format = a_format;
-		desc.SampleDesc.Count = 1;
-		desc.Usage = D3D11_USAGE_DEFAULT;
-		desc.BindFlags = a_bindFlags;
+		CD3D11_TEXTURE2D_DESC desc(a_format, (display.width + 1) / 2, (display.height + 1) / 2, 1, 1, a_bindFlags);
 		return desc;
 	}
 
@@ -833,17 +792,17 @@ struct SunRaysPasses::Impl
 		auto& now = result.seen;
 		if (!FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMAIN)))
 			return missing("kMAIN has no slot");
-		now.depth = SceneDepth(VanillaBinding::LastSceneDepth());
+		now.depth = { std::string(VanillaBinding::LastSceneDepthId()) };
 		if (!now.depth)
-			return missing("the scene depth at t17 is missing or cannot be imported");
+			return missing("the scene depth at t17 is missing or not published");
 		auto& terrainShadows = globals::features::terrainShadows;
 		// Before a heightmap there are no heights, and the shared constants turn terrain shadows off (EnableTerrainShadow), so the
 		// raymarch reads nothing.
 		if (terrainShadows.loaded && TerrainShadowsPasses::Get().HasHeightmap())
-			now.shadowHeights = { nullptr, std::string(TerrainShadowsPasses::kShadowHeightId) };
+			now.shadowHeights = { std::string(TerrainShadowsPasses::kShadowHeightId) };
 		// Cloud Shadows publishes its occlusion cubemap at setup, for the session (CloudShadowsPasses).
 		if (globals::features::cloudShadows.loaded)
-			now.cloudShadows = { nullptr, std::string(CloudShadowsPasses::kOcclusionId) };
+			now.cloudShadows = { std::string(CloudShadowsPasses::kOcclusionId) };
 		now.ready = true;
 		return result;
 	}

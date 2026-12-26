@@ -1,4 +1,4 @@
-// The LOD gates' report lines. GateLines runs on the scene lane, ReleaseLines on the render thread.
+// The LOD gates' report lines. GateLines runs on the scene lane, ReleaseLines on the game thread, in the game half.
 
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateComponent.h"
 
@@ -7,6 +7,8 @@
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Observe/Spread.h"
+#include "Utils/AtomicStats.h"
+#include "Utils/Clocks.h"
 
 #include <algorithm>
 #include <array>
@@ -18,19 +20,16 @@ namespace DCLF::Features::Lod::Gates
 	{
 		using Reports::Percentiles;
 
-		// Empty while not installed.
 		std::string EngineLine(std::uint32_t a_frames)
 		{
 			const auto t = LodGates::Take();
-			if (!t.installed)
-				return {};
 			std::string flushes;
 			for (std::size_t i = 0; i < t.flushes.size(); ++i)
 				if (const auto count = t.flushes[i])
 					flushes += fmt::format("{}{} {}", flushes.empty() ? "" : ", ", LodGates::FlushName(i), count);
-			const auto ms = LodGates::TicksToMilliseconds;
+			const auto ms = Util::TicksToMs;
 			return fmt::format(
-				"[DCLF] LOD gates (T6b5, over {} frames): {} opened ({} initial loads; {} initial loads under a load screen passed through), {} flipped ({} flips "
+				"[DCLF] LOD gates (over {} frames): {} opened ({} initial loads; {} initial loads under a load screen passed through), {} flipped ({} flips "
 				"missed), {} forced ({} superseded; flushes: {}); {} blocks held, {} released ({} reused, {} handed off, {} deferred past a flip), {} reattached "
 				"before their flip, {} kept notices to the scene, {} reused still hidden by the flip with no gate pending, {} orphans shown, {} shows vetoed; {} "
 				"open, the oldest {} frames {:.1f} ms; request to flip {:.1f} frames {:.2f} ms average, {:.2f} ms max; flip to release {:.2f} ms average, {:.2f} ms max",
@@ -50,7 +49,7 @@ namespace DCLF::Features::Lod::Gates
 		if (!s.opened && !s.retiredFlipped && !s.retiredForced && lodGates.empty() && !gateHeldOutCount && !s.unknownOutcomes && !s.keptNotices)
 			return;
 		// Count what each open gate's pending geometries are waiting for.
-		const std::uint64_t now = GateNowNs();
+		const std::uint64_t now = Util::SteadyNowNs();
 		std::uint64_t oldestNs = 0;
 		std::uint32_t open = 0, flipped = 0, unmirrored = 0, noIncoming = 0;
 		std::uint64_t unclassified = 0, noRecord = 0, unbound = 0, partial = 0;
@@ -69,10 +68,10 @@ namespace DCLF::Features::Lod::Gates
 				const Api::TrackedState entry = a_context.TrackedStateOf(geometry);
 				if (!entry.tracked || GeometryReady(geometry, entry, [&](std::uint32_t a_slot) { return a_context.ObservedSlot(a_slot); }))
 					continue;
-				const std::uint32_t slot = entry.slot != kNoSlot ? entry.slot : entry.layerSlot;
+				const std::uint32_t slot = entry.slot != kNoObjectSlot ? entry.slot : entry.layerSlot;
 				if (entry.leafWaiting || !entry.classified)
 					++unclassified;
-				else if (slot == kNoSlot)
+				else if (slot == kNoObjectSlot)
 					++noRecord;
 				else if (entry.waitCause)
 					++waitingBy[(std::min<std::size_t>)(entry.waitWhy, waitingBy.size() - 1)];
@@ -87,7 +86,7 @@ namespace DCLF::Features::Lod::Gates
 			if (waitingBy[why])
 				waiting += fmt::format("{}{} {}", waiting.empty() ? "" : ", ", why, waitingBy[why]);
 		auto text = fmt::format(
-			"[DCLF] LOD gates (T6b5): {} opened, {} flipped, {} retired flipped, {} forced ({} before their flip), {} outcomes for no gate, {} roots taken "
+			"[DCLF] LOD gates: {} opened, {} flipped, {} retired flipped, {} forced ({} before their flip), {} outcomes for no gate, {} roots taken "
 			"by a later gate, {} roots detached, {} with no incoming root; {} incoming and {} outgoing geometries tagged, {} held out at flips ({} held "
 			"out now); request to flip: ms (p50/p95/max) {}, frames (p50/p95/max) {}; now {} open (oldest {:.1f} ms), {} flipped awaiting their "
 			"release's outcome; blockers: unmirrored roots {}, unclassified {}, no record {}, not bound {}, waiting (by the set's waiting-for index) {}, "
@@ -110,13 +109,11 @@ namespace DCLF::Features::Lod::Gates
 		auto& rs = Releases();
 		if (rs.any)
 			logger::info(
-				"[DCLF] LOD gate releases (T6b5): {} released, {} refused (forced or unknown by then), {} in a frame before DCLF draws (no claims installed yet); flip to release: ms "
+				"[DCLF] LOD gate releases: {} released, {} refused (forced or unknown by then), {} in a frame before DCLF draws (no claims installed yet); flip to release: ms "
 				"(p50/p95/max) {}, frames (p50/p95/max) {}; request to release ms (p50/p95/max) {}",
 				rs.released, rs.refused, rs.beforeDrawing, Percentiles(rs.flipToReleaseMs), Percentiles(rs.flipToReleaseFrames),
 				Percentiles(rs.requestToReleaseMs));
-		if (LodGates::Enabled())
-			if (const auto engine = EngineLine(Reports::Interval()); !engine.empty())
-				logger::info("{}", engine);
+		logger::info("{}", EngineLine(Reports::Interval()));
 		rs = {};
 	}
 }

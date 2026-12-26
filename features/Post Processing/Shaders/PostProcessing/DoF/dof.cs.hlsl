@@ -131,7 +131,6 @@
 	X(SRV, Texture2D<float>, TexPreviousFocus, 1)                                                              \
 	X(SRV, Texture2D<float>, DepthTexture, 2)                                                                  \
 	X(SRV, Texture2D<float>, TexCoCInput, 3) /* full res CoC */                                                \
-	/* t4 was the half-resolution near-mask blur. Near reach is now carried by t11, leaving this slot free. */ \
 	X(SRV, Texture2D<float4>, TexFarBlur, 5)                                                                   \
 	X(SRV, Texture2D<float4>, TexNearBlur, 6)                                                                  \
 	X(SRV, Texture2D<float4>, TexPostSmoothInput, 7)                                                           \
@@ -887,6 +886,9 @@ void AccumulateNearGatherSample(
 #endif
 
 [numthreads(8, 8, 1)] void CS_FarBlur(uint2 DTid : SV_DispatchThreadID, uint2 Gid : SV_GroupID) {
+	if (any(DTid >= HalfResDim))
+		return;
+
 	float4 color = TexColor[DTid];
 
 	// Group uniform early out: nothing in this tile has a far field blur disc worth gathering.
@@ -960,6 +962,9 @@ void AccumulateNearGatherSample(
 
 	[numthreads(8, 8, 1)] void CS_NearBlur(uint2 DTid : SV_DispatchThreadID, uint2 Gid : SV_GroupID)
 {
+	if (any(DTid >= HalfResDim))
+		return;
+
 	float4 color = TexColor[DTid];
 
 	// The tile buffer carries the remaining foreground reach in full-resolution pixels.
@@ -1080,6 +1085,9 @@ float4 GatherMedianAt(Texture2D<float4> inputTexture, uint2 pixel)
 
 	[numthreads(8, 8, 1)] void CS_Combiner(uint2 DTid : SV_DispatchThreadID)
 {
+	if (any(DTid >= uint2(SharedData::BufferDim.xy)))
+		return;
+
 	float2 uv = (DTid.xy + 0.5f) * SharedData::BufferDim.zw;
 	// first blend far plane with original buffer, then near plane on top of that.
 	float4 originalFragment = TexColor[DTid];
@@ -1100,6 +1108,9 @@ float4 GatherMedianAt(Texture2D<float4> inputTexture, uint2 pixel)
 }
 
 [numthreads(8, 8, 1)] void CS_PostSmoothing1(uint2 DTid : SV_DispatchThreadID) {
+	if (any(DTid >= uint2(SharedData::BufferDim.xy)))
+		return;
+
 	float2 uv = (DTid.xy + 0.5f) * SharedData::BufferDim.zw;
 
 	RWTexOut[DTid] = PerformFullFragmentGaussianBlur(TexColor, uv, DTid, float2((SharedData::BufferDim.z), 0.0));
@@ -1107,6 +1118,9 @@ float4 GatherMedianAt(Texture2D<float4> inputTexture, uint2 pixel)
 
 	[numthreads(8, 8, 1)] void CS_PostSmoothing2AndFocusing(uint2 DTid : SV_DispatchThreadID)
 {
+	if (any(DTid >= uint2(SharedData::BufferDim.xy)))
+		return;
+
 	float2 uv = (DTid.xy + 0.5f) * SharedData::BufferDim.zw;
 
 	float4 color = PerformFullFragmentGaussianBlur(TexPostSmoothInput, uv, DTid, float2(0.0, (SharedData::BufferDim.w)));
@@ -1121,5 +1135,8 @@ float4 GatherMedianAt(Texture2D<float4> inputTexture, uint2 pixel)
 
 // A frame without a focus target keeps the image as it is.
 [numthreads(8, 8, 1)] void CS_Untouched(uint2 DTid : SV_DispatchThreadID) {
+	if (any(DTid >= uint2(SharedData::BufferDim.xy)))
+		return;
+
 	RWTexOut[DTid] = TexColor[DTid];
 }

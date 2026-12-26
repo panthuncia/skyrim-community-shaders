@@ -3,13 +3,18 @@
 // Per-frame resources that every DCLF draw reads at a fixed register, named by the frame record because they change each frame.
 // Frame bindings are a feature's versioned buffers. Frame textures are render targets or CS features' per-frame textures.
 // Frame graph buffers are other CS features' render graph buffers. Frame data is a structured buffer filled from the CPU. Per-draw buffers are other features' constant buffers bound per draw.
-// Registers are compile-time constants. Features/Manifest.cpp and the install both check them for clashes.
+// Registers are compile-time constants. The install checks them for clashes.
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string_view>
+
+namespace org::runtime
+{
+	enum class NullViewKind : std::uint32_t;
+}
 
 namespace SceneRenderer::Api
 {
@@ -34,14 +39,12 @@ namespace SceneRenderer::Api
 	/**
 	 * @brief A view every DCLF colour draw reads at a texture register, such as a render target or a CS feature's per-frame texture.
 	 *
-	 * A draw reads only what is registered here. What CS or the game binds on the D3D11 context reaches no draw, and a register that a
-	 * program reads and nobody registers is fatal. A resource the game owns is registered like any other, by its engine target's id
-	 * ("Engine::...").
+	 * A draw reads only what is registered here. A register that a program reads and nobody registers is fatal. A resource the game
+	 * owns is registered like any other, by its engine target's id ("Engine::...").
 	 *
 	 * - view: render thread, per colour commit and per epoch of a view with its own frame constants. Null means the null texture.
-	 *   Without this callback only graphId names the texture, and the reflection faces read null.
-	 * - standingView: render thread, per colour commit and per water or precipitation batch, when view is null. What the feature left
-	 *   for the main view from an earlier frame, which the faces do not read.
+	 *   A texture that graphId names needs no view.
+	 * - faces: the reflection faces read the texture too. True with a view.
 	 * - graphResources: ids a producer ported to ORG publishes the texture under. See dclf-architecture.md, "Frame graph textures".
 	 *   A commit reads the graph resource when the resolved view is that id's export, and imports the view otherwise.
 	 * - facesGraphResources: per-epoch views. Ids the reflection faces' epochs read at this register in place of the main view's
@@ -50,24 +53,26 @@ namespace SceneRenderer::Api
 	 *   the null texture. Empty: the faces read what the main view reads.
 	 * - graphId: render thread, per colour commit. The id of graphResources the producer reads this commit, or empty for none.
 	 *   With it the commit reads that published id and does not match the view against the id's export, so the producer needs
-	 *   no D3D11 export for DCLF. The reflection faces read it too when view is set, and view's texture (a null view of the
+	 *   no D3D11 export for DCLF. The reflection faces read it too with faces, and view's texture (a null view of the
 	 *   register's kind) when it is empty. Dynamic Cubemaps lists two ids at one register and picks one per commit. Without it, the
 	 *   commit matches the view as above.
-	 * - standingGraphId: standingView's counterpart by id: what the main view reads when graphId is empty, and the faces do not.
+	 * - standingGraphId: what the main view reads when graphId is empty: what the feature left from an earlier frame. The faces don't read it.
 	 * - depth: the main layouts' vertex stages map it, and the Z-prepass draws read it too, by graphId, for vertices placed from it. The producer writes
 	 *   it before the depth pass and not again before the colour pass, or the two passes place the same vertex differently.
+	 * - declared: what the shaders declare the register as (Texture2D by default). The null it reads has that dimension.
 	 */
 	struct FrameTexture
 	{
 		std::string_view name;
 		std::uint32_t textureRegister = ~0u;
 		void* (*view)() = nullptr;
-		void* (*standingView)() = nullptr;
+		bool faces = false;
 		std::array<std::string_view, kFrameTextureGraphIds> graphResources{};
 		std::array<std::string_view, kFrameTextureGraphIds> facesGraphResources{};
 		std::string_view (*graphId)() = nullptr;
 		std::string_view (*standingGraphId)() = nullptr;
 		bool depth = false;
+		org::runtime::NullViewKind declared{};
 	};
 
 	/**

@@ -97,8 +97,8 @@ namespace
 	};
 
 	/**
-	* @brief Render thread, at setup. The defines every D3D11 build gets. They read State, so they are resolved here and not on
-	* the programs lane. A program's own defines come first, as ComputeProgram::Load orders them, so the shader store hits.
+	* @brief Render thread, at setup. The mark that a program takes the common defines at each build. They come after its own there, as
+	* for every other program, so the shader store hits.
 	*/
 	Defines ResolveCommonDefines()
 	{
@@ -320,7 +320,7 @@ void SubsurfaceScatteringPasses::Setup(const D3D11_TEXTURE2D_DESC& a_desc)
 		const std::shared_ptr<const Fixed> shared = fixed;
 		auto* self = made.get();
 		// Registered at setup's build, so the first frame has it. A frame whose stage lags draws nothing.
-		// The working textures' size is part of the key, so a new display size registers the client again.
+		// The working textures' size is part of the key, so a new render size registers the client again.
 		auto dependencies = DependsOn(settings.SSMode, Vars::RenderSize());
 		made->client = DeclareClient<Shape>(
 			kClientId, std::move(dependencies),

@@ -14,13 +14,13 @@ namespace DCLF::Features::TreeLod
 {
 	namespace
 	{
-		// The depth commits that could not draw a withheld frame (render thread, LogMissed): the draws' line's count.
+		// The depth commits that could not draw (render thread, LogMissed): the draws' line's count.
 		std::uint32_t missedCommits = 0;
 
 		void LogMissed(const TreeLodMissed& a_missed)
 		{
 			if (missedCommits++ < 8)
-				logger::warn("[DCLF] tree LOD: frame {} withheld the engine's passes but the depth commit could not draw (tables {} of {} shape slots)", a_missed.frame,
+				logger::warn("[DCLF] tree LOD: frame {}: the depth commit could not draw it (tables {} of {} shape slots)", a_missed.frame,
 					a_missed.shapeSlots, a_missed.bufferSlots);
 		}
 
@@ -49,9 +49,9 @@ namespace DCLF::Features::TreeLod
 			const auto& adopted = impl->Adopted();
 			const auto missed = missedCommits;
 			a_text += fmt::format(
-				"[DCLF] tree LOD draws: {} ({} depth commits, {} shape slots sent; tables {} shape and {} mesh slots; {} commits that could not draw a "
-				"withheld frame){}\n",
-				IndirectDraws::Get().DrawFamilyOwned(Api::DrawFamily::TreeInstances) ? "DCLF's" : "the engine's", tables->uploads, tables->slotsSent,
+				"[DCLF] tree LOD draws: {}{} depth commits, {} shape slots sent; tables {} shape and {} mesh slots; {} commits that could not "
+				"draw{}\n",
+				IndirectDraws::Get().DrawFamilyOwned(Api::DrawFamily::TreeInstances) ? "" : "off, ", tables->uploads, tables->slotsSent,
 				Draws::NamedUnits(adopted, tables->shapes), Draws::NamedUnits(adopted, tables->meshes), missed, missed ? " <- TREE LOD HOLES" : "");
 			tables->uploads = tables->slotsSent = 0;
 			if (auto& counts = tables->counts)
@@ -62,15 +62,12 @@ namespace DCLF::Features::TreeLod
 		std::string MirrorLine(Mirror& a_mirror)
 		{
 			const auto s = a_mirror.TakeStats();
-			return fmt::format("[DCLF] tree LOD mirror: {} shapes, {} instances{}; {} adds, {} removes ({} off the render thread); {} groups drawn by the rule where the engine keeps hidden records\n",
-				a_mirror.Size(), a_mirror.InstanceCount(), installed ? "" : ", events not installed", s.adds, s.removes, TakeOffThread(), s.intended);
+			return fmt::format("[DCLF] tree LOD mirror: {} shapes, {} instances; {} adds, {} removes ({} off the render thread); {} groups drawn by the rule where the engine keeps hidden records\n",
+				a_mirror.Size(), a_mirror.InstanceCount(), s.adds, s.removes, TakeOffThread(), s.intended);
 		}
-		// The render thread's scene lines: the mirror's, once it holds shapes or its events are in.
 		void MirrorText(std::string& a_text)
 		{
-			auto& mirror = RenderMirror();
-			if (mirror.Size() || installed)
-				a_text += MirrorLine(mirror);
+			a_text += MirrorLine(RenderMirror());
 		}
 	}
 

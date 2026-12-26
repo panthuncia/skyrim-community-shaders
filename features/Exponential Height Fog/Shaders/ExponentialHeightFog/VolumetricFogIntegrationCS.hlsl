@@ -27,7 +27,7 @@ VOLUMETRIC_FOG_INTEGRATION_RESOURCES(ORG_RESOURCE)
 	float previousDepth;
 	float3 previousPositionWS = ExponentialHeightFog::ComputeCellWorldPosition(uint3(dispatchID.xy, 0), float3(0.5f, 0.5f, 0.0f), previousDepth);
 #if defined(VOLUMETRIC_FOG_FAR_GRID)
-	float nearGridStartDepth = (1.0f - VolumetricFogGridZParams.y) / max(VolumetricFogGridZParams.x, 1e-20f);
+	float nearGridStartDepth = (1.0f - VolumetricFog.GridZParams.y) / max(VolumetricFog.GridZParams.x, 1e-20f);
 	accumulatedDepth = length(previousPositionWS) * max(previousDepth - nearGridStartDepth, 0.0f) / max(previousDepth, 1e-5f);
 #endif
 

@@ -28,13 +28,6 @@ namespace SceneRenderer::Api
 		Count,
 	};
 
-	/** @brief A registered shading field. */
-	struct ShadingFieldId
-	{
-		std::uint32_t index = ~0u;
-		explicit operator bool() const { return index != ~0u; }
-	};
-
 	/**
 	 * @brief One membership change for a slot of a published entry class. A group of 0 means the slot is not a member.
 	 * clear drops all members. resetValue hands the value out again even if the owner's did not change.
@@ -69,8 +62,8 @@ namespace SceneRenderer::Api
 	 * @brief A shading field and the entry class whose members carry it.
 	 *
 	 * - members: None means the capture tracks geometry itself and clears its own retired slots.
-	 * - membership: render thread at the frame's start, once per publication with changes, in publication order.
-	 * - capture: render thread at the frame's start. A value stays until the next put, or until the slot leaves the class.
+	 * - membership: game thread, in the game half, once per publication with changes, in publication order.
+	 * - capture: game thread, in the game half. A value stays until the next put, or until the slot leaves the class.
 	 * - rowsOf: the row set whose row the value names, as a uint in float rowWord of the value. The GPU does not check that row, so
 	 *   a value waits, and the slot keeps its earlier value, until the frame's version of the row set holds the row.
 	 */

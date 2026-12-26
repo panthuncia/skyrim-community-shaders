@@ -13,7 +13,8 @@ namespace SceneRenderer::Blend
 	/** @brief The matrices of a group: the widest kernel's lanes. */
 	inline constexpr std::uint32_t kGroup = 16;
 
-	constexpr std::uint32_t GroupsOf(std::uint32_t a_matrices) { return (a_matrices + kGroup - 1) / kGroup; }
+	// Static: a copy built for AVX must not be linked into the baseline code.
+	static constexpr std::uint32_t GroupsOf(std::uint32_t a_matrices) { return (a_matrices + kGroup - 1) / kGroup; }
 
 	/**
 	 * @brief Up to 16 matrices of one sample, a column per value. Made once per sample (Kernels::prepare), so that the blends that read
@@ -109,8 +110,7 @@ namespace SceneRenderer::Blend
 	};
 
 	using Level = org::cpu::Level;
-	/** @brief kScalar is the reference one value at a time (Reference.h). It leaves only hidden rows to redo. */
-	extern const Kernels kScalar, kSse, kAvx, kAvx2, kAvx512;
+	extern const Kernels kSse, kAvx, kAvx512;
 
 	/** @brief The kernels for a_level. */
 	inline const Kernels& Of(Level a_level)
@@ -118,8 +118,7 @@ namespace SceneRenderer::Blend
 		switch (a_level) {
 		case Level::Avx512:
 			return kAvx512;
-		case Level::Avx2:
-			return kAvx2;
+		case Level::Avx2:  // the eight-lane kernels need nothing past AVX
 		case Level::Avx:
 			return kAvx;
 		default:

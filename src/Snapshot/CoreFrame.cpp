@@ -106,6 +106,8 @@ namespace Snapshot
 			core.inverseGamma = 1.0f / gamma->data.f;
 		core.fovDegrees = Util::GetWorldFOVDegrees();
 		core.noSky = Util::IsInterior();
+		if (const auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton()))
+			core.worldspace = player->GetWorldspace();
 		CaptureLight(core, a_builder.Built().menus.loading);
 		CaptureSky(core);
 		// Around the main camera's cell. Each cell is read at its centre, so a position on a border never names its neighbour.

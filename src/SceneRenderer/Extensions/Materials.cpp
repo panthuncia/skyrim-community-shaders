@@ -99,7 +99,7 @@ namespace SceneRenderer::Extensions
 		return entry && entry->materialClass.vanillaAsBase;
 	}
 
-	void SampleMaterialContributors(const MaterialPort::HookFrame& a_hook, MaterialContributorSamples& a_out)
+	void SampleMaterialContributors(MaterialContributorSamples& a_out)
 	{
 		const auto contributors = MaterialContributorList();
 		for (std::size_t c = 0; c < contributors.size(); ++c) {
@@ -109,7 +109,7 @@ namespace SceneRenderer::Extensions
 			sample.held.reset();
 			const auto words = std::span(a_out.words).subspan(entry.firstWord, entry.witnessWords);
 			std::fill(words.begin(), words.end(), 0u);
-			Api::MaterialContributorFrame frame{ a_hook, sample, words };
+			Api::MaterialContributorFrame frame{ sample, words };
 			entry.sample(frame);
 		}
 	}
@@ -158,7 +158,7 @@ namespace SceneRenderer::Extensions
 namespace SceneRenderer::Api
 {
 	MaterialContributorEvaluation::MaterialContributorEvaluation(const Extensions::MaterialContributorInputs& a_inputs, std::size_t a_contributor, MaterialRecord* a_out) :
-		snapshot(a_inputs.snapshot), hook(a_inputs.hook), inputs(a_inputs), contributor(a_contributor), out(a_out)
+		snapshot(a_inputs.snapshot), vanilla(a_inputs.vanilla), inputs(a_inputs), contributor(a_contributor), out(a_out)
 	{}
 
 	bool MaterialContributorEvaluation::Active() const { return inputs.samples.contributors[contributor].active; }

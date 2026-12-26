@@ -647,16 +647,15 @@ namespace
 		records.push_back({ at(5), at(1) });
 		records[1].formType = 3, records[1].formID = 77, records[1].gate = 2;
 		std::vector<TreeObject> objects;
-		const auto mine = [](const void*, std::uint8_t a_type) { return a_type == 3; };
-		Require(TreeObjectsOf(records, { { 1, 4, true } }, mine, objects) && objects.size() == 6, "the records are a walk");
+		Require(TreeObjectsOf(records, { { 1, 4, true } }, objects) && objects.size() == 6, "the records are a walk");
 		const std::uint32_t parents[] = { 0, 0, 1, 1, 0, 4 }, slots[] = { 0, 2, 2, 1, 0, 0 };
 		for (std::size_t n = 0; n < 6; ++n)
 			Require(objects[n].key == records[n].key && objects[n].parent == parents[n] && objects[n].slot == slots[n], "a place in the capture");
 		Require(objects[0].reference == at(6), "a root's reference");
-		Require(objects[1].reference == at(7) && objects[1].formID == 77 && objects[1].mainOwned && objects[1].gate == 2 && objects[1].cullingMode == 4 && objects[1].shape,
+		Require(objects[1].reference == at(7) && objects[1].formID == 77 && objects[1].formType == 3 && objects[1].gate == 2 && objects[1].cullingMode == 4 && objects[1].shape,
 			"what a record says");
 		std::swap(records[3], records[5]);
-		Require(!TreeObjectsOf(records, {}, mine, objects), "records out of their order");
+		Require(!TreeObjectsOf(records, {}, objects), "records out of their order");
 	}
 
 	/** @brief An older attach under a node that the tree has already taken apart: its floor has to keep the node. */
@@ -757,6 +756,10 @@ namespace
 		deliver();
 		Require(owner(blade) == mine && !out(blade) && Types::Ref::held[&blade] == 1, "an address that is used again");
 		Require(delivery.tree.counts.replaced == 2, "a new object at a kept address revived the old entry");
+		// The lane looks between the detach's two messages.
+		engine.Detach(blade, {}, deliver);
+		deliver();
+		Require(owner(blade) == mine && out(blade), "an object that was taken apart before its detach's second message has no owner");
 		// Long after, nothing that left is known.
 		for (delivery.now += 2 * Types::kKeptFor; delivery.tree.Kept(); ++delivery.now)
 			(void)delivery.tree.Collect(~0ull, 100, delivery.now);

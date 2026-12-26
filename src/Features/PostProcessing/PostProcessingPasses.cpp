@@ -58,7 +58,7 @@ namespace PostChain
 		constexpr const char* kCopyShader = "PostProcessing/copy.ps.hlsl";
 		// After any earlier Tonemap client. The chain's images order its passes among themselves.
 		constexpr std::int32_t kOrderBase = 1000;
-		constexpr DXGI_FORMAT kInputFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;  // PostProcessing::texInput's
+		constexpr DXGI_FORMAT kInputFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 		// Every chain draw uses it, and the commit opens it on frames the chain runs.
 		constexpr std::uint32_t kDrawEntry = 0;
 	}
@@ -137,15 +137,7 @@ namespace PostChain
 
 	Image Builder::CreateImage(std::string_view a_name, DXGI_FORMAT a_format, UINT a_bindFlags, UINT a_width, UINT a_height, UINT a_mips)
 	{
-		D3D11_TEXTURE2D_DESC desc{};
-		desc.Width = a_width;
-		desc.Height = a_height;
-		desc.MipLevels = (std::max)(a_mips, 1u);
-		desc.ArraySize = 1;
-		desc.Format = a_format;
-		desc.SampleDesc = { 1, 0 };
-		desc.Usage = D3D11_USAGE_DEFAULT;
-		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | a_bindFlags;
+		CD3D11_TEXTURE2D_DESC desc(a_format, a_width, a_height, 1, (std::max)(a_mips, 1u), D3D11_BIND_SHADER_RESOURCE | a_bindFlags);
 		// Transient and not exported, so it aliases with the chain's other images.
 		auto texture = std::make_unique<GraphResources::Texture2D>(desc, std::string(a_name), GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
 		if (!*texture) {
@@ -313,12 +305,6 @@ namespace PostChain
 
 	RasterProgram::Viewport Builder::FullViewport() const { return { .width = shape.width, .height = shape.height }; }
 
-	RasterProgram::Viewport Builder::DynamicViewport() const
-	{
-		// After the upscale the dynamic part is the whole of kMAIN. A recording never follows the ratio.
-		return FullViewport();
-	}
-
 	void Builder::Draw(FullscreenDraw a_draw)
 	{
 		state.passes->Add(RenderGraph::AnchorPasses::Draw{ .name = Step(a_draw.name),
@@ -326,8 +312,12 @@ namespace PostChain
 			.bindings = Bases(a_draw.bindings),
 			.target = a_draw.target.graph,
 			.mip = a_draw.target.mip,
+			.slice = a_draw.slice,
 			.viewport = a_draw.viewport.value_or(RasterProgram::Viewport{}),
-			.gate = a_draw.gate ? a_draw.gate->index : kDrawEntry });
+			.load = a_draw.load,
+			.gate = a_draw.gate ? a_draw.gate->index : kDrawEntry,
+			.arguments = std::move(a_draw.arguments),
+			.argumentsOffset = a_draw.argumentsOffset });
 	}
 
 	void Builder::Dispatch(ComputeDispatch a_dispatch)
@@ -335,7 +325,9 @@ namespace PostChain
 		RenderGraph::AnchorPasses::Dispatch dispatch{ .name = Step(a_dispatch.name),
 			.program = std::move(a_dispatch.program),
 			.bindings = Bases(a_dispatch.bindings),
-			.groups = a_dispatch.groups };
+			.groups = a_dispatch.groups,
+			.arguments = std::move(a_dispatch.arguments),
+			.argumentsOffset = a_dispatch.argumentsOffset };
 		if (a_dispatch.gate) {
 			dispatch.gate = a_dispatch.gate->index;
 		} else {
@@ -434,7 +426,7 @@ namespace
 
 	constexpr std::size_t kSlots = static_cast<std::size_t>(Index::COUNT);
 
-	/** @brief Every effect is ported, so null is a missing case here, which Setup makes fatal. */
+	/** @brief Null is a missing case here, which Setup makes fatal. */
 	std::unique_ptr<PostChain::Effect> MakeEffect(Index a_index)
 	{
 		switch (a_index) {
@@ -939,7 +931,7 @@ struct PostProcessingPasses::Impl
 		build->order = order;
 		build->single = a_key.observed.single;
 
-		// As BeginLinearProcessing.
+		// Without linear lighting the scene is converted into the input image.
 		const auto copyInput = [&] {
 			PostChain::Builder builder(*next, programSet, shape, linearKey, fusion, "input");
 			auto program = builder.Raster(PostChain::kCopyShader, ShaderBindings::Words<CopyBlock>(), { PostChain::kInputFormat });
@@ -1241,11 +1233,14 @@ void PostProcessingPasses::BeforeTonemap(const RenderGraph::Engine::TonemapTarge
 		return;
 	}
 
-	const bool colorGraded = std::ranges::find(build->order, Index::ColorGrading) != build->order.end();
+	// The held build can be older than this frame's order, so the output copy goes by what the build draws. A build that grades without
+	// Composite has graded the pre-exposed scene, which is the exposure the picture should have. Dividing after its tonemap would undo that.
+	const auto draws = [&](Index a_index) { return std::ranges::find(build->order, a_index) != build->order.end(); };
+	const bool colorGraded = draws(Index::ColorGrading);
 	s.linear = linear;
 	s.readsPosted = RenderGraph::Engine::ImageSpace::TonemapReadsPosted();
 	s.colorGraded = colorGraded;
-	s.exposureResolved = exposureResolved;
+	s.exposureResolved = !linear || colorGraded || draws(Index::Composite);
 	s.readyBuild = build;
 	s.ready = true;
 	s.SetRunning();

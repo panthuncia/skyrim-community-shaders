@@ -339,18 +339,22 @@ namespace DCLF::Features::Water::WaterDraws
 				std::size_t written = 0;
 				if (run && FrameAnchors::TapInstance() > 0 && client->committedFrame == frame && client->committed) {
 					const auto& earlier = *client->committed;
-					if (earlier.headerIndices != run->headerIndices) {
-						logger::error("[DCLF] water: a second {} run in one segment run reads other headers; it draws nothing", client->id);
-						return;
-					}
 					written = earlier.draws.size();
-					auto merged = std::make_shared<Run>();
-					merged->view = run->view;
-					merged->headerIndices = run->headerIndices;
-					merged->draws.reserve(written + run->draws.size());
-					merged->draws.insert(merged->draws.end(), earlier.draws.begin(), earlier.draws.end());
-					merged->draws.insert(merged->draws.end(), run->draws.begin(), run->draws.end());
-					drawn = std::move(merged);
+					// A run without draws has no headers. Its claimed water is still handed over below.
+					if (run->draws.empty()) {
+						drawn = client->committed;
+					} else if (written && earlier.headerIndices != run->headerIndices) {
+						logger::error("[DCLF] water: a second {} run in one segment run reads other headers; its computed water is not drawn", client->id);
+						drawn = client->committed;
+					} else {
+						auto merged = std::make_shared<Run>();
+						merged->view = run->view;
+						merged->headerIndices = run->headerIndices;
+						merged->draws.reserve(written + run->draws.size());
+						merged->draws.insert(merged->draws.end(), earlier.draws.begin(), earlier.draws.end());
+						merged->draws.insert(merged->draws.end(), run->draws.begin(), run->draws.end());
+						drawn = std::move(merged);
+					}
 				}
 				client->committed = drawn;
 				client->committedFrame = frame;

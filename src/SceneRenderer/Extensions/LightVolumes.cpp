@@ -37,9 +37,6 @@ namespace SceneRenderer::Extensions
 
 	void ResolveLightVolumes(const Api::LightVolumesContribution& a_registered)
 	{
-		static bool once = false;
-		if (std::exchange(once, true))
-			::RenderGraph::Fatal("Drawcall Limit Fix", "the light volumes were resolved twice");
 		if (a_registered.name.empty())
 			return;
 		// A table needs both: whether it is read, and what fills it.

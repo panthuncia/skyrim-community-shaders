@@ -54,16 +54,6 @@ namespace SceneRenderer::Blend
 			a_m[8] = 1.0f - 2.0f * (x * x + y * y);
 		}
 
-		/** @brief Matrix a_lane of a_group: its 3x3 part and its translation. */
-		void MatrixOf(const MatrixGroup& a_group, std::uint32_t a_lane, float (&a_out)[12])
-		{
-			for (int row = 0; row < 3; ++row) {
-				for (int k = 0; k < 3; ++k)
-					a_out[row * 4 + k] = a_group.rotation[row * 3 + k][a_lane];
-				a_out[row * 4 + 3] = a_group.translation[row][a_lane];
-			}
-		}
-
 		/** @brief Copies a_count floats and returns whether any bit changed. */
 		bool Put(const float* a_from, float* a_to, std::size_t a_count)
 		{
@@ -71,112 +61,7 @@ namespace SceneRenderer::Blend
 			std::memcpy(a_to, a_from, a_count * sizeof(float));
 			return changed;
 		}
-
-		void ScalarPrepare(const float* a_rows, std::uint32_t a_matrices, const float* a_pivots, const Camera* a_camera, MatrixGroup* a_out)
-		{
-			for (std::uint32_t at = 0; at < GroupsOf(a_matrices) * kGroup; ++at) {
-				auto& group = a_out[at / kGroup];
-				const std::uint32_t lane = at % kGroup, matrix = (std::min)(at, a_matrices - 1);
-				float m[12];
-				if (a_camera)
-					ToCamera(*a_camera, a_rows + matrix * 12, m);
-				else
-					std::memcpy(m, a_rows + matrix * 12, sizeof(m));
-				static constexpr float kNone[3]{};
-				const float* pivot = a_pivots ? a_pivots + matrix * 3 : kNone;
-				for (int row = 0; row < 3; ++row) {
-					const float* r = m + row * 4;
-					for (int k = 0; k < 3; ++k)
-						group.rotation[row * 3 + k][lane] = r[k];
-					group.image[row][lane] = a_pivots ? r[0] * pivot[0] + r[1] * pivot[1] + r[2] * pivot[2] + r[3] : r[3];
-					group.length[row][lane] = std::sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
-					group.pivot[row][lane] = pivot[row];
-					group.translation[row][lane] = r[3];
-				}
-			}
-		}
-
-		bool ScalarJumps(const MatrixGroup* a_a, const MatrixGroup* a_b, std::uint32_t a_matrices, float a_limit)
-		{
-			for (std::uint32_t at = 0; at < a_matrices; ++at) {
-				float square = 0.0f;
-				for (int k = 0; k < 3; ++k) {
-					const float d = a_b[at / kGroup].translation[k][at % kGroup] - a_a[at / kGroup].translation[k][at % kGroup];
-					square = k ? square + d * d : d * d;
-				}
-				if (square > a_limit * a_limit)
-					return true;
-			}
-			return false;
-		}
-
-		bool ScalarBlock(const BlockBlend& a_blend)
-		{
-			std::fill_n(a_blend.redo, (a_blend.matrices + 63) / 64, std::uint64_t(0));
-			bool changed = false;
-			for (std::uint32_t at = 0; at < a_blend.matrices; ++at) {
-				const auto& gb = a_blend.b[at / kGroup];
-				const std::uint32_t lane = at % kGroup;
-				float b[12], m[12];
-				MatrixOf(gb, lane, b);
-				if (a_blend.a) {
-					float a[12];
-					MatrixOf(a_blend.a[at / kGroup], lane, a);
-					const float pivot[3]{ gb.pivot[0][lane], gb.pivot[1][lane], gb.pivot[2][lane] };
-					LerpMatrix(a, b, a_blend.alpha, m, a_blend.pivots ? pivot : nullptr);
-				} else
-					std::memcpy(m, b, sizeof(m));
-				if (a_blend.place) {
-					float placed[12];
-					FromCamera(*a_blend.place, m, placed);
-					std::memcpy(m, placed, sizeof(m));
-				}
-				if (a_blend.turn)
-					TurnMatrix(*a_blend.turn, m);
-				float* current = a_blend.current + std::size_t(at) * 12;
-				changed |= Put(current, a_blend.previous + std::size_t(at) * 12, 12);
-				changed |= Put(m, current, 12);
-			}
-			return changed;
-		}
-
-		RowResult ScalarRows(const RowBatch& a_batch)
-		{
-			RowResult result;
-			for (std::uint32_t i = 0; i < a_batch.count; ++i) {
-				float value[kRowBlendWidth];
-				BlendRow(a_batch.a[i], a_batch.b[i], a_batch.alpha[i], value);
-				result.changed |= std::uint32_t(PutRow(value, a_batch.out[i])) << i;
-				result.redo |= std::uint32_t(a_batch.a[i][kRowBound + 3] == kHiddenRadius || a_batch.b[i][kRowBound + 3] == kHiddenRadius) << i;
-			}
-			return result;
-		}
-
-		std::uint32_t ScalarTransforms(const TransformBlend& a_blend)
-		{
-			std::fill_n(a_blend.changed, (a_blend.entries + 63) / 64, std::uint64_t(0));
-			std::uint32_t jumped = 0;
-			for (std::uint32_t i = 0; i < a_blend.entries; ++i) {
-				const float* a = a_blend.a + std::size_t(i) * 4;
-				const float* b = a_blend.b + std::size_t(i) * 4;
-				float step[4], value[4];
-				bool jump = false;
-				for (std::size_t c = 0; c < 4; ++c) {
-					step[c] = b[c] - a[c];
-					if (a_blend.wraps[std::size_t(i) * 4 + c])
-						step[c] -= std::round(step[c]);
-					jump = jump || std::abs(step[c]) > a_blend.jump;
-				}
-				for (std::size_t c = 0; c < 4; ++c)
-					value[c] = jump ? b[c] : a[c] + step[c] * a_blend.alpha;
-				jumped += jump;
-				a_blend.changed[i / 64] |= std::uint64_t(Put(value, a_blend.values + std::size_t(i) * 4, 4)) << (i % 64);
-			}
-			return jumped;
-		}
 	}
-
-	constinit const Kernels kScalar{ &ScalarPrepare, &ScalarJumps, &ScalarBlock, &ScalarRows, &ScalarTransforms };
 
 	void LerpMatrix(const float* a_a, const float* a_b, float a_alpha, float* a_out, const float* a_pivot)
 	{

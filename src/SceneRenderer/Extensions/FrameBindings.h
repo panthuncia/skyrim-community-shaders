@@ -60,7 +60,7 @@ namespace SceneRenderer::Extensions
 
 	/**
 	 * @brief Whether Core keeps a_register for the material rows' pixel textures or the frame record's own resources.
-	 * No binding, frame texture or material contributor may take one. Features/Manifest.cpp checks this at compile time too.
+	 * No binding, frame texture or material contributor may take one.
 	 */
 	inline constexpr bool CoreFrameRegister(std::uint32_t a_register)
 	{
@@ -84,6 +84,8 @@ namespace SceneRenderer::Extensions
 	static_assert(kFrameTextureSlots < kNoFrameTexture, "a frame texture's index (FrameTextureIndices) would reach kNoFrameTexture");
 	/** @brief Any thread, after InstallFeatures. Each texture register's frame texture index, or kNoFrameTexture. */
 	std::span<const std::uint8_t> FrameTextureIndices();
+	/** @brief Any thread, after InstallFeatures. The null descriptor a_register reads when it has nothing: of the dimension its registration declares. */
+	org::runtime::NullViewKind FrameNullKind(std::uint32_t a_register);
 
 	/** @brief Who reads a graph texture. Each reader logs its own path changes. */
 	enum class GraphTextureReader : std::uint8_t
@@ -103,7 +105,7 @@ namespace SceneRenderer::Extensions
 	bool VertexFrameTexture(std::uint32_t a_register);
 	/**
 	 * @brief Any thread, after InstallFeatures. The reflection faces' graph ids: each frame texture's own faces ids when it has them
-	 * (per-epoch views), else its graph ids if it has a view. The faces read no others.
+	 * (per-epoch views), else its graph ids if Api::FrameTexture::faces is set. The faces read no others.
 	 */
 	std::span<const std::string_view> FacesGraphTextureIds();
 
@@ -146,7 +148,7 @@ namespace SceneRenderer::Extensions
 		std::span<const std::string_view> a_ids, std::uint32_t& a_index);
 
 	struct FrameTextureEntry;
-	/** @brief Render thread. The view the main view's draws read of a_texture now: its view, or its standingView when that is null. */
+	/** @brief Render thread. The view the main view's draws read of a_texture now: its view, or null without one. */
 	ID3D11ShaderResourceView* MainViewOf(const FrameTextureEntry& a_texture);
 	/** @brief Render thread. The id the main view's draws read of a_texture, which has a graphId: that, or its standingGraphId when that is empty. */
 	std::string_view MainGraphIdOf(const FrameTextureEntry& a_texture);
@@ -173,14 +175,14 @@ namespace SceneRenderer::Extensions
 	/** @brief PublishedIndex for each of a_ids. False when one is not published. */
 	bool PublishedIndices(std::span<const std::string_view> a_ids, std::span<std::uint32_t> a_out);
 
-	/** @brief Published ids the character light's noise can read: the HDR downsample chain, whose last level the luminance chain alternates. */
+	/** @brief Published ids the character light's noise can read: the post chain's adapted luminance pair, which it writes in turn. */
 	std::span<const std::string_view> CharacterLightGraphTextureIds();
 
 	/**
-	 * @brief The character light's read of the adapted luminance. CS's post chain draws that level into its own pair of targets.
-	 * Returns the index of CS's target with the same parity if declared. On false, try EngineTargetTextureIndex.
+	 * @brief The character light's read of the adapted luminance the post chain wrote last. Render thread. False before the first one,
+	 * and while no graph build declared it.
 	 */
-	bool AdaptedLuminanceTextureIndex(GraphTextureReader a_reader, std::uint32_t a_register, ID3D11ShaderResourceView* a_view, std::uint32_t& a_index);
+	bool AdaptedLuminanceTextureIndex(GraphTextureReader a_reader, std::uint32_t a_register, std::uint32_t& a_index);
 
 	/** @brief The published id of the engine's shadow mask, which grass reads from its draw row. */
 	std::span<const std::string_view> ShadowMaskGraphTextureIds();

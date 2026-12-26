@@ -46,8 +46,6 @@ namespace DCLF::Features::TreeLod
 		using TreeInstances::DrawRow;
 		using TreeInstances::Instance;
 		using TreeInstances::kMaxGroupInstances;
-		using TreeInstances::kStageSlots;
-		using TreeInstances::kStageWords;
 		using TreeInstances::kVisibleHeaderWords;
 		using TreeInstances::MeshRow;
 		using TreeInstances::ShapeRow;
@@ -92,14 +90,9 @@ namespace DCLF::Features::TreeLod
 				logger::warn("[DCLF] Tree LOD's tables have no buffer view ref; nobody draws tree LOD");
 				return nullptr;
 			}
-			if (debugStages) {
-				tables->stages = Draws::CreateWords(kStageSlots * kStageWords, false, "cs.dclf.tree-lod-stages");
-				// CS_DCLF_TREE_LOD_STAGES only. No pass declares this debug ring, so its ref stays raw.
-				tables->stagesRef = RenderGraph::BufferRefOf(device, tables->stages->GetAPIResource().GetHandle());
-			}
-			if (RenderGraphRuntime::Get().Host()) {
+			if (Diagnostics::Observe().stats && RenderGraphRuntime::Get().Host()) {
 				auto counts = std::make_shared<TreeLodCounts>();
-				counts->readback = org::RunReadback::CreateRegions("cs.dclf.tree-lod-counts-readback", sizeof(VisibleHeader) + kStageSlots * kStageWords * 4,
+				counts->readback = org::RunReadback::CreateRegions("cs.dclf.tree-lod-counts-readback", sizeof(VisibleHeader),
 					Draws::kReadbackRanges, RenderGraph::FatalHandler("Drawcall Limit Fix"));
 				counts->filled.assign(counts->readback->Regions(), 0u);
 				tables->counts = std::move(counts);
@@ -141,7 +134,7 @@ namespace DCLF::Features::TreeLod
 
 		/** @brief Uploads the mirror's changes into the versions a_sealed names. Retired mesh leases go to the execution. */
 		void UploadTreeLod(const Draws::NamedVersions& a_sealed, Mirror& a_mirror, TreeLodTables& a_tables, Draws::LatchedUploads& a_uploads,
-			std::vector<std::shared_ptr<const void>>& a_owners, bool a_draw, std::uint32_t a_frame)
+			std::vector<std::shared_ptr<const void>>& a_owners, bool a_draw)
 		{
 			a_tables.ready.store(false, std::memory_order_release);
 			if (!a_tables.cull || !a_tables.shapes)
@@ -192,8 +185,6 @@ namespace DCLF::Features::TreeLod
 			row.visible = DCLF::RefOf(visible) + kVisibleHeaderWords * sizeof(std::uint32_t);
 			row.alphaRef = 128.0f / 255.0f;
 			row.maxIndices = std::max(a_mirror.MaxIndices(), 1u);
-			row.stats = a_tables.stagesRef;
-			row.frame = a_frame;
 			// The frame's wind, set at the last Present like the engine's DistantTree b3. Params.z is 0 while Tree Wind is off.
 			if (const auto& treeWind = globals::features::treeWind; treeWind.loaded)
 				std::memcpy(row.wind, &treeWind.FrameWind(), sizeof(row.wind));
@@ -249,8 +240,8 @@ namespace DCLF::Features::TreeLod
 				return;
 			auto& mirror = RenderMirror();
 			const bool owned = IndirectDraws::Get().DrawFamilyOwned(Api::DrawFamily::TreeInstances);
-			UploadTreeLod(a_commit.adopted, mirror, *tables, *a_commit.latched, a_commit.executionOwners, owned, a_commit.frame);
-			// The engine's passes were withheld, so a commit that cannot draw leaves a hole.
+			UploadTreeLod(a_commit.adopted, mirror, *tables, *a_commit.latched, a_commit.executionOwners, owned);
+			// Nothing else draws tree LOD, so a commit that cannot leaves a hole.
 			if (owned && !tables->ready.load(std::memory_order_acquire))
 				Diagnostics::Notify(TreeLodMissed{ a_commit.frame, mirror.ShapeSlots(), a_commit.adopted.Of(tables->shapes).units });
 		}

@@ -65,8 +65,9 @@ public:
 	virtual void DataLoaded() override;
 	/** @brief Declares the graph passes, their textures and programs. */
 	virtual void SetupResources() override;
-	/** @brief Writes the Vanilla SSAO setting to the engine's toggle, once the engine has made its ImageSpace. */
+	/** @brief Writes the Vanilla SSAO setting to the engine's toggle, on the game thread. */
 	void ApplyVanillaSSAO();
+	std::optional<bool> vanillaSSAO;  // the setting Prepass last applied. Render owner
 	/** @brief Before the DeferredPasses anchor: applies the Vanilla SSAO setting and notes new engine inputs. */
 	virtual void Prepass() override;
 	/** @brief Resets the temporal history. */
@@ -126,9 +127,9 @@ public:
 
 	/**
 	 * @brief This frame's constants for textures of a_texDim, once per frame: it also keeps the camera for the next frame's
-	 * reprojection. a_frameDim is the render size.
+	 * reprojection. a_frameDim is the render size. a_historyValid: the last frame's result fits this one.
 	 */
-	SSGICB BuildConstants(float2 a_texDim, float2 a_frameDim);
+	SSGICB BuildConstants(float2 a_texDim, float2 a_frameDim, bool a_historyValid);
 	float4x4 prevInvView = {};
 };
 

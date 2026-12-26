@@ -11,6 +11,8 @@
 #include "Scheduling/EngineTrace.h"
 #include "Scheduling/ImportSwap.h"
 #include "Scheduling/ImportWaits.h"
+#include "Utils/Clocks.h"
+#include "Utils/Modules.h"
 #include "Utils/RealignedEntry.h"
 #include <Psapi.h>
 
@@ -192,19 +194,13 @@ namespace Scheduling::ImportWaits
 
 		std::string HolderOf(const void* a_address)
 		{
-			HMODULE module = nullptr;
-			if (!::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCWSTR>(a_address), &module))
+			const auto module = Util::ModuleAt(a_address);
+			if (!module)
 				return "code in no module";
 			const auto path = PathOf(module);
 			return Narrow(FileOf(path));
 		}
 
-		double MsSince(std::int64_t a_start)
-		{
-			LARGE_INTEGER frequency;
-			::QueryPerformanceFrequency(&frequency);
-			return 1000.0 * static_cast<double>(EngineTrace::Now() - a_start) / static_cast<double>(frequency.QuadPart);
-		}
 	}
 
 	void Swap(bool (*a_go)())
@@ -214,7 +210,6 @@ namespace Scheduling::ImportWaits
 		if (g_in.load(std::memory_order_acquire))
 			return;
 		const auto start = EngineTrace::Now();
-		// What another hook kept from a recording before stays in the list: it still calls through our function.
 		state.report = {};
 		const auto& functions = Functions();
 		std::vector<HMODULE> modules(2048);
@@ -249,7 +244,7 @@ namespace Scheduling::ImportWaits
 			++state.report.modules;
 		}
 		state.report.imports = static_cast<std::uint32_t>(state.slots.size());
-		state.report.swapMs = MsSince(start);
+		state.report.swapMs = Util::TicksToMs(EngineTrace::Now() - start);
 	}
 
 	void Restore()
@@ -262,7 +257,7 @@ namespace Scheduling::ImportWaits
 		state.report.left = static_cast<std::uint32_t>(ImportSwap::Restore(std::exchange(state.slots, {})).size());
 		for (const auto module : std::exchange(state.held, {}))
 			::FreeLibrary(module);
-		state.report.restoreMs = MsSince(start);
+		state.report.restoreMs = Util::TicksToMs(EngineTrace::Now() - start);
 		g_in.store(false, std::memory_order_release);
 	}
 

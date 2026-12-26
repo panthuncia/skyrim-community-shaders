@@ -23,7 +23,6 @@ namespace FrameGen
 		Method method = Method::kNone;
 		bool hdr = false;
 		bool vsync = false;
-		bool tearing = true;
 		// The frame generation controller's request count. A request with unchanged settings still replaces the swap chain.
 		std::uint32_t request = 0;
 
@@ -41,7 +40,7 @@ struct std::formatter<FrameGen::PresentationConfig> : std::formatter<std::string
 			method = "FSR-FG";
 		else if (a_value.method == FrameGen::Method::kDLSSG)
 			method = "DLSS-G";
-		return std::format_to(a_context.out(), "frame generation {}, {}, vsync {}, tearing {}, request {}", method, a_value.hdr ? "HDR" : "SDR", a_value.vsync,
-			a_value.tearing, a_value.request);
+		return std::format_to(a_context.out(), "frame generation {}, {}, vsync {}, request {}", method, a_value.hdr ? "HDR" : "SDR", a_value.vsync,
+			a_value.request);
 	}
 };

@@ -75,10 +75,10 @@ namespace SceneRenderer
 		std::shared_ptr<ShadowResources> shadow;
 		bool shadowSetupFailed = false;
 		std::uint32_t shadowCullEpochs = 0;
-		std::uint32_t shadowLoggedTargets = 0;
 		void ReadShadowCullCounters(std::uint32_t a_frame, const org::RunRef& a_run, IndirectDraws::ShadowStats& a_stats);
 		std::vector<PendingView> pendingViews;
-		// Bits by slot - kFirstShadowViewSlot. The revisions record a variant for each recent set, and an epoch uses the narrowest that covers it.
+		// Bits by index into the shape's views. The placements come first, so theirs is slot - kFirstShadowViewSlot.
+		// The revisions record a variant for each recent set, and an epoch uses the narrowest that covers it.
 		// It counts the views held this frame, so a cascade that skips frames does not change the sets.
 		std::uint64_t lastActiveViews = 0;
 		std::uint64_t heldViews = 0;      // this frame's views whose maps keep an earlier draw (HoldShadowView)
@@ -88,7 +88,6 @@ namespace SceneRenderer
 			PendingView view;
 			std::uint32_t capturedFrame = ~0u;
 			DXGI_FORMAT dsvFormat = DXGI_FORMAT_UNKNOWN;
-			std::uint32_t inputs = 0, skipped = 0;
 		};
 		std::array<OcclusionState, kOcclusionViews> occlusion;
 		/** @brief The maps in a_maps whose view was set up for this frame. */
@@ -181,7 +180,6 @@ namespace SceneRenderer
 		bool sunWindowReadyLogged = false;
 		/** @brief The placement a captured view drew at, or SIZE_MAX. */
 		std::size_t PlacementOf(const PendingView& a_view) const;
-		std::uint32_t placementDefectsLogged = 0;
 		/**
 		 * @brief Places occlusion map a_view over its whole target: imports the target and fills the view's layout, so the shadow shape
 		 * holds the view before the map first draws. False while the target or the rasterizer state does not exist.
@@ -240,6 +238,5 @@ namespace SceneRenderer
 			std::shared_ptr<org::ExternalTextureResource> a_graph = nullptr);
 
 		ShadowKept shadowKept;
-		ShadowKept* ShadowKeptState() { return &shadowKept; }
 	};
 }

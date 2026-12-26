@@ -57,7 +57,7 @@ namespace SceneRenderer::Draws
 
 	// The native draw rebinds only Extensions::PerDrawMask's constant buffers per object. Everything else in the main pass is per frame.
 
-	constexpr std::uint32_t kStrictLightDataBytes = 1216;          // LightLimitFix.hlsli StrictLightData (15 lights)
+	constexpr std::uint32_t kZeroBlockBytes = 1216;                // at least the largest block a draw reads from it
 	constexpr std::uint32_t kCharacterLightMaterialRegister = 11;  // the engine's register for the character light's noise
 	constexpr std::uint32_t kInvalidIndex = DCLF::GpuTextures::kInvalid;
 }

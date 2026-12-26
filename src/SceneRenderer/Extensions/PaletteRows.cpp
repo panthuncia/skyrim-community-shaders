@@ -1,4 +1,4 @@
-// The palette rows classes' entries and the walk's and frame start's calls into them.
+// The palette rows classes' entries and the walk's calls into them.
 
 #include "SceneRenderer/Extensions/PaletteRows.h"
 
@@ -56,13 +56,5 @@ namespace SceneRenderer::Extensions
 			return false;
 		a_source.units = entry->contribution.rule.Units(a_units);
 		return entry->contribution.geometrySource(a_source);
-	}
-
-	void PaletteRowsFrameStart()
-	{
-		const auto& resolved = State();
-		for (std::size_t c = 0; c < resolved.entries.size(); ++c)
-			if (resolved.registered[c] && resolved.entries[c].contribution.frameStart)
-				resolved.entries[c].contribution.frameStart();
 	}
 }

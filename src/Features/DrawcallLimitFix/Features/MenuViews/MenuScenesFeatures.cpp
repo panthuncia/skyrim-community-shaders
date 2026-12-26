@@ -60,8 +60,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				Family::Header header;
 				Util::Outcome failure;
 				std::string why;
-				if (Family::ResolveHeader(from, kind, GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(i)), header, a_run.owners, &failure) !=
-					Family::HeaderResult::Ok)
+				if (!Family::ResolveHeader(from, kind, GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(i)), header, a_run.owners, &failure))
 					why = "it could not be imported";
 				else if (header.publishedId.empty())
 					indices[i] = header.index;
@@ -108,7 +107,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (material.previewWetness)
 				wetness.x = *material.previewWetness;
 			else if (a_geometry.GetGeometryRuntimeData().skinInstance)
-				wetness = skin.GetWetness(geometry);
+				wetness = skin.GetWetness(geometry).value_or(wetness);
 			std::memcpy(a_out.skinPerGeometry, &wetness, sizeof(a_out.skinPerGeometry));
 			std::memcpy(a_out.skinMaterialFlags, &material.materialFlags, sizeof(a_out.skinMaterialFlags));
 			std::memcpy(a_out.skinProfile, &material.profile, sizeof(a_out.skinProfile));

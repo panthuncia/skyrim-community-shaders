@@ -3,7 +3,7 @@
 // Ports of the per-light work CalculateActiveShadowCasterLights (AE 0x1414cc570, SE 0x1412e2f60) does for each shadow light, so
 // CS can select the shadow lights itself. Each function is a drop-in for the engine function it names: same inputs, and the
 // same writes to the light, its cameras, accumulators, culling process and the engine's globals. Inside the light selection: the
-// native driver's game half for the world, a menu scene's render for its lights. The float math keeps the engine's operation order.
+// game half for the world, a menu scene's render for its lights. The float math keeps the engine's operation order.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <cstdint>
@@ -64,9 +64,9 @@ namespace DCLF::Features::Shadows::Native
 	 * @brief The bookkeeping of Accumulate (vtable slot 9; BSShadowFrustumLight AE 0x14151aa60 / SE 0x14132cfd0,
 	 * BSShadowParabolicLight AE 0x14151b960 / SE 0x14132e140, BSShadowDirectionalLight AE 0x141511c80), without its cull and pass registration. Sets the first accumulator's
 	 * light index (+0x160) and mask bit (+0x164), gives a two-sided paraboloid's culling process its back accumulator, and advances
-	 * a_globalCount by the light's views. a_maskChannel only feeds the cull, so it is unused here. Other classes do nothing.
+	 * a_globalCount by the light's views. Other classes do nothing.
 	 */
-	void AccumulateBookkeeping(RE::BSShadowLight& a_light, std::uint32_t& a_globalCount, std::uint32_t a_maskChannel);
+	void AccumulateBookkeeping(RE::BSShadowLight& a_light, std::uint32_t& a_globalCount);
 
 	/**
 	 * @brief The focus accumulation (AE FUN_1414f0b90, SE FUN_1413054c0) without its registration: each focus descriptor enabled, its

@@ -147,7 +147,7 @@ public:
 	/** @brief The host's frame-wait timeline, signalled from the upload queue after per-frame copies. Null without an upload queue.
 	*  Its signal must be submitted before the present, which can block on the frame's GPU work (WaitBeforePresent). */
 	std::shared_ptr<rhi::TimelinePtr> FrameWaitTimeline() const;
-	/** @brief Retains the adopted BasicRHI wrapper for owned external bindings. */
+	/** @brief Retains the BasicRHI device for owned external bindings. */
 	std::shared_ptr<const void> DeviceOwner() const;
 
 	/** @brief Runs one graph epoch at the current point of the frame. Queue the frame's uploads in a_beforePrepare.
@@ -184,7 +184,7 @@ public:
 	/** @brief Owner thread. Whether a requested rebuild leaves frames without the graph until built. Staged CS stages never do. */
 	bool RebuildRequestedUnstaged() const;
 
-	/** @brief Owner thread, at setup. Builds every requested graph now before the first world frame, else acts as a build point. */
+	/** @brief Owner thread, at setup. Builds every requested graph now before the first present, else acts as a build point. */
 	bool BuildSetupGraphs(std::string_view a_caller);
 
 	/** @brief The render thread's ExecuteEpoch time since startup, split three ways. A feature diffs it across its own call. */
@@ -237,8 +237,6 @@ public:
 	/** @brief The Vulkan or D3D12 resource behind a D3D11 buffer, texture or SRV of the native device. Fails for mappable buffers.
 	*  Keep the D3D11 object referenced while using it. */
 	bool DescribeResource(IUnknown* a_object, NativeResourceInfo& a_info);
-	/** @brief DescribeResource for many objects, each with its own result. */
-	bool DescribeResources(std::span<IUnknown* const> a_objects, std::span<NativeResourceInfo> a_infos, std::span<HRESULT> a_results);
 
 	/**
 	* @brief Render thread. Records commands outside the graph's epochs into a list of their own, submitted after the epochs so far,
@@ -337,6 +335,9 @@ public:
 	/** @brief Render thread. The epochs completed since the last call while capture timing is on, in completion order. */
 	std::vector<CapturedEpoch> TakeCapturedEpochs();
 
+	/** @brief The feature whose client a pass or resource name starts with ("cs.ssgi.blur"). Null for the engine's and CS's own. Any thread. */
+	static const char* FeatureOf(std::string_view a_name);
+
 	/** @brief The name an epoch of a_segment goes by in GPU traces ("CS DCLF: main opaque"). Any thread. */
 	static std::string SegmentName(Segment a_segment);
 
@@ -346,7 +347,7 @@ public:
 		std::string backend;  // "vulkan (native)", "d3d12 (native)"; empty without the graph
 		std::string name;
 		std::uint32_t vendorId = 0, deviceId = 0;
-		std::uint32_t driverVersion = 0;  // as the API reports it
+		std::uint64_t driverVersion = 0;  // as the API reports it: Vulkan's 32 bits, or the four 16-bit parts of D3D12's
 		std::string driver;               // the driver version, decoded
 		std::uint32_t apiVersion = 0;
 		float timestampPeriodNs = 0.0f;          // Vulkan's limit: nanoseconds per timestamp tick
@@ -368,7 +369,7 @@ private:
 	void ServicePipelineReload();
 	/** @brief Render owner, at Renderer::Begin. Measures how far frame a_frame runs ahead of the GPU, logged every 600 frames. */
 	void NoteFrameBegin(std::uint64_t a_frame);
-	/** @brief The host's thread, when an epoch completes: moves the frame clock's gpuCompleted forward to a_frame. */
+	/** @brief Moves the frame clock's gpuCompleted forward to a_frame. Any thread. */
 	static void NoteGpuCompleted(std::uint64_t a_frame);
 	/** @brief Every frame, drops ReleaseAfterGpu owners whose GPU work completed. Render thread. */
 	void ServiceReleases();
@@ -394,13 +395,10 @@ private:
 	std::unique_ptr<Impl> impl;
 	std::string gpuTimingSummary;
 	EpochCpuTotals epochTotals;
-	std::uint64_t buildPoints = 0;                  // BuildIfRequested's calls
-	std::uint64_t buildPointsAtSeal = 0;            // buildPoints at the last SealPresented
 	std::uint64_t pipelineGenerationPublished = 0;  // the registry's newest generation its Service published. Render thread
 	std::uint64_t pipelineGenerationRaised = 0;     // the last ShaderGeneration that ServicePipelineReload wrote. Render thread
 	double reloadProgressLoggedAt = 0.0;            // the running reload's age at its last progress line. Render thread
 	std::uint64_t definesRevisionSeen = 0;          // State's defines revision at ServicePipelineReload's last call. Render thread
-	bool attempted = false;
-	FrameConfig frameConfig;  // ConfigureFrame's (frameConfigured)
+	FrameConfig frameConfig;                        // ConfigureFrame's (frameConfigured)
 	bool frameConfigured = false;
 };

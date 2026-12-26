@@ -5,6 +5,7 @@
 #include "Input/InputThread.h"
 #include "Input/Seqlock.h"
 #include "Snapshot/EngineReads.h"
+#include "Utils/Clocks.h"
 #include "Utils/Runtime.h"
 
 #include <array>
@@ -50,13 +51,6 @@ namespace CameraLatency::InputTap
 		{
 			static Tap tap;
 			return tap;
-		}
-
-		std::int64_t Now()
-		{
-			LARGE_INTEGER counter;
-			QueryPerformanceCounter(&counter);
-			return counter.QuadPart;
 		}
 
 		std::int32_t Narrow(std::int64_t a_value)
@@ -186,7 +180,7 @@ namespace CameraLatency::InputTap
 		// The gamepad between polls: the game's gain at its last poll times the stick's integral since then.
 		if (game.padValid && sample.padConnected) {
 			double x, y;
-			Input::Thread::StickIntegralAt(sample, Now(), x, y);
+			Input::Thread::StickIntegralAt(sample, Util::ClockTicks(), x, y);
 			counts.x += game.padGainX * (x - game.padIntegralX);
 			counts.y += game.padGainY * (y - game.padIntegralY);
 		}
@@ -200,7 +194,7 @@ namespace CameraLatency::InputTap
 		const auto sample = Input::Thread::Read();
 		double x = 0.0, y = 0.0;
 		if (sample.padConnected)
-			Input::Thread::StickIntegralAt(sample, Now(), x, y);
+			Input::Thread::StickIntegralAt(sample, Util::ClockTicks(), x, y);
 		const bool valid = sample.padConnected && game.padValid;
 		// The render side already turned by the last gain times the stick's integral since the last poll, so exactly that is consumed:
 		// taking the game's own turn instead would step the drawn camera back when the stick is released or reversed. The first poll

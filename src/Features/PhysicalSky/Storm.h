@@ -66,6 +66,37 @@ struct CloudStormData
 };
 static_assert(sizeof(CloudStormData) == 1840);
 
+/// The placed storms and their motion.
+struct CloudStormSet
+{
+	struct WindState
+	{
+		float2 baseOffset = {};
+		float influence = 0.f;
+		double time = -1.0;
+		std::array<CloudStormParcel, 8> history = {};
+	};
+	std::vector<CloudStormData> active;
+	std::vector<WindState> wind;
+	float2 altitude = {};
+	/// Counts the changes that cloud history does not survive.
+	uint64_t revision = 0;
+
+	void UpdateMotion(double time, double previousTime, float2 lowWind, float2 highWind, float lowWindAltitude, float highWindAltitude);
+	void CommitMotion();
+	/// Conservative low-resolution pixel rectangle, including local light probes.
+	Util::ScreenRect ScreenRect(float bottomZ, uint32_t width, uint32_t height, float2 weatherAltitude, float curvatureRadius) const;
+	bool VolcanicOnly() const
+	{
+		return !active.empty() && std::ranges::all_of(active, [](const auto& storm) { return (static_cast<uint32_t>(storm.generation.w) & 4u) != 0u; });
+	}
+	uint32_t Count() const { return static_cast<uint32_t>(active.size()); }
+	bool Empty() const { return active.empty(); }
+
+private:
+	static void UpdatePlume(CloudStormData& instance, WindState& motion, float2 lowWind, float2 highWind, float lowAltitude, float highAltitude, double time);
+};
+
 /// World-placed storm instances and supercell NDF generation.
 struct CloudStormManager
 {
@@ -85,8 +116,6 @@ struct CloudStormManager
 	/// Applies the resolved scene selection and advances interrupted or instantaneous transitions.
 	void Update(NdfTextureManager& textures, const CloudTexture& pattern, uint64_t noiseRevision,
 		const std::string& worldspace, bool enabled, const SceneBlend& selection, double time, float transitionSeconds);
-	void UpdateMotion(double time, double previousTime, float2 lowWind, float2 highWind, float lowWindAltitude, float highWindAltitude);
-	void CommitMotion();
 	/// Rebuilds instance scattering calibration only when albedo or phase changes.
 	void UpdateLighting(float dropletDiameter);
 	void DrawSettings();
@@ -94,19 +123,12 @@ struct CloudStormManager
 	void DrawSceneSettings();
 	/// The active storms' replacement, none without one. Render side.
 	std::shared_ptr<const Replacement> CurrentReplacement() const { return replacement; }
-	/// Conservative low-resolution pixel rectangle, including local light probes.
-	Util::ScreenRect ScreenRect(float bottomZ, uint32_t width, uint32_t height, float2 weatherAltitude, float curvatureRadius) const;
-	bool VolcanicOnly() const
-	{
-		return !active.empty() && std::ranges::all_of(active, [](const auto& storm) { return (static_cast<uint32_t>(storm.generation.w) & 4u) != 0u; });
-	}
-	uint32_t Count() const { return static_cast<uint32_t>(active.size()); }
-	float2 Altitude() const { return altitude; }
+	CloudStormSet& Storms() { return storms; }
+	const CloudStormSet& Storms() const { return storms; }
+	/// Counts the sets of maps made (CloudMapSets).
+	uint64_t MapSet() const { return mapSet; }
 	CloudTexture Height() const { return height; }
 	CloudTexture Modeling() const { return modeling; }
-	uint64_t Revision() const { return revision; }
-	/// The instances' data, for the cloud renderer's latch (VolumetricCloudsPasses).
-	const std::vector<CloudStormData>& Instances() const { return active; }
 
 private:
 	std::map<std::string, CloudStormSettings> instances;
@@ -123,20 +145,10 @@ private:
 	double activationTime = 0.0;
 	std::map<std::string, float> activation;
 	std::vector<std::string> activeIds;
-	uint64_t revision = 0;
+	uint64_t mapSet = 0;
 	uint64_t lightingRevision = ~uint64_t(0);
 	float lightingDiameter = -1.f;
-	std::vector<CloudStormData> active;
-	struct WindState
-	{
-		float2 baseOffset = {};
-		float influence = 0.f;
-		double time = -1.0;
-		std::array<CloudStormParcel, 8> history = {};
-	};
-	std::vector<WindState> wind;
-	void UpdatePlume(CloudStormData& instance, WindState& motion, float2 lowWind, float2 highWind, float lowAltitude, float highAltitude, double time);
+	CloudStormSet storms;
 	std::shared_ptr<const Replacement> replacement;
-	float2 altitude = {};
 	CloudMap2D height, modeling;
 };

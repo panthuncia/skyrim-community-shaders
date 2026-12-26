@@ -16,7 +16,8 @@ namespace RenderGraph
 	*   the first Begin.
 	* - slot is beginFrame's frame slot: it selects the published copy and the latch regions.
 	* - presentSerial is the present the render thread's work goes to. It starts at 1 and moves at each sealed present.
-	* - gpuCompleted is the newest beginFrame whose graph work the GPU has finished. 0 before the first.
+	* - gpuCompleted is the newest beginFrame whose graph work, and that of every frame before it, the GPU has finished. It is never the
+	*   frame that runs now. 0 before the first.
 	*
 	* Counters of other things keep their own names. "Generation" is for registrations only. Any thread.
 	*/

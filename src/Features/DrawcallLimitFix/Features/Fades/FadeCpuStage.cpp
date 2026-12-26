@@ -57,7 +57,6 @@ namespace DCLF::Features::Fades
 			std::shared_ptr<const Direct::ViewBatchSet> set;
 			std::uint32_t sceneFrame = 0;
 			std::uint32_t previousStamp = Direct::kNoPreviousStamp;
-			bool visibilityReset = false;
 			std::uint64_t publication = 0;
 			std::shared_ptr<const void> retirement;
 			std::shared_ptr<const SceneTables> tables;
@@ -232,20 +231,17 @@ namespace DCLF::Features::Fades
 			// An observer's culls stamp nothing; the GPU's depth commit stamps its frame.
 			if (!arm.observer)
 				input->previousStamp = Direct::MainStampBefore(arm.sceneFrame);
-			input->visibilityReset = arm.visibilityReset;
 			input->candidates = view.GetEntryCandidates();
 			input->publication = view.InstalledSequence();
 			input->retirement = view.InstalledRetirement();
 			input->scene = SharedSceneOf(*scene);
 			// The same inputs the depth commit samples for FadeStateCS.
 			TracyCZoneN(fadeSample, "CS.DCLF.FV.Kick.Fade.SampleFrame", true);
-			input->frame = FadeState::SampleFrame(nullptr);
+			input->frame = FadeState::SampleFrame();
 			TracyCZoneEnd(fadeSample);
 			input->fadeEye = FadeState::FadeEye();
 			input->treeHeight = FadeState::TreeHeightTest();
-			std::copy_n(input->fadeEye.data(), 3, input->frame.eye);
-			input->frame.lodAdjust = input->fadeEye[3];
-			(void)FadeState::MainCameraFrustum(input->camera);
+			(void)::DCLF::Portals::DrawnPlanes(input->camera);
 			TakeAnimated(*input);
 			input->rootPrograms = RootPrograms(*tables);
 			if (const auto* cull = Extensions::MainCullInput(); cull && cull->contribution.programWords) {
@@ -253,7 +249,7 @@ namespace DCLF::Features::Fades
 				const auto words = cull->contribution.programWords();
 				ZoneValue(words.size());
 				input->programs.assign(words.begin(), words.end());
-				// Native's are walked at the drawn camera, as the GPU's.
+				// Walked at the drawn camera, as the GPU's.
 				::DCLF::Portals::UseDrawnPrograms(input->programs);
 			}
 			input->tables = std::move(tables);
@@ -390,7 +386,7 @@ namespace DCLF::Features::Fades
 			if (last.first != a_row.generation)
 				last = { a_row.generation, kNoMilestone };
 			const std::uint32_t milestone = Milestone(a_state, a_row.bits);
-			if ((a_row.bits & kFadeRootWritten) && last.second != milestone) {
+			if (last.second != milestone) {
 				FadeEvent event;
 				event.root = a_root;
 				event.generation = a_row.generation;
@@ -423,6 +419,8 @@ namespace DCLF::Features::Fades
 					state.verdict = 0;
 					state.frame = 0;
 				}
+				if (root.bits & kFadeRootTyped)
+					state.levels = (state.levels & ~0xF00u) | (((root.bits & kFadeRootTypeMask) >> kFadeRootTypeShift) << 8);
 				// The root node's own bound this frame, as OnVisible tests it. A root waits for its first sampled bound like its seed.
 				const FadeRootBound* bound = a_slot < a_context.bounds.size() && a_context.bounds[a_slot].generation == root.generation ? &a_context.bounds[a_slot] : nullptr;
 				if (state.frame != input.sceneFrame && input.frame.lodAdjust != 0.0f && bound) {
@@ -444,8 +442,8 @@ namespace DCLF::Features::Fades
 					}
 				}
 			}
-			// Same rule as BuildDrawsCS's SeedState. Prefer the root's own state, then its seed's, then its row's.
-			const FadeNodeState& effective = state.generation == row.generation ? state : (merged ? root.initial : row.initial);
+			// Same rule as BuildDrawsCS's RootState. Prefer the root's own state, then its seed's, then its row's.
+			const FadeNodeState effective = state.generation == row.generation ? state : (merged ? root.initial : UnseededFadeState(row));
 			if (listed && a_slot < a_context.casters.size() && a_context.casters[a_slot]) {
 				// A root that waits for its seed or its bound changes once it has them.
 				const bool known = merged && a_slot < a_context.bounds.size() && a_context.bounds[a_slot].generation == root.generation;
@@ -499,7 +497,6 @@ namespace DCLF::Features::Fades
 			frame->publication = a_input.publication;
 			frame->retirement = a_input.retirement;
 			frame->candidates = a_input.candidates;
-			frame->visibilityReset = a_input.visibilityReset;
 			frame->storage = std::shared_ptr<const void>(a_storage, [](const void* a_owned) { GiveBackStorage(static_cast<FrameStorage*>(const_cast<void*>(a_owned))); });
 			return frame;
 		}

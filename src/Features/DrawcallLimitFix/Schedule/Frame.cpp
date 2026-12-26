@@ -94,7 +94,6 @@ namespace DCLF::Schedule
 			"core.z.visibility-events",
 			"core.z.visibility-readback",
 			"fades.events",
-			"diag.after-depth",
 			"core.z.direct",
 		};
 		// The colour epoch: the build, the sort by pipeline, the decal buckets' sort, the colour draws, then the copy of the texture
@@ -105,7 +104,6 @@ namespace DCLF::Schedule
 			"core.sort-scan",
 			"core.sort-scatter",
 			"core.forward-sort",
-			"diag.before-colour",
 			"grass.lighting",
 			"grass.resolve",
 			"foliage.lists",

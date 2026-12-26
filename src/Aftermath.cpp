@@ -19,6 +19,7 @@
 #	include <fstream>
 #	include <mutex>
 #	include <string>
+#	include <thread>
 
 namespace
 {
@@ -30,11 +31,11 @@ namespace
 	constexpr std::size_t kGraphMarkerCapacity = 65536;
 	struct GraphMarker
 	{
+		std::atomic<std::uint64_t> hash{ 0 };  // of the name that has the slot, 0 while it is free
 		std::array<char, 160> text{};
 		std::atomic<bool> published{ false };
 	};
 	std::array<GraphMarker, kGraphMarkerCapacity> g_graphMarkers{};
-	std::atomic<std::uint32_t> g_nextGraphMarker{ 0 };
 	std::atomic<std::uint32_t> g_lostGraphMarkers{ 0 };
 
 	// One timestamp per incident, shared by the dump and by every shader debug file belonging to
@@ -109,7 +110,7 @@ namespace
 		else
 			logger::error("[Aftermath] failed to write GPU crash dump to {}", path.string());
 		if (const auto lost = g_lostGraphMarkers.load(std::memory_order_relaxed))
-			logger::warn("[Aftermath] {} ORG checkpoints were omitted after the bounded marker history filled", lost);
+			logger::warn("[Aftermath] {} ORG checkpoints were omitted: the table of their names is full", lost);
 		spdlog::default_logger()->flush();
 	}
 
@@ -231,27 +232,42 @@ const void* Aftermath::RegisterGraphCheckpoint(void*, const char* a_name) noexce
 {
 	if (!g_enabled.load(std::memory_order_acquire))
 		return nullptr;
-	const auto index = g_nextGraphMarker.fetch_add(1, std::memory_order_relaxed);
-	if (index >= kGraphMarkerCapacity) {
-		g_lostGraphMarkers.fetch_add(1, std::memory_order_relaxed);
-		return nullptr;
-	}
-	auto& marker = g_graphMarkers[index];
 	const char* source = a_name ? a_name : "ORG unnamed";
-	const auto length = std::min(std::strlen(source), marker.text.size() - 1);
-	std::memcpy(marker.text.data(), source, length);
-	marker.text[length] = '\0';
-	marker.published.store(true, std::memory_order_release);
-	return reinterpret_cast<const void*>(kGraphMarkerTag | (std::uintptr_t{ index } + 1));
+	const auto length = std::min(std::strlen(source), sizeof(GraphMarker::text) - 1);
+	// One slot a name, found by its hash: every recording registers its labels again, and lists recorded hours ago are still submitted,
+	// so a slot is never given to another name.
+	std::uint64_t hash = 14695981039346656037ull;
+	for (std::size_t i = 0; i < length; ++i)
+		hash = (hash ^ static_cast<unsigned char>(source[i])) * 1099511628211ull;
+	hash = hash ? hash : 1;
+	constexpr std::size_t kProbes = 64;
+	for (std::size_t probe = 0; probe < kProbes; ++probe) {
+		const std::size_t index = (hash + probe) % kGraphMarkerCapacity;
+		auto& marker = g_graphMarkers[index];
+		std::uint64_t owner = 0;
+		if (marker.hash.compare_exchange_strong(owner, hash, std::memory_order_relaxed)) {
+			std::memcpy(marker.text.data(), source, length);
+			marker.text[length] = '\0';
+			marker.published.store(true, std::memory_order_release);
+		} else if (owner != hash) {
+			continue;
+		}
+		return reinterpret_cast<const void*>(kGraphMarkerTag | (std::uintptr_t{ index } + 1));
+	}
+	g_lostGraphMarkers.fetch_add(1, std::memory_order_relaxed);
+	return nullptr;
 }
 
-void Aftermath::Disable()
+void Aftermath::WaitForDump()
 {
-	if (!g_enabled.exchange(false, std::memory_order_acq_rel))
+	if (!g_enabled.load(std::memory_order_acquire))
 		return;
-	if (const auto lost = g_lostGraphMarkers.load(std::memory_order_relaxed))
-		logger::warn("[Aftermath] {} ORG checkpoints omitted after marker history filled", lost);
-	GFSDK_Aftermath_DisableGpuCrashDumps();
+	// The SDK asks for this after a loss: its driver thread collects the dump and calls back while the process still runs.
+	const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+	GFSDK_Aftermath_CrashDump_Status status = GFSDK_Aftermath_CrashDump_Status_Unknown;
+	while (GFSDK_Aftermath_SUCCEED(GFSDK_Aftermath_GetCrashDumpStatus(&status)) && status != GFSDK_Aftermath_CrashDump_Status_Finished &&
+		   status != GFSDK_Aftermath_CrashDump_Status_CollectingDataFailed && std::chrono::steady_clock::now() < end)
+		std::this_thread::sleep_for(std::chrono::milliseconds(50));
 }
 
 #else
@@ -259,6 +275,6 @@ void Aftermath::Disable()
 bool Aftermath::Enable() { return false; }
 bool Aftermath::IsEnabled() { return false; }
 const void* Aftermath::RegisterGraphCheckpoint(void*, const char*) noexcept { return nullptr; }
-void Aftermath::Disable() {}
+void Aftermath::WaitForDump() {}
 
 #endif

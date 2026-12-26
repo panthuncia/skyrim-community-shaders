@@ -18,7 +18,7 @@
 *
 * Kinds of target:
 * - backed: a declared, versioned texture. Its slot is published under its name ("Engine::kMAIN", "Engine::Depth::kMAIN").
-* - unbacked: a handle with nothing behind it (Backing::None), in both modes. Any GPU use of one is fatal in development builds.
+* - unbacked: a handle with nothing behind it (Backing::None). Any GPU use of one is fatal in development builds.
 * - engine-owned: mip-generating targets and the mip views of them stay the engine's own D3D11 objects. Slot is empty for them.
 * - mip views of a backed target: views of the source's version. They are named by the source (TargetRef::mip).
 *
@@ -73,12 +73,6 @@ namespace RenderGraph::Engine::Targets
 
 	/** @brief Slot(Colour(kFRAMEBUFFER)): the scene back buffer, which present copies into the swap chain. For Engine::UiTargets. */
 	FrameAnchors::Texture FramebufferSlot();
-
-	/**
-	* @brief kFRAMEBUFFER's field texture handle (the engine's renderTargets[kFRAMEBUFFER].texture). Stable for the session.
-	* Null before DeclareSet.
-	*/
-	ID3D11Texture2D* FramebufferTexture();
 
 	/** @brief The format kFRAMEBUFFER is declared in: the swap chain's, without sRGB. UNKNOWN before DeclareSet. Any thread. */
 	DXGI_FORMAT FramebufferFormat();

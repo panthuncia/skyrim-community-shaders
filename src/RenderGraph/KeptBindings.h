@@ -5,8 +5,6 @@
 #include <source_location>
 #include <vector>
 
-#include <winrt/base.h>
-
 #include "Utils/Resolved.h"
 
 struct ID3D11ShaderResourceView;
@@ -15,7 +13,7 @@ namespace RenderGraph
 {
 	/**
 	* @brief D3D11 views' descriptor bindings kept across frames, for a client whose views repeat frame after frame (the HUD's, the
-	* overlay's). A kept answer is reused while its import stands: same GpuTextures generation, not superseded. While the undeclared
+	* overlay's). A kept answer is reused while its import is not superseded. While the undeclared
 	* access check is on, every call resolves again, so the check sees each read. Render thread.
 	*/
 	class KeptBindings
@@ -41,9 +39,7 @@ namespace RenderGraph
 	private:
 		struct Entry
 		{
-			winrt::com_ptr<ID3D11ShaderResourceView> key;  // holds the view, so its address names it while kept
-			Kept kept;
-			std::uint32_t generation = 0;
+			Kept kept;  // holds the view, so its address names it while kept
 			std::uint64_t lastFrame = 0;
 		};
 

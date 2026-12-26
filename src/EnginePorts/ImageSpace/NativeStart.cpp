@@ -129,7 +129,7 @@ namespace RenderGraph::Engine::ImageSpace
 					Frame::Driver::NoteStepLag(Frame::SegmentId::PreDepth, IS().post[static_cast<std::size_t>(PostPart::Start)].id, "the water displacement");
 					return;
 				}
-				EnterScope(ScopeKind::Water);
+				EnterScope();
 				start.scope = WorldScope::WaterDisplacement;
 				start.quads = 1;
 				if (waiting.clear) {
@@ -182,14 +182,17 @@ namespace RenderGraph::Engine::ImageSpace
 				LeaveScope();
 			}
 
-			/** @brief The flow copies (ISCopySubRegionCS): the CS b0 block is the region, one group per 8x8 pixels. */
-			void StageFlowCopies(const std::vector<Native::WaterEffects::FlowCopy>& a_copies)
+			/**
+			* @brief The flow copies (ISCopySubRegionCS): the CS b0 block is the region, one group per 8x8 pixels. What the frame has no pass
+			* for, or whose source is still loading, waits for a later render. The staged steps hold their sources.
+			*/
+			void StageFlowCopies(std::vector<Native::WaterEffects::FlowCopy>& a_copies)
 			{
 				auto& start = Start();
-				EnterScope(ScopeKind::FlowMap);
+				EnterScope();
 				start.scope = WorldScope::FlowCopy;
 				const auto effect = NativePost::EffectIndex(Effects::ISCopySubRegionCS);
-				for (const auto& copy : a_copies) {
+				std::erase_if(a_copies, [&](const Native::WaterEffects::FlowCopy& copy) {
 					auto rows = NativePost::ExplicitRows(2);
 					for (std::uint32_t i = 0; i < 8; ++i)
 						NativePost::SetBits(rows, i / 4, i % 4, copy.region[i]);
@@ -197,7 +200,8 @@ namespace RenderGraph::Engine::ImageSpace
 					const ArmedStep armed(effect, ShaderOf(effect), true);
 					NativeSteps::Get().flowSource = copy.source.get();
 					TakeStartStep(effect, true, { (copy.region[2] + 7) >> 3, (copy.region[3] + 7) >> 3, 1 });
-				}
+					return start.outcome != StartOutcome::Waits;
+				});
 				start.scope = WorldScope::None;
 				LeaveScope();
 			}
@@ -206,7 +210,7 @@ namespace RenderGraph::Engine::ImageSpace
 			void StageUnderwaterMask(const Native::WaterEffects::UnderwaterMask& a_mask)
 			{
 				auto& start = Start();
-				EnterScope(ScopeKind::Water);
+				EnterScope();
 				start.scope = WorldScope::UnderwaterMask;
 				const auto effect = NativePost::EffectIndex(Effects::ISUnderwaterMask);
 				StepSource::SetRows(NativePost::RowsOf(effect));
@@ -246,8 +250,8 @@ namespace RenderGraph::Engine::ImageSpace
 				RaiseShape("ImageSpace: the water update's textures or timer changed");
 			if (waiting.clear || !waiting.steps.empty())
 				StageDisplacement(a_simulation);
-			if (!a_work.copies.empty())
-				StageFlowCopies(a_work.copies);
+			if (!a_simulation.copies.empty())
+				StageFlowCopies(a_simulation.copies);
 			if (a_work.mask && a_work.mask->quad)
 				StageUnderwaterMask(*a_work.mask);
 		}

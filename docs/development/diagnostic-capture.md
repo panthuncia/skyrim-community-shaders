@@ -61,7 +61,7 @@ covers the capture.
 
 ## The bundle
 
-Text files have the profile path replaced with `%USERPROFILE%`. A folder that explains itself has a `README.txt`. Sections that need DCLF's scene say
+Text files have the profile path replaced with `%USERPROFILE%`, and a Documents folder outside it with `%DOCUMENTS%`. A folder that explains itself has a `README.txt`. Sections that need DCLF's scene say
 "skipped" without it.
 
 | File                                                  | What it answers                                                                                                                                                                                                                                                                            |
@@ -142,7 +142,7 @@ doesn't make: its copy then shows what the memory held before, often another tex
 For stretched triangles or pieces of another mesh. Give the reader a pixel inside a bad triangle, as it is in `mesh/screenshot.png`:
 
 ```
-python tools/read-mesh-capture.py <capture.zip> <x> <y>
+python tools/capture/capture.py mesh <capture.zip> <x> <y>
 ```
 
 The depth epoch draws the Z-prepass once more into an object picture, and the bytes of every mesh in it are compared with what the engine gave. `step`
@@ -193,15 +193,14 @@ scale.
 | 10 watch slot | u32 update, u32 slot, u32 actor, u32 bone, u8 is the local transform                                                                                                                                                                                                                          |
 | 11 watch hit  | u32 update, u32 slot, u32 thread, float value, six u64 code addresses                                                                                                                                                                                                                         |
 | 12 frame name | u64 code address, string                                                                                                                                                                                                                                                                      |
-| 13 fault      | u32 update, u8 kind (1 bone, 2 palette), u32 actor, u32 target, float amount                                                                                                                                                                                                                  |
 | 14 summary    | string                                                                                                                                                                                                                                                                                        |
 
 - **Stages:** 0 the actor job, 1 the player's 3D update, 2 the sync point's republish, 3 another writer, 4 the snapshot's capture.
 - **A sample's transforms** are XORed, word by word, with the same bone's last ones in the file. They are stored as four byte planes: every word's
   lowest byte, then the next. The high bytes are then mostly zero and zip well.
 - **A render block's flags:** 1 blended, 2 first person, 4 turned by the drawn camera, 8 the rows are the blend, 16 the rows are the newest sample, 32
-  the rows are stored, 64 changed by the fault test, 128 turned about each bone.
-- Tags 10 to 12 come from `CS_CAPTURE_BONE_WATCH`, tag 13 from `CS_CAPTURE_POSE_FAULT`. Recording stops at 384 MB, and the summary says so.
+  the rows are stored, 128 turned about each bone.
+- Tags 10 to 12 come from `CS_CAPTURE_BONE_WATCH`. Recording stops at 384 MB, and the summary says so.
 
 Skin relative to a point near the actor, as the shader does. Half-precision weights don't sum to 1, which at world coordinates moves every vertex.
 
@@ -226,7 +225,7 @@ from the end of the frame-job wait's callbacks to the next one's.
 
 | File                                | A row                                                                                                                                                                                      |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `updates.csv`                       | An update: `kind` (`lane`, `main-only`, `paused`), `interval_ms`, `cpu_ms`, `pass_ms` (what the log's "lane pass" times), `outside_pass_ms`, then the parts, which add up to `interval_ms` |
+| `updates.csv`                       | An update: `kind` (`lane`, `main-only`, `paused`), `interval_ms`, `cpu_ms`, `pass_ms` (its first call to the wait's end), `outside_pass_ms`, then the parts, which add up to `interval_ms` |
 | `spans.csv`                         | One part of the main thread's time; `self_ms` is what no part inside it covers                                                                                                             |
 | `list-rounds.csv`, `list-waits.csv` | A round of a job list; a thread's wait for one, with the job that ended last                                                                                                               |
 | `entries.csv`                       | A job. Short jobs of one function that a thread ran in a row share one: `jobs` is how many                                                                                                 |

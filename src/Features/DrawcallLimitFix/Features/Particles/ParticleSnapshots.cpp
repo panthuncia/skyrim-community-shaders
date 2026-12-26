@@ -1,4 +1,4 @@
-// Particle snapshots: update-slot thunks capture each followed system, and the producer expands the snapshots into the frame's
+// Particle snapshots: update-slot thunks capture each followed system, and the renders expand the snapshots into their
 // palettes on DCLF's pool. The expansion ports FUN_140e51320.
 
 #include "Features/DrawcallLimitFix/Features/Particles/ParticleSnapshots.h"
@@ -26,14 +26,9 @@
 namespace DCLF::Features::Particles
 {
 	using Engine::At;
-	using Engine::Global;
 
 	namespace
 	{
-		constexpr std::size_t kSceneGraphCamera = 0x128;
-		// The renderer's particle quads (FUN_140e4d280): an R16 index list and a half2 texcoord stream. Immutable once initialised.
-		constexpr Engine::Offset kQuadIndices{ { 411353 }, { 524734 } };
-		constexpr Engine::Offset kQuadTexcoords{ { 411354 }, { 524735 } };
 		// NiParticleSystem's vtable slots UpdateDownwardPass and UpdateSelectedDownwardPass, and what they hold (AE 0x140dd48a0, 0x140dd4910).
 		constexpr std::size_t kUpdateDownwardSlot = 0x2C;
 		constexpr std::size_t kUpdateSelectedSlot = 0x2D;
@@ -46,27 +41,11 @@ namespace DCLF::Features::Particles
 		constexpr float kColourScale = 255.0f;
 		// SetupGeometry's IndexedTexCoord block holds 0x80 rows, zero past the data's offsets.
 		constexpr std::uint32_t kSubtextureRows = 0x80;
-		// A record no plan named for this many runs leaves the table.
-		constexpr std::uint32_t kPruneRuns = 8;
 		// latest: the slot index in bits 0-1, and whether it holds a snapshot the reader has not taken.
 		constexpr std::uint32_t kSlotMask = 3;
 		constexpr std::uint32_t kFresh = 4;
 
-		// DCLF's own address per quad bucket, so no engine TriShape can share a geometry slot key with them.
-		constexpr std::uint32_t kOctaves = std::countr_zero(ParticleSnapshots::kMaxQuads) + 1;
-		constexpr std::uint32_t kBuckets = kOctaves * ParticleSnapshots::kOctaveSteps;
-		alignas(8) std::byte quadSlotKeys[kBuckets]{};
-
 		Api::MoveWriterId moveWriter;
-
-		std::uint64_t Mix(const void* a_pointer)
-		{
-			auto value = static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(a_pointer));
-			value ^= value >> 33;
-			value *= 0xff51afd7ed558ccdull;
-			value ^= value >> 33;
-			return value;
-		}
 
 		// FUN_140d40ba0: the particle's alpha factor by its distance from the camera (a_distances: NiParticles +0x160..+0x166).
 		float DistanceFade(const float (&a_distances)[4], const float (&a_eye)[3], const float (&a_position)[3])
@@ -143,7 +122,6 @@ namespace DCLF::Features::Particles
 			float fadeDistances[4]{};
 			bool worldSpace = false;
 			bool rotations = false;
-			bool aligned = false;
 			// The data's aspect flags (FUN_140e51320, without rotations). +0x88 aligns the long axis with the projected velocity, and +0x89
 			// scales the aspect by that speed using +0x6c to +0x78.
 			bool alignVelocity = false, speedAspect = false;
@@ -151,10 +129,6 @@ namespace DCLF::Features::Particles
 			std::uint64_t sequence = 0;  // 0: never written
 		};
 
-		explicit Record(const void* a_key) :
-			key(a_key) {}
-
-		const void* key;
 		std::array<Slot, 3> slots;
 		std::atomic<std::uint32_t> latest{ 1 };
 		std::uint32_t writeSlot = 0;  // the writer's
@@ -165,34 +139,12 @@ namespace DCLF::Features::Particles
 		float capturedTime = -1.0f;
 		RE::NiTransform capturedWorld;
 		bool captured = false;
-		std::uint32_t listedRun = 0;
-		std::vector<std::uint16_t> order;
-		std::vector<float> depth;
-		// How many runs in a row the same snapshot was expanded or held. A system the engine stopped updating draws from its last state.
+		// How many runs in a row the same snapshot was held. A system the engine stopped updating draws from its last state.
 		std::uint64_t expandedSequence = 0;
 		std::uint32_t sameRuns = 0;
 		// Hold's copy of the snapshot with this sequence, handed out again while the snapshot is unchanged.
 		std::shared_ptr<const Slot> held;
 		bool heldBlends = false;  // Hold's a_blends for it
-	};
-
-	/** @brief An immutable open-addressed table of the followed records, by the system's address. */
-	struct ParticleSnapshots::Table
-	{
-		std::vector<std::pair<const void*, Record*>> entries;  // a power of two, at most half full
-		Record* Find(const void* a_key) const
-		{
-			if (entries.empty())
-				return nullptr;
-			const std::size_t mask = entries.size() - 1;
-			for (std::size_t i = Mix(a_key) & mask;; i = (i + 1) & mask) {
-				const auto& [key, record] = entries[i];
-				if (key == a_key)
-					return record;
-				if (!key)
-					return nullptr;
-			}
-		}
 	};
 
 	namespace
@@ -299,7 +251,7 @@ namespace DCLF::Features::Particles
 			const bool strips = a_system.GetType().get() == RE::BSGeometry::Type::kStripParticles;
 			a_slot.particles.clear();
 			a_slot.strips.clear();
-			a_slot.rotations = a_slot.aligned = a_slot.alignVelocity = a_slot.speedAspect = false;
+			a_slot.rotations = a_slot.alignVelocity = a_slot.speedAspect = false;
 			if (data && strips) {
 				if (!FillStrips(*data, a_slot.strips))
 					NoteCut(a_system, "its strips have more points than a snapshot holds (kMaxStripPoints)");
@@ -311,7 +263,6 @@ namespace DCLF::Features::Particles
 				if (p.positions && p.radii && p.sizes) {
 					a_slot.particles.resize(count);
 					a_slot.rotations = p.rotationAngles != nullptr;
-					a_slot.aligned = p.unk88 || p.unk89;
 					a_slot.alignVelocity = p.unk88 != 0;
 					a_slot.speedAspect = p.unk89 != 0;
 					a_slot.aspect[0] = p.aspectRatio;
@@ -319,7 +270,7 @@ namespace DCLF::Features::Particles
 					a_slot.aspect[2] = p.speedToAspectAspect1;
 					a_slot.aspect[3] = p.speedToAspectSpeed2;
 					const RE::NiParticleInfo* info = nullptr;
-					if (a_slot.aligned)
+					if (a_slot.alignVelocity || a_slot.speedAspect)
 						if (const auto* psys = netimmerse_cast<RE::NiPSysData*>(const_cast<RE::NiObject*>(static_cast<const RE::NiObject*>(data))))
 							info = psys->GetPSysRuntimeData().particleInfo;
 					for (std::uint32_t i = 0; i < count; ++i) {
@@ -389,20 +340,6 @@ namespace DCLF::Features::Particles
 		return snapshots;
 	}
 
-	std::uint32_t ParticleSnapshots::QuadsOf(std::uint32_t a_capacity)
-	{
-		return kBlockRule.Units(a_capacity);
-	}
-
-	const void* ParticleSnapshots::QuadSlotKey(std::uint32_t a_quads)
-	{
-		const std::uint32_t quads = QuadsOf(a_quads);
-		const std::uint32_t octave = std::bit_floor(quads);
-		const std::uint32_t step = std::max(octave / kOctaveSteps, 1u);
-		const std::uint32_t bucket = std::countr_zero(octave) * kOctaveSteps + (quads - octave) / step;
-		return &quadSlotKeys[std::min(bucket, kBuckets - 1)];
-	}
-
 	void ParticleSnapshots::Install(Api::InstallContext& a_context)
 	{
 		static bool installed = false;
@@ -427,52 +364,10 @@ namespace DCLF::Features::Particles
 		logger::info("[DCLF] particle snapshots installed on NiParticleSystem's and BSStripParticleSystem's updates");
 	}
 
-	ParticleSnapshots::QuadBuffers ParticleSnapshots::EngineQuads() const
-	{
-		return { quadVertices.load(std::memory_order_acquire), quadIndices.load(std::memory_order_acquire) };
-	}
-
-	void ParticleSnapshots::BeginFrame()
-	{
-		// The renderer's own globals, written only at its initialisation.
-		if (!quadVertices.load(std::memory_order_relaxed) || !quadIndices.load(std::memory_order_relaxed)) {
-			auto* vertices = Global<ID3D11Buffer*>(kQuadTexcoords);
-			auto* indices = Global<ID3D11Buffer*>(kQuadIndices);
-			if (vertices && indices) {
-				quadVertices.store(vertices, std::memory_order_release);
-				quadIndices.store(indices, std::memory_order_release);
-			}
-		}
-		// SetCameraData gives the view data the world rotation's columns: forward first, up second, right third.
-		frameCamera = {};
-		const auto* sceneGraph = Global<const std::byte*>(Engine::Address::kWorldSceneGraph);
-		const auto* camera = sceneGraph ? At<const RE::NiCamera*>(sceneGraph, kSceneGraphCamera) : nullptr;
-		if (!camera)
-			return;
-		const auto& r = camera->world.rotate.entry;
-		for (int i = 0; i < 3; ++i) {
-			frameCamera.forward[i] = r[i][0];
-			frameCamera.up[i] = r[i][1];
-			frameCamera.right[i] = r[i][2];
-		}
-		frameCamera.eye[0] = camera->world.translate.x;
-		frameCamera.eye[1] = camera->world.translate.y;
-		frameCamera.eye[2] = camera->world.translate.z;
-		frameCamera.valid = true;
-	}
-
-	const ParticleSnapshots::Table* ParticleSnapshots::PinTable() const
-	{
-		// Count in before reading the table. A replaced table is not freed until EndRun sees the count at zero.
-		writersInside.fetch_add(1, std::memory_order_seq_cst);
-		return current.load(std::memory_order_seq_cst);
-	}
-
 	void ParticleSnapshots::Capture(const RE::NiParticleSystem& a_system)
 	{
-		const Table* table = PinTable();
-		Record* record = table ? table->Find(&a_system) : nullptr;
-		if (record) {
+		const FollowedRecords<Record>::Lookup lookup(records, &a_system);
+		if (Record* record = lookup.record) {
 			if (record->writing.exchange(true, std::memory_order_acquire)) {
 				// Another thread is writing it because the engine updated it twice at once. That capture stands.
 				contended.fetch_add(1, std::memory_order_relaxed);
@@ -506,20 +401,11 @@ namespace DCLF::Features::Particles
 					}
 			}
 		}
-		writersInside.fetch_sub(1, std::memory_order_seq_cst);
 	}
 
 	ParticleSnapshots::Record* ParticleSnapshots::Follow(const void* a_geometry)
 	{
-		if (!a_geometry)
-			return nullptr;
-		auto& record = records[a_geometry];
-		if (!record) {
-			record = std::make_unique<Record>(a_geometry);
-			dirty = true;
-		}
-		record->listedRun = runs.load(std::memory_order_relaxed) + 1;
-		return record.get();
+		return records.Follow(a_geometry);
 	}
 
 	namespace
@@ -701,29 +587,6 @@ namespace DCLF::Features::Particles
 		}
 	}
 
-	void ParticleSnapshots::Expand(Record& a_record, const Camera& a_camera, std::uint32_t a_quads, float* a_rows, Expanded& a_out)
-	{
-		a_out = {};
-		const std::size_t rows = std::size_t(a_quads) * kRowsPerParticle;
-		if (a_record.latest.load(std::memory_order_acquire) & kFresh)
-			a_record.readSlot = a_record.latest.exchange(a_record.readSlot, std::memory_order_acq_rel) & kSlotMask;
-		const auto& slot = a_record.slots[a_record.readSlot];
-		if (!slot.sequence || !a_camera.valid) {
-			std::fill_n(a_rows, rows * 4, 0.0f);
-			withoutSnapshot.fetch_add(1, std::memory_order_relaxed);
-			return;
-		}
-		const bool alignedQuads = ExpandSlot(slot, a_record.order, a_record.depth, a_camera, a_quads, a_rows, a_out);
-		a_record.sameRuns = slot.sequence == a_record.expandedSequence ? a_record.sameRuns + 1 : 0;
-		a_record.expandedSequence = slot.sequence;
-		if (a_record.sameRuns == kFrozenRuns)
-			frozen.fetch_add(1, std::memory_order_relaxed);
-		expansions.fetch_add(1, std::memory_order_relaxed);
-		expandedParticles.fetch_add(a_out.particles, std::memory_order_relaxed);
-		if (alignedQuads)
-			aligned.fetch_add(1, std::memory_order_relaxed);
-	}
-
 	void ParticleSnapshots::CopyStrips(Record& a_record, std::uint32_t a_points, float* a_rows, Expanded& a_out)
 	{
 		a_out = {};
@@ -815,52 +678,9 @@ namespace DCLF::Features::Particles
 		return std::move(slot.strips);
 	}
 
-	ID3D11Buffer* ParticleSnapshots::QuadIndexBuffer()
-	{
-		return Global<ID3D11Buffer*>(kQuadIndices);
-	}
-
 	void ParticleSnapshots::EndRun()
 	{
-		const std::uint32_t run = runs.load(std::memory_order_relaxed) + 1;
-		for (auto it = records.begin(); it != records.end();) {
-			if (run - it->second->listedRun > kPruneRuns) {
-				retired.push_back(std::move(it->second));
-				it = records.erase(it);
-				dirty = true;
-				pruned.fetch_add(1, std::memory_order_relaxed);
-			} else {
-				++it;
-			}
-		}
-		bool replaced = false;
-		if (dirty) {
-			auto table = std::make_unique<Table>();
-			if (!records.empty()) {
-				table->entries.resize(std::bit_ceil(records.size() * 2));
-				const std::size_t mask = table->entries.size() - 1;
-				for (const auto& [key, record] : records) {
-					std::size_t i = Mix(key) & mask;
-					while (table->entries[i].first)
-						i = (i + 1) & mask;
-					table->entries[i] = { key, record.get() };
-				}
-			}
-			current.store(table.get(), std::memory_order_seq_cst);
-			tables.push_back(std::move(table));
-			dirty = false;
-			replaced = true;
-			published.fetch_add(1, std::memory_order_relaxed);
-		}
-		// With no writer inside after the store, every later writer reads the newest table, so older tables and retired records are free.
-		if ((replaced || tables.size() > 1 || !retired.empty()) && writersInside.load(std::memory_order_seq_cst) == 0) {
-			if (tables.size() > 1)
-				tables.erase(tables.begin(), tables.end() - 1);
-			retired.clear();
-		}
-		followed.store(static_cast<std::uint32_t>(records.size()), std::memory_order_relaxed);
-		waiting.store(static_cast<std::uint32_t>(retired.size() + (tables.empty() ? 0 : tables.size() - 1)), std::memory_order_relaxed);
-		runs.store(run, std::memory_order_relaxed);
+		records.EndRun();
 	}
 
 	ParticleSnapshots::Counters ParticleSnapshots::Take()
@@ -868,19 +688,19 @@ namespace DCLF::Features::Particles
 		Counters c;
 		c.captures = captures.exchange(0), c.expansions = expansions.exchange(0), c.expandedParticles = expandedParticles.exchange(0);
 		c.withoutSnapshot = withoutSnapshot.exchange(0), c.aligned = aligned.exchange(0), c.contended = contended.exchange(0);
-		c.published = published.exchange(0), c.pruned = pruned.exchange(0);
+		c.published = records.published.exchange(0), c.pruned = records.pruned.exchange(0);
 		c.unchanged = unchanged.exchange(0), c.frozen = frozen.exchange(0);
 		c.holds = holds.exchange(0), c.copies = copies.exchange(0);
-		c.followed = followed.load(std::memory_order_relaxed);
+		c.followed = records.followed.load(std::memory_order_relaxed);
 		return c;
 	}
 
 	bool ParticleSnapshots::RegisterHolders()
 	{
-		Snapshot::Holders::Register({ .name = "DCLF.Particles.Records", .bound = Snapshot::Holders::Bound::Process, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = Get().followed.load(std::memory_order_relaxed) }; }, .limit = "the systems listed in the last 8 runs: an unlisted one is pruned after them; out of the world, at the next world's first runs", .varies = "the systems the last runs listed", .holds = "a followed particle system's record (keys and values, no references), as the last run left them" });
-		Snapshot::Holders::Register({ .name = "DCLF.Particles.Retired", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = Get().waiting.load(std::memory_order_relaxed) }; }, .holds = "a retired record or replaced table waiting for no writer inside, as the last run left them" });
-		Snapshot::Holders::Register({ .name = "DCLF.Strips.Records", .bound = Snapshot::Holders::Bound::Process, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = Strips().followed.load(std::memory_order_relaxed) }; }, .limit = "the systems listed in the last 8 runs: an unlisted one is pruned after them; out of the world, at the next world's first runs", .varies = "the systems the last runs listed", .holds = "a followed particle system's record (keys and values, no references), as the last run left them" });
-		Snapshot::Holders::Register({ .name = "DCLF.Strips.Retired", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = Strips().waiting.load(std::memory_order_relaxed) }; }, .holds = "a retired record or replaced table waiting for no writer inside, as the last run left them" });
+		Snapshot::Holders::Register({ .name = "DCLF.Particles.Records", .bound = Snapshot::Holders::Bound::Process, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = Get().records.followed.load(std::memory_order_relaxed) }; }, .limit = "the systems listed in the last 8 runs: an unlisted one is pruned after them; out of the world, at the next world's first runs", .varies = "the systems the last runs listed", .holds = "a followed particle system's record (keys and values, no references), as the last run left them" });
+		Snapshot::Holders::Register({ .name = "DCLF.Particles.Retired", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = Get().records.waiting.load(std::memory_order_relaxed) }; }, .holds = "a retired record or replaced table waiting for no writer inside, as the last run left them" });
+		Snapshot::Holders::Register({ .name = "DCLF.Strips.Records", .bound = Snapshot::Holders::Bound::Process, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = Strips().records.followed.load(std::memory_order_relaxed) }; }, .limit = "the systems listed in the last 8 runs: an unlisted one is pruned after them; out of the world, at the next world's first runs", .varies = "the systems the last runs listed", .holds = "a followed particle system's record (keys and values, no references), as the last run left them" });
+		Snapshot::Holders::Register({ .name = "DCLF.Strips.Retired", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = Strips().records.waiting.load(std::memory_order_relaxed) }; }, .holds = "a retired record or replaced table waiting for no writer inside, as the last run left them" });
 		return true;
 	}
 

@@ -127,7 +127,7 @@ namespace SceneRenderer::HookSites
 		}
 
 		// Plugins usually name a patch site by Address Library id plus offset, or by address. A patch can start before the site, so allow
-		// kNameReach either way. Not module offsets, since 32 bits that wide turn up by chance in a large module.
+		// kNameReach either way. A module offset must match exactly, since 32 bits that wide turn up by chance in a large module.
 		constexpr std::int64_t kNameReach = 32;
 		struct SiteNames
 		{
@@ -248,7 +248,7 @@ namespace SceneRenderer::HookSites
 			}
 			wchar_t system[MAX_PATH]{};
 			const auto systemLength = GetWindowsDirectoryW(system, MAX_PATH);
-			const auto self = ModuleAt(reinterpret_cast<std::uintptr_t>(&ModuleAt));
+			const auto self = ModuleAt(&scans);
 			const auto game = reinterpret_cast<HMODULE>(REL::Module::get().base());
 			struct Lead
 			{

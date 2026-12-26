@@ -17,7 +17,6 @@ namespace SceneRenderer::Draws
 		winrt::com_ptr<ID3D11Texture2D> depth;
 		std::array<winrt::com_ptr<ID3D11Texture2D>, kColorTargets> targets;
 		std::uint32_t targetCount = 0;
-		std::uint32_t viewportWidth = 0, viewportHeight = 0;
 		float minDepth = 0.0f, maxDepth = 1.0f;
 		// World transforms are stored relative to this camera. The engine has moved the camera on by the time the epoch packs the constants.
 		RE::NiPoint3 eye, previousEye;
@@ -27,34 +26,6 @@ namespace SceneRenderer::Draws
 
 	// The registered frame data's shapes and sources. The caller makes their copies.
 	std::vector<FrameBuffer> FrameBuffersOf();
-
-	// A growing byte arena of 256-byte aligned constant blocks.
-	class ConstantArena
-	{
-	public:
-		void Reset(std::uint64_t a_capacity)
-		{
-			bytes.clear();
-			capacity = a_capacity;
-		}
-
-		// Offset of a zeroed block, or ~0 when the arena is full.
-		std::uint64_t Allocate(std::size_t a_size)
-		{
-			const std::uint64_t offset = (bytes.size() + kConstantAlignment - 1) & ~(kConstantAlignment - 1);
-			if (offset + a_size > capacity)
-				return ~0ull;
-			bytes.resize(offset + std::max<std::size_t>(a_size, 16));
-			return offset;
-		}
-
-		std::span<std::byte> At(std::uint64_t a_offset, std::size_t a_size) { return { bytes.data() + a_offset, a_size }; }
-		const std::vector<std::byte>& Bytes() const { return bytes; }
-
-	private:
-		std::vector<std::byte> bytes;
-		std::uint64_t capacity = 0;
-	};
 
 	// The per-frame constant blocks live at fixed slots so a record can name a block before its contents exist.
 	// A slot is D3D11's constant buffer maximum, so no block overflows.
@@ -180,11 +151,10 @@ namespace SceneRenderer::Draws
 
 		/** @brief Face a_face's view indices, in ordinal order (a frame record's frameBlocks). */
 		std::array<std::uint32_t, kFrameBlocks> FaceIndices(std::uint32_t a_face) const;
-		/** @brief The first slot of face a_face's table (the frame push word kFramePushBlocks). Meaningful when contiguous. */
+		/** @brief The first slot of face a_face's table (the frame push word kFramePushBlocks). Not for CreateFor's views. */
 		std::uint32_t TableBase(std::uint32_t a_face) const { return indices[0] + a_face * kFrameTableSlots; }
 
 		std::array<std::uint32_t, kFrameBlocks> indices{};  // face 0's, or CreateFor's blocks'
-		bool contiguous = false;                            // the faces' tables are one range from indices[0]
 		std::uint32_t faces = 1;
 		// D3D12: the record's textures as tables, the same for every face. Null on Vulkan. Views that draw with one record share it.
 		std::shared_ptr<FrameTextureTables> textures;

@@ -26,7 +26,6 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
-#include <mutex>
 #include <new>
 
 #include <Render/Runtime/PushStack.h>
@@ -108,6 +107,10 @@ namespace SceneRenderer::Direct
 			bool armed = false, everArmed = false, observer = false;
 		};
 		Arm arm;  // render thread
+		// The frame the reported verdicts start again from, with kResetAsked, until a diff of that frame or a later one has done it.
+		// A frame may end without a diff, so the arm alone would lose it.
+		constexpr std::uint64_t kResetAsked = 1ull << 32;
+		std::atomic<std::uint64_t> visibilityResetFrame{ 0 };
 		// MainStampBefore's last two distinct stamps. Render owner.
 		std::uint32_t lastMainStamp = kNoPreviousStamp, mainStampBefore = kNoPreviousStamp;
 		std::atomic<std::uint32_t> cpuStatesFrame{ ~0u };
@@ -236,7 +239,7 @@ namespace SceneRenderer::Direct
 			}
 		}
 
-		/** @brief ParabolicPrograms.hlsli's ParabolicSphereMask (FUN_14151a1e0). Keep its sqrt, subtraction order and strict comparisons. */
+		/** @brief ViewCull.hlsli's ViewCullParabolicMask (FUN_14151a1e0). Keep its sqrt, subtraction order and strict comparisons. */
 		std::uint32_t ParabolicSphereMask(const float a_bound[4], const std::array<float, 4>& a_sphere, const std::array<float, 4>& a_plane, bool a_bothSides)
 		{
 			const float dx = a_bound[0] - a_sphere[0], dy = a_bound[1] - a_sphere[1], dz = a_bound[2] - a_sphere[2];
@@ -310,7 +313,7 @@ namespace SceneRenderer::Direct
 			return a_root < a_frame.rootWords.size() ? a_frame.rootWords[a_root] : 0u;
 		}
 
-		/** @brief Only a positive radius grows by the margin. The test culls a zero radius, and a negative one is unknown. */
+		/** @brief Only a positive radius grows by the margin. The test culls a zero radius, and a negative one drops the lane before it. */
 		float PortalRadius(float a_radius, float a_margin)
 		{
 			return a_radius > 0.0f ? a_radius + a_margin : a_radius;
@@ -384,11 +387,10 @@ namespace SceneRenderer::Direct
 			float bound[4]{};
 		};
 
-		/** @brief A shadow view's drops before culling: caster class, sun entry, size and fading roots. */
+		/** @brief A shadow view's drops before culling: the volumetric copy, sun entry, size and fading roots. */
 		bool ShadowDropped(const CullView& a_view, const CullFrame& a_frame, const Lane& a_lane)
 		{
-			const bool volumetric = (a_lane.flags & kLaneVolumetricOnly) != 0;
-			if (((a_view.cullFlags & Draws::kCullCastersOnly) && volumetric) || ((a_view.cullFlags & Draws::kCullVolumetricOnly) && !volumetric))
+			if (a_view.cullFlags & Draws::kCullNoCasters)
 				return true;
 			// As BuildDrawsCS: a sun view the frame has drop casters by feature bits.
 			if (((a_lane.flags & kLaneSunCasterExclusionMask) >> kLaneSunCasterExclusionShift) & a_view.excludedFeatureBits)
@@ -418,7 +420,7 @@ namespace SceneRenderer::Direct
 			bool fadeHidden = false;
 			if (portalPassed && a_frame.reportsVisibility && !a_view.noStamp)
 				fadeHidden = StampFrustum(a_frame, a_lane.object, a_lane.root, a_lane.flags, a_lane.fadeDistance);
-			if (a_view.stampOnly || (a_lane.flags & kLaneCullOnly))
+			if (a_lane.flags & kLaneCullOnly)
 				return false;
 			if (a_view.type == ViewType::Main) {
 				if (portalPassed && (a_lane.flags & kLaneHeightTest))
@@ -539,8 +541,6 @@ namespace SceneRenderer::Direct
 			lane.bound[3] = a_spheres.r[a_i];
 			return lane;
 		}
-
-		void DiffVisibility(const CullFrame& a_frame);
 	}
 
 	// ---- The frame state ----
@@ -572,10 +572,12 @@ namespace SceneRenderer::Direct
 		arm.armed = false;
 		// An observer's frame stays a GPU frame. The GPU's states stay bound, and the next CPU frame restarts visibility.
 		if (arm.observer)
-			return { std::move(arm.set), frame, false, true };
+			return { std::move(arm.set), frame, true };
 		// Visibility restarts unless the last armed render was the one before. Steps skip the numbers native's game half takes.
 		const std::uint64_t render = Scene::FrameView::Get().RenderSerial();
-		CpuFrameArm taken{ std::move(arm.set), frame, !arm.everArmed || arm.lastRender + 1 != render };
+		if (!arm.everArmed || arm.lastRender + 1 != render)
+			visibilityResetFrame.store(kResetAsked | frame, std::memory_order_release);
+		CpuFrameArm taken{ std::move(arm.set), frame };
 		arm.everArmed = true;
 		arm.lastRender = render;
 		cpuStatesFrame.store(frame, std::memory_order_release);
@@ -618,21 +620,23 @@ namespace SceneRenderer::Direct
 
 	namespace
 	{
-		std::mutex liveSpheresLock;
-		std::uint64_t liveSpheresSet = 0, liveSpheresSeq = 0;  // the newest set's serial and its frame values seq
+		/** @brief The newest set whose live spheres are written, by serial, and the frame values they are of. */
+		struct LiveSpheres
+		{
+			std::uint64_t set = 0, seq = 0;
+		};
+		org::async::PublishedValue<const LiveSpheres> liveSpheres;
 	}
 
 	void NoteLiveSpheres(const ViewBatchSet& a_set, std::uint64_t a_seq)
 	{
-		const std::scoped_lock lock(liveSpheresLock);
-		liveSpheresSet = a_set.serial;
-		liveSpheresSeq = a_seq;
+		liveSpheres.Publish(std::make_shared<const LiveSpheres>(LiveSpheres{ a_set.serial, a_seq }));
 	}
 
 	std::uint64_t LiveSpheresSeq(const ViewBatchSet& a_set)
 	{
-		const std::scoped_lock lock(liveSpheresLock);
-		return liveSpheresSet == a_set.serial ? liveSpheresSeq : 0u;
+		const auto live = liveSpheres.Load();
+		return live && live->set == a_set.serial ? live->seq : 0u;
 	}
 
 	std::span<const BindlessPlacement> SampledRows(std::uint64_t a_seq)
@@ -736,9 +740,9 @@ namespace SceneRenderer::Direct
 				const Level detected = org::cpu::Supported();
 				// A test can ask for less than the CPU has, never for more.
 				const auto asked = ::Switches::Value("CS_SIMD_LEVEL");
-				const Level most = asked == "scalar" || asked == "sse" ? Level::Sse : asked == "avx" ? Level::Avx :
-				                                                                  asked == "avx2"    ? Level::Avx2 :
-				                                                                                       Level::Avx512;
+				const Level most = asked == "sse" ? Level::Sse : asked == "avx" ? Level::Avx :
+				                                             asked == "avx2"    ? Level::Avx2 :
+				                                                                  Level::Avx512;
 				const Level used = std::min(detected, most);
 				logger::info("[DCLF] CPU pipeline: the cull's widest kernels: {} (the CPU has {})", NameOf(used), NameOf(detected));
 				return used;
@@ -848,10 +852,13 @@ namespace SceneRenderer::Direct
 		out.lanes = lanes;
 		out.objectWords = words;
 		out.drawMasks = masks;
-		// The frame's last main-camera list diffs the verdicts for kAccumulated.
-		if (mainCamera && !a_view.noStamp && a_frame.reportsVisibility && a_frame.pendingStamps.fetch_sub(1, std::memory_order_acq_rel) == 1)
-			DiffVisibility(a_frame);
 		return out;
+	}
+
+	bool LastStamps(const CullView& a_view, const CullFrame& a_frame)
+	{
+		return MainCamera(a_view.type) && !a_view.focusMark && !a_view.noStamp && a_frame.reportsVisibility &&
+		       a_frame.pendingStamps.fetch_sub(1, std::memory_order_acq_rel) == 1;
 	}
 
 	const CulledBatch& ColourObjectWords(const CulledBatch& a_depth, const CullView& a_colour, const CullFrame& a_frame, CullArena& a_arena)
@@ -878,8 +885,6 @@ namespace SceneRenderer::Direct
 			std::atomic<bool> running{ false };
 			std::vector<std::uint32_t> objectReported;                   // kReportedValid | the bits last reported
 			std::vector<std::pair<std::uint32_t, std::uint32_t>> roots;  // the generation and the bits last reported
-			std::atomic<bool> pendingReset{ false };                     // a skipped frame was a reset, so the next diff resets
-			std::atomic<std::uint64_t> diffs{ 0 }, skipped{ 0 };
 		};
 		VisibilityDiff visibilityDiff;
 		constexpr std::uint32_t kReportedValid = 1u << 31;
@@ -919,35 +924,34 @@ namespace SceneRenderer::Direct
 				last = kReportedValid | bits;
 			}
 		}
+	}
 
-		void DiffVisibility(const CullFrame& a_frame)
-		{
-			DCLF_ZONE("CS.DCLF.Cpu.DiffVisibility");
-			auto& diff = visibilityDiff;
-			if (bool idle = false; !diff.running.compare_exchange_strong(idle, true, std::memory_order_acq_rel)) {
-				if (a_frame.visibilityReset)
-					diff.pendingReset.store(true, std::memory_order_release);
-				diff.skipped.fetch_add(1, std::memory_order_relaxed);
-				return;
-			}
-			auto* batch = new Draws::VisibilityReadback::Batch();
-			batch->frame = a_frame.sceneFrame;
-			batch->reset = a_frame.visibilityReset || diff.pendingReset.exchange(false, std::memory_order_acq_rel);
-			batch->tables = a_frame.tables;
-			batch->publication = a_frame.publication;
-			batch->retirement = a_frame.retirement;
-			batch->candidates = a_frame.candidates;
-			// A reset reports every verdict again, as a new reset epoch does on the GPU.
-			if (batch->reset) {
-				diff.objectReported.clear();
-				diff.roots.clear();
-			}
-			DiffRoots(a_frame, diff, batch->events);
-			DiffObjects(a_frame, a_frame.tables ? a_frame.tables->objects.size() : 0u, diff, batch->events);
-			diff.diffs.fetch_add(1, std::memory_order_relaxed);
-			diff.running.store(false, std::memory_order_release);
-			Draws::PostCpuVisibility(batch);
+	void DiffVisibility(const CullFrame& a_frame)
+	{
+		DCLF_ZONE("CS.DCLF.Cpu.DiffVisibility");
+		auto& diff = visibilityDiff;
+		if (bool idle = false; !diff.running.compare_exchange_strong(idle, true, std::memory_order_acq_rel))
+			return;
+		auto* batch = new Draws::VisibilityReadback::Batch();
+		batch->frame = a_frame.sceneFrame;
+		// A frame of before the reset leaves it to a later one.
+		std::uint64_t reset = visibilityResetFrame.load(std::memory_order_acquire);
+		batch->reset = reset && static_cast<std::int32_t>(a_frame.sceneFrame - static_cast<std::uint32_t>(reset)) >= 0;
+		if (batch->reset)
+			visibilityResetFrame.compare_exchange_strong(reset, 0, std::memory_order_acq_rel);
+		batch->tables = a_frame.tables;
+		batch->publication = a_frame.publication;
+		batch->retirement = a_frame.retirement;
+		batch->candidates = a_frame.candidates;
+		// A reset reports every verdict again, as a new reset epoch does on the GPU.
+		if (batch->reset) {
+			diff.objectReported.clear();
+			diff.roots.clear();
 		}
+		DiffRoots(a_frame, diff, batch->events);
+		DiffObjects(a_frame, a_frame.tables ? a_frame.tables->objects.size() : 0u, diff, batch->events);
+		diff.running.store(false, std::memory_order_release);
+		Draws::PostCpuVisibility(batch);
 	}
 
 	// ---- The views ----
@@ -986,12 +990,7 @@ namespace SceneRenderer::Direct
 			std::copy(std::begin(a_latch.cullPlanes[p]), std::end(a_latch.cullPlanes[p]), view.planes[p].begin());
 		view.planeMask = a_latch.cullPlaneMask;
 		view.cullFlags = a_latch.cullFlags;
-		view.eye = { a_latch.fadeEye[0], a_latch.fadeEye[1], a_latch.fadeEye[2] };
-		view.fadeEyeDistanceScale = a_latch.fadeEye[3];
-		view.treeHeightBase = a_latch.treeHeight[0];
-		view.treeHeight = a_latch.treeHeight[1];
 		view.focusRoot = a_latch.focusRoot;
-		view.frame = a_latch.visibilityStamp;
 		// Cull mode 0 means no view-projection this frame, so nothing is frustum-tested.
 		view.frustumCull = (a_latch.cullFlags & 0xFu) != 0;
 		float clipPlanes[6][4];
@@ -1009,11 +1008,6 @@ namespace SceneRenderer::Direct
 		view.strictContext = a_latch.lightContextsIndex && a_latch.strictGatesIndex ? a_latch.strictContext : 0u;
 		view.sunTest = (a_latch.sunState & Draws::kSunTestOn) != 0;
 		return view;
-	}
-
-	CullView MainCullView(const Draws::BuildDrawsLatch& a_depthLatch)
-	{
-		return CullViewOfLatch(ViewType::Main, 0, a_depthLatch);
 	}
 
 	CullView ColourCullView(ViewType a_type, const Draws::BuildDrawsLatch& a_colourLatch, std::span<const Draws::GpuCascade> a_cascades,
@@ -1038,16 +1032,6 @@ namespace SceneRenderer::Direct
 			view.sunEntryCount = static_cast<std::uint32_t>(a_sunEntry.size());
 		}
 		return view;
-	}
-
-	CullView OcclusionCullView(ViewType a_type, std::uint32_t a_view, const Draws::BuildDrawsLatch& a_latch)
-	{
-		return CullViewOfLatch(a_type, a_view, a_latch);
-	}
-
-	CullView ViewSetCullView(ViewType a_type, std::uint32_t a_face, const Draws::BuildDrawsLatch& a_latch)
-	{
-		return CullViewOfLatch(a_type, a_face, a_latch);
 	}
 
 	namespace

@@ -33,13 +33,13 @@ void CameraLatencyFix::DrawSettings()
 	if (auto _tt = Util::HoverTooltipWrapper()) {
 		ImGui::Text("%s", T(TKEY("early_poll_tooltip"),
 							  "Reads mouse, keyboard and gamepad at the start of each game update instead of near its end, so the update that follows "
-							  "a move already uses it. Saves one game update of look and control latency in every renderer. Always on while Late Look is on."));
+							  "a move already uses it. Saves one game update of look and control latency. Always on while Late Look is on."));
 	}
 
 	Util::Checkbox(T(TKEY("late_look"), "Late Look"), settings.LateLook);
 	if (auto _tt = Util::HoverTooltipWrapper()) {
 		ImGui::Text("%s", T(TKEY("late_look_tooltip"),
-							  "Native renderer only. Community Shaders turns the camera by your mouse and gamepad itself, with the game's sensitivity "
+							  "Community Shaders turns the camera by your mouse and gamepad itself, with the game's sensitivity "
 							  "settings, and each rendered frame turns the view by the input read since the last game update, so the view follows the "
 							  "mouse at the render rate. Camera mods that change how look input turns the camera have no effect while this is on."));
 	}
@@ -59,7 +59,7 @@ void CameraLatencyFix::DrawSettings()
 	Util::Checkbox(T(TKEY("raw_input"), "Read the Mouse With Raw Input"), settings.RawInput);
 	if (auto _tt = Util::HoverTooltipWrapper()) {
 		ImGui::Text("%s", T(TKEY("raw_input_tooltip"),
-							  "Native renderer only. Community Shaders reads the mouse and gamepad on its own thread. On: the mouse comes from Windows "
+							  "Community Shaders reads the mouse and gamepad on its own thread. On: the mouse comes from Windows "
 							  "Raw Input, every report as it arrives, and the cursor is kept inside the game window while you play. Off: the same thread "
 							  "reads the game's DirectInput mouse 1000 times a second instead. Turn it off if another mod that reads the mouse stops "
 							  "working. The thread also switches to DirectInput by itself when another program keeps taking Raw Input."));
@@ -105,12 +105,6 @@ void CameraLatencyFix::DrawDebugSection()
 
 void CameraLatencyFix::PostPostLoad()
 {
-	if (REL::Module::IsVR()) {
-		loaded = false;
-		failedLoadedMessage = "Camera Latency Fix does not support VR.";
-		logger::info("[CameraLatencyFix] VR: not installed");
-		return;
-	}
 	CameraLatency::UpdateChain::Install();
 	CameraLatency::InputTap::Install();
 	CameraLatency::LateLook::Install();

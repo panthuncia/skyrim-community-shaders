@@ -3,7 +3,7 @@
 #include "Features/DrawcallLimitFix/Integrations/TerrainHelper/TerrainHelper.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 #include "SceneRenderer/Extensions/Materials.h"
-#include "SceneRenderer/Shading/MaterialHookFrame.h"
+#include "SceneRenderer/Shading/MaterialPortVanilla.h"
 
 #include "Features/TerrainHelper.h"
 #include "Globals.h"
@@ -53,7 +53,7 @@ namespace DCLF::Integrations::TerrainHelper
 			for (std::uint32_t layer = 0; layer < kTextureRegisters.size(); ++layer) {
 				const void* texture = a_evaluation.OwnTexture(layer);
 				auto* view = a_evaluation.OwnView(layer);
-				if (!view || texture == a_evaluation.hook.defaultNormalMap)
+				if (!view || texture == a_evaluation.vanilla.defaultNormalMap)
 					continue;
 				a_evaluation.FeatureTexture(layer, view);
 				flags |= (kFirstLayerFlag << layer) | kAnyLayerFlag;

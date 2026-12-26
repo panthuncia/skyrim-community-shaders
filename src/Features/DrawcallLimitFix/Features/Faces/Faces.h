@@ -10,8 +10,7 @@
 namespace DCLF::Features::Faces
 {
 	Api::Feature Feature();
-	// a_taken says whether the face objects are DCLF's.
-	void RegisterShapes(Api::InstallContext& a_context, bool a_taken);
+	void RegisterShapes(Api::InstallContext& a_context);
 	// Register after the component.
 	void RegisterPositions(Api::InstallContext& a_context);
 }

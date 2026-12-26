@@ -104,7 +104,6 @@ namespace SceneRenderer::WriterPublish
 		struct Counts
 		{
 			std::atomic<std::uint64_t> sent{ 0 }, leftOut{ 0 };
-			std::atomic<std::uint64_t> takes{ 0 }, merged{ 0 }, mergedSame{ 0 }, copies{ 0 }, copiedRecords{ 0 }, removalsApplied{ 0 };
 		};
 
 		// ---- Any thread ----
@@ -142,7 +141,7 @@ namespace SceneRenderer::WriterPublish
 			{
 				const std::scoped_lock guard(lock);
 				auto& to = a_main ? pending.main : pending.lane;
-				to.insert(to.end(), a_sent.begin(), a_sent.end());
+				std::ranges::copy_if(a_sent, std::back_inserter(to), [&](const Sent& a_record) { return a_record.record.seq > clearedAt; });
 			}
 			// Not before the list has them: whoever finds the same from here on sends nothing.
 			for (const auto& sent : a_sent)
@@ -157,11 +156,13 @@ namespace SceneRenderer::WriterPublish
 			pending.removed.emplace_back(a_geometry, a_seq);
 		}
 
-		void Clear()
+		/** @brief The index was cleared when a_seq was the newest publish: a hook that looked its geometries up before may still send, and is too late. */
+		void Clear(std::uint64_t a_seq)
 		{
 			const std::scoped_lock guard(lock);
 			pending = {};
 			pending.cleared = true;
+			clearedAt = a_seq;
 		}
 
 		// ---- Main thread ----
@@ -174,7 +175,6 @@ namespace SceneRenderer::WriterPublish
 		*/
 		std::shared_ptr<const ObjectTable> Take(bool a_seal)
 		{
-			counts.takes.fetch_add(1, std::memory_order_relaxed);
 			std::vector<Sent> merge;
 			std::vector<std::pair<const RE::BSGeometry*, std::uint64_t>> removed;
 			bool cleared = false;
@@ -207,8 +207,6 @@ namespace SceneRenderer::WriterPublish
 			if (a_seal) {
 				// Lane records go straight into the sealed map; the main map and the removals since the last seal fold in.
 				sealed = std::make_shared<ObjectTable::Records>(*old->sealed);
-				counts.copies.fetch_add(1, std::memory_order_relaxed);
-				counts.copiedRecords.fetch_add(sealed->size(), std::memory_order_relaxed);
 				for (const auto& [geometry, record] : *old->main)
 					if (auto& slot = (*sealed)[geometry]; slot.order < record.order)
 						slot = record;
@@ -228,19 +226,14 @@ namespace SceneRenderer::WriterPublish
 				const bool same = slot.order && (left == gone->end() || slot.seq > left->second) && std::memcmp(slot.transform, record.transform, sizeof(record.transform)) == 0 &&
 				                  PlacementRows::SameTurn(slot.turn, record.turn) && slot.moving == record.moving && slot.drawnIsWorld == record.drawnIsWorld;
 				slot = record;
-				counts.merged.fetch_add(1, std::memory_order_relaxed);
-				if (same)
-					counts.mergedSame.fetch_add(1, std::memory_order_relaxed);
-				else
+				if (!same)
 					changed->push_back(geometry);
 			}
 			if (a_seal) {
 				// A geometry FrameValues no longer draws leaves the map, unless a record published after its removal names it again.
 				for (const auto& [geometry, seq] : *gone)
-					if (const auto it = sealed->find(geometry); it != sealed->end() && it->second.seq <= seq) {
+					if (const auto it = sealed->find(geometry); it != sealed->end() && it->second.seq <= seq)
 						sealed->erase(it);
-						counts.removalsApplied.fetch_add(1, std::memory_order_relaxed);
-					}
 				gone->clear();
 			}
 			std::ranges::sort(*changed);
@@ -290,6 +283,7 @@ namespace SceneRenderer::WriterPublish
 		};
 		std::mutex lock;
 		Pending pending;
+		std::uint64_t clearedAt = 0;  // the newest publish at the last Clear
 		std::atomic<std::uint64_t> published{ 0 };
 		// Far more slots than there are movers: one that another geometry shares sends every record.
 		ScenePublish::ReadOrders<1u << 16, 1> orders;

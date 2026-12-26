@@ -149,7 +149,7 @@ namespace
 		if (id == Ids::kStyling)
 			return T("menu.settings.desc_styling", "Animations, layout, spacing and rounding, and the surfaces behind cards, toasts and panels.");
 		if (id == Ids::kHeaderEffects)
-			return T("menu.settings.desc_header_effects", "The header's icons and layout, the status bar, and effects such as background blur and menu fade.");
+			return T("menu.settings.desc_header_effects", "The header's icons and layout, the status bar, and the menu fade.");
 		if (id == Ids::kDeveloper)
 			return T("menu.advanced.desc_developer", "Developer mode, shader compiler flags and build statistics, for working on Community Shaders itself.");
 		if (id == Ids::kLogging)

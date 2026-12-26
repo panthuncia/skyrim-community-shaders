@@ -6,12 +6,13 @@
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Observe/ReportSchedule.h"
+#include "Utils/Clocks.h"
+#include "Utils/ThreadSide.h"
 #include "Utils/Zones.h"
 
 #include <Tracy/Tracy.hpp>
 #include <array>
 #include <cstring>
-#include <mutex>
 
 namespace DCLF::Portals
 {
@@ -36,7 +37,6 @@ namespace DCLF::Portals
 
 		struct Walks
 		{
-			std::mutex lock;
 			std::unique_ptr<PortalViews> walker = PortalViews::Walker();
 			std::shared_ptr<const DrawnWalk> last;
 			std::array<std::byte, 0x188> lastCamera{};
@@ -55,27 +55,24 @@ namespace DCLF::Portals
 
 	std::shared_ptr<const DrawnWalk> DrawnPrograms()
 	{
+		ThreadSide::ExpectRender("the drawn portal walk");
 		const auto* context = PortalViews::Get().FrameContext();
 		const auto& view = ::Snapshot::FrameCamera::View();
 		if (!context || !context->graph || !view.valid)
 			return nullptr;
 		const auto camera = CameraBytes(view);
 		auto& s = State();
-		std::scoped_lock lock(s.lock);
 		if (s.last && s.last->generation == context->generation && s.lastCamera == camera) {
 			++s.hits;
 			return s.last;
 		}
 		DCLF_ZONE("CS.DCLF.Portals.DrawnWalk");
-		LARGE_INTEGER start{}, end{};
-		QueryPerformanceCounter(&start);
+		const auto start = Util::ClockTicks();
 		auto walk = std::make_shared<DrawnWalk>();
 		walk->generation = context->generation;
 		if (!s.walker->WalkCopy(*context, camera.data(), walk->words))
 			return nullptr;
-		QueryPerformanceCounter(&end);
-		static const double msPerTick = Reports::MsPerTick();
-		walk->ms = static_cast<double>(end.QuadPart - start.QuadPart) * msPerTick;
+		walk->ms = Util::TicksToMs(Util::ClockTicks() - start);
 		const auto& walked = s.walker->Current();
 		walk->unbound = walked.visibleUnbound;
 		walk->reached.reserve(walked.roomKeys.size());

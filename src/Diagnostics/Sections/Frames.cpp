@@ -5,6 +5,8 @@
 
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/RenderGraphRuntime.h"
+#include "Utils/Clocks.h"
+#include "Utils/Format.h"
 #include "Utils/FrameTiming.h"
 #include "Vram/VramLedger.h"
 
@@ -166,6 +168,12 @@ namespace Diagnostics::Sections
 				a_figures = figures;
 				state.store(State::Idle, std::memory_order_release);
 			}
+			/** @brief Lets go of a finished read: it is of the time before now. Render thread. */
+			void Drop()
+			{
+				SlowFigures old;
+				Take(old);
+			}
 
 		private:
 			enum class State : std::uint8_t
@@ -198,14 +206,9 @@ namespace Diagnostics::Sections
 		{
 			using Capture::Row;
 			Capture::RegisterFrameColumns({ 0, { "frame", "present_ms" }, [](Row& a_row) {
-											   static const double msPerTick = [] {
-												   LARGE_INTEGER frequency{};
-												   QueryPerformanceFrequency(&frequency);
-												   return 1000.0 / static_cast<double>(frequency.QuadPart);
-											   }();
 											   auto& c = g_carried;
 											   a_row.Whole(c.keys.frame);
-											   a_row.Real(static_cast<double>(c.keys.qpc - std::exchange(c.lastQpc, c.keys.qpc)) * msPerTick, 3);
+											   a_row.Real(Util::TicksToMs(c.keys.qpc - std::exchange(c.lastQpc, c.keys.qpc)), 3);
 										   } });
 			Capture::RegisterFrameColumns({ 20, { "queued_coordinator", "queued_preparation", "queued_scene", "queued_streaming" }, [](Row& a_row) {
 											   const auto stats = RenderGraph::Frame::SharedExecutor().GetStatistics();
@@ -273,12 +276,6 @@ namespace Diagnostics::Sections
 			for (const char c : a_name)
 				out.push_back(std::isalnum(static_cast<unsigned char>(c)) ? static_cast<char>(std::tolower(static_cast<unsigned char>(c))) : '_');
 			return out;
-		}
-
-		std::string CsvText(std::string a_text)
-		{
-			std::ranges::replace(a_text, ',', ';');
-			return a_text;
 		}
 
 		/** @brief Each render frame's GPU times, joined to frames.csv's rows by render frame. */
@@ -391,12 +388,12 @@ namespace Diagnostics::Sections
 			std::map<std::pair<std::uint64_t, Segment>, std::uint32_t> ordinals;
 			for (const auto& epoch : a_times.epochs) {
 				const auto ordinal = ordinals[{ epoch.renderFrame, epoch.segment }]++;
-				const auto segment = CsvText(RenderGraphRuntime::SegmentName(epoch.segment));
+				const auto segment = Util::CsvField(RenderGraphRuntime::SegmentName(epoch.segment));
 				fmt::format_to(inserter, "{},{},{},span,,{:.4f},{:.4f},\n", epoch.renderFrame, segment, ordinal, epoch.spanMs, epoch.spanMs);
 				for (const auto& pass : epoch.passes)
 					if (pass.inclusiveMs >= 0.001)
 						fmt::format_to(inserter, "{},{},{},{},{},{:.4f},{:.4f},{:.4f}\n", epoch.renderFrame, segment, ordinal, KindName(pass.kind),
-							CsvText(pass.name), pass.inclusiveMs, pass.kind == PassKind::Pass ? pass.exclusiveMs : pass.inclusiveMs, pass.beginMs);
+							Util::CsvField(pass.name), pass.inclusiveMs, pass.kind == PassKind::Pass ? pass.exclusiveMs : pass.inclusiveMs, pass.beginMs);
 			}
 			return out;
 		}
@@ -529,14 +526,15 @@ namespace Diagnostics::Sections
 				for (std::size_t i = 0; i < kThreads.size(); ++i)
 					c.lastCpuMs[i] = FrameTiming::ThreadCpuMs(kThreads[i]);
 				c.adapter = GameAdapter();
+				g_slow.Drop();
 			}
 			void Sample(Capture::Context& a_context) override
 			{
 				auto& c = g_carried;
 				c.keys = a_context.Now();
+				g_slow.Take(c.slow);
 				if (c.presents++ % kSlowEvery == 0)
 					g_slow.Ask(c.adapter);
-				g_slow.Take(c.slow);
 				table.Sample();
 			}
 			void Write(Capture::Writer& a_writer) override

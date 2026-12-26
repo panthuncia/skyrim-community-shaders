@@ -23,7 +23,7 @@
 */
 namespace GameThread
 {
-	/** @brief Main thread, at plugin load. Hooks the main tick; fatal when it cannot. On VR (no main tick) tasks run where queued. */
+	/** @brief Main thread, at plugin load. Hooks the main tick; fatal when it cannot. */
 	void Install();
 
 	/**

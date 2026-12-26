@@ -5,18 +5,18 @@
 #include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
+#include "SceneRenderer/EngineAccess/Capture/SkinPartitionWatch.h"
 #include "SceneRenderer/EngineAccess/SceneClock.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Holders.h"
+#include "Utils/AtomicStats.h"
 
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Gpu/SceneTreeLane.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/SceneWake.h"
-#include "Snapshot/CopyGroup.h"
 
 #include <algorithm>
 #include <atomic>
@@ -38,6 +38,20 @@ namespace SceneRenderer
 			std::uint32_t wakes = 0;
 		};
 		thread_local MoveGroup t_move;
+
+		/** @brief Skins that go to the mirror: their partitions need no watch any more. A capture taken for something else ends none. */
+		void EndPartitionWatches(const SceneCapture::GeometryRecord& a_geometry)
+		{
+			// A skinned decal's record has none to give (SceneCapture::CaptureGeometry).
+			if (a_geometry.skinPartition && !a_geometry.ownBuffers)
+				SkinPartitionWatch::Captured(a_geometry.skinPartition);
+		}
+		void EndPartitionWatches(const SceneCapture::Records& a_records)
+		{
+			if (SkinPartitionWatch::Any())
+				for (const auto& geometry : a_records.geometries)
+					EndPartitionWatches(geometry);
+		}
 
 		// Plain detaches by child. Each waits for an attach of the same child or the game update's capture.
 		struct HeldDetach
@@ -69,7 +83,7 @@ namespace SceneRenderer
 
 		void StampWoken(SceneTracker::Event* a_event)
 		{
-			a_event->stampNs = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+			a_event->stampNs = Util::SteadyNowNs();
 			a_event->stampFrame = SceneRenderer::SceneClock::Step();
 		}
 
@@ -128,14 +142,14 @@ namespace SceneRenderer
 			return false;
 		}
 
-		// An immutable sorted set the hooks read lock-free inside a SetRead. The render thread frees a replaced set once no SetRead can have it.
+		// An immutable sorted set the hooks read lock-free inside a SetRead. The game thread frees a replaced set once no SetRead can have it.
 		std::atomic<const std::vector<const void*>*> categoryNodes{ nullptr };
 		// Read and retired like categoryNodes.
 		std::atomic<const std::vector<const void*>*> subtreeMembers{ nullptr };
 		std::unique_ptr<const std::vector<const void*>> subtreeCurrent;
 		std::atomic<std::uint64_t> categoryEdits{ 0 };
-		std::unique_ptr<const std::vector<const void*>> categoryCurrent;                       // render thread
-		org::async::Retired<std::unique_ptr<const std::vector<const void*>>> categoryRetired;  // render thread: replaced, maybe still read
+		std::unique_ptr<const std::vector<const void*>> categoryCurrent;                       // game thread
+		org::async::Retired<std::unique_ptr<const std::vector<const void*>>> categoryRetired;  // game thread: replaced, maybe still read
 		std::atomic<std::uint32_t> renderThread{ 0 };
 		// Compared by the hooks, never dereferenced.
 		std::atomic<const RE::NiAVObject*> unheldOwner{ nullptr };
@@ -247,6 +261,8 @@ namespace SceneRenderer
 		if (!a_event)
 			return;
 		a_event->mirrorOnly = true;
+		if (a_event->captured)
+			EndPartitionWatches(*a_event->captured);
 		// A held detach of the root goes first, so the scene pass applies it before the capture, never after.
 		if (a_root && a_event->type == EventType::Attached)
 			if (const HeldDetach detach = TakeHeldDetach(a_root); detach.oldest) {
@@ -302,6 +318,7 @@ namespace SceneRenderer
 		const std::uint64_t ticket = SceneCapture::NextSequence();
 		event->captured = ScenePublish::TreeLane::Share(SceneCapture::CaptureAttached(*a_child, true));
 		if (event->captured) {
+			EndPartitionWatches(*event->captured);
 			PushWorldRoot();
 			if (const auto* parent = a_child->parent)  // lifetime-ok: in the attach's hook
 				event->update = SceneCapture::CaptureChildEdit(*parent, *a_child, event->captured->sequence);
@@ -362,6 +379,7 @@ namespace SceneRenderer
 		event->unheldExit = unheldExit;
 		event->detachedRoot = a_child;
 		CollectAncestors(a_child, event->ancestors);
+		const SceneCapture::SequenceHold hold;
 		// Numbered at the hook, so a capture of the subtree back in the world outranks it however late a held detach is pushed. Numbered last,
 		// since another thread's capture still finds the subtree in place until the hook returns, and one numbered later than this would keep it.
 		event->sequence = SceneCapture::NextSequence();
@@ -416,6 +434,10 @@ namespace SceneRenderer
 		if (!installed)
 			return;
 		LoadedCapture::NoteUpdate(a_update);
+		if (const auto* geometry = std::get_if<SceneCapture::GeometryRecord>(&a_update.record); geometry && (a_update.fields & SceneCapture::GeometryRecord::kSkin))
+			EndPartitionWatches(*geometry);
+		if (a_update.leaf)
+			EndPartitionWatches(*a_update.leaf);
 		if (a_update.hiddenSite != ~0u)
 			if (watchedRoot.load(std::memory_order_acquire))
 				if (const auto* record = std::get_if<SceneCapture::NodeRecord>(&a_update.record)) {
@@ -436,8 +458,6 @@ namespace SceneRenderer
 		event->type = EventType::Updated;
 		event->update = std::move(a_update);
 		event->pins = std::move(a_pins);
-		if (!event->update.sequence)
-			event->update.sequence = SceneCapture::NextSequence();
 		Push(event);
 	}
 
@@ -453,18 +473,6 @@ namespace SceneRenderer
 			delete a_head;
 			a_head = next;
 		}
-	}
-
-	void SceneTracker::CollectGeometry(RE::NiAVObject* a_root, std::vector<RE::BSGeometry*>& a_out)
-	{
-		if (!a_root)
-			return;
-
-		// Iterative, because scene subtrees can be deep enough to risk recursion on loader threads.
-		Engine::ForEachLive(a_root, [&](RE::NiAVObject& a_object, std::uint32_t) {
-			if (auto* geometry = a_object.AsGeometry())
-				a_out.push_back(geometry);
-		});
 	}
 
 	void SceneTracker::CountCategoryEdit()
@@ -496,10 +504,6 @@ namespace SceneRenderer
 						categoryEdits.fetch_add(1, std::memory_order_release);
 				}
 		}
-		// The copy group's captures assume nothing in the world is attached or detached while it runs. The simulation publication's
-		// structure census counts what breaks that: what a member's live structure read could race.
-		if (a_inWorld && Snapshot::CopyGroup::Active())
-			ScenePublish::NoteGroupEdit(::FrameAnchors::IsMainThread());
 		return unheld;
 	}
 
@@ -529,7 +533,7 @@ namespace SceneRenderer
 	void SceneTracker::WatchCategoryNodes(std::vector<const void*> a_nodes)
 	{
 		if (const auto thread = static_cast<std::uint32_t>(::GetCurrentThreadId()); renderThread.exchange(thread, std::memory_order_relaxed) != thread)
-			logger::info("[DCLF] scene tracker: the render thread is {}", thread);
+			logger::info("[DCLF] scene tracker: the game thread is {}", thread);
 		std::erase(a_nodes, nullptr);
 		std::ranges::sort(a_nodes);
 		a_nodes.erase(std::unique(a_nodes.begin(), a_nodes.end()), a_nodes.end());
@@ -580,6 +584,6 @@ namespace SceneRenderer
 
 	namespace
 	{
-		[[maybe_unused]] const bool g_heldDetachHolders = ::Snapshot::Holders::Register({ .name = "DCLF.SceneTracker.HeldDetaches", .bound = ::Snapshot::Holders::Bound::Frame, .side = ::Snapshot::Holders::Side::Any, .count = [] { return ::Snapshot::Holders::Count{ .items = heldDetachCount.load(std::memory_order_relaxed) }; }, .holds = "a detach event held until the render side's capture took the frame it happened in" });
+		[[maybe_unused]] const bool g_heldDetachHolders = ::Snapshot::Holders::Register({ .name = "DCLF.SceneTracker.HeldDetaches", .bound = ::Snapshot::Holders::Bound::Frame, .side = ::Snapshot::Holders::Side::Any, .count = [] { return ::Snapshot::Holders::Count{ .items = heldDetachCount.load(std::memory_order_relaxed) }; }, .holds = "a detach event held until its root's next attach or capture" });
 	}
 }

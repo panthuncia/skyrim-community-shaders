@@ -9,18 +9,19 @@
 #	include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #	include "I18n/I18n.h"
 #	include "Plugin.h"
+#	include "RenderGraph/Async/EventQueue.h"
 #	include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #	include "SceneRenderer/Observe/Hooks.h"
 #	include "SceneRenderer/Observe/MirrorEvents.h"
 #	include "SceneRenderer/Scene/Model/SceneMirror.h"
 #	include "SceneRenderer/Settings/Switches.h"
+#	include "Utils/Format.h"
 #	include "Utils/UI.h"
 
 #	include <imgui.h>
 
 #	include <atomic>
 #	include <chrono>
-#	include <ctime>
 #	include <filesystem>
 #	include <fstream>
 #	include <map>
@@ -31,7 +32,7 @@ namespace DCLF::Diagnostics::PlayerParity
 	namespace
 	{
 		std::atomic<bool> requested{ false };  // the menu's
-		std::atomic<bool> active{ false };     // the render thread's, applied at frame start
+		std::atomic<bool> active{ false };     // the game half's
 		std::atomic<bool> resetPending{ false };
 		std::atomic<bool> clearPending{ false };
 
@@ -44,6 +45,9 @@ namespace DCLF::Diagnostics::PlayerParity
 			Offenders offenders;
 			bool dirty = false;
 		} table;
+		// New offenders' forms to the game half, and their names back.
+		RenderGraph::Frame::EventQueue<std::uint32_t, 64> formsToName;
+		RenderGraph::Frame::EventQueue<std::pair<std::uint32_t, OffenderName>, 64> namesFound;
 		std::atomic<std::shared_ptr<const Offenders>> published{ std::make_shared<const Offenders>() };
 
 		// A mirror parity line can run to several hundred characters.
@@ -96,20 +100,10 @@ namespace DCLF::Diagnostics::PlayerParity
 			                                                                 "?";
 		}
 
-		/** @brief An offender's reference by plugin, base object, and the plugin that last edits it. */
-		struct Named
+		/** @brief What the offender's reference is now. The game half's thread. */
+		OffenderName NameOf(std::uint32_t a_form)
 		{
-			std::string plugin, lastPlugin, reference;
-		};
-
-		Named NameOf(std::uint32_t a_form)
-		{
-			Named named;
-			if (!a_form) {
-				named.plugin = "(none)";
-				named.reference = "an object above any reference (a cell's or the world's node)";
-				return named;
-			}
+			OffenderName named;
 			named.plugin = PluginOfId(a_form);
 			auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(a_form);
 			if (!reference) {
@@ -187,21 +181,46 @@ namespace DCLF::Diagnostics::PlayerParity
 		}
 		table.index.emplace(key, table.offenders.entries.size());
 		table.referencesOf.push_back({ a_form });
-		table.offenders.entries.push_back({ a_form, 1, a_type, a_fields, 1, frame, frame, std::string(a_example.substr(0, kExampleChars)) });
+		auto& offender = table.offenders.entries.emplace_back();
+		offender.form = a_form;
+		offender.type = a_type;
+		offender.fields = a_fields;
+		offender.count = 1;
+		offender.firstFrame = offender.lastFrame = frame;
+		offender.example = a_example.substr(0, kExampleChars);
+		if (a_form) {
+			offender.name.plugin = PluginOfId(a_form);
+			offender.name.reference = fmt::format("{:08X}", a_form);
+			formsToName.Push(a_form);
+		} else {
+			offender.name.plugin = "(none)";
+			offender.name.reference = "an object above any reference (a cell's or the world's node)";
+		}
 		table.dirty = true;
 		// One line per new offender, not per check. The rest is in the menu and the report.
 		if (a_type == kEvicted)
 			logger::warn("[DCLF] compatibility monitor: a {} {}: {}{} <- OFFENDER", TypeName(a_type), FieldNames(a_type, a_fields), a_example,
-				a_form ? fmt::format(", reference {:08X} ({})", a_form, PluginOfId(a_form)) : "");
+				a_form ? fmt::format(", reference {:08X} ({})", a_form, offender.name.plugin) : "");
 		else
 			logger::warn("[DCLF] compatibility monitor: {} {} changed with no hook on an object of reference {:08X} ({}) <- OFFENDER", TypeName(a_type),
-				FieldNames(a_type, a_fields), a_form, a_form ? PluginOfId(a_form) : "no reference");
+				FieldNames(a_type, a_fields), a_form, a_form ? offender.name.plugin : std::string("no reference"));
+	}
+
+	void NameOffenders()
+	{
+		formsToName.Drain([](std::uint32_t a_form) { namesFound.Push({ a_form, NameOf(a_form) }); });
 	}
 
 	void NoteCheck()
 	{
 		if (clearPending.exchange(false, std::memory_order_acq_rel))
 			Restart();
+		namesFound.Drain([](std::pair<std::uint32_t, OffenderName>&& a_found) {
+			for (auto& offender : table.offenders.entries)
+				if (offender.form == a_found.first)
+					offender.name = a_found.second;
+			table.dirty = true;
+		});
 		++table.offenders.probes;
 		// Publish every 30 checks while only counts change, and at once for a new offender.
 		if (!table.dirty && table.offenders.probes % 30 != 0)
@@ -228,12 +247,7 @@ namespace DCLF::Diagnostics::PlayerParity
 			const auto directory = logger::log_directory();
 			if (!directory)
 				return "no log directory";
-			const auto now = std::time(nullptr);
-			std::tm local{};
-			localtime_s(&local, &now);
-			char stamp[32]{};
-			std::strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &local);
-			path = *directory / fmt::format("CommunityShaders-DCLF-Compat-{}.txt", stamp);
+			path = *directory / fmt::format("CommunityShaders-DCLF-Compat-{}.txt", Util::FileStamp());
 		}
 		std::ofstream out(path);
 		if (!out)
@@ -247,7 +261,7 @@ namespace DCLF::Diagnostics::PlayerParity
 			   "likely): DCLF may draw it stale until something else updates it. The plugin is the reference's; the writer may be any plugin.\n\n";
 		out << fmt::format("Offenders: {}{}\n", offenders->entries.size(), offenders->overflow ? fmt::format(" (and {} more past the table's limit)", offenders->overflow) : "");
 		for (const auto& offender : offenders->entries) {
-			const auto named = NameOf(offender.form);
+			const auto& named = offender.name;
 			out << fmt::format("- {} {}: reference {}{}, plugin {}{}; {} checks, frames {}-{}\n  first: {}\n", TypeName(offender.type),
 				FieldNames(offender.type, offender.fields), named.reference,
 				offender.references > 1 ? fmt::format(" and {} other references sharing it", offender.references - 1) : "", named.plugin,
@@ -286,7 +300,7 @@ namespace DCLF::Diagnostics::PlayerParity
 		const auto offenders = Current();
 		ImGui::Text(T(TKEY("counts"), "%llu checks, %zu offenders"), static_cast<unsigned long long>(offenders->probes), offenders->entries.size());
 		// The report also goes into the diagnostic capture.
-		if (ImGui::Button(T(TKEY("clear"), "Clear")))
+		if (Util::Button(T(TKEY("clear"), "Clear")))
 			Clear();
 		constexpr std::size_t kRows = 200;
 		if (!offenders->entries.empty() && ImGui::BeginTable("##dclfOffenders", 5, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY,
@@ -297,21 +311,16 @@ namespace DCLF::Diagnostics::PlayerParity
 			ImGui::TableSetupColumn(T(TKEY("checks"), "Checks"));
 			ImGui::TableSetupColumn(T(TKEY("frames"), "Frames"));
 			ImGui::TableHeadersRow();
-			// Names are resolved once per form, since the menu draws every frame.
-			static std::map<std::uint32_t, Named> names;
 			for (std::size_t i = 0; i < std::min(kRows, offenders->entries.size()); ++i) {
 				const auto& offender = offenders->entries[i];
-				auto found = names.find(offender.form);
-				if (found == names.end())
-					found = names.emplace(offender.form, NameOf(offender.form)).first;
 				ImGui::TableNextRow();
 				ImGui::TableNextColumn();
-				ImGui::TextUnformatted(found->second.plugin.c_str());
+				ImGui::TextUnformatted(offender.name.plugin.c_str());
 				ImGui::TableNextColumn();
 				if (offender.references > 1)
-					ImGui::Text(T(TKEY("shared_reference"), "%s (+%u sharing it)"), found->second.reference.c_str(), offender.references - 1);
+					ImGui::Text(T(TKEY("shared_reference"), "%s (+%u sharing it)"), offender.name.reference.c_str(), offender.references - 1);
 				else
-					ImGui::TextUnformatted(found->second.reference.c_str());
+					ImGui::TextUnformatted(offender.name.reference.c_str());
 				ImGui::TableNextColumn();
 				ImGui::Text("%s %s", TypeName(offender.type), FieldNames(offender.type, offender.fields).c_str());
 				if (auto _tt = Util::HoverTooltipWrapper())

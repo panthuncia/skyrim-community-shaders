@@ -12,6 +12,7 @@
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Frame/Declare.h"
+#include "RenderGraph/Frame/OneShot.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
@@ -48,8 +49,7 @@ namespace
 	// Push block in list order.
 	struct OcclusionCopyBlock
 	{
-		std::array<ShaderBindings::Handle, kFaces> faces;
-		ShaderBindings::Handle occlusion;
+		ShaderBindings::Handle face, occlusion;
 	};
 }
 
@@ -124,7 +124,7 @@ namespace
 			for (std::uint32_t mip = 0; mip < impl.mips; ++mip) {
 				for (std::uint32_t face = 0; face < kFaces; ++face) {
 					OcclusionCopyBlock block{};
-					block.faces.fill(a_recording.Index(a_bindings.layer[mip * kFaces + face]));
+					block.face = a_recording.Index(a_bindings.layer[mip * kFaces + face]);
 					block.occlusion = a_recording.Index(a_bindings.targets[mip * kFaces + face]);
 					impl.gate->Dispatch(a_recording, *impl.program.Get(), ShaderBindings::Data(block), impl.Entry(face, mip));
 				}
@@ -288,12 +288,12 @@ namespace
 				return i;
 		return 0;
 	}
-	/** @brief The first entry set of a_anchor, which has a_instances of them. */
-	std::uint32_t FirstSet(FrameAnchors::Anchor a_anchor, std::uint32_t a_instances) { return LayerSlot(a_anchor) * a_instances; }
+	/** @brief The first entry set of a_anchor, which has one per reflection face: the pre-depth stage holds the faces' sky. */
+	std::uint32_t FirstSet(FrameAnchors::Anchor a_anchor) { return LayerSlot(a_anchor) * kFaces; }
 	// The most faces the runs of one anchor may read in a frame. Only copies read, and CloudShadows::PropagateToCompletion makes
 	// them: each layer is new at most once a frame and is copied to the five other faces, and each propagation copies once to the
 	// top layer, once per face. So no frame reads more. More is fatal. A frame after a load or a weather change reaches dozens
-	// (the faces' layer masks are from the old cell's weather), more than the 32 slots this had.
+	// (the faces' layer masks are from the old cell's weather).
 	constexpr std::uint32_t kScratchSlots = kLayers * (kFaces - 1) + kFaces;
 	// A tap's rows: the gather entries, then the scatter entries.
 	constexpr std::uint32_t kGatherWords = kScratchSlots;
@@ -356,15 +356,13 @@ struct CloudShadowsPasses::LayerOps
 	std::array<FrameAnchors::Texture, kLayers> layers;
 	UINT width = 0;
 	UINT height = 0;
-	// One tap per reflection face when the pre-depth stage holds SkyReflections, else 1. Sets no tap opened stay closed.
-	std::uint32_t instances = 1;
 	// Taps of one run need distinct slots, since every gather runs before every scatter.
 	std::uint32_t slotsUsed = 0;
 	std::uint64_t slotsFrame = 0;
 
 	std::uint32_t SlotsTaken() const
 	{
-		return instances > 1 && slotsFrame == RenderGraph::Frame::Driver::Current().frame ? slotsUsed : 0;
+		return slotsFrame == RenderGraph::Frame::Driver::Current().frame ? slotsUsed : 0;
 	}
 
 	// Render thread. The queue since the last run took it.
@@ -373,10 +371,12 @@ struct CloudShadowsPasses::LayerOps
 	std::array<std::array<std::uint8_t, kFaces>, kLayers> value{};
 	std::array<std::uint32_t, kFaces> sources{};  // per face, a bit per layer whose face the copies read
 	std::uint32_t sourceCount = 0;
+	RenderGraph::Frame::OneShot* shot = nullptr;  // what the queued ops do once (TakeWithLayerOps)
 
 	void Reset()
 	{
 		ops.clear();
+		shot = nullptr;
 		for (auto& faces : value)
 			faces.fill(kUntouched);
 		sources.fill(0);
@@ -443,7 +443,7 @@ namespace
 			for (std::uint32_t l = 0; l < kLayers; ++l) {
 				handles[l] = a_recording.Index(a_bindings.layers[l]);
 				if (handles[l] >> kHandleBits)
-					logger::error("[ORG] Cloud Shadows: layer {}'s descriptor index {} does not fit LayerOpsCS's 24 bits", l, handles[l]);
+					RenderGraph::Fatal(CloudShadowsPasses::kName, fmt::format("layer {}'s descriptor index {} does not fit LayerOpsCS's 24 bits", l, handles[l]));
 			}
 			LayerOpsBlock block{};
 			PackLayers(handles, block.layers);
@@ -477,9 +477,9 @@ namespace
 		std::array<std::uint32_t, kLayers * kFaces> slotOf;
 		slotOf.fill(kNoWord);
 		// A SkyReflections tap uses its face's entry set and the slots after those earlier face taps took.
-		const bool faces = a_anchor == FrameAnchors::Anchor::SkyReflections && a_ops.instances > 1;
-		const std::uint32_t tap = faces ? (std::min)(FrameAnchors::TapInstance(), a_ops.instances - 1) : 0;
-		const std::uint32_t set = FirstSet(a_anchor, a_ops.instances) + tap;
+		const bool faces = a_anchor == FrameAnchors::Anchor::SkyReflections;
+		const std::uint32_t tap = faces ? (std::min)(FrameAnchors::TapInstance(), kFaces - 1) : 0;
+		const std::uint32_t set = FirstSet(a_anchor) + tap;
 		const std::uint32_t first = tap > 0 ? a_ops.SlotsTaken() : 0;
 		std::uint32_t slots = first;
 		for (std::uint32_t l = 0; l < kLayers; ++l) {
@@ -514,6 +514,8 @@ namespace
 			a_ops.gate->OpenDispatch(base, groupsX, groupsY, gatherCount);
 		if (scatterCount)
 			a_ops.gate->OpenDispatch(base + 1, groupsX, groupsY, scatterCount);
+		if (a_ops.shot)
+			a_ops.shot->Take();
 		a_ops.Reset();
 	}
 }
@@ -531,12 +533,11 @@ void CloudShadowsPasses::SetupLayerOps(const D3D11_TEXTURE2D_DESC& a_layer)
 	next->gather = RenderGraph::Programs::Queue("CloudShadows",
 		ComputeProgram::Desc{ .source = kLayerShader, .constantWords = ShaderBindings::Words<LayerOpsBlock>(), .defines = { { L"LAYER_GATHER", L"" } } });
 	next->scatter = RenderGraph::Programs::Queue("CloudShadows", ComputeProgram::Desc{ .source = kLayerShader, .constantWords = ShaderBindings::Words<LayerOpsBlock>() });
-	// One entry set per reflection face: the pre-depth stage holds the faces' sky.
-	next->instances = kFaces;
-	const std::uint32_t entrySets = static_cast<std::uint32_t>(kLayerAnchors.size()) * next->instances;
+	const std::uint32_t entrySets = static_cast<std::uint32_t>(kLayerAnchors.size()) * kFaces;
 	next->gate = RenderGraph::RunGate::Create("CloudShadows::LayerOpsGate", entrySets * kLayerEntries);
 	next->latch = RenderGraph::MakeLatch(std::string(kLayersClientId) + ".latch", entrySets * kLatchBytes);
-	// Every run writes the slots it reads.
+	// Every run writes the slots it reads, and the scatter reads a slot only when the same run's gather wrote it, so nothing is kept
+	// between frames and a run without a gather may leave the memory to others.
 	const D3D11_TEXTURE2D_DESC scratchDesc{ .Width = a_layer.Width,
 		.Height = a_layer.Height,
 		.MipLevels = 1,
@@ -546,15 +547,15 @@ void CloudShadowsPasses::SetupLayerOps(const D3D11_TEXTURE2D_DESC& a_layer)
 		.Usage = D3D11_USAGE_DEFAULT,
 		.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
 	next->scratch = std::make_unique<GraphResources::Texture2D>(scratchDesc, "CloudShadows::LayerScratch",
-		GraphResources::Options{ .lifetime = GraphResources::Lifetime::History });
+		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
 
 	// First at each anchor that follows a layer op.
 	FrameAnchors::ClientDesc client{};
 	client.id = kLayersClientId;
 	for (const auto [anchor, label] : { std::pair{ FrameAnchors::Anchor::ReflectionsPrepass, "reflections-prepass" },
 			 std::pair{ FrameAnchors::Anchor::SkyReflections, "sky-reflections" }, std::pair{ FrameAnchors::Anchor::EarlyPrepass, "early-prepass" } }) {
-		const std::uint32_t firstSet = FirstSet(anchor, next->instances);
-		const std::uint32_t sets = anchor == FrameAnchors::Anchor::SkyReflections ? next->instances : 1;
+		const std::uint32_t firstSet = FirstSet(anchor);
+		const std::uint32_t sets = anchor == FrameAnchors::Anchor::SkyReflections ? kFaces : 1;
 		for (const bool scatter : { false, true }) {
 			client.passes.push_back({ .name = std::format("{}.{}.{}", kLayersClientId, label, scatter ? "scatter" : "gather"),
 				.anchor = anchor,
@@ -563,14 +564,12 @@ void CloudShadowsPasses::SetupLayerOps(const D3D11_TEXTURE2D_DESC& a_layer)
 				.make = [next, scatter, firstSet, sets]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<LayerOpsPass>(next, scatter, firstSet, sets); } });
 		}
 	}
-	if (client.passes.empty())
-		Fatal("none of the layer operations' anchors has an epoch");
 	client.registerResources = [next](org::RenderGraph& a_graph) { next->scratch->Register(a_graph); };
 	client.commit = [next](const FrameAnchors::Point& a_point) { CommitLayerOps(*next, a_point.anchor); };
 	client.active = [next] { return !next->ops.empty(); };
 	client.gates = { next->gate };
 	// The pre-depth stage taps once per reflection face.
-	client.repeats = next->instances > 1;
+	client.repeats = true;
 	layerOps = next;
 	// Registered at the next revision start, which waits for the stage builds that hold it.
 	LayersClient() = RenderGraph::Frame::DeclareClient<bool>(
@@ -630,6 +629,13 @@ void CloudShadowsPasses::QueueLayerOp(LayerOpPoint a_point, LayerOp a_op)
 	}
 	ops->point = a_point;
 	ops->ops.push_back(a_op);
+}
+
+void CloudShadowsPasses::TakeWithLayerOps(RenderGraph::Frame::OneShot& a_shot)
+{
+	if (!layerOps)
+		Fatal("a layer operation came before setup");
+	layerOps->shot = &a_shot;
 }
 
 CloudShadowsPasses::CloudShadowsPasses() = default;

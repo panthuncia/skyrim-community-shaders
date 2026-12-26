@@ -53,8 +53,6 @@ namespace SceneRenderer
 	// A block table's slots: the pass-wide blocks, then the frame record as a uniform buffer.
 	inline constexpr std::uint32_t kFrameTableRecord = kFrameBlocks;
 	inline constexpr std::uint32_t kFrameTableSlots = kFrameBlocks + 1;
-	// D3D12 pulled stages read the pass-wide blocks as bound constant buffers: a descriptor table the layout's PushIndex
-	// range binds.
 	// A draw's push words (DrawSequence bytes 4-99). These must match DCLFPushData's packoffsets in DCLFObjects.hlsli.
 	// BasicRHI needs pushed addresses 8-byte aligned, hence the pad at word 13 and the even word count.
 	inline constexpr std::uint32_t kDrawPushPipelineRow = 0, kDrawPushMaterialRow = 2, kDrawPushObject = 4, kDrawPushVertexBuffer = 5, kDrawPushStreamBuffer = 9,
@@ -172,7 +170,7 @@ namespace SceneRenderer
 	static_assert(kPipelineRowHeader + sizeof(PipelineRowHeader) <= kPipelineRowBytes);
 	static_assert(offsetof(PipelineRowHeader, shadowMask) == 48 && offsetof(PipelineRowHeader, vertexLayout) == 56);  // DCLFPipeline*Index
 	// On Vulkan the shaders read blocks through PhysicalStorageBuffer pointers whose loads assume 16-byte alignment.
-	// Rows and blocks are kept at 256 bytes, D3D11's constant buffer offset granularity.
+	// Rows and blocks are kept at 256 bytes, the alignment of a D3D12 constant buffer view.
 	static_assert(kPipelineRowBytes % 256 == 0 && kMaterialRowBytes % 256 == 0);
 	static_assert(kPipelineRowTechniqueVS % 256 == 0 && kPipelineRowTechniquePS % 256 == 0 && kPipelineRowGeometryVS % 256 == 0 &&
 				  kPipelineRowGeometryPS % 256 == 0 && kPipelineRowPermutation % 256 == 0 && kMaterialRowVS % 256 == 0 && kMaterialRowPS % 256 == 0);
@@ -354,7 +352,6 @@ namespace SceneRenderer
 			std::shared_ptr<const ConstantTables> tables;
 		};
 		ankerl::unordered_dense::map<PipelineKey, Entry, PipelineKeyHash> entries;
-		std::uint32_t generation = 0;  // a reset of the set starts a new one and every earlier index is stale
 		std::uint64_t revision = 0;
 		std::shared_ptr<const void> setVersion;  // holds every setIndex above
 
@@ -364,7 +361,6 @@ namespace SceneRenderer
 			bool failed = false;
 		};
 		ankerl::unordered_dense::map<ShadowPipelineKey, ShadowEntry, ShadowPipelineKeyHash> shadowEntries;
-		std::uint32_t shadowGeneration = 0;  // a reset of the shadow set starts a new one
 		DXGI_FORMAT shadowFormat = DXGI_FORMAT_UNKNOWN;
 		std::shared_ptr<const void> shadowSetVersion;
 
@@ -659,6 +655,7 @@ namespace SceneRenderer
 		Stats stats;
 
 		friend struct IndirectState GetIndirectState(const PipelineCatalog&);
+		friend std::vector<std::uint32_t> ZGroupsOf(const PipelineCatalog&);
 		friend bool IndirectStateValid(const PipelineCatalog&);
 		friend bool ZGroupPipelineReady(const PipelineCatalog&, std::uint32_t);
 		friend struct ForwardPipelineAccess;  // CatalogFamilyPipelines

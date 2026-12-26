@@ -274,7 +274,7 @@ namespace SceneRenderer::Scene
 			const double publications = static_cast<double>((std::max)(p.published, std::uint64_t(1)));
 			const auto reason = [&](PublishReason a_why) { return p.byReason[static_cast<std::size_t>(a_why)]; };
 			logger::info(
-				"[DCLF] publication pacing (W3: a publication only once the snapshot builder took the last, or for the frame's pass): {} full passes over {} frames "
+				"[DCLF] publication pacing (a publication only once the snapshot builder took the last, or for the frame's pass): {} full passes over {} frames "
 				"({:.2f} a frame, max {}), {} publications ({:.2f} a frame, max {}; {} the frame's pass, {} the last taken, {} the first), {} passes deferred "
 				"({} folded into a later publication); claims {} replayed ({:.1f} keys each), {} copied whole, {} shared again; tables' whole-copied rest "
 				"{:.3f} ms a publication",
@@ -307,15 +307,15 @@ namespace SceneRenderer::Scene
 				moved.empty() ? "none" : moved, lookupsWords.empty() ? "none" : lookupsWords);
 			const double columns = static_cast<double>(p.replayColumns + p.replaySkipped);
 			logger::info(
-				"[DCLF] publication replay (W6: the logs collected once, the columns and records by jobs, the nearest pooled snapshot): per publication {:.1f} "
+				"[DCLF] publication replay (the logs collected once, the columns and records by jobs, the nearest pooled snapshot): per publication {:.1f} "
 				"log entries for {:.1f} object slots, {:.1f} material-log entries for {:.1f} records; slot columns {:.1f} copied in {:.1f} runs, {:.1f}% skipped (no "
-				"cause covers them); {} of {} replays on the pool, {} snapshots nearer than the first free; replay {:.3f} ms a publication; pass fixed cost: forward "
-				"pipelines counted {} times ({} kept), waiting slots compacted {} times ({} kept)",
+				"cause covers them); {} of {} replays on the pool, {} snapshots nearer than the first free; replay {:.3f} ms a publication; pass fixed cost: "
+				"waiting slots compacted {} times ({} kept)",
 				static_cast<double>(p.replayLogEntries) / publications, static_cast<double>(p.replaySlots) / publications,
 				static_cast<double>(p.replayMaterialEntries) / publications, static_cast<double>(p.replayMaterials) / publications,
 				static_cast<double>(p.replayColumns) / publications, static_cast<double>(p.replayRuns) / publications,
 				columns > 0.0 ? 100.0 * static_cast<double>(p.replaySkipped) / columns : 0.0, p.replayPooled, p.published, p.replayNearer, p.replayMs / publications,
-				p.forwardCounted, p.forwardKept, p.waitingCompacted, p.waitingKept);
+				p.waitingCompacted, p.waitingKept);
 		}
 		const std::uint32_t lastFrame = p.lastFrame;
 		p = {};

@@ -1,7 +1,10 @@
 #include "RenderGraph/Fatal.h"
 
+#include "Aftermath.h"
+#include "Diagnostics/Sections/Recovery.h"
 #include "HangWatchdog.h"
 #include "I18n/I18n.h"
+#include "RenderGraph/Native/DeviceLoss.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Utils/FileSystem.h"
 
@@ -50,6 +53,10 @@ namespace RenderGraph
 		// now would cut BasicRHI's loss report short, before the fault (Vulkan's device fault, D3D12's DRED) is read. The wait ends
 		// with the report and is skipped when none is running.
 		rhi::WaitForDeviceLossReports();
+		if (Engine::Native::DeviceLoss::Seen()) {
+			Diagnostics::Sections::Recovery::NoteDeviceLost();
+			Aftermath::WaitForDump();
+		}
 		// The box stops this thread until the player closes it, which is not a hang.
 		HangWatchdog::Ignore();
 		const auto text = stl::utf8_to_utf16(MessageFor(details, a_help)).value_or(L"Community Shaders ran into a problem and Skyrim has to close.");

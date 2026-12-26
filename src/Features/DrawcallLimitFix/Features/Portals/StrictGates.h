@@ -1,9 +1,9 @@
 #pragma once
 
 // Per-object gates for portal-strict point lights.
-// A strict light's native cull decides about an object from its gating ancestors: rooms its walk reached, shared nodes it crossed,
+// A strict light's engine cull decides about an object from its gating ancestors: rooms its walk reached, shared nodes it crossed,
 // and kAllPass multibound nodes. Everything below a fade root is the same for every light and already DCLF's.
-// The CPU side serves the receivers' bits and the parity. The GPU side keeps a versioned gate per object and publishes each gate's
+// The CPU side serves the receivers' bits. The GPU side keeps a versioned gate per object and publishes each gate's
 // verdict per context each frame, which StrictGateRejects reads.
 
 #include "Features/DrawcallLimitFix/Features/Portals/PortalContext.h"

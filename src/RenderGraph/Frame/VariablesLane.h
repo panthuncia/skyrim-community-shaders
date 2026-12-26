@@ -9,6 +9,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace org::services
 {
@@ -18,8 +19,8 @@ namespace org::services
 
 /**
 * @brief The revision coordinator's side of the frame-wide variables. Revision.cpp and its input
-* producers (Revision::RegisterInputProducer) use it, with the render graph. Render thread only: it is the variable set's one
-* consumer.
+* producers (Revision::RegisterInputProducer) use it, with the render graph. Render thread, the variable set's one consumer,
+* except where a function says otherwise.
 */
 namespace RenderGraph::Frame::Vars::Lane
 {
@@ -73,9 +74,9 @@ namespace RenderGraph::Frame::Vars::Lane
 	template <class T>
 	T ValueIn(const org::services::VariableSnapshot& a_values, Var<T> a_variable);
 
-	/**
-	* @brief The names of the variables a_newer changed since a_older, comma separated. Without a_older, the variables written
-	* at least once. Empty when none.
-	*/
+	/** @brief The variables a_newer changed since a_older. Without a_older, the variables written at least once. */
+	std::vector<std::uint32_t> ChangedVariables(const org::services::VariableSnapshot& a_newer, const org::services::VariableSnapshot* a_older);
+
+	/** @brief ChangedVariables' names, comma separated. */
 	std::string ChangedNames(const org::services::VariableSnapshot& a_newer, const org::services::VariableSnapshot* a_older);
 }

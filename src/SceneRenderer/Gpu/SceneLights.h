@@ -20,7 +20,10 @@
 * order for all lights, after the engine's write and before it reads, so of two reads the one with the higher order has seen both writes, and it stays.
 *
 * A hook that came before the index with a light, or with the keys that the light has now, doesn't find it. So the owner reads what is new in an index itself, after it published that
-* one: whoever wrote before finds the index too late, but is seen by that read. Whoever writes after finds the light.
+* one: whoever wrote before finds the index too late, but is seen by that read. Whoever writes after finds the light. Those reads follow the light's parents, so they wait until
+* nothing else changes the graph (ReadFresh).
+*
+* What a value takes from the objects above the light is right only in a read with keys (Types::KeepAbove).
 */
 namespace SceneRenderer::ScenePublish
 {
@@ -50,6 +53,7 @@ namespace SceneRenderer::ScenePublish
 
 	/**
 	* @brief Types: Value, what is read of a light, comparable. Hold, a shared owner of a reference on a light, and Adopt(light), a Hold of the reference that a LightAdded came with.
+	* KeepAbove(value, from) gives value the parts of from that come from the objects above the light.
 	* Everything but Read is the owner's.
 	*/
 	template <class Types, class Points = org::async::NoPinStops>
@@ -112,14 +116,19 @@ namespace SceneRenderer::ScenePublish
 			auto& state = it->second;
 			if (a_read.order > state.order) {
 				state.order = a_read.order;
-				if (!(state.value == a_read.value)) {
-					state.value = a_read.value;
-					changed = true;
-				}
+				auto value = a_read.value;
+				if (!a_read.keyed)
+					Types::KeepAbove(value, state.value);
+				SetValue(state, value);
 			}
 			if (!a_read.keyed || a_read.order <= state.keysOrder)
 				return;
 			const bool first = !std::exchange(state.keysOrder, a_read.order);
+			if (a_read.order < state.order) {
+				auto value = state.value;
+				Types::KeepAbove(value, a_read.value);
+				SetValue(state, value);
+			}
 			const auto keys = a_keys.first(a_read.keys), above = a_keys.subspan(a_read.keys);
 			if (!first && state.cell == a_read.cell && std::ranges::equal(state.keys, keys) && std::ranges::equal(state.above, above))
 				return;
@@ -143,11 +152,9 @@ namespace SceneRenderer::ScenePublish
 		}
 
 		/**
-		* @brief After the logs were taken: a new index when what it holds changed. Then a_read(light) for each light that is new in it or has other keys, which has to Take a read with
-		* keys made after this call. a_floor: every removal numbered below it was taken, and every add that came before one.
+		* @brief After the logs were taken: a new index when what it holds changed. a_floor: every removal numbered below it was taken, and every add that came before one.
 		*/
-		template <class ReadAgain>
-		void Publish(std::uint64_t a_floor, ReadAgain&& a_read)
+		void Publish(std::uint64_t a_floor)
 		{
 			std::erase_if(removed, [&](const auto& a_one) { return a_one.second < a_floor; });
 			retired.Collect([](std::unique_ptr<const Index>&&) {});
@@ -155,7 +162,6 @@ namespace SceneRenderer::ScenePublish
 				return;
 			indexChanged = false;
 			auto next = std::make_unique<Index>();
-			std::vector<std::pair<const void*, const void*>> again;
 			next->lights.reserve(states.size());
 			for (auto& [light, state] : states) {
 				const auto at = static_cast<std::uint32_t>(next->lights.size());
@@ -165,14 +171,28 @@ namespace SceneRenderer::ScenePublish
 				for (const void* node : state.above)
 					next->above[node].push_back(at);
 				if (std::exchange(state.fresh, false))
-					again.emplace_back(light, state.node);
+					state.owed = anyOwed = true;
 			}
 			auto before = std::exchange(current, std::move(next));
 			const auto epoch = index.Publish(current.get());
 			if (before)
 				retired.Add(epoch, std::move(before));
-			for (const auto& [light, node] : again)
-				a_read(light, node);
+		}
+		/**
+		* @brief After Publish, while nothing else changes the graph: a_read(light) for each light that was new in an index since the last call or had other keys. It has to Take a read
+		* with keys made in this call.
+		*/
+		template <class ReadAgain>
+		void ReadFresh(ReadAgain&& a_read)
+		{
+			if (!std::exchange(anyOwed, false))
+				return;
+			std::vector<const void*> again;
+			for (auto& [light, state] : states)
+				if (std::exchange(state.owed, false))
+					again.push_back(light);
+			for (const void* light : again)
+				a_read(light);
 		}
 
 		/** @brief Whether a light came or went or has another value since the last call. */
@@ -217,7 +237,15 @@ namespace SceneRenderer::ScenePublish
 			std::uint64_t added = 0, order = 0, keysOrder = 0;
 			std::vector<const void*> keys, above;
 			bool fresh = false;  // its keys aren't in the index that the hooks read
+			bool owed = false;   // they are, and the owner hasn't read it since
 		};
+		void SetValue(State& a_state, const Value& a_value)
+		{
+			if (a_state.value == a_value)
+				return;
+			a_state.value = a_value;
+			changed = true;
+		}
 		void Drop(const void* a_light)
 		{
 			if (states.erase(a_light))
@@ -229,6 +257,6 @@ namespace SceneRenderer::ScenePublish
 		std::unique_ptr<const Index> current;
 		org::async::PinnedVersion<Index, Points> index;
 		org::async::Retired<std::unique_ptr<const Index>, Points> retired;
-		bool changed = false, indexChanged = false;
+		bool changed = false, indexChanged = false, anyOwed = false;
 	};
 }

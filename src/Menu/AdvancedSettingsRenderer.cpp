@@ -3,8 +3,8 @@
 #include "Snapshot/EngineReads.h"
 
 #include <algorithm>
+#include <atomic>
 #include <format>
-#include <future>
 #include <imgui.h>
 #include <imgui_stdlib.h>
 #include <memory>
@@ -35,6 +35,7 @@
 #include "Vram/VramLedger.h"
 
 #include "RenderGraph/Async/Lanes.h"
+#include "RenderGraph/Async/LatestSlot.h"
 #include "RenderGraph/MemoryWindow.h"
 
 namespace
@@ -77,20 +78,20 @@ namespace
 	/// Location and size of the shader store, with its size limit.
 	void DrawShaderStoreDetails(SIE::ShaderCache* a_cache)
 	{
-		// Measuring walks the whole store, so it runs on the blocking lane every few seconds instead of in the frame. The result
-		// is shared with the job, which nothing waits for.
+		// Measuring walks the whole store, so it runs on the blocking lane every few seconds instead of in the frame.
 		static SIE::ShaderCache::ShaderStoreUsage usage;
-		static std::future<SIE::ShaderCache::ShaderStoreUsage> pendingUsage;
+		static RenderGraph::Frame::LatestSlot<SIE::ShaderCache::ShaderStoreUsage, RenderGraph::Frame::WholeValue> measured;
+		static std::atomic<bool> measuring{ false };
 		static double lastRefresh = -kStoreUsageRefreshSeconds;
 		const double now = ImGui::GetTime();
-		if (pendingUsage.valid() && pendingUsage.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
-			usage = pendingUsage.get();
-		if (!pendingUsage.valid() && now - lastRefresh >= kStoreUsageRefreshSeconds) {
-			const auto measuring = std::make_shared<std::promise<SIE::ShaderCache::ShaderStoreUsage>>();
-			pendingUsage = measuring->get_future();
-			if (!RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Streaming, "shader store usage",
-					[a_cache, promise = measuring] { promise->set_value(a_cache->GetShaderStoreUsage()); }))
-				pendingUsage = {};
+		(void)measured.TakeInto(usage);
+		if (now - lastRefresh >= kStoreUsageRefreshSeconds && !measuring.exchange(true)) {
+			const auto measure = [a_cache] {
+				measured.Post(std::make_unique<SIE::ShaderCache::ShaderStoreUsage>(a_cache->GetShaderStoreUsage()));
+				measuring = false;
+			};
+			if (!RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Streaming, "shader store usage", measure))
+				measuring = false;
 			lastRefresh = now;
 		}
 
@@ -159,28 +160,26 @@ void AdvancedSettingsRenderer::RenderSimulationSection()
 	}
 
 	namespace Presentation = Snapshot::PresentationClock;
-	const bool native = Presentation::Available();
+	const bool available = Presentation::Available();
 	{
-		const Util::DisableGuard disable(!native || Presentation::Overridden());
+		const Util::DisableGuard disable(!available || Presentation::Overridden());
 		bool interpolate = Presentation::Overridden() ? Presentation::Effective() : Presentation::Setting();
 		if (ImGui::Checkbox(T("menu.advanced.motion_interpolation", "Motion Interpolation"), &interpolate))
 			Presentation::SetSetting(interpolate);
 		Util::SettingHint(T("menu.advanced.motion_interpolation_hint",
-			"Native renderer only. Moves things smoothly between game updates: each frame shows the camera, your character, other "
+			"Moves things smoothly between game updates: each frame shows the camera, your character, other "
 			"characters, physics objects, lights, grass bending and scrolling textures blended between their last two updates, instead "
 			"of jumping at each update. The cost is a small delay: your character and the camera's position are shown one game update "
 			"late, and other characters and physics one NPC simulation step late. Mouse and gamepad look stay immediate."));
 	}
-	if (!native)
-		ImGui::TextDisabled("%s", T("menu.advanced.motion_interpolation_native_only", "Needs the native renderer."));
+	if (!available)
+		ImGui::TextDisabled("%s", T("menu.advanced.simulation_lockstep_hint", "Off while Multithreaded engine is off (Graphics API)."));
 	else if (Presentation::Overridden())
 		ImGui::TextDisabled("%s", T("menu.advanced.motion_interpolation_overridden", "Set by CS_MOTION_INTERP for this session."));
 
 	if (Util::DebugSection section; section) {
-		if (!native) {
-			ImGui::TextDisabled("%s", T("menu.advanced.motion_debug_native_only", "Motion interpolation runs with the native renderer only."));
+		if (!available)
 			return;
-		}
 		ImGui::Text(T("menu.advanced.motion_debug_state", "Blending now: %s, clock resets: %llu"),
 			Presentation::Active() ? T("menu.advanced.motion_debug_yes", "yes") : T("menu.advanced.motion_debug_no", "no (off, paused, a menu or a cut)"),
 			static_cast<unsigned long long>(Presentation::Resets()));
@@ -518,7 +517,7 @@ void AdvancedSettingsRenderer::RenderTestingSection()
 			RenderGraphMemory::OpenWindow();
 		if (auto _tt = Util::HoverTooltipWrapper())
 			ImGui::TextUnformatted(T("menu.advanced.vram_attribution_tooltip",
-				"Every D3D11 and render graph resource with its owner and size, by owner, source or heap, reconciled against the driver's "
+				"Every render graph resource with its owner and size, by owner, source or heap, reconciled against the driver's "
 				"heap usage."));
 		ImGui::SameLine();
 		if (Util::Button(T("menu.advanced.vram_dump", "Dump VRAM Attribution"))) {

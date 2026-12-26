@@ -1,6 +1,6 @@
 #pragma once
 
-// FrameDriver runs DCLF's render-thread work at each engine point of the frame, from the scene frame's start to Present.
+// FrameDriver runs DCLF's work at each engine point of the frame: the game half on the game thread, the rest on the render thread.
 // The feature's hooks call it. It reads the scene through Scene::FrameView and drives IndirectDraws.
 
 #include "RenderGraph/Frame/Revision.h"
@@ -9,21 +9,13 @@
 #include <ORGModuleServices/Async/PublishedValue.h>
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <span>
 #include <string_view>
 #include <utility>
-
-namespace RE
-{
-	class BSRenderPass;
-	class BSShadowLight;
-}
 
 namespace SceneRenderer
 {
@@ -76,9 +68,6 @@ namespace SceneRenderer
 	/** @brief Like TicketPartOf, for a reader that keeps the part past the render (a frame-value producer). */
 	std::shared_ptr<const void> TicketPartHeld(TicketPart a_part);
 
-	/** @brief DCLF's scene source, from RegisterSceneSource. */
-	RenderGraph::Frame::Revision::FragmentSourceId SceneSource();
-
 	class FrameDriver
 	{
 	public:
@@ -86,12 +75,12 @@ namespace SceneRenderer
 		/** @brief Start-up: the frame driver's rows in the holder table (Snapshot/Holders.h). */
 		static bool RegisterHolders();
 
-		/** @brief Render-thread time in DCLF's frame points since the last report. */
+		/** @brief The render half's time in DCLF's frame points since the last report. */
 		struct Counters
 		{
 			struct Timing
 			{
-				double eventsMs = 0.0;  // Present, plus frame-start requests and captures
+				double eventsMs = 0.0;  // Present
 				double buildMs = 0.0;
 				double buildMaxMs = 0.0;
 				double sceneMs = 0.0;  // shadow view points only. Scene passes are timed by the coordinator's pump.
@@ -115,8 +104,8 @@ namespace SceneRenderer
 		OcclusionFrames TakeOcclusionFrames();
 
 		/**
-		 * @brief Main::Draw's early point (SetupSunAndSky), every world render. Makes the game update's ticket (GameFrameStart), or keeps
-		 * the snapshot's on a repeated render, then runs the render half (BeginFrame) from it.
+		 * @brief Main::Draw's early point (SetupSunAndSky), when the world is drawn on the main thread: for a menu's frozen background. Makes
+		 * the game update's ticket (GameFrameStart), then runs the render half (BeginFrame) from it.
 		 */
 		void SceneFrameStart();
 		/**
@@ -134,8 +123,6 @@ namespace SceneRenderer
 		void ExpectTicket(std::shared_ptr<const FrameTicket> a_ticket);
 		/** @brief Render owner: a routed render's frame start, the render half (BeginFrame) of the ticket ExpectTicket named. */
 		void SceneRenderStart();
-		/** @brief Native, main thread: a game update the cadence renders no frame for. Its ticket retires unused when the next is made. */
-		void UnrenderedUpdate(std::uint64_t a_snapshot);
 		/** @brief The scene source's take at a Begin (Revision::FragmentSource::take). Render owner. */
 		RenderGraph::Frame::Revision::FragmentTake TakeAtBegin(std::optional<RenderGraph::Frame::Revision::Fragment>& a_given);
 		/** @brief Inside the adoption point: the publication the frame revision has adopted after it. */
@@ -147,20 +134,22 @@ namespace SceneRenderer
 		/** @brief Render thread. The ticket the frame renders, null before the first. */
 		const FrameTicket* Ticket() const { return ticket.get(); }
 		/**
-		 * @brief The tickets made, those no render took, those a repeated render made again, and renders whose ticket's scene was not the
-		 * one the frame revision had adopted (they draw no DCLF work), scenes a superseded ticket handed on, and scenes a ticket that
-		 * retired without handing its scene put back in the post (returned) or let go for a newer one (released), since the last take.
+		 * @brief Since the last take: the tickets made, those no render took, renders whose ticket's scene was not the one the frame
+		 * revision had adopted (they draw no DCLF work), scenes a superseded ticket handed on, and scenes a ticket that retired without
+		 * handing its scene put back in the post (returned) or let go for a newer one (released).
 		 */
 		struct TicketCounts
 		{
-			std::uint64_t made = 0, unrendered = 0, remade = 0, unpaired = 0, carried = 0, returned = 0, released = 0;
+			std::uint64_t made = 0, unrendered = 0, unpaired = 0, carried = 0, returned = 0, released = 0;
 		};
 		TicketCounts TakeTicketCounts();
 		/**
 		 * @brief Native, game thread, at a publish: a_old's snapshot was never rendered (the cadence dropped it, or a newer publish
-		 * replaced it before a render took it). Its scene fragment goes to a_fresh when a_fresh took none.
+		 * replaced it before a render took it). Its scene fragment goes to a_fresh when a_fresh took none, and its parts fold into it.
+		 * a_fresh is null when the newer snapshot brought no ticket (a menu that freezes its background, a loading screen, a movie):
+		 * the next ticket made takes the parts then.
 		 */
-		void TicketSuperseded(const FrameTicket& a_old, const FrameTicket& a_fresh);
+		void TicketSuperseded(const FrameTicket& a_old, const FrameTicket* a_fresh);
 		/**
 		 * @brief Main thread, when the world ends (the main menu opens after a game was loaded). Lets go of DCLF's last world scene.
 		 * Until the next world frame nothing replaces it, so without this the publication, its tables' geometry leases and the engine
@@ -195,8 +184,6 @@ namespace SceneRenderer
 		 * render half changes no scene graph, so the depth commit would see the same nodes.
 		 */
 		void GameHalfEnd();
-		/** @brief Main thread, game side: the end of an update's call of Main::DrawFrame, after its renders (Snapshot::RegisterUpdateEnd). */
-		void UpdateEnd();
 		/** @brief Game half, after CS's caster selection. Lists the frame's shadow views. */
 		void ShadowCastersSelected();
 		void BeforeShadowMaps();
@@ -226,8 +213,6 @@ namespace SceneRenderer
 		 * frame's Begin.
 		 */
 		std::shared_ptr<const FrameTicket> GameFrameStart(std::uint64_t a_snapshot, bool a_takeScene);
-		/** @brief Render owner. Whether this render repeats the snapshot of the ticket it already renders. */
-		bool RepeatsTicket() const;
 		/** @brief Makes a_ticket the one the render side renders. */
 		void RenderTicket(std::shared_ptr<const FrameTicket> a_ticket);
 		/** @brief The render half, once per render: reads only the ticket, the snapshot and CS's frame. */
@@ -250,8 +235,7 @@ namespace SceneRenderer
 		// 1 + the stops the render side had asked (FrameView::StopsAsked) when its last render was covered; 0 when it was not. A render
 		// covered before a stop never lets the game half install the claims again after it.
 		std::atomic<std::uint64_t> coveredLast{ 0 };
-		std::atomic<std::uint64_t> ticketsMade{ 0 }, ticketsUnrendered{ 0 }, ticketsRemade{ 0 }, ticketsUnpaired{ 0 }, ticketScenesCarried{ 0 };
-		std::uint32_t latePosesStep = ~0u;  // native, render side: the ticket whose late poses a depth pass used
+		std::atomic<std::uint64_t> ticketsMade{ 0 }, ticketsUnrendered{ 0 }, ticketsUnpaired{ 0 }, ticketScenesCarried{ 0 };
 		// The World rows' ends (Holders::EndOrder), registered with the rows in RegisterHolders.
 		static void EndGameTickets();
 		static void EndSceneFragment();

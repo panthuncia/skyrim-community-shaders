@@ -22,7 +22,7 @@ namespace ActorShapes
 			return text;
 		}
 
-		/** @brief A material texture: its file, and what native has of it. */
+		/** @brief A material texture: its file, and what CS has of it. */
 		std::string TextureText(const RE::NiSourceTexture* a_texture)
 		{
 			if (!a_texture)

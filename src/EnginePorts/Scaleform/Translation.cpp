@@ -10,28 +10,16 @@
 #include "EnginePorts/Scaleform/UiResources.h"
 #include "EnginePorts/Scaleform/UiStream.h"
 #include "EnginePorts/Scaleform/UiTrace.h"
-#include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
-#include "Features/HDRDisplay.h"
-#include "Features/ScreenshotFeature.h"
-#include "Features/Upscaling.h"
 #include "Globals.h"
-#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/Frame/MemoryDemand.h"
 #include "RenderGraph/FrameAnchors.h"
-#include "Snapshot/Publication.h"
-#include "Snapshot/Retire.h"
-#include "Snapshot/UiCommandStream.h"
-#include "State.h"
-#include "Utils/Game.h"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
 #include <cstring>
-#include <map>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -49,22 +37,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 
 	namespace
 	{
-		void Report(Counters& a_counters)
-		{
-			const std::uint64_t total = a_counters.graph + a_counters.mixed + a_counters.lost;
-			if (total % kReportEvery)
-				return;
-			std::string reasons;
-			for (const auto& [reason, count] : a_counters.reasons)
-				reasons += fmt::format("{}{} {}", reasons.empty() ? "" : ", ", count, reason);
-			logger::info(
-				"[ORG] Scaleform census: {} displays: {} on the graph, {} with draws left out, {} not on the graph; {} graph segments ({} into scratch images: GFx "
-				"render targets and filter passes); left out: {}; seen: {} 3D draws, {} blur filters, {} colour matrices, {} pushed targets, {} display target switches",
-				total, a_counters.graph, a_counters.mixed, a_counters.lost, a_counters.segments, a_counters.scratchSegments, reasons.empty() ? "none" : reasons,
-				a_counters.draws3D.load(), a_counters.blurs.load(), a_counters.colorMatrices.load(), a_counters.pushes.load(), a_counters.displayTargets.load());
-			ReportUi();
-		}
-
 		/** @brief Counts something the graph does not draw. Each reason is logged the first time. */
 		void NoteLost(const char* a_reason)
 		{
@@ -80,20 +52,14 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		 */
 		void CountEmpty()
 		{
-			auto& counters = Count();
-			std::scoped_lock lock(counters.mutex);
-			++counters.graph;
-			Report(counters);
+			Count().graph.fetch_add(1, std::memory_order_relaxed);
 		}
 	}
 
 	void CountLost(const char* a_reason)
 	{
 		NoteLost(a_reason);
-		auto& counters = Count();
-		std::scoped_lock lock(counters.mutex);
-		++counters.lost;
-		Report(counters);
+		Count().lost.fetch_add(1, std::memory_order_relaxed);
 	}
 
 	Capture& Current()
@@ -180,10 +146,9 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			if (reason)
 				NoteLeftOut(reason);
 			auto& counters = Count();
-			std::scoped_lock lock(counters.mutex);
-			++counters.segments;
+			counters.segments.fetch_add(1, std::memory_order_relaxed);
 			if (capture.display.scratch >= 0)
-				++counters.scratchSegments;
+				counters.scratchSegments.fetch_add(1, std::memory_order_relaxed);
 			return;
 		}
 		reason = reason ? reason : "the graph did not draw a segment";
@@ -196,14 +161,8 @@ namespace RenderGraph::Engine::Scaleform::Translation
 	{
 		void FinishDisplay()
 		{
-			const auto& capture = Current();
 			auto& counters = Count();
-			std::scoped_lock lock(counters.mutex);
-			if (capture.leftOut == 0)
-				++counters.graph;
-			else
-				++counters.mixed;
-			Report(counters);
+			(Current().leftOut == 0 ? counters.graph : counters.mixed).fetch_add(1, std::memory_order_relaxed);
 		}
 
 		std::uint8_t BlendState()
@@ -337,8 +296,8 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		}
 
 		/**
-		 * @brief A two-texture gouraud fill without its second texture keeps whatever stage 1 held last. This is inferred from the
-		 * fill-off rule, not read in Ghidra. Without one in this display, stage 0's texture is used and logged once.
+		 * @brief A two-texture gouraud fill without its second texture keeps whatever stage 1 held last. Without one in this
+		 * display, stage 0's texture is used and logged once.
 		 */
 		bool BindStaleSecond(const RendererState& a_state, Command& a_command)
 		{
@@ -497,6 +456,14 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			return StageArray(Current().indexArray, a_state.indexData, a_state.indexCount, IndexSize(a_state.indexFormat));
 		}
 
+		/** @brief Appends a command to the segment. */
+		void PushCommand(const Command& a_command)
+		{
+			Current().display.commands.push_back(a_command);
+			if (UiTrace::On())
+				UiTrace::Draw(a_command);
+		}
+
 		/** @brief Appends a draw's 192-byte record and its command. */
 		void Emit(Command& a_command, const DrawRecord& a_record)
 		{
@@ -506,9 +473,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			a_command.state.stencil = capture.stencil;
 			a_command.stencilRef = capture.stencilRef;
 			a_command.record = capture.display.Append(&a_record, sizeof(a_record), 16);
-			capture.display.commands.push_back(a_command);
-			if (UiTrace::On())
-				UiTrace::Draw(a_command);
+			PushCommand(a_command);
 		}
 
 		/** @brief BeginDisplay's viewport clipped to the buffer, and the matrix mapping it to clip space, times the user matrix. */
@@ -721,6 +686,36 @@ namespace RenderGraph::Engine::Scaleform::Translation
 
 	namespace
 	{
+		/** @brief A filter draw's two triangles over a_dest (left, top, right, bottom). */
+		void FilterQuad(float (&a_vertices)[6][6], const float* a_dest, float a_u0, float a_v0, float a_u1, float a_v1)
+		{
+			const float corners[4][6] = {
+				{ a_dest[0], a_dest[1], 0.0f, 1.0f, a_u0, a_v0 },
+				{ a_dest[2], a_dest[1], 0.0f, 1.0f, a_u1, a_v0 },
+				{ a_dest[0], a_dest[3], 0.0f, 1.0f, a_u0, a_v1 },
+				{ a_dest[2], a_dest[3], 0.0f, 1.0f, a_u1, a_v1 },
+			};
+			constexpr int kOrder[6] = { 0, 1, 2, 2, 1, 3 };
+			for (int i = 0; i < 6; ++i)
+				std::memcpy(a_vertices[i], corners[kOrder[i]], sizeof(a_vertices[i]));
+		}
+
+		/** @brief Adds a filter draw with FilterPS.hlsl's a_filter, sampled clamped and linear. */
+		template <class Record>
+		void PushFilter(const Record& a_record, std::uint8_t a_filter, std::uint8_t a_blend, Stencil a_stencil, std::uint32_t a_stencilRef, std::int32_t a_texture0,
+			std::int32_t a_texture1 = kNoTexture)
+		{
+			Command command{};
+			command.state = { .vertexKind = 0, .pixelKind = 0, .blend = a_blend, .stencil = a_stencil, .filter = a_filter };
+			command.stencilRef = a_stencilRef;
+			command.textures[0] = a_texture0;
+			command.textures[1] = a_texture1;
+			command.samplers[0] = command.samplers[1] = 3;
+			command.record = Current().display.Append(&a_record, sizeof(a_record), 16);
+			command.vertexCount = 6;
+			PushCommand(command);
+		}
+
 		/** @brief The UI layer QueueForeignLayer set for the next BeginDisplay. Render owner. */
 		winrt::com_ptr<ID3D11ShaderResourceView> g_foreignLayer;
 
@@ -741,15 +736,8 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			const float u1 = (viewport[0] + viewport[2]) / layoutWidth, v1 = (viewport[1] + viewport[3]) / layoutHeight;
 			// Clip space directly: the identity matrix, corners at the viewport's edges.
 			FilterRecord record{};
-			const float corners[4][6] = {
-				{ -1.0f, 1.0f, 0.0f, 1.0f, u0, v0 },
-				{ 1.0f, 1.0f, 0.0f, 1.0f, u1, v0 },
-				{ -1.0f, -1.0f, 0.0f, 1.0f, u0, v1 },
-				{ 1.0f, -1.0f, 0.0f, 1.0f, u1, v1 },
-			};
-			constexpr int kOrder[6] = { 0, 1, 2, 2, 1, 3 };
-			for (int i = 0; i < 6; ++i)
-				std::memcpy(record.vertices[i], corners[kOrder[i]], sizeof(record.vertices[i]));
+			constexpr float kViewport[4] = { -1.0f, 1.0f, 1.0f, -1.0f };
+			FilterQuad(record.vertices, kViewport, u0, v0, u1, v1);
 			for (int i = 0; i < 4; ++i) {
 				record.mvp[i][i] = 1.0f;
 				record.cxmul[i][i] = 1.0f;
@@ -764,18 +752,8 @@ namespace RenderGraph::Engine::Scaleform::Translation
 				capture.display.textures.push_back(a_view);
 				capture.textureIndex.emplace(a_view, index);
 			}
-			Command command{};
-			command.kind = Command::Kind::Draw;
-			command.state.vertexKind = 0;
-			command.state.pixelKind = 0;
-			command.state.filter = 23;
-			command.state.blend = 9;  // normal, source factor One
-			command.state.stencil = Stencil::Off;
-			command.textures[0] = index;
-			command.samplers[0] = command.samplers[1] = 3;  // clamp, linear
-			command.record = capture.display.Append(&record, sizeof(record), 16);
-			command.vertexCount = 6;
-			capture.display.commands.push_back(command);
+			// Blend 9: normal, source factor One.
+			PushFilter(record, 23, 9, Stencil::Off, 0, index);
 		}
 	}
 
@@ -1069,35 +1047,16 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		const float width = static_cast<float>((std::max)(info.width, 1u)) / (redirect ? redirect->scaleU : 1.0f);
 		const float height = static_cast<float>((std::max)(info.height, 1u)) / (redirect ? redirect->scaleV : 1.0f);
 		const float u0 = source[0] / width, v0 = source[1] / height, u1 = source[2] / width, v1 = source[3] / height;
-		const float corners[4][6] = {
-			{ dest[0], dest[1], 0.0f, 1.0f, u0, v0 },
-			{ dest[2], dest[1], 0.0f, 1.0f, u1, v0 },
-			{ dest[0], dest[3], 0.0f, 1.0f, u0, v1 },
-			{ dest[2], dest[3], 0.0f, 1.0f, u1, v1 },
-		};
-		constexpr int kOrder[6] = { 0, 1, 2, 2, 1, 3 };
-		for (int i = 0; i < 6; ++i)
-			std::memcpy(record.vertices[i], corners[kOrder[i]], sizeof(record.vertices[i]));
+		FilterQuad(record.vertices, dest, u0, v0, u1, v1);
 		DrawRecord matrixRecord{};
 		DrawMatrix(a_state, a_state.matrix, matrixRecord);
 		std::memcpy(record.mvp, matrixRecord.mvp, sizeof(record.mvp));
 		std::memcpy(record.cxmul, matrix, sizeof(record.cxmul));
 		std::memcpy(record.cxadd, matrix + 16, sizeof(record.cxadd));
 
-		Command command{};
-		command.kind = Command::Kind::Draw;
-		command.state.vertexKind = 0;
-		command.state.pixelKind = 0;
-		command.state.filter = Multiply() ? 24 : 23;
 		// No blend while a mask is drawn, since the renderer leaves colour writes off then.
-		command.state.blend = capture.inMask ? 7 : static_cast<std::uint8_t>(8 + kBlendStates[capture.blendMode > 14 ? 0 : capture.blendMode]);
-		command.state.stencil = capture.stencil;
-		command.stencilRef = capture.stencilRef;
-		command.textures[0] = index;
-		command.samplers[0] = command.samplers[1] = 3;  // clamp, linear
-		command.record = capture.display.Append(&record, sizeof(record), 16);
-		command.vertexCount = 6;
-		capture.display.commands.push_back(command);
+		const auto blend = capture.inMask ? std::uint8_t{ 7 } : static_cast<std::uint8_t>(8 + kBlendStates[capture.blendMode > 14 ? 0 : capture.blendMode]);
+		PushFilter(record, Multiply() ? 24 : 23, blend, capture.stencil, capture.stencilRef, index);
 	}
 
 	namespace
@@ -1109,16 +1068,15 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		struct FilterLayout
 		{
 			std::int32_t offset, scolor, scolor2, srctexscale, texscale;
-			std::int32_t srctex, tex;
 		};
 
 		FilterLayout LayoutOfSlot(std::uint32_t a_slot)
 		{
 			if (a_slot <= 16)
-				return { 12, 16, 20, 24, 26, 0, 1 };
+				return { 12, 16, 20, 24, 26 };
 			if (a_slot <= 20)
-				return { 12, 16, -1, -1, 20, -1, 0 };  // srctexscale is -1, see BlurConstants
-			return { -1, -1, -1, -1, 12, -1, 0 };
+				return { 12, 16, -1, -1, 20 };  // srctexscale is -1, see BlurConstants
+			return { -1, -1, -1, -1, 12 };
 		}
 
 		/** @brief One pass's PSConstants as DrawBlurRect writes them. Sizes are those the draws sample, a scratch image's when redirected. */
@@ -1197,36 +1155,15 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			auto& capture = Current();
 			BlurRecord record{};
 			const float u0 = a_rect[0] / a_width, v0 = a_rect[1] / a_height, u1 = a_rect[2] / a_width, v1 = a_rect[3] / a_height;
-			const float corners[4][6] = {
-				{ a_dest[0], a_dest[1], 0.0f, 1.0f, u0, v0 },
-				{ a_dest[2], a_dest[1], 0.0f, 1.0f, u1, v0 },
-				{ a_dest[0], a_dest[3], 0.0f, 1.0f, u0, v1 },
-				{ a_dest[2], a_dest[3], 0.0f, 1.0f, u1, v1 },
-			};
-			constexpr int kOrder[6] = { 0, 1, 2, 2, 1, 3 };
-			for (int i = 0; i < 6; ++i)
-				std::memcpy(record.vertices[i], corners[kOrder[i]], sizeof(record.vertices[i]));
+			FilterQuad(record.vertices, a_dest, u0, v0, u1, v1);
 			DrawRecord matrixRecord{};
 			DrawMatrix(a_state, a_matrix, matrixRecord);
 			std::memcpy(record.mvp, matrixRecord.mvp, sizeof(record.mvp));
 			std::memcpy(record.constants, a_constants, sizeof(record.constants));
 
-			const FilterLayout layout = LayoutOfSlot(a_slot);
-			Command command{};
-			command.kind = Command::Kind::Draw;
-			command.state.vertexKind = 0;
-			command.state.pixelKind = 0;
-			command.state.filter = kFilterOfSlot[a_slot];
-			command.state.blend = a_blend;
-			command.state.stencil = capture.stencil;
-			command.stencilRef = capture.stencilRef;
-			if (layout.srctex >= 0)
-				command.textures[layout.srctex] = a_srctex;
-			command.textures[layout.tex] = a_tex;
-			command.samplers[0] = command.samplers[1] = 3;  // clamp, linear
-			command.record = capture.display.Append(&record, sizeof(record), 16);
-			command.vertexCount = 6;
-			capture.display.commands.push_back(command);
+			// Slots up to 16 read the source texture first, the others only the filtered one.
+			const bool readsSource = a_slot <= 16;
+			PushFilter(record, kFilterOfSlot[a_slot], a_blend, capture.stencil, capture.stencilRef, readsSource ? a_srctex : a_tex, readsSource ? a_tex : kNoTexture);
 		}
 
 		/**
@@ -1495,7 +1432,9 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		capture.inMask = true;
 		switch (a_mode) {
 		case 0:
-			capture.display.commands.push_back({ .kind = Command::Kind::ClearStencil });
+			if (capture.display.scratch != -1)
+				NoteLeftOut("a mask inside a render target of GFx's (what it clips is drawn whole)");
+			PushCommand({ .kind = Command::Kind::ClearStencil });
 			capture.stencil = Stencil::Clear;
 			capture.stencilRef = 1;
 			capture.maskLevel = 1;

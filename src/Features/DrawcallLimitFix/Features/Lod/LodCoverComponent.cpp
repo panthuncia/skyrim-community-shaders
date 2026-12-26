@@ -119,7 +119,7 @@ namespace DCLF::Features::Lod::Covers
 			a_context.SetCommitLive(!state.waiting.empty());
 		}
 
-		/** @brief Render thread. The frame that installs the publication draws its covers. */
+		/** @brief Game thread, in the game half. The frame that installs the publication draws its covers. */
 		void AdoptCovers(const Api::AdoptionContext& a_context)
 		{
 			for (const auto& delta : a_context.deltas)

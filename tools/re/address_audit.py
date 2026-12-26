@@ -49,6 +49,9 @@ import struct
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from cpp_code import strip_code  # noqa: E402
+
 RUNTIMES = ("se", "ae", "ae17", "gog")
 RUNTIME_NAMES = {"se": "SE 1.5.97", "ae": "AE 1.6.1170", "ae17": "AE 1.7.104", "gog": "AE 1.6.1179 GOG"}
 LIBRARY_FILES = {
@@ -221,47 +224,6 @@ def find_libraries(args):
 
 
 # ---- source text ----
-
-
-def strip_code(text):
-    """The text with comments and string and character literals blanked (newlines kept, so offsets and lines still match)."""
-    out = list(text)
-    i, n = 0, len(text)
-    while i < n:
-        c = text[i]
-        if c == "/" and i + 1 < n and text[i + 1] == "/":
-            while i < n and text[i] != "\n":
-                out[i] = " "
-                i += 1
-        elif c == "/" and i + 1 < n and text[i + 1] == "*":
-            end = text.find("*/", i + 2)
-            end = n if end < 0 else end + 2
-            for j in range(i, end):
-                if text[j] != "\n":
-                    out[j] = " "
-            i = end
-        elif c == "R" and text.startswith('R"', i) and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
-            open_paren = text.find("(", i + 2)
-            delimiter = text[i + 2 : open_paren]
-            end = text.find(")" + delimiter + '"', open_paren)
-            end = n if end < 0 else end + len(delimiter) + 2
-            for j in range(i, end):
-                if text[j] != "\n":
-                    out[j] = " "
-            i = end
-        elif c in "\"'":
-            if c == "'" and i > 0 and text[i - 1].isalnum():  # a digit separator (1'000)
-                i += 1
-                continue
-            j = i + 1
-            while j < n and text[j] != c and text[j] != "\n":
-                j += 2 if text[j] == "\\" else 1
-            for k in range(i, min(j + 1, n)):
-                out[k] = " "
-            i = j + 1
-        else:
-            i += 1
-    return "".join(out)
 
 
 class Source:

@@ -174,9 +174,9 @@ namespace FrameAnchors
 		EngineShadowClear,  // a shadow map slice's clear (Renderer::ApplyState in BSShadowLight::RenderShadowmap)
 		EngineFrameClear,   // every other engine clear (ApplyState, SetDirtyStates, Renderer::ClearColor and ClearDepthStencil)
 		EngineDepthCopy,    // the main depth copied into kPOST_ZPREPASS_COPY (Main::RenderDepth, FinishAccumulating, DeferredPasses)
-		// Appended out of frame order so the values above stay. Each Scaleform display's EndDisplay, several times a frame.
+		// Each Scaleform display's EndDisplay, several times a frame.
 		Interface,
-		// Appended. The engine's ImageSpace draws the graph makes in the engine's place, a batch at a time.
+		// The engine's ImageSpace draws the graph makes in the engine's place, a batch at a time.
 		ImageSpace,
 		// The engine draw families DCLF draws at their own calls, such as shadow masks, water, precipitation and screen blood.
 		// Several runs a frame, so it is listed out of frame order.
@@ -184,9 +184,9 @@ namespace FrameAnchors
 		// The sun's occlusion query. An anchor of its own: an inactive client's passes run in other clients' runs, and their query reset
 		// and resolve would overwrite unread counts.
 		EngineQueries,
-		// Appended. Volumetric Lighting's GPU work, once a frame where the engine's VL blur would dispatch.
+		// Volumetric Lighting's GPU work, once a frame where the engine's VL blur would dispatch.
 		VolumetricLighting,
-		// Appended. The engine's copy of kMAIN into "kMAIN Copy", once or twice a frame.
+		// The engine's copy of kMAIN into "kMAIN Copy", once or twice a frame.
 		EngineCopy,
 		Count
 	};
@@ -268,10 +268,12 @@ namespace FrameAnchors
 		bool segmentOnly = false;
 		// Make passes instance by instance, so the taps' order holds across targets. Scaleform displays draw over earlier ones.
 		bool instanceMajor = false;
-		// Which registration this is. DeclareClient with a state sets it; leave it 0 elsewhere. A client with a generation taps by id:
-		// a run commits the newest registration's callbacks for the one the schedule holds, and the commit finds that one's state
-		// with DeclaredClientOf::Held (Placement::generation).
+		// Which registration this is. DeclareClient sets it; leave it empty. A run finds the registration its schedule holds by id, and
+		// calls that one's commit, so an older registration works until the build with the new one is in. Whether there is work is
+		// the newest registration's to say (active). Held finds an older one's state by this number (Placement::generation).
 		std::uint64_t generation = 0;
+		// Lives as long as this registration, for the owner of its state (Declare sets it).
+		std::shared_ptr<const void> registration;
 		// The rows the passes carry, a bit each. Set when the client registers; leave it empty.
 		std::array<std::uint64_t, 4> passRows{};
 	};
@@ -297,7 +299,7 @@ namespace FrameAnchors
 	* - At an anchor a stage holds wholly, that stage. At a shared anchor, the open stage whose step takes the anchor's taps now and holds
 	*   the client.
 	* - With a_anchor Count, any open stage that holds the client, for work handed over outside a tap.
-	* A registration matches as the run's commit does: by id for a client with a generation (DeclareClient with a state), else exactly.
+	* A registration matches as the run's commit does: by id, so an older one the schedule still holds counts.
 	* Run can still fail after a scheduled answer. The executed callback confirms submission.
 	*/
 	Placement Place(std::string_view a_id, Anchor a_anchor = Anchor::Count);
@@ -308,7 +310,7 @@ namespace FrameAnchors
 		Ran,      // the clients' values are staged, or at the stage's last step submitted
 		Idle,     // nothing to run: no client active, or no stage takes the tap now
 		Refused,  // the caller does not own rendering (IsRenderOwner), or the runtime is not active
-		Failed,   // the epoch failed (its clients are dropped at the next poll), or the graph stopped
+		Failed,   // a build of the segment's graph attached after the frame's Begin
 	};
 
 	/** @brief Run's result. True only for Ran. For any other status, the work it was run for is not drawn. */
@@ -335,9 +337,6 @@ namespace FrameAnchors
 
 	/** @brief Makes the calling thread the render owner, at each engine frame start (Renderer::Begin, SE 75460, AE 77245). */
 	void ClaimRenderOwnership();
-
-	/** @brief How many times rendering changed threads so far. Any thread. */
-	std::uint64_t RenderOwnerChanges();
 
 	/** @brief Records the calling thread as the engine's main thread. SKSE loads plugins there. */
 	void LatchMainThread();
@@ -392,8 +391,7 @@ namespace FrameAnchors
 	Texture ImportTexture(std::string_view a_id, const ImportSource& a_source, const std::source_location& a_caller = std::source_location::current());
 
 	/**
-	* @brief Which engine depth target a_view is, or UINT32_MAX. A field handle is identified by the target set. A view the engine
-	* bound may be an object the set does not know, so it is compared by what the fields wrap. Render thread.
+	* @brief Which engine depth target a_view is, or UINT32_MAX. Render thread.
 	*/
 	std::uint32_t EngineDepthOf(ID3D11ShaderResourceView* a_view);
 
@@ -490,7 +488,7 @@ namespace FrameAnchors
 	const SegmentNames* NamesOf(std::uint32_t a_segment);
 
 	/** @brief Setup's build point. Builds the graphs waiting clients need before the first frame. Returns whether all joined.
-	*  After the first world frame builds go to the build manager, and this returns false. */
+	*  After the first present builds go to the build manager, and this returns false. */
 	bool BuildPending(std::string_view a_caller);
 
 	/** @brief Before the first frame, asks for the UI stage's recording for every slot. Nothing waits; each slot switches it in once recorded. */

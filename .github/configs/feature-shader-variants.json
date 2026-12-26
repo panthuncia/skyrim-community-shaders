@@ -77,7 +77,6 @@
                     "SKYLIGHTING",
                     "SSGI",
                     "IBL",
-                    "PHYSICAL_SKY",
                     "TERRAIN_BLENDING"
                 ]
             },
@@ -88,7 +87,6 @@
                     "SSGI",
                     "SSGI_SPECULAR",
                     "IBL",
-                    "PHYSICAL_SKY",
                     "TERRAIN_BLENDING"
                 ]
             },
@@ -209,14 +207,15 @@
         "Common/HiZ/SPD.hlsl": [{ "defines": [] }],
         "DrawcallLimitFix/PortalBatchCS.hlsl": [
             { "defines": [], "entry": "Inline" },
-            { "defines": ["DCLF_PORTAL_CONTEXT_ATLAS"], "entry": "Inline" },
-            { "defines": ["DCLF_PORTAL_TRACE"], "entry": "Inline" },
-            { "defines": ["DCLF_PORTAL_UNIFORM_SCAN"], "entry": "Inline" },
-            {
-                "defines": ["DCLF_PORTAL_CONTEXT_ATLAS", "DCLF_PORTAL_UNIFORM_SCAN"],
-                "entry": "Inline"
-            },
-            { "defines": ["DCLF_PORTAL_UNIFORM_SCAN", "DCLF_PORTAL_TRACE"], "entry": "Inline" }
+            { "defines": ["DCLF_PORTAL_UNIFORM_SCAN"], "entry": "Inline" }
+        ],
+        "DrawcallLimitFix/Features/Grass/GrassCullCS.hlsl": [
+            { "defines": [] },
+            { "defines": ["GRASS_WIND", "GRASS_STATS"] }
+        ],
+        "DrawcallLimitFix/Features/Grass/GrassIndicesCS.hlsl": [
+            { "defines": [] },
+            { "defines": ["GRASS_STATS"] }
         ],
         "InteriorSun/OpeningsOrg.hlsl": [
             { "entry": "ShellVS", "stage": "vs", "defines": ["OPENING_SHELL"] },
@@ -245,7 +244,6 @@
         "PostProcessing/PhysicalLensFlare/beam.hlsl": [
             { "entry": "VSMain", "stage": "vs", "defines": [] },
             { "entry": "PSMain", "stage": "ps", "defines": [] },
-            { "entry": "PSViolet", "stage": "ps", "defines": [] },
             { "entry": "PSPackedViolet", "stage": "ps", "defines": [] },
             { "entry": "VSMain", "stage": "vs", "defines": ["PHYSICAL_LENS_AREA_LAYERS=1"] },
             { "entry": "PSArea", "stage": "ps", "defines": ["PHYSICAL_LENS_AREA_LAYERS=1"] }
@@ -255,10 +253,6 @@
             { "entry": "PSMain", "stage": "ps", "defines": [] },
             { "entry": "PSMain", "stage": "ps", "defines": ["DEPTH_COPY_STENCIL"] }
         ],
-        "RenderGraph/EngineClear.hlsl": [
-            { "entry": "VSMain", "stage": "vs", "defines": [] },
-            { "entry": "PSDepth", "stage": "ps", "defines": [] }
-        ],
         "TerrainBlending/DepthBlend.hlsl": [{ "defines": [] }]
     },
     "hlsl2018": [
@@ -267,7 +261,5 @@
         "RealRain/DropSkyLight.hlsl",
         "RealRain/Layers.hlsl"
     ],
-    "skip": {
-        "Upscaling/UpscaleVS.hlsl": "included by the pixel shaders for its VS_OUTPUT, never built"
-    }
+    "skip": {}
 }

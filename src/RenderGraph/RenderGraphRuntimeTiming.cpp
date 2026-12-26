@@ -27,18 +27,9 @@ void RenderGraphRuntime::Impl::Aggregate(CompletedEpoch& a_epoch)
 	};
 	for (const auto& completed : a_epoch.otherQueuePasses)
 		report(completed.name + " [compute]", completed.inclusiveMs);
-	if (!a_epoch.timed)
-		return;
-	auto& segmentTime = segmentTimes[a_epoch.segment];
-	for (const auto& completed : a_epoch.passes) {
-		auto& pass = segmentTime.passes[completed.name];
-		pass.inclusiveMs += completed.inclusiveMs;
-		pass.exclusiveMs += completed.exclusiveMs;
+	for (const auto& completed : a_epoch.passes)
 		report(completed.name, completed.exclusiveMs);
-	}
-	segmentTime.spanMs += a_epoch.spanMs;
-	++segmentTime.epochs;
-	++timedEpochs;
+	// An epoch may have timed async compute passes only, or none any more.
 	if (globals::profiler) {
 		auto& absent = profiledPasses[a_epoch.segment];
 		for (auto& [name, epochs] : absent)
@@ -48,6 +39,17 @@ void RenderGraphRuntime::Impl::Aggregate(CompletedEpoch& a_epoch)
 		for (auto& name : reported)
 			absent.insert_or_assign(std::move(name), 0u);
 	}
+	if (!a_epoch.timed)
+		return;
+	auto& segmentTime = segmentTimes[a_epoch.segment];
+	for (const auto& completed : a_epoch.passes) {
+		auto& pass = segmentTime.passes[completed.name];
+		pass.inclusiveMs += completed.inclusiveMs;
+		pass.exclusiveMs += completed.exclusiveMs;
+	}
+	segmentTime.spanMs += a_epoch.spanMs;
+	++segmentTime.epochs;
+	++timedEpochs;
 }
 
 void RenderGraphRuntime::Impl::TakeCompletedEpochs()
@@ -63,8 +65,6 @@ void RenderGraphRuntime::Impl::TakeCompletedEpochs()
 void RenderGraphRuntime::Impl::OnCompletedFrame(std::uint64_t a_frameNumber, const org::runtime::IStatisticsService& a_stats)
 {
 	GpuTimingSource::OnCompletedFrame(a_frameNumber, a_stats);
-	// The frame clock's gpuCompleted: the begin frame of the epoch that completed.
-	RenderGraphRuntime::NoteGpuCompleted(frameGameFrames[a_frameNumber % kSegmentRing].load(std::memory_order_acquire));
 	CompletedEpoch epoch;
 	epoch.renderFrame = frameRenderFrames[a_frameNumber % kSegmentRing].load(std::memory_order_acquire);
 	ReadCompletedEpoch(a_frameNumber, a_stats, epoch);
@@ -113,7 +113,6 @@ void RenderGraphRuntime::Impl::ReadCompletedEpoch(std::uint64_t a_frameNumber, c
 			range.queue = timestamp.queueKind == rhi::QueueKind::Graphics ? GpuCounters::Timestamps::Queue::Graphics :
 			              timestamp.queueKind == rhi::QueueKind::Compute  ? GpuCounters::Timestamps::Queue::Compute :
 			                                                                GpuCounters::Timestamps::Queue::Copy;
-			range.barrier = timestamp.kind == org::runtime::TimestampRangeKind::Barrier;
 			range.nested = timestamp.kind == org::runtime::TimestampRangeKind::Sub;
 			range.replayed = timestamp.replayed;
 			range.us = timestamp.milliseconds * 1000.0;
@@ -163,7 +162,7 @@ void RenderGraphRuntime::Impl::ReadCompletedEpoch(std::uint64_t a_frameNumber, c
 	a_out.timed = true;
 }
 
-const char* RenderGraphRuntime::Impl::PassFeature(std::string_view a_pass)
+const char* RenderGraphRuntime::FeatureOf(std::string_view a_name)
 {
 	static constexpr std::pair<std::string_view, const char*> kClients[] = {
 		{ "cs.pp", "PostProcessing" },
@@ -201,7 +200,7 @@ const char* RenderGraphRuntime::Impl::PassFeature(std::string_view a_pass)
 		{ "cs.menu-scenes", "DrawcallLimitFix" },
 	};
 	for (const auto& [client, feature] : kClients)
-		if (a_pass.starts_with(client) && (a_pass.size() == client.size() || a_pass[client.size()] == '.'))
+		if (a_name.starts_with(client) && (a_name.size() == client.size() || a_name[client.size()] == '.'))
 			return feature;
 	return nullptr;
 }
@@ -232,7 +231,7 @@ std::string RenderGraphRuntime::Impl::ProfilerName(Segment a_segment, const std:
 			// "FrameAnchors::Tonemap / " becomes "PostProcessing::Tonemap / " for a Post Processing pass.
 			const std::string_view profiler = anchor->profiler;
 			const auto separator = profiler.find("::");
-			if (const char* feature = PassFeature(a_pass); feature && separator != std::string_view::npos)
+			if (const char* feature = FeatureOf(a_pass); feature && separator != std::string_view::npos)
 				return std::format("{}::{}{}", feature, profiler.substr(separator + 2), a_pass);
 			return anchor->profiler + a_pass;
 		}
@@ -246,7 +245,6 @@ void RenderGraphRuntime::Impl::MarkEpoch(std::uint64_t a_hostFrame, Segment a_se
 	const std::uint64_t timestampFrame = GpuCounters::Timestamps::Collecting() ? GpuCounters::Timestamps::CurrentFrame() + 1 : 0;
 	frameTimestampFrames[a_hostFrame % kSegmentRing].store(timestampFrame, std::memory_order_release);
 	frameSegments[a_hostFrame % kSegmentRing].store(a_segment, std::memory_order_release);
-	frameGameFrames[a_hostFrame % kSegmentRing].store(RenderGraph::FrameClock::BeginFrame(), std::memory_order_release);
 	frameRenderFrames[a_hostFrame % kSegmentRing].store(globals::state->frameCountAtomic.load(std::memory_order_relaxed), std::memory_order_release);
 	if (timestampFrame)
 		GpuCounters::Timestamps::Submitted(timestampFrame);

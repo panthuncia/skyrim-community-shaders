@@ -5,19 +5,18 @@
 
 #include "Features/LightLimitFix.h"
 #include "Globals.h"
+#include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
-#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
-#include "Utils/Switches.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/LatchBlock.h>
@@ -159,15 +158,7 @@ namespace
 	/** @brief The shader's copy writes the cache as a storage image. */
 	D3D11_TEXTURE2D_DESC LocalShadowCacheDesc(std::uint32_t a_resolution, std::uint32_t a_slots, DXGI_FORMAT a_format)
 	{
-		D3D11_TEXTURE2D_DESC desc{};
-		desc.Width = a_resolution;
-		desc.Height = a_resolution;
-		desc.MipLevels = 1;
-		desc.ArraySize = a_slots;
-		desc.Format = a_format;
-		desc.SampleDesc.Count = 1;
-		desc.Usage = D3D11_USAGE_DEFAULT;
-		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+		CD3D11_TEXTURE2D_DESC desc(a_format, a_resolution, a_resolution, a_slots, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 		return desc;
 	}
 
@@ -185,12 +176,11 @@ namespace
 		if (!engine.format)
 			RenderGraph::Fatal(LocalShadowsPasses::kName, "the engine's shadow maps have no format yet");
 		const auto format = LocalShadowCacheFormat(static_cast<DXGI_FORMAT>(engine.format));
-		// Never aliased, and born zero as an export.
-		const GraphResources::Options exported{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV };
-		// One texel per slot while the cache is off (the existence rule). Named apart from the published id, as before.
-		made->texture = DeclareTexture2D(fmt::format("{} (cache)", LocalShadowsPasses::kCacheId), DependsOn(settings.LocalShadowResolution, settings.LocalShadowSlots, Vars::EngineShadowMap()), [format](const Inputs& a_in) { return LocalShadowCacheDesc(LocalShadowCacheResolution(a_in), LocalShadowCacheSlots(a_in), format); }, exported, ExistsWhen(DependsOn(settings.EnableLocalShadows, Vars::EngineShadowMap()), [](const Inputs& a_in) { return LocalShadowCacheOn(a_in); }));
-		if (!made->texture->SRV())
-			RenderGraph::Fatal(LocalShadowsPasses::kName, "the cache could not be made and exported");
+		const GraphResources::Options options{ .lifetime = GraphResources::Lifetime::Persistent, .birth = Birth::Zero() };
+		// One texel per slot while the cache is off (the existence rule).
+		made->texture = DeclareTexture2D(fmt::format("{} (cache)", LocalShadowsPasses::kCacheId), DependsOn(settings.LocalShadowResolution, settings.LocalShadowSlots, Vars::EngineShadowMap()), [format](const Inputs& a_in) { return LocalShadowCacheDesc(LocalShadowCacheResolution(a_in), LocalShadowCacheSlots(a_in), format); }, options, ExistsWhen(DependsOn(settings.EnableLocalShadows, Vars::EngineShadowMap()), [](const Inputs& a_in) { return LocalShadowCacheOn(a_in); }));
+		if (!*made->texture)
+			RenderGraph::Fatal(LocalShadowsPasses::kName, "the cache could not be made");
 		return made;
 	}
 
@@ -323,65 +313,20 @@ namespace
 		std::shared_ptr<org::VersionedTexture> cache;
 	};
 
-	// Into the buffer pixel shaders read at t102.
-	struct DataBindings
-	{
-		org::ResourceBindingToken data;
-	};
-
-	struct DataFrame
-	{
-		std::shared_ptr<const org::LatchBlock> latch;
-		std::uint32_t bytes = 0;
-	};
-
-	class ShadowDataPass final : public org::TypedRenderGraphPass<ShadowDataPass, DataFrame, DataBindings>
-	{
-	public:
-		// The whole capacity moves every run, so the pass does not follow the slot count.
-		explicit ShadowDataPass(const LocalShadowShared& a_shared) :
-			latch(a_shared.latch), data(a_shared.data->Graph()), bytes(a_shared.capacity * a_shared.dataStride) {}
-
-		DataBindings Declare(org::PassBuilder& a_builder)
-		{
-			a_builder.PreferQueue(org::QueueKind::Graphics);
-			return { a_builder.CopyDestination(data) };
-		}
-
-		void Revision(std::vector<std::uint64_t>& a_out) const
-		{
-			FrameAnchors::RevisionOf(a_out, latch.get());
-			a_out.push_back(bytes);
-		}
-
-		DataFrame Prepare(const DataBindings&, const org::PassPrepareContext&) const { return { latch, bytes }; }
-
-		static void Record(const DataBindings& a_bindings, const DataFrame& a_frame, org::PassRecordContext& a_recording)
-		{
-			if (!a_frame.latch || !a_frame.bytes)
-				return;
-			const auto region = a_frame.latch->At(a_recording.Run());
-			a_recording.Commands().CopyBufferRegion(a_recording.Resolve(a_bindings.data).GetHandle(), 0,
-				region.buffer->GetAPIResource().GetHandle(), region.offset + kDataOffset, a_frame.bytes);
-		}
-
-	private:
-		std::shared_ptr<const org::LatchBlock> latch;
-		std::shared_ptr<org::Resource> data;
-		std::uint32_t bytes = 0;
-	};
-
 	/** @brief The registration while the cache is on: the copies of a_cache, at the start of the revision that adopts it. */
 	void MakeLocalShadowClient(const LocalShadowClientKey& a_key, const std::shared_ptr<LocalShadowShared>& a_shared, const std::shared_ptr<const LocalShadowCache>& a_cache,
 		FrameAnchors::ClientDesc& a_client)
 	{
 		a_client.id = kClientId;
-		// The slots' data first. The copy does not depend on it.
+		// The slots' data first, into the buffer pixel shaders read at t102. The copy does not depend on it. The whole capacity
+		// moves every run, so the pass does not follow the slot count.
 		a_client.passes.push_back({ .name = "cs.llf.local-shadow-data",
 			.anchor = FrameAnchors::Anchor::EarlyPrepass,
 			.order = 100,
 			.kind = FrameAnchors::PassKind::Copy,
-			.make = [a_shared]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<ShadowDataPass>(*a_shared); } });
+			.make = [a_shared] {
+				return RenderGraph::AnchorPasses::MakeLatchCopy({ { a_shared->data->Graph(), kDataOffset, a_shared->capacity * a_shared->dataStride } }, a_shared->latch);
+			} });
 		a_client.passes.push_back({ .name = "cs.llf.local-shadow-copy",
 			.anchor = FrameAnchors::Anchor::EarlyPrepass,
 			.order = 101,
@@ -423,6 +368,8 @@ namespace
 	}
 }
 
+static_assert(LocalShadowsPasses::kMaxCopies == LightLimitFix::ENGINE_SHADOW_MAP_SLICES);
+
 struct LocalShadowsPasses::Impl
 {
 	std::shared_ptr<LocalShadowShared> shared;
@@ -461,16 +408,11 @@ void LocalShadowsPasses::Setup(std::uint32_t a_dataStride, std::uint32_t a_capac
 	shared->capacity = a_capacity;
 	shared->dataStride = a_dataStride;
 	shared->program = RenderGraph::Programs::Queue("LightLimitFix", ComputeProgram::Desc{ .source = kShader, .constantWords = ShaderBindings::Words<CopyBlock>() });
-	const GraphResources::Options exported{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV };
-	D3D11_BUFFER_DESC dataDesc{};
-	dataDesc.Usage = D3D11_USAGE_DEFAULT;
-	dataDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-	dataDesc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-	dataDesc.StructureByteStride = a_dataStride;
-	dataDesc.ByteWidth = a_capacity * a_dataStride;
-	shared->data = std::make_unique<GraphResources::StructuredBuffer>(dataDesc, a_capacity, std::string(kDataId), exported);
-	if (!*shared->data || !shared->data->SRV())
-		Fatal("the slot data could not be created and exported");
+	CD3D11_BUFFER_DESC dataDesc(a_capacity * a_dataStride, D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_DEFAULT, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, a_dataStride);
+	shared->data = std::make_unique<GraphResources::StructuredBuffer>(dataDesc, a_capacity, std::string(kDataId),
+		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
+	if (!*shared->data)
+		Fatal("the slot data could not be created");
 	shared->latch = RenderGraph::MakeLatch("LightLimitFix::LocalShadowLatch", kDataOffset + a_capacity * a_dataStride);
 	shared->gate = RenderGraph::RunGate::Create("LightLimitFix::LocalShadowCopyGate", kMaxCopies);
 	shared->slotData.assign(static_cast<std::size_t>(a_capacity) * a_dataStride, std::byte{ 0 });

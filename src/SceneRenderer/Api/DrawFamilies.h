@@ -55,11 +55,9 @@ namespace SceneRenderer::Api
 		// Plain non-indexed draw arguments, one draw or an array with a GPU count.
 		// SV_InstanceID counts from the first instance only on Vulkan, so stages that read it must not use a first instance.
 		DrawInstanced,
-		// The same arguments after a word holding the first instance, 20 bytes per draw.
+		// Indexed arguments after a word holding the first instance, 24 bytes per draw. The family binds its own R16 index buffer in main.record.
 		// D3D12's SV_InstanceID ignores the first instance. Below Shader Model 6.8 the word goes to kDrawPushInstance for the stage to
 		// add. With 6.8 the stage adds SV_StartInstanceLocation (DCLF_START_INSTANCE_INPUT), and the draw starts past the word, as on Vulkan.
-		InstanceWordDrawInstanced,
-		// The instance word, then indexed arguments, 24 bytes per draw. The family binds its own R16 index buffer in main.record.
 		InstanceWordDrawIndexedInstanced,
 	};
 
@@ -67,14 +65,14 @@ namespace SceneRenderer::Api
 	 * @brief What Core builds a draw family's pipelines from.
 	 *
 	 * - shaderType: the engine shader whose defines the programs use. It must not be Lighting or another family's.
-	 * - name, label, keyName, nativeNote: names for logs, reports, recipes and the "is not drawn" message.
+	 * - name, label, keyName: names for logs, reports and recipes.
 	 * - descriptors.forward is 0 without faces. colour2 is used only when colours is 2.
 	 * - writeMode: the engine alphaBlendWriteMode (0-12) whose blend state the colour pipelines use.
 	 */
 	struct DrawFamilyProgram
 	{
 		std::uint8_t shaderType = 0xFF;
-		std::string_view name, label, keyName, sourcePath, nativeNote;
+		std::string_view name, label, keyName, sourcePath;
 		struct Descriptors
 		{
 			std::uint32_t colour = 0, depth = 0, forward = 0, colour2 = 0;
@@ -88,7 +86,8 @@ namespace SceneRenderer::Api
 	/**
 	 * @brief A draw family's per-frame decisions and its part of each pass. A family no feature takes adds no passes.
 	 *
-	 * - frame.decide: render thread, once per frame before the main cull. Skipped while the family is off or not set up.
+	 * - frame.serve: render thread, at each render's start, before the family's passes.
+	 * - frame.decide: game thread, in the game half, once per frame. Skipped while the family is off or not set up.
 	 *   Returns whether DCLF draws the family this frame.
 	 * - frame.owned: called every frame right after the decision, even when decide was skipped.
 	 *   Anything that needs the frame's ownership should listen here, not in decide.
@@ -144,12 +143,6 @@ namespace SceneRenderer::Api
 		Count,
 	};
 
-	/** @brief The stages a family's programs are built of. */
-	enum class ProgramStages : std::uint8_t
-	{
-		VertexPixel,  // vertex and pixel stages only
-	};
-
 	/** @brief How a family's pipelines are built from its program. */
 	enum class ProgramBuild : std::uint8_t
 	{
@@ -171,8 +164,7 @@ namespace SceneRenderer::Api
 	{
 		ProgramFamily family = ProgramFamily::Count;
 		std::uint8_t shaderType = 0xFF;
-		std::string_view name, keyName, sourcePath, nativeNote;
-		ProgramStages stages = ProgramStages::VertexPixel;
+		std::string_view name, keyName, sourcePath;
 		ProgramBuild build = ProgramBuild::ForwardOrDecal;
 		bool rowBlocks = true;
 		bool rootViewsForwardOnly = false;

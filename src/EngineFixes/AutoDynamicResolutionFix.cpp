@@ -1,5 +1,6 @@
 #include "AutoDynamicResolutionFix.h"
 
+#include "EnginePorts/CodeCheck.h"
 #include "Globals.h"
 #include "Snapshot/EngineReads.h"
 #include "Utils/VersionedRelocation.h"
@@ -15,6 +16,13 @@ namespace
 	constexpr std::uintptr_t ApplyCallOffset = 36;
 	// The step sits about 0x5CB (SE) to 0x636 (AE) bytes into the function.
 	constexpr std::uintptr_t ScanLength = 0x1000;
+
+	/** @brief Removes the call at a_site. Another plugin's hook on it goes too, which is logged with the plugin's name. */
+	void RemoveCall(std::string_view a_name, std::string_view a_what, std::uintptr_t a_site)
+	{
+		RenderGraph::Engine::CodeCheck::NoteSkippedHook(a_name, a_what, a_site, "always", "never runs");
+		REL::safe_write(a_site, REL::NOP5, sizeof(REL::NOP5));
+	}
 }
 
 void AutoDynamicResolutionFix::Install()
@@ -23,14 +31,14 @@ void AutoDynamicResolutionFix::Install()
 
 	const auto setDrs = drawFrame + 0x2D;
 	if (Util::VersionedRelocation::GetCallTarget(setDrs))
-		REL::safe_write(setDrs, REL::NOP5, sizeof(REL::NOP5));
+		RemoveCall(GetName(), "Main::DrawFrame's dynamic resolution call", setDrs);
 	else
 		logger::warn("[Engine Fixes] {}: no call at Main::DrawFrame+0x2D (another mod removed it, or an unverified runtime)", GetName());
 
 	for (std::uintptr_t offset = 0; offset + ScaleStepSize <= ScanLength; ++offset) {
 		if (!REL::verify_code(drawFrame + offset, ScaleStep))
 			continue;
-		REL::safe_write(drawFrame + offset + ApplyCallOffset, REL::NOP5, sizeof(REL::NOP5));
+		RemoveCall(GetName(), "Main::DrawFrame's auto-scale call", drawFrame + offset + ApplyCallOffset);
 		logger::info("[Engine Fixes] {}: removed the auto-scale step at Main::DrawFrame+{:#x}", GetName(), offset + ApplyCallOffset);
 		return;
 	}
@@ -53,7 +61,6 @@ void AutoDynamicResolutionIniFix::Install()
 	}
 	*global = false;
 
-	LogEngineState("game data loaded");
 	auto& data = CS_ENGINE_READ(GraphicsState, Other, globals::game::graphicsState)->GetRuntimeData();
 	if (data.dynamicResolutionWidthRatio != 1.0f || data.dynamicResolutionHeightRatio != 1.0f ||
 		data.dynamicResolutionPreviousWidthRatio != 1.0f || data.dynamicResolutionPreviousHeightRatio != 1.0f) {
@@ -61,15 +68,4 @@ void AutoDynamicResolutionIniFix::Install()
 		data.dynamicResolutionWidthRatio = data.dynamicResolutionHeightRatio = 1.0f;
 		data.dynamicResolutionPreviousWidthRatio = data.dynamicResolutionPreviousHeightRatio = 1.0f;
 	}
-}
-
-void AutoDynamicResolutionIniFix::LogEngineState(std::string_view a_when)
-{
-	const auto* state = CS_ENGINE_READ(GraphicsState, Other, globals::game::graphicsState);
-	if (!state)
-		return;
-	const auto& data = state->GetRuntimeData();
-	logger::info("[Engine Fixes] engine dynamic resolution at {}: ratios {}x{}, previous {}x{}, lock {}", a_when, data.dynamicResolutionWidthRatio,
-		data.dynamicResolutionHeightRatio, data.dynamicResolutionPreviousWidthRatio, data.dynamicResolutionPreviousHeightRatio,
-		static_cast<int>(data.dynamicResolutionLock));
 }

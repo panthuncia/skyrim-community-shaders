@@ -31,7 +31,7 @@
  * PerGeometry (PS b2) and of its PerFrame (PS b12, read as FrameBuffer when the shader defines ORG_SHARED_FRAMEBUFFER_AT).
  * Source is a texture the draw reads by heap index (ORG_ENGINE_NO_SOURCE when none): the engine binds a different one
  * each time (the water flow copies' loaded textures), so a pass recorded once cannot hold it.
- * Mirrors ConstantsAt in src/EnginePorts/ImageSpace/ImageSpace.cpp.
+ * Mirrors ConstantsAt in src/EnginePorts/ImageSpace/Core.h.
  */
 struct OrgEngineConstantsAt
 {

@@ -1,5 +1,5 @@
 // FrameView's Prepass constants: the pipelines' PerGeometry blocks from the frame's sample, the frame lighting and fog,
-// the character light's view and the projected textures. Render thread.
+// and the character light's view, on the render thread; and the projected textures, on the game half.
 
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/SceneEvents.h"
@@ -21,26 +21,20 @@ namespace SceneRenderer::Scene
 	{
 		const Tables& view = View();
 		DCLF_ZONE_NAMED(frameConstantsZone, "CS.DCLF.FrameConstants", true);
-		RefreshCharacterLightView();
-		NoteProjectedTextures();
 		if (!EngineShaders::Lighting())
 			return;
-		// The frame start's game half took it; its eye is zero, as at this point inside RenderWorld.
-		// A sample without a sun makes nothing and is not kept.
-		const auto& taken = FrameGlobals::Current().pipeline;
-		const GeometryPort::PipelineFrame portFrame = taken ? *taken : GeometryPort::SamplePipelineFrame(false);
+		// The frame start's game half took it. A sample without a sun makes nothing and is not kept.
+		const GeometryPort::PipelineFrame& portFrame = *FrameGlobals::Current().pipeline;
 		++geometryStats.samples;
 		const bool pipelineInputsMoved = portFrame.sun && (!geometryPortFrame || !portFrame.SamePipelineInputs(*geometryPortFrame));
 		if (portFrame.sun) {
 			geometryPortFrame = portFrame;
-			geometryPortFrameNumber = renderStep;
 			PostPipelineFrame(portFrame);
 		}
 		// Versioned only when it differs.
-		FrameLighting frameLighting;
-		std::memcpy(frameLighting.data(), frameCapture.lighting.data(), sizeof(frameLighting));
-		std::uint32_t lightingWritten = 0;
-		GeometryPort::MergeFrameLighting(portFrame, frameLighting, lightingWritten);
+		FrameLighting frameLighting = frameCapture.lighting;
+		if (portFrame.sun)
+			GeometryPort::WriteFrameLighting(portFrame, frameLighting);
 		// The technique rows keep the fog they were made with, so the time of day versions none of them. No engine read.
 		FrameFog frameFog = frameCapture.fog;
 		std::uint32_t fogWritten = 0;
@@ -49,42 +43,33 @@ namespace SceneRenderer::Scene
 			EvaluateTechnique(0, fog);
 			MergeFrameFog(fog, frameFog, fogWritten);
 		}
-		frameTables.SyncPipelines(view.pipelines, view.pipelineBindingVersion, frameTablesGeneration, view.pipelinesStamp);
+		frameTables.SyncPipelines(view.pipelines, view.pipelineBindingVersion, GetTablesGeneration(), view.pipelinesStamp);
 		TracyCZoneN(pipelinesZone, "CS.DCLF.FrameConstants.Pipelines", true);
-		[[maybe_unused]] std::int64_t pipelinesVisited = 0;  // read by Tracy alone
-		for (std::size_t word = 0; word < view.usedPipelineBits.size(); ++word) {
+		[[maybe_unused]] std::int64_t pipelinesMade = 0;  // read by Tracy alone
+		// A block is made when its slot is new or the pipeline inputs moved, and posted when a value the draws read differs. The sun, the
+		// ambient light and the eye move every frame, but the draws take those from FrameCapture. Without a sun the held blocks are kept.
+		for (std::size_t word = 0; portFrame.sun && word < view.usedPipelineBits.size(); ++word) {
 			for (std::uint64_t remaining = view.usedPipelineBits[word]; remaining; remaining &= remaining - 1) {
 				const std::uint32_t i = static_cast<std::uint32_t>(word * 64 + std::countr_zero(remaining));
-				if (i >= view.pipelines.size())
+				if (i >= view.pipelines.size() || (frameTables.geometryConstantsValid[i] && !pipelineInputsMoved))
 					continue;
-				++pipelinesVisited;
-				// Made whole when the slot is new, at the first refresh, or when the pipeline inputs moved. Otherwise only per-frame values are
-				// written in place. Only what a DCLF_BINDLESS draw reads versions and posts the pipeline. Without a sun the held block is kept.
-				if (!portFrame.sun)
+				++pipelinesMade;
+				GeometryConstants constants;
+				if (!GeometryPort::PipelineGeometryConstants(view.pipelines[i].passDescriptor, portFrame, constants, RasterForward(view.pipelines[i].rasterFlags)))
 					continue;
-				const std::uint32_t passDescriptor = view.pipelines[i].passDescriptor;
+				++geometryStats.full;
 				auto& held = frameTables.geometryConstants[i];
-				bool ownChanged = false;
-				if (!constantsRefreshed || !frameTables.geometryConstantsValid[i] || pipelineInputsMoved) {
-					GeometryConstants constants;
-					if (!GeometryPort::PipelineGeometryConstants(passDescriptor, GeometryPort::kMainPassRenderFlags, portFrame, constants, RasterForward(view.pipelines[i].rasterFlags)))
-						continue;
-					++geometryStats.full;
-					ownChanged = !frameTables.geometryConstantsValid[i] || !SameBindlessGeometry(constants, held);
-					held = constants;
-				} else {
-					GeometryPort::RefreshFrameValues(passDescriptor, portFrame, held);
-				}
-				if (ownChanged) {
-					frameTables.pipelineConstantsVersion[i] = frameTables.NextVersion();
+				const bool changed = !frameTables.geometryConstantsValid[i] || !SameBindlessGeometry(constants, held);
+				held = constants;
+				frameTables.geometryConstantsValid[i] = 1;
+				if (changed) {
 					++geometryStats.changed;
 					PostPipelineConstants(i);
 				}
-				frameTables.geometryConstantsValid[i] = 1;
 			}
 		}
 		TracyCZoneEnd(pipelinesZone);
-		TracyPlot("CS.DCLF.FrameConstants.Pipelines", pipelinesVisited);
+		TracyPlot("CS.DCLF.FrameConstants.Pipelines", pipelinesMade);
 		// A slot not visited this frame holds an older block. It is made again at the first Prepass that visits it.
 		if (pipelineInputsMoved)
 			for (std::size_t p = 0; p < frameTables.geometryConstantsValid.size(); ++p)
@@ -92,21 +77,13 @@ namespace SceneRenderer::Scene
 					frameTables.geometryConstantsValid[p] = 0;
 		if (fogWritten)
 			frameCapture.fog = frameFog;
-		if (lightingWritten && std::memcmp(frameLighting.data(), frameCapture.lighting.data(), sizeof(frameLighting)) != 0) {
-			std::memcpy(frameCapture.lighting.data(), frameLighting.data(), sizeof(frameLighting));
+		if (std::memcmp(frameLighting.data(), frameCapture.lighting.data(), sizeof(frameLighting)) != 0) {
+			frameCapture.lighting = frameLighting;
 			++geometryStats.lightingVersions;
 		}
 		++geometryStats.frames;
 
-		constantsRefreshed = true;
 		++shadingFrames;
-	}
-
-	void FrameView::RefreshCharacterLightView()
-	{
-		// Kept while the sample has none, since its target is -1 while a cell loads.
-		if (auto* view = MaterialSources::FrameCharacterLightView(FrameGlobals::Current().material))
-			frameCapture.characterLightView = view;
 	}
 
 	FrameView::ProjectedTextures FrameView::ProjectedTextures::Of(const RE::BSGraphics::State* a_state)
@@ -130,15 +107,14 @@ namespace SceneRenderer::Scene
 		return seen;
 	}
 
-	void FrameView::NoteProjectedTextures()
+	void FrameView::CaptureProjectedTextures()
 	{
-		const auto seen = ProjectedTextures::Of(CS_ENGINE_READ(GraphicsState, RecordTime, RE::BSGraphics::State::GetSingleton()));
+		const auto seen = ProjectedTextures::Of(CS_ENGINE_READ(GraphicsState, CapturePoint, RE::BSGraphics::State::GetSingleton()));
 		if (!seen.valid)
 			return;
-		if (projectedTextures.valid && projectedTextures.views == seen.views)
+		if (const auto posted = channels.projectedPosted.Read(); posted && std::ranges::equal(posted->views, seen.views, {}, [](const auto& a_view) { return a_view.get(); }))
 			return;
-		projectedTextures = seen;
-		// Each view is referenced here, where the engine has it bound, so it outlives the scene work's request.
+		// Each view is referenced here, where the engine holds it, so it outlives the scene work's request.
 		auto capture = std::make_shared<SharedBindings::ProjectedCapture>();
 		for (std::size_t i = 0; i < seen.views.size(); ++i)
 			capture->views[i].copy_from(seen.views[i]);

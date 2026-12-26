@@ -17,15 +17,8 @@ struct ID3D11Texture2D;
 
 namespace RE
 {
-	class BSGeometry;
 	class NiFrustum;
-	class NiPoint3;
 	class NiTransform;
-}
-
-namespace org::runtime
-{
-	class IUploadService;
 }
 
 namespace org::services
@@ -57,7 +50,6 @@ namespace SceneRenderer
 	struct SceneTables;
 	struct ForwardTargets;
 	struct TargetFormats;
-	struct ToggleSet;
 	struct ViewEpochState;
 	namespace Draws
 	{
@@ -66,14 +58,6 @@ namespace SceneRenderer
 		struct Resources;
 		struct SceneBuffers;
 		struct ViewFace;
-	}
-}
-
-namespace DCLF
-{
-	namespace TreeInstances
-	{
-		struct DrawRow;
 	}
 }
 
@@ -241,7 +225,7 @@ namespace SceneRenderer
 		/** @brief Records the age of the oldest event an installed publication carried, for the snapshot report. */
 		void NoteEventAdoption(double a_ms, std::uint32_t a_frames);
 		/**
-		 * @brief Render thread, main thread, at Begin. The frame revision took a_scene, a snapshot the builder posted,
+		 * @brief Render thread, at Begin. The frame revision took a_scene, a snapshot the builder posted,
 		 * whether it adopts it or not. Opens the builder's publication gate.
 		 */
 		void SceneTaken(const std::shared_ptr<const void>& a_scene);
@@ -259,7 +243,7 @@ namespace SceneRenderer
 		 */
 		std::uint64_t SceneRecordedFrames() const;
 		/**
-		 * @brief Render thread, after the frame revision's scene step at every main-thread Begin. Updates the graph conditions and counts a
+		 * @brief Render thread, after the frame revision's scene step at every Begin. Updates the graph conditions and counts a
 		 * Begin that took no scene. It never waits: a shader reload's rebuilt graphs come with a frame revision (RenderGraph/PipelineVersions.h).
 		 */
 		void AfterSceneStep();
@@ -308,20 +292,20 @@ namespace SceneRenderer
 		bool AccumulatedVerdict(const void* a_root) const;
 		/** @brief Main thread. DCLF's verdict for any root it lists, false when it has none. Reads no engine memory. */
 		bool AccumulatedVerdictOf(const void* a_root, bool& a_visible) const;
-		/** @brief Render thread. After a camera cut every owned root counts as visible until a batch from a_frame or later. */
+		/** @brief The half whose camera cut. After a camera cut every owned root counts as visible until a batch from a_frame or later. */
 		void NoteCameraCut(std::uint32_t a_frame);
 		/** @brief The visibility readback's report line. */
 		std::string VisibilityReport();
 		/**
-		 * @brief Render thread, game half. Decides which draw families DCLF draws this frame. One waiting for its pipelines is not drawn.
+		 * @brief Game thread, in the game half. Decides which draw families DCLF draws this frame. One waiting for its pipelines is not drawn.
 		 */
 		void DecideDrawFamilies(std::uint32_t a_frame);
-		/** @brief Render thread. Whether a_family's draws are DCLF's this frame. */
+		/** @brief Any thread. Whether a_family's draws are DCLF's, as the game half last decided. */
 		bool DrawFamilyOwned(Api::DrawFamily a_family) const;
-		/** @brief Render thread. The draw families whose decision this frame waited for their pipelines. */
+		/** @brief Any thread. The draw families whose last decision waited for their pipelines. */
 		std::uint32_t DrawFamiliesWaiting() const;
 		/**
-		 * @brief Render thread. The draw families that wait, or whose pipelines (the main view's or a view's faces') are still to come
+		 * @brief Any thread. The draw families that wait, or whose pipelines (the main view's or a view's faces') are still to come
 		 * though they have nothing to draw yet. A load's hold waits for them: what they draw can come only once it ended.
 		 */
 		std::uint32_t DrawFamiliesNotReady() const;
@@ -356,19 +340,15 @@ namespace SceneRenderer
 		void SetViewDepthRange(Api::ViewSetId a_view, float a_range);
 		/** @brief The last depth range set for the view, else its shape's default. */
 		float ViewDepthRange(Api::ViewSetId a_view) const;
-		/** @brief Publishes whether the main forward pipelines can draw into the view, returning the previous value. */
-		bool ExchangeViewForwardCompatible(Api::ViewSetId a_view, bool a_compatible);
 		/** @brief Counts from ResolveViewPipelines. */
 		struct ViewPipelineCounts
 		{
 			std::uint32_t slots = 0, ready = 0, programs = 0;
 			bool waited = false;
 		};
-		/** @brief Requests and reads the view's forward pipelines for the wanted slots. An empty a_wanted means every slot. */
+		/** @brief Requests and counts the view's forward pipelines for the wanted slots. An empty a_wanted means every slot. */
 		ViewPipelineCounts ResolveViewPipelines(Api::ViewSetId a_view, const SceneTables& a_tables, const PipelineCatalog* a_catalog, std::span<const std::uint8_t> a_wanted,
 			bool a_programs = false);
-		/** @brief Drops the view's slot pipelines when the view goes off. */
-		void DropViewPipelines(Api::ViewSetId a_view);
 		/**
 		 * @brief Resolves the forward pipelines of the draw families a trees view draws per face. True while one is still pending.
 		 * Call once a frame after DecideDrawFamilies.

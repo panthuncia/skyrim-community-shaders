@@ -74,5 +74,6 @@ namespace DCLF::Features::RayScene
 		Arena arena;
 		std::vector<Mesh> meshes;  // by slot
 		std::vector<MeshSetRow> sent;
+		bool fullLogged = false;
 	};
 }

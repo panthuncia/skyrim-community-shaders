@@ -27,9 +27,9 @@ namespace RenderGraph
 	/**
 	 * @brief The one fatal call of the render graph and its ports. There is no other renderer to fall back to, so a failure stops the game here.
 	 *
-	 * Logs "[ORG] fatal: <area>: <why>" as critical (tests match "fatal: <area>"), flushes the log, shows a message box and ends the
-	 * process. The box says what happened and what to try, then where the log is, and "<area>: <why>" last, as the technical details.
-	 * Release keeps a soft path only for tap errors (Frame::Driver::MismatchFatal).
+	 * Logs "[ORG] fatal: <area>: <why>" as critical, flushes the log, shows a message box and ends the process. The box says what
+	 * happened and what to try, then where the log is, and "<area>: <why>" last, as the technical details. Release keeps a soft path
+	 * only for tap errors (Frame::Driver::MismatchFatal).
 	 * Any thread.
 	 * @param a_area What failed, as the logs name it, such as "Volumetric Shadows" or "frame revision".
 	 * @param a_why What went wrong, for the log and the details.

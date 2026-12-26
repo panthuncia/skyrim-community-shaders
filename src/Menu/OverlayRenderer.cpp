@@ -2,6 +2,7 @@
 #include "HomePageRenderer.h"
 #include "ThemeManager.h"
 
+#include <chrono>
 #include <dxgi.h>
 #include <imgui.h>
 #include <imgui_impl_win32.h>
@@ -51,12 +52,26 @@ namespace
 	uint32_t s_featureShadersPending = 0;
 	/** @brief Largest pending count since the queue last drained; the graph only tracks what is left. */
 	uint32_t s_featureShaderBatchSize = 0;
+	/** @brief When the batch began. */
+	std::chrono::steady_clock::time_point s_featureShaderBatchStart{};
+	/** @brief A batch gets a card once it outlasts this, so a build or two in play does not flash it. */
+	constexpr double kShowBuildsAfterSeconds = 0.5;
 
 	/** @brief Samples the graph's program builds; must run every frame so a drained queue resets the batch. */
 	void TrackFeatureShaderBatch()
 	{
+		const bool running = s_featureShadersPending != 0;
 		s_featureShadersPending = RenderGraph::Programs::PendingBuilds();
+		if (!running)
+			s_featureShaderBatchStart = std::chrono::steady_clock::now();
 		s_featureShaderBatchSize = s_featureShadersPending ? (std::max)(s_featureShaderBatchSize, s_featureShadersPending) : 0;
+	}
+
+	/** @brief Whether the graph's program builds get a card. */
+	bool ShowFeatureShaders()
+	{
+		return s_featureShadersPending &&
+		       std::chrono::duration<double>(std::chrono::steady_clock::now() - s_featureShaderBatchStart).count() >= kShowBuildsAfterSeconds;
 	}
 
 	/** @brief Full-width progress bar labelled "done/total (percent)". */
@@ -68,13 +83,12 @@ namespace
 	}
 
 	/**
-	 * @brief Whether DCLF's play builds get a card: once a batch outlasts a moment, so a build or two in play does not flash it.
+	 * @brief Whether DCLF's play builds get a card.
 	 * Frames a load hold keeps off screen are not presented, so the card shows at loading screens and in play.
 	 */
 	bool ShowPlayPipelines(const DrawcallLimitFix::PlayPipelineProgress& a_progress)
 	{
-		constexpr double kShowAfterSeconds = 0.5;
-		return a_progress.active && a_progress.total > 0 && a_progress.seconds >= kShowAfterSeconds;
+		return a_progress.active && a_progress.total > 0 && a_progress.seconds >= kShowBuildsAfterSeconds;
 	}
 
 	constexpr ImGuiWindowFlags SKIP_WINDOW_FLAGS = ImGuiWindowFlags_Tooltip | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoMove;
@@ -197,26 +211,49 @@ namespace
 		EndOverlaySurface();
 	}
 
-	/** @brief The files only the render graph skips: the effect manager reports its own errors for the others. */
-	std::vector<std::pair<std::string, std::string>> GetGraphOnlySkips()
+	/** @brief The Effects 11 errors on screen, a line each, and the number of files they are about. */
+	struct EffectErrors
 	{
-		auto skips = FxRuntime::Get().GraphSkips();
-		if (!skips.empty()) {
-			const auto errors = EffectManager::GetSingleton().GetAllErrors();
-			std::erase_if(skips, [&](const auto& skip) {
-				return std::ranges::any_of(errors, [&](const std::string& error) { return error.starts_with(skip.first + ":"); });
-			});
-		}
-		return skips;
-	}
+		std::uint32_t files = 0;
+		std::vector<std::string> lines;
 
-	/** @brief Effects 11 effects that failed to load or that the render graph cannot run, or 0 while the effect manager is not up. */
-	uint32_t GetFailedEffectCount()
+		bool operator==(const EffectErrors&) const = default;
+	};
+
+	/** @brief The effects that failed to load, and those the render graph cannot run. */
+	EffectErrors FindEffectErrors()
 	{
 		auto& effectManager = EffectManager::GetSingleton();
 		if (!effectManager.IsInitialized())
-			return 0;
-		return effectManager.GetFailedEffectCount() + static_cast<uint32_t>(GetGraphOnlySkips().size());
+			return {};
+		EffectErrors errors{ effectManager.GetFailedEffectCount(), effectManager.GetAllErrors() };
+		const auto own = errors.lines.size();
+		for (const auto& [file, reason] : FxRuntime::Get().GraphSkips()) {
+			// The effect manager reports its own errors for the others.
+			if (std::ranges::any_of(errors.lines | std::views::take(own), [&](const std::string& line) { return line.starts_with(file + ":"); }))
+				continue;
+			++errors.files;
+			errors.lines.push_back(fmt::format("{}: {}", file, reason));
+		}
+		return errors;
+	}
+
+	/**
+	 * @brief The Effects 11 errors the card shows now. They leave the screen after a few seconds, since a player mostly cannot repair a
+	 * preset's file, and come back when they change. The Effects 11 editor keeps listing them.
+	 */
+	const EffectErrors& ShownEffectErrors()
+	{
+		static constexpr auto kShownFor = std::chrono::seconds(5);
+		static const EffectErrors kNone{};
+		static EffectErrors errors;
+		static std::chrono::steady_clock::time_point since;
+		const auto now = std::chrono::steady_clock::now();
+		if (auto found = FindEffectErrors(); found != errors) {
+			errors = std::move(found);
+			since = now;
+		}
+		return globals::shaderCache->IsHideErrors() || now - since >= kShownFor ? kNone : errors;
 	}
 
 	void DrawShaderCompilationFailures(uint64_t failed, const Menu::ThemeSettings& themeSettings)
@@ -235,17 +272,15 @@ namespace
 
 	void DrawEffects11Errors(const Menu::ThemeSettings& themeSettings)
 	{
-		const uint32_t effectFailed = GetFailedEffectCount();
-		if (effectFailed) {
-			ImGui::TextColored(themeSettings.StatusPalette.Error, "%s",
-				I18n::GetSingleton()->Format("overlay.effects_failed", { { "count", std::to_string(effectFailed) } },
-										"ERROR: {count} effect(s) failed to compile")
-					.c_str());
-			for (const auto& err : EffectManager::GetSingleton().GetAllErrors())
-				ImGui::TextColored(themeSettings.StatusPalette.Error, "  %s", err.c_str());
-			for (const auto& [file, reason] : GetGraphOnlySkips())
-				ImGui::TextColored(themeSettings.StatusPalette.Error, "  %s: %s", file.c_str(), reason.c_str());
-		}
+		const auto& errors = ShownEffectErrors();
+		if (!errors.files)
+			return;
+		ImGui::TextColored(themeSettings.StatusPalette.Error, "%s",
+			I18n::GetSingleton()->Format("overlay.effects_failed", { { "count", std::to_string(errors.files) } },
+									"ERROR: {count} effect(s) failed to compile")
+				.c_str());
+		for (const auto& line : errors.lines)
+			ImGui::TextColored(themeSettings.StatusPalette.Error, "  %s", line.c_str());
 	}
 
 	bool IsVisibleRootWindow(ImGuiWindow* win)
@@ -439,12 +474,12 @@ bool OverlayRenderer::ShouldSkipRendering()
 	auto* abTestingManager = ABTestingManager::GetSingleton();
 	auto* renderDoc = RenderDoc::GetSingleton();
 
-	const uint32_t effectFailed = GetFailedEffectCount();
+	const bool effectFailed = ShownEffectErrors().files != 0;
 
 	return !(shaderCache->IsCompiling() ||
 			 globals::features::drawcallLimitFix.GetPipelinePrecompileProgress().pending ||
 			 ShowPlayPipelines(globals::features::drawcallLimitFix.GetPlayPipelineProgress()) ||
-			 s_featureShadersPending ||
+			 ShowFeatureShaders() ||
 			 Menu::GetSingleton()->IsOpen() ||
 			 Menu::GetSingleton()->openFade > 0.0f ||
 			 HomePageRenderer::ShouldShowFirstTimeSetup() ||
@@ -525,7 +560,7 @@ void OverlayRenderer::RenderShaderCompilationStatus(const std::function<const ch
 	auto state = globals::state;
 	auto& themeSettings = Menu::GetSingleton()->GetTheme();
 
-	const uint32_t effectFailed = GetFailedEffectCount();
+	const bool effectFailed = ShownEffectErrors().files != 0;
 	const bool showFailures = (failed && !hide) || effectFailed;
 	// The pool can hold tasks the compilation set does not count (ORG requests). With nothing counted the card would show
 	// "0/0" for a frame or two after a load, so it shows only counted work.
@@ -535,7 +570,8 @@ void OverlayRenderer::RenderShaderCompilationStatus(const std::function<const ch
 	// DCLF's builds in play, once they outlast a moment. The startup step's card covers the menu's.
 	const auto playPipelines = globals::features::drawcallLimitFix.GetPlayPipelineProgress();
 	const bool showPlayPipelines = !pipelines.pending && ShowPlayPipelines(playPipelines);
-	if (!compiling && !pipelines.pending && !showPlayPipelines && !s_featureShadersPending && !showFailures)
+	const bool showFeatureShaders = ShowFeatureShaders();
+	if (!compiling && !pipelines.pending && !showPlayPipelines && !showFeatureShaders && !showFailures)
 		return;
 
 	// Card accent: errors win, else plain progress
@@ -619,10 +655,10 @@ void OverlayRenderer::RenderShaderCompilationStatus(const std::function<const ch
 		ImGui::TextUnformatted(T("overlay.dclf_play_pipelines_note", "Objects that use them appear once their pipeline is built."));
 	}
 
-	if (s_featureShadersPending) {
+	if (showFeatureShaders) {
 		ImGui::TextUnformatted(T("overlay.compiling_feature_shaders", "Compiling Feature Shaders"));
 		DrawCompileProgressBar(s_featureShaderBatchSize - s_featureShadersPending, s_featureShaderBatchSize);
-		ImGui::TextUnformatted(T("overlay.feature_shaders_pending", "Some effects (e.g. Physical Sky) stay inactive until this finishes."));
+		ImGui::TextUnformatted(T("overlay.feature_shaders_pending", "Some effects (e.g. Physical Sky) can stay inactive until this finishes."));
 	}
 
 	if (showFailures) {
@@ -657,8 +693,9 @@ void OverlayRenderer::HandleABTesting()
 
 		// Add A/B test aggregator data collection here
 		auto& overlay = globals::features::performanceOverlay;
-		// A test compares the CS passes' GPU time too, so it times passes while it runs.
-		auto [mainRows, summaryRows] = overlay.BuildDrawCallRows(true);
+		// A test compares the CS passes' GPU time too, so it times passes while it runs. It takes each frame's own time: the shown
+		// one is a mean over the update interval, which would hide the outliers and count one variant's frames for the other.
+		auto [mainRows, summaryRows] = overlay.BuildDrawCallRows(true, overlay.state.frameTimeMs);
 
 		// Update the A/B test aggregator with current frame data
 		abTestingManager->GetAggregator().OnFrame(summaryRows);
@@ -687,11 +724,8 @@ void OverlayRenderer::FinalizeImGuiFrame()
 
 	ImGui::Render();
 
-	// Apply background blur behind ImGui windows before rendering them
-
 	{
 		ZoneScopedN("CS.Present.Overlay.RenderDrawData");
-		// The backend grows its vertex and index buffers, and uploads font atlas pages, here.
 		ImGuiRenderer::RenderDrawData(ImGui::GetDrawData());
 	}
 }

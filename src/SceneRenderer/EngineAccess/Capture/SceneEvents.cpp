@@ -1,4 +1,5 @@
 // The scene's event handlers. Each SceneWriterFramework hook pushes the mirror's update and the scene pass's event on the writer's thread.
+// FUN_ addresses are AE 1.6.1170's.
 
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "RenderGraph/Fatal.h"
@@ -7,7 +8,6 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/Capture/SkinPartitionWatch.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/EngineAccess/HookSites.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/Registry.h"
@@ -96,29 +96,31 @@ namespace SceneRenderer::Scene
 		* their external emittance from. A form's colour is black until the first such update, which comes after the objects are attached
 		* and point at it. Regions' colours go through Sky::SetColor.
 		*/
-		struct CellEmittanceUpdate
+		void OnCellLightColors(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
-			static void thunk(RE::TESObjectCELL* a_cell)
-			{
-				// The update repeats with the same colours every frame, so this stays empty after a light's first.
-				std::vector<const RE::NiColor*> changed;
-				const auto written = [](const RE::Color& a_color) {
-					constexpr float kScale = 1.0f / 255.0f;  // multiplied as the engine does it, for the same bits
-					return RE::NiColor(a_color.red * kScale, a_color.green * kScale, a_color.blue * kScale);
-				};
-				if (auto* loaded = a_cell ? a_cell->GetRuntimeData().loadedData : nullptr)
-					for (const auto& source : loaded->emittanceSourceRefMap)
-						if (const auto* light = source.first ? source.first->As<RE::TESObjectLIGH>() : nullptr)
-							if (light->emittanceColor != written(light->data.color))
-								changed.push_back(&light->emittanceColor);
-				func(a_cell);
+			// PRE and POST of one call, on one thread. The update repeats with the same colours every frame, so this stays empty after a
+			// light's first.
+			thread_local std::vector<const RE::NiColor*> changed;
+			if (!IsPre(a_event)) {
 				for (const auto* colour : changed) {
 					ScenePublish::PublishEmittance(colour);
 					emittanceEvents.Push(colour);
 				}
+				changed.clear();
+				return;
 			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
+			changed.clear();
+			const auto written = [](const RE::Color& a_color) {
+				constexpr float kScale = 1.0f / 255.0f;  // multiplied as the engine does it, for the same bits
+				return RE::NiColor(a_color.red * kScale, a_color.green * kScale, a_color.blue * kScale);
+			};
+			auto* cell = Arg<RE::TESObjectCELL*>(a_event, 0);
+			if (auto* loaded = cell ? cell->GetRuntimeData().loadedData : nullptr)
+				for (const auto& source : loaded->emittanceSourceRefMap)
+					if (const auto* light = source.first ? source.first->As<RE::TESObjectLIGH>() : nullptr)
+						if (light->emittanceColor != written(light->data.color))
+							changed.push_back(&light->emittanceColor);
+		}
 
 		// FUN_141480fc0 (object, &colour) points external emittance at a colour. The colour is a classification input, so this is a property event.
 		void OnSetExternalEmittance(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
@@ -209,10 +211,12 @@ namespace SceneRenderer::Scene
 		{
 			if (!a_skin)
 				return;
-			SceneCapture::GeometryRecord record;
-			record.skin = a_skin;
-			record.shown = SkinMesh::ShownOf(*a_skin);
-			SceneTracker::Get().PushUpdate(SceneCapture::Update{ SceneCapture::GeometryRecord::kDismember, std::move(record) });
+			SceneTracker::Get().PushWritten([&] {
+				SceneCapture::GeometryRecord record;
+				record.skin = a_skin;
+				record.shown = SkinMesh::ShownOf(*a_skin);
+				return SceneCapture::Update{ SceneCapture::GeometryRecord::kDismember, std::move(record) };
+			});
 		}
 
 		void OnDismemberPartition(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
@@ -385,21 +389,20 @@ namespace SceneRenderer::Scene
 		void PushReferenceFadeType(RE::TESObjectREFR* a_reference)
 		{
 			auto* root = a_reference ? a_reference->Get3D() : nullptr;
-			if (auto* fade = root ? root->AsFadeNode() : nullptr)
+			if (auto* fade = root ? root->AsFadeNode() : nullptr) {
 				PushNodeUpdate(fade, SceneCapture::NodeRecord::kFadeType);
+				ScenePublish::NoteFade(fade);
+			}
 		}
-		void OnReferenceDisable(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
+		// Papyrus Disable, and Enable (AE 56492), which resets a LOD type of 9 inline on the VM thread, as Disable set it.
+		void OnReferenceFade(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			PushReferenceFadeType(Arg<RE::TESObjectREFR*>(a_event, 0));
 		}
-		void OnEnableCommand(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
+		// The script commands Enable and Disable.
+		void OnFadeCommand(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			PushReferenceFadeType(Arg<RE::TESObjectREFR*>(a_event, 2));
-		}
-		// Papyrus Enable (AE 56492) resets a LOD type of 9 inline on the VM thread, as Disable set it.
-		void OnReferenceEnable(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
-		{
-			PushReferenceFadeType(Arg<RE::TESObjectREFR*>(a_event, 0));
 		}
 
 		// FUN_140e8bd40, NiAVObject::SetCollisionObject (+0x40). A loader's clutter gets its body after the capture.
@@ -686,9 +689,10 @@ namespace SceneRenderer::Scene
 			{ SWF_HOOK_RELEASE_COLLISION_OBJECT, &OnReleaseCollisionObject, kBoth },
 			{ SWF_HOOK_SET_COLLISION_OBJECT, &OnSetCollisionObject, kPost },
 			{ SWF_HOOK_HAVOK_INIT, &OnHavokInit, kPost },
-			{ SWF_HOOK_REFERENCE_DISABLE, &OnReferenceDisable, kPost },
-			{ SWF_HOOK_ENABLE_COMMAND, &OnEnableCommand, kPost },
-			{ SWF_HOOK_REFERENCE_ENABLE, &OnReferenceEnable, kPost },
+			{ SWF_HOOK_REFERENCE_DISABLE, &OnReferenceFade, kPost },
+			{ SWF_HOOK_ENABLE_COMMAND, &OnFadeCommand, kPost },
+			{ SWF_HOOK_DISABLE_COMMAND, &OnFadeCommand, kPost },
+			{ SWF_HOOK_REFERENCE_ENABLE, &OnReferenceFade, kPost },
 			{ SWF_HOOK_PREPEND_CONTROLLER, &OnPrependController, kPost },
 			{ SWF_HOOK_REMOVE_CONTROLLER, &OnRemoveController, kPost },
 			{ SWF_HOOK_HAVOK_NODE_TRANSFORM, &OnHavokNodeTransform, kPost },
@@ -706,6 +710,7 @@ namespace SceneRenderer::Scene
 			{ SWF_HOOK_PROPERTIES_PROJECTED_UV, &OnPropertiesProjectedUV, kPost },
 			{ SWF_HOOK_SET_EXTERNAL_EMITTANCE, &OnSetExternalEmittance, kBoth },
 			{ SWF_HOOK_SKY_SET_COLOR, &OnSkySetColor, kBoth },
+			{ SWF_HOOK_CELL_LIGHT_COLORS, &OnCellLightColors, kBoth },
 			{ SWF_HOOK_GEOMETRY_ATTACH_ALPHA, &OnGeometryAttachAlpha, kPost },
 			{ SWF_HOOK_ALPHAS_SET_THRESHOLD, &OnAlphasSetThreshold, kBoth },
 			{ SWF_HOOK_FLORA_HARVEST_ALPHAS, &OnAlphasSetThreshold, kBoth },
@@ -759,10 +764,12 @@ namespace SceneRenderer::Scene
 		const auto& event = *reinterpret_cast<const SWF_FadeResetEvent*>(a_event);
 		const auto* node = static_cast<const RE::NiAVObject*>(event.node);
 		if (node) {
-			// The event comes before the store of bit 14 (faded in), so the record takes the bit the store will leave.
-			auto record = SceneCapture::CaptureNodeFields(*node, SceneCapture::NodeRecord::kFadeCurrent);
-			record.fadeFlags = (record.fadeFlags & ~(1u << 14)) | (event.value >= 1.0f ? 1u << 14 : 0u);
-			SceneTracker::Get().PushUpdate(SceneCapture::Update{ SceneCapture::NodeRecord::kFadeCurrent, std::move(record) });
+			SceneTracker::Get().PushWritten([&] {
+				// The event comes before the store of bit 14 (faded in), so the record takes the bit the store will leave.
+				auto record = SceneCapture::CaptureNodeFields(*node, SceneCapture::NodeRecord::kFadeCurrent);
+				record.fadeFlags = (record.fadeFlags & ~(1u << 14)) | (event.value >= 1.0f ? 1u << 14 : 0u);
+				return SceneCapture::Update{ SceneCapture::NodeRecord::kFadeCurrent, std::move(record) };
+			});
 		}
 		ScenePublish::NoteFade(event.node);
 	}
@@ -776,9 +783,11 @@ namespace SceneRenderer::Scene
 	void PushHiddenUpdate(const void* a_object, std::uint32_t a_site)
 	{
 		// The mirror's bit and the hidden event in one update, so both land in the same batch.
-		SceneCapture::Update update{ SceneCapture::NodeRecord::kHidden, SceneCapture::CaptureNodeFields(*static_cast<const RE::NiAVObject*>(a_object), SceneCapture::NodeRecord::kHidden) };
-		update.hiddenSite = a_site;
-		SceneTracker::Get().PushUpdate(std::move(update));
+		SceneTracker::Get().PushWritten([&] {
+			SceneCapture::Update update{ SceneCapture::NodeRecord::kHidden, SceneCapture::CaptureNodeFields(*static_cast<const RE::NiAVObject*>(a_object), SceneCapture::NodeRecord::kHidden) };
+			update.hiddenSite = a_site;
+			return update;
+		});
 		if (a_object)
 			GeometryRoots::NoteHidden(*static_cast<const RE::NiAVObject*>(a_object), a_site);  // lifetime-ok: the hook's object
 	}
@@ -802,8 +811,6 @@ namespace SceneRenderer::Scene
 		SceneWriter::Follow(SWF_EVENT_MOVED, &OnMoved);
 		logger::info("[DCLF] scene events subscribed to SceneWriterFramework ({} engine calls: fades, property flags, materials and material alpha, LOD fades, emittance, Havok node transforms, controllers) and its moves",
 			std::size(kCalls));
-		stl::detour_thunk<CellEmittanceUpdate>(REL::RelocationID(18464, 18895));
-		HookSites::NoteDetour("cell emittance update (external emittance from lights)", CellEmittanceUpdate::func.address());
 		// The simulation publication's object family: the material controllers and Animated cell object update.
 		WriterPublish::SubscribeObjectWriters();
 		ScenePublish::SubscribeWriters();

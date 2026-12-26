@@ -1,11 +1,7 @@
 #ifndef VOLUMETRIC_FOG_LIGHTING_HLSLI
 #define VOLUMETRIC_FOG_LIGHTING_HLSLI
 
-// An includer can read engine local shadows another way, such as by offset from a latch buffer.
-#ifndef VOLUMETRIC_FOG_ENGINE_LOCAL_SHADOW
-#	define VOLUMETRIC_FOG_ENGINE_LOCAL_SHADOW(i) EngineLocalShadows[i]
-#endif
-// The same for the directional shadow light.
+// An includer can read the directional shadow light another way, such as from a latch buffer.
 #ifndef VOLUMETRIC_FOG_SHADOW_LIGHT
 #	define VOLUMETRIC_FOG_SHADOW_LIGHT DirectionalShadowLights[0]
 #endif
@@ -52,7 +48,7 @@ float SampleDirectionalShadow(float3 positionWS)
 	if (!VolumetricFogHasDirectionalShadowMap)
 		return 1.0f;
 
-	// Read by index, not copied: a local copy indexed per thread became a private array, which AMD's compiler keeps in scratch memory.
+	// Read by index, not copied: a local copy indexed per thread would be a private array, which AMD's compiler keeps in scratch memory.
 	float shadowMapDepth = SharedData::GetScreenDepth(FrameBuffer::GetShadowDepth(positionWS));
 	if (shadowMapDepth >= VOLUMETRIC_FOG_SHADOW_LIGHT.EndSplitDistances.y)
 		return 1.0f;
@@ -178,7 +174,7 @@ float SampleLocalLightShadow(LightLimitFix::Light light, float3 positionWS, floa
 	if (light.lightFlags & LightLimitFix::LightFlags::Shadow) {
 		if (!VolumetricFogHasEngineLocalShadows || light.shadowLightIndex >= 4u)
 			return 0.0f;
-		LightLimitFix::LocalShadowData data = VOLUMETRIC_FOG_ENGINE_LOCAL_SHADOW(light.shadowLightIndex);
+		LightLimitFix::LocalShadowData data = EngineLocalShadowAt(light.shadowLightIndex);
 		if (data.Params.y <= 0.0f)
 			return 0.0f;
 		return LightLimitFix::GetLocalShadow(EngineLocalShadowMaps, LinearSampler, data, (uint)data.Params2.z, positionWS, FrameBuffer::CameraPosAdjust.xyz, towardLight, false, noise, data.Params2.w, 1u, 0.0f);

@@ -4,7 +4,6 @@
 
 #include <cstdint>
 #include <d3d11.h>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -73,33 +72,26 @@ public:
 	};
 
 	/** @brief a_preset is Upscaling::Settings::presetDLSS. */
-	[[nodiscard]] EvaluationResult EvaluateDLSS(ID3D11Resource* a_colorIn, ID3D11Resource* a_colorOut,
-		ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
-		uint32_t a_renderWidth, uint32_t a_renderHeight,
+	[[nodiscard]] EvaluationResult EvaluateDLSS(uint32_t a_renderWidth, uint32_t a_renderHeight,
 		uint32_t a_outputWidth, uint32_t a_outputHeight,
 		uint32_t a_qualityMode, uint32_t a_preset,
 		float a_jitterX, float a_jitterY);
 
-	[[nodiscard]] EvaluationResult EvaluateXeSS(ID3D11Resource* a_colorIn, ID3D11Resource* a_colorOut,
-		ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
-		uint32_t a_renderWidth, uint32_t a_renderHeight,
+	[[nodiscard]] EvaluationResult EvaluateXeSS(uint32_t a_renderWidth, uint32_t a_renderHeight,
+		uint32_t a_outputWidth, uint32_t a_outputHeight,
+		uint32_t a_qualityMode,
+		float a_jitterX, float a_jitterY);
+
+	[[nodiscard]] EvaluationResult EvaluateFSR(uint32_t a_renderWidth, uint32_t a_renderHeight,
 		uint32_t a_outputWidth, uint32_t a_outputHeight,
 		uint32_t a_qualityMode, float a_sharpness,
 		float a_jitterX, float a_jitterY);
 
-	[[nodiscard]] EvaluationResult EvaluateFSR(ID3D11Resource* a_colorIn, ID3D11Resource* a_colorOut,
-		ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
+	/** @brief Prepares FSR frame generation independently of the active upscaler. a_hudless: the frame's hudless colour was copied. */
+	[[nodiscard]] bool EvaluateFSRFrameGen(bool a_hudless,
 		uint32_t a_renderWidth, uint32_t a_renderHeight,
 		uint32_t a_outputWidth, uint32_t a_outputHeight,
-		uint32_t a_qualityMode, float a_sharpness,
 		float a_jitterX, float a_jitterY);
-
-	/** @brief Prepares FSR frame generation independently of the active upscaler. */
-	[[nodiscard]] bool EvaluateFSRFrameGen(ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
-		ID3D11Resource* a_hudlessColor,
-		uint32_t a_renderWidth, uint32_t a_renderHeight,
-		uint32_t a_outputWidth, uint32_t a_outputHeight,
-		float a_jitterX, float a_jitterY, bool a_depthCopy);
 
 	[[nodiscard]] bool SetFSRFrameGen(bool a_enable, bool a_hdr,
 		bool a_debugView = false, bool a_debugTearLines = false, bool a_debugPacingLines = false,
@@ -119,7 +111,6 @@ public:
 		PresentStart = 4,
 		PresentEnd = 5,
 		TriggerFlash = 7,
-		PCLatencyPing = 8,
 	};
 
 	void SetPCLMarker(PclMarker a_marker);
@@ -144,7 +135,7 @@ public:
 	static bool RenderThreadSimulationMarkers();
 
 	/** @brief Updates DLSS-G mode and generated-frame count. */
-	bool SetDLSSGMode(bool a_enable, uint32_t a_displayWidth, uint32_t a_displayHeight,
+	bool SetDLSSGMode(bool a_enable, uint32_t a_renderWidth, uint32_t a_renderHeight, uint32_t a_displayWidth, uint32_t a_displayHeight,
 		uint32_t a_numFramesToGenerate = 1, bool a_autoMode = false, bool a_dynamic = false,
 		float a_dynamicTargetFps = 0.0f);
 
@@ -178,11 +169,11 @@ public:
 	[[nodiscard]] bool IsFSRFGPresentOwner() const;
 
 	/**
-	 * @brief Tags DLSS-G's inputs for the frame, which the UI stage's inputs pass hands on. a_depthCopy names kMAIN_COPY's depth.
+	 * @brief Tags DLSS-G's inputs for the frame, which the UI stage's inputs pass hands on. a_hudless: the frame's hudless colour was
+	 * copied.
 	 */
-	void TagDLSSGResources(ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
-		ID3D11Resource* a_hudlessColor, uint32_t a_renderWidth, uint32_t a_renderHeight,
-		uint32_t a_displayWidth, uint32_t a_displayHeight, float a_jitterX, float a_jitterY, bool a_depthCopy);
+	void TagDLSSGResources(bool a_hudless, uint32_t a_renderWidth, uint32_t a_renderHeight,
+		uint32_t a_displayWidth, uint32_t a_displayHeight, float a_jitterX, float a_jitterY);
 
 	void ClearDLSSGTags();
 	[[nodiscard]] bool EnsureDLSSGPresentTag();
@@ -202,11 +193,11 @@ public:
 	static void NoteFrameGenSkip(const char* a_reason);
 
 	/**
-	 * @brief The presenter's torn-down step, between the swap chain's destruction and creation: FFX's swap chain teardown and
-	 * the frame generation features' load changes, which Streamline allows only while no swap chain exists. A feature loads only for
-	 * a swap chain made for its method, a_madeFor. Without a_madeFor, every wanted load runs.
+	 * @brief Runs between a swap chain's destruction and the next one's creation: FFX's swap chain teardown and the frame
+	 * generation features' load changes, which Streamline allows only while no swap chain exists. A feature loads only for a swap
+	 * chain made for its method, a_madeFor.
 	 */
-	static bool CompleteSwapchainTeardown(std::optional<FrameGen::Method> a_madeFor);
+	static bool CompleteSwapchainTeardown(FrameGen::Method a_madeFor);
 
 private:
 	Streamline() = default;

@@ -2,10 +2,10 @@
 
 // The late poses: scene graph parts a plugin hides after the shadow maps by shrinking nodes. This module finds those nodes and
 // turns them into rows for a second copy of the frame's placements and palettes, which the epochs from the depth commit on read.
-// Nothing here waits, and nothing reads the engine off the render thread. It stands in for a view-mask API and goes when that comes.
+// Nothing here waits, and only the game half reads the engine. It stands in for a view-mask API and goes when that comes.
 //
-// At the depth commit the roots are searched for nodes far smaller than their parent, which confirms this frame's plan and is kept.
-// At the next frame's start that search becomes a plain-data plan, which the frame's producer applies to its sampled rows.
+// At the game half's end the roots are searched for nodes far smaller than their parent, which confirms this frame's plan and is kept.
+// At the next game half's start that search becomes a plain-data plan, which the frame's producer applies to its sampled rows.
 // So a hide that starts shows one frame late, while one that stops does not, because the frame's check refuses the plan.
 
 #include "SceneRenderer/Gpu/FrameValues.h"
@@ -74,18 +74,11 @@ namespace SceneRenderer::LatePoses
 		}
 	};
 
-	/** @brief Render thread, at the frame's start. The frame's plan from last frame's search, or null. */
+	/** @brief Game thread, in the game half. The frame's plan from last frame's search, or null. */
 	std::shared_ptr<const FramePlan> PrepareFrame();
 
 	/** @brief Game thread, at the game half's end. Searches the roots for next frame, and returns whether this frame's plan holds now. */
 	bool ConfirmFrame();
-
-	/**
-	 * @brief Main thread, at the update's game-side end, for diagnostics: the search walks the player's tree, which the engine's jobs may
-	 * change until their wait. When the depth commit found nothing under a named root, searches again
-	 * and counts frames where the plugin hid nodes after the depth commit, which the plan cannot follow.
-	 */
-	void CheckAtUpdateEnd();
 
 	/**
 	 * @brief The producer. Applies a_plan to the frame's rows into a_out, cleared first. a_find gives a geometry's rows.

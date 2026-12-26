@@ -5,8 +5,7 @@
 // otherwise this file compiles to an empty Install(). Inert at runtime when no
 // devbench plugin is present (GetDevBenchInterface001() returns null).
 //
-// The communityshaders.* tools below expose Community Shaders' graphics-feature, inspect,
-// capture, nvperf, shadercache, settings and dev-flag operations through the single devbench
+// The communityshaders.* tools below (Install registers them) are reached through the single devbench
 // host over both MCP and REST. Each is namespaced to avoid collisions in devbench's
 // shared registry; the action / kind / inputSchema shapes are stable so clients can
 // rely on them.
@@ -29,6 +28,7 @@
 #	include "State.h"
 #	include "Utils/FileSystem.h"
 
+#	include "RenderGraph/Async/EventQueue.h"
 #	include "RenderGraph/PipelineVersions.h"
 #	include "RenderGraph/RenderGraphRuntime.h"
 #	include "RenderGraph/ScheduleWindow.h"
@@ -53,12 +53,12 @@ namespace
 {
 	using json = nlohmann::json;
 
-	// Main thread only: the only features toggle may switch back on. One off for any other
+	// Render thread only: the only features toggle may switch back on. One off for any other
 	// reason was never loaded, or turned itself off during boot, and must stay off.
 	std::unordered_set<Feature*> g_toggledOffFeatures;
 
 	// Current render frame, used as a coarse "enqueued at" stamp so callers can poll
-	// inspect(kind=state) until frame_count advances past it (i.e. a queued main-thread
+	// inspect(kind=state) until frame_count advances past it (i.e. a queued
 	/**
 	 * @brief Retrieves the current render frame count.
 	 *
@@ -118,47 +118,43 @@ namespace
 		a_write(a_sink, dumped.c_str());
 	}
 
-	// Run a task on the main thread and return its result. Bridge handlers run on devbench's
-	// listener thread; work that touches state the render/UI thread mutates (A/B fields, JSON
-	// snapshots, feature settings, capture triggers) must marshal or it races. Blocks the
-	// handler briefly, bounded so a stalled main thread (e.g. mid-load) can't hang it.
-	//
-	// The body may have SIDE EFFECTS (set/reset apply settings; capture triggers a frame), so a
-	// `cancelled` flag is checked at task entry: if we already gave up waiting, the task skips
-	// the body rather than mutating state after we reported a timeout. shared_ptr state so a
-	// task that runs after we return doesn't dangle. (Best-effort: a task that starts exactly at
 	/**
-	 * @brief Executes a callable on the main thread and waits for its result.
+	 * @brief The jobs the tools hand to the render thread, which runs them at the end of its frame.
 	 *
-	 * Schedules the callable to run on the main thread via SKSE's task interface with a 5-second
-	 * timeout. If the timeout elapses, sets an internal flag to prevent delayed side effects.
-	 *
-	 * @param a_run Callable that returns a JSON result.
-	 * @return The JSON result from `a_run()`, or an error JSON object if the task interface is
-	 * unavailable, execution times out, or an exception is thrown.
+	 * The render thread owns the settings, Feature::loaded and the profiler: the menu and the scene settings change them there.
 	 */
-	json RunOnMainThread(std::function<json()> a_run)
+	RenderGraph::Frame::EventQueue<std::function<void()>, 256>& RenderJobs()
 	{
-		auto* task = SKSE::GetTaskInterface();
-		if (!task)
-			return json{ { "error", "SKSE task interface unavailable" } };
+		static auto* jobs = new RenderGraph::Frame::EventQueue<std::function<void()>, 256>();
+		return *jobs;
+	}
+
+	/**
+	 * @brief Runs a_run on the render thread and waits up to 5 seconds for its result. DevBench's listener thread.
+	 *
+	 * A job may change settings, so one that has not begun when the wait ends does nothing: its caller was told that it failed.
+	 *
+	 * @return What a_run returned, or an error object when it threw or did not run in time.
+	 */
+	json RunOnRenderThread(std::function<json()> a_run)
+	{
 		auto prom = std::make_shared<std::promise<json>>();
 		auto cancelled = std::make_shared<std::atomic<bool>>(false);
 		auto fut = prom->get_future();
-		task->AddTask([prom, cancelled, run = std::move(a_run)]() {
+		RenderJobs().Push([prom, cancelled, run = std::move(a_run)]() {
 			if (cancelled->load(std::memory_order_acquire))
-				return;  // handler already timed out and returned — don't run a side-effecting body late
+				return;
 			try {
 				prom->set_value(run());
 			} catch (const std::exception& e) {
-				prom->set_value(json{ { "error", "task threw on main thread" }, { "detail", e.what() } });
+				prom->set_value(json{ { "error", "the job threw" }, { "detail", e.what() } });
 			} catch (...) {
-				prom->set_value(json{ { "error", "task threw on main thread" }, { "detail", "non-std exception" } });
+				prom->set_value(json{ { "error", "the job threw" }, { "detail", "non-std exception" } });
 			}
 		});
 		if (fut.wait_for(std::chrono::milliseconds(5000)) != std::future_status::ready) {
 			cancelled->store(true, std::memory_order_release);
-			return json{ { "error", "main thread did not run within 5000ms (mid-load?)" } };
+			return json{ { "error", "the render thread did not run the job within 5000ms (no frame drawn?)" } };
 		}
 		return fut.get();
 	}
@@ -228,8 +224,8 @@ namespace
 
 		if (action == "list") {
 			// Marshal: FeatureEntry reads Feature::loaded and restart-gated settings bytes that
-			// main-thread toggles / settings-loads mutate.
-			return RunOnMainThread([]() {
+			// toggles and settings loads mutate on the render thread.
+			return RunOnRenderThread([]() {
 				// One guard for the whole listing: FeatureEntry diffs live settings bytes against
 				// boot values, which a scene override would otherwise report as a pending restart.
 				SceneSettingsManager::SceneLayerGuard sceneLayerGuard;
@@ -259,22 +255,19 @@ namespace
 				return json{ { "error", "unknown or missing shortName" }, { "shortName", shortName } };
 			if (target->IsAlwaysEnabled())
 				return json{ { "error", "feature is always enabled" }, { "shortName", shortName } };
-			auto* task = SKSE::GetTaskInterface();
-			if (!task)
-				return json{ { "error", "SKSE task interface unavailable" }, { "shortName", shortName } };
 			const uint frame = EnqueuedFrame();
 			// If `enabled` is omitted we flip the CURRENT value — but that read must happen on
-			// the main thread INSIDE the task: computing !target->loaded here on the listener
+			// the render thread INSIDE the job: computing !target->loaded here on the listener
 			// thread lets concurrent toggles all observe the same stale value and enqueue
 			// identical results. With an explicit `enabled`, apply it verbatim.
 			// Threading contract: Feature::loaded is a public flag the render pipeline reads
 			// per-frame via ForEachLoadedFeature without synchronization, hot-toggled by direct
-			// assignment — touch it ONLY on the main thread. The applied value is reported via
+			// assignment — change it ONLY on the render thread. The applied value is reported via
 			// the communityshaders.feature.changed event (authoritative; the response can't know an
 			// implicit flip's result synchronously).
 			const bool hasExplicit = a_args.contains("enabled");
 			const bool explicitVal = a_args.value("enabled", false);
-			task->AddTask([target, hasExplicit, explicitVal, shortName]() {
+			RenderJobs().Push([target, hasExplicit, explicitVal, shortName]() {
 				const bool applied = hasExplicit ? explicitVal : !target->loaded;
 				if (applied && !target->loaded && !g_toggledOffFeatures.contains(target))
 					return;
@@ -297,11 +290,11 @@ namespace
 			return json{ { "error", "missing required parameter 'shortName'" }, { "action", action } };
 
 		// get / set / reset operate on a loaded feature. FindFeatureByShortName filters on
-		// Feature::loaded, which queued toggle tasks mutate on the main thread — so resolve the
-		// target INSIDE the main-thread path for each action, never on the listener thread.
+		// Feature::loaded, which queued toggles change on the render thread — so resolve the
+		// target INSIDE the job for each action, never on the listener thread.
 
 		if (action == "get") {
-			return RunOnMainThread([shortName]() -> json {
+			return RunOnRenderThread([shortName]() -> json {
 				auto* feature = Feature::FindFeatureByShortName(shortName);
 				if (!feature)
 					return json{ { "error", "feature not found or not loaded" }, { "shortName", shortName } };
@@ -312,14 +305,14 @@ namespace
 			});
 		}
 
-		// set / reset resolve + apply on the main thread and report the real outcome: an invalid
+		// set / reset resolve + apply on the render thread and report the real outcome: an invalid
 		// shortName must NOT come back as a fake success. Synchronous (LoadSettings is fast), so
 		// the lookup race is avoided AND the caller learns whether the mutation actually applied.
 		if (action == "set") {
 			if (!a_args.contains("settings") || !a_args["settings"].is_object())
 				return json{ { "error", "missing required object parameter 'settings'" } };
 			json blob = a_args["settings"];
-			return RunOnMainThread([blob, shortName]() mutable -> json {
+			return RunOnRenderThread([blob, shortName]() mutable -> json {
 				auto* feature = Feature::FindFeatureByShortName(shortName);
 				if (!feature)
 					return json{ { "error", "feature not found or not loaded" }, { "shortName", shortName } };
@@ -335,7 +328,7 @@ namespace
 		}
 
 		if (action == "reset") {
-			return RunOnMainThread([shortName]() -> json {
+			return RunOnRenderThread([shortName]() -> json {
 				auto* feature = Feature::FindFeatureByShortName(shortName);
 				if (!feature)
 					return json{ { "error", "feature not found or not loaded" }, { "shortName", shortName } };
@@ -390,7 +383,7 @@ namespace
 		}
 		if (kind == "profiler") {
 			const std::string filter = a_args.value("filter", std::string{});
-			return RunOnMainThread([filter]() -> json {
+			return RunOnRenderThread([filter]() -> json {
 				auto* profiler = globals::profiler;
 				if (!profiler)
 					return json{ { "error", "profiler unavailable" } };
@@ -485,12 +478,12 @@ namespace
 		const uint frame = EnqueuedFrame();
 
 		// Mutating cache ops touch the live ShaderCache (and, for deleteDisk, the filesystem)
-		// — marshal to the main thread. Recompiles are observable via inspect(kind=shadercache)
+		// — the clear runs on the render thread at the frame's end, the deletion on the main thread. Recompiles are observable via inspect(kind=shadercache)
 		// + the communityshaders.shaderRecompiled event. NOTE clear vs deleteDisk: clear only drops
 		// the in-memory maps, so with the disk cache enabled shaders reload from the shader store
 		// rather than recompiling — only deleteDisk guarantees a cold recompile.
 		if (action == "clear") {
-			task->AddTask([cache]() { cache->Clear(); });
+			cache->RequestClear();
 			return json{ { "action", "clear" }, { "queued", true }, { "enqueued_at_frame", frame }, { "note", "in-memory cache dropped; shaders reload from the disk cache if present, else recompile (use deleteDisk to force a cold recompile)" } };
 		}
 		if (action == "deleteDisk") {
@@ -499,7 +492,7 @@ namespace
 			// PerformClearShaderCache and the ShaderCache invalidation path).
 			task->AddTask([cache]() {
 				cache->DeleteDiskCache();
-				cache->Clear();
+				cache->RequestClear();
 			});
 			return json{ { "action", "deleteDisk" }, { "queued", true }, { "enqueued_at_frame", frame }, { "note", "on-disk + in-memory shader cache cleared; a full recompile follows (cold-compile benchmark)" } };
 		}
@@ -518,7 +511,7 @@ namespace
 	 * @brief Builds a JSON response for a capture request.
 	 *
 	 * Processes RenderDoc or screenshot capture operations based on the `kind` parameter.
-	 * Validates feature availability and queues the capture on the main thread.
+	 * Validates feature availability and asks for the capture on the render thread.
 	 *
 	 * @param a_args JSON object containing `kind` (required) and optional `frames` for RenderDoc.
 	 * @return JSON response indicating queued state or error details.
@@ -535,10 +528,10 @@ namespace
 			uint32_t frameCount = 1;
 			if (a_args.contains("frames") && a_args["frames"].is_number())
 				frameCount = static_cast<uint32_t>(std::clamp(a_args["frames"].get<int>(), 1, 120));
-			// All on the main thread: Feature::loaded is mutated by queued toggle tasks there,
+			// All on the render thread: queued toggles change Feature::loaded there,
 			// and TriggerCapture invalidates RenderDoc's non-atomic capture-list cache the
 			// UI/render thread reads.
-			return RunOnMainThread([frameCount, frame]() -> json {
+			return RunOnRenderThread([frameCount, frame]() -> json {
 				auto* renderDoc = &globals::features::renderDoc;
 				if (!globals::features::developerTools.loaded)
 					return json{ { "error", "Developer Tools feature is not loaded" }, { "hint", "communityshaders.feature(action='list') shows DeveloperTools.loaded" } };
@@ -553,8 +546,8 @@ namespace
 		}
 
 		if (kind == "screenshot") {
-			// loaded read on the main thread (toggle tasks mutate it); the request flag is atomic.
-			return RunOnMainThread([frame]() -> json {
+			// loaded is read on the render thread (toggles change it there); the request flag is atomic.
+			return RunOnRenderThread([frame]() -> json {
 				auto* shot = &globals::features::screenshotFeature;
 				if (!shot->loaded)
 					return json{ { "error", "Screenshot feature is not loaded" } };
@@ -963,7 +956,7 @@ namespace
 	/**
 	 * @brief Builds a JSON response for global settings operations.
 	 *
-	 * Enqueues a main-thread task to perform the specified action on the global Community Shaders
+	 * Enqueues a render thread job to perform the specified action on the global Community Shaders
 	 * configuration. Returns immediately with queuing status and frame information.
 	 *
 	 * @param a_args JSON object containing an "action" field: `save`, `load`, or `reset`.
@@ -979,18 +972,15 @@ namespace
 		auto* state = globals::state;
 		if (!state)
 			return json{ { "error", "State singleton unavailable" } };
-		auto* task = SKSE::GetTaskInterface();
-		if (!task)
-			return json{ { "error", "SKSE task interface unavailable" } };
 		const uint frame = EnqueuedFrame();
 
 		// State::Save/Load read and write the on-disk USER config and touch every feature's
-		// settings; both must run on the main thread for the same reason feature(set) does.
-		// Contain failures inside the task: RunHandler's guard no longer applies once this runs
-		// on SKSE's queue, so a malformed config / Save|Load throw would unwind on the game
-		// thread after we already replied "queued". Degrade to a logged error instead.
+		// settings; both must run on the render thread for the same reason feature(set) does.
+		// Contain failures inside the job: RunHandler's guard no longer applies once this runs
+		// on the render thread, so a malformed config / Save|Load throw would end the
+		// game after we already replied "queued". Degrade to a logged error instead.
 		if (action == "save") {
-			task->AddTask([state]() {
+			RenderJobs().Push([state]() {
 				try {
 					state->Save();
 					logger::info("DevBenchBridge: settings(save) applied");
@@ -1003,7 +993,7 @@ namespace
 			return json{ { "action", "save" }, { "queued", true }, { "enqueued_at_frame", frame } };
 		}
 		if (action == "load") {
-			task->AddTask([state]() {
+			RenderJobs().Push([state]() {
 				try {
 					state->Load(/*allowReload=*/true);
 					logger::info("DevBenchBridge: settings(load) applied");
@@ -1018,7 +1008,7 @@ namespace
 		if (action == "reset") {
 			// Restore every feature to its defaults, then persist. Mirrors what the UI's
 			// global reset does: per-feature RestoreDefaultSettings followed by a Save.
-			task->AddTask([state]() {
+			RenderJobs().Push([state]() {
 				SceneSettingsManager::SceneLayerGuard sceneLayerGuard;
 				for (auto* f : Feature::GetFeatureList()) {
 					try {
@@ -1096,6 +1086,11 @@ namespace
 
 namespace DevBenchBridge
 {
+	void RunRenderJobs()
+	{
+		RenderJobs().Drain([](std::function<void()>&& a_job) { a_job(); });
+	}
+
 	/**
 	 * @brief Registers Community Shaders tools with the DevBench API if available.
 	 *
@@ -1147,7 +1142,7 @@ namespace DevBenchBridge
 		dvb->RegisterTool("communityshaders.frames", framesDesc, &FramesToolHandler, nullptr);
 
 		static constexpr const char* settingsDesc =
-			R"({"description":"Save, load, or reset the GLOBAL Community Shaders user configuration (the *.json files in Data/SKSE/Plugins/CommunityShaders). Action-dispatched, all fire-and-forget on the main thread. save: persist current settings (State::Save). load: re-read settings from disk and apply (State::Load). reset: restore every feature to its defaults then persist. Use after communityshaders.feature set/reset to make changes durable, or to roll an A/B session back to the saved baseline.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["save","load","reset"]}},"required":["action"]}})";
+			R"({"description":"Save, load, or reset the GLOBAL Community Shaders user configuration (the *.json files in Data/SKSE/Plugins/CommunityShaders). Action-dispatched, all fire-and-forget on the render thread. save: persist current settings (State::Save). load: re-read settings from disk and apply (State::Load). reset: restore every feature to its defaults then persist. Use after communityshaders.feature set/reset to make changes durable, or to roll an A/B session back to the saved baseline.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["save","load","reset"]}},"required":["action"]}})";
 		dvb->RegisterTool("communityshaders.settings", settingsDesc, &SettingsToolHandler, nullptr);
 
 		static constexpr const char* devflagsDesc =
@@ -1192,6 +1187,8 @@ namespace DevBenchBridge
  * If DevBench is unavailable, no action is taken.
  */
 	void Install() {}  // inert until built with DEVBENCH_BRIDGE_ENABLED
+
+	void RunRenderJobs() {}
 
 	void NoteRequest(const char*) {}
 

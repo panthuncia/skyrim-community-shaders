@@ -45,8 +45,6 @@ namespace Simulation::Publication
 		Lane
 	};
 
-	const char* Name(Family a_family) noexcept;
-
 	/** @brief A published step: each family's table. Immutable. */
 	struct Step
 	{
@@ -101,6 +99,6 @@ namespace Simulation::Publication
 	/** @brief Main thread, first at the capture: runs it. */
 	void CaptureBegins();
 
-	/** @brief The [SimPub] line. Any thread. */
-	std::string StatsLine();
+	/** @brief At plugin load, after Simulation::Install. */
+	void Install();
 }

@@ -244,8 +244,8 @@ namespace SceneRenderer::Direct
 	void RecordDecalGroup(RecordContext& a_context, std::uint32_t a_group, std::span<const CulledBatch* const> a_batches);
 
 	/**
-	 * @brief The draw families' instanced indirect draws. Leaves the families' pipeline and push data bound, so call BeginList again
-	 * before more DCLF draws.
+	 * @brief The draw families' instanced indirect draws. Leaves the families' pipeline and push data bound. The next lane
+	 * rebinds its own.
 	 */
 	void RecordFamilyDraws(RecordContext& a_context, std::uint32_t a_families = ~0u);
 }

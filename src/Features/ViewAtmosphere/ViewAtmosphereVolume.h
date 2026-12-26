@@ -31,7 +31,7 @@ namespace RenderGraph::AnchorPasses
 *
 * The source and the history are a ping-pong pair of History textures. Each run reads one and writes the other. Both
 * directions are registered as gated steps, and the commit opens the one the run takes, so no pointer is swapped.
-* Render thread throughout. Setup failures are fatal. Free of ORG/Vulkan includes.
+* Render thread throughout. Setup failures are fatal.
 */
 class ViewAtmosphereVolume
 {
@@ -98,8 +98,8 @@ public:
 	void Observe();
 
 	/**
-	* @brief At the Prepass of a frame whose adopted revision runs the shared volume: the frame's parameters, computed as
-	* ViewAtmosphere::Prepare and Render compute them, and the run it stages for the commit.
+	* @brief At the Prepass of a frame whose adopted revision runs the shared volume: the frame's parameters, and the run it stages
+	* for the commit.
 	*/
 	ViewAtmosphere::Parameters Stage();
 

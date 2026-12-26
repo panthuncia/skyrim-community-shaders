@@ -75,15 +75,12 @@ public:
 	/** @brief Collects all searchable ImageSpace settings for the search dropdown. */
 	std::vector<SearchResult> CollectSearchableSettings() const override;
 
-	/** @brief Writes the current widget settings into the game's TESImageSpace data struct. */
-	void SetImageSpaceValues();
+	/** @brief Writes the edits into the game's TESImageSpace data struct. */
+	void ApplyChanges(const Settings& edits) override;
 
 	/** @brief Reads the game's TESImageSpace data struct into the widget settings. */
 	void LoadImageSpaceValues();
 
 	/** @brief Initializes widget settings from the current game ImageSpace data. */
 	void LoadFromGameSettings();
-
-	/** @brief Applies the current settings to the game's ImageSpace form. */
-	void ApplyChanges() override;
 };

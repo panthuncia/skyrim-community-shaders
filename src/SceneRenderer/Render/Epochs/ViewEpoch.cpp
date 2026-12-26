@@ -117,36 +117,23 @@ namespace SceneRenderer
 
 		namespace
 		{
-			/** @brief Whether the view has a forward class map. Without one every forward draw is dropped and counted. */
-			bool HasViewClassMap(const ViewFrame& a_shape)
-			{
-				return !a_shape.forwardRanges.empty() && a_shape.indirect.classOf.size() <= a_shape.latchLayout.classMapWords;
-			}
-
-			/** @brief Writes the view's forward class map into its latch slot, which BuildDrawsCS uses to class each forward draw. */
-			void WriteViewClassMap(const ViewFrame& a_shape, std::string_view a_what, const org::RunRef& a_latchRun)
-			{
-				const auto& classOf = a_shape.indirect.classOf;
-				const auto& layout = a_shape.latchLayout;
-				if (!HasViewClassMap(a_shape))
-					return;
-				const std::uint32_t header[kClassHeaderWords] = { static_cast<std::uint32_t>(classOf.size()), 0, 0, 0 };
-				LatchWrite(*a_shape.latch, a_what, a_latchRun, layout.ClassMapOffset(), std::as_bytes(std::span(header)));
-				if (!classOf.empty())
-					LatchWrite(*a_shape.latch, a_what, a_latchRun, layout.ClassMapOffset() + kClassHeaderWords * 4, std::as_bytes(std::span(classOf)));
-			}
-
 			// Per view, the latch regions already holding the shape's maps and face tables. Render thread.
 			std::array<Draws::LatchRegionsHeld, Api::kMaxViewSets> viewShapeRegions;
 		}
 
-		std::uint32_t SetClassOf(const Lookups* a_lookups, const IndirectState& a_indirect, std::uint32_t a_slot)
+		namespace
 		{
-			// As ZGroupOf, the slot's lookup entry's set index's word.
-			if (!a_lookups || a_slot >= a_lookups->pipelines.size())
-				return kNoSetClass;
-			const auto setIndex = a_lookups->pipelines[a_slot].setIndex;
-			return setIndex != Lookups::kNone && setIndex < a_indirect.classOf.size() ? a_indirect.classOf[setIndex] : kNoSetClass;
+			/** @brief Whether the set version holds a pipeline for the slot. */
+			bool HasSetPipeline(const Lookups* a_lookups, const IndirectState& a_indirect, std::uint32_t a_slot)
+			{
+				if (!a_lookups || a_slot >= a_lookups->pipelines.size())
+					return false;
+				const auto setIndex = a_lookups->pipelines[a_slot].setIndex;
+				if (setIndex == Lookups::kNone || setIndex >= a_indirect.classOf.size())
+					return false;
+				const std::uint32_t setClass = a_indirect.classOf[setIndex];
+				return setClass != kNoSetClass && (setClass >> kSetClassShift) < a_indirect.classes.size();
+			}
 		}
 
 		void PlanViewBuckets(const ViewTraits& a_traits, const MainLayout& a_main, const Lookups* a_lookups, const IndirectState& a_indirect,
@@ -187,33 +174,10 @@ namespace SceneRenderer
 				a_out.map[p] = bucket;
 			}
 			a_out.draws = org::services::LayOutBuckets(std::span(a_out.buckets));
-			// The forward range gets one device-generated call per state class. Each class's entry holds every draw its forward
-			// slots can produce, staged then sorted, in two halves after the buckets' ranges.
-			a_out.forwardRanges.clear();
-			std::vector<std::uint32_t> capacity(a_indirect.classes.size(), 0u);
-			std::uint64_t forward = 0;
-			for (std::uint32_t p = 0; p < slots && p < a_forwardSlots.size(); ++p) {
-				if (!a_forwardSlots[p] || a_out.map[p] != kNoBucket)
-					continue;
-				const std::uint32_t setClass = SetClassOf(a_lookups, a_indirect, p);
-				if (setClass == kNoSetClass || (setClass >> kSetClassShift) >= capacity.size())
-					continue;  // no pipeline in the set version, so none of its draws is the view's
-				a_out.map[p] = kViewForwardBucket | static_cast<std::uint32_t>(a_out.buckets.size());
-				const std::uint32_t slotCapacity = p < a_main.slotCapacity.size() ? a_main.slotCapacity[p] : 0u;
-				capacity[setClass >> kSetClassShift] += slotCapacity;
-				forward += slotCapacity;
-			}
-			if (forward) {
-				a_out.forwardRanges.resize(capacity.size());
-				for (std::size_t c = 0; c < capacity.size(); ++c) {
-					a_out.forwardRanges[c] = { a_out.draws, capacity[c] };
-					a_out.draws += 2 * capacity[c];
-				}
-			} else {
-				for (auto& word : a_out.map)
-					if (word != kNoBucket && (word & kViewForwardBucket))
-						word = kNoBucket;
-			}
+			a_out.forward = false;
+			for (std::uint32_t p = 0; p < slots && p < a_forwardSlots.size() && !a_out.forward; ++p)
+				a_out.forward = a_forwardSlots[p] && a_out.map[p] == kNoBucket && p < a_main.slotCapacity.size() && a_main.slotCapacity[p] &&
+				                HasSetPipeline(a_lookups, a_indirect, p);
 		}
 
 		std::shared_ptr<ViewFrame> MakeViewShape(const ViewResources& a_resources, const ViewShapeInputs& a_in)
@@ -231,8 +195,7 @@ namespace SceneRenderer
 			frame->depthRange = a_in.depthRange;
 			frame->sequenceDraws = a_in.sequenceDraws;
 			frame->buckets = a_in.plan.buckets;
-			frame->forwardRanges = a_in.plan.forwardRanges;
-			frame->forwardEntry = static_cast<std::uint32_t>(a_in.plan.buckets.size());
+			frame->forward = a_in.plan.forward;
 			frame->latchLayout = latches.layout;
 			frame->map = std::make_shared<const std::vector<std::uint32_t>>(a_in.plan.map);
 			frame->pyramid = a_in.pyramid;
@@ -269,7 +232,7 @@ namespace SceneRenderer
 			fromZeros.latch = latches.zeros;
 			fromZeros.fixed = true;
 			fromZeros.copies.push_back({ a_resources.count.get(), 0, static_cast<std::uint32_t>(sizeof(kZeroCounts)), 0 });
-			const auto bucketBytes = static_cast<std::uint32_t>(std::max<std::size_t>(frame->buckets.size() + frame->forwardRanges.size(), 1) * sizeof(std::uint32_t));
+			const auto bucketBytes = static_cast<std::uint32_t>(std::max<std::size_t>(frame->buckets.size(), 1) * sizeof(std::uint32_t));
 			for (std::uint32_t f = 0; f < traits.faces; ++f) {
 				const std::uint32_t face = latches.layout.FaceOffset(f);
 				fromZeros.copies.push_back({ a_resources.bucketCounts->Key(), 0, bucketBytes, std::uint64_t(f) * latches.layout.buckets * 4 });
@@ -358,9 +321,7 @@ namespace SceneRenderer
 		TracyCZoneValue(mapsZone, slots);
 		if (!Draws::LatchRegionsHeld::Hold(held, 0)) {
 			WriteBucketMap(latchBlock, labels.map, latchRun, layout.MapOffset(), map, slots);
-			WriteViewClassMap(a_shape, labels.map, latchRun);
 		}
-		const bool classMap = HasViewClassMap(a_shape);
 		TracyCZoneEnd(mapsZone);
 		TracyCZoneN(facesZone, "CS.DCLF.View.Faces", true);
 		const std::uint32_t frameNumber = Scene::FrameView::Get().SceneStep();
@@ -387,16 +348,12 @@ namespace SceneRenderer
 		}
 		for (std::uint32_t f = 0; f < traits.faces; ++f) {
 			const auto& face = f < a_faces.size() ? a_faces[f] : kNotDrawn;
-			// The face's bucket table, then one forward entry per state class.
+			// The face's bucket table.
 			if (!Draws::LatchRegionsHeld::Hold(held, 1 + f)) {
 				table.clear();
 				for (const auto& bucket : a_shape.buckets) {
 					table.push_back(f * a_shape.sequenceDraws + bucket.first);
 					table.push_back(bucket.capacity);
-				}
-				for (const auto& range : a_shape.forwardRanges) {
-					table.push_back(f * a_shape.sequenceDraws + range.first);
-					table.push_back(range.capacity);
 				}
 				if (!table.empty())
 					LatchWrite(latchBlock, labels.tables, latchRun, layout.TableOffset(f), std::as_bytes(std::span(table)));
@@ -424,7 +381,6 @@ namespace SceneRenderer
 			ApplyViewCullShape(face.cull, latch);
 			latch.bucketMapOffset = region + layout.MapOffset();
 			latch.bucketTableOffset = region + layout.TableOffset(f);
-			latch.classMapOffset = classMap ? region + layout.ClassMapOffset() : 0u;
 			if (TakesShadowVolumes(traits)) {
 				latch.localShadowOffset = region + layout.ShadowVolumeOffset();
 				latch.lightContextsIndex = CullBindingIndex(Api::CullBindingSlot::LightContexts, *scene, frameNumber, Adopted());
@@ -432,13 +388,13 @@ namespace SceneRenderer
 			}
 			if (pyramid) {
 				// The face's layer, and the camera that drew it last if that build can guide this frame's first pass.
-				const std::uint32_t slot = std::min(face.slot != ~0u ? face.slot : f, pyramid->layout.layers - 1);
+				const std::uint32_t slot = std::min(f, pyramid->layout.layers - 1);
 				auto& history = pyramid->history[slot];
 				latch.phaseTwoBucketTableOffset = region + layout.TableOffset(f, 1);
 				latch.hzbUvScalePacked = hzbUvScale;
 				latch.faceSlot = slot;
 				latch.retestCapacity = kViewRetestCapacity;
-				if (face.drawn && face.historyValid && history.valid) {
+				if (face.drawn && history.valid) {
 					GpuFaceRecord record{};
 					std::memcpy(record.viewProj, history.viewProj.data(), sizeof(record.viewProj));
 					std::memcpy(record.eye, history.eye.data(), sizeof(record.eye));
@@ -494,9 +450,7 @@ namespace SceneRenderer
 			const auto shared = SharedDataBlock(), feature = FeatureDataBlock();
 			const std::uint32_t psMask = (1u << kPerFrameVertexRegister) | (shared.empty() ? 0u : 1u << kSharedDataRegister) | (feature.empty() ? 0u : 1u << kFeatureDataRegister);
 			const std::uint32_t vsMask = (1u << kPerFrameVertexRegister) | (1u << kFrameFogRegister) | (psMask & kStageSharedBlocks);
-			auto& textures = DCLF::GpuTextures::Get();
-			const std::uint32_t nullIndex = textures.NullIndex() != kInvalidIndex ? textures.NullIndex() : 0u;
-			const DrawBindings record = FrameRecordOf(own->frameConstantsAddress, own->frameConstantsRef, *own->frameBlocks, vsMask, psMask, state.frameTextures, nullIndex, *InstalledPayload(),
+			const DrawBindings record = FrameRecordOf(own->frameConstantsAddress, own->frameConstantsRef, *own->frameBlocks, vsMask, psMask, state.frameTextures, *InstalledPayload(),
 				{ FrameValues::Get().PlacementsIndex(), FrameValues::Get().PalettesIndex(), FrameValues::Get().ShadingIndex() }, adopted, *scene, frameNumber);
 			// A record per face, each naming its face's camera block at VS and PS b12.
 			std::array<DrawBindings, kMaxViewFaces> records;
@@ -518,7 +472,7 @@ namespace SceneRenderer
 			// Frame texture registers left null, for the view's report.
 			state.nullTextures = {};
 			for (std::uint32_t t = kPixelTextureSlots; t < kTextureRegisters; ++t)
-				if (record.textures[t] == nullIndex)
+				if (record.textures[t] == FrameNullIndex(t))
 					state.nullTextures[t / 64] |= 1ull << (t % 64);
 		}
 		return drawn;

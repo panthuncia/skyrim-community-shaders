@@ -1,14 +1,3 @@
-// The pixel stage (EnginePorts/ImageSpace): t0-t1 and s0-s1 from the heap, the shared constants, and PerGeometry from the
-// engine-constants capture through the pass's latch. The vertex stage is the graph's fullscreen triangle.
-#define ORG_SHARED_CONSTANTS
-// FrameBuffer is the PerFrame the engine's draw had bound (captured with PerGeometry), not CS's shared snapshot.
-#define ORG_SHARED_FRAMEBUFFER_AT PerGeometryAt
-#include "Common/OrgEngineConstants.hlsli"
-#include "Common/OrgResources.hlsli"
-#define ISSILCOMPOSITE_ORG_RESOURCES(X) X(SHARED, ConstantBuffer, Shared, 0) X(SRV, Texture2D<float4>, sourceTex, 0) X(SRV, Texture2D<float4>, IndLightingTex, 1) X(SAMPLER, SamplerState, sourceSampler, 0) X(SAMPLER, SamplerState, IndLightingSampler, 1) X(LATCH, OrgEngineConstantsAt, PerGeometryAt, 2)
-ORG_PUSH_BLOCK(ISSILCOMPOSITE_ORG_RESOURCES(ORG_HANDLE))
-ISSILCOMPOSITE_ORG_RESOURCES(ORG_RESOURCE)
-
 #include "Common/DummyVSTexCoord.hlsl"
 #include "Common/FrameBuffer.hlsli"
 
@@ -20,6 +9,11 @@ struct PS_OUTPUT
 };
 
 #if defined(PSHADER)
+SamplerState sourceSampler : register(s0);
+SamplerState IndLightingSampler : register(s1);
+
+Texture2D<float4> sourceTex : register(t0);
+Texture2D<float4> IndLightingTex : register(t1);
 
 PS_OUTPUT main(PS_INPUT input)
 {

@@ -30,7 +30,7 @@ namespace DCLF::Portals
 		std::array<float, 4> walkSphere{}, walkPlane{};
 		bool strict = false, bothSides = true;
 		std::vector<std::uint32_t> programs;
-		// The walk's graph rooms (PortalViews::ProgramOf), null without a graph.
+		// The walk's graph rooms (PortalViews::ProgramsOf), null without a graph.
 		std::shared_ptr<const RoomIndex> rooms;
 		// The main walk's portal shared nodes, each to its program (after the rooms' programs). Null in a light's context.
 		std::shared_ptr<const RoomIndex> sharedPrograms;
@@ -45,13 +45,6 @@ namespace DCLF::Portals
 		std::vector<const void*> sharedNodes;
 	};
 	using ContextHold = std::shared_ptr<const Context>;
-
-	/** @brief Independent room identity; a graph replacement invalidates it even if its numeric room index is reused. */
-	struct Room
-	{
-		std::uint64_t generation = 0;
-		std::uint32_t index = 0;  // 0: unbound, otherwise graph room index + 1
-	};
 
 	/** @brief GPU query ABI: one stable destination, independent of its temporary position in a program bucket. */
 	struct Query

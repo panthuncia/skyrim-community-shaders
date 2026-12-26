@@ -16,7 +16,6 @@
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "HangWatchdog.h"
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/GpuLoadPass.h"
 #include "RenderGraph/GpuTimingSource.h"
 #include "ShaderTools/LegacyGraphicsCompatibility.h"
 #include "StallProbe.h"
@@ -49,7 +48,6 @@
 #include "CSEditor/SceneManager/WeatherTransition.h"
 #include "EnginePorts/Bink/Bink.h"
 #include "EnginePorts/Buffers/EngineBuffers.h"
-#include "EnginePorts/LoadingScreen/LoadingScreen.h"
 #include "Features/DrawcallLimitFix.h"
 #include "Features/Effects11.h"
 #include "Features/ExtendedHorizon.h"
@@ -66,12 +64,11 @@
 #include "Features/Skin.h"
 #include "Features/SkySync.h"
 #include "Features/Upscaling.h"
-#include "Features/Upscaling/FramePresenter.h"
+#include "Features/Upscaling/NativePresenter.h"
 #include "Features/Upscaling/Streamline.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Snapshot/Publication.h"
-#include "TextureStreaming/Streamer.h"
 #include "Utils/FrameTiming.h"
 #include "Utils/ImportCallSites.h"
 #include "Vram/BlockTrim.h"
@@ -195,8 +192,8 @@ struct BSShader_LoadShaders
 		// The shadow, occlusion and refraction techniques DCLF composes, which the engine never loads (ShaderPrograms::PrecompileDerivedStages).
 		if (shader->shaderType.get() == RE::BSShader::Type::Utility)
 			DrawcallLimitFix::PrecompileDerivedStages(*shader);
-		if ((shaderCache->IsDiskCache() && !shaderCache->backgroundCompilation) || shaderCache->IsDump()) {
-			if (shaderCache->IsDiskCache() && !shaderCache->backgroundCompilation) {
+		if (csPrecompiles || shaderCache->IsDump()) {
+			if (csPrecompiles) {
 				Feature::ForEachLoadedFeature("GenerateShaderPermutations", [shader](Feature* feature) {
 					feature->GenerateShaderPermutations(shader);
 				});
@@ -371,7 +368,7 @@ struct IDXGISwapChain_Present
 	/**
 	* @brief The render side's frame end: the UI stage, DCLF's frame end, the present, the seal, pacing, metrics, the features' Reset.
 	* It reads only the adopted snapshot, CS's frame and render-owned state (the live-read
-	* detector's Half::FrameEnd scope), so the render thread can call it. Today on the thread that presents.
+	* detector's Half::FrameEnd scope), so the render thread can call it. On the thread that presents.
 	*/
 	static HRESULT RenderFrameEnd(IDXGISwapChain* This, UINT SyncInterval, UINT Flags)
 	{
@@ -387,6 +384,7 @@ struct IDXGISwapChain_Present
 
 		ZoneScopedN("CS.Present");
 		const Snapshot::EngineReads::RenderHalfScope half(Snapshot::EngineReads::Half::FrameEnd);
+#ifdef TRACY_ENABLE
 		{
 			// Instrumentation: the render thread's CPU time over the last Present-to-Present period (its thread cycles at the TSC's
 			// rate against the wall clock), plotted for Tracy. Less than the period means the thread slept or waited in it.
@@ -400,23 +398,23 @@ struct IDXGISwapChain_Present
 			QueryPerformanceCounter(&qpc);
 			QueryPerformanceFrequency(&freq);
 			if (lastTsc && tsc > lastTsc) {
-				[[maybe_unused]] const double wallMs = static_cast<double>(qpc.QuadPart - lastQpc.QuadPart) * 1000.0 / static_cast<double>(freq.QuadPart);
+				const double wallMs = static_cast<double>(qpc.QuadPart - lastQpc.QuadPart) * 1000.0 / static_cast<double>(freq.QuadPart);
 				TracyPlot("CS.RenderThread.CpuMs", wallMs * static_cast<double>(cycles - lastCycles) / static_cast<double>(tsc - lastTsc));
 			}
 			lastCycles = cycles;
 			lastTsc = tsc;
 			lastQpc = qpc;
 		}
+#endif
 		{
 			ZoneScopedN("CS.Present.Begin");
 			GpuTimingSource::OnPresent();
 			HangWatchdog::OnPresent();
-			GpuLoadPass::OnPresent();
 		}
 
-		// DLSS-G on Vulkan requires SyncInterval 0.
 		{
 			auto& up = globals::features::upscaling;
+			up.PublishPacing();
 			if (up.loaded) {
 				const bool dlssgActive = up.IsFrameGenerationActive() &&
 				                         up.GetFrameGenMethod() == Upscaling::FrameGenMethod::kDLSSG;
@@ -442,7 +440,7 @@ struct IDXGISwapChain_Present
 		// The frame's end, once a frame, after the UI stage's commit (in the present below; after the chain when it did not present): what
 		// DCLF does before the present (its features' Reset, EndFrame, runs after it), then the render graph's service point
 		// (RenderGraphRuntime::ServiceFrameEnd).
-		auto& presenter = FrameGen::ActivePresenter();
+		auto& presenter = FrameGen::NativePresenter::Get();
 		bool frameEndQueued = false;
 		const auto queueFrameEnd = [&] {
 			if (std::exchange(frameEndQueued, true))
@@ -456,10 +454,9 @@ struct IDXGISwapChain_Present
 		// The frame's end, then a_present. HDR Display's deferred composite runs it at its own present, after HDR output.
 		const auto frameEnd = [&](IDXGISwapChain* sc, UINT si, UINT f, const PresentFn& a_present) -> HRESULT {
 			ZoneScopedN("CS.Present.NativeWait");
-			// The UI stage's commit point: just before the present. With the UI stage the capture point comes first, so
-			// a screenshot is a pass of the stage (its Capture step, after the overlay).
-			if (FrameAnchors::HeldByStage(FrameAnchors::Anchor::Capture))
-				globals::features::screenshotFeature.ProcessCaptureRequest();
+			// The UI stage's commit point: just before the present. The capture point comes first, so a screenshot is a pass of the
+			// stage (its Capture step, after the overlay).
+			globals::features::screenshotFeature.ProcessCaptureRequest();
 			(void)FrameAnchors::TapPoint(RenderGraph::Frame::SegmentId::Ui);
 			// The UI stage commits before the present (BeforeGpuWork).
 			FrameAnchors::BeforeGpuWork("the present");
@@ -529,7 +526,7 @@ struct IDXGISwapChain_Present
 		// What the graph submitted before the present is on its way to the device: the points a mid-frame producer may wait for.
 		if (presentSucceeded)
 			RenderGraphRuntime::Get().SealPresented();
-		// CS_ORG_ENGINE_CONSTANTS=1: every anchor of the frame has run, so the frame's captured constants can retire.
+		// Every anchor of the frame has run, so the frame's captured constants can retire.
 		RenderGraph::Engine::Constants::EndFrame();
 		// The dynamic ring's full chunks of the ended frame go back, outside every stage's window, and the buffer census logs.
 		RenderGraph::Engine::Buffers::EndFrame();
@@ -542,40 +539,7 @@ struct IDXGISwapChain_Present
 			globals::features::performanceOverlay.UpdateMetrics();
 		}
 
-		// Ground-truth present rate. The overlay's numbers only exist while it is being drawn, so
-		// when the question is "why does the frame rate never exceed the refresh rate" there was
-		// nothing measured anywhere. This counts real presents through the hook, which is the
-		// rendered rate; multiply by the frame-generation multiplier for the displayed rate.
-		if (presentSucceeded) {
-			using clock = std::chrono::steady_clock;
-			static clock::time_point s_rateStart = clock::now();
-			static uint32_t s_rateFrames = 0u;
-			static std::uint64_t s_rateSnapshot = Snapshot::CurrentId();
-			++s_rateFrames;
-			const auto now = clock::now();
-			const double elapsed = std::chrono::duration<double>(now - s_rateStart).count();
-			if (elapsed >= 5.0) {
-				auto& up = globals::features::upscaling;
-				const uint32_t mult = streamline->GetFrameGenerationMultiplier();
-				const double rendered = double(s_rateFrames) / elapsed;
-				// Game updates: snapshot ids are one per update, so the id's advance counts the dropped ones too.
-				const std::uint64_t snapshot = Snapshot::CurrentId();
-				const double updates = double(snapshot - std::exchange(s_rateSnapshot, snapshot)) / elapsed;
-				// Report the generation multiplier, do not multiply by it. DLSSGState's
-				// numFramesActuallyPresented is a per-query count that alternates 1/2, so folding it
-				// into a "displayed" figure produced readings that looked like frame generation had
-				// stopped when it had not.
-				logger::info("[Perf] rendered {:.1f} fps | game {:.1f} updates/s | lastGenMultiplier={} | fg={} method={} syncInterval={}",
-					rendered, updates, mult,
-					up.IsFrameGenerationActive() ? "on" : "off",
-					up.GetFrameGenMethod() == Upscaling::FrameGenMethod::kDLSSG ? "DLSS-G" : "FSR-FG",
-					SyncInterval);
-				s_rateStart = now;
-				s_rateFrames = 0u;
-			}
-		}
-
-		// After Present (upstream #2354): frameCount and every feature's Reset (DCLF's EndFrame among them) belong to the frame just presented.
+		// After Present: frameCount and every feature's Reset (DCLF's EndFrame among them) belong to the frame just presented.
 		{
 			ZoneScopedN("CS.Present.Reset");
 			FrameTiming::RegisterThread(FrameTiming::Thread::Render);
@@ -708,6 +672,8 @@ struct ID3D11Device_CreateVertexShader
 {
 	static HRESULT thunk(ID3D11Device* This, const void* pShaderBytecode, SIZE_T BytecodeLength, ID3D11ClassLinkage* pClassLinkage, ID3D11VertexShader** ppVertexShader)
 	{
+		// The handle judges the plugin that called, not this detour (ForeignDraws).
+		const RenderGraph::Engine::Tripwire::ForeignDraws::OuterCaller outer(_ReturnAddress());
 		HRESULT hr = func(This, pShaderBytecode, BytecodeLength, pClassLinkage, ppVertexShader);
 
 		if (SUCCEEDED(hr))
@@ -722,6 +688,8 @@ struct ID3D11Device_CreatePixelShader
 {
 	static HRESULT STDMETHODCALLTYPE thunk(ID3D11Device* This, const void* pShaderBytecode, SIZE_T BytecodeLength, ID3D11ClassLinkage* pClassLinkage, ID3D11PixelShader** ppPixelShader)
 	{
+		// The handle judges the plugin that called, not this detour (ForeignDraws).
+		const RenderGraph::Engine::Tripwire::ForeignDraws::OuterCaller outer(_ReturnAddress());
 		HRESULT hr = func(This, pShaderBytecode, BytecodeLength, pClassLinkage, ppPixelShader);
 
 		if (SUCCEEDED(hr))
@@ -818,13 +786,12 @@ struct BSInputDeviceManager_PollInputDevices
 	{
 		{
 			auto& upscaling = globals::features::upscaling;
-			const bool wantReflex = upscaling.GetEffectiveReflex();
+			const auto pacing = upscaling.PublishedPacing();
+			const bool wantReflex = pacing.reflex;
 			// One limiter: the cap the engine's lock or SSE Display Tweaks would apply after the record is Reflex's too, in
 			// rendered frames. DLSS-G's limit is on the presented cadence (GetRenderedFrameRateLimit), so it is multiplied there.
-			double externalFpsLimit = ExternalLimits::RenderedFrameRateLimit();
-			if (externalFpsLimit > 0.0 && upscaling.IsFrameGenerationActive() && upscaling.GetFrameGenMethod() == Upscaling::FrameGenMethod::kDLSSG)
-				externalFpsLimit *= static_cast<double>(std::max(1u, Streamline::GetSingleton()->GetFrameGenerationMultiplier()));
-			const double renderedFpsLimit = ExternalLimits::Tighter(upscaling.GetRenderedFrameRateLimit(), externalFpsLimit);
+			const double externalFpsLimit = ExternalLimits::RenderedFrameRateLimit() * pacing.externalLimitFactor;
+			const double renderedFpsLimit = ExternalLimits::Tighter(pacing.renderedLimit, externalFpsLimit);
 			// Reflex takes the cap even when its low-latency mode is off. The frame limiter is independent of the mode
 			// (sl_reflex.h: "it can even be used with mode == ReflexMode::eOff"), and it sleeps in the render loop before
 			// simulation. A limiter that waits after the present paces nothing, and a second one beside it causes spikes.
@@ -869,6 +836,8 @@ struct BSInputDeviceManager_PollInputDevices
 			constexpr RE::InputEvent* const dummy[] = { nullptr };
 			func(a_dispatcher, dummy);
 			CameraLatency::LateLook::OnPollLookOwner(true);
+			// The stick turns nothing while the menu has the input. Untold, the look would take all of its movement at the next poll.
+			CameraLatency::LateLook::OnPollDispatched(dummy);
 			return;
 		}
 
@@ -918,7 +887,7 @@ namespace Hooks
 			}
 
 			logger::info("Detouring virtual function tables");
-			// InstallSwapChainPresentHooks installs SwapChainPresentBottom (suppression) and OMSetBlendState first.
+			// InstallSwapChainPresentHooks installs SwapChainPresentBottom (suppression) first.
 			// IDXGISwapChain_Present is installed last so it sits above SwapChainPresentBottom and fires first of the two.
 			RenderGraph::Engine::Native::PluginPresents::BeforeHook(originalPresent);
 			HDRDisplay::InstallSwapChainPresentHooks(globals::d3d::swapChain, originalPresent);
@@ -1131,19 +1100,6 @@ namespace Hooks
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 
-	// kSHADOW_MASK: Community Shaders' render target modifications (ModifyRenderTarget: UAV bind).
-	struct CreateRenderTarget_ShadowMask
-	{
-		static void thunk(RE::BSGraphics::Renderer* This, RE::RENDER_TARGETS::RENDER_TARGET a_target, RE::BSGraphics::RenderTargetProperties* a_properties)
-		{
-			NativeHooks::Fired<CreateRenderTarget_ShadowMask>();
-			const auto saved = *a_properties;
-			globals::state->ModifyRenderTarget(a_target, *a_properties);
-			func(This, a_target, a_properties);
-			*a_properties = saved;
-		}
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
 	struct CreateRenderTarget_UnderwaterMask
 	{
 		static void thunk(RE::BSGraphics::Renderer* This, RE::RENDER_TARGETS::RENDER_TARGET a_target, RE::BSGraphics::RenderTargetProperties* a_properties)
@@ -1269,7 +1225,6 @@ namespace Hooks
 		stl::detour_thunk<BSShader_LoadShaders>(REL::RelocationID(101339, 108326));
 		NativeHooks::Reached<BSShader_LoadShaders>();
 
-		TextureStreaming::InstallGameHooks();
 		// The engine-on-graph subsystems' game hooks.
 		RenderGraph::Engine::InstallGameHooks();
 
@@ -1279,7 +1234,7 @@ namespace Hooks
 		logger::info("Hooking WndProcHandler");
 		stl::write_thunk_call<RegisterClassA_Hook, 6>(REL::VariantID(75591, 77226, 0xDC4B90).address() + REL::VariantOffset(0x8E, 0x15C, 0x99).offset());
 		// The call is at +0xA5 on AE 1.6.1170 and 1.7.104 (where the function it calls has a new Address Library id, 524254).
-		if (!REL::Module::IsVR() && Util::Runtime::Gate("native window resize request", Util::Runtime::kAll)) {
+		if (Util::Runtime::Gate("native window resize request", Util::Runtime::kAll)) {
 			logger::info("Hooking WindowProc's window resize request (native: a snapshot event)");
 			stl::write_thunk_call<WindowProc_RequestWindowResize>(REL::RelocationID(35635, 36649).address() + REL::Relocate(0xA1, 0xA5));
 		}
@@ -1297,23 +1252,13 @@ namespace Hooks
 		stl::write_thunk_call<CreateRenderTarget_MotionVectors>(REL::RelocationID(100458, 107175).address() + REL::Relocate(0x4F0, 0x4EF));
 
 		stl::write_thunk_call<CreateRenderTarget_RefractionNormals>(REL::RelocationID(100458, 107175).address() + REL::Relocate(0x503, 0x502));
-		{
-			// The call creating kSHADOW_MASK: `lea edx, [rdi + 0x12]`, `lea rcx, [the manager]`, then the call (verified on AE; SE's offset assumed one past, as the
-			// refraction normals' call is). Skipped, logged, when the bytes are not that.
-			const std::uintptr_t call = REL::RelocationID(100458, 107175).address() + REL::Relocate(0x555, 0x554);
-			const auto* bytes = reinterpret_cast<const std::uint8_t*>(call);
-			if (bytes[-10] == 0x8D && bytes[-9] == 0x57 && bytes[-8] == 0x12 && bytes[0] == 0xE8)
-				stl::write_thunk_call<CreateRenderTarget_ShadowMask>(call);
-			else
-				logger::warn("BSShaderRenderTargets::Create: the kSHADOW_MASK call is not where expected; the shadow mask stays without UAV access");
-		}
 		stl::write_thunk_call<CreateRenderTarget_UnderwaterMask>(REL::RelocationID(100458, 107175).address() + REL::Relocate(0xB19, 0xB19));
 
 		stl::write_thunk_call<CreateDepthStencil_PrecipitationMask>(REL::RelocationID(100458, 107175).address() + REL::Relocate(0x1245, 0x123B));
 		stl::write_thunk_call<CreateCubemapRenderTarget_Reflections>(REL::RelocationID(100458, 107175).address() + REL::Relocate(0xA25, 0xA25));
 		stl::write_thunk_call<CreateDepthStencil_Reflections>(REL::RelocationID(100458, 107175).address() + REL::Relocate(0xA59, 0xA59));
 		NativeHooks::Reached<CreateRenderTarget_Main, CreateRenderTarget_Snow, CreateRenderTarget_SnowSwap, CreateRenderTarget_Normals, CreateRenderTarget_NormalsSwap,
-			CreateRenderTarget_MotionVectors, CreateRenderTarget_RefractionNormals, CreateRenderTarget_ShadowMask, CreateRenderTarget_UnderwaterMask,
+			CreateRenderTarget_MotionVectors, CreateRenderTarget_RefractionNormals, CreateRenderTarget_UnderwaterMask,
 			CreateDepthStencil_PrecipitationMask, CreateCubemapRenderTarget_Reflections, CreateDepthStencil_Reflections>();
 
 		stl::write_thunk_call<Main_Update>(REL::RelocationID(35551, 36544).address() + REL::Relocate(0x11F, 0x160));

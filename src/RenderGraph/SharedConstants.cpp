@@ -41,6 +41,9 @@ namespace SharedConstants
 
 		constexpr std::uint32_t Align256(std::uint32_t a_bytes) { return (a_bytes + 255u) & ~255u; }
 
+		// One upload point per step of a declared segment, each with its own latch block. A step past the last would read another's values.
+		constexpr auto kUploadPoints = static_cast<std::uint32_t>(RenderGraph::Frame::Recipes::Table::kMaxSteps);
+
 		using PointBuffers = std::array<std::shared_ptr<org::Buffer>, kBlocks>;
 
 		struct Buffers

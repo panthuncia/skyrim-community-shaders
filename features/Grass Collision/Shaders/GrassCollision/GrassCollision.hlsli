@@ -10,10 +10,6 @@ namespace GrassCollision
 {
 	static float2 PosOffset;   // cell origin in camera space
 	static uint2 ArrayOrigin;  // xy: array origin (clipmap wrapping)
-	static int2 ValidMargin;
-	static float TimeDelta;
-	static uint BoundingBoxCount;
-	static float CameraHeightDelta;
 
 	const static uint TEXTURE_SIZE = 512;
 	const static float WORLD_SIZE = 4096;

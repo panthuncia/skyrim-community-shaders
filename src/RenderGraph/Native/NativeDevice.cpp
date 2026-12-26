@@ -127,8 +127,8 @@ namespace RenderGraph::Engine::Native
 		}
 
 		/**
-		 * @brief Enables what DXVK's device enabled, since the ports were written against it. That is every supported core feature
-		 * except robustBufferAccess and sparse binding, plus null descriptors and the graph's requested Vulkan 1.2 features.
+		 * @brief Enables the features CS's and other plugins' shaders may use: every supported core feature except
+		 * robustBufferAccess and sparse binding, plus null descriptors and the graph's requested Vulkan 1.2 features.
 		 */
 		struct FeatureHook
 		{
@@ -197,7 +197,7 @@ namespace RenderGraph::Engine::Native
 					info->pEnabledFeatures = &self->core;
 				}
 
-				// Enable every supported 1.1 to 1.3 feature, as DXVK does. DCLF needs drawIndirectCount.
+				// Enable every supported 1.1 to 1.3 feature. DCLF needs drawIndirectCount.
 				// Skip versions BasicRHI has no struct for, because the chain may hold single-feature structs and both together are invalid.
 				const auto orAll = [](void* a_into, const void* a_from, size_t a_size) {
 					auto* into = reinterpret_cast<VkBool32*>(static_cast<std::byte*>(a_into) + sizeof(VkBaseOutStructure));
@@ -319,8 +319,11 @@ namespace RenderGraph::Engine::Native
 		bool CreateBasicRhiDevice(IDXGIAdapter* a_adapter, std::shared_ptr<rhi::DevicePtr>& a_out, std::string& a_reason)
 		{
 			static rhi::DeviceCreateInfo::StreamlineHost streamlineHost{};
-			if (DXGI_ADAPTER_DESC described{}; a_adapter && SUCCEEDED(a_adapter->GetDesc(&described)))
-				g_adapterLuid = (static_cast<uint64_t>(static_cast<uint32_t>(described.AdapterLuid.HighPart)) << 32) | described.AdapterLuid.LowPart;
+			// The adapter the game's INI picked, at RendererData +0x00.
+			DXGI_ADAPTER_DESC adapter{};
+			const bool described = a_adapter && SUCCEEDED(a_adapter->GetDesc(&adapter));
+			if (described)
+				g_adapterLuid = (static_cast<uint64_t>(static_cast<uint32_t>(adapter.AdapterLuid.HighPart)) << 32) | adapter.AdapterLuid.LowPart;
 			// D3D12 too: Streamline's hardware check makes a Vulkan instance.
 			Util::VulkanLayers::SkipBlockedRtssLayer();
 			// After the adapter's LUID: DLSS-G loads only when this adapter has the hardware.
@@ -335,9 +338,7 @@ namespace RenderGraph::Engine::Native
 				// Pass names for RGP through AMD's driver extension. The AMD GPU capture's profile mode sets the switch.
 				options.debugLabels = Switches::On("CS_ORG_NATIVE_DEBUG_LABELS");
 				options.framesInFlight = RenderGraphRuntime::kGameFramesInFlight;
-				DXGI_ADAPTER_DESC adapter{};
-				if (a_adapter && SUCCEEDED(a_adapter->GetDesc(&adapter)))
-					options.adapterLuid = (static_cast<uint64_t>(static_cast<uint32_t>(adapter.AdapterLuid.HighPart)) << 32) | adapter.AdapterLuid.LowPart;
+				options.adapterLuid = g_adapterLuid;
 				options.streamlineHost = streamline ? &streamlineHost : nullptr;
 				if (!Engine::CreateD3D12Device(options, a_out, a_reason))
 					return false;
@@ -375,19 +376,15 @@ namespace RenderGraph::Engine::Native
 				ci.descriptorHeapCapacities.preferredResources = static_cast<uint32_t>(
 					std::clamp<std::uint64_t>(cap, ci.descriptorHeapCapacities.minResources, ci.descriptorHeapCapacities.preferredResources));
 			// A transfer family with one queue (the RX 9070 XT's) goes to ORG's uploader, and the graph's copies fold into the graphics
-			// queue, as on DXVK's device without a spare queue. Without a transfer-only family (RADV's default) the uploader gets a
-			// spare compute queue, or the only one, and the graph's compute passes then run on the graphics queue. DCLF's payload, view batches and frame values need the uploader's
+			// queue. Without a transfer-only family (RADV's default) the uploader gets a spare compute queue, or the only one, and the
+			// graph's compute passes then run on the graphics queue. DCLF's payload, view batches and frame values need the uploader's
 			// own queue; on the primary copy queue they wait for it forever and DCLF never draws.
 			ci.vulkanSpareSingleCopyQueue = true;
 			ci.vulkanCreateHooks = &hooks;
 			const auto pipelineCache = PipelineCache::PathFor(rhi::Backend::Vulkan);
 			ci.pipelineCachePath = pipelineCache.empty() ? nullptr : pipelineCache.c_str();
-			// Use the adapter the game's INI picked, at RendererData +0x00.
-			DXGI_ADAPTER_DESC adapter{};
-			if (a_adapter && SUCCEEDED(a_adapter->GetDesc(&adapter))) {
-				ci.adapterLuid = (static_cast<uint64_t>(static_cast<uint32_t>(adapter.AdapterLuid.HighPart)) << 32) | adapter.AdapterLuid.LowPart;
-				ci.requireAdapterLuid = true;
-			}
+			ci.adapterLuid = g_adapterLuid;
+			ci.requireAdapterLuid = described;
 			InstallGraphSwitches();
 			a_out = std::make_shared<rhi::DevicePtr>();
 			ci.streamlineHost = streamline ? &streamlineHost : nullptr;
@@ -526,14 +523,14 @@ namespace RenderGraph::Engine::Native
 				std::lock_guard guard(g_device->presentLock);
 				g_device->frameLatency = a_frames ? a_frames : 3;
 				(void)g_device->SetSwapchainLatency();
-				logger::info("[ORG native] the engine set the frame latency to {}", g_device->frameLatency);
+				logger::info("[ORG native] the engine set the frame latency to {}", g_device->frameLatency.load());
 				return S_OK;
 			}
 			HRESULT STDMETHODCALLTYPE GetMaximumFrameLatency(UINT* a_frames) override
 			{
 				if (!a_frames)
 					return E_POINTER;
-				*a_frames = g_device ? g_device->frameLatency : 3;
+				*a_frames = g_device ? g_device->frameLatency.load() : 3;
 				return S_OK;
 			}
 
@@ -662,7 +659,8 @@ namespace RenderGraph::Engine::Native
 		// The presenter owns the swap chain from here.
 		if (!state->MakePresenter(std::move(swapchain), state->width, state->height, state->bufferCount))
 			Fail("the native swap chain", "the present's timeline could not be made");
-		(void)ConfigureSwapchain(state->presenter->Swapchain().Get(), { .hdr = false, .maximumFrameLatency = state->frameLatency });
+		if (!state->SetSwapchainLatency())
+			logger::error("[ORG native] the swap chain refused its frame latency");
 		state->PublishPresentation(0, false);
 		state->framePresentation = state->adoptedPresentation;
 		g_device = state;
@@ -736,10 +734,16 @@ namespace RenderGraph::Engine::Native
 	std::string DescribePresentation()
 	{
 		auto* device = g_device;
-		if (!device || !device->presenter || !device->presenter->Swapchain() || !OnD3D12())
+		if (!device || !device->presenter || !OnD3D12())
 			return {};
 		std::string text = fmt::format("presents {} queued, {} done", device->queuedPresents.load(std::memory_order_relaxed),
 			device->donePresents.load(std::memory_order_relaxed));
+		// Not waited for: a present that hangs keeps the lock, and the watchdog has a report to write.
+		const std::unique_lock guard(device->presentLock, std::try_to_lock);
+		if (!guard)
+			return text + ", a present or a swap chain change is running";
+		if (!device->presenter->Swapchain())
+			return text;
 		rhi::D3D12SwapchainInfo info{};
 		if (!rhi::QueryNativeSwapchain(device->presenter->Swapchain().Get(), rhi::RHI_IID_D3D12_SWAPCHAIN, &info, sizeof(info)))
 			return text;
@@ -768,6 +772,15 @@ namespace RenderGraph::Engine::Native
 	uint64_t AdapterLuid()
 	{
 		return g_adapterLuid;
+	}
+
+	uint64_t AdapterDriverVersion()
+	{
+		LARGE_INTEGER version{};
+		// The one interface DXGI answers with the driver's version for.
+		if (!g_device || !g_device->adapter || FAILED(g_device->adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &version)))
+			return 0;
+		return static_cast<uint64_t>(version.QuadPart);
 	}
 
 	HWND Window()

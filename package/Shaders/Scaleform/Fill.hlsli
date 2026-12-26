@@ -19,13 +19,8 @@ ORG_PUSH_BLOCK(
 	uint RecordOffset;   // bytes: this draw's ScaleformFillDraw
 	uint Texture0Index;  // Texture2D<float4>: stage 0 (t0)
 	uint Texture1Index;  // stage 1 (t1)
-	uint Texture2Index;  // stage 2 (t2, YUV only)
-	uint Texture3Index;  // stage 3 (t3, YUV only)
-	uint Sampler0Index;  // SamplerState: stage 0's (s0)
-	uint Sampler1Index;  // s1
-	uint Sampler2Index;  // s2
-	uint Sampler3Index;  // s3
-	uint2 PushPadding;)
+	uint Sampler0Index;  // SamplerState: stage 0's (s0), which every texture is read with
+	uint3 PushPadding;)
 
 /** @brief One draw: the game renderer's VSConstants and PSConstants, then where its vertices are. Packed as a cbuffer. */
 struct ScaleformFillDraw

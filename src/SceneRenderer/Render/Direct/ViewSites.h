@@ -29,7 +29,7 @@ namespace SceneRenderer::Direct
 		std::uint32_t family = 0;  // Api::DrawFamily
 		std::uint32_t face = 0;
 		RenderGraph::BufferRef row;
-		rhi::ResourceHandle list{};  // the adopted set's version, culled in the site's pre-work
+		rhi::ResourceHandle list{};  // the adopted set's version, culled when the site opens
 		rhi::PipelineHandle pipeline{};
 		rhi::CommandSignatureHandle signature{};
 	};
@@ -58,8 +58,8 @@ namespace SceneRenderer::Direct::detail
 	struct SiteRun;
 
 	/**
-	 * @brief Render thread, after NewRun and before the depth run's pre-work and culls: attaches the hosted views this depth
+	 * @brief Render thread, after NewRun and before the depth run's culls: attaches the hosted views this depth
 	 * commit committed to the run, so their copies, face culls and draws ride along with it.
 	 */
-	void AttachHostedViews(FrameSlot& a_slot, SiteRun& a_depth, Draws::RevisionShapes& a_shapes);
+	void AttachHostedViews(FrameSlot& a_slot, SiteRun& a_depth);
 }

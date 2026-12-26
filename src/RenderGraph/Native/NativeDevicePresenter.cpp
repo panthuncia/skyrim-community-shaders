@@ -42,7 +42,18 @@ namespace FrameGen
 		// Ready while no replacement is in flight, so the frame's inputs match what it presents into. A revision asks for one at
 		// a frame's Begin and is adopted with its result.
 		surface.ready = state.serial == RequestedSerial();
+		surface.resizing = device->resizesDone.load(std::memory_order_acquire) != device->resizesAsked.load(std::memory_order_acquire);
 		return surface;
+	}
+
+	PresentationChange NativePresenter::Prepare(const PresentationConfig& a_wanted, const PresentationConfig& a_asked, const char* a_reason)
+	{
+		if (a_wanted.method == Method::kNone && a_asked.method == Method::kNone)
+			return { 0, true };
+		if (!NativeDevice::g_device)
+			stl::report_and_fail("Community Shaders: a frame revision changes the presentation before the native device exists");
+		RequestConfig(a_wanted, a_reason);
+		return { RequestedSerial(), false };
 	}
 
 	void NativePresenter::Adopt(const PresentationConfig& a_config, const PresentationChange& a_change)
@@ -75,8 +86,8 @@ namespace FrameGen
 		logger::info("[FrameGen] native presentation requested ({})", a_reason ? a_reason : "no reason given");
 		if (!NativeDevice::g_device)
 			return;
-		NativeDevice::RunPresentationLeaving();
-		const uint64_t serial = NextRequest();
+		Streamline::GetSingleton()->TurnDLSSGOffBeforeSwapchainChange();
+		const uint64_t serial = requested.fetch_add(1, std::memory_order_acq_rel) + 1;
 		logger::info("[ORG native] presentation request {}: {}; the submission thread replaces the swap chain", serial, std::format("{}", a_config));
 		// After the presents queued so far. The latest request wins, so a superseded one does nothing.
 		RenderGraphRuntime::Get().QueueOnSubmitThread([a_config, serial] {
@@ -86,24 +97,6 @@ namespace FrameGen
 			std::lock_guard guard(device->presentLock);
 			device->ReplacePresentation(a_config, serial);
 		});
-	}
-
-	uint64_t NativePresenter::Replace(const PresentationConfig& a_config, const char* a_reason)
-	{
-		RequestConfig(a_config, a_reason);
-		return NativeDevice::g_device ? RequestedSerial() : 0;
-	}
-
-	void NativePresenter::SetTornDown(TornDownStep a_tornDown)
-	{
-		// Also for replacements other callers ask for (HDR's colour space), so a pending unload goes through them. A load waits for its own request.
-		StoreTornDown(std::move(a_tornDown));
-		auto* device = NativeDevice::g_device;
-		if (!device)
-			return;
-		// DLSS-G's mode goes off before every swap chain change, whoever asks for it: every request and the engine's ResizeBuffers.
-		std::lock_guard guard(device->presentationLock);
-		device->leaving = [] { Streamline::GetSingleton()->TurnDLSSGOffBeforeSwapchainChange(); };
 	}
 
 	void NativePresenter::HoldPresent()
@@ -124,19 +117,6 @@ namespace FrameGen
 			ZoneScopedN("CS.Native.HeldPresentPace");
 			(void)oldest.timeline.HostWait(oldest.submitted, 250);
 		}
-	}
-
-	void NativePresenter::SetColorSpace(bool a_hdr)
-	{
-		const auto* device = NativeDevice::g_device;
-		if (!device)
-			return;
-		const auto& presentation = device->framePresentation;
-		if (a_hdr == presentation.hdr10)
-			logger::info("[HDR] swap chain color space is {} (native, request {})", a_hdr ? "HDR10 (PQ/BT.2020)" : "SDR (sRGB)", presentation.serial);
-		else
-			logger::warn("[HDR] the frame renders {} but the swap chain is {} (native, request {})", a_hdr ? "HDR" : "SDR", presentation.hdr10 ? "HDR10" : "SDR",
-				presentation.serial);
 	}
 
 	std::optional<bool> NativePresenter::LayerVsync() const

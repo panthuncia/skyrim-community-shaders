@@ -373,7 +373,7 @@ void PerformanceOverlay::DrawStyledOverlay()
 
 	// Built every frame like the Classic layout, as A/B testing aggregates from them
 	// Only Analysis shows passes; timing them costs GPU time.
-	auto [mainRows, summaryRows] = BuildDrawCallRows(style == PerfOverlayStyle::Analysis && settings.ShowPassBreakdown);
+	auto [mainRows, summaryRows] = BuildDrawCallRows(style == PerfOverlayStyle::Analysis && settings.ShowPassBreakdown, state.smoothFrameTimeMs);
 
 	ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
 	if (!menu->IsOpen())
@@ -451,7 +451,7 @@ void PerformanceOverlay::DrawStyledOverlay()
 	ImGui::SetWindowFontScale(1.0f);
 	ImGui::PopStyleVar();  // ItemSpacing
 
-	DrawABTestSection(summaryRows);
+	DrawABTestSection();
 
 	ImGui::End();
 	ImGui::PopStyleVar(4);  // WindowMinSize, WindowPadding, WindowRounding, WindowBorderSize

@@ -8,8 +8,8 @@
 /**
 * @brief The scene path's rule on engine reads, and the gaps in it.
 *
-* Engine memory is read only inside a write hook, on the writer's thread, where the engine keeps the objects alive; everything
-* downstream reads CS's records. A value the records should hold and don't is a miss, counted here by kind.
+* Engine memory is read only inside a write hook, on the writer's thread, where the engine keeps the objects alive; everything downstream reads CS's
+* records. Only a miss's message (Describe) reads it elsewhere. A value the records should hold and don't is a miss, counted here by kind.
 */
 namespace RE
 {

@@ -1,7 +1,7 @@
 #pragma once
 
 // DCLF's extension API. A feature is a name plus an install function that registers the extension points it fills.
-// Api/ uses only Api/, standard and ORG types. The contexts its callbacks receive are defined by Core in SceneRenderer/Extensions/.
+// The contexts its callbacks receive are defined by Core in SceneRenderer/Extensions/.
 
 #include "SceneRenderer/Api/AncestorValues.h"
 #include "SceneRenderer/Api/ClassifyInputs.h"
@@ -135,7 +135,7 @@ namespace SceneRenderer::Api
 		virtual void RegisterHeldGroup(const HeldGroupContribution& a_group) = 0;
 		/** @brief Registers the one near twin. */
 		virtual void RegisterNearTwin(const NearTwinContribution& a_twin) = 0;
-		/** @brief Registers a deferred range. Each slot has one registration, with every field set. */
+		/** @brief Registers a deferred range. Each slot has one registration. */
 		virtual void RegisterDeferredRange(const DeferredRangeContribution& a_range) = 0;
 		/** @brief Registers the one second vertex stream. Its scene resources must be registered first. */
 		virtual void RegisterVertexStream(const VertexStreamContribution& a_stream) = 0;
@@ -162,7 +162,7 @@ namespace SceneRenderer::Api
 		/** @brief Registers a late pose under a unique name. */
 		virtual void RegisterLatePose(const LatePoseContribution& a_pose) = 0;
 		/** @brief Registers a shading field. Each field has one registration. */
-		virtual ShadingFieldId RegisterShadingField(const ShadingFieldContribution& a_field) = 0;
+		virtual void RegisterShadingField(const ShadingFieldContribution& a_field) = 0;
 		/** @brief Registers the one main cull input. Core's main cull reads a single walk. */
 		virtual void RegisterMainCullInput(const MainCullInputContribution& a_input) = 0;
 		/** @brief Registers a cull binding. Each slot has one binding. */

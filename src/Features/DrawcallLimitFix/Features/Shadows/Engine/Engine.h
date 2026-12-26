@@ -33,7 +33,7 @@ namespace DCLF::Features::Shadows::Engine
 	/**
 	 * @brief The thread that selects the casters, once DCLF listed their views: a_light's Render bookkeeping (each descriptor's target,
 	 * slice and light transform, its scene accumulate array let go). Returns the light's values with what its draws need: their views and
-	 * slice clears, and the state its last draw leaves. a_index advances as its Render would.
+	 * slice clears. a_index advances as its Render would.
 	 */
 	Native::ShadowLight PrepareLightMaps(RE::BSShadowLight& a_light, std::uint32_t& a_index);
 	/**
@@ -43,7 +43,7 @@ namespace DCLF::Features::Shadows::Engine
 	 */
 	bool DrawLightMaps(const Native::ShadowLight& a_light);
 	/**
-	 * @brief Render thread, in a native menu scene render: a_light's Render bookkeeping (each descriptor's target and slice, the slice's
+	 * @brief Render thread, in a menu scene render: a_light's Render bookkeeping (each descriptor's target and slice, the slice's
 	 * clear and its light transform), with no view captured and no camera state left behind. A frustum or paraboloid light only; the
 	 * caller draws the maps. a_index advances as its Render would.
 	 */

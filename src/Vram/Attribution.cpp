@@ -1,6 +1,8 @@
 #include "Vram/Attribution.h"
 
 #include "Feature.h"
+#include "RenderGraph/RenderGraphRuntime.h"
+#include "Utils/Format.h"
 
 #include <algorithm>
 #include <cctype>
@@ -11,14 +13,6 @@ namespace Vram
 {
 	namespace
 	{
-		std::string Lower(std::string_view a_text)
-		{
-			std::string out(a_text);
-			for (auto& c : out)
-				c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-			return out;
-		}
-
 		// Name prefixes that are not a feature's short name, by the owner they name.
 		const std::unordered_map<std::string, std::string>& Aliases()
 		{
@@ -49,11 +43,11 @@ namespace Vram
 		// subsystems: Main, Deferred, Menu, ...).
 		std::string Resolve(std::string_view a_prefix)
 		{
-			const std::string lower = Lower(a_prefix);
+			const std::string lower = Util::ToLower(std::string(a_prefix));
 			if (const auto alias = Aliases().find(lower); alias != Aliases().end())
 				return "CS/" + alias->second;
 			for (auto* feature : Feature::GetFeatureList())
-				if (Lower(feature->GetShortName()) == lower)
+				if (Util::ToLower(feature->GetShortName()) == lower)
 					return "CS/" + feature->GetShortName();
 			return "CS/" + std::string(a_prefix);
 		}
@@ -84,8 +78,10 @@ namespace Vram
 		}
 		if (!a_name.starts_with("cs."))
 			return {};
+		if (const char* feature = RenderGraphRuntime::FeatureOf(a_name))
+			return std::string("CS/") + feature;
 		const auto rest = a_name.substr(3);
-		const auto end = rest.find_first_of(".-");
+		const auto end = rest.find('.');
 		const auto prefix = rest.substr(0, end);
 		return prefix.empty() ? std::string() : Resolve(prefix);
 	}
@@ -93,7 +89,7 @@ namespace Vram
 	const char* GameTextureOwner(std::string_view a_path)
 	{
 		// "textures\landscape\dirt02.dds" (or "data\textures\...") -> "Game/Textures/landscape"
-		std::string path = Lower(a_path);
+		std::string path = Util::ToLower(std::string(a_path));
 		std::ranges::replace(path, '/', '\\');
 		for (std::string_view prefix : { "data\\", "textures\\" })
 			if (path.starts_with(prefix))

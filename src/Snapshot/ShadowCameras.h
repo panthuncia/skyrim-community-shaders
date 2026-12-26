@@ -98,9 +98,6 @@ namespace DCLF::ShadowCameras
 	 * @brief The frustum RenderShadowmap hands SetCameraData after its draw: grown from the port to the whole target for an orthographic
 	 * camera that is not a paraboloid's, and with top and bottom swapped. a_toTexture says whether it grew.
 	 */
-	RE::NiFrustum ShadowmapFrustum(const RE::NiCamera& a_camera, const std::array<std::int32_t, 4>& a_port, bool a_parabolic, std::uint32_t a_width,
-		std::uint32_t a_height, bool& a_toTexture);
-	/** @brief The same from a camera's frustum. */
 	RE::NiFrustum ShadowmapFrustum(const RE::NiFrustum& a_frustum, const std::array<std::int32_t, 4>& a_port, bool a_parabolic, std::uint32_t a_width,
 		std::uint32_t a_height, bool& a_toTexture);
 	/**

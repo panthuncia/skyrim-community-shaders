@@ -19,7 +19,7 @@
 * The volumes and the client are declared on their settings and the display size, so a change switches in with a frame revision.
 * A setup failure or an input the graph should have and does not is fatal. An input that is not
 * written yet is left out of the client, and its flag is off.
-* Render thread throughout. Free of ORG/Vulkan includes.
+* Render thread throughout.
 */
 class ExponentialHeightFogPasses : public RenderGraph::Port<ExponentialHeightFogPasses>
 {
@@ -34,7 +34,6 @@ public:
 	* @brief CS_ORG_FOG_DEBUG, a diagnostic of the fog's graph path. 0 when off. Any thread.
 	* 1: the volumes ignore the scene depth (no conservative-depth culling).
 	* 2: DCLF's draws get no volume at t19 and t22; the graph readers still read them by published id.
-	* 3 to 6 are not modes.
 	* 7: the far volume is cleared to no fog every run, so every reader sees only the near volume.
 	* 8: no history: the volumes take no temporal history.
 	* 9: the histories are cleared every run, and the scattering's history guard is off.
@@ -53,7 +52,7 @@ public:
 
 	/**
 	* @brief Whether readers may have the volumes now: they are on, and a submitted run wrote their current versions.
-	* A new version (first registration, resize) holds whatever its memory held, which may be NaN or huge values.
+	* A new version (first registration, resize) holds no fog yet.
 	*/
 	bool Readable() const;
 

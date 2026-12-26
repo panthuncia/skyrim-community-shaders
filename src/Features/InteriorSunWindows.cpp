@@ -288,12 +288,12 @@ namespace InteriorSunWindows
 		return globals::features::interiorSun.loaded;
 	}
 
-	std::uint32_t RuleCode(const RE::BSShaderProperty& a_property)
+	std::uint32_t RuleCode(const RE::BSShaderMaterial* a_material)
 	{
-		if (windows.masks.empty() || !a_property.material)
+		if (windows.masks.empty() || !a_material)
 			return 0;
 		RE::NiSourceTexture* diffuse{};
-		const auto* rule = FindWindowTexture(a_property.material, diffuse);
+		const auto* rule = FindWindowTexture(const_cast<RE::BSShaderMaterial*>(a_material), diffuse);
 		return rule ? rule->code : 0u;
 	}
 

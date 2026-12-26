@@ -3,8 +3,7 @@
 // Particle shader geometry as DCLF scene objects (dclf-architecture.md, "Particles"). A shader effect's glow on an actor, such as
 // Detect Life's or a fire hit's, is a BSParticleShaderGeometry (geometry type 11) with a BSParticleShaderProperty under the
 // engine's particle shader root. Rain and snow (the property with an emitter) stay with the precipitation family.
-// - ParticleShaderFeature.cpp: the switch, ObjectClass::ParticleShader and its category root.
-// - ParticleShaderCensus.cpp: the root's tracked geometry and Core's verdicts, and the report line.
+// - ParticleShaderFeature.cpp: ObjectClass::ParticleShader, its category root and the report line.
 // - ParticleShaderPort.cpp: the material port, kind 3, whose snapshot is the property itself.
 // - ParticleShaderPrograms.cpp: the program family, built from Particle.hlsl.
 // - ParticleShaderRows.cpp: geometry type 11, its palette rows class (header and quads from the snapshots) and the frame's globals.
@@ -45,10 +44,6 @@ namespace DCLF::Features::ParticleShader
 	/** @brief The Particle technique (0-3) a live property selects. Any thread where the property is alive. */
 	std::uint32_t TechniqueBitsOf(const void* a_property);
 
-	/** @brief The root the render thread listed last, as a key. Never dereferenced. */
-	const void* ListedRoot();
-
-	void RegisterCensus(Api::InstallContext& a_context);
 	/** @brief The material port. After the object class. */
 	void RegisterPort(Api::InstallContext& a_context);
 	/** @brief The program family. After the port. */

@@ -97,13 +97,6 @@ namespace SceneRenderer::Draws
 		std::unique_ptr<detail::ShadowCasters> casters;  // with ShadowEvents only
 	};
 
-	/**
-	 * @brief Builder thread. Make a_in's full set and write its resident sequences to a_sequences for the caller to upload.
-	 * With no spheres yet, every lane is treated as moving.
-	 */
-	std::shared_ptr<Direct::ViewBatchSet> MakeViewBatches(const ViewBatchInputs& a_in, const Direct::SnapshotSpheres* a_spheres,
-		std::vector<DrawSequence>& a_sequences);
-
 	/** @brief Any thread. Lanes per batch for the next sets. More lanes coalesce more draws into each culled batch. */
 	std::uint32_t BatchLanes();
 	/** @brief Any thread. Rounded up to a multiple of 8 within [8, 65528]. The next snapshot remakes its set. */

@@ -115,8 +115,11 @@ namespace DCLF::Features::ShadowMask
 		bool Build(View a_view, Run& a_run, std::span<const Light> a_lights, const Shadows::Native::MaskSettings& a_settings, const Shadows::Native::SunSplits& a_sun,
 			std::string& a_why, const RE::NiPoint3* a_menuEye = nullptr);
 
-		/** @brief FUN_1415221e0: the vertex descriptor of a raw Utility technique (the technique less 0x2B). */
-		std::uint32_t VertexDescriptorOf(std::uint32_t a_raw);
+		/**
+		 * @brief FUN_1415221e0: the vertex descriptor of a raw Utility technique (the technique less 0x2B). a_sceneShadows: the scene's
+		 * shadows are on (MaskSettings::sceneShadows), which only a mask technique depends on.
+		 */
+		std::uint32_t VertexDescriptorOf(std::uint32_t a_raw, bool a_sceneShadows = false);
 
 		/** @brief The menu scenes' shadow scene node, whose caster array their masks walk, or null. On the thread that runs the game, which draws a menu scene itself. */
 		const RE::ShadowSceneNode* MenuSceneNode();
@@ -132,7 +135,7 @@ namespace DCLF::Features::ShadowMask
 	 * @brief The world's shadow masks (Main::RenderShadowMasks' call of SE 100423 / AE 107141), driven by CS with no engine function
 	 * called. kSHADOW_MASK is cleared to a_clear through the skeleton, and the draws are built from the light set with the snapshot's main
 	 * camera and run at the anchor. The lights' maps were given back on the game side, once the set was made (Shadows::Native::CaptureSet).
-	 * Render owner, in a native world frame.
+	 * Render owner.
 	 */
 	void DrawWorldMasks(const float a_clear[4]);
 

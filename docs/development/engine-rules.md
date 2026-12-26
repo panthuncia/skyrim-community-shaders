@@ -29,8 +29,9 @@ Notes:
   when SKSE has loaded them (`Scheduling/TaskFramework.h`). CS is its renderer: other plugins' tasks and loops together get at most half of the
   workers, and none of the frame lanes. No call of `Executor` waits for another
   plugin's work: they share only the scheduler's queues, whose locks last for one push or pop.
-- **One known exception to the wait rule:** with the console's volumetric lighting flags (TVL) on, the render thread takes `Renderer::Lock` to call the
-  engine's effect. An interface drawn inline takes it too, but on the game thread, with the render thread parked. Don't add another.
+- **Two known exceptions to the wait rule.** With the console's volumetric lighting flags (TVL) on, the render thread takes `Renderer::Lock` to call the
+  engine's effect. When another plugin's draws read an engine texture, the present waits until the copy they read is on the queue
+  (`EngineMirrors::Refresh`). Don't add another.
 
 [render-thread.md](./render-thread.md) describes the frame step by step.
 
@@ -182,7 +183,7 @@ The rules are in [shader-rules.md](./shader-rules.md). These cause the most trou
 | Translations                    | `python tools/extract-i18n.py --write`, then `python tools/sort-i18n.py --write --prune-extra` |
 | It works in game                | Start it on Vulkan, at a save near your change                                                 |
 
-Some checkers already report errors on this branch. Run them before and after your change: it must add none.
+All of them must pass.
 
 For the game check:
 

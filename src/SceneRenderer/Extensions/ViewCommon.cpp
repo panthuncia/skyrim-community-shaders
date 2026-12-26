@@ -71,9 +71,6 @@ namespace SceneRenderer::Extensions
 
 	void ResolveViewBits()
 	{
-		static bool once = false;
-		if (std::exchange(once, true))
-			::RenderGraph::Fatal("Drawcall Limit Fix", "the view bits were resolved twice");
 		CheckViewBits(Views(), ShadowViewsSet());
 		ViewBitTable table;
 		DeriveViewBits(Views(), ShadowViewsSet(), table);

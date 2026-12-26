@@ -8,8 +8,6 @@
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "Utils/Zones.h"
 
-#include "Snapshot/EngineReads.h"
-
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
@@ -43,13 +41,6 @@ namespace SceneRenderer::Family
 	{
 		// CreateDepthBiasViewportOffsets' table (SE 0x141794530, AE 0x1419db270). A bias mode takes its entry off the maximum depth.
 		constexpr std::array<float, 12> kBiasViewportOffsets{ 0.0f, 1.5e-5f, 0.0f, 0.0f, 0.0f, 0.0f, 2.6e-5f, 1.5e-5f, 2.8e-5f, 1.7e-5f, 3e-5f, 1.9e-5f };
-
-		bool IsBufferView(ID3D11ShaderResourceView* a_view)
-		{
-			D3D11_SHADER_RESOURCE_VIEW_DESC desc{};
-			a_view->GetDesc(&desc);
-			return desc.ViewDimension == D3D11_SRV_DIMENSION_BUFFER || desc.ViewDimension == D3D11_SRV_DIMENSION_BUFFEREX;
-		}
 
 		struct Setup
 		{
@@ -135,8 +126,8 @@ namespace SceneRenderer::Family
 				*a_detail = std::format("vertex buffer {}, index buffer {}", describe(vertices), describe(indices));
 			return GeometryResult::Buffers;
 		}
-		// The index stage loads the 4-byte word holding each index, so an odd range reads 2 bytes past the end. DXVK pads buffers to at
-		// least 4 bytes, so check to the last byte, not word. Cloud layers have odd index counts.
+		// The index stage loads the 4-byte word holding each index, so an odd range reads 2 bytes past the end. The geometry
+		// pool rounds each range up to whole words, so check to the last byte, not word. Cloud layers have odd index counts.
 		const std::uint32_t stride = static_cast<std::uint32_t>(a_shape->vertexDesc & 0xF) * 4;
 		const std::uint64_t endIndexByte = (std::uint64_t(a_start) + std::uint64_t(a_triangles) * 3) * 2;
 		if (!a_triangles || stride < 16 || endIndexByte > indices->buffer.size || vertices->buffer.size < stride) {
@@ -212,17 +203,10 @@ namespace SceneRenderer::Family
 
 	Viewport LatchViewport(std::uint32_t a_depthBias)
 	{
-		// Native's RenderWorld points draw into the adopted revision's targets: the viewport follows them, not the engine's.
-		if (const auto* world = ::RenderGraph::Engine::Native::WorldPass::Current())
-			return FrameViewport(world->colours[0], world->depth, a_depthBias, world->shifted);
-		static REL::Relocation<const float*> cameraDepthRange{ REL::Offset(Engine::Address::kCameraDepthRange) };
-		const auto& rss = CS_ENGINE_READ(ShadowState, CapturePoint, RE::BSGraphics::RendererShadowState::GetSingleton())->GetRuntimeData();
-		Viewport viewport;
-		viewport.rect = { static_cast<std::uint32_t>(rss.viewPort.topLeftX), static_cast<std::uint32_t>(rss.viewPort.topLeftY),
-			static_cast<std::uint32_t>(rss.viewPort.width), static_cast<std::uint32_t>(rss.viewPort.height) };
-		viewport.depthRange[0] = cameraDepthRange.get()[0];
-		viewport.depthRange[1] = cameraDepthRange.get()[1] - kBiasViewportOffsets[(std::min)(a_depthBias, 11u)];
-		return viewport;
+		const auto* world = ::RenderGraph::Engine::Native::WorldPass::Current();
+		if (!world)
+			::RenderGraph::Fatal("Drawcall Limit Fix", "a family's viewport was taken outside the frame's world points");
+		return FrameViewport(world->colours[0], world->depth, a_depthBias, world->shifted);
 	}
 
 	SlotResult SlotTexture(ID3D11ShaderResourceView* a_view, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, std::uint32_t& a_index, Owners& a_owners,
@@ -450,7 +434,7 @@ namespace SceneRenderer::Family
 		return sampler.index;
 	}
 
-	HeaderResult ResolveHeader(std::uint32_t a_register, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,
+	bool ResolveHeader(std::uint32_t a_register, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,
 		Util::Outcome* a_failure, ID3D11ShaderResourceView** a_view)
 	{
 		a_out = {};
@@ -460,7 +444,7 @@ namespace SceneRenderer::Family
 			const auto& texture = Extensions::RegisteredFrameTextures()[at];
 			if (texture.graphId) {
 				a_out.publishedId = Extensions::MainGraphIdOf(texture);
-				return a_out.publishedId.empty() ? ResolveHeaderView(nullptr, a_kind, a_tag, a_out, a_owners, a_failure) : HeaderResult::Ok;
+				return !a_out.publishedId.empty() || ResolveHeaderView(nullptr, a_kind, a_tag, a_out, a_owners, a_failure);
 			}
 			auto* view = Extensions::MainViewOf(texture);
 			if (a_view)
@@ -477,34 +461,32 @@ namespace SceneRenderer::Family
 			if (!Extensions::FrameGraphBufferIndices(b, indices))
 				return ResolveHeaderView(nullptr, a_kind, a_tag, a_out, a_owners, a_failure);
 			a_out.publishedId = buffers.resources[a_register - buffers.firstRegister];
-			return HeaderResult::Ok;
+			return true;
 		}
 		Extensions::UnprovidedFrameRegister("a header", a_register);
 	}
 
-	HeaderResult ResolveHeaderView(ID3D11ShaderResourceView* a_view, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,
+	bool ResolveHeaderView(ID3D11ShaderResourceView* a_view, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,
 		Util::Outcome* a_failure)
 	{
 		a_out = {};
 		if (!a_view) {
 			a_out.index = DCLF::GpuTextures::Get().NullOf(a_kind).index;
-			return a_out.index != DCLF::GpuTextures::kInvalid ? HeaderResult::Ok : HeaderResult::Texture;
+			return a_out.index != DCLF::GpuTextures::kInvalid;
 		}
 		a_out.publishedId = PublishedResources::ExportedId(a_view);
 		if (!a_out.publishedId.empty())
-			return HeaderResult::Ok;
-		if (IsBufferView(a_view))
-			return HeaderResult::Buffer;
+			return true;
 		DCLF::GpuTextures::Binding binding;
 		const auto outcome = DCLF::GpuTextures::Get().ResolveBinding(a_view, a_tag).Take(binding);
 		if (a_failure)
 			*a_failure = outcome;
 		if (!outcome.Ready())
-			return HeaderResult::Texture;
+			return false;
 		a_out.index = binding.index;
 		if (binding.owner)
 			a_owners.push_back(std::move(binding.owner));
-		return HeaderResult::Ok;
+		return true;
 	}
 
 	bool RunClient(std::string_view a_family, std::string_view a_client, FrameAnchors::Anchor a_anchor, bool& a_pending)

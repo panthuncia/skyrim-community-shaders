@@ -27,7 +27,7 @@ namespace SceneRenderer
 	namespace MaterialPort
 	{
 		struct MaterialSnapshot;
-		struct HookFrame;
+		struct VanillaFrame;
 	}
 }
 
@@ -68,13 +68,13 @@ namespace SceneRenderer::Extensions
 		}
 	};
 
-	/** @brief What one evaluation hands the contributors: the material snapshot and class, the pass, and the frame's hook frame and samples. */
+	/** @brief What one evaluation hands the contributors: the material snapshot and class, the pass, and the frame's engine sources and samples. */
 	struct MaterialContributorInputs
 	{
 		const MaterialPort::MaterialSnapshot& snapshot;
 		std::uint8_t materialClass = kNoMaterialClass;
 		std::uint32_t pass = 0;
-		const MaterialPort::HookFrame& hook;
+		const MaterialPort::VanillaFrame& vanilla;
 		const MaterialContributorSamples& samples;
 	};
 }
@@ -82,16 +82,14 @@ namespace SceneRenderer::Extensions
 namespace SceneRenderer::Api
 {
 	/**
-	 * @brief What a contributor's sample gets on the render thread at the frame's start.
+	 * @brief What a contributor's sample gets on the game thread, in the game half.
 	 * An inactive contributor is not called this frame. Equal witness words must mean equal records.
 	 */
 	class MaterialContributorFrame
 	{
 	public:
-		MaterialContributorFrame(const MaterialPort::HookFrame& a_hook, Extensions::MaterialContributorSample& a_sample, std::span<std::uint32_t> a_words) :
-			hook(a_hook), sample(a_sample), words(a_words) {}
-
-		const MaterialPort::HookFrame& hook;
+		MaterialContributorFrame(Extensions::MaterialContributorSample& a_sample, std::span<std::uint32_t> a_words) :
+			sample(a_sample), words(a_words) {}
 
 		void SetActive(bool a_active) { sample.active = a_active; }
 		void Hold(std::shared_ptr<const void> a_held) { sample.held = std::move(a_held); }
@@ -107,7 +105,7 @@ namespace SceneRenderer::Api
 	};
 
 	/**
-	 * @brief What takesPass, covers and evaluate get: the snapshot, the pass, the hook frame and the contributor's own sample.
+	 * @brief What takesPass, covers and evaluate get: the snapshot, the pass, the frame's engine sources and the contributor's own sample.
 	 * Only evaluate has a record to write.
 	 */
 	class MaterialContributorEvaluation
@@ -116,7 +114,7 @@ namespace SceneRenderer::Api
 		MaterialContributorEvaluation(const Extensions::MaterialContributorInputs& a_inputs, std::size_t a_contributor, MaterialRecord* a_out);
 
 		const MaterialPort::MaterialSnapshot& snapshot;
-		const MaterialPort::HookFrame& hook;
+		const MaterialPort::VanillaFrame& vanilla;
 
 		// The pass descriptor, as BSLightingShader+0x94 would hold it. Held returns null if the held table has a different type.
 		std::uint32_t Pass() const { return inputs.pass; }
@@ -246,8 +244,8 @@ namespace SceneRenderer::Extensions
 	void MaterialClassTextureFields(std::uint8_t a_class, const RE::BSShaderMaterial& a_material, std::uint16_t* a_out, std::uint32_t& a_count);
 	bool MaterialClassVanillaAsBase(std::uint8_t a_class);
 
-	/** @brief Render thread, at the frame's start. Resets and fills every contributor's sample in resolved order. */
-	void SampleMaterialContributors(const MaterialPort::HookFrame& a_hook, MaterialContributorSamples& a_out);
+	/** @brief Game thread, in the game half. Resets and fills every contributor's sample in resolved order. */
+	void SampleMaterialContributors(MaterialContributorSamples& a_out);
 
 	// SetupMaterial's chain. All pure, run on the scene lane or the join pool:
 	//   o = EvaluateReplace(in, out); covered = o == Made || (o == HandBack && vanilla's evaluation);

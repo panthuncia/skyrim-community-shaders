@@ -2,6 +2,7 @@
 
 #include "EnginePorts/Tripwire/EngineDevice.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
+#include "Utils/Modules.h"
 
 #include <intrin.h>
 
@@ -41,13 +42,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideObjects
 			return *patched;
 		}
 
-		HMODULE SideModuleAt(const void* a_address)
-		{
-			HMODULE module = nullptr;
-			::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCWSTR>(a_address), &module);
-			return module;
-		}
-
 		/** @brief Whether a_module was loaded from the Windows folder: D3D11, DXGI, Direct2D, video and the drivers. */
 		bool IsSystemCode(HMODULE a_module)
 		{
@@ -77,7 +71,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideObjects
 				return (value & 1) != 0;
 			bool plugin = !IsOwnCode(a_caller) && !IsGameCode(a_caller);
 			// Code in no module is a plugin's: a hook library's trampoline or a script engine's.
-			if (const HMODULE module = plugin ? SideModuleAt(a_caller) : nullptr) {
+			if (const HMODULE module = plugin ? Util::ModuleAt(a_caller) : nullptr) {
 				plugin = !IsSystemCode(module);
 				for (const auto& entry : GetPatched().classes) {
 					if (!entry.vtable.load(std::memory_order_acquire))
@@ -153,7 +147,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideObjects
 		auto& entry = patched.classes[index];
 		void** const slot = vtable + kGetDeviceSlot;
 		entry.original = reinterpret_cast<GetDeviceFn>(*slot);
-		entry.module = SideModuleAt(vtable);
+		entry.module = Util::ModuleAt(vtable);
 		patched.side.store(a_side, std::memory_order_release);
 		DWORD protection = 0;
 		if (!::VirtualProtect(slot, sizeof(*slot), PAGE_READWRITE, &protection)) {

@@ -1,8 +1,11 @@
 #include "Features/DrawcallLimitFix/Diagnostics/Screen/ScreenCapture.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Screen/ScreenRecording.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Utils/Format.h"
 
 #include <objbase.h>
+
+#include <fmt/ranges.h>
 
 #include <algorithm>
 #include <array>
@@ -66,28 +69,10 @@ namespace DCLF::Screen
 
 		std::string Text(Size a_size) { return fmt::format("{}x{}", a_size.width, a_size.height); }
 
-		/** @brief CSV text: quoted, its quotes doubled. */
-		std::string Quoted(std::string_view a_text)
-		{
-			std::string out = "\"";
-			for (const char c : a_text) {
-				if (c == '"')
-					out += '"';
-				out += c;
-			}
-			return out + '"';
-		}
-
 		template <class Range>
 		std::string Join(const Range& a_items, std::string_view a_between = "; ")
 		{
-			std::string text;
-			for (const auto& item : a_items) {
-				if (!text.empty())
-					text += a_between;
-				text += item;
-			}
-			return text;
+			return fmt::format("{}", fmt::join(a_items, a_between));
 		}
 
 		/** @brief The fraction (1, 2, 4 ... 64) of a_size that a_x by a_y is, rounded either way, or zero. */
@@ -167,7 +152,7 @@ namespace DCLF::Screen
 			for (const auto size : a_sizes.earlier)
 				known.emplace_back(size, true);
 			const auto close = [](double a_value, double a_target, double a_tolerance) { return std::abs(a_value - a_target) <= a_tolerance; };
-			// By its bits: the build's fast float model folds isfinite away.
+			// By its bits.
 			const auto finite = [](std::uint32_t a_word) { return (a_word & 0x7F800000u) != 0x7F800000u; };
 			std::vector<Constant> found;
 			for (std::size_t i = 0; i + 1 < a_words.size(); ++i) {
@@ -444,7 +429,7 @@ namespace DCLF::Screen
 					const auto file = fmt::format("detail/{}.png", FileName(picture.texture + At(r.detail, picture)));
 					if (auto bytes = Encode(picture, white, true); !bytes.empty())
 						a_files.emplace_back(file, std::move(bytes));
-					detailCsv += fmt::format("{},{},{},{},{},{},{:.4g},{:.4f},{:.4f},{:.4f},{:.4f}\n", Quoted(file), Quoted(picture.texture), Quoted(picture.pass),
+					detailCsv += fmt::format("{},{},{},{},{},{},{:.4g},{:.4f},{:.4f},{:.4f},{:.4f}\n", Util::CsvField(file), Util::CsvField(picture.texture), Util::CsvField(picture.pass),
 						picture.before ? "before" : "after", picture.shape.width, picture.shape.height, white, picture.region.left, picture.region.top, picture.region.width,
 						picture.region.height);
 				}
@@ -508,7 +493,7 @@ namespace DCLF::Screen
 						std::vector<std::uint32_t> words(std::min(regions[region].bytes.size(), kMostBytes) / 4);
 						std::memcpy(words.data(), regions[region].bytes.data(), words.size() * 4);
 						for (const auto& constant : FindSizes(words, sizes)) {
-							constantsCsv += fmt::format("{},{},{},{},{},{},{}\n", Quoted(name), region, constant.word * 4, constant.form, Quoted(constant.value), Text(constant.size),
+							constantsCsv += fmt::format("{},{},{},{},{},{},{}\n", Util::CsvField(name), region, constant.word * 4, constant.form, Util::CsvField(constant.value), Text(constant.size),
 								constant.old ? "EARLIER" : "");
 							if (constant.old && found.size() < kMost)
 								found.insert(fmt::format("CONSTANT block {} holds an earlier render size, {}, at byte {} ({} {}).", name, Text(constant.size), constant.word * 4,
@@ -591,8 +576,8 @@ namespace DCLF::Screen
 						recorded = !row.note->kept ? "frame" : fmt::format("{} at {}", row.note->frame, Text(row.note->render));
 					if (row.variants > 1)
 						recorded += fmt::format(" ({} runs)", row.variants);
-					csv += fmt::format("{},{},{},{},{},{},{},{}\n", Quoted(row.pass->name), Quoted(row.pass->stage), recorded, Quoted(row.given.text), Quoted(Join(row.given.fits)),
-						row.verdict, Quoted(Join(constants)), Quoted(Join(written)));
+					csv += fmt::format("{},{},{},{},{},{},{},{}\n", Util::CsvField(row.pass->name), Util::CsvField(row.pass->stage), recorded, Util::CsvField(row.given.text), Util::CsvField(Join(row.given.fits)),
+						row.verdict, Util::CsvField(Join(constants)), Util::CsvField(Join(written)));
 				}
 				return csv;
 			}
@@ -618,9 +603,9 @@ namespace DCLF::Screen
 					if (pictures.empty())
 						why = !texture.noPicture.empty() ? texture.noPicture : writer ? "no copy of it in frame/contents.jsonl" :
 						                                                                "not written this frame";
-					csv += fmt::format("{},{},{},{},{},{},{},{},{},{},{},{},{}\n", Quoted(name), texture.shape.width, texture.shape.height, texture.shape.format,
-						texture.acrossFrames ? "yes" : "no", Quoted(writer ? writer->pass->name : ""), Quoted(writer ? writer->pass->stage : ""), Quoted(writer ? writer->given.text : ""),
-						Quoted(writer ? Join(writer->given.fits) : ""), Quoted(Join(pictures)), Quoted(Join(whites)), Quoted(Join(edges)), Quoted(why));
+					csv += fmt::format("{},{},{},{},{},{},{},{},{},{},{},{},{}\n", Util::CsvField(name), texture.shape.width, texture.shape.height, texture.shape.format,
+						texture.acrossFrames ? "yes" : "no", Util::CsvField(writer ? writer->pass->name : ""), Util::CsvField(writer ? writer->pass->stage : ""), Util::CsvField(writer ? writer->given.text : ""),
+						Util::CsvField(writer ? Join(writer->given.fits) : ""), Util::CsvField(Join(pictures)), Util::CsvField(Join(whites)), Util::CsvField(Join(edges)), Util::CsvField(why));
 				}
 				return csv;
 			}
@@ -629,7 +614,7 @@ namespace DCLF::Screen
 			{
 				std::string csv = "frame,seconds,variable,change,writer\n";
 				for (const auto& change : r.history.changes)
-					csv += fmt::format("{},{:.3f},{},{},{}\n", change.frame, change.seconds, change.variable, Quoted(change.change), Quoted(change.writer));
+					csv += fmt::format("{},{:.3f},{},{},{}\n", change.frame, change.seconds, change.variable, Util::CsvField(change.change), Util::CsvField(change.writer));
 				if (r.history.dropped)
 					csv += fmt::format(",,,\"{} changes after the first ones were let go\",\n", r.history.dropped);
 				return csv;

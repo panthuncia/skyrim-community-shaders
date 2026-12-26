@@ -296,10 +296,10 @@ namespace globals
 	 */
 	void InstallD3DHooks(ID3D11DeviceContext* a_context);
 	/**
-	 * @brief What the Map hook does after a successful Map (a_mapped: the caller's output): the per-frame buffer's pointer, Drawcall Limit
-	 * Fix's constant mirror and the engine-constants capture. Also called for a Map the flush latch answers itself (Engine/Flush).
+	 * @brief What the Map hook does after a successful Map (a_mapped: the caller's output): the per-frame buffer's pointer and the
+	 * engine-constants capture.
 	 */
 	void OnContextMap(ID3D11Resource* a_resource, D3D11_MAP a_type, D3D11_MAPPED_SUBRESOURCE* a_mapped);
-	/** @brief What the Unmap hook does before the Unmap: the per-frame cache, the mirror and the capture. As OnContextMap. */
+	/** @brief What the Unmap hook does before the Unmap: the per-frame cache and the capture. */
 	void OnContextUnmap(ID3D11Resource* a_resource);
 }

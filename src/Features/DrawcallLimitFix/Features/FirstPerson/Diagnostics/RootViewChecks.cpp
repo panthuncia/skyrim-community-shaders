@@ -33,7 +33,7 @@ namespace DCLF::Features::FirstPerson
 					std::uint32_t at = 0;
 					for (const RE::NiAVObject* object = node.key; object && at < 24; object = object->parent, ++at)
 						chain += fmt::format("{}'{}' {}", at ? " <- " : "", object->name.c_str() ? object->name.c_str() : "", static_cast<const void*>(object));
-					logger::info("[DCLF] first-person subtree (T7e): the root {} (parent {}); a geometry's live chain: {}", static_cast<const void*>(a_subtree.root),
+					logger::info("[DCLF] first-person subtree: the root {} (parent {}); a geometry's live chain: {}", static_cast<const void*>(a_subtree.root),
 						static_cast<const void*>(a_subtree.root->parent), chain);
 					break;
 				}
@@ -66,7 +66,7 @@ namespace DCLF::Features::FirstPerson
 				return;
 			last = now;
 			++logged;
-			logger::info("[DCLF] first-person subtree (T7e): {}", now);
+			logger::info("[DCLF] first-person subtree: {}", now);
 		}
 
 		void OnSubtreeSynced(const Diagnostics::RootSubtreeSynced& a_subtree)
@@ -97,7 +97,7 @@ namespace DCLF::Features::FirstPerson
 					chain += " (no record)";
 			}
 			logger::info(
-				"[DCLF] first-person hidden verdict (T7e): geometry {} filed under {} (the first-person root {}{}); hidden at chain depth {}: node {}{}, {} (the mirror's bit {}); "
+				"[DCLF] first-person hidden verdict: geometry {} filed under {} (the first-person root {}{}); hidden at chain depth {}: node {}{}, {} (the mirror's bit {}); "
 				"{} nodes listed in the frame's capture; the mirror's chain: {}",
 				a_hidden.geometry, a_hidden.category, a_hidden.root, a_hidden.sameRoot ? ", the same" : ", another", a_hidden.depth, a_hidden.key,
 				a_hidden.key == a_hidden.category ? " (its category node)" : "",

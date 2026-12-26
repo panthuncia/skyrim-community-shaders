@@ -27,7 +27,7 @@ struct SpdParameters
 {
 	uint2 SourceSize;
 	uint MipCount;  // Output levels, from 1 to 6.
-	uint NumWorkGroups;
+	uint Pad;
 };
 
 // Mip 0 has a dedicated SRV so reads never overlap the output UAVs.
@@ -232,7 +232,7 @@ uint2 ffxRemapForWaveReduction(uint a)
 }
 
 // Output index N writes texture mip N+1.
-void SpdDownsample(uint2 workGroupID, uint localInvocationIndex, uint mips, uint numWorkGroups)
+void SpdDownsample(uint2 workGroupID, uint localInvocationIndex, uint mips)
 {
 	// Map threads to 16x16 coordinates shared by the four tile quadrants.
 	uint2 sub_xy = ffxRemapForWaveReduction(localInvocationIndex % 64);
@@ -244,5 +244,5 @@ void SpdDownsample(uint2 workGroupID, uint localInvocationIndex, uint mips, uint
 }
 
 [numthreads(256, 1, 1)] void main(uint3 WorkGroupId : SV_GroupID, uint LocalThreadIndex : SV_GroupIndex) {
-	SpdDownsample(WorkGroupId.xy, LocalThreadIndex, SpdParams.MipCount, SpdParams.NumWorkGroups);
+	SpdDownsample(WorkGroupId.xy, LocalThreadIndex, SpdParams.MipCount);
 }

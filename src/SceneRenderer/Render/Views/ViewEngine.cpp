@@ -55,11 +55,6 @@ namespace SceneRenderer
 		return impl ? impl->DepthRangeOf(a_view) : Extensions::ViewEntryOf(a_view).shape.depthRange;
 	}
 
-	bool IndirectDraws::ExchangeViewForwardCompatible(Api::ViewSetId a_view, bool a_compatible)
-	{
-		return impl->View(a_view).forwardCompatible.exchange(a_compatible, std::memory_order_acq_rel);
-	}
-
 	namespace
 	{
 		/** @brief Whether the view leaves out the pass descriptor's lighting technique. Any thread. */
@@ -74,9 +69,15 @@ namespace SceneRenderer
 	{
 		auto& state = impl->View(a_view);
 		auto& drawPipelines = DrawPipelines::Get();
-		ViewPipelineCounts counts;
-		state.slotPipelines.assign(a_tables.pipelines.size(), rhi::PipelineHandle{});
 		const std::uint64_t leftOut = state.techniquesLeftOut.load(std::memory_order_relaxed);
+		// The keys come from the tables' pipelines and the rest from the catalog, so while neither moved the last answer stands.
+		const std::uint32_t generation = Scene::FrameView::Get().GetTablesGeneration();
+		const std::uint64_t revision = a_catalog ? a_catalog->revision : 0;
+		if (const auto& last = state.resolved; last && last->tablesGeneration == generation && last->pipelinesStamp == a_tables.pipelinesStamp &&
+											   last->catalogRevision == revision && last->leftOut == leftOut && last->targets == state.targets && last->programs == a_programs &&
+											   last->used == a_tables.usedPipelineBits && std::ranges::equal(last->wanted, a_wanted))
+			return last->counts;
+		ViewPipelineCounts counts;
 		for (std::size_t p = 0; p < a_tables.pipelines.size(); ++p) {
 			ForwardPipelineKey key;
 			if ((!a_wanted.empty() && !a_wanted[p]) || !ViewForwardKey(a_view, a_tables, p, leftOut, key))
@@ -86,20 +87,14 @@ namespace SceneRenderer
 			// With a_programs, also count built programs and pipelines still to come, which the frame waits on.
 			const auto* entry = a_programs && a_catalog ? a_catalog->FindForward(key) : nullptr;
 			counts.programs += entry && entry->program ? 1u : 0u;
-			const auto pipeline = ForwardPipelineOf(a_catalog, key, state.targets);
-			if (!pipeline.valid()) {
+			if (ForwardPipelineOf(a_catalog, key, state.targets).valid())
+				++counts.ready;
+			else
 				counts.waited |= a_programs && !(entry && entry->failed);
-				continue;
-			}
-			state.slotPipelines[p] = pipeline;
-			++counts.ready;
 		}
+		state.resolved = ViewEpochState::ResolvedPipelines{ generation, a_tables.pipelinesStamp, revision, leftOut, state.targets, a_programs, a_tables.usedPipelineBits,
+			std::vector<std::uint8_t>(a_wanted.begin(), a_wanted.end()), counts };
 		return counts;
-	}
-
-	void IndirectDraws::DropViewPipelines(Api::ViewSetId a_view)
-	{
-		impl->View(a_view).slotPipelines.clear();
 	}
 
 	bool IndirectDraws::SetUpView(Api::ViewSetId a_view)
@@ -157,8 +152,10 @@ namespace SceneRenderer
 		// A scene ends on the builder, wherever the capture is dropped.
 		auto* owner = impl.get();
 		return { new ViewDrawsCapture{ scene, map, std::move(rows), TraitsOf(a_view).viewBits }, [owner](const ViewDrawsCapture* a_capture) {
-					owner->retiredSnapshots.Push(std::shared_ptr(a_capture->scene));
+					// The capture goes first: the builder may drop what it is given at once, and must hold the last reference then.
+					auto held = a_capture->scene;
 					delete a_capture;
+					owner->retiredSnapshots.Push(std::move(held));
 					WakeSnapshotBuilder();
 				} };
 	}
@@ -253,12 +250,6 @@ namespace SceneRenderer
 		 */
 		void ResolveViewFrameTextures(ViewEpochState& a_state, std::vector<std::shared_ptr<const void>>& a_owners)
 		{
-			auto& textures = DCLF::GpuTextures::Get();
-			if (a_state.frameTextureGeneration != textures.Generation()) {
-				a_state.frameTextureViews = {};
-				a_state.frameTextureBindings = {};
-				a_state.frameTextureGeneration = textures.Generation();
-			}
 			a_state.frameTextures.fill(kInvalidIndex);
 			const auto frameTextures = Extensions::RegisteredFrameTextures();
 			const auto frameTextureAt = Extensions::FrameTextureIndices();
@@ -269,33 +260,29 @@ namespace SceneRenderer
 				if (texture && texture->FacesOwnIds()) {
 					std::uint32_t own = 0;
 					if (Extensions::DeclaredTextureIndex(Extensions::GraphTextureReader::Faces, t, texture->name, texture->facesGraphResources, own)) {
-						HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], nullptr, t, 0u, a_owners);
+						HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], nullptr, t, a_owners);
 						a_state.frameTextures[t] = own;
 					} else {
-						a_state.frameTextures[t] = HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], nullptr, t, textures.NullIndex(), a_owners);
+						a_state.frameTextures[t] = HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], nullptr, t, a_owners);
 					}
 					continue;
 				}
-				// A registration without a view reads null, also one that names its own id: the faces' graphs do not declare it.
-				auto* const view = t == kCharacterLightRegister ? Scene::FrameView::Get().GetFrameCapture().characterLightView :
-				                   texture && texture->view     ? static_cast<ID3D11ShaderResourceView*>(texture->view()) :
-				                                                  nullptr;
+				// A registration that isn't for the faces reads null: their graphs do not declare it.
+				auto* const view = texture && texture->view ? static_cast<ID3D11ShaderResourceView*>(texture->view()) : nullptr;
 				std::uint32_t graphIndex = 0;
 				const auto reader = Extensions::GraphTextureReader::Faces;
-				if (texture && texture->view && Extensions::FrameTextureIndex(reader, t, *texture, view, graphIndex)) {
+				if (texture && texture->faces && Extensions::FrameTextureIndex(reader, t, *texture, view, graphIndex)) {
 					// The graph owns the published texture, so there is no import to hold.
-					HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], nullptr, t, 0u, a_owners);
+					HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], nullptr, t, a_owners);
 					a_state.frameTextures[t] = graphIndex;
 					continue;
 				}
-				// The character light's noise reads the published HDR downsample level.
-				if (t == kCharacterLightRegister && (Extensions::AdaptedLuminanceTextureIndex(reader, t, view, graphIndex) ||
-														Extensions::EngineTargetTextureIndex(reader, t, "character light", view, Extensions::CharacterLightGraphTextureIds(), graphIndex))) {
-					HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], nullptr, t, 0u, a_owners);
+				if (t == kCharacterLightRegister && Extensions::AdaptedLuminanceTextureIndex(reader, t, graphIndex)) {
+					HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], nullptr, t, a_owners);
 					a_state.frameTextures[t] = graphIndex;
 					continue;
 				}
-				a_state.frameTextures[t] = HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], view, t, view ? 0u : textures.NullIndex(), a_owners);
+				a_state.frameTextures[t] = HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], view, t, a_owners);
 			}
 		}
 
@@ -392,7 +379,7 @@ namespace SceneRenderer
 			latch.visibilityStamp = frameNumber & 0x0FFFFFFFu;
 			LatchCullCamera(latch, a_faces[f].viewProj, a_faces[f].eye);
 			ApplyViewCullShape(a_faces[f].cull, latch);
-			auto& cull = faces.emplace_back(Direct::ViewSetCullView(type, f, latch));
+			auto& cull = faces.emplace_back(Direct::CullViewOfLatch(type, f, latch));
 			if (volumes) {
 				cull.shadowVolumes = volumes->data();
 				cull.shadowVolumeCount = static_cast<std::uint32_t>(volumes->size());
@@ -574,10 +561,9 @@ namespace SceneRenderer
 		if (!a_catalog || targets.colour == DXGI_FORMAT_UNKNOWN || a_slot >= tables.objects.size())
 			return fail(1);
 		const std::uint32_t p = tables.objects[a_slot].pipelineIndex;
-		// A forward key draws with the main set's colour pipeline into the main pass's attachments, so the view's depth must match
-		// the main pass's format.
+		// A forward key draws with the main set's colour pipeline.
 		if (p < tables.pipelines.size() && RasterForward(tables.pipelines[p].rasterFlags))
-			return (state.forwardCompatible.load(std::memory_order_acquire) && IndirectStateValid(*a_catalog)) || fail(2);
+			return IndirectStateValid(*a_catalog) || fail(2);
 		if (p < tables.pipelines.size() && LeftOut(state, tables.pipelines[p].passDescriptor))
 			return true;
 		ForwardPipelineKey key;

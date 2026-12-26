@@ -21,8 +21,8 @@ namespace PostChain
 {
 	namespace
 	{
-		constexpr DXGI_FORMAT kComplexFormat = DXGI_FORMAT_R32G32_FLOAT;       // texFFT, texPSF_FFT, texApertureBase
-		constexpr DXGI_FORMAT kPackedFormat = DXGI_FORMAT_R32G32B32A32_FLOAT;  // texGlarePacked
+		constexpr DXGI_FORMAT kComplexFormat = DXGI_FORMAT_R32G32_FLOAT;
+		constexpr DXGI_FORMAT kPackedFormat = DXGI_FORMAT_R32G32B32A32_FLOAT;
 		constexpr const char* kChannels[3] = { "R", "G", "B" };
 
 		// Each shader's resource list in order.
@@ -184,14 +184,7 @@ namespace PostChain
 				// N x N at the FFT size, and one texel while the effect is off (the existence rule), so it holds no memory then.
 				const auto desc = [](const Inputs& a_in) {
 					const uint size = PhysicalGlare::NormaliseFFTResolution(a_in.Get(Live().settings.FFTResolution));
-					D3D11_TEXTURE2D_DESC result{};
-					result.Width = result.Height = size;
-					result.MipLevels = 1;
-					result.ArraySize = 1;
-					result.Format = kComplexFormat;
-					result.SampleDesc = { 1, 0 };
-					result.Usage = D3D11_USAGE_DEFAULT;
-					result.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+					CD3D11_TEXTURE2D_DESC result(kComplexFormat, size, size, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 					return result;
 				};
 				const auto dependencies = DependsOn(glare.settings.FFTResolution);
@@ -239,7 +232,7 @@ namespace PostChain
 
 				auto& wrapSampler = persistent.wrapSampler;
 				if (!wrapSampler) {
-					// PhysicalGlare::wrapSampler: linear, wrapped, every mip.
+					// Linear, wrapped, every mip.
 					wrapSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearWrap);
 					if (!wrapSampler) {
 						a_builder.Fail("its sampler could not be made");
@@ -305,7 +298,7 @@ namespace PostChain
 					a_builder.Dispatch(std::move(dispatch));
 				};
 
-				// As GeneratePSF: static aperture, tear film, FFT, chromatic blur, then each channel's FFT into the spectrum.
+				// The PSF: static aperture, tear film, FFT, chromatic blur, then each channel's FFT into the spectrum.
 				a_builder.Dispatch({ .name = "aperture",
 					.program = aperture,
 					.bindings = { Bind::Uav(*apertureBase), Bind::Latch(regions.apertureConstants) },
@@ -329,7 +322,7 @@ namespace PostChain
 					dispatchFft(std::format("psf-col-{}", kChannels[channel]), colForward, work[channel][0], *psfSpectrum[channel], true);
 				}
 
-				// As Draw: threshold, forward FFT, multiply by the PSF, inverse FFT, pack, composite.
+				// The glare: threshold, forward FFT, multiply by the PSF, inverse FFT, pack, composite.
 				a_builder.Dispatch({ .name = "threshold",
 					.program = threshold,
 					.bindings = { Bind::Shared(), Bind::Srv(a_builder.Current()), Bind::Uav(work[0][0]), Bind::Uav(work[1][0]), Bind::Uav(work[2][0]), glareLatch },

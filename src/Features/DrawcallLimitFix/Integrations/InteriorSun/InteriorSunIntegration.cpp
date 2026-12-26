@@ -25,9 +25,9 @@ namespace DCLF::Integrations::InteriorSun
 		constexpr std::uint32_t kStaticBase = 1u << InteriorSunWindows::kMeshClassBits;
 		Api::ReferenceFactId referenceFact;
 
-		std::uint16_t CaptureRule(const RE::BSShaderProperty& a_property)
+		std::uint16_t CaptureRule(const RE::BSShaderProperty&, const RE::BSShaderMaterial* a_material)
 		{
-			return static_cast<std::uint16_t>(InteriorSunWindows::RuleCode(a_property) << kPaneRuleShift);
+			return static_cast<std::uint16_t>(InteriorSunWindows::RuleCode(a_material) << kPaneRuleShift);
 		}
 
 		std::uint32_t ReferenceFactOf(const RE::TESObjectREFR& a_reference)
@@ -83,7 +83,7 @@ namespace DCLF::Integrations::InteriorSun
 		Extensions::CasterCulling CullCasters()
 		{
 			const auto* block = Snapshot::CurrentBlock<::InteriorSun::Block>();
-			const bool sunlit = block && ::InteriorSun::IsInteriorWithSun(block->interior, block->cellHasSun);
+			const bool sunlit = block && block->cellHasSun;
 			return { .ready = sunlit, .unculled = sunlit && block->unculledCasters };
 		}
 

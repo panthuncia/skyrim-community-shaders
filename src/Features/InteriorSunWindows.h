@@ -36,8 +36,8 @@ namespace InteriorSunWindows
 	inline constexpr std::uint32_t kMeshClassBits = 8;
 	inline constexpr std::uint32_t kMeshClasses = 1u << kMeshClassBits;
 
-	/** @brief Any thread after DataLoaded. The rule code of a_property's material by its diffuse texture. */
-	std::uint32_t RuleCode(const RE::BSShaderProperty& a_property);
+	/** @brief Any thread after DataLoaded. The rule code of a_material by its diffuse texture, 0 for null. The caller holds the material. */
+	std::uint32_t RuleCode(const RE::BSShaderMaterial* a_material);
 
 	/** @brief Any thread after DataLoaded. Whether a rule code's panes are transmitOnly. */
 	bool TransmitOnly(std::uint32_t a_code);

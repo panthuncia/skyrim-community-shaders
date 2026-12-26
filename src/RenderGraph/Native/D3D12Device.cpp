@@ -1,5 +1,6 @@
 #include "RenderGraph/Native/D3D12Device.h"
 
+#include "DxvkLoader.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/GraphSwitches.h"
 #include "RenderGraph/Native/Native.h"
@@ -14,6 +15,7 @@
 #if defined(CS_ORG_HAS_D3D12)
 #	include "D3D12AgilityVersion.h"
 #	include <d3d12.h>
+#	include <dxgi.h>
 #	include <winrt/base.h>
 #endif
 
@@ -48,11 +50,38 @@ namespace RenderGraph::Engine
 
 		std::filesystem::path ShippedSdkDirectory()
 		{
-			const auto runtime = Native::RuntimeDirectory();
+			const auto runtime = DxvkLoader::GetRuntimeDir();
 			return runtime.empty() ? std::filesystem::path("Data/SKSE/Plugins/CommunityShaders/D3D12") : runtime.parent_path() / "D3D12";
 		}
 
-		/** @brief Whether the system runtime gives the default adapter's device ID3D12Device10. True when no device can be made to tell. */
+		/**
+		 * @brief A device to check a runtime with: a_make's on the default adapter, else on the first adapter it makes one on. The runtime
+		 * is the same on each, and the game may have picked another adapter than the default. a_result is the default adapter's.
+		 */
+		template <class Make>
+		winrt::com_ptr<ID3D12Device> DeviceToCheck(Make&& a_make, HRESULT& a_result)
+		{
+			winrt::com_ptr<ID3D12Device> device;
+			a_result = a_make(nullptr, device.put_void());
+			if (SUCCEEDED(a_result) && device)
+				return device;
+			winrt::com_ptr<IDXGIFactory1> adapters;
+			// An existing device is the runtime's own refusal, which another adapter would only hide.
+			if (a_result == DXGI_ERROR_ALREADY_EXISTS || FAILED(::CreateDXGIFactory1(__uuidof(IDXGIFactory1), adapters.put_void())))
+				return nullptr;
+			winrt::com_ptr<IDXGIAdapter1> adapter;
+			for (UINT index = 0; adapters->EnumAdapters1(index, adapter.put()) == S_OK; ++index) {
+				DXGI_ADAPTER_DESC1 desc{};
+				const bool software = SUCCEEDED(adapter->GetDesc1(&desc)) && (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE);
+				device = nullptr;
+				if (!software && SUCCEEDED(a_make(adapter.get(), device.put_void())) && device)
+					return device;
+				adapter = nullptr;
+			}
+			return nullptr;
+		}
+
+		/** @brief Whether the system runtime's devices have ID3D12Device10. True when no device can be made to tell. */
 		bool SystemHasDevice10(std::string& a_reason)
 		{
 			if (SimulatesOldSystemRuntime()) {
@@ -66,9 +95,10 @@ namespace RenderGraph::Engine
 				return false;
 			}
 			const auto create = reinterpret_cast<CreateDevice>(::GetProcAddress(d3d12, "D3D12CreateDevice"));
-			winrt::com_ptr<ID3D12Device> device;
-			if (!create || FAILED(create(nullptr, D3D_FEATURE_LEVEL_12_0, __uuidof(ID3D12Device), device.put_void())) || !device) {
-				logger::info("[ORG] D3D12: no feature level 12_0 device on the default adapter to check the system runtime with; the device creation decides");
+			HRESULT result = S_OK;
+			const auto device = create ? DeviceToCheck([&](IDXGIAdapter1* a_adapter, void** a_out) { return create(a_adapter, D3D_FEATURE_LEVEL_12_0, __uuidof(ID3D12Device), a_out); }, result) : nullptr;
+			if (!device) {
+				logger::info("[ORG] D3D12: no feature level 12_0 device on any adapter to check the system runtime with; the device creation decides");
 				return true;
 			}
 			if (!device.try_as<ID3D12Device10>()) {
@@ -94,7 +124,7 @@ namespace RenderGraph::Engine
 		}
 
 		/**
-		 * @brief Makes a device on the default adapter through a_factory and checks it has ID3D12Device10, so a factory that loads
+		 * @brief Makes a device through a_factory and checks it has ID3D12Device10, so a factory that loads
 		 * but cannot make the device DirectX 12 needs is found before the game commits to DirectX 12.
 		 */
 		bool FactoryMakesDevice10(::IUnknown* a_factory, std::string& a_reason)
@@ -104,10 +134,11 @@ namespace RenderGraph::Engine
 				a_reason = fmt::format("the Agility SDK's factory is not an ID3D12DeviceFactory (hr {:#010x})", static_cast<std::uint32_t>(hr));
 				return false;
 			}
-			winrt::com_ptr<ID3D12Device> device;
-			if (const HRESULT hr = factory->CreateDevice(nullptr, D3D_FEATURE_LEVEL_12_0, __uuidof(ID3D12Device), device.put_void()); FAILED(hr) || !device) {
+			HRESULT hr = S_OK;
+			const auto device = DeviceToCheck([&](IDXGIAdapter1* a_adapter, void** a_out) { return factory->CreateDevice(a_adapter, D3D_FEATURE_LEVEL_12_0, __uuidof(ID3D12Device), a_out); }, hr);
+			if (!device) {
 				// DXGI_ERROR_ALREADY_EXISTS: another D3D12 device lives on the adapter and the driver cannot run a second, independent one.
-				a_reason = fmt::format("the Agility SDK could not make a device on the default adapter (CreateDevice hr {:#010x}{})", static_cast<std::uint32_t>(hr),
+				a_reason = fmt::format("the Agility SDK could not make a device (CreateDevice hr {:#010x}{})", static_cast<std::uint32_t>(hr),
 					hr == DXGI_ERROR_ALREADY_EXISTS ? ": another D3D12 device exists and the driver has no independent devices" : "");
 				return false;
 			}
@@ -197,36 +228,6 @@ namespace RenderGraph::Engine
 			return *choice;
 		}
 
-		const char* ShaderModelName(::ShaderModel a_model)
-		{
-			switch (a_model) {
-			case ::ShaderModel::SM_6_0:
-				return "6.0";
-			case ::ShaderModel::SM_6_1:
-				return "6.1";
-			case ::ShaderModel::SM_6_2:
-				return "6.2";
-			case ::ShaderModel::SM_6_3:
-				return "6.3";
-			case ::ShaderModel::SM_6_4:
-				return "6.4";
-			case ::ShaderModel::SM_6_5:
-				return "6.5";
-			case ::ShaderModel::SM_6_6:
-				return "6.6";
-			case ::ShaderModel::SM_6_7:
-				return "6.7";
-			case ::ShaderModel::SM_6_8:
-				return "6.8";
-			case ::ShaderModel::SM_6_9:
-				return "6.9";
-			case ::ShaderModel::SM_6_10:
-				return "6.10";
-			default:
-				return "unknown";
-			}
-		}
-
 		/**
 		 * @brief Logs the device and finds out whether vertex stages may read the draw's first instance. What the device must have is
 		 * RenderGraph::RequireDeviceFeatures' check.
@@ -241,9 +242,9 @@ namespace RenderGraph::Engine
 			if (a_device.QueryFeatureInfo(&adapter.header) != rhi::Result::Ok)
 				return false;
 			logger::info(
-				"[ORG] D3D12 device: {} (vendor {:#06x}, device {:#06x}), {} MiB video memory, Shader Model {}, binding tier 3 {}, "
+				"[ORG] D3D12 device: {} (vendor {:#06x}, device {:#06x}), {} MiB video memory, Shader Model 6.{}, binding tier 3 {}, "
 				"enhanced barriers {}, shader-visible heaps of {} resources and {} samplers",
-				adapter.name, adapter.vendorId, adapter.deviceId, adapter.dedicatedVideoMemory >> 20, ShaderModelName(shader.maxShaderModel),
+				adapter.name, adapter.vendorId, adapter.deviceId, adapter.dedicatedVideoMemory >> 20, static_cast<int>(shader.maxShaderModel) - static_cast<int>(::ShaderModel::SM_6_0),
 				shader.unboundedDescriptorTables ? "yes" : "no", barriers.enhancedBarriers ? "yes" : "no", shader.maxShaderVisibleResourceDescriptors,
 				shader.maxShaderVisibleSamplerDescriptors);
 			// Vertex stages read the draw's first instance (SV_StartInstanceLocation), so DCLF's indirect draws need no root constant for it.
@@ -332,25 +333,5 @@ namespace RenderGraph::Engine
 		a_agility = runtime.factory != nullptr;
 		return runtime.error.empty();
 #endif
-	}
-
-	bool ConfigureSwapchain(rhi::Swapchain& a_swapchain, const D3D12PresentOptions& a_options)
-	{
-		bool ok = true;
-		const auto wanted = a_options.hdr ? rhi::SwapchainColorSpace::Hdr10St2084 : rhi::SwapchainColorSpace::SrgbNonlinear;
-		if (a_options.hdr && !a_swapchain.IsColorSpaceSupported(wanted)) {
-			logger::warn("[ORG] HDR is on, but the display path does not take HDR10 (ST.2084, Rec. 2020). Presenting SDR.");
-			ok = false;
-		} else if (a_swapchain.SetColorSpace(wanted) != rhi::Result::Ok) {
-			logger::error("[ORG] The swap chain refused the {} colour space", a_options.hdr ? "HDR10" : "SDR");
-			ok = false;
-		}
-		if (a_options.maximumFrameLatency && a_swapchain.SetMaximumFrameLatency(a_options.maximumFrameLatency) != rhi::Result::Ok) {
-			logger::error("[ORG] The swap chain refused a frame latency of {}", a_options.maximumFrameLatency);
-			ok = false;
-		}
-		logger::info("[ORG] {} swap chain: {}, frame latency {}{}", Backend::Name(Backend::Active()), a_options.hdr && ok ? "HDR10" : "SDR",
-			a_options.maximumFrameLatency, a_swapchain.FrameLatencyWaitableObject() ? " (waitable object)" : "");
-		return ok;
 	}
 }

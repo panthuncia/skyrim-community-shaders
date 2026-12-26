@@ -5,6 +5,7 @@
 #include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsState.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsView.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateTrace.h"
+#include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterTrace.h"
 #include "RenderGraph/HostCopy.h"
 #include "SceneRenderer/Api/CoordinatorComponents.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
@@ -12,6 +13,7 @@
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
+#include "Utils/Format.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -33,6 +35,7 @@ namespace DCLF::Features::Water::Shapes
 {
 	namespace
 	{
+
 		constexpr std::size_t kMaxShapes = 1u << 16;
 		// Not-drawn shapes listed by name in shapes.txt, nearest first: of the distant water, and of the rest.
 		constexpr std::size_t kListedDistant = 30, kListedOther = 10;
@@ -277,17 +280,6 @@ namespace DCLF::Features::Water::Shapes
 			}
 		}
 
-		std::string Quoted(std::string_view a_text)
-		{
-			std::string out = "\"";
-			for (const char c : a_text) {
-				if (c == '"')
-					out += '"';
-				out += c;
-			}
-			return out + '"';
-		}
-
 		bool Distant(Placement a_placement) { return a_placement == Placement::Lod || a_placement == Placement::Tile; }
 	}
 
@@ -440,17 +432,17 @@ namespace DCLF::Features::Water::Shapes
 			++counts[row.outcome][placement];
 			distantShapes += Distant(s.placement) && row.present ? 1u : 0u;
 			const auto number = [](float a_value, bool a_have) { return a_have ? fmt::format("{:.0f}", a_value) : std::string(); };
-			csv += fmt::format("{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},", row.geometry, Quoted(r.name), kPlacementNames[placement], row.level ? std::to_string(row.level) : "",
+			csv += fmt::format("{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},", row.geometry, Util::CsvField(r.name), kPlacementNames[placement], row.level ? std::to_string(row.level) : "",
 				number(row.distance, row.distance >= 0.0f), number(row.bound[3], row.haveBound), number(row.bound[0], row.haveBound), number(row.bound[1], row.haveBound),
-				number(row.bound[2], row.haveBound), row.haveBound && gpu.haveLatch ? (row.inView ? "1" : "0") : "", row.gpu, row.outcome, Quoted(row.detail), s.refusal,
+				number(row.bound[2], row.haveBound), row.haveBound && gpu.haveLatch ? (row.inView ? "1" : "0") : "", row.gpu, row.outcome, Util::CsvField(row.detail), s.refusal,
 				s.reason < kIneligibleNames.size() ? kIneligibleNames[s.reason] : "?");
 			const auto slotText = [](std::uint32_t a_slot) { return a_slot == kNoSlot ? std::string() : std::to_string(a_slot); };
 			csv += fmt::format("{},{},{},{},{},{:d},{:d},{},{},{},{},{},{},{},{},{},{}\n", slotText(s.slot), slotText(s.layerSlot),
 				s.veto == Api::kVetoHold ? "hold" : s.veto == Api::kVetoObserve ? "observe" :
 																				  "",
-				s.waitCause, s.waitWhy, s.resident, s.classified, Quoted(r.hidden),
+				s.waitCause, s.waitWhy, s.resident, s.classified, Util::CsvField(r.hidden),
 				r.hidden.empty() ? std::string() : std::to_string(s.hiddenDepth), s.gate ? std::to_string(s.gate) : std::string(),
-				s.gate ? (s.gateIncoming ? "incoming" : "outgoing") : "", r.walks, r.hiddenWalks, r.heldWalks, Quoted(r.parent), Quoted(r.reference), Quoted(r.chain));
+				s.gate ? (s.gateIncoming ? "incoming" : "outgoing") : "", r.walks, r.hiddenWalks, r.heldWalks, Util::CsvField(r.parent), Util::CsvField(r.reference), Util::CsvField(r.chain));
 			if (row.drawn || !row.present)
 				continue;
 			const auto line = fmt::format("- {} '{}'{}{}: {}: {}.\n", kPlacementNames[placement], r.name, row.level ? fmt::format(" (level {})", row.level) : std::string(),

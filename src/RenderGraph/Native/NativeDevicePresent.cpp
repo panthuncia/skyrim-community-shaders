@@ -114,10 +114,6 @@ namespace RenderGraph::Engine::Native
 			hooks.fatal = [](const std::string& a_text) { RenderGraph::Fatal("native device", a_text); };
 			// The present's own waits are over: from here the submission thread records the copy and presents.
 			hooks.waitsDone = [this] { LeaveWaiting(); };
-			hooks.beforePresent = [](uint64_t a_presents) {
-				if (a_presents % 600 == 0)
-					::RenderGraph::RawAccess::Summary();
-			};
 			hooks.afterPresent = [this](const org::services::Presenter::Presented& a_presented) {
 				presentCallStats.Add(a_presented.call);
 				// The overlay's present interval and the submission thread's CPU time (FrameTiming).
@@ -232,6 +228,7 @@ namespace RenderGraph::Engine::Native
 				if (resizesAsked.load(std::memory_order_acquire) != a_request.serial)
 					return;
 				ResizeSwapchain(a_request.count, a_request.width, a_request.height);
+				resizesDone.store(a_request.serial, std::memory_order_release);
 			});
 		}
 
@@ -246,7 +243,7 @@ namespace RenderGraph::Engine::Native
 			if (!waiting)
 				return;
 			leftWaitingNs[(waiting - 1) % kPacedPresents].store(
-				std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(), std::memory_order_relaxed);
+				Util::ClockNs(), std::memory_order_relaxed);
 			waitingPresent.store(0, std::memory_order_release);
 		}
 
@@ -271,8 +268,8 @@ namespace RenderGraph::Engine::Native
 		{
 			ZoneScopedN("CS.Native.ReplacePresentation");
 			const auto describe = [&] {
-				return fmt::format("frame generation {}, {}, vsync {}, tearing {}", static_cast<int>(a_config.method), a_config.hdr ? "HDR10" : "SDR",
-					a_config.vsync, a_config.tearing);
+				return fmt::format("frame generation {}, {}, vsync {}", static_cast<int>(a_config.method), a_config.hdr ? "HDR10" : "SDR",
+					a_config.vsync);
 			};
 			if (Lost())
 				return;
@@ -290,14 +287,14 @@ namespace RenderGraph::Engine::Native
 			rhi::SwapchainDesc desc{};
 			desc.presentationLayer = a_config.method != FrameGen::Method::kNone;
 			// A layer bakes the present mode in (FidelityFX's swap chain does), so make it with the mode the vsync asks for.
-			// BasicRHI picks the first mode from allowTearing.
-			desc.allowTearing = a_config.tearing && !(desc.presentationLayer && a_config.vsync);
+			// BasicRHI picks the first mode from allowTearing. Otherwise tearing is always allowed: a present with vsync does not tear, and
+			// the player can switch vsync off without a new swap chain.
+			desc.allowTearing = !(desc.presentationLayer && a_config.vsync);
 			desc.colorSpace = hdr ? rhi::SwapchainColorSpace::Hdr10St2084 : rhi::SwapchainColorSpace::SrgbNonlinear;
 			// The step gets this request's method: the render thread may already want a frame generation plugin for a later request, and a
 			// plugin loaded now would wrap a swap chain that BasicRHI was not told has a layer.
 			const auto tornDown = [&] {
-				const auto step = FrameGen::NativePresenter::Get().TornDown();
-				if (step && !step(a_config.method))
+				if (!Streamline::CompleteSwapchainTeardown(a_config.method))
 					RenderGraph::Fatal("native device", fmt::format("the presentation's torn-down step failed for {}", describe()));
 			};
 			// A presentation layer keeps the vsync it was made for in its presents.
@@ -308,7 +305,7 @@ namespace RenderGraph::Engine::Native
 			if (replaced != org::services::Presenter::Outcome::Done)
 				return;
 			if (!SetSwapchainLatency())
-				RenderGraph::Fatal("native device", fmt::format("the new swap chain refused a frame latency of {}", frameLatency + 1));
+				RenderGraph::Fatal("native device", fmt::format("the new swap chain refused a frame latency of {}", frameLatency.load() + 1));
 			PublishPresentation(a_serial, a_config.vsync);
 			FrameGen::NativePresenter::Get().Replaced(a_serial);
 			logger::info("[ORG native] presentation replaced (request {}): {}; {} images {}x{}, presentation layer {}, {:.1f} ms", a_serial, describe(),
@@ -373,11 +370,8 @@ namespace RenderGraph::Engine::Native
 			} else if (a_freeSlice) {
 				FreeSlice::NoWait(FreeSlice::Window::PresentWait);
 			}
-			uint32_t latency = 0;
-			{
-				std::lock_guard guard(presentLock);
-				latency = (std::min)(frameLatency, kPacedPresents - 2);
-			}
+			// Without presentLock: the submission thread holds it while it replaces or resizes the swap chain.
+			const uint32_t latency = (std::min)(frameLatency.load(std::memory_order_relaxed), kPacedPresents - 2);
 			if (queued > latency) {
 				const uint64_t paced = queued - 1 - latency;
 				const uint64_t copy = pacedCopies[paced % kPacedPresents].load(std::memory_order_acquire);
@@ -413,16 +407,12 @@ namespace RenderGraph::Engine::Native
 			// This frame's, taken also when nothing presents: a later present must not wait for them.
 			auto waits = RenderGraphRuntime::Get().TakePresentWaits();
 			const uint64_t queued = queuedPresents.load(std::memory_order_relaxed);
-			PresentSource source;
-			{
-				std::lock_guard guard(presentLock);
-				if (Lost() || !backBuffer)
-					return S_OK;
-				// The version current now, since the render thread may adopt the next one before this present runs.
-				source = CurrentSource();
-				if (!source.graph)
-					return S_OK;
-			}
+			if (Lost() || !backBuffer)
+				return S_OK;
+			// The version current now, since the render thread may adopt the next one before this present runs.
+			PresentSource source = CurrentSource();
+			if (!source.graph)
+				return S_OK;
 			queuedPresents.store(queued + 1, std::memory_order_relaxed);
 			RenderGraphRuntime::Get().QueueOnSubmitThread([this, source = std::move(source), a_syncInterval, queued, waits = std::move(waits),
 															  asked = std::chrono::steady_clock::now(),
@@ -526,18 +516,6 @@ namespace RenderGraph::Engine::Native
 			return g_device->backBuffer->QueryInterface(a_riid, a_out);
 		}
 
-		/** @brief Runs the presentation's leaving step (NativePresenter::SetTornDown sets it) on this thread. */
-		void RunPresentationLeaving()
-		{
-			std::function<void()> leaving;
-			{
-				std::lock_guard guard(g_device->presentationLock);
-				leaving = g_device->leaving;
-			}
-			if (leaving)
-				leaving();
-		}
-
 		HRESULT SwapChainResizeBuffers(UINT a_count, UINT a_width, UINT a_height, DXGI_FORMAT a_format, UINT)
 		{
 			// The engine passes 0x0, which means the window's client area, as with DXGI.
@@ -548,7 +526,7 @@ namespace RenderGraph::Engine::Native
 				wantedWidth = (std::max)(static_cast<UINT>(client.right - client.left), 1u);
 				wantedHeight = (std::max)(static_cast<UINT>(client.bottom - client.top), 1u);
 			}
-			RunPresentationLeaving();
+			Streamline::GetSingleton()->TurnDLSSGOffBeforeSwapchainChange();
 			// The render thread only takes the new size. The submission thread resizes the swap chain after the queued presents.
 			NativeState::ResizeRequest request;
 			HRESULT result;

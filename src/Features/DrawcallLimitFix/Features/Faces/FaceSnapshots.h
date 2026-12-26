@@ -21,7 +21,7 @@ namespace DCLF::Features::Faces
 	 * shapes under any other node, such as RaceMenu's face overlays.
 	 *
 	 * This way no draw or upload reads a shape's dynamic data. One hook runs after each head's whole morph job
-	 * (0x1404334e0), so it also copies what other plugins' hooks on the morph call wrote. Another runs after the stage join
+	 * (AE 1.6.1170 0x1404334e0), so it also copies what other plugins' hooks on the morph call wrote. Another runs after the stage join
 	 * (0x1406d36fd), for the shapes no morph job writes. The first snapshot is the scene walk's, when it adds the shapes: the morph
 	 * stage does not run while a load's hold pauses the game, and never queues some heads.
 	 *
@@ -36,8 +36,6 @@ namespace DCLF::Features::Faces
 	{
 	public:
 		static FaceSnapshots& Get();
-
-		static bool Enabled();
 
 		/** @brief Start-up: the face records' rows in the holder table (Snapshot/Holders.h). */
 		static bool RegisterHolders();
@@ -56,8 +54,8 @@ namespace DCLF::Features::Faces
 		/** @brief float4 per vertex. */
 		struct ShapeView
 		{
-			// Without positions: whether a capture will publish them (a morph job holds the head, or the shape's data is not set yet and
-			// the walk captures it once it is), or none can (no head, no dynamic shape).
+			// Without positions: whether the next capture will publish them, or none can (no head, no dynamic shape, no data in the shape
+			// yet). A capture that finds data in such a shape has the head's shapes written again.
 			bool waiting = false;
 			const float* positions = nullptr;
 			std::uint32_t vertexCount = 0;
@@ -65,21 +63,6 @@ namespace DCLF::Features::Faces
 			// Pins the whole head update. The writer never reuses a backing that a view still owns.
 			std::shared_ptr<const std::vector<float>> owner;
 		};
-		struct HeadView
-		{
-			struct ShapeRange
-			{
-				std::uint32_t ordinal = 0;
-				std::uint32_t offsetFloats = 0;
-				std::uint32_t vertexCount = 0;
-			};
-			// Fresh on every registration or rebuild. The head pointer is only a lookup key, not a lasting identity.
-			std::uint64_t recordId = 0;
-			std::uint64_t generation = 0;
-			std::vector<ShapeRange> shapes;
-			std::shared_ptr<const std::vector<float>> owner;
-		};
-
 		// The scene walk functions below run on one thread at a time.
 
 		/** @brief Lists heads with a fresh snapshot and heads whose shapes changed, so callers need not visit every head each frame. */
@@ -87,7 +70,7 @@ namespace DCLF::Features::Faces
 		struct ShapeInput
 		{
 			RE::BSGeometry* shape = nullptr;  // of a dynamic type (DynamicGeometryType). The caller holds a reference
-			std::uint32_t vertexCount = 0;    // 0: the shape's data tells (DataVertices)
+			std::uint32_t vertexCount = 0;    // 0: the shape's data tells
 		};
 		/**
 		 * @brief Registers the head or rebuilds its record, and returns the shape's positions. Empty while the head has no snapshot.
@@ -98,31 +81,8 @@ namespace DCLF::Features::Faces
 		void TakeReleased(std::vector<RE::NiRefObject*>& a_out);
 		/** @brief Like Shape but registers nothing. */
 		ShapeView View(const RE::BSGeometry* a_shape, const RE::NiNode* a_head);
-		HeadView HeadSnapshot(const RE::NiNode& a_head);
 		/** @brief Call when the head's last face shape leaves the scene. */
 		void Release(const RE::NiNode* a_head);
-		void EndWalk();
-
-		struct Stats
-		{
-			std::uint32_t heads = 0;            // live records
-			std::uint32_t acquired = 0;         // heads with a fresh snapshot this walk
-			std::uint32_t withoutSnapshot = 0;  // heads the walk saw with none yet
-			std::uint32_t walkCaptured = 0;     // first snapshots the walk took itself
-			std::uint32_t rebuilt = 0;          // records rebuilt this walk
-			std::uint32_t retired = 0, freed = 0;
-		};
-		Stats TakeStats();
-
-		/** @brief Safe from any thread. */
-		struct WriterStats
-		{
-			std::uint32_t jobCaptures = 0, stageCaptures = 0, mismatches = 0, stages = 0;
-			std::uint32_t compared = 0;  // records compared at the join
-			double compareUs = 0.0;      // all comparisons and their captures
-		};
-		WriterStats TakeWriterStats();
-
 		~FaceSnapshots();
 
 	private:

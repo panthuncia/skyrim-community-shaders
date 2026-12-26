@@ -3,67 +3,9 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
-#include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameAnchorsInternal.h"
-#include "RenderGraph/FrameClock.h"
 
-#include "EnginePorts/LoadingScreen/LoadingScreen.h"
-#include "EnginePorts/Targets/EngineTargetSet.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
-#include "Globals.h"
-#include "RenderGraph/BuildManager.h"
-#include "RenderGraph/ExternalWork.h"
-#include "RenderGraph/Fatal.h"
-#include "RenderGraph/Frame/BoundaryCheck.h"
-#include "RenderGraph/Frame/Declare.h"
-#include "RenderGraph/Frame/DeclareRegistration.h"
-#include "RenderGraph/Frame/EpochRecordings.h"
-#include "RenderGraph/Frame/FrameDescription.h"
-#include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/Frame/Recipe.h"
-#include "RenderGraph/Frame/RecipeTable.h"
-#include "RenderGraph/Frame/Revision.h"
-#include "RenderGraph/Frame/RevisionRecordings.h"
-#include "RenderGraph/FrameStaging.h"
-#include "RenderGraph/GraphResources.h"
-#include "RenderGraph/ImageImport.h"
-#include "RenderGraph/ImageRegistry.h"
-#include "RenderGraph/Native/Native.h"
-#include "RenderGraph/PublishedResources.h"
-#include "RenderGraph/RenderGraphRuntime.h"
-#include "RenderGraph/RunGate.h"
-#include "RenderGraph/SharedConstants.h"
-#include "Snapshot/EngineReads.h"
-#include "Utils/Hash.h"
-
-#include <DirectXTex.h>
 #include <OpenRenderGraph/Host/GraphHostClass.h>
-#include <Render/LatchBlock.h>
-#include <Render/PassExecutionContext.h>
-#include <Render/PreparedPass.h>
-#include <Render/RunReadback.h>
-#include <RenderPasses/Base/RenderGraphPass.h>
-
-#include <Resources/ExternalTextureResource.h>
-#include <Resources/PixelBuffer.h>
-#include <Resources/TextureDescription.h>
-#include <Resources/VersionedTexture.h>
-#include <rhi_helpers.h>
-#include <unordered_set>
-
-#include <algorithm>
-#include <array>
-#include <atomic>
-#include <bit>
-#include <chrono>
-#include <condition_variable>
-#include <map>
-#include <mutex>
-#include <optional>
-#include <set>
-#include <source_location>
-#include <thread>
-#include <typeindex>
 
 namespace FrameAnchors
 {
@@ -111,15 +53,6 @@ namespace FrameAnchors
 				if (a_anchor == Anchor::Count || declaredInfo[a_declared].steps[k].anchor == a_anchor)
 					mask |= StepMask{ 1 } << k;
 			return mask;
-		}
-
-		/** @brief Whether a step of a_declared at a_anchor holds the client. Any anchor for Count. */
-		bool StepAtHolds(std::uint32_t a_declared, Anchor a_anchor, const ClientDesc& a_client)
-		{
-			for (std::uint32_t k = 0; k < declaredInfo[a_declared].stepCount; ++k)
-				if ((a_anchor == Anchor::Count || declaredInfo[a_declared].steps[k].anchor == a_anchor) && StepHolds(declaredInfo[a_declared].steps[k], a_client))
-					return true;
-			return false;
 		}
 
 		/**
@@ -288,7 +221,7 @@ namespace FrameAnchors
 		bool steps = false, ended = true;
 		for (std::uint32_t d = 0; d < kDeclared; ++d) {
 			const auto& fields = frame.Segment(static_cast<SegmentId>(d));
-			if (!state.declaredEpochs[d] || !fields.declared || !StepAtHolds(d, a_anchor, *client->desc))
+			if (!state.declaredEpochs[d] || !fields.declared || !(client->steps[d] & StepsAtAnchor(d, a_anchor)))
 				continue;
 			bool stageEnded = state.endedFrame[d] == frame.frame;
 			// Only closed world steps hold the client here: outside world frames as in a kind without them, after the world's part as ended.

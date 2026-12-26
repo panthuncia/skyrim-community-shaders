@@ -1,4 +1,4 @@
-// The portal dump: the main camera's walk written out, with the engine's own walk beside it. Render thread, in Build.
+// The portal dump: the main camera's walk written out, with the engine's own walk beside it. Game thread, in Build.
 // CS_DCLF_PORTAL_DUMP takes one every 300 walks and logs it, every line starting "[DCLF] portal dump <frame>:". A
 // diagnostic capture takes one in its window and keeps the same lines for portals.txt (PortalCapture.h).
 // The walk's lines come first, in the order the walk ran. Then the occluders, every program against the engine's visibility
@@ -7,7 +7,7 @@
 // Then the engine's scene list entries by the room above each. The first full judge after the dump writes a sample of the roots
 // ("root ..."): each root's program and why, its chain to the top, and how the engine's list culls would reach it. With
 // CS_DCLF_PORTAL_DUMP=2, and always for a capture, it also writes one line per root ("every root: ...").
-// The chains come from the scene family's records (ScenePublish::GateFactsOf), as the judge's do: the judge runs on native's render
+// The chains come from the scene family's records (ScenePublish::GateFactsOf), as the judge's do: the judge runs on the render
 // thread beside the game thread's next update, which can free any node above a root. A chain node is named by its address and gate
 // kind; only the root and a scene list entry, which are held, are read themselves. The cull replay tests the root's hidden bit only.
 
@@ -285,7 +285,7 @@ namespace DCLF
 		Note(
 			"graph {}: {} rooms, {} graph portals, {} graph occluders; eye ({:.1f} {:.1f} {:.1f}), forward ({:.3f} {:.3f} {:.3f}), near {:.2f}, near point "
 			"({:.1f} {:.1f} {:.1f}); view mask {:#x}; engine walk {}. This is the engine walk (the game camera's view); the render programs come from a "
-			"walk at the same eye with no view test",
+			"walk of the graph copy at the drawn camera, with its eye and view planes",
 			graph, roomList.size(), ListCount(graph, kGraphPortals), ListCount(graph, kGraphOccluders), camera.eye.x, camera.eye.y, camera.eye.z, forward(0), forward(1),
 			forward(2), a_near, a_nearPoint.x, a_nearPoint.y, a_nearPoint.z, camera.view.mask, Features::Portals::EngineWalkKept() ? "kept" : "skipped");
 	}
@@ -500,7 +500,7 @@ namespace DCLF
 				return;
 			++entries;
 			a_input.listEntries.insert(a_entry);
-			// The room above the entry, as ProgramOf finds it (the entry itself included).
+			// The room above the entry, as ProgramsOf finds it (the entry itself included).
 			const void* room = nullptr;
 			std::uint32_t depth = 0;
 			const auto entryChain = DumpFacts(a_entry).chain;
@@ -574,7 +574,7 @@ namespace DCLF
 					return it->second;
 			return -1;
 		};
-		// Whether the chain ends (no parent, not cut) at an always-render child, as ProgramOf finds it.
+		// Whether the chain ends (no parent, not cut) at an always-render child, as ProgramsOf finds it.
 		const auto alwaysRenderTop = [&](const std::vector<const void*>& a_chain) {
 			return context && context->alwaysRender && !a_chain.empty() && context->alwaysRender->contains(a_chain.back());
 		};
@@ -724,7 +724,7 @@ namespace DCLF
 						}
 					case DumpKind::kShared:
 						{
-							const bool in = !visible || visible->Visible(node).visible;
+							const bool in = !visible || visible->Visible(node);
 							if (!in && mode != 1 && mode != 3) {
 								verdict = fmt::format("skipped: [{}] shared node not in the map, mode {}", d, mode);
 								break;
@@ -767,7 +767,7 @@ namespace DCLF
 		}
 		if (input->capture) {
 			if (context)
-				Features::Portals::History::NoteRoots(std::move(records), context->rooms.get(), context->sharedPrograms.get(), context->generation);
+				Features::Portals::History::NoteRoots(std::move(records), context->rooms.get(), context->sharedPrograms.get());
 			std::vector<std::string> captured;
 			captured.reserve(1 + every.size() + lines.size());
 			captured.push_back(std::move(summary));

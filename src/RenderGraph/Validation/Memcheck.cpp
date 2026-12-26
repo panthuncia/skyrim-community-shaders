@@ -1,6 +1,7 @@
 #include "RenderGraph/Validation/Memcheck.h"
 
 #include "RenderGraph/Fatal.h"
+#include "Utils/Format.h"
 #include "Utils/Switches.h"
 
 #include <rhi_memcheck.h>
@@ -10,8 +11,6 @@
 #	include <rhi_memcheck_layer.h>
 
 #	include <chrono>
-#	include <cstdlib>
-#	include <ctime>
 #endif
 
 namespace RenderGraph::Memcheck
@@ -28,12 +27,7 @@ namespace RenderGraph::Memcheck
 		/** @brief Where findings go without ORG_MEMCHECK_DIR: a folder per session beside the log. */
 		std::string SessionFolder()
 		{
-			const auto now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
-			std::tm local{};
-			localtime_s(&local, &now);
-			char stamp[32];
-			std::strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &local);
-			return (Switches::Directory() / "CommunityShaders-Memcheck" / stamp).string();
+			return (Switches::Directory() / "CommunityShaders-Memcheck" / Util::FileStamp()).string();
 		}
 	}
 

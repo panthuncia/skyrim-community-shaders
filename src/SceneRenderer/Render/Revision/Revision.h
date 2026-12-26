@@ -4,6 +4,7 @@
 #include "SceneRenderer/Render/Epochs/BuildState.h"
 #include "SceneRenderer/Render/Epochs/ViewEpoch.h"
 #include "SceneRenderer/Render/Resources/SceneBufferSet.h"
+#include "SceneRenderer/Render/Revision/Epochs.h"
 #include "SceneRenderer/Render/Shadow/ShadowPayload.h"
 #include "Snapshot/Holders.h"
 #include "Utils/Hash.h"
@@ -54,7 +55,6 @@ namespace SceneRenderer::Draws
 		// The same for DCLF's segments only, 0 for the others, whose builds do not invalidate DCLF's recordings.
 		SegmentBuilds dclfBuilds{};
 		rhi::DescriptorHeapHandle resourceHeap{}, samplerHeap{};
-		bool claims = false;                   // !IndirectDraws::Failed
 		std::uint32_t shadowRasterStates = 0;  // DrawPipelines::ShadowRasterStateCount
 		std::uint32_t shadowCandidates = 0;
 		std::vector<ShadowViewLayout> occlusionLayouts;
@@ -81,7 +81,7 @@ namespace SceneRenderer::Draws
 		bool cpuPipeline = false;
 		// A revision is made only once every build of this state is staged or attached. Before that, a recording would be of the old graphs.
 		std::shared_ptr<const BuildState> build;
-		// The frame's versions the recordings name besides DCLF's buffers (Frame::Revision::FrameVersionsFor): a frame revision's
+		// The frame's versions the recordings name besides DCLF's buffers (Frame::Revision::NextFragmentVersions): a frame revision's
 		// pending ones while it has DCLF epochs in its closure, else null for the adopted ones. The serial tags the snapshot.
 		std::shared_ptr<const org::IResourceVersions> frameVersions;
 		std::uint64_t frameVersionsSerial = 0;
@@ -90,11 +90,11 @@ namespace SceneRenderer::Draws
 		auto Fields() const
 		{
 			using enum FieldUse;
-			const auto& [generation_, main_, mainGeneration_, shadow_, scene_, epochBuilds_, dclfBuilds_, resourceHeap_, samplerHeap_, claims_, shadowRasterStates_,
+			const auto& [generation_, main_, mainGeneration_, shadow_, scene_, epochBuilds_, dclfBuilds_, resourceHeap_, samplerHeap_, shadowRasterStates_,
 				shadowCandidates_, occlusionLayouts_, shadowPlacements_, shadowActiveViews_, shadowHoldableViews_, mainKnown_, viewport_, blockSizes_, views_, resourceInputs_, poolRows_,
 				shadowSlots_, asyncEpochs_, timestampMode_, uploads_, cpuPipeline_, build_, frameVersions_, frameVersionsSerial_] = *this;
 			return std::make_tuple(FieldOf("main", main_), FieldOf("shadow", shadow_), FieldOf("scene", scene_), FieldOf("dclfBuilds", dclfBuilds_),
-				FieldOf("resourceHeap", resourceHeap_), FieldOf("samplerHeap", samplerHeap_), FieldOf("claims", claims_), FieldOf("shadowRasterStates", shadowRasterStates_),
+				FieldOf("resourceHeap", resourceHeap_), FieldOf("samplerHeap", samplerHeap_), FieldOf("shadowRasterStates", shadowRasterStates_),
 				FieldOf("shadowCandidates", shadowCandidates_), FieldOf("occlusionLayouts", occlusionLayouts_), FieldOf("shadowPlacements", shadowPlacements_),
 				FieldOf("shadowActiveViews", shadowActiveViews_), FieldOf("shadowHoldableViews", shadowHoldableViews_), FieldOf("mainKnown", mainKnown_), FieldOf("viewport", viewport_), FieldOf("blockSizes", blockSizes_),
 				FieldOf("views", views_), FieldOf("resourceInputs", resourceInputs_), FieldOf("poolRows", poolRows_), FieldOf("shadowSlots", shadowSlots_),
@@ -199,6 +199,13 @@ namespace SceneRenderer::Draws
 				return composed ? composed.get() : static_cast<const org::IResourceVersions*>(versions.get());
 			return nullptr;
 		}
+	};
+
+	/** @brief Why a sealed revision names no recording for an epoch, per epoch. Empty where it names one. */
+	struct EmptyRecordings
+	{
+		std::uint64_t sequence = 0;
+		std::array<std::string, kMaxEpochs> why;
 	};
 
 	/** @brief The shadow epoch's shapes in a revision, one recording each. */

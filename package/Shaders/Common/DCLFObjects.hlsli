@@ -55,7 +55,7 @@ struct DCLFShadingRow
 	uint SkinMaterial;        // Advanced Skin's material table row (Skin.hlsli), 0 for the disabled profile
 	uint WaterMaterial;       // the water material pool's row (DCLF Features/Water/Scene), 0 for none
 	uint DCLFShadingPadding;
-	// T6b1a: TreeParams and WindTimers (xy) for a TreeAnim property, from its tree node as the frame has it: what a member draws with
+	// TreeParams and WindTimers (xy) for a TreeAnim property, from its tree node as the frame has it: what a member draws with
 	// until TreeWindCS's entry of its tree's listing (DCLFTreeParamsOf).
 	float4 DCLFShadingTreeParams;
 	float4 DCLFShadingWindTimers;
@@ -63,16 +63,17 @@ struct DCLFShadingRow
 };
 
 #	include "Common/DCLFPlacement.hlsli"
+#	include "SceneRenderer/FadeRows.hlsli"
 
 #	if defined(DCLF_PULLED)
 // A plain indirect draw's push data (DrawPipelines.h, kPulledPush*): pushed once per draw call, so nothing in it is a draw's
 // own. The draw's sequence (its first one's buffer view ref here, indexed by the draw's instance) holds its object word, its rows'
-// device addresses and its geometry's buffers' refs, which the vertex stage reads (Utility.hlsl, the shadow views; Lighting.hlsl, the
+// device addresses and its geometry's buffers' refs, which the vertex stage reads (Utility.hlsl, the shadow views; LightingVertexStages.hlsli, the
 // Z-prepass). The second word pair is a device address the layout reads: the shadow views' material rows. The CPU-driven
 // pipeline's direct draws (DrawPipelines.h, kDirectDrawPush*: one draw a sequence) also push the draw's object word and a flag taking
 // it in place of the sequence's (DCLFSequenceObjectWord); the GPU path's draws push both 0.
 #		if defined(DCLF_FOLIAGE)
-// The foliage's compute stages (Lighting.hlsl, DCLF_FOLIAGE_POSE and DCLF_FOLIAGE_LIGHT; FoliagePasses.cpp fills it): their sequences are
+// The foliage's compute stages (Lighting's, DCLF_FOLIAGE_POSE and DCLF_FOLIAGE_LIGHT; FoliagePasses.cpp fills it): their sequences are
 // the foliage records, never a direct draw's.
 cbuffer DCLFPushData : register(b190)
 {
@@ -161,9 +162,9 @@ StructuredBuffer<float4> DCLFPalettes : register(t122);
 // The per-object extras rows (IndirectDraws: kExtrasBufferRegister), at DCLFExtraOffset.
 StructuredBuffer<float4> DCLFExtras : register(t126);
 // The frame's shading rows (IndirectDraws: kShadingBufferRegister; FrameValues), by the object index: both stages (the vertex stage's
-// for a tree's wind until its entry, T6b1a).
+// for a tree's wind until its entry).
 StructuredBuffer<DCLFShadingRow> DCLFShading : register(t121);
-// The trees' wind (IndirectDraws: kTreeWindRegister; TreeWindCS.hlsl): three rows an entry, TreeParams, WindTimers and the
+// The trees' wind (TreeWindCS.hlsl): three rows an entry, TreeParams, WindTimers and the
 // listing's generation (x), the
 // nodeless entry first and tree slot s at entry s + 1, as the compute queue made them the frame before (it writes this
 // frame's into the other buffer). An entry is the object's only for the tree listing its record names (DCLFWindTimers.zw:
@@ -447,7 +448,7 @@ float3x3 DCLFRowFloat3x3(DCLFMaterialRow a_row, uint a_offset)
 static const uint kDCLFNodelessTree = 0xFFFFFFFEu;
 
 // The draw's LOD fade word (LightingDescriptors.h): its fade node's LOD type (bits 0-3) and the fades its pass applies, while
-// the node has them apply (LodFadesApply); 0 when nothing fades and MaterialData's fades are the property's.
+// the node has them apply; 0 when nothing fades and MaterialData's fades are the property's.
 uint DCLFLodFadeFlagsFrom(StructuredBuffer<DCLFObjectRecord> a_objects, StructuredBuffer<DCLFPlacement> a_placements, uint a_object)
 {
 	const uint fades = a_objects[a_object].DCLFLodFades;
@@ -487,8 +488,8 @@ float2 DCLFWindTimersOf(uint a_object)
 // depth range, on top of the engine's decal depth bias, which is pipeline state and covers grazing views with its slope term. Where the
 // engine's bias is none (interiors' modes 7 and 11) the decal sits on its host by an exact depth tie, which DCLF's two vertex
 // modules (the host's pulled Z-prepass, the decal's colour draw) do not keep to the bit. 2^-20: 16 steps of a D24 depth.
-// That is too little up close and far from the origin, where a decal and its host can sit several float steps apart: the census
-// (CS_DCLF_PRECISION_CENSUS) measured 1.5 steps lost per object, so a pair can differ by 4 once each is rounded. The nudge is at least that
+// That is too little up close and far from the origin, where a decal and its host can sit several float steps apart: each loses up to
+// 1.5 steps, so a pair can differ by 4 once each is rounded. The nudge is at least that
 // distance, in world units, along the view. Depth is about 1 - near / w, so a distance d is near * d / w of clip z. a_near is the view's
 // near plane.
 static const uint kDCLFRecordDecalNudge = 1u << 8;
@@ -511,50 +512,21 @@ float4 DCLFDecalNudged(float4 a_position, uint a_object, float a_near)
 // The world bound radius of an object (Community Shaders' EffectRadius: the geometry's world bound radius).
 float DCLFWorldBoundRadius(uint a_object) { return DCLFPlacements[a_object].Bound.w; }
 
-// FadeStateCS's rows (Records.h, FadeNodeState and FadeRootStatic), the frame record's t120 and t119 (DrawPipelines.h,
-// kFadeStatesRegister, kFadeRootsRegister): the states the frame's builds read, and the roots' static rows.
-struct DCLFFadeNodeState
-{
-	uint Flags;
-	float CurrentFade;
-	float SnapRadius;
-	int LastVisible;
-	float AmountFade;
-	float Metric;
-	float PreviousMetric;
-	float Blend;
-	uint Levels;
-	uint Generation;
-	uint Verdict;
-	uint Frame;
-};
-struct DCLFFadeRootStatic
-{
-	DCLFFadeNodeState Initial;
-	float Radius;
-	float FadeAmount;
-	float NearDistance;
-	float FarDistance;
-	uint Object;
-	uint Bits;
-	float LodScale;
-	uint Generation;
-};
 // What GetRenderPasses and SetupGeometry put on a pass's alpha (MaterialData.z): the property's alpha times its fade node's
 // currentFade, and for a LOD cross-fade's copy (the draw's object word bit 30: BuildDrawsCS, kObjectCrossfadeCopy) the
 // cross-fade factor (+0x14C) instead. Read from the object's fade root (DCLFRecordFlags bits 9-31, its slot + 1) in
 // FadeStateCS's state, else (a generation it has not updated yet) its seed, else its row's, the row read as 0 when no fade update has
 // reached the node (BuildDrawsCS's SeedState); 1 without a root, or with a row the frame does not hold (generation 0: none bound, or freed).
-float DCLFAlphaFadeFrom(StructuredBuffer<DCLFObjectRecord> a_objects, StructuredBuffer<DCLFFadeRootStatic> a_roots, StructuredBuffer<DCLFFadeNodeState> a_states,
-	StructuredBuffer<DCLFFadeRootStatic> a_seeds, uint a_object, bool a_copy)
+float DCLFAlphaFadeFrom(StructuredBuffer<DCLFObjectRecord> a_objects, StructuredBuffer<FadeRootStatic> a_roots, StructuredBuffer<FadeNodeState> a_states,
+	StructuredBuffer<FadeRootStatic> a_seeds, uint a_object, bool a_copy)
 {
 	const uint root = a_objects[a_object].DCLFRecordFlags >> 9;
 	if (root == 0)
 		return 1;
-	const DCLFFadeRootStatic row = a_roots[root - 1];
+	const FadeRootStatic row = a_roots[root - 1];
 	if (row.Generation == 0)
 		return 1;
-	DCLFFadeNodeState state = a_states[root - 1];
+	FadeNodeState state = a_states[root - 1];
 	if (state.Generation != row.Generation) {
 		state = row.Initial;
 		uint seeds, stride;
@@ -611,8 +583,8 @@ struct DCLFPixelObjectRow
 	float2 Padding;
 };
 DCLFPixelObjectRow DCLFPixelObjectRowOf(StructuredBuffer<DCLFObjectRecord> a_objects, StructuredBuffer<DCLFShadingRow> a_shading,
-	StructuredBuffer<DCLFPlacement> a_placements, StructuredBuffer<DCLFFadeRootStatic> a_roots, StructuredBuffer<DCLFFadeNodeState> a_states,
-	StructuredBuffer<DCLFFadeRootStatic> a_seeds, DCLFLodFadeFrameData a_frame, uint a_object)
+	StructuredBuffer<DCLFPlacement> a_placements, StructuredBuffer<FadeRootStatic> a_roots, StructuredBuffer<FadeNodeState> a_states,
+	StructuredBuffer<FadeRootStatic> a_seeds, DCLFLodFadeFrameData a_frame, uint a_object)
 {
 	const DCLFShadingRow shading = a_shading[a_object];
 	const uint fades = a_frame.State.x != 0 ? DCLFLodFadeFlagsFrom(a_objects, a_placements, a_object) : 0u;
@@ -636,11 +608,11 @@ DCLFPixelObjectRow DCLFPixelObjectRowOf(StructuredBuffer<DCLFObjectRecord> a_obj
 // The pixel stages' (Effect.hlsl's PropertyColor.w; Lighting.hlsl's through DCLFPixelObjects): the vertex stages bind no t116-t120.
 // The frame record's t120 and t119 (DrawPipelines.h, kFadeStatesRegister, kFadeRootsRegister): the states the frame's builds read,
 // and the roots' static rows.
-StructuredBuffer<DCLFFadeNodeState> DCLFFadeStates : register(t120);
-StructuredBuffer<DCLFFadeRootStatic> DCLFFadeRoots : register(t119);
+StructuredBuffer<FadeNodeState> DCLFFadeStates : register(t120);
+StructuredBuffer<FadeRootStatic> DCLFFadeRoots : register(t119);
 // The fade roots' seeds (Features/Fades' "fade-seeds" pool, two rows a root slot: FadeSeedRow): a root's state, the node as the frame's
 // start had it, until FadeStateCS's first update of its generation reaches t120 (BuildDrawsCS's SeedState). Unbound: none.
-StructuredBuffer<DCLFFadeRootStatic> DCLFFadeSeeds : register(t117);
+StructuredBuffer<FadeRootStatic> DCLFFadeSeeds : register(t117);
 float DCLFAlphaFade(uint a_object, bool a_copy)
 {
 	return DCLFAlphaFadeFrom(DCLFObjects, DCLFFadeRoots, DCLFFadeStates, DCLFFadeSeeds, a_object, a_copy);

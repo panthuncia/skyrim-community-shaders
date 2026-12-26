@@ -133,7 +133,7 @@ namespace DCLF::Features::Water::WaterScene
 			const std::uint32_t flags = water.waterFlags.underlying() & ~kWaterFlagUnderwater;
 			a_capture.feature = kFeatureCaptured | (flags & kFeatureFlagsMask);
 			// As EvaluateWater binds t3: the material's static cube, or else the global one, which the draw reads as a frame texture.
-			if (const auto* material = reinterpret_cast<const std::byte*>(water.material);
+			if (const auto* material = reinterpret_cast<const std::byte*>(a_capture.material);
 				!material || *reinterpret_cast<const std::uint8_t*>(material + kGlobalCubeByte) || !*reinterpret_cast<void* const*>(material + kStaticReflection))
 				a_capture.feature |= kFeatureGlobalCube;
 			a_capture.emissive = nullptr;
@@ -159,7 +159,7 @@ namespace DCLF::Features::Water::WaterScene
 			}
 			const Port::PassShape shape{ .waterFlags = a_property.feature & kFeatureFlagsMask,
 				.vertexDescLow = a_leaf.geometry ? static_cast<std::uint32_t>(a_leaf.geometry->shapeVertexDesc) : 0u };
-			a_passes = Port::DeriveRenderPasses(shape, 0, 0, Port::kNeutralPassFrame);
+			a_passes = Port::DeriveRenderPasses(shape, 0, Port::kNeutralPassFrame);
 			c.waterFlags = shape.waterFlags;
 			c.surfaceDescriptor = a_passes.surfaceDescriptor;
 			c.stencilPass = a_passes.stencil.passEnum;
@@ -245,11 +245,11 @@ namespace DCLF::Features::Water::WaterScene
 				// A slot without a texture reads white, as SetupGeometry binds it. An empty one would unpack to a normal that points down.
 				if (a_port.HasTexture(a_field))
 					a_port.BindTexture(a_slot, a_port.View(a_field), kWrap);
-				else if (auto* white = a_port.frame.hook.defaultWhiteView)
+				else if (auto* white = a_port.frame.vanilla.defaultWhiteView)
 					a_port.BindTexture(a_slot, white, kWrap);
 				a_port.SetFilterMode(a_slot, kAnisotropic);
 			};
-			// The frame textures' samplers, as SetupGeometry sets them: refraction, SSR and the displacement bilinear, the flow map
+			// The frame textures' samplers, as SetupGeometry sets them: refraction and SSR bilinear, the flow map
 			// wrapped and point-sampled, the depth point-sampled and clamped (the default).
 			if (pass & Port::Flag::kReflections) {
 				a_port.SetSamplerModes(10, 0, kBilinear);
@@ -258,8 +258,6 @@ namespace DCLF::Features::Water::WaterScene
 			// Every technique but LOD refracts under water, whatever its own Refractions bit.
 			if ((pass & Port::Flag::kRefractions) || Port::TechniqueOf(pass) != Port::kTechniqueLod)
 				a_port.SetSamplerModes(1, 0, kBilinear);
-			if (pass & Port::Flag::kWading)
-				a_port.SetSamplerModes(2, kWrap, kBilinear);
 			const bool flowmap = (pass & Port::Flag::kFlowmap) != 0;
 			if (flowmap) {
 				a_port.SetSamplerModes(8, kWrap, 0);
@@ -382,7 +380,7 @@ namespace DCLF::Features::Water::WaterScene
 			.textureFields = kTextureFields,
 			.vs = { .variables = kVsVariables, .sized = vs.sized, .groups = { vs.groups[0], vs.groups[1], vs.groups[2] }, .first = { vs.first[0], vs.first[1], vs.first[2] }, .names = vs.names },
 			.ps = { .variables = kPsVariables, .sized = ps.sized, .groups = { ps.groups[0], ps.groups[1], ps.groups[2] }, .first = { ps.first[0], ps.first[1], ps.first[2] }, .names = ps.names },
-			.rules = { .passEnumBase = Port::kSurfacePassBase, .techniqueRows = false, .rawPermutation = true, .signatureComponents = false },
+			.rules = { .passEnumBase = Port::kSurfacePassBase, .cubeSlots = 1u << 3, .techniqueRows = false, .rawPermutation = true, .signatureComponents = false },
 			.capture = &CaptureWater,
 			.derive = &DeriveWater,
 			.evaluate = &EvaluateWater,

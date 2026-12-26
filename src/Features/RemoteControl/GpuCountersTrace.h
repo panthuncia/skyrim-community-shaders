@@ -33,7 +33,7 @@
  *     "groups": [{ "name": "Z-prepass", "ranges": ["cs.dclf.z.*"] }] }  // replaces the base's; "addGroups" prepends
  * A metric is ParseMetric's form ("name[:counter|ratio|throughput|active|elapsed|percycle]").
  *
- * Every report is written to ReportDirectory() as <label>.json and <label>.txt, and logged. A report compared with a
+ * Every successful report is written to ReportDirectory() as <label>.json and <label>.txt, and logged. A report compared with a
  * baseline (an earlier report's label: a run with DCLF off, before a change) shows each row's and group's difference, marked
  * significant ('*') when the two means differ by more than their confidence intervals combined.
  *
@@ -94,9 +94,9 @@ namespace GpuCounters::Trace
 		// the last one's end (passes and barrier batches overlap: a range begins when the queue reaches it, before the work ahead of it
 		// has drained, so their sum counts some work twice; a span counts the queue's time once). Out of the total and the groups.
 		std::vector<ReportGroup> spans;
-		// Timestamps: a CSV written at the end, a line per frame sampled (hitches included, flagged) and a column per series and span,
+		// Timestamps: the name of a CSV written to ReportDirectory() at the end, a line per frame sampled (hitches included, flagged) and a column per series and span,
 		// for what a mean and its percentiles hide (a bimodal range, a period). Empty: none.
-		std::filesystem::path seriesFile;
+		std::string seriesFile;
 		std::uint32_t samples = 4;
 		std::uint32_t repeats = 1;
 		std::uint64_t startFrame = 2000;  // a headless trace's first capture starts this many presents after a game loaded (DCLF compiles in the first ones)
@@ -196,11 +196,11 @@ namespace GpuCounters::Trace
 	std::filesystem::path ReportDirectory();
 	/// The labels of the reports in ReportDirectory(), newest first.
 	std::vector<std::string> SavedReports();
-	/// Reads a report written by a trace: a label in ReportDirectory() or a path to its .json.
-	std::shared_ptr<const Report> LoadReport(std::string_view labelOrPath, std::string& error);
+	/// Reads a report written by a trace: its label or its file's name in ReportDirectory().
+	std::shared_ptr<const Report> LoadReport(std::string_view label, std::string& error);
 
 	/// Starts a trace (any thread). a_label names its report (empty: the template's name); a_baseline is a report to compare
-	/// it with (empty: none). Fails while a trace or a capture is in progress.
+	/// it with (empty: none). Fails while a trace is in progress; waits for a capture that is.
 	bool Start(std::string_view templateName, std::string_view label, std::string_view baseline, std::string& error);
 	/// Start with a template given as JSON text, in a template file's form ("extends" a known one; e.g. a timing template with
 	/// its own ranges, groups and confidence for one A/B), not added to Templates().

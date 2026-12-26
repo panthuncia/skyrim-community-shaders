@@ -35,9 +35,8 @@ namespace SceneRenderer::Scene
 				waiting.insert(waiting.end(), it->second.begin(), it->second.end());
 				mb.inFlight.erase(it);
 			}
-			// The import was superseded by a move meanwhile, or the answer names another import still in progress, so the waiting slots
-			// ask again. A pending answer kept here would hold its slots with no request left to wake them.
-			if (a_reply.binding.pending || (a_reply.view && DCLF::GpuTextures::Superseded(a_reply.binding.owner.get()))) {
+			// The import was superseded by a move meanwhile, so the waiting slots ask again.
+			if (a_reply.view && DCLF::GpuTextures::Superseded(a_reply.binding.owner.get())) {
 				++mb.stats.superseded;
 				return;
 			}
@@ -95,7 +94,6 @@ namespace SceneRenderer::Scene
 
 		Coordinator& self;
 		std::uint32_t slot;
-		bool sameGeneration;
 		bool wasResolved;
 		const Lookups::MaterialOwners* owners;  // the owners held now (the entry's block, immutable)
 		// Gathered first and applied together, so a material never draws a mix of its previous and new textures.
@@ -110,13 +108,15 @@ namespace SceneRenderer::Scene
 		}
 
 		void Bind(ID3D11ShaderResourceView* a_view, std::uint32_t a_sourceTag, std::uint32_t& a_index, bool a_feature, std::uint32_t a_at,
-			ID3D11ShaderResourceView*& a_seen)
+			ID3D11ShaderResourceView*& a_seen, bool a_cube = false)
 		{
 			const void* owner = OwnerOf(a_feature, a_at);
 			// Asked anew if a move superseded its import, holding the old one meanwhile.
-			if (sameGeneration && a_seen == a_view && owner && a_index != Lookups::kNone && !(a_view && DCLF::GpuTextures::Superseded(owner)))
+			if (a_seen == a_view && owner && a_index != Lookups::kNone && !(a_view && DCLF::GpuTextures::Superseded(owner)))
 				return;
-			auto binding = self.MaterialViewBinding(a_view, a_sourceTag, slot);
+			// A null view asked for is a Texture2D's, which a cube slot must not read.
+			const auto& fixed = self.sharedBindings.fixed;
+			auto binding = !a_view && a_cube && fixed ? fixed->nullCube : self.MaterialViewBinding(a_view, a_sourceTag, slot);
 			if (binding.pending) {
 				pending = true;
 				holdable = holdable && owner && a_index != Lookups::kNone;
@@ -208,11 +208,9 @@ namespace SceneRenderer::Scene
 		if (mb.held.size() < tables.materials.size())
 			mb.held.resize(tables.materials.size(), 0);
 		const auto& material = tables.materials[a_slot];
-		const std::uint32_t textureGeneration = DCLF::GpuTextures::Get().Generation();
 		// Read before the entry is written, since a write copies its chunk when a publication shares it.
 		if (const auto& current = lookups.materials[a_slot]; !a_force && current.key == key && current.resolved && !mb.held[a_slot] &&
-															 current.recordVersion == tables.materialVersion[a_slot] && current.written == material.textureWritten &&
-															 current.texturesGeneration == textureGeneration)
+															 current.recordVersion == tables.materialVersion[a_slot] && current.written == material.textureWritten)
 			return;
 		auto& entry = lookups.materials.Mutable(a_slot);
 		bool changed = false;
@@ -224,14 +222,14 @@ namespace SceneRenderer::Scene
 			mb.held[a_slot] = 0;
 			changed = true;
 		}
-		const bool sameGeneration = entry.texturesGeneration == textureGeneration;
-		// A member joined because its material resolved, so the engine no longer draws it. Keep drawing with the previous views until the new ones are answered.
-		const bool wasResolved = entry.resolved && sameGeneration;
-		MaterialTextureBinder binder{ *this, a_slot, sameGeneration, wasResolved, entry.bindingBlock.get() };
+		// A member joined because its material resolved. It keeps its previous views until the new ones are answered, since nothing else draws it.
+		const bool wasResolved = entry.resolved;
+		MaterialTextureBinder binder{ *this, a_slot, wasResolved, entry.bindingBlock.get() };
 		const std::uint32_t textureWritten = material.textureWritten & ~(MaterialSources::FrameCharacterLight(key.second) ? 1u << kCharacterLightTexture : 0u);
+		const std::uint32_t cubes = MaterialSources::CubeSlots(material.kind, key.second);
 		for (std::uint32_t t = 0; t < kPixelTextureSlots; ++t) {
 			if ((textureWritten >> t) & 1)
-				binder.Bind(material.textures[t], t, entry.textureIndex[t], false, t, entry.views[t]);  // a null view: the null descriptor
+				binder.Bind(material.textures[t], t, entry.textureIndex[t], false, t, entry.views[t], ((cubes >> t) & 1) != 0);  // a null view: the null descriptor
 			else
 				binder.Clear(entry.textureIndex[t], false, t, entry.views[t]);
 		}
@@ -266,7 +264,6 @@ namespace SceneRenderer::Scene
 		}
 		entry.resolved = !pending;
 		entry.written = material.textureWritten;  // the record's, so a character-light pass's is not resolved again every pass
-		entry.texturesGeneration = textureGeneration;
 		entry.recordVersion = tables.materialVersion[a_slot];
 		mb.held[a_slot] = 0;
 		next.height = MaterialHeightBounds(a_slot, material, entry, binder.owners, next, texturesMoved);

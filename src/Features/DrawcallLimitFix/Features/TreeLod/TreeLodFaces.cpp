@@ -104,7 +104,7 @@ namespace SceneRenderer::Draws
 				viewed.shapesIndex = a_recording.Index(a_bindings.shapes);
 				viewed.instancesIndex = a_recording.Index(a_bindings.instances);
 				auto& commands = a_recording.Commands();
-				commands.BindLayout(a_prepared.program->layout->GetHandle());
+				commands.BindLayout(a_prepared.program->Layout(a_recording));
 				commands.BindPipeline(a_prepared.program->Pipeline(a_recording));
 				const auto at = a_prepared.latch->At(a_recording.Run());
 				const auto region = static_cast<std::uint32_t>(at.offset);
@@ -213,7 +213,6 @@ namespace DCLF::Features::TreeLod
 			TreeInstances::DrawRow row = commitRow;
 			row.visible = a_face.listRef + TreeInstances::kVisibleHeaderWords * sizeof(std::uint32_t);
 			row.shapeSlots = a_face.drawn ? commitRow.shapeSlots : 0u;
-			row.stats = {};  // the main draws' stage stamps only
 			std::memcpy(a_face.row.data(), &row, sizeof(row));
 			TreeInstances::VisibleHeader header{};
 			header.phaseOne[0] = header.phaseTwo[0] = header.colour[0] = std::max(row.maxIndices, 1u);

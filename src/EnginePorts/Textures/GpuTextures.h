@@ -16,6 +16,11 @@
 
 struct ID3D11ShaderResourceView;
 
+namespace org::runtime
+{
+	enum class NullViewKind : std::uint32_t;
+}
+
 namespace DCLF
 {
 	/**
@@ -33,8 +38,9 @@ namespace DCLF
 	/**
 	 * @brief Shader-visible descriptors for the game's textures and samplers.
 	 *
-	 * Each D3D11 view is imported once into BasicRHI without ownership and written into ORG's shader-visible heap.
-	 * Every index handed to a draw comes with ownership of its descriptor and view until the GPU is done with it.
+	 * Each D3D11 view is imported once into BasicRHI (sharing ownership of a graph texture) and written into ORG's
+	 * shader-visible heap. Every index handed to a draw comes with ownership of its descriptor and view until the GPU is
+	 * done with it.
 	 *
 	 * An import can take milliseconds while the game streams textures, because it can build a streamed window and waits on the driver.
 	 * So Request never imports on the calling thread. The import lane answers it, and an object still waiting is not drawn.
@@ -100,7 +106,8 @@ namespace DCLF
 		/** @brief Bindings that never change once made: the null descriptor, the engine's samplers by address * 5 + filter, and kShadowAlphaSampler. */
 		struct FixedBindings
 		{
-			Binding null;
+			Binding null;      // of a Texture2D
+			Binding nullCube;  // of a TextureCube
 			std::array<Binding, kSamplerCount> samplers{};
 		};
 
@@ -153,8 +160,8 @@ namespace DCLF
 
 		/**
 		 * @brief ResolveBinding for a holder that follows a streamed texture's window: it imports the window there is now, never
-		 * waiting for the full one. The import is superseded when the window changes (RelocatedViews names it, Superseded says so),
-		 * and the holder resolves again then.
+		 * waiting for the full one. Before the first window it asks for that one and is Pending. The import is superseded when the
+		 * window changes (RelocatedViews names it, Superseded says so), and the holder resolves again then.
 		 */
 		Util::Resolved<Binding> ResolveFollowingWindow(ID3D11ShaderResourceView* a_view, std::uint32_t a_sourceTag = ~0u,
 			std::source_location a_where = std::source_location::current());
@@ -195,32 +202,26 @@ namespace DCLF
 		/** @brief Any thread. Combines a_owners into one owner whose last release runs on the published cleanup queue. */
 		std::shared_ptr<const void> Seal(std::vector<std::shared_ptr<const void>> a_owners) const;
 
-		/** @brief A null texture view's heap index, or kInvalid when unsupported. */
-		std::uint32_t NullIndex();
 		/**
-		 * @brief A null buffer view's heap index, or kInvalid when unsupported. A buffer register needs one.
-		 * A null texture descriptor read as a buffer is not zero on every GPU, RDNA for one.
+		 * @brief The heap index of a null view of the kind the shader declares (Texture2D by default), or kInvalid when unsupported.
+		 * D3D12 null views have a dimension, and sampling one through another dimension is undefined there. A null texture read as a
+		 * buffer is not zero on every GPU, RDNA for one.
 		 */
-		std::uint32_t NullBufferIndex(bool a_typed);
-		/** @brief NullBufferIndex for a buffer view, otherwise NullIndex. */
-		std::uint32_t NullIndexFor(ID3D11ShaderResourceView* a_view);
-		/** @brief The null descriptor with its owner. */
-		Binding NullBinding();
+		std::uint32_t NullIndex(org::runtime::NullViewKind a_kind = {});
+		/** @brief NullIndex with the descriptor's owner. */
+		Binding NullBinding(org::runtime::NullViewKind a_kind = {});
 
 		/** @brief The sampler index for the engine's (address mode, filter mode), or kInvalid if unknown. */
 		std::uint32_t Sampler(std::uint32_t a_addressMode, std::uint32_t a_filterMode);
 		/** @brief The sampler index with ownership of its descriptor. */
 		Binding SamplerBinding(std::uint32_t a_addressMode, std::uint32_t a_filterMode);
 		/**
-		 * @brief The engine's samplers, by address * 5 + filter, with a_bias added to their mip bias. Render thread. They are kept until
-		 * Clear, as frames in flight sample with them, so the biases asked for must be few.
+		 * @brief The engine's samplers, by address * 5 + filter, with a_bias added to their mip bias. Render thread. They are kept
+		 * for good, as frames in flight sample with them, so the biases asked for must be few.
 		 */
 		const std::array<std::uint32_t, kEngineSamplerCount>& BiasedSamplers(float a_bias);
 		/** @brief kShadowAlphaSampler with ownership of its descriptor. */
 		Binding ShadowAlphaSamplerBinding();
-
-		/** @brief Changes on device reset. Per-binding identities, not this, tell a new import apart at a reused SRV address. */
-		std::uint32_t Generation() const { return generation.load(std::memory_order_acquire); }  // any thread
 
 		/**
 		 * @brief Any thread. Views superseded since a_cursor, which it advances: those whose image moved (ORG's commit, at Present) and those
@@ -253,15 +254,11 @@ namespace DCLF
 		 */
 		std::string DescribeWaiting(std::size_t a_max) const;
 
-		void Clear();
-
 		~GpuTextures();
 
 	private:
 		GpuTextures();
 		Util::Resolved<Binding> Resolve(ID3D11ShaderResourceView* a_view, std::uint32_t a_sourceTag, std::source_location a_where, bool a_pinFull);
-
-		std::atomic<std::uint32_t> generation{ 0 };
 
 		struct Impl;
 		std::unique_ptr<Impl> impl;

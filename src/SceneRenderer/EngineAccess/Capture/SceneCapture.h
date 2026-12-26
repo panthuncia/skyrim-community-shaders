@@ -104,7 +104,8 @@ namespace SceneRenderer::SceneCapture
 		float fadeNear = 0.0f, fadeFar = 0.0f;
 		std::uint8_t fade109 = 0, fadeType = 0;
 		const void* treeLodSwitch = nullptr;
-		const char* name = nullptr;
+		// Held: the lanes read it after the object may have been renamed or freed.
+		RE::BSFixedString name;
 		// Diagnostics, not compared.
 		std::uint32_t capturedFrame = 0, updatedFrame = 0, thread = 0;
 
@@ -293,7 +294,7 @@ namespace SceneRenderer::SceneCapture
 		// An update numbered after this may have written after the capture read the object.
 		std::uint64_t sequence = 0;
 		// An attach's capture holds every object it recorded, taken while the engine's attach holds them. The scene work's references
-		// come only from these, never from a key. Released with the batch on the render thread.
+		// come only from these, never from a key. Released with the batch on the main thread.
 		bool pinning = false;
 		std::vector<RE::NiPointer<RE::NiRefObject>> pins;
 		bool Empty() const { return nodes.empty(); }
@@ -339,7 +340,7 @@ namespace SceneRenderer::SceneCapture
 		static const PropertyRecord* Port(const PropertyRecord* a_property) { return a_property && a_property->port ? a_property : nullptr; }
 	};
 
-	/** @brief A geometry's records captured live and held, for a reader on the render thread. */
+	/** @brief A geometry's records captured live, and held while this lives. */
 	struct LiveLeaf
 	{
 		explicit LiveLeaf(const RE::BSGeometry& a_geometry);
@@ -357,7 +358,7 @@ namespace SceneRenderer::SceneCapture
 		std::variant<NodeRecord, PropertyRecord, AlphaRecord, GeometryRecord> record;
 		// A property or alpha swap carries the whole leaf, applied as a capture.
 		std::shared_ptr<const Records> leaf;
-		// NextSequence after the write. An update numbered before a capture's start is in it.
+		// NextSequence after the write and before the values were read. An update numbered before a capture's start is in it.
 		std::uint64_t sequence = 0;
 		// A hidden store's site index, else ~0u.
 		std::uint32_t hiddenSite = ~0u;
@@ -387,7 +388,8 @@ namespace SceneRenderer::SceneCapture
 
 	/**
 	 * @brief Every capture or event numbered below it was pushed before this call: no SequenceHold open then held a lower number. A
-	 * reader that collects after the call has every such event. Any thread.
+	 * reader that collects after the call has every such event, but for a detach that waits for its attach (SceneTracker::PushDetached):
+	 * it only takes out records older than its number, however late it comes. Any thread.
 	 */
 	std::uint64_t SequenceFloor();
 
@@ -406,6 +408,11 @@ namespace SceneRenderer::SceneCapture
 	 * a_readMaterial false the material is recorded as a key and never read, for a material no reference was taken on.
 	 */
 	PropertyRecord CaptureProperty(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial* a_material, bool a_readMaterial = true);
+	/**
+	 * @brief An update of a_fields, for a hook's push. Another thread may swap the property's material and free the old one meanwhile, so
+	 * the material is read under a reference, and only for the fields that come from it. An update without them takes no lock.
+	 */
+	Update CapturePropertyFields(const RE::BSShaderProperty& a_property, std::uint32_t a_fields);
 	AlphaRecord CaptureAlpha(const RE::NiAlphaProperty& a_alpha);
 	/**
 	 * @brief What one capture has taken of the objects its leaves share: copies of a model share properties, and properties share materials.
@@ -464,7 +471,7 @@ namespace SceneRenderer::SceneCapture
 	/** @brief Whether a_object reaches Main::WorldRootNode by its parent chain, or its top is in a portal graph's always-render list. */
 	bool InWorld(const RE::NiAVObject* a_object);
 	/**
-	 * @brief The parentless roots InWorld also counts as in the world. Written on the render thread and read lock-free by the hooks
+	 * @brief The parentless roots InWorld also counts as in the world. Written on the game thread and read lock-free by the hooks
 	 * inside a SceneTracker::SetRead.
 	 */
 	void SetDrawnRoots(std::vector<const void*> a_roots);
@@ -486,7 +493,7 @@ namespace SceneRenderer::SceneCapture
 	};
 	Counters TakeCounters();
 	void NoteCapture(std::uint64_t a_records, std::uint64_t a_ns);
-	/** @brief The render thread, recorded at the frame's start, for the counters. */
+	/** @brief The game thread, recorded in the game half, for the counters. */
 	void SetMainThread(std::uint32_t a_thread);
 
 	/**

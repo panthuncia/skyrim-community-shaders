@@ -524,10 +524,8 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			{
 				a_builder.PreferQueue(org::QueueKind::Graphics);
 				DepthBindings bindings;
-				const std::span<const org::SrvView> noViews{};
 				for (std::uint32_t c = 0; c < kCascades; ++c)
 					bindings.entries[c] = a_builder.ShaderResource(org::ResourceResolverAndRange(*resources->entries[c]->Versioned())).View();
-				(void)noViews;
 				if (slots->depth[0])
 					for (std::uint32_t slice = 0; slice < slots->depthLayers[0]; ++slice)
 						bindings.slices.push_back(a_builder.DepthReadWrite(slots->depth[0], org::DsvView{ UINT32_MAX, 0, slice }).View());
@@ -592,8 +590,6 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			return std::make_shared<DepthPass>(resources, a_context.Build().shadowSlots);
 		}
 
-		void* NoView() { return nullptr; }
-
 		template <std::uint32_t Cascade>
 		std::string_view EntriesId()
 		{
@@ -625,15 +621,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		const auto descOf = [](const Inputs& a_in, std::uint32_t a_map) {
 			const auto shape = a_in.Get(Vars::ShadowCascades());
 			const bool used = a_map < MapsOf(shape);
-			D3D11_TEXTURE2D_DESC d{};
-			d.Width = used ? EntrySize(shape.size.width) : 1u;
-			d.Height = used ? EntrySize(shape.size.height) : 1u;
-			d.MipLevels = 1;
-			d.ArraySize = 1;
-			d.Format = kEntryFormat;
-			d.SampleDesc.Count = 1;
-			d.Usage = D3D11_USAGE_DEFAULT;
-			d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+			CD3D11_TEXTURE2D_DESC d(kEntryFormat, used ? EntrySize(shape.size.width) : 1u, used ? EntrySize(shape.size.height) : 1u, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET);
 			return d;
 		};
 		// Only graph readers: DCLF's colour commit, the sun's mask and the sun's window-clip casters read the published ids. The shadow
@@ -690,8 +678,8 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 	{
 		a_context.RegisterCommitHook({ .name = "interior sun window entries", .commit = &Commit });
 		Extensions::SetSunCasterClipIds(kEntryIds);
-		a_context.RegisterFrameTexture({ .name = "window entries near", .textureRegister = kEntryRegisters[0], .view = &NoView, .graphResources = { kEntryIds[0] }, .graphId = &EntriesId<0> });
-		a_context.RegisterFrameTexture({ .name = "window entries far", .textureRegister = kEntryRegisters[1], .view = &NoView, .graphResources = { kEntryIds[1] }, .graphId = &EntriesId<1> });
-		a_context.RegisterFrameTexture({ .name = "window entries distant", .textureRegister = kEntryRegisters[2], .view = &NoView, .graphResources = { kEntryIds[2] }, .graphId = &EntriesId<2> });
+		a_context.RegisterFrameTexture({ .name = "window entries near", .textureRegister = kEntryRegisters[0], .faces = true, .graphResources = { kEntryIds[0] }, .graphId = &EntriesId<0> });
+		a_context.RegisterFrameTexture({ .name = "window entries far", .textureRegister = kEntryRegisters[1], .faces = true, .graphResources = { kEntryIds[1] }, .graphId = &EntriesId<1> });
+		a_context.RegisterFrameTexture({ .name = "window entries distant", .textureRegister = kEntryRegisters[2], .faces = true, .graphResources = { kEntryIds[2] }, .graphId = &EntriesId<2> });
 	}
 }

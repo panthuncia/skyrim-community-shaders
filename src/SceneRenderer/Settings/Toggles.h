@@ -41,7 +41,7 @@ namespace SceneRenderer
 		// The pipeline. CPU-driven means draws culled on the CPU and recorded as direct draws into the epochs' command lists.
 		// Changing it changes the graph's conditions at the Begin that adopts it.
 		Pipeline pipeline = Pipeline::Auto;
-		// The per-frame views' Direct::RecordMode, 0 Serial, 2 Indirect. 1 was Parallel and reads as Indirect.
+		// The per-frame views' Direct::RecordMode, 0 Serial, 2 Indirect. Anything else reads as Indirect.
 		std::uint8_t cpuRecord = 2;
 
 		// A multi-index snow layer with the plain material class, as on vanilla glaciers, where SetupMaterial reads SparkleParams past the material's end.
@@ -100,6 +100,9 @@ namespace SceneRenderer
 	public:
 		static Toggles& Get();
 
+		/** @brief Any thread. The defaults with the set CS_DCLF_* switches applied, which the session starts from. */
+		const ToggleSet& Seeded() const { return seeded; }
+
 		/** @brief Any thread. A copy of the requested set. A writer edits it and Commits it. */
 		ToggleSet Requested() const { return Unpack(requested.Get()); }
 
@@ -136,6 +139,7 @@ namespace SceneRenderer
 		static std::uint64_t Pack(const ToggleSet& a_set);
 		static ToggleSet Unpack(std::uint64_t a_word);
 
+		const ToggleSet seeded;
 		CS::Setting<std::uint64_t> requested;  // the packed requested set, as writers left it (not normalised)
 		std::atomic<std::uint64_t> active{ 0 };
 		std::atomic<std::uint64_t> frame{ 0 };

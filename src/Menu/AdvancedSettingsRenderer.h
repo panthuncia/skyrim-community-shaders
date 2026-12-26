@@ -20,7 +20,7 @@ public:
 	static void RenderLoggingSection();
 	/** @brief The texture viewer. */
 	static void RenderShaderDebugSection();
-	/** @brief Developer mode, file watcher, compiler flags, the content store and build statistics. */
+	/** @brief Developer mode, file watcher, compiler flags, the shader store and build statistics. */
 	static void RenderDeveloperSection();
 	/** @brief The simulation: with the lane or without it, from the next start, and the lane's rate. */
 	static void RenderSimulationSection();

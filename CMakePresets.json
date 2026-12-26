@@ -112,21 +112,12 @@
                 "CS_GPU_LEDGER": "ON",
                 "SC_DEVFAST_OPTS": "ON",
                 "CS_SHADER_CHECK": "ON",
+                "CS_STOP_ON_MISMATCH": "ON",
                 "SC_UNITY_BUILD": "ON",
                 "CMAKE_CXX_FLAGS_RELEASE": "/Od /Ob1 /DNDEBUG",
                 "CMAKE_SHARED_LINKER_FLAGS_RELEASE": ""
             },
             "inherits": "skyrim-ninja"
-        },
-        {
-            "name": "csbuild",
-            "inherits": "Dev-Fast",
-            "description": "The build graph and generated files for csbuild's remote Linux builders, which compile it with the same Clang",
-            "cacheVariables": {
-                "CMAKE_DISABLE_PRECOMPILE_HEADERS": "ON",
-                "AFTERMATH": "OFF",
-                "SC_UNITY_BUILD": "OFF"
-            }
         },
         {
             "name": "PR",
@@ -172,7 +163,7 @@
         },
         {
             "name": "ALL",
-            "description": "(Deprecated), kept for CI, use Package instead",
+            "description": "The shipping build: the AIO package",
             "configurePreset": "ALL",
             "configuration": "Release",
             "targets": ["Package-AIO-Manual"]
@@ -213,7 +204,7 @@
         },
         {
             "name": "PR",
-            "description": "CI build for pull requests: mildly optimized package without LTO or full debug info",
+            "description": "CI build for pull requests: optimized package without LTO or full debug info",
             "configurePreset": "PR",
             "configuration": "Release",
             "targets": ["Package-AIO-Manual"]

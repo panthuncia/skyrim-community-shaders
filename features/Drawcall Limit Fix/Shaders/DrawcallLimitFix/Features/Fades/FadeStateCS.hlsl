@@ -11,6 +11,7 @@
 #include "DrawcallLimitFix/PortalPrograms.hlsli"
 #include "DrawcallLimitFix/PortalQueries.hlsli"
 #include "SceneRenderer/CullEye.hlsli"
+#include "SceneRenderer/FadeRoots.hlsli"
 
 // Must match FadeStateConstants (Features/Fades/FadeLayout.h).
 cbuffer FadeStateConstants : register(b0)
@@ -20,104 +21,17 @@ cbuffer FadeStateConstants : register(b0)
 	uint FrameIndex;   // StructuredBuffer<FadeFrame>, one row
 	uint LatchIndex;   // ByteAddressBuffer, the depth segment's BuildDrawsLatch
 	uint LatchOffset;
-	uint ReservedLogWord;       // unused
-	uint OutIndex0;             // RWStructuredBuffer<FadeNodeState>, published states of even frames
-	uint OutIndex1;             // and of the odd
-	uint ReservedProgramsWord;  // the programs are the depth latch's portalProgramsIndex
-	uint RootProgramsIndex;     // StructuredBuffer<uint>, each root's program, or kPortalNoProgram for frustum only
-	uint AnimatedIndex;         // StructuredBuffer<uint>, per root the scene frame whose animation batch updated it
-	uint EventsIndex;           // RWStructuredBuffer<uint>, the write-back's events after a count word
-	uint ReportedIndex;         // RWStructuredBuffer<uint2>, per root the generation and milestone last reported
-	uint EventCapacity;         // the events the list holds
+	uint OutIndex0;          // RWStructuredBuffer<FadeNodeState>, published states of even frames
+	uint OutIndex1;          // and of the odd
+	uint RootProgramsIndex;  // StructuredBuffer<uint>, each root's program, or kPortalNoProgram for frustum only
+	uint AnimatedIndex;      // StructuredBuffer<uint>, per root the scene frame whose animation batch updated it
+	uint EventsIndex;        // RWStructuredBuffer<uint>, the write-back's events after a count word
+	uint ReportedIndex;      // RWStructuredBuffer<uint2>, per root the generation and milestone last reported
+	uint EventCapacity;      // the events the list holds
 	uint PortalQueriesIndex;
 	uint PortalResultsIndex;
 }
 
-// Must match Records.h and VisibilityEventsCS.hlsl's copies.
-struct FadeNodeState
-{
-	uint Flags;
-	float CurrentFade;
-	float SnapRadius;
-	int LastVisible;
-	float AmountFade;
-	float Metric;
-	float PreviousMetric;
-	float Blend;
-	uint Levels;
-	uint Generation;
-	uint Verdict;
-	uint Frame;
-};
-
-struct FadeRootStatic
-{
-	FadeNodeState Initial;
-	float Radius;
-	float FadeAmount;
-	float NearDistance;
-	float FarDistance;
-	uint Object;
-	uint Bits;
-	float LodScale;
-	uint Generation;
-};
-
-struct FadeFrame
-{
-	float3 Eye;
-	float LodAdjust;
-	int Counter;
-	float DeltaTime;
-	uint FadesOn;
-	uint LodUpdates;
-	float FadeInTime;
-	float FadeOutTime;
-	float FadeInAbove;
-	float FadeOutBelow;
-	float BlendTime;
-	float DistanceMult;
-	float StepMax;
-	float AmountTime;
-	float MetricScale;
-	float DefaultScale;
-	float MetricOverride;
-	uint Overridden;
-	float LodFar;
-	float LodNear;
-	float TreeLodFar;
-	float TreeLodNear;
-	float LodMinimum;
-	float One;
-	float AmountSnapAbove;
-	float AmountSnapOffset;
-	float SnapRadiusLimit;
-	float TreeHeightBase;
-	float TreeHeightLimit;
-	uint Updates;  // the game updates this render stands for, 1 at least
-	float4 Divisors[4];
-	// Per-frame values. The pass is prepared before the commit that writes this row.
-	uint RootCount;
-	uint SceneFrame;
-	uint OutSlot;     // the published states this render writes
-	uint CarryIndex;  // StructuredBuffer<FadeNodeState>, the states last published while States is a version not stepped yet, or 0
-	// The animation job's update inputs.
-	float3 AnimEye;
-	float AnimLodAdjust;
-	int AnimCounter;
-	float AnimDeltaTime;
-	float AnimStepMax;
-	uint AnimPadding;
-};
-
-static const uint kFadeFlagFadedIn = 1u << 14;
-static const uint kFadeFlagSettled = 1u << 15;
-static const uint kFadeFlagLodInUpdate = 1u << 27;
-static const uint kFadeVerdictInView = 1u << 0;
-static const uint kFadeVerdictAnimated = 1u << 4;
-static const uint kFadeVerdictAboveLimit = 1u << 1;
-static const uint kFadeVerdictServiced = 1u << 2;
-static const uint kFadeVerdictDrawn = 1u << 3;
 static const uint kFadeRootPlanMask = 0x3u;
 static const uint kFadeRootFade = 0;
 static const uint kFadeRootLeaf = 1;
@@ -362,38 +276,15 @@ uint OnVisible(inout FadeNodeState s, FadeRootStatic r, float3 c)
 	return verdict | (drawn ? kFadeVerdictDrawn : 0u);
 }
 
-// The cull's sphere test against the depth segment's frustum, centre made relative to its eye. NoNearPlane drops the near plane
-// as BuildDraws does.
-bool InView(float3 a_centre, float a_radius)
-{
-	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
-	const uint cullFlags = latch.Load(LatchOffset + 16);
-	const float4 r0 = asfloat(latch.Load4(LatchOffset + 32));
-	const float4 r1 = asfloat(latch.Load4(LatchOffset + 48));
-	const float4 r2 = asfloat(latch.Load4(LatchOffset + 64));
-	const float4 r3 = asfloat(latch.Load4(LatchOffset + 80));
-	const precise float3 centre = a_centre - LatchCullEye(latch, LatchOffset).xyz;
-	float4 planes[6] = { r3 + r0, r3 - r0, r3 + r1, r3 - r1, r2, r3 - r2 };
-	[unroll] for (uint p = 0; p < 6; ++p)
-	{
-		if (p == 4 && (cullFlags & 0x200u) != 0)
-			continue;
-		const float length = sqrt(dot(planes[p].xyz, planes[p].xyz));
-		if (length <= 0.0f)
-			continue;
-		if ((dot(planes[p].xyz, centre) + planes[p].w) / length < -a_radius)
-			return false;
-	}
-	return true;
-}
-
 // The main camera's cull test for the root, as Process1 (AE 0x140e28390) makes it before OnVisible, through DCLF's portal programs.
 static const uint kFadeRootAlwaysDraw = 1u << 20;
 static const uint kFadeRootPreprocessed = 1u << 21;
 static const uint kFadeRootPreprocessHidden = 1u << 22;
 // Picks which of the slot's two seed rows is this generation's.
 static const uint kFadeRootSeedOdd = 1u << 23;
-static const uint kFadeRootWritten = 1u << 24;  // the node is DCLF's alone to write
+// A LOD type stored after the seed was read. It replaces the state's.
+static const uint kFadeRootTypeShift = 24;
+static const uint kFadeRootTyped = 1u << 28;
 static const uint kFadeRootNodeBits = kFadeRootPlanMask | (0xFFu << kFadeRootBitsShift) | kFadeRootTreeThresholds | kFadeRootAlwaysDraw | kFadeRootPreprocessed |
                                       kFadeRootPreprocessHidden;
 
@@ -451,7 +342,8 @@ bool RootBound(uint a_slot, uint a_generation, out float4 a_bound)
 // kNotVisible, but the seed's flags are stale, so DCLF makes the actor pre-cull's frustum test itself.
 bool FrustumInView(float3 a_centre, float a_radius, uint a_rootBits)
 {
-	return (a_rootBits & kFadeRootAlwaysDraw) != 0u || InView(a_centre, a_radius);
+	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
+	return (a_rootBits & kFadeRootAlwaysDraw) != 0u || LatchInView(latch, LatchOffset, LatchViewProj(latch, LatchOffset), a_centre, a_radius);
 }
 
 // The engine reads the root's node, so this pass reports milestones for the write-back. 0 faded out, 1 fading, 2 faded in,
@@ -467,8 +359,7 @@ uint FadeMilestone(FadeNodeState a_state, uint a_rootBits)
 // are the engine's own.
 void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 {
-	// One relational compare and no early return after an || of equalities.
-	// The RX 6600 compiler dropped every event behind such guards.
+	// One relational compare: AMD's RDNA2 compiler drops every event behind an early return after an || of equalities.
 	if (min(EventsIndex, ReportedIndex) == 0u)
 		return;
 	RWStructuredBuffer<uint2> reported = ResourceDescriptorHeap[ReportedIndex];
@@ -477,7 +368,7 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 	if (last.x != a_root.Generation)
 		last = uint2(a_root.Generation, 0xFFFFFFFFu);
 	const uint milestone = FadeMilestone(a_state, a_root.Bits);
-	const bool report = (a_root.Bits & kFadeRootWritten) != 0u && last.y != milestone;
+	const bool report = last.y != milestone;
 	uint2 next = uint2(a_root.Generation, milestone);
 	if (report) {
 		RWStructuredBuffer<uint> events = ResourceDescriptorHeap[EventsIndex];
@@ -511,15 +402,16 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 	FadeRootStatic root = roots[index];
 	RWStructuredBuffer<FadeNodeState> published = ResourceDescriptorHeap[F.OutSlot != 0 ? OutIndex1 : OutIndex0];
 	FadeNodeState state = states[index];
-	// A growth's step states are undefined. The root's state carries over from the last published states, as no frame lost it.
-	if (min(F.CarryIndex, root.Generation) != 0u && state.Generation != root.Generation) {
+	// A growth's step states are undefined, and may hold any generation. The root's state carries over from the last published
+	// states, as no frame lost it.
+	if (min(F.CarryIndex, root.Generation) != 0u) {
 		StructuredBuffer<FadeNodeState> carry = ResourceDescriptorHeap[F.CarryIndex];
 		uint count, stride;
 		carry.GetDimensions(count, stride);
-		if (index < count && carry[index].Generation == root.Generation) {
+		state = (FadeNodeState)0;
+		if (index < count && carry[index].Generation == root.Generation)
 			state = carry[index];
-			states[index] = state;
-		}
+		states[index] = state;
 	}
 	// No root, or its seed not sampled yet, so not updated this frame.
 	if (min(root.Object ^ kNoObject, root.Generation) == 0u || !MergeSeed(index, root)) {
@@ -532,6 +424,8 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 		state.Verdict = 0;
 		state.Frame = 0;
 	}
+	if ((root.Bits & kFadeRootTyped) != 0u)
+		state.Levels = (state.Levels & ~0xF00u) | (((root.Bits >> kFadeRootTypeShift) & 0xFu) << 8);
 	// Once a frame, and only with a camera.
 	// One compare for both tests (AGENTS.md shader rule). abs clears the sign so -0 counts as no camera.
 	if (min(state.Frame ^ F.SceneFrame, asuint(abs(F.LodAdjust))) == 0u) {
@@ -548,7 +442,7 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 	const float radius = bound.w;
 	state.Verdict = 0;
 	// The animation job's update since the last cull (FUN_1402cff60 -> FUN_14147a160), for a reference its cull did not reach.
-	// The word holds the batch's scene frame in the low 28 bits and its update count.
+	// The word holds the batch's update count in its low 4 bits, then the low 28 bits of its scene frame.
 	uint updates = 0;
 	if (AnimatedIndex != 0) {
 		StructuredBuffer<uint> stamps = ResourceDescriptorHeap[AnimatedIndex];
@@ -586,26 +480,27 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 	RWStructuredBuffer<PortalQuery> queries = ResourceDescriptorHeap[PortalQueriesIndex];
 	uint capacity, stride;
 	queries.GetDimensions(capacity, stride);
-	if (LinearThread(id.xy, 64) >= capacity)
+	const uint slot = LinearThread(id.xy, 64);
+	if (slot >= capacity)
 		return;
 	StructuredBuffer<FadeFrame> frames = ResourceDescriptorHeap[FrameIndex];
 	F = frames[0];
 	PortalQuery query = (PortalQuery)0;
-	query.Destination = LinearThread(id.xy, 64);
+	query.Destination = slot;
 	query.Generation = F.SceneFrame;
 	query.Flags = 0x80000000u;  // rejected unless a live, seeded root fills this slot
-	if (LinearThread(id.xy, 64) < F.RootCount) {
+	if (slot < F.RootCount) {
 		StructuredBuffer<FadeRootStatic> roots = ResourceDescriptorHeap[RootsIndex];
-		FadeRootStatic root = roots[LinearThread(id.xy, 64)];
+		FadeRootStatic root = roots[slot];
 		float4 bound;
-		if (root.Object != kNoObject && root.Generation != 0 && MergeSeed(LinearThread(id.xy, 64), root) &&
-			RootBound(LinearThread(id.xy, 64), root.Generation, bound)) {
+		if (min(root.Object ^ kNoObject, root.Generation) != 0u && MergeSeed(slot, root) &&
+			RootBound(slot, root.Generation, bound)) {
 			ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
 			query.Bound = bound;
 			uint program = kPortalNoProgram;
 			if (RootProgramsIndex != 0) {
 				StructuredBuffer<uint> programs = ResourceDescriptorHeap[RootProgramsIndex];
-				program = programs[LinearThread(id.xy, 64)];
+				program = programs[slot];
 			}
 			uint programCount = 0;
 			// The frame's published programs, 0 for frustum only.
@@ -623,5 +518,5 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 			}
 		}
 	}
-	queries[LinearThread(id.xy, 64)] = query;
+	queries[slot] = query;
 }

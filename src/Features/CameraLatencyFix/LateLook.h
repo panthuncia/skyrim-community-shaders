@@ -8,7 +8,7 @@
 #include <string>
 
 /**
-* @brief Camera Latency Fix's late look (native only).
+* @brief Camera Latency Fix's late look.
 *
 * CS applies look input itself. At each update's early poll (UpdateChain), Apply turns the camera by the input tap's counts the poll
 * consumed, with fixed gains: the heading of the camera's target, its pitch, or third person's free rotation. It then clears the
@@ -108,7 +108,7 @@ namespace CameraLatency::LateLook
 	};
 	LookGains ReadGains();
 
-	/** @brief Registers the capture and finds whether True Directional Movement is loaded. Native only, at load. */
+	/** @brief Registers the capture and finds whether True Directional Movement is loaded. At load. */
 	void Install();
 
 	/** @brief Whether third person's yaw is unlocked: the setting, or True Directional Movement is loaded. Any thread. */

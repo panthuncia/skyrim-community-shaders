@@ -14,6 +14,7 @@
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Settings/Switches.h"
+#include "Utils/VersionedRelocation.h"
 
 #include <atomic>
 #include <cstring>
@@ -28,10 +29,10 @@ namespace DCLF::Features::Portals
 		constexpr std::uintptr_t kSetupBeforeWalk = 0x6E;
 
 		/**
-		 * The engine's main camera walk in native. Its products are covered: CS answers Main::IsRoomVisible from PortalViews, native
-		 * builds no scene lists from the walk's map, the list processes take the camera in the game half, and WriteCameraRoom keeps the
-		 * camera's room for the sky. So native skips the walk, and the world bound refreshes of the rooms (in the setup) and of the cells' multibound nodes (in the walk's function)
-		 * that race the overlapped tail's writers. The rest runs as before: the occluder resets, the planes' judgement (AE 106380),
+		 * The engine's main camera walk. Its products are covered: CS answers Main::IsRoomVisible from PortalViews and builds no scene
+		 * lists from the walk's map, the list processes take the camera in the game half, and WriteCameraRoom keeps the camera's room for the
+		 * sky. So the walk is skipped, and the world bound refreshes of the rooms (in the setup) and of the cells' multibound nodes (in the walk's function)
+		 * that race the overlapped tail's writers. The rest runs: the occluder resets, the planes' judgement (AE 106380),
 		 * the frustums, the multibound results the tree loop reads, the land fade ramp and the distant objects' cull.
 		 */
 		namespace EngineWalk
@@ -79,12 +80,9 @@ namespace DCLF::Features::Portals
 
 			/**
 			 * @brief Main thread, the walk's first call: the walk is skipped once DCLF's walk and its room visibility answers are in.
-			 * CS_DCLF_ENGINE_WALK=1 keeps it.
 			 */
 			bool Decide(std::uintptr_t a_walk)
 			{
-				if (RegisteredSwitchValue("CS_DCLF_ENGINE_WALK") == "1")
-					return false;
 				if (!Extensions::EntryOwnershipInstalled() || !RoomVisibility::Installed() || !Setup::func.address()) {
 					logger::info("[DCLF] portals: the engine's main camera walk is kept (DCLF's room visibility is not in)");
 					return false;
@@ -191,7 +189,7 @@ namespace DCLF::Features::Portals
 		void EarlyHooks()
 		{
 			const auto base = REL::Module::get().base();
-			if (!Engine::CallsTo(base + kPortalWalkCallSite, base + kPortalWalk))
+			if (!Util::VersionedRelocation::IsCallTo(base + kPortalWalkCallSite, base + kPortalWalk))
 				logger::info("[DCLF] portals: Main::Update's portal walk call is hooked by {}; DCLF's thunk chains onto it", HookSites::BranchTargetModule(base + kPortalWalkCallSite));
 			stl::write_thunk_call<PortalWalk>(base + kPortalWalkCallSite);
 			Extensions::NoteMainWalkInstalled();
@@ -212,7 +210,7 @@ namespace DCLF::Features::Portals
 			return PortalViews::Get().ProgramsVersion();
 		}
 
-		/** @brief Each asked root's program: its room's (ProgramOf, from the scene family's records), in Core's order. */
+		/** @brief Each asked root's program: its room's (ProgramsOf, from the scene family's records), in Core's order. */
 		void Judge(Api::RootProgramsJudge& a_roots)
 		{
 			const auto& portals = PortalViews::Get();
@@ -232,14 +230,12 @@ namespace DCLF::Features::Portals
 		void Install(Api::InstallContext& a_context)
 		{
 			a_context.RegisterSwitch({ .name = "CS_DCLF_PORTAL_UNIFORM_SCAN", .kind = Api::SwitchKind::Diagnostic, .description = "Evaluate portal batches with the diagnostic uniform instruction scan" });
-			a_context.RegisterSwitch({ .name = "CS_DCLF_ENGINE_WALK", .kind = Api::SwitchKind::Parity, .description = "1: native keeps the engine's main camera walk and its world bound refreshes" });
-			a_context.RegisterSwitch({ .name = "CS_DCLF_PORTAL_TRACE", .kind = Api::SwitchKind::Diagnostic, .description = "Portal batches write each query's decision trace" });
 			a_context.RegisterSwitch({ .name = "CS_DCLF_PORTAL_DUMP", .kind = Api::SwitchKind::Diagnostic, .description = "1: log the main camera's portal walk every 300 walks: start rooms, portals, occluders, programs; 2: also one line per root with its room, and one line per room placement of a reference in an interior with rooms. A diagnostic capture writes one dump with every root to its portals.txt whatever this is set to" });
 			a_context.RegisterMainCullInput({ .name = "portals",
 				.noProgram = kPortalNoProgram,
 				.programsVersion = &ProgramsVersion,
 				.judge = &Judge,
-				.test = &PortalTest,
+				.test = &PortalViews::Visible,
 				.programWords = &ProgramWords });
 			RegisterTicketPart(TicketPart::Portals, &TakeTicketPart);
 			RegisterPrograms(a_context);

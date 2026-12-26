@@ -8,7 +8,6 @@
 #include "EnginePorts/Constants/EngineConstants.h"
 #include "EnginePorts/Flush/Flush.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
-#include "EnginePorts/LoadingScreen/LoadingScreen.h"
 #include "EnginePorts/Scaleform/Passes.h"
 #include "EnginePorts/Scaleform/Scaleform.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
@@ -35,7 +34,6 @@ namespace RenderGraph::Engine
 		Buffers::InstallGameHooks();
 		Constants::InstallGameHooks();
 		Bink::InstallHooks();
-		LoadingScreen::Install();
 		// The frame driver detours Renderer::Begin. After the Bink hooks, which mark their own ticks.
 		Frame::Driver::Install();
 		Targets::Install();

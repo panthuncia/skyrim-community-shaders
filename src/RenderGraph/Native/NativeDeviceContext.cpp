@@ -65,23 +65,30 @@ namespace RenderGraph::Engine::Native
 
 		// ---- The device's queries --------------------------------------------------------------------------------------------
 
-		/** @brief D3D11_FORMAT_SUPPORT bits from what BasicRHI can do with a format. */
-		UINT FormatSupportOf(DXGI_FORMAT a_format)
+		/** @brief What BasicRHI can use a format for (rhi::FormatUsage), or nothing for a format it does not know. */
+		std::uint32_t UsageOf(DXGI_FORMAT a_format)
 		{
 			const rhi::Format format = rhi::helpers::ToRHI(ResolveTypeless(a_format, 0));
 			rhi::FormatSupport support{};
 			if (format == rhi::Format::Unknown || g_device->Rhi().QueryFormatSupport(format, support) != rhi::Result::Ok)
-				return 0;
+				return rhi::FU_None;
+			return support.usage;
+		}
+
+		/** @brief D3D11_FORMAT_SUPPORT bits from what BasicRHI can do with a format. */
+		UINT FormatSupportOf(DXGI_FORMAT a_format)
+		{
+			const auto usage = UsageOf(a_format);
 			UINT bits = 0;
-			if (support.usage & rhi::FU_ShaderResource)
+			if (usage & rhi::FU_ShaderResource)
 				bits |= D3D11_FORMAT_SUPPORT_BUFFER | D3D11_FORMAT_SUPPORT_TEXTURE1D | D3D11_FORMAT_SUPPORT_TEXTURE2D | D3D11_FORMAT_SUPPORT_TEXTURE3D |
 				        D3D11_FORMAT_SUPPORT_TEXTURECUBE | D3D11_FORMAT_SUPPORT_SHADER_LOAD | D3D11_FORMAT_SUPPORT_SHADER_SAMPLE | D3D11_FORMAT_SUPPORT_MIP |
 				        D3D11_FORMAT_SUPPORT_CPU_LOCKABLE | D3D11_FORMAT_SUPPORT_SHADER_GATHER | D3D11_FORMAT_SUPPORT_CAST_WITHIN_BIT_LAYOUT;
-			if (support.usage & rhi::FU_RenderTarget)
+			if (usage & rhi::FU_RenderTarget)
 				bits |= D3D11_FORMAT_SUPPORT_RENDER_TARGET | D3D11_FORMAT_SUPPORT_BLENDABLE | D3D11_FORMAT_SUPPORT_MIP_AUTOGEN | D3D11_FORMAT_SUPPORT_DISPLAY;
-			if (support.usage & rhi::FU_DepthStencil)
+			if (usage & rhi::FU_DepthStencil)
 				bits |= D3D11_FORMAT_SUPPORT_DEPTH_STENCIL | D3D11_FORMAT_SUPPORT_SHADER_SAMPLE_COMPARISON;
-			if (support.usage & rhi::FU_UnorderedAccess)
+			if (usage & rhi::FU_UnorderedAccess)
 				bits |= D3D11_FORMAT_SUPPORT_TYPED_UNORDERED_ACCESS_VIEW;
 			return bits;
 		}
@@ -99,8 +106,8 @@ namespace RenderGraph::Engine::Native
 
 		/**
 		 * @brief An operation on untracked resources outside every graph pass while the graph is active: no graph pass or graph
-		 * resource orders it. Logged once per operation and resource. Loading-screen uploads and some feature clears still run this
-		 * way, so it is not a tap error yet.
+		 * resource orders it. Logged once per operation and resource. Loading-screen uploads and some feature clears run this way,
+		 * so it is only logged.
 		 */
 		void NoteRaw(const char* a_operation, const NativeResource& a_record)
 		{
@@ -492,7 +499,7 @@ namespace RenderGraph::Engine::Native
 			const uint32_t height = a_box ? a_box->bottom - a_box->top : sourceShape.Height(sourceMip);
 			const uint32_t depth = a_box ? a_box->back - a_box->front : sourceShape.Depth(sourceMip);
 			if (a_source.kind == Kind::Image && a_destination.kind == Kind::Image) {
-				const auto [to, from] = ImageCopyRegions(a_destination, a_destinationHandle, a_destinationSub, a_x, a_y, a_z, a_source, a_sourceHandle, a_sourceSub, a_box);
+				auto [to, from] = ImageCopyRegions(a_destination, a_destinationHandle, a_destinationSub, a_x, a_y, a_z, a_source, a_sourceHandle, a_sourceSub, a_box);
 				// A region past either subresource would read or write past its image, and a write there loses the device. D3D11's
 				// runtime drops such a copy. Formats of different block sizes copy in blocks, which this check does not cover.
 				if (sourceShape.blocks == destinationShape.blocks &&
@@ -508,6 +515,9 @@ namespace RenderGraph::Engine::Native
 							from.depth, to.x, to.y, to.z);
 					return false;
 				}
+				// No extent names the whole subresource. D3D12 takes no box of a block-compressed mip smaller than a block.
+				if (!a_box)
+					from.width = from.height = from.depth = 0;
 				a_list.CopyTextureRegion(to, from);
 				return true;
 			}
@@ -768,6 +778,7 @@ namespace RenderGraph::Engine::Native
 		{
 			const auto& shape = a_record.shape;
 			const bool layered = shape.layers > 1;
+			const bool volume = shape.dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D;
 			// One mip at a time, since a view names one mip.
 			for (uint32_t mip = a_range.baseMip; mip < a_range.baseMip + a_range.mipCount; ++mip) {
 				const rhi::TextureSubresourceRange range{ mip, 1, a_range.baseLayer, a_range.layerCount, 0, PlanesOf(a_record) };
@@ -782,10 +793,13 @@ namespace RenderGraph::Engine::Native
 					a_list.ClearDepthStencilView(a_descriptors.dsv, a_clearDepth, a_clearStencil, a_depthValue, a_stencil);
 				} else {
 					rhi::RtvDesc desc{};
-					desc.dimension = shape.dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D ? rhi::RtvDim::Texture3D :
-					                 layered                                               ? rhi::RtvDim::Texture2DArray :
-					                                                                         rhi::RtvDim::Texture2D;
+					desc.dimension = volume  ? rhi::RtvDim::Texture3D :
+					                 layered ? rhi::RtvDim::Texture2DArray :
+					                           rhi::RtvDim::Texture2D;
 					desc.range = range;
+					// D3D12's view of a volume takes the layers as depth slices, 0 for all of them.
+					if (volume && OnD3D12())
+						desc.range.layerCount = 0;
 					if (g_device->Rhi().CreateRenderTargetView(a_descriptors.rtv, a_handle, desc) != rhi::Result::Ok)
 						continue;
 					rhi::ClearValue value{};
@@ -900,18 +914,6 @@ namespace RenderGraph::Engine::Native
 			return first;
 		}
 
-		struct GraphWaits
-		{
-			std::atomic<uint64_t> count{ 0 };
-			std::atomic<uint64_t> microseconds{ 0 };
-		};
-
-		GraphWaits& GetGraphWaits()
-		{
-			static GraphWaits waits;
-			return waits;
-		}
-
 		/**
 		 * @brief Before the CPU touches a buffer the graph imported, waits for graph work up to the last sealed frame boundary.
 		 * A mid-frame wait must name only sealed work, since later work of the frame may be queued behind this thread.
@@ -932,14 +934,10 @@ namespace RenderGraph::Engine::Native
 			const auto start = std::chrono::steady_clock::now();
 			if (!sealed.Wait())
 				return DXGI_ERROR_DEVICE_REMOVED;
-			const auto us = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
-			auto& waits = GetGraphWaits();
-			const uint64_t count = waits.count.fetch_add(1, std::memory_order_relaxed) + 1;
-			const uint64_t total = waits.microseconds.fetch_add(us, std::memory_order_relaxed) + us;
-			// Log the first few, then at powers of two.
-			if (count <= 8 || std::has_single_bit(count))
-				logger::info("[ORG native] CPU access waited {:.3f} ms for graph readers of a buffer (bind {:#x}, usage {}, {} bytes); {} waits so far, {:.1f} ms in all",
-					us / 1000.0, a_record.bindFlags, static_cast<uint32_t>(a_record.d3dUsage), a_record.size, count, total / 1000.0);
+			static std::atomic_flag logged;
+			if (!logged.test_and_set())
+				logger::warn("[ORG native] CPU access to \"{}\" ({} bytes) waited {:.3f} ms for its graph readers (logged once)", a_record.name, a_record.size,
+					std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 			return S_OK;
 		}
 
@@ -1001,9 +999,9 @@ namespace RenderGraph::Engine::Native
 			const rhi::Format format = LinearTwin(shape.format);
 			if (!a_record->mipScratch) {
 				rhi::FormatSupport support{};
-				if (g_device->Rhi().QueryFormatSupport(format, support) != rhi::Result::Ok || !(support.usage & rhi::FU_UnorderedAccess) || support.srvSwizzle) {
+				if (g_device->Rhi().QueryFormatSupport(format, support) != rhi::Result::Ok || !(support.usage & rhi::FU_UnorderedLoad) || support.srvSwizzle) {
 					static std::atomic_flag logged;
-					return refuse(logged, "its format takes no unordered access view, which the compute shader writes");
+					return refuse(logged, "the compute shader cannot read and write its format through an unordered access view");
 				}
 				a_record->mipScratch = g_device->MakeMipScratch(*a_record, format);
 				if (!a_record->mipScratch) {
@@ -1055,7 +1053,7 @@ namespace RenderGraph::Engine::Native
 					}
 					(void)g_device->Rhi().CreateUnorderedAccessView({ a_descriptors.uavShaderVisible.heap, first + mip }, scratchHandle, desc);
 				}
-				a_list.BindLayout(program->layout->GetHandle());
+				a_list.BindLayout(program->CurrentLayout());
 				a_list.BindPipeline(program->CurrentPipeline());
 				for (uint32_t mip = 1; mip < mips; ++mip) {
 					// The previous dispatch wrote this one's source.
@@ -1286,9 +1284,9 @@ namespace RenderGraph::Engine::Native
 					if (a_size != sizeof(D3D11_FEATURE_DATA_FORMAT_SUPPORT2))
 						return E_INVALIDARG;
 					auto* data = static_cast<D3D11_FEATURE_DATA_FORMAT_SUPPORT2*>(a_data);
-					data->OutFormatSupport2 = (FormatSupportOf(data->InFormat) & D3D11_FORMAT_SUPPORT_TYPED_UNORDERED_ACCESS_VIEW) ?
-					                              D3D11_FORMAT_SUPPORT2_UAV_TYPED_LOAD | D3D11_FORMAT_SUPPORT2_UAV_TYPED_STORE :
-					                              0;
+					const auto usage = UsageOf(data->InFormat);
+					data->OutFormatSupport2 = ((usage & rhi::FU_UnorderedAccess) ? D3D11_FORMAT_SUPPORT2_UAV_TYPED_STORE : 0) |
+					                          ((usage & rhi::FU_UnorderedLoad) ? D3D11_FORMAT_SUPPORT2_UAV_TYPED_LOAD : 0);
 					return S_OK;
 				}
 			case D3D11_FEATURE_D3D10_X_HARDWARE_OPTIONS:
@@ -1378,6 +1376,14 @@ namespace RenderGraph::Engine::Native
 			a_list.Barriers({ { &barrier, 1 }, {}, {} });
 		}
 
+		/** @brief Logs the first write that got no CPU memory: its contents are missing from what the GPU reads. */
+		void NoMemory(const char* a_operation, const NativeResource& a_record)
+		{
+			static std::atomic_flag logged;
+			if (!logged.test_and_set())
+				logger::error("[ORG native] {} on \"{}\" ({} bytes) got no CPU memory, so its contents are lost (logged once)", a_operation, a_record.name, a_record.size);
+		}
+
 		HRESULT ContextMap(ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, UINT a_flags, D3D11_MAPPED_SUBRESOURCE* a_out)
 		{
 			if (!a_out)
@@ -1421,8 +1427,10 @@ namespace RenderGraph::Engine::Native
 				data = MapForLife(*record);
 			else
 				cpu->resource->Map(&data);
-			if (!data)
+			if (!data) {
+				NoMemory("Map", *record);
 				return E_FAIL;
+			}
 			if (cpu->kind == NativeResource::Kind::Staging) {
 				const auto& entry = cpu->layout[a_subresource];
 				a_out->pData = static_cast<std::byte*>(data) + entry.offset;
@@ -1460,6 +1468,14 @@ namespace RenderGraph::Engine::Native
 			if (!a_data)
 				return;
 			const auto record = Resolve(a_resource);
+			const auto map = [&](NativeResource* a_side) {
+				void* data = nullptr;
+				if (a_side)
+					a_side->resource->Map(&data);
+				if (!data)
+					NoMemory("UpdateSubresource", *record);
+				return static_cast<std::byte*>(data);
+			};
 			if (!record) {
 				static std::atomic_flag logged;
 				Unknown(logged, "UpdateSubresource", a_resource);
@@ -1481,20 +1497,15 @@ namespace RenderGraph::Engine::Native
 				// Write directly when the GPU is done with the buffer, else through an upload buffer in the context's order.
 				if (record->hostVisible && !record->readback && g_device->immediate.Done(record->lastUse.load(std::memory_order_acquire)) &&
 					WaitGraphReaders(*record, false) == S_OK) {
-					void* data = nullptr;
-					record->resource->Map(&data);
-					if (data) {
-						std::memcpy(static_cast<std::byte*>(data) + from, a_data, size);
+					if (auto* const data = map(record.get())) {
+						std::memcpy(data + from, a_data, size);
 						record->resource->Unmap(from, size);
 					}
 					return;
 				}
 				NoteRaw("UpdateSubresource (buffer)", *record);
 				auto upload = g_device->MakeUpload(size);
-				if (!upload)
-					return;
-				void* data = nullptr;
-				upload->resource->Map(&data);
+				auto* const data = map(upload.get());
 				if (!data)
 					return;
 				std::memcpy(data, a_data, size);
@@ -1531,15 +1542,14 @@ namespace RenderGraph::Engine::Native
 				if (!g_device->immediate.Wait(record->lastUse.load(std::memory_order_acquire)))
 					return;
 				UnpackStagingIfNewer(*record);
-				void* data = nullptr;
-				record->resource->Map(&data);
+				auto* const data = map(record.get());
 				if (!data)
 					return;
 				const auto& entry = record->layout[a_subresource];
 				const uint32_t block = shape.BlockSize();
 				for (uint32_t z = 0; z < extent.depth; ++z)
 					for (uint32_t row = 0; row < rows; ++row)
-						std::memcpy(static_cast<std::byte*>(data) + entry.offset + uint64_t(at.z + z) * entry.depthPitch + uint64_t(at.y / block + row) * entry.rowPitch +
+						std::memcpy(data + entry.offset + uint64_t(at.z + z) * entry.depthPitch + uint64_t(at.y / block + row) * entry.rowPitch +
 										uint64_t(at.x / block) * shape.blockBytes,
 							static_cast<const std::byte*>(a_data) + size_t(z) * a_depthPitch + size_t(row) * a_rowPitch, rowBytes);
 				record->resource->Unmap(0, record->size);
@@ -1552,13 +1562,9 @@ namespace RenderGraph::Engine::Native
 				const uint32_t depthPitch = (width * 4u + 255u) & ~255u, stencilPitch = (width + 255u) & ~255u;
 				const uint64_t stencilOffset = (uint64_t(depthPitch) * height + 511) & ~uint64_t(511);
 				auto planes = g_device->MakeUpload(stencilOffset + uint64_t(stencilPitch) * height);
-				if (!planes)
+				auto* const base = map(planes.get());
+				if (!base)
 					return;
-				void* mapped = nullptr;
-				planes->resource->Map(&mapped);
-				if (!mapped)
-					return;
-				auto* base = static_cast<std::byte*>(mapped);
 				// Packing only reads the D3D11 texels, so the cast is safe.
 				RepackDepthStencil(false, texel, DepthPlaneFloat(*record), const_cast<std::byte*>(static_cast<const std::byte*>(a_data)), a_rowPitch, base, depthPitch,
 					base + stencilOffset, stencilPitch, width, height);
@@ -1585,13 +1591,10 @@ namespace RenderGraph::Engine::Native
 				return;
 			}
 			auto upload = g_device->MakeUpload(uint64_t(rowPitch) * rows * extent.depth);
-			if (!upload)
-				return;
-			void* data = nullptr;
-			upload->resource->Map(&data);
+			auto* const data = map(upload.get());
 			if (!data)
 				return;
-			writeRows(static_cast<std::byte*>(data));
+			writeRows(data);
 			upload->resource->Unmap(0, upload->size);
 			bool routed = false;
 			const std::array uses{ CopySource(*upload, {}), CopyDest(*record, SubresourceOf(*record, a_subresource)) };
@@ -1691,13 +1694,6 @@ namespace RenderGraph::Engine::Native
 			if (Skeleton::Sites::TakeContextCopy(a_destination, a_source)) {
 				MarkWritten(*destination);
 				return;
-			}
-			// Diagnostic for a main depth copy the skeleton did not take. Logged once.
-			if (destination->name == "Engine::Depth::kPOST_ZPREPASS_COPY") {
-				static std::atomic_flag loggedDepthCopy;
-				if (!loggedDepthCopy.test_and_set())
-					logger::warn("[ORG native] the main depth's copy reached the native context untaken (in a run: {}; destination {}, source {})", FrameAnchors::InRun(),
-						static_cast<const void*>(a_destination), static_cast<const void*>(a_source));
 			}
 			bool recorded = false, routed = false;
 			CopyRhi("copy " + source->name + " to " + destination->name, destination, source, true, 0, 0, 0, 0, 0, nullptr, recorded, &routed);

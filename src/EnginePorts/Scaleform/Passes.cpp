@@ -11,7 +11,6 @@
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "EnginePorts/UiTargets.h"
-#include "Features/HDRDisplay.h"
 #include "Features/HDRDisplay/HDRDisplayPasses.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
@@ -97,14 +96,14 @@ namespace RenderGraph::Engine::Scaleform::Passes
 		{
 			std::uint32_t geometry;
 			std::uint32_t record;
-			std::uint32_t textures[4];
-			std::uint32_t samplers[4];
-			std::uint32_t padding[2];
+			std::uint32_t textures[2];
+			std::uint32_t sampler;
+			std::uint32_t padding[3];
 		};
-		static_assert(sizeof(FillBlock) == 48);
+		static_assert(sizeof(FillBlock) == 32);
 		constexpr std::uint32_t kConstantWords = ShaderBindings::Words<FillBlock>();
 
-		// Must match the push block in Scaleform/Filter.hlsli. Padded to the fill block's size so every program has one layout.
+		// Must match the push block in Scaleform/Filter.hlsli. The fill block's size, so every program has one layout.
 		struct FilterBlock
 		{
 			std::uint32_t geometry;
@@ -115,7 +114,6 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			std::uint32_t second;
 			std::uint32_t sampler0;
 			std::uint32_t sampler1;
-			std::uint32_t padding[4];
 		};
 		static_assert(sizeof(FilterBlock) == sizeof(FillBlock));
 
@@ -448,8 +446,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 		}
 
 		/**
-		 * @brief Every draw state the capture can make, so pipelines are built ahead. The set must stay in step with what Renderer.cpp
-		 * emits. 3D draws are not enumerated: their first draw wants the pipeline, and its segment waits for it.
+		 * @brief Every draw state the capture can make, so pipelines are built ahead. The set must stay in step with what Translation.cpp emits. 3D draws are not enumerated: their first draw wants the pipeline, and its segment waits for it.
 		 */
 		std::vector<DrawState> DrawStates(bool a_withDepth)
 		{
@@ -493,8 +490,9 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			add({ .vertexKind = 0, .pixelKind = 0, .filter = 24 }, { 12, 14, 7 });
 			// The blur's last pass uses the filters' blend for the mode. Earlier passes use the normal one.
 			for (std::uint8_t filter = 1; filter <= 22; ++filter) {
-				const bool multiplies = filter == 4 || filter == 5 || filter == 6 || (filter >= 11 && filter <= 14) || filter == 17 || filter == 18 || filter == 20 ||
-				                        filter == 22;
+				if (filter == 16 || filter == 18)
+					continue;  // no filter of the game uses them
+				const bool multiplies = filter == 4 || filter == 5 || filter == 6 || (filter >= 11 && filter <= 14) || filter == 17 || filter == 20 || filter == 22;
 				add({ .vertexKind = 0, .pixelKind = 0, .filter = filter }, multiplies ? std::vector<std::uint8_t>{ 12, 14, 7 } : std::vector<std::uint8_t>{ 9, 10, 11, 13, 15, 7 });
 			}
 			return states;
@@ -609,7 +607,8 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				const auto latchBuffer = region.buffer->GetAPIResource().GetHandle();
 				const std::uint64_t latchOffset = region.offset;
 				const RasterProgram* bound = nullptr;
-				std::uint32_t reference = 0;
+				// None sent yet: the list keeps the value an earlier pass set.
+				std::uint32_t reference = ~0u;
 				bool lines = false;
 				for (std::uint32_t i = 0; i < frame->commands.size(); ++i) {
 					const auto& command = frame->commands[i];
@@ -622,7 +621,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 					if (!command.program || !command.program->drawSignature)
 						continue;
 					if (command.program != bound) {
-						commands.BindLayout(command.program->layout->GetHandle());
+						commands.BindLayout(command.program->Layout(a_recording));
 						commands.BindPipeline(command.program->Pipeline(a_recording));
 						bound = command.program;
 					}
@@ -698,6 +697,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 					return read.texture.Key();
 				}
 			FrameAnchors::Texture texture;
+			// Asked first: an engine target that is a graph resource is not a tracked texture.
 			const auto target = EngineTargetOfView(a_view);
 			if (target >= 0) {
 				// An engine target the UI stage draws (the local map's image): read through the graph, by its declared index only.
@@ -745,7 +745,6 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			return nullptr;
 		}
 
-		/** @brief Stores the pending display's frame for this run and opens its gate entries. Other passes' entries are emptied first. */
 		/** @brief Notes that a run of a_instance drew onto a_surface. Render owner. */
 		void NoteInstance(const Surface& a_surface, bool a_depth, std::uint32_t a_instance)
 		{
@@ -755,6 +754,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				used.store(a_instance + 1, std::memory_order_relaxed);
 		}
 
+		/** @brief Stores the pending display's frame for this run and opens its gate entries. Other passes' entries are emptied first. */
 		void Commit()
 		{
 			auto& state = Path();
@@ -915,11 +915,9 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				}
 				out.block.geometry = frame->staging->srvIndex;
 				out.block.record = command.record;
-				for (std::uint32_t stage = 0; stage < 2; ++stage) {
+				for (std::uint32_t stage = 0; stage < 2; ++stage)
 					out.block.textures[stage] = textureOf(stage);
-					out.block.samplers[stage] = state.samplers[command.samplers[stage] & 3].Index();
-				}
-				out.block.samplers[2] = out.block.samplers[3] = out.block.samplers[0];
+				out.block.sampler = state.samplers[command.samplers[0] & 3].Index();
 			}
 			if (tracing)
 				for (std::size_t i = first; i < last; ++i)
@@ -964,8 +962,6 @@ namespace RenderGraph::Engine::Scaleform::Passes
 					state.gate->OpenDraw(instance * kGateEntries + static_cast<std::uint32_t>(i - first), display.commands[i].vertexCount);
 			state.committed = true;
 		}
-
-		void RegisterReads(PathState& a_state);
 
 		FrameAnchors::ClientDesc MakeClient(const PathState& a_state)
 		{
@@ -1152,9 +1148,10 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				                                           static_cast<std::uint32_t>(RE::RENDER_TARGET::kBOOK_TEXT_0) + (static_cast<std::uint32_t>(a_role) - static_cast<std::uint32_t>(Role::Book0));
 				return renderer ? TextureOf(REX::W32::AsReal(renderer->GetRuntimeData().renderTargets[target].RTV), a_format) : nullptr;
 			}
-			const auto& hdr = globals::features::hdrDisplay;
-			a_format = DXGI_FORMAT_UNKNOWN;
-			return hdr.loaded && hdr.uiTexture && hdr.uiTexture->rtv ? TextureOf(hdr.uiTexture->rtv.get(), a_format) : nullptr;
+			winrt::com_ptr<ID3D11Texture2D> ui;
+			ui.copy_from(HDRDisplayPasses::Get().UiTexture());
+			a_format = ui ? DXGI_FORMAT_R8G8B8A8_UNORM : DXGI_FORMAT_UNKNOWN;
+			return ui;
 		}
 
 		const char* RoleName(Role a_role)
@@ -1232,7 +1229,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			DXGI_FORMAT format{};
 			if (RoleTexture(Role::Framebuffer, format).get() != target.texture)
 				return target;
-			// HDR Display's wrapper keeps the texture alive, so the raw pointer outlives the com_ptr.
+			// HDR Display's twin keeps the texture alive, so the raw pointer outlives the com_ptr.
 			const auto ui = RoleTexture(Role::HdrUi, format);
 			if (!ui || format == DXGI_FORMAT_UNKNOWN)
 				RenderGraph::Fatal("Scaleform", "HDR is on and its UI texture has no render target view");
@@ -1250,10 +1247,10 @@ namespace RenderGraph::Engine::Scaleform::Passes
 						return backBuffer;
 				return AfterUpscale(FrameAnchors::Colour(static_cast<std::uint32_t>(target)));
 			}
-			if (auto owned = HDRDisplayPasses::Get().GraphOf(a_colour)) {
+			if (a_role == Role::HdrUi) {
 				// The graph-owned HDR UI twin, which the composite reads.
 				a_ownId = "cs.scaleform.hdr-ui";
-				return owned;
+				return HDRDisplayPasses::Get().Slot(HDRDisplayPasses::Texture::Ui);
 			}
 			return ImportTarget(a_colour, a_format, fmt::format("cs.scaleform.target.{}", static_cast<int>(a_role)));
 		}

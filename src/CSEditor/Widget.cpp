@@ -336,11 +336,6 @@ bool Widget::BeginWidgetWindow(bool showApply, bool showSaveLoadRevert, bool sho
 	return result;
 }
 
-void Widget::RequestApply()
-{
-	GameThread::Write(GameWrite::kEditorApplyWidget, [this] { ApplyChanges(); });
-}
-
 void Widget::ForceWeatherReinit(RE::TESWeather* weather)
 {
 	GameThread::Write(GameWrite::kEditorReinitWeather, [weather] {

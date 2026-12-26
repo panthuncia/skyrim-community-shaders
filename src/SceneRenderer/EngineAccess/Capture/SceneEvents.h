@@ -19,7 +19,7 @@
 
 namespace SceneRenderer::Scene
 {
-	/** @brief Render thread, PostPostLoad. Installs every scene event hook below. */
+	/** @brief Main thread, PostPostLoad. Installs every scene event hook below. */
 	void InstallSceneEvents();
 
 	/**
@@ -30,25 +30,26 @@ namespace SceneRenderer::Scene
 	inline void PushNodeUpdate(const RE::NiAVObject* a_node, std::uint32_t a_fields)
 	{
 		if (a_node)
-			SceneTracker::Get().PushUpdate(SceneCapture::Update{ a_fields, SceneCapture::CaptureNodeFields(*a_node, a_fields) });
+			SceneTracker::Get().PushWritten([&] { return SceneCapture::Update{ a_fields, SceneCapture::CaptureNodeFields(*a_node, a_fields) }; });
 	}
 
 	inline void PushPropertyUpdate(const RE::BSShaderProperty* a_property, std::uint32_t a_fields)
 	{
 		if (a_property)
-			SceneTracker::Get().PushUpdate(SceneCapture::Update{ a_fields, SceneCapture::CaptureProperty(*a_property) });
+			SceneTracker::Get().PushWritten([&] { return SceneCapture::CapturePropertyFields(*a_property, a_fields); });
 	}
 
 	inline void PushAlphaUpdate(const RE::NiAlphaProperty* a_alpha, std::uint32_t a_fields)
 	{
 		if (a_alpha)
-			SceneTracker::Get().PushUpdate(SceneCapture::Update{ a_fields, SceneCapture::CaptureAlpha(*a_alpha) });
+			SceneTracker::Get().PushWritten([&] { return SceneCapture::Update{ a_fields, SceneCapture::CaptureAlpha(*a_alpha) }; });
 	}
 
 	inline void PushGeometryUpdate(const RE::BSGeometry* a_geometry, std::uint32_t a_fields)
 	{
 		if (a_geometry)
-			SceneTracker::Get().PushUpdate(SceneCapture::Update{ a_fields, SceneCapture::CaptureGeometry(*a_geometry, (a_fields & SceneCapture::GeometryRecord::kRenderer) != 0) });
+			SceneTracker::Get().PushWritten(
+				[&] { return SceneCapture::Update{ a_fields, SceneCapture::CaptureGeometry(*a_geometry, (a_fields & SceneCapture::GeometryRecord::kRenderer) != 0) }; });
 	}
 
 	/**
@@ -133,7 +134,7 @@ namespace SceneRenderer::Scene
 
 	/**
 	 * @brief A shared colour that external emittance points at changed: a light's, a region's or the sky's.
-	 * Both updates write through Sky::SetColor (0x14040d970), whose detour pushes on change.
+	 * Pushed on change by Sky::SetColor's detour (AE 0x14040d970) and, for a light, by the cell's emittance update.
 	 */
 	// Per frame, so no wake.
 	inline RenderGraph::Frame::EventQueue<const void*> emittanceEvents;

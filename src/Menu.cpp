@@ -460,7 +460,7 @@ void Menu::Load(json& o_json)
 	migrateKey(o_json, "ScreenshotKey", settings.ScreenshotKey);
 	migrateKey(o_json, "Effects11ToggleKey", settings.Effects11ToggleKey);
 	migrateKey(o_json, "Effects11EditorKey", settings.Effects11EditorKey);
-	migrateKey(o_json, "DclfCaptureKey", settings.DclfCaptureKey);
+	migrateKey(o_json, "DiagnosticCaptureKey", settings.DiagnosticCaptureKey);
 
 	// Helper for new smart serialization with error handling
 	auto loadComboList = [](const json& j, const char* keyName, std::vector<InputCombo>& target) {
@@ -481,7 +481,7 @@ void Menu::Load(json& o_json)
 	loadComboList(o_json, "ScreenshotKey", settings.ScreenshotKey);
 	loadComboList(o_json, "Effects11ToggleKey", settings.Effects11ToggleKey);
 	loadComboList(o_json, "Effects11EditorKey", settings.Effects11EditorKey);
-	loadComboList(o_json, "DclfCaptureKey", settings.DclfCaptureKey);
+	loadComboList(o_json, "DiagnosticCaptureKey", settings.DiagnosticCaptureKey);
 
 	// Unknown or malformed values (hand-edited config, a section that no longer exists) open the first section
 	settings.LastSettingsSection = std::string(SettingsPageRenderer::GetFirstSection());
@@ -576,7 +576,7 @@ void Menu::Save(json& o_json)
 	InputCombo::ComboList::to_json(o_json["ScreenshotKey"], settings.ScreenshotKey);
 	InputCombo::ComboList::to_json(o_json["Effects11ToggleKey"], settings.Effects11ToggleKey);
 	InputCombo::ComboList::to_json(o_json["Effects11EditorKey"], settings.Effects11EditorKey);
-	InputCombo::ComboList::to_json(o_json["DclfCaptureKey"], settings.DclfCaptureKey);
+	InputCombo::ComboList::to_json(o_json["DiagnosticCaptureKey"], settings.DiagnosticCaptureKey);
 
 	o_json["LastSettingsSection"] = settings.LastSettingsSection;
 	o_json["FeatureListFilter"] = settings.FeatureListFilter;
@@ -678,8 +678,6 @@ bool Menu::LoadThemePreset(const std::string& themeName)
 			// Schedule deferred icon reload to apply theme-specific icon overrides
 			Util::IconLoader::PendingReload() = true;
 			pendingCursorReload = true;
-
-			// Apply background blur enabled state from theme
 
 			logger::info("Applied theme preset: {}", themeName);
 			return true;
@@ -994,7 +992,7 @@ void Menu::DrawSettingsPage(bool navOnly)
 			.settingScreenshotKey = settingScreenshotKey,
 			.settingEffects11ToggleKey = settingEffects11ToggleKey,
 			.settingEffects11EditorKey = settingEffects11EditorKey,
-			.settingDclfCaptureKey = settingDclfCaptureKey },
+			.settingDiagnosticCaptureKey = settingDiagnosticCaptureKey },
 		.drawDisableAtBoot = [this]() { DrawDisableAtBootSettings(); }
 	};
 
@@ -1259,7 +1257,7 @@ void Menu::ProcessInputEventQueue()
 						 }
 					 } },
 					// On press: the problem to record may be gone by the time the key is released.
-					{ settings.DclfCaptureKey, &CaptureControls::RequestNow, true },
+					{ settings.DiagnosticCaptureKey, &CaptureControls::RequestNow, true },
 				};
 				// RenderDoc's capture key is a single, unmodified key; only consider it on key-up.
 				if (!keyDown && globals::features::renderDoc.HandleCaptureHotkey(key))
@@ -1298,7 +1296,7 @@ void Menu::ProcessInputEventQueue()
 					{ &settings.ScreenshotKey, &settingScreenshotKey, [this](std::vector<InputCombo> keys) { settings.ScreenshotKey = keys; settingScreenshotKey = false; } },
 					{ &settings.Effects11ToggleKey, &settingEffects11ToggleKey, [this](std::vector<InputCombo> keys) { settings.Effects11ToggleKey = keys; settingEffects11ToggleKey = false; } },
 					{ &settings.Effects11EditorKey, &settingEffects11EditorKey, [this](std::vector<InputCombo> keys) { settings.Effects11EditorKey = keys; settingEffects11EditorKey = false; } },
-					{ &settings.DclfCaptureKey, &settingDclfCaptureKey, [this](std::vector<InputCombo> keys) { settings.DclfCaptureKey = keys; settingDclfCaptureKey = false; } },
+					{ &settings.DiagnosticCaptureKey, &settingDiagnosticCaptureKey, [this](std::vector<InputCombo> keys) { settings.DiagnosticCaptureKey = keys; settingDiagnosticCaptureKey = false; } },
 				};
 				// Single-key hotkeys fire on key-up; skip them if this key's key-down was already consumed,
 				// even if that press closed the popup that owned it. Every release clears the record.
@@ -1391,7 +1389,7 @@ void Menu::ProcessInputEventQueue()
 				&settings.ScreenshotKey,
 				&settings.Effects11ToggleKey,
 				&settings.Effects11EditorKey,
-				&settings.DclfCaptureKey
+				&settings.DiagnosticCaptureKey
 			};
 			bool isHotkey = ShouldSwallowInput() && std::any_of(std::begin(hotkeys), std::end(hotkeys),
 														[key](const auto* combo) { return InputCombo::MatchesKeyboardCombo(*combo, key); });
@@ -1432,7 +1430,7 @@ bool Menu::IsCapturingHotkeyInput() const
 {
 	return settingToggleKey || settingSkipCompilationKey ||
 	       settingOverlayToggleKey || settingCSEditorToggleKey || settingScreenshotKey || settingEffects11ToggleKey ||
-	       settingEffects11EditorKey || settingDclfCaptureKey;
+	       settingEffects11EditorKey || settingDiagnosticCaptureKey;
 }
 
 void Menu::addToEventQueue(KeyEvent e)

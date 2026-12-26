@@ -208,7 +208,7 @@ namespace SceneRenderer::Extensions
 	/** @brief Any thread, after InstallFeatures. Whether the component that follows a_class takes its objects. */
 	bool EntryClassTaken(Api::EntryClass a_class);
 	/**
-	 * @brief Render thread, at the frame's start after coverage is decided. Calls every component's adoption hook in registration order.
+	 * @brief Game thread, in the game half. Calls every component's adoption hook in registration order.
 	 * a_claims is null until claims are installed.
 	 */
 	void ComponentsAdopt(std::uint32_t a_frame, const void* a_claims, std::span<const std::vector<std::shared_ptr<const void>>> a_deltas);

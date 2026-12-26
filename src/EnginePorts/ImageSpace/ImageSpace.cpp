@@ -52,7 +52,8 @@ namespace RenderGraph::Engine::ImageSpace
 		auto* host = RenderGraphRuntime::Get().Host();
 		if (!host || !RenderGraphRuntime::Get().IsActive())
 			RenderGraph::Fatal("ImageSpace", "the render graph is not active");
-		// Without this header, older staged shaders compile their D3D11 cbuffers under DXC and every pipeline fails.
+		// Without this header the staged shaders are too old: they compile their D3D11 cbuffers under DXC and every pipeline
+		// fails.
 		if (std::error_code error; !std::filesystem::exists(std::filesystem::path(RenderGraphRuntime::kShaderDirectory) / "Common/OrgEngineConstants.hlsli", error))
 			RenderGraph::Fatal("ImageSpace", "Data/Shaders has no Common/OrgEngineConstants.hlsli: the staged shaders predate the ORG builds of ISHDR, ISBlur and the VL composite");
 		state.heldSources.Clear();
@@ -88,7 +89,7 @@ namespace RenderGraph::Engine::ImageSpace
 		DeclareSteps();
 	}
 
-	void OnEndOfFrame(bool a_begin, std::int32_t a_source, std::int32_t a_final)
+	void OnEndOfFrame(bool a_begin, std::int32_t a_final)
 	{
 		auto& chain = Chain();
 		if (!IS().on || !chain.group.Registered()) {
@@ -99,7 +100,9 @@ namespace RenderGraph::Engine::ImageSpace
 			// Earlier draws belong to the stage's earlier steps, so their batch runs first.
 			if (Usable())
 				Flush();
-			CheckEndOfFrame(a_source, a_final);
+			// A frozen world's capture frame runs the chain into kMENUBG. CS's chain still ends in the final target, and its last pass copies it there.
+			const auto& frame = Frame::Driver::Current();
+			chain.captureFrame = frame.kind == Frame::Kind::FrozenWorld && frame.capture && a_final == RE::RENDER_TARGET::kMENUBG;
 			chain.scratchWritten = false;
 			chain.scratchRead = false;
 			chain.inEndOfFrame = true;
@@ -162,9 +165,15 @@ namespace RenderGraph::Engine::ImageSpace
 		return block ? block->mapLook : Compat::LocalMapUpgrade::Look{};
 	}
 
-	std::string_view AdaptedLuminanceOf(const ID3D11ShaderResourceView* a_view)
+	std::string_view AdaptedLuminanceId()
 	{
-		return AdaptedLuminanceIdOf(a_view);
+		const auto& state = NativePost::R().state;
+		return state.adapted ? kAdaptedIds[static_cast<std::size_t>(state.lumParity)] : std::string_view{};
+	}
+
+	void NoteAdaptedLuminanceWritten()
+	{
+		NativePost::R().state.adapted = true;
 	}
 
 	std::span<const std::string_view> AdaptedLuminanceIds()
@@ -177,7 +186,7 @@ namespace RenderGraph::Engine::ImageSpace
 		const auto twins = AdaptedPairOf();
 		if (!twins[0] || !twins[1])
 			return {};
-		return { .twins = twins, .format = Chain().adapt[0].format, .engineTarget = AdaptedEngineTargetOf(Frame::PostChain::LuminanceParity()) };
+		return { .twins = twins, .format = Chain().adapt[0].format };
 	}
 
 	bool ChainTonemapTargets(TonemapTargets& a_out)
@@ -190,11 +199,16 @@ namespace RenderGraph::Engine::ImageSpace
 		const auto& chain = Chain();
 		if (!IS().on || !chain.group.Registered() || !chain.inEndOfFrame)
 			return false;
+		// The final target of the build the frame runs, not of the newest one.
+		const auto held = chain.group.Held(1);
+		if (!held)
+			return false;
+		const auto final = held->key.Final();
 		a_out = {};
 		a_out.input = ImportOf(kDisplayMain);
-		a_out.output = ImportOf(ImportOfName(chain.final));
+		a_out.output = ImportOf(ImportOfName(final));
 		a_out.inputFormat = RtvFormatOf(kDisplayMain, a_out.input);
-		a_out.outputFormat = RtvFormatOf(chain.final, a_out.output);
+		a_out.outputFormat = RtvFormatOf(final, a_out.output);
 		a_out.chain = true;
 		return a_out.input && a_out.output;
 	}
@@ -284,12 +298,8 @@ namespace RenderGraph::Engine::ImageSpace
 	const char* BuildTintRows(const void* a_param, TintRows& a_out)
 	{
 		a_out = {};
-		// The manager's own lookup, not ShaderOf's cache, which the render thread fills.
-		auto* manager = RE::ImageSpaceManager::GetSingleton();
-		const std::uint32_t index = RE::ImageSpaceManager::GetCurrentIndex(Effects::ISAlphaBlend);
-		if (!manager || index >= manager->effects.free_idx() || index >= manager->effects.capacity())
-			return "the ImageSpace manager has no ISAlphaBlend effect yet";
-		const auto* shader = static_cast<const RE::BSImagespaceShader*>(manager->effects[static_cast<decltype(manager->effects)::size_type>(index)]);
+		// Not ShaderOf, whose cache the render thread fills.
+		const auto* shader = ManagerShader(Effects::ISAlphaBlend);
 		if (!shader)
 			return "the ImageSpace manager has no ISAlphaBlend effect yet";
 		NativeSteps::Rows rows;
@@ -311,7 +321,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return false;
 		auto& state = IS();
 		const auto before = state.taken;
-		EnterScope(ScopeKind::Effect);
+		EnterScope();
 		NativeSteps::Rows rows;
 		std::memcpy(rows.bytes.data(), a_rows.bytes.data(), sizeof(a_rows.bytes));
 		rows.size = a_rows.size;
@@ -321,7 +331,7 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			const ArmedStep armed(static_cast<std::size_t>(effect), nullptr);
 			NativeSteps::Get().masks = &a_masks;
-			(void)TakeMenuStep(static_cast<std::size_t>(effect), false, {});
+			(void)TakeMenuStep(static_cast<std::size_t>(effect));
 		}
 		LeaveScope();
 		return state.taken != before;

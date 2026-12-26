@@ -17,7 +17,7 @@
  * it.
  *
  * Only the world's own view has them: the cubemap, the reflections and the other view sets draw no rain.
- * Setup failures are fatal. Render thread throughout. Free of ORG/Vulkan includes.
+ * Setup failures are fatal. Render thread throughout.
  */
 class RealRainPasses : public RenderGraph::Port<RealRainPasses>
 {

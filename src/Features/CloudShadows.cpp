@@ -79,21 +79,19 @@ void CloudShadows::CopyLayerFace(int a_to, int a_from, int a_face, LayerOpPoint 
 	CloudShadowsPasses::Get().QueueLayerOp(a_point, op);
 }
 
-void CloudShadows::CheckResourcesSide(int side, LayerOpPoint a_point)
+void CloudShadows::CheckResourcesSide(int side)
 {
 	if (!frame_checker[side].IsNewFrame())
 		return;
 
-	if (previouslyRenderedSide >= 0 && previouslyRenderedSide != side)
-		PropagateToCompletion(previouslyRenderedSide, a_point);
-	previouslyRenderedSide = side;
+	drawnSides |= 1u << side;
 
-	ClearLayerFace(0, side, a_point);
+	ClearLayerFace(0, side, LayerOpPoint::SkyReflections);
 	renderedLayersMask[side] = 0;
 	occlusionChanged = true;
 }
 
-void CloudShadows::PropagateToCompletion(int side, LayerOpPoint a_point)
+void CloudShadows::PropagateToCompletion(int side)
 {
 	uint32_t mask = renderedLayersMask[side];
 	unsigned long highBit;
@@ -113,7 +111,7 @@ void CloudShadows::PropagateToCompletion(int side, LayerOpPoint a_point)
 				uint32_t belowMask = renderedLayersMask[otherSide] & ((1u << newLayer) - 1);
 				unsigned long nearestBit;
 				int srcLayer = _BitScanReverse(&nearestBit, belowMask) ? static_cast<int>(nearestBit) : 0;
-				CopyLayerFace(newLayer, srcLayer, otherSide, a_point);
+				CopyLayerFace(newLayer, srcLayer, otherSide, LayerOpPoint::EarlyPrepass);
 				renderedLayersMask[otherSide] |= (1u << newLayer);
 			}
 			remaining &= ~(1u << bit);
@@ -122,7 +120,7 @@ void CloudShadows::PropagateToCompletion(int side, LayerOpPoint a_point)
 	}
 
 	if (fromLayer < kMaxCloudLayers - 1)
-		CopyLayerFace(kMaxCloudLayers - 1, fromLayer, side, a_point);
+		CopyLayerFace(kMaxCloudLayers - 1, fromLayer, side, LayerOpPoint::EarlyPrepass);
 	occlusionChanged = true;
 }
 
@@ -130,9 +128,9 @@ void CloudShadows::NoteGraphCloudLayer(int side, int layer)
 {
 	if (side < 0 || side >= 6 || layer < 0 || layer >= kMaxCloudLayers)
 		return;
-	// The layer starts empty, and the graph draws the face's earlier layers into it again. The clears and the previous face's
-	// propagation are layer operations of the SkyReflections run that draws this face, before its draws.
-	CheckResourcesSide(side, LayerOpPoint::SkyReflections);
+	// The layer starts empty, and the graph draws the face's earlier layers into it again. The clears are layer operations of the
+	// SkyReflections run that draws this face, before its draws.
+	CheckResourcesSide(side);
 	ClearLayerFace(layer, side, LayerOpPoint::SkyReflections);
 	renderedLayersMask[side] |= (1u << layer);
 	captureWindow.Record(CaptureFrame());
@@ -194,11 +192,13 @@ void CloudShadows::ReflectionsPrepass()
 
 		// No cloud layer draws, so nothing would overwrite the last weather's occlusion
 		if (frame->layerCount == 0) {
-			if (!occlusionClearedWithoutClouds) {
+			if (!std::exchange(occlusionClearedWithoutClouds, true))
+				cloudlessClear.Request();
+			if (cloudlessClear.Due()) {
 				// Layer operations of the ReflectionsPrepass run that follows, before its occlusion copy.
 				for (int face = 0; face < 6; ++face)
 					ClearLayerFace(kMaxCloudLayers - 1, face, LayerOpPoint::ReflectionsPrepass);
-				occlusionClearedWithoutClouds = true;
+				CloudShadowsPasses::Get().TakeWithLayerOps(cloudlessClear);
 				occlusionChanged = true;
 			}
 		} else {
@@ -230,11 +230,12 @@ void CloudShadows::PostPostLoad()
 
 void CloudShadows::EarlyPrepass()
 {
-	if (previouslyRenderedSide >= 0) {
-		// Layer operations of the EarlyPrepass run that follows the features' EarlyPrepass.
-		PropagateToCompletion(previouslyRenderedSide, LayerOpPoint::EarlyPrepass);
-		previouslyRenderedSide = -1;
-	}
+	// Layer operations of the EarlyPrepass run that follows the features' EarlyPrepass. The faces' own stage has no place for them:
+	// it runs the layer operations of all its faces before the first face's clouds are drawn.
+	for (int side = 0; side < 6; ++side)
+		if (drawnSides & (1u << side))
+			PropagateToCompletion(side);
+	drawnSides = 0;
 	globalRenderedMask = 0;
 }
 
@@ -243,18 +244,4 @@ void CloudShadows::SetupResources()
 	D3D11_TEXTURE2D_DESC reflections{};
 	REX::W32::AsReal(CS_ENGINE_READ(Renderer, Other, globals::game::renderer)->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGET_CUBEMAP::kREFLECTIONS].texture)->GetDesc(&reflections);
 	CloudShadowsPasses::Get().Setup(reflections);
-
-	// The graph's cloud draws read the blend of the occlusion target from this state's description.
-	D3D11_BLEND_DESC blendDesc = {};
-	blendDesc.RenderTarget[0].BlendEnable = true;
-	blendDesc.RenderTarget[0].SrcBlend = D3D11_BLEND_SRC_ALPHA;
-	blendDesc.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
-	blendDesc.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
-	blendDesc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_SRC_ALPHA;
-	blendDesc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
-	blendDesc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
-	blendDesc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
-
-	DX::ThrowIfFailed(globals::d3d::device->CreateBlendState(&blendDesc, &cloudShadowBlendState));
-	Util::SetResourceName(cloudShadowBlendState, "CloudShadows::BlendState");
 }

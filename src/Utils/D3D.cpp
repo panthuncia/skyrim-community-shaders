@@ -24,15 +24,13 @@ namespace Util
 		auto renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
 		if (!renderer)
 			return nullptr;
-		// The field can be a tripwire handle (CS_ORG_ENGINE_TARGET_HANDLES). Callers bind it on DXVK's context, so they get the
-		// wrapped view.
+		// The field can be a tripwire handle. Callers get the view it wraps.
 		auto* zPrepassCopy = RenderGraph::Engine::Tripwire::Unwrap(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY].depthSRV);
 		if (globals::deferred && globals::deferred->sceneDepthFinal)
 			return zPrepassCopy;
 
 		auto& tb = globals::features::terrainBlending;
 		if (tb.loaded && tb.BlendsDepth()) {
-			// The graph's export on Terrain Blending's ORG path, else its D3D11 texture.
 			if (auto* srv = tb.GetBlendedDepthSRV(prefer16bit))
 				return srv;
 		}
@@ -76,25 +74,6 @@ namespace Util
 		UINT size = 0;
 		if (a_resource->GetPrivateData(WKPDID_D3DDebugObjectNameT, &size, nullptr) != S_OK || size == 0)
 			a_resource->SetPrivateData(WKPDID_D3DDebugObjectNameT, static_cast<UINT>(a_name.size()), a_name.data());
-	}
-
-	std::vector<std::pair<std::string, std::string>> GetCommonShaderDefines(std::span<const std::string_view> a_explicit)
-	{
-		std::vector<std::pair<std::string, std::string>> defines;
-		const auto shaderDefines = globals::state->GetDefines();
-		defines.assign(shaderDefines->begin(), shaderDefines->end());
-		const auto present = [&](std::string_view a_name) {
-			return std::ranges::find(a_explicit, a_name) != a_explicit.end() ||
-			       std::ranges::any_of(defines, [&](const auto& a_define) { return a_define.first == a_name; });
-		};
-		for (auto* feature : Feature::GetFeatureList()) {
-			if (!feature->loaded)
-				continue;
-			for (const auto& [name, value] : feature->GetCommonShaderDefines())
-				if (!present(name))
-					defines.emplace_back(name, value);
-		}
-		return defines;
 	}
 
 	HRESULT SaveImageToFile(const std::filesystem::path& path, const DirectX::ScratchImage& image)

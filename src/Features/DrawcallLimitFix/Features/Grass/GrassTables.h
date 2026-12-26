@@ -78,7 +78,7 @@ namespace DCLF::Features::Grass
 	inline constexpr std::uint32_t kGrassIndicesConstantWords = sizeof(GrassIndicesConstants) / 4;
 	static_assert(kGrassIndicesConstantWords == 4);
 
-	/** @brief Cull counts read back per run region, on the graph host's thread. */
+	/** @brief Cull counts read back per run region, on the graph host's thread. Only under CS_DCLF_STATS, which also gives the shaders GRASS_STATS. */
 	struct GrassCounts
 	{
 		std::shared_ptr<org::RunReadback> readback;  // one draws header per stable run
@@ -89,7 +89,6 @@ namespace DCLF::Features::Grass
 
 	/**
 	 * @brief Grass's GPU tables. Render thread, except for the handles.
-	 * Setup returns null without the programs or buffer view refs, and grass then is not drawn.
 	 */
 	struct GrassTables
 	{
@@ -108,11 +107,9 @@ namespace DCLF::Features::Grass
 		// the same render sends the same pair.
 		float timeBase = 0.0f, prevTimeBase = 0.0f;
 		std::uint32_t timeFrame = ~0u;
-		GrassShared::WindFrame wind;  // stepped with them
-		bool windy = false;           // wind is in use
-		bool owned = false;
-		bool smallStart = false;  // CS_DCLF_TABLE_START=small: the tables start and stay small (no floors in Require)
-		std::uint32_t bindingGeneration = ~0u;
+		GrassShared::WindFrame wind;         // stepped with them
+		bool windy = false;                  // wind is in use
+		bool smallStart = false;             // CS_DCLF_TABLE_START=small: the tables start and stay small (no floors in Require)
 		std::uint64_t relocationCursor = 0;  // GpuTextures::RelocatedViews
 		std::vector<std::uint32_t> unbound;
 		// Slot counts as of the last commit that fit. An outgrown commit draws these until growth is adopted.
@@ -120,7 +117,6 @@ namespace DCLF::Features::Grass
 		std::uint32_t arenaWaiting = 0;  // the meshes without room in the index arena at the last commit that fit
 		// Since the last report.
 		std::uint64_t uploads = 0, shapesSent = 0, bucketsSent = 0, unboundBuckets = 0, outgrown = 0;
-		GrassInstances::DrawRow row{};
 	};
 
 	// Words posted with the revision's inputs, so the tables can grow to the mirror's slot counts.

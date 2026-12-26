@@ -91,6 +91,7 @@ namespace DCLF::Features::RayScene
 			RenderGraph::BufferRef partsPositions;
 			std::shared_ptr<const Run> evidence;  // the run whose build is waited for
 			bool proven = false;                  // one was finished
+			bool hidden = false;                  // its address was taken back while no run built it
 			std::shared_ptr<BodyPose> pose;       // made with the structure
 			bool refused = false;                 // the driver gives no size for it, or it does not fit the scratch memory or the pages
 			float distance = FLT_MAX;

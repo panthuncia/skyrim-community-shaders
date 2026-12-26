@@ -7,6 +7,7 @@
     python tools/capture/capture.py resource <zip> <name>   one resource: its memory, its views and who uses it
     python tools/capture/capture.py contents <zip> [name]   what passes wrote: ranges and NaN counts, with --pictures DIR as images too
     python tools/capture/capture.py pixel <zip> <x> <y>     the object, mesh, draw and material at a pixel of the screenshot, and its trace
+    python tools/capture/capture.py mesh <zip> [<x> <y>]    the meshes whose data is wrong, or all that is known of the one at a pixel
     python tools/capture/capture.py trace <zip> <name> <x> <y>
                                                             the passes that wrote a texel, back to what they read, with the values
     python tools/capture/capture.py diff <zip> <zip>        the passes and work commands two frames do not share
@@ -23,6 +24,7 @@ import sys
 import checks
 import contents as texels
 import enginewaits
+import mesh as meshes
 import report
 from frame import Capture, CaptureError
 
@@ -59,6 +61,10 @@ def main(argv=None):
     sub.add_argument("x", type=int)
     sub.add_argument("y", type=int)
     sub.add_argument("--most", type=int, default=200, metavar="N", help="writes shown (default 200)")
+    sub = command("mesh", "the meshes whose data is wrong, or the one at a pixel of the screenshot", mesh)
+    sub.add_argument("x", type=int, nargs="?")
+    sub.add_argument("y", type=int, nargs="?")
+    sub.add_argument("--mesh", metavar="N", help="a mesh by its number in mesh/meshes.tsv")
     sub = command("diff", "what two frames do not share", diff)
     sub.add_argument("other", metavar="zip2", nargs="?", help="without it: the capture's frame as played against its anchor frame")
     sub.add_argument("--state", action="store_true", help="also compare areas, viewports, scissors and pipelines")
@@ -114,6 +120,16 @@ def trace(args):
 
 def pixel(args):
     return traced(texels.pixel(Capture.open(args.capture), args.x, args.y, args.most))
+
+
+def mesh(args):
+    capture = Capture.open(args.capture)
+    if args.mesh:
+        lines = meshes.by_number(capture, args.mesh)
+    else:
+        lines = meshes.suspects(capture) if args.y is None else meshes.at_pixel(capture, args.x, args.y)
+    print("\n".join(lines))
+    return 0
 
 
 def diff(args):

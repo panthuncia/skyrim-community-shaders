@@ -2,6 +2,7 @@
 
 #include "Compat/Compat.h"
 #include "EnginePorts/MainTick.h"
+#include "Snapshot/Holders.h"
 
 namespace Compat::ImprovedCamera
 {
@@ -9,7 +10,8 @@ namespace Compat::ImprovedCamera
 	{
 		// The plugin looks at the controller at each camera update, so it remembers one of the newest few at most.
 		constexpr std::size_t kKept = 4;
-		std::array<RE::NiPointer<RE::bhkCharacterController>, kKept> g_kept;
+		// Never destroyed: the game's memory and physics are gone when CS is unloaded.
+		auto& g_kept = *new std::array<RE::NiPointer<RE::bhkCharacterController>, kKept>;  // holder: ImprovedCamera.Controllers
 		std::size_t g_next = 0;
 		const RE::bhkCharacterController* g_newest = nullptr;
 
@@ -25,6 +27,8 @@ namespace Compat::ImprovedCamera
 			g_kept[g_next].reset(controller);
 			g_next = (g_next + 1) % kKept;
 		}
+
+		[[maybe_unused]] const bool g_holder = Snapshot::Holders::Register({ .name = "ImprovedCamera.Controllers", .bound = Snapshot::Holders::Bound::Process, .side = Snapshot::Holders::Side::Game, .count = [] { return Snapshot::Holders::Count{ .items = static_cast<std::uint64_t>(std::ranges::count_if(g_kept, [](const auto& a_kept) { return a_kept != nullptr; })) }; }, .limit = "at most 4", .maxItems = kKept, .varies = "how many controllers the player has had", .holds = "one of the player's newest character controllers" });
 	}
 
 	void Install()

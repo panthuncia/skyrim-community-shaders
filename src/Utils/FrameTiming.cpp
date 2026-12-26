@@ -100,11 +100,11 @@ namespace FrameTiming
 		const DWORD id = ::GetCurrentThreadId();
 		if (s.ids[index].load(std::memory_order_relaxed) == id)
 			return;
-		const HANDLE handle = ::OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, id);
+		// One handle a thread, kept open: the render role goes back and forth between threads with the menus and loading screens.
+		static thread_local const HANDLE handle = ::OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, id);
 		if (!handle)
 			return;
 		s.ids[index].store(id, std::memory_order_relaxed);
-		// The old handle stays open: a role changes thread a few times a session at most (a restarted render thread).
 		s.handles[index].store(handle, std::memory_order_release);
 		// Profilers outside the game pick the thread out by this id.
 		static constexpr std::array<const char*, static_cast<std::size_t>(Thread::Count)> kNames{ "main", "render", "submit" };

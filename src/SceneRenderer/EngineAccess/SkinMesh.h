@@ -91,7 +91,7 @@ namespace SceneRenderer
 		const char* JoinVertices(bool a_morphed);
 
 		winrt::com_ptr<ID3D11Buffer> vertexBuffer;  // the partitions' own, or ours for a morphed set or one with several
-		bool copied = false;                        // vertexBuffer is ours
+		bool copyTried = false;                     // made as a morphed set: a refused copy is refused each time
 		bool joined = false;                        // it joins several, so no engine index buffer fits it
 		std::uint64_t vertexDesc = 0;
 		std::uint32_t vertexCount = 0;

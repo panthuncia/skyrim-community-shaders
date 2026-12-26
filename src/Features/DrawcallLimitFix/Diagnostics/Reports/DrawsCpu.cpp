@@ -26,7 +26,8 @@ namespace DCLF::Reports
 			views += fmt::format("{}{} {:.0f} us, {:.1f} batches, {:.0f} drawn, {:.3f}M triangles", views.empty() ? "" : "; ", CpuViewName(v), w.sum.cullUs[v] / n,
 				w.sum.batches[v] / n, w.sum.drawn[v] / n, w.sum.viewIndices[v] / n / 3.0e6);
 		}
-		static constexpr const char* kSiteNames[] = { "shadow", "depth", "colour", "forward", "first person" };
+		static constexpr const char* kSiteNames[] = { "shadow", "depth", "colour", "forward", "first person", "water mask", "water surface" };
+		static_assert(std::size(kSiteNames) == static_cast<std::size_t>(Direct::Site::kCount));
 		std::string sites, empty;
 		for (std::size_t site = 0; site < std::size(kSiteNames); ++site) {
 			if (!w.siteRuns[site])

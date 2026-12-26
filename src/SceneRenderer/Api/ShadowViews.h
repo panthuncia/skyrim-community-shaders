@@ -62,7 +62,7 @@ namespace SceneRenderer::Api
 		void (*camera)(OcclusionCamera& a_camera) = nullptr;
 	};
 
-	/** @brief The lights whose views the shadow engine draws. Sun and Spot share the clamped render mode. Point is the paraboloid. */
+	/** @brief The lights whose views the shadow engine draws. Sun and Focus use the clamped render mode, Spot the plain one, Point the paraboloid. */
 	enum class ShadowSource : std::uint8_t
 	{
 		Sun,

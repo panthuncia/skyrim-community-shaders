@@ -60,7 +60,6 @@ bool RenderGraphRuntime::BuildIfRequested(std::string_view a_caller)
 {
 	if (!IsActive())
 		return false;
-	++buildPoints;
 	return GuardedBuild([&] { return impl->builds->Poll(a_caller); });
 }
 
@@ -78,7 +77,6 @@ bool RenderGraphRuntime::BuildSetupGraphs(std::string_view a_caller)
 {
 	if (!IsActive())
 		return false;
-	++buildPoints;
 	return GuardedBuild([&] { return impl->builds->BuildSetupGraphs(a_caller); });
 }
 
@@ -127,23 +125,8 @@ RenderGraphRuntime::EpochResult RenderGraphRuntime::TryExecuteEpoch(Segment a_se
 	std::optional<org::GraphHost::SubmissionGroup> submissionGroup;
 	if (QueuesSubmissions())
 		submissionGroup.emplace(*impl->host);
-	// An epoch submitted while another epoch's stages commit (below) counts toward that epoch's CPU time.
-	const bool joined = impl->joinOpen;
-	impl->joinOpen = true;
-	{
-		struct CloseJoin
-		{
-			bool& open;
-			bool outer;
-			~CloseJoin()
-			{
-				if (outer)
-					open = false;
-			}
-		} closeJoin{ impl->joinOpen, !joined };
-		// Stages whose commit point this epoch is commit first.
-		FrameAnchors::BeforeGpuWork("another epoch", static_cast<std::uint32_t>(a_segment));
-	}
+	// Stages whose commit point this epoch is commit first. Each is an epoch of its own, with its own CPU time.
+	FrameAnchors::BeforeGpuWork("another epoch", static_cast<std::uint32_t>(a_segment));
 	ZoneText(Impl::SegmentLabel(a_segment), std::strlen(Impl::SegmentLabel(a_segment)));
 	// Undeclared accesses made meanwhile on this thread (the commits, the inputs) name this epoch.
 	RenderGraph::UndeclaredAccess::EpochScope undeclaredScope(Impl::SegmentLabel(a_segment));
@@ -153,9 +136,9 @@ RenderGraphRuntime::EpochResult RenderGraphRuntime::TryExecuteEpoch(Segment a_se
 	impl->TakeCompletedEpochs();
 	const auto completed = std::chrono::steady_clock::now();
 	try {
-		// Until the first world frame an epoch with no graph builds at its submission on this thread. Afterwards every build is staged.
+		// Until the first present an epoch with no graph builds at its submission on this thread. Afterwards every build is staged.
 		if (RenderGraph::Builds::Steady() && !impl->host->Graph(EpochOf(a_segment)) && !impl->host->EpochFailed(EpochOf(a_segment)))
-			FaultIsFatal(fmt::format("{} has no graph at its submission after the first world frame", Impl::SegmentLabel(a_segment)));
+			FaultIsFatal(fmt::format("{} has no graph at its submission after the first present", Impl::SegmentLabel(a_segment)));
 		std::function<void(org::RenderGraph&)> beforePrepare;
 		if (a_beforePrepare) {
 			beforePrepare = [&](org::RenderGraph& a_graph) {
@@ -169,8 +152,6 @@ RenderGraphRuntime::EpochResult RenderGraphRuntime::TryExecuteEpoch(Segment a_se
 		impl->host->SubmitEpoch(EpochOf(a_segment), beforePrepare, a_resourceOwner);
 		impl->MarkEpoch(impl->host->LastHostFrame(), a_segment);
 		impl->submittedSegments |= std::uint64_t{ 1 } << static_cast<std::uint32_t>(a_segment);
-		if (joined)
-			return EpochResult::Submitted;
 		const auto elapsed = std::chrono::steady_clock::now() - start;
 		{
 			// Since ExecuteEpoch's last lap (the completions): the host's call.
@@ -189,11 +170,11 @@ RenderGraphRuntime::EpochResult RenderGraphRuntime::TryExecuteEpoch(Segment a_se
 		return EpochResult::Submitted;
 	} catch (const org::EpochCopiesBusyError& e) {
 		// A revision-driven epoch ran more often since Present than it has published copies.
-		// Nothing was submitted or failed, so the caller falls back for this run.
+		// Nothing was submitted or failed: a stage's caller makes it fatal, a DCLF site leaves its draws out.
 		Diagnostics::History::Note(Diagnostics::History::Kind::Skipped, Impl::SegmentLabel(a_segment), "every published copy was busy");
 		if (const std::uint64_t bit = std::uint64_t{ 1 } << static_cast<std::uint32_t>(a_segment); !(impl->copiesBusyLogged & bit)) {
 			impl->copiesBusyLogged |= bit;
-			logger::info("[ORG] {} ran more than its {} published copies in one frame; runs past them fall back until the next Present", Impl::SegmentLabel(a_segment),
+			logger::info("[ORG] {} ran more than its {} published copies in one frame; runs past them are skipped until the next Present", Impl::SegmentLabel(a_segment),
 				e.copies);
 		}
 		return EpochResult::Skipped;

@@ -36,25 +36,23 @@ namespace DCLF::Features::Decals
 			return ~0u;
 		}
 
-		// The visit path from the scene root down. Within one reference this matches the engine's registration order exactly.
+		// The visit path from the scene root down, or false and no path when the mirror lacks a node on it. Within one reference this matches the engine's registration order exactly.
 		bool SceneKeyOf(const Api::CoordinatorComponentContext& a_context, const void* a_geometry, OrderKey& a_out)
 		{
 			static const REL::Relocation<const RE::NiRTTI*> orderedNode{ RE::BSOrderedNode::Ni_RTTI };
 			a_out = {};
 			for (const void* key = a_geometry; key;) {
 				const auto record = a_context.MirroredNodeOf(key);
-				if (!record.known)
-					return false;
-				if (!record.parent)
+				if (record.known && !record.parent)
 					break;
-				const auto parent = a_context.MirroredNodeOf(record.parent);
-				if (!parent.known)
+				const auto parent = record.known ? a_context.MirroredNodeOf(record.parent) : Api::MirroredNode{};
+				const std::uint32_t at = parent.known ? VisitIndex(parent, key) : ~0u;
+				if (at == ~0u) {
+					a_out = {};
 					return false;
+				}
 				if (parent.rtti == orderedNode.get())
 					a_out.ordered = true;
-				const std::uint32_t at = VisitIndex(parent, key);
-				if (at == ~0u)
-					return false;
 				a_out.path.push_back(at);
 				key = record.parent;
 			}
@@ -90,23 +88,23 @@ namespace DCLF::Features::Decals
 			return a_a.object < a_b.object;
 		}
 
-		bool KeyedDecal(const Api::CoordinatorComponentContext& a_context, std::uint32_t a_object, std::uint64_t a_chain, OrderedDecal& a_out)
+		bool KeyedDecal(DecalOrder& a_order, const Api::CoordinatorComponentContext& a_context, std::uint32_t a_object, std::uint64_t a_chain, OrderedDecal& a_out)
 		{
 			const auto* geometry = a_context.ObjectGeometry(a_object);
 			if (!geometry)
 				return false;
 			a_out = { a_chain, {}, a_object, DecalNodeOf(a_context, geometry) };
-			SceneKeyOf(a_context, geometry, a_out.key);
+			if (!SceneKeyOf(a_context, geometry, a_out.key))
+				a_order.unplaced.push_back(a_object);
 			return true;
 		}
 
-		std::vector<OrderedDecal> WholeDecalOrder(const Api::CoordinatorComponentContext& a_context,
-			const ankerl::unordered_dense::map<std::uint32_t, std::uint64_t>& a_members)
+		std::vector<OrderedDecal> WholeDecalOrder(DecalOrder& a_order, const Api::CoordinatorComponentContext& a_context)
 		{
 			std::vector<OrderedDecal> ordered;
-			ordered.reserve(a_members.size());
-			for (const auto& [object, chain] : a_members)
-				if (OrderedDecal entry; KeyedDecal(a_context, object, chain, entry))
+			ordered.reserve(a_order.memberDecals.size());
+			for (const auto& [object, chain] : a_order.memberDecals)
+				if (OrderedDecal entry; KeyedDecal(a_order, a_context, object, chain, entry))
 					ordered.push_back(std::move(entry));
 			std::sort(ordered.begin(), ordered.end(), DrawnBefore);
 			return ordered;
@@ -118,7 +116,9 @@ namespace DCLF::Features::Decals
 			auto& kept = a_order.kept;
 			auto& decalsChanged = a_order.decalsChanged;
 			const auto& memberDecals = a_order.memberDecals;
-			auto keyed = [&](std::uint32_t a_object, std::uint64_t a_chain, OrderedDecal& a_out) { return KeyedDecal(a_context, a_object, a_chain, a_out); };
+			auto keyed = [&](std::uint32_t a_object, std::uint64_t a_chain, OrderedDecal& a_out) { return KeyedDecal(a_order, a_context, a_object, a_chain, a_out); };
+			decalsChanged.insert(decalsChanged.end(), a_order.unplaced.begin(), a_order.unplaced.end());
+			a_order.unplaced.clear();
 			std::sort(decalsChanged.begin(), decalsChanged.end());
 			decalsChanged.erase(std::unique(decalsChanged.begin(), decalsChanged.end()), decalsChanged.end());
 			auto isChanged = [&](std::uint32_t a_object) { return std::binary_search(decalsChanged.begin(), decalsChanged.end(), a_object); };
@@ -194,9 +194,10 @@ namespace DCLF::Features::Decals
 				return;
 			const auto ordinals = a_context.SizedRangeOrdinals();
 
-			if (order.decalsRebuild)
-				order.kept = WholeDecalOrder(a_context, order.memberDecals);
-			else if (!order.decalsChanged.empty())
+			if (order.decalsRebuild) {
+				order.unplaced.clear();
+				order.kept = WholeDecalOrder(order, a_context);
+			} else
 				RekeyChanged(order, a_context);
 			order.decalsChanged.clear();
 			order.decalsRebuild = false;
@@ -250,10 +251,11 @@ namespace DCLF::Features::Decals
 
 	void CandidateLines(const Api::CoordinatorComponentContext& a_context, std::string& a_text)
 	{
-		const auto& decals = a_context.State<DecalOrder>().candidates;
+		const auto& order = a_context.State<DecalOrder>();
+		const auto& decals = order.candidates;
 		if (decals[0] || decals[1] || decals[2])
-			a_text += fmt::format("[DCLF] decals (the last pass): {} candidates ({} in the opaque group, {} multi-index layers, {} in the blended group)",
-				decals[0] + decals[1] + decals[2], decals[0], decals[2], decals[1]);
+			a_text += fmt::format("[DCLF] decals (the last pass): {} candidates ({} in the opaque group, {} multi-index layers, {} in the blended group), {} without a place in the scene",
+				decals[0] + decals[1] + decals[2], decals[0], decals[2], decals[1], order.unplaced.size());
 	}
 
 	Api::CoordinatorComponentId RegisterOrder(Api::InstallContext& a_context)

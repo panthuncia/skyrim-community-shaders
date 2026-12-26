@@ -58,7 +58,7 @@ The [hidden sweep](./engine-rules.md#the-one-exception-to-rule-6) is the excepti
 Community Shaders' features take part through an **integration** each (`Integrations/IntegrationList.cpp`). It supplies the feature's textures and per-object
 values as data. No feature's code is called per draw.
 
-DCLF supports SE 1.5.97, AE 1.6.1170 and AE 1.7.104, and does not install on another runtime.
+DCLF supports SE 1.5.97, AE 1.6.1170, AE 1.7.104 and the GOG build 1.6.1179, and does not install on another runtime.
 
 ## The frame
 
@@ -527,7 +527,7 @@ A pass at the end of the depth epoch (`core.z.visibility-events`) compares each 
 
 - A region of the readback is read only when its copy holds the stamp of the run last committed there, so nothing waits for the GPU.
 - A change that does not fit stays unreported on the GPU and comes again in the next frame, while the list grows.
-- Both sides start again together when a world ends (`resetEpoch`).
+- Both sides start again together when a world ends, and when the reported words grow (`resetEpoch`).
 
 #### kAccumulated written by DCLF
 
@@ -679,8 +679,8 @@ steps the fades (`Features/Fades`, `FadeStateCS.hlsl`).
 
 - **Fade roots.** Each fade node that a member draws under has a slot (`FadeRootStatic`), written as members join and leave. An object's record names its
   root's slot.
-- **Seeds.** A new or changed root is seeded from the node's own values, sampled at the frame start before the engine updates the node. Each seed has a
-  generation. A state or an event of an older generation is dropped.
+- **Seeds.** A new or changed root is seeded from the node's own values, sampled at the frame start before the engine updates the node, with the first
+  `OnVisible` applied (`FadeState::FirstUpdate`), since it is drawn before the pass has stepped it. Each seed has a generation. A state or an event of an older generation is dropped.
 - **The pass** (`fades.state`) runs on the compute queue in the depth epoch, one thread per root. It ports `BSFadeNode::OnVisible` and the leaf and tree
   versions, and first repeats the engine's cull test for the root, room portals included. The GPU copy of the state machine stays equal to the engine's only
   on equal inputs.
@@ -688,7 +688,7 @@ steps the fades (`Features/Fades`, `FadeStateCS.hlsl`).
   colour pass read the same value.
 - **Alpha.** Every draw multiplies its alpha by its root's fade (`DCLFAlphaFade`). The alpha test's reference is scaled too, so a fading cut-out keeps its
   shape.
-- **Animated references** get fade updates outside the cull in the engine. A hook records them (`Hooks::AnimatedFade`), and the frame ticket carries
+- **Animated references** get fade updates outside the cull in the engine. A hook records them (`Features/Fades/FadeWriters.cpp`), and the frame ticket carries
   them to the pass.
 - **`Features/Fades/FadeState.cpp`** is the same state machine in C++. The CPU-driven pipeline and the forward family use it.
 
@@ -974,7 +974,7 @@ A cover is what stands in for a cell's LOD: its references, its large references
 - The engine hides object LOD a fixed time after the cell loaded, and draws both meanwhile. DCLF hides it when every part of the cover is drawn.
 - Until then the cover's references are held at fade amount 0. A reference that waits for its textures does not show beside its LOD.
 - Terrain LOD is lowered only under cells whose land is drawn.
-- The cover opens before the cell detaches, so its LOD shows again first.
+- The cover closes before the cell detaches, so its LOD shows again first.
 - The engine drops LOD blocks that its precomputed data calls hidden from the player's cell. That data is for a camera near the ground, so DCLF keeps the blocks.
 
 ## Views
@@ -1006,13 +1006,12 @@ object word carries the light's bit.
 #### The caster rule
 
 `ShadowCasterReject` (`SceneRenderer/Handoff/ShadowViews.h`) says why a property casts no shadow: blended, refracting, most decals, `kCastShadows` clear, LOD,
-line lists. Its reasons are the values of `ShadowReject`. Some objects cast only into the sun's volumetric copy (`kObjectVolumetricOnly`). A fade does not
-count, because the GPU decides it.
+line lists. Its reasons are the values of `ShadowReject`. A fade does not count, because the GPU decides it.
 
 #### Shadow draws
 
 - One indirect draw per pipeline and view. These are plain indirect draws and not device-generated commands, which cost more here.
-- Pipelines whose pixel stage can discard are kept apart from depth-only ones (`FragmentDefersDepth`). On NVIDIA, mixing them in one set puts the whole set on
+- Pipelines whose pixel stage can discard are kept apart from depth-only ones (`FragmentFactsOf`). On NVIDIA, mixing them in one set puts the whole set on
   late depth testing.
 - Each view draws with its own raster state: bias, slope and cull mode. In a sunlit interior, Interior Sun can draw casters double-sided.
 - The view's depth range is a value in its constants, so a change of it needs no new recording.
@@ -1072,7 +1071,7 @@ engine's `Main::IsRoomVisible`. The walk writes to no engine object.
 
 A shadow light reaches rooms through portals too. `WalkLight` ports the engine's walk per light:
 
-- **Not walked**: no rooms, a hidden or dark light, or a light on an object. The light reaches unbound space.
+- **Not walked**: a hidden or dark light, or a light on an object. It keeps the rooms it had. Without rooms, the light reaches unbound space.
 - **Not portal-strict**: unbound space and every room whose bound meets the light's sphere.
 - **Portal-strict**: only what the walk reaches from the light's own room.
 
@@ -1091,7 +1090,7 @@ the legacy binding model, `auto` uses the CPU in exteriors too. Without counted 
   rebuilt when the tail or the dead lanes grow too large.
 - **Culling.** Pool jobs cull the batches with AVX-512, AVX2 or SSE kernels (`CullSimd.h`). Each kernel's file is built for its instruction set alone. All give
   the same verdicts, bit for bit, so none uses fused multiply-add.
-- **Sites** (`Sites.cpp`) replace the draw epochs at the same points of the frame: shadow, depth, colour, forward, first person. The render thread records each
+- **Sites** (`Sites.cpp`) replace the draw epochs at the same points of the frame: shadow, depth, colour, forward, first person, water mask and water. The render thread records each
   site's draws into the epoch's command list.
 - **Recording** (`CS_DCLF_CPU_RECORD`). With `indirect`, the default, the cull jobs write the draws into a buffer, and the render thread records one indirect
   draw per run of a pipeline. With `serial` it records each draw. Decals, forward and refraction are always recorded one by one, as one ordered stream.

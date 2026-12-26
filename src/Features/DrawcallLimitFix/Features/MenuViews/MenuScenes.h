@@ -2,6 +2,7 @@
 
 #include "RenderGraph/BufferRef.h"
 
+// Function addresses are AE 1.6.1170's.
 // Menu scenes: the local map (LocalMapRenderer::Render, SE 16094, AE 16335) with its fog of war, and
 // a menu model's shadow, depth and colour passes (UI3DSceneManager::Render, SE 51855, AE 52727). CS computes every draw
 // from the scene graph, its lights and camera (MenuScenesNative.cpp). No engine render function runs, and a draw CS cannot compute is
@@ -152,14 +153,14 @@ namespace DCLF::Features::MenuViews::Scenes
 	inline constexpr std::uint32_t kLightingSlots = 16;
 
 	/**
-	 * @brief The Lighting program variant that keeps Linear Lighting's pipeline (LIGHTING_ORG_LINEAR), for the menu models, as plain D3D11
-	 * draws them. The local map's land takes the plain one, in the engine's own units: its target stores the shader's output.
+	 * @brief The Lighting program variant that keeps Linear Lighting's pipeline (LIGHTING_ORG_LINEAR), for the menu models.
+	 * The local map's land takes the plain one, in the engine's own units: its target stores the shader's output.
 	 */
 	inline constexpr std::uint32_t kLightingLinearVariant = 1;
 	/** @brief The linear variant writing alpha 1 (LIGHTING_ORG_OPAQUE), for a menu model's unblended draws into HDR's UI texture. */
 	inline constexpr std::uint32_t kLightingOpaqueVariant = 2;
 
-	/** @brief LightingOrgDraw in Lighting.hlsl, 1376 bytes. */
+	/** @brief LightingOrgDraw in LightingOrgBindings.hlsli, 1376 bytes. */
 	struct LightingSceneConstants
 	{
 		float vsTechnique[kLightingVSTechniqueRows][4];
@@ -331,33 +332,25 @@ namespace DCLF::Features::MenuViews::Scenes
 	bool ReadsObjectRows(View a_view);
 
 	/**
-	 * @brief The native menu scenes (MenuScenesNative.cpp): a menu scene's draws computed by CS from the menu's scene graph, lights and
+	 * @brief The menu scenes (MenuScenesNative.cpp): a menu scene's draws computed by CS from the menu's scene graph, lights and
 	 * camera, with DCLF's ports. No engine setup function runs.
 	 */
 	namespace Native
 	{
-		/** @brief The menu scene's camera last rendered, for its previous-frame rows. */
-		struct PreviousCamera
-		{
-			bool valid = false;
-			Snapshot::FrameCamera::Previous camera;
-		};
-
 		/** @brief What a menu render's draws are computed from, read once at the render. */
 		struct Inputs
 		{
-			RE::NiPoint3 eye{}, previousEye{};
+			RE::NiPoint3 eye{};
+			RE::NiPoint3 previousEye{};  // a view of the world's, whose draws write motion vectors; zero for the others
 			const RE::ShadowSceneNode* sceneNode = nullptr;
 			TechniqueInputs technique;
 			GeometryPort::PipelineFrame pipeline;
 			MaterialPort::MaterialFrame material;
 			Snapshot::CameraView camera;
-			Snapshot::FrameCamera::Previous previous;
-			bool havePrevious = false;
 			bool shadowMaps = false;    // the render renders shadow maps (scheme 4 with a depth pass): shadow lights add their descriptor bits
 			bool closestPoint = false;  // the colour accumulator sorts by closest point (SortsByClosestPoint), which moves the blended groups' bias mode
-			// The local map's draws (SampleLocalMapInputs), lit in the engine's own units: no previous camera (FrameBuffer c16-c19 and c41 zero, PreviousWorld from a zero
-			// eye), the sun as the only light, and the land's descriptor bits as the engine's local map passes carry them.
+			// The local map's draws (SampleLocalMapInputs), lit in the engine's own units: the sun as the only light, and the land's
+			// descriptor bits as the engine's local map passes carry them.
 			bool localMap = false;
 			// A view of the world (DrawsInWorld): the FrameBuffer (b12) rows its objects' own draws read, which must outlive the call, and
 			// their viewport, with no depth bias in its range.
@@ -366,15 +359,15 @@ namespace DCLF::Features::MenuViews::Scenes
 			// The scene node's shadow lights' dimmers as MistMenu's shadow render sets them (ShadowLightDimmers); empty outside scheme 4.
 			std::vector<std::pair<const RE::BSLight*, float>> shadowDimmers;
 		};
-		Inputs SampleInputs(const RE::UI3DSceneManager& a_manager, const RE::NiCamera& a_camera, const PreviousCamera& a_previous, bool a_shadowMaps);
+		Inputs SampleInputs(const RE::UI3DSceneManager& a_manager, const RE::NiCamera& a_camera, bool a_shadowMaps);
 		/** @brief The inputs a scene node and a camera give, with a_hdrOverride the ImageSpace HDR row to light by (null: the current data's). */
-		Inputs SampleSceneInputs(const RE::ShadowSceneNode* a_sceneNode, const RE::NiCamera& a_camera, const PreviousCamera& a_previous, const float* a_hdrOverride,
+		Inputs SampleSceneInputs(const RE::ShadowSceneNode* a_sceneNode, const RE::NiCamera& a_camera, const float* a_hdrOverride,
 			GeometryPort::Units a_units = GeometryPort::Units::Scene);
 
 		/**
 		 * @brief A root of the local map's culls. A cell's node children (FUN_140243ea0) are culled by the frustum (cull mode 3) from their
 		 * children down, shown whatever their hidden flag and their stale bound. The other roots take the local map process's own mode,
-		 * which keeps every object outside hidden subtrees (observed: ObjectLODRoot's whole contents and every fog of war tile draw).
+		 * which keeps every object outside hidden subtrees.
 		 */
 		struct LocalMapRoot
 		{
@@ -387,7 +380,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		{
 			RE::NiCamera* camera = nullptr;
 			RE::NiAVObject* fogRoot = nullptr;  // renderer +0x30358, culled into the fog of war batch
-			bool fogOfWar = false;              // the global AE 0x141fd6f46: the fog of war batch runs
+			bool fogOfWar = false;              // the fog of war batch runs
 			bool water = false;                 // water draws: an exterior that is not a small world (the render's 0x142033510)
 			std::vector<LocalMapRoot> roots;    // the land and objects batch's
 		};
@@ -682,11 +675,11 @@ namespace DCLF::Features::MenuViews::Scenes
 		void UtilityFrameRows(const ShadowCameras::Camera& a_matrices, float (*a_out)[4]);
 
 		/**
-		 * @brief A loading model's shadow lights, depth pass and shadow masks for a native render of scheme 4 with its depth pass, in
+		 * @brief A loading model's shadow lights, depth pass and shadow masks for a render of scheme 4 with its depth pass, in
 		 * UI3DSceneManager::Render's order (MenuScenesShadows.cpp): FUN_140973210's light loop by CS's ports (camera update, keep, mask
 		 * index, scissor, Accumulate's bookkeeping, Render's targets, slices and light transforms) with each map drawn from the menu
-		 * geometry, then the depth pass of a_passes (the colour pass's SceneGeometry) into kMAIN's depth, then the menu masks. Fatal when a
-		 * draw CS cannot compute is met.
+		 * geometry, then the depth pass of a_passes (the colour pass's SceneGeometry) into kMAIN's depth, then the menu masks. A draw CS
+		 * cannot compute is left out and logged.
 		 */
 		void RenderShadowsAndDepth(const RE::UI3DSceneManager& a_manager, const RE::NiCamera& a_camera, RE::NiAVObject* a_root, const Inputs& a_in,
 			std::span<const ScenePass> a_passes);
@@ -721,7 +714,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		// Shared by the menu scenes' draws (MenuScenesNative.cpp) and the world membranes (MenuScenesMembranes.cpp).
 		/**
 		 * @brief What a membrane pass reads of its geometry: the geometry for its buffers, and the values the game changes, either read
-		 * now (FactsOf) or copied by the game half (native, WorldMembraneCopy).
+		 * now (FactsOf) or copied by the game half (MembraneCopy).
 		 */
 		struct MembraneFacts
 		{
@@ -786,8 +779,8 @@ namespace DCLF::Features::MenuViews::Scenes
 			const MembraneFacts* a_facts = nullptr, bool a_layer = false);
 
 		/**
-		 * @brief A Lighting property's membrane pass, in the membrane group (accumulation hint 3). The engine gave every observed menu
-		 * membrane hint 3, its fade node's fade (0 for a menu model) notwithstanding. a_copied: the facts are the game half's copy, which
+		 * @brief A Lighting property's membrane pass, in the membrane group (accumulation hint 3), whatever its fade node's
+		 * fade (0 for a menu model). a_copied: the facts are the game half's copy, which
 		 * the draw reads instead of the geometry's values.
 		 */
 		const char* AddMembrane(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, bool a_closestPoint, const std::array<std::int32_t, kMaxColours>& a_targets,
@@ -800,9 +793,6 @@ namespace DCLF::Features::MenuViews::Scenes
 		 */
 		const char* AddHoles(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, const std::array<std::int32_t, kMaxColours>& a_targets, Run& a_run,
 			std::uint32_t& a_frame, std::string& a_detail);
-
-		/** @brief Whether a bound is outside the camera's frustum: a sphere is outside a plane when n.c - d < -r (ShadowCameras::Planes). */
-		bool Outside(const RE::NiBound& a_bound, const ShadowCameras::Planes& a_planes);
 
 		/**
 		 * @brief The main pass's membrane group (FUN_1414b3d50, after the opaque pass and the deferred composite, before the

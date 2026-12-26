@@ -57,7 +57,7 @@ namespace WaterEffects
 		{
 			float shoreFactorCaustics = saturate(causticsDistToWater / 64.0);
 
-			// Wrapped before the branch, since QuadReadTopLeft needs the whole quad active.
+			// Wrapped before the shoreline branch, since QuadReadTopLeft needs the whole quad active.
 			float2 quadPixel = Math::QuadPixel(pixelPos);
 			float2 causticsUV = (worldPosition.xy + SharedData::GetWorldEyePosition().xy) * 0.005;
 			float4 causticsHighUV = WrapCausticsUV(float4(PanCausticsUV(causticsUV, 0.5 * 0.2, 1.0), PanCausticsUV(causticsUV, 1.0 * 0.2, -0.5)), quadPixel);

@@ -1,9 +1,10 @@
 // The pre-depth stage's water effects as CS passes.
 //
-// Main::RenderWaterEffects runs the displacement simulation, the flow copies and the underwater mask inside the pre-depth stage's window.
-// How many simulation steps and flow copies a frame makes is the engine's late decision. So a flow copy is a set of instances, all on,
-// and the k-th copy is instance k. The displacement simulation is a sequence in which each step reads what the one before it wrote, so
-// its passes are a row of slots (DisplacementSlotTarget) that NativeStart fills in order. Unused passes stay closed in the run gate.
+// CS plans the displacement simulation, the flow copies and the underwater mask in the game half and stages them in the pre-depth stage
+// (NativeStart.cpp). How many simulation steps and flow copies a frame makes differs from frame to frame. So a flow copy is a set of
+// instances, all on, and the k-th copy is instance k. The displacement simulation is a sequence in which each step reads what the one
+// before it wrote, so its passes are a row of slots (DisplacementSlotTarget) that NativeStart fills in order. Unused passes stay closed
+// in the run gate.
 // The slot count follows the engine's bound of heightmap steps from its timer settings (HeightmapStepBound), part of the shape.
 
 #include "EnginePorts/ImageSpace/StartSteps.h"
@@ -27,7 +28,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -40,9 +40,7 @@ namespace RenderGraph::Engine::ImageSpace
 {
 	namespace
 	{
-		/** @brief Instances of each repeated water step a frame. More in one frame is a mismatch. */
-		constexpr std::uint16_t kFlowInstances = 32;
-		constexpr std::uint16_t kUnderwaterMaskInstances = 16;  // the water shapes the mask draws in a frame
+		constexpr std::uint16_t kFlowInstances = 32;  // the flow copies of a frame; more wait for the next
 
 		/** @brief The water update's heightmap step in seconds (0x3ccccccd, set by ImageSpaceEffectWaterDisplacement's Render). */
 		constexpr double kHeightmapStep = 0.025;
@@ -55,7 +53,7 @@ namespace RenderGraph::Engine::ImageSpace
 		std::uint32_t DisplacementSlots(std::uint32_t a_heightmaps)
 		{
 			constexpr std::uint32_t kMost = 64;
-			static_assert(1 + 3 * kMost + kFlowInstances + kUnderwaterMaskInstances <= kGateEntries);
+			static_assert(2 + 3 * kMost + kFlowInstances <= kGateEntries);
 			return std::min(a_heightmaps + 4, kMost);
 		}
 
@@ -69,8 +67,6 @@ namespace RenderGraph::Engine::ImageSpace
 			return StartKey{ shape->displacementSize, shape->flowCopySize, shape->flowMap, shape->effects, shape->states, DisplacementSlots(shape->heightmapSteps),
 				a_values.Get(Frame::Vars::DisplaySize()) };
 		}
-
-		void BuildStartSteps(StartBuild& a_build);
 
 		/** @brief All on. Each pass only works where the engine opens its gate entry. */
 		void StartRows(const StepPart& a_part, std::array<std::uint64_t, 4>& a_rows)
@@ -92,8 +88,6 @@ namespace RenderGraph::Engine::ImageSpace
 			auto& part = table->parts[0];
 			using E = Effects;
 			using T = RE::RENDER_TARGET;
-			a_build.displacementSize = a_key.displacementSize;
-			a_build.flowSize = a_key.flowCopySize;
 			// The water draws are ordered after the copies by the published id, which names the map made at setup.
 			if (a_key.flowCopySize && a_key.flowMap != reinterpret_cast<std::uint64_t>(state.publishedFlowMap))
 				RenderGraph::Fatal("ImageSpace",
@@ -129,13 +123,12 @@ namespace RenderGraph::Engine::ImageSpace
 				add(WorldScope::WaterDisplacement, E::ISWaterWadingHeightmap, Variant::Displacement(s), std::move(heightmap));
 			}
 			// Each reads its loaded texture by heap index, with no declared input.
-			if (a_build.flowSize)
+			if (a_key.flowCopySize)
 				for (std::uint16_t k = 0; k < kFlowInstances; ++k)
 					add(WorldScope::FlowCopy, E::ISCopySubRegionCS, k, StepDesc{ .name = fmt::format("flow.copy.{}", k), .output = engine(kFlowMapOutput) });
-			// The underwater mask: one draw per water shape, of the engine's geometry (StageGeometry), reading nothing.
-			for (std::uint16_t k = 0; k < kUnderwaterMaskInstances; ++k)
-				add(WorldScope::UnderwaterMask, E::ISUnderwaterMask, k,
-					StepDesc{ .name = fmt::format("water.underwater-mask.{}", k), .output = engine(static_cast<std::int32_t>(T::kUNDERWATER_MASK)) });
+			// The underwater mask: one draw of the quad the game half made (StageGeometry), reading nothing.
+			add(WorldScope::UnderwaterMask, E::ISUnderwaterMask, 0,
+				StepDesc{ .name = "water.underwater-mask", .output = engine(static_cast<std::int32_t>(T::kUNDERWATER_MASK)) });
 
 			auto& client = state.post[static_cast<std::size_t>(PostPart::Start)];
 			client.batch.clear();
@@ -166,12 +159,12 @@ namespace RenderGraph::Engine::ImageSpace
 				a_build.descs[0] = std::move(desc);
 			logger::info(
 				"[ORG] ImageSpace: the water effects are pre-depth stage passes: {} passes ({} displacement slots, {} flow copies, "
-				"{} underwater mask draws), displacement {}x{}, flow map {}x{}, built for the revision starting now",
-				part.count, a_key.slots, a_build.flowSize ? kFlowInstances : 0, kUnderwaterMaskInstances, a_build.displacementSize,
-				a_build.displacementSize, a_build.flowSize, a_build.flowSize);
+				"the underwater mask), displacement {}x{}, flow map {}x{}, built for the revision starting now",
+				part.count, a_key.slots, a_key.flowCopySize ? kFlowInstances : 0, a_key.displacementSize, a_key.displacementSize,
+				a_key.flowCopySize, a_key.flowCopySize);
 		}
 
-		/** @brief Writes a geometry step's buffer refs (a ripple's quad, a water shape the underwater mask draws) into the PerFrame words for its vertex stage. Returns why not, or empty. */
+		/** @brief Writes a geometry step's buffer refs (a ripple's quad, the underwater mask's) into the PerFrame words for its vertex stage. Returns why not, or empty. */
 		std::string StageGeometry(Pending& a_pending)
 		{
 			const auto draw = StepSource::DrawGeometry();
@@ -210,10 +203,9 @@ namespace RenderGraph::Engine::ImageSpace
 		const auto steps = static_cast<std::uint32_t>(std::min(std::ceil(delta / kHeightmapStep) + 1.0, static_cast<double>(kGateEntries)));
 		// The largest bound so far. The engine changes the timer's smoothing when a menu pauses the game and when it closes, which moves the
 		// bound between 8 and 9. The bound is part of the start client's shape, so following it down would rebuild a graph at every menu.
-		static std::atomic<std::uint32_t> most{ 9 };
-		auto seen = most.load(std::memory_order_relaxed);
-		while (seen < steps && !most.compare_exchange_weak(seen, steps, std::memory_order_relaxed)) {}
-		return (std::max)(seen, steps);
+		static std::uint32_t most = 9;
+		most = (std::max)(most, steps);
+		return most;
 	}
 
 	StartSteps& Start()
@@ -227,17 +219,6 @@ namespace RenderGraph::Engine::ImageSpace
 		Start().group.Declare({ PostPart::Start }, Frame::DependsOn(Frame::Vars::EngineImageSpace(), Frame::Vars::DisplaySize()), [](const Frame::Inputs& a_in) { return StartKeyOf(a_in); }, [](StartBuild& a_build) { BuildStartSteps(a_build); });
 	}
 
-	WorldScope StartStepScope()
-	{
-		const auto& start = Start();
-		if (!IS().on || !start.group.Registered())
-			return WorldScope::None;
-		// The underwater mask has no scope of its own: its effect is the step, wherever Main::RenderWaterEffects draws it.
-		if (start.scope == WorldScope::None && IS().current && kEffects[IS().current->effect].id == Effects::ISUnderwaterMask)
-			return WorldScope::UnderwaterMask;
-		return start.scope;
-	}
-
 	bool TakeStartStep(std::size_t a_effect, bool a_compute, std::array<std::uint32_t, 3> a_groups)
 	{
 		auto& state = IS();
@@ -249,35 +230,22 @@ namespace RenderGraph::Engine::ImageSpace
 		if (start.frame != frame) {
 			start.frame = frame;
 			start.flows = 0;
-			start.masks = 0;
 		}
-		const auto scope = StartStepScope();
+		const auto scope = start.scope;
 		start.outcome = StartOutcome::Waits;
 		std::uint16_t variant = 0;
-		std::uint16_t limit = 1;
-		std::uint16_t instance = 0;
-		if (start.scope == WorldScope::WaterDisplacement) {
+		if (scope == WorldScope::WaterDisplacement) {
 			if (id != E::ISWaterDisplacementClearSimulation)
 				variant = Variant::Displacement(start.slot);
 		} else if (scope == WorldScope::FlowCopy) {
-			instance = start.flows++;
-			limit = kFlowInstances;
-			variant = instance;
-		} else if (scope == WorldScope::UnderwaterMask) {
-			instance = start.masks++;
-			limit = kUnderwaterMaskInstances;
-			variant = instance;
+			variant = start.flows++;
 		}
 		auto& client = state.post[static_cast<std::size_t>(PostPart::Start)];
 		const auto what = [&] { return fmt::format("water step {} (variant {:#x})", kEffects[a_effect].effectName, variant); };
-		if (instance >= limit) {
-			if (!start.group.Held(0)) {
+		if (scope == WorldScope::FlowCopy && variant >= kFlowInstances) {
+			// A load can ask for more flow copies than a frame has passes for: the rest go to the next frames.
+			if (!start.group.Held(0))
 				Frame::Driver::NoteStepLag(segment, client.id, what());
-				return true;
-			}
-			start.outcome = StartOutcome::Dropped;
-			Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment,
-				fmt::format("{} instance {} of the frame is past the pre-depth stage's {} instances; it draws nothing", kEffects[a_effect].effectName, instance, limit));
 			return true;
 		}
 		const StepKey key{ scope, id, variant };
@@ -312,10 +280,16 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 		} else if (id == E::ISCopySubRegionCS) {
 			// BGSAutoWater loads these and never writes them, so the graph exempts them from declarations. Held until the run retires.
-			auto* view = StepSource::FlowSource();
+			auto* view = NativeSteps::Get().flowSource;
 			::DCLF::GpuTextures::Binding binding;
 			if (const auto outcome = ::DCLF::GpuTextures::Get().ResolveBinding(view, kImageSpaceTag).Take(binding); !outcome.Ready()) {
 				client.batch.pop_back();
+				if (outcome.Waits()) {
+					// Its pass goes to the next copy, so textures still loading do not hold up the ones that are there.
+					--start.flows;
+					start.outcome = StartOutcome::Waits;
+					return true;
+				}
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment,
 					fmt::format("a flow copy's source texture has no heap index: {}", ::DCLF::GpuTextures::DescribeFailure(view, 0, outcome)));
 				return true;

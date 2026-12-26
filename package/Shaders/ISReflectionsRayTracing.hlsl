@@ -1,7 +1,6 @@
 // The pixel stage (EnginePorts/ImageSpace): t0-t4 and s0-s3 from the heap (t4 is the reflection cubemap CS binds,
 // VanillaBinding.cpp), FrameBuffer and SharedData from the shared constants, PerGeometry from the engine-constants capture
-// through the pass's latch. FrameBuffer is CS's snapshot, not the draw's captured PerFrame: this shader reads its matrices,
-// which the raw load of the capture would transpose (Common/NamespacedCBuffer.hlsli).
+// through the pass's latch. FrameBuffer is CS's snapshot, not the draw's captured PerFrame.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgEngineConstants.hlsli"
 #include "Common/OrgResources.hlsli"
@@ -189,20 +188,6 @@ PS_OUTPUT main(PS_INPUT input)
 {
 	PS_OUTPUT psout;
 	psout.Color = 0;
-
-#	if defined(SPECMASK)
-	// ISReflectionsDebugSpecMask, transcribed from vanilla: shows where reflections apply. Pixels with a reflection mask
-	// keep their color less a magenta tint scaled by the mask; the rest show half their red.
-	{
-		const float2 maskPosition = FrameBuffer::GetDynamicResolutionAdjustedScreenPosition(input.TexCoord);
-		const float2 normalZW = NormalTex.Sample(NormalSampler, maskPosition).zw;
-		const float3 color = ColorTex.Sample(ColorSampler, maskPosition).xyz;
-		const float mask = max(normalZW.y, normalZW.x >= 0.00001 ? 1.0 : 0.0);
-		const float3 tinted = (mask * color) * float3(-1.0, -0.5, -1.0) + color;
-		psout.Color = float4(mask < 0.00001 ? color * float3(0.5, 0.0, 0.0) : tinted, 1.0);
-		return psout;
-	}
-#	endif
 
 #	ifndef ENABLESSR
 	// Disable SSR raymarch

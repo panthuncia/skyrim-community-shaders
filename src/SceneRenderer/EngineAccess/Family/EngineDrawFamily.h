@@ -60,8 +60,7 @@ namespace SceneRenderer::Family
 	void RunSetups();
 
 	/**
-	 * @brief Once a render frame, from the first family batch. Lets the render thread's buffer registry drop dead entries and take
-	 * DXVK's buffer moves, whether or not grass and tree LOD run.
+	 * @brief Once a render frame, from the first family batch. Lets the render thread's buffer registry drop dead entries, whether or not grass and tree LOD run.
 	 */
 	void BeginBatch();
 
@@ -100,7 +99,7 @@ namespace SceneRenderer::Family
 	GeometryResult LatchGeometry(const TriShape* a_shape, std::uint32_t a_start, std::uint32_t a_triangles, std::uint64_t a_shaderVertexDesc,
 		std::uint32_t a_topology, Geometry& a_out, Owners& a_owners, std::string* a_detail = nullptr);
 
-	/** @brief The viewport SetDirtyStates would set, and its depth range. */
+	/** @brief A draw's viewport and its depth range, the whole one by default. */
 	struct Viewport
 	{
 		std::array<std::uint32_t, 4> rect{};
@@ -108,9 +107,8 @@ namespace SceneRenderer::Family
 	};
 
 	/**
-	 * @brief The shadow state's viewport, with the depth bias mode's offset taken off its maximum depth
-	 * (CreateDepthBiasViewportOffsets' table, SE 0x141794530, AE 0x1419db270). Inside a native RenderWorld point, FrameViewport of
-	 * the point's targets instead: the live viewport takes a new window size before the frame's targets do.
+	 * @brief FrameViewport of the world point in scope (WorldPass::Current): its targets follow the adopted revision, while the engine's
+	 * own viewport takes a new window size before them. Fatal outside a world point.
 	 */
 	Viewport LatchViewport(std::uint32_t a_depthBias);
 
@@ -147,7 +145,7 @@ namespace SceneRenderer::Family
 		Current,  // whatever is loaded, for a draw resolved again each time and too small on screen to need more
 	};
 
-	/** @brief A draw's texture slot: a_view's import, or the null view of the slot's kind. a_view is unwrapped first. */
+	/** @brief A draw's texture slot: a_view's import, or the null view of the slot's kind. */
 	SlotResult SlotTexture(ID3D11ShaderResourceView* a_view, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, std::uint32_t& a_index, Owners& a_owners,
 		Util::Outcome* a_failure = nullptr, SlotWindow a_window = SlotWindow::Full);
 
@@ -217,7 +215,7 @@ namespace SceneRenderer::Family
 		void AddEngine(RE::RENDER_TARGET_DEPTHSTENCIL a_target);
 		void AddEngine(RE::RENDER_TARGET_CUBEMAP a_target);
 		/**
-		 * @brief Render thread, at setup. Lists a target's copy texture and publishes it when ORG owns the target.
+		 * @brief Render thread, at setup. Lists a target's copy texture, which the target set publishes.
 		 * The engine binds the copy where a pass reads the target it draws into.
 		 */
 		void AddEngineCopy(RE::RENDER_TARGET a_target);
@@ -274,23 +272,16 @@ namespace SceneRenderer::Family
 		std::uint32_t index = DCLF::GpuTextures::kInvalid;  // otherwise a D3D11 view's import or the null view
 	};
 
-	enum class HeaderResult : std::uint8_t
-	{
-		Ok,
-		Buffer,   // a D3D11 buffer view the graph cannot import
-		Texture,  // could not be imported, or no null view
-	};
-
 	/**
 	 * @brief Render thread. Resolves PS t<a_register> from the frame texture or frame graph buffers registered there
-	 * (Api/FrameBindings.h), as the main view's colour draws read it. Fatal when nothing is registered. a_view gets the view it
-	 * imports, for a failure's message.
+	 * (Api/FrameBindings.h), as the main view's colour draws read it. Fatal when nothing is registered. False when a texture
+	 * could not be imported or the device has no null view. a_view gets the view it imports, for a failure's message.
 	 */
-	HeaderResult ResolveHeader(std::uint32_t a_register, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,
+	bool ResolveHeader(std::uint32_t a_register, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,
 		Util::Outcome* a_failure = nullptr, ID3D11ShaderResourceView** a_view = nullptr);
 
 	/** @brief Resolves a_view as a header would read it: a published id, an import, or the null view of a_kind when a_view is null. */
-	HeaderResult ResolveHeaderView(ID3D11ShaderResourceView* a_view, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,
+	bool ResolveHeaderView(ID3D11ShaderResourceView* a_view, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_tag, Header& a_out, Owners& a_owners,
 		Util::Outcome* a_failure = nullptr);
 
 	/**

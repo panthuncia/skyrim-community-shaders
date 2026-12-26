@@ -1,13 +1,12 @@
 #include "Features/DrawcallLimitFix/Features/Portals/PortalBatch.h"
-#include "Features/DrawcallLimitFix/Features/Portals/PortalBatchLayout.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/LinearDispatch.h"
 #include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Payload/Latched.h"
 #include "SceneRenderer/Render/Resources/Helpers.h"
 #include "SceneRenderer/Render/Revision/Shapes.h"
-#include "SceneRenderer/Scene/FrameView/FrameView.h"
 
 #include <Render/PassBuilders.h>
 
@@ -17,16 +16,15 @@ namespace DCLF::Features::Portals
 	{
 		struct Constants
 		{
-			std::uint32_t queries, results, programs, traces, queryCount;
-			std::uint32_t latchIndex, latchOffset, aux;  // the depth latch, whose portalProgramsIndex names the programs
-			std::uint32_t traceFrame;                    // CS_DCLF_PORTAL_TRACE: the scene frame the pass prepared for
+			std::uint32_t queries, results, queryCount;
+			std::uint32_t latchIndex, latchOffset;  // the depth latch, whose portalProgramsIndex names the programs
 			std::uint32_t padding[3];
 		};
-		static_assert(sizeof(Constants) == 48);
+		static_assert(sizeof(Constants) == 32);
 		constexpr std::uint32_t kConstantWords = sizeof(Constants) / 4;
 		struct Bindings
 		{
-			org::DeclaredViewToken queries, results, traces;
+			org::DeclaredViewToken queries, results;
 		};
 		struct Prepared
 		{
@@ -51,13 +49,11 @@ namespace DCLF::Features::Portals
 				// The programs are declared through their late-bound buffer, because the pass may run on the compute queue and the depth commit's
 				// upload fills the backing in this execution.
 				Extensions::DeclareCullBindingPublications(a_builder, *resources->scene, { Api::CullBindingSlot::Programs });
-				if (b.trace)
-					bindings.traces = a_builder.UnorderedAccess(*b.traces).View();
 				return bindings;
 			}
 
 			// Opts into kept-recording reuse. Record depends on nothing beyond its bindings and the prepared constants.
-			void Revision(std::vector<std::uint64_t>& a_out) const { a_out.push_back(batch->trace); }
+			void Revision(std::vector<std::uint64_t>&) const {}
 
 			Prepared Prepare(const Bindings&, const org::PassPrepareContext& a_preparation) const
 			{
@@ -67,10 +63,7 @@ namespace DCLF::Features::Portals
 					return prepared;
 				prepared.batch = batch;
 				prepared.latch = frame->latch;
-				auto& c = prepared.constants;
-				if (batch->trace)
-					c.traceFrame = Scene::FrameView::Get().SceneStep();
-				c.queryCount = static_cast<std::uint32_t>(Draws::NamedUnitsOf(a_preparation, batch->queries));
+				prepared.constants.queryCount = static_cast<std::uint32_t>(Draws::NamedUnitsOf(a_preparation, batch->queries));
 				return prepared;
 			}
 
@@ -79,18 +72,15 @@ namespace DCLF::Features::Portals
 				if (!a_prepared.batch)
 					return;
 				auto c = a_prepared.constants;
-				const auto shape = DCLF::Portals::DispatchFor(c.queryCount, 64u);
+				const auto shape = ::RenderGraph::LinearGroups((c.queryCount + 63) / 64);
 				if (!shape.x)
 					return;
-				// The stage's declared views (none declared: 0).
-				const auto index = [&](const org::DeclaredViewToken& token) { return token.layout ? a_recording.Index(token) : 0u; };
-				c.queries = index(a_bindings.queries);
-				c.results = index(a_bindings.results);
-				c.traces = index(a_bindings.traces);
+				c.queries = a_recording.Index(a_bindings.queries);
+				c.results = a_recording.Index(a_bindings.results);
 				Draws::SetLatchWords(c, *a_prepared.latch, a_recording.Run());
 				const auto& program = *a_prepared.batch->program;
 				auto& commands = a_recording.Commands();
-				commands.BindLayout(program.layout->GetHandle());
+				commands.BindLayout(program.Layout(a_recording));
 				commands.BindPipeline(program.Pipeline(a_recording));
 				commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, kConstantWords, reinterpret_cast<const std::uint32_t*>(&c));
 				commands.Dispatch(shape.x, shape.y, 1);

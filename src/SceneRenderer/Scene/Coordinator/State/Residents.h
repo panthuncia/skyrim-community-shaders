@@ -104,6 +104,8 @@ namespace SceneRenderer::Scene
 		// Catches a move split across passes.
 		ankerl::unordered_dense::map<const RE::BSGeometry*, std::uint32_t> erasedByDetach;
 		std::uint64_t splitMoves = 0;
+		std::uint32_t splitWindow = ~0u;                                           // the window splitLines counts
+		ankerl::unordered_dense::map<const void*, std::uint32_t> splitLines;       // lines logged for a reference
 		ankerl::unordered_dense::set<const RE::BSGeometry*> residentJoining;       // this pass's resident passes, until patched
 		ankerl::unordered_dense::set<const RE::BSGeometry*> residentLayerJoining;  // the layers'
 	};

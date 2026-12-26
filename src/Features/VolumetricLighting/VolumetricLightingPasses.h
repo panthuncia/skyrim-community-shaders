@@ -17,7 +17,7 @@
 * and the client follows it and the inputs the VL render finds: each registration makes its own volume, aliased in its builds'
 * pool. A change switches in with its revision; until then the old one draws.
 * The engine subsystems install it, not the feature. With the feature off it draws the engine's own volumetric lighting. Its volume follows the engine's size (Vars::VolumetricLightingSize), and
-* a frame uses the adopted revision's. Render thread throughout. Free of ORG/Vulkan includes.
+* a frame uses the adopted revision's. Render thread throughout.
 */
 class VolumetricLightingPasses : public RenderGraph::Port<VolumetricLightingPasses>
 {
@@ -66,12 +66,15 @@ public:
 	/** @brief The VL colour (SE 100300, AE 107017) from the snapshot's block, in Linear Lighting's working space while it is on. Render thread. */
 	static std::array<float, 3> NativeColour();
 
-	/** @brief Which VL target the apply writes this frame (0 or 1), from CS's own VL counter. Render thread. */
+	/** @brief After ApplyNative: whether the targets hold a result to composite, this frame's or, when its run was skipped, the last one. Render thread. */
+	static bool NativeDrawn();
+
+	/** @brief After ApplyNative: which VL target the composite reads (0 or 1), from CS's own VL counter. Render thread. */
 	static std::uint32_t NativeParity();
 
 	/**
-	* @brief The VL render's CPU work, from the snapshot and CS's frame: this frame's generate constants and CS's VL counter
-	* (which picks the targets). Where Main::Draw rendered VL; before RenderPostProcess's reads. Render thread.
+	* @brief The VL render's CPU work, from the snapshot and CS's frame: this frame's generate constants and the target its
+	* apply writes. Where Main::Draw rendered VL; before RenderPostProcess's reads. Render thread.
 	*/
 	void RenderNative();
 

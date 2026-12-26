@@ -1,4 +1,4 @@
-// The eligibility rules that need more than a header. Pure functions of the records passed in, called on the scene lane and the render thread.
+// The eligibility rules that need more than a header. Pure functions of the records passed in, called on the scene lane and the game thread.
 
 #include "SceneRenderer/Scene/Model/Eligibility.h"
 
@@ -57,7 +57,7 @@ namespace SceneRenderer::Eligibility
 			}
 			static const REL::Relocation<const RE::NiRTTI*> dismemberSkinInstance{ RE::BSDismemberSkinInstance::Ni_RTTI };
 			logger::info("[DCLF] skin shape not drawn: '{}' under '{}': {} bones (at most {}), {} partitions, {} instance, {} shown flags{}{}",
-				a_leaf.node->name ? a_leaf.node->name : "", a_leaf.parent && a_leaf.parent->name ? a_leaf.parent->name : "", g.boneCount,
+				a_leaf.node->name.c_str(), a_leaf.parent ? a_leaf.parent->name.c_str() : "", g.boneCount,
 				SkinPalettes::kMaxRows / SkinPalettes::kRowsPerBone, g.mesh ? g.mesh->Partitions() : 0,
 				g.skinRtti == dismemberSkinInstance.get() ? "dismember" : "other", g.shown.size(), g.mesh && g.mesh->Refusal() ? ": " : "",
 				g.mesh && g.mesh->Refusal() ? g.mesh->Refusal() : "");

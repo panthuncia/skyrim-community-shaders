@@ -206,13 +206,13 @@ public:
 	/** @brief Whether Effects 11 drives a feature it can hand to CS. */
 	bool OwnsFeature(E11Handoff::Feature feature) const { return loaded && enableEffect && !IsHandedOff(feature); }
 
-	/** @brief Sun color after the preset's sun desaturation and filter, normalized to a peak of 1; tints the sky scattering. */
+	/** @brief Sun color after the preset's sun desaturation and filter, normalized to a peak of 1; tints the sky scattering. Game side: the frame reads Block's. */
 	float3 scatteringSunColor = { 1.0f, 1.0f, 1.0f };
 	/** @brief Sun direction used for sky scattering; mirrored below the horizon while the sun disc is hidden. */
 	float3 scatteringSunDirection = { 0.0f, 0.0f, 1.0f };
 	/** @brief Angular radius of the [PROCEDURALSUN] disc, in radians; the adaptation sun mask covers it. */
 	float proceduralSunAngularRadius = 0.0f;
-	/** @brief Per-channel sunlight before over after the [ENVIRONMENT] direct lighting grade, from the last OverrideWeather. */
+	/** @brief Per-channel sunlight before over after the [ENVIRONMENT] direct lighting grade, from the last OverrideWeather. Game side: the frame reads Block's. */
 	float3 directLightingUngradeScale = { 1.0f, 1.0f, 1.0f };
 
 	/**
@@ -274,6 +274,12 @@ public:
 		float masserBillboardTan = 0.0f;
 		float secundaBillboardTan = 0.0f;
 
+		// What the sky's update left: OverrideWeather's members of the same names, and the game's volumetric lighting colour.
+		float3 scatteringSunColor{ 1, 1, 1 };
+		float3 directLightingUngradeScale{ 1, 1, 1 };
+		float volumetricContribution = 0.0f;
+		float3 volumetricColor{ 0, 0, 0 };
+
 		float worldFOV = 0.0f;                     // the drawn world FOV in degrees, fovOffset included (Util::GetWorldFOVDegrees)
 		RE::ImageSpaceData imageSpace{};           // the ImageSpace manager's data as it is (no base override)
 		bool multipleLuminanceReferences = false;  // bUseMultipleLuminanceReferences:Display
@@ -288,6 +294,8 @@ public:
 			       sunDirection == a_other.sunDirection && sunOffset == a_other.sunOffset && moonCaster == a_other.moonCaster &&
 			       moonColor == a_other.moonColor && moonDirection == a_other.moonDirection && sunBillboardTan == a_other.sunBillboardTan &&
 			       masserBillboardTan == a_other.masserBillboardTan && secundaBillboardTan == a_other.secundaBillboardTan && worldFOV == a_other.worldFOV &&
+			       scatteringSunColor == a_other.scatteringSunColor && directLightingUngradeScale == a_other.directLightingUngradeScale &&
+			       volumetricContribution == a_other.volumetricContribution && volumetricColor == a_other.volumetricColor &&
 			       std::memcmp(&imageSpace, &a_other.imageSpace, sizeof(imageSpace)) == 0 &&
 			       multipleLuminanceReferences == a_other.multipleLuminanceReferences && reinhardWhiteScale == a_other.reinhardWhiteScale;
 		}
@@ -306,7 +314,7 @@ public:
 	/**
 	 * @brief State::Setup, before the render graph's engine setup and every feature's SetupResources: loads the active preset and
 	 * settles presetActive. CS's common defines read it (EFFECTS11, and Linear Lighting drops ENABLE_LL while a preset is
-	 * active), and programs that resolve their defines at setup keep them until a shader cache clear, so it is settled first.
+	 * active), and a program built before it would be built again, so it is settled first.
 	 */
 	void SetupPreset();
 	virtual void SetupResources() override;

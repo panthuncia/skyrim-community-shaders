@@ -21,7 +21,6 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/Frame/FrameResources.h"
 #include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameAnchors.h"
@@ -34,6 +33,8 @@
 
 #include <array>
 #include <cstdint>
+#include <cstring>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -45,7 +46,7 @@ namespace RenderGraph::Engine::ImageSpace
 {
 	namespace
 	{
-		/** @brief The first level whose source height is at most 16 (RenderSSAO, SE 0x1412ebd70), at kMAIN's height in a_main. 0 for none. */
+		/** @brief The first level whose source height is at most 16 (RenderSSAO, SE 0x1412ebd70), at the height of kSAO_CAMERAZ, a_main. 0 for none. */
 		std::uint32_t ContrastLevel(std::uint32_t a_levels, const Engine::Targets::Shape& a_main)
 		{
 			const auto height = a_main.height;
@@ -69,17 +70,6 @@ namespace RenderGraph::Engine::ImageSpace
 				shape->saoLevels > kFocusLevel };
 		}
 
-		void BuildWorldSteps(WorldBuild& a_build);
-
-		/** @brief The scopes' state now, as a frame's description reads it at Begin. Render owner. */
-		Frame::WorldFields WorldFieldsNow()
-		{
-			Frame::WorldFields fields{};
-			for (const auto scope : { Frame::PostChain::Scope::Reflections, Frame::PostChain::Scope::Ssao, Frame::PostChain::Scope::SsaoComposite })
-				fields = Frame::PostChain::ReadWorld(scope, fields);
-			return fields;
-		}
-
 		/**
 		* @brief Whether a scope step is on in a frame whose description read a_fields at Begin. For a build key (a_buildKey), every
 		* variant the engine picks late is on, as are the history parities. The water blend is always on.
@@ -93,11 +83,9 @@ namespace RenderGraph::Engine::ImageSpace
 				switch (a_key.effect) {
 				case Effects::ISDownsampleIgnoreBrightest:
 					return a_fields.ssrDownsample == 1;
-				case Effects::ISDownsampleIgnoreBrightestCS:
-					return a_fields.ssrDownsample == 2;
 				case Effects::ISReflectionsRayTracing:
-					// The mask variant reads the downsampled mask. The parity variants read the normals of that parity. After the compute downsample (divider 4)
-					// the engine leaves the ray march's input at the normals (AE 107146), so it reads them too.
+					// The mask variant reads the downsampled mask. The parity variants read the normals of that parity, also at
+					// divider 4: the engine's compute downsample there writes a mask its ray march does not read (AE 107146), so CS leaves it out.
 					return (a_key.variant == Variant::kRayMarchMask) == (a_fields.ssrDownsample == 1);
 				case Effects::ISReflectionBlurHCS:
 				case Effects::ISReflectionBlurVCS:
@@ -137,7 +125,7 @@ namespace RenderGraph::Engine::ImageSpace
 		*/
 		void WorldScopeRows(const StepPart& a_part, std::array<std::uint64_t, 4>& a_rows)
 		{
-			const auto fields = WorldFieldsNow();
+			const auto fields = Frame::PostChain::ReadWorld();
 			const auto parity = static_cast<std::uint16_t>(Frame::Driver::Current().parity);
 			const bool key = FrameAnchors::DescribingKey();
 			for (std::uint32_t entry = 0; entry < a_part.count; ++entry)
@@ -168,7 +156,7 @@ namespace RenderGraph::Engine::ImageSpace
 			explicit WorldStepList(const WorldBuild& a_build) :
 				world(World()), key(a_build.key), build(a_build) {}
 
-			/** @brief The reflections pass: the SSR mask downsample (raster or compute), the ray march and its blur. */
+			/** @brief The reflections pass: the SSR mask downsample, the ray march and its blur. */
 			void AddReflections()
 			{
 				for (std::uint16_t p = 0; p < 2; ++p) {
@@ -176,14 +164,6 @@ namespace RenderGraph::Engine::ImageSpace
 					d.inputs[0] = Normals(p);
 					d.samplers[0] = { 4, 1 };
 					Add(WorldScope::Reflections, E::ISDownsampleIgnoreBrightest, Variant::Parity(p), std::move(d));
-				}
-				// At divider 4 the compute form replaces it (AE 107146): u0 the mask target, t0 the normals, 4 samples, no jitter compensation.
-				// The engine's ray march then still reads the normals, so nothing reads what it writes.
-				for (std::uint16_t p = 0; p < 2; ++p) {
-					StepDesc d{ .name = fmt::format("ssr.downsample.cs.n{}", p), .output = Owned(world.ssrMask) };
-					d.inputs[0] = Normals(p);
-					d.samplers[0] = { 4, 1 };
-					Add(WorldScope::Reflections, E::ISDownsampleIgnoreBrightestCS, Variant::Parity(p), std::move(d));
 				}
 				for (std::uint16_t v = 0; v < 3; ++v) {
 					StepDesc d{ .name = v == 2 ? std::string("ssr.raymarch.mask") : fmt::format("ssr.raymarch.n{}", v), .output = Engine(T::kSSR_RAW), .area = StepArea::Render };
@@ -290,8 +270,7 @@ namespace RenderGraph::Engine::ImageSpace
 								d.inputs[1] = Owned(world.sao);
 							d.inputs[2] = depthCopy;
 							d.inputs[3] = Normals(p);
-							// t4, the engine's kSNOW_SPECALPHA, stays empty: the shader does not read it.
-							d.inputs[5] = Engine(T::kSHADOW_MASK);
+							// t4 and t5, the engine's kSNOW_SPECALPHA and kSHADOW_MASK, stay empty: the shader does not read them.
 							d.inputs[6] = Engine(blur ? T::kSSR : T::kSSR_RAW);
 							d.samplers[6] = { 0, 1 };
 							Add(WorldScope::SsaoComposite, kComposite[form], Variant::SaoComposite(form, blur != 0, p), std::move(d));
@@ -348,17 +327,13 @@ namespace RenderGraph::Engine::ImageSpace
 		};
 
 		/**
-		* @brief The sizes and textures a world build is made for: the revision's kMAIN, the SAO levels and contrast level, the
+		* @brief The textures a world build is made for: the SAO levels and contrast level, the
 		* registration's transient textures and the kept textures' extents.
 		*/
 		void MakeWorldTargets(WorldBuild& a_build)
 		{
 			auto& world = World();
 			const auto& a_key = a_build.key;
-			// kMAIN as the revision this build is for makes it: the engine's records and the import keep the adopted size until then.
-			const auto main = RevisionShapeOf(*ProgramInputs(), RE::RENDER_TARGET::kMAIN);
-			a_build.width = main.width;
-			a_build.height = main.height;
 			a_build.saoLevels = a_key.saoLevels;
 			// The contrast level is by the camera depth's height, which native sizes by NativeCameraZExtent.
 			a_build.contrastLevel = ContrastLevel(a_build.saoLevels, RevisionShapeOf(*ProgramInputs(), RE::RENDER_TARGET::kSAO_CAMERAZ));
@@ -441,9 +416,9 @@ namespace RenderGraph::Engine::ImageSpace
 				RegisterWorldPart(a_build, water, list.steps);
 			const auto& table = a_build.table;
 			logger::info(
-				"[ORG] ImageSpace: the RenderWorld scopes are CS passes: {} scope passes ({} SAO levels, contrast level {}), {} water blend passes, for {}x{} "
+				"[ORG] ImageSpace: the RenderWorld scopes are CS passes: {} scope passes ({} SAO levels, contrast level {}), {} water blend passes "
 				"(render-size viewports latched per draw), built for the revision starting now",
-				table->parts[0].count, a_build.saoLevels, a_build.contrastLevel, table->parts[1].count, a_build.width, a_build.height);
+				table->parts[0].count, a_build.saoLevels, a_build.contrastLevel, table->parts[1].count);
 		}
 	}
 
@@ -505,9 +480,14 @@ namespace RenderGraph::Engine::ImageSpace
 
 	void MakeTransient(OwnedTarget& a_out, const D3D11_TEXTURE2D_DESC& a_desc, std::string_view a_name)
 	{
-		a_out.transient = Frame::Resources::Texture2D(a_name, a_desc);
-		if (!a_out.transient)
-			RenderGraph::Fatal("ImageSpace", fmt::format("the texture {} could not be made", a_name));
+		// One per name, kept while its description holds, so a registration does not leave a copy alive in older builds.
+		static std::map<std::string, std::shared_ptr<GraphResources::Texture2D>, std::less<>> textures;
+		auto& texture = textures[std::string(a_name)];
+		if (!texture || std::memcmp(&texture->Desc(), &a_desc, sizeof(a_desc)) != 0)
+			texture = std::make_shared<GraphResources::Texture2D>(a_desc, std::string(a_name), GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
+		if (!*texture)
+			RenderGraph::Fatal("ImageSpace", fmt::format("the texture {} could not be made ({}x{}, format {})", a_name, a_desc.Width, a_desc.Height, static_cast<int>(a_desc.Format)));
+		a_out.transient = texture;
 		a_out.texture = a_out.transient.get();
 		// The engine target may have no memory, so the format comes from its description, not an import.
 		a_out.format = rhi::helpers::ToRHI(a_desc.Format);
@@ -603,7 +583,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 	void NoteWorldBegin()
 	{
-		World().described = WorldFieldsNow();
+		World().described = Frame::PostChain::ReadWorld();
 	}
 
 	bool StageWorldKey(const StepKey& a_key, std::size_t a_effect, bool a_compute, std::array<std::uint32_t, 3> a_groups)
@@ -625,7 +605,7 @@ namespace RenderGraph::Engine::ImageSpace
 		if (!RowOn(segment, part.RowOf(entry))) {
 			// The description at Begin has it on, so the build the frame runs was made for a key without it: lag. So is a step the
 			// engine turned on after Begin (the first world frame sets the composite's state late); the next Begin reads it. Else a mismatch.
-			if (water || WorldStepOn(a_key, world.described, parity, false) || WorldStepOn(a_key, WorldFieldsNow(), parity, false))
+			if (water || WorldStepOn(a_key, world.described, parity, false) || WorldStepOn(a_key, Frame::PostChain::ReadWorld(), parity, false))
 				Frame::Driver::NoteStepLag(segment, client.id, what());
 			else
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::NotInDescription, segment,

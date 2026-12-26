@@ -22,7 +22,7 @@ namespace DCLF::Features::Actors
 	void NeedFadeAmounts(Api::InstallContext& a_context);
 	void RegisterActorRate(Api::InstallContext& a_context);
 	/**
-	 * @brief Native, render thread: a render's sun board refitted to its drawn camera (Native::RefitSun). The next update's animation
+	 * @brief Render thread: a render's sun board refitted to its drawn camera (Native::RefitSun). The next update's animation
 	 * stamp also counts an actor in its cascades as in a shadow view, so the views a render drew decide, with the engine's one-update lag.
 	 */
 	void PostDrawnSun(const Shadows::Sun::SunFrame& a_board);

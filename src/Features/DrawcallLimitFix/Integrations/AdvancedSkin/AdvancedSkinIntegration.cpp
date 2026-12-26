@@ -1,4 +1,4 @@
-// Advanced Skin's wetness field: its membership hook and its capture with the frame values' inputs (native's game half). Its material table is in SkinMaterials.cpp.
+// Advanced Skin's wetness field: its membership hook and its capture with the frame values' inputs (the game half). Its material table is in SkinMaterials.cpp.
 
 #include "Features/DrawcallLimitFix/Integrations/AdvancedSkin/AdvancedSkin.h"
 #include "Features/DrawcallLimitFix/Integrations/AdvancedSkin/OwnerValues.h"
@@ -10,12 +10,13 @@
 #include "Features/Skin.h"
 
 #include <cstdint>
+#include <optional>
 
 namespace DCLF::Integrations::AdvancedSkin
 {
 	namespace
 	{
-		// The capture's actor index. Membership comes from the coordinator's walks through the log. Values and fan-out are the render thread's.
+		// The capture's actor index. Membership comes from the coordinator's walks through the log. Values and fan-out are the game half's.
 		OwnerValues& Owners()
 		{
 			static OwnerValues owners;
@@ -43,12 +44,13 @@ namespace DCLF::Integrations::AdvancedSkin
 			DCLF_ZONE("CS.DCLF.Capture.Wetness");
 			auto& skin = globals::features::skin;
 			const bool wetness = skin.loaded && skin.settings.EnableSkin;
-			// Use the render thread's own membership index and the newest publication's geometries, never the coordinator's tables.
+			// Use the capture's own membership index and the newest publication's geometries, never the coordinator's tables.
 			const auto geometry = a_capture.objectGeometry;
-			const auto wetnessStats = Owners().Update([&](std::uint32_t o) {
-				auto* mesh = o < geometry.size() ? geometry[o] : nullptr;
-				const float4 value = wetness && mesh ? skin.GetWetness(mesh) : float4{};
-				return OwnerValues::Value{ value.x, value.y, value.z, value.w }; }, [&](std::uint32_t o, const auto& row) { a_capture.Put(o, row); });
+			const auto wetnessStats = Owners().Update([&](std::uint32_t o) -> std::optional<OwnerValues::Value> {
+				if (!wetness)
+					return OwnerValues::Value{};
+				const auto value = skin.GetWetness(o < geometry.size() ? geometry[o] : nullptr);
+				return value ? std::optional(OwnerValues::Value{ value->x, value->y, value->z, value->w }) : std::nullopt; }, [&](std::uint32_t o, const auto& row) { a_capture.Put(o, row); });
 			lastStats = wetnessStats;
 			TracyPlot("CS.DCLF.Wetness.Actors", static_cast<std::int64_t>(wetnessStats.actors));
 			TracyPlot("CS.DCLF.Wetness.ChangedActors", static_cast<std::int64_t>(wetnessStats.changed));

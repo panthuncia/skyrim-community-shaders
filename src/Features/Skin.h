@@ -11,6 +11,7 @@
 #include "Snapshot/FrameSnapshot.h"
 
 #include <mutex>
+#include <optional>
 #include <vector>
 
 struct Skin : Feature
@@ -53,9 +54,10 @@ struct Skin : Feature
 	/**
 	 * @brief Per-geometry wetness (sweat, water submersion, fade) of the actor that owns a geometry, from the adopted snapshot's
 	 * WetnessBlock. Public for Drawcall Limit Fix, whose game half fills the per-geometry value of its draws from the snapshot it builds.
-	 * @return (sweat, waterWetness, positionZ, waterDepth); zero for a geometry no captured actor owns.
+	 * @return (sweat, waterWetness, positionZ, waterDepth); zero when its owner isn't a captured actor. Nothing for a geometry without
+	 * an owner, such as one just detached from its actor.
 	 */
-	float4 GetWetness(RE::BSGeometry* a_geometry);
+	std::optional<float4> GetWetness(RE::BSGeometry* a_geometry);
 
 	/** @brief Every loaded actor's wetness for the update, taken on the game side (CaptureWetness). Sorted by actor. */
 	struct WetnessBlock
@@ -308,7 +310,6 @@ private:
 		bool operator==(const MaterialInputs&) const = default;
 	} materialInputs;
 	uint64_t materialRevision = 0;
-	bool texturesDirty = false;
 	uint32_t lastPrune = 0;         ///< the render frame of the last geometry prune
 	uint32_t lastTexturePrune = 0;  ///< the render frame of the last texture prune
 

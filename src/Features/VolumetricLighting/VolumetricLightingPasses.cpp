@@ -7,7 +7,7 @@
 #include <rhi_interop_vulkan.h>
 
 #include "EnginePorts/Pipeline/Descriptions.h"
-#include "EnginePorts/Textures/GpuTextures.h"
+#include "EnginePorts/Textures/NullTextures.h"
 #include "Feature.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
@@ -23,6 +23,7 @@
 #include "Features/VolumetricLighting.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
+#include "RenderGraph/CommonDefines.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
@@ -82,9 +83,8 @@ namespace
 	constexpr std::uint32_t kVolumetricTarget = RenderTarget::kIMAGESPACE_VOLUMETRIC_LIGHTING;
 	constexpr std::uint32_t kPreviousTarget = RenderTarget::kIMAGESPACE_VOLUMETRIC_LIGHTING_PREVIOUS;
 	constexpr std::uint32_t kSwapTarget = RenderTarget::kIMAGESPACE_VOLUMETRIC_LIGHTING_COPY;
-	/** @brief Output 0 is kIMAGESPACE_VOLUMETRIC_LIGHTING. The apply reads the other one. */
 
-	// Gate entries: noise, generate, the apply into either output, the blurs by output, then the depth copy.
+	// Gate entries: noise, generate, the apply into either output (0 is kVolumetricTarget), the blurs by output, then the depth copy.
 	constexpr std::uint32_t kNoiseEntry = 0;
 	constexpr std::uint32_t kGenerateEntry = 1;
 	constexpr std::uint32_t ApplyEntry(std::uint32_t a_output) { return 2 + a_output; }
@@ -164,14 +164,7 @@ namespace
 	/** @brief The density volume's description. The engine's accumulation volume format (AE 0x1414c5fa0). */
 	D3D11_TEXTURE3D_DESC VolumeDesc(const VolumeSize& a_size)
 	{
-		D3D11_TEXTURE3D_DESC desc{};
-		desc.Width = (std::max)(a_size.width, 1u);
-		desc.Height = (std::max)(a_size.height, 1u);
-		desc.Depth = (std::max)(a_size.depth, 1u);
-		desc.MipLevels = 1;
-		desc.Format = DXGI_FORMAT_R16_FLOAT;
-		desc.Usage = D3D11_USAGE_DEFAULT;
-		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+		CD3D11_TEXTURE3D_DESC desc(DXGI_FORMAT_R16_FLOAT, (std::max)(a_size.width, 1u), (std::max)(a_size.height, 1u), (std::max)(a_size.depth, 1u), 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 		return desc;
 	}
 
@@ -241,20 +234,6 @@ namespace
 	constexpr std::uint32_t kBlurGroup = 256;
 	constexpr std::uint32_t kBlurWindow = static_cast<std::uint32_t>(VolumetricLighting::BlurWindow);
 
-	/** @brief As ShaderCache's GetImagespaceShaderDefines gives an engine ImageSpace shader. */
-	std::vector<std::pair<std::string, std::string>> FeatureDefines()
-	{
-		std::vector<std::pair<std::string, std::string>> defines;
-		for (auto* feature : Feature::GetFeatureList()) {
-			if (!feature->loaded || !feature->HasShaderDefine(RE::BSShader::Type::ImageSpace))
-				continue;
-			defines.emplace_back(std::string(feature->GetShaderDefineName()), "");
-			for (const auto& [name, value] : feature->GetShaderDefineOptions())
-				defines.emplace_back(std::string(name), std::string(value));
-		}
-		return defines;
-	}
-
 	// ---- State ----
 
 	/** @brief Made once at Setup and shared by every registration. */
@@ -273,8 +252,8 @@ namespace
 		bool windows = false;  // the generate reads Interior Sun's window entry maps (INTERIOR_SUN_WINDOWS)
 		// Taken at a graph build, because the engine fills its table after CS's Setup.
 		std::map<SamplerModes, org::OwnedDescriptorBinding> samplers;
-		// The null descriptor, which the generate reads for the clouds' shadow volume and mean while they are not on the graph.
-		DCLF::GpuTextures::Binding null;
+		// The generate reads them for the clouds' shadow volume and mean while they are not on the graph.
+		DCLF::NullTextures nulls{ VolumetricLightingPasses::kName };
 	};
 
 	/**
@@ -380,7 +359,8 @@ namespace
 	/** @brief Render-side state: the VL counter the engine kept at the descriptor's +0x88 (the targets' parity, the generate's row 22 w). */
 	struct RenderState
 	{
-		std::uint32_t counter = 0;
+		std::uint32_t counter = 0;  // the runs the graph took: a skipped one leaves the last result and its parity
+		bool drawn = false;         // the targets hold a run's result, and volumetric lighting has been on since
 		std::uint32_t noTemporalSeen = 0;
 		bool noTemporalRead = false;
 	};
@@ -694,13 +674,6 @@ struct VolumetricLightingPasses::Impl
 	bool MakeClient(const VLKey& a_key, FrameAnchors::ClientDesc& a_client)
 	{
 		const auto& inputs = a_key.inputs;
-		if (!fixed->null) {
-			fixed->null = DCLF::GpuTextures::Get().NullBinding();
-			if (!fixed->null) {
-				logger::error("{}: the null descriptor could not be made", kLogPrefix);
-				return false;
-			}
-		}
 		auto made = std::make_shared<VLRegistration>();
 		made->volume = volume.Make(a_key.extent);
 		made->size = { a_key.extent[0], a_key.extent[1], a_key.extent[2] };
@@ -747,7 +720,9 @@ struct VolumetricLightingPasses::Impl
 					.gate = kNoiseEntry });
 			});
 		});
-		add("generate", FrameAnchors::PassKind::Compute, [this, shared, twin]() -> std::shared_ptr<org::RenderPass> {
+		const auto nullTexture = fixed->nulls(DCLF::NullTextures::Kind::Texture2D);
+		const auto nullVolume = fixed->nulls(DCLF::NullTextures::Kind::Texture3D);
+		add("generate", FrameAnchors::PassKind::Compute, [this, shared, twin, nullTexture, nullVolume]() -> std::shared_ptr<org::RenderPass> {
 			const std::string cloudIds[] = { shared->clouds ? std::string(VolumetricCloudsPasses::kShadowVolumeId) : std::string(),
 				shared->clouds ? std::string(VolumetricCloudsPasses::kCloudShadowMeanId) : std::string() };
 			std::array<AnchorPasses::Bind, 3> samplers{};
@@ -759,13 +734,13 @@ struct VolumetricLightingPasses::Impl
 			// The entry maps are one texel outside an interior with mapped windows, which reads as none, as the null texture does.
 			const auto window = [&](std::uint32_t a_cascade) {
 				return shared->windows ? AnchorPasses::Bind::Published(DCLF::Integrations::InteriorSun::WindowEntries::kEntryIds[a_cascade]) :
-				                         AnchorPasses::Bind::Handle(fixed->null.index);
+				                         AnchorPasses::Bind::Handle(nullTexture);
 			};
-			const auto cloud = [&](const std::string& a_id) { return a_id.empty() ? AnchorPasses::Bind::Handle(fixed->null.index) : AnchorPasses::Bind::Published(a_id); };
+			const auto cloud = [&](const std::string& a_id, std::uint32_t a_null) { return a_id.empty() ? AnchorPasses::Bind::Handle(a_null) : AnchorPasses::Bind::Published(a_id); };
 			std::vector<AnchorPasses::Bind> bindings{ AnchorPasses::Bind::Shared(), samplers[0], samplers[1], samplers[2], AnchorPasses::Bind::SrvArray(shared->shadowmap),
 				AnchorPasses::Bind::SrvArray(shared->shadowmapVL), AnchorPasses::Bind::Srv(fixed->noiseVolume->Graph()), AnchorPasses::Bind::Uav(*twin),
-				AnchorPasses::Bind::Latch(offsetof(LatchData, generate)), feature(shared->shadowHeights), feature(shared->cloudShadows), cloud(cloudIds[0]),
-				cloud(cloudIds[1]) };
+				AnchorPasses::Bind::Latch(offsetof(LatchData, generate)), feature(shared->shadowHeights), feature(shared->cloudShadows), cloud(cloudIds[0], nullVolume),
+				cloud(cloudIds[1], nullTexture) };
 			if (fixed->windows)
 				for (std::uint32_t c = 0; c < DCLF::Integrations::InteriorSun::WindowEntries::kCascades; ++c)
 					bindings.push_back(window(c));
@@ -895,8 +870,11 @@ struct VolumetricLightingPasses::Impl
 			skip(fmt::format("the anchor's run did not submit (status {})", static_cast<std::uint32_t>(result.status)));
 		else if (!opened)
 			skip("the frame's graph does not hold the client yet (until the revision that registered it is adopted), or a pass was left out");
-		else
+		else {
 			history.Written(historyKey);
+			++Rendered().counter;
+			Rendered().drawn = true;
+		}
 		clear();
 	}
 
@@ -955,25 +933,27 @@ struct VolumetricLightingPasses::Impl
 	{
 		pending = {};
 		const auto* block = Snapshot::CurrentBlock<Block>();
-		if (!block || !block->enabled || !block->active || !volume)
+		const auto extent = volume ? volume.AdoptedExtent() : decltype(volume.AdoptedExtent()){};
+		const VolumeSize size{ extent[0], extent[1], extent[2] };
+		auto& rendered = Rendered();
+		// The adopted revision can have volumetric lighting off, with a volume of one texel, while the snapshot still has it on.
+		if (!block || !block->enabled || !block->active || !size) {
+			rendered.drawn = false;
 			return;
+		}
 		// The render frame's camera (the snapshot's, turned by late look): the volume follows the drawn view.
 		const auto& camera = Snapshot::FrameCamera::View();
 		if (!camera.valid)
 			Fatal("a world frame's snapshot has no main camera");
-		auto& rendered = Rendered();
-		const auto extent = volume.AdoptedExtent();
-		const VolumeSize size{ extent[0], extent[1], extent[2] };
 		const auto& d = block->descriptor;
 		const auto rows = GenerateRows(*block, camera, size, rendered.counter);
-		++rendered.counter;
 		pending.size = size;
 		pending.rangeFactor = d[11];
 		std::copy(rows.begin(), rows.end(), pending.generateConstants.begin());
 		pending.generateConstants[kGenerateRows] = { pending.rangeFactor != 0.0f ? 1.0f / pending.rangeFactor : 0.0f, 0.0f, 0.0f, 0.0f };
-		// The apply writes the target the counter's parity names (RenderPostProcess: ~counter & 1 is the one it reads).
-		pending.output = rendered.counter & 1u;
-		pending.intensity = size.depth ? d[0] / static_cast<float>(size.depth) : 0.0f;
+		// The apply writes the target the counter's parity names once the run counts (RenderPostProcess: ~counter & 1 is the one it reads).
+		pending.output = (rendered.counter + 1) & 1u;
+		pending.intensity = d[0] / static_cast<float>(size.depth);
 		// A request for no temporal blend applies once, to the first render after it.
 		if (!std::exchange(rendered.noTemporalRead, true))
 			rendered.noTemporalSeen = block->noTemporal;
@@ -1023,16 +1003,18 @@ void VolumetricLightingPasses::Setup()
 		// With the feature off the engine's shaders get no feature define.
 		fixed->vanilla = !FeatureOn();
 		fixed->windows = !fixed->vanilla && globals::features::interiorSun.HasShaderDefine(RE::BSShader::Type::ImageSpace) && globals::features::interiorSun.loaded;
-		auto defines = fixed->vanilla ? std::vector<std::pair<std::string, std::string>>{} : FeatureDefines();
+		std::vector<std::pair<std::wstring, std::wstring>> defines;
+		if (!fixed->vanilla)
+			defines.emplace_back(RenderGraph::CommonDefines::kImageSpaceFeatures, L"");
 		auto computeDefines = defines;
-		computeDefines.emplace_back("CSHADER", "");
+		computeDefines.emplace_back(L"CSHADER", L"");
 		const auto compute = [&](const char* a_source, std::uint32_t a_words) {
 			return RenderGraph::Programs::Queue("VolumetricLighting",
-				ComputeProgram::Desc{ .source = a_source, .constantWords = a_words, .defines = AnchorPasses::Defines(computeDefines) });
+				ComputeProgram::Desc{ .source = a_source, .constantWords = a_words, .defines = computeDefines });
 		};
 		fixed->noise = compute("ISPerlinNoiseCS.hlsl", ShaderBindings::Words<NoiseBlock>());
 		fixed->generate = compute("ISVolumetricLightingAccumulateCS.hlsl", fixed->windows ? ShaderBindings::Words<WindowGenerateBlock>() : ShaderBindings::Words<GenerateBlock>());
-		computeDefines.emplace_back("WINDOW", std::to_string(VolumetricLighting::BlurWindow));
+		computeDefines.emplace_back(L"WINDOW", std::to_wstring(VolumetricLighting::BlurWindow));
 		fixed->blurH = compute("ISVolumetricLightingBlurHCS.hlsl", ShaderBindings::Words<BlurBlock>());
 		fixed->blurV = compute("ISVolumetricLightingBlurVCS.hlsl", ShaderBindings::Words<BlurBlock>());
 		RasterProgram::Desc apply{};
@@ -1040,7 +1022,7 @@ void VolumetricLightingPasses::Setup()
 		// An FXC-era source.
 		apply.languageVersion = L"2018";
 		apply.constantWords = ShaderBindings::Words<ApplyBlock>();
-		apply.defines = AnchorPasses::Defines(defines);
+		apply.defines = defines;
 		apply.targets = { { .format = fixed->outputFormat } };
 		fixed->apply = RenderGraph::Programs::Queue("VolumetricLighting", std::move(apply));
 
@@ -1051,14 +1033,7 @@ void VolumetricLightingPasses::Setup()
 		fixed->noiseSize = NoiseSize();
 		if (!fixed->noiseSize)
 			Fatal("the noise volume's INI size (iVolumetricLightingNoiseTexture*:Display) is not readable");
-		D3D11_TEXTURE3D_DESC noise{};
-		noise.Width = fixed->noiseSize.width;
-		noise.Height = fixed->noiseSize.height;
-		noise.Depth = fixed->noiseSize.depth;
-		noise.MipLevels = 1;
-		noise.Format = DXGI_FORMAT_R8_UNORM;
-		noise.Usage = D3D11_USAGE_DEFAULT;
-		noise.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+		CD3D11_TEXTURE3D_DESC noise(DXGI_FORMAT_R8_UNORM, fixed->noiseSize.width, fixed->noiseSize.height, fixed->noiseSize.depth, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 		fixed->noiseVolume = std::make_unique<GraphResources::Texture3D>(noise, "VolumetricLighting::Noise", GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
 
 		auto made = std::make_unique<Impl>();
@@ -1107,6 +1082,11 @@ std::array<float, 3> VolumetricLightingPasses::NativeColour()
 	if (!block->sunWorking && block->linearLighting)
 		LinearLighting::SRGBToWorking(colour.data(), block->acescg);
 	return colour;
+}
+
+bool VolumetricLightingPasses::NativeDrawn()
+{
+	return Rendered().drawn;
 }
 
 std::uint32_t VolumetricLightingPasses::NativeParity()

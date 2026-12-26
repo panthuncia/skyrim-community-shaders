@@ -1,16 +1,17 @@
-// Publishing flips on the scene lane, and releasing them on the render thread when a frame installs them.
+// Publishing flips on the scene lane, and releasing them on the game thread, in the game half, when a frame installs them.
 
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateComponent.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodGates.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
+#include "Utils/AtomicStats.h"
 
 namespace DCLF::Features::Lod::Gates
 {
 	namespace
 	{
-		ReleaseStats releaseStats;  // render thread
+		ReleaseStats releaseStats;  // game thread, in the game half
 	}
 
 	ReleaseStats& Releases() { return releaseStats; }
@@ -23,7 +24,7 @@ namespace DCLF::Features::Lod::Gates
 		rs.any = true;
 		// Null before DCLF's first covered frame.
 		const void* claims = a_context.claims;
-		const std::uint64_t now = GateNowNs();
+		const std::uint64_t now = Util::SteadyNowNs();
 		for (const auto& delta : a_context.deltas) {
 			const auto& flip = *static_cast<const GateFlip*>(delta.get());
 			const bool released = LodGates::Flip(flip.token);

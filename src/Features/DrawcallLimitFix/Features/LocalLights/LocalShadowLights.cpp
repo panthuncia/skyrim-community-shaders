@@ -30,13 +30,11 @@ namespace DCLF
 	{
 		using Features::Shadows::Native::ShadowLight;
 
-		/** @brief a_light's values: the light set's in native (the set the render half adopted), else read now. Null when it is not there. */
-		const ShadowLight* ValuesOf(const RE::BSShadowLight* a_light, ShadowLight& a_read)
+		/** @brief a_light's values in the light set the render half adopted. Null when it is not there. */
+		const ShadowLight* ValuesOf(const RE::BSShadowLight* a_light)
 		{
-			if (const auto* set = Features::Shadows::Native::RenderSet())
-				return set->Find(a_light);
-			a_read = Features::Shadows::Native::ReadLight(*a_light);
-			return &a_read;
+			const auto* set = Features::Shadows::Native::RenderSet();
+			return set ? set->Find(a_light) : nullptr;
 		}
 
 		using Clock = ::Simulation::Publication::Clock;
@@ -141,8 +139,7 @@ namespace DCLF
 		for (const auto& selected : selection->locals) {
 			if (selected.light == selection->sun)
 				continue;
-			ShadowLight read;
-			const auto* values = ValuesOf(selected.light, read);
+			const auto* values = ValuesOf(selected.light);
 			if (!values)
 				continue;
 			Light sampled;
@@ -168,7 +165,7 @@ namespace DCLF
 				Light::Volume volume;
 				for (std::uint32_t q = 0; q < 6; ++q)
 					volume.planes[q] = view->cull.plane[q];
-				volume.masks[0] = view->cull.mask & 0x3Fu;
+				volume.mask = view->cull.mask & 0x3Fu;
 				sampled.volumes.push_back(volume);
 			}
 			out.lights.push_back(std::move(sampled));
@@ -179,10 +176,9 @@ namespace DCLF
 	std::uint32_t LocalShadowLights::SamplePointLights(Api::PointLight* a_out, std::uint32_t a_capacity)
 	{
 		std::uint32_t count = 0;
-		// A shadow light's values come from the light set in native.
+		// A shadow light's values come from the light set.
 		const auto putShadow = [&](const RE::BSShadowLight* a_light, std::uint32_t a_maskIndex) {
-			ShadowLight read;
-			const auto* values = ValuesOf(a_light, read);
+			const auto* values = ValuesOf(a_light);
 			if (count >= a_capacity || !values || !values->hasNiLight || values->hidden)
 				return;
 			auto& out = a_out[count++];

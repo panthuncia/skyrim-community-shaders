@@ -1,4 +1,4 @@
-// The coordinator's slot lifetimes on the scene lane. Engine references freed here go through the retirement chain to the render thread.
+// The coordinator's slot lifetimes on the scene lane. Engine references freed here go through the retirement chain to the engine lane.
 
 #include "Internal.h"
 
@@ -52,6 +52,7 @@ namespace SceneRenderer::Scene
 		residentPatches.clear();
 		residentPos.clear();
 		stagedBindings.clear();
+		settledAsked.clear();
 		rebindingMembers.clear();
 		fadeCompanions.clear();
 		fadeCompanionMembers.Clear();
@@ -99,7 +100,7 @@ namespace SceneRenderer::Scene
 		fullEvaluation = true;
 	}
 
-	void Coordinator::CheckObjectSlots(bool a_resolveBuffers)
+	void Coordinator::CheckObjectSlots()
 	{
 		stats.slotViolations = 0;
 		for (std::size_t o = 0; o < tables.objects.size(); ++o) {
@@ -109,7 +110,7 @@ namespace SceneRenderer::Scene
 			const char* what = nullptr;
 			if (!tables.geometrySlots.Alive(object.geometryIndex))
 				what = "geometry slot free";
-			else if (a_resolveBuffers && (!tables.geometries[object.geometryIndex].vertexAddress || !tables.geometries[object.geometryIndex].indexAddress))
+			else if (!tables.geometries[object.geometryIndex].vertexAddress || !tables.geometries[object.geometryIndex].indexAddress)
 				what = "geometry slot unresolved";
 			else if (object.pipelineIndex >= tables.pipelines.size() || !tables.PipelineUsed(object.pipelineIndex))
 				what = "pipeline slot not a member's";
@@ -125,7 +126,7 @@ namespace SceneRenderer::Scene
 				const auto* geometry = tables.objectGeometry[o];
 				::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::SceneMismatch, ::RenderGraph::Frame::SegmentId::Count,
 					fmt::format("slot check: object {} '{}' {} (geometry {} written {}, pipeline {} used {}, material {} used {}, member {}, scene frame {})", o,
-						geometry && geometry->name.c_str() ? geometry->name.c_str() : "?", what, object.geometryIndex,
+						NameOf(geometry), what, object.geometryIndex,
 						object.geometryIndex < tables.geometryLastUsed.size() ? tables.geometryLastUsed[object.geometryIndex] : ~0u, object.pipelineIndex,
 						tables.PipelineUsed(object.pipelineIndex), object.materialIndex, tables.MaterialUsed(object.materialIndex),
 						IsResidentSlot(static_cast<std::uint32_t>(o)), sceneFrame));
@@ -175,7 +176,7 @@ namespace SceneRenderer::Scene
 		ReleaseMaterialViews(a_slot);
 		tables.materialSlotKey[a_slot] = { nullptr, 0u };
 		tables.NoteMaterial(a_slot);
-		tables.UnmarkMaterial(a_slot);
+		tables.SetMaterialUsed(a_slot, false);
 		tables.Retire(Tables::kRetiredMaterialLookup, a_slot);
 	}
 
@@ -277,7 +278,7 @@ namespace SceneRenderer::Scene
 		freed += tables.pipelineSlots.DrainUnreferenced([&](std::uint32_t a_slot) {
 			pipelineIndex.erase(tables.pipelines[a_slot]);
 			tables.geometryTemplate[a_slot] = nullptr;
-			tables.UnmarkPipeline(a_slot);
+			tables.SetPipelineUsed(a_slot, false);
 			tables.Retire(Tables::kRetiredPipelineLookup, a_slot);
 		});
 		freed += tables.materialSlots.DrainUnreferenced([&](std::uint32_t a_slot) {
@@ -347,39 +348,35 @@ namespace SceneRenderer::Scene
 		const auto slot = std::exchange(a_entry.layerSlot, kNoObjectSlot);
 		if (slot == kNoObjectSlot || slot >= tables.objects.size() || tables.objectGeometry[slot] != a_entry.geometry.get() || !tables.IsLayer(slot))
 			return;
+		FreeObjectSlot(slot, "layer slot released");
+	}
+
+	void Coordinator::FreeObjectSlot(std::uint32_t a_slot, const char* a_why)
+	{
 		shadowSetsDirty = true;
-		shadowDirtySlots.push_back(slot);
-		if (IsResidentSlot(slot)) {
-			DropResidentSlot(slot, false, "layer slot released");
+		shadowDirtySlots.push_back(a_slot);
+		if (IsResidentSlot(a_slot)) {
+			DropResidentSlot(a_slot, false, a_why);
 			++residentStats.released;
 		}
-		ComponentsSlotReleased(slot);
-		tables.ResetObject(slot);
-		tables.RetireObject(slot);
-		if (tables.liveObjects)
-			--tables.liveObjects;
+		ComponentsSlotReleased(a_slot);
+		tables.ResetObject(a_slot);
+		tables.RetireObject(a_slot);
 	}
 
 	void Coordinator::ReleaseObjectSlot(Tracked& a_entry, const char* a_why)
 	{
 		ReleaseLayerSlot(a_entry);
-		const auto slot = a_entry.slot;
-		a_entry.slot = kNoObjectSlot;
+		const auto slot = std::exchange(a_entry.slot, kNoObjectSlot);
 		a_entry.objectStamp = 0;
 		shadowSetsDirty = true;
-		if (slot != kNoObjectSlot)
-			shadowDirtySlots.push_back(slot);
-		if (slot == kNoObjectSlot || slot >= tables.objects.size() || tables.objectGeometry[slot] != a_entry.geometry.get())
+		if (slot == kNoObjectSlot)
 			return;
-		if (IsResidentSlot(slot)) {
-			DropResidentSlot(slot, false, a_why);
-			++residentStats.released;
+		if (slot >= tables.objects.size() || tables.objectGeometry[slot] != a_entry.geometry.get()) {
+			shadowDirtySlots.push_back(slot);
+			return;
 		}
-		ComponentsSlotReleased(slot);
-		tables.ResetObject(slot);
-		tables.RetireObject(slot);
-		if (tables.liveObjects)
-			--tables.liveObjects;
+		FreeObjectSlot(slot, a_why);
 	}
 
 	void Coordinator::EraseTracked(RE::BSGeometry* a_geometry, const char* a_why)
@@ -408,9 +405,6 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::SweepObjectSlots()
 	{
-		// Consumers binary-search these lists.
-		for (auto& members : tables.classMembers)
-			std::sort(members.objects.begin(), members.objects.end());
 		// A slot this walk did not write has no record this frame, so it is freed. The pointer is only a key and may already be gone.
 		for (std::uint32_t slot = 0; slot < tables.objects.size(); ++slot) {
 			auto* geometry = tables.objectGeometry[slot];
@@ -422,9 +416,7 @@ namespace SceneRenderer::Scene
 				if (it->second.layerSlot == slot)
 					it->second.layerSlot = kNoObjectSlot;
 			}
-			ComponentsSlotReleased(slot);
-			tables.ResetObject(slot);
-			tables.RetireObject(slot);
+			FreeObjectSlot(slot, "not written by a full walk");
 		}
 		tables.liveObjects = tables.CountLive();
 	}

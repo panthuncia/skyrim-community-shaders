@@ -148,7 +148,7 @@ namespace DCLF::Features::RayScene
 				// function records the whole pass, and neither push constants nor barriers change what is bound.
 				auto& commands = a_recording.Commands();
 				const auto& program = *a_frame.state->deform;
-				commands.BindLayout(program.layout->GetHandle());
+				commands.BindLayout(program.Layout(a_recording));
 				commands.BindPipeline(program.Pipeline(a_recording));
 				const auto dispatch = [&](const DeformJob& a_job) {
 					commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, sizeof(a_job) / 4, reinterpret_cast<const std::uint32_t*>(&a_job));
@@ -332,7 +332,8 @@ namespace DCLF::Features::RayScene
 				bindings.objects = a_builder.UnorderedAccess(*resources.objects).View();
 				bindings.instances = a_builder.UnorderedAccess(*resources.instances).View();
 				bindings.frame = a_builder.UnorderedAccess(resources.frame).View();
-				FrameValues::Get().DeclareReads(a_builder, FrameValues::kReadPlacements | FrameValues::kReadShading);
+				// The row sets hold the frame's copy of the animated material rows.
+				FrameValues::Get().DeclareReads(a_builder, FrameValues::kReadPlacements | FrameValues::kReadShading | FrameValues::kReadRowSets);
 				return bindings;
 			}
 

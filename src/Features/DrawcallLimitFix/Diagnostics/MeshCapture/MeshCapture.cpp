@@ -13,7 +13,6 @@
 #include "Snapshot/Publication.h"
 #include "State.h"
 #include "Utils/FileSystem.h"
-#include "Utils/Switches.h"
 
 #include <atomic>
 #include <chrono>
@@ -28,10 +27,9 @@ namespace DCLF::Diagnostics::MeshCapture
 
 		enum class Stage : std::uint8_t
 		{
-			Waiting,   // for the anchor frame
-			Picture,   // a worker reads it from the frame's copies
-			Damaging,  // CS_DCLF_MESH_DAMAGE's copy
-			Meshes,    // batches of their bytes: copied by the GPU, then checked by a worker
+			Waiting,  // for the anchor frame
+			Picture,  // a worker reads it from the frame's copies
+			Meshes,   // batches of their bytes: copied by the GPU, then checked by a worker
 			Writing,
 			Done
 		};
@@ -67,8 +65,6 @@ namespace DCLF::Diagnostics::MeshCapture
 			FrameScene scene;
 
 			DrawnMeshes drawn;
-			std::string damageWish;  // CS_DCLF_MESH_DAMAGE
-			Damage damage;
 			std::optional<Batch> batch;
 			Clock::time_point copyStart;
 			Totals totals;
@@ -83,7 +79,7 @@ namespace DCLF::Diagnostics::MeshCapture
 		constexpr const char* kReadme =
 			"The meshes drawn in one frame, and whether the bytes they were drawn from are still the engine's.\n"
 			"\n"
-			"Start with: python tools/read-mesh-capture.py <capture folder or zip> <x> <y>\n"
+			"Start with: python tools/capture/capture.py mesh <capture folder or zip> <x> <y>\n"
 			"x and y are a pixel of the screenshot here. It prints the object there, its checks and its history. Without a pixel it lists\n"
 			"the failed meshes.\n"
 			"\n"
@@ -189,8 +185,6 @@ namespace DCLF::Diagnostics::MeshCapture
 				{ "objectsCompared", a_run.scene.compared }, { "objectsStale", a_run.scene.stale.size() },
 				{ "withoutChecksum", unchecked }, { "bytesRead", totals.bytes }, { "bytesKept", totals.keptBytes }, { "leftOutOfBytes", totals.leftOut },
 				{ "copyMs", totals.copyMs }, { "checkMs", totals.checkMs }, { "ms", std::chrono::duration<double, std::milli>(Clock::now() - a_run.start).count() } };
-			if (!a_run.damage.what.empty())
-				j["testDamage"] = a_run.damage.what;
 			return j.dump(1);
 		}
 
@@ -239,8 +233,6 @@ namespace DCLF::Diagnostics::MeshCapture
 			if (!run->scene.stale.empty())
 				logger::warn("[DCLF] capture: {} of {} objects are drawn with another mesh than their shape has: mesh/stale.tsv", run->scene.stale.size(), run->scene.compared);
 			run->notes.emplace_back("mesh/object-picture.bin", run->picture ? std::string("ok") : "skipped: " + run->noPicture);
-			if (!run->damageWish.empty())
-				run->notes.emplace_back("mesh/damage", (run->damage.read && run->totals.failed ? "ok: " : "failed: ") + run->damage.what);
 			logger::info("[DCLF] capture: checked {} drawn meshes ({:.0f} MB, {:.0f} ms from the frame to the files): {} failed{}{}{}", run->drawn.meshes.size(), run->totals.bytes / 1048576.0,
 				std::chrono::duration<double, std::milli>(Clock::now() - run->start).count(), run->totals.failed, run->picture ? "" : "; no object picture: ", run->picture ? "" : run->noPicture, failed);
 			run->stage = Stage::Done;
@@ -257,19 +249,6 @@ namespace DCLF::Diagnostics::MeshCapture
 				if (!JobDone())
 					return;
 				r.drawn = r.picture ? MeshesOf(r.scene, *r.picture) : MeshesInSets(r.scene);
-				if (!r.damageWish.empty()) {
-					r.damage.Start(r.scene, r.drawn, r.damageWish);
-					logger::info("[DCLF] capture: CS_DCLF_MESH_DAMAGE {}", r.damage.what);
-					if (r.damage.read) {
-						r.stage = Stage::Damaging;
-						return;
-					}
-				}
-				return NextBatch(0);
-			case Stage::Damaging:
-				if (!r.damage.read->Done())
-					return;
-				r.damage.Shuffle();
 				return NextBatch(0);
 			case Stage::Meshes:
 				if (!r.job) {
@@ -302,8 +281,6 @@ namespace DCLF::Diagnostics::MeshCapture
 				if (!runs())
 					return;
 				run = std::make_shared<Run>();
-				if (auto damage = ::Switches::Value("CS_DCLF_MESH_DAMAGE"); damage == "index" || damage == "vertex")
-					run->damageWish = std::move(damage);
 				// What the frame drew stays where it is until its bytes are read.
 				Pause(true);
 				run->wantsPicture = ObjectPicture::Begin(run->noPicture);

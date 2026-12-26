@@ -2,7 +2,6 @@
 #include <rhi_interop_vulkan.h>
 
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/Native/Native.h"
 #include "ScreenSpaceShadowsPasses.h"
 
 #include "Features/ScreenSpaceShadows.h"
@@ -20,7 +19,6 @@
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "Utils/Game.h"
-#include "Utils/Switches.h"
 #if defined(ORG_MODULE_SERVICES_HAS_DXC)
 #	include "RenderGraph/ProgramBuild.h"
 #endif
@@ -77,8 +75,8 @@ namespace
 	using Defines = std::vector<std::pair<std::wstring, std::wstring>>;
 
 	/**
-	* @brief Render thread, at setup. Every sample count's defines, SAMPLE_COUNT's value set per build. The common defines read
-	* State, so they are resolved here and not on the programs lane.
+	* @brief Render thread, at setup. Every sample count's defines, SAMPLE_COUNT's value set per build. They
+	* are marked to take the common defines at each build.
 	*/
 	Defines ResolveDefines()
 	{

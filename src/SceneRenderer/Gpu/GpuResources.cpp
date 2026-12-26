@@ -2,9 +2,7 @@
 
 #include "SceneRenderer/Gpu/GpuResources.h"
 #include "Snapshot/Holders.h"
-#include "Utils/Zones.h"
 
-#include <Tracy/Tracy.hpp>
 #include <chrono>
 #include <exception>
 
@@ -13,10 +11,7 @@
 #include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/UndeclaredAccess.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
-#include "SceneRenderer/Settings/Switches.h"
 
-#include "SceneRenderer/Observe/Observation.h"
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <Resources/RangePool.h>
 
@@ -37,27 +32,6 @@ namespace SceneRenderer
 			a_counter.store(a_counter.load(std::memory_order_relaxed) + static_cast<T>(a_amount), std::memory_order_relaxed);
 		}
 	}
-
-	struct GpuResources::Batch
-	{
-		std::vector<winrt::com_ptr<ID3D11Buffer>> references;  // moved into the leases once done
-		std::vector<IUnknown*> objects;
-		std::vector<NativeResourceInfo> infos;
-		std::vector<HRESULT> results;
-		bool described = false;  // otherwise Acquire describes each one alone
-		double ms = 0.0;
-		std::atomic<bool> claimed{ false };  // the job or the owner, whichever describes first
-		std::atomic<bool> done{ false };
-		bool noted = false;
-
-		/** @brief Run by whoever claimed the batch. Touches only the batch. */
-		void Describe()
-		{
-			const auto start = std::chrono::steady_clock::now();
-			described = RenderGraphRuntime::Get().DescribeResources(objects, infos, results);
-			ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-		}
-	};
 
 	GpuResources& GpuResources::Scene()
 	{
@@ -106,32 +80,6 @@ namespace SceneRenderer
 			return Insert(a_buffer, std::move(reference), Buffer{ 0, 0, direct->size, direct->address, direct->ref }, &*direct);
 		}
 		note();
-
-		// A prefetch from this pass or the last was taken under its own reference, so the description still matches this buffer.
-		for (auto* map : { &prefetched, &prefetchedBefore }) {
-			const auto it = map->find(a_buffer);
-			if (it == map->end())
-				continue;
-			const auto batch = std::move(it->second.batch);
-			const std::uint32_t i = it->second.index;
-			map->erase(it);
-			Finish(*batch);
-			if (!batch->described)
-				break;  // described alone below
-			auto& reference = batch->references[i];
-			if (DCLF::Diagnostics::Observe().parity) {
-				Bump(counters.prefetchTaken, 1);
-				reference->AddRef();
-				Bump(counters.prefetchReleased, reference->Release() == 1 ? 1u : 0u);
-			}
-			const auto& info = batch->infos[i];
-			if (SUCCEEDED(batch->results[i]) && info.kind == NativeResourceKind::Buffer && info.buffer.address != 0) {
-				return Insert(a_buffer, std::move(reference),
-					Buffer{ reinterpret_cast<std::uint64_t>(info.buffer.buffer), info.buffer.offset, info.buffer.size, info.buffer.address });
-			}
-			Bump(counters.rejected, 1);
-			return std::nullopt;
-		}
 
 		const auto start = std::chrono::steady_clock::now();
 		winrt::com_ptr<ID3D11Buffer> reference;
@@ -264,68 +212,8 @@ namespace SceneRenderer
 			counters.resolveMsMax.store(a_ms, std::memory_order_relaxed);
 	}
 
-	void GpuResources::Prefetch(std::span<ID3D11Buffer* const> a_buffers)
-	{
-		std::shared_ptr<Batch> batch;
-		for (auto* buffer : a_buffers) {
-			if (!buffer || prefetched.contains(buffer) || prefetchedBefore.contains(buffer))
-				continue;
-			if (const auto it = entries.find(buffer); it != entries.end() && !it->second.owner.expired())
-				continue;
-			// ORG-owned buffers need no description.
-			if (RenderGraph::Engine::Buffers::Owns(buffer))
-				continue;
-			if (!batch)
-				batch = std::make_shared<Batch>();
-			// Described on the pool under this reference, taken here on the owner's thread.
-			prefetched.emplace(buffer, Prefetched{ batch, static_cast<std::uint32_t>(batch->objects.size()) });
-			batch->references.emplace_back().copy_from(buffer);
-			batch->objects.push_back(buffer);
-		}
-		if (!batch)
-			return;
-		batch->infos.resize(batch->objects.size());
-		batch->results.assign(batch->objects.size(), E_FAIL);
-		Bump(counters.prefetchBatches, 1);
-		Bump(counters.prefetched, batch->objects.size());
-		// The job holds the batch, so its answers outlive whatever the owner drops. A refused job is left to Finish.
-		::RenderGraph::Frame::SharedExecutor().Dispatch(SceneScheduler::Scope(), ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu, "DCLF buffer prefetch",
-			[batch](const auto&) {
-				DCLF_ZONE("CS.DCLF.Scene.PrefetchBuffers.Describe");
-				if (batch->claimed.exchange(true, std::memory_order_acq_rel))
-					return;
-				batch->Describe();
-				batch->done.store(true, std::memory_order_release);
-				batch->done.notify_all();
-			});
-	}
-
-	void GpuResources::Finish(Batch& a_batch)
-	{
-		if (!a_batch.done.load(std::memory_order_acquire)) {
-			const auto start = std::chrono::steady_clock::now();
-			if (!a_batch.claimed.exchange(true, std::memory_order_acq_rel)) {
-				// Not started because the pool is busy, so describe it here.
-				a_batch.Describe();
-				a_batch.done.store(true, std::memory_order_relaxed);
-				Bump(counters.prefetchRunByOwner, 1);
-			} else {
-				// Already running on a worker, so wait for it.
-				DCLF_ZONE("CS.DCLF.Scene.PrefetchBuffers.Wait");
-				a_batch.done.wait(false, std::memory_order_acquire);
-				Bump(counters.prefetchWaited, 1);
-				Bump(counters.prefetchWaitMs, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
-			}
-		}
-		if (!std::exchange(a_batch.noted, true) && a_batch.described)
-			NoteResolve(a_batch.ms, a_batch.objects.size());
-	}
-
 	void GpuResources::BeginFrame()
 	{
-		// The pass before's batches go now. This pass's stay one more.
-		prefetchedBefore = std::move(prefetched);
-		prefetched.clear();
 		released->Drain([this](ID3D11Buffer*&& a_key) {
 			// A key resolved again since has a live lease, so that entry stays.
 			if (const auto it = entries.find(a_key); it != entries.end() && it->second.owner.expired())
@@ -341,15 +229,8 @@ namespace SceneRenderer
 		stats.cached = counters.cached.load(std::memory_order_relaxed);
 		stats.rejected = counters.rejected.load(std::memory_order_relaxed);
 		stats.resolvedTotal = counters.resolvedTotal.load(std::memory_order_relaxed);
-		stats.prefetchBatches = counters.prefetchBatches.load(std::memory_order_relaxed);
-		stats.prefetched = counters.prefetched.load(std::memory_order_relaxed);
 		stats.resolveMsTotal = counters.resolveMsTotal.load(std::memory_order_relaxed);
 		stats.resolveMsMax = counters.resolveMsMax.load(std::memory_order_relaxed);
-		stats.prefetchTaken = counters.prefetchTaken.load(std::memory_order_relaxed);
-		stats.prefetchReleased = counters.prefetchReleased.load(std::memory_order_relaxed);
-		stats.prefetchRunByOwner = counters.prefetchRunByOwner.load(std::memory_order_relaxed);
-		stats.prefetchWaited = counters.prefetchWaited.load(std::memory_order_relaxed);
-		stats.prefetchWaitMs = counters.prefetchWaitMs.load(std::memory_order_relaxed);
 		return stats;
 	}
 
@@ -357,17 +238,12 @@ namespace SceneRenderer
 	{
 		entries.clear();
 		geometry.clear();
-		prefetched.clear();
-		prefetchedBefore.clear();
 		released->Discard();
 		moves.Invalidate();
 		for (auto* counter : { &counters.cached, &counters.rejected })
 			counter->store(0, std::memory_order_relaxed);
-		for (auto* counter : { &counters.resolvedTotal, &counters.prefetchBatches, &counters.prefetched, &counters.prefetchTaken, &counters.prefetchReleased,
-				 &counters.prefetchRunByOwner, &counters.prefetchWaited })
-			counter->store(0, std::memory_order_relaxed);
+		counters.resolvedTotal.store(0, std::memory_order_relaxed);
 		counters.resolveMsTotal.store(0.0, std::memory_order_relaxed);
-		counters.prefetchWaitMs.store(0.0, std::memory_order_relaxed);
 		counters.resolveMsMax.store(0.0, std::memory_order_relaxed);
 	}
 

@@ -54,23 +54,19 @@ namespace RenderGraph::Engine::ImageSpace
 			return shape;
 		}
 
-		/** @brief Why no step can draw the current effect, or null when one can. A menu step is what no other scope claims. */
+		/** @brief Why no step can take the current effect's Render, or null when a menu step can. */
 		const char* NoStepNow()
 		{
-			using E = Effects;
 			const auto& current = *IS().current;
 			if (!current.covered)
 				return "an effect CS does not cover";
 			if (!current.refusal.empty())
 				return current.refusal.data();
 			const auto& info = kEffects[current.effect];
-			// The geometry, loaded-texture and own-vertex-stage effects with a step. The draw's builder makes their shape or textures.
-			const bool made = info.id == E::ISWaterDisplacementWadingRipple || info.id == E::ISUnderwaterMask || info.id == E::ISAlphaBlend;
-			if (!made && (info.geometry || info.latched || info.vertexStage))
+			// The menu composites' loaded-texture effect has a step, which finds its textures itself.
+			if (info.id != Effects::ISAlphaBlend && (info.geometry || info.latched || info.vertexStage))
 				return "a geometry or loaded-texture effect without a step";
-			if (current.compute && SaoCsStepNow())
-				return nullptr;
-			if (StartStepScope() != WorldScope::None || MenuStepNow(current.effect))
+			if (MenuStepNow(current.effect))
 				return nullptr;
 			return "outside every CS step";
 		}
@@ -122,7 +118,8 @@ namespace RenderGraph::Engine::ImageSpace
 			a_shape.flowCopySize = desc.Width;
 		}
 		a_shape.flowMap = reinterpret_cast<std::uint64_t>(FlowMapTexture());
-		a_shape.heightmapSteps = HeightmapStepBound();
+		const auto* block = NativePost::NativeBlock();
+		a_shape.heightmapSteps = block ? block->heightmapSteps : Block{}.heightmapSteps;
 	}
 
 	bool TaaWaterNow()
@@ -183,33 +180,6 @@ namespace RenderGraph::Engine::ImageSpace
 				a_compute ? TargetOfUav(REX::W32::AsReal(shadow.CSUAV[0])) : static_cast<std::int32_t>(shadow.renderTargets[0]), inputs.empty() ? std::string("nothing") : inputs));
 	}
 
-	void TakeDraw()
-	{
-		const auto& scope = *IS().current;
-		if (StartStepScope() != WorldScope::None)
-			TakeStartStep(scope.effect, false, {});
-		else if (MenuStepNow(scope.effect))
-			TakeMenuStep(scope.effect, false, {});
-		else
-			NoPassDraw(scope.shader, false, "outside every CS step");
-	}
-
-	void TakeDispatch(std::array<std::uint32_t, 3> a_groups)
-	{
-		const auto& scope = *IS().current;
-		if (a_groups[0] == 0 || a_groups[1] == 0 || a_groups[2] == 0)
-			return;  // the engine's call would do nothing either
-		// The compute SAO and the flow copies set their views in the shadow state before the call, so the step finds them there.
-		if (SaoCsStepNow())
-			TakeSaoCsStep(scope.effect, a_groups);
-		else if (StartStepScope() != WorldScope::None)
-			TakeStartStep(scope.effect, true, a_groups);
-		else if (MenuStepNow(scope.effect))
-			TakeMenuStep(scope.effect, true, a_groups);
-		else
-			NoPassDraw(scope.shader, true, "outside every CS step");
-	}
-
 	std::string_view Ineligible(const void* a_geometry, bool a_geometryEffect)
 	{
 		if (!Constants::Active())
@@ -232,36 +202,14 @@ namespace RenderGraph::Engine::ImageSpace
 		return "a geometry other than the full-screen quad";
 	}
 
-	std::string_view IneligibleExplicit(const void* a_geometry, bool a_geometryEffect)
-	{
-		if (!Constants::Active())
-			return "the engine-constants capture is not active";
-		auto* manager = CS_ENGINE_READ(ImageSpace, RecordTime, RE::ImageSpaceManager::GetSingleton());
-		if (!manager)
-			return "no ImageSpaceManager";
-		if (a_geometryEffect)
-			return {};
-		const auto* quad = *reinterpret_cast<void* const*>(reinterpret_cast<const std::byte*>(manager) + 0x48);
-		if (a_geometry && a_geometry != quad)
-			return "a geometry other than the full-screen quad";
-		return {};
-	}
-
-	std::string_view IneligibleDispatch()
-	{
-		if (!Constants::Active())
-			return "the engine-constants capture is not active";
-		return {};
-	}
-
-	void EnterScope(ScopeKind a_scope)
+	void EnterScope(bool a_keepOpen)
 	{
 		if (!Usable())
 			return;
 		BeginFrame();
 		auto& state = IS();
 		if (state.scopeDepth++ == 0)
-			state.scope = static_cast<std::uint32_t>(a_scope);
+			state.keepOpen = a_keepOpen;
 	}
 
 	void LeaveScope()
@@ -270,68 +218,58 @@ namespace RenderGraph::Engine::ImageSpace
 		if (state.scopeDepth == 0)
 			return;
 		// A lens flare scope leaves its batch for the next flush, so the frame's sprites run in one pass. The composites' scope,
-		// next in RenderWorldPostProcess, runs it. So does any engine draw or dispatch CS does not take.
-		// The compute SAO's scope leaves its batch the same way. It runs before RenderWorldPostProcess, where the sun stage may
-		// still be open, and its steps belong to the post stage.
-		const auto open = state.scope == static_cast<std::uint32_t>(ScopeKind::LensFlare) || state.scope == static_cast<std::uint32_t>(ScopeKind::SaoCs);
-		if (--state.scopeDepth == 0 && FrameAnchors::IsRenderOwner() && !open)
+		// the next one, runs it. So does any engine draw or dispatch CS does not take.
+		// The compute SAO's scope leaves its batch the same way. It runs before the post chain, where the sun stage may still be
+		// open, and its steps belong to the post stage.
+		if (--state.scopeDepth == 0 && FrameAnchors::IsRenderOwner() && !state.keepOpen)
 			Flush();
 	}
 
-	void RenderStep(const RE::BSImagespaceShader* a_shader, const void* a_param, const void* a_geometry, bool a_explicit)
+	void RenderStep(const RE::BSImagespaceShader* a_shader, const void* a_param)
 	{
 		auto& native = NativeSteps::Get();
 		native.sprite = {};
-		// The explicit Render (AE 0x1414f8b00) sets no target: its caller did.
-		if (!a_explicit)
-			KeepRenderTargets(a_shader);
+		native.rowsAt = {};
+		KeepRenderTargets(a_shader);
+		const auto effect = IS().current->effect;
 		// The engine's draw would rasterize nothing.
-		if (IS().current->covered && kEffects[IS().current->effect].rastersNothing)
+		if (IS().current->covered && kEffects[effect].rastersNothing)
 			return;
 		const char* why = NoStepNow();
 		if (!why)
-			why = a_explicit ? NativeSteps::BoundRows(native.rows) : NativeSteps::BuildRows(*a_shader, a_param, native.rows);
-		if (!why) {
-			const auto id = kEffects[IS().current->effect].id;
-			if (id == Effects::ISWaterDisplacementWadingRipple || id == Effects::ISUnderwaterMask)
-				why = NativeSteps::BuildShape(a_geometry, native.sprite);
-		}
+			why = NativeSteps::BuildRows(*a_shader, a_param, native.rows);
 		if (why) {
 			NoPassDraw(a_shader, false, why);
 			return;
 		}
-		native.effect = IS().current->effect;
-		native.shader = a_shader;
 		// Base Render (AE 0x1414f88b0) runs the shader's PreRender before its draw and PostRender after; an effect's own work can
 		// live there (nested steps take their own draws in the engine's order).
 		auto* shader = const_cast<RE::BSImagespaceShader*>(a_shader);
 		shader->PreRender();
 		{
-			const ArmedStep armed(IS().current->effect, native.shader);
-			TakeDraw();
+			const ArmedStep armed(effect, a_shader);
+			TakeMenuStep(effect);
 		}
 		shader->PostRender();
-		static std::array<bool, kEffects.size()> s_logged{};
-		if (!std::exchange(s_logged[native.effect], true)) {
-			const auto* param = static_cast<const std::byte*>(a_param);
-			const bool clear = param && *reinterpret_cast<const bool*>(param + 0xC);
-			const float* colour = param ? reinterpret_cast<const float*>(param + 0x10) : nullptr;
-			logger::info("[ORG] ImageSpace native: first {} staged (clear {}{}, keeps viewport {}, param {})", kEffects[native.effect].effectName, clear,
-				clear ? fmt::format(" to {} {} {} {}", colour[0], colour[1], colour[2], colour[3]) : std::string(),
-				*(reinterpret_cast<const bool*>(a_shader) + 0x90 + 0x88), a_param != nullptr);
-		}
 	}
 
 	void DispatchStep(RE::BSImagespaceShader* a_shader, std::array<std::uint32_t, 3> a_groups)
 	{
-		if (const char* why = NoStepNow()) {
+		const auto& current = *IS().current;
+		const char* why = !current.covered     ? "an effect CS does not cover" :
+		                  !Constants::Active() ? "the engine-constants capture is not active" :
+		                  !SaoCsStepNow()      ? "outside every CS step" :
+		                                         nullptr;
+		if (why) {
 			NoPassDraw(a_shader, true, why);
 			return;
 		}
 		a_shader->PreRender();
 		{
-			const ArmedStep armed(IS().current->effect, a_shader);
-			TakeDispatch(a_groups);
+			const ArmedStep armed(current.effect, a_shader);
+			// With a zero count the engine's call would do nothing either.
+			if (a_groups[0] && a_groups[1] && a_groups[2])
+				TakeSaoCsStep(current.effect, a_groups);
 		}
 		a_shader->PostRender();
 	}

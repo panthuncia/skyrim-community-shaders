@@ -11,8 +11,6 @@
 #include "EnginePorts/Scaleform/UiTrace.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
-#include "Features/HDRDisplay.h"
-#include "Features/ScreenshotFeature.h"
 #include "Features/Upscaling.h"
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
@@ -24,6 +22,7 @@
 #include "Snapshot/Retire.h"
 #include "Snapshot/UiCommandStream.h"
 #include "State.h"
+#include "Utils/Clocks.h"
 #include "Utils/Game.h"
 
 #include <algorithm>
@@ -33,6 +32,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -59,6 +59,8 @@ namespace RenderGraph::Engine::Scaleform
 			std::unordered_map<const RE::GTexture*, std::uint32_t> textures;
 			std::shared_ptr<const UiStream> stream;
 			std::size_t cursor = 0;
+			// Where the arrays that state names are in the stream's payload.
+			std::optional<std::size_t> vertexAt, indexAt;
 			// The target the replayed frame left bound (ReplaySnapshotUi's a_target), or kNONE to read the engine's shadow state.
 			RE::RENDER_TARGET target = RE::RENDER_TARGET::kNONE;
 		};
@@ -139,9 +141,11 @@ namespace RenderGraph::Engine::Scaleform
 				break;
 			case UiOp::SetVertexData:
 				state.SetVertexData(c.c ? a_stream.At(c) : nullptr, c.a, c.b);
+				a_replay.vertexAt = c.c ? std::optional<std::size_t>(c.payload) : std::nullopt;
 				break;
 			case UiOp::SetIndexData:
 				state.SetIndexData(c.c ? a_stream.At(c) : nullptr, c.a, c.b);
+				a_replay.indexAt = c.c ? std::optional<std::size_t>(c.payload) : std::nullopt;
 				break;
 			case UiOp::DrawIndexedTriList:
 				if (Capturing())
@@ -245,6 +249,7 @@ namespace RenderGraph::Engine::Scaleform
 			g_streamsReplayed.fetch_add(1, std::memory_order_relaxed);
 			Diagnostics::History::MenuTimes::NoteUiDrawn(a_stream->begun);
 			a_replay.cursor = 0;
+			a_replay.vertexAt = a_replay.indexAt = std::nullopt;
 			a_replay.textures.clear();
 			a_replay.state = a_stream->header.state;
 			capture.blendMode = a_stream->header.blendMode;
@@ -266,6 +271,12 @@ namespace RenderGraph::Engine::Scaleform
 				UiTrace::Stream(*a_stream, applied);
 			replay.state.stream = a_stream.get();
 			replay.state.textures = &replay.textures;
+			// The display replayed before may have left its arrays set, and the payload may have moved since: a stream drawn display by display
+			// is still being recorded.
+			if (replay.vertexAt)
+				replay.state.vertexData = a_stream->payload.data() + *replay.vertexAt;
+			if (replay.indexAt)
+				replay.state.indexData = a_stream->payload.data() + *replay.indexAt;
 			while (replay.cursor < a_stream->commands.size()) {
 				const auto& command = a_stream->commands[replay.cursor++];
 				if (UiTrace::On())
@@ -339,7 +350,7 @@ namespace RenderGraph::Engine::Scaleform
 			if (!FrameAnchors::IsRenderOwner())
 				g_offProducerCalls.fetch_add(1, std::memory_order_relaxed);
 			else if (g_strayCalls.fetch_add(1, std::memory_order_relaxed) == 0)
-				logger::warn("[ORG] Scaleform: GFx called the renderer on the render owner outside DrawInterface; the call is not drawn (counted in the census line)");
+				logger::warn("[ORG] Scaleform: GFx called the renderer on the render owner outside DrawInterface; the call is not drawn (counted in a capture's UI trace)");
 			return false;
 		}
 
@@ -362,7 +373,7 @@ namespace RenderGraph::Engine::Scaleform
 				recorder.stream->payload.reserve(recorder.payload);
 				recorder.stream->textures.reserve(recorder.textures);
 				recorder.stream->sequence = ++recorder.sequence;
-				recorder.stream->begun = Diagnostics::History::MenuTimes::Now();
+				recorder.stream->begun = Util::ClockNs();
 				recorder.stream->header = recorder.next;
 				UiResources::OpenStream(recorder.stream->sequence);
 				// The new stream carries its own copies.
@@ -441,8 +452,9 @@ namespace RenderGraph::Engine::Scaleform
 		}
 
 		// ---------------------------------------------------------------------------------------------------------------------
-		// The vtable slots. CS takes every slot of the D3D1x renderer but its destructor: it records every call into the UI stream, draws
-		// the stream's replay, and keeps GFx's textures, render targets, target stack and video mode itself (UiResources). The slots
+		// The vtable slots. CS takes every D3D1x slot but the destructor: it records every call into the
+		// UI stream, draws the stream's replay, and keeps GFx's textures, render targets, target stack and video mode itself
+		// (UiResources). The slots
 		// that are GFx's base class code (frame and user-data no-ops, event handlers, MakeViewAndPersp3D) stay GFx's.
 
 		void BeginDisplay(void*, const std::uint32_t* a_background, const Viewport* a_viewport, float a_x0, float a_x1, float a_y0, float a_y1)
@@ -558,7 +570,7 @@ namespace RenderGraph::Engine::Scaleform
 				RecordPlain(UiOp::PopBlendMode);
 		}
 
-		void DrawIndexedTriList(void*, std::int32_t a_base, std::int32_t a_min, std::int32_t a_count, std::int32_t a_start, std::int32_t a_triangles)
+		void DrawIndexedTriList(void*, std::int32_t a_base, std::int32_t, std::int32_t, std::int32_t a_start, std::int32_t a_triangles)
 		{
 			if (!Recording())
 				return;
@@ -568,8 +580,6 @@ namespace RenderGraph::Engine::Scaleform
 			RecordStyleTextures(stream, Rec().mirror.fill);
 			auto& command = stream.Add(UiOp::DrawIndexedTriList);
 			command.a = a_base;
-			command.b = a_min;
-			command.c = a_count;
 			command.d = a_start;
 			command.e = a_triangles;
 		}
@@ -840,13 +850,6 @@ namespace RenderGraph::Engine::Scaleform
 			return UiResources::Context();
 		}
 
-		/** @brief The destructor stays the D3D1x renderer's (it runs at shutdown). */
-		void* Destroy(void* a_renderer, std::uint32_t a_flags)
-		{
-			using DestroyFn = void* (*)(void*, std::uint32_t);
-			return Original<DestroyFn>(kDestructor)(a_renderer, a_flags);
-		}
-
 		/**
 		 * @brief PushRenderTarget, CS's port of SE 82887: the frame is saved and the target becomes current, then the
 		 * D3D1x push's vtable calls are made the same way (a camera for the target's frame through GFx's MakeViewAndPersp3D, then
@@ -987,8 +990,8 @@ namespace RenderGraph::Engine::Scaleform
 		using MapPreDisplay = OffscreenPreDisplay<Frame::MemoryDemand::Use::LocalMap>;
 
 		/**
-		 * @brief The UI point's render-side work: Upscaling's PostDisplay (the full resolution viewport and camera), the
-		 * clean-scene copy, then temporal off until the scope ends. Render owner.
+		 * @brief The UI point's render-side work: Upscaling's PostDisplay (the full resolution viewport and camera),
+		 * then temporal off until the scope ends. Render owner.
 		 */
 		struct UiPoint
 		{
@@ -997,8 +1000,6 @@ namespace RenderGraph::Engine::Scaleform
 				auto& upscaling = globals::features::upscaling;
 				if (upscaling.loaded)
 					upscaling.PostDisplay();
-				if (upscaling.loaded || globals::features::hdrDisplay.loaded)
-					globals::features::screenshotFeature.SnapshotCleanScene();
 				globals::state->UpdateSharedData(false);
 				temporal = Util::GetTemporal();
 				Util::SetTemporal(false);
@@ -1245,7 +1246,6 @@ namespace RenderGraph::Engine::Scaleform
 			set(kFillStyleGouraud, &FillStyleGouraud);
 			// And the renderer's own slots: textures, targets and the video mode are CS's.
 			UiResources::Install();
-			set(kDestructor, &Destroy);
 			set(kGetRenderCaps, &GetRenderCaps);
 			set(kCreateTexture, &CreateTexture);
 			set(kCreateTextureYUV, &CreateTextureYUV);
@@ -1308,31 +1308,17 @@ namespace RenderGraph::Engine::Scaleform
 		return false;
 	}
 
-	/** @brief Logs, with the census, how the DrawInterface calls ran and CS's UI objects. */
-	void Translation::ReportUi()
-	{
-		logger::info(
-			"[ORG] Scaleform: DrawInterface {} record-only (replayed at the UI point), {} per display; {} engine render calls inside a record-only "
-			"DrawInterface; {} GFx calls on the render owner outside DrawInterface",
-			g_recordOnly.load(std::memory_order_relaxed), g_perDisplay.load(std::memory_order_relaxed), g_otherWork.load(std::memory_order_relaxed),
-			g_strayCalls.load(std::memory_order_relaxed));
-		logger::info("[ORG] Scaleform: {}", UiResources::TakeStatsLine());
-		logger::info("[ORG] Scaleform: {}", Passes::DescribeInstances());
-	}
-
 	void Install()
 	{
 		logger::info("[ORG] Scaleform: hooking the renderer's factory");
 		stl::detour_thunk<CreateRenderer>(REL::RelocationID(82831, 84952));
-		if (!REL::Module::IsVR()) {
-			stl::detour_thunk<DrawInterface>(REL::RelocationID(79947, 82084));
-			stl::detour_thunk<BookPreDisplay>(REL::RelocationID(50121, 51052));
-			// MapMenu::PreDisplay is a jump into its local map menu's, so the vtable slot is replaced.
-			REL::Relocation<std::uintptr_t> mapMenu{ RE::VTABLE_MapMenu[0] };
-			MapPreDisplay::func = mapMenu.write_vfunc(7, MapPreDisplay::thunk);
-			if (!DrawInterface::func.address() || !BookPreDisplay::func.address())
-				RenderGraph::Fatal("Scaleform", "DrawInterface or BookMenu::PreDisplay could not be hooked");
-		}
+		stl::detour_thunk<DrawInterface>(REL::RelocationID(79947, 82084));
+		stl::detour_thunk<BookPreDisplay>(REL::RelocationID(50121, 51052));
+		// MapMenu::PreDisplay is a jump into its local map menu's, so the vtable slot is replaced.
+		REL::Relocation<std::uintptr_t> mapMenu{ RE::VTABLE_MapMenu[0] };
+		MapPreDisplay::func = mapMenu.write_vfunc(7, MapPreDisplay::thunk);
+		if (!DrawInterface::func.address() || !BookPreDisplay::func.address())
+			RenderGraph::Fatal("Scaleform", "DrawInterface or BookMenu::PreDisplay could not be hooked");
 	}
 
 	bool BookPagesDrawn()
@@ -1351,8 +1337,8 @@ namespace RenderGraph::Engine::Scaleform
 		std::string out;
 		{
 			std::scoped_lock lock(counters.mutex);
-			out += fmt::format("  displays: {} on the graph, {} with draws left out, {} not on the graph; {} graph segments ({} into scratch images)\n", counters.graph,
-				counters.mixed, counters.lost, counters.segments, counters.scratchSegments);
+			out += fmt::format("  displays: {} on the graph, {} with draws left out, {} not on the graph; {} graph segments ({} into scratch images)\n",
+				counters.graph.load(), counters.mixed.load(), counters.lost.load(), counters.segments.load(), counters.scratchSegments.load());
 			for (const auto& [reason, count] : counters.reasons)
 				out += fmt::format("  left out or lost: {} x {}\n", count, reason);
 		}
@@ -1363,7 +1349,8 @@ namespace RenderGraph::Engine::Scaleform
 			"{} on other threads outside a UI producer (dropped); {} engine render calls inside a record-only DrawInterface\n",
 			g_streamsFinished.load(), g_streamsReplayed.load(), g_recordOnly.load(), g_perDisplay.load(), g_strayCalls.load(), g_offProducerCalls.load(), g_otherWork.load());
 		out += fmt::format("  {}\n", Passes::DescribeInstances());
-		out += fmt::format("  uploads: next stream {}, applied through stream {}\n", UiResources::UploadSequence(), UiResources::AppliedSequence());
+		out += fmt::format("  uploads: next stream {}, applied through stream {}; {} textures given new memory after a draw read them\n", UiResources::UploadSequence(),
+			UiResources::AppliedSequence(), UiResources::NewVersions());
 		return out;
 	}
 
@@ -1399,7 +1386,7 @@ namespace RenderGraph::Engine::Scaleform
 						--first;
 					for (std::uint32_t i = first; i < stack.size(); ++i)
 						if (const auto& menu = stack[i]) {
-							// A plugin's PostDisplay hook may also draw from its Present hook, which runs on the render thread here.
+							// A plugin's PostDisplay hook may also draw from its Present hook, which can run on another thread.
 							const auto* postDisplay = (*reinterpret_cast<void* const* const*>(menu.get()))[6];
 							const auto serial = Tripwire::ForeignDraws::SerializeForeignHook(postDisplay);
 							menu->PostDisplay();
@@ -1479,6 +1466,6 @@ namespace RenderGraph::Engine::Scaleform
 		if (t_uiMode != UiMode::RecordOnly)
 			return;
 		if (g_otherWork.fetch_add(1, std::memory_order_relaxed) == 0)
-			logger::warn("[ORG] Scaleform: {} inside a record-only DrawInterface: it draws before the UI point's displays instead of between them (counted in the census line)", a_what);
+			logger::warn("[ORG] Scaleform: {} inside a record-only DrawInterface: it draws before the UI point's displays instead of between them (counted in a capture's UI trace)", a_what);
 	}
 }

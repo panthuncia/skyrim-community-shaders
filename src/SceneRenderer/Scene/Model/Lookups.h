@@ -37,7 +37,7 @@ namespace SceneRenderer
 
 	/**
 	 * @brief What a build needs from the render thread's services, resolved ahead of it. A build may not call the engine, D3D11,
-	 * DXVK interop or ORG, it reads these plain tables instead. Each entry keeps the key it was resolved for, so a reused slot never
+	 * or ORG, it reads these plain tables instead. Each entry keeps the key it was resolved for, so a reused slot never
 	 * serves a previous tenant's indices.
 	 *
 	 * `generation` moves whenever an entry a main build may have read changes, and a payload built against an older one is not
@@ -68,7 +68,6 @@ namespace SceneRenderer
 			std::uint32_t shadowMaskIndex = kNone;
 			std::shared_ptr<const void> shadowMaskOwner;
 			ID3D11ShaderResourceView* shadowMaskView = nullptr;
-			std::uint32_t shadowMaskTextureGeneration = 0;
 			std::uint32_t version = 0;  // new whenever any of the above changes (NextVersion)
 		};
 
@@ -98,7 +97,6 @@ namespace SceneRenderer
 			std::array<ID3D11ShaderResourceView*, Extensions::kFeatureTextureSlots> featureViews{};
 			RenderGraph::BufferRef heightBounds;  // MaterialOwners::height's
 			std::uint32_t written = 0;
-			std::uint32_t texturesGeneration = 0;
 			std::uint64_t recordVersion = 0;  // last material record inspected for texture bindings
 			std::uint32_t version = 0;        // new whenever key, resolved, textureIndex, featureIndex or heightBounds changes (NextVersion)
 		};
@@ -145,8 +143,6 @@ namespace SceneRenderer
 		// kNone means rejected. A texture still pending is absent, so its casters wait.
 		ankerl::unordered_dense::map<ID3D11ShaderResourceView*, std::uint32_t> shadowTextures;
 		ankerl::unordered_dense::map<ID3D11ShaderResourceView*, std::shared_ptr<const void>> shadowTextureOwners;
-		std::uint32_t pipelineSetGeneration = ~0u;
-		std::uint32_t shadowSetGeneration = ~0u;
 		// Moving shadowInputsSerial makes CommitSet retake members and waiting slots. It is unique across instances.
 		std::shared_ptr<const void> shadowInputs;
 		std::uint64_t shadowInputsSerial = 0;
@@ -205,7 +201,6 @@ namespace SceneRenderer
 		// A slot whose witness stands would resolve to what it holds, since a key changes only with a new binding version and a catalog is immutable.
 		const void* pipelineCatalog = nullptr;
 		std::uint64_t pipelineCatalogRevision = 0;
-		std::uint32_t pipelineCatalogGeneration = ~0u;
 		std::uint64_t pipelineInstance = 0;
 		std::vector<std::uint64_t> pipelineWitness;
 		// The used slots' keys last posted to the pipeline lane (DrawPipelines::PostUsedKeys).

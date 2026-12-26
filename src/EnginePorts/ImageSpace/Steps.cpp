@@ -150,7 +150,6 @@ namespace RenderGraph::Engine::ImageSpace
 			{ Effects::ISReflectionBlurHCS, 0, SizeOf::Output },
 			{ Effects::ISReflectionBlurVCS, 0, SizeOf::Output },
 			{ Effects::ISDownsampleIgnoreBrightest, 0, SizeOf::Input },
-			{ Effects::ISDownsampleIgnoreBrightestCS, 0, SizeOf::Input },
 			{ Effects::ISSAOCameraZ, 1, SizeOf::Output, false },
 			{ Effects::ISMinify, 0, SizeOf::Input, false },
 			{ Effects::ISMinifyContrast, 0, SizeOf::Input, false },
@@ -330,12 +329,6 @@ namespace RenderGraph::Engine::ImageSpace
 		for (auto& block : blocks)
 			state.postKeep.push_back(std::move(block));
 		++state.taken;
-		// Says once per effect that a step took it, so a test can tell a path ran. Render thread only.
-		static std::array<bool, kEffects.size()> firstTaken{};
-		if (!firstTaken[a_effect]) {
-			firstTaken[a_effect] = true;
-			logger::info("[ORG] ImageSpace: first {} taken by its step", kEffects[a_effect].effectName);
-		}
 		return true;
 	}
 }

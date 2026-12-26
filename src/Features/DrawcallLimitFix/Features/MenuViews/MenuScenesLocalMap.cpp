@@ -1,4 +1,4 @@
-// The local map's scene for CS (LocalMapRenderer::Render, AE 16335 at 0x140242e00, SE 16094): its camera and roots as the render reads
+// The local map's scene for CS (LocalMapRenderer::Render, AE 16335, in 1.6.1170 at 0x140242e00, SE 16094): its camera and roots as the render reads
 // them, CS's visibility for its ortho camera (DCLF's SIMD sphere cull, no engine cull), and the pass each visible geometry makes.
 
 // volk must precede every Vulkan header in this translation unit.
@@ -91,7 +91,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (auto* sky = worldSpace ? worldSpace->GetSkyCell() : nullptr; sky && sky->cellState == RE::TESObjectCELL::CellState::kAttached)
 				AddCell(sky, land, scene.roots);
 		}
-		// The main camera's portal graph list. Native skips the walk that binds the graph to the first list process's entry, so it is
+		// The main camera's portal graph list. CS skips the walk that binds the graph to the first list process's entry, so it is
 		// read from the scene node.
 		if (auto* sceneNode = Global<std::byte*>(Engine::Address::kShadowSceneNode))
 			if (auto* graph = At<std::byte*>(sceneNode, kSceneNodeGraph)) {
@@ -261,14 +261,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// kLOCAL_MAP_SWAP stores the shaders' output in 8 bits and ISLocalMap reads it as it is, with no exposure or tonemapping, so a
 		// physical sun would saturate it: everything the map draws is lit in the engine's own units.
 		// The render makes ShadowSceneNode[0] its accumulator's scene node (+0x148): the land's lights and fog are the world's.
-		auto in = SampleSceneInputs(RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0], a_camera, PreviousCamera{}, nullptr,
+		auto in = SampleSceneInputs(RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0], a_camera, nullptr,
 			GeometryPort::Units::Engine);
 		in.localMap = true;
 		// EyePosition is the current accumulator's eye less posAdjust (AE 0x1414de12c); the local map's accumulator keeps a zero eye, so
 		// the land reads the camera's position negated.
 		for (std::uint32_t c = 0; c < 3; ++c)
 			in.pipeline.eyePosition[c] = 0.0f - (&in.eye.x)[c];
-		in.pipeline.eye = true;
 		return in;
 	}
 
@@ -297,9 +296,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	{
 		// BSWaterShaderMaterial's first normal map (SetupGeometry).
 		constexpr std::size_t kNormal1 = 0x40;
-		// The water shader (GetRenderPasses' pass shader) and the white texture a normal map slot without a texture takes.
+		// The water shader (GetRenderPasses' pass shader).
 		constexpr Engine::Offset kWaterShader{ { 415108 }, { 528163 } };
-		constexpr Engine::Offset kWhiteTexture{ { 411503 }, { 525021 } };
 
 		/** @brief Writes a port row group into latch rows: the floats the port wrote, zero elsewhere. */
 		template <std::size_t N>
@@ -331,7 +329,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// The texture LOD's pixel stage reads: t4, the first normal map (or the white texture).
 		const void* normals = nullptr;
 		std::memcpy(&normals, bytes.data() + kNormal1, sizeof(normals));
-		a_out.normals = MaterialPort::ViewOf(normals ? normals : Global<const void*>(kWhiteTexture));
+		a_out.normals = MaterialPort::ViewOf(normals ? normals : Global<const void*>(Water::Port::Address::kWhiteTexture));
 		return true;
 	}
 
@@ -345,7 +343,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			return false;
 		}
 		const auto& object = a_facts.object;
-		// The local map's pass: LOD with normal texture coordinates, +1 with vertex colours. Observed: the engine's local map passes carry
+		// The local map's pass: LOD with normal texture coordinates, +1 with vertex colours. The engine's local map passes carry
 		// no Reflections or Cubemap bit, whatever the property's flags 0x40 and 0x4000.
 		const std::uint32_t descriptor = 0x4802u + (((object.vertexDescLow >> 0x16) & 0x3Cu) ? 1u : 0u);
 		a_out.descriptor = descriptor;
@@ -353,7 +351,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		a_out.vertex = a_out.pixel = descriptor;
 		globals::state->ModifyShaderLookup(*shader, a_out.vertex, a_out.pixel);
 		const auto rows = Port::Assemble(Port::EvaluateTechnique(descriptor, a_frame), Port::EvaluateMaterial(a_facts.material, a_frame), Port::EvaluateObject(object, descriptor, a_frame),
-			Port::EvaluateGeometry(object, descriptor, a_frame), Port::PassLights{});
+			Port::EvaluateGeometry(object, a_frame));
 		auto& c = a_out.constants;
 		PutRows(rows.vsTechnique, c.vsTechnique);
 		PutRows(rows.vsMaterial, c.vsMaterial);
@@ -361,7 +359,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		PutRows(rows.psTechnique, c.psTechnique);
 		PutRows(rows.psMaterial, c.psMaterial);
 		PutRows(rows.psGeometry, c.psGeometry);
-		// Observed: the local map's water draws find TextureProj (PS b2 c0-c3) zero; LOD's pixel stage reads none of it.
+		// The local map's water draws find TextureProj (PS b2 c0-c3) zero; LOD's pixel stage reads none of it.
 		for (std::uint32_t r = 0; r < 4; ++r)
 			for (std::uint32_t i = 0; i < 4; ++i)
 				c.psGeometry[r][i] = 0.0f;

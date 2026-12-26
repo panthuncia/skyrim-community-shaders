@@ -31,4 +31,13 @@ namespace SceneRenderer
 		"kDrawFamilyLaneSlots is by family");
 
 	constexpr const DrawFamilyLaneSlot& DrawFamilyLaneSlotOf(Api::DrawFamily a_family) { return kDrawFamilyLaneSlots[static_cast<std::size_t>(a_family)]; }
+
+	/** @brief The draw family whose forward flags a_flags carry, or Count for a Lighting key. */
+	constexpr Api::DrawFamily ForwardFamilyOf(std::uint32_t a_flags)
+	{
+		for (const auto& slot : kDrawFamilyLaneSlots)
+			if (a_flags & slot.forwardFlags)
+				return slot.family;
+		return Api::DrawFamily::Count;
+	}
 }

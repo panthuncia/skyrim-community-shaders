@@ -11,7 +11,7 @@
 * Projects the environment cubemap and the engine's reflections cubemap into two published SH textures. They are History, since
 * the reflection prepass reads last frame's. A missing source clears its SH to zero. The client is declared on the reflection cubemap and the DALC
 * mode (Frame/Declare.h), so a change of either switches in with a frame revision. Any failure is fatal.
-* Render thread throughout. Free of ORG/Vulkan includes.
+* Render thread throughout.
 */
 class IBLPasses : public RenderGraph::Port<IBLPasses>
 {

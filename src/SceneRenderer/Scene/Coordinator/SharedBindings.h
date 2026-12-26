@@ -81,10 +81,9 @@ namespace SceneRenderer
 		std::vector<Mask> masks;
 		// The masks to look up this pass, each once. Everything else stands while the witnesses below stand.
 		std::vector<std::uint32_t> dirty;
-		std::vector<std::uint64_t> usedSeen;        // the used pipelines as the last pass saw them
-		std::vector<std::uint32_t> techniqueSeen;   // each technique row's bindingVersion then
-		std::uint32_t textureGenerationSeen = ~0u;  // GpuTextures::Generation then
-		std::uint64_t relocationCursor = 0;         // GpuTextures::RelocatedViews' cursor for the frame's shadow mask
+		std::vector<std::uint64_t> usedSeen;       // the used pipelines as the last pass saw them
+		std::vector<std::uint32_t> techniqueSeen;  // each technique row's bindingVersion then
+		std::uint64_t relocationCursor = 0;        // GpuTextures::RelocatedViews' cursor for the frame's shadow mask
 		void MarkMask(std::uint32_t a_slot)
 		{
 			if (masks.size() <= a_slot)

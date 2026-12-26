@@ -113,12 +113,24 @@ namespace DCLF::Diagnostics
 			return "; no shape in the CPU cull frame";
 		}
 
+		std::string StateName(std::uint8_t a_state)
+		{
+			if (a_state == kObjectStateDrawable)
+				return "drawable";
+			if (a_state == kObjectStateDecal)
+				return "decal";
+			if (a_state == kObjectStateAbsent)
+				return "absent";
+			return a_state < kSkipNames.size() ? std::string("skipped: ") + kSkipNames[a_state] : fmt::format("state {}", a_state);
+		}
+
 		/**
 		 * @brief The actor census: for the player and each actor near it, what happened to each of its shapes in this read-back frame.
 		 * Logs every 300 scene steps, and at once when an actor that had shapes drawn has none drawn while it still has tracked shapes.
+		 * On the main thread, in a task: it walks the engine's actor list, their nodes and their bones, which only that thread's writers change.
 		 */
 		void CensusActors(std::uint32_t a_frame, const std::vector<const RE::BSGeometry*>& a_geometry, const std::vector<std::uint8_t>& a_fates,
-			const std::function<std::string(std::size_t)>& a_colourState)
+			const std::vector<std::uint8_t>& a_colourState)
 		{
 			struct ActorHistory
 			{
@@ -127,8 +139,8 @@ namespace DCLF::Diagnostics
 			};
 			static std::unordered_map<RE::FormID, ActorHistory> history;
 			static std::uint32_t transitionsLogged = 0, transitionWindow = 0;
-			auto* player = CS_ENGINE_READ(Player, RecordTime, RE::PlayerCharacter::GetSingleton());
-			auto* lists = CS_ENGINE_READ(Data, RecordTime, RE::ProcessLists::GetSingleton());
+			auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+			auto* lists = CS_ENGINE_READ(Data, Other, RE::ProcessLists::GetSingleton());
 			if (!player || !lists)
 				return;
 			const bool periodic = a_frame % 300 == 0;
@@ -175,7 +187,7 @@ namespace DCLF::Diagnostics
 					++fates[fate];
 					if (fate != kFateDrawn && fate != kFateOutsideDrawn && undrawnListed++ < 8)
 						undrawn += fmt::format("{}'{}' {} (object {}, colour build {}{})", undrawn.empty() ? "" : ", ", shape->name.c_str() ? shape->name.c_str() : "",
-							kFateNames[fate], it->second, a_colourState(it->second), shape->GetGeometryRuntimeData().skinInstance ? ", skinned" : "");
+							kFateNames[fate], it->second, StateName(it->second < a_colourState.size() ? a_colourState[it->second] : kObjectStateAbsent), shape->GetGeometryRuntimeData().skinInstance ? ", skinned" : "");
 				}
 				const std::uint32_t drawn = fates[kFateDrawn] + fates[kFateOutsideDrawn];
 				const std::uint32_t tracked = static_cast<std::uint32_t>(shapes.size()) - untracked;
@@ -222,15 +234,6 @@ namespace DCLF::Diagnostics
 			"past the frustum and fade (HZB or tree height)", "no frustum stamp", "no verdict this frame" };
 		auto* context = globals::d3d::context;
 		auto& counts = diagnostics.setParity;
-		auto stateName = [](std::uint8_t a_state) -> std::string {
-			if (a_state == kObjectStateDrawable)
-				return "drawable";
-			if (a_state == kObjectStateDecal)
-				return "decal";
-			if (a_state == kObjectStateAbsent)
-				return "absent";
-			return a_state < kSkipNames.size() ? std::string("skipped: ") + kSkipNames[a_state] : fmt::format("state {}", a_state);
-		};
 
 		// The oldest snapshot, once its copy has had time to land.
 		for (auto& waiting : setParityFrames)
@@ -325,26 +328,11 @@ namespace DCLF::Diagnostics
 					const bool passedFrustum = (frustumWord & 0x0FFFFFFFu) == stamp;
 					const bool fadeHidden = passedFrustum && (frustumWord & 0x80000000u);
 					if (verdict == 2 && frustum && !decal && (fadeHidden || !passedFrustum) && o < snapshot.inView.size() && snapshot.inView[o]) {
-						// Rejected with its live bound in view. By the frustum means culling read a stale bound. By fade it is counted, and flagged
-						// only where the engine's node has it fully faded in.
+						// Rejected with its live bound in view. By the frustum means culling read a stale bound. By fade it is only
+						// counted.
 						++(fadeHidden ? counts.fadeHiddenInView : counts.rejectedInView);
 						const auto* geometry = o < snapshot.geometry.size() ? snapshot.geometry[o] : nullptr;
 						const bool alive = geometry != nullptr;  // held by snapshot.tables
-						if (fadeHidden && alive) {
-							// Where the engine still runs the root's OnVisible, a fully faded-in node draws the members. Dropping them then is a missed
-							// input or a port difference.
-							const std::uint32_t root = roots.RootOf(static_cast<std::uint32_t>(o));
-							const auto* rootNode = static_cast<const RE::NiAVObject*>(roots.NodeOf(root));
-							const auto* fadeNode = rootNode ? const_cast<RE::NiAVObject*>(rootNode)->AsFadeNode() : nullptr;
-							if (fadeNode && root < roots.Size() && !(roots.rows[root].bits & kFadeRootWritten) &&
-								fadeNode->GetRuntimeData().currentFade == 1.0f && Engine::At<float>(rootNode, 0x100) == 1.0f) {
-								counts.fadeContradictedLast = snapshot.frame;
-								if (counts.fadeContradicted++ == 0)
-									counts.fadeContradictedFirst = fmt::format("frame {}: object {} '{}' under root {} '{}' (bits {:#x}, the row's fadeAmount {})", snapshot.frame, o,
-										geometry->name.c_str() ? geometry->name.c_str() : "", root, rootNode->name.c_str() ? rootNode->name.c_str() : "", roots.rows[root].bits,
-										roots.rows[root].fadeAmount);
-							}
-						}
 						const bool skinned = alive && geometry->GetGeometryRuntimeData().skinInstance;
 						counts.skinnedInView += skinned;
 						// Judge a frustum rejection again on the CPU, running the root's program on the frame's words as PreparePortalQueries does.
@@ -399,7 +387,7 @@ namespace DCLF::Diagnostics
 								live.center.y, live.center.z, live.radius, root == kNoFadeRoot ? -1 : static_cast<std::int64_t>(root),
 								rootNode && rootNode->name.c_str() ? rootNode->name.c_str() : "", root < roots.Size() ? roots.rows[root].bits : 0u,
 								fadeNode ? fadeNode->GetRuntimeData().currentFade : -1.0f,
-								stateName(o < snapshot.colourState.size() ? snapshot.colourState[o] : kObjectStateAbsent));
+								StateName(o < snapshot.colourState.size() ? snapshot.colourState[o] : kObjectStateAbsent));
 							if (!fadeHidden && cpuVerdict != -2) {
 								const auto* input = Extensions::MainCullInput();
 								logger::info("[DCLF] set parity, frame {}:   the CPU's program verdict: {} (program {}{}){}", snapshot.frame,
@@ -443,15 +431,15 @@ namespace DCLF::Diagnostics
 							depthDrawn || colourDrawn ? ", drawn by DCLF" : "");
 					}
 				}
-				// Gap detector by geometry, since object indices are rebuilt every frame. A gap is 1 to 8 frames in the set and GPU-culled.
+				// Gap detector by geometry, since object indices are rebuilt every frame. A gap is 1 to 8 renders in the set and GPU-culled.
 				if (const auto* geometry = o < snapshot.geometry.size() ? snapshot.geometry[o] : nullptr) {
 					const bool kept = flags & 2;
 					const std::uint8_t state = !kept ? 0 : (member && !colourDrawn) ? 2 :
 					                                                                  1;
 					auto& history = gapHistory[geometry];
-					const bool contiguous = history.frame + 1 == snapshot.frame;
+					const bool contiguous = history.render + 1 == snapshot.render;
 					if (!contiguous || !(history.last & 3))
-						history.first = kept ? snapshot.frame : 0;
+						history.first = kept ? snapshot.render : 0;
 					if (state == 1 && contiguous && history.last == 2 && history.run && history.run <= 8 && history.runDrawnBy) {
 						++counts.gaps;
 						++counts.gapsByLength[history.run == 1 ? 0 : history.run == 2 ? 1 :
@@ -460,7 +448,7 @@ namespace DCLF::Diagnostics
 						counts.gapsRetest += history.runVerdict == 0;
 						counts.gapsRejected += history.runVerdict == 2;
 						counts.gapsInView += history.runInView;
-						const std::uint32_t age = snapshot.frame - history.run - history.first;
+						const auto age = snapshot.render - history.run - history.first;
 						counts.gapsNew += age <= 60;
 						counts.gapsBeforeOutside += history.runDrawnBy == 1;
 						counts.gapsAfterOutside += !member;
@@ -472,10 +460,10 @@ namespace DCLF::Diagnostics
 						counts.gapsTree += tree;
 						if (counts.gapSamples++ < 12)
 							logger::info(
-								"[DCLF] set parity, frame {}: {}-frame gap - '{}' ({}{}), culled from frame {} by {} (verdict {}{}), {} frames after it was first resident; "
+								"[DCLF] set parity, frame {}: {}-frame gap - '{}' ({}{}), culled by {} (verdict {}{}), {} frames after it was first resident; "
 								"before it {}, after it {}",
 								snapshot.frame, history.run, geometry->name.c_str() ? geometry->name.c_str() : "?", base ? RE::FormTypeToString(base->GetFormType()) : "no ref",
-								geometry->GetGeometryRuntimeData().skinInstance ? ", skinned" : "", snapshot.frame - history.run,
+								geometry->GetGeometryRuntimeData().skinInstance ? ", skinned" : "",
 								kGapClasses[std::min<std::uint8_t>(history.runClass, 6)], history.runVerdict, history.runInView ? ", live bound in view" : "", age,
 								history.runDrawnBy == 1 ? "outside the set" : "drawn by DCLF", member ? "drawn by DCLF" : "outside the set");
 					}
@@ -491,7 +479,7 @@ namespace DCLF::Diagnostics
 							                                               4;
 							if (passedFrustum && (frustumWord & 0x80000000u)) {
 								const std::uint32_t root = roots.RootOf(static_cast<std::uint32_t>(o));
-								cls = root < roots.Size() && (roots.rows[root].bits & kFadeRootOwned) ? 2 : 3;
+								cls = root < roots.Size() && roots.nodes[root] ? 2 : 3;
 							}
 							history.run = 1;
 							history.runClass = cls;
@@ -505,7 +493,7 @@ namespace DCLF::Diagnostics
 					if (state == 1)
 						history.drawnBy = member ? 2 : 1;
 					history.last = state;
-					history.frame = snapshot.frame;
+					history.render = snapshot.render;
 				}
 				if (!kind)
 					continue;
@@ -516,13 +504,15 @@ namespace DCLF::Diagnostics
 					static constexpr const char* kVerdicts[] = { "occluded (retest)", "visible", "rejected", "no verdict" };
 					logger::info("[DCLF] set parity, frame {}: {} - object {} '{}'{}: verdict {}, depth build {}, colour build {}, {}{}{}", snapshot.frame, kind, o,
 						alive ? geometry->name.c_str() : "?", alpha ? " (alpha tested)" : "", current ? kVerdicts[verdict] : "not this frame's",
-						stateName(o < snapshot.depthState.size() ? snapshot.depthState[o] : kObjectStateAbsent),
-						stateName(o < snapshot.colourState.size() ? snapshot.colourState[o] : kObjectStateAbsent),
+						StateName(o < snapshot.depthState.size() ? snapshot.depthState[o] : kObjectStateAbsent),
+						StateName(o < snapshot.colourState.size() ? snapshot.colourState[o] : kObjectStateAbsent),
 						(flags & 2) ? "bound" : "not bound", member ? ", in the set" : "", (flags & 8) ? ", RECORD DISAGREES" : "");
 				}
 			}
-			CensusActors(snapshot.frame, snapshot.geometry, fates,
-				[&](std::size_t a_object) { return stateName(a_object < snapshot.colourState.size() ? snapshot.colourState[a_object] : kObjectStateAbsent); });
+			// The tables keep the named geometries alive until the task ran.
+			if (auto* tasks = SKSE::GetTaskInterface())
+				tasks->AddTask([frame = snapshot.frame, tables = std::move(snapshot.tables), geometry = std::move(snapshot.geometry), fates = std::move(fates),
+								   colourState = std::move(snapshot.colourState)] { CensusActors(frame, geometry, fates, colourState); });
 			context->Unmap(snapshot.staging.get(), 0);
 			setParityStaging.push_back(std::move(snapshot.staging));
 			if (frustum)
@@ -542,17 +532,14 @@ namespace DCLF::Diagnostics
 					counts.depthOnly || counts.colourOnly || counts.memberUndrawn || counts.outsideDrawn || counts.recordDisagrees ? " <- SET PARITY" :
 																																	 " <- OK");
 				// Counted only are fade rejections and frustum rejections the CPU program also culls or reads from later flags.
-				// Flagged are frustum rejections the CPU has in view, and fade rejections the engine's own node contradicts.
+				// Flagged are frustum rejections the CPU has in view.
 				logger::info(
 					"[DCLF] set parity over {} frames: members rejected with their live bound in view: {} by the frustum (the CPU's program: {} culled "
-					"too, {} in view{}, {} in view by the preprocessed flags, {} not judged), {} by the fade test (roots faded out), {} of all of them skinned; "
-					"{} fade rejections the engine's node contradicts (the last at frame {}){}{}",
+					"too, {} in view{}, {} in view by the preprocessed flags, {} not judged), {} by the fade test (roots faded out), {} of all of them skinned{}",
 					counts.frames, counts.rejectedInView, counts.programCulled, counts.programInView, counts.programInView ? " <- WRONG CULLS" : "",
-					counts.programPreprocessed, counts.programUnjudged, counts.fadeHiddenInView, counts.skinnedInView, counts.fadeContradicted,
-					counts.fadeContradictedLast, !counts.judged ? kNothingJudged : counts.fadeContradicted ? " <- FADE" :
-																			   counts.programInView        ? "" :
-																											 " <- OK",
-					counts.fadeContradictedFirst.empty() ? "" : "; first: " + counts.fadeContradictedFirst);
+					counts.programPreprocessed, counts.programUnjudged, counts.fadeHiddenInView, counts.skinnedInView,
+					!counts.judged ? kNothingJudged : counts.programInView ? "" :
+																			 " <- OK");
 				logger::info(
 					"[DCLF] set parity over {} frames: the main claims against the set: {} claimed outside it (drawn by nobody), {} members "
 					"not claimed{}",
@@ -568,7 +555,7 @@ namespace DCLF::Diagnostics
 						counts.gapsInView, counts.gapsNew, counts.gapsBeforeOutside, counts.gapsAfterOutside, counts.gapsTree);
 				counts = {};
 				// Forget geometries not seen for a while, so the history stays bounded.
-				std::erase_if(gapHistory, [&](const auto& a_entry) { return a_entry.second.frame + 8 < snapshot.frame; });
+				std::erase_if(gapHistory, [&](const auto& a_entry) { return a_entry.second.render + 8 < snapshot.render; });
 			}
 		}
 
@@ -619,6 +606,7 @@ namespace DCLF::Diagnostics
 		}
 		// The frame the epochs drew, not the one the payloads were built in ahead.
 		snapshot.frame = Scene::FrameView::Get().SceneStep();
+		snapshot.render = Scene::FrameView::Get().RenderSerial();
 		snapshot.framesLeft = 3;
 		snapshot.depthState = a_depth.body->objectState;
 		snapshot.colourState = a_colour.body->objectState;

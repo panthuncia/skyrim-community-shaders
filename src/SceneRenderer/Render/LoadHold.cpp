@@ -20,6 +20,10 @@
 #include "SceneRenderer/Scene/Model/Publication.h"
 #include "Snapshot/Publication.h"
 #include "TextureStreaming/Streamer.h"
+#include "Utils/GameThread.h"
+
+#include <ORGModuleServices/Async/PublishedValue.h>
+#include <fmt/ranges.h>
 
 #include <algorithm>
 #include <array>
@@ -54,8 +58,43 @@ namespace SceneRenderer::LoadHold
 		// While builds are in flight, the time without a finished build that counts as a stall. A cold build can take seconds.
 		constexpr double kBuildStallMs = 30000.0;
 
-		std::atomic<HoldState> state{ HoldState::Idle };
-		std::atomic<bool> withMenu{ false };
+		/**
+		 * @brief The hold's state. The game side starts holds and numbers them, the render side ends them. The render side changes the state
+		 * only while it is the one it judged, so it never ends a hold that began meanwhile.
+		 */
+		struct Now
+		{
+			std::uint32_t serial = 0;  // moves with every change of the game side's
+			HoldState state = HoldState::Idle;
+			bool menu = false;         // the loading menu is kept open
+			std::uint16_t unused = 0;  // no padding, which a compare would read
+		};
+		static_assert(sizeof(Now) == 8);
+		std::atomic<Now> current{ Now{} };
+		Now Current() { return current.load(std::memory_order_acquire); }
+		/** @brief Any thread. Whether the loading menu's close is kept, or sent and not taken yet. */
+		bool MenuKept()
+		{
+			const auto now = Current();
+			return now.menu && now.state != HoldState::Idle;
+		}
+
+		/** @brief What the game side starts a hold with. Published before the state that names it. */
+		struct Start
+		{
+			std::uint32_t serial = 0;
+			std::chrono::steady_clock::time_point since;
+			std::uint64_t loadEpoch = 0;      // the load epoch whose snapshots count
+			std::uint64_t firstSequence = 0;  // SceneCapture::NextSequence at the world's first frame: what attaches later is not waited for
+			const char* reentry = nullptr;    // null for a load's hold
+		};
+		org::async::PublishedValue<const Start> started;
+		Start newest;  // game side: the last one published
+
+		// What the frame's draws noted since the last frame end took it: views DCLF could not draw, by View, and a draw left out.
+		std::array<std::atomic<std::uint32_t>, 3> heldViews{};
+		std::atomic<bool> lagNoted{ false };
+
 		// The loading model is the Mist Menu's, so its end is kept with the loading menu's close and held frames keep drawing it.
 		enum class MistEnd : std::uint8_t
 		{
@@ -67,21 +106,34 @@ namespace SceneRenderer::LoadHold
 		bool mistHideArg = false;
 		void PostMistEnd();
 
-		// A re-entry that ended at a stall does not start again until a frame without its condition.
-		bool reentryBlocked = false;
-		bool reentryThisFrame = false;
+		/** @brief Game side. Starts a_start's hold. */
+		void StartHold(Start a_start, HoldState a_state, bool a_menu)
+		{
+			const Now next{ .serial = Current().serial + 1, .state = a_state, .menu = a_menu };
+			a_start.serial = next.serial;
+			newest = a_start;
+			started.Publish(std::make_shared<const Start>(a_start));
+			SceneCoverage::Want(true);
+			current.store(next, std::memory_order_release);
+		}
 
-		// The main thread writes these in Begin before publishing the state. The render thread reads them after.
+		/** @brief Render side. The hold a_from says moves to a_state. False when the game side changed it meanwhile. */
+		bool MoveOn(Now a_from, HoldState a_state)
+		{
+			Now next = a_from;
+			next.state = a_state;
+			return current.compare_exchange_strong(a_from, next, std::memory_order_acq_rel);
+		}
+
+		/** @brief The hold as the render side counts it. */
 		struct Hold
 		{
-			std::chrono::steady_clock::time_point start, progress;
+			Start begun;
+			std::chrono::steady_clock::time_point progress;
 			std::chrono::steady_clock::time_point updated;                         // when a frame last counted (OnFrameEnd): the game updates until then
-			std::uint64_t firstSequence = 0;                                       // SceneCapture::NextSequence at the world's first frame: what attaches later is not waited for
 			std::uint32_t firstFrame = 0, lastScene = 0, frames = 0, settled = 0;  // frames: game updates under the hold
-			std::uint64_t loadEpoch = 0;                                           // the load epoch whose snapshots count
 			std::uint32_t held = 0, heldOcclusion = 0, heldShadow = 0, heldReflection = 0;
-			const char* reentry = nullptr;  // null for a load's hold
-			std::uint32_t best = ~0u;       // fewer than this is progress
+			std::uint32_t best = ~0u;  // fewer than this is progress
 			// The pool reuses claim objects, so compare by object and publication frame.
 			const void* claims = nullptr;
 			std::uint32_t claimsFrame = 0;
@@ -95,6 +147,8 @@ namespace SceneRenderer::LoadHold
 			std::uint64_t builds = 0;       // any finished build counts as progress
 			std::uint32_t startupKeys = 0;  // so does a listed key the startup step finished
 			std::uint64_t baseWindows = 0;  // so does any finished base window
+			std::uint64_t installed = 0;    // so does a newly installed publication, while none is the load's
+			bool closingLogged = false;
 			// Nearby actors the engine has not given 3D yet, at the hold's first world frame and at its release (~0u: not counted).
 			std::uint32_t actorsWithout3DFirst = ~0u, actorsWithout3DLast = ~0u;
 			// Frames that did not count, by the first reason, and the last status line's time (LogHoldStatus).
@@ -171,7 +225,7 @@ namespace SceneRenderer::LoadHold
 			return Scene::FrameView::LoadingMenuIn(Snapshot::Current().get());
 		}
 
-		// ActorsWithout3D as the game side last counted it (OnFrameStart). Read by the render side.
+		// ActorsWithout3D as the game side last counted it: from a hold's start until none is left. Read by the render side.
 		std::atomic<std::uint32_t> s_actorsWithout3D{ 0 };
 
 		/** @brief Render side: the actors without 3D. The game half counted them, since the engine's jobs change its list beside the render. */
@@ -194,31 +248,28 @@ namespace SceneRenderer::LoadHold
 				commit(graph);
 		}
 
-		/** @brief Main thread, under HoldLock (the render side reads and writes hold). Starts a hold. True when the menu's close is kept. */
+		/** @brief Main thread. Starts a load's hold. True when the menu's close is kept. */
 		bool Begin()
 		{
 			const bool menu = Scene::FrameView::LoadingMenuOpen();
 			if (!menu)
 				CommitSharedPieces();
-			hold = {};
-			hold.start = hold.progress = hold.updated = std::chrono::steady_clock::now();
-			hold.loadEpoch = Snapshot::LoadEpoch();
-			hold.firstSequence = SceneCapture::NextSequence();
-			SceneCoverage::Want(true);
-			withMenu.store(menu, std::memory_order_relaxed);
 			// Without a menu the main thread renders next, so hold the presents now.
-			state.store(menu ? HoldState::Closing : HoldState::Holding, std::memory_order_release);
+			StartHold({ .since = std::chrono::steady_clock::now(), .loadEpoch = Snapshot::LoadEpoch(), .firstSequence = SceneCapture::NextSequence() },
+				menu ? HoldState::Closing : HoldState::Holding, menu);
 			logger::info("[DCLF] load hold: started ({})", menu ? "the loading menu kept open" : "no loading menu: the presents held, the last frame stays on screen");
 			return menu;
 		}
 
-		/** @brief Main thread, under HoldLock. A load inside a hold ends it, since the new load posts its own close. */
+		/** @brief Main thread. A load inside a hold ends it, since the new load posts its own close. */
 		void OnLoadBegin()
 		{
 			// The new load shows the Mist Menu again, so drop the last one's kept end.
 			mistEndKept.store(MistEnd::None, std::memory_order_relaxed);
-			if (state.exchange(HoldState::Idle, std::memory_order_acq_rel) != HoldState::Idle)
-				logger::info("[DCLF] load hold: a load began during the hold, which ends ({} frames, {:.0f} ms)", hold.frames, MillisecondsSince(hold.start));
+			const Now none{ .serial = Current().serial + 1 };
+			if (current.exchange(none, std::memory_order_acq_rel).state == HoldState::Idle)
+				return;
+			logger::info("[DCLF] load hold: a load began during the hold, which ends ({:.0f} ms)", MillisecondsSince(newest.since));
 		}
 
 		std::string WaitingText(const ScenePublication* a_publication)
@@ -252,10 +303,7 @@ namespace SceneRenderer::LoadHold
 
 		std::string Joined(const std::vector<std::string>& a_texts)
 		{
-			std::string text;
-			for (const auto& one : a_texts)
-				text += (text.empty() ? "" : "; ") + one;
-			return text.empty() ? "none" : text;
+			return a_texts.empty() ? "none" : fmt::format("{}", fmt::join(a_texts, "; "));
 		}
 
 		/** @brief Render thread, at a release: the window after the hold begins. */
@@ -275,25 +323,23 @@ namespace SceneRenderer::LoadHold
 			coverage.seen.clear();
 		}
 
-		/** @brief Render thread. Ends the hold. a_warn logs what still waits. */
-		void Release(const char* a_why, bool a_warn)
+		/** @brief Render thread. Ends the hold a_now says. a_warn logs what still waits. */
+		void Release(const Now& a_now, const char* a_why, bool a_warn)
 		{
-			const double ms = MillisecondsSince(hold.start);
-			const bool menu = withMenu.load(std::memory_order_relaxed);
-			const char* mode = menu ? "the loading menu kept open" : hold.reentry ? "a re-entry, the presents held" :
-			                                                                        "the presents held (no loading menu)";
-			if (hold.reentry && a_warn)
-				reentryBlocked = true;
-			if (menu && MenuOpenInFrame()) {
-				// The menu closes at the UI's next pass over its messages.
-				state.store(HoldState::Releasing, std::memory_order_release);
+			const bool menu = a_now.menu;
+			// The menu closes at the UI's next pass over its messages.
+			const bool closes = menu && MenuOpenInFrame();
+			if (!MoveOn(a_now, closes ? HoldState::Releasing : HoldState::Idle))
+				return;
+			if (closes)
 				if (auto* queue = RE::UIMessageQueue::GetSingleton())
 					queue->AddMessage(RE::BSFixedString(RE::LoadingMenu::MENU_NAME), RE::UI_MESSAGE_TYPE::kHide, nullptr);
-				PostMistEnd();
-			} else {
-				state.store(HoldState::Idle, std::memory_order_release);
-				PostMistEnd();
-			}
+			const double ms = MillisecondsSince(hold.begun.since);
+			const char* mode = menu ? "the loading menu kept open" : hold.begun.reentry ? "a re-entry, the presents held" :
+			                                                                              "the presents held (no loading menu)";
+			// Read when it runs: a load that begins before it drops the kept end (OnLoadBegin).
+			if (mistEndKept.load(std::memory_order_acquire) != MistEnd::None)
+				GameThread::Write(GameWrite::kMistMenuEnd, [] { PostMistEnd(); });
 			hold.actorsWithout3DLast = ActorsWithout3DInFrame();
 			if (!hold.coverage.first.empty()) {
 				std::vector<std::string> texts;
@@ -308,8 +354,8 @@ namespace SceneRenderer::LoadHold
 					"[DCLF] load hold: {} frames, {:.0f} ms ({}), {}; {} frames with a view DCLF could not draw yet "
 					"({} occlusion maps, {} without shadow views, {} without reflection faces{}{}); waited for: {}; actors without 3D: {} at "
 					"the first world frame, {} now; the world's {} geometries are in the scene",
-					hold.frames, ms, mode, a_why, hold.held, hold.heldOcclusion, hold.heldShadow, hold.heldReflection, hold.reentry ? ": " : "",
-					hold.reentry ? hold.reentry : "", WaitedText(), hold.actorsWithout3DFirst, hold.actorsWithout3DLast, hold.coverage.world);
+					hold.frames, ms, mode, a_why, hold.held, hold.heldOcclusion, hold.heldShadow, hold.heldReflection, hold.begun.reentry ? ": " : "",
+					hold.begun.reentry ? hold.begun.reentry : "", WaitedText(), hold.actorsWithout3DFirst, hold.actorsWithout3DLast, hold.coverage.world);
 				return;
 			}
 			const auto& view = Scene::FrameView::Get();
@@ -350,7 +396,7 @@ namespace SceneRenderer::LoadHold
 			// Last, since it walks the world: nobody draws what the scene does not hold.
 			const bool compared = others && publication->tracked;
 			if (compared)
-				hold.coverage = SceneCoverage::Compare(*publication->tracked, hold.firstSequence, kCoverageSamples);
+				hold.coverage = SceneCoverage::Compare(*publication->tracked, hold.begun.firstSequence, kCoverageSamples);
 			const std::uint32_t missing = compared ? hold.coverage.missing : 0u;
 			a_waits = transient + families + (lag ? 1u : 0u) + (hold.heldThisFrame ? 1u : 0u) + missing + (precompiling ? 1u : 0u) + windowCasters;
 			hold.waitedPublication += fresh ? 0u : 1u;
@@ -369,9 +415,12 @@ namespace SceneRenderer::LoadHold
 						hold.peakWaiting[why] = (std::max)(hold.peakWaiting[why], publication->waiting[why]);
 						hold.waitedReasons[why] += publication->waiting[why] ? 1u : 0u;
 					}
-			// The load's objects are not in the tables yet, so nothing counts as progress or stall.
-			if (!fresh)
+			// The load's objects are not in the tables yet, so the waits say nothing. A newer publication on the way to them is progress.
+			if (!fresh) {
 				a_waits = ~0u;
+				if (const auto sequence = publication ? publication->sequence : 0u; sequence != std::exchange(hold.installed, sequence))
+					hold.progress = std::chrono::steady_clock::now();
+			}
 			return compared && !missing;
 		}
 	}
@@ -440,6 +489,9 @@ namespace SceneRenderer::LoadHold
 					peaks.empty() ? "none" : peaks, after.familyFrames, after.frames, ms);
 			if (after.comparing) {
 				SceneCoverage::Want(false);
+				// A hold that started in between wants it on.
+				if (Current().state != HoldState::Idle)
+					SceneCoverage::Want(true);
 				auto& coverage = AfterCoverage();
 				const std::scoped_lock lock(coverage.lock);
 				if (coverage.missingChecks)
@@ -457,6 +509,18 @@ namespace SceneRenderer::LoadHold
 
 	namespace
 	{
+		/** @brief Game thread. Starts a hold with the presents held, for a camera cut the set was not culled for. a_frame: the update's snapshot. */
+		void StartReentry(const char* a_why, const Snapshot::FrameSnapshot* a_frame)
+		{
+			const auto now = Current().state;
+			if ((now == HoldState::Idle || now == HoldState::Releasing) && !Scene::FrameView::Get().NotDrawingYet() && !Scene::FrameView::LoadShownIn(a_frame)) {
+				StartHold({ .since = std::chrono::steady_clock::now(), .loadEpoch = a_frame ? a_frame->loadEpoch : Snapshot::LoadEpoch(), .firstSequence = SceneCapture::NextSequence(), .reentry = a_why },
+					HoldState::Holding, false);
+				logger::info("[DCLF] load hold: started (a re-entry: {}): the presents held, the last frame stays on screen", a_why);
+			}
+			NoteHeld(View::Shadow);
+		}
+
 		bool mapOpen = false;
 
 		bool mapWorld = false;  // the open map draws the world map (an exterior), not only the local map
@@ -477,86 +541,45 @@ namespace SceneRenderer::LoadHold
 			if (!now) {
 				// The world's objects are not in the set culled with the map camera.
 				if (std::exchange(mapWorld, false))
-					BeginReentry("the map menu closed (a camera cut back: the world is not in the set culled with the map camera)", Snapshot::Building().get());
+					StartReentry("the map menu closed (a camera cut back: the world is not in the set culled with the map camera)", Snapshot::Building().get());
 				return;
 			}
 			const auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
 			mapWorld = tes && !tes->interiorCell;
 			if (mapWorld)
-				BeginReentry("the map menu opened (a camera cut: the map's LOD is not in the set culled with the world camera)", Snapshot::Building().get());
+				StartReentry("the map menu opened (a camera cut: the map's LOD is not in the set culled with the world camera)", Snapshot::Building().get());
 		}
 	}
 
-	namespace
-	{
-		/**
-		* @brief The hold's state is written by the game half (the frame start, the map's re-entry) and by the render side (held views,
-		* the occlusion re-entry, the frame end), which run on two threads once native renders on its own thread. Held only for the
-		* entry's own work.
-		*/
-		std::recursive_mutex& HoldLock()
-		{
-			static std::recursive_mutex lock;
-			return lock;
-		}
-	}
-
-	bool Active() { return state.load(std::memory_order_acquire) == HoldState::Holding; }
+	bool Active() { return Current().state == HoldState::Holding; }
 
 	bool MenuHeld()
 	{
-		const auto now = state.load(std::memory_order_acquire);
-		return (now == HoldState::Holding || now == HoldState::Releasing) && withMenu.load(std::memory_order_relaxed);
+		const auto now = Current();
+		return now.menu && (now.state == HoldState::Holding || now.state == HoldState::Releasing);
 	}
 
 	bool PresentsHeld()
 	{
 		// Under a kept loading menu no world is drawn while the snapshot's loading menu is open, so those frames may be shown.
-		return state.load(std::memory_order_acquire) == HoldState::Holding && !withMenu.load(std::memory_order_relaxed);
+		const auto now = Current();
+		return now.state == HoldState::Holding && !now.menu;
 	}
 
 	void NoteHeld(View a_view)
 	{
-		const std::lock_guard lock(HoldLock());
-		if (!Active())
-			return;
-		++(a_view == View::Occlusion ? hold.heldOcclusion : a_view == View::Reflection ? hold.heldReflection :
-																						 hold.heldShadow);
-		if (!hold.heldThisFrame)
-			++hold.held;
-		hold.heldThisFrame = true;
+		if (Active())
+			heldViews[static_cast<std::size_t>(a_view)].fetch_add(1, std::memory_order_relaxed);
 	}
 
 	void NoteLag()
 	{
-		const std::lock_guard lock(HoldLock());
 		if (Active())
-			hold.lagThisFrame = true;
-	}
-
-	void BeginReentry(const char* a_why, const Snapshot::FrameSnapshot* a_frame)
-	{
-		const std::lock_guard lock(HoldLock());
-		reentryThisFrame = true;
-		const auto now = state.load(std::memory_order_acquire);
-		if ((now == HoldState::Idle || now == HoldState::Releasing) && !reentryBlocked && !Scene::FrameView::Get().NotDrawingYet() &&
-			!Scene::FrameView::LoadShownIn(a_frame)) {
-			hold = {};
-			hold.start = hold.progress = hold.updated = std::chrono::steady_clock::now();
-			hold.reentry = a_why;
-			hold.firstSequence = SceneCapture::NextSequence();
-			SceneCoverage::Want(true);
-			hold.loadEpoch = a_frame ? a_frame->loadEpoch : Snapshot::LoadEpoch();
-			withMenu.store(false, std::memory_order_relaxed);
-			state.store(HoldState::Holding, std::memory_order_release);
-			logger::info("[DCLF] load hold: started (a re-entry: {}): the presents held, the last frame stays on screen", a_why);
-		}
-		NoteHeld(View::Shadow);
+			lagNoted.store(true, std::memory_order_relaxed);
 	}
 
 	void NoteUndrawable(View a_view, std::string_view a_why)
 	{
-		const std::lock_guard lock(HoldLock());
 		if (Active()) {
 			NoteHeld(a_view);
 			return;
@@ -591,8 +614,8 @@ namespace SceneRenderer::LoadHold
 				"repeat {}, sub-step {}, other load epoch {} (hold's {}, last seen {}); waits {} (best {}), {:.0f} ms since progress{}; unmet: "
 				"publication {}, objects {}, claims {}, families {}, views {}, not in the scene {}, precompile {}, window-clip casters {}; the snapshot "
 				"builder waits for {}",
-				MillisecondsSince(hold.start), hold.frames, hold.skippedScene, hold.skippedSnapshot, hold.skippedRepeat, hold.skippedSub,
-				hold.skippedEpoch, hold.loadEpoch, hold.lastEpochSeen, a_waits == ~0u ? std::string("none") : std::to_string(a_waits),
+				MillisecondsSince(hold.begun.since), hold.frames, hold.skippedScene, hold.skippedSnapshot, hold.skippedRepeat, hold.skippedSub,
+				hold.skippedEpoch, hold.begun.loadEpoch, hold.lastEpochSeen, a_waits == ~0u ? std::string("none") : std::to_string(a_waits),
 				hold.best == ~0u ? std::string("none") : std::to_string(hold.best), MillisecondsSince(hold.progress),
 				a_compiling ? ", compiling" : "", hold.waitedPublication, hold.waitedObjects, hold.waitedClaims, hold.waitedFamilies,
 				hold.waitedViews, hold.waitedMissing, hold.waitedPrecompile, hold.waitedWindowCasters, IndirectDraws::Get().DescribeBuilderWait());
@@ -603,24 +626,40 @@ namespace SceneRenderer::LoadHold
 
 	void OnFrameStart()
 	{
-		const std::lock_guard lock(HoldLock());
 		WatchMapStart();
-		// The render side's measurement of the actors still loading, counted on the game side.
-		s_actorsWithout3D.store(ActorsWithout3D(), std::memory_order_relaxed);
-		const auto now = state.load(std::memory_order_acquire);
-		if (now == HoldState::Idle || now == HoldState::Releasing)
-			return;
+		const auto now = Current().state;
+		if (now != HoldState::Idle || ActorsWithout3DInFrame())
+			s_actorsWithout3D.store(ActorsWithout3D(), std::memory_order_relaxed);
 		// The world's first frame under the kept menu. The load is done, so tables are built from here.
 		if (now == HoldState::Closing) {
 			CommitSharedPieces();
-			hold.firstSequence = SceneCapture::NextSequence();
-			state.store(HoldState::Holding, std::memory_order_release);
-			logger::info("[DCLF] load hold: the world's first frame under the kept loading menu, {:.0f} ms after the load's end", MillisecondsSince(hold.start));
+			Start start = newest;
+			start.firstSequence = SceneCapture::NextSequence();
+			StartHold(start, HoldState::Holding, true);
+			logger::info("[DCLF] load hold: the world's first frame under the kept loading menu, {:.0f} ms after the load's end", MillisecondsSince(newest.since));
 		}
 	}
 
 	namespace
 	{
+		/** @brief Render thread, frame end. Takes up the hold the game side started last, and what the frame's draws noted. */
+		void TakeNotes(const Now& a_now)
+		{
+			if (a_now.state != HoldState::Idle && hold.begun.serial != a_now.serial) {
+				hold = {};
+				hold.begun = *started.Load();
+				hold.progress = hold.updated = hold.begun.since;
+			}
+			const auto take = [](View a_view) { return heldViews[static_cast<std::size_t>(a_view)].exchange(0, std::memory_order_relaxed); };
+			const std::uint32_t occlusion = take(View::Occlusion), shadow = take(View::Shadow), reflection = take(View::Reflection);
+			hold.heldOcclusion += occlusion;
+			hold.heldShadow += shadow;
+			hold.heldReflection += reflection;
+			hold.heldThisFrame = occlusion || shadow || reflection;
+			hold.held += hold.heldThisFrame ? 1u : 0u;
+			hold.lagThisFrame = lagNoted.exchange(false, std::memory_order_relaxed);
+		}
+
 		/**
 		 * @brief Render thread. Notes what finished building as the hold's progress. a_familyRequested and a_familyDone are the
 		 * engine-draw families' programs. True while shaders or pipelines are still building.
@@ -654,8 +693,8 @@ namespace SceneRenderer::LoadHold
 		/** @brief Render thread, for a frame that counts. Notes fewer waits than before as the hold's progress. */
 		void NoteWaits(std::uint32_t a_waits)
 		{
-			if (a_waits == ~0u || a_waits < hold.best) {
-				hold.best = a_waits == ~0u ? hold.best : a_waits;
+			if (a_waits < hold.best) {
+				hold.best = a_waits;
 				hold.progress = std::chrono::steady_clock::now();
 			}
 		}
@@ -668,13 +707,13 @@ namespace SceneRenderer::LoadHold
 		 * The kept loading menu is not released here. The stopped main thread could not close it, and would close it over an unfinished
 		 * world once it runs again. A load without a menu reads from disk in its updates, so it gets the longer time.
 		 */
-		void CheckSkippedFrame()
+		void CheckSkippedFrame(const Now& a_now)
 		{
 			const auto familyPrograms = Family::EngineDrawPrograms::ProgramCounts();
 			const bool compiling = NoteBuilds(familyPrograms.requested, familyPrograms.done);
-			const double stallMs = compiling || !hold.reentry ? kBuildStallMs : kStallMs;
-			if (!withMenu.load(std::memory_order_relaxed) && MillisecondsSince(hold.updated) >= stallMs && MillisecondsSince(hold.progress) >= stallMs)
-				Release("the game stopped updating", true);
+			const double stallMs = compiling || !hold.begun.reentry ? kBuildStallMs : kStallMs;
+			if (!a_now.menu && MillisecondsSince(hold.updated) >= stallMs && MillisecondsSince(hold.progress) >= stallMs)
+				Release(a_now, "the game stopped updating", true);
 			else
 				LogHoldStatus(compiling);
 		}
@@ -682,19 +721,18 @@ namespace SceneRenderer::LoadHold
 
 	void OnFrameEnd()
 	{
-		const std::lock_guard lock(HoldLock());
-		const auto now = state.load(std::memory_order_acquire);
-		if (now == HoldState::Releasing) {
+		const Now now = Current();
+		TakeNotes(now);
+		if (now.state == HoldState::Releasing) {
 			if (!MenuOpenInFrame())
-				state.store(HoldState::Idle, std::memory_order_release);
+				(void)MoveOn(now, HoldState::Idle);
 			return;
 		}
-		const bool reentry = std::exchange(reentryThisFrame, false);
-		if (!reentry)
-			reentryBlocked = false;
-		if (now != HoldState::Holding) {
+		if (now.state != HoldState::Holding) {
+			if (now.state == HoldState::Closing && MillisecondsSince(hold.begun.since) >= kBuildStallMs && !std::exchange(hold.closingLogged, true))
+				logger::warn("[DCLF] load hold: the loading menu's close is kept for {:.0f} ms and no world frame came", MillisecondsSince(hold.begun.since));
 			// Outside a load, what is not ready is not drawn.
-			if (now == HoldState::Idle && !Scene::FrameView::LoadShownIn(Snapshot::Current().get())) {
+			if (now.state == HoldState::Idle && !Scene::FrameView::LoadShownIn(Snapshot::Current().get())) {
 				WatchAfterHold();
 				if (after.actorsWithout3D) {
 					++after.actorFrames;
@@ -707,8 +745,8 @@ namespace SceneRenderer::LoadHold
 			}
 			return;
 		}
-		if (withMenu.load(std::memory_order_relaxed) && !MenuOpenInFrame()) {
-			Release("the loading menu closed by itself", true);
+		if (now.menu && !MenuOpenInFrame()) {
+			Release(now, "the loading menu closed by itself", true);
 			return;
 		}
 		// Only frames that drew the world count, and of those only the first render of a game update's snapshot from the hold's
@@ -718,12 +756,11 @@ namespace SceneRenderer::LoadHold
 		const bool sceneSame = scene == 0 || scene == std::exchange(hold.lastScene, scene);
 		// A menu that pauses the game and draws no new scene step stops the world, so what the hold waits for cannot arrive until
 		// the menu closes. The screen shows the menu, which does not draw through DCLF's set.
-		if (sceneSame && scene != 0 && snapshot && snapshot->menus.paused && !withMenu.load(std::memory_order_relaxed)) {
-			Release("the game paused under a menu", false);
-			hold.heldThisFrame = hold.lagThisFrame = false;
+		if (sceneSame && scene != 0 && snapshot && snapshot->menus.paused && !now.menu) {
+			Release(now, "the game paused under a menu", false);
 			return;
 		}
-		if (sceneSame || !snapshot || Snapshot::Render().repeat || snapshot->sub != 0 || snapshot->loadEpoch != hold.loadEpoch) {
+		if (sceneSame || !snapshot || Snapshot::Render().repeat || snapshot->sub != 0 || snapshot->loadEpoch != hold.begun.loadEpoch) {
 			if (sceneSame)
 				++hold.skippedScene;
 			else if (!snapshot)
@@ -736,8 +773,7 @@ namespace SceneRenderer::LoadHold
 				++hold.skippedEpoch;
 				hold.lastEpochSeen = snapshot->loadEpoch;
 			}
-			CheckSkippedFrame();
-			hold.heldThisFrame = hold.lagThisFrame = false;
+			CheckSkippedFrame(now);
 			return;
 		}
 		if (!hold.firstFrame) {
@@ -753,16 +789,15 @@ namespace SceneRenderer::LoadHold
 		hold.settled = Settled(waits, familyPrograms.requested > familyPrograms.done) ? hold.settled + 1 : 0;
 		const bool compiling = NoteBuilds(familyPrograms.requested, familyPrograms.done);
 		NoteWaits(waits);
-		// The shadow epoch cannot record without its pipelines, so builds in flight get longer before they count as a stall.
-		// A build that never finishes still ends the hold.
-		const double stallMs = compiling ? kBuildStallMs : kStallMs;
+		// The shadow epoch cannot record without its pipelines, so builds in flight get longer before they count as a stall, and so does
+		// the load's first publication. A build that never finishes still ends the hold.
+		const double stallMs = compiling || waits == ~0u ? kBuildStallMs : kStallMs;
 		if (hold.settled >= kSettledFrames)
-			Release("settled", false);
+			Release(now, "settled", false);
 		else if (MillisecondsSince(hold.progress) >= stallMs)
-			Release(compiling ? "no build finished" : "no progress", true);
+			Release(now, compiling ? "no build finished" : "no progress", true);
 		else
 			LogHoldStatus(compiling, waits);
-		hold.heldThisFrame = hold.lagThisFrame = false;
 	}
 
 	namespace
@@ -772,10 +807,8 @@ namespace SceneRenderer::LoadHold
 		{
 			static void thunk(bool a_active)
 			{
-				if (a_active) {
-					const std::lock_guard lock(HoldLock());
+				if (a_active)
 					OnLoadBegin();
-				}
 				func(a_active);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -783,7 +816,7 @@ namespace SceneRenderer::LoadHold
 
 		bool KeepsMistEnd(MistEnd a_end)
 		{
-			if (state.load(std::memory_order_acquire) != HoldState::Closing || !withMenu.load(std::memory_order_relaxed))
+			if (Current().state != HoldState::Closing)
 				return false;
 			mistEndKept.store(a_end, std::memory_order_release);
 			logger::info("[DCLF] load hold: the Mist Menu's {} kept with the loading menu's close", a_end == MistEnd::FadeOut ? "fade-out" : "hide");
@@ -828,14 +861,20 @@ namespace SceneRenderer::LoadHold
 		}
 
 		/**
-		* @brief Main thread, in the coordinator. Whether the load put the player in a cell. The close at startup (to the main menu) has
-		* no world behind it: no world frame would ever end its hold, and the main menu's next step can need the loading menu gone (a
-		* save with missing plugins asks first in a message box, which waits for that close).
+		* @brief Main thread, in the coordinator. Whether the load put the player in a cell, with the 3D that the engine draws a world
+		* for. The close at startup (to the main menu) has no world behind it: no world frame would ever end its hold, and the main
+		* menu's next step can need the loading menu gone (a save with missing plugins asks first in a message box, which waits for
+		* that close).
 		*/
 		bool LoadedWorld()
 		{
-			const auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
-			return player && player->GetParentCell();
+			auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+			if (!player || !player->GetParentCell())
+				return false;
+			if (player->Get3D2())
+				return true;
+			logger::info("[DCLF] load hold: none for this load, which ended without the player's 3D");
+			return false;
 		}
 
 		/** @brief The coordinator's close of the loading menu (+0x211, AddMessage("Loading Menu", kHide)), kept for a hold. */
@@ -843,11 +882,8 @@ namespace SceneRenderer::LoadHold
 		{
 			static void thunk(RE::UIMessageQueue* a_queue, const RE::BSFixedString& a_menu, RE::UI_MESSAGE_TYPE a_type, RE::IUIMessageData* a_data)
 			{
-				if (a_type == RE::UI_MESSAGE_TYPE::kHide && a_menu.c_str() && std::string_view(a_menu.c_str()) == RE::LoadingMenu::MENU_NAME && LoadedWorld()) {
-					const std::lock_guard lock(HoldLock());
-					if (Begin())
-						return;
-				}
+				if (a_type == RE::UI_MESSAGE_TYPE::kHide && a_menu.c_str() && std::string_view(a_menu.c_str()) == RE::LoadingMenu::MENU_NAME && LoadedWorld() && Begin())
+					return;
 				func(a_queue, a_menu, a_type, a_data);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -862,8 +898,7 @@ namespace SceneRenderer::LoadHold
 		{
 			static bool thunk(RE::UIMessageQueue* a_queue, const RE::BSFixedString& a_menu, RE::UI_MESSAGE_TYPE a_type)
 			{
-				if (a_type == RE::UI_MESSAGE_TYPE::kHide && state.load(std::memory_order_acquire) != HoldState::Idle && withMenu.load(std::memory_order_relaxed) &&
-					a_menu.c_str() && std::string_view(a_menu.c_str()) == RE::LoadingMenu::MENU_NAME)
+				if (a_type == RE::UI_MESSAGE_TYPE::kHide && MenuKept() && a_menu.c_str() && std::string_view(a_menu.c_str()) == RE::LoadingMenu::MENU_NAME)
 					return true;
 				return func(a_queue, a_menu, a_type);
 			}
@@ -885,7 +920,7 @@ namespace SceneRenderer::LoadHold
 
 	void Install()
 	{
-		::Snapshot::RegisterKeepWorldLive([] { return state.load(std::memory_order_acquire) != HoldState::Idle && withMenu.load(std::memory_order_relaxed); });
+		::Snapshot::RegisterKeepWorldLive([] { return MenuKept(); });
 		stl::detour_thunk<FreezeTest>(REL::RelocationID(79938, 82075));
 		const auto coordinator = REL::RelocationID(13214, 13363).address();
 		const auto start = coordinator + 0x11A, close = coordinator + 0x211, mistFade = coordinator + 0x2E5, mistHide = coordinator + 0x3C0;

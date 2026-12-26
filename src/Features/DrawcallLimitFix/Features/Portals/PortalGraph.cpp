@@ -101,11 +101,6 @@ namespace DCLF::Portals
 		return false;
 	}
 
-	std::uint64_t GraphCopy::Misses()
-	{
-		return misses.load(std::memory_order_relaxed);
-	}
-
 	bool GraphCopy::Add(const void* a_object, std::size_t a_size, Kind a_kind, Bound a_bound)
 	{
 		if (!a_object || objects.contains(a_object))
@@ -197,12 +192,11 @@ namespace DCLF::Portals
 			AddPortal(portal);
 	}
 
-	std::shared_ptr<const GraphCopy> GraphCopy::Take(const void* a_graph, std::uint64_t a_graphVersion, std::span<const void* const> a_rooms,
+	std::shared_ptr<const GraphCopy> GraphCopy::Take(const void* a_graph, std::span<const void* const> a_rooms,
 		std::span<const Shared> a_shared, const ankerl::unordered_dense::map<const void*, std::array<std::uint8_t, 4>>& a_edgeFlags)
 	{
 		auto copy = std::make_shared<GraphCopy>();
 		copy->graph = a_graph;
-		copy->graphVersion = a_graphVersion;
 		copy->rooms.assign(a_rooms.begin(), a_rooms.end());
 		copy->shared.assign(a_shared.begin(), a_shared.end());
 		copy->edgeFlags = a_edgeFlags;

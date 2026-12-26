@@ -49,14 +49,6 @@ namespace SceneRenderer::Api
 	 */
 	inline constexpr std::uint8_t kRequeueSlots = 1, kRequeueReevaluate = 2, kRequeueReevaluateAlways = 4;
 
-	/**
-	 * @brief Mirrored node kind bits a component may test. Tree is a BSTreeNode. Captured is a node capture contribution's class.
-	 * LeafAnim is a BSLeafAnimNode or a BSTreeNode: a node SetupGeometry's tree animation reads.
-	 */
-	inline constexpr std::uint32_t kMirroredKindTree = 1u << 8;
-	inline constexpr std::uint32_t kMirroredKindCaptured = 1u << 9;
-	inline constexpr std::uint32_t kMirroredKindLeafAnim = 1u << 10;
-
 	/** @brief A node as the mirror holds it. Valid only until the hook returns. Keys are never dereferenced. */
 	struct MirroredNode
 	{
@@ -91,7 +83,7 @@ namespace SceneRenderer::Api
 	};
 
 	/**
-	 * @brief What the adoption hook receives on the render thread at the frame's start.
+	 * @brief What the adoption hook receives on the game thread, in the game half.
 	 * claims is null before DCLF's first covered frame. deltas are this component's, oldest first.
 	 */
 	struct AdoptionContext
@@ -103,7 +95,7 @@ namespace SceneRenderer::Api
 
 	/**
 	 * @brief A coordinator component: its name, its state and its hook sets.
-	 * Hooks run on the scene lane in registration order, except adoption, which runs on the render thread.
+	 * Hooks run on the scene lane in registration order, except adoption, which runs in the game half.
 	 * Each hook runs once per event, never per object per frame. Every hook is optional.
 	 * make creates the state once, before the first hook.
 	 */
@@ -224,7 +216,7 @@ namespace SceneRenderer::Api
 			void (*published)(const CoordinatorComponentContext& a_context) = nullptr;
 		};
 
-		/** @brief Runs every frame on the render thread with no coordinator context. Keep only render-thread state here. */
+		/** @brief Runs every game half on the game thread, with no coordinator context. Keep only game-half state here. */
 		struct Adoption
 		{
 			void (*adopt)(const AdoptionContext& a_context) = nullptr;

@@ -34,7 +34,7 @@ namespace DCLF::Features::RayScene
 		std::vector<MeshSetRow> rows(mostMeshes);
 		std::uint32_t wave = run->meshes.empty() ? 0 : run->meshes.back().wave + 1;
 		std::uint64_t scratch = 0;
-		bool building = false;
+		bool building = false, full = false;
 		for (std::uint32_t slot = 0; slot < meshes.size(); ++slot) {
 			auto& mesh = meshes[slot];
 			const auto* source = slot < a_sources.size() && a_sources[slot] ? &*a_sources[slot] : nullptr;
@@ -57,6 +57,9 @@ namespace DCLF::Features::RayScene
 			}
 			if (mesh.refused)
 				continue;
+			// One that found no room is tried again at each plan, since other meshes go, and those after it wait their turn.
+			if (full && !mesh.structure.place)
+				continue;
 			// Until a run that built it is done, every run builds it: any of them may be let go before it executes.
 			if (!mesh.proven) {
 				const auto inputs = std::make_shared<const GeometryInputs>(GpuResources::RangeOf(*source->vertices), GpuResources::RangeOf(*source->indices));
@@ -75,10 +78,18 @@ namespace DCLF::Features::RayScene
 				}
 				const std::uint64_t alignment = a_planning.resources.scratchAlignment;
 				const std::uint64_t bytes = (sizes.scratchDataSizeInBytes + alignment - 1) & ~(alignment - 1);
-				if (sizes.resultDataMaxSizeInBytes && bytes <= kScratchBytes && !mesh.structure.place) {
+				const bool fits = sizes.resultDataMaxSizeInBytes && sizes.resultDataMaxSizeInBytes <= MeshSets::kMostBytes && bytes <= kScratchBytes;
+				if (fits && !mesh.structure.place) {
 					mesh.structure.place = arena.Allocate(sizes.resultDataMaxSizeInBytes);
 					if (mesh.structure.place && !MakeStructure(a_planning.resources.device, mesh.structure, sizes.resultDataMaxSizeInBytes, BodyInputs({}).flags, name))
 						::RenderGraph::Fatal("DCLF ray scene", "a structure of a mesh set could not be made");
+				}
+				if (!mesh.structure.place && fits) {
+					run->meshGeometries.resize(first);
+					full = true;
+					if (!std::exchange(fullLogged, true))
+						logger::warn("[RayScene] {} is full at {} MB; further meshes wait for others to go", name, MeshSets::kMostBytes >> 20);
+					continue;
 				}
 				if (!mesh.structure.place) {
 					logger::error("[RayScene] refused build in {}: a mesh of {} vertices of {} bytes and {} indices", name, key.vertexCount, key.vertexStride, key.indexCount);

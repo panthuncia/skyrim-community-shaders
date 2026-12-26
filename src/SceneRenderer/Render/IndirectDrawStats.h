@@ -36,15 +36,10 @@ namespace SceneRenderer
 		std::uint32_t records = 0;      // binding records built, last epoch
 		std::uint64_t uploadBytes = 0;  // last epoch
 		double cpuMs = 0.0;             // last epoch, assembly and epoch
-		// Parts 0-2 are per binding record, not per draw.
-		std::array<double, 8> partMs{};
 		// The render thread's part of the main epochs, summed since the last report, by stage.
 		std::array<double, 7> commitUs{};
 		std::uint32_t commitEpochs = 0;
-		std::uint32_t notReady = 0;      // epochs skipped (mirrors, targets or pipelines not ready)
-		std::uint32_t shortBuffers = 0;  // draws whose vertex or index slice does not cover them
-		// Draws skipped because a material's textures were not in the lookups yet. They land next frame. Steady state is 0.
-		std::uint32_t deferredTextures = 0;
+		std::uint32_t notReady = 0;  // epochs skipped (mirrors, targets or pipelines not ready)
 		// Frame textures (t16 up) a record reads that the pass had not bound at the commit, last epoch.
 		std::uint32_t frameTexturesMissing = 0;
 		std::array<std::uint64_t, 2> frameTexturesMissingRegisters{};  // which registers, as a bit set
@@ -63,16 +58,13 @@ namespace SceneRenderer
 		std::uint32_t decalsDrawn = 0;
 		std::uint32_t decalsCulled = 0;
 		std::uint32_t decalsTested = 0;
-		// The GPU sun test's tested and missed counts, against the same test run on the CPU. sunBorder: of the CPU's, those that another
+		// The GPU sun test's tested and missed counts, against the same test run on the CPU where sunCpu says it ran. sunBorder: of the CPU's, those that another
 		// rounding may decide the other way, missed and not.
 		std::uint32_t sunTested = 0, sunMissed = 0, sunCpuTested = 0, sunCpuMissed = 0, sunBorderMissed = 0, sunBorderMet = 0;
+		bool sunCpu = false;
 		// Terrain inputs within Terrain Blending's near distance, against the CPU's test (CS_DCLF_PARITY).
 		std::uint32_t terrainNearTested = 0, terrainNear = 0, terrainCpuTested = 0, terrainCpuNear = 0;
 		bool terrainCpu = false;
-		// Forward inputs through the culling.
-		std::uint32_t forwardTested = 0, forwardInView = 0, forwardOccluded = 0, forwardDrawn = 0;
-		// Refraction inputs through the culling.
-		std::uint32_t refractionTested = 0, refractionInView = 0, refractionOccluded = 0, refractionDrawn = 0;
 		// Colour draws dropped for lack of a state class sub-range, either unplanned or past its capacity.
 		std::uint32_t classUnplanned = 0, classOverflow = 0;
 		// Deferred range inputs through the culling, and their draws dropped for want of a bucket or room.
@@ -83,7 +75,7 @@ namespace SceneRenderer
 		// Persistent resident draws. Last epoch, except the resync counts, which run since the start.
 		std::uint32_t residentInputs = 0, residentDraws = 0, residentPairs = 0, residentUndrawable = 0;
 		std::uint64_t residentEpochs = 0, residentResyncs = 0;
-		std::array<std::uint64_t, 5> residentResyncBy{};  // since the start, by reason (MainBuild::UpdateRegionEntries)
+		std::array<std::uint64_t, 4> residentResyncBy{};  // since the start, by reason (MainBuild::UpdateRegionEntries)
 		std::uint64_t residentDecalRetakes = 0;           // since the start: decal group counts moved (decals re-taken, no resync)
 		std::array<std::uint64_t, 2> residentLastEpoch{};
 		std::uint32_t extraRows = 0;  // extras rows uploaded by the last epoch
@@ -138,29 +130,22 @@ namespace SceneRenderer
 		std::array<std::uint32_t, 3> casters{};
 		std::uint64_t setWaiting = 0;
 		std::string setWaitingFirst;
-		std::uint32_t inputs = 0;             // casters submitted over the modes the last shadow commit used
-		std::uint32_t skippedPipeline = 0;    // casters without a ready shadow pipeline, last view
-		std::uint32_t skippedTexture = 0;     // alpha-tested casters whose diffuse could not be resolved, last view
-		std::uint32_t deferredTextures = 0;   // of those, ones whose diffuse the lookups had not resolved yet (next frame)
-		std::uint32_t deferredPipelines = 0;  // casters whose shadow pipeline the lookups had no entry for yet
-		std::uint32_t records = 0;            // material rows, last frame
-		double cpuMs = 0.0;                   // per report interval, all views
-		double captureMs = 0.0;               // per report interval, the captures
-		double prepareMs = 0.0;               // of which the once-per-frame preparation
-		double inputsMs = 0.0;                // of which building (per mode) and uploading the inputs
-		double blocksMs = 0.0;                // of which the view's constant blocks and their uploads
-		double executeMs = 0.0;               // of which the graph's own execution (compile, prepare, record)
+		std::uint32_t inputs = 0;           // casters submitted over the modes the last shadow commit used
+		std::uint32_t skippedPipeline = 0;  // casters without a ready shadow pipeline, last view
+		std::uint32_t skippedTexture = 0;   // alpha-tested casters whose diffuse could not be resolved, last view
+		std::uint32_t records = 0;          // material rows, last frame
+		double cpuMs = 0.0;                 // per report interval, all views
+		double captureMs = 0.0;             // per report interval, the captures
+		double prepareMs = 0.0;             // of which the once-per-frame preparation
+		double inputsMs = 0.0;              // of which building (per mode) and uploading the inputs
+		double blocksMs = 0.0;              // of which the view's constant blocks and their uploads
+		double executeMs = 0.0;             // of which the graph's own execution (compile, prepare, record)
 		// Occlusion maps per occlusion view and report interval.
 		std::array<std::uint32_t, kOcclusionViews> occlusionDrawn{};     // maps DCLF drew
 		std::array<std::uint32_t, kOcclusionViews> occlusionNotReady{};  // maps taken at the shadow maps that the epoch could not draw
 		std::array<std::uint32_t, kOcclusionViews> occlusionInputs{};    // occluders, last map
 		double occlusionMs = 0.0;                                        // render thread, their latches in the shadow commits
 		std::uint32_t occlusionEpochs = 0;                               // shadow epochs that drew a map
-	};
-
-	inline constexpr std::array<const char*, 8> kEpochPartNames{
-		"textures/samplers", "constant groups", "record push", "per-draw tail", "per-draw prologue",
-		"uploads", "epoch prologue", "graph execute"
 	};
 
 	inline constexpr std::array<const char*, static_cast<std::size_t>(ShadowViewNotReady::Count)> kShadowNotReadyNames{

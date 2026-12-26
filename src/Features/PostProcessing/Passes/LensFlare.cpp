@@ -19,7 +19,7 @@ namespace PostChain
 	{
 		constexpr const char* kShader = "PostProcessing/LensFlare/lensflare.cs.hlsl";
 		constexpr const char* kFFTShader = "PostProcessing/LensFlare/lensflare_fft.cs.hlsl";
-		constexpr DXGI_FORMAT kColorFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;  // texThreshold, texGhostHalo, texBlurTemp
+		constexpr DXGI_FORMAT kColorFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;  // the threshold, ghost and blur images
 		constexpr DXGI_FORMAT kComplexFormat = DXGI_FORMAT_R32G32_FLOAT;      // the FFT textures
 
 		using CB = LensFlare::LensFlareCB;
@@ -120,7 +120,7 @@ namespace PostChain
 					return;
 				}
 
-				// As DrawQuality. The halo is in the first group only.
+				// The halo is in the first group only.
 				const auto groups = flare.KernelGroups(data.ActiveGhostMask);
 				const std::uint32_t n = shape.fftSize;
 				const auto& adopted = RenderGraph::Frame::Revision::Adopted();
@@ -194,14 +194,8 @@ namespace PostChain
 						return a_in.Get(live.enabled) && FFTMode(mode) && (i == 0 || static_cast<LensFlare::GhostMode>(mode) == LensFlare::GhostMode::Ultra);
 					});
 					spectra[static_cast<std::size_t>(i)] = DeclareTexture2D(std::format("PostProcessing::LensFlare::BokehFFT{}", i), dependencies, [](const Inputs& a_in) {
-							D3D11_TEXTURE2D_DESC desc{};
-							desc.Width = desc.Height = LensFlare::NormaliseFFTResolution(a_in.Get(Live().settings.FFTResolution));
-							desc.MipLevels = 1;
-							desc.ArraySize = 1;
-							desc.Format = kComplexFormat;
-							desc.SampleDesc = { 1, 0 };
-							desc.Usage = D3D11_USAGE_DEFAULT;
-							desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+							const UINT size = LensFlare::NormaliseFFTResolution(a_in.Get(Live().settings.FFTResolution));
+							CD3D11_TEXTURE2D_DESC desc(kComplexFormat, size, size, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 							return desc; }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent }, used);
 				}
 			}
@@ -382,7 +376,7 @@ namespace PostChain
 					std::move(a_complexB), std::move(a_complexOut), std::move(a_colorOut), Bind::Latch(a_constants) };
 			}
 
-			/** @brief DrawFast: ghosts and halo, then Kawase blurs through a quarter-resolution image. */
+			/** @brief The fast mode: ghosts and halo, then Kawase blurs through a quarter-resolution image. */
 			void BuildFast(Builder& a_builder, const FlarePrograms& a_programs, LensFlareRun& a_run, const Image& a_threshold, const Image& a_ghostHalo)
 			{
 				a_run.ghostConstants = a_builder.Latch<CB>();
@@ -409,7 +403,7 @@ namespace PostChain
 				}
 			}
 
-			/** @brief DrawQuality: the scene's spectrum once, then per kernel group the convolution and compose. */
+			/** @brief The quality mode: the scene's spectrum once, then per kernel group the convolution and compose. */
 			void BuildFFT(Builder& a_builder, const FlarePrograms& a_programs, LensFlareRun& a_run, const Image& a_threshold, const Image& a_ghostHalo)
 			{
 				const std::uint32_t n = a_run.shape.fftSize;

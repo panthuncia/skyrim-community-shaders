@@ -1,5 +1,5 @@
 // MaterialPort's vanilla part: BSLightingShader::SetupMaterial for the vanilla material classes, and the VanillaFrame sample
-// taken on the render thread at the frame's start. Evaluation is pure.
+// taken in the game half. Evaluation is pure.
 
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
@@ -27,7 +27,6 @@ namespace SceneRenderer::MaterialPort
 		constexpr std::uint32_t kSoftLighting = 1u << 10;
 		constexpr std::uint32_t kRimLighting = 1u << 11;
 		constexpr std::uint32_t kBackLighting = 1u << 12;
-		constexpr std::uint32_t kAmbientSpecular = 1u << 17;
 		constexpr std::uint32_t kWorldMap = 1u << 18;
 		constexpr std::uint32_t kSnow = 1u << 21;
 		constexpr std::uint32_t kCharacterLight = 1u << 22;
@@ -35,7 +34,6 @@ namespace SceneRenderer::MaterialPort
 		// Lighting variable indices (kLightingVSNames, kLightingPSNames). VS through 0x14202aeb8 +0x50 +i, PS through 0x14202aec0 +0x40 +i.
 		constexpr std::uint32_t kVSLeftEyeCenter = 9;
 		constexpr std::uint32_t kVSRightEyeCenter = 10;
-		constexpr std::uint32_t kPSAmbientSpecular = 6;
 		constexpr std::uint32_t kPSEnvmapData = 21;
 		constexpr std::uint32_t kPSParallaxOccData = 22;
 		constexpr std::uint32_t kPSTintColor = 23;
@@ -61,21 +59,17 @@ namespace SceneRenderer::MaterialPort
 
 		// Module globals SampleVanillaFrame reads, for AE 1.6.1170 and SE 1.5.97. VanillaFrame's comments name each by its AE address.
 		constexpr Engine::Offset kTechniqueByte12{ { 390937 }, { 513196 } };
-		// SetupMaterial's AmbientSpecular write as Engine Fixes computes it. The same 0x20-byte write on each runtime.
-		constexpr Engine::Offset kAmbientSpecularWrite{ { 107298, 0x8cf }, { 100563, 0x713 } };
 		constexpr Engine::Offset kTechniqueByte7{ { 391632 }, { 513692 } };
 		constexpr Engine::Offset kTextureTransformBuffer{ { 391006 }, { 513265 } };  // BSShaderManager::State+0x120
 		constexpr Engine::Offset kLodTexParamsZ{ { 390936 }, { 513195 } };
 		constexpr Engine::Offset kLandSnowZ{ { 391641 }, { 513698 } };
 		constexpr Engine::Offset kLandSnowDivisor{ { 391662 }, { 513712 } };
-		constexpr Engine::Offset kAmbientSpecularGlobal{ { 390997 }, { 513256 } };  // BSShaderManager::State+0xfc
 		constexpr Engine::Offset kSnowRim0{ { 391650 }, { 513704 } };
 		constexpr Engine::Offset kSnowRim1{ { 391653 }, { 513706 } };
 		constexpr Engine::Offset kSnowRim2{ { 391656 }, { 513708 } };
 		constexpr Engine::Offset kSnowRimW{ { 391659 }, { 513710 } };
 		constexpr Engine::Offset kCharacterLightGlobal{ { 391001 }, { 513260 } };  // BSShaderManager::State+0x10c
 		constexpr Engine::Offset kFullBright{ { 390964 }, { 513224 } };            // BSShaderManager::State+0x46
-		constexpr Engine::Offset kCharacterLightTarget{ { 391303 }, { 513465 } };  // the character light's ImageSpaceTexture (ID 513464) +8
 		constexpr Engine::Offset kEnvMaskDefault{ { 411503 }, { 525021 } };
 		constexpr Engine::Offset kRenderTargetViews{ { 411399 }, { 524913 } };  // the renderer's render targets' SRVs, 0x30 apart
 
@@ -251,19 +245,6 @@ namespace SceneRenderer::MaterialPort
 			a_out.heightSlot = a_out.heightChannel = 0;
 		}
 
-		/** @brief The +0x94 the draw has, after SetupTechnique's remap (1414db810). Idempotent, so an already remapped descriptor passes unchanged. */
-		std::uint32_t RemapDescriptor(std::uint32_t a_passDescriptor, const VanillaFrame& a_frame)
-		{
-			std::uint32_t d = a_passDescriptor;
-			if ((d & 0x3f000000u) == 0x12000000u) {
-				if (!a_frame.techniqueByte12)
-					d = (d & 0xc9ffffffu) | 0x9000000u;
-			} else if ((d & 0x3f000000u) == 0x7000000u && !a_frame.techniqueByte7) {
-				d &= 0xc0ffffffu;
-			}
-			return d;
-		}
-
 		/** @brief Techniques 8 (MTLand) and 0x13 (MTLandLODBlend). False when the engine would read past the layer arrays. */
 		bool EvaluateLandscape(Port& p, std::uint32_t d, const VanillaFrame& a_frame)
 		{
@@ -413,7 +394,10 @@ namespace SceneRenderer::MaterialPort
 			return true;
 		}
 
-		/** @brief After the technique: texcoord offset, the feature flags' writes, the base textures and the IBL colour, in SetupMaterial's order. */
+		/**
+		 * @brief After the technique: texcoord offset, the feature flags' writes, the base textures and the IBL colour, in SetupMaterial's order.
+		 * Without its AmbientSpecular write: the draws read that colour from the frame's lighting, not from a material row.
+		 */
 		void EvaluateFeatures(Port& p, std::uint32_t d, const VanillaFrame& a_frame, bool a_bindBase)
 		{
 			// TexcoordOffset: offset (+0xc/+0x10) and scale (+0x1c/+0x20) of the buffer the frame reads, 8 bytes per buffer.
@@ -433,13 +417,9 @@ namespace SceneRenderer::MaterialPort
 				if (d & kModelSpaceNormals) {
 					// The specular map in t2, filter mode 3.
 					p.Bind(2, kSpecularBackLighting);
-					p.Bind(2, kSpecularBackLighting);
 					p.SetFilter(2, 3);
 				}
 			}
-			if ((d & kAmbientSpecular) && a_frame.ambientSpecularWritten)
-				for (std::uint32_t i = 0; i < 4; ++i)
-					p.PSFloat(kPSAmbientSpecular, i, a_frame.ambientSpecular[i]);
 			// Soft and rim lighting: the texture in t12 with textureClampMode, and LightingEffectParams.xy from +0x90 and +0x94.
 			for (const auto flag : { kSoftLighting, kRimLighting }) {
 				if (!(d & flag))
@@ -469,11 +449,9 @@ namespace SceneRenderer::MaterialPort
 			for (std::uint32_t i = 0; i < 4; ++i)
 				p.PSFloat(kPSIBLParams, i, a_frame.ibl[i]);
 			if (d & kCharacterLight) {
-				// t11: the character light's render target while its index is not negative, clamp mode 0.
-				if (a_frame.characterLightTarget >= 0) {
-					p.SetTexture(11, p.RenderTarget(a_frame.characterLightTarget));
-					p.SetAddress(11, 0);
-				}
+				// t11 is the adapted luminance, clamp mode 0. The draws read it from the frame's register, so the record has no view.
+				p.SetTexture(11, nullptr);
+				p.SetAddress(11, 0);
 				for (std::uint32_t i = 0; i < 4; ++i)
 					p.PSFloat(kPSCharacterLightParams, i, a_frame.fullBright ? a_frame.characterLight[i] : 0.0f);
 			}
@@ -506,19 +484,12 @@ namespace SceneRenderer::MaterialPort
 		frame.lodTexParamsZ = readByte(kLodTexParamsZ);
 		frame.landSnowZ = readByte(kLandSnowZ);
 		readBytes(&frame.landSnowDivisor, kLandSnowDivisor, sizeof(std::int32_t));
-		readBytes(frame.ambientSpecular.data(), kAmbientSpecularGlobal, sizeof(float) * 4);
-		static const bool ambientSpecularRemoved = [] {
-			const auto* code = reinterpret_cast<const std::uint8_t*>(REL::Offset(kAmbientSpecularWrite).address());
-			return std::all_of(code, code + 0x20, [](std::uint8_t a_byte) { return a_byte == 0x90; });
-		}();
-		frame.ambientSpecularWritten = !ambientSpecularRemoved;
 		readBytes(&frame.snowRim[0], kSnowRim0, sizeof(float));
 		readBytes(&frame.snowRim[1], kSnowRim1, sizeof(float));
 		readBytes(&frame.snowRim[2], kSnowRim2, sizeof(float));
 		frame.snowRimW = readByte(kSnowRimW);
 		readBytes(frame.characterLight.data(), kCharacterLightGlobal, sizeof(float) * 4);
 		frame.fullBright = readByte(kFullBright);
-		readBytes(&frame.characterLightTarget, kCharacterLightTarget, sizeof(std::int32_t));
 
 		// The shader object's IBL colour: x at +0xcc, then +0xd0 or +0xe0 by the byte at +0xf0. SetupMaterial reads 16 bytes and writes 3.
 		if (const auto* shader = reinterpret_cast<const std::byte*>(EngineShaders::Lighting())) {
@@ -527,6 +498,15 @@ namespace SceneRenderer::MaterialPort
 			std::memcpy(&frame.ibl[1], shader + (*reinterpret_cast<const std::uint8_t*>(shader + 0xf0) ? 0xd0 : 0xe0), sizeof(float) * 3);
 		}
 
+		if (const auto* graphicsState = CS_ENGINE_READ(GraphicsState, CapturePoint, globals::game::graphicsState)) {
+			const auto& state = graphicsState->GetRuntimeData();
+			frame.defaultBlack = state.defaultTextureBlack.get();
+			frame.defaultWhite = state.defaultTextureWhite.get();
+			frame.defaultNormalMap = state.defaultTextureNormalMap.get();
+			frame.defaultBlackView = ViewOf(frame.defaultBlack);
+			frame.defaultWhiteView = ViewOf(frame.defaultWhite);
+			frame.defaultNormalMapView = ViewOf(frame.defaultNormalMap);
+		}
 		frame.envMaskDefaultView = ViewOf(*reinterpret_cast<const void* const*>(raw(kEnvMaskDefault)));
 		const auto& shaderState = RE::BSShaderManager::State::GetSingleton();
 		frame.worldMapOverlayViews = { ViewOf(shaderState.worldMapOverlayNormal.get()), ViewOf(shaderState.worldMapOverlayNormalSnow.get()) };
@@ -581,7 +561,7 @@ namespace SceneRenderer::MaterialPort
 
 		ResetRecord(a_out);
 
-		const std::uint32_t d = RemapDescriptor(a_passDescriptor, a_frame);
+		const std::uint32_t d = TechniqueDescriptor(a_passDescriptor, a_frame);
 		Port p(a_snapshot, *c, a_frame, a_out);
 		bool bindBase = true;  // t0/t1 at the end for every technique but MTLand
 		if (!EvaluateTechnique(p, d, a_frame, bindBase))

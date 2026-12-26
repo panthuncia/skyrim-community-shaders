@@ -6,6 +6,7 @@
 
 #include "EnginePorts/MainTick.h"
 #include "Simulation/Lane/Physics.h"
+#include "Utils/Modules.h"
 
 #include <atomic>
 
@@ -13,7 +14,6 @@ namespace Simulation::PhysicsLease
 {
 	namespace
 	{
-
 		bool g_installed = false;
 		std::atomic<bool> g_leaseOn{ false };
 		HMODULE g_improvedCamera = nullptr;
@@ -30,18 +30,17 @@ namespace Simulation::PhysicsLease
 		{
 			static void thunk(RE::IMenu* a_menu)
 			{
-				LeaseWait();
+				// The tail's step starts whenever the main thread leaves the world alone, so a wait for the running one would not keep the
+				// next from starting inside the hook. Without a tail there is nothing to hold off.
+				const bool held = Physics::PluginBegin();
+				if (!held)
+					LeaseWait();
 				func(a_menu);
+				if (held)
+					Physics::PluginEnd();
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
-
-		HMODULE ModuleOf(std::uintptr_t a_address)
-		{
-			HMODULE module = nullptr;
-			GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(a_address), &module);
-			return module;
-		}
 	}
 
 	void Install()
@@ -66,7 +65,7 @@ namespace Simulation::PhysicsLease
 		g_leaseOn.store(true);
 		REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_HUDMenu[0] };
 		const auto slot = *reinterpret_cast<const std::uintptr_t*>(vtbl.address() + 6 * sizeof(void*));
-		if (ModuleOf(slot) == g_improvedCamera) {
+		if (Util::ModuleAt(slot) == g_improvedCamera) {
 			PostDisplay::func = vtbl.write_vfunc(6, PostDisplay::thunk);
 			logger::info("[PhysicsLease] Improved Camera loaded; the main tick and its HUDMenu::PostDisplay hook wait while a step runs");
 		} else {

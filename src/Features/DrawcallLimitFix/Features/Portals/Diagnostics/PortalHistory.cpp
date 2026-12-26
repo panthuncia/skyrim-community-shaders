@@ -8,6 +8,7 @@
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Snapshot/ShadowCameras.h"
+#include "Utils/Format.h"
 
 #include <ankerl/unordered_dense.h>
 
@@ -29,7 +30,8 @@ namespace DCLF::Features::Portals::History
 		constexpr std::size_t kMaxLightRows = 1 << 16;
 		constexpr std::size_t kMaxLines = 4096;
 		constexpr std::size_t kMaxGraphs = 16;
-		// The held contexts' program words. Dragonsreach's walk encodes a few thousand words; past this a frame's roots are not evaluated.
+		// The program words held, the contexts' and the drawn walks'. Dragonsreach's walk encodes a few thousand; past this a frame's roots
+		// are not evaluated.
 		constexpr std::size_t kMaxContextWords = std::size_t(8) << 20;
 		constexpr std::size_t kTimeline = 256;
 		// roots.txt's lines per section, and the runs listed per root.
@@ -49,7 +51,6 @@ namespace DCLF::Features::Portals::History
 		std::vector<RootRecord> roots;
 		const void* rootRooms = nullptr;
 		const void* rootShared = nullptr;
-		std::uint64_t rootGeneration = 0;
 		std::vector<ViewRow> views;
 		struct PickFrame
 		{
@@ -114,13 +115,6 @@ namespace DCLF::Features::Portals::History
 		bool Shares(const std::vector<std::int32_t>& a_a, const std::vector<std::int32_t>& a_b)
 		{
 			return std::ranges::any_of(a_a, [&](std::int32_t a_room) { return std::ranges::find(a_b, a_room) != a_b.end(); });
-		}
-
-		std::string Csv(std::string a_text)
-		{
-			std::ranges::replace(a_text, ',', ';');
-			std::ranges::replace(a_text, '\n', ' ');
-			return a_text;
 		}
 
 		float Degrees(const std::array<float, 3>& a_a, const std::array<float, 3>& a_b)
@@ -232,7 +226,7 @@ namespace DCLF::Features::Portals::History
 				world.translate = { view.eye[0], view.eye[1], view.eye[2] };
 				world.scale = 1.0f;
 				ShadowCameras::FrustumPlanes(view.frustum, world, drawn);
-				// The words the frame's upload carried: the drawn camera's walk in native, else the context's. The context's are the game
+				// The words the frame's upload carried: the drawn camera's walk, else the context's. The context's are the game
 				// camera's walk, the replay a drawn walk is checked against.
 				const std::span<const std::uint32_t> game(context->second->programs);
 				const std::span<const std::uint32_t> words = view.drawn ? std::span<const std::uint32_t>(view.drawn->words) : game;
@@ -380,7 +374,7 @@ namespace DCLF::Features::Portals::History
 				"DCLF capture {}: the dump's {} roots tested against each render frame's programs (the context its upload took) and its drawn camera.\n"
 				"A root counts in a frame when its scene record's bound meets the drawn camera's frustum. The test is PortalPrograms.hlsli's on the CPU\n"
 				"(PortalModel::Visible) with the root's program and node flags from the judge; bounds are the judge's, so a moving root's are its own then.\n"
-				"The frame's programs are native's walk at the drawn camera (views.csv's drawn_walk), else the context's, the game camera's walk.\n"
+				"The frame's programs are the walk at the drawn camera (views.csv's drawn_walk), else the context's, the game camera's walk.\n"
 				"view plane N: the programs' view planes missed it while the drawn camera saw it, which needs programs walked at another camera.\n"
 				"Plane 0 is the near plane, 1 the far, 2 to 5 the sides. not reached: its room's program was not reached by the walk. program: a portal\n"
 				"or occluder test rejected it (op N: roots.txt's program's records in portals.txt). A root in another room is culled by its portals\n"
@@ -455,7 +449,7 @@ namespace DCLF::Features::Portals::History
 			auto it = std::back_inserter(out);
 			for (const auto& l : a_r.lights) {
 				// The flags: what a reader looks for. STALE: a kept strict light's engine rooms are not its walk's (Light Limit Fix gates it by
-				// the engine's). PLACE-DIFFERS: native's placement left rooms that are not the walk's. NOT-HOLDING: no engine room holds it.
+				// the engine's). PLACE-DIFFERS: CS's placement left rooms that are not the walk's. NOT-HOLDING: no engine room holds it.
 				std::string flags;
 				const bool walked = l.walk == PortalViews::kLightWalked || l.walk == PortalViews::kLightBounds;
 				const auto engine = Sorted(l.engine), walk = Sorted(l.walked);
@@ -469,7 +463,7 @@ namespace DCLF::Features::Portals::History
 				if (!l.holding.empty() && !Shares(l.holding, finalRooms))
 					flags += " NOT-HOLDING";
 				fmt::format_to(it, "{},{},{},{},{},{},{},{:.0f},{:.0f},{:.0f},{:.0f},{:.2f},{},{},{},{},{},{},{},{},{},{},{}\n", l.sceneFrame, l.selection, l.light,
-					Csv(l.name), l.kind, l.strict ? 1 : 0, l.thisGraph ? 1 : 0, l.position[0], l.position[1], l.position[2], l.radius, l.fade, l.verdict,
+					Util::CsvField(l.name), l.kind, l.strict ? 1 : 0, l.thisGraph ? 1 : 0, l.position[0], l.position[1], l.position[2], l.radius, l.fade, l.verdict,
 					WalkName(l.walk), l.walkUnbound ? 1 : 0, RoomList(l.walked), RoomList(l.engine), l.placedSet ? RoomList(l.placed) : std::string("not placed"),
 					RoomList(l.holding), l.portals, std::string_view(l.verdict).starts_with("kept") ? std::to_string(l.slot) : std::string(),
 					l.maskIndex == 0xFF ? std::string() : std::to_string(l.maskIndex), flags.empty() ? std::string() : flags.substr(1));
@@ -487,7 +481,7 @@ namespace DCLF::Features::Portals::History
 				for (const auto& p : frame.picks)
 					fmt::format_to(it, "{},{},{},{},{},{},{},{},{:.0f},{:.0f},{:.0f},{:.0f},{:.2f},{},{}\n", frame.renderFrame, frame.sceneFrame, frame.source, p.light, p.kind,
 						p.picked ? 1 : 0, p.drawn ? 1 : 0, p.maskIndex == 0xFF ? std::string() : std::to_string(p.maskIndex), p.position[0], p.position[1], p.position[2],
-						p.radius, p.fade, Csv(p.slices), Csv(p.reason));
+						p.radius, p.fade, Util::CsvField(p.slices), Util::CsvField(p.reason));
 			return out;
 		}
 
@@ -518,7 +512,7 @@ namespace DCLF::Features::Portals::History
 					if (!flags.empty())
 						flags.pop_back();
 					fmt::format_to(it, "{},{},{},{},{},{},{},{},{},{},{:.2f},{:.2f},{:.2f},{:.6f},{:.2f},{:.2f},{}\n", frame.renderFrame, frame.cacheFrame, frame.inputs,
-						row.light, row.type, Csv(row.outcome), row.claims, row.target, row.engineSlice == ~0u ? std::string() : std::to_string(row.engineSlice),
+						row.light, row.type, Util::CsvField(row.outcome), row.claims, row.target, row.engineSlice == ~0u ? std::string() : std::to_string(row.engineSlice),
 						row.cacheSlice, row.mapRadius, row.lookupRadius, row.trackedRadius, row.depthBias, lookup, tracked, flags);
 				}
 			return out;
@@ -564,6 +558,7 @@ namespace DCLF::Features::Portals::History
 			"full portal dump (the walk's portals, occluders, programs and every root's room) at the window's first walk.\n"
 			"Rooms are the graph's room indices (graph.txt), -1 for unbound space or a room not in the graph's list. A scene frame is the game\n"
 			"update's step, a render frame frames.csv's; a context's generation joins a walk to the render frames that drew with it.\n"
+			"The walk runs before its update's step begins, so a walk, a graph description and a bound change carry the step before.\n"
 			"\n"
 			"walks.csv         every main camera walk: the game camera, the rooms its walk reached, its program words.\n"
 			"views.csv         every render frame: the drawn camera against its context's walk (look_past_walk_deg, eye_offset), whether its\n"
@@ -575,8 +570,8 @@ namespace DCLF::Features::Portals::History
 			"graph.txt         the graph's rooms (bound, multibound, cull mode, portals, occluders, lights, children outside the bound),\n"
 			"                  portals with their rooms and shared nodes, DCLF's indexes against the graph's lists, bound changes in the\n"
 			"                  window, and the session's timeline (when the graph, its rooms and portals, and each shadow light came).\n"
-			"lights.csv        every shadow light candidate of every selection (native: its game half): verdict and why, DCLF's walk, the\n"
-			"                  engine's rooms before and after native placed it again, the rooms holding it, slot and mask index. flags:\n"
+			"lights.csv        every shadow light candidate of every selection (game half): verdict and why, DCLF's walk, the\n"
+			"                  engine's rooms before and after CS placed it again, the rooms holding it, slot and mask index. flags:\n"
 			"                  ENGINE-DIFFERS the engine's rooms at the selection are not the walk's; STALE a kept light keeps rooms that\n"
 			"                  are not the walk's after the frame's placement; PLACE-DIFFERS the placement's are not the walk's; NOT-HOLDING\n"
 			"                  no engine room holds the light.\n"
@@ -670,7 +665,10 @@ namespace DCLF::Features::Portals::History
 			if (a_context && !a_r.contexts.contains(a_row.generation)) {
 				if (a_r.contextWords + a_context->programs.size() <= kMaxContextWords) {
 					a_r.contextWords += a_context->programs.size();
-					a_r.contexts.emplace(a_row.generation, std::move(a_context));
+					// Without its graph copy, which is far bigger than the words and not read here.
+					auto held = std::make_shared<::DCLF::Portals::Context>(*a_context);
+					held->graph = nullptr;
+					a_r.contexts.emplace(a_row.generation, std::move(held));
 				} else
 					++a_r.contextsDropped;
 			}
@@ -709,7 +707,7 @@ namespace DCLF::Features::Portals::History
 			timeline.pop_front();
 	}
 
-	void NoteRoots(std::vector<RootRecord> a_roots, const void* a_rooms, const void* a_shared, std::uint64_t a_generation)
+	void NoteRoots(std::vector<RootRecord> a_roots, const void* a_rooms, const void* a_shared)
 	{
 		WithRecording([&](Recording& a_r) {
 			if (a_r.rootsSet)
@@ -718,17 +716,30 @@ namespace DCLF::Features::Portals::History
 			a_r.roots = std::move(a_roots);
 			a_r.rootRooms = a_rooms;
 			a_r.rootShared = a_shared;
-			a_r.rootGeneration = a_generation;
 		});
 	}
 
 	void NoteView(const ViewRow& a_row)
 	{
 		WithRecording([&](Recording& a_r) {
-			if (a_r.views.size() < kMaxFrames)
-				a_r.views.push_back(a_row);
-			else
+			if (a_r.views.size() >= kMaxFrames) {
 				++a_r.dropped;
+				return;
+			}
+			auto& view = a_r.views.emplace_back(a_row);
+			if (!view.drawn)
+				return;
+			if (a_r.contexts.contains(view.generation)) {
+				a_r.contextWords += view.drawn->words.size();
+				return;
+			}
+			// Its roots are not evaluated, so the words are not needed.
+			auto drawn = std::make_shared<::DCLF::Portals::DrawnWalk>();
+			drawn->generation = view.drawn->generation;
+			drawn->reached = view.drawn->reached;
+			drawn->unbound = view.drawn->unbound;
+			drawn->ms = view.drawn->ms;
+			view.drawn = std::move(drawn);
 		});
 	}
 

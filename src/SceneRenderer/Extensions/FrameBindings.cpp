@@ -13,7 +13,6 @@
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/Relocation/Holders.h"
 #include "RenderGraph/RenderGraphRuntime.h"
-#include "RenderGraph/UndeclaredAccess.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "Snapshot/EngineReads.h"
@@ -62,7 +61,6 @@ namespace SceneRenderer::Extensions
 			return false;
 		const auto& buffers = registered[a_buffers];
 		// Only checks the indices exist. The colour passes that read them declare their ids.
-		RenderGraph::UndeclaredAccess::DeclaredIndexScope declared;
 		return buffers.indices(a_out.first(buffers.count));
 	}
 
@@ -78,7 +76,7 @@ namespace SceneRenderer::Extensions
 	{
 		/**
 		 * @brief Every frame texture's graph ids once each, for the colour passes. With a_faces, the reflection faces' ids: a texture's
-		 * own faces ids when it has them (per-epoch views), else its graph ids if it has a view.
+		 * own faces ids when it has them (per-epoch views), else its graph ids if they read it.
 		 */
 		std::vector<std::string_view> GraphIdsOf(bool a_faces)
 		{
@@ -91,7 +89,7 @@ namespace SceneRenderer::Extensions
 			for (const auto& texture : RegisteredFrameTextures())
 				if (a_faces && texture.FacesOwnIds())
 					add(texture.facesGraphResources);
-				else if (!a_faces || texture.view)
+				else if (!a_faces || texture.faces)
 					add(texture.graphResources);
 			return ids;
 		}
@@ -144,7 +142,6 @@ namespace SceneRenderer::Extensions
 				Kept kept;
 				if (a_declared && a_declared->Has(a_id)) {
 					kept.Follow(PublishedResources::VersionedSlotOf(a_id));
-					RenderGraph::UndeclaredAccess::DeclaredIndexScope declaredIndex;
 					if (PublishedResources::ShaderResourceIndex(a_id, kept.answer.index))
 						kept.answer.read = a_id;
 				}
@@ -160,11 +157,8 @@ namespace SceneRenderer::Extensions
 					return found->second.answer.read.empty() ? std::nullopt : std::optional(found->second.answer.index);
 				Kept kept;
 				kept.Follow(PublishedResources::VersionedSlotOf(a_id));
-				{
-					RenderGraph::UndeclaredAccess::DeclaredIndexScope declaredIndex;
-					if (PublishedResources::ShaderResourceIndex(a_id, kept.answer.index))
-						kept.answer.read = a_id;
-				}
+				if (PublishedResources::ShaderResourceIndex(a_id, kept.answer.index))
+					kept.answer.read = a_id;
 				published.insert_or_assign(std::string(a_id), kept);
 				return kept.answer.read.empty() ? std::nullopt : std::optional(kept.answer.index);
 			}
@@ -182,7 +176,6 @@ namespace SceneRenderer::Extensions
 						continue;
 					kept.Follow(PublishedResources::VersionedSlotOf(id));
 					// The graph orders the declared read. Only its index comes from the build.
-					RenderGraph::UndeclaredAccess::DeclaredIndexScope declaredIndex;
 					if (PublishedResources::IsExportOf(a_view, id) && PublishedResources::ShaderResourceIndex(id, kept.answer.index)) {
 						kept.answer.read = id;
 						break;
@@ -340,7 +333,6 @@ namespace SceneRenderer::Extensions
 		// The index of the view just declared, which the commit latches. A versioned slot's index follows its versions, which change
 		// only with a frame revision that records its readers against the new one, so the build's index is no
 		// reference for it. ORG checks those readers' version currency instead.
-		RenderGraph::UndeclaredAccess::DeclaredIndexScope declared;
 		// The head before the index, so a move between the two counts as after the latch.
 		entry.latched->journalAt.store(RenderGraph::Relocation::InPlaceHead(), std::memory_order_relaxed);
 		std::uint32_t latched = UINT32_MAX;
@@ -490,7 +482,7 @@ namespace SceneRenderer::Extensions
 			if (s_log.Note(a_reader, a_register, a_read)) {
 				const auto who = GraphTextureWho(a_reader, a_register, a_name);
 				if (a_read.empty())
-					logger::info("[DCLF] {} reads its D3D11 view", who);
+					logger::info("[DCLF] {} reads the engine's view", who);
 				else
 					logger::info("[DCLF] {} reads the graph resource '{}' (descriptor {})", who, a_read, a_index);
 			}
@@ -530,10 +522,7 @@ namespace SceneRenderer::Extensions
 
 	ID3D11ShaderResourceView* MainViewOf(const FrameTextureEntry& a_texture)
 	{
-		auto* view = a_texture.view ? a_texture.view() : nullptr;
-		if (!view && a_texture.standingView)
-			view = a_texture.standingView();
-		return static_cast<ID3D11ShaderResourceView*>(view);
+		return a_texture.view ? static_cast<ID3D11ShaderResourceView*>(a_texture.view()) : nullptr;
 	}
 
 	std::string_view MainGraphIdOf(const FrameTextureEntry& a_texture)
@@ -577,32 +566,21 @@ namespace SceneRenderer::Extensions
 
 	std::span<const std::string_view> CharacterLightGraphTextureIds()
 	{
-		using Target = RE::RENDER_TARGET;
-		static const auto s_ids = [] {
-			auto ids = EngineTargetIds({ Target::kHDR_DOWNSAMPLE0, Target::kHDR_DOWNSAMPLE1, Target::kHDR_DOWNSAMPLE2, Target::kHDR_DOWNSAMPLE3,
-				Target::kHDR_DOWNSAMPLE4, Target::kHDR_DOWNSAMPLE5, Target::kHDR_DOWNSAMPLE6, Target::kHDR_DOWNSAMPLE7, Target::kHDR_DOWNSAMPLE8,
-				Target::kHDR_DOWNSAMPLE9, Target::kHDR_DOWNSAMPLE10, Target::kHDR_DOWNSAMPLE11, Target::kHDR_DOWNSAMPLE12, Target::kHDR_DOWNSAMPLE13 });
-			// CS's adapted luminance pair, which the post chain draws instead of the engine's last luminance level.
-			for (const auto id : RenderGraph::Engine::ImageSpace::AdaptedLuminanceIds())
-				ids.push_back(id);
-			return ids;
-		}();
-		return s_ids;
+		return RenderGraph::Engine::ImageSpace::AdaptedLuminanceIds();
 	}
 
-	bool AdaptedLuminanceTextureIndex(GraphTextureReader a_reader, std::uint32_t a_register, ID3D11ShaderResourceView* a_view, std::uint32_t& a_index)
+	bool AdaptedLuminanceTextureIndex(GraphTextureReader a_reader, std::uint32_t a_register, std::uint32_t& a_index)
 	{
-		// The faces and colour commits ask about the same view each frame. The chain's pair and the engine's targets change only
-		// at a frame boundary, so the first answer of the frame holds for the rest of it. Render thread.
+		// The passes that read it run before the frame's HDR effect, which writes the pair's other one. So the frame's first answer
+		// holds for the rest of it, also for a commit after the effect was staged. Render thread.
 		static struct
 		{
 			std::uint64_t frame = ~0ull;
-			const ID3D11ShaderResourceView* view = nullptr;
 			std::string_view id;
 		} s_adapted;
 		const auto frame = RenderGraph::Frame::Driver::Current().frame;
-		if (s_adapted.frame != frame || s_adapted.view != a_view)
-			s_adapted = { frame, a_view, RenderGraph::Engine::ImageSpace::AdaptedLuminanceOf(a_view) };
+		if (s_adapted.frame != frame)
+			s_adapted = { frame, RenderGraph::Engine::ImageSpace::AdaptedLuminanceId() };
 		const auto id = s_adapted.id;
 		if (id.empty())
 			return false;
@@ -613,7 +591,7 @@ namespace SceneRenderer::Extensions
 		a_index = *index;
 		static std::array<bool, static_cast<std::size_t>(GraphTextureReader::Count)> s_logged{};
 		if (!std::exchange(s_logged[static_cast<std::size_t>(a_reader)], true))
-			logger::info("[DCLF] {} reads CS's adapted luminance '{}' in place of the engine's target", GraphTextureWho(a_reader, a_register, "character light"), id);
+			logger::info("[DCLF] {} reads the adapted luminance '{}'", GraphTextureWho(a_reader, a_register, "character light"), id);
 		return true;
 	}
 

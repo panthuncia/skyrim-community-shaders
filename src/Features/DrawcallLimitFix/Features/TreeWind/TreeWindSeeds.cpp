@@ -1,5 +1,5 @@
 // Tree wind's seeds: a frame row set of the listed trees' nodes as the frame's start had them, two rows per tree slot.
-// Read on the render thread at frame start, sent by FrameValues' producer, and read by TreeWindCS through the depth commit's frame row.
+// Read on the game thread, in the game half, sent by FrameValues' producer, and read by TreeWindCS through the depth commit's frame row.
 
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWind.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindScene.h"
@@ -15,7 +15,8 @@
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "Utils/Zones.h"
 
-#include <atomic>
+#include <ORGModuleServices/Async/PublishedValue.h>
+
 #include <cstring>
 #include <memory>
 #include <utility>
@@ -25,27 +26,6 @@ namespace DCLF::Features::TreeWind
 {
 	namespace
 	{
-		float SeedNodeFloat(const void* a_node, std::size_t a_offset)
-		{
-			return *reinterpret_cast<const float*>(static_cast<const std::byte*>(a_node) + a_offset);
-		}
-
-		// FUN_14147d640(node): the node's object (+0x118, via vfunc 0x30). FUN_140437e50 takes a tree into the near list when
-		// object+0x128 -> +0x18 -> int at +0x10 == 1.
-		REL::Relocation<std::uintptr_t (*)(const void*)> treeObjectOf{ REL::Offset(Address::kTreeFirstMultiBound) };
-
-		bool NearListSelectable(const void* a_node)
-		{
-			const std::uintptr_t object = treeObjectOf(a_node);
-			if (!object)
-				return false;
-			const auto first = *reinterpret_cast<const std::uintptr_t*>(object + 0x128);
-			if (!first)
-				return false;
-			const auto second = *reinterpret_cast<const std::uintptr_t*>(first + 0x18);
-			return second && *reinterpret_cast<const std::int32_t*>(second + 0x10) == 1;
-		}
-
 		/** @brief A BSLeafAnimNode's or BSTreeNode's static row into a_out. */
 		void TreeStaticOfNode(const void* a_node, TreeStatic& a_out)
 		{
@@ -53,26 +33,25 @@ namespace DCLF::Features::TreeWind
 			const void* node = a_node;
 			const auto* bytes = static_cast<const std::byte*>(node);
 			std::memcpy(a_out.position, bytes + 0xA0, sizeof(a_out.position));
-			a_out.leafFrequency = SeedNodeFloat(node, 0x160);
-			a_out.timer = SeedNodeFloat(node, 0x164);
-			// The engine's SetupGeometry writes +0x168 on the render thread when it draws the tree itself. An aligned float under a held
-			// node: a read racing it gets the old value or the new.
-			a_out.previousTimer = SeedNodeFloat(node, 0x168);
-			a_out.amplitude = SeedNodeFloat(node, 0x15c);
+			a_out.leafFrequency = Engine::At<const float>(node, 0x160);
+			a_out.timer = Engine::At<const float>(node, 0x164);
+			// SetupGeometry writes it when the engine draws the tree itself.
+			a_out.previousTimer = Engine::At<const float>(node, 0x168);
+			a_out.amplitude = Engine::At<const float>(node, 0x15c);
 			// Only a tree form's reference (+0xF8, base form +0x40) loads through QueuedTree, which alone puts nodes on the tree manager's
 			// lists. Other forms can use the same models. The engine never advances those nodes, and their forms end before +0xB0, so a read
 			// there would return another allocation's bytes as the sway's size.
 			// The manager picks the list by exact class. A BSTreeNode goes on the tree list and is advanced only in the near loop, when
 			// its form has bones (+0xB8); the near list's count cap is not replicated. A BSLeafAnimNode goes on the animation list. The
-			// engine also wants it accumulated by the last main cull, which nothing sets on a tree, so its clock runs while hidden
-			// too: that only shifts its phase. A node not advanced keeps its clock and amplitude.
+			// engine also wants either one seen by the last main cull, whose results nothing sets on a tree, so its clock runs while
+			// hidden too: that only shifts its phase. A node not advanced keeps its clock and amplitude.
 			const auto* holder = *reinterpret_cast<const std::byte* const*>(bytes + 0xF8);
 			const auto* form = holder ? *reinterpret_cast<const RE::TESForm* const*>(holder + 0x40) : nullptr;
 			if (!form || form->GetFormType() != RE::FormType::Tree)
 				return;
 			const auto* tree = reinterpret_cast<const std::byte*>(form);
 			if (Engine::RttiIs(node, "BSTreeNode"))
-				a_out.animated = *reinterpret_cast<const void* const*>(tree + 0xB8) && NearListSelectable(node) ? 1u : 0u;
+				a_out.animated = *reinterpret_cast<const void* const*>(tree + 0xB8) ? 1u : 0u;
 			else
 				a_out.animated = Engine::RttiIs(node, "BSLeafAnimNode") ? 1u : 0u;
 			if (a_out.animated)
@@ -97,7 +76,7 @@ namespace DCLF::Features::TreeWind
 		// The producers' too, for StillListings.
 		std::vector<std::uint32_t> still;
 		bool stillChanged = false;
-		std::atomic<std::shared_ptr<const std::vector<std::uint32_t>>> stillShared;
+		org::async::PublishedValue<const std::vector<std::uint32_t>> stillShared;
 
 		/**
 		 * Game half, every ticket's start: the seeds the installed publications asked for (the component's listings: FrameView). The
@@ -107,7 +86,6 @@ namespace DCLF::Features::TreeWind
 		{
 			const Engine::LiveReads::HookScope hook;
 			FrameGlobals::Scope scope(a_start.globals);
-			// Read here, not by the producer, because the near-list test reads a cull result that this frame's culls write.
 			for (const auto& seed : Scene::FrameView::Get().TakeComponentSeeds(ComponentId())) {
 				if (!seed.node)
 					continue;
@@ -163,7 +141,7 @@ namespace DCLF::Features::TreeWind
 		{
 			a_producer.Send(seeds);
 			if (std::exchange(stillChanged, false))
-				stillShared.store(std::make_shared<const std::vector<std::uint32_t>>(still), std::memory_order_release);
+				stillShared.Publish(std::make_shared<const std::vector<std::uint32_t>>(still));
 		}
 	}
 
@@ -175,7 +153,7 @@ namespace DCLF::Features::TreeWind
 											  } });
 	}
 
-	std::shared_ptr<const std::vector<std::uint32_t>> StillListings() { return stillShared.load(std::memory_order_acquire); }
+	std::shared_ptr<const std::vector<std::uint32_t>> StillListings() { return stillShared.Load(); }
 
 	std::uint32_t SeedsIndex()
 	{

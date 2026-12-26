@@ -32,7 +32,7 @@ namespace RenderGraph::Engine::ImageSpace
 	/** @brief The world steps' build for a key. Part 0 is the scopes' client, part 1 the water blend's, whose rows follow the scopes'. */
 	struct WorldBuild : StepBuild<WorldKey, 2>
 	{
-		std::uint32_t saoLevels = 0, contrastLevel = 0, width = 0, height = 0;
+		std::uint32_t saoLevels = 0, contrastLevel = 0;
 	};
 
 	struct WorldSteps
@@ -85,7 +85,7 @@ namespace RenderGraph::Engine::ImageSpace
 	*/
 	void DeclareKept(OwnedTarget& a_out, std::string_view a_name, Frame::Dependencies a_dependencies, KeptDescFn a_desc);
 
-	/** @brief Setup. A kept texture like an engine target. The engine makes its targets once a session (Q4), with the display size. */
+	/** @brief Setup. A kept texture like an engine target. */
 	void DeclareKept(OwnedTarget& a_out, RE::RENDER_TARGET a_like, std::string_view a_name);
 
 	/** @brief A kept texture like an engine target: its extent in the registration being built. */

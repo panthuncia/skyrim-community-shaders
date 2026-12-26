@@ -109,7 +109,7 @@ def push_bytes(dxc, dxil):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("shaders", nargs="*", help="Shader paths, repo-relative or absolute (default: the sample and DiffuseIBLCS)")
+    parser.add_argument("shaders", nargs="*", help="Shader paths, repo-relative or absolute (default: DEFAULT_SHADERS, the samples and two features)")
     parser.add_argument("--dxc", help="dxc.exe (default: the Vulkan SDK's)")
     parser.add_argument("--spirv-val", help="spirv-val.exe (default: beside dxc.exe, when present)")
     parser.add_argument("--shader-check", help="shader-check.exe (default: build/shader-check, when built; see tools/shader-check/CMakeLists.txt)")
@@ -160,7 +160,8 @@ def main():
                 print(f"  push block: {size} bytes, over the {MAX_PUSH_BYTES}-byte limit")
             else:
                 print(f"  push block: {size} bytes")
-            ok = 0 < size <= MAX_PUSH_BYTES
+            # The default shaders all have a block, so none there means the reflection text is no longer read right.
+            ok = size <= MAX_PUSH_BYTES and (size > 0 or bool(args.shaders))
         failed += 0 if ok else 1
 
     if not shader_check:

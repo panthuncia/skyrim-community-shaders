@@ -198,7 +198,7 @@ struct PerformanceOverlay : OverlayFeature
 	// ============================================================================
 	// A/B TESTING FUNCTIONS
 	// ============================================================================
-	void DrawABTestSection(const std::vector<DrawCallRow>& a_rows);
+	void DrawABTestSection();
 	void DrawABTestResultsTable();
 	void DrawABTestStatisticalValidity(const Menu::ThemeSettings& theme, const ABTestAggregator& aggregator) const;
 	void ConvertABTestResultsToRows(const std::vector<AggregatedDrawCallStats>& results, std::vector<DrawCallRow>& rows) const;
@@ -213,7 +213,7 @@ struct PerformanceOverlay : OverlayFeature
 	DrawCallLegends BuildDrawCallLegends(const Menu::ThemeSettings& theme) const;
 	std::vector<ColumnConfig> BuildDrawCallTableColumns(const Menu::ThemeSettings& theme, const DrawCallLegends& legends, bool anyTestData);
 	/** @brief A row of draws per view of the scene, then the frame time's summary rows. a_timePasses times every pass on the GPU. */
-	std::pair<std::vector<DrawCallRow>, std::vector<DrawCallRow>> BuildDrawCallRows(bool a_timePasses) const;
+	std::pair<std::vector<DrawCallRow>, std::vector<DrawCallRow>> BuildDrawCallRows(bool a_timePasses, float a_frameTimeMs) const;
 
 	/** @brief Keeps the frame times of an A/B test's variant B while it runs, for the table's test column. */
 	void UpdateTestData();
@@ -253,8 +253,6 @@ struct PerformanceOverlay : OverlayFeature
 		/// Seconds the FSR-FG presented-frame counter has not advanced. A swapchain recreate stops
 		/// it permanently, and holding the last derived rate then reports a stale figure forever.
 		float presentedStalledSeconds = 0.0f;
-		float presentedAccum = 0.0f;
-		float presentedElapsed = 0.0f;
 		float postFGSmoothFps = 0.0f;
 		float postFGSmoothFrameTimeMs = 0.0f;
 
@@ -275,8 +273,7 @@ struct PerformanceOverlay : OverlayFeature
 		LARGE_INTEGER overlayTimingFrequency = { 0 };
 		LARGE_INTEGER lastUpdateTime = { 0 };
 
-		// The frame time graph's range
-		float smoothedMinFrameTime = 0.0f;
+		// The frame time graph's top
 		float smoothedMaxFrameTime = 50.0f;
 		// The update and input graphs' tops, as the frame time graph's: up at once, down slowly.
 		float updateGraphMax = 50.0f;
@@ -297,6 +294,8 @@ struct PerformanceOverlay : OverlayFeature
 			double presentMs = 0.0;
 			std::uint32_t presents = 0;
 			float maxPresentMs = 0.0f;
+			double postFGMs = 0.0;  // the time with frame generation on, and the frames it presented
+			double postFGPresents = 0.0;
 			std::uint32_t renders = 0;  // render-thread frames (UpdateMetrics calls)
 			double waitMs = 0.0;        // the presenting thread blocked on the GPU or the display
 			double renderCpuMs = 0.0;
@@ -345,9 +344,7 @@ struct PerformanceOverlay : OverlayFeature
 		static constexpr float kFrameTimeGoodThreshold = 2.0f;            // ms - Good performance threshold
 		static constexpr float kFrameTimeWarningThreshold = 5.0f;         // ms - Warning performance threshold
 		static constexpr float kPercentDisplayThreshold = 0.01f;          // Minimum percent difference to display
-		static constexpr float kGraphSpreadMultiplier = 2.0f;             // Standard deviation multiplier for graph range
 		static constexpr float kGraphMinSpread = 2.0f;                    // ms - Minimum graph spread
-		static constexpr float kGraphMaxSpread = 20.0f;                   // ms - Maximum graph spread
 		static constexpr float kGraphMaxRangeMs = 100.0f;                 // ms - The frame time graph's highest top
 		static constexpr float kUpdateGraphMaxRangeMs = 250.0f;           // ms - The update graph's highest top: a long update shows whole
 		static constexpr float kInputGraphMinRange = 125.0f;              // events/s - The input graph's lowest top
@@ -358,7 +355,6 @@ struct PerformanceOverlay : OverlayFeature
 		static constexpr float kDrawCallsTestTableWidth = 620.0f;         // pixels - Classic content width while the table shows test columns
 		static constexpr ImVec2 kClassicWindowPadding = { 10.0f, 8.0f };  // pixels - Classic window padding
 		static constexpr ImVec2 kClassicCellPadding = { 6.0f, 2.0f };     // pixels - Classic draw calls table cell padding
-		static constexpr float kDefaultFrameTimeMs = 16.67f;              // ms - Default frame time (60 FPS)
 		static constexpr int kMinFrameHistorySize = 120;                  // 2s @ 60fps, 0.5s @ 240fps
 		static constexpr int kMaxFrameHistorySize = 1800;                 // 30s @ 60fps, 7.5s @ 240fps
 		static constexpr float kMinTargetFPS = 30.0f;                     // Target FPS slider range
