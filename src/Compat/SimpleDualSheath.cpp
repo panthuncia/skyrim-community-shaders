@@ -3,6 +3,7 @@
 #include "Compat/Compat.h"
 #include "EnginePorts/MainTick.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
+#include "Snapshot/Holders.h"
 
 #include <mutex>
 #include <unordered_map>
@@ -21,7 +22,7 @@ namespace Compat::SimpleDualSheath
 		constexpr std::uint32_t kTicksHeld = 300;
 		struct Reported
 		{
-			RE::NiPointer<RE::NiAVObject> object;
+			RE::NiPointer<RE::NiAVObject> object;  // holder: SimpleDualSheath.Reported
 			bool hidden = false;
 			std::uint32_t ticks = 0;
 		};
@@ -29,6 +30,10 @@ namespace Compat::SimpleDualSheath
 		// Never destroyed: nothing may release engine objects while the process is torn down.
 		auto& g_reported = *new std::unordered_map<const RE::NiAVObject*, Reported>;
 		std::uint64_t g_shows = 0;
+
+		[[maybe_unused]] const bool g_holder = Snapshot::Holders::Register({ .name = "SimpleDualSheath.Reported", .bound = Snapshot::Holders::Bound::Record, .side = Snapshot::Holders::Side::Any, .count = [] {
+			const std::scoped_lock lock(g_lock);
+			return Snapshot::Holders::Count{ .items = g_reported.size() }; }, .holds = "a child attached hidden, until it is shown or its watch ends" });
 
 		void Note(RE::NiAVObject* a_object, bool a_hidden)
 		{
