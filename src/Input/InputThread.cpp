@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <deque>
+#include <utility>
 #include <vector>
 
 namespace Input::Thread
@@ -119,6 +120,7 @@ namespace Input::Thread
 			double injectCarryX = 0.0, injectCarryY = 0.0;
 			XInputGetState_t getState = nullptr;
 			int pad = -1;
+			int nextPadSlot = 0;
 			std::int64_t lastPadPoll = 0, lastPadScan = 0, lastCheck = 0, lastClipCheck = 0, lastStep = 0;
 			std::deque<std::int64_t> losses;
 			bool loggedFallback = false;
@@ -225,17 +227,15 @@ namespace Input::Thread
 			if (!a_worker.getState)
 				return;
 			if (a_worker.pad < 0) {
-				// XInput's read of an empty slot is slow: look for a pad once a second.
-				if (a_now - a_worker.lastPadScan < static_cast<std::int64_t>(Frequency()))
+				// XInput's read of an empty slot is slow and the mouse waits for it: look at one slot at a time, at all of them in a second.
+				if (a_now - a_worker.lastPadScan < static_cast<std::int64_t>(Frequency() / XUSER_MAX_COUNT))
 					return;
 				a_worker.lastPadScan = a_now;
-				for (int i = 0; i < XUSER_MAX_COUNT && a_worker.pad < 0; ++i) {
-					XINPUT_STATE state{};
-					if (a_worker.getState(i, &state) == ERROR_SUCCESS)
-						a_worker.pad = i;
-				}
-				if (a_worker.pad < 0)
+				const int slot = std::exchange(a_worker.nextPadSlot, (a_worker.nextPadSlot + 1) % static_cast<int>(XUSER_MAX_COUNT));
+				XINPUT_STATE state{};
+				if (a_worker.getState(slot, &state) != ERROR_SUCCESS)
 					return;
+				a_worker.pad = slot;
 			}
 			if (a_now - a_worker.lastPadPoll < static_cast<std::int64_t>(Frequency() / 1000.0))
 				return;
