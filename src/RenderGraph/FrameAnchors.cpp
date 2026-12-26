@@ -398,23 +398,6 @@ namespace FrameAnchors
 
 		std::uint32_t EpochOfDeclared(std::uint32_t a_declared) { return RenderGraphRuntime::EpochOf(declaredInfo[a_declared].segment); }
 
-		/** @brief A client's part of a key, whether it is present and which rows. */
-		std::pair<bool, std::array<std::uint64_t, 4>> KeyPart(const BuildKey* a_key, const ClientDesc& a_client, std::size_t a_hint)
-		{
-			const auto& own = a_client.passRows;
-			if (!a_key || a_key->all)
-				return { true, own };
-			const auto* client = a_key->Find(&a_client, a_hint);
-			if (!client)
-				return { true, own };
-			if (!client->present)
-				return { false, {} };
-			std::array<std::uint64_t, 4> rows{};
-			for (std::size_t w = 0; w < rows.size(); ++w)
-				rows[w] = own[w] & client->rows[w];
-			return { true, rows };
-		}
-
 		/** @brief Text listing what one key has that the other lacks. Empty when equal. */
 		std::string DiffKeys(const BuildKey* a_before, const BuildKey* a_after, const std::vector<std::shared_ptr<const ClientDesc>>& a_clients)
 		{
@@ -443,30 +426,6 @@ namespace FrameAnchors
 			if (!dropped.empty())
 				text += fmt::format("{}absent now: {}", text.empty() ? "" : "; ", dropped);
 			return text;
-		}
-
-		/** @brief Whether every pass a_inner has present is present in a_outer too, over a_clients. */
-		bool KeyCovers(const BuildKey* a_outer, const BuildKey* a_inner, const std::vector<std::shared_ptr<const ClientDesc>>& a_clients)
-		{
-			for (std::size_t i = 0; i < a_clients.size(); ++i) {
-				const auto& client = a_clients[i];
-				const auto [outerOn, outerRows] = KeyPart(a_outer, *client, i);
-				const auto [innerOn, innerRows] = KeyPart(a_inner, *client, i);
-				if (innerOn && !outerOn)
-					return false;
-				for (std::size_t w = 0; w < 4; ++w)
-					if (innerRows[w] & ~outerRows[w])
-						return false;
-			}
-			return true;
-		}
-
-		/** @brief Whether a key includes passes only because it predates their client's registration. */
-		bool KeyProvisional(const BuildKey* a_key, const std::vector<std::shared_ptr<const ClientDesc>>& a_clients)
-		{
-			if (!a_key || a_key->all)
-				return true;
-			return std::ranges::any_of(a_clients, [&](const auto& a_client) { return !a_key->Find(a_client.get()); });
 		}
 
 		State& Anchors()

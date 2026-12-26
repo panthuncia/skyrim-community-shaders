@@ -55,6 +55,8 @@ dclf_test(DclfHiddenSweepTests HiddenSweepTests.cpp)
 dclf_test(LightAttachGateTests LightAttachGateTests.cpp)
 dclf_test(DclfPushStackTests PushStackTests.cpp)
 dclf_test(DclfIndexContentsTests IndexContentsTests.cpp)
+# When a stage's build key asks for a build.
+dclf_test(BuildKeyTests BuildKeyTests.cpp)
 dclf_test(DclfChangeOrderTests ChangeOrderTests.cpp)
 dclf_test(CameraAnglesTests CameraAnglesTests.cpp)
 if(WIN32)
