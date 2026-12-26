@@ -218,7 +218,7 @@ void UnifiedWater::DrawDebugSection()
 	}
 
 	if (Util::Button(T(TKEY("regenerate_caches"), "Regenerate Caches")) && IsWaterDataReady())
-		waterCache->RegenerateCaches();
+		waterCache->RegenerateCaches(false);
 }
 
 void UnifiedWater::DrawOverlay()
@@ -334,7 +334,7 @@ void UnifiedWater::DataLoaded()
 		fail("Flowmap initialization failed");
 		return;
 	}
-	const bool cachesStarted = loadOrderChanged ? loadedWaterCache->RegenerateCaches() : loadedWaterCache->LoadOrGenerateCaches();
+	const bool cachesStarted = loadOrderChanged ? loadedWaterCache->RegenerateCaches(true) : loadedWaterCache->LoadOrGenerateCaches();
 	const auto updateBuildProgress = [&] {
 		CacheBuildState build;
 		build.running = loadedWaterCache->IsBuildRunning();
@@ -376,16 +376,10 @@ RE::BSEventNotifyControl UnifiedWater::MenuOpenCloseEventHandler::ProcessEvent(c
 	auto& singleton = globals::features::unifiedWater;
 
 	// The sink runs on the UI pump's thread (the UI job in play), beside the game thread's update and its jobs. It only records the
-	// map menu; the snapshot capture sets the LOD root's cull flag from it once per update (Capture). Without snapshots (VR) the
-	// sink sets it, as nothing else would until the next cell change.
-	const bool loadingClosed = event->menuName == RE::LoadingMenu::MENU_NAME && !event->opening;
-	const bool mapMenu = event->menuName == RE::MapMenu::MENU_NAME;
+	// map menu; the snapshot capture sets the LOD root's cull flag from it once per update (Capture).
 	// The world map renders exterior LOD even while the player is in an interior
-	if (mapMenu)
+	if (event->menuName == RE::MapMenu::MENU_NAME)
 		singleton.mapMenuOpen.store(event->opening, std::memory_order_release);
-	// Some interiors keep exterior state alive until after the load screen closes
-	if ((loadingClosed || mapMenu) && REL::Module::IsVR())
-		singleton.UpdateWaterLODCull();
 
 	return RE::BSEventNotifyControl::kContinue;
 }

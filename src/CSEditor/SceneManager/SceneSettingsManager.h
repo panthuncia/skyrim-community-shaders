@@ -551,7 +551,7 @@ public:
 		float currentWeatherPct = 0.0f;
 		float gameHour = 12.0f;  // the calendar's hour, else the sky's, in [0, 24) (GetCurrentGameHour)
 		std::array<float, kPeriodCount> periodStarts{};
-		std::vector<LocationTarget> locationTargets;  // the resolver's key-only chain (GetCurrentLocationTargetKeys)
+		std::shared_ptr<const std::vector<LocationTarget>> locationTargets;  // the resolver's key-only chain (GetCurrentLocationTargetKeys), set with hasPlayerCell
 
 		bool operator==(const ContextBlock&) const = default;
 	};

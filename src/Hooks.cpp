@@ -194,8 +194,8 @@ struct BSShader_LoadShaders
 		// The shadow, occlusion and refraction techniques DCLF composes, which the engine never loads (ShaderPrograms::PrecompileDerivedStages).
 		if (shader->shaderType.get() == RE::BSShader::Type::Utility)
 			DrawcallLimitFix::PrecompileDerivedStages(*shader);
-		if ((shaderCache->IsDiskCache() && !shaderCache->backgroundCompilation) || shaderCache->IsDump()) {
-			if (shaderCache->IsDiskCache() && !shaderCache->backgroundCompilation) {
+		if (csPrecompiles || shaderCache->IsDump()) {
+			if (csPrecompiles) {
 				Feature::ForEachLoadedFeature("GenerateShaderPermutations", [shader](Feature* feature) {
 					feature->GenerateShaderPermutations(shader);
 				});
@@ -390,6 +390,7 @@ struct IDXGISwapChain_Present
 
 		ZoneScopedN("CS.Present");
 		const Snapshot::EngineReads::RenderHalfScope half(Snapshot::EngineReads::Half::FrameEnd);
+#ifdef TRACY_ENABLE
 		{
 			// Instrumentation: the render thread's CPU time over the last Present-to-Present period (its thread cycles at the TSC's
 			// rate against the wall clock), plotted for Tracy. Less than the period means the thread slept or waited in it.
@@ -403,13 +404,14 @@ struct IDXGISwapChain_Present
 			QueryPerformanceCounter(&qpc);
 			QueryPerformanceFrequency(&freq);
 			if (lastTsc && tsc > lastTsc) {
-				[[maybe_unused]] const double wallMs = static_cast<double>(qpc.QuadPart - lastQpc.QuadPart) * 1000.0 / static_cast<double>(freq.QuadPart);
+				const double wallMs = static_cast<double>(qpc.QuadPart - lastQpc.QuadPart) * 1000.0 / static_cast<double>(freq.QuadPart);
 				TracyPlot("CS.RenderThread.CpuMs", wallMs * static_cast<double>(cycles - lastCycles) / static_cast<double>(tsc - lastTsc));
 			}
 			lastCycles = cycles;
 			lastTsc = tsc;
 			lastQpc = qpc;
 		}
+#endif
 		{
 			ZoneScopedN("CS.Present.Begin");
 			GpuTimingSource::OnPresent();
@@ -544,39 +546,6 @@ struct IDXGISwapChain_Present
 		{
 			ZoneScopedN("CS.Present.Metrics");
 			globals::features::performanceOverlay.UpdateMetrics();
-		}
-
-		// Ground-truth present rate. The overlay's numbers only exist while it is being drawn, so
-		// when the question is "why does the frame rate never exceed the refresh rate" there was
-		// nothing measured anywhere. This counts real presents through the hook, which is the
-		// rendered rate; multiply by the frame-generation multiplier for the displayed rate.
-		if (presentSucceeded) {
-			using clock = std::chrono::steady_clock;
-			static clock::time_point s_rateStart = clock::now();
-			static uint32_t s_rateFrames = 0u;
-			static std::uint64_t s_rateSnapshot = Snapshot::CurrentId();
-			++s_rateFrames;
-			const auto now = clock::now();
-			const double elapsed = std::chrono::duration<double>(now - s_rateStart).count();
-			if (elapsed >= 5.0) {
-				auto& up = globals::features::upscaling;
-				const uint32_t mult = streamline->GetFrameGenerationMultiplier();
-				const double rendered = double(s_rateFrames) / elapsed;
-				// Game updates: snapshot ids are one per update, so the id's advance counts the dropped ones too.
-				const std::uint64_t snapshot = Snapshot::CurrentId();
-				const double updates = double(snapshot - std::exchange(s_rateSnapshot, snapshot)) / elapsed;
-				// Report the generation multiplier, do not multiply by it. DLSSGState's
-				// numFramesActuallyPresented is a per-query count that alternates 1/2, so folding it
-				// into a "displayed" figure produced readings that looked like frame generation had
-				// stopped when it had not.
-				logger::info("[Perf] rendered {:.1f} fps | game {:.1f} updates/s | lastGenMultiplier={} | fg={} method={} syncInterval={}",
-					rendered, updates, mult,
-					up.IsFrameGenerationActive() ? "on" : "off",
-					up.GetFrameGenMethod() == Upscaling::FrameGenMethod::kDLSSG ? "DLSS-G" : "FSR-FG",
-					SyncInterval);
-				s_rateStart = now;
-				s_rateFrames = 0u;
-			}
 		}
 
 		// After Present (upstream #2354): frameCount and every feature's Reset (DCLF's EndFrame among them) belong to the frame just presented.
@@ -1281,7 +1250,7 @@ namespace Hooks
 		logger::info("Hooking WndProcHandler");
 		stl::write_thunk_call<RegisterClassA_Hook, 6>(REL::VariantID(75591, 77226, 0xDC4B90).address() + REL::VariantOffset(0x8E, 0x15C, 0x99).offset());
 		// The call is at +0xA5 on AE 1.6.1170 and 1.7.104 (where the function it calls has a new Address Library id, 524254).
-		if (!REL::Module::IsVR() && Util::Runtime::Gate("native window resize request", Util::Runtime::kAll)) {
+		if (Util::Runtime::Gate("native window resize request", Util::Runtime::kAll)) {
 			logger::info("Hooking WindowProc's window resize request (native: a snapshot event)");
 			stl::write_thunk_call<WindowProc_RequestWindowResize>(REL::RelocationID(35635, 36649).address() + REL::Relocate(0xA1, 0xA5));
 		}

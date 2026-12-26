@@ -16,5 +16,3 @@ shadertoolsconfig.json
 
 # OMS pass shaders, copied from the ORGModuleServices checkout at configure time (cmake/RenderGraph.cmake).
 /package/Shaders/ORGModuleServices/
-# Old copies of ORG's built-in shaders, from before they moved to ORGModuleServices.
-/package/Shaders/OpenRenderGraph/

@@ -160,28 +160,26 @@ void AdvancedSettingsRenderer::RenderSimulationSection()
 	}
 
 	namespace Presentation = Snapshot::PresentationClock;
-	const bool native = Presentation::Available();
+	const bool available = Presentation::Available();
 	{
-		const Util::DisableGuard disable(!native || Presentation::Overridden());
+		const Util::DisableGuard disable(!available || Presentation::Overridden());
 		bool interpolate = Presentation::Overridden() ? Presentation::Effective() : Presentation::Setting();
 		if (ImGui::Checkbox(T("menu.advanced.motion_interpolation", "Motion Interpolation"), &interpolate))
 			Presentation::SetSetting(interpolate);
 		Util::SettingHint(T("menu.advanced.motion_interpolation_hint",
-			"Native renderer only. Moves things smoothly between game updates: each frame shows the camera, your character, other "
+			"Moves things smoothly between game updates: each frame shows the camera, your character, other "
 			"characters, physics objects, lights, grass bending and scrolling textures blended between their last two updates, instead "
 			"of jumping at each update. The cost is a small delay: your character and the camera's position are shown one game update "
 			"late, and other characters and physics one NPC simulation step late. Mouse and gamepad look stay immediate."));
 	}
-	if (!native)
-		ImGui::TextDisabled("%s", T("menu.advanced.motion_interpolation_native_only", "Needs the native renderer."));
+	if (!available)
+		ImGui::TextDisabled("%s", T("menu.advanced.simulation_lockstep_hint", "Off while Multithreaded engine is off (Graphics API)."));
 	else if (Presentation::Overridden())
 		ImGui::TextDisabled("%s", T("menu.advanced.motion_interpolation_overridden", "Set by CS_MOTION_INTERP for this session."));
 
 	if (Util::DebugSection section; section) {
-		if (!native) {
-			ImGui::TextDisabled("%s", T("menu.advanced.motion_debug_native_only", "Motion interpolation runs with the native renderer only."));
+		if (!available)
 			return;
-		}
 		ImGui::Text(T("menu.advanced.motion_debug_state", "Blending now: %s, clock resets: %llu"),
 			Presentation::Active() ? T("menu.advanced.motion_debug_yes", "yes") : T("menu.advanced.motion_debug_no", "no (off, paused, a menu or a cut)"),
 			static_cast<unsigned long long>(Presentation::Resets()));
@@ -519,7 +517,7 @@ void AdvancedSettingsRenderer::RenderTestingSection()
 			RenderGraphMemory::OpenWindow();
 		if (auto _tt = Util::HoverTooltipWrapper())
 			ImGui::TextUnformatted(T("menu.advanced.vram_attribution_tooltip",
-				"Every D3D11 and render graph resource with its owner and size, by owner, source or heap, reconciled against the driver's "
+				"Every render graph resource with its owner and size, by owner, source or heap, reconciled against the driver's "
 				"heap usage."));
 		ImGui::SameLine();
 		if (Util::Button(T("menu.advanced.vram_dump", "Dump VRAM Attribution"))) {

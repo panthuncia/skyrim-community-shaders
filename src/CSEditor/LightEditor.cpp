@@ -74,7 +74,6 @@ namespace
 	{
 		org::async::PublishedValue<const SceneLights> newest;
 		std::atomic<bool> wanted{ false };  // the editor is open
-		std::atomic<bool> queued{ false };  // a copy is on its way
 	};
 
 	SceneLightList& SceneLightsKept()
@@ -146,20 +145,17 @@ namespace
 			for (const auto& light : runtime.activeShadowLights)
 				CopySceneLight(light.get(), copy->lights);
 		}
-		kept.queued.store(false);
 		kept.newest.Publish(std::move(copy));
 		// The editor may have closed since.
 		if (!kept.wanted.load())
 			kept.newest.Publish(nullptr);
 	}
 
-	/** @brief Menu thread, each editor frame: the newest copy, null before the first, with another one asked for. */
+	/** @brief Menu thread, each editor frame: the newest copy, null before the first. The game's ticks keep making them. */
 	std::shared_ptr<const SceneLights> TakeSceneLights()
 	{
 		auto& kept = SceneLightsKept();
 		kept.wanted.store(true);
-		if (const auto* tasks = SKSE::GetTaskInterface(); tasks && !kept.queued.exchange(true))
-			tasks->AddTask(&CopySceneLights);
 		return kept.newest.Load();
 	}
 
@@ -218,6 +214,12 @@ namespace
 				refr->Enable(false);
 		});
 	}
+}
+
+void LightEditor::CopySceneLightsIfWanted()
+{
+	if (SceneLightsKept().wanted.load())
+		CopySceneLights();
 }
 
 void LightEditor::ReleaseSceneLights()

@@ -28,6 +28,9 @@ struct LightEditor : ExternalTool
 	/** @brief Gather all active scene lights into the internal list for display and editing. */
 	void GatherLights();
 
+	/** @brief Main thread, at a tick with no engine jobs beside it: copies the scene's lights for the open editor. */
+	static void CopySceneLightsIfWanted();
+
 	/** @brief The editor closed: lets go of the scene's lights it kept for the list. */
 	static void ReleaseSceneLights();
 

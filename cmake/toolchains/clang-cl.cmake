@@ -4,7 +4,7 @@
 #
 # CS_LLVM_DIR (environment) names an LLVM folder, the one holding bin/, to use instead of searching.
 
-# CommonLib's prebuilt bundle and csbuild's Linux compiler have this version too.
+# CommonLib's prebuilt bundle has this version too.
 set(CS_LLVM_MAJOR 22)
 
 # CMake reads this file again for every compiler check, and a child process keeps the answer in its environment.

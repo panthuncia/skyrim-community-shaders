@@ -21,7 +21,6 @@ using json = nlohmann::json;
 #include <FeatureBuffer.h>
 
 #include <Hooks.h>
-#include <mutex>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -267,7 +266,6 @@ public:
 	/** @brief Loads the active theme preset from the menu settings. */
 	void LoadTheme();
 	/** @brief No-op kept for backward compatibility; theme is now saved with user settings. */
-	void SaveTheme();
 
 	/**
 	 * @brief Sets the global log level and flushes on that level.

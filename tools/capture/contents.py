@@ -486,11 +486,17 @@ class Drawn:
 NO_DRAW = 0xFFFFFFFF
 
 
-def drawn_at(capture, x, y):
-    """The object, mesh and draw at a pixel of the screenshot, from the object picture (mesh/README.txt describes it)."""
+def need_mesh(capture):
+    """mesh/frame.json, or a failure with the manifest's reason."""
     frame = capture.json("mesh/frame.json", {})
     if not frame:
         raise CaptureError(f"{capture.path} has no mesh/ ({capture.manifest.get('sections', {}).get('mesh/meshes.tsv', 'the capture is from a version without it')})")
+    return frame
+
+
+def drawn_at(capture, x, y):
+    """The object, mesh and draw at a pixel of the screenshot, from the object picture (mesh/README.txt describes it)."""
+    frame = need_mesh(capture)
     if "mesh/object-picture.bin" not in capture:
         raise CaptureError(f"there is no object picture ({frame.get('picture')})")
     picture = frame["picture"]

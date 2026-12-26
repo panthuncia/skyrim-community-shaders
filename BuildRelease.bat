@@ -83,15 +83,6 @@ if errorlevel 1 (
 )
 if NOT "%SKIP_CONFIGURE%" == "1" goto :configure
 
-rem A warm build configured before DXVK existed has no DLL staging rule. Refresh
-rem it once after build-dxvk.ps1 produces the runtime.
-if not exist "extern\dxvk\build\src\d3d11\dxvk_d3d11.dll" goto :build
-findstr /s /m /c:"stage-dxvk-dlls.ps1" "build\%configpreset%\*.ninja" "build\%configpreset%\cmake_install.cmake" >nul 2>&1
-if errorlevel 1 (
-    echo DXVK was built after the last configure; refreshing CMake staging rules
-    goto :configure
-)
-
 echo Build folder warm, skipping configure
 goto :build
 

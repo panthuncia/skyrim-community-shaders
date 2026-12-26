@@ -758,7 +758,7 @@ void SettingsTabRenderer::RenderKeybindingsSection(SettingsState& state)
 		Util::SectionCard card("##KeysOverlaysCapture", MenuIcons::kProfiling, T("menu.settings.keys_overlays_capture", "Overlays & Capture"));
 		KeybindingRow(T("menu.settings.overlay_toggle_key", "Overlay Toggle Key:"), settings.OverlayToggleKey, defaults.OverlayToggleKey, state.settingOverlayToggleKey, "Change##OverlayToggle");
 		KeybindingRow(T("menu.settings.screenshot_key", "Screenshot Key:"), settings.ScreenshotKey, defaults.ScreenshotKey, state.settingScreenshotKey, "Change##Screenshot");
-		KeybindingRow(T("menu.settings.capture_key", "Diagnostic Capture Key:"), settings.DclfCaptureKey, defaults.DclfCaptureKey, state.settingDclfCaptureKey, "Change##Capture");
+		KeybindingRow(T("menu.settings.capture_key", "Diagnostic Capture Key:"), settings.DiagnosticCaptureKey, defaults.DiagnosticCaptureKey, state.settingDiagnosticCaptureKey, "Change##Capture");
 		Util::SettingHint(T("menu.settings.capture_key_hint", "Starts a diagnostic capture at once and writes one zip to send to the developer."), false);
 	}
 

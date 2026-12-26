@@ -2,8 +2,6 @@
 
 from frame import CaptureError
 
-FILES = ("summary.txt", "updates.csv", "spans.csv", "list-rounds.csv", "list-waits.csv", "entries.csv", "functions.csv", "waits.csv", "threads.csv")
-
 # The columns of engine/updates.csv that are no share of the interval: the interval itself, and views across its parts.
 NOT_PARTS = {"start_ms", "interval_ms", "cpu_ms", "pass_ms", "outside_pass_ms", "unaccounted_cpu_ms", "unaccounted_wait_ms", "unseen_off_cpu_ms", "import_wait_ms"}
 

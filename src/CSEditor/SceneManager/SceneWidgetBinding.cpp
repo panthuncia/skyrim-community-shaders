@@ -1,6 +1,5 @@
 #include "SceneWidgetBinding.h"
 #include "Menu/SettingReveal.h"
-#include "Snapshot/EngineReads.h"
 
 #include <algorithm>
 #include <cassert>
@@ -221,9 +220,9 @@ namespace
 
 		switch (a_page.type) {
 		case SceneContextType::Location:
-			if (const auto* sky = CS_ENGINE_READ(Sky, Other, globals::game::sky); sky && sky->currentWeather)
+			if (const auto* captured = SceneSettingsManager::CapturedContext(); captured && captured->currentWeatherId)
 				lower.push_back(WithActiveSet({ .type = SceneContextType::Weather,
-					.weatherId = sky->currentWeather->GetFormID() }));
+					.weatherId = captured->currentWeatherId }));
 			[[fallthrough]];
 		case SceneContextType::Weather:
 			lower.push_back({ .type = SceneContextType::TimeOfDay, .period = SceneSettingsManager::kPeriods[0] });
@@ -345,9 +344,9 @@ namespace
 		case SceneContextType::TimeOfDay:
 			if (interior)
 				return upper;
-			if (const auto* sky = CS_ENGINE_READ(Sky, Other, globals::game::sky); sky && sky->currentWeather)
+			if (const auto* captured = SceneSettingsManager::CapturedContext(); captured && captured->currentWeatherId)
 				upper.push_back(WithActiveSet({ .type = SceneContextType::Weather,
-					.weatherId = sky->currentWeather->GetFormID() }));
+					.weatherId = captured->currentWeatherId }));
 			break;
 		case SceneContextType::Weather:
 			if (interior)

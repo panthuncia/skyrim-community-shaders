@@ -8,7 +8,7 @@
 // - The meshes' histories: made, moved, given a range, drawn ranges changed.
 // - The bytes of each mesh that fails, and of the drawn object LOD.
 // The render thread submits the copies and asks for them each Present. Workers read and check them.
-// mesh/README.txt describes the files. tools/read-mesh-capture.py reads them for a pixel.
+// mesh/README.txt describes the files. "tools/capture/capture.py mesh" reads them for a pixel.
 
 #include "Diagnostics/Sections/Anchor.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

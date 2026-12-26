@@ -1,5 +1,4 @@
 #include "WeatherPickerWindow.h"
-#include "Snapshot/EngineReads.h"
 
 #include "../I18n/I18n.h"
 #include "EditorWindow.h"
@@ -55,8 +54,8 @@ void WeatherPickerWindow::DrawContents()
 	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ThemeManager::Constants::CSE_PICKER_ITEM_SPACING * scale, ThemeManager::Constants::CSE_PICKER_ITEM_SPACING * scale));
 	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ThemeManager::Constants::CSE_PICKER_ITEM_SPACING * scale, ThemeManager::Constants::CSE_PICKER_FRAME_PADDING_Y * scale));
 
-	auto* sky = CS_ENGINE_READ(Sky, Other, globals::game::sky);
-	if (!sky) {
+	const auto view = EditorWindow::PublishedGameView();
+	if (!view.hasSky) {
 		ImGui::TextDisabled("%s", T(TKEY("sky_not_available"), "Sky not available"));
 		ImGui::PopStyleVar(2);
 		return;
@@ -72,8 +71,8 @@ void WeatherPickerWindow::DrawContents()
 
 	std::string comboPreviewStorage;
 	const char* comboPreview = T(TKEY("select_weather"), "Select Weather");
-	if (sky->currentWeather) {
-		comboPreviewStorage = weatherShortName(sky->currentWeather);
+	if (view.currentWeather) {
+		comboPreviewStorage = weatherShortName(view.currentWeather);
 		comboPreview = comboPreviewStorage.c_str();
 	}
 
@@ -116,7 +115,7 @@ void WeatherPickerWindow::DrawContents()
 				ImGui::PopID();
 
 				if (didSelect) {
-					CSEditor::SelectWeather(sky, i);
+					CSEditor::SelectWeather(i);
 					Util::ClearComboSearch(kWeatherSearchId);
 					break;
 				}
@@ -148,9 +147,9 @@ void WeatherPickerWindow::DrawContents()
 	ImGui::SameLine(0.0f, ThemeManager::Constants::CSE_PICKER_ITEM_SPACING * scale);
 	const float iconSize = Util::IconButtonSize();
 	if (Util::IconButton("##WeatherPickerWindowReset", Icons::TI(MenuIcons::kRestore), T(TKEY("reset_weather_tooltip"), "Resets weather to default")))
-		CSEditor::ResetWeatherToDefault(sky);
+		CSEditor::ResetWeatherToDefault();
 
-	CSEditor::DrawWeatherTransitionBar(sky, comboWidth + ThemeManager::Constants::CSE_PICKER_ITEM_SPACING * scale + iconSize, false);
+	CSEditor::DrawWeatherTransitionBar(comboWidth + ThemeManager::Constants::CSE_PICKER_ITEM_SPACING * scale + iconSize, false);
 
 	ImGui::PopStyleVar(2);
 }

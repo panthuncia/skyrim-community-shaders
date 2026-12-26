@@ -280,11 +280,9 @@ namespace Util
 			return Snapshot::Core().fovDegrees;
 		// The FOV Main::SetWorldFOV last gave the world scene graph (+0x13C): PlayerCamera::worldFOV plus the camera node's
 		// fovOffset, the FOV the world camera's frustum was made from (SE 100409 / AE 107127).
-		if (!REL::Module::IsVR()) {
-			static const auto worldSceneGraph = REL::RelocationID(528087, 415032).address();
-			if (const auto* graph = CS_ENGINE_READ(Camera, CapturePoint, *reinterpret_cast<const std::byte* const*>(worldSceneGraph)))
-				return *reinterpret_cast<const float*>(graph + 0x13C);
-		}
+		static const auto worldSceneGraph = REL::RelocationID(528087, 415032).address();
+		if (const auto* graph = CS_ENGINE_READ(Camera, CapturePoint, *reinterpret_cast<const std::byte* const*>(worldSceneGraph)))
+			return *reinterpret_cast<const float*>(graph + 0x13C);
 		static const auto* setting = RE::GetINISetting("fDefaultWorldFOV:Display");
 		return setting ? setting->GetFloat() : 80.0f;
 	}

@@ -152,13 +152,13 @@ bool WaterCache::LoadOrGenerateCaches()
 {
 	if (!LoadCaches()) {
 		logger::info("[Unified Water] [Cache] Could not load caches - regenerating...");
-		return RegenerateCaches();
+		return RegenerateCaches(true);
 	}
 
 	return true;
 }
 
-bool WaterCache::RegenerateCaches()
+bool WaterCache::RegenerateCaches(bool a_atStart)
 {
 	// A second build would delete the files the running one is writing and race it on the shared progress.
 	if (IsBuildRunning())
@@ -188,7 +188,7 @@ bool WaterCache::RegenerateCaches()
 		}
 	}
 
-	return GenerateCaches();
+	return GenerateCaches(a_atStart);
 }
 
 bool WaterCache::LoadCaches()
@@ -266,7 +266,7 @@ bool WaterCache::LoadCaches()
 	return true;
 }
 
-bool WaterCache::GenerateCaches()
+bool WaterCache::GenerateCaches(bool a_atStart)
 {
 	if (async.running.load()) {
 		logger::warn("[Unified Water] [Cache] Build already running");
@@ -292,8 +292,10 @@ bool WaterCache::GenerateCaches()
 	// Published before the monitor starts so it cannot overwrite the monitor's own loading step
 	LoadWatchdog::SetStep("building worldspace caches", "the worldspace with a 'Building disk cache' line but no 'Cache generated' line is stuck; check the plugins that edit it");
 
-	// Each world space is a job on the blocking lane: a build seeks and reads the plugin files.
-	logger::info("[Unified Water] [Cache] Starting async disk cache build for {} WorldSpaces on the blocking lane", buildProgress.total.load());
+	// Each world space is a job. The game's start waits for them, so they take every worker there. In play they stay on the blocking
+	// lane, out of the frames' way.
+	const auto lane = a_atStart ? RenderGraph::Frame::Executor::Preparation : RenderGraph::Frame::Executor::Streaming;
+	logger::info("[Unified Water] [Cache] Starting async disk cache build for {} WorldSpaces", buildProgress.total.load());
 
 	for (auto& worldSpace : worldSpaces) {
 		const char* editorID = worldSpace && worldSpace->editorID.c_str() ? worldSpace->editorID.c_str() : "";
@@ -304,7 +306,7 @@ bool WaterCache::GenerateCaches()
 		}
 
 		async.remaining.fetch_add(1, std::memory_order_relaxed);
-		const bool posted = RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Streaming, "water cache build", [this, worldSpace, editorID] {
+		const bool posted = RenderGraph::Frame::Detach(lane, "water cache build", [this, worldSpace, editorID] {
 			DiskCache cache = {};
 			const auto name = std::format("{}_cache.wc", editorID);
 			const auto success = BuildDiskCache(worldSpace, cache) && TryWriteCacheToFile(name, cache.header, cache.instructions);

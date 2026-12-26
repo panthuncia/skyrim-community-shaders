@@ -83,11 +83,20 @@ def read_rgb(path):
 
 def write_grey(path, width, rows):
     """An 8-bit grey PNG from rows of width bytes."""
+    write(path, width, rows, 0)
+
+
+def write_rgb(path, width, rows):
+    """An 8-bit RGB PNG from rows of width * 3 bytes."""
+    write(path, width, rows, 2)
+
+
+def write(path, width, rows, colour):
     def chunk(kind, body):
         return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
     raw = b"".join(b"\x00" + bytes(row) for row in rows)
     with open(path, "wb") as f:
         f.write(b"\x89PNG\r\n\x1a\n")
-        f.write(chunk(b"IHDR", struct.pack(">IIBBBBB", width, len(rows), 8, 0, 0, 0, 0)))
+        f.write(chunk(b"IHDR", struct.pack(">IIBBBBB", width, len(rows), 8, colour, 0, 0, 0)))
         f.write(chunk(b"IDAT", zlib.compress(raw, 6)))
         f.write(chunk(b"IEND", b""))
