@@ -65,9 +65,10 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			bool overlay = false;     // draws on the overlay, which runs again whenever the overlay is made anew
 			bool keep = false;        // writes data its plugin may not write again (maps, depth clears): run even when it was replaced
 			bool ran = false;
-			std::size_t bytes = 0;                    // what it is counted as (kMaxWaitingBytes)
-			std::vector<Readbacks::Write> readbacks;  // staging resources it copies into
-			std::shared_ptr<void> waiting;            // counts it in its thread's onceWaiting until it ran or is dropped
+			std::size_t bytes = 0;                                       // what it is counted as (kMaxWaitingBytes)
+			std::vector<Readbacks::Write> readbacks;                     // staging resources it copies into
+			std::shared_ptr<const std::vector<ID3D11Resource*>> mapped;  // what its maps write, held until it ran or is dropped
+			std::shared_ptr<void> waiting;                               // counts it in its thread's onceWaiting until it ran or is dropped
 		};
 
 		std::uint64_t NextOrder()
@@ -104,6 +105,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			std::size_t bytes = 0;
 			std::vector<Readbacks::Write> readbacks;
 			std::shared_ptr<std::atomic<std::uint32_t>> onceWaiting = std::make_shared<std::atomic<std::uint32_t>>(0);  // once pieces that did not run yet
+			std::vector<ID3D11Resource*> mapped;                                                                        // what maps closed in the open list write
+			std::vector<std::weak_ptr<const std::vector<ID3D11Resource*>>> waitingMaps;                                 // Piece::mapped of the lists cut
 			std::vector<EngineMirrors::MirrorPtr> mirrors;                                                              // engine textures the open list reads through their mirrors
 			std::vector<ID3D11Resource*> writes;                                                                        // what the open list and those cut since the boundary write (WatchSideTexture)
 			std::vector<Piece> pieces;                                                                                  // the top overlay's pieces cut since the last boundary
@@ -190,6 +193,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 				if (piece.order > a_order)
 					continue;
 				piece.ran = true;
+				piece.mapped.reset();
 				if (piece.once) {
 					piece.list = nullptr;
 					piece.mirrors.clear();
@@ -704,6 +708,11 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			// A target or view bound before the cut is still written by the draws after it, so the open list keeps the names.
 			a_out.writes = a_record.writes;
 			a_out.readbacks = std::exchange(a_record.readbacks, {});
+			std::erase_if(a_record.waitingMaps, [](const auto& a_maps) { return a_maps.expired(); });
+			if (!a_record.mapped.empty()) {
+				a_out.mapped = std::make_shared<const std::vector<ID3D11Resource*>>(std::exchange(a_record.mapped, {}));
+				a_record.waitingMaps.push_back(a_out.mapped);
+			}
 			a_out.order = NextOrder();
 			a_out.bytes = kListBytes + std::exchange(a_record.bytes, 0);
 			a_out.once = std::exchange(a_record.once, false);
@@ -716,6 +725,16 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			a_record.touched = false;
 			a_record.drew = false;
 			a_record.dispatched = false;
+		}
+
+		/** @brief Whether a map of the thread's wrote a_resource in a list that did not run yet. The address is only compared. */
+		bool MapWaits(const ThreadRecord& a_record, const ID3D11Resource* a_resource)
+		{
+			const auto holds = [&](const std::vector<ID3D11Resource*>& a_mapped) { return std::ranges::find(a_mapped, a_resource) != a_mapped.end(); };
+			return a_resource && (holds(a_record.mapped) || std::ranges::any_of(a_record.waitingMaps, [&](const auto& a_maps) {
+				const auto mapped = a_maps.lock();
+				return mapped && holds(*mapped);
+			}));
 		}
 
 		/**
@@ -1002,6 +1021,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		record->carried = true;
 		record->dispatched = false;
 		record->once = record->keep = false;
+		record->mapped.clear();
 		record->bytes = 0;
 		if (poisoned)
 			return;
@@ -1027,8 +1047,9 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			mirror = EngineMirrors::OfTexture(a_source);
 		RunCompute();
 		auto* record = t_record.get();
-		// A list with a null object bound is dropped, so work the plugin did on its own objects doesn't go into it.
-		const bool waits = record && !record->poisoned && (record->once || record->onceWaiting->load(std::memory_order_acquire) != 0);
+		// A list with a null object bound is dropped, so work the plugin did on its own objects doesn't go into it. The data a plugin
+		// mapped into a_source is in the thread's list, so the copy follows it there.
+		const bool waits = record && !record->poisoned && (record->once || record->onceWaiting->load(std::memory_order_acquire) != 0 || MapWaits(*record, a_source));
 		if (!mirror && !waits) {
 			context = side->immediate.get();
 			return;
@@ -1317,6 +1338,8 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		record->maps.erase(open);
 		record->context->Unmap(a_resource, a_subresource);
 		NoteListWriteOf(a_resource);
+		if (std::ranges::find(record->mapped, a_resource) == record->mapped.end())
+			record->mapped.push_back(a_resource);
 		return true;
 	}
 
