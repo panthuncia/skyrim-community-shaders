@@ -319,11 +319,6 @@ RE::NiNode* GetParentRoomNode(RE::NiAVObject* object)
 	return GetParentRoomNode(object->parent);
 }
 
-int LightLimitFix::GetRoomIndex(RE::NiAVObject* a_object) const
-{
-	return GetRoomIndexForRoom(GetRoomNode(a_object));
-}
-
 RE::NiNode* LightLimitFix::GetRoomNode(RE::NiAVObject* a_object) const
 {
 	return GetParentRoomNode(a_object);
