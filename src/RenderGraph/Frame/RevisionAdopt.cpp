@@ -1,6 +1,6 @@
 /**
 * @brief The revision in preparation once its lane is done: its recordings and input waits, supersession, the waits for builds and
-* fragments, and its adoption whole with the fragments recorded against it (Adopt).
+* fragments, and its adoption whole with the fragment recorded against it (Adopt).
 */
 #include "RenderGraph/Frame/RevisionInternal.h"
 
@@ -47,7 +47,7 @@ namespace RenderGraph::Frame::Revision
 			auto revision = std::move(a_coordinator.preparing);
 			logger::info("[ORG] frame revision {}: superseded before adoption ({}); its inputs are prepared again", revision->serial, a_why);
 			// A fragment recorded for it can run no other. Its source records the next one against the adopted versions.
-			DropHeldFragments(a_coordinator, "its frame revision was superseded");
+			DropHeldFragment(a_coordinator, "its frame revision was superseded");
 			// The graphs built for its layout place from it, so the epochs are built again for the one in use.
 			if (revision->layout && revision->host)
 				(void)revision->host->BuildForPlacement(nullptr, "a new frame placement was given up");
@@ -142,10 +142,10 @@ namespace RenderGraph::Frame::Revision
 		}
 
 		/**
-		* @brief Adopts a ready revision whole, with the fragments recorded against it (a_fragments, by source). Their staged builds
+		* @brief Adopts a ready revision whole, with the fragment recorded against it if there is one. The fragment's staged builds
 		* attached already. Render thread, inside the adoption point.
 		*/
-		void Adopt(Coordinator& a_coordinator, std::uint64_t a_frame, std::span<const std::optional<Fragment>> a_fragments)
+		void Adopt(Coordinator& a_coordinator, std::uint64_t a_frame, const std::optional<Fragment>& a_fragment)
 		{
 			auto revision = std::move(a_coordinator.preparing);
 			NoteNewInput(a_coordinator);
@@ -155,71 +155,18 @@ namespace RenderGraph::Frame::Revision
 				a_coordinator.sizeMoves.PlacementAdopted(revision->layout->ContinuesBase());
 			else if (revision->keepsSlots)
 				a_coordinator.sizeMoves.SizeAdopted();
-			std::uint32_t fragmentCount = 0;
-			for (const auto& fragment : a_fragments)
-				fragmentCount += fragment ? 1 : 0;
-			auto& assembler = *a_coordinator.assembler;
 			const auto stagedEpochs = revision->recordings ? FrameAnchors::RevisionStagedEpochs(*revision->recordings) : std::vector<std::uint32_t>{};
-			// Sealed once complete, so it is selected in this Begin.
-			auto draft = assembler.Begin();
-			auto inputsValue = std::make_shared<RevisionInputs>();
-			inputsValue->variables = revision->variables;
-			// The variables are valid only with the work their changes needed.
-			std::vector<org::async::RevisionFragment::Requirement> inputRequirements;
-			if (revision->inputWaitsFragment)
-				inputRequirements.push_back({ kRevisionInputWaits, revision->inputWaitsFragment });
-			draft.Set(kRevisionInputWaits, revision->inputWaitsFragment);
-			const auto inputs = org::async::RevisionFragment::MakeReady(std::move(inputsValue), std::move(inputRequirements));
-			draft.Set(kRevisionInputs, inputs);
-			draft.Set(kRevisionTextures, revision->made ? revision->made->fragment : nullptr);
-			draft.Set(kRevisionBuffers, revision->buffersFragment);
-			std::shared_ptr<const org::async::RevisionFragment> builds;
-			if (!stagedEpochs.empty()) {
-				auto value = std::make_shared<RevisionBuilds>();
-				value->epochs = stagedEpochs;
-				builds = org::async::RevisionFragment::MakeReady(std::move(value));
-			}
-			draft.Set(kRevisionBuilds, builds);
-			std::vector<org::async::RevisionFragment::Requirement> requirements{ { kRevisionInputs, inputs } };
-			if (revision->made)
-				requirements.push_back({ kRevisionTextures, revision->made->fragment });
-			if (revision->buffersFragment)
-				requirements.push_back({ kRevisionBuffers, revision->buffersFragment });
-			if (builds)
-				requirements.push_back({ kRevisionBuilds, builds });
-			auto memberValue = std::make_shared<RevisionMemberRecordings>();
-			memberValue->recordings = revision->recordings;
-			draft.Set(kRevisionRecordings, org::async::RevisionFragment::MakeReady(std::move(memberValue), std::move(requirements)));
-			// Without a fragment of its own the revision inherits a source's adopted one.
-			for (std::uint32_t s = 0; s < a_fragments.size(); ++s)
-				if (a_fragments[s])
-					SetFragment(draft, s, *a_fragments[s]);
-			assembler.Seal(std::move(draft));
-			const auto collected = assembler.Collect();
-			if (!collected.failures.empty())
-				RenderGraph::Fatal("frame revision", fmt::format("revision {} failed to assemble", revision->serial));
-			if (assembler.TrySelect() != org::async::RevisionAssembler::Selection::Selected)
-				RenderGraph::Fatal("frame revision", fmt::format("revision {} was complete but not selected", revision->serial));
-			const auto lease = assembler.AcquireActive();
-			const auto adoptedInputs = lease->Get<RevisionInputs>(kRevisionInputs);
-			const auto inputWaits = lease->Get<RevisionInputWaits>(kRevisionInputWaits);
-			const auto named = lease->Get<org::services::NamedVersions>(kRevisionTextures);
-			const auto buffers = lease->Get<RevisionBuffers>(kRevisionBuffers);
-			const auto attaching = lease->Get<RevisionBuilds>(kRevisionBuilds);
-			const auto recorded = lease->Get<RevisionMemberRecordings>(kRevisionRecordings);
-			if (static_cast<bool>(named) != static_cast<bool>(revision->made) || static_cast<bool>(buffers) != static_cast<bool>(revision->buffers) ||
-				static_cast<bool>(attaching) != !stagedEpochs.empty() || !recorded || !adoptedInputs || !adoptedInputs->variables ||
-				static_cast<bool>(inputWaits) != static_cast<bool>(revision->inputWaitsFragment))
-				RenderGraph::Fatal("frame revision", fmt::format("revision {} was selected without its inputs, versions, builds or recordings", revision->serial));
+			const auto* named = revision->made ? revision->made->named.get() : nullptr;
+			const auto& buffers = revision->buffers;
 			{
 				const Boundary::Caller caller("revision");
 				// The frame reads the variables of the revision it runs, and takes what their changes made outside the frame.
-				Vars::Lane::Adopt(adoptedInputs->variables);
-				a_coordinator.markAdoptedVariables.store(adoptedInputs->variables->Serial(), std::memory_order_release);
+				Vars::Lane::Adopt(revision->variables);
+				a_coordinator.markAdoptedVariables.store(revision->variables->Serial(), std::memory_order_release);
 				a_coordinator.markRevision.store(revision->serial, std::memory_order_release);
-				if (inputWaits)
-					for (const auto& adopt : inputWaits->adopt)
-						adopt();
+				for (const auto& input : revision->inputWaits)
+					if (input.wait.adopt)
+						input.wait.adopt();
 				if (named)
 					named->AdoptAll();
 				for (std::size_t i = 0; i < revision->twins.size(); ++i) {
@@ -254,34 +201,33 @@ namespace RenderGraph::Frame::Revision
 					listener();
 			}
 			// The staged builds attach as one. A refusal is fatal: no frame may run a half-adopted revision.
-			if (attaching && !revision->buildsAttached) {
+			if (!stagedEpochs.empty() && !revision->buildsAttached) {
 				const Boundary::Caller caller("revision");
-				if (const auto refused = RequireBuilds("a revision's staged builds").AttachStaged(attaching->epochs); !refused.empty()) {
+				if (const auto refused = RequireBuilds("a revision's staged builds").AttachStaged(stagedEpochs); !refused.empty()) {
 					std::string epochs;
-					for (const auto epoch : attaching->epochs)
+					for (const auto epoch : stagedEpochs)
 						epochs += fmt::format("{}{}", epochs.empty() ? "" : ", ", EpochText(epoch));
 					RenderGraph::Fatal("frame revision", fmt::format("revision {}'s staged builds of [{}] were refused at its adoption: {}", revision->serial, epochs, refused));
 				}
 			}
-			if (recorded->recordings)
-				FrameAnchors::InstallRevisionSchedules(*recorded->recordings, a_frame);
+			if (revision->recordings)
+				FrameAnchors::InstallRevisionSchedules(*revision->recordings, a_frame);
 			// The stages' recording caches let go of every recording that binds a replaced version. The retiring revision below
 			// keeps the old versions until the GPU is past the frames that ran them.
 			if (const auto dropped = FrameAnchors::DropStaleVersionRecordings())
 				logger::info("[ORG] frame revision {}: dropped {} kept stage recordings of replaced versions", revision->serial, dropped);
-			// The sources' epochs take their recordings of the same versions in the same frame.
-			for (std::uint32_t s = 0; s < a_fragments.size(); ++s)
-				if (a_fragments[s])
-					InstallFragment(*a_coordinator.sources[s], *a_fragments[s]);
-			for (std::uint32_t s = 0; s < a_coordinator.sourceCount; ++s)
-				if (HasSourceMember(revision.get(), s))
-					a_coordinator.sources[s]->adoptedVersions = revision->serial;
-			// A member source without a fragment was not drawing. It stops drawing now, at the adoption point, not in a frame.
-			for (std::uint32_t s = 0; s < a_coordinator.sourceCount; ++s)
-				if (HasSourceMember(revision.get(), s) && !(s < a_fragments.size() && a_fragments[s]) && a_coordinator.sources[s]->source.left) {
+			// The source's epochs take their recordings of the same versions in the same frame.
+			if (a_fragment)
+				InstallFragment(a_coordinator, *a_fragment);
+			if (revision->sourceMember) {
+				auto& state = *a_coordinator.source;
+				state.adoptedVersions = revision->serial;
+				// A source without a fragment was not drawing. It stops drawing now, at the adoption point, not in a frame.
+				if (!a_fragment && state.source.left) {
 					const Boundary::Caller caller("fragment source");
-					a_coordinator.sources[s]->source.left(revision->serial);
+					state.source.left(revision->serial);
 				}
+			}
 			// The last revision's versions and recordings go once the GPU is past every frame submitted with them.
 			if (a_coordinator.adopted)
 				a_coordinator.retiring.emplace_back(Retirement::SubmittedPoint(), std::move(a_coordinator.adopted));
@@ -303,7 +249,7 @@ namespace RenderGraph::Frame::Revision
 					stats->maxRecordings = (std::max)(stats->maxRecordings, revision->recordingCount);
 					stats->maxBuilds = (std::max)(stats->maxBuilds, static_cast<std::uint32_t>(stagedEpochs.size()));
 					stats->inputFrames.Note(inputFrames);
-					stats->fragmentsWithRevision += fragmentCount;
+					stats->fragmentsWithRevision += a_fragment ? 1 : 0;
 				}
 			}
 			if (++a_coordinator.adoptedLines <= 64 || a_coordinator.adoptedLines % 100 == 0) {
@@ -330,30 +276,13 @@ namespace RenderGraph::Frame::Revision
 				logger::info(
 					"[ORG] frame revision {}: adopted at frame {} with every member stage, {} frames after its first input (prepared in {:.2f} ms "
 					"on the lane); twins [{}]; buffers [{}]; variables [{}]; inputs [{}]; staged builds {}; member stages [{}] with {} recordings; not "
-					"members [{}]; fragments {}",
+					"members [{}]; fragment {}",
 					revision->serial, a_frame, inputFrames, revision->milliseconds, twins, bufferNames, revision->changedVariables, waits, stagedEpochs.size(),
 					stages.empty() ? "none" : stages, revision->recordingCount, others.empty() ? "none" : others,
-					fragmentCount ? fmt::format("{} recorded with it", fragmentCount) :
-									std::string(revision->sourceMembers ? "none (the sources' epochs did not run)" : "kept"));
+					a_fragment ? "recorded with it" : revision->sourceMember ? "none (the source's epochs did not run)" :
+																			   "kept");
 			}
 			a_coordinator.adopted = std::move(revision);
-		}
-
-		/** @brief The slots whose versions the revision changes, for the closure. */
-		std::vector<const org::IVersionedResource*> ChangedSlots(const PreparedRevision& a_revision, std::vector<std::shared_ptr<org::VersionedBuffer>>& a_held)
-		{
-			std::vector<const org::IVersionedResource*> slots;
-			for (const auto& version : a_revision.versions)
-				slots.push_back(version.slot.get());
-			for (const auto& texture : a_revision.published)
-				slots.push_back(texture.get());
-			if (a_revision.buffers)
-				for (const auto& entry : a_revision.buffers->buffers)
-					if (auto buffer = entry.buffer.lock()) {
-						slots.push_back(buffer.get());
-						a_held.push_back(std::move(buffer));
-					}
-			return slots;
 		}
 
 		/**
@@ -416,7 +345,7 @@ namespace RenderGraph::Frame::Revision
 		}
 
 		/**
-		* @brief Whether no staged build the revision or its held fragments attach is outdated (GraphHost::StagedOutdated). An outdated
+		* @brief Whether no staged build the revision or its held fragment attach is outdated (GraphHost::StagedOutdated). An outdated
 		* one is a replaced build whose replacement is still to come: the revision waits for it and records again on it. Render thread.
 		*/
 		bool StagedBuildsCurrent(const Coordinator& a_coordinator, PreparedRevision& a_revision)
@@ -429,11 +358,10 @@ namespace RenderGraph::Frame::Revision
 			if (a_revision.recordings)
 				for (const auto epoch : FrameAnchors::RevisionStagedEpochs(*a_revision.recordings))
 					note(epoch);
-			for (std::uint32_t s = 0; s < a_coordinator.sourceCount; ++s)
-				if (const auto& held = a_coordinator.sources[s]->held; held && HasSourceMember(&a_revision, s))
-					for (const auto& [epoch, build] : held->builds)
-						if (build == a_revision.host->StagedGeneration(epoch))
-							note(epoch);
+			if (a_revision.sourceMember && a_coordinator.source->held)
+				for (const auto& [epoch, build] : a_coordinator.source->held->builds)
+					if (build == a_revision.host->StagedGeneration(epoch))
+						note(epoch);
 			if (outdated.empty())
 				return true;
 			a_revision.blocked = fmt::format("new graphs of epochs [{}], whose configuration changed after they were staged", fmt::join(outdated, ", "));
@@ -452,11 +380,9 @@ namespace RenderGraph::Frame::Revision
 			return a_fragment->GetState() == org::async::RevisionFragment::State::Ready;
 		}
 
-		/** @brief Polls the revision's input waits and resolves their fragment once all are ready. Fatal when one failed. Render thread. */
+		/** @brief Polls the revision's input waits. Returns whether all are ready. Fatal when one failed. Render thread. */
 		bool PollInputs(PreparedRevision& a_revision)
 		{
-			if (!a_revision.inputWaitsFragment)
-				return true;
 			bool ready = true;
 			for (auto& input : a_revision.inputWaits) {
 				if (input.ready)
@@ -467,21 +393,14 @@ namespace RenderGraph::Frame::Revision
 					input.ready = true;
 					break;
 				case InputState::Failed:
-					a_revision.inputWaitsFragment->Fail(std::make_exception_ptr(std::runtime_error(fmt::format("{} for {}: {}", input.wait.what, input.variable, why))));
-					break;
+					RenderGraph::Fatal("frame revision",
+						fmt::format("revision {}'s input waits failed: {} for {}: {}", a_revision.serial, input.wait.what, input.variable, why));
 				case InputState::Pending:
 					ready = false;
 					break;
 				}
 			}
-			if (ready && a_revision.inputWaitsFragment->GetState() == org::async::RevisionFragment::State::Pending) {
-				auto value = std::make_shared<RevisionInputWaits>();
-				for (const auto& input : a_revision.inputWaits)
-					if (input.wait.adopt)
-						value->adopt.push_back(input.wait.adopt);
-				a_revision.inputWaitsFragment->Resolve(std::move(value));
-			}
-			return FragmentReady(a_revision, a_revision.inputWaitsFragment.get(), "input waits");
+			return ready;
 		}
 	}
 
@@ -503,7 +422,7 @@ namespace RenderGraph::Frame::Revision
 			if (!revision.host) {
 				// A revision of variables alone has no recordings to make.
 				if (inputsReady)
-					Adopt(a_coordinator, a_frame, {});
+					Adopt(a_coordinator, a_frame, std::nullopt);
 				else
 					revision.blocked = "input waits";
 				return;
@@ -535,12 +454,11 @@ namespace RenderGraph::Frame::Revision
 						std::initializer_list<std::shared_ptr<const org::IResourceVersions>>{ textures, revision.buffers });
 				revision.recordings = FrameAnchors::MakeRevisionRecordings(revision.closure, revision.versionSet, revision.versionSet ? revision.versionSet->Serial() : 0,
 					revision.others);
-				// Fragment sources' epochs among the others record against versionSet from their next build (FrameVersionsFor).
-				NoteSourceMembers(a_coordinator, revision);
-				// A change that reaches every graph (a shader reload) makes every source a member: each records its next fragment for it.
-				if (revision.pipelineGeneration)
-					for (std::uint32_t s = 0; s < a_coordinator.sourceCount; ++s)
-						revision.sourceMembers |= 1u << s;
+				// The fragment source's epochs among the others record against versionSet from its next build (NextFragmentVersions).
+				NoteSourceMember(a_coordinator, revision);
+				// A change that reaches every graph (a shader reload) makes the source a member: it records its next fragment for it.
+				if (revision.pipelineGeneration && a_coordinator.source)
+					revision.sourceMember = true;
 				if (!revision.needs.empty())
 					FrameAnchors::RequireBuilds(*revision.recordings, revision.needs);
 				const std::lock_guard lock(a_coordinator.statsMutex);
@@ -549,7 +467,7 @@ namespace RenderGraph::Frame::Revision
 			} else if (const auto slots = ChangedSlots(revision, held); !slots.empty()) {
 				// Builds may change which graphs declare the slots, so the closure is taken again until adoption.
 				FrameAnchors::AddRevisionMembers(*revision.recordings, revision.host->EpochsDeclaring(slots), revision.others);
-				NoteSourceMembers(a_coordinator, revision);
+				NoteSourceMember(a_coordinator, revision);
 			}
 			const auto progress = FrameAnchors::AdvanceRevisionRecordings(*revision.recordings, a_frame);
 			// A staged build found first is a new input: drops before it are not starvation.
@@ -587,29 +505,31 @@ namespace RenderGraph::Frame::Revision
 			// source draws (its epochs ran last frame). Until it comes, frames keep the adopted revision and fragments. Its staged builds
 			// attach first: a failure drops that fragment, and the revision waits for the next one. A source that does not draw posts
 			// no fragment, so then the revision adopts without one and the source's next fragment is recorded on it.
-			for (std::uint32_t s = 0; s < a_coordinator.sourceCount; ++s) {
-				const auto& state = *a_coordinator.sources[s];
-				// A source that draws and keeps posting fragments that cannot serve this revision is a schedule bug: its watch counts it.
-				if (HasSourceMember(&revision, s) && state.drawing && !state.held) {
+			if (revision.sourceMember) {
+				const auto& state = *a_coordinator.source;
+				const auto& name = state.source.name;
+				if (state.held) {
+					// After a new slice count the fragment must be on the graphs built for it. The source records one on them, as they are
+					// staged, and it replaces this one.
+					if (!revision.reshapeEpochs.empty() && !FragmentOnReshapeBuilds(revision, *state.held)) {
+						static Util::ReasonLog s_reshapeFragment("[ORG] new slice count: the revision waits for a fragment on the graphs built for it");
+						s_reshapeFragment.Report(name);
+						revision.blocked = fmt::format("a fragment of {} on the graphs for a new slice count", name);
+						return;
+					}
+					// After a shader reload the fragment must be on the rebuilt graphs. The source records one on them once they are
+					// staged, and it replaces this one. Not a miss: the builds are a new input still to come.
+					if (revision.pipelineGeneration && !FragmentPinned(*state.held, revision.pipelineGeneration)) {
+						static Util::ReasonLog s_unpinned("[ORG] shader reload: the revision waits for a fragment on the rebuilt graphs");
+						s_unpinned.Report(name);
+						revision.blocked = fmt::format("a fragment of {} on the rebuilt graphs", name);
+						return;
+					}
+				} else if (state.drawing) {
+					// A source that draws and keeps posting fragments that cannot serve this revision is a schedule bug: its watch counts it.
 					static Util::ReasonLog s_noFragment("[ORG] frame revision: a revision waits for a drawing source's fragment");
-					s_noFragment.Report(fmt::format("source {}{}", s, revision.pipelineGeneration ? " (shader reload)" : ""));
-					revision.blocked = fmt::format("a fragment of drawing source {}", s);
-					return;
-				}
-				// After a new slice count the fragment must be on the graphs built for it. The source records one on them, as they are
-				// staged, and it replaces this one.
-				if (!revision.reshapeEpochs.empty() && HasSourceMember(&revision, s) && state.held && !FragmentOnReshapeBuilds(revision, *state.held)) {
-					static Util::ReasonLog s_reshapeFragment("[ORG] new slice count: the revision waits for a fragment on the graphs built for it");
-					s_reshapeFragment.Report(fmt::format("source {}", s));
-					revision.blocked = fmt::format("a fragment of source {} on the graphs for a new slice count", s);
-					return;
-				}
-				// After a shader reload the fragment must be on the rebuilt graphs. The source records one on them once they are
-				// staged, and it replaces this one. Not a miss: the builds are a new input still to come.
-				if (revision.pipelineGeneration && HasSourceMember(&revision, s) && state.held && !FragmentPinned(*state.held, revision.pipelineGeneration)) {
-					static Util::ReasonLog s_unpinned("[ORG] shader reload: the revision waits for a fragment on the rebuilt graphs");
-					s_unpinned.Report(fmt::format("source {}", s));
-					revision.blocked = fmt::format("a fragment of source {} on the rebuilt graphs", s);
+					s_noFragment.Report(fmt::format("{}{}", name, revision.pipelineGeneration ? " (shader reload)" : ""));
+					revision.blocked = fmt::format("a fragment of {}, which draws", name);
 					return;
 				}
 			}
@@ -620,30 +540,24 @@ namespace RenderGraph::Frame::Revision
 				Supersede(a_coordinator, fmt::format("its frame placement's graphs could not attach: {}", refused));
 				return;
 			}
-			std::array<std::optional<Fragment>, kMaxFragmentSources> fragments;
-			for (std::uint32_t s = 0; s < a_coordinator.sourceCount; ++s) {
-				auto& state = *a_coordinator.sources[s];
-				if (!HasSourceMember(&revision, s) || !state.held)
-					continue;
-				fragments[s] = std::move(state.held);
+			std::optional<Fragment> fragment;
+			if (revision.sourceMember && a_coordinator.source->held) {
+				auto& state = *a_coordinator.source;
+				fragment = std::move(state.held);
 				state.held.reset();
-				if (!AttachFragmentBuilds(a_coordinator, state, *fragments[s])) {
+				if (!AttachFragmentBuilds(a_coordinator, *fragment)) {
 					state.watch.NoteMiss(fmt::format("a fragment for revision {} was dropped for its builds", revision.serial));
-					// The others wait with the revision again.
-					for (std::uint32_t o = 0; o < a_coordinator.sourceCount; ++o)
-						if (o != s && fragments[o])
-							a_coordinator.sources[o]->held = std::move(fragments[o]);
-					revision.blocked = fmt::format("source {}'s fragment was dropped for its builds", s);
+					revision.blocked = fmt::format("{}'s fragment, dropped for its builds", state.source.name);
 					return;
 				}
 			}
 			revision.recordingCount = progress.recordings;
-			Adopt(a_coordinator, a_frame, std::span<const std::optional<Fragment>>(fragments.data(), a_coordinator.sourceCount));
+			Adopt(a_coordinator, a_frame, fragment);
 		}
 
 		/**
 		* @brief Logs once when the revision in preparation has not been adopted long after it was planned: the step it stops at and
-		* where each fragment source stands. Frames keep the adopted revision meanwhile, so nothing else shows the wait. Render thread.
+		* where the fragment source stands. Frames keep the adopted revision meanwhile, so nothing else shows the wait. Render thread.
 		*/
 		void ReportStuck(Coordinator& a_coordinator, std::uint64_t a_frame)
 		{
@@ -652,19 +566,18 @@ namespace RenderGraph::Frame::Revision
 			if (!revision || revision->stuckLogged || a_frame < revision->planned + kStuckFrames)
 				return;
 			revision->stuckLogged = true;
-			std::string sources;
-			for (std::uint32_t s = 0; s < a_coordinator.sourceCount; ++s) {
-				const auto& state = *a_coordinator.sources[s];
-				sources += fmt::format("{}{} ({}): member {}, drawing {}, held {}, adopted versions {}", s ? "; " : "", s, state.source.name,
-					HasSourceMember(revision, s), state.drawing,
+			std::string source = "none";
+			if (a_coordinator.source) {
+				const auto& state = *a_coordinator.source;
+				source = fmt::format("{}: member {}, drawing {}, held {}, adopted versions {}", state.source.name, revision->sourceMember, state.drawing,
 					state.held ? fmt::format("fragment {} on versions {}", state.held->serial, state.held->frameVersions) : std::string("none"),
 					state.adoptedVersions);
 			}
 			const std::string blocked = !revision->done.load(std::memory_order_acquire) ? std::string("the lane") :
 			                            revision->blocked.empty()                       ? std::string("nothing named") :
 			                                                                              revision->blocked;
-			logger::warn("[ORG] frame revision {} is not adopted {} frames after it was planned (frame {}; variables [{}]): waits for {}; sources: {}",
-				revision->serial, a_frame - revision->planned, revision->planned, revision->changedVariables, blocked, sources.empty() ? "none" : sources);
+			logger::warn("[ORG] frame revision {} is not adopted {} frames after it was planned (frame {}; variables [{}]): waits for {}; source {}",
+				revision->serial, a_frame - revision->planned, revision->planned, revision->changedVariables, blocked, source);
 		}
 	}
 }

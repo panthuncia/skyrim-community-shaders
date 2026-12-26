@@ -56,8 +56,7 @@ namespace FrameAnchors
 * - a program whose key changes is built off the render thread first. The revision starts once it is built.
 * In the frame, a feature reads sizes and values from Revision::Adopted(), never from its live settings or a twin's Desc().
 *
-* This header includes nothing of ORG or OMS. Without the render graph the declarations are inert: a texture keeps the
-* description it was declared with, and a client is never registered.
+* This header includes nothing of ORG or OMS.
 */
 namespace RenderGraph::Frame
 {
@@ -643,7 +642,7 @@ namespace RenderGraph::Frame
 	* - Every key built is kept for the session, so going back to one costs nothing. Keys compare with operator==.
 	* - A failed build is fatal.
 	* In the frame, read the program with Revision::Adopted().Program(), which is null until the first revision with the
-	* program is adopted. Empty without the graph.
+	* program is adopted.
 	*/
 	template <class KeyFn, class BuildFn>
 	auto DeclareProgram(std::string a_name, Dependencies a_dependencies, KeyFn a_key, BuildFn a_build)
@@ -670,7 +669,7 @@ namespace RenderGraph::Frame
 	* @brief Render thread, at setup. A frame variable "Derived.<a_name>" computed from one bound setting when a revision takes
 	* the values. Its event fires only when the result changes, so a declaration on it ignores edits that keep the result (Post
 	* Processing's COD Bloom: the used mips of its blend factors). Declaring a name again returns its variable and keeps the
-	* first function. A declaration depends on it and reads it as on any frame variable. Without the graph it reads zero.
+	* first function. A declaration depends on it and reads it as on any frame variable.
 	*/
 	template <class T>
 	Vars::Var<std::uint32_t> DeriveFromSetting(std::string_view a_name, const CS::Setting<T>& a_setting, std::function<std::uint32_t(const T&)> a_fn)

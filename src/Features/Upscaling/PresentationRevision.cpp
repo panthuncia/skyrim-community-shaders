@@ -24,7 +24,6 @@ namespace FrameGen::PresentationRevision
 		struct PresentationRequests
 		{
 			std::once_flag registered;
-			bool revisions = false;  // revisions adopt the variable. Without them a request goes to the presenter at once
 			// Writers change one field each, so a write is a read, a change and a write under this lock.
 			std::mutex writeMutex;
 			std::uint32_t requests = 0;
@@ -32,7 +31,6 @@ namespace FrameGen::PresentationRevision
 			// Render thread. What the presenter was last asked for, as the variable has it, and the presenter's serial for it.
 			PresentationConfig asked{};
 			std::uint64_t askedSerial = 0;
-			std::uint32_t askedRequest = 0;  // without revisions
 			// Render thread. The presentation the revision in preparation switches to inside its adoption point (Presenter::Prepare).
 			std::optional<PresentationConfig> switchAtAdoption;
 		};
@@ -95,7 +93,7 @@ namespace FrameGen::PresentationRevision
 		{
 			auto& requests = Requests();
 			std::call_once(requests.registered, [&] {
-				requests.revisions = Revision::RegisterInputProducer("PresentationConfig", &ProducePresentation);
+				Revision::RegisterInputProducer("PresentationConfig", &ProducePresentation);
 				// The switch the producer left for the adoption.
 				Vars::OnAdopted(Vars::PresentationConfig(),
 					std::function<void(const PresentationConfig&, const PresentationConfig&)>([](const PresentationConfig&, const PresentationConfig& a_now) {
@@ -127,20 +125,6 @@ namespace FrameGen::PresentationRevision
 			Vars::Set(Vars::PresentationConfig(), next, a_reason);
 		}
 		logger::info("[FrameGen] presentation request {} ({}): {}", next.request, a_reason, std::format("{}", next));
-		if (!requests.revisions) {
-			// Without revisions the presenter replaces the swap chain at once, in the frame's colour space.
-			auto config = next;
-			config.hdr = Vars::Adopted(Vars::HdrEnabled());
-			auto& presenter = ActivePresenter();
-			{
-				const std::lock_guard lock(requests.writeMutex);
-				requests.reasons.clear();
-			}
-			presenter.RequestConfig(config, std::string(a_reason).c_str());
-			requests.asked = next;
-			requests.askedSerial = presenter.RequestedSerial();
-			requests.askedRequest = next.request;
-		}
 		return next.request;
 	}
 
@@ -158,10 +142,7 @@ namespace FrameGen::PresentationRevision
 
 	bool Has(std::uint32_t a_request)
 	{
-		auto& requests = Requests();
-		if (requests.revisions)
-			return Vars::Adopted(Vars::PresentationConfig()).request >= a_request;
-		return a_request <= requests.askedRequest && ActivePresenter().AdoptedSerial() >= requests.askedSerial;
+		return Vars::Adopted(Vars::PresentationConfig()).request >= a_request;
 	}
 
 	bool Pending()

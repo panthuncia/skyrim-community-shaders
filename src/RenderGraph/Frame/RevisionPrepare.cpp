@@ -11,6 +11,26 @@
 
 namespace RenderGraph::Frame::Revision
 {
+	namespace detail
+	{
+		/** @brief The slots whose versions the revision changes, for the closure. */
+		std::vector<const org::IVersionedResource*> ChangedSlots(const PreparedRevision& a_revision, std::vector<std::shared_ptr<org::VersionedBuffer>>& a_held)
+		{
+			std::vector<const org::IVersionedResource*> slots;
+			for (const auto& version : a_revision.versions)
+				slots.push_back(version.slot.get());
+			for (const auto& texture : a_revision.published)
+				slots.push_back(texture.get());
+			if (a_revision.buffers)
+				for (const auto& entry : a_revision.buffers->buffers)
+					if (auto buffer = entry.buffer.lock()) {
+						slots.push_back(buffer.get());
+						a_held.push_back(std::move(buffer));
+					}
+			return slots;
+		}
+	}
+
 	namespace
 	{
 		/**
@@ -134,18 +154,8 @@ namespace RenderGraph::Frame::Revision
 				if (!requests.empty())
 					job->made = std::make_shared<const org::services::TextureVersionsMade>(org::services::MakeTextureVersions(requests, job->uploads));
 				MakeBufferVersions(*job);
-				std::vector<const org::IVersionedResource*> slots;
-				for (const auto& version : job->versions)
-					slots.push_back(version.slot.get());
-				for (const auto& texture : job->published)
-					slots.push_back(texture.get());
 				std::vector<std::shared_ptr<org::VersionedBuffer>> held;
-				if (job->buffers)
-					for (const auto& entry : job->buffers->buffers)
-						if (auto buffer = entry.buffer.lock()) {
-							slots.push_back(buffer.get());
-							held.push_back(std::move(buffer));
-						}
+				const auto slots = ChangedSlots(*job, held);
 				job->closure = job->host->EpochsDeclaring(slots);
 			} catch (const std::exception& e) {
 				job->error = e.what();
@@ -168,8 +178,8 @@ namespace RenderGraph::Frame::Revision
 		void NoteNewInput(Coordinator& a_coordinator)
 		{
 			a_coordinator.revisionWatch.NoteInput();
-			for (std::uint32_t s = 0; s < a_coordinator.sourceCount; ++s)
-				a_coordinator.sources[s]->watch.NoteInput();
+			if (a_coordinator.source)
+				a_coordinator.source->watch.NoteInput();
 		}
 
 		/** @brief A declared texture's new extent. a_renew asks for a new version even at its current extent. Render thread. */
@@ -210,19 +220,6 @@ namespace RenderGraph::Frame::Revision
 
 	namespace
 	{
-		/** @brief The variables a_newer changed since a_older. Without a_older, the variables written at least once. */
-		std::vector<org::services::VariableIndex> ChangedVariables(const org::services::VariableSnapshot& a_newer, const org::services::VariableSnapshot* a_older)
-		{
-			if (a_older)
-				return a_newer.ChangedSince(*a_older);
-			// A variable's first serial is 1, so a higher one was written.
-			std::vector<org::services::VariableIndex> changed;
-			for (org::services::VariableIndex i = 0; i < a_newer.Size(); ++i)
-				if (a_newer.Serial(i) > 1)
-					changed.push_back(i);
-			return changed;
-		}
-
 		/**
 		* @brief Makes a_job the revision that adopts a frame placement: a new version of every texture the layout moves, and builds of
 		* every epoch it changes. Render thread.
@@ -274,7 +271,7 @@ namespace RenderGraph::Frame::Revision
 		void ProduceInputs(Coordinator& a_coordinator, PreparedRevision& a_job, const org::services::VariableSnapshot& a_values,
 			const org::services::VariableSnapshot* a_started)
 		{
-			for (const auto index : ChangedVariables(a_values, a_started)) {
+			for (const auto index : Vars::Lane::ChangedVariables(a_values, a_started)) {
 				InputProducer producer;
 				{
 					const std::lock_guard lock(a_coordinator.producerMutex);
@@ -293,8 +290,6 @@ namespace RenderGraph::Frame::Revision
 				a_job.pipelineGeneration = (std::max)(a_job.pipelineGeneration, wait.pipelineGeneration);
 				a_job.inputWaits.push_back({ std::string(a_values.Name(index)), std::move(wait) });
 			}
-			if (!a_job.inputWaits.empty())
-				a_job.inputWaitsFragment = std::make_shared<org::async::RevisionFragment>();
 		}
 	}
 
@@ -334,7 +329,7 @@ namespace RenderGraph::Frame::Revision
 			// Until then no revision starts, and frames keep the adopted one.
 			if (a_coordinator.variables && !(Declarations::ProgramsReady(*a_coordinator.variables) && Declarations::ClientsReady(*a_coordinator.variables)))
 				return;
-			// Without a graph (plain D3D11, or before the graph is up) a revision carries only variables.
+			// Before the graph is up a revision carries only variables.
 			auto* host = RenderGraphRuntime::Get().Host();
 			// Most frames start nothing: the job they made is kept, still empty, for the next one.
 			static std::shared_ptr<PreparedRevision> s_spare;
@@ -444,14 +439,13 @@ namespace RenderGraph::Frame::Revision
 		}
 	}
 
-	bool RegisterInputProducer(std::string_view a_variable, InputProducer a_producer)
+	void RegisterInputProducer(std::string_view a_variable, InputProducer a_producer)
 	{
 		auto& coordinator = GetCoordinator();
 		const std::lock_guard lock(coordinator.producerMutex);
 		if (!coordinator.producers.emplace(std::string(a_variable), std::move(a_producer)).second)
 			RenderGraph::Fatal("frame revision", fmt::format("a second input producer for the variable {}", a_variable));
 		logger::info("[ORG] frame revision: a revision that changes {} waits for its producer's input", a_variable);
-		return true;
 	}
 
 	void PublishBuffer(const std::shared_ptr<org::VersionedBuffer>& a_buffer, std::uint32_t a_elements, std::vector<std::byte> a_bytes,

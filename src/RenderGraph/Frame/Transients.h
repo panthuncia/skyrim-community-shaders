@@ -36,7 +36,7 @@ namespace RenderGraph::Frame::Transients
 	std::string Describe(Span a_span);
 
 	/** @brief Gives the host every stage's frame position before the graphs are built. */
-	bool Install(org::GraphHost& a_host);
+	void Install(org::GraphHost& a_host);
 
 	/** @brief A frame transient's label and current span, by graph name. Empty for anything else. Any thread. */
 	std::optional<std::pair<std::string, Span>> FrameTransientOf(std::string_view a_name);

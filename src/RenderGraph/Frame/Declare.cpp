@@ -1060,7 +1060,7 @@ namespace RenderGraph::Frame
 			return adopted;
 		}
 
-		void NoteBegin(std::uint64_t)
+		void NoteBegin()
 		{
 			auto& registry = DeclarationsOf();
 			// Written compares the bound version with the one a run wrote, so a new version needs nothing here.

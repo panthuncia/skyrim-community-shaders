@@ -41,7 +41,7 @@ namespace RenderGraph::Frame::Transients
 		return a_span.first == a_span.last ? name(a_span.first) : fmt::format("{} to {}", name(a_span.first), name(a_span.last));
 	}
 
-	bool Install(org::GraphHost& a_host)
+	void Install(org::GraphHost& a_host)
 	{
 		// Every world recipe epoch gets a position, DCLF's too, since they bind the G-buffer from the Z-prepass to first person.
 		// Only CS's stages put their own transients in the arena, since DCLF's epochs run a varying number of times a frame.
@@ -61,7 +61,6 @@ namespace RenderGraph::Frame::Transients
 			"[ORG] frame arena: epochs by their place in the frame (CS stages' transients share one arena by it; every graph counts for "
 			"the frame transients' derived spans): {}",
 			list);
-		return true;
 	}
 
 	std::optional<std::pair<std::string, Span>> FrameTransientOf(std::string_view a_name)

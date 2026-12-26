@@ -29,8 +29,7 @@
 * adoption. OnAdopted runs listeners at the adoptions that change a value. CS::Setting::Adopted is the same for a setting, from
 * any thread.
 *
-* Without the render graph there are no revisions. HdrEnabled and PresentationConfig read back the newest written value, the
-* others their initial value. This header includes nothing of ORG or OMS, since features include it.
+* This header includes nothing of ORG or OMS, since features include it.
 */
 namespace RenderGraph::Frame::Vars
 {

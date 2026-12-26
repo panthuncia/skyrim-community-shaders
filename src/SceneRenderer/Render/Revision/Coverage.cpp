@@ -135,7 +135,7 @@ namespace SceneRenderer
 		next.viewport = mainEpochInputs.viewport;
 		next.blockSizes = mainEpochInputs.blockSizes;
 		// The frame's versions to record against: a frame revision's pending ones while its closure has DCLF epochs.
-		auto frameVersions = RenderGraph::Frame::Revision::FrameVersionsFor(SceneSource());
+		auto frameVersions = RenderGraph::Frame::Revision::NextFragmentVersions();
 		// The main shapes draw into kMAIN's version in that revision, so their size is its shape there at the revision's
 		// dynamic resolution. The engine's live viewport takes a new window size before the frame's targets do.
 		for (const std::size_t shape : { kDepthShape, kColourShape })

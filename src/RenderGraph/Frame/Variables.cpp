@@ -529,21 +529,23 @@ namespace RenderGraph::Frame::Vars
 		CS_FRAME_VARIABLE_TYPES(CS_FRAME_VARIABLE_INSTANTIATE)
 #undef CS_FRAME_VARIABLE_INSTANTIATE
 
+		std::vector<org::services::VariableIndex> ChangedVariables(const VariableSnapshot& a_newer, const VariableSnapshot* a_older)
+		{
+			if (a_older)
+				return a_newer.ChangedSince(*a_older);
+			// A variable's first serial is 1, so a higher one was written.
+			std::vector<org::services::VariableIndex> changed;
+			for (org::services::VariableIndex i = 0; i < a_newer.Size(); ++i)
+				if (a_newer.Serial(i) > 1)
+					changed.push_back(i);
+			return changed;
+		}
+
 		std::string ChangedNames(const VariableSnapshot& a_newer, const VariableSnapshot* a_older)
 		{
 			std::string names;
-			const auto add = [&](org::services::VariableIndex a_index) {
-				names += fmt::format("{}{}", names.empty() ? "" : ", ", a_newer.Name(a_index));
-			};
-			if (a_older) {
-				for (const auto index : a_newer.ChangedSince(*a_older))
-					add(index);
-				return names;
-			}
-			// A variable's first serial is 1, so a higher one was written.
-			for (org::services::VariableIndex i = 0; i < a_newer.Size(); ++i)
-				if (a_newer.Serial(i) > 1)
-					add(i);
+			for (const auto index : ChangedVariables(a_newer, a_older))
+				names += fmt::format("{}{}", names.empty() ? "" : ", ", a_newer.Name(index));
 			return names;
 		}
 	}

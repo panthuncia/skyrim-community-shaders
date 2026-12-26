@@ -784,8 +784,6 @@ namespace SceneRenderer
 		RenderGraph::Frame::Revision::Fragment posting;
 		posting.serial = snapshot->serial;
 		if (snapshot->revision) {
-			if (const auto versions = snapshot->revision->Get<NamedVersions>(SceneRevisions::kVersionsSlot))
-				posting.buffersSerial = versions->Serial();
 			posting.frameVersions = snapshot->frameVersions;
 			for (std::uint32_t segment = 0; segment < static_cast<std::uint32_t>(RenderGraphRuntime::Segment::Count); ++segment)
 				if (const auto kind = static_cast<RenderGraphRuntime::Segment>(segment); SceneRenderer::IsDclfSegment(kind))
@@ -796,7 +794,7 @@ namespace SceneRenderer
 		// neither its publication nor the world's retired batch through the menu.
 		posting.stamp = snapshotBuilder.stamp;
 		snapshotPosted.store(posting.serial, std::memory_order_relaxed);
-		RenderGraph::Frame::Revision::PublishFragment(SceneSource(), std::move(posting));
+		RenderGraph::Frame::Revision::PublishFragment(std::move(posting));
 		snapshotsBuilt.fetch_add(1, std::memory_order_relaxed);
 		snapshotTimings.Push(b.timing);
 	}

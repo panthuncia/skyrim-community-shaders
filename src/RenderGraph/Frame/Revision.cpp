@@ -1,6 +1,6 @@
 /**
 * @brief The frame revision's coordinator and its entry points (Revision.h): install, the evaluation at setup, the adoption at each
-* frame's Begin (AdoptLatest), the adoption mark and the census. The fragment sources are in RevisionFragments.cpp, the inputs and
+* frame's Begin (AdoptLatest), the adoption mark and the census. The fragment source is in RevisionFragments.cpp, the inputs and
 * the lane in RevisionPrepare.cpp, adoption in RevisionAdopt.cpp, and the watch on replaced versions in RevisionMemory.cpp.
 */
 #include "RenderGraph/Frame/RevisionInternal.h"
@@ -16,13 +16,6 @@ namespace RenderGraph::Frame::Revision
 		{
 			static VersionsAdoptedListeners s_listeners;
 			return s_listeners;
-		}
-
-		std::array<std::uint8_t, kMaxSegments> MakeSegmentSources()
-		{
-			std::array<std::uint8_t, kMaxSegments> sources{};
-			sources.fill(static_cast<std::uint8_t>(kMaxFragmentSources));
-			return sources;
 		}
 
 		Coordinator& GetCoordinator()
@@ -146,24 +139,23 @@ namespace RenderGraph::Frame::Revision
 			// A new event: drops asked again before it are not starvation.
 			NoteNewInput(coordinator);
 		}
-		// Each source's newest fragment, or the one it hands. One recorded against the revision in preparation is held for its adoption
-		// below. A source that skips this Begin leaves its fragments and its steps to a later one.
-		std::array<std::optional<Fragment>, kMaxFragmentSources> taken;
-		std::array<bool, kMaxFragmentSources> skipped{};
-		for (std::uint32_t s = 0; s < coordinator.sourceCount; ++s) {
-			auto& state = *coordinator.sources[s];
-			std::optional<Fragment> given;
-			const auto take = state.source.take ? state.source.take(given) : FragmentTake::Newest;
-			skipped[s] = take == FragmentTake::Skip;
-			if (skipped[s])
-				continue;
-			if (take == FragmentTake::Newest) {
-				if (auto posted = state.posted.Take())
-					given = std::move(*posted);
+		// The source's newest fragment, or the one it hands. One recorded against the revision in preparation is held for its adoption
+		// below. A source that skips this Begin leaves its fragment and its step to a later one.
+		std::optional<Fragment> taken;
+		bool skipped = !coordinator.source;
+		if (coordinator.source) {
+			auto& state = *coordinator.source;
+			const auto take = state.source.take ? state.source.take(taken) : FragmentTake::Newest;
+			skipped = take == FragmentTake::Skip;
+			if (!skipped) {
+				if (take == FragmentTake::Newest) {
+					if (auto posted = state.posted.Take())
+						taken = std::move(*posted);
+				}
+				taken = TakePosted(coordinator, std::move(taken));
+				// Whether its epochs ran in the last frame, so a revision with its epochs knows whether to wait for its fragment.
+				state.drawing = !state.source.drawing || state.source.drawing();
 			}
-			taken[s] = TakePosted(coordinator, s, std::move(given));
-			// Whether its epochs ran in the last frame, so a revision with its epochs knows whether to wait for its fragment.
-			state.drawing = !state.source.drawing || state.source.drawing();
 		}
 		if (coordinator.preparing && coordinator.preparing->done.load(std::memory_order_acquire))
 			Advance(coordinator, frame);
@@ -173,18 +165,14 @@ namespace RenderGraph::Frame::Revision
 		StartPreparation(coordinator, frame);
 		if (idle && coordinator.preparing && coordinator.preparing->done.load(std::memory_order_acquire))
 			Advance(coordinator, frame);
-		// A fragment of the adopted frame versions is adopted alone, after any revision this Begin adopted. Then each source's step
+		// A fragment of the adopted frame versions is adopted alone, after any revision this Begin adopted. Then the source's step
 		// after the adoption point.
-		for (std::uint32_t s = 0; s < coordinator.sourceCount; ++s) {
-			auto& state = *coordinator.sources[s];
-			if (skipped[s])
-				continue;
-			AdoptAlone(coordinator, s, taken[s]);
-			if (state.source.afterAdoption)
-				state.source.afterAdoption();
+		if (!skipped) {
+			AdoptAlone(coordinator, taken);
+			if (coordinator.source->source.afterAdoption)
+				coordinator.source->source.afterAdoption();
 		}
-		// After any adoption, so Written sees the versions this frame binds.
-		Declarations::NoteBegin(frame);
+		Declarations::NoteBegin();
 	}
 
 	std::shared_ptr<const void> AdoptedPayload(const org::VersionedBuffer& a_buffer)

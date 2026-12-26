@@ -87,7 +87,7 @@ namespace RenderGraph::PipelineVersions
 	{
 		static std::once_flag once;
 		std::call_once(once, [] {
-			(void)Revision::RegisterInputProducer("ShaderGeneration", &ProduceShaderGeneration);
+			Revision::RegisterInputProducer("ShaderGeneration", &ProduceShaderGeneration);
 			Vars::OnAdopted(Vars::ShaderGeneration(), std::function<void(const std::uint64_t&, const std::uint64_t&)>([](const std::uint64_t& a_before, const std::uint64_t& a_now) {
 				adoptedGeneration.store(a_now, std::memory_order_release);
 				logger::info(

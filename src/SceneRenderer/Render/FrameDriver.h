@@ -76,9 +76,6 @@ namespace SceneRenderer
 	/** @brief Like TicketPartOf, for a reader that keeps the part past the render (a frame-value producer). */
 	std::shared_ptr<const void> TicketPartHeld(TicketPart a_part);
 
-	/** @brief DCLF's scene source, from RegisterSceneSource. */
-	RenderGraph::Frame::Revision::FragmentSourceId SceneSource();
-
 	class FrameDriver
 	{
 	public:
