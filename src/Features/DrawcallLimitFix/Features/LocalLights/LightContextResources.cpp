@@ -20,6 +20,7 @@
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Resources/SceneBufferSet.h"
 #include "SceneRenderer/Render/Resources/SceneBuffers.h"
+#include "SceneRenderer/Runtime/KeptState.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 
@@ -29,6 +30,7 @@
 #include <bit>
 #include <map>
 #include <stdexcept>
+#include <utility>
 
 namespace DCLF::Features::LocalLights
 {
@@ -48,9 +50,11 @@ namespace DCLF::Features::LocalLights
 			std::uint64_t rootsKey = 0;
 			bool rootsBuilt = false;
 			std::vector<std::uint32_t> rootGate;  // By root slot.
-			std::uint64_t columnKey = 0;
+			std::uint64_t columnKey = 0;          // Moves with every change of the column.
 			bool columnBuilt = false;
-			std::vector<std::uint32_t> column;  // By object slot.
+			LogCursor changes;                    // The tables' change log, as far as the column follows it.
+			std::vector<std::uint32_t> column;    // By object slot.
+			std::vector<std::uint8_t> ownsChain;  // By object slot: it has no root, and its gate is its own chain.
 			// Immutable copy, because the CPU pipeline's culls read it off the render thread.
 			std::shared_ptr<const std::vector<std::uint32_t>> published;
 			std::uint64_t unmodelled = 0, rootless = 0;
@@ -156,23 +160,42 @@ namespace DCLF::Features::LocalLights
 					}
 				a_gates.columnBuilt = false;
 			}
-			const std::uint64_t columnKey = (SceneRenderer::Scene::FrameView::Get().GetTablesGeneration() * 0x9E3779B97F4A7C15ull ^ rootsKey) + a_gates.generation;
-			if (a_gates.columnBuilt && a_gates.columnKey == columnKey && a_gates.column.size() == a_tables.objectGeometry.size())
-				return;
-			a_gates.columnKey = columnKey;
-			a_gates.columnBuilt = true;
-			a_gates.rootless = 0;
-			a_gates.column.assign(a_tables.objectGeometry.size(), 0u);
-			for (std::size_t o = 0; o < a_tables.objectGeometry.size(); ++o) {
-				const auto root = roots.RootOf(static_cast<std::uint32_t>(o));
+			const auto place = [&](std::uint32_t a_slot) {
+				const auto root = roots.RootOf(a_slot);
+				std::uint32_t gate = 0;
+				std::uint8_t own = 0;
 				if (root < a_gates.rootGate.size() && roots.NodeOf(root))
-					a_gates.column[o] = a_gates.rootGate[root];
-				else if (const auto* geometry = a_tables.objectGeometry[o]) {
+					gate = a_gates.rootGate[root];
+				else if (const auto* geometry = a_tables.objectGeometry[a_slot]) {
 					Portals::ChainOf(geometry, chain);
-					a_gates.column[o] = a_gates.Intern(chain);
-					++a_gates.rootless;
+					gate = a_gates.Intern(chain);
+					own = 1;
 				}
+				a_gates.rootless += own;
+				a_gates.rootless -= std::exchange(a_gates.ownsChain[a_slot], own);
+				return std::exchange(a_gates.column[a_slot], gate) != gate;
+			};
+			const std::size_t slots = a_tables.objectGeometry.size();
+			const std::uint32_t tablesGeneration = SceneRenderer::Scene::FrameView::Get().GetTablesGeneration();
+			bool changed = false;
+			if (!a_gates.columnBuilt || a_gates.column.size() != slots || !a_gates.changes.Continues(a_tables.changeLog, tablesGeneration)) {
+				a_gates.columnBuilt = changed = true;
+				a_gates.rootless = 0;
+				a_gates.column.assign(slots, 0u);
+				a_gates.ownsChain.assign(slots, 0u);
+				for (std::uint32_t o = 0; o < slots; ++o)
+					place(o);
+				a_gates.changes.Restart(tablesGeneration);
+			} else {
+				// A slot can move to a root that was listed before, or get another object, with no change to the roots.
+				for (const auto& change : a_gates.changes.Unread(a_tables.changeLog))
+					if ((change.causes & (kChangeBindings | kChangeGeometry)) && change.slot < slots)
+						changed |= place(change.slot);
 			}
+			a_gates.changes.Advance(a_tables.changeLog);
+			if (!changed)
+				return;
+			++a_gates.columnKey;
 			a_gates.published = std::make_shared<const std::vector<std::uint32_t>>(a_gates.column);
 		}
 
