@@ -1230,7 +1230,8 @@ struct BSInputDeviceManager_PollInputDevices
 			// DXVK's limiter, and which does not show them under DLSS-G's Reflex cap at the same rate.
 			const uint32_t reflexLimitUs = renderedFpsLimit > 0.0 ?
 				static_cast<uint32_t>(std::lround(1000000.0 / renderedFpsLimit)) : 0u;
-			Streamline::GetSingleton()->UpdateReflex(wantReflex, wantReflex && upscaling.settings.reflexBoost, reflexLimitUs);
+			Streamline::GetSingleton()->UpdateReflex(wantReflex, wantReflex && upscaling.settings.reflexBoost, upscaling.settings.reflexUseMarkersToOptimize,
+				reflexLimitUs);
 			// Reflex owns the cap outright. DXVK's limiter is gone -- it applied the cap from
 			// Presenter::signalFrame, on the submission thread after the present had already gone
 			// out, which is too late to pace anything, and having a second limiter that could

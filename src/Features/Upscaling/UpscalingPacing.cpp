@@ -5,6 +5,7 @@
 
 #include "Features/Upscaling.h"
 
+#include "Features/Upscaling/ExternalLimits.h"
 #include "Features/Upscaling/Streamline.h"
 #include "Utils/Game.h"
 #include <Windows.h>
@@ -95,7 +96,7 @@ std::vector<int> Upscaling::FrameRateDivisorOptions(int a_refresh)
 int Upscaling::ResolveFrameRateDivisor(int a_saved, int a_refresh)
 {
 	// Single source of truth for "which divisor is actually in force", shared by the settings UI
-	// and GetTargetFrameRate so the number on screen and the number the limiter uses cannot
+	// and GetFrameRateSettingLimit so the number on screen and the number the limiter uses cannot
 	// disagree. They did: a divisor saved against a faster display is not offered at a slower one,
 	// the UI fell back to its own default while the limiter kept honouring the stale value, and the
 	// menu ran at a fraction of the rate the setting claimed.
@@ -137,6 +138,12 @@ double Upscaling::GetTargetFrameRate() const
 {
 	if (!loaded)
 		return 0.0;
+	const bool capped = settings.reflexUseFPSLimit && Streamline::GetSingleton()->IsReflexSupported();
+	return ExternalLimits::Tighter(GetFrameRateSettingLimit(), capped ? static_cast<double>(settings.reflexFPSLimit) : 0.0);
+}
+
+double Upscaling::GetFrameRateSettingLimit() const
+{
 	const int divisor = settings.frameRateLimitDivisor;
 
 	// Vertical sync is itself a cap at the refresh rate, so "unlocked" cannot mean unpaced here.

@@ -81,7 +81,8 @@ namespace RenderGraph::Engine::Native
 			if (globals::deferred->postWaterHookInstalled)
 				globals::features::viewAtmosphere.CompositeAfterWater();
 			// The engine's state flush clears kMAIN_ONLY_ALPHA and the TAA mask here when ImageSpaceManager +0x168's effect
-			// (ApplyReflections) is active. CS keeps that effect off on the game side (Snapshot/SideEffects), so native never clears.
+			// (ApplyReflections) is active. CS keeps that effect off on the game side (Snapshot/SideEffects), so native clears the mask with
+			// kMAIN before the world instead (Native/RenderScene, ClearWorldTargets).
 			if (!underwater) {
 				DCLF::Features::Forward::NativeBlendedDraw(true);
 				DCLF::Features::Precipitation::NativePrecipitation();

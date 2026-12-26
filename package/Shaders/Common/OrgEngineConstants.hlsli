@@ -50,7 +50,9 @@ struct OrgEngineConstantsAt
 	// The PerGeometry and PerFrame bytes again, as constant buffer views. Only the D3D12 build reads them.
 	uint RowsView;
 	uint FrameView;
-	uint2 Padding2;
+	// The frame's jitter in UV of its render-size textures; 0 when the frame is not upscaled. A display-size step takes it off
+	// the UV it reads a render-size texture at, since the image and the depth beside it have none.
+	float2 JitterUv;
 };
 
 #	define ORG_ENGINE_NO_SOURCE 0xFFFFFFFF

@@ -50,10 +50,16 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	upscaleMethodNoDLSS,
 	qualityMode,
 	sharpnessFSR,
+	sharpnessEnabledDLSS,
+	sharpnessDLSS,
+	presetDLSS,
 	reflexEnabled,
 	reflexBoost,
 	reflexLowLatencyMode,
 	reflexLowLatencyBoost,
+	reflexUseMarkersToOptimize,
+	reflexUseFPSLimit,
+	reflexFPSLimit,
 	frameGeneration,
 	frameGenMethod,
 	frameGenMultiplier,
@@ -119,6 +125,7 @@ Upscaling::Upscaling()
 	settings.upscaleMethod.Bind(CS::SettingRegistry::Declare("Upscaling.upscaleMethod"));
 	settings.upscaleMethodNoDLSS.Bind(CS::SettingRegistry::Declare("Upscaling.upscaleMethodNoDLSS"));
 	settings.qualityMode.Bind(CS::SettingRegistry::Declare("Upscaling.qualityMode"));
+	settings.sharpnessEnabledDLSS.Bind(CS::SettingRegistry::Declare("Upscaling.sharpnessEnabledDLSS"));
 	settings.frameGeneration.Bind(CS::SettingRegistry::Declare("Upscaling.frameGeneration"));
 	settings.frameGenMethod.Bind(CS::SettingRegistry::Declare("Upscaling.frameGenMethod"));
 	settings.frameGenMultiplier.Bind(CS::SettingRegistry::Declare("Upscaling.frameGenMultiplier"));
@@ -258,6 +265,36 @@ void Upscaling::DrawSettings()
 			if (cur == UpscaleMethod::kFSR)
 				ImGui::SliderFloat(T(TKEY("sharpness"), "Sharpness"), &settings.sharpnessFSR, 0.0f, 1.0f, "%.1f");
 
+			if (cur == UpscaleMethod::kDLSS) {
+				bool sharpen = settings.sharpnessEnabledDLSS;
+				if (DrawToggleStepper(T(TKEY("enable_sharpening"), "Enable Sharpening"), &sharpen))
+					settings.sharpnessEnabledDLSS = sharpen;
+				if (auto _tt = Util::HoverTooltipWrapper()) {
+					ImGui::Text("%s", T(TKEY("enable_sharpening_tooltip"),
+										  "Applies RCAS sharpening to the DLSS output.\n"
+										  "Off by default; DLSS already resolves a sharp image."));
+				}
+				if (settings.sharpnessEnabledDLSS)
+					ImGui::SliderFloat(T(TKEY("sharpness"), "Sharpness"), &settings.sharpnessDLSS, 0.0f, 1.0f, "%.1f");
+
+				const std::vector<const char*> models = {
+					T(TKEY("dlss_model_preset_default"), "Default"),
+					T(TKEY("dlss_model_preset_j"), "Preset J"),
+					T(TKEY("dlss_model_preset_k"), "Preset K"),
+					T(TKEY("dlss_model_preset_l"), "Preset L"),
+					T(TKEY("dlss_model_preset_m"), "Preset M"),
+				};
+				int model = static_cast<int>(settings.presetDLSS);
+				if (DrawStepper(T(TKEY("dlss_model_preset"), "DLSS Model Preset"), &model, models))
+					settings.presetDLSS = static_cast<uint>(model);
+				if (auto _tt = Util::HoverTooltipWrapper()) {
+					ImGui::Text("%s", T(TKEY("dlss_model_preset_tooltip"),
+										  "Choose which DLSS AI model preset to use.\n"
+										  "Each model offers different visual quality, performance, and motion stability.\n"
+										  "Set to 'Default' for automatic selection based on your Upscale Preset and hardware."));
+				}
+			}
+
 			// XeSS reaches its advertised quality only on Intel Arc, where it runs on XMX units.
 			// On any other GPU it silently uses the DP4a fallback, which resolves noticeably softer
 			// than FSR at the same preset. Users reasonably read that as the upscaler being broken.
@@ -341,6 +378,20 @@ void Upscaling::DrawSettings()
 				settings.reflexBoost = (idx == 2);
 			}
 		}
+
+		DrawToggleStepper(T(TKEY("use_markers_to_optimize"), "Use Markers To Optimize"), &settings.reflexUseMarkersToOptimize, /*disabled=*/!GetEffectiveReflex());
+		if (auto _tt = Util::HoverTooltipWrapper()) {
+			ImGui::TextUnformatted(T(TKEY("use_markers_to_optimize_tooltip_1"), "Uses frame markers for tighter Reflex timing."));
+			ImGui::TextUnformatted(T(TKEY("use_markers_to_optimize_tooltip_2"), "Try On first; turn Off if it causes stutter on your setup."));
+		}
+
+		DrawToggleStepper(T(TKEY("use_fps_limit"), "Use FPS Limit"), &settings.reflexUseFPSLimit);
+		if (auto _tt = Util::HoverTooltipWrapper()) {
+			ImGui::TextUnformatted(T(TKEY("use_fps_limit_tooltip_1"), "Uses Reflex's internal FPS cap for steadier frametimes."));
+			ImGui::TextUnformatted(T(TKEY("use_fps_limit_tooltip_2"), "Can lower latency versus uncapped rendering."));
+		}
+		if (settings.reflexUseFPSLimit)
+			ImGui::SliderFloat(T(TKEY("fps_limit"), "FPS Limit"), &settings.reflexFPSLimit, kMinReflexFps, kMaxReflexFps, "%.0f", ImGuiSliderFlags_AlwaysClamp);
 	}
 }
 
@@ -382,6 +433,14 @@ void Upscaling::LoadSettings(json& o_json)
 	if (settings.qualityMode > 4) {
 		logger::warn("[Upscaling] Loaded qualityMode {} out of range, clamping to 4 (Ultra Performance)", settings.qualityMode.Get());
 		settings.qualityMode = 4;
+	}
+	const auto unit = [](float a_value) { return std::isfinite(a_value) ? std::clamp(a_value, 0.0f, 1.0f) : 0.0f; };
+	settings.sharpnessFSR = unit(settings.sharpnessFSR);
+	settings.sharpnessDLSS = unit(settings.sharpnessDLSS);
+	settings.reflexFPSLimit = std::isfinite(settings.reflexFPSLimit) ? std::clamp(settings.reflexFPSLimit, kMinReflexFps, kMaxReflexFps) : 60.0f;
+	if (settings.presetDLSS > 4) {
+		logger::warn("[Upscaling] Loaded presetDLSS {} out of range, using the default", settings.presetDLSS);
+		settings.presetDLSS = 0;
 	}
 	auto iniSettingCollection = CS_ENGINE_READ(Ini, Other, globals::game::iniPrefSettingCollection);
 	if (iniSettingCollection) {
@@ -866,7 +925,7 @@ void Upscaling::Upscale()
 					mainTexture, upscaled, depthTexture, motionTexture,
 					(uint32_t)renderSize.x, (uint32_t)renderSize.y,
 					(uint32_t)displaySize.x, (uint32_t)displaySize.y,
-					qualityMode, jitter.x, jitter.y);
+					qualityMode, settings.presetDLSS, jitter.x, jitter.y);
 				break;
 			case UpscaleMethod::kXeSS:
 				result = Streamline::GetSingleton()->EvaluateXeSS(
@@ -914,6 +973,14 @@ void Upscaling::PerformUpscaling()
 	Snapshot::FrameCamera::OnPastUpscale();
 	LegacyRenderScale::PastUpscale(false);
 	globals::state->RefreshBufferDim();
+}
+
+float2 Upscaling::RenderJitterUv() const
+{
+	const float2 display = Util::DisplaySize();
+	if (!IsUpscalingActive() || display.x <= 0.0f || display.y <= 0.0f)
+		return { 0.0f, 0.0f };
+	return { jitter.x / (display.x * resolutionScale.x), jitter.y / (display.y * resolutionScale.y) };
 }
 
 void Upscaling::UpscaleDepth()

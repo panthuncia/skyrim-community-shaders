@@ -72,11 +72,12 @@ public:
 		kFailed,
 	};
 
+	/** @brief a_preset is Upscaling::Settings::presetDLSS. */
 	[[nodiscard]] EvaluationResult EvaluateDLSS(ID3D11Resource* a_colorIn, ID3D11Resource* a_colorOut,
 		ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
 		uint32_t a_renderWidth, uint32_t a_renderHeight,
 		uint32_t a_outputWidth, uint32_t a_outputHeight,
-		uint32_t a_qualityMode,
+		uint32_t a_qualityMode, uint32_t a_preset,
 		float a_jitterX, float a_jitterY);
 
 	[[nodiscard]] EvaluationResult EvaluateXeSS(ID3D11Resource* a_colorIn, ID3D11Resource* a_colorOut,
@@ -106,8 +107,8 @@ public:
 
 	void CaptureFSRFrameGenState();
 
-	/** @brief Updates Reflex and its optional frame-limit interval in microseconds. */
-	void UpdateReflex(bool a_enable, bool a_boost, uint32_t a_frameLimitUs = 0);
+	/** @brief Updates Reflex and its optional frame-limit interval in microseconds. a_useMarkers: it paces from the PCL markers. */
+	void UpdateReflex(bool a_enable, bool a_boost, bool a_useMarkers, uint32_t a_frameLimitUs = 0);
 
 	enum class PclMarker : uint32_t
 	{

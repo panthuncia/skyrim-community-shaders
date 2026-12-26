@@ -350,7 +350,8 @@ namespace RenderGraph::Engine::ImageSpace
 		// The same bytes as srv and frameSrv name, as constant buffer views. The D3D12 shaders read these.
 		std::uint32_t rowsView = 0;
 		std::uint32_t frameView = 0;
-		std::uint32_t padding2[2]{};
+		// The jitter a display-size step takes off the UV it samples a render-size texture at (Upscaling::RenderJitterUv).
+		std::array<float, 2> jitterUv{};
 	};
 
 	/** @brief Mirrors OrgEngineSourcesAt in Common/OrgEngineConstants.hlsli. */

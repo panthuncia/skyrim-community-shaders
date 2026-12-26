@@ -195,7 +195,8 @@ namespace RenderGraph::Engine::Native::Scene
 		/**
 		* @brief The clears RenderPlayerView makes before RenderWorld, through the skeleton as Renderer::ClearColor's detour takes them:
 		* the normals target to (c, c, 0, 0), kMAIN to RenderScene's clear colour (alpha 1). The
-		* values are the game half's.
+		* values are the game half's. The TAA mask is cleared with them. The engine clears it in the post-resolve, only while its
+		* ApplyReflections effect is on, which CS keeps off. Rain and snow add to it, so without a clear it would keep every frame's.
 		*/
 		void ClearWorldTargets(const Prepared& a_frame)
 		{
@@ -203,6 +204,8 @@ namespace RenderGraph::Engine::Native::Scene
 			Access::MustTake(Skeleton::ClearColour(static_cast<RE::RENDER_TARGET>(a_frame.normalsTarget), normals), "the normals target's clear");
 			const float main[4]{ a_frame.mainClear[0], a_frame.mainClear[1], a_frame.mainClear[2], 1.0f };
 			Access::MustTake(Skeleton::ClearColour(RE::RENDER_TARGET::kMAIN, main), "kMAIN's clear");
+			const float mask[4]{};
+			Access::MustTake(Skeleton::ClearColour(RE::RENDER_TARGET::kTEMPORAL_AA_MASK, mask), "the TAA mask's clear");
 		}
 
 		/**

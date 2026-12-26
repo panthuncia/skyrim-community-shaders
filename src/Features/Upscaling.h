@@ -60,11 +60,21 @@ public:
 		CS::Setting<uint> upscaleMethodNoDLSS = (uint)UpscaleMethod::kFSR;
 		CS::Setting<uint> qualityMode = 1;
 		float sharpnessFSR = 0.0f;
+		// RCAS after DLSS adds a pass and a display-size texture.
+		CS::Setting<bool> sharpnessEnabledDLSS = false;
+		float sharpnessDLSS = 0.0f;
+		// The DLSS model: 0 the default for the GPU and the quality mode, then presets J, K, L and M.
+		uint presetDLSS = 0;
 		bool reflexEnabled = false;
 		bool reflexBoost = false;
 		// Legacy fields kept for JSON backward compatibility.
 		bool reflexLowLatencyMode = false;
 		bool reflexLowLatencyBoost = false;
+		// Reflex paces from its own frame timing, or from the PCL markers with this on.
+		bool reflexUseMarkersToOptimize = false;
+		// A cap of any rate through Reflex's limiter, beside frameRateLimitDivisor's fractions of the refresh rate.
+		bool reflexUseFPSLimit = false;
+		float reflexFPSLimit = 60.0f;
 		CS::Setting<bool> frameGeneration = false;
 		CS::Setting<uint> frameGenMethod = (uint)FrameGenMethod::kDLSSG;
 		CS::Setting<uint> frameGenMultiplier = 2;
@@ -190,21 +200,25 @@ public:
 
 	/** @brief Returns the monitor refresh rate in hertz. */
 	/// Lowest frame-rate target the divisor list will offer. A divisor that cannot reach this at
-	/// the current refresh rate is clamped in GetTargetFrameRate, so a setting saved against a
+	/// the current refresh rate is clamped in GetFrameRateSettingLimit, so a setting saved against a
 	/// faster display cannot silently cap the game.
 	static constexpr int kMinTargetFps = 30;
 
 	/// Divisors the settings stepper offers at a given refresh rate, "Unlocked" (0) last.
 	static std::vector<int> FrameRateDivisorOptions(int a_refresh);
 	/// The divisor actually in force: the saved one if the refresh rate can support it, else the
-	/// fallback the stepper shows. Shared by the UI and GetTargetFrameRate so they cannot disagree.
+	/// fallback the stepper shows. Shared by the UI and GetFrameRateSettingLimit so they cannot disagree.
 	static int ResolveFrameRateDivisor(int a_saved, int a_refresh);
 
 	[[nodiscard]] int GetMonitorRefreshRate() const;
 	/** @brief Tearing preference implied by the frame-rate setting: 1 = tearing, 0 = tear-free. */
 	[[nodiscard]] uint32_t GetPresentModePreference() const;
-	/** @brief Returns the configured frame-rate cap, or zero when uncapped. */
+	static constexpr float kMinReflexFps = 20.0f, kMaxReflexFps = 240.0f;
+	/** @brief The cap on shown frames, generated ones included: the tighter of the Frame Rate setting and the Reflex cap
+	 * (reflexUseFPSLimit). Zero when uncapped. */
 	[[nodiscard]] double GetTargetFrameRate() const;
+	/** @brief The Frame Rate setting's cap alone, or the refresh rate under vertical sync. Zero when uncapped. */
+	[[nodiscard]] double GetFrameRateSettingLimit() const;
 	/** @brief Returns the rendered-frame cap after accounting for fixed frame generation. */
 	[[nodiscard]] double GetRenderedFrameRateLimit() const;
 	/** @brief Returns the fixed DLSS-G multiplier clamped to the reported hardware limit. */
@@ -219,6 +233,9 @@ public:
 	void PostDisplay();
 	void PerformUpscaling();
 	void UpscaleDepth();
+	/** @brief The frame's jitter in UV of its render-size textures, as the depth upscale takes it off. Zero when the frame is not
+	 * upscaled. Render thread. */
+	[[nodiscard]] float2 RenderJitterUv() const;
 	/** @brief The depth upscale's constants for this frame: the jitter, and the wide kernel's choice with its hysteresis. */
 
 	static double GetRefreshRate(HWND a_window);

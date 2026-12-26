@@ -219,8 +219,8 @@ namespace StreamlineDetail
 					return false;
 				}
 			}
-			std::array<sl::Resource, 4> resources{};
-			std::array<sl::SubresourceRange, 4> ranges{};
+			std::array<sl::Resource, ORGUpscaling::kEvaluateImages> resources{};
+			std::array<sl::SubresourceRange, ORGUpscaling::kEvaluateImages> ranges{};
 			for (std::size_t i = 0; i < a_infos.size() && i < resources.size(); ++i) {
 				const auto& info = a_infos[i];
 				if (d3d12) {
@@ -243,14 +243,19 @@ namespace StreamlineDetail
 			}
 			sl::Extent renderExtent{ 0, 0, a_renderWidth, a_renderHeight };
 			sl::Extent outputExtent{ 0, 0, a_outputWidth, a_outputHeight };
-			std::array<sl::ResourceTag, 4> tags{
+			std::array<sl::ResourceTag, ORGUpscaling::kEvaluateImages> tags{
 				sl::ResourceTag{ &resources[0], sl::kBufferTypeScalingInputColor, sl::ResourceLifecycle::eValidUntilEvaluate, &renderExtent },
 				sl::ResourceTag{ &resources[1], sl::kBufferTypeScalingOutputColor, sl::ResourceLifecycle::eValidUntilEvaluate, &outputExtent },
 				sl::ResourceTag{ &resources[2], sl::kBufferTypeDepth, sl::ResourceLifecycle::eValidUntilEvaluate, &renderExtent },
-				sl::ResourceTag{ &resources[3], sl::kBufferTypeMotionVectors, sl::ResourceLifecycle::eValidUntilEvaluate, &renderExtent }
+				sl::ResourceTag{ &resources[3], sl::kBufferTypeMotionVectors, sl::ResourceLifecycle::eValidUntilEvaluate, &renderExtent },
+				sl::ResourceTag{ &resources[4], sl::kBufferTypeBiasCurrentColorHint, sl::ResourceLifecycle::eValidUntilEvaluate, &renderExtent },
+				sl::ResourceTag{ &resources[5], sl::kBufferTypeTransparencyHint, sl::ResourceLifecycle::eValidUntilEvaluate, &renderExtent }
 			};
+			// Only FSR reads the transparency mask, the last tag. DLSS documents its own as unused, and sl.dlss takes that image from an
+			// undefined layout on Vulkan, which may discard it.
+			const auto tagCount = static_cast<uint32_t>(a_feature == sl::kFeatureFSR ? tags.size() : tags.size() - 1);
 			auto* commandBuffer = static_cast<sl::CommandBuffer*>(a_list);
-			if (const sl::Result tagRes = g_sl.slSetTagForFrame(*token, viewport, tags.data(), static_cast<uint32_t>(tags.size()), commandBuffer); tagRes != sl::Result::eOk) {
+			if (const sl::Result tagRes = g_sl.slSetTagForFrame(*token, viewport, tags.data(), tagCount, commandBuffer); tagRes != sl::Result::eOk) {
 				logger::error("[Streamline] slSetTagForFrame failed for feature {} viewport {} (result {})", static_cast<uint32_t>(a_feature), static_cast<uint32_t>(viewport),
 					static_cast<int>(tagRes));
 				return false;
@@ -290,7 +295,7 @@ Streamline::EvaluationResult Streamline::EvaluateDLSS(ID3D11Resource* a_colorIn,
 	ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
 	uint32_t a_renderWidth, uint32_t a_renderHeight,
 	uint32_t a_outputWidth, uint32_t a_outputHeight,
-	uint32_t a_qualityMode,
+	uint32_t a_qualityMode, uint32_t a_preset,
 	float a_jitterX, float a_jitterY)
 {
 	bool outputReady = false;
@@ -335,8 +340,18 @@ Streamline::EvaluationResult Streamline::EvaluateDLSS(ID3D11Resource* a_colorIn,
 	options.useAutoExposure = sl::Boolean::eTrue;
 	options.preExposure = globals::state->preExposure;
 
-	// Use the recommended preset for the detected NVIDIA architecture.
-	if (isRTXBelow40Series) {
+	// The menu's model preset (Upscaling::Settings::presetDLSS) for every quality mode, or for its Default the recommended ones for
+	// the detected NVIDIA architecture. sl.dlss makes its feature again when a preset changes.
+	constexpr std::array kChosenPresets{ sl::DLSSPreset::ePresetJ, sl::DLSSPreset::ePresetK, sl::DLSSPreset::ePresetL, sl::DLSSPreset::ePresetM };
+	if (a_preset >= 1 && a_preset <= kChosenPresets.size()) {
+		const auto preset = kChosenPresets[a_preset - 1];
+		options.dlaaPreset = preset;
+		options.ultraQualityPreset = preset;
+		options.qualityPreset = preset;
+		options.balancedPreset = preset;
+		options.performancePreset = preset;
+		options.ultraPerformancePreset = preset;
+	} else if (isRTXBelow40Series) {
 		options.dlaaPreset = sl::DLSSPreset::ePresetJ;
 		options.ultraQualityPreset = sl::DLSSPreset::ePresetJ;
 		options.qualityPreset = sl::DLSSPreset::ePresetJ;
@@ -352,11 +367,11 @@ Streamline::EvaluationResult Streamline::EvaluateDLSS(ID3D11Resource* a_colorIn,
 		options.ultraPerformancePreset = sl::DLSSPreset::ePresetL;
 	}
 
-	static bool s_loggedPreset = false;
-	if (!s_loggedPreset) {
-		s_loggedPreset = true;
-		logger::info("[Streamline] DLSS presets set (mode {}): quality={} (RTX40+={} below40={})",
-			static_cast<int>(dlssMode), static_cast<int>(options.qualityPreset),
+	static uint32_t s_loggedPreset = UINT32_MAX;
+	if (s_loggedPreset != a_preset) {
+		s_loggedPreset = a_preset;
+		logger::info("[Streamline] DLSS presets set (mode {}, setting {}): quality={} (RTX40+={} below40={})",
+			static_cast<int>(dlssMode), a_preset, static_cast<int>(options.qualityPreset),
 			isNvidiaGPU && !isRTXBelow40Series, isRTXBelow40Series);
 	}
 
