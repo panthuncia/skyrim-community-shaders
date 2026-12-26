@@ -115,14 +115,10 @@ cmake --install ./build/ALL --config Release --prefix $MOD_FOLDER
 
 You can build packages for optional CMake targets. AIO targets use maximum-compression solid 7z;
 CI rejects an AIO archive that is 100 MB or larger. Feature and Core targets remain ZIP files.
-Currently support `AIO_ZIP_PACKAGE`, `Package-AIO-Manual`, `Package-Core`, and `Package-<Feature>`:
+Currently support `Package-AIO-Manual`, `Package-Core`, and `Package-<Feature>`:
 
 ```pwsh
 # Create a AIO package in ./dist/
-# Automated AIO 7z (requires AIO_ZIP_TO_DIST=ON; target name retained for compatibility)
-cmake --build ./build/ALL --config Release --target AIO_ZIP_PACKAGE
-
-# Manual AIO package
 cmake --build ./build/ALL --config Release --target Package-AIO-Manual
 
 # Create a CommunityShaders core package in ./dist/
@@ -132,7 +128,7 @@ cmake --build ./build/ALL --config Release --target Package-Core
 cmake --build ./build/ALL --config Release --target Package-GrassLighting
 ```
 
-`AIO_ZIP_PACKAGE` runs as part of the build when `AIO_ZIP_TO_DIST` is on; `Package-AIO-Manual` only runs when you build it.
+The AIO package is also part of a build of everything when `AIO_ZIP_TO_DIST` is on.
 
 #### CMAKE Options (optional)
 

@@ -111,24 +111,13 @@ option(
     ON
 )
 option(TRACY_SUPPORT "Enable support for tracy profiler" OFF)
-# Nsight Perf (Developer Tools' GPU counters). On by default with the SDK BasicRenderer ships, when
-# this checkout sits in SARP; otherwise opt in with NVPERF_SDK_ROOT.
-set(_NVPERF_DEFAULT_ROOT
-    "${CMAKE_SOURCE_DIR}/../../BasicRenderer/ThirdParty/NVPerf"
-)
-if(EXISTS "${_NVPERF_DEFAULT_ROOT}/include/nvperf_host.h")
-    set(_NVPERF_DEFAULT ON)
-else()
-    set(_NVPERF_DEFAULT OFF)
-    set(_NVPERF_DEFAULT_ROOT "")
-endif()
 option(
     NVPERF_SUPPORT
     "Enable the Nsight Perf range profiler in Developer Tools (requires NVPERF_SDK_ROOT)"
-    ${_NVPERF_DEFAULT}
+    OFF
 )
 set(NVPERF_SDK_ROOT
-    "${_NVPERF_DEFAULT_ROOT}"
+    ""
     CACHE PATH
     "Nsight Perf SDK directory (the one holding include/nvperf_host.h)"
 )
@@ -257,7 +246,6 @@ if(AFTERMATH)
         "${AFTERMATH_SDK_DIR}"
         "$ENV{NSIGHT_AFTERMATH_SDK}"
         "${CMAKE_SOURCE_DIR}/extern/aftermath"
-        "D:/dev/aftermath"
     )
     set(_AFTERMATH_ROOT "")
     foreach(_candidate IN LISTS _AFTERMATH_CANDIDATES)
@@ -384,8 +372,8 @@ if(DEVBENCH_BRIDGE)
     target_compile_definitions(${PROJECT_NAME} PRIVATE DEVBENCH_BRIDGE_ENABLED)
 endif()
 
-# Nsight Perf: NVPERF_SUPPORT with NVPERF_SDK_ROOT (by default the SDK BasicRenderer ships, when present). The SDK is a
-# login-gated NVIDIA download, so it is never fetched. The backend builds with NVPERF_ENABLED, on OpenRenderGraph's
+# Nsight Perf: NVPERF_SUPPORT with NVPERF_SDK_ROOT. The SDK is a login-gated NVIDIA download,
+# so it is never fetched. The backend builds with NVPERF_ENABLED, on OpenRenderGraph's
 # Telemetry/NvPerfCapture, which links the same SDK (NVPerf::Host, ORG_ENABLE_NVPERF). nvperf_grfx_host.dll is delay-loaded
 # and installed once, in CommunityShaders/bin beside the DXVK DLLs; NvPerf loads it by path before the first call, so
 # the plugin still loads where the file is absent.
@@ -673,7 +661,7 @@ list(
 )
 
 # The generator rewrites only outputs whose text changed, so their objects survive an unrelated edit. The
-# stamp is the output instead, or MSBuild would see them older than the sources and rerun every build.
+# stamp is the output instead, or the build would see them older than the sources and rerun it every time.
 add_custom_command(
     OUTPUT "${SCENE_SETTINGS_CATALOG_STAMP}"
     BYPRODUCTS
@@ -774,11 +762,8 @@ string(TIMESTAMP UTC_NOW "%Y-%m-%dT%H-%MZ" UTC)
 set(AIO_DIR "${CMAKE_CURRENT_BINARY_DIR}/aio")
 
 # Robocopy wrapper for Windows incremental file copy (used by deployment targets).
-# We invoke through `cmd /c "<absolute-path>"` rather than the bare wrapper path because
-# modern Windows refuses to execute scripts from the current directory without an explicit
-# `.\` prefix, and CMake strips the absolute path on COMMAND args that live inside
-# CMAKE_BINARY_DIR (the custom-build CWD). Treating the wrapper as an argument to cmd
-# keeps the absolute path intact in the generated MSBuild command.
+# Called through `cmd /c "<absolute-path>"`: CMake shortens a command inside CMAKE_BINARY_DIR to its
+# bare name, and Windows does not run a script from the current directory by its bare name.
 if(WIN32)
     set(ROBOCOPY_WRAPPER_PATH "${CMAKE_BINARY_DIR}/robocopy_wrapper.cmd")
     file(
@@ -1109,9 +1094,7 @@ if(AUTO_PLUGIN_DEPLOYMENT OR AIO_ZIP_TO_DIST)
     # deploys from copying everything every build.
     set(_prepare_aio_cmds)
 
-    # Write feature paths to a file so the cleanup script can read them.
-    # Passing paths with spaces via -D on the command line breaks quoting
-    # in the Visual Studio generator.
+    # The cleanup script reads the feature paths from a file: a list does not survive -D on a command line.
     set(_feature_paths_file "${CMAKE_CURRENT_BINARY_DIR}/feature_paths.txt")
     file(WRITE "${_feature_paths_file}" "")
     foreach(_fpath IN LISTS FEATURE_PATHS)
@@ -1756,9 +1739,8 @@ if(AUTO_PLUGIN_DEPLOYMENT)
         DEPENDS copy_shaders.stamp ${DEPLOY_TARGET_HASHES}
         COMMENT "Full deployment: DLL + shaders + all files to game directory"
     )
-    # The Visual Studio generator gives every target whose rules depend on prepare_aio.stamp its own copy of the
-    # PREPARE_AIO rule; built in parallel, the two copies wrote the same AIO files at once ("Permission denied").
-    # Ordering DEPLOY_ALL after PREPARE_AIO leaves its copy of the rule up to date.
+    # Both targets reach the rule that prepares the AIO folder, and Ninja orders a shared rule only after what all its
+    # targets depend on. This keeps it after the plugin.
     add_dependencies(DEPLOY_ALL PREPARE_AIO)
 endif()
 
@@ -1902,62 +1884,13 @@ if(ZIP_TO_DIST)
     endforeach()
 endif()
 
-# Create an AIO archive for easier testing
-if(AIO_ZIP_TO_DIST)
-    if(NOT ZIP_TO_DIST)
-        add_custom_command(
-            TARGET ${PROJECT_NAME}
-            POST_BUILD
-            COMMAND
-                ${CMAKE_COMMAND} -E remove_directory ${CMAKE_SOURCE_DIR}/dist
-            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/dist
-        )
-    endif()
-
-    # Use a stamp-producing custom command so the archive is rebuilt only when
-    # its inputs change. The timestamped archive name itself is not a stable
-    # output that CMake can track across configure runs.
-    # Solid LZMA2 keeps the Vulkan AIO below the distribution size limit.
-    if(SEVENZ_EXECUTABLE)
-        set(TARGET_AIO_ZIP "${PROJECT_NAME}_AIO-${UTC_NOW}.7z")
-    else()
-        set(TARGET_AIO_ZIP "${PROJECT_NAME}_AIO-${UTC_NOW}.zip")
-    endif()
-    set(AIO_ARCHIVE "${CMAKE_SOURCE_DIR}/dist/${TARGET_AIO_ZIP}")
-    set(AIO_ZIP_STAMP "${CMAKE_CURRENT_BINARY_DIR}/aio_package_7z.stamp")
-
-    message("Compressing ${AIO_DIR} to ${AIO_ARCHIVE}")
-
-    if(SEVENZ_EXECUTABLE)
-        add_custom_command(
-            OUTPUT ${AIO_ZIP_STAMP}
-            COMMAND
-                ${CMAKE_COMMAND} -E make_directory "${CMAKE_SOURCE_DIR}/dist"
-            COMMAND ${CMAKE_COMMAND} -E rm -f "${AIO_ARCHIVE}"
-            COMMAND "${SEVENZ_EXECUTABLE}" ${SEVENZ_AIO_ARGS} "${AIO_ARCHIVE}" *
-            COMMAND ${CMAKE_COMMAND} -E touch ${AIO_ZIP_STAMP}
-            WORKING_DIRECTORY ${AIO_DIR}
-            DEPENDS PREPARE_AIO ${CMAKE_CURRENT_BINARY_DIR}/copy_shaders.stamp
-            COMMENT "Creating AIO archive ${AIO_ARCHIVE}"
-        )
-    else()
-        message(
-            WARNING
-            "7-Zip not found; the AIO archive will be a larger .zip"
-        )
-        add_custom_command(
-            OUTPUT ${AIO_ZIP_STAMP}
-            COMMAND
-                ${CMAKE_COMMAND} -E make_directory "${CMAKE_SOURCE_DIR}/dist"
-            COMMAND ${CMAKE_COMMAND} -E tar cf ${AIO_ARCHIVE} --format=zip -- .
-            COMMAND ${CMAKE_COMMAND} -E touch ${AIO_ZIP_STAMP}
-            WORKING_DIRECTORY ${AIO_DIR}
-            DEPENDS PREPARE_AIO ${CMAKE_CURRENT_BINARY_DIR}/copy_shaders.stamp
-            COMMENT "Creating AIO archive ${AIO_ARCHIVE}"
-        )
-    endif()
-
-    add_custom_target(AIO_ZIP_PACKAGE ALL DEPENDS ${AIO_ZIP_STAMP})
+if(AIO_ZIP_TO_DIST AND NOT ZIP_TO_DIST)
+    add_custom_command(
+        TARGET ${PROJECT_NAME}
+        POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E remove_directory ${CMAKE_SOURCE_DIR}/dist
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/dist
+    )
 endif()
 
 # #######################################################################################################################
@@ -1970,8 +1903,7 @@ file(MAKE_DIRECTORY "${CMAKE_SOURCE_DIR}/dist")
 set(CORE_PACKAGE "${DIST_PATH}/${PROJECT_NAME}-${UTC_NOW}.zip")
 
 # CORE_SOURCES = all content copied to the AIO directory + the SKSE plugin dll.
-# No CONFIGURE_DEPENDS: packaging runs from a fresh CI configure, and omitting
-# it keeps these globs out of the VS generator's per-build VerifyGlobs walk.
+# No CONFIGURE_DEPENDS: packaging runs from a fresh configure, and every build would check these globs.
 file(GLOB_RECURSE CORE_SOURCES "${CMAKE_SOURCE_DIR}/package/*")
 # Add SKSE plugin dll as dependency (use target-file generator expression so CMake
 # knows the actual output path of the target at build time)
@@ -2040,77 +1972,68 @@ else()
     add_custom_target("AIO" DEPENDS ${AIO_DIR}/SKSE/Plugins/${PROJECT_NAME}.dll)
 endif()
 
-# Manual AIO package target
+# The AIO archive, from the prepared AIO folder when there is one, else from a full install.
 if(SEVENZ_EXECUTABLE)
     set(AIO_PACKAGE "${DIST_PATH}/${PROJECT_NAME}_AIO-${UTC_NOW}.7z")
+    set(AIO_ARCHIVE_COMMAND
+        "${SEVENZ_EXECUTABLE}"
+        ${SEVENZ_AIO_ARGS}
+        "${AIO_PACKAGE}"
+        *
+    )
 else()
+    message(STATUS "7-Zip not found; the AIO archive will be a larger .zip")
     set(AIO_PACKAGE "${DIST_PATH}/${PROJECT_NAME}_AIO-${UTC_NOW}.zip")
-endif()
-if(TARGET PREPARE_AIO)
-    if(SEVENZ_EXECUTABLE)
-        add_custom_command(
-            OUTPUT ${AIO_PACKAGE}
-            COMMAND ${CMAKE_COMMAND} -E make_directory "${DIST_PATH}"
-            COMMAND ${CMAKE_COMMAND} -E rm -f "${AIO_PACKAGE}"
-            COMMAND "${SEVENZ_EXECUTABLE}" ${SEVENZ_AIO_ARGS} "${AIO_PACKAGE}" *
-            WORKING_DIRECTORY ${AIO_DIR}
-            DEPENDS
-                ${CMAKE_CURRENT_BINARY_DIR}/prepare_aio.stamp
-                copy_shaders.stamp
-                ${PROJECT_NAME}
-            COMMENT
-                "Creating maximum-compression AIO package (from prepared AIO dir)"
-        )
-    else()
-        add_custom_command(
-            OUTPUT ${AIO_PACKAGE}
-            COMMAND ${CMAKE_COMMAND} -E make_directory "${DIST_PATH}"
-            COMMAND ${CMAKE_COMMAND} -E tar cfv ${AIO_PACKAGE} --format=zip -- .
-            WORKING_DIRECTORY ${AIO_DIR}
-            DEPENDS
-                ${CMAKE_CURRENT_BINARY_DIR}/prepare_aio.stamp
-                copy_shaders.stamp
-                ${PROJECT_NAME}
-            COMMENT "Creating fallback AIO zip package (from prepared AIO dir)"
-        )
-    endif()
-else()
-    # AIO_PACKAGE is named .7z whenever 7-Zip exists, so this branch must honour
-    # SEVENZ_EXECUTABLE too or it emits a deflate zip wearing a .7z extension.
-    if(SEVENZ_EXECUTABLE)
-        set(AIO_ARCHIVE_COMMAND
-            "${SEVENZ_EXECUTABLE}"
-            ${SEVENZ_AIO_ARGS}
-            "${AIO_PACKAGE}"
-            *
-        )
-    else()
-        set(AIO_ARCHIVE_COMMAND
-            ${CMAKE_COMMAND}
-            -E
-            tar
-            cfv
-            ${AIO_PACKAGE}
-            --format=zip
-            --
-            .
-        )
-    endif()
-    add_custom_command(
-        OUTPUT ${AIO_PACKAGE}
-        DEPENDS ${PROJECT_NAME} ${CORE_SOURCES} ${_AIO_RUNTIME_INPUTS}
-        COMMAND ${CMAKE_COMMAND} -E make_directory ${AIO_DIR}
-        COMMAND
-            ${CMAKE_COMMAND} --install ${CMAKE_BINARY_DIR} --config $<CONFIG>
-            --prefix ${AIO_DIR}
-        COMMAND ${CMAKE_COMMAND} -E make_directory "${DIST_PATH}"
-        COMMAND ${CMAKE_COMMAND} -E rm -f "${AIO_PACKAGE}"
-        COMMAND ${CMAKE_COMMAND} -E chdir ${AIO_DIR} ${AIO_ARCHIVE_COMMAND}
-        COMMENT "Creating AIO archive (full install)"
-        VERBATIM
+    set(AIO_ARCHIVE_COMMAND
+        ${CMAKE_COMMAND}
+        -E
+        tar
+        cf
+        "${AIO_PACKAGE}"
+        --format=zip
+        --
+        .
     )
 endif()
+set(_aio_install_cmds)
+if(TARGET PREPARE_AIO)
+    set(_aio_archive_inputs
+        ${CMAKE_CURRENT_BINARY_DIR}/prepare_aio.stamp
+        ${CMAKE_CURRENT_BINARY_DIR}/copy_shaders.stamp
+    )
+else()
+    set(_aio_archive_inputs ${CORE_SOURCES} ${_AIO_RUNTIME_INPUTS})
+    set(_aio_install_cmds
+        COMMAND
+        ${CMAKE_COMMAND}
+        -E
+        make_directory
+        "${AIO_DIR}"
+        COMMAND
+        ${CMAKE_COMMAND}
+        --install
+        "${CMAKE_BINARY_DIR}"
+        --config
+        $<CONFIG>
+        --prefix
+        "${AIO_DIR}"
+    )
+endif()
+add_custom_command(
+    OUTPUT
+        ${AIO_PACKAGE}
+        ${_aio_install_cmds}
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${DIST_PATH}"
+    COMMAND ${CMAKE_COMMAND} -E rm -f "${AIO_PACKAGE}"
+    COMMAND ${CMAKE_COMMAND} -E chdir "${AIO_DIR}" ${AIO_ARCHIVE_COMMAND}
+    DEPENDS ${PROJECT_NAME} ${_aio_archive_inputs}
+    COMMENT "Creating AIO archive ${AIO_PACKAGE}"
+)
 add_custom_target("Package-AIO-Manual" DEPENDS ${AIO_PACKAGE})
+if(AIO_ZIP_TO_DIST)
+    add_custom_target(AIO_ZIP_PACKAGE ALL)
+    add_dependencies(AIO_ZIP_PACKAGE "Package-AIO-Manual")
+endif()
 
 message("*************************************************************")
 message("Community Shaders configuration complete")
