@@ -67,7 +67,7 @@ namespace RenderGraph::Engine::Native
 			const bool underwater = WorldPass::Underwater() == 2;
 			// The blended draw ends with the engine's grouped alphas, whose rain and snow CS draws from the frame ticket.
 			if (underwater) {
-				DCLF::Features::Forward::NativeBlendedDraw(false);
+				DCLF::Features::Forward::NativeBlendedDraw();
 				DCLF::Features::Precipitation::NativePrecipitation();
 			}
 			// SetRenderTarget(0, kMAIN, SRTM_FORCE_COPY_RESTORE) with kMAIN bound copies it into its copy.
@@ -82,7 +82,7 @@ namespace RenderGraph::Engine::Native
 			// (ApplyReflections) is active. CS keeps that effect off on the game side (Snapshot/SideEffects), so native clears the mask with
 			// kMAIN before the world instead (Native/RenderScene, ClearWorldTargets).
 			if (!underwater) {
-				DCLF::Features::Forward::NativeBlendedDraw(true);
+				DCLF::Features::Forward::NativeBlendedDraw();
 				DCLF::Features::Precipitation::NativePrecipitation();
 			}
 			// The post-resolve's last batch, RenderBatches(0x5C006072): the sun glare over everything drawn so far (AE 0x1414b3390). In

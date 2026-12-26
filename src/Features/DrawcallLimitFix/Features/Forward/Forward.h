@@ -23,9 +23,9 @@ namespace DCLF::Features::Forward
 
 	/**
 	* @brief The driver's RenderWorld: the main pass's blended draw point (the post-resolve's, SE 99939 +0x54 / +0x551, AE 106584 +0x51
-	* / +0x543). a_afterWater false is the call before the water when the camera is under water. Render owner.
+	* / +0x543), before the water when the camera is under water. Render owner.
 	*/
-	void NativeBlendedDraw(bool a_afterWater);
+	void NativeBlendedDraw();
 
 	void RegisterReport(Api::InstallContext& a_context);
 }

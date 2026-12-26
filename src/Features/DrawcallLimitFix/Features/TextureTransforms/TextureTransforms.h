@@ -82,12 +82,10 @@ namespace DCLF::Features::TextureTransforms
 	void InstallList(std::shared_ptr<const void> a_list);
 	/** @brief The row set's backing the current frame reads, 0 before the first frame. Render thread. */
 	std::uint32_t RowsIndex();
-	/** @brief The frame copy of the animated material rows, or none without a producer or the pass's program. Render thread. */
+	/** @brief The frame copy of the animated material rows, or none without a producer. Render thread. */
 	Api::FrameRows AnimatedRowsAddress();
 	/** @brief The animated-material-rows pool, which the pass declares written. Any thread after install. */
 	Api::FrameRowSetId CopyPool();
-	/** @brief Records whether the pass's program was made. Without it nothing writes the copy and no draw points at it. */
-	void SetCopyAvailable(bool a_available);
 	void RegisterProduct(Api::InstallContext& a_context);
 	void RegisterPass(Api::InstallContext& a_context);
 }

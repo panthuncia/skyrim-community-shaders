@@ -14,12 +14,6 @@ namespace SceneRenderer
 		return *states;
 	}
 
-	BlendStateArray& EngineBlendStates()
-	{
-		static auto* states = reinterpret_cast<BlendStateArray*>(REL::RelocationID(524749, 411364).address());
-		return *states;
-	}
-
 	ID3D11BlendState* DeferredBlendState(std::uint32_t a_blendMode, std::uint32_t a_alphaToCoverage, std::uint32_t a_writeMode, std::uint32_t a_extra)
 	{
 		auto* deferred = globals::deferred;

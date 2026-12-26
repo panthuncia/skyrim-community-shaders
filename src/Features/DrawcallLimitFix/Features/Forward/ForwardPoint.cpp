@@ -13,7 +13,6 @@
 #include "SceneRenderer/Render/IndirectDraws.h"
 
 #include <cstdint>
-#include <utility>
 
 namespace DCLF::Features::Forward
 {
@@ -22,14 +21,8 @@ namespace DCLF::Features::Forward
 		Api::TriggerId blendedDraw;
 	}
 
-	void NativeBlendedDraw(bool a_afterWater)
+	void NativeBlendedDraw()
 	{
-		// Under water, the water comes after this point, so the sun stage's water steps draw it.
-		if (!a_afterWater) {
-			static bool logged = false;
-			if (!std::exchange(logged, true))
-				logger::info("[DCLF] forward: the main pass's blended draw came before the water (the camera is under water)");
-		}
 		// The forward epoch draws the hosts after it.
 		MenuViews::DrawWorldBlockOut();
 		(void)FrameAnchors::TapPoint(::RenderGraph::Frame::SegmentId::Deferred);

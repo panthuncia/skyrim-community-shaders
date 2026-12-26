@@ -144,9 +144,7 @@ namespace DCLF::Features::TextureTransforms
 
 		std::shared_ptr<const void> Setup(const Api::PassSetup&)
 		{
-			auto program = kProgram.Get();
-			SetCopyAvailable(true);
-			return program;
+			return kProgram.Get();
 		}
 
 		std::shared_ptr<org::RenderPass> MakePass(const Api::PassContext& a_context)
