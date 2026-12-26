@@ -55,7 +55,6 @@ namespace Simulation::Lane
 			float g_laneGame = 0.0f, g_laneReal = 0.0f;  // the overlapped step's time, for the join's work and its message
 			std::uint32_t g_entryWindow = 0;             // main thread: the window open after Main::Update's entry (its id), closed at the stage reset
 			std::uint32_t g_epilogueWindow = 0;          // main thread: the window open before Main::Update's epilogue (its id), closed at its return
-			std::atomic<bool> g_reading{ false };        // the window is open and its writers in flight have ended: nothing may write
 			std::array<std::atomic<std::uint64_t>, kJobs> g_skipped{};
 
 			// Cell animations' writer span: 1 holds a count, 2 let it go for the step proper.

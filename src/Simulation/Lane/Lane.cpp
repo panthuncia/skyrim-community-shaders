@@ -6,14 +6,9 @@
 #include "Simulation/Lane/Physics.h"
 
 #include "Scheduling/EngineTrace.h"
-#include "Utils/FrameTiming.h"
-#include "Utils/Switches.h"
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
-#include <cstdlib>
-#include <mutex>
 #include <string>
 
 namespace Simulation::Lane
@@ -25,8 +20,6 @@ namespace Simulation::Lane
 		std::atomic<std::uint32_t> g_rate{ kRateDefault };
 		// The engine's longest frame delta: BSTimer::Update clamps one update to 1/6 s.
 		constexpr float kMaxStepSeconds = 1.0f / 6.0f;
-		// A lane step at the latest after this long, whatever the rate.
-		constexpr float kForceStepSeconds = 0.25f;
 		float g_accGame = 0.0f, g_accReal = 0.0f;
 		// The step rule's phase: real time against a fixed grid of lane periods. A pass steps the lane when its end is the nearest to the
 		// next grid point, and the grid moves on by one period, so the steps keep the configured rate however the passes fall.
@@ -51,7 +44,6 @@ namespace Simulation::Lane
 		// unpaused pass; a main-only pass that follows no step flips it back, so the passes between two steps read the newest step's
 		// values, not two steps in turn. Main thread.
 		bool g_flipOwed = true;
-		Window g_window;
 		std::atomic<std::uint64_t> g_totalPasses{ 0 }, g_totalLane{ 0 }, g_totalMainOnly{ 0 };
 		std::atomic<std::uint64_t> g_skips{ 0 }, g_chainSkips{ 0 };
 
@@ -196,12 +188,7 @@ namespace Simulation::Lane
 		{
 			g_pass = {};
 			g_pass.active = true;
-			if (g_window.passes == 0 && g_window.mainOnly == 0)
-				g_window.start = std::chrono::steady_clock::now();
 			g_pass.main = RE::Main::GetSingleton();
-			g_pass.begin = std::chrono::steady_clock::now();
-			g_pass.cpuAtBegin = FrameTiming::ThreadCpuMs(FrameTiming::Thread::Main);
-			g_pass.waitAtBegin = FrameTiming::TotalWaitMs();
 			g_pass.mainGame = *g_delta;
 			g_pass.mainReal = *g_realDelta;
 			Simulation::detail::SetFrameSeconds(g_pass.mainGame);
@@ -210,7 +197,7 @@ namespace Simulation::Lane
 			const float period = 1.0f / static_cast<float>(GetRate());
 			// The pass's own delta is the best guess of its length: it steps when its end is nearer the grid point than the next pass's.
 			g_phase += g_pass.mainReal;
-			g_pass.lane = g_phase + 0.5f * g_pass.mainReal >= period || g_accReal >= kForceStepSeconds;
+			g_pass.lane = g_phase + 0.5f * g_pass.mainReal >= period;
 			if (g_pass.lane) {
 				// After a long pass the grid does not catch up with a burst of steps: at most half a period stays owed.
 				g_phase = std::clamp(g_phase - period, -0.5f * period, 0.5f * period);
@@ -251,12 +238,6 @@ namespace Simulation::Lane
 
 	void SetRate(std::uint32_t a_rate) noexcept
 	{
-		// CS_SIM_LANE_RATE, a test override of the menu's rate.
-		if (const auto value = Switches::Value("CS_SIM_LANE_RATE"); !value.empty()) {
-			a_rate = static_cast<std::uint32_t>(std::strtoul(std::string(value).c_str(), nullptr, 10));
-			static std::once_flag logged;
-			std::call_once(logged, [&] { logger::info("[Lane] CS_SIM_LANE_RATE={} overrides the menu's rate", value); });
-		}
 		g_rate.store(std::clamp(a_rate, kRateMin, kRateMax), std::memory_order_relaxed);
 	}
 
