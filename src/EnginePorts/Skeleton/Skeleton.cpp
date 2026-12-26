@@ -13,7 +13,7 @@
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/BuildManager.h"
-#include "RenderGraph/DxvkOrgInterop.h"
+#include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Observed.h"
@@ -1547,8 +1547,7 @@ namespace RenderGraph::Engine::Skeleton
 				return true;
 			if (!a_engine || !a_call || !Native::Active())
 				return false;
-			DxvkOrgInteropResourceInfo engine{}, call{};
-			engine.version = call.version = DXVK_ORG_INTEROP_VERSION;
+			NativeResourceInfo engine{}, call{};
 			return Native::DescribeResource(static_cast<const IUnknown*>(a_engine), engine) && Native::DescribeResource(static_cast<const IUnknown*>(a_call), call) &&
 			       engine.image.image && engine.image.image == call.image.image;
 		}

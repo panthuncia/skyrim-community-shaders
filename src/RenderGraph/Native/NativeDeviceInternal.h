@@ -27,14 +27,14 @@
 #include "Features/Upscaling/NativePresenter.h"
 #include "Features/Upscaling/Streamline.h"
 #include "Globals.h"
-#include "RenderGraph/DxvkOrgInterop.h"
+#include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/Relocation/Holders.h"
 #include "EnginePorts/Tripwire/GuestDevice.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/BuildManager.h"
 #include "RenderGraph/ComputeProgram.h"
-#include "RenderGraph/DxvkImageImport.h"
+#include "RenderGraph/ImageImport.h"
 #include "RenderGraph/Native/D3D12Device.h"
 #include <ORGModuleServices/Presenter.h>
 #include "EnginePorts/Skeleton/SkeletonSites.h"
@@ -167,7 +167,7 @@ namespace RenderGraph::Engine::Native
 			// Set once the graph imports the buffer. The CPU must then wait for graph work before touching its memory.
 			std::atomic<bool> graphShared{ false };
 			D3D11_BUFFER_DESC bufferDesc{};
-			DxvkOrgInteropImageInfo image{};
+			NativeImageInfo image{};
 			Shape shape;
 			std::vector<SubresourceLayout> layout;
 			// A DYNAMIC texture's CPU side. Map writes it and Unmap copies it into the image.
@@ -211,7 +211,7 @@ namespace RenderGraph::Engine::Native
 			 * a_next is the context's import of it and a_image its description. Returns the old import, which the caller releases once
 			 * no work can use it.
 			 */
-			rhi::ResourcePtr Rebind(rhi::ResourcePtr a_next, const DxvkOrgInteropImageInfo& a_image);
+			rhi::ResourcePtr Rebind(rhi::ResourcePtr a_next, const NativeImageInfo& a_image);
 		};
 
 		/** @brief The live NativeResource records, so DescribeResource can tell them from other owners. */

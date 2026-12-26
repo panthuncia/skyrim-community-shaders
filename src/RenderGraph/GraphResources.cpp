@@ -8,8 +8,8 @@
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/BuildManager.h"
 #include "RenderGraph/DxgiFormats.h"
-#include "RenderGraph/DxvkImageImport.h"
-#include "RenderGraph/DxvkOrgInterop.h"
+#include "RenderGraph/ImageImport.h"
+#include "RenderGraph/Native/NativeInterop.h"
 #include "EnginePorts/Engine.h"
 #include "RenderGraph/Native/Native.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
@@ -59,7 +59,7 @@ namespace GraphResources
 	struct PreparedExport
 	{
 		rhi::Resource image;  // the image the version's graph resource holds
-		DxvkOrgInteropTextureWrap wrap{};
+		NativeTextureWrap wrap{};
 		org::TextureDescription views;  // the graph resource's description, for the made-image registry
 		std::uint64_t vkImage = 0;      // what the wrap reported
 		std::uint32_t layout = 0;
@@ -347,7 +347,7 @@ namespace GraphResources
 		struct TwinExportImage
 		{
 			rhi::ResourcePtr image;
-			DxvkOrgInteropTextureWrap wrap{};
+			NativeTextureWrap wrap{};
 			org::TextureDescription graphDesc;
 		};
 
@@ -379,7 +379,7 @@ namespace GraphResources
 		* Takes a_image on success. Null when the layout has no graph equivalent or the import fails, with a_image kept.
 		* An import in Common registers itself in ImageRegistry. The caller registers the texture as made once D3D11 has it.
 		*/
-		std::shared_ptr<org::ExternalTextureResource> MakeExportGraph(rhi::ResourcePtr& a_image, const DxvkOrgInteropImageInfo& a_info,
+		std::shared_ptr<org::ExternalTextureResource> MakeExportGraph(rhi::ResourcePtr& a_image, const NativeImageInfo& a_info,
 			org::TextureDescription& a_graphDesc, const std::string& a_name)
 		{
 			const auto home = RenderGraph::HomeLayoutOf(a_info.layout);
@@ -394,7 +394,7 @@ namespace GraphResources
 					rhi::ResourcePtr image;
 					std::shared_ptr<org::ExternalTextureResource> texture;
 				};
-				auto imported = RenderGraph::ImportDxvkTexture(org::host::Device(*RenderGraphRuntime::Get().Host()), a_info, a_graphDesc, a_name.c_str());
+				auto imported = RenderGraph::ImportGraphTexture(org::host::Device(*RenderGraphRuntime::Get().Host()), a_info, a_graphDesc, a_name.c_str());
 				if (!imported)
 					return nullptr;
 				auto kept = std::make_shared<Kept>(Kept{ std::move(a_image), std::move(imported) });
@@ -407,7 +407,7 @@ namespace GraphResources
 		}
 
 		/** @brief An exported image as D3D11's wrap of it will describe it, in a_layout. Any thread. False when BasicRHI does not say. */
-		bool DescribeExportImage(const rhi::Resource& a_image, const DxvkOrgInteropTextureWrap& a_wrap, VkImageLayout a_layout, DxvkOrgInteropImageInfo& a_out)
+		bool DescribeExportImage(const rhi::Resource& a_image, const NativeTextureWrap& a_wrap, VkImageLayout a_layout, NativeImageInfo& a_out)
 		{
 			a_out = {};
 			if (RenderGraph::Backend::IsD3D12()) {
@@ -478,7 +478,7 @@ namespace GraphResources
 			MadeExport made;
 			auto exported = std::make_shared<PreparedExport>();
 			exported->wrap = RenderGraph::WrapOf(a_shape);
-			DxvkOrgInteropResourceInfo wrapped{};
+			NativeResourceInfo wrapped{};
 			if (a_recipe.nativeOwned) {
 				// Memory of its own. A frame placement candidate is marked aliasable, and only the frame placement moves it.
 				auto texture = std::dynamic_pointer_cast<org::PixelBuffer>(
@@ -503,7 +503,7 @@ namespace GraphResources
 				std::shared_ptr<org::ExternalTextureResource> texture;
 				if (a_recipe.layout) {
 					// The graph texture first: once the wrap holds it (below), a failure after the wrap frees nothing early.
-					DxvkOrgInteropImageInfo info{};
+					NativeImageInfo info{};
 					if (!DescribeExportImage(exported->image, exported->wrap, static_cast<VkImageLayout>(*a_recipe.layout), info))
 						throw std::runtime_error("BasicRHI did not describe its image");
 					exported->vkImage = reinterpret_cast<std::uint64_t>(info.image);

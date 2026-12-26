@@ -2,6 +2,7 @@
 // swap chain entry, the device handle's IDXGIDevice1, the queue lock, and the device's lifetime (g_device, Shutdown).
 
 #include "RenderGraph/Native/NativeDeviceInternal.h"
+#include "EnginePorts/Tripwire/ForeignDraws/DxvkInterop.h"
 #include "RenderGraph/Native/PluginPresents.h"
 #include "Features/RemoteControl/GpuCounters.h"
 #include "RenderGraph/DeviceFeatures.h"
@@ -778,13 +779,12 @@ namespace RenderGraph::Engine::Native
 		return g_device ? g_device->window : nullptr;
 	}
 
-	bool DescribeVulkanDevice(DxvkOrgInteropDeviceInfo& a_info)
+	bool DescribeVulkanDevice(NativeVulkanDeviceInfo& a_info)
 	{
 		if (!g_device || OnD3D12())
 			return false;
 		const auto device = g_device->Rhi();
 		a_info = {};
-		a_info.version = DXVK_ORG_INTEROP_VERSION;
 		a_info.getInstanceProcAddr = LoaderProc();
 		a_info.instance = rhi::vulkan::get_instance(device);
 		a_info.instanceApiVersion = rhi::vulkan::get_api_version(device);

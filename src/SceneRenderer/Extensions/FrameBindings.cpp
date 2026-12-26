@@ -4,7 +4,7 @@
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
 #include "SceneRenderer/Extensions/Registry.h"
-#include "RenderGraph/DxvkImageImport.h"
+#include "RenderGraph/ImageImport.h"
 #include "RenderGraph/ImageRegistry.h"
 #include "EnginePorts/Engine.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"

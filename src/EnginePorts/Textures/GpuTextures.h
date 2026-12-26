@@ -226,7 +226,7 @@ namespace DCLF
 		std::uint32_t Generation() const { return generation.load(std::memory_order_acquire); }  // any thread
 
 		/**
-		 * @brief Any thread. Views superseded since a_cursor, which it advances: those DXVK moved (ORG's commit, at Present) and those
+		 * @brief Any thread. Views superseded since a_cursor, which it advances: those whose image moved (ORG's commit, at Present) and those
 		 * that name another image now (NoteViewChanged), a rejected view among them when its texture loaded after all.
 		 * False when the log no longer reaches a_cursor, so every binding should be resolved again.
 		 */

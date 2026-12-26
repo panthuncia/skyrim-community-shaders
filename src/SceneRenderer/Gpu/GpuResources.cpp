@@ -10,8 +10,8 @@
 
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Settings/Switches.h"
-#include "RenderGraph/DxvkImageImport.h"
-#include "RenderGraph/DxvkOrgInterop.h"
+#include "RenderGraph/ImageImport.h"
+#include "RenderGraph/Native/NativeInterop.h"
 #include "EnginePorts/Buffers/EngineBuffers.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/UndeclaredAccess.h"
@@ -42,7 +42,7 @@ namespace SceneRenderer
 	{
 		std::vector<winrt::com_ptr<ID3D11Buffer>> references;  // moved into the leases once done
 		std::vector<IUnknown*> objects;
-		std::vector<DxvkOrgInteropResourceInfo> infos;
+		std::vector<NativeResourceInfo> infos;
 		std::vector<HRESULT> results;
 		bool described = false;  // otherwise Acquire describes each one alone
 		double ms = 0.0;
@@ -125,7 +125,7 @@ namespace SceneRenderer
 				Bump(counters.prefetchReleased, reference->Release() == 1 ? 1u : 0u);
 			}
 			const auto& info = batch->infos[i];
-			if (SUCCEEDED(batch->results[i]) && info.kind == DXVK_ORG_INTEROP_RESOURCE_BUFFER && info.buffer.address != 0) {
+			if (SUCCEEDED(batch->results[i]) && info.kind == NativeResourceKind::Buffer && info.buffer.address != 0) {
 				return Insert(a_buffer, std::move(reference),
 					Buffer{ reinterpret_cast<std::uint64_t>(info.buffer.buffer), info.buffer.offset, info.buffer.size, info.buffer.address });
 			}
@@ -137,8 +137,8 @@ namespace SceneRenderer
 		winrt::com_ptr<ID3D11Buffer> reference;
 		reference.copy_from(a_buffer);
 		std::optional<LeasedBuffer> lease;
-		DxvkOrgInteropResourceInfo info{};
-		if (RenderGraphRuntime::Get().DescribeResource(a_buffer, info) && info.kind == DXVK_ORG_INTEROP_RESOURCE_BUFFER && info.buffer.address != 0)
+		NativeResourceInfo info{};
+		if (RenderGraphRuntime::Get().DescribeResource(a_buffer, info) && info.kind == NativeResourceKind::Buffer && info.buffer.address != 0)
 			lease = Insert(a_buffer, std::move(reference),
 				Buffer{ reinterpret_cast<std::uint64_t>(info.buffer.buffer), info.buffer.offset, info.buffer.size, info.buffer.address });
 		if (!lease)

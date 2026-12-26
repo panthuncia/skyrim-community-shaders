@@ -108,7 +108,7 @@ namespace RenderGraph::Engine::Native
 		}
 
 		/** @brief A wrap's request: the texture as D3D11 describes it, with no CPU access. */
-		TextureRequest WrapRequestOf(const DxvkOrgInteropTextureWrap& a_wrap, const D3D11_SUBRESOURCE_DATA* a_data, const char* a_name)
+		TextureRequest WrapRequestOf(const NativeTextureWrap& a_wrap, const D3D11_SUBRESOURCE_DATA* a_data, const char* a_name)
 		{
 			return { ::RenderGraph::TextureShape::Of(a_wrap), a_data, a_name ? a_name : "Native::Wrapped" };
 		}
@@ -290,7 +290,7 @@ namespace RenderGraph::Engine::Native
 		auto desc = ::RenderGraph::DescribeTexture(rhi::ContentLifetime::Persistent, texture, views, ::RenderGraph::ImageEntries::PerMip);
 		desc.initialLayout = rhi::ResourceLayout::ShaderResource;
 		const std::string id = made ? fmt::format("cs.native.texture.{}.format{}", record->serial, static_cast<int>(a_srvFormat)) : fmt::format("cs.native.texture.{}", record->serial);
-		auto image = ::RenderGraph::ImportDxvkImage(g_device->Rhi(), record->image, id.c_str());
+		auto image = ::RenderGraph::ImportRawImage(g_device->Rhi(), record->image, id.c_str());
 		if (!image) {
 			logger::warn("[ORG native] {}: could not be imported as an exempt graph texture", record->name);
 			return nullptr;
@@ -360,7 +360,7 @@ namespace RenderGraph::Engine::Native
 		return true;
 	}
 
-	bool DescribeResource(const IUnknown* a_object, DxvkOrgInteropResourceInfo& a_info)
+	bool DescribeResource(const IUnknown* a_object, NativeResourceInfo& a_info)
 	{
 		// An engine target the set keeps without memory is a tripwire unbacked handle, as in guest mode. No graph may import one.
 		if (Tripwire::IsUnbacked(a_object)) {
@@ -383,19 +383,18 @@ namespace RenderGraph::Engine::Native
 			return window && DescribeResource(window.get(), a_info);
 		}
 		a_info = {};
-		a_info.version = DXVK_ORG_INTEROP_VERSION;
 		if (record->kind == NativeResource::Kind::Buffer) {
 			if (record->geometry && !DescribeGeometry(*record))
 				return false;
 			// From now on a CPU access waits for the graph's work.
 			record->graphShared.store(true, std::memory_order_release);
-			a_info.kind = DXVK_ORG_INTEROP_RESOURCE_BUFFER;
+			a_info.kind = NativeResourceKind::Buffer;
 			a_info.buffer = { record->vkBuffer, record->offset, record->size, record->address, record->usage };
 			return true;
 		}
 		if (record->kind != NativeResource::Kind::Image)
 			return false;
-		a_info.kind = DXVK_ORG_INTEROP_RESOURCE_IMAGE;
+		a_info.kind = NativeResourceKind::Image;
 		a_info.image = record->image;
 		// An SRV is described with its mips and slices, and only the depth aspect for a depth image, as DXVK does.
 		if (Tripwire::KindOf(a_object) == Tripwire::Kind::ShaderResourceView) {
@@ -459,7 +458,7 @@ namespace RenderGraph::Engine::Native
 		}
 	}
 
-	winrt::com_ptr<ID3D11Resource> WrapTexture(const rhi::Resource& a_image, const DxvkOrgInteropTextureWrap& a_wrap, DxvkOrgInteropResourceInfo& a_info,
+	winrt::com_ptr<ID3D11Resource> WrapTexture(const rhi::Resource& a_image, const NativeTextureWrap& a_wrap, NativeResourceInfo& a_info,
 		const char* a_name, const D3D11_SUBRESOURCE_DATA* a_data, WrapFlags a_flags)
 	{
 		if (!g_device)
@@ -495,8 +494,7 @@ namespace RenderGraph::Engine::Native
 			return nullptr;
 		}
 		a_info = {};
-		a_info.version = DXVK_ORG_INTEROP_VERSION;
-		a_info.kind = DXVK_ORG_INTEROP_RESOURCE_IMAGE;
+		a_info.kind = NativeResourceKind::Image;
 		a_info.image = record->image;
 		return WrapHandle(record, request, depth, layers);
 	}
@@ -521,8 +519,8 @@ namespace RenderGraph::Engine::Native
 		return true;
 	}
 
-	winrt::com_ptr<ID3D11Resource> WrapGraphTexture(const std::shared_ptr<org::PixelBuffer>& a_texture, const DxvkOrgInteropTextureWrap& a_wrap,
-		DxvkOrgInteropResourceInfo& a_info, const char* a_name, WrapFlags a_flags)
+	winrt::com_ptr<ID3D11Resource> WrapGraphTexture(const std::shared_ptr<org::PixelBuffer>& a_texture, const NativeTextureWrap& a_wrap,
+		NativeResourceInfo& a_info, const char* a_name, WrapFlags a_flags)
 	{
 		if (!g_device || !a_texture)
 			return nullptr;
@@ -552,7 +550,7 @@ namespace RenderGraph::Engine::Native
 			return nullptr;
 		}
 		// The context's import of the image. Operations name the ledger's own handle; this one is for work outside the ledgers.
-		record->resource = ::RenderGraph::ImportDxvkImage(g_device->Rhi(), record->image, request.name.c_str());
+		record->resource = ::RenderGraph::ImportRawImage(g_device->Rhi(), record->image, request.name.c_str());
 		if (!record->resource) {
 			LogOnce(loggedImport, request.name, "the ORG texture's image could not be imported for the context");
 			return nullptr;
@@ -574,8 +572,7 @@ namespace RenderGraph::Engine::Native
 			textures.records.push_back(record);
 		}
 		a_info = {};
-		a_info.version = DXVK_ORG_INTEROP_VERSION;
-		a_info.kind = DXVK_ORG_INTEROP_RESOURCE_IMAGE;
+		a_info.kind = NativeResourceKind::Image;
 		a_info.image = record->image;
 		return WrapHandle(record, request, depth, layers);
 	}

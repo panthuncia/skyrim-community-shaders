@@ -9,8 +9,8 @@
 #include <rhi_interop_vulkan.h>
 
 #include "Globals.h"
-#include "RenderGraph/DxvkImageImport.h"
-#include "RenderGraph/DxvkOrgInterop.h"
+#include "RenderGraph/ImageImport.h"
+#include "RenderGraph/Native/NativeInterop.h"
 #include "EnginePorts/Tripwire/GuestDevice.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/ImageRegistry.h"
@@ -161,8 +161,8 @@ namespace RenderGraph::Engine::Textures
 		* @brief Guest mode: a BasicRHI image, which DXVK wraps and fills with the contents in its own stream, imported into the graph
 		* in the layout DXVK rests it in. Null on success, else why not.
 		*/
-		const char* MakeGuest(const CreateInfo& a_info, rhi::Format a_format, const DxvkOrgInteropTextureWrap& a_wrap, const org::TextureDescription& a_graphDesc,
-			DxvkOrgInteropResourceInfo& a_out, std::shared_ptr<Record>& a_record, winrt::com_ptr<ID3D11Resource>& a_texture)
+		const char* MakeGuest(const CreateInfo& a_info, rhi::Format a_format, const NativeTextureWrap& a_wrap, const org::TextureDescription& a_graphDesc,
+			NativeResourceInfo& a_out, std::shared_ptr<Record>& a_record, winrt::com_ptr<ID3D11Resource>& a_texture)
 		{
 			auto& runtime = RenderGraphRuntime::Get();
 			auto* host = runtime.Host();
@@ -175,7 +175,7 @@ namespace RenderGraph::Engine::Textures
 				Abandon(std::move(a_record));
 				return "DXVK could not wrap the image";
 			}
-			a_record->graph = RenderGraph::ImportDxvkTexture(org::host::Device(*host), a_out.image, a_graphDesc, a_info.name.c_str());
+			a_record->graph = RenderGraph::ImportGraphTexture(org::host::Device(*host), a_out.image, a_graphDesc, a_info.name.c_str());
 			if (!a_record->graph) {
 				DropWithTexture(a_texture, std::move(a_record));
 				return "the graph cannot import the layout DXVK rests it in";
@@ -188,7 +188,7 @@ namespace RenderGraph::Engine::Textures
 		* service, which copies them ahead of the next work that can use it, so nothing waits here. Without contents the handle's wrap
 		* zeroes it. Null on success, else why not.
 		*/
-		const char* MakeNative(const CreateInfo& a_info, rhi::Format a_format, const DxvkOrgInteropTextureWrap& a_wrap, DxvkOrgInteropResourceInfo& a_out,
+		const char* MakeNative(const CreateInfo& a_info, rhi::Format a_format, const NativeTextureWrap& a_wrap, NativeResourceInfo& a_out,
 			Record& a_record, winrt::com_ptr<ID3D11Resource>& a_texture)
 		{
 			const UINT layers = a_info.Slices();
@@ -277,7 +277,7 @@ namespace RenderGraph::Engine::Textures
 			return false;
 		}
 		const auto wrap = RenderGraph::WrapOf(a_info);
-		DxvkOrgInteropResourceInfo info{};
+		NativeResourceInfo info{};
 		winrt::com_ptr<ID3D11Resource> texture;
 		auto record = std::make_shared<Record>();
 		g_live.fetch_add(1, std::memory_order_relaxed);

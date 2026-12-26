@@ -7,8 +7,8 @@
 #include "Utils/Switches.h"
 
 #include "Globals.h"
-#include "RenderGraph/DxvkImageImport.h"
-#include "RenderGraph/DxvkOrgInterop.h"
+#include "RenderGraph/ImageImport.h"
+#include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
@@ -239,7 +239,7 @@ namespace TextureStreaming::ORG
 			if (!host)
 				return nullptr;
 			const auto name = GraphName(S().serial.fetch_add(1, std::memory_order_relaxed));
-			DxvkOrgInteropTextureWrap wrap{};
+			NativeTextureWrap wrap{};
 			wrap.dimension = D3D11_RESOURCE_DIMENSION_TEXTURE2D;
 			wrap.width = a_desc.Width;
 			wrap.height = a_desc.Height;
@@ -248,7 +248,7 @@ namespace TextureStreaming::ORG
 			wrap.format = static_cast<std::uint32_t>(a_desc.Format);
 			wrap.sampleCount = 1;
 			wrap.bindFlags = D3D11_BIND_SHADER_RESOURCE;
-			DxvkOrgInteropResourceInfo info{};
+			NativeResourceInfo info{};
 			auto window = std::make_shared<Window>();
 			window->desc = a_desc;
 			window->path = a_path;
@@ -274,7 +274,7 @@ namespace TextureStreaming::ORG
 			for (UINT mip = 0; mip < a_desc.MipLevels; ++mip)
 				desc.imageDimensions.push_back({ (std::max)(a_desc.Width >> mip, 1u), (std::max)(a_desc.Height >> mip, 1u), 0, 0 });
 			// No graph pass names it, so the graph never moves it out of its resting layout.
-			window->texture = RenderGraph::ImportDxvkTexture(org::host::Device(*host), info.image, desc, name.c_str());
+			window->texture = RenderGraph::ImportGraphTexture(org::host::Device(*host), info.image, desc, name.c_str());
 			if (!window->texture)
 				return nullptr;
 			// A deferred wrap left the image Undefined, so the copy into it discards rather than reads a layout it never had.

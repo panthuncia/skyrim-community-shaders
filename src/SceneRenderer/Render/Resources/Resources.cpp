@@ -347,8 +347,8 @@ namespace SceneRenderer::Draws
 		{
 			if (auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)) {
 				const auto& normals = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGET::kREFRACTION_NORMALS];
-				DxvkOrgInteropResourceInfo normalsInfo{};
-				if (normals.texture && normals.RTV && RenderGraphRuntime::Get().DescribeResource(REX::W32::AsReal(normals.texture), normalsInfo) && normalsInfo.kind == DXVK_ORG_INTEROP_RESOURCE_IMAGE) {
+				NativeResourceInfo normalsInfo{};
+				if (normals.texture && normals.RTV && RenderGraphRuntime::Get().DescribeResource(REX::W32::AsReal(normals.texture), normalsInfo) && normalsInfo.kind == NativeResourceKind::Image) {
 					D3D11_RENDER_TARGET_VIEW_DESC rtvDesc{};
 					REX::W32::AsReal(normals.RTV)->GetDesc(&rtvDesc);
 					D3D11_TEXTURE2D_DESC textureDesc{};
@@ -375,12 +375,12 @@ namespace SceneRenderer::Draws
 			if (!renderer)
 				return;
 			const auto& mask = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGET::kSHADOW_MASK];
-			DxvkOrgInteropResourceInfo info{};
+			NativeResourceInfo info{};
 			D3D11_TEXTURE2D_DESC textureDesc{};
 			if (mask.texture)
 				REX::W32::AsReal(mask.texture)->GetDesc(&textureDesc);
 			if (!mask.texture || textureDesc.Format != DXGI_FORMAT_R8G8B8A8_UNORM || !RenderGraphRuntime::Get().DescribeResource(REX::W32::AsReal(mask.texture), info) ||
-				info.kind != DXVK_ORG_INTEROP_RESOURCE_IMAGE) {
+				info.kind != NativeResourceKind::Image) {
 				logger::warn("[DCLF] the shadow mask (kSHADOW_MASK) is not an RGBA8 image (format {}); the colour pass does not declare it", static_cast<int>(textureDesc.Format));
 				return;
 			}
@@ -733,8 +733,8 @@ namespace SceneRenderer
 	{
 		a_state.targetCount = a_targets.colorCount;
 		for (std::uint32_t i = 0; i < a_targets.colorCount; ++i) {
-			DxvkOrgInteropResourceInfo info{};
-			if (!a_capture.targets[i] || !RenderGraphRuntime::Get().DescribeResource(a_capture.targets[i].get(), info) || info.kind != DXVK_ORG_INTEROP_RESOURCE_IMAGE)
+			NativeResourceInfo info{};
+			if (!a_capture.targets[i] || !RenderGraphRuntime::Get().DescribeResource(a_capture.targets[i].get(), info) || info.kind != NativeResourceKind::Image)
 				return NotReady(5, "a main-pass target cannot be described");
 			org::TextureDescription desc{};
 			desc.contentLifetime = rhi::ContentLifetime::Persistent;
@@ -749,8 +749,8 @@ namespace SceneRenderer
 		a_state.taaMask = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGET::kTEMPORAL_AA_MASK));
 		if (!a_state.taaMask)
 			return NotReady(12, "the TAA mask could not be imported");
-		DxvkOrgInteropResourceInfo info{};
-		if (!a_capture.depth || !RenderGraphRuntime::Get().DescribeResource(a_capture.depth.get(), info) || info.kind != DXVK_ORG_INTEROP_RESOURCE_IMAGE)
+		NativeResourceInfo info{};
+		if (!a_capture.depth || !RenderGraphRuntime::Get().DescribeResource(a_capture.depth.get(), info) || info.kind != NativeResourceKind::Image)
 			return NotReady(10, "the main-pass depth cannot be described");
 		// One import that is both attachable and readable. Two imports would be unrelated to the graph, so there would be
 		// no barrier between the depth draws and the HZB read.
@@ -1192,8 +1192,8 @@ namespace SceneRenderer
 		auto& r = *view.resources;
 		if (r.target && r.targetTexture == a_texture)
 			return true;
-		DxvkOrgInteropResourceInfo info{};
-		if (!RenderGraphRuntime::Get().DescribeResource(a_texture, info) || info.kind != DXVK_ORG_INTEROP_RESOURCE_IMAGE)
+		NativeResourceInfo info{};
+		if (!RenderGraphRuntime::Get().DescribeResource(a_texture, info) || info.kind != NativeResourceKind::Image)
 			return false;
 		org::TextureDescription desc{};
 		desc.contentLifetime = rhi::ContentLifetime::Persistent;
@@ -1400,8 +1400,8 @@ namespace SceneRenderer
 			logger::info("[DCLF] shadow map {} is a graph texture: declared as itself, not imported", a_label);
 			return true;
 		}
-		DxvkOrgInteropResourceInfo info{};
-		if (!RenderGraphRuntime::Get().DescribeResource(a_texture, info) || info.kind != DXVK_ORG_INTEROP_RESOURCE_IMAGE)
+		NativeResourceInfo info{};
+		if (!RenderGraphRuntime::Get().DescribeResource(a_texture, info) || info.kind != NativeResourceKind::Image)
 			return ShadowNotReady(4, "the shadow map cannot be described");
 		D3D11_DEPTH_STENCIL_VIEW_DESC dsvDesc{};
 		a_view->GetDesc(&dsvDesc);

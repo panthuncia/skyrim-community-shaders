@@ -443,8 +443,8 @@ void RenderGraphRuntime::Activate(std::unique_ptr<Impl>& state)
 	logger::info("[ORG] Render graph runs natively on BasicRHI's {} device; submissions go to its queues directly",
 		RenderGraph::Backend::Name(RenderGraph::Backend::Active()));
 	// Nsight Perf's Vulkan backend on the native device: frame boundaries under the native queue lock, the graph's passes as ranges.
-	if (DxvkOrgInteropDeviceInfo nativeDevice{}; RenderGraph::Engine::Native::DescribeVulkanDevice(nativeDevice))
-		GpuCounters::RegisterVulkanDevice(nativeDevice, nullptr, *impl->host);
+	if (NativeVulkanDeviceInfo nativeDevice{}; RenderGraph::Engine::Native::DescribeVulkanDevice(nativeDevice))
+		GpuCounters::RegisterVulkanDevice(nativeDevice, *impl->host);
 	else
 		logger::info("[GpuCounters] D3D12: no hardware counters (the Vulkan backend records into Vulkan command buffers)");
 }

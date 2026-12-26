@@ -22,10 +22,10 @@ namespace Vram
 }
 
 struct DxvkOrgImportDeviceInfo;
-struct DxvkOrgInteropDeviceInfo;
-struct DxvkOrgInteropResourceInfo;
+struct NativeVulkanDeviceInfo;
+struct NativeResourceInfo;
 struct VkQueue_T;
-struct DxvkOrgInteropTextureWrap;
+struct NativeTextureWrap;
 
 namespace rhi
 {
@@ -148,8 +148,8 @@ namespace RenderGraph::Engine::Native
 	/** @brief Loads GenerateMips' compute programs. Must run after the shader compiler exists, or engine mip builds do nothing. */
 	void OnShaderCompilerReady();
 
-	/** @brief The native equivalent of dxvkGetInteropResourceInfo, for textures native mode made. */
-	bool DescribeResource(const IUnknown* a_object, DxvkOrgInteropResourceInfo& a_info);
+	/** @brief The Vulkan or D3D12 resource behind a buffer, texture or view the native device made. */
+	bool DescribeResource(const IUnknown* a_object, NativeResourceInfo& a_info);
 
 	/** @brief For a report: why DescribeResource refused a_object, as it looks now. Any thread. */
 	std::string WhyNotDescribed(const IUnknown* a_object);
@@ -219,10 +219,10 @@ namespace RenderGraph::Engine::Native
 	 * a test present's result and the window's state. Empty off native D3D12. Any thread; reads racily. */
 	std::string DescribePresentation();
 
-	/** @name What DXVK's interop device exports give the profilers in guest mode. */
+	/** @name The native device, for profilers, vendor SDKs and the side device of other plugins. */
 	/** @{ */
-	/** @brief The native Vulkan device as DXVK describes its own, without extension or feature lists. False on D3D12. */
-	bool DescribeVulkanDevice(DxvkOrgInteropDeviceInfo& a_info);
+	/** @brief The native Vulkan device. False on D3D12. */
+	bool DescribeVulkanDevice(NativeVulkanDeviceInfo& a_info);
 
 	/**
 	 * @brief The native Vulkan device for DXVK to adopt (dxvkCreateDeviceOnVkDevice): handles, the graphics queue and its lock,
@@ -261,7 +261,7 @@ namespace RenderGraph::Engine::Native
 	bool DescribeForCommands(rhi::CommandList& a_list, const std::string& a_work, std::span<const rhi::Resource> a_images, void*& a_nativeList, std::vector<ExternalImageInfo>& a_infos,
 		std::shared_ptr<const void>& a_views, std::string& a_why);
 
-	/** @brief Runs a_callback now on the graphics queue under the queue lock. Matches dxvkEnqueueQueueCallback. */
+	/** @brief Runs a_callback now on the graphics queue under the queue lock. */
 	HRESULT __stdcall RunOnGraphicsQueue(ID3D11Device* a_device, void (*a_callback)(void*, VkQueue_T*), void* a_user);
 	/** @} */
 
@@ -280,7 +280,7 @@ namespace RenderGraph::Engine::Native
 	 * @brief A native texture handle over a port's BasicRHI image, so D3D11 users and graph imports reach the same image.
 	 * Without DeferInitialize it moves the image into Common and zeroes it (or uploads a_data), and waits for that.
 	 */
-	winrt::com_ptr<ID3D11Resource> WrapTexture(const rhi::Resource& a_image, const DxvkOrgInteropTextureWrap& a_wrap, DxvkOrgInteropResourceInfo& a_info,
+	winrt::com_ptr<ID3D11Resource> WrapTexture(const rhi::Resource& a_image, const NativeTextureWrap& a_wrap, NativeResourceInfo& a_info,
 		const char* a_name, const D3D11_SUBRESOURCE_DATA* a_data, WrapFlags a_flags = WrapFlags::None);
 
 	/**
@@ -297,8 +297,8 @@ namespace RenderGraph::Engine::Native
 	 * registers it in ImageRegistry, replacing the owned entry made here. With DeferInitialize it is CPU-only (any thread), registers
 	 * nothing, and the texture stays Undefined for its graph birth. Null on failure.
 	 */
-	winrt::com_ptr<ID3D11Resource> WrapGraphTexture(const std::shared_ptr<org::PixelBuffer>& a_texture, const DxvkOrgInteropTextureWrap& a_wrap,
-		DxvkOrgInteropResourceInfo& a_info, const char* a_name, WrapFlags a_flags = WrapFlags::None);
+	winrt::com_ptr<ID3D11Resource> WrapGraphTexture(const std::shared_ptr<org::PixelBuffer>& a_texture, const NativeTextureWrap& a_wrap,
+		NativeResourceInfo& a_info, const char* a_name, WrapFlags a_flags = WrapFlags::None);
 
 	/**
 	 * @brief Points a WrapGraphTexture handle's record at its texture's current image, and returns that image as ImageRegistry keys it.

@@ -16,11 +16,8 @@
 #include <vector>
 #include <winrt/base.h>
 
-struct DxvkOrgInteropResourceInfo;
-struct DxvkOrgInteropTrackedResource;
-struct DxvkOrgInteropRelocation;
-struct DxvkOrgInteropTextureWrap;
-struct DxvkOrgInteropDeviceInfo;
+struct NativeResourceInfo;
+struct NativeTextureWrap;
 
 namespace org::services
 {
@@ -245,9 +242,9 @@ public:
 
 	/** @brief The Vulkan or D3D12 resource behind a D3D11 buffer, texture or SRV of the native device. Fails for mappable buffers.
 	*  Keep the D3D11 object referenced while using it. */
-	bool DescribeResource(IUnknown* a_object, DxvkOrgInteropResourceInfo& a_info);
+	bool DescribeResource(IUnknown* a_object, NativeResourceInfo& a_info);
 	/** @brief DescribeResource for many objects, each with its own result. */
-	bool DescribeResources(std::span<IUnknown* const> a_objects, std::span<DxvkOrgInteropResourceInfo> a_infos, std::span<HRESULT> a_results);
+	bool DescribeResources(std::span<IUnknown* const> a_objects, std::span<NativeResourceInfo> a_infos, std::span<HRESULT> a_results);
 
 	/**
 	* @brief Render thread. Records commands outside the graph's epochs into a list of their own, submitted after the epochs so far,
@@ -284,7 +281,7 @@ public:
 	* @brief Wraps a BasicRHI image the caller owns as a D3D11 texture. a_info.image.layout is its resting layout between uses.
 	* It is zeroed, or a_initialData uploaded, as a_flags say. Any thread. Null when inactive or rejected.
 	*/
-	winrt::com_ptr<ID3D11Resource> WrapTexture(const rhi::Resource& a_image, const DxvkOrgInteropTextureWrap& a_wrap, DxvkOrgInteropResourceInfo& a_info,
+	winrt::com_ptr<ID3D11Resource> WrapTexture(const rhi::Resource& a_image, const NativeTextureWrap& a_wrap, NativeResourceInfo& a_info,
 		const char* a_name, const D3D11_SUBRESOURCE_DATA* a_initialData = nullptr,
 		RenderGraph::Engine::Native::WrapFlags a_flags = RenderGraph::Engine::Native::WrapFlags::None);
 

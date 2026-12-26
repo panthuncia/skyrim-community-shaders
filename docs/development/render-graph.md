@@ -1031,7 +1031,7 @@ shaders build to DXIL. The rest of native mode is the same code, except:
 -   **The context's work** is the same BasicRHI route as on Vulkan. D3D12's imports of images resting in Common are
     exclusive.
 -   **Descriptions for imports**: `DescribeResource` puts the `ID3D12Resource` where the `VkImage` or `VkBuffer` goes, with
-    a buffer's GPU virtual address and no Vulkan format. `ImportDxvkImage` imports it with `rhi::dx12::import_resource`.
+    a buffer's GPU virtual address and no Vulkan format. `ImportRawImage` imports it with `rhi::dx12::import_resource`.
     D3D12's Common layout cannot be a render target, depth or UAV, so a texture resting in Common is imported for
     exclusive use (the graph moves it into each pass's layout and back), not Common-only.
 -   **Present** waits on the swap chain's frame-latency waitable object first: D3D12's Present does not block for it.

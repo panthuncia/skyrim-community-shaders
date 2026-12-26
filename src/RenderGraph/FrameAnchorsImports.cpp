@@ -25,7 +25,7 @@
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/BuildManager.h"
-#include "RenderGraph/DxvkImageImport.h"
+#include "RenderGraph/ImageImport.h"
 #include "RenderGraph/ExternalWork.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameStaging.h"
@@ -208,7 +208,7 @@ namespace FrameAnchors
 		}
 
 		/** @brief a_desc's subresources from the image, the same for every importer. Slices form cubes when a_desc asks for a cube. */
-		void DescribeSubresources(org::TextureDescription& a_desc, const DxvkOrgInteropImageInfo& a_image)
+		void DescribeSubresources(org::TextureDescription& a_desc, const NativeImageInfo& a_image)
 		{
 			a_desc.imageDimensions.clear();
 			const std::uint32_t mips = (std::max)(a_image.mipLevels, 1u);
@@ -230,9 +230,9 @@ namespace FrameAnchors
 		/**
 		* @brief The backing of a new slot for a_image. This is the one place an image becomes a graph resource. Null on failure.
 		* Native mode uses the image's graph-owned texture, which already has every view its bind flags allow. a_imported says
-		* whether the backing is the anchors' own import (registered in ImageRegistry by ImportDxvkTexture) or native's texture.
+		* whether the backing is the anchors' own import (registered in ImageRegistry by ImportGraphTexture) or native's texture.
 		*/
-		std::shared_ptr<org::GloballyIndexedResource> MakeBacking(const DxvkOrgInteropImageInfo& a_image,
+		std::shared_ptr<org::GloballyIndexedResource> MakeBacking(const NativeImageInfo& a_image,
 			org::TextureDescription& a_desc, const std::string& a_id, bool& a_imported)
 		{
 			auto& runtime = RenderGraphRuntime::Get();
@@ -260,7 +260,7 @@ namespace FrameAnchors
 				}
 			}
 			DescribeSubresources(a_desc, a_image);
-			auto resource = RenderGraph::ImportDxvkTexture(org::host::Device(*runtime.Host()), a_image, a_desc, a_id.c_str());
+			auto resource = RenderGraph::ImportGraphTexture(org::host::Device(*runtime.Host()), a_image, a_desc, a_id.c_str());
 			if (!resource)
 				logger::warn("[ORG] frame anchors: {} could not be imported", a_id);
 			a_imported = resource != nullptr;
@@ -334,7 +334,7 @@ namespace FrameAnchors
 		}
 
 		/** @brief Whether two images can be versions of one slot: the same format, mip count and slice count. */
-		bool SameShapeClass(const DxvkOrgInteropImageInfo& a_left, const DxvkOrgInteropImageInfo& a_right)
+		bool SameShapeClass(const NativeImageInfo& a_left, const NativeImageInfo& a_right)
 		{
 			return a_left.format == a_right.format && (std::max)(a_left.mipLevels, 1u) == (std::max)(a_right.mipLevels, 1u) &&
 			       (std::max)(a_left.arrayLayers, 1u) == (std::max)(a_right.arrayLayers, 1u);
@@ -345,7 +345,7 @@ namespace FrameAnchors
 		* in the revision being prepared, recorded with it and adopted with it (Revision::PublishTexture). a_owner keeps it alive.
 		*/
 		Joined JoinSlot(const std::shared_ptr<org::VersionedTexture>& a_slot, std::shared_ptr<org::GloballyIndexedResource> a_next,
-			const DxvkOrgInteropImageInfo& a_from, const DxvkOrgInteropImageInfo& a_to, std::shared_ptr<const void> a_owner, std::string_view a_id,
+			const NativeImageInfo& a_from, const NativeImageInfo& a_to, std::shared_ptr<const void> a_owner, std::string_view a_id,
 			std::string_view a_change, const std::source_location& a_caller)
 		{
 			if (RefusedOutsideAdoption(a_id, a_change, a_caller))
@@ -467,7 +467,7 @@ namespace FrameAnchors
 			if (current)
 				RenderGraph::ImageRegistry::Retire(current.get());
 			auto& runtime = RenderGraphRuntime::Get();
-			auto next = RenderGraph::ImportDxvkTexture(org::host::Device(*runtime.Host()), a_import->info, merged, a_import->id.c_str());
+			auto next = RenderGraph::ImportGraphTexture(org::host::Device(*runtime.Host()), a_import->info, merged, a_import->id.c_str());
 			// A loose slot's versions keep its entry, and with it the D3D11 texture.
 			std::shared_ptr<const void> owner;
 			if (!a_import->slot)
@@ -555,8 +555,8 @@ namespace FrameAnchors
 				return Texture(a_id, previous->slot);
 			}
 
-			DxvkOrgInteropResourceInfo info{};
-			if (!runtime.DescribeResource(a_texture, info) || info.kind != DXVK_ORG_INTEROP_RESOURCE_IMAGE) {
+			NativeResourceInfo info{};
+			if (!runtime.DescribeResource(a_texture, info) || info.kind != NativeResourceKind::Image) {
 				logger::warn("[ORG] frame anchors: {} cannot be described", a_id);
 				return {};
 			}
@@ -806,7 +806,7 @@ namespace FrameAnchors
 			[&](const D3D11_TEXTURE2D_DESC& a_desc) { return DescribeColour(a_desc, a_source.srv, a_source.rtv, a_source.uav); }, a_caller);
 	}
 
-	Texture ShareImage(ID3D11Texture2D* a_texture, const DxvkOrgInteropImageInfo& a_image, const org::TextureDescription& a_desc, std::string_view a_name,
+	Texture ShareImage(ID3D11Texture2D* a_texture, const NativeImageInfo& a_image, const org::TextureDescription& a_desc, std::string_view a_name,
 		const std::source_location& a_caller)
 	{
 		auto lock = Guard();

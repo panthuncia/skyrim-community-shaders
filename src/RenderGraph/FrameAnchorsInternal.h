@@ -11,7 +11,7 @@
 #include "RenderGraph/Frame/RecipeTable.h"
 #include "RenderGraph/Frame/RevisionRecordings.h"
 #include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/DxvkOrgInterop.h"
+#include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/SharedConstants.h"
@@ -254,7 +254,7 @@ namespace FrameAnchors
 			std::weak_ptr<org::VersionedTexture> looseSlot;  // a loose one's
 			std::string id;                                  // the id (or the loose holder's name) it was made under, for the logs
 			std::uint64_t image = 0;                         // the current version's VkImage (ID3D12Resource on D3D12)
-			DxvkOrgInteropImageInfo info{}; // to import it again with more views
+			NativeImageInfo info{}; // to import it again with more views
 			org::TextureDescription views; // the current version's views, compared with a new importer's
 			// The current version's graph resource, whose ImageRegistry entry carries the slot, so FindImage finds this import by image.
 			std::weak_ptr<org::Resource> backing;

@@ -241,7 +241,7 @@ ImGui frame draws them) and `presentshot` saves the overlay texture alone.
   maps and queries go to the side immediate context, or into the plugin's list when work before them still waits for a present.
   A write into an engine texture is dropped. Draws into a plugin's own textures run exactly once. At native's present the lists
   run into the overlay target, which is copied with straight alpha into one of three ring textures. Ring textures stay in the
-  state both sides use them in, so native reads them as they are: on Vulkan DXVK rests them in GENERAL (`ImportDxvkImage`); on
+  state both sides use them in, so native reads them as they are: on Vulkan DXVK rests them in GENERAL (`ImportRawImage`); on
   D3D12 native makes them with simultaneous access in the common state and D3D11On12 wraps them, acquired only around the
   composite (`ImportD3D12Resource`). CS's ImGui frame draws the newest finished one
   full-screen on its background draw list, a frame or two behind the plugins. A ring texture is reused once the GPU has finished

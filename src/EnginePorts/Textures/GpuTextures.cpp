@@ -7,7 +7,7 @@
 
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Backend.h"
-#include "RenderGraph/DxvkImageImport.h"
+#include "RenderGraph/ImageImport.h"
 #include "RenderGraph/ImageRegistry.h"
 #include "Utils/Zones.h"
 
@@ -16,7 +16,7 @@
 #include "Globals.h"
 #include "Utils/D3D.h"
 
-#include "RenderGraph/DxvkOrgInterop.h"
+#include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Native/Native.h"
 #include "EnginePorts/Textures/EngineTextures.h"
@@ -101,43 +101,43 @@ namespace DCLF
 		}
 
 		/** @brief Log a refused format once. Nothing that reads such a view is drawn. */
-		void NoteRefusedMapping(rhi::Format a_format, const char* a_why, const rhi::FormatSupport& a_support, VkFormat a_dxvkFormat, rhi::ComponentMapping a_dxvk)
+		void NoteRefusedMapping(rhi::Format a_format, const char* a_why, const rhi::FormatSupport& a_support, VkFormat a_viewFormat, rhi::ComponentMapping a_viewSwizzle)
 		{
 			static std::mutex mutex;
 			static std::set<rhi::Format> noted;
 			std::lock_guard lock(mutex);
 			if (noted.insert(a_format).second)
-				logger::warn("[DCLF] Game texture views of format {} refused ({}): BasicRHI stores it as {} (backend {}, swizzle {:X}), DXVK's view format {}, swizzle {:X}; "
+				logger::warn("[DCLF] Game texture views of format {} refused ({}): BasicRHI stores it as {} (backend {}, swizzle {:X}), the D3D11 view's format is {}, swizzle {:X}; "
 							 "their draws are not drawn",
-					static_cast<int>(a_format), a_why, static_cast<int>(a_support.storedAs), a_support.backendFormat, a_support.srvSwizzle, static_cast<int>(a_dxvkFormat), a_dxvk);
+					static_cast<int>(a_format), a_why, static_cast<int>(a_support.storedAs), a_support.backendFormat, a_support.srvSwizzle, static_cast<int>(a_viewFormat), a_viewSwizzle);
 		}
 
 		/**
-		 * @brief The swizzle the view must add on top of BasicRHI's own. DXVK stores some formats as others, such as A8 as R8.
-		 * BasicRHI does the same, so usually nothing is added. False when the two disagree.
+		 * @brief The swizzle the view must add on top of BasicRHI's own. The D3D11 device stores some formats as others, such as A8 as
+		 * R8. BasicRHI does the same, so usually nothing is added. False when the two disagree.
 		 */
-		bool ViewMappingOf(const rhi::Device& a_device, rhi::Format a_format, const VkComponentMapping& a_dxvk, VkFormat a_dxvkFormat,
+		bool ViewMappingOf(const rhi::Device& a_device, rhi::Format a_format, const VkComponentMapping& a_viewComponents, VkFormat a_viewFormat,
 			rhi::ComponentMapping& a_out)
 		{
 			rhi::FormatSupport support{};
 			if (a_device.QueryFormatSupport(a_format, support) != rhi::Result::Ok) {
-				NoteRefusedMapping(a_format, "no format support", support, a_dxvkFormat, 0);
+				NoteRefusedMapping(a_format, "no format support", support, a_viewFormat, 0);
 				return false;
 			}
-			if (support.storedAs != rhi::Format::Unknown && a_dxvkFormat != VK_FORMAT_UNDEFINED && support.backendFormat != static_cast<std::uint32_t>(a_dxvkFormat)) {
-				NoteRefusedMapping(a_format, "stored differently", support, a_dxvkFormat, 0);
+			if (support.storedAs != rhi::Format::Unknown && a_viewFormat != VK_FORMAT_UNDEFINED && support.backendFormat != static_cast<std::uint32_t>(a_viewFormat)) {
+				NoteRefusedMapping(a_format, "stored differently", support, a_viewFormat, 0);
 				return false;
 			}
-			const rhi::ComponentMapping dxvk = MappingOf(a_dxvk);
-			if (dxvk == 0 || dxvk == support.srvSwizzle) {
+			const rhi::ComponentMapping swizzle = MappingOf(a_viewComponents);
+			if (swizzle == 0 || swizzle == support.srvSwizzle) {
 				a_out = 0;
 				return true;
 			}
 			if (support.srvSwizzle == 0) {
-				a_out = dxvk;
+				a_out = swizzle;
 				return true;
 			}
-			NoteRefusedMapping(a_format, "swizzles differ", support, a_dxvkFormat, dxvk);
+			NoteRefusedMapping(a_format, "swizzles differ", support, a_viewFormat, swizzle);
 			return false;
 		}
 
@@ -331,8 +331,8 @@ namespace DCLF
 			// The lane: one drain at a time on the preparation pool. Not on the blocking lane: that is a short queue in push order, and
 			// at a load it holds hundreds of window builds that read files. A request whose base window is ready would wait behind all
 			// of them while its material is not drawn. An answer is short: a gated request finds its window made. Only a request
-			// whose window went away builds one here, and a guest import waits on DXVK's lock. Wakes coalesce. Never destroyed, as the
-			// drain may still be queued when the last owner goes.
+			// whose window went away builds one here. Wakes coalesce. Never destroyed, as the drain may still be queued when the last
+			// owner goes.
 			org::async::SerializedTaskPump* lane = nullptr;
 			std::atomic<bool> stop{ false };
 			// Requests that came before a context was published. The drain's alone.
@@ -730,7 +730,7 @@ namespace DCLF
 		}
 
 		/** @brief The Vulkan image of a D3D11 texture, for a log line. */
-		static std::string Describe(const DxvkOrgInteropImageInfo& a_image)
+		static std::string Describe(const NativeImageInfo& a_image)
 		{
 			return std::format("image {:#x}, Vulkan format {} viewed as {}, {}x{}x{}, {} mips, {} layers, usage {:#x}, flags {:#x}, layout {}",
 				reinterpret_cast<std::uintptr_t>(a_image.image), static_cast<int>(a_image.format), static_cast<int>(a_image.viewFormat), a_image.extent.width,
@@ -812,11 +812,10 @@ namespace DCLF
 			return Reject::None;
 		}
 
-		// Marks the image stable in DXVK, which is a synchronous CS chunk, then imports it. The entry is the caller's until Settle.
+		// Imports what the view names. The entry is the caller's until Settle.
 		static Reject Import(Entry& a_entry, const ImportContext& a_context, Counters& a_counters, [[maybe_unused]] std::uint32_t a_sourceTag)
 		{
 			a_entry.sourceTag = a_sourceTag;
-			// A view of an engine texture may be a tripwire handle, which DXVK must never see.
 			if (auto engine = RenderGraph::Engine::Textures::Find(a_entry.view.get()))
 				return ImportEngineTexture(a_entry, std::move(engine), a_context, a_sourceTag);
 			if (SideTextures::Follow(a_entry.view.get())) {
@@ -843,7 +842,7 @@ namespace DCLF
 				NoteImported(window.get(), a_sourceTag, nullptr);
 				return Reject::None;
 			}
-			// A tripwire handle must be unwrapped before DXVK sees it.
+			// The device's own view, behind a tripwire handle.
 			auto* view = RenderGraph::Engine::Tripwire::Unwrap(window ? window.get() : a_entry.view.get());
 			D3D11_SHADER_RESOURCE_VIEW_DESC viewDesc{};
 			view->GetDesc(&viewDesc);
@@ -859,7 +858,7 @@ namespace DCLF
 				buffer->GetDesc(&desc);
 				if (!desc.StructureByteStride || desc.StructureByteStride % 4)
 					return Refused(a_entry, Reject::View, "its structure size is not a multiple of 4 bytes");
-				// Vulkan structured and raw SRVs both use storage-buffer descriptors. The range is in words so DXVK's suballocation offset
+				// Vulkan structured and raw SRVs both use storage-buffer descriptors. The range is in words so the buffer's own offset
 				// need not be a multiple of the structure stride.
 				srv.dimension = rhi::SrvDim::Buffer;
 				srv.buffer.kind = rhi::BufferViewKind::Raw;
@@ -871,7 +870,7 @@ namespace DCLF
 				return Refused(a_entry, Reject::View, "its format or kind of view is not supported");
 			}
 
-			DxvkOrgInteropResourceInfo info{};
+			NativeResourceInfo info{};
 			std::shared_ptr<org::Resource> graphResource;
 			{
 				DCLF_ZONE("CS.DCLF.Texture.Import.DescribeResource");
@@ -881,7 +880,7 @@ namespace DCLF
 				if (!RenderGraphRuntime::Get().DescribeResource(object, info))
 					return Refused(a_entry, Reject::NotImage,
 						std::format("native mode could not describe its {}: {}", window ? "window" : "view", RenderGraph::Engine::Native::WhyNotDescribed(object)));
-				if (info.kind != (structured ? DXVK_ORG_INTEROP_RESOURCE_BUFFER : DXVK_ORG_INTEROP_RESOURCE_IMAGE))
+				if (info.kind != (structured ? NativeResourceKind::Buffer : NativeResourceKind::Image))
 					return Refused(a_entry, Reject::NotImage, std::format("its view is {} but its GPU resource is kind {}", structured ? "a buffer's" : "an image's", static_cast<int>(info.kind)));
 			}
 			if (structured && ::RenderGraph::Backend::IsD3D12()) {
@@ -907,7 +906,7 @@ namespace DCLF
 				srv.buffer.firstElement += buffer.offset / 4;
 			} else {
 				const auto& image = info.image;
-				// The descriptor names the layout DXVK rests the image in. The graph never moves these images.
+				// The descriptor names the layout the image rests in. The graph never moves these images.
 				if (!RenderGraph::HomeLayoutOf(image.layout)) {
 					if (a_counters.unsupportedLayouts.fetch_add(1, std::memory_order_relaxed) == 0)
 						logger::warn("[DCLF] A game texture is in Vulkan layout {}, which BasicRHI cannot import; what samples them is not drawn",
@@ -915,32 +914,21 @@ namespace DCLF
 					return Refused(a_entry, Reject::Import, std::format("its image is in Vulkan layout {}, which BasicRHI cannot import", static_cast<int>(image.layout)));
 				}
 
-				// Aftermath reports Vulkan object names at a fault, so name imports by DXVK image and game SRV.
+				// Aftermath reports Vulkan object names at a fault, so name imports by image and game SRV.
 				const auto importName = std::format("DCLF texture image {:#x} SRV {:#x}",
 					reinterpret_cast<std::uintptr_t>(image.image), reinterpret_cast<std::uintptr_t>(view));
-				// A raw import of a GENERAL image names GENERAL, but a graph that moves images holds it in a read-only layout during the read.
+				// A raw import of a GENERAL image names GENERAL, but the graph holds it in a read-only layout during the read.
 				// So the view is made on the graph resource's own image instead.
-				// Outside native mode an import is DXVK's image shared with the graph, and no ledger follows it for raw work.
-				if (image.layout == VK_IMAGE_LAYOUT_GENERAL && (RenderGraph::NativeGraphMovesImages() || RenderGraph::RawAccess::On()))
+				if (image.layout == VK_IMAGE_LAYOUT_GENERAL)
 					if (auto entry = RenderGraph::ImageRegistry::Find(reinterpret_cast<std::uint64_t>(image.image));
-						entry && entry->resource && (entry->kind != RenderGraph::ImageRegistry::Kind::Import || RenderGraph::NativeGraphMovesImages()) &&
-						!entry->resource->CommonLayoutOnly())
+						entry && entry->resource && !entry->resource->CommonLayoutOnly())
 						graphResource = std::move(entry->resource);
-				if (graphResource && RenderGraph::NativeGraphMovesImages()) {
+				if (graphResource) {
 					RenderGraph::RawAccess::Count(RenderGraph::RawAccess::Kind::ViewFromGraph);
 				} else {
-					if (graphResource) {
-						RenderGraph::RawAccess::Count(RenderGraph::RawAccess::Kind::ViewGeneral);
-						if (RenderGraph::RawAccess::LogOnce(reinterpret_cast<std::uint64_t>(image.image)))
-							logger::info(
-								"[ORG raw access] DCLF's view of '{}' names GENERAL, but the graph moves the image between layouts; a pass that "
-								"declares the read holds it in the read-only layout",
-								graphResource->GetName());
-						graphResource.reset();
-					}
 					DCLF_ZONE("CS.DCLF.Texture.Import.WrapImage");
 					StepTimer timer{ t_importSteps.wrap };
-					a_entry.image = RenderGraph::ImportDxvkImage(a_context.device, image, importName.c_str());
+					a_entry.image = RenderGraph::ImportRawImage(a_context.device, image, importName.c_str());
 					if (!a_entry.image)
 						return Refused(a_entry, Reject::Import, std::format("BasicRHI could not import its image ({})", Describe(image)));
 				}
