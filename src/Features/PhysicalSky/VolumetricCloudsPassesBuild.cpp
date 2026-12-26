@@ -255,7 +255,7 @@ void CloudPassBuilder::DeclareNeutralClears()
 CloudTable CloudPassBuilder::BaseTable()
 {
 	// The LUTs, the depth, the managers' maps, the voxel textures and the samplers.
-	CloudTable base(null);
+	CloudTable base(*impl.nulls);
 	base.Set(Slot::TexTransmittance, Bind::Published(PhysicalSkyPasses::kTransmittanceLutId));
 	base.Set(Slot::TexAerialPerspective, Bind::Published(PhysicalSkyPasses::kApLutId));
 	base.Set(Slot::TexDepth, Bind::Srv(depth));
@@ -633,7 +633,7 @@ bool VolumetricCloudsPasses::Impl::Make(const PhysicalSky& a_feature, const Clou
 	const auto& a_key = a_clientKey.observed;
 	const auto& in = a_key.inputs;
 	AnchorPasses::Builder builder(FrameAnchors::Anchor::Prepass, kCloudsClientId, kCloudsOrder, latch, gate);
-	const auto null = Bind::Handle(nullIndex);
+	const auto null = Bind::Handle(nulls->front());
 	CloudPassBuilder passes{ *this, f, a_clientKey, a_key, in, builder, null };
 
 	passes.ImportTargets();

@@ -406,6 +406,8 @@ namespace DCLF
 		std::uint32_t SamplerAt(std::size_t a_key, std::size_t a_tableKey, UINT a_maxAnisotropy, Stats& a_stats);
 		org::OwnedDescriptorBinding nullBinding;
 		std::uint32_t nullIndex = kInvalid;
+		// The null views of the other dimensions, by NullViewKind, made when first asked for.
+		std::array<org::OwnedDescriptorBinding, static_cast<std::size_t>(org::runtime::NullViewKind::Count)> nullViews{};
 		// [0] structured or raw, [1] typed.
 		std::array<org::OwnedDescriptorBinding, 2> nullBufferBindings{};
 		std::array<std::uint32_t, 2> nullBufferIndices{ kInvalid, kInvalid };
@@ -1623,6 +1625,23 @@ namespace DCLF
 		return { NullIndex(), impl->nullBinding.Owner() };
 	}
 
+	GpuTextures::Binding GpuTextures::NullBinding(org::runtime::NullViewKind a_kind)
+	{
+		if (a_kind == org::runtime::NullViewKind::Texture2D)
+			return NullBinding();
+		auto& binding = impl->nullViews[static_cast<std::size_t>(a_kind)];
+		if (!binding) {
+			std::shared_ptr<org::runtime::IDescriptorService> retained;
+			auto* service = Impl::ServiceNow(retained);
+			if (!service)
+				return {};
+			binding = service->Null(RenderGraphRuntime::Get().DeviceOwner(), a_kind);
+			if (!binding)
+				return {};
+		}
+		return { binding.Index(), binding.Owner() };
+	}
+
 	bool GpuTextures::Impl::EngineSamplerDesc(std::size_t a_tableKey, D3D11_SAMPLER_DESC& a_out)
 	{
 		auto* state = reinterpret_cast<ID3D11SamplerState* const*>(kSamplerTable.address())[a_tableKey];
@@ -1876,6 +1895,7 @@ namespace DCLF
 		impl->samplerFailed.fill(false);
 		impl->nullIndex = kInvalid;
 		impl->nullBinding = {};
+		impl->nullViews = {};
 		impl->nullBufferIndices.fill(kInvalid);
 		impl->nullBufferBindings = {};
 		stats = {};

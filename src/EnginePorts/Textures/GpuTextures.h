@@ -16,6 +16,11 @@
 
 struct ID3D11ShaderResourceView;
 
+namespace org::runtime
+{
+	enum class NullViewKind : std::uint32_t;
+}
+
 namespace DCLF
 {
 	/**
@@ -209,6 +214,11 @@ namespace DCLF
 		std::uint32_t NullIndexFor(ID3D11ShaderResourceView* a_view);
 		/** @brief The null descriptor with its owner. */
 		Binding NullBinding();
+		/**
+		 * @brief A null texture view of the dimension the shader declares, with its owner. D3D12 null views have a dimension, and
+		 * sampling one through another dimension is undefined there.
+		 */
+		Binding NullBinding(org::runtime::NullViewKind a_kind);
 
 		/** @brief The sampler index for the engine's (address mode, filter mode), or kInvalid if unknown. */
 		std::uint32_t Sampler(std::uint32_t a_addressMode, std::uint32_t a_filterMode);
