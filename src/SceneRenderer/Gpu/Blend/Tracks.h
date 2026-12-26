@@ -138,25 +138,24 @@ namespace SceneRenderer::Blend
 		 * @brief The track's next sample, at a_time on its clock.
 		 * @param a_before the clock's sample time before a_time. A value held since an older sample holds until then, then moves to the new one.
 		 * @param a_camera the sample's anchor for a first-person member, else null.
-		 * @param a_jumps (last, next): whether the step between them is too large to blend.
+		 * @param a_jumps (last, next): whether the step between them is too large to blend. The last is the one at count - 1 then.
 		 */
 		template <class Jumps>
 		Pushed Push(S a_sample, double a_time, double a_before, const Camera* a_camera, Jumps&& a_jumps)
 		{
 			drewNewest = false;
-			if (count && a_time <= time[count - 1]) {
-				sample[count - 1].Drop();
-				sample[count - 1] = std::move(a_sample);
-				if (a_camera)
-					camera[count - 1] = *a_camera;
-				return Pushed::Replaced;
-			}
 			auto pushed = Pushed::Added;
+			if (count && a_time <= time[count - 1]) {
+				// It is compared with the sample before the one it replaces: a teleport can arrive this way too.
+				a_time = time[count - 1];
+				sample[--count].Drop();
+				pushed = Pushed::Replaced;
+			}
 			if (count && a_jumps(sample[count - 1], a_sample)) {
 				Clear();
 				pushed = Pushed::Broke;
 			}
-			if (count && a_before > time[count - 1] && a_before < a_time) {
+			if (pushed == Pushed::Added && count && a_before > time[count - 1] && a_before < a_time) {
 				S held = sample[count - 1];
 				held.Take();
 				const Camera at = a_camera ? camera[count - 1] : Camera{};
