@@ -6,7 +6,6 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/Native.h"
 #include "Snapshot/Retire.h"
-#include "Testing/Testing.h"
 #include "Utils/D3D.h"
 
 #include <winrt/base.h>
@@ -49,10 +48,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 
 		std::array<void*, kTextureSlots + 1> g_textureVtable{};
 		std::array<void*, kTargetSlots + 1> g_targetVtable{};
-		// Contents of watched side textures handed on as uploads (TextureInitExternal), for the test command.
-		std::atomic<std::uint64_t> g_sideCopyUpdates{ 0 };
-		// The renderer GFx made CS's first texture for, kept for the test command.
-		std::atomic<void*> g_renderer{ nullptr };
 
 		struct VideoMode
 		{
@@ -627,7 +622,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 				upload.bytes = a_contents.levels[level];
 				UiResources::Queue(std::move(upload));
 			}
-			g_sideCopyUpdates.fetch_add(1, std::memory_order_relaxed);
 		}
 
 		/**
@@ -750,8 +744,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		}
 	}
 
-#include "Testing/Providers/UiResourcesTest.inl"
-
 	void Install()
 	{
 		static bool s_installed = false;
@@ -775,14 +767,11 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		Set(target, 0, &TargetDestroy);
 		Set(target, 1, &TargetInit);
 		Set(target, 7, &TargetInitViews);
-		RegisterSideTextureTest();
 		logger::info("[ORG] Scaleform: GFx's textures and render targets are CS objects; their contents and later writes go through CS");
 	}
 
 	RE::GTexture* CreateTexture(void* a_renderer)
 	{
-		if (void* expected = nullptr; a_renderer)
-			g_renderer.compare_exchange_strong(expected, a_renderer, std::memory_order_relaxed);
 		auto* texture = new Texture{};
 		texture->vtable = g_textureVtable.data() + 1;
 		texture->refCount = 1;

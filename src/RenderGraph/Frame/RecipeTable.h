@@ -267,11 +267,7 @@ namespace RenderGraph::Frame::Recipes::Table
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.post.final", "cs.engine.skeleton.frame@post-chain" } },
 				// Upscaling::AroundEndOfFrame, after the post chain: kFRAMEBUFFER without the HUD, with the pre-exposure divided out. Then frame
 				// generation's inputs pass, which reads the hudless copy (a whole anchor's taps all reach its first step).
-				// FlickerScope's instances (test runs only) read the clean scene here too.
-				{ .anchor = Anchor::FrameGeneration,
-					.clients = { "cs.upscaling.hudless", "cs.upscaling.fg-inputs", "cs.screenshot.clean", "cs.flickerscope.0", "cs.flickerscope.1", "cs.flickerscope.2",
-						"cs.flickerscope.3" },
-					.whole = true },
+				{ .anchor = Anchor::FrameGeneration, .clients = { "cs.upscaling.hudless", "cs.upscaling.fg-inputs", "cs.screenshot.clean" }, .whole = true },
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.blood-splatter" } },
 				// The frozen frame, and the book menu's page copies before the displays that draw the pages' text over them.
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.frozen", "cs.engine.imagespace.book" } },

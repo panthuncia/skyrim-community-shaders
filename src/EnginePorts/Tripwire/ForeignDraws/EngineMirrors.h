@@ -81,9 +81,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 	void BeginUse(SideDevice::Backend& a_side, std::span<const MirrorPtr> a_mirrors);
 	void EndUse(SideDevice::Backend& a_side, std::span<const MirrorPtr> a_mirrors);
 
-	/** @brief Engine texture copies made so far, for the test harness. Any thread. */
-	std::uint64_t Copies();
-
 	/** @brief Adds a_mirror to a_list once. */
 	void AddUnique(std::vector<MirrorPtr>& a_list, const MirrorPtr& a_mirror);
 }

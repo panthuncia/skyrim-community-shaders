@@ -194,8 +194,7 @@ namespace RenderGraph::Engine::Tripwire
 
 		HandleCore* CoreOf(const void* a_object);
 
-		/** @brief For the self-test. The calls counted for a_kind's a_method, after which every site is cleared. */
-		std::uint64_t Calls(Kind a_kind, std::string_view a_method);
+		/** @brief For the self-test. */
 		void ClearSites();
 		void SetSelfTestRunning(bool a_running);
 	}

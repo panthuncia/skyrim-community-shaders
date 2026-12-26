@@ -47,27 +47,6 @@ namespace SceneRenderer
 			return latch;
 		}
 
-		namespace
-		{
-			/**
-			 * @brief The smallest caster radius in world units that covers a_minTexels in a sun view, or 0 for no test.
-			 * Only orthographic projections have one texel size, so others are not tested.
-			 */
-			float SunCasterMinRadius(const float (&a_viewProj)[16], std::uint32_t a_width, std::uint32_t a_height, float a_minTexels)
-			{
-				if (!(a_minTexels > 0.0f) || !a_width || !a_height)
-					return 0.0f;
-				const auto rowLength = [&](std::uint32_t a_row) {
-					const float* row = a_viewProj + a_row * 4;
-					return std::sqrt(row[0] * row[0] + row[1] * row[1] + row[2] * row[2]);
-				};
-				if (rowLength(3) > 1e-6f)
-					return 0.0f;
-				const float texelsPerUnit = std::max(rowLength(0) * 0.5f * static_cast<float>(a_width), rowLength(1) * 0.5f * static_cast<float>(a_height));
-				return texelsPerUnit > 0.0f ? a_minTexels / texelsPerUnit : 0.0f;
-			}
-		}
-
 		/** @brief Points the latch at the view's bucket table, and writes the table when a_write is set. */
 		void WriteBucketTable(const org::LatchBlock& a_latchBlock, const ShadowLatchLayout& a_layout, const org::RunRef& a_latchRun, std::uint32_t a_slot,
 			std::span<const ShadowBucket> a_buckets, bool a_write, BuildDrawsLatch& a_latch)
@@ -297,7 +276,6 @@ namespace SceneRenderer
 				// Casters of a portal-strict light must pass its gates. An index of 0 means nothing is gated.
 				const std::uint32_t contextsIndex = CullBindingIndex(Api::CullBindingSlot::LightContexts, scene, frameNumber, adopted);
 				const std::uint32_t gatesIndex = CullBindingIndex(Api::CullBindingSlot::StrictGates, scene, frameNumber, adopted);
-				const float minTexels = shadowMinTexels.load(std::memory_order_relaxed);
 				for (const auto& view : a_commit.pending) {
 					DCLF_ZONE("CS.DCLF.ShadowInputs.View");
 					const std::uint32_t slot = view.slot;
@@ -313,12 +291,6 @@ namespace SceneRenderer
 					                                                                                                                   kCullCastersOnly;
 					latch.cullFlags = (view.hasViewProj ? (1u | (view.renderMode == 0xE ? kCullNoNearPlane : 0u)) : 0u) | classFlags |
 					                  (view.sunEntry ? kCullSunEntry : 0u) | KeyWordOf(view.modeIndex);
-					// Only sun views drop casters below the texel threshold. Occlusion maps use their own minRadius.
-					if (view.sunView && view.hasViewProj)
-						if (const float radius = SunCasterMinRadius(latch.viewProj, view.width, view.height, minTexels); radius > 0.0f) {
-							latch.cullFlags |= kCullMinTexels;
-							latch.minCasterRadius = radius;
-						}
 					latch.viewBits = ShadowViewBits(view.modeIndex, view.sunView);
 					// The cascades and their volumetric copies drop the casters the frame's hooks excluded.
 					if (view.sunView)
@@ -965,7 +937,6 @@ namespace SceneRenderer
 					a_stats.cullMinRadius = a_words[4];
 					a_stats.cullRootFading = a_words[5];
 					a_stats.cullClass = a_words[16];
-					a_stats.cullBelowTexels = a_words[Draws::kCountBelowTexelsWord];
 					a_stats.cullRowsLost = a_words[Draws::kCountCasterRowsLostWord];
 					a_stats.cullSampledView = armed.view;
 					a_stats.cullSampledMode = armed.mode;

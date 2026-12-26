@@ -296,8 +296,6 @@ static uint ClassMapOffset;
 static uint LightContextsIndex;
 static uint StrictGatesIndex;
 static uint StrictContext;
-// A sun view under kCullMinTexels. The least bound radius a caster keeps, in world units.
-static float MinCasterRadius;
 // A view set's least projected radius in pixels, and its projection's pixels per unit at unit distance (kCullMinProjected).
 static float MinPixels;
 static float PixelScale;
@@ -349,7 +347,6 @@ void LoadViewLatch()
 	CullMargin = cullEye.w;
 	PipelineMapOffset = latch.Load(LatchOffset + 192);
 	SlotLayoutsOffset = latch.Load(LatchOffset + 336);
-	MinCasterRadius = asfloat(latch.Load(LatchOffset + 340));
 	const float2 projected = asfloat(latch.Load2(LatchOffset + 408));
 	MinPixels = projected.x;
 	PixelScale = projected.y;
@@ -542,8 +539,6 @@ bool SunEntry() { return (CullFlags & 0x1000) != 0; }
 bool MinRadius() { return (CullFlags & 0x2000) != 0; }
 // The occlusion map tests fade roots as OnVisible without cameraRelatedUpdates.
 bool FadeOnVisible() { return (CullFlags & 0x4000) != 0; }
-// A sun view skips casters whose radius projects to fewer texels than the threshold.
-bool MinTexels() { return (CullFlags & 0x8000) != 0; }
 // A point light hemisphere is culled by the light's sphere and equatorial plane, as BSParabolicCullingProcess does, not by the
 // view-projection. Front takes FUN_14151a1e0's codes 1 and 3, back takes 2 and 3.
 bool Parabolic() { return (CullFlags & 0x80000) != 0; }
@@ -647,9 +642,8 @@ static const uint kCountRefractionOccluded = 156;
 // Colour draws dropped for want of a state class sub-range. Never drawn with another class's state.
 static const uint kCountClassUnplanned = 160;
 static const uint kCountClassOverflow = 164;
-// Phase 1's retest list length, and a sun view's casters below the size threshold.
+// Phase 1's retest list length.
 static const uint kCountRetests = 168;
-static const uint kCountBelowTexels = 172;
 // Deferred range inputs tested, in the frustum, rejected by the HZB, and draws dropped for want of a bucket or room.
 static const uint kCountDeferredTested = 176;
 static const uint kCountDeferredInView = 180;
@@ -1375,11 +1369,6 @@ bool InputKept(DrawInputWords a_words, uint a_keyWord, uint a_drawKey, uint a_ph
 	}
 	if (MinRadius() && ObjectRow(objectIndex, kObjectBoundRow).w <= 32.0) {
 		count.InterlockedAdd(kCountMinRadius, 1, scratch);
-		return false;
-	}
-	// A sun view's contribution test. The CPU folds the projection scale into MinCasterRadius.
-	if (MinTexels() && ObjectRow(objectIndex, kObjectBoundRow).w < MinCasterRadius) {
-		count.InterlockedAdd(kCountBelowTexels, 1, scratch);
 		return false;
 	}
 	// The engine casts no fading caster, so skip one under a fading or faded-out root.

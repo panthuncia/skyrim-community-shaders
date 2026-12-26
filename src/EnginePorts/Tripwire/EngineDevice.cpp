@@ -1,7 +1,6 @@
 #include "EnginePorts/Tripwire/EngineDevice.h"
 
 #include "EnginePorts/Tripwire/Tripwire.h"
-#include "Globals.h"
 
 #include <atomic>
 
@@ -44,12 +43,5 @@ namespace RenderGraph::Engine::Tripwire
 	ID3D11Device* EngineDevice()
 	{
 		return Installed().device.load(std::memory_order_acquire);
-	}
-
-	ID3D11DeviceContext* EngineContext()
-	{
-		if (auto* context = Installed().context.load(std::memory_order_acquire))
-			return context;
-		return globals::d3d::context;
 	}
 }

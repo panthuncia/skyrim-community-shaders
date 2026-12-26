@@ -37,9 +37,6 @@ void RenderGraphRuntime::RequestShaderReload(std::string_view a_changedFile, boo
 
 namespace
 {
-	/** @brief RequestDefinesReload's file scans still running. */
-	std::atomic<int> definesScans{ 0 };
-
 	/** @brief Whether a_text names a_name as a whole identifier. */
 	bool NamesIdentifier(std::string_view a_text, std::string_view a_name)
 	{
@@ -73,12 +70,7 @@ void RenderGraphRuntime::RequestDefinesReload(std::uint64_t a_from, std::uint64_
 	// The shader files are read off the render thread. Only the files that name a changed define, and the files that include
 	// those, are reloaded: a define no shader reads changes no binary. The registry rebuilds every entry for a file no entry is
 	// built from (an include).
-	definesScans.fetch_add(1, std::memory_order_acq_rel);
 	const bool posted = RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Streaming, "ORG defines reload", [changed, a_from, a_to] {
-		struct ScanDone
-		{
-			~ScanDone() { definesScans.fetch_sub(1, std::memory_order_acq_rel); }
-		} scanDone;
 		const auto& files = ShaderSourceFiles();
 		std::vector<std::string> texts(files.size());
 		std::vector<std::size_t> reload;
@@ -123,14 +115,7 @@ void RenderGraphRuntime::RequestDefinesReload(std::uint64_t a_from, std::uint64_
 	if (!posted) {
 		logger::warn("[ORG] Shader Defines changed (revision {} to {}): the file scan could not be posted; every live pipeline is built again", a_from, a_to);
 		PipelineRegistry()->RequestReload();
-		definesScans.fetch_sub(1, std::memory_order_acq_rel);
 	}
-}
-
-bool RenderGraphRuntime::DefinesReloadSettled()
-{
-	const auto& registry = *PipelineRegistry();
-	return definesScans.load(std::memory_order_acquire) == 0 && registry.Idle() && RenderGraph::PipelineVersions::Adopted() >= registry.Generation();
 }
 
 void RenderGraphRuntime::ServicePipelineReload()

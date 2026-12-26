@@ -7,7 +7,6 @@
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "ShaderCache.h"
-#include "Testing/Testing.h"
 #include <OpenRenderGraph/Host/GraphHostClass.h>
 #include <rhi_interop.h>
 #include <rhi_interop_vulkan.h>
@@ -391,8 +390,6 @@ namespace HangWatchdog
 				}
 				++reports;
 				Report(stalledMs);
-				// A test run ends here with the outcome hang.
-				Testing::ReportHang(stalledMs / 1000.0);
 			}
 		}
 	}

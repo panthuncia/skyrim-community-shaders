@@ -1177,17 +1177,6 @@ namespace RenderGraph::Engine::Tripwire
 			return E_FAIL;
 		}
 
-		std::uint64_t Calls(Kind a_kind, std::string_view a_method)
-		{
-			auto& sites = GetSites();
-			std::lock_guard guard(sites.lock);
-			std::uint64_t calls = 0;
-			for (const auto& [key, site] : sites.sites)
-				if (key.kind == a_kind && a_method == site.method)
-					calls += site.calls;
-			return calls;
-		}
-
 		void ClearSites()
 		{
 			auto& sites = GetSites();

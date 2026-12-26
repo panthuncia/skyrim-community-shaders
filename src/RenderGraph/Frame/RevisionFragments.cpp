@@ -88,15 +88,10 @@ namespace RenderGraph::Frame::Revision
 
 	namespace
 	{
-		/** @brief Hands a fragment that is not adopted back to its source, and counts it. Render thread. */
-		void DropFragment(Coordinator& a_coordinator, SourceState& a_state, Fragment a_fragment, FragmentDrop a_why, std::string_view a_text,
+		/** @brief Hands a fragment that is not adopted back to its source. Render thread. */
+		void DropFragment(SourceState& a_state, Fragment a_fragment, FragmentDrop a_why, std::string_view a_text,
 			std::span<const std::uint32_t> a_epochs = {})
 		{
-			{
-				const std::lock_guard lock(a_coordinator.statsMutex);
-				++a_coordinator.window.fragmentsDropped[static_cast<std::size_t>(a_why)];
-				++a_coordinator.session.fragmentsDropped[static_cast<std::size_t>(a_why)];
-			}
 			a_state.source.drop(a_fragment.value, a_why, a_text, a_epochs);
 		}
 	}
@@ -140,7 +135,7 @@ namespace RenderGraph::Frame::Revision
 				return fragment;
 			}
 			if (state.held)
-				DropFragment(a_coordinator, state, std::move(*state.held), FragmentDrop::Superseded, "a newer fragment was recorded for the same revision");
+				DropFragment(state, std::move(*state.held), FragmentDrop::Superseded, "a newer fragment was recorded for the same revision");
 			state.held = std::move(fragment);
 			return std::nullopt;
 		}
@@ -273,13 +268,13 @@ namespace RenderGraph::Frame::Revision
 		* @brief Attaches the staged builds a_fragment was recorded on. False when it cannot be adopted: it is dropped then. Render
 		* thread, inside the adoption point.
 		*/
-		bool AttachFragmentBuilds(Coordinator& a_coordinator, SourceState& a_state, Fragment& a_fragment)
+		bool AttachFragmentBuilds(SourceState& a_state, Fragment& a_fragment)
 		{
 			std::vector<std::uint32_t> staged;
 			std::vector<std::uint32_t> outdated;
 			std::string why;
 			if (!FragmentBuildsReady(a_fragment, staged, why, &outdated)) {
-				DropFragment(a_coordinator, a_state, std::move(a_fragment), FragmentDrop::BuildReplaced, why, outdated);
+				DropFragment(a_state, std::move(a_fragment), FragmentDrop::BuildReplaced, why, outdated);
 				return false;
 			}
 			if (staged.empty())
@@ -287,7 +282,7 @@ namespace RenderGraph::Frame::Revision
 			const Boundary::Caller caller("fragment source");
 			// A refusal goes to the source, which stops the game. Nothing of the revision was adopted yet.
 			if (const auto refused = RequireBuilds("a fragment's staged builds").AttachStaged(staged); !refused.empty()) {
-				DropFragment(a_coordinator, a_state, std::move(a_fragment), FragmentDrop::Refused, refused, staged);
+				DropFragment(a_state, std::move(a_fragment), FragmentDrop::Refused, refused, staged);
 				return false;
 			}
 			return true;
@@ -327,15 +322,15 @@ namespace RenderGraph::Frame::Revision
 			if (fragment.frameVersions != kAnyFrameVersions && fragment.frameVersions != state.adoptedVersions) {
 				const auto text = fmt::format("its recordings name the frame versions of revision {}, and the frame runs those of revision {}", fragment.frameVersions,
 					state.adoptedVersions);
-				DropFragment(a_coordinator, state, std::move(fragment), FragmentDrop::Stale, text);
+				DropFragment(state, std::move(fragment), FragmentDrop::Stale, text);
 				return false;
 			}
 			if (const auto* preparing = a_coordinator.preparing.get(); preparing && TouchesReshape(*preparing, fragment)) {
-				DropFragment(a_coordinator, state, std::move(fragment), FragmentDrop::Superseded,
+				DropFragment(state, std::move(fragment), FragmentDrop::Superseded,
 					"its staged builds are for a new slice count, which attach with their frame revision");
 				return false;
 			}
-			if (!AttachFragmentBuilds(a_coordinator, state, fragment))
+			if (!AttachFragmentBuilds(state, fragment))
 				return false;
 			auto& assembler = *a_coordinator.assembler;
 			auto draft = assembler.Begin();
@@ -344,9 +339,6 @@ namespace RenderGraph::Frame::Revision
 			if (!assembler.Collect().failures.empty() || assembler.TrySelect() != org::async::RevisionAssembler::Selection::Selected)
 				RenderGraph::Fatal("frame revision", fmt::format("{} fragment {} was complete but not selected", state.source.name, fragment.serial));
 			InstallFragment(state, fragment);
-			const std::lock_guard lock(a_coordinator.statsMutex);
-			++a_coordinator.window.fragmentsAlone;
-			++a_coordinator.session.fragmentsAlone;
 			return true;
 		}
 
@@ -371,7 +363,7 @@ namespace RenderGraph::Frame::Revision
 		{
 			for (std::uint32_t s = 0; s < a_coordinator.sourceCount; ++s)
 				if (auto& state = *a_coordinator.sources[s]; state.held) {
-					DropFragment(a_coordinator, state, std::move(*state.held), FragmentDrop::Superseded, a_why);
+					DropFragment(state, std::move(*state.held), FragmentDrop::Superseded, a_why);
 					state.held.reset();
 				}
 		}

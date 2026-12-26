@@ -11,9 +11,7 @@
 #include "DrawcallLimitFix/Diagnostics/Install.h"
 #include "DrawcallLimitFix/Diagnostics/PlayerParity.h"
 #include "DrawcallLimitFix/Diagnostics/Reports/FrameSummary.h"
-#include "DrawcallLimitFix/Diagnostics/Scene/FrameAudit.h"
 #include "DrawcallLimitFix/Diagnostics/TelemetryProfile.h"
-#include "DrawcallLimitFix/Diagnostics/TestHarness.h"
 #include "DrawcallLimitFix/Features/Reflection/ReflectionFaces.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/DrawcallLimitFix/Features/FeatureList.h"
@@ -219,12 +217,6 @@ SceneRenderer::Api::RaySceneAccess DrawcallLimitFix::GetRayScene()
 	return globals::features::drawcallLimitFix.installed ? DCLF::Features::RayScene::Access() : SceneRenderer::Api::RaySceneAccess{};
 }
 
-DrawcallLimitFix::PluginLocalMaps DrawcallLimitFix::GetPluginLocalMaps()
-{
-	const auto costs = DCLF::Features::MenuViews::Scenes::Native::PluginLocalMapCosts();
-	return { costs.asked, costs.drawn, costs.gameUs, costs.renderUs };
-}
-
 DrawcallLimitFix::DrawCounts DrawcallLimitFix::GetDrawCounts()
 {
 	if (!globals::features::drawcallLimitFix.installed)
@@ -341,8 +333,6 @@ void DrawcallLimitFix::PostPostLoad()
 	(void)SceneRenderer::SceneScheduler::Graph();
 	Hooks::Install();
 	installed = true;
-	// DCLF's test commands and waits exist only when it installs.
-	DCLF::RegisterTestCommands();
 	// The menu's saved toggles, now that every toggle is seeded. Set switches win.
 	ApplySavedSettings();
 	// The coordinator's pump, from now on woken by its producers. Its passes only apply events until the first frame runs DCLF.
@@ -1047,10 +1037,6 @@ void DrawcallLimitFix::InstallPublishers()
 void DrawcallLimitFix::InstallCaptureSections() { DCLF::CaptureSections::Install(); }
 
 bool DrawcallLimitFix::PresentsHeld() { return SceneRenderer::LoadHold::PresentsHeld(); }
-
-std::string DrawcallLimitFix::DescribeLoadHold() { return SceneRenderer::LoadHold::DescribeWaiting(); }
-
-std::string DrawcallLimitFix::AuditFrameRows() { return DCLF::Diagnostics::AuditFrameRows(); }
 
 void DrawcallLimitFix::UpdateWaterReflection(RE::TESWaterReflections* a_reflection) { DCLF::Features::Reflection::ReflectionFaces::UpdateReflection(a_reflection); }
 

@@ -42,17 +42,6 @@ public:
 		std::int32_t engineTarget = -1;
 		const char* importName = nullptr;  // imported as "cs.d3d11.<importName>" when it is no engine target
 		bool cleanScene = false;           // this frame's SnapshotCleanScene copy; texture and srv are not used
-		std::int32_t cubeFace = -1;        // a face of the water reflection cube, which texture is: the copy reads its array slice
-	};
-
-	/** @brief The frame a capture copied: its Present (State::frameCount), render frame and snapshot. */
-	struct Frame
-	{
-		std::uint32_t present = 0;
-		std::uint64_t renderFrame = 0;
-		std::uint64_t snapshot = 0;
-		std::uint32_t rendersOfSnapshot = 0;
-		bool repeat = false;
 	};
 
 	/** @brief The first subresource at offset in data, rows rowPitch bytes apart. */
@@ -63,7 +52,6 @@ public:
 		std::uint32_t rowPitch = 0;
 		std::uint32_t width = 0;
 		std::uint32_t height = 0;
-		Frame frame;
 	};
 
 	/** @brief Called on the render thread from Poll. Empty data means the capture was lost: its copy never ran or its readback failed. */
@@ -79,17 +67,8 @@ public:
 		Unsupported  // the graph cannot read the source
 	};
 
-	/** @brief At the capture point. a_onPixels runs from a later Poll once the GPU copy is done, only after Yes. A burst (a_burst) logs nothing. */
-	Taken Capture(const Source& a_source, OnPixels a_onPixels, bool a_burst = false);
-
-	/** @brief The readback buffers to keep from the next source change on (never fewer than before). A burst asks for one per frame in flight. */
-	void SetRing(std::size_t a_buffers);
-
-	/**
-	* @brief Whether a capture of a_source would copy at once into a free buffer, with the ring SetRing asked for. It sets the source,
-	* so the registration for it is made at the next revision. A burst starts only when it is.
-	*/
-	bool Ready(const Source& a_source);
+	/** @brief At the capture point. a_onPixels runs from a later Poll once the GPU copy is done, only after Yes. */
+	Taken Capture(const Source& a_source, OnPixels a_onPixels);
 
 	/** @brief Every capture point. Takes a waiting capture and hands finished readbacks to their callbacks. */
 	void Poll();

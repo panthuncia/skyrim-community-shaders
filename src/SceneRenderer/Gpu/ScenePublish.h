@@ -183,7 +183,7 @@ namespace SceneRenderer::ScenePublish
 		std::shared_ptr<const Lights> lights;  // null before the first seal
 	};
 
-	/** @brief At plugin load, after Simulation::Publication::Install: registers the family. */
+	/** @brief At plugin load, after Simulation::Install: registers the family. */
 	void InstallScene();
 
 	/**

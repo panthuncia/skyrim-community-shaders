@@ -420,15 +420,10 @@ namespace
 				for (int i = 0; i < kRoots; ++i)
 					(void)table.Put(&roots[t * kRoots + i], std::make_unique<Entry>(), i, 1);
 			});
-		std::uint64_t longest = 0, waits = 0;
 		std::thread attach([&] {
 			do
-				for (const char& root : roots) {
-					std::uint64_t waited = 0;
-					out += table.Take(&root, &waited) ? 1 : 0;
-					longest = std::max(longest, waited);
-					waits += waited ? 1 : 0;
-				}
+				for (const char& root : roots)
+					out += table.Take(&root) ? 1 : 0;
 			while (loading);
 		});
 		for (auto& thread : threads)
@@ -437,7 +432,6 @@ namespace
 		attach.join();
 		out += table.Expire(~0ull, 0, 0).size();
 		Require(out == roots.size() && !table.Size() && !table.Bytes(), "every entry comes out once");
-		std::printf("table: %d loaders against an attach loop, %llu waits, the longest %.1f us\n", kThreads, static_cast<unsigned long long>(waits), static_cast<double>(longest) / 1e3);
 	}
 
 	// An attach and the release by age at the same moment: exactly one of them gets the entry.

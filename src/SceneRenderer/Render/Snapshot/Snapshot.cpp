@@ -991,7 +991,7 @@ namespace SceneRenderer
 			sceneVersionsStale = false;
 			return;
 		}
-		const std::uint64_t revision = ::RenderGraph::Frame::Revision::Mark().revision;
+		const std::uint64_t revision = ::RenderGraph::Frame::Revision::AdoptedSerial();
 		if (versionsCheckedScene == a_snapshot.serial && versionsCheckedRevision == revision)
 			return;
 		versionsCheckedScene = a_snapshot.serial;

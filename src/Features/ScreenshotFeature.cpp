@@ -12,12 +12,10 @@
 #include "Features/HDRDisplay.h"
 #include "Features/HDRDisplay/HDRDisplayPasses.h"
 #include "Features/Screenshot/Avif.h"
-#include "Features/Screenshot/BurstTaker.h"
 #include "Features/Screenshot/ScreenshotPasses.h"
 #include "Globals.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
-#include "Snapshot/Publication.h"
 #include "State.h"
 #include "Utils/Clipboard.h"
 #include "Utils/D3D.h"
@@ -27,7 +25,6 @@
 
 #define I18N_KEY_PREFIX "feature.screenshot."
 
-#include <DirectXPackedVector.h>
 #include <DirectXTex.h>
 #pragma warning(push)
 #pragma warning(disable: 4244)  // double->float conversion in third-party header
@@ -57,8 +54,6 @@ namespace
 		const char* importName = nullptr;
 		// The render graph's clean scene (ScreenshotPasses::SnapshotCleanScene); texture is null.
 		bool graphCleanScene = false;
-		// A face of the water reflection cube (ScreenshotFeature::kCubeFaceTarget), or -1. texture is the cube.
-		std::int32_t cubeFace = -1;
 	};
 
 	const DirectX::Image* PrepareSdrImage(const DirectX::ScratchImage& sourceImage, DirectX::ScratchImage& convertedImage)
@@ -192,21 +187,6 @@ namespace
 			return src;
 		}
 
-		// A face of the water reflection cube: the cube texture, copied from the face's array slice.
-		if (a_engineTarget >= ScreenshotFeature::kCubeFaceTarget && a_engineTarget < ScreenshotFeature::kCubeFaceTarget + 6) {
-			auto& cube = renderer->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS];
-			if (cube.texture) {
-				src.texture = REX::W32::AsReal(cube.texture);
-				src.srv = REX::W32::AsReal(cube.SRV);
-				src.needsPreviewCache = true;
-				src.description = "a face of the water reflection cube (the request's)";
-				src.importName = "screenshot.cube";
-				src.cubeFace = a_engineTarget - ScreenshotFeature::kCubeFaceTarget;
-				return src;
-			}
-			src.description = "the frame's source: the reflection cube has no texture";
-			return src;
-		}
 		// A request for an engine render target (RequestCapture's a_engineTarget) comes before every source of the frame. A target with
 		// no memory in the render graph's modes (EngineTargetSet) is never imported: its use is fatal there, so the frame's source is
 		// shot instead.
@@ -321,8 +301,7 @@ namespace
 			.srv = a_source.srv,
 			.engineTarget = a_source.engineTarget,
 			.importName = a_source.importName,
-			.cleanScene = a_source.graphCleanScene,
-			.cubeFace = a_source.cubeFace };
+			.cleanScene = a_source.graphCleanScene };
 	}
 
 	// True when our hotkey is the single PrintScreen key vanilla binds. Anything
@@ -865,10 +844,7 @@ void ScreenshotFeature::ProcessCaptureRequest()
 		captureKeep.reset();
 		captureEngineTarget = -1;
 		std::lock_guard lock(requestedPathsMutex);
-		// A request waits for a frame that renders the snapshot it names.
-		if (!requestedPaths.empty() &&
-			!ScreenshotBurst::Taker::HoldsQueue(*this) &&
-			Snapshot::CurrentId() >= requestedPaths.front().minSnapshot) {
+		if (!requestedPaths.empty()) {
 			captureOutputPath = std::move(requestedPaths.front().path);
 			captureKeep = std::move(requestedPaths.front().keep);
 			captureEngineTarget = requestedPaths.front().engineTarget;
@@ -876,7 +852,6 @@ void ScreenshotFeature::ProcessCaptureRequest()
 			captureRequested = true;
 		}
 	}
-	ScreenshotBurst::Taker::Step(*this);
 	if (captureRequested.exchange(false)) {
 		// Hotkeys and the button are handled after the UI draws, so the pre-UI snapshot needs a one-frame wait.
 		// Scripted captures (RequestCapture) keep the frame they were asked for.
@@ -895,7 +870,6 @@ void ScreenshotFeature::ProcessCaptureRequest()
 			}
 			if (captureWaiting)
 				captureRequested = true;
-			ScreenshotBurst::Taker::LogShot(*this);
 		}
 	}
 	// The render graph's readbacks: finished ones go to the screenshot lane.
@@ -927,8 +901,6 @@ void ScreenshotFeature::ProcessScreenshot(PendingScreenshot& a_screenshot)
 		}
 	} comScope{ com };
 	auto& screenshot = a_screenshot;
-	if (ScreenshotBurst::Taker::Process(*this, screenshot))
-		return;
 
 	// A render-graph readback (ScreenshotPasses): its crop into the image here, off the render thread.
 	if (!screenshot.readback.data.empty()) {
@@ -953,28 +925,6 @@ void ScreenshotFeature::ProcessScreenshot(PendingScreenshot& a_screenshot)
 		}
 	}
 
-	// A reflection cube face's mean and peak colour, since its PNG clips the half floats.
-	if (screenshot.cubeFace >= 0) {
-		if (const auto* raw = screenshot.image.GetImage(0, 0, 0); raw && raw->format == DXGI_FORMAT_R16G16B16A16_FLOAT && raw->width && raw->height) {
-			std::array<double, 3> sum{};
-			std::array<float, 3> peak{};
-			for (size_t y = 0; y < raw->height; ++y) {
-				const auto* row = reinterpret_cast<const DirectX::PackedVector::HALF*>(raw->pixels + y * raw->rowPitch);
-				for (size_t x = 0; x < raw->width; ++x)
-					for (size_t c = 0; c < 3; ++c) {
-						const float value = DirectX::PackedVector::XMConvertHalfToFloat(row[x * 4 + c]);
-						sum[c] += value;
-						peak[c] = (std::max)(peak[c], value);
-					}
-			}
-			const double texels = double(raw->width) * raw->height;
-			logger::info("[TEST] cube face {} ({}): mean {:.4f} {:.4f} {:.4f}, peak {:.3f} {:.3f} {:.3f}", screenshot.cubeFace, screenshot.outputPath.filename().string(),
-				sum[0] / texels, sum[1] / texels, sum[2] / texels, peak[0], peak[1], peak[2]);
-		} else {
-			logger::info("[TEST] cube face {} ({}): format {} has no mean here", screenshot.cubeFace, screenshot.outputPath.filename().string(),
-				raw ? static_cast<int>(raw->format) : -1);
-		}
-	}
 	Util::FileHelpers::EnsureDirectoryExists(screenshot.outputPath.parent_path());
 
 	const bool saveOk = SaveScreenshotToDisk(
@@ -1026,8 +976,8 @@ void ScreenshotFeature::Capture()
 	std::string why;
 	if (TakeCapture(why) || captureWaiting || captureOutputPath.empty())
 		return;
-	// The test runner's exit waits for every scripted capture, so a lost one is counted off.
-	logger::error("[TEST] shot {} was lost ({}); it has no file", captureOutputPath.filename().string(), why);
+	// Whoever asked for a scripted capture waits for it, so a lost one is counted off.
+	logger::error("[Screenshot] {} was lost ({}); it has no file", captureOutputPath.filename().string(), why);
 	if (scriptedInFlight.load(std::memory_order_acquire) != 0)
 		scriptedInFlight.fetch_sub(1, std::memory_order_acq_rel);
 }
@@ -1081,12 +1031,11 @@ bool ScreenshotFeature::TakeCapture(std::string& a_why)
 	if (!Prepare(*shared, srcDesc, captureOutputPath, a_why))
 		return false;
 	shared->keep = captureKeep;
-	shared->cubeFace = src.cubeFace;
 	auto onPixels = [this, shared](ScreenshotPasses::Pixels&& a_pixels) {
 		// A lost capture: a scripted one is done, with no file.
 		if (a_pixels.data.empty()) {
 			if (!shared->notify) {
-				logger::error("[TEST] shot {} was lost on the render graph; it has no file", shared->outputPath.filename().string());
+				logger::error("[Screenshot] {} was lost on the render graph; it has no file", shared->outputPath.filename().string());
 				if (scriptedInFlight.load(std::memory_order_acquire) != 0)
 					scriptedInFlight.fetch_sub(1, std::memory_order_acq_rel);
 			}
@@ -1114,13 +1063,11 @@ bool ScreenshotFeature::TakeCapture(std::string& a_why)
 	return false;
 }
 
-void ScreenshotFeature::RequestCapture(std::filesystem::path a_outputPath, std::uint64_t a_minSnapshot, std::int32_t a_engineTarget, std::shared_ptr<const void> a_keep)
+void ScreenshotFeature::RequestCapture(std::filesystem::path a_outputPath, std::int32_t a_engineTarget, std::shared_ptr<const void> a_keep)
 {
 	std::lock_guard lock(requestedPathsMutex);
-	requestedPaths.push({ .path = std::move(a_outputPath), .minSnapshot = a_minSnapshot, .engineTarget = a_engineTarget, .keep = std::move(a_keep) });
+	requestedPaths.push({ .path = std::move(a_outputPath), .engineTarget = a_engineTarget, .keep = std::move(a_keep) });
 	scriptedInFlight.fetch_add(1, std::memory_order_acq_rel);
 }
 
 #undef I18N_KEY_PREFIX
-
-#include "Features/Screenshot/BurstTaker.inl"

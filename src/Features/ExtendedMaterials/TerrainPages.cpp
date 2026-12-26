@@ -9,9 +9,6 @@
 
 namespace
 {
-	// TestMode::Broken: how far off the ground of every fourth page is, in world units.
-	constexpr float kBrokenShift = 1024.0f;
-
 	// A pass's largest upload: kCellUploadsPerFrame cells and kPaletteUploadsPerFrame palette slices, the window's constants, or every
 	// mip of the page table. A plan is staged each frame, and its regions come back once the GPU has finished with it.
 	constexpr std::uint64_t kContentStagingBytes = 1ull << 20, kWindowStagingBytes = 4ull << 10, kTableStagingBytes = 256ull << 10;
@@ -58,17 +55,15 @@ void TerrainPages::BeginFrame(const std::vector<std::pair<std::int32_t, std::int
 	auto& port = TerrainVTPasses::Get();
 	landDrawn = false;
 	auto view = LodTerrain::CurrentView(world);
-	const auto wanted = testMode.load(std::memory_order_relaxed);
 	// A resize can bring a pool with more or fewer rows, whose tiles hold nothing yet: every page is wrong, as in a new worldspace.
 	const auto rows = port.TileRows();
 	const bool again = reread.exchange(false, std::memory_order_relaxed);
-	const bool changed = view.worldSpace != worldSpace || wanted != mode || rows != tileRows || again;
+	const bool changed = view.worldSpace != worldSpace || rows != tileRows || again;
 	if (rows != tileRows)
 		port.PoolChanged();
 	if (changed) {
 		tileRows = rows;
 		worldSpace = view.worldSpace;
-		mode = wanted;
 		view.world = ++world;
 		tableStale = windowStale = true;
 		// Feedback still in flight names the previous world's pages.
@@ -82,7 +77,7 @@ void TerrainPages::BeginFrame(const std::vector<std::pair<std::int32_t, std::int
 	// Without land there is nothing to page, and the lane has cleared its state once it saw the change.
 	if (!worldSpace && !changed)
 		return;
-	states.Post(std::make_unique<State>(view, a_landCells, seams, a_contentKey * 31 + resets.load(std::memory_order_relaxed), tileRows, mode != TestMode::Direct, mode == TestMode::Broken));
+	states.Post(std::make_unique<State>(view, a_landCells, seams, a_contentKey * 31 + resets.load(std::memory_order_relaxed), tileRows));
 	(void)lane->Notify();
 }
 
@@ -230,15 +225,9 @@ void TerrainPages::Run()
 	}
 	auto next = std::make_unique<Plan>();
 	next->world = laneWorld;
-	if (state.pages && state.view.worldSpace)
-		for (const auto& page : bake.TakeGraphPages(residency, state.landCells, state.contentKey)) {
-			auto rect = page.RectWithBorder();
-			if (state.broken && ((page.x + page.y) & 3) == 0) {
-				rect.minX += kBrokenShift;
-				rect.maxX += kBrokenShift;
-			}
-			next->pages.push_back({ page, rect, bake.GraphQuadsUnder(page) });
-		}
+	if (state.view.worldSpace)
+		for (const auto& page : bake.TakeGraphPages(residency, state.landCells, state.contentKey))
+			next->pages.push_back({ page, page.RectWithBorder(), bake.GraphQuadsUnder(page) });
 	residency.FlushPageTable();
 	next->content = contentWrites.Stage();
 	next->window = windowWrites.Stage();

@@ -53,10 +53,6 @@ namespace Input::Thread
 			std::atomic<bool> clipAllowed{ false };
 			std::atomic<bool> menuCursor{ false };  // CS's menu shows the Windows cursor
 			std::atomic<bool> clipped{ false };
-			std::atomic<std::int64_t> injectX{ 0 }, injectY{ 0 };
-			std::atomic<double> rateX{ 0.0 }, rateY{ 0.0 };
-			std::atomic<bool> testPad{ false };  // the test stick stands in for a gamepad
-			std::atomic<double> testStickX{ 0.0 }, testStickY{ 0.0 };
 			HANDLE wake = nullptr;
 			std::atomic<std::uint64_t> reports{ 0 }, registrationLost{ 0 }, fallbackReads{ 0 }, padPolls{ 0 }, clips{ 0 }, clipReleases{ 0 };
 			std::atomic<bool> padConnected{ false };
@@ -116,7 +112,6 @@ namespace Input::Thread
 			// Absolute-mode mice: the last position in pixels, and the fractions not yet given as counts.
 			bool haveAbsolute = false;
 			double absoluteX = 0.0, absoluteY = 0.0, carryX = 0.0, carryY = 0.0;
-			double injectCarryX = 0.0, injectCarryY = 0.0;
 			XInputGetState_t getState = nullptr;
 			int pad = -1;
 			std::int64_t lastPadPoll = 0, lastPadScan = 0, lastCheck = 0, lastClipCheck = 0, lastStep = 0;
@@ -205,12 +200,6 @@ namespace Input::Thread
 		void PollPad(Worker& a_worker, std::int64_t a_now)
 		{
 			auto& sample = a_worker.sample;
-			if (auto& state = Get(); state.testPad.load(std::memory_order_acquire)) {
-				sample.padConnected = true;
-				sample.stickX = state.testStickX.load(std::memory_order_relaxed);
-				sample.stickY = state.testStickY.load(std::memory_order_relaxed);
-				return;
-			}
 			if (!a_worker.getState)
 				return;
 			if (a_worker.pad < 0) {
@@ -432,20 +421,6 @@ namespace Input::Thread
 			PollPad(a_worker, now);
 			state.padConnected.store(sample.padConnected, std::memory_order_relaxed);
 
-			// Test counts: they skip the foreground gate, so a background test can move the mouse.
-			sample.x += state.injectX.exchange(0, std::memory_order_acq_rel);
-			sample.y += state.injectY.exchange(0, std::memory_order_acq_rel);
-			const double rateX = state.rateX.load(std::memory_order_acquire), rateY = state.rateY.load(std::memory_order_acquire);
-			if (rateX != 0.0 || rateY != 0.0) {
-				a_worker.injectCarryX += rateX * seconds;
-				a_worker.injectCarryY += rateY * seconds;
-				const auto ix = static_cast<std::int64_t>(a_worker.injectCarryX), iy = static_cast<std::int64_t>(a_worker.injectCarryY);
-				a_worker.injectCarryX -= static_cast<double>(ix);
-				a_worker.injectCarryY -= static_cast<double>(iy);
-				sample.x += ix;
-				sample.y += iy;
-			}
-
 			TakeDevice(a_worker);
 			if (const bool want = state.wantRaw.load(std::memory_order_acquire); want != state.appliedRaw.load(std::memory_order_relaxed)) {
 				if (want)
@@ -520,8 +495,7 @@ namespace Input::Thread
 			state.running.store(true, std::memory_order_release);
 
 			for (;;) {
-				const bool fast = worker.sample.padConnected || worker.sample.source == Source::DirectInput || state.rateX.load(std::memory_order_relaxed) != 0.0 ||
-				                  state.rateY.load(std::memory_order_relaxed) != 0.0;
+				const bool fast = worker.sample.padConnected || worker.sample.source == Source::DirectInput;
 				const HANDLE handles[2]{ state.wake, worker.timer };
 				DWORD count = 1;
 				if (fast && worker.timer) {
@@ -615,34 +589,6 @@ namespace Input::Thread
 	void SetMenuCursor(bool a_shown)
 	{
 		Get().menuCursor.store(a_shown, std::memory_order_release);
-	}
-
-	void Inject(std::int32_t a_x, std::int32_t a_y)
-	{
-		auto& state = Get();
-		state.injectX.fetch_add(a_x, std::memory_order_acq_rel);
-		state.injectY.fetch_add(a_y, std::memory_order_acq_rel);
-		if (state.wake)
-			SetEvent(state.wake);
-	}
-
-	void SetInjectRate(double a_x, double a_y)
-	{
-		auto& state = Get();
-		state.rateX.store(a_x, std::memory_order_release);
-		state.rateY.store(a_y, std::memory_order_release);
-		if (state.wake)
-			SetEvent(state.wake);
-	}
-
-	void SetTestStick(double a_x, double a_y)
-	{
-		auto& state = Get();
-		state.testStickX.store(a_x, std::memory_order_relaxed);
-		state.testStickY.store(a_y, std::memory_order_relaxed);
-		state.testPad.store(true, std::memory_order_release);
-		if (state.wake)
-			SetEvent(state.wake);
 	}
 
 	Stats GetStats()

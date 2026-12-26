@@ -46,9 +46,6 @@ public:
 	/** @brief Turns capture on or off for the next start. */
 	void SetCaptureEnabled(bool a_enabled) { enableRenderDocCapture = a_enabled; }
 	void TriggerMultiFrameCapture(uint32_t a_frameCount);
-	/** @brief Starts a capture of everything until EndSpan. Call it on the thread that submits. */
-	void BeginSpan();
-	void EndSpan();
 	bool HandleCaptureHotkey(uint32_t a_vkKey);
 	void SetCaptureFilePathTemplate(const std::string& a_template);
 	std::string GetCapturesDirectory() const;

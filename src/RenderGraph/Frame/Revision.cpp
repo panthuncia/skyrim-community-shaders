@@ -1,12 +1,9 @@
 /**
 * @brief The frame revision's coordinator and its entry points (Revision.h): install, the evaluation at setup, the adoption at each
-* frame's Begin (AdoptLatest), the adoption mark and the census. The fragment sources are in RevisionFragments.cpp, the inputs and
+* frame's Begin (AdoptLatest) and the adoption mark. The fragment sources are in RevisionFragments.cpp, the inputs and
 * the lane in RevisionPrepare.cpp, adoption in RevisionAdopt.cpp, and the watch on replaced versions in RevisionMemory.cpp.
 */
 #include "RenderGraph/Frame/RevisionInternal.h"
-#if !defined(CS_RELEASE_PROFILE)
-#	include "Testing/Testing.h"
-#endif
 
 namespace RenderGraph::Frame::Revision
 {
@@ -38,34 +35,12 @@ namespace RenderGraph::Frame::Revision
 		}
 	}
 
-	namespace
-	{
-		std::string Percentiles(const ValueCounts& a_values)
-		{
-			if (!a_values.total)
-				return "none";
-			const auto at = [&](double a_fraction) {
-				auto rank = static_cast<std::uint64_t>(a_fraction * static_cast<double>(a_values.total - 1) + 0.5);
-				for (std::size_t value = 0; value + 1 < a_values.counts.size(); ++value) {
-					if (rank < a_values.counts[value])
-						return static_cast<std::uint64_t>(value);
-					rank -= a_values.counts[value];
-				}
-				return a_values.highest;
-			};
-			return fmt::format("{}/{}/{}", at(0.5), at(0.95), a_values.highest);
-		}
-	}
-
 	void Install()
 	{
 		auto& coordinator = GetCoordinator();
 		coordinator.installed = true;
 		// Bound settings raise their variable from here on.
 		CS::SettingRegistry::SetRaiseHook(&Vars::RaiseSetting);
-#if !defined(CS_RELEASE_PROFILE)
-		Testing::RegisterExitReport([] { LogStats(); });
-#endif
 		logger::info(
 			"[ORG] frame revision: declared extents, buffer contents, staged stage builds and variable changes are prepared off the render "
 			"thread and adopted whole at a frame's Begin");
@@ -137,8 +112,6 @@ namespace RenderGraph::Frame::Revision
 		ReleaseRetired(coordinator, frame);
 		// The same snapshot, with no allocation, while no variable changed.
 		auto previous = std::exchange(coordinator.variables, Vars::Lane::Take());
-		if (coordinator.variables)
-			coordinator.markTakenVariables.store(coordinator.variables->Serial(), std::memory_order_release);
 		if (coordinator.variables != previous) {
 			// The first change no revision carries yet starts the wait.
 			if (previous == coordinator.startedVariables)
@@ -195,41 +168,5 @@ namespace RenderGraph::Frame::Revision
 		return it != coordinator.adoptedPayloads.end() && !it->second.buffer.expired() ? it->second.payload : nullptr;
 	}
 
-	AdoptionMark Mark()
-	{
-		auto& coordinator = GetCoordinator();
-		AdoptionMark mark;
-		mark.running = coordinator.installed;
-		mark.revision = coordinator.markRevision.load(std::memory_order_acquire);
-		mark.adoptedVariables = coordinator.markAdoptedVariables.load(std::memory_order_acquire);
-		mark.takenVariables = coordinator.markTakenVariables.load(std::memory_order_acquire);
-		return mark;
-	}
-
-	void LogStats()
-	{
-		auto& coordinator = GetCoordinator();
-		if (!coordinator.installed)
-			return;
-		const std::lock_guard lock(coordinator.statsMutex);
-		const auto& w = coordinator.window;
-		const auto& s = coordinator.session;
-		logger::info(
-			"[ORG] frame revision: prepared {}, adopted {}, superseded {}, members per revision (max {}), recordings per revision (max {}), builds "
-			"per revision (max {}, {} in all), buffers {}, frames from first input to adoption (p50/p95/max) {}; recordings asked again {}; session: "
-			"prepared {}, adopted {}, superseded {}, members (max {}), recordings (max {}), builds (max {}, {} in all), buffers {}, input to "
-			"adoption {}, asked again {}; with variable changes {} (session {})",
-			w.prepared, w.adopted, w.superseded, w.maxMembers, w.maxRecordings, w.maxBuilds, w.builds, w.buffers, Percentiles(w.inputFrames), w.askedAgain,
-			s.prepared, s.adopted, s.superseded, s.maxMembers, s.maxRecordings, s.maxBuilds, s.builds, s.buffers, Percentiles(s.inputFrames),
-			s.askedAgain, w.variableRevisions, s.variableRevisions);
-		logger::info(
-			"[ORG] frame revision fragments: adopted alone {}, with a revision {}; dropped as stale {}, on a replaced build {}, refused {}, "
-			"superseded {}; session: alone {}, with a revision {}, dropped {}/{}/{}/{}",
-			w.fragmentsAlone, w.fragmentsWithRevision, w.fragmentsDropped[0], w.fragmentsDropped[1], w.fragmentsDropped[2], w.fragmentsDropped[3], s.fragmentsAlone,
-			s.fragmentsWithRevision, s.fragmentsDropped[0], s.fragmentsDropped[1], s.fragmentsDropped[2], s.fragmentsDropped[3]);
-		coordinator.window = {};
-		const auto recordings = EpochRecordings::Read();
-		logger::info("[ORG] epoch recordings: requested {}, ready {}, dropped {} (session)", recordings.requested, recordings.ready, recordings.dropped);
-		Vars::LogStats();
-	}
+	std::uint64_t AdoptedSerial() { return GetCoordinator().adoptedSerial.load(std::memory_order_acquire); }
 }

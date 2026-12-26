@@ -28,7 +28,6 @@
 #include "RenderGraph/RasterProgram.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/ShaderBindings.h"
-#include "RenderGraph/Testing/GraphFrames.h"
 #include "Snapshot/Holders.h"
 #include "Snapshot/Publication.h"
 
@@ -39,7 +38,6 @@
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 
 #include <algorithm>
-#include <atomic>
 #include <bit>
 #include <cmath>
 #include <limits>
@@ -215,7 +213,6 @@ namespace DCLF::Integrations::InteriorSun::Openings
 			std::vector<ShellDraw> shapes;
 			std::vector<Step> steps;
 			std::uint32_t width = 0, height = 0;
-			std::uint64_t frame = 0;
 		};
 
 		struct Resources
@@ -226,8 +223,6 @@ namespace DCLF::Integrations::InteriorSun::Openings
 			RenderGraph::Programs::Fixed<RasterProgram> shell, shellTwoSided;
 			std::array<RenderGraph::Programs::Fixed<ComputeProgram>, static_cast<std::size_t>(Kernel::Count)> kernels;
 			org::RunSlots<RunData> runs;
-			// The last frame whose detection was recorded. Written where the pass records, read by the next commit.
-			mutable std::atomic<std::uint64_t> detectedFrame{ 0 };
 		};
 		std::shared_ptr<Resources> resources;
 
@@ -623,7 +618,6 @@ namespace DCLF::Integrations::InteriorSun::Openings
 					else
 						program->DispatchIndirect(a_recording, ShaderBindings::Data(block), work, std::uint64_t(step.indirectWord) * 4);
 				}
-				a_frame.resources->detectedFrame.store(run->frame, std::memory_order_relaxed);
 			}
 
 		private:
@@ -737,7 +731,6 @@ namespace DCLF::Integrations::InteriorSun::Openings
 			state.keptVersion = version;
 			state.results = {};
 		}
-		RenderGraph::TestSupport::GraphFrames::Note("cs.interior-sun.openings", resources->detectedFrame.load(std::memory_order_relaxed));
 
 		const Limits limits{ block->minimumOpeningWidth, block->maximumOpeningWidth, block->minimumDepthDrop, block->minimumRimCoverage, block->traceOpeningRims };
 		const std::uint64_t content = Mix(state.placed.content, block->unculledCasters);
@@ -762,7 +755,6 @@ namespace DCLF::Integrations::InteriorSun::Openings
 						run->steps = MakeSteps(grid, limits, axis);
 						run->width = grid.width;
 						run->height = grid.height;
-						run->frame = a_commit.frame;
 						logger::info("[DCLF] interior sun: finding openings along {}{} in {} shapes, a grid of {}x{} cells of {} units", positive ? '+' : '-', "xyz"[axis], run->shapes.size(),
 							grid.width, grid.height, grid.pitch);
 						resources->runs.Store(org::host::CurrentRun(*host), std::move(run));

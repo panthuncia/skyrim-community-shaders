@@ -34,14 +34,13 @@ cbuffer DeformJob : register(b0)
 	uint Tree;          // its entry, and the listing the entry must be of
 	uint Generation;
 	uint Flags;         // kDeform*, and the object's row in the results
-	uint ResultsIndex;  // RWStructuredBuffer<uint>: what is found instead of writing the pose. 0: it is written
+	uint ResultsIndex;  // RWStructuredBuffer<uint>: what kDeformClear and kDeformWeigh write
 	float4 Lowered;     // the loaded cells' centre and half extents
 }
 
 static const uint kDeformLowers = 1u << 0;
-static const uint kDeformOtherWind = 1u << 1;
-static const uint kDeformClear = 1u << 2;  // the results
-static const uint kDeformWeigh = 1u << 3;  // how far bone weights are from summing to one, and the most of the wind a vertex takes. Else: how far the pose is from the positions
+static const uint kDeformClear = 1u << 1;  // the results
+static const uint kDeformWeigh = 1u << 2;  // how far bone weights are from summing to one, and the most of the wind a vertex takes
 static const uint kDeformRowShift = 8;
 
 // Must match BindlessShading in LightingConstants.h.
@@ -73,7 +72,7 @@ float Sway(float3 a_position, float a_weight)
 			timers = wind[Tree * 3 + 1].xy;
 		}
 	}
-	const float2 turns = float2(0.1f, 0.25f) * (params.w * params.y * timers.x) + dot(a_position, 1.0f) + ((Flags & kDeformOtherWind) ? 0.37f : 0.0f);
+	const float2 turns = float2(0.1f, 0.25f) * (params.w * params.y * timers.x) + dot(a_position, 1.0f);
 	const float2 waves = abs(2.0f * frac(0.5f + turns) - 1.0f);
 	const float2 smoothed = waves * waves * (3.0f - 2.0f * waves);
 	return (smoothed.x + 0.1f * smoothed.y) * params.z * a_weight;
@@ -160,17 +159,5 @@ float3 Deformed(uint a_vertex)
 	// A structure may only be refit while the same triangles are valid, and one with a NaN is not. An object scaled to nothing gets here.
 	if (any(isnan(position)) || any(isinf(position)))
 		position = 0.0f;
-	if (ResultsIndex != 0) {
-		if (BoneRows && WeightSum(a_vertex) < kLeastWeight)
-			return;
-		// How far apart they are in the world. The bits of floats that are not negative are in the floats' order.
-		StructuredBuffer<DCLFPlacement> placements = ResourceDescriptorHeap[PlacementsIndex];
-		const DCLFPlacement placement = placements[Slot];
-		const float3 between = position - asfloat(DeviceLoadUniform(uint3, DeviceRefAdd(Positions, a_vertex * kPositionBytes)));
-		const float off = length(float3(dot(placement.World[0].xyz, between), dot(placement.World[1].xyz, between), dot(placement.World[2].xyz, between)));
-		RWStructuredBuffer<uint> results = ResourceDescriptorHeap[ResultsIndex];
-		InterlockedMax(results[Flags >> kDeformRowShift], asuint(off));
-		return;
-	}
 	DeviceStoreUniform(uint3, DeviceRefAdd(Positions, a_vertex * kPositionBytes), asuint(position));
 }

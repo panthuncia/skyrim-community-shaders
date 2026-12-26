@@ -840,7 +840,7 @@ void TerrainVTPasses::SetFeedback(bool a_on)
 	if (!a_on)
 		return;
 	// A health line every kWindow frames with land on screen. Feedback that never comes back or marks nothing, land that never
-	// bakes a page, or a texture no draw reads, is an error, which a test run's log check catches.
+	// bakes a page, or a texture no draw reads, is an error.
 	constexpr std::uint32_t kWindow = 600;
 	if (++state.windowFrames < kWindow)
 		return;

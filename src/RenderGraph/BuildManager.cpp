@@ -18,7 +18,7 @@ namespace RenderGraph
 {
 	namespace
 	{
-		/** @brief Tells the frame boundary census of the build manager's polls, attaches and refusals. */
+		/** @brief Tells the frame boundary check of the build manager's polls and attaches, and the history of its attaches and refusals. */
 		class BoundaryObserver final : public org::services::BuildObserver
 		{
 		public:
@@ -36,7 +36,6 @@ namespace RenderGraph
 
 			void Refused(org::services::BuildRefusalSite a_site, std::string_view a_reason) override
 			{
-				Frame::Boundary::NoteRefusal(SiteName(a_site), a_reason);
 				Diagnostics::History::Note(Diagnostics::History::Kind::Build, "refused", fmt::format("{}: {}", SiteName(a_site), a_reason));
 			}
 

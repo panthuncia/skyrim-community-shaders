@@ -19,7 +19,6 @@
 #include <Render/RenderGraph/ScheduleTrace.h>
 
 #include <algorithm>
-#include <atomic>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -314,16 +313,11 @@ namespace RenderGraph::Frame::Recipes
 	 * It also writes each epoch's whole schedule (passes in order, their accesses, barriers and waits) to
 	 * graph-trace-<n>/epoch-<epoch>.txt in the log folder, to see which pass writes what another epoch reads.
 	 */
-	static std::atomic_bool graphTraceRequested{ false };
-
-	void RequestGraphTrace() { graphTraceRequested.store(true, std::memory_order_relaxed); }
-
 	static void LogGraphResources(org::GraphHost& a_host)
 	{
 		static const auto at = Switches::Number("CS_ORG_GRAPH_RESOURCES_FRAME", 0);
 		const auto frame = RenderGraph::FrameClock::BeginFrame();
-		const bool requested = graphTraceRequested.exchange(false, std::memory_order_relaxed);
-		if (!requested && (!at || frame != at))
+		if (!at || frame != at)
 			return;
 		std::filesystem::path traceDir;
 		if (const auto logDir = logger::log_directory()) {

@@ -5,7 +5,6 @@
 #	include "RenderGraph/Native/Native.h"
 #	include "Simulation/Lane/Physics.h"
 #	include "Snapshot/Publication.h"
-#	include "Testing/Testing.h"
 #	include "Utils/CameraAngles.h"
 #	include "Utils/Clocks.h"
 #	include "Utils/Switches.h"
@@ -15,6 +14,7 @@
 #	include <atomic>
 #	include <chrono>
 #	include <cmath>
+#	include <cstdlib>
 #	include <filesystem>
 #	include <fstream>
 #	include <limits>
@@ -60,7 +60,6 @@ namespace StallProbe
 			std::array<std::uint32_t, kMaxSlots> siteUs{};
 			std::array<std::uint16_t, kMaxSlots> siteCalls{};
 			std::string slow;  // CS's steps of 4 ms or more (SlowScope)
-			std::string mark;  // the test marks given since the last update
 		};
 
 		struct RenderRecord
@@ -94,8 +93,8 @@ namespace StallProbe
 			org::diagnostics::RecordFrameCounts recording;
 			std::uint32_t stageSwitches = 0;
 		};
-		constexpr const char* kPointNames[static_cast<std::size_t>(WatchedPoint::kCount)] = { "plight", "plight0", "nlight", "nlight0", "pgrass",
-			"pgrass0", "ngrass", "ngrass0", "pivot", "pivot0", "eye0" };
+		constexpr const char* kPointNames[static_cast<std::size_t>(WatchedPoint::kCount)] = { "plight", "plight0", "pgrass", "pgrass0", "pivot",
+			"pivot0", "eye0" };
 
 		constexpr auto kWatched = static_cast<std::size_t>(WatchedRow::kCount);
 		/** @brief One upload job's watched rows, by its sequence in a ring. Written by the job, read by the report. */
@@ -162,8 +161,6 @@ namespace StallProbe
 			std::array<const char*, kMaxSlots> siteNames{};
 			std::array<std::int64_t, kParts> partTicks{};  // game thread
 			std::string slow;                              // game thread: this update's SlowScope steps of 4 ms or more
-			std::mutex markMutex;
-			std::string mark;  // under markMutex
 			std::unique_ptr<UpdateRecord[]> updates = std::make_unique<UpdateRecord[]>(kUpdateRecords);
 			std::size_t updateCount = 0;  // main thread
 			std::unique_ptr<RenderRecord[]> renders = std::make_unique<RenderRecord[]>(kRenderRecords);
@@ -178,8 +175,6 @@ namespace StallProbe
 			std::unique_ptr<Chain[]> chains = std::make_unique<Chain[]>(kChains);
 			std::atomic<std::int64_t> newestNs{ 0 };
 			std::atomic<std::uint32_t> stageSwitches{ 0 };  // OnStageSwitch, since the last render record
-			std::mutex lookMutex;
-			std::vector<std::tuple<std::int64_t, std::int32_t, std::int32_t>> looks;  // under lookMutex: the look steps' poll times and counts (x, y)
 			std::unique_ptr<Hop[]> hops = std::make_unique<Hop[]>(kHops);
 			std::atomic<std::size_t> hopCount{ 0 };
 			std::unique_ptr<GroupPartRecord[]> groupParts = std::make_unique<GroupPartRecord[]>(kGroupParts);
@@ -191,16 +186,15 @@ namespace StallProbe
 			std::atomic<RE::NiAVObject*> bone{ nullptr };
 			const RE::NiAVObject* boneRoot = nullptr;              // main thread
 			std::vector<RE::NiPointer<RE::NiAVObject>> bonesHeld;  // main thread
-			// The watched bodies: the NPC's form id, and per body the geometry (a key), its bone rows and its palette block (offset in the
-			// high half, rows in the low half; 0 for none). The geometry and rows are under watchMutex.
-			std::atomic<std::uint32_t> watchedNpc{ 0 };
+			// The watched bodies: per body the geometry (a key), its bone rows and its palette block (offset in the high half, rows in the
+			// low half; 0 for none). The geometry and rows are under watchMutex.
 			std::mutex watchMutex;
 			std::array<const void*, kWatched> watchedGeometry{};
 			std::array<std::uint32_t, kWatched> watchedRows{};
 			std::array<std::atomic<std::uint64_t>, kWatched> watchedBlock{};
 			std::array<std::int64_t, kWatched> watchedSeenNs{};  // the watched geometry's last sample, steady ns
-			// The player's and the watched NPC's skin HDT-SMP moved (OnPhysicsSkin), keys; under watchMutex.
-			std::array<const void*, 2> physicsSkin{};
+			// The player's skin HDT-SMP moved (OnPhysicsSkin), a key; under watchMutex.
+			const void* physicsSkin = nullptr;
 			// The watched texture transform's draws (OnTextureWatch), in upload order.
 			std::mutex textureMutex;
 			std::vector<TextureWatch> textures;
@@ -268,24 +262,20 @@ namespace StallProbe
 			return a_sorted[std::clamp<std::size_t>(rank, 1, a_sorted.size()) - 1];
 		}
 
-		nlohmann::json GapSummary(std::vector<double> a_gaps, std::string& a_line)
+		std::string GapSummary(std::vector<double> a_gaps)
 		{
 			std::sort(a_gaps.begin(), a_gaps.end());
 			const auto over = [&a_gaps](double a_ms) { return static_cast<std::size_t>(a_gaps.end() - std::upper_bound(a_gaps.begin(), a_gaps.end(), a_ms)); };
 			const double maxMs = a_gaps.empty() ? 0.0 : a_gaps.back();
-			a_line = fmt::format("{} gaps, p50 {:.1f} ms, p99 {:.1f}, p99.9 {:.1f}, max {:.1f}; over 50 ms {}, over 100 {}, over 250 {}", a_gaps.size(),
+			return fmt::format("{} gaps, p50 {:.1f} ms, p99 {:.1f}, p99.9 {:.1f}, max {:.1f}; over 50 ms {}, over 100 {}, over 250 {}", a_gaps.size(),
 				Percentile(a_gaps, 0.5), Percentile(a_gaps, 0.99), Percentile(a_gaps, 0.999), maxMs, over(50), over(100), over(250));
-			return { { "count", a_gaps.size() }, { "p50", Percentile(a_gaps, 0.5) }, { "p99", Percentile(a_gaps, 0.99) }, { "p999", Percentile(a_gaps, 0.999) },
-				{ "max", maxMs }, { "over50", over(50) }, { "over100", over(100) }, { "over250", over(250) } };
 		}
 
-		/** @brief Writes both tables and the summary. At exit, on the exit step's thread; the threads that record may still run. */
+		/** @brief Writes both tables and the summary. At exit. */
 		void Report()
 		{
 			auto& s = *g_state;
-			auto directory = Testing::RunDirectory();
-			if (directory.empty())
-				directory = logger::log_directory().value_or(std::filesystem::path{});
+			const auto directory = logger::log_directory().value_or(std::filesystem::path{});
 			std::uint32_t slots = 0;
 			while (slots < kMaxSlots && s.siteNames[slots])
 				++slots;
@@ -301,7 +291,7 @@ namespace StallProbe
 				for (std::uint32_t k = 0; k < slots; ++k)
 					if (s.siteCounted[k])
 						out << ",\"#" << s.siteNames[k] << '"';
-				out << ",cs_slow,mark\n";
+				out << ",cs_slow\n";
 				for (std::size_t i = 0; i < updates; ++i) {
 					const auto& r = s.updates[i];
 					out << r.endNs << ',' << r.durUs << ',' << r.loadEpoch << ',' << int(r.kind) << ',' << int(r.paused) << ',' << int(r.interior) << ','
@@ -313,7 +303,7 @@ namespace StallProbe
 					for (std::uint32_t k = 0; k < slots; ++k)
 						if (s.siteCounted[k])
 							out << ',' << r.siteCalls[k];
-					out << ",\"" << r.slow << "\",\"" << r.mark << "\"\n";
+					out << ",\"" << r.slow << "\"\n";
 				}
 			}
 			{
@@ -325,11 +315,11 @@ namespace StallProbe
 					out << ",m." << name;
 				out << ",newest_camera_ns,newest_present_ns,poll_ns,up_start_ns,up_end_ns,capture_ns,yaw,pitch,drawn_yaw,drawn_pitch";
 				// The presentation measurement: blank where a render has no value (no blend yet, no watched row, no upload).
-				out << ",values_seq,alpha_main,alpha_lane,cam_x,cam_y,cam_z,player_x,player_y,player_z,npc_x,npc_y,npc_z,phys_x,phys_y,phys_z,nphys_x,nphys_y,nphys_z";
+				out << ",values_seq,alpha_main,alpha_lane,cam_x,cam_y,cam_z,player_x,player_y,player_z,phys_x,phys_y,phys_z";
 				for (const auto* name : kPointNames)
 					out << ',' << name << "_x," << name << "_y," << name << "_z";
 				// The watched bodies' headings in radians, drawn and in their newest blend sample.
-				out << ",player_heading,player_heading_newest,npc_heading,npc_heading_newest,phys_heading,phys_heading_newest,nphys_heading,nphys_heading_newest";
+				out << ",player_heading,player_heading_newest,phys_heading,phys_heading_newest";
 				out << ",render_cpu_us,submit_cpu_us,reloc.seal,reloc.commit,reloc.poll,reloc.wait,reloc.queue,reloc.switch,reloc.submit,reloc.queued,reloc.switched,reloc.waits";
 				// The whole rotations, which have no singular heading at the vertical: the cameras' forward and right axes.
 				for (const auto* name : { "snap", "drawn" })
@@ -465,13 +455,6 @@ namespace StallProbe
 					out << t.ns << ',' << t.present << ',' << t.alpha << ',' << t.fromTime << ',' << t.toTime << ',' << t.newestTime << ',' << t.u << ',' << t.v << ','
 					    << t.newestU << ',' << t.newestV << ',' << int(t.blend) << ',' << int(t.jump) << ',' << t.key << ',' << t.jumps << ',' << t.lerps << '\n';
 			}
-			{
-				std::ofstream out(directory / "stall-looks.csv");
-				out << "poll_ns,counts,counts_y\n";
-				std::scoped_lock lock(s.lookMutex);
-				for (const auto& [ns, counts, countsY] : s.looks)
-					out << ns << ',' << counts << ',' << countsY << '\n';
-			}
 			// Gaps between update starts and between Presents, leaving out any that spans a load.
 			std::vector<double> updateGaps, renderGaps;
 			for (std::size_t i = 1; i < updates; ++i) {
@@ -482,18 +465,14 @@ namespace StallProbe
 			}
 			for (std::size_t i = 1; i < renders; ++i)
 				renderGaps.push_back(static_cast<double>(s.renders[i].presentNs - s.renders[i - 1].presentNs) / 1e6);
-			std::string updateLine, renderLine;
-			auto updateJson = GapSummary(std::move(updateGaps), updateLine);
-			auto renderJson = GapSummary(std::move(renderGaps), renderLine);
-			logger::info("[StallProbe] updates: {}", updateLine);
-			logger::info("[StallProbe] renders: {}", renderLine);
+			logger::info("[StallProbe] updates: {}", GapSummary(std::move(updateGaps)));
+			logger::info("[StallProbe] renders: {}", GapSummary(std::move(renderGaps)));
 			for (std::uint32_t k = 0; k < slots; ++k) {
 				const auto thread = s.siteThread[k].load(std::memory_order_relaxed);
 				logger::info("[StallProbe] site {}: {} ({})", k, s.siteNames[k], !thread ? "never ran" : thread == s.mainThread ? "main thread" :
 																																  fmt::format("thread {}", thread));
 			}
 			logger::info("[StallProbe] wrote {} updates and {} renders to {}", updates, renders, directory.string());
-			Testing::SetReport("stall", { { "updates", std::move(updateJson) }, { "renders", std::move(renderJson) } });
 		}
 
 		/** @brief Logs one long gap with its update's biggest parts. */
@@ -521,7 +500,7 @@ namespace StallProbe
 			g_state = new State();
 			g_state->startNs = Util::ClockNs();
 			g_state->startTsc = __rdtsc();
-			Testing::RegisterExitReport(&Report);
+			std::atexit(&Report);
 			org::diagnostics::RecordFrameStats::Enable(true);
 			logger::info("[StallProbe] on: game updates, their parts and Presents are timed (stall-updates.csv, stall-renders.csv at exit)");
 			return true;
@@ -657,22 +636,9 @@ namespace StallProbe
 			LogGap(record, static_cast<double>(gapNs) / 1e6);
 		record.slow = std::move(s.slow);
 		s.slow.clear();
-		{
-			std::scoped_lock lock(s.markMutex);
-			record.mark = std::move(s.mark);
-			s.mark.clear();
-		}
 		if (s.updateCount < kUpdateRecords)
 			s.updates[s.updateCount++] = std::move(record);
 		OnLookHop(LookHop::UpdateEnd, 0.0f);
-	}
-
-	void Mark(const std::string& a_name)
-	{
-		if (!On())
-			return;
-		std::scoped_lock lock(g_state->markMutex);
-		g_state->mark += g_state->mark.empty() ? a_name : " " + a_name;
 	}
 
 	void OnPresent() noexcept
@@ -797,29 +763,6 @@ namespace StallProbe
 		t_alphaLane = a_lane;
 	}
 
-	void SetWatchedNpc(std::uint32_t a_formID) noexcept
-	{
-		if (!On())
-			return;
-		auto& s = *g_state;
-		const auto k = static_cast<std::size_t>(WatchedRow::Npc);
-		std::scoped_lock lock(s.watchMutex);
-		s.watchedGeometry[k] = nullptr;
-		s.watchedRows[k] = 0;
-		s.watchedBlock[k].store(0, std::memory_order_relaxed);
-		const auto physics = static_cast<std::size_t>(WatchedRow::NpcPhysics);
-		s.physicsSkin[1] = nullptr;
-		s.watchedGeometry[physics] = nullptr;
-		s.watchedRows[physics] = 0;
-		s.watchedBlock[physics].store(0, std::memory_order_relaxed);
-		s.watchedNpc.store(a_formID, std::memory_order_release);
-	}
-
-	std::uint32_t WatchedNpc() noexcept
-	{
-		return On() ? g_state->watchedNpc.load(std::memory_order_acquire) : 0u;
-	}
-
 	void OnDrawnPoint(WatchedPoint a_point, const RE::NiPoint3& a_position) noexcept
 	{
 		const auto k = static_cast<std::size_t>(a_point);
@@ -829,16 +772,13 @@ namespace StallProbe
 
 	void OnActorPalette(std::uint32_t a_formID, const void* a_geometry, std::uint32_t a_boneOffset, std::uint32_t a_boneRows) noexcept
 	{
-		auto& s = *g_state;
-		const auto row = a_formID == 0x14 ? WatchedRow::Player : a_formID && a_formID == s.watchedNpc.load(std::memory_order_acquire) ? WatchedRow::Npc :
-		                                                                                                                                WatchedRow::kCount;
-		if (row == WatchedRow::kCount)
+		if (a_formID != 0x14)
 			return;
+		auto& s = *g_state;
 		{
 			std::scoped_lock lock(s.watchMutex);
-			const std::size_t who = row == WatchedRow::Player ? 0 : 1;
-			if (a_geometry && a_geometry == s.physicsSkin[who]) {
-				const auto physics = static_cast<std::size_t>(who ? WatchedRow::NpcPhysics : WatchedRow::PlayerPhysics);
+			if (a_geometry && a_geometry == s.physicsSkin) {
+				const auto physics = static_cast<std::size_t>(WatchedRow::PlayerPhysics);
 				s.watchedGeometry[physics] = a_geometry;
 				s.watchedRows[physics] = a_boneRows;
 				s.watchedBlock[physics].store((std::uint64_t(a_boneOffset) << 32) | a_boneRows, std::memory_order_release);
@@ -847,7 +787,7 @@ namespace StallProbe
 		}
 		// The geometry with the most bones (the body) keeps the watch while it is sampled; a later sample of it updates its block. One
 		// not sampled for a second (unequipped, or the 3D rebuilt) gives the watch up.
-		const auto k = static_cast<std::size_t>(row);
+		const auto k = static_cast<std::size_t>(WatchedRow::Player);
 		const auto now = Util::ClockNs();
 		std::scoped_lock lock(s.watchMutex);
 		if (s.watchedGeometry[k] != a_geometry && a_boneRows <= s.watchedRows[k] && now - s.watchedSeenNs[k] < 1'000'000'000)
@@ -858,18 +798,14 @@ namespace StallProbe
 		s.watchedBlock[k].store((std::uint64_t(a_boneOffset) << 32) | a_boneRows, std::memory_order_release);
 	}
 
-	void OnPhysicsSkin(std::uint32_t a_formID, const void* a_geometry) noexcept
+	void OnPhysicsSkin(const void* a_geometry) noexcept
 	{
 		if (!On() || !a_geometry)
 			return;
 		auto& s = *g_state;
-		const std::size_t who = a_formID == 0x14 ? 0 : a_formID && a_formID == s.watchedNpc.load(std::memory_order_acquire) ? 1 :
-		                                                                                                                      2;
-		if (who > 1)
-			return;
 		std::scoped_lock lock(s.watchMutex);
 		// The newest skin named takes the watch: one moved while its 3D attached may be gone since.
-		s.physicsSkin[who] = a_geometry;
+		s.physicsSkin = a_geometry;
 	}
 
 	void OnTextureWatch(const TextureWatch& a_watch) noexcept
@@ -928,14 +864,6 @@ namespace StallProbe
 		rows.newestHeading = a_newestHeading;
 		rows.have = a_have;
 		rows.seq.store(a_seq, std::memory_order_release);
-	}
-
-	void OnLookStep(std::int32_t a_counts, std::int32_t a_countsY) noexcept
-	{
-		if (!On())
-			return;
-		std::scoped_lock lock(g_state->lookMutex);
-		g_state->looks.push_back({ Util::ClockNs(), a_counts, a_countsY });
 	}
 
 	void OnGroupPart(GroupPart a_part, std::int64_t a_beginNs, std::int64_t a_endNs, std::uint64_t a_id, std::uint32_t a_value, std::uint32_t a_value2,
@@ -1034,7 +962,6 @@ namespace StallProbe
 		{
 			static void thunk(RE::PlayerCharacter* a_player, float a_delta)
 			{
-				Testing::StepLookAngle(a_player);
 				OnLookHop(LookHop::PlayerIn, a_delta);
 				func(a_player, a_delta);
 				OnLookHop(LookHop::PlayerOut, 0.0f);

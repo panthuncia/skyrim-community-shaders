@@ -21,8 +21,6 @@ namespace DCLF::Features::RayScene
 
 	/** @brief CS_DCLF_RAY_SCENE=1. Any thread, after install. */
 	bool Wanted();
-	/** @brief Wanted, with the checks and test commands (CS_DCLF_RAY_SCENE_VERIFY=1). Any thread, after install. */
-	bool Verifying();
 	/** @brief CS_DCLF_RAY_SCENE_BUDGET_MB, the most memory the acceleration structures may take. */
 	std::uint64_t BudgetBytes();
 	/** @brief The most triangles one run refits or builds, whatever CS_DCLF_RAY_SCENE_POSED_TRIANGLES says. */

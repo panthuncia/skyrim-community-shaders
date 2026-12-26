@@ -109,7 +109,7 @@ namespace Snapshot
 		return Advanced(a_last) ? Current()->events.gameDelta : 0.0f;
 	}
 
-	/** @brief The adopted snapshot's id, 0 before the first. Any thread (for the test runner's status and logs). */
+	/** @brief The adopted snapshot's id, 0 before the first. Any thread (for logs). */
 	std::uint64_t CurrentId();
 
 	/**

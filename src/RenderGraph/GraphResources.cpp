@@ -1163,8 +1163,8 @@ namespace GraphResources
 	namespace
 	{
 		/**
-		* @brief Logs an error for a plain texture of the screen's size, or a half or a quarter of it (Options::remadeOnResize). cs-test fails
-		* a run that logs it. Textures no GPU work writes hold loaded pictures, whose size is their own, and a transient is made again with
+		* @brief Logs an error for a plain texture of the screen's size, or a half or a quarter of it (Options::remadeOnResize).
+		* Textures no GPU work writes hold loaded pictures, whose size is their own, and a transient is made again with
 		* its client.
 		*/
 		void CheckScreenSized(const D3D11_TEXTURE2D_DESC& a_desc, const std::string& a_name, const Options& a_options)

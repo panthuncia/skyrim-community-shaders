@@ -15,11 +15,9 @@
  *
  * Where the mode comes from, first match wins:
  * 1. The switch CS_ORG_NATIVE_BACKEND, set by the user (environment, CommunityShaders.env or the switches file).
- * 2. A test run (CommunityShaders-Test.json): its own switches only (Vulkan when they set none), so the menu choice never
- *    changes what a test runs.
- * 3. The override in the feature's ini (Data\Shaders\Features\GraphicsAPI.ini, [Override] Mode).
- * 4. The menu choice, saved in SettingsUser.json ("Graphics API": { "Mode": ... }).
- * 5. The default (DefaultMode): Vulkan.
+ * 2. The override in the feature's ini (Data\Shaders\Features\GraphicsAPI.ini, [Override] Mode).
+ * 3. The menu choice, saved in SettingsUser.json ("Graphics API": { "Mode": ... }).
+ * 4. The default (DefaultMode): Vulkan.
  *
  * The ini and the settings file take any capitalization of these names (see FromKey): vulkan or vk; d3d12 or dx12.
  * They may still hold the name of a mode Community Shaders no longer has (IsRemovedKey). That choice counts as none, and the menu
@@ -27,7 +25,7 @@
  *
  * Both modes take "Multithreaded engine" (saved as "Multithreaded", on when missing): on, the render thread, the
  * simulation lane and presentation interpolation; off, lockstep (RenderGraph::Mode::Lockstep), input, update and render in order on
- * the main thread, the compatibility mode. CS_ORG_NATIVE_LOCKSTEP overrides it; a test run without that switch is multithreaded.
+ * the main thread, the compatibility mode. CS_ORG_NATIVE_LOCKSTEP overrides it.
  */
 struct GraphicsAPI : Feature
 {
@@ -44,14 +42,13 @@ struct GraphicsAPI : Feature
 		Default,
 		Menu,
 		Ini,
-		TestRun,
 		Environment,
 	};
 
 	static GraphicsAPI* GetSingleton();
 
 	/**
-	 * @brief SKSEPlugin_Load, after the test configuration and before native mode's switches: picks the mode (see the struct's
+	 * @brief SKSEPlugin_Load, before native mode's switches: picks the mode (see the struct's
 	 * comment) and sets CS_ORG_NATIVE_BACKEND for it. Reads SettingsUser.json itself: State has not loaded yet.
 	 */
 	static void ApplyAtBoot();

@@ -6,6 +6,8 @@
 
 #include <ORGModuleServices/Memory/BlockTrim.h>
 
+#include <cstdint>
+
 namespace Vram::BlockTrim
 {
 	namespace
@@ -32,16 +34,5 @@ namespace Vram::BlockTrim
 	void NotifyFocus(bool a_focused)
 	{
 		Trim().NotifyFocus(a_focused);
-	}
-
-	void SetTestBudgetLimit(std::uint64_t a_mib)
-	{
-		Trim().SetTestBudgetLimit(a_mib, RenderGraphRuntime::Get().IsActive());
-	}
-
-	void LogCensus(const char* a_why)
-	{
-		if (RenderGraphRuntime::Get().IsActive())
-			org::services::memory::BlockTrim::LogCensus(a_why);
 	}
 }

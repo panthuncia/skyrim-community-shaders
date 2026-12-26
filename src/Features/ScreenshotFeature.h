@@ -5,7 +5,6 @@
 #include "RenderGraph/Async/Lanes.h"
 #include "Utils/Subrect.h"
 #include <DirectXTex.h>
-#include <array>
 #include <atomic>
 #include <filesystem>
 #include <memory>
@@ -17,18 +16,8 @@
 
 class Texture2D;
 
-namespace ScreenshotBurst
-{
-	struct Burst;
-	struct Entry;
-	struct Taker;
-}
-
 struct ScreenshotFeature : public Feature
 {
-	/** @brief An engine target value past RE::RENDER_TARGETS: kCubeFaceTarget + f is face f (0-5) of the water reflection cube. */
-	static constexpr std::int32_t kCubeFaceTarget = 1000;
-
 	/** @brief The screenshot lane is never destroyed: nothing is waited for here. */
 	virtual ~ScreenshotFeature();
 	virtual std::string GetName() override { return "Screenshot"; }
@@ -71,14 +60,12 @@ struct ScreenshotFeature : public Feature
 	 */
 	void SuppressVanillaMultiScreenshot() const;
 	/**
-	 * @brief Any thread: the back buffer of the next Present whose frame renders snapshot a_minSnapshot or a newer one (0: the next
-	 * Present) saved to a_outputPath (its extension replaced by the format's), for scripted runs that must tie a capture to a frame
-	 * (DCLF's test harness, dclf:shot=, cs-test's shots). Later requests wait behind it. With a_engineTarget (an
-	 * RE::RENDER_TARGETS index) the shot copies that engine render target as it is at the capture point, not the frame; a
-	 * change of source waits for the copy's registration, so the shot is of a later Present. kCubeFaceTarget + f copies face f
-	 * of the water reflection cube instead. a_keep is let go once the file is saved or the capture failed.
+	 * @brief Any thread: the next Present's back buffer, saved to a_outputPath (its extension replaced by the format's). Later requests
+	 * wait behind it. With a_engineTarget (an RE::RENDER_TARGETS index) the shot copies that engine render target as it is at the capture
+	 * point, not the frame; a change of source waits for the copy's registration, so the shot is of a later Present. a_keep is let go
+	 * once the file is saved or the capture failed.
 	 */
-	void RequestCapture(std::filesystem::path a_outputPath, std::uint64_t a_minSnapshot = 0, std::int32_t a_engineTarget = -1, std::shared_ptr<const void> a_keep = {});
+	void RequestCapture(std::filesystem::path a_outputPath, std::int32_t a_engineTarget = -1, std::shared_ptr<const void> a_keep = {});
 	/** @brief Any thread: whether a RequestCapture capture is still to be saved (requested, read back or being encoded). */
 	bool ScriptedCapturesPending() const { return scriptedInFlight.load(std::memory_order_acquire) != 0; }
 	bool applyCropToScreenshot = true;
@@ -98,7 +85,7 @@ struct ScreenshotFeature : public Feature
 	bool disableVanillaScreenshot = true;
 
 	std::atomic<bool> captureRequested{ false };
-	// RequestCapture's captures not yet saved (or failed): the test runner's exit waits for them.
+	// RequestCapture's captures not yet saved (or failed): whoever asked for them waits.
 	std::atomic<std::uint32_t> scriptedInFlight{ 0 };
 
 private:
@@ -122,10 +109,7 @@ private:
 		ScreenshotPasses::Pixels readback;
 		uint32_t cropX = 0;
 		uint32_t cropY = 0;
-		std::shared_ptr<ScreenshotBurst::Entry> burst;  // a burst's frame or its end: the lane hands it to the burst
-		std::shared_ptr<const void> keep;               // RequestCapture's
-		// A face of the water reflection cube (kCubeFaceTarget): the lane logs its mean colour, which the PNG clips.
-		std::int32_t cubeFace = -1;
+		std::shared_ptr<const void> keep;  // RequestCapture's
 	};
 
 	// The encodes and saves, one at a time in capture order, as background tasks. Made at the first capture and never destroyed:
@@ -135,13 +119,11 @@ private:
 	Util::Subrect::Controller subrect;
 	// bAllowScreenShot as loaded from Skyrim.ini, captured before we first override it.
 	std::optional<bool> vanillaScreenshotDefault;
-	// RequestCapture's paths and the snapshot each must render, taken in order by the next Presents (one a Present).
+	// RequestCapture's, taken in order by the next Presents (one a Present).
 	struct RequestedCapture
 	{
 		std::filesystem::path path;
-		std::uint64_t minSnapshot = 0;
-		std::shared_ptr<ScreenshotBurst::Burst> burst;  // a burst, which takes the Presents once it is the first in the queue
-		std::int32_t engineTarget = -1;                 // the engine render target the shot copies, or -1 for the frame
+		std::int32_t engineTarget = -1;  // the engine render target the shot copies, or -1 for the frame
 		std::shared_ptr<const void> keep = {};
 	};
 	std::mutex requestedPathsMutex;
@@ -162,7 +144,6 @@ private:
 	bool captureWaiting = false;
 	// Render thread only: set while the crop preview is drawn so the next frame snapshots the clean scene.
 	bool previewVisible = false;
-	friend struct ScreenshotBurst::Taker;
 
 	/** @brief Capture()'s work. False, with a_why, when there is no capture; when the graph is only too busy for it, captureWaiting is set. */
 	bool TakeCapture(std::string& a_why);
@@ -176,7 +157,7 @@ private:
 	void ApplyVanillaScreenshotSetting();
 	/** @brief Hands a capture to the lane. Any thread. */
 	void EnqueueScreenshot(PendingScreenshot&& screenshot);
-	/** @brief The lane's job: a capture's crop, encode and save, or a burst's entry. */
+	/** @brief The lane's job: a capture's crop, encode and save. */
 	void ProcessScreenshot(PendingScreenshot& a_screenshot);
 	void EnsurePreviewCache(ID3D11Texture2D* sourceTexture);
 	static void ShowInGameNotification(std::string message);

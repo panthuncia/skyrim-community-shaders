@@ -4,8 +4,6 @@
 
 #include "Features/Upscaling.h"
 
-#include "Testing/Testing.h"
-#include "Utils/Switches.h"
 #include <Windows.h>
 
 bool Upscaling::IsWindowMinimized()
@@ -46,22 +44,16 @@ namespace
 		return Upscaling::IsWindowMinimized() || Upscaling::s_windowModifying.load(std::memory_order_relaxed);
 	}
 
-	/** @brief The window state now: minimized, unfocused (unless CS_UPSCALE_UNFOCUSED=1), or being sized or moved. */
+	/** @brief The window state now: minimized, unfocused, or being sized or moved. */
 	bool ReadWindowUnusable()
 	{
-		if (!Testing::HoldUnfocused(Upscaling::s_windowUnfocused))
-			if (const auto foregroundWindow = GetForegroundWindow()) {
-				DWORD foregroundProcess = 0;
-				GetWindowThreadProcessId(foregroundWindow, &foregroundProcess);
-				if (foregroundProcess != 0)
-					Upscaling::s_windowUnfocused.store(foregroundProcess != GetCurrentProcessId(), std::memory_order_relaxed);
-			}
-
-		// CS_UPSCALE_UNFOCUSED=1: unattended test runs on another monitor keep frame generation and HDR's composite while another
-		// process has the foreground; minimized and size/move still suspend.
-		static const bool s_ignoreFocus = Switches::On("CS_UPSCALE_UNFOCUSED");
-
-		return ReadUpscalerSuspended() || (!s_ignoreFocus && Upscaling::s_windowUnfocused.load(std::memory_order_relaxed));
+		if (const auto foregroundWindow = GetForegroundWindow()) {
+			DWORD foregroundProcess = 0;
+			GetWindowThreadProcessId(foregroundWindow, &foregroundProcess);
+			if (foregroundProcess != 0)
+				Upscaling::s_windowUnfocused.store(foregroundProcess != GetCurrentProcessId(), std::memory_order_relaxed);
+		}
+		return ReadUpscalerSuspended() || Upscaling::s_windowUnfocused.load(std::memory_order_relaxed);
 	}
 }
 

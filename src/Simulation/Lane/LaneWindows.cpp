@@ -7,7 +7,6 @@
 
 #include "Compat/Compat.h"
 #include "Scheduling/EngineTrace.h"
-#include "Utils/AtomicStats.h"
 
 #include <atomic>
 #include <string>
@@ -19,7 +18,6 @@ namespace Simulation::Lane
 		namespace Tail
 		{
 			std::atomic<std::uint32_t> g_gate{ 0 };
-			std::atomic<std::uint32_t> g_openSite{ 0 };  // the open window's site (WindowSite), stored before it opens
 			thread_local std::uint32_t t_writerDepth = 0;
 			thread_local bool t_counted = false;
 			// Runs on the writer's thread once its outermost writer span ends, after the read window may open (AfterWriter).
@@ -87,31 +85,22 @@ namespace Simulation::Lane
 				if (!g_nextNumber)
 					g_nextNumber = kNumberOne;
 				const std::uint32_t id = kOpen | g_nextNumber;
-				const auto site = static_cast<std::uint32_t>(a_site);
-				g_openSite.store(site, std::memory_order_relaxed);
 				// Only the main thread opens, so the window is still closed here; writers may come and go.
 				while (!g_gate.compare_exchange_weak(s, (s & kCountMask) | id, std::memory_order_acq_rel, std::memory_order_acquire)) {}
 				s = (s & kCountMask) | id;
 				g_stats.windows.fetch_add(1, std::memory_order_relaxed);
-				g_stats.siteWindows[site].fetch_add(1, std::memory_order_relaxed);
 				if (!(s & kCountMask)) {
 					g_reading.store(true, std::memory_order_release);
 					return id;
 				}
 				static_assert(Scheduling::EngineTrace::kReadWindows.size() == static_cast<std::size_t>(WindowSite::Epilogue) + 1);
-				const Scheduling::EngineTrace::Scope traced(Scheduling::EngineTrace::Part::ReadWindowWait, nullptr, static_cast<std::uint8_t>(site));
-				const auto start = Util::SteadyNowNs();
+				const Scheduling::EngineTrace::Scope traced(Scheduling::EngineTrace::Part::ReadWindowWait, nullptr, static_cast<std::uint8_t>(a_site));
 				g_stats.windowWaits.fetch_add(1, std::memory_order_relaxed);
-				g_stats.siteWaits[site].fetch_add(1, std::memory_order_relaxed);
 				// The last writer's end notifies while the window is open; a close of this window (CloseWindow) notifies too.
 				while ((s & kIdMask) == id && (s & kCountMask)) {
 					g_gate.wait(s, std::memory_order_acquire);
 					s = g_gate.load(std::memory_order_acquire);
 				}
-				const auto waited = Util::SteadyNowNs() - start;
-				g_stats.windowWaitNs.fetch_add(waited, std::memory_order_relaxed);
-				g_stats.siteWaitNs[site].fetch_add(waited, std::memory_order_relaxed);
-				Util::AtomicMax(g_stats.windowWaitMaxNs, waited);
 				if ((s & kIdMask) != id)
 					return 0;
 				g_reading.store(true, std::memory_order_release);
@@ -138,13 +127,8 @@ namespace Simulation::Lane
 			/** @brief Takes a writer span's count back for the Cell animations job after the step proper: waits while a read window is open. */
 			void ResumeCellWriter()
 			{
-				std::uint64_t start = 0;
 				for (auto s = g_gate.load(std::memory_order_acquire);;) {
 					if (s & kOpen) {
-						if (!start) {
-							start = Util::SteadyNowNs();
-							g_stats.stepResumeWaits.fetch_add(1, std::memory_order_relaxed);
-						}
 						g_gate.wait(s, std::memory_order_acquire);
 						s = g_gate.load(std::memory_order_acquire);
 						continue;
@@ -152,8 +136,6 @@ namespace Simulation::Lane
 					if (g_gate.compare_exchange_weak(s, s + 1, std::memory_order_acq_rel, std::memory_order_acquire))
 						break;
 				}
-				if (start)
-					g_stats.stepResumeNs.fetch_add(Util::SteadyNowNs() - start, std::memory_order_relaxed);
 			}
 		}
 	}

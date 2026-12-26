@@ -33,22 +33,14 @@
 #include "RenderGraph/Native/DeviceLoss.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/RenderThread.h"
-#include "RenderGraph/Testing/GraphCommands.h"
 #include "Scheduling/EngineJobs.h"
 #include "Scheduling/TaskFramework.h"
 #include "ShaderCache.h"
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Lane/Physics.h"
-#include "Simulation/Publication.h"
 #include "Simulation/Step.h"
 #include "Snapshot/Publication.h"
 #include "State.h"
-#include "Testing/CaptureTest.h"
-#include "Testing/ChainHookTest.h"
-#include "Testing/LodCoverage.h"
-#include "Testing/MenuUnderlay.h"
-#include "Testing/PageHeapReads.h"
-#include "Testing/Testing.h"
 #include "Utils/EditorIDCache.h"
 #include "Utils/LogTee.h"
 #include "Utils/MenuState.h"
@@ -105,10 +97,8 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 		RenderGraph::Fatal("Skyrim VR", "Community Shaders has no renderer for this game",
 			{ .what = T("ui.fatal.vr", "This version of Community Shaders does not support Skyrim VR."),
 				.advice = T("ui.fatal.vr_advice", "Turn Community Shaders off in your mod manager, or install an older version that supports Skyrim VR.") });
-	// CommunityShaders.env, then the test configuration, before anything reads a switch.
+	// CommunityShaders.env, before anything reads a switch.
 	Switches::ApplyEnvironmentFile();
-	Testing::LoadConfig();
-	Testing::InstallPageHeapReads();
 #ifdef CS_RELEASE_PROFILE
 	// Test builds turn crash diagnostics on unless something already set DXVK_DEBUG: device faults, GPU checkpoints and CS's
 	// crash markers name the GPU work that was running when a device is lost.
@@ -130,8 +120,6 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 	// it logs (Utils/LogTee.h).
 	Util::LogTee::Install();
 	RenderGraph::Engine::Native::DeviceLoss::Install();
-	Testing::InstallLogWatcher();
-	Testing::InstallLodCoverage();
 	GraphicsAPI::LogBoot();
 	logger::info("Community Shaders {} | branch: {} | describe: {} | hash: {}{}",
 		Util::GetFormattedVersion(Plugin::VERSION),
@@ -167,9 +155,6 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 	// DCLF's features registered their switches at kPostPostLoad: the names read before that are checked now.
 	if (message->type == SKSE::MessagingInterface::kDataLoaded)
 		SwitchRegistry::CheckPendingReads();
-	// The test runner's milestones (kPostPostLoad's comes after the features').
-	if (message->type != SKSE::MessagingInterface::kPostPostLoad)
-		Testing::OnSkseMessage(message->type);
 	switch (message->type) {
 	case SKSE::MessagingInterface::kPreLoadGame:
 	case SKSE::MessagingInterface::kNewGame:
@@ -202,8 +187,6 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				RenderGraph::Engine::Tripwire::Start();
 				// uProf profiling windows (CS_UPROF_WINDOW); nothing unless the switch names a zone.
 				UProfWindow::Install();
-				// The render graph's test commands (org:). Not in Release builds.
-				RenderGraph::TestSupport::Install();
 				Deferred::Hooks::Install();
 				Hooks::Install();
 				Util::EditorIDCache::Install();
@@ -222,7 +205,6 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				// The diagnostic capture, whatever features load: a capture of a session one could not start is the most useful.
 				Diagnostics::Sections::Install();
 				DrawcallLimitFix::InstallCaptureSections();
-				Testing::CaptureTest::Install();
 
 				// Run feature PostPostLoad() first so features can disable themselves if needed
 				Feature::ForEachLoadedFeature("PostPostLoad", [](Feature* feature) { feature->PostPostLoad(); });
@@ -234,8 +216,6 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				// DCLF draws the world, so a DCLF that did not load is a startup error.
 				if (!globals::features::drawcallLimitFix.loaded)
 					RenderGraph::Engine::Native::RequireDclf("its feature did not load (see its line above)");
-				// The test runner, once DCLF's switches and commands are registered.
-				Testing::OnSkseMessage(message->type);
 
 				if (shaderCache->UseFileWatcher())
 					shaderCache->StartFileWatcher();
@@ -414,15 +394,8 @@ bool Load()
 		// RenderDoc patches the D3D imports, so load it before capturing the IAT originals.
 		globals::features::renderDoc.Load();
 		Hooks::InstallEarlyHooks();
-		// Test builds: stand-ins for other plugins' hooks, written before CS's own (CS_TEST_CHAIN_HOOK).
-		Testing::ChainHookTest::Install();
-		// Test builds: a stand-in for a plugin that draws under the main menu's movie (CS_TEST_MENU_UNDERLAY).
-		Testing::MenuUnderlay::Install();
-		// Test runs: the test commands' engine hooks.
-		Testing::InstallCommandHooks();
 		// With the simulation lane or without it, as the setting says.
 		Simulation::Install();
-		Simulation::Publication::Install();
 		DrawcallLimitFix::InstallPublishers();
 		logger::info("Calling feature Load methods");
 		Feature::ForEachLoadedFeature("Load", [](Feature* feature) { feature->Load(); });

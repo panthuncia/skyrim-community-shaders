@@ -12,7 +12,6 @@
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
-#include "Testing/Testing.h"
 #include "Utils/Switches.h"
 
 #include <algorithm>
@@ -66,34 +65,16 @@ namespace SceneRenderer::LoadedCapture
 			return table;
 		}
 
-		struct Totals
-		{
-			std::atomic<std::uint64_t> loads{ 0 }, loadNs{ 0 }, bytes{ 0 }, taken{ 0 }, used{ 0 }, repaired{ 0 }, repairs{ 0 }, refused{ 0 }, rootRefused{ 0 };
-			std::atomic<std::uint64_t> released{ 0 }, cleared{ 0 }, mostEntries{ 0 }, mostBytes{ 0 }, mostPins{ 0 }, waits{ 0 }, longestWaitNs{ 0 };
-			std::atomic<std::int64_t> pins{ 0 };  // of the waiting entries, objects and materials
-		} g_totals;
-
-		void AddMax(std::atomic<std::uint64_t>& a_max, std::uint64_t a_value)
-		{
-			std::uint64_t at = a_max.load(std::memory_order_relaxed);
-			while (at < a_value && !a_max.compare_exchange_weak(at, a_value, std::memory_order_relaxed)) {}
-		}
-
-		std::int64_t PinsOf(const Entry& a_entry) { return static_cast<std::int64_t>(a_entry.records.pins.size() + a_entry.materials.size()); }
-
 		/** @brief Any thread. Dropping an entry can run the engine's destructors, so the engine lane does it. */
 		void LetGo(std::unique_ptr<Entry>&& a_entry)
 		{
 			EngineReleases::PushOwner(std::shared_ptr<Entry>(std::move(a_entry)));
 		}
 
-		void Release(std::vector<std::unique_ptr<Entry>>&& a_entries, std::atomic<std::uint64_t>& a_count)
+		void Release(std::vector<std::unique_ptr<Entry>>&& a_entries)
 		{
-			for (auto& entry : a_entries) {
-				g_totals.pins.fetch_sub(PinsOf(*entry), std::memory_order_relaxed);
-				a_count.fetch_add(1, std::memory_order_relaxed);
+			for (auto& entry : a_entries)
 				LetGo(std::move(entry));
-			}
 		}
 
 		/** @brief A property's record with the material it names now, and that material's capture numbered a_sequence. */
@@ -210,22 +191,14 @@ namespace SceneRenderer::LoadedCapture
 			// A root that is a geometry is written by the attach itself, so nothing of it would hold.
 			if (!On() || root->parent || const_cast<RE::NiAVObject*>(root)->AsGeometry())  // lifetime-ok: as above
 				return;
-			const auto start = NowNs();
 			auto entry = Capture(*root);
 			const auto bytes = BytesOf(*entry);
 			const auto now = NowNs();
-			const auto pins = g_totals.pins.fetch_add(PinsOf(*entry), std::memory_order_relaxed) + PinsOf(*entry);
-			g_totals.loads.fetch_add(1, std::memory_order_relaxed);
-			g_totals.loadNs.fetch_add(now - start, std::memory_order_relaxed);
-			g_totals.bytes.fetch_add(bytes, std::memory_order_relaxed);
-			AddMax(g_totals.mostPins, static_cast<std::uint64_t>(std::max<std::int64_t>(pins, 0)));
 			std::vector<std::unique_ptr<Entry>> old;
 			if (auto replaced = Waiting().Put(root, std::move(entry), now, bytes))
 				old.push_back(std::move(replaced));
-			AddMax(g_totals.mostEntries, Waiting().Size());
-			AddMax(g_totals.mostBytes, Waiting().Bytes());
 			std::ranges::move(Waiting().Expire(now - std::min(now, kMaxAgeNs), kMaxEntries, kMaxBytes), std::back_inserter(old));
-			Release(std::move(old), g_totals.released);
+			Release(std::move(old));
 		}
 
 		/** @brief Whether a texture that had no renderer view at the load has one now: its load writes neither the material nor its key. */
@@ -245,15 +218,11 @@ namespace SceneRenderer::LoadedCapture
 				const auto& key = a_entry.keys.materials[a_at];
 				return !Detail::stamps.Moved(key.key, key.stamp) && ViewMade(a_entry.materials[a_at]->snapshot);
 			});
-			if (verdict.refused) {
-				g_totals.refused.fetch_add(1, std::memory_order_relaxed);
+			if (verdict.refused)
 				return false;
-			}
 			auto root = SceneCapture::CaptureNode(a_root);
-			if (root.children != records.nodes[0].children) {
-				g_totals.rootRefused.fetch_add(1, std::memory_order_relaxed);
+			if (root.children != records.nodes[0].children)
 				return false;
-			}
 			records.nodes[0] = std::move(root);
 			for (const auto at : verdict.alphas)
 				records.alphas[at] = SceneCapture::CaptureAlpha(*static_cast<const RE::NiAlphaProperty*>(a_entry.keys.alphas[at].key));  // lifetime-ok: the entry's pin
@@ -270,10 +239,6 @@ namespace SceneRenderer::LoadedCapture
 					a_entry.materials[i]->sequence = a_out.sequence;
 					MaterialPort::captures.Push(std::move(a_entry.materials[i]));
 				}
-			const auto repairs = verdict.properties.size() + verdict.alphas.size();
-			g_totals.used.fetch_add(1, std::memory_order_relaxed);
-			g_totals.repaired.fetch_add(repairs ? 1 : 0, std::memory_order_relaxed);
-			g_totals.repairs.fetch_add(repairs, std::memory_order_relaxed);
 			// A property's fade node is the root or below it, or on the chain above, whose references the attach takes itself.
 			a_out.nodes = std::move(records.nodes);
 			a_out.geometries = std::move(records.geometries);
@@ -282,51 +247,23 @@ namespace SceneRenderer::LoadedCapture
 			a_out.pins = std::exchange(records.pins, {});
 			return true;
 		}
-
-		void Report()
-		{
-			const auto& t = g_totals;
-			const auto loads = static_cast<double>(std::max<std::uint64_t>(t.loads.load(), 1));
-			logger::info(
-				"[DCLF] loaded capture: {} loads captured in {:.1f} ms on their threads, {:.1f} KB each; {} attaches found one: {} used, {} of them with {} shared records read again; "
-				"{} refused by a write below the root, {} by the root's children",
-				t.loads.load(), static_cast<double>(t.loadNs.load()) / 1e6, static_cast<double>(t.bytes.load()) / loads / 1024.0, t.taken.load(), t.used.load(), t.repaired.load(),
-				t.repairs.load(), t.refused.load(), t.rootRefused.load());
-			logger::info(
-				"[DCLF] loaded capture: most at once {} entries, {:.1f} MB, {} references; left {} entries, {:.1f} MB, {} references; {} released by age or limit, {} by a game load; "
-				"{} attaches waited for the table, the longest {:.1f} us",
-				t.mostEntries.load(), static_cast<double>(t.mostBytes.load()) / 1048576.0, t.mostPins.load(), Waiting().Size(), static_cast<double>(Waiting().Bytes()) / 1048576.0,
-				t.pins.load(), t.released.load(), t.cleared.load(), t.waits.load(), static_cast<double>(t.longestWaitNs.load()) / 1e3);
-		}
 	}
 
 	void Install()
 	{
 		SceneWriter::Follow(SWF_EVENT_3D_LOADED, &OnLoaded);
-		Enable(!Switches::Off("CS_DCLF_LOADED_CAPTURE"));
-		::Testing::RegisterExitReport(&Report);
-	}
-
-	void Enable(bool a_on)
-	{
-		Detail::on.store(a_on, std::memory_order_relaxed);
-		logger::info("[DCLF] loaded capture: {}", a_on ? "references are captured on their loader threads" : "off; every attach captures its subtree");
+		const bool on = !Switches::Off("CS_DCLF_LOADED_CAPTURE");
+		Detail::on.store(on, std::memory_order_relaxed);
+		logger::info("[DCLF] loaded capture: {}", on ? "references are captured on their loader threads" : "off; every attach captures its subtree");
 	}
 
 	bool TakeOver(const RE::NiAVObject& a_root, Records& a_out)
 	{
 		if (!On())
 			return false;
-		std::uint64_t waited = 0;
-		auto entry = Waiting().Take(&a_root, &waited);
-		if (waited) {
-			g_totals.waits.fetch_add(1, std::memory_order_relaxed);
-			AddMax(g_totals.longestWaitNs, waited);
-		}
+		auto entry = Waiting().Take(&a_root);
 		if (!entry)
 			return false;
-		g_totals.taken.fetch_add(1, std::memory_order_relaxed);
-		g_totals.pins.fetch_sub(PinsOf(*entry), std::memory_order_relaxed);
 		const bool used = Use(*entry, a_root, a_out);
 		// A used entry keeps only what no property names any more.
 		if (!used || std::ranges::any_of(entry->materials, [](const auto& a_held) { return a_held != nullptr; }))
@@ -341,12 +278,12 @@ namespace SceneRenderer::LoadedCapture
 		if (now < next)
 			return;
 		next = now + 1'000'000'000;
-		Release(Waiting().Expire(now - std::min(now, kMaxAgeNs), kMaxEntries, kMaxBytes), g_totals.released);
+		Release(Waiting().Expire(now - std::min(now, kMaxAgeNs), kMaxEntries, kMaxBytes));
 	}
 
 	void Clear()
 	{
-		Release(Waiting().Expire(~0ull, 0, 0), g_totals.cleared);
+		Release(Waiting().Expire(~0ull, 0, 0));
 	}
 
 	namespace

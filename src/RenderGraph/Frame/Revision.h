@@ -202,7 +202,7 @@ namespace RenderGraph::Frame::Revision
 		// Its epochs, as RenderGraphRuntime::Segment values. They are lane-only build epochs: staged, built on the build lane only.
 		std::vector<std::uint32_t> segments;
 		// Each segment's label and inputs label, in segments' order ("CS DCLF: Z-prepass", "CS DCLF: Z-prepass inputs"). The GPU
-		// traces and the census name the epochs by them. Missing ones fall back to the runtime's.
+		// traces name the epochs by them. Missing ones fall back to the runtime's.
 		std::vector<std::pair<std::string, std::string>> labels;
 		// The frame took a fragment from the post, adopted or not.
 		std::function<void(const std::shared_ptr<const void>& a_value)> taken;
@@ -283,23 +283,8 @@ namespace RenderGraph::Frame::Revision
 	*/
 	bool ReturnPostedFragment(FragmentSourceId a_source, Fragment a_fragment);
 
-	/** @brief Where adoption stands, for the test runner's "adopted" await. */
-	struct AdoptionMark
-	{
-		bool running = false;                // the coordinator is installed, so revisions adopt
-		std::uint64_t revision = 0;          // the last adopted revision's serial, 0 before the first
-		std::uint64_t adoptedVariables = 0;  // the change serial of the variables that revision carried
-		std::uint64_t takenVariables = 0;    // the change serial of the newest variables a Begin took
-	};
-
-	/**
-	* @brief Any thread. A write a Begin took is adopted once adoptedVariables reaches the takenVariables read after that Begin.
-	* Everything is 0 without the render graph.
-	*/
-	AdoptionMark Mark();
-
-	/** @brief Logs the "[ORG] frame revision:" census line for the window and resets it. */
-	void LogStats();
+	/** @brief Any thread. The last adopted revision's serial, 0 before the first. */
+	std::uint64_t AdoptedSerial();
 
 	/** @brief A version an adoption replaced that something still holds. */
 	struct HeldVersion

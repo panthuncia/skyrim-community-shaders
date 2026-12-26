@@ -93,7 +93,7 @@ namespace SceneRenderer::Direct
 	 */
 	bool DrawsOwnTarget(ViewType a_type);
 
-	/** @brief How per-frame views are recorded (dclf:cpu-record). The values are the toggle word's. 1 was Parallel and reads as Indirect. */
+	/** @brief How per-frame views are recorded (ToggleSet::cpuRecord, whose values these are). 1 was Parallel and reads as Indirect. */
 	enum class RecordMode : std::uint8_t
 	{
 		// Culled in parallel. The site's late pass drains the batches and records them in list order.
@@ -318,7 +318,6 @@ namespace SceneRenderer::Direct
 		// Added to a bound's radius so rounding on absolute positions cannot cull it.
 		float planeMargin = 0.0f;
 		float treeHeightBase = 0.0f;            // BSTreeNode::OnVisible's height test base, +infinity when off
-		float minCasterRadius = 0.0f;           // kCullMinTexels
 		std::uint32_t excludedFeatureBits = 0;  // BuildDrawsLatch::viewExcludedFeatureBits
 		// A view set's reach, as BuildDrawsCS's ReachRejected tests it: kCullSphere's world sphere, grown by planeMargin, and
 		// kCullMinProjected's least size against the cull eye.
@@ -381,7 +380,7 @@ namespace SceneRenderer::Direct
 		kCount
 	};
 
-	/** @brief The live mode (dclf:pipeline, dclf:cpu-record). */
+	/** @brief The live mode (ToggleSet::pipeline, ToggleSet::cpuRecord). */
 	struct Mode
 	{
 		bool cpu = false;

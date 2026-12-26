@@ -41,7 +41,7 @@ jobs:
 
             # test_address_audit checks that every Address Library id use is in a
             # form tools/re/address_audit.py reads. The ids themselves are checked
-            # where the libraries are (CS_ADDRESS_LIBRARY; cs-test stage), since
+            # where the libraries are (CS_ADDRESS_LIBRARY), since
             # they are not in the repo; that test skips here.
             - name: Run unit tests
               run: python -m unittest discover -s tests

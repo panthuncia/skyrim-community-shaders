@@ -48,7 +48,6 @@ namespace DCLF::Features::RayScene
 				continue;
 			mesh.held = true;
 			mesh.source = *source->vertices;
-			mesh.triangles = source->indexCount / 3;
 			if (mesh.evidence) {
 				if (mesh.evidence->recorded.load(std::memory_order_acquire) && a_planning.completed >= mesh.evidence->stamp) {
 					mesh.proven = true;
@@ -104,19 +103,5 @@ namespace DCLF::Features::RayScene
 			a_planning.commit.uploads(a_rows, rows.data(), rows.size() * sizeof(MeshSetRow), 0);
 			sent = std::move(rows);
 		}
-	}
-
-	MeshSetCensus MeshSet::TakeCensus() const
-	{
-		MeshSetCensus census{ .bytes = arena.Used(), .pageBytes = arena.Bytes() };
-		for (const auto& mesh : meshes) {
-			if (!mesh.held)
-				continue;
-			++census.meshes;
-			census.proven += mesh.proven ? 1 : 0;
-			census.refused += mesh.refused ? 1 : 0;
-			census.triangles += mesh.triangles;
-		}
-		return census;
 	}
 }

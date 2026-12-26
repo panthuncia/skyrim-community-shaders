@@ -10,8 +10,6 @@
 # The names bridge (namespace DCLF uses SceneRenderer): it includes nothing, so any layer may include it. It goes away
 # when the ports qualify the renderer's names.
 layer names-bridge Features/DrawcallLimitFix/SceneRendererNames.h
-# cs-test's hooks (Testing.h, the graph frame checks), which production code calls at its test points.
-layer testing Testing/* RenderGraph/Testing/*
 # The diagnostic capture's core. It includes nothing of the game, a feature or the renderer. What a layer has to show, it registers there.
 layer capture Diagnostics/Capture/*
 # The render graph, the frame, the engine state ports, the native device and render thread, and the frame snapshots.
@@ -36,16 +34,15 @@ layer cs *
 
 allow names-bridge ->
 allow capture ->
-allow testing -> capture platform renderer-api renderer dclf-diagnostics port-diagnostics dclf-ports dclf-shell features cs names-bridge
-allow platform -> capture testing features cs names-bridge
-allow renderer-api -> capture testing platform cs names-bridge
-allow renderer -> capture testing platform renderer-api cs names-bridge
-allow dclf-diagnostics -> capture testing platform renderer-api renderer port-diagnostics dclf-ports dclf-shell features cs names-bridge
-allow port-diagnostics -> capture testing platform renderer-api renderer dclf-diagnostics dclf-ports features cs names-bridge
-allow dclf-ports -> capture testing platform renderer-api renderer port-diagnostics features cs names-bridge
-allow dclf-shell -> capture testing platform renderer-api renderer dclf-diagnostics port-diagnostics dclf-ports features cs names-bridge
-allow features -> capture testing platform renderer-api dclf-shell cs names-bridge
-allow cs -> capture testing platform renderer-api dclf-shell features names-bridge
+allow platform -> capture features cs names-bridge
+allow renderer-api -> capture platform cs names-bridge
+allow renderer -> capture platform renderer-api cs names-bridge
+allow dclf-diagnostics -> capture platform renderer-api renderer port-diagnostics dclf-ports dclf-shell features cs names-bridge
+allow port-diagnostics -> capture platform renderer-api renderer dclf-diagnostics dclf-ports features cs names-bridge
+allow dclf-ports -> capture platform renderer-api renderer port-diagnostics features cs names-bridge
+allow dclf-shell -> capture platform renderer-api renderer dclf-diagnostics port-diagnostics dclf-ports features cs names-bridge
+allow features -> capture platform renderer-api dclf-shell cs names-bridge
+allow cs -> capture platform renderer-api dclf-shell features names-bridge
 
 # Exceptions: includes that still go the wrong way, grouped by what removes them.
 

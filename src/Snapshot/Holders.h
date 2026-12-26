@@ -207,12 +207,6 @@ namespace Snapshot::Holders
 	std::uint64_t Ended(Scope a_scope, Side a_side);
 
 	/**
-	* @brief Any thread: whether the settle check after the scope's newest end has finished, either with every row bound to the scope
-	* at zero or at its deadline. False while the scope is open or before its first end. The test runner's "holders-released" wait.
-	*/
-	bool Settled(Scope a_scope);
-
-	/**
 	* @brief CS_HOLDERS_STRESS: the frames a world's end holds back what it lets go of on the frame lane, and the scene it took from the
 	* post, so the late orders (the last holder dying after the scene lane's last pass, a scene posted after the end) happen every run.
 	* 0 when unset.

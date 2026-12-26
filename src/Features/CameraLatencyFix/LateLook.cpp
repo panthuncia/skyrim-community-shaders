@@ -823,23 +823,6 @@ namespace CameraLatency::LateLook
 		return g_menuOwnsLook.load(std::memory_order_acquire) || UiTakesInput();
 	}
 
-	void ApplyTestLook(std::int32_t a_x, std::int32_t a_y)
-	{
-		if (!a_x && !a_y)
-			return;
-		auto* controls = RE::PlayerControls::GetSingleton();
-		if (!controls)
-			return;
-		// PlayerControls::ProcessEvent cleared the look vector and set it from this poll's events. LookHandler sets (dx, -dy); the scaling
-		// inverts y when asked, then multiplies x by sensitivity * x scale over the frame delta and y by sensitivity * y scale.
-		const auto gains = ReadGains();
-		const float horse = gains.mounted ? gains.horseMult : 1.0f;
-		controls->data.lookInputVec.x += static_cast<float>(a_x) * gains.sensitivity * gains.xScale * horse / PollDelta();
-		controls->data.lookInputVec.y += static_cast<float>(-a_y) * (gains.invertY ? -1.0f : 1.0f) * gains.sensitivity * gains.yScale * horse;
-		if (InputTap::Installed())
-			InputTap::ConsumeVirtual({ static_cast<double>(a_x), static_cast<double>(a_y) });
-	}
-
 	RE::NiMatrix3 Turn(const RE::NiMatrix3& a_rotation, float a_yaw, float a_elevation)
 	{
 		return TurnMatrix(a_rotation, a_yaw, a_elevation) * a_rotation;

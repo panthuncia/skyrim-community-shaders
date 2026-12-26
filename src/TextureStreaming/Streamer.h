@@ -168,9 +168,6 @@ namespace TextureStreaming
 	/** @brief Called on each tick on the worker's thread: reports the current demand. It may keep nothing from a_sink. */
 	void SetDemandSource(std::function<void(DemandSink& a_sink)> a_source);
 
-	/** @brief For the reports: the materials feedback reported on since the last tick, and how many of those asked finer than the estimate. */
-	void NoteFeedback(std::uint64_t a_reported, std::uint64_t a_finer);
-
 	/** @brief Counts each change of worldspace the worker has seen. A demand source drops what it remembers of the last place when this moves. */
 	std::uint64_t WorldChanges();
 
@@ -190,29 +187,19 @@ namespace TextureStreaming
 	 */
 	bool RequestDump(std::filesystem::path a_path, std::function<void(std::size_t a_textures)> a_done = {}, const char* a_report = nullptr);
 
-	/** @brief A test's override: every window at this top (clamped per texture), or negative for the policy's choice. */
-	void ForceTop(int a_top);
-
 	/** @brief Totals for the reports. */
 	struct Stats
 	{
-		std::uint64_t textures = 0;       // live shells
-		std::uint64_t withWindow = 0;     // of which have a window
-		std::uint64_t residentBytes = 0;  // the windows' bytes
-		std::uint64_t wantedBytes = 0;    // what the worker last wanted of them
-		std::uint64_t fullBytes = 0;      // what the shells would take in full
-		std::uint64_t windowsBuilt = 0;
+		std::uint64_t textures = 0;                                          // live shells
+		std::uint64_t withWindow = 0;                                        // of which have a window
+		std::uint64_t residentBytes = 0;                                     // the windows' bytes
+		std::uint64_t wantedBytes = 0;                                       // what the worker last wanted of them
+		std::uint64_t fullBytes = 0;                                         // what the shells would take in full
 		std::uint64_t upgrades = 0, downgrades = 0, pressureDowngrades = 0;  // what the worker asked for
-		std::uint64_t bytesRead = 0;
 		std::uint64_t loadFailures = 0;
 		std::uint64_t passedThrough = 0;   // loads left to the engine
 		std::uint64_t engineFailures = 0;  // of which the engine's load failed
-		std::uint64_t noted = 0;           // demand notes the last tick took
 		std::uint64_t pinned = 0;
-		std::uint64_t feedbackReported = 0, feedbackFiner = 0;                                  // since the start
-		std::uint64_t baseBuilds = 0, baseReadMicroseconds = 0, baseCreateMicroseconds = 0;     // the first window of each texture
-		std::uint64_t otherBuilds = 0, otherReadMicroseconds = 0, otherCreateMicroseconds = 0;  // later ones
-		std::uint64_t graphWindows = 0, graphInstallFrames = 0;                                 // windows the render graph made, and the frames that installed them
 
 		// The budget's controller, from its last tick. All zero until it has measured.
 		std::uint64_t cardBytes = 0;          // the card's own VRAM
@@ -227,7 +214,6 @@ namespace TextureStreaming
 		std::uint64_t visibleBytes = 0;       // of the wanted bytes, what is on screen asked for
 		float distancePullback = 0.0f;        // in mips
 		float visiblePullback = 0.0f;
-		std::uint64_t behind = 0;  // textures on screen whose window is coarser than the one asked for
 	};
 	Stats GetStats();
 

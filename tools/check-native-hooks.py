@@ -4,7 +4,7 @@ check-native-hooks.py — Every hook on the engine's rendering is declared as on
 
 CS drives the frame itself, so most of the engine's render functions are never entered and a hook on one installs without an
 error and never runs. A hook that does run is declared with NativeHooks::Reached (src/Utils/NativeHooks.h) beside the install, and
-a test run reports at exit each declared hook that never ran. This check fails on:
+the log lists at exit each declared hook that never ran. This check fails on:
 
   1. A hook on a shader, shader property's passes, image effect, accumulator, culling process, shadow light or cube camera vtable,
      or inside or on one of RENDER_FUNCTIONS, that its file does not declare.

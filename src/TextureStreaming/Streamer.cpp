@@ -192,12 +192,10 @@ namespace TextureStreaming
 		std::mutex g_texelMutex;
 		std::vector<TextureId> g_texelRequests;  // FileTexel's, for the tick
 
-		std::atomic<int> g_forceTop{ -1 };
 		std::atomic<bool> g_ticking{ false };
 
 		std::atomic<std::uint64_t> g_cardBytes{ 0 }, g_driverBudgetBytes{ 0 }, g_budgetBytes{ 0 }, g_targetBytes{ 0 }, g_usedBytes{ 0 }, g_overflowBytes{ 0 }, g_otherBytes{ 0 }, g_outsideBytes{ 0 }, g_allowanceBytes{ 0 }, g_visibleBytes{ 0 };
 		std::atomic<float> g_distancePullback{ 0.0f }, g_visiblePullback{ 0.0f };
-		std::atomic<std::uint64_t> g_behind{ 0 };
 		std::atomic<std::uint64_t> g_worldChanges{ 0 };
 		std::mutex g_dumpMutex;
 		struct Dump
@@ -207,9 +205,8 @@ namespace TextureStreaming
 			const char* report = nullptr;  // what the report is written for, or none is
 		};
 		std::vector<Dump> g_dumps;
-		std::atomic<std::uint64_t> g_residentBytes{ 0 }, g_fullBytes{ 0 }, g_wantedBytes{ 0 }, g_windowsBuilt{ 0 }, g_bytesRead{ 0 }, g_loadFailures{ 0 },
-			g_passedThrough{ 0 }, g_engineFailures{ 0 }, g_upgrades{ 0 }, g_downgrades{ 0 }, g_pressureDowngrades{ 0 }, g_noted{ 0 }, g_withWindow{ 0 }, g_feedbackReported{ 0 }, g_feedbackFiner{ 0 },
-			g_baseBuilds{ 0 }, g_baseReadMicros{ 0 }, g_baseCreateMicros{ 0 }, g_otherBuilds{ 0 }, g_otherReadMicros{ 0 }, g_otherCreateMicros{ 0 };
+		std::atomic<std::uint64_t> g_residentBytes{ 0 }, g_fullBytes{ 0 }, g_wantedBytes{ 0 }, g_loadFailures{ 0 },
+			g_passedThrough{ 0 }, g_engineFailures{ 0 }, g_upgrades{ 0 }, g_downgrades{ 0 }, g_pressureDowngrades{ 0 }, g_withWindow{ 0 }, g_baseBuilds{ 0 };
 
 		std::shared_ptr<Texture> Find(TextureId a_id)
 		{
@@ -285,10 +282,7 @@ namespace TextureStreaming
 					return false;
 			}
 			a_out.resize(a_bytes);
-			if (!stream.read(reinterpret_cast<char*>(a_out.data()), static_cast<std::uint32_t>(a_bytes)))
-				return false;
-			g_bytesRead.fetch_add(a_bytes, std::memory_order_relaxed);
-			return true;
+			return stream.read(reinterpret_cast<char*>(a_out.data()), static_cast<std::uint32_t>(a_bytes));
 		}
 
 		// Subresources of mips [a_top, last], which lie in a_bytes one after the other.
@@ -388,7 +382,6 @@ namespace TextureStreaming
 			D3D11_TEXTURE2D_DESC desc{};
 			std::vector<std::byte> contents;
 			std::vector<D3D11_SUBRESOURCE_DATA> data;
-			std::chrono::steady_clock::time_point started, readDone;
 		};
 
 		enum class ReadResult : std::uint8_t
@@ -415,12 +408,10 @@ namespace TextureStreaming
 			if (a_read.resident == a_read.top || !Policy::Shows(a_texture.pinned.load(std::memory_order_acquire), a_read.resident, a_read.top))
 				return skip(a_read.top);
 			a_read.bytes = BytesFrom(a_texture.desc, a_read.top);
-			a_read.started = std::chrono::steady_clock::now();
 			if (!ReadFile(a_texture.path, WindowOffset(a_texture, a_read.top), a_read.bytes, a_read.contents)) {
 				Fail(a_texture, a_read.top, std::format("could not read {} bytes at offset {} of the file (missing, shorter than its header says, or unreadable)", a_read.bytes, WindowOffset(a_texture, a_read.top)));
 				return ReadResult::Failed;
 			}
-			a_read.readDone = std::chrono::steady_clock::now();
 			a_read.desc = a_texture.desc;
 			a_read.desc.Width = MipSide(a_read.desc.Width, a_read.top);
 			a_read.desc.Height = MipSide(a_read.desc.Height, a_read.top);
@@ -429,13 +420,11 @@ namespace TextureStreaming
 			return ReadResult::Ready;
 		}
 
-		void CountBuild(const WindowRead& a_read)
+		// Counts a texture's first window, for BaseWindowsBuilt.
+		void CountBase(const WindowRead& a_read)
 		{
-			const auto micros = [](auto a_span) { return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(a_span).count()); };
-			const bool base = a_read.resident == Policy::kNoWindow;
-			(base ? g_baseBuilds : g_otherBuilds).fetch_add(1, std::memory_order_relaxed);
-			(base ? g_baseReadMicros : g_otherReadMicros).fetch_add(micros(a_read.readDone - a_read.started), std::memory_order_relaxed);
-			(base ? g_baseCreateMicros : g_otherCreateMicros).fetch_add(micros(std::chrono::steady_clock::now() - a_read.readDone), std::memory_order_relaxed);
+			if (a_read.resident == Policy::kNoWindow)
+				g_baseBuilds.fetch_add(1, std::memory_order_relaxed);
 		}
 
 		/**
@@ -469,7 +458,6 @@ namespace TextureStreaming
 			}
 			if (resident == Policy::kNoWindow)
 				g_withWindow.fetch_add(1, std::memory_order_relaxed);
-			g_windowsBuilt.fetch_add(1, std::memory_order_relaxed);
 			a_texture.baseReady.store(true, std::memory_order_release);
 
 			std::function<void(const ID3D11ShaderResourceView*)> listener;
@@ -522,7 +510,7 @@ namespace TextureStreaming
 				return Fail(a_texture, a_read.top, std::format("could not create a {}x{} {} texture with {} mips (error {:#010x})", a_read.desc.Width, a_read.desc.Height, Util::FormatName(a_read.desc.Format), a_read.desc.MipLevels, static_cast<std::uint32_t>(result)));
 			Util::SetResourceNameIfUnnamed(window.get(), a_texture.path);
 			Util::SetResourceName(view.get(), "TextureStreaming::Window %s SRV", a_texture.path.c_str());
-			CountBuild(a_read);
+			CountBase(a_read);
 			Install(a_texture, a_read.top, a_read.bytes, view.get(), nullptr);
 		}
 
@@ -573,7 +561,7 @@ namespace TextureStreaming
 				NoteStep(*a_texture, BuildStep::Queued, read.top);
 			}
 			auto pending = GraphWindows::Queue(std::move(upload));
-			CountBuild(read);
+			CountBase(read);
 			return pending;
 		}
 
@@ -787,13 +775,11 @@ namespace TextureStreaming
 		public:
 			void Note(const ID3D11ShaderResourceView* a_view, float a_footprintLog2, DemandKind a_kind) override
 			{
-				++noted;
 				if (auto texture = FindShell(a_view)) {
 					auto& footprint = a_kind == DemandKind::Visible ? texture->visibleFootprint : texture->distanceFootprint;
 					footprint = std::min(footprint, a_footprintLog2);
 				}
 			}
-			std::uint64_t noted = 0;
 		};
 
 		// What the tick keeps between ticks.
@@ -1109,16 +1095,14 @@ namespace TextureStreaming
 				if (source)
 					source(sink);
 			}
-			g_noted.store(sink.noted, std::memory_order_relaxed);
 
 			const auto hasWindow = [](const Texture& a_texture) {
 				return a_texture.residentTop.load(std::memory_order_acquire) != Policy::kNoWindow && !a_texture.GaveUp();
 			};
-			const int force = g_forceTop.load(std::memory_order_relaxed);
 			std::uint64_t allowance = std::numeric_limits<std::uint64_t>::max();
 			const bool bounded = MeasureAllowance(a_controller, allowance);
 			auto& pullback = a_controller.pullback;
-			if (force >= 0 || !bounded) {
+			if (!bounded) {
 				pullback = {};
 			} else {
 				Policy::StepPullback(pullback, allowance, GetSettings().visibleOffset, [&](float a_distance, float a_visible) {
@@ -1141,7 +1125,7 @@ namespace TextureStreaming
 				std::uint64_t bytes;  // an upgrade's: what it adds. A release's: what it frees.
 				bool visible;
 			};
-			std::uint64_t wantedBytes = 0, visibleBytes = 0, behind = 0;
+			std::uint64_t wantedBytes = 0, visibleBytes = 0;
 			std::uint64_t committed = g_residentBytes.load(std::memory_order_relaxed);  // with what is on its way
 			std::vector<Candidate> upgrades;
 			std::vector<Candidate> downgrades;
@@ -1160,17 +1144,13 @@ namespace TextureStreaming
 				}
 				const auto resident = t.residentTop.load(std::memory_order_acquire);
 				std::uint32_t wanted = WantedTop(t, pullback.distance, pullback.visible);
-				if (force >= 0 && !t.pinned.load(std::memory_order_relaxed))
-					wanted = LimitTop(t, static_cast<std::uint32_t>(force));
 				t.wantedTop = wanted;
 				wantedBytes += t.bytesFrom[wanted];
 				// A pinned texture (a holder that keeps its first import: grass, tree LOD, the engine draw families) counts as on screen: its
 				// upgrade to the full window loads whatever the allowance says, as a visible one's, or the holder would wait for it forever.
 				const bool visible = t.pinned.load(std::memory_order_relaxed) || VisibleTop(t, pullback.visible) <= DistanceTop(t, pullback.distance);
-				if (visible) {
+				if (visible)
 					visibleBytes += t.bytesFrom[wanted];
-					behind += wanted < resident ? 1u : 0u;
-				}
 
 				// What was asked for and not there yet stays asked for, unless it takes too long (the job failed or was replaced).
 				if (t.pendingTop != Policy::kNoWindow) {
@@ -1185,8 +1165,6 @@ namespace TextureStreaming
 					t.pendingTicks = 0;
 				}
 				auto action = Policy::Decide(resident, wanted, t.pace);
-				if (force >= 0 && wanted != resident)
-					action = wanted < resident ? Policy::Action::Upgrade : Policy::Action::Downgrade;
 				if (a_controller.worldChangeTicks && wanted > resident)
 					action = Policy::Action::Downgrade;
 				if (action == Policy::Action::Upgrade)
@@ -1196,7 +1174,6 @@ namespace TextureStreaming
 			}
 			g_wantedBytes.store(wantedBytes, std::memory_order_relaxed);
 			g_visibleBytes.store(visibleBytes, std::memory_order_relaxed);
-			g_behind.store(behind, std::memory_order_relaxed);
 
 			const auto post = [&](Candidate& a_candidate) {
 				a_candidate.texture->pendingTop = a_candidate.top;
@@ -1240,7 +1217,7 @@ namespace TextureStreaming
 					break;
 				if (inFlight >= kMaxUpgradesInFlight)
 					break;
-				if ((!candidate.visible || force >= 0) && (candidate.bytes > allowance || committed > allowance - candidate.bytes))
+				if (!candidate.visible && (candidate.bytes > allowance || committed > allowance - candidate.bytes))
 					continue;
 				uploadLeft -= std::min(uploadLeft, candidate.bytes);
 				committed += candidate.bytes;
@@ -1522,12 +1499,6 @@ namespace TextureStreaming
 		g_demandSource = std::move(a_source);
 	}
 
-	void NoteFeedback(std::uint64_t a_reported, std::uint64_t a_finer)
-	{
-		g_feedbackReported.fetch_add(a_reported, std::memory_order_relaxed);
-		g_feedbackFiner.fetch_add(a_finer, std::memory_order_relaxed);
-	}
-
 	std::uint64_t WorldChanges()
 	{
 		return g_worldChanges.load(std::memory_order_relaxed);
@@ -1577,11 +1548,6 @@ namespace TextureStreaming
 		return true;
 	}
 
-	void ForceTop(int a_top)
-	{
-		g_forceTop.store(a_top, std::memory_order_relaxed);
-	}
-
 	std::uint64_t BaseWindowsBuilt()
 	{
 		return g_baseBuilds.load(std::memory_order_relaxed);
@@ -1600,26 +1566,12 @@ namespace TextureStreaming
 		stats.residentBytes = g_residentBytes.load(std::memory_order_relaxed);
 		stats.wantedBytes = g_wantedBytes.load(std::memory_order_relaxed);
 		stats.fullBytes = g_fullBytes.load(std::memory_order_relaxed);
-		stats.windowsBuilt = g_windowsBuilt.load(std::memory_order_relaxed);
 		stats.upgrades = g_upgrades.load(std::memory_order_relaxed);
 		stats.downgrades = g_downgrades.load(std::memory_order_relaxed);
 		stats.pressureDowngrades = g_pressureDowngrades.load(std::memory_order_relaxed);
-		stats.bytesRead = g_bytesRead.load(std::memory_order_relaxed);
 		stats.loadFailures = g_loadFailures.load(std::memory_order_relaxed);
 		stats.passedThrough = g_passedThrough.load(std::memory_order_relaxed);
 		stats.engineFailures = g_engineFailures.load(std::memory_order_relaxed);
-		stats.noted = g_noted.load(std::memory_order_relaxed);
-		stats.feedbackReported = g_feedbackReported.load(std::memory_order_relaxed);
-		stats.feedbackFiner = g_feedbackFiner.load(std::memory_order_relaxed);
-		stats.baseBuilds = g_baseBuilds.load(std::memory_order_relaxed);
-		stats.baseReadMicroseconds = g_baseReadMicros.load(std::memory_order_relaxed);
-		stats.baseCreateMicroseconds = g_baseCreateMicros.load(std::memory_order_relaxed);
-		stats.otherBuilds = g_otherBuilds.load(std::memory_order_relaxed);
-		stats.otherReadMicroseconds = g_otherReadMicros.load(std::memory_order_relaxed);
-		stats.otherCreateMicroseconds = g_otherCreateMicros.load(std::memory_order_relaxed);
-		const auto graph = GraphWindows::GetCounters();
-		stats.graphWindows = graph.made;
-		stats.graphInstallFrames = graph.installFrames;
 		stats.cardBytes = g_cardBytes.load(std::memory_order_relaxed);
 		stats.driverBudgetBytes = g_driverBudgetBytes.load(std::memory_order_relaxed);
 		stats.budgetBytes = g_budgetBytes.load(std::memory_order_relaxed);
@@ -1632,7 +1584,6 @@ namespace TextureStreaming
 		stats.visibleBytes = g_visibleBytes.load(std::memory_order_relaxed);
 		stats.distancePullback = g_distancePullback.load(std::memory_order_relaxed);
 		stats.visiblePullback = g_visiblePullback.load(std::memory_order_relaxed);
-		stats.behind = g_behind.load(std::memory_order_relaxed);
 		return stats;
 	}
 }

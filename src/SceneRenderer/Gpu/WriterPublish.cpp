@@ -676,9 +676,8 @@ namespace SceneRenderer::WriterPublish
 					return;
 				thread_local std::vector<RE::Actor*> t_moved;
 				t_moved.clear();
-				// The presentation measurement's watched actors name a moved skin each.
+				// The presentation measurement watches a skin of the player that moved.
 				const bool probe = StallProbe::On();
-				const std::uint32_t watchedNpc = probe ? StallProbe::WatchedNpc() : 0u;
 				{
 					std::shared_lock guard(indexLock);
 					for (const auto& [key, targets] : index) {
@@ -687,10 +686,10 @@ namespace SceneRenderer::WriterPublish
 							continue;
 						auto* actor = RE::TESForm::LookupByID<RE::Actor>(record->formID);
 						const RE::BSGeometry* moved = nullptr;
-						if (actor && static_cast<const RE::TESObjectREFR*>(actor) == key && actor->Is3DLoaded() && BonesMoved(*record, *actor, targets, probe && (record->formID == 0x14 || record->formID == watchedNpc) ? &moved : nullptr)) {
+						if (actor && static_cast<const RE::TESObjectREFR*>(actor) == key && actor->Is3DLoaded() && BonesMoved(*record, *actor, targets, probe && record->formID == 0x14 ? &moved : nullptr)) {
 							t_moved.push_back(actor);
 							if (moved)
-								StallProbe::OnPhysicsSkin(record->formID, moved);
+								StallProbe::OnPhysicsSkin(moved);
 						}
 					}
 				}

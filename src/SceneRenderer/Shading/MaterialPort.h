@@ -156,8 +156,8 @@ namespace SceneRenderer
 		{
 			None,        // the same fields and views (the reference count aside)
 			Transforms,  // only the bytes a frame patch owns (Extensions::DifferInFrameSpans: the two texture-transform buffers, BSShaderMaterial
-			// +0xc..+0x2c, and the port's declared frame variables' spans)
-			Fields,  // anything else
+						 // +0xc..+0x2c, and the port's declared frame variables' spans)
+			Fields,      // anything else
 		};
 		/**
 		 * @brief Pure. How a_new differs from a_held. The reference count at +0x8 is ignored, since every capture moves it.

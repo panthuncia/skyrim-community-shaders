@@ -51,7 +51,7 @@ Each kind of surface has its own bits in the instance mask, so a ray says what i
 
 To look through a blended surface, blend what `RayScene_SurfaceAt` gives and trace on from the hit.
 
-**Left out** (`RayEligibility.cpp`; the test command `rayscene.census` counts the reasons):
+**Left out** (`RayEligibility.cpp`):
 
 - Decals. They lie on another surface at the same depth, so a ray would hit one or the other by chance.
 - Particles. Their quads turn to the camera, and would have to be made for each ray direction.
@@ -102,30 +102,3 @@ its own (`RayBodies.cpp`):
 eye rests, because a mesh only ever gives way to a nearer one.
 
 **The end of a world** frees all structures at once. The next world's builds start when the old ones are gone.
-
-## Checking it
-
-With `CS_DCLF_RAY_SCENE_VERIFY=1`, the test command `rayscene.verify=<kind>:<percent>` compares rays with the picture. It traces a ray through every
-pixel of a finished depth buffer and logs one line, `[RayScene] VERIFY PASS` or `[RayScene] VERIFY FAIL`. The percentage is the least share that must
-match. It depends on how much foliage is in view, so it belongs to one place and camera.
-
-| In the line                     | Means                                                                                                                                                |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `match`                         | The ray hit what the raster drew                                                                                                                     |
-| `bvhFront`                      | The ray hit something that the raster doesn't have there. Always a defect: a wrong transform, a stale instance, or an object that should be left out |
-| `edge`, `alphaEdge`, `skinEdge` | The two disagree only about a silhouette, a cutout's edge, or a deformed object's edge                                                               |
-| `rasterOnly`                    | The raster has something that a default ray doesn't look for, such as the first person's arms                                                        |
-| `fading`                        | The ray hit an object that is fading, which the raster blends in later                                                                               |
-
-| Kind                                                            | Checks                                                                                            |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `static`                                                        | One frame, once every structure is built                                                          |
-| `movers`, `skins:<percent>:<frames>`, `sway:<percent>:<frames>` | Moving objects; skins and trees over many frames in a row                                         |
-| `poses:<percent>:<frames>`                                      | Each deformed object's pose against one made anew: a changed object left out, or still ones posed |
-| `walk`                                                          | A moving camera with object LOD that changes                                                      |
-| `land`, `tree-lod`, and the masks' names, such as `water`       | That kind alone                                                                                   |
-| `budget`                                                        | A small budget: only what is near must match                                                      |
-
-The runs are in `tools/cs-test/configs`: `ray-scene-whiterun` and `ray-scene-dragonsreach` (a city, an interior), `ray-scene-poses`,
-`ray-scene-surfaces` and `ray-scene-lod`. `ray-scene-drop` on top of one of them leaves meshes out, to show that the check can fail. The
-`CS_DCLF_RAY_SCENE_TEST_` switches break one thing each, for the same purpose.

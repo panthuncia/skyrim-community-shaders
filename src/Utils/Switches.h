@@ -12,15 +12,14 @@
  * through here; SwitchTable.h lists every name.
  *
  * A switch's value comes from the first of:
- * 1. the environment. CommunityShaders.env beside the log (ApplyEnvironmentFile) and a test configuration's [env] are written
- *    into it at load, before any switch is read;
- * 2. a test configuration's [dclf_ini] (SetFileValue);
- * 3. the switches file, `<Documents>\My Games\Skyrim Special Edition\SKSE\CommunityShaders-DCLF.ini` (`Skyrim Special Edition GOG` on the GOG build), a flat `NAME=value` file.
+ * 1. the environment. CommunityShaders.env beside the log (ApplyEnvironmentFile) is written into it at
+ *    load, before any switch is read;
+ * 2. the switches file, `<Documents>\My Games\Skyrim Special Edition\SKSE\CommunityShaders-DCLF.ini` (`Skyrim Special Edition GOG` on the GOG build), a flat `NAME=value` file.
  *
  * The file exists because the game does not reliably inherit the environment of whatever started it: Mod Organizer 2 hands the
  * game its own environment block, so switches exported by a launcher script never arrive.
  *
- * Release builds (CS_RELEASE_PROFILE) read a switch the table marks as a lab test (SwitchRegistry::Kind::Test) as unset.
+ * Release builds (CS_RELEASE_PROFILE) read a switch the table marks as a test (SwitchRegistry::Kind::Test) as unset.
  *
  * Each switch keeps the value it had when first read; only Set changes it later. Any thread. Each call takes a lock, so keep a
  * hot-path switch in a local static.
@@ -57,7 +56,7 @@ namespace Switches
 
 	/**
 	 * @brief Sets a switch in the environment (Win32's copy and the C runtime's, so DXVK and the Vulkan loader see it too) and in
-	 * the cache, so later reads return a_value. The test configuration's [env] and the graphics API's boot choice use it.
+	 * the cache, so later reads return a_value. The graphics API's boot choice uses it.
 	 */
 	void Set(std::string_view a_name, std::string_view a_value);
 
@@ -74,12 +73,6 @@ namespace Switches
 	 */
 	void ApplyEnvironmentFile();
 
-	/**
-	 * @brief SKSEPlugin_Load, before any switch is read: a value served as though the switches file set it (the test configuration's
-	 * dclf_ini). It wins over the file; the environment still wins over it.
-	 */
-	void SetFileValue(std::string_view a_name, std::string_view a_value);
-
-	/** @brief Every name the switches file sets, and every SetFileValue name. */
+	/** @brief Every name the switches file sets. */
 	std::vector<std::string> FileNames();
 }

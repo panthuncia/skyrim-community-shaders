@@ -47,8 +47,6 @@ namespace DCLF::TextureFeedback
 		std::atomic<std::uint64_t> newest{ 0 };
 		// The worker's: the copy it last read.
 		std::uint64_t taken = 0;
-		std::atomic<std::uint64_t> reads{ 0 }, ageFrames{ 0 };
-		std::atomic<std::uint32_t> maxAge{ 0 };
 
 		std::uint32_t FrameNow()
 		{
@@ -152,15 +150,6 @@ namespace DCLF::TextureFeedback
 		from->ReadRegion(static_cast<std::uint32_t>(copy & 0xFF), [&](const std::byte* a_bytes) {
 			a_read(reinterpret_cast<const std::uint32_t*>(a_bytes), static_cast<std::uint32_t>(copy >> 32));
 		});
-		const std::uint32_t age = FrameNow() - static_cast<std::uint32_t>(copy >> 32);
-		reads.fetch_add(1, std::memory_order_relaxed);
-		ageFrames.fetch_add(age, std::memory_order_relaxed);
-		for (std::uint32_t seen = maxAge.load(std::memory_order_relaxed); age > seen && !maxAge.compare_exchange_weak(seen, age, std::memory_order_relaxed);) {}
 		return true;
-	}
-
-	ReadbackStats TakeReadbackStats()
-	{
-		return { reads.exchange(0, std::memory_order_relaxed), ageFrames.exchange(0, std::memory_order_relaxed), maxAge.exchange(0, std::memory_order_relaxed) };
 	}
 }

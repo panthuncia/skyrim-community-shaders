@@ -23,7 +23,7 @@ namespace SceneRenderer
 		kSetCaster = 1u << 1,  // the plain and clamped shadow views (the sun's cascades, spot lights)
 		// Bits 2 and 3 belong to the occlusion maps, declared by features.
 		kSetCasterPoint = 1u << 4,  // the paraboloid shadow views (point lights)
-									// Bits 5 and 6 belong to features' views, such as the reflection and first person.
+		// Bits 5 and 6 belong to features' views, such as the reflection and first person.
 	};
 	/** @brief A feature's view phase is never one of these. */
 	inline constexpr std::uint8_t kCoreSetPhases = kSetMain | kSetCaster | kSetCasterPoint;

@@ -64,7 +64,6 @@
 #include "Snapshot/Publication.h"
 #include "Snapshot/Retire.h"
 #include "State.h"
-#include "Testing/Testing.h"
 
 namespace SceneRenderer
 {
@@ -693,7 +692,6 @@ namespace SceneRenderer
 						"report's stream order)",
 						static_cast<std::uint32_t>(removed), ::RenderGraph::Engine::Native::DeviceLoss::Seen(), view.SceneStep());
 					logger::critical("{}", reason);
-					Testing::ReportDeviceLost("D3D11 device removed at DCLF's frame start", 0, "", "");
 					spdlog::default_logger()->flush();
 					::TerminateProcess(::GetCurrentProcess(), 0xDEAD0007u);
 				}

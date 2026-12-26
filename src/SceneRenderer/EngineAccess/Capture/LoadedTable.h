@@ -2,7 +2,6 @@
 
 // The references' 3D that loader threads built and the main thread has not attached yet. No engine types: the CPU tests compile it.
 
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -40,16 +39,10 @@ namespace SceneRenderer
 			return old;
 		}
 
-		/** @brief Any thread. The root's entry, or null. a_waited takes the time spent on another thread's hold of the lock, 0 for none. */
-		[[nodiscard]] Owned Take(const void* a_root, std::uint64_t* a_waited = nullptr)
+		/** @brief Any thread. The root's entry, or null. */
+		[[nodiscard]] Owned Take(const void* a_root)
 		{
-			std::unique_lock guard(lock, std::try_to_lock);
-			if (!guard) {
-				const auto start = std::chrono::steady_clock::now();
-				guard.lock();
-				if (a_waited)
-					*a_waited = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count());
-			}
+			const std::scoped_lock guard(lock);
 			return Remove(a_root);
 		}
 

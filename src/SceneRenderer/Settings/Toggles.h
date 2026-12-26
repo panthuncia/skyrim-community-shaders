@@ -39,9 +39,9 @@ namespace SceneRenderer
 		std::uint8_t cullMode = 0;
 
 		// The pipeline. CPU-driven means draws culled on the CPU and recorded as direct draws into the epochs' command lists.
-		// Changing it changes the graph's conditions at the Begin that adopts it. dclf:pipeline=auto|gpu|cpu.
+		// Changing it changes the graph's conditions at the Begin that adopts it.
 		Pipeline pipeline = Pipeline::Auto;
-		// dclf:cpu-record: the per-frame views' Direct::RecordMode, 0 Serial, 2 Indirect. 1 was Parallel and reads as Indirect.
+		// The per-frame views' Direct::RecordMode, 0 Serial, 2 Indirect. 1 was Parallel and reads as Indirect.
 		std::uint8_t cpuRecord = 2;
 
 		// A multi-index snow layer with the plain material class, as on vanilla glaciers, where SetupMaterial reads SparkleParams past the material's end.
@@ -72,7 +72,7 @@ namespace SceneRenderer
 		bool ToggleSet::* member;
 		Switch seed;
 		std::string_view onValue;  // the seed value, besides unset, that turns it on
-		std::string_view name;     // shown on the "This frame" line, and the test harness key, dclf:<name>=<0|1>
+		std::string_view name;     // shown on the "This frame" line
 		std::string_view section;  // the menu heading this flag opens, or empty
 		const char* label;
 		const char* tooltip;  // or nullptr

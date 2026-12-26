@@ -98,13 +98,6 @@ namespace Snapshot::FrameCamera
 	bool FirstPersonEye(RE::NiPoint3& a_out);
 
 	/**
-	* @brief Test hook (cs-test "campin"): while pinned, every render frame draws from the camera the first pinned frame drew, whatever
-	* the game camera does. Frames that still change while the game camera moves depend on it: a reader of the game's camera where the
-	* drawn one belongs. Native only; any thread.
-	*/
-	void Pin(bool a_pinned);
-
-	/**
 	* @brief The heading turn the render frame draws the third-person player's body with, so the body keeps its blended angle to the
 	* drawn camera. In third person the look input turns the player and the camera together. The camera shows that turn stepped: the
 	* newest snapshot's, plus late look's input the snapshot does not hold yet. The body's records are blended to the presentation

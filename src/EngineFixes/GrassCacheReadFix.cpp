@@ -1,6 +1,5 @@
 #include "GrassCacheReadFix.h"
 
-#include "Testing/Testing.h"
 #include "Utils/Switches.h"
 
 #include <atomic>
@@ -9,9 +8,7 @@ namespace
 {
 	constexpr std::uint32_t kEngineBuffer = 0x40000;
 
-	std::atomic<std::uint64_t> g_groups{ 0 };     // groups read from cache files
-	std::atomic<std::uint64_t> g_oversized{ 0 };  // of those, ones larger than the engine's buffer
-	std::atomic<std::uint32_t> g_largest{ 0 };    // bytes
+	std::atomic<bool> g_logged{ false };  // the first group larger than the engine's buffer was logged
 
 	/** @brief The bytes of the group this thread is reading; 0 outside the constructor. */
 	thread_local std::uint32_t groupBytes = 0;
@@ -21,9 +18,7 @@ namespace
 		static void* thunk(void* a_group, const float* a_center, const float* a_extent, bool a_visible, std::uint32_t a_triangles, std::uint32_t a_count, void* a_stream, std::uint32_t a_shorts)
 		{
 			const std::uint32_t bytes = a_count * a_shorts * 2;
-			g_groups.fetch_add(1, std::memory_order_relaxed);
-			for (auto largest = g_largest.load(std::memory_order_relaxed); bytes > largest && !g_largest.compare_exchange_weak(largest, bytes, std::memory_order_relaxed););
-			if (bytes > kEngineBuffer && g_oversized.fetch_add(1, std::memory_order_relaxed) == 0)
+			if (bytes > kEngineBuffer && !g_logged.exchange(true, std::memory_order_relaxed))
 				logger::info("[Engine Fixes] Grass Cache Read: a cached grass group has {} blades ({} bytes), more than the engine's {} byte read buffer",
 					a_count, bytes, kEngineBuffer);
 			groupBytes = bytes;
@@ -60,7 +55,4 @@ void GrassCacheReadFix::Install()
 	if (!ReadGroup::func.address())
 		return;
 	stl::write_thunk_call<AllocateReadBuffer>(constructor.address() + kAllocateCall);
-	::Testing::RegisterExitReport([] {
-		::Testing::SetReport("grass_cache_read", { { "groups", g_groups.load() }, { "oversized", g_oversized.load() }, { "largest_bytes", g_largest.load() } });
-	});
 }

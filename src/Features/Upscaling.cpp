@@ -19,7 +19,6 @@
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "ScreenshotFeature.h"
 #include "State.h"
-#include "Testing/Providers/Providers.h"
 #include "Upscaling/FrameGenController.h"
 #include "Upscaling/FramePresenter.h"
 #include "Upscaling/PresentationRevision.h"
@@ -39,7 +38,6 @@
 #include <nlohmann/json.hpp>
 
 #include "Features/PostProcessing.h"
-#include "FlickerScope/FlickerScope.h"
 
 #define I18N_KEY_PREFIX "feature.upscaling."
 
@@ -639,7 +637,6 @@ bool Upscaling::IsFrameGenerationSelected() const
 
 void Upscaling::BeginRenderFrame()
 {
-	Testing::Providers::OnUpscalingFrameStart();
 	auto& hdr = globals::features::hdrDisplay;
 	if (hdr.loaded)
 		hdr.BeginRenderFrame();
@@ -1036,7 +1033,6 @@ void Upscaling::AroundEndOfFrame(const std::function<void()>& a_effects)
 
 	// kFRAMEBUFFER holds the finished scene, before the UI: the render graph's screenshot copy takes it here.
 	globals::features::screenshotFeature.SnapshotCleanSceneOnGraph();
-	FlickerScope::OnSceneReady();
 
 	if (windowUsable && upscaling.IsFrameGenerationActive()) {
 		const auto fgMethod = upscaling.GetFrameGenMethod();

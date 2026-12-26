@@ -61,12 +61,4 @@ namespace DCLF::TextureFeedback
 	 * it was recorded in, if no earlier call read that copy. Returns whether it did.
 	 */
 	bool ReadNewest(const std::function<void(const std::uint32_t*, std::uint32_t)>& a_read);
-
-	/** @brief The readback's counts since the last take: copies read, and their age in frames when read (sum and largest). */
-	struct ReadbackStats
-	{
-		std::uint64_t reads = 0, ageFrames = 0;
-		std::uint32_t maxAge = 0;
-	};
-	ReadbackStats TakeReadbackStats();
 }

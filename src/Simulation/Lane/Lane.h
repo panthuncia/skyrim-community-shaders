@@ -55,9 +55,6 @@ namespace Simulation::Lane
 	*/
 	std::uint64_t TailJoins() noexcept;
 
-	/** @brief Main thread: joins the last lane step's tail now, if it runs (engine code about to run: a test command). No-op elsewhere. */
-	void JoinTail();
-
 	/**
 	* @brief The Havok step proper of a tail step begins or ends, on its thread. The Cell animations job's
 	* writer span lets the read window open while the step runs, since the step writes only Havok state, which CS's capture does not
@@ -96,7 +93,4 @@ namespace Simulation::Lane
 
 	/** @brief The rate, this pass and the counters as JSON, for a diagnostic capture. Main thread. */
 	std::string DescribeState();
-
-	/** @brief The counters, as a log line. Any thread. */
-	std::string StatsLine();
 }

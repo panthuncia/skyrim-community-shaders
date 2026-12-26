@@ -15,9 +15,5 @@ namespace SceneRenderer::Api
 
 		bool available = false;  // this session keeps a ray scene, and kFrameId is published
 		bool built = false;      // this frame's depth epoch built it. A pass may trace only in such a frame, after that epoch.
-
-		// With the checks on (CS_DCLF_RAY_SCENE_VERIFY): the camera rays through the 8x8 tiles' centres in the last agreement check, and
-		// how many of them hit. Zero before one.
-		std::uint32_t verifiedRays = 0, verifiedHits = 0;
 	};
 }

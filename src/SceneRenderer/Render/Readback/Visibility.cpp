@@ -112,9 +112,6 @@ namespace SceneRenderer
 			const std::uint32_t frame = a_batch.frame;
 			std::uint64_t stale = 0;
 			for (const VisibilityEvent& event : a_batch.events) {
-				// The fade track's own events are not verdicts.
-				if (event.kind >= kVisibilityKindRootFade)
-					continue;
 				const bool visible = (event.bits & kVisibilityBitVisible) != 0;
 				if (event.kind == kVisibilityKindRoot) {
 					// Must match its listing in its frame's tables and be no older than the last applied event.
@@ -746,9 +743,6 @@ namespace SceneRenderer
 			delete a_batch;
 		}
 
-		// For the fade track's report: armed regions harvested, and those whose copy was not found.
-		std::atomic<std::uint64_t> harvestedRegions{ 0 }, unreadRegions{ 0 };
-
 		/** @brief Render thread, at a region's depth commit. Copies the region's last events into a batch if its copy was found.
 		 * That run's lease retired, and the next one is not submitted yet. */
 		void Harvest(Readback& a_readback, const org::RunReadback::ListRead& a_read)
@@ -759,7 +753,6 @@ namespace SceneRenderer
 			if (!armed.armed)
 				return;
 			armed.armed = false;
-			(a_read.words ? harvestedRegions : unreadRegions).fetch_add(1, std::memory_order_relaxed);
 			// Events past the list's end are appended again next frame, and the list grows.
 			if (a_read.words) {
 				auto* batch = new Readback::Batch();
@@ -782,6 +775,8 @@ namespace SceneRenderer
 		}
 	}
 
+<<<<<<< HEAD
+=======
 	// The fade track. Its state is the decode task's (one at a time); the counts are atomics any thread reports.
 	namespace Draws::FadeTrack
 	{
@@ -1135,6 +1130,7 @@ namespace SceneRenderer
 		}
 	}
 
+>>>>>>> int/round12
 	namespace
 	{
 		/** @brief Render thread. Releases the last task's decoded batches. */
@@ -1168,11 +1164,8 @@ namespace SceneRenderer
 				auto& state = DecodeOf(*readback);
 				const auto start = std::chrono::steady_clock::now();
 				bool reset = false;
-				for (auto* batch : batches) {
+				for (auto* batch : batches)
 					reset = Apply(*readback, state, *batch) || reset;
-					if (FadeTrack::Enabled())
-						FadeTrack::Take(*batch);
-				}
 				if (auto* writes = PrepareWrites(*readback, state, *batches.back(), reset))
 					readback->writes.Push(writes);
 				// Back to the render thread, which releases their tables.
@@ -1431,5 +1424,4 @@ namespace SceneRenderer
 		a_visible = it->second;
 		return true;
 	}
-
 }

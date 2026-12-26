@@ -332,7 +332,7 @@ namespace DCLF::Diagnostics::MeshCapture
 				run->keep = a_context.Hold();
 				run->askedFrame = RenderFrame();
 				run->screenshot = "screenshot.png";
-				globals::features::screenshotFeature.RequestCapture(run->dir / run->screenshot, 0, -1, run->keep);
+				globals::features::screenshotFeature.RequestCapture(run->dir / run->screenshot, -1, run->keep);
 			}
 			void Taken() override
 			{

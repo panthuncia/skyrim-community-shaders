@@ -55,8 +55,8 @@ namespace GraphResources
 	/** @brief How long a resource's contents live. */
 	enum class Lifetime : std::uint8_t
 	{
-		Transient,  // written before any read, every frame, and read only within that frame: aliasable unless exported (a declared,
-		// versioned one only by ORG's frame placement, which also places a native-owned export's versions)
+		Transient,   // written before any read, every frame, and read only within that frame: aliasable unless exported (a declared,
+					 // versioned one only by ORG's frame placement, which also places a native-owned export's versions)
 		History,     // read in a later frame (ping-pong, temporal accumulation): never aliased
 		Persistent,  // written once or on a settings change: never aliased
 	};

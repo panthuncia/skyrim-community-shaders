@@ -1151,26 +1151,22 @@ namespace PoseCapture
 		auto& w = W();
 		w.names.clear();
 		if (const auto names = Switches::Value("CS_CAPTURE_BONE_WATCH"); !names.empty() && names != "0") {
-			if (Switches::On("CS_SIM_LANE_WATCH"))
-				logger::warn("[PoseCapture] the bone watch is off: CS_SIM_LANE_WATCH holds the debug registers");
-			else {
-				if (names == "1")
-					w.names = { "NPC R Finger21 [RF21]", "NPC R Hand [RHnd]" };
+			if (names == "1")
+				w.names = { "NPC R Finger21 [RF21]", "NPC R Hand [RHnd]" };
+			else
+				for (const auto& name : Switches::List("CS_CAPTURE_BONE_WATCH"))
+					w.names.push_back(name);
+			if (!w.handler.load(std::memory_order_relaxed)) {
+				if (AddVectoredExceptionHandler(1, &OnTrap))
+					w.handler.store(true, std::memory_order_relaxed);
 				else
-					for (const auto& name : Switches::List("CS_CAPTURE_BONE_WATCH"))
-						w.names.push_back(name);
-				if (!w.handler.load(std::memory_order_relaxed)) {
-					if (AddVectoredExceptionHandler(1, &OnTrap))
-						w.handler.store(true, std::memory_order_relaxed);
-					else
-						logger::warn("[PoseCapture] no vectored handler; the bone watch is off");
-				}
-				if (w.ring.size() != kMaxHits)
-					w.ring.assign(kMaxHits, Hit{});
-				w.hits.store(0, std::memory_order_relaxed);
-				w.armed = {};
-				w.armedUpdate = 0;
+					logger::warn("[PoseCapture] no vectored handler; the bone watch is off");
 			}
+			if (w.ring.size() != kMaxHits)
+				w.ring.assign(kMaxHits, Hit{});
+			w.hits.store(0, std::memory_order_relaxed);
+			w.armed = {};
+			w.armedUpdate = 0;
 		}
 		SetRecording(true);
 	}

@@ -31,7 +31,6 @@ namespace Simulation::Lane
 		// The step rule's phase: real time against a fixed grid of lane periods. A pass steps the lane when its end is the nearest to the
 		// next grid point, and the grid moves on by one period, so the steps keep the configured rate however the passes fall.
 		float g_phase = 0.0f;
-		std::atomic<std::uint64_t> g_flipsUndone{ 0 };
 	}
 
 	namespace detail
@@ -53,7 +52,6 @@ namespace Simulation::Lane
 		bool g_flipOwed = true;
 		Window g_window;
 		std::atomic<std::uint64_t> g_totalPasses{ 0 }, g_totalLane{ 0 }, g_totalMainOnly{ 0 };
-		std::atomic<std::uint64_t> g_skips{ 0 }, g_chainSkips{ 0 };
 
 		// The engine's timer and time globals.
 		float* g_frameAnimTime = nullptr;    // Main::QFrameAnimTime (SE 516940 / AE 403447)
@@ -229,7 +227,6 @@ namespace Simulation::Lane
 				Simulation::detail::NoteTextureFlip();
 			} else {
 				RE::BSShaderManager::State::GetSingleton().textureTransformCurrentBuffer ^= 1u;
-				g_flipsUndone.fetch_add(1, std::memory_order_relaxed);
 			}
 		}
 
@@ -251,7 +248,7 @@ namespace Simulation::Lane
 
 	void SetRate(std::uint32_t a_rate) noexcept
 	{
-		// CS_SIM_LANE_RATE, a test override of the menu's rate.
+		// CS_SIM_LANE_RATE overrides the menu's rate.
 		if (const auto value = Switches::Value("CS_SIM_LANE_RATE"); !value.empty()) {
 			a_rate = static_cast<std::uint32_t>(std::strtoul(std::string(value).c_str(), nullptr, 10));
 			static std::once_flag logged;
@@ -290,11 +287,6 @@ namespace Simulation::Lane
 		return Tail::g_joins.load(std::memory_order_acquire);
 	}
 
-	void JoinTail()
-	{
-		Tail::Join(Tail::JoinReason::Other);
-	}
-
 	void StepProperBegins() noexcept
 	{
 		int held = 1;
@@ -304,7 +296,6 @@ namespace Simulation::Lane
 		const auto s = Tail::g_gate.fetch_sub(1, std::memory_order_acq_rel) - 1;
 		if ((s & Tail::kOpen) && (s & Tail::kCountMask) == 0)
 			Tail::g_gate.notify_all();
-		Tail::g_stats.stepPauses.fetch_add(1, std::memory_order_relaxed);
 	}
 
 	void StepProperEnds() noexcept
@@ -357,14 +348,5 @@ namespace Simulation::Lane
 		tail["readWindowsWaited"] = Tail::g_stats.windowWaits.load();
 		tail["writersInsideAWindow"] = Tail::g_stats.windowBreaches.load();
 		return j.dump(1);
-	}
-
-	std::string StatsLine()
-	{
-		return fmt::format("[Lane] totals: {} passes, {} lane steps, {} main-only; {} lane call sites skipped, {} player parts skipped in the frame jobs, {} texture transform flips undone",
-				   g_totalPasses.load(), g_totalLane.load(), g_totalMainOnly.load(), g_skips.load(), g_chainSkips.load(), g_flipsUndone.load()) +
-		       (g_probing ? fmt::format("; hits: {} on the player, {} on others, {} by the player, {} by projectiles", g_hitProbe.onPlayer.load(), g_hitProbe.onNpcs.load(),
-								g_hitProbe.byPlayer.load(), g_hitProbe.byProjectile.load()) :
-							"");
 	}
 }

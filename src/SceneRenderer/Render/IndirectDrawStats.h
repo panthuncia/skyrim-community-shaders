@@ -132,7 +132,7 @@ namespace SceneRenderer
 		// GPU culling counters of one sampled view, read back a few frames after its epoch.
 		std::uint32_t cullDrawn = 0, cullRejected = 0, cullTested = 0;
 		// The sampled view's caster inputs and the ones dropped before culling, by reason.
-		std::uint32_t cullClass = 0, cullSunEntryOut = 0, cullMinRadius = 0, cullRootFading = 0, cullBelowTexels = 0, cullRowsLost = 0;
+		std::uint32_t cullClass = 0, cullSunEntryOut = 0, cullMinRadius = 0, cullRootFading = 0, cullRowsLost = 0;
 		std::uint32_t cullSampledView = ~0u, cullSampledMode = 0;
 		// Casters per render mode at the last epoch, and set members a mode could not draw. The latter is a defect.
 		std::array<std::uint32_t, 3> casters{};

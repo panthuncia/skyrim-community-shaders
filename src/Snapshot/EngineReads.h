@@ -11,8 +11,8 @@
 * a live read, which native's frame should not make. The counters are always on: one relaxed atomic
 * add per read, on a site object each call site owns. CS_SNAPSHOT_DETECT=1 logs the table at exit and at each load.
 *
-* Development builds also check a live read against the thread that makes it while native's render thread runs (Site::Misplaced), log
-* each site once ("[Snapshot] misplaced engine read") and list the sites in the test report (misplaced_reads).
+* Development builds also check a live read against the thread that makes it while native's render thread runs (Site::Misplaced) and
+* log each site once ("[Snapshot] misplaced engine read").
 */
 namespace Snapshot::EngineReads
 {
@@ -101,7 +101,7 @@ namespace Snapshot::EngineReads
 		std::atomic<std::uint64_t> half[kHalves]{};  // live reads outside the ImGui frame inside a RenderHalfScope in world frames (also counted in live)
 		std::atomic<std::uint64_t> frameStart{ 0 };  // live reads made inside a FrameStartScope (also counted in live)
 		std::atomic<bool> warned{ false };           // a live camera read in native's record half was logged
-		std::atomic<std::uint64_t> misplaced{ 0 };   // live reads that were Misplaced (development builds)
+		std::atomic<bool> misplaced{ false };        // a live read was Misplaced (development builds)
 		std::atomic<std::uint64_t> live[kThreads][kKinds]{};
 	};
 
@@ -169,7 +169,7 @@ namespace Snapshot::EngineReads
 	/** @brief Whether CS_SNAPSHOT_DETECT=1 asked for the detectors' tables. */
 	bool Logging();
 
-	/** @brief Logs the live-read table (under CS_SNAPSHOT_DETECT=1) and writes its summary to the test status. a_when names the moment. */
+	/** @brief Logs the live-read table (under CS_SNAPSHOT_DETECT=1). a_when names the moment. */
 	void Report(const char* a_when);
 }
 

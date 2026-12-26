@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstdint>
-#include <string_view>
 
 /**
 * @brief The Havok world split.
@@ -13,13 +12,12 @@
 * - the tail's step: in an overlapped lane step the Havok step leaves the lane pass's wait and heads the overlapped
 *   tail (Simulation::Lane). The step starts once the next main pass's player phase has ended, the main thread sleeps in the
 *   update-rate cap, or a join waits. The main thread's player phase and main tick never run beside the step proper: the step
-*   waits for them, and they wait for it (counted). Below 8 CPUs, outside native, and while a Havok plugin that is not checked
+*   waits for them, and they wait for it. Below 8 CPUs, outside native, and while a Havok plugin that is not checked
 *   is loaded (Compat::UncheckedHavokMods), no lane step is overlapped: each runs whole inside its pass. The last of these is
 *   not tested.
 *   Contact results written on the step's thread (the player's water state and underwater camera, collision damage and trap
 *   hits on the player, telekinesis contacts) reach game code at the join, up to one lane period (16.7 ms at 60 Hz) later than
 *   without the lane.
-* Its counters (the step's length and parts, the input set, the waits) go to the log at each test mark and at exit.
 */
 namespace Simulation::Physics
 {
@@ -30,7 +28,7 @@ namespace Simulation::Physics
 	bool TailStepAllowed() noexcept;
 
 	/**
-	* @brief Main thread: the player phase of a pass begins. Waits while the tail's step runs (a front wait); while
+	* @brief Main thread: the player phase of a pass begins. Waits while the tail's step runs; while
 	* the phase runs no tail step starts.
 	*/
 	void FrontBegin() noexcept;
@@ -67,9 +65,9 @@ namespace Simulation::Physics
 
 	/**
 	* @brief Main thread: a plugin's main-thread work that uses the Havok world begins (Compat/Precision.h). Waits while the
-	* tail's step proper runs, and no step proper starts until PluginEnd. True if it holds the step off; a_waitedNs gets the wait.
+	* tail's step proper runs, and no step proper starts until PluginEnd. True if it holds the step off.
 	*/
-	bool PluginBegin(std::uint64_t& a_waitedNs) noexcept;
+	bool PluginBegin() noexcept;
 
 	/** @brief Main thread: ends a PluginBegin that returned true. */
 	void PluginEnd() noexcept;
@@ -78,14 +76,11 @@ namespace Simulation::Physics
 	void IdleBegin() noexcept;
 	void IdleEnd() noexcept;
 
-	/** @brief Waits until no step runs on another thread; true if it waited. The step's end wakes the waiter. Any thread. */
-	bool WaitStepEnd() noexcept;
-
-	/** @brief Inside a counted segment: the 10 s after a test mark, or from the start until the first mark. Any thread. */
-	bool InSegment() noexcept;
+	/** @brief Waits until no step runs on another thread. The step's end wakes the waiter. Any thread. */
+	void WaitStepEnd() noexcept;
 
 	/**
-	* @brief At plugin load, before Simulation::Lane::Install: the split's hooks and Simulation::PhysicsCost's. Fatal when a hook
+	* @brief At plugin load, before Simulation::Lane::Install: the split's hooks and Simulation::PhysicsLease's. Fatal when a hook
 	* cannot be installed.
 	*/
 	void Install();
@@ -99,7 +94,4 @@ namespace Simulation::Physics
 	 * the step's time inputs for the input set.
 	 */
 	void OnLaneStepTime() noexcept;
-
-	/** @brief Main thread, a test mark: logs the segment's counters and starts a new segment named a_label. */
-	void Mark(std::string_view a_label);
 }

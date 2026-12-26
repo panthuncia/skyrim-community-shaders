@@ -200,15 +200,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	 */
 	void EndThreadFrame();
 
-	/** @brief Test runner, any thread: the next present's overlays saved as a PNG at a_path. */
-	void RequestPresentedShot(std::filesystem::path a_path);
-
-	/**
-	 * @brief The present: serves a requested presented shot (a GPU wait, test runs only). There is no D3D11 back buffer, so it saves
-	 * the plugins' draws alone: the newest UI layer textures with the top overlay's over them.
-	 */
-	void ServePresentedShot();
-
 	/**
 	 * @brief A shader resource view a plugin binds, as its deferred context takes it: an engine view's
 	 * mirror view (null when it cannot be mirrored), and the mirror goes with the thread's list. Any thread.

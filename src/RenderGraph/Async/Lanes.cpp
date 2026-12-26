@@ -30,7 +30,6 @@ namespace RenderGraph::Frame
 			if (budget.hotThreads < 1 + framework.hotThreads)
 				logger::warn("[Scheduler] another plugin started the shared scheduler before CS connected: it counts {} hot threads, not {}", budget.hotThreads,
 					1 + framework.hotThreads);
-			// cs-test reads the CPU count from this line and checks it against the run's affinity.
 			logger::info(
 				"[Scheduler] oneTBB: {} CPUs, {} workers ({} hot threads); at once: {} frame-critical, {} preparation, {} background ({} while no world "
 				"frame renders) jobs; {} host threads for Skyrim's job lists, which also take preparation jobs (all but one); {} blocking threads",

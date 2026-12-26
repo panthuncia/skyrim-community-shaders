@@ -2,16 +2,14 @@
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <filesystem>
-#include <string_view>
 
-// "dclf:telemetry=<label>" runs BasicTelemetry sessions for a test run's phases.
+// The diagnostic capture's telemetry: one BasicTelemetry session over its frames.
 namespace DCLF::Diagnostics
 {
-	/**
-	 * @brief Ends the running phase, writes its files, and starts a phase named a_label. "off" starts none. The new phase writes its files
-	 * to a_directory, or to <log directory>/dclf-telemetry when it is empty. Present's thread.
-	 */
-	void TelemetryPhase(std::string_view a_label, const std::filesystem::path& a_directory = {});
-	/** @brief One Present to the next is one telemetry frame. Does nothing without a running phase. Present's thread. */
+	/** @brief Starts the session, whose files go to a_directory. Present's thread. */
+	void StartTelemetry(const std::filesystem::path& a_directory);
+	/** @brief Ends the session and writes its files. Does nothing without one. Present's thread. */
+	void StopTelemetry();
+	/** @brief One Present to the next is one telemetry frame. Does nothing without a session. Present's thread. */
 	void TelemetryFrame();
 }

@@ -19,7 +19,6 @@ namespace EngineZones
 #	include "Scheduling/EngineJobs.h"
 #	include "Snapshot/EngineReads.h"
 #	include "StallProbe.h"
-#	include "Testing/Testing.h"
 #	include "Utils/Clocks.h"
 #	include "Utils/EngineCalls.h"
 #	include "Utils/Runtime.h"
@@ -29,6 +28,7 @@ namespace EngineZones
 #	include <array>
 #	include <atomic>
 #	include <cstdint>
+#	include <cstdlib>
 #	include <cstring>
 #	include <deque>
 #	include <initializer_list>
@@ -902,11 +902,8 @@ namespace EngineZones
 
 	void Install()
 	{
-		::Testing::RegisterExitReport([] { ReportBoth("at exit"); });
-		::Testing::RegisterCommand("snapshot:detect", [](const std::string&, std::string&) {
-			ReportBoth("on demand");
-			return true;
-		});
+		if (Reads::Logging())
+			std::atexit([] { ReportBoth("at exit"); });
 		const bool zones = Switches::On("CS_ENGINE_ZONES");
 		const bool probe = StallProbe::On();
 		// The render detectors want every site; the stall probe alone only its timed ones.
@@ -1001,38 +998,23 @@ namespace EngineZones
 
 	void Report(const char* a_when)
 	{
-		const bool installed = g_installed.load(std::memory_order_acquire);
-		nlohmann::json perFrame = nlohmann::json::object();
+		if (!Reads::Logging())
+			return;
+		if (!g_installed.load(std::memory_order_acquire)) {
+			logger::info("[EngineZones] engine render calls {}: not counted ({})", a_when, *g_unsupported ? g_unsupported : "the call sites are not installed");
+			return;
+		}
 		std::string kinds;
 		for (std::uint32_t k = 0; k < Reads::kKinds; ++k) {
 			const auto& s = g_frameStats[k];
 			if (!s.frames)
 				continue;
 			const double avg = static_cast<double>(s.calls) / static_cast<double>(s.frames);
-			perFrame[kKindKeys[k]] = { { "frames", s.frames }, { "calls", s.calls }, { "per_frame", avg }, { "max", s.max }, { "frames_with_calls", s.withCalls } };
 			kinds += fmt::format("{}{} {:.1f} per frame (max {}, {} of {} frames with any)", kinds.empty() ? "" : "; ", kKindKeys[k], avg, s.max, s.withCalls, s.frames);
-		}
-		nlohmann::json sites = nlohmann::json::object();
-		for (std::size_t i = 0; installed && i < kCount; ++i) {
-			std::uint64_t total = 0;
-			for (const auto& count : g_entries[i])
-				total += count.load(std::memory_order_relaxed);
-			if (total)
-				sites[kSites[i].name] = { { "world", g_entries[i][kWorld].load(std::memory_order_relaxed) }, { "total", total }, { "render", CountsAsRender(kSites[i].role) }, { "role", RoleName(i) } };
-		}
-		::Testing::SetReport("engine_render", { { "mode", RenderGraph::Frame::Driver::ModeName() }, { "installed", installed }, { "unsupported", g_unsupported },
-												  { "sites_wrapped", g_wrappedCount.load(std::memory_order_relaxed) }, { "sites", kCount }, { "per_frame", perFrame },
-												  { "calls", std::move(sites) } });
-		if (!Reads::Logging())
-			return;
-		if (!installed) {
-			logger::info("[EngineZones] engine render calls {}: not counted ({})", a_when, *g_unsupported ? g_unsupported : "the call sites are not installed");
-			return;
 		}
 		const auto& world = g_frameStats[kWorld];
 		logger::info("[EngineZones] engine render calls {} ({}; {} of {} sites counted): {}", a_when, RenderGraph::Frame::Driver::ModeName(),
 			g_wrappedCount.load(std::memory_order_relaxed), kCount, kinds.empty() ? "no frames" : kinds);
-		// The line cs-test reads.
 		logger::info("[EngineZones] engine render calls per world frame: {:.1f}", world.frames ? static_cast<double>(world.calls) / static_cast<double>(world.frames) : 0.0);
 		const double worldFrames = static_cast<double>(std::max<std::uint64_t>(world.frames, 1));
 		for (std::size_t i = 0; i < kCount; ++i) {

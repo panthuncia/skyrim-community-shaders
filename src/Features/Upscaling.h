@@ -110,7 +110,7 @@ public:
 
 	/**
 	* @brief Returns whether presenting must be suspended: frame generation, the PCL markers and HDR's composite. True while the
-	* window is minimized, unfocused (unless CS_UPSCALE_UNFOCUSED=1), or being sized or moved. Once frames begin, this is the
+	* window is minimized, unfocused, or being sized or moved. Once frames begin, this is the
 	* answer LatchWindowState took at the current frame's Begin, so every reader in one frame agrees. Before that it reads the
 	* window now.
 	*/

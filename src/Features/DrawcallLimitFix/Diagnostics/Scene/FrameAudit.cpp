@@ -1,5 +1,5 @@
 // The frame audit: the installed tables and the frame's placement rows against the engine now. A frame that draws the wrong scene
-// tells from it whether the tables (stale buffers) or the rows (stale transforms) are wrong. Diagnostics only, at cs-test's shots.
+// tells from it whether the tables (stale buffers) or the rows (stale transforms) are wrong. The diagnostic capture runs it.
 #include "FrameAudit.h"
 #include "Snapshot/EngineReads.h"
 

@@ -149,7 +149,7 @@ namespace DCLF::CaptureSections
 			void Begin(Context& a_context) override
 			{
 				on = true;
-				Diagnostics::TelemetryPhase("capture", a_context.Folder("telemetry"));
+				Diagnostics::StartTelemetry(a_context.Folder("telemetry"));
 			}
 			void End(Context&) override { Stop(); }
 			void Cancel() override { Stop(); }
@@ -159,7 +159,7 @@ namespace DCLF::CaptureSections
 			void Stop()
 			{
 				if (std::exchange(on, false))
-					Diagnostics::TelemetryPhase("off");
+					Diagnostics::StopTelemetry();
 			}
 			bool on = false;
 		};

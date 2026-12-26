@@ -39,7 +39,7 @@ Effects11::Effects11()
 
 void Effects11::NoteSettingsWrite()
 {
-	// Writers come from the render, menu and cs-test threads. Under the lock the last write is of the newest settings.
+	// Writers come from the render and menu threads. Under the lock the last write is of the newest settings.
 	static std::mutex s_mutex;
 	const std::lock_guard lock(s_mutex);
 	auto& settingManager = SettingManager::GetSingleton();
