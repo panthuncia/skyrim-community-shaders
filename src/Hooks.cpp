@@ -76,7 +76,6 @@
 #include "EnginePorts/Bink/Bink.h"
 #include "EnginePorts/LoadingScreen/LoadingScreen.h"
 #include "EnginePorts/Buffers/EngineBuffers.h"
-#include "EnginePorts/Scaleform/Scaleform.h"
 #include "EnginePorts/TonemapAnchor.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Utils/ImportCallSites.h"
@@ -1245,25 +1244,6 @@ namespace Hooks
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 
-	// Upload per-frame shared data, then disable scene TAA for the duration of the menu interface render.
-	struct MenuManagerDrawInterfaceStart
-	{
-		static void thunk(int64_t a1)
-		{
-			// Loading screens can render the UI without a world or shadow pass.
-			globals::state->DispatchSceneTransitions();
-			// Native: CS's UI point turns it off around the UI's replay (Scaleform::ReplaySnapshotUi).
-			if (RenderGraph::Engine::Scaleform::OwnsUiPoint())
-				return func(a1);
-			const bool temporal = Util::GetTemporal();
-			globals::state->UpdateSharedData(false);
-			Util::SetTemporal(false);
-			func(a1);
-			Util::SetTemporal(temporal);
-		}
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
-
 	struct CreateRenderTarget_Main
 	{
 		static void thunk(RE::BSGraphics::Renderer* This, RE::RENDER_TARGETS::RENDER_TARGET a_target, RE::BSGraphics::RenderTargetProperties* a_properties)
@@ -1599,10 +1579,6 @@ namespace Hooks
 		stl::detour_thunk<WeatherExtensions::Sky_SetDirectionalAmbientColors>(REL::RelocationID(98989, 105643));
 		NativeHooks::Reached<WeatherExtensions::Precipitation_Restore>("a weather with rain or snow");
 		NativeHooks::Reached<WeatherExtensions::Sky_UpdateColors, WeatherExtensions::Sky_UpdateWeather, WeatherExtensions::Sky_SetDirectionalAmbientColors>("a cell with a sky");
-
-		logger::info("Hooking MenuManager::DrawInterfaceStart for menu TAA");
-		stl::detour_thunk<MenuManagerDrawInterfaceStart>(REL::RelocationID(79947, 82084));
-		NativeHooks::ReplacedBy<MenuManagerDrawInterfaceStart>("the interface point (Scaleform::ReplaySnapshotUi)");
 
 		logger::info("Hooking BSGrassShaderProperty's constructor");
 		stl::write_thunk_call<GrassExtensions::BSGrassShaderProperty_ctor>(REL::RelocationID(15214, 15383).address() + Util::VersionedRelocation::Select(0x45B, 0x4F5, 0x4FD));

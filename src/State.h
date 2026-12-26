@@ -71,8 +71,6 @@ public:
 	 * (a_shadowMap, its t4) take them now. Drawcall Limit Fix's shadow mask family calls it for each. Render thread.
 	 */
 	void OnShadowMaskDraw(ID3D11ShaderResourceView* a_shadowMap);
-	/** @brief Drain transitions before the frame's first rendering pass. */
-	void DispatchSceneTransitions();
 	/**
 	 * @brief The render frame's end, after its Present: feature resets, menu state, the render frame counter (frameCount).
 	 * Game time is not here: it is the adopted snapshot's (Timer).
@@ -651,9 +649,6 @@ public:
 	}
 
 private:
-	Util::FrameChecker sceneTransitionFrame;
-	bool dispatchedLoading = false;  ///< the loading menu state features were last told
-
 	/// The code's defaults, captured on the first load; the bottom settings layer.
 	nlohmann::json defaultSettings;
 	/// Per feature (keyed by GetName()): defaults with the enabled Baseline packs applied. The user's

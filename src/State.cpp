@@ -113,18 +113,6 @@ namespace
 	}
 }
 
-void State::DispatchSceneTransitions()
-{
-	// Never invalidate caches between shadow and world passes in one frame.
-	if (!sceneTransitionFrame.IsNewFrame(frameCount) || isLoadingMenuOpen == dispatchedLoading)
-		return;
-
-	// The adopted snapshot's menu state, so the transition falls on the frame that draws it.
-	dispatchedLoading = isLoadingMenuOpen;
-	logger::debug("Dispatching loading menu {} on frame {}", dispatchedLoading ? "open" : "close", frameCount);
-	Feature::ForEachLoadedFeature("OnSceneTransitionReset", [this](Feature* feature) { feature->OnSceneTransitionReset(dispatchedLoading); });
-}
-
 void State::UpdateSkyShaderPermutation(std::uint32_t a_skyObjectType, const void* a_geometry)
 {
 	using SkyObject = RE::BSSkyShaderProperty::SkyObject;

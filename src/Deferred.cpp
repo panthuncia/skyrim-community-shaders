@@ -857,7 +857,6 @@ void Deferred::Hooks::Main_RenderShadowMaps::thunk()
 	if (PluginsOnly::active)
 		return;
 	NativeHooks::Fired<Main_RenderShadowMaps>();
-	globals::state->DispatchSceneTransitions();
 	Feature::ForEachLoadedFeature("PreShadowMaps", [](Feature* feature) { feature->PreShadowMaps(); }, true, &Feature::WantsPreShadowMapsHook);
 	std::optional<GpuFrameTimer::Section> gpuSection("Shadow maps");
 	// DCLF's pre-hook: the scene graph and the main culling are final here, the shadow views are drawn
@@ -885,7 +884,6 @@ void Deferred::Hooks::Main_RenderWorld::thunk(bool a1)
 	NativeHooks::Fired<Main_RenderWorld>();
 	std::optional<GpuFrameTimer::Section> gpuSection("World: setup");
 	auto* const state = globals::state;
-	state->DispatchSceneTransitions();
 	state->permutationData.ExtraShaderDescriptor |= static_cast<uint32_t>(State::ExtraShaderDescriptors::InWorld);
 	state->inWorld = true;
 	// Native drives Main::RenderWorld's work itself; the engine's function is not entered.

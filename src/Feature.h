@@ -261,9 +261,6 @@ public:
 	 */
 	virtual bool ShouldSkipRenderPass(const RE::BSRenderPass* /*a_pass*/) { return false; }
 
-	/** @brief Receives loading menu edges in order on the render thread. */
-	virtual void OnSceneTransitionReset(bool /*opening*/) {}
-
 	/**
 	 * @brief Called during disk-cache shader loading to generate additional shader permutations.
 	 *
