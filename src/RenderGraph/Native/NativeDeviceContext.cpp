@@ -1062,7 +1062,7 @@ namespace RenderGraph::Engine::Native
 					}
 					(void)g_device->Rhi().CreateUnorderedAccessView({ a_descriptors.uavShaderVisible.heap, first + mip }, scratchHandle, desc);
 				}
-				a_list.BindLayout(program->layout->GetHandle());
+				a_list.BindLayout(program->CurrentLayout());
 				a_list.BindPipeline(program->CurrentPipeline());
 				for (uint32_t mip = 1; mip < mips; ++mip) {
 					// The previous dispatch wrote this one's source.

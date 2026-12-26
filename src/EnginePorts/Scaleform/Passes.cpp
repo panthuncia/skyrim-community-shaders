@@ -622,7 +622,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 					if (!command.program || !command.program->drawSignature)
 						continue;
 					if (command.program != bound) {
-						commands.BindLayout(command.program->layout->GetHandle());
+						commands.BindLayout(command.program->Layout(a_recording));
 						commands.BindPipeline(command.program->Pipeline(a_recording));
 						bound = command.program;
 					}

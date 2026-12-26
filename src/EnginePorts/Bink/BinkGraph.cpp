@@ -344,7 +344,7 @@ namespace RenderGraph::Engine::Bink::Graph
 
 					commands.BeginPass(begin);
 					commands.SetPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
-					commands.BindLayout(frame->program->layout->GetHandle());
+					commands.BindLayout(frame->program->Layout(a_recording));
 					commands.BindPipeline(frame->program->Pipeline(a_recording));
 					for (const auto index : chunk) {
 						const auto& tile = frame->movie->tiles[index];

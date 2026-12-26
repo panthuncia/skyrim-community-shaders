@@ -142,7 +142,7 @@ namespace SceneRenderer
 					viewed.visibilityIndex = a_recording.Index(a_bindings.visibility);
 					viewed.poolFirstsIndex = a_recording.Index(a_bindings.poolFirsts);
 					auto& commands = a_recording.Commands();
-					commands.BindLayout(a_prepared.program->layout->GetHandle());
+					commands.BindLayout(a_prepared.program->Layout(a_recording));
 					commands.BindPipeline(a_prepared.program->Pipeline(a_recording));
 					viewed.bucketCountsIndex = a_recording.Index(a_bindings.bucketCounts);
 					if (a_bindings.objectGates.layout)

@@ -81,7 +81,7 @@ namespace GpuLoadPass
 				LoadConstants constants{};
 				constants.outputIndex = a_recording.Index(a_bindings.output);
 				auto& commands = a_recording.Commands();
-				commands.BindLayout(a_frame.program->layout->GetHandle());
+				commands.BindLayout(a_frame.program->Layout(a_recording));
 				commands.BindPipeline(a_frame.program->Pipeline(a_recording));
 				commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, kConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
 				commands.Dispatch(a_frame.groups, 4, 1);

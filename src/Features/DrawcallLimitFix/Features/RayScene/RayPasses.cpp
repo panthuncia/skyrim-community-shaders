@@ -152,7 +152,7 @@ namespace DCLF::Features::RayScene
 				// function records the whole pass, and neither push constants nor barriers change what is bound.
 				auto& commands = a_recording.Commands();
 				const auto& program = *a_frame.state->deform;
-				commands.BindLayout(program.layout->GetHandle());
+				commands.BindLayout(program.Layout(a_recording));
 				commands.BindPipeline(program.Pipeline(a_recording));
 				const auto dispatch = [&](const DeformJob& a_job) {
 					commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, sizeof(a_job) / 4, reinterpret_cast<const std::uint32_t*>(&a_job));

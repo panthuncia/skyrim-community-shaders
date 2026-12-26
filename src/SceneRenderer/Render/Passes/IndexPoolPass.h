@@ -71,7 +71,7 @@ namespace SceneRenderer::Draws
 			constants.latchOffset = static_cast<std::uint32_t>(offset);
 			auto& commands = a_recording.Commands();
 			const auto& program = *a_prepared.pool->program;
-			commands.BindLayout(program.layout->GetHandle());
+			commands.BindLayout(program.Layout(a_recording));
 			commands.BindPipeline(program.Pipeline(a_recording));
 			commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, kIndexPoolConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
 			commands.ExecuteIndirect(a_prepared.pool->dispatchSignature->GetHandle(), region.buffer->GetAPIResource().GetHandle(), offset, {}, 0, 1);
