@@ -100,7 +100,6 @@ namespace SwitchRegistry
 		{ .name = "CS_GPU_COUNTERS_SAMPLES", .description = "that capture's samples (default 3)" },
 		{ .name = "CS_GPU_COUNTERS_START_FRAME", .description = "the frame that capture starts at" },
 		{ .name = "CS_GPU_EVENT_TIMERS", .description = "<frames>: the GPU event timers on, their counts logged every that many frames" },
-		{ .name = "CS_GPU_LOAD", .kind = Kind::Test, .description = "<groups>: a synthetic GPU load of that many groups each frame, a graph pass at the Present anchor (GpuLoadPass)" },
 		{ .name = "CS_GRASS_COLLISION_STATS", .kind = Kind::Diagnostic, .description = "1: every 120 frames, the frame's collider and collision-shape counts and the path that ran them ([GRASS COLLISION])" },
 		{ .name = "CS_HANG_WATCHDOG", .description = "seconds without progress before the hang watchdog writes its report (default 15)" },
 		{ .name = "CS_HAVOK_TIMING", .kind = Kind::Diagnostic, .description = "1: the ragdoll loop's timings in the [Physics] segment tables, for baselines" },
