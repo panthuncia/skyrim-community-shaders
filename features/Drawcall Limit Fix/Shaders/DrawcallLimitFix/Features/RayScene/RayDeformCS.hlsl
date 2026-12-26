@@ -5,7 +5,6 @@
 // A tree's vertices sway as Lighting.hlsl's GetTreeShiftVector has them, before the bones. LOD land is lowered around the loaded cells
 // as LodLandscape.hlsli does it.
 //
-// Only the native path has ray queries, so this shader builds with DXC alone.
 
 #define DCLF_PULLED_VERTICES
 #define SKINNED_OBJECT_PALETTES

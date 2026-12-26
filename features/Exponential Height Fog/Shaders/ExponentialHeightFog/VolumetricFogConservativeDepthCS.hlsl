@@ -1,5 +1,5 @@
-// Dual-target (Common/OrgResources.hlsli). Under ORG the shared constant buffers and SharedData's depth are
-// heap reads through the push block (ORG_SHARED_CONSTANTS, ORG_HEADER_RESOURCES).
+// The shared constant buffers and SharedData's depth are heap reads through the push block
+// (ORG_SHARED_CONSTANTS, ORG_HEADER_RESOURCES).
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES
 #include "Common/OrgResources.hlsli"
@@ -23,9 +23,8 @@ void GetCellDepthCoords(uint2 cellID, out int2 minCoord, out int2 maxCoord)
 	float2 eyeUVMin = saturate(volumeUVMin);
 	float2 eyeUVMax = saturate(volumeUVMax);
 
-	// The volume spans the whole view, while the depth buffer occupies the active
-	// dynamic-resolution region. Include every depth pixel touched by this froxel.
-	float2 renderSize = SharedData::BufferDim.xy * FrameBuffer::DynamicResolutionParams1.xy;
+	// The volume spans the whole view, as the depth buffer does. Include every depth pixel touched by this froxel.
+	float2 renderSize = SharedData::BufferDim.xy;
 	float2 sampleCoordMin = min(eyeUVMin, eyeUVMax) * renderSize;
 	float2 sampleCoordMax = max(eyeUVMin, eyeUVMax) * renderSize;
 

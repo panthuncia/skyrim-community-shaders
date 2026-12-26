@@ -1,37 +1,26 @@
 // Extended Materials terrain RVT feedback: one thread per 8x8 block of the scene depth buffer marks the
 // pages (TerrainVT address space) the block's pixel footprint needs.
 //
-// t0: scene depth. u0: requests, 32-bit words (a byte-address buffer in D3D11, a uint structured buffer in the
-// graph build), cleared each frame:
+// TexDepth: scene depth. Requests: 32-bit words, cleared each frame:
 //   byte 0       header: cameraPageX of mip 0, cameraPageY of mip 0, 0, 0, then counts of blocks: all with a page to ask for,
 //                those without any resident page, those that show a coarser page than they ask for, 0
 //   byte 32      the view, as floats: the camera's position, its forward direction, the length of the view-projection's first row
 //                (the zoom), 0
 //   byte 64      per mip m (512 bytes each): one bit per wrapped page (p & 63), bit = y * 64 + x
-//   byte 6208    per mip m: the absolute window origin int2 the bits assume, floor(camera / side_m) - 32.
-// Each request also sets the same page at mip + 2 (clamped), so a coarse fallback streams in first, and the coarser
-// page TerrainVT::Sample shows until those are baked (t23, the page table), so the LRU never evicts a page on screen.
-// Constant buffer: FrameBuffer::PerFrame (b12).
-// Dual-target (Common/OrgResources.hlsli): the graph build (C++: ORGTerrainVT) reads the frame buffer and the page table from
-// the heap, and clears the requests with ClearRequests first.
+// byte 6208 per mip m: the absolute window origin int2 the bits assume, floor(camera / side_m) - 32. Each request also sets
+// the same page at mip + 2 (clamped), so a coarse fallback streams in first, and the coarser page TerrainVT::Sample shows
+// until those are baked (TerrainVTPageTable), so the LRU never evicts a page on screen. ORGTerrainVT clears the requests
+// with ClearRequests first.
 
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES
 #include "Common/OrgResources.hlsli"
 
-#if defined(CS_ORG_BINDLESS)
-#	define FEEDBACK_RESOURCES(X)                                \
-		X(SHARED, ConstantBuffer, Shared, 0)                     \
-		X(SRV, Texture2D<float>, TexDepth, 0)                    \
-		X(UAV, RWStructuredBuffer<uint>, Requests, 0)            \
-		X(EXTERN, Texture2DArray<uint>, TerrainVTPageTable, 23)
-#else
-#	define FEEDBACK_RESOURCES(X)                                \
-		X(SHARED, ConstantBuffer, Shared, 0)                     \
-		X(SRV, Texture2D<float>, TexDepth, 0)                    \
-		X(UAV, RWByteAddressBuffer, Requests, 0)                 \
-		X(EXTERN, Texture2DArray<uint>, TerrainVTPageTable, 23)
-#endif
+#define FEEDBACK_RESOURCES(X)                     \
+	X(SHARED, ConstantBuffer, Shared, 0)          \
+	X(SRV, Texture2D<float>, TexDepth, 0)         \
+	X(UAV, RWStructuredBuffer<uint>, Requests, 0) \
+	X(EXTERN, Texture2DArray<uint>, TerrainVTPageTable, 23)
 // Header resources this shader never reads.
 #define FEEDBACK_UNREAD(X)                                 \
 	X(UNREAD, Texture2DArray<float4>, TerrainVTPool, 32)   \
@@ -56,34 +45,22 @@ FEEDBACK_RESOURCES(ORG_RESOURCE)
 // Word access by byte offset, so the layout above reads the same on both targets.
 void StoreWord(uint offset, uint value)
 {
-#if defined(CS_ORG_BINDLESS)
 	Requests[offset >> 2] = value;
-#else
-	Requests.Store(offset, value);
-#endif
 }
 
 void OrWord(uint offset, uint value)
 {
-#if defined(CS_ORG_BINDLESS)
 	InterlockedOr(Requests[offset >> 2], value);
-#else
-	Requests.InterlockedOr(offset, value);
-#endif
 }
 
 void CountBlock(uint offset)
 {
-#if defined(CS_ORG_BINDLESS)
 	InterlockedAdd(Requests[offset >> 2], 1u);
-#else
-	Requests.InterlockedAdd(offset, 1u);
-#endif
 }
 
 float3 ReconstructWorld(uint2 pixel, uint2 size, float depth)
 {
-	const float2 uv = FrameBuffer::GetDynamicResolutionUnadjustedScreenPosition((float2(pixel) + 0.5) / float2(size));
+	const float2 uv = (float2(pixel) + 0.5) / float2(size);
 	const float4 position = mul(FrameBuffer::CameraViewProjInverse, float4(uv * float2(2, -2) + float2(-1, 1), depth, 1));
 	return position.xyz / position.w;
 }
@@ -137,9 +114,8 @@ void Request(float2 worldXY, uint mip)
 
 	uint2 size;
 	TexDepth.GetDimensions(size.x, size.y);
-	const uint2 activeSize = uint2(clamp(float2(size) * FrameBuffer::DynamicResolutionParams1.xy, 1.0, float2(size)));
 	const uint2 pixel = dispatchID.xy * 8 + 4;
-	if (any(pixel + 1 >= activeSize))
+	if (any(pixel + 1 >= size))
 		return;
 
 	const float depth = TexDepth[pixel];

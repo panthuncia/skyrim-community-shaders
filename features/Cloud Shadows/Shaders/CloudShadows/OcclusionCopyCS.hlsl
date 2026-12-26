@@ -1,8 +1,8 @@
 #include "Common/OrgResources.hlsli"
 
 // Cloud Shadows' occlusion copy on the render graph (src/Features/CloudShadows/ORGCloudShadows.cpp): one mip of the last cloud
-// layer's six faces into the occlusion cubemap. A group's z is its face. Only the ORG path builds it: D3D11 copies the whole
-// cubemap with CopyResource. A dispatch through the client's run gate, so a run that does not copy dispatches no groups.
+// layer's six faces into the occlusion cubemap. A group's z is its face. A dispatch through the client's run gate, so a run
+// that does not copy dispatches no groups.
 #define OCCLUSION_COPY_RESOURCES(X)               \
 	X(SRV, Texture2DArray<float>, Face0, 0)       \
 	X(SRV, Texture2DArray<float>, Face1, 1)       \

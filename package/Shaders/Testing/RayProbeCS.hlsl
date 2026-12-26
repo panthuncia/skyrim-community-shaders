@@ -1,6 +1,5 @@
 // The ray scene's probe (Testing/RayProbe.cpp): a camera ray through the centre pixel of every 8x8 tile, and a count of those that hit.
 //
-// Only the native path has ray queries, so this shader builds with DXC alone.
 
 #include "Common/RayScene.hlsli"
 

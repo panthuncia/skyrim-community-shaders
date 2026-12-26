@@ -1,9 +1,8 @@
-// Aerial perspective and the cloud composite on opaque pixels, as the D3D11 deferred composite applies them under
-// PHYSICAL_SKY (DeferredCompositeCS.hlsl). The render graph's composite is built without PHYSICAL_SKY, because its push
-// block has no room for these inputs. So this pass runs right after it (ORGPhysicalSky, cs.physical-sky.composite),
-// reads kMAIN, applies the same code and writes it back.
-// Dual-target in form only: D3D11 keeps the composite's own path. The ORG pass gives every handle. ViewAtmosphere's
-// medium stays out (no VIEW_ATMOSPHERE_ORG_HANDLES), so ViewAtmosphere::Enabled() is false here.
+// Aerial perspective and the cloud composite on opaque pixels, as DeferredCompositeCS.hlsl applies them under
+// PHYSICAL_SKY. The composite is built without PHYSICAL_SKY, because its push block has no room for these inputs. So
+// this pass runs right after it (ORGPhysicalSky, cs.physical-sky.composite), reads kMAIN, applies the same code and
+// writes it back. ViewAtmosphere's medium stays out (no VIEW_ATMOSPHERE_ORG_HANDLES), so ViewAtmosphere::Enabled()
+// is false here.
 #ifndef COMPUTESHADER
 #	define COMPUTESHADER
 #endif
@@ -52,9 +51,8 @@ APPLY_AP_RESOURCES(ORG_RESOURCE)
 	if (any(dispatchID.xy >= uint2(SharedData::BufferDim.xy)))
 		return;
 
-	// As DeferredCompositeCS.hlsl. The depth is zero where the D3D11 composite binds none (no Dynamic Cubemaps).
+	// As DeferredCompositeCS.hlsl. The depth is zero without Dynamic Cubemaps.
 	float2 uv = float2(dispatchID.xy + 0.5) * SharedData::BufferDim.zw;
-	uv *= FrameBuffer::DynamicResolutionParams2.xy;
 	const float depth = SceneDepth[dispatchID.xy];
 
 	// The work sits inside the test, with no early return behind it (AMD RDNA2).

@@ -1,7 +1,5 @@
 // Scaleform GFx 3.3's filter pixel shaders (GRendererD3D1x, the exe's PS-B table), transcribed from the HLSL source the exe
-// embeds: blurs, drop shadows, glows and bevels (DrawBlurRect) and the colour
-// matrix (DrawColorMatrixRect). FXC builds each variant as the game's own: the same constants, resources and instructions as
-// the embedded source compiled by FXC.
+// embeds: blurs, drop shadows, glows and bevels (DrawBlurRect) and the colour matrix (DrawColorMatrixRect).
 //
 // FILTER, one per distinct embedded source (in the exe's order), and the PS-B slots that use it:
 //    1 inner shadow (slot 1)             2 inner highlight (2, 6)          3 inner shadow knockout (5)
@@ -13,8 +11,8 @@
 //   23 colour matrix (25)                24 colour matrix, multiply (26)
 // "Highlight" sums the alpha at +offset into a and at -offset into r: a bevel's two sides.
 //
-// The ORG build (CS_ORG_BINDLESS) reads the constants from the staging buffer and the textures and samplers from the
-// descriptor heaps (Scaleform/Filter.hlsli).
+// It reads the constants from the staging buffer and the textures and samplers from the descriptor heaps
+// (Scaleform/Filter.hlsli).
 
 #ifndef FILTER
 #	define FILTER 1
@@ -101,11 +99,9 @@
 #endif
 #define FILTER_MULTIPLY (FILTER == 4 || FILTER == 5 || FILTER == 6 || (FILTER >= 11 && FILTER <= 14) || FILTER == 17 || FILTER == 18 || FILTER == 20 || FILTER == 22 || FILTER == 24)
 
-#if defined(CS_ORG_BINDLESS)
+#include "Scaleform/Filter.hlsli"
 
-#	include "Scaleform/Filter.hlsli"
-
-#	if FILTER_CB == CB_A
+#if FILTER_CB == CB_A
 struct ScaleformFilterConstants
 {
 	float4 cxadd;
@@ -118,7 +114,7 @@ struct ScaleformFilterConstants
 	float2 srctexscale;
 	float2 texscale;
 };
-#	elif FILTER_CB == CB_B
+#elif FILTER_CB == CB_B
 struct ScaleformFilterConstants
 {
 	float4 cxadd;
@@ -129,7 +125,7 @@ struct ScaleformFilterConstants
 	float4 scolor;
 	float2 texscale;
 };
-#	elif FILTER_CB == CB_C
+#elif FILTER_CB == CB_C
 struct ScaleformFilterConstants
 {
 	float4 cxadd;
@@ -137,89 +133,37 @@ struct ScaleformFilterConstants
 	float4 fsize;
 	float2 texscale;
 };
-#	else
+#else
 struct ScaleformFilterConstants
 {
 	float4 cxadd;
 	float4 cxmulRows[4];  // the column-major float4x4's memory rows
 };
-#	endif
+#endif
 static ScaleformFilterConstants FilterConstants = FilterGeometry.Load<ScaleformFilterConstants>(FilterConstantsOffset);
 static float4 cxadd = FilterConstants.cxadd;
-#	if FILTER_CB == CB_D
+#if FILTER_CB == CB_D
 // Each memory row of a column-major matrix is a column: the matrix whose columns they are.
 static float4x4 cxmul = transpose(float4x4(FilterConstants.cxmulRows[0], FilterConstants.cxmulRows[1], FilterConstants.cxmulRows[2], FilterConstants.cxmulRows[3]));
-#	else
+#else
 static float4 cxmul = FilterConstants.cxmul;
 static float4 fsize = FilterConstants.fsize;
 static float2 texscale = FilterConstants.texscale;
-#	endif
-#	if FILTER_CB == CB_A || FILTER_CB == CB_B
+#endif
+#if FILTER_CB == CB_A || FILTER_CB == CB_B
 static float2 offset = FilterConstants.offset;
 static float4 scolor = FilterConstants.scolor;
-#	endif
-#	if FILTER_CB == CB_A
+#endif
+#if FILTER_CB == CB_A
 static float4 scolor2 = FilterConstants.scolor2;
 static float2 srctexscale = FilterConstants.srctexscale;
 static Texture2D srctex = ResourceDescriptorHeap[FilterSourceIndex];
 static SamplerState srctex_s = SamplerDescriptorHeap[FilterSampler0Index];
 static Texture2D tex = ResourceDescriptorHeap[FilterSecondIndex];
 static SamplerState tex_s = SamplerDescriptorHeap[FilterSampler1Index];
-#	else
+#else
 static Texture2D tex = ResourceDescriptorHeap[FilterSourceIndex];
 static SamplerState tex_s = SamplerDescriptorHeap[FilterSampler0Index];
-#	endif
-
-#else
-
-#	if FILTER_CB == CB_A
-cbuffer PSConstants
-{
-	float4 cxadd;
-	float4 cxmul;
-	float4 fsize;
-	float2 offset;
-	float4 scolor;
-	float4 scolor2;
-	float2 srctexscale;
-	float2 texscale;
-}
-Texture2D srctex : register(t0);
-sampler srctex_s : register(s0);
-Texture2D tex : register(t1);
-sampler tex_s : register(s1);
-#	elif FILTER_CB == CB_B
-cbuffer PSConstants
-{
-	float4 cxadd;
-	float4 cxmul;
-	float4 fsize;
-	float2 offset;
-	float4 scolor;
-	float2 texscale;
-}
-Texture2D tex : register(t0);
-sampler tex_s : register(s0);
-#	elif FILTER_CB == CB_C
-cbuffer PSConstants
-{
-	float4 cxadd;
-	float4 cxmul;
-	float4 fsize;
-	float2 texscale;
-}
-Texture2D tex : register(t0);
-sampler tex_s : register(s0);
-#	else
-cbuffer PSConstants
-{
-	float4 cxadd;
-	float4x4 cxmul;
-}
-Texture2D tex : register(t0);
-sampler tex_s : register(s0);
-#	endif
-
 #endif
 
 /** @brief The variant's colour: the embedded source's statements, with its input as the parameter. */
@@ -283,15 +227,7 @@ float4 FilterColor(float2 tc)
 	return fcolor;
 }
 
-#if defined(CS_ORG_BINDLESS)
 float4 main(ScaleformFilterVaryings input) : SV_Target
 {
 	return FilterColor(input.tc);
 }
-#else
-void main(float2 tc : TEXCOORD0,
-	out float4 fcolor : SV_Target)
-{
-	fcolor = FilterColor(tc);
-}
-#endif

@@ -21,7 +21,6 @@
 // The mip of a legacy layer's height: its own height map when it has one, else its colour's alpha.
 float GetTerrainLayerMipLevel(float2 coords, bool hasHeightMap, Texture2D<float4> heightMap, Texture2D<float4> color)
 {
-	// One return: FXC reads an early return inside a [branch] as a possibly uninitialized result (X4000).
 	float mipLevel;
 	[branch] if (hasHeightMap) mipLevel = GetMipLevel(coords, heightMap);
 	else mipLevel = GetMipLevel(coords, color);
@@ -276,7 +275,6 @@ void ProcessTerrainHeightWeights(TerrainHeightBlend blend, float heights[EM_TERR
 // Terrain Helper displacement map when the permutation has it, else the color map's alpha.
 #if defined(TRUE_PBR)
 
-// Pass fully scoped PBR::TerrainFlags; FXC does not expand macros inside `::`.
 #	define EM_TERRAIN_LAYER_SCALAR(N, TILEFLAG, TEX, WGT)                                                                     \
 		[branch] if ((PBRFlags & (TILEFLAG)) != 0 && (WGT) > 0.01 && (WGT) * params[N].HeightScale >= layerGateThreshold)      \
 		{                                                                                                                      \
@@ -343,7 +341,6 @@ float GetTerrainHeightPrepared(float screenNoise, PS_INPUT input, float2 coords,
 	out float weights[EM_TERRAIN_LAYERS])
 {
 	float layerGateThreshold = blend.layerGateThreshold;
-	// A loop: with an initializer, fxc fails to converge in some permutations without the virtual texture.
 	float heights[EM_TERRAIN_LAYERS];
 	[unroll] for (uint i = 0; i < EM_TERRAIN_LAYERS; i++)
 		heights[i] = 0.0;
@@ -370,7 +367,7 @@ float GetTerrainHeight(float screenNoise, PS_INPUT input, float2 coords, float m
 #undef EM_TERRAIN_FOREACH_LAYER
 
 /// The march's height units: normalized height = raw blended height * heightNorm + 0.5, and
-/// maxHeight UV of parallax per normalized unit (0.1 per raw unit on both paths).
+/// maxHeight UV of parallax per normalized unit (0.1 per raw unit).
 struct TerrainHeightUnits
 {
 	float scale;
@@ -590,7 +587,7 @@ float TerrainParallaxSoftShadow(PS_INPUT input, float2 coords, float mipLevels[E
 	ray.footprint = min(TerrainParallaxTexel() * rcp(max(length(wRise), 1e-6)), ParallaxShadowMaxFootprint);
 	const uint taps = min(iterations, (uint)max(2.0, ceil(ray.riseMax * length(wRise) * rcp(TerrainParallaxTexel() * TerrainTraceStride))));
 	float visibility = 1.0;
-#if defined(EM_TERRAIN_VT_LAND)  // without the height layer terrainParallax.valid is false and fxc flags the dead loop
+#if defined(EM_TERRAIN_VT_LAND)  // without the height layer terrainParallax.valid is false
 	// Two taps per iteration, fetched together; a tap past `taps` counts as lit.
 	[loop] for (uint k = 0; terrainParallax.valid && ray.riseMax > 1e-4 && k < taps; k += 2)
 	{
@@ -609,7 +606,6 @@ float TerrainParallaxSoftShadow(PS_INPUT input, float2 coords, float mipLevels[E
 /// Point-light landscape shadow: runs once per light, so it gets the point-light cell budget.
 float GetParallaxSoftShadowMultiplierTerrain(PS_INPUT input, float2 coords, float mipLevels[EM_TERRAIN_LAYERS], float3 L, float sh0, float quality, float noise, DisplacementParams params[EM_TERRAIN_LAYERS], StochasticOffsets sharedOffset)
 {
-	// One return: fxc reports an early return here as an uninitialized variable (X4000).
 	float shadow = 1.0;
 	if (quality > 0.0)
 		shadow = TerrainParallaxSoftShadow(input, coords, mipLevels, L, sh0, ParallaxShadowIterations(quality * ParallaxPointShadowQualityScale), noise, params, sharedOffset);
@@ -622,7 +618,6 @@ static const uint TerrainShadowTaps = 6;
 /// Directional landscape shadow: evaluated once per pixel, at most TerrainShadowTaps taps.
 float EvaluateTerrainDirectionalParallaxShadowMultiplier(PS_INPUT input, float2 coords, float mipLevels[EM_TERRAIN_LAYERS], float3 lightDirection, float quality, float noise, DisplacementParams params[EM_TERRAIN_LAYERS], StochasticOffsets sharedOffset, float sh0)
 {
-	// One return: fxc reports an early return here as an uninitialized variable (X4000).
 	float shadow = 1.0;
 	if (quality > 0.0)
 		shadow = TerrainParallaxSoftShadow(input, coords, mipLevels, lightDirection, sh0, min(ParallaxShadowIterations(quality), TerrainShadowTaps), noise, params, sharedOffset);

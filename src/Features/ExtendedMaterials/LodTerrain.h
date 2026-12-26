@@ -81,13 +81,12 @@ public:
 	{
 		float4 Window;  // xy: window corner (absolute world units), z: 1 when the window holds data, w: 1 to height-blend layers
 		int32_t Cell[4];
-		float4 VTBakeRect;                   // terrain virtual texture bake: xy world minimum of the tile (border included), zw its size
-		float4 VTBakeEyeRect;                // VTBakeRect with xy minus the camera
-		float4 CameraPosAdjust;              // the draws' camera offset, for LOD land's vertex shader; w: 1 to snap LOD land
 		float4 SpecPower[kPaletteSize / 4];  // specular power of palette slice s in [s / 4][s % 4]
 		float4 Pbr[kPaletteSize];            // TruePBR palette slice s: its RMAOS map's mean times (roughness scale, 1, 1, specular level); 0 for a legacy set
 	};
 	STATIC_ASSERT_ALIGNAS_16(WindowCB);
+	static_assert(offsetof(WindowCB, SpecPower) == 2 * 16, "EM_LOD_TERRAIN_SPEC_POWER_ROW");
+	static_assert(offsetof(WindowCB, Pbr) == 34 * 16, "EM_LOD_TERRAIN_PBR_ROW");
 
 	/**
 	 * @brief `texels` unloaded data texels. Zero weights: an unfilled slot blends nothing and keeps the LOD diffuse. Its elevation

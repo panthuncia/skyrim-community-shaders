@@ -1,18 +1,8 @@
-#ifndef TERRAIN_SHADOW_REGISTER
-#	define TERRAIN_SHADOW_REGISTER t60
-#endif
-
 #include "Common/OrgResources.hlsli"
 
 namespace TerrainShadows
 {
-	// A shader that binds the shadow heights elsewhere (TERRAIN_SHADOW_REGISTER, the Physical Sky passes) declares the register
-	// itself; that override is D3D11-only.
-#if defined(CS_ORG_BINDLESS) && defined(ORG_HEADER_RESOURCES)
 	ORG_HEADER_SRV(Texture2D<float2>, ShadowHeightTexture, 60)
-#else
-	Texture2D<float2> ShadowHeightTexture : register(TERRAIN_SHADOW_REGISTER);
-#endif
 
 	// Lowers shadow heights to hide self-shadowing from the coarse heightmap.
 	static const float SelfShadowBias = 256.0;

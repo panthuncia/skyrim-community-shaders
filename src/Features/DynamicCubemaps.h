@@ -147,8 +147,6 @@ public:
 				T("feature.dynamic_cubemaps.key_feature_4", "Optimized cubemap inference and irradiance calculation") } };
 	};
 
-	virtual std::vector<std::pair<std::string_view, std::string_view>> GetShaderDefineOptions() override;
-
 	/**
  * Indicates whether the feature applies shader defines to the given shader type.
  * @returns Always `true`.

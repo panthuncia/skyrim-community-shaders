@@ -32,8 +32,8 @@ float main(VS_OUTPUT input) : SV_Depth
 	// Remove jitter offset to get the correct sampling coordinates
 	float2 uv = originalUV - (Jitter.jitter * SharedData::BufferDim.zw);
 
-	// Clamp within dynamic-resolution bounds.
-	uv = FrameBuffer::ClampDynamicResolutionAdjustedScreenPosition(uv, input.TexCoord);
+	// Clamp to the frame.
+	uv = FrameBuffer::ClampDynamicResolutionAdjustedScreenPosition(uv);
 
 	return DepthTex.SampleLevel(LinearSampler, uv, 0);
 }

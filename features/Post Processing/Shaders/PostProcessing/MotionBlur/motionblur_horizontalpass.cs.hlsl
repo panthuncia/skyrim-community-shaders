@@ -9,8 +9,8 @@
 #include "Common/OrgResources.hlsli"
 #include "PostProcessing/common.hlsli"
 
-// Dual-target (Common/OrgResources.hlsli). D3D11 binds the registers below (MotionBlur::ReductionPassConstantBuffer at
-// b0). The ORG chain (ORG/ORGMotionBlur.cpp) gives heap handles in the push block and the constants from its latch.
+// The chain (ORG/ORGMotionBlur.cpp) gives heap handles in the push block and the constants
+// (MotionBlur::ReductionPassConstantBuffer) from its latch.
 struct ReductionConstants
 {
 	float4 VelocityParams;    // x: velocity multiplier, yz: motion-vector source/display scale

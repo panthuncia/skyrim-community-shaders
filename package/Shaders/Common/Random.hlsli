@@ -17,20 +17,15 @@ namespace Random
 	};
 
 	/**
-	 * SpiralSampleOffsets8[i] for a run-time i. FXC puts a dynamically indexed const array in an immediate constant buffer; DXC
-	 * builds it in local memory, written by every invocation at the shader's entry (64 bytes a pixel in Lighting, read or not),
-	 * so under DXC the same constants are selected instead.
+	 * SpiralSampleOffsets8[i] for a run-time i. DXC builds a dynamically indexed const array in local memory, written by every
+	 * invocation at the shader's entry (64 bytes a pixel in Lighting, read or not), so the constants are selected instead.
 	 */
 	float2 SpiralSampleOffset8(uint i)
 	{
-#if defined(__hlsl_dx_compiler)
 		float2 offset = SpiralSampleOffsets8[7];
 		[unroll] for (uint k = 0; k < 7; ++k)
 			offset = i == k ? SpiralSampleOffsets8[k] : offset;
 		return offset;
-#else
-		return SpiralSampleOffsets8[i];
-#endif
 	}
 
 	const static float2 PoissonSampleOffsets16[] = {

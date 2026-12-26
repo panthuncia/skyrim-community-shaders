@@ -4,8 +4,8 @@
 #include "Common/OrgResources.hlsli"
 #include "PostProcessing/fullscreen.hlsli"
 
-// Dual-target (Common/OrgResources.hlsli). D3D11 binds the registers below (Vignette::VignetteCB at b1). The ORG chain
-// (ORG/ORGVignette.cpp) gives heap handles in the push block and the constants from its latch.
+// The chain (ORG/ORGVignette.cpp) gives heap handles in the push block and the constants (Vignette::VignetteCB) from
+// its latch.
 struct VignetteConstants
 {
 	float4 Params0;  // focal, anamorphism (included in aspect ratio), power, aspect ratio

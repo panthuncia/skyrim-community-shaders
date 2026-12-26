@@ -483,7 +483,7 @@ ORG_HEADER_SRV(Texture2D<float4>, TexSkyTail, 66)
 #		endif
 #	endif
 
-	// The skyCoord overloads let a caller share one SkyViewCoord: FXC does not merge copies across branches.
+	// The skyCoord overloads let a caller share one SkyViewCoord.
 	float4 SampleAp(float2 skyCoord, float dist, float shadow, SamplerState sampSv)
 	{
 		if (ViewAtmosphere::Enabled())

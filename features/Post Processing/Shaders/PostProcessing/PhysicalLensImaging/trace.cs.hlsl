@@ -1,9 +1,8 @@
 #include "Common/OrgResources.hlsli"
 #include "PostProcessing/PhysicalLensImaging/aperture.hlsli"
-// Direct-path optical table generation. Cost depends on table samples, not
-// screen resolution. CPU double-precision reference: PhysicalLensModel.h.
-// Dual-target (Common/OrgResources.hlsli). D3D11 keeps both cbuffers. On ORG they are constant buffers the effect copies
-// from its latch (ORG/ORGPhysicalLens.cpp), and the bare field names are macros onto them, so the code reads the same.
+// Direct-path optical table generation. Cost depends on table samples, not screen resolution. CPU double-precision
+// reference: PhysicalLensModel.h. The parameters are constant buffers the effect copies from its latch
+// (ORG/ORGPhysicalLens.cpp), and the bare field names are macros onto them.
 struct Surface
 {
 	float4 Geometry;  // z, radius, clear semi-diameter, stop
@@ -33,7 +32,6 @@ struct Surface
 	M(float, ProjectionFocal)      \
 	M(float, RayPlaneZ)            \
 	A(float4, PupilTransfer, 3)
-#if defined(CS_ORG_BINDLESS)
 struct ImagingConstants
 {
 	IMAGING_FIELDS(ORG_GLOBAL_MEMBER, ORG_GLOBAL_ARRAY)
@@ -42,16 +40,6 @@ struct CameraTableConstants
 {
 	CAMERA_TABLE_FIELDS(ORG_GLOBAL_MEMBER, ORG_GLOBAL_ARRAY)
 };
-#else
-cbuffer ImagingParameters : register(b0)
-{
-	IMAGING_FIELDS(ORG_GLOBAL_MEMBER, ORG_GLOBAL_ARRAY)
-};
-cbuffer CameraTableParameters : register(b1)
-{
-	CAMERA_TABLE_FIELDS(ORG_GLOBAL_MEMBER, ORG_GLOBAL_ARRAY)
-};
-#endif
 struct RayInput
 {
 	float4 PupilField, Conjugate;
@@ -77,27 +65,25 @@ ORG_PUSH_BLOCK(TRACE_RESOURCES(ORG_HANDLE) PHYSICAL_LENS_TRACE_EXTRA_HANDLES)
 TRACE_RESOURCES(ORG_RESOURCE)
 PHYSICAL_LENS_TRACE_EXTRA_RESOURCES
 
-#if defined(CS_ORG_BINDLESS)
 ORG_RESOURCE(CBUFFER, ImagingConstants, ImagingCB, 0)
 ORG_RESOURCE(CBUFFER, CameraTableConstants, CameraTableCB, 1)
-#	define SurfaceCount ORG_CB(ImagingCB).SurfaceCount
-#	define RayCount ORG_CB(ImagingCB).RayCount
-#	define SensorZ ORG_CB(ImagingCB).SensorZ
-#	define Coating ORG_CB(ImagingCB).Coating
-#	define Blades ORG_CB(ImagingCB).Blades
-#	define Rotation ORG_CB(ImagingCB).Rotation
-#	define BladeCurvature ORG_CB(ImagingCB).BladeCurvature
-#	define Surfaces ORG_CB(ImagingCB).Surfaces
-#	define GridWidth ORG_CB(CameraTableCB).GridWidth
-#	define GridHeight ORG_CB(CameraTableCB).GridHeight
-#	define PupilSamples ORG_CB(CameraTableCB).PupilSamples
-#	define InverseFocusDistance ORG_CB(CameraTableCB).InverseFocusDistance
-#	define GateWidth ORG_CB(CameraTableCB).GateWidth
-#	define GateHeight ORG_CB(CameraTableCB).GateHeight
-#	define ProjectionFocal ORG_CB(CameraTableCB).ProjectionFocal
-#	define RayPlaneZ ORG_CB(CameraTableCB).RayPlaneZ
-#	define PupilTransfer ORG_CB(CameraTableCB).PupilTransfer
-#endif
+#define SurfaceCount ORG_CB(ImagingCB).SurfaceCount
+#define RayCount ORG_CB(ImagingCB).RayCount
+#define SensorZ ORG_CB(ImagingCB).SensorZ
+#define Coating ORG_CB(ImagingCB).Coating
+#define Blades ORG_CB(ImagingCB).Blades
+#define Rotation ORG_CB(ImagingCB).Rotation
+#define BladeCurvature ORG_CB(ImagingCB).BladeCurvature
+#define Surfaces ORG_CB(ImagingCB).Surfaces
+#define GridWidth ORG_CB(CameraTableCB).GridWidth
+#define GridHeight ORG_CB(CameraTableCB).GridHeight
+#define PupilSamples ORG_CB(CameraTableCB).PupilSamples
+#define InverseFocusDistance ORG_CB(CameraTableCB).InverseFocusDistance
+#define GateWidth ORG_CB(CameraTableCB).GateWidth
+#define GateHeight ORG_CB(CameraTableCB).GateHeight
+#define ProjectionFocal ORG_CB(CameraTableCB).ProjectionFocal
+#define RayPlaneZ ORG_CB(CameraTableCB).RayPlaneZ
+#define PupilTransfer ORG_CB(CameraTableCB).PupilTransfer
 static const float PI = 3.14159265359;
 
 #include "PostProcessing/PhysicalLensImaging/dispersion.hlsli"
@@ -246,11 +232,6 @@ RayOutput Trace(RayInput ray, bool wave = false, float apertureMargin = 0)
 		hit.Direction.w = wavePath.x;
 	}
 	return hit;
-}
-
-[numthreads(64, 1, 1)] void TraceSamples(uint3 id : SV_DispatchThreadID) {
-	if (id.x < RayCount)
-		OutputRays[id.x] = Trace(InputRays[id.x]);
 }
 
 groupshared float4 CameraSums[64];

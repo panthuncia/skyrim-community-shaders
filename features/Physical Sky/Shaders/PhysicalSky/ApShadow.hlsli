@@ -1,28 +1,21 @@
 #ifndef PHYSICAL_SKY_AP_SHADOW_HLSLI
 #define PHYSICAL_SKY_AP_SHADOW_HLSLI
 
-#ifndef AP_DIRECT_SHADOW_REGISTER
-#	define AP_DIRECT_SHADOW_REGISTER t1
-#endif
-#ifndef TERRAIN_SHADOW_REGISTER
-#	define TERRAIN_SHADOW_REGISTER t3
-#endif
 #include "CloudShadows/CloudShadows.hlsli"
 #include "TerrainShadows/TerrainShadows.hlsli"
 #include "Common/DirectionalShadowLightData.hlsli"
 
 namespace AtmosphereShadow
 {
-#if defined(CS_ORG_BINDLESS) && defined(ORG_HEADER_RESOURCES)
-	// ORG: the pass lists TexDirectShadows (EXTERN) and ApShadowLight (EXTERN_LATCH). The latch holds the light,
-	// then the light count (0 or 1) and a uint the pass may use.
+	// The pass lists TexDirectShadows (EXTERN) and ApShadowLight (EXTERN_LATCH). The latch holds the light, then
+	// the light count (0 or 1) and a uint the pass may use.
 	static Texture2DArray<float4> TexDirectShadows = ResourceDescriptorHeap[OrgHandle_TexDirectShadows];
 	static ByteAddressBuffer ShadowLightLatch = ResourceDescriptorHeap[OrgHandle_ApShadowLight];
 	static const uint kShadowLightBytes = 352;
 
 	uint ShadowLightCount() { return ShadowLightLatch.Load(OrgOffset_ApShadowLight + kShadowLightBytes); }
 
-	// The bytes are those D3D11's structured buffer holds: each column_major matrix is four columns in a row.
+	// Each column_major matrix is stored as four columns in a row.
 	float4x4 LoadColumnMajor(uint a_offset)
 	{
 		const float4x4 columns = float4x4(asfloat(ShadowLightLatch.Load4(a_offset)), asfloat(ShadowLightLatch.Load4(a_offset + 16)),
@@ -46,18 +39,6 @@ namespace AtmosphereShadow
 		light.DistantShadowProj = LoadColumnMajor(base + 288);
 		return light;
 	}
-#else
-	Texture2DArray<float4> TexDirectShadows : register(AP_DIRECT_SHADOW_REGISTER);
-	StructuredBuffer<DirectionalShadowLightData> DirectionalShadowLights : register(t98);
-
-	uint ShadowLightCount()
-	{
-		uint lightCount, lightStride;
-		DirectionalShadowLights.GetDimensions(lightCount, lightStride);
-		return lightCount;
-	}
-	DirectionalShadowLightData ShadowLight() { return DirectionalShadowLights[0]; }
-#endif
 
 	const static uint nStep = 30;
 	const static float rcpNStep = rcp(nStep);

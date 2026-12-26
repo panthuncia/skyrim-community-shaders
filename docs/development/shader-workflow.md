@@ -6,7 +6,7 @@
 # Fast shader-only deployment (recommended for dev iteration)
 cmake --build build/ALL --target COPY_SHADERS
 
-# Full deployment (DLL + tests + shaders)
+# Full deployment (DLL + shaders)
 cmake --build build/ALL --target DEPLOY_ALL
 
 # Prove an HLSL refactor changed no behavior (compares the SPIR-V and DXIL with a git ref)
@@ -36,18 +36,12 @@ not the shader's full set of variants: pass `-p "DEFINE OTHER=2"` for each more 
 
 DXC builds each shader to SPIR-V for Vulkan and to DXIL for D3D12, as `*_6_6` (`ComputeProgram`, `RasterProgram`). The shader finds its
 resources through handles in a push block, which index the descriptor heap. `package/Shaders/Common/OrgResources.hlsli` makes both from
-one resource list, when `CS_ORG_BINDLESS` is defined. Every ORG compile defines it (`ProgramBuild::MakeRequest`). Without it, the macros
-declare plain registers, a form that nothing builds.
+one resource list, when `CS_ORG_BINDLESS` is defined. Every graph program defines it (`ProgramBuild::MakeRequest`). The scene
+renderer builds the engine's shaders without it, with `DCLF_BINDLESS`: those read the shared headers' resources from registers.
 
 **Writing one.** List the resources once, then expand the list twice:
 
 ```hlsl
-// Before
-TextureCube<float4> EnvTexture : register(t0);
-RWTexture2D<sh2> IBLTexture : register(u0);
-SamplerState LinearSampler : register(s0);
-
-// After
 #include "Common/OrgResources.hlsli"
 
 #define DIFFUSE_IBL_RESOURCES(X)               \
@@ -108,7 +102,7 @@ and keep `LATCH` for small blocks, indexed tables and data over 64 KB:
 - The client writes the block into its latch as usual, at an offset that is a multiple of 256.
 - The bindings name it with `Bind::Constants(offset)` (`AnchorPasses`) or `ShaderBindings::ConstantsOf(*latch, run, offset)`. It takes
   one word of the push block, the handle, where a `LATCH` takes two.
-- The shader declares `CBUFFER` and reads the fields as `ORG_CB(Name).field`, which works on every path. When many functions read
+- The shader declares `CBUFFER` and reads the fields as `ORG_CB(Name).field`. When many functions read
   them, copy them once into a `static const` struct: it is faster than reading the buffer at every use. Copy a member that holds the
   fields, not the buffer itself: DXC leaves fields of such a copy undefined in DXIL. Index arrays in the buffer, not in a copy.
 - List the fields once, with `CONSTANT_FIELD(type, name)` and `CONSTANT_FIELD_ARRAY(type, name, count)`, in an `.hlsli` that both the
@@ -120,7 +114,7 @@ The latch owns the views: one per offset, made on first use and released with th
 
 **Large constant buffers read as globals.** A shader that reads a cbuffer's fields by their bare names (Color
 Grading, Depth of Field, Lens Flare) lists the fields once, as `M(type, name)` and `A(type, name, count)`, and declares them
-with the `ORG_GLOBAL_*` macros instead of writing its own `#if CS_ORG_BINDLESS` split:
+with the `ORG_GLOBAL_*` macros:
 
 ```hlsl
 #define MY_CB_FIELDS(M, A) \
@@ -151,8 +145,8 @@ the headers, then expands its own declarations.
 Headers that many shaders include declare their resources with `ORG_HEADER_SRV(type, name, register)` instead:
 `SharedData::DepthTexture` (t17), Light Limit Fix's `lights`, `lightList`, `lightGrid`, `LocalShadows` and `LocalShadowMaps`
 (t35-t37, t102, t103), IBL's `EnvIBLTexture` and `SkyIBLTexture` (t76, t77), Terrain Shadows' `ShadowHeightTexture` (t60) and
-Cloud Shadows' `CloudShadowsTexture` (t25). They stay register-bound everywhere, DXC builds included, so no other shader has to
-list them. An ORG pass shader that defines `ORG_HEADER_RESOURCES` before including `Common/OrgResources.hlsli` reads them from the
+Cloud Shadows' `CloudShadowsTexture` (t25). The scene renderer's builds bind them at those registers.
+A graph shader that defines `ORG_HEADER_RESOURCES` before including `Common/OrgResources.hlsli` reads them from the
 heap, and lists, as `EXTERN` entries, every one of them that the headers it includes declare (the height fog's
 `VolumetricFogLightScatteringCS.hlsl` is the example).
 
@@ -162,15 +156,15 @@ Under `ORG_HEADER_RESOURCES` two headers declare a latch instead of a register-b
 does both). Every header resource, latch or not, that a shader's headers declare under its defines but its body never reads is an
 `UNREAD` or `UNREAD_LATCH` entry: it costs no push block word, its handle is a constant 0, and DXC drops the declaration. A header
 resource missing from the list is a DXC error (`use of undeclared identifier 'OrgHandle_<name>'`), which stops the
-game in a graph mode, so check the shader with the defines its program really gets: its own, plus every loaded feature's define
+game, so check the shader with the defines its program really gets: its own, plus every loaded feature's define
 (`Util::GetCommonShaderDefines`). With all of them, ShadowSampling also includes Volumetric Shadows (t18) and IBL (t76, t77).
 
 **The shared constant buffers.** `FrameBuffer` (b12), `SharedData` (b5), `FeatureData` (b6) and `Permutation` (b4) are
-declared with the `ORG_SHARED_*` macros (`Common/NamespacedCBuffer.hlsli`). By default they are cbuffers. An ORG pass shader that defines `ORG_SHARED_CONSTANTS` before including
-`Common/OrgResources.hlsli`, and puts `X(SHARED, ConstantBuffer, Shared, 0)` first in its list, reads them from the heap
-instead: each becomes a struct read as a `ConstantBuffer` through its handle, and aliases give the members back their names.
+declared with the `ORG_SHARED_*` macros (`Common/NamespacedCBuffer.hlsli`). A graph shader that defines `ORG_SHARED_CONSTANTS` before including
+`Common/OrgResources.hlsli`, and puts `X(SHARED, ConstantBuffer, Shared, 0)` first in its list, reads them from the heap:
+each becomes a struct read as a `ConstantBuffer` through its handle, and aliases give the members back their names.
 Shader bodies read `SharedData::BufferDim` and the rest unchanged. A `bool` member is declared
-`ORG_SHARED_BOOL`: a `uint` in the struct, since DXC 1.9 emits invalid SPIR-V for a `bool` read from a `ConstantBuffer<T>`.
+`ORG_SHARED_BOOL`: a `uint` in the struct, since DXC emits invalid SPIR-V for a `bool` read from a `ConstantBuffer<T>`.
 The C++ side is `src/RenderGraph/SharedConstants.h`: a frame anchor client sets `ClientDesc::sharedConstants`, its passes
 declare the buffers with `SharedConstants::Declare` and fill the four handles with `SharedConstants::Index`.
 
@@ -185,8 +179,7 @@ ORG_PUSH_BLOCK(MY_RESOURCES(ORG_HANDLE))
 MY_RESOURCES(ORG_RESOURCE)
 ```
 
-A shader without `ORG_SHARED_CONSTANTS` still builds under DXC with the cbuffers, as long as it does not read them, because
-DXC drops what is unused.
+A graph shader without `ORG_SHARED_CONSTANTS` still builds, as long as it does not read them.
 
 **The C++ side** (`src/RenderGraph/ShaderBindings.h`). Mirror the push block in a struct, fill the handles from the pass's
 declared views at record time, and push it:
@@ -230,7 +223,7 @@ them. It finds `dxc.exe` in the Vulkan SDK (`VULKAN_SDK` or `C:\VulkanSDK\*`).
 Two deployment targets for different workflows:
 
 - **`COPY_SHADERS`** - Fast shader-only deployment (seconds)
-- **`DEPLOY_ALL`** - Full build + tests + deployment (minutes)
+- **`DEPLOY_ALL`** - Full build + deployment (minutes)
 
 With `AUTO_PLUGIN_DEPLOYMENT=ON`, building the plugin alone (`--target CommunityShaders`) deploys too:
 -   its DLL and PDB, on every link;
@@ -263,7 +256,7 @@ cmake --build build/ALL --target DEPLOY_ALL
 
 You can configure VSCode to automatically deploy shaders when you save `.hlsl` or `.hlsli` files using the [RunOnSave](https://marketplace.visualstudio.com/items?itemName=emeraldwalk.RunOnSave) extension.
 
-**See [VSCode Setup](../development/vscode-setup.md) for complete configuration instructions.**
+**See [VSCode Setup](./vscode-setup.md) for complete configuration instructions.**
 
 ### Prerequisites
 
@@ -271,19 +264,18 @@ You can configure VSCode to automatically deploy shaders when you save `.hlsl` o
 2. Set `CommunityShadersOutputDir` environment variable to your Skyrim `Data` directory
 3. Ensure `AUTO_PLUGIN_DEPLOYMENT=ON` in your CMake preset
 
-### What COPY_SHADERS does now
+### What COPY_SHADERS does
 
 1. ✅ Transforms shaders from source layout → game layout (via AIO staging)
 2. ✅ Copies only changed shader files (incremental robocopy)
 3. ✅ Deploys to `$CommunityShadersOutputDir/Shaders`
 4. ❌ Does NOT build the DLL
-5. ❌ Does NOT run shader tests
-6. ❌ Does NOT deploy non-shader files
+5. ❌ Does NOT deploy non-shader files
 
 ### Target Comparison
 
-| Target            | Builds DLL | Runs Tests | Copies Shaders | Use Case              |
-| ----------------- | ---------- | ---------- | -------------- | --------------------- |
-| `COPY_SHADERS`    | ❌         | ❌         | ✅             | Fast shader iteration |
-| `DEPLOY_ALL`      | ✅         | ✅         | ✅             | Full deployment       |
-| `prepare_shaders` | ❌         | ✅         | ✅ (AIO only)  | CI validation         |
+| Target            | Builds DLL | Copies Shaders | Use Case              |
+| ----------------- | ---------- | -------------- | --------------------- |
+| `COPY_SHADERS`    | ❌         | ✅             | Fast shader iteration |
+| `DEPLOY_ALL`      | ✅         | ✅             | Full deployment       |
+| `prepare_shaders` | ❌         | ✅ (AIO only)  | CI validation         |

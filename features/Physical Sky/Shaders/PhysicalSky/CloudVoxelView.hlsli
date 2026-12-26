@@ -6,9 +6,7 @@
 ORG_GLOBAL_LATCH_BEGIN(VoxelViewDispatchData, VoxelViewDispatch, 3)
 uint4 VoxelScreenRect;
 ORG_GLOBAL_LATCH_END(VoxelViewDispatchData, CloudDispatch, 3)
-#	if defined(CS_ORG_BINDLESS)
 static uint4 VoxelScreenRect = CloudDispatch.VoxelScreenRect;
-#	endif
 
 // Both integrals represent the same full-resolution checkerboard pixel.
 // Composite before the shared temporal reconstruction, without spatial upsampling.

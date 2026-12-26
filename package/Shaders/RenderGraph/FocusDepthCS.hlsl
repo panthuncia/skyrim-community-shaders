@@ -49,14 +49,12 @@ float PointSample(uint2 texel)
 		const float2 resolution = float2(LevelInfos.xy >> (level - 1));
 		// The pick is by the parity of the pixel centre's position in the source, which is a whole number wherever the source's size is
 		// even. The rasterizer's interpolated coordinate, which the pixel shaders read, comes out just below that number.
-		const float2 position = resolution.yx * (level == 1 ? FrameBuffer::DynamicResolutionParams1.yx * uv.yx : uv.yx) - 1e-4;
+		const float2 position = resolution.yx * uv.yx - 1e-4;
 		const float2 direction = float2(((int2)position & 1) ^ 1) * 2 - 1;
 		float2 source = uv;
-		if (level == 1)
-			source *= FrameBuffer::DynamicResolutionParams1.xy;
 		source += direction * 0.5 / resolution;
 		if (level == 1)
-			source = clamp(source, 0, FrameBuffer::DynamicResolutionParams1.xy - float2(FrameBuffer::CameraPreviousPosAdjust.w, 0));
+			source = clamp(source, 0, float2(1, 1) - float2(FrameBuffer::CameraPreviousPosAdjust.w, 0));
 		const uint2 size = LevelSize(level - 1);
 		texel = min((uint2)max(source * size, 0), size - 1);
 	}

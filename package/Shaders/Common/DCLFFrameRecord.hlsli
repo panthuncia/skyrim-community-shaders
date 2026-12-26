@@ -16,7 +16,6 @@
 
 #include "Common/DeviceRef.hlsli"
 
-#if defined(__spirv__) || defined(__HLSL_VERSION)
 
 // The pass's push data after the draw's (DrawPipelines.h, kFramePushBinding): the frame record's device address in words 0 and 1
 // (kFramePushRecord, kShadowPushFrameRecord: the layout's), its ref in words 2 and 3 (kFramePushRecordRef, kShadowPushFrameRecordRef).
@@ -27,14 +26,14 @@ cbuffer DCLFFramePush : register(b191)
 {
 	uint2 DCLFFrameRecordWords : packoffset(c0.x);
 	uint2 DCLFFrameRecordRef : packoffset(c0.z);
-#	if defined(DCLF_D3D12_SHADOW_FRAME)
+#if defined(DCLF_D3D12_SHADOW_FRAME)
 	// ShadowViewPass on D3D12: the view block's ref (PerTechnique, b0) and its VS_PerFrame copy's (b12), words 4-7.
 	uint4 DCLFShadowPushViewBlocks : packoffset(c1);
 	// The zero block's ref, SharedData's constant buffer view (b5), then the frame record's, words 8-11.
 	uint4 DCLFShadowPushArena : packoffset(c2);
 	// FeatureData's constant buffer view (b6; the second word 0), words 12-13.
 	uint2 DCLFShadowPushFeatureData : packoffset(c3.x);
-#	endif
+#endif
 };
 
 // DrawBindings' parts (DrawPipelines.h): 14 VS and 14 PS block addresses, 128 texture indices, 16 sampler indices, the pass-wide
@@ -52,7 +51,7 @@ static const uint kDCLFBackingMaterialRows = 2;
 static const uint kDCLFBackingAnimatedRows = 3;
 static const uint kDCLFBackingShadowRows = 4;
 
-#	if defined(DCLF_D3D12_FRAME) && !defined(__spirv__)
+#if defined(DCLF_D3D12_FRAME) && !defined(__spirv__)
 // A D3D12 build reads the record as a constant buffer: a main layout's is bound, after the pass-wide blocks in their table
 // (DrawPipelines.h, kFrameTableRecord), and a shadow view's is in the heap at a push word's index (kShadowPushRecordView). Its heap
 // indices are then constants of the draw: a raw load of each would hold a register from the stage's start to the texture's last read,
@@ -61,23 +60,23 @@ struct DCLFFrameRecordBlock
 {
 	uint4 Rows[64];  // DrawBindings
 };
-#		if defined(DCLF_D3D12_SHADOW_FRAME)
+#	if defined(DCLF_D3D12_SHADOW_FRAME)
 static ConstantBuffer<DCLFFrameRecordBlock> DCLFFrameRecordView = ResourceDescriptorHeap[DCLFShadowPushArena.w];
-#		else
+#	else
 ConstantBuffer<DCLFFrameRecordBlock> DCLFFrameRecordView : register(b16, space9);
-#		endif
+#	endif
 // a_byte and a_backing are literals, or uniform.
 uint DCLFFrameRecordWord(uint a_byte) { return DCLFFrameRecordView.Rows[a_byte >> 4][(a_byte >> 2) & 3u]; }
 
 // Backing a_backing's ref (xy) and device address (zw).
 uint4 DCLFRecordBacking(uint a_backing) { return DCLFFrameRecordView.Rows[(kDCLFRecordBackings >> 4) + 2 * a_backing]; }
-#	else
+#else
 // The record is the pass's (its ref pushed), the same for every lane: its loads are uniform (DeviceLoadUniform).
 uint DCLFFrameRecordWord(uint a_byte) { return DeviceLoadUniform(uint, DeviceRefAdd(DCLFFrameRecordRef, a_byte)); }
 
 // Backing a_backing's ref (xy) and device address (zw).
 uint4 DCLFRecordBacking(uint a_backing) { return DeviceLoadUniform(uint4, DeviceRefAdd(DCLFFrameRecordRef, kDCLFRecordBackings + 32 * a_backing)); }
-#	endif
+#endif
 // A device address into backing a_backing as a ref (the null ref for 0).
 DeviceRef DCLFRefFromBacking(uint a_backing, uint2 a_address)
 {
@@ -99,9 +98,7 @@ DeviceRef DCLFMaterialRowRef(uint2 a_address)
 	return DCLFRefFromBacking(DCLFInBacking(kDCLFBackingAnimatedRows, a_address) ? kDCLFBackingAnimatedRows : kDCLFBackingMaterialRows, a_address);
 }
 
-#endif
-
-#if defined(__hlsl_dx_compiler) && !defined(__spirv__)
+#if !defined(__spirv__)
 
 uint DCLFFrameTextureIndex(uint a_register) { return DCLFFrameRecordWord(kDCLFRecordTextures + 4 * a_register); }
 uint DCLFFrameSamplerIndex(uint a_register) { return DCLFFrameRecordWord(kDCLFRecordSamplers + 4 * a_register); }

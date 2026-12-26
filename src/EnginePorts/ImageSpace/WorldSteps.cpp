@@ -62,7 +62,7 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto shape = ReadyShape(a_values);
 			if (!shape || !IS().on)
 				return std::nullopt;
-			// ENABLESSR is in the engine's SSR defines only while Dynamic Cubemaps is loaded.
+			// The setting counts only while Dynamic Cubemaps is loaded.
 			const auto& dynamicCubemaps = globals::features::dynamicCubemaps;
 			const std::uint32_t ssr = dynamicCubemaps.loaded && a_values.Get(dynamicCubemaps.settings.EnabledSSR) ? 1u : 0u;
 			return WorldKey{ Frame::Vars::WorldSize(a_values), WorldSaoLevels(shape->saoLevels), shape->effects, shape->states, ssr, shape->sao,

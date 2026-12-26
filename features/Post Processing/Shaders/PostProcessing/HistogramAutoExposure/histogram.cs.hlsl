@@ -7,10 +7,9 @@
 #include "Common/OrgResources.hlsli"
 #include "PostProcessing/HistogramAutoExposure/common.hlsli"
 
-// Dual-target (Common/OrgResources.hlsli). D3D11 binds the registers below (HistogramAutoExposure::AutoExposureCB at
-// b1). The ORG chain (ORG/ORGHistogramAutoExposure.cpp) gives heap handles in the push block and the constants from
-// its latch. The scene pre-exposure is read from SharedData, so the push block, which holds its handles, comes before
-// the headers that declare it.
+// The chain (ORG/ORGHistogramAutoExposure.cpp) gives heap handles in the push block and the constants
+// (HistogramAutoExposure::AutoExposureCB) from its latch. The scene pre-exposure is read from SharedData, so the push
+// block, which holds its handles, comes before the headers that declare it.
 #define HISTOGRAM_RESOURCES(X)                               \
 	X(SHARED, ConstantBuffer, Shared, 0)                     \
 	X(SRV, Texture2D<float4>, TexColor, 0)                   \
@@ -156,8 +155,8 @@ float4 ComputeBoxBounds(float2 dims)
 	}
 }
 
-	// ORG only: the history buffers' first contents, as a new D3D11 buffer's zeros. ORG/ORGHistogramAutoExposure.cpp dispatches it
-	// after it makes them (zero groups on the other frames).
+	// The history buffers' first contents: zeros. ORG/ORGHistogramAutoExposure.cpp dispatches it after it makes them (zero groups
+	// on the other frames).
 	[numthreads(256, 1, 1)] void CS_Reset(uint gidx : SV_GroupIndex)
 {
 	RWBufferHistogram[gidx] = 0;

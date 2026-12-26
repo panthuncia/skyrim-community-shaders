@@ -1,39 +1,12 @@
 #include "LightLimitFix/Common.hlsli"
 
-// LLF_ORG_BINDLESS: the OpenRenderGraph build (SPIR-V, push constants and descriptor-heap
-// resources). Otherwise the D3D11 build with register bindings and the FrameBuffer cbuffer.
-#if defined(LLF_ORG_BINDLESS)
-#	include "LightLimitFix/OrgBindless.hlsli"
-#	define GetPositionVS LLFGetPositionVS
-#	define LLF_DECLARE_RESOURCES \
-		LLFLoadLatch(); \
-		RWStructuredBuffer<ClusterAABB> clusters = ResourceDescriptorHeap[ClustersIndex]; \
-		RWStructuredBuffer<uint> lightIndexCounter = ResourceDescriptorHeap[LightIndexCounterIndex];
-#else
-#	include "Common/FrameBuffer.hlsli"
-#	define LLF_DECLARE_RESOURCES
-
-cbuffer PerFrame : register(b0)
-{
-	float LightsNear;
-	float LightsFar;
-	uint2 pad0;  // Padding for 16-byte alignment: 8 -> 16 bytes
-	uint4 ClusterSize;
-}
-
-float3 GetPositionVS(float2 texcoord, float depth)
-{
-	float4 clipSpaceLocation;
-	clipSpaceLocation.xy = texcoord * 2.0f - 1.0f;  // convert from [0,1] to [-1,1]
-	clipSpaceLocation.y *= -1;
-	clipSpaceLocation.z = depth;
-	clipSpaceLocation.w = 1.0f;
-	float4 homogenousLocation = mul(FrameBuffer::CameraProjInverse, clipSpaceLocation);
-	return homogenousLocation.xyz / homogenousLocation.w;
-}
-
-RWStructuredBuffer<ClusterAABB> clusters : register(u0);
-#endif
+// The resources come from the descriptor heap, by the push block's indices.
+#include "LightLimitFix/OrgBindless.hlsli"
+#define GetPositionVS LLFGetPositionVS
+#define LLF_DECLARE_RESOURCES                                                         \
+	LLFLoadLatch();                                                                   \
+	RWStructuredBuffer<ClusterAABB> clusters = ResourceDescriptorHeap[ClustersIndex]; \
+	RWStructuredBuffer<uint> lightIndexCounter = ResourceDescriptorHeap[LightIndexCounterIndex];
 
 //reference
 //https://github.com/Angelo1211/HybridRenderingEngine/
@@ -57,12 +30,10 @@ float3 IntersectionZPlane(float3 B, float z_dist)
 
 	uint clusterIndex = dispatchThreadId.x;
 
-#if defined(LLF_ORG_BINDLESS)
 	// The ORG graph has no separate clear pass: building runs before culling, so it
 	// resets the culling pass's append counter.
 	if (clusterIndex == 0)
 		lightIndexCounter[0] = 0;
-#endif
 
 	if (clusterIndex >= ClusterSize.x * ClusterSize.y * ClusterSize.z)
 		return;

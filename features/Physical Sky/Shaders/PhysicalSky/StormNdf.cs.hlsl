@@ -1,5 +1,5 @@
-// Community Shaders. Supercell NDF generation from a back template and mesocyclone core.
-// Dual-target (Common/OrgResources.hlsli). The graph reads the storm data from a latch.
+// Community Shaders. Supercell NDF generation from a back template and mesocyclone core. The graph
+// reads the storm data from a latch.
 #include "Common/OrgResources.hlsli"
 #include "PhysicalSky/StormData.hlsli"
 
@@ -16,12 +16,7 @@
 	X(EXTERN, uint, OutputSlice, 0)
 ORG_PUSH_BLOCK(STORM_NDF_RESOURCES(ORG_HANDLE))
 
-// D3D11 keeps the cbuffer name StormGeneration.
-#if defined(CS_ORG_BINDLESS)
 ORG_RESOURCE(LATCH, CloudStormData, Storm, 1)
-#else
-cbuffer StormGeneration : register(b1) { CloudStormData Storm; };
-#endif
 ORG_RESOURCE(SRV, Texture2D<float>, Pattern, 0)
 ORG_RESOURCE(SRV, Texture2D<float2>, BackHeight, 1)
 ORG_RESOURCE(SRV, Texture2D<float4>, BackModeling, 2)
@@ -31,12 +26,8 @@ ORG_RESOURCE(SAMPLER, SamplerState, WrapSampler, 0)
 ORG_RESOURCE(UAV, RWTexture2DArray<float4>, Height, 0)
 ORG_RESOURCE(UAV, RWTexture2DArray<float4>, Modeling, 1)
 
-#if defined(CS_ORG_BINDLESS)
 // The graph writes a whole-array view, so the push block names the instance's slice.
-#	define STORM_OUTPUT_SLICE OrgHandle_OutputSlice
-#else
-#	define STORM_OUTPUT_SLICE 0
-#endif
+#define STORM_OUTPUT_SLICE OrgHandle_OutputSlice
 
 float2 Rotate(float2 p, float angle)
 {

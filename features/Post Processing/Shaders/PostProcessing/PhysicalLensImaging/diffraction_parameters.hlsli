@@ -1,8 +1,8 @@
 #ifndef PHYSICAL_LENS_DIFFRACTION_PARAMETERS
 #define PHYSICAL_LENS_DIFFRACTION_PARAMETERS
 #include "Common/OrgResources.hlsli"
-// The register number. Dual-target: on ORG the block is the Diffraction latch, which the includer's resource list
-// names as an EXTERN_LATCH entry (DiffractionConstants, Diffraction).
+// The block is the Diffraction latch, which the includer's resource list names as an EXTERN_LATCH entry
+// (DiffractionConstants, Diffraction).
 #ifndef WAVE_PARAMETER_REGISTER
 #	define WAVE_PARAMETER_REGISTER 2
 #endif

@@ -310,17 +310,14 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 
 		/**
-		* @brief LiveDefinesOf with the feature defines a registration's key carries in place of the live ones. ENABLESSR comes from
-		* a_permutation for the SSR raymarch, so its program is the one its revision's EnabledSSR selects.
+		* @brief LiveDefinesOf plus the defines of the registration's key, in a_permutation. ENABLESSR is one, so the SSR raymarch's program is
+		* the one its revision's EnabledSSR selects.
 		*/
 		std::vector<std::pair<std::wstring, std::wstring>> DefinesOf(std::size_t a_effect, std::uint32_t a_permutation = 0)
 		{
 			auto defines = LiveDefinesOf(a_effect);
-			if (kEffects[a_effect].id == Effects::ISReflectionsRayTracing) {
-				std::erase_if(defines, [](const auto& a_define) { return a_define.first == "ENABLESSR"; });
-				if (a_permutation & kSsrPermutation)
-					defines.emplace_back("ENABLESSR", "");
-			}
+			if (a_permutation & kSsrPermutation)
+				defines.emplace_back("ENABLESSR", "");
 			if (a_permutation & kLoadedSourcePermutation)
 				defines.emplace_back("ORG_LOADED_SOURCE", "");
 			if (a_permutation & kHdrUiPermutation)

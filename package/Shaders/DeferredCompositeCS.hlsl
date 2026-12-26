@@ -1,6 +1,5 @@
-// Dual-target (Common/OrgResources.hlsli). D3D11 binds the registers below. The ORG composite
-// (src/ORGDeferredComposite.cpp) passes heap handles in the push block, those of
-// the shared constant buffers too (ORG_SHARED_CONSTANTS).
+// The composite (src/ORGDeferredComposite.cpp) passes heap handles in the push block, those of the
+// shared constant buffers too (ORG_SHARED_CONSTANTS).
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"
 
@@ -53,7 +52,6 @@ DEFERRED_COMPOSITE_RESOURCES(ORG_RESOURCE)
 #if defined(SKYLIGHTING)
 #	define SKYLIGHTING_PROBE_REGISTER t8
 #	define SKYLIGHTING_COVERAGE_REGISTER t21
-#	define SKYLIGHTING_ZENITH_REGISTER t22
 #	include "Skylighting/Skylighting.hlsli"
 #endif
 
@@ -121,7 +119,6 @@ void SampleSSGISpecular(uint2 pixCoord, sh2 lobe, inout float ao, out float3 il,
 		return;
 
 	float2 uv = float2(dispatchID.xy + 0.5) * SharedData::BufferDim.zw;
-	uv *= FrameBuffer::DynamicResolutionParams2.xy;  // adjust for dynamic res
 
 	float3 normalGlossiness = NormalRoughnessTexture[dispatchID.xy];
 	float3 normalVS = GBuffer::DecodeNormal(normalGlossiness.xy);

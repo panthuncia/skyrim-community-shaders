@@ -1,9 +1,9 @@
 #ifndef WINDOW_SHADOW_HLSLI
 #define WINDOW_SHADOW_HLSLI
 
-#if (defined(CS_ORG_BINDLESS) || defined(DCLF_BINDLESS)) && !defined(INTERIOR_SUN_WINDOWS)
-// The render graph's builds without window shadows (no Interior Sun): there are no window entry maps, and t75, t104, t107
-// and t108 are other resources there. Every cascade reads as an unwritten map does in D3D11: inactive, and fully visible.
+#if !defined(INTERIOR_SUN_WINDOWS)
+// The builds without window shadows (no Interior Sun): there are no window entry maps. Every cascade reads as an unwritten map does:
+// inactive, and fully visible.
 namespace WindowShadow
 {
 	bool Active(uint cascade) { return false; }
@@ -13,23 +13,15 @@ namespace WindowShadow
 }
 #else
 // The window entry maps' declarations, by build:
-// - D3D11: the receivers on t75, t104 and t107 and the caster entries on t108. Slots no other shader declares: the receiver entries
-//   stay bound to PS and CS from the end of the shadow maps until the next frame's shadow maps.
 // - Drawcall Limit Fix's Lighting (the includer defines WINDOW_SHADOW_FRAME_TEXTURES): its frame textures t34, t40 and t41
 //   (DCLF::Integrations::InteriorSun).
 // - The native shadow mask (UTILITY_ORG): heap indices of its draw's spare texture slots t1, t3 and t7.
 // - The native volumetric lighting (ISVolumetricLightingAccumulateCS): its own resources.
-// - Every other build reads none: every cascade reads as an unwritten map does in D3D11, inactive and fully visible.
-// A cascade the frame wrote no entries for reads as at most one texel: unbound on D3D11 (0 by 0), the graph's null texture or an
-// entry map that does not exist (1 by 1). So Active and ReceiverVisibility take a map of one texel or less as none.
+// - Every other build reads none: every cascade reads as an unwritten map does, inactive and fully visible.
+// A cascade the frame wrote no entries for reads as at most one texel: the graph's null texture, or an entry map that does not exist
+// (1 by 1). So Active and ReceiverVisibility take a map of one texel or less as none.
 // Pulled shadow casters (DCLF_PULLED) take their caster entries from their view (ClipSunwardCaster's argument).
-#if !defined(CS_ORG_BINDLESS) && !defined(DCLF_BINDLESS)
-#	define WINDOW_SHADOW_RECEIVERS
-#	define WINDOW_SHADOW_CASTER_REGISTER
-// An unwritten map.
-#	define WINDOW_ENTRIES_MISSING(width) width == 0
-#	define WINDOW_ENTRIES_WRITTEN(width) width != 0
-#elif defined(DCLF_BINDLESS) && defined(WINDOW_SHADOW_FRAME_TEXTURES)
+#if defined(DCLF_BINDLESS) && defined(WINDOW_SHADOW_FRAME_TEXTURES)
 #	define WINDOW_SHADOW_RECEIVERS
 namespace WindowShadow
 {
@@ -54,21 +46,9 @@ namespace WindowShadow
 	static Texture2D<float> DistantEntry = WindowEntriesDistant;
 }
 #endif
-#if !defined(WINDOW_ENTRIES_MISSING)
-#	define WINDOW_ENTRIES_MISSING(width) width <= 1
-#	define WINDOW_ENTRIES_WRITTEN(width) width > 1
-#endif
 
 namespace WindowShadow
 {
-#if defined(WINDOW_SHADOW_CASTER_REGISTER)
-	Texture2D<float> NearEntry : register(t75);
-	Texture2D<float> FarEntry : register(t104);
-	Texture2D<float> DistantEntry : register(t107);
-	Texture2D<float> CasterEntry : register(t108);
-#endif
-
-#if defined(CS_ORG_BINDLESS) || defined(DCLF_BINDLESS)
 	// The graph's entry maps are R16_UNORM, one texel to 2x2 of the cascade's. A texel holds 12 bits of depth over 4 bits of
 	// coverage, so MAX blending keeps the furthest pane with its own coverage. Depth 0 is no pane.
 	static const float EntryMax = 65535.0;
@@ -127,73 +107,14 @@ namespace WindowShadow
 	{
 		return (EntryCode(entry) & 0xFu) >= TransmitOnlyCode || ReachesPane(depth, entry);
 	}
-#else
-	static const uint CoverageLevels = 15u;
-	static const uint OpenCoverageMask = (CoverageLevels << 1u) | 1u;
-	static const uint TransmitOnlyBit = OpenCoverageMask + 1u;
-	static const uint EntryDepthMask = ~(OpenCoverageMask | TransmitOnlyBit);
 
-	float EntryDepth(float entry)
-	{
-		return asfloat(asuint(entry) & EntryDepthMask);
-	}
-
-	// MAX blending selects the furthest entry, with its coverage and alpha-test result in the low bits.
-	float Encode(float depth, bool open)
-	{
-		float ordered = depth < 0 ? rcp(1.0 - depth) : 1.0 + depth;
-		return asfloat((asuint(ordered) & EntryDepthMask) | (open ? OpenCoverageMask : 0u));
-	}
-
-	float EncodePane(float depth, float alpha, float threshold, bool transmitOnly = false)
-	{
-		bool open = alpha < threshold;
-		float coverage = float(open);
-		if (threshold > 0 && threshold < 1)
-			coverage = open ? 1.0 - 0.5 * alpha / threshold : 0.5 * (1.0 - alpha) / (1.0 - threshold);
-		uint levels = (uint)round(saturate(coverage) * CoverageLevels);
-		return asfloat(asuint(Encode(depth, false)) | (transmitOnly ? TransmitOnlyBit : 0u) | (levels << 1u) | uint(open));
-	}
-
-	float Coverage(float entry)
-	{
-		return float((asuint(entry) >> 1u) & CoverageLevels) / CoverageLevels;
-	}
-
-	bool Open(float entry)
-	{
-		return (asuint(entry) & 1u) != 0;
-	}
-
-	bool ReachesPane(float depth, float entry)
-	{
-		return Encode(depth, false) >= EntryDepth(entry);
-	}
-
-	// A transmit-only pane (a trellis or grate) lets its own geometry keep casting shadows.
-	bool KeepCaster(float depth, float entry)
-	{
-		return (asuint(entry) & TransmitOnlyBit) != 0u || ReachesPane(depth, entry);
-	}
-#endif
-
-#if defined(WINDOW_SHADOW_CASTER_REGISTER)
-	void ClipSunwardCaster(float2 rasterPosition, float casterDepth)
-	{
-		float entry = CasterEntry.Load(int3(int2(rasterPosition.xy), 0));
-		if (!KeepCaster(casterDepth, entry))
-			discard;
-	}
-#else
 	void ClipSunwardCaster(Texture2D<float> casterEntries, float2 rasterPosition, float casterDepth)
 	{
 		float entry = casterEntries.Load(int3(int2(rasterPosition.xy), 0));
 		if (!KeepCaster(casterDepth, entry))
 			discard;
 	}
-#endif
 
-#if defined(CS_ORG_BINDLESS) || defined(DCLF_BINDLESS)
 	float TexelVisibility(Texture2D<float> entries, int2 texel, float receiverDepth)
 	{
 		const float entry = entries.Load(int3(texel, 0));
@@ -204,7 +125,7 @@ namespace WindowShadow
 	{
 		uint width, height;
 		entries.GetDimensions(width, height);
-		if (WINDOW_ENTRIES_MISSING(width))
+		if (width <= 1)
 			return 1;
 		float2 texel = positionLS.xy * float2(width, height);
 		if (!filtered) {
@@ -220,38 +141,6 @@ namespace WindowShadow
 		const float2 rows = lerp(top, bottom, fraction.y);
 		return lerp(rows.x, rows.y, fraction.x);
 	}
-#else
-	float TexelVisibility(Texture2D<float> entries, int2 texel, float receiver)
-	{
-		float entry = entries.Load(int3(texel, 0));
-		return receiver >= EntryDepth(entry) ? Coverage(entry) : 0;
-	}
-
-	float ReceiverVisibility(Texture2D<float> entries, float3 positionLS, bool filtered)
-	{
-		uint width, height;
-		entries.GetDimensions(width, height);
-		if (WINDOW_ENTRIES_MISSING(width))
-			return 1;
-		float2 texel = positionLS.xy * float2(width, height);
-		float receiver = Encode(positionLS.z, false);
-		if (!filtered) {
-			float entry = entries.Load(int3(int2(floor(texel)), 0));
-			return Open(entry) && receiver >= EntryDepth(entry);
-		}
-		texel -= 0.5;
-		int2 base = int2(floor(texel));
-		float2 fraction = frac(texel);
-		float4 weightX = float4(1.0 - fraction.x, 1, 1, fraction.x);
-		float4 weightY = float4(1.0 - fraction.y, 1, 1, fraction.y);
-		// A 3x3 PCF footprint has four bilinear contributions per axis.
-		float visibility = 0;
-		[unroll] for (int y = 0; y < 4; ++y)
-			[unroll] for (int x = 0; x < 4; ++x)
-				visibility += weightX[asuint(x)] * weightY[asuint(y)] * TexelVisibility(entries, base + int2(x - 1, y - 1), receiver);
-		return visibility / 9.0;
-	}
-#endif
 
 #if defined(WINDOW_SHADOW_RECEIVERS)
 	float Visibility(uint cascade, float3 positionLS, bool filtered = true)
@@ -276,7 +165,7 @@ namespace WindowShadow
 			FarEntry.GetDimensions(width, height);
 		else
 			DistantEntry.GetDimensions(width, height);
-		return WINDOW_ENTRIES_WRITTEN(width);
+		return width > 1;
 	}
 #else
 	float Visibility(uint cascade, float3 positionLS, bool filtered = true) { return 1; }

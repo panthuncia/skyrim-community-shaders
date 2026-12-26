@@ -7,7 +7,7 @@ static const float PI = 3.14159265359;
 static const float EPSILON = 1e-6;
 static const int NUM_GHOSTS = 8;
 
-// Resources (dual-target: Common/OrgResources.hlsli; the constants: lensflare_constants.hlsli)
+// Resources (Common/OrgResources.hlsli; the constants: lensflare_constants.hlsli)
 #define LENS_FLARE_RESOURCES(X)                \
 	X(SHARED, ConstantBuffer, Shared, 0)       \
 	X(SRV, Texture2D<float4>, InputTexture, 0) \

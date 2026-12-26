@@ -110,12 +110,11 @@
 //					http://fileadmin.cs.lth.se/cs/education/edan35/lectures/12dof.pdf
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-// Dual-target (Common/OrgResources.hlsli). D3D11 (DoF::Draw) binds the registers below and reads DoFCB (DoF::DoFCB) at b1,
-// declared exactly as before. Under ORG (ORG/ORGDoF.cpp) the same fields are the LATCH entry DoFFrame (struct DoFConstants,
-// with one ORG-only word after them), and each field is copied into a static of the same name, so the passes read them as they
-// do under D3D11 (ORG_GLOBAL_LATCH_BEGIN). The fields are listed once, in DOF_CB_FIELDS. Two things differ under ORG only:
+// The constants (DoF::DoFCB, filled by ORG/ORGDoF.cpp) are the LATCH entry DoFFrame (struct DoFConstants, with one more word
+// after them), and each field is copied into a static of the same name (ORG_GLOBAL_LATCH_BEGIN). The fields are listed once,
+// in DOF_CB_FIELDS.
 // - BokehSamples is a region of the chain's latch (a raw buffer and a byte offset), which the chain fills each frame with the
-//   procedural or the custom shape's table. LoadBokehSample reads it on both paths.
+//   procedural or the custom shape's table. LoadBokehSample reads it.
 // - CS_UpdateFocus updates the focus history in place: it reads the last focus from RWFocus, the history texture that
 //   CS_CalculateCoC then reads as TexPreviousFocus. OrgResetFocus makes it start from the new focus instead.
 #define ORG_SHARED_CONSTANTS
@@ -195,26 +194,16 @@ DOF_RESOURCES(ORG_RESOURCE)
 
 ORG_GLOBAL_LATCH_BEGIN(DoFConstants, DoFCB, 1)
 DOF_CB_FIELDS(ORG_GLOBAL_MEMBER)
-#if defined(CS_ORG_BINDLESS)
 uint OrgResetFocus;  // 1: the focus history holds nothing yet
 uint3 OrgPad;
-#endif
 ORG_GLOBAL_LATCH_END(DoFConstants, DoFFrame, 1)
 #define ORG_GLOBAL_LATCH DoFFrame
 DOF_CB_FIELDS(ORG_GLOBAL_STATIC)
 #undef ORG_GLOBAL_LATCH
 
-#if defined(CS_ORG_BINDLESS)
-// The sample table (see the D3D11 declaration below), 16 bytes a sample, at the latch offset the push block gives.
+// The sample table, 16 bytes a sample, at the latch offset the push block gives.
 static ByteAddressBuffer OrgBokehSamples = ResourceDescriptorHeap[OrgHandle_BokehSamples];
 float4 LoadBokehSample(uint a_index) { return OrgBokehSamples.Load<float4>(OrgOffset_BokehSamples + a_index * 16); }
-#else
-// xy = shaped sample position, z = radial accumulation weight, w = canonical disc distance.
-// Keeping w separate is essential for polygon corners: shaped xy may extend beyond unit radius,
-// but its intersection distance still belongs to the same canonical gather ring.
-StructuredBuffer<float4> BokehSamples : register(t19);
-float4 LoadBokehSample(uint a_index) { return BokehSamples[a_index]; }
-#endif
 
 // One CoC tile covers exactly one gather thread group: 8x8 half res pixels == 16x16 full res pixels.
 // Because of that a gather group can take a *group uniform* (scalar) early out branch from a single
@@ -401,11 +390,7 @@ float4 PerformFullFragmentGaussianBlur(Texture2D source, float2 texcoord, uint2 
 
 [numthreads(1, 1, 1)] void CS_UpdateFocus(uint2 DTid : SV_DispatchThreadID) {
 	float depth = AutoFocus ? GetDepth(FocusCoord) : ManualFocusPlane;
-#if defined(CS_ORG_BINDLESS)
 	float previousFocus = DoFFrame.OrgResetFocus ? depth : RWFocus[uint2(0, 0)];
-#else
-	float previousFocus = TexPreviousFocus[uint2(0, 0)];
-#endif
 	RWFocus[DTid] = TransitionSpeed >= 1 ? depth : lerp(previousFocus, depth, TransitionSpeed);
 }
 

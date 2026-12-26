@@ -1,6 +1,19 @@
 // The object records (ObjectRecords.h) with the repeats left out against the same records with every one of them sent: whatever the threads do
 // between each other's steps, each table gives its readers the same values, and the readers that go by the list of changes miss none.
 
+// The engine types the records' billboard rows name.
+namespace RE
+{
+	struct NiPoint3
+	{
+		float x = 0, y = 0, z = 0;
+	};
+	struct NiMatrix3
+	{
+		float entry[3][3]{};
+	};
+}
+
 #include "SceneRenderer/Gpu/ObjectRecords.h"
 
 #include <array>
@@ -31,16 +44,19 @@ namespace
 		std::abort();
 	}
 
+	// The rows of a geometry under one billboard. What they hold doesn't matter here.
+	const SceneRenderer::PlacementRows::Turn kTurn = std::make_shared<const SceneRenderer::PlacementRows::TurnRows>(8);
+
 	/** @brief What a row takes of a record. */
 	struct Values
 	{
 		std::array<float, 28> transform{};
-		bool previousTransform = false, moving = false, drawnIsWorld = false;
+		bool turned = false, moving = false, drawnIsWorld = false;
 		bool operator==(const Values&) const = default;
 	};
 	Values ValuesOf(const ObjectRecord& a_record)
 	{
-		Values out{ {}, a_record.previousTransform, a_record.moving, a_record.drawnIsWorld };
+		Values out{ {}, a_record.turn != nullptr, a_record.moving, a_record.drawnIsWorld };
 		std::memcpy(out.transform.data(), a_record.transform, sizeof(a_record.transform));
 		return out;
 	}
@@ -94,7 +110,7 @@ namespace
 			case 0: at.transform[Pick(12)] = static_cast<float>(Pick(2)); break;
 			case 1: at.transform[12 + Pick(12)] = static_cast<float>(Pick(2)); break;
 			case 2: at.transform[24 + Pick(4)] = static_cast<float>(Pick(2)); break;
-			case 3: at.previousTransform = Pick(2) != 0; break;
+			case 3: at.turned = Pick(2) != 0; break;
 			case 4: at.moving = Pick(2) != 0; break;
 			default: at.drawnIsWorld = Pick(2) != 0; break;
 			}
@@ -148,7 +164,7 @@ namespace
 						for (auto& record : state->reads[r].found) {
 							const auto& from = engine[state->reads[r].geometry];
 							std::memcpy(record.transform, from.transform.data(), sizeof(record.transform));
-							record.previousTransform = from.previousTransform, record.moving = from.moving, record.drawnIsWorld = from.drawnIsWorld;
+							record.turn = from.turned ? kTurn : nullptr, record.moving = from.moving, record.drawnIsWorld = from.drawnIsWorld;
 						}
 					return true;
 				});

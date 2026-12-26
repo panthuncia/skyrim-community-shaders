@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT AND (LicenseRef-GPL-3.0-with-Modding-Exception WITH GPL-3.0-linking-source-exception)
 // Original code Copyright (c) 2022 Ilya Perapechka (MIT), modifications GPL-3.0 with Modding Exception (see EXCEPTIONS.md)
 
-#if defined(CS_ORG_BINDLESS) && !defined(DCLF_BINDLESS)
+#if defined(CS_ORG_BINDLESS)
 // The ORG build of the engine's Effect draws, drawn by Drawcall Limit Fix's menu scenes family
 // (Features/DrawcallLimitFix/Features/MenuViews): a menu model's glow and the main menu's mist; and by its sky family
 // (Features/DrawcallLimitFix/Features/Sky): the sky-object effects, such as storm nebulae. A draw's engine constants (both
@@ -238,27 +238,22 @@ float4 EffectIndexedTexCoord(uint a_index)
 	return asfloat(OrgLatch_EffectDraw.Load4(OrgOffset_EffectDraw + EFFECT_ORG_INDEXED_TEXCOORDS + min(a_index, 127u) * 16));
 }
 #	else
-#	if defined(__hlsl_dx_compiler) && !defined(__spirv__)
+#		if !defined(__spirv__)
 // DXIL refuses two blocks at one register, and FrameBuffer's PerFrame is b12 too (SPIR-V lets both read the frame's VS b12). Space 1
 // keeps it apart; DCLF's D3D12 builds read both as VS b12 (DrawcallLimitFix FrameSource, DxilReflection).
 cbuffer VS_PerFrame : register(b12, space1)
-#	else
+#		else
 cbuffer VS_PerFrame : register(b12)
-#	endif
+#		endif
 {
 	row_major float4x4 ScreenProj : packoffset(c0);
 	row_major float4x4 ViewProj : packoffset(c8);
-#	if defined(SKINNED) || defined(DCLF_BINDLESS)
 	// posAdjust and its previous value: the skinning pivot, and under DCLF_BINDLESS also the eye the absolute placement rows are made
 	// relative to (as Lighting.hlsl's).
 	float3 BonesPivot : packoffset(c40);
-#		if defined(MOTIONVECTORS_NORMALS) || defined(DCLF_BINDLESS)
 	float3 PreviousBonesPivot : packoffset(c41);
-#		endif  // MOTIONVECTORS_NORMALS || DCLF_BINDLESS
-#	endif      // SKINNED || DCLF_BINDLESS
 };
 
-#	if defined(DCLF_BINDLESS)
 // Drawcall Limit Fix's draws (dclf-architecture.md, "The Effect shader in the forward epoch"): the fog is the
 // frame's, the same block every DCLF_BINDLESS draw reads (Lighting.hlsl, DCLFFrameFog: SetupTechnique writes the effect's fog exactly
 // as the Lighting technique's), so no pipeline row holds it.
@@ -270,14 +265,6 @@ cbuffer DCLFFrameFog : register(b13)
 	// The ProjectedUV projection (row vectors), the one a Lighting draw's projected textures use (Lighting.hlsl, DCLFTextureProjOf).
 	row_major float4x4 DCLFExtrasProjection : packoffset(c4);
 };
-#	else
-cbuffer PerTechnique : register(b0)
-{
-	float4 FogParam : packoffset(c0);
-	float4 FogNearColor : packoffset(c1);
-	float4 FogFarColor : packoffset(c2);
-};
-#	endif  // DCLF_BINDLESS
 
 cbuffer PerMaterial : register(b1)
 {
@@ -288,17 +275,12 @@ cbuffer PerMaterial : register(b1)
 
 cbuffer PerGeometry : register(b2)
 {
-#	if !defined(DCLF_BINDLESS)
-	row_major float3x4 World : packoffset(c0);
-	row_major float3x4 PreviousWorld : packoffset(c3);
-	float4 MatProj[3] : packoffset(c6);
-#	endif  // !DCLF_BINDLESS
 	float4 EyePosition : packoffset(c12);
 	float4 PosAdjust : packoffset(c13);
 	float4 TexcoordOffsetMembrane : packoffset(c14);
 }
 
-#	if !defined(DCLF_PARTICLE_PULL)
+#		if !defined(DCLF_PARTICLE_PULL)
 cbuffer IndexedTexcoordBuffer : register(b11)
 {
 	float4 IndexedTexCoord[128] : packoffset(c0);
@@ -308,7 +290,7 @@ float4 EffectIndexedTexCoord(uint a_index)
 {
 	return IndexedTexCoord[a_index];
 }
-#	endif  // !DCLF_PARTICLE_PULL
+#		endif  // !DCLF_PARTICLE_PULL
 #	endif  // EFFECT_ORG
 
 #	if defined(DCLF_BINDLESS) || defined(EFFECT_ORG_OBJECT_ROWS)
@@ -799,7 +781,6 @@ void DCLFPermutationStatics()
 	Permutation::PixelShaderDescriptor = DCLFPermutationPixelDescriptor();
 	Permutation::ExtraShaderDescriptor = DCLFRowUint(DCLFPipelineRowAddress, kDCLFPermutationBlock + 8);
 	Permutation::ExtraFeatureDescriptor = DCLFRowUint(DCLFPipelineRowAddress, kDCLFPermutationBlock + 12);
-	Permutation::EffectRadius = DCLFRowFloat(DCLFPipelineRowAddress, kDCLFPermutationBlock + 16);
 }
 
 // Drawcall Limit Fix's plain draws (DCLF_PULLED; the CPU pipeline's sites): one per pipeline, which cannot push data per draw. So this stage
@@ -950,18 +931,13 @@ struct PS_OUTPUT
 
 #ifdef PSHADER
 
-#	if defined(DCLF_BINDLESS_DRAW) && defined(DCLF_PULLED)
+#	if defined(DCLF_PULLED)
 static float AlphaTestRefRS;  // the pulled main's
 #	elif defined(DCLF_BINDLESS_DRAW)
 // Drawcall Limit Fix: the alpha test reference is the object record's (as Lighting.hlsl's), not a buffer of its own.
 static const float AlphaTestRefRS = DCLFObjects[DCLFObjectIndex].AlphaTestRef;
-#	elif defined(EFFECT_ORG)
-static float AlphaTestRefRS = EffectDraw.AlphaTestRefRS;
 #	else
-cbuffer AlphaTestRefCB : register(b11)
-{
-	float AlphaTestRefRS : packoffset(c0);
-}
+static float AlphaTestRefRS = EffectDraw.AlphaTestRefRS;
 #	endif  // DCLF_BINDLESS_DRAW
 
 #	if defined(DCLF_BINDLESS)
@@ -986,18 +962,11 @@ static const float4 CameraDataEffect = DCLFEffectCamera;
 // The soft depth (Soft: SetupTechnique binds the depth copy, kPOST_ZPREPASS_COPY, to t3): the frame record's, by name (DrawPipelines.h,
 // kEffectSoftDepthRegister), so a material row does not hold a render target.
 Texture2D<float4> DCLFEffectSoftDepth : register(t118);
-#	elif defined(EFFECT_ORG)
+#	else
 // The pixel stage's constants, from the draw's latch (EffectOrgDraw).
 static float4 CameraDataEffect = EffectDraw.PSTechnique[0];
 static float2 VPOSOffset = EffectDraw.PSTechnique[1].xy;
 static float2 FilteringParam = EffectDraw.PSTechnique[1].zw;
-#	else
-cbuffer PerTechnique : register(b0)
-{
-	float4 CameraDataEffect : packoffset(c0);
-	float2 VPOSOffset : packoffset(c1);
-	float2 FilteringParam : packoffset(c1.z);
-};
 #	endif  // DCLF_BINDLESS
 
 #	if defined(EFFECT_ORG)
@@ -1034,10 +1003,6 @@ cbuffer PerGeometry : register(b2)
 	float4 PLightColorR : packoffset(c4);
 	float4 PLightColorG : packoffset(c5);
 	float4 PLightColorB : packoffset(c6);
-#	if !defined(DCLF_BINDLESS)
-	float4 DLightColor : packoffset(c7);
-	float4 PropertyColor : packoffset(c8);
-#	endif  // !DCLF_BINDLESS
 	float4 AlphaTestRef : packoffset(c9);
 	float4 MembraneRimColor : packoffset(c10);
 	float4 MembraneVars : packoffset(c11);
@@ -1062,8 +1027,8 @@ static float4 DLightColor;  // the pulled main's
 #		else
 static const float4 DLightColor = DCLFShading[DCLFObjectIndex].MaterialData.w > 0.5 ? DCLFEffectCloudLightColor : DCLFEffectDLightColor;
 #		endif
-// External Emittance's suppress bit (ExternalEmittance::UpdatePermutation in BSEffectShader::SetupGeometry's hook) is the object's, in its
-// record (LightingConstants.h, kRecordEffectSuppressEmittance), not the pipeline row's permutation block.
+// External Emittance's suppress bit is the object's, in its
+// record (EffectConstants.h, kRecordEffectSuppressEmittance), not the pipeline row's permutation block.
 #		if defined(DCLF_PULLED)
 static bool DCLFSuppressExternalEmittance;  // the pulled main's
 #		else
@@ -1075,7 +1040,7 @@ static const bool DCLFSuppressExternalEmittance = (DCLFObjects[DCLFObjectIndex].
 #		include "LightLimitFix/LightLimitFix.hlsli"
 #	endif
 
-#	if defined(DCLF_BINDLESS_DRAW) && defined(LIGHTING) && !defined(LIGHT_LIMIT_FIX) && !defined(EFFECT_ORG)
+#	if defined(LIGHTING) && !defined(LIGHT_LIMIT_FIX) && !defined(EFFECT_ORG)
 #		define DCLF_POINT_LIGHTS
 #		include "Common/DCLFPointLights.hlsli"
 #	endif
@@ -1719,7 +1684,7 @@ PS_OUTPUT main(PS_INPUT input)
 			float3 vanillaFogColor = fogColor;
 			float expFogFactor = 0;
 			if (SharedData::exponentialHeightFogSettings.enabled) {
-				float4 exponentialHeightFog = ExponentialHeightFog::GetExponentialHeightFog(input.WorldPosition.xyz, FrameBuffer::CameraPosAdjust.xyz, fogColor, float4(input.Position.xy * FrameBuffer::DynamicResolutionParams2.xy, input.Position.z, 1));
+				float4 exponentialHeightFog = ExponentialHeightFog::GetExponentialHeightFog(input.WorldPosition.xyz, FrameBuffer::CameraPosAdjust.xyz, fogColor, float4(input.Position.xy, input.Position.z, 1));
 				expFogFactor = exponentialHeightFog.w;
 #			if defined(ADDBLEND) || defined(MULTBLEND) || defined(MULTBLEND_DECAL)
 				fogColor = exponentialHeightFog.xyz;
@@ -1869,7 +1834,6 @@ void DCLFPermutationStatics()
 	Permutation::PixelShaderDescriptor = DCLFPermutationPixelDescriptor();
 	Permutation::ExtraShaderDescriptor = DCLFRowUint(DCLFPipelineRowAddress, kDCLFPermutationBlock + 8);
 	Permutation::ExtraFeatureDescriptor = DCLFRowUint(DCLFPipelineRowAddress, kDCLFPermutationBlock + 12);
-	Permutation::EffectRadius = DCLFRowFloat(DCLFPipelineRowAddress, kDCLFPermutationBlock + 16);
 }
 
 // Drawcall Limit Fix's plain draws (DCLF_PULLED): the draw's rows and object word are its vertex stage's (Lighting.hlsl's pulled pixel
@@ -1884,20 +1848,14 @@ PS_OUTPUT DCLFPulledPixel(PS_INPUT input, uint a_instance)
 	DCLFPerMaterialStatics();
 	DCLFPerGeometryStatics();
 	DCLFPermutationStatics();
-#		if defined(DCLF_BINDLESS)
-	// A reflection face's draws are reflection draws, as on D3D11 (Lighting.hlsl's pulled pixel statics).
+	// A reflection face's draws are reflection draws (Lighting.hlsl's pulled pixel statics).
 	if (DCLFViewBits.x & kDCLFViewReflection)
 		Permutation::ExtraShaderDescriptor |= Permutation::ExtraFlags::InReflection;
-#		endif
-#		if defined(DCLF_BINDLESS_DRAW)
 	AlphaTestRefRS = DCLFObjects[DCLFObjectIndex].AlphaTestRef;
-#		endif
-#		if defined(DCLF_BINDLESS)
 	PropertyColor = float4(DCLFShading[DCLFObjectIndex].EmitColor.xyz,
 		DCLFShading[DCLFObjectIndex].MaterialData.z * DCLFAlphaFade(DCLFObjectIndex, (DCLFObjectWord & 0x40000000u) != 0));
 	DLightColor = DCLFShading[DCLFObjectIndex].MaterialData.w > 0.5 ? DCLFEffectCloudLightColor : DCLFEffectDLightColor;
 	DCLFSuppressExternalEmittance = (DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & 0x8u) != 0;
-#		endif
 	return DCLFShadePS(input);
 }
 

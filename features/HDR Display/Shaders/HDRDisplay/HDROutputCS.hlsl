@@ -3,9 +3,8 @@
  * @brief HDR: gamma 2.2 decode, paper-white × (nits/203), BT.2020, PQ. SDR: passthrough + UI.
  */
 
-// Dual-target (Common/OrgResources.hlsli). D3D11 binds the registers below. The ORG pass
-// (ORGHDRDisplay.cpp) gives heap handles in the push block, the shared constant buffers' too
-// (ORG_SHARED_CONSTANTS), and the per-frame values as a latch region.
+// The pass (ORGHDRDisplay.cpp) gives heap handles in the push block, the shared constant buffers'
+// too (ORG_SHARED_CONSTANTS), and the per-frame values as a latch region.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"
 

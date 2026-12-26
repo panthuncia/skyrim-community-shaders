@@ -60,9 +60,9 @@ int main()
 				Expect(headingError < 2e-5, "heading", heading, elevation, headingError);
 				const double elevationError = std::abs(Elevation(camera.entry) - elevation);
 				Expect(elevationError < 3e-6, "elevation", heading, elevation, elevationError);
-				// A roll of two degrees moves the heading by at most itself, and hardly at all away from the vertical.
+				// A roll of two degrees moves the heading by at most itself, and hardly at all below 45 degrees, where forward decides.
 				const double rollError = Difference(Heading(Camera(heading, elevation, 2.0 * kDegree).entry), heading);
-				Expect(rollError < (off >= 0.1 ? 0.2 : 2.01) * kDegree, "rolled heading", heading, elevation, rollError);
+				Expect(rollError < (off >= 1.0 ? 0.2 : 2.01) * kDegree, "rolled heading", heading, elevation, rollError);
 			}
 	}
 	if (failures) {

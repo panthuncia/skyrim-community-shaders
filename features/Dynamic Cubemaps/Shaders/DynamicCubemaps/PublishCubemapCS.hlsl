@@ -1,8 +1,7 @@
 // Copies one mip of the filtered environment, every face, into a published cubemap: Dynamic Cubemaps'
-// render-graph path (src/Features/DynamicCubemaps/ORGDynamicCubemaps.cpp). There the copy is a
-// dispatch, so it can run only on the frames that publish (an indirect dispatch whose group counts
-// the frame's latch region holds) while the recording is kept. The D3D11 path copies with
-// CopyResource instead.
+// render-graph path (src/Features/DynamicCubemaps/ORGDynamicCubemaps.cpp). The copy is a dispatch, so
+// it can run only on the frames that publish (an indirect dispatch whose group counts the frame's
+// latch region holds) while the recording is kept.
 
 #include "Common/OrgResources.hlsli"
 

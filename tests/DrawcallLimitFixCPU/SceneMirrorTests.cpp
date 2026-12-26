@@ -57,6 +57,7 @@ namespace RE
 	class BSGeometry : public NiAVObject
 	{};
 	class BSShaderMaterial;
+	class BSLightingShaderMaterialBase;
 	class BSShaderProperty;
 	class NiAlphaProperty;
 	class BSRenderPass;

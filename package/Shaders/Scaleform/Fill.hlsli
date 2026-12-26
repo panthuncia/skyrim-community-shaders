@@ -1,14 +1,14 @@
 #ifndef __SCALEFORM_FILL_DEPENDENCY_HLSL__
 #define __SCALEFORM_FILL_DEPENDENCY_HLSL__
 
-// The ORG side of Scaleform's fill shaders (FillVS.hlsl, FillPS.hlsl): what the render graph's Scaleform renderer
-// (src/EnginePorts/Scaleform/) gives a draw. Only the ORG build (CS_ORG_BINDLESS) includes this file.
+// The resources of Scaleform's fill shaders (FillVS.hlsl, FillPS.hlsl): what the render graph's Scaleform
+// renderer (src/EnginePorts/Scaleform/) gives a draw.
 //
 // There are no vertex buffers or constant buffers. One staging buffer per display holds the display's vertices, indices and
 // one draw record per draw. The vertex stage reads its vertex by SV_VertexID: the index (when the draw is indexed), the base
-// vertex, then the attributes of the vertex format the D3D11 input layout described. The record holds the same constants the
-// D3D11 renderer writes into its two constant buffers (mvp and texgen for the vertex stage, cxmul and cxadd for the pixel
-// stage), so both stages compute exactly what the D3D11 shaders compute.
+// vertex, then the attributes of the draw's vertex format. The record holds the same constants the game's renderer writes
+// into its two constant buffers (mvp and texgen for the vertex stage, cxmul and cxadd for the pixel stage), so both stages
+// compute exactly what the game's shaders compute.
 //
 // The push block must match FillBlock in src/EnginePorts/Scaleform/Passes.cpp.
 
@@ -27,7 +27,7 @@ ORG_PUSH_BLOCK(
 	uint Sampler3Index;   // s3
 	uint2 PushPadding;)
 
-/** @brief One draw: the D3D11 renderer's VSConstants and PSConstants, then where its vertices are. Packed as a cbuffer. */
+/** @brief One draw: the game renderer's VSConstants and PSConstants, then where its vertices are. Packed as a cbuffer. */
 struct ScaleformFillDraw
 {
 	float4 mvp[4];     // VSConstants.mvp: two rows for the 2D shaders, the matrix's four memory rows for the 3D ones

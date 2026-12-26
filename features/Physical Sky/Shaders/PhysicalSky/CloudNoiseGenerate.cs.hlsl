@@ -1,5 +1,5 @@
 #define COMPUTESHADER
-// Dual-target (Common/OrgResources.hlsli). The graph reads the parameters from a latch. All entries share one list.
+// The pass reads the parameters from a latch. All entries share one list.
 #include "Common/OrgResources.hlsli"
 #include "Common/Random.hlsli"
 #include "PhysicalSky/AlligatorNoise.hlsli"
@@ -165,10 +165,10 @@ float Response(float value, NoiseBand band)
 	AdjustmentOutput[tid] = float4(SourceAdjustment.Load(int3(tid, mip)).r, displacement * 0.25, 1.0);
 }
 
-// One mip of the 3D shape noise, a box filter like D3D11's GenerateMips. The graph has no 3D GenerateMips.
-// PreviousShape is the mip above, ShapeOutput this mip. Each texel averages a 2x2x2 block.
-// Reads clamp to the previous mip's size, so odd sizes work.
-[numthreads(4, 4, 4)] void generateShapeMip(uint3 tid : SV_DispatchThreadID) {
+// One mip of the 3D shape noise, a box filter. PreviousShape is the mip above, ShapeOutput this mip. Each
+// texel averages a 2x2x2 block. Reads clamp to the previous mip's size, so odd sizes work.
+[numthreads(4, 4, 4)] void generateShapeMip(uint3 tid : SV_DispatchThreadID)
+{
 	uint3 size;
 	ShapeOutput.GetDimensions(size.x, size.y, size.z);
 	if (any(tid >= size))

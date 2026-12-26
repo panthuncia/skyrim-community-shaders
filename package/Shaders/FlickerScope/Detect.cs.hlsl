@@ -40,12 +40,8 @@ DETECT_RESOURCES(ORG_RESOURCE)
 
 float4 CameraRow(uint a_row)
 {
-#if defined(ORG_BINDLESS)
 	// One row at a time: loading the whole struct would put every role's matrices in each thread's registers.
 	return OrgLatch_Cameras.Load<float4>(OrgOffset_Cameras + a_row * 16);
-#else
-	return Cameras.Rows[a_row];
-#endif
 }
 
 float4 Apply(uint a_base, float4 a_p)

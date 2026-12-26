@@ -2,7 +2,7 @@
 #	define COMPUTESHADER
 #endif
 
-// Dual-target (Common/OrgResources.hlsli). The graph reads the constants from a latch.
+// The pass reads the constants from a latch.
 #include "Common/OrgResources.hlsli"
 #include "Common/Random.hlsli"
 #include "PhysicalSky/AlligatorNoise.hlsli"

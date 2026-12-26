@@ -13,7 +13,7 @@ ORG_HEADER_SRV(Texture2D<float4>, TexMediumCloudDepth, 41)
 #elif defined(DCLF_BINDLESS)
 // DCLF's pixel object rows hold t116, so its draws read the cloud depth at t105.
 Texture2D<float4> TexMediumCloudDepth : register(t105);
-#elif defined(CS_ORG_BINDLESS) && defined(ORG_HEADER_RESOURCES)
+#elif defined(ORG_HEADER_RESOURCES)
 // An ORG engine draw family reads it by the handle its includer declares (Common/PhysicalSkyOrgHandles.hlsli).
 ORG_HEADER_SRV(Texture2D<float4>, TexMediumCloudDepth, 116)
 #else
@@ -58,7 +58,7 @@ namespace ViewMedium
 		if (min(uint(SharedData::physSkyData.enabled), uint(SharedData::physSkyData.enableVolumetricClouds)) == 0u)
 			return medium;
 		// In render-rectangle pixels, clamped inside it, then over the screen: the cloud targets are the screen's size, BufferDim.
-		const float2 render = SharedData::BufferDim.xy * FrameBuffer::DynamicResolutionParams1.xy;
+		const float2 render = SharedData::BufferDim.xy;
 		const float2 maximum = max(floor(render) - 0.5, 0.5);
 		const float2 sampleUv = clamp(screenUV * render, 0.5, maximum) / SharedData::BufferDim.xy;
 		const float4 metadata = TexMediumCloudDepth.SampleLevel(samplerState, sampleUv, 0);

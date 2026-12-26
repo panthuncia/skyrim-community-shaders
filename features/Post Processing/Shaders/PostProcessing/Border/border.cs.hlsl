@@ -1,8 +1,7 @@
 #include "Common/OrgResources.hlsli"
 
-// Dual-target (Common/OrgResources.hlsli). D3D11 binds the registers below (Border::BorderCB at b1). The ORG chain
-// (ORG/ORGBorder.cpp) gives heap handles in the push block and the constants from its latch. border_clear_mv.cs.hlsl clears
-// the motion vectors under the border, which have a size of their own.
+// The chain (ORG/ORGBorder.cpp) gives heap handles in the push block and the constants (Border::BorderCB) from its latch.
+// border_clear_mv.cs.hlsl clears the motion vectors under the border, which have a size of their own.
 struct BorderConstants
 {
 	float4 BorderColor;  // color in xyz, depth threshold in w

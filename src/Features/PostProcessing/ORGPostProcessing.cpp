@@ -507,18 +507,9 @@ namespace
 	// COPY_RESOURCES order.
 	struct CopyBlock
 	{
-		ShaderBindings::Handle texSrc, texSrcAlt;
+		ShaderBindings::Handle texSrc;
 		ShaderBindings::Latch copy;
 	};
-
-	// copy.ps.hlsl's CopyConstants: PostProcessing::CopyCB, then the ORG source selector.
-	struct CopyLatch
-	{
-		PostProcessing::CopyCB conversion;
-		std::uint32_t source = 0;
-		std::uint32_t pad[3]{};
-	};
-	static_assert(offsetof(CopyLatch, source) == sizeof(PostProcessing::CopyCB));
 }
 
 namespace
@@ -663,11 +654,11 @@ namespace
 		std::vector<Index> order;
 		std::vector<std::shared_ptr<ORGPostChain::Run>> runs;  // one per order entry
 		// Each is there only while the build has its draw.
-		std::optional<ORGPostChain::LatchRegion<CopyLatch>> input, output;
+		std::optional<ORGPostChain::LatchRegion<PostProcessing::CopyCB>> input, output;
 		bool single = false;                                             // ChainSeen::single
 		// A chain whose result is in ImageSpace::PostedScene: its copy into kMAIN, for a frame whose tonemap reads kMAIN.
 		std::optional<ORGPostChain::GateEntry> postedToMain;
-		std::optional<ORGPostChain::LatchRegion<CopyLatch>> postedCopy;
+		std::optional<ORGPostChain::LatchRegion<PostProcessing::CopyCB>> postedCopy;
 		std::uint64_t generation = 0;
 	};
 }
@@ -953,10 +944,10 @@ struct ORGPostProcessing::Impl
 			ORGPostChain::Builder builder(*next, programSet, shape, linearKey, fusion, "input");
 			auto program = builder.Raster(ORGPostChain::kCopyShader, ShaderBindings::Words<CopyBlock>(), { ORGPostChain::kInputFormat });
 			auto image = builder.CreateImage("PostProcessing::Input", ORGPostChain::kInputFormat, D3D11_BIND_RENDER_TARGET);
-			build->input = builder.Latch<CopyLatch>();
+			build->input = builder.Latch<PostProcessing::CopyCB>();
 			builder.Draw({ .name = "copy",
 				.program = std::move(program),
-				.bindings = { Bind::Srv(main), Bind::Unused(), Bind::Latch(*build->input) },
+				.bindings = { Bind::Srv(main), Bind::Latch(*build->input) },
 				.target = image });
 			builder.SetCurrent(image);
 		};
@@ -994,17 +985,17 @@ struct ORGPostProcessing::Impl
 			if (next->posted && !builder.ReadsMain()) {
 				// The world's tonemap reads the result where it is. A menu's reads kMAIN.
 				build->postedToMain = builder.Gate();
-				build->postedCopy = builder.Latch<CopyLatch>();
+				build->postedCopy = builder.Latch<PostProcessing::CopyCB>();
 				builder.Draw({ .name = "main",
 					.program = builder.Raster(ORGPostChain::kCopyShader, ShaderBindings::Words<CopyBlock>(), { main.format }),
-					.bindings = { Bind::Srv(next->posted), Bind::Unused(), Bind::Latch(*build->postedCopy) },
+					.bindings = { Bind::Srv(next->posted), Bind::Latch(*build->postedCopy) },
 					.target = main,
 					.gate = build->postedToMain });
 			} else if (!builder.ReadsMain()) {
-				build->output = builder.Latch<CopyLatch>();
+				build->output = builder.Latch<PostProcessing::CopyCB>();
 				builder.Draw({ .name = "main",
 					.program = builder.Raster(ORGPostChain::kCopyShader, ShaderBindings::Words<CopyBlock>(), { main.format }),
-					.bindings = { Bind::Srv(chainOutput), Bind::Unused(), Bind::Latch(*build->output) },
+					.bindings = { Bind::Srv(chainOutput), Bind::Latch(*build->output) },
 					.target = main });
 			}
 		}
@@ -1077,7 +1068,7 @@ struct ORGPostProcessing::Impl
 		for (const auto& [groups, entry] : a_build.state->fixed)
 			gate.OpenDispatch(entry, groups[0], groups[1], groups[2]);
 		if (a_build.input)
-			commit.Write(*a_build.input, CopyLatch{ .conversion = { .gamma = linear ? 1.0f : Util::ColorSpace::GAME_GAMMA } });
+			commit.Write(*a_build.input, PostProcessing::CopyCB{ .gamma = linear ? 1.0f : Util::ColorSpace::GAME_GAMMA });
 		for (std::size_t i = 0; i < a_build.order.size(); ++i) {
 			ZoneScopedN("CS.PP.StepCommit");
 			[[maybe_unused]] const char* name = StepName(a_build.order[i]);
@@ -1085,11 +1076,11 @@ struct ORGPostProcessing::Impl
 			a_build.runs[i]->Commit(commit, *pp.pipeline[static_cast<std::size_t>(a_build.order[i])]);
 		}
 		if (a_build.output)
-			commit.Write(*a_build.output, CopyLatch{ .conversion = pp.OutputConversion(colorGraded, exposureResolved) });
+			commit.Write(*a_build.output, pp.OutputConversion(colorGraded, exposureResolved));
 		if (a_build.postedToMain) {
 			posted = readsPosted;
 			if (!posted) {
-				commit.Write(*a_build.postedCopy, CopyLatch{});
+				commit.Write(*a_build.postedCopy, PostProcessing::CopyCB{});
 				gate.OpenDraw(a_build.postedToMain->index);
 			}
 		}

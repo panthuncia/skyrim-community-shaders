@@ -1,17 +1,14 @@
-// Dual-target (Common/OrgResources.hlsli). D3D11 binds the registers below. The ORG pass
-// (src/Features/ViewAtmosphere/ORGViewAtmosphere.cpp) passes heap handles in the push block, with the
-// shared constants and the included feature headers' resources. The list is the same in every permutation.
-// With PHYSICAL_SKY the shader reads Physical Sky's transmittance LUT (the fog's sun light), the clouds' filtered targets
-// and their depth (Common/ViewMedium.hlsli) and the lightning channels. It reads nothing else of Physical Sky's header.
+// The pass (src/Features/ViewAtmosphere/ORGViewAtmosphere.cpp) passes heap handles in the push block, with the shared
+// constants and the included feature headers' resources. The list is the same in every permutation. With PHYSICAL_SKY the
+// shader reads Physical Sky's transmittance LUT (the fog's sun light), the clouds' filtered targets and their depth
+// (Common/ViewMedium.hlsli) and the lightning channels. It reads nothing else of Physical Sky's header.
 #define COMPUTESHADER
 #define PS_SKY_SAMPLERS
 #define MEDIUM_COMPOSITE
-#if defined(CS_ORG_BINDLESS)
-#	define ORG_SHARED_CONSTANTS
-#	define ORG_HEADER_RESOURCES
-#	define VIEW_ATMOSPHERE_ORG_HANDLES
-#	define VIEW_ATMOSPHERE_CONSTANT_DATA
-#endif
+#define ORG_SHARED_CONSTANTS
+#define ORG_HEADER_RESOURCES
+#define VIEW_ATMOSPHERE_ORG_HANDLES
+#define VIEW_ATMOSPHERE_CONSTANT_DATA
 #include "Common/OrgResources.hlsli"
 
 #define VIEW_ATMOSPHERE_COMPOSITE_RESOURCES(X)                                         \
@@ -66,10 +63,9 @@ VIEW_ATMOSPHERE_COMPOSITE_RESOURCES(ORG_RESOURCE)
 [numthreads(8, 8, 1)] void main(uint2 pixel : SV_DispatchThreadID) {
 	uint2 size;
 	MainRW.GetDimensions(size.x, size.y);
-	const uint2 activeSize = uint2(clamp(float2(size) * FrameBuffer::DynamicResolutionParams1.xy, 1.0, float2(size)));
-	if (any(pixel >= activeSize))
+	if (any(pixel >= size))
 		return;
-	const float2 uv = FrameBuffer::GetDynamicResolutionUnadjustedScreenPosition((float2(pixel) + 0.5) / float2(size));
+	const float2 uv = (float2(pixel) + 0.5) / float2(size);
 	const float depth = TexMediumDepth[pixel];
 #ifdef EXTENDED_HORIZON
 	const bool fullCloudRay = ExtendedHorizon::Enabled() ? depth > ExtendedHorizon::SkyDepthThreshold : depth >= 1.0 - 1e-6;

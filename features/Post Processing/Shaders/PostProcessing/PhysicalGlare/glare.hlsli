@@ -3,10 +3,8 @@
 
 // Physical Glare — the constants every pass reads
 //
-// The layout of PhysicalGlare::GlareCB. The shaders are dual-target
-// (Common/OrgResources.hlsli): each lists this struct as the LATCH entry
-// Glare at b1. D3D11 binds it as a constant buffer; the ORG chain
-// (ORG/ORGPhysicalGlare.cpp) loads it from its latch.
+// The layout of PhysicalGlare::GlareCB. Each shader lists this struct as the LATCH entry Glare
+// (Common/OrgResources.hlsli), which ORG/ORGPhysicalGlare.cpp fills.
 
 #include "Common/OrgResources.hlsli"
 

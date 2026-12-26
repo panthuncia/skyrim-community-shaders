@@ -17,9 +17,9 @@
 // (DCLFPlacement, DCLFShadingRow, below).
 struct DCLFObjectRecord
 {
-	// Light Limit Fix's room index and shadow bit mask, and the alpha test reference, which a D3D11 draw takes from constant buffers
-	// (b3 and b11). Only read when DCLF_BINDLESS_DRAW is also defined. The record carries them either way, so the two builds share
-	// one layout.
+	// Light Limit Fix's room index and shadow bit mask, and the alpha test reference, which an engine draw takes from constant
+	// buffers (b3 and b11). Only read when DCLF_BINDLESS_DRAW is also defined. The record carries them either way, so the two builds
+	// share one layout.
 	int RoomIndex;
 	uint DCLFRecordFlags;  // bit 0: Subsurface Scattering's IsBeastRace, per actor; bit 1: alpha blended (LightingConstants.h, kRecord*)
 	float AlphaTestRef;

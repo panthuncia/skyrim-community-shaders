@@ -19,7 +19,6 @@
 //
 // The rays through the centre of every 8x8 tile are counted apart, for a consumer to compare its own with (Testing/RayProbe.cpp).
 //
-// Only the native path has ray queries, so this shader builds with DXC alone.
 
 #include "Common/DCLFPlacement.hlsli"
 #include "Common/RayScene.hlsli"

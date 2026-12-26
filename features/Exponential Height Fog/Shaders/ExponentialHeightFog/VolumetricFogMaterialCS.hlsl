@@ -1,5 +1,5 @@
-// Dual-target (Common/OrgResources.hlsli). Under ORG the shared constant buffers and SharedData's depth are
-// heap reads through the push block (ORG_SHARED_CONSTANTS, ORG_HEADER_RESOURCES).
+// The shared constant buffers and SharedData's depth are heap reads through the push block
+// (ORG_SHARED_CONSTANTS, ORG_HEADER_RESOURCES).
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES
 #include "Common/OrgResources.hlsli"

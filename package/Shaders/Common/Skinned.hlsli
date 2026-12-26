@@ -5,8 +5,8 @@
 // declare no bone constant buffers, so the draw's binding record does not have to supply them.
 #if defined(ORG_LATCHED_BONES)
 // An engine draw family's ORG build (Utility.hlsl, Lighting.hlsl): the draw's two palettes are latched with it, and the including
-// shader reads a row with OrgBoneRow(palette, row) (palette 0 the previous frame's, 1 this frame's). The names the D3D11 code passes
-// are the palettes' numbers, which pick the overloads below.
+// shader reads a row with OrgBoneRow(palette, row) (palette 0 the previous frame's, 1 this frame's). The names the shader bodies
+// pass are the palettes' numbers, which pick the overloads below.
 static const uint PreviousBones = 0;
 static const uint Bones = 1;
 #elif !defined(DCLF_BINDLESS)

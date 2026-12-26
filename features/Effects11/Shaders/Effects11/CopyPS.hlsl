@@ -7,7 +7,7 @@ struct DitherConstants
 	uint2 Pad;
 };
 
-// D3D11: t0 and b0. ORG: handles in the push block (Common/OrgResources.hlsli), the values a latch region.
+// Handles in the push block (Common/OrgResources.hlsli), the values a latch region.
 #define COPY_RESOURCES(X)               \
 	X(SRV, Texture2D, SourceTexture, 0) \
 	X(LATCH, DitherConstants, Dither, 0)

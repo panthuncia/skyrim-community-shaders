@@ -1,15 +1,12 @@
-// Dual-target (Common/OrgResources.hlsli). D3D11 binds the registers below (ViewAtmosphere::RenderReflection). The ORG passes
-// (src/Features/ViewAtmosphere/ORGViewAtmosphereReflection.cpp) pass heap handles in the push block: the shared constants,
-// this file's own resources, then the included headers' resources. The list is the same in every permutation of an entry.
-// The two entries differ only in their outputs, which come last.
+// The passes (src/Features/ViewAtmosphere/ORGViewAtmosphereReflection.cpp) pass heap handles in the push block: the shared
+// constants, this file's own resources, then the included headers' resources. The list is the same in every permutation of an
+// entry. The two entries differ only in their outputs, which come last.
 #define COMPUTESHADER
 #define PS_LINEAR_SHADOW_SAMPLER
-#if defined(CS_ORG_BINDLESS)
-#	define ORG_SHARED_CONSTANTS
-#	define ORG_HEADER_RESOURCES
-#	define VIEW_ATMOSPHERE_ORG_HANDLES
-#	define PS_CLOUD_TRANSPORT_EXTERN
-#endif
+#define ORG_SHARED_CONSTANTS
+#define ORG_HEADER_RESOURCES
+#define VIEW_ATMOSPHERE_ORG_HANDLES
+#define PS_CLOUD_TRANSPORT_EXTERN
 #include "Common/OrgResources.hlsli"
 
 // The medium reads the sky SH (t77) as IBL's sky SH and the cloud diffuse transport (t70). The sky SH pass reads neither.
@@ -69,7 +66,6 @@ VIEW_ATMOSPHERE_REFLECTION_HEADER_RESOURCES(ORG_RESOURCE)
 #	include "TerrainShadows/TerrainShadows.hlsli"
 #endif
 
-// Where D3D11 declared them, so its bytecode is unchanged.
 VIEW_ATMOSPHERE_REFLECTION_RESOURCES(ORG_RESOURCE)
 VIEW_ATMOSPHERE_REFLECTION_OUTPUTS(ORG_RESOURCE)
 

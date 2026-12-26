@@ -1,5 +1,4 @@
-// Dual-target (Common/OrgResources.hlsli). Under ORG the shared constant buffers are heap reads
-// (ORG_SHARED_CONSTANTS).
+// The shared constant buffers are heap reads (ORG_SHARED_CONSTANTS).
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"
 

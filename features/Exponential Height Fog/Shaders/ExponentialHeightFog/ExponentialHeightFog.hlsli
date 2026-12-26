@@ -150,9 +150,8 @@ namespace ExponentialHeightFog
 			}
 		}
 
-		// Callers provide full-resolution pixel coordinates by undoing dynamic-resolution
-		// scaling. Normalize by the full buffer so this matches the UV space used to build
-		// the froxel volume and its conservative depth.
+		// Callers provide pixel coordinates. Normalize by the buffer so this matches the UV
+		// space used to build the froxel volume and its conservative depth.
 		float2 volumeUV = screenPosition.xy * SharedData::BufferDim.zw;
 		[branch] if (SharedData::viewAtmosphereSettings.lookupJitter > 0.0f)
 		{

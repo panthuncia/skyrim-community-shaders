@@ -13,9 +13,9 @@
 #define ORG_SHARED_CONSTANTS
 #include "PostProcessing/PhysicalGlare/glare.hlsli"
 
-// Dual-target (Common/OrgResources.hlsli). D3D11 binds the registers below (PhysicalGlare::GlareCB at b1). The ORG chain
-// (ORG/ORGPhysicalGlare.cpp) gives heap handles in the push block and the constants from its latch. The scene
-// pre-exposure is read from SharedData, so the push block comes before the header that declares it.
+// The chain (ORG/ORGPhysicalGlare.cpp) gives heap handles in the push block and the constants (PhysicalGlare::GlareCB)
+// from its latch. The scene pre-exposure is read from SharedData, so the push block comes before the header that
+// declares it.
 #define THRESHOLD_RESOURCES(X)                 \
 	X(SHARED, ConstantBuffer, Shared, 0)       \
 	X(SRV, Texture2D<float4>, TexColor, 0)     \

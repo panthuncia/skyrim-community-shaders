@@ -21,11 +21,8 @@
 // shadow maps draw, and the first person's arms. A blended surface or an effect is hit where its opacity is above nothing, and
 // RayScene_SurfaceAt gives the opacity there. To see through it, trace on from the hit. RaySceneObject::Flags says which kind an object is.
 //
-// Only the native path has ray queries, so this file builds with DXC alone.
 
-#if defined(CS_ORG_BINDLESS)
-
-#	include "Common/DeviceRef.hlsli"
+#include "Common/DeviceRef.hlsli"
 
 // Instance masks.
 static const uint kRaySceneOpaque = 0x01;
@@ -382,6 +379,5 @@ RaySceneSurface RayScene_SurfaceAt(RaySceneFrame a_scene, RayDesc a_ray, RayScen
 	return surface;
 }
 
-#endif  // CS_ORG_BINDLESS
 
 #endif  // __RAY_SCENE_DEPENDENCY_HLSL__

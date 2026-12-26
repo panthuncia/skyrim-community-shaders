@@ -5,10 +5,9 @@
 #	include "ISTemporalAAForms.hlsli"
 #endif
 
-#if defined(CS_ORG_BINDLESS) && !defined(ISTEMPORALAA_VANILLA_FORM)
-// The ORG build of the pixel stage (EnginePorts/ImageSpace, CS_ORG_IMAGESPACE): t0-t5 and s0-s5 from the heap, the shared
-// constants, and PerGeometry from the engine-constants capture through the pass's latch. The vertex stage is the graph's fullscreen
-// triangle.
+#if !defined(ISTEMPORALAA_VANILLA_FORM)
+// The pixel stage (EnginePorts/ImageSpace): t0-t5 and s0-s5 from the heap, the shared constants, and PerGeometry from the
+// engine-constants capture through the pass's latch. The vertex stage is the graph's fullscreen triangle.
 #	define ORG_SHARED_CONSTANTS
 // FrameBuffer is the PerFrame the engine's draw had bound (captured with PerGeometry), not CS's shared snapshot.
 #	define ORG_SHARED_FRAMEBUFFER_AT PerGeometryAt
@@ -34,39 +33,13 @@ struct PS_OUTPUT
 
 #if defined(PSHADER) && !defined(ISTEMPORALAA_VANILLA_FORM)
 
-#	if defined(CS_ORG_BINDLESS)
-// PerGeometry by row, in the order the D3D11 cbuffer below places it.
+// PerGeometry by row, in the engine's constant buffer order.
 static float4 TexelSizeParams = OrgEngineRow(PerGeometryAt, 0);
 static float4 JitterAndRes = OrgEngineRow(PerGeometryAt, 1);
 static float4 NeighborWeights = OrgEngineRow(PerGeometryAt, 2);
 static float4 TexelOffset = OrgEngineRow(PerGeometryAt, 3);
 static float4 BlendParams = OrgEngineRow(PerGeometryAt, 4);
 static float4 ThresholdParams = OrgEngineRow(PerGeometryAt, 5);
-#	else
-Texture2D<float4> currentFrameTex : register(t0);
-Texture2D<float4> historyTex : register(t1);
-Texture2D<float4> velocityTex : register(t2);
-Texture2D<float4> depthTex : register(t3);
-Texture2D<float4> maskTex : register(t4);
-Texture2D<float4> alphaTex : register(t5);
-
-SamplerState currentFrameSampler : register(s0);
-SamplerState historySampler : register(s1);
-SamplerState velocitySampler : register(s2);
-SamplerState depthSampler : register(s3);
-SamplerState maskSampler : register(s4);
-SamplerState alphaSampler : register(s5);
-
-cbuffer PerGeometry : register(b2)
-{
-	float4 TexelSizeParams : packoffset(c0);
-	float4 JitterAndRes : packoffset(c1);
-	float4 NeighborWeights : packoffset(c2);
-	float4 TexelOffset : packoffset(c3);
-	float4 BlendParams : packoffset(c4);
-	float4 ThresholdParams : packoffset(c5);
-};
-#	endif
 
 // Decompiler comparison idiom: cmp(expr) => -(expr), used as a truthy mask in ?: selects.
 #	define cmp -
@@ -114,25 +87,25 @@ static const float3 kLumaWeights = float3(0.5, 0.25, 0.25);
 
 float2 ClampScreenUV(float2 screenUV, float2 drMax)
 {
-	return min(max(FrameBuffer::DynamicResolutionParams1.xy * screenUV, float2(0, 0)), drMax);
+	return min(max(screenUV, float2(0, 0)), drMax);
 }
 
 float4 ClampScreenUV4(float4 screenUV, float2 drMax)
 {
-	return min(max(FrameBuffer::DynamicResolutionParams1.xyxy * screenUV, float4(0, 0, 0, 0)), drMax.xyxy);
+	return min(max(screenUV, float4(0, 0, 0, 0)), drMax.xyxy);
 }
 
 float2 ClampHistoryUV(float2 reprojectedUV)
 {
-	float2 uv = max(FrameBuffer::DynamicResolutionParams1.zw * reprojectedUV, float2(0, 0));
+	float2 uv = max(reprojectedUV, float2(0, 0));
 	uv.x = min(FrameBuffer::DynamicResolutionParams2.w, uv.x);
-	uv.y = min(FrameBuffer::DynamicResolutionParams1.w, uv.y);
+	uv.y = min(1.0, uv.y);
 	return uv;
 }
 
 float2 GetDynamicResolutionMax()
 {
-	return float2(FrameBuffer::DynamicResolutionParams2.z, FrameBuffer::DynamicResolutionParams1.y);
+	return float2(FrameBuffer::DynamicResolutionParams2.z, 1.0);
 }
 
 // Neighbour tap: .yxz sample; luma via dot(.xzy, kLumaWeights). See channel-layout comment above.

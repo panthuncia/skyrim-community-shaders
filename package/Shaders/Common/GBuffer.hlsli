@@ -3,13 +3,6 @@
 
 // https://knarkowicz.wordpress.com/2014/04/16/octahedron-normal-vector-encoding/
 
-// A per-component choice: HLSL 2021 (DXC) takes no vector condition in ?:, and FXC has no select().
-#if defined(__hlsl_dx_compiler)
-#	define GBUFFER_SELECT(c, a, b) select(c, a, b)
-#else
-#	define GBUFFER_SELECT(c, a, b) ((c) ? (a) : (b))
-#endif
-
 namespace GBuffer
 {
 	// Masks2.y marks landscape. Masks2.x stores 1 - AO (skin AO on subsurface skin, vertex AO elsewhere).
@@ -17,7 +10,7 @@ namespace GBuffer
 
 	half2 OctWrap(half2 v)
 	{
-		return (1.0h - abs(v.yx)) * GBUFFER_SELECT(v.xy >= 0.0h, 1.0h, -1.0h);
+		return (1.0h - abs(v.yx)) * select(v.xy >= 0.0h, 1.0h, -1.0h);
 	}
 
 	half2 EncodeNormal(half3 n)
@@ -35,7 +28,7 @@ namespace GBuffer
 		// https://twitter.com/Stubbesaurus/status/937994790553227264
 		half3 n = half3(f.x, f.y, 1.0h - abs(f.x) - abs(f.y));
 		half t = saturate(-n.z);
-		n.xy += GBUFFER_SELECT(n.xy >= 0.0h, -t, t);
+		n.xy += select(n.xy >= 0.0h, -t, t);
 		return -normalize(n);
 	}
 

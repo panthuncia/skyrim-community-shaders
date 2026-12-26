@@ -1,11 +1,10 @@
 #ifndef __VOLUMETRIC_LIGHTING_REPARTITION_DEPENDENCY_HLSL__
 #define __VOLUMETRIC_LIGHTING_REPARTITION_DEPENDENCY_HLSL__
 
-// The volumetric lighting's depth repartition on ORG (Features/ORGVolumetricLighting). The engine keeps it in two 1D textures
-// of 4096 texels that it rewrites on the CPU when the weather's range factor changes (AE 0x1414c6330): texel i holds
-// pow(i / 4096, k) for the repartition, and pow(i / 4096, 1 / k) for its inverse. The D3D11 shaders sample them linearly with
-// clamp. The ORG builds compute the same samples from the exponent, which the pass's latch holds, so no 1D texture is
-// imported.
+// The volumetric lighting's depth repartition (Features/ORGVolumetricLighting). The engine keeps it in two 1D textures of
+// 4096 texels that it rewrites on the CPU when the weather's range factor changes (AE 0x1414c6330): texel i holds pow(i /
+// 4096, k) for the repartition, and pow(i / 4096, 1 / k) for its inverse. The engine's shaders sample them linearly with
+// clamp. These compute the same samples from the exponent, which the pass's latch holds, so no 1D texture is imported.
 
 namespace VolumetricLightingRepartition
 {

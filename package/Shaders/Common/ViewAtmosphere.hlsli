@@ -25,7 +25,7 @@ namespace ViewAtmosphere
 //   ViewAtmosphereTransmittance and ViewAtmosphereData (src/Features/ViewAtmosphere/ORGViewAtmosphere.h).
 // - Any other ORG pass: no medium. Enabled() is false and the reads compile away.
 // - DCLF's draws: t104, t107 and t108, its frame textures. DCLF's own buffers hold t125-t127 (DrawPipelines.h).
-// - D3D11: t125-t127.
+// - Grass (RunGrass.hlsl), which never reads the medium: t125-t127.
 #if defined(CS_ORG_BINDLESS) && defined(ORG_HEADER_RESOURCES) && defined(VIEW_ATMOSPHERE_ORG_HANDLES)
 	static Texture3D<float4> Luminance = ResourceDescriptorHeap[OrgHandle_ViewAtmosphereLuminance];
 	static Texture3D<float4> Transmittance = ResourceDescriptorHeap[OrgHandle_ViewAtmosphereTransmittance];

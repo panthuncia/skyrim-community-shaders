@@ -8,7 +8,6 @@
 // whether it is drawn. Out of view nothing steps the root, so the object's distance decides. A ray has no partial cover: an object that is
 // fading is there whole.
 //
-// Only the native path has ray queries, so this shader builds with DXC alone.
 
 #include "Common/DCLFPlacement.hlsli"
 #include "Common/DeviceRef.hlsli"

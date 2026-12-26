@@ -50,11 +50,7 @@ groupshared float3 g_scratchRadiance[8][8];
 	// wrote only the frame: past it the texture holds whatever its memory held last (on the render graph, another transient's
 	// data). Clamp the 2x2 gather to the frame; the mips past it repeat the edge.
 	const uint2 readCoord = min(pixCoord, max(uint2(OUT_FRAME_DIM), 2) - 2);
-#if INTERNAL_SIZED
 	const float2 texUV = (readCoord + .5) * RCP_INTERNAL_TEX_DIM;
-#else
-	const float2 texUV = (readCoord + .5) * SsgiFrame.RcpFrameDim * frameScale;
-#endif
 
 	float4 rad0 = srcRadiance.GatherRed(samplerPointClamp, texUV);
 	float4 rad1 = srcRadiance.GatherGreen(samplerPointClamp, texUV);

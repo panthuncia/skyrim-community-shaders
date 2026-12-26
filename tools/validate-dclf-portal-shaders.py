@@ -37,16 +37,12 @@ def main():
         "PortalBatchCS.hlsl": ["Inline"],
         "Features/Fades/FadeStateCS.hlsl": ["PreparePortalQueries", "main"],
         "BuildDrawsCS.hlsl": ["ClearPortalQueries", "PreparePortalQueries", "main", "ShadowViews", "ViewFaces", "ViewFacesRetest"],
-        "ParabolicQueriesCS.hlsl": ["main"],
-        "ParabolicStateCS.hlsl": ["Seed", "Scan", "AddOffsets", "Resolve"],
     }
     count = 0
     for source, names in entries.items():
         for entry in names:
             variants = [(False, False)]
-            if source == "ParabolicQueriesCS.hlsl":
-                variants = [(False, False), (True, False)]
-            elif source == "PortalBatchCS.hlsl":
+            if source == "PortalBatchCS.hlsl":
                 variants = [(uniform, atlas) for uniform in [False, True] for atlas in [False, True]]
             for uniform, atlas in variants:
                 variant = ("uniform" if uniform else "independent") + ("-atlas" if atlas else "")

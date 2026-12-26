@@ -1,5 +1,4 @@
-// Dual-target (Common/OrgResources.hlsli). D3D11 binds the registers below. The ORG passes
-// (ORGSubsurfaceScattering.cpp) give heap handles in the push block, the shared constant
+// The passes (ORGSubsurfaceScattering.cpp) give heap handles in the push block, the shared constant
 // buffers' too (ORG_SHARED_CONSTANTS).
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"

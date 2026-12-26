@@ -2,9 +2,9 @@
 #	define COMPUTESHADER
 #endif
 
-// Dual-target (Common/OrgResources.hlsli). The ORG pass (ORGPhysicalSky, cs.physical-sky) gives every handle. The headers'
-// own resources are EXTERN entries, and the ones this shader never reads are UNREAD. The directional shadow light is in the
-// pass's latch (ApShadowLight, PhysicalSky/ApShadow.hlsli), with a clear flag after the light count.
+// The ORG pass (ORGPhysicalSky, cs.physical-sky) gives every handle. The headers' own resources are EXTERN entries, and the
+// ones this shader never reads are UNREAD. The directional shadow light is in the pass's latch (ApShadowLight,
+// PhysicalSky/ApShadow.hlsli), with a clear flag after the light count.
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES
 #include "Common/OrgResources.hlsli"
@@ -31,7 +31,6 @@ SHADOW_ACCUM_RESOURCES(ORG_RESOURCE)
 #define PS_NO_RSRCS
 #define PS_ENABLE_DIRLIGHT_TRANSMITTANCE
 #define PS_LINEAR_SHADOW_SAMPLER
-#define CLOUD_SHADOW_REGISTER t4
 #include "Common/FrameBuffer.hlsli"
 #include "Common/Random.hlsli"
 #include "PhysicalSky/Common.hlsli"
@@ -44,20 +43,16 @@ SHADOW_ACCUM_RESOURCES(ORG_RESOURCE)
 
 #include "PhysicalSky/ApShadow.hlsli"
 
-// ORG only: the latch's word after the light count. Set, the pass writes no shadow (the map menu, as D3D11 clears it).
+// The latch's word after the light count. Set, the pass writes no shadow (the map menu).
 bool ClearsShadow()
 {
-#if defined(CS_ORG_BINDLESS)
 	return AtmosphereShadow::ShadowLightLatch.Load(OrgOffset_ApShadowLight + AtmosphereShadow::kShadowLightBytes + 4) != 0u;
-#else
-	return false;
-#endif
 }
 
 float TraceShadow(float2 pixelCenter, float depth, float jitter)
 {
 	const SharedData::PhysSkyData data = SharedData::physSkyData;
-	const float2 uv = FrameBuffer::GetDynamicResolutionUnadjustedScreenPosition(pixelCenter * data.rcpTexDim);
+	const float2 uv = pixelCenter * data.rcpTexDim;
 	const bool skyRay = depth >= 1.0;
 	float4 posWorld = float4(2 * float2(uv.x, -uv.y + 1) - 1, skyRay ? 0.5 : depth, 1);
 	posWorld = mul(FrameBuffer::CameraViewProjInverse, posWorld);

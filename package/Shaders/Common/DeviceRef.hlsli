@@ -15,12 +15,9 @@
 //
 // Words a pipeline layout or the GPU front end reads (pushed and indirect block addresses, index buffer views) stay device
 // addresses; a shader that also reads through one turns it into a ref with DeviceRefFromVA. The alignment argument is ignored.
-// FXC (the D3D11 builds) sees none of this: only DXC builds load through refs.
 // The macros may evaluate the ref more than once: pass expressions without side effects.
 
-#if defined(__spirv__) || defined(__HLSL_VERSION)
-
-#	define DeviceRef uint2
+#define DeviceRef uint2
 
 DeviceRef DeviceRefAdd(DeviceRef a_ref, uint a_bytes) { return DeviceRef(a_ref.x, a_ref.y + a_bytes); }
 bool DeviceRefIsNull(DeviceRef a_ref) { return a_ref.x == 0; }
@@ -38,11 +35,11 @@ DeviceRef DeviceRefFromVA(DeviceRef a_base, uint2 a_baseVA, uint2 a_va)
 // buffer can differ between the draws of a wave, so its loads are marked on their own (DCLFObjects.hlsli, DCLFMaterialBuffer).
 ByteAddressBuffer DeviceRefBuffer(DeviceRef a_ref)
 {
-#	if defined(DEVICE_REF_ASSUME_UNIFORM)
+#if defined(DEVICE_REF_ASSUME_UNIFORM)
 	return ResourceDescriptorHeap[a_ref.x];
-#	else
+#else
 	return ResourceDescriptorHeap[NonUniformResourceIndex(a_ref.x)];
-#	endif
+#endif
 }
 
 // A ref the whole draw or pass shares (pushed, or read from such a ref): its buffer indexed as uniform on any GPU.
@@ -65,13 +62,11 @@ RWByteAddressBuffer DeviceRefUniformRWBuffer(DeviceRef a_ref)
 	return ResourceDescriptorHeap[WaveReadLaneFirst(a_ref.x) + 1];
 }
 
-#	define DeviceLoad(T, a_ref, ...) DeviceRefBuffer(a_ref).Load<T>((a_ref).y)
-#	define DeviceStore(T, a_ref, a_value, ...) DeviceRefRWBuffer(a_ref).Store<T>((a_ref).y, a_value)
+#define DeviceLoad(T, a_ref, ...) DeviceRefBuffer(a_ref).Load<T>((a_ref).y)
+#define DeviceStore(T, a_ref, a_value, ...) DeviceRefRWBuffer(a_ref).Store<T>((a_ref).y, a_value)
 // DeviceLoad through a ref every lane shares (DeviceRefUniformBuffer).
-#	define DeviceLoadUniform(T, a_ref) DeviceRefUniformBuffer(a_ref).Load<T>((a_ref).y)
+#define DeviceLoadUniform(T, a_ref) DeviceRefUniformBuffer(a_ref).Load<T>((a_ref).y)
 // DeviceStore through a ref whose buffer every active lane shares; the offsets may differ (DeviceRefUniformRWBuffer).
-#	define DeviceStoreUniform(T, a_ref, a_value) DeviceRefUniformRWBuffer(a_ref).Store<T>((a_ref).y, a_value)
-
-#endif
+#define DeviceStoreUniform(T, a_ref, a_value) DeviceRefUniformRWBuffer(a_ref).Store<T>((a_ref).y, a_value)
 
 #endif  // __DEVICE_REF_DEPENDENCY_HLSL__

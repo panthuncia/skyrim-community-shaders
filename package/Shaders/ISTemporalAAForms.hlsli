@@ -13,62 +13,27 @@
 // Slots: t0 source, t1 history, t2 motion vectors, t3 depth, t4 the TAA mask. The water form adds t5, the normals target whose z
 // marks water, and t6, the water history. The UI form writes the image and its history, the water form also the water history.
 
-#if defined(CS_ORG_BINDLESS)
-// The ORG build of the water form's pixel stage (EnginePorts/ImageSpace, CS_ORG_IMAGESPACE): the slots and their samplers from the heap,
-// the shared constants, and PerGeometry from the engine-constants capture through the pass's latch. The vertex stage is the
-// graph's fullscreen triangle.
-#	define ORG_SHARED_CONSTANTS
+// The water form's pixel stage (EnginePorts/ImageSpace): the slots and their samplers from the heap, the shared constants, and
+// PerGeometry from the engine-constants capture through the pass's latch. The vertex stage is the graph's fullscreen triangle.
+#define ORG_SHARED_CONSTANTS
 // FrameBuffer is the PerFrame the engine's draw had bound (captured with PerGeometry), not CS's shared snapshot.
-#	define ORG_SHARED_FRAMEBUFFER_AT PerGeometryAt
-#	include "Common/OrgEngineConstants.hlsli"
-#	include "Common/OrgResources.hlsli"
-#	define ISTEMPORALAA_FORM_ORG_RESOURCES(X) X(SHARED, ConstantBuffer, Shared, 0) X(SRV, Texture2D<float4>, source, 0) X(SRV, Texture2D<float4>, accumulationBuffer, 1) X(SRV, Texture2D<float4>, motionBuffer, 2) X(SRV, Texture2D<float4>, depthBuffer, 3) X(SRV, Texture2D<float4>, effectMask, 4) X(SRV, Texture2D<float4>, waterMask, 5) X(SRV, Texture2D<float4>, waterHistoryBuffer, 6) X(SAMPLER, SamplerState, sourceSampler, 0) X(SAMPLER, SamplerState, accumulationSampler, 1) X(SAMPLER, SamplerState, motionSampler, 2) X(SAMPLER, SamplerState, depthSampler, 3) X(SAMPLER, SamplerState, effectMaskSampler, 4) X(SAMPLER, SamplerState, waterMaskSampler, 5) X(SAMPLER, SamplerState, waterHistorySampler, 6) X(LATCH, OrgEngineConstantsAt, PerGeometryAt, 2)
+#define ORG_SHARED_FRAMEBUFFER_AT PerGeometryAt
+#include "Common/OrgEngineConstants.hlsli"
+#include "Common/OrgResources.hlsli"
+#define ISTEMPORALAA_FORM_ORG_RESOURCES(X) X(SHARED, ConstantBuffer, Shared, 0) X(SRV, Texture2D<float4>, source, 0) X(SRV, Texture2D<float4>, accumulationBuffer, 1) X(SRV, Texture2D<float4>, motionBuffer, 2) X(SRV, Texture2D<float4>, depthBuffer, 3) X(SRV, Texture2D<float4>, effectMask, 4) X(SRV, Texture2D<float4>, waterMask, 5) X(SRV, Texture2D<float4>, waterHistoryBuffer, 6) X(SAMPLER, SamplerState, sourceSampler, 0) X(SAMPLER, SamplerState, accumulationSampler, 1) X(SAMPLER, SamplerState, motionSampler, 2) X(SAMPLER, SamplerState, depthSampler, 3) X(SAMPLER, SamplerState, effectMaskSampler, 4) X(SAMPLER, SamplerState, waterMaskSampler, 5) X(SAMPLER, SamplerState, waterHistorySampler, 6) X(LATCH, OrgEngineConstantsAt, PerGeometryAt, 2)
 ORG_PUSH_BLOCK(ISTEMPORALAA_FORM_ORG_RESOURCES(ORG_HANDLE))
 ISTEMPORALAA_FORM_ORG_RESOURCES(ORG_RESOURCE)
-#endif
 
 #include "Common/FrameBuffer.hlsli"
 
 #if defined(PSHADER)
-#	if defined(CS_ORG_BINDLESS)
-// PerGeometry by row, as the D3D11 cbuffer below places it.
+// PerGeometry by row, in the engine's constant buffer order.
 static float4 InverseSize_MaxUV = OrgEngineRow(PerGeometryAt, 0);
 static float4 UVOffset_SampleWeight8_Zero = OrgEngineRow(PerGeometryAt, 1);
 static float4 SampleWeights0123 = OrgEngineRow(PerGeometryAt, 2);
 static float4 SampleWeights4567 = OrgEngineRow(PerGeometryAt, 3);
 static float4 LowFrequency_HighFrequency_Sharpen_Overlay = OrgEngineRow(PerGeometryAt, 4);
 static float4 NearFar_Menu_EffectThreshold = OrgEngineRow(PerGeometryAt, 5);
-#	else
-Texture2D<float4> source : register(t0);
-Texture2D<float4> accumulationBuffer : register(t1);
-Texture2D<float4> motionBuffer : register(t2);
-Texture2D<float4> depthBuffer : register(t3);
-Texture2D<float4> effectMask : register(t4);
-
-SamplerState sourceSampler : register(s0);
-SamplerState accumulationSampler : register(s1);
-SamplerState motionSampler : register(s2);
-SamplerState depthSampler : register(s3);
-SamplerState effectMaskSampler : register(s4);
-
-#		if defined(TAA_BLEND_WATER)
-Texture2D<float4> waterMask : register(t5);
-Texture2D<float4> waterHistoryBuffer : register(t6);
-
-SamplerState waterMaskSampler : register(s5);
-SamplerState waterHistorySampler : register(s6);
-#		endif
-
-cbuffer PerGeometry : register(b2)
-{
-	float4 InverseSize_MaxUV : packoffset(c0);
-	float4 UVOffset_SampleWeight8_Zero : packoffset(c1);
-	float4 SampleWeights0123 : packoffset(c2);
-	float4 SampleWeights4567 : packoffset(c3);
-	float4 LowFrequency_HighFrequency_Sharpen_Overlay : packoffset(c4);
-	float4 NearFar_Menu_EffectThreshold : packoffset(c5);
-};
-#	endif
 
 #	define TAA_T0 source
 #	define TAA_T1 accumulationBuffer
@@ -84,7 +49,6 @@ cbuffer PerGeometry : register(b2)
 #	define TAA_S4 effectMaskSampler
 #	define TAA_S5 waterMaskSampler
 #	define TAA_S6 waterHistorySampler
-#	define TAA_DR1 FrameBuffer::DynamicResolutionParams1
 #	define TAA_DR2 FrameBuffer::DynamicResolutionParams2
 
 struct TAA_FORM_OUTPUT
@@ -104,20 +68,20 @@ TAA_FORM_OUTPUT main(float4 position: SV_POSITION0, float2 texCoord: TEXCOORD0)
 	uint4 r0 = 0, r1 = 0, r2 = 0, r3 = 0, r4 = 0, r5 = 0, r6 = 0, r7 = 0, r8 = 0, r9 = 0, r10 = 0, r11 = 0, r12 = 0, r13 = 0, r14 = 0, r15 = 0, r16 = 0, r17 = 0;
 	r0.xy = asuint((v1.xy + -SampleWeights4567.xy));
 	r0.zw = asuint((v1.xy + SampleWeights4567.xy));
-	r1.xy = asuint((asfloat(r0.zw) * TAA_DR1.xy));
+	r1.xy = asuint((asfloat(r0.zw)));
 	r1.xy = asuint(max(asfloat(r1.xy), float2(asfloat(0x00000000u), asfloat(0x00000000u))));
 	r2.x = asuint(TAA_DR2.z);
-	r2.y = asuint(TAA_DR1.y);
+	r2.y = asuint(1.0);
 	r1.xy = asuint(min(asfloat(r1.xy), asfloat(r2.xy)));
 	r1.z = asuint(TAA_T3.Sample(TAA_S3, asfloat(r1.xy)).x);
 	r3.xyz = asuint(TAA_T0.Sample(TAA_S0, asfloat(r1.xy)).yxz);
 	r4.xyzw = asuint((SampleWeights4567.xyxy * float4(asfloat(0x3f800000u), asfloat(0xbf800000u), asfloat(0x3f800000u), asfloat(0x00000000u)) + v1.xyxy));
-	r5.xyzw = asuint((asfloat(r4.xyzw) * TAA_DR1.xyxy));
+	r5.xyzw = asuint((asfloat(r4.xyzw)));
 	r5.xyzw = asuint(max(asfloat(r5.xyzw), float4(asfloat(0x00000000u), asfloat(0x00000000u), asfloat(0x00000000u), asfloat(0x00000000u))));
 	r5.xyzw = asuint(min(asfloat(r2.xyxy), asfloat(r5.xyzw)));
 	r1.x = asuint(TAA_T3.Sample(TAA_S3, asfloat(r5.xy)).x);
 	r1.y = asuint(min(asfloat(r1.z), asfloat(r1.x)));
-	r1.zw = asuint((asfloat(r0.xy) * TAA_DR1.xy));
+	r1.zw = asuint((asfloat(r0.xy)));
 	r1.zw = asuint(max(asfloat(r1.zw), float2(asfloat(0x00000000u), asfloat(0x00000000u))));
 	r1.zw = asuint(min(asfloat(r2.xy), asfloat(r1.zw)));
 	r2.z = asuint(TAA_T3.Sample(TAA_S3, asfloat(r1.zw)).x);
@@ -128,7 +92,7 @@ TAA_FORM_OUTPUT main(float4 position: SV_POSITION0, float2 texCoord: TEXCOORD0)
 	r0.z = asuint(-(int)(asfloat(r1.y) == asfloat(r1.x)));
 	r0.xy = (r0.zz != 0u ? r4.xy : r0.xy);
 	r7.xyzw = asuint((SampleWeights4567.xyxy * float4(asfloat(0x00000000u), asfloat(0xbf800000u), asfloat(0xbf800000u), asfloat(0x3f800000u)) + v1.xyxy));
-	r8.xyzw = asuint((asfloat(r7.xyzw) * TAA_DR1.xyxy));
+	r8.xyzw = asuint((asfloat(r7.xyzw)));
 	r8.xyzw = asuint(max(asfloat(r8.xyzw), float4(asfloat(0x00000000u), asfloat(0x00000000u), asfloat(0x00000000u), asfloat(0x00000000u))));
 	r8.xyzw = asuint(min(asfloat(r2.xyxy), asfloat(r8.xyzw)));
 	r0.z = asuint(TAA_T3.Sample(TAA_S3, asfloat(r8.xy)).x);
@@ -140,7 +104,7 @@ TAA_FORM_OUTPUT main(float4 position: SV_POSITION0, float2 texCoord: TEXCOORD0)
 	r0.z = asuint(-(int)(asfloat(r0.w) == asfloat(r0.z)));
 	r0.xy = (r0.zz != 0u ? r7.xy : r0.xy);
 	r1.xyzw = asuint((SampleWeights4567.xyxy * float4(asfloat(0xbf800000u), asfloat(0x00000000u), asfloat(0x00000000u), asfloat(0x3f800000u)) + v1.xyxy));
-	r4.xyzw = asuint((asfloat(r1.xyzw) * TAA_DR1.xyxy));
+	r4.xyzw = asuint((asfloat(r1.xyzw)));
 	r4.xyzw = asuint(max(asfloat(r4.xyzw), float4(asfloat(0x00000000u), asfloat(0x00000000u), asfloat(0x00000000u), asfloat(0x00000000u))));
 	r4.xyzw = asuint(min(asfloat(r2.xyxy), asfloat(r4.xyzw)));
 	r0.z = asuint(TAA_T3.Sample(TAA_S3, asfloat(r4.xy)).x);
@@ -151,7 +115,7 @@ TAA_FORM_OUTPUT main(float4 position: SV_POSITION0, float2 texCoord: TEXCOORD0)
 	r0.xy = (r2.zz != 0u ? r7.zw : r0.xy);
 	r0.z = asuint(-(int)(asfloat(r0.w) == asfloat(r0.z)));
 	r0.xy = (r0.zz != 0u ? r1.xy : r0.xy);
-	r1.xy = asuint((v1.xy * TAA_DR1.xy));
+	r1.xy = asuint((v1.xy));
 	r1.xy = asuint(max(asfloat(r1.xy), float2(asfloat(0x00000000u), asfloat(0x00000000u))));
 	r1.xy = asuint(min(asfloat(r2.xy), asfloat(r1.xy)));
 	r0.z = asuint(TAA_T3.Sample(TAA_S3, asfloat(r1.xy)).x);
@@ -163,17 +127,17 @@ TAA_FORM_OUTPUT main(float4 position: SV_POSITION0, float2 texCoord: TEXCOORD0)
 	r0.z = asuint(-(int)(asfloat(r0.w) == asfloat(r0.z)));
 	r0.w = asuint((asfloat(r0.w) * asfloat(0x40000000u) + asfloat(0xbf800000u)));
 	r0.xy = (r0.zz != 0u ? asuint(v1.xy) : r0.xy);
-	r0.xy = asuint((asfloat(r0.xy) * TAA_DR1.xy));
+	r0.xy = asuint((asfloat(r0.xy)));
 	r0.xy = asuint(max(asfloat(r0.xy), float2(asfloat(0x00000000u), asfloat(0x00000000u))));
 	r0.xy = asuint(min(asfloat(r2.xy), asfloat(r0.xy)));
 	r0.xy = asuint(TAA_T2.Sample(TAA_S2, asfloat(r0.xy)).xy);
 	r1.zw = asuint((asfloat(r0.xy) + v1.xy));
 	r0.x = asuint(dot(asfloat(r0.xy), asfloat(r0.xy)));
 	r0.x = asuint(sqrt(asfloat(r0.x)));
-	r7.xyzw = asuint((asfloat(r1.zwzw) * TAA_DR1.zwxy));
+	r7.xyzw = asuint((asfloat(r1.zwzw)));
 	r7.xyzw = asuint(max(asfloat(r7.xyzw), float4(asfloat(0x00000000u), asfloat(0x00000000u), asfloat(0x00000000u), asfloat(0x00000000u))));
 	r9.x = asuint(min(asfloat(r7.x), TAA_DR2.w));
-	r9.y = asuint(min(asfloat(r7.y), TAA_DR1.w));
+	r9.y = asuint(min(asfloat(r7.y), 1.0));
 	r0.yz = asuint(min(asfloat(r2.xy), asfloat(r7.zw)));
 	r2.xyzw = asuint(TAA_T6.Sample(TAA_S6, asfloat(r0.yz)).xyzw);
 	r7.xyz = asuint(TAA_T1.Sample(TAA_S1, asfloat(r9.xy)).xzy);
@@ -402,20 +366,20 @@ TAA_FORM_OUTPUT main(float4 position: SV_POSITION0, float2 texCoord: TEXCOORD0)
 	uint4 r0 = 0, r1 = 0, r2 = 0, r3 = 0, r4 = 0, r5 = 0, r6 = 0, r7 = 0, r8 = 0, r9 = 0, r10 = 0, r11 = 0, r12 = 0, r13 = 0, r14 = 0, r15 = 0, r16 = 0, r17 = 0, r18 = 0, r19 = 0;
 	r0.xy = asuint((v1.xy + -SampleWeights4567.xy));
 	r0.zw = asuint((v1.xy + SampleWeights4567.xy));
-	r1.xy = asuint((asfloat(r0.zw) * TAA_DR1.xy));
+	r1.xy = asuint((asfloat(r0.zw)));
 	r1.xy = asuint(max(asfloat(r1.xy), float2(asfloat(0x00000000u), asfloat(0x00000000u))));
 	r2.x = asuint(TAA_DR2.z);
-	r2.y = asuint(TAA_DR1.y);
+	r2.y = asuint(1.0);
 	r1.xy = asuint(min(asfloat(r1.xy), asfloat(r2.xy)));
 	r1.z = asuint(TAA_T3.Sample(TAA_S3, asfloat(r1.xy)).x);
 	r3.xyz = asuint(TAA_T0.Sample(TAA_S0, asfloat(r1.xy)).yxz);
 	r4.xyzw = asuint((SampleWeights4567.xyxy * float4(asfloat(0x3f800000u), asfloat(0xbf800000u), asfloat(0x3f800000u), asfloat(0x00000000u)) + v1.xyxy));
-	r5.xyzw = asuint((asfloat(r4.xyzw) * TAA_DR1.xyxy));
+	r5.xyzw = asuint((asfloat(r4.xyzw)));
 	r5.xyzw = asuint(max(asfloat(r5.xyzw), float4(asfloat(0x00000000u), asfloat(0x00000000u), asfloat(0x00000000u), asfloat(0x00000000u))));
 	r5.xyzw = asuint(min(asfloat(r2.xyxy), asfloat(r5.xyzw)));
 	r1.x = asuint(TAA_T3.Sample(TAA_S3, asfloat(r5.xy)).x);
 	r1.y = asuint(min(asfloat(r1.z), asfloat(r1.x)));
-	r1.zw = asuint((asfloat(r0.xy) * TAA_DR1.xy));
+	r1.zw = asuint((asfloat(r0.xy)));
 	r1.zw = asuint(max(asfloat(r1.zw), float2(asfloat(0x00000000u), asfloat(0x00000000u))));
 	r1.zw = asuint(min(asfloat(r2.xy), asfloat(r1.zw)));
 	r2.z = asuint(TAA_T3.Sample(TAA_S3, asfloat(r1.zw)).x);
@@ -425,7 +389,7 @@ TAA_FORM_OUTPUT main(float4 position: SV_POSITION0, float2 texCoord: TEXCOORD0)
 	r0.z = asuint(-(int)(asfloat(r1.y) == asfloat(r1.x)));
 	r0.xy = (r0.zz != 0u ? r4.xy : r0.xy);
 	r6.xyzw = asuint((SampleWeights4567.xyxy * float4(asfloat(0x00000000u), asfloat(0xbf800000u), asfloat(0xbf800000u), asfloat(0x3f800000u)) + v1.xyxy));
-	r7.xyzw = asuint((asfloat(r6.xyzw) * TAA_DR1.xyxy));
+	r7.xyzw = asuint((asfloat(r6.xyzw)));
 	r7.xyzw = asuint(max(asfloat(r7.xyzw), float4(asfloat(0x00000000u), asfloat(0x00000000u), asfloat(0x00000000u), asfloat(0x00000000u))));
 	r7.xyzw = asuint(min(asfloat(r2.xyxy), asfloat(r7.xyzw)));
 	r0.z = asuint(TAA_T3.Sample(TAA_S3, asfloat(r7.xy)).x);
@@ -437,7 +401,7 @@ TAA_FORM_OUTPUT main(float4 position: SV_POSITION0, float2 texCoord: TEXCOORD0)
 	r0.z = asuint(-(int)(asfloat(r0.w) == asfloat(r0.z)));
 	r0.xy = (r0.zz != 0u ? r6.xy : r0.xy);
 	r4.xyzw = asuint((SampleWeights4567.xyxy * float4(asfloat(0xbf800000u), asfloat(0x00000000u), asfloat(0x00000000u), asfloat(0x3f800000u)) + v1.xyxy));
-	r8.xyzw = asuint((asfloat(r4.xyzw) * TAA_DR1.xyxy));
+	r8.xyzw = asuint((asfloat(r4.xyzw)));
 	r8.xyzw = asuint(max(asfloat(r8.xyzw), float4(asfloat(0x00000000u), asfloat(0x00000000u), asfloat(0x00000000u), asfloat(0x00000000u))));
 	r8.xyzw = asuint(min(asfloat(r2.xyxy), asfloat(r8.xyzw)));
 	r0.z = asuint(TAA_T3.Sample(TAA_S3, asfloat(r8.xy)).x);
@@ -448,7 +412,7 @@ TAA_FORM_OUTPUT main(float4 position: SV_POSITION0, float2 texCoord: TEXCOORD0)
 	r0.xy = (r1.xx != 0u ? r6.zw : r0.xy);
 	r0.z = asuint(-(int)(asfloat(r0.w) == asfloat(r0.z)));
 	r0.xy = (r0.zz != 0u ? r4.xy : r0.xy);
-	r1.xy = asuint((v1.xy * TAA_DR1.xy));
+	r1.xy = asuint((v1.xy));
 	r1.xy = asuint(max(asfloat(r1.xy), float2(asfloat(0x00000000u), asfloat(0x00000000u))));
 	r1.xy = asuint(min(asfloat(r2.xy), asfloat(r1.xy)));
 	r0.z = asuint(TAA_T3.Sample(TAA_S3, asfloat(r1.xy)).x);
@@ -459,17 +423,17 @@ TAA_FORM_OUTPUT main(float4 position: SV_POSITION0, float2 texCoord: TEXCOORD0)
 	r0.z = asuint(-(int)(asfloat(r0.w) == asfloat(r0.z)));
 	r0.xy = (r2.zz != 0u ? r4.zw : r0.xy);
 	r0.xy = (r0.zz != 0u ? asuint(v1.xy) : r0.xy);
-	r0.xy = asuint((asfloat(r0.xy) * TAA_DR1.xy));
+	r0.xy = asuint((asfloat(r0.xy)));
 	r0.xy = asuint(max(asfloat(r0.xy), float2(asfloat(0x00000000u), asfloat(0x00000000u))));
 	r0.xy = asuint(min(asfloat(r2.xy), asfloat(r0.xy)));
 	r0.xy = asuint(TAA_T2.Sample(TAA_S2, asfloat(r0.xy)).xy);
 	r0.zw = asuint((asfloat(r0.xy) + v1.xy));
 	r0.x = asuint(dot(asfloat(r0.xy), asfloat(r0.xy)));
 	r0.x = asuint(sqrt(asfloat(r0.x)));
-	r2.xy = asuint((asfloat(r0.zw) * TAA_DR1.zw));
+	r2.xy = asuint((asfloat(r0.zw)));
 	r2.xy = asuint(max(asfloat(r2.xy), float2(asfloat(0x00000000u), asfloat(0x00000000u))));
 	r4.x = asuint(min(asfloat(r2.x), TAA_DR2.w));
-	r4.y = asuint(min(asfloat(r2.y), TAA_DR1.w));
+	r4.y = asuint(min(asfloat(r2.y), 1.0));
 	r2.xyw = asuint(TAA_T1.Sample(TAA_S1, asfloat(r4.xy)).xyz);
 	r3.w = asuint(dot(asfloat(r3.xzy), float3(asfloat(0x3f000000u), asfloat(0x3e800000u), asfloat(0x3e800000u))));
 	r0.y = asuint(-(int)(asfloat(r3.w) < asfloat(r2.x)));

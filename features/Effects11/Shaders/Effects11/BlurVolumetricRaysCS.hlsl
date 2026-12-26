@@ -3,8 +3,7 @@
 // Taps are rejected by relative linear-depth difference, so the kernel behaves the
 // same near and far instead of depending on raw depth-buffer precision.
 
-// Dual-target (Common/OrgResources.hlsli). VLData changes with the dynamic resolution, so under ORG it is
-// the frame's latch region.
+// VLData changes with the dynamic resolution, so it is the frame's latch region.
 #include "Common/OrgResources.hlsli"
 #include "Effects11/VolumetricRaysData.hlsli"
 

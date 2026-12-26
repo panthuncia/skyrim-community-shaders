@@ -7,93 +7,49 @@
         ],
         "ScreenSpaceGI/radianceDisocc.cs.hlsl": [
             { "defines": ["TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] },
-            { "defines": ["SSGI_INTERNAL_SIZE", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] },
             { "defines": ["HALF_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] },
-            {
-                "defines": ["SSGI_INTERNAL_SIZE", "HALF_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"]
-            },
-            { "defines": ["QUARTER_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] },
-            {
-                "defines": ["SSGI_INTERNAL_SIZE", "QUARTER_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"]
-            }
+            { "defines": ["QUARTER_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] }
         ],
         "ScreenSpaceGI/prefilterRadiance.cs.hlsl": [
             { "defines": ["TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] },
-            { "defines": ["SSGI_INTERNAL_SIZE", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] },
             { "defines": ["HALF_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] },
-            {
-                "defines": ["SSGI_INTERNAL_SIZE", "HALF_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"]
-            },
-            { "defines": ["QUARTER_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] },
-            {
-                "defines": ["SSGI_INTERNAL_SIZE", "QUARTER_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"]
-            }
+            { "defines": ["QUARTER_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] }
         ],
         "ScreenSpaceGI/prefilterNormal.cs.hlsl": [
             { "defines": ["TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] },
-            { "defines": ["SSGI_INTERNAL_SIZE", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] },
             { "defines": ["HALF_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] },
-            {
-                "defines": ["SSGI_INTERNAL_SIZE", "HALF_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"]
-            },
-            { "defines": ["QUARTER_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] },
-            {
-                "defines": ["SSGI_INTERNAL_SIZE", "QUARTER_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"]
-            }
+            { "defines": ["QUARTER_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] }
         ],
         "ScreenSpaceGI/gi.cs.hlsl": [
             { "defines": ["TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] },
-            { "defines": ["SSGI_INTERNAL_SIZE", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] },
             { "defines": ["HALF_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] },
-            {
-                "defines": ["SSGI_INTERNAL_SIZE", "HALF_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"]
-            },
-            { "defines": ["QUARTER_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] },
-            {
-                "defines": ["SSGI_INTERNAL_SIZE", "QUARTER_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"]
-            }
+            { "defines": ["QUARTER_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] }
         ],
         "ScreenSpaceGI/blur.cs.hlsl": [
             { "defines": ["TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] },
-            { "defines": ["SSGI_INTERNAL_SIZE", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] },
             { "defines": ["HALF_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] },
-            {
-                "defines": ["SSGI_INTERNAL_SIZE", "HALF_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"]
-            },
-            { "defines": ["QUARTER_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] },
-            {
-                "defines": ["SSGI_INTERNAL_SIZE", "QUARTER_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"]
-            }
+            { "defines": ["QUARTER_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] }
         ],
         "ScreenSpaceGI/upsample.cs.hlsl": [
             { "defines": ["HALF_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] },
-            {
-                "defines": ["SSGI_INTERNAL_SIZE", "HALF_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"]
-            },
-            { "defines": ["QUARTER_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] },
-            {
-                "defines": ["SSGI_INTERNAL_SIZE", "QUARTER_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"]
-            }
+            { "defines": ["QUARTER_RES", "TEMPORAL_DENOISER", "GI", "GI_SPECULAR"] }
         ],
         "RealRain/Curtains.hlsl": [
-            { "defines": [], "stage": "vs" },
-            { "defines": ["CURTAINS_TRACE"], "stage": "ps" },
+            { "defines": ["CSHADER", "CURTAINS_TRACE"], "stage": "cs" },
             { "defines": ["CURTAINS_COMPOSITE"], "stage": "ps" },
-            { "defines": ["CURTAINS_TRACE", "PHYSICAL_SKY", "EXP_HEIGHT_FOG"], "stage": "ps" },
+            { "defines": ["CSHADER", "CURTAINS_TRACE", "PHYSICAL_SKY", "EXP_HEIGHT_FOG"], "stage": "cs" },
             { "defines": ["CURTAINS_COMPOSITE", "PHYSICAL_SKY", "EXP_HEIGHT_FOG"], "stage": "ps" }
         ],
         "RealRain/DropSkyLight.hlsl": [
-            { "defines": [], "stage": "vs" },
-            { "defines": [], "stage": "ps" },
-            { "defines": ["PHYSICAL_SKY", "EXP_HEIGHT_FOG"], "stage": "ps" }
+            { "defines": ["CSHADER"], "stage": "cs" },
+            { "defines": ["CSHADER", "PHYSICAL_SKY", "EXP_HEIGHT_FOG"], "stage": "cs" }
         ],
         "RealRain/Layers.hlsl": [
             { "defines": [], "stage": "vs" },
-            { "defines": ["SHELL_FIELDS"], "stage": "vs" },
             { "defines": [], "stage": "ps" },
-            { "defines": ["SHELL_FIELDS"], "stage": "ps" },
+            { "defines": ["CSHADER", "SHELL_FIELDS"], "stage": "cs" },
             { "defines": ["PHYSICAL_SKY", "EXP_HEIGHT_FOG"], "stage": "ps" },
-            { "defines": ["SHELL_FIELDS", "PHYSICAL_SKY", "EXP_HEIGHT_FOG"], "stage": "ps" }
+            { "defines": ["CSHADER", "SHELL_FIELDS", "PHYSICAL_SKY", "EXP_HEIGHT_FOG"], "stage": "cs" }
         ],
         "ScreenSpaceShadows/LocalContactCS.hlsl": [
             { "defines": [] },
@@ -269,7 +225,6 @@
         ],
         "RenderGraph/EngineClear.hlsl": [
             { "entry": "VSMain", "stage": "vs", "defines": [] },
-            { "entry": "PSColour", "stage": "ps", "defines": [] },
             { "entry": "PSDepth", "stage": "ps", "defines": [] }
         ],
         "TerrainBlending/DepthBlend.hlsl": [

@@ -1,9 +1,8 @@
 #ifndef DYNAMIC_CUBEMAPS_CAPTURE_COMMON_HLSLI
 #define DYNAMIC_CUBEMAPS_CAPTURE_COMMON_HLSLI
 
-// Dual-target (Common/OrgResources.hlsli). Under ORG the shared constant buffers are heap reads
-// (ORG_SHARED_CONSTANTS) and the capture constants are the frame's latch region. D3D11 reads them
-// from the cbuffer at b0.
+// The shared constant buffers are heap reads (ORG_SHARED_CONSTANTS) and the capture constants are
+// the frame's latch region.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"
 
@@ -73,7 +72,7 @@ bool SampleCapture(uint3 texel, out float3 position, out float3 color, out float
 
 	uint width, height;
 	DepthTexture.GetDimensions(width, height);
-	float2 renderSize = FrameBuffer::DynamicResolutionParams1.xy * float2(width, height);
+	float2 renderSize = float2(width, height);
 	// Filtered depth across an edge reconstructs a point on neither surface
 	int3 sampleTexel = int3(min(uv * renderSize, renderSize - 1.0), 0);
 #if defined(REFLECTIONS)
