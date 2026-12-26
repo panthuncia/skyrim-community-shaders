@@ -41,6 +41,7 @@
 #include "Features/PostProcessing.h"
 #include "Features/PostProcessing/HistogramAutoExposure.h"
 #include "Features/RealRain.h"
+#include "Features/RemoteControl/DevBenchBridge.h"
 #include "Features/RemoteControl/GpuCounters.h"
 #include "Features/SkySync.h"
 #include "Features/Skylighting.h"
@@ -219,6 +220,7 @@ bool State::HandlePostProcessing(RE::RENDER_TARGET a_output)
 void State::Reset()
 {
 	globals::profiler->EndFrame();
+	DevBenchBridge::RunRenderJobs();
 
 	// Scene settings resolve here, from the adopted snapshot's context (SceneSettingsManager::Capture), before the features' Reset
 	// reads them.
