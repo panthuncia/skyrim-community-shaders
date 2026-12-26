@@ -1,6 +1,5 @@
 #include "LandQuadBuildFix.h"
 
-
 namespace
 {
 	// The attach this thread is in. Cell loader threads attach land too, so it is per thread.
