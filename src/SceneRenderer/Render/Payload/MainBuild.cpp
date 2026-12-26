@@ -100,7 +100,7 @@ namespace SceneRenderer::Draws
 		std::uint64_t MaterialStateWitness(const MainRows::MaterialState& a_state)
 		{
 			std::uint64_t value = Util::Fnv1a::kOffset;
-			value = Mix(value, (a_state.written ? 1u : 0u) | (a_state.texturesOk ? 2u : 0u) | (a_state.deferred ? 4u : 0u) | (a_state.blocksOk ? 8u : 0u) |
+			value = Mix(value, (a_state.written ? 1u : 0u) | (a_state.texturesOk ? 2u : 0u) | (a_state.blocksOk ? 8u : 0u) |
 								   (std::uint64_t(a_state.missingTexture) << 32));
 			value = Mix(value, (std::uint64_t(a_state.textures) << 32) | a_state.samplers);
 			value = Mix(value, a_state.features);
@@ -122,7 +122,6 @@ namespace SceneRenderer::Draws
 			// Region pairs that cannot draw, counted per resolution.
 			std::array<std::uint32_t, static_cast<std::size_t>(Skip::Count)> skipped{};
 			std::vector<std::uint32_t> missingTextures;
-			std::uint32_t deferredTextures = 0;
 			// Each re-resolved pair's verdict, applied in check order.
 			struct Verdict
 			{
@@ -514,7 +513,6 @@ namespace SceneRenderer::Draws
 		for (const std::uint32_t texture : a_work.missingTextures)
 			if (body.missingNext < body.missingTextures.size())
 				body.missingTextures[body.missingNext++] = texture;
-		body.deferredTextures += a_work.deferredTextures;
 		a_work.Clear();
 	}
 
@@ -535,7 +533,6 @@ namespace SceneRenderer::Draws
 			return fail(Skip::Constants);
 		}
 		if (!material.texturesOk) {
-			resolved.deferred = material.deferred;
 			resolved.missingTexture = material.missingTexture;
 			return fail(Skip::Texture);
 		}
@@ -728,7 +725,6 @@ namespace SceneRenderer::Draws
 			if ((textureWritten >> t) & 1) {
 				if (!resolved) {
 					state.texturesOk = false;
-					state.deferred = true;
 					state.missingTexture = t;
 					break;
 				}
@@ -746,7 +742,6 @@ namespace SceneRenderer::Draws
 			if (material.featureTextures[f]) {
 				if (!resolved) {
 					state.texturesOk = false;
-					state.deferred = true;
 					state.missingTexture = Extensions::FeatureTextureRegister(f);
 					break;
 				}
@@ -1287,8 +1282,6 @@ namespace SceneRenderer::Draws
 					verdict.skip = resolved.skipReason;
 					if (resolved.skipReason == static_cast<std::uint32_t>(Skip::Texture))
 						a_work.missingTextures.push_back(resolved.missingTexture);
-					if (resolved.deferred)
-						++a_work.deferredTextures;
 					++a_work.skipped[resolved.skipReason];
 				} else {
 					verdict.slot = resolved.recordIndex;

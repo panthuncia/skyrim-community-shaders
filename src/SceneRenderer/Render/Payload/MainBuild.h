@@ -20,7 +20,6 @@ namespace SceneRenderer::Draws
 	{
 		std::uint32_t recordIndex = kNoRecord;  // RowsOf(pipeline, material)
 		std::uint32_t skipReason = kNoSkip;
-		bool deferred = false;
 		std::uint32_t missingTexture = 0;  // the register that failed, for the skip sample
 	};
 

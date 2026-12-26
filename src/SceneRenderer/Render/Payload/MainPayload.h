@@ -106,7 +106,7 @@ namespace SceneRenderer::Draws
 		std::array<std::uint32_t, 4> missingTextures{};
 		std::uint32_t missingNext = 0;
 		std::uint32_t missingVertexConstants = 0, missingPixelConstants = 0;
-		std::uint32_t decalsDrawn = 0, deferredTextures = 0;
+		std::uint32_t decalsDrawn = 0;
 		std::uint32_t residentDraws = 0, residentPairs = 0, residentUndrawable = 0;
 
 		void Reset()
@@ -127,7 +127,7 @@ namespace SceneRenderer::Draws
 			missingTextures = {};
 			missingNext = 0;
 			missingVertexConstants = missingPixelConstants = 0;
-			decalsDrawn = deferredTextures = 0;
+			decalsDrawn = 0;
 		}
 	};
 	inline const std::shared_ptr<const MainBody>& EmptyMainBody()

@@ -242,8 +242,6 @@ namespace SceneRenderer
 				shadowStats.records = static_cast<std::uint32_t>(payload.materialRows.Count());
 				shadowStats.skippedTexture = payload.skippedTexture;
 				shadowStats.skippedPipeline = payload.skippedPipeline;
-				shadowStats.deferredTextures = payload.deferredTextures;
-				shadowStats.deferredPipelines = payload.deferredPipelines;
 				std::size_t casterInputs = 0;
 				for (std::uint32_t m = 0; m < kShadowModeCount; ++m)
 					if (a_modeUsed[m])

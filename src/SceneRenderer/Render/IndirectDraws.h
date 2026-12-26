@@ -17,15 +17,8 @@ struct ID3D11Texture2D;
 
 namespace RE
 {
-	class BSGeometry;
 	class NiFrustum;
-	class NiPoint3;
 	class NiTransform;
-}
-
-namespace org::runtime
-{
-	class IUploadService;
 }
 
 namespace org::services
@@ -57,7 +50,6 @@ namespace SceneRenderer
 	struct SceneTables;
 	struct ForwardTargets;
 	struct TargetFormats;
-	struct ToggleSet;
 	struct ViewEpochState;
 	namespace Draws
 	{
@@ -66,14 +58,6 @@ namespace SceneRenderer
 		struct Resources;
 		struct SceneBuffers;
 		struct ViewFace;
-	}
-}
-
-namespace DCLF
-{
-	namespace TreeInstances
-	{
-		struct DrawRow;
 	}
 }
 

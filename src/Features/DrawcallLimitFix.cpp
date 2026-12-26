@@ -642,11 +642,6 @@ void DrawcallLimitFix::Hooks::Install()
 	Snapshot::RegisterCapture([](Snapshot::Builder&) { SceneRenderer::SceneTracker::Get().PushHeldDetaches(); });
 	// Native: the water port's game values, after the water update the capture ran.
 	Snapshot::RegisterCapture(&DCLF::Features::Water::Port::CaptureGame);
-	// A world update the cadence renders no frame for still makes its frame-start ticket, which then retires unused.
-	Snapshot::RegisterUnrenderedUpdate([](const Snapshot::FrameSnapshot& a_snapshot) {
-		if (globals::features::drawcallLimitFix.installed && a_snapshot.kind == Snapshot::FrameKind::World)
-			SceneRenderer::FrameDriver::Get().UnrenderedUpdate(a_snapshot.id);
-	});
 	logger::info("[DCLF] Native pass hooks installed");
 }
 

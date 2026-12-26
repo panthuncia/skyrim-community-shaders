@@ -65,6 +65,9 @@
 #include "State.h"
 #include "Testing/Testing.h"
 
+#include <chrono>
+#include <span>
+
 namespace SceneRenderer
 {
 	namespace
@@ -152,7 +155,7 @@ namespace SceneRenderer
 	FrameDriver::TicketCounts FrameDriver::TakeTicketCounts()
 	{
 		auto& returns = Returns();
-		return { ticketsMade.exchange(0), ticketsUnrendered.exchange(0), ticketsRemade.exchange(0), ticketsUnpaired.exchange(0), ticketScenesCarried.exchange(0),
+		return { ticketsMade.exchange(0), ticketsUnrendered.exchange(0), ticketsUnpaired.exchange(0), ticketScenesCarried.exchange(0),
 			returns.returned.exchange(0), returns.released.exchange(0) };
 	}
 
@@ -375,15 +378,7 @@ namespace SceneRenderer
 		// Out of the world a scene posted before it ended would bring the old world back. The next world update's ticket takes it.
 		if (OutOfWorld())
 			return Take::Skip;
-		// A repeated render keeps the scene its ticket installed.
-		if (RepeatsTicket())
-			return Take::Given;
 		return Take::Newest;
-	}
-
-	bool FrameDriver::RepeatsTicket() const
-	{
-		return ticket && Snapshot::Render().repeat && ticket->snapshot == Snapshot::CurrentId();
 	}
 
 	void FrameDriver::NoteAdopted(std::shared_ptr<const void> a_publication)
@@ -407,19 +402,11 @@ namespace SceneRenderer
 	{
 		// The posts below wake the coordinator once, when this scope ends.
 		ScenePassWakeBatch wakes;
-		// Both halves at the frame start point, after the frame's Begin: a frame on one thread. A repeated
-		// render of a snapshot renders its ticket again: the scene source took no new scene at its Begin, so the publication stays the
-		// ticket's. A frame revision adopted with a held scene can still bring a newer one: the ticket is made again.
-		const bool repeat = RepeatsTicket();
-		if (!repeat || AdoptedSequence() > ticket->publication) {
-			if (repeat)
-				ticketsRemade.fetch_add(1, std::memory_order_relaxed);
-			MakeTicket(Snapshot::LastGameId(), false);
-			RenderTicket(gameTicket);
-		}
+		// Both halves at the frame start point, after the frame's Begin: a frame on one thread.
+		MakeTicket(Snapshot::LastGameId(), false);
+		RenderTicket(gameTicket);
 		// The rest of the driver's game half reads the update's globals, not the render side's adopted ones.
-		if (Scene::FrameView::InGameHalf())
-			FrameGlobals::BeginGameHalf(ticket->globals);
+		FrameGlobals::BeginGameHalf(ticket->globals);
 		BeginFrame();
 	}
 
@@ -429,8 +416,7 @@ namespace SceneRenderer
 		ScenePassWakeBatch wakes;
 		MakeTicket(Snapshot::LastGameId(), true);
 		// The rest of the driver's game half reads the update's globals, not the render side's adopted ones.
-		if (Scene::FrameView::InGameHalf())
-			FrameGlobals::BeginGameHalf(gameTicket->globals);
+		FrameGlobals::BeginGameHalf(gameTicket->globals);
 	}
 
 	namespace
@@ -484,13 +470,6 @@ namespace SceneRenderer
 		if (ticket)
 			Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, std::move(ticket));
 		ticket = std::move(a_ticket);
-	}
-
-	void FrameDriver::UnrenderedUpdate(std::uint64_t a_snapshot)
-	{
-		ScenePassWakeBatch wakes;
-		MakeTicket(a_snapshot, false);
-		gameTicket->partsLeft.store(true, std::memory_order_release);
 	}
 
 	void FrameDriver::MakeTicket(std::uint64_t a_snapshot, bool a_takeScene)
@@ -638,8 +617,8 @@ namespace SceneRenderer
 			const StallProbe::SlowScope slowKick("dclf: kick sample", nullptr, kPartUs);
 			t->valuesSample = FrameValues::Get().KickSample(std::move(plans), std::move(shading), std::move(fields), t->globals, std::move(samples));
 		}
-		// Native's game half: what it installed, for its renders.
-		if (Scene::FrameView::InGameHalf()) {
+		// What the game half installed, for its renders.
+		{
 			const StallProbe::SlowScope slow("dclf: installed frame", nullptr, kPartUs);
 			t->installed = view.TakeInstalledFrame();
 			std::scoped_lock lock(recentTicketsMutex);
@@ -683,8 +662,8 @@ namespace SceneRenderer
 			view.SyncFrameTables();
 		}
 		draws.PostLookupInputs();
-		// Native: the draw families' mirrors are drained on the render side, whose commits read them (on one thread, the game half drained them).
-		if (t.installed) {
+		// The draw families' mirrors are drained on the render side, whose commits read them.
+		{
 			DCLF_ZONE("CS.DCLF.BF.ServeDrawFamilies");
 			Extensions::ServeDrawFamilies(view.SceneStep());
 		}
@@ -701,22 +680,14 @@ namespace SceneRenderer
 				// The graph itself stopped, so no snapshot can cover a frame again and that reason is the defect.
 				// "GPU completion timeline failed" means a timeline read UINT64_MAX, which Windows sets on a removed device's fences.
 				// A lost device ends the game here with its reason logged. A fatal message box would hide behind the full-screen window.
-				const HRESULT removed = globals::d3d::device ? globals::d3d::device->GetDeviceRemovedReason() : S_OK;
-				if (removed != S_OK || ::RenderGraph::Engine::Native::DeviceLoss::Seen()) {
-					const auto reason = fmt::format(
-						"Drawcall Limit Fix: the GPU device was lost (D3D11's removed reason {:#x}, BasicRHI saw it {}) before frame {}; "
-						"the game ends. The GPU work it was running is in the log above (crash markers with DXVK_DEBUG=hang, or the hang "
-						"report's stream order)",
-						static_cast<std::uint32_t>(removed), ::RenderGraph::Engine::Native::DeviceLoss::Seen(), view.SceneStep());
-					logger::critical("{}", reason);
-					Testing::ReportDeviceLost("D3D11 device removed at DCLF's frame start", 0, "", "");
+				if (::RenderGraph::Engine::Native::DeviceLoss::Seen()) {
+					logger::critical("Drawcall Limit Fix: the GPU device was lost before frame {}; the game ends. The device's report is in the log above", view.SceneStep());
+					Testing::ReportDeviceLost("the device was lost at DCLF's frame start", 0, "", "");
 					spdlog::default_logger()->flush();
 					::TerminateProcess(::GetCurrentProcess(), 0xDEAD0007u);
 				}
-				if (auto& runtime = RenderGraphRuntime::Get(); !runtime.IsActive())
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the render graph stopped before frame {}, and DCLF draws only through it once it "
-																		   "draws. D3D11's device removed reason: {:#x}",
-																   view.SceneStep(), static_cast<std::uint32_t>(globals::d3d::device->GetDeviceRemovedReason())));
+				if (!RenderGraphRuntime::Get().IsActive())
+					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the render graph stopped before frame {}, and DCLF draws only through it once it draws", view.SceneStep()));
 				RenderGraph::Frame::Driver::NoteTapError(RenderGraph::Frame::Driver::TapError::Uncovered, RenderGraph::Frame::SegmentId::Count,
 					fmt::format("DCLF: frame {} is not covered by the scene it adopted at its Begin: {}", view.SceneStep(), draws.CoverageState()));
 			}

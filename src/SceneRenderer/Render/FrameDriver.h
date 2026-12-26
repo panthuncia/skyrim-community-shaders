@@ -9,21 +9,13 @@
 #include <ORGModuleServices/Async/PublishedValue.h>
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <span>
 #include <string_view>
 #include <utility>
-
-namespace RE
-{
-	class BSRenderPass;
-	class BSShadowLight;
-}
 
 namespace SceneRenderer
 {
@@ -115,8 +107,8 @@ namespace SceneRenderer
 		OcclusionFrames TakeOcclusionFrames();
 
 		/**
-		 * @brief Main::Draw's early point (SetupSunAndSky), every world render. Makes the game update's ticket (GameFrameStart), or keeps
-		 * the snapshot's on a repeated render, then runs the render half (BeginFrame) from it.
+		 * @brief Main::Draw's early point (SetupSunAndSky), when the world is drawn on the main thread: for a menu's frozen background. Makes
+		 * the game update's ticket (GameFrameStart), then runs the render half (BeginFrame) from it.
 		 */
 		void SceneFrameStart();
 		/**
@@ -134,8 +126,6 @@ namespace SceneRenderer
 		void ExpectTicket(std::shared_ptr<const FrameTicket> a_ticket);
 		/** @brief Render owner: a routed render's frame start, the render half (BeginFrame) of the ticket ExpectTicket named. */
 		void SceneRenderStart();
-		/** @brief Native, main thread: a game update the cadence renders no frame for. Its ticket retires unused when the next is made. */
-		void UnrenderedUpdate(std::uint64_t a_snapshot);
 		/** @brief The scene source's take at a Begin (Revision::FragmentSource::take). Render owner. */
 		RenderGraph::Frame::Revision::FragmentTake TakeAtBegin(std::optional<RenderGraph::Frame::Revision::Fragment>& a_given);
 		/** @brief Inside the adoption point: the publication the frame revision has adopted after it. */
@@ -147,13 +137,13 @@ namespace SceneRenderer
 		/** @brief Render thread. The ticket the frame renders, null before the first. */
 		const FrameTicket* Ticket() const { return ticket.get(); }
 		/**
-		 * @brief The tickets made, those no render took, those a repeated render made again, and renders whose ticket's scene was not the
-		 * one the frame revision had adopted (they draw no DCLF work), scenes a superseded ticket handed on, and scenes a ticket that
-		 * retired without handing its scene put back in the post (returned) or let go for a newer one (released), since the last take.
+		 * @brief Since the last take: the tickets made, those no render took, renders whose ticket's scene was not the one the frame
+		 * revision had adopted (they draw no DCLF work), scenes a superseded ticket handed on, and scenes a ticket that retired without
+		 * handing its scene put back in the post (returned) or let go for a newer one (released).
 		 */
 		struct TicketCounts
 		{
-			std::uint64_t made = 0, unrendered = 0, remade = 0, unpaired = 0, carried = 0, returned = 0, released = 0;
+			std::uint64_t made = 0, unrendered = 0, unpaired = 0, carried = 0, returned = 0, released = 0;
 		};
 		TicketCounts TakeTicketCounts();
 		/**
@@ -226,8 +216,6 @@ namespace SceneRenderer
 		 * frame's Begin.
 		 */
 		std::shared_ptr<const FrameTicket> GameFrameStart(std::uint64_t a_snapshot, bool a_takeScene);
-		/** @brief Render owner. Whether this render repeats the snapshot of the ticket it already renders. */
-		bool RepeatsTicket() const;
 		/** @brief Makes a_ticket the one the render side renders. */
 		void RenderTicket(std::shared_ptr<const FrameTicket> a_ticket);
 		/** @brief The render half, once per render: reads only the ticket, the snapshot and CS's frame. */
@@ -250,7 +238,7 @@ namespace SceneRenderer
 		// 1 + the stops the render side had asked (FrameView::StopsAsked) when its last render was covered; 0 when it was not. A render
 		// covered before a stop never lets the game half install the claims again after it.
 		std::atomic<std::uint64_t> coveredLast{ 0 };
-		std::atomic<std::uint64_t> ticketsMade{ 0 }, ticketsUnrendered{ 0 }, ticketsRemade{ 0 }, ticketsUnpaired{ 0 }, ticketScenesCarried{ 0 };
+		std::atomic<std::uint64_t> ticketsMade{ 0 }, ticketsUnrendered{ 0 }, ticketsUnpaired{ 0 }, ticketScenesCarried{ 0 };
 		// The World rows' ends (Holders::EndOrder), registered with the rows in RegisterHolders.
 		static void EndGameTickets();
 		static void EndSceneFragment();

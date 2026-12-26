@@ -40,8 +40,6 @@ namespace SceneRenderer
 		std::array<double, 7> commitUs{};
 		std::uint32_t commitEpochs = 0;
 		std::uint32_t notReady = 0;  // epochs skipped (mirrors, targets or pipelines not ready)
-		// Draws skipped because a material's textures were not in the lookups yet. They land next frame. Steady state is 0.
-		std::uint32_t deferredTextures = 0;
 		// Frame textures (t16 up) a record reads that the pass had not bound at the commit, last epoch.
 		std::uint32_t frameTexturesMissing = 0;
 		std::array<std::uint64_t, 2> frameTexturesMissingRegisters{};  // which registers, as a bit set
@@ -135,18 +133,16 @@ namespace SceneRenderer
 		std::array<std::uint32_t, 3> casters{};
 		std::uint64_t setWaiting = 0;
 		std::string setWaitingFirst;
-		std::uint32_t inputs = 0;             // casters submitted over the modes the last shadow commit used
-		std::uint32_t skippedPipeline = 0;    // casters without a ready shadow pipeline, last view
-		std::uint32_t skippedTexture = 0;     // alpha-tested casters whose diffuse could not be resolved, last view
-		std::uint32_t deferredTextures = 0;   // of those, ones whose diffuse the lookups had not resolved yet (next frame)
-		std::uint32_t deferredPipelines = 0;  // casters whose shadow pipeline the lookups had no entry for yet
-		std::uint32_t records = 0;            // material rows, last frame
-		double cpuMs = 0.0;                   // per report interval, all views
-		double captureMs = 0.0;               // per report interval, the captures
-		double prepareMs = 0.0;               // of which the once-per-frame preparation
-		double inputsMs = 0.0;                // of which building (per mode) and uploading the inputs
-		double blocksMs = 0.0;                // of which the view's constant blocks and their uploads
-		double executeMs = 0.0;               // of which the graph's own execution (compile, prepare, record)
+		std::uint32_t inputs = 0;           // casters submitted over the modes the last shadow commit used
+		std::uint32_t skippedPipeline = 0;  // casters without a ready shadow pipeline, last view
+		std::uint32_t skippedTexture = 0;   // alpha-tested casters whose diffuse could not be resolved, last view
+		std::uint32_t records = 0;          // material rows, last frame
+		double cpuMs = 0.0;                 // per report interval, all views
+		double captureMs = 0.0;             // per report interval, the captures
+		double prepareMs = 0.0;             // of which the once-per-frame preparation
+		double inputsMs = 0.0;              // of which building (per mode) and uploading the inputs
+		double blocksMs = 0.0;              // of which the view's constant blocks and their uploads
+		double executeMs = 0.0;             // of which the graph's own execution (compile, prepare, record)
 		// Occlusion maps per occlusion view and report interval.
 		std::array<std::uint32_t, kOcclusionViews> occlusionDrawn{};     // maps DCLF drew
 		std::array<std::uint32_t, kOcclusionViews> occlusionNotReady{};  // maps taken at the shadow maps that the epoch could not draw

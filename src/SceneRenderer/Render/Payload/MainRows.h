@@ -49,8 +49,7 @@ namespace SceneRenderer::Draws
 		{
 			std::array<std::uint32_t, 8> key{};
 			bool written = false;
-			bool texturesOk = false;  // every texture the material sets resolved (else deferred: waiting for them)
-			bool deferred = false;
+			bool texturesOk = false;  // every texture the material sets resolved (else the row waits for them)
 			std::uint32_t missingTexture = 0;
 			std::uint32_t textures = 0;  // t0-t15 the row gives a descriptor (bit per register)
 			std::uint32_t samplers = 0;  // s0-s15 likewise

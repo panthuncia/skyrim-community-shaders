@@ -671,8 +671,6 @@ namespace SceneRenderer::Draws
 				auto* srv = a_tables.shadowDiffuse[o];
 				const auto textureIt = srv ? a_lookups.shadowTextures.find(srv) : a_lookups.shadowTextures.end();
 				if (textureIt == a_lookups.shadowTextures.end()) {
-					if (srv)
-						++a_out.deferredTextures;
 					++a_out.skippedTexture;
 					continue;
 				}

@@ -124,7 +124,7 @@ namespace SceneRenderer::Draws
 		GeometryDrawsOut geometries;
 		// A view into the published tables, which outlive the payload.
 		std::span<const Api::VertexStreamRow> streamRows;
-		std::uint32_t skippedTexture = 0, skippedPipeline = 0, deferredTextures = 0, deferredPipelines = 0;
+		std::uint32_t skippedTexture = 0, skippedPipeline = 0, deferredPipelines = 0;
 		// Set members a mode could not draw. This is a defect, because nothing else draws them.
 		std::uint32_t setWaiting = 0;
 		std::string setWaitingFirst;  // the first one, and why
@@ -144,7 +144,7 @@ namespace SceneRenderer::Draws
 			geometries.Reset();
 			streams.reset();
 			streamRows = {};
-			skippedTexture = skippedPipeline = deferredTextures = deferredPipelines = 0;
+			skippedTexture = skippedPipeline = deferredPipelines = 0;
 		}
 	};
 
