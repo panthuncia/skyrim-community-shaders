@@ -14,8 +14,6 @@ namespace DCLF::Features::Portals
 	Api::Feature Feature();
 
 	void RegisterPrograms(Api::InstallContext& a_context);
-	int PortalTest(std::span<const std::uint32_t> a_programs, std::uint32_t a_program, const float a_centre[3], float a_radius,
-		std::uint32_t a_nodeFlags, std::string& a_why);
 
 	// Self-scheduled every 300 published VisibleSets.
 	void RoomVisibilityLines();

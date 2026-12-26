@@ -1003,14 +1003,14 @@ namespace DCLF
 					if (!other)
 						BuildUnbound(index, unbound, a_portal, a_graph);
 					else
-						BuildRoom(other, index, unbound, a_portal, a_startRoom);
+						BuildRoom(other, index, unbound, a_portal);
 				}
 				crossed.insert(shared);
 			});
 		}
 	}
 
-	void PortalViews::BuildRoom(const void* a_room, std::uint32_t a_parent, bool a_parentUnbound, const void* a_portal, [[maybe_unused]] const void* a_startRoom)
+	void PortalViews::BuildRoom(const void* a_room, std::uint32_t a_parent, bool a_parentUnbound, const void* a_portal)
 	{
 		const std::uint32_t occluders = Count(a_room, kRoomOccluders);
 		std::int32_t found = FindRoom(a_room);
@@ -1181,7 +1181,7 @@ namespace DCLF
 		graphListsRead = listWrites;
 		bool roomsChanged = false;
 		{
-			// Encode numbers the programs by the graph's room order now, and ProgramOf answers from roomIndex, so the two must come from
+			// Encode numbers the programs by the graph's room order now, and ProgramsOf answers from roomIndex, so the two must come from
 			// the same list. A cell attach or detach adds and removes rooms without a new graph: rebuild whenever the list changes.
 			const auto* graphRooms = At<const void* const*>(graph, kGraphRooms);
 			const std::uint32_t count = graphRooms ? At<std::uint32_t>(graph, kGraphRoomCount) : 0;
@@ -1646,14 +1646,15 @@ namespace DCLF
 		static std::atomic<bool> logged{ false };
 		if (!logged.exchange(true, std::memory_order_relaxed))
 			logger::error(
-				"[DCLF] portals: PortalViews::MainContext read on another thread than its walk's, which rewrites it meanwhile; read the frame's "
-				"context (FrameContext) instead");
+				"[DCLF] portals: the main walk's context read on another thread than its walk's, which rewrites it meanwhile; only the render owner "
+				"and the walk's thread may read it");
 	}
 
 	const Portals::Context* PortalViews::FrameContext() const
 	{
 		if (!Scene::FrameView::InGameHalf() && ::FrameAnchors::IsRenderOwner())
 			return static_cast<const Portals::Context*>(TicketPartOf(TicketPart::Portals));
+		NoteWalkRead();
 		return mainContext.get();
 	}
 
@@ -1669,30 +1670,6 @@ namespace DCLF
 		return (ScenePublish::GatesVersion() + dumps.load(std::memory_order_relaxed)) * 0x9E3779B97F4A7C15ull ^ (context ? context->roomsGeneration : 0u);
 	}
 
-	std::uint32_t PortalViews::ProgramOf(const void* a_node) const
-	{
-		const auto* context = FrameContext();
-		const auto* rooms = context ? context->rooms.get() : nullptr;
-		if (!rooms)
-			return kPortalNoProgram;
-		// The node's chain from the scene family's records (Portals::GateFactsOf). A miss is counted and judges nothing: no program.
-		thread_local ScenePublish::GateFacts facts;
-		if (!Portals::GateFactsOf(a_node, facts) || facts.chain.empty())
-			return kPortalNoProgram;
-		// The nearest room or portal shared node decides: each installs its own frustum for its children.
-		const auto* shared = context->sharedPrograms.get();
-		for (const void* node : facts.chain) {
-			if (const auto it = rooms->find(node); it != rooms->end())
-				return 1 + it->second;
-			if (shared)
-				if (const auto it = shared->find(node); it != shared->end())
-					return it->second;
-		}
-		if (context->alwaysRender && context->alwaysRender->contains(facts.chain.back()))
-			return context->alwaysRenderProgram;
-		return 0;
-	}
-
 	void PortalViews::ProgramsOf(std::span<const void* const> a_nodes, std::span<std::uint32_t> a_out) const
 	{
 		const auto* context = FrameContext();
@@ -1700,7 +1677,7 @@ namespace DCLF
 			std::fill(a_out.begin(), a_out.end(), kPortalNoProgram);
 			return;
 		}
-		// The nearest room or portal shared node decides, as in ProgramOf.
+		// The nearest room or portal shared node decides: each installs its own frustum for its children.
 		const auto test = [](const void* a_context, const void* a_node) -> std::uint32_t {
 			const auto& c = *static_cast<const Portals::Context*>(a_context);
 			if (const auto it = c.rooms->find(a_node); it != c.rooms->end())
@@ -1717,9 +1694,9 @@ namespace DCLF
 			const auto& answer = answers[i];
 			using ScenePublish::ChainState;
 			if (answer.state == ChainState::Unknown && a_nodes[i]) {
-				// ProgramOf's path counts and names the miss.
-				a_out[i] = ProgramOf(a_nodes[i]);
-				continue;
+				// No record: counted and named there.
+				thread_local ScenePublish::GateFacts facts;
+				static_cast<void>(Portals::GateFactsOf(a_nodes[i], facts));
 			}
 			if (answer.state != ChainState::Known && answer.state != ChainState::OutOfWorld)
 				a_out[i] = kPortalNoProgram;
@@ -1740,22 +1717,19 @@ namespace DCLF
 		return it != rooms->end() ? 1 + it->second : kPortalNoProgram;
 	}
 
-	PortalViews::VisibleSet::Answer PortalViews::VisibleSet::Visible(const void* a_key, bool a_previous) const
+	bool PortalViews::VisibleSet::Visible(const void* a_key) const
 	{
 		// Main::IsRoomVisible (0x140649f20). True for no node, a non-room key or no entry. A shared node is held if its portal's
 		// entrance or exit room is (+0x140 -> +0x118, +0x120).
-		if (!a_key)
-			return { true, kNoKey };
-		if (!graph)
-			return { true, kOther };
-		const Keys& keys = a_previous ? previous : current;
+		if (!a_key || !graph)
+			return true;
 		if (graph->rooms.contains(a_key))
-			return { keys.rooms.contains(a_key), kRoom };
+			return current.rooms.contains(a_key);
 		const auto it = graph->shared.find(a_key);
 		if (it == graph->shared.end())
-			return { true, kOther };
+			return true;
 		const auto& [a, b] = it->second;
-		return { keys.shared.contains(a_key) || (a && keys.rooms.contains(a)) || (b && keys.rooms.contains(b)), kShared };
+		return current.shared.contains(a_key) || (a && current.rooms.contains(a)) || (b && current.rooms.contains(b));
 	}
 
 	PortalViews::VisibleSetHold::VisibleSetHold() :
@@ -1844,15 +1818,12 @@ namespace DCLF
 				graphKeys = std::move(keys);
 			}
 		}
+		// Without rooms and portals every key answers true, as with no graph. That set is published once and stays.
+		if (graph && graphKeys->rooms.empty() && graphKeys->shared.empty())
+			graph = nullptr;
+		if (!graph && visibleOwned && !visibleOwned->graph)
+			return;
 		auto set = std::make_shared<VisibleSet>();
-		set->generation = visibleGeneration.load(std::memory_order_relaxed) + 1;
-		set->sceneFrame = frame.sceneFrame;
-		// After a cell change the engine's map may still hold the last graph's keys for one frame.
-		const void* graphNow = graph ? graphKeys->graph : nullptr;
-		const void* graphBefore = visibleOwned && visibleOwned->graph ? visibleOwned->graph->graph : nullptr;
-		set->graphAge = visibleOwned && graphNow == graphBefore ? std::min(visibleOwned->graphAge + 1, 1000u) : 0u;
-		if (visibleOwned)
-			set->previous = visibleOwned->current;
 		if (graph) {
 			set->graph = graphKeys;
 			// The walk's rooms and crossed portals' shared nodes, then every portal of each popped room, as DrawWorld_BuildSceneLists adds them.
@@ -1864,9 +1835,7 @@ namespace DCLF
 						set->current.shared.insert(shared);
 				});
 		}
-		const std::uint64_t generation = set->generation;
 		visibleOwned = std::move(set);
 		visibleSet.Publish(visibleOwned);
-		visibleGeneration.store(generation, std::memory_order_release);
 	}
 }

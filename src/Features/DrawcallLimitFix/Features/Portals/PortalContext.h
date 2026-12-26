@@ -30,7 +30,7 @@ namespace DCLF::Portals
 		std::array<float, 4> walkSphere{}, walkPlane{};
 		bool strict = false, bothSides = true;
 		std::vector<std::uint32_t> programs;
-		// The walk's graph rooms (PortalViews::ProgramOf), null without a graph.
+		// The walk's graph rooms (PortalViews::ProgramsOf), null without a graph.
 		std::shared_ptr<const RoomIndex> rooms;
 		// The main walk's portal shared nodes, each to its program (after the rooms' programs). Null in a light's context.
 		std::shared_ptr<const RoomIndex> sharedPrograms;

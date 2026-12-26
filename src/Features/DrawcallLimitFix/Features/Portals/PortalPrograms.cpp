@@ -1,5 +1,5 @@
 // Portal programs: each depth commit publishes the frame's encoding into an immutable pooled backing sized to it. Every execution
-// that reads it retains it until GPU retirement. Also holds the member batch's scratch and PortalTest on the CPU.
+// that reads it retains it until GPU retirement. Also holds the member batch's scratch.
 
 // Helpers.h first, in its own include block, because volk must precede every Vulkan header.
 #include "SceneRenderer/Render/Resources/Helpers.h"
@@ -197,7 +197,8 @@ namespace DCLF::Features::Portals
 				return;
 			if (scene->frame != a_commit.frame) {
 				scene->frame = a_commit.frame;
-				// Commit hooks run unguarded on the render thread. Without a publication every reader takes the frustum alone.
+				// Commit hooks run unguarded on the render thread. Without a publication every reader takes the frustum alone, which draws more and hides
+				// nothing, so a failed allocation is not fatal.
 				try {
 					scene->current = Publish(*scene, a_commit.uploads);
 				} catch (const std::exception& e) {
@@ -220,12 +221,6 @@ namespace DCLF::Features::Portals
 			if (scene->current && scene->frame == a_select.frame)
 				a_select.Index(scene->current->descriptor);
 		}
-	}
-
-	int PortalTest(std::span<const std::uint32_t> a_programs, std::uint32_t a_program, const float a_centre[3], float a_radius,
-		std::uint32_t a_nodeFlags, std::string& a_why)
-	{
-		return PortalViews::Visible(a_programs, a_program, a_centre, a_radius, a_nodeFlags, a_why);
 	}
 
 	void RegisterPrograms(Api::InstallContext& a_context)

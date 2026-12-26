@@ -500,7 +500,7 @@ namespace DCLF
 				return;
 			++entries;
 			a_input.listEntries.insert(a_entry);
-			// The room above the entry, as ProgramOf finds it (the entry itself included).
+			// The room above the entry, as ProgramsOf finds it (the entry itself included).
 			const void* room = nullptr;
 			std::uint32_t depth = 0;
 			const auto entryChain = DumpFacts(a_entry).chain;
@@ -574,7 +574,7 @@ namespace DCLF
 					return it->second;
 			return -1;
 		};
-		// Whether the chain ends (no parent, not cut) at an always-render child, as ProgramOf finds it.
+		// Whether the chain ends (no parent, not cut) at an always-render child, as ProgramsOf finds it.
 		const auto alwaysRenderTop = [&](const std::vector<const void*>& a_chain) {
 			return context && context->alwaysRender && !a_chain.empty() && context->alwaysRender->contains(a_chain.back());
 		};
@@ -724,7 +724,7 @@ namespace DCLF
 						}
 					case DumpKind::kShared:
 						{
-							const bool in = !visible || visible->Visible(node).visible;
+							const bool in = !visible || visible->Visible(node);
 							if (!in && mode != 1 && mode != 3) {
 								verdict = fmt::format("skipped: [{}] shared node not in the map, mode {}", d, mode);
 								break;
