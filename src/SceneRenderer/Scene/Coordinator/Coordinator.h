@@ -381,6 +381,8 @@ namespace SceneRenderer
 		};
 		SetStats TakeSetStats() { return std::exchange(setStats, {}); }
 		void NoteFadeRootUnmirrored() { ++placementStats.fadeRootsUnmirrored; }
+		/** @brief The name the mirror recorded for an object, for a log line, or "?". The object itself is not read. */
+		const char* NameOf(const void* a_key) const;
 		/** @brief The index ranges a ranged geometry draws, such as object LOD's visible segments, or null. */
 		const std::vector<Api::EntryRange>* EntryRangesOf(const RE::BSGeometry* a_shape) const
 		{

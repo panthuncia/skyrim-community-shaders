@@ -126,7 +126,7 @@ namespace SceneRenderer::Scene
 				const auto* geometry = tables.objectGeometry[o];
 				::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::SceneMismatch, ::RenderGraph::Frame::SegmentId::Count,
 					fmt::format("slot check: object {} '{}' {} (geometry {} written {}, pipeline {} used {}, material {} used {}, member {}, scene frame {})", o,
-						geometry && geometry->name.c_str() ? geometry->name.c_str() : "?", what, object.geometryIndex,
+						NameOf(geometry), what, object.geometryIndex,
 						object.geometryIndex < tables.geometryLastUsed.size() ? tables.geometryLastUsed[object.geometryIndex] : ~0u, object.pipelineIndex,
 						tables.PipelineUsed(object.pipelineIndex), object.materialIndex, tables.MaterialUsed(object.materialIndex),
 						IsResidentSlot(static_cast<std::uint32_t>(o)), sceneFrame));

@@ -509,7 +509,7 @@ namespace SceneRenderer::Scene
 			described += fmt::format("{}{} B usage {} CPU access {:#x}", described.empty() ? "" : ", ", desc.ByteWidth, static_cast<int>(desc.Usage), desc.CPUAccessFlags);
 		});
 		constexpr std::array<const char*, 3> kCauses{ "a buffer the game can map", "a buffer the render graph has no copy of", "no buffers to resolve (no renderer data or particle palette)" };
-		logger::info("[DCLF] unstable buffer: '{}' is not drawn: {} ({}){}", a_geometry && a_geometry->name.c_str() ? a_geometry->name.c_str() : "",
+		logger::info("[DCLF] unstable buffer: '{}' is not drawn: {} ({}){}", NameOf(a_geometry),
 			kCauses[cause], described.empty() ? "none" : described, unstableLogged == kMaxLogged ? "; no more such lines this session" : "");
 	}
 
@@ -859,17 +859,11 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::NoteClampedIndices(const GeometrySource& a_source, std::uint32_t a_drawn, std::uint64_t a_indexBytes)
 	{
-		const auto* shape = static_cast<const RE::BSGeometry*>(a_source.shape);
+		const void* shape = a_source.shape;
 		if (!shape || !clampedShapes.insert(shape).second)
 			return;
-		const auto nameOf = [&](const void* a_key) {
-			const auto* record = mirror.Node(a_key);
-			return record ? record->name.c_str() : "";
-		};
-		const auto& bound = shape->worldBound;
-		logger::warn("[DCLF] '{}' under '{}' at {:.0f} {:.0f} {:.0f} (radius {:.0f}) asks for indices {}+{} of a buffer with {}: {} are drawn, the rest are not in its mesh",
-			nameOf(shape), nameOf(mirror.Parent(shape)), bound.center.x, bound.center.y, bound.center.z, bound.radius, a_source.firstIndex, a_source.indexCount,
-			a_indexBytes / sizeof(std::uint16_t), a_drawn);
+		logger::warn("[DCLF] '{}' under '{}' asks for indices {}+{} of a buffer with {}: {} are drawn, the rest are not in its mesh", NameOf(shape),
+			NameOf(mirror.Parent(shape)), a_source.firstIndex, a_source.indexCount, a_indexBytes / sizeof(std::uint16_t), a_drawn);
 	}
 
 	std::uint32_t Coordinator::ResolveGeometrySource(const GeometrySource& a_source, PartTimer& a_timer)

@@ -22,4 +22,10 @@ namespace SceneRenderer::Scene
 		const auto it = tracked.find(const_cast<RE::BSGeometry*>(a_geometry));
 		return it == tracked.end() || it->second.objectStamp != objectStamp ? -1 : static_cast<std::int32_t>(it->second.objectId);
 	}
+
+	const char* Coordinator::NameOf(const void* a_key) const
+	{
+		const auto* record = mirror.Node(a_key);
+		return record && !record->name.empty() ? record->name.c_str() : "?";
+	}
 }

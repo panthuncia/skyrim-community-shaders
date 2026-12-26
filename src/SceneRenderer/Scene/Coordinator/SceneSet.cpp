@@ -509,7 +509,7 @@ namespace SceneRenderer::Scene
 			++setStats.waitingBy[why];
 			if (setStats.firstWaiting.empty())
 				if (const auto* geometry = tables.objectGeometry[a_slot])
-					setStats.firstWaiting = fmt::format("'{}' (slot {}, reason {})", geometry->name.c_str() ? geometry->name.c_str() : "?", a_slot, why);
+					setStats.firstWaiting = fmt::format("'{}' (slot {}, reason {})", NameOf(geometry), a_slot, why);
 		}
 		return decision.phases;
 	}
