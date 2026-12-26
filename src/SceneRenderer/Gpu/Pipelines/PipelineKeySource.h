@@ -125,8 +125,8 @@ namespace SceneRenderer
 	public:
 		static PipelineManifest& Get();
 		/**
-		 * @brief The expanded keys whose build failed, dclf-pipelines-<backend>-unbuildable.txt beside the manifest, so the expander
-		 * does not offer them again each start. Same line format, with no inputs. Other shader sources or another driver offer them again.
+		 * @brief The keys whose startup build failed, dclf-pipelines-<backend>-unbuildable.txt beside the manifest, so the expander and the
+		 * shipped manifest do not offer them again each start. Same line format, with no inputs. Other shader sources or another driver offer them again.
 		 */
 		static PipelineManifest& Unbuildable();
 

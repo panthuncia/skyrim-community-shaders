@@ -290,8 +290,12 @@ namespace SceneRenderer
 			return;
 		}
 		logger::info("[DCLF] shipped pipeline manifest: {} keys listed{}", read, skipped ? std::format(" ({} malformed lines skipped)", skipped) : std::string());
-		for (const auto& [tag, tagLines] : shipped)
+		const PipelineManifestLines unbuildable = PipelineManifest::Unbuildable().Lines();
+		for (const auto& [tag, tagLines] : shipped) {
+			const auto left = unbuildable.find(tag);
 			for (const auto& [identity, inputs] : tagLines)
-				a_set.Add(tag, identity, inputs);
+				if (left == unbuildable.end() || !left->second.contains(identity))
+					a_set.Add(tag, identity, inputs);
+		}
 	}
 }
