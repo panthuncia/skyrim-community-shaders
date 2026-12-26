@@ -179,8 +179,6 @@ namespace DCLF::Integrations::AdvancedSkin
 		struct MaterialState
 		{
 			GpuTextures::Replies replies;
-			std::uint64_t cookie = 1;
-			std::uint32_t generation = ~0u;
 			std::uint32_t captures = 0;
 			std::uint64_t relocationCursor = 0;
 			std::vector<ID3D11ShaderResourceView*> relocated;
@@ -196,8 +194,8 @@ namespace DCLF::Integrations::AdvancedSkin
 			// Rows no kick handed over yet, and the most rows named. The table never shrinks.
 			std::vector<std::pair<std::uint32_t, MaterialRow>> unsent;
 			std::uint32_t rows = 1;
-			// The slots are walked again only when NPCs may have changed (a lane step), a slot joined or waits for a view, the device
-			// or Skin's revision changed, or a texture moved. Between lane steps only the player changes, and its new surfaces join.
+			// The slots are walked again only when NPCs may have changed (a lane step), a slot joined or waits for a view, Skin's
+			// revision changed, or a texture moved. Between lane steps only the player changes, and its new surfaces join.
 			Snapshot::LaneStep npcGeneration;
 			std::uint64_t walkedRevision = ~0ull;
 			std::uint32_t walkedAt = 0;  // the capture of the last walk
@@ -299,28 +297,9 @@ namespace DCLF::Integrations::AdvancedSkin
 			}
 		}
 
-		// Every binding and row is for the old device. The rows' indices stay, and every member is put again.
-		void ResetMaterialDevice(MaterialState& a_state, std::uint32_t a_generation)
-		{
-			a_state.generation = a_generation;
-			++a_state.cookie;
-			a_state.views.clear();
-			a_state.sampler = {};
-			for (std::uint32_t r = 1; r < a_state.table.size(); ++r)
-				a_state.table[r].owners.reset();
-			for (const auto slot : a_state.members) {
-				ReleaseRow(a_state, a_state.slots[slot].row);
-				a_state.slots[slot].row = 0;
-				a_state.slots[slot].force = true;
-			}
-			a_state.pending = true;
-		}
-
 		void DrainMaterialReplies(MaterialState& a_state)
 		{
 			a_state.replies.Drain([&](GpuTextures::Reply&& a_reply) {
-				if (a_reply.cookie != a_state.cookie)
-					return;
 				const auto it = a_state.views.find(a_reply.view);
 				if (it == a_state.views.end())
 					return;
@@ -349,7 +328,7 @@ namespace DCLF::Integrations::AdvancedSkin
 			entry.used = a_state.captures;
 			const bool bound = entry.binding.index != GpuTextures::kInvalid;
 			if (!entry.asked && !entry.failed && (!bound || GpuTextures::Superseded(entry.binding.owner.get()))) {
-				GpuTextures::Get().Request(a_view.get(), GpuTextures::Tag(GpuTextures::Source::Feature), a_state.replies, a_state.cookie);
+				GpuTextures::Get().Request(a_view.get(), GpuTextures::Tag(GpuTextures::Source::Feature), a_state.replies, 0);
 				entry.asked = true;
 			}
 			return bound ? &entry.binding : nullptr;
@@ -453,8 +432,6 @@ namespace DCLF::Integrations::AdvancedSkin
 			auto& skin = globals::features::skin;
 			++state.captures;
 			state.freeRows.Begin(a_capture);
-			if (const auto generation = GpuTextures::Get().Generation(); generation != state.generation)
-				ResetMaterialDevice(state, generation);
 			DrainMaterialReplies(state);
 			const bool active = skin.loaded;
 			const std::uint64_t revision = skin.MaterialRevision();

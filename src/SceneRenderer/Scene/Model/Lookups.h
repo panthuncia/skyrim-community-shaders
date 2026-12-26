@@ -68,7 +68,6 @@ namespace SceneRenderer
 			std::uint32_t shadowMaskIndex = kNone;
 			std::shared_ptr<const void> shadowMaskOwner;
 			ID3D11ShaderResourceView* shadowMaskView = nullptr;
-			std::uint32_t shadowMaskTextureGeneration = 0;
 			std::uint32_t version = 0;  // new whenever any of the above changes (NextVersion)
 		};
 
@@ -98,7 +97,6 @@ namespace SceneRenderer
 			std::array<ID3D11ShaderResourceView*, Extensions::kFeatureTextureSlots> featureViews{};
 			RenderGraph::BufferRef heightBounds;  // MaterialOwners::height's
 			std::uint32_t written = 0;
-			std::uint32_t texturesGeneration = 0;
 			std::uint64_t recordVersion = 0;  // last material record inspected for texture bindings
 			std::uint32_t version = 0;        // new whenever key, resolved, textureIndex, featureIndex or heightBounds changes (NextVersion)
 		};

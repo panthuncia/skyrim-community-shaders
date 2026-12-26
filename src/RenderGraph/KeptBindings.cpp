@@ -20,14 +20,13 @@ namespace RenderGraph
 		if (!a_view)
 			return Result::Empty();
 		auto& textures = ::DCLF::GpuTextures::Get();
-		const std::uint32_t generation = textures.Generation();
 		const std::uint64_t frame = Frame::Driver::Current().frame;
 		if (frame != prunedFrame) {
 			prunedFrame = frame;
-			std::erase_if(entries, [&](const Entry& a_entry) { return a_entry.generation != generation || a_entry.lastFrame + kIdleFrames < frame; });
+			std::erase_if(entries, [&](const Entry& a_entry) { return a_entry.lastFrame + kIdleFrames < frame; });
 		}
 		const auto found = std::ranges::find_if(entries, [&](const Entry& a_entry) { return a_entry.kept.view.get() == a_view; });
-		if (found != entries.end() && !UndeclaredAccess::On() && found->generation == generation && !::DCLF::GpuTextures::Superseded(found->kept.owner.get())) {
+		if (found != entries.end() && !UndeclaredAccess::On() && !::DCLF::GpuTextures::Superseded(found->kept.owner.get())) {
 			found->lastFrame = frame;
 			return Result::Ready(&found->kept);
 		}
@@ -49,7 +48,6 @@ namespace RenderGraph
 		}
 		entry->kept.index = binding.index;
 		entry->kept.owner = std::move(binding.owner);
-		entry->generation = generation;
 		entry->lastFrame = frame;
 		return Result::Ready(&entry->kept);
 	}

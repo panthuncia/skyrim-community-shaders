@@ -256,11 +256,6 @@ namespace SceneRenderer
 		void ResolveViewFrameTextures(ViewEpochState& a_state, std::vector<std::shared_ptr<const void>>& a_owners)
 		{
 			auto& textures = DCLF::GpuTextures::Get();
-			if (a_state.frameTextureGeneration != textures.Generation()) {
-				a_state.frameTextureViews = {};
-				a_state.frameTextureBindings = {};
-				a_state.frameTextureGeneration = textures.Generation();
-			}
 			a_state.frameTextures.fill(kInvalidIndex);
 			const auto frameTextures = Extensions::RegisteredFrameTextures();
 			const auto frameTextureAt = Extensions::FrameTextureIndices();

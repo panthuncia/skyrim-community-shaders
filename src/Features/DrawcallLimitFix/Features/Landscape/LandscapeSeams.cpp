@@ -105,14 +105,13 @@ namespace DCLF::Features::Landscape
 		std::unordered_map<std::uint32_t, Captured> captured;
 		std::uint64_t valueVersions = 0;  // the last one given
 		bool drawnMoved = false;          // a complete value came, changed or went since the last ReportDrawn
-		std::uint32_t generation = ~0u;
 		// While neither moves, a captured quad can only change through its slot's object, or a texture view that moved, loaded or was answered.
 		std::uint64_t seamsChanges = ~0ull;
 		std::uint64_t relocationCursor = 0;
 		std::vector<ID3D11ShaderResourceView*> changedViews;  // moved, or their binding answered, since the last capture
 		std::vector<std::uint32_t> dirty;                     // Slots to capture again this frame.
-		// Why this frame's captures recaptured, for the zone's text: new, device, source, views, forced, invalid, superseded.
-		std::array<std::uint32_t, 7> reasons{};
+		// Why this frame's captures recaptured, for the zone's text: new, source, views, forced, invalid, superseded.
+		std::array<std::uint32_t, 6> reasons{};
 		// This frame's quads that drew their last complete value while a new source's textures were asked for.
 		std::uint32_t heldSources = 0;
 		// This frame's invalid bindings (asked for, or failed) by texture slot.
@@ -136,7 +135,6 @@ namespace DCLF::Features::Landscape
 		{
 			GpuTextures::Replies replies;
 			MaterialWrites::TextureLoads loads;  // ViewsOf's watched textures
-			std::uint64_t cookie = 1;            // a device change asks again under a new one
 			std::uint32_t captures = 0;
 			std::unordered_map<ID3D11ShaderResourceView*, ViewBinding> views;
 		};
@@ -154,8 +152,6 @@ namespace DCLF::Features::Landscape
 		{
 			auto& state = Bindings();
 			state.replies.Drain([&](GpuTextures::Reply&& a_reply) {
-				if (a_reply.cookie != state.cookie)
-					return;
 				const auto it = state.views.find(a_reply.view);
 				if (it == state.views.end())
 					return;
@@ -190,7 +186,7 @@ namespace DCLF::Features::Landscape
 			const bool bound = entry.binding.index != GpuTextures::kInvalid && !GpuTextures::Superseded(entry.binding.owner.get());
 			if (!bound && !entry.asked && !entry.refused) {
 				entry.binding = {};
-				textures.Request(a_view, GpuTextures::Tag(GpuTextures::Source::FrameSlot, LandscapeSeamsFix::FirstPSTexture), state.replies, state.cookie);
+				textures.Request(a_view, GpuTextures::Tag(GpuTextures::Source::FrameSlot, LandscapeSeamsFix::FirstPSTexture), state.replies, 0);
 				entry.asked = true;
 			}
 			if (bound)
@@ -244,7 +240,7 @@ namespace DCLF::Features::Landscape
 		}
 
 		// Returns false when the slot is not a land quad, which drops it from the candidates.
-		bool CaptureSlot(Api::ShadingFieldCapture& a_capture, std::uint32_t a_slot, bool a_changedDevice, bool a_forced)
+		bool CaptureSlot(Api::ShadingFieldCapture& a_capture, std::uint32_t a_slot, bool a_forced)
 		{
 			auto& textures = GpuTextures::Get();
 			auto* geometry = a_slot < a_capture.objectGeometry.size() ? a_capture.objectGeometry[a_slot] : nullptr;
@@ -276,10 +272,10 @@ namespace DCLF::Features::Landscape
 				superseded |= previous.views[t] && GpuTextures::Superseded(binding.owner.get());
 			}
 			const bool sourceChanged = previous.source != source, viewsChanged = previous.views != views;
-			const bool changed = inserted || a_changedDevice || sourceChanged || viewsChanged || a_forced || invalid || superseded;
+			const bool changed = inserted || sourceChanged || viewsChanged || a_forced || invalid || superseded;
 			if (changed) {
 				std::size_t r = 0;
-				for (const bool why : { inserted, a_changedDevice, sourceChanged, viewsChanged, a_forced, invalid, superseded })
+				for (const bool why : { inserted, sourceChanged, viewsChanged, a_forced, invalid, superseded })
 					reasons[r++] += why ? 1u : 0u;
 			}
 			if (!changed)
@@ -299,7 +295,7 @@ namespace DCLF::Features::Landscape
 			}
 			// A rebuild gives the quad new resources, whose weights are a new view with nothing to hold. Until every texture of the
 			// new source is bound, the quad keeps its last complete value, which still holds the old resources.
-			if (!valid && previous.complete && sameGeometry && !inserted && !a_changedDevice && (sourceChanged || viewsChanged)) {
+			if (!valid && previous.complete && sameGeometry && !inserted && (sourceChanged || viewsChanged)) {
 				previous.waiting = true;
 				++heldSources;
 				a_capture.Put(a_slot, previous.value, previous.sealed);
@@ -386,8 +382,8 @@ namespace DCLF::Features::Landscape
 					return;
 				char text[320];
 				[[maybe_unused]] const auto written = fmt::format_to_n(text, sizeof(text),
-					"{}: quads {} dirty {} changed {}; recaptured new {} device {} source {} views {} forced {} invalid {} superseded {}; held {}; invalid by slot {}",
-					pass, candidates.size(), dirtyCount, a_capture.changedObjects.size(), reasons[0], reasons[1], reasons[2], reasons[3], reasons[4], reasons[5], reasons[6],
+					"{}: quads {} dirty {} changed {}; recaptured new {} source {} views {} forced {} invalid {} superseded {}; held {}; invalid by slot {}",
+					pass, candidates.size(), dirtyCount, a_capture.changedObjects.size(), reasons[0], reasons[1], reasons[2], reasons[3], reasons[4], reasons[5],
 					heldSources, fmt::join(invalidSlots, "/"));
 				ZoneText(text, std::min<std::size_t>(written.size, sizeof(text)));
 			};
@@ -396,14 +392,8 @@ namespace DCLF::Features::Landscape
 			const std::uint64_t changes = LandscapeSeamsFix::GetInstance().ResourceChanges();
 			changedViews.clear();
 			const bool relocationsComplete = textures.RelocatedViews(relocationCursor, changedViews);
-			const bool changedDevice = generation != textures.Generation();
-			generation = textures.Generation();
 			auto& bindings = Bindings();
 			++bindings.captures;
-			if (changedDevice) {
-				bindings.views.clear();
-				++bindings.cookie;
-			}
 			if (relocationsComplete) {
 				for (auto* view : changedViews)
 					if (const auto it = bindings.views.find(view); it != bindings.views.end())
@@ -417,20 +407,20 @@ namespace DCLF::Features::Landscape
 			if (bindings.captures % 60 == 0)
 				std::erase_if(bindings.views, [&](const auto& a_item) { return !a_item.second.asked && bindings.captures - a_item.second.used > kViewEvictAfter; });
 			const bool seamsChanged = std::exchange(seamsChanges, changes) != changes;
-			const bool full = changedDevice || !relocationsComplete || seamsChanged || loaded;
+			const bool full = !relocationsComplete || seamsChanged || loaded;
 			if (full)
-				pass = changedDevice ? "full (device)" : !relocationsComplete ? "full (relocations)" :
-				                                     seamsChanged             ? "full (seams)" :
-				                                                                "full (texture loaded)";
+				pass = !relocationsComplete ? "full (relocations)" :
+				       seamsChanged         ? "full (seams)" :
+				                              "full (texture loaded)";
 			const std::unordered_set<std::uint32_t> reset(a_capture.changedObjects.begin(), a_capture.changedObjects.end());
 			for (const auto slot : a_capture.changedObjects)
 				candidates.insert(slot);
 			for (const auto slot : a_capture.freedObjects)
 				if (candidates.erase(slot) && captured.contains(slot))
-					CaptureSlot(a_capture, slot, false, false);
+					CaptureSlot(a_capture, slot, false);
 			if (full) {
 				for (auto it = candidates.begin(); it != candidates.end();) {
-					if (CaptureSlot(a_capture, *it, changedDevice, reset.contains(*it)))
+					if (CaptureSlot(a_capture, *it, reset.contains(*it)))
 						++it;
 					else
 						it = candidates.erase(it);
@@ -449,7 +439,7 @@ namespace DCLF::Features::Landscape
 			dirty.erase(std::unique(dirty.begin(), dirty.end()), dirty.end());
 			dirtyCount = dirty.size();
 			for (const auto slot : dirty)
-				if (!CaptureSlot(a_capture, slot, false, reset.contains(slot)))
+				if (!CaptureSlot(a_capture, slot, reset.contains(slot)))
 					candidates.erase(slot);
 			ReportDrawn();
 			report();

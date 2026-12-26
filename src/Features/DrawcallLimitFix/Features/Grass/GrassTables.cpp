@@ -304,14 +304,13 @@ namespace DCLF::Features::Grass
 			return views;
 		}
 
-		// Rebinds when the binding generation moves or a texture's window changed. While a texture is not there, the outcome says why and
+		// Rebinds when a texture's window changed. While a texture is not there, the outcome says why and
 		// the row keeps its last bindings, which own the windows they name.
-		Util::Outcome BindTier(Bucket::Tier& a_tier, bool a_pbr, std::uint32_t a_generation)
+		Util::Outcome BindTier(Bucket::Tier& a_tier, bool a_pbr)
 		{
-			if (a_tier.bound && a_tier.generation == a_generation)
+			if (a_tier.bound)
 				return kBound;
 			DCLF_ZONE("CS.DCLF.Grass.BindTier");
-			a_tier.bound = false;
 			OwnedRow<TextureRow> row;
 			const auto views = BoundViews(a_tier.textures, a_pbr);
 			if (!a_pbr && views[0]) {
@@ -325,14 +324,14 @@ namespace DCLF::Features::Grass
 				if (const Util::Outcome bound = BindFollowing(row, kTextureFields[i], views[i]); !bound.Ready())
 					return bound;
 			a_tier.row = std::move(row);
-			a_tier.generation = a_generation;
+			a_tier.drawable = true;
 			a_tier.bound = true;
 			return kBound;
 		}
 
-		Util::Outcome BindSamplers(Bucket& a_bucket, std::uint32_t a_generation)
+		Util::Outcome BindSamplers(Bucket& a_bucket)
 		{
-			if (a_bucket.samplerGeneration == a_generation)
+			if (a_bucket.samplersBound)
 				return kBound;
 			OwnedRow<BucketRow> row(a_bucket.row.Plain());
 			// Always clamp the diffuse, as BSGrassShader::SetupTechnique does. With wrap, the opposite edge's stems bleed into the
@@ -342,14 +341,14 @@ namespace DCLF::Features::Grass
 				(a_bucket.key.pbr && !BindSampler(row, &BucketRow::pbrSampler, std::min(a_bucket.key.clampMode, 3u), 3)))
 				return { .why = "it has no sampler" };
 			a_bucket.row = std::move(row);
-			a_bucket.samplerGeneration = a_generation;
+			a_bucket.samplersBound = true;
 			return kBound;
 		}
 
 		// Binds the tiers that have a mesh. False when one of them has to be tried again.
-		bool BindBucket(Bucket& a_bucket, std::uint32_t a_generation)
+		bool BindBucket(Bucket& a_bucket)
 		{
-			const Util::Outcome samplers = BindSamplers(a_bucket, a_generation);
+			const Util::Outcome samplers = BindSamplers(a_bucket);
 			// Without its map the scale is 0 and nothing is displaced.
 			a_bucket.row.Plain().pbrParams1[3] = ViewOf(a_bucket.tiers[0].textures.displacement) ? a_bucket.source.displacementScale : 0.0f;
 			bool bound = true;
@@ -357,12 +356,12 @@ namespace DCLF::Features::Grass
 				auto& tier = a_bucket.tiers[t];
 				if (!a_bucket.meshes[t])
 					continue;
-				const Util::Outcome outcome = samplers.Ready() ? BindTier(tier, a_bucket.key.pbr, a_generation) : samplers;
+				const Util::Outcome outcome = samplers.Ready() ? BindTier(tier, a_bucket.key.pbr) : samplers;
 				if (outcome.Ready())
 					continue;
 				bound = false;
 				// Its last bindings still draw it if it has any.
-				if (!outcome.Waits() && tier.generation != a_generation && !std::exchange(tier.reported, true)) {
+				if (!outcome.Waits() && !tier.drawable && !std::exchange(tier.reported, true)) {
 					const auto* diffuse = tier.textures.diffuse;
 					NoteDropped("grass", outcome.why, diffuse && diffuse->name.c_str() ? diffuse->name.c_str() : "a texture without a name");
 				}
@@ -370,9 +369,9 @@ namespace DCLF::Features::Grass
 			return bound;
 		}
 
-		// A tier is drawn once it has all its textures in this generation. Until then a more detailed one stands in for a LOD tier, and the
+		// A tier is drawn once it has all its textures. Until then a more detailed one stands in for a LOD tier, and the
 		// bucket draws nothing without the full mesh's.
-		void SendBucket(const Bucket& a_bucket, const GrassTables& a_tables, Draws::LatchedUploads& a_uploads, std::uint64_t a_offset, std::uint32_t a_generation)
+		void SendBucket(const Bucket& a_bucket, const GrassTables& a_tables, Draws::LatchedUploads& a_uploads, std::uint64_t a_offset)
 		{
 			OwnedRow<BucketRow> row = a_bucket.row;
 			auto& plain = row.Plain();
@@ -380,7 +379,7 @@ namespace DCLF::Features::Grass
 			for (std::uint32_t t = 0; t < kTiers; ++t) {
 				const auto& tier = a_bucket.tiers[t];
 				const std::uint64_t offset = a_offset + offsetof(BucketEntry, textures) + t * sizeof(TextureRow);
-				if (tier.generation == a_generation && a_bucket.samplerGeneration == a_generation) {
+				if (tier.drawable && a_bucket.samplersBound) {
 					a_uploads(a_tables.buckets, tier.row, offset);
 					continue;
 				}
@@ -596,12 +595,9 @@ namespace DCLF::Features::Grass
 			const auto& shapes = a_sealed.Of(*a_tables.shapes);
 			const auto& buckets = a_sealed.Of(*a_tables.buckets);
 			const auto& meshes = a_sealed.Of(*a_tables.meshes);
-			const std::uint32_t generation = GpuTextures::Get().Generation();
-			if (!filled[0].Holds(instances) || !filled[1].Holds(owners) || !filled[2].Holds(shapes) || !filled[3].Holds(buckets) || !filled[4].Holds(meshes) ||
-				generation != a_tables.bindingGeneration)
+			if (!filled[0].Holds(instances) || !filled[1].Holds(owners) || !filled[2].Holds(shapes) || !filled[3].Holds(buckets) || !filled[4].Holds(meshes))
 				a_mirror.MarkAllChanged();
 			ClearUnsentMeshes(a_sealed, a_tables, a_uploads, a_mirror.MeshSlots());
-			a_tables.bindingGeneration = generation;
 			for (const std::uint32_t slot : std::exchange(a_tables.unbound, {}))
 				a_mirror.MarkBucket(slot);
 			FollowRelocatedTextures(a_tables, a_mirror);
@@ -637,11 +633,11 @@ namespace DCLF::Features::Grass
 					a_uploads(a_tables.buckets, &none, sizeof(none), offset);
 					continue;
 				}
-				if (!BindBucket(*bucket, generation)) {
+				if (!BindBucket(*bucket)) {
 					a_tables.unbound.push_back(slot);
 					++a_tables.unboundBuckets;
 				}
-				SendBucket(*bucket, a_tables, a_uploads, offset, generation);
+				SendBucket(*bucket, a_tables, a_uploads, offset);
 			}
 			for (std::size_t i = 0; const auto* named : { &instances, &owners, &shapes, &buckets, &meshes })
 				filled[i++].Filled(*named);

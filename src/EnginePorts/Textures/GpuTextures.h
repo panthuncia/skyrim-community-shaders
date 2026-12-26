@@ -215,15 +215,12 @@ namespace DCLF
 		/** @brief The sampler index with ownership of its descriptor. */
 		Binding SamplerBinding(std::uint32_t a_addressMode, std::uint32_t a_filterMode);
 		/**
-		 * @brief The engine's samplers, by address * 5 + filter, with a_bias added to their mip bias. Render thread. They are kept until
-		 * Clear, as frames in flight sample with them, so the biases asked for must be few.
+		 * @brief The engine's samplers, by address * 5 + filter, with a_bias added to their mip bias. Render thread. They are kept
+		 * for good, as frames in flight sample with them, so the biases asked for must be few.
 		 */
 		const std::array<std::uint32_t, kEngineSamplerCount>& BiasedSamplers(float a_bias);
 		/** @brief kShadowAlphaSampler with ownership of its descriptor. */
 		Binding ShadowAlphaSamplerBinding();
-
-		/** @brief Changes on device reset. Per-binding identities, not this, tell a new import apart at a reused SRV address. */
-		std::uint32_t Generation() const { return generation.load(std::memory_order_acquire); }  // any thread
 
 		/**
 		 * @brief Any thread. Views superseded since a_cursor, which it advances: those whose image moved (ORG's commit, at Present) and those
@@ -256,15 +253,11 @@ namespace DCLF
 		 */
 		std::string DescribeWaiting(std::size_t a_max) const;
 
-		void Clear();
-
 		~GpuTextures();
 
 	private:
 		GpuTextures();
 		Util::Resolved<Binding> Resolve(ID3D11ShaderResourceView* a_view, std::uint32_t a_sourceTag, std::source_location a_where, bool a_pinFull);
-
-		std::atomic<std::uint32_t> generation{ 0 };
 
 		struct Impl;
 		std::unique_ptr<Impl> impl;

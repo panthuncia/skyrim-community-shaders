@@ -401,10 +401,6 @@ namespace SceneRenderer
 		auto& textures = a_commit.textures;
 		const bool depthOnly = a_commit.depthOnly;
 		a_frameTextures.fill(kInvalidIndex);
-		if (frameTextureGeneration != textures.Generation()) {
-			frameTextureBindings = {};
-			frameTextureGeneration = textures.Generation();
-		}
 		// Each registered frame texture view is resolved once per colour commit.
 		const auto frameTextures = Extensions::RegisteredFrameTextures();
 		const auto frameTextureAt = Extensions::FrameTextureIndices();

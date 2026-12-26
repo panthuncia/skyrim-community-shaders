@@ -182,20 +182,14 @@ namespace DCLF
 
 	struct GpuTextures::Impl
 	{
-		/** @brief NullOf's binding per view kind and the generation it was resolved in. Immutable once stored. */
-		struct NullCache
-		{
-			Binding binding;
-			std::uint32_t generation = ~0u;
-		};
-		// NullOf runs on the render thread and on the families' preparation jobs, so each kind's cache is swapped whole.
-		std::array<org::async::PublishedValue<const NullCache>, 4> nullOf;
+		// NullOf's binding per view kind. It runs on the render thread and on the families' preparation jobs, so each is swapped whole.
+		std::array<org::async::PublishedValue<const Binding>, 4> nullOf;
 
 		struct Entry;
 		struct Registry
 		{
 			/**
-			 * @brief A view's import. Rejections are permanent per device generation, except of a streamed texture that had not loaded
+			 * @brief A view's import. Rejections are permanent, except of a streamed texture that had not loaded
 			 * (Reopen), and kept by key without holding the view.
 			 * The view is tagged with the slot's serial, so a new view at a freed address is not mistaken for it.
 			 */
@@ -1254,12 +1248,10 @@ namespace DCLF
 		};
 		thread_local std::vector<FrameCached> t_frameCache;
 		thread_local std::uint64_t t_cacheFrame = ~0ull;
-		thread_local std::uint32_t t_cacheGeneration = ~0u;
 		const std::uint64_t frame = ::RenderGraph::Frame::Driver::Current().frame;
-		if (t_cacheFrame != frame || t_cacheGeneration != Generation()) {
+		if (t_cacheFrame != frame) {
 			t_frameCache.clear();
 			t_cacheFrame = frame;
-			t_cacheGeneration = Generation();
 		}
 		for (const auto& entry : t_frameCache)
 			if (entry.view == a_view && entry.line == a_where.line() && entry.file == a_where.file_name() && entry.pinFull == a_pinFull)
@@ -1418,12 +1410,11 @@ namespace DCLF
 	{
 		if (a_kind == ViewKind::Buffer)
 			return { .index = NullBufferIndex(false) };
-		// The null views never change: an empty slot of every draw reuses the one binding until the device's generation moves.
+		// The null views never change: an empty slot of every draw reuses the one binding.
 		// Two threads that miss together both resolve; either result is valid, and the last one stored stays.
 		auto& cached = impl->nullOf[static_cast<std::size_t>(a_kind)];
-		if (const auto hit = cached.Read();
-			hit && hit->binding.index != kInvalid && hit->generation == Generation() && !Superseded(hit->binding.owner.get()))
-			return hit->binding;
+		if (const auto hit = cached.Read(); hit && !Superseded(hit->owner.get()))
+			return *hit;
 		auto* view = NullView(a_kind);
 		Impl::ImportContext context;
 		if (!view || !Impl::MakeContext(context))
@@ -1440,7 +1431,7 @@ namespace DCLF
 			entry->index == kInvalid)
 			return {};
 		Binding binding{ entry->index, entry };
-		cached.Publish(std::make_shared<const Impl::NullCache>(Impl::NullCache{ binding, Generation() }));
+		cached.Publish(std::make_shared<const Binding>(binding));
 		return binding;
 	}
 
@@ -1862,23 +1853,6 @@ namespace DCLF
 		if (const auto cleanup = impl->cleanup.load(std::memory_order_acquire).lock())
 			result.cleanupPending = cleanup->Pending();
 		return result;
-	}
-
-	void GpuTextures::Clear()
-	{
-		++generation;
-		impl->registry.Publish(nullptr);
-		// Imports in flight settle into the old registry and counters, which their requests hold.
-		impl->counters = std::make_shared<Impl::Counters>();
-		impl->samplers.fill(kInvalid);
-		impl->samplerBindings = {};
-		impl->biasedSamplers.clear();
-		impl->samplerFailed.fill(false);
-		impl->nullIndex = kInvalid;
-		impl->nullBinding = {};
-		impl->nullBufferIndices.fill(kInvalid);
-		impl->nullBufferBindings = {};
-		stats = {};
 	}
 
 	namespace
