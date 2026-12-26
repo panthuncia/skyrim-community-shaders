@@ -546,7 +546,10 @@ namespace Util
 		if (!Snapshot::EngineReads::InCapture())
 			return Snapshot::Core().noSky;
 		auto tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
-		if (tes && !tes->interiorCell) {
+		const auto* shaderState = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
+		// The world map opened in an interior draws a worldspace while the cell stays loaded. The engine clears its flag for that time.
+		const bool showsCell = tes && tes->interiorCell && (!shaderState || shaderState->interior);
+		if (tes && !showsCell) {
 			if (auto worldSpace = tes->GetRuntimeData2().worldSpace) {
 				if (!worldSpace->flags.any(RE::TESWorldSpace::Flag::kNoSky, RE::TESWorldSpace::Flag::kFixedDimensions)) {
 					return false;

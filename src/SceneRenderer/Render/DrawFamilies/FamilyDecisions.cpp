@@ -3,6 +3,7 @@
 
 #include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/Internal.h"
+#include "Snapshot/Publication.h"
 #include "Utils/Game.h"
 
 #include <algorithm>
@@ -95,8 +96,10 @@ namespace SceneRenderer
 		// One render state for the whole decision: the last the render side published.
 		impl->familyInputs = impl->familyRenderState.Load();
 		auto* scene = impl->scene.get();
-		// The families draw an exterior's objects.
-		const bool exterior = !Util::IsInterior();
+		// The families draw an exterior's objects. The world map opened in an interior shows none of them, and the graph of an interior
+		// has no passes for them.
+		const auto& update = Snapshot::Building();
+		const bool exterior = !Util::IsInterior() && !(update && update->engine.interior);
 		for (std::size_t f = 0; f < Extensions::kDrawFamilies; ++f) {
 			const auto& entry = Extensions::DrawFamilies()[f];
 			if (!entry.taken)

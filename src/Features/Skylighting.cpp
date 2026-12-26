@@ -96,8 +96,11 @@ Skylighting::SkylightingCB Skylighting::GetCommonBufferData(bool a_inWorld)
 	if (!a_inWorld)
 		return Skylighting::SkylightingCB{};
 
+	// A grid this far away holds no position, so every reader takes full visibility, which is also what new volumes hold.
+	const float3 kFarAway{ 1e7f, 1e7f, 1e7f };
+	const bool volumes = SkylightingPasses::Get().VolumesExist();
 	if (globals::state->isMapMenuOpen)
-		return Skylighting::SkylightingCB{};
+		return Skylighting::SkylightingCB{ .PosOffset = volumes ? float3{} : kFarAway };
 
 	auto eyePosNI = Util::GetEyePosition();
 	auto eyePos = float3{ eyePosNI.x, eyePosNI.y, eyePosNI.z };
@@ -120,10 +123,8 @@ Skylighting::SkylightingCB Skylighting::GetCommonBufferData(bool a_inWorld)
 	const bool left = probesStale || std::abs(moved.x) >= dims[0] || std::abs(moved.y) >= dims[1] || std::abs(moved.z) >= dims[2];
 	const std::array<int, 3> margin = left ? dims : std::array<int, 3>{ static_cast<int>(moved.x), static_cast<int>(moved.y), static_cast<int>(moved.z) };
 
-	// Until the revision with the volumes is adopted, the grid lies far away. Every reader then finds its position outside the grid and
-	// takes full visibility, which is also what new volumes hold.
-	constexpr float kFarAway = 1e7f;
-	const float3 posOffset = SkylightingPasses::Get().VolumesExist() ? float3(cellOrigin - eyePos) : float3{ kFarAway, kFarAway, kFarAway };
+	// Until the revision with the volumes is adopted, the grid lies far away.
+	const float3 posOffset = volumes ? float3(cellOrigin - eyePos) : kFarAway;
 
 	// The graph copies the frame's zenith capture before anything reads the map.
 	const auto& zenithView = zenithFrame && UpdatesThisFrame() ? zenithDrawn : zenith;
