@@ -109,13 +109,7 @@ namespace SceneRenderer::Draws
 		std::array<std::uint32_t, 4> missingTextures{};
 		std::uint32_t missingNext = 0;
 		std::uint32_t missingVertexConstants = 0, missingPixelConstants = 0;
-		std::uint32_t decalsDrawn = 0, shortBuffers = 0, deferredTextures = 0;
-		// The first draw past its buffers, logged by the commit with the geometry's name.
-		struct ShortBuffer
-		{
-			std::uint32_t object = ~0u;
-			std::uint64_t vertexNeeded = 0, indexNeeded = 0;
-		} shortBuffer;
+		std::uint32_t decalsDrawn = 0, deferredTextures = 0;
 		std::uint32_t residentDraws = 0, residentPairs = 0, residentUndrawable = 0;
 
 		void Reset()
@@ -139,8 +133,7 @@ namespace SceneRenderer::Draws
 			missingTextures = {};
 			missingNext = 0;
 			missingVertexConstants = missingPixelConstants = 0;
-			decalsDrawn = shortBuffers = deferredTextures = 0;
-			shortBuffer = {};
+			decalsDrawn = deferredTextures = 0;
 		}
 	};
 	inline const std::shared_ptr<const MainBody>& EmptyMainBody()

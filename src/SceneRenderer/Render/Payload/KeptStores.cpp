@@ -5,6 +5,8 @@
 #include "SceneRenderer/Render/Internal.h"
 #include "Utils/Zones.h"
 
+#include <atomic>
+
 namespace SceneRenderer::Draws
 {
 	namespace
@@ -126,6 +128,28 @@ namespace SceneRenderer::Draws
 		s.busy.store(0, std::memory_order_release);
 	}
 
+	namespace
+	{
+		/**
+		 * @brief A slot whose vertex or index slice does not cover its draw reads zeros past it, and its objects collapse without a word.
+		 * Nothing else compares the two.
+		 */
+		void CheckSlices(const GeometryBuffers& a_geometry, std::size_t a_slot)
+		{
+			if (!a_geometry.vertexAddress || !a_geometry.indexAddress)
+				return;
+			const std::uint64_t vertexNeeded = std::uint64_t(a_geometry.vertexCount) * a_geometry.vertexStride;
+			const std::uint64_t indexNeeded = (std::uint64_t(a_geometry.firstIndex) + a_geometry.indexCount) * sizeof(std::uint16_t);
+			if (a_geometry.vertexBytes >= vertexNeeded && a_geometry.indexBytes >= indexNeeded)
+				return;
+			static std::atomic<std::uint32_t> logged{ 0 };
+			if (logged.fetch_add(1, std::memory_order_relaxed) < 8)
+				logger::warn("[DCLF] geometry slot {} draws past its buffers: {} vertices x {} bytes need {}, the slice holds {}; indices to {} need {}, the slice holds {}",
+					a_slot, a_geometry.vertexCount, a_geometry.vertexStride, vertexNeeded, a_geometry.vertexBytes, a_geometry.firstIndex + a_geometry.indexCount, indexNeeded,
+					a_geometry.indexBytes);
+		}
+	}
+
 	void TakeGeometryDraws(const StreamViews* a_streams, const SceneTables& a_tables, std::uint32_t a_generation, std::uint32_t a_frame,
 		GeometryDrawsOut& a_out)
 	{
@@ -143,7 +167,10 @@ namespace SceneRenderer::Draws
 		DCLF_ZONE("CS.DCLF.Build.UpdateGeometryDraws");
 		a_out = {};
 		const std::size_t count = a_tables.geometries.size();
-		auto pack = [&](std::size_t a_slot) { return PackGeometryDraw(a_tables, static_cast<std::uint32_t>(a_slot), count); };
+		auto pack = [&](std::size_t a_slot) {
+			CheckSlices(a_tables.geometries[a_slot], a_slot);
+			return PackGeometryDraw(a_tables, static_cast<std::uint32_t>(a_slot), count);
+		};
 		if (!a_store) {
 			auto packed = std::make_shared<std::vector<GeometryDraw>>(count);
 			for (std::size_t g = 0; g < count; ++g)

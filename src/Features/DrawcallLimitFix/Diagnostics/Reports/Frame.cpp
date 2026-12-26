@@ -286,8 +286,6 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 		if (draws.fadeTested)
 			logger::info("[DCLF] fade on the GPU (sampled frame): {} draws under a fade root in view, {} dropped by their root's fade; {} roots",
 				draws.fadeTested, draws.fadeHidden, draws.fadeRoots);
-		if (draws.shortBuffers)
-			logger::warn("[DCLF] {} draws of the last epoch reach past their vertex or index buffer slice", draws.shortBuffers);
 		const auto gpu = SceneRenderer::GpuResources::Scene().GetStats();
 		const auto treeGpu = SceneRenderer::GpuResources::Frame().GetStats();
 		logger::info(
