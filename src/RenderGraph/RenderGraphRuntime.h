@@ -237,8 +237,6 @@ public:
 	/** @brief The Vulkan or D3D12 resource behind a D3D11 buffer, texture or SRV of the native device. Fails for mappable buffers.
 	*  Keep the D3D11 object referenced while using it. */
 	bool DescribeResource(IUnknown* a_object, NativeResourceInfo& a_info);
-	/** @brief DescribeResource for many objects, each with its own result. */
-	bool DescribeResources(std::span<IUnknown* const> a_objects, std::span<NativeResourceInfo> a_infos, std::span<HRESULT> a_results);
 
 	/**
 	* @brief Render thread. Records commands outside the graph's epochs into a list of their own, submitted after the epochs so far,
