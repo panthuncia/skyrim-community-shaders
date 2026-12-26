@@ -58,6 +58,8 @@ dclf_test(LightAttachGateTests LightAttachGateTests.cpp)
 # The kept texture transforms, against a read of every entry.
 dclf_test(DclfTexcoordFollowTests TexcoordFollowTests.cpp)
 dclf_test(DclfPushStackTests PushStackTests.cpp)
+# A plugin that goes on storing into the materials it gave.
+dclf_test(DclfFollowedWritesTests FollowedWritesTests.cpp)
 dclf_test(DclfIndexContentsTests IndexContentsTests.cpp)
 # When a stage's build key asks for a build.
 dclf_test(BuildKeyTests BuildKeyTests.cpp)
