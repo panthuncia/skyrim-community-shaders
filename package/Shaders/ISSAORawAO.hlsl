@@ -33,10 +33,10 @@ void main(float4 v0 : SV_POSITION0, float2 v1 : TEXCOORD0, out float4 o0 : SV_Ta
 	o0 = 0;
 	r0.xy = asuint(v1.xy * g_ScreenInfos.xy);
 	r0.zw = asuint((int2)(asfloat(r0.xy)));
-	r1.xy = asuint(v1.xy * FrameBuffer::DynamicResolutionParams1.xy);
+	r1.xy = asuint(v1.xy);
 	r1.xy = asuint(max(asfloat(r1.xy), float2(0.0, 0.0)));
 	r2.x = asuint(min(asfloat(r1.x), FrameBuffer::DynamicResolutionParams2.z));
-	r2.yzw = asuint(min(asfloat(r1.yxy), FrameBuffer::DynamicResolutionParams1.yxy));
+	r2.yzw = asuint(min(asfloat(r1.yxy), 1.0));
 	{
 		const float4 fetched = CS_Z_BufferTex.SampleLevel(CS_Z_BufferSampler, float2(asfloat(r2.x), asfloat(r2.y)), 0.0);
 		r1.z = asuint(fetched.x);
@@ -169,10 +169,10 @@ void main(float4 v0 : SV_POSITION0, float2 v1 : TEXCOORD0, out float4 o0 : SV_Ta
 	o0 = 0;
 	r0.xy = asuint(v1.xy * g_ScreenInfos.xy);
 	r0.zw = asuint((int2)(asfloat(r0.xy)));
-	r1.xy = asuint(v1.xy * FrameBuffer::DynamicResolutionParams1.xy);
+	r1.xy = asuint(v1.xy);
 	r1.xy = asuint(max(asfloat(r1.xy), float2(0.0, 0.0)));
 	r2.x = asuint(FrameBuffer::DynamicResolutionParams2.z);
-	r2.y = asuint(FrameBuffer::DynamicResolutionParams1.y);
+	r2.y = asuint(1.0);
 	r1.zw = asuint(min(asfloat(r1.xy), asfloat(r2.xy)));
 	{
 		const float4 fetched = CS_Z_BufferTex.SampleLevel(CS_Z_BufferSampler, float2(asfloat(r1.z), asfloat(r1.w)), 0.0);
@@ -194,7 +194,7 @@ void main(float4 v0 : SV_POSITION0, float2 v1 : TEXCOORD0, out float4 o0 : SV_Ta
 	r2.z = r2.w ^ r2.z;
 	r2.z = asuint((float)(asint(r2.z)));
 	r0.y = asuint(asfloat(r2.z) * 10.0 + asfloat(r0.y));
-	r1.xy = asuint(min(asfloat(r1.xy), FrameBuffer::DynamicResolutionParams1.xy));
+	r1.xy = asuint(min(asfloat(r1.xy), 1.0));
 	{
 		const float4 fetched = NormalsTex.SampleGrad(NormalsSampler, float2(asfloat(r1.x), asfloat(r1.y)), float2(0.0, 0.0), float2(0.0, 0.0));
 		r1.xy = asuint(fetched.xy);
@@ -298,7 +298,7 @@ void main(float4 v0 : SV_POSITION0, float2 v1 : TEXCOORD0, out float4 o0 : SV_Ta
 	r1.x = asuint(rsqrt(asfloat(r1.x)));
 	r1.xy = asuint(asfloat(r0.zw) * asfloat(r1.xx));
 	r1.xy = asuint(asfloat(r1.xy) * float2(0.055, 0.055) + v1.xy);
-	r1.xy = asuint(asfloat(r1.xy) * FrameBuffer::DynamicResolutionParams1.xy);
+	r1.xy = asuint(asfloat(r1.xy));
 	r1.xy = asuint(max(asfloat(r1.xy), float2(0.0, 0.0)));
 	r1.xy = asuint(min(asfloat(r2.xy), asfloat(r1.xy)));
 	{
@@ -306,10 +306,10 @@ void main(float4 v0 : SV_POSITION0, float2 v1 : TEXCOORD0, out float4 o0 : SV_Ta
 		r1.xy = asuint(fetched.xy);
 	}
 	r1.zw = asuint(asfloat(r0.zw) + v1.xy);
-	r1.zw = asuint(asfloat(r1.zw) * FrameBuffer::DynamicResolutionParams1.zw);
+	r1.zw = asuint(asfloat(r1.zw));
 	r1.zw = asuint(max(asfloat(r1.zw), float2(0.0, 0.0)));
 	r2.x = asuint(min(asfloat(r1.z), FrameBuffer::DynamicResolutionParams2.w));
-	r2.y = asuint(min(asfloat(r1.w), FrameBuffer::DynamicResolutionParams1.w));
+	r2.y = asuint(min(asfloat(r1.w), 1.0));
 	{
 		const float4 fetched = AccumAOTex.Sample(AccumAOSampler, float2(asfloat(r2.x), asfloat(r2.y)));
 		r2.xyz = asuint(fetched.xyz);

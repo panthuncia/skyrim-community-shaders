@@ -49,7 +49,7 @@ PS_OUTPUT main(PS_INPUT input)
 	float2 motion = motionBufferTex.Sample(motionBufferSampler, adjustedScreenPosition).xy;
 	float2 motionScreenPosition = input.TexCoord + motion;
 	float2 motionAdjustedScreenPosition =
-		FrameBuffer::GetPreviousDynamicResolutionAdjustedScreenPosition(motionScreenPosition);
+		FrameBuffer::GetDynamicResolutionAdjustedScreenPosition(motionScreenPosition);
 	float4 waterHistory =
 		waterHistoryTex.Sample(waterHistorySampler, motionAdjustedScreenPosition).xyzw;
 

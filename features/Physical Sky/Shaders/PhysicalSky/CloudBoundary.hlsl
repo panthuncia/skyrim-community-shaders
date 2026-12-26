@@ -76,7 +76,7 @@ BoundaryVertex vertexMain(uint vertexId : SV_VertexID, uint instanceId : SV_Inst
 	output.lowerBoundary = instanceId;
 	const float stride = 4.0 * traceScale;
 	const float2 phase = CloudPhaseOffset(cloudFrameIndex) * traceScale;
-	const float2 scale = frameDimensions.xy / FrameBuffer::DynamicResolutionParams2.xy / (stride * frameDimensions.zw);
+	const float2 scale = frameDimensions.xy / (stride * frameDimensions.zw);
 	const float2 offset = (scale - 1.0 + (stride - 1.0 - 2.0 * phase) / (stride * frameDimensions.zw)) * float2(1, -1);
 	output.position.xy = output.position.xy * scale + output.position.w * offset;
 	// The clouds use the active low-resolution rectangle at the target's top left. The pass's render area is the whole

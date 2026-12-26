@@ -21,7 +21,7 @@ uint2 CloudTracePixel(uint2 tid)
 float2 CloudScreenUv(uint2 pixel)
 {
 	const VolumetricCloudData info = VolumetricCloudBuffer[0];
-	return FrameBuffer::GetDynamicResolutionUnadjustedScreenPosition((pixel + 0.5) * info.rcpFrameDim);
+	return (pixel + 0.5) * info.rcpFrameDim;
 }
 
 float3 CloudScreenRay(uint2 pixel)

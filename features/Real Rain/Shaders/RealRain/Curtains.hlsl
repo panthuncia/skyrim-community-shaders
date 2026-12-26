@@ -102,7 +102,7 @@ static float3 TextureSize = float3(RainPass.OcclusionSize, SharedData::BufferDim
 /** @brief Camera-relative world position of the scene at a full-resolution pixel. */
 float3 ScenePosition(float2 pixel)
 {
-	const float2 uv = FrameBuffer::GetDynamicResolutionUnadjustedScreenPosition(pixel * SharedData::BufferDim.zw);
+	const float2 uv = pixel * SharedData::BufferDim.zw;
 	const float depth = TexSceneDepth.Load(int3(pixel, 0));
 	float4 position = mul(FrameBuffer::CameraViewProjInverse, float4(2.0 * float2(uv.x, 1.0 - uv.y) - 1.0, depth, 1.0));
 	return position.xyz / position.w;
@@ -208,7 +208,7 @@ float4 TraceCurtains(float2 position2D)
 	const float4 clip = mul(FrameBuffer::CameraPreviousViewProjUnjittered, float4(position + FrameBuffer::CameraPosAdjust.xyz - FrameBuffer::CameraPreviousPosAdjust.xyz, 1.0));
 	const float2 previousUV = clip.xy / max(clip.w, 1e-6) * float2(0.5, -0.5) + 0.5;
 	if (SharedData::ResetHistory == 0u && clip.w > 0.0 && all(previousUV > 0.0) && all(previousUV < 1.0)) {
-		const float3 history = TexCurtains.SampleLevel(SampCurtains, FrameBuffer::GetPreviousDynamicResolutionAdjustedScreenPosition(previousUV), 0).xyz;
+		const float3 history = TexCurtains.SampleLevel(SampCurtains, FrameBuffer::GetDynamicResolutionAdjustedScreenPosition(previousUV), 0).xyz;
 		if (all(isfinite(history))) {
 			const float sameEnd = exp(-RainCurtains::DepthSharpness * abs(log(max(history.z, 1e-3) / max(farEnd, 1e-3))));
 			traced = lerp(traced, history.xy, CURTAIN_HISTORY_WEIGHT * sameEnd);
@@ -327,7 +327,7 @@ PS_OUTPUT main(VS_OUTPUT input)
 	// Never more haze than the sky beside it, so it can't wash out paler.
 	// Air only: the screen-space clouds cover the sky but not terrain, which would cut curtains along ridge lines
 	if (SharedData::PostWaterComposite) {
-		const float2 uv = FrameBuffer::GetDynamicResolutionUnadjustedScreenPosition(input.Position.xy * SharedData::BufferDim.zw);
+		const float2 uv = input.Position.xy * SharedData::BufferDim.zw;
 		const ViewAtmosphere::Medium medium = ViewMedium::SampleViewMedium(direction * rayLength, uv, SampSourceTexture, false, RainCurtains::CloudBlend);
 		color = ColorManagement::SceneColor::ScaleAndAddLinear(color, medium.transmittance, medium.luminance);
 	}

@@ -564,7 +564,7 @@ float4 DCLFSkirtDepth(float4 a_clip)
 	const float a = determinant(float3x3(origin.yzw, alongX.yzw, alongY.yzw));
 	const float b = -determinant(float3x3(origin.xzw, alongX.xzw, alongY.xzw));
 	const float c = determinant(float3x3(origin.xyw, alongX.xyw, alongY.xyw));
-	const float2 pixel = 2.0 / (SharedData::BufferDim.xy * FrameBuffer::DynamicResolutionParams1.xy);
+	const float2 pixel = 2.0 / SharedData::BufferDim.xy;
 	const float slope = c != 0 ? max(abs(a) * pixel.x, abs(b) * pixel.y) / abs(c) : 0;
 	const float bias = 12.0 / 16777216.0 + min(slope, 1.0);
 	a_clip.z = min(a_clip.z * ExtendedHorizon::FoldedDepth + a_clip.w * bias, a_clip.w * ExtendedHorizon::FoldedDepth);
@@ -1614,7 +1614,7 @@ float3 GetWaterSpecularColor(PS_INPUT input, float3 normal, float3 viewDirection
 	float pointingDirection = dot(viewDirection, R) * 0.5 + 0.5;
 	float pointingAlignment = dot(reflect(viewDirection, float3(0, 0, 1)), R) * 0.5 + 0.5;
 	float ssrAmount = sqrt(min(pointingAlignment, pointingDirection));
-	float2 ssrReflectionUv = ((FrameBuffer::DynamicResolutionParams2.xy * input.HPosition.xy) * SSRParams.zw) + 0.05 * normal.xy;
+	float2 ssrReflectionUv = (input.HPosition.xy * SSRParams.zw) + 0.05 * normal.xy;
 	float2 ssrReflectionUvDR = FrameBuffer::GetDynamicResolutionAdjustedScreenPosition(ssrReflectionUv);
 	float4 ssrReflectionColorBlurred = SSRReflectionTex.Sample(SSRReflectionSampler, ssrReflectionUvDR);
 	float4 ssrReflectionColorRaw = RawSSRReflectionTex.Sample(RawSSRReflectionSampler, ssrReflectionUvDR);
@@ -1689,17 +1689,17 @@ DiffuseOutput GetWaterDiffuseColor(PS_INPUT input, float3 normal, float3 viewDir
 	// Tested before the clamp below, which would turn a NaN coordinate into a bound and hide it.
 	bool refractionUvFinite = all(isfinite(refractionUvRaw));
 	// Keep the refracted UV half a texel inside the rendered region of both the refraction and depth
-	// targets: under dynamic resolution or upscaling, reads past it hit stale texels or out-of-range loads.
+	// targets: reads past it hit out-of-range loads.
 	uint2 refractionDimensions;
 	RefractionTex.GetDimensions(refractionDimensions.x, refractionDimensions.y);
-	float2 refractionRenderSize = float2(refractionDimensions) * FrameBuffer::DynamicResolutionParams1.xy;
-	float2 depthRenderSize = FrameBuffer::DynamicResolutionParams1.xy / VPOSOffset.xy;
+	float2 refractionRenderSize = float2(refractionDimensions);
+	float2 depthRenderSize = 1.0 / VPOSOffset.xy;
 	float2 refractionMinUV = max(0.5 / refractionRenderSize, 0.5 / depthRenderSize);
 	float2 refractionMaxUV = min((floor(refractionRenderSize) - 0.5) / refractionRenderSize, (floor(depthRenderSize) - 0.5) / depthRenderSize);
 	refractionUvRaw = clamp(refractionUvRaw, refractionMinUV, refractionMaxUV);
-	float2 screenPosition = FrameBuffer::DynamicResolutionParams1.xy * (FrameBuffer::DynamicResolutionParams2.xy * input.HPosition.xy);
+	float2 screenPosition = input.HPosition.xy;
 
-	float2 refractionScreenPosition = FrameBuffer::DynamicResolutionParams1.xy * (refractionUvRaw / VPOSOffset.xy);
+	float2 refractionScreenPosition = refractionUvRaw / VPOSOffset.xy;
 	float4 refractionWorldPosition = float4(input.WPosition.xyz * depth / viewPosition.z, 0);
 
 #				if defined(DEPTH) && !defined(VERTEX_ALPHA_DEPTH)
@@ -1735,7 +1735,7 @@ DiffuseOutput GetWaterDiffuseColor(PS_INPUT input, float3 normal, float3 viewDir
 	}
 	else
 	{
-		refractionUvRaw = FrameBuffer::DynamicResolutionParams2.xy * input.HPosition.xy * VPOSOffset.xy + VPOSOffset.zw;
+		refractionUvRaw = input.HPosition.xy * VPOSOffset.xy + VPOSOffset.zw;
 	}
 #				endif
 
@@ -1832,7 +1832,7 @@ PS_OUTPUT WaterPixel(PS_INPUT input)
 {
 	PS_OUTPUT psout;
 
-	float2 screenPosition = FrameBuffer::DynamicResolutionParams1.xy * (FrameBuffer::DynamicResolutionParams2.xy * input.HPosition.xy);
+	float2 screenPosition = input.HPosition.xy;
 
 #		if defined(SIMPLE) || defined(UNDERWATER) || defined(LOD) || defined(SPECULAR)
 	float3 viewDirection = normalize(input.WPosition.xyz);
@@ -1855,7 +1855,7 @@ PS_OUTPUT WaterPixel(PS_INPUT input)
 
 	depth = GetScreenDepthWater(screenPosition);
 	float2 depthOffset =
-		FrameBuffer::DynamicResolutionParams2.xy * input.HPosition.xy * VPOSOffset.xy + VPOSOffset.zw;
+		input.HPosition.xy * VPOSOffset.xy + VPOSOffset.zw;
 	float depthMul = length(float3((depthOffset * 2 - 1) * depth / ProjData.xy, depth));
 	float3 depthAdjustedViewDirection = -viewDirection * depthMul;
 	float viewSurfaceAngle = dot(depthAdjustedViewDirection, ReflectPlane[0].xyz);
@@ -2084,7 +2084,7 @@ PS_OUTPUT WaterPixel(PS_INPUT input)
 #						endif
 #						if defined(EXP_HEIGHT_FOG)
 		if (SharedData::exponentialHeightFogSettings.enabled) {
-			float4 exponentialHeightFog = ExponentialHeightFog::GetExponentialHeightFog(input.WPosition.xyz, FrameBuffer::CameraPosAdjust.xyz, fogColor, float4(input.HPosition.xy * FrameBuffer::DynamicResolutionParams2.xy, input.HPosition.z, 1));
+			float4 exponentialHeightFog = ExponentialHeightFog::GetExponentialHeightFog(input.WPosition.xyz, FrameBuffer::CameraPosAdjust.xyz, fogColor, float4(input.HPosition.xy, input.HPosition.z, 1));
 			if (ExponentialHeightFog::ShouldDisableVanillaFog()) {
 				fogColor = exponentialHeightFog.xyz;
 				fogColor *= GetWaterFogFade();
@@ -2157,7 +2157,7 @@ PS_OUTPUT WaterPixel(PS_INPUT input)
 #						endif
 #						if defined(EXP_HEIGHT_FOG)
 		if (SharedData::exponentialHeightFogSettings.enabled) {
-			float4 exponentialHeightFog = ExponentialHeightFog::GetExponentialHeightFog(input.WPosition.xyz, FrameBuffer::CameraPosAdjust.xyz, preFogColor, float4(input.HPosition.xy * FrameBuffer::DynamicResolutionParams2.xy, input.HPosition.z, 1));
+			float4 exponentialHeightFog = ExponentialHeightFog::GetExponentialHeightFog(input.WPosition.xyz, FrameBuffer::CameraPosAdjust.xyz, preFogColor, float4(input.HPosition.xy, input.HPosition.z, 1));
 			if (ExponentialHeightFog::ShouldDisableVanillaFog()) {
 				preFogColor = exponentialHeightFog.xyz;
 				preFogColor *= GetWaterFogFade();

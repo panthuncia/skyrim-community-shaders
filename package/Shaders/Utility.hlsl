@@ -1211,7 +1211,6 @@ PS_OUTPUT main(PS_INPUT input)
 	// Only the four focus slots index FocusShadowMapProj.
 	stencilValue = stencilValue <= 4 ? stencilValue : 0;
 #			endif
-	depthUv = depthUv * FrameBuffer::DynamicResolutionParams2.xy;
 	float4 positionCS = float4(2 * float2(depthUv.x, -depthUv.y + 1) - 1, depth, 1);
 	float4 positionMS = mul(FrameBuffer::CameraViewProjInverse, positionCS);
 	positionMS.xyz = positionMS.xyz / positionMS.w;

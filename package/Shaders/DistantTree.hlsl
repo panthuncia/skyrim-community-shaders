@@ -305,7 +305,7 @@ const static float DepthOffsets[16] = {
 void ApplyReflectionExponentialHeightFog(inout float3 color, float3 positionWS, float4 screenPosition)
 {
 	float3 fogColor = ColorManagement::SRGBToWorking(AmbientColor.xyz);
-	float4 exponentialHeightFog = ExponentialHeightFog::GetExponentialHeightFogNoVolumetric(positionWS, FrameBuffer::CameraPosAdjust.xyz, fogColor, float4(screenPosition.xy * FrameBuffer::DynamicResolutionParams2.xy, screenPosition.z, 1));
+	float4 exponentialHeightFog = ExponentialHeightFog::GetExponentialHeightFogNoVolumetric(positionWS, FrameBuffer::CameraPosAdjust.xyz, fogColor, float4(screenPosition.xy, screenPosition.z, 1));
 	color = lerp(color, exponentialHeightFog.xyz, exponentialHeightFog.w);
 }
 #	endif

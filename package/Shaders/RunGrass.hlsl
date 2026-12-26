@@ -958,7 +958,7 @@ PS_OUTPUT GRASS_PIXEL_MAIN(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	PBR::CacheFuzzLTC(material.Fuzz, normal, viewDirection, grassNdotV);
 
 	float viewDepth = dot(FrameBuffer::CameraView[2], float4(input.WorldPosition.xyz, 1.0));
-	float2 screenUV = input.HPosition.xy * SharedData::BufferDim.zw * FrameBuffer::DynamicResolutionParams2.xy;
+	float2 screenUV = input.HPosition.xy * SharedData::BufferDim.zw;
 	float screenNoise = Random::InterleavedGradientNoise(input.HPosition.xy, SharedData::FrameCount);
 	float3 dirLightColor = input.DirLightAndSkyVis.xyz;
 
@@ -1238,7 +1238,7 @@ PS_OUTPUT GRASS_PIXEL_MAIN(PS_INPUT input, bool frontFace : SV_IsFrontFace)
 	float3 vertexNormal = normalize(input.VertexNormal.xyz);
 
 	float viewDepth = dot(FrameBuffer::CameraView[2], float4(input.WorldPosition.xyz, 1.0));
-	float2 screenUV = input.HPosition.xy * SharedData::BufferDim.zw * FrameBuffer::DynamicResolutionParams2.xy;
+	float2 screenUV = input.HPosition.xy * SharedData::BufferDim.zw;
 	float screenNoise = Random::InterleavedGradientNoise(input.HPosition.xy, SharedData::FrameCount);
 
 	float3 clumpNormal = normalize(input.ClumpNormal);
@@ -1584,7 +1584,7 @@ PS_OUTPUT GRASS_PIXEL_MAIN(PS_INPUT input)
 		input.Color.xyz = 1;
 
 	float viewDepth = dot(FrameBuffer::CameraView[2], float4(input.WorldPosition.xyz, 1.0));
-	float2 screenUV = input.HPosition.xy * SharedData::BufferDim.zw * FrameBuffer::DynamicResolutionParams2.xy;
+	float2 screenUV = input.HPosition.xy * SharedData::BufferDim.zw;
 	float screenNoise = Random::InterleavedGradientNoise(input.HPosition.xy, SharedData::FrameCount);
 
 	float4 shadowColor = TexShadowMaskSampler.Load(int3(input.HPosition.xy, 0));

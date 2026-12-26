@@ -20,7 +20,7 @@ struct RaymarchConstants
 								 // If 'PointBorderSampler' is an Unnormalized sampler, then this value can be hard-coded to 1.
 								 // The 'USE_HALF_PIXEL_OFFSET' macro might need to be defined if sampling at exact pixel coordinates isn't precise (e.g., if odd patterns appear in the shadow).
 
-	float2 DynamicRes;
+	float2 Padding;
 
 	float SurfaceThickness;
 	float BilinearThreshold;
@@ -66,8 +66,6 @@ RAYMARCH_RESOURCES(ORG_RESOURCE)
 	parameters.SurfaceThickness = ORG_CB(PerFrame).SurfaceThickness;
 	parameters.BilinearThreshold = ORG_CB(PerFrame).BilinearThreshold;
 	parameters.ShadowContrast = ORG_CB(PerFrame).ShadowContrast;
-
-	parameters.DynamicRes = ORG_CB(PerFrame).DynamicRes;
 
 	parameters.UsePrecisionOffset = true;
 

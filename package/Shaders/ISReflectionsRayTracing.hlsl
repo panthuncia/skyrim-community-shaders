@@ -79,7 +79,7 @@ bool IsSkippedSample(float depth, float2 sampleUV)
 
 float2 ConvertRaySamplePrevious(float2 raySample)
 {
-	return FrameBuffer::GetPreviousDynamicResolutionAdjustedScreenPosition(raySample);
+	return FrameBuffer::GetDynamicResolutionAdjustedScreenPosition(raySample);
 }
 
 float4 GetReflectionColor(

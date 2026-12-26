@@ -823,7 +823,7 @@ PS_OUTPUT main(PS_INPUT input)
 		raindropNormal.y = 1.0 - raindropNormal.y;
 
 		// Reconstruct camera-relative worldspace position (camera at origin).
-		float2 uv = FrameBuffer::GetDynamicResolutionUnadjustedScreenPosition(input.Position.xy * SharedData::BufferDim.zw);
+		float2 uv = input.Position.xy * SharedData::BufferDim.zw;
 		float4 posCS = float4(2.0 * float2(uv.x, 1.0 - uv.y) - 1.0, input.Position.z, 1.0);
 		float4 posWS = mul(FrameBuffer::CameraViewProjInverse, posCS);
 		posWS.xyz /= posWS.w;
@@ -946,7 +946,7 @@ PS_OUTPUT main(PS_INPUT input)
 #	if defined(ENVCUBE)
 	float3 propertyColor = 0.0;
 
-	float2 uv = FrameBuffer::GetDynamicResolutionUnadjustedScreenPosition(input.Position.xy * SharedData::BufferDim.zw);
+	float2 uv = input.Position.xy * SharedData::BufferDim.zw;
 
 	float4 positionWS = float4(2 * float2(uv.x, -uv.y + 1) - 1, input.Position.z, 1);
 	positionWS = mul(FrameBuffer::CameraViewProjInverse, positionWS);

@@ -866,7 +866,7 @@ PS_OUTPUT main(PS_INPUT input)
 		// SKY
 		float3 skyViewDir = normalize(input.WorldPosition.xyz);
 		float skyShadow = GetPhysSkyCloudShadow(skyViewDir, input.Position.xy);
-		float2 physSkyScreenUV = input.Position.xy * SharedData::BufferDim.zw * FrameBuffer::DynamicResolutionParams2.xy;  // adjust for dynamic res
+		float2 physSkyScreenUV = input.Position.xy * SharedData::BufferDim.zw;
 		float3 physSkyColor = inReflection ? PhysSky::SampleSky(skyViewDir, skyShadow, PhysSky::SampSv) : PhysSky::SampleViewSky(skyViewDir, skyShadow, PhysSky::SampSv);
 #			if defined(PROCEDURAL_AURORA)
 		// Like stars and moons: attenuated by the atmosphere and added before volumetric clouds cover it
@@ -920,7 +920,7 @@ PS_OUTPUT main(PS_INPUT input)
 			psout.Color.xyz *= PhysSky::SampleViewCelestialTr(normalize(input.WorldPosition.xyz), PhysSky::SampSv);
 		}
 		if (SharedData::physSkyData.enableVolumetricClouds && (inReflection || !SharedData::PostWaterComposite)) {
-			float2 physSkyScreenUV = input.Position.xy * SharedData::BufferDim.zw * FrameBuffer::DynamicResolutionParams2.xy;  // adjust for dynamic res
+			float2 physSkyScreenUV = input.Position.xy * SharedData::BufferDim.zw;
 			psout.Color.xyz = inReflection ? ColorManagement::SceneColor::ScaleByLinear(psout.Color.xyz, PhysSky::TexVolCubeTr.SampleLevel(PhysSky::SampSv, normalize(input.WorldPosition.xyz), 0)) : PhysSky::ApplyVolumetricCloudTransmittanceUv(psout.Color.xyz, physSkyScreenUV, PhysSky::SampSv);
 		}
 #		else
@@ -933,7 +933,7 @@ PS_OUTPUT main(PS_INPUT input)
 		} else
 #			endif
 			if (SharedData::physSkyData.enableVolumetricClouds && (inReflection || !SharedData::PostWaterComposite)) {
-			float2 physSkyScreenUV = input.Position.xy * SharedData::BufferDim.zw * FrameBuffer::DynamicResolutionParams2.xy;  // adjust for dynamic res
+			float2 physSkyScreenUV = input.Position.xy * SharedData::BufferDim.zw;
 			float3 physSkyViewDir = normalize(input.WorldPosition.xyz);
 			psout.Color.xyz = inReflection ? PhysSky::CompositeVolumetricCloudsCube(psout.Color.xyz, physSkyViewDir, PhysSky::SampSv) : PhysSky::CompositeVolumetricCloudsUv(psout.Color.xyz, physSkyScreenUV, PhysSky::SampSv);
 		}
@@ -949,7 +949,7 @@ PS_OUTPUT main(PS_INPUT input)
 		skyFogDistance = max(skyFogDistance, SharedData::extendedHorizonSettings.farWaterDistance);
 #		endif
 		float3 skyFogPosition = normalize(input.FogPosition.xyz) * skyFogDistance;
-		float4 exponentialHeightFog = ExponentialHeightFog::GetExponentialHeightFogNoVolumetric(skyFogPosition, FrameBuffer::CameraPosAdjust.xyz, psout.Color.xyz, float4(input.Position.xy * FrameBuffer::DynamicResolutionParams2.xy, input.Position.z, 1));
+		float4 exponentialHeightFog = ExponentialHeightFog::GetExponentialHeightFogNoVolumetric(skyFogPosition, FrameBuffer::CameraPosAdjust.xyz, psout.Color.xyz, float4(input.Position.xy, input.Position.z, 1));
 		psout.Color.xyz = lerp(psout.Color.xyz, exponentialHeightFog.xyz, exponentialHeightFog.w);
 	}
 #	endif

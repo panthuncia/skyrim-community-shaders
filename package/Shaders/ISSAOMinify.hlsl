@@ -45,10 +45,9 @@ PS_OUTPUT main(PS_INPUT input)
 
 	float2 finalTexCoord;
 	if (asuint(g_UseDynamicSampling) > 0) {
-		float2 drAdjustedTexCoord = FrameBuffer::DynamicResolutionParams1.xy * input.TexCoord;
-		float2 minifiedTexCoord = GetMinifiedTexCoord(drAdjustedTexCoord);
+		float2 minifiedTexCoord = GetMinifiedTexCoord(input.TexCoord);
 		finalTexCoord = clamp(minifiedTexCoord, 0,
-			FrameBuffer::DynamicResolutionParams1.xy - float2(FrameBuffer::CameraPreviousPosAdjust.w, 0));
+			float2(1, 1) - float2(FrameBuffer::CameraPreviousPosAdjust.w, 0));
 	} else {
 		finalTexCoord = GetMinifiedTexCoord(input.TexCoord);
 	}

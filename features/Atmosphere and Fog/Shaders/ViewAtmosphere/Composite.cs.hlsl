@@ -63,10 +63,9 @@ VIEW_ATMOSPHERE_COMPOSITE_RESOURCES(ORG_RESOURCE)
 [numthreads(8, 8, 1)] void main(uint2 pixel : SV_DispatchThreadID) {
 	uint2 size;
 	MainRW.GetDimensions(size.x, size.y);
-	const uint2 activeSize = uint2(clamp(float2(size) * FrameBuffer::DynamicResolutionParams1.xy, 1.0, float2(size)));
-	if (any(pixel >= activeSize))
+	if (any(pixel >= size))
 		return;
-	const float2 uv = FrameBuffer::GetDynamicResolutionUnadjustedScreenPosition((float2(pixel) + 0.5) / float2(size));
+	const float2 uv = (float2(pixel) + 0.5) / float2(size);
 	const float depth = TexMediumDepth[pixel];
 #ifdef EXTENDED_HORIZON
 	const bool fullCloudRay = ExtendedHorizon::Enabled() ? depth > ExtendedHorizon::SkyDepthThreshold : depth >= 1.0 - 1e-6;

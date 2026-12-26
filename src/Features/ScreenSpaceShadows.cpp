@@ -204,9 +204,6 @@ ScreenSpaceShadows::Dispatches ScreenSpaceShadows::BuildDispatches() const
 		data.FarDepthValue = 1.0f;
 		data.NearDepthValue = 0.0f;
 
-		// The render covers the whole depth texture.
-		data.DynamicRes = float2{ 1.0f, 1.0f };
-
 		data.InvDepthTextureSize[0] = 1.0f / (float)viewportSize[0];
 		data.InvDepthTextureSize[1] = 1.0f / (float)viewportSize[1];
 

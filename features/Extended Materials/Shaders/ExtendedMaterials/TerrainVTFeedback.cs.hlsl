@@ -60,7 +60,7 @@ void CountBlock(uint offset)
 
 float3 ReconstructWorld(uint2 pixel, uint2 size, float depth)
 {
-	const float2 uv = FrameBuffer::GetDynamicResolutionUnadjustedScreenPosition((float2(pixel) + 0.5) / float2(size));
+	const float2 uv = (float2(pixel) + 0.5) / float2(size);
 	const float4 position = mul(FrameBuffer::CameraViewProjInverse, float4(uv * float2(2, -2) + float2(-1, 1), depth, 1));
 	return position.xyz / position.w;
 }
@@ -114,9 +114,8 @@ void Request(float2 worldXY, uint mip)
 
 	uint2 size;
 	TexDepth.GetDimensions(size.x, size.y);
-	const uint2 activeSize = uint2(clamp(float2(size) * FrameBuffer::DynamicResolutionParams1.xy, 1.0, float2(size)));
 	const uint2 pixel = dispatchID.xy * 8 + 4;
-	if (any(pixel + 1 >= activeSize))
+	if (any(pixel + 1 >= size))
 		return;
 
 	const float depth = TexDepth[pixel];

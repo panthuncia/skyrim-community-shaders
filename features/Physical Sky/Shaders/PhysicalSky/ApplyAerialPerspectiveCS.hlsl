@@ -53,7 +53,6 @@ APPLY_AP_RESOURCES(ORG_RESOURCE)
 
 	// As DeferredCompositeCS.hlsl. The depth is zero without Dynamic Cubemaps.
 	float2 uv = float2(dispatchID.xy + 0.5) * SharedData::BufferDim.zw;
-	uv *= FrameBuffer::DynamicResolutionParams2.xy;
 	const float depth = SceneDepth[dispatchID.xy];
 
 	// The work sits inside the test, with no early return behind it (AMD RDNA2).

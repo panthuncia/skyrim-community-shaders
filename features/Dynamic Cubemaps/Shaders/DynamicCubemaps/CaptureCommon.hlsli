@@ -72,7 +72,7 @@ bool SampleCapture(uint3 texel, out float3 position, out float3 color, out float
 
 	uint width, height;
 	DepthTexture.GetDimensions(width, height);
-	float2 renderSize = FrameBuffer::DynamicResolutionParams1.xy * float2(width, height);
+	float2 renderSize = float2(width, height);
 	// Filtered depth across an edge reconstructs a point on neither surface
 	int3 sampleTexel = int3(min(uv * renderSize, renderSize - 1.0), 0);
 #if defined(REFLECTIONS)

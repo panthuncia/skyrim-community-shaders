@@ -87,25 +87,25 @@ static const float3 kLumaWeights = float3(0.5, 0.25, 0.25);
 
 float2 ClampScreenUV(float2 screenUV, float2 drMax)
 {
-	return min(max(FrameBuffer::DynamicResolutionParams1.xy * screenUV, float2(0, 0)), drMax);
+	return min(max(screenUV, float2(0, 0)), drMax);
 }
 
 float4 ClampScreenUV4(float4 screenUV, float2 drMax)
 {
-	return min(max(FrameBuffer::DynamicResolutionParams1.xyxy * screenUV, float4(0, 0, 0, 0)), drMax.xyxy);
+	return min(max(screenUV, float4(0, 0, 0, 0)), drMax.xyxy);
 }
 
 float2 ClampHistoryUV(float2 reprojectedUV)
 {
-	float2 uv = max(FrameBuffer::DynamicResolutionParams1.zw * reprojectedUV, float2(0, 0));
+	float2 uv = max(reprojectedUV, float2(0, 0));
 	uv.x = min(FrameBuffer::DynamicResolutionParams2.w, uv.x);
-	uv.y = min(FrameBuffer::DynamicResolutionParams1.w, uv.y);
+	uv.y = min(1.0, uv.y);
 	return uv;
 }
 
 float2 GetDynamicResolutionMax()
 {
-	return float2(FrameBuffer::DynamicResolutionParams2.z, FrameBuffer::DynamicResolutionParams1.y);
+	return float2(FrameBuffer::DynamicResolutionParams2.z, 1.0);
 }
 
 // Neighbour tap: .yxz sample; luma via dot(.xzy, kLumaWeights). See channel-layout comment above.

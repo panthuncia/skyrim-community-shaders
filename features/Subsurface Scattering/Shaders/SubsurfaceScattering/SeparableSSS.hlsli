@@ -92,28 +92,14 @@
 #include "Common/Math.hlsli"
 #include "Common/Random.hlsli"
 
-/**
-* ColorTexture's UV for a DR-space UV. DR-space UVs address the rendered part of a display-size texture (the depth);
-* ColorTexture is render size, so the rendered part is all of it.
-*/
-float2 SSSColorUV(float2 texcoordDR)
-{
-	return texcoordDR * FrameBuffer::DynamicResolutionParams2.xy;
-}
-
 float4 SSSSBlurCS(
 	float2 texcoord,
 	float2 dir,
 	float sssAmount,
 	bool humanProfile)
 {
-	// texcoord is in DR-space UVs (coming from DTid / full buffer dim), so it already
-	// addresses the rendered sub-rectangle of the texture. Non-DR UVs are derived for
-	// eye-half detection during clamping.
-	float2 texcoordNonDR = texcoord * FrameBuffer::DynamicResolutionParams2.xy;
-
 	// Input is already linear and albedo-free from the pre-pass
-	float4 colorM = ColorTexture.SampleLevel(PointSampler, SSSColorUV(texcoord), 0);
+	float4 colorM = ColorTexture.SampleLevel(PointSampler, texcoord, 0);
 
 	if (sssAmount == 0)
 		return colorM;
@@ -138,8 +124,6 @@ float4 SSSSBlurCS(
 	// The rect is padded for amounts up to 1
 	finalStep *= saturate(sssAmount);
 	finalStep *= profile.x;  // Modulate it using the profile
-	// Scale the step into DR-UV space so blur width in rendered pixels stays consistent.
-	finalStep *= FrameBuffer::DynamicResolutionParams1.xy;
 
 	// Per-pixel rotation to break separable axis-aligned banding
 	float jitter = Random::InterleavedGradientNoise(texcoord * SharedData::BufferDim.xy, SharedData::FrameCount) * Math::TAU;
@@ -158,11 +142,11 @@ float4 SSSSBlurCS(
 
 		float2 sampleCoord = texcoord + offset;
 
-		// Clamp to the DR-rendered region to avoid sampling outside it.
-		sampleCoord = FrameBuffer::ClampDynamicResolutionAdjustedScreenPosition(sampleCoord, texcoordNonDR);
+		// Clamp to the frame to avoid sampling outside it.
+		sampleCoord = FrameBuffer::ClampDynamicResolutionAdjustedScreenPosition(sampleCoord);
 		sampleCoord = clamp(sampleCoord, rectMin, rectMax);
 
-		float3 color = ColorTexture.SampleLevel(PointSampler, SSSColorUV(sampleCoord), 0).rgb;
+		float3 color = ColorTexture.SampleLevel(PointSampler, sampleCoord, 0).rgb;
 
 		float depth = DepthTexture.SampleLevel(PointSampler, sampleCoord, 0).r;
 		depth = SharedData::GetScreenDepth(depth);

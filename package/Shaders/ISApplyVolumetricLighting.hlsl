@@ -37,10 +37,8 @@ PS_OUTPUT main(PS_INPUT input)
 	PS_OUTPUT psout;
 	static const float kVLThresholdBias = 1.0 / 128.0;
 
-	// The engine's draw covers only the dynamic-resolution part of the target, over which TexCoord runs from 0 to 1. The pass
-	// draws the whole target, so TexCoord is the pixel over that part's size. In native mode the target is the render size and
-	// the ratios are 1, so that is the whole target.
-	input.TexCoord = input.Position.xy / (SharedData::BufferDim.xy * FrameBuffer::DynamicResolutionParams1.xy);
+	// The pass draws the whole target, over which TexCoord runs from 0 to 1.
+	input.TexCoord = input.Position.xy / SharedData::BufferDim.xy;
 	if (any(input.TexCoord >= 1.0))
 		discard;
 
@@ -59,7 +57,7 @@ PS_OUTPUT main(PS_INPUT input)
 		float2 motionVector = MotionVectorsTex.Sample(MotionVectorsSampler, screenPosition).xy;
 		float2 previousTexCoord = input.TexCoord + motionVector;
 		bool isValid = previousTexCoord.x >= 0 && previousTexCoord.x < 1 && previousTexCoord.y >= 0 && previousTexCoord.y < 1;
-		float2 previousScreenPosition = FrameBuffer::GetPreviousDynamicResolutionAdjustedScreenPosition(previousTexCoord);
+		float2 previousScreenPosition = FrameBuffer::GetDynamicResolutionAdjustedScreenPosition(previousTexCoord);
 		float previousVl = PreviousFrameTex.Sample(PreviousFrameSampler, previousScreenPosition).x;
 		float previousDepth = PreviousDepthTex.Sample(PreviousDepthSampler, previousScreenPosition).x;
 

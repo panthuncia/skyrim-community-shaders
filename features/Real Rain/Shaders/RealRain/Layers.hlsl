@@ -288,7 +288,7 @@ PS_OUTPUT ShellFields(float2 position)
 {
 	// The ray through the middle of the full-resolution pixels this one stands for
 	const float2 pixel = position * RainLayers::FieldScale;
-	const float2 screenUV = FrameBuffer::GetDynamicResolutionUnadjustedScreenPosition(pixel * SharedData::BufferDim.zw);
+	const float2 screenUV = pixel * SharedData::BufferDim.zw;
 	const float4 onRay = mul(FrameBuffer::CameraViewProjInverse, float4(2.0 * float2(screenUV.x, 1.0 - screenUV.y) - 1.0, 0.5, 1.0));
 	const float3 direction = normalize(onRay.xyz / onRay.w);
 	const float horizontal = length(direction.xy);
@@ -410,7 +410,7 @@ PS_OUTPUT main(VS_OUTPUT input)
 	const float fallPhase = SharedData::realRainSettings.FallPhase;
 	const float exposure = Raindrop::ShutterTime * SharedData::realRainSettings.MotionStretch;
 
-	const float renderHeight = SharedData::BufferDim.y * FrameBuffer::DynamicResolutionParams1.y;
+	const float renderHeight = SharedData::BufferDim.y;
 	const float pixelAngle = 2.0 / (abs(FrameBuffer::CameraProj[1][1]) * renderHeight);
 	// Same column count on every shell; a power-of-two division keeps it a whole number around the cylinder, so a column
 	// index wraps around it with a mask
