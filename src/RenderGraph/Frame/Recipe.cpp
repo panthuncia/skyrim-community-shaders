@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <atomic>
 #include <filesystem>
+#include <fmt/ranges.h>
 #include <fstream>
 #include <map>
 #include <mutex>

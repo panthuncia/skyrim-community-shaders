@@ -458,7 +458,7 @@ namespace SceneRenderer::Family
 			return Service::Queue(LabelOf(a_key), [desc = std::move(*desc), key = a_key, tag = tag]() -> std::shared_ptr<const void> {
 				auto program = ProgramsDetail::Load(desc);
 				if (program && Manifest::Get().Add(tag, key))
-					ProgramsDetail::Post([] { Manifest::Get().Save(); });
+					ProgramsDetail::Service().Post([] { Manifest::Get().Save(); });
 				return program; }, false);
 		}
 
@@ -745,7 +745,7 @@ namespace SceneRenderer::Family
 			// One the shipped manifest lists is tried again at the next start, since a driver update may build it.
 			auto build = impl->QueueOptional(key, why, [key, tag = impl->tag, label = impl->LabelOf(key)](const std::string& a_failure) {
 				if (Manifest::Get().Remove(tag, key))
-					ProgramsDetail::Post([] { Manifest::Get().Save(); });
+					ProgramsDetail::Service().Post([] { Manifest::Get().Save(); });
 				logger::warn("[DCLF] {} of the program manifest could not be built and is dropped from it: {}", label, a_failure);
 			});
 			(build.slot ? queued : refused) += 1;
