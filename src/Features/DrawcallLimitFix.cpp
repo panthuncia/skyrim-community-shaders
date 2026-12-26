@@ -691,7 +691,7 @@ void DrawcallLimitFix::DrawSettings()
 	DrawViolationWarning();
 	// Developer tools, under a header a player can leave closed.
 	const auto drawTools = [] {
-		if (ImGui::Button(T("feature.dclf.tools.reload_shaders", "Reload shaders")))
+		if (Util::Button(T("feature.dclf.tools.reload_shaders", "Reload shaders")))
 			RenderGraphRuntime::RequestShaderReload();
 		if (auto _tt = Util::HoverTooltipWrapper())
 			ImGui::TextUnformatted(T("feature.dclf.tools.reload_shaders_tooltip",
@@ -699,14 +699,14 @@ void DrawcallLimitFix::DrawSettings()
 				"current pipelines draw until every graph is built again with the new ones; one that fails to compile keeps its previous "
 				"pipeline (the log names the error)."));
 		ImGui::SameLine();
-		if (ImGui::Button(T("feature.dclf.tools.schedule", "Render graph schedule")))
+		if (Util::Button(T("feature.dclf.tools.schedule", "Render graph schedule")))
 			RenderGraphSchedule::OpenWindow();
 		if (auto _tt = Util::HoverTooltipWrapper())
 			ImGui::TextUnformatted(T("feature.dclf.tools.schedule_tooltip",
 				"Opens the persistent schedule inspector: each executable's batches per queue, their passes, the barriers before each pass and "
 				"every cross-queue wait with its cause. The graph traces its schedule while the window is open."));
 		ImGui::SameLine();
-		if (ImGui::Button(T("feature.dclf.tools.vram", "VRAM attribution")))
+		if (Util::Button(T("feature.dclf.tools.vram", "VRAM attribution")))
 			RenderGraphMemory::OpenWindow();
 		if (auto _tt = Util::HoverTooltipWrapper())
 			ImGui::TextUnformatted(T("feature.dclf.tools.vram_tooltip",
@@ -723,11 +723,15 @@ void DrawcallLimitFix::DrawSettings()
 	if (ImGui::TreeNodeEx(T("feature.dclf.draws.title", "How DCLF draws"), ImGuiTreeNodeFlags_DefaultOpen)) {
 		ImGui::TextWrapped("%s", T("feature.dclf.draws.intro", "Each takes effect at the next frame, and Save Settings keeps it."));
 		int cull = toggles.cullMode;
-		if (ImGui::Combo(T("feature.dclf.draws.gpu_culling", "GPU culling"), &cull, "off\0frustum\0frustum + occlusion\0"))
+		const char* const cullModes[] = { T("feature.dclf.draws.culling_off", "Off"), T("feature.dclf.draws.culling_frustum", "Frustum"),
+			T("feature.dclf.draws.culling_occlusion", "Frustum and occlusion") };
+		if (ImGui::Combo(T("feature.dclf.draws.gpu_culling", "GPU culling"), &cull, cullModes, static_cast<int>(std::size(cullModes))))
 			toggles.cullMode = static_cast<std::uint8_t>(cull);
 		// The pipeline choice and the CPU-driven pipeline's options. Save Settings keeps the pipeline choice. The CPU options are seeded by their switches only.
 		int pipeline = static_cast<int>(toggles.pipeline);
-		if (ImGui::Combo(T("feature.dclf.draws.pipeline", "Pipeline"), &pipeline, "Auto\0GPU-driven\0CPU-driven\0"))
+		const char* const pipelines[] = { T("feature.dclf.draws.pipeline_auto", "Auto"), T("feature.dclf.draws.pipeline_gpu", "GPU-driven"),
+			T("feature.dclf.draws.pipeline_cpu", "CPU-driven") };
+		if (ImGui::Combo(T("feature.dclf.draws.pipeline", "Pipeline"), &pipeline, pipelines, static_cast<int>(std::size(pipelines))))
 			toggles.pipeline = static_cast<SceneRenderer::Pipeline>(pipeline);
 		if (auto _tt = Util::HoverTooltipWrapper())
 			ImGui::TextUnformatted(T("feature.dclf.draws.pipeline_tooltip",
@@ -743,7 +747,8 @@ void DrawcallLimitFix::DrawSettings()
 			ImGui::Indent();
 			// The combo lists serial then indirect. The toggle stores 0 and 2.
 			int record = toggles.cpuRecord == 0 ? 0 : 1;
-			if (ImGui::Combo(T("feature.dclf.draws.cpu_recording", "CPU recording"), &record, "serial\0indirect\0"))
+			const char* const recordings[] = { T("feature.dclf.draws.cpu_recording_serial", "Serial"), T("feature.dclf.draws.cpu_recording_indirect", "Indirect") };
+			if (ImGui::Combo(T("feature.dclf.draws.cpu_recording", "CPU recording"), &record, recordings, static_cast<int>(std::size(recordings))))
 				toggles.cpuRecord = static_cast<std::uint8_t>(record == 0 ? 0 : 2);
 			if (auto _tt = Util::HoverTooltipWrapper())
 				ImGui::TextUnformatted(T("feature.dclf.draws.cpu_recording_tooltip",
