@@ -338,9 +338,6 @@ namespace FrameAnchors
 	/** @brief Makes the calling thread the render owner, at each engine frame start (Renderer::Begin, SE 75460, AE 77245). */
 	void ClaimRenderOwnership();
 
-	/** @brief How many times rendering changed threads so far. Any thread. */
-	std::uint64_t RenderOwnerChanges();
-
 	/** @brief Records the calling thread as the engine's main thread. SKSE loads plugins there. */
 	void LatchMainThread();
 

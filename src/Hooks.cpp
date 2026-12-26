@@ -834,7 +834,7 @@ struct BSInputDeviceManager_PollInputDevices
 			// rendered frames. DLSS-G's limit is on the presented cadence (GetRenderedFrameRateLimit), so it is multiplied there.
 			double externalFpsLimit = ExternalLimits::RenderedFrameRateLimit();
 			if (externalFpsLimit > 0.0 && upscaling.IsFrameGenerationActive() && upscaling.GetFrameGenMethod() == Upscaling::FrameGenMethod::kDLSSG)
-				externalFpsLimit *= static_cast<double>(std::max(1u, Streamline::GetSingleton()->GetFrameGenerationMultiplier()));
+				externalFpsLimit *= static_cast<double>(upscaling.GetFrameGenerationFactor());
 			const double renderedFpsLimit = ExternalLimits::Tighter(upscaling.GetRenderedFrameRateLimit(), externalFpsLimit);
 			// Reflex takes the cap even when its low-latency mode is off. The frame limiter is independent of the mode
 			// (sl_reflex.h: "it can even be used with mode == ReflexMode::eOff"), and it sleeps in the render loop before

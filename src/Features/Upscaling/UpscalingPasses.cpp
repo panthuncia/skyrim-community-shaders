@@ -243,10 +243,9 @@ struct UpscalingPasses::Impl
 	// The evaluate's own client, under an SDK upscaler only.
 	RenderGraph::Frame::DeclaredClient evaluateClient;
 	RenderGraph::Frame::DeclaredClient displayClient;
-	// Frame generation's inputs, on the depth QueueFrameGenInputs reads (kMAIN's or its copy), observed.
+	// Frame generation's inputs.
 	// Each registration keeps the key it was made for.
 	RenderGraph::Frame::DeclaredClientOf<const InputsKey> inputsClient;
-	RenderGraph::Frame::Observed<bool> inputsDepthCopy{ "Upscaling.FrameGenDepthCopy" };
 
 	// The engine targets the evaluate reads, found once at setup: their slots never change in a session.
 	EvaluateInputs inputs;
@@ -258,7 +257,6 @@ struct UpscalingPasses::Impl
 	// Render thread.
 	std::uint32_t queued = 0;
 	std::uint64_t ranFrame = ~0ull;  // the render frame whose Upscale anchor ran
-	Upscaling::JitterCB jitter{};
 	// Each run's evaluate, stored by the commit.
 	std::shared_ptr<const EvaluateShared> evaluateShared;
 	std::shared_ptr<const EvaluateWork> evaluate;
@@ -621,11 +619,10 @@ namespace
 		return a_texture ? FrameAnchors::Texture(a_texture->Name(), a_texture->Versioned()) : FrameAnchors::Texture();
 	}
 
-	/** @brief Frame generation's inputs for the depth a_depthCopy names and a hudless texture. The engine slots never change. */
-	InputsKey InputsKeyFor(bool a_depthCopy, FrameAnchors::Texture a_hudless)
+	/** @brief Frame generation's inputs for a hudless texture. The engine slots never change. */
+	InputsKey InputsKeyFor(FrameAnchors::Texture a_hudless)
 	{
-		const auto depth = a_depthCopy ? RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN_COPY : RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN;
-		return InputsKey{ FrameAnchors::EngineTexture(FrameAnchors::Depth(depth)),
+		return InputsKey{ FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN)),
 			FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMOTION_VECTOR)), std::move(a_hudless) };
 	}
 
@@ -770,7 +767,7 @@ namespace
 			const auto impl = weak.lock();
 			if (!impl)
 				return;
-			impl->latch->WriteValue(RenderGraph::RunGate::Current(), 0, impl->jitter);
+			impl->latch->WriteValue(RenderGraph::RunGate::Current(), 0, Upscaling::JitterCB{ .jitter = globals::features::upscaling.jitter, .pad0 = {} });
 			// The evaluate wrote DisplayColour itself.
 			if (!Upscales(*impl))
 				impl->displayGate->OpenDraw(kDisplayColourEntry);
@@ -978,17 +975,15 @@ namespace
 				return impl && MakeHudlessClient(impl, a_key, a_client);
 			});
 		a_impl->inputsClient = DeclareClient<InputsKey, const InputsKey>(
-			kFrameGenInputsClientId, DependsOn(Vars::HdrEnabled(), Vars::PresenterFormat(), settings.frameGeneration, a_impl->inputsDepthCopy.Var()),
+			kFrameGenInputsClientId, DependsOn(Vars::HdrEnabled(), Vars::PresenterFormat(), settings.frameGeneration),
 			[weak](const Inputs& a_in) -> std::optional<InputsKey> {
 				const auto impl = weak.lock();
 				if (!impl)
 					return std::nullopt;
-				const auto* depthCopy = impl->inputsDepthCopy.Get(a_in);
 				const auto index = HudlessIndexIn(a_in);
-				// Until QueueFrameGenInputs first ran, and while there is no hudless texture, there is no client.
-				if (!depthCopy || !index)
+				if (!index)
 					return std::nullopt;
-				auto key = InputsKeyFor(*depthCopy, SlotOf(impl->hudless[*index]));
+				auto key = InputsKeyFor(SlotOf(impl->hudless[*index]));
 				if (!key.depth || !key.motion || !key.hudless)
 					return std::nullopt;
 				return key;
@@ -1087,14 +1082,12 @@ bool UpscalingPasses::RecordsFrameGenInputs() const
 	return IsActive();
 }
 
-bool UpscalingPasses::QueueFrameGenInputs(std::string a_label, EvaluateRecord a_record, bool a_depthCopy)
+bool UpscalingPasses::QueueFrameGenInputs(std::string a_label, EvaluateRecord a_record)
 {
 	if (!RecordsFrameGenInputs())
 		return false;
-	// A switch between kMAIN's depth and its copy is an event: the next revision remakes the client.
-	impl->inputsDepthCopy.Observe(a_depthCopy);
 	// The adopted revision's hudless texture. Its format follows HDR and the presenter.
-	const auto current = InputsKeyFor(a_depthCopy, AdoptedHudless(*impl));
+	const auto current = InputsKeyFor(AdoptedHudless(*impl));
 	if (!current.depth || !current.motion || !current.hudless)
 		return false;
 	// A new registration prepares once the UI stage's schedule holds one made for these textures. Until then the frame is
@@ -1117,11 +1110,10 @@ bool UpscalingPasses::NoteEvaluated()
 	return true;
 }
 
-void UpscalingPasses::QueueDisplayDepth(float2 a_jitter)
+void UpscalingPasses::QueueDisplayDepth()
 {
 	if (!IsActive())
 		return;
-	impl->jitter.jitter = a_jitter;
 	impl->queued |= kDisplayDepth;
 }
 

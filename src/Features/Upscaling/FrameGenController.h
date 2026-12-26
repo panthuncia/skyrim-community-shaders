@@ -40,7 +40,7 @@ namespace FrameGen
 		/** @brief Whether FSR frame generation can consume resources for this render frame. */
 		[[nodiscard]] bool IsFSRPresenterReady() const;
 
-		/** @brief The presentation this frame wants with a_method: its colour space, vsync and present mode. */
+		/** @brief The presentation this frame wants with a_method: its colour space and vsync. */
 		static PresentationConfig Presentation(Method a_method);
 
 		/** @brief The method that presents, the one wanted, and what a switch waits for, for a diagnostic capture. Render thread. */
@@ -59,8 +59,8 @@ namespace FrameGen
 		bool StepModeTeardown(Method a_target);
 		void StepLoadState(Method a_target);
 		void StepFSRDelivery(Method a_target);
-		/** @brief A replacement when DLSS-G's swap chain was made with another vsync than the frame wants. */
-		void StepDLSSGVsync(Method a_target);
+		/** @brief A replacement when the frame generation swap chain was made with another vsync than the frame wants. */
+		void StepLayerVsync(Method a_target);
 		/** @brief Writes a replacement with a_method to the presentation variable, and waits for its adoption before the switch completes. */
 		void RequestPresentation(Method a_method, const char* a_reason);
 
@@ -75,9 +75,6 @@ namespace FrameGen
 		FSRDeliveryState fsrDelivered = FSRDeliveryState::kNever;
 		uint32_t fsrDebugSigDelivered = 0;
 		bool fsrHDRDelivered = false;
-		// FFX bakes VSync into its wrapped swapchain.
-		bool fsrWrapVsync = false;
-		bool fsrVsyncRebakePending = false;
 		uint32_t phaseCompletionRetries = 0;
 		// The presentation request a switch waits for (PresentationRevision::Request).
 		uint32_t awaitedRequest = 0;

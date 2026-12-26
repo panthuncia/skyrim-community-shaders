@@ -2354,8 +2354,9 @@ std::vector<std::pair<std::string, std::string>> FxRuntime::GraphSkips() const
 	std::vector<std::pair<std::string, std::string>> skips;
 	if (!impl)
 		return skips;
-	for (const auto& effect : impl->effects)
-		if (effect && !effect->reason.empty())
+	// A file that is switched off stays loaded, and skipping it changes nothing.
+	for (std::size_t i = 0; i < kEffects; ++i)
+		if (const auto& effect = impl->effects[i]; effect && !effect->reason.empty() && Runs(static_cast<Fx>(i)))
 			skips.emplace_back(effect->name, effect->reason);
 	// The files the running plan was made without. One planned before a reload says nothing about the reloaded files.
 	if (const auto plan = RF::Revision::Adopted().Program(impl->programs); plan && plan->generation == impl->generation)

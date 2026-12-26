@@ -448,11 +448,13 @@ void Upscaling::LoadSettings(json& o_json)
 			iniSettingCollection->ReadSetting(setting);
 		}
 	}
+	ApplyHardwareDefaults();
 }
 
 void Upscaling::RestoreDefaultSettings()
 {
 	settings = {};
+	ApplyHardwareDefaults();
 }
 
 void Upscaling::DataLoaded()
@@ -566,12 +568,7 @@ Upscaling::UpscaleMethod Upscaling::GetUpscaleMethod() const
 
 void Upscaling::ApplyHardwareDefaults()
 {
-	static bool applied = false;
-	if (applied)
-		return;
-	applied = true;
-
-	if (settings.hardwareDefaultsApplied)
+	if (!hardwareKnown || settings.hardwareDefaultsApplied)
 		return;
 	settings.hardwareDefaultsApplied = true;
 
@@ -805,6 +802,7 @@ void Upscaling::SetupResources()
 		RenderGraph::Engine::Native::AdapterLuid());
 	// Frame generation's plugins load and unload between a replacement's destroy and create.
 	FrameGen::ActivePresenter().SetTornDown(&Streamline::CompleteSwapchainTeardown);
+	hardwareKnown = true;
 	ApplyHardwareDefaults();
 }
 
@@ -960,8 +958,8 @@ void Upscaling::UpscaleDepth()
 		return;
 	}
 
-	// The display client's depth pass at the Upscale anchor, which PerformUpscaling runs next, samples with this.
-	UpscalingPasses::Get().QueueDisplayDepth(jitter);
+	// The display client's depth pass is at the Upscale anchor, which PerformUpscaling runs next.
+	UpscalingPasses::Get().QueueDisplayDepth();
 }
 
 void Upscaling::Main_UpdateJitter::thunk(RE::BSGraphics::State* a_state)

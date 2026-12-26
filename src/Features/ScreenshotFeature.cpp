@@ -114,11 +114,11 @@ namespace
 		const auto absolutePath = ResolveToAbsoluteGamePath(path);
 		std::error_code ec;
 		if (!std::filesystem::exists(absolutePath, ec)) {
-			logger::warn("Screenshot not found for clipboard: {}", absolutePath.string());
+			logger::warn("Screenshot not found for clipboard: {}", Util::PathHelpers::ToUtf8(absolutePath));
 			return;
 		}
 		if (std::filesystem::file_size(absolutePath, ec) == 0) {
-			logger::warn("Screenshot file is empty, skipping clipboard: {}", absolutePath.string());
+			logger::warn("Screenshot file is empty, skipping clipboard: {}", Util::PathHelpers::ToUtf8(absolutePath));
 			return;
 		}
 
@@ -968,10 +968,10 @@ void ScreenshotFeature::ProcessScreenshot(PendingScreenshot& a_screenshot)
 					}
 			}
 			const double texels = double(raw->width) * raw->height;
-			logger::info("[TEST] cube face {} ({}): mean {:.4f} {:.4f} {:.4f}, peak {:.3f} {:.3f} {:.3f}", screenshot.cubeFace, screenshot.outputPath.filename().string(),
+			logger::info("[TEST] cube face {} ({}): mean {:.4f} {:.4f} {:.4f}, peak {:.3f} {:.3f} {:.3f}", screenshot.cubeFace, Util::PathHelpers::ToUtf8(screenshot.outputPath.filename()),
 				sum[0] / texels, sum[1] / texels, sum[2] / texels, peak[0], peak[1], peak[2]);
 		} else {
-			logger::info("[TEST] cube face {} ({}): format {} has no mean here", screenshot.cubeFace, screenshot.outputPath.filename().string(),
+			logger::info("[TEST] cube face {} ({}): format {} has no mean here", screenshot.cubeFace, Util::PathHelpers::ToUtf8(screenshot.outputPath.filename()),
 				raw ? static_cast<int>(raw->format) : -1);
 		}
 	}
@@ -1002,11 +1002,11 @@ void ScreenshotFeature::ProcessScreenshot(PendingScreenshot& a_screenshot)
 	if (!saveOk) {
 		ShowInGameNotification("Screenshot failed - see CommunityShaders.log");
 	} else {
-		logger::info("Saved screenshot to {}", screenshot.outputPath.string());
+		logger::info("Saved screenshot to {}", Util::PathHelpers::ToUtf8(screenshot.outputPath));
 		// A scripted capture's notification would show in the next one.
 		if (screenshot.notify)
 			ShowInGameNotification(std::format("Screenshot saved: {}",
-				screenshot.outputPath.filename().string()));
+				Util::PathHelpers::ToUtf8(screenshot.outputPath.filename())));
 	}
 	// A scripted capture is done (saved or failed): the file is whole or absent.
 	if (!screenshot.notify && scriptedInFlight.load(std::memory_order_acquire) != 0)
@@ -1027,7 +1027,7 @@ void ScreenshotFeature::Capture()
 	if (TakeCapture(why) || captureWaiting || captureOutputPath.empty())
 		return;
 	// The test runner's exit waits for every scripted capture, so a lost one is counted off.
-	logger::error("[TEST] shot {} was lost ({}); it has no file", captureOutputPath.filename().string(), why);
+	logger::error("[TEST] shot {} was lost ({}); it has no file", Util::PathHelpers::ToUtf8(captureOutputPath.filename()), why);
 	if (scriptedInFlight.load(std::memory_order_acquire) != 0)
 		scriptedInFlight.fetch_sub(1, std::memory_order_acq_rel);
 }
@@ -1086,7 +1086,7 @@ bool ScreenshotFeature::TakeCapture(std::string& a_why)
 		// A lost capture: a scripted one is done, with no file.
 		if (a_pixels.data.empty()) {
 			if (!shared->notify) {
-				logger::error("[TEST] shot {} was lost on the render graph; it has no file", shared->outputPath.filename().string());
+				logger::error("[TEST] shot {} was lost on the render graph; it has no file", Util::PathHelpers::ToUtf8(shared->outputPath.filename()));
 				if (scriptedInFlight.load(std::memory_order_acquire) != 0)
 					scriptedInFlight.fetch_sub(1, std::memory_order_acq_rel);
 			}

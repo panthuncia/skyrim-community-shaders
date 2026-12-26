@@ -275,7 +275,7 @@ Files
 - resources.csv: every live CS UI texture (GFx's textures are CS objects): how it was made, why its last
   init failed, size, format, usage, references, uploads, and native's facts.
 - textures/: PNGs of the textures the traced draws read, top level only (A8 written as grey from its alpha). Named
-  <cs_serial>-<width>x<height>-f<format>.png; dumps.csv lists every candidate and why one was not written.
+  <number>-<cs_serial>-<width>x<height>-f<format>.png; dumps.csv lists every candidate and why one was not written.
 
 Tracing a missing element or a white box
 1. Find the menu's draws in draws.csv (the present with the menu on screen; the largest stream).
@@ -560,12 +560,13 @@ Tracing a missing element or a white box
 		});
 		std::string dumps = "file,gtexture,cs_serial,format,width,height,draws,unresolved,result\n";
 		std::uint64_t bytes = 0;
-		std::size_t written = 0;
+		std::size_t written = 0, number = 0;
 		const bool owner = FrameAnchors::IsRenderOwner();
 		for (const auto* viewed : order) {
 			UiResources::TextureState state{};
 			const bool live = UiResources::ReadTextureState(viewed->key, state);
-			const auto name = fmt::format("{}-{}x{}-f{}.png", live ? state.serial : 0, viewed->info.width, viewed->info.height, viewed->info.format);
+			// The number tells the views of one GFx texture apart, which has the same serial for each.
+			const auto name = fmt::format("{}-{}-{}x{}-f{}.png", number++, live ? state.serial : 0, viewed->info.width, viewed->info.height, viewed->info.format);
 			std::string result;
 			if (!owner)
 				result = "skipped: not on the render owner";

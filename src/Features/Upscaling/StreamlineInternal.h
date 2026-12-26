@@ -88,6 +88,7 @@ namespace StreamlineDetail
 
 		bool dlssgModeCached = false;
 		bool dlssgModeOn = false;
+		uint32_t dlssgCachedRenderW = 0, dlssgCachedRenderH = 0;
 		uint32_t dlssgCachedDisplayW = 0, dlssgCachedDisplayH = 0;
 		uint32_t dlssgCachedNumFrames = 0;
 		bool dlssgCachedAuto = false;

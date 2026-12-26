@@ -58,7 +58,7 @@ namespace RenderGraph::Engine::ImageSpace
 	enum class StartOutcome : std::uint8_t
 	{
 		Staged,
-		Waits,    // the build the frame runs has no pass for it yet
+		Waits,    // the frame has no pass for it yet, or a flow copy's source is still loading
 		Dropped,  // it can't be drawn (a tap error says why)
 	};
 

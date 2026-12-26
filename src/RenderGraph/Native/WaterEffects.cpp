@@ -660,6 +660,14 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		steps.insert(steps.end(), std::make_move_iterator(a_newer.steps.begin()), std::make_move_iterator(a_newer.steps.end()));
 	}
 
+	void Simulation::AddCopies(std::vector<FlowCopy>&& a_newer)
+	{
+		for (auto& copy : a_newer) {
+			std::erase_if(copies, [&](const FlowCopy& a_old) { return a_old.region[4] == copy.region[4] && a_old.region[5] == copy.region[5]; });
+			copies.push_back(std::move(copy));
+		}
+	}
+
 	std::int32_t DisplacementTarget()
 	{
 		return displacementTarget.load(std::memory_order_acquire);
@@ -770,7 +778,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			displacementTarget.store(s_simulation.newest, std::memory_order_release);
 		};
 		if (ready.empty()) {
-			// A repeat draws the mask again, since the post chain cleared it after the last render, and steps that still wait. So does a
+			// A repeat draws the mask again, since the post chain cleared it after the last render, and steps and copies that still wait. So does a
 			// menu's frozen background: it runs no water update and shows the last update's world.
 			static const Work s_nothing{};
 			const bool again = Snapshot::Render().repeat || snapshot->kind == Snapshot::FrameKind::MenuOverWorld;
@@ -778,8 +786,8 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			return;
 		}
 		Counts().rendered.fetch_add(1, std::memory_order_relaxed);
-		// Several updates since the last render point (replaced snapshots): the faces FaceQueue picks, every displacement step and flow
-		// copy in order, and the newest update's mask, which holds for its camera only.
+		// Several updates since the last render point (replaced snapshots): the faces FaceQueue picks, every displacement step in order, the
+		// newest flow copy of each tile, and the newest update's mask, which holds for its camera only.
 		auto merged = std::make_shared<Work>();
 		std::size_t mostFaces = 0;
 		for (auto& work : ready) {
@@ -790,7 +798,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			Faces().Add(work.faces);
 			mostFaces = std::max(mostFaces, work.faces.size());
 			s_simulation.waiting.Append(std::move(work.displacement));
-			std::move(work.copies.begin(), work.copies.end(), std::back_inserter(merged->copies));
+			s_simulation.AddCopies(std::move(work.copies));
 			merged->mask = std::move(work.mask);
 		}
 		if (merged->clearCube)
@@ -806,8 +814,6 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		if (mask)
 			mask->mask = merged->mask;
 		s_mask = std::move(mask);
-		// The flow copies' sources stay alive until the GPU finished this frame.
-		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Render, std::move(merged));
 	}
 
 	std::string TakeStatsLine()

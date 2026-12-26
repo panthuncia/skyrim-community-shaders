@@ -26,6 +26,7 @@
 #include "Features/PhysicalSky/PhysicalSkyPasses.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
+#include "RenderGraph/CommonDefines.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
@@ -36,7 +37,6 @@
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
-#include "ShaderCache.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 #include "State.h"
@@ -293,36 +293,53 @@ namespace RenderGraph::Engine::ImageSpace
 			return true;
 		}
 
-		/** @brief The defines ShaderCache uses for the effect's D3D11 build, without the stage define. */
-		std::vector<std::pair<std::string, std::string>> LiveDefinesOf(std::size_t a_effect)
+		/** @brief The engine's own macros for the effect, without the stage define. */
+		std::vector<std::pair<std::string, std::string>> EngineDefinesOf(std::size_t a_effect)
 		{
 			std::vector<std::pair<std::string, std::string>> defines;
 			const auto* shader = ShaderOf(a_effect);
 			if (!shader)
 				return defines;
-			const auto shaderClass = kEffects[a_effect].compute ? SIE::ShaderClass::Compute : SIE::ShaderClass::Pixel;
-			for (const auto& [name, value] : SIE::ShaderCache::GetCompileDefines(*shader, shaderClass, 0)) {
-				if (name == "VSHADER" || name == "PSHADER" || name == "CSHADER")
-					continue;
-				defines.emplace_back(name, value);
+			std::array<RE::BSImagespaceShader::ShaderMacro, 128> macros{};
+			const_cast<RE::BSImagespaceShader*>(shader)->GetShaderMacros(macros.data());
+			for (const auto& macro : macros) {
+				if (!macro.name)
+					break;
+				const std::string_view name(macro.name);
+				if (name != "VSHADER" && name != "PSHADER" && name != "CSHADER")
+					defines.emplace_back(name, macro.definition ? macro.definition : "");
 			}
 			return defines;
 		}
 
+		/** @brief The effect's defines as they are now: the engine's and the features'. None for an effect of CS's own. */
+		std::vector<std::pair<std::string, std::string>> LiveDefinesOf(std::size_t a_effect)
+		{
+			auto defines = EngineDefinesOf(a_effect);
+			if (!ShaderOf(a_effect))
+				return defines;
+			const auto features = globals::state->GetImageSpaceDefines();
+			defines.insert(defines.end(), features->begin(), features->end());
+			return defines;
+		}
+
 		/**
-		* @brief LiveDefinesOf plus the defines of the registration's key, in a_permutation. ENABLESSR is one, so the SSR raymarch's program is
-		* the one its revision's EnabledSSR selects.
+		* @brief The engine's defines, those of the registration's key in a_permutation, and the features' as they are at each build. ENABLESSR is
+		* one of the key's, so the SSR raymarch's program is the one its revision's EnabledSSR selects.
 		*/
 		std::vector<std::pair<std::wstring, std::wstring>> DefinesOf(std::size_t a_effect, std::uint32_t a_permutation = 0)
 		{
-			auto defines = LiveDefinesOf(a_effect);
+			auto defines = EngineDefinesOf(a_effect);
 			if (a_permutation & kSsrPermutation)
 				defines.emplace_back("ENABLESSR", "");
 			if (a_permutation & kLoadedSourcePermutation)
 				defines.emplace_back("ORG_LOADED_SOURCE", "");
 			if (a_permutation & kHdrUiPermutation)
 				defines.emplace_back("ORG_HDR_UI", "");
-			return AnchorPasses::Defines(defines);
+			auto wide = AnchorPasses::Defines(defines);
+			if (ShaderOf(a_effect))
+				wide.emplace_back(CommonDefines::kImageSpaceFeatures, L"");
+			return wide;
 		}
 
 		/**
@@ -523,19 +540,24 @@ namespace RenderGraph::Engine::ImageSpace
 		return mip == AnchorPasses::kAllMips ? fmt::format("rt{}", index) : fmt::format("rt{}.mip{}", index, mip);
 	}
 
+	const RE::BSImagespaceShader* ManagerShader(RE::ImageSpaceManager::ImageSpaceEffectEnum a_effect)
+	{
+		auto* manager = CS_ENGINE_READ(ImageSpace, RecordTime, RE::ImageSpaceManager::GetSingleton());
+		const std::uint32_t index = RE::ImageSpaceManager::GetCurrentIndex(a_effect);
+		// NiTArray::size() counts non-null entries and would cut off the last effects. free_idx() is one past the highest set index.
+		if (!manager || index >= manager->effects.free_idx() || index >= manager->effects.capacity())
+			return nullptr;
+		return static_cast<const RE::BSImagespaceShader*>(manager->effects[static_cast<decltype(manager->effects)::size_type>(index)]);
+	}
+
 	const RE::BSImagespaceShader* ShaderOf(std::size_t a_effect)
 	{
 		static std::array<const RE::BSImagespaceShader*, kEffects.size()> s_made{};
 		if (kEffects[a_effect].own)
 			return nullptr;
-		if (s_made[a_effect])
-			return s_made[a_effect];
-		auto* manager = CS_ENGINE_READ(ImageSpace, RecordTime, RE::ImageSpaceManager::GetSingleton());
-		const std::uint32_t index = RE::ImageSpaceManager::GetCurrentIndex(kEffects[a_effect].id);
-		// NiTArray::size() counts non-null entries and would cut off the last effects. free_idx() is one past the highest set index.
-		if (!manager || index >= manager->effects.free_idx() || index >= manager->effects.capacity())
-			return nullptr;
-		return s_made[a_effect] = static_cast<const RE::BSImagespaceShader*>(manager->effects[static_cast<decltype(manager->effects)::size_type>(index)]);
+		if (!s_made[a_effect])
+			s_made[a_effect] = ManagerShader(kEffects[a_effect].id);
+		return s_made[a_effect];
 	}
 
 	bool EffectReady(std::size_t a_effect)

@@ -315,16 +315,6 @@ namespace RenderGraph::Engine::ImageSpace
 					return c;
 				}
 
-				/** @brief The ImageSpace manager's shader for a_effect, by the manager's own lookup. */
-				const RE::BSImagespaceShader* ShaderOfEffect(Effects::ImageSpaceEffectEnum a_effect)
-				{
-					auto* manager = RE::ImageSpaceManager::GetSingleton();
-					const std::uint32_t index = RE::ImageSpaceManager::GetCurrentIndex(a_effect);
-					if (!manager || index >= manager->effects.free_idx() || index >= manager->effects.capacity())
-						return nullptr;
-					return static_cast<const RE::BSImagespaceShader*>(manager->effects[static_cast<decltype(manager->effects)::size_type>(index)]);
-				}
-
 				/** @brief Stages one lens flare step from NativeSteps' rows (and sprite), as a native draw of a_shader's effect would. */
 				void Stage(std::size_t a_effect, const RE::BSImagespaceShader* a_shader)
 				{
@@ -383,8 +373,8 @@ namespace RenderGraph::Engine::ImageSpace
 				if (Gather(s, in, *camera, Snapshot::Render().frame, lights) != 0) {
 					// The sprites draw into kMAIN.
 					const auto [width, height] = OutputExtent({ WorldScope::LensFlare, Effects::ISLensFlare, 0 });
-					const auto* visibility = ShaderOfEffect(Effects::ISLensFlareVisibility);
-					const auto* sprites = ShaderOfEffect(Effects::ISLensFlare);
+					const auto* visibility = ManagerShader(Effects::ISLensFlareVisibility);
+					const auto* sprites = ManagerShader(Effects::ISLensFlare);
 					const auto visibilityEffect = EffectIndexOf(Effects::ISLensFlareVisibility);
 					const auto spriteEffect = EffectIndexOf(Effects::ISLensFlare);
 					// The sprites' quad (AE 414874, SE 527927), made with the lens flares.

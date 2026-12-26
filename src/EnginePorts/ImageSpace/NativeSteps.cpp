@@ -80,7 +80,6 @@ namespace RenderGraph::Engine::ImageSpace
 		const char* BuildRowsFrom(const RE::BSImagespaceShader& a_shader, const float* a_constants, std::uint32_t a_rows, Rows& a_out)
 		{
 			a_out = {};
-			Get().rowsAt = {};
 			const auto* base = reinterpret_cast<const std::byte*>(&a_shader);
 			if (*reinterpret_cast<const bool*>(base + 0x1A0))
 				return nullptr;
@@ -113,7 +112,6 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto* base = reinterpret_cast<const std::byte*>(&a_shader);
 			if (!*reinterpret_cast<const bool*>(base + 0x1A0) && *reinterpret_cast<const std::uint32_t*>(base + 0x160) != 0 && !IsShaderParam(a_param)) {
 				a_out = {};
-				Get().rowsAt = {};
 				return "a param that is not an ImageSpaceShaderParam";
 			}
 			const auto* param = static_cast<const RE::ImageSpaceShaderParam*>(a_param);

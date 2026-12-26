@@ -520,6 +520,8 @@ namespace RenderGraph::Engine::Native
 			uint32_t width = 0, height = 0;
 			// The latest swap chain resize asked for. An older one still queued does nothing.
 			std::atomic<uint64_t> resizesAsked = 0;
+			// The last of them the submission thread made.
+			std::atomic<uint64_t> resizesDone = 0;
 			uint32_t frameLatency = 2;
 			// What GetBuffer answers: the startup version's handle, then kFRAMEBUFFER's field once the set adopted the slot.
 			winrt::com_ptr<ID3D11Texture2D> backBuffer;

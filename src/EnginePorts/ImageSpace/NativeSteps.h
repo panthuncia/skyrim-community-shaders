@@ -70,7 +70,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 		/**
 		* @brief BuildRows from pixel constants CS holds itself (a_constants, a_rows float4 rows, the param's +0x40 group as SetupGeometry
-		* reads it), for a step CS computes without the engine's param.
+		* reads it), for a step CS computes without the engine's param. Any thread: it and BuildRows only write a_out.
 		*/
 		const char* BuildRowsFrom(const RE::BSImagespaceShader& a_shader, const float* a_constants, std::uint32_t a_rows, Rows& a_out);
 

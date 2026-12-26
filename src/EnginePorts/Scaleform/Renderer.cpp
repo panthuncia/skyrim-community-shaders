@@ -33,6 +33,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -59,6 +60,8 @@ namespace RenderGraph::Engine::Scaleform
 			std::unordered_map<const RE::GTexture*, std::uint32_t> textures;
 			std::shared_ptr<const UiStream> stream;
 			std::size_t cursor = 0;
+			// Where the arrays that state names are in the stream's payload.
+			std::optional<std::size_t> vertexAt, indexAt;
 			// The target the replayed frame left bound (ReplaySnapshotUi's a_target), or kNONE to read the engine's shadow state.
 			RE::RENDER_TARGET target = RE::RENDER_TARGET::kNONE;
 		};
@@ -139,9 +142,11 @@ namespace RenderGraph::Engine::Scaleform
 				break;
 			case UiOp::SetVertexData:
 				state.SetVertexData(c.c ? a_stream.At(c) : nullptr, c.a, c.b);
+				a_replay.vertexAt = c.c ? std::optional<std::size_t>(c.payload) : std::nullopt;
 				break;
 			case UiOp::SetIndexData:
 				state.SetIndexData(c.c ? a_stream.At(c) : nullptr, c.a, c.b);
+				a_replay.indexAt = c.c ? std::optional<std::size_t>(c.payload) : std::nullopt;
 				break;
 			case UiOp::DrawIndexedTriList:
 				if (Capturing())
@@ -245,6 +250,7 @@ namespace RenderGraph::Engine::Scaleform
 			g_streamsReplayed.fetch_add(1, std::memory_order_relaxed);
 			Diagnostics::History::MenuTimes::NoteUiDrawn(a_stream->begun);
 			a_replay.cursor = 0;
+			a_replay.vertexAt = a_replay.indexAt = std::nullopt;
 			a_replay.textures.clear();
 			a_replay.state = a_stream->header.state;
 			capture.blendMode = a_stream->header.blendMode;
@@ -266,6 +272,12 @@ namespace RenderGraph::Engine::Scaleform
 				UiTrace::Stream(*a_stream, applied);
 			replay.state.stream = a_stream.get();
 			replay.state.textures = &replay.textures;
+			// The display replayed before may have left its arrays set, and the payload may have moved since: a stream drawn display by display
+			// is still being recorded.
+			if (replay.vertexAt)
+				replay.state.vertexData = a_stream->payload.data() + *replay.vertexAt;
+			if (replay.indexAt)
+				replay.state.indexData = a_stream->payload.data() + *replay.indexAt;
 			while (replay.cursor < a_stream->commands.size()) {
 				const auto& command = a_stream->commands[replay.cursor++];
 				if (UiTrace::On())

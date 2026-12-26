@@ -17,7 +17,7 @@ namespace RenderGraph::ProgramBuild
 
 	Defines RefreshDefines(const Defines& a_defines)
 	{
-		return CommonDefines::Join(a_defines, *globals::state->GetCommonDefines());
+		return CommonDefines::Join(a_defines, *globals::state->GetCommonDefines(), *globals::state->GetImageSpaceDefines());
 	}
 }
 
