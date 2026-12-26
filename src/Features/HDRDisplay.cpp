@@ -30,6 +30,7 @@
 #include <dxgi1_4.h>
 #include <dxgi1_6.h>
 #include <imgui.h>
+#include <optional>
 #include <winrt/base.h>
 
 #define I18N_KEY_PREFIX "feature.hdr_display."
@@ -74,8 +75,7 @@ static constexpr DISPLAYCONFIG_DEVICE_INFO_TYPE kDisplayConfigGetAdvancedColorIn
 // https://github.com/Filoppi/Luma-Framework/blob/f1fbc2a36f2d24fd551721ce90f26821a8e754c1/Source/Core/utils/display.hpp
 namespace
 {
-	// Returns the GDI device name for the swap chain's output via GetContainingOutput.
-	// Returns false if the output cannot be determined (e.g. Streamline wraps the swap chain).
+	// Returns the GDI device name for the swap chain's output. Returns false if the output cannot be determined.
 	bool GetSwapChainOutputDeviceName(IDXGISwapChain* swapChain, WCHAR (&outDeviceName)[32])
 	{
 		winrt::com_ptr<IDXGIOutput> output;
@@ -90,6 +90,19 @@ namespace
 		WideCharToMultiByte(CP_UTF8, 0, desc.DeviceName, -1, narrowName, sizeof(narrowName), nullptr, nullptr);
 		logger::debug("[HDR] Swap chain output device: {}", narrowName);
 		return true;
+	}
+
+	/** @brief The colour space of the output the swap chain's window is on. Empty when it has none or DXGI does not say. */
+	std::optional<DXGI_COLOR_SPACE_TYPE> OutputColorSpace(IDXGISwapChain* swapChain)
+	{
+		winrt::com_ptr<IDXGIOutput> output;
+		if (FAILED(swapChain->GetContainingOutput(output.put())))
+			return std::nullopt;
+		DXGI_OUTPUT_DESC1 desc{};
+		const auto output6 = output.try_as<IDXGIOutput6>();
+		if (!output6 || FAILED(output6->GetDesc1(&desc)))
+			return std::nullopt;
+		return desc.ColorSpace;
 	}
 
 	bool GetDisplayConfigPathInfo(IDXGISwapChain* swapChain, DISPLAYCONFIG_PATH_INFO& outPathInfo)
@@ -136,51 +149,15 @@ namespace
 
 		DISPLAYCONFIG_PATH_INFO pathInfo{};
 		if (!GetDisplayConfigPathInfo(swapChain, pathInfo)) {
-			// GetContainingOutput fails under frame-gen wrappers. Fall back to enumerating
-			// the device adapter's outputs by HMONITOR. Only detects active HDR, not capable.
-			HWND outputWindow = nullptr;
-			DXGI_SWAP_CHAIN_DESC scDescFull{};
-			if (SUCCEEDED(swapChain->GetDesc(&scDescFull)))
-				outputWindow = scDescFull.OutputWindow;
-
-			HMONITOR hMonitor = outputWindow ? MonitorFromWindow(outputWindow, MONITOR_DEFAULTTONEAREST) : nullptr;
-			if (!hMonitor) {
-				logger::warn("[HDR] HDR detection failed - cannot determine monitor from swap chain OutputWindow");
+			// Windows names no display for the output. DXGI still tells whether HDR is on there, but not whether the display could.
+			const auto colorSpace = OutputColorSpace(swapChain);
+			if (!colorSpace) {
+				logger::warn("[HDR] HDR detection failed - cannot determine the window's output");
 				return false;
 			}
-
-			// Enumerate outputs on the device's own adapter; avoids touching other GPUs.
-			winrt::com_ptr<IDXGIDevice> dxgiDevice;
-			winrt::com_ptr<IDXGIAdapter> adapter;
-			if (globals::d3d::device &&
-				SUCCEEDED(globals::d3d::device->QueryInterface(IID_PPV_ARGS(dxgiDevice.put()))) &&
-				SUCCEEDED(dxgiDevice->GetAdapter(adapter.put()))) {
-				for (UINT oi = 0;; ++oi) {
-					winrt::com_ptr<IDXGIOutput> out;
-					HRESULT hr = adapter->EnumOutputs(oi, out.put());
-					if (hr == DXGI_ERROR_NOT_FOUND)
-						break;
-					if (FAILED(hr)) {
-						logger::debug("[HDR] EnumOutputs failed: hr=0x{:08X}", static_cast<unsigned>(hr));
-						break;
-					}
-					DXGI_OUTPUT_DESC outDesc{};
-					if (FAILED(out->GetDesc(&outDesc)) || outDesc.Monitor != hMonitor)
-						continue;
-					winrt::com_ptr<IDXGIOutput6> out6;
-					if (SUCCEEDED(out->QueryInterface(IID_PPV_ARGS(out6.put())))) {
-						DXGI_OUTPUT_DESC1 desc1{};
-						if (SUCCEEDED(out6->GetDesc1(&desc1))) {
-							enabled = desc1.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
-							supported = enabled;
-							logger::debug("[HDR] DXGI fallback detection: colorSpace={}", static_cast<int>(desc1.ColorSpace));
-							return true;
-						}
-					}
-				}
-			}
-			logger::warn("[HDR] HDR detection failed - cannot determine monitor (Streamline/frame-gen?)");
-			return false;
+			supported = enabled = *colorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+			logger::debug("[HDR] DXGI fallback detection: colorSpace={}", static_cast<int>(*colorSpace));
+			return true;
 		}
 
 		// Try Windows 11 24H2+ API first - directly reports HDR hardware capability
@@ -209,19 +186,7 @@ namespace
 		if (DisplayConfigGetDeviceInfo(&colorInfo.header) == ERROR_SUCCESS) {
 			supported = colorInfo.advancedColorSupported != 0;
 
-			DXGI_COLOR_SPACE_TYPE swapChainOutputColorSpace = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
-			{
-				winrt::com_ptr<IDXGIOutput> containingOutput;
-				if (SUCCEEDED(swapChain->GetContainingOutput(containingOutput.put()))) {
-					winrt::com_ptr<IDXGIOutput6> out6;
-					if (SUCCEEDED(containingOutput->QueryInterface(IID_PPV_ARGS(out6.put())))) {
-						DXGI_OUTPUT_DESC1 desc1{};
-						if (SUCCEEDED(out6->GetDesc1(&desc1)))
-							swapChainOutputColorSpace = desc1.ColorSpace;
-					}
-				}
-			}
-
+			const auto swapChainOutputColorSpace = OutputColorSpace(swapChain).value_or(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
 			enabled = (colorInfo.advancedColorEnabled != 0) && (swapChainOutputColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020);
 			UINT32 advancedSupported = colorInfo.advancedColorSupported;
 			UINT32 advancedEnabled = colorInfo.advancedColorEnabled;
@@ -942,14 +907,18 @@ void HDRDisplay::ClearUIBuffer()
 void HDRDisplay::ApplyHDR()
 {
 	ZoneScoped;
-	std::lock_guard<std::mutex> lock(settingsMutex);
+	HDRDataCB constants{};
+	{
+		std::lock_guard<std::mutex> lock(settingsMutex);
+		constants = BuildHDRData();
+	}
 
 	// A movie frame's scene clear, made before the composite (PrepareMovieDraw). One from an earlier frame whose composite never ran
 	// is dropped, since that frame's scene was never read.
 	const bool clearScene = std::exchange(sceneClearFrame, UINT32_MAX) == globals::state->frameCount;
 
 	// With the menu open the graph also composes the scene alone, which a screenshot copies so it shows no menu.
-	HDRDisplayPasses::Get().Compose(BuildHDRData(), clearScene, Menu::GetSingleton()->IsOpen());
+	HDRDisplayPasses::Get().Compose(constants, clearScene, Menu::GetSingleton()->IsOpen());
 }
 
 float HDRDisplay::GetDisplayMaxLuminance() const
