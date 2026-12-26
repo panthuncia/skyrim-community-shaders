@@ -34,11 +34,12 @@ namespace DCLF::Diagnostics
 	/** @brief Mirror record parity, also used by the compatibility monitor. */
 	struct MirrorParityState
 	{
-		// Coordinator thread. The next slice's position, the frame it was asked in, and what the applied batch's events named.
+		// Coordinator thread. The next slice's position, the frame it was asked in, and what events named: the
+		// pass's, and all since the last check.
 		std::size_t probeCursor = 0;
 		std::uint32_t probeFrame = ~0u;
 		std::unique_ptr<MirrorProbe> batchProbe, probe;
-		SceneMirror::KeySet eventKeys;
+		SceneMirror::KeySet passKeys, eventKeys;
 		SceneMirror::FieldMap eventFields;
 		// Coordinator to render thread, one slice at a time, and the records back.
 		RenderGraph::Frame::EventQueue<std::shared_ptr<MirrorProbeRequest>, 16> probeRequests;
