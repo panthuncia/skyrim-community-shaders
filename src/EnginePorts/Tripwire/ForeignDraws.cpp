@@ -84,6 +84,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			bool touched = false;                                // a call went into the open list
 			bool drew = false;                                   // a draw went into the open list
 			bool dispatched = false;                             // a dispatch went into the open list (RunCompute)
+			bool carried = false;                                // the open list started with the binds of the one cut before it
 			bool ranCompute = false;                             // RunCompute ran a list since the thread's last boundary
 			bool poisoned = false;                               // the open list binds a null shader, input layout or geometry buffer (PoisonList)
 			std::vector<std::pair<ID3D11Resource*, UINT>> maps;  // maps open on the deferred context
@@ -104,7 +105,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			std::vector<Readbacks::Write> readbacks;
 			std::shared_ptr<std::atomic<std::uint32_t>> onceWaiting = std::make_shared<std::atomic<std::uint32_t>>(0);  // once pieces that did not run yet
 			std::vector<EngineMirrors::MirrorPtr> mirrors;                                                              // engine textures the open list reads through their mirrors
-			std::vector<ID3D11Resource*> writes;                                                                        // watched side textures the open list writes (WatchSideTexture)
+			std::vector<ID3D11Resource*> writes;                                                                        // what the open list and those cut since the boundary write (WatchSideTexture)
 			std::vector<Piece> pieces;                                                                                  // the top overlay's pieces cut since the last boundary
 
 			// Under lock: the owner sets them at its boundary, the presenting thread reads them.
@@ -700,7 +701,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		/** @brief Moves what a_record's open list holds into a_out, which has its finished list, and starts the next one's. */
 		void TakeOpen(ThreadRecord& a_record, Piece& a_out)
 		{
-			a_out.writes = std::exchange(a_record.writes, {});
+			// A target or view bound before the cut is still written by the draws after it, so the open list keeps the names.
+			a_out.writes = a_record.writes;
 			a_out.readbacks = std::exchange(a_record.readbacks, {});
 			a_out.order = NextOrder();
 			a_out.bytes = kListBytes + std::exchange(a_record.bytes, 0);
@@ -729,6 +731,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			winrt::com_ptr<ID3D11CommandList> list;
 			if (FAILED(a_record.context->FinishCommandList(TRUE, list.put())))
 				return false;
+			a_record.carried = true;
 			a_out.list = std::move(list);
 			a_out.mirrors = a_record.mirrors;
 			TakeOpen(a_record, a_out);
@@ -996,13 +999,14 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			return;
 		const bool poisoned = std::exchange(record->poisoned, false);
 		record->touched = false;
+		record->carried = true;
 		record->dispatched = false;
 		record->once = record->keep = false;
 		record->bytes = 0;
 		if (poisoned)
 			return;
 		side->immediate->ExecuteCommandList(list.get(), TRUE);
-		for (auto* written : std::exchange(record->writes, {}))
+		for (auto* written : record->writes)
 			NoteSideWrite(written);
 		record->ranCompute = true;
 	}
@@ -1394,9 +1398,13 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		if (record->touched) {
 			if (FAILED(record->context->FinishCommandList(FALSE, list.put())))
 				list = nullptr;
+		} else if (record->carried)
+			record->context->ClearState();
+		if (record->touched || record->carried) {
 			BindOverlay(record->context.get());
 			ResetBlend(*record);
 		}
+		record->carried = false;
 		// Compute RunCompute could not run (a map or mirror open) runs at the present as a draw list does.
 		bool drew = (record->drew || record->dispatched) && list;
 		const bool update = list && !drew && !record->poisoned;
@@ -1415,6 +1423,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		last.list = std::move(list);
 		last.mirrors = std::move(mirrors);
 		TakeOpen(*record, last);
+		record->writes.clear();
 		// The pieces cut before run first, in the order the plugin made them.
 		auto pieces = std::exchange(record->pieces, {});
 		if (drew)
