@@ -395,7 +395,6 @@ namespace SceneRenderer
 			out.depth = static_cast<DXGI_FORMAT>(laneDepth.load(std::memory_order_acquire));
 			return out;
 		}
-		std::vector<rhi::PipelineHandle> slotPipelines;
 		std::shared_ptr<Draws::ViewResources> resources;
 		FrameAnchors::Texture ownedTarget;  // IndirectDraws::SetViewOwnedTarget
 		bool setupFailed = false;

@@ -124,10 +124,8 @@ namespace DCLF::Integrations::ExtendedMaterials
 				return;
 			const auto& feature = globals::features::extendedMaterials;
 			const auto* land = ::TerrainVTPasses::Get().LandTarget();
-			if (!feature.loaded || !land || !feature.TerrainVTActive()) {
-				draws.DropViewPipelines(gView);
+			if (!feature.loaded || !land || !feature.TerrainVTActive())
 				return;
-			}
 			const ForwardTargets targets{ ::TerrainVTPasses::kLandFormat, DXGI_FORMAT_D32_FLOAT };
 			if (!(state->targets == targets)) {
 				draws.SetViewOwnedTarget(gView, ::RenderGraph::AnchorPasses::TextureOf(*land));

@@ -16,6 +16,18 @@ namespace DCLF::Diagnostics
 	 */
 	struct WrappedVersion
 	{
+		/** @brief A D3D11 view of a word buffer. */
+		static auto WrapWords(org::Buffer& a_buffer)
+		{
+			D3D11_BUFFER_DESC desc{};
+			desc.ByteWidth = static_cast<UINT>(a_buffer.GetSize());
+			desc.Usage = D3D11_USAGE_DEFAULT;
+			desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+			desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+			desc.StructureByteStride = sizeof(std::uint32_t);
+			return RenderGraphRuntime::Get().WrapBuffer(a_buffer, desc);
+		}
+
 		std::shared_ptr<const org::BufferVersion> wrapped;
 		winrt::com_ptr<ID3D11Buffer> view;
 
@@ -27,13 +39,7 @@ namespace DCLF::Diagnostics
 			if (!current || !current->buffer)
 				return nullptr;
 			if (!view || wrapped != current) {
-				D3D11_BUFFER_DESC desc{};
-				desc.ByteWidth = static_cast<UINT>(current->buffer->GetSize());
-				desc.Usage = D3D11_USAGE_DEFAULT;
-				desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-				desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-				desc.StructureByteStride = sizeof(std::uint32_t);
-				view = RenderGraphRuntime::Get().WrapBuffer(*current->buffer, desc);
+				view = WrapWords(*current->buffer);
 				wrapped = std::move(current);
 			}
 			return view.get();

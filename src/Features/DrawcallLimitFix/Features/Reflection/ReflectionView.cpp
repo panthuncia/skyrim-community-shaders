@@ -137,8 +137,6 @@ namespace DCLF::Features::Reflection
 		IndirectDraws::ViewPipelineCounts pipelines;
 		if (on)
 			pipelines = draws.ResolveViewPipelines(gView, *a_context.tables, a_context.catalog, {}, true);
-		else
-			draws.DropViewPipelines(gView);
 		const bool facesWaited = draws.ResolveViewFaces(gView, on, a_context.catalog);
 		drawPipelines.NoteForwardWait(pipelines.waited || facesWaited);
 		reflection.lodSlots = pipelines.slots;

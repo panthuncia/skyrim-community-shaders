@@ -364,11 +364,9 @@ namespace SceneRenderer
 			std::uint32_t slots = 0, ready = 0, programs = 0;
 			bool waited = false;
 		};
-		/** @brief Requests and reads the view's forward pipelines for the wanted slots. An empty a_wanted means every slot. */
+		/** @brief Requests and counts the view's forward pipelines for the wanted slots. An empty a_wanted means every slot. */
 		ViewPipelineCounts ResolveViewPipelines(Api::ViewSetId a_view, const SceneTables& a_tables, const PipelineCatalog* a_catalog, std::span<const std::uint8_t> a_wanted,
 			bool a_programs = false);
-		/** @brief Drops the view's slot pipelines when the view goes off. */
-		void DropViewPipelines(Api::ViewSetId a_view);
 		/**
 		 * @brief Resolves the forward pipelines of the draw families a trees view draws per face. True while one is still pending.
 		 * Call once a frame after DecideDrawFamilies.

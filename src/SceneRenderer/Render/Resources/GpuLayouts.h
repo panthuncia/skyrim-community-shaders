@@ -155,8 +155,6 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kCountMemberRejectedWord = 50;
 	// Phase 2's dispatch reset value. Phase 1 adds one group per 64 retests.
 	inline constexpr std::uint32_t kRetestDispatchReset[4] = { 0, 1, 1, 0 };
-	// Byte offset of a count word the indirect draws read. Must match BuildDrawsCS.hlsl.
-	constexpr std::uint64_t kCountDrawnPhaseTwoBytes = 68;
 	constexpr const char* kBuildDrawsShader = "SceneRenderer/BuildDrawsCS.hlsl";
 	constexpr const char* kIndexPoolShader = "SceneRenderer/IndexPoolCS.hlsl";
 	struct IndexPoolConstants
@@ -196,7 +194,6 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kVisibilityKindRootFade = 2, kVisibilityKindFrame = 3;
 	constexpr std::uint32_t kTrackSourceShift = 16, kTrackInView = 1u << 18, kTrackServiced = 1u << 19, kTrackDrawn = 1u << 20;
 	constexpr std::uint32_t kVisibilityBitVisible = 1u << 0;     // root: InView. object: stamped and not fade-hidden
-	constexpr std::uint32_t kVisibilityBitInMargin = 1u << 1;    // reserved, not implemented
 	constexpr std::uint32_t kVisibilityBitVerdict = 1u << 2;     // root: FadeStateCS updated it this frame
 	constexpr std::uint32_t kVisibilityBitFadeHidden = 1u << 3;  // object: in view but hidden by its root's fade
 	// Header: the appended count, which can pass capacity and sets how far the list grows, then the run's readback stamp.
@@ -747,5 +744,4 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kCullParabolicBothSides = 0x200000;
 	// Which key word a view reads, in bits 16-17. 0 is the pipeline word, 1 shadowKey, 2 and 3 occlusionKey[0] and [1].
 	constexpr std::uint32_t kCullKeyShift = 16;
-	constexpr std::uint32_t kCullKeyCaster = 1u << kCullKeyShift;
 }

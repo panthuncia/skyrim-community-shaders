@@ -17,7 +17,6 @@ namespace SceneRenderer::Draws
 		winrt::com_ptr<ID3D11Texture2D> depth;
 		std::array<winrt::com_ptr<ID3D11Texture2D>, kColorTargets> targets;
 		std::uint32_t targetCount = 0;
-		std::uint32_t viewportWidth = 0, viewportHeight = 0;
 		float minDepth = 0.0f, maxDepth = 1.0f;
 		// World transforms are stored relative to this camera. The engine has moved the camera on by the time the epoch packs the constants.
 		RE::NiPoint3 eye, previousEye;
@@ -180,11 +179,10 @@ namespace SceneRenderer::Draws
 
 		/** @brief Face a_face's view indices, in ordinal order (a frame record's frameBlocks). */
 		std::array<std::uint32_t, kFrameBlocks> FaceIndices(std::uint32_t a_face) const;
-		/** @brief The first slot of face a_face's table (the frame push word kFramePushBlocks). Meaningful when contiguous. */
+		/** @brief The first slot of face a_face's table (the frame push word kFramePushBlocks). Not for CreateFor's views. */
 		std::uint32_t TableBase(std::uint32_t a_face) const { return indices[0] + a_face * kFrameTableSlots; }
 
 		std::array<std::uint32_t, kFrameBlocks> indices{};  // face 0's, or CreateFor's blocks'
-		bool contiguous = false;                            // the faces' tables are one range from indices[0]
 		std::uint32_t faces = 1;
 		// D3D12: the record's textures as tables, the same for every face. Null on Vulkan. Views that draw with one record share it.
 		std::shared_ptr<FrameTextureTables> textures;

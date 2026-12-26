@@ -1,5 +1,5 @@
 // The draw families a trees view draws per face, such as tree LOD. Resolves their pipelines, ownership and rows.
-// Render thread, except LodPhaseReady, which runs in the scene lane's commit.
+// Render thread.
 
 #include "SceneRenderer/Render/Internal.h"
 
@@ -88,18 +88,5 @@ namespace SceneRenderer
 			rows[d] = own.row;
 		}
 		return rows;
-	}
-
-	bool IndirectDraws::Impl::LodPhaseReady(std::uint8_t a_phase, const SceneTables& a_tables, std::uint32_t a_slot) const
-	{
-		const auto& views = Extensions::Views();
-		for (std::size_t v = 0; v < views.views.size(); ++v) {
-			if (views.views[v].phase != a_phase)
-				continue;
-			const auto& slotPipelines = View(Api::ViewSetAt(v)).slotPipelines;
-			const std::uint32_t p = a_slot < a_tables.objects.size() ? a_tables.objects[a_slot].pipelineIndex : ~0u;
-			return p < slotPipelines.size() && slotPipelines[p].valid();
-		}
-		return false;
 	}
 }

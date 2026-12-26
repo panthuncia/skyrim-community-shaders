@@ -75,7 +75,6 @@ namespace SceneRenderer
 		auto& state = impl->View(a_view);
 		auto& drawPipelines = DrawPipelines::Get();
 		ViewPipelineCounts counts;
-		state.slotPipelines.assign(a_tables.pipelines.size(), rhi::PipelineHandle{});
 		const std::uint64_t leftOut = state.techniquesLeftOut.load(std::memory_order_relaxed);
 		for (std::size_t p = 0; p < a_tables.pipelines.size(); ++p) {
 			ForwardPipelineKey key;
@@ -86,20 +85,12 @@ namespace SceneRenderer
 			// With a_programs, also count built programs and pipelines still to come, which the frame waits on.
 			const auto* entry = a_programs && a_catalog ? a_catalog->FindForward(key) : nullptr;
 			counts.programs += entry && entry->program ? 1u : 0u;
-			const auto pipeline = ForwardPipelineOf(a_catalog, key, state.targets);
-			if (!pipeline.valid()) {
+			if (ForwardPipelineOf(a_catalog, key, state.targets).valid())
+				++counts.ready;
+			else
 				counts.waited |= a_programs && !(entry && entry->failed);
-				continue;
-			}
-			state.slotPipelines[p] = pipeline;
-			++counts.ready;
 		}
 		return counts;
-	}
-
-	void IndirectDraws::DropViewPipelines(Api::ViewSetId a_view)
-	{
-		impl->View(a_view).slotPipelines.clear();
 	}
 
 	bool IndirectDraws::SetUpView(Api::ViewSetId a_view)
