@@ -25,6 +25,7 @@
 #include <cstddef>
 #include <cstring>
 #include <type_traits>
+#include <utility>
 
 namespace SceneRenderer::Scene
 {
@@ -99,6 +100,8 @@ namespace SceneRenderer::Scene
 			ankerl::unordered_dense::set<const void*> owned;
 			// Node references by root slot. Retirement keeps them alive while a published version still names the root.
 			std::vector<RE::NiPointer<RE::NiAVObject>> owners;
+			// Each tree root's key in fadeRootSwitch, by root slot.
+			std::vector<const void*> treeSwitch;
 			// For the diagnostic capture.
 			std::vector<std::uint8_t> lastWriter;
 			std::vector<std::uint32_t> lastWriteFrame;
@@ -190,6 +193,16 @@ namespace SceneRenderer::Scene
 				a_context.RequestSeed({ owners[a_root], a_root, a_row.generation, static_cast<std::uint32_t>(FadeSeedRow(a_root, a_row.bits)) });
 		}
 
+		void ForgetTreeSwitch(FadeRootState& a_state, FadeRootTables& a_roots, std::uint32_t a_root)
+		{
+			if (a_root >= a_state.treeSwitch.size())
+				return;
+			// Another root may have taken the switch since.
+			const auto it = a_roots.fadeRootSwitch.find(std::exchange(a_state.treeSwitch[a_root], nullptr));
+			if (it != a_roots.fadeRootSwitch.end() && it->second == a_root)
+				a_roots.fadeRootSwitch.erase(it);
+		}
+
 		/** @brief Removes a slot from its root. The last member leaving retires the root. */
 		void UnlistFadeRoot(const Api::CoordinatorComponentContext& a_context, std::uint32_t a_slot)
 		{
@@ -209,7 +222,7 @@ namespace SceneRenderer::Scene
 			}
 			if (current < roots.fadeRootRefs.size() && --roots.fadeRootRefs[current] == 0) {
 				const auto* node = static_cast<const RE::NiAVObject*>(roots.fadeRootNode[current]);
-				std::erase_if(roots.fadeRootSwitch, [&](const auto& a_entry) { return a_entry.second == current; });
+				ForgetTreeSwitch(state, roots, current);
 				roots.fadeRootIndex.erase(node);
 				roots.fadeRootNode[current] = nullptr;
 				if (current < state.owners.size())
@@ -231,6 +244,11 @@ namespace SceneRenderer::Scene
 			if (const auto it = switches.find(record->treeLodSwitch); it != switches.end() && it->second == a_root)
 				return;
 			a_live.family.NoteWrite();
+			auto& state = a_context.State<FadeRootState>();
+			ForgetTreeSwitch(state, a_live.roots, a_root);
+			if (state.treeSwitch.size() <= a_root)
+				state.treeSwitch.resize(std::size_t(a_root) + 1);
+			state.treeSwitch[a_root] = record->treeLodSwitch;
 			switches.insert_or_assign(record->treeLodSwitch, a_root);
 		}
 
@@ -418,6 +436,7 @@ namespace SceneRenderer::Scene
 			auto& state = a_context.State<FadeRootState>();
 			a_context.HandBack(state.owners);
 			state.members.Clear();
+			state.treeSwitch.clear();
 		}
 	}
 
