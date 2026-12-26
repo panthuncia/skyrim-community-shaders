@@ -489,7 +489,8 @@ namespace SceneRenderer::ScenePublish
 			if (since < kPassGapNs) {
 				if (!g_delayedWake.exchange(true, std::memory_order_acq_rel))
 					RenderGraph::Frame::DetachAfter(std::chrono::nanoseconds(kPassGapNs - since), RenderGraph::Frame::Executor::Preparation, "CS.SimPub.Scene wake", [] {
-						g_delayedWake.store(false, std::memory_order_release);
+						// Down before the look for writes: a hook that still finds it up has raised its flag, and this finds that.
+						(void)g_delayedWake.exchange(false, std::memory_order_seq_cst);
 						WakeWaiting();
 					});
 				return;
@@ -714,12 +715,14 @@ namespace SceneRenderer::ScenePublish
 			// A waiting cut has a pass of its own coming, which takes everything.
 			if (!CutsWait() && g_dirtyPending.load(std::memory_order_seq_cst)) {
 				g_lastPassNs.store(start, std::memory_order_relaxed);
-				if (!TakeWrites(state, [] { return !CutsWait(); }, true))
-					g_dirtyPending.store(true, std::memory_order_release);
+				const bool done = TakeWrites(state, [] { return !CutsWait(); }, true);
 				if (!CutsWait())
 					ComposeWritten(state);
-				if (g_dirtyPending.load(std::memory_order_relaxed))
+				// A hook that wrote meanwhile posted a wake of its own, for the gap's end.
+				if (!done) {
+					g_dirtyPending.store(true, std::memory_order_release);
 					WakeWaiting();
+				}
 			}
 			// What left the world is let go of only by a pass, a level of each subtree at a time (SceneTree::LookAtKept), and only hooks wake
 			// passes. Out of the world nothing sends, so while the tree keeps anything the lane wakes itself, or the menu keeps the world's objects.
