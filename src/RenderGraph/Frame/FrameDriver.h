@@ -46,8 +46,11 @@ namespace RenderGraph::Frame::Driver
 	/** @brief The engine's own Renderer::Begin body, without the detour's CS part. Under Renderer::Lock. */
 	void EngineBegin(RE::BSGraphics::Renderer* a_renderer, std::uint32_t a_flags);
 
-	/** @brief ServingThread::SetLoadingScreenActive's detour: a_active before the loop starts, false once it ended. */
-	void OnLoadingScreen(bool a_active);
+	/**
+	* @brief How many ServingThread::SetLoadingScreenActive calls have returned, true or false. Any thread. Every load makes at least
+	* one: a coc nearby makes only the false call, with no loading menu.
+	*/
+	std::uint64_t LoadingScreenCalls();
 
 	/**
 	* @brief Whether a loading screen started in the current frame (Current). The engine then drops the rest of the frame's world work, so

@@ -1,5 +1,5 @@
 // The load milestones and phases, and the phase timeouts.
-#include "EnginePorts/LoadingScreen/LoadingScreen.h"
+#include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Mode.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/RenderThread.h"
@@ -136,7 +136,7 @@ namespace Testing
 		const bool mainMenu = state && state->isMainMenuOpen;
 		const bool loading = state && state->isLoadingMenuOpen;
 		const bool held = Holds::Any();
-		const auto calls = RenderGraph::Engine::LoadingScreen::Calls();
+		const auto calls = RenderGraph::Frame::Driver::LoadingScreenCalls();
 		bool playerReady = false;
 		if (!loading && !mainMenu) {
 			// The player's cell attached and their 3D loaded: the world around them is drawn.

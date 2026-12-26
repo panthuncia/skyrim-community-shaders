@@ -49,7 +49,6 @@
 #include "CSEditor/SceneManager/WeatherTransition.h"
 #include "EnginePorts/Bink/Bink.h"
 #include "EnginePorts/Buffers/EngineBuffers.h"
-#include "EnginePorts/LoadingScreen/LoadingScreen.h"
 #include "Features/DrawcallLimitFix.h"
 #include "Features/Effects11.h"
 #include "Features/ExtendedHorizon.h"

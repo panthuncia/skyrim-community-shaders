@@ -7,7 +7,6 @@
 #include "State.h"
 
 #include "EnginePorts/ImageSpace/ImageSpace.h"
-#include "EnginePorts/LoadingScreen/LoadingScreen.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/BuildManager.h"
@@ -122,6 +121,30 @@ namespace RenderGraph::Frame::Driver
 				const bool outer = std::exchange(t_inLoadingLoop, true);
 				func();
 				t_inLoadingLoop = outer;
+			}
+			static inline REL::Relocation<decltype(thunk)> func;
+		};
+
+		std::atomic<std::uint64_t> g_loadingScreenCalls{ 0 };
+
+		/**
+		 * @brief ServingThread::SetLoadingScreenActive (SE 34552, AE 35407), on the main thread. The loop's frames count as a loading
+		 * screen from before the loop starts until after it ends: false returns only after its last iteration.
+		 */
+		struct SetLoadingScreenActive
+		{
+			static void thunk(bool a_active)
+			{
+				if (a_active) {
+					Snapshot::OnLoadingScreen(true);
+					// A load that starts inside a world frame ends that frame's world work where it is.
+					Get().loadStart.store(FrameClock::BeginFrame() + 1, std::memory_order_release);
+				}
+				func(a_active);
+				if (!a_active)
+					Snapshot::OnLoadingScreen(false);
+				g_loadingScreenCalls.fetch_add(1, std::memory_order_release);
+				logger::info("[ORG] loading screen: {}", a_active ? "the serving thread renders until the load ends" : "the load ended; the main thread's next frame takes rendering back");
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -262,6 +285,7 @@ namespace RenderGraph::Frame::Driver
 		logger::info("[ORG] render ownership: Renderer::Begin claims rendering for its thread; the thread that owns rendering adopts revisions; main-thread fragment sources adopt on the main thread only");
 		stl::detour_thunk<RendererBegin>(REL::RelocationID(75460, 77245));
 		stl::write_thunk_call<FreezeTestAtBegin>(REL::RelocationID(35556, 36555).address() + REL::Relocate(0x211, 0x217));
+		stl::detour_thunk<SetLoadingScreenActive>(REL::RelocationID(34552, 35407));
 		stl::detour_thunk<LoadingLoop>(REL::RelocationID(38085, 39039));
 		if (!LoadingLoop::func.address())
 			Fatal("frame driver", "the serving thread's loading screen loop could not be hooked, so its frames could not be told apart");
@@ -295,14 +319,7 @@ namespace RenderGraph::Frame::Driver
 		return t_inMovieTick && t_movieFrameNext;
 	}
 
-	void OnLoadingScreen(bool a_active)
-	{
-		auto& state = Get();
-		Snapshot::OnLoadingScreen(a_active);
-		// A load that starts inside a world frame ends that frame's world work where it is.
-		if (a_active)
-			state.loadStart.store(FrameClock::BeginFrame() + 1, std::memory_order_release);
-	}
+	std::uint64_t LoadingScreenCalls() { return g_loadingScreenCalls.load(std::memory_order_acquire); }
 
 	bool LoadStartedThisFrame()
 	{
