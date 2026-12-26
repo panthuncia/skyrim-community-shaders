@@ -10,6 +10,7 @@
 #include "Utils/DebugSection.h"
 #include "Utils/FileSystem.h"
 #include "Utils/Format.h"
+#include "Utils/NativeHooks.h"
 
 #define I18N_KEY_PREFIX "feature.interior_sun."
 
@@ -281,11 +282,52 @@ void InteriorSun::IndexWindowRules()
 	}
 }
 
+namespace
+{
+	using ShaderFlag = RE::BSShaderProperty::EShaderPropertyFlag;
+
+	const RE::BSFixedString& OwnEmitKey()
+	{
+		static const RE::BSFixedString key{ "CommunityShadersExternalOwnEmit" };
+		return key;
+	}
+
+	/**
+	 * Runs as a mesh loads, on the loading thread, before a reference can bind an outside colour (AE 0x141480fc0), which
+	 * clears Own Emit. A copy of a bound property lacks the flag too, but the engine copies extra data with the property, so the tag is
+	 * on every copy.
+	 */
+	struct BSLightingShaderProperty_SetupGeometry
+	{
+		static bool thunk(RE::BSLightingShaderProperty* a_property, RE::BSGeometry* a_geometry)
+		{
+			NativeHooks::Fired<BSLightingShaderProperty_SetupGeometry>();
+			if (a_property->flags.all(ShaderFlag::kExternalEmittance, ShaderFlag::kOwnEmit) && !a_property->HasExtraData(OwnEmitKey()))
+				if (const RE::NiPointer tag{ RE::NiBooleanExtraData::Create(OwnEmitKey(), true) })
+					a_property->AddExtraData(tag.get());
+			return func(a_property, a_geometry);
+		}
+		static inline REL::Relocation<decltype(thunk)> func;
+	};
+}
+
 namespace InteriorSunWindows
 {
 	bool Wanted()
 	{
 		return globals::features::interiorSun.loaded;
+	}
+
+	void InstallHooks()
+	{
+		stl::write_vfunc<0x27, BSLightingShaderProperty_SetupGeometry>(RE::VTABLE_BSLightingShaderProperty[0]);
+		NativeHooks::Reached<BSLightingShaderProperty_SetupGeometry>();
+	}
+
+	bool AuthoredOwnEmit(const RE::BSShaderProperty& a_property)
+	{
+		return a_property.flags.all(ShaderFlag::kExternalEmittance) &&
+		       (a_property.flags.any(ShaderFlag::kOwnEmit) || a_property.HasExtraData(OwnEmitKey()));
 	}
 
 	std::uint32_t RuleCode(const RE::BSShaderMaterial* a_material)

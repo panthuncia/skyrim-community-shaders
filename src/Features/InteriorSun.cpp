@@ -131,6 +131,7 @@ void InteriorSun::RestoreDefaultSettings()
 void InteriorSun::PostPostLoad()
 {
 	Snapshot::RegisterCapture(&InteriorSun::Capture);
+	InteriorSunWindows::InstallHooks();
 
 	// Hooks and patch to enable directional lighting for interiors
 	stl::write_thunk_call<GetWorldSpace>(REL::RelocationID(35562, 36561).address() + REL::Relocate(0x399, 0x37D));

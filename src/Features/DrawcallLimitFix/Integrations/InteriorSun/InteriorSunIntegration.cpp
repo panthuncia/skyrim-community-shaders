@@ -25,9 +25,12 @@ namespace DCLF::Integrations::InteriorSun
 		constexpr std::uint32_t kStaticBase = 1u << InteriorSunWindows::kMeshClassBits;
 		Api::ReferenceFactId referenceFact;
 
-		std::uint16_t CaptureRule(const RE::BSShaderProperty&, const RE::BSShaderMaterial* a_material)
+		std::uint16_t CaptureRule(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial* a_material)
 		{
-			return static_cast<std::uint16_t>(InteriorSunWindows::RuleCode(a_material) << kPaneRuleShift);
+			const std::uint32_t code = InteriorSunWindows::RuleCode(a_material);
+			if (code == 0)
+				return 0;
+			return static_cast<std::uint16_t>((code << kPaneRuleShift) | (InteriorSunWindows::AuthoredOwnEmit(a_property) ? kPaneOwnEmit : 0u));
 		}
 
 		std::uint32_t ReferenceFactOf(const RE::TESObjectREFR& a_reference)
@@ -49,12 +52,10 @@ namespace DCLF::Integrations::InteriorSun
 
 		bool PaneCaster(const Api::LightingJoinView& a_view) { return !InteriorSunWindows::TransmitOnly(RuleCodeOf(a_view)) && Pane(a_view); }
 
-		// Only a window with External Emittance glows from the sky behind it. One without an emissive colour has none to scale.
+		// Only windows authored with both External Emittance and Own Emit. Others with External Emittance keep the glow of their mesh.
 		bool PaneGlows(const Api::LightingJoinView& a_view)
 		{
-			const std::uint32_t code = RuleCodeOf(a_view);
-			return code != 0 && (a_view.PropertyFlags() & static_cast<std::uint64_t>(RE::BSShaderProperty::EShaderPropertyFlag::kExternalEmittance)) != 0 &&
-			       InteriorSunWindows::Passes(code, MeshClass(a_view));
+			return (a_view.contributorBits & kPaneOwnEmit) != 0 && InteriorSunWindows::Passes(RuleCodeOf(a_view), MeshClass(a_view));
 		}
 
 		// The static shapes that close a room to the sun: rigid, casting shadows, and not see-through.
@@ -95,7 +96,7 @@ namespace DCLF::Integrations::InteriorSun
 			if (!InteriorSunWindows::Wanted())
 				return;
 			::DCLF::Features::Shadows::Native::SetSunCascadeHold(&HoldCascades);
-			a_context.RegisterPropertyBits({ .name = "window rule", .bits = kPaneRule, .capture = &CaptureRule, .ports = true });
+			a_context.RegisterPropertyBits({ .name = "window rule", .bits = kPaneRule | kPaneOwnEmit, .capture = &CaptureRule, .ports = true });
 			// Class 0 for a node without a reference: what a mesh no list names passes, as Interior Sun's glow test reads it.
 			referenceFact = a_context.RegisterReferenceFact(
 				{ .name = "window mesh class and static base", .width = InteriorSunWindows::kMeshClassBits + 1, .noneValue = 0, .value = &ReferenceFactOf });

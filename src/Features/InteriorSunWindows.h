@@ -39,6 +39,15 @@ namespace InteriorSunWindows
 	/** @brief Any thread after DataLoaded. The rule code of a_material by its diffuse texture, 0 for null. The caller holds the material. */
 	std::uint32_t RuleCode(const RE::BSShaderMaterial* a_material);
 
+	/** @brief PostPostLoad. Installs the hook that keeps what AuthoredOwnEmit answers. */
+	void InstallHooks();
+
+	/**
+	 * @brief Any thread that captures a_property. Whether its mesh was authored with both External Emittance and Own Emit. The engine clears
+	 * the Own Emit flag when it binds an outside colour, so the flag alone does not answer it.
+	 */
+	bool AuthoredOwnEmit(const RE::BSShaderProperty& a_property);
+
 	/** @brief Any thread after DataLoaded. Whether a rule code's panes are transmitOnly. */
 	bool TransmitOnly(std::uint32_t a_code);
 
