@@ -39,35 +39,6 @@ static const uint kColourInstances = 36;
 static const uint kRetestCount = 48;
 static const uint kVisibleHeaderBytes = 64;
 
-// The depth segment's camera-relative view-projection. A world position projects less the latch's eye.
-float4x4 LatchViewProj()
-{
-	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
-	return float4x4(asfloat(latch.Load4(LatchOffset + 32)), asfloat(latch.Load4(LatchOffset + 48)),
-		asfloat(latch.Load4(LatchOffset + 64)), asfloat(latch.Load4(LatchOffset + 80)));
-}
-
-// The sphere test against the main camera's frustum, as FadeStateCS's InView. NoNearPlane drops the near plane.
-bool InView(float4x4 a_viewProj, float3 a_centre, float a_radius)
-{
-	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
-	const uint cullFlags = latch.Load(LatchOffset + 16);
-	const float4 r0 = a_viewProj[0], r1 = a_viewProj[1], r2 = a_viewProj[2], r3 = a_viewProj[3];
-	const precise float3 centre = a_centre - LatchCullEye(latch, LatchOffset).xyz;
-	float4 planes[6] = { r3 + r0, r3 - r0, r3 + r1, r3 - r1, r2, r3 - r2 };
-	[unroll] for (uint p = 0; p < 6; ++p)
-	{
-		if (p == 4 && (cullFlags & 0x200u) != 0)
-			continue;
-		const float length = sqrt(dot(planes[p].xyz, planes[p].xyz));
-		if (length <= 0.0f)
-			continue;
-		if ((dot(planes[p].xyz, centre) + planes[p].w) / length < -a_radius)
-			return false;
-	}
-	return true;
-}
-
 // Tests the HZB only in cull mode 2 with an HZB bound.
 bool Occluded(float4x4 a_viewProj, float3 a_centre, float a_radius)
 {
@@ -145,9 +116,10 @@ bool Bound(uint a_index, out float3 a_centre, out float a_radius)
 	float radius;
 	if (!Bound(index, centre, radius))
 		return;
-	const float4x4 viewProj = LatchViewProj();
+	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
+	const float4x4 viewProj = LatchViewProj(latch, LatchOffset);
 	// Phase 2 already has its frustum answer from phase 1 and only revisits occlusion.
-	if (Phase != 2 && !InView(viewProj, centre, radius * 1.7320508))
+	if (Phase != 2 && !LatchInView(latch, LatchOffset, viewProj, centre, radius * 1.7320508))
 		return;
 	uint at;
 	if (Occluded(viewProj, centre, radius)) {

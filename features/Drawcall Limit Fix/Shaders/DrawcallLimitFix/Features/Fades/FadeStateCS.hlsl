@@ -276,31 +276,6 @@ uint OnVisible(inout FadeNodeState s, FadeRootStatic r, float3 c)
 	return verdict | (drawn ? kFadeVerdictDrawn : 0u);
 }
 
-// The cull's sphere test against the depth segment's frustum, centre made relative to its eye. NoNearPlane drops the near plane
-// as BuildDraws does.
-bool InView(float3 a_centre, float a_radius)
-{
-	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
-	const uint cullFlags = latch.Load(LatchOffset + 16);
-	const float4 r0 = asfloat(latch.Load4(LatchOffset + 32));
-	const float4 r1 = asfloat(latch.Load4(LatchOffset + 48));
-	const float4 r2 = asfloat(latch.Load4(LatchOffset + 64));
-	const float4 r3 = asfloat(latch.Load4(LatchOffset + 80));
-	const precise float3 centre = a_centre - LatchCullEye(latch, LatchOffset).xyz;
-	float4 planes[6] = { r3 + r0, r3 - r0, r3 + r1, r3 - r1, r2, r3 - r2 };
-	[unroll] for (uint p = 0; p < 6; ++p)
-	{
-		if (p == 4 && (cullFlags & 0x200u) != 0)
-			continue;
-		const float length = sqrt(dot(planes[p].xyz, planes[p].xyz));
-		if (length <= 0.0f)
-			continue;
-		if ((dot(planes[p].xyz, centre) + planes[p].w) / length < -a_radius)
-			return false;
-	}
-	return true;
-}
-
 // The main camera's cull test for the root, as Process1 (AE 0x140e28390) makes it before OnVisible, through DCLF's portal programs.
 static const uint kFadeRootAlwaysDraw = 1u << 20;
 static const uint kFadeRootPreprocessed = 1u << 21;
@@ -364,7 +339,8 @@ bool RootBound(uint a_slot, uint a_generation, out float4 a_bound)
 // kNotVisible, but the seed's flags are stale, so DCLF makes the actor pre-cull's frustum test itself.
 bool FrustumInView(float3 a_centre, float a_radius, uint a_rootBits)
 {
-	return (a_rootBits & kFadeRootAlwaysDraw) != 0u || InView(a_centre, a_radius);
+	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
+	return (a_rootBits & kFadeRootAlwaysDraw) != 0u || LatchInView(latch, LatchOffset, LatchViewProj(latch, LatchOffset), a_centre, a_radius);
 }
 
 // The engine reads the root's node, so this pass reports milestones for the write-back. 0 faded out, 1 fading, 2 faded in,
