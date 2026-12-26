@@ -3060,8 +3060,8 @@ triangles. So their pixels are lit once each, in compute, from the IDs the Z-pre
 -   **A stale ID is caught by depth,** as for grass, and the lighting runs before the colour draws for the same reason.
 -   **The check** (`CS_DCLF_FOLIAGE_CHECK=1`, cs-test's `foliage-check`) draws the trees as before too, and after the colour draws compares
     what the lighting would write with what they wrote. The log gives, over every 30 frames that show trees, the pixels outside the triangle their ID names, and the
-    differences per target. More than 10% of the pixels apart in a target is an error, which fails the run. Terrain that blends over a tree's foot is in what the raster drew and not in what the lighting would write, so those pixels
-    differ in every target.
+    differences per target. More than 10% of the pixels apart in a target is an error, which fails the run. Decals and
+    blended terrain are not drawn while the check is on: over a tree they would be in what the raster drew and not in what the lighting would write.
 
 #### LOD gates: the scene side
 
