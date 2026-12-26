@@ -298,8 +298,8 @@ A client's resources are known only in its own stages. To let a pass elsewhere r
   mirrors the block: a `ShaderBindings::Handle` per resource, then the constants. `Record` fills each handle with `a_recording.Index(token)`.
   `ShaderBindings::Words<Block>()` checks the 32-word limit when compiling. Samplers come from `ShaderBindings::CreateSampler`, at setup.
 - **Blend factors are fixed in a kept recording.** When one follows a setting, return the factor in the pixel's alpha and blend by `SrcAlpha`.
-- **Hot reload.** An edited shader reaches a running game ([dclf-hot-reload.md](./dclf-hot-reload.md)). The new program has another address, so
-  `Revision` changes and the pass is recorded again.
+- **Hot reload.** An edited shader reaches a running game ([dclf-hot-reload.md](./dclf-hot-reload.md)). The graphs are built
+  again with the new pipelines, and one frame revision switches to them.
 
 ## 9. Barriers inside a pass
 
@@ -308,7 +308,7 @@ A pass with several steps may synchronize them itself, on resources it declared.
 - `a_recording.UavBarrier()` between a dispatch that writes a UAV and one that reads it. Dynamic Cubemaps does this between mips
   (`src/Features/DynamicCubemaps/DynamicCubemapsPasses.cpp`).
 - `a_recording.BufferBarriers({ tokens }, before, after)` for declared buffers.
-- `Commands().Barriers(...)` with `PassBuilder::InternalTransition` when the pass moves a resource to another kind of access, as the Bink pass does
+- `Commands().Barriers(...)` with `InternalTransition` in the declaration when the pass moves a resource to another kind of access, as the Bink pass does
   between copying a chunk of a movie and drawing it (`src/EnginePorts/Bink/BinkGraph.cpp`).
 
 ## 10. Readback

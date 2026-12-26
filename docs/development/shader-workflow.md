@@ -36,7 +36,7 @@ not the shader's full set of variants: pass `-p "DEFINE OTHER=2"` for each more 
 
 DXC builds each shader to SPIR-V for Vulkan and to DXIL for D3D12, as `*_6_6` (`ComputeProgram`, `RasterProgram`). The shader finds its
 resources through handles in a push block, which index the descriptor heap. `package/Shaders/Common/OrgResources.hlsli` makes both from
-one resource list, when `CS_ORG_BINDLESS` is defined. Every graph program defines it (`ProgramBuild::MakeRequest`). The scene
+one resource list, when `CS_ORG_BINDLESS` is defined. Every graph program defines it (`src/RenderGraph/ProgramService.cpp`). The scene
 renderer builds the engine's shaders without it, with `DCLF_BINDLESS`: those read the shared headers' resources from registers.
 
 **Writing one.** List the resources once, then expand the list twice:

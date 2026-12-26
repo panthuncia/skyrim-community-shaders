@@ -75,7 +75,8 @@ To look through a blended surface, blend what `RayScene_SurfaceAt` gives and tra
 **Meshes.** A mesh is known by its contents, so objects that share it share a structure, also when the pool moves it. A structure is built at full
 size, then copied to its smaller, compacted size once the GPU has reported that. Each batch is limited, nearest meshes first.
 
-**An address exists only if its structure does.** The commands that build a structure also write its address, by mesh index. The instance shader goes
+**An address exists only if its structure does.** The commands that build a mesh's structure also write its address, by mesh index. Deformed
+objects, grass and tree LOD get theirs from an upload at the commit. The instance shader goes
 from slot to mesh to address, and an address of zero makes the instance inactive. So a run that is dropped before it executes leaves nothing behind.
 Results come back with a stamp that proves the run, and nothing waits for them.
 
@@ -97,7 +98,8 @@ its own (`RayBodies.cpp`):
   (`FrameValues::AfterValues`).
 - `CS_DCLF_RAY_SCENE_POSED_TRIANGLES` limits one run. What has no room keeps its last pose and goes first later.
 
-**Budget.** `CS_DCLF_RAY_SCENE_BUDGET_MB` (2048 by default) covers the structures' memory. When it is full, a nearer mesh takes a farther one's place
+**Budget.** `CS_DCLF_RAY_SCENE_BUDGET_MB` (2048 by default) covers the structures of meshes and deformed objects, not those of grass and tree LOD, the scratch
+memory or the top level. When it is full, a nearer mesh takes a farther one's place
 (`MakeRoom`), so the far field goes first. Meshes arrive in any order and the player moves, so this must go on after the first build. It ends when the
 eye rests, because a mesh only ever gives way to a nearer one.
 

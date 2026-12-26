@@ -59,7 +59,7 @@ with `FrameClock::kSlots` (4) game frames in flight.
 **Queues.** Compute passes may go to the async compute queue. On AMD they stay on graphics unless `CS_ORG_ASYNC_COMPUTE` says otherwise.
 
 **The render owner.** One thread at a time runs anchors: the one that last began an engine frame. That is CS's render thread, or the main thread or a
-loading thread when they draw. The hook on `Renderer::Begin` claims ownership (`FrameAnchors::ClaimRenderOwnership`), and
+loading thread when they draw. The start of each engine frame claims ownership (`FrameAnchors::ClaimRenderOwnership`), and
 `FrameAnchors::IsRenderOwner` answers without taking it. A claim also hands over the right to write staged runs. Never keep a `RunRef` to write later
 or from another thread; `ORG_LATCH_OWNER_CHECK=1` logs such a write.
 
@@ -97,7 +97,7 @@ at a step in the recipe table. [org-passes.md](./org-passes.md) shows how. The a
 | `EngineDepthCopy`                       | the engine's copies of the main depth to `kPOST_ZPREPASS_COPY`                              |
 | `DepthDone`                             | after the depth prepass, for Terrain Blending                                               |
 | `Prepass`                               | `Deferred::PrepassPasses`, before the main pass's first opaque batch                        |
-| `Sky`                                   | the main pass's sky, after the opaque groups                                                |
+| `Sky`                                   | the main pass's sky, drawn just before DCLF's opaque draws                                  |
 | `DeferredPasses`                        | `Deferred::DeferredPasses`, after the final depth copy                                      |
 | `DeferredComposite`                     | the deferred composite                                                                      |
 | `PostComposite`                         | the end of `Deferred::DeferredPasses`, for Effects11's rays                                 |
@@ -291,7 +291,7 @@ A call the handle does not answer fails and is logged with the caller.
 Both go through the submission thread, behind the frame's epochs, so the copy follows the frame's last write by queue order. On D3D12 it first waits
 for the swap chain's frame-latency object, because D3D12's Present does not wait for it.
 
-Other plugins may draw overlays through D3D11. They get a separate DXVK device (`src/DxvkLoader.h`, `src/EnginePorts/Tripwire/ForeignDraws.h`). What
+Other plugins may draw overlays through D3D11. They get a side device, DXVK on Vulkan and D3D11On12 on D3D12 (`src/EnginePorts/Tripwire/ForeignDraws.h`). What
 they draw goes into a texture that CS draws over the frame.
 
 ### Native mode on D3D12

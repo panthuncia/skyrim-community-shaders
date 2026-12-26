@@ -36,7 +36,7 @@ After a pull that changes the PCH's list of headers, CMake may not rebuild the P
   the higher one's headers into every file that uses it.
 - **Nothing that changes with each commit belongs in the PCH,** also not through a generated header.
 - **No project headers in the PCH.** `include/PCHRenderGraph.h` takes only stable submodule headers, and none that include Vulkan's: volk must come
-  first, and it hides Vulkan's exported functions, which `Features/Upscaling` calls.
+  first.
 - **File-local names must be unique within a batch,** in all trees of `SC_UNITY_DIRS`. Prefer names that say what they are (not just `State` or
   `Table`) in anonymous namespaces. Qualify namespaces that a neighbour could shadow (`SceneRenderer::Engine::`, not `Engine::`). A new file can move
   a batch's border, so a clash can appear in a file you didn't touch: rename the newer name.
