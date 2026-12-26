@@ -1,6 +1,6 @@
 /**
 * @brief The engine target set's state and the engine's fields it reads and writes, the targets' names, and the queries
-* (EngineTargetSet.h): Identify, Slot, the adopted shapes and descriptions, and whether a target is unbacked or the engine's own.
+* (EngineTargetSet.h): Identify, Slot, the adopted shapes and descriptions, and whether a target is unbacked.
 * The set's other parts are in EngineTargetShapes.cpp, EngineTargetObjects.cpp, EngineTargetSizes.cpp, EngineTargetDetours.cpp and
 * EngineTargetDeclare.cpp.
 */
@@ -279,14 +279,6 @@ namespace RenderGraph::Engine::Targets
 			return kUnbackedVolume;
 		const auto* entry = Set().colours[a_target.index].unbacked;
 		return entry ? entry->users : "";
-	}
-
-	bool EngineOwned(TargetRef a_target)
-	{
-		if (!g_declared.load(std::memory_order_acquire))
-			return false;
-		return (a_target.kind == Kind::Colour || a_target.kind == Kind::ColourCopy) && a_target.index < kColourSlots &&
-		       Set().colours[a_target.index].mode == Mode::EngineOwned;
 	}
 
 	std::string Name(TargetRef a_target)

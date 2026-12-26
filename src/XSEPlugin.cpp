@@ -110,7 +110,7 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 	Testing::LoadConfig();
 	Testing::InstallPageHeapReads();
 #ifdef CS_RELEASE_PROFILE
-	// Test builds turn crash diagnostics on unless something already set DXVK_DEBUG: device faults, GPU checkpoints and CS's
+	// Release builds turn crash diagnostics on unless something already set DXVK_DEBUG: device faults, GPU checkpoints and CS's
 	// crash markers name the GPU work that was running when a device is lost.
 	if (!Switches::IsSet("DXVK_DEBUG"))
 		Switches::Set("DXVK_DEBUG", "hang");

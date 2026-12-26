@@ -21,7 +21,7 @@ namespace
 	};
 
 	// The engine's way: the stream read one record at a time. The lowered programs are checked against it.
-	bool Legacy(std::span<const Op> ops, std::span<const Set> sets, const float c[3], float r)
+	bool OneByOne(std::span<const Op> ops, std::span<const Set> sets, const float c[3], float r)
 	{
 		std::uint32_t pc = 0;
 		for (std::size_t step = 0; step <= ops.size(); ++step) {
@@ -81,7 +81,7 @@ namespace
 			for (unsigned q = 0; q < 200; ++q) {
 				const float c[]{ value(random), value(random), value(random) };
 				const float r = std::abs(value(random));
-				const auto expected = Legacy(ops, sets, c, r);
+				const auto expected = OneByOne(ops, sets, c, r);
 				assert(expected == Run<Set>(compact, sets, c, r));
 				assert(expected == Run<Set>(compact, sets, c, r, true));
 			}
@@ -101,7 +101,7 @@ namespace
 						 std::numeric_limits<float>::quiet_NaN() }) {
 					const float c[]{ x, 0, 0 };
 					for (float r : { 0.0f, 1.0f }) {
-						const auto expected = Legacy(ops, std::span(&set, 1), c, r);
+						const auto expected = OneByOne(ops, std::span(&set, 1), c, r);
 						assert(expected == Run<Set>(compact, std::span(&set, 1), c, r));
 						assert(expected == Run<Set>(compact, std::span(&set, 1), c, r, true));
 					}

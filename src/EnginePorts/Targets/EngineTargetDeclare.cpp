@@ -252,10 +252,10 @@ namespace RenderGraph::Engine::Targets
 		/**
 		* @brief Records for the screen-sized chains' targets the first set did not make: the luminance chain's later steps and
 		* kSAO_CAMERAZ's later mip views. A larger screen adds them (a display resolution change, a window grown past its start, a
-		* monitor waking up), and an engine set or a native resize then finds them declared. A luminance step takes the last made
-		* step's properties at 1x1 until a set sizes it; a mip view takes mip 0's properties at its level. The luminance targets swap
+		* monitor waking up), and a native resize then finds them declared. A luminance step takes the last made
+		* step's properties at 1x1 until a resize sizes it; a mip view takes mip 0's properties at its level. The luminance targets swap
 		* roles as the chain's length changes (the last step's 2x2 pair is made with UAV, the 1x1 pair without), so every one of them
-		* takes UAV when any made one has it, and its flags never change between sets. First set only.
+		* takes UAV when any made one has it, and its flags never change.
 		*/
 		void AddChainTargets()
 		{
@@ -301,7 +301,7 @@ namespace RenderGraph::Engine::Targets
 				logger::info("[ORG] engine target set: declared for a larger screen, which adds them: {}", added);
 		}
 
-		/** @brief Which colour targets are declared, unbacked, the engine's own, or views of another. */
+		/** @brief Which colour targets are declared, unbacked, or views of another. */
 		void SortColours()
 		{
 			auto& state = Set();
@@ -311,8 +311,8 @@ namespace RenderGraph::Engine::Targets
 					continue;
 				// The camera depth is declared (kNativeCameraZLevels), so it follows the render size with the world's targets.
 				if (i != kFramebuffer && record.props.allowMipGeneration && i != kSaoCameraZ)
-					record.mode = Mode::EngineOwned;
-				else if (i != kFramebuffer && record.props.mipLevel != -1)
+					RenderGraph::Fatal("engine targets", fmt::format("{} generates mips, which the engine asks for only on {}; another plugin changed it", ColourName(i), ColourName(kSaoCameraZ)));
+				if (i != kFramebuffer && record.props.mipLevel != -1)
 					record.mode = Mode::MipView;  // settled below, once every source is sorted
 				else if (const auto* unbacked = FindUnbacked(i)) {
 					record.mode = Mode::Unbacked;
@@ -320,34 +320,33 @@ namespace RenderGraph::Engine::Targets
 				} else
 					record.mode = Mode::Backed;
 			}
-			std::string engineOwned, mipViews;
+			std::string mipViews;
 			for (std::uint32_t i = 0; i < kColourSlots; ++i) {
 				auto& record = state.colours[i];
-				if (record.mode == Mode::EngineOwned)
-					engineOwned += fmt::format("{}{}", engineOwned.empty() ? "" : ", ", ColourName(i));
 				if (record.mode != Mode::MipView)
 					continue;
 				const auto source = record.props.textureTarget;
 				const auto sourceMode = source < kColourSlots ? state.colours[source].mode : Mode::Unknown;
-				if (sourceMode == Mode::EngineOwned) {
-					record.mode = Mode::EngineOwned;
-					engineOwned += fmt::format("{}{} (mip {} of {})", engineOwned.empty() ? "" : ", ", ColourName(i), record.props.mipLevel, ColourName(source));
-					continue;
-				}
 				if (sourceMode != Mode::Backed && sourceMode != Mode::Unbacked)
-					RenderGraph::Fatal("engine targets", fmt::format("{} views mip {} of {}, which is neither declared nor the engine's", ColourName(i), record.props.mipLevel, ColourName(source)));
+					RenderGraph::Fatal("engine targets", fmt::format("{} views mip {} of {}, which is not declared", ColourName(i), record.props.mipLevel, ColourName(source)));
 				if (record.props.mipLevel != 0 && source != kSaoCameraZ)
 					RenderGraph::Fatal("engine targets", fmt::format("{} views mip {} of {}, which the set declares with one mip", ColourName(i), record.props.mipLevel, ColourName(source)));
 				mipViews += fmt::format("{}{} (of {})", mipViews.empty() ? "" : ", ", ColourName(i), ColourName(source));
 			}
-			if (!engineOwned.empty())
-				RenderGraph::Fatal("engine targets", fmt::format("{} would stay the engine's own, which no known set asks for", engineOwned));
-			logger::info("[ORG] engine target set: the engine's own (mip-generating and their mip views): {}; mip views of declared targets: {}",
-				engineOwned.empty() ? "none" : engineOwned, mipViews.empty() ? "none" : mipViews);
+			logger::info("[ORG] engine target set: mip views of declared targets: {}", mipViews.empty() ? "none" : mipViews);
 		}
 	}
 
 	namespace detail
+	{
+		void CheckDepthSlices(std::uint32_t a_index, std::uint32_t a_slices)
+		{
+			if (a_slices == 0 || a_slices > kMaxDepthSlices)
+				RenderGraph::Fatal("engine targets", fmt::format("{} has {} slices; the set takes 1 to {}", DepthName(a_index), a_slices, kMaxDepthSlices));
+		}
+	}
+
+	namespace
 	{
 		void ReleaseEngineColour(RE::BSGraphics::RenderTargetData& a_data, bool a_viewsOnly)
 		{
@@ -360,10 +359,7 @@ namespace RenderGraph::Engine::Targets
 			ReleaseField(a_data.textureCopy);
 			ReleaseField(a_data.texture);
 		}
-	}
 
-	namespace
-	{
 		void ReleaseEngineDepth(RE::BSGraphics::DepthStencilData& a_data)
 		{
 			for (auto& view : a_data.views)

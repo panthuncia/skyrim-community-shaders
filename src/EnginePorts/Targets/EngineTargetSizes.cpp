@@ -305,59 +305,6 @@ namespace RenderGraph::Engine::Targets
 		}
 	}
 
-	namespace
-	{
-		/**
-		* @brief Makes a mip-generating target, or a view of one's mip, from its record's properties: Renderer::CreateRenderTarget's own
-		* work (SE 75467, AE 77253) for the engine's own targets, on the engine's device. Render owner, at a native resize. Fatal on failure.
-		*/
-		void MakeEngineOwned(std::uint32_t a_index)
-		{
-			const auto& props = Set().colours[a_index].props;
-			auto& data = ColourData(a_index);
-			auto* device = Device();
-			const auto format = static_cast<DXGI_FORMAT>(props.format.underlying());
-			const auto name = ColourName(a_index);
-			const auto check = [&](HRESULT a_result, const char* a_what) {
-				if (FAILED(a_result))
-					RenderGraph::Fatal("engine targets", fmt::format("{}'s {} could not be made at {}x{} (0x{:08X})", name, a_what, props.width, props.height, static_cast<std::uint32_t>(a_result)));
-			};
-			if (props.mipLevel == -1) {
-				D3D11_TEXTURE2D_DESC desc{ props.width, props.height, props.allowMipGeneration ? 0u : 1u, 1, format, { 1, 0 }, D3D11_USAGE_DEFAULT,
-					D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE | (props.supportUnorderedAccess ? static_cast<UINT>(D3D11_BIND_UNORDERED_ACCESS) : 0u), 0,
-					props.allowMipGeneration ? static_cast<UINT>(D3D11_RESOURCE_MISC_GENERATE_MIPS) : 0u };
-				check(device->CreateTexture2D(&desc, nullptr, REX::W32::AsReal(&data.texture)), "texture");
-				Util::SetResourceName(REX::W32::AsReal(data.texture), "%s", name.c_str());
-				check(device->CreateRenderTargetView(REX::W32::AsReal(data.texture), nullptr, REX::W32::AsReal(&data.RTV)), "RTV");
-				check(device->CreateShaderResourceView(REX::W32::AsReal(data.texture), nullptr, REX::W32::AsReal(&data.SRV)), "SRV");
-				if (props.copyable) {
-					desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-					check(device->CreateTexture2D(&desc, nullptr, REX::W32::AsReal(&data.textureCopy)), "copy");
-					Util::SetResourceName(REX::W32::AsReal(data.textureCopy), "%s Copy", name.c_str());
-					check(device->CreateShaderResourceView(REX::W32::AsReal(data.textureCopy), nullptr, REX::W32::AsReal(&data.SRVCopy)), "copy SRV");
-				}
-				if (props.supportUnorderedAccess) {
-					D3D11_UNORDERED_ACCESS_VIEW_DESC uav{ format, D3D11_UAV_DIMENSION_TEXTURE2D };
-					check(device->CreateUnorderedAccessView(REX::W32::AsReal(data.texture), &uav, REX::W32::AsReal(&data.UAV)), "UAV");
-				}
-				return;
-			}
-			auto* source = REX::W32::AsReal(ColourData(props.textureTarget).texture);
-			const auto level = static_cast<UINT>(props.mipLevel);
-			D3D11_RENDER_TARGET_VIEW_DESC rtv{ format, D3D11_RTV_DIMENSION_TEXTURE2D };
-			rtv.Texture2D.MipSlice = level;
-			check(device->CreateRenderTargetView(source, &rtv, REX::W32::AsReal(&data.RTV)), "RTV");
-			D3D11_SHADER_RESOURCE_VIEW_DESC srv{ format, D3D11_SRV_DIMENSION_TEXTURE2D };
-			srv.Texture2D = { level, 1 };
-			check(device->CreateShaderResourceView(source, &srv, REX::W32::AsReal(&data.SRV)), "SRV");
-			if (props.supportUnorderedAccess) {
-				D3D11_UNORDERED_ACCESS_VIEW_DESC uav{ format, D3D11_UAV_DIMENSION_TEXTURE2D };
-				uav.Texture2D.MipSlice = level;
-				check(device->CreateUnorderedAccessView(source, &uav, REX::W32::AsReal(&data.UAV)), "UAV");
-			}
-		}
-	}
-
 	bool Probing()
 	{
 		return g_probe != nullptr;
@@ -381,7 +328,7 @@ namespace RenderGraph::Engine::Targets
 				if ((i < kLuminanceFirst || i > kLuminanceLast) && (i < kSaoMipFirst || i >= kSaoMipFirst + sizes.saoLevels))
 					continue;
 				if (record.mode == Mode::Unknown)
-					RenderGraph::Fatal("engine targets", LaterSetTarget(ColourName(i)) + fmt::format(" (a {}x{} screen)", a_width, a_height));
+					RenderGraph::Fatal("engine targets", fmt::format("a {}x{} screen adds {}, which the engine's set did not make, so it has no declaration", a_width, a_height, ColourName(i)));
 				record.made = true;
 			}
 			record.props.width = size.width;
@@ -404,32 +351,11 @@ namespace RenderGraph::Engine::Targets
 		for (std::uint32_t i = 0; i < RE::RENDER_TARGETS_DEPTHSTENCIL::kTOTAL; ++i)
 			if (state.depths[i].known && sizes.depths[i].width)
 				std::memcpy(manager + REL::Relocate(0xC78u, 0xCB0u) + i * sizeof(DepthStencilTargetProperties), &state.depths[i].props, sizeof(DepthStencilTargetProperties));
-		// The engine's own targets are its D3D11 objects, made again now, as the engine made them at its resize: the mip views
-		// released first, then the source, then the views of the levels this size has (SAO reads that count).
-		std::uint32_t remade = 0;
-		for (std::uint32_t i = 0; i < kColourSlots; ++i)
-			if (state.colours[i].mode == Mode::EngineOwned && state.colours[i].props.mipLevel != -1)
-				ReleaseEngineColour(ColourData(i), true);
-		for (std::uint32_t i = 0; i < kColourSlots; ++i) {
-			if (state.colours[i].mode == Mode::EngineOwned && state.colours[i].props.mipLevel == -1) {
-				ReleaseEngineColour(ColourData(i), false);
-				MakeEngineOwned(i);
-				++remade;
-			}
-		}
-		for (std::uint32_t i = 0; i < kColourSlots; ++i) {
-			const auto& record = state.colours[i];
-			const bool level = i < kSaoMipFirst || i >= kSaoMipFirst + kSaoMipCount || i < kSaoMipFirst + sizes.saoLevels;
-			if (record.mode == Mode::EngineOwned && record.props.mipLevel != -1 && level) {
-				MakeEngineOwned(i);
-				++remade;
-			}
-		}
 		REL::Relocation<std::uint32_t*>{ REL::RelocationID(528105, 415050) }.get()[0] = sizes.saoLevels;
 		state.wanted = { a_width, a_height, { a_width, a_height } };
 		RaiseShapeVariables(BuildTable(display), display);
 		ImageSpace::OnTargetsResized();
-		logger::info("[ORG] engine target set: native resize to {}x{}: shapes raised for the next revision, {} of the engine's own targets made again", a_width, a_height, remade);
+		logger::info("[ORG] engine target set: native resize to {}x{}: shapes raised for the next revision", a_width, a_height);
 		return true;
 	}
 

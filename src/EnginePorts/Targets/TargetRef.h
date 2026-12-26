@@ -131,8 +131,8 @@ namespace RenderGraph::Engine::Targets
 
 	/**
 	* @brief Which engine target a field handle is. Any thread: the map is filled once when the handles are installed and never
-	* changes after. Empty for anything that is not a field handle of a target the set made: an engine-owned target, a loaded
-	* texture, an unwrapped object (pass the handle), or before the handles exist.
+	* changes after. Empty for anything that is not a field handle of a target the set made: a loaded texture, an
+	* unwrapped object (pass the handle), or before the handles exist.
 	*/
 	std::optional<TargetRef> Identify(const ID3D11View* a_view);
 	std::optional<TargetRef> Identify(const ID3D11Resource* a_resource);

@@ -98,7 +98,6 @@ namespace Testing
 			{ .name = "CS_ORG_DEVICE_GENERATED", .key = "org.device_generated", .type = Bool, .defaultValue = "1" },
 			{ .name = "CS_ORG_DROP_COMMIT_TEST", .type = Int, .defaultValue = "0" },
 			{ .name = "CS_ORG_ENGINE_CENSUS_TAP", .type = Bool, .defaultValue = "1" },
-			{ .name = "CS_ORG_ENGINE_CONSTANTS_LOG_FRAMES", .type = Int },
 			{ .name = "CS_ORG_ENGINE_DRAW_TAP", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_ORG_LATE_RECORD_STRICT", .key = "org.late_record_strict", .type = Bool },
 			{ .name = "CS_ORG_MISMATCH_FATAL", .key = "org.mismatch_fatal" },

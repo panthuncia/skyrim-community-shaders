@@ -144,7 +144,7 @@ public:
 	/** @brief Composes the finished medium once after water and before transparency. */
 	void CompositeAfterWater();
 	/** @brief Notes what ViewAtmosphereReflection's passes read, for the next revision. After the ReflectionsPrepass anchor. */
-	void RenderReflection();
+	void ObserveReflection();
 	/** @brief What the reflection medium reads this frame, for its parameters' flags. */
 	struct ReflectionFlags
 	{

@@ -1,8 +1,7 @@
-// One upload ring for the engine's dynamic buffers and constants. See UploadRing.h.
+// The upload ring. See UploadRing.h.
 
 #include "EnginePorts/Buffers/UploadRing.h"
 
-#include "RenderGraph/BufferRefs.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 
 #include <algorithm>
@@ -23,54 +22,30 @@ namespace RenderGraph::Engine::Buffers
 		std::uint32_t at = (offset + desc.alignment - 1) & ~(desc.alignment - 1);
 		if (!current || at > current->size || a_bytes > current->size - at) {
 			if (current)
-				RetireLocked();
+				parked.push_back(std::exchange(current, nullptr));
 			current = Take(a_bytes);
 			if (!current)
 				return std::nullopt;
 			offset = 0;
 			at = 0;
-			fresh = true;
 		}
 		offset = at + a_bytes;
-		return Allocation{ current, at, current->data + at, std::exchange(fresh, false) };
+		return Allocation{ current, at, current->data + at };
 	}
 
-	void UploadRing::Retire()
+	void UploadRing::EndFrame()
 	{
 		std::scoped_lock lock(mutex);
 		if (current)
-			RetireLocked();
-	}
-
-	void UploadRing::RetireLocked()
-	{
-		// Work later in the same frame may still read a full chunk, so the chunk waits for the end of its frame before it is released.
-		parked.push_back({ std::exchange(current, nullptr), RenderGraph::RefFrame() });
+			parked.push_back(std::exchange(current, nullptr));
 		offset = 0;
-	}
-
-	void UploadRing::ReleaseParked(std::uint64_t a_before)
-	{
-		std::scoped_lock lock(mutex);
-		if (parked.empty())
-			return;
 		auto& runtime = RenderGraphRuntime::Get();
-		std::erase_if(parked, [&](const Parked& a_parked) {
-			if (a_parked.frame >= a_before)
-				return false;
-			std::shared_ptr<const void> token(static_cast<const void*>(a_parked.chunk), [this](const void* a_retired) {
+		for (Chunk* chunk : parked)
+			runtime.ReleaseAfterGpu(std::shared_ptr<const void>(chunk, [this](const void* a_retired) {
 				std::scoped_lock free(freeMutex);
 				freeChunks.push_back(const_cast<Chunk*>(static_cast<const Chunk*>(a_retired)));
-			});
-			runtime.ReleaseAfterGpu(std::move(token));
-			return true;
-		});
-	}
-
-	std::uint32_t UploadRing::Made() const
-	{
-		std::scoped_lock lock(mutex);
-		return static_cast<std::uint32_t>(chunks.size());
+			}));
+		parked.clear();
 	}
 
 	UploadRing::Chunk* UploadRing::Take(std::uint32_t a_bytes)

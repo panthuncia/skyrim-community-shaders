@@ -533,9 +533,8 @@ struct IDXGISwapChain_Present
 		// What the graph submitted before the present is on its way to the device: the points a mid-frame producer may wait for.
 		if (presentSucceeded)
 			RenderGraphRuntime::Get().SealPresented();
-		// Every anchor of the frame has run, so the frame's captured constants can retire.
+		// Every anchor of the frame has run, so the frame's uploaded constants can retire.
 		RenderGraph::Engine::Constants::EndFrame();
-		// The dynamic ring's full chunks of the ended frame go back, outside every stage's window, and the buffer census logs.
 		RenderGraph::Engine::Buffers::EndFrame();
 
 		// Collect the overlay's frame metrics here rather than from its draw path, so hiding the
@@ -739,19 +738,10 @@ struct BSShaderRenderTargets_Create
 		// DeclareSet checking native resize sizes: the engine's set alone, recording sizes only.
 		if (RenderGraph::Engine::Targets::Probing())
 			return func();
-		static int calls = 0;
-		// After the first set CS owns the targets. A later set only records shapes, and the set's declarations follow.
-		const bool laterSet = RenderGraph::Engine::Targets::OwnsSets();
-		if (++calls > 1 && !laterSet)
-			logger::warn("[Hooks] the engine is creating its render targets again (call {}); CS's resources are not made for that", calls);
 		if (globals::features::hdrDisplay.loaded)
 			globals::features::hdrDisplay.PreCreateRenderTargets();
-		RenderGraph::Engine::Targets::BeginSet();
 		func();
-		RenderGraph::Engine::Targets::EndSet();
-		// State::Setup and ReInit run once a session. Features follow their declarations.
-		if (laterSet)
-			return;
+		RenderGraph::Engine::Targets::OnEngineSet();
 		globals::ReInit();
 		globals::state->Setup();
 	}

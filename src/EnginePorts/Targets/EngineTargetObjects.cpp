@@ -11,7 +11,7 @@ namespace RenderGraph::Engine::Targets
 	{
 		// --- Objects: the current version's D3D11 objects behind each field ---
 
-		ID3D11Device* Device()
+		static ID3D11Device* Device()
 		{
 			auto* device = globals::d3d::device;
 			if (!device)

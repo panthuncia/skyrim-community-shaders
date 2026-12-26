@@ -183,7 +183,7 @@ namespace RenderGraph::Engine::ImageSpace
 	std::string_view Ineligible(const void* a_geometry, bool a_geometryEffect)
 	{
 		if (!Constants::Active())
-			return "the engine-constants capture is not active";
+			return "the render graph is not active";
 		auto* manager = CS_ENGINE_READ(ImageSpace, RecordTime, RE::ImageSpaceManager::GetSingleton());
 		if (!manager)
 			return "no ImageSpaceManager";
@@ -257,7 +257,7 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		const auto& current = *IS().current;
 		const char* why = !current.covered     ? "an effect CS does not cover" :
-		                  !Constants::Active() ? "the engine-constants capture is not active" :
+		                  !Constants::Active() ? "the render graph is not active" :
 		                  !SaoCsStepNow()      ? "outside every CS step" :
 		                                         nullptr;
 		if (why) {

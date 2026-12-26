@@ -13,12 +13,6 @@ namespace RenderGraph::Engine::Native
 	namespace
 	{
 		/**
-		 * @brief The size the engine's last resize asked for, width in the low word, once the set owns the back buffer. Zero before.
-		 * The engine reads its size from GetBuffer's description, which is kFRAMEBUFFER's adopted one, so the set writes this instead.
-		 */
-		std::atomic<std::uint64_t> g_engineExtent{ 0 };
-
-		/**
 		 * @brief Whether Discord's overlay is in the game, for the error when no swap chain can be made. Its capture can keep the
 		 * replaced swap chain alive, which still holds the window, and then the window takes no new one.
 		 */
@@ -518,14 +512,6 @@ namespace RenderGraph::Engine::Native
 
 		HRESULT SwapChainResizeBuffers(UINT a_count, UINT a_width, UINT a_height, DXGI_FORMAT a_format, UINT)
 		{
-			// The engine passes 0x0, which means the window's client area, as with DXGI.
-			UINT wantedWidth = a_width, wantedHeight = a_height;
-			if (!wantedWidth || !wantedHeight) {
-				RECT client{};
-				::GetClientRect(g_device->window, &client);
-				wantedWidth = (std::max)(static_cast<UINT>(client.right - client.left), 1u);
-				wantedHeight = (std::max)(static_cast<UINT>(client.bottom - client.top), 1u);
-			}
 			Streamline::GetSingleton()->TurnDLSSGOffBeforeSwapchainChange();
 			// The render thread only takes the new size. The submission thread resizes the swap chain after the queued presents.
 			NativeState::ResizeRequest request;
@@ -534,12 +520,8 @@ namespace RenderGraph::Engine::Native
 				std::lock_guard guard(g_device->presentLock);
 				result = g_device->Resize(a_count, a_width, a_height, a_format == DXGI_FORMAT_UNKNOWN ? DXGI_FORMAT_UNKNOWN : BackBufferFormat(a_format), request);
 			}
-			if (SUCCEEDED(result)) {
+			if (SUCCEEDED(result))
 				g_device->QueueSwapchainResize(request);
-				// The engine's size state follows the request; the swap chain follows on the submission thread.
-				if (g_device->setAdopted)
-					g_engineExtent.store(std::uint64_t(wantedWidth) | (std::uint64_t(wantedHeight) << 32), std::memory_order_release);
-			}
 			return result;
 		}
 
@@ -606,16 +588,6 @@ namespace RenderGraph::Engine::Native
 		// The engine's ResizeBuffers path at the size given: kept count and format.
 		if (FAILED(SwapChainResizeBuffers(0, a_width, a_height, DXGI_FORMAT_UNKNOWN, 0)))
 			RenderGraph::Fatal("native device", fmt::format("the swap chain could not take the window's size {}x{}", a_width, a_height));
-	}
-
-	bool EngineSwapChainExtent(std::uint32_t& a_width, std::uint32_t& a_height)
-	{
-		const std::uint64_t extent = g_engineExtent.load(std::memory_order_acquire);
-		if (!extent)
-			return false;
-		a_width = static_cast<std::uint32_t>(extent);
-		a_height = static_cast<std::uint32_t>(extent >> 32);
-		return true;
 	}
 
 	HRESULT Present(UINT a_syncInterval, UINT a_flags)

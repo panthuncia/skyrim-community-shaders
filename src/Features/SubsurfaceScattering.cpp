@@ -290,7 +290,7 @@ void SubsurfaceScattering::SetupResources()
 	SubsurfaceScatteringPasses::Get().Setup(texDesc);
 }
 
-void SubsurfaceScattering::DrawSSS()
+void SubsurfaceScattering::AfterDeferredPasses()
 {
 	SubsurfaceScatteringPasses::Get().AfterDeferredPasses();
 	validMaterials = false;
