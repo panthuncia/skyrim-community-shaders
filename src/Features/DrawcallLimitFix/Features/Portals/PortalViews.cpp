@@ -1,4 +1,4 @@
-// Portal and occluder programs for the main camera and the shadow lights, built on the render thread.
+// Portal and occluder programs for the main camera and the shadow lights, built on the game thread.
 // Each function names the engine function it ports (AE 1.6.1170). The arithmetic keeps the engine's grouping wherever it decides
 // a comparison, so results match bit for bit.
 
@@ -25,6 +25,7 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <Tracy/Tracy.hpp>
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <cfloat>
 #include <cmath>
@@ -1198,7 +1199,7 @@ namespace DCLF
 						else if (static_cast<std::size_t>(it - graphRooms) != i)
 							++moved;
 					}
-					static std::uint32_t changes = 0;  // render thread
+					static std::uint32_t changes = 0;  // game thread
 					if (++changes <= 16 || moved || removed)
 						logger::info("[DCLF] portals: graph {} rooms changed without a new graph ({} -> {}; {} moved, {} removed); room index rebuilt", graph,
 							roomList.size(), count, moved, removed);
@@ -1586,9 +1587,9 @@ namespace DCLF
 		}
 		// Encode runs from Build's exit guard and inside the light walk's swapped state, so it must not throw.
 		PortalModel::Encode(a_header, entries, a_words, [](const PortalModel::EncodeError& a_error) {
-			static std::uint64_t rejected = 0;  // render thread
-			if (std::has_single_bit(++rejected))
-				logger::error("[DCLF][structural-gap] portal program {} not lowered ({}); accepting its bounds. Occurrences: {}", a_error.program, a_error.what, rejected);
+			static std::atomic<std::uint64_t> rejected{ 0 };  // the game half and the render side both encode
+			if (const auto count = rejected.fetch_add(1, std::memory_order_relaxed) + 1; std::has_single_bit(count))
+				logger::error("[DCLF][structural-gap] portal program {} not lowered ({}); accepting its bounds. Occurrences: {}", a_error.program, a_error.what, count);
 		});
 	}
 
