@@ -58,8 +58,6 @@ def mesh_lines(capture, row):
 def head(capture):
     frame = need_mesh(capture)
     lines = [f"frame {frame['renderFrame']}, picture of it: {frame['screenshot']['file']}"]
-    if "testDamage" in frame:
-        lines.append(f"CS_DCLF_MESH_DAMAGE was set: {frame['testDamage']}")
     return lines
 
 
