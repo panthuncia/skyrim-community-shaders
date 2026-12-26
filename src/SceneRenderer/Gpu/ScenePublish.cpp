@@ -1330,20 +1330,11 @@ namespace SceneRenderer::ScenePublish
 			if (!object)
 				return;
 			const Engine::LiveReads::HookScope hook;
-			std::vector<RE::NiAVObject*> stack{ object };
-			while (!stack.empty()) {
-				auto* at = stack.back();
-				stack.pop_back();
-				if (auto* geometry = at->AsGeometry()) {
-					const auto* property = geometry->GetGeometryRuntimeData().shaderProperty.get();
-					if (!property)
-						continue;
+			Engine::ForEachLive(object, [](RE::NiAVObject& a_object, std::uint32_t) {
+				const auto* geometry = a_object.AsGeometry();
+				if (const auto* property = geometry ? geometry->GetGeometryRuntimeData().shaderProperty.get() : nullptr)
 					ValueLane::PublishFlags(*property);
-				} else if (auto* node = at->AsNode(); node && stack.size() < 4096)
-					for (const auto& child : Engine::Children(*node))
-						if (child)
-							stack.push_back(child.get());
-			}
+			});
 		}
 
 		/** @brief SWF_HOOK_PROCESS_QUEUED_LIGHTS' POST, once a drawn frame. */
