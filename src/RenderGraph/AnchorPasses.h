@@ -19,6 +19,7 @@ namespace org
 	class LatchBlock;
 	class RenderPass;
 	class Resource;
+	class VersionedBuffer;
 	class VersionedTexture;
 }
 
@@ -53,7 +54,7 @@ namespace RenderGraph::AnchorPasses
 
 	/** @brief One entry of a pass's push block, in the shader's resource list order (ShaderBindings.h).
 	*  Srv and Uav declare a texture or one mip. Published reads by id. Handle, Latch and Shared pass descriptor indices or offsets.
-	*  Constants passes a constant buffer view of the latch, for a CBUFFER entry (one word).
+	*  Constants passes a constant buffer view of the latch, for a CBUFFER entry (one word). ConstantBuffer passes one of a buffer.
 	*  Table passes the pass's handle table (Dispatch::table, Draw::table) as a LATCH entry: its buffer's index, then offset 0. */
 	struct Bind
 	{
@@ -69,6 +70,7 @@ namespace RenderGraph::AnchorPasses
 			Table,
 			ConstantTable,
 			Step,
+			ConstantBuffer,
 		};
 
 		Kind kind = Kind::Handle;
@@ -80,10 +82,11 @@ namespace RenderGraph::AnchorPasses
 		std::uint32_t variant = UINT32_MAX;
 		// A versioned twin's slot, declared in place of resource, so a resize is a new version.
 		std::shared_ptr<org::VersionedTexture> slot;
+		std::shared_ptr<org::VersionedBuffer> buffer;  // Srv: a versioned buffer's slot, in place of resource
 
 		static Bind Srv(const FrameAnchors::Texture& a_texture, std::uint32_t a_mip = kAllMips) { return Of(Kind::Srv, a_texture, a_mip); }
 		/** @brief An Srv of a texture array's whole-array view (Texture2DArrayFull), for a shader that declares Texture2DArray. */
-		static Bind SrvArray(const FrameAnchors::Texture& a_texture);
+		static Bind SrvArray(const FrameAnchors::Texture& a_texture, std::uint32_t a_mip = kAllMips);
 		static Bind Uav(const FrameAnchors::Texture& a_texture, std::uint32_t a_mip = kAllMips) { return Of(Kind::Uav, a_texture, a_mip); }
 		/** @brief A Uav of a texture array's or cube's whole-array view (Texture2DArrayFull), for a shader that declares RWTexture2DArray. */
 		static Bind UavArray(const FrameAnchors::Texture& a_texture, std::uint32_t a_mip = kAllMips);
@@ -97,6 +100,10 @@ namespace RenderGraph::AnchorPasses
 		/** @brief An Srv or Uav of a graph twin, its slot when versioned, else its graph resource. Versioned twins never use Graph(). */
 		static Bind Srv(const GraphResources::Resource& a_twin, std::uint32_t a_mip = kAllMips);
 		static Bind Uav(const GraphResources::Resource& a_twin, std::uint32_t a_mip = kAllMips);
+		/** @brief An Srv of a versioned buffer: each recording reads the version bound for it. */
+		static Bind SrvBuffer(std::shared_ptr<org::VersionedBuffer> a_buffer);
+		/** @brief A constant buffer view of a whole buffer, for a CBUFFER entry. */
+		static Bind ConstantBuffer(std::shared_ptr<org::Resource> a_buffer) { return { Kind::ConstantBuffer, std::move(a_buffer) }; }
 		static Bind Handle(std::uint32_t a_index) { return { Kind::Handle, nullptr, a_index }; }
 		static Bind Unused() { return Handle(0); }
 		static Bind Latch(std::uint32_t a_offset) { return { Kind::Latch, nullptr, a_offset }; }
@@ -134,6 +141,7 @@ namespace RenderGraph::AnchorPasses
 		std::vector<Bind> bindings;
 		FrameAnchors::Texture target;  // an import's slot, or any graph resource
 		std::uint32_t mip = kAllMips;
+		std::optional<std::uint32_t> slice;  // the one slice of an array target (its first mip)
 		// SV_Target1 and up (whole textures, the same load op): for a program with several targets.
 		std::vector<FrameAnchors::Texture> extraTargets;
 		// The render area: a part of the target, or with width and height 0 the whole target (or mip) of the version each
@@ -157,6 +165,9 @@ namespace RenderGraph::AnchorPasses
 		// Ungated draws: the vertex and instance counts (a gated draw takes them from RunGate::OpenDraw).
 		std::uint32_t vertexCount = 3;
 		std::uint32_t instanceCount = 1;
+		// The draw's four indirect words, at this offset of a buffer a GPU pass wrote. A gate entry then only says whether the run draws.
+		std::shared_ptr<org::Resource> arguments;
+		std::uint32_t argumentsOffset = 0;
 		// The handle table, read through the Bind::Table entry of bindings (see Dispatch::table).
 		std::vector<Bind> table;
 	};
@@ -170,6 +181,9 @@ namespace RenderGraph::AnchorPasses
 		std::array<std::uint32_t, 3> groups{ 1, 1, 1 };
 		std::optional<std::uint32_t> gate;       // the builder's run gate entry (its counts replace groups)
 		std::optional<std::uint32_t> latchArgs;  // three uints at this offset of the builder's latch (replace groups)
+		// The group counts, at this offset of a buffer a GPU pass wrote. A gate entry then only says whether the run dispatches.
+		std::shared_ptr<org::Resource> arguments;
+		std::uint32_t argumentsOffset = 0;
 		// How many dispatches the pass makes, with consecutive gate entries from gate and their number in Bind::Step. There is no barrier
 		// between them, so the GPU runs them side by side: they must not read or write what another of them writes.
 		std::uint32_t steps = 1;
@@ -210,6 +224,20 @@ namespace RenderGraph::AnchorPasses
 		std::optional<std::array<std::uint32_t, 4>> uintValue;  // set: a uint clear instead (integer formats)
 		std::optional<std::uint32_t> gate;                      // the builder's run gate entry
 	};
+
+	/** @brief A part of the run's latch region and the buffer it is copied to the start of. */
+	struct LatchPart
+	{
+		std::shared_ptr<org::Resource> target;
+		std::uint32_t offset = 0, bytes = 0;
+	};
+
+	/**
+	* @brief A pass that copies parts of the run's region of a_latch into buffers, which many readers read faster than the latch. With
+	* a_gate, runs that left its entry a_entry closed need no copy, though a kept recording may still make it.
+	*/
+	std::shared_ptr<org::RenderPass> MakeLatchCopy(std::vector<LatchPart> a_parts, std::shared_ptr<const org::LatchBlock> a_latch,
+		std::shared_ptr<const RunGate> a_gate = {}, std::uint32_t a_entry = 0);
 
 	/** @brief A graph twin as a handle, its slot when versioned, else its graph resource. */
 	FrameAnchors::Texture TextureOf(const GraphResources::Resource& a_twin);

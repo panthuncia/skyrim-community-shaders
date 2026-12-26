@@ -44,6 +44,7 @@ namespace org
 	class RenderGraph;
 	class RenderPass;
 	class Resource;
+	class VersionedBuffer;
 }
 
 namespace GraphResources
@@ -174,7 +175,10 @@ namespace PostChain
 		static Bind Srv(const FrameAnchors::Texture& a_texture) { return { Base::Srv(a_texture) }; }
 		static Bind Srv(const Image& a_image) { return { Base::Srv(a_image.graph, a_image.mip) }; }
 		/** @brief The whole-array view, for a shader that declares Texture2DArray. */
-		static Bind SrvArray(const Image& a_image) { return { Base::SrvArray(a_image.graph) }; }
+		static Bind SrvArray(const Image& a_image) { return { Base::SrvArray(a_image.graph, a_image.mip) }; }
+		static Bind UavArray(const Image& a_image) { return { Base::UavArray(a_image.graph, a_image.mip) }; }
+		static Bind SrvBuffer(const std::shared_ptr<org::VersionedBuffer>& a_buffer) { return { Base::SrvBuffer(a_buffer) }; }
+		static Bind ConstantBuffer(const std::shared_ptr<org::Resource>& a_buffer) { return { Base::ConstantBuffer(a_buffer) }; }
 		static Bind Uav(const FrameAnchors::Texture& a_texture) { return { Base::Uav(a_texture) }; }
 		static Bind Uav(const Image& a_image) { return { Base::Uav(a_image.graph, a_image.mip) }; }
 		/** @brief A kept twin: its slot when it is declared (versioned), so a new version needs no build. */
@@ -201,11 +205,16 @@ namespace PostChain
 		std::string name;  // the pass is "cs.pp.<effect>.<name>"
 		std::shared_ptr<const RasterProgram> program;
 		std::vector<Bind> bindings;
-		Image target;  // or one mip of it
+		Image target;                        // or one mip of it
+		std::optional<std::uint32_t> slice;  // the one slice of an array target
+		rhi::LoadOp load = rhi::LoadOp::Load;
 		// The default is the whole target, or its mip, of the version each preparation binds. kMAIN takes a new size before the chain
 		// is built for it, so a draw into it leaves this unset.
 		std::optional<RasterProgram::Viewport> viewport;
 		std::optional<GateEntry> gate;  // drawn only on frames Commit opens it, else on every frame the chain runs
+		// The draw's counts, from a buffer a GPU pass wrote. A kept recording draws them on closed frames too, so they are zero then.
+		std::shared_ptr<org::Resource> arguments;
+		std::uint32_t argumentsOffset = 0;
 	};
 
 	/**
@@ -218,6 +227,8 @@ namespace PostChain
 		std::vector<Bind> bindings;
 		std::array<std::uint32_t, 3> groups{ 1, 1, 1 };
 		std::optional<GateEntry> gate;
+		std::shared_ptr<org::Resource> arguments;  // the counts, as FullscreenDraw::arguments
+		std::uint32_t argumentsOffset = 0;
 	};
 
 	struct BuildState;
