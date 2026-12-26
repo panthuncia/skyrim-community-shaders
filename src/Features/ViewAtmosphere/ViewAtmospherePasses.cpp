@@ -80,52 +80,6 @@ namespace
 		return desc;
 	}
 
-	// Copies the start of the run's latch region into a buffer: the parameters into the published buffer. A run without them
-	// copies the zeros of no medium.
-	struct LatchCopyBindings
-	{
-		org::ResourceBindingToken buffer;
-	};
-
-	struct LatchCopyFrame
-	{
-		std::shared_ptr<const org::LatchBlock> latch;
-		std::uint32_t bytes = 0;
-	};
-
-	class LatchCopyPass final : public org::TypedRenderGraphPass<LatchCopyPass, LatchCopyFrame, LatchCopyBindings>
-	{
-	public:
-		LatchCopyPass(std::shared_ptr<org::Resource> a_buffer, std::shared_ptr<const org::LatchBlock> a_latch, std::uint32_t a_bytes) :
-			buffer(std::move(a_buffer)), latch(std::move(a_latch)), bytes(a_bytes) {}
-
-		LatchCopyBindings Declare(org::PassBuilder& a_builder)
-		{
-			a_builder.PreferQueue(org::QueueKind::Graphics);
-			return { a_builder.CopyDestination(buffer) };
-		}
-
-		void Revision(std::vector<std::uint64_t>& a_out) const
-		{
-			FrameAnchors::RevisionOf(a_out, latch.get());
-			a_out.push_back(bytes);
-		}
-
-		LatchCopyFrame Prepare(const LatchCopyBindings&, const org::PassPrepareContext&) const { return { latch, bytes }; }
-
-		static void Record(const LatchCopyBindings& a_bindings, const LatchCopyFrame& a_frame, org::PassRecordContext& a_recording)
-		{
-			const auto region = a_frame.latch->At(a_recording.Run());
-			a_recording.Commands().CopyBufferRegion(a_recording.Resolve(a_bindings.buffer).GetHandle(), 0, region.buffer->GetAPIResource().GetHandle(),
-				region.offset, a_frame.bytes);
-		}
-
-	private:
-		std::shared_ptr<org::Resource> buffer;
-		std::shared_ptr<const org::LatchBlock> latch;
-		std::uint32_t bytes = 0;
-	};
-
 	/** @brief The medium client's key: the shared volume's inputs while it is on. */
 	struct MediumKey
 	{
@@ -329,12 +283,12 @@ struct ViewAtmospherePasses::Impl
 		PublishedResources::Publish(*parameters);
 	}
 
-	/** @brief The medium's registration for a key: the parameters copy, and the shared volume's passes while it is on. */
+	/** @brief The medium's registration for a key: the parameters copy (the zeros of no medium on a run without one), and the shared volume's passes while it is on. */
 	bool MakeMediumClient(const MediumKey& a_key, FrameAnchors::ClientDesc& a_client)
 	{
 		RenderGraph::AnchorPasses::Builder builder(Anchor::Prepass, kMediumClientId, kPrepassOrder);
 		builder.Add("parameters", FrameAnchors::PassKind::Copy, [buffer = parameters->Graph(), latch = std::shared_ptr<const org::LatchBlock>(latch)] {
-			return std::make_shared<LatchCopyPass>(buffer, latch, kParametersBytes);
+			return RenderGraph::AnchorPasses::MakeLatchCopy({ { buffer, 0, kParametersBytes } }, latch);
 		});
 		RenderGraph::AnchorPasses::Builder volumeBuilder(Anchor::Prepass, kMediumClientId, kVolumeOrder, volume.Latch(), volume.Gate());
 		std::shared_ptr<GraphResources::Texture2D> depthPyramid;

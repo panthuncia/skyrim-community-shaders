@@ -5,6 +5,7 @@
 
 #include "Features/LightLimitFix.h"
 #include "Globals.h"
+#include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
@@ -323,65 +324,20 @@ namespace
 		std::shared_ptr<org::VersionedTexture> cache;
 	};
 
-	// Into the buffer pixel shaders read at t102.
-	struct DataBindings
-	{
-		org::ResourceBindingToken data;
-	};
-
-	struct DataFrame
-	{
-		std::shared_ptr<const org::LatchBlock> latch;
-		std::uint32_t bytes = 0;
-	};
-
-	class ShadowDataPass final : public org::TypedRenderGraphPass<ShadowDataPass, DataFrame, DataBindings>
-	{
-	public:
-		// The whole capacity moves every run, so the pass does not follow the slot count.
-		explicit ShadowDataPass(const LocalShadowShared& a_shared) :
-			latch(a_shared.latch), data(a_shared.data->Graph()), bytes(a_shared.capacity * a_shared.dataStride) {}
-
-		DataBindings Declare(org::PassBuilder& a_builder)
-		{
-			a_builder.PreferQueue(org::QueueKind::Graphics);
-			return { a_builder.CopyDestination(data) };
-		}
-
-		void Revision(std::vector<std::uint64_t>& a_out) const
-		{
-			FrameAnchors::RevisionOf(a_out, latch.get());
-			a_out.push_back(bytes);
-		}
-
-		DataFrame Prepare(const DataBindings&, const org::PassPrepareContext&) const { return { latch, bytes }; }
-
-		static void Record(const DataBindings& a_bindings, const DataFrame& a_frame, org::PassRecordContext& a_recording)
-		{
-			if (!a_frame.latch || !a_frame.bytes)
-				return;
-			const auto region = a_frame.latch->At(a_recording.Run());
-			a_recording.Commands().CopyBufferRegion(a_recording.Resolve(a_bindings.data).GetHandle(), 0,
-				region.buffer->GetAPIResource().GetHandle(), region.offset + kDataOffset, a_frame.bytes);
-		}
-
-	private:
-		std::shared_ptr<const org::LatchBlock> latch;
-		std::shared_ptr<org::Resource> data;
-		std::uint32_t bytes = 0;
-	};
-
 	/** @brief The registration while the cache is on: the copies of a_cache, at the start of the revision that adopts it. */
 	void MakeLocalShadowClient(const LocalShadowClientKey& a_key, const std::shared_ptr<LocalShadowShared>& a_shared, const std::shared_ptr<const LocalShadowCache>& a_cache,
 		FrameAnchors::ClientDesc& a_client)
 	{
 		a_client.id = kClientId;
-		// The slots' data first. The copy does not depend on it.
+		// The slots' data first, into the buffer pixel shaders read at t102. The copy does not depend on it. The whole capacity
+		// moves every run, so the pass does not follow the slot count.
 		a_client.passes.push_back({ .name = "cs.llf.local-shadow-data",
 			.anchor = FrameAnchors::Anchor::EarlyPrepass,
 			.order = 100,
 			.kind = FrameAnchors::PassKind::Copy,
-			.make = [a_shared]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<ShadowDataPass>(*a_shared); } });
+			.make = [a_shared] {
+				return RenderGraph::AnchorPasses::MakeLatchCopy({ { a_shared->data->Graph(), kDataOffset, a_shared->capacity * a_shared->dataStride } }, a_shared->latch);
+			} });
 		a_client.passes.push_back({ .name = "cs.llf.local-shadow-copy",
 			.anchor = FrameAnchors::Anchor::EarlyPrepass,
 			.order = 101,

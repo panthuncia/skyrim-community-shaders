@@ -4,6 +4,7 @@
 #include "LightCulling.h"
 
 #include "Globals.h"
+#include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
@@ -185,53 +186,6 @@ namespace
 		return org::ResourceResolverAndRange(*a_buffer->BufferVersions());
 	}
 
-	// Moves the lights from the latch into the lights buffer, which the culling and the draws read.
-	struct LatchCopyBindings
-	{
-		org::ResourceBindingToken lights;
-	};
-
-	struct LatchCopyFrame
-	{
-		std::shared_ptr<const org::LatchBlock> latch;
-		uint32_t bytes = 0;
-	};
-
-	class LatchLightsPass final : public org::TypedRenderGraphPass<LatchLightsPass, LatchCopyFrame, LatchCopyBindings>
-	{
-	public:
-		explicit LatchLightsPass(std::shared_ptr<Resources> a_resources) :
-			resources(std::move(a_resources)) {}
-
-		LatchCopyBindings Declare(org::PassBuilder& a_builder)
-		{
-			a_builder.PreferQueue(org::QueueKind::Graphics);
-			return { a_builder.CopyDestination(resources->lights->Graph()) };
-		}
-
-		void Revision(std::vector<uint64_t>& a_out) const
-		{
-			a_out.push_back(resources->lightBytes);
-		}
-
-		LatchCopyFrame Prepare(const LatchCopyBindings&, const org::PassPrepareContext&) const
-		{
-			return { resources->latch, resources->lightBytes };
-		}
-
-		static void Record(const LatchCopyBindings& a_bindings, const LatchCopyFrame& a_frame, org::PassRecordContext& a_recording)
-		{
-			if (!a_frame.latch || !a_frame.bytes)
-				return;
-			const auto region = a_frame.latch->At(a_recording.Run());
-			a_recording.Commands().CopyBufferRegion(a_recording.Resolve(a_bindings.lights).GetHandle(), 0,
-				region.buffer->GetAPIResource().GetHandle(), region.offset + kLatchLightsOffset, a_frame.bytes);
-		}
-
-	private:
-		std::shared_ptr<Resources> resources;
-	};
-
 	// 64 clusters a group. Also resets the culling counter.
 	struct BuildBindings
 	{
@@ -353,7 +307,9 @@ namespace
 			.anchor = FrameAnchors::Anchor::Prepass,
 			.order = -300,
 			.kind = FrameAnchors::PassKind::Copy,
-			.make = [a_resources]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<LatchLightsPass>(a_resources); } });
+			.make = [a_resources] {
+				return RenderGraph::AnchorPasses::MakeLatchCopy({ { a_resources->lights->Graph(), kLatchLightsOffset, a_resources->lightBytes } }, a_resources->latch);
+			} });
 		a_client.passes.push_back({ .name = "cs.llf.build-clusters",
 			.anchor = FrameAnchors::Anchor::Prepass,
 			.order = -299,

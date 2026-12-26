@@ -481,45 +481,6 @@ namespace
 		Step step;
 	};
 
-	// The sun's shadow light data, from the latch. On a run without the fog's frame it copies zeros nobody reads.
-	struct UploadBindings
-	{
-		org::ResourceBindingToken buffer;
-	};
-
-	struct UploadFrame
-	{
-		std::shared_ptr<const FogState> state;
-	};
-
-	class UploadPass final : public org::TypedRenderGraphPass<UploadPass, UploadFrame, UploadBindings>
-	{
-	public:
-		explicit UploadPass(std::shared_ptr<const FogState> a_state) :
-			state(std::move(a_state)) {}
-
-		UploadBindings Declare(org::PassBuilder& a_builder)
-		{
-			a_builder.PreferQueue(org::QueueKind::Graphics);
-			return { a_builder.CopyDestination(state->textures->directionalShadowLights->Graph()) };
-		}
-
-		void Revision(std::vector<std::uint64_t>& a_out) const { FrameAnchors::RevisionOf(a_out, state.get()); }
-
-		UploadFrame Prepare(const UploadBindings&, const org::PassPrepareContext&) const { return { state }; }
-
-		static void Record(const UploadBindings& a_bindings, const UploadFrame& a_frame, org::PassRecordContext& a_recording)
-		{
-			const auto region = a_frame.state->fixed->latch->At(a_recording.Run());
-			a_recording.Commands().CopyBufferRegion(a_recording.Resolve(a_bindings.buffer).GetHandle(), 0,
-				region.buffer->GetAPIResource().GetHandle(), region.offset + offsetof(LatchData, directionalShadow),
-				sizeof(Deferred::DirectionalShadowLightData));
-		}
-
-	private:
-		std::shared_ptr<const FogState> state;
-	};
-
 	// Copies into the histories. On a run without the fog's frame the history is never read, since
 	// the next graph frame is not consecutive. Each copy takes the whole version it resolves, so a resize needs no new pass.
 	struct HistoryBindings
@@ -1038,7 +999,11 @@ struct ExponentialHeightFogPasses::Impl
 		const auto add = [&](std::string_view a_name, FrameAnchors::PassKind a_kind, std::function<std::shared_ptr<org::RenderPass>()> a_make) {
 			passes.Add(a_name, a_kind, std::move(a_make));
 		};
-		add("upload", FrameAnchors::PassKind::Copy, [shared] { return std::make_shared<UploadPass>(shared); });
+		// The sun's shadow light data. On a run without the fog's frame it copies zeros nobody reads.
+		add("upload", FrameAnchors::PassKind::Copy, [shared] {
+			return RenderGraph::AnchorPasses::MakeLatchCopy(
+				{ { shared->textures->directionalShadowLights->Graph(), offsetof(LatchData, directionalShadow), sizeof(Deferred::DirectionalShadowLightData) } }, shared->fixed->latch);
+		});
 		const auto& observedShape = a_shape.observed;
 		if (observedShape.temporal && ExponentialHeightFogPasses::Debug() == 9)
 			AddClears(passes, shared);

@@ -137,45 +137,6 @@ namespace
 		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
 		return desc;
 	}
-
-	// Copies the run's parameters from the latch into the published buffer. A run without the medium copies the zeros of no medium.
-	struct ParametersBindings
-	{
-		org::ResourceBindingToken buffer;
-	};
-
-	struct ParametersFrame
-	{
-		std::shared_ptr<const org::LatchBlock> latch;
-	};
-
-	class ParametersPass final : public org::TypedRenderGraphPass<ParametersPass, ParametersFrame, ParametersBindings>
-	{
-	public:
-		ParametersPass(std::shared_ptr<org::Resource> a_buffer, std::shared_ptr<const org::LatchBlock> a_latch) :
-			buffer(std::move(a_buffer)), latch(std::move(a_latch)) {}
-
-		ParametersBindings Declare(org::PassBuilder& a_builder)
-		{
-			a_builder.PreferQueue(org::QueueKind::Graphics);
-			return { a_builder.CopyDestination(buffer) };
-		}
-
-		void Revision(std::vector<std::uint64_t>& a_out) const { FrameAnchors::RevisionOf(a_out, latch.get()); }
-
-		ParametersFrame Prepare(const ParametersBindings&, const org::PassPrepareContext&) const { return { latch }; }
-
-		static void Record(const ParametersBindings& a_bindings, const ParametersFrame& a_frame, org::PassRecordContext& a_recording)
-		{
-			const auto region = a_frame.latch->At(a_recording.Run());
-			a_recording.Commands().CopyBufferRegion(a_recording.Resolve(a_bindings.buffer).GetHandle(), 0, region.buffer->GetAPIResource().GetHandle(),
-				region.offset, kParametersBytes);
-		}
-
-	private:
-		std::shared_ptr<org::Resource> buffer;
-		std::shared_ptr<const org::LatchBlock> latch;
-	};
 }
 
 struct ViewAtmosphereReflection::Impl
@@ -349,8 +310,9 @@ struct ViewAtmosphereReflection::Impl
 		mediumBindings.push_back(Bind::Uav(*transmittance));
 
 		AnchorPasses::Builder builder(Anchor::ReflectionsPrepass, kClientId, kOrder, {}, gate);
+		// A run without the medium copies the zeros of no medium.
 		builder.Add("parameters", FrameAnchors::PassKind::Copy, [buffer = parameters->Graph(), latch = std::shared_ptr<const org::LatchBlock>(latch)] {
-			return std::make_shared<ParametersPass>(buffer, latch);
+			return AnchorPasses::MakeLatchCopy({ { buffer, 0, kParametersBytes } }, latch);
 		});
 		builder.Add(AnchorPasses::ClearOf("sky-sh.clear", *skySH, {}, kClearEntry));
 		builder.Add(AnchorPasses::Dispatch{ .name = "sky-sh", .program = skyProgram.Get(), .bindings = std::move(skyBindings), .gate = kSkyEntry });
