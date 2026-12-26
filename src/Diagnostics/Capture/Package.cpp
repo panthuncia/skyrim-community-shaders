@@ -186,7 +186,7 @@ namespace Diagnostics::Capture
 				Note(std::string(section), std::format("left out: with its {} bytes the section is over its limit of {}", a_bytes.size(), limit));
 				return false;
 			}
-			const bool ok = WriteFile(session.Dir() / std::filesystem::path(a_file), a_bytes);
+			const bool ok = WriteFile(session.Dir() / std::filesystem::path(std::u8string(a_file.begin(), a_file.end())), a_bytes);
 			if (ok)
 				written += a_bytes.size();
 			Note(std::string(section), ok ? "ok" : "failed: could not write the file");

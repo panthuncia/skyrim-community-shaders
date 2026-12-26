@@ -98,7 +98,7 @@ namespace HangWatchdog
 			std::vector<std::filesystem::directory_entry> reports;
 			std::error_code error;
 			for (const auto& entry : std::filesystem::directory_iterator(a_dir, error))
-				if (entry.is_regular_file() && entry.path().filename().string().starts_with("CommunityShaders-Hang-"))
+				if (entry.is_regular_file() && entry.path().filename().native().starts_with(L"CommunityShaders-Hang-"))
 					reports.push_back(entry);
 			std::ranges::sort(reports, [](const auto& a, const auto& b) { return a.path().filename() > b.path().filename(); });
 			// Two files a report: the .dmp and the .txt.

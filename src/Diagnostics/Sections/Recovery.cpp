@@ -4,6 +4,7 @@
 
 #include "Diagnostics/Capture/Capture.h"
 #include "RenderGraph/Async/Lanes.h"
+#include "Utils/FileSystem.h"
 
 #include <algorithm>
 #include <array>
@@ -16,6 +17,7 @@ namespace Diagnostics::Sections::Recovery
 	namespace
 	{
 		namespace fs = std::filesystem;
+		using Util::PathHelpers::ToUtf8;
 
 		constexpr std::string_view kNote = "CommunityShaders.session", kRecord = "CommunityShaders-LastSession.json", kLast = "-Last.log";
 		constexpr std::uint64_t kLargestDump = 256ull << 20;
@@ -125,7 +127,7 @@ namespace Diagnostics::Sections::Recovery
 			std::vector<fs::path> logs;
 			std::error_code error;
 			for (const auto& entry : fs::directory_iterator(root, error))
-				if (IsLog(Lower(entry.path().filename().string())))
+				if (IsLog(Lower(ToUtf8(entry.path().filename()))))
 					logs.push_back(entry.path());
 			for (const auto& log : logs)
 				fs::rename(log, log.parent_path() / log.stem().concat(kLast), error);
@@ -136,7 +138,7 @@ namespace Diagnostics::Sections::Recovery
 			std::error_code error;
 			std::vector<fs::path> logs;
 			for (const auto& entry : fs::directory_iterator(root, error))
-				if (entry.path().filename().string().ends_with(kLast))
+				if (entry.path().filename().native().ends_with(L"-Last.log"))
 					logs.push_back(entry.path());
 			for (const auto& log : logs)
 				fs::remove(log, error);
@@ -159,7 +161,7 @@ namespace Diagnostics::Sections::Recovery
 			std::error_code error;
 			for (const auto& entry : fs::directory_iterator(root, error)) {
 				const auto& path = entry.path();
-				const auto name = path.filename().string();
+				const auto name = ToUtf8(path.filename());
 				if (entry.is_directory(error)) {
 					if (!name.starts_with("CS-Capture-"))
 						continue;
@@ -208,7 +210,7 @@ namespace Diagnostics::Sections::Recovery
 
 		void CopyIn(Capture::Writer& a_writer, const fs::path& a_from, const std::string& a_to)
 		{
-			auto extension = Lower(a_from.extension().string());
+			auto extension = Lower(ToUtf8(a_from.extension()));
 			if (extension == ".log" || extension == ".txt" || extension == ".json") {
 				if (auto text = ReadClipped(a_from))
 					a_writer.Text(a_to, std::move(*text));
@@ -221,7 +223,7 @@ namespace Diagnostics::Sections::Recovery
 				a_writer.Note(a_to, fmt::format("left out: it has {} bytes", size));
 				return;
 			}
-			const auto to = a_writer.Folder() / a_to;
+			const auto to = a_writer.Folder() / Util::PathHelpers::FromUtf8(a_to);
 			fs::create_directories(to.parent_path(), error);
 			fs::copy_file(a_from, to, fs::copy_options::overwrite_existing, error);
 			a_writer.Note(a_to, error ? "failed: " + error.message() : "ok");
@@ -232,22 +234,22 @@ namespace Diagnostics::Sections::Recovery
 		{
 			nlohmann::ordered_json files = nlohmann::ordered_json::array();
 			for (const auto& log : a_found.logs)
-				CopyIn(a_writer, log, "logs/" + log.filename().string());
+				CopyIn(a_writer, log, "logs/" + ToUtf8(log.filename()));
 			for (const auto& name : { "CommunityShaders-DCLF.ini", "CommunityShaders.env" })
 				if (std::error_code error; fs::exists(root / name, error))
 					if (auto text = ReadClipped(root / name))
 						a_writer.Text("logs/" + std::string(name), std::move(*text));
 			for (const auto& [path, kind] : a_found.files) {
-				CopyIn(a_writer, path, "faults/" + path.filename().string());
-				files.push_back({ { "file", path.filename().string() }, { "of", NameOf(kind) } });
+				CopyIn(a_writer, path, "faults/" + ToUtf8(path.filename()));
+				files.push_back({ { "file", ToUtf8(path.filename()) }, { "of", NameOf(kind) } });
 			}
 			for (const auto& folder : a_found.cutOff) {
 				if (a_writer.Cancelled())
 					return;
-				const auto name = "cut-off/" + folder.filename().string();
+				const auto name = "cut-off/" + ToUtf8(folder.filename());
 				std::error_code error;
 				fs::create_directories(a_writer.Folder() / "cut-off", error);
-				fs::rename(folder, a_writer.Folder() / name, error);
+				fs::rename(folder, a_writer.Folder() / "cut-off" / folder.filename(), error);
 				a_writer.Note(name, error ? "failed: " + error.message() : "ok, as far as it was written");
 			}
 			a_writer.Manifest("recovered", { { "end", NameOf(a_found.end) }, { "started", TimeText(a_found.started) }, { "foundAt", TimeText(a_found.ended) }, { "faults", std::move(files) } });
