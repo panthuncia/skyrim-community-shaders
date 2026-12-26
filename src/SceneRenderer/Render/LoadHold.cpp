@@ -9,6 +9,7 @@
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/OneShot.h"
 #include "RenderGraph/Frame/PostChain.h"
+#include "RenderGraph/Frame/Revision.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
@@ -151,7 +152,7 @@ namespace SceneRenderer::LoadHold
 			std::uint32_t claimsFrame = 0;
 			bool heldThisFrame = false, lagThisFrame = false;
 			// Frames each condition was unmet, and by reason the most objects that waited and the frames any did.
-			std::uint32_t waitedPublication = 0, waitedObjects = 0, waitedClaims = 0, waitedFamilies = 0, waitedLags = 0, waitedViews = 0, waitedMissing = 0, waitedPrecompile = 0, waitedWindowCasters = 0;
+			std::uint32_t waitedPublication = 0, waitedObjects = 0, waitedClaims = 0, waitedFamilies = 0, waitedLags = 0, waitedViews = 0, waitedMissing = 0, waitedPrecompile = 0, waitedWindowCasters = 0, waitedRevision = 0;
 			// The geometries in the world that the adopted scene does not hold (SceneCoverage): the most, and the last comparison.
 			std::uint32_t peakMissing = 0;
 			SceneCoverage::Result coverage;
@@ -160,6 +161,7 @@ namespace SceneRenderer::LoadHold
 			std::uint32_t startupKeys = 0;  // so does a listed key the startup step finished
 			std::uint64_t baseWindows = 0;  // so does any finished base window
 			std::uint64_t installed = 0;    // so does a newly installed publication, while none is the load's
+			std::uint64_t variables = 0;    // the frame variables' change serial a map's opening waits to be adopted, 0 until the rest settled
 			bool closingLogged = false;
 			// Nearby actors the engine has not given 3D yet, at the hold's first world frame and at its release (~0u: not counted).
 			std::uint32_t actorsWithout3DFirst = ~0u, actorsWithout3DLast = ~0u;
@@ -303,9 +305,9 @@ namespace SceneRenderer::LoadHold
 					peaks += fmt::format("{}{} {} in {} frames", peaks.empty() ? "" : ", ", kSetWaitReasonNames[why], hold.peakWaiting[why], hold.waitedReasons[why]);
 			return fmt::format(
 				"the load's publication {} frames, waiting objects {} frames (at most: {}), claims changing {} frames, draw families {} frames, a "
-				"family's programs or textures {} frames, a view not covered {} frames, geometries not in the scene yet {} frames (at most {}), the startup pipeline step {} frames, window-clip casters {} frames",
+				"family's programs or textures {} frames, a view not covered {} frames, geometries not in the scene yet {} frames (at most {}), the startup pipeline step {} frames, window-clip casters {} frames, the map's frame revision {} frames",
 				hold.waitedPublication, hold.waitedObjects, peaks.empty() ? "none" : peaks, hold.waitedClaims, hold.waitedFamilies, hold.waitedLags, hold.waitedViews,
-				hold.waitedMissing, hold.peakMissing, hold.waitedPrecompile, hold.waitedWindowCasters);
+				hold.waitedMissing, hold.peakMissing, hold.waitedPrecompile, hold.waitedWindowCasters, hold.waitedRevision);
 		}
 
 		/** @brief A geometry the scene does not hold, for the logs. */
@@ -386,6 +388,22 @@ namespace SceneRenderer::LoadHold
 			logger::warn("[DCLF] load hold: texture requests not answered: {}", DCLF::GpuTextures::Get().DescribeWaiting(8));
 		}
 
+		/**
+		 * @brief Render thread, once all else settled. Whether a revision the map's opening asked for is still to be adopted. The map of
+		 * an interior shows the sky and its atmosphere, whose passes join with a revision. The local map keeps one picture of the
+		 * world, so what joins after the hold is never in it. The changes made until now are waited for, not later ones.
+		 */
+		bool MapRevisionPending()
+		{
+			const auto& snapshot = Snapshot::Current();
+			if (!hold.begun.reentry || !snapshot || !snapshot->menus.map)
+				return false;
+			const auto mark = ::RenderGraph::Frame::Revision::Mark();
+			if (!hold.variables)
+				hold.variables = mark.takenVariables;
+			return mark.running && mark.adoptedVariables < hold.variables;
+		}
+
 		/** @brief Render thread. Whether one world frame of a hold is settled. a_familyPrograms: a draw family's program is still building. */
 		bool Settled(std::uint32_t& a_waits, bool a_familyPrograms)
 		{
@@ -434,7 +452,12 @@ namespace SceneRenderer::LoadHold
 				if (const auto sequence = publication ? publication->sequence : 0u; sequence != std::exchange(hold.installed, sequence))
 					hold.progress = std::chrono::steady_clock::now();
 			}
-			return compared && !missing;
+			if (!compared || missing)
+				return false;
+			const bool revision = MapRevisionPending();
+			a_waits += revision ? 1u : 0u;
+			hold.waitedRevision += revision ? 1u : 0u;
+			return !revision;
 		}
 	}
 
@@ -629,13 +652,13 @@ namespace SceneRenderer::LoadHold
 			logger::info(
 				"[DCLF] load hold: still held after {:.0f} ms: {} game updates counted; frames skipped: scene repeated {}, no snapshot {}, render "
 				"repeat {}, sub-step {}, other load epoch {} (hold's {}, last seen {}); waits {} (best {}), {:.0f} ms since progress{}; unmet: "
-				"publication {}, objects {}, claims {}, families {}, views {}, not in the scene {}, precompile {}, window-clip casters {}; the snapshot "
+				"publication {}, objects {}, claims {}, families {}, views {}, not in the scene {}, precompile {}, window-clip casters {}, frame revision {}; the snapshot "
 				"builder waits for {}",
 				MillisecondsSince(hold.begun.since), hold.frames, hold.skippedScene, hold.skippedSnapshot, hold.skippedRepeat, hold.skippedSub,
 				hold.skippedEpoch, hold.begun.loadEpoch, hold.lastEpochSeen, a_waits == ~0u ? std::string("none") : std::to_string(a_waits),
 				hold.best == ~0u ? std::string("none") : std::to_string(hold.best), MillisecondsSince(hold.progress),
 				a_compiling ? ", compiling" : "", hold.waitedPublication, hold.waitedObjects, hold.waitedClaims, hold.waitedFamilies,
-				hold.waitedViews, hold.waitedMissing, hold.waitedPrecompile, hold.waitedWindowCasters, IndirectDraws::Get().DescribeBuilderWait());
+				hold.waitedViews, hold.waitedMissing, hold.waitedPrecompile, hold.waitedWindowCasters, hold.waitedRevision, IndirectDraws::Get().DescribeBuilderWait());
 		}
 
 		void LogHoldStatus(bool a_compiling) { LogHoldStatus(a_compiling, ~0u); }
