@@ -40,19 +40,10 @@
 #define OPTIMIZE_ENDPOINTS 1
 #define LUMINANCE_WEIGHTS 1
 
-// A per-component choice by a vector condition: HLSL 2021 (DXC) takes one only through select,
-// FXC's ternary is per component.
-#if __HLSL_VERSION >= 2021
-#	define BC6H_SELECT(c, a, b) select(c, a, b)
-#else
-#	define BC6H_SELECT(c, a, b) ((c) ? (a) : (b))
-#endif
-
 static const float HALF_MAX = 65504.0f;
 static const uint PATTERN_NUM = 32;
 
-// Dual-target (Common/OrgResources.hlsli). The mip's constants are a PUSH struct: under ORG pushed
-// with each mip's dispatch, under D3D11 the cbuffer at b0.
+// The mip's constants are a PUSH struct: pushed with each mip's dispatch.
 #include "Common/OrgResources.hlsli"
 
 struct BC6HEncodeConstants
@@ -195,8 +186,8 @@ void InsetColorBBoxP1(float3 texels[16], inout float3 blockMin, inout float3 blo
 	float3 refinedBlockMax = blockMin;
 
 	for (uint i = 0; i < 16; ++i) {
-		refinedBlockMin = min(refinedBlockMin, BC6H_SELECT(texels[i] == blockMin, refinedBlockMin, texels[i]));
-		refinedBlockMax = max(refinedBlockMax, BC6H_SELECT(texels[i] == blockMax, refinedBlockMax, texels[i]));
+		refinedBlockMin = min(refinedBlockMin, select(texels[i] == blockMin, refinedBlockMin, texels[i]));
+		refinedBlockMax = max(refinedBlockMax, select(texels[i] == blockMax, refinedBlockMax, texels[i]));
 	}
 
 	float3 logRefinedBlockMax = log2(refinedBlockMax + 1.0f);

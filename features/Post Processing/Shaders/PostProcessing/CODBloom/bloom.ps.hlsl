@@ -12,9 +12,8 @@
 /// upsample returns CurrentMipMult in alpha and blends with DestBlend =
 /// SRC_ALPHA instead, with alpha not written.
 
-// Dual-target (Common/OrgResources.hlsli). D3D11 binds the registers below (CODBloom::BloomCB at b1). The ORG chain
-// (ORG/ORGCODBloom.cpp) gives heap handles in the push block and each pass's constants from its latch. The thresholds
-// read the scene pre-exposure from SharedData, so the push block comes before the headers that declare it.
+// The chain (ORG/ORGCODBloom.cpp) gives heap handles in the push block and each pass's constants from its latch. The
+// thresholds read the scene pre-exposure from SharedData, so the push block comes before the headers that declare it.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"
 
@@ -41,21 +40,14 @@ ORG_PUSH_BLOCK(BLOOM_RESOURCES(ORG_HANDLE))
 
 BLOOM_RESOURCES(ORG_RESOURCE)
 
-// A per-component or of bool vectors: HLSL 2021 (DXC) takes one only through or, FXC's || is per component.
-#if __HLSL_VERSION >= 2021
-#	define BLOOM_OR(a, b) or (a, b)
-#else
-#	define BLOOM_OR(a, b) ((a) || (b))
-#endif
-
 bool3 IsNaN(float3 x)
 {
-	return !BLOOM_OR(BLOOM_OR(x < 0.f, x > 0.f), x == 0.f);
+	return !or (or (x < 0.f, x > 0.f), x == 0.f);
 }
 
 float3 Sanitise(float3 v)
 {
-	bool3 err = BLOOM_OR(IsNaN(v), (v < 0));
+	bool3 err = or (IsNaN(v), (v < 0));
 	v.x = err.x ? 0 : v.x;
 	v.y = err.y ? 0 : v.y;
 	v.z = err.z ? 0 : v.z;

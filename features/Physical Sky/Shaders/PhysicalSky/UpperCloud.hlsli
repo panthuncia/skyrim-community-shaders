@@ -188,7 +188,7 @@ VolumetricCloudResult RenderUpperCloudRay(float3 direction, float3 eye, float sc
 	const float2 steps = float2(MiddleViewStepSize(direction, origin, segments.nearSegment), MiddleViewStepSize(direction, origin, segments.farSegment));
 	const float2 counts = ceil(max(float2(segments.nearSegment.y - segments.nearSegment.x, segments.farSegment.y - segments.farSegment.x), 0.0) / steps);
 	const float2 indices = floor(raySegment * (counts.x + counts.y));
-	const float2 mapped = CLOUD_SELECT(indices <= counts.x, min(segments.nearSegment.xx + indices * steps.x, segments.nearSegment.yy),
+	const float2 mapped = select(indices <= counts.x, min(segments.nearSegment.xx + indices * steps.x, segments.nearSegment.yy),
 		min(segments.farSegment.xx + (indices - counts.x) * steps.y, segments.farSegment.yy));
 	raySegment = float2(raySegment.x == 0.0 ? 0.0 : mapped.x, raySegment.y == 1.0 ? 1e30 : mapped.y);
 	if (sheetDistance < raySegment.x || sheetDistance >= raySegment.y)

@@ -95,7 +95,6 @@ SamplerState GrassWrapSampler()
 #if defined(SKYLIGHTING)
 #	define SKYLIGHTING_PROBE_REGISTER t50
 #	define SKYLIGHTING_COVERAGE_REGISTER t51
-#	define SKYLIGHTING_ZENITH_REGISTER t52
 #	define SKYLIGHTING_SHADOW_VIS
 #	define SKYLIGHTING_LINEAR_WRAP_SAMPLER GrassWrapSampler()
 #	include "Skylighting/Skylighting.hlsli"

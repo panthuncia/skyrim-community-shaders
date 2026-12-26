@@ -1,9 +1,8 @@
 #include "Common/OrgResources.hlsli"
 #include "PostProcessing/PhysicalLensImaging/aperture.hlsli"
-// Direct-path optical table generation. Cost depends on table samples, not
-// screen resolution. CPU double-precision reference: PhysicalLensModel.h.
-// Dual-target (Common/OrgResources.hlsli). D3D11 keeps both cbuffers. On ORG they are constant buffers the effect copies
-// from its latch (ORG/ORGPhysicalLens.cpp), and the bare field names are macros onto them, so the code reads the same.
+// Direct-path optical table generation. Cost depends on table samples, not screen resolution. CPU double-precision
+// reference: PhysicalLensModel.h. The parameters are constant buffers the effect copies from its latch
+// (ORG/ORGPhysicalLens.cpp), and the bare field names are macros onto them.
 struct Surface
 {
 	float4 Geometry;  // z, radius, clear semi-diameter, stop
@@ -233,11 +232,6 @@ RayOutput Trace(RayInput ray, bool wave = false, float apertureMargin = 0)
 		hit.Direction.w = wavePath.x;
 	}
 	return hit;
-}
-
-[numthreads(64, 1, 1)] void TraceSamples(uint3 id : SV_DispatchThreadID) {
-	if (id.x < RayCount)
-		OutputRays[id.x] = Trace(InputRays[id.x]);
 }
 
 groupshared float4 CameraSums[64];

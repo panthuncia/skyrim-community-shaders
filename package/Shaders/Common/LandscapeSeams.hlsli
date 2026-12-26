@@ -84,17 +84,11 @@ namespace LandscapeSeams
 	{
 		return min(Descriptor(0), Descriptor(1)) != 0u;
 	}
-#elif defined(LIGHTING_ORG)
+#else
 	/** @brief Never: the ORG menu scenes' Lighting build (the local map's land) binds none of the seam resources. */
 	bool IsActive()
 	{
 		return false;
-	}
-#else
-	/** @brief True when this draw's pass carries the seams descriptor bit (LandscapeSeamsFix sets it on blended quads). */
-	bool IsActive()
-	{
-		return (Permutation::PixelShaderDescriptor & Permutation::LightingFlags::LandscapeSeams) != 0;
 	}
 #endif
 

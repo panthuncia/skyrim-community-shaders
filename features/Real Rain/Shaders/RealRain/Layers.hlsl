@@ -4,7 +4,7 @@
 // SHELL_FIELDS first draws, at quarter resolution, what each pixel's shells take only from its view direction and which
 // changes over tens of metres: the fog and atmosphere in front of each shell and the far shell's gust, for the whole
 // stretch and, where the scene cuts it short, for stretches ending at evenly spaced distances.
-// On the render graph the fields are a dispatch (CSHADER), and the shells have no depth attachment: they test the depth they read.
+// The fields are a dispatch (CSHADER). The shells have no depth attachment: they test the depth they read.
 
 #include "RealRain/RainOrg.hlsli"
 #ifdef SHELL_FIELDS
@@ -28,10 +28,8 @@
 		X(SRV, Texture2D<float4>, TexDropSkyLight, 7)                  \
 		X(SRV, Texture2D<float>, TexZenithDepth, 8)
 #endif
-#if defined(RAIN_ORG)
 ORG_PUSH_BLOCK(RAIN_LAYERS_RESOURCES(ORG_HANDLE))
 RAIN_ORG_HEADER_RESOURCES
-#endif
 
 #include "Common/ColorManagement.hlsli"
 #include "Common/FrameBuffer.hlsli"
@@ -107,58 +105,15 @@ namespace RainLayers
 	}
 }
 
-#ifdef SHELL_FIELDS
-struct VS_OUTPUT
-{
-	float4 Position: SV_POSITION0;
-};
-#else
+#ifndef SHELL_FIELDS
 struct VS_OUTPUT
 {
 	float4 Position: SV_POSITION0;
 	float3 CameraPosition: TEXCOORD0;  // Camera-relative world position on the cylinder
-#	if !defined(RAIN_ORG)
-	nointerpolation float4 Occlusion0: TEXCOORD1;
-	nointerpolation float4 Occlusion1: TEXCOORD2;
-	nointerpolation float4 Occlusion2: TEXCOORD3;
-	nointerpolation float4 Occlusion3: TEXCOORD4;
-	nointerpolation float CubeSize: TEXCOORD5;
-#	endif
 };
 #endif
 
-#if defined(VSHADER) && defined(SHELL_FIELDS)
-// One triangle over the whole target
-VS_OUTPUT main(uint vertexID : SV_VertexID)
-{
-	VS_OUTPUT vsout;
-	const float2 corner = float2((vertexID << 1) & 2, vertexID & 2);
-	vsout.Position = float4(corner * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
-	return vsout;
-}
-#elif defined(VSHADER)
-#	if !defined(RAIN_ORG)
-// The rain draw's geometry buffer, still bound; its transforms map into the precipitation occlusion texture
-cbuffer PerGeometry : register(b2)
-{
-	row_major float4x4 WorldViewProj;
-	row_major float4x4 WorldView;
-	row_major float4x4 PrecipitationOcclusionWorldViewProj;
-	float4 fVars0;
-	float4 fVars1;
-	float4 fVars2;  // x: rain volume cube size
-}
-
-/** @brief Inverse of an affine transform used as mul(m, v). */
-float4x4 InverseAffine(float4x4 m)
-{
-	const float3 r0 = m[0].xyz, r1 = m[1].xyz, r2 = m[2].xyz;
-	const float3 c0 = cross(r1, r2), c1 = cross(r2, r0), c2 = cross(r0, r1);
-	const float3x3 inverse = transpose(float3x3(c0, c1, c2)) / dot(r0, c0);
-	const float3 translation = -mul(inverse, float3(m[0].w, m[1].w, m[2].w));
-	return float4x4(float4(inverse[0], translation.x), float4(inverse[1], translation.y), float4(inverse[2], translation.z), float4(0, 0, 0, 1));
-}
-#	endif
+#if defined(VSHADER)
 
 VS_OUTPUT main(uint vertexID : SV_VertexID)
 {
@@ -176,54 +131,17 @@ VS_OUTPUT main(uint vertexID : SV_VertexID)
 	VS_OUTPUT vsout;
 	vsout.Position = mul(FrameBuffer::CameraViewProj, float4(position, 1.0));
 	vsout.CameraPosition = position;
-#	if !defined(RAIN_ORG)
-	// Camera-relative world -> rain volume model space -> occlusion texture
-	const float4x4 occlusion = mul(PrecipitationOcclusionWorldViewProj, mul(InverseAffine(WorldView), FrameBuffer::CameraView));
-	vsout.Occlusion0 = occlusion[0];
-	vsout.Occlusion1 = occlusion[1];
-	vsout.Occlusion2 = occlusion[2];
-	vsout.Occlusion3 = occlusion[3];
-	vsout.CubeSize = fVars2.x;
-#	endif
 	return vsout;
 }
 #endif
 
 #if defined(PSHADER) || defined(CSHADER)
-#	if defined(RAIN_ORG)
 RAIN_LAYERS_RESOURCES(ORG_RAIN_RESOURCE)
-#		define SampUnderwaterMask SampSourceTexture
-#		define SampShellFields SampSourceTexture
+#	define SampUnderwaterMask SampSourceTexture
+#	define SampShellFields SampSourceTexture
 static float3 TextureSize = float3(RainPass.OcclusionSize, SharedData::BufferDim.zw);
 // The drift table follows the pass values in the latch
-#		define DRIFT_ENTRY(i) OrgLatch_RainPass.Load<float4>(OrgOffset_RainPass + RAIN_DRIFT_TABLE_OFFSET + (i) * 16u)
-#	else
-SamplerState SampSourceTexture : register(s0);
-SamplerState SampUnderwaterMask : register(s3);
-Texture2D<float4> TexPrecipitationOcclusionTexture : register(t2);
-Texture2D<float4> TexUnderwaterMask : register(t3);
-Texture2D<float> TexSceneDepth : register(t4);       // Depth including water
-StructuredBuffer<float4> DriftTable : register(t6);  // RealRain::UpdateDriftTable; read through DriftAt
-#		define DRIFT_ENTRY(i) DriftTable[i]
-Texture2D<float4> TexDropSkyLight : register(t7);    // Raindrop::DropSkyLight's table
-// Skylighting's top-down capture: the topmost occluder's depth over a much wider area than the precipitation occlusion
-// map. Valid while SharedData::skylightingSettings.ZenithValid; RealRain binds it for the shells
-Texture2D<float> TexZenithDepth : register(t8);
-// The shell fields (SHELL_FIELDS), drawn by RealRain::DrawShellFields. Slice 2 * shell: transmittance of the fog and
-// atmosphere in front of that shell (rgb); slice 2 * shell + 1: their light (rgb). Alpha: the far shell's gust over
-// shortened stretches (see RainLayers::GustEndSpacing), slice 0's over its whole stretch
-Texture2DArray<float4> TexShellFields : register(t5);
-SamplerState SampShellFields : register(s4);  // Linear clamp
-
-cbuffer PerGeometry : register(b2)
-{
-	float ColorScale : packoffset(c0);
-	float3 TextureSize : packoffset(c1);
-};
-#		if defined(SHELL_FIELDS) && defined(CSHADER)
-RWTexture2DArray<float4> ShellFieldsRW : register(u0);
-#		endif
-#	endif
+#	define DRIFT_ENTRY(i) OrgLatch_RainPass.Load<float4>(OrgOffset_RainPass + RAIN_DRIFT_TABLE_OFFSET + (i) * 16u)
 
 #	define LinearSampler SampSourceTexture
 #	define SampColorSampler SampSourceTexture
@@ -420,7 +338,6 @@ PS_OUTPUT ShellFields(float2 position)
 	return psout;
 }
 
-#		ifdef CSHADER
 [numthreads(8, 8, 1)] void main(uint2 texel : SV_DispatchThreadID) {
 	const PS_OUTPUT fields = ShellFields(float2(texel) + 0.5);
 	ShellFieldsRW[uint3(texel, 0)] = fields.NearTransmittance;
@@ -428,12 +345,6 @@ PS_OUTPUT ShellFields(float2 position)
 	ShellFieldsRW[uint3(texel, 2)] = fields.FarTransmittance;
 	ShellFieldsRW[uint3(texel, 3)] = fields.FarLuminance;
 }
-#		else
-PS_OUTPUT main(VS_OUTPUT input)
-{
-	return ShellFields(input.Position.xy);
-}
-#		endif
 #	else
 
 struct PS_OUTPUT
@@ -473,13 +384,8 @@ PS_OUTPUT main(VS_OUTPUT input)
 	const float3 direction = normalize(input.CameraPosition);
 	const float horizontal = length(direction.xy);
 	const float upFade = 1.0 - smoothstep(RainLayers::UpFadeStart, RainLayers::UpFadeEnd, direction.z);  // Streaks' share
-#		if defined(RAIN_ORG)
 	const float4x4 occlusionTransform = float4x4(RainPass.Occlusion[0], RainPass.Occlusion[1], RainPass.Occlusion[2], RainPass.Occlusion[3]);
 	const float cubeSize = RainPass.CubeSize;
-#		else
-	const float4x4 occlusionTransform = float4x4(input.Occlusion0, input.Occlusion1, input.Occlusion2, input.Occlusion3);
-	const float cubeSize = input.CubeSize;
-#		endif
 	const float underwater = TexUnderwaterMask.Sample(SampUnderwaterMask, TextureSize.yz * input.Position.xy).x;
 	// Fully underwater pixels take no rain, as for the curtains. The cover test can't exclude them past the occlusion
 	// map, where points count as open sky
@@ -491,11 +397,9 @@ PS_OUTPUT main(VS_OUTPUT input)
 	// Sky is taken as unbounded: near the zenith the drawn point is almost overhead, and scaling its tiny horizontal
 	// distance would put the sky right next to the camera
 	const float rawDepth = TexSceneDepth.Load(int3(input.Position.xy, 0));
-#		if defined(RAIN_ORG)
-	// The depth test. D3D11 attaches the depth
+	// The depth test: the pass has no depth attachment
 	if (input.Position.z >= rawDepth)
 		discard;
-#		endif
 	const float drawnDistance = length(input.CameraPosition.xy) * GAME_UNIT_TO_M;  // m, horizontal
 	const bool sky = rawDepth >= 1.0 - 1e-6;
 	const float sceneDistance = sky ? 1e6 : drawnDistance * SharedData::GetScreenDepth(rawDepth) / input.Position.w;  // m, horizontal

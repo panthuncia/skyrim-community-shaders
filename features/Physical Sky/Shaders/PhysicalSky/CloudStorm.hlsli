@@ -500,7 +500,7 @@ float2 PlumeRayInterval(float3 eye, float3 direction, uint index, float start, b
 	const float3 origin = eye * GAME_UNIT_TO_M;
 	// Parallel rays use a finite reciprocal; reject slabs they cannot enter.
 	const bool3 parallel = abs(direction) < 1e-8;
-	const float3 inverseDirection = 1.0 / CLOUD_SELECT(parallel, 1e-8, direction);
+	const float3 inverseDirection = 1.0 / select(parallel, 1e-8, direction);
 	float2 result = 0.0;
 	[unroll] for (uint i = 0u; i < 7u; ++i)
 	{
@@ -511,10 +511,10 @@ float2 PlumeRayInterval(float3 eye, float3 direction, uint index, float start, b
 		const float3 upper = max(a.xyz + a.w, b.xyz + b.w) + 200.0;
 		const float3 first = (lower - origin) * inverseDirection;
 		const float3 second = (upper - origin) * inverseDirection;
-		const float3 nearPlane = CLOUD_SELECT(parallel, -1e30, min(first, second));
-		const float3 farPlane = CLOUD_SELECT(parallel, 1e30, max(first, second));
+		const float3 nearPlane = select(parallel, -1e30, min(first, second));
+		const float3 farPlane = select(parallel, 1e30, max(first, second));
 		const float2 segment = float2(max(start * GAME_UNIT_TO_M, max(nearPlane.x, max(nearPlane.y, nearPlane.z))), min(farPlane.x, min(farPlane.y, farPlane.z)));
-		if (segment.y > segment.x && !any(CLOUD_AND(parallel, CLOUD_OR(origin < lower, origin > upper)))) {
+		if (segment.y > segment.x && !any(and(parallel, or (origin<lower, origin> upper)))) {
 			if (result.y <= result.x || (nearestOnly && segment.x < result.x))
 				result = segment;
 			else if (!nearestOnly || segment.x == result.x)

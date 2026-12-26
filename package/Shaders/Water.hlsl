@@ -4,9 +4,9 @@
 #if defined(UNDERWATERMASK)
 
 #	if defined(CS_ORG_BINDLESS)
-// The ORG build of ISUnderwaterMask (EnginePorts/ImageSpace, CS_ORG_IMAGESPACE). It draws the engine's own geometry: the vertex
-// stage pulls it by device address, which the port writes into the latch's PerFrame words (this form reads no PerFrame). The pixel
-// stage writes 1 and reads nothing. One push block serves both stages.
+// ISUnderwaterMask (EnginePorts/ImageSpace). It draws the engine's own geometry: the vertex stage pulls it by device address,
+// which the port writes into the latch's PerFrame words (this form reads no PerFrame). The pixel stage writes 1 and reads nothing.
+// One push block serves both stages.
 #		define ORG_SHARED_CONSTANTS
 #		include "Common/DeviceRef.hlsli"
 #		include "Common/OrgEngineConstants.hlsli"
@@ -124,12 +124,11 @@ PS_OUTPUT main(PS_INPUT input)
 #		define DCLF_PULLED_ROWS
 #		define SKYLIGHTING_PROBE_REGISTER t50
 #		define SKYLIGHTING_COVERAGE_REGISTER t51
-#		define SKYLIGHTING_ZENITH_REGISTER t52
 #		include "Common/OrgResources.hlsli"
 #		include "Common/PhysicalSkyOrgHandles.hlsli"
 
 // A draw's latched values, as the engine's SetupTechnique, SetupMaterial and SetupGeometry wrote its constant buffers (c rows in
-// the D3D11 shaders' packoffsets). Matrices are rows: a latch is loaded with Load<T>, which does not keep row_major.
+// the engine's packoffsets). Matrices are rows: a latch is loaded with Load<T>, which does not keep row_major.
 struct WaterOrgDraw
 {
 	float4 VSTechnique[1];  // VS b0: QPosAdjust
@@ -857,7 +856,7 @@ static SamplerState FlowMapNormalsSampler = SamplerDescriptorHeap[WaterDraw.Samp
 static SamplerState SSRReflectionSampler = SamplerDescriptorHeap[WaterDraw.Samplers[2].z];
 static SamplerState RawSSRReflectionSampler = SamplerDescriptorHeap[WaterDraw.Samplers[2].w];
 #			if defined(PHYSICAL_SKY)
-// D3D11 binds Physical Sky's sky-view sampler at s13 for the aerial perspective.
+// Physical Sky's sky-view sampler, for the aerial perspective.
 static SamplerState ApSampler = SamplerDescriptorHeap[WaterDraw.PhysSky.Samplers.y];
 #			endif
 
@@ -895,7 +894,8 @@ static float4 DepthControl = WaterDraw.PSMaterial[11];
 static float4 SSRParams = WaterDraw.PSMaterial[12];
 static float4 SSRParams2 = WaterDraw.PSMaterial[13];
 
-// TextureProj is column-major in the D3D11 cbuffer: its four rows there are the matrix's columns.
+// TextureProj is column-major in the engine's cbuffer: its four rows there are the matrix's
+// columns.
 static float4x4 TextureProj = transpose(float4x4(WaterDraw.PSGeometry[0], WaterDraw.PSGeometry[1], WaterDraw.PSGeometry[2], WaterDraw.PSGeometry[3]));
 static float4 ReflectPlane[1] = { WaterDraw.PSGeometry[4] };
 static float4 ProjData = WaterDraw.PSGeometry[5];
@@ -999,7 +999,7 @@ void DCLFWaterPixelStatics()
 	SSRParams2 = material.PS[13];
 
 	// SetupGeometry's TextureProj: the texture space times the world-view-projection, the world relative to the eye (FUN_1412f83b0).
-	// The D3D11 block holds its columns, so the matrix here is the transpose of that product.
+	// The engine's block holds its columns, so the matrix here is the transpose of that product.
 	const float4x4 textureSpace = float4x4(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
 	const float3 eye = FrameBuffer::CameraPosAdjust.xyz;
 	TextureProj = transpose(mul(textureSpace, mul(FrameBuffer::CameraViewProj, DCLFWaterWorld(object, eye))));

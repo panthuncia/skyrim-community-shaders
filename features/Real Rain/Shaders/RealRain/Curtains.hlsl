@@ -1,6 +1,6 @@
 // Rain curtains: distant sheets of heavy rain, beyond the rain shells. Traced at quarter resolution (CURTAINS_TRACE),
-// then upsampled over the scene (CURTAINS_COMPOSITE). RealRain::DrawRainCurtains draws both right after the rain,
-// while its targets and samplers are still bound. On the render graph the trace is a dispatch (CSHADER).
+// then upsampled over the scene (CURTAINS_COMPOSITE). The trace is a dispatch
+// (CSHADER).
 
 #include "RealRain/RainOrg.hlsli"
 #if defined(CSHADER)
@@ -23,10 +23,8 @@
 		X(SRV, Texture2D<float4>, TexUnderwaterMask, 3) \
 		X(SRV, Texture2D<float4>, TexDropSkyLight, 7)
 #endif
-#if defined(RAIN_ORG)
 ORG_PUSH_BLOCK(RAIN_CURTAINS_RESOURCES(ORG_HANDLE))
 RAIN_ORG_HEADER_RESOURCES
-#endif
 
 #include "Common/ColorManagement.hlsli"
 #include "Common/FrameBuffer.hlsli"
@@ -80,42 +78,12 @@ struct VS_OUTPUT
 	float4 Position: SV_POSITION0;
 };
 
-#ifdef VSHADER
-VS_OUTPUT main(uint vertexID : SV_VertexID)
-{
-	VS_OUTPUT vsout;
-	const float2 corner = float2((vertexID << 1) & 2, vertexID & 2);
-	vsout.Position = float4(corner * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
-	return vsout;
-}
-#endif
-
 #if defined(PSHADER) || defined(CSHADER)
-#	if defined(RAIN_ORG)
 RAIN_CURTAINS_RESOURCES(ORG_RAIN_RESOURCE)
-#		define SampUnderwaterMask SampSourceTexture
-#		define SampCurtains SampSourceTexture
+#	define SampUnderwaterMask SampSourceTexture
+#	define SampCurtains SampSourceTexture
 static float3 TextureSize = float3(RainPass.OcclusionSize, SharedData::BufferDim.zw);
-#		define CURTAIN_HISTORY_WEIGHT RainPass.HistoryWeight
-#	else
-#		define CURTAIN_HISTORY_WEIGHT RainCurtains::HistoryWeight
-SamplerState SampSourceTexture : register(s0);
-SamplerState SampUnderwaterMask : register(s3);
-SamplerState SampCurtains : register(s4);  // Linear clamp
-Texture2D<float4> TexUnderwaterMask : register(t3);
-Texture2D<float> TexSceneDepth : register(t4);
-Texture2D<float4> TexCurtains : register(t5);      // x: coverage, y: coverage * distance, z: ray end (m). Trace reads last frame's, composite this frame's
-Texture2D<float4> TexDropSkyLight : register(t7);  // Raindrop::DropSkyLight's table
-
-cbuffer PerGeometry : register(b2)
-{
-	float ColorScale : packoffset(c0);
-	float3 TextureSize : packoffset(c1);
-};
-#		if defined(CSHADER)
-RWTexture2D<float4> CurtainsRW : register(u0);
-#		endif
-#	endif
+#	define CURTAIN_HISTORY_WEIGHT RainPass.HistoryWeight
 
 #	define LinearSampler SampSourceTexture
 #	define SampColorSampler SampSourceTexture
@@ -249,16 +217,9 @@ float4 TraceCurtains(float2 position2D)
 	return float4(traced, farEnd, 0.0);
 }
 
-#		ifdef CSHADER
 [numthreads(8, 8, 1)] void main(uint2 texel : SV_DispatchThreadID) {
 	CurtainsRW[texel] = TraceCurtains(float2(texel) + 0.5);
 }
-#		else
-float4 main(VS_OUTPUT input) : SV_Target0
-{
-	return TraceCurtains(input.Position.xy);
-}
-#		endif
 #	endif
 
 #	if defined(CURTAINS_COMPOSITE)

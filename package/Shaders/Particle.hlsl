@@ -26,16 +26,14 @@
 #	define DCLF_PULLED_ROWS
 #	define SKYLIGHTING_PROBE_REGISTER t50
 #	define SKYLIGHTING_COVERAGE_REGISTER t51
-#	define SKYLIGHTING_ZENITH_REGISTER t52
 #	include "Common/OrgResources.hlsli"
 #	include "Common/PhysicalSkyOrgHandles.hlsli"
 
-// A draw's latched values, as the engine's SetupTechnique and SetupGeometry wrote its constant buffers (c rows in the D3D11 shaders'
-// layout). Matrices are rows: a latch is loaded with Load<T>, which does not keep row_major. 736 bytes.
-// The vertex stage takes no shared view: DXC 1.9's SPIR-V for a stage that pulls its vertices (raw buffer loads) and reads one (a static
-// ConstantBuffer) fails validation. What it needs of the shared constants belongs in this struct.
-// Real Rain's part, 128 bytes: SharedData::realRainSettings' values the vertex stage reads under the same names, and what it derives from
-// the frame's constants. Zero for snow.
+// A draw's latched values, as the engine's SetupTechnique and SetupGeometry wrote its constant buffers (c rows in the engine's layout).
+// Matrices are rows: a latch is loaded with Load<T>, which does not keep row_major. 736 bytes. The vertex stage takes no shared view: DXC
+// 1.9's SPIR-V for a stage that pulls its vertices (raw buffer loads) and reads one (a static ConstantBuffer) fails validation. What it
+// needs of the shared constants belongs in this struct. Real Rain's part, 128 bytes: SharedData::realRainSettings' values the vertex
+// stage reads under the same names, and what it derives from the frame's constants. Zero for snow.
 struct ParticleOrgRain
 {
 	float4 TextureBounds;
@@ -127,7 +125,7 @@ PHYS_SKY_ORG_HANDLES(ParticleDraw.PhysSky)
 #endif
 
 #if defined(ENVCUBE) && defined(RAIN) && defined(REAL_RAIN)
-#	if defined(PARTICLE_ORG) && defined(VSHADER)
+#	if defined(VSHADER)
 #		define REAL_RAIN_SIZE_SETTINGS ParticleDraw.Rain
 #	endif
 #	include "RealRain/Raindrop.hlsli"
@@ -217,7 +215,7 @@ static float4 Color3 = PARTICLE_ORG_ROW(7);
 static float4 Velocity = PARTICLE_ORG_ROW(8);
 static float4 Acceleration = PARTICLE_ORG_ROW(9);
 static float4 Wind = PARTICLE_ORG_ROW(10);
-#	elif defined(DCLF_BINDLESS)
+#	else
 // Drawcall Limit Fix's draws (Features/ParticleShader). The geometry's palette block holds what SetupGeometry and SetupTechnique write
 // (ParticleShaderRows.cpp): rows 0-10 fVars0-Wind, row 11 ScaleAdjust.xy, the pixel stage's ColorScale and the quad count (asuint w), then the quads' vertices.
 // WorldViewProj is the frame's ViewProj times the placement's world made relative to the eye, as SetupGeometry builds it.
@@ -273,68 +271,15 @@ void ParticleHeaderStatics()
 		placement.World[2] - float4(0, 0, 0, BonesPivot.z), float4(0, 0, 0, 1));
 	WorldViewProj = mul(ViewProj, world);
 }
-#	else
-cbuffer PerTechnique : register(b0)
-{
-	float2 ScaleAdjust : packoffset(c0);
-};
-
-#	if defined(ENVCUBE) && defined(RAIN) && defined(REAL_RAIN)
-// Set only by RealRain::DrawDropCopies; the engine's own draw reads 0
-cbuffer RainCopy : register(b7)
-{
-	uint IsDropCopy;
-};
-#	endif
-
-// Packed explicitly: Drawcall Limit Fix's pulled-source rewrite reads every line of these blocks, in any branch.
-cbuffer PerGeometry : register(b2)
-{
-	row_major float4x4 WorldViewProj : packoffset(c0);
-	row_major float4x4 WorldView : packoffset(c4);
-#	if defined(ENVCUBE)
-	row_major float4x4 PrecipitationOcclusionWorldViewProj : packoffset(c8);
-	float4 fVars0 : packoffset(c12);
-	float4 fVars1 : packoffset(c13);
-	float4 fVars2 : packoffset(c14);
-	float4 fVars3 : packoffset(c15);
-	float4 fVars4 : packoffset(c16);
-	float4 Color1 : packoffset(c17);
-	float4 Color2 : packoffset(c18);
-	float4 Color3 : packoffset(c19);
-	float4 Velocity : packoffset(c20);
-	float4 Acceleration : packoffset(c21);
-	float4 Wind : packoffset(c22);
-#	else
-	float4 fVars0 : packoffset(c8);
-	float4 fVars1 : packoffset(c9);
-	float4 fVars2 : packoffset(c10);
-	float4 fVars3 : packoffset(c11);
-	float4 fVars4 : packoffset(c12);
-	float4 Color1 : packoffset(c13);
-	float4 Color2 : packoffset(c14);
-	float4 Color3 : packoffset(c15);
-	float4 Velocity : packoffset(c16);
-	float4 Acceleration : packoffset(c17);
-	float4 Wind : packoffset(c18);
-#	endif
-}
 #	endif
 
 #	if defined(ENVCUBE) && defined(RAIN) && defined(REAL_RAIN)
 // The vertex stage's view of Real Rain's settings and the frame's constants, which the ORG build has in the draw's latch
-#		if defined(PARTICLE_ORG)
-#			define RAIN_SETTINGS ParticleDraw.Rain
+#		define RAIN_SETTINGS ParticleDraw.Rain
 static uint IsDropCopy = 0;
 float2 RainProjectionScale() { return ParticleDraw.Rain.ProjectionScale; }
 float2 RainRenderSize() { return ParticleDraw.Rain.RenderSize; }
 float RainEyeHeight() { return ParticleDraw.Rain.EyeHeight; }
-#		else
-#			define RAIN_SETTINGS SharedData::realRainSettings
-float2 RainProjectionScale() { return float2(FrameBuffer::CameraProj[0][0], FrameBuffer::CameraProj[1][1]); }
-float2 RainRenderSize() { return SharedData::BufferDim.xy * FrameBuffer::DynamicResolutionParams1.xy; }
-float RainEyeHeight() { return FrameBuffer::CameraPosAdjust.z; }
-#		endif
 #	endif
 
 float2x2 GetRotationMatrix(float angle)
@@ -345,11 +290,7 @@ float2x2 GetRotationMatrix(float angle)
 	return float2x2(float2(cosine, -sine), float2(sine, cosine));
 }
 
-#	if defined(PARTICLE_ORG) || defined(DCLF_BINDLESS)
 VS_OUTPUT ParticleVertex(VS_INPUT input)
-#	else
-VS_OUTPUT main(VS_INPUT input)
-#	endif
 {
 	VS_OUTPUT vsout;
 
@@ -582,7 +523,7 @@ VS_OUTPUT main(uint a_vertexID: SV_VertexID)
 	return ParticleVertex(ParticlePullVertex(a_vertexID));
 #		endif
 }
-#	elif defined(DCLF_BINDLESS)
+#	else
 /**
  * @brief The block's vertex a_vertex, as the engine's quad writer left it (three rows: POSITION, NORMAL, TEXCOORD0.xyz and TEXCOORD1
  * as R8G8B8A8_SINT in w), shaded by the engine's stage. The draw's indices are DCLF's quad pattern (ParticleShaderRows.cpp), so the
@@ -666,19 +607,15 @@ static SamplerState SampSourceTexture = SamplerDescriptorHeap[ParticleDraw.Sampl
 #		if defined(GRAYSCALE_TO_COLOR) || defined(GRAYSCALE_TO_ALPHA)
 static SamplerState SampGrayscaleTexture = SamplerDescriptorHeap[ParticleDraw.Samplers.y];
 #		endif
-#		if defined(ENVCUBE)
 static SamplerState SampPrecipitationOcclusionTexture = SamplerDescriptorHeap[ParticleDraw.Samplers.z];
 static SamplerState SampUnderwaterMask = SamplerDescriptorHeap[ParticleDraw.Samplers.w];
-#		endif
 
 static Texture2D<float4> TexSourceTexture = ResourceDescriptorHeap[ParticleDraw.Textures.x];
 #		if defined(GRAYSCALE_TO_COLOR) || defined(GRAYSCALE_TO_ALPHA)
 static Texture2D<float4> TexGrayscaleTexture = ResourceDescriptorHeap[ParticleDraw.Textures.y];
 #		endif
-#		if defined(ENVCUBE)
 static Texture2D<float4> TexPrecipitationOcclusionTexture = ResourceDescriptorHeap[ParticleDraw.Textures.z];
 static Texture2D<float4> TexUnderwaterMask = ResourceDescriptorHeap[ParticleDraw.Textures.w];
-#		endif
 #		if defined(RAIN) && defined(REAL_RAIN)
 static Texture2D<float4> TexRaindropNormals = ResourceDescriptorHeap[ParticleDraw.Rain.RaindropNormals];
 #		endif
@@ -690,21 +627,10 @@ SamplerState SampSourceTexture : register(s0);
 #	if defined(GRAYSCALE_TO_COLOR) || defined(GRAYSCALE_TO_ALPHA)
 SamplerState SampGrayscaleTexture : register(s1);
 #	endif
-#	if defined(ENVCUBE)
-SamplerState SampPrecipitationOcclusionTexture : register(s2);
-SamplerState SampUnderwaterMask : register(s3);
-#	endif
 
 Texture2D<float4> TexSourceTexture : register(t0);
 #	if defined(GRAYSCALE_TO_COLOR) || defined(GRAYSCALE_TO_ALPHA)
 Texture2D<float4> TexGrayscaleTexture : register(t1);
-#	endif
-#	if defined(ENVCUBE)
-Texture2D<float4> TexPrecipitationOcclusionTexture : register(t2);
-Texture2D<float4> TexUnderwaterMask : register(t3);
-#	endif
-#	if defined(ENVCUBE) && defined(RAIN) && defined(REAL_RAIN)
-Texture2D<float4> TexRaindropNormals : register(t80);
 #	endif
 
 cbuffer PerGeometry : register(b2)
@@ -1042,11 +968,7 @@ PS_OUTPUT main(PS_INPUT input)
 	propertyColor += ambientColor;
 	AddPointLighting(positionWS.xyz, unlit, propertyColor);
 #	else
-#		if defined(DCLF_BINDLESS)
 	float3 propertyColor = input.DCLFColorScale;
-#		else
-	float3 propertyColor = ColorScale;
-#		endif
 #	endif
 
 	psout.Color.xyz = propertyColor * baseColor.xyz;

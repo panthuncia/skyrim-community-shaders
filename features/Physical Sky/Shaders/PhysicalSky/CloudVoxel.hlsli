@@ -64,8 +64,8 @@ struct OrgVoxelClouds
 };
 static OrgVoxelClouds VoxelClouds;
 
-// D3D11 supports BC volumes as 2D slice arrays. Interpolate Z explicitly to
-// retain compressed fields rather than expanding them 8x in GPU memory.
+// The BC volumes are 2D slice arrays. Interpolate Z explicitly to retain compressed fields rather
+// than expanding them 8x in GPU memory.
 float3 SampleVoxelField(Texture2DArray<float3> field, float3 uv, float mip)
 {
 	uint width, height, slices;
@@ -151,12 +151,12 @@ float2 VoxelBoxInterval(float3 origin, float3 direction, VoxelCloudData cloud, f
 	const float3 ray = float3(dot(direction, cloud.axisX.xyz) * cloud.axisX.w,
 		dot(direction, cloud.axisY.xyz) * cloud.axisY.w, dot(direction, cloud.axisZ.xyz) * cloud.axisZ.w);
 	const bool3 parallel = abs(ray) < 1e-12;
-	if (any(CLOUD_AND(parallel, CLOUD_OR(uv < 0.0, uv > 1.0))))
+	if (any(and(parallel, or (uv < 0.0, uv > 1.0))))
 		return 0.0;
-	const float3 inverse = rcp(CLOUD_SELECT(parallel, 1e-12, ray));
+	const float3 inverse = rcp(select(parallel, 1e-12, ray));
 	const float3 first = -uv * inverse, last = (1.0 - uv) * inverse;
-	const float3 lower = CLOUD_SELECT(parallel, -1e30, min(first, last));
-	const float3 upper = CLOUD_SELECT(parallel, 1e30, max(first, last));
+	const float3 lower = select(parallel, -1e30, min(first, last));
+	const float3 upper = select(parallel, 1e30, max(first, last));
 	const float2 interval = float2(max(start * GAME_UNIT_TO_M, max(lower.x, max(lower.y, lower.z))), min(upper.x, min(upper.y, upper.z)));
 	return interval.y > interval.x ? interval * GAME_UNITS_PER_METER : 0.0;
 }

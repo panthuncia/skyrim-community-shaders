@@ -14,15 +14,11 @@
 #ifdef CLOUD_AP_SHADOW
 #	define PS_ENABLE_DIRLIGHT_TRANSMITTANCE
 #	define PS_LINEAR_SHADOW_SAMPLER
-#	define AP_DIRECT_SHADOW_REGISTER t7
-#	define TERRAIN_SHADOW_REGISTER t36
-#	define CLOUD_SHADOW_REGISTER t37
 #endif
 
-// Dual-target (Common/OrgResources.hlsli). On the render graph every program of this file has the same push block, and
-// reads every resource handle from one table (PhysicalSky/CloudTableList.hlsli). The constant
-// buffers and the per-frame structured buffers are latch regions. The one that every sample reads is a constant buffer view.
-// The C++ side fills the table and the regions.
+// Every program of this file has the same push block, and reads every resource handle from one table
+// (PhysicalSky/CloudTableList.hlsli). The constant buffers and the per-frame structured buffers are latch regions. The one
+// that every sample reads is a constant buffer view. The C++ side fills the table and the regions.
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES
 #define PS_CLOUD_TRANSPORT_EXTERN
@@ -34,15 +30,14 @@
 // The push block (25 words, 24 with CLOUD_CONSTANT_TABLE). Each latch is a handle and a byte offset.
 // - CloudTable: the handle table, one uint per PHYSSKY_CLOUD_TABLE entry, at offset 0 of the pass's own buffer. With
 //   CLOUD_CONSTANT_TABLE it is a constant buffer view: one handle, no offset.
-// - CloudConstants: the D3D11 b1 bytes (VolumetricCloudCB, 1344 bytes), a constant buffer view: one handle, no offset.
-// - CloudDispatch: the D3D11 b3 bytes (one uint4: StormScreenRect, or VoxelScreenRect in the voxel view).
-// - CloudAmbientVolumeConstants: the D3D11 b2 bytes (CloudAmbientVolumeCB, 32 bytes).
-// - StormInstanceConstants: the D3D11 b0 bytes of SINGLE_CLOUD_STORM (one CloudStormData, 1840 bytes).
-// - VoxelLightingUpdate: the D3D11 b4 bytes of the voxel lighting update (one uint4).
+// - CloudConstants: VolumetricCloudCB (1344 bytes), a constant buffer view: one handle, no offset.
+// - CloudDispatch: one uint4 (StormScreenRect, or VoxelScreenRect in the voxel view).
+// - CloudAmbientVolumeConstants: CloudAmbientVolumeCB (32 bytes).
+// - StormInstanceConstants: SINGLE_CLOUD_STORM's one CloudStormData (1840 bytes).
+// - VoxelLightingUpdate: the voxel lighting update's one uint4.
 // - ApShadowLight: the AP shadow's light (PhysicalSky/ApShadow.hlsli).
-// - CloudStorms, LocalNdfWeights, VoxelClouds, LightningSegments: the D3D11 structured buffers' elements, packed at
-//   their D3D11 strides (1840, 16, 96 and 32 bytes).
-// Every program lists all of them, read or not.
+// - CloudStorms, LocalNdfWeights, VoxelClouds, LightningSegments: arrays of elements, packed at their strides
+//   (1840, 16, 96 and 32 bytes). Every program lists all of them, read or not.
 #if defined(CLOUD_CONSTANT_TABLE)
 #	define PHYSSKY_CLOUD_TABLE_ENTRY(X) X(CBUFFER, PhysSkyCloudTable, CloudTable, 0)
 #else
@@ -86,11 +81,6 @@ PHYSSKY_CLOUD_LATCH(LocalNdfWeights)
 PHYSSKY_CLOUD_LATCH(VoxelClouds)
 PHYSSKY_CLOUD_LATCH(LightningSegments)
 #undef PHYSSKY_CLOUD_LATCH
-
-// HLSL 2021 (DXC) takes no vector condition in ?: and no vector && or ||. FXC has no select, and, or.
-#define CLOUD_SELECT(c, a, b) select(c, a, b)
-#define CLOUD_OR(a, b) or (a, b)
-#define CLOUD_AND(a, b) and(a, b)
 
 ORG_HEADER_SRV(Texture3D<float>, TexShadowVolume, 14)
 #include "Common/FlareOcclusion.hlsli"
@@ -1298,7 +1288,7 @@ VolumetricCloudResult RenderVolumetricCloudRay(float3 direction, float3 eye, flo
 	const float nearArc = max(arc.y - arc.x, 0.0);
 	const float farArc = max(arc.w - arc.z, 0.0);
 	const float2 coordinate = raySegment * (nearArc + farArc);
-	const float2 mapped = (exp2(CLOUD_SELECT(coordinate <= nearArc, arc.xx + coordinate, arc.zz + coordinate - nearArc)) - 1.0) * offset;
+	const float2 mapped = (exp2(select(coordinate <= nearArc, arc.xx + coordinate, arc.zz + coordinate - nearArc)) - 1.0) * offset;
 	// Include a cirrus sheet outside the finite low-cloud intervals in the first
 	// or last segment, without integrating an infinite volume step.
 	raySegment = float2(raySegment.x == 0.0 ? 0.0 : mapped.x, raySegment.y == 1.0 ? 1e30 : mapped.y);
@@ -1867,8 +1857,7 @@ groupshared float ShadowMeanSamples[64];
 		} else {
 			const float stepLength = pathLength / 32.0;
 			float opticalDepth = 0.0;
-			// FXC's loop analysis is expensive for storm/voxel density bodies.
-			// fastopt preserves their DXBC while avoiding speculative loop work.
+			// The storm and voxel density bodies are large: fastopt keeps the compiler's loop work on them small.
 #ifdef NO_CLOUD_STORMS
 			[loop]
 #else

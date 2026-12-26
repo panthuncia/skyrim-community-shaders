@@ -72,7 +72,7 @@ namespace Skin
 	{
 		return DCLFSkinMaterial().Profile;
 	}
-#	elif defined(LIGHTING_ORG)
+#	else
 	// The menus' models: b7 is in the draw's latch (Lighting.hlsl, LightingOrgDraw).
 	static float4 skinPerGeometry = LightingDraw.SkinPerGeometry;
 	static float4 skinMaterialFlags = LightingDraw.SkinMaterialFlags;
@@ -88,20 +88,6 @@ namespace Skin
 		profile.physicalParams = LightingDraw.SkinProfile[5];
 		profile.wetParams = LightingDraw.SkinProfile[6];
 		return profile;
-	}
-#	else
-	cbuffer SkinPerGeometry : register(b7)
-	{
-		float4 NSCB(Skin, skinPerGeometry);
-		float4 NSCB(Skin, skinMaterialFlags);
-		SharedData::SkinData NSCB(Skin, skinPerGeometryProfile);
-	};
-	NSCB_ALIAS(Skin, float4, skinPerGeometry)
-	NSCB_ALIAS(Skin, float4, skinMaterialFlags)
-
-	SharedData::SkinData GetSkinData()
-	{
-		return NSCB(Skin, skinPerGeometryProfile);
 	}
 #	endif
 #else

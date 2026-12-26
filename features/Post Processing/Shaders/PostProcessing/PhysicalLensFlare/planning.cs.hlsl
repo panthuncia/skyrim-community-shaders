@@ -161,8 +161,8 @@ void BakePlan(uint path, uint row, uint lane)
 		PlanOutput[(row * PathCount + path) * 6 + 2 + lane] = float4(PupilPDF[lane * 2], PupilPDF[lane * 2 + 1]);
 }
 
-// ORG only: zeroes the plan status when the lens model or sensor changes, in place of D3D11's UAV clear. A gated
-// dispatch, so a kept recording does nothing on runs that did not ask for it.
+// Zeroes the plan status when the lens model or sensor changes. A gated dispatch, so a kept recording does
+// nothing on runs that did not ask for it.
 [numthreads(64, 1, 1)] void ClearPlanStatus(uint3 id : SV_DispatchThreadID) {
 	uint count, stride;
 	PlanStatus.GetDimensions(count, stride);
@@ -173,11 +173,6 @@ void BakePlan(uint path, uint row, uint lane)
 [numthreads(64, 1, 1)] void BakeRequestedPlans(uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
 	uint entry = RequestedPlans[group.x];
 	BakePlan(entry % PathCount, entry / PathCount, lane);
-}
-	// Offline reference also verifies the request cache against a complete table.
-	[numthreads(64, 1, 1)] void BakePlans(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
-{
-	BakePlan(group.x, group.y, lane);
 }
 
 float4 PlanBounds(uint row, uint path)

@@ -352,7 +352,7 @@ void ResolveCloudHistoryVisibility(inout CloudTemporalSample history, CloudTempo
 	const float4 currentValue = float4(current.color.rgb, current.transmittance);
 	const float4 difference = float4(history.color.rgb, history.transmittance) - currentValue;
 	const float4 extent = max(lerp(currentValue - sampleMinimum, sampleMaximum - currentValue, step(0.0, difference)), 0.0);
-	const float4 ratio = CLOUD_SELECT(abs(difference) > 1e-6, extent / max(abs(difference), 1e-6), 1.0);
+	const float4 ratio = select(abs(difference) > 1e-6, extent / max(abs(difference), 1e-6), 1.0);
 	const float clippedWeight = depthValid ? saturate(min(min(ratio.x, ratio.y), min(ratio.z, ratio.w))) : 0.0;
 	const float historyWeight = lerp(1.0, clippedWeight, confidence);
 	// Clip along the current-to-history segment: premultiplied radiance and
