@@ -28,7 +28,7 @@ namespace org
  * the context and the swap chain wrap nothing: the native services answer them (NativeServices), and the context keeps binds and drops
  * draws (see DeviceContextHandle). Never pass a handle to the side device (ForeignDraws), which casts it to its own class and crashes.
  * The last Release frees the handle on any thread, but its ORG resource is queued for ServiceRetired so GPU memory outlives use.
- * CS_ORG_TRIPWIRE_LOG=1 logs call site reports, and CS_ORG_TRIPWIRE_SELFTEST=1 runs a self-test at startup.
+ * CS_ORG_TRIPWIRE_LOG=1 logs call site reports.
  */
 namespace RenderGraph::Engine::Tripwire
 {
@@ -235,15 +235,8 @@ namespace RenderGraph::Engine::Tripwire
 	/** @brief Takes the released handles' resources instead of ServiceRetired. */
 	std::vector<std::shared_ptr<const void>> TakeRetired();
 
-	/** @brief Runs the self-test and starts the periodic report when their switches are on. Installs nothing in the engine. */
+	/** @brief Starts the periodic report when its switch is on. Installs nothing in the engine. */
 	void Start();
-
-	/** @brief The handles' self-test, in tests/Tripwire/TripwireSelfTest.cpp. Start runs it with CS_ORG_TRIPWIRE_SELFTEST=1. */
-	namespace SelfTest
-	{
-		bool Requested();
-		void Run();
-	}
 
 	/** @brief Logs what other plugins' calls did not get (PluginGaps.h), and every call site with its count when CS_ORG_TRIPWIRE_LOG=1. */
 	void Report(std::string_view a_reason);

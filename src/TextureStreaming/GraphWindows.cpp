@@ -315,7 +315,6 @@ namespace TextureStreaming::GraphWindows
 	std::unique_ptr<org::relocation::Relocation> Window::PrepareReversion(org::relocation::IgnoreReason& a_why)
 	{
 		using org::relocation::IgnoreReason;
-		auto& state = S();
 		if (!Available()) {
 			a_why = IgnoreReason::Unsupported;
 			return nullptr;

@@ -599,7 +599,7 @@ namespace RenderGraph::Frame::Revision
 					continue;
 				fragments[s] = std::move(state.held);
 				state.held.reset();
-				if (!AttachFragmentBuilds(a_coordinator, state, *fragments[s])) {
+				if (!AttachFragmentBuilds(state, *fragments[s])) {
 					state.watch.NoteMiss(fmt::format("a fragment for revision {} was dropped for its builds", revision.serial));
 					// The others wait with the revision again.
 					for (std::uint32_t o = 0; o < a_coordinator.sourceCount; ++o)

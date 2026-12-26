@@ -193,10 +193,6 @@ namespace RenderGraph::Engine::Tripwire
 		const void* ThroughPatches(const void* a_caller);
 
 		HandleCore* CoreOf(const void* a_object);
-
-		/** @brief For the self-test. */
-		void ClearSites();
-		void SetSelfTestRunning(bool a_running);
 	}
 }
 

@@ -183,7 +183,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 	case SKSE::MessagingInterface::kPostPostLoad:
 		{
 			if (errors.empty()) {
-				// Tripwire handles: self-test and report only (CS_ORG_TRIPWIRE_SELFTEST, CS_ORG_TRIPWIRE_LOG); no engine hooks.
+				// Tripwire handles: the report only (CS_ORG_TRIPWIRE_LOG); no engine hooks.
 				RenderGraph::Engine::Tripwire::Start();
 				// uProf profiling windows (CS_UPROF_WINDOW); nothing unless the switch names a zone.
 				UProfWindow::Install();

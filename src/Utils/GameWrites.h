@@ -137,7 +137,6 @@ namespace GameThread
 		{ "the engine's screen size after a resize", kMainTick },
 		{ "Run test conditions", kMainTick },
 		{ "Run development conditions", kMainTick },
-		{ "test: a command's game work", kMainTick },
 	} };
 	static_assert(
 		[] {

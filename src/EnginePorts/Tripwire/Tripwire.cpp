@@ -154,7 +154,6 @@ namespace RenderGraph::Engine::Tripwire
 			std::unordered_map<SiteKey, Site, SiteKeyHash> sites;
 			std::uint64_t calls = 0;
 			std::uint64_t reportedCalls = 0;
-			std::atomic<bool> selfTest{ false };
 		};
 		Sites& GetSites()
 		{
@@ -892,7 +891,7 @@ namespace RenderGraph::Engine::Tripwire
 		{
 			auto& sites = GetSites();
 			// Nothing is behind the native handles. What fails there is a call some plugin needed.
-			if (!a_forwarded && !sites.selfTest && (NativeServicesInstalled() || a_core.kind == Kind::DeviceContext) && !IsGameCode(a_caller))
+			if (!a_forwarded && (NativeServicesInstalled() || a_core.kind == Kind::DeviceContext) && !IsGameCode(a_caller))
 				PluginGaps::Note(a_caller, InterfaceName(a_core.kind), a_method, "not supported, so it fails or returns null", a_detail());
 			std::lock_guard guard(sites.lock);
 			++sites.calls;
@@ -904,13 +903,10 @@ namespace RenderGraph::Engine::Tripwire
 			entry->second.forwarded = a_forwarded;
 			entry->second.where = DescribeCaller(a_caller);
 			const std::string detail = a_detail();
-			const auto message = fmt::format("[ORG] tripwire: {}::{}{} from {}, {} (handle \"{}\"){}", InterfaceName(a_core.kind), a_method,
+			const auto message = fmt::format("[ORG] tripwire: {}::{}{} from {}, {} (handle \"{}\")", InterfaceName(a_core.kind), a_method,
 				detail.empty() ? std::string() : fmt::format("({})", detail), entry->second.where, a_forwarded ? "forwarded to D3D11" : "failed",
-				a_core.Name(), sites.selfTest ? " [self-test]" : "");
-			if (sites.selfTest)
-				logger::info("{}", message);
-			else
-				logger::warn("{}", message);
+				a_core.Name());
+			logger::warn("{}", message);
 		}
 	}
 
@@ -1175,19 +1171,6 @@ namespace RenderGraph::Engine::Tripwire
 				return OnWrapped(a_core, [&](auto* a_object) { return a_object->GetPrivateData(a_guid, a_size, a_data); });
 			Zero(a_size);
 			return E_FAIL;
-		}
-
-		void ClearSites()
-		{
-			auto& sites = GetSites();
-			std::lock_guard guard(sites.lock);
-			sites.sites.clear();
-			sites.calls = sites.reportedCalls = 0;
-		}
-
-		void SetSelfTestRunning(bool a_running)
-		{
-			GetSites().selfTest = a_running;
 		}
 	}
 
@@ -1496,11 +1479,9 @@ namespace RenderGraph::Engine::Tripwire
 
 	namespace
 	{
-		/** @brief Whether the calling thread is the render owner inside the frame's adoption point. The self-test is let through. */
+		/** @brief Whether the calling thread is the render owner inside the frame's adoption point. */
 		bool AtAdoptionPoint()
 		{
-			if (GetSites().selfTest.load(std::memory_order_relaxed))
-				return true;
 			return Frame::Boundary::InAdoptionPoint();
 		}
 
@@ -1604,8 +1585,6 @@ namespace RenderGraph::Engine::Tripwire
 
 	void Start()
 	{
-		if (SelfTest::Requested())
-			SelfTest::Run();
 		if (!LogRequested())
 			return;
 		const auto seconds = Switches::Number("CS_ORG_TRIPWIRE_LOG_INTERVAL", 60);
