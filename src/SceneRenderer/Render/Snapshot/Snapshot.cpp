@@ -518,7 +518,7 @@ namespace SceneRenderer
 			// Publication pacing. The coordinator publishes again once this one is taken.
 			snapshotWorkTaken.store(sequence, std::memory_order_release);
 			b.work = std::move(a_next);
-			b.stamp = ::Snapshot::Holders::WorldStamp();
+			b.stamp = b.work->world;
 			b.buildsDiscarded += b.draws && !b.drawsPosted ? 1u : 0u;
 			b.draws.reset();
 			b.timing = {};
