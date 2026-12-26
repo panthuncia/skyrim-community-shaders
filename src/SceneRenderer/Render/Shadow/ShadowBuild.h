@@ -11,15 +11,6 @@
 
 namespace SceneRenderer::Draws
 {
-	/**
-	 * @brief Whether the object is drawn only by the sun's volumetric lighting views in this mode.
-	 * Point lights treat volumetric-only casters as ordinary casters.
-	 */
-	inline bool VolumetricClass(std::uint32_t a_mode, std::uint32_t a_flags)
-	{
-		return !IsOcclusionMode(a_mode) && a_mode != kParabolicShadowMode && (a_flags & kObjectVolumetricOnly) != 0;
-	}
-
 	/** @brief The technique bits a mode adds to an object's base technique. Occlusion techniques are already complete. */
 	inline std::uint32_t ModeBitsOf(std::uint32_t a_mode)
 	{

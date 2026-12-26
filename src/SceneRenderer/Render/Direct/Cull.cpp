@@ -387,11 +387,10 @@ namespace SceneRenderer::Direct
 			float bound[4]{};
 		};
 
-		/** @brief A shadow view's drops before culling: caster class, sun entry, size tests and fading roots. */
+		/** @brief A shadow view's drops before culling: the volumetric copy, sun entry, size tests and fading roots. */
 		bool ShadowDropped(const CullView& a_view, const CullFrame& a_frame, const Lane& a_lane)
 		{
-			const bool volumetric = (a_lane.flags & kLaneVolumetricOnly) != 0;
-			if (((a_view.cullFlags & Draws::kCullCastersOnly) && volumetric) || ((a_view.cullFlags & Draws::kCullVolumetricOnly) && !volumetric))
+			if (a_view.cullFlags & Draws::kCullNoCasters)
 				return true;
 			// As BuildDrawsCS: a sun view the frame has drop casters by feature bits.
 			if (((a_lane.flags & kLaneSunCasterExclusionMask) >> kLaneSunCasterExclusionShift) & a_view.excludedFeatureBits)

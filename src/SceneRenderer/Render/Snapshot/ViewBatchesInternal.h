@@ -311,7 +311,6 @@ namespace SceneRenderer::Draws::detail
 		out |= (f & kObjectHeightTest) ? Direct::kLaneHeightTest : 0u;
 		out |= (f & kObjectSunTest) ? Direct::kLaneSunTest : 0u;
 		out |= (f & kObjectForward) ? Direct::kLaneForward : 0u;
-		out |= (f & kObjectVolumetricOnly) ? Direct::kLaneVolumetricOnly : 0u;
 		out |= (f & kObjectLandscapeLights) ? Direct::kLaneLandscapeLights : 0u;
 		out |= ObjectFocusOnly(f) ? Direct::kLaneFocusOnly : 0u;
 		const std::uint32_t terrain = ObjectTerrainGroup(f);

@@ -31,7 +31,7 @@ namespace SceneRenderer
 
 	const char* ShadowRejectName(ShadowReject a_reason)
 	{
-		constexpr const char* kNames[] = { "eligible", "not-lighting", "faded", "refraction", "alpha-blended", "decal-no-zwrite", "no-cast-shadows", "volumetric-only", "decal-point-light", "layer", "lod", "lines" };
+		constexpr const char* kNames[] = { "eligible", "not-lighting", "faded", "refraction", "alpha-blended", "decal-no-zwrite", "no-cast-shadows", "decal-point-light", "layer", "lod", "lines" };
 		static_assert(std::size(kNames) == static_cast<std::size_t>(ShadowReject::Count));
 		const auto index = static_cast<std::size_t>(a_reason);
 		return index < std::size(kNames) ? kNames[index] : "?";
@@ -143,8 +143,7 @@ namespace SceneRenderer
 					continue;
 				for (const bool blended : { false, true }) {
 					// A faded caster is rejected, so only full alpha casts.
-					const auto reject = ShadowCasterReject(flags, type, blended, 1.0f);
-					if (reject != ShadowReject::None && reject != ShadowReject::VolumetricOnly)
+					if (ShadowCasterReject(flags, type, blended, 1.0f) != ShadowReject::None)
 						continue;
 					for (const bool alphaTesting : { false, true })
 						techniques.push_back(ShadowUtilityTechnique(flags, alphaTesting));

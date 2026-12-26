@@ -64,10 +64,7 @@ namespace SceneRenderer::Eligibility
 
 	inline bool ShadowOnlyCaster(Ineligible a_reason, const SceneCapture::LeafView& a_leaf)
 	{
-		if (!ShadowOnlyReason(a_reason))
-			return false;
-		const auto reject = ShadowCasterReject(a_leaf);
-		return reject == ShadowReject::None || reject == ShadowReject::VolumetricOnly;
+		return ShadowOnlyReason(a_reason) && ShadowCasterReject(a_leaf) == ShadowReject::None;
 	}
 
 	/**

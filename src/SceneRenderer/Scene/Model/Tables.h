@@ -55,7 +55,7 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kChangeAll = (1u << kChangeCauseCount) - 1;
 
 	/** @brief The flags the accumulate patch keeps from the scene phase. It owns the rest. */
-	inline constexpr std::uint32_t kSceneKeptFlags = kObjectPaletteBlock | kObjectNoShadow | kObjectVolumetricOnly | kObjectShadowOnly;
+	inline constexpr std::uint32_t kSceneKeptFlags = kObjectPaletteBlock | kObjectNoShadow | kObjectShadowOnly;
 
 	/** @brief The coordinator writes its own copy. The frame and the draws read a publication's immutable copy. */
 	struct SceneTables

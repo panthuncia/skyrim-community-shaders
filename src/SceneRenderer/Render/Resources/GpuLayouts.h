@@ -725,9 +725,8 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kCullMinProjected = 0x800000;
 	// A clamped view (0xE) pancakes casters in front of its near plane onto it, so the near plane rejects nothing.
 	constexpr std::uint32_t kCullNoNearPlane = 0x200;
-	// Which caster class a shadow view draws. The volumetric copy draws only volumetric-only casters, other class-split views the rest.
-	constexpr std::uint32_t kCullCastersOnly = 0x400;
-	constexpr std::uint32_t kCullVolumetricOnly = 0x800;
+	// The volumetric lighting copy of a cascade. No object casts into that copy alone, so the view draws nothing.
+	constexpr std::uint32_t kCullNoCasters = 0x800;
 	// A sun view applies the sun's entry rule.
 	constexpr std::uint32_t kCullSunEntry = 0x1000;
 	// Skylighting's occlusion size test. A bound radius <= 32 draws nothing.

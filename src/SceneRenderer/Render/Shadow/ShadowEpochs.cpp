@@ -294,11 +294,8 @@ namespace SceneRenderer
 					WriteViewBlocks(latchBlock, latchLayout, latchRun, slot, view);
 					// Every view culls the whole shadow list. Its view bits pick out its mode's inputs.
 					const auto inputCount = static_cast<std::uint32_t>(payload.Inputs());
-					// Point-light views do not test the caster class.
 					auto latch = ShadowViewLatch(view, inputCount, frameNumber, seedsIndex);
-					const std::uint32_t classFlags = view.casterClass ? kCullVolumetricOnly : view.modeIndex == kParabolicShadowMode ? 0u :
-					                                                                                                                   kCullCastersOnly;
-					latch.cullFlags = (view.hasViewProj ? (1u | (view.renderMode == 0xE ? kCullNoNearPlane : 0u)) : 0u) | classFlags |
+					latch.cullFlags = (view.hasViewProj ? (1u | (view.renderMode == 0xE ? kCullNoNearPlane : 0u)) : 0u) | (view.casterClass ? kCullNoCasters : 0u) |
 					                  (view.sunEntry ? kCullSunEntry : 0u) | KeyWordOf(view.modeIndex);
 					// Only sun views drop casters below the texel threshold. Occlusion maps use their own minRadius.
 					if (view.sunView && view.hasViewProj)

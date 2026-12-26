@@ -276,8 +276,7 @@ namespace SceneRenderer::Draws
 					return wait("scene buffers", o);
 				if (record != 0 && !(record < k.slotReady.size() && k.slotReady[record]))
 					return wait("material row", record);
-				const bool volumetricOnly = VolumetricClass(m, object.flags);
-				const auto& classStates = in.modeRasterStates[m].Of(volumetricOnly);
+				const auto& classStates = in.modeRasterStates[m].casters;
 				if (classStates.empty())
 					return 0;
 				const std::uint32_t technique = BaseTechnique(tables, m, o);
@@ -722,13 +721,8 @@ namespace SceneRenderer::Draws
 					if (a_records[o] == ~0u || !ObjectFits(a_tables, static_cast<std::uint32_t>(o), a_in.addresses.fit)) {
 						continue;
 					}
-					const bool volumetricOnly = VolumetricClass(m, object.flags);
-					const auto& classStates = a_in.modeRasterStates[m].Of(volumetricOnly);
-					if (volumetricOnly && classStates.empty()) {
-						memberSkip.armed = false;
-						continue;
-					}
-					// No view of its class draws it.
+					const auto& classStates = a_in.modeRasterStates[m].casters;
+					// No view of the mode draws casters.
 					if (classStates.empty())
 						memberSkip.armed = false;
 					const std::uint32_t technique = ModeTechnique(a_tables, m, o);
