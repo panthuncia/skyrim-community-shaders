@@ -194,7 +194,7 @@ namespace GraphResources
 		*/
 		bool DecideNativeOwned(const Options& a_options, const TextureShape& a_shape, const std::string& a_name)
 		{
-			if (!a_options.nativeOwned || !a_options.versioned || a_options.d3d11 == Export::None || !RenderGraph::Engine::Native::Active())
+			if (!a_options.nativeOwned || !a_options.versioned || a_options.d3d11 == Export::None)
 				return false;
 			std::string why;
 			if (!RenderGraph::Engine::Native::CanWrapGraphTexture(a_shape.format, a_shape.bindFlags, why)) {
@@ -413,7 +413,7 @@ namespace GraphResources
 		struct ExportRecipe
 		{
 			Lifetime lifetime{};                  // the twin's contents (Options::lifetime)
-			bool nativeOwned = false;             // an ORG texture under a native handle (Resource::NativeOwned)
+			bool nativeOwned = false;             // an ORG texture under a native handle (Options::nativeOwned)
 			bool framePlaced = false;             // a native-owned frame placement candidate (Resource::FramePlacedExport)
 			Place* place = nullptr;               // native-owned: where the frame placement has it
 			bool uploaderWrites = false;          // the uploader writes its first contents on its copy queue, so the image is concurrent
@@ -781,7 +781,7 @@ namespace GraphResources
 		RenderGraph::Frame::Birth birth;  // Options::birth
 		Extent extent{};
 		const void* twin = nullptr;
-		bool nativeOwned = false;  // Resource::NativeOwned
+		bool nativeOwned = false;  // Options::nativeOwned, decided at Create
 		bool framePlaced = false;  // Resource::FramePlacedExport
 		bool acrossRuns = false;   // Resource::ContentAcrossRuns
 		std::shared_ptr<const org::FramePlacementVersion> placement;  // where to make the version, when it has the twin

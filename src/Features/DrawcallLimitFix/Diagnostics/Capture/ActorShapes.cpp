@@ -3,7 +3,6 @@
 #include "EnginePorts/Textures/EngineTextures.h"
 #include "EnginePorts/Textures/SideTextures.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
-#include "RenderGraph/Native/Native.h"
 #include "Snapshot/EngineReads.h"
 #include "TextureStreaming/Streamer.h"
 
@@ -33,8 +32,6 @@ namespace ActorShapes
 			auto* const view = renderer ? REX::W32::AsReal(renderer->resourceView) : nullptr;
 			if (!view)
 				return text + " not loaded";
-			if (!Engine::Native::Active())
-				return text;
 			if (TextureStreaming::IdOf(view))
 				return text + (TextureStreaming::BaseReady(view) ? " streamed" : " streamed, not loaded yet");
 			if (Engine::Textures::Find(view))

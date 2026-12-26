@@ -6,7 +6,6 @@
 #include "SceneRenderer/Render/FrameTicket.h"
 #include "SceneRenderer/Render/LoadHold.h"
 #include "Utils/Zones.h"
-#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "RenderGraph/Native/WorldPass.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
@@ -737,10 +736,8 @@ namespace SceneRenderer
 	{
 		Extensions::TriggerScope trigger(Draws::CoreTriggerOf(Draws::CoreTrigger::DepthCommitted));
 		// Late poses are parts a plugin hid after the shadow maps. Confirm them before the depth epoch, so later epochs read the late copies.
-		// Native confirmed them at the end of its game half, into the ticket; only the ticket's first depth pass uses them. Guest's shadow
-		// maps ran just before on this thread, so it looks for what the plugin hid there.
-		const bool nativeLate = ticket && ticket->latePosesConfirmed && std::exchange(latePosesStep, ticket->sceneStep) != ticket->sceneStep;
-		if (RenderGraph::Engine::Native::Active() ? nativeLate : LatePoses::ConfirmFrame())
+		// The game half confirmed them at its end, into the ticket; only the ticket's first depth pass uses them.
+		if (ticket && ticket->latePosesConfirmed && std::exchange(latePosesStep, ticket->sceneStep) != ticket->sceneStep)
 			FrameValues::Get().UseLatePoses();
 		// The depth epoch hosts the view passes, such as reflection faces and first-person depth, so they draw after its index pool copies.
 		// Drawn against the previous frame's pool, a reused slot would read old indices with new vertices and fault the device.
@@ -780,12 +777,9 @@ namespace SceneRenderer
 	void FrameDriver::GameHalfEnd()
 	{
 		const Snapshot::EngineReads::CaptureScope capture;
-		// Guest confirms at its depth pass (DepthCommitted).
-		if (RenderGraph::Engine::Native::Active()) {
-			const bool confirmed = LatePoses::ConfirmFrame();
-			if (gameTicket)
-				gameTicket->latePosesConfirmed = confirmed;
-		}
+		const bool confirmed = LatePoses::ConfirmFrame();
+		if (gameTicket)
+			gameTicket->latePosesConfirmed = confirmed;
 		Scene::FrameView::SetGameHalf(false);
 		FrameGlobals::EndGameHalf();
 	}

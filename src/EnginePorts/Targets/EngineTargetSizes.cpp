@@ -368,7 +368,7 @@ namespace RenderGraph::Engine::Targets
 	bool Resize(std::uint32_t a_width, std::uint32_t a_height)
 	{
 		auto& state = Set();
-		if (!g_declared.load(std::memory_order_acquire) || !Native::Active() || (state.wanted.width == a_width && state.wanted.height == a_height))
+		if (!g_declared.load(std::memory_order_acquire) || (state.wanted.width == a_width && state.wanted.height == a_height))
 			return false;
 		const Extent2D display{ a_width, a_height };
 		const auto sizes = SizesFor(display, state.sizeSettings);

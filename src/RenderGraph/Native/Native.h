@@ -156,9 +156,6 @@ namespace RenderGraph::Engine::Native
 	 * one's as Made on its first ImmutableTextureOf.
 	 */
 	/** @{ */
-	/** @brief Whether native mode is active and sorts its textures as above. Any thread. */
-	bool OwnedResources();
-
 	/**
 	* @brief Reads ORG's relocation journal and points each graph-owned texture's record at its new image (NativeResource::Rebind,
 	* ImageRegistry::Rekey). A texture that leaves its frame placement is in the journal too, under the ID it keeps. Render thread, at

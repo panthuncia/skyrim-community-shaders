@@ -229,9 +229,6 @@ namespace FrameAnchors
 		// Replaces make for a client with instances. A stage makes one pass per instance.
 		std::function<std::shared_ptr<org::RenderPass>(std::uint32_t a_instance)> makeInstance;
 		bool atExecution = false;
-		// With atExecution, every draw and dispatch takes its counts from the run gate. With GPU gates on it records ahead
-		// and does nothing on a run whose entries are closed.
-		bool gpuGated = false;
 		// The pass's bit in its segment's declared rows. With the bit off it records only its barriers. -1 for no row.
 		std::int16_t row = -1;
 	};

@@ -487,12 +487,10 @@ namespace Diagnostics::Sections
 				{ "timestampPeriodNs", graph.timestampPeriodNs }, { "dedicatedVideoMemory", graph.dedicatedVideoMemory },
 				{ "gpuMsPerTick", RenderGraphRuntime::Get().GpuMillisecondsPerTick() } };
 		j["cpu"] = Util::SystemInfo::CpuName();
-		if (RenderGraph::Engine::Native::Active()) {
-			const auto window = Util::SystemInfo::WindowOutputOf(RenderGraph::Engine::Native::Window(), RenderGraph::Engine::Native::AdapterLuid());
-			j["windowOutput"] = { { "output", window.output }, { "adapter", window.adapter }, { "onGameAdapter", window.onGameAdapter },
-				{ "gameAdapterOutputs", window.gameAdapterOutputs } };
-		}
-		j["nativeBackend"] = RenderGraph::Engine::Native::Active() ? RenderGraph::Backend::Name(RenderGraph::Backend::Active()) : "none";
+		const auto window = Util::SystemInfo::WindowOutputOf(RenderGraph::Engine::Native::Window(), RenderGraph::Engine::Native::AdapterLuid());
+		j["windowOutput"] = { { "output", window.output }, { "adapter", window.adapter }, { "onGameAdapter", window.onGameAdapter },
+			{ "gameAdapterOutputs", window.gameAdapterOutputs } };
+		j["nativeBackend"] = RenderGraph::Backend::Name(RenderGraph::Backend::Active());
 		return j;
 	}
 }

@@ -520,8 +520,7 @@ namespace RenderGraph::Engine::Tripwire::SelfTest
 			auto native = CreateTexture2D(desc, { .name = "SelfTest::NestedNative" });
 			auto nativeField = CreateTexture2D(desc, { .name = "SelfTest::NestedNativeField" }, native.get());
 			a_check(WrappedObject(nativeField.get()) == nullptr, "WrappedObject answers null when no object lies below the handles");
-			auto* const expected = Native::Active() ? native.get() : nullptr;
-			a_check(Unwrap(nativeField.get()) == expected, "Unwrap answers the innermost handle in native mode, null otherwise, when no object lies below it");
+			a_check(Unwrap(nativeField.get()) == native.get(), "Unwrap answers the innermost handle when no object lies below it");
 		}
 
 		/** @brief The count a COM object has, read with one AddRef and Release. */

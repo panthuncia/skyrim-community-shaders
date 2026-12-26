@@ -2,7 +2,6 @@
 
 #include "Globals.h"
 #include "Snapshot/EngineReads.h"
-#include "RenderGraph/Native/Native.h"
 #include "Utils/VersionedRelocation.h"
 
 namespace
@@ -55,14 +54,12 @@ void AutoDynamicResolutionIniFix::Install()
 	*global = false;
 
 	LogEngineState("game data loaded");
-	if (RenderGraph::Engine::Native::Active()) {
-		auto& data = CS_ENGINE_READ(GraphicsState, Other, globals::game::graphicsState)->GetRuntimeData();
-		if (data.dynamicResolutionWidthRatio != 1.0f || data.dynamicResolutionHeightRatio != 1.0f ||
-			data.dynamicResolutionPreviousWidthRatio != 1.0f || data.dynamicResolutionPreviousHeightRatio != 1.0f) {
-			logger::warn("[Engine Fixes] {}: the engine's dynamic resolution ratios are not 1 in native mode; setting them to 1", GetName());
-			data.dynamicResolutionWidthRatio = data.dynamicResolutionHeightRatio = 1.0f;
-			data.dynamicResolutionPreviousWidthRatio = data.dynamicResolutionPreviousHeightRatio = 1.0f;
-		}
+	auto& data = CS_ENGINE_READ(GraphicsState, Other, globals::game::graphicsState)->GetRuntimeData();
+	if (data.dynamicResolutionWidthRatio != 1.0f || data.dynamicResolutionHeightRatio != 1.0f ||
+		data.dynamicResolutionPreviousWidthRatio != 1.0f || data.dynamicResolutionPreviousHeightRatio != 1.0f) {
+		logger::warn("[Engine Fixes] {}: the engine's dynamic resolution ratios are not 1; setting them to 1", GetName());
+		data.dynamicResolutionWidthRatio = data.dynamicResolutionHeightRatio = 1.0f;
+		data.dynamicResolutionPreviousWidthRatio = data.dynamicResolutionPreviousHeightRatio = 1.0f;
 	}
 }
 

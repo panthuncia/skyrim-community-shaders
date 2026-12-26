@@ -298,7 +298,7 @@ Tracing a missing element or a white box
 
 	void Begin(std::uint32_t a_presents)
 	{
-		if (!Native::Active() || a_presents == 0)
+		if (a_presents == 0)
 			return;
 		std::scoped_lock lock(g_mutex);
 		ResetRecording();

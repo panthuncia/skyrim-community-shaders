@@ -229,7 +229,7 @@ namespace FrameAnchors
 
 		/**
 		* @brief The backing of a new slot for a_image. This is the one place an image becomes a graph resource. Null on failure.
-		* Native mode uses the image's graph-owned texture, which already has every view its bind flags allow. a_imported says
+		* An image native made has a graph-owned texture, which already has every view its bind flags allow. a_imported says
 		* whether the backing is the anchors' own import (registered in ImageRegistry by ImportGraphTexture) or native's texture.
 		*/
 		std::shared_ptr<org::GloballyIndexedResource> MakeBacking(const NativeImageInfo& a_image,
@@ -238,26 +238,24 @@ namespace FrameAnchors
 			auto& runtime = RenderGraphRuntime::Get();
 			const auto image = reinterpret_cast<std::uint64_t>(a_image.image);
 			a_imported = false;
-			if (RenderGraph::Engine::Native::Active()) {
-				// A tracked texture's graph resource, registered when native mode made it.
-				std::shared_ptr<org::GloballyIndexedResource> owned;
-				if (const auto entry = RenderGraph::ImageRegistry::Find(image); entry && entry->kind == RenderGraph::ImageRegistry::Kind::Owned)
-					owned = std::dynamic_pointer_cast<org::GloballyIndexedResource>(entry->resource);
-				if (const auto* texture = dynamic_cast<const org::PixelBuffer*>(owned.get())) {
-					const auto& made = texture->GetDescription();
-					if (!Covers(made, a_desc)) {
-						std::string conflict;
-						const auto merged = MergeViews(made, a_desc, conflict);
-						static std::atomic<std::uint32_t> logged{ 0 };
-						if (LogImportLine(logged))
-							logger::warn("[ORG] frame anchors: {}: the graph-owned texture {}{}{}; it stays the image's one graph resource", a_id,
-								Covers(made, merged) ? "has the views asked for in other formats" : "lacks a view asked for, which its bind flags do not allow",
-								conflict.empty() ? "" : ": ", conflict);
-					}
-					a_desc = made;
-					DescribeSubresources(a_desc, a_image);
-					return owned;
+			// A tracked texture's graph resource, registered when native made it.
+			std::shared_ptr<org::GloballyIndexedResource> owned;
+			if (const auto entry = RenderGraph::ImageRegistry::Find(image); entry && entry->kind == RenderGraph::ImageRegistry::Kind::Owned)
+				owned = std::dynamic_pointer_cast<org::GloballyIndexedResource>(entry->resource);
+			if (const auto* texture = dynamic_cast<const org::PixelBuffer*>(owned.get())) {
+				const auto& made = texture->GetDescription();
+				if (!Covers(made, a_desc)) {
+					std::string conflict;
+					const auto merged = MergeViews(made, a_desc, conflict);
+					static std::atomic<std::uint32_t> logged{ 0 };
+					if (LogImportLine(logged))
+						logger::warn("[ORG] frame anchors: {}: the graph-owned texture {}{}{}; it stays the image's one graph resource", a_id,
+							Covers(made, merged) ? "has the views asked for in other formats" : "lacks a view asked for, which its bind flags do not allow",
+							conflict.empty() ? "" : ": ", conflict);
 				}
+				a_desc = made;
+				DescribeSubresources(a_desc, a_image);
+				return owned;
 			}
 			DescribeSubresources(a_desc, a_image);
 			auto resource = RenderGraph::ImportGraphTexture(org::host::Device(*runtime.Host()), a_image, a_desc, a_id.c_str());
@@ -273,8 +271,8 @@ namespace FrameAnchors
 		*/
 		Texture MadeTexture(ID3D11Texture2D* a_texture, std::uint64_t a_image, const org::TextureDescription& a_desc, std::string_view a_by)
 		{
-			// Native mode makes an exempt texture's graph resource on its first lookup. Look it up first so the image keeps one resource.
-			if (a_texture && RenderGraph::Engine::Native::Active() && !a_desc.hasRTV && !a_desc.hasUAV && !a_desc.hasDSV)
+			// Native makes an exempt texture's graph resource on its first lookup. Look it up first so the image keeps one resource.
+			if (a_texture && !a_desc.hasRTV && !a_desc.hasUAV && !a_desc.hasDSV)
 				(void)RenderGraph::Engine::Native::ImmutableTextureOf(a_texture, DXGI_FORMAT_UNKNOWN);
 			auto made = RenderGraph::ImageRegistry::Find(a_image);
 			if (!made || made->kind != RenderGraph::ImageRegistry::Kind::Made)
@@ -791,8 +789,8 @@ namespace FrameAnchors
 		}
 		if (a_source.views)
 			return Import(a_source.texture, std::string(a_id), [&](const D3D11_TEXTURE2D_DESC&) { return *a_source.views; }, a_caller);
-		// Native mode: an immutable texture is one plain graph resource, read untracked. No build is needed.
-		if (a_source.immutable && RenderGraph::Engine::Native::Active() && a_source.texture && RenderGraphRuntime::Get().IsActive()) {
+		// An immutable texture is one plain graph resource, read untracked. No build is needed.
+		if (a_source.immutable && a_source.texture && RenderGraphRuntime::Get().IsActive()) {
 			D3D11_SHADER_RESOURCE_VIEW_DESC view{};
 			if (a_source.srv)
 				a_source.srv->GetDesc(&view);

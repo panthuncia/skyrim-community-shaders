@@ -574,11 +574,6 @@ namespace RenderGraph::Engine::Native
 		return g_device ? g_device->device : nullptr;
 	}
 
-	bool OwnedResources()
-	{
-		return g_device != nullptr;
-	}
-
 	std::shared_ptr<org::Runtime> TakeOrgRuntime()
 	{
 		return g_device ? std::move(g_device->orgRuntime) : nullptr;

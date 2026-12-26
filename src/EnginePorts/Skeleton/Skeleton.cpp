@@ -1420,7 +1420,7 @@ namespace RenderGraph::Engine::Skeleton
 			// An engine field's handle may wrap the native handle a call names.
 			if (a_engine && a_call && Tripwire::UnwrapObject(static_cast<IUnknown*>(const_cast<void*>(a_engine))) == a_call)
 				return true;
-			if (!a_engine || !a_call || !Native::Active())
+			if (!a_engine || !a_call)
 				return false;
 			NativeResourceInfo engine{}, call{};
 			return Native::DescribeResource(static_cast<const IUnknown*>(a_engine), engine) && Native::DescribeResource(static_cast<const IUnknown*>(a_call), call) &&
@@ -2100,7 +2100,7 @@ namespace RenderGraph::Engine::Skeleton
 			}
 			copy.uiClient = DeclareCopy(kind, CopyAt::Ui);
 		}
-		if (Engine::Native::Active() && !globals::features::upscaling.loaded)
+		if (!globals::features::upscaling.loaded)
 			state.displayFill = DeclareDisplayFill();
 		state.setUp = true;
 		RenderGraphRuntime::SetEpochHooks({ .starting = &EpochStarting, .commit = &EpochCommit });

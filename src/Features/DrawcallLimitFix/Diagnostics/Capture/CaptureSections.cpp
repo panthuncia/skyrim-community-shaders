@@ -29,7 +29,6 @@
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Frame/SizeHistory.h"
-#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneRenderer/EngineAccess/Capture/SkinPartitionWatch.h"
 #include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
@@ -460,14 +459,14 @@ namespace DCLF::CaptureSections
 
 		/**
 		 * @brief shadows/: the sun trace's rows and its shot set, three shots of the shadow mask that show both sun cascades' maps and name a
-		 * caster flattened across one. The lighting is wrong on the renders they take. Native only, where the world masks are CS's.
+		 * caster flattened across one. The lighting is wrong on the renders they take.
 		 */
 		class Shadows final : public Contributor
 		{
 		public:
 			std::string Unavailable() const override
 			{
-				return Installed() && ::RenderGraph::Engine::Native::Active() ? "" : "native modes only (the sun trace runs from native's world masks)";
+				return Installed() ? std::string{} : "DCLF is not installed";
 			}
 			void Begin(Context& a_context) override
 			{

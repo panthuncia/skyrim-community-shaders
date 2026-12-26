@@ -1297,7 +1297,7 @@ namespace TextureStreaming
 			{
 				const char* left = "a load the engine asked for in another way";
 				if (a_device && a_out && a_arg5 == 0 && a_arg6 == 0) {
-					if (RenderGraph::Engine::Native::Active() && HasRenderer()) {
+					if (HasRenderer()) {
 						// Also when this one is left to the engine: the tick writes the report that says how many were.
 						StartTicks();
 						if (auto* block = MakeShell(a_device, a_stream, a_header, left)) {
@@ -1305,7 +1305,7 @@ namespace TextureStreaming
 							return S_OK;
 						}
 					} else {
-						left = RenderGraph::Engine::Native::Active() ? "loaded before the renderer could stream" : "the device has no streaming";
+						left = "loaded before the renderer could stream";
 					}
 				}
 				g_passedThrough.fetch_add(1, std::memory_order_relaxed);
@@ -1315,7 +1315,7 @@ namespace TextureStreaming
 				if (FAILED(result)) {
 					g_engineFailures.fetch_add(1, std::memory_order_relaxed);
 					logger::warn("[TextureStreaming] the engine's load of {} failed: {:#x}", name, static_cast<std::uint32_t>(result));
-				} else if (RenderGraph::Engine::Native::Active() && a_out && *a_out && (*a_out)->texture) {
+				} else if (a_out && *a_out && (*a_out)->texture) {
 					// A report names a texture by this. No other thread has the texture yet.
 					Util::SetResourceName(reinterpret_cast<ID3D11Resource*>((*a_out)->texture), "%s", name.c_str());
 				}
@@ -1339,7 +1339,7 @@ namespace TextureStreaming
 
 	bool Active()
 	{
-		return Enabled() && RenderGraph::Engine::Native::Active() && HasRenderer();
+		return Enabled() && HasRenderer();
 	}
 
 	void SetSettings(const Settings& a_settings)

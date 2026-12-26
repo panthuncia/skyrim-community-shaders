@@ -67,10 +67,8 @@ namespace RenderGraph::Engine::Targets
 		GraphResources::Options TwinOptions(std::uint32_t a_bindFlags, GraphResources::Lifetime a_lifetime = GraphResources::Lifetime::Persistent)
 		{
 			using GraphResources::Lifetime;
-			const bool placed = a_lifetime == Lifetime::Transient && Native::Active();
-			const auto lifetime = a_lifetime == Lifetime::Transient && !placed ? Lifetime::Persistent : a_lifetime;
-			GraphResources::Options options{ .lifetime = lifetime, .d3d11 = ExportsOf(a_bindFlags), .versioned = true, .nativeOwned = true };
-			if (lifetime == Lifetime::History)
+			GraphResources::Options options{ .lifetime = a_lifetime, .d3d11 = ExportsOf(a_bindFlags), .versioned = true, .nativeOwned = true };
+			if (a_lifetime == Lifetime::History)
 				options.birth = Frame::Birth::Undefined();
 			return options;
 		}
@@ -320,8 +318,8 @@ namespace RenderGraph::Engine::Targets
 				auto& record = state.colours[i];
 				if (!record.known)
 					continue;
-				// Native mode declares the camera depth (kNativeCameraZLevels), so it follows the render size with the world's targets.
-				if (i != kFramebuffer && record.props.allowMipGeneration && !(i == kSaoCameraZ && Native::Active()))
+				// The camera depth is declared (kNativeCameraZLevels), so it follows the render size with the world's targets.
+				if (i != kFramebuffer && record.props.allowMipGeneration && i != kSaoCameraZ)
 					record.mode = Mode::EngineOwned;
 				else if (i != kFramebuffer && record.props.mipLevel != -1)
 					record.mode = Mode::MipView;  // settled below, once every source is sorted
@@ -444,7 +442,7 @@ namespace RenderGraph::Engine::Targets
 			record.known = true;
 			logger::info("[ORG] engine target set: {} is not made by the engine; declared from {}'s plan", ColourName(i), plan->owner);
 		}
-		if (state.storageCheck && Native::Active()) {
+		if (state.storageCheck) {
 			std::vector<DXGI_FORMAT> formats;
 			for (const auto target : state.storageTargets) {
 				const auto& plan = state.plans[target];
@@ -462,11 +460,9 @@ namespace RenderGraph::Engine::Targets
 		}
 		AddChainTargets();
 		SortColours();
-		// Native resizes size the set with SizesFor, never running the engine's set again.
-		if (Native::Active()) {
-			state.sizeSettings = ReadSizeSettings();
-			CheckSizes(ScreenSize());
-		}
+		// Resizes size the set with SizesFor, never running the engine's set again.
+		state.sizeSettings = ReadSizeSettings();
+		CheckSizes(ScreenSize());
 
 		// The variables first: the declarations read the newest written values.
 		const auto display = ScreenSize();
@@ -485,10 +481,10 @@ namespace RenderGraph::Engine::Targets
 				record.copyFormat = static_cast<DXGI_FORMAT>(record.props.format.underlying());
 				// Native made kFRAMEBUFFER's slot with the swap chain, and the present copies it. The twin's versions join it.
 				std::shared_ptr<org::VersionedTexture> join;
-				if (i == kFramebuffer && Native::Active()) {
+				if (i == kFramebuffer) {
 					join = Native::BackBufferSlot();
 					if (!join)
-						RenderGraph::Fatal("engine targets", "native mode made no kFRAMEBUFFER slot with its swap chain");
+						RenderGraph::Fatal("engine targets", "the device made no kFRAMEBUFFER slot with its swap chain");
 				}
 				record.main = DeclareColour(i, false, DXGI_FORMAT_UNKNOWN, shape.bindFlags, std::move(join));
 				if (shape.copy)
@@ -515,8 +511,7 @@ namespace RenderGraph::Engine::Targets
 			Publish(record.main, name);
 			++declared;
 		}
-		if (Native::Active())
-			DeclareDisplayPair(table);
+		DeclareDisplayPair(table);
 		if (table.colours[RT::kLOCAL_MAP_SWAP].width && table.depths[static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN)].width)
 			DeclareLocalMapDepth(table);
 		for (std::uint32_t i = 0; i < kCubeSlots; ++i) {
@@ -657,13 +652,11 @@ namespace RenderGraph::Engine::Targets
 			Note(noise.srv.handle.get(), { Kind::Volume, index, View::Srv });
 			Note(noise.uav.handle.get(), { Kind::Volume, index, View::Uav });
 		}
-		// Native mode: the set adopted native's kFRAMEBUFFER slot, so GetBuffer answers the field from now on.
-		if (Native::Active()) {
-			const auto& framebuffer = state.colours[kFramebuffer];
-			if (framebuffer.mode != Mode::Backed || !framebuffer.main)
-				RenderGraph::Fatal("engine targets", "kFRAMEBUFFER is not declared, so native present has no back buffer slot");
-			Native::AdoptBackBufferSlot(framebuffer.main->Versioned(), framebuffer.texture.handle);
-		}
+		// The set adopts native's kFRAMEBUFFER slot, so GetBuffer answers the field from now on.
+		const auto& framebuffer = state.colours[kFramebuffer];
+		if (framebuffer.mode != Mode::Backed || !framebuffer.main)
+			RenderGraph::Fatal("engine targets", "kFRAMEBUFFER is not declared, so native present has no back buffer slot");
+		Native::AdoptBackBufferSlot(framebuffer.main->Versioned(), framebuffer.texture.handle);
 		AliasWindowViews();
 		g_handles.store(true, std::memory_order_release);
 		logger::info("[ORG] engine target set: tripwire handles in the fields ({} handles known to Identify)", state.identify.size());

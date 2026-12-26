@@ -224,9 +224,9 @@ namespace RenderGraph::Engine::Targets
 	void BeginSet()
 	{
 		Set().inSet = true;
-		// Native mode, a later set: the engine took its size from GetBuffer's description (CreateSwapChainViews), which is
+		// A later set: the engine took its size from GetBuffer's description (CreateSwapChainViews), which is
 		// kFRAMEBUFFER's adopted one. The swap chain's new size goes in its place, so the engine asks for its targets at that size.
-		if (!g_declared.load(std::memory_order_acquire) || !Native::Active())
+		if (!g_declared.load(std::memory_order_acquire))
 			return;
 		std::uint32_t width = 0, height = 0;
 		if (!Native::EngineSwapChainExtent(width, height))

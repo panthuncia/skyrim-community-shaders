@@ -215,8 +215,6 @@ namespace RenderGraph::Engine::Native
 
 	void ReportEngineFields(std::string_view a_when)
 	{
-		if (!Active())
-			return;
 		if (const auto problems = FieldProblems(); !problems.empty())
 			logger::warn("[ORG native] {}: {}", a_when, problems);
 		else

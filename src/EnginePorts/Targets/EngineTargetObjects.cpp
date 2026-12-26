@@ -535,12 +535,9 @@ namespace RenderGraph::Engine::Targets
 			EngineSize size = state.wanted;
 			if (size.width != display.width || size.height != display.height)
 				size = { display.width, display.height, { display.width, display.height } };
-			// Game code reads the size (Scaleform's movie layout, the menu cursor's bounds). In native it is written on the game thread;
+			// Game code reads the size (Scaleform's movie layout, the menu cursor's bounds). It is written on the game thread;
 			// the render side takes its sizes from the adopted variables.
-			if (Native::Active())
-				GameThread::Write(GameWrite::kScreenSizeAfterResize, [size] { WriteGameScreenSize(size); });
-			else
-				WriteEngineSize(size);
+			GameThread::Write(GameWrite::kScreenSizeAfterResize, [size] { WriteGameScreenSize(size); });
 			state.adoptedSize = size;
 			Tripwire::MarkEngineBindingsDirty();
 			logger::info("[ORG] engine target set: adopted {}x{} ({} targets pointed at new versions)", display.width, display.height, retargeted);

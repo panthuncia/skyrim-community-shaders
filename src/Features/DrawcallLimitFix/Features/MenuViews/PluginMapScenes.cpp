@@ -10,7 +10,6 @@
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
-#include "RenderGraph/Native/Native.h"
 #include "Snapshot/EngineReads.h"
 
 #include <array>
@@ -133,7 +132,7 @@ namespace DCLF::Features::MenuViews::PluginMapScenes
 		/** @brief Renderer::SubmitAccumulator, before the engine's code. True when the submit was a plugin's local map and is done. */
 		bool TakeSubmit(const void* a_caller, void* a_camera, void* a_accumulator)
 		{
-			if (!::RenderGraph::Engine::Native::Active() || !IsPlugins(a_caller))
+			if (!IsPlugins(a_caller))
 				return false;
 			if (!::FrameAnchors::IsMainThread() && !::FrameAnchors::IsRenderOwner()) {
 				Tripwire::PluginGaps::Note(a_caller, "Renderer", "SubmitAccumulator", "on a thread that may not read the scene, so nothing is drawn");

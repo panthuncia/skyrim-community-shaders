@@ -689,7 +689,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 		{
 			a_new = false;
 			a_engineTarget = false;
-			if (!a_view || !Engine::Native::OwnedResources())
+			if (!a_view)
 				return nullptr;
 			for (auto& read : a_state.reads)
 				if (read.view.get() == a_view) {

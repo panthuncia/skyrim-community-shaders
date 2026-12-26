@@ -22,7 +22,6 @@
 #include "RenderGraph/Frame/Revision.h"
 #include "RenderGraph/Frame/RevisionRecordings.h"
 #include "EnginePorts/LoadingScreen/LoadingScreen.h"
-#include "RenderGraph/Native/Native.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/BuildManager.h"
@@ -151,12 +150,6 @@ namespace FrameAnchors
 					gates.push_back(gate);
 			if (!gates.empty())
 				a_state.retired.push_back({ std::move(gates), StagesHolding(a_client), a_state.serial });
-		}
-
-		/** @brief Whether gpuGated passes record ahead and gate on the GPU through indirect counts. Native mode. */
-		bool GpuGates()
-		{
-			return RenderGraph::Engine::Native::Active();
 		}
 
 		/** @brief A stage's graph failed to build. Stops the game, naming the clients of the build that are still registered. Render thread. */
@@ -319,8 +312,8 @@ namespace FrameAnchors
 								return true;
 							return instanced && instance >= data->fields.instances[bit];
 						});
-						// A gated pass without indirect draws still reads its run's gate answers when it records, so it records at execution.
-						const bool live = pass.atExecution && !(pass.gpuGated && GpuGates()) && pass.queue == PassQueue::Default && a_graph.PassEpochRecordsAtExecution();
+						// Such a pass reads its run's gate answers when it records, so it records at execution.
+						const bool live = pass.atExecution && pass.queue == PassQueue::Default && a_graph.PassEpochRecordsAtExecution();
 						if (!live)
 							note(made);
 						std::string name = instanced ? fmt::format("{}.i{}", pass.name, instance) : pass.name;

@@ -5,7 +5,6 @@
 #include "EnginePorts/Tripwire/ForeignDraws/EngineMirrors.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Async/Lanes.h"
-#include "RenderGraph/Native/Native.h"
 #include "Utils/D3D.h"
 #include "Utils/Switches.h"
 
@@ -149,13 +148,13 @@ namespace RenderGraph::Engine::SideTextures
 		/** @brief A view's copy if it is followed. Engine views are handles, so this costs them one check. */
 		std::shared_ptr<SideCopy> Existing(ID3D11ShaderResourceView* a_view)
 		{
-			return a_view && Native::Active() && !Tripwire::IsHandle(a_view) ? Tagged(a_view) : nullptr;
+			return a_view && !Tripwire::IsHandle(a_view) ? Tagged(a_view) : nullptr;
 		}
 
 		std::shared_ptr<SideCopy> CopyOf(ID3D11ShaderResourceView* a_view)
 		{
 			static const bool s_off = Switches::Off("CS_SIDE_TEXTURES");
-			if (s_off || !a_view || !Native::Active() || Tripwire::IsHandle(a_view))
+			if (s_off || !a_view || Tripwire::IsHandle(a_view))
 				return nullptr;
 			if (auto copy = Tagged(a_view))
 				return copy;

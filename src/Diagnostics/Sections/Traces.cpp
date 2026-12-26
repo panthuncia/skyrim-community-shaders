@@ -8,7 +8,6 @@
 #include "Features/CameraLatencyFix/LateLook.h"
 #include "Features/ScreenshotFeature.h"
 #include "Globals.h"
-#include "RenderGraph/Native/Native.h"
 #include "Snapshot/MotionTrace.h"
 
 namespace Diagnostics::Sections
@@ -91,10 +90,6 @@ namespace Diagnostics::Sections
 		class UiDraws final : public Capture::Contributor
 		{
 		public:
-			std::string Unavailable() const override
-			{
-				return RenderGraph::Engine::Native::Active() ? std::string{} : "native modes only (the UI trace follows native's UI replay)";
-			}
 			void Begin(Capture::Context&) override
 			{
 				// A repeated render's replay is among this many.

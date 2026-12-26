@@ -77,7 +77,7 @@ namespace SceneRenderer::LatePoses
 	/** @brief Render thread, at the frame's start. The frame's plan from last frame's search, or null. */
 	std::shared_ptr<const FramePlan> PrepareFrame();
 
-	/** @brief Render thread, at the depth commit. Searches the roots for next frame, and returns whether this frame's plan holds now. */
+	/** @brief Game thread, at the game half's end. Searches the roots for next frame, and returns whether this frame's plan holds now. */
 	bool ConfirmFrame();
 
 	/**

@@ -17,7 +17,6 @@
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/SceneEvents.h"
 #include "Utils/Zones.h"
-#include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "Snapshot/EngineReads.h"
@@ -385,8 +384,6 @@ namespace SceneRenderer::Scene
 
 	bool FrameView::LoadingMenuIn(const Snapshot::FrameSnapshot* a_frame)
 	{
-		if (!::RenderGraph::Engine::Native::Active())
-			return LoadingMenuOpen();
 		return a_frame && a_frame->menus.loading;
 	}
 
