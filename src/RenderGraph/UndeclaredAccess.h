@@ -15,12 +15,12 @@ namespace org
 
 /**
 * @brief The undeclared-access check, on in development builds. A raw bindless index or buffer ref CS hands a shader
-* for a resource the graph should track is an UndeclaredAccess tap error.
+* for a resource the graph should track is logged as an undeclared access.
 *
 * A raw index bypasses the declarations, so the graph neither transitions the resource nor orders it after its writers.
 * Immutable resources, host feedback buffers and IMMUTABLE D3D11 resources are exempt. Views noted inside a
 * DeclaredViewScope are reads the caller declared and pass.
-* The error names the epoch running on the thread, else capture, else another thread.
+* The warning names the epoch running on the thread, else capture, else another thread.
 */
 namespace RenderGraph::UndeclaredAccess
 {
@@ -60,7 +60,7 @@ namespace RenderGraph::UndeclaredAccess
 		bool previous = false;
 	};
 
-	/** @brief Names epoch a_label in the errors raised on this thread for the scope. */
+	/** @brief Names epoch a_label in the warnings logged on this thread for the scope. */
 	class EpochScope
 	{
 	public:

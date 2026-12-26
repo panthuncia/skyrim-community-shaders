@@ -27,7 +27,7 @@ namespace RenderGraph::UndeclaredAccess
 		thread_local const char* t_epoch = nullptr;
 		thread_local bool t_declaredView = false;
 
-		/** @brief What an access reads, for the tap error. */
+		/** @brief What an access reads, for the warning. */
 		struct Subject
 		{
 			const char* type = "mutable D3D11 resource";
@@ -176,7 +176,7 @@ namespace RenderGraph::UndeclaredAccess
 
 		/**
 		 * @brief An undeclared access, warned once per site and resource. Menu and loading-screen textures that the immediate context
-		 * writes still reach passes this way, so it is not a tap error yet.
+		 * writes reach passes this way, so it only warns.
 		 */
 		void Raise(const std::source_location& a_where, std::string_view a_what, const Subject& a_subject)
 		{

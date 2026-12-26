@@ -42,6 +42,8 @@ namespace RenderGraph
 	std::shared_ptr<org::ExternalTextureResource> ImportGraphTexture(rhi::Device a_device, const NativeImageInfo& a_image,
 		org::TextureDescription a_desc, const char* a_name);
 
+	/** @brief A shader ref to a_bytes at a_offset of a native buffer, whose import is shared. a_keep holds the import while the ref is in use.
+	*  a_address, the device address the ref starts at, tells a reused handle from the buffer imported before; 0 when unknown. */
 	BufferRef ImportBufferRef(rhi::Device a_device, std::uint64_t a_buffer, std::uint64_t a_offset, std::uint64_t a_bytes, std::uint64_t a_address,
 		std::shared_ptr<const void>& a_keep, std::source_location a_where = std::source_location::current());
 }

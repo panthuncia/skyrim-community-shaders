@@ -74,7 +74,7 @@ namespace FrameAnchors
 			"EngineDepthCopy",
 			// Runs once per Scaleform segment the graph draws, plus one per D3D11 part.
 			"Interface",
-			// Runs once per ImageSpace batch or effect call. ImageSpace.cpp's kScopeRuns has the counts.
+			// Runs once per ImageSpace batch or effect call.
 			"ImageSpace",
 			// Runs a frame: the world's shadow masks, the water mask, the water, a menu scene's shadow masks and the screen blood.
 			"EngineDraws",
@@ -332,7 +332,7 @@ namespace FrameAnchors
 			std::array<KeyUse, kDeclared> keyUse;
 			std::uint64_t keySerial = 0;
 			bool describingKey = false;  // BeginFrame is describing a stage's key
-			// While a client's rows are described for a frame: the build's key the frame is described against, and the client (KeyHasRow).
+			// While a client's rows are described for a frame: the build's key the frame is described against, and the client.
 			const BuildKey* describingAgainst = nullptr;
 			const ClientDesc* describingClient = nullptr;
 			// Each stage's frame inputs, staged by its taps until the commit. stagedFrame is 0 when nothing is staged. Render owner.
@@ -367,8 +367,8 @@ namespace FrameAnchors
 			std::array<std::uint64_t, kDeclared> worldEndedFrame{};
 			// Taps so far of each step in the held run. Reset when the frame's first tap takes the ticket.
 			std::array<std::array<std::uint32_t, kMaxSteps>, kDeclared> stepTaps{};
-			std::uint32_t tapInstance = 0;                   // the instance the commits running now write (TapInstance)
-			std::atomic<bool> stagesOpen{ false };           // a stage holds uncommitted values. Lets BeforeGpuWork check without the mutex
+			std::uint32_t tapInstance = 0;          // the instance the commits running now write (TapInstance)
+			std::atomic<bool> stagesOpen{ false };  // a stage holds uncommitted values. Lets BeforeGpuWork check without the mutex
 			// A stage commit is submitting its block, which is no other work.
 			std::atomic<bool> submittingStage{ false };
 			std::uint64_t insideHeldLines = 0;  // BeforeGpuWork's warnings so far

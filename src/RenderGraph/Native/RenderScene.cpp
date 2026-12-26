@@ -305,7 +305,7 @@ namespace RenderGraph::Engine::Native::Scene
 			// +0x2EC, RenderShadowMaps, comes after the first-person shift, as in the game, and after the first-person cull above. The
 			// plugins' detours on its call run here, on the game thread, with CS's hook doing nothing; the render half calls CS's hook
 			// alone. Improved Camera's shrinks the first-person body's nodes and updates them, which moves the player's collision objects
-			// in Havok. On the render thread that ran beside the world's step, with no Havok memory router there.
+			// in Havok. They must run on the game thread: beside the world's step, Havok would have no memory router.
 			{
 				using ShadowMaps = void (*)();
 				const auto chain = Point<ShadowMaps>(0x2EC, 0x2EC, 0x30A, "RenderShadowMaps");

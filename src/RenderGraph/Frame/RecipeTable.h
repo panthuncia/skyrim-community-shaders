@@ -238,7 +238,7 @@ namespace RenderGraph::Frame::Recipes::Table
 			.epochs = { Own(StageSegment(SegmentId::Sun)) } },
 		{ .id = StageId::FirstPerson, .owner = Owner::Fragment, .name = "first person", .commit = "Main::RenderFirstPersonView", .epochs = { Covered(Segment::FirstPerson) } },
 		// Post and UI, one stage. In world frames it starts with RenderWorldPostProcess (SE 100430, AE 107148): first person's sun glare,
-		// VL, the pre-tonemap composite, upscale and tonemap; the upscaler's evaluate is recorded at execution in both modes.
+		// VL, the pre-tonemap composite, upscale and tonemap; the upscaler's evaluate is recorded at execution.
 		// Then, in every frame kind: frame generation's hudless copy and the screenshot's clean scene, screen blood, menu scenes, Scaleform
 		// displays, clears at three places, the present's clients, overlay, HDR output and capture. Ends at a point just before the present.
 		// Outside world frames the post steps' clients have no passes.

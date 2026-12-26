@@ -215,7 +215,7 @@ namespace RenderGraph::Frame::Boundary
 		Testing::RegisterExitReport([] { LogStats(); });
 		logger::info(
 			"[ORG] boundary: versions adopted, builds attached, clients registered and builds requested inside the frame, outside its "
-			"adoption point, are tap errors (rule R1)");
+			"adoption point, are tap errors");
 	}
 
 	void NoteLateChange(std::string_view a_what, std::string_view a_caller, const std::source_location& a_where)

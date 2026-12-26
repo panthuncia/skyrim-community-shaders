@@ -230,9 +230,10 @@ namespace RenderGraph::Engine::Native
 		void EndLabel(rhi::CommandList& a_list);
 
 		/**
-		 * @brief Native's one way to submit work outside the graphs: the immediate context's operations, DCLF's commands outside
-		 * its epochs and the present's copy, one at a time in call order, all through ORG's external client (made with the device).
-		 * Each slot has its own descriptors and keeps what its work reads, reused once the context's timeline passes the slot's work.
+		 * @brief Native's one way to submit work outside the graphs: the immediate context's operations, the commands a thread
+		 * without the submission queue emits (EmitCommands) and the present's copy, one at a time in call order, all through ORG's
+		 * external client (made with the device). Each slot has its own descriptors and keeps what its work reads, reused once the
+		 * context's timeline passes the slot's work.
 		 */
 		class Immediate
 		{
@@ -344,7 +345,7 @@ namespace RenderGraph::Engine::Native
 			bool Wait(uint64_t a_value) { return Done(a_value) || timeline->HostWait(a_value) == rhi::Result::Ok; }
 
 		private:
-			// Context operations and DCLF's commands share the slots, a few dozen a frame, so a reuse never waits on recent work.
+			// Enough that a reuse never waits on recent work.
 			static constexpr uint32_t kSlots = 64;
 
 			struct Slot
@@ -616,8 +617,8 @@ namespace RenderGraph::Engine::Native
 		};
 
 		/**
-		 * @brief The native device. Its parts are bases, declared in the order their members had, so construction and destruction
-		 * order stay as they were and members keep their names. Methods are defined in the file of their responsibility.
+		 * @brief The native device. Its parts are bases, whose order here is the order of construction and, reversed, of
+		 * destruction. Methods are defined in the file of their responsibility.
 		 */
 		struct NativeState : NativeStateDevice, NativeStatePresentation, NativeStateHandles, NativeStateResources, NativeStatePresentStats
 		{
@@ -654,13 +655,12 @@ namespace RenderGraph::Engine::Native
 			bool MakeBufferResource(NativeResource& a_record, uint64_t a_size, rhi::HeapType a_heap, bool a_unorderedAccess);
 
 			/**
-			 * @brief A small engine buffer made with contents, placed in ORG's allocator's blocks. The engine makes many small vertex and index buffers while cells and
-			 * LOD blocks attach (tree LOD groups, grass), on the main thread and its job threads; a committed buffer was one device memory
-			 * allocation each. The record's handle keeps the allocation alive and does not destroy the resource itself. ORG frees an
-			 * allocation's range at once, so the handle's last reference parks it until the GPU finishes the work made up to the frame's
-			 * end, as BasicRHI's deferred deletion does for a committed buffer. Otherwise a buffer made meanwhile could take the range while
-			 * frames in flight still read it. False for a buffer it does not place, and when the allocator cannot place it (logged once);
-			 * the caller then makes a committed buffer.
+			 * @brief A small engine buffer made with contents, placed in ORG's allocator's blocks. A committed buffer is one device memory
+			 * allocation each, and the engine can make many small ones at once, on the main thread and its job threads. The record's handle
+			 * keeps the allocation alive and does not destroy the resource itself. ORG frees an allocation's range at once, so the handle's
+			 * last reference parks it until the GPU finishes the work made up to the frame's end, as BasicRHI's deferred deletion does for a
+			 * committed buffer. Otherwise a buffer made meanwhile could take the range while frames in flight still read it. False for a
+			 * buffer it does not place, and when the allocator cannot place it (logged once); the caller then makes a committed buffer.
 			 */
 			bool MakePlacedBuffer(NativeResource& a_record, const rhi::ResourceDesc& a_desc);
 			/** @brief A small exempt image made with contents, placed in ORG's allocator blocks instead of an allocation of its own. Vulkan only. */
@@ -794,7 +794,7 @@ namespace RenderGraph::Engine::Native
 			 */
 			void QueueSwapchainResize(const ResizeRequest& a_request);
 
-			/** @brief Submission thread, under presentLock. Resizes the swap chain once its images are free. A failure is fatal. */
+			/** @brief Submission thread, under presentLock. Resizes the swap chain once its images are free. Put off while the window is minimized; a failure is fatal. */
 			void ResizeSwapchain(uint32_t a_count, uint32_t a_width, uint32_t a_height);
 
 			/** @brief The queued present's closure left its own waits (waitingPresent): notes when, and clears waitingPresent. Submission thread. */
@@ -825,10 +825,6 @@ namespace RenderGraph::Engine::Native
 			bool SetSwapchainLatency();
 
 			/**
-			 * @brief Queues the present on the submission thread after the frame's epochs. Render owner only.
-			 * It queues only once the previous present finished, so the render thread runs at most one frame ahead.
-			 */
-			/**
 			 * @brief Render owner: waits until the next queued present may go. The previous present must have finished, and the present
 			 * frame latency + 1 back must have finished on the GPU (its copy is that frame's last work). The swap chain allows one frame
 			 * more (SetSwapchainLatency), so its own wait on the submission thread never blocks the epochs queued behind a present.
@@ -837,6 +833,10 @@ namespace RenderGraph::Engine::Native
 			 */
 			void PaceQueuedPresent(bool a_freeSlice = false);
 
+			/**
+			 * @brief Queues the present on the submission thread after the frame's epochs. Render owner only.
+			 * It queues only once the previous present finished, so the render thread runs at most one frame ahead.
+			 */
 			HRESULT QueuePresent(UINT a_syncInterval);
 
 			/**

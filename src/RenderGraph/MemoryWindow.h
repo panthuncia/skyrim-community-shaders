@@ -5,7 +5,7 @@
 
 /**
  * @brief The VRAM attribution window and the render graph's memory report line.
- * The report line reads only ORG's tracked buffers and textures.
+ * The report line reads ORG's tracked buffers and textures, the allocator's owner labels and the geometry pool.
  */
 namespace RenderGraphMemory
 {

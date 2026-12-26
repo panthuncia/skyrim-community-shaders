@@ -50,9 +50,9 @@ namespace RenderGraph::Programs
 				defines.emplace_back(L"CS_GPU_AMD", L"1");
 			return defines;
 		};
+		environment.debugInfo = [] { return ::RenderGraph::ShaderDebugInfo(); };
 		// SPIR-V builds take bound push tables where BasicRHI binds them as uniform buffers (Pascal: descriptor-sets model with
 		// push descriptors). Elsewhere on Vulkan the shared blocks stay heap-indexed.
-		environment.debugInfo = [] { return ::RenderGraph::ShaderDebugInfo(); };
 		environment.spirvBoundPushTables = [] {
 			const auto* host = RenderGraphRuntime::Get().Host();
 			return host && rhi::vulkan::BoundUniformBuffers(org::host::Device(*host));

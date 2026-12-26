@@ -80,8 +80,7 @@ namespace RenderGraph::Frame::PostChain
 	std::array<float, 2> UpdateJitter(RE::BSGraphics::State* a_state)
 	{
 		// BSGraphics::State (AE 411479): the table index at +0xC0, x and y tables of eight at +0xC4 and +0xE4 (SE 8 bytes lower, AE 1.7.104
-		// 16 higher), the screen size at +0x24 / +0x28. The engine's UpdateJitter (AE 77518, SE 75709) reads the same. SE's layout was
-		// matched statically.
+		// 16 higher), the screen size at +0x24 / +0x28. The engine's UpdateJitter (AE 77518, SE 75709) reads the same.
 		auto& state = Get();
 		auto* base = reinterpret_cast<std::byte*>(a_state);
 		const auto at = [&](std::uintptr_t a_offset) { return reinterpret_cast<float*>(base + a_offset); };

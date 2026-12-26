@@ -102,8 +102,7 @@ namespace RenderGraph
 		Snapshot latest;
 	};
 
-	/** @brief Buffers a pass uses through refs latched at commit, each with its declaration's binding and latch. Cheap to copy.
-	*  An interim form. Prepare should write these refs from the declaration and drop the latch. */
+	/** @brief Buffers a pass uses through refs latched at commit, each with its declaration's binding and latch. Cheap to copy. */
 	struct DeclaredRefs
 	{
 		struct Entry;

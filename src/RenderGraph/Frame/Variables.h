@@ -254,7 +254,7 @@ namespace RenderGraph::Frame::Vars
 	constexpr Var<SurfaceFormat> PresenterFormat() { return Detail::TableVar<SurfaceFormat>("PresenterFormat"); }
 	/**
 	* @brief What the upscaler SDK context is made for. Named ...Var, since the struct has the plain name. Upscaling writes it
-	* from its settings; the method, the render size and the ratios are derived from it.
+	* from its settings; the method and the render size are derived from it.
 	*/
 	constexpr Var<UpscalerOptions> UpscalerOptionsVar() { return Detail::TableVar<UpscalerOptions>("UpscalerOptions"); }
 	/** @brief The engine's ImageSpace shape. */

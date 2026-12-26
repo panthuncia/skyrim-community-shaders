@@ -6,7 +6,7 @@
 #include <vector>
 
 /**
-* @brief The session's changes of render size, dynamic ratios, upscaler, quality, display size and frame generation, always kept.
+* @brief The session's changes of render size, upscaler, quality, display size and frame generation, always kept.
 *
 * A value a pass kept from an earlier size can show long after the change, so the diagnostic capture compares what it finds against
 * every size the session used. Fed by the frame variables' writes (Frame/Variables.cpp). Any thread.

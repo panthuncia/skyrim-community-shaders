@@ -170,11 +170,11 @@ RenderGraphRuntime::EpochResult RenderGraphRuntime::TryExecuteEpoch(Segment a_se
 		return EpochResult::Submitted;
 	} catch (const org::EpochCopiesBusyError& e) {
 		// A revision-driven epoch ran more often since Present than it has published copies.
-		// Nothing was submitted or failed, so the caller falls back for this run.
+		// Nothing was submitted or failed: a stage's caller makes it fatal, a DCLF site leaves its draws out.
 		Diagnostics::History::Note(Diagnostics::History::Kind::Skipped, Impl::SegmentLabel(a_segment), "every published copy was busy");
 		if (const std::uint64_t bit = std::uint64_t{ 1 } << static_cast<std::uint32_t>(a_segment); !(impl->copiesBusyLogged & bit)) {
 			impl->copiesBusyLogged |= bit;
-			logger::info("[ORG] {} ran more than its {} published copies in one frame; runs past them fall back until the next Present", Impl::SegmentLabel(a_segment),
+			logger::info("[ORG] {} ran more than its {} published copies in one frame; runs past them are skipped until the next Present", Impl::SegmentLabel(a_segment),
 				e.copies);
 		}
 		return EpochResult::Skipped;

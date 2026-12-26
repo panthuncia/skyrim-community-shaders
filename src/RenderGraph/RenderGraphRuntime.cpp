@@ -260,7 +260,7 @@ void RenderGraphRuntime::MakeGraphHost(std::unique_ptr<Impl>& state)
 		desc.relocationFence = true;
 		desc.queuedRelocations = true;
 		// Uploads are recorded on the compute queue when that queue uses them first. A pass must declare every upload it reads.
-		// An undeclared read once hung the RX 6600.
+		// An undeclared read can hang the GPU.
 		desc.queueScopedUploads = true;
 		// Only the frame values' scatter waits for their CPU signal (FrameValues::FrameWaitBuffer). Their readers follow the scatter
 		// through the buffers they declare.
@@ -364,7 +364,7 @@ void RenderGraphRuntime::ConfigureAsyncEpochs(std::unique_ptr<Impl>& state)
 			// Each stage submission copies its staging run over the whole run (FrameAnchors' commit), so the host skips its clear.
 			state->host->SetStagedEpochs(segments);
 			// Stage transients go in the frame arena, each stage in its own reserved range, so alias plans repeat every frame.
-			// In a shared arena another epoch took their memory between frames, and every admission replanned at about twice the cost.
+			// In a shared arena another epoch would take their memory between frames, and every admission would plan again.
 			RenderGraph::Frame::Transients::Install(*state->host);
 			logger::info("[ORG] frame segments: epochs {} are revision-driven and open", fmt::format("{}", fmt::join(segments, ",")));
 		}

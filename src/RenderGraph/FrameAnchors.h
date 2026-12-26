@@ -174,9 +174,9 @@ namespace FrameAnchors
 		EngineShadowClear,  // a shadow map slice's clear (Renderer::ApplyState in BSShadowLight::RenderShadowmap)
 		EngineFrameClear,   // every other engine clear (ApplyState, SetDirtyStates, Renderer::ClearColor and ClearDepthStencil)
 		EngineDepthCopy,    // the main depth copied into kPOST_ZPREPASS_COPY (Main::RenderDepth, FinishAccumulating, DeferredPasses)
-		// Appended out of frame order so the values above stay. Each Scaleform display's EndDisplay, several times a frame.
+		// Each Scaleform display's EndDisplay, several times a frame.
 		Interface,
-		// Appended. The engine's ImageSpace draws the graph makes in the engine's place, a batch at a time.
+		// The engine's ImageSpace draws the graph makes in the engine's place, a batch at a time.
 		ImageSpace,
 		// The engine draw families DCLF draws at their own calls, such as shadow masks, water, precipitation and screen blood.
 		// Several runs a frame, so it is listed out of frame order.
@@ -184,9 +184,9 @@ namespace FrameAnchors
 		// The sun's occlusion query. An anchor of its own: an inactive client's passes run in other clients' runs, and their query reset
 		// and resolve would overwrite unread counts.
 		EngineQueries,
-		// Appended. Volumetric Lighting's GPU work, once a frame where the engine's VL blur would dispatch.
+		// Volumetric Lighting's GPU work, once a frame where the engine's VL blur would dispatch.
 		VolumetricLighting,
-		// Appended. The engine's copy of kMAIN into "kMAIN Copy", once or twice a frame.
+		// The engine's copy of kMAIN into "kMAIN Copy", once or twice a frame.
 		EngineCopy,
 		Count
 	};
@@ -310,7 +310,7 @@ namespace FrameAnchors
 		Ran,      // the clients' values are staged, or at the stage's last step submitted
 		Idle,     // nothing to run: no client active, or no stage takes the tap now
 		Refused,  // the caller does not own rendering (IsRenderOwner), or the runtime is not active
-		Failed,   // the epoch failed (its clients are dropped at the next poll), or the graph stopped
+		Failed,   // a build of the segment's graph attached after the frame's Begin
 	};
 
 	/** @brief Run's result. True only for Ran. For any other status, the work it was run for is not drawn. */
