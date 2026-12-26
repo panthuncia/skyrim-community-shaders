@@ -205,7 +205,7 @@ namespace SceneRenderer::Scene
 		/** @brief The first installation applies the claims whole, since none is held before it. */
 		void InstallClaims();
 		/** @brief Any thread. Null during a load or before the first installation. Immutable and swapped whole. */
-		std::shared_ptr<const SetSnapshot> FrameClaims() const { return RenderSide() ? std::atomic_load(&renderClaims) : std::atomic_load(&frameClaims); }
+		std::shared_ptr<const SetSnapshot> FrameClaims() const { return RenderSide() ? renderClaims.Load() : frameClaims.Load(); }
 		bool HasInstalled() const { return RenderSide() ? renderFrame->publication != nullptr : installed != nullptr; }
 		const ScenePublication* InstalledPublication() const { return RenderSide() ? renderFrame->publication.get() : installed.get(); }
 		/**
@@ -400,14 +400,14 @@ namespace SceneRenderer::Scene
 		std::shared_ptr<const ScenePublication> installed;
 		// Render side (native): the installed frame its ticket carried, and its claims for FrameClaims from any thread.
 		std::shared_ptr<const InstalledFrame> renderFrame;
-		std::shared_ptr<const SetSnapshot> renderClaims;
+		org::async::PublishedValue<const SetSnapshot> renderClaims;
 		// Cursors into the log. The notes cursor never passes the deltas cursor. Null means the log's first node.
 		org::async::PublicationLog<PublicationDeltas>::Node* deltasCursor = nullptr;
 		org::async::PublicationLog<PublicationDeltas>::Node* notesCursor = nullptr;
 		std::vector<std::vector<const RE::BSGeometry*>> installNotes;
 		bool installPending = false;
 		// Written by the render thread through PublishFrameClaims, read from any thread.
-		std::shared_ptr<const SetSnapshot> frameClaims;
+		org::async::PublishedValue<const SetSnapshot> frameClaims;
 		PublicationStats publicationStats;
 		std::atomic<bool> drawingStarted{ false };  // the first claims installed (InstallClaims; NotDrawingYet until then), never cleared
 		bool stopped = false;                       // game half: an adoption stopped DCLF and no covered frame installed the claims since

@@ -130,7 +130,7 @@ namespace SceneRenderer::Scene
 		frame->catalog = frameCatalog;
 		frame->tablesGeneration = frameTablesGeneration;
 		frame->entryCandidates = frameEntryCandidates;
-		frame->claims = std::atomic_load(&frameClaims);
+		frame->claims = frameClaims.Load();
 		frame->toggles = installed ? installed->toggles : Toggles::Get().Active();
 		frame->notDrawing = NotDrawingYet();
 		frame->stops = stopsApplied;
@@ -141,7 +141,7 @@ namespace SceneRenderer::Scene
 	{
 		if (!a_frame || a_frame == renderFrame)
 			return;
-		std::atomic_store(&renderClaims, a_frame->claims);
+		renderClaims.Publish(a_frame->claims);
 		DrawPipelines::Get().HoldCatalog(a_frame->catalog, false);
 		Toggles::Get().InstallFrame(a_frame->toggles);
 		// The replaced frame may hold the last reference to a publication: it goes through the frame lane, like the tickets.
@@ -276,7 +276,7 @@ namespace SceneRenderer::Scene
 		// draw: a ticket the game half made since may install the claims again. Off the render side (a game half, or a frame on one thread) the stop
 		// applies here.
 		const bool renderSide = RenderSide();
-		std::atomic_store(&renderClaims, std::shared_ptr<const SetSnapshot>{});
+		renderClaims.Publish(nullptr);
 		stopsAsked.fetch_add(1, std::memory_order_acq_rel);
 		if (!renderSide)
 			ApplyAskedStops();
@@ -333,7 +333,7 @@ namespace SceneRenderer::Scene
 
 	void FrameView::LeaveWorldRenderSide()
 	{
-		std::atomic_store(&renderClaims, std::shared_ptr<const SetSnapshot>{});
+		renderClaims.Publish(nullptr);
 		if (renderFrame)
 			Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, std::move(renderFrame));
 	}
@@ -350,7 +350,7 @@ namespace SceneRenderer::Scene
 
 	void FrameView::PublishFrameClaims(std::shared_ptr<const SetSnapshot> a_claims)
 	{
-		std::atomic_store(&frameClaims, std::move(a_claims));
+		frameClaims.Publish(std::move(a_claims));
 	}
 
 	void FrameView::ReturnPublication(std::shared_ptr<const ScenePublication>&& a_publication)
@@ -496,7 +496,7 @@ namespace SceneRenderer::Scene
 			.order = H::EndOrder::FrameViewGame });
 		H::Register({ .name = "DCLF.FrameView.RenderSide", .bound = H::Bound::World, .side = H::Side::Render, .count = [] {
 						 const auto& v = Get();
-						 return H::Count{ .items = (v.renderFrame ? 1u : 0u) + (v.renderClaims ? 1u : 0u) };
+						 return H::Count{ .items = (v.renderFrame ? 1u : 0u) + (v.renderClaims.Read() ? 1u : 0u) };
 					 },
 			.holds = "the render side's installed frame and claims",
 			.end = endRender,
