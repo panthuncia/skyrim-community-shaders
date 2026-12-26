@@ -1,7 +1,7 @@
-# Shader rules for the native path
+# Shader rules
 
-Rules for writing HLSL that runs on Community Shaders' native path: DXC to SPIR-V for Vulkan and to DXIL for D3D12, bindless
-resources, on every GPU generation CS supports. Each rule comes from a defect or a measured cost on real hardware. Each one says
+Rules for writing Community Shaders' HLSL. DXC builds every shader to SPIR-V for Vulkan and to DXIL for D3D12, with bindless
+resources, for every GPU generation CS supports. Each rule comes from a defect or a measured cost on real hardware. Each one says
 what to do, why (the hardware or driver behaviour, and which GPUs), how to comply, and how to check.
 
 This is the companion to [org-passes.md](./org-passes.md), which covers writing and scheduling ORG passes: the pass API, async
@@ -33,8 +33,7 @@ the De Morgan form, an `&&` of inequality tests around an exit. The rule and its
 
 **Why.** AMD's Windows shader compiler for RDNA2 (seen on the RX 6600) miscompiles this shape. Past the guard it takes the
 equality as true and folds the value to the constant. A null-ref guard then makes every load read heap slot 0. A sentinel guard
-makes every lane read the sentinel's address. It has broken DCLF's portal programs, its texture transforms twice and its fade
-write-back. From outside it looks like bad data or a missing barrier, so it is easy to misdiagnose.
+makes every lane read the sentinel's address. From outside it looks like bad data or a missing barrier, so it is easy to misdiagnose.
 
 **How.**
 
@@ -58,19 +57,17 @@ A loop that waits on a wave-level exit gets the same care: give it a bound, and 
 
 When the loop's body counts lanes or numbers them, keep every lane in it until the last is done: take the next value with `WaveActiveMin`
 over what each lane has left, and leave on a value all lanes share (`FoliageListsCS.hlsl`, `Count` and `Scatter`). With lanes leaving at
-different times, NVIDIA's Vulkan driver lost some of them. The same shader was right on D3D12.
+different times, NVIDIA's Vulkan driver loses some of them. The same shader is right on D3D12.
 
 Where the uniform form of an algorithm is safe and the short-circuit form is not, select it for AMD with `CS_GPU_AMD`. The render
 graph's program service defines it for every ORG program on an AMD adapter (`src/RenderGraph/ProgramService.cpp`).
 `features/Drawcall Limit Fix/Shaders/DrawcallLimitFix/PortalPrograms.hlsli` uses it to run the portal programs' uniform scan.
 
-**What was measured.** On an RDNA2 GPU with driver 26.11.2, the failing form was narrower than the rule. A value is compared for
-equality with a constant as the first test of an `||`, DXC emits that test directly as the branch, and the value is used again
-past the exit. The exit is not needed: an `if`/`else` body and a `?:` failed too. An equality test after a relational one, a
-comparison with a variable, `&&`, and a bitwise `|` of the tests came out right there. That is one driver version, so write shaders
-by the rule, not by this list.
+**The known failing form** is narrower than the rule. A value is compared for equality with a constant as the first test of an
+`||`, DXC emits that test directly as the branch, and the value is used again past the exit. The exit is not needed: an
+`if`/`else` body and a `?:` fail too. Driver versions differ, so write shaders by the rule, not by this form.
 
-**Check.** `shader-check` (`tools/shader-check`) finds the measured form in SPIR-V, and stores through a non-uniform descriptor in
+**Check.** `shader-check` (`tools/shader-check`) finds the known failing form in SPIR-V, and stores through a non-uniform descriptor in
 pixel stages (below). A finding means the code is risky for the driver's compiler. It does not prove a wrong result.
 
 - Development builds check every SPIR-V module the render graph compiles or reads from the shader store: Dev-Fast, Debug, and the
@@ -80,7 +77,7 @@ pixel stages (below). A finding means the code is risky for the driver's compile
 - To allow a line, write the reason on it or on the line above: `// shader-check: allow equality-guard: <reason>`, or
   `// shader-check: allow nonuniform-store: <reason>`.
 - It reads only SPIR-V. A run on D3D12 compiles DXIL and checks nothing, so check with a Vulkan run or the script. Whether AMD's
-  D3D12 driver fails on the same form was not measured, so the rule holds there too.
+  D3D12 driver fails on the same form is not known, so the rule holds there too.
 
 Rewrite any guard of the rule's shape you find when you edit a shader, also where the tool says nothing. To confirm a suspected case, run on the RX 6600 with
 `BASICRHI_VK_DUMP_ISA=<folder>`. Each pipeline's ISA is written there, named after the pipeline. Look for a constant where a loaded
@@ -160,7 +157,7 @@ Those stages keep the late test, and their pipelines should write as little dept
 rejection must not undo the write. That stage then shades every occluded fragment. AMD's Vulkan driver goes further: it treats a
 stage that only reads the bindless heap as one that writes memory, and tests it after shading too. Explicit
 `[earlydepthstencil]` is the only way to keep early tests there, and the RX 7000 and 9000 series need it. Without it, DCLF's
-colour passes, which test EQUAL against a Z-prepass, shaded all their overdraw.
+colour passes, which test EQUAL against a Z-prepass, shade all their overdraw.
 
 Early tests write depth and stencil before the stage runs. A fragment the stage then discards keeps what they wrote, which is why
 the two exceptions exist.
@@ -197,8 +194,7 @@ constant buffers one stage reads small: well under 15.
 **Why.**
 
 - **NVIDIA Pascal and Maxwell (GTX 10 and 900 series).** A bound constant buffer's values are free operands. A value read
-  through a heap-indexed constant buffer costs a register each (`package/Shaders/Common/NamespacedCBuffer.hlsli`). When a
-  path lost its bound constant buffers, pixel cost about doubled.
+  through a heap-indexed constant buffer costs a register each (`package/Shaders/Common/NamespacedCBuffer.hlsli`).
 - **Vulkan on those cards** has no mutable descriptors, so BasicRHI uses its descriptor-sets model. Heap CBVs become storage
   buffers there (`extern/BasicRHI/rhi_vulkan.cpp`). Push-block constant buffers are bound as real uniform buffers through
   push descriptors, up to the device's per-stage limit (`VkInitBoundUniforms` in `extern/BasicRHI/rhi_vulkan.cpp`). That limit is 15 on Pascal and
@@ -206,7 +202,7 @@ constant buffers one stage reads small: well under 15.
 - **AMD.** Values load through the scalar unit only from push constants and from descriptors indexed by a uniform value. Loads
   through a buffer address are always vector loads. On D3D12, heap CBVs are read with vector loads too.
 
-**How.** For data that cannot be a bound constant buffer, such as per-draw rows, a measurement on Pascal ranked the heap forms
+**How.** For data that cannot be a bound constant buffer, such as per-draw rows, the heap forms on Pascal rank
 `StructuredBuffer<float4>` first, then `ConstantBuffer<T>` from the heap, with `ByteAddressBuffer` well behind. Read a row once
 into locals, not field by field at each use. A latched block that a hot loop reads goes through the latch's constant view
 (`Bind::Constants`), not a raw load.
@@ -222,9 +218,8 @@ For cost, compare the pass on that card with the constants moved, in the same sc
 **Rule.** Do not copy rows or matrices into a `static` array and then index it with a value the compiler cannot fold: a loop
 counter it does not unroll, a per-thread cascade, a per-vertex index. Read the row from its buffer at the index instead.
 
-**Why.** AMD's compiler keeps such an array in scratch memory, written and read per lane. In SSR's downsample this cost about
-4 ms on a Radeon 780M iGPU (272 bytes of scratch per pixel). DXIL builds on AMD's D3D12 compiler showed the same for static
-array copies.
+**Why.** AMD's compiler keeps such an array in scratch memory, written and read per lane. Small GPUs pay the
+most for that bandwidth. AMD's D3D12 compiler does the same.
 
 **How.**
 
@@ -252,8 +247,8 @@ index through `WaveReadLaneFirst`, when the value is uniform: one draw's, one pa
 **Why.** Without the mark, a non-uniform index is undefined behaviour: on most hardware a wave reads every lane's resource
 through the first lane's descriptor. With the mark, AMD's Vulkan and D3D12 compilers wrap the access in a loop over the wave's
 distinct indices (`package/Shaders/Lighting.hlsl`, `package/Shaders/Common/DeviceRef.hlsli`). A terrain stage has
-hundreds of such reads. Marks on reads that were in fact uniform made DCLF's colour pass nearly twice as slow on AMD's D3D12
-driver. On NVIDIA the mark costs nothing measurable.
+hundreds of such reads, so marks on reads that are in fact uniform make a colour pass much slower on AMD. On NVIDIA the mark
+costs nothing measurable.
 
 Waves can mix draws. DCLF's plain GPU-driven draws pack quads of several draws into one wave, so their material indices are
 non-uniform. A quad's four lanes are always one primitive's, so derivatives still hold.
@@ -302,7 +297,7 @@ skipped points at that family's indices.
 (`src/EnginePorts/Textures/GpuTextures.h`). Nothing makes a load through a null device ref safe
 (`package/Shaders/Common/DeviceRef.hlsli`).
 
-**Check.** Any native run of a development build stops the game on raw bindless indices or buffer refs that no pass declared. Declare accesses as
+**Check.** Any run of a development build stops the game on raw bindless indices or buffer refs that no pass declared. Declare accesses as
 [org-passes.md](./org-passes.md) describes.
 
 ### Heap size
@@ -322,8 +317,8 @@ ORG and BasicRHI; never assume a fixed heap layout in a shader.
 - `groupshared` memory starts undefined. Write it before a barrier and read it after.
 
 **Why.** D3D11 reads 0 outside a texture and drops a store there; Vulkan promises neither. The render graph aliases transient
-memory, so a texel no pass wrote holds another pass's data. The result changes with the memory layout: in one case SSGI's
-prefilter read 8 rows past a half-resolution frame and showed Volumetric Lighting's data as green streaks
+memory, so a texel no pass wrote holds another pass's data. The result changes with the memory layout: a
+prefilter that reads rows past a half-resolution frame shows another effect's data as coloured streaks
 (`features/Screen Space GI/Shaders/ScreenSpaceGI/prefilterRadiance.cs.hlsl`). Layout-shifting bisects mislead, because each
 layout puts different stale bytes there.
 
@@ -333,9 +328,6 @@ layout puts different stale bytes there.
 // The dispatch is rounded up to 16 pixels; the radiance pass wrote only the frame.
 const uint2 readCoord = min(pixCoord, max(uint2(OUT_FRAME_DIM), 2) - 2);
 ```
-
-Do not ask the translator or the driver to zero `groupshared` for you. A driver that zero-fills it may do so from one lane per
-wave. On AMD that made blurs several times slower on the translated path.
 
 **Check.** Compare dispatch sizes and read footprints at the real internal resolution, with upscaling on (the `[Upscaling]`
 internal resolution line). `ORG_RELOCATION_POISON=1` and `BASICRHI_VK_VIEW_REF_POISON=1` turn late reads of freed memory into
@@ -369,7 +361,7 @@ A loop that waits for every lane to take its turn ("waterfall") never ends if it
 ```
 
 Use `WaveReadLaneFirst` on a value you know is uniform, so the compiler can keep it in a scalar register. It does not make a value
-uniform, and on AMD it did not help where the rest of the shader stayed per lane.
+uniform, and on AMD it does not help where the rest of the shader stays per lane.
 
 **Check.** Run on NVIDIA and on AMD. The executable statistics in `BASICRHI_VK_DUMP_ISA` output give each AMD pipeline's wave size
 and register count.
@@ -380,7 +372,7 @@ and register count.
 stage.
 
 **Why.** AMD's driver culls back-facing, tiny and off-screen triangles before rasterisation (its primitive shader) only when the
-position does not come from a conditional load. A guarded position load made every pulled stage send all its triangles to the
+position does not come from a conditional load. A guarded position load makes a pulled stage send all its triangles to the
 rasteriser (`package/Shaders/Common/DCLFVertexPull.hlsli`).
 
 **Check.** Pipeline statistics: primitives in against primitives culled.
@@ -392,7 +384,7 @@ rasteriser (`package/Shaders/Common/DCLFVertexPull.hlsli`).
 **Rule.** A colour pass that tests EQUAL against a depth prepass computes position exactly as the prepass does: the same compiler,
 the same source, `precise` on the position math, and exact decodes.
 
-**Why.** EQUAL fails on a difference of one ulp. FXC's outputs happen to match. DXC's match only when the math is `precise`,
+**Why.** EQUAL fails on a difference of one ulp. The outputs match only when the math is `precise`,
 because the driver may contract each module differently (`package/Shaders/Common/LodLandscape.hlsli`). A failed EQUAL test
 shows the background through the surface, often in stripes or patches that look like fog.
 
@@ -411,8 +403,8 @@ shows the background through the surface, often in stripes or patches that look 
 **Rule.** Clamp a float, and handle NaN, before converting it to an integer.
 
 **Why.** D3D11's bytecode defines out-of-range and NaN conversions: they saturate, and NaN gives 0. SPIR-V and DXIL leave them
-undefined, and vendors return different values. A shader ported from D3D11 that relied on the defined result breaks on the native
-path, sometimes on one vendor only.
+undefined, and vendors return different values. A shader ported from D3D11 that relied on the defined result breaks,
+sometimes on one vendor only.
 
 **How.**
 
@@ -430,7 +422,7 @@ it at full precision.
 ## DXC and dual-target shaders
 
 DXC builds every shader twice: to SPIR-V for Vulkan and to DXIL for D3D12
-([shader-workflow.md](./shader-workflow.md#dual-target-shaders-vulkan-and-d3d12)). Every ORG build defines `CS_ORG_BINDLESS`. Some code
+([shader-workflow.md](./shader-workflow.md#dual-target-shaders-vulkan-and-d3d12)). Every graph program defines `CS_ORG_BINDLESS`. Some code
 compiles cleanly and runs wrong in one of the two, or in both when it was written for FXC (Microsoft's older compiler, which ENB
 presets and older mods use):
 
@@ -508,32 +500,30 @@ chase a defect:
   ([org-passes.md](./org-passes.md)).
 - **Bound constant buffers and CBVs as storage buffers** on devices without mutable descriptors, described above.
 
-## Testing on the lab GPUs
+## Testing by GPU generation
 
-The lab machine's card changes between rounds; the run's log names the adapter. These cards have been used, with what each finds:
+The run's log names the adapter. What each generation finds:
 
-| GPU                      | Generation       | Finds                                                                                            |
-| ------------------------ | ---------------- | ------------------------------------------------------------------------------------------------ |
-| RTX 5080                 | NVIDIA Blackwell | The reference. Barrier and heap-read defects specific to NVIDIA.                                 |
-| RX 6600                  | AMD RDNA2        | The equality miscompile, NonUniform loops, wave-size cliffs, heap page faults, early-depth loss. |
-| Radeon iGPU (780M class) | AMD RDNA3        | Scratch spills and bandwidth costs, which a small GPU magnifies.                                 |
-| GTX 1070 Ti              | NVIDIA Pascal    | Constant-buffer cost, the descriptor-sets model, 15 uniform buffers per stage, no fp16.          |
-| GTX 980 Ti               | NVIDIA Maxwell   | The same caps as Pascal; slow cold pipeline builds.                                              |
-
-Users have reported results from RX 7800 XT and RX 9070 XT cards. There is no GCN card in the lab, so test helper-lane rules by
-reading the code against the rule above.
+| GPU generation                   | Defects                                                                                          |
+| -------------------------------- | ------------------------------------------------------------------------------------------------ |
+| NVIDIA Blackwell (RTX 50)        | Barrier and heap-read defects specific to NVIDIA.                                                |
+| NVIDIA Pascal (GTX 10)           | Constant-buffer cost, the descriptor-sets model, 15 uniform buffers per stage, no fp16.          |
+| NVIDIA Maxwell (GTX 900)         | The same caps as Pascal; slow cold pipeline builds.                                              |
+| AMD RDNA2 (RX 6000)              | The equality miscompile, NonUniform loops, wave-size cliffs, heap page faults, early-depth loss. |
+| AMD RDNA3 iGPU (780M class)      | Scratch spills and bandwidth costs, which a small GPU magnifies.                                 |
+| AMD GCN (Vega and older)         | The endless helper-lane store loop. Check it by reading the code against the rule above.         |
 
 What to run ([testing.md](./testing.md), [tools/cs-test/README.md](../../tools/cs-test/README.md)):
 
 - `native-vulkan+quick` and `native-d3d12+quick` for a first check of each mode.
 - `native-vulkan+core-validation` for the Vulkan validation layer, with `VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1` for GPU-assisted
   validation.
-- Any native run of a development build for undeclared bindless accesses: one stops the game.
+- Any run of a development build for undeclared bindless accesses: one stops the game.
 - `--set dclf.parity=true` for GPU culling against the CPU.
 - `perf-taa` composed with a mode, `game.uncapped = true`, for frame times. Compare a pass's own GPU time, in the same scene, on
   the same card.
 
-Run one game at a time on the RX 6600: two share its 8 GB and fail to load. Keep `dxvk.debug = "hang"` on in runs meant to catch a
+Keep `dxvk.debug = "hang"` on in runs meant to catch a
 lost device.
 
 Tools for reading what the driver made of a shader:
@@ -546,5 +536,4 @@ Tools for reading what the driver made of a shader:
 - RGP (Radeon GPU Profiler): AMD timing per pass and per wave.
 - [Nsight Perf](./nsight-perf.md) on NVIDIA from Turing on. Pascal and Maxwell have no range profiler; time those by removing a
   pass or feature live.
-- RGD (Radeon GPU Detective) for AMD crashes: [debugging.md](./debugging.md#crashes-hangs-and-lost-devices) says to leave the
-  menu's crash-dump mode off; it froze or crashed the game on an RX 7800 XT.
+- RGD (Radeon GPU Detective) for AMD crashes: see [debugging.md](./debugging.md#crashes-hangs-and-lost-devices).

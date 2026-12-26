@@ -48,6 +48,8 @@ SCENE_SHIFTS = ["-fvk-b-shift", "0", "0", "-fvk-t-shift", "200", "0", "-fvk-s-sh
 PASS = ["CS_ORG_BINDLESS=1"]
 PASS_SHADERS = {"Sky.hlsl", "BloodSplatter.hlsl"}
 SCENE_SHADERS = {"Lighting.hlsl", "Effect.hlsl", "Water.hlsl", "RunGrass.hlsl", "DistantTree.hlsl", "Utility.hlsl", "Particle.hlsl"}
+# Every draw of these reads its rows itself.
+PULLED_SHADERS = {"RunGrass.hlsl", "DistantTree.hlsl"}
 
 SUFFIX_STAGES = [(".cs.hlsl", "cs"), ("CS.hlsl", "cs"), (".ps.hlsl", "ps"), ("PS.hlsl", "ps"), (".vs.hlsl", "vs"), ("VS.hlsl", "vs")]
 
@@ -77,6 +79,8 @@ def game_form(shader, stage, defines):
         return PASS, False
     if shader not in SCENE_SHADERS:
         sys.exit(f"{shader} is in {GAME_CONFIG.name}, but this tool does not know how the renderer builds it")
+    if shader in PULLED_SHADERS:
+        return [*SCENE, "DCLF_PULLED=1"], True
     return (SCENE + ["DCLF_PULLED_VERTICES=1"] if stage == "vs" and shader != "Utility.hlsl" else SCENE), True
 
 
