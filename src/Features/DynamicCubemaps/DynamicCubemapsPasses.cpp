@@ -42,6 +42,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace
@@ -485,8 +486,8 @@ struct DynamicCubemapsPasses::Impl
 	// Uploaded as zeros, so they are black until the first publish.
 	std::array<std::unique_ptr<GraphResources::Texture2D>, 2> env, bc6h;
 
-	// A cubemap counts as valid from the run of its first encode, whose BC6H copy follows the encode in that run.
-	std::array<bool, 2> encoded{};
+	// The last commit's step, until its stage is submitted.
+	std::optional<DynamicCubemaps::UpdateStep> committed;
 
 	/** @brief The registration for a new key, when a revision starts. A nested class, so it reads a_self's impl. */
 	static bool MakeClient(DynamicCubemapsPasses* a_self, const ClientKey& a_key, FrameAnchors::ClientDesc& a_client);
@@ -655,19 +656,19 @@ struct DynamicCubemapsPasses::Impl
 		return plan;
 	}
 
-	/** @brief Runs the state machine and writes this frame's group counts and capture constants. */
+	/** @brief Writes the group counts and capture constants of the state machine's next step. Executed advances past it: a stage that is dropped leaves the step due. */
 	void Commit()
 	{
 		auto& feature = globals::features::dynamicCubemaps;
 		FrameLatch data{};
 		feature.BeginUpdate();
-		const auto step = feature.NextUpdateStep();
+		auto step = feature.NextUpdateStep();
 		const std::uint32_t cubemap = step.reflections ? 1 : 0;
 		const std::uint32_t faceGroups = (size + 7) / 8;
 		if (step.capture) {
 			(*copyDirty)[kFilteredMipZeroEntry].store(true, std::memory_order_release);
 			const Variant variant = !step.reflections ? kBase : (feature.fakeReflections ? kFake : kReflections);
-			data.capture = feature.NextCaptureConstants(step.reflections);
+			data.capture = feature.CaptureConstants(step);
 			data.detect[cubemap] = { 1, 1, 1, 0 };
 			data.update[variant] = { faceGroups, faceGroups, kFaces, 0 };
 			data.infer[variant] = { faceGroups, faceGroups, kFaces, 0 };
@@ -687,13 +688,9 @@ struct DynamicCubemapsPasses::Impl
 				data.encode[cubemap][mip] = { encodeGroups, encodeGroups, kFaces, 0 };
 				data.publish[cubemap][mip] = { publishGroups, publishGroups, kFaces, 0 };
 			}
-			encoded[cubemap] = true;
 			(*copyDirty)[kBC6HEntry + cubemap].store(true, std::memory_order_release);
 		}
-		// The BC6H copy is in the graph from the start and runs after this run's encode.
-		for (std::uint32_t i = 0; i < 2; ++i)
-			if (encoded[i])
-				feature.cubemapValid[i] = true;
+		committed = step;
 		latch->WriteValue(RenderGraph::RunGate::Current(), 0, data);
 		if (copyGate)
 			for (std::uint32_t entry = 0; entry < kCopyEntries; ++entry)
@@ -876,6 +873,12 @@ bool DynamicCubemapsPasses::Impl::MakeClient(DynamicCubemapsPasses* a_self, cons
 		if (self->impl)
 			self->impl->Commit();
 	};
+	a_client.executed = [self](const FrameAnchors::Point&) {
+		if (!self->impl)
+			return;
+		if (const auto done = std::exchange(self->impl->committed, std::nullopt))
+			globals::features::dynamicCubemaps.StepDone(*done);
+	};
 	logger::info("[ORG] Dynamic Cubemaps: a client for the next revision ({0}x{0}, main target {1})", a_key.size, a_key.imports.main.Id());
 	return true;
 }
@@ -894,5 +897,5 @@ void DynamicCubemapsPasses::ClearShaderCache()
 	// The programs reload with every live pipeline (RenderGraphRuntime::RequestShaderReload). No cubemap counts as valid until
 	// its next encode.
 	if (impl)
-		impl->encoded = {};
+		impl->committed.reset();
 }
