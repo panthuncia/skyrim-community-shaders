@@ -16,6 +16,8 @@
 #include "Snapshot/Holders.h"
 #include "Utils/VersionedRelocation.h"
 
+#include <ankerl/unordered_dense.h>
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -53,6 +55,7 @@ namespace DCLF::Features::Lod::Covers
 			bool named = false;                 // its references were handed to the scene
 			bool whole = false;                 // drawn, and its references' fade-in was ended: its LOD hides
 			bool holds = false;                 // its references wait, unseen, while its LOD shows
+			std::uint32_t listedIn = 0;         // Kind::LargeReferences: the last FollowLargeReferences whose cells had it
 			std::int32_t scannedAt = -1;        // the cell's count of references still loading when they were last held
 			std::vector<Held> held;
 			std::vector<const void*> seen;    // references held once, or whole before the cover opened
@@ -71,6 +74,7 @@ namespace DCLF::Features::Lod::Covers
 
 		// Under the terrain manager's lock.
 		std::vector<Cover> covers;
+		ankerl::unordered_dense::map<std::uint64_t, std::uint32_t> coverAt;  // by CoverKey
 		std::vector<std::uint32_t> freeSlots;
 		std::uint64_t serial = 0;
 
@@ -284,10 +288,16 @@ namespace DCLF::Features::Lod::Covers
 				SceneRenderer::EngineReleases::PushReferences(std::move(references));
 		}
 
+		// Cell coordinates fit 16 bits, as in RE::CellID.
+		std::uint64_t CoverKey(Kind a_kind, std::int32_t a_x, std::int32_t a_y)
+		{
+			return std::uint64_t(a_kind) << 32 | std::uint32_t(static_cast<std::uint16_t>(a_x)) << 16 | static_cast<std::uint16_t>(a_y);
+		}
+
 		Cover* Find(Kind a_kind, std::int32_t a_x, std::int32_t a_y)
 		{
-			const auto it = std::ranges::find_if(covers, [&](const Cover& a_cover) { return a_cover.kind == a_kind && a_cover.x == a_x && a_cover.y == a_y; });
-			return it != covers.end() ? &*it : nullptr;
+			const auto it = coverAt.find(CoverKey(a_kind, a_x, a_y));
+			return it != coverAt.end() ? &covers[it->second] : nullptr;
 		}
 
 		bool Drawn(const Cover& a_cover)
@@ -304,6 +314,7 @@ namespace DCLF::Features::Lod::Covers
 					freeSlots.push_back(slot);
 			if (freeSlots.empty())
 				::RenderGraph::Fatal("Drawcall Limit Fix", "more LOD covers than slots: raise kSlots in LodCovers.cpp");
+			coverAt.emplace(CoverKey(a_kind, a_x, a_y), static_cast<std::uint32_t>(covers.size()));
 			auto& cover = covers.emplace_back();
 			cover.x = a_x;
 			cover.y = a_y;
@@ -344,7 +355,7 @@ namespace DCLF::Features::Lod::Covers
 			Extensions::PushStacked(coverChannel, cover->token, meshes, {});
 		}
 
-		/** @brief Removes the cover. The caller updates the segments, which then show the cell's LOD. */
+		/** @brief Removes the cover and moves the last one to its place. The caller updates the segments, which then show the cell's LOD. */
 		void Close(Cover& a_cover)
 		{
 			ReleaseHeld(a_cover);
@@ -353,7 +364,12 @@ namespace DCLF::Features::Lod::Covers
 				Extensions::PushStacked(coverChannel, a_cover.token | kClosedCover, {}, {});
 			freeSlots.push_back(a_cover.slot);
 			detached.fetch_add(1, std::memory_order_relaxed);
-			covers.erase(covers.begin() + (&a_cover - covers.data()));
+			coverAt.erase(CoverKey(a_cover.kind, a_cover.x, a_cover.y));
+			if (&a_cover != &covers.back()) {
+				a_cover = std::move(covers.back());
+				coverAt[CoverKey(a_cover.kind, a_cover.x, a_cover.y)] = static_cast<std::uint32_t>(&a_cover - covers.data());
+			}
+			covers.pop_back();
 		}
 
 		bool Followed(const RE::TESObjectCELL& a_cell)
@@ -543,12 +559,16 @@ namespace DCLF::Features::Lod::Covers
 				for (const auto& [id, state] : reinterpret_cast<const RE::BSTHashMap<RE::CellID, LargeCellState>&>(data.unk318))
 					loaded.push_back({ id.x, id.y, state.hideTime != ~0u });
 			}
-			std::vector<std::pair<std::int32_t, std::int32_t>> left;
-			for (const auto& cover : covers)
-				if (cover.kind == Kind::LargeReferences && std::ranges::none_of(loaded, [&](const LargeCell& a_cell) { return a_cell.x == cover.x && a_cell.y == cover.y; }))
-					left.emplace_back(cover.x, cover.y);
-			for (const auto& [x, y] : left) {
-				Close(*Find(Kind::LargeReferences, x, y));
+			static std::uint32_t pass = 0;  // under the terrain lock
+			++pass;
+			for (const auto& cell : loaded)
+				if (auto* cover = Find(Kind::LargeReferences, cell.x, cell.y))
+					cover->listedIn = pass;
+			for (std::size_t i = covers.size(); i-- > 0;) {
+				if (covers[i].kind != Kind::LargeReferences || covers[i].listedIn == pass)
+					continue;
+				const auto x = covers[i].x, y = covers[i].y;
+				Close(covers[i]);
 				if (auto* node = SegmentedNode(&a_manager, x, y); SegmentedBlock(node))
 					UpdateSegments(node);
 			}
