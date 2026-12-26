@@ -268,7 +268,7 @@ namespace
 
 void GraphicsAPI::ApplyAtBoot()
 {
-	Boot boot{ DefaultMode(), Source::Default };
+	Boot boot{ .mode = DefaultMode() };
 	const bool testRun = Testing::Configured();
 	const Saved saved = testRun ? Saved{} : FromSettings();
 	std::string removed;
