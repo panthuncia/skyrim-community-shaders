@@ -934,6 +934,8 @@ namespace RenderGraph::Engine::Tripwire
 	void STDMETHODCALLTYPE DeviceContextHandle::Flush()
 	{
 		TW_CONTEXT_SITE(Flush);
+		if (twNative && ForeignDraws::NativeImmediate(twCaller))
+			ForeignDraws::EndWorkerList();
 		TW_FOREIGN_IMMEDIATE(return, Flush());
 		if (twNative)
 			return;

@@ -48,6 +48,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		 * updates without rendering for a long time gets there.
 		 */
 		constexpr std::size_t kMaxWaitingBytes = 256u << 20;
+		/** @brief The most work one open list may hold on a thread that has no frame boundary (EndOpenList). */
+		constexpr std::size_t kMaxOpenBytes = 32u << 20;
 		constexpr std::size_t kListBytes = 64u << 10;  // what a finished list itself is counted as
 		constexpr std::size_t kCallBytes = 256;        // and a call recorded in one
 
@@ -86,6 +88,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			bool drew = false;                                   // a draw went into the open list
 			bool dispatched = false;                             // a dispatch went into the open list (RunCompute)
 			bool carried = false;                                // the open list started with the binds of the one cut before it
+			bool framed = false;                                 // the thread reaches frame boundaries (EndThreadFrame)
 			bool ranCompute = false;                             // RunCompute ran a list since the thread's last boundary
 			bool poisoned = false;                               // the open list binds a null shader, input layout or geometry buffer (PoisonList)
 			std::vector<std::pair<ID3D11Resource*, UINT>> maps;  // maps open on the deferred context
@@ -765,6 +768,58 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		}
 
 		/**
+		 * @brief Ends the open list of a thread without frame boundaries (a plugin's worker that decodes a video or fills textures), or of
+		 * one that exited, and leaves its work for the next present, which runs it once. The binds stay, as after a plugin's Flush. The
+		 * owning thread, or the presenting thread once the owner exited.
+		 */
+		void EndOpenList(ThreadRecord& a_record)
+		{
+			if (!a_record.context || !a_record.maps.empty())
+				return;
+			auto pieces = std::exchange(a_record.pieces, {});
+			if (a_record.touched) {
+				// A null object it bound must not reach the next list.
+				const bool dropped = std::exchange(a_record.poisoned, false);
+				Piece piece;
+				if (FAILED(a_record.context->FinishCommandList(dropped ? FALSE : TRUE, piece.list.put())))
+					piece.list = nullptr;
+				a_record.carried = !dropped;
+				piece.mirrors = a_record.mirrors;
+				TakeOpen(a_record, piece);
+				if (dropped) {
+					a_record.mirrors.clear();
+					a_record.writes.clear();
+					BindOverlay(a_record.context.get());
+					ResetBlend(a_record);
+				}
+				if (piece.list && !dropped)
+					pieces.push_back(std::move(piece));
+				else
+					Readbacks::Done(piece.readbacks);
+			}
+			if (pieces.empty())
+				return;
+			static std::once_flag s_logged;
+			std::call_once(s_logged, [&] {
+				logger::info("[ORG] foreign draws: {} works on a thread that ends no frame; its D3D11 work runs at the present after a Flush, {} MB or the thread's end",
+					a_record.firstCaller, kMaxOpenBytes >> 20);
+			});
+			std::lock_guard guard(a_record.lock);
+			for (auto& piece : pieces) {
+				piece.keep = true;
+				a_record.owed.push_back(std::move(piece));
+			}
+			LimitWaiting(a_record.owed, nullptr, a_record.dropped, a_record.firstCaller);
+		}
+
+		/** @brief Ends a_record's open list once it holds a lot and no frame boundary will end it. */
+		void LimitOpen(ThreadRecord& a_record)
+		{
+			if (!a_record.framed && a_record.bytes > kMaxOpenBytes)
+				EndOpenList(a_record);
+		}
+
+		/**
 		 * @brief Before a call that writes the plugin's own resources (a_once) or the overlay (a_overlay) goes into the open
 		 * list. A list that holds the other kind ends first, so each piece can follow its own rule. With a map open it can't end, and
 		 * the one piece is then of both kinds.
@@ -987,6 +1042,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		auto* const record = RecordFor(a_caller);
 		if (!record)
 			return nullptr;
+		LimitOpen(*record);
 		record->touched = true;
 		if (a_draws) {
 			const bool own = record->ownTarget || record->ownViews || record->streamOutput;
@@ -1031,6 +1087,13 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		record->ranCompute = true;
 	}
 
+	void EndWorkerList()
+	{
+		RunCompute();
+		if (auto* const record = t_record.get(); record && !record->framed)
+			EndOpenList(*record);
+	}
+
 	OrderedWork::OrderedWork(const void* a_caller, ID3D11Resource* a_destination, ID3D11Resource* a_source) :
 		source(a_source), destination(a_destination)
 	{
@@ -1057,6 +1120,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		record = RecordFor(a_caller);
 		if (!record)
 			return;
+		LimitOpen(*record);
 		NoteOwnWrite(*record);
 		UseMirror(record, mirror);
 		record->bytes += kCallBytes;
@@ -1340,6 +1404,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		NoteListWriteOf(a_resource);
 		if (std::ranges::find(record->mapped, a_resource) == record->mapped.end())
 			record->mapped.push_back(a_resource);
+		LimitOpen(*record);
 		return true;
 	}
 
@@ -1408,6 +1473,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		auto* record = t_record.get();
 		if (!record || !record->context)
 			return;
+		record->framed = true;
 		// The thread's compute runs at its boundary at the latest, once, and goes to the GPU with the copies that read its results, as
 		// the game's present would have sent it. Its next readback then finds the step done a frame later, at every frame.
 		RunCompute();
@@ -1503,19 +1569,22 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			};
 			const auto now = Clock::now();
 			std::vector<std::shared_ptr<ThreadRecord>> ended;  // released after the lock
+			auto& state = GetState();
 			{
-				auto& state = GetState();
+				std::lock_guard guard(state.lock);
+				std::ranges::copy_if(state.threads, std::back_inserter(ended), [](const auto& a_thread) { return a_thread->ended.load(std::memory_order_acquire); });
+			}
+			// Their open lists are nobody else's now, and hold what the threads did last.
+			for (const auto& thread : ended)
+				EndOpenList(*thread);
+			{
 				std::lock_guard guard(state.lock);
 				std::erase_if(state.threads, [&](const std::shared_ptr<ThreadRecord>& a_thread) {
-					if (!a_thread->ended.load(std::memory_order_acquire))
+					// One that exited since then goes at the next present.
+					if (std::ranges::find(ended, a_thread) == ended.end())
 						return false;
-					{
-						std::lock_guard threadGuard(a_thread->lock);
-						if (!a_thread->owed.empty() || !a_thread->latest.empty())
-							return false;
-					}
-					ended.push_back(a_thread);
-					return true;
+					std::lock_guard threadGuard(a_thread->lock);
+					return a_thread->owed.empty() && a_thread->latest.empty();
 				});
 				for (auto& thread : state.threads) {
 					std::lock_guard threadGuard(thread->lock);

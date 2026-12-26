@@ -118,6 +118,12 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	void RunCompute();
 
 	/**
+	 * @brief Another plugin's Flush. On a thread that never ends a frame the open list ends here and runs at the next present, because
+	 * nothing else would end it. On a thread with frame boundaries its list goes on.
+	 */
+	void EndWorkerList();
+
+	/**
 	 * @brief One copy, update, resolve or mip generation of another plugin, for the call's duration. It runs at once on the
 	 * side immediate context, after the compute recorded before it (RunCompute). When work the thread recorded into the plugin's own
 	 * resources still waits for a present, or the source is an engine texture, whose mirror only a present fills, it is recorded into
