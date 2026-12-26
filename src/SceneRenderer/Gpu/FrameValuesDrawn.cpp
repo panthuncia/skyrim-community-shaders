@@ -494,7 +494,7 @@ namespace SceneRenderer
 				}
 				rowBlends.RemoveRange(slot, 1);
 				float previous[sizeof(BindlessPlacement::previousWorld) / sizeof(float)];
-				std::memcpy(previous, mode == kKeepPrevious || NotDrawnSince(drawn.rowSerial[slot]) ? held.previousWorld : held.world, sizeof(previous));
+				std::memcpy(previous, NotDrawnSince(drawn.rowSerial[slot]) ? held.previousWorld : held.world, sizeof(previous));
 				held = row;
 				if (mode != kSampledPrevious)
 					std::memcpy(held.previousWorld, previous, sizeof(previous));

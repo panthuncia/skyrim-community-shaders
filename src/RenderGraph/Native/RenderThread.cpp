@@ -804,8 +804,8 @@ namespace RenderGraph::Engine::Native::RenderThread
 	{
 		const auto* old = PayloadOf(a_old);
 		const auto* fresh = PayloadOf(a_fresh);
-		if (old && fresh)
-			sceneClient.ticketSuperseded(old->prepared.sceneTicket, fresh->prepared.sceneTicket);
+		if (old)
+			sceneClient.ticketSuperseded(old->prepared.sceneTicket, fresh ? fresh->prepared.sceneTicket : nullptr);
 	}
 
 	void NoteWindowResize(RE::BSGraphics::Renderer* a_renderer)

@@ -32,14 +32,12 @@ namespace SceneRenderer::EngineReleases
 
 	/**
 	 * @brief Any thread. For a reference held only across an engine job's span (a writer's PRE to its POST), which nothing reads
-	 * afterwards: dropped at once when another reference remains, since a decrement that is not the last runs no destructor. Only a
-	 * last reference goes through the engine lane (Push). Animated cell roots are updated every frame, and their writers' holds would
-	 * otherwise put hundreds of entries a frame on the lane.
+	 * afterwards (Snapshot::Retire::Release). Animated cell roots are updated every frame, and their writers' holds would otherwise put
+	 * hundreds of entries a frame on the lane.
 	 */
 	inline void Release(RE::NiPointer<RE::NiRefObject>&& a_reference)
 	{
-		if (a_reference && !Snapshot::Retire::ReleaseUnlessLast(a_reference))
-			Push(std::move(a_reference));
+		Snapshot::Retire::Release(std::move(a_reference));
 	}
 
 	/** @brief Any thread. Many engine references at once. */
@@ -117,9 +115,10 @@ namespace SceneRenderer::EngineReleases
 	}
 
 	/**
-	 * @brief Whether no object a_publication names was released. Read in a copy group member or on the main thread: releasedThrough
+	 * @brief Whether no object a_publication names was released. A batch is stamped with the last publication that names its objects, so
+	 * the publication releasedThrough itself is gone. Read in a copy group member or on the main thread: releasedThrough
 	 * moves only after the update's frame jobs, on the main thread, after the update's copy group has ended, and no reference it covers
 	 * is dropped before that. A reader that saw it alive reads before the worker's first decrement.
 	 */
-	inline bool Alive(std::uint64_t a_publication) { return releasedThrough.load(std::memory_order_acquire) <= a_publication; }
+	inline bool Alive(std::uint64_t a_publication) { return releasedThrough.load(std::memory_order_acquire) < a_publication; }
 }

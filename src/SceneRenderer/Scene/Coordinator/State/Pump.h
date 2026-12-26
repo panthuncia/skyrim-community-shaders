@@ -49,7 +49,7 @@ namespace SceneRenderer::Scene
 			std::uint64_t replayLogEntries = 0, replayMaterialEntries = 0, replaySlots = 0, replayMaterials = 0, replayColumns = 0, replaySkipped = 0, replayRuns = 0,
 						  replayPooled = 0, replayNearer = 0;
 			double replayMs = 0.0;
-			std::uint64_t forwardCounted = 0, forwardKept = 0, waitingCompacted = 0, waitingKept = 0;
+			std::uint64_t waitingCompacted = 0, waitingKept = 0;
 		} paceStats;
 		std::uint32_t paceWindow = ~0u;
 		struct PumpStats

@@ -30,7 +30,7 @@ namespace DCLF::Diagnostics
 		std::uint32_t frame;
 	};
 
-	/** @brief The GateReleases report point, for the frame's scene step. Render thread, frame start. */
+	/** @brief The GateReleases report point, for the frame's scene step. Game half, frame start. */
 	struct GateReleasesReport
 	{
 		std::uint32_t frame;

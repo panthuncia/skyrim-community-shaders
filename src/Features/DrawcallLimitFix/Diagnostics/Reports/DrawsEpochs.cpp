@@ -49,20 +49,14 @@ namespace SceneRenderer
 		std::string text = fmt::format(
 			"[DCLF] accumulated writes (T7b2): {} write lists made at Main::Update's entry ({} full), {} set, {} cleared, {} already so, "
 			"{} clears held by a camera cut ({} cuts, {} roots set by them), {} of a released publication (oldest list {} frames); {:.1f} us on the main thread; "
-			"owned roots with controllers {} set, {} cleared{}{}{}\n",
+			"owned roots with controllers {} set, {} cleared\n",
 			take(r.writeBatches), take(r.fullWrites), take(r.writesSet), take(r.writesCleared), take(r.writesUnchanged), take(r.writesHeldByCut),
 			take(r.cuts), take(r.cutWrites), take(r.writesExpired), r.writeAgeMax.exchange(0, std::memory_order_relaxed), double(take(r.writeNs)) / 1000.0,
-			take(r.animatedSet), take(r.animatedCleared), r.animatedNames.empty() ? "" : " (", fmt::join(r.animatedNames, ", "), r.animatedNames.empty() ? "" : ")");
-		r.animatedNames.clear();
-		{
-			text += fmt::format(
-				"[DCLF] accumulated, every listed root (T7f checklist item 1): wide writes {} set, {} cleared, {} already so; {} nodes between "
-				"set ({} geometries whose walk missed their root); cell roots {} seen, {} set\n",
-				take(r.wideSet), take(r.wideCleared), take(r.wideUnchanged), take(r.wideNodesSet), take(r.wideNoChain), take(r.cellRootsSeen), take(r.cellRootsSet));
-			if (!r.wideNoChainFirst.empty())
-				text += fmt::format("[DCLF] accumulated, geometries whose walk missed their root (T7f): {}\n", r.wideNoChainFirst);
-			r.wideNoChainFirst.clear();
-		}
+			take(r.animatedSet), take(r.animatedCleared));
+		text += fmt::format(
+			"[DCLF] accumulated, every listed root (T7f checklist item 1): wide writes {} set, {} cleared, {} already so; {} nodes between "
+			"set ({} geometries whose walk missed their root); cell roots {} seen, {} set\n",
+			take(r.wideSet), take(r.wideCleared), take(r.wideUnchanged), take(r.wideNodesSet), take(r.wideNoChain), take(r.cellRootsSeen), take(r.cellRootsSet));
 		Extensions::ReportTextAt(Api::ReportPoint::AccumulatedWrites, text);
 		return text;
 	}

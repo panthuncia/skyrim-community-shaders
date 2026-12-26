@@ -75,7 +75,7 @@ namespace SceneRenderer::Scene
 				return;
 		}
 		const auto leaf = mirror.Leaf(geometry);
-		NoteDropped("first person", a_reason, leaf && leaf.node->name ? leaf.node->name : "");
+		NoteDropped("first person", a_reason, leaf ? leaf.node->name.c_str() : "");
 	}
 
 	Api::ViewSetId Coordinator::ViewRootOfSlot(std::uint32_t a_slot) const
@@ -450,24 +450,10 @@ namespace SceneRenderer::Scene
 				setReadiness[source] = readiness[source];
 				moved |= std::uint8_t(1u << source);
 			}
-		// Forward-view pipelines arrive in a new catalog without new lookups. Counted once per immutable catalog.
-		{
-			if (lookupsCatalog != setForwardCatalog || !setForwardCatalog) {
-				std::uint64_t count = 0;
-				if (lookupsCatalog)
-					for (const auto& [key, entry] : lookupsCatalog->forwardEntries)
-						count += entry.pipeline ? 1u : 0u;
-				setForwardCatalog = lookupsCatalog;
-				setForwardCount = count;
-				++paceStats.forwardCounted;
-			} else {
-				++paceStats.forwardKept;
-			}
-			const std::uint64_t forwardReady = setForwardCount;
-			if (forwardReady != setForwardReadiness) {
-				setForwardReadiness = forwardReady;
-				moved |= kWaitOther;
-			}
+		// The forward views' and refraction's pipelines arrive in a new catalog without new lookups.
+		if (lookupsCatalog != setReadinessCatalog) {
+			setReadinessCatalog = lookupsCatalog;
+			moved |= kWaitOther;
 		}
 		if (moved) {
 			++setStats.readinessEvents;
@@ -706,6 +692,15 @@ namespace SceneRenderer::Scene
 		const std::size_t objects = tables.objects.size();
 		tables.setPhases.resize(objects, 0);
 		auto& applied = tables.setPhases;
+		const auto countLacking = [&](std::uint8_t a_was, std::uint8_t a_is) {
+			for (std::uint32_t v = 0; v < 3; ++v) {
+				const std::uint8_t bit = Extensions::ResolvedViewBits().lackingPhases[v];
+				setLackingCount[v] += ((a_is & bit) ? 1u : 0u) - ((a_was & bit) ? 1u : 0u);
+			}
+		};
+		// The slots a smaller table no longer has lack nothing.
+		for (std::size_t slot = objects; slot < setLacking.size(); ++slot)
+			countLacking(setLacking[slot], 0);
 		setLacking.resize(objects, 0);
 		setPhasesNext.resize(objects, 0);
 		setLackingNext.resize(objects, 0);
@@ -728,10 +723,7 @@ namespace SceneRenderer::Scene
 			if (claimed && wasClaimed != claimed)
 				joined.push_back(claimed);
 			if (lacking != setLacking[slot]) {
-				for (std::uint32_t v = 0; v < 3; ++v) {
-					const std::uint8_t bit = Extensions::ResolvedViewBits().lackingPhases[v];
-					setLackingCount[v] += ((lacking & bit) ? 1u : 0u) - ((setLacking[slot] & bit) ? 1u : 0u);
-				}
+				countLacking(setLacking[slot], lacking);
 				setLacking[slot] = lacking;
 			}
 			if (applied[slot] == phases)
@@ -1732,22 +1724,13 @@ namespace SceneRenderer::Scene
 			std::vector<std::uint32_t> slots, causes;
 			std::vector<std::uint8_t> marks;
 			std::uint64_t dispatched = 0, runByLane = 0, waited = 0;
-
-			TablesSpare() = default;
-			TablesSpare(const TablesSpare&) = delete;
-			TablesSpare& operator=(const TablesSpare&) = delete;
-			/** @brief Waits for a running catch-up. One not started is left, since nothing reads it again. */
-			~TablesSpare()
-			{
-				if (state && state->busy.load(std::memory_order_acquire) && state->claimed.exchange(true, std::memory_order_acq_rel))
-					state->busy.wait(true, std::memory_order_acquire);
-			}
 		};
 
 		TablesSpare& Spare()
 		{
-			static TablesSpare spare;
-			return spare;
+			// Never destroyed: a pool job may still use it when the process exits.
+			static auto* const spare = new TablesSpare();
+			return *spare;
 		}
 
 		/** @brief Pure on a_spare and a_scratch. */

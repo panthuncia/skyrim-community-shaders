@@ -418,9 +418,9 @@ namespace SceneRenderer::Api
 	 * - derive, evaluate, shading: pure. evaluate returns false for a material the port does not cover.
 	 * - name: the census label for this port's objects.
 	 * - emissiveOf: the colour the emissive points at after SetExternalEmittance. Any thread. Null if it is never re-pointed.
-	 * - colourOf: a colour of the property's material, taken with its shading inputs (LightingShadingInputs::portColour), which a feature
-	 *   follows per property. Leaves it zero for a property nothing follows. In the write hooks: the port calls NotePropertyShading
-	 *   when a writer moves it.
+	 * - colourOf: a colour of a_material, the property's, taken with its shading inputs (LightingShadingInputs::portColour), which a
+	 *   feature follows per property. Leaves it zero for a property nothing follows. In the write hooks: the port calls
+	 *   NotePropertyShading when a writer moves it. Reads the material given, which is held, not the property's own pointer.
 	 */
 	struct MaterialPortContribution
 	{
@@ -441,7 +441,7 @@ namespace SceneRenderer::Api
 		std::uint32_t (*variants)(const MaterialPortDerivation& a_derivation) = nullptr;
 		std::span<const std::string_view> variantNames;
 		const void* (*emissiveOf)(const RE::BSShaderProperty& a_property) = nullptr;
-		void (*colourOf)(const RE::BSShaderProperty& a_property, float (&a_colour)[4]) = nullptr;
+		void (*colourOf)(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial& a_material, float (&a_colour)[4]) = nullptr;
 	};
 
 	// ---- 5. Lighting join rules. These apply to Lighting objects only.

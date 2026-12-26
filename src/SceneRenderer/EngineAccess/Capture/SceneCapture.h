@@ -104,7 +104,8 @@ namespace SceneRenderer::SceneCapture
 		float fadeNear = 0.0f, fadeFar = 0.0f;
 		std::uint8_t fade109 = 0, fadeType = 0;
 		const void* treeLodSwitch = nullptr;
-		const char* name = nullptr;
+		// Held: the lanes read it after the object may have been renamed or freed.
+		RE::BSFixedString name;
 		// Diagnostics, not compared.
 		std::uint32_t capturedFrame = 0, updatedFrame = 0, thread = 0;
 

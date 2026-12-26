@@ -41,7 +41,7 @@ namespace SceneRenderer
 		/** @brief Main thread, for the hidden sweep: a_geometry's node follows the hidden bits above it as they are now, whoever wrote them. */
 		void Recheck(const RE::BSGeometry& a_geometry, std::uint32_t a_site);
 
-		/** @brief Render thread. The nodes in the world now. Each is held until it has left. */
+		/** @brief Main thread, in a category capture. The nodes in the world now. Each is held until it has left. */
 		const std::vector<RE::NiPointer<RE::NiNode>>& Take();
 	}
 }

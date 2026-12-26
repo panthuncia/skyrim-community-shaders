@@ -76,7 +76,7 @@ namespace DCLF::Features::Water::WaterScene
 				if (!node)
 					break;
 				if (node->userData && !a_reference)
-					a_reference = node->name;
+					a_reference = node->name.c_str();
 				at = node->parent;  // lifetime-ok: the mirror's record, a key
 			}
 			return Placement::CellOrStatic;
@@ -90,7 +90,7 @@ namespace DCLF::Features::Water::WaterScene
 			logger::info(
 				"[DCLF] water scene: '{}' under '{}' (reference '{}', geometry {}): {}, flags {:#x}, surface {:#x} hint {}, "
 				"stencil pass {:#x}, {}",
-				node && node->name ? node->name : "", parent && parent->name ? parent->name : "", a_reference ? a_reference : "", static_cast<const void*>(a_geometry),
+				node ? node->name.c_str() : "", parent ? parent->name.c_str() : "", a_reference ? a_reference : "", static_cast<const void*>(a_geometry),
 				kPlacementNames[static_cast<std::size_t>(a_entry.placement)], c.waterFlags, c.surfaceDescriptor, c.surfaceHint, c.stencilPass,
 				kRefusalNames[static_cast<std::size_t>(c.refusal)]);
 		}
@@ -120,7 +120,7 @@ namespace DCLF::Features::Water::WaterScene
 				const auto* node = a_mirror.Node(at);
 				if (!node)
 					break;
-				const char* name = node->name && *node->name ? node->name : "?";
+				const char* name = node->name.empty() ? "?" : node->name.c_str();
 				if (depth == 0)
 					out.name = name;
 				else {

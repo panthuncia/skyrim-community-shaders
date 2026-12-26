@@ -258,11 +258,8 @@ namespace SceneRenderer::Scene
 
 		TracyCZoneEnd(captureZone);
 
-		const bool interior = frameInterior;
-		const auto& decalBiasMode = frameDecalBias;
-		const std::uint32_t biasWitness = decalBiasMode[1] | (decalBiasMode[2] << 8) | (decalBiasMode[3] << 16);
 		const bool ancestorValueOn = Extensions::AncestorValueOn();
-		JoinFrame frame{ timer, interior, biasWitness, ancestorValueOn };
+		JoinFrame frame{ timer, frameInterior, DecalBiasWitness(), ancestorValueOn };
 
 		// Only the joins. Every other record keeps its binding, or has none and is only a culling candidate.
 		accumulateOrder.clear();
@@ -978,14 +975,11 @@ namespace SceneRenderer::Scene
 		r.alphaBelowOne = propertyRecord->materialAlpha < 1.0f;  // 1 without a material, or for a port without an alpha
 		// A flora's harvest raises the threshold in place.
 		r.alphaState = layer ? 0u : r.leaf.AlphaState();
-		const bool interior = frameInterior;
-		const auto& decalBiasMode = frameDecalBias;
-		const std::uint32_t biasWitness = decalBiasMode[1] | (decalBiasMode[2] << 8) | (decalBiasMode[3] << 16);
 		const auto& derived = layer ? entry.layerDerived : entry.derived;
 		r.derivedWitness = derived.valid && derived.generation == tablesGeneration && derived.geometrySlot == r.geometrySlot && derived.property == r.property &&
 		                   derived.material == r.material && derived.flags == r.flags && derived.technique == accumulated->technique &&
-		                   derived.subPass == accumulated->subPass && derived.hint == accumulated->hint && derived.interior == interior &&
-		                   derived.alphaBelowOne == r.alphaBelowOne && derived.alphaState == r.alphaState && derived.biasWitness == biasWitness;
+		                   derived.subPass == accumulated->subPass && derived.hint == accumulated->hint && derived.interior == frameInterior &&
+		                   derived.alphaBelowOne == r.alphaBelowOne && derived.alphaState == r.alphaState && derived.biasWitness == DecalBiasWitness();
 		r.classified = a_classify || !r.derivedWitness;
 		Ineligible reason = Ineligible::None;
 		if (r.classified)
@@ -1002,7 +996,7 @@ namespace SceneRenderer::Scene
 		}
 		r.kind = JoinResult::Kind::Joined;
 		if (r.classified)
-			KeyJoin(layer, *propertyRecord, interior, r);
+			KeyJoin(layer, *propertyRecord, frameInterior, r);
 		if (Extensions::AncestorValueOn() && entry.ancestorMapGeneration != ancestorMapGeneration) {
 			r.ancestorSet = true;
 			r.ancestorValue = Extensions::AncestorValue()->none;
@@ -1104,7 +1098,8 @@ namespace SceneRenderer::Scene
 		return derived.valid && (derived.hint == kFadingHint) == fading && derived.alphaState == alphaState && derived.generation == tablesGeneration && derived.geometrySlot == tables.objects[a_slot].geometryIndex &&
 		       derived.property == property && derived.material == material && derived.flags == (record ? record->flags : 0) &&
 		       derived.alphaBelowOne == alphaBelowOne && derived.interior == frameInterior && derived.pipelineSlot == tables.objects[a_slot].pipelineIndex &&
-		       derived.materialSlot == tables.objects[a_slot].materialIndex;
+		       derived.materialSlot == tables.objects[a_slot].materialIndex &&
+		       (derived.biasWitness == DecalBiasWitness() || !(tables.objects[a_slot].flags & kDecalBindings));
 	}
 
 	void Coordinator::ResetAccumulatedHalf(std::uint32_t a_slot)

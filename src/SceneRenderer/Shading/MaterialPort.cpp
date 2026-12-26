@@ -212,13 +212,57 @@ namespace SceneRenderer::MaterialPort
 		return !any || !Extensions::PortSnapshotsProperty(Extensions::PortOfRtti(const_cast<RE::BSShaderProperty&>(a_property).GetRTTI()));
 	}
 
+	namespace
+	{
+		/** @brief TakeMaterial's read of a_property.material under the database's lock. */
+		TakenMaterial TakeOwnMaterial(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial* a_expected)
+		{
+			static auto* lock = reinterpret_cast<RE::BSSpinLock*>(REL::Offset(Engine::Address::kMaterialDatabaseLock).address());  // lifetime-ok: the engine's global lock
+			TakenMaterial taken;
+			const void* vtable = nullptr;
+			{
+				RE::BSSpinLockGuard guard(*lock);
+				taken.material = a_property.material;
+				if (taken.material && (!a_expected || taken.material == a_expected)) {
+					// A freed material is detected before its count is touched, never by writing to it.
+					taken.freed = Freed(taken.material);
+					if (taken.freed)
+						vtable = *reinterpret_cast<const void* const*>(taken.material);
+					else
+						taken.referenced = TakeCount(taken.material);
+				}
+			}
+			if (taken.freed)
+				NoteFreed(taken.material, vtable);
+			return taken;
+		}
+
+		void ReleaseMaterial(RE::BSShaderMaterial* a_material)
+		{
+			using Release = void(void*, RE::BSShaderMaterial*);
+			static REL::Relocation<Release*> release{ REL::Offset(Engine::Address::kMaterialRelease) };
+			static REL::Relocation<void**> manager{ REL::Offset(Engine::Address::kMaterialManager) };
+			release(*manager, a_material);
+		}
+	}
+
+	ScopedMaterial::ScopedMaterial(const RE::BSShaderProperty& a_property)
+	{
+		if (const auto taken = TakeOwnMaterial(a_property, nullptr); taken.referenced)
+			material = taken.material;
+	}
+
+	ScopedMaterial::~ScopedMaterial()
+	{
+		if (material)
+			ReleaseMaterial(material);
+	}
+
 	TakenMaterial TakeMaterial(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial* a_expected)
 	{
-		static auto* lock = reinterpret_cast<RE::BSSpinLock*>(REL::Offset(Engine::Address::kMaterialDatabaseLock).address());  // lifetime-ok: the engine's global lock
-		TakenMaterial taken;
-		const void* vtable = nullptr;
 		// A property-snapshot port's key is the property: the caller holds it alive, and the database lock guards only materials.
 		if (!NamesMaterial(a_property)) {
+			TakenMaterial taken;
 			taken.material = reinterpret_cast<RE::BSShaderMaterial*>(&const_cast<RE::BSShaderProperty&>(a_property));  // lifetime-ok: the property itself, which the caller holds
 			if (!a_expected || taken.material == a_expected)
 				taken.referenced = TakeCount(taken.material);
@@ -226,20 +270,7 @@ namespace SceneRenderer::MaterialPort
 				WriterPublish::HoldTexcoords(taken.material);
 			return taken;
 		}
-		{
-			RE::BSSpinLockGuard guard(*lock);
-			taken.material = a_property.material;
-			if (taken.material && (!a_expected || taken.material == a_expected)) {
-				// A freed material is detected before its count is touched, never by writing to it.
-				taken.freed = Freed(taken.material);
-				if (taken.freed)
-					vtable = *reinterpret_cast<const void* const*>(taken.material);
-				else
-					taken.referenced = TakeCount(taken.material);
-			}
-		}
-		if (taken.freed)
-			NoteFreed(taken.material, vtable);
+		const auto taken = TakeOwnMaterial(a_property, a_expected);
 		if (taken.referenced)
 			WriterPublish::HoldTexcoords(taken.material);
 		return taken;
@@ -259,10 +290,7 @@ namespace SceneRenderer::MaterialPort
 			EngineReleases::Push(std::move(property));
 			return;
 		}
-		using Release = void(void*, RE::BSShaderMaterial*);
-		static REL::Relocation<Release*> release{ REL::Offset(Engine::Address::kMaterialRelease) };
-		static REL::Relocation<void**> manager{ REL::Offset(Engine::Address::kMaterialManager) };
-		release(*manager, a_referenced);
+		ReleaseMaterial(a_referenced);
 	}
 
 	bool PushCaptureOf(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial* a_expected)

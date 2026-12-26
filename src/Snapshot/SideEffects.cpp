@@ -7,6 +7,7 @@
 #include "Snapshot/CopyGroup.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/GameCamera.h"
+#include "Snapshot/Retire.h"
 #include "StallProbe.h"
 #include "State.h"
 
@@ -769,7 +770,7 @@ namespace Snapshot::SideEffects
 		{
 			float camera[4]{};
 			const bool haveCamera = FadeCamera(camera);
-			for (const auto& verdict : animatedVerdicts) {
+			for (auto& verdict : animatedVerdicts) {
 				AtomicFlags(verdict.root.get(), verdict.visible ? kFlagAccumulated : 0u, verdict.visible ? 0u : kFlagAccumulated);
 				if (verdict.visible && verdict.plan != SceneRenderer::kFadeRootOther && haveCamera) {
 					StepFade(reinterpret_cast<std::byte*>(verdict.root.get()), verdict.plan, camera);
@@ -777,6 +778,8 @@ namespace Snapshot::SideEffects
 					SceneRenderer::ScenePublish::NoteFade(verdict.root.get());
 					groupStats.fadesStepped.fetch_add(1, std::memory_order_relaxed);
 				}
+				// The update's jobs still run, so a root that was detached meanwhile is not destroyed here.
+				Retire::Release(std::move(verdict.root));
 			}
 			animatedVerdicts.clear();
 		}

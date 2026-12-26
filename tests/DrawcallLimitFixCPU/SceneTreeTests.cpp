@@ -757,6 +757,10 @@ namespace
 		deliver();
 		Require(owner(blade) == mine && !out(blade) && Types::Ref::held[&blade] == 1, "an address that is used again");
 		Require(delivery.tree.counts.replaced == 2, "a new object at a kept address revived the old entry");
+		// The lane looks between the detach's two messages.
+		engine.Detach(blade, {}, deliver);
+		deliver();
+		Require(owner(blade) == mine && out(blade), "an object that was taken apart before its detach's second message has no owner");
 		// Long after, nothing that left is known.
 		for (delivery.now += 2 * Types::kKeptFor; delivery.tree.Kept(); ++delivery.now)
 			(void)delivery.tree.Collect(~0ull, 100, delivery.now);

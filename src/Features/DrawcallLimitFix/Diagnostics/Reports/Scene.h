@@ -21,6 +21,6 @@ namespace DCLF::Reports
 	std::string SceneFrameLines();
 	/** @brief The frame's report lines. Render thread, Present, while DCLF runs. */
 	void RenderThread(std::uint32_t a_frame);
-	/** @brief The GateReleases report point's lines when a_frame crossed into a new window. Render thread, frame start. */
+	/** @brief The game half's capture lines and the GateReleases report point's, when a_frame crossed into a new window. Game half, frame start. */
 	void GateReleases(std::uint32_t a_frame);
 }

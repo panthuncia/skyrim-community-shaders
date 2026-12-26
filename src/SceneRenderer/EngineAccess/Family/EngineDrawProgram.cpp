@@ -746,7 +746,8 @@ namespace SceneRenderer::Family
 				continue;
 			}
 			std::string why;
-			// No draw needs it yet, so a failure drops it from the manifest. It ends the session only once a draw asks for it (Get).
+			// No draw needs it yet, so a failure drops it from the local manifest. It ends the session only once a draw asks for it (Get).
+			// One the shipped manifest lists is tried again at the next start, since a driver update may build it.
 			auto build = impl->QueueOptional(key, why, [key, tag = impl->tag, label = impl->LabelOf(key)](const std::string& a_failure) {
 				if (Manifest::Get().Remove(tag, key))
 					ProgramsDetail::Post([] { Manifest::Get().Save(); });

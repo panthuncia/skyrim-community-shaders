@@ -7,7 +7,8 @@ namespace SceneRenderer::Scene
 {
 	Coordinator& Coordinator::Get()
 	{
-		static Coordinator store;
+		// Never destroyed: the scene lanes may have ended in the middle of a job at the process's end, and nothing may release engine objects there.
+		static auto& store = *new Coordinator;
 		return store;
 	}
 

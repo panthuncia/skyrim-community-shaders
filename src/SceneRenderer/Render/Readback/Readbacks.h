@@ -181,7 +181,6 @@ namespace SceneRenderer::Draws
 		std::uint32_t cutWritten = 0;
 		std::uint32_t verdictPrunes = 0;     // passes since rootVerdicts was last pruned
 		std::vector<RE::NiAVObject*> chain;  // scratch for a geometry's nodes up to its root
-		std::string wideNoChainFirst;        // first geometries whose walk did not reach their root
 		// Main thread. Each listed root's verdict as last written, forgotten once the newest tables no longer list it.
 		ankerl::unordered_dense::map<const void*, bool> rootVerdicts;
 		// Report counters since the last report.
@@ -192,9 +191,8 @@ namespace SceneRenderer::Draws
 		// Main thread report counters for wide writes, chain walks and cell roots.
 		std::atomic<std::uint64_t> wideSet{ 0 }, wideCleared{ 0 }, wideUnchanged{ 0 }, wideNodesSet{ 0 }, wideNoChain{ 0 };
 		std::atomic<std::uint64_t> cellRootsSeen{ 0 }, cellRootsSet{ 0 };
-		// Main thread report counters for owned roots with controllers (water wheels, windmills), and the first names written.
+		// Main thread report counters for owned roots with controllers (water wheels, windmills).
 		std::atomic<std::uint64_t> animatedSet{ 0 }, animatedCleared{ 0 };
-		std::vector<std::string> animatedNames;
 		// Decode report counters since the last report.
 		std::atomic<std::uint64_t> batches{ 0 }, events{ 0 }, stale{ 0 }, busy{ 0 }, decodeNs{ 0 };
 
