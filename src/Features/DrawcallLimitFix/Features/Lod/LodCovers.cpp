@@ -61,7 +61,8 @@ namespace DCLF::Features::Lod::Covers
 		constexpr std::uint32_t kFadedIn = 1u << 14;  // the fade node flag
 
 		// A token's low bits are its slot. NoteDrawn writes the slot, so the engine side never waits for the scene lane.
-		constexpr std::uint32_t kSlots = 1024;
+		// Two covers for an attached cell and one for a cell of the large reference grid, whose sizes are ini settings.
+		constexpr std::uint32_t kSlots = 4096;
 		std::array<std::atomic<std::uint64_t>, kSlots> drawnTokens{};
 
 		// Under the terrain manager's lock.
