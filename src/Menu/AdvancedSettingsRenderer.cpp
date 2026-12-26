@@ -3,8 +3,8 @@
 #include "Snapshot/EngineReads.h"
 
 #include <algorithm>
+#include <atomic>
 #include <format>
-#include <future>
 #include <imgui.h>
 #include <imgui_stdlib.h>
 #include <memory>
@@ -35,6 +35,7 @@
 #include "Vram/VramLedger.h"
 
 #include "RenderGraph/Async/Lanes.h"
+#include "RenderGraph/Async/LatestSlot.h"
 #include "RenderGraph/MemoryWindow.h"
 
 namespace
@@ -77,20 +78,20 @@ namespace
 	/// Location and size of the shader store, with its size limit.
 	void DrawShaderStoreDetails(SIE::ShaderCache* a_cache)
 	{
-		// Measuring walks the whole store, so it runs on the blocking lane every few seconds instead of in the frame. The result
-		// is shared with the job, which nothing waits for.
+		// Measuring walks the whole store, so it runs on the blocking lane every few seconds instead of in the frame.
 		static SIE::ShaderCache::ShaderStoreUsage usage;
-		static std::future<SIE::ShaderCache::ShaderStoreUsage> pendingUsage;
+		static RenderGraph::Frame::LatestSlot<SIE::ShaderCache::ShaderStoreUsage, RenderGraph::Frame::WholeValue> measured;
+		static std::atomic<bool> measuring{ false };
 		static double lastRefresh = -kStoreUsageRefreshSeconds;
 		const double now = ImGui::GetTime();
-		if (pendingUsage.valid() && pendingUsage.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
-			usage = pendingUsage.get();
-		if (!pendingUsage.valid() && now - lastRefresh >= kStoreUsageRefreshSeconds) {
-			const auto measuring = std::make_shared<std::promise<SIE::ShaderCache::ShaderStoreUsage>>();
-			pendingUsage = measuring->get_future();
-			if (!RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Streaming, "shader store usage",
-					[a_cache, promise = measuring] { promise->set_value(a_cache->GetShaderStoreUsage()); }))
-				pendingUsage = {};
+		(void)measured.TakeInto(usage);
+		if (now - lastRefresh >= kStoreUsageRefreshSeconds && !measuring.exchange(true)) {
+			const auto measure = [a_cache] {
+				measured.Post(std::make_unique<SIE::ShaderCache::ShaderStoreUsage>(a_cache->GetShaderStoreUsage()));
+				measuring = false;
+			};
+			if (!RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Streaming, "shader store usage", measure))
+				measuring = false;
 			lastRefresh = now;
 		}
 
