@@ -14,6 +14,7 @@
 #include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
 #include "State.h"
 
+#include <Render/Runtime/NullViews.h>
 #include <atomic>
 
 namespace DCLF::Features::Water::Indirect
@@ -221,7 +222,8 @@ namespace DCLF::Features::Water::Indirect
 			.textureRegister = kGlobalCubeRegister,
 			.faces = true,
 			.graphResources = { kGlobalCubeId },
-			.graphId = &GlobalCubeId });
+			.graphId = &GlobalCubeId,
+			.declared = org::runtime::NullViewKind::TextureCube });
 		logger::info("[DCLF] water: the Water program family and the water-mask and water-surface deferred ranges are registered");
 	}
 }

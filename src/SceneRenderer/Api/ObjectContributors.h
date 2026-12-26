@@ -366,6 +366,7 @@ namespace SceneRenderer::Api
 		// The pixel slot a ProjectedUV pass reads the projected noise at, when that is the only projected texture it reads.
 		std::uint32_t projectedNoiseSlot = ~0u;
 		std::uint32_t frameVSVariable = ~0u;  // VS variable a record takes from the frame
+		std::uint32_t cubeSlots = 0;          // the pixel texture slots the shader declares as cubes, a bit each
 		// Offset of the material's alpha, a float that blends the object below 1, or ~0. A writer that takes it across 1 reports the
 		// material as written.
 		std::uint32_t materialAlpha = ~0u;

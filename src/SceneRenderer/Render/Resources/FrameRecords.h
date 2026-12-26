@@ -40,10 +40,16 @@ namespace SceneRenderer::Draws
 	void WriteRecordBuffers(DrawBindings& a_record, const PayloadVersions& a_parts, const FrameValueIndices& a_values, const NamedVersions& a_adopted,
 		const SceneBuffers& a_scene, std::uint32_t a_frame);
 
+	/** @brief The null descriptor of the dimension the draws declare a_register with, or kInvalidIndex when unsupported. */
+	std::uint32_t FrameNullIndex(std::uint32_t a_register);
+
+	/** @brief Render thread. Gives each register of a frame record that is still kInvalidIndex its FrameNullIndex, or 0 when unsupported. */
+	void FillEmptyRegisters(std::span<std::uint32_t, kTextureRegisters> a_textures);
+
 	/** @brief Builds a frame record from the frame slots, block views, frame textures and the buffers WriteRecordBuffers writes.
 	 * It also fills the backings the stages use to turn device addresses into refs. */
 	DrawBindings FrameRecordOf(std::uint64_t a_frameConstants, RenderGraph::BufferRef a_frameConstantsRef, const FrameBlockViews& a_blocks, std::uint32_t a_vsMask, std::uint32_t a_psMask, std::span<const std::uint32_t, kTextureRegisters> a_frameTextures,
-		std::uint32_t a_nullIndex, const PayloadVersions& a_parts, const FrameValueIndices& a_values, const NamedVersions& a_adopted, const SceneBuffers& a_scene,
+		const PayloadVersions& a_parts, const FrameValueIndices& a_values, const NamedVersions& a_adopted, const SceneBuffers& a_scene,
 		std::uint32_t a_frame);
 
 	/** @brief Writes the backings the stages use to turn the record's, push data's and sequences' device addresses into refs. */
@@ -66,7 +72,7 @@ namespace SceneRenderer::Draws
 	std::span<const std::byte> FeatureDataBlock();
 
 	/** @brief Holds a frame texture's binding while the register names the view it came from, since the t16+ imports only live that long.
-	 * Returns its descriptor index, or a_nullIndex for a null view. */
+	 * Returns its descriptor index, or FrameNullIndex for a null view. */
 	std::uint32_t HoldFrameTexture(ID3D11ShaderResourceView*& a_heldView, DCLF::GpuTextures::Binding& a_held, ID3D11ShaderResourceView* a_view, std::uint32_t a_register,
-		std::uint32_t a_nullIndex, std::vector<std::shared_ptr<const void>>& a_owners);
+		std::vector<std::shared_ptr<const void>>& a_owners);
 }

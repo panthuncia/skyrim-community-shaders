@@ -84,6 +84,8 @@ namespace SceneRenderer::Extensions
 	static_assert(kFrameTextureSlots < kNoFrameTexture, "a frame texture's index (FrameTextureIndices) would reach kNoFrameTexture");
 	/** @brief Any thread, after InstallFeatures. Each texture register's frame texture index, or kNoFrameTexture. */
 	std::span<const std::uint8_t> FrameTextureIndices();
+	/** @brief Any thread, after InstallFeatures. The null descriptor a_register reads when it has nothing: of the dimension its registration declares. */
+	org::runtime::NullViewKind FrameNullKind(std::uint32_t a_register);
 
 	/** @brief Who reads a graph texture. Each reader logs its own path changes. */
 	enum class GraphTextureReader : std::uint8_t

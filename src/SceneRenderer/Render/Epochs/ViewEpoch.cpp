@@ -494,9 +494,7 @@ namespace SceneRenderer
 			const auto shared = SharedDataBlock(), feature = FeatureDataBlock();
 			const std::uint32_t psMask = (1u << kPerFrameVertexRegister) | (shared.empty() ? 0u : 1u << kSharedDataRegister) | (feature.empty() ? 0u : 1u << kFeatureDataRegister);
 			const std::uint32_t vsMask = (1u << kPerFrameVertexRegister) | (1u << kFrameFogRegister) | (psMask & kStageSharedBlocks);
-			auto& textures = DCLF::GpuTextures::Get();
-			const std::uint32_t nullIndex = textures.NullIndex() != kInvalidIndex ? textures.NullIndex() : 0u;
-			const DrawBindings record = FrameRecordOf(own->frameConstantsAddress, own->frameConstantsRef, *own->frameBlocks, vsMask, psMask, state.frameTextures, nullIndex, *InstalledPayload(),
+			const DrawBindings record = FrameRecordOf(own->frameConstantsAddress, own->frameConstantsRef, *own->frameBlocks, vsMask, psMask, state.frameTextures, *InstalledPayload(),
 				{ FrameValues::Get().PlacementsIndex(), FrameValues::Get().PalettesIndex(), FrameValues::Get().ShadingIndex() }, adopted, *scene, frameNumber);
 			// A record per face, each naming its face's camera block at VS and PS b12.
 			std::array<DrawBindings, kMaxViewFaces> records;
@@ -518,7 +516,7 @@ namespace SceneRenderer
 			// Frame texture registers left null, for the view's report.
 			state.nullTextures = {};
 			for (std::uint32_t t = kPixelTextureSlots; t < kTextureRegisters; ++t)
-				if (record.textures[t] == nullIndex)
+				if (record.textures[t] == FrameNullIndex(t))
 					state.nullTextures[t / 64] |= 1ull << (t % 64);
 		}
 		return drawn;

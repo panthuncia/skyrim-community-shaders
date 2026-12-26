@@ -46,6 +46,8 @@ namespace SceneRenderer
 		void StripFrameViews(MaterialRecord& a_record, std::uint32_t a_passDescriptor);
 		/** @brief Whether a pass descriptor's t11 is the character light's. */
 		bool FrameCharacterLight(std::uint32_t a_passDescriptor);
+		/** @brief The texture slots a pass of a material kind declares as cubes, a bit each. */
+		std::uint32_t CubeSlots(std::uint8_t a_kind, std::uint32_t a_passDescriptor);
 
 		/** @brief Pure. The character light view the frame gives: vanilla's render target, else TruePBR's. Null while neither has one, as while a cell loads. */
 		ID3D11ShaderResourceView* FrameCharacterLightView(const MaterialPort::MaterialFrame& a_frame);

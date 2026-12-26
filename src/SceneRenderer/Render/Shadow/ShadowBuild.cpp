@@ -624,8 +624,9 @@ namespace SceneRenderer::Draws
 			// The diffuse comes from the material row. Everything else is here.
 			auto& frameRecord = a_out.frameRecord;
 			const std::uint32_t nullIndex = a_lookups.nullTexture == Lookups::kNone ? 0u : a_lookups.nullTexture;
-			for (auto& index : frameRecord.textures)
-				index = nullIndex;
+			// The commit gives a frame register that is still empty its null descriptor, which only the render thread can ask for.
+			for (std::uint32_t t = 0; t < kTextureRegisters; ++t)
+				frameRecord.textures[t] = t < kPixelTextureSlots ? nullIndex : kInvalidIndex;
 			frameRecord.textures[kPlacementBufferRegister] = a_in.addresses.placementsIndex;
 			frameRecord.textures[kPaletteBufferRegister] = a_in.addresses.palettesIndex;
 			frameRecord.textures[kShadingBufferRegister] = a_in.addresses.shadingIndex;  // a tree's wind until its entry

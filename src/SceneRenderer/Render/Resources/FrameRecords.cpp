@@ -74,8 +74,23 @@ namespace SceneRenderer::Draws
 		Extensions::WriteFrameBindings(bindings, a_record.textures);
 	}
 
+	std::uint32_t FrameNullIndex(std::uint32_t a_register)
+	{
+		return DCLF::GpuTextures::Get().NullIndex(Extensions::FrameNullKind(a_register));
+	}
+
+	void FillEmptyRegisters(std::span<std::uint32_t, kTextureRegisters> a_textures)
+	{
+		for (std::uint32_t t = 0; t < kTextureRegisters; ++t) {
+			if (a_textures[t] == kInvalidIndex)
+				a_textures[t] = FrameNullIndex(t);
+			if (a_textures[t] == kInvalidIndex)
+				a_textures[t] = 0;
+		}
+	}
+
 	DrawBindings FrameRecordOf(std::uint64_t a_frameConstants, RenderGraph::BufferRef a_frameConstantsRef, const FrameBlockViews& a_blocks, std::uint32_t a_vsMask, std::uint32_t a_psMask, std::span<const std::uint32_t, kTextureRegisters> a_frameTextures,
-		std::uint32_t a_nullIndex, const PayloadVersions& a_parts, const FrameValueIndices& a_values, const NamedVersions& a_adopted, const SceneBuffers& a_scene,
+		const PayloadVersions& a_parts, const FrameValueIndices& a_values, const NamedVersions& a_adopted, const SceneBuffers& a_scene,
 		std::uint32_t a_frame)
 	{
 		DrawBindings record{};
@@ -86,9 +101,9 @@ namespace SceneRenderer::Draws
 		record.pixelConstants[3] = a_frameConstants + kSharedLightBlockOffset;
 		record.pixelConstants[kFrameLightingRegister] = a_frameConstants + std::uint64_t(kFrameSlotLighting) * kFrameSlotBytes;
 		std::ranges::copy(a_blocks.indices, record.frameBlocks);
-		for (std::uint32_t t = 0; t < kTextureRegisters; ++t)
-			record.textures[t] = a_frameTextures[t] == kInvalidIndex ? a_nullIndex : a_frameTextures[t];
+		std::ranges::copy(a_frameTextures, record.textures);
 		WriteRecordBuffers(record, a_parts, a_values, a_adopted, a_scene, a_frame);
+		FillEmptyRegisters(record.textures);
 		WriteRecordBackings(record, a_frameConstantsRef, a_frameConstants, kFrameConstantBytes, a_parts);
 		return record;
 	}
@@ -190,14 +205,14 @@ namespace SceneRenderer::Draws
 	}
 
 	std::uint32_t HoldFrameTexture(ID3D11ShaderResourceView*& a_heldView, DCLF::GpuTextures::Binding& a_held, ID3D11ShaderResourceView* a_view, std::uint32_t a_register,
-		std::uint32_t a_nullIndex, std::vector<std::shared_ptr<const void>>& a_owners)
+		std::vector<std::shared_ptr<const void>>& a_owners)
 	{
 		if (!a_view) {
 			if (a_heldView) {
 				a_heldView = nullptr;
 				a_held = {};
 			}
-			return a_nullIndex;  // the shared lookup root already owns the null descriptor
+			return FrameNullIndex(a_register);  // GpuTextures keeps the null descriptors
 		}
 		// A superseded import holds its old storage and that storage's chunk for as long as it is held here.
 		if (a_heldView != a_view || !a_held.owner || a_held.index == DCLF::GpuTextures::kInvalid || DCLF::GpuTextures::Superseded(a_held.owner.get())) {

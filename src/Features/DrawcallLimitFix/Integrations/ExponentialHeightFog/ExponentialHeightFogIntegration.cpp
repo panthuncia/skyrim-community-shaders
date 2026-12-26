@@ -7,6 +7,8 @@
 #include "Features/ExponentialHeightFog.h"
 #include "Features/ExponentialHeightFog/ExponentialHeightFogPasses.h"
 
+#include <Render/Runtime/NullViews.h>
+
 namespace DCLF::Integrations::ExponentialHeightFog
 {
 	namespace
@@ -25,8 +27,8 @@ namespace DCLF::Integrations::ExponentialHeightFog
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "exponential height fog light scattering", .textureRegister = kLightScatteringRegister, .faces = true, .graphResources = { ExponentialHeightFogPasses::kNearIntegratedId }, .graphId = &LightScatteringId });
-			a_context.RegisterFrameTexture({ .name = "exponential height fog far light scattering", .textureRegister = kLightScatteringFarRegister, .faces = true, .graphResources = { ExponentialHeightFogPasses::kFarIntegratedId }, .graphId = &LightScatteringFarId });
+			a_context.RegisterFrameTexture({ .name = "exponential height fog light scattering", .textureRegister = kLightScatteringRegister, .faces = true, .graphResources = { ExponentialHeightFogPasses::kNearIntegratedId }, .graphId = &LightScatteringId, .declared = org::runtime::NullViewKind::Texture3D });
+			a_context.RegisterFrameTexture({ .name = "exponential height fog far light scattering", .textureRegister = kLightScatteringFarRegister, .faces = true, .graphResources = { ExponentialHeightFogPasses::kFarIntegratedId }, .graphId = &LightScatteringFarId, .declared = org::runtime::NullViewKind::Texture3D });
 		}
 	}
 

@@ -18,6 +18,7 @@
 #include <cstring>
 
 #include "Globals.h"
+#include "ShaderCache.h"
 
 namespace SceneRenderer::MaterialSources
 {
@@ -161,6 +162,16 @@ namespace SceneRenderer::MaterialSources
 	bool FrameCharacterLight(std::uint32_t a_passDescriptor)
 	{
 		return (a_passDescriptor & kCharacterLight) != 0;
+	}
+
+	std::uint32_t CubeSlots(std::uint8_t a_kind, std::uint32_t a_passDescriptor)
+	{
+		if (a_kind != kMaterialKindLighting)
+			return Extensions::PortRules(a_kind).cubeSlots;
+		// Lighting's t4 is the environment map of these techniques and a 2D texture of the others.
+		using Technique = SIE::ShaderCache::LightingShaderTechniques;
+		const auto technique = SIE::ShaderCache::GetLightingTechnique(a_passDescriptor);
+		return technique == Technique::Envmap || technique == Technique::MultilayerParallax || technique == Technique::Eye ? 1u << 4 : 0u;
 	}
 
 	void KeepUnreadFloats(const MaterialRecord& a_from, MaterialRecord& a_to)

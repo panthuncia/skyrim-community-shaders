@@ -37,6 +37,8 @@
 #include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Settings/Toggles.h"
 
+#include <Render/Runtime/NullViews.h>
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -181,6 +183,12 @@ namespace SceneRenderer::Extensions
 				std::array<std::uint8_t, kTextureRegisters> indices{};
 				indices.fill(kNoFrameTexture);
 				return indices;
+			}();
+			std::array<org::runtime::NullViewKind, kTextureRegisters> frameNullKinds = [] {
+				std::array<org::runtime::NullViewKind, kTextureRegisters> kinds{};
+				for (const auto r : { kObjectBufferRegister, kExtrasBufferRegister, kPlacementBufferRegister, kPaletteBufferRegister, kShadingBufferRegister })
+					kinds[r] = org::runtime::NullViewKind::StructuredBuffer;
+				return kinds;
 			}();
 			std::vector<MaterialContributorEntry> materialContributors;
 			std::uint32_t materialTextureRegisters = 0, materialWitnessWords = 0;
@@ -373,8 +381,10 @@ namespace SceneRenderer::Extensions
 			if (a_buffers.name.empty() || !a_buffers.indices || !count || gap || first < kPixelTextureSlots || first >= kTextureRegisters ||
 				count > kTextureRegisters - first)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered incomplete frame graph buffers", a_who));
-			for (std::uint32_t r = first; r < first + count; ++r)
+			for (std::uint32_t r = first; r < first + count; ++r) {
 				RequireFreeRegister(a_lists, a_who, fmt::format("frame graph buffers {}", a_buffers.name), r);
+				a_lists.frameNullKinds[r] = org::runtime::NullViewKind::StructuredBuffer;
+			}
 			// A commit keeps each registration's indices in a fixed array.
 			if (a_lists.frameGraphBuffers.size() >= kFrameGraphBufferSlots)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame graph buffers {} are one past kFrameGraphBufferSlots: grow it first", a_who, a_buffers.name));
@@ -400,6 +410,7 @@ namespace SceneRenderer::Extensions
 			if (a_lists.frameTextures.size() >= kFrameTextureSlots)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame texture {} is one past kFrameTextureSlots: grow it first", a_who, a_texture.name));
 			a_lists.frameTextureIndices[r] = static_cast<std::uint8_t>(a_lists.frameTextures.size());
+			a_lists.frameNullKinds[r] = a_texture.declared;
 			a_lists.frameTextures.push_back({ std::string(a_texture.name), r, a_texture.view, a_texture.faces || a_texture.view, a_texture.graphResources,
 				a_texture.facesGraphResources, a_texture.graphId, a_texture.standingGraphId, a_texture.depth });
 		}
@@ -411,6 +422,7 @@ namespace SceneRenderer::Extensions
 			if (a_data.name.empty() || !a_data.contents || !a_data.stride || !a_data.elements || r < kPixelTextureSlots || r >= kTextureRegisters)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered incomplete frame data", a_who));
 			RequireFreeRegister(a_lists, a_who, fmt::format("frame data {}", a_data.name), r);
+			a_lists.frameNullKinds[r] = org::runtime::NullViewKind::StructuredBuffer;
 			a_lists.frameData.push_back({ std::string(a_data.name), r, a_data.stride, a_data.elements, a_data.contents });
 		}
 
@@ -645,6 +657,7 @@ namespace SceneRenderer::Extensions
 				RequireFreeRegister(lists, feature, fmt::format("frame binding {}", a_binding.name), a_binding.textureRegister);
 				if (lists.frameBindings.size() >= kFrameBindingSlots)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame binding {} is one past kFrameBindingSlots: grow it first", feature, a_binding.name));
+				lists.frameNullKinds[a_binding.textureRegister] = org::runtime::NullViewKind::StructuredBuffer;
 				lists.frameBindings.push_back({ std::string(a_binding.name), a_binding.textureRegister, a_binding.select });
 			}
 
@@ -1353,6 +1366,7 @@ namespace SceneRenderer::Extensions
 	std::span<const FrameGraphBuffersEntry> RegisteredFrameGraphBuffers() { return Registered().frameGraphBuffers; }
 	std::span<const FrameDataEntry> RegisteredFrameData() { return Registered().frameData; }
 	std::span<const std::uint8_t> FrameTextureIndices() { return Registered().frameTextureIndices; }
+	org::runtime::NullViewKind FrameNullKind(std::uint32_t a_register) { return Registered().frameNullKinds[a_register]; }
 	std::span<const ReportLinesEntry> RegisteredReportLines() { return Registered().reportLines; }
 	std::span<const Api::OwnedRootsObserver> RegisteredOwnedRootsObservers() { return Registered().ownedRootsObservers; }
 	std::span<const EngineChannelEntry> RegisteredEngineChannels() { return Registered().engineChannels; }

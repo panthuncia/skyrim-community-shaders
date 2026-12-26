@@ -105,7 +105,8 @@ namespace DCLF
 		/** @brief Bindings that never change once made: the null descriptor, the engine's samplers by address * 5 + filter, and kShadowAlphaSampler. */
 		struct FixedBindings
 		{
-			Binding null;
+			Binding null;      // of a Texture2D
+			Binding nullCube;  // of a TextureCube
 			std::array<Binding, kSamplerCount> samplers{};
 		};
 
@@ -203,22 +204,14 @@ namespace DCLF
 		/** @brief Any thread. Combines a_owners into one owner whose last release runs on the published cleanup queue. */
 		std::shared_ptr<const void> Seal(std::vector<std::shared_ptr<const void>> a_owners) const;
 
-		/** @brief A null texture view's heap index, or kInvalid when unsupported. */
-		std::uint32_t NullIndex();
 		/**
-		 * @brief A null buffer view's heap index, or kInvalid when unsupported. A buffer register needs one.
-		 * A null texture descriptor read as a buffer is not zero on every GPU, RDNA for one.
+		 * @brief The heap index of a null view of the kind the shader declares (Texture2D by default), or kInvalid when unsupported.
+		 * D3D12 null views have a dimension, and sampling one through another dimension is undefined there. A null texture read as a
+		 * buffer is not zero on every GPU, RDNA for one.
 		 */
-		std::uint32_t NullBufferIndex(bool a_typed);
-		/** @brief NullBufferIndex for a buffer view, otherwise NullIndex. */
-		std::uint32_t NullIndexFor(ID3D11ShaderResourceView* a_view);
-		/** @brief The null descriptor with its owner. */
-		Binding NullBinding();
-		/**
-		 * @brief A null texture view of the dimension the shader declares, with its owner. D3D12 null views have a dimension, and
-		 * sampling one through another dimension is undefined there.
-		 */
-		Binding NullBinding(org::runtime::NullViewKind a_kind);
+		std::uint32_t NullIndex(org::runtime::NullViewKind a_kind = {});
+		/** @brief NullIndex with the descriptor's owner. */
+		Binding NullBinding(org::runtime::NullViewKind a_kind = {});
 
 		/** @brief The sampler index for the engine's (address mode, filter mode), or kInvalid if unknown. */
 		std::uint32_t Sampler(std::uint32_t a_addressMode, std::uint32_t a_filterMode);
