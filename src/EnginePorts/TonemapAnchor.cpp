@@ -1,5 +1,4 @@
 #include "EnginePorts/TonemapAnchor.h"
-#include "Snapshot/EngineReads.h"
 
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
@@ -17,13 +16,11 @@ namespace RenderGraph::Engine
 	namespace
 	{
 		/** @brief The engine's own targets, when CS's chain draws no tonemap. */
-		TonemapTargets EngineTargets([[maybe_unused]] std::uint32_t a_input, [[maybe_unused]] std::uint32_t a_output)
+		TonemapTargets EngineTargets(std::uint32_t a_input, std::uint32_t a_output)
 		{
 			TonemapTargets targets;
-			const auto total = static_cast<std::uint32_t>(RE::RENDER_TARGETS::kTOTAL);
-			if (a_input >= total || a_output >= total)
-				return targets;
-			const auto& engine = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetRuntimeData().renderTargets;
+			// Unknown for a target the engine never made.
+			const auto formatOf = [](std::uint32_t a_target) { return rhi::helpers::ToRHI(Engine::Targets::ViewFormat(Engine::Targets::Colour(a_target))); };
 			// An engine target with no memory is not named, so the tonemap outside CS's chain draws nothing there.
 			const auto unbacked = [](std::uint32_t a_target) {
 				if (!Engine::Targets::Unbacked(Engine::Targets::Colour(a_target)))
@@ -34,20 +31,16 @@ namespace RenderGraph::Engine
 						magic_enum::enum_name(static_cast<RE::RENDER_TARGET>(a_target)));
 				return true;
 			};
-			if (engine[a_input].texture && engine[a_input].SRV && !unbacked(a_input)) {
+			if (const auto format = formatOf(a_input); format != rhi::Format::Unknown && !unbacked(a_input)) {
 				// The tonemap is after the upscale: kMAIN is at the render size, its display twin holds the scene.
 				const auto twin = Engine::Targets::DisplayTwinOf(FrameAnchors::Colour(a_input));
 				targets.input = twin ? twin : FrameAnchors::EngineTexture(FrameAnchors::Colour(a_input));
-				D3D11_TEXTURE2D_DESC desc{};
-				REX::W32::AsReal(engine[a_input].texture)->GetDesc(&desc);
-				targets.inputFormat = rhi::helpers::ToRHI(desc.Format);
+				targets.inputFormat = format;
 			}
-			if (engine[a_output].texture && engine[a_output].RTV && !unbacked(a_output)) {
+			if (const auto format = formatOf(a_output); format != rhi::Format::Unknown && !unbacked(a_output)) {
 				targets.output = a_output == static_cast<std::uint32_t>(RE::RENDER_TARGETS::kFRAMEBUFFER) ? Engine::UiTargets::With(false).backBuffer :
 				                                                                                            FrameAnchors::EngineTexture(FrameAnchors::Colour(a_output));
-				D3D11_RENDER_TARGET_VIEW_DESC view{};
-				REX::W32::AsReal(engine[a_output].RTV)->GetDesc(&view);
-				targets.outputFormat = rhi::helpers::ToRHI(view.Format);
+				targets.outputFormat = format;
 			}
 			return targets;
 		}

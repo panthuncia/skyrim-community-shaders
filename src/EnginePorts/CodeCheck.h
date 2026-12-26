@@ -147,12 +147,6 @@ namespace RenderGraph::Engine::CodeCheck
 		return 0;
 	}
 
-	/** @brief Whether a_site is a rel32 CALL to a_target. */
-	inline bool IsCallTo(std::uintptr_t a_site, std::uintptr_t a_target) noexcept
-	{
-		return *reinterpret_cast<const std::uint8_t*>(a_site) == 0xE8 && BranchTarget(a_site) == a_target;
-	}
-
 	/** @brief Fatal unless the byte at a_site is a_opcode (0xE8 for a call, 0xE9 for a jump). */
 	inline void RequireOpcode(std::string_view a_port, std::string_view a_what, std::uintptr_t a_site, std::uint8_t a_opcode)
 	{
@@ -160,21 +154,6 @@ namespace RenderGraph::Engine::CodeCheck
 		if (found != a_opcode)
 			::RenderGraph::Fatal(a_port, fmt::format("{} at {:#x} is not the engine's code (byte {:#04x}, not {:#04x}); another plugin may have patched it",
 											 a_what, Offset(a_site), found, a_opcode));
-	}
-
-	/** @brief Fatal unless a_site is a rel32 call or jump (a_opcode) to a_target. */
-	inline void RequireBranch(std::string_view a_port, std::string_view a_what, std::uintptr_t a_site, std::uint8_t a_opcode, std::uintptr_t a_target)
-	{
-		RequireOpcode(a_port, a_what, a_site, a_opcode);
-		if (const auto target = BranchTarget(a_site); target != a_target)
-			::RenderGraph::Fatal(a_port, fmt::format("{} at {:#x} goes to {:#x}, not the engine's {:#x}; another plugin may have patched it", a_what, Offset(a_site),
-											 Offset(target), Offset(a_target)));
-	}
-
-	/** @brief Fatal unless a_site is a rel32 CALL to a_target. */
-	inline void RequireCall(std::string_view a_port, std::string_view a_what, std::uintptr_t a_site, std::uintptr_t a_target)
-	{
-		RequireBranch(a_port, a_what, a_site, 0xE8, a_target);
 	}
 
 	/**

@@ -207,13 +207,6 @@ namespace RenderGraph::Engine::Targets
 		return Slot(Colour(kFramebuffer));
 	}
 
-	ID3D11Texture2D* FramebufferTexture()
-	{
-		if (!g_handles.load(std::memory_order_acquire))
-			return nullptr;
-		return Set().colours[kFramebuffer].texture.handle.get();
-	}
-
 	DXGI_FORMAT FramebufferFormat()
 	{
 		return static_cast<DXGI_FORMAT>(g_framebufferFormat.load(std::memory_order_acquire));

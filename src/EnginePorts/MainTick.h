@@ -37,7 +37,10 @@ namespace RenderGraph::Engine::MainTick
 	*/
 	using IdleJoin = bool (*)(bool a_wait);
 
-	/** @brief How long the idle callbacks may be skipped before the tick waits for the jobs beside it. */
+	/**
+	* @brief How long the idle callbacks may be skipped before the tick waits for the jobs beside it. It bounds how late queued engine
+	* writes and released engine objects can be, and orders nothing: most tails end by themselves long before it, so the wait is rare.
+	*/
 	inline constexpr int kIdleStarvedMs = 100;
 
 	/** @brief The simulation lane's hooks (Simulation/Lane/Lane.cpp). Main thread, at plugin load. */

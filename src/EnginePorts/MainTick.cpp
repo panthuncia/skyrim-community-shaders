@@ -4,9 +4,7 @@
 #include "Snapshot/Publication.h"
 #include "StallProbe.h"
 
-#include <atomic>
 #include <chrono>
-#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -26,10 +24,8 @@ namespace RenderGraph::Engine::MainTick
 
 		struct Ticks
 		{
-			// Recursive, since a callback may run nested frames that reach the wait again.
-			std::recursive_mutex mutex;
-			std::vector<Callback> callbacks;
-			std::size_t firstCount = 0;  // the AddFirst callbacks at the front
+			std::vector<Callback> callbacks;  // added at plugin load only, so a callback's nested frame may walk it again
+			std::size_t firstCount = 0;       // the AddFirst callbacks at the front
 			bool installed = false;
 			bool failed = false;
 			bool ranAtPassStart = false;                       // RunIdle ran the idle callbacks in this update: the tick skips them
@@ -37,9 +33,9 @@ namespace RenderGraph::Engine::MainTick
 		};
 
 		// The simulation lane's hooks: the wait's replacement and the test for jobs still running after it.
-		std::atomic<WaitHook> g_waitHook{ nullptr };
-		std::atomic<BusyTest> g_busy{ nullptr };
-		std::atomic<IdleJoin> g_idleJoin{ nullptr };
+		WaitHook g_waitHook = nullptr;
+		BusyTest g_busy = nullptr;
+		IdleJoin g_idleJoin = nullptr;
 
 		/**
 		* @brief Whether this tick runs the idle callbacks. With jobs beside it, it ends them when they are done, or waits for them
@@ -48,12 +44,9 @@ namespace RenderGraph::Engine::MainTick
 		bool IdleTick(Ticks& a_ticks)
 		{
 			const auto now = std::chrono::steady_clock::now();
-			const auto busy = g_busy.load(std::memory_order_acquire);
-			bool idle = !busy || !busy();
-			if (!idle) {
-				const auto join = g_idleJoin.load(std::memory_order_acquire);
-				idle = join && join(now - a_ticks.lastIdle >= std::chrono::milliseconds(kIdleStarvedMs));
-			}
+			bool idle = !g_busy || !g_busy();
+			if (!idle)
+				idle = g_idleJoin && g_idleJoin(now - a_ticks.lastIdle >= std::chrono::milliseconds(kIdleStarvedMs));
 			if (idle)
 				a_ticks.lastIdle = now;
 			return idle;
@@ -75,13 +68,11 @@ namespace RenderGraph::Engine::MainTick
 				++depth;
 				{
 					const Trace::Scope traced(Trace::Part::FrameJobWait);
-					const auto hook = g_waitHook.load(std::memory_order_acquire);
-					if (!hook || !hook())
+					if (!g_waitHook || !g_waitHook())
 						func();
 				}
 				const StallProbe::Scope probe(StallProbe::CsPart::MainTick);
 				auto& ticks = Get();
-				std::scoped_lock lock(ticks.mutex);
 				// Decided at the first idle callback, after the callbacks before it (the lane's sync point among them).
 				std::optional<bool> idle;
 				for (const auto& callback : ticks.callbacks) {
@@ -112,7 +103,6 @@ namespace RenderGraph::Engine::MainTick
 		bool Insert(std::string_view a_name, std::function<void()> a_callback, bool a_first, bool a_idle = false)
 		{
 			auto& ticks = Get();
-			std::scoped_lock lock(ticks.mutex);
 			if (!ticks.installed && !ticks.failed) {
 				stl::detour_thunk<WaitForFrameJobs>(REL::RelocationID(34554, 35409));
 				ticks.installed = WaitForFrameJobs::func.address() != 0;
@@ -149,15 +139,14 @@ namespace RenderGraph::Engine::MainTick
 
 	void SetWaitHook(WaitHook a_hook, BusyTest a_busy, IdleJoin a_join)
 	{
-		g_waitHook.store(a_hook, std::memory_order_release);
-		g_busy.store(a_busy, std::memory_order_release);
-		g_idleJoin.store(a_join, std::memory_order_release);
+		g_waitHook = a_hook;
+		g_busy = a_busy;
+		g_idleJoin = a_join;
 	}
 
 	void RunIdle()
 	{
 		auto& ticks = Get();
-		std::scoped_lock lock(ticks.mutex);
 		if (!ticks.installed)
 			return;
 		const StallProbe::Scope probe(StallProbe::CsPart::MainTick);

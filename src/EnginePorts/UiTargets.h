@@ -50,10 +50,4 @@ namespace RenderGraph::Engine::UiTargets
 
 	/** @brief Whether this frame's uiTarget is hdrUi, from the adopted revision. Cheap: for draw-time choices. Render thread. */
 	bool DrawsIntoHdrUi();
-
-	/**
-	* @brief kFRAMEBUFFER's texture field once it holds a CS slot: a tripwire handle that follows the slot's adopted version.
-	* Null before the engine target set took the back buffer. For D3D11 copies into the back buffer.
-	*/
-	ID3D11Texture2D* BackBufferTexture();
 }
