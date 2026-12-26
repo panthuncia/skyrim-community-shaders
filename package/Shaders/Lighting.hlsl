@@ -660,7 +660,7 @@ static const bool PBRTextures = false;
 #	else
 // These stay in this file: Drawcall Limit Fix rewrites their lines for its own builds (PulledSource.cpp).
 SamplerState SampTerrainParallaxSampler : register(s1);
-#		if defined(DCLF_BINDLESS) && defined(EM_TERRAIN_VT)
+#		if defined(DCLF_BINDLESS)
 SamplerState SampTerrainVTSampler : register(s7);  // EvaluateTechnique's kTerrainVTSamplerSlot
 #		endif
 
