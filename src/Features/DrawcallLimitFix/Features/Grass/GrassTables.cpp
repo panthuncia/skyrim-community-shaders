@@ -262,10 +262,6 @@ namespace DCLF::Features::Grass
 		{
 			if (!a_view)
 				return { .why = "one of its textures was not loaded" };
-			if (!TextureStreaming::BaseReady(a_view)) {
-				TextureStreaming::RequestBase(a_view);
-				return { Util::Answer::Pending, Util::Wake::WindowInstalled, "one of its textures is streaming in" };
-			}
 			GpuTextures::Binding binding;
 			const Util::Outcome outcome = GpuTextures::Get().ResolveFollowingWindow(a_view, 0).Take(binding);
 			if (outcome.Ready() && !a_row.Bind(a_field, std::move(binding)))

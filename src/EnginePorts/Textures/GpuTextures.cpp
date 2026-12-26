@@ -641,7 +641,8 @@ namespace DCLF
 			return Found::Unknown;
 		}
 
-		// A streamed shell has no storage of its own, so import its current window. An ungated view makes its base now. False if no window exists.
+		// A streamed shell has no storage of its own, so import its current window. False if no window exists. A worker makes the base of an
+		// ungated view. A frame thread never reads the file: without a window there, the load has failed, and the streamer tries it again.
 		// a_graph gets an owner when the render graph owns the window.
 		static bool StreamedWindow(Entry& a_entry, winrt::com_ptr<ID3D11ShaderResourceView>& a_window, TextureStreaming::GraphWindow& a_graph)
 		{
@@ -650,6 +651,8 @@ namespace DCLF
 				const auto streamed = TextureStreaming::IdOf(a_entry.view.get());
 				if (!streamed)
 					return true;
+				if (!RenderGraph::Frame::OnExecutorThread())
+					return false;
 				TextureStreaming::BuildWindow(streamed, TextureStreaming::kBaseTop);
 				a_window.attach(TextureStreaming::CurrentWindow(a_entry.view.get(), a_graph));
 				if (!a_window)
@@ -831,7 +834,7 @@ namespace DCLF
 				StepTimer timer{ t_importSteps.window };
 				if (!StreamedWindow(a_entry, window, graph)) {
 					a_entry.retry = TextureStreaming::TriesAgain(a_entry.view.get());
-					return Refused(a_entry, Reject::NotImage, "no part of its file is loaded, and building its smallest window gave none");
+					return Refused(a_entry, Reject::NotImage, "no part of its file could be loaded");
 				}
 			}
 			if (graph.owner) {
@@ -1223,6 +1226,11 @@ namespace DCLF
 
 	Util::Resolved<GpuTextures::Binding> GpuTextures::ResolveFollowingWindow(ID3D11ShaderResourceView* a_view, std::uint32_t a_sourceTag, std::source_location a_where)
 	{
+		// The first window is loaded in the background. An import without one would read its file here.
+		if (a_view && !TextureStreaming::BaseReady(a_view)) {
+			TextureStreaming::RequestBase(a_view);
+			return Util::Resolved<Binding>::Pending(Util::Wake::WindowInstalled, "it is streaming in");
+		}
 		return Resolve(a_view, a_sourceTag, a_where, false);
 	}
 
