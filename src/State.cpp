@@ -1,5 +1,4 @@
 #include "State.h"
-#include "GpuFrameTimer.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Step.h"
@@ -1316,10 +1315,8 @@ void State::SetupResources()
 		[this](std::string_view name) {
 			if (debuggerEvents || frameAnnotations)
 				BeginPerfEvent(name);
-			GpuFrameTimer::BeginRange(name);
 		},
 		[this](std::string_view) {
-			GpuFrameTimer::EndRange();
 			if (debuggerEvents || frameAnnotations)
 				EndPerfEvent();
 		});
@@ -1328,11 +1325,9 @@ void State::SetupResources()
 			const bool debuggerEvent = globals::state->debuggerEvents || globals::state->frameAnnotations;
 			if (debuggerEvent)
 				globals::state->BeginPerfEvent(name);
-			GpuFrameTimer::BeginRange(name);
-			return debuggerEvent || GpuFrameTimer::Running();
+			return debuggerEvent;
 		},
 		[] {
-			GpuFrameTimer::EndRange();
 			if (globals::state->debuggerEvents || globals::state->frameAnnotations)
 				globals::state->EndPerfEvent();
 		});

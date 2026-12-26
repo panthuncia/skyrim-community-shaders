@@ -2,7 +2,6 @@
 #include "Snapshot/Holders.h"
 #include "Features/CameraLatencyFix/LateLook.h"
 #include "Features/Upscaling/ExternalLimits.h"
-#include "GpuFrameTimer.h"
 #include "Snapshot/EngineReads.h"
 
 #include "CSEditor/EditorWindow.h"
@@ -516,7 +515,6 @@ struct IDXGISwapChain_Present
 			// the next frame on.
 			RenderGraph::Engine::Tripwire::ForeignDraws::ComposeNative();
 			RenderGraph::Engine::Tripwire::ForeignDraws::ServePresentedShot(sc);
-			GpuFrameTimer::EndFrame();
 			// The present is queued: the submission thread makes and stamps it (FrameTiming).
 			const auto presented = a_present(sc, si, f);
 			// Queued driver frees. A present the render thread did not make (a menu's, a loading screen's) frees some here.
@@ -548,7 +546,6 @@ struct IDXGISwapChain_Present
 
 		// A chain that returned without presenting (occluded, a failed frame generation present).
 		queueFrameEnd();
-		GpuFrameTimer::BeginFrame();
 		if (!Streamline::PresentMarkersOnSubmit())
 			streamline->SetPCLMarker(Streamline::PclMarker::PresentEnd);
 

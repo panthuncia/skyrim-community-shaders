@@ -1,5 +1,4 @@
 #include "TerrainBlending.h"
-#include "GpuFrameTimer.h"
 #include "Snapshot/EngineReads.h"
 
 #include "Features/TerrainBlending/ORGTerrainBlending.h"
@@ -131,7 +130,6 @@ void TerrainBlending::DataLoaded()
 
 void TerrainBlending::AroundDepthPass(void (*a_render)(bool, bool), bool a1, bool a2)
 {
-	const GpuFrameTimer::Section gpuSection("Depth prepass");
 	auto& depthStencils = CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer)->GetDepthStencilData().depthStencils;
 	auto& mainDepth = depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN];
 	auto& zPrepassCopy = depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY];
