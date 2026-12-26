@@ -39,7 +39,7 @@ namespace SceneRenderer::Extensions
 	{
 		bool taken = false;
 		Api::ProgramFamilyContribution contribution;
-		std::string name, keyName, sourcePath, nativeNote;
+		std::string name, keyName, sourcePath;
 		std::uint8_t kind = 0;
 	};
 	using ProgramFamilySet = std::array<ProgramFamilyEntry, kProgramFamilies>;

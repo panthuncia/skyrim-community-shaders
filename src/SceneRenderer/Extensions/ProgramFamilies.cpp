@@ -53,14 +53,12 @@ namespace SceneRenderer::Extensions
 			entry.name = registered.name;
 			entry.keyName = registered.keyName;
 			entry.sourcePath = registered.sourcePath;
-			entry.nativeNote = registered.nativeNote;
 			entry.kind = kind;
 			// The entry owns the strings, and the table never moves.
 			entry.contribution = registered;
 			entry.contribution.name = entry.name;
 			entry.contribution.keyName = entry.keyName;
 			entry.contribution.sourcePath = entry.sourcePath;
-			entry.contribution.nativeNote = entry.nativeNote;
 			const auto& slot = kProgramFamilySlots[f];
 			auto& rules = table.rules[f];
 			rules.keyBit = slot.keyBit;

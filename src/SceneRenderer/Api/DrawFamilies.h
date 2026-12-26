@@ -65,14 +65,14 @@ namespace SceneRenderer::Api
 	 * @brief What Core builds a draw family's pipelines from.
 	 *
 	 * - shaderType: the engine shader whose defines the programs use. It must not be Lighting or another family's.
-	 * - name, label, keyName, nativeNote: names for logs, reports, recipes and the "is not drawn" message.
+	 * - name, label, keyName: names for logs, reports and recipes.
 	 * - descriptors.forward is 0 without faces. colour2 is used only when colours is 2.
 	 * - writeMode: the engine alphaBlendWriteMode (0-12) whose blend state the colour pipelines use.
 	 */
 	struct DrawFamilyProgram
 	{
 		std::uint8_t shaderType = 0xFF;
-		std::string_view name, label, keyName, sourcePath, nativeNote;
+		std::string_view name, label, keyName, sourcePath;
 		struct Descriptors
 		{
 			std::uint32_t colour = 0, depth = 0, forward = 0, colour2 = 0;
@@ -163,7 +163,7 @@ namespace SceneRenderer::Api
 	{
 		ProgramFamily family = ProgramFamily::Count;
 		std::uint8_t shaderType = 0xFF;
-		std::string_view name, keyName, sourcePath, nativeNote;
+		std::string_view name, keyName, sourcePath;
 		ProgramBuild build = ProgramBuild::ForwardOrDecal;
 		bool rowBlocks = true;
 		bool rootViewsForwardOnly = false;
