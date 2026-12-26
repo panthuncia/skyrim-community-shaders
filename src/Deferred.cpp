@@ -112,7 +112,6 @@ void Deferred::ReflectionsPrepasses()
 void Deferred::EarlyPrepasses()
 {
 	ZoneScoped;
-	CS_GPU_ZONE(globals::state->tracyCtx, "Early Prepass");
 
 	// Main::RenderShadowMaps returned: a main depth copy from here on is RenderDepth's, not the reflection cubemap's.
 	RenderGraph::Engine::Skeleton::ShadowMapsReturned();
@@ -131,7 +130,6 @@ void Deferred::EarlyPrepasses()
 void Deferred::PrepassPasses()
 {
 	ZoneScoped;
-	CS_GPU_ZONE(globals::state->tracyCtx, "Prepass");
 
 	{
 		ZoneScopedN("CS.ViewAtmosphere.Prepare");
@@ -159,7 +157,6 @@ void Deferred::StartDeferred()
 void Deferred::DeferredPasses()
 {
 	ZoneScoped;
-	CS_GPU_ZONE(globals::state->tracyCtx, "Deferred");
 
 	// Publish the finished opaque depth before any post-geometry pass reads it. The z-prepass
 	// depth omits alpha-tested geometry (rocks, cliffs, road edges), so SSGI, SSS and the
@@ -190,8 +187,6 @@ void Deferred::DeferredPasses()
 
 	// Deferred Composite
 	{
-		CS_GPU_ZONE(globals::state->tracyCtx, "Deferred Composite");
-
 		ZoneScopedN("CS.Deferred.CompositeInputs");
 		// The render graph's passes here; the ORG composite among them.
 		auto& orgComposite = ORGDeferredComposite::Get();
@@ -409,7 +404,6 @@ const Deferred::DirectionalShadowLightData& Deferred::LastDirectionalShadowLight
 void Deferred::CopyShadowLightData()
 {
 	ZoneScoped;
-	CS_GPU_ZONE(globals::state->tracyCtx, "CopyShadowLightData");
 	if (DirectionalShadowLightData dd{}; GetDirectionalShadowLightData(dd)) {
 		g_lastDirectionalShadow = dd;
 		directionalShadowDataFrame = globals::state->frameCount;

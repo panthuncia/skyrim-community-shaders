@@ -620,8 +620,6 @@ struct IDXGISwapChain_Present
 
 		GpuCounters::OnPresentEnd();
 
-		TracyD3D11Collect(globals::state->tracyCtx);
-
 		return retval;
 	}
 	static inline REL::Relocation<decltype(thunk)> func;

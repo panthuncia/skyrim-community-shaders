@@ -1292,12 +1292,6 @@ void State::SetupResources()
 	pPerf = nullptr;
 	globals::d3d::context->QueryInterface(__uuidof(ID3DUserDefinedAnnotation), pPerf.put_void());
 
-	tracyCtx = TracyD3D11Context(globals::d3d::device, globals::d3d::context);
-	gpuZones = tracyCtx && Switches::On("CS_FEATURE_GPU_ZONES");
-#ifdef TRACY_ENABLE
-	Feature::SetTracyCtx(tracyCtx, gpuZones);
-#endif
-
 	globals::profiler->Initialize();
 
 	// Debugger events (Nsight, RenderDoc, PIX) around CS's own GPU work: the profiler's passes and each

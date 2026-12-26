@@ -2,7 +2,6 @@
 
 #include <Tracy/Tracy.hpp>
 #include <Tracy/TracyC.h>
-#include <Tracy/TracyD3D11.hpp>
 
 #include <Buffer.h>
 #include <array>
@@ -560,10 +559,6 @@ public:
 	// instead of touching frameCount directly to avoid a data race.
 	std::atomic<uint32_t> frameCountAtomic{ 0 };
 
-	TracyD3D11Ctx tracyCtx = nullptr;  // Tracy context
-	// CS_FEATURE_GPU_ZONES=1: Tracy GPU zones (a D3D11 query pair each) on CS's own D3D11 work, see CS_GPU_ZONE.
-	bool gpuZones = false;
-
 	void ClearDisabledFeatures();
 	bool SetFeatureDisabled(const std::string& featureName, bool isDisabled);
 	bool IsFeatureDisabled(const std::string& featureName);
@@ -605,14 +600,6 @@ public:
 	std::unordered_map<std::string, bool> disabledFeatures;
 	std::unordered_map<std::string, bool> favoriteFeatures;
 	std::mutex m_mutex;
-
-	inline ~State()
-	{
-#ifdef TRACY_ENABLE
-		if (tracyCtx)
-			TracyD3D11Destroy(tracyCtx);
-#endif
-	}
 
 private:
 	/// The code's defaults, captured on the first load; the bottom settings layer.
@@ -689,7 +676,3 @@ public:
 private:
 	bool active = false;
 };
-
-// A Tracy GPU zone on CS's D3D11 work. A D3D11 query pair each, so opt-in (CS_FEATURE_GPU_ZONES=1). In the graph modes the
-// work these time runs on the render graph, so the queries time nothing there.
-#define CS_GPU_ZONE(ctx, name) TracyD3D11NamedZone(ctx, ___cs_gpu_zone, name, globals::state->gpuZones)

@@ -157,7 +157,6 @@ void TerrainBlending::AroundDepthPass(void (*a_render)(bool, bool), bool a1, boo
 
 	if (blends) {
 		ZoneScopedN("Terrain Blending - Blend Prepass Depths");
-		CS_GPU_ZONE(globals::state->tracyCtx, "Terrain Blending - Blend Prepass Depths");
 		graph.Blend();
 	}
 }
