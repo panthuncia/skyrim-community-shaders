@@ -12,7 +12,7 @@ struct JitterConstants
 };
 
 // The render-sized main depth sampled into the display-sized one. The jitter comes from the run's latch region
-// (Upscaling/ORGUpscaling.cpp).
+// (Upscaling/UpscalingPasses.cpp).
 #	define DEPTH_UPSCALE_RESOURCES(X) \
 		X(SHARED, ConstantBuffer, Shared, 0) \
 		X(SRV, Texture2D<float>, DepthTex, 0) \

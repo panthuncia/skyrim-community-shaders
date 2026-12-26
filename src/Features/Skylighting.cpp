@@ -6,7 +6,7 @@
 #include "Snapshot/Publication.h"
 
 #include "DrawcallLimitFix.h"
-#include "Features/Skylighting/ORGSkylighting.h"
+#include "Features/Skylighting/SkylightingPasses.h"
 #include "I18n/I18n.h"
 #include "RenderGraph/FrameClock.h"
 #include "ShaderCache.h"
@@ -53,7 +53,7 @@ void Skylighting::ResetSkylighting()
 	zenithEyePending = false;
 	// Taken first: a load's end (the game thread's menu event) during this reset queues another.
 	queuedResetSkylighting.store(false);
-	ORGSkylighting::Get().QueueReset(*this);
+	SkylightingPasses::Get().QueueReset(*this);
 	// The grid's bottom is stale until the next in-world buffer update, so this frame culls no occluder below it.
 	probeGridBottomZ = -FLT_MAX;
 }
@@ -87,7 +87,7 @@ void Skylighting::SetupResources()
 	D3D11_DEPTH_STENCIL_VIEW_DESC dsvDesc{};
 	REX::W32::AsReal(precipitationOcclusion.texture)->GetDesc(&texDesc);
 	REX::W32::AsReal(precipitationOcclusion.views[0])->GetDesc(&dsvDesc);
-	ORGSkylighting::Get().Setup(*this, texDesc, dsvDesc.Format);
+	SkylightingPasses::Get().Setup(*this, texDesc, dsvDesc.Format);
 }
 
 Skylighting::SkylightingCB Skylighting::GetCommonBufferData(bool a_inWorld)
@@ -128,7 +128,7 @@ Skylighting::SkylightingCB Skylighting::GetCommonBufferData(bool a_inWorld)
 	// Until the revision with the volumes is adopted, the grid lies far away. Every reader then finds its position outside the grid and
 	// takes full visibility, which is also what new volumes hold.
 	constexpr float kFarAway = 1e7f;
-	const float3 posOffset = ORGSkylighting::Get().VolumesExist() ? float3(cellOrigin - eyePos) : float3{ kFarAway, kFarAway, kFarAway };
+	const float3 posOffset = SkylightingPasses::Get().VolumesExist() ? float3(cellOrigin - eyePos) : float3{ kFarAway, kFarAway, kFarAway };
 
 	return {
 		.OcclusionViewProj = OcclusionTransform,
@@ -165,9 +165,9 @@ void Skylighting::Prepass()
 		return;
 
 	if (read)
-		ORGSkylighting::Get().Update(*this);
+		SkylightingPasses::Get().Update(*this);
 	else
-		ORGSkylighting::Get().ClearFirstMap();
+		SkylightingPasses::Get().ClearFirstMap();
 	probeVolumesStand = true;
 }
 
@@ -264,7 +264,7 @@ void Skylighting::PlaceSkyOcclusionMap()
 {
 	ZoneScopedN("Skylighting - Setup Projection");
 	// The zenith capture goes into the same map, and the graph copies it.
-	const auto sample = BeginSkyMap(ORGSkylighting::Get().ZenithReady());
+	const auto sample = BeginSkyMap(SkylightingPasses::Get().ZenithReady());
 	const auto* block = Snapshot::PrecipitationOcclusion::Current();
 	const auto& drawn = Snapshot::FrameCamera::View();
 	if (!block || !block->mask.valid || !drawn.valid)

@@ -1,4 +1,4 @@
-// For camera.ps.hlsl and camera_finish.ps.hlsl. The constants (Camera::CameraCB, filled by ORG/ORGCamera.cpp) are the
+// For camera.ps.hlsl and camera_finish.ps.hlsl. The constants (Camera::CameraCB, filled by Passes/Camera.cpp) are the
 // LATCH entry CameraFrame, each copied into a static of the same name (ORG_GLOBAL_LATCH_BEGIN). Film grain reads
 // SharedData's frame count, so both passes list the shared constants, and this header comes before any header that
 // declares them.

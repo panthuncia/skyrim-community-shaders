@@ -1,4 +1,4 @@
-// On the render graph (ORGVolumetricClouds) each mip of the chain is its own pass: main writes mip 0 from the weather map,
+// On the render graph (VolumetricCloudsPasses) each mip of the chain is its own pass: main writes mip 0 from the weather map,
 // reduceBounds writes mip n from mip n - 1.
 #include "Common/OrgResources.hlsli"
 

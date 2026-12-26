@@ -5,7 +5,7 @@
 
 #include "../../RenderGraph/Backend.h"
 #include "../../RenderGraph/Native/Native.h"
-#include "ORGUpscaling.h"
+#include "UpscalingPasses.h"
 
 #include <array>
 #include <chrono>
@@ -143,7 +143,7 @@ void Streamline::CaptureDLSSGPresentState()
 }
 
 /**
- * @brief FSR-FG's inputs as the UI stage's pass, after the hudless copy (ORGUpscaling::QueueFrameGenInputs): the frame's constants
+ * @brief FSR-FG's inputs as the UI stage's pass, after the hudless copy (UpscalingPasses::QueueFrameGenInputs): the frame's constants
  * now, then the tags and the prepare on the pass's own command list when it records. The images are kMAIN's depth (or its copy),
  * the motion vectors and the hudless, each in the state its info names: for the hudless, the one the present finds it in. Everything the
  * recording uses is captured by value, so a replayed recording records the same prepare again.
@@ -223,7 +223,7 @@ static sl::Result cs_RecordFrameGenInputs(uint32_t a_renderWidth, uint32_t a_ren
 		}
 		return true;
 	};
-	if (!ORGUpscaling::Get().QueueFrameGenInputs("Streamline FSR-FG inputs", std::move(record), a_depthCopy)) {
+	if (!UpscalingPasses::Get().QueueFrameGenInputs("Streamline FSR-FG inputs", std::move(record), a_depthCopy)) {
 		Streamline::NoteFrameGenSkip("the UI stage's schedule holds no inputs pass for this frame's textures yet");
 		return sl::Result::eOk;
 	}
@@ -258,7 +258,7 @@ static bool cs_EnsureDLSSGConstants(uint32_t a_displayWidth, uint32_t a_displayH
 }
 
 /**
- * @brief DLSS-G's tags as the UI stage's pass, after the hudless copy (ORGUpscaling::QueueFrameGenInputs): the depth, motion
+ * @brief DLSS-G's tags as the UI stage's pass, after the hudless copy (UpscalingPasses::QueueFrameGenInputs): the depth, motion
  * vector and hudless tags on the pass's command list. Each is tagged valid only now, so Streamline copies it in the state the
  * pass declares, and DLSS-G reads the copies at the present. DLSS-G has no evaluate. Everything the recording uses is captured
  * by value, so a replayed recording tags again.
@@ -315,7 +315,7 @@ static sl::Result cs_RecordDLSSGInputs(uint32_t a_renderWidth, uint32_t a_render
 		}
 		return true;
 	};
-	if (!ORGUpscaling::Get().QueueFrameGenInputs("Streamline DLSS-G inputs", std::move(record), a_depthCopy))
+	if (!UpscalingPasses::Get().QueueFrameGenInputs("Streamline DLSS-G inputs", std::move(record), a_depthCopy))
 		return sl::Result::eOk;
 	static std::once_flag logged;
 	std::call_once(logged, [] { logger::info("[Streamline] DLSS-G's inputs are the UI stage's pass"); });
@@ -339,7 +339,7 @@ bool Streamline::EvaluateFSRFrameGen(ID3D11Resource* a_depth, ID3D11Resource* a_
 		return false;
 	}
 
-	if (!ORGUpscaling::Get().RecordsFrameGenInputs()) {
+	if (!UpscalingPasses::Get().RecordsFrameGenInputs()) {
 		NoteFrameGenSkip("the graph holds no inputs pass");
 		return false;
 	}
@@ -611,7 +611,7 @@ ID3D11Resource* a_depth, ID3D11Resource* a_motionVectors,
 
 	// Every gameplay frame has its constants, tagged or not.
 	const bool constants = cs_EnsureDLSSGConstants(a_displayWidth, a_displayHeight, a_jitterX, a_jitterY);
-	if (!a_hudlessColor || !ORGUpscaling::Get().RecordsFrameGenInputs()) {
+	if (!a_hudlessColor || !UpscalingPasses::Get().RecordsFrameGenInputs()) {
 		cs_NoteDlssgTagSkip("the graph holds no hudless colour");
 		ClearDLSSGTags();
 		return;

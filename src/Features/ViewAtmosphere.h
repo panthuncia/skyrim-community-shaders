@@ -29,7 +29,7 @@ public:
 	void SaveSettings(json& value) override;
 	/** @brief Restores shared volume quality defaults. */
 	void RestoreDefaultSettings() override;
-	/** @brief Sets up the medium and its composite on the render graph (ORGViewAtmosphere). */
+	/** @brief Sets up the medium and its composite on the render graph (ViewAtmospherePasses). */
 	void SetupResources() override;
 	/** @brief The settings block the shaders read (the FeatureData copy). Its layout is fixed. */
 	struct alignas(16) GpuSettings
@@ -146,7 +146,7 @@ public:
 	std::uint32_t CompositeState() const;
 	/** @brief Composes the finished medium once after water and before transparency. */
 	void CompositeAfterWater();
-	/** @brief Notes what ORGViewAtmosphereReflection's passes read, for the next revision. After the ReflectionsPrepass anchor. */
+	/** @brief Notes what ViewAtmosphereReflection's passes read, for the next revision. After the ReflectionsPrepass anchor. */
 	void RenderReflection();
 	/** @brief What the reflection medium reads this frame, for its parameters' flags. */
 	struct ReflectionFlags

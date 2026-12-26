@@ -3,7 +3,7 @@
 #include "Snapshot/FrameCamera.h"
 
 #include "../I18n/I18n.h"
-#include "Features/SubsurfaceScattering/ORGSubsurfaceScattering.h"
+#include "Features/SubsurfaceScattering/SubsurfaceScatteringPasses.h"
 #include "ShaderCache.h"
 #include "State.h"
 
@@ -287,12 +287,12 @@ void SubsurfaceScattering::SetupResources()
 	D3D11_TEXTURE2D_DESC texDesc{};
 	REX::W32::AsReal(main.texture)->GetDesc(&texDesc);
 	texDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-	ORGSubsurfaceScattering::Get().Setup(texDesc);
+	SubsurfaceScatteringPasses::Get().Setup(texDesc);
 }
 
 void SubsurfaceScattering::DrawSSS()
 {
-	ORGSubsurfaceScattering::Get().AfterDeferredPasses();
+	SubsurfaceScatteringPasses::Get().AfterDeferredPasses();
 	validMaterials = false;
 }
 

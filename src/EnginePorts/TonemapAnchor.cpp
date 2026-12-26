@@ -3,7 +3,7 @@
 
 #include "Features/Effects11/Passes/FxRuntime.h"
 #include "Features/PostProcessing.h"
-#include "Features/PostProcessing/ORGPostProcessing.h"
+#include "Features/PostProcessing/PostProcessingPasses.h"
 #include "Globals.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
@@ -68,7 +68,7 @@ namespace RenderGraph::Engine
 			// The FX runtime settles its passes before the anchor runs them.
 			FxRuntime::Get().Prepare(fx);
 			if (globals::features::postProcessing.loaded)
-				ORGPostProcessing::Get().BeforeTonemap(targets);
+				PostProcessingPasses::Get().BeforeTonemap(targets);
 			return FrameAnchors::Run({ .anchor = FrameAnchors::Anchor::Tonemap, .input = static_cast<std::int32_t>(a_input), .output = static_cast<std::int32_t>(a_output) });
 		}
 	}

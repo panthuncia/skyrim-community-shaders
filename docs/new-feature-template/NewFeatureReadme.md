@@ -55,7 +55,7 @@ Set Saturation to 0 and the world turns grey. Now you have a working starting po
 | You want to | Do this |
 |---|---|
 | Run at another point of the frame | Pick another anchor (render-graph.md, "Frame anchors"). Change it in the `Builder` and in the recipe |
-| Read depth, normals or albedo | `Bind::Srv(FrameAnchors::EngineTexture(...))`. `src/Features/SubsurfaceScattering/ORGSubsurfaceScattering.cpp` reads several |
+| Read depth, normals or albedo | `Bind::Srv(FrameAnchors::EngineTexture(...))`. `src/Features/SubsurfaceScattering/SubsurfaceScatteringPasses.cpp` reads several |
 | Keep a texture of your own | `Frame::DeclareTexture2D`, and register it in `registerResources` (org-passes.md, "Resources") |
 | Use CS's camera and shared data | Add `Bind::Shared()` and set `sharedConstants`. `src/Features/IBL/IBLPasses.cpp` does |
 | Use game data (weather, player, time) | Capture it in a snapshot block (org-passes.md, "Game data for a pass"). Never read engine memory in `commit` |

@@ -62,7 +62,7 @@ struct LocalExposure : public PostProcessFeature
 	};
 
 	/**
-	 * @brief The constants, latched by the ORG path (ORG/ORGLocalExposure.cpp).
+	 * @brief The constants, latched by the ORG path (Passes/LocalExposure.cpp).
 	 * @param a_inputWidth, a_inputHeight The scene image's size.
 	 * @param a_blurWidth, a_blurHeight The blurred luminance's size.
 	 */

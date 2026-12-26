@@ -11,7 +11,7 @@
 
 #include "SceneRenderer/EngineAccess/Family/FamilyClient.h"
 
-#include "Features/TerrainBlending/ORGTerrainBlending.h"
+#include "Features/TerrainBlending/TerrainBlendingPasses.h"
 #include "Globals.h"
 #include "EnginePorts/Constants/EngineConstants.h"
 #include "RenderGraph/Fatal.h"
@@ -222,7 +222,7 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 			for (const auto depth : { Depth::kMAIN_COPY, Depth::kPOST_ZPREPASS_COPY, Depth::kSHADOWMAPS, Depth::kSHADOWMAPS_ESRAM,
 					 Depth::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM, Depth::kFOCUS_NEO })
 				a_inputs.AddEngine(depth);
-			a_inputs.Add(ORGTerrainBlending::kBlendedDepthId);
+			a_inputs.Add(TerrainBlendingPasses::kBlendedDepthId);
 			// Interior Sun's window entry maps, which the sun's masks read at t1, t3 and t7.
 			if (Integrations::InteriorSun::WindowEntries::Declared())
 				for (const auto id : Integrations::InteriorSun::WindowEntries::kEntryIds)

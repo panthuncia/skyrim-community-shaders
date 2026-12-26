@@ -9,7 +9,7 @@
 #include "Common/OrgResources.hlsli"
 #include "PostProcessing/common.hlsli"
 
-// The chain (ORG/ORGMotionBlur.cpp) gives heap handles in the push block. The pass reads no constants.
+// The chain (Passes/MotionBlur.cpp) gives heap handles in the push block. The pass reads no constants.
 // TexVertical: the [20 x 20] input from the vertical pass. RWTexNeighborMax: the [20 x 20] output.
 #define NEIGHBOR_RESOURCES(X)                    \
 	X(SRV, Texture2D<float4>, TexVertical, 0) \

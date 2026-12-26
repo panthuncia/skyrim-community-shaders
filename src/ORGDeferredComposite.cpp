@@ -11,8 +11,8 @@
 #include "Features/DynamicCubemaps/DynamicCubemapsPasses.h"
 #include "Features/IBL/IBLPasses.h"
 #include "Features/ScreenSpaceGI.h"
-#include "Features/ScreenSpaceGI/ORGScreenSpaceGI.h"
-#include "Features/Skylighting/ORGSkylighting.h"
+#include "Features/ScreenSpaceGI/ScreenSpaceGIPasses.h"
+#include "Features/Skylighting/SkylightingPasses.h"
 #include "Globals.h"
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "RenderGraph/ComputeProgram.h"
@@ -69,15 +69,15 @@ namespace
 	constexpr std::array<SlotSource, 11> kSlotSources{ {
 		{ DynamicCubemapsPasses::kEnvId, true },
 		{ DynamicCubemapsPasses::kEnvReflectionsId, true },
-		{ ORGSkylighting::kProbeArrayId, false },
-		{ ORGScreenSpaceGI::kAoId, false },
-		{ ORGScreenSpaceGI::kYId, false },
-		{ ORGScreenSpaceGI::kCoCgId, false },
-		{ ORGScreenSpaceGI::kSpecularId, false },
+		{ SkylightingPasses::kProbeArrayId, false },
+		{ ScreenSpaceGIPasses::kAoId, false },
+		{ ScreenSpaceGIPasses::kYId, false },
+		{ ScreenSpaceGIPasses::kCoCgId, false },
+		{ ScreenSpaceGIPasses::kSpecularId, false },
 		{ IBLPasses::kEnvId, false },
 		{ IBLPasses::kSkyId, false },
-		{ ORGSkylighting::kCoverageId, false },
-		{ ORGSkylighting::kZenithId, false },
+		{ SkylightingPasses::kCoverageId, false },
+		{ SkylightingPasses::kZenithId, false },
 	} };
 
 	/** @brief The producer's published resource, ordered after its writes. Without one, the null descriptor. */

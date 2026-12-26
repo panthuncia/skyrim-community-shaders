@@ -1,5 +1,5 @@
 // The Screenshot feature's bursts and flicker watches (BurstTaker.h). ScreenshotFeature.cpp includes it at its end: it takes and saves
-// its frames with that file's own helpers (SelectCaptureSource, OrgSource, SaveScreenshotToDisk).
+// its frames with that file's own helpers (SelectCaptureSource, PassSource, SaveScreenshotToDisk).
 
 #include "Features/Screenshot/BurstTaker.h"
 
@@ -125,7 +125,7 @@ namespace ScreenshotBurst
 			const auto& view = camera.GetCameraView();
 			frame.camera = { eye.x, eye.y, eye.z, view._11, view._12, view._13, view._21, view._22, view._23, view._31, view._32, view._33 };
 		}
-		auto onPixels = [&a_feature, shared](ORGScreenshot::Pixels&& a_pixels) {
+		auto onPixels = [&a_feature, shared](ScreenshotPasses::Pixels&& a_pixels) {
 			// A lost capture: the burst gives its frame up by itself.
 			if (a_pixels.data.empty())
 				return;
@@ -139,7 +139,7 @@ namespace ScreenshotBurst
 				logger::error("Screenshot failed: could not hand off to the screenshot lane: {}", e.what());
 			}
 		};
-		if (ORGScreenshot::Get().Capture(OrgSource(src), std::move(onPixels), true) != ORGScreenshot::Taken::Yes) {
+		if (ScreenshotPasses::Get().Capture(PassSource(src), std::move(onPixels), true) != ScreenshotPasses::Taken::Yes) {
 			a_why = "render graph busy";
 			return false;
 		}
@@ -187,9 +187,9 @@ namespace ScreenshotBurst
 			winrt::com_ptr<ID3D11Texture2D> holder;
 			const auto src = SelectCaptureSource(holder, /*forCapture=*/true, burst.engineTarget);
 			// The render graph's ring must be built before the first capture, or the first frames would be skipped.
-			if (ORGScreenshot::Get().IsActive()) {
-				ORGScreenshot::Get().SetRing(kRing);
-				if (!ORGScreenshot::Get().Ready(OrgSource(src))) {
+			if (ScreenshotPasses::Get().IsActive()) {
+				ScreenshotPasses::Get().SetRing(kRing);
+				if (!ScreenshotPasses::Get().Ready(PassSource(src))) {
 					++burst.waited;
 					return;
 				}
@@ -259,7 +259,7 @@ namespace ScreenshotBurst
 		auto frame = std::move(a_screenshot.burst->frame);
 		bool ok = true;
 		if (!a_screenshot.readback.data.empty()) {
-			ok = ORGScreenshot::Crop(a_screenshot.readback, a_screenshot.cropX, a_screenshot.cropY, a_screenshot.width, a_screenshot.height, a_screenshot.format,
+			ok = ScreenshotPasses::Crop(a_screenshot.readback, a_screenshot.cropX, a_screenshot.cropY, a_screenshot.width, a_screenshot.height, a_screenshot.format,
 				a_screenshot.image);
 			a_screenshot.readback = {};
 		}
@@ -288,7 +288,7 @@ namespace ScreenshotBurst
 		WatchFrame entry;
 		entry.frame = std::move(a_screenshot.burst->frame);
 		if (!a_screenshot.readback.data.empty()) {
-			const bool cropped = ORGScreenshot::Crop(a_screenshot.readback, a_screenshot.cropX, a_screenshot.cropY, a_screenshot.width, a_screenshot.height,
+			const bool cropped = ScreenshotPasses::Crop(a_screenshot.readback, a_screenshot.cropX, a_screenshot.cropY, a_screenshot.width, a_screenshot.height,
 				a_screenshot.format, a_screenshot.image);
 			a_screenshot.readback = {};
 			if (!cropped)

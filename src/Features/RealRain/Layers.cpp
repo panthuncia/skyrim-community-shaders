@@ -1,6 +1,6 @@
 #include "Features/RealRain.h"
 
-#include "Features/RealRain/ORGRealRain.h"
+#include "Features/RealRain/RealRainPasses.h"
 
 void RealRain::ClearShaderCache()
 {
@@ -9,7 +9,7 @@ void RealRain::ClearShaderCache()
 
 void RealRain::Prepass()
 {
-	auto& port = ORGRealRain::Get();
+	auto& port = RealRainPasses::Get();
 	if (layerRecompileRequested.exchange(false))
 		port.ClearShaderCache();
 	port.Prepass();

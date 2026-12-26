@@ -1,4 +1,4 @@
-// The passes (ORGSubsurfaceScattering.cpp) give heap handles in the push block, the shared constant
+// The passes (SubsurfaceScatteringPasses.cpp) give heap handles in the push block, the shared constant
 // buffers' too (ORG_SHARED_CONSTANTS).
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"

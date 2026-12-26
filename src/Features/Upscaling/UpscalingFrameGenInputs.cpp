@@ -11,25 +11,25 @@
 #include "Features/HDRDisplay.h"
 #include "Features/Upscaling/FrameGenController.h"
 #include "Features/Upscaling/FramePresenter.h"
-#include "Features/Upscaling/ORGUpscaling.h"
+#include "Features/Upscaling/UpscalingPasses.h"
 #include "Features/Upscaling/Streamline.h"
 #include "State.h"
 #include "Utils/Game.h"
 
 ID3D11Texture2D* Upscaling::HudlessResource() const
 {
-	return ORGUpscaling::Get().Hudless();
+	return UpscalingPasses::Get().Hudless();
 }
 
 bool Upscaling::CopyHudlessColor(ID3D11ShaderResourceView* a_source)
 {
 	// A pass of the UI stage's FrameGeneration step.
-	return ORGUpscaling::Get().CopyHudless(a_source);
+	return UpscalingPasses::Get().CopyHudless(a_source);
 }
 
 ID3D11Resource* Upscaling::CaptureHudlessColor()
 {
-	if (!ORGUpscaling::Get().IsActive())
+	if (!UpscalingPasses::Get().IsActive())
 		return nullptr;
 
 	// With HDR output on, the hudless colour comes from the HDR output texture, which has the presented back buffer's 10-bit format: FFX

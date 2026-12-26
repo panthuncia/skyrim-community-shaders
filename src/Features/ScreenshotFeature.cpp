@@ -12,7 +12,7 @@
 #include "Features/HDRDisplay/HDRDisplayPasses.h"
 #include "Features/Screenshot/Avif.h"
 #include "Features/Screenshot/BurstTaker.h"
-#include "Features/Screenshot/ORGScreenshot.h"
+#include "Features/Screenshot/ScreenshotPasses.h"
 #include "Globals.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
@@ -52,10 +52,10 @@ namespace
 		// the SRV-readable cache instead.
 		bool needsPreviewCache = false;
 		const char* description = "(none)";
-		// The render graph's copy (ORGScreenshot): the engine target it is (-1: none), else its import name.
+		// The render graph's copy (ScreenshotPasses): the engine target it is (-1: none), else its import name.
 		std::int32_t engineTarget = -1;
 		const char* importName = nullptr;
-		// The render graph's clean scene (ORGScreenshot::SnapshotCleanScene); texture is null.
+		// The render graph's clean scene (ScreenshotPasses::SnapshotCleanScene); texture is null.
 		bool graphCleanScene = false;
 		// A face of the water reflection cube (ScreenshotFeature::kCubeFaceTarget), or -1. texture is the cube.
 		std::int32_t cubeFace = -1;
@@ -252,7 +252,7 @@ namespace
 		}
 
 		if (!IsFlatHdrScreenshotCapture()) {
-			if (forCapture && ORGScreenshot::Get().HasFreshCleanScene()) {
+			if (forCapture && ScreenshotPasses::Get().HasFreshCleanScene()) {
 				src.graphCleanScene = true;
 				src.description = "Pre-UI scene snapshot on the render graph (no HUD, no menu blur)";
 				return src;
@@ -303,7 +303,7 @@ namespace
 	bool DescribeSource(const CaptureSource& a_source, D3D11_TEXTURE2D_DESC& a_desc)
 	{
 		logger::debug("Capturing from {}", a_source.description);
-		const auto* cleanDesc = a_source.graphCleanScene ? ORGScreenshot::Get().CleanSceneDesc() : nullptr;
+		const auto* cleanDesc = a_source.graphCleanScene ? ScreenshotPasses::Get().CleanSceneDesc() : nullptr;
 		if (cleanDesc) {
 			a_desc = *cleanDesc;
 		} else if (a_source.texture) {
@@ -315,7 +315,7 @@ namespace
 		return true;
 	}
 
-	ORGScreenshot::Source OrgSource(const CaptureSource& a_source)
+	ScreenshotPasses::Source PassSource(const CaptureSource& a_source)
 	{
 		return { .texture = a_source.texture,
 			.srv = a_source.srv,
@@ -552,7 +552,7 @@ void ScreenshotFeature::PostPostLoad()
 
 void ScreenshotFeature::SetupResources()
 {
-	ORGScreenshot::Get().Setup();
+	ScreenshotPasses::Get().Setup();
 }
 
 void ScreenshotFeature::ApplyVanillaScreenshotSetting()
@@ -810,7 +810,7 @@ void ScreenshotFeature::SnapshotCleanScene()
 {
 	const bool previewWanted = std::exchange(previewVisible, false);
 	// The render graph took this frame's capture snapshot already.
-	const bool captureWanted = captureRequested && !ORGScreenshot::Get().HasFreshCleanScene();
+	const bool captureWanted = captureRequested && !ScreenshotPasses::Get().HasFreshCleanScene();
 	if (!loaded || !(captureWanted || previewWanted) || IsFlatHdrScreenshotCapture() || !CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)) {
 		if (cleanSceneTexture && globals::state->frameCount - cleanSceneFrame > 600)
 			cleanSceneTexture.reset();
@@ -846,15 +846,15 @@ ID3D11Texture2D* ScreenshotFeature::GetFreshCleanScene() const
 
 void ScreenshotFeature::SnapshotCleanSceneOnGraph()
 {
-	if (!loaded || !captureRequested || IsFlatHdrScreenshotCapture() || !ORGScreenshot::Get().IsActive())
+	if (!loaded || !captureRequested || IsFlatHdrScreenshotCapture() || !ScreenshotPasses::Get().IsActive())
 		return;
 	// A frame it does not copy, such as before the copy's first build switches in, falls back to SnapshotCleanScene's copy.
-	(void)ORGScreenshot::Get().SnapshotCleanScene();
+	(void)ScreenshotPasses::Get().SnapshotCleanScene();
 }
 
 bool ScreenshotFeature::HasFreshCleanScene() const
 {
-	return GetFreshCleanScene() || ORGScreenshot::Get().HasFreshCleanScene();
+	return GetFreshCleanScene() || ScreenshotPasses::Get().HasFreshCleanScene();
 }
 
 void ScreenshotFeature::ProcessCaptureRequest()
@@ -899,7 +899,7 @@ void ScreenshotFeature::ProcessCaptureRequest()
 		}
 	}
 	// The render graph's readbacks: finished ones go to the screenshot lane.
-	ORGScreenshot::Get().Poll();
+	ScreenshotPasses::Get().Poll();
 }
 
 void ScreenshotFeature::EnqueueScreenshot(PendingScreenshot&& screenshot)
@@ -930,7 +930,7 @@ void ScreenshotFeature::ProcessScreenshot(PendingScreenshot& a_screenshot)
 	if (ScreenshotBurst::Taker::Process(*this, screenshot))
 		return;
 
-	// A render-graph readback (ORGScreenshot): its crop into the image here, off the render thread.
+	// A render-graph readback (ScreenshotPasses): its crop into the image here, off the render thread.
 	if (!screenshot.readback.data.empty()) {
 		// A resize adopted between the request and its copy gives a smaller frame: the copy holds that frame, so the crop shrinks to it.
 		if (screenshot.cropX < screenshot.readback.width && screenshot.cropY < screenshot.readback.height &&
@@ -940,7 +940,7 @@ void ScreenshotFeature::ProcessScreenshot(PendingScreenshot& a_screenshot)
 			screenshot.width = (std::min)(screenshot.width, screenshot.readback.width - screenshot.cropX);
 			screenshot.height = (std::min)(screenshot.height, screenshot.readback.height - screenshot.cropY);
 		}
-		const bool copied = ORGScreenshot::Crop(screenshot.readback, screenshot.cropX, screenshot.cropY, screenshot.width, screenshot.height,
+		const bool copied = ScreenshotPasses::Crop(screenshot.readback, screenshot.cropX, screenshot.cropY, screenshot.width, screenshot.height,
 			screenshot.format, screenshot.image);
 		const auto readbackWidth = screenshot.readback.width;
 		const auto readbackHeight = screenshot.readback.height;
@@ -1082,7 +1082,7 @@ bool ScreenshotFeature::TakeCapture(std::string& a_why)
 		return false;
 	shared->keep = captureKeep;
 	shared->cubeFace = src.cubeFace;
-	auto onPixels = [this, shared](ORGScreenshot::Pixels&& a_pixels) {
+	auto onPixels = [this, shared](ScreenshotPasses::Pixels&& a_pixels) {
 		// A lost capture: a scripted one is done, with no file.
 		if (a_pixels.data.empty()) {
 			if (!shared->notify) {
@@ -1099,12 +1099,12 @@ bool ScreenshotFeature::TakeCapture(std::string& a_why)
 			logger::error("Screenshot failed: could not hand off to the screenshot lane: {}", e.what());
 		}
 	};
-	const auto taken = ORGScreenshot::Get().Capture(OrgSource(src), std::move(onPixels));
-	if (taken == ORGScreenshot::Taken::Yes) {
+	const auto taken = ScreenshotPasses::Get().Capture(PassSource(src), std::move(onPixels));
+	if (taken == ScreenshotPasses::Taken::Yes) {
 		logger::debug("Screenshot copied on the render graph from {}", src.description);
 		return true;
 	}
-	if (taken == ORGScreenshot::Taken::Busy) {
+	if (taken == ScreenshotPasses::Taken::Busy) {
 		captureWaiting = true;
 		a_why = "render graph busy";
 		return false;

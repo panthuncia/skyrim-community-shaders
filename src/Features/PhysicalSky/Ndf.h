@@ -449,7 +449,7 @@ private:
 		float4 shape;
 	};
 	static_assert(sizeof(Parameters) == 192);
-	/** @brief Hands the weather states to ORGCloudMaps as steps. */
+	/** @brief Hands the weather states to CloudMaps as steps. */
 	void Submit(const MidCloudSettings& settings, NdfTextureManager& textures, const NdfManager& ndf,
 		const std::vector<std::pair<MidCloudWeatherState, float>>& states);
 	std::array<CloudMap2D, 2> maps;
@@ -496,7 +496,7 @@ private:
 		float padding = 0.f;
 	};
 	static_assert(sizeof(GenerationParameters) == 96);
-	/** @brief Hands the weather states to ORGCloudMaps as steps, then the mips. */
+	/** @brief Hands the weather states to CloudMaps as steps, then the mips. */
 	void Submit(const std::vector<CirrusWeatherState>& states, const std::vector<float>& weights, float2 wind, NdfTextureManager& textures,
 		const NdfManager& ndf);
 	std::array<CloudMap2D, 2> texWeather;

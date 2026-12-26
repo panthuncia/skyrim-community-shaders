@@ -21,7 +21,7 @@ namespace ScreenSpaceShadowsDetail
 
 	/**
 	* @brief Terrain Blending's published blended depth while its graph path blends in the revision, else the z-prepass copy,
-	* since an import is not ordered after its writer. ORGTerrainBlending::BlendsDepthIn switches its blend and this in one revision.
+	* since an import is not ordered after its writer. TerrainBlendingPasses::BlendsDepthIn switches its blend and this in one revision.
 	*/
 	DepthSource DepthFor(const RenderGraph::Frame::Inputs& a_in);
 

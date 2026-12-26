@@ -3,7 +3,7 @@
 #include "Snapshot/FrameCamera.h"
 
 #include "CSEditor/SceneManager/SceneWidgetInterceptor.h"
-#include "Features/PhysicalSky/ORGCloudMaps.h"
+#include "Features/PhysicalSky/CloudMaps.h"
 #include "I18n/I18n.h"
 #include "Util.h"
 #include <DirectXTex.h>
@@ -318,7 +318,7 @@ void VoxelCloudManager::EnsureLighting()
 		desc.Format = DXGI_FORMAT_R16_FLOAT;
 		desc.Usage = D3D11_USAGE_DEFAULT;
 		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-		lighting = ORGCloudMaps::MakeTexture2D(desc, "PhysicalSky::VoxelCloudLighting", true);
+		lighting = CloudMaps::MakeTexture2D(desc, "PhysicalSky::VoxelCloudLighting", true);
 		lightingValid = false;
 	}
 }

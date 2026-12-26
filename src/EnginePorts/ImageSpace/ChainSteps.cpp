@@ -23,7 +23,7 @@
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "EnginePorts/UiTargets.h"
 #include "Features/PostProcessing.h"
-#include "Features/PostProcessing/ORGPostProcessing.h"
+#include "Features/PostProcessing/PostProcessingPasses.h"
 #include "Features/Upscaling.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
@@ -198,7 +198,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return ChainKey{ a_values.Get(Frame::Vars::DisplaySize()), Frame::Vars::WorldSize(a_values), Engine::UiTargets::With(a_values.Get(Frame::Vars::HdrEnabled())).hdr,
 				shape->luminanceLevels, shape->effects, shape->states, temporal.taa, temporal.taaWater, temporal.saoCs,
 				Engine::Targets::DisplayFill::WorldAtDisplaySize(a_values) && a_values.Get(Frame::Vars::UpscaleMethod()) <= Frame::Vars::Upscaler::TAA,
-				ORGPostProcessing::PostsScene(a_values) };
+				PostProcessingPasses::PostsScene(a_values) };
 		}
 
 		void BuildChainSteps(ChainBuild& a_build);
@@ -1385,7 +1385,7 @@ namespace RenderGraph::Engine::ImageSpace
 		// Most steps follow the display size, but those that write kMAIN before the upscale have the world's size, so the render size is a
 		// dependency too. The ratios are none: the VL composite's render-size viewport is latched at each draw.
 		auto dependencies = Frame::DependsOn(Frame::Vars::DisplaySize(), Frame::Vars::RenderSize(), Frame::Vars::EngineTargetShapes(), Frame::Vars::HdrEnabled(), Frame::Vars::EngineImageSpace(), Frame::Vars::UpscaleMethod());
-		dependencies.push_back(ORGPostProcessing::PostsSceneDependency());
+		dependencies.push_back(PostProcessingPasses::PostsSceneDependency());
 		chain.group.Declare(kChainParts, dependencies, [](const Frame::Inputs& a_in) { return ChainKeyOf(a_in); },
 			[](ChainBuild& a_build) { BuildChainSteps(a_build); });
 	}
@@ -1474,7 +1474,7 @@ namespace RenderGraph::Engine::ImageSpace
 			if (!direct)
 				key.variant = 0;
 		} else if (key.scope == WorldScope::Tonemap) {
-			if (ORGPostProcessing::Get().Posted())
+			if (PostProcessingPasses::Get().Posted())
 				key.variant |= Variant::kTonemapPosted;
 			auto routedKey = key;
 			routedKey.variant |= Variant::kTonemapRouted;

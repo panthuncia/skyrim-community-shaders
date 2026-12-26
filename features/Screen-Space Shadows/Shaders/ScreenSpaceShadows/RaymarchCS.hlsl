@@ -39,7 +39,7 @@ struct RaymarchConstants
 // screen-space shadow visibility (R8G8_UNORM). PointBorderSampler: a point sampler, with Wrap Mode set to Clamp-To-Border-Color
 // (D3D12_TEXTURE_ADDRESS_MODE_BORDER), and Border Color set to "FarDepthValue" (typically zero), or some other far-depth value out of
 // DepthBounds. If you have issues where invalid shadows are appearing from off-screen, it is likely that this sampler is not correctly
-// setup. PerFrame: the dispatch's values. The pass binds a view of the execution's latch region (ORGScreenSpaceShadows.cpp).
+// setup. PerFrame: the dispatch's values. The pass binds a view of the execution's latch region (ScreenSpaceShadowsPasses.cpp).
 #define RAYMARCH_RESOURCES(X)                           \
 	X(SRV, RAYMARCH_DEPTH_TEXTURE, DepthTexture, 0)     \
 	X(UAV, RWTexture2D<unorm float2>, OutputTexture, 0) \

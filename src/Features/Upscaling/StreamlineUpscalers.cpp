@@ -12,7 +12,7 @@
 #include "../../RenderGraph/Native/Native.h"
 #include "../../State.h"
 #include "../../Utils/Game.h"
-#include "ORGUpscaling.h"
+#include "UpscalingPasses.h"
 
 #include <array>
 #include <atomic>
@@ -162,7 +162,7 @@ namespace StreamlineDetail
 
 	/**
  * @brief The evaluate as the post stage's pass: the frame's constants now, then the tags and the evaluate as the evaluate pass at the
- * Upscale anchor (ORGUpscaling::QueueEvaluate), which records them on its own command list in the post stage, on the thread that
+ * Upscale anchor (UpscalingPasses::QueueEvaluate), which records them on its own command list in the post stage, on the thread that
  * records it. The images are the pass's: kMAIN in, kMAIN's depth and the motion vectors, each in the common state, and out the
  * display colour. The result is known only when the pass records: an evaluate the SDK refuses is logged there, and this frame's
  * output is the previous one.
@@ -219,8 +219,8 @@ namespace StreamlineDetail
 					return false;
 				}
 			}
-			std::array<sl::Resource, ORGUpscaling::kEvaluateImages> resources{};
-			std::array<sl::SubresourceRange, ORGUpscaling::kEvaluateImages> ranges{};
+			std::array<sl::Resource, UpscalingPasses::kEvaluateImages> resources{};
+			std::array<sl::SubresourceRange, UpscalingPasses::kEvaluateImages> ranges{};
 			for (std::size_t i = 0; i < a_infos.size() && i < resources.size(); ++i) {
 				const auto& info = a_infos[i];
 				if (d3d12) {
@@ -243,7 +243,7 @@ namespace StreamlineDetail
 			}
 			sl::Extent renderExtent{ 0, 0, a_renderWidth, a_renderHeight };
 			sl::Extent outputExtent{ 0, 0, a_outputWidth, a_outputHeight };
-			std::array<sl::ResourceTag, ORGUpscaling::kEvaluateImages> tags{
+			std::array<sl::ResourceTag, UpscalingPasses::kEvaluateImages> tags{
 				sl::ResourceTag{ &resources[0], sl::kBufferTypeScalingInputColor, sl::ResourceLifecycle::eValidUntilEvaluate, &renderExtent },
 				sl::ResourceTag{ &resources[1], sl::kBufferTypeScalingOutputColor, sl::ResourceLifecycle::eValidUntilEvaluate, &outputExtent },
 				sl::ResourceTag{ &resources[2], sl::kBufferTypeDepth, sl::ResourceLifecycle::eValidUntilEvaluate, &renderExtent },
@@ -269,7 +269,7 @@ namespace StreamlineDetail
 			}
 			return true;
 		};
-		if (!ORGUpscaling::Get().QueueEvaluate(label, std::move(record))) {
+		if (!UpscalingPasses::Get().QueueEvaluate(label, std::move(record))) {
 			static std::once_flag logged;
 			std::call_once(logged, [label] { logger::error("[Streamline] {}: the evaluate pass cannot run (Upscaling's graph path or its inputs are missing); skipped (logged once)", label); });
 			return sl::Result::eErrorNotInitialized;

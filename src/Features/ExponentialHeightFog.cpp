@@ -11,7 +11,7 @@
 #include "Features/LightLimitFix.h"
 #include "Features/LinearLighting.h"
 #include "Features/ViewAtmosphere.h"
-#include "Features/ViewAtmosphere/ORGViewAtmosphere.h"
+#include "Features/ViewAtmosphere/ViewAtmospherePasses.h"
 #include "Globals.h"
 #include "I18n/I18n.h"
 #include "State.h"
@@ -156,7 +156,7 @@ ExponentialHeightFog::GpuSettings ExponentialHeightFog::GetCommonBufferData() co
 	// While Atmosphere and Fog's shared volume replaces the volumes, the switch stays: that volume scatters the fog
 	// volumetrically only with it on.
 	const auto& fogPasses = ExponentialHeightFogPasses::Get();
-	if (fogPasses.IsActive() && !fogPasses.Readable() && !ORGViewAtmosphere::Get().SharedVolumeActive())
+	if (fogPasses.IsActive() && !fogPasses.Readable() && !ViewAtmospherePasses::Get().SharedVolumeActive())
 		data.volumetricFogEnabled = 0;
 	return data;
 }

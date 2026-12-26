@@ -6,7 +6,7 @@
 #include "Effects11/EffectManager.h"
 #include "Effects11/SettingManager.h"
 #include "LinearLighting.h"
-#include "RealRain/ORGRealRain.h"
+#include "RealRain/RealRainPasses.h"
 
 #include "I18n/I18n.h"
 #include "Menu.h"
@@ -298,7 +298,7 @@ void RealRain::SetupResources()
 		return;
 	}
 	Util::SetResourceName(alphaBlendState.get(), "RealRain::AlphaBlendState");
-	ORGRealRain::Get().Setup();
+	RealRainPasses::Get().Setup();
 }
 
 void RealRain::LoadPresetRaindrops(const std::filesystem::path& a_presetPath)

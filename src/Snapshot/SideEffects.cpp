@@ -909,7 +909,7 @@ namespace Snapshot::SideEffects
 		// WriteAnimatedVisibility and DCLF produce what the main camera's list culls wrote, so they do not run.
 		SkipListCulls();
 		// Main::Draw's VL block (gVolumetricLightingEnabled: SetCameraData, the VL descriptor, VolumetricLighting::Render): CS computes the
-		// VL render's constants from the snapshot in its RenderPostProcess driver (ORGVolumetricLighting::RenderNative). SE and AE share offsets;
+		// VL render's constants from the snapshot in its RenderPostProcess driver (VolumetricLightingPasses::RenderNative). SE and AE share offsets;
 		// AE 1.7.104's are 0x1E later.
 		const auto draw = REL::RelocationID(35560, 36559).address();
 		JumpOver("Main::Draw's volumetric lighting render", draw + Util::VersionedRelocation::Select(0x2F1, 0x2F1, 0x30F), { 0x80, 0x3D },

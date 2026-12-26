@@ -60,7 +60,7 @@
   "src/Features/ExtendedMaterials.cpp": 2,
   "src/Features/ExtendedMaterials/LodTerrain.cpp": 1,
   "src/Features/ExtendedMaterials/TerrainVTBake.cpp": 1,
-  "src/Features/VolumetricLighting/ORGVolumetricLighting.cpp": 9,
+  "src/Features/VolumetricLighting/VolumetricLightingPasses.cpp": 9,
   "src/HangWatchdog.cpp": 1,
   "src/Presets/PresetActivation.h": 1,
   "src/RenderGraph/Frame/PostChain.cpp": 14,

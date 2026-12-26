@@ -3,7 +3,7 @@
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "Features/DrawcallLimitFix/Features/OcclusionMaps/OcclusionMaps.h"
 #include "Features/Skylighting.h"
-#include "Features/Skylighting/ORGSkylighting.h"
+#include "Features/Skylighting/SkylightingPasses.h"
 #include "RenderGraph/GraphResources.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
@@ -16,7 +16,7 @@ namespace DCLF::Features::OcclusionMaps
 	{
 		void ImportSkyTarget(Api::OcclusionTargetImport& a_import)
 		{
-			if (const auto* map = ORGSkylighting::Get().OcclusionMap()) {
+			if (const auto* map = SkylightingPasses::Get().OcclusionMap()) {
 				a_import.supplied = true;
 				a_import.texture = map->D3D11();
 				a_import.view = map->DSV();

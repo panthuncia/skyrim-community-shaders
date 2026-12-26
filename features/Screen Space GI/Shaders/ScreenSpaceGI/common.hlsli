@@ -116,7 +116,7 @@ uint2 OutFrameLastTexel()
 /*
 * The size of the textures that hold the chain's internal-size content: the radiance and normal mip chains, the radiance and
 * accumulation scratch, the history and the blur's inputs, and at full resolution the outputs and the scratch too. It
-* is the render size (FrameDim, which C++ sets to the exact render size) shifted down by RES_MIP, as ORGScreenSpaceGI's
+* is the render size (FrameDim, which C++ sets to the exact render size) shifted down by RES_MIP, as ScreenSpaceGIPasses'
 * InternalSize makes them. INTERNAL_FRAME_SCALE maps a UV over the internal frame to a UV of these textures, as
 * OUT_FRAME_SCALE does for display-size ones. The inputs and the working depth stay display size and are read through
 * frameScale.

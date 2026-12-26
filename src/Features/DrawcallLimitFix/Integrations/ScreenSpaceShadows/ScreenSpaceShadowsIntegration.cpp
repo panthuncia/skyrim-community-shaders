@@ -5,8 +5,8 @@
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/ScreenSpaceShadows.h"
-#include "Features/ScreenSpaceShadows/ORGLocalContactShadows.h"
-#include "Features/ScreenSpaceShadows/ORGScreenSpaceShadows.h"
+#include "Features/ScreenSpaceShadows/LocalContactShadows.h"
+#include "Features/ScreenSpaceShadows/ScreenSpaceShadowsPasses.h"
 
 namespace DCLF::Integrations::ScreenSpaceShadows
 {
@@ -14,20 +14,20 @@ namespace DCLF::Integrations::ScreenSpaceShadows
 	{
 		std::string_view LocalContactId()
 		{
-			return ORGLocalContactShadows::Get().IsActive() ? ORGLocalContactShadows::kTextureId : std::string_view{};
+			return LocalContactShadows::Get().IsActive() ? LocalContactShadows::kTextureId : std::string_view{};
 		}
 
 		std::string_view ShadowTextureId()
 		{
-			return ORGScreenSpaceShadows::Get().IsActive() ? ORGScreenSpaceShadows::kShadowTextureId : std::string_view{};
+			return ScreenSpaceShadowsPasses::Get().IsActive() ? ScreenSpaceShadowsPasses::kShadowTextureId : std::string_view{};
 		}
 
 		// Both are traced in the drawn view's depth, so they have no view and the faces, which are other views, read null.
 		void Install(Api::InstallContext& a_context)
 		{
 			a_context.RegisterFrameTexture({ .name = "screen space shadows", .textureRegister = kShadowTextureRegister,
-				.graphResources = { ORGScreenSpaceShadows::kShadowTextureId }, .graphId = &ShadowTextureId });
-			a_context.RegisterFrameTexture({ .name = "local contact shadows", .textureRegister = kLocalContactRegister, .graphResources = { ORGLocalContactShadows::kTextureId }, .graphId = &LocalContactId });
+				.graphResources = { ScreenSpaceShadowsPasses::kShadowTextureId }, .graphId = &ShadowTextureId });
+			a_context.RegisterFrameTexture({ .name = "local contact shadows", .textureRegister = kLocalContactRegister, .graphResources = { LocalContactShadows::kTextureId }, .graphId = &LocalContactId });
 		}
 	}
 

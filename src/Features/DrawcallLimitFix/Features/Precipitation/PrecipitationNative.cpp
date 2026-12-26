@@ -25,7 +25,7 @@
 #include "Deferred.h"
 #include "Features/LightLimitFix.h"
 #include "Features/RealRain.h"
-#include "Features/RealRain/ORGRealRain.h"
+#include "Features/RealRain/RealRainPasses.h"
 #include "Features/WindFeature.h"
 #include "Globals.h"
 #include "RenderGraph/Native/WorldPass.h"
@@ -617,6 +617,6 @@ namespace DCLF::Features::Precipitation
 		const bool drawn = PrecipitationDraws::Submit(std::move(run));
 		// The rain beyond the engine's volume goes over its drops, as D3D11 draws it.
 		if (drawn && rainDrawn && frame.rain.enable)
-			ORGRealRain::Get().Draw({ .occlusion = frame.occlusionValid ? frame.occlusion : densest->occlusionProjection, .occlusionSize = kOcclusionMapSize, .cubeSize = densest->cubeSize });
+			RealRainPasses::Get().Draw({ .occlusion = frame.occlusionValid ? frame.occlusion : densest->occlusionProjection, .occlusionSize = kOcclusionMapSize, .cubeSize = densest->cubeSize });
 	}
 }

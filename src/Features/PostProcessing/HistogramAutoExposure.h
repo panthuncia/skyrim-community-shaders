@@ -47,7 +47,7 @@ struct HistogramAutoExposure : public PostProcessFeature
 	static_assert(offsetof(AutoExposureCB, ExposureTarget) == 36);
 
 	/**
-	 * @brief The constants, latched by the ORG path (ORG/ORGHistogramAutoExposure.cpp).
+	 * @brief The constants, latched by the ORG path (Passes/HistogramAutoExposure.cpp).
 	 * @param a_reset Whether the adaptation starts over this frame (it then takes the measured value at once).
 	 */
 	AutoExposureCB Constants(bool a_reset) const;

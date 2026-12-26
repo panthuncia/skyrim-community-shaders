@@ -105,7 +105,7 @@ struct CloudStormManager
 	CloudTexture Height() const { return height; }
 	CloudTexture Modeling() const { return modeling; }
 	uint64_t Revision() const { return revision; }
-	/// The instances' data, for the cloud renderer's latch (ORGVolumetricClouds).
+	/// The instances' data, for the cloud renderer's latch (VolumetricCloudsPasses).
 	const std::vector<CloudStormData>& Instances() const { return active; }
 
 private:

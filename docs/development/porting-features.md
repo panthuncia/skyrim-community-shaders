@@ -35,9 +35,9 @@ List every place where your feature touches the GPU, the game or a shared shader
 
 | Your feature | The port is | Copy (under `src/Features/`) |
 | --- | --- | --- |
-| Runs compute or fullscreen passes | A port class with one client | `IBL/IBLPasses.cpp`, `SubsurfaceScattering/ORGSubsurfaceScattering.cpp` |
-| Is a post-processing effect | A stage in Post Processing's chain | `PostProcessing/ORG/ORGVignette.cpp` |
-| Keeps a history or reads results back | The same, with `History` resources | `PostProcessing/ORG/ORGHistogramAutoExposure.cpp` |
+| Runs compute or fullscreen passes | A port class with one client | `IBL/IBLPasses.cpp`, `SubsurfaceScattering/SubsurfaceScatteringPasses.cpp` |
+| Is a post-processing effect | A stage in Post Processing's chain | `PostProcessing/Passes/Vignette.cpp` |
+| Keeps a history or reads results back | The same, with `History` resources | `PostProcessing/Passes/HistogramAutoExposure.cpp` |
 | Makes a texture that scene shaders read | The above, plus an integration for the scene renderer | `DrawcallLimitFix/Integrations/IBL/`, `.../TerrainShadows/` |
 | Changes how an object or material shades | Shader edits, plus an integration that supplies the value | `.../ExtendedTranslucency/`, `.../LinearLighting/` |
 | Changes the engine's rain, water or sky | A change to the family that replaces those draws | `DrawcallLimitFix/Features/Precipitation/`, `Water/`, `Sky/` |

@@ -103,11 +103,11 @@ struct PhysicalLens : PostProcessFeature
 #pragma warning(push)
 #pragma warning(disable: 4324)
 	/// What the ORG Composite reads this frame, set by the ORG effect's commit before Composite's.
-	struct OrgComposite
+	struct CompositeReads
 	{
 		bool cameraMap = false, flare = false;
 		PhysicalLensImaging::DiffractionParameters diffraction{};
-	} orgComposite;
+	} compositeReads;
 #pragma warning(pop)
 
 	static constexpr unsigned SourceCount = PhysicalLensOptics::SourceCount, TileCount = 64 * 36, CandidateCount = 2 * TileCount;

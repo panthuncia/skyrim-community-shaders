@@ -2,7 +2,7 @@
 #include "Snapshot/EngineReads.h"
 
 #include "EnginePorts/Tripwire/Tripwire.h"
-#include "Features/TerrainBlending/ORGTerrainBlending.h"
+#include "Features/TerrainBlending/TerrainBlendingPasses.h"
 #include "Globals.h"
 #include "RenderGraph/PublishedResources.h"
 #include "Util.h"
@@ -19,7 +19,7 @@ namespace VanillaBinding
 		std::string_view lastSceneDepthId;
 
 		constexpr std::string_view kZPrepassCopyId = "Engine::Depth::kPOST_ZPREPASS_COPY";
-		constexpr std::array kSceneDepthIds{ ORGTerrainBlending::kBlendedDepth16Id, ORGTerrainBlending::kBlendedDepthId, kZPrepassCopyId };
+		constexpr std::array kSceneDepthIds{ TerrainBlendingPasses::kBlendedDepth16Id, TerrainBlendingPasses::kBlendedDepthId, kZPrepassCopyId };
 
 		std::string_view SceneDepthIdOf(const ID3D11ShaderResourceView* a_view)
 		{

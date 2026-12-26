@@ -195,7 +195,7 @@ namespace RenderGraph::Frame::Recipes::Table
 				{ .anchor = Anchor::DeferredPasses,
 					.clients = { "cs.dyncubemaps", "cs.emat.terrain-vt.feedback", "cs.engine.skeleton.depth-copy@deferred-passes", "cs.ssgi", "cs.subsurface", "cs.test.ray-probe" },
 					.whole = true },
-				// Physical Sky's aerial perspective right after the composite, which is built without it (ORGPhysicalSky).
+				// Physical Sky's aerial perspective right after the composite, which is built without it (PhysicalSkyPasses).
 				{ .anchor = Anchor::DeferredComposite, .clients = { "cs.deferred", "cs.physical-sky.composite" }, .whole = true },
 				{ .anchor = Anchor::PostComposite, .clients = { "cs.e11-rays" }, .whole = true },
 				// The main pass's membrane group comes right after the composite, before the water mask (MenuScenesMembranes.cpp, RenderWorldMembranes).

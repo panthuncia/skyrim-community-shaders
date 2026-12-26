@@ -2,7 +2,7 @@
 
 // The masks that tell an SDK upscaler which pixels its history does not fit. Both are written over the whole render size.
 
-// Must match EvaluateConstants (Upscaling/ORGUpscaling.cpp).
+// Must match EvaluateConstants (Upscaling/UpscalingPasses.cpp).
 struct EvaluateConstants
 {
 	uint normalsSwap;

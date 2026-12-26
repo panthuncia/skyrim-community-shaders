@@ -6,7 +6,7 @@
 #include <memory>
 #include <utility>
 
-/** @brief A generated cloud map (ORGCloudMaps::MakeTexture2D and MakeTexture3D). The managers share it; the graph lets go of a map no one holds. */
+/** @brief A generated cloud map (CloudMaps::MakeTexture2D and MakeTexture3D). The managers share it; the graph lets go of a map no one holds. */
 using CloudMap2D = std::shared_ptr<const GraphResources::Texture2D>;
 using CloudMap3D = std::shared_ptr<const GraphResources::Texture3D>;
 

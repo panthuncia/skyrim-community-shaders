@@ -6,7 +6,7 @@
 #include "Utils/DebugSection.h"
 #include "Utils/NativeHooks.h"
 #include "Utils/UI.h"
-#include "VolumetricShadows/ORGVolumetricShadows.h"
+#include "VolumetricShadows/VolumetricShadowsPasses.h"
 
 #define I18N_KEY_PREFIX "feature.volumetric_shadows."
 
@@ -35,14 +35,14 @@ namespace
 
 void VolumetricShadows::SetupResources()
 {
-	ORGVolumetricShadows::Get().Setup();
+	VolumetricShadowsPasses::Get().Setup();
 }
 
 void VolumetricShadows::OnShadowMaskDraw(ID3D11ShaderResourceView* a_shadowMap)
 {
 	sharedShadowMapWritten = a_shadowMap && globals::state->HasDirectionalShadows();
 	if (sharedShadowMapWritten)
-		ORGVolumetricShadows::Get().CheckShadowMaskInput(a_shadowMap);
+		VolumetricShadowsPasses::Get().CheckShadowMaskInput(a_shadowMap);
 }
 
 void VolumetricShadows::DrawDebugSection()
@@ -115,7 +115,7 @@ struct CreateDepthStencil_VolumetricLighting
 
 void VolumetricShadows::EarlyPrepass()
 {
-	ORGVolumetricShadows::Get().UpdateImports();
+	VolumetricShadowsPasses::Get().UpdateImports();
 }
 
 void VolumetricShadows::PostPostLoad()

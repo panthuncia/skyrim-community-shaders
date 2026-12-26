@@ -38,7 +38,7 @@ struct Composite : public PostProcessFeature
 	/**
 	 * @brief This frame's composite constants for an output of a_outputSize pixels: the bloom sampling when a_bloom, the lens
 	 * flare's tint and intensity when a_flare (zero otherwise), and the physical lens flare and camera map flags. FlareSize is left
-	 * zero: the ORG chain sets it from the image Lens Flare published (ORG/ORGComposite.cpp).
+	 * zero: the ORG chain sets it from the image Lens Flare published (Passes/Composite.cpp).
 	 */
 	CompositeCB Constants(float2 a_outputSize, bool a_bloom, bool a_flare, bool a_physicalFlare = false, bool a_physicalLens = false) const;
 };

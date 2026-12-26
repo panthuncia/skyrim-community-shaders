@@ -9,7 +9,7 @@
 #include "Common/OrgResources.hlsli"
 #include "PostProcessing/fullscreen.hlsli"
 
-// The chain (ORG/ORGComposite.cpp) gives heap handles in the push block; the exposure constants are the regions
+// The chain (Passes/Composite.cpp) gives heap handles in the push block; the exposure constants are the regions
 // those effects publish in the chain's latch, and the composite constants (Composite::CompositeCB) Composite's own
 // region. Each permutation reads only the entries its HAS_* defines name; the others are never read. The scene
 // pre-exposure is read from SharedData, so the push block, which holds its handles, comes before the headers that
@@ -114,7 +114,7 @@ struct CompositeConstants
 		X(CBUFFER, LocalExposureConstants, LocalExposure, 2) \
 		X(CBUFFER, CompositeConstants, Composite, 3)
 #endif
-// The fused outputs' entries come after the list (ORG/ORGComposite.cpp): Color Grading's LUT and constants, or the output
+// The fused outputs' entries come after the list (Passes/Composite.cpp): Color Grading's LUT and constants, or the output
 // conversion constants.
 #if defined(COMPOSITE_APPLY_LUT)
 #	define COMPOSITE_FUSED_HANDLES ORG_HANDLE(SRV, Texture3D<float4>, TexLUT, 15) ORG_HANDLE(CBUFFER, ColorConstants, ColorGradingFrame, 0)

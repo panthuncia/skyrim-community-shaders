@@ -4,7 +4,7 @@
 #define PS_LINEAR_SHADOW_SAMPLER
 
 // Every handle this program reads, its own and its headers', comes from one table (ViewAtmosphere/MediumTableList.hlsli),
-// written by ORGViewAtmosphereVolume. The push block holds the shared constants, the table, the engine local shadows' latch, the
+// written by ViewAtmosphereVolume. The push block holds the shared constants, the table, the engine local shadows' latch, the
 // farthest depth's size, the grid the dispatch works on, the medium's parameters and the sun's shadow light.
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES
@@ -25,7 +25,7 @@ struct ViewAtmosphereEngineShadows
 {
 	float4 Rows[28];
 };
-// Written by ORGViewAtmosphereVolume (FarthestDepthSize).
+// Written by ViewAtmosphereVolume (FarthestDepthSize).
 struct ViewAtmosphereDepthPyramid
 {
 	uint Mips;

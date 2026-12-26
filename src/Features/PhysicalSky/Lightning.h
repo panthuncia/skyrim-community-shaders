@@ -29,7 +29,7 @@ public:
 	void Restart();
 	/// Advances the pause-aware event and fills Physical Sky's shared shader data.
 	void Update(PhysicalSky& sky, const std::string& worldspace, bool available);
-	/// Inside ORGVolumetricClouds::Stage: adds a pending placement query to the frame's cloud work.
+	/// Inside VolumetricCloudsPasses::Stage: adds a pending placement query to the frame's cloud work.
 	void QuerySource();
 	/// Counts successful cloud updates, rather than display frames, for mask preparation.
 	void CloudFrameComplete(bool historyValid);
@@ -44,7 +44,7 @@ public:
 	/// Clears an existing vanilla flash and stops a thunder sound already playing at takeover.
 	void SuppressVanilla(RE::Sky* sky) const;
 	bool HasSource() const { return phase == Phase::Preparing || phase == Phase::Flashing; }
-	/// The current discharge's channel, for the cloud renderer's latch (ORGVolumetricClouds).
+	/// The current discharge's channel, for the cloud renderer's latch (VolumetricCloudsPasses).
 	const std::vector<Segment>& Channel() const { return channel; }
 
 private:

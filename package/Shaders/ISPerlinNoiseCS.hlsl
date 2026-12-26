@@ -4,7 +4,7 @@
 // constant layout are vanilla's. Temporaries hold raw bits (uint4), as DXBC registers do; integer work goes
 // through asint/asuint and float work through asfloat. Checked against the vanilla shader on random inputs.
 
-// The ORG build of the 3D form (Features/VolumetricLighting/ORGVolumetricLighting, the volumetric lighting's noise volume): the
+// The ORG build of the 3D form (Features/VolumetricLighting/VolumetricLightingPasses, the volumetric lighting's noise volume): the
 // output from the heap, and PerTechnique (the volume's size) from the port's latch.
 #include "Common/OrgResources.hlsli"
 

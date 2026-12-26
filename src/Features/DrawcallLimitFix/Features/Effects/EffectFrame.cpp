@@ -11,7 +11,7 @@
 #include "Snapshot/FrameCamera.h"
 #include "RenderGraph/Native/WorldPass.h"
 
-#include "Features/TerrainBlending/ORGTerrainBlending.h"
+#include "Features/TerrainBlending/TerrainBlendingPasses.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <array>
@@ -120,6 +120,6 @@ namespace DCLF::Features::Effects
 		a_context.RegisterFrameConstantRow({ "effect blood", kEffectBloodFrameRow, &SampleRow<&SampleEffectBlood> });
 		a_context.RegisterFrameConstantRow({ "effect cloud light", kEffectCloudLightFrameRow, &SampleRow<&SampleEffectCloudLight> });
 		a_context.RegisterFrameTexture({ .name = "effect soft depth", .textureRegister = kSoftDepthRegister, .view = &SoftDepthView,
-			.graphResources = { ORGTerrainBlending::kBlendedDepthId } });
+			.graphResources = { TerrainBlendingPasses::kBlendedDepthId } });
 	}
 }

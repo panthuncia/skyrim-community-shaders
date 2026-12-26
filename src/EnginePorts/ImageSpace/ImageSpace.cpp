@@ -13,7 +13,7 @@
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
 #include "Features/ViewAtmosphere.h"
-#include "Features/VolumetricLighting/ORGVolumetricLighting.h"
+#include "Features/VolumetricLighting/VolumetricLightingPasses.h"
 #include "Globals.h"
 #include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
 #include "RenderGraph/Native/Native.h"
@@ -203,7 +203,7 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		CheckOtherPluginsHooksOnce();
 		// VL's render comes first: Main::Draw ran it before RenderPostProcess, whose reads take its activity, colour and targets.
-		ORGVolumetricLighting::Get().RenderNative();
+		VolumetricLightingPasses::Get().RenderNative();
 		NativePost::ReadB();
 		NativePost::RunNativeBody(a_target);
 	}

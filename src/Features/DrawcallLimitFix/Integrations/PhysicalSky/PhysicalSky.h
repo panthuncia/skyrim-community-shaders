@@ -4,7 +4,7 @@
 // - DCLF's draws read them as frame textures. So the reflection's faces, drawn before the main pass, read them too.
 // - The engine draw families (sky, water) latch their heap indices per draw (LatchedHandles, Common/PhysicalSkyOrgHandles.hlsli).
 // While the sky does not render, or the clouds have written nothing yet, a draw reads a zero view of the declared kind. Zero is no
-// contribution to every reader but the clouds': there it is zero transmittance, so BeginFrame (ORGPhysicalSky) keeps
+// contribution to every reader but the clouds': there it is zero transmittance, so BeginFrame (PhysicalSkyPasses) keeps
 // enableVolumetricClouds off until they are written.
 
 #include "SceneRenderer/Api/Feature.h"
@@ -76,7 +76,7 @@ namespace DCLF::Integrations::PhysicalSky
 
 	/**
 	 * @brief Render thread, per batch. An engine draw family's handles: each published texture by a_read, a null view for any
-	 * other, and ORGPhysicalSky's samplers. Those stay zero while Physical Sky is not loaded, since no shader then declares them.
+	 * other, and PhysicalSkyPasses' samplers. Those stay zero while Physical Sky is not loaded, since no shader then declares them.
 	 * The medium is the main view's, or with a_faces the reflection faces'; null views (no medium) while it is not published.
 	 * With a_cloudDepth, medium[3] is the view medium's cloud depth (t105), which only the water family reads.
 	 * False with a_why when one cannot be read. The batch then cannot be drawn.

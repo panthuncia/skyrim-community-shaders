@@ -22,7 +22,7 @@ namespace ViewAtmosphere
 	};
 // Where the medium comes from in each build:
 // - An ORG pass that lists the handles (VIEW_ATMOSPHERE_ORG_HANDLES): EXTERN entries ViewAtmosphereLuminance,
-//   ViewAtmosphereTransmittance and ViewAtmosphereData (src/Features/ViewAtmosphere/ORGViewAtmosphere.h).
+//   ViewAtmosphereTransmittance and ViewAtmosphereData (src/Features/ViewAtmosphere/ViewAtmospherePasses.h).
 // - Any other ORG pass: no medium. Enabled() is false and the reads compile away.
 // - DCLF's draws: t104, t107 and t108, its frame textures. DCLF's own buffers hold t125-t127 (DrawPipelines.h).
 // - Grass (RunGrass.hlsl), which never reads the medium: t125-t127.

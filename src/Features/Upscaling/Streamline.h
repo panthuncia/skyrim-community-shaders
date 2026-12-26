@@ -10,7 +10,7 @@
 
 // Streamline and community upscalers. On the native
 // device (Vulkan or D3D12), which BasicRHI creates through Streamline's manual hooking (DeviceCreateInfo::streamlineHost), with the
-// evaluate as a pass of the post stage (Upscaling's evaluate pass, ORGUpscaling::QueueEvaluate).
+// evaluate as a pass of the post stage (Upscaling's evaluate pass, UpscalingPasses::QueueEvaluate).
 
 class Streamline
 {

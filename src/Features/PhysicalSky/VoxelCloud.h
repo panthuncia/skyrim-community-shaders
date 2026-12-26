@@ -55,7 +55,7 @@ struct VoxelCloudManager
 	/** Load the shared noise independently of whether a voxel placement is active. */
 	ID3D11ShaderResourceView* Noise();
 	/**
-	* @brief Picks the slices of the lighting cache to build this frame, for the cloud renderer (ORGVolumetricClouds), which dispatches it.
+	* @brief Picks the slices of the lighting cache to build this frame, for the cloud renderer (VolumetricCloudsPasses), which dispatches it.
 	* @return The first slice and the slice count to update this frame, or nothing.
 	*/
 	std::optional<std::array<uint32_t, 2>> PlanLighting(float3 direction);

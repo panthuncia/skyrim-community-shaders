@@ -332,12 +332,12 @@ See [view-sets.md](./view-sets.md).
 
 ## 13. Worked examples
 
-- **A fullscreen pass:** `src/Features/PostProcessing/ORG/ORGVignette.cpp`, a whole effect in one function: an output image, a latch region for the
+- **A fullscreen pass:** `src/Features/PostProcessing/Passes/Vignette.cpp`, a whole effect in one function: an output image, a latch region for the
   constants, one draw. The pass class behind it is `FullscreenPass` in `src/RenderGraph/AnchorPasses.cpp`.
 - **Compute passes of your own:** `src/Features/LightLimitFix/LightCulling.cpp`. `BuildClustersPass` writes the cluster buffers and
   `CullLightsPass` reads them; the graph places the barrier between them. The buffers follow the render size (`DeclareClusterBuffer`), matrices are in
   the latch, group counts are in the gate, and the results are published for DCLF.
-- **A result from the last frame:** `src/Features/PostProcessing/ORG/ORGHistogramAutoExposure.cpp`. The adaptation is a `History` buffer. Its first
+- **A result from the last frame:** `src/Features/PostProcessing/Passes/HistogramAutoExposure.cpp`. The adaptation is a `History` buffer. Its first
   fill and its restart are `Frame::OneShot`s that open a reset dispatch. A readback shows the histogram in the menu.
 
 ## 14. Checklist for a new pass

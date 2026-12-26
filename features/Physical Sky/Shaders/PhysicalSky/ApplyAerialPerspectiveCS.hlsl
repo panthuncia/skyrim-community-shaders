@@ -1,6 +1,6 @@
 // Aerial perspective and the cloud composite on opaque pixels, as DeferredCompositeCS.hlsl applies them under
 // PHYSICAL_SKY. The composite is built without PHYSICAL_SKY, because its push block has no room for these inputs. So
-// this pass runs right after it (ORGPhysicalSky, cs.physical-sky.composite), reads kMAIN, applies the same code and
+// this pass runs right after it (PhysicalSkyPasses, cs.physical-sky.composite), reads kMAIN, applies the same code and
 // writes it back. ViewAtmosphere's medium stays out (no VIEW_ATMOSPHERE_ORG_HANDLES), so ViewAtmosphere::Enabled()
 // is false here.
 #ifndef COMPUTESHADER

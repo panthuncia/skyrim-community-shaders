@@ -4,7 +4,7 @@
 #include <pystring/pystring.h>
 
 #include "Features/TerrainShadows.h"
-#include "Features/TerrainShadows/ORGTerrainShadows.h"
+#include "Features/TerrainShadows/TerrainShadowsPasses.h"
 #include "Globals.h"
 #include "Snapshot/Publication.h"
 #include "Util.h"
@@ -158,7 +158,7 @@ void TerrainHeightMap::LoadForCurrentWorldspace()
 
 		const auto& metadata = image.GetMetadata();
 		const auto* mip0 = image.GetImage(0, 0, 0);
-		if (!mip0 || !ORGTerrainShadows::Get().SetHeightmap(*mip0)) {
+		if (!mip0 || !TerrainShadowsPasses::Get().SetHeightmap(*mip0)) {
 			logger::error("Height map {} could not be taken", target_heightmap.filename);
 			return;
 		}

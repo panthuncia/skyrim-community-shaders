@@ -121,7 +121,7 @@ public:
 
 	bool HasShaderDefine(RE::BSShader::Type) override { return true; };
 
-	/** @brief Sets up the passes on the render graph (ORGSubsurfaceScattering). */
+	/** @brief Sets up the passes on the render graph (SubsurfaceScatteringPasses). */
 	virtual void SetupResources() override;
 	/** @brief Makes the kernels again after a settings change. */
 	virtual void Reset() override;

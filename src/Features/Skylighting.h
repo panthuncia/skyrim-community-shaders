@@ -158,7 +158,7 @@ public:
 	void KeepSkyProjection(const REX::W32::XMFLOAT4X4& a_projection);
 	/**
 	 * @brief The sky map's camera and projection from the frame's precipitation block, and DCLF's view of the map. No engine
-	 * call and no engine state. ORGSkylighting clears the map after the probe update read it.
+	 * call and no engine state. SkylightingPasses clears the map after the probe update read it.
 	 */
 	void PlaceSkyOcclusionMap();
 	/** @brief Narrows the sky map's frustum to the frame's quarter of it (frameCount). */

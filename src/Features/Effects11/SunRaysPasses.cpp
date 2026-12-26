@@ -10,9 +10,9 @@
 
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
-#include "Features/TerrainBlending/ORGTerrainBlending.h"
+#include "Features/TerrainBlending/TerrainBlendingPasses.h"
 #include "Features/TerrainShadows.h"
-#include "Features/TerrainShadows/ORGTerrainShadows.h"
+#include "Features/TerrainShadows/TerrainShadowsPasses.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
@@ -444,11 +444,11 @@ namespace
 			if (depthStencils[i].texture && RenderGraph::Engine::Tripwire::Unwrap(depthStencils[i].texture) == resource.get())
 				return { FrameAnchors::EngineTexture(FrameAnchors::Depth(i)), {} };
 		// By name on Terrain Blending's ORG path, since importing its export would make a second graph resource of the same image.
-		const auto& graphBlending = ORGTerrainBlending::Get();
+		const auto& graphBlending = TerrainBlendingPasses::Get();
 		if (a_view == graphBlending.BlendedDepthSRV(false))
-			return { nullptr, std::string(ORGTerrainBlending::kBlendedDepthId) };
+			return { nullptr, std::string(TerrainBlendingPasses::kBlendedDepthId) };
 		if (a_view == graphBlending.BlendedDepthSRV(true))
-			return { nullptr, std::string(ORGTerrainBlending::kBlendedDepth16Id) };
+			return { nullptr, std::string(TerrainBlendingPasses::kBlendedDepth16Id) };
 		return {};
 	}
 
@@ -838,8 +838,8 @@ struct SunRaysPasses::Impl
 		auto& terrainShadows = globals::features::terrainShadows;
 		// Before a heightmap there are no heights, and the shared constants turn terrain shadows off (EnableTerrainShadow), so the
 		// raymarch reads nothing.
-		if (terrainShadows.loaded && ORGTerrainShadows::Get().HasHeightmap())
-			now.shadowHeights = { nullptr, std::string(ORGTerrainShadows::kShadowHeightId) };
+		if (terrainShadows.loaded && TerrainShadowsPasses::Get().HasHeightmap())
+			now.shadowHeights = { nullptr, std::string(TerrainShadowsPasses::kShadowHeightId) };
 		// Cloud Shadows publishes its occlusion cubemap at setup, for the session (CloudShadowsPasses).
 		if (globals::features::cloudShadows.loaded)
 			now.cloudShadows = { nullptr, std::string(CloudShadowsPasses::kOcclusionId) };

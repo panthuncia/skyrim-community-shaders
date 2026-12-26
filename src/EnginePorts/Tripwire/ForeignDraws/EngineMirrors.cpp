@@ -8,7 +8,7 @@
 #include "EnginePorts/Tripwire/ForeignDraws/SideDevice.h"
 #include "EnginePorts/Tripwire/ForeignDraws/SideObjects.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
-#include "Features/TerrainBlending/ORGTerrainBlending.h"
+#include "Features/TerrainBlending/TerrainBlendingPasses.h"
 #include "RenderGraph/ExternalWork.h"
 #include "RenderGraph/Frame/MemoryDemand.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -201,7 +201,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 		winrt::com_ptr<ID3D11Texture2D> SourceOf(ID3D11View* a_view)
 		{
 			auto texture = TextureOf(a_view);
-			if (texture && Describe(texture.get()).name == ORGTerrainBlending::kBlendedDepthId) {
+			if (texture && Describe(texture.get()).name == TerrainBlendingPasses::kBlendedDepthId) {
 				static std::once_flag s_logged;
 				std::call_once(s_logged, [] { logger::info("[ORG] foreign draws: a plugin took the main depth's view while it was the blended depth's; it gets the main depth"); });
 				auto* const renderer = CS_ENGINE_READ(Renderer, CapturePoint, RE::BSGraphics::Renderer::GetSingleton());

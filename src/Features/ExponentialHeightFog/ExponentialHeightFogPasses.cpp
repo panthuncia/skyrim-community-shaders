@@ -37,17 +37,17 @@ std::uint32_t ExponentialHeightFogPasses::Debug()
 #include "Features/LightLimitFix/LightCulling.h"
 #include "Features/LightLimitFix/LocalShadowsPasses.h"
 #include "Features/PhysicalSky.h"
-#include "Features/PhysicalSky/ORGPhysicalSky.h"
-#include "Features/PhysicalSky/ORGVolumetricClouds.h"
+#include "Features/PhysicalSky/PhysicalSkyPasses.h"
+#include "Features/PhysicalSky/VolumetricCloudsPasses.h"
 #include "EnginePorts/Targets/TargetRef.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/Skylighting.h"
-#include "Features/Skylighting/ORGSkylighting.h"
-#include "Features/TerrainBlending/ORGTerrainBlending.h"
+#include "Features/Skylighting/SkylightingPasses.h"
+#include "Features/TerrainBlending/TerrainBlendingPasses.h"
 #include "Features/TerrainShadows.h"
-#include "Features/TerrainShadows/ORGTerrainShadows.h"
+#include "Features/TerrainShadows/TerrainShadowsPasses.h"
 #include "Features/ViewAtmosphere.h"
-#include "Features/ViewAtmosphere/ORGViewAtmosphere.h"
+#include "Features/ViewAtmosphere/ViewAtmospherePasses.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
@@ -662,7 +662,7 @@ namespace
 		using RenderGraph::Engine::Tripwire::Unwrap;
 		if (Unwrap(a_view) == Unwrap(CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY].depthSRV))
 			return { FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY)), {} };
-		return Published(ORGTerrainBlending::kBlendedDepth16Id, a_view);
+		return Published(TerrainBlendingPasses::kBlendedDepth16Id, a_view);
 	}
 
 	/**
@@ -813,17 +813,17 @@ struct ExponentialHeightFogPasses::Impl
 		// with one revision. The ids stay published.
 		const auto dependencies = DependsOn(Vars::DisplaySize(), quality.nearPixelSize, quality.nearSlices, quality.middlePixelSize, quality.middleSlices);
 		// Atmosphere and Fog sets up first (the feature list's order), so its switch can be read here.
-		if (ORGViewAtmosphere::Get().SharedVolumeDependencies().empty())
+		if (ViewAtmospherePasses::Get().SharedVolumeDependencies().empty())
 			RenderGraph::Fatal(ExponentialHeightFogPasses::kName, "Atmosphere and Fog's render graph path is not set up before the fog's");
 		auto existenceDependencies = DependsOn(fog.enabled, fog.volumetricFogEnabled, fog.volumetricFogExtinctionScale, fog.fogDensity, fog.fogDensity2);
-		for (const auto& dependency : ORGViewAtmosphere::Get().SharedVolumeDependencies())
+		for (const auto& dependency : ViewAtmospherePasses::Get().SharedVolumeDependencies())
 			existenceDependencies.push_back(dependency);
 		const auto exists = [&] {
 			return ExistsWhen(existenceDependencies, [](const Inputs& a_in) {
 				const auto& f = globals::features::exponentialHeightFog.settings;
 				return ExponentialHeightFog::VolumesOn(a_in.Get(f.enabled), a_in.Get(f.volumetricFogEnabled), a_in.Get(f.volumetricFogExtinctionScale),
 						   a_in.Get(f.fogDensity), a_in.Get(f.fogDensity2)) &&
-				       !ORGViewAtmosphere::Get().SharedVolumeAt(a_in);
+				       !ViewAtmospherePasses::Get().SharedVolumeAt(a_in);
 			});
 		};
 		const auto sizeOf = [](const Inputs& a_in, bool a_far) {
@@ -884,7 +884,7 @@ struct ExponentialHeightFogPasses::Impl
 		auto dependencies = DependsOn(quality.nearPixelSize, quality.middlePixelSize, fog.enabled, fog.volumetricFogEnabled, fog.volumetricFogExtinctionScale,
 			fog.fogDensity, fog.fogDensity2, globals::features::ibl.settings.EnableIBL, observed.Var());
 		// No client while the shared volume replaces the volumes: ViewAtmosphere::IsPrepared keeps the fog's Prepass from staging.
-		for (const auto& dependency : ORGViewAtmosphere::Get().SharedVolumeDependencies())
+		for (const auto& dependency : ViewAtmospherePasses::Get().SharedVolumeDependencies())
 			dependencies.push_back(dependency);
 		declaredClient = RenderGraph::Frame::DeclareClient<Shape>(
 			kClientId, std::move(dependencies),
@@ -893,7 +893,7 @@ struct ExponentialHeightFogPasses::Impl
 				const auto& q = globals::features::viewAtmosphere.settings;
 				if (!ExponentialHeightFog::VolumesOn(a_in.Get(f.enabled), a_in.Get(f.volumetricFogEnabled), a_in.Get(f.volumetricFogExtinctionScale),
 						a_in.Get(f.fogDensity), a_in.Get(f.fogDensity2)) ||
-					ORGViewAtmosphere::Get().SharedVolumeAt(a_in))
+					ViewAtmospherePasses::Get().SharedVolumeAt(a_in))
 					return std::nullopt;
 				// The inputs come from the last Prepass. Before the first, the engine's depth alone.
 				const auto* seen = observed.Get(a_in);
@@ -908,11 +908,11 @@ struct ExponentialHeightFogPasses::Impl
 					shape.observed.inputs[kSkyIBL] = { nullptr, std::string(IBLPasses::kSkyId) };
 				}
 				if (globals::features::skylighting.loaded)
-					shape.observed.inputs[kProbes] = { nullptr, std::string(ORGSkylighting::kProbeArrayId) };
+					shape.observed.inputs[kProbes] = { nullptr, std::string(SkylightingPasses::kProbeArrayId) };
 				// Physical Sky's transmittance LUT and Light Limit Fix's culling lists are published at setup, for the session
-				// (ORGPhysicalSky::MakeTextures, LightCulling). Whether a feature is loaded is fixed for the session too.
+				// (PhysicalSkyPasses::MakeTextures, LightCulling). Whether a feature is loaded is fixed for the session too.
 				if (globals::features::physicalSky.loaded)
-					shape.observed.inputs[kPhysSkyTransmittance] = { nullptr, std::string(ORGPhysicalSky::kTransmittanceLutId) };
+					shape.observed.inputs[kPhysSkyTransmittance] = { nullptr, std::string(PhysicalSkyPasses::kTransmittanceLutId) };
 				if (globals::features::lightLimitFix.loaded) {
 					shape.observed.inputs[kLights] = { nullptr, std::string(LightCulling::kLightsId) };
 					shape.observed.inputs[kLightList] = { nullptr, std::string(LightCulling::kLightIndexListId) };
@@ -1116,7 +1116,7 @@ bool ExponentialHeightFogPasses::VolumesOn() const
 	// The shared volume's revision has no fog client (DeclareClient).
 	return ExponentialHeightFog::VolumesOn(adopted.Get(f.enabled), adopted.Get(f.volumetricFogEnabled), adopted.Get(f.volumetricFogExtinctionScale),
 			   adopted.Get(f.fogDensity), adopted.Get(f.fogDensity2)) &&
-	       !ORGViewAtmosphere::Get().SharedVolumeActive();
+	       !ViewAtmospherePasses::Get().SharedVolumeActive();
 }
 
 bool ExponentialHeightFogPasses::Prepass()
@@ -1165,8 +1165,8 @@ bool ExponentialHeightFogPasses::Prepass()
 
 	auto& terrainShadows = globals::features::terrainShadows;
 	// None until the first heightmap. Then the scattering skips them (flag 256).
-	if (terrainShadows.loaded && !skyless && ORGTerrainShadows::Get().HasHeightmap()) {
-		seen.inputs[kShadowHeights] = { nullptr, std::string(ORGTerrainShadows::kShadowHeightId) };
+	if (terrainShadows.loaded && !skyless && TerrainShadowsPasses::Get().HasHeightmap()) {
+		seen.inputs[kShadowHeights] = { nullptr, std::string(TerrainShadowsPasses::kShadowHeightId) };
 		inputs.terrainShadows = true;
 	}
 
@@ -1184,9 +1184,9 @@ bool ExponentialHeightFogPasses::Prepass()
 		inputs.physSkyTransmittance = true;
 		// The shader reads them only with the clouds on (the adopted enableVolumetricClouds). Until a cloud run wrote them they are
 		// left out, and the scattering skips them (flag 2048).
-		if (physicalSky.VolumetricCloudsEnabled() && ORGVolumetricClouds::OutputsWritten()) {
-			seen.inputs[kPhysSkyShadowVolume] = { nullptr, std::string(ORGVolumetricClouds::kShadowVolumeId) };
-			seen.inputs[kPhysSkyShadowMean] = { nullptr, std::string(ORGVolumetricClouds::kCloudShadowMeanId) };
+		if (physicalSky.VolumetricCloudsEnabled() && VolumetricCloudsPasses::OutputsWritten()) {
+			seen.inputs[kPhysSkyShadowVolume] = { nullptr, std::string(VolumetricCloudsPasses::kShadowVolumeId) };
+			seen.inputs[kPhysSkyShadowMean] = { nullptr, std::string(VolumetricCloudsPasses::kCloudShadowMeanId) };
 			inputs.physSkyShadowVolume = true;
 		}
 	}

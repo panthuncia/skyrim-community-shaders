@@ -6,7 +6,7 @@
 #include "../I18n/I18n.h"
 #include "CSEditor/SceneManager/SceneWidgetInterceptor.h"
 #include "Diagnostics/Capture/Helpers.h"
-#include "ScreenSpaceGI/ORGScreenSpaceGI.h"
+#include "ScreenSpaceGI/ScreenSpaceGIPasses.h"
 #include "State.h"
 #include "Util.h"
 #include "Utils/Switches.h"
@@ -411,13 +411,13 @@ std::string ScreenSpaceGI::DescribeState() const
 
 void ScreenSpaceGI::SetupResources()
 {
-	ORGScreenSpaceGI::Get().Setup();
+	ScreenSpaceGIPasses::Get().Setup();
 }
 
 void ScreenSpaceGI::Prepass()
 {
 	ApplyVanillaSSAO();
-	ORGScreenSpaceGI::Get().Prepass();
+	ScreenSpaceGIPasses::Get().Prepass();
 }
 
 void ScreenSpaceGI::ClearShaderCache()
