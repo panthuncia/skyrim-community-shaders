@@ -80,9 +80,6 @@ public:
 	/** @brief The last layer's clear for a weather without cloud layers. */
 	RenderGraph::Frame::OneShot cloudlessClear{ "the cloud occlusion's clear without clouds" };
 
-	/** @brief The occlusion target's blend, which the sky's graph draws read as a description. */
-	ID3D11BlendState* cloudShadowBlendState = nullptr;
-
 	/** @brief Faces the reflections camera captures per frame and frames per full cube. */
 	static constexpr uint32_t kCaptureFacesPerFrame = 2;
 	static constexpr uint32_t kCaptureFramesPerCube = 6 / kCaptureFacesPerFrame;

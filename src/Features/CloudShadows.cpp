@@ -244,18 +244,4 @@ void CloudShadows::SetupResources()
 	D3D11_TEXTURE2D_DESC reflections{};
 	REX::W32::AsReal(CS_ENGINE_READ(Renderer, Other, globals::game::renderer)->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGET_CUBEMAP::kREFLECTIONS].texture)->GetDesc(&reflections);
 	CloudShadowsPasses::Get().Setup(reflections);
-
-	// The graph's cloud draws read the blend of the occlusion target from this state's description.
-	D3D11_BLEND_DESC blendDesc = {};
-	blendDesc.RenderTarget[0].BlendEnable = true;
-	blendDesc.RenderTarget[0].SrcBlend = D3D11_BLEND_SRC_ALPHA;
-	blendDesc.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
-	blendDesc.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
-	blendDesc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_SRC_ALPHA;
-	blendDesc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
-	blendDesc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
-	blendDesc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
-
-	DX::ThrowIfFailed(globals::d3d::device->CreateBlendState(&blendDesc, &cloudShadowBlendState));
-	Util::SetResourceName(cloudShadowBlendState, "CloudShadows::BlendState");
 }

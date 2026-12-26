@@ -248,9 +248,8 @@ namespace DCLF::Features::Precipitation
 			std::array<std::byte, Water::kStrictLightBytes> strictLights{};
 			Deferred::DirectionalShadowLightData directionalShadow{};
 			Integrations::PhysicalSky::LatchedHandles physSky;
-			RainConstants rain{};                   // but its index count
-			ID3D11BlendState* rainBlend = nullptr;  // Real Rain's, or null for the engine's
-			double behind = 0.0;                    // game seconds the drawn frame is behind the ticket
+			RainConstants rain{};  // but its index count
+			double behind = 0.0;   // game seconds the drawn frame is behind the ticket
 		};
 
 		/**
@@ -296,7 +295,6 @@ namespace DCLF::Features::Precipitation
 			rain.storminess = values.Storminess;
 			rain.eyeHeight = Snapshot::FrameCamera::DrawnEye().z;
 			rain.enable = 1;
-			a_frame.rainBlend = realRain.GetBlendState();
 		}
 
 		/** @brief The raindrop texture's index into a_frame, a null view while Real Rain is off. False, logged, when it cannot be read. */
@@ -406,12 +404,13 @@ namespace DCLF::Features::Precipitation
 			Family::Owners& a_owners, std::string& a_detail)
 		{
 			const bool rain = a_fall.technique == kRainTechnique;
-			// Refractive drops cover what is behind them, where the engine's rain adds to it.
-			ID3D11BlendState* blend = rain && a_frame.rainBlend ? a_frame.rainBlend : Pipeline::EngineBlendState(kBlendMode, 0, kWriteMode, kBlendExtra);
 			const std::uint32_t stencilMode = a_frame.underwater ? kUnderwaterStencilMode : 0u;
-			if (!Family::DescribeStates(a_draw.key, blend, Pipeline::EngineDepthStencilState(a_fall.depthMode, stencilMode),
+			if (!Family::DescribeStates(a_draw.key, Pipeline::EngineBlendState(kBlendMode, 0, kWriteMode, kBlendExtra), Pipeline::EngineDepthStencilState(a_fall.depthMode, stencilMode),
 					Pipeline::EngineRasterState(0, kCull, kDepthBias, 0)))
 				return "a depth-stencil, blend or rasterizer state with no description";
+			// Refractive drops cover what is behind them, where the engine's rain adds to it.
+			if (rain && a_frame.rain.enable)
+				Family::SetAlphaOver(a_draw.key, D3D11_BLEND_ONE);
 			a_draw.stencilRef = a_frame.underwater ? kUnderwaterStencilRef : 0u;
 			std::ranges::copy(a_frame.colourFormats, a_draw.key.colourFormats.begin());
 			a_draw.key.depthFormat = a_frame.depthFormat;

@@ -67,6 +67,9 @@ namespace SceneRenderer::Family
 	/** @brief Fills a_key's states from the engine's state objects. Null a_depthStencil means no depth. False when an object has no description. */
 	bool DescribeStates(ProgramKey& a_key, ID3D11BlendState* a_blend, ID3D11DepthStencilState* a_depthStencil, ID3D11RasterizerState* a_raster);
 
+	/** @brief After DescribeStates: the draw blends by its alpha over every target instead. a_sourceAlpha: the D3D11_BLEND of the source's own alpha. */
+	void SetAlphaOver(ProgramKey& a_key, std::uint32_t a_sourceAlpha);
+
 	/** @brief One program's stages a loaded descriptor needs. */
 	struct StageRequest
 	{
