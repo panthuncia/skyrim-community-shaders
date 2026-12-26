@@ -11,6 +11,7 @@
 #include "SceneRenderer/EngineAccess/Capture/EffectDataShapes.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
+#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/EngineAccess/SkinPalettes.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
@@ -69,6 +70,7 @@
 #include <iterator>
 #include <memory>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 namespace DCLF::Features::MenuViews::Scenes::Native
@@ -303,14 +305,10 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		/**
 		 * @brief The game half (TicketPart::Membranes): the shown shapes with effect data (EffectDataShapes.h), copied, whoever gave it to
 		 * them: a shader effect or a plugin. Frustum culling is the render half's, with the frame camera. First person's parts take none,
-		 * as its own draws don't. The captures the render half let go are released here, on the game thread, so the last reference to a
-		 * geometry or texture is never dropped on the render thread.
+		 * as its own draws don't. Whichever thread lets a capture go, its references are dropped on the engine lane.
 		 */
 		std::shared_ptr<const void> CaptureMembranes()
 		{
-			static std::deque<std::shared_ptr<MembraneCapture>> retained;
-			while (!retained.empty() && retained.front().use_count() == 1)
-				retained.pop_front();
 			const auto list = EffectDataShapes::Take();
 			// The shapes whose data has a block-out texture. It can come and go while the data stays, and it decides how the shape itself is
 			// drawn (DeriveForward), so its record is taken again then.
@@ -319,10 +317,21 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				hosts.clear();
 				return nullptr;
 			}
+			// A shape that left the list may be freed, and another made at its address.
+			static std::uint64_t version = 0;
+			if (std::exchange(version, list->version) != list->version) {
+				ankerl::unordered_dense::set<const RE::BSGeometry*> listed;
+				for (const auto& shape : list->shapes)
+					if (hosts.contains(shape.get()))
+						listed.insert(shape.get());
+				hosts = std::move(listed);
+			}
 			auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
 			const auto* firstPerson = player ? player->Get3D(true) : nullptr;
 			CS_ENGINE_READ_MARK(Scene, CapturePoint);
-			auto out = std::make_shared<MembraneCapture>();
+			const std::shared_ptr<MembraneCapture> out(new MembraneCapture, [](MembraneCapture* a_capture) {
+				SceneRenderer::EngineReleases::PushOwner(std::shared_ptr<MembraneCapture>(a_capture));
+			});
 			out->shapes = list->shapes.size();
 			for (const auto& shape : list->shapes) {
 				const auto* lighting = netimmerse_cast<const RE::BSLightingShaderProperty*>(shape->GetGeometryRuntimeData().shaderProperty.get());
@@ -342,7 +351,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				if (shown != Shown::No && CopyMembrane(*shape, copy))
 					(shown == Shown::FirstPerson ? out->firstPerson : out->world).push_back(std::move(copy));
 			}
-			retained.push_back(out);
 			return out;
 		}
 
