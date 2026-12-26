@@ -835,38 +835,6 @@ namespace SceneRenderer::Scene
 		return ResolveGeometrySource(source, a_timer);
 	}
 
-	void Coordinator::PrefetchGeometryBuffers(std::size_t a_first)
-	{
-		// Names the round's buffers to GpuResources at once, so there is one sync with DXVK's worker per round, not per new buffer.
-		if (!frameResolveBuffers)
-			return;
-		DCLF_ZONE("CS.DCLF.Scene.PrefetchBuffers");
-		std::vector<ID3D11Buffer*> buffers;
-		auto add = [&](const void* a_shape, ID3D11Buffer* a_vertices, ID3D11Buffer* a_indices) {
-			if (!a_shape)
-				return;
-			buffers.push_back(a_vertices);
-			buffers.push_back(a_indices);
-		};
-		for (std::size_t i = a_first; i < order.size(); ++i) {
-			const Tracked& entry = *order[i].tracked;
-			if (entry.perFrame || (entry.slot == kNoObjectSlot && entry.candidateFrame != 0 && entry.candidateReason != Ineligible::None))
-				continue;
-			const auto* g = mirror.Geometry(order[i].geometry);
-			if (!g)
-				continue;
-			if (g->mesh) {
-				if (const auto* list = g->mesh->ListOf(g->shown))
-					add(g->mesh.get(), g->mesh->VertexBuffer(), list->indexBuffer.get());
-			} else {
-				add(g->rendererData, g->vertexBuffer, g->indexBuffer);
-			}
-			if (g->altIndexList)
-				buffers.push_back(g->altIndexBuffer);
-		}
-		GpuResources::Scene().Prefetch(buffers);
-	}
-
 	void Coordinator::NoteClampedIndices(const GeometrySource& a_source, std::uint32_t a_drawn, std::uint64_t a_indexBytes)
 	{
 		const auto* shape = static_cast<const RE::BSGeometry*>(a_source.shape);
@@ -1758,7 +1726,6 @@ namespace SceneRenderer::Scene
 		}
 		{
 			DCLF_SCENE_PART(Evaluate, "CS.DCLF.Scene.Evaluate");
-			PrefetchGeometryBuffers(0);
 			EvaluateRound(timer, 0);
 		}
 		if (!shadowSetsDirty) {
@@ -1950,7 +1917,6 @@ namespace SceneRenderer::Scene
 		std::optional<ScenePartScope> roundsScope(std::in_place, stats.scenePartMs[static_cast<std::size_t>(ScenePart::LaterRounds)],
 			stats.scenePartFrameMs[static_cast<std::size_t>(ScenePart::LaterRounds)]);
 		TracyCZoneN(roundsZone, "CS.DCLF.Scene.LaterRounds", true);
-		PrefetchGeometryBuffers(second);
 		EvaluateRound(a_timer, second);
 		// Every kept object drawing a slot re-resolved in place copied the old record.
 		if (!refreshedGeometry.empty())
@@ -2089,7 +2055,6 @@ namespace SceneRenderer::Scene
 				Schedule(it->first, it->second);
 		delta.geometryDirty += order.size() - third;
 		d.scanScheduled += order.size() - third;
-		PrefetchGeometryBuffers(third);
 		EvaluateRound(a_timer, third);
 		refreshedGeometry.clear();
 	}

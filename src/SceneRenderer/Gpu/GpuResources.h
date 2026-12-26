@@ -1,7 +1,6 @@
 #pragma once
 
 #include <optional>
-#include <span>
 
 #include <atomic>
 #include <cstdint>
@@ -67,14 +66,8 @@ namespace SceneRenderer
 			std::uint32_t cached = 0;
 			std::uint32_t rejected = 0;
 			std::uint64_t resolvedTotal = 0;
-			std::uint64_t prefetchBatches = 0, prefetched = 0;
 			double resolveMsTotal = 0.0;
 			double resolveMsMax = 0.0;
-			// Prefetched descriptions taken by Acquire, and those whose buffer the game had released by then.
-			std::uint64_t prefetchTaken = 0, prefetchReleased = 0;
-			// Prefetch batches the owner ran itself or waited for, and the time it waited.
-			std::uint64_t prefetchRunByOwner = 0, prefetchWaited = 0;
-			double prefetchWaitMs = 0.0;
 		};
 
 		/** @brief The scene work's instance, used on the pass's thread. */
@@ -97,13 +90,8 @@ namespace SceneRenderer
 		 * A buffer that cannot be leased after that never can: the game's static buffers do not change what they are.
 		 */
 		Util::Resolved<MeshLease> LeaseMesh(ID3D11Buffer* a_vertex, ID3D11Buffer* a_index);
-		/**
-		 * @brief Describes many buffers on the preparation pool. Returns at once and Acquire finishes it.
-		 * Results are kept through the next BeginFrame. Repeats and buffers already held cost nothing.
-		 */
-		void Prefetch(std::span<ID3D11Buffer* const> a_buffers);
 
-		/** @brief Call before leases are taken. Drops prefetched descriptions and removes entries whose last lease went. */
+		/** @brief Call before leases are taken. Removes entries whose last lease went. */
 		void BeginFrame();
 
 		/**
@@ -149,9 +137,8 @@ namespace SceneRenderer
 		struct Counters
 		{
 			std::atomic<std::uint32_t> cached{ 0 }, rejected{ 0 };
-			std::atomic<std::uint64_t> resolvedTotal{ 0 }, prefetchBatches{ 0 }, prefetched{ 0 }, prefetchTaken{ 0 }, prefetchReleased{ 0 };
-			std::atomic<std::uint64_t> prefetchRunByOwner{ 0 }, prefetchWaited{ 0 };
-			std::atomic<double> resolveMsTotal{ 0.0 }, resolveMsMax{ 0.0 }, prefetchWaitMs{ 0.0 };
+			std::atomic<std::uint64_t> resolvedTotal{ 0 };
+			std::atomic<double> resolveMsTotal{ 0.0 }, resolveMsMax{ 0.0 };
 		};
 
 		/** @brief A new entry for a resolved buffer, held by a_reference, and its first lease. */
@@ -166,16 +153,6 @@ namespace SceneRenderer
 		// The static geometry among the entries, by contents, as the pool names what it moved.
 		ankerl::unordered_dense::map<std::uint64_t, ID3D11Buffer*> geometry;
 		std::uint64_t rangeMoves = 0;  // what of the pool's moves was read
-		struct Batch;
-		/** @brief The owner's thread. Runs the batch itself if no worker took it, otherwise waits for it. */
-		void Finish(Batch& a_batch);
-		// Kept until the BeginFrame after next, so the current pass and the one before can use them.
-		struct Prefetched
-		{
-			std::shared_ptr<Batch> batch;
-			std::uint32_t index = 0;
-		};
-		ankerl::unordered_dense::map<ID3D11Buffer*, Prefetched> prefetched, prefetchedBefore;
 		std::shared_ptr<Released> released = std::make_shared<Released>();
 		MovedBuffers moves;
 		Counters counters;
