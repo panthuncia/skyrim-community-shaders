@@ -442,14 +442,12 @@ void LightLimitFix::PublishLocalShadowRotation()
 		for (auto index : order)
 			rotation->push_back(localShadowCasters[index].light);
 	}
-	std::scoped_lock lock(localShadowRotationLock);
-	localShadowRotation = std::move(rotation);
+	localShadowRotation.Publish(std::move(rotation));
 }
 
 std::shared_ptr<const std::vector<const RE::BSShadowLight*>> LightLimitFix::LocalShadowRotation() const
 {
-	std::scoped_lock lock(localShadowRotationLock);
-	return localShadowRotation;
+	return localShadowRotation.Load();
 }
 
 void LightLimitFix::FollowLocalShadowGraph()

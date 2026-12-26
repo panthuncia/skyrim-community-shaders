@@ -5,8 +5,9 @@
 #include "Snapshot/Ticks.h"
 #include "Utils/Setting.h"
 
+#include <ORGModuleServices/Async/PublishedValue.h>
+
 #include <memory>
-#include <mutex>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -339,6 +340,9 @@ struct LightLimitFix : OverlayFeature
 	std::uint32_t particleLightCount = 0;
 
 	RE::NiPoint3 eyePositionCached{};
+	// The squared distances the frame's lights fade between (LightLimitFixLights).
+	float lightFadeStart = 0.0f;
+	float lightFadeEnd = 0.0f;
 	/** @brief Sets up the light culling and the local shadow cache on the render graph. */
 	virtual void SetupResources() override;
 
@@ -415,8 +419,7 @@ struct LightLimitFix : OverlayFeature
 	eastl::vector<LocalShadowDrawnView> localShadowDrawnViews;
 	/** @brief The render pick started this frame's tracking, so EarlyPrepass does not track again. */
 	bool localShadowTrackedForPick = false;
-	mutable std::mutex localShadowRotationLock;
-	std::shared_ptr<const std::vector<const RE::BSShadowLight*>> localShadowRotation;
+	org::async::PublishedValue<const std::vector<const RE::BSShadowLight*>> localShadowRotation;
 	uint32_t localShadowFrame = 0;
 	uint32_t localShadowDrawBudget = SHADOW_MASK_CHANNEL_COUNT - 1;  // the lights the render pick may draw this frame
 	RE::NiPoint3 localShadowCameraPosition{};
@@ -429,8 +432,6 @@ struct LightLimitFix : OverlayFeature
 	uint32_t localShadowEngineSlices = 0;
 	// Every slot's data for the frame.
 	eastl::vector<LocalShadowData> localShadowFrameData;
-	RE::Setting* poissonRadiusScaleSetting = nullptr;
-	bool poissonRadiusScaleLookedUp = false;
 
 	uint32_t localShadowStatTracked = 0;
 	uint32_t localShadowStatCached = 0;
@@ -535,7 +536,7 @@ struct LightLimitFix : OverlayFeature
 	 * @brief Engine light LOD fade (fLightLODStartFade to its end distance) for a light.
 	 * @param a_distanceSquared Squared camera distance minus the light's squared radius, as the engine measures it.
 	 */
-	static float GetLightLODDimmer(float a_distanceSquared);
+	float GetLightLODDimmer(float a_distanceSquared) const;
 
 	/**
 	 * @brief Checks whether a BSLight is valid (non-null and not hidden).
@@ -652,6 +653,11 @@ struct LightLimitFixLights
 	std::uint64_t id = 0;
 	std::array<double, 2> times{};
 	std::vector<LightLimitFix::CapturedLight> lights;
+	// The engine's light LOD fade: the squared distances it starts and ends at.
+	float lightFadeStart = 0.0f;
+	float lightFadeEnd = 0.0f;
+	// fPoissonRadiusScale:Display, the filter radius of the engine's shadow maps.
+	float poissonRadiusScale = LightLimitFix::LOCAL_SHADOW_DEFAULT_POISSON_RADIUS;
 	// The local shadow cache's caster tracking inputs, taken when local shadows were on at start-up.
 	bool casterInputs = false;
 	std::vector<LightLimitFix::CapturedActor> actors;
