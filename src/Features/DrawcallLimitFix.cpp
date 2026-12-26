@@ -367,14 +367,7 @@ Feature::BootToggleLock DrawcallLimitFix::GetBootToggleLock() const
 {
 	return { T("feature.dclf.graph_mode_locked", "Locked by the render graph"),
 		T("feature.dclf.graph_mode_locked_tooltip",
-			"The render graph draws the world through Drawcall Limit Fix, so it cannot be turned off while the game runs. "
-			"A change saved in the settings applies at the next launch.") };
-}
-
-bool DrawcallLimitFix::ToggleAtBootSetting()
-{
-	logger::info("[DCLF] the on/off toggle is locked; nothing changed");
-	return globals::state->IsFeatureDisabled(GetShortName());
+			"The render graph draws the world through Drawcall Limit Fix, so it cannot be turned off.") };
 }
 
 void DrawcallLimitFix::Hooks::Main_Update_Entry::thunk(void* a_stages)
