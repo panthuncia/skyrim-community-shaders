@@ -232,8 +232,7 @@ struct RealRainPasses::Impl
 	std::shared_ptr<org::LatchBlock> latch;
 	std::shared_ptr<RenderGraph::RunGate> gate;
 	// Zero through any view: for what a pass's table names and this session or frame does not have
-	std::uint32_t nullIndex = DCLF::GpuTextures::kInvalid;
-	std::shared_ptr<const void> nullOwner;
+	DCLF::GpuTextures::Binding nullBinding;
 
 	Frame::Observed<Seen> seen{ "RealRain.Seen" };
 	Frame::Observed<std::uint32_t> programReloads{ "RealRain.Programs" };
@@ -311,7 +310,7 @@ struct RealRainPasses::Impl
 	/** @brief The handle table every pass reads the sky, the clouds and the fog through. Mirrors RAIN_SKY_TABLE in RainOrg.hlsli. */
 	std::vector<Bind> SkyTable(const Reads& a_reads) const
 	{
-		const auto when = [&](bool a_have, std::string_view a_id) { return a_have ? Bind::Published(a_id) : Bind::Handle(nullIndex); };
+		const auto when = [&](bool a_have, std::string_view a_id) { return a_have ? Bind::Published(a_id) : Bind::Handle(nullBinding.index); };
 		return { when(a_reads.sky, PhysicalSkyPasses::kTransmittanceLutId), when(a_reads.sky, PhysicalSkyPasses::kSkyViewLutId), when(a_reads.sky, PhysicalSkyPasses::kSkyTailId),
 			when(a_reads.clouds, VolumetricCloudsPasses::kVolTrId), when(a_reads.clouds, VolumetricCloudsPasses::kVolLumId), when(a_reads.clouds, VolumetricCloudsPasses::kVolAuxId),
 			when(a_reads.clouds, VolumetricCloudsPasses::kVolCubeTrId), when(a_reads.clouds, VolumetricCloudsPasses::kVolCubeLumId),
@@ -362,7 +361,7 @@ struct RealRainPasses::Impl
 			dispatch("shells.fields", built.fields, { Bind::Srv(depth), Bind::UavArray(RenderGraph::AnchorPasses::TextureOf(*shellFields)) }, kFieldsEntry);
 			draw("shells", built.shells,
 				{ Bind::Srv(depth), Bind::Srv(occlusion), Bind::Srv(underwater), Bind::SrvArray(RenderGraph::AnchorPasses::TextureOf(*shellFields)), Bind::Srv(*skyTable),
-					a_key.reads.zenith ? Bind::Published(SkylightingPasses::kZenithId) : Bind::Handle(nullIndex) },
+					a_key.reads.zenith ? Bind::Published(SkylightingPasses::kZenithId) : Bind::Handle(nullBinding.index) },
 				kShellsEntry);
 		}
 		a_client.id = kClientId;
@@ -448,11 +447,9 @@ void RealRainPasses::Setup()
 	state->sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 	state->latch = RenderGraph::MakeLatch("cs.real-rain.latch", static_cast<std::uint32_t>(sizeof(PassValues) + RealRain::kDriftTableSize * sizeof(float4)));
 	state->gate = RenderGraph::RunGate::Create("cs.real-rain.gate", kGateEntries);
-	auto null = DCLF::GpuTextures::Get().NullBinding();
-	if (!state->sampler || !null)
+	state->nullBinding = DCLF::GpuTextures::Get().NullBinding();
+	if (!state->sampler || !state->nullBinding)
 		Fatal("the sampler or the null descriptor could not be made");
-	state->nullIndex = null.index;
-	state->nullOwner = std::move(null.owner);
 	state->Declare();
 	impl = std::move(state);
 }

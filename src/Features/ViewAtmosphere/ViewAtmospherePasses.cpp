@@ -159,8 +159,7 @@ struct ViewAtmospherePasses::Impl
 	// The composite's stand-in for the clouds' transmittance while it reads no clouds: no cloud, as their neutral clear.
 	RenderGraph::Frame::DeclaredTexture2D noCloud;
 	// The null descriptor, for the clouds' other inputs while they are not read. It reads zero.
-	std::uint32_t nullIndex = DCLF::GpuTextures::kInvalid;
-	std::shared_ptr<const void> nullOwner;
+	DCLF::GpuTextures::Binding nullBinding;
 
 	// What the last Prepass found the composite can read, and whether Physical Sky would render if it were on.
 	// The composite's key reads it, the sky flag with Physical Sky's toggle.
@@ -434,8 +433,10 @@ struct ViewAtmospherePasses::Impl
 	{
 		const auto fogVolume = [&](std::string_view a_id) { return a_key.inputs.fog ? Bind::Published(a_id) : Bind::Srv(*noFog); };
 		const auto& inputs = a_key.inputs;
-		MakeNull();
-		const auto null = Bind::Handle(nullIndex);
+		nullBinding = DCLF::GpuTextures::Get().NullBinding();
+		if (!nullBinding)
+			Fatal("the null descriptor could not be made");
+		const auto null = Bind::Handle(nullBinding.index);
 		const auto cloud = [&](std::string_view a_id) { return inputs.clouds ? Bind::Published(a_id) : null; };
 		RenderGraph::AnchorPasses::Builder builder(Anchor::EngineDraws, kCompositeClientId, 0, compositeLatch, gate);
 		builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "dispatch",
@@ -469,18 +470,6 @@ struct ViewAtmospherePasses::Impl
 		logger::info("[ORG] Atmosphere and Fog: a post-water composite for the next revision (fog {}, IBL {}, cubemap {}, Physical Sky {}, clouds {})",
 			inputs.fog, inputs.ibl, inputs.cubemap, inputs.skyLut, inputs.clouds);
 		return true;
-	}
-
-	/** @brief The null descriptor, made once. */
-	void MakeNull()
-	{
-		if (nullIndex != DCLF::GpuTextures::kInvalid)
-			return;
-		auto binding = DCLF::GpuTextures::Get().NullBinding();
-		if (!binding)
-			Fatal("the null descriptor could not be made");
-		nullIndex = binding.index;
-		nullOwner = std::move(binding.owner);
 	}
 
 	/** @brief Setup. The composite's no-cloud texture: one texel, transmittance one, as the clouds' neutral clear. */

@@ -261,8 +261,7 @@ struct PhysicalSkyPasses::Impl
 	std::shared_ptr<RenderGraph::RunGate> prepassGate, compositeGate;
 	std::shared_ptr<org::LatchBlock> prepassLatch;
 	// The null descriptor, for inputs a frame does not have: it reads zero and has zero size.
-	std::uint32_t nullIndex = DCLF::GpuTextures::kInvalid;
-	std::shared_ptr<const void> nullOwner;
+	DCLF::GpuTextures::Binding nullBinding;
 
 	// The declared clients. The Prepass and composite keys add what the last Prepass found, which is not a variable yet:
 	// a change is an event, and the next revision registers the client for it.
@@ -330,16 +329,12 @@ struct PhysicalSkyPasses::Impl
 		compositeGate->OpenDispatch(VolumetricCloudsPasses::WrittenSlot(), groups.x, groups.y, 1);
 	}
 
-	/** @brief The null descriptor, made once. */
+	/** @brief Holds the null descriptor. */
 	void MakeNull()
 	{
-		if (nullIndex != DCLF::GpuTextures::kInvalid)
-			return;
-		auto binding = DCLF::GpuTextures::Get().NullBinding();
-		if (!binding)
+		nullBinding = DCLF::GpuTextures::Get().NullBinding();
+		if (!nullBinding)
 			Fatal("the null descriptor could not be made");
-		nullIndex = binding.index;
-		nullOwner = std::move(binding.owner);
 	}
 
 	/** @brief The LUT client's registration. It has no dependencies, so it is made once, at the first revision. */
@@ -397,7 +392,7 @@ struct PhysicalSkyPasses::Impl
 			return false;
 		}
 		const auto& output = *ApShadowTwin();
-		const auto null = Bind::Handle(nullIndex);
+		const auto null = Bind::Handle(nullBinding.index);
 		// In ShadowAccum's resource list order.
 		const std::vector<Bind> bindings{ Bind::Shared(), Bind::Srv(depth), a_inputs.shadowMap ? Bind::SrvArray(a_inputs.shadowMap) : null, Bind::Latch(0),
 			a_inputs.terrain.empty() ? null : Bind::Published(a_inputs.terrain),
@@ -449,7 +444,7 @@ struct PhysicalSkyPasses::Impl
 			logger::error("[ORG] Physical Sky: the main target {} or the depth copy cannot be imported for the aerial perspective", a_inputs.main);
 			return false;
 		}
-		const auto null = Bind::Handle(nullIndex);
+		const auto null = Bind::Handle(nullBinding.index);
 		const auto srvOr = [&](const FrameAnchors::Texture& a_texture) { return a_texture ? Bind::Srv(a_texture) : null; };
 		// In ApplyAerialPerspectiveCS's resource list order. A null depth reads zero.
 		const auto bindings = [&](std::string_view a_tr, std::string_view a_lum) {

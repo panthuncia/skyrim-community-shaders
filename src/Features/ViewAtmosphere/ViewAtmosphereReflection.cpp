@@ -147,8 +147,7 @@ struct ViewAtmosphereReflection::Impl
 	std::shared_ptr<RenderGraph::RunGate> gate;
 	std::shared_ptr<org::LatchBlock> latch;
 	// The null descriptor, for inputs the frame does not have: it reads zero and has zero size.
-	std::uint32_t nullIndex = DCLF::GpuTextures::kInvalid;
-	std::shared_ptr<const void> nullOwner;
+	DCLF::GpuTextures::Binding nullBinding;
 
 	// Made at Setup and published for the session. One version each.
 	RenderGraph::Frame::DeclaredTexture3D luminance, transmittance;
@@ -167,18 +166,6 @@ struct ViewAtmosphereReflection::Impl
 	std::uint64_t ranFrame = UINT64_MAX;  // the render frame (FrameClock) whose first cubemap render ran the client
 	// The medium runs with the reflection's faces, once a game update. Its flags are the key.
 	RenderGraph::Frame::TemporalHistory mediumHistory{ RenderGraph::Frame::HistoryClock::GameUpdate };
-
-	/** @brief The null descriptor, made once. */
-	void MakeNull()
-	{
-		if (nullIndex != DCLF::GpuTextures::kInvalid)
-			return;
-		auto binding = DCLF::GpuTextures::Get().NullBinding();
-		if (!binding)
-			Fatal("the null descriptor could not be made");
-		nullIndex = binding.index;
-		nullOwner = std::move(binding.owner);
-	}
 
 	void MakeOutputs()
 	{
@@ -280,8 +267,10 @@ struct ViewAtmosphereReflection::Impl
 	bool Make(const ReflectionInputs& a_inputs, FrameAnchors::ClientDesc& a_client, const std::shared_ptr<Impl>& a_self)
 	{
 		namespace AnchorPasses = RenderGraph::AnchorPasses;
-		MakeNull();
-		const auto null = Bind::Handle(nullIndex);
+		nullBinding = DCLF::GpuTextures::Get().NullBinding();
+		if (!nullBinding)
+			Fatal("the null descriptor could not be made");
+		const auto null = Bind::Handle(nullBinding.index);
 		const auto cloud = [&](std::string_view a_id) { return a_inputs.clouds ? Bind::Published(a_id) : null; };
 		// In Reflection.cs.hlsl's list order: its own resources, then the headers'. The transport (t70), the environment SH (t76) and
 		// the sky SH (t77) follow, then the rest of the headers' and the outputs.

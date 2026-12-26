@@ -194,8 +194,7 @@ struct ViewAtmosphereVolume::Impl
 	RenderGraph::Frame::DeclaredTransient2D depthPyramid;
 	org::OwnedDescriptorBinding linearSampler, shadowSampler;
 	// The null descriptor, for what the frame does not have: it reads zero.
-	std::uint32_t nullIndex = DCLF::GpuTextures::kInvalid;
-	std::shared_ptr<const void> nullOwner;
+	DCLF::GpuTextures::Binding nullBinding;
 	std::shared_ptr<org::LatchBlock> latch;
 	std::shared_ptr<RenderGraph::RunGate> gate;
 	// The ping-pong pair, sized as the atlas. Each version is born zero, which Written keeps from being read as history.
@@ -307,15 +306,10 @@ ViewAtmosphereVolume::Inputs ViewAtmosphereVolume::KeyAt(const RenderGraph::Fram
 std::shared_ptr<GraphResources::Texture2D> ViewAtmosphereVolume::AddPasses(const Inputs& a_inputs, RenderGraph::AnchorPasses::Builder& a_builder, const GraphResources::Resource& a_luminance,
 	const GraphResources::Resource& a_transmittance, const GraphResources::Resource& a_parameters)
 {
-	// Made once, at the first registration, as Physical Sky's passes make it.
-	if (impl->nullIndex == DCLF::GpuTextures::kInvalid) {
-		auto binding = DCLF::GpuTextures::Get().NullBinding();
-		if (!binding)
-			Impl::Fatal("the null descriptor could not be made");
-		impl->nullIndex = binding.index;
-		impl->nullOwner = std::move(binding.owner);
-	}
-	const auto null = Bind::Handle(impl->nullIndex);
+	impl->nullBinding = DCLF::GpuTextures::Get().NullBinding();
+	if (!impl->nullBinding)
+		Impl::Fatal("the null descriptor could not be made");
+	const auto null = Bind::Handle(impl->nullBinding.index);
 	const auto published = [&](bool a_bound, std::string_view a_id) { return a_bound ? Bind::Published(a_id) : null; };
 
 	// The inject table, as ViewAtmosphere::Render binds it. The pair's entries and the grid are set per dispatch.
