@@ -139,15 +139,17 @@ namespace SceneRenderer::ScenePublish
 		/** @brief The fade node row of a property (LodFadeNodeOf). False when its fade node has no values. */
 		bool FadeRow(NodeReads& a_nodes, const PropertyValues* a_property, float (&a_out)[4])
 		{
-			if (!a_property || !a_property->flags.fadeNode) {
-				a_out[0] = a_out[1] = a_out[2] = 0.0f;
-				a_out[3] = -1.0f;
+			// The engine's readers treat its shared empty node as none.
+			if (!a_property || !a_property->flags.fadeNode || a_property->flags.fadeNode == Engine::EmptyFadeNode()) {
+				const auto none = a_property ? LodFadeNodeRow(a_property->flags.flags, nullptr, 0, false, a_property->flags.lighting != 0) :
+				                               LodFadeNodeRow(0, nullptr, 0, false, false);
+				std::memcpy(a_out, none.data(), sizeof(a_out));
 				return true;
 			}
 			const auto* fade = a_nodes.Find(a_property->flags.fadeNode);
 			if (!fade)
 				return false;
-			const auto row = LodFadeNodeRow(a_property->flags.flags, fade->bound, fade->lodType, fade->ignoreFade);
+			const auto row = LodFadeNodeRow(a_property->flags.flags, fade->bound, fade->lodType, fade->ignoreFade, a_property->flags.lighting != 0);
 			std::memcpy(a_out, row.data(), sizeof(a_out));
 			return true;
 		}

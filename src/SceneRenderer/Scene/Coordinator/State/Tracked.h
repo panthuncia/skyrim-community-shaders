@@ -53,6 +53,7 @@ namespace SceneRenderer::Scene
 				std::uint32_t technique = 0;
 				std::uint32_t subPass = 0;
 				std::uint32_t hint = 0;
+				bool fading = false;  // from a pass that lasts while its node fades
 				std::uint32_t biasWitness = 0;
 				LightingDescriptors descriptors;
 				std::uint32_t staticFlags = 0;
@@ -115,7 +116,7 @@ namespace SceneRenderer::Scene
 				kListedProperty,
 				kListedAlpha,
 				kListedEmittance,      // external emittance's shared colour (emittanceEvents)
-				kListedFadeNode,       // its property's fade node: a blended fade starting or ending (BlendFading)
+				kListedFadeNode,       // its property's fade node: a fade starting or ending (BlendFading, DecalFading)
 				kListedLayerProperty,  // the layer's property
 				kPropertyListings
 			};

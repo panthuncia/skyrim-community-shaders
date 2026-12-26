@@ -157,7 +157,7 @@ namespace SceneRenderer::Scene
 			keys.pipeline = object.pipelineIndex;
 			keys.material = object.materialIndex;
 			keys.geometry = a_slot < tables.objectGeometry.size() ? tables.objectGeometry[a_slot] : nullptr;
-			keys.fading = residentPatches[residentPos[a_slot]].pass.hint == kFadingHint;
+			keys.fading = residentPatches[residentPos[a_slot]].pass.fading;
 			return keys;
 		};
 		if (stagedCounted.size() < tables.objects.size())

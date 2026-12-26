@@ -62,6 +62,8 @@ dclf_test(DclfIndexContentsTests IndexContentsTests.cpp)
 # When a stage's build key asks for a build.
 dclf_test(BuildKeyTests BuildKeyTests.cpp)
 dclf_test(DclfChangeOrderTests ChangeOrderTests.cpp)
+# The distance fade of decals.
+dclf_test(DclfLodFadeTests LodFadeTests.cpp)
 dclf_test(CameraAnglesTests CameraAnglesTests.cpp)
 if(WIN32)
     # The scene mirror's source itself, over stand-ins for the engine's names.

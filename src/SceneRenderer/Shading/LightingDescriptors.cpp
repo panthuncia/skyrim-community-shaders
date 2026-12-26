@@ -130,6 +130,15 @@ namespace SceneRenderer
 		return !screenDoor || a_leaf.AlphaBlending();
 	}
 
+	bool DecalFading(const SceneCapture::LeafView& a_leaf, const SceneCapture::PropertyRecord* a_property)
+	{
+		const auto* lighting = SceneCapture::LeafView::Lighting(a_property);
+		if (!lighting || !(lighting->flags & 0xc000000ull) || (lighting->flags & 0x8004ull) || lighting->materialAlpha < 1.0f || a_leaf.AlphaBlending())
+			return false;
+		const auto* fadeNode = lighting->fadeNode ? a_leaf.FadeNodeOf(lighting) : nullptr;
+		return fadeNode && fadeNode->currentFade < 1.0f;
+	}
+
 	LodFadeFrame SampleLodFadeFrame()
 	{
 		const auto& g = FrameGlobals::Current();
@@ -154,23 +163,37 @@ namespace SceneRenderer
 		return frame;
 	}
 
-	std::array<float, 4> LodFadeNodeRow(std::uint64_t a_propertyFlags, const float* a_centre, std::uint8_t a_lodTypeByte, bool a_ignoreFade)
+	DecalFadeFrame SampleDecalFadeFrame()
 	{
+		const auto& g = FrameGlobals::Current();
+		return { .start = g.decalStart, .end = g.decalEnd };
+	}
+
+	std::array<float, 4> LodFadeNodeRow(std::uint64_t a_propertyFlags, const float* a_centre, std::uint8_t a_lodTypeByte, bool a_ignoreFade,
+		bool a_lighting)
+	{
+		// Only BSLightingShaderProperty's GetRenderPasses fades decals. A refracting one is drawn as refraction alone.
+		const bool decal = a_lighting && DecalLodFades(a_propertyFlags) && !(a_propertyFlags & (Bit(Flag::kRefraction) | Bit(Flag::kTempRefraction)));
+		// A shape without a fade node has the engine's default one, whose decals fade by their own bound.
+		if (!a_centre)
+			return { 0.0f, 0.0f, 0.0f, decal ? kLodFadeDecal + kLodFadeNodeless : -1.0f };
 		// A refraction property's own fade is fade-sensitive too, unless kNoFade.
 		const std::uint64_t flags = a_propertyFlags;
 		const bool refractionFades = (flags & (Bit(Flag::kRefraction) | Bit(Flag::kTempRefraction))) && !(flags & Bit(Flag::kNoFade));
 		const bool held = (!(flags & (Bit(Flag::kSpecular) | Bit(Flag::kMultiIndexSnow) | Bit(Flag::kEnvMap))) && !refractionFades) || a_ignoreFade;
-		return { a_centre[0], a_centre[1], a_centre[2], static_cast<float>(a_lodTypeByte & 0xF) + (held ? kLodFadeHeld : 0.0f) };
+		return { a_centre[0], a_centre[1], a_centre[2], static_cast<float>(a_lodTypeByte & 0xF) + (held ? kLodFadeHeld : 0.0f) + (decal && !a_ignoreFade ? kLodFadeDecal : 0.0f) };
 	}
 
 	std::array<float, 4> LodFadeNodeOf(const RE::NiAVObject& a_geometry, const RE::BSShaderProperty* a_property)
 	{
 		const auto* node = Engine::Lifetime::FadeNodeOf(a_geometry, a_property);
-		if (!node)
-			return { 0.0f, 0.0f, 0.0f, -1.0f };
+		const std::uint64_t flags = a_property ? a_property->flags.underlying() : 0u;
+		const bool lighting = DecalLodFades(flags) && netimmerse_cast<const RE::BSLightingShaderProperty*>(a_property);
+		if (!node || node == Engine::EmptyFadeNode())
+			return LodFadeNodeRow(flags, nullptr, 0, false, lighting);
 		const auto& center = node->worldBound.center;
 		const float centre[3]{ center.x, center.y, center.z };
-		return LodFadeNodeRow(a_property->flags.underlying(), centre, Engine::At<std::uint8_t>(node, 0x153), node->GetFlags().any(RE::NiAVObject::Flag::kIgnoreFade));
+		return LodFadeNodeRow(flags, centre, Engine::At<std::uint8_t>(node, 0x153), node->GetFlags().any(RE::NiAVObject::Flag::kIgnoreFade), lighting);
 	}
 
 	static_assert(kLightingPixelDeferred == static_cast<std::uint32_t>(SIE::ShaderCache::LightingShaderFlags::Deferred));
@@ -280,8 +303,8 @@ namespace SceneRenderer
 		// DeriveLightingDescriptors' stages, in order. Each returns why the object is not drawn, or None to go on.
 
 		// The decal and layer groups.
-		Ineligible DeriveDecalGroup(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, LightingDescriptors& a_out,
-			bool a_layer, std::uint64_t f, bool blending)
+		Ineligible DeriveDecalGroup(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf,
+			const AccumulatedPass* a_accumulated, LightingDescriptors& a_out, bool a_layer, std::uint64_t f, bool blending)
 		{
 			if (a_layer) {
 				// A multi-index shape's layer: every pass goes in geometry group 2 with hint 12, and FUN_1414b3bb0 draws it after the opaque decals
@@ -295,12 +318,12 @@ namespace SceneRenderer
 				// Decals. Hint 2 is depth test and write, opaque bias, no blending, alpha property not applied.
 				// Hint 3 is depth test only, blended bias, alpha property applied, write mode 1 with kZBufferWrite or else 11.
 				// Neither occludes more than its host, so DCLF draws them in a second pass without depth writes.
-				// The hint is 3 for a blending alpha property or a material alpha below one, else 2, as GetRenderPasses picks it.
+				// The hint is 3 for a blending alpha property or an alpha below one, its material's or its fade node's, else 2, as GetRenderPasses picks it.
 				// Both groups test depth whatever kZBufferTest says, since SetupGeometry applies the depth flags to other passes only.
 				if (!Extensions::ObjectClassOn(Api::ObjectClass::Decal))
 					return Ineligible::Decal;
-				if (blending || a_property.materialAlpha < 1.0f) {
-					// The alpha setup blends alpha over for a material alpha below one without a blending alpha property.
+				if (blending || a_property.materialAlpha < 1.0f || (a_accumulated && a_accumulated->fading)) {
+					// The alpha setup blends alpha over for an alpha below one without a blending alpha property.
 					a_out.decalGroup = 2;
 					a_out.decalBlendMode = blending ? DrawnBlendModeOf(*a_leaf.alpha) : 1u;
 					a_out.decalWriteMode = (f & Bit(Flag::kZBufferWrite)) ? 1u : 11u;
@@ -455,7 +478,7 @@ namespace SceneRenderer
 		}
 
 		const bool blending = a_leaf.AlphaBlending();
-		if (const Ineligible reason = DeriveDecalGroup(a_property, a_leaf, a_out, a_layer, f, blending); reason != Ineligible::None)
+		if (const Ineligible reason = DeriveDecalGroup(a_property, a_leaf, a_accumulated, a_out, a_layer, f, blending); reason != Ineligible::None)
 			return reason;
 		// kSkinned selects the SKINNED permutation, whose palette comes from the skin instance. A shape flagged without one has no bones:
 		// the engine draws it with the last skin's. Here it is a rigid shape, drawn where its node puts it.
