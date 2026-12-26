@@ -78,13 +78,37 @@ namespace ORGPostChain
 
 		class DoFEffect;
 
+		/**
+		* @brief The gates of one build's dispatches, one for each group count they have. A frame opens either the blur's or untouched, which
+		* copies the image: DoF::Frame::run says which.
+		*/
+		struct DoFGates
+		{
+			struct Blur
+			{
+				GateEntry entry;
+				std::uint32_t x = 1, y = 1;
+			};
+			std::vector<Blur> blur;
+			GateEntry focus, untouched;
+			std::uint32_t untouchedX = 1, untouchedY = 1;
+
+			GateEntry For(Builder& a_builder, std::uint32_t a_x, std::uint32_t a_y)
+			{
+				for (const auto& gate : blur)
+					if (gate.x == a_x && gate.y == a_y)
+						return gate.entry;
+				return blur.emplace_back(Blur{ a_builder.Gate(), a_x, a_y }).entry;
+			}
+		};
+
 		/** @brief One build's latch regions and pass list. Its commit keeps the frame's constants to what the build binds. */
 		class DoFRun final : public Run
 		{
 		public:
 			DoFRun(DoFEffect& a_effect, DoFShape a_shape, LatchRegion<DoFLatch> a_constants, LatchRegion<SampleTable> a_samples,
-				std::shared_ptr<GraphResources::Texture2D> a_boundShape) :
-				effect(a_effect), shape(a_shape), constants(a_constants), samples(a_samples), boundShape(std::move(a_boundShape)) {}
+				DoFGates a_gates, std::shared_ptr<GraphResources::Texture2D> a_boundShape) :
+				effect(a_effect), shape(a_shape), constants(a_constants), samples(a_samples), gates(std::move(a_gates)), boundShape(std::move(a_boundShape)) {}
 
 			void Commit(const CommitContext& a_commit, PostProcessFeature& a_feature) override;
 
@@ -93,11 +117,13 @@ namespace ORGPostChain
 			DoFShape shape;
 			LatchRegion<DoFLatch> constants;
 			LatchRegion<SampleTable> samples;
+			DoFGates gates;
 			std::shared_ptr<GraphResources::Texture2D> boundShape;  // the custom aperture, held while the build runs
 		};
 
 		/**
-		* @brief 11 to 18 dispatches. Only what changes the pass list is in the key: the gather settings and the
+		* @brief 11 to 18 dispatches, or one copy while Target Focus has no target.
+		* Only what changes the pass list is in the key: the gather settings and the
 		* bokeh mode from the revision (CS::Setting variables), and what is no variable yet (a Cinematic Camera lens, post smoothing,
 		* the custom aperture's texture) observed by Update. The rest, including the sample table, is latched, so a blade or shape
 		* change needs no build. The focus history stays on the GPU in a 1x1 texture owned here. The custom aperture textures are
@@ -130,7 +156,7 @@ namespace ORGPostChain
 				const auto display = RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::DisplaySize());
 				if (!display.width || !display.height)
 					return "the display size is not known yet";
-				// Target Focus without a target still gives whole constants: a 1 mm lens and no near blur, so the image barely changes.
+				// Target Focus without a target gives whole constants too, but the frame then runs only the copy (Commit).
 				frame = dof.PrepareFrame(static_cast<float>(display.width), static_cast<float>(display.height));
 
 				std::shared_ptr<GraphResources::Texture2D> custom;
@@ -223,8 +249,12 @@ namespace ORGPostChain
 				const auto constants = a_builder.Latch<DoFLatch>();
 				const auto samples = a_builder.Latch<SampleTable>();
 				const auto programs = LoadPrograms(a_builder, built);
-				const auto dispatch = [&](const char* a_name, std::shared_ptr<const ComputeProgram> a_program, const Slots& a_slots,
-										  std::uint32_t a_groupsX, std::uint32_t a_groupsY) {
+				DoFGates gates;
+				gates.focus = a_builder.Gate();
+				gates.untouched = a_builder.Gate();
+				gates.untouchedX = Groups(width);
+				gates.untouchedY = Groups(height);
+				const auto gatedDispatch = [&](const char* a_name, std::shared_ptr<const ComputeProgram> a_program, const Slots& a_slots, GateEntry a_gate) {
 					std::vector<Bind> bindings{ Bind::Shared(), a_slots.out, a_slots.focus, a_slots.coc, a_slots.tile, Bind::Handle(sampler.Index()),
 						a_slots.color, a_slots.previousFocus, a_slots.depth, a_slots.cocInput, a_slots.farBlur, a_slots.nearBlur,
 						a_slots.postSmoothInput, a_slots.bokehShape, a_slots.cocHalf, a_slots.cocTile, a_slots.cocTileDilated };
@@ -233,7 +263,11 @@ namespace ORGPostChain
 					bindings.push_back(a_slots.reduceCoCInput);
 					bindings.push_back(Bind::Latch(constants));
 					bindings.push_back(Bind::Latch(samples));
-					a_builder.Dispatch({ .name = a_name, .program = std::move(a_program), .bindings = std::move(bindings), .groups = { a_groupsX, a_groupsY, 1 } });
+					a_builder.Dispatch({ .name = a_name, .program = std::move(a_program), .bindings = std::move(bindings), .gate = a_gate });
+				};
+				const auto dispatch = [&](const char* a_name, std::shared_ptr<const ComputeProgram> a_program, const Slots& a_slots,
+										  std::uint32_t a_groupsX, std::uint32_t a_groupsY) {
+					gatedDispatch(a_name, std::move(a_program), a_slots, gates.For(a_builder, a_groupsX, a_groupsY));
 				};
 				const auto boundShape = built.customShape ? shape : nullptr;
 				if (boundShape)
@@ -248,7 +282,9 @@ namespace ORGPostChain
 					}
 				};
 
-				dispatch("focus", programs.focus, { .focus = Bind::Uav(focus->Graph()), .color = Bind::Srv(input), .depth = Bind::Srv(a_inputs.depth) }, 1, 1);
+				gatedDispatch("untouched", programs.untouched, { .out = Bind::Uav(output), .color = Bind::Srv(input) }, gates.untouched);
+				gatedDispatch("focus", programs.focus, { .focus = Bind::Uav(focus->Graph()), .color = Bind::Srv(input), .depth = Bind::Srv(a_inputs.depth) },
+					gates.focus);
 				dispatch("coc", programs.coc,
 					{ .coc = Bind::Uav(coc), .color = Bind::Srv(input), .previousFocus = Bind::Srv(focus->Graph()), .depth = Bind::Srv(a_inputs.depth) },
 					Groups(width), Groups(height));
@@ -307,7 +343,7 @@ namespace ORGPostChain
 						Groups(width), Groups(height));
 				}
 				a_builder.SetCurrent(output);
-				return std::make_shared<DoFRun>(*this, built, constants, samples, boundShape);
+				return std::make_shared<DoFRun>(*this, built, constants, samples, std::move(gates), boundShape);
 			}
 
 		private:
@@ -316,7 +352,7 @@ namespace ORGPostChain
 			/** @brief The programs one build's passes use. Those its shape does not use stay null. */
 			struct DoFPrograms
 			{
-				std::shared_ptr<const ComputeProgram> focus, coc, downsample, reduceColorCoC, tileFlatten, tileDilateH, tileDilateV, farPass, reduceColor, nearPass,
+				std::shared_ptr<const ComputeProgram> untouched, focus, coc, downsample, reduceColorCoC, tileFlatten, tileDilateH, tileDilateV, farPass, reduceColor, nearPass,
 					postfilter, combine, smooth1, smooth2;
 			};
 
@@ -344,6 +380,7 @@ namespace ORGPostChain
 				};
 				DoFPrograms programs;
 				const bool gather = a_built.adaptiveGather;
+				programs.untouched = program(L"CS_Untouched");
 				programs.focus = program(L"CS_UpdateFocus");
 				programs.coc = program(L"CS_CalculateCoC");
 				programs.downsample = program(gather ? L"CS_Downsample" : L"CS_DownsampleLegacy");
@@ -386,6 +423,15 @@ namespace ORGPostChain
 			// The focus snaps when DoF did not run the previous frame or the history resets.
 			const bool resetFocus = !effect.focusHistory.Valid();
 			effect.focusHistory.Written();
+			// Without a target the focus stays where it was, so a new target eases in from there. Physical Lens may read it before the first
+			// target, so a reset always writes it.
+			if (frame.run || resetFocus)
+				a_commit.Open(gates.focus, 1);
+			if (frame.run)
+				for (const auto& gate : gates.blur)
+					a_commit.Open(gate.entry, gate.x, gate.y);
+			else
+				a_commit.Open(gates.untouched, gates.untouchedX, gates.untouchedY);
 			a_commit.Write(constants, DoFLatch{ .cb = frame.constants, .resetFocus = resetFocus ? 1u : 0u });
 			a_commit.Write(samples, static_cast<DoF&>(a_feature).BokehSamples(frame));
 		}
