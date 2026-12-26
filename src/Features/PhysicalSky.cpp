@@ -284,8 +284,8 @@ namespace
 
 	/**
 	* @brief Re-measures a moon when its bound texture changes; fullMean stays zero when it or the full-moon texture is unreadable.
-	* The textures measure on a job. Until both are ready the moon keeps what it had, or upstream's fallback (phase 1, the vanilla
-	* disc) before its first measurement.
+	* The textures measure on a job. Until both are ready the moon keeps what it had, or, before its first measurement, phase 1 with
+	* the vanilla disc.
 	*/
 	void UpdateMoonPhotometry(PhysicalSky::MoonPhotometry& photometry, const std::string& boundPath, const std::string& fullPath, bool linearLighting)
 	{

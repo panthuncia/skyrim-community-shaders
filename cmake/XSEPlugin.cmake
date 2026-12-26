@@ -138,7 +138,7 @@ target_compile_options(
         -Wno-invalid-offsetof
         # T() returns the translated text of a printf format.
         -Wno-format-security
-        # Upstream's code is written against MSVC's warnings, which leave these patterns out.
+        # Patterns that the code uses on purpose.
         -Wno-sign-compare
         -Wno-switch
         -Wno-logical-op-parentheses

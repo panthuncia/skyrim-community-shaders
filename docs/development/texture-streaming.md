@@ -4,7 +4,7 @@ Game textures are the largest part of what a save puts into video memory. With s
 need now. An object is drawn once its textures' smallest version is there.
 
 It is the "Texture Streaming" feature in the menu, on by default, and needs DCLF. Turning it on or off takes a restart, because it starts with the
-first texture that loads. The core is `src/TextureStreaming/`, which knows nothing of the renderer. DCLF's side is
+first texture that loads. The core is `src/TextureStreaming/`, which knows nothing of DCLF. DCLF's side is
 `Features/DrawcallLimitFix/Features/TextureStreaming/`.
 
 ## Shells and windows

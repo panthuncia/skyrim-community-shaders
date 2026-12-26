@@ -21,10 +21,10 @@ struct PhysicalSky;
 *   the feature's toggle; its key adds the inputs the last Prepass found.
 * - cs.physical-sky.composite at DeferredComposite, after cs.deferred: the aerial perspective and cloud composite on kMAIN,
 *   which the graph's deferred composite leaves out (ApplyAerialPerspectiveCS.hlsl). Declared on the toggle and the clouds.
-* The LUTs (no dependencies) and the AP shadow (on the display size) are declared graph textures, published, so DCLF and other
+* The LUTs (no dependencies) and the AP shadow (on the render size) are declared graph textures, published, so DCLF and other
 * graph passes read them after the writes.
 * Run gates hold the dispatches: a frame with the feature off dispatches nothing, and the disk phase LUT only on a change.
-* Any setup failure is fatal. Render thread throughout. Free of ORG/Vulkan includes.
+* Any setup failure is fatal. Render thread throughout.
 */
 class PhysicalSkyPasses : public RenderGraph::Port<PhysicalSkyPasses>
 {

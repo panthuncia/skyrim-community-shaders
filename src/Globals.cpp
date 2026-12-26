@@ -395,7 +395,7 @@ namespace globals
 		stl::detour_vfunc<14, ID3D11DeviceContext_Map>(a_context);
 		stl::detour_vfunc<15, ID3D11DeviceContext_Unmap>(a_context);
 		stl::detour_vfunc<48, ID3D11DeviceContext_UpdateSubresource>(a_context);
-		// CS_ORG_ENGINE_CONSTANTS=1: the constant-buffer binds behind the per-use capture.
+		// The constant-buffer binds behind the per-use capture.
 		RenderGraph::Engine::Constants::InstallD3DHooks(a_context);
 	}
 }

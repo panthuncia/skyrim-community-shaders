@@ -886,7 +886,7 @@ void SettingsTabRenderer::RenderHeaderEffectsSection()
 
 	Util::SeparatorTextWithFont(T("menu.settings.visual_effects", "Visual Effects"), Menu::FontRole::Subheading);
 
-	Util::CheckboxTip(T("menu.settings.menu_fade", "Menu Fade"), &themeSettings.MenuFadeEnabled, T("menu.settings.menu_fade_tooltip", "Fades the menu and its background blur in and out when it is opened or closed."));
+	Util::CheckboxTip(T("menu.settings.menu_fade", "Menu Fade"), &themeSettings.MenuFadeEnabled, T("menu.settings.menu_fade_tooltip", "Fades the menu in and out when it is opened or closed."));
 
 	Util::CheckboxTip(T("menu.settings.use_hardware_cursor", "Use Hardware Cursor"), &globals::menu->GetSettings().UseHardwareCursor, T("menu.settings.use_hardware_cursor_tooltip",
 																																		  "Lets Windows show the menu's cursor, so it follows the mouse without waiting for the game's frames.\n"

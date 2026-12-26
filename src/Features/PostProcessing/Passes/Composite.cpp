@@ -68,11 +68,6 @@ namespace PostChain
 		// The grading's output, which the graded Composite writes.
 		constexpr DXGI_FORMAT kGradedFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 
-		/**
-		* @brief A contributor whose published outputs are missing is left out. With none the image passes
-		* through, unless linear lighting stores the scene pre-exposed: then the draw still divides the pre-exposure out.
-		* Physical Lens's permutation is built whenever it published, and its parts are switched per frame by the constants.
-		*/
 		/** @brief One build's draw: its constants region and the contributors it binds. Not drawn: the image passes through. */
 		class CompositeRun final : public Run
 		{
@@ -166,6 +161,11 @@ namespace PostChain
 			return a_programs.Raster("PostProcessing/Composite/composite.ps.hlsl", words, { format }, std::move(defines), L"PSComposite");
 		}
 
+		/**
+		* @brief A contributor whose published outputs are missing is left out. With none the image passes
+		* through, unless linear lighting stores the scene pre-exposed: then the draw still divides the pre-exposure out.
+		* Physical Lens's permutation is built whenever it published, and its parts are switched per frame by the constants.
+		*/
 		class CompositeEffect final : public Effect
 		{
 		public:

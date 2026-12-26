@@ -44,7 +44,7 @@ namespace
 
 	/**
 	 * @brief MiniDumpWriteDump's callback: memory it cannot read is left out instead of failing the whole dump. A stack word that points
-	 * into an unreadable range (a driver's mapping, a guard page) made the indirectly referenced memory fail and left a 0-byte dump.
+	 * into an unreadable range (a driver's mapping, a guard page) would otherwise leave a 0-byte dump.
 	 */
 	BOOL CALLBACK DumpCallback(PVOID, const PMINIDUMP_CALLBACK_INPUT a_input, PMINIDUMP_CALLBACK_OUTPUT a_output)
 	{

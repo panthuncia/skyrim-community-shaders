@@ -113,11 +113,6 @@ using json = nlohmann::json;
  * Icon fonts (FA / Tabler / Game Icons) are standalone ImFonts under Icons\glyphs\
  * (see Icons::FA / LC / TI helpers); they are not merged into UI role fonts.
  *
- * BLUR SHADER SYSTEM:
- * ===================
- * Separable Gaussian blur (horizontal + vertical passes) rendered at eighth resolution.
- * Based on Unrimp rendering engine: https://github.com/cofenberg/unrimp
- *
  * MIGRATION FROM OLD CONFIGS:
  * ===========================
  * Legacy "FontName" field still supported for backward compatibility.

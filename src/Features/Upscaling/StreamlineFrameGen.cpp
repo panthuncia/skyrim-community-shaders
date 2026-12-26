@@ -31,7 +31,7 @@ namespace
 		if (a_feature == sl::kFeatureFSR_G && !want)
 			g_fsrfgOwnsPresent.store(false, std::memory_order_release);
 		if (want) {
-			// Safe: render thread is blocked on the present lock during swapchain teardown/recreation.
+			// Nothing calls these while they are loaded: the surface is not ready and the mode is off.
 			if (a_feature == sl::kFeatureDLSS_G) {
 				g_sl.slGetFeatureFunction(sl::kFeatureDLSS_G, "slDLSSGSetOptions", reinterpret_cast<void*&>(g_sl.slDLSSGSetOptions));
 				g_sl.slGetFeatureFunction(sl::kFeatureDLSS_G, "slDLSSGGetState", reinterpret_cast<void*&>(g_sl.slDLSSGGetState));
@@ -424,13 +424,8 @@ bool Streamline::SetFSRFrameGen(bool a_enable, bool a_hdr,
 	options.debugPacingLines = a_debugPacingLines ? sl::Boolean::eTrue : sl::Boolean::eFalse;
 	options.onlyPresentGenerated = a_onlyPresentGenerated ? sl::Boolean::eTrue : sl::Boolean::eFalse;
 	// FFX places its interpolated frame at (average frametime - variance * varianceFactor -
-	// safetyMarginInMs), not at the midpoint. Cutting that subtraction roughly halves the visible
-	// hitch rate when a frame cap is in force -- display intervals more than 10 ms off the mean,
-	// over the settled half of ten captures of the capped bench:
-	//
-	//     FFX defaults 0.1/0.1   0.84% of frames        this   0.20%
-	//
-	// Uncapped the pair costs under half a millisecond of extra deviation and causes no hitches, so it is used there too.
+	// safetyMarginInMs), not at the midpoint. Cutting that subtraction gives fewer visible hitches
+	// when a frame cap is in force, and costs next to nothing uncapped.
 	options.pacingSafetyMarginMs = 0.01f;
 	options.pacingVarianceFactor = 0.0f;
 	// CS replaces the swap chain itself (NativePresenter).
@@ -464,12 +459,8 @@ void Streamline::CaptureFSRFrameGenState()
 		if (state.foreignPreparedFrames != 0)
 			stl::report_and_fail(fmt::format("[Streamline] FSR-FG presented {} frame(s) with another frame's prepared inputs; the native submission order broke",
 				state.foreignPreparedFrames));
-		// FSR-FG had no equivalent of the DLSS-G present-state log, so "frame generation is on
-		// but generating nothing" was invisible on this path and the overlay's Post-FG FPS was
-		// the only clue. Sample on the same cadence DLSS-G uses.
-		// Report every CHANGE in the presented count. A periodic sample cannot answer
-		// "is frame generation dropping out while it is switched on", because it cannot
-		// distinguish a steady 1 from a 2 that briefly fell to 1 between samples.
+		// Report every change in the presented count: a periodic sample cannot tell a steady 1 from
+		// a 2 that briefly fell to 1 between samples, so it would hide generation dropping out.
 		static uint32_t s_fsrLastPresented = UINT32_MAX;
 		if (s_fsrLastPresented != state.numFramesActuallyPresented) {
 			const uint32_t prev = s_fsrLastPresented;

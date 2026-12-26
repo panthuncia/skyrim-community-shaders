@@ -484,8 +484,8 @@ VS_OUTPUT main(VS_INPUT input)
 // vertex buffer, or push data, per draw. So this stage reads its draw's sequence (BuildDrawsCS: DrawSequence, at
 // DCLFSequencesAddress + its instance's stride), and through it the draw's object word, material row and geometry. The draw
 // is indexed from the index pool (IndexPool), with no vertex offset, so the stage's vertex index is the geometry's own,
-// and the stage loads the attributes at it, decoded as the engine's input layout for the pipeline's vertex layout has them
-// (VertexInput.cpp, BuildVertexElements), with Common/DCLFObjects.hlsli's DCLFAttribute.
+// and the stage loads the attributes at it, decoded as the engine's input layout for the pipeline's vertex layout has them,
+// with Common/DCLFVertexPull.hlsli's DCLFAttribute.
 
 VS_OUTPUT DCLFShadowVertex(uint index, uint a_instance)
 {
@@ -1027,7 +1027,7 @@ float SampleDualParaboloidShadowPCF(Texture2DArray<float4> tex, SamplerCompariso
 }
 
 // Drawcall Limit Fix's depth-only draws of a technique without an alpha test: the stage has no output and no effect, so it is
-// compiled empty, so its pipeline tests depth before it shades and the empty stage is skipped (DrawPipelines::ShadowDiscards).
+// compiled empty, so its pipeline tests depth before it shades and the empty stage is skipped (DrawPipelines.h, kShadowDiscards).
 // (The engine's build writes a constant colour to no target.) A TEXTURE technique's test below cannot discard here: its alpha
 // is 1 and the reference at most 1. Left in, it put every textured opaque caster on late depth testing.
 #	if defined(DCLF_REFRACTION)

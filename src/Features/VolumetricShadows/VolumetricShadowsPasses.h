@@ -11,7 +11,7 @@
 * @brief Volumetric Shadows' shadow map downsample and blur on the render graph.
 *
 * The engine's shadow maps are drawn inside Main::RenderShadowMaps, so they are final at EarlyPrepass and the passes run there. Two
-* downsamples and four blurs write the shared shadow map, which draws read at t18 by its published id. Render thread throughout. Free of ORG/Vulkan includes.
+* downsamples and four blurs write the shared shadow map, which draws read at t18 by its published id. Render thread throughout.
 */
 class VolumetricShadowsPasses : public RenderGraph::Port<VolumetricShadowsPasses>
 {

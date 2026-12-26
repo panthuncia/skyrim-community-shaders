@@ -14,7 +14,7 @@ static float RippleScale, StormWave, StormVariation, GustPrevSeconds;
 float GustSample(uint a_index);
 
 // The vanilla wave with a random length and height: slow sines with unrelated frequencies warp the phase and vary the height along the
-// travel direction. Every sine here repeats every 200 pi of the timer, which the CPU wrap relies on (kStormTimerWrap).
+// travel direction. Every sine here repeats every 200 pi of the timer, which the wrap in GrassCullCS.hlsl relies on (StormTimers).
 float StormWindScalar(float2 localXY, float timer, float variation)
 {
 	float u = (localXY.x + localXY.y) * -0.0078125 + timer;

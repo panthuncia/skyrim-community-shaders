@@ -93,9 +93,10 @@ Paths are under `src/`.
 3. **Route.** An unrouted update parks the render thread and takes the path in the table above.
 4. **Game half** (`RenderThread::GameFrame`). DCLF makes the ticket, shadow casters are selected, lights are captured, and the interface is recorded.
 5. **Seal.** The stage events that let the engine's later jobs start.
-6. **Other plugins' present hooks** run here, once per update, as plugins expect.
+6. **Other plugins' hooks on `Renderer::End`** run, once per update, as plugins expect.
 7. **Publish.** A snapshot that nobody took is superseded: its events and its ticket's parts are merged into the next.
-8. **Pace.** Wait for the next slot of the "Update Rate Cap".
+8. **Other plugins' hooks on the swap chain's Present** run, once per update. One that waits delays only the next update.
+9. **Pace.** Wait for the next slot of the "Update Rate Cap".
 
 **Render thread** (`RenderThread::RenderHalf`), in a loop:
 
@@ -112,7 +113,7 @@ whole engine. These are the ones about the two threads.
 
 | #   | Rule                                                                                                                                                                                                       | Why                                                                                          |
 | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| 1   | Neither thread waits for the other. The render thread waits only for the GPU. Its one other wait is `Renderer::Lock`, while the console's TVL flags are on.                                                | A wait ties the rates together, and can deadlock.                                            |
+| 1   | Neither thread waits for the other. The render thread waits only for the GPU. Its other waits are [the known exceptions](./engine-rules.md#the-threads).                                                   | A wait ties the rates together, and can deadlock.                                            |
 | 2   | Game logic stays on the game thread.                                                                                                                                                                       | The engine's CPU code is not thread-safe.                                                    |
 | 3   | Never call the engine's render functions or read its bound GPU state. Port the work.                                                                                                                       | That code assumes the main thread and a renderer that is not there.                          |
 | 4   | The render side reads only the snapshot, the ticket and its own state.                                                                                                                                     | The game thread already runs the next update.                                                |

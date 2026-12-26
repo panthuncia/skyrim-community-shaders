@@ -616,8 +616,7 @@ void HDRDisplay::RestoreDefaultSettings()
 void HDRDisplay::PreCreateRenderTargets()
 {
 	// Skyrim's ini setting that makes its HDR render targets 16-bit float. It is set here, before the targets exist, since the prefs
-	// ini is read after plugin load and may clear it. It follows HDR's setting: forced on without HDR, the main target became
-	// 64-bit (about 2 ms a frame on an RX 6600). Off also clears a value an earlier SkyrimPrefs.ini write left.
+	// ini is read after plugin load and may clear it. It follows HDR's setting, off too, since a 64-bit main target costs GPU time.
 	auto setting = CS_ENGINE_READ(Ini, Other, RE::GetINISetting("bUse64bitsHDRRenderTarget:Display"));
 	if (setting) {
 		bool enableHDR = false;
@@ -683,9 +682,8 @@ void HDRDisplay::PostPostLoad()
 	// Upscaling's own hook on this call site does the same work. Only install here when Upscaling is absent.
 	if (!globals::features::upscaling.loaded) {
 		logger::info("[HDR Display] Installing HDR pipeline hooks (Upscaling not loaded)");
-		// The same call site as Upscaling::PostPostLoad's. Its offset differs on GOG and 1.7.99; a thunk written at another
-		// runtime's offset patches the wrong instruction, and the game dies on a worker thread during load with no Community
-		// Shaders frame on the stack.
+		// The same call site as Upscaling::PostPostLoad's. Its offset differs on GOG and 1.7.99, and another runtime's offset would
+		// patch the wrong instruction.
 		stl::write_thunk_call<HDR_Main_UpdateJitter>(Util::VersionedRelocation::RendererBeginJitterCall());
 		NativeHooks::Reached<HDR_Main_UpdateJitter>();
 	}

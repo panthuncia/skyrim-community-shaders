@@ -1,7 +1,6 @@
 // A local shadow light's map lookup as the vanilla mask shaders make it (Utility.hlsl: RENDER_SHADOWMASKSPOT, RENDER_SHADOWMASKPB,
-// RENDER_SHADOWMASKDPB): where a position falls in the map and the depth it is compared against. Shared by Light Limit Fix's local
-// shadow cache (LightLimitFix.hlsli, GetLocalShadow) and Drawcall Limit Fix's mask resolve (LocalShadowMaskCS.hlsl), which sample it
-// their own ways. Included inside the includer's namespace.
+// RENDER_SHADOWMASKDPB): where a position falls in the map and the depth it is compared against. Included inside the includer's
+// namespace.
 
 struct LocalShadowData
 {

@@ -164,7 +164,7 @@ StructuredBuffer<float4> DCLFExtras : register(t126);
 // The frame's shading rows (IndirectDraws: kShadingBufferRegister; FrameValues), by the object index: both stages (the vertex stage's
 // for a tree's wind until its entry).
 StructuredBuffer<DCLFShadingRow> DCLFShading : register(t121);
-// The trees' wind (IndirectDraws: kTreeWindRegister; TreeWindCS.hlsl): three rows an entry, TreeParams, WindTimers and the
+// The trees' wind (TreeWindCS.hlsl): three rows an entry, TreeParams, WindTimers and the
 // listing's generation (x), the
 // nodeless entry first and tree slot s at entry s + 1, as the compute queue made them the frame before (it writes this
 // frame's into the other buffer). An entry is the object's only for the tree listing its record names (DCLFWindTimers.zw:
@@ -448,7 +448,7 @@ float3x3 DCLFRowFloat3x3(DCLFMaterialRow a_row, uint a_offset)
 static const uint kDCLFNodelessTree = 0xFFFFFFFEu;
 
 // The draw's LOD fade word (LightingDescriptors.h): its fade node's LOD type (bits 0-3) and the fades its pass applies, while
-// the node has them apply (LodFadesApply); 0 when nothing fades and MaterialData's fades are the property's.
+// the node has them apply; 0 when nothing fades and MaterialData's fades are the property's.
 uint DCLFLodFadeFlagsFrom(StructuredBuffer<DCLFObjectRecord> a_objects, StructuredBuffer<DCLFPlacement> a_placements, uint a_object)
 {
 	const uint fades = a_objects[a_object].DCLFLodFades;
@@ -489,7 +489,7 @@ float2 DCLFWindTimersOf(uint a_object)
 // engine's bias is none (interiors' modes 7 and 11) the decal sits on its host by an exact depth tie, which DCLF's two vertex
 // modules (the host's pulled Z-prepass, the decal's colour draw) do not keep to the bit. 2^-20: 16 steps of a D24 depth.
 // That is too little up close and far from the origin, where a decal and its host can sit several float steps apart: each loses up to
-// 1.5 steps (CS_DCLF_PRECISION_CENSUS counts them), so a pair can differ by 4 once each is rounded. The nudge is at least that
+// 1.5 steps, so a pair can differ by 4 once each is rounded. The nudge is at least that
 // distance, in world units, along the view. Depth is about 1 - near / w, so a distance d is near * d / w of clip z. a_near is the view's
 // near plane.
 static const uint kDCLFRecordDecalNudge = 1u << 8;

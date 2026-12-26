@@ -213,8 +213,7 @@ bool State::HandlePostProcessing(RE::RENDER_TARGET a_output)
 /**
  * @brief The render frame's end: resets per-frame state and publishes the render frame counter to off-thread readers.
  *
- * Ends the current profiler frame, resets all loaded features, increments and atomically publishes the frame
- * count, and disables reflection and improved snow shaders.
+ * Ends the current profiler frame, resets all loaded features, and increments and atomically publishes the frame count.
  */
 void State::Reset()
 {
@@ -1368,7 +1367,7 @@ void State::ModifyShaderLookup(RE::BSShader::Type a_shaderType, uint& a_vertexDe
 					a_pixelDescriptor &= ~(uint32_t)SIE::ShaderCache::LightingShaderFlags::AdditionalAlphaMask;
 				}
 
-				// Improved snow is unsupported (forced off in Reset), and Lighting.hlsl has no SNOW permutation.
+				// Improved snow is unsupported (WriteCsEngineState turns it off), and Lighting.hlsl has no SNOW permutation.
 				a_pixelDescriptor &= ~((uint32_t)SIE::ShaderCache::LightingShaderFlags::Snow);
 
 				// MTLandLODBlend draws as MTLand: LOD terrain carries the real landscape layers (Extended

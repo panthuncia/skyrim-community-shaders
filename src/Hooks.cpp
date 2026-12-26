@@ -373,7 +373,7 @@ struct IDXGISwapChain_Present
 	/**
 	* @brief The render side's frame end: the UI stage, DCLF's frame end, the present, the seal, pacing, metrics, the features' Reset,
 	* the test runner's shots and exit. It reads only the adopted snapshot, CS's frame and render-owned state (the live-read
-	* detector's Half::FrameEnd scope), so the render thread can call it. Today on the thread that presents.
+	* detector's Half::FrameEnd scope), so the render thread can call it. On the thread that presents.
 	*/
 	static HRESULT RenderFrameEnd(IDXGISwapChain* This, UINT SyncInterval, UINT Flags)
 	{
@@ -417,7 +417,6 @@ struct IDXGISwapChain_Present
 			HangWatchdog::OnPresent();
 		}
 
-		// DLSS-G on Vulkan requires SyncInterval 0.
 		{
 			auto& up = globals::features::upscaling;
 			up.PublishPacing();
@@ -534,7 +533,7 @@ struct IDXGISwapChain_Present
 		// What the graph submitted before the present is on its way to the device: the points a mid-frame producer may wait for.
 		if (presentSucceeded)
 			RenderGraphRuntime::Get().SealPresented();
-		// CS_ORG_ENGINE_CONSTANTS=1: every anchor of the frame has run, so the frame's captured constants can retire.
+		// Every anchor of the frame has run, so the frame's captured constants can retire.
 		RenderGraph::Engine::Constants::EndFrame();
 		// The dynamic ring's full chunks of the ended frame go back, outside every stage's window, and the buffer census logs.
 		RenderGraph::Engine::Buffers::EndFrame();
@@ -547,7 +546,7 @@ struct IDXGISwapChain_Present
 			globals::features::performanceOverlay.UpdateMetrics();
 		}
 
-		// After Present (upstream #2354): frameCount and every feature's Reset (DCLF's EndFrame among them) belong to the frame just presented.
+		// After Present: frameCount and every feature's Reset (DCLF's EndFrame among them) belong to the frame just presented.
 		{
 			ZoneScopedN("CS.Present.Reset");
 			FrameTiming::RegisterThread(FrameTiming::Thread::Render);

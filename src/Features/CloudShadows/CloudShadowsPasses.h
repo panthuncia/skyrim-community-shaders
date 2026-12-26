@@ -29,7 +29,7 @@ namespace RenderGraph::Frame
 * The clears and copies of layer faces between draws are queued as layer operations and run at the next anchor as a gather
 * pass then a scatter pass.
 * A setup failure, and any refusal of the occlusion copy or a layer operation, is fatal. Render thread
-* throughout. Free of ORG/Vulkan includes.
+* throughout.
 */
 class CloudShadowsPasses : public RenderGraph::Port<CloudShadowsPasses>
 {

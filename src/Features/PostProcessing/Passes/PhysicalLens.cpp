@@ -38,7 +38,7 @@
 #include <span>
 
 /*
-* Physical Lens on the ORG post chain: the camera focus, the lens model, the
+* Physical Lens in the post chain: the camera focus, the lens model, the
 * image mapping, the diffraction starburst and the ghosts. The effect writes no chain image. Composite reads its published
 * mapping, ghosts and diffraction outputs.
 *
@@ -488,7 +488,7 @@ namespace PostChain
 			{
 				auto& lens = static_cast<PhysicalLens&>(a_feature);
 				lens.SanitizeSettings();
-				// As Draw, the aspect of the chain's input, which has kMAIN's adopted size.
+				// The aspect of the chain's input, which has kMAIN's adopted size.
 				namespace Targets = RenderGraph::Engine::Targets;
 				const auto mainDesc = Targets::Desc(Targets::Colour(static_cast<std::uint32_t>(RE::RENDER_TARGETS::kMAIN)));
 				if (!mainDesc.Width)
@@ -1129,7 +1129,7 @@ namespace PostChain
 				return sized;
 			}
 
-			/** @brief The newest focus readback since the last reset, in metres, as ResolveCameraFocus maps its staging copy. */
+			/** @brief The newest focus readback since the last reset, in metres. */
 			void TakeFocus()
 			{
 				std::uint32_t stamp = 0;

@@ -1,7 +1,7 @@
 #pragma once
 
 /**
-* The framework each Post Processing sub-effect's ORG port plugs into.
+* The framework each Post Processing sub-effect's passes plug into.
 *
 * At the Tonemap anchor the chain runs each enabled sub-effect in ChainOrder and leaves the last image in kMAIN. The first ones
 * read the world scene in kMAIN. Without linear lighting the scene is converted into an input image first, and the result also goes
@@ -557,7 +557,7 @@ namespace PostChain
 		virtual std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs& a_inputs) = 0;
 	};
 
-	// Add a port's factory here and in MakeEffect.
+	// Add an effect's factory here and in MakeEffect.
 	std::unique_ptr<Effect> MakeVignette();
 	std::unique_ptr<Effect> MakeColorGrading();
 	std::unique_ptr<Effect> MakeBorder();

@@ -293,7 +293,7 @@ namespace
 	// The most faces the runs of one anchor may read in a frame. Only copies read, and CloudShadows::PropagateToCompletion makes
 	// them: each layer is new at most once a frame and is copied to the five other faces, and each propagation copies once to the
 	// top layer, once per face. So no frame reads more. More is fatal. A frame after a load or a weather change reaches dozens
-	// (the faces' layer masks are from the old cell's weather), more than the 32 slots this had.
+	// (the faces' layer masks are from the old cell's weather).
 	constexpr std::uint32_t kScratchSlots = kLayers * (kFaces - 1) + kFaces;
 	// A tap's rows: the gather entries, then the scatter entries.
 	constexpr std::uint32_t kGatherWords = kScratchSlots;

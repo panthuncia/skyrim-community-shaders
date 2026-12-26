@@ -1235,7 +1235,7 @@ namespace
 				Request(std::string(kSunMaskKey), SunMaskDesc);
 				CsDraw("adaptation-sun-mask", std::string(kSunMaskKey), masked, ENBAdaptation::kSunMaskSize,
 					{ { PlanBind::Kind::Srv, Tex("Downsampled256") }, { PlanBind::Kind::LinearSampler }, { PlanBind::Kind::Latch, {}, region } });
-				// Without Downsample, Draw samples the masked image directly, as ENBAdaptation::Execute.
+				// Without Downsample, Draw samples the masked image directly.
 				const bool downsampled16 = Technique(Fx::Adaptation, "Downsample", "AdaptationCurrent", { { "TextureCurrent", masked } });
 				if (Technique(Fx::Adaptation, "Draw", "Adaptation",
 						{ { "TextureCurrent", downsampled16 ? Tex("AdaptationCurrent") : masked }, { "TexturePrevious", Tex("AdaptationHistory") } })) {
@@ -1252,7 +1252,7 @@ namespace
 				if (chain.executed && !chain.inOutput)
 					sdr = "SDRTemp2";
 				else if (!chain.executed)
-					// Side-target-only sequences leave the SDR texture unwritten, as ENBEffect::Execute.
+					// Side-target-only sequences leave the SDR texture unwritten.
 					Copy("copy-original", original, Tex("SDRTemp"), rhi::Format::R10G10B10A2_UNorm, 0.0f);
 			}
 

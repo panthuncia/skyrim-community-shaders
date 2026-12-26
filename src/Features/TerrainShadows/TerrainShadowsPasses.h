@@ -24,7 +24,7 @@ namespace DirectX
 * draws read at t60, whose size is a new version made by the frame revision. The client is declared on it too, with the heightmap's
 * own texture, upload and gate. Both switch in at the Begin that adopts the revision. Until a full refresh has run in a graph
 * holding the new client, NeedsRefresh stays true and the feature keeps terrain shadows off, so nothing reads unwritten contents.
-* Any failure is fatal. Render thread. Free of ORG/Vulkan includes.
+* Any failure is fatal. Render thread.
 */
 class TerrainShadowsPasses : public RenderGraph::Port<TerrainShadowsPasses>
 {

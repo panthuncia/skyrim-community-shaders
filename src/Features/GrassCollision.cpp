@@ -55,7 +55,7 @@ namespace
 	};
 
 	/**
-	* @brief The actors' collision bodies, kept across reads: a walk of an actor's whole 3D takes about 15 us, and its bodies rarely
+	* @brief The actors' collision bodies, kept across reads: a walk of an actor's whole 3D is slow, and its bodies rarely
 	* change.
 	*/
 	struct BodyCache
@@ -469,7 +469,7 @@ void GrassCollision::Capture(Snapshot::Builder& a_builder)
 		return;
 	Block block{};
 	const auto& camera = a_builder.GameCamera();
-	// The adopted value: the menu may write the setting on another thread once rendering moves off the game thread.
+	// The adopted value: the menu writes the setting on the render thread.
 	auto& published = Published();
 	if (!self.settings.EnableGrassCollision.Adopted() || !camera.valid) {
 		if (published.on.exchange(false, std::memory_order_relaxed))

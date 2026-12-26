@@ -246,8 +246,6 @@ namespace FrameGen
 			return;
 		}
 
-		// One rule for both methods, as in the Streamline sample: the present mode follows the sync interval, never the
-		// frame generation method. The replacement carries it, so no extra recreate is introduced here.
 		sl->SetDLSSGDesiredLoaded(wantDLSSG);
 		sl->SetFSRFGDesiredLoaded(wantFSRFG);
 		RequestPresentation(a_target, "FG method switch");

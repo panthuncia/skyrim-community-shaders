@@ -134,7 +134,7 @@ void Place(uint a_slot, DeviceRef a_shape)
 	const DeviceRef record = DeviceRefAdd(Table(kInstances), a_slot * kInstanceBytes);
 	const uint4 raw0 = DeviceLoad(uint4, record, 4), raw1 = DeviceLoad(uint4, DeviceRefAdd(record, 16), 4);
 	const float3 local = float3(Halfs(raw0.x), f16tof32(raw0.y & 0xFFFF));
-	// RunGrass.hlsl's GetMSPosition.
+	// The instance's rotation and scale, as RunGrass.hlsl applies them.
 	const float3 rows[3] = { float3(Halfs(raw0.z), f16tof32(raw0.w & 0xFFFF)), float3(Halfs(raw1.x), f16tof32(raw1.y & 0xFFFF)),
 		float3(f16tof32(raw1.z & 0xFFFF), f16tof32(raw0.w >> 16), f16tof32(raw1.y >> 16)) };
 	const float3 scale = 1.0f + f16tof32(raw1.z >> 16) * asfloat(DeviceLoad(uint3, DeviceRefAdd(bucket, 80), 4));

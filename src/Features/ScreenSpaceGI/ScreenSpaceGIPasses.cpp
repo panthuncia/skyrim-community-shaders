@@ -320,7 +320,7 @@ namespace
 	} };
 
 	/**
-	* @brief Declared at setup and kept. The textures the next frame reads are declared on the display size and the settings
+	* @brief Declared at setup and kept. The textures the next frame reads are declared on the render size and the settings
 	* that make them exist; each is one texel while that is off (the existence rule), so no slot ever goes away.
 	* Each composite input has one published slot. At full resolution it is also the history, except AO: its history is linear
 	* and its output is resolved, so the AO partner is the history at every resolution and GI writes the resolved output. The
@@ -339,7 +339,7 @@ namespace
 		std::array<Frame::DeclaredTexture2D, kOutputs> outputs, partners, scratch;
 		Frame::DeclaredTexture2D radianceTemp, radiance, yBlurInput, coCgBlurInput;
 		std::shared_ptr<org::LatchBlock> latch;      // SSGICB, written by the commit each run
-		std::shared_ptr<RenderGraph::RunGate> gate;  // one entry per step, then the history clears
+		std::shared_ptr<RenderGraph::RunGate> gate;  // one entry per step
 		org::OwnedDescriptorBinding pointSampler, linearSampler;
 
 		std::vector<const Frame::DeclaredTexture2D*> All() const
@@ -354,13 +354,13 @@ namespace
 		}
 	};
 
-	/** @brief What the client is made for. While SSGI is off (or before its inputs are found) only the history clears. */
+	/** @brief What the client is made for. There is none while SSGI is off or before its inputs are found. */
 	struct Shape
 	{
-		Config config;                                  // default (off) while off
-		Vars::Extent2D size{};                          // the display size: the working depth's
-		Vars::Extent2D render{};                        // the render size: the rest of the chain's
-		std::shared_ptr<const ChainPrograms> programs;  // null while off
+		Config config;
+		Vars::Extent2D size{};    // Vars::WorldSize: the working depth's
+		Vars::Extent2D render{};  // the render size: the rest of the chain's
+		std::shared_ptr<const ChainPrograms> programs;
 		EngineInputs inputs;
 
 		bool operator==(const Shape&) const = default;
@@ -378,7 +378,7 @@ namespace
 		Texture workingDepth, normal, accumScratch;
 		// The radiance chain of a size the declared one does not hold (RadianceDeclared).
 		Texture smallRadiance;
-		// The mips the working depth (display size) and the normal and radiance chains (internal size) hold, and one-texel
+		// The mips the working depth (Shape::size) and the normal and radiance chains (internal size) hold, and one-texel
 		// targets for the prefilter writes past them, made only when that is under kMips.
 		std::uint32_t depthMips = kMips, internalMips = kMips;
 		Texture workingDepthPad, normalPad, radiancePad;

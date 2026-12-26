@@ -658,7 +658,7 @@ void OverlayRenderer::RenderShaderCompilationStatus(const std::function<const ch
 	if (showFeatureShaders) {
 		ImGui::TextUnformatted(T("overlay.compiling_feature_shaders", "Compiling Feature Shaders"));
 		DrawCompileProgressBar(s_featureShaderBatchSize - s_featureShadersPending, s_featureShaderBatchSize);
-		ImGui::TextUnformatted(T("overlay.feature_shaders_pending", "Some effects (e.g. Physical Sky) stay inactive until this finishes."));
+		ImGui::TextUnformatted(T("overlay.feature_shaders_pending", "Some effects (e.g. Physical Sky) can stay inactive until this finishes."));
 	}
 
 	if (showFailures) {
@@ -724,11 +724,8 @@ void OverlayRenderer::FinalizeImGuiFrame()
 
 	ImGui::Render();
 
-	// Apply background blur behind ImGui windows before rendering them
-
 	{
 		ZoneScopedN("CS.Present.Overlay.RenderDrawData");
-		// The backend grows its vertex and index buffers, and uploads font atlas pages, here.
 		ImGuiRenderer::RenderDrawData(ImGui::GetDrawData());
 	}
 }

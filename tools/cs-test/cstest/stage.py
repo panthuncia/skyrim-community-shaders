@@ -4,7 +4,7 @@ From a worktree: build/<preset>/CommunityShaders.dll, .pdb and CommunityShadersC
 SKSE/Plugins, build/<preset>/D3D12Agility into SKSE/Plugins/CommunityShaders/D3D12, package/Shaders plus every features/*/Shaders into Shaders, and every features/*/SKSE (the
 default presets) into SKSE, and the cache lists package/ ships into the folder the build caches in. The rest of the mod (the AIO's meshes, interface files and so on) comes from a
 base AIO folder the first time.
-From an AIO folder: the whole folder, as cs-ab.ps1 stage did (PDBs left out unless --pdb).
+From an AIO folder: the whole folder (PDBs left out unless --pdb).
 """
 
 import datetime
@@ -160,7 +160,7 @@ def copy_map(files, dest):
 
 def pad(mod, count):
     # usvfs crashes the game when its file table grows while the game reads it, which a cold V1 shader cache
-    # does. Empty files make MO2 grow the table before the game starts (cs-ab.ps1 -Pad).
+    # does. Empty files make MO2 grow the table before the game starts.
     folder = Path(mod) / "_cs-ab-pad"
     folder.mkdir(parents=True, exist_ok=True)
     for i in range(1, count + 1):

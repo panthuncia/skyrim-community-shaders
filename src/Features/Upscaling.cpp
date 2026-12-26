@@ -582,8 +582,6 @@ void Upscaling::ApplyHardwareDefaults()
 			logger::info("[Upscaling] Hardware default: XeSS selected (Intel GPU detected via Streamline)");
 		}
 	}
-
-	// The hardware defaults leave Reflex's low-latency mode off. Streamline::Initialize still loads the feature, for frame generation.
 }
 
 Upscaling::FrameGenMethod Upscaling::GetFrameGenMethod() const

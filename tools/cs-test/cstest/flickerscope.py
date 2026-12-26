@@ -220,7 +220,7 @@ def _held_presents(event, held_role):
 
 
 def compare_watch(scope_dir, watch_dir, display, slack=2, pad_px=40):
-    """FlickerScope's events against the old flicker watch's (bursts/<name>/events.jsonl) of the same run.
+    """FlickerScope's events against the flicker watch's (bursts/<name>/events.jsonl) of the same run.
 
     Two events are the same when their held frames' presents come within slack of each other and their rects touch (pad_px of
     slack; a frame-level scope event covers the frame). Returns {"both", "scope_only", "watch_only"} lists of events.

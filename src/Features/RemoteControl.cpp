@@ -6,7 +6,7 @@
 // (src/Features/RemoteControl/DevBenchBridge.cpp), exposed over both MCP and REST. This feature is a read-only
 // panel: it reports whether devbench is present, what was registered, and the port
 // devbench bound, so users can confirm the integration without leaving the game. It also
-// hosts the Nsight Perf capture controls (Features/RemoteControl/NvPerf), which the devbench
+// hosts the GPU counter capture controls (Features/RemoteControl/GpuCounters), which the devbench
 // tool communityshaders.nvperf drives too.
 
 #include "Features/RemoteControl.h"
@@ -203,7 +203,7 @@ void RemoteControl::DrawDevBenchPanel()
 	Util::AddTooltip(AdvancedSettingsRenderer::GetDevelopmentConditionsTooltip());
 
 	ImGui::Separator();
-	ImGui::TextUnformatted(T("feature.remote_control.devbench.tools_header", "Tools exposed through devbench:"));
+	ImGui::TextUnformatted(T("feature.remote_control.devbench.tools_header", "Main tools exposed through devbench:"));
 	ImGui::BulletText("%s", T("feature.remote_control.devbench.tool_feature", "communityshaders.feature — list / get / set / reset / toggle features"));
 	ImGui::BulletText("%s", T("feature.remote_control.devbench.tool_inspect", "communityshaders.inspect — engine state and shader-cache status"));
 	ImGui::BulletText("%s", T("feature.remote_control.devbench.tool_shadercache", "communityshaders.shadercache — clear / delete the compiled cache"));

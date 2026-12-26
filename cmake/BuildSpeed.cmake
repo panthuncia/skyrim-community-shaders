@@ -6,7 +6,6 @@
 set_property(TARGET ${PROJECT_NAME} PROPERTY CXX_SCAN_FOR_MODULES OFF)
 
 # The render graph's heavy submodule headers join the precompiled header (include/PCHRenderGraph.h).
-# Kept out of include/PCH.h, which is upstream's.
 # With them in it, an edit to any of them rebuilds every object. Turn it off in a build directory used to change the
 # submodules' headers: only the files that include them rebuild, and everything else there compiles somewhat slower.
 option(SC_PCH_RENDER_GRAPH "Precompile the render graph's submodule headers" ON)
@@ -31,7 +30,7 @@ set(SC_UNITY_BATCH_SIZE
 
 # The trees batched, under src/. They are where header parsing dominates: nearly every one of
 # their files includes most of its tree's headers and OpenRenderGraph's. The rest of src/ costs
-# about a second of parsing per file, compiles one file per object, and stays close to upstream.
+# little parsing per file and compiles one file per object.
 set(SC_UNITY_DIRS
     "Features/DrawcallLimitFix;SceneRenderer;EnginePorts;RenderGraph"
 )

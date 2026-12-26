@@ -240,7 +240,7 @@ float4 EffectIndexedTexCoord(uint a_index)
 #	else
 #		if !defined(__spirv__)
 // DXIL refuses two blocks at one register, and FrameBuffer's PerFrame is b12 too (SPIR-V lets both read the frame's VS b12). Space 1
-// keeps it apart; DCLF's D3D12 builds read both as VS b12 (DrawcallLimitFix FrameSource, DxilReflection).
+// keeps it apart; DCLF's D3D12 builds read both as VS b12 (SceneRenderer FrameSource, SpirvReflection).
 cbuffer VS_PerFrame : register(b12, space1)
 #		else
 cbuffer VS_PerFrame : register(b12)
@@ -741,8 +741,8 @@ VS_OUTPUT main(VS_PARTICLE_INPUT particleInput)
 }
 #	elif defined(DCLF_PULLED_VERTICES) || defined(DCLF_PULLED) || defined(EFFECT_ORG)
 // Drawcall Limit Fix's device-generated draws (Lighting.hlsl's DCLF_PULLED_VERTICES main): the vertex's attributes loaded from the
-// geometry's buffers in the draw's push data, decoded as the engine's input layout for the draw's vertex layout has them
-// (VertexInput.cpp, BuildVertexElements), the input assembler's defaults where it lacks one.
+// geometry's buffers in the draw's push data, decoded as the engine's input layout for the draw's vertex layout has
+// them, the input assembler's defaults where it lacks one.
 // The attributes read here must match the mask the pipelines check the geometry's layout against (ShaderPrograms.cpp,
 // VertexAttributesOf: Effect's).
 VS_INPUT DCLFPulledInput(uint a_index, DCLFStream a_first, DCLFStream a_second)
@@ -945,25 +945,24 @@ static float AlphaTestRefRS = EffectDraw.AlphaTestRefRS;
 
 #	if defined(DCLF_BINDLESS)
 // Drawcall Limit Fix: the camera's planes are the frame's, in the frame lighting block every DCLF_BINDLESS draw's
-// pixel stage reads (Lighting.hlsl, DCLFFrameLighting; LightingConstants.h, SampleEffectCamera): x far, y near, z far - near, as SetupTechnique
+// pixel stage reads (Lighting.hlsl, DCLFFrameLighting; EffectFrame.cpp, SampleEffectCamera): x far, y near, z far - near, as SetupTechnique
 // writes CameraDataEffect.yz from the current camera (+0x160, +0x164). VPOSOffset and FilteringParam are not read.
 cbuffer DCLFFrameLighting : register(b13)
 {
 	uint4 DCLFViewBits : packoffset(c14);  // x: the view's bits (Lighting.hlsl's DCLFFrameLighting); 0 for the main view
 	float4 DCLFEffectCamera : packoffset(c17);
 	// The Lighting variant's DLightColor (SetupGeometry: the pass's light 0, the scene's sun light, its NiDirectionalLight +0x14c colour times
-	// its fade and the HDR multiplier): the frame's (LightingConstants.h, SampleEffectLight).
+	// its fade and the HDR multiplier): the frame's (EffectConstants.h, kEffectLightFrameRow).
 	float4 DCLFEffectDLightColor : packoffset(c18);
-	// Blood's AlphaTestRef.yz (SetupGeometry: the weapon blood's two globals, 0x1433dccf0 and 0x1433dccf4): the frame's (LightingConstants.h,
-	// SampleEffectBlood).
+	// Blood's AlphaTestRef.yz (SetupGeometry: the weapon blood's two globals, 0x1433dccf0 and 0x1433dccf4): the frame's (kEffectBloodFrameRow).
 	float4 DCLFEffectBlood : packoffset(c19);
 	// The Lighting variant's DLightColor for a kCloudLOD property: light 0 is then the scene's cloud light (FUN_1414fcf80: ShadowSceneNode
-	// +0x208), read as c18 is (LightingConstants.h, SampleEffectCloudLight). The object's shading row says which (MaterialData.w).
+	// +0x208), read as c18 is (kEffectCloudLightFrameRow). The object's shading row says which (MaterialData.w).
 	float4 DCLFEffectCloudLightColor : packoffset(c20);
 };
 static const float4 CameraDataEffect = DCLFEffectCamera;
-// The soft depth (Soft: SetupTechnique binds the depth copy, kPOST_ZPREPASS_COPY, to t3): the frame record's, by name (DrawPipelines.h,
-// kEffectSoftDepthRegister), so a material row does not hold a render target.
+// The soft depth (Soft: SetupTechnique binds the depth copy, kPOST_ZPREPASS_COPY, to t3): the frame record's, by name (EffectConstants.h,
+// kSoftDepthRegister), so a material row does not hold a render target.
 Texture2D<float4> DCLFEffectSoftDepth : register(t118);
 #	else
 // The pixel stage's constants, from the draw's latch (EffectOrgDraw).
@@ -1317,7 +1316,7 @@ PS_OUTPUT main(PS_INPUT input)
 	float depth = 1;
 #		if defined(SOFT)
 #			if defined(DCLF_BINDLESS)
-	// The material row holds softFalloffDepth itself (MaterialPortEffect.cpp): near * far / it, as SetupMaterial computes it on the CPU
+	// The material row holds softFalloffDepth itself (EffectMaterial.cpp): near * far / it, as SetupMaterial computes it on the CPU
 	// from the camera's planes (the same product and quotient).
 	depth = DCLFEffectSoftDepth.Load(int3(input.Position.xy, 0)).x;
 	const float softInfluence = (DCLFEffectCamera.x * DCLFEffectCamera.y) / LightingInfluence.y;

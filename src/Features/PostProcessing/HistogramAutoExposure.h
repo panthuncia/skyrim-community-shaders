@@ -47,7 +47,7 @@ struct HistogramAutoExposure : public PostProcessFeature
 	static_assert(offsetof(AutoExposureCB, ExposureTarget) == 36);
 
 	/**
-	 * @brief The constants, latched by the ORG path (Passes/HistogramAutoExposure.cpp).
+	 * @brief The constants, latched by the pass (Passes/HistogramAutoExposure.cpp).
 	 * @param a_reset Whether the adaptation starts over this frame (it then takes the measured value at once).
 	 */
 	AutoExposureCB Constants(bool a_reset) const;
@@ -67,10 +67,10 @@ struct HistogramAutoExposure : public PostProcessFeature
 	virtual void DrawDebugSection() override;
 	void DrawCameraExposureReadout();
 
-	// The histogram readout's values, from the ORG path's readbacks.
+	// The histogram readout's values, from the pass's readbacks.
 	std::array<uint32_t, 256> histogramData = {};
 	float adaptationValue = 0.f;
-	bool restartRequested = false;  // the ORG path takes it and restarts the adaptation
+	bool restartRequested = false;  // the pass takes it and restarts the adaptation
 	bool histogramReadbackRequested = false;
 	int64_t histogramReadbackRequestFrame = -1;
 	int64_t exposureReadbackRequestFrame = -1;

@@ -598,7 +598,7 @@ void ScreenshotFeature::ProcessCaptureRequest()
 	if (take) {
 		// Hotkeys and the button are handled after the UI draws, so the scene without it comes with a later frame: in SDR once the
 		// revision that makes its texture is adopted, with HDR and the menu open with the next composite. A frame that then has none,
-		// such as the main menu's, is shot as it is. Scripted captures (RequestCapture) keep the frame they were asked for.
+		// such as the main menu's, is shot as it is. Scripted captures (RequestCapture) are not held back for it.
 		auto& passes = ScreenshotPasses::Get();
 		bool defer = false;
 		if (captureOutputPath.empty() && !captureWaiting && passes.IsActive()) {

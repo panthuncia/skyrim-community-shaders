@@ -23,9 +23,8 @@ bool Upscaling::GetEffectiveReflex() const
 			// without it. Reflex's frame limiter works on this path.
 			return true;
 		case FrameGenMethod::kFSR:
-			// Off. FidelityFX's replacement swapchain owns present, and Reflex paces through the
-			// present it owns, so the limit it is handed cannot be applied, and low-latency mode does
-			// not improve this path's pacing.
+			// Off. FidelityFX's replacement swapchain owns the present, so low-latency mode does not
+			// improve this path's pacing. The frame limit still holds (GetRenderedFrameRateLimit).
 			return false;
 		default:
 			break;
@@ -86,9 +85,7 @@ int Upscaling::ResolveFrameRateDivisor(int a_saved, int a_refresh)
 {
 	// Single source of truth for "which divisor is actually in force", shared by the settings UI
 	// and GetFrameRateSettingLimit so the number on screen and the number the limiter uses cannot
-	// disagree. They did: a divisor saved against a faster display is not offered at a slower one,
-	// the UI fell back to its own default while the limiter kept honouring the stale value, and the
-	// menu ran at a fraction of the rate the setting claimed.
+	// disagree: a divisor saved against a faster display is not offered at a slower one.
 	if (a_saved <= 0)
 		return 0;  // unlocked
 	const std::vector<int> options = FrameRateDivisorOptions(a_refresh);
@@ -201,10 +198,9 @@ HRESULT Upscaling::PresentWithFrameGeneration(IDXGISwapChain* a_swapChain, UINT 
 		return a_present(a_swapChain, a_syncInterval, a_flags);
 	}
 
-	// DLSS-G requires a valid or passthrough tag for every present -- but only once it actually owns
-	// the present. Between selecting it and sl.dlss_g being loaded (a swapchain recreate apart), the
-	// tag call does nothing and says so. Treating that as a fault tore frame generation
-	// down on every enable.
+	// DLSS-G requires a valid or passthrough tag for every present, but only once it owns the
+	// present. Between selecting it and sl.dlss_g being loaded (a swapchain recreate apart), the tag
+	// call does nothing and says so, which is not a fault.
 	presentHasInputs.store(streamline->EnsureDLSSGPresentTag(), std::memory_order_release);
 	return a_present(a_swapChain, a_syncInterval, a_flags);
 }

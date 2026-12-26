@@ -297,7 +297,7 @@ struct RealRain : Feature
 	std::span<const float4> BuildDriftTable();
 	/** @brief How many times the near rain volume is drawn for DropDensity at the rain rate, the engine's own included. */
 	std::uint32_t GetDropCopies() const;
-	/** @brief Why refractive rain cannot be drawn, for the menus: the rendering mode, or the bundled texture's failure. Empty when it can. */
+	/** @brief Why refractive rain cannot be drawn, for the menus: the bundled texture's failure. Empty when it can. */
 	std::string UnavailableReason() const;
 	/** @brief True while Effects 11 is active and owns the [RAIN] settings. */
 	bool IsManagedByENB() const;

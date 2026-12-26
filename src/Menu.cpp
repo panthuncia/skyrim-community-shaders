@@ -679,8 +679,6 @@ bool Menu::LoadThemePreset(const std::string& themeName)
 			Util::IconLoader::PendingReload() = true;
 			pendingCursorReload = true;
 
-			// Apply background blur enabled state from theme
-
 			logger::info("Applied theme preset: {}", themeName);
 			return true;
 		} catch (const std::exception& e) {

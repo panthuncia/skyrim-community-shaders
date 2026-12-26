@@ -126,7 +126,7 @@ struct DoF : public PostProcessFeature
 	/** @brief a_frame's gather sample table: the custom shape's or the procedural one. */
 	const std::array<BokehResources::ShapeSample, BokehResources::GATHER_SAMPLE_COUNT>& BokehSamples(const Frame& a_frame) const;
 
-	// The procedural table as last built: the ORG path reads it from the CPU.
+	// The procedural table as last built.
 	std::array<BokehResources::ShapeSample, BokehResources::GATHER_SAMPLE_COUNT> proceduralSamples{};
 
 	float debugDistance = 0.0f;

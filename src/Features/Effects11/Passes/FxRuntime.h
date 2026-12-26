@@ -30,7 +30,7 @@ namespace RenderGraph::Engine
 * without it, or no chain runs without enbeffect.fx, and GraphSkips lists it. Any other plan or build failure is fatal.
 * A frame without a held plan (no stage holds the chain, or it lags behind a
 * revision) draws the game's own tonemap, logged. A reload after the plan runs the plan's last values.
-* Render thread, except the program builds. Free of ORG/Vulkan includes.
+* Render thread, except the program builds.
 */
 class FxRuntime : public RenderGraph::Port<FxRuntime>
 {

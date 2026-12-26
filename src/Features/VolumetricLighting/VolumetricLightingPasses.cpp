@@ -83,9 +83,8 @@ namespace
 	constexpr std::uint32_t kVolumetricTarget = RenderTarget::kIMAGESPACE_VOLUMETRIC_LIGHTING;
 	constexpr std::uint32_t kPreviousTarget = RenderTarget::kIMAGESPACE_VOLUMETRIC_LIGHTING_PREVIOUS;
 	constexpr std::uint32_t kSwapTarget = RenderTarget::kIMAGESPACE_VOLUMETRIC_LIGHTING_COPY;
-	/** @brief Output 0 is kIMAGESPACE_VOLUMETRIC_LIGHTING. The apply reads the other one. */
 
-	// Gate entries: noise, generate, the apply into either output, the blurs by output, then the depth copy.
+	// Gate entries: noise, generate, the apply into either output (0 is kVolumetricTarget), the blurs by output, then the depth copy.
 	constexpr std::uint32_t kNoiseEntry = 0;
 	constexpr std::uint32_t kGenerateEntry = 1;
 	constexpr std::uint32_t ApplyEntry(std::uint32_t a_output) { return 2 + a_output; }

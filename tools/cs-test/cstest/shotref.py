@@ -28,10 +28,8 @@ from .collect import shots_in
 CELLS_X, CELLS_Y = 96, 54  # 20x20 pixel cells at 1920x1080
 TILES_X, TILES_Y = 16, 9  # each tile is 6x6 cells
 
-# Calibrated, in lightness, on 741 pairs of good shots of one config (combat, camera
-# turns, NPCs, eye adaptation) and 525 pairs of a good shot and a quarter-frame one. No bad pair passes. 11 good pairs
-# fail, all between builds that really differ (a darker stats menu, Whiterun's exposure after a coc); the worst same-scene
-# pair has 22 wrong tiles, the best bad pair 45.
+# In lightness. Calibrated on pairs of good shots of one config (combat, camera turns, NPCs, eye adaptation), whose worst
+# pair has 22 wrong tiles, and on pairs of a good shot and a quarter-frame one, whose best has 45.
 TILE_MEAN_OFF = 56.0  # a tile whose mean moved more than this is wrong ("dark" or "bright")
 DETAIL_MIN = 4.0  # detail below this is flat: wrong when the other side has DETAIL_RATIO times this and times its detail
 DETAIL_RATIO = 2.5

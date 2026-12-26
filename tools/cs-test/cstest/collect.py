@@ -1,7 +1,7 @@
 """Collecting a run's files with bounded sizes, and reading its log once for error kinds.
 
-A lost device once flooded the log to 12 GB, and copying it hung the old harness. Logs are copied in
-chunks, and only their first and last 64 MB when they are bigger.
+A lost device can flood the log to many GB. Logs are copied in chunks, and only their first and last
+64 MB when they are bigger.
 """
 
 import json
@@ -269,7 +269,7 @@ def collect(skse, run_dir, start_ts, game_dir=None, log=print):
                 except OSError as error:
                     log(f"Could not collect {name}: {error}")
                 break
-    # The old DCLF shot command writes to <SKSE>\dclf-shots; the new runner writes to <run_dir>\shots.
+    # Without a run folder the game writes its shots to <SKSE>\dclf-shots.
     legacy = skse / "dclf-shots"
     if legacy.exists():
         for shot in legacy.iterdir():

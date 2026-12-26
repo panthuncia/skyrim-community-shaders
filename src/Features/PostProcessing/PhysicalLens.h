@@ -98,12 +98,12 @@ struct PhysicalLens : PostProcessFeature
 	/// The current lens model's ghost paths, MaxPaths entries. The version changes with every new model.
 	const std::vector<PhysicalLensOptics::GhostPath>& GhostPaths() const { return ghostPaths; }
 	std::uint64_t GhostPathsVersion() const { return ghostPathsVersion; }
-	/// For the settings readout. The ORG path resolves the focus.
+	/// For the settings readout. The pass resolves the focus.
 	void SetResolvedFocus(float metres) { resolvedFocusM = metres; }
 	// C4324: the aligned diffraction block pads the struct.
 #pragma warning(push)
 #pragma warning(disable: 4324)
-	/// What the ORG Composite reads this frame, set by the ORG effect's commit before Composite's.
+	/// What Composite reads this frame, set by this effect's commit before Composite's.
 	struct CompositeReads
 	{
 		bool cameraMap = false, flare = false;
@@ -135,7 +135,7 @@ private:
 	PhysicalLensImaging::Model cachedImagingModel{}, cachedCameraInfinity{};
 	double projectionFocal = 0;
 	unsigned cachedPathCount = 0;
-	// The lens model's ghost paths, uploaded by the ORG path when their version changes.
+	// The lens model's ghost paths, uploaded by the pass when their version changes.
 	std::vector<PhysicalLensOptics::GhostPath> ghostPaths;
 	std::uint64_t ghostPathsVersion = 0;
 };

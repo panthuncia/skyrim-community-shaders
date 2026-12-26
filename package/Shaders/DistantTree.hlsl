@@ -18,7 +18,7 @@
 #	undef IBL
 #endif
 
-// Drawcall Limit Fix's tree LOD draws (dclf-architecture.md, "Tree LOD: the draws"; Scene/TreeLod.h): one non-indexed instanced draw
+// Drawcall Limit Fix's tree LOD draws (dclf-architecture.md, "Tree LOD: the draws"; TreeLodTables.h): one non-indexed instanced draw
 // per pass, whose instances are the culled list's records. The vertex stage fetches its record, its shape's row, its mesh's
 // index and vertex through the buffer view refs in the draw row; the pixel stages take the texture, the sampler and the
 // alpha reference from it. The draw's push data (DrawPipelines.h, kDrawPushBinding) holds the draw row's ref, and whether

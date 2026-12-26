@@ -500,7 +500,7 @@ VS_INPUT ParticlePullVertex(uint a_vertexID)
 	DCLFStream second = { DeviceRef(0, 0), 0u };
 	DCLFStreamsAt(index, first, second);
 	input.Position = DCLFPullPosition(first, second);
-	// TEXCOORD0 is R16G16 (the input assembler gives z 0 and w 1), TEXCOORD1 R16G16B16A16 (VertexInput.cpp, BuildVertexElements).
+	// TEXCOORD0 is R16G16 (the input assembler gives z 0 and w 1), TEXCOORD1 R16G16B16A16.
 	input.TexCoord0 = float4(DCLFPullHalf2(1, first, second), 0, 1);
 	input.TexCoord1 = DCLFPullHalf4(2, first, second);
 	return input;

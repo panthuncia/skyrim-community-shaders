@@ -146,9 +146,8 @@ jobs:
                   [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_BASE64))
                   "CS_SIGN_PFX=$pfx" | Out-File -FilePath $env:GITHUB_ENV -Append
 
-            # The Nsight Aftermath SDK is not redistributable, so runners do not have it and the
-            # AFTERMATH option (on by default for local builds) has to be turned off here. GPU crash
-            # dumps are a developer aid; CI only needs the build to be exercised without them.
+            # The runners have no Nsight Aftermath SDK, so its option (on by default for local builds)
+            # is off here.
             - name: Build using run-cmake
               uses: lukka/run-cmake@v10
               with:

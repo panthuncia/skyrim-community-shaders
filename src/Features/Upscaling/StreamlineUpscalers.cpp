@@ -68,7 +68,7 @@ namespace StreamlineDetail
 		const auto& posAdj = Snapshot::FrameCamera::Main().GetCameraPosAdjust();
 		const auto& prevPosAdj = Snapshot::FrameCamera::Main().GetCameraPreviousPosAdjust();
 		Matrix camDelta = Matrix::CreateTranslation(posAdj.x - prevPosAdj.x, posAdj.y - prevPosAdj.y, posAdj.z - prevPosAdj.z);
-		// A camera cut or load (State::RequestHistoryReset, upstream #2354) resets the history.
+		// A camera cut or load (State::RequestHistoryReset) resets the history.
 		a_consts.reset = globals::state->ShouldResetHistory() ? sl::Boolean::eTrue : sl::Boolean::eFalse;
 		Matrix clipToPrevClip = curVP.Invert() * camDelta * prevVP;
 		Matrix prevClipToClip = clipToPrevClip.Invert();

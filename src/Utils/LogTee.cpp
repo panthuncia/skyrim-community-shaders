@@ -12,7 +12,7 @@ namespace Util::LogTee
 		std::shared_ptr<spdlog::sinks::dist_sink_mt> tee;
 
 		/**
-		 * @brief The guard in front of the log file's sinks. A lost device once logged one line per frame until the log reached 12 GB.
+		 * @brief The guard in front of the log file's sinks. A lost device can log a line every frame.
 		 * - The same line more than kRepeatsPerSecond times in a second: the rest of that second is counted, then logged as one line.
 		 * - Past kCapBytes only warnings and errors are written; past kHardCapBytes nothing is, after a final note.
 		 */

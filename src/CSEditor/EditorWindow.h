@@ -215,8 +215,8 @@ public:
 	void Draw();
 
 	/**
-	 * @brief What the menu reads of the game's clock, sky and the player's cell: the game thread publishes it at each main tick
-	 * (GameTick), so the ImGui frame never reads them itself. The forms it points at live as long as the game's data.
+	 * @brief The game's clock, sky and the player's cell for the menu, which the game thread publishes at each main tick
+	 * (InstallGameTick). The forms it points at live as long as the game's data.
 	 */
 	struct GameView
 	{
@@ -240,7 +240,7 @@ public:
 	/** @brief Any thread. The game view as the last main tick published it. */
 	static GameView PublishedGameView();
 
-	/** @brief Main thread, at plugin load: runs GameTick at every main tick. */
+	/** @brief Main thread, at plugin load: keeps the weather lock and publishes the game view at every main tick. */
 	static void InstallGameTick();
 
 	/**
@@ -291,7 +291,7 @@ public:
 
 	/**
 	 * @brief Game thread. Repair the locked weather if the engine changed it or queued an override release, outside interiors
-	 * only (an interior keeps its cell's weather). GameTick calls it.
+	 * only (an interior keeps its cell's weather). At every main tick.
 	 */
 	static void MaintainWeatherLock();
 

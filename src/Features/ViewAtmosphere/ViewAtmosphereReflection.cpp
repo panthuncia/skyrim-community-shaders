@@ -75,7 +75,7 @@ namespace
 	constexpr std::uint32_t kSkyWords = kCommonWords + 1;
 	constexpr std::uint32_t kMediumWords = kCommonWords + 2;
 
-	// The medium's size and groups, as RenderReflection makes and dispatches it: two angular rays a group.
+	// The medium's size and groups: two angular rays a group.
 	constexpr UINT kMediumSize = 32;
 	constexpr std::array<std::uint32_t, 3> kMediumGroups{ kMediumSize / 2, kMediumSize, 1 };
 
@@ -103,7 +103,7 @@ namespace
 		return globals::features::physicalSky.VolumetricCloudsEnabled() && VolumetricCloudsPasses::OutputsWritten();
 	}
 
-	/** @brief The flags RenderReflection computes, from what the registration binds and this frame's state. */
+	/** @brief The medium's flags, from what the registration binds and this frame's state. */
 	ViewAtmosphere::ReflectionFlags FlagsOf(const ReflectionInputs& a_inputs)
 	{
 		ViewAtmosphere::ReflectionFlags flags;
@@ -142,7 +142,7 @@ namespace
 struct ViewAtmosphereReflection::Impl
 {
 	RenderGraph::Programs::Fixed<ComputeProgram> skyProgram, mediumProgram;
-	// RenderReflection's sampler: linear, wrapping in azimuth.
+	// Linear, wrapping in azimuth.
 	org::OwnedDescriptorBinding sampler;
 	std::shared_ptr<RenderGraph::RunGate> gate;
 	std::shared_ptr<org::LatchBlock> latch;
@@ -284,7 +284,7 @@ struct ViewAtmosphereReflection::Impl
 		const std::vector<Bind> tail{ a_inputs.probes ? Bind::Published(SkylightingPasses::kProbeArrayId) : null(Null::Texture3D),
 			a_inputs.terrain ? Bind::Published(TerrainShadowsPasses::kShadowHeightId) : null(Null::Texture2D),
 			a_inputs.cloudLayer.empty() ? null(Null::TextureCube) : Bind::Published(a_inputs.cloudLayer, static_cast<std::uint32_t>(org::SRVViewType::TextureCube)) };
-		// The sky SH pass reads neither the transport nor a sky SH, as RenderReflection binds them null.
+		// The sky SH pass reads neither the transport nor a sky SH.
 		auto skyBindings = common(null(Null::Texture3D), null(Null::Texture3D));
 		skyBindings.insert(skyBindings.end(), { null(Null::Texture2D), environment, null(Null::Texture2D) });
 		skyBindings.insert(skyBindings.end(), tail.begin(), tail.end());
@@ -304,7 +304,7 @@ struct ViewAtmosphereReflection::Impl
 		builder.Add(AnchorPasses::ClearOf("sky-sh.clear", *skySH, {}, kClearEntry));
 		builder.Add(AnchorPasses::Dispatch{ .name = "sky-sh", .program = skyProgram.Get(), .bindings = std::move(skyBindings), .gate = kSkyEntry });
 		builder.Add(AnchorPasses::Dispatch{ .name = "medium", .program = mediumProgram.Get(), .bindings = std::move(mediumBindings), .gate = kMediumEntry });
-		// The next run's history. RenderReflection ping-pongs its pair instead; the readers here keep one id.
+		// The next run's history: a copy, not a swapped pair, so the readers keep one id.
 		const auto keep = [&](std::string a_name, const GraphResources::Texture3D& a_from, const GraphResources::Texture3D& a_to) {
 			builder.Add(AnchorPasses::Copy{ .name = std::move(a_name),
 				.source = AnchorPasses::TextureOf(a_from),
@@ -374,11 +374,11 @@ ViewAtmosphereReflection::~ViewAtmosphereReflection() = default;
 
 void ViewAtmosphereReflection::Setup()
 {
-	// The medium needs Physical Sky's LUTs, as RenderReflection does.
+	// The medium needs Physical Sky's LUTs.
 	if (!globals::features::physicalSky.loaded || !BeginSetup())
 		return;
 	auto state = std::make_shared<Impl>();
-	// The defines RenderReflection compiles with. Whether a feature is loaded is fixed for the session.
+	// Whether a feature is loaded is fixed for the session.
 	std::vector<std::pair<std::wstring, std::wstring>> defines{ { L"PHYSICAL_SKY", L"" } };
 	if (globals::features::exponentialHeightFog.loaded)
 		defines.emplace_back(L"EXP_HEIGHT_FOG", L"");

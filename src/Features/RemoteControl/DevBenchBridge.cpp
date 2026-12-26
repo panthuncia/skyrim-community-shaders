@@ -5,8 +5,7 @@
 // otherwise this file compiles to an empty Install(). Inert at runtime when no
 // devbench plugin is present (GetDevBenchInterface001() returns null).
 //
-// The communityshaders.* tools below expose Community Shaders' graphics-feature, inspect,
-// capture, nvperf, shadercache, settings and dev-flag operations through the single devbench
+// The communityshaders.* tools below (Install registers them) are reached through the single devbench
 // host over both MCP and REST. Each is namespaced to avoid collisions in devbench's
 // shared registry; the action / kind / inputSchema shapes are stable so clients can
 // rely on them.

@@ -15,7 +15,7 @@
 class GrassMeshLibrary
 {
 public:
-	/** @brief Stops mesh loading before cached resources and their locks are destroyed. */
+	/** @brief Leaves the loader's lane, which lives for the process. */
 	~GrassMeshLibrary();
 
 	/** @brief Identifies the distance band served by an LOD mesh. */

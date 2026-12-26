@@ -5,8 +5,7 @@
 // everywhere: parsing them once per build instead of once per file is most of their compile time.
 //
 // Rules: only headers that change rarely (an edit here rebuilds every file), and none that include
-// Vulkan's headers. volk must come first in a file that uses it and it hides Vulkan's exported
-// functions, which a few files call (Features/Upscaling). So no rhi_interop_vulkan.h or volk.h here.
+// Vulkan's headers: volk must come first in a file that uses it. So no rhi_interop_vulkan.h or volk.h here.
 
 #include <rhi.h>
 #include <rhi_helpers.h>

@@ -20,7 +20,7 @@ world-ready  console tai
 +1           [wait=elapsed wait_s=4] shot aerial-north
 +1           console player.setangle z 180
 +1           [wait=elapsed wait_s=4] shot aerial-south
-# North again: the first look may come before D3D11 has read the LOD land's records, and then shows the LOD mesh's own texture.
+# North again: the first look may come before the LOD land's records are read, and then shows the LOD mesh's own texture.
 +1           console player.setangle z 0
 +1           [wait=elapsed wait_s=4] shot aerial-north-2
 +1           console tcl

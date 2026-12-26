@@ -289,7 +289,7 @@ bool WaterCache::GenerateCaches(bool a_atStart)
 	buildProgress.Start(static_cast<uint32_t>(worldSpaces.size()));
 	async.running.store(true);
 	async.remaining.store(1, std::memory_order_relaxed);
-	// Published before the monitor starts so it cannot overwrite the monitor's own loading step
+	// Set before the jobs start: the last one goes on to load the caches, which is a step of its own.
 	LoadWatchdog::SetStep("building worldspace caches", "the worldspace with a 'Building disk cache' line but no 'Cache generated' line is stuck; check the plugins that edit it");
 
 	// Each world space is a job. The game's start waits for them, so they take every worker there. In play they stay on the blocking
