@@ -1480,8 +1480,6 @@ namespace SceneRenderer
 		void ReleaseMain(const PipelineKey& a_key);
 		/** @brief Takes an admitted pipeline out of the main set and frees its index for the next. */
 		void ReleaseIndex(std::uint32_t a_index);
-		/** @brief Whether only the scene's keys stay built. Off with CS_DCLF_PIPELINE_RESIDENCY=0: every build stays for the session. */
-		static bool SceneResidency();
 		/** @brief The main set's pipelines resident in the lane now. */
 		std::uint32_t ResidentMain() const;
 		void TryRequestShadow(const ShadowPipelineKey& a_key);

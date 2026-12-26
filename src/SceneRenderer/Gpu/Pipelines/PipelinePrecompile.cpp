@@ -1005,12 +1005,6 @@ namespace SceneRenderer
 		p.rebuild = std::move(waiting);
 	}
 
-	bool DrawPipelines::Impl::SceneResidency()
-	{
-		static const bool on = ::Switches::Value("CS_DCLF_PIPELINE_RESIDENCY") != "0";
-		return on;
-	}
-
 	bool DrawPipelines::Impl::StartupOnly(const PipelineKey& a_key) const
 	{
 		return !lane.used.contains(a_key) && !lane.warming.contains(a_key);

@@ -124,7 +124,6 @@ namespace DCLF::Features::TreeWind
 	static_assert(sizeof(TreeWindFrameRow) == 64);
 
 	Api::Feature Feature();
-	bool ListAll();
 	void RegisterTables(Api::InstallContext& a_context);
 	/** @brief The component's registration. */
 	Api::CoordinatorComponentId ComponentId();

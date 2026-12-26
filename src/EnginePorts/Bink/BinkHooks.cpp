@@ -3,21 +3,16 @@
 #include "Snapshot/EngineReads.h"
 
 #include "Features/HDRDisplay.h"
-#include "Features/ScreenshotFeature.h"
 #include "Globals.h"
 #include "EnginePorts/Bink/BinkGraph.h"
 #include "EnginePorts/LoadingScreen/LoadingScreen.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/FrameAnchors.h"
-#include "Utils/Switches.h"
 #include "Utils/Logging.h"
 
 #include <algorithm>
-#include <charconv>
-#include <filesystem>
 #include <mutex>
-#include <set>
 #include <source_location>
 #include <string>
 #include <unordered_map>
@@ -33,7 +28,6 @@ namespace RenderGraph::Engine::Bink
 
 		// BSMoviePlayer is 0x30 bytes.
 		constexpr std::size_t kPlayerTiles = 0x08;
-		constexpr std::size_t kPlayerFrames = 0x10;
 		constexpr std::size_t kPlayerMode = 0x24;
 		// Mode 1 is the blocking play loop, whose ticks present themselves. Mode 2 is ticked only by MoviePlayer::TickInFrame
 		// (SE 87920, AE 90293), which nothing calls in SE 1.5.97 or AE 1.6.1170, so every tick is mode 1.
@@ -155,37 +149,6 @@ namespace RenderGraph::Engine::Bink
 		};
 
 		thread_local Tick* t_tick = nullptr;
-
-		/** @brief Diagnostic. Decoded frames whose Present is saved as dclf-shots/bink-<n>.png. */
-		const std::set<std::uint32_t>& ShotFrames()
-		{
-			static const std::set<std::uint32_t> frames = [] {
-				std::set<std::uint32_t> result;
-				for (const auto& item : Switches::List("CS_ORG_BINK_SHOT")) {
-					std::uint32_t frame = 0;
-					if (const auto [end, error] = std::from_chars(item.data(), item.data() + item.size(), frame); error == std::errc{} && end == item.data() + item.size())
-						result.insert(frame);
-					else
-						logger::warn("[ORG] Bink: CS_ORG_BINK_SHOT lists {}, which is not a frame number", item);
-				}
-				return result;
-			}();
-			return frames;
-		}
-
-		void RequestShot(std::uintptr_t a_player, bool a_graph)
-		{
-			const auto& frames = ShotFrames();
-			if (frames.empty() || !a_player || !FrameAnchors::IsRenderOwner())
-				return;
-			static std::set<std::uint32_t> taken;
-			const auto frame = Read<std::uint32_t>(reinterpret_cast<const void*>(a_player), kPlayerFrames);
-			if (!frames.contains(frame) || !taken.insert(frame).second)
-				return;
-			const auto dir = logger::log_directory().value_or(std::filesystem::path{}) / "dclf-shots";
-			logger::info("[ORG] Bink: capturing decoded frame {} ({}) as bink-{}.png", frame, a_graph ? "render graph" : "engine", frame);
-			globals::features::screenshotFeature.RequestCapture(dir / fmt::format("bink-{}.png", frame));
-		}
 
 		/** @brief A tick the graph has no place for. A tap error, and nothing draws its tiles. */
 		void RefuseBinkTick(std::string_view a_why, const std::source_location& a_where = std::source_location::current())
@@ -317,7 +280,6 @@ namespace RenderGraph::Engine::Bink
 						hdr.PrepareMovieDraw();
 					graph = Graph::Queue(tick->movie);
 				}
-				RequestShot(tick ? tick->player : 0, graph);
 				if (graph) {
 					GraphDrew(a_set);
 					return;

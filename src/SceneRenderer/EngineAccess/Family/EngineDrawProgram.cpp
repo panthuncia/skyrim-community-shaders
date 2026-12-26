@@ -15,7 +15,6 @@
 #include "ShaderCache.h"
 #include "Utils/Logging.h"
 #include "Utils/SharedShaderStore.h"
-#include "Utils/Switches.h"
 
 #include <algorithm>
 #include <atomic>
@@ -721,12 +720,6 @@ namespace SceneRenderer::Family
 	{
 		if (!ProgramsDetail::Available())
 			return;
-		// A test switch for a cold shader store's first run. The manifest is still read and saved, so it keeps its keys.
-		static const bool prebuild = ::Switches::Value("CS_DCLF_PROGRAM_MANIFEST") != "0";
-		if (!prebuild) {
-			logger::info("[DCLF] {}: the manifest's programs are not queued (CS_DCLF_PROGRAM_MANIFEST=0); each builds at its first draw", impl->family);
-			return;
-		}
 		const auto keys = Manifest::Get().Of(impl->tag);
 		std::size_t queued = 0, refused = 0, dropped = 0;
 		// A manifest written by an older build can list a descriptor the family no longer builds: neither stage asks for it now.

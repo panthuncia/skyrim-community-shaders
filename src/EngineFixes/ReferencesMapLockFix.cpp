@@ -1,6 +1,5 @@
 #include "ReferencesMapLockFix.h"
 
-#include "Utils/Switches.h"
 #include "Utils/VersionedRelocation.h"
 
 namespace
@@ -162,10 +161,6 @@ void ReferencesMapLockFix::Install()
 {
 	if (REL::Module::IsVR()) {
 		logger::info("[Engine Fixes] {} not applied: no verified VR addresses", GetName());
-		return;
-	}
-	if (Switches::Off("CS_REFERENCES_MAP_LOCK")) {
-		logger::info("[Engine Fixes] {} off (CS_REFERENCES_MAP_LOCK=0)", GetName());
 		return;
 	}
 

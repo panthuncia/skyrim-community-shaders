@@ -51,9 +51,6 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 		std::uint64_t syncs = 0, takenOff = 0, putBack = 0, takenOffAgain = 0;
 		std::uint64_t treeLoops = 0, treesIn = 0, treesOut = 0, noMultiBound = 0;
 		std::array<std::uint64_t, 3> replaced{};
-		std::uint64_t wideIn = 0, wideOut = 0, wideNoVerdict = 0, wideNoMultiBound = 0;
-		std::array<std::uint64_t, 3> wideReplaced{};
-		std::uint64_t drySame = 0, dryInOut = 0, dryOutIn = 0, dryStale = 0;
 	};
 	Counters Take();
 }

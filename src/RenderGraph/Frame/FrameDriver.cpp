@@ -423,14 +423,8 @@ namespace RenderGraph::Frame::Driver
 				if (fields.declared && fields.graph && !state.tapped[s])
 					NoteTapError(TapError::Missing, static_cast<SegmentId>(s), "the segment's end tap");
 			}
-		// CS_ORG_TAP_ERROR_TEST=<frame>: one tap error at the first Begin from that frame on, to test the error policy and the
-		// menu's warning. Fatal unless CS_ORG_MISMATCH_FATAL=0 or a release build.
-		static const std::uint64_t s_testErrorFrame = Switches::Number("CS_ORG_TAP_ERROR_TEST", 0);
-		static bool s_testErrorDone = false;
 		// The frame clock already moved, so this reads the frame Begin starts.
 		const auto clock = FrameClock::Read();
-		if (s_testErrorFrame && clock.beginFrame >= s_testErrorFrame && !std::exchange(s_testErrorDone, true))
-			NoteTapError(TapError::Refused, SegmentId::Count, "CS_ORG_TAP_ERROR_TEST asked for one");
 		Description next{};
 		next.frame = clock.beginFrame;
 		next.slot = clock.slot;

@@ -234,7 +234,7 @@ namespace SceneRenderer
 		if (l.entries.contains(a_key))
 			return;  // requested, or failed for good
 		// A key parked before its last scene user left is not built for nobody. The next scene use asks again.
-		if (!l.used.contains(a_key) && !precompile.main.contains(a_key) && !l.warming.contains(a_key) && SceneResidency()) {
+		if (!l.used.contains(a_key) && !precompile.main.contains(a_key) && !l.warming.contains(a_key)) {
 			l.asked.erase(a_key);
 			return;
 		}
@@ -431,7 +431,7 @@ namespace SceneRenderer
 			l.warming.erase(key);
 			// No object in the scene uses it: its build warmed the driver's caches, and the pipeline goes. No GPU work ever saw it,
 			// so it is destroyed here. A scene that asks for it later builds it again from those caches.
-			if (!l.used.contains(key) && SceneResidency()) {
+			if (!l.used.contains(key)) {
 				if (precompile.main.erase(key))
 					precompile.built.fetch_add(1, std::memory_order_relaxed);
 				l.entries.erase(found);
@@ -535,8 +535,7 @@ namespace SceneRenderer
 		l.used = std::move(next);
 		for (const auto& key : left) {
 			l.usedSince.erase(key);
-			if (SceneResidency())
-				ReleaseMain(key);
+			ReleaseMain(key);
 		}
 		const auto now = std::chrono::steady_clock::now();
 		// Each key once while the scene uses it. A key the startup step asked for is in already; if the expander made it, play asking
