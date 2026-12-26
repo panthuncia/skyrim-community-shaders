@@ -319,8 +319,11 @@ namespace RenderGraph::Engine::Native
 		bool CreateBasicRhiDevice(IDXGIAdapter* a_adapter, std::shared_ptr<rhi::DevicePtr>& a_out, std::string& a_reason)
 		{
 			static rhi::DeviceCreateInfo::StreamlineHost streamlineHost{};
-			if (DXGI_ADAPTER_DESC described{}; a_adapter && SUCCEEDED(a_adapter->GetDesc(&described)))
-				g_adapterLuid = (static_cast<uint64_t>(static_cast<uint32_t>(described.AdapterLuid.HighPart)) << 32) | described.AdapterLuid.LowPart;
+			// The adapter the game's INI picked, at RendererData +0x00.
+			DXGI_ADAPTER_DESC adapter{};
+			const bool described = a_adapter && SUCCEEDED(a_adapter->GetDesc(&adapter));
+			if (described)
+				g_adapterLuid = (static_cast<uint64_t>(static_cast<uint32_t>(adapter.AdapterLuid.HighPart)) << 32) | adapter.AdapterLuid.LowPart;
 			// D3D12 too: Streamline's hardware check makes a Vulkan instance.
 			Util::VulkanLayers::SkipBlockedRtssLayer();
 			// After the adapter's LUID: DLSS-G loads only when this adapter has the hardware.
@@ -335,9 +338,7 @@ namespace RenderGraph::Engine::Native
 				// Pass names for RGP through AMD's driver extension. The AMD GPU capture's profile mode sets the switch.
 				options.debugLabels = Switches::On("CS_ORG_NATIVE_DEBUG_LABELS");
 				options.framesInFlight = RenderGraphRuntime::kGameFramesInFlight;
-				DXGI_ADAPTER_DESC adapter{};
-				if (a_adapter && SUCCEEDED(a_adapter->GetDesc(&adapter)))
-					options.adapterLuid = (static_cast<uint64_t>(static_cast<uint32_t>(adapter.AdapterLuid.HighPart)) << 32) | adapter.AdapterLuid.LowPart;
+				options.adapterLuid = g_adapterLuid;
 				options.streamlineHost = streamline ? &streamlineHost : nullptr;
 				if (!Engine::CreateD3D12Device(options, a_out, a_reason))
 					return false;
@@ -382,12 +383,8 @@ namespace RenderGraph::Engine::Native
 			ci.vulkanCreateHooks = &hooks;
 			const auto pipelineCache = PipelineCache::PathFor(rhi::Backend::Vulkan);
 			ci.pipelineCachePath = pipelineCache.empty() ? nullptr : pipelineCache.c_str();
-			// Use the adapter the game's INI picked, at RendererData +0x00.
-			DXGI_ADAPTER_DESC adapter{};
-			if (a_adapter && SUCCEEDED(a_adapter->GetDesc(&adapter))) {
-				ci.adapterLuid = (static_cast<uint64_t>(static_cast<uint32_t>(adapter.AdapterLuid.HighPart)) << 32) | adapter.AdapterLuid.LowPart;
-				ci.requireAdapterLuid = true;
-			}
+			ci.adapterLuid = g_adapterLuid;
+			ci.requireAdapterLuid = described;
 			InstallGraphSwitches();
 			a_out = std::make_shared<rhi::DevicePtr>();
 			ci.streamlineHost = streamline ? &streamlineHost : nullptr;

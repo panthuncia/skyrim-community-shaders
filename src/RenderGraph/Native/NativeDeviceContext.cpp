@@ -914,18 +914,6 @@ namespace RenderGraph::Engine::Native
 			return first;
 		}
 
-		struct GraphWaits
-		{
-			std::atomic<uint64_t> count{ 0 };
-			std::atomic<uint64_t> microseconds{ 0 };
-		};
-
-		GraphWaits& GetGraphWaits()
-		{
-			static GraphWaits waits;
-			return waits;
-		}
-
 		/**
 		 * @brief Before the CPU touches a buffer the graph imported, waits for graph work up to the last sealed frame boundary.
 		 * A mid-frame wait must name only sealed work, since later work of the frame may be queued behind this thread.
@@ -946,14 +934,10 @@ namespace RenderGraph::Engine::Native
 			const auto start = std::chrono::steady_clock::now();
 			if (!sealed.Wait())
 				return DXGI_ERROR_DEVICE_REMOVED;
-			const auto us = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
-			auto& waits = GetGraphWaits();
-			const uint64_t count = waits.count.fetch_add(1, std::memory_order_relaxed) + 1;
-			const uint64_t total = waits.microseconds.fetch_add(us, std::memory_order_relaxed) + us;
-			// Log the first few, then at powers of two.
-			if (count <= 8 || std::has_single_bit(count))
-				logger::info("[ORG native] CPU access waited {:.3f} ms for graph readers of a buffer (bind {:#x}, usage {}, {} bytes); {} waits so far, {:.1f} ms in all",
-					us / 1000.0, a_record.bindFlags, static_cast<uint32_t>(a_record.d3dUsage), a_record.size, count, total / 1000.0);
+			static std::atomic_flag logged;
+			if (!logged.test_and_set())
+				logger::warn("[ORG native] CPU access to \"{}\" ({} bytes) waited {:.3f} ms for its graph readers (logged once)", a_record.name, a_record.size,
+					std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 			return S_OK;
 		}
 
@@ -1705,13 +1689,6 @@ namespace RenderGraph::Engine::Native
 			if (Skeleton::Sites::TakeContextCopy(a_destination, a_source)) {
 				MarkWritten(*destination);
 				return;
-			}
-			// Diagnostic for a main depth copy the skeleton did not take. Logged once.
-			if (destination->name == "Engine::Depth::kPOST_ZPREPASS_COPY") {
-				static std::atomic_flag loggedDepthCopy;
-				if (!loggedDepthCopy.test_and_set())
-					logger::warn("[ORG native] the main depth's copy reached the native context untaken (in a run: {}; destination {}, source {})", FrameAnchors::InRun(),
-						static_cast<const void*>(a_destination), static_cast<const void*>(a_source));
 			}
 			bool recorded = false, routed = false;
 			CopyRhi("copy " + source->name + " to " + destination->name, destination, source, true, 0, 0, 0, 0, 0, nullptr, recorded, &routed);
