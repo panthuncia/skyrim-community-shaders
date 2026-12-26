@@ -216,7 +216,8 @@ namespace RenderGraph::Engine::Tripwire
 
 #define TW_SLOT_ENUM(Ret, Name, Params, Args, Fail) Name,
 #define TW_SLOT_NAME(Ret, Name, Params, Args, Fail) #Name,
-// Recorded as Enter decides, forwarded when an object is wrapped, else failed.
+// Recorded as Enter decides, forwarded when an object is wrapped, else failed. The wrapped object may be a handle too: it hears
+// who called, so a call it cannot answer is noted as that plugin's.
 #define TW_TRIP(Ret, Name, Params, Args, Fail)                                                         \
 	Ret STDMETHODCALLTYPE Name Params override                                                         \
 	{                                                                                                  \
@@ -224,6 +225,7 @@ namespace RenderGraph::Engine::Tripwire
 		if (core.Enter(static_cast<std::uint16_t>(Slot::Name), #Name, twCaller)) {                     \
 			[[maybe_unused]] const ::RenderGraph::Engine::Tripwire::Detail::CallSite twSite{          \
 				static_cast<std::uint16_t>(Slot::Name), #Name, twCaller };                             \
+			const ::RenderGraph::Engine::Tripwire::ForeignDraws::OuterCaller twOuter(twCaller);        \
 			return static_cast<Interface*>(core.Wrapped())->Name Args;                                 \
 		}                                                                                              \
 		TW_STRIP Fail return ::RenderGraph::Engine::Tripwire::Detail::Failure<Ret>();                  \

@@ -1056,8 +1056,11 @@ namespace RenderGraph::Engine::Tripwire
 			}
 			// Another interface escapes the handle. Always logged, and forwarded to what the handle wraps.
 			a_core.Record(0, "QueryInterface", a_caller, a_core.Wrapped() != nullptr, IidText(a_riid));
-			if (a_core.Wrapped())
+			if (a_core.Wrapped()) {
+				// The wrapped object may be a handle too: it notes a call it cannot answer as this caller's.
+				const ForeignDraws::OuterCaller outer(a_caller);
 				return a_core.Wrapped()->QueryInterface(a_riid, a_out);
+			}
 			*a_out = nullptr;
 			return E_NOINTERFACE;
 		}
