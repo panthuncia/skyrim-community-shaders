@@ -184,7 +184,7 @@ PhysicalLensImaging::GPUParameters PhysicalLens::OpticalParameters() const
 	return data;
 }
 
-PhysicalLens::Parameters PhysicalLens::FlareParameters(unsigned width, unsigned height, unsigned outputWidth, unsigned outputHeight, bool autoExposure) const
+PhysicalLens::Parameters PhysicalLens::FlareParameters(unsigned width, unsigned height, unsigned outputWidth, unsigned outputHeight, bool autoExposure, float manualExposure) const
 {
 	const auto& lens = cachedLens;
 	Parameters data{};
@@ -222,7 +222,7 @@ PhysicalLens::Parameters PhysicalLens::FlareParameters(unsigned width, unsigned 
 	data.outputHeight = (float)outputHeight;
 	data.exposureDecode = 1.f / globals::state->preExposure;
 	data.autoExposure = autoExposure ? 1.f : 0.f;
-	data.manualExposure = 1.f;
+	data.manualExposure = manualExposure;
 	return data;
 }
 

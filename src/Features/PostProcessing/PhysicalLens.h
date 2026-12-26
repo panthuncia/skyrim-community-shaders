@@ -79,8 +79,9 @@ struct PhysicalLens : PostProcessFeature
 	std::pair<PhysicalLensImaging::GPUParameters, PhysicalLensImaging::CameraTableParameters> CameraMapping(float aspect) const;
 	void SanitizeSettings();
 	using Parameters = PhysicalLensOptics::Parameters;
-	/// The flare passes' constants for an input of this size, from the current lens model. The caller sets beamState.
-	Parameters FlareParameters(unsigned width, unsigned height, unsigned outputWidth, unsigned outputHeight, bool autoExposure) const;
+	/// The flare passes' constants for an input of this size, from the current lens model. The caller sets beamState. manualExposure is
+	/// what the chain exposes the scene with when autoExposure is off.
+	Parameters FlareParameters(unsigned width, unsigned height, unsigned outputWidth, unsigned outputHeight, bool autoExposure, float manualExposure) const;
 	/// The diffraction cache's and the per-frame diffraction passes' constants for an input of this size.
 	struct DiffractionInputs
 	{

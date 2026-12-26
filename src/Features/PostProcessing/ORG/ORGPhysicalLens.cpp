@@ -5,6 +5,7 @@
 
 #include "Features/PostProcessing.h"
 #include "Features/PostProcessing/HistogramAutoExposure.h"
+#include "Features/PostProcessing/LocalExposure.h"
 #include "Features/PostProcessing/PhysicalLens.h"
 #include "Globals.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
@@ -717,6 +718,7 @@ namespace ORGPostChain
 			bool imageEffects = false, waveOn = false, ghostsOn = false;
 			bool publishes = false;  // any part is on, so Composite draws the lens
 			bool hasExposure = false, ownFocus = true;
+			bool hasLocalExposure = false;  // Local Exposure is in the chain, so Composite exposes the scene with its setting
 			uint32_t focusReset = 0;
 			LatchRegion<org::RunReadback::Stamp> stamp;
 			LatchRegion<PhysicalLens::FocusInputs> focusConstants;
@@ -943,7 +945,8 @@ namespace ORGPostChain
 
 				float sensorWidth = 0.f, sensorHeight = 0.f;
 				if (extract) {
-					auto data = lens.FlareParameters(rs.width, rs.height, rs.ghostSize[0], rs.ghostSize[1], r.hasExposure);
+					const auto* local = r.hasLocalExposure ? lens.owner->GetPipelineFeature<LocalExposure>(PostProcessing::FeaturePipelineIndex::LocalExposure) : nullptr;
+					auto data = lens.FlareParameters(rs.width, rs.height, rs.ghostSize[0], rs.ghostSize[1], r.hasExposure, local ? local->settings.Exposure : 1.f);
 					if (r.ghostsOn && configured)
 						StageGhostPaths(lens, data);
 					if (drawGhosts) {
@@ -1113,6 +1116,7 @@ namespace ORGPostChain
 				const auto adaptation = a_builder.Find(Published::kAdaptation);
 				const auto autoExposure = a_builder.FindLatch<HistogramAutoExposure::AutoExposureCB>(Published::kAutoExposureConstants);
 				r.hasExposure = adaptation && autoExposure;
+				r.hasLocalExposure = a_builder.FindLatch<LocalExposure::LocalExposureCB>(Published::kLocalExposureConstants).has_value();
 				const uint32_t exposureLatch = r.hasExposure ? autoExposure->offset : r.diffraction.offset;
 
 				r.lensEntry = a_builder.Gate();
