@@ -1,5 +1,7 @@
 #include "TerrainVTBake.h"
 
+#include "EngineFixes/LandscapeSeamsFix.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -73,7 +75,7 @@ bool TerrainVTBake::PassesCoverPage(const TerrainVT::Page& page, const std::unor
 	return true;
 }
 
-std::vector<TerrainVT::Page> TerrainVTBake::TakeGraphPages(TerrainVT& terrainVT, float2 eye, const std::vector<std::pair<int32_t, int32_t>>& landCells,
+std::vector<TerrainVT::Page> TerrainVTBake::TakeGraphPages(TerrainVT& terrainVT, const std::vector<std::pair<int32_t, int32_t>>& landCells,
 	uint64_t contentKey)
 {
 	if (!terrainVT.Enabled())
@@ -83,28 +85,45 @@ std::vector<TerrainVT::Page> TerrainVTBake::TakeGraphPages(TerrainVT& terrainVT,
 		bakedContentKey = contentKey;
 		terrainVT.InvalidateAll();
 	}
-	return terrainVT.TakeBakes(eye, [&](const TerrainVT::Page& page) { return GraphBakeOf(terrainVT, page, true) != GraphBake::Wait; });
+	return terrainVT.TakeBakes([&](const TerrainVT::Page& page) { return GraphBakeOf(terrainVT, page, true) != GraphBake::Wait; });
 }
 
-void TerrainVTBake::SetGraphQuads(TerrainVT& terrainVT, const std::vector<GraphQuad>& a_quads)
+void TerrainVTBake::MarkChanged(TerrainVT& terrainVT, const QuadVersions& a_before, const QuadVersions& a_now)
 {
-	std::unordered_map<uint32_t, uint64_t> current;
-	for (const auto& quad : a_quads) {
-		const auto x = static_cast<int32_t>(std::floor(quad.x / kQuadUnits));
-		const auto y = static_cast<int32_t>(std::floor(quad.y / kQuadUnits));
-		current[CellKey(x, y)] += quad.version;
-	}
 	const auto stale = [&](uint32_t a_key) {
 		const float x = static_cast<int16_t>(a_key & 0xFFFF), y = static_cast<int16_t>(a_key >> 16);
 		constexpr auto kSide = static_cast<float>(kQuadUnits);
 		terrainVT.InvalidateWorldRect(x * kSide, y * kSide, (x + 1) * kSide, (y + 1) * kSide);
 	};
-	for (const auto& [key, version] : current)
-		if (const auto last = graphQuads.find(key); last == graphQuads.end() || last->second != version)
+	for (const auto& [key, version] : a_now)
+		if (const auto last = a_before.find(key); last == a_before.end() || last->second != version)
 			stale(key);
-	for (const auto& [key, version] : graphQuads)
-		if (!current.contains(key))
+	for (const auto& [key, version] : a_before)
+		if (!a_now.contains(key))
 			stale(key);
+}
+
+void TerrainVTBake::SetSeams(TerrainVT& terrainVT, const std::shared_ptr<const LandscapeSeamsDrawn>& a_seams)
+{
+	if (!a_seams || a_seams->serial <= seamSerial)
+		return;
+	seamSerial = a_seams->serial;
+	QuadVersions current;
+	for (const auto& quad : a_seams->quads)
+		current[CellKey(quad.x, quad.y)] += quad.version;
+	MarkChanged(terrainVT, seamQuads, current);
+	seamQuads = std::move(current);
+}
+
+void TerrainVTBake::SetGraphQuads(TerrainVT& terrainVT, const std::vector<GraphQuad>& a_quads)
+{
+	QuadVersions current;
+	for (const auto& quad : a_quads) {
+		const auto x = static_cast<int32_t>(std::floor(quad.x / kQuadUnits));
+		const auto y = static_cast<int32_t>(std::floor(quad.y / kQuadUnits));
+		current[CellKey(x, y)] += quad.version;
+	}
+	MarkChanged(terrainVT, graphQuads, current);
 	graphQuadKeys.clear();
 	for (const auto& [key, version] : current)
 		graphQuadKeys.insert(key);

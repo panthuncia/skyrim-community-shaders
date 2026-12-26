@@ -207,7 +207,7 @@ namespace SceneRenderer
 		// The feature block. The shading contribution that claims it derives the first blockWords, such as TreeWind's TreeParams and WindTimers.xy,
 		// which a member draws with until TreeWindCS has an entry for its tree. The rest is zero.
 		float featureBlock[8];
-		std::uint32_t landscapeSeams[8];  // descriptor index + 1. Zero disables seam resources for this quad.
+		std::uint32_t landscapeSeams[8];  // descriptor index + 1 in the low 20 bits, height maps above (LandscapeSeams.cpp, PackHeights). Zero disables seam resources for this quad.
 	};
 	static_assert(sizeof(BindlessShading) == 128);
 

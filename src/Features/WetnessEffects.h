@@ -81,11 +81,12 @@ public:
 		float Wetness;
 		float PuddleWetness;
 		Settings settings;
+		float4 LoadedArea;  // xy: world centre of the loaded cells, z: half their side
 	};
 	STATIC_ASSERT_ALIGNAS_16(PerFrame);
 	static_assert(sizeof(Settings) == 144);
 	static_assert(offsetof(PerFrame, settings) == 80);
-	static_assert(sizeof(PerFrame) == 224);
+	static_assert(sizeof(PerFrame) == 240);
 
 	struct DebugSettings
 	{
@@ -138,6 +139,8 @@ public:
 		float raining = 0.0f;        // the weathers' rain intensity, faded as Sky::IsRaining fades it
 		float wetness = 0.0f;        // the weathers' wetness, current plus last, at most 1
 		float puddleWetness = 0.0f;  // the same for puddles
+		// World centre xy of the loaded cells and half their side. Interiors have no LOD land to match, so nothing fades there.
+		std::array<float, 3> loadedArea{ 0.0f, 0.0f, 1e9f };
 		bool operator==(const Block&) const = default;
 	};
 

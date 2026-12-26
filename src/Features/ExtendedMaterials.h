@@ -67,6 +67,9 @@ struct ExtendedMaterials : Feature
 	/** @brief Hands the terrain pages' lane this frame's view and land, and drops shader variants when TerrainVTActive() changed. */
 	virtual void EarlyPrepass() override;
 
+	/** @brief Reads the LOD terrain again and rebakes its pages when Seasons of Skyrim is loaded: a save can hold another season in the same worldspace. */
+	virtual void GameLoaded() override;
+
 	/** @brief Bakes every page of the terrain virtual texture again. */
 	virtual void ClearShaderCache() override;
 
@@ -88,6 +91,7 @@ struct ExtendedMaterials : Feature
 
 		RE::TESWorldSpace* landWorldSpace = nullptr;              // LandWorldSpace()
 		std::vector<std::pair<int32_t, int32_t>> landCells;       // TerrainVTBake::LoadedLandCells()
+		std::shared_ptr<const LandscapeSeamsDrawn> seams;         // LandscapeSeamsFix::GetDrawn(), as of the update before
 		bool operator==(const Block&) const = default;
 	};
 

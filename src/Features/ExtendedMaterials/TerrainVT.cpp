@@ -62,6 +62,12 @@ void TerrainVT::DecodeRequests(const uint32_t* data)
 {
 	++readbackSerial;
 	++counters.readbacks;
+	const auto word = [&](uint32_t a_index) { return std::bit_cast<float>(data[kViewOffset + a_index]); };
+	const View seen{ { word(0), word(1), word(2) }, { word(3), word(4), word(5) }, word(6) };
+	if (!SameView(view, seen)) {
+		view = seen;
+		viewSerial = readbackSerial;
+	}
 	counters.requestedPerMip = {};
 	counters.blocks += data[4];
 	counters.directBlocks += data[5];
@@ -118,25 +124,53 @@ void TerrainVT::Evict(uint32_t tileIndex)
 	tile = Tile{};
 }
 
-int32_t TerrainVT::AllocateTile()
+bool TerrainVT::SameView(const View& a_first, const View& a_second)
 {
-	int32_t oldest = -1;
+	// Compared with the view's first readback, so a slow move adds up. Mip 0's pages are 16 units wide, and a page is about a tenth of
+	// its distance: within these the edge of what the view asks for moves by a small part of a page.
+	constexpr float kEyeUnits = 1.0f, kTurn = 1.0f / 256.0f, kZoom = 1.0f / 256.0f;
+	const auto apart = [](const float3& a, const float3& b) {
+		const float x = a.x - b.x, y = a.y - b.y, z = a.z - b.z;
+		return x * x + y * y + z * z;
+	};
+	return apart(a_first.eye, a_second.eye) <= kEyeUnits * kEyeUnits && apart(a_first.forward, a_second.forward) <= kTurn * kTurn &&
+	       std::abs(a_first.zoom - a_second.zoom) <= kZoom * std::abs(a_first.zoom);
+}
+
+double TerrainVT::Rank(const Page& page) const
+{
+	const double side = page.Side();
+	const double dx = (page.x + 0.5) - view.eye.x / side;
+	const double dy = (page.y + 0.5) - view.eye.y / side;
+	return dx * dx + dy * dy;
+}
+
+int32_t TerrainVT::AllocateTile(const Page& page)
+{
+	int32_t oldest = -1, last = -1;
+	double lastRank = Rank(page);
 	for (uint32_t i = 0; i < tiles.size(); ++i) {
-		if (!tiles[i].used)
+		const auto& tile = tiles[i];
+		if (!tile.used)
 			return static_cast<int32_t>(i);
-		if (tiles[i].lastRequested + kEvictAge <= readbackSerial && (oldest < 0 || tiles[i].lastRequested < tiles[oldest].lastRequested))
+		if (tile.lastRequested < viewSerial && tile.lastRequested + kEvictAge <= readbackSerial && (oldest < 0 || tile.lastRequested < tiles[oldest].lastRequested))
 			oldest = static_cast<int32_t>(i);
+		if (const double rank = Rank(tile.page); rank > lastRank) {
+			last = static_cast<int32_t>(i);
+			lastRank = rank;
+		}
 	}
-	if (oldest >= 0) {
+	const int32_t taken = oldest >= 0 ? oldest : last;
+	if (taken >= 0) {
 		++counters.lruEvicted;
-		Evict(static_cast<uint32_t>(oldest));
+		Evict(static_cast<uint32_t>(taken));
 	} else {
 		++counters.allocFailed;
 	}
-	return oldest;
+	return taken;
 }
 
-std::vector<TerrainVT::Page> TerrainVT::TakeBakes(float2 eye, const std::function<bool(const Page&)>& bakeable)
+std::vector<TerrainVT::Page> TerrainVT::TakeBakes(const std::function<bool(const Page&)>& bakeable)
 {
 	std::vector<Page> bakes;
 	if (!enabled)
@@ -147,21 +181,12 @@ std::vector<TerrainVT::Page> TerrainVT::TakeBakes(float2 eye, const std::functio
 		return it != resident.end() && tiles[it->second].ready;
 	});
 
-	const auto distance = [&](const Page& page) {
-		const auto rect = page.Rect();
-		const double dx = (rect.minX + rect.maxX) * 0.5 - eye.x;
-		const double dy = (rect.minY + rect.maxY) * 0.5 - eye.y;
-		return dx * dx + dy * dy;
-	};
 	// A long queue (after a load or a fast turn) drains faster, so pages catch up within a few frames.
 	const size_t budget = std::min<size_t>(kBakesPerFrame + pending.size() / kBacklogPerBake, kMaxBakesPerFrame);
-	// Nearest first in page sides: the pages covering the most screen, and a coarse fallback before the fine
-	// pages around it.
-	std::sort(pending.begin(), pending.end(), [&](const Page& a, const Page& b) {
-		return distance(a) / (a.Side() * a.Side()) < distance(b) / (b.Side() * b.Side());
-	});
+	std::sort(pending.begin(), pending.end(), [&](const Page& a, const Page& b) { return Rank(a) < Rank(b); });
 
 	std::vector<Page> deferred;
+	bool full = false;  // no tile can be freed for the page at hand, so for none after it. Pages with a tile still bake again into it
 	size_t next = 0;
 	for (; next < pending.size() && bakes.size() < budget; ++next) {
 		Page page = pending[next];
@@ -176,11 +201,11 @@ std::vector<TerrainVT::Page> TerrainVT::TakeBakes(float2 eye, const std::functio
 		if (it != resident.end()) {
 			index = static_cast<int32_t>(it->second);
 		} else {
-			index = AllocateTile();
+			index = full ? -1 : AllocateTile(page);
 			if (index < 0) {
+				full = true;
 				deferred.push_back(page);
-				++next;
-				break;
+				continue;
 			}
 			resident[key] = static_cast<uint32_t>(index);
 		}
@@ -213,9 +238,8 @@ void TerrainVT::FinishPage(const Page& page, bool complete)
 
 	tile.ready = complete;
 	++(complete ? counters.finished : counters.incomplete);
-	tile.lastRequested = readbackSerial;
+	counters.firstShown += !Published(page);
 	if (const auto first = asked.find(Key(page.mip, page.x, page.y)); first != asked.end()) {
-		++counters.firstShown;
 		delays.push_back(std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - first->second).count());
 		asked.erase(first);
 	}

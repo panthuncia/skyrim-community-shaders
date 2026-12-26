@@ -966,6 +966,12 @@ void WetnessEffects::Capture(Snapshot::Builder& a_builder)
 		block.wetness = std::min(1.0f, currentWeatherResult.wetness + lastWeatherResult.wetness);
 		block.puddleWetness = std::min(1.0f, currentWeatherResult.puddleWetness + lastWeatherResult.puddleWetness);
 	}
+	if (const auto* tes = CS_ENGINE_READ(TES, CapturePoint, globals::game::tes); tes && !tes->interiorCell && tes->gridCells) {
+		constexpr float kCell = 4096.0f;
+		const float length = static_cast<float>(tes->gridCells->length);
+		const float first = std::floor(length * 0.5f);
+		block.loadedArea = { (tes->currentGridX - first + length * 0.5f) * kCell, (tes->currentGridY - first + length * 0.5f) * kCell, length * 0.5f * kCell };
+	}
 	a_builder.Set(block);
 }
 
@@ -1034,6 +1040,9 @@ WetnessEffects::PerFrame WetnessEffects::GetCommonBufferData() const
 	data.settings.RaindropGridSize = 1.0f / settings.RaindropGridSize;
 	data.settings.RaindropInterval = 1.0f / settings.RaindropInterval;
 	data.settings.RippleLifetime = settings.RaindropInterval / settings.RippleLifetime;
+
+	const auto loaded = frame ? frame->loadedArea : Block{}.loadedArea;
+	data.LoadedArea = { loaded[0], loaded[1], loaded[2], 0.0f };
 
 	return data;
 }

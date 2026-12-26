@@ -254,7 +254,7 @@ float4 DriftAt(float tau, float2 predicted)
 	// Entry 0 is a window ahead of now, 1 a window before the newest sample; from there entries are half a sample apart
 	const float index = tau < since - RainLayers::SlopeWindow ? (tau + RainLayers::SlopeWindow) / since : 1.0 + (tau - since + RainLayers::SlopeWindow) * 2.0 * rate;
 	const uint i = uint(index);
-	float4 drift = index >= RainLayers::DriftTableSize - 1 ? DRIFT_ENTRY(RainLayers::DriftTableSize - 1) : lerp(DRIFT_ENTRY(i), DRIFT_ENTRY(i + 1), index - i);
+	float4 drift = index >= float(RainLayers::DriftTableSize - 1) ? DRIFT_ENTRY(RainLayers::DriftTableSize - 1) : lerp(DRIFT_ENTRY(i), DRIFT_ENTRY(i + 1), index - i);
 	// The travel bends at now, between entries: up to the newest sample it is one straight segment either side
 	if (tau < since)
 		drift.xy = tau <= 0.0 ? predicted * tau : DRIFT_ENTRY(RainLayers::DriftNewestEntry).xy * (tau / since);

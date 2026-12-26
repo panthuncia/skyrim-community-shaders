@@ -3,6 +3,7 @@
 #include <DirectXTex.h>
 #include <bit>
 
+#include "EngineFixes/LandscapeSeamsFix.h"
 #include "Features/ExtendedMaterials.h"
 #include "Features/ExtendedMaterials/ORGTerrainVT.h"
 #include "Snapshot/Publication.h"
@@ -112,7 +113,7 @@ namespace
 	}
 
 	/** @brief a_pixels, a layer as DecodeTexture packs it, in kPaletteFormat, its mips' rows of blocks packed. Empty on failure. */
-	std::vector<uint8_t> CompressLayer(const uint8_t* a_pixels)
+	std::vector<uint8_t> CompressLayer(const uint8_t* a_pixels, DirectX::TEX_COMPRESS_FLAGS a_flags)
 	{
 		std::vector<uint8_t> blocks;
 		blocks.reserve(kLayerTexelBytes / 4 + 64);
@@ -120,8 +121,7 @@ namespace
 			const size_t side = LodTerrain::kPaletteResolution >> mip;
 			const DirectX::Image image{ side, side, DXGI_FORMAT_R8G8B8A8_UNORM, side * 4, side * side * 4, const_cast<uint8_t*>(a_pixels) };
 			DirectX::ScratchImage compressed;
-			// Uniform weights: a normal map's channels count the same.
-			if (FAILED(DirectX::Compress(image, LodTerrain::kPaletteFormat, DirectX::TEX_COMPRESS_UNIFORM, DirectX::TEX_THRESHOLD_DEFAULT, compressed)))
+			if (FAILED(DirectX::Compress(image, LodTerrain::kPaletteFormat, a_flags, DirectX::TEX_THRESHOLD_DEFAULT, compressed)))
 				return {};
 			const auto& out = *compressed.GetImage(0, 0, 0);
 			blocks.insert(blocks.end(), out.pixels, out.pixels + out.slicePitch);
@@ -130,18 +130,29 @@ namespace
 		return blocks;
 	}
 
+	/** @brief The specular exponent of `landTexture`, or of the land texture `textureSet` belongs to when a seasonal swap gave it. */
+	uint8_t GetSpecularExponent(const RE::TESLandTexture* landTexture, const RE::BGSTextureSet* textureSet)
+	{
+		if (textureSet != landTexture->textureSet) {
+			for (const auto* candidate : RE::TESDataHandler::GetSingleton()->GetFormArray<RE::TESLandTexture>()) {
+				if (candidate && candidate->textureSet == textureSet)
+					return static_cast<uint8_t>(candidate->specularExponent);
+			}
+		}
+		return static_cast<uint8_t>(landTexture->specularExponent);
+	}
+
 	/**
 	 * @brief Decodes a layer for the palette: its diffuse, then its normal map (gloss in alpha; flat with no
 	 * gloss when the set has none), each as CompressLayer packs it.
+	 * @param textureSet The land texture's set after any seasonal swap.
 	 * @param specularExponent Receives the layer's specular power, as loaded terrain's IsSpecPower takes it.
 	 * @param pbr Receives a TruePBR set's RMAOS as loaded TruePBR land scales it, (roughness scale, 1, 1, specular
 	 * level) times its RMAOS map's smallest mip (white without one, as the landscape material defaults); 0 for a legacy set.
-	 * @return Empty when the diffuse fails.
+	 * @return Empty when the diffuse or the compression fails.
 	 */
-	std::vector<uint8_t> DecodeLayer(RE::FormID landTextureID, uint8_t& specularExponent, float4& pbr)
+	std::vector<uint8_t> DecodeLayer(RE::FormID landTextureID, const RE::TESLandTexture* landTexture, RE::BGSTextureSet* textureSet, uint8_t& specularExponent, float4& pbr)
 	{
-		auto* landTexture = landTextureID == kDefaultLandTexture ? GetDefaultLandTexture() : RE::TESForm::LookupByID<RE::TESLandTexture>(landTextureID);
-		auto* textureSet = landTexture ? Util::GetSeasonalSwap(landTexture->textureSet) : nullptr;
 		const char* diffusePath = textureSet ? textureSet->GetTexturePath(RE::BSTextureSet::Texture::kDiffuse) : nullptr;
 		if (!diffusePath || !*diffusePath) {
 			logger::warn("[Extended Materials] LOD terrain has no diffuse for land texture {:08X} (form {}, texture set {})", landTextureID, landTexture != nullptr, textureSet != nullptr);
@@ -166,7 +177,7 @@ namespace
 			const float4 mean = rmaos.size() >= 4 ? float4(rmaos[rmaos.size() - 4], rmaos[rmaos.size() - 3], rmaos[rmaos.size() - 2], rmaos[rmaos.size() - 1]) / 255.0f : float4(1.0f, 1.0f, 1.0f, 1.0f);
 			pbr = mean * float4(pbrData->roughnessScale, 1.0f, 1.0f, pbrData->specularLevel);
 		}
-		specularExponent = static_cast<uint8_t>(landTexture->specularExponent);
+		specularExponent = GetSpecularExponent(landTexture, textureSet);
 
 		const char* normalPath = textureSet->GetTexturePath(RE::BSTextureSet::Texture::kNormal);
 		auto normal = normalPath && *normalPath ? DecodeTexture(normalPath) : std::vector<uint8_t>{};
@@ -179,8 +190,9 @@ namespace
 				normal[i + 3] = 0;
 			}
 		}
-		auto blocks = CompressLayer(pixels.data());
-		const auto normalBlocks = CompressLayer(normal.data());
+		auto blocks = CompressLayer(pixels.data(), DirectX::TEX_COMPRESS_DEFAULT);
+		// A normal's channels weigh the same, unlike a colour's.
+		const auto normalBlocks = CompressLayer(normal.data(), DirectX::TEX_COMPRESS_UNIFORM);
 		if (blocks.empty() || normalBlocks.empty()) {
 			logger::warn("[Extended Materials] LOD terrain cannot compress {}; LOD land keeps its LOD diffuse there", diffusePath);
 			return {};
@@ -544,16 +556,19 @@ bool LodTerrain::ReadLand(RE::TESWorldSpace* space, int32_t x, int32_t y, LandRe
 	return found;
 }
 
-uint8_t LodTerrain::AcquireLayer(RE::FormID landTexture, std::vector<uint8_t>& acquired)
+uint8_t LodTerrain::AcquireLayer(RE::FormID landTextureID, std::vector<uint8_t>& acquired)
 {
-	if (!landTexture)
+	if (!landTextureID)
 		return kNoSlice;
-	if (const auto found = paletteSlots.find(landTexture); found != paletteSlots.end()) {
+	const auto* landTexture = landTextureID == kDefaultLandTexture ? GetDefaultLandTexture() : RE::TESForm::LookupByID<RE::TESLandTexture>(landTextureID);
+	auto* textureSet = landTexture ? Util::ResolveSeasonalSwap(landTexture->textureSet) : nullptr;
+	const LayerKey key = (static_cast<LayerKey>(landTextureID) << 32) | (textureSet ? textureSet->GetFormID() : 0);
+	if (const auto found = paletteSlots.find(key); found != paletteSlots.end()) {
 		++paletteRefs[found->second];
 		acquired.push_back(found->second);
 		return found->second;
 	}
-	if (failedTextures.contains(landTexture))
+	if (failedTextures.contains(key))
 		return kNoSlice;
 
 	// A slice no loaded cell uses, an empty one first.
@@ -574,15 +589,15 @@ uint8_t LodTerrain::AcquireLayer(RE::FormID landTexture, std::vector<uint8_t>& a
 
 	uint8_t specularExponent = 0;
 	float4 pbr;
-	auto pixels = DecodeLayer(landTexture, specularExponent, pbr);
+	auto pixels = DecodeLayer(landTextureID, landTexture, textureSet, specularExponent, pbr);
 	if (pixels.empty()) {
-		failedTextures.insert(landTexture);
+		failedTextures.insert(key);
 		return kNoSlice;
 	}
 	if (paletteOwner[slice] != 0)
 		paletteSlots.erase(paletteOwner[slice]);
-	paletteOwner[slice] = landTexture;
-	paletteSlots[landTexture] = static_cast<uint8_t>(slice);
+	paletteOwner[slice] = key;
+	paletteSlots[key] = static_cast<uint8_t>(slice);
 	paletteRefs[slice] = 1;
 	acquired.push_back(static_cast<uint8_t>(slice));
 	Finish(PaletteJob{ slice, specularExponent, pbr, std::move(pixels) });
@@ -605,6 +620,8 @@ LodTerrain::CellJob LodTerrain::BuildCell(const LoadRequest& request, const Land
 {
 	CellJob job{ request.id, request.x, request.y, true };
 	job.vertices.assign(static_cast<size_t>(kSlotTexels) * kSlotTexels * 4, 0u);
+	std::array<LandscapeSeamsFix::BorderQuad, 4> borders;
+	const auto landTexture = [](RE::FormID id) { return id ? RE::TESForm::LookupByID<RE::TESLandTexture>(id) : GetDefaultLandTexture(); };
 
 	for (uint32_t q = 0; q < 4; ++q) {
 		const uint32_t qx = q & 1, qy = q >> 1;  // quadrant 0 south-west, 1 south-east, 2 north-west, 3 north-east
@@ -623,6 +640,9 @@ LodTerrain::CellJob LodTerrain::BuildCell(const LoadRequest& request, const Land
 		slices[0] = AcquireLayer(quad.base ? quad.base : kDefaultLandTexture, acquired);
 		for (size_t i = 0; i < layers.size(); ++i)
 			slices[i + 1] = AcquireLayer(layers[i]->texture ? layers[i]->texture : kDefaultLandTexture, acquired);
+		borders[q].slots[0] = landTexture(quad.base);
+		for (size_t i = 0; i < layers.size(); ++i)
+			borders[q].slots[i + 1] = landTexture(layers[i]->texture);
 
 		for (uint32_t row = 0; row < kQuadVertices; ++row) {
 			for (uint32_t column = 0; column < kQuadVertices; ++column) {
@@ -634,6 +654,10 @@ LodTerrain::CellJob LodTerrain::BuildCell(const LoadRequest& request, const Land
 					total += weights[i + 1];
 				}
 				weights[0] = total < 255 ? 255 - total : 0;
+				if (row % (kQuadVertices - 1) == 0 || column % (kQuadVertices - 1) == 0) {
+					for (uint32_t i = 0; i < kLayers; ++i)
+						borders[q].border[i][LandscapeSeamsFix::PerimeterIndex(column, row)] = static_cast<uint8_t>(weights[i]);
+				}
 
 				uint32_t rgb565 = 0xFFFF;
 				if (land.hasColors) {
@@ -650,8 +674,13 @@ LodTerrain::CellJob LodTerrain::BuildCell(const LoadRequest& request, const Land
 
 		const size_t quadTexel = (qy * 4 + qx * 2) * 4;
 		job.quads[quadTexel] = slices[0] | (slices[1] << 8) | (slices[2] << 16) | (static_cast<uint32_t>(slices[3]) << 24);
-		job.quads[quadTexel + 1] = slices[4] | (slices[5] << 8) | 0xFFFF0000u;
+		job.quads[quadTexel + 1] = slices[4] | (slices[5] << 8);
 		job.quads[quadTexel + 4] = Key(request.x, request.y);
+	}
+	if (LandscapeSeamsFix::GetInstance().AddUnloadedCell(workerWorldSpace->GetFormID(), request.x, request.y, borders)) {
+		// Above the last two slices: ReadQuad's `pbr`.
+		for (size_t quadTexel = 0; quadTexel < job.quads.size(); quadTexel += 8)
+			job.quads[quadTexel + 1] |= 1u << 16;
 	}
 	return job;
 }
