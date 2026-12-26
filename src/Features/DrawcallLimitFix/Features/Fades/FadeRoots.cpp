@@ -195,6 +195,19 @@ namespace SceneRenderer::Scene
 			current = kNoFadeRoot;
 		}
 
+		/** @brief Has changes of a tree's LOD switch refresh its root's row. The mirror can get the node's record after the listing. */
+		void FollowTreeSwitch(const Api::CoordinatorComponentContext& a_context, const LiveRoots& a_live, const void* a_node, std::uint32_t a_root)
+		{
+			const auto* record = a_context.Mirror().Node(a_node);
+			if (!record || !record->treeLodSwitch)
+				return;
+			auto& switches = a_live.roots.fadeRootSwitch;
+			if (const auto it = switches.find(record->treeLodSwitch); it != switches.end() && it->second == a_root)
+				return;
+			a_live.family.NoteWrite();
+			switches.insert_or_assign(record->treeLodSwitch, a_root);
+		}
+
 		std::uint32_t ListNewRoot(const Api::CoordinatorComponentContext& a_context, const LiveRoots& a_live, const void* a_node, std::uint32_t a_slot,
 			RE::NiPointer<RE::NiAVObject>&& a_owner)
 		{
@@ -225,8 +238,7 @@ namespace SceneRenderer::Scene
 			RequestFadeSeed(a_context, roots, r, row);
 			roots.fadeRoots[r] = row;
 			NoteRootWrite(state, r, FadeRootWriter::Listed);
-			if (const auto* record = a_context.Mirror().Node(a_node); record && record->treeLodSwitch)
-				roots.fadeRootSwitch.insert_or_assign(record->treeLodSwitch, r);
+			FollowTreeSwitch(a_context, a_live, a_node, r);
 			family.Mark(r);
 			return r;
 		}
@@ -300,10 +312,12 @@ namespace SceneRenderer::Scene
 		/** @brief A placement snap. Rebuilds the row in a new generation, so the GPU state restarts from the node. */
 		void ReseedFadeRoot(const Api::CoordinatorComponentContext& a_context, const void* a_node)
 		{
-			auto [family, roots] = LiveRootsOf(a_context);
+			const auto live = LiveRootsOf(a_context);
+			auto& [family, roots] = live;
 			const auto it = roots.fadeRootIndex.find(a_node);
 			if (it == roots.fadeRootIndex.end())
 				return;
+			FollowTreeSwitch(a_context, live, a_node, it->second);
 			auto& row = roots.fadeRoots[it->second];
 			const std::uint32_t object = row.object;
 			const std::uint32_t kept = row.bits & (kFadeRootOwned | kFadeRootEntryOwned | kFadeRootSeedOdd | kFadeRootWritten);
