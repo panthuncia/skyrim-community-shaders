@@ -35,14 +35,16 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<org::RenderPass> LatchedCopies(const Api::PassContext& a_context)
 		{
 			const auto& resources = a_context.Main();
-			std::vector<std::shared_ptr<ViewResources>> hosted(a_context.hosted.begin(), a_context.hosted.end());
+			std::vector<ViewBuild> hosted;
 			std::vector<ViewKind> views;
-			for (const auto& view : hosted)
+			for (const auto& view : a_context.hosted) {
+				hosted.push_back(*a_context.build->ViewOf(view.get()));  // only a view of the build is hosted
 				views.push_back(view->traits->kind);
+			}
 			return MakeLatchedCopiesPass(a_context.Conditions(), [resources = resources, hosted = std::move(hosted)] {
 					auto targets = MainLatchedTargets(*resources);
 					for (const auto& view : hosted) {
-						const auto viewTargets = ViewLatchedTargets(*view, *resources->scene);
+						const auto viewTargets = ViewLatchedTargets(view, *resources->scene);
 						targets.insert(targets.end(), viewTargets.begin(), viewTargets.end());
 					}
 					return targets; }, [segment = a_context.segment, views = std::move(views)](const org::PassPrepareContext& a_preparation) {

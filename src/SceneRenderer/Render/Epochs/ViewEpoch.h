@@ -258,7 +258,7 @@ namespace SceneRenderer::Draws
 	/** @brief At graph build, whether a view's passes can be added, in its own epochs or hosted by a main epoch. */
 	bool ViewPassesReady(const ViewBuild& a_view, const Resources& a_main);
 	/** @brief The targets a view's latched copies write. Declared by its own epoch or by the main epoch hosting it. */
-	std::vector<LatchedTarget> ViewLatchedTargets(const ViewResources& a_view, const SceneBuffers& a_scene);
+	std::vector<LatchedTarget> ViewLatchedTargets(const ViewBuild& a_view, const SceneBuffers& a_scene);
 
 	/** @brief A view's buckets, each slot's bucket, and the forward range after them. */
 	struct ViewPlan

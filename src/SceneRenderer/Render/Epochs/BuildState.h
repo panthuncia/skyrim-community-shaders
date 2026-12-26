@@ -55,7 +55,8 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<Resources> main;
 		FrameAnchors::Texture target;
 		std::shared_ptr<org::PixelBuffer> depth;
-		std::shared_ptr<DepthPyramid> pyramid;  // a TwoPass set's
+		std::shared_ptr<DepthPyramid> pyramid;                         // a TwoPass set's
+		std::shared_ptr<const std::vector<FrameBuffer>> frameBuffers;  // the view's own copies, null without its own frame constants
 		std::uint32_t width = 0, height = 0;
 
 		bool operator==(const ViewBuild&) const = default;
