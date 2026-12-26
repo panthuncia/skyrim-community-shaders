@@ -461,7 +461,7 @@ namespace SceneRenderer::MaterialWrites
 			return size > from ? Mix(hash, snapshot->bytes.data() + from, size - from) : hash;
 		}
 
-		/** @brief The property values a writer stores beside a setter: its flags, material and emissive colour and multiple. */
+		/** @brief The property values a writer stores beside a setter: its flags, material, and emissive multiple and colour. */
 		std::uint64_t PropertyHash(const RE::BSShaderProperty& a_property)
 		{
 			const auto flags = a_property.flags.underlying();
@@ -470,7 +470,11 @@ namespace SceneRenderer::MaterialWrites
 			hash = Mix(hash, &material, sizeof(material));
 			if (const auto* lighting = netimmerse_cast<const RE::BSLightingShaderProperty*>(&a_property)) {
 				hash = Mix(hash, &lighting->emissiveMult, sizeof(lighting->emissiveMult));
-				if (const auto* emissive = lighting->emissiveColor)
+				const auto* emissive = lighting->emissiveColor;
+				hash = Mix(hash, &emissive, sizeof(emissive));
+				// Only its own colour lives as long as the property. An external emittance's may be gone by the second read, and its
+				// changes have hooks of their own.
+				if (emissive && a_property.flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kOwnEmit))
 					hash = Mix(hash, emissive, sizeof(*emissive));
 			}
 			return hash;
