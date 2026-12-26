@@ -422,6 +422,9 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 			// The book's pages: its model's page material samples the kBOOK_TEXT targets the page copies and Scaleform drew.
 			for (const auto page : { RE::RENDER_TARGET::kBOOK_TEXT_0, RE::RENDER_TARGET::kBOOK_TEXT_1, RE::RENDER_TARGET::kBOOK_TEXT_2, RE::RENDER_TARGET::kBOOK_TEXT_3 })
 				a_inputs.AddEngine(page);
+			// The frame textures a model's material features read (FillLightingFeatures).
+			if (a_view == View::MenuColour)
+				a_inputs.Add(Family::RegisteredIdsAt(kLightingFeatureRegisters));
 		}
 
 		/** @brief Makes the client of a_view. Fatal when a target cannot be imported. */

@@ -11,15 +11,18 @@
 // geometry are one latch region; a skinned draw's palettes are another (Common/Skinned.hlsli, ORG_LATCHED_BONES). FrameBuffer
 // (the engine's VS_PerFrame), SharedData and FeatureData are the shared constants, written at the anchor's run right after the
 // engine's batch, so they hold the camera the engine's draw would have read.
-// The world's CS features are off in this build: a menu scene has none of their frame inputs (light clusters, skylighting, the
-// cubemaps, the world's shadows, fog, wetness, Physical Sky's LUTs), so it shades as the vanilla shader with CS's material path.
-// LIGHTING_ORG_LINEAR (the menu models) keeps Linear Lighting's pipeline, as the engine's own draws have it in plain D3D11. The local
-// map's land goes without: its target shows the shader's output with no exposure or tonemapping after it.
+// The features that need the world's frame are off in this build: a menu scene has no light clusters, skylighting, world shadows, fog,
+// wetness or Physical Sky LUTs.
+// LIGHTING_ORG_LINEAR (the menu models) keeps Linear Lighting's pipeline and the features that belong to a material: dynamic cubemaps,
+// static IBL, Extended Materials, Extended Translucency, CS skin and hair, and glints. The draw's latch holds what they read
+// (LIGHTING_ORG_FEATURES). The local map's land goes without all of them: its target shows the shader's output with no exposure or
+// tonemapping after it.
 #	define LIGHTING_ORG
+#	if defined(LIGHTING_ORG_LINEAR) && !defined(LANDSCAPE)
+#		define LIGHTING_ORG_FEATURES
+#	endif
 #	undef LIGHT_LIMIT_FIX
 #	undef SKYLIGHTING
-#	undef IBL
-#	undef DYNAMIC_CUBEMAPS
 #	undef CLOUD_SHADOWS
 #	undef TERRAIN_SHADOWS
 #	undef VOLUMETRIC_SHADOWS
@@ -30,17 +33,21 @@
 #	undef WATER_BLENDING
 #	undef TERRAIN_BLENDING
 #	undef TERRAIN_VARIATION
-#	undef EXTENDED_MATERIALS
-#	undef EXTENDED_TRANSLUCENCY
 #	undef EXP_HEIGHT_FOG
 #	undef PHYSICAL_SKY
 #	undef SSS
-#	undef CS_SKIN
-#	undef CS_SKIN_SHADING
-#	undef CS_HAIR_SHADING
-#	undef CS_HAIR
-#	undef GLINT
 #	undef LLFDEBUG
+#	if !defined(LIGHTING_ORG_FEATURES)
+#		undef IBL
+#		undef DYNAMIC_CUBEMAPS
+#		undef EXTENDED_MATERIALS
+#		undef EXTENDED_TRANSLUCENCY
+#		undef CS_SKIN
+#		undef CS_SKIN_SHADING
+#		undef CS_HAIR_SHADING
+#		undef CS_HAIR
+#		undef GLINT
+#	endif
 #	if !defined(LIGHTING_ORG_LINEAR)
 #		undef ENABLE_LL
 #	endif
@@ -76,6 +83,16 @@ struct LightingOrgDraw
 	uint2 IndexAddress;
 	uint2 VertexLayout;
 	uint2 Padding2;
+#	if defined(LIGHTING_ORG_FEATURES)
+	// LightingFeatureConstants (MenuScenes.h). Every index is valid: a texture the draw lacks is a null view of its kind.
+	float4 SkinPerGeometry;    // CS Skin's b7, from here to SkinProfile
+	float4 SkinMaterialFlags;
+	float4 SkinProfile[7];     // SharedData::SkinData
+	float4 MaterialObject[3];  // True PBR's b8 (PBR_MATO)
+	uint4 CubemapTextures;     // t30, t31, t78, t79
+	uint4 SkinResources;       // t71, t74, t72 and the sampler s15
+	uint4 MaterialTextures;    // t20, t73, t76, t77
+#	endif
 };
 
 #	include "Common/OrgSceneDraw.hlsli"
@@ -89,6 +106,20 @@ struct LightingOrgDraw
 		X(UNREAD_LATCH, DirectionalShadowLightData, DirectionalShadowLight, 98)
 ORG_PUSH_BLOCK(LIGHTING_ORG_RESOURCES(ORG_HANDLE))
 LIGHTING_ORG_RESOURCES(ORG_RESOURCE)
+
+#	if defined(LIGHTING_ORG_FEATURES)
+// The features' headers read these (ORG_HEADER_SRV, ORG_HEADER_SAMPLER).
+static uint OrgHandle_EnvReflectionsTexture = LightingDraw.CubemapTextures.x;
+static uint OrgHandle_EnvTexture = LightingDraw.CubemapTextures.y;
+static uint OrgHandle_StaticDiffuseIBLTexture = LightingDraw.CubemapTextures.z;
+static uint OrgHandle_StaticSpecularIBLTexture = LightingDraw.CubemapTextures.w;
+static uint OrgHandle_TexSkinDetailNormal = LightingDraw.SkinResources.z;
+static uint OrgHandle_DetailSampler = LightingDraw.SkinResources.w;
+static uint OrgHandle_Glint2023NoiseMap = LightingDraw.MaterialTextures.x;
+static uint OrgHandle_TexTangentShift = LightingDraw.MaterialTextures.y;
+static uint OrgHandle_EnvIBLTexture = LightingDraw.MaterialTextures.z;
+static uint OrgHandle_SkyIBLTexture = LightingDraw.MaterialTextures.w;
+#	endif
 
 #	include "Common/OrgSceneDrawBindings.hlsli"
 
@@ -998,9 +1029,8 @@ static float3 FoliagePositionDdx, FoliagePositionDdy;
 #		define LIGHTING_DISCARD discard
 #	endif
 
-// The menus' models bind no inner layer beside the projected textures, so they keep the layer without a projection. In the world a
-// material object's projection is a placed static's.
-#	if defined(EXTENDED_MATERIALS) && defined(MULTI_LAYER_PARALLAX) && defined(PROJECTED_UV) && !defined(LIGHTING_ORG)
+// The inner layer moves to t7, so that t8 keeps the projected normal (Integrations/ExtendedMaterials/ProjectedMultilayer.cpp).
+#	if defined(EXTENDED_MATERIALS) && defined(MULTI_LAYER_PARALLAX) && defined(PROJECTED_UV)
 #		define PROJECTED_MLP
 #	endif
 
@@ -1069,7 +1099,11 @@ LIGHTING_SAMPLER(SamplerState, SampRMAOSSampler, 5)
 
 LIGHTING_SAMPLER(SamplerState, SampGlowSampler, 6)
 
-#		if defined(MULTI_LAYER_PARALLAX)
+#		if defined(PROJECTED_MLP)
+// The inner layer shares the diffuse texture's material clamp and filtering.
+#			define SampLayerSampler SampColorSampler
+LIGHTING_SAMPLER(SamplerState, SampProjNormalSampler, 8)
+#		elif defined(MULTI_LAYER_PARALLAX)
 LIGHTING_SAMPLER(SamplerState, SampLayerSampler, 8)
 #		elif defined(PROJECTED_UV) && !defined(SPARKLE)
 LIGHTING_SAMPLER(SamplerState, SampProjNormalSampler, 8)
@@ -1170,7 +1204,10 @@ LIGHTING_SRV(Texture2D<float4>, TexRMAOSSampler, 5)
 
 LIGHTING_SRV(Texture2D<float4>, TexGlowSampler, 6)
 
-#		if defined(MULTI_LAYER_PARALLAX)
+#		if defined(PROJECTED_MLP)
+LIGHTING_SRV(Texture2D<float4>, TexLayerSampler, 7)
+LIGHTING_SRV(Texture2D<float4>, TexProjNormalSampler, 8)
+#		elif defined(MULTI_LAYER_PARALLAX)
 LIGHTING_SRV(Texture2D<float4>, TexLayerSampler, 8)
 #		elif defined(PROJECTED_UV) && !defined(SPARKLE)
 LIGHTING_SRV(Texture2D<float4>, TexProjNormalSampler, 8)
@@ -1207,9 +1244,8 @@ LIGHTING_SRV(Texture2D<float4>, TexLandLodNoiseSampler, 15)
 LIGHTING_SRV(Texture2D<float4>, TexShadowMaskSampler, 14)
 
 #	if defined(SKIN) && defined(CS_SKIN)
-LIGHTING_SRV(Texture2D<float4>, TexSkinExtraSampler, 71)
-LIGHTING_SRV(Texture2D<float4>, TexSkinWetnessSampler, 74)
-LIGHTING_SRV(Texture2D<float4>, TexSkinWetnessNormalSampler, 75)
+static Texture2D<float4> TexSkinExtraSampler = ResourceDescriptorHeap[LightingDraw.SkinResources.x];
+static Texture2D<float4> TexSkinWetnessSampler = ResourceDescriptorHeap[LightingDraw.SkinResources.y];
 #	endif
 #	else
 SamplerState SampTerrainParallaxSampler : register(s1);
@@ -1474,6 +1510,14 @@ static float4 PointLightPosition[7] = { LightingDraw.PSGeometry[15], LightingDra
 static float4 PointLightColor[7] = { LightingDraw.PSGeometry[22], LightingDraw.PSGeometry[23], LightingDraw.PSGeometry[24], LightingDraw.PSGeometry[25],
 	LightingDraw.PSGeometry[26], LightingDraw.PSGeometry[27], LightingDraw.PSGeometry[28] };
 static float2 NumLightNumShadowLight = LightingDraw.PSGeometry[29].xy;
+#		if defined(PBR_MATO) && defined(LIGHTING_ORG_FEATURES)
+// b8, True PBR's material object.
+static float3 ProjectedColorScale = LightingDraw.MaterialObject[0].xyz;
+static float ProjectedRoughness = LightingDraw.MaterialObject[0].w;
+static float ProjectedSpecularLevel = LightingDraw.MaterialObject[1].x;
+static uint ProjectedGlintEnabled = asuint(LightingDraw.MaterialObject[1].y);
+static float4 ProjectedGlintParameters = LightingDraw.MaterialObject[2];
+#		endif
 #	else
 cbuffer PerTechnique : register(b0)
 {

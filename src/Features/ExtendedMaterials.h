@@ -43,7 +43,7 @@ struct ExtendedMaterials : Feature
 		uint EnableShadows = 1;
 		uint EnableParallaxWarpingFix = 1;
 
-		uint EnableTerrainVT = 0;  // read once, at SetupResources
+		uint EnableTerrainVT = 1;  // read once, at SetupResources
 		uint pad{};
 	};
 	STATIC_ASSERT_ALIGNAS_16(Settings);
@@ -100,7 +100,7 @@ struct ExtendedMaterials : Feature
 	/** @brief What a page holds depends on these: a change evicts every page. */
 	uint64_t TerrainVTContentKey() const;
 
-	/// Settings::EnableTerrainVT when the resources were made. The texture is made then or not at all.
+	/// Settings::EnableTerrainVT at SetupResources. The texture is made then or not at all.
 	bool terrainVTAtBoot = false;
 
 	LodTerrain lodTerrain;

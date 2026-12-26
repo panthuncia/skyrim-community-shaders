@@ -19,6 +19,7 @@
 #include "SceneRenderer/EngineAccess/SkinPalettes.h"
 #include "SceneRenderer/Extensions/LightVolumes.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
+#include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/PaletteRows.h"
 #include "SceneRenderer/Extensions/QuadPattern.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
@@ -65,6 +66,7 @@
 #include "Snapshot/CoreFrame.h"
 #include "Snapshot/EngineReads.h"
 #include "State.h"
+#include "TruePBR.h"
 #include "TruePBR/BSLightingShaderMaterialPBRLandscape.h"
 #include "Utils/Logging.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -427,6 +429,10 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			}
 			a_out.pass = derived.derivedPass;
 			a_out.rawPixel = derived.rawPixel;
+			const Api::LightingJoinView join{ *record, leaf.view, leaf.view.node->facts, record->contributorBits };
+			a_out.extraFeature = Extensions::LightingKeyPermutation(Extensions::LightingKeyBitsOf(join));
+			if (a_out.pass & ::TruePBR::PassPbrMato)
+				a_out.materialObject = static_cast<std::uint32_t>(Extensions::ProjectedValueOf(join));
 			if (a_out.pass & static_cast<std::uint32_t>(SIE::ShaderCache::LightingShaderFlags::ProjectedUV)) {
 				auto& projected = a_out.projected.emplace();
 				projected.rows[kExtraRowLandBlend * 4] = WriteProjectedRows(leaf.view, *record, (a_out.pass >> 24) & 0x3f, projected.rows);
@@ -449,7 +455,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 		LightingShaderDescriptors(a_out.pass, false, a_out.vertex, a_out.pixel);
 		// The local map's land passes as the engine draws them: True PBR's glint bit from its material (its GetRenderPasses hook,
-		// TruePBR.cpp). The ORG Lighting build compiles glints out, so the bit only names the program. Landscape Seams' bit is a runtime
+		// TruePBR.cpp). The land build compiles glints out, so the bit only names the program. Landscape Seams' bit is a runtime
 		// branch that names no program, and the ORG Lighting build never takes it (LandscapeSeams::IsActive), so it is left off.
 		if (a_in.localMap && property->flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kMultiTextureLandscape)) {
 			using LF = SIE::ShaderCache::LightingShaderFlags;
@@ -1795,6 +1801,16 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			return nullptr;
 		}
 
+		/** @brief The dimension Lighting.hlsl declares t<a_slot> with, which a null view must have too. t4 is the environment map except under True PBR. */
+		Kind LightingSlotKind(std::uint32_t a_pixel, std::uint32_t a_slot)
+		{
+			using enum SIE::ShaderCache::LightingShaderTechniques;
+			if (a_slot != 4 || (a_pixel & static_cast<std::uint32_t>(SIE::ShaderCache::LightingShaderFlags::TruePbr)))
+				return Kind::Texture2D;
+			const auto technique = SIE::ShaderCache::GetLightingTechnique(a_pixel);
+			return technique == Envmap || technique == MultilayerParallax || technique == Eye ? Kind::Cube : Kind::Texture2D;
+		}
+
 		/** @brief The Lighting draw a_facts make, with a_shape's buffers. */
 		const char* DrawLighting(const Inputs& a_in, const LightingFacts& a_facts, const DrawnShape& a_shape, const std::array<std::int32_t, kMaxColours>& a_targets, Run& a_run,
 			std::uint32_t& a_frame, std::string& a_detail)
@@ -1828,7 +1844,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			c.descriptors[1] = a_facts.rawPixel & ~a_facts.pixel;
 			const auto permutation = PermutationOf(a_facts);
 			c.descriptors[2] = permutation.extra;
-			c.descriptors[3] = globals::state->permutationData.ExtraFeatureDescriptor;
+			c.descriptors[3] = a_facts.extraFeature;
 			c.effectRadius = a_facts.radius;
 			c.baseTextureIsWorking = permutation.baseTextureIsWorking;
 			// RenderToUI is for menu scenes, not the local map.
@@ -1844,7 +1860,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			for (std::uint32_t t = 0; t < kLightingSlots; ++t) {
 				const bool written = (r.record.textureWritten >> t) & 1;
 				const std::uint32_t filter = r.record.filterModes[t] == kUnwrittenFilterMode ? 0u : r.record.filterModes[t];
-				if (const char* why = AddTexture(written ? r.record.textures[t] : nullptr, r.record.addressModes[t], filter, t, a_run, c.textures[t], c.samplers[t], a_detail))
+				if (const char* why = AddTexture(written ? r.record.textures[t] : nullptr, r.record.addressModes[t], filter, t, a_run, c.textures[t], c.samplers[t], a_detail,
+						LightingSlotKind(a_facts.pixel, t)))
 					return why;
 			}
 			bool building = false;
@@ -1858,8 +1875,19 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					return why;
 			}
 			draw.frameOffset = FrameOffset(a_in, a_run, a_frame);
+			LightingFeatureConstants features{};
+			const bool hasFeatures = a_run.view == View::MenuColour;
+			if (hasFeatures) {
+				if (!a_shape.live)
+					return "a menu model's draw of a copied shape";
+				if (const char* why = FillLightingFeatures(*a_shape.live, a_shape.layer, a_facts.materialObject, c, a_run, features))
+					return why;
+			}
 			PlacePositions(draw, a_run, c);
 			draw.latchOffset = a_run.Append(std::as_bytes(std::span<const LightingSceneConstants, 1>(&c, 1)));
+			// One struct to the shader. The first part's size is a multiple of the latch's alignment, so the second follows it directly.
+			if (hasFeatures)
+				a_run.Append(std::as_bytes(std::span<const LightingFeatureConstants, 1>(&features, 1)));
 			draw.viewport = MenuViewport(a_targets[0], state);
 			a_run.draws.push_back(std::move(draw));
 			return nullptr;

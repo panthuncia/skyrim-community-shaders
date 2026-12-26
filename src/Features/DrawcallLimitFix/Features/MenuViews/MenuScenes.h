@@ -186,6 +186,24 @@ namespace DCLF::Features::MenuViews::Scenes
 	};
 	static_assert(sizeof(LightingSceneConstants) == 1376 && sizeof(LightingSceneConstants) % 16 == 0, "LightingOrgDraw's layout");
 
+	/**
+	 * @brief What a menu model's Lighting draw latches right after LightingSceneConstants: the rest of LightingOrgDraw under
+	 * LIGHTING_ORG_FEATURES, 240 bytes. Every index is valid. A texture the draw lacks is a null view of its kind.
+	 */
+	struct LightingFeatureConstants
+	{
+		float skinPerGeometry[4];  // Advanced Skin's b7: the actor's wetness, the material's flags and its profile
+		float skinMaterialFlags[4];
+		float skinProfile[28];
+		float materialObject[12];           // True PBR's b8
+		std::uint32_t cubemapTextures[4];   // t30, t31, t78, t79
+		std::uint32_t skinResources[4];     // t71, t74, t72 and the sampler s15
+		std::uint32_t materialTextures[4];  // t20, t73, t76, t77
+	};
+	static_assert(sizeof(LightingFeatureConstants) == 240 && sizeof(LightingFeatureConstants) % 16 == 0, "LightingOrgDraw's layout");
+	/** @brief The frame textures those features read: LightingFeatureConstants' cubemapTextures, then its materialTextures. */
+	inline constexpr std::array<std::uint32_t, 8> kLightingFeatureRegisters{ 30, 31, 78, 79, 20, 73, 76, 77 };
+
 	inline constexpr std::uint32_t kEffectVSTechniqueRows = 3;
 	inline constexpr std::uint32_t kEffectVSMaterialRows = 3;
 	inline constexpr std::uint32_t kEffectVSGeometryRows = 15;
@@ -285,6 +303,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		std::vector<Draw> draws;
 		std::vector<std::byte> latch;  // every draw's constants and palettes, written into the client's storage at the run's commit
 		Family::Owners owners;         // the textures' imports and the buffers' leases
+		std::optional<std::array<std::uint32_t, kLightingFeatureRegisters.size()>> featureTextures;  // kLightingFeatureRegisters' indices, once a draw asked
 
 		/** @brief The offset the next Append gives. */
 		std::size_t NextOffset() const { return (latch.size() + 15) & ~std::size_t{ 15 }; }
@@ -505,6 +524,8 @@ namespace DCLF::Features::MenuViews::Scenes
 			float radius = 0.0f;           // the world bound's
 			bool hairNormalFlow = false;   // Hair Specular's flow map
 			bool waterReflection = false;  // the diffuse is the water reflection target
+			std::uint32_t extraFeature = 0;  // the permutation's extra feature descriptor: Extended Translucency's material model
+			std::optional<std::uint32_t> materialObject;  // a hybrid pass's True PBR material object
 			ID3D11ShaderResourceView* heightMap = nullptr;  // the local map's: the graphics state's default height map
 			/** @brief What a ProjectedUV pass reads besides: its rows (kExtraRow*, LandBlend's x a kTextureProj*), the frame's part and the four textures. */
 			struct Projected
@@ -524,6 +545,13 @@ namespace DCLF::Features::MenuViews::Scenes
 		 * state. False, with why, when it has no pass or its material has no port. A capture point.
 		 */
 		bool LightingFactsOf(const Inputs& a_in, const RE::BSGeometry& a_geometry, LightingFacts& a_out, std::string& a_why, bool a_layer = false);
+
+		/**
+		 * @brief Fills what the material features read of a menu model's draw (LIGHTING_ORG_FEATURES). a_constants are its other
+		 * constants, complete. Null, or why the draw cannot be made. Render thread, a capture point.
+		 */
+		const char* FillLightingFeatures(const RE::BSGeometry& a_geometry, bool a_layer, std::optional<std::uint32_t> a_materialObject, const LightingSceneConstants& a_constants, Run& a_run,
+			LightingFeatureConstants& a_out);
 
 		/** @brief The states of a land draw of the local map, which tests no stencil (its render leaves stencil mode 0). A capture point. */
 		DrawState LandStateOf(const RE::BSGeometry& a_geometry);

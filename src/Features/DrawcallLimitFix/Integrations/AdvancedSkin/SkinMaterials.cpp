@@ -585,6 +585,13 @@ namespace DCLF::Integrations::AdvancedSkin
 		}
 	}
 
+	std::uint32_t DetailSamplerIndex(std::shared_ptr<const void>& a_owner)
+	{
+		const auto& sampler = DetailSamplerBinding(SkinMaterialState());
+		a_owner = sampler.Owner();
+		return sampler.Index();
+	}
+
 	void InstallMaterials(Api::InstallContext& a_context)
 	{
 		materialPool = a_context.RegisterFrameRowSet(
