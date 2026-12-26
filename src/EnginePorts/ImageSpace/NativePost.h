@@ -37,7 +37,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 	namespace NativePost
 	{
-		/** @brief The engine globals the chain reads and writes back, resolved once at Install. The comments give the AE ids. */
+		/** @brief The engine globals the chain reads, and the flags it takes, resolved once at Install. The comments give the AE ids. */
 		struct Globals
 		{
 			// HDR settings (:Display) and their world map forms.
@@ -65,8 +65,8 @@ namespace RenderGraph::Engine::ImageSpace
 			const float* taaK = nullptr;          // 391592
 			const float* taaBlend = nullptr;      // 391593, four floats
 			const float* taaThreshold = nullptr;  // 391611 fTAAEffectThreshold
-			// State the HDR effect keeps.
-			RE::ImageSpaceTexture* adapted = nullptr;  // 391302, its target at +8 (391303)
+			// The engine's adapted luminance, its target at +8 (391303). Read only for the engine's clears (TakeAdaptationClear).
+			RE::ImageSpaceTexture* adapted = nullptr;  // 391302
 			// The bloom blur's weights by radius (0x142033cf8: 0xF0 bytes per radius, a float4 per tap, the weight in x).
 			const std::byte* blurWeights = nullptr;       // 391307 - 0xE8
 			const bool* eof = nullptr;                    // 391055 gEnableEOFImageSpace
@@ -119,15 +119,12 @@ namespace RenderGraph::Engine::ImageSpace
 			float D(std::uintptr_t a_offset) const { return data[(a_offset - kDataFirst) / 4]; }
 		};
 
-		/**
-		* @brief CS's post state, kept between frames. Only the adapted target is read back from the engine at A: the game's lighting reads
-		* it there, so CS writes it back.
-		*/
+		/** @brief CS's post state, kept between frames. */
 		struct PostState
 		{
-			std::int32_t lumParity = 0;     // flips on the luminance chain's last level
-			std::int32_t adaptTarget = -1;  // the adapted luminance's engine target, -1 for none
-			bool resetPending = false;      // the adaptation reset
+			std::int32_t lumParity = 0;  // flips on the luminance chain's last level: the one of the pair written last
+			bool adapted = false;        // that one holds a luminance to adapt from
+			bool resetPending = false;   // the adaptation reset
 			bool operator==(const PostState&) const = default;
 		};
 
@@ -146,6 +143,8 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			ImageSpaceFrame frame;
 			PostState state;
+			// A menu scene's HDR effect writes the engine's targets, not CS's pair, so its parity must not move the world's.
+			PostState menuState;
 			std::uint32_t adaptResets = 0;  // the snapshot's adaptation reset count the HDR effect last applied (native)
 			// The snapshot's TAA reset count last applied, and whether the render frame taaResetFrame applies one (TaaResetDue, native).
 			std::uint32_t taaResets = 0, taaResetsApplied = 0;

@@ -182,10 +182,4 @@ namespace SceneRenderer::MaterialSources
 		for (std::uint32_t c = 0; c < layout.size[kPSIBLParams]; ++c)
 			a_to.ps.floats[layout.offset[kPSIBLParams] + c] = a_from.ps.floats[layout.offset[kPSIBLParams] + c];
 	}
-
-	ID3D11ShaderResourceView* FrameCharacterLightView(const MaterialPort::MaterialFrame& a_frame)
-	{
-		// What SetupMaterial binds at t11, from the frame's sample with no engine read.
-		return MaterialPort::RenderTargetView(a_frame.vanilla, a_frame.vanilla.characterLightTarget);
-	}
 }

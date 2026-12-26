@@ -539,6 +539,20 @@ namespace RenderGraph::Engine::ImageSpace
 			return s;
 		}
 
+		/**
+		* @brief Whether the engine cleared its adaptation since the last call (AE 0x1414d13c0: the race, mist and map menus and a console
+		* command). The clear only empties the engine's adapted target, and only while it holds one. Nothing else sets the target, as CS
+		* draws the HDR effect, so this gives it one again. Which one does not matter: no reader uses it. Game thread.
+		*/
+		bool TakeAdaptationClear()
+		{
+			auto& target = G().adapted->renderTarget;
+			if (target != RE::RENDER_TARGET::kNONE)
+				return false;
+			target = RE::RENDER_TARGET::kHDR_DOWNSAMPLE1;
+			return true;
+		}
+
 		void CaptureBlock(Snapshot::Builder& a_builder)
 		{
 			if (!G().ready)
@@ -553,6 +567,8 @@ namespace RenderGraph::Engine::ImageSpace
 				*G().adaptReset = false;
 				++s_adaptResets;
 			}
+			if (TakeAdaptationClear())
+				++s_adaptResets;
 			if (*G().taaReset) {
 				*G().taaReset = false;
 				++s_taaResets;

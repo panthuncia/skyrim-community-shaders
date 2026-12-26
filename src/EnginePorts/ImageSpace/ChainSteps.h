@@ -284,10 +284,4 @@ namespace RenderGraph::Engine::ImageSpace
 
 	/** @brief The adapted pair's twins, or nulls when CS does not own the pair. Render owner. */
 	std::array<const GraphResources::Resource*, 2> AdaptedPairOf();
-
-	/** @brief The engine target the pair's a_parity stands in for, with the levels of the build the frame holds for the HDR part. -1 for none. */
-	std::int32_t AdaptedEngineTargetOf(std::uint32_t a_parity);
-
-	/** @brief Empty when CS does not own the pair or a_view is another target. Render owner. */
-	std::string_view AdaptedLuminanceIdOf(const ID3D11ShaderResourceView* a_view);
 }

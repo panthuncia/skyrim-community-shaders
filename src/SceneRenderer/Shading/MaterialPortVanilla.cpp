@@ -70,7 +70,6 @@ namespace SceneRenderer::MaterialPort
 		constexpr Engine::Offset kSnowRimW{ { 391659 }, { 513710 } };
 		constexpr Engine::Offset kCharacterLightGlobal{ { 391001 }, { 513260 } };  // BSShaderManager::State+0x10c
 		constexpr Engine::Offset kFullBright{ { 390964 }, { 513224 } };            // BSShaderManager::State+0x46
-		constexpr Engine::Offset kCharacterLightTarget{ { 391303 }, { 513465 } };  // the character light's ImageSpaceTexture (ID 513464) +8
 		constexpr Engine::Offset kEnvMaskDefault{ { 411503 }, { 525021 } };
 		constexpr Engine::Offset kRenderTargetViews{ { 411399 }, { 524913 } };  // the renderer's render targets' SRVs, 0x30 apart
 
@@ -450,11 +449,9 @@ namespace SceneRenderer::MaterialPort
 			for (std::uint32_t i = 0; i < 4; ++i)
 				p.PSFloat(kPSIBLParams, i, a_frame.ibl[i]);
 			if (d & kCharacterLight) {
-				// t11: the character light's render target while its index is not negative, clamp mode 0.
-				if (a_frame.characterLightTarget >= 0) {
-					p.SetTexture(11, p.RenderTarget(a_frame.characterLightTarget));
-					p.SetAddress(11, 0);
-				}
+				// t11 is the adapted luminance, clamp mode 0. The draws read it from the frame's register, so the record has no view.
+				p.SetTexture(11, nullptr);
+				p.SetAddress(11, 0);
 				for (std::uint32_t i = 0; i < 4; ++i)
 					p.PSFloat(kPSCharacterLightParams, i, a_frame.fullBright ? a_frame.characterLight[i] : 0.0f);
 			}
@@ -493,7 +490,6 @@ namespace SceneRenderer::MaterialPort
 		frame.snowRimW = readByte(kSnowRimW);
 		readBytes(frame.characterLight.data(), kCharacterLightGlobal, sizeof(float) * 4);
 		frame.fullBright = readByte(kFullBright);
-		readBytes(&frame.characterLightTarget, kCharacterLightTarget, sizeof(std::int32_t));
 
 		// The shader object's IBL colour: x at +0xcc, then +0xd0 or +0xe0 by the byte at +0xf0. SetupMaterial reads 16 bytes and writes 3.
 		if (const auto* shader = reinterpret_cast<const std::byte*>(EngineShaders::Lighting())) {

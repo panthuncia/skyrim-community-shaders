@@ -268,9 +268,7 @@ namespace SceneRenderer
 					continue;
 				}
 				// A registration that isn't for the faces reads null: their graphs do not declare it.
-				auto* const view = t == kCharacterLightRegister ? Scene::FrameView::Get().GetFrameCapture().characterLightView :
-				                   texture && texture->view     ? static_cast<ID3D11ShaderResourceView*>(texture->view()) :
-				                                                  nullptr;
+				auto* const view = texture && texture->view ? static_cast<ID3D11ShaderResourceView*>(texture->view()) : nullptr;
 				std::uint32_t graphIndex = 0;
 				const auto reader = Extensions::GraphTextureReader::Faces;
 				if (texture && texture->faces && Extensions::FrameTextureIndex(reader, t, *texture, view, graphIndex)) {
@@ -279,9 +277,7 @@ namespace SceneRenderer
 					a_state.frameTextures[t] = graphIndex;
 					continue;
 				}
-				// The character light's noise reads the published HDR downsample level.
-				if (t == kCharacterLightRegister && (Extensions::AdaptedLuminanceTextureIndex(reader, t, view, graphIndex) ||
-														Extensions::EngineTargetTextureIndex(reader, t, "character light", view, Extensions::CharacterLightGraphTextureIds(), graphIndex))) {
+				if (t == kCharacterLightRegister && Extensions::AdaptedLuminanceTextureIndex(reader, t, graphIndex)) {
 					HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], nullptr, t, a_owners);
 					a_state.frameTextures[t] = graphIndex;
 					continue;

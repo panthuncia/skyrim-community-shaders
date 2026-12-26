@@ -418,9 +418,7 @@ namespace SceneRenderer
 			// A register nobody registers has no source, so a program that reads it cannot draw what it should.
 			if (((a_commit.payload.frameRegisters[t / 64] >> (t % 64)) & 1) && !Extensions::FrameRegisterProvided(t))
 				Extensions::UnprovidedFrameRegister("a main-view program", t);
-			auto* const view = t == kCharacterLightRegister ? Scene::FrameView::Get().GetFrameCapture().characterLightView :
-			                   texture                      ? frameTextureViews[at] :
-			                                                  nullptr;
+			auto* const view = texture ? frameTextureViews[at] : nullptr;
 			// A published export the colour passes declared uses the published texture's descriptor. Nothing is imported.
 			std::uint32_t graphIndex = 0;
 			if (onGraph[t] || copied[t]) {
@@ -433,10 +431,7 @@ namespace SceneRenderer
 				a_frameTextures[t] = graphIndex;
 				continue;
 			}
-			// The character light's noise is an HDR downsample engine target, which the colour passes declare.
-			if (t == kCharacterLightRegister && (Extensions::AdaptedLuminanceTextureIndex(Extensions::GraphTextureReader::Colour, t, view, graphIndex) ||
-													Extensions::EngineTargetTextureIndex(Extensions::GraphTextureReader::Colour, t, "character light", view,
-														Extensions::CharacterLightGraphTextureIds(), graphIndex))) {
+			if (t == kCharacterLightRegister && Extensions::AdaptedLuminanceTextureIndex(Extensions::GraphTextureReader::Colour, t, graphIndex)) {
 				HoldFrameTexture(held.view, held.binding, nullptr, t, a_commit.bindingOwners);
 				a_frameTextures[t] = graphIndex;
 				continue;

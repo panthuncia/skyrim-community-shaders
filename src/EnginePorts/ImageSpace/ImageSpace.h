@@ -188,11 +188,12 @@ namespace RenderGraph::Engine::ImageSpace
 	void OnTargetsResized();
 
 	/**
-	* @brief The published id of the CS target that replaces the engine's adapted luminance target behind a_view.
-	* Empty when CS does not own the pair. DCLF's character light reads through it. Render owner.
+	* @brief The published id of the adapted luminance written last, one of AdaptedLuminanceIds. Empty before the first one. The HDR
+	* effect moves it, so a reader before the post chain gets the last frame's. Render owner.
 	*/
-	std::string_view AdaptedLuminanceOf(const ID3D11ShaderResourceView* a_view);
+	std::string_view AdaptedLuminanceId();
 
+	/** @brief Both ids of CS's adapted luminance pair, for a reader to declare. */
 	std::span<const std::string_view> AdaptedLuminanceIds();
 
 	/** @brief CS's adapted luminance pair (AdaptedLuminanceIds), for a client that writes it in place of the HDR effect. */
@@ -200,11 +201,13 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		std::array<const GraphResources::Resource*, 2> twins{};  // by parity, nulls when CS does not own the pair
 		rhi::Format format{};                                    // fixed for the session
-		std::int32_t engineTarget = -1;                          // the engine target this frame's parity stands in for, or -1
 	};
 
 	/** @brief Effects11's graph chain writes its adaptation into both parities. Render owner. */
 	AdaptedLuminancePair AdaptedLuminanceTargets();
+
+	/** @brief Says that such a client writes the pair this frame, so AdaptedLuminanceId names it. Render owner. */
+	void NoteAdaptedLuminanceWritten();
 
 	/** @brief World chain HDR effect only: kMAIN before the tonemap and the final target after. False elsewhere. Render owner. */
 	bool ChainTonemapTargets(TonemapTargets& a_out);

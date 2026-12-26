@@ -175,14 +175,14 @@ namespace SceneRenderer::Extensions
 	/** @brief PublishedIndex for each of a_ids. False when one is not published. */
 	bool PublishedIndices(std::span<const std::string_view> a_ids, std::span<std::uint32_t> a_out);
 
-	/** @brief Published ids the character light's noise can read: the HDR downsample chain, whose last level the luminance chain alternates. */
+	/** @brief Published ids the character light's noise can read: the post chain's adapted luminance pair, which it writes in turn. */
 	std::span<const std::string_view> CharacterLightGraphTextureIds();
 
 	/**
-	 * @brief The character light's read of the adapted luminance. CS's post chain draws that level into its own pair of targets.
-	 * Returns the index of CS's target with the same parity if declared. On false, try EngineTargetTextureIndex.
+	 * @brief The character light's read of the adapted luminance the post chain wrote last. Render thread. False before the first one,
+	 * and while no graph build declared it.
 	 */
-	bool AdaptedLuminanceTextureIndex(GraphTextureReader a_reader, std::uint32_t a_register, ID3D11ShaderResourceView* a_view, std::uint32_t& a_index);
+	bool AdaptedLuminanceTextureIndex(GraphTextureReader a_reader, std::uint32_t a_register, std::uint32_t& a_index);
 
 	/** @brief The published id of the engine's shadow mask, which grass reads from its draw row. */
 	std::span<const std::string_view> ShadowMaskGraphTextureIds();

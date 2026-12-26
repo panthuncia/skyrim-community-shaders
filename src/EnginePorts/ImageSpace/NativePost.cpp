@@ -2,7 +2,7 @@
 //
 // It reads the game through its snapshot (ImageSpaceFrame), taken at Renderer::Begin (read point A) and at RenderWorldPostProcess's
 // place (read point B), and keeps CS's post state (the parities and the adapted luminance). The engine's containers are not called:
-// CS stages the steps from the snapshot and writes back what engine code after the chain reads.
+// CS stages the steps from the snapshot.
 //
 // The globals are SE/AE pairs.
 
@@ -237,7 +237,6 @@ namespace RenderGraph::Engine::ImageSpace
 			{
 				ZoneScopedN("CS.PostNative.HdrSteps");
 				using E = Effects;
-				using T = RE::RENDER_TARGET;
 				std::vector<NativeStep> steps;
 				const auto hdrStep = [&](E::ImageSpaceEffectEnum a_effect, std::uint32_t a_parity, std::uint32_t a_level = 0, std::optional<bool> a_last = std::nullopt) {
 					const auto step = *HdrStepOf(a_place, a_effect, a_parity, a_level, a_levels, a_last);
@@ -250,7 +249,7 @@ namespace RenderGraph::Engine::ImageSpace
 				HdrParams(a_f, tonemap.rows, fade, &adaptRows);
 				// UpdateParams clears the adaptation while it is off, and Render on the reset edge.
 				if (a_f.adaptOff || a_state.resetPending) {
-					a_state.adaptTarget = -1;
+					a_state.adapted = false;
 					a_state.resetPending = false;
 				}
 				{
@@ -265,7 +264,6 @@ namespace RenderGraph::Engine::ImageSpace
 				// The levels start at the downsample's output.
 				const auto [firstWidth, firstHeight] = OutputExtent(steps.back().key);
 				std::int32_t width = static_cast<std::int32_t>(firstWidth), height = static_cast<std::int32_t>(firstHeight);
-				std::int32_t target = T::kHDR_DOWNSAMPLE1, adaptLevel = -1;
 				std::uint32_t level = 0;
 				const auto quarter = [](std::int32_t a_size) { return (a_size + 3) / 4; };
 				while (least < width || least < height) {
@@ -273,12 +271,9 @@ namespace RenderGraph::Engine::ImageSpace
 					const auto next = quarter(height);
 					height = (std::max)(next, least);
 					const bool isLast = next <= least && width == least;
-					if (isLast) {
+					if (isLast)
 						a_state.lumParity = 1 - a_state.lumParity;
-						target += a_state.lumParity * 2;
-					}
-					const auto output = target++;
-					if (a_state.adaptTarget < 0 || !isLast) {
+					if (!a_state.adapted || !isLast) {
 						const auto effect = level == 0 ? E::ISHDRDownSample4RGB2Lum : E::ISHDRDownSample16Lum;
 						const auto parity = static_cast<std::uint32_t>(a_state.lumParity);
 						auto lum = hdrStep(effect, parity, level, isLast);
@@ -288,10 +283,9 @@ namespace RenderGraph::Engine::ImageSpace
 						SetTaps(lum.rows, 2, level != 0);
 						steps.push_back(std::move(lum));
 					}
-					adaptLevel = output;
 					++level;
 				}
-				if (a_state.adaptTarget >= 0 && level > 0) {
+				if (a_state.adapted && level > 0) {
 					auto adapt = hdrStep(E::ISHDRDownSample16LightAdapt, static_cast<std::uint32_t>(a_state.lumParity), level - 1, true);
 					adapt.rows = adaptRows;
 					const auto [w, h] = InputExtent(adapt.key, 0);
@@ -300,7 +294,7 @@ namespace RenderGraph::Engine::ImageSpace
 					SetTaps(adapt.rows, 4, true);
 					steps.push_back(std::move(adapt));
 				}
-				a_state.adaptTarget = adaptLevel;
+				a_state.adapted = level > 0;
 				// The bloom: the blur effect of the radius index, its bright pass then its blur (ImageSpaceEffectBlur::UpdateParams). Post
 				// Processing's bloom replaces it.
 				if (!(globals::features::postProcessing.loaded && PostProcessing::SkipsVanillaBloom())) {
@@ -769,18 +763,6 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 			}
 
-			/** @brief Writes the state back where engine code reads it: the luminance parity, the adapted luminance, the reset flag. */
-			void WriteBackHdr(const PostState& a_state)
-			{
-				auto& g = G();
-				auto& adapted = *g.adapted;
-				// As the engine's ImageSpaceTexture assignment and reset (AE 0x1414e8d60, 0x1414e8b50): a target, no texture, no depth.
-				if (adapted.texture)
-					adapted.texture.reset();
-				adapted.renderTarget = static_cast<RE::RENDER_TARGET>(a_state.adaptTarget);
-				adapted.unk0C = static_cast<std::uint32_t>(-1);
-			}
-
 			/** @brief The levels of the build the frame holds for the HDR part, which the luminance keys count. 0 with none held. */
 			std::uint32_t HeldLevels()
 			{
@@ -825,7 +807,7 @@ namespace RenderGraph::Engine::ImageSpace
 			/** @brief A menu scene's HDR steps from a_source into a_final: the world HDR effect's, from a_data with the adaptation reset (AE 0x1414d13c0). */
 			std::vector<NativeStep> MenuHdrSteps(const ImageSpaceFrame& a_frame, PostState& a_state, std::int32_t a_source, std::int32_t a_final, std::uint32_t a_levels)
 			{
-				a_state.adaptTarget = -1;
+				a_state.adapted = false;
 				a_state.resetPending = false;
 				// The menu render swaps the framebuffer range for 1 around its draws (AE 0x140972590: 414582 and 414583 from constants), which
 				// the bloom blur's rows read.
@@ -1092,7 +1074,6 @@ namespace RenderGraph::Engine::ImageSpace
 			for (const auto effect : { f.radialEffect, f.worldMapEffect })
 				if (effect >= 0)
 					(void)EffectOf(ShaderOf(static_cast<std::size_t>(effect)));
-			r.state.adaptTarget = g.adapted->renderTarget;
 			// The resets come from the snapshot's count (RunHdr), not the engine's flag.
 			r.state.resetPending = false;
 			f.screenshot = SaveScreenshotDue();
@@ -1293,7 +1274,6 @@ namespace RenderGraph::Engine::ImageSpace
 					Stage(step);
 				LeaveScope();
 			}
-			WriteBackHdr(r.state);
 			KeepTargets(a_output);
 		}
 
@@ -1311,10 +1291,9 @@ namespace RenderGraph::Engine::ImageSpace
 				Frame::Driver::NoteStepLag(Frame::SegmentId::Ui, IS().post[static_cast<std::size_t>(Menu().group.PartOf(0))].id, "a menu's HDR effect");
 				return true;
 			}
-			auto state = r.state;
 			EnterScope();
 			if (RenderGraph::Engine::TonemapCallSite(static_cast<std::uint32_t>(a_source), static_cast<std::uint32_t>(a_final))) {
-				for (const auto& step : MenuHdrSteps(f, state, a_source, a_final, held->levels)) {
+				for (const auto& step : MenuHdrSteps(f, r.menuState, a_source, a_final, held->levels)) {
 					StepSource::SetRows(step.rows);
 					{
 						const ArmedStep armed(step.effect, ShaderOf(step.effect));
@@ -1323,8 +1302,6 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 			}
 			LeaveScope();
-			r.state = state;
-			WriteBackHdr(state);
 			KeepTargets(a_final);
 			return true;
 		}

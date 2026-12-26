@@ -2,6 +2,17 @@
 
 #include "Ndf.h"
 
+/** @brief Where the local cloud maps lie in the world, and each layer's weight. */
+struct LocalNdfPlacement
+{
+	float4 rect = {};
+	float4 altitude = {};
+	std::vector<float4> layerWeights = std::vector<float4>(1);
+
+	/** @brief No layer is placed: the shaders read no local map. */
+	bool Empty() const { return altitude.z <= 0.f; }
+};
+
 struct LocalNdfManager
 {
 	void SetupResources();
@@ -10,12 +21,11 @@ struct LocalNdfManager
 	void DrawDebug();
 	void RefreshAssets();
 	static std::filesystem::path AssetPath(const std::string& asset);
-	float4 GetRect() const { return rect; }
-	float4 GetAltitude() const { return altitude; }
+	const LocalNdfPlacement& Placement() const { return placement; }
+	/** @brief Counts the sets of maps made (CloudMapSets). */
+	uint64_t MapSet() const { return mapSet; }
 	NdfTextureSet GetTextures() const;
 	CloudTexture GetMaximum() const { return maximum; }
-	/** @brief The layer weights, for the cloud renderer's latch (VolumetricCloudsPasses). */
-	const std::vector<float4>& LayerWeights() const { return layerWeights; }
 
 private:
 	struct Parameters
@@ -32,14 +42,13 @@ private:
 	};
 	static_assert(sizeof(Parameters) == 96);
 	CloudMap2D height, modeling, maximum;
-	std::vector<float4> layerWeights;
+	uint64_t mapSet = 0;
+	LocalNdfPlacement placement;
 	std::vector<std::string> assets;
 	std::vector<std::string> activeAssets;
 	std::vector<std::string> rejectedAssets;
 	std::string key;
 	uint64_t textureRevision = 0;
-	float4 rect = {};
-	float4 altitude = {};
 	float effectiveTexelSize = 0.f;
 	bool scanned = false;
 };

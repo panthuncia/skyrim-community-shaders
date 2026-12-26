@@ -622,6 +622,10 @@ void PhysicalSkyPasses::BeginFrame(PhysicalSky& a_feature)
 		// Before the clouds' first run, draws read zero views in place of their outputs. Zero transmittance is a black sky, so the
 		// shaders are told there are no clouds yet.
 		a_feature.cbData.enableVolumetricClouds = 0;
+	// The adopted revision may have brought the placed clouds new maps.
+	a_feature.BindCloudPlacement();
+	if (a_feature.cbData.enabled)
+		a_feature.SetCloudAltitudes();
 }
 
 std::uint32_t PhysicalSkyPasses::SamplerIndex(Sampler a_sampler, std::shared_ptr<const void>* a_owner) const

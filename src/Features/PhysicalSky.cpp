@@ -525,29 +525,7 @@ void PhysicalSky::Reset()
 	voxelCloudManager.Update(settings.voxelClouds, worldspaceID, volumetricCloudsActive);
 	if (volumetricCloudsActive)
 		localNdfManager.Update(settings.cloudMap, ndfTexManager, worldspaceID);
-	const float2 lowAltitudeRange = settings.cloudLayer.low.GetNdfAltitudeRangeKm();
-	const auto localAltitude = localNdfManager.GetAltitude();
-	float lowCloudBaseKm = localAltitude.y > 0.f ? std::min(lowAltitudeRange.x, localAltitude.x * 0.001f) : lowAltitudeRange.x;
-	float lowCloudTopKm = localAltitude.y > 0.f ? std::max(lowAltitudeRange.y, (localAltitude.x + localAltitude.y) * 0.001f) : lowAltitudeRange.y;
-	if (cloudStormManager.Count()) {
-		const auto stormAltitude = cloudStormManager.Altitude();
-		lowCloudBaseKm = std::min(lowCloudBaseKm, stormAltitude.x * 0.001f);
-		lowCloudTopKm = std::max(lowCloudTopKm, stormAltitude.y * 0.001f);
-	}
-	if (voxelCloudManager.Count()) {
-		const auto voxelAltitude = voxelCloudManager.Altitude();
-		lowCloudBaseKm = std::min(lowCloudBaseKm, voxelAltitude.x * 0.001f);
-		lowCloudTopKm = std::max(lowCloudTopKm, voxelAltitude.y * 0.001f);
-	}
-	if (settings.cloudLayer.middle.enabled) {
-		const auto altitude = settings.cloudLayer.middle.GetAltitudeRange();
-		lowCloudBaseKm = std::min(lowCloudBaseKm, altitude.x * .001f);
-		lowCloudTopKm = std::max(lowCloudTopKm, altitude.y * .001f);
-	}
-	const float traceBottomKm = settings.cloudLayer.cirrus.enabled ? std::min(lowCloudBaseKm, settings.cloudLayer.cirrus.GetAltitudeKm()) : lowCloudBaseKm;
-	const float traceTopKm = settings.cloudLayer.cirrus.enabled ? std::max(lowCloudTopKm, settings.cloudLayer.cirrus.GetAltitudeKm()) : lowCloudTopKm;
-	const float shadowBottomKm = settings.cloudLayer.low.GetShadowBottomKm(lowCloudBaseKm, settings.shadowVolumeRange, kShadowVolW);
-	const float lowCloudThicknessKm = lowCloudTopKm - shadowBottomKm;
+	BindCloudPlacement();
 	auto& skySync = globals::features::skySync;
 	// The light colours are published once, at the end, never cleared in between: the game side's Sky::Update reads them while this
 	// runs on the render thread, and a cleared value there lit one snapshot with the weather's sunlight.
@@ -688,16 +666,13 @@ void PhysicalSky::Reset()
 		.silverLiningSpread = settings.silverLiningSpread,
 		.enableVolumetricClouds = VolumetricCloudsEnabled() ? 1u : 0u,
 		.shadowVolumeRange = settings.shadowVolumeRange / Util::Units::GAME_UNIT_TO_KM,
-		.lowestCloudAltitude = traceBottomKm / Util::Units::GAME_UNIT_TO_KM,
-		.highestCloudAltitude = traceTopKm / Util::Units::GAME_UNIT_TO_KM,
 		.volCloudScatter = float3(std::max(settings.cloudLayer.lighting.sunExtinction, 0.f) * Util::Units::GAME_UNIT_TO_M),
 		.volCloudUseSun = 0u,
 		.volCloudAbsorption = float3(0.f),
-		.volCloudLowBottom = shadowBottomKm / Util::Units::GAME_UNIT_TO_KM,
-		.volCloudLowThickness = lowCloudThicknessKm / Util::Units::GAME_UNIT_TO_KM,
 		.lightSkyStatics = settings.lightSkyStatics ? 1u : 0u,
 		.skyStaticsBrightness = settings.skyStaticsBrightness,
 	};
+	SetCloudAltitudes();
 	lightning.Update(*this, worldspaceID, allGood && !inInterior && !globals::state->isMapMenuOpen && VolumetricCloudsEnabled());
 	auto lightningColor = sRGBToWorkingGamut({ cbData.lightningColorIntensity.x, cbData.lightningColorIntensity.y, cbData.lightningColorIntensity.z });
 	// Same working-gamut Y and photometric scale as the solar illuminance control.
@@ -851,7 +826,7 @@ void PhysicalSky::Prepass()
 			const auto& map = settings.cloudMap;
 			cloudWeatherChanged = volCloudSettingsKey.Update(map.type, map.texture, map.procedural, map.localTexelSize,
 				settings.cloudNoise.skipShapeNoise, settings.cloudNoise.useVoxelNoise, settings.cloudLayer.low, settings.cloudLayer.middle,
-				settings.cloudLayer.cirrus, settings.cloudLayer.lighting, cloudStormManager.Revision(), settings.rayMarchRange,
+				settings.cloudLayer.cirrus, settings.cloudLayer.lighting, cloudPlacement.Storms().revision, settings.rayMarchRange,
 				settings.marchStepScale, globals::features::viewAtmosphere.IsPrepared(), settings.planetRadius, cbData.zBottom);
 			if (cloudWeatherChanged) {
 				// A continuous weather blend changes values every frame. Keep the
@@ -875,7 +850,7 @@ void PhysicalSky::Prepass()
 			if (volCloudHistoryKey.Update(map.type, map.texture, map.procedural.noise, ndfTexManager.revision,
 					settings.cloudNoise.skipShapeNoise, settings.cloudNoise.useVoxelNoise, settings.cloudAmbientSHOnly,
 					settings.cloudHalfResTrace, settings.cloudFastReconstruction, settings.cloudLayer.middle.enabled,
-					settings.cloudLayer.middle.detailMode, settings.cloudLayer.cirrus.enabled, cloudStormManager.Revision(),
+					settings.cloudLayer.middle.detailMode, settings.cloudLayer.cirrus.enabled, cloudPlacement.Storms().revision,
 					globals::features::viewAtmosphere.IsPrepared(), settings.planetRadius, cbData.zBottom, worldspace)) {
 				volMainHistoryValid = false;
 				cloudAmbientValid = false;

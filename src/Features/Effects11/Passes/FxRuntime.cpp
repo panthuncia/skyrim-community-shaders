@@ -1269,8 +1269,8 @@ namespace
 
 			// Publish the adaptation: ENB's, or a neutral 1.0 when its Draw does not run, into CS's adapted pair,
 			// which stands in for the engine's last luminance level. The HDR effect does not run while Effects11 owns the tonemap,
-			// so the engine's next adaptation and every reader of the pair (DCLF's character light) see ENB's value. Both parities
-			// get it, so the history reads it whichever one it names.
+			// so its next adaptation and every reader of the pair (DCLF's character light) see ENB's value. Both parities
+			// get it, so a reader finds it in whichever one the parity names.
 			if (shape.adaptedFormat != rhi::Format::Unknown) {
 				const auto define = adaptation == Black() ? "NEUTRAL_LUMINANCE" : "BROADCAST_FIRST_TEXEL";
 				const auto key = fmt::format("cs|publish-adaptation|{}|{}", define, static_cast<int>(shape.adaptedFormat));
@@ -2177,22 +2177,6 @@ struct FxRuntime::Impl
 	/** @brief Prepare catches what it throws. */
 	void PrepareFrame(const RenderGraph::Engine::TonemapTargets& a_targets);
 
-	/**
-	* @brief The engine's luminance history names the target this frame's parity of the
-	* adapted pair stands in for, so its readers find the pair the plan writes. The fields the engine sets when it acquires a target.
-	*/
-	static void PointLuminanceHistory()
-	{
-		static REL::Relocation<RE::ImageSpaceTexture*> luminanceHistory{ RELOCATION_ID(513464, 391302) };
-		const auto target = RenderGraph::Engine::ImageSpace::AdaptedLuminanceTargets().engineTarget;
-		auto* history = CS_ENGINE_READ(ImageSpace, Other, luminanceHistory.get());
-		if (target < 0 || !history || static_cast<std::int32_t>(history->renderTarget) == target)
-			return;
-		history->texture.reset();
-		history->renderTarget = static_cast<RE::RENDER_TARGET>(target);
-		history->unk0C = UINT32_MAX;
-	}
-
 	/** @brief Keeps what Commit throws inside the epoch's callback. It is fatal. */
 	void SafeCommit(Frame& a_frame)
 	{
@@ -2332,7 +2316,7 @@ void FxRuntime::Impl::PrepareFrame(const RenderGraph::Engine::TonemapTargets& a_
 	heldFrame = held.Shared();
 	activeNow = static_cast<bool>(heldFrame);
 	if (activeNow && heldFrame->adapted[0])
-		PointLuminanceHistory();
+		RenderGraph::Engine::ImageSpace::NoteAdaptedLuminanceWritten();
 	if (!activeNow) {
 		// The chain lags behind a revision, or this frame kind has no stage for it. A stage that never will is fatal.
 		const bool unregistered = held.Reason() == FrameAnchors::Reason::Unregistered;

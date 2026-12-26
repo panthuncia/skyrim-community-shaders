@@ -137,8 +137,6 @@ namespace SceneRenderer::Scene
 			std::array<float, 24> lighting{};
 			// Read by the DCLF_BINDLESS vertex stage from VS b13.
 			std::array<float, 12> fog{};
-			// Kept while the sample has none, as while a cell loads.
-			ID3D11ShaderResourceView* characterLightView = nullptr;
 		};
 		struct PublicationStats
 		{
@@ -351,7 +349,6 @@ namespace SceneRenderer::Scene
 		/** @brief Posts only when the map's generation moves. */
 		void PostAncestorMap();
 		void PostFrameInputs();
-		void RefreshCharacterLightView();
 		void PostPipelineConstants(std::uint32_t a_slot);
 		const Tables& View() const
 		{

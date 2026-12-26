@@ -12,6 +12,7 @@
 #include "Snapshot/Publication.h"
 #include "Snapshot/ShadowCameras.h"
 
+#include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Pipeline/Descriptions.h"
 #include "EnginePorts/UiTargets.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -98,12 +99,7 @@ namespace DCLF::Features::BloodSplatter
 			if (draw.flare) {
 				draw.alphaBeforeFlare = draw.alpha * block->flareAlphaScale;
 				draw.alpha = draw.alphaBeforeFlare * block->flareScale;
-				draw.hdrTarget = block->hdrTarget;
 				draw.views[2] = Family::ViewOf(property->bloodTextures[RE::BSBloodSplatterShaderProperty::kFlareColor].get());
-				if (block->hdrTarget < 0 || block->hdrTarget >= RE::RENDER_TARGETS::kTOTAL) {
-					a_why = std::format("a flare HDR target {} out of range", block->hdrTarget);
-					return false;
-				}
 				out.push_back(draw);
 			} else {
 				draw.views[0] = Family::ViewOf(property->bloodTextures[RE::BSBloodSplatterShaderProperty::kBloodColor].get());
@@ -152,7 +148,6 @@ namespace DCLF::Features::BloodSplatter
 		}
 		block.lightLoc = Engine::Global<std::array<float, 4>>(Address::kLightLoc);
 		block.flareScale = Engine::Global<float>(Address::kFlareScale);
-		block.hdrTarget = Engine::Global<std::int32_t>(Address::kHdrTarget);
 		block.ctrl = Engine::Global<float>(Address::kCtrl);
 		block.alphaScale = Engine::Global<float>(Address::kAlphaScale);
 		block.flareAlphaScale = Engine::Global<float>(Address::kFlareAlphaScale);
@@ -292,11 +287,10 @@ namespace DCLF::Features::BloodSplatter
 				std::shared_ptr<const void> program;
 			};
 			std::array<Technique, 2> techniques{};
-			// The flare's t3 is the same target for every flare of the run.
-			std::int32_t luminanceTarget = 0;
+			// The flare's t3, the adapted luminance the post chain wrote last, is the same for every flare of the run.
+			const auto luminanceId = ::RenderGraph::Engine::ImageSpace::AdaptedLuminanceId();
 			std::uint32_t luminanceIndex = GpuTextures::kInvalid;
-			Family::InputResult luminanceResult = Family::InputResult::NotListed;
-			std::string luminanceId;
+			const auto luminanceResult = BloodSplatterDraws::ReadPublished(luminanceId, luminanceIndex);
 			for (const auto& input : inputs) {
 				const std::uint32_t technique = input.flare ? 1u : 0u;
 				auto& prepared = techniques[technique];
@@ -345,13 +339,7 @@ namespace DCLF::Features::BloodSplatter
 				bool texturesOk = true;
 				for (std::uint32_t t = 0; t < 4 && texturesOk; ++t) {
 					c.samplers[t] = sampler;
-					// The flare's t3 is the adapted luminance, an engine target the graph publishes: read by its published id.
-					if (t == 3 && input.flare && input.hdrTarget > 0) {
-						if (luminanceId.empty() || luminanceTarget != input.hdrTarget) {
-							luminanceTarget = input.hdrTarget;
-							luminanceId = Family::EngineTargetId(static_cast<RE::RENDER_TARGET>(input.hdrTarget));
-							luminanceResult = BloodSplatterDraws::ReadPublished(luminanceId, luminanceIndex);
-						}
+					if (t == 3 && input.flare) {
 						if (luminanceResult != Family::InputResult::Graph) {
 							Refusals().Report(std::format("the flare's luminance {}: {}", luminanceId, Family::ReasonOf(luminanceResult)));
 							texturesOk = false;

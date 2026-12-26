@@ -538,14 +538,14 @@ void PhysicalSky::RenderCloudCrossSection()
 
 void CloudStormManager::UpdateLighting(float dropletDiameter)
 {
-	if (lightingRevision == revision && lightingDiameter == dropletDiameter)
+	if (lightingRevision == storms.revision && lightingDiameter == dropletDiameter)
 		return;
 	const CloudMiePhase phase(dropletDiameter);
-	for (auto& instance : active) {
+	for (auto& instance : storms.active) {
 		instance.ambientPhase = phase.AmbientPhase(instance.driftDensity.w);
 		instance.msCalibration = CloudMsCoefficients(instance.driftDensity.w, phase);
 	}
-	lightingRevision = revision;
+	lightingRevision = storms.revision;
 	lightingDiameter = dropletDiameter;
 }
 

@@ -21,7 +21,6 @@ namespace SceneRenderer::Scene
 	{
 		const Tables& view = View();
 		DCLF_ZONE_NAMED(frameConstantsZone, "CS.DCLF.FrameConstants", true);
-		RefreshCharacterLightView();
 		if (!EngineShaders::Lighting())
 			return;
 		// The frame start's game half took it. A sample without a sun makes nothing and is not kept.
@@ -85,13 +84,6 @@ namespace SceneRenderer::Scene
 		++geometryStats.frames;
 
 		++shadingFrames;
-	}
-
-	void FrameView::RefreshCharacterLightView()
-	{
-		// Kept while the sample has none, since its target is -1 while a cell loads.
-		if (auto* view = MaterialSources::FrameCharacterLightView(FrameGlobals::Current().material))
-			frameCapture.characterLightView = view;
 	}
 
 	FrameView::ProjectedTextures FrameView::ProjectedTextures::Of(const RE::BSGraphics::State* a_state)
