@@ -614,7 +614,7 @@ void PhysicalSky::Reset()
 	float2 res = Util::RenderSize();
 	// Before the first render size is adopted, the whole screen.
 	if (!res.x || !res.y)
-		res = { static_cast<float>(frame->screenWidth), static_cast<float>(frame->screenHeight) };
+		res = float2{ static_cast<float>(frame->screenWidth), static_cast<float>(frame->screenHeight) };
 
 	const auto masserDir = skyBlock.rawDirections[static_cast<int>(SkySync::Caster::Masser)];
 	const auto secundaDir = skyBlock.rawDirections[static_cast<int>(SkySync::Caster::Secunda)];
