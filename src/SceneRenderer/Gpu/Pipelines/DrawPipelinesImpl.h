@@ -832,9 +832,6 @@ namespace SceneRenderer
 		ankerl::unordered_dense::map<std::uint32_t, EngineState> engineStates;
 		std::uint32_t loggedStateFailures = 0;
 
-		static bool ToRHI(D3D11_BLEND a_factor, rhi::BlendFactor& a_out);
-		static bool ToRHI(D3D11_BLEND_OP a_op, rhi::BlendOp& a_out);
-
 		EngineState ReadEngineState(std::uint32_t a_stateBits, std::string& a_error);
 
 		/** @brief A deferred range's state as the engine's state objects describe it, read once on the render thread. */
