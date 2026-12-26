@@ -557,7 +557,6 @@ namespace SceneRenderer
 			// Previous generations' versions, dropped once nothing holds them.
 			std::vector<std::shared_ptr<Version>> retired;
 			std::uint32_t handedOut = 0;  // pipelines whose Entry::index is set
-			bool failureLogged = false;
 
 			void Retire()
 			{
@@ -574,7 +573,6 @@ namespace SceneRenderer
 				Current,
 				Published,
 				Waiting,  // every other version is still held, so admissions wait
-				Failed,
 			};
 
 			/** @brief Brings an unreferenced version up to a_admitted and publishes it. */
@@ -598,11 +596,7 @@ namespace SceneRenderer
 					std::atomic_thread_fence(std::memory_order_acquire);
 					if (!version)
 						version = std::make_shared<Version>();
-					if (!a_apply(*version)) {
-						// Start over, since what it holds may be partial.
-						version.reset();
-						return PublishResult::Failed;
-					}
+					a_apply(*version);
 					version->applied = a_admitted;
 					published.Publish(version);
 					// A version nobody holds lets go of its pipelines until it is used again, so a released pipeline does not outlive
@@ -1412,7 +1406,7 @@ namespace SceneRenderer
 
 		/** @brief Publishes a family's admitted pipelines and hands out the published indices. */
 		template <class Family, class Version, class Publish, class OnReady>
-		typename Versions<Version>::PublishResult PublishAdmitted(Family& a_family, Versions<Version>& a_versions, std::uint32_t a_admitted, const char* a_what, Publish&& a_publish, OnReady&& a_onReady)
+		typename Versions<Version>::PublishResult PublishAdmitted(Family& a_family, Versions<Version>& a_versions, std::uint32_t a_admitted, Publish&& a_publish, OnReady&& a_onReady)
 		{
 			using Result = typename Versions<Version>::PublishResult;
 			const auto result = a_versions.Publish(a_admitted, a_publish);
@@ -1429,9 +1423,6 @@ namespace SceneRenderer
 						a_onReady(key);
 					}
 				lane.dirty = true;
-			} else if (result == Result::Failed && !a_versions.failureLogged) {
-				a_versions.failureLogged = true;
-				logger::warn("[DCLF] Could not publish the {} ({} pipelines admitted)", a_what, a_admitted);
 			}
 			return result;
 		}
@@ -1731,14 +1722,14 @@ namespace SceneRenderer
 		static org::services::PipelinePayload BuildShadow(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, ShadowPipelineKey a_key,
 			const ShaderPrograms::ShadowProgram* a_program, DXGI_FORMAT a_depthFormat, ShadowRasterState a_state);
 
-		bool CreateSignature(SetVersion::ClassSets& a_class, std::uint32_t a_variant);
+		rhi::Result CreateSignature(SetVersion::ClassSets& a_class, std::uint32_t a_variant);
 		/** @brief a_index's place in its state class: a free position if the class has one, else a new one. Makes the class when it is the first. */
 		void AdmitToClass(const Built& a_built, std::uint32_t a_index);
 		/**
 		 * @brief Brings every class's sets of a_version to the lane's members. A free position holds a live member of its class, and a class
-		 * with none left has no sets.
+		 * with none left has no sets. Fatal when the device cannot make a set: no pipeline admitted from then on would draw.
 		 */
-		bool ApplyClasses(SetVersion& a_version);
+		void ApplyClasses(SetVersion& a_version);
 		/**
 		 * @brief CS_DCLF_PARITY. Checks every class of a just-published version against its members.
 		 * A member whose state differs from its class's first pipeline would draw with the wrong fixed-function state.
@@ -1754,16 +1745,16 @@ namespace SceneRenderer
 		 * the set and its signatures if absent. Nothing references the set's version, so any position may be written.
 		 */
 		template <class GetPipeline, class CreateSignatures>
-		bool ApplyToSet(rhi::IndirectPipelineSetPtr& a_set, std::vector<rhi::PipelineHandle>& a_written, std::uint32_t a_count, std::uint32_t a_capacity, const char* a_name,
+		rhi::Result ApplyToSet(rhi::IndirectPipelineSetPtr& a_set, std::vector<rhi::PipelineHandle>& a_written, std::uint32_t a_count, std::uint32_t a_capacity, const char* a_name,
 			GetPipeline&& a_pipeline, CreateSignatures&& a_createSignatures)
 		{
 			if (!a_set) {
 				a_written.clear();
-				if (device.CreateIndirectPipelineSet(rhi::IndirectPipelineSetDesc{ a_pipeline(0), a_capacity }, a_set) != rhi::Result::Ok)
-					return false;
+				if (const auto made = device.CreateIndirectPipelineSet(rhi::IndirectPipelineSetDesc{ a_pipeline(0), a_capacity }, a_set); made != rhi::Result::Ok)
+					return made;
 				a_set->SetName(a_name);
-				if (!a_createSignatures())
-					return false;
+				if (const auto made = a_createSignatures(); made != rhi::Result::Ok)
+					return made;
 				a_written.push_back(a_pipeline(0));
 			}
 			if (a_written.size() > a_count)
@@ -1781,13 +1772,14 @@ namespace SceneRenderer
 				run.clear();
 				for (; position < a_count && !(position < a_written.size() && same(a_written[position], a_pipeline(position))); ++position)
 					run.push_back(a_pipeline(position));
-				if (device.UpdateIndirectPipelineSet(a_set->GetHandle(), from, { run.data(), static_cast<std::uint32_t>(run.size()) }) != rhi::Result::Ok)
-					return false;
+				if (const auto written = device.UpdateIndirectPipelineSet(a_set->GetHandle(), from, { run.data(), static_cast<std::uint32_t>(run.size()) });
+					written != rhi::Result::Ok)
+					return written;
 				if (a_written.size() < position)
 					a_written.resize(position);
 				std::copy(run.begin(), run.end(), a_written.begin() + from);
 			}
-			return true;
+			return rhi::Result::Ok;
 		}
 	};
 }

@@ -21,6 +21,7 @@
 #include "Utils/SpirvPerVertex.h"
 #include "Utils/Zones.h"
 
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneRenderer/Gpu/Pipelines/SpirvReflection.h"
 #include "SceneRenderer/Scene/Model/Lookups.h"
@@ -461,14 +462,12 @@ namespace SceneRenderer
 		l.residency.resident.store(ResidentMain(), std::memory_order_relaxed);
 		if (l.setSerial == 0)
 			return;
-		const auto published = PublishAdmitted(l, l.versions, l.setSerial, "indirect pipeline sets", [&](SetVersion& a_version) {
-			if (!ApplyClasses(a_version))
-				return false;
+		const auto published = PublishAdmitted(l, l.versions, l.setSerial, [&](SetVersion& a_version) {
+			ApplyClasses(a_version);
 			a_version.pipelines = l.setPipelines;
 			a_version.zGroupOf = l.zGroupOf;
 			a_version.zGroupOf.resize(l.setPipelines.size(), kNoZGroup);
-			a_version.zGroupFirst = l.zGroupFirst;
-			return true; }, [&](const PipelineKey& a_key) {
+			a_version.zGroupFirst = l.zGroupFirst; }, [&](const PipelineKey& a_key) {
 			if (const auto family = KeyFamily(a_key.rasterFlags); family != Api::ProgramFamily::Count)
 				l.programFamilyCounters[static_cast<std::size_t>(family)].ready.fetch_add(1, std::memory_order_relaxed);
 			if (const auto since = l.usedSince.find(a_key); since != l.usedSince.end()) {
@@ -714,7 +713,7 @@ namespace SceneRenderer
 		l.largestClass.store(std::max(l.largestClass.load(std::memory_order_relaxed), static_cast<std::uint32_t>(members.size())), std::memory_order_relaxed);
 	}
 
-	bool DrawPipelines::Impl::ApplyClasses(SetVersion& a_version)
+	void DrawPipelines::Impl::ApplyClasses(SetVersion& a_version)
 	{
 		auto& l = lane;
 		// Each state class gets its own sets and signatures, since a set's pipelines may differ only in their shaders.
@@ -746,14 +745,15 @@ namespace SceneRenderer
 					sets.capacity[variant] = std::min(std::bit_ceil(std::max(count, kFirstClassSetPipelines)), kMaxPipelines);
 					sets.initial[variant] = l.setPipelines[memberAt(0)];
 				}
-				if (!ApplyToSet(sets.sets[variant], sets.written[variant], count, sets.capacity[variant], name.c_str(), handleOf, [&] { return CreateSignature(sets, variant); }))
-					return false;
+				if (const auto applied = ApplyToSet(sets.sets[variant], sets.written[variant], count, sets.capacity[variant], name.c_str(), handleOf,
+						[&] { return CreateSignature(sets, variant); });
+					applied != rhi::Result::Ok)
+					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} with {} pipelines could not be made (result {})", name, count, static_cast<std::uint32_t>(applied)));
 			}
 			sets.applied = count;
 		}
 		a_version.classOf = l.classOf;
 		a_version.classOf.resize(l.setPipelines.size(), kNoSetClass);
-		return true;
 	}
 
 	template <class Check>
@@ -1351,7 +1351,7 @@ namespace SceneRenderer
 		return built;
 	}
 
-	bool DrawPipelines::Impl::CreateSignature(SetVersion::ClassSets& a_class, std::uint32_t a_variant)
+	rhi::Result DrawPipelines::Impl::CreateSignature(SetVersion::ClassSets& a_class, std::uint32_t a_variant)
 	{
 		// No vertex buffer arguments, since the vertex stages pull their attributes
 		// (VUID-VkGeneratedCommandsInfoEXT-indirectCommandsLayout-11079).
@@ -1368,7 +1368,7 @@ namespace SceneRenderer
 		// One per state class and variant, so a call selects only from its class's set.
 		desc.pipelineSet = a_class.sets[a_variant]->GetHandle();
 		desc.explicitPreprocess = true;
-		return device.CreateCommandSignature(desc, layout->GetHandle(), a_class.signatures[a_variant]) == rhi::Result::Ok;
+		return device.CreateCommandSignature(desc, layout->GetHandle(), a_class.signatures[a_variant]);
 	}
 
 	IndirectState GetIndirectState(const PipelineCatalog& a_catalog)

@@ -257,11 +257,10 @@ namespace SceneRenderer
 		const auto admitted = static_cast<std::uint32_t>(s.setPipelines.size());
 		if (!admitted)
 			return;
-		PublishAdmitted(s, s.versions, admitted, "shadow pipeline set", [&](ShadowSetVersion& a_version) {
+		PublishAdmitted(s, s.versions, admitted, [&](ShadowSetVersion& a_version) {
 			a_version.pipelines.assign(s.setPipelines.begin(), s.setPipelines.begin() + admitted);
 			a_version.layouts.assign(s.layouts.begin(), s.layouts.begin() + admitted);
-			a_version.discards.assign(s.discards.begin(), s.discards.begin() + admitted);
-			return true; }, [](const ShadowPipelineKey&) {});
+			a_version.discards.assign(s.discards.begin(), s.discards.begin() + admitted); }, [](const ShadowPipelineKey&) {});
 	}
 
 	org::services::PipelinePayload DrawPipelines::Impl::BuildShadow(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, ShadowPipelineKey a_key,
