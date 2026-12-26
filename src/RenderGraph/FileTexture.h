@@ -13,6 +13,7 @@ namespace DirectX
 namespace GraphResources
 {
 	class Texture2D;
+	class Texture3D;
 }
 
 namespace RenderGraph
@@ -22,6 +23,9 @@ namespace RenderGraph
 	 * It has no D3D11 side. Null when a_image is not 2D or the texture cannot be made. Render thread.
 	 */
 	std::unique_ptr<GraphResources::Texture2D> MakeImageTexture(const DirectX::ScratchImage& a_image, std::string a_name);
+
+	/** @brief MakeImageTexture for a volume. Null when a_image is not one or the texture cannot be made. */
+	std::unique_ptr<GraphResources::Texture3D> MakeVolumeTexture(const DirectX::ScratchImage& a_image, std::string a_name);
 
 	/**
 	 * @brief Loads a DDS file (a 2D texture, an array or a cubemap, with its mips) into a persistent graph texture and publishes it
