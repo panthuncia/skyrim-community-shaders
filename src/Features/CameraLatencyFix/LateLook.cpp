@@ -202,7 +202,7 @@ namespace CameraLatency::LateLook
 			static constexpr std::pair<std::uint16_t, std::string_view> kNames[] = { { kWhyNotWorldFrame, "not-world-frame" }, { kWhyPaused, "paused" },
 				{ kWhyNoView, "no-view" }, { kWhyMenuOwnsLook, "menu-owns-look" }, { kWhyUiTakesInput, "cs-ui-takes-input" },
 				{ kWhyConsoleOrDialogue, "console-or-dialogue" }, { kWhyNotApplied, "not-applied" }, { kWhyNoCamera, "no-camera" },
-				{ kWhyCameraState, "camera-state" }, { kWhyKillMove, "kill-move" }, { kWhyAnimCam, "anim-cam" }, { kWhyNoControls, "no-controls" },
+				{ kWhyCameraState, "camera-state" }, { kWhyKillMove, "kill-move" }, { kWhyAnimCam, "anim-cam" }, { kWhyHeadingHeld, "heading-held" }, { kWhyNoControls, "no-controls" },
 				{ kWhyInputBlocked, "input-blocked" }, { kWhyLookingDisabled, "looking-disabled" } };
 			std::string text;
 			for (const auto& [bit, name] : kNames)
@@ -350,6 +350,33 @@ namespace CameraLatency::LateLook
 			bool Free() const { return third && third->freeRotationEnabled; }
 		};
 
+		/** @brief MovementControllerNPC::movementMode's values in which the player's controls turn the player. */
+		enum MovementMode : std::uint32_t
+		{
+			kMovedByControls = 1,           // the controls move and turn the player
+			kAnimatedTurnedByControls = 5,  // an animation moves the player, the controls turn it (bAllowRotation: most power attacks)
+		};
+
+		/**
+		* @brief Whether the game would turn a_player's heading by look input now. Its movement controller does, and only in the modes whose
+		* agents take their rotation from the player's controls. In every other mode an animation (a stagger, a paired idle, a transformation), a
+		* package (SetPlayerAIDriven, the walk to a chair) or a plugin's direct control turns the player. The controller does not run
+		* for a body that is ragdolled, paralysed or dead. A seat has a test of its own in FirstPersonState::Update, which turns the head
+		* (sittingRotation) within the seat's limit instead. Mirrors that test. Game thread.
+		*/
+		bool LookTurnsHeading(const RE::PlayerCharacter& a_player, bool a_firstPerson)
+		{
+			const auto* movement = a_player.GetActorRuntimeData().movementController.get();
+			if (!movement || (movement->movementMode != kMovedByControls && movement->movementMode != kAnimatedTurnedByControls))
+				return false;
+			if (a_player.IsInRagdollState())
+				return false;
+			const auto& flags = a_player.GetPlayerFlags();
+			const bool seated = a_player.AsActorState()->GetSitSleepState() == RE::SIT_SLEEP_STATE::kIsSitting || flags.aiControlledToPos ||
+			                    flags.aiControlledFromPos || flags.aiControlledPackage;
+			return !a_firstPerson || !seated;
+		}
+
 		/**
 		* @brief Whether CS drives the camera from look input now, by the game's state alone: every reason against it goes into the
 		* returned LockWhy bits. a_target gets the camera's target. Game thread.
@@ -383,6 +410,10 @@ namespace CameraLatency::LateLook
 					if (a_target.third->toggleAnimCam)
 						why |= kWhyAnimCam;
 				}
+				// The horse camera and free rotation, which the yaw unlock keeps on, turn around their target, whatever moves that.
+				const bool around = a_target.Mounted() || a_target.Free() || (third && YawUnlocked());
+				if ((first || third) && !around && !LookTurnsHeading(*a_target.player, first))
+					why |= kWhyHeadingHeld;
 			}
 			const auto* controls = RE::PlayerControls::GetSingleton();
 			const auto* controlMap = RE::ControlMap::GetSingleton();
@@ -404,7 +435,7 @@ namespace CameraLatency::LateLook
 				return LookLock::NotWorld;
 			if (a_why & (kWhyMenuOwnsLook | kWhyUiTakesInput | kWhyConsoleOrDialogue))
 				return LookLock::Menu;
-			if (a_why & (kWhyNoCamera | kWhyCameraState | kWhyKillMove | kWhyAnimCam | kWhyNotApplied))
+			if (a_why & (kWhyNoCamera | kWhyCameraState | kWhyKillMove | kWhyAnimCam | kWhyHeadingHeld | kWhyNotApplied))
 				return LookLock::Camera;
 			if (a_why & (kWhyNoControls | kWhyInputBlocked | kWhyLookingDisabled))
 				return LookLock::Input;
