@@ -658,7 +658,7 @@ void State::SaveCoreToJson(json& settings)
 	advanced["Developer Mode"] = enableDeveloperMode;
 	advanced["Shader Defines"] = GetDefinesString();
 	advanced["Use FileWatcher"] = shaderCache->UseFileWatcher();
-	advanced["Frame Annotations"] = frameAnnotationsSetting.value_or(frameAnnotations);
+	advanced["Frame Annotations"] = frameAnnotations;
 	advanced["Partial Precision"] = enablePartialPrecision.load(std::memory_order_relaxed);
 	advanced["Shader Store Max MB"] = shaderStoreMaxMB.load(std::memory_order_relaxed);
 	advanced["Update Rate Cap"] = updateRateCap.load(std::memory_order_relaxed);
@@ -812,11 +812,6 @@ void State::LoadFromJson(nlohmann::json& settings)
 			shaderCache->SetFileWatcher(advanced["Use FileWatcher"]);
 		if (advanced.contains("Frame Annotations") && advanced["Frame Annotations"].is_boolean())
 			frameAnnotations = advanced["Frame Annotations"];
-		// The GPU counters attribute work to the engine's render phases, which only the annotations mark.
-		if (GpuCounters::EnvironmentRequested() && !frameAnnotations) {
-			frameAnnotationsSetting = frameAnnotations;
-			frameAnnotations = true;
-		}
 		if (advanced.contains("Partial Precision") && advanced["Partial Precision"].is_boolean())
 			enablePartialPrecision.store(advanced["Partial Precision"].get<bool>(), std::memory_order_relaxed);
 		if (advanced.contains("Shader Store Max MB") && advanced["Shader Store Max MB"].is_number_unsigned())
@@ -1457,8 +1452,8 @@ uint32_t State::GetRuntimePixelBits(const RE::BSShader& a_shader)
 
 bool State::PerfEventsConsumed() const
 {
-	// The GPU event timers read the events too. Native D3D11's GetStatus is false unless a capture tool is attached.
-	if ((pPerf && pPerf->GetStatus()) || GpuCounters::RangesActive())
+	// Native D3D11's GetStatus is false unless a capture tool is attached.
+	if (pPerf && pPerf->GetStatus())
 		return true;
 #ifdef TRACY_ENABLE
 	return TracyIsConnected;
@@ -1492,8 +1487,6 @@ void State::BeginPerfEvent(std::string_view title)
 	std::copy_n(title.begin(), length, wide.begin());
 	wide[length] = L'\0';
 	pPerf->BeginEvent(wide.data());
-	if (GpuCounters::RangesActive())
-		GpuCounters::PushRange(title);
 }
 
 void State::EndPerfEvent()
@@ -1514,8 +1507,6 @@ void State::EndPerfEvent()
 		logger::warn("EndPerfEvent called without a matching BeginPerfEvent");
 	}
 #endif
-	if (GpuCounters::RangesActive())
-		GpuCounters::PopRange();
 	pPerf->EndEvent();
 }
 

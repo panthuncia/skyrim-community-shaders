@@ -71,7 +71,6 @@ private:
 		std::string ranges;                      // comma-separated range filters
 		int samples = 1;
 		int delayFrames = 0;
-		int nestingLevels = 1;
 		std::string requestError;
 
 		/** @brief A finished capture and when it was first seen. */

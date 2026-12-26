@@ -3,21 +3,15 @@
 Developer Tools can measure NVIDIA GPU hardware counters per render pass with the
 [Nsight Perf SDK](https://developer.nvidia.com/nsight-perf-sdk) range profiler. A capture records
 metrics such as `gpu__time_duration`, `sm__throughput` and the warp stall reasons over named
-ranges: the frame's perf events (`State::BeginPerfEvent` / `EndPerfEvent`, the same names
-RenderDoc and Tracy show) and, on DXVK, the render graph's passes.
+ranges: the render graph's passes, and parts of them.
 
 The integration is `GpuCounters` (`src/Features/RemoteControl/GpuCounters.h`): one API, one panel, one devbench tool, one
-CSV and one set of switches, with a backend per API and GPU vendor. On Intel GPUs, in native Vulkan, the same front end measures through the
-driver's own counters (`IntelVulkan.cpp`); this page covers the Nsight Perf backends,
-which follow the device in use:
+CSV and one set of switches, with a backend per GPU vendor. On Intel GPUs the same front end measures through the driver's own
+counters (`IntelVulkan.cpp`); this page covers the Nsight Perf backend, OpenRenderGraph's `Telemetry/NvPerfCapture` on the native
+Vulkan device's graphics queue.
 
-| Backend    | When                                                                | Profiler                                                                   |
-| ---------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| **Vulkan** | native Vulkan, once the render graph started                        | OpenRenderGraph's `Telemetry/NvPerfCapture` on the graphics queue          |
-
-The backend is chosen once, the first time the profiler is probed. Until the render graph started, and on D3D12, the profiler reports
-itself unavailable. It needs an
-NVIDIA GPU the SDK supports, and is a developer build option.
+The backend is registered when the render graph starts. Until then, on D3D12 and on other GPUs, the profiler reports
+itself unavailable. It needs an NVIDIA GPU the SDK supports, and is a developer build option.
 
 ## Building
 
@@ -27,19 +21,19 @@ Download and extract the Nsight Perf SDK, then configure with `NVPERF_SUPPORT=ON
     the SDK archive this is `NvPerf/`). The `ALL-WITH-NVPERF` preset in
     `CMakeUserPresets.json.template` does this on top of `ALL-WITH-AUTO-DEPLOYMENT`.
 
-One option and one SDK drive both backends. With it on:
+With it on:
 
 - the plugin links `nvperf_grfx_host.lib` (as the `NVPerf::Host` target) with
-    `/DELAYLOAD:nvperf_grfx_host.dll` and defines `NVPERF_ENABLED` (the D3D11 backend);
+    `/DELAYLOAD:nvperf_grfx_host.dll` and defines `NVPERF_ENABLED`;
 - OpenRenderGraph is built with
-    `ORG_ENABLE_NVPERF` against the same target (the Vulkan backend);
+    `ORG_ENABLE_NVPERF` against the same target;
 - the AIO folder and `cmake --install` (component `DXVK`) get
     `SKSE/Plugins/CommunityShaders/bin/nvperf_grfx_host.dll`, beside the DXVK DLLs.
 
-Both backends load the DLL from that one path the first time the profiler is used. If the file is
+The backend loads the DLL from that path the first time the profiler is used. If the file is
 missing, profiling reports itself unavailable and nothing else changes.
 
-With the option off (CI, and wherever the SDK is absent), the profiler compiles to stubs: the panel
+With the option off (CI, and wherever the SDK is absent), the backend is not built: on an NVIDIA GPU the panel
 and the devbench tool report that the build has no Nsight Perf.
 
 If a session fails with `NVPA_STATUS_INSUFFICIENT_PRIVILEGE`, enable GPU performance counters for
@@ -49,12 +43,10 @@ all users in the NVIDIA Control Panel ([ERR_NVGPUCTRPERM](https://developer.nvid
 
 - **Passes.** Each frame is one profiler pass, ended before the swap chain's Present (so the ImGui
     overlay is not measured) and begun after it.
-    - D3D11: on the immediate context, around Present.
-    - Vulkan: the frame boundary is a DXVK queue callback enqueued before Present. The profiler's
-        queue calls run on DXVK's submission thread with the queue locked, between its submissions.
+    The frame boundary's queue calls run with the graphics queue locked (`Native::RunOnGraphicsQueue`).
 - **Samples.** The chip collects only so many counters per pass, so one sample takes as many
     frames as its metrics need passes. A capture collects `samples` of them one after another.
-- **Delay.** `delayFrames` presents pass before the first pass. On Vulkan, ranges then record
+- **Delay.** `delayFrames` presents pass before the first pass. Ranges then record
     from the capture's arming, which rebuilds the graph so that its kept recordings (a revision's
     epochs) are recorded again with their ranges. The first pass waits for that to have happened,
     not for a frame count: the host's build generation advanced and a selected range recorded
@@ -62,35 +54,23 @@ all users in the NVIDIA Control Panel ([ERR_NVGPUCTRPERM](https://developer.nvid
     that executes in it was recorded while armed. A capture whose ranges never record fails after
     600 frames, naming whether the graph rebuilt.
 - **Ranges.**
-    - The ranges are the perf events whose names match the capture's filters. A trailing `*`
+    - The ranges are the render graph's passes, by their pass names (e.g. `cs.dclf.main-opaque`), and
+        the parts of Drawcall Limit Fix's colour pass (`cs.dclf.colour.*`, pushed with
+        `GpuCounters::PushCommandBufferRange`), whose names match the capture's filters. A trailing `*`
         matches a prefix. No filters means every range.
-    - On Vulkan the render graph's passes are ranges too, by their pass names (e.g.
-        `cs.dclf.main-opaque`), and so are the parts of Drawcall Limit Fix's colour pass
-        (`cs.dclf.colour.*`, pushed with `GpuCounters::PushCommandBufferRange`). Engine events and
-        graph passes sit side by side on the same queue, so they are measured alike.
-    - On Vulkan a range must open and close in one command buffer: at each DXVK flush the open
-        engine ranges close and reopen in the next one, so an event that spans a flush (e.g. around
-        a graph epoch) is measured in pieces, which the summary adds up.
-    - With one nesting level only the outermost selected ranges are measured. On D3D11 each extra
-        level also measures selected ranges nested one deeper, and multiplies the passes.
-    - On Vulkan, OpenRenderGraph's barrier batches around each graph pass are ranges too:
+    - Only the outermost selected range is measured: the profiler configures one nesting level.
+    - OpenRenderGraph's barrier batches around each graph pass are ranges too:
         `cs.org.barrier.<entry|before|after|external-entry|external-exit>.<pass>`. A pass's own range
         covers only its commands, so these are what an epoch costs between its passes.
     - Only the graphics queue is measured. A selected graph pass that runs on the compute or copy
         queue (DCLF's fades, portal batches, tree wind, cull counters, where the device has a compute queue) is
         never in the results; the capture lists them (`CaptureResult::otherQueueRanges`) and logs a
         warning.
-- **Frame Annotations.**
-    - A capture turns Frame Annotations on for its duration, since most perf events are only emitted
-        with it on.
-    - Engine passes (shadow maps, `BSShaderAccumulator` batches, cubemaps) are hooked only when Frame
-        Annotations is enabled at startup. `CS_NVPERF_RANGES` turns it on at startup.
 
 Results:
 
 - **Summary:** per filter (or per name, with no filters) and per frame. Counters are summed and
-    rates are weighted by each range's `gpu__time_duration`. A range nested inside one that
-    matches the same filter is already counted in it, so only the outer one is summarized. Each
+    rates are weighted by each range's `gpu__time_duration`. Each
     capture's summary is also logged (`[GpuCounters]` in `CommunityShaders.log`).
 - **CSV:** every range of every sample is appended to `CommunityShaders-GpuCounters.csv` next
     to `CommunityShaders.log` (or `CS_NVPERF_CSV`).
@@ -108,18 +88,15 @@ Metrics are written `name[:kind]`, where the kind is one of:
 
 A metric the chip lacks is reported as unavailable, and the rest of the capture still runs.
 
-### Backend differences
+### Limits
 
-| | D3D11 | Vulkan |
-| --- | --- | --- |
-| Ranges | perf events | perf events, graph passes, DCLF's colour pass parts |
-| `nestingLevels` | 1-8 | 1 only (OpenRenderGraph's profiler configures one level); more is refused |
-| `RangeResult::path` / `enclosing` | the enclosing selected ranges | the range's own name / empty |
-| Chip name | at probe | after the first capture (until then `gpuSupported` means the library initialized; the startup probe is logged) |
-| Status | `Decoding` while the GPU finishes a sample | never `Decoding`: the profiler decodes on DXVK's submission thread at the last pass's boundary; the pass count is approximate until the first sample |
-| Cancel | immediate | ranges stop at once; a profiler sample already armed still runs out (within a few frames) before the next capture can start |
+- The chip is named by the first capture (until then `gpuSupported` means the library initialized; the startup probe is logged).
+- A capture is never seen `Decoding`: the profiler decodes at the last pass's boundary. The pass count is approximate until
+    the first sample.
+- After a cancel, ranges stop at once; a profiler sample already armed still runs out (within a few frames) before the next
+    capture can start.
 
-On Vulkan, a graph pass's range is written into its command list when the pass is recorded. The persistent graph replays a
+A graph pass's range is written into its command list when the pass is recorded. The persistent graph replays a
 revision's recordings for as long as the revision stands, so arming (and disarming) rebuilds the graph, and the first pass waits
 for the new recordings (see **Delay**).
 
@@ -151,7 +128,7 @@ A trace runs a named **template** as a sequence of captures and merges them into
     (every metric group once) is captured, up to `maxRepeats` rounds.
 -   **Baselines.** Each report is written to `NvPerf/<label>.json` and `.txt` next to
     `CommunityShaders.log`, and logged. A trace compared with an earlier report shows each group's and
-    row's difference, e.g. DCLF on against a `CS_DCLF=0` run, marked `*` when the two means differ by
+    row's difference, e.g. a build against the one before it, marked `*` when the two means differ by
     more than their confidence intervals combined (`sqrt(a^2 + b^2)` of the half-widths). The panel
     greys a difference that is not.
 
@@ -175,8 +152,7 @@ including the async compute queue NvPerf cannot see. The NVIDIA SDK is not neede
 -   **Rows.** A row is a range's time per frame: every occurrence (every epoch that ran it) summed,
     0 in a frame without it; its time is the mean. A range on the compute queue is a row of its own,
     `<name> [compute]`, left out of the groups and the total (it overlaps the graphics queue's
-    work). Engine (D3D11) events are not timestamped: with DCLF off only the graph's own passes are
-    measured, so a DCLF on/off comparison of groups is NvPerf's to make.
+    work).
 -   **Ranges overlap; spans don't.** A range begins (top of pipe) when the queue reaches it and ends
     (bottom of pipe) when its work is done, so a barrier batch's range holds the tail of the pass
     before it, and a sum of ranges counts that work twice. A template's `spans` (each `{ "name",
@@ -219,7 +195,7 @@ Built-in templates:
 | --- | --- |
 | `frame` | every outermost range's GPU time |
 | `frame-timing`, `dclf-timing`, `dclf-barrier-timing` | timestamp traces (above) |
-| `dclf-passes` | DCLF's graph passes and the engine events holding the same work with DCLF off (`Depth`, `World`, `Directional Light Shadowmaps`, `First Person View`), grouped by epoch: GPU time, 3 repeats |
+| `dclf-passes` | DCLF's graph passes, grouped by epoch: GPU time, 3 repeats |
 | `dclf-barriers` | `dclf-passes` plus ORG's barrier batches (`cs.org.*`) |
 | `dclf-units` | `dclf-passes` with every unit's throughput |
 | `dclf-shader` | `dclf-passes` with instructions, occupancy and warp stall reasons |
@@ -235,7 +211,7 @@ read at first use and by the panel's **Reload**; a file's template replaces a bu
 	"name": "dclf-z-prepass",
 	"extends": "dclf-barriers",
 	"description": "The Z-prepass epoch alone.",
-	"ranges": ["Depth", "cs.dclf.z.*", "cs.dclf.hzb", "cs.org.barrier.*"],
+	"ranges": ["cs.dclf.z.*", "cs.dclf.hzb", "cs.org.barrier.*"],
 	"metricGroups": [
 		{ "name": "time", "metrics": ["gpu__time_duration:counter", "sm__throughput:throughput"] },
 		{ "name": "shader", "metrics": ["gpu__time_duration:counter", "sm__warps_active:active"] }
@@ -260,7 +236,7 @@ Open **Developer Tools → Nsight Perf**:
     pick a saved report to compare with, and press **Run trace**. The latest report shows its groups,
     rows (with their spread and difference) and warnings; **Copy report** copies its text.
 -   **Single capture:**
-    1. Pick metrics and range filters, and set samples, nesting levels and delay. The device line shows
+    1. Pick metrics and range filters, and set samples and delay. The device line shows
        the backend.
     2. Press **Capture**. The status line shows the sample and pass while it runs.
     3. The latest result appears as a table, with the CSV path below it.
@@ -308,25 +284,20 @@ A trace is requested the same way:
 | `CS_NVPERF_MAX_REPEATS`, `CS_NVPERF_MIN_SAMPLES`, `CS_NVPERF_MAX_SAMPLES` | override the template's convergence bounds |
 | `CS_NVPERF_HALF_WIDTH`  | override the template's `relativeHalfWidth` (e.g. `0.01`)                    |
 
-For example, DCLF on against off, one launch each:
-`CS_NVPERF_TEMPLATE=dclf-passes CS_NVPERF_LABEL=dclf-off CS_DCLF=0`, then
-`CS_NVPERF_TEMPLATE=dclf-passes CS_NVPERF_LABEL=dclf-on CS_NVPERF_BASELINE=dclf-off`.
-A change to DCLF against the build before it, from timestamps:
+For example, a change to DCLF against the build before it, from timestamps:
 `CS_NVPERF_TEMPLATE=dclf-timing CS_NVPERF_LABEL=before`, then
 `CS_NVPERF_TEMPLATE=dclf-timing CS_NVPERF_LABEL=after CS_NVPERF_BASELINE=before`.
 
-`CS_NVPERF_RANGES` and `CS_NVPERF_TEMPLATE` also turn Frame Annotations on at startup, so the engine's passes are hooked.
-For example, DCLF's graph passes beside the engine's batches:
-`CS_NVPERF_RANGES=cs.dclf.*,BSShaderAccumulator::RenderBatches*`.
+For example, DCLF's graph passes: `CS_NVPERF_RANGES=cs.dclf.*`.
 
 ## Code
 
 - `src/Features/RemoteControl/GpuCounters.h`: the API every caller uses.
 - `src/Features/RemoteControl/GpuCounters.cpp`: the front end. Requests and status (across threads,
-    under a mutex), the backend's choice, the delay, the summary, log and CSV, the completion
+    under a mutex), the backend's registration, the delay, the summary, log and CSV, the completion
     callback, the switches.
-- `src/Features/RemoteControl/GpuCountersHost.{h,cpp}`: what the front end and the D3D11 backends need from the plugin
-    (device, frame counter, annotations, log directory, build hint).
+- `src/Features/RemoteControl/GpuCountersHost.{h,cpp}`: what the front end needs from the plugin
+    (frame counter, log directory, build hint).
 - `src/Features/RemoteControl/GpuCountersTrace.h` / `.cpp`: traces: the templates (built-in and
     `NvPerfTemplates/*.json`), the runner that queues a template's captures through `RequestCapture`
     (or samples timestamps) from `OnPresentEnd`, and the report (median, statistics, convergence,
@@ -339,21 +310,16 @@ For example, DCLF's graph passes beside the engine's batches:
     `IStatisticsService::GetCompletedTimestamps`).
 - `src/Features/RemoteControl/GpuCountersBackend.h`: the internal backend interface and the capture
     in flight.
-- `src/Features/RemoteControl/NvPerfD3D11.cpp`: the D3D11 backend. It configures the metrics
-    (metrics evaluator → raw counters → config image), runs the D3D11 session and passes, and
-    decodes and evaluates the ranges, all on the render thread.
-- `src/Features/RemoteControl/NvPerfVulkan.cpp`: the Vulkan backend, on OpenRenderGraph's
-    `Telemetry/NvPerfCapture` under `QueueControl::Boundaries`: DXVK's queue and command buffer
-    callbacks, the graph host's pass-range hooks, and the mapping of `GpuCounters::CaptureConfiguration`
+- `src/Features/RemoteControl/NvPerfVulkan.cpp`: Nsight Perf's backend, on OpenRenderGraph's
+    `Telemetry/NvPerfCapture` under `QueueControl::Boundaries`: the frame boundaries,
+    the graph host's pass-range hooks, and the mapping of `GpuCounters::CaptureConfiguration`
     / `basic_telemetry::gpu_capture::CaptureResult`.
 - `src/Features/RemoteControl/IntelVulkan.cpp`: Intel's backend, on `VK_KHR_performance_query`.
 - `src/RenderGraph/RenderGraphRuntime.cpp`: `GpuCounters::RegisterVulkanDevice` where the render graph
-    adopts DXVK's device.
+    starts on the native device.
 - `src/Hooks.cpp` (`IDXGISwapChain_Present`): `GpuCounters::OnPresentBegin` / `OnPresentEnd`.
-- `src/State.cpp` (`BeginPerfEvent` / `EndPerfEvent`): `GpuCounters::PushRange` / `PopRange`, behind
-    one atomic check when no capture records ranges.
 - `src/Features/DrawcallLimitFix/Features/MainView/MainViewPasses.cpp`:
     `GpuCounters::CommandBufferRangesActive` / `PushCommandBufferRange` / `PopCommandBufferRange`
-    around the colour pass's parts (no-ops on D3D11).
+    around the colour pass's parts.
 - `src/Features/RemoteControl.cpp`: the panel, shown as a tab of `src/Features/DeveloperTools.cpp`.
 - `src/Features/RemoteControl/DevBenchBridge.cpp`: the tool.

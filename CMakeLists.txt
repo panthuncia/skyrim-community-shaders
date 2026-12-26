@@ -102,7 +102,7 @@ option(
     "Compile out every Tracy zone, the render graph's too, so the plugin links no Tracy client and opens no socket. Needs TRACY_SUPPORT=OFF."
     OFF
 )
-# Nsight Perf (Developer Tools' GPU counters; both NvPerf backends). On by default with the SDK BasicRenderer ships, when
+# Nsight Perf (Developer Tools' GPU counters). On by default with the SDK BasicRenderer ships, when
 # this checkout sits in SARP; otherwise opt in with NVPERF_SDK_ROOT.
 set(_NVPERF_DEFAULT_ROOT "${CMAKE_SOURCE_DIR}/../../BasicRenderer/ThirdParty/NVPerf")
 if(EXISTS "${_NVPERF_DEFAULT_ROOT}/include/nvperf_host.h")
@@ -363,16 +363,15 @@ if(DEVBENCH_BRIDGE)
 endif()
 
 # Nsight Perf: NVPERF_SUPPORT with NVPERF_SDK_ROOT (by default the SDK BasicRenderer ships, when present). The SDK is a
-# login-gated NVIDIA download, so it is never fetched. One SDK drives both NvPerf backends: the D3D11 one builds with
-# NVPERF_ENABLED; the Vulkan one also needs the render graph (cmake/RenderGraph.cmake), whose OpenRenderGraph
-# Telemetry/NvPerfCapture links the same SDK (NVPerf::Host, ORG_ENABLE_NVPERF). nvperf_grfx_host.dll is delay-loaded
+# login-gated NVIDIA download, so it is never fetched. The backend builds with NVPERF_ENABLED, on OpenRenderGraph's
+# Telemetry/NvPerfCapture, which links the same SDK (NVPerf::Host, ORG_ENABLE_NVPERF). nvperf_grfx_host.dll is delay-loaded
 # and installed once, in CommunityShaders/bin beside the DXVK DLLs; NvPerf loads it by path before the first call, so
 # the plugin still loads where the file is absent.
 set(CS_NVPERF_DLL)
 if(NVPERF_SUPPORT)
     find_path(
         NVPERF_INCLUDE_DIR
-        nvperf_d3d11_target.h
+        nvperf_host.h
         PATHS "${NVPERF_SDK_ROOT}/include"
         NO_DEFAULT_PATH
     )
@@ -392,7 +391,7 @@ if(NVPERF_SUPPORT)
         message(
             FATAL_ERROR
             "NVPERF_SUPPORT is ON but NVPERF_SDK_ROOT ('${NVPERF_SDK_ROOT}') lacks the Nsight Perf SDK: "
-            "need include/nvperf_d3d11_target.h (${NVPERF_INCLUDE_DIR}), "
+            "need include/nvperf_host.h (${NVPERF_INCLUDE_DIR}), "
             "nvperf_grfx_host.lib (${NVPERF_LIBRARY}) and bin/x64/nvperf_grfx_host.dll (${NVPERF_DLL})"
         )
     endif()
