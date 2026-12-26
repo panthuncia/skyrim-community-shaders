@@ -556,7 +556,8 @@ namespace SceneRenderer::MaterialWrites
 				const bool material = !entry.materialHash || MaterialHash(*entry.material) != entry.materialHash;
 				const bool values = property && PropertyHash(*property) != entry.propertyHash;
 				if (material || values) {
-					if (writes.taken.fetch_add(1, std::memory_order_relaxed) < 8)
+					// Without a hash from the hook the capture is only a refresh, and says nothing about an unhooked writer.
+					if ((values || entry.materialHash) && writes.taken.fetch_add(1, std::memory_order_relaxed) < 8)
 						logger::info("[DCLF] material {:p} changed after a setter's hook, with no hook of its own: captured again", static_cast<const void*>(entry.material));
 					NoteWritten(entry.material);
 					if (property) {
