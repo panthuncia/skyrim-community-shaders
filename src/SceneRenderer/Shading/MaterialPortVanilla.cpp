@@ -32,7 +32,7 @@ namespace SceneRenderer::MaterialPort
 		constexpr std::uint32_t kSnow = 1u << 21;
 		constexpr std::uint32_t kCharacterLight = 1u << 22;
 
-		// Lighting variable indices (ShaderCache.cpp GetVariableIndices). VS through 0x14202aeb8 +0x50 +i, PS through 0x14202aec0 +0x40 +i.
+		// Lighting variable indices (kLightingVSNames, kLightingPSNames). VS through 0x14202aeb8 +0x50 +i, PS through 0x14202aec0 +0x40 +i.
 		constexpr std::uint32_t kVSLeftEyeCenter = 9;
 		constexpr std::uint32_t kVSRightEyeCenter = 10;
 		constexpr std::uint32_t kPSAmbientSpecular = 6;

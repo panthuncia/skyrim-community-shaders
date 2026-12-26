@@ -22,13 +22,11 @@ the read. A hot reload or a shader clear starts a new generation.
 ## Which game shaders a start compiles
 
 The engine's shader load hands Community Shaders every descriptor it has. With the disk cache on and background compilation off, each one
-the mode needs becomes a counted compile task, and the loading screen shows them.
+the graph needs becomes a counted compile task, and the loading screen shows them.
 
-- **Native modes.** Nothing draws with a D3D11 shader of Community Shaders', so FXC compiles none of the game's shaders. A task builds the
-  stages the graph draws its descriptor with, with DXC, for the types `DrawcallLimitFix::HasShaderStages` names: Lighting, Utility and
-  the water family. The other types' stages come from the pipeline precompile and from the draws. `ShaderCache::GetVertexShader`,
-  `GetPixelShader` and `GetComputeShader` always answer null, and the engine keeps its own shader objects.
-- **D3D11 and guest modes.** A task compiles the D3D11 shader with FXC, for every type. In guest mode it also builds the graph's stages.
+FXC compiles none of the game's shaders. A task (`ShaderCache::QueueStages`) builds the stages the graph draws its descriptor with, with
+DXC, for the types `DrawcallLimitFix::HasShaderStages` names: Lighting, Utility and the water family. The other types' stages come from the
+pipeline precompile and from the draws. The engine keeps its own shader objects.
 
 Native draws place their latched constants by the shader's `packoffset`s, kept in C++ (`LightingVSPlaces`, `LightingPSPlaces`,
 `kEffectVSPlaces`, `kEffectPSPlaces`, `Water::Port::PlacementOf`). Their modules declare no constant buffer to reflect: they read

@@ -5244,7 +5244,6 @@
     "menu.settings.separator_text_align": "Ausrichtung des Trennertextes",
     "menu.settings.separator_text_border_size": "Rahmenstärke des Trennertextes",
     "menu.settings.separator_text_padding": "Innenabstand des Trennertextes",
-    "menu.settings.shader_deduplicated": "Dedupliziert",
     "menu.settings.shader_disk_cache": "Festplatten-Cache",
     "menu.settings.shader_failed": "Fehlgeschlagen",
     "menu.settings.shader_fast": "Schnell (<2 s)",

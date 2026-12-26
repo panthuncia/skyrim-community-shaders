@@ -155,7 +155,6 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 			indirect.waitsOver2, indirect.waitsOver4, indirect.shadowRequested, indirect.shadowReady, indirect.shadowFailed,
 			indirect.setPublishes, indirect.setWaits, indirect.shadowSetPublishes, indirect.shadowSetWaits, familyLanes, indirect.forwardRequested, indirect.forwardReady,
 			indirect.forwardFailed, indirect.forwardFailed ? " <- FAILED" : "", indirect.forwardWaits);
-		// The builds pack by the lane's constant tables. ShaderCache's are the observers'.
 		const auto& draws = SceneRenderer::IndirectDraws::Get().GetStats();
 		std::string skipped;
 		for (std::size_t i = 0; i < draws.skipped.size(); ++i) {

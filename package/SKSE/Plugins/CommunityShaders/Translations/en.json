@@ -5958,7 +5958,6 @@
     "menu.settings.separator_text_border_size": "Separator Text Border Size",
     "menu.settings.separator_text_padding": "Separator Text Padding",
     "menu.settings.shader_compile_summary": "Compile jobs: %d of %d at once | scheduler workers: %d | P-cores: %d",
-    "menu.settings.shader_deduplicated": "Deduplicated",
     "menu.settings.shader_disk_cache": "Disk cache",
     "menu.settings.shader_failed": "Failed",
     "menu.settings.shader_fast": "Fast (<2s)",

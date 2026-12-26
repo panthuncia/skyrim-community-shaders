@@ -5244,7 +5244,6 @@
     "menu.settings.separator_text_align": "Uitlijning tekst scheidingslijn",
     "menu.settings.separator_text_border_size": "Grootte rand tekst scheidingslijn",
     "menu.settings.separator_text_padding": "Opvulling tekst scheidingslijn",
-    "menu.settings.shader_deduplicated": "Ontdubbeld",
     "menu.settings.shader_disk_cache": "Schijfcache",
     "menu.settings.shader_failed": "Mislukt",
     "menu.settings.shader_fast": "Snel (<2 s)",

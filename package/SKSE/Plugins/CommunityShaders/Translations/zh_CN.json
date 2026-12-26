@@ -5264,7 +5264,6 @@
     "menu.settings.separator_text_align": "分隔符文本对齐",
     "menu.settings.separator_text_border_size": "分隔符文本边框大小",
     "menu.settings.separator_text_padding": "分隔符文本内边距",
-    "menu.settings.shader_deduplicated": "已去重",
     "menu.settings.shader_disk_cache": "磁盘缓存",
     "menu.settings.shader_failed": "失败",
     "menu.settings.shader_fast": "快速（<2秒）",

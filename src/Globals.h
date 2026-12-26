@@ -69,7 +69,6 @@ class TerrainHeightMap;
 namespace SIE
 {
 	class ShaderCache;
-	class ShaderFileDependencyTracker;
 }
 
 /**

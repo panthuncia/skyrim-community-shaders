@@ -5244,7 +5244,6 @@
     "menu.settings.separator_text_align": "Wyrównanie tekstu na separatorach",
     "menu.settings.separator_text_border_size": "Grubość linii separatora tekstowego",
     "menu.settings.separator_text_padding": "Margines tekstu separatora",
-    "menu.settings.shader_deduplicated": "Zduplikowane/Zredukowane shadery:",
     "menu.settings.shader_disk_cache": "Cache shaderów na dysku",
     "menu.settings.shader_failed": "Błędy kompilacji shaderów:",
     "menu.settings.shader_fast": "Szybkie (Optymalne):",

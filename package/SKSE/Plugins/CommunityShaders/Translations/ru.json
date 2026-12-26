@@ -5266,7 +5266,6 @@
     "menu.settings.separator_text_align": "Выравнивание текста разделителя",
     "menu.settings.separator_text_border_size": "Размер рамки текста разделителя",
     "menu.settings.separator_text_padding": "Отступ текста разделителя",
-    "menu.settings.shader_deduplicated": "Дедуплицировано",
     "menu.settings.shader_disk_cache": "Кэш на диске",
     "menu.settings.shader_failed": "Ошибка",
     "menu.settings.shader_fast": "Быстро (<2 с)",

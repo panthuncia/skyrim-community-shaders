@@ -1,7 +1,5 @@
 #include "ShaderCache.h"
-#include "Snapshot/Holders.h"
 #include "Globals.h"
-#include "ShaderFileWatcher.h"
 #include "ShaderTools/LegacyGraphicsCompatibility.h"
 #include "Util.h"
 
@@ -9,17 +7,13 @@
 #	include <DevBenchAPI.h>
 #endif
 
-#include <d3dcompiler.h>
+#include <d3dcommon.h>
 
 #include "State.h"
 #include "Utils/D3D.h"
 #include "Utils/FileRename.h"
-#include "Utils/DxcShaderStore.h"
-#include "Utils/FxcShaderStore.h"
 #include "Utils/Logging.h"
-#include "Utils/ShaderCompileFlags.h"
 #include "Utils/SharedShaderStore.h"
-#include "Utils/ShaderLookupCache.h"
 #include "Utils/Switches.h"
 
 #include <ORGModuleServices/ShaderStore.h>
@@ -31,95 +25,25 @@
 #include "Features/TreeWind.h"
 #include "Features/DrawcallLimitFix.h"
 #include "RenderGraph/Async/Lanes.h"
-#include "RenderGraph/Mode.h"
-#include "EnginePorts/Engine.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 
 #include "Plugin.h"
 
-// Last: DXVK's interop header includes vulkan.h only when no Vulkan header is in, so volk users come first.
-#include "DxvkExports.h"
-
 namespace SIE
 {
-	class SharedBlob final : public ID3DBlob
-	{
-	public:
-		explicit SharedBlob(ID3DBlob& a_source) :
-			bytes(static_cast<const uint8_t*>(a_source.GetBufferPointer()),
-				static_cast<const uint8_t*>(a_source.GetBufferPointer()) + a_source.GetBufferSize())
-		{}
-
-		HRESULT STDMETHODCALLTYPE QueryInterface(REFIID a_riid, void** a_object) override
-		{
-			if (!a_object)
-				return E_POINTER;
-			if (a_riid == __uuidof(IUnknown) || a_riid == __uuidof(ID3DBlob)) {
-				*a_object = static_cast<ID3DBlob*>(this);
-				AddRef();
-				return S_OK;
-			}
-			*a_object = nullptr;
-			return E_NOINTERFACE;
-		}
-
-		ULONG STDMETHODCALLTYPE AddRef() override { return ++refCount; }
-
-		ULONG STDMETHODCALLTYPE Release() override
-		{
-			const ULONG count = --refCount;
-			if (count == 0)
-				delete this;
-			return count;
-		}
-
-		LPVOID STDMETHODCALLTYPE GetBufferPointer() override { return bytes.data(); }
-		SIZE_T STDMETHODCALLTYPE GetBufferSize() override { return bytes.size(); }
-
-	private:
-		std::atomic<ULONG> refCount{ 1 };
-		std::vector<uint8_t> bytes;
-	};
-
 	// Capacity of the preprocessor-define arrays handed to the per-type GetXShaderDefines writers, none of which
-	// bounds-check. A Lighting permutation with many features loaded fills a large share of the array, and user
-	// "Shader Defines" are written in front of it, so the capacity leaves headroom past both.
+	// bounds-check. A Lighting permutation with many features loaded fills a large share of the array.
 	constexpr size_t kMaxShaderDefines = 128;
-	// User defines sit in front of the generated ones; cap them so the generated set always fits behind.
-	constexpr size_t kMaxUserShaderDefines = 32;
 
 	namespace SShaderCache
 	{
 		static std::string GetShaderString(ShaderClass, const RE::BSShader&, uint32_t, bool = false);
-		/**
-		 * @brief Resolve image-space shader descriptor when applicable.
-		 *
-		 * If @p shader is an image-space shader, attempts to map it to a
-		 * runtime image-space descriptor via GetImagespaceShaderDescriptor and
-		 * returns true on success. If the shader is not image-space the
-		 * function returns true and leaves @p descriptor unchanged. Returns
-		 * false only when the shader is image-space and no valid descriptor
-		 * could be resolved.
-		 *
-		 * This helper is used by the shader loading and caching code paths to
-		 * determine whether an image-space shader can be loaded or cached. If
-		 * this function returns false the caller should skip loading/compiling
-		 * and caching that shader.
-		 *
-		 * @param shader The shader to resolve (may be an image-space shader).
-		 * @param[out] descriptor Resolved descriptor for image-space shaders.
-		 * @return True if descriptor is valid or not applicable, false on failure.
-		 */
-		static bool ResolveImageSpaceDescriptor(const RE::BSShader& shader, uint32_t& descriptor);
 		/**
 		@brief Get the BSShader::Type from the ShaderString
 		@param a_key The key generated from GetShaderString
 		@return A string with a valid BSShader::Type
 		*/
 		static std::string GetTypeFromShaderString(const std::string&);
-		constexpr const char* VertexShaderProfile = "vs_5_0";
-		constexpr const char* PixelShaderProfile = "ps_5_0";
-		constexpr const char* ComputeShaderProfile = "cs_5_0";
 
 		static std::wstring GetShaderPath(const std::string_view& name)
 		{
@@ -160,19 +84,6 @@ namespace SIE
 			return a_shader.shaderType == RE::BSShader::Type::ImageSpace ?
 			           GetImagespaceSourceName(static_cast<const RE::BSImagespaceShader&>(a_shader)) :
 			           a_shader.fxpFilename;
-		}
-
-		static const char* GetShaderProfile(ShaderClass shaderClass)
-		{
-			switch (shaderClass) {
-			case ShaderClass::Vertex:
-				return VertexShaderProfile;
-			case ShaderClass::Pixel:
-				return PixelShaderProfile;
-			case ShaderClass::Compute:
-				return ComputeShaderProfile;
-			}
-			return nullptr;
 		}
 
 		static void GetLightingShaderDefines(uint32_t descriptor, std::span<D3D_SHADER_MACRO> defines)
@@ -868,406 +779,6 @@ namespace SIE
 				GetShaderDefines(shader.shaderType.get(), descriptor, defines);
 		}
 
-		static std::array<std::array<std::unordered_map<std::string, int32_t>,
-							  static_cast<size_t>(ShaderClass::Total)>,
-			static_cast<size_t>(RE::BSShader::Type::Total)>
-		GetVariableIndices()
-		{
-			std::array<std::array<std::unordered_map<std::string, int32_t>,
-						   static_cast<size_t>(ShaderClass::Total)>,
-				static_cast<size_t>(RE::BSShader::Type::Total)>
-				result;
-
-			auto& lightingVS =
-				result[static_cast<size_t>(RE::BSShader::Type::Lighting)][static_cast<size_t>(ShaderClass::Vertex)];
-			lightingVS = {
-				{ "World", 0 },
-				{ "PreviousWorld", 1 },
-				{ "EyePosition", 2 },
-				{ "LandBlendParams", 3 },
-				{ "TreeParams", 4 },
-				{ "WindTimers", 5 },
-				{ "TextureProj", 6 },
-				{ "IndexScale", 7 },
-				{ "WorldMapOverlayParameters", 8 },
-				{ "LeftEyeCenter", 9 },
-				{ "RightEyeCenter", 10 },
-				{ "TexcoordOffset", 11 },
-				{ "HighDetailRange", 12 },
-				{ "FogParam", 13 },
-				{ "FogNearColor", 14 },
-				{ "FogFarColor", 15 },
-				{ "Bones", 16 },
-			};
-
-			const auto& lightingPSConstants = ShaderConstants::LightingPS::Get();
-
-			auto& lightingPS = result[static_cast<size_t>(RE::BSShader::Type::Lighting)]
-									 [static_cast<size_t>(ShaderClass::Pixel)];
-
-			lightingPS = {
-				{ "NumLightNumShadowLight", lightingPSConstants.NumLightNumShadowLight },
-				{ "PointLightPosition", lightingPSConstants.PointLightPosition },
-				{ "PointLightColor", lightingPSConstants.PointLightColor },
-				{ "DirLightDirection", lightingPSConstants.DirLightDirection },
-				{ "DirLightColor", lightingPSConstants.DirLightColor },
-				{ "DirectionalAmbient", lightingPSConstants.DirectionalAmbient },
-				{ "AmbientSpecularTintAndFresnelPower", lightingPSConstants.AmbientSpecularTintAndFresnelPower },
-				{ "MaterialData", lightingPSConstants.MaterialData },
-				{ "EmitColor", lightingPSConstants.EmitColor },
-				{ "AlphaTestRef", lightingPSConstants.AlphaTestRef },
-				{ "ShadowLightMaskSelect", lightingPSConstants.ShadowLightMaskSelect },
-				{ "VPOSOffset", lightingPSConstants.VPOSOffset },
-				{ "ProjectedUVParams", lightingPSConstants.ProjectedUVParams },
-				{ "ProjectedUVParams2", lightingPSConstants.ProjectedUVParams2 },
-				{ "ProjectedUVParams3", lightingPSConstants.ProjectedUVParams3 },
-				{ "SplitDistance", lightingPSConstants.SplitDistance },
-				{ "SSRParams", lightingPSConstants.SSRParams },
-				{ "WorldMapOverlayParametersPS", lightingPSConstants.WorldMapOverlayParametersPS },
-				{ "ShadowSampleParam", lightingPSConstants.ShadowSampleParam },
-				{ "EndSplitDistances", lightingPSConstants.EndSplitDistances },
-				{ "StartSplitDistances", lightingPSConstants.StartSplitDistances },
-				{ "DephBiasParam", lightingPSConstants.DephBiasParam },
-				{ "ShadowLightParam", lightingPSConstants.ShadowLightParam },
-				{ "ShadowMapProj", lightingPSConstants.ShadowMapProj },
-				{ "AmbientColor", lightingPSConstants.AmbientColor },
-				{ "FogColor", lightingPSConstants.FogColor },
-				{ "ColourOutputClamp", lightingPSConstants.ColourOutputClamp },
-				{ "EnvmapData", lightingPSConstants.EnvmapData },
-				{ "ParallaxOccData", lightingPSConstants.ParallaxOccData },
-				{ "TintColor", lightingPSConstants.TintColor },
-				{ "LODTexParams", lightingPSConstants.LODTexParams },
-				{ "SpecularColor", lightingPSConstants.SpecularColor },
-				{ "SparkleParams", lightingPSConstants.SparkleParams },
-				{ "MultiLayerParallaxData", lightingPSConstants.MultiLayerParallaxData },
-				{ "LightingEffectParams", lightingPSConstants.LightingEffectParams },
-				{ "IBLParams", lightingPSConstants.IBLParams },
-				{ "LandscapeTexture1to4IsSnow", lightingPSConstants.LandscapeTexture1to4IsSnow },
-				{ "LandscapeTexture5to6IsSnow", lightingPSConstants.LandscapeTexture5to6IsSnow },
-				{ "LandscapeTexture1to4IsSpecPower", lightingPSConstants.LandscapeTexture1to4IsSpecPower },
-				{ "LandscapeTexture5to6IsSpecPower", lightingPSConstants.LandscapeTexture5to6IsSpecPower },
-				{ "SnowRimLightParameters", lightingPSConstants.SnowRimLightParameters },
-				{ "CharacterLightParams", lightingPSConstants.CharacterLightParams },
-				{ "InvWorldMat", lightingPSConstants.InvWorldMat },
-				{ "PreviousWorldMat", lightingPSConstants.PreviousWorldMat },
-
-				{ "PBRFlags", lightingPSConstants.PBRFlags },
-				{ "PBRParams1", lightingPSConstants.PBRParams1 },
-				{ "LandscapeTexture2PBRParams", lightingPSConstants.LandscapeTexture2PBRParams },
-				{ "LandscapeTexture3PBRParams", lightingPSConstants.LandscapeTexture3PBRParams },
-				{ "LandscapeTexture4PBRParams", lightingPSConstants.LandscapeTexture4PBRParams },
-				{ "LandscapeTexture5PBRParams", lightingPSConstants.LandscapeTexture5PBRParams },
-				{ "LandscapeTexture6PBRParams", lightingPSConstants.LandscapeTexture6PBRParams },
-				{ "PBRParams2", lightingPSConstants.PBRParams2 },
-				{ "LandscapeTexture1GlintParameters", lightingPSConstants.LandscapeTexture1GlintParameters },
-				{ "LandscapeTexture2GlintParameters", lightingPSConstants.LandscapeTexture2GlintParameters },
-				{ "LandscapeTexture3GlintParameters", lightingPSConstants.LandscapeTexture3GlintParameters },
-				{ "LandscapeTexture4GlintParameters", lightingPSConstants.LandscapeTexture4GlintParameters },
-				{ "LandscapeTexture5GlintParameters", lightingPSConstants.LandscapeTexture5GlintParameters },
-				{ "LandscapeTexture6GlintParameters", lightingPSConstants.LandscapeTexture6GlintParameters },
-				{ "MaterialObjectRGBScale", lightingPSConstants.MaterialObjectRGBScale },
-			};
-
-			auto& bloodSplatterVS = result[static_cast<size_t>(RE::BSShader::Type::BloodSplatter)]
-										  [static_cast<size_t>(ShaderClass::Vertex)];
-			bloodSplatterVS = {
-				{ "WorldViewProj", 0 },
-				{ "LightLoc", 1 },
-				{ "Ctrl", 2 },
-			};
-
-			auto& bloodSplatterPS = result[static_cast<size_t>(RE::BSShader::Type::BloodSplatter)]
-										  [static_cast<size_t>(ShaderClass::Pixel)];
-			bloodSplatterPS = {
-				{ "Alpha", 0 },
-			};
-
-			auto& distantTreeVS = result[static_cast<size_t>(RE::BSShader::Type::DistantTree)]
-										[static_cast<size_t>(ShaderClass::Vertex)];
-
-			distantTreeVS = {
-				{ "InstanceData", 0 },
-				{ "WorldViewProj", 1 },
-				{ "World", 2 },
-				{ "PreviousWorld", 3 },
-				{ "FogParam", 4 },
-				{ "FogNearColor", 5 },
-				{ "FogFarColor", 6 },
-				{ "DiffuseDir", 7 },
-				{ "IndexScale", 8 },
-			};
-
-			auto& distantTreePS = result[static_cast<size_t>(RE::BSShader::Type::DistantTree)]
-										[static_cast<size_t>(ShaderClass::Pixel)];
-			distantTreePS = {
-				{ "DiffuseColor", 0 },
-				{ "AmbientColor", 1 },
-			};
-
-			auto& skyVS = result[static_cast<size_t>(RE::BSShader::Type::Sky)]
-								[static_cast<size_t>(ShaderClass::Vertex)];
-			skyVS = {
-				{ "WorldViewProj", 0 },
-				{ "World", 1 },
-				{ "PreviousWorld", 2 },
-				{ "BlendColor", 3 },
-				{ "EyePosition", 4 },
-				{ "TexCoordOff", 5 },
-				{ "VParams", 6 },
-			};
-
-			auto& skyPS = result[static_cast<size_t>(RE::BSShader::Type::Sky)]
-								[static_cast<size_t>(ShaderClass::Pixel)];
-			skyPS = {
-				{ "PParams", 0 },
-			};
-
-			auto& grassVS = result[static_cast<size_t>(RE::BSShader::Type::Grass)]
-								  [static_cast<size_t>(ShaderClass::Vertex)];
-			grassVS = {
-				{ "WorldViewProj", 0 },
-				{ "WorldView", 1 },
-				{ "World", 2 },
-				{ "PreviousWorld", 3 },
-				{ "FogNearColor", 4 },
-				{ "WindVector", 5 },
-				{ "WindTimer", 6 },
-				{ "DirLightDirection", 7 },
-				{ "PreviousWindTimer", 8 },
-				{ "DirLightColor", 9 },
-				{ "AlphaParam1", 10 },
-				{ "AmbientColor", 11 },
-				{ "AlphaParam2", 12 },
-				{ "ScaleMask", 13 },
-			};
-
-			const auto& grassPSConstants = ShaderConstants::GrassPS::Get();
-
-			auto& grassPS = result[static_cast<size_t>(RE::BSShader::Type::Grass)]
-								  [static_cast<size_t>(ShaderClass::Pixel)];
-			grassPS = {
-				{ "WorldViewProj", grassPSConstants.WorldViewProj },
-				{ "WorldView", grassPSConstants.WorldView },
-				{ "World", grassPSConstants.World },
-				{ "PreviousWorld", grassPSConstants.PreviousWorld },
-				{ "FogNearColor", grassPSConstants.FogNearColor },
-				{ "WindVector", grassPSConstants.WindVector },
-				{ "WindTimer", grassPSConstants.WindTimer },
-				{ "DirLightDirection", grassPSConstants.DirLightDirection },
-				{ "PreviousWindTimer", grassPSConstants.PreviousWindTimer },
-				{ "DirLightColor", grassPSConstants.DirLightColor },
-				{ "AlphaParam1", grassPSConstants.AlphaParam1 },
-				{ "AmbientColor", grassPSConstants.AmbientColor },
-				{ "AlphaParam2", grassPSConstants.AlphaParam2 },
-				{ "ScaleMask", grassPSConstants.ScaleMask },
-				{ "PBRFlags", grassPSConstants.PBRFlags },
-				{ "PBRParams1", grassPSConstants.PBRParams1 },
-				{ "PBRParams2", grassPSConstants.PBRParams2 },
-				{ "PBRParams3", grassPSConstants.PBRParams3 },
-				{ "PBRParams4", grassPSConstants.PBRParams4 },
-				{ "PBRParams5", grassPSConstants.PBRParams5 },
-			};
-
-			auto& particleVS = result[static_cast<size_t>(RE::BSShader::Type::Particle)]
-									 [static_cast<size_t>(ShaderClass::Vertex)];
-			particleVS = {
-				{ "WorldViewProj", 0 },
-				{ "PrevWorldViewProj", 1 },
-				{ "PrecipitationOcclusionWorldViewProj", 2 },
-				{ "fVars0", 3 },
-				{ "fVars1", 4 },
-				{ "fVars2", 5 },
-				{ "fVars3", 6 },
-				{ "fVars4", 7 },
-				{ "Color1", 8 },
-				{ "Color2", 9 },
-				{ "Color3", 10 },
-				{ "Velocity", 11 },
-				{ "Acceleration", 12 },
-				{ "ScaleAdjust", 13 },
-				{ "Wind", 14 },
-			};
-
-			auto& particlePS = result[static_cast<size_t>(RE::BSShader::Type::Particle)]
-									 [static_cast<size_t>(ShaderClass::Pixel)];
-			particlePS = {
-				{ "ColorScale", 0 },
-				{ "TextureSize", 1 },
-			};
-
-			auto& effectVS = result[static_cast<size_t>(RE::BSShader::Type::Effect)]
-								   [static_cast<size_t>(ShaderClass::Vertex)];
-			effectVS = {
-				{ "World", 0 },
-				{ "PreviousWorld", 1 },
-				{ "Bones", 2 },
-				{ "EyePosition", 3 },
-				{ "FogParam", 4 },
-				{ "FogNearColor", 5 },
-				{ "FogFarColor", 6 },
-				{ "FalloffData", 7 },
-				{ "SoftMateralVSParams", 8 },
-				{ "TexcoordOffset", 9 },
-				{ "TexcoordOffsetMembrane", 10 },
-				{ "SubTexOffset", 11 },
-				{ "PosAdjust", 12 },
-				{ "MatProj", 13 },
-			};
-
-			const auto& effectPSConstants = ShaderConstants::EffectPS::Get();
-
-			auto& effectPS = result[static_cast<size_t>(RE::BSShader::Type::Effect)]
-								   [static_cast<size_t>(ShaderClass::Pixel)];
-			effectPS = {
-				{ "PropertyColor", effectPSConstants.PropertyColor },
-				{ "AlphaTestRef", effectPSConstants.AlphaTestRef },
-				{ "MembraneRimColor", effectPSConstants.MembraneRimColor },
-				{ "MembraneVars", effectPSConstants.MembraneVars },
-				{ "PLightPositionX", effectPSConstants.PLightPositionX },
-				{ "PLightPositionY", effectPSConstants.PLightPositionY },
-				{ "PLightPositionZ", effectPSConstants.PLightPositionZ },
-				{ "PLightingRadiusInverseSquared", effectPSConstants.PLightingRadiusInverseSquared },
-				{ "PLightColorR", effectPSConstants.PLightColorR },
-				{ "PLightColorG", effectPSConstants.PLightColorG },
-				{ "PLightColorB", effectPSConstants.PLightColorB },
-				{ "DLightColor", effectPSConstants.DLightColor },
-				{ "VPOSOffset", effectPSConstants.VPOSOffset },
-				{ "CameraDataEffect", effectPSConstants.CameraData },
-				{ "FilteringParam", effectPSConstants.FilteringParam },
-				{ "BaseColor", effectPSConstants.BaseColor },
-				{ "BaseColorScale", effectPSConstants.BaseColorScale },
-				{ "LightingInfluence", effectPSConstants.LightingInfluence },
-
-				{ "ExtendedFlags", effectPSConstants.ExtendedFlags },
-			};
-
-			auto& waterVS = result[static_cast<size_t>(RE::BSShader::Type::Water)]
-								  [static_cast<size_t>(ShaderClass::Vertex)];
-			waterVS = {
-				{ "WorldViewProj", 0 },
-				{ "World", 1 },
-				{ "PreviousWorld", 2 },
-				{ "QPosAdjust", 3 },
-				{ "ObjectUV", 4 },
-				{ "NormalsScroll0", 5 },
-				{ "NormalsScroll1", 6 },
-				{ "NormalsScale", 7 },
-				{ "VSFogParam", 8 },
-				{ "VSFogNearColor", 9 },
-				{ "VSFogFarColor", 10 },
-				{ "CellTexCoordOffset", 11 },
-			};
-
-			waterVS.insert(
-				{
-					{ "SubTexOffset", 12 },
-					{ "PosAdjust", 13 },
-					{ "MatProj", 14 },
-				});
-
-			auto& waterPS = result[static_cast<size_t>(RE::BSShader::Type::Water)]
-								  [static_cast<size_t>(ShaderClass::Pixel)];
-			waterPS = {
-				{ "TextureProj", 0 },
-				{ "ShallowColor", 1 },
-				{ "DeepColor", 2 },
-				{ "ReflectionColor", 3 },
-				{ "FresnelRI", 4 },
-				{ "BlendRadius", 5 },
-				{ "PosAdjust", 6 },
-				{ "ReflectPlane", 7 },
-				{ "CameraDataWater", 8 },
-				{ "ProjData", 9 },
-				{ "VarAmounts", 10 },
-				{ "FogParam", 11 },
-				{ "FogNearColor", 12 },
-				{ "FogFarColor", 13 },
-				{ "SunDir", 14 },
-				{ "SunColor", 15 },
-				{ "NumLights", 16 },
-				{ "LightPos", 17 },
-				{ "LightColor", 18 },
-				{ "WaterParams", 19 },
-				{ "DepthControl", 20 },
-				{ "SSRParams", 21 },
-				{ "SSRParams2", 22 },
-				{ "NormalsAmplitude", 23 },
-				{ "VPOSOffset", 24 },
-			};
-
-			auto& utilityVS = result[static_cast<size_t>(RE::BSShader::Type::Utility)]
-									[static_cast<size_t>(ShaderClass::Vertex)];
-			utilityVS = {
-				{ "World", 0 },
-				{ "TexcoordOffset", 1 },
-				{ "EyePos", 2 },
-				{ "HighDetailRange", 3 },
-				{ "ParabolaParam", 4 },
-				{ "ShadowFadeParam", 5 },
-				{ "TreeParams", 6 },
-				{ "WaterParams", 7 },
-				{ "Bones", 8 },
-			};
-
-			auto& utilityPS = result[static_cast<size_t>(RE::BSShader::Type::Utility)]
-									[static_cast<size_t>(ShaderClass::Pixel)];
-			utilityPS = {
-				{ "AlphaTestRef", 0 },
-				{ "RefractionPower", 1 },
-				{ "DebugColor", 2 },
-				{ "BaseColor", 3 },
-				{ "PropertyColor", 4 },
-				{ "FocusShadowMapProj", 5 },
-				{ "ShadowMapProj", 6 },
-				{ "ShadowSampleParam", 7 },
-				{ "ShadowLightParam", 8 },
-			};
-
-			utilityPS.insert(
-				{
-					{ "ShadowFadeParam", 9 },
-					{ "VPOSOffset", 10 },
-					{ "EndSplitDistances", 11 },
-					{ "StartSplitDistances", 12 },
-					{ "FocusShadowFadeParam", 13 },
-				});
-
-			return result;
-		}
-
-		static int32_t GetVariableIndex(ShaderClass shaderClass, const RE::BSShader& shader, const char* name)
-		{
-			if (shader.shaderType == RE::BSShader::Type::ImageSpace) {
-				const auto& imagespaceShader = static_cast<const RE::BSImagespaceShader&>(shader);
-
-				if (shaderClass == ShaderClass::Vertex) {
-					for (size_t nameIndex = 0; nameIndex < imagespaceShader.vsConstantNames.size();
-						++nameIndex) {
-						if (std::string_view(imagespaceShader.vsConstantNames[static_cast<uint32_t>(nameIndex)].c_str()) ==
-							name) {
-							return static_cast<int32_t>(nameIndex);
-						}
-					}
-				} else if (shaderClass == ShaderClass::Pixel || shaderClass == ShaderClass::Compute) {
-					for (size_t nameIndex = 0; nameIndex < imagespaceShader.psConstantNames.size(); ++nameIndex) {
-						if (std::string_view(imagespaceShader.psConstantNames[static_cast<uint32_t>(nameIndex)].c_str()) == name) {
-							return static_cast<int32_t>(nameIndex);
-						}
-					}
-				}
-			} else {
-				static auto variableNames = GetVariableIndices();
-
-				const auto& names = variableNames[static_cast<size_t>(shader.shaderType.get())]
-												 [static_cast<size_t>(shaderClass)];
-				auto it = names.find(name);
-				if (it != names.cend()) {
-					return it->second;
-				}
-			}
-			return -1;
-		}
-
 		static std::string MergeDefinesString(std::array<D3D_SHADER_MACRO, kMaxShaderDefines>& defines, bool a_sort = false)
 		{
 			std::string result;
@@ -1291,141 +802,6 @@ namespace SIE
 				}
 			}
 			return result;
-		}
-
-		static void AddAttribute(uint64_t& desc, RE::BSGraphics::Vertex::Attribute attribute)
-		{
-			desc |= ((1ull << (44 + attribute)) | (1ull << (54 + attribute)) |
-					 (0b1111ull << (4 * attribute + 4)));
-		}
-
-		// A constant table entry: the variable's offset in its buffer, in floats. The engine reads entries unsigned,
-		// so a variable has to start within the first 256 floats of its buffer.
-		static uint8_t ConstantTableEntry(uint32_t startOffsetBytes, const char* name, ShaderClass shaderClass, const RE::BSShader& shader, uint32_t descriptor)
-		{
-			const uint32_t offset = startOffsetBytes / 4;
-			if (offset > std::numeric_limits<uint8_t>::max()) {
-				logger::error("Variable {} in {} shader {}::{:X} starts at float {}, beyond what a constant table entry holds",
-					name, magic_enum::enum_name(shaderClass), magic_enum::enum_name(shader.shaderType.get()), descriptor, offset);
-			}
-			return static_cast<uint8_t>(offset);
-		}
-
-		template <typename TableByte, size_t MaxOffsetsSize>
-		static void ReflectConstantBuffers(const Util::ShaderReflection& reflection,
-			std::array<size_t, 3>& bufferSizes,
-			std::array<TableByte, MaxOffsetsSize>& constantOffsets,
-			uint64_t& vertexDesc,
-			ShaderClass shaderClass, uint32_t descriptor, const RE::BSShader& shader)
-		{
-			static_assert(std::is_same_v<TableByte, std::int8_t> || std::is_same_v<TableByte, std::uint8_t>);
-
-			if (shaderClass == ShaderClass::Vertex) {
-				vertexDesc = 0b1111;
-				bool hasTexcoord2 = false;
-				bool hasTexcoord3 = false;
-				for (const auto& input : reflection.inputs) {
-					std::string_view semanticName = input.semantic;
-					if (semanticName == "POSITION" && input.index == 0) {
-						AddAttribute(vertexDesc, RE::BSGraphics::Vertex::VA_POSITION);
-					} else if (semanticName == "TEXCOORD" && input.index == 0) {
-						AddAttribute(vertexDesc, RE::BSGraphics::Vertex::VA_TEXCOORD0);
-					} else if (semanticName == "TEXCOORD" && input.index == 1) {
-						AddAttribute(vertexDesc, RE::BSGraphics::Vertex::VA_TEXCOORD1);
-					} else if (semanticName == "NORMAL" && input.index == 0) {
-						AddAttribute(vertexDesc, RE::BSGraphics::Vertex::VA_NORMAL);
-					} else if (semanticName == "BINORMAL" && input.index == 0) {
-						AddAttribute(vertexDesc, RE::BSGraphics::Vertex::VA_BINORMAL);
-					} else if (semanticName == "COLOR" && input.index == 0) {
-						AddAttribute(vertexDesc, RE::BSGraphics::Vertex::VA_COLOR);
-					} else if (semanticName == "BLENDWEIGHT" && input.index == 0) {
-						AddAttribute(vertexDesc, RE::BSGraphics::Vertex::VA_SKINNING);
-					} else if (semanticName == "TEXCOORD" && input.index >= 4 && input.index <= 7) {
-						AddAttribute(vertexDesc, RE::BSGraphics::Vertex::VA_INSTANCEDATA);
-					} else if (semanticName == "TEXCOORD" && input.index == 2) {
-						hasTexcoord2 = true;
-					} else if (semanticName == "TEXCOORD" && input.index == 3) {
-						hasTexcoord3 = true;
-					}
-				}
-				if (hasTexcoord2) {
-					if (hasTexcoord3) {
-						AddAttribute(vertexDesc, RE::BSGraphics::Vertex::VA_LANDDATA);
-					} else {
-						AddAttribute(vertexDesc, RE::BSGraphics::Vertex::VA_EYEDATA);
-					}
-				}
-			}
-
-			auto mapBufferConsts =
-				[&](const char* bufferName, size_t& bufferSize) {
-					const auto* buffer = reflection.FindBuffer(bufferName);
-					if (buffer == nullptr) {
-						logger::trace("Buffer {} not found for {} shader {}::{:X}",
-							bufferName, magic_enum::enum_name(shaderClass),
-							magic_enum::enum_name(shader.shaderType.get()),
-							descriptor);
-						return;
-					}
-
-					for (const auto& variable : buffer->variables) {
-						const char* variableName = variable.name.c_str();
-						const auto variableIndex =
-							GetVariableIndex(shaderClass, shader, variableName);
-						const bool variableFound = variableIndex != -1;
-						if (variableFound) {
-							constantOffsets[variableIndex] = ConstantTableEntry(variable.offset, variableName, shaderClass, shader, descriptor);
-						} else {
-							logger::trace("Unknown variable name {} in {} shader {}::{:X}",
-								variableName, magic_enum::enum_name(shaderClass),
-								magic_enum::enum_name(shader.shaderType.get()),
-								descriptor);
-						}
-
-						if (shader.shaderType == RE::BSShader::Type::ImageSpace) {
-							if (variable.elements > 0) {
-								if (!variableFound) {
-									const std::string arrayName =
-										std::format("{}[{}]", variableName, variable.elements);
-									const auto variableArrayIndex =
-										GetVariableIndex(shaderClass, shader, arrayName.c_str());
-									if (variableArrayIndex != -1) {
-										constantOffsets[variableArrayIndex] = ConstantTableEntry(variable.offset, arrayName.c_str(), shaderClass, shader, descriptor);
-									} else {
-										logger::debug("Unknown variable name {} in {} shader {}::{:X}",
-											arrayName, magic_enum::enum_name(shaderClass),
-											magic_enum::enum_name(shader.shaderType.get()), descriptor);
-									}
-								} else {
-									const auto elementSize = variable.size / variable.elements;
-									for (uint32_t arrayIndex = 1; arrayIndex < variable.elements;
-										++arrayIndex) {
-										const std::string varName =
-											std::format("{}[{}]", variableName, arrayIndex);
-										const auto variableArrayElementIndex =
-											GetVariableIndex(shaderClass, shader, varName.c_str());
-										if (variableArrayElementIndex != -1) {
-											constantOffsets[variableArrayElementIndex] = ConstantTableEntry(
-												variable.offset + elementSize * arrayIndex, varName.c_str(), shaderClass, shader, descriptor);
-										} else {
-											logger::debug(
-												"Unknown variable name {} in {} shader {}::{:X}", varName,
-												magic_enum::enum_name(shaderClass),
-												magic_enum::enum_name(shader.shaderType.get()),
-												descriptor);
-										}
-									}
-								}
-							}
-						}
-					}
-
-					bufferSize = ((buffer->size + 15) & ~15) / 16;
-				};
-
-			mapBufferConsts("PerTechnique", bufferSizes[0]);
-			mapBufferConsts("PerMaterial", bufferSizes[1]);
-			mapBufferConsts("PerGeometry", bufferSizes[2]);
 		}
 
 		/** @brief The name a shader's keys start with. */
@@ -1467,641 +843,12 @@ namespace SIE
 				type = "ImageSpace";  // fix type for image space shaders
 			return type;
 		}
-
-		/**
-		 * @brief Compiles or retrieves a cached shader.
-		 *
-		 * Checks the in-memory shader cache, then the shader store, which compiles from
-		 * HLSL source if necessary. Records include dependencies for hot-reload invalidation.
-		 *
-		 * @param dependencyTracker Optional tracker for include dependency registration;
-		 *                          enables cache invalidation when dependencies change.
-		 *
-		 * @return Compiled shader blob, or nullptr if compilation failed or source file not found.
-		 */
-		static winrt::com_ptr<ID3DBlob> CompileShader(ShaderClass shaderClass, const RE::BSShader& shader, uint32_t descriptor, ShaderFileDependencyTracker* dependencyTracker, std::string* a_key = nullptr)
-		{
-			if (!SShaderCache::ResolveImageSpaceDescriptor(shader, descriptor)) {
-				return nullptr;
-			}
-
-			auto& cache = ShaderCache::Instance();
-			// One define snapshot for the key and the check before compiling: feature defines can change at runtime.
-			std::array<D3D_SHADER_MACRO, kMaxShaderDefines> keyDefines{};
-			GetShaderDefines(shader, descriptor, std::span{ keyDefines });
-			auto key = MakeShaderKey(shaderClass, shader, keyDefines);
-			if (a_key)
-				*a_key = key;
-
-			// Atomically check the shaderMap and either:
-			//  - return the blob if already Completed (cache hit),
-			//  - return nullptr if a previous attempt Failed,
-			//  - wait if another thread is compiling (Pending),
-			//  - claim the slot with Pending if nobody started yet.
-			auto [claimResult, cachedBlob] = cache.ClaimCompilation(key);
-			if (claimResult == ShaderCache::ClaimResult::CacheHit) {
-				cache.IncCacheHitTasks();
-				return cachedBlob;
-			}
-			if (claimResult == ShaderCache::ClaimResult::Failed) {
-				return nullptr;
-			}
-
-			const auto type = shader.shaderType.get();
-
-			// Read once: Developer Mode can toggle mid-compile
-			const bool debugCompile = ShaderCache::IsDebugCompile();
-
-			// prepare preprocessor defines
-			std::array<D3D_SHADER_MACRO, kMaxShaderDefines> defines{};
-			auto lastIndex = 0;
-			if (shaderClass == ShaderClass::Vertex) {
-				defines[lastIndex++] = { "VSHADER", nullptr };
-			} else if (shaderClass == ShaderClass::Pixel) {
-				defines[lastIndex++] = { "PSHADER", nullptr };
-			} else if (shaderClass == ShaderClass::Compute) {
-				defines[lastIndex++] = { "CSHADER", nullptr };
-			}
-			if (debugCompile) {
-				defines[lastIndex++] = { "D3DCOMPILE_SKIP_OPTIMIZATION", nullptr };
-				defines[lastIndex++] = { "D3DCOMPILE_DEBUG", nullptr };
-			}
-			auto shaderDefines = globals::state->GetDefines();
-			if (!shaderDefines->empty()) {
-				const size_t userDefineCount = std::min(shaderDefines->size(), kMaxUserShaderDefines);
-				if (userDefineCount < shaderDefines->size()) {
-					static std::once_flag warned;
-					std::call_once(warned, [&] { logger::warn("Shader Defines lists {} entries; only the first {} are used", shaderDefines->size(), kMaxUserShaderDefines); });
-				}
-				for (size_t i = 0; i < userDefineCount; i++)
-					defines[lastIndex++] = { shaderDefines->at(i).first.c_str(), shaderDefines->at(i).second.c_str() };
-			}
-			defines[lastIndex] = { nullptr, nullptr };  // do final entry
-			GetShaderDefines(shader, descriptor, std::span{ defines }.subspan(lastIndex));
-			// Feature defines can change at runtime (a feature's gate closing): a compile whose defines no longer
-			// match its claimed key fails that key rather than storing bytecode under it. The define change clears
-			// the cache, so the shader recompiles under its new key.
-			{
-				std::array<D3D_SHADER_MACRO, kMaxShaderDefines> featureDefines{};
-				std::ranges::copy(std::span{ defines }.subspan(lastIndex), featureDefines.begin());
-				if (MakeShaderKey(shaderClass, shader, featureDefines) != key) {
-					logger::debug("Shader defines changed while compiling {}; dropping it", key);
-					cache.AddCompletedShader(shaderClass, shader, descriptor, nullptr, false, key);
-					return nullptr;
-				}
-			}
-
-			const std::wstring path = GetShaderPath(GetSourceName(shader));
-			logger::debug("Building {} {}:{}:{:X} from {}", Util::WStringToString(path), magic_enum::enum_name(type), magic_enum::enum_name(shaderClass), descriptor, MergeDefinesString(defines));
-
-			// Debug builds stay on FXC, whose debug flags the DXC path does not have.
-			const char* dxcTarget = shaderClass == ShaderClass::Vertex ? "vs_6_6" : shaderClass == ShaderClass::Pixel ? "ps_6_6" :
-			                                                                                                             "cs_6_6";
-			if (!debugCompile && Util::UseDxc(path, dxcTarget, descriptor)) {
-				auto dxc = Util::ResolveDxcShader({ path, defines.data(), dxcTarget });
-				if (dxc.blob) {
-					if (dependencyTracker && cache.UseFileWatcher()) {
-						if (const auto includes = Util::FxcDependencyPaths(dxc.variantKey); !includes.empty())
-							dependencyTracker->RegisterDependencies(Util::WStringToString(path), includes);
-					}
-					if (!dxc.diagnostics.empty())
-						logger::debug("Shader logs:\n{}", dxc.diagnostics);
-					cache.AddCompletedShader(shaderClass, shader, descriptor, dxc.blob, /*fromDisk=*/dxc.fromStore, key);
-					return dxc.blob;
-				}
-				logger::warn("DXC could not build {} shader {}::{:X}, so it uses FXC:\n{}", magic_enum::enum_name(shaderClass), magic_enum::enum_name(type), descriptor, dxc.diagnostics);
-			}
-
-			Util::FxcRequest request;
-			request.root = path;
-			request.includeBase = std::filesystem::path(path).parent_path();
-			request.defines = defines.data();
-			request.profile = GetShaderProfile(shaderClass);
-			request.flags = Util::FxcCompileFlags(debugCompile);
-			// FXC's /O3 makes Lighting and Effect pixel shaders slower to build and to run (Util::ShaderCompileFlags).
-			if (Util::ShaderCompileFlags::SkipsOptimization(shaderClass == ShaderClass::Pixel && type == RE::BSShader::Type::Lighting,
-					shaderClass == ShaderClass::Pixel && type == RE::BSShader::Type::Effect, debugCompile,
-					(request.flags & D3DCOMPILE_PARTIAL_PRECISION) != 0, (request.flags & D3DCOMPILE_AVOID_FLOW_CONTROL) != 0))
-				request.flags = (request.flags & ~D3DCOMPILE_OPTIMIZATION_LEVEL3) | D3DCOMPILE_SKIP_OPTIMIZATION;
-			request.stripFlags = debugCompile ? 0 : (D3DCOMPILER_STRIP_DEBUG_INFO | D3DCOMPILER_STRIP_TEST_BLOBS | D3DCOMPILER_STRIP_PRIVATE_DATA);
-			request.debug = debugCompile;
-			auto built = Util::ResolveFxcShader(request);
-
-			// The watcher needs each shader's includes, also when nothing compiled. This is development only, so a normal start skips the work.
-			if (dependencyTracker && cache.UseFileWatcher()) {
-				if (const auto includes = Util::FxcDependencyPaths(built.variantKey); !includes.empty())
-					dependencyTracker->RegisterDependencies(Util::WStringToString(path), includes);
-			}
-
-			if (!built.blob) {
-				logger::error("Failed to compile {} shader {}::{:X}{}:\n{}", magic_enum::enum_name(shaderClass), magic_enum::enum_name(type), descriptor,
-					built.store.failureFromCache ? " (same inputs as the last failure, so it was not retried)" : "", built.store.diagnostics);
-
-#ifdef TRACY_ENABLE
-				{
-					// Timeline annotation: a (re)compile failed. Pairs with the
-					// MCP shadercache status (failedTasks) for build-agnostic
-					// detection; this gives the exact frame for perf correlation.
-					const auto tracyMsg = std::format("Shader compile FAILED: {} {} {:X}",
-						magic_enum::enum_name(type), magic_enum::enum_name(shaderClass), descriptor);
-					TracyMessageC(tracyMsg.c_str(), tracyMsg.size(), 0xFF4444);
-				}
-#endif
-
-				cache.AddCompletedShader(shaderClass, shader, descriptor, nullptr, false, key);
-				return nullptr;
-			}
-			if (!built.store.diagnostics.empty())
-				logger::debug("Shader logs:\n{}", built.store.diagnostics);
-
-			using org::services::ShaderStoreOutcome;
-
-#ifdef TRACY_ENABLE
-			if (built.store.outcome == ShaderStoreOutcome::Compiled) {
-				// Timeline annotation: a shader (re)compiled successfully. During
-				// a hot-reload this marks the exact frame the new shader went
-				// live, so A/B perf windows split precisely on it.
-				const auto tracyMsg = std::format("Shader compiled: {} {} {:X}",
-					magic_enum::enum_name(type), magic_enum::enum_name(shaderClass), descriptor);
-				TracyMessage(tracyMsg.c_str(), tracyMsg.size());
-			}
-#endif
-
-			cache.AddCompletedShader(shaderClass, shader, descriptor, built.blob, /*fromDisk=*/built.store.outcome == ShaderStoreOutcome::Hit, key);
-			return built.blob;
-		}
-
-		VertexShaderPtr CreateVertexShader(ID3DBlob& shaderData,
-			const RE::BSShader& shader, uint32_t descriptor)
-		{
-			static const auto perTechniqueBuffersArray =
-				REL::Relocation<ID3D11Buffer**>(RELOCATION_ID(524755, 411371));
-			static const auto perMaterialBuffersArray =
-				REL::Relocation<ID3D11Buffer**>(RELOCATION_ID(524757, 411373));
-			static const auto perGeometryBuffersArray =
-				REL::Relocation<ID3D11Buffer**>(RELOCATION_ID(524759, 411375));
-			static const auto bufferData = REL::Relocation<void*>(RELOCATION_ID(524965, 411446));
-
-			auto rawPtr =
-				new uint8_t[sizeof(RE::BSGraphics::VertexShader) + shaderData.GetBufferSize()];
-			auto shaderPtr = new (rawPtr) RE::BSGraphics::VertexShader;
-			memcpy(rawPtr + sizeof(RE::BSGraphics::VertexShader), shaderData.GetBufferPointer(),
-				shaderData.GetBufferSize());
-			VertexShaderPtr newShader{ shaderPtr };
-			newShader->byteCodeSize = (uint32_t)shaderData.GetBufferSize();
-			newShader->id = descriptor;
-			newShader->vertexDesc = 0;
-
-			Util::ShaderReflection reflection;
-			if (!Util::ReflectShader(shaderData, reflection)) {
-				logger::error("Failed to reflect vertex shader {}::{:X}", magic_enum::enum_name(shader.shaderType.get()),
-					descriptor);
-			} else {
-				std::array<size_t, 3> bufferSizes = { 0, 0, 0 };
-				std::fill(newShader->constantTable.begin(), newShader->constantTable.end(), static_cast<uint8_t>(0));
-				ReflectConstantBuffers(reflection, bufferSizes, newShader->constantTable, newShader->vertexDesc,
-					ShaderClass::Vertex, descriptor, shader);
-				if (bufferSizes[0] != 0) {
-					newShader->constantBuffers[0].buffer =
-						(REX::W32::ID3D11Buffer*)perTechniqueBuffersArray.get()[bufferSizes[0]];
-				} else {
-					newShader->constantBuffers[0].buffer = nullptr;
-					newShader->constantBuffers[0].data = bufferData.get();
-				}
-				if (bufferSizes[1] != 0) {
-					newShader->constantBuffers[1].buffer =
-						(REX::W32::ID3D11Buffer*)perMaterialBuffersArray.get()[bufferSizes[1]];
-				} else {
-					newShader->constantBuffers[1].buffer = nullptr;
-					newShader->constantBuffers[1].data = bufferData.get();
-				}
-				if (bufferSizes[2] != 0) {
-					newShader->constantBuffers[2].buffer =
-						(REX::W32::ID3D11Buffer*)perGeometryBuffersArray.get()[bufferSizes[2]];
-				} else {
-					newShader->constantBuffers[2].buffer = nullptr;
-					newShader->constantBuffers[2].data = bufferData.get();
-				}
-			}
-
-			return newShader;
-		}
-
-		std::unique_ptr<RE::BSGraphics::PixelShader> CreatePixelShader(ID3DBlob& shaderData,
-			const RE::BSShader& shader, uint32_t descriptor)
-		{
-			static const auto perTechniqueBuffersArray =
-				REL::Relocation<ID3D11Buffer**>(RELOCATION_ID(524761, 411377));
-			static const auto perMaterialBuffersArray =
-				REL::Relocation<ID3D11Buffer**>(RELOCATION_ID(524763, 411379));
-			static const auto perGeometryBuffersArray =
-				REL::Relocation<ID3D11Buffer**>(RELOCATION_ID(524765, 411381));
-			static const auto bufferData = REL::Relocation<void*>(RELOCATION_ID(524967, 411448));
-
-			auto newShader = std::make_unique<RE::BSGraphics::PixelShader>();
-			newShader->id = descriptor;
-
-			Util::ShaderReflection reflection;
-			if (!Util::ReflectShader(shaderData, reflection)) {
-				logger::error("Failed to reflect vertex shader {}::{:X}", magic_enum::enum_name(shader.shaderType.get()),
-					descriptor);
-			} else {
-				std::array<size_t, 3> bufferSizes = { 0, 0, 0 };
-				std::ranges::fill(newShader->constantTable, static_cast<uint8_t>(0));
-				uint64_t dummy;
-				ReflectConstantBuffers(reflection, bufferSizes, newShader->constantTable,
-					dummy,
-					ShaderClass::Pixel, descriptor, shader);
-				if (bufferSizes[0] != 0) {
-					newShader->constantBuffers[0].buffer =
-						(REX::W32::ID3D11Buffer*)perTechniqueBuffersArray.get()[bufferSizes[0]];
-				} else {
-					newShader->constantBuffers[0].buffer = nullptr;
-					newShader->constantBuffers[0].data = bufferData.get();
-				}
-				if (bufferSizes[1] != 0) {
-					newShader->constantBuffers[1].buffer =
-						(REX::W32::ID3D11Buffer*)perMaterialBuffersArray.get()[bufferSizes[1]];
-				} else {
-					newShader->constantBuffers[1].buffer = nullptr;
-					newShader->constantBuffers[1].data = bufferData.get();
-				}
-				if (bufferSizes[2] != 0) {
-					newShader->constantBuffers[2].buffer =
-						(REX::W32::ID3D11Buffer*)perGeometryBuffersArray.get()[bufferSizes[2]];
-				} else {
-					newShader->constantBuffers[2].buffer = nullptr;
-					newShader->constantBuffers[2].data = bufferData.get();
-				}
-			}
-
-			return newShader;
-		}
-
-		std::unique_ptr<RE::BSGraphics::ComputeShader> CreateComputeShader([[maybe_unused]] ID3DBlob& shaderData,
-			[[maybe_unused]] const RE::BSShader& shader, uint32_t descriptor)
-		{
-			auto newShader = std::make_unique<RE::BSGraphics::ComputeShader>();
-			newShader->id = descriptor;
-			return newShader;
-		}
-
-		/** @brief An image-space shader whose CS source was checked against vanilla's DXBC. */
-		struct CheckedImagespaceShader
-		{
-			std::string_view engineName;                         ///< BSImagespaceShader::name
-			RE::ImageSpaceManager::ImageSpaceEffectEnum effect;  ///< its ImageSpaceManager slot
-			bool enabled;                                        ///< false: vanilla's DXBC runs (the source differs on purpose)
-		};
-
-		/**
-		 * @brief Every image-space shader whose CS source was checked against the vanilla DXBC:
-		 * the same instructions under FXC, or the same outputs on the GPU. Each enabled one builds from CS's HLSL, as the shaders
-		 * in GetImagespaceShaderDescriptor's map do. The three left disabled differ from vanilla on purpose; the comment says why.
-		 */
-		static std::span<const CheckedImagespaceShader> CheckedImagespaceShaders()
-		{
-			using enum RE::ImageSpaceManager::ImageSpaceEffectEnum;
-			static const CheckedImagespaceShader entries[] = {
-				{ "BSImagespaceShaderFXAA", ISFXAA, true },
-				{ "BSImagespaceShaderCopy", ISCopy, true },
-				{ "BSImagespaceShaderCopyDynamicFetchDisabled", ISCopyDynamicFetchDisabled, true },
-				{ "BSImagespaceShaderCopyScaleBias", ISCopyScaleBias, true },
-				{ "BSImagespaceShaderCopyCustomViewport", ISCopyCustomViewport, true },
-				{ "BSImagespaceShaderGreyScale", ISCopyGrayScale, true },
-				{ "BSImagespaceShaderTextureMask", ISCopyTextureMask, true },
-				// Vanilla's ISMap vertex shader writes POSITION, not SV_Position, so its draw has no position (inferred:
-				// nothing rasterizes) and CS's would draw.
-				{ "BSImagespaceShaderMap", ISMap, false },
-				{ "BSImagespaceShaderWorldMap", ISWorldMap, true },
-				{ "BSImagespaceShaderWorldMapNoSkyBlur", ISWorldMapNoSkyBlur, true },
-				{ "BSImagespaceShaderBlur3", ISBlur3, true },
-				{ "BSImagespaceShaderBlur5", ISBlur5, true },
-				{ "BSImagespaceShaderBlur7", ISBlur7, true },
-				{ "BSImagespaceShaderBlur9", ISBlur9, true },
-				{ "BSImagespaceShaderBlur11", ISBlur11, true },
-				{ "BSImagespaceShaderBlur13", ISBlur13, true },
-				{ "BSImagespaceShaderBlur15", ISBlur15, true },
-				{ "BSImageSpaceShaderNonHDRBlur3", ISNonHDRBlur3, true },
-				{ "BSImageSpaceShaderNonHDRBlur5", ISNonHDRBlur5, true },
-				{ "BSImageSpaceShaderNonHDRBlur7", ISNonHDRBlur7, true },
-				{ "BSImageSpaceShaderNonHDRBlur9", ISNonHDRBlur9, true },
-				{ "BSImageSpaceShaderNonHDRBlur11", ISNonHDRBlur11, true },
-				{ "BSImageSpaceShaderNonHDRBlur13", ISNonHDRBlur13, true },
-				{ "BSImageSpaceShaderNonHDRBlur15", ISNonHDRBlur15, true },
-				{ "BSImagespaceShaderBrightPassBlur3", ISBrightPassBlur3, true },
-				{ "BSImagespaceShaderBrightPassBlur5", ISBrightPassBlur5, true },
-				{ "BSImagespaceShaderBrightPassBlur7", ISBrightPassBlur7, true },
-				{ "BSImagespaceShaderBrightPassBlur9", ISBrightPassBlur9, true },
-				{ "BSImagespaceShaderBrightPassBlur11", ISBrightPassBlur11, true },
-				{ "BSImagespaceShaderBrightPassBlur13", ISBrightPassBlur13, true },
-				{ "BSImagespaceShaderBrightPassBlur15", ISBrightPassBlur15, true },
-				{ "BSISWaterDisplacementClearSimulation", ISWaterDisplacementClearSimulation, true },
-				{ "BSISWaterDisplacementTexOffset", ISWaterDisplacementTexOffset, true },
-				{ "BSISWaterDisplacementWadingRipple", ISWaterDisplacementWadingRipple, true },
-				{ "BSISWaterDisplacementRainRipple", ISWaterDisplacementRainRipple, true },
-				{ "BSISWaterWadingHeightmap", ISWaterWadingHeightmap, true },
-				{ "BSISWaterRainHeightmap", ISWaterRainHeightmap, true },
-				{ "BSISWaterBlendHeightmaps", ISWaterBlendHeightmaps, true },
-				{ "BSISWaterSmoothHeightmap", ISWaterSmoothHeightmap, true },
-				{ "BSISWaterDisplacementNormals", ISWaterDisplacementNormals, true },
-				{ "BSImagespaceShaderNoiseScrollAndBlend", ISNoiseScrollAndBlend, true },
-				{ "BSImagespaceShaderNoiseNormalmap", ISNoiseNormalmap, true },
-				{ "BSImagespaceShaderLocalMap", ISLocalMap, true },
-				{ "BSImagespaceShaderAlphaBlend", ISAlphaBlend, true },
-				{ "BSLensFlare", ISLensFlare, true },
-				{ "BSImagespaceShaderApplyReflections", ISApplyReflections, true },
-				{ "BSImagespaceShaderISBasicCopy", ISBasicCopy, true },
-				{ "BSImagespaceShaderISBlur", ISBlur, true },
-				{ "BSImagespaceShaderISVolumetricLightingBlurHCS", ISVolumetricLightingBlurHCS, true },
-				{ "BSImagespaceShaderISVolumetricLightingBlurVCS", ISVolumetricLightingBlurVCS, true },
-				{ "BSImagespaceShaderISParallaxMaskBlurHCS", ISParallaxMaskBlurHCS, true },
-				{ "BSImagespaceShaderISParallaxMaskBlurVCS", ISParallaxMaskBlurVCS, true },
-				{ "BSImagespaceShaderISDepthOfFieldBlurHCS", ISDepthOfFieldBlurHCS, true },
-				{ "BSImagespaceShaderISDepthOfFieldBlurVCS", ISDepthOfFieldBlurVCS, true },
-				{ "BSImagespaceShaderISCopySubRegionCS", ISCopySubRegionCS, true },
-				{ "BSImagespaceShaderISDebugSnow", ISDebugSnow, true },
-				{ "BSImagespaceShaderISDownsampleCS", ISDownsampleCS, true },
-				{ "BSImagespaceShaderISDownsampleIgnoreBrightestCS", ISDownsampleIgnoreBrightestCS, true },
-				{ "BSImagespaceShaderISExp", ISExp, true },
-				{ "BSImagespaceShaderISIBLensFlares", ISIBLensFlares, true },
-				{ "BSImagespaceShaderISLightingComposite", ISLightingComposite, true },
-				{ "BSImagespaceShaderISLightingCompositeNoDirectionalLight", ISLightingCompositeNoDirectionalLight, true },
-				{ "BSImagespaceShaderISLightingCompositeMenu", ISLightingCompositeMenu, true },
-				{ "BSImagespaceShaderISPerlinNoiseCS", ISPerlinNoiseCS, true },
-				{ "BSImagespaceShaderISPerlinNoise2DCS", ISPerlinNoise2DCS, true },
-				{ "BSImagespaceShaderReflectionsDebugSpecMask", ISReflectionsDebugSpecMask, true },
-				{ "BSImagespaceShaderISSAOBlurH", ISSAOBlurH, true },
-				{ "BSImagespaceShaderISSAOBlurV", ISSAOBlurV, true },
-				{ "BSImagespaceShaderISSAOBlurHCS", ISSAOBlurHCS, true },
-				{ "BSImagespaceShaderISSAOBlurVCS", ISSAOBlurVCS, true },
-				{ "BSImagespaceShaderISSAOCameraZ", ISSAOCameraZ, true },
-				{ "BSImagespaceShaderISSAOCameraZAndMipsCS", ISSAOCameraZAndMipsCS, true },
-				{ "BSImagespaceShaderISSAORawAO", ISSAORawAO, true },
-				{ "BSImagespaceShaderISSAORawAONoTemporal", ISSAORawAONoTemporal, true },
-				{ "BSImagespaceShaderISSAORawAOCS", ISSAORawAOCS, true },
-				{ "BSImagespaceShaderISSILComposite", ISSILComposite, true },
-				{ "BSImagespaceShaderISSILRawInd", ISSILRawInd, true },
-				{ "BSImagespaceShaderISSimpleColor", ISSimpleColor, true },
-				{ "BSImagespaceShaderISDisplayDepth", ISDisplayDepth, true },
-				// Vanilla's UI and water forms, transcribed in ISTemporalAAForms.hlsli (ISTemporalAA.hlsl includes it for TAA_UI and TAA_BLEND_WATER).
-				{ "BSImagespaceShaderISTemporalAA_UI", ISTemporalAA_UI, true },
-				{ "BSImagespaceShaderISTemporalAA_Water", ISTemporalAA_Water, true },
-				{ "BSImagespaceShaderISUpsampleDynamicResolution", ISUpsampleDynamicResolution, true },
-				{ "BSImagespaceShaderISUnderwaterMask", ISUnderwaterMask, true },
-				{ "BSImagespaceShaderWaterFlow", ISWaterFlow, true },
-			};
-			return entries;
-		}
-
-		static bool GetImagespaceShaderDescriptor(const RE::BSImagespaceShader& imagespaceShader, uint32_t& descriptor)
-		{
-			using enum RE::ImageSpaceManager::ImageSpaceEffectEnum;
-
-			// The shaders CS has run from the start. The ones checked against vanilla later are CheckedImagespaceShaders.
-			static const ankerl::unordered_dense::map<std::string_view, uint32_t> descriptors{
-				{ "BSImagespaceShaderISWaterBlend", RE::ImageSpaceManager::GetCurrentIndex(ISWaterBlend) },
-				{ "BSImagespaceShaderISCompositeVolumetricLighting",
-					RE::ImageSpaceManager::GetCurrentIndex(ISCompositeVolumetricLighting) },
-				{ "BSImagespaceShaderISCompositeLensFlare",
-					RE::ImageSpaceManager::GetCurrentIndex(ISCompositeLensFlare) },
-				{ "BSImagespaceShaderISCompositeLensFlareVolumetricLighting",
-					RE::ImageSpaceManager::GetCurrentIndex(ISCompositeLensFlareVolumetricLighting) },
-				{ "BGSLensFlareVisibilityPass", RE::ImageSpaceManager::GetCurrentIndex(ISLensFlareVisibility) },
-				{ "BSImagespaceShaderDepthOfField", RE::ImageSpaceManager::GetCurrentIndex(ISDepthOfField) },
-				{ "BSImagespaceShaderDepthOfFieldFogged",
-					RE::ImageSpaceManager::GetCurrentIndex(ISDepthOfFieldFogged) },
-				{ "BSImagespaceShaderDepthOfFieldMaskedFogged",
-					RE::ImageSpaceManager::GetCurrentIndex(ISDepthOfFieldMaskedFogged) },
-				{ "BSImagespaceShaderDistantBlur", RE::ImageSpaceManager::GetCurrentIndex(ISDistantBlur) },
-				{ "BSImagespaceShaderDistantBlurFogged",
-					RE::ImageSpaceManager::GetCurrentIndex(ISDistantBlurFogged) },
-				{ "BSImagespaceShaderDistantBlurMaskedFogged",
-					RE::ImageSpaceManager::GetCurrentIndex(ISDistantBlurMaskedFogged) },
-				{ "BSImagespaceShaderDoubleVision", RE::ImageSpaceManager::GetCurrentIndex(ISDoubleVision) },
-				{ "BSImagespaceShaderISDownsample", RE::ImageSpaceManager::GetCurrentIndex(ISDownsample) },
-				{ "BSImagespaceShaderISDownsampleIgnoreBrightest",
-					RE::ImageSpaceManager::GetCurrentIndex(ISDownsampleIgnoreBrightest) },
-				{ "BSImageSpaceShaderVolumetricLighting",
-					RE::ImageSpaceManager::GetCurrentIndex(ISVolumetricLighting) },
-				{ "BSImagespaceShaderHDRDownSample4", RE::ImageSpaceManager::GetCurrentIndex(ISHDRDownSample4) },
-				{ "BSImagespaceShaderHDRDownSample4LightAdapt",
-					RE::ImageSpaceManager::GetCurrentIndex(ISHDRDownSample4LightAdapt) },
-				{ "BSImagespaceShaderHDRDownSample4LumClamp",
-					RE::ImageSpaceManager::GetCurrentIndex(ISHDRDownSample4LumClamp) },
-				{ "BSImagespaceShaderHDRDownSample4RGB2Lum",
-					RE::ImageSpaceManager::GetCurrentIndex(ISHDRDownSample4RGB2Lum) },
-				{ "BSImagespaceShaderHDRDownSample16", RE::ImageSpaceManager::GetCurrentIndex(ISHDRDownSample16) },
-				{ "BSImagespaceShaderHDRDownSample16LightAdapt",
-					RE::ImageSpaceManager::GetCurrentIndex(ISHDRDownSample16LightAdapt) },
-				{ "BSImagespaceShaderHDRDownSample16Lum",
-					RE::ImageSpaceManager::GetCurrentIndex(ISHDRDownSample16Lum) },
-				{ "BSImagespaceShaderHDRDownSample16LumClamp",
-					RE::ImageSpaceManager::GetCurrentIndex(ISHDRDownSample16LumClamp) },
-				{ "BSImagespaceShaderHDRTonemapBlendCinematic",
-					RE::ImageSpaceManager::GetCurrentIndex(ISHDRTonemapBlendCinematic) },
-				{ "BSImagespaceShaderHDRTonemapBlendCinematicFade",
-					RE::ImageSpaceManager::GetCurrentIndex(ISHDRTonemapBlendCinematicFade) },
-
-				{ "BSImagespaceShaderISMinify", RE::ImageSpaceManager::GetCurrentIndex(ISMinify) },
-				{ "BSImagespaceShaderISMinifyContrast", RE::ImageSpaceManager::GetCurrentIndex(ISMinifyContrast) },
-				{ "BSImagespaceShaderRadialBlur", RE::ImageSpaceManager::GetCurrentIndex(ISRadialBlur) },
-				{ "BSImagespaceShaderRadialBlurHigh", RE::ImageSpaceManager::GetCurrentIndex(ISRadialBlurHigh) },
-				{ "BSImagespaceShaderRadialBlurMedium", RE::ImageSpaceManager::GetCurrentIndex(ISRadialBlurMedium) },
-				{ "BSImagespaceShaderRefraction", RE::ImageSpaceManager::GetCurrentIndex(ISRefraction) },
-				{ "BSImagespaceShaderISSAOCompositeSAO", RE::ImageSpaceManager::GetCurrentIndex(ISSAOCompositeSAO) },
-				{ "BSImagespaceShaderISSAOCompositeFog", RE::ImageSpaceManager::GetCurrentIndex(ISSAOCompositeFog) },
-				{ "BSImagespaceShaderISSAOCompositeSAOFog", RE::ImageSpaceManager::GetCurrentIndex(ISSAOCompositeSAOFog) },
-				{ "BSImagespaceShaderISApplyVolumetricLighting", RE::ImageSpaceManager::GetCurrentIndex(ISApplyVolumetricLighting) },
-				{ "BSImagespaceShaderReflectionsRayTracing", RE::ImageSpaceManager::GetCurrentIndex(ISReflectionsRayTracing) },
-				{ "BSImagespaceShaderISTemporalAA", RE::ImageSpaceManager::GetCurrentIndex(ISTemporalAA) },
-				{ "BSImagespaceShaderVolumetricLightingRaymarchCS", 256 },
-				{ "BSImagespaceShaderVolumetricLightingGenerateCS", 257 },
-				{ "BSImagespaceShaderVolumetricLightingBlurHCS", RE::ImageSpaceManager::GetCurrentIndex(ISVolumetricLightingBlurHCS) },
-				{ "BSImagespaceShaderVolumetricLightingBlurVCS", RE::ImageSpaceManager::GetCurrentIndex(ISVolumetricLightingBlurVCS) },
-				{ "BSImagespaceShaderReflectionBlurHCS", RE::ImageSpaceManager::GetCurrentIndex(ISReflectionBlurHCS) },
-				{ "BSImagespaceShaderReflectionBlurVCS", RE::ImageSpaceManager::GetCurrentIndex(ISReflectionBlurVCS) },
-
-				{ "BSImagespaceShaderISDownsampleHierarchicalDepthBufferCS", RE::ImageSpaceManager::GetCurrentIndex(ISDownsampleHierarchicalDepthBufferCS) },
-				{ "BSImagespaceShaderISDiffScaleDownsampleDepthBufferCS", RE::ImageSpaceManager::GetCurrentIndex(ISDiffScaleDownsampleDepthBufferCS) },
-				{ "BSImagespaceShaderISTransformLvl7PreTest", RE::ImageSpaceManager::GetCurrentIndex(ISTransformLvl7PreTest) },
-				{ "BSImagespaceShaderISLvl6PreTest", RE::ImageSpaceManager::GetCurrentIndex(ISLvl6PreTest) },
-				{ "BSImagespaceShaderISLvl5PreTest", RE::ImageSpaceManager::GetCurrentIndex(ISLvl5PreTest) },
-				{ "BSImagespaceShaderISLvl4PreTest", RE::ImageSpaceManager::GetCurrentIndex(ISLvl4PreTest) },
-				{ "BSImagespaceShaderISLvl3PreTest", RE::ImageSpaceManager::GetCurrentIndex(ISLvl3PreTest) },
-				{ "BSImagespaceShaderISLvl2PreTest", RE::ImageSpaceManager::GetCurrentIndex(ISLvl2PreTest) },
-				{ "BSImagespaceShaderISLvl1PreTest", RE::ImageSpaceManager::GetCurrentIndex(ISLvl1PreTest) },
-				{ "BSImagespaceShaderISLvl0PreTest", RE::ImageSpaceManager::GetCurrentIndex(ISLvl0PreTest) },
-				{ "BSImagespaceShaderISSetupPreTest", RE::ImageSpaceManager::GetCurrentIndex(ISSetupPreTest) },
-			};
-
-			auto it = descriptors.find(imagespaceShader.name);
-			if (it != descriptors.cend()) {
-				descriptor = it->second;
-				return true;
-			}
-			if (imagespaceShader.name == nullptr)
-				return false;
-			for (const auto& entry : CheckedImagespaceShaders()) {
-				if (entry.engineName == imagespaceShader.name) {
-					if (!entry.enabled)
-						return false;
-					descriptor = RE::ImageSpaceManager::GetCurrentIndex(entry.effect);
-					return true;
-				}
-			}
-			return false;
-		}
-
-		static bool ResolveImageSpaceDescriptor(const RE::BSShader& shader, uint32_t& descriptor)
-		{
-			if (shader.shaderType == RE::BSShader::Type::ImageSpace) {
-				const auto& isShader = static_cast<const RE::BSImagespaceShader&>(shader);
-				// The answer is fixed per shader name (both tables are static), and the draw paths ask it twice a draw, so each
-				// shader object's answer is kept, with its name pointer in case the object is freed and its address reused.
-				struct Answer
-				{
-					const RE::BSImagespaceShader* shader;
-					const char* name;
-					uint32_t descriptor;
-					bool found;
-				};
-				thread_local std::vector<Answer> answers;
-				for (const auto& answer : answers)
-					if (answer.shader == &isShader && answer.name == isShader.name) {
-						if (answer.found)
-							descriptor = answer.descriptor;
-						return answer.found;
-					}
-				uint32_t resolved = descriptor;
-				const bool found = GetImagespaceShaderDescriptor(isShader, resolved);
-				if (answers.size() >= 512)
-					answers.clear();
-				answers.push_back({ &isShader, isShader.name, resolved, found });
-				if (found)
-					descriptor = resolved;
-				return found;
-			}
-			return true;
-		}
 	}
 
-	RE::BSGraphics::VertexShader* ShaderCache::GetVertexShader(const RE::BSShader& shader,
-		uint32_t descriptor, bool a_precompile)
+	void ShaderCache::QueueStages(const RE::BSShader& a_shader, ShaderClass a_class, uint32_t a_descriptor)
 	{
-		if (a_precompile && backgroundCompilation)
-			return nullptr;
-		if (!SShaderCache::ResolveImageSpaceDescriptor(shader, descriptor)) {
-			return nullptr;
-		}
-
-		if (!IsSupportedShader(shader)) {
-			return nullptr;
-		}
-
-		if (RenderGraph::Mode::Native()) {
-			// No draw takes a D3D11 shader of CS's: the task builds the stages the graph draws the descriptor with.
-			if (a_precompile && DrawcallLimitFix::HasShaderStages(shader))
-				compilationSet.Add({ ShaderClass::Vertex, shader, descriptor, true });
-			return nullptr;
-		}
-
-		const auto shaderType = static_cast<uint32_t>(shader.shaderType.underlying());
-		thread_local Util::ShaderLookupCache<RE::BSGraphics::VertexShader> lookupCache;
-		if (auto* cached = lookupCache.Find(shaderType, descriptor, shaderMapEpoch.load(std::memory_order_acquire)))
-			return cached;
-
-		{
-			std::lock_guard lockGuard(vertexShadersMutex);
-			auto& typeCache = vertexShaders[shaderType];
-			auto it = typeCache.find(descriptor);
-			if (it != typeCache.end()) {
-				auto* found = it->second.get();
-				lookupCache.Store(shaderType, descriptor, shaderMapEpoch.load(std::memory_order_relaxed), found);
-				return found;
-			}
-		}
-
-		compilationSet.Add({ ShaderClass::Vertex, shader, descriptor, a_precompile });
-		return nullptr;
-	}
-
-	RE::BSGraphics::PixelShader* ShaderCache::GetPixelShader(const RE::BSShader& shader,
-		uint32_t descriptor, bool a_precompile)
-	{
-		if (a_precompile && backgroundCompilation)
-			return nullptr;
-		if (!IsSupportedShader(shader)) {
-			return nullptr;
-		}
-
-		if (!SShaderCache::ResolveImageSpaceDescriptor(shader, descriptor)) {
-			return nullptr;
-		}
-
-		if (RenderGraph::Mode::Native()) {
-			// No draw takes a D3D11 shader of CS's: the task builds the stages the graph draws the descriptor with.
-			if (a_precompile && DrawcallLimitFix::HasShaderStages(shader))
-				compilationSet.Add({ ShaderClass::Pixel, shader, descriptor, true });
-			return nullptr;
-		}
-
-		const auto shaderType = static_cast<uint32_t>(shader.shaderType.underlying());
-		thread_local Util::ShaderLookupCache<RE::BSGraphics::PixelShader> lookupCache;
-		if (auto* cached = lookupCache.Find(shaderType, descriptor, shaderMapEpoch.load(std::memory_order_acquire)))
-			return cached;
-
-		{
-			std::lock_guard lockGuard(pixelShadersMutex);
-			auto& typeCache = pixelShaders[shaderType];
-			auto it = typeCache.find(descriptor);
-			if (it != typeCache.end()) {
-				auto* found = it->second.get();
-				lookupCache.Store(shaderType, descriptor, shaderMapEpoch.load(std::memory_order_relaxed), found);
-				return found;
-			}
-		}
-
-		compilationSet.Add({ ShaderClass::Pixel, shader, descriptor, a_precompile });
-		return nullptr;
-	}
-
-	bool ShaderCache::HasPixelShaders(RE::BSShader::Type type, std::span<const uint32_t> descriptors)
-	{
-		if (type <= RE::BSShader::Type::None || type >= RE::BSShader::Type::Total)
-			return false;
-		std::lock_guard lockGuard(pixelShadersMutex);
-		const auto& typeCache = pixelShaders[static_cast<size_t>(type)];
-		return std::ranges::all_of(descriptors, [&](uint32_t descriptor) {
-			const auto it = typeCache.find(descriptor);
-			return it != typeCache.end() && it->second && it->second->shader;
-		});
-	}
-
-	RE::BSGraphics::ComputeShader* ShaderCache::GetComputeShader(const RE::BSShader& shader,
-		uint32_t descriptor)
-	{
-		if (RenderGraph::Mode::Native())
-			return nullptr;  // the graph's passes dispatch their own
-		if (!IsSupportedShader(shader)) {
-			return nullptr;
-		}
-
-		if (!SShaderCache::ResolveImageSpaceDescriptor(shader, descriptor)) {
-			return nullptr;
-		}
-
-		{
-			std::lock_guard lockGuard(computeShadersMutex);
-			auto& typeCache = computeShaders[static_cast<size_t>(shader.shaderType.underlying())];
-			auto it = typeCache.find(descriptor);
-			if (it != typeCache.end()) {
-				return it->second.get();
-			}
-		}
-
-		compilationSet.Add({ ShaderClass::Compute, shader, descriptor });
-		return nullptr;
+		if (DrawcallLimitFix::HasShaderStages(a_shader))
+			compilationSet.Add({ a_class, a_shader, a_descriptor });
 	}
 
 	ShaderCache::~ShaderCache()
@@ -2146,37 +893,6 @@ namespace SIE
 	{
 		// A clear asks for shaders to be built from what is on disk now, so the store must read the files again.
 		Util::BeginShaderStoreGeneration();
-		for (auto& generation : clearGenerations)
-			++generation;
-		{
-			std::lock_guard lockGuardV(vertexShadersMutex);
-			shaderMapEpoch.fetch_add(1, std::memory_order_release);
-			for (auto& shaders : vertexShaders) {
-				for (auto& [id, shader] : shaders) {
-					shader->shader->Release();
-				}
-				shaders.clear();
-			}
-		}
-		{
-			std::lock_guard lockGuardP(pixelShadersMutex);
-			shaderMapEpoch.fetch_add(1, std::memory_order_release);
-			for (auto& shaders : pixelShaders) {
-				for (auto& [id, shader] : shaders) {
-					shader->shader->Release();
-				}
-				shaders.clear();
-			}
-		}
-		{
-			std::lock_guard lockGuardC(computeShadersMutex);
-			for (auto& shaders : computeShaders) {
-				for (auto& [id, shader] : shaders) {
-					shader->shader->Release();
-				}
-				shaders.clear();
-			}
-		}
 		{
 			std::unique_lock lockM{ mapMutex };
 			shaderMap.clear();
@@ -2195,32 +911,12 @@ namespace SIE
 		}
 	}
 
-	template <typename ShaderType, typename MutexType>
-	void ReleaseShader(ShaderType& shaders,
-		MutexType& mutex, std::atomic<uint64_t>* epoch, RE::BSShader::Type type, uint32_t descriptor)
-	{
-		std::lock_guard<MutexType> lockGuard(mutex);
-		if (epoch)
-			epoch->fetch_add(1, std::memory_order_release);
-
-		if (static_cast<size_t>(type) < shaders.size()) {
-			auto& shaderMap = shaders[static_cast<size_t>(type)];
-			auto shaderIt = shaderMap.find(descriptor);
-			if (shaderIt != shaderMap.end()) {
-				auto& shaderPtr = shaderIt->second;
-				if (shaderPtr && shaderPtr->shader) {
-					shaderPtr->shader->Release();
-				}
-				shaderMap.erase(shaderIt);
-			}
-		}
-	}
 	bool ShaderCache::Clear(const std::string& a_path)
 	{
 		std::string lowerFilePath = Util::FixFilePath(a_path);
 
-		// Step 1: Lock hlslMapMutex to find and copy the relevant entries
-		std::set<hlslRecord> entries;
+		// Step 1: Lock hlslMapMutex to find and take the relevant keys
+		std::set<std::string> keys;
 		{
 			std::unique_lock lockH{ hlslMapMutex };
 			auto it = hlslToShaderMap.find(lowerFilePath);
@@ -2229,40 +925,22 @@ namespace SIE
 				return false;
 			}
 
-			entries = it->second;  // Copy the entries
+			keys = std::move(it->second);
 			hlslToShaderMap.erase(it);
 		}
 
-		// Step 2: Process the copied entries without holding hlslMapMutex
-		for (auto& entry : entries) {
-			// Remove shader key from shaderMap
-			{
-				std::unique_lock lockM{ mapMutex };
-				shaderMap.erase(entry.key);
-				++shaderMapChanges;
+		// Step 2: Drop them from shaderMap without holding hlslMapMutex
+		{
+			std::unique_lock lockM{ mapMutex };
+			for (const auto& key : keys) {
+				shaderMap.erase(key);
+				logger::debug("Marking recompile for shader: {}", key);
 			}
-
-			// Handle vertex, pixel, and compute shaders (each will lock)
-			switch (entry.shaderClass) {
-			case SIE::ShaderClass::Vertex:
-				ReleaseShader(vertexShaders, vertexShadersMutex, &shaderMapEpoch, entry.type, entry.descriptor);
-				break;
-			case SIE::ShaderClass::Pixel:
-				ReleaseShader(pixelShaders, pixelShadersMutex, &shaderMapEpoch, entry.type, entry.descriptor);
-				break;
-			case SIE::ShaderClass::Compute:
-				ReleaseShader(computeShaders, computeShadersMutex, nullptr, entry.type, entry.descriptor);
-				break;
-			default:
-				logger::warn("Unexpected shader class: {}", static_cast<int>(entry.shaderClass));
-				break;
-			}
-
-			logger::debug("Marking recompile for shader: {}", entry.key);
+			++shaderMapChanges;
 		}
 
-		if (!entries.empty()) {
-			logger::debug("Marked {} entries for recompile due to change to {}", entries.size(), a_path);
+		if (!keys.empty()) {
+			logger::debug("Marked {} entries for recompile due to change to {}", keys.size(), a_path);
 			compilationSet.Clear();
 		}
 
@@ -2272,64 +950,23 @@ namespace SIE
 	void ShaderCache::Clear(RE::BSShader::Type a_type)
 	{
 		logger::debug("Clearing cache for {}", magic_enum::enum_name(a_type));
-		++clearGenerations[static_cast<size_t>(a_type)];
-		std::lock_guard lockGuardV(vertexShadersMutex);
-		shaderMapEpoch.fetch_add(1, std::memory_order_release);
-		{
-			for (auto& [id, shader] : vertexShaders[static_cast<size_t>(a_type)]) {
-				shader->shader->Release();
-			}
-			vertexShaders[static_cast<size_t>(a_type)].clear();
-		}
-		std::lock_guard lockGuardP(pixelShadersMutex);
-		shaderMapEpoch.fetch_add(1, std::memory_order_release);
-		{
-			for (auto& [id, shader] : pixelShaders[static_cast<size_t>(a_type)]) {
-				shader->shader->Release();
-			}
-			pixelShaders[static_cast<size_t>(a_type)].clear();
-		}
-		std::lock_guard lockGuardC(computeShadersMutex);
-		{
-			for (auto& [id, shader] : computeShaders[static_cast<size_t>(a_type)]) {
-				shader->shader->Release();
-			}
-			computeShaders[static_cast<size_t>(a_type)].clear();
-		}
 		ClearShaderMap(a_type);
 		compilationSet.Clear();
 	}
 
-	bool ShaderCache::AddCompletedShader(ShaderClass shaderClass, const RE::BSShader& shader, uint32_t descriptor, winrt::com_ptr<ID3DBlob> a_blob, bool fromDisk, const std::string& a_key)
-	{
-		const auto key = a_key.empty() ? SIE::SShaderCache::GetShaderString(shaderClass, shader, descriptor, true) : a_key;
-		// Building the descriptor string costs more than the log call, so only do it when debug logging is on.
-		if (spdlog::should_log(spdlog::level::debug))
-			logger::debug("Adding {} shader to map: {}", a_blob ? "compiled" : "failed", SIE::SShaderCache::GetShaderString(shaderClass, shader, descriptor, false));
-		// The status marks the shader compiled. Its bytes are kept only when the store cannot give them back: a later request for this
-		// key (another descriptor with the same defines) reads them from the store instead. The map's blob is shared across threads,
-		// and the caller's d3dcompiler blob stays with the caller.
-		winrt::com_ptr<ID3DBlob> shared;
-		if (a_blob && !Util::ShaderStoreSaves())
-			shared.attach(new SharedBlob(*a_blob));
-		RecordShader(key, shaderClass, shader, descriptor, ShaderCacheResult{ std::move(shared), a_blob ? ShaderCompilationTask::Status::Completed : ShaderCompilationTask::Status::Failed, system_clock::now(), fromDisk });
-		return a_blob != nullptr;
-	}
-
 	void ShaderCache::AddBuiltStages(ShaderClass a_class, const RE::BSShader& a_shader, uint32_t a_descriptor, bool a_built, bool a_fromStore)
 	{
-		RecordShader(SIE::SShaderCache::GetShaderString(a_class, a_shader, a_descriptor, true), a_class, a_shader, a_descriptor,
-			ShaderCacheResult{ nullptr, a_built ? ShaderCompilationTask::Status::Completed : ShaderCompilationTask::Status::Failed, system_clock::now(), a_fromStore });
+		RecordShader(SIE::SShaderCache::GetShaderString(a_class, a_shader, a_descriptor, true), a_shader,
+			ShaderCacheResult{ a_built ? ShaderCompilationTask::Status::Completed : ShaderCompilationTask::Status::Failed, system_clock::now(), a_fromStore });
 	}
 
-	void ShaderCache::RecordShader(const std::string& key, ShaderClass shaderClass, const RE::BSShader& shader, uint32_t descriptor, ShaderCacheResult a_result)
+	void ShaderCache::RecordShader(const std::string& key, const RE::BSShader& shader, ShaderCacheResult a_result)
 	{
 		{
 			std::unique_lock lockM{ mapMutex };
 			shaderMap.insert_or_assign(key, std::move(a_result));
 			++shaderMapChanges;
 		}
-		mapCV.notify_all();  // wake threads waiting on a Pending→Completed/Failed transition
 		const std::wstring path = SIE::SShaderCache::GetShaderPath(SIE::SShaderCache::GetSourceName(shader));
 		auto pathString = Util::WStringToString(path);
 		// Always create or update an hlsl->shader record so failing compiles are
@@ -2338,77 +975,7 @@ namespace SIE
 		std::string lowerFilePath = Util::FixFilePath(pathString);
 		{
 			std::unique_lock lockH{ hlslMapMutex };
-			auto it = hlslToShaderMap.find(lowerFilePath);
-			hlslRecord newRecord{ key, shader.shaderType.get(), descriptor, shaderClass };
-
-			if (it != hlslToShaderMap.end()) {
-				auto& entries = it->second;
-
-				// Find and remove existing record with the same key
-				auto existingRecord = std::find_if(entries.begin(), entries.end(),
-					[&](const hlslRecord& r) { return r.key == key; });
-
-				if (existingRecord != entries.end()) {
-					entries.erase(existingRecord);  // Remove the old record
-				}
-
-				// Insert the new or updated record
-				entries.insert(newRecord);
-			} else {
-				// Create a new entry in hlslToShaderMap for this file path
-				hlslToShaderMap.emplace(lowerFilePath, std::set<hlslRecord>{ newRecord });
-			}
-		}
-	}
-
-	std::pair<ShaderCache::ClaimResult, winrt::com_ptr<ID3DBlob>> ShaderCache::ClaimCompilation(const std::string& key)
-	{
-		std::unique_lock lockM{ mapMutex };
-
-		for (;;) {
-			auto it = shaderMap.find(key);
-			if (it != shaderMap.end()) {
-				auto& entry = it->second;
-				if (entry.status == ShaderCompilationTask::Status::Completed) {
-					if (entry.blob) {
-						logger::debug("Shader already compiled; using cache: {}", key);
-						return { ClaimResult::CacheHit, entry.blob };
-					}
-					// Compiled, its bytes not kept: the store gives them back. The entry stays Completed, since the task that compiled
-					// it may not be counted yet and would count as failed if it read Pending.
-					return { ClaimResult::Claimed, nullptr };
-				}
-				if (entry.status == ShaderCompilationTask::Status::Failed) {
-					return { ClaimResult::Failed, nullptr };
-				}
-				// Status is Pending — another thread is compiling this shader.
-				logger::debug("Shader compilation in progress, waiting: {}", key);
-				mapCV.wait(lockM);
-				continue;  // re-check after wakeup
-			}
-			break;  // not in map at all
-		}
-
-		// Claim the slot as Pending before releasing the lock
-		shaderMap.insert_or_assign(key, ShaderCacheResult{ nullptr, ShaderCompilationTask::Status::Pending, system_clock::now() });
-		++shaderMapChanges;
-		return { ClaimResult::Claimed, nullptr };
-	}
-
-	void ShaderCache::ResolvePendingFailure(const std::string& key)
-	{
-		bool changed = false;
-		{
-			std::unique_lock lockM{ mapMutex };
-			auto it = shaderMap.find(key);
-			if (it != shaderMap.end() && it->second.status == ShaderCompilationTask::Status::Pending) {
-				it->second = ShaderCacheResult{ nullptr, ShaderCompilationTask::Status::Failed, system_clock::now() };
-				++shaderMapChanges;
-				changed = true;
-			}
-		}
-		if (changed) {
-			mapCV.notify_all();
+			hlslToShaderMap[lowerFilePath].insert(key);
 		}
 	}
 
@@ -2456,22 +1023,6 @@ namespace SIE
 	std::string ShaderCache::GetShaderStatsString(bool a_timeOnly)
 	{
 		return compilationSet.GetStatsString(a_timeOnly);
-	}
-
-	inline bool ShaderCache::IsShaderSourceAvailable(const RE::BSShader& shader)
-	{
-		const std::wstring path = SIE::SShaderCache::GetShaderPath(shader.fxpFilename);
-
-		std::string strPath;
-		std::transform(path.begin(), path.end(), std::back_inserter(strPath), [](wchar_t c) {
-			return (char)c;
-		});
-		try {
-			return std::filesystem::exists(path);
-		} catch (const std::filesystem::filesystem_error& e) {
-			logger::warn("Error accessing {} : {}", strPath, e.what());
-			return false;
-		}
 	}
 
 	bool ShaderCache::IsCompiling()
@@ -2542,16 +1093,9 @@ namespace SIE
 			std::scoped_lock lock{ compilationSet.compilationMutex };
 			backgroundCompilation = value;
 			if (value) {
-				// Background mode compiles on demand: drop startup precompiles no draw has asked for yet.
-				// Demanded tasks and work already started are kept.
-				for (auto it = compilationSet.availableTasks.begin(); it != compilationSet.availableTasks.end();) {
-					if (!it->IsPrecompile()) {
-						++it;
-						continue;
-					}
-					--compilationSet.totalTasks;
-					it = compilationSet.availableTasks.erase(it);
-				}
+				// Draws ask for their own stages in background mode: the startup precompiles not started yet are dropped.
+				compilationSet.totalTasks -= compilationSet.availableTasks.size();
+				compilationSet.availableTasks.clear();
 				if (compilationSet.totalTasks != 0 &&
 					compilationSet.completedTasks + compilationSet.failedTasks >= compilationSet.totalTasks &&
 					compilationSet.completionTime.load(std::memory_order_relaxed) == 0) {
@@ -2572,10 +1116,7 @@ namespace SIE
 		logger::info("Deleted disk cache");
 	}
 
-	ShaderCache::ShaderCache()
-	{
-		dependencyTracker = std::make_unique<ShaderFileDependencyTracker>();
-	}
+	ShaderCache::ShaderCache() = default;
 
 	bool ShaderCache::UseFileWatcher() const
 	{
@@ -2597,7 +1138,7 @@ namespace SIE
 		logger::info("Starting FileWatcher");
 		if (!fileWatcher) {
 			fileWatcher = new efsw::FileWatcher();
-			listener = new UpdateListener(dependencyTracker.get());
+			listener = new UpdateListener();
 			// Add a folder to watch, and get the efsw::WatchID
 			// Reporting the files and directories changes to the instance of the listener
 			watchID = fileWatcher->addWatch("Data\\Shaders", listener, true);
@@ -2685,176 +1226,6 @@ namespace SIE
 		return !modifiedShaderMap.empty() && modifiedShaderMap.contains(a_type) && modifiedShaderMap.at(a_type) > a_current;
 	}
 
-	namespace
-	{
-		// Names the next D3D11 shader this thread creates for capture tools (DXVK's dxvkSetNextShaderName, which Nsight Graphics then
-		// shows as the stage's entry point): type, stage, descriptor and the descriptor's own defines, without the features' global ones.
-		// Null clears it.
-		void SetNextDxvkShaderName(ShaderClass a_class, const RE::BSShader* a_shader, uint32_t a_descriptor)
-		{
-			const auto setName = DxvkExports::Get().setNextShaderName;
-			if (!setName)
-				return;
-			if (!a_shader) {
-				setName(nullptr);
-				return;
-			}
-
-			const auto type = a_shader->shaderType.get();
-			std::array<D3D_SHADER_MACRO, kMaxShaderDefines> defines{};
-			SShaderCache::GetShaderDefines(*a_shader, a_descriptor, defines);
-			std::string name = std::format("{} {} {:08X}", magic_enum::enum_name(type),
-				a_class == ShaderClass::Vertex ? "vs" : a_class == ShaderClass::Pixel ? "ps" : "cs", a_descriptor);
-			for (const auto& define : defines) {
-				if (!define.Name)
-					break;
-				const bool global = std::ranges::any_of(Feature::GetFeatureList(), [&](Feature* feature) {
-					return feature->loaded && feature->HasShaderDefine(type) && feature->GetShaderDefineName() == define.Name;
-				});
-				if (!global)
-					name += std::format(" {}", define.Name);
-			}
-			setName(name.c_str());
-		}
-	}
-
-	bool ShaderCache::IsStaleCompile(ShaderClass shaderClass, const RE::BSShader& shader, uint32_t descriptor, uint32_t generation, const std::string& compiledKey) const
-	{
-		// After a clear, a compile is stale only if its defines changed: one with unchanged defines is the shader the
-		// next request would build, and its published blob already stops CompilationSet::Add from queueing another.
-		return clearGenerations[static_cast<size_t>(shader.shaderType.get())] != generation &&
-		       compiledKey != SIE::SShaderCache::GetShaderString(shaderClass, shader, descriptor, true);
-	}
-
-	RE::BSGraphics::VertexShader* ShaderCache::MakeAndAddVertexShader(const RE::BSShader& shader,
-		uint32_t descriptor)
-	{
-		const auto type = static_cast<size_t>(shader.shaderType.get());
-		const uint32_t generation = clearGenerations[type];
-		std::string compiledKey;
-		if (const auto shaderBlob =
-				SShaderCache::CompileShader(ShaderClass::Vertex, shader, descriptor, dependencyTracker.get(), &compiledKey)) {
-			auto device = globals::d3d::device;
-
-			auto newShader = SShaderCache::CreateVertexShader(*shaderBlob, shader,
-				descriptor);
-
-			SetNextDxvkShaderName(ShaderClass::Vertex, &shader, descriptor);
-			const auto result = device->CreateVertexShader(shaderBlob->GetBufferPointer(),
-				newShader->byteCodeSize, nullptr, reinterpret_cast<ID3D11VertexShader**>(&newShader->shader));
-			SetNextDxvkShaderName(ShaderClass::Vertex, nullptr, 0);
-			if (FAILED(result)) {
-				logger::error("Failed to create vertex shader {}::{:X}",
-					magic_enum::enum_name(shader.shaderType.get()), descriptor);
-				if (newShader->shader != nullptr) {
-					newShader->shader->Release();
-				}
-			} else {
-				std::lock_guard lockGuard(vertexShadersMutex);
-				if (IsStaleCompile(ShaderClass::Vertex, shader, descriptor, generation, compiledKey)) {
-					newShader->shader->Release();
-					return nullptr;
-				}
-				shaderMapEpoch.fetch_add(1, std::memory_order_release);
-				auto& entry = vertexShaders[static_cast<size_t>(shader.shaderType.get())][descriptor];
-				if (entry && entry->shader)
-					entry->shader->Release();
-				entry = std::move(newShader);
-				return entry.get();
-			}
-		}
-		return nullptr;
-	}
-
-	RE::BSGraphics::PixelShader* ShaderCache::MakeAndAddPixelShader(const RE::BSShader& shader,
-		uint32_t descriptor)
-	{
-		const auto type = static_cast<size_t>(shader.shaderType.get());
-		const uint32_t generation = clearGenerations[type];
-		std::string compiledKey;
-		if (const auto shaderBlob =
-				SShaderCache::CompileShader(ShaderClass::Pixel, shader, descriptor, dependencyTracker.get(), &compiledKey)) {
-			auto device = globals::d3d::device;
-
-			auto newShader = SShaderCache::CreatePixelShader(*shaderBlob, shader,
-				descriptor);
-
-			SetNextDxvkShaderName(ShaderClass::Pixel, &shader, descriptor);
-			const auto result = device->CreatePixelShader(shaderBlob->GetBufferPointer(),
-				shaderBlob->GetBufferSize(), nullptr, reinterpret_cast<ID3D11PixelShader**>(&newShader->shader));
-			SetNextDxvkShaderName(ShaderClass::Pixel, nullptr, 0);
-			if (FAILED(result)) {
-				logger::error("Failed to create pixel shader {}::{:X}",
-					magic_enum::enum_name(shader.shaderType.get()),
-					descriptor);
-				if (newShader->shader != nullptr) {
-					newShader->shader->Release();
-				}
-			} else {
-				if (shader.shaderType.get() == RE::BSShader::Type::ImageSpace)
-					Util::SetResourceName(reinterpret_cast<ID3D11PixelShader*>(newShader->shader), "%s", static_cast<const RE::BSImagespaceShader&>(shader).name);
-				else
-					Util::SetResourceName(reinterpret_cast<ID3D11PixelShader*>(newShader->shader), "%s:%X", std::string(magic_enum::enum_name(shader.shaderType.get())).c_str(), descriptor);
-				std::lock_guard lockGuard(pixelShadersMutex);
-				if (IsStaleCompile(ShaderClass::Pixel, shader, descriptor, generation, compiledKey)) {
-					newShader->shader->Release();
-					return nullptr;
-				}
-				shaderMapEpoch.fetch_add(1, std::memory_order_release);
-				auto& entry = pixelShaders[static_cast<size_t>(shader.shaderType.get())][descriptor];
-				if (entry && entry->shader)
-					entry->shader->Release();
-				entry = std::move(newShader);
-				return entry.get();
-			}
-		}
-		return nullptr;
-	}
-
-	RE::BSGraphics::ComputeShader* ShaderCache::MakeAndAddComputeShader(const RE::BSShader& shader,
-		uint32_t descriptor)
-	{
-		const auto type = static_cast<size_t>(shader.shaderType.get());
-		const uint32_t generation = clearGenerations[type];
-		std::string compiledKey;
-		if (const auto shaderBlob =
-				SShaderCache::CompileShader(ShaderClass::Compute, shader, descriptor, dependencyTracker.get(), &compiledKey)) {
-			auto device = globals::d3d::device;
-
-			auto newShader = SShaderCache::CreateComputeShader(*shaderBlob, shader,
-				descriptor);
-
-			SetNextDxvkShaderName(ShaderClass::Compute, &shader, descriptor);
-			const auto result = device->CreateComputeShader(shaderBlob->GetBufferPointer(),
-				shaderBlob->GetBufferSize(), nullptr, reinterpret_cast<ID3D11ComputeShader**>(&newShader->shader));
-			SetNextDxvkShaderName(ShaderClass::Compute, nullptr, 0);
-			if (FAILED(result)) {
-				logger::error("Failed to create pixel shader {}::{:X}",
-					magic_enum::enum_name(shader.shaderType.get()),
-					descriptor);
-				if (newShader->shader != nullptr) {
-					newShader->shader->Release();
-				}
-			} else {
-				if (shader.shaderType.get() == RE::BSShader::Type::ImageSpace)
-					Util::SetResourceName(reinterpret_cast<ID3D11ComputeShader*>(newShader->shader), "%s", static_cast<const RE::BSImagespaceShader&>(shader).name);
-				else
-					Util::SetResourceName(reinterpret_cast<ID3D11ComputeShader*>(newShader->shader), "%s:%X", std::string(magic_enum::enum_name(shader.shaderType.get())).c_str(), descriptor);
-				std::lock_guard lockGuard(computeShadersMutex);
-				if (IsStaleCompile(ShaderClass::Compute, shader, descriptor, generation, compiledKey)) {
-					newShader->shader->Release();
-					return nullptr;
-				}
-				auto& entry = computeShaders[static_cast<size_t>(shader.shaderType.get())][descriptor];
-				if (entry && entry->shader)
-					entry->shader->Release();
-				entry = std::move(newShader);
-				return entry.get();
-			}
-		}
-		return nullptr;
-	}
-
 	std::string ShaderCache::GetDefinesString(const RE::BSShader& shader, uint32_t descriptor)
 	{
 		std::array<D3D_SHADER_MACRO, kMaxShaderDefines> defines{};
@@ -2863,7 +1234,7 @@ namespace SIE
 		return SIE::SShaderCache::MergeDefinesString(defines, true);
 	}
 
-	/** @brief The shader-class define, the global feature defines, then the permutation's, as the D3DCompile path in CompileShader. */
+	/** @brief The shader-class define, the global feature defines, then the permutation's. */
 	static std::vector<std::pair<std::string, std::string>> ComposeCompileDefines(ShaderClass shaderClass, std::span<const D3D_SHADER_MACRO> permutation)
 	{
 		std::vector<std::pair<std::string, std::string>> result;
@@ -2913,10 +1284,6 @@ namespace SIE
 		return defines;
 	}
 
-	uint64_t ShaderCache::GetCachedHitTasks()
-	{
-		return compilationSet.cacheHitTasks;
-	}
 	uint64_t ShaderCache::GetCompletedTasks()
 	{
 		return compilationSet.completedTasks;
@@ -2949,10 +1316,6 @@ namespace SIE
 	uint64_t ShaderCache::GetDiskHitTasks()
 	{
 		return compilationSet.diskHitTasks;
-	}
-	void ShaderCache::IncCacheHitTasks()
-	{
-		compilationSet.cacheHitTasks++;
 	}
 	ShaderCache::ShaderStoreUsage ShaderCache::GetShaderStoreUsage()
 	{
@@ -3181,10 +1544,8 @@ namespace SIE
 			task.Perform();
 		} catch (const std::exception& e) {
 			logger::error("Unhandled exception compiling shader task {}: {}", taskKey, e.what());
-			ResolvePendingFailure(taskKey);
 		} catch (...) {
 			logger::error("Unhandled non-standard exception compiling shader task {}", taskKey);
-			ResolvePendingFailure(taskKey);
 		}
 
 		QueryPerformanceCounter(&end);
@@ -3251,11 +1612,10 @@ namespace SIE
 
 	ShaderCompilationTask::ShaderCompilationTask(ShaderClass aShaderClass,
 		const RE::BSShader& aShader,
-		uint32_t aDescriptor, bool a_precompile) :
+		uint32_t aDescriptor) :
 		shaderClass(aShaderClass),
 		shader(aShader), descriptor(aDescriptor),
-		cachedPriority(ComputePriority(aShaderClass, aShader, aDescriptor)),
-		precompile(a_precompile)
+		cachedPriority(ComputePriority(aShaderClass, aShader, aDescriptor))
 	{}
 
 	void ShaderCompilationTask::Perform() const
@@ -3268,32 +1628,13 @@ namespace SIE
 		}
 #endif
 
-		if (RenderGraph::Mode::Native()) {
-			DrawcallLimitFix::StageOutcome outcome{ .built = false };
-			try {
-				outcome = DrawcallLimitFix::PrecompileShader(shader, shaderClass == ShaderClass::Pixel, descriptor);
-			} catch (const std::exception& e) {
-				logger::error("[DCLF] shader precompile failed: {}", e.what());
-			}
-			ShaderCache::Instance().AddBuiltStages(shaderClass, shader, descriptor, outcome.built, outcome.fromStore);
-			return;
+		DrawcallLimitFix::StageOutcome outcome{ .built = false };
+		try {
+			outcome = DrawcallLimitFix::PrecompileShader(shader, shaderClass == ShaderClass::Pixel, descriptor);
+		} catch (const std::exception& e) {
+			logger::error("[DCLF] shader precompile failed: {}", e.what());
 		}
-
-		if (shaderClass == ShaderClass::Vertex) {
-			ShaderCache::Instance().MakeAndAddVertexShader(shader, descriptor);
-		} else if (shaderClass == ShaderClass::Pixel) {
-			ShaderCache::Instance().MakeAndAddPixelShader(shader, descriptor);
-		} else if (shaderClass == ShaderClass::Compute) {
-			ShaderCache::Instance().MakeAndAddComputeShader(shader, descriptor);
-		}
-		if (shaderClass == ShaderClass::Vertex || shaderClass == ShaderClass::Pixel) {
-			try {
-				DrawcallLimitFix::PrecompileShader(shader, shaderClass == ShaderClass::Pixel, descriptor);
-			} catch (const std::exception& e) {
-				// An optional ORG artifact must not turn a successful native compile into a failed task.
-				logger::warn("[DCLF] ORG shader precompile failed: {}", e.what());
-			}
-		}
+		ShaderCache::Instance().AddBuiltStages(shaderClass, shader, descriptor, outcome.built, outcome.fromStore);
 	}
 
 	size_t ShaderCompilationTask::GetId() const
@@ -3386,15 +1727,13 @@ namespace SIE
 			directTasks.pop_front();
 			return std::variant<ShaderCompilationTask, std::function<void()>>(std::in_place_index<1>, std::move(work));
 		}
-		if (!availableTasks.empty() || !demandedTasks.empty()) {
+		if (!availableTasks.empty()) {
 			// Startup policy: keep dispatching the hardest queued work first.
 			// This preserves the existing priority score while preventing light tasks
 			// from bypassing queued heavy shaders and stretching the tail.
-			// Shaders the game is already drawing with go first, or they stay black behind the heavy tail.
-			auto& queue = demandedTasks.empty() ? availableTasks : demandedTasks;
-			auto bestIt = std::prev(queue.end());
+			auto bestIt = std::prev(availableTasks.end());
 			ShaderCompilationTask task = *bestIt;
-			queue.erase(bestIt);
+			availableTasks.erase(bestIt);
 
 			if (task.GetPriority() >= kHeavyPriorityThreshold) {
 				heavyTasksInFlight.fetch_add(1, std::memory_order_relaxed);
@@ -3430,34 +1769,16 @@ namespace SIE
 	void CompilationSet::Add(const ShaderCompilationTask& task)
 	{
 		std::unique_lock lock(compilationMutex);
-		if (task.IsPrecompile() && globals::shaderCache->backgroundCompilation)
+		if (globals::shaderCache->backgroundCompilation)
 			return;
 		auto inProgressIt = tasksInProgress.find(task);
 		auto processedIt = processedTasks.find(task);
-		if (inProgressIt == tasksInProgress.end() && processedIt == processedTasks.end() && !demandedTasks.contains(task) && !globals::shaderCache->IsShaderCompleted(task)) {
+		if (inProgressIt == tasksInProgress.end() && processedIt == processedTasks.end() && !globals::shaderCache->IsShaderCompleted(task)) {
 			LARGE_INTEGER now;
 			QueryPerformanceCounter(&now);
 			auto queuedTask = task;
 			queuedTask.SetEnqueuedQpc(now.QuadPart);
-			bool wasAdded;
-			if (globals::shaderCache->backgroundCompilation) {
-				// Only the game's own draw requests reach Add, so anything queued now is demanded.
-				if (auto queued = availableTasks.extract(queuedTask)) {
-					demandedTasks.insert(std::move(queued));
-					wasAdded = false;
-				} else {
-					wasAdded = demandedTasks.insert(queuedTask).second;
-				}
-			} else {
-				auto [queuedIt, inserted] = availableTasks.insert(queuedTask);
-				wasAdded = inserted;
-				// A draw asked for a queued startup precompile, so keep it if background mode later drops precompiles
-				if (!inserted && !task.IsPrecompile() && queuedIt->IsPrecompile()) {
-					auto node = availableTasks.extract(queuedIt);
-					node.value().RequireForRendering();
-					availableTasks.insert(std::move(node));
-				}
-			}
+			const bool wasAdded = availableTasks.insert(queuedTask).second;
 			bool batchStarted = false;
 			if (wasAdded) {
 				// Counted inside the lock, with the task, so that IsCompiling() never reads the new work as done.
@@ -3571,8 +1892,8 @@ namespace SIE
 #endif
 			}
 
-			// Update task tracking. A task taken before a Clear() is no longer in progress: its result may have been
-			// dropped as stale (clearGenerations), so it stays eligible for the next request.
+			// Update task tracking. A task taken before a Clear() is no longer in progress: its stages may come from the
+			// source or defines the clear was for, so it stays eligible for the next request.
 			if (tasksInProgress.erase(task))
 				processedTasks.insert(task);
 		}
@@ -3611,14 +1932,12 @@ namespace SIE
 	{
 		std::scoped_lock lock(compilationMutex);
 		availableTasks.clear();
-		demandedTasks.clear();
 		// Direct jobs are kept: each counts as compiling until it returns (RunCompileJob).
 		tasksInProgress.clear();
 		processedTasks.clear();
 		totalTasks = 0;
 		completedTasks = 0;
 		failedTasks = 0;
-		cacheHitTasks = 0;
 		diskHitTasks = 0;
 		slowTasks = 0;
 		verySlowTasks = 0;
@@ -3651,17 +1970,13 @@ namespace SIE
 		if (a_timeOnly)
 			return GetHumanTime(totalMs);
 
-		return fmt::format("{}/{} (successful/total)\tfailed: {}\tdeduplicated: {}\tdisk cache: {}\nElapsed Time: {}",
+		return fmt::format("{}/{} (successful/total)\tfailed: {}\tdisk cache: {}\nElapsed Time: {}",
 			(std::uint64_t)completedTasks,
 			(std::uint64_t)totalTasks,
 			(std::uint64_t)failedTasks,
-			(std::uint64_t)cacheHitTasks,
 			(std::uint64_t)diskHitTasks,
 			GetHumanTime(totalMs));
 	}
-
-	UpdateListener::UpdateListener(ShaderFileDependencyTracker* deps_) :
-		deps(deps_) {}
 
 	void UpdateListener::UpdateCache(const std::filesystem::path& filePath, SIE::ShaderCache* cache, bool& clearCache, bool& fileDone)
 	{
@@ -3688,8 +2003,8 @@ namespace SIE
 			[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 		// The render graph's live pipelines (its compute programs, Drawcall Limit Fix's graphics pipelines) build from the same tree
 		// (docs/development/dclf-hot-reload.md): an edited shader rebuilds those built from it, an include every one, at the next present.
-		// DCLF's and the scene renderer's own shaders (Data/Shaders/DrawcallLimitFix/, SceneRenderer/) are no D3D11 shader's: an .hlsl there leaves this cache alone (an include there
-		// still invalidates the D3D11 shaders that include it, below).
+		// DCLF's and the scene renderer's own shaders (Data/Shaders/DrawcallLimitFix/, SceneRenderer/) have no entry here: an .hlsl there
+		// leaves this cache alone.
 		if (lowerExtension == ".hlsl" || lowerExtension == ".hlsli" || lowerExtension == ".h") {
 			// Before anything asks for a rebuild: the store must see this file's new contents.
 			Util::BeginShaderStoreGeneration();
@@ -3697,7 +2012,7 @@ namespace SIE
 			std::string lowerPath = filePath.generic_string();
 			std::transform(lowerPath.begin(), lowerPath.end(), lowerPath.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 			if (lowerExtension == ".hlsl" && (lowerPath.find("/drawcalllimitfix/") != std::string::npos || lowerPath.find("/scenerenderer/") != std::string::npos)) {
-				logger::info("Shader watcher: {} is Drawcall Limit Fix's; its pipelines are rebuilt, the D3D11 cache kept", filePath.string());
+				logger::info("Shader watcher: {} is Drawcall Limit Fix's; its pipelines are rebuilt, the shader cache kept", filePath.string());
 				fileDone = false;
 				return;
 			}
@@ -3722,23 +2037,6 @@ namespace SIE
 					// If it's not specifically handled, clear all cache
 					clearCache = true;
 				}
-			}
-		}
-		// Handle include file changes (.hlsli, .h) by invalidating dependents
-		else if (lowerExtension == ".hlsli" || lowerExtension == ".h") {
-			// Normalize to absolute canonical path to match how dependencies are tracked
-			std::error_code ec;
-			auto canonicalPath = std::filesystem::weakly_canonical(filePath, ec);
-			std::string pathStr = (ec ? filePath.string() : canonicalPath.string());
-			// On Windows, normalize to lowercase to match Util::FxcDependencyPaths
-#ifdef _WIN32
-			std::transform(pathStr.begin(), pathStr.end(), pathStr.begin(),
-				[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-#endif
-			// Invalidate all .hlsl files that depend on this .hlsli
-			auto dependents = deps->GetDependents(pathStr);
-			for (const auto& hlsl : dependents) {
-				cache->Clear(hlsl);
 			}
 		}
 		// Indicate that file processing is not yet complete
@@ -3812,30 +2110,5 @@ namespace SIE
 			// only add if not a duplicate; esfw is very spammy
 			queue.push_back({ watchid, dir, filename, action, oldFilename });
 		}
-	}
-
-	bool ShaderCache::RegisterHolders()
-	{
-		::Snapshot::Holders::Register({ .name = "ShaderCache.Shaders", .bound = ::Snapshot::Holders::Bound::Process, .side = ::Snapshot::Holders::Side::Any,
-			.count = [] {
-				auto& cache = Instance();
-				std::size_t shaders = 0;
-				const auto add = [&](const auto& a_maps, std::mutex& a_lock) {
-					std::scoped_lock lock(a_lock);
-					for (const auto& map : a_maps)
-						shaders += map.size();
-				};
-				add(cache.vertexShaders, cache.vertexShadersMutex);
-				add(cache.pixelShaders, cache.pixelShadersMutex);
-				add(cache.computeShaders, cache.computeShadersMutex);
-				return ::Snapshot::Holders::Count{ .items = shaders };
-			},
-			.limit = "one per shader permutation used; cleared on a reload", .holds = "a compiled engine shader permutation" });
-		return true;
-	}
-
-	namespace
-	{
-		[[maybe_unused]] const bool g_shaderCacheHolders = ShaderCache::RegisterHolders();
 	}
 }

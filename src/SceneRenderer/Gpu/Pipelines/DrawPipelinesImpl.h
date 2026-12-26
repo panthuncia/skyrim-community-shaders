@@ -285,7 +285,7 @@ namespace SceneRenderer
 			}
 		}
 
-		// Named as ShaderCache's GetVariableIndices matches them.
+		// The engine's variable indices, by the names Lighting.hlsl gives them.
 		inline constexpr std::string_view kLightingVSNames[] = { "World", "PreviousWorld", "EyePosition", "LandBlendParams", "TreeParams", "WindTimers", "TextureProj",
 			"IndexScale", "WorldMapOverlayParameters", "LeftEyeCenter", "RightEyeCenter", "TexcoordOffset", "HighDetailRange", "FogParam", "FogNearColor", "FogFarColor",
 			"Bones" };

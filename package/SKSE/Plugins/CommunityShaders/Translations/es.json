@@ -5244,7 +5244,6 @@
     "menu.settings.separator_text_align": "Alineación del texto del separador",
     "menu.settings.separator_text_border_size": "Tamaño del borde del texto del separador",
     "menu.settings.separator_text_padding": "Margen del texto del separador",
-    "menu.settings.shader_deduplicated": "Sin duplicados",
     "menu.settings.shader_disk_cache": "Caché en disco",
     "menu.settings.shader_failed": "Fallido",
     "menu.settings.shader_fast": "Rápido (<2 s)",

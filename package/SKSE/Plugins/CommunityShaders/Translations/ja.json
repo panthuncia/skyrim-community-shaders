@@ -5242,7 +5242,6 @@
     "menu.settings.separator_text_align": "区切り線のテキストの配置",
     "menu.settings.separator_text_border_size": "区切り線のテキストの枠線のサイズ",
     "menu.settings.separator_text_padding": "区切り線のテキストの余白",
-    "menu.settings.shader_deduplicated": "重複排除済み",
     "menu.settings.shader_disk_cache": "ディスクのキャッシュ",
     "menu.settings.shader_failed": "失敗",
     "menu.settings.shader_fast": "速い (2 秒未満)",

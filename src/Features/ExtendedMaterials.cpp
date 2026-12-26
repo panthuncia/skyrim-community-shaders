@@ -48,15 +48,15 @@ void ExtendedMaterials::GenerateShaderPermutations(RE::BSShader* shader)
 	constexpr auto projectedMLP = (static_cast<uint32_t>(multilayer) << 24) | projectedUV;
 	constexpr auto vc = static_cast<uint32_t>(LightingFlags::VC);
 	for (auto vertex : { projectedMLP, projectedMLP | vc })
-		globals::shaderCache->GetVertexShader(*shader, vertex, true);
+		globals::shaderCache->QueueStages(*shader, SIE::ShaderClass::Vertex, vertex);
 
 	// Lighting pixel descriptors always carry VC, even when the vertex shader supplies white.
 	for (auto pixel : { projectedMLP | vc, projectedMLP | vc | static_cast<uint32_t>(LightingFlags::DoAlphaTest) }) {
 		auto vertex = projectedMLP;
 		globals::state->ModifyShaderLookup(*shader, vertex, pixel);
-		globals::shaderCache->GetPixelShader(*shader, pixel, true);
+		globals::shaderCache->QueueStages(*shader, SIE::ShaderClass::Pixel, pixel);
 		globals::state->ModifyShaderLookup(*shader, vertex, pixel, true);
-		globals::shaderCache->GetPixelShader(*shader, pixel, true);
+		globals::shaderCache->QueueStages(*shader, SIE::ShaderClass::Pixel, pixel);
 	}
 }
 
