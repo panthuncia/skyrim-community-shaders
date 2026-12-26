@@ -529,9 +529,6 @@ namespace DCLF::CaptureSections
 			}
 			bool Poll(Context& a_context) override
 			{
-				// Within the window there is nothing to wait for.
-				if (!reading)
-					return true;
 				if (!Features::Water::Shapes::Read() && !a_context.LastPoll())
 					return false;
 				AddFiles(files, "water/", Features::Water::Shapes::Files());

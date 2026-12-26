@@ -58,7 +58,7 @@ namespace DCLF::Diagnostics
 			std::vector<std::uint32_t> pipelines, classOf;
 			// Per object, the set indices of the payload inputs naming it. Each of its draws' class and index must come from these.
 			ankerl::unordered_dense::map<std::uint32_t, std::vector<std::uint32_t>> setsOf;
-			std::uint32_t sequenceDraws = 0, sequenceDecals = 0;
+			std::uint32_t sequenceDecals = 0;
 			bool sorted = false;  // each class's main sub-range is in pipeline order
 			std::uint32_t framesLeft = 0, tries = 0;
 			std::uint32_t armedEpoch = 0;  // setClassEpochs when copied

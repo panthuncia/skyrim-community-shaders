@@ -387,7 +387,7 @@ namespace DCLF::Diagnostics::MeshCapture
 					byFirst.try_emplace(pool->slotFirst[g] + tables.geometries[g].firstIndex, g);
 		for (const auto& draw : a_picture.draws) {
 			const auto& sequence = draw.sequence;
-			const std::uint32_t object = sequence.objectIndex & 0x03FFFFFFu;
+			const std::uint32_t object = sequence.objectIndex & kObjectIndexMask;
 			std::uint32_t mesh = ObjectPicture::kNone, own = ObjectPicture::kNone;
 			if (object < tables.objects.size()) {
 				own = tables.objects[object].geometryIndex;
