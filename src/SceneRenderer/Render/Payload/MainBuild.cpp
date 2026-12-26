@@ -963,7 +963,7 @@ namespace SceneRenderer::Draws
 		if (!ObjectFits(tables, o, in.addresses.fit) && !ObjectDecalGroup(object.flags))
 			return false;
 		if (object.flags & kObjectNoBindings)
-			return wholeScene && object.geometryIndex < tables.geometries.size();
+			return wholeScene && object.geometryIndex < tables.geometries.size() && !ObjectDecalGroup(object.flags);
 		if (object.pipelineIndex >= pipelineBlocks.size() || object.pipelineIndex >= tables.pipelines.size() || object.geometryIndex >= tables.geometries.size())
 			return false;
 		const auto& geometry = tables.geometries[object.geometryIndex];
@@ -1767,6 +1767,12 @@ namespace SceneRenderer::Draws
 			return;
 		}
 		if (object.flags & kObjectNoBindings) {
+		// A decal without bindings keeps its slot a zero-count draw until the decal order drops it.
+		if (const std::uint32_t group = ObjectDecalGroup(object.flags); group && (object.flags & kObjectNoBindings)) {
+			if (o < tables.rangeOrdinal.size() && tables.rangeOrdinal[o] < decalCount[group - 1])
+				drawInputs.push_back(DecalBlank(o));
+			return;
+		}
 			// No material or pipeline entry. The depth segment submits it cull-only.
 			drawInputs.push_back({ 0, 0, object.geometryIndex, object.flags, { MainMaskOf(tables, o) }, static_cast<std::uint32_t>(o), 0 });
 			SetFadeRow(drawInputs.back(), objectRoots, tables, o);
