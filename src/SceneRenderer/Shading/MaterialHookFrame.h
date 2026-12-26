@@ -16,7 +16,7 @@ namespace SceneRenderer::MaterialPort
 	inline constexpr std::uint32_t kHookRenderTargets = 128;
 
 	/**
-	 * @brief The per-frame engine sources Community Shaders' SetupMaterial hooks read, sampled on the render thread at the frame's start.
+	 * @brief The per-frame engine sources Community Shaders' SetupMaterial hooks read, sampled in the capture.
 	 * A contributor's own frame state is in its sample, not here.
 	 * SceneRenderer/Extensions/Materials.h forward-declares this by name, so it must stay a struct, never an alias.
 	 */
@@ -46,8 +46,9 @@ namespace SceneRenderer::MaterialPort
 		ID3D11ShaderResourceView* defaultNormalMapView = nullptr;
 	};
 
-	/** @brief Render thread, at the frame's start. */
-	HookFrame SampleHookFrame();
+	struct VanillaFrame;
+	/** @brief Part of SampleFrame. a_vanilla is the same sample's: the hooks see the technique bytes it read. */
+	HookFrame SampleHookFrame(const VanillaFrame& a_vanilla);
 
 	/** @brief Render target a_index's view in a_frame, or null. */
 	inline ID3D11ShaderResourceView* RenderTargetView(const HookFrame& a_frame, std::int32_t a_index)

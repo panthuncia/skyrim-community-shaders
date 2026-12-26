@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <thread>
+#include <tuple>
 
 #include <OpenRenderGraph/Host/GpuPoint.h>
 #include <OpenRenderGraph/Host/GraphHostClass.h>
@@ -440,7 +441,9 @@ namespace SceneRenderer
 			b.viewBatches = std::make_shared<Draws::ViewBatchBuilder>();
 		const auto& publication = *b.work->publication;
 		Draws::ViewBatchInputs in;
-		in.keep = std::make_shared<std::pair<std::shared_ptr<const DrawPublication>, std::shared_ptr<const ScenePayload>>>(b.draws, b.payload);
+		// The publication too: the lists' background compaction reads its lookups and catalog after newer ones replaced it.
+		in.keep = std::make_shared<std::tuple<std::shared_ptr<const ScenePublication>, std::shared_ptr<const DrawPublication>, std::shared_ptr<const ScenePayload>>>(
+			b.work->publication, b.draws, b.payload);
 		in.tables = b.draws->tables.get();
 		in.lookups = publication.lookups.get();
 		in.catalog = publication.catalog.get();
@@ -515,7 +518,7 @@ namespace SceneRenderer
 			// Publication pacing. The coordinator publishes again once this one is taken.
 			snapshotWorkTaken.store(sequence, std::memory_order_release);
 			b.work = std::move(a_next);
-			b.stamp = ::Snapshot::Holders::WorldStamp();
+			b.stamp = b.work->world;
 			b.buildsDiscarded += b.draws && !b.drawsPosted ? 1u : 0u;
 			b.draws.reset();
 			b.timing = {};

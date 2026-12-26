@@ -55,8 +55,9 @@ namespace SceneRenderer::Draws
 
 	constexpr std::uint32_t kNoRegion = ~0u;
 	// A drawable decal's sequence is its group's slot, not a draw.
-	constexpr std::uint8_t kRegionDecal = 0x80;
-	constexpr std::uint8_t RegionDraws(std::uint8_t a_draws) { return a_draws & 0x7F; }
+	constexpr std::uint16_t kRegionDecal = 0x8000;
+	static_assert(kRangeChainCount < kRegionDecal);
+	constexpr std::uint16_t RegionDraws(std::uint16_t a_draws) { return a_draws & 0x7FFF; }
 	constexpr std::uint64_t kNoPair = ~0ull;  // a region entry without bindings (a cull-only candidate)
 
 	// ---- The scene list. One entry per object, whose main part the main build writes and whose shadow words the shadow build writes.
@@ -69,12 +70,13 @@ namespace SceneRenderer::Draws
 	inline void SetMainPart(DrawInput& a_entry, const DrawInput& a_main)
 	{
 		const DrawInput::ViewWords view = a_entry.view;
-		const std::uint32_t shadowRow = a_entry.shadowRow;
+		const std::uint32_t shadowRow = a_entry.shadowRow, sunCasterExclusion = a_entry.sunCasterExclusion;
 		const std::uint32_t mainSide = MainSideBits();
 		a_entry = a_main;
 		a_entry.view = view;
 		a_entry.view.mask = (a_main.view.mask & mainSide) | (view.mask & ~mainSide);
 		a_entry.shadowRow = shadowRow;
+		a_entry.sunCasterExclusion = sunCasterExclusion;
 	}
 	/** @brief Clears the main build's part of a scene entry. The object's fields stay. */
 	inline void ClearMainPart(DrawInput& a_entry)
@@ -98,12 +100,13 @@ namespace SceneRenderer::Draws
 		a_entry.view = a_shadow.view;
 		a_entry.view.mask = (mask & mainSide) | (a_shadow.view.mask & ~mainSide);
 		a_entry.shadowRow = a_shadow.shadowRow;
+		a_entry.sunCasterExclusion = a_shadow.sunCasterExclusion;
 	}
 	/** @brief Clears the shadow build's part of a scene entry. */
 	inline void ClearShadowPart(DrawInput& a_entry)
 	{
 		a_entry.view.shadowKey = a_entry.view.occlusionKey[0] = a_entry.view.occlusionKey[1] = ~0u;
-		a_entry.shadowRow = 0;
+		a_entry.shadowRow = a_entry.sunCasterExclusion = 0;
 		a_entry.view.mask &= MainSideBits();
 	}
 	/** @brief A shadow input stripped of the main part and row number, for comparing two builds, which number rows differently. */
@@ -173,7 +176,7 @@ namespace SceneRenderer::Draws
 		std::uint8_t segments = 0;          // the segments its pairs' verdicts are of (MainBuild::Segments)
 		std::vector<std::uint64_t> pairOf;  // per entry: its (material, pipeline)
 		// Per entry, its sequences, or 0 when it cannot draw this frame. A drawable decal is kRegionDecal.
-		std::vector<std::uint8_t> drawsOf;
+		std::vector<std::uint16_t> drawsOf;
 		struct Pair
 		{
 			std::uint32_t slot = 0;  // its rows (RowsOf), once it can draw

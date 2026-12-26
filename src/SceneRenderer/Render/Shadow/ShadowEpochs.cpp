@@ -351,9 +351,12 @@ namespace SceneRenderer
 							sunEntryOffset = WriteSunEntryRegion(latchBlock, latchLayout, latchRun, payload.inputs.sunEntryProcesses);
 						latch.sunEntryOffset = sunEntryOffset;
 					}
-					const std::uint32_t mapRow = view.rasterState ? latchLayout.MapRowOf(view.modeIndex, view.rasterState) : ~0u;
+					// The shape's state, which its buckets follow. The view's may have changed since the shape was made, and its row would
+					// then be shared with a view of other buckets.
+					const std::uint32_t rasterState = target.views[index].rasterState;
+					const std::uint32_t mapRow = rasterState ? latchLayout.MapRowOf(view.modeIndex, rasterState) : ~0u;
 					const bool rowHeld = mapRow < latchLayout.MapRows() && Draws::LatchRegionsHeld::Hold(held, std::size_t(mapRow) * 2 + 1);
-					UseShadowMapRow(latchBlock, latchLayout, (*target.rows)[index], latchRun, view.modeIndex, view.rasterState, !rowHeld, latch);
+					UseShadowMapRow(latchBlock, latchLayout, (*target.rows)[index], latchRun, view.modeIndex, rasterState, !rowHeld, latch);
 					UseSlotLayouts(latchBlock, latchLayout, target, latchRun, !Draws::LatchRegionsHeld::Hold(held, std::size_t(latchLayout.MapRows()) * 2 + 1), latch);
 					WriteBucketTable(latchBlock, latchLayout, latchRun, slot, target.views[index].buckets, !Draws::LatchRegionsHeld::Hold(held, std::size_t(slot) * 2), latch);
 					LatchWriteValue(latchBlock, "shadow culling latches", latchRun, slot * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch)), latch);

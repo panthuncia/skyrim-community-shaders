@@ -41,8 +41,7 @@ namespace SceneRenderer
 		// The render thread's part of the main epochs, summed since the last report, by stage.
 		std::array<double, 7> commitUs{};
 		std::uint32_t commitEpochs = 0;
-		std::uint32_t notReady = 0;      // epochs skipped (mirrors, targets or pipelines not ready)
-		std::uint32_t shortBuffers = 0;  // draws whose vertex or index slice does not cover them
+		std::uint32_t notReady = 0;  // epochs skipped (mirrors, targets or pipelines not ready)
 		// Draws skipped because a material's textures were not in the lookups yet. They land next frame. Steady state is 0.
 		std::uint32_t deferredTextures = 0;
 		// Frame textures (t16 up) a record reads that the pass had not bound at the commit, last epoch.

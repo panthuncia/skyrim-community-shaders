@@ -128,6 +128,12 @@ namespace SceneRenderer
 	};
 
 	/**
+	 * @brief The ProjectedUV projection, row-major: the engine's fixed rotation about Z, from absolute world space. SetupGeometry moves it
+	 * to the eye and FUN_1414aaf10 takes the eye away again, so it has no translation.
+	 */
+	inline constexpr std::array<float, 16> kProjectedUvProjection{ 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+
+	/**
 	 * @brief Per-frame inputs that complete an object's static extras with its placement. Sampled by each main commit.
 	 * The vertex part goes to VS b13 c3-c7 and the pixel part to PS b13 c16.
 	 */
@@ -135,9 +141,8 @@ namespace SceneRenderer
 	{
 		// VS b13 c3: the land blend position in xy, the clock's blend of two positions in BSShaderManager::State.
 		float landBlend[4]{};
-		// VS b13 c4-c7: the ProjectedUV projection, a fixed rotation about Z at posAdjust, row-major with zero translation.
-		// TextureProj's rows are the columns of World x this, or this alone for Envmap.
-		float projection[16]{};
+		// VS b13 c4-c7: TextureProj's rows are the columns of World x this, or this alone for Envmap.
+		std::array<float, 16> projection = kProjectedUvProjection;
 		// PS b13 c16: ProjectedUVParams3 from FUN_1414e00c0's globals: diffuse and detail tiling, 0, and the projected-normals switch.
 		float projectedGlobals[4]{};
 	};
@@ -145,15 +150,13 @@ namespace SceneRenderer
 	inline constexpr std::size_t kExtrasFrameVertexBytes = offsetof(ExtrasFrame, projectedGlobals);
 	/** @brief Game side, FrameGlobals::Capture: ExtrasFrame's inputs from the engine's globals (the land blend position, ProjectedUVParams3). */
 	void CaptureExtrasInputs(std::array<float, 2>& a_landBlend, std::array<float, 4>& a_projectedGlobals);
-	/** @brief Render thread. This frame's ExtrasFrame: the frame globals' inputs and the projection at the frame's eye. */
+	/** @brief Render thread. This frame's ExtrasFrame from the frame globals' inputs. */
 	ExtrasFrame SampleExtrasFrame();
 	/**
 	 * @brief How TextureProj is made: World x projection, the projection alone for Envmap, or the shape's own materialProjection.
 	 * ProjectedUV and land blend never coexist, so this rides in the static land-blend row's x.
 	 */
 	inline constexpr float kTextureProjWorld = 0.0f, kTextureProjProjection = 1.0f, kTextureProjShape = 2.0f;
-	/** @brief The ProjectedUV projection at a_eye (ExtrasFrame::projection): the engine's fixed rotation about Z. */
-	void ProjectedUvProjection(const RE::NiPoint3& a_eye, float (&a_out)[16]);
 	/**
 	 * @brief Writes the TextureProj and ProjectedUVParams rows of a ProjectedUV pass of a_property on a_leaf into its extras rows
 	 * (kExtraRow*), as SetupGeometry's ProjectedUV block and FUN_1414e00c0 make them, and returns the kTextureProj* they are for.

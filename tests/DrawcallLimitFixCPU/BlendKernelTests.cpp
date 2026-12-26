@@ -2,6 +2,7 @@
 // leaves to the caller (a turn that may need the slerp, a hidden bound) are the only ones that may differ.
 
 #include "SceneRenderer/Gpu/Blend/Reference.h"
+#include "SceneRenderer/Gpu/Blend/Tracks.h"
 
 #include <chrono>
 #include <cmath>
@@ -276,6 +277,37 @@ namespace
 		}
 	}
 
+	// A sample that comes again at its own time takes the newest one's place, and breaks from the one before it if it is far from that.
+	void CheckReplacedSamples()
+	{
+		struct Sample
+		{
+			float at = 0.0f;
+			void Take() {}
+			void Drop() {}
+		};
+		using Track = SceneRenderer::Blend::Track<Sample>;
+		const auto jumps = [](const Sample& a_last, const Sample& a_next) { return std::abs(a_next.at - a_last.at) > 10.0f; };
+		Track track;
+		CHECK(track.Push({ 0.0f }, 1.0, 1.0, nullptr, jumps) == Track::Pushed::Added);
+		CHECK(track.Push({ 1.0f }, 2.0, 1.0, nullptr, jumps) == Track::Pushed::Added);
+		CHECK(track.Push({ 2.0f }, 2.0, 1.0, nullptr, jumps) == Track::Pushed::Replaced);
+		CHECK(track.count == 2 && track.Newest().at == 2.0f && track.At(1.5, true, false).pair);
+		CHECK(track.Push({ 100.0f }, 2.0, 1.0, nullptr, jumps) == Track::Pushed::Broke);
+		CHECK(track.count == 1 && track.Newest().at == 100.0f && !track.At(1.5, true, false).pair);
+
+		struct Traits : Snapshot::LerpTraits<float>
+		{
+			static bool Discontinuous(float a_a, float a_b) { return std::abs(a_b - a_a) > 10.0f; }
+		};
+		Snapshot::Presented<float, Traits> presented;
+		presented.Push(1.0, 0.0f);
+		presented.Push(2.0, 1.0f);
+		presented.Push(2.0, 100.0f);
+		float drawn = 0.0f;
+		CHECK(presented.Evaluate(1.5, true, drawn) && drawn == 100.0f);
+	}
+
 	/** @brief How many of the reference's large turns there are, so that the test is known to reach the slerp. */
 	void CountSlerps()
 	{
@@ -372,6 +404,7 @@ int main(int a_count, char** a_args)
 			levels.push_back(level);
 		else
 			std::printf("%s: NOT TESTED, this CPU has no more than %s\n", org::cpu::NameOf(level), org::cpu::NameOf(supported));
+	CheckReplacedSamples();
 	CountSlerps();
 	CHECK(slerps > 50);
 	for (const Level level : levels) {

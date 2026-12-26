@@ -325,12 +325,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		 * @brief TextureProj's rows for a pass without a projection of its own: the columns of World x the ProjectedUV projection, or, for
 		 * an Envmap pass, of the projection alone. World is absolute, as SetupGeometry (AE 0x1414dd040) puts the eye back into it.
 		 */
-		std::array<float, 12> ProjectionRows(const RE::NiTransform& a_world, const RE::NiPoint3& a_eye, bool a_projectionAlone)
+		std::array<float, 12> ProjectionRows(const RE::NiTransform& a_world, bool a_projectionAlone)
 		{
-			float projection[16];
-			ProjectedUvProjection(a_eye, projection);
-			// The routine subtracts the camera's position, which is the eye here.
-			projection[12] = projection[13] = projection[14] = 0.0f;
+			constexpr auto& projection = kProjectedUvProjection;
 			std::array<float, 12> rows{};
 			float world[12];
 			WorldRows(a_world, {}, world);
@@ -531,7 +528,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				geometry.ps.floats[psLayout.offset[kPSSSRParams] + 3] = shading.shading.ssrSpecular;
 			if (const auto& projected = a_facts.projected) {
 				const float mode = projected->rows[kExtraRowLandBlend * 4];
-				const auto made = ProjectionRows(a_facts.world, a_in.eye, mode == kTextureProjProjection);
+				const auto made = ProjectionRows(a_facts.world, mode == kTextureProjProjection);
 				const float* rows = mode == kTextureProjShape ? &projected->rows[kExtraRowTextureProj * 4] : made.data();
 				std::copy_n(rows, 12, &geometry.vs.floats[vsLayout.offset[kVSTextureProj]]);
 				const float* params = &projected->rows[kExtraRowProjectedParams * 4];
@@ -874,7 +871,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					WriteProjectedRows(leaf.view, *leaf.view.property, 0, rows);
 					std::copy_n(&rows[kExtraRowTextureProj * 4], a_out.projection.size(), a_out.projection.begin());
 				} else
-					a_out.projection = ProjectionRows(a_geometry.world, {}, false);
+					a_out.projection = ProjectionRows(a_geometry.world, false);
 				a_out.projectedNoise = Scene::FrameView::ProjectedTextures::Of(CS_ENGINE_READ(GraphicsState, CapturePoint, RE::BSGraphics::State::GetSingleton()))
 				                           .views[Scene::FrameView::ProjectedTextures::kNoise];
 			}

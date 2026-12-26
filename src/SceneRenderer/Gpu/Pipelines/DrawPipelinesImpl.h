@@ -557,7 +557,6 @@ namespace SceneRenderer
 			// Previous generations' versions, dropped once nothing holds them.
 			std::vector<std::shared_ptr<Version>> retired;
 			std::uint32_t handedOut = 0;  // pipelines whose Entry::index is set
-			bool failureLogged = false;
 
 			void Retire()
 			{
@@ -574,7 +573,6 @@ namespace SceneRenderer
 				Current,
 				Published,
 				Waiting,  // every other version is still held, so admissions wait
-				Failed,
 			};
 
 			/** @brief Brings an unreferenced version up to a_admitted and publishes it. */
@@ -598,11 +596,7 @@ namespace SceneRenderer
 					std::atomic_thread_fence(std::memory_order_acquire);
 					if (!version)
 						version = std::make_shared<Version>();
-					if (!a_apply(*version)) {
-						// Start over, since what it holds may be partial.
-						version.reset();
-						return PublishResult::Failed;
-					}
+					a_apply(*version);
 					version->applied = a_admitted;
 					published.Publish(version);
 					// A version nobody holds lets go of its pipelines until it is used again, so a released pipeline does not outlive
@@ -1294,9 +1288,9 @@ namespace SceneRenderer
 			std::vector<PipelineKey> rebuild;
 			// CS_DCLF_COLD_REFRACTION_MS: refraction Lighting keys left for play, and the delay before their builds.
 			std::uint32_t coldRefractionMs = 0;
-			// The stages finished before PrepareStages or the step asked for its own (ShaderPrograms::CountStages), and whether either did.
-			std::atomic<std::uint32_t> stageBase{ 0 };
-			std::atomic<bool> stagesAsked{ false };
+			// The stages finished before PrepareStages or the step, whichever came first, asked for its own (ShaderPrograms::CountStages).
+			static constexpr std::uint32_t kNoStageBase = ~0u;
+			std::atomic<std::uint32_t> stageBase{ kNoStageBase };
 			std::atomic<bool> ended{ false };
 			std::uint32_t stageCompiles = 0;
 			std::uint32_t otherTargets = 0;
@@ -1415,7 +1409,7 @@ namespace SceneRenderer
 
 		/** @brief Publishes a family's admitted pipelines and hands out the published indices. */
 		template <class Family, class Version, class Publish, class OnReady>
-		typename Versions<Version>::PublishResult PublishAdmitted(Family& a_family, Versions<Version>& a_versions, std::uint32_t a_admitted, const char* a_what, Publish&& a_publish, OnReady&& a_onReady)
+		typename Versions<Version>::PublishResult PublishAdmitted(Family& a_family, Versions<Version>& a_versions, std::uint32_t a_admitted, Publish&& a_publish, OnReady&& a_onReady)
 		{
 			using Result = typename Versions<Version>::PublishResult;
 			const auto result = a_versions.Publish(a_admitted, a_publish);
@@ -1432,9 +1426,6 @@ namespace SceneRenderer
 						a_onReady(key);
 					}
 				lane.dirty = true;
-			} else if (result == Result::Failed && !a_versions.failureLogged) {
-				a_versions.failureLogged = true;
-				logger::warn("[DCLF] Could not publish the {} ({} pipelines admitted)", a_what, a_admitted);
 			}
 			return result;
 		}
@@ -1711,12 +1702,24 @@ namespace SceneRenderer
 		static org::services::PipelinePayload Build(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key,
 			const ShaderPrograms::Program* a_program, TargetFormats a_targets, EngineState a_state, bool a_frontCCW);
 
-		/** @brief What one deferred range's pipeline of a key is built from. A null program draws the key's own. */
+		/** @brief Every program a DeferredRanges key draws with: its own first, then those of its ranges. A reload builds all of them again. */
+		struct DeferredPrograms
+		{
+			std::vector<std::shared_ptr<const ShaderPrograms::Program>> programs;
+			// The sources generation is the oldest of them.
+			std::uint64_t fingerprint = 0, sourcesGeneration = 0;
+		};
+		static std::shared_ptr<const DeferredPrograms> JoinDeferredPrograms(std::vector<std::shared_ptr<const ShaderPrograms::Program>> a_programs);
+		/** @brief Compiles the programs of a_keys again. a_done gets them all, or the first error, on the thread that finished the last one. */
+		static void RebuildDeferredPrograms(Api::ProgramFamily a_family, const std::vector<PipelineKey>& a_keys, const RE::BSShader& a_shader,
+			ShaderPrograms::Rebuilt<DeferredPrograms> a_done);
+		/** @brief What one deferred range's pipeline of a key is built from. */
 		struct DeferredRangeBuild
 		{
 			bool drawn = false;
-			std::shared_ptr<const ShaderPrograms::Program> program;
-			std::shared_ptr<const ShaderPrograms::Program> alternate;  // null when every frame draws the program above
+			// Places in DeferredPrograms. 0 is the key's own program.
+			std::uint32_t program = 0;
+			std::uint32_t alternate = 0;  // 0 when every frame draws the program above
 			DeferredEngineState state;
 			DeferredTargets targets;
 			bool twoSided = true;
@@ -1727,21 +1730,21 @@ namespace SceneRenderer
 		 * be built, so the key draws nothing.
 		 */
 		static org::services::PipelinePayload BuildDeferred(const ProgramFamilySlot& a_slot, std::string_view a_keyName, rhi::Device a_device,
-			rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const ShaderPrograms::Program& a_program,
+			rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const DeferredPrograms& a_programs,
 			const std::array<DeferredRangeBuild, Api::kDeferredRanges>& a_ranges, DXGI_FORMAT a_depthFormat, bool a_frontCCW);
 
 		/** @brief One shadow pipeline, depth only with LESS and writes. A two-sided caster draws without culling, as the engine's Utility pass does. */
 		static org::services::PipelinePayload BuildShadow(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, ShadowPipelineKey a_key,
 			const ShaderPrograms::ShadowProgram* a_program, DXGI_FORMAT a_depthFormat, ShadowRasterState a_state);
 
-		bool CreateSignature(SetVersion::ClassSets& a_class, std::uint32_t a_variant);
+		rhi::Result CreateSignature(SetVersion::ClassSets& a_class, std::uint32_t a_variant);
 		/** @brief a_index's place in its state class: a free position if the class has one, else a new one. Makes the class when it is the first. */
 		void AdmitToClass(const Built& a_built, std::uint32_t a_index);
 		/**
 		 * @brief Brings every class's sets of a_version to the lane's members. A free position holds a live member of its class, and a class
-		 * with none left has no sets.
+		 * with none left has no sets. Fatal when the device cannot make a set: no pipeline admitted from then on would draw.
 		 */
-		bool ApplyClasses(SetVersion& a_version);
+		void ApplyClasses(SetVersion& a_version);
 		/**
 		 * @brief CS_DCLF_PARITY. Checks every class of a just-published version against its members.
 		 * A member whose state differs from its class's first pipeline would draw with the wrong fixed-function state.
@@ -1757,16 +1760,16 @@ namespace SceneRenderer
 		 * the set and its signatures if absent. Nothing references the set's version, so any position may be written.
 		 */
 		template <class GetPipeline, class CreateSignatures>
-		bool ApplyToSet(rhi::IndirectPipelineSetPtr& a_set, std::vector<rhi::PipelineHandle>& a_written, std::uint32_t a_count, std::uint32_t a_capacity, const char* a_name,
+		rhi::Result ApplyToSet(rhi::IndirectPipelineSetPtr& a_set, std::vector<rhi::PipelineHandle>& a_written, std::uint32_t a_count, std::uint32_t a_capacity, const char* a_name,
 			GetPipeline&& a_pipeline, CreateSignatures&& a_createSignatures)
 		{
 			if (!a_set) {
 				a_written.clear();
-				if (device.CreateIndirectPipelineSet(rhi::IndirectPipelineSetDesc{ a_pipeline(0), a_capacity }, a_set) != rhi::Result::Ok)
-					return false;
+				if (const auto made = device.CreateIndirectPipelineSet(rhi::IndirectPipelineSetDesc{ a_pipeline(0), a_capacity }, a_set); made != rhi::Result::Ok)
+					return made;
 				a_set->SetName(a_name);
-				if (!a_createSignatures())
-					return false;
+				if (const auto made = a_createSignatures(); made != rhi::Result::Ok)
+					return made;
 				a_written.push_back(a_pipeline(0));
 			}
 			if (a_written.size() > a_count)
@@ -1784,13 +1787,14 @@ namespace SceneRenderer
 				run.clear();
 				for (; position < a_count && !(position < a_written.size() && same(a_written[position], a_pipeline(position))); ++position)
 					run.push_back(a_pipeline(position));
-				if (device.UpdateIndirectPipelineSet(a_set->GetHandle(), from, { run.data(), static_cast<std::uint32_t>(run.size()) }) != rhi::Result::Ok)
-					return false;
+				if (const auto written = device.UpdateIndirectPipelineSet(a_set->GetHandle(), from, { run.data(), static_cast<std::uint32_t>(run.size()) });
+					written != rhi::Result::Ok)
+					return written;
 				if (a_written.size() < position)
 					a_written.resize(position);
 				std::copy(run.begin(), run.end(), a_written.begin() + from);
 			}
-			return true;
+			return rhi::Result::Ok;
 		}
 	};
 }

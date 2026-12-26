@@ -3,7 +3,7 @@
 #include "SceneRenderer/Shading/MaterialHookFrame.h"
 #include "Snapshot/EngineReads.h"
 
-#include "SceneRenderer/Shading/FrameGlobals.h"
+#include "SceneRenderer/Shading/MaterialPortVanilla.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -19,13 +19,12 @@ namespace SceneRenderer::MaterialPort
 		return texture ? reinterpret_cast<ID3D11ShaderResourceView*>(texture->resourceView) : nullptr;
 	}
 
-	HookFrame SampleHookFrame()
+	HookFrame SampleHookFrame(const VanillaFrame& a_vanilla)
 	{
 		HookFrame frame;
 
-		const auto& frameGlobals = FrameGlobals::Current();
-		frame.techniqueByte12 = frameGlobals.techniqueByte12;
-		frame.techniqueByte7 = frameGlobals.techniqueByte7;
+		frame.techniqueByte12 = a_vanilla.techniqueByte12;
+		frame.techniqueByte7 = a_vanilla.techniqueByte7;
 
 		if (const auto* smState = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState)) {
 			frame.textureTransformBuffer = smState->textureTransformCurrentBuffer;

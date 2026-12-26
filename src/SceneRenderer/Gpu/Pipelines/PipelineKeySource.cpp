@@ -264,6 +264,12 @@ namespace SceneRenderer
 				return;
 			}
 			out << text;
+			out.close();
+			// A full disk cuts the text short. The file from before is worth more than the cut one.
+			if (!out) {
+				logger::warn("[DCLF] {}: {} could not be written whole", label, temporary.string());
+				return;
+			}
 		}
 		std::filesystem::rename(temporary, path, ec);
 		if (ec)
@@ -290,8 +296,12 @@ namespace SceneRenderer
 			return;
 		}
 		logger::info("[DCLF] shipped pipeline manifest: {} keys listed{}", read, skipped ? std::format(" ({} malformed lines skipped)", skipped) : std::string());
-		for (const auto& [tag, tagLines] : shipped)
+		const PipelineManifestLines unbuildable = PipelineManifest::Unbuildable().Lines();
+		for (const auto& [tag, tagLines] : shipped) {
+			const auto left = unbuildable.find(tag);
 			for (const auto& [identity, inputs] : tagLines)
-				a_set.Add(tag, identity, inputs);
+				if (left == unbuildable.end() || !left->second.contains(identity))
+					a_set.Add(tag, identity, inputs);
+		}
 	}
 }

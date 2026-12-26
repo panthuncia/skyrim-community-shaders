@@ -57,7 +57,6 @@ namespace DCLF::Features::Fades
 			std::shared_ptr<const Direct::ViewBatchSet> set;
 			std::uint32_t sceneFrame = 0;
 			std::uint32_t previousStamp = Direct::kNoPreviousStamp;
-			bool visibilityReset = false;
 			std::uint64_t publication = 0;
 			std::shared_ptr<const void> retirement;
 			std::shared_ptr<const SceneTables> tables;
@@ -232,7 +231,6 @@ namespace DCLF::Features::Fades
 			// An observer's culls stamp nothing; the GPU's depth commit stamps its frame.
 			if (!arm.observer)
 				input->previousStamp = Direct::MainStampBefore(arm.sceneFrame);
-			input->visibilityReset = arm.visibilityReset;
 			input->candidates = view.GetEntryCandidates();
 			input->publication = view.InstalledSequence();
 			input->retirement = view.InstalledRetirement();
@@ -499,7 +497,6 @@ namespace DCLF::Features::Fades
 			frame->publication = a_input.publication;
 			frame->retirement = a_input.retirement;
 			frame->candidates = a_input.candidates;
-			frame->visibilityReset = a_input.visibilityReset;
 			frame->storage = std::shared_ptr<const void>(a_storage, [](const void* a_owned) { GiveBackStorage(static_cast<FrameStorage*>(const_cast<void*>(a_owned))); });
 			return frame;
 		}
