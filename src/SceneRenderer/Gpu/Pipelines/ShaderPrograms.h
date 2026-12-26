@@ -333,10 +333,17 @@ namespace SceneRenderer
 
 		/**
 		 * @brief Any thread. A program compiled from the current files with the same requests as the lane's Find*, so caches serve both.
-		 * Never blocks. a_done runs once with the program, or null and why.
+		 * Never blocks. a_done runs once with the program, or null and why. Once superseded is set the program is no longer needed:
+		 * its queued compiles do not run, and a_done may run with null.
 		 */
 		template <class P>
-		using Rebuilt = std::function<void(std::shared_ptr<const P>, std::string)>;
+		struct Rebuilt
+		{
+			std::function<void(std::shared_ptr<const P>, std::string)> done;
+			std::shared_ptr<const std::atomic<bool>> superseded;
+
+			void operator()(std::shared_ptr<const P> a_program, std::string a_error) const { done(std::move(a_program), std::move(a_error)); }
+		};
 		void RebuildLighting(const PipelineKey& a_key, const RE::BSShader& a_lighting, Rebuilt<Program> a_done);
 		void RebuildFamily(Api::ProgramFamily a_family, const PipelineKey& a_key, const RE::BSShader& a_shader, Rebuilt<Program> a_done);
 		void RebuildShadow(std::uint32_t a_technique, const RE::BSShader& a_utility, Rebuilt<ShadowProgram> a_done);

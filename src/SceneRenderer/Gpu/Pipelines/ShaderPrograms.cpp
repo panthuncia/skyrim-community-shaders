@@ -1615,6 +1615,7 @@ namespace SceneRenderer
 		for (std::size_t i = 0; i < N; ++i) {
 			const auto& stage = a_stages[i];
 			requests[i] = MakeStageRequest(resolved[i].source, a_shader, stage, resolved[i].pulled, resolved[i].family, resolved[i].name, compiles->attributes[i]);
+			requests[i].abandoned = compiles->done.superseded;
 		}
 		for (std::size_t i = 0; i < N; ++i) {
 			// A memory-cache hit completes on this thread.
@@ -1660,12 +1661,15 @@ namespace SceneRenderer
 
 	void ShaderPrograms::RebuildDrawFamily(Api::DrawFamily a_family, const RE::BSShader& a_shader, Rebuilt<DrawProgram> a_done)
 	{
-		CompileProgram<DrawProgram>(a_shader, DrawFamilyStages(a_family), [a_family, done = std::move(a_done)](std::shared_ptr<const DrawProgram> a_program, std::string a_error) {
-			// Made for this rebuild alone, so nothing shares it yet.
-			if (a_program)
-				KeepColourPrograms(a_family, *std::const_pointer_cast<DrawProgram>(a_program));
-			done(std::move(a_program), std::move(a_error));
-		});
+		auto superseded = a_done.superseded;
+		CompileProgram<DrawProgram>(a_shader, DrawFamilyStages(a_family),
+			Rebuilt<DrawProgram>{ [a_family, done = std::move(a_done)](std::shared_ptr<const DrawProgram> a_program, std::string a_error) {
+									 // Made for this rebuild alone, so nothing shares it yet.
+									 if (a_program)
+										 KeepColourPrograms(a_family, *std::const_pointer_cast<DrawProgram>(a_program));
+									 done(std::move(a_program), std::move(a_error));
+								 },
+				std::move(superseded) });
 	}
 
 	void ShaderPrograms::RebuildForward(const ProgramDescriptors& a_descriptors, const RE::BSShader& a_lighting, Rebuilt<ForwardProgram> a_done)

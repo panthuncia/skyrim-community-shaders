@@ -54,6 +54,7 @@ public:
 	// Guarded by shaderDefinesMutex: the loaded features' common defines as last published, and the whole list the graph's programs build with.
 	std::vector<std::pair<std::string, std::string>> featureCommonDefines;
 	std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> commonDefines = std::make_shared<const std::vector<std::pair<std::string, std::string>>>();
+	std::atomic<std::uint64_t> commonDefinesRevision{ 0 };  // moves, under the mutex, before commonDefines does
 	std::mutex shaderDefinesMutex;
 
 	float smoothPresentTimeMs = 0.0f;  ///< EMA-smoothed CPU time blocked in Present, in milliseconds.
@@ -294,6 +295,8 @@ public:
 	std::uint64_t GetDefinesRevision();
 	/** @brief Any thread. What every graph program compiles with after its own defines: GetDefines(), then the features' common defines. */
 	std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> GetCommonDefines();
+	/** @brief Any thread. Moves each time GetCommonDefines() changes, before a build can read the new list. */
+	std::uint64_t GetCommonDefinesRevision() const { return commonDefinesRevision.load(std::memory_order_acquire); }
 	/**
 	 * @brief Render owner. Takes the loaded features' common defines (Feature::GetCommonShaderDefines) as they are now. The builds read this
 	 * list off the thread, so whoever changes a value that they follow publishes, then reloads the shaders (ShaderCache::Reload does both).

@@ -343,6 +343,7 @@ namespace SceneRenderer::Family
 		struct BuildFailure
 		{
 			std::string why;
+			std::atomic<bool> superseded{ false };  // a later rebuild of the key took its place, so a build still queued does nothing
 		};
 		// A key's build on the program service: its slot, null when the key has no ORG form, and the failure its build may return,
 		// null for a key a draw asked for.
@@ -473,6 +474,8 @@ namespace SceneRenderer::Family
 				return {};
 			auto failure = std::make_shared<BuildFailure>();
 			auto slot = Service::Queue(LabelOf(a_key), [desc = std::move(*desc), failure, onFailure = std::move(a_onFailure)]() -> std::shared_ptr<const void> {
+				if (failure->superseded.load(std::memory_order_acquire))
+					return failure;
 				try {
 					if (auto program = ProgramsDetail::Load(desc))
 						return program;
@@ -508,6 +511,8 @@ namespace SceneRenderer::Family
 				std::string why;
 				auto rebuild = QueueOptional(key, why);
 				std::scoped_lock lock(mutex);
+				if (const auto older = rebuilds.find(key); older != rebuilds.end() && older->second.failure)
+					older->second.failure->superseded.store(true, std::memory_order_release);
 				rebuilds.insert_or_assign(key, std::move(rebuild));
 				rebuilding.store(true, std::memory_order_release);
 			}
