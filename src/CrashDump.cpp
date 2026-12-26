@@ -58,8 +58,7 @@ namespace CrashDump
 
 		/**
 		 * @brief Whether a fault at this address is dumped at first chance: one in the DLLs of other plugins' D3D11 device (DXVK), in ntdll or in
-		 * Engine Fixes. None has a
-		 * __try that expects it. A fault in ntdll is almost always a corrupt heap, which ends the process by fail-fast with no unhandled
+		 * Engine Fixes. None has a __try that expects it. A fault in ntdll is almost always a corrupt heap, which ends the process by fail-fast with no unhandled
 		 * filter. Engine Fixes routes the game's heap to its tbbmalloc, so a fault there is a corrupt game heap; a crash logger's filter
 		 * that runs first then often faults or hangs on that heap while it symbolizes, and the unhandled filter never comes.
 		 */
@@ -185,8 +184,8 @@ namespace CrashDump
 
 		/**
 		 * @brief First chance: a vectored handler runs before the frame handlers of the code that raised the exception, so a handler
-		 * further down may still catch it (a driver's probe, a __try). It logs, and dumps only a fault in the DLLs DumpsAtFirstChance names: the session's one
-		 * crash dump is otherwise kept for the fault that ends the process (OnUnhandled).
+		 * further down may still catch it (a driver's probe, a __try). It logs, and dumps only a fault that DumpsAtFirstChance
+		 * names: the session's one crash dump is otherwise kept for the fault that ends the process (OnUnhandled).
 		 */
 		LONG CALLBACK OnFirstChance(EXCEPTION_POINTERS* a_exception)
 		{
