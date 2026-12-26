@@ -11,6 +11,7 @@
 
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/Registry.h"
+#include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Render/LoadHold.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
@@ -139,7 +140,7 @@ namespace SceneRenderer::Scene
 				change = MaterialPort::SnapshotChangeOf(entry.held->snapshot, a_held->snapshot);
 			if (change == MaterialPort::SnapshotChange::Transforms && !Extensions::FrameVSVariablePatched())
 				change = MaterialPort::SnapshotChange::Fields;
-			if (entry.held && change == MaterialPort::SnapshotChange::Fields && entry.held->snapshot.size == a_held->snapshot.size) {
+			if (DCLF::Reports::FullStatistics() && entry.held && change == MaterialPort::SnapshotChange::Fields && entry.held->snapshot.size == a_held->snapshot.size) {
 				++s.fieldsMoved;
 				if (!s.fieldsMovedVtable)
 					s.fieldsMovedVtable = a_held->snapshot.vtable;
