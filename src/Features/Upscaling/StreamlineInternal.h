@@ -10,7 +10,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
-#include <vulkan/vulkan.h>
+#include <volk.h>
 
 #define NV_WINDOWS
 #pragma warning(push)
