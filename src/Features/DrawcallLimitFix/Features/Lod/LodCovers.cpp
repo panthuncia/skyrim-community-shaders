@@ -1,6 +1,6 @@
 // The engine side of the LOD covers: finds the references that replace a cell's object LOD, and updates the LOD's segments when they are
 // drawn or about to detach. The covers change on the main thread, at a cell's attach and detach and at the main tick's idle point. The
-// terrain manager's update runs on a job too, which reads them under the terrain manager's lock.
+// terrain manager's update runs on a job too, which reads them under the terrain manager's lock. Addresses are AE 1.6.1170's.
 
 #include "Features/DrawcallLimitFix/Features/Lod/LodCovers.h"
 

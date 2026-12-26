@@ -1,5 +1,5 @@
 // Face snapshot hooks in the engine's morph job and stage join, and the head records the scene walk keeps.
-// Writers and the walk share an open-addressed table keyed by head.
+// Writers and the walk share an open-addressed table keyed by head. Addresses are AE 1.6.1170's.
 
 #include "Features/DrawcallLimitFix/Features/Faces/FaceSnapshots.h"
 #include "Snapshot/Holders.h"

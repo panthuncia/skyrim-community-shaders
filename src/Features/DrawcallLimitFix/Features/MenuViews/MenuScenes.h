@@ -2,6 +2,7 @@
 
 #include "RenderGraph/BufferRef.h"
 
+// Function addresses are AE 1.6.1170's.
 // Menu scenes: the local map (LocalMapRenderer::Render, SE 16094, AE 16335) with its fog of war, and
 // a menu model's shadow, depth and colour passes (UI3DSceneManager::Render, SE 51855, AE 52727). CS computes every draw
 // from the scene graph, its lights and camera (MenuScenesNative.cpp). No engine render function runs, and a draw CS cannot compute is
