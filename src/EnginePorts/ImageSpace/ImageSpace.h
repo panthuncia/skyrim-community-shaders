@@ -168,7 +168,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 	/**
 	* @brief Native: the water work the game side planned (Native/WaterEffects.h) as start steps with CS's rows: a_simulation's waiting
-	* displacement steps in order, then a_work's flow copies and mask. The displacement steps the frame's build has no room or no pass
+	* displacement steps in order and its flow copies, then a_work's mask. The steps and copies the frame's build has no room or no pass
 	* for go on waiting; a_work draws nothing while CS cannot stage the start steps. Render owner.
 	*/
 	void StageNativeWater(const Native::WaterEffects::Work& a_work, Native::WaterEffects::Simulation& a_simulation);

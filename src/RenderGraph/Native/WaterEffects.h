@@ -79,21 +79,25 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		void Append(Displacement&& a_newer);
 	};
 
+	/** @brief One flow-map tile copy (ISCopySubRegionCS) of a loaded flow texture into the flow map. */
+	struct FlowCopy
+	{
+		winrt::com_ptr<ID3D11ShaderResourceView> source;
+		std::array<std::uint32_t, 8> region{};  // the copy's CS b0 block: source x, y, width, height, destination x, y, 0, 0
+	};
+
 	/**
 	* @brief The displacement simulation as the render side has drawn it. It owns which texture of the pair (kWATER_DISPLACEMENT and its
 	* SWAP) holds the newest state: the game half plans steps for updates no frame has drawn yet, so it cannot know. Render owner.
 	*/
 	struct Simulation
 	{
-		Displacement waiting;     // not drawn yet
-		std::int32_t newest = 8;  // the pair's texture with the newest state
-	};
+		Displacement waiting;          // not drawn yet
+		std::vector<FlowCopy> copies;  // not drawn yet, one for each place in the flow map: the game asks for a copy only once
+		std::int32_t newest = 8;       // the pair's texture with the newest state
 
-	/** @brief One flow-map tile copy (ISCopySubRegionCS) of a loaded flow texture into the flow map. */
-	struct FlowCopy
-	{
-		winrt::com_ptr<ID3D11ShaderResourceView> source;
-		std::array<std::uint32_t, 8> region{};  // the copy's CS b0 block: source x, y, width, height, destination x, y, 0, 0
+		/** @brief Adds an update's flow copies. A newer copy takes the place of one that waits for the same tile. */
+		void AddCopies(std::vector<FlowCopy>&& a_newer);
 	};
 
 	/**
