@@ -2003,23 +2003,6 @@ namespace SIE
 			return nullptr;
 		}
 
-		if (state->IsDeveloperMode()) {
-			// Track this shader as active
-			TrackActiveShader(ShaderClass::Vertex, shader, descriptor);
-
-			// Only build the key when a shader is blocked; it is a full defines string, too costly for every draw.
-			if (blockedKeyIndex != -1 && !blockedKey.empty()) {
-				auto key = SIE::SShaderCache::GetShaderString(ShaderClass::Vertex, shader, descriptor, true);
-				if (key == blockedKey) {
-					if (std::find(blockedIDs.begin(), blockedIDs.end(), descriptor) == blockedIDs.end()) {
-						blockedIDs.push_back(descriptor);
-						logger::debug("Skipping blocked shader {:X}:{} total: {}", descriptor, blockedKey, blockedIDs.size());
-					}
-					return nullptr;
-				}
-			}
-		}
-
 		if (RenderGraph::Mode::Native()) {
 			// No draw takes a D3D11 shader of CS's: the task builds the stages the graph draws the descriptor with.
 			if (a_precompile && DrawcallLimitFix::HasShaderStages(shader))
@@ -2065,23 +2048,6 @@ namespace SIE
 
 		if (!SShaderCache::ResolveImageSpaceDescriptor(shader, descriptor)) {
 			return nullptr;
-		}
-
-		if (state->IsDeveloperMode()) {
-			// Track this shader as active
-			TrackActiveShader(ShaderClass::Pixel, shader, descriptor);
-
-			// Only build the key when a shader is blocked; it is a full defines string, too costly for every draw.
-			if (blockedKeyIndex != -1 && !blockedKey.empty()) {
-				auto key = SIE::SShaderCache::GetShaderString(ShaderClass::Pixel, shader, descriptor, true);
-				if (key == blockedKey) {
-					if (std::find(blockedIDs.begin(), blockedIDs.end(), descriptor) == blockedIDs.end()) {
-						blockedIDs.push_back(descriptor);
-						logger::debug("Skipping blocked shader {:X}:{} total: {}", descriptor, blockedKey, blockedIDs.size());
-					}
-					return nullptr;
-				}
-			}
 		}
 
 		if (RenderGraph::Mode::Native()) {
@@ -2140,23 +2106,6 @@ namespace SIE
 
 		if (!SShaderCache::ResolveImageSpaceDescriptor(shader, descriptor)) {
 			return nullptr;
-		}
-
-		if (state->IsDeveloperMode()) {
-			// Track this shader as active
-			TrackActiveShader(ShaderClass::Compute, shader, descriptor);
-
-			// Only build the key when a shader is blocked; it is a full defines string, too costly for every draw.
-			if (blockedKeyIndex != -1 && !blockedKey.empty()) {
-				auto key = SIE::SShaderCache::GetShaderString(ShaderClass::Compute, shader, descriptor, true);
-				if (key == blockedKey) {
-					if (std::find(blockedIDs.begin(), blockedIDs.end(), descriptor) == blockedIDs.end()) {
-						blockedIDs.push_back(descriptor);
-						logger::debug("Skipping blocked shader {:X}:{} total: {}", descriptor, blockedKey, blockedIDs.size());
-					}
-					return nullptr;
-				}
-			}
 		}
 
 		{
@@ -2266,7 +2215,6 @@ namespace SIE
 			std::unique_lock lockH{ hlslMapMutex };
 			hlslToShaderMap.clear();
 		}
-		ResetActiveShaderTracking();
 		compilationSet.Clear();
 		Util::ClearShaderCompileFailures();
 		globals::deferred->ClearShaderCache();
@@ -2299,7 +2247,6 @@ namespace SIE
 	}
 	bool ShaderCache::Clear(const std::string& a_path)
 	{
-		ResetActiveShaderTracking();
 		std::string lowerFilePath = Util::FixFilePath(a_path);
 
 		// Step 1: Lock hlslMapMutex to find and copy the relevant entries
@@ -2356,7 +2303,6 @@ namespace SIE
 	{
 		logger::debug("Clearing cache for {}", magic_enum::enum_name(a_type));
 		++clearGenerations[static_cast<size_t>(a_type)];
-		ResetActiveShaderTracking();
 		std::lock_guard lockGuardV(vertexShadersMutex);
 		shaderMapEpoch.fetch_add(1, std::memory_order_release);
 		{
@@ -3178,145 +3124,6 @@ namespace SIE
 		hideError = !hideError;
 	}
 
-	void ShaderCache::IterateShaderBlock(bool a_forward)
-	{
-		// Try to use active shaders list if available in developer mode
-		if (globals::state->IsDeveloperMode()) {
-			std::lock_guard lockActive(activeShadersMutex);
-			if (!activeShaders.empty()) {
-				// Build sorted list of active shader keys
-				std::vector<std::string> keys;
-				keys.reserve(activeShaders.size());
-				for (const auto& [key, _] : activeShaders) {
-					keys.push_back(key);
-				}
-				std::sort(keys.begin(), keys.end());
-
-				// Find current position or start
-				int currentIdx = -1;
-				if (!blockedKey.empty()) {
-					auto it = std::find(keys.begin(), keys.end(), blockedKey);
-					if (it != keys.end()) {
-						currentIdx = static_cast<int>(std::distance(keys.begin(), it));
-					}
-				}
-
-				// Calculate next index
-				int targetIdx = 0;
-				if (currentIdx >= 0) {
-					targetIdx = a_forward ? (currentIdx + 1) % static_cast<int>(keys.size()) : (currentIdx - 1 + static_cast<int>(keys.size())) % static_cast<int>(keys.size());
-				} else {
-					targetIdx = a_forward ? 0 : static_cast<int>(keys.size()) - 1;
-				}
-
-				blockedKey = keys[targetIdx];
-				blockedKeyIndex = -2;  // Set to -2 for dev selections to distinguish from shaderMap indices
-				blockedIDs.clear();
-				logger::debug("Blocking active shader ({}/{}) {}", targetIdx + 1, keys.size(), blockedKey);
-				return;
-			}
-		}
-
-		// Fallback to original behavior with full shader map
-		std::scoped_lock lockM{ mapMutex };
-		auto targetIndex = a_forward ? 0 : shaderMap.size() - 1;           // default start or last element
-		if (blockedKeyIndex >= 0 && shaderMap.size() > blockedKeyIndex) {  // grab next element
-			targetIndex = (blockedKeyIndex + (a_forward ? 1 : -1)) % shaderMap.size();
-		}
-		auto index = 0;
-		for (auto& [key, value] : shaderMap) {
-			if (index++ == targetIndex) {
-				blockedKey = key;
-				blockedKeyIndex = -1;
-				blockedIDs.clear();
-				logger::debug("Blocking shader ({}/{}) {}", blockedKeyIndex + 1, shaderMap.size(), blockedKey);
-				return;
-			}
-		}
-	}
-
-	void ShaderCache::DisableShaderBlocking()
-	{
-		blockedKey = "";
-		blockedKeyIndex = -1;
-		blockedIDs.clear();
-		logger::debug("Stopped blocking shaders");
-	}
-
-	void ShaderCache::TrackActiveShader(ShaderClass shaderClass, const RE::BSShader& shader, uint32_t descriptor)
-	{
-		if (!globals::state->IsDeveloperMode())
-			return;
-
-		std::lock_guard lock(activeShadersMutex);
-
-		// Building the key formats and sorts the full defines list, so do it once per shader instead of every draw.
-		const auto taskId = ShaderCompilationTask::MakeId(shaderClass, shader.shaderType.get(), descriptor);
-		auto keyIt = activeShaderKeys.find(taskId);
-		if (keyIt == activeShaderKeys.end())
-			keyIt = activeShaderKeys.emplace(taskId, SIE::SShaderCache::GetShaderString(shaderClass, shader, descriptor, true)).first;
-		const auto& key = keyIt->second;
-
-		auto& info = activeShaders[key];
-		if (info.key.empty()) {
-			// First time seeing this shader
-			info.key = key;
-			info.shaderType = shader.shaderType.get();
-			info.shaderClass = shaderClass;
-			info.descriptor = descriptor;
-		}
-
-		info.isActive = true;
-		info.drawCalls++;
-		info.lastUsed = std::chrono::steady_clock::now();
-	}
-
-	void ShaderCache::ResetActiveShaderTracking()
-	{
-		std::lock_guard lock(activeShadersMutex);
-		activeShaderKeys.clear();
-		activeShaders.clear();
-	}
-
-	void ShaderCache::ResetFrameShaderTracking()
-	{
-		if (!globals::state->IsDeveloperMode())
-			return;
-
-		std::lock_guard lock(activeShadersMutex);
-
-		// Mark all shaders as inactive for this frame
-		// Keep shaders that were used recently (within last 60 frames / ~1 second at 60fps)
-		auto now = std::chrono::steady_clock::now();
-		auto timeout = std::chrono::seconds(1);
-
-		for (auto it = activeShaders.begin(); it != activeShaders.end();) {
-			auto& info = it->second;
-			info.isActive = false;
-			info.drawCalls = 0;
-
-			// Remove shaders that haven't been used recently
-			if (now - info.lastUsed > timeout) {
-				it = activeShaders.erase(it);
-			} else {
-				++it;
-			}
-		}
-	}
-
-	std::vector<ShaderCache::ActiveShaderInfo> ShaderCache::GetActiveShaders() const
-	{
-		std::lock_guard lock(activeShadersMutex);
-		std::vector<ActiveShaderInfo> result;
-		result.reserve(activeShaders.size());
-
-		for (const auto& [key, info] : activeShaders) {
-			result.push_back(info);
-		}
-
-		return result;
-	}
-
 	uint32_t ShaderCache::GetCompilationJobLimit()
 	{
 		// A compile job may wait for work in the normal arena (DCLF's stages build there while its precompile holds the job), and a
@@ -3529,15 +3336,10 @@ namespace SIE
 		}
 	}
 
-	size_t ShaderCompilationTask::MakeId(ShaderClass a_shaderClass, RE::BSShader::Type a_type, uint32_t a_descriptor)
-	{
-		return a_descriptor + (static_cast<size_t>(a_type) << 32) +
-		       (static_cast<size_t>(a_shaderClass) << 60);
-	}
-
 	size_t ShaderCompilationTask::GetId() const
 	{
-		return MakeId(shaderClass, shader.shaderType.get(), descriptor);
+		return descriptor + (static_cast<size_t>(shader.shaderType.get()) << 32) +
+		       (static_cast<size_t>(shaderClass) << 60);
 	}
 
 	std::string ShaderCompilationTask::GetString() const

@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <format>
-#include <functional>
 #include <future>
 #include <imgui.h>
 #include <imgui_stdlib.h>
@@ -64,9 +63,7 @@ namespace
 		{ Ids::kLogging, "menu.advanced.open_logs", "Open Logs" },
 		// Shader Debug
 		{ Ids::kShaderDebug, "menu.advanced.replace_original_shaders", "Replace Original Shaders" },
-		{ Ids::kShaderDebug, "menu.advanced.enable_shader_blocking", "Enable Shader Blocking" },
 		{ Ids::kShaderDebug, "menu.advanced.texture_viewer", "Texture Viewer" },
-		{ Ids::kActiveShaders, "menu.advanced.active_shaders", "Active Shaders" },
 		// Simulation
 		{ Ids::kSimulation, "menu.advanced.simulation_decoupled", "Decouple NPC Simulation" },
 		{ Ids::kSimulation, "menu.advanced.simulation_rate", "NPC Simulation Rate" },
@@ -77,16 +74,6 @@ namespace
 		// Disable at Boot
 		{ Ids::kDisableAtBoot, "menu.settings.disabled_only", "Disabled only" },
 	};
-
-	/** @brief Clipboard text describing an active shader: type, class, descriptor and key. */
-	std::string DescribeShader(const SIE::ShaderCache::ActiveShaderInfo& shader)
-	{
-		return std::format("Type: {}\nClass: {}\nDescriptor: 0x{:X}\nKey: {}",
-			magic_enum::enum_name(shader.shaderType).data(),
-			magic_enum::enum_name(shader.shaderClass).data(),
-			shader.descriptor,
-			shader.key);
-	}
 
 	constexpr double kStoreUsageRefreshSeconds = 5.0;
 	constexpr double kBytesPerMB = 1024.0 * 1024.0;
@@ -327,223 +314,6 @@ void AdvancedSettingsRenderer::RenderShaderDebugSection()
 			"For developers to test whether CS shaders match vanilla behavior. "));
 		ImGui::EndTable();
 	}
-
-	ImGui::Spacing();
-	auto& menuSettings = globals::menu->GetSettings();
-	Util::CheckboxTip(T("menu.advanced.enable_shader_blocking", "Enable Shader Blocking"), &menuSettings.EnableShaderBlocking, T("menu.advanced.enable_shader_blocking_tooltip", "Enables hotkeys to cycle through and block individual shaders for debugging purposes."));
-	if (menuSettings.EnableShaderBlocking) {
-		ImGui::Indent();
-		ImGui::TextDisabled("%s", T("menu.advanced.shader_block_keys_moved", "Set the Block Previous and Block Next keys under Keybindings."));
-		ImGui::Unindent();
-	}
-}
-
-void AdvancedSettingsRenderer::RenderActiveShadersSection()
-{
-	auto shaderCache = globals::shaderCache;
-	if (!globals::state->IsDeveloperMode()) {
-		ImGui::TextDisabled("%s", T("menu.advanced.active_shaders_needs_dev", "Enable Developer Mode to list the active shaders."));
-		return;
-	}
-
-	if (!shaderCache->blockedKey.empty()) {
-		// Create a visually distinct box for the blocked shader info with rounded corners and border
-		const float scale = Util::GetUIScale();
-		ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, ThemeManager::Constants::BLOCKED_SHADER_BOX_ROUNDING * scale);
-		ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, ImGui::GetStyle().WindowBorderSize);
-		ImVec4 blockedBgColor = Util::Colors::GetError();
-		blockedBgColor.w = ThemeManager::Constants::BLOCKED_SHADER_BOX_BG_ALPHA;
-		ImGui::PushStyleColor(ImGuiCol_ChildBg, blockedBgColor);
-
-		float maxHeight = ImGui::GetContentRegionAvail().y * ThemeManager::Constants::BLOCKED_SHADER_BOX_MAX_HEIGHT_RATIO;
-		ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), ImVec2(FLT_MAX, maxHeight));
-		if (ImGui::BeginChild("##BlockedShaderInfo", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY)) {
-			Util::Text::Error(T("menu.advanced.shader_blocking_active", "Shader Blocking Active"));
-			ImGui::SameLine();
-			if (ImGui::SmallButton(T("menu.advanced.stop_blocking", "Stop Blocking##Section"))) {
-				shaderCache->DisableShaderBlocking();
-			}
-
-			ImGui::Text(T("menu.advanced.blocked_shader", "Blocked: %s"), shaderCache->blockedKey.c_str());
-
-			// Try to get more details from active shaders
-			auto activeShaders = shaderCache->GetActiveShaders();
-			for (const auto& shader : activeShaders) {
-				if (shader.key == shaderCache->blockedKey) {
-					ImGui::Text(T("menu.advanced.shader_type_label", "Type: %s"), magic_enum::enum_name(shader.shaderType).data());
-					ImGui::Text(T("menu.advanced.shader_class_label", "Class: %s"), magic_enum::enum_name(shader.shaderClass).data());
-					ImGui::Text(T("menu.advanced.shader_descriptor", "Descriptor: 0x%X"), shader.descriptor);
-
-					// Add button to copy shader info to clipboard
-					ImGui::PushID(shader.key.c_str());
-					auto copyInfoLabel = std::format("{}##BlockedShader", T("menu.advanced.copy_info", "Copy Info"));
-					if (ImGui::SmallButton(copyInfoLabel.c_str())) {
-						ImGui::SetClipboardText(DescribeShader(shader).c_str());
-					}
-					ImGui::PopID();
-					if (ImGui::IsItemHovered()) {
-						Util::HoverTip(T("menu.advanced.copy_info_tooltip", "Copy complete shader information including cache path to clipboard"));
-					}
-
-					break;
-				}
-			}
-		}
-		ImGui::EndChild();
-
-		ImGui::PopStyleVar(2);   // ChildRounding, ChildBorderSize
-		ImGui::PopStyleColor();  // ChildBg
-	}
-
-	ImGui::Spacing();
-	// Get fresh active shaders data for accurate count and table
-	auto activeShaders = shaderCache->GetActiveShaders();
-	uint32_t totalDrawCalls = 0;
-	for (const auto& shader : activeShaders) {
-		totalDrawCalls += shader.drawCalls;
-	}
-	ImGui::TextDisabled("%s", I18n::GetSingleton()->Format("menu.advanced.active_shaders_count",
-													  { { "count", std::to_string(activeShaders.size()) }, { "draws", std::to_string(totalDrawCalls) } },
-													  "{count} shaders, {draws} draw calls this frame")
-								  .c_str());
-
-	// Static variables to maintain table filter state
-	static std::string filterText;
-	static int searchColumn = 0;        // 0 = All Columns, then one per column: Type, Class, Descriptor, Frame %, Key
-	static size_t sortColumn = 3;       // Default sort by Frame % (draw calls)
-	static bool sortAscending = false;  // Descending by default (highest usage first)
-
-	struct ShaderRow
-	{
-		SIE::ShaderCache::ActiveShaderInfo shader;
-		uint32_t totalDrawCalls;
-	};
-
-	std::vector<ShaderRow> shaderRows;
-	for (const auto& shader : activeShaders) {
-		shaderRows.push_back({ shader, totalDrawCalls });
-	}
-
-	// Build column configurations
-	std::vector<Util::TableColumnConfig<ShaderRow>> columns = {
-		{ T("menu.advanced.column_type", "Type"), T("menu.advanced.column_type_tooltip", "Shader type"), [](const ShaderRow& row) {
-			 return std::string(magic_enum::enum_name(row.shader.shaderType));
-		 } },
-		{ T("menu.advanced.column_class", "Class"), T("menu.advanced.column_class_tooltip", "Shader class"), [](const ShaderRow& row) {
-			 return std::string(magic_enum::enum_name(row.shader.shaderClass));
-		 } },
-		{ T("menu.advanced.column_descriptor", "Descriptor"), T("menu.advanced.column_descriptor_tooltip", "Shader descriptor"), [](const ShaderRow& row) {
-			 return std::format("0x{:X}", row.shader.descriptor);
-		 } },
-		{ T("menu.advanced.column_frame_pct", "Frame %"), T("menu.advanced.column_frame_pct_tooltip", "Percentage of draw calls this frame"), [](const ShaderRow& row) {
-			 float percentage = Util::CalculatePercentage(static_cast<float>(row.shader.drawCalls), static_cast<float>(row.totalDrawCalls));
-			 return Util::FormatPercent(percentage);
-		 } },
-		{ T("menu.advanced.column_key", "Key"), T("menu.advanced.column_key_tooltip", "Shader key"), [](const ShaderRow& row) {
-			 return row.shader.key;
-		 } }
-	};
-
-	// Row click callbacks
-	auto onRowLeftClick = [shaderCache](const ShaderRow& row) {
-		if (row.shader.key == shaderCache->blockedKey) {
-			shaderCache->DisableShaderBlocking();
-		} else {
-			shaderCache->blockedKey = row.shader.key;
-			logger::info("Blocking shader: {}", row.shader.key);
-		}
-	};
-
-	auto onRowRightClick = [shaderCache](const ShaderRow& row) {
-		ImGui::SetClipboardText(DescribeShader(row.shader).c_str());
-	};
-	auto getRowTooltip = [shaderCache](const ShaderRow& row) {
-		std::string clickAction = (row.shader.key == shaderCache->blockedKey) ? T("menu.advanced.click_to_unblock", "Left-click to unblock this shader") : T("menu.advanced.click_to_block", "Left-click to block this shader");
-		auto shaderType = magic_enum::enum_name(row.shader.shaderType);
-		auto shaderClass = magic_enum::enum_name(row.shader.shaderClass);
-
-		return std::vformat(T("menu.advanced.shader_row_tooltip", "Type: {}\nClass: {}\nDescriptor: 0x{:X}\nKey: {}\n\n{}"), std::make_format_args(
-																																 shaderType,
-																																 shaderClass,
-																																 row.shader.descriptor,
-																																 row.shader.key,
-																																 clickAction));
-	};
-
-	// Define function to extract filterable fields (for TableFilterState)
-	auto getFilterableFields = [](const ShaderRow& row) -> std::vector<std::string> {
-		return {
-			std::string(magic_enum::enum_name(row.shader.shaderType)),                                                                         // Type
-			std::string(magic_enum::enum_name(row.shader.shaderClass)),                                                                        // Class
-			std::format("0x{:X}", row.shader.descriptor),                                                                                      // Descriptor
-			Util::FormatPercent(Util::CalculatePercentage(static_cast<float>(row.shader.drawCalls), static_cast<float>(row.totalDrawCalls))),  // Frame %
-			row.shader.key                                                                                                                     // Key
-		};
-	};
-
-	// Define sorting comparators (customSorts parameter)
-	std::vector<std::function<bool(const ShaderRow&, const ShaderRow&, bool)>> sorters = {
-		// Type - string sort
-		[](const ShaderRow& a, const ShaderRow& b, bool ascending) {
-			std::string aVal = std::string(magic_enum::enum_name(a.shader.shaderType));
-			std::string bVal = std::string(magic_enum::enum_name(b.shader.shaderType));
-			return ascending ? (aVal < bVal) : (aVal > bVal);
-		},
-		// Class - string sort
-		[](const ShaderRow& a, const ShaderRow& b, bool ascending) {
-			std::string aVal = std::string(magic_enum::enum_name(a.shader.shaderClass));
-			std::string bVal = std::string(magic_enum::enum_name(b.shader.shaderClass));
-			return ascending ? (aVal < bVal) : (aVal > bVal);
-		},
-		// Descriptor - numeric sort
-		[](const ShaderRow& a, const ShaderRow& b, bool ascending) {
-			return ascending ? (a.shader.descriptor < b.shader.descriptor) : (a.shader.descriptor > b.shader.descriptor);
-		},
-		// Frame % - numeric sort
-		[](const ShaderRow& a, const ShaderRow& b, bool ascending) {
-			float aPercent = Util::CalculatePercentage(static_cast<float>(a.shader.drawCalls), static_cast<float>(a.totalDrawCalls));
-			float bPercent = Util::CalculatePercentage(static_cast<float>(b.shader.drawCalls), static_cast<float>(b.totalDrawCalls));
-			return ascending ? (aPercent < bPercent) : (aPercent > bPercent);
-		},
-		// Key - string sort
-		[](const ShaderRow& a, const ShaderRow& b, bool ascending) {
-			return ascending ? (a.shader.key < b.shader.key) : (a.shader.key > b.shader.key);
-		}
-	};
-
-	// Create filter state
-	Util::TableFilterState<ShaderRow> filterState(getFilterableFields);
-
-	// Initialize filter state from existing variables
-	filterState.filterText = filterText;
-	filterState.searchColumn = searchColumn;
-
-	// Define input events for row interactions
-	std::vector<Util::TableInputEvent<ShaderRow>> inputEvents = {
-		// Left-click to block/unblock shader
-		{ Util::TableInputEventType::MouseClick, onRowLeftClick, "", 0 },
-		// Right-click context menu for copying info
-		{ Util::TableInputEventType::ContextMenu, onRowRightClick, T("menu.advanced.copy_info", "Copy Info"), 1 }
-	};
-
-	// Render the table with all configurations
-	Util::ShowInteractiveTable<ShaderRow>(
-		"##ActiveShadersTable",
-		columns,
-		shaderRows,
-		sortColumn,
-		sortAscending,
-		sorters,
-		filterState,
-		inputEvents,
-		getRowTooltip,
-		nullptr,
-		nullptr,
-		0.0f);
-
-	// Update static variables with modified filter state
-	filterText = filterState.filterText;
-	searchColumn = filterState.searchColumn;
 }
 
 void AdvancedSettingsRenderer::RenderDeveloperSection()

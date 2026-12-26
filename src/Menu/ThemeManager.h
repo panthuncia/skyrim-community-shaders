@@ -440,9 +440,6 @@ public:
 		static constexpr float SURFACE_PREVIEW_MARGIN = 14.0f;                // Margin around the surface preview sample, at 1080p
 		static constexpr float SURFACE_PREVIEW_MAX_WIDTH_FONT_SIZES = 18.0f;  // Surface preview width cap, in font sizes
 		static constexpr float DISABLE_AT_BOOT_MIN_SEARCH_FRAMES = 4.0f;      // Disable at Boot search field never narrower than this many frame heights
-		static constexpr float BLOCKED_SHADER_BOX_ROUNDING = 8.0f;            // Corner radius of the blocked-shader info box, at 1080p
-		static constexpr float BLOCKED_SHADER_BOX_BG_ALPHA = 0.15f;           // Error-tinted background opacity of that box
-		static constexpr float BLOCKED_SHADER_BOX_MAX_HEIGHT_RATIO = 0.3f;    // Max box height as a share of the space left, keeping Active Shaders visible
 
 		// Presets page
 		static constexpr float PRESET_ROW_PADDING = 6.0f;                                      // Vertical padding inside a preset pack row, at 1080p

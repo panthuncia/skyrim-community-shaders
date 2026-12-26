@@ -778,13 +778,6 @@ void SettingsTabRenderer::RenderKeybindingsSection(SettingsState& state)
 	Util::SectionCard card("##KeysDebug", Util::GetCategoryIcon("Utility"), T("menu.settings.keys_debug", "Debug"));
 	KeybindingRow(T("menu.settings.effects11_toggle_key", "Effects 11 Toggle Key:"), settings.Effects11ToggleKey, defaults.Effects11ToggleKey, state.settingEffects11ToggleKey, "Change##Effects11Toggle");
 	KeybindingRow(T("menu.settings.skip_compilation_key", "Skip Compilation Key:"), settings.SkipCompilationKey, defaults.SkipCompilationKey, state.settingSkipCompilationKey, "Change##skip");
-	KeybindingRow(T("menu.settings.shader_block_prev_key", "Shader Block Previous Key:"), settings.ShaderBlockPrevKey, defaults.ShaderBlockPrevKey, state.settingShaderBlockPrevKey, "Change##ShaderBlockPrev");
-	KeybindingRow(T("menu.settings.shader_block_next_key", "Shader Block Next Key:"), settings.ShaderBlockNextKey, defaults.ShaderBlockNextKey, state.settingShaderBlockNextKey, "Change##ShaderBlockNext");
-	if (!settings.EnableShaderBlocking) {
-		Util::SettingHint(T("menu.settings.shader_block_keys_hint",
-							  "The shader block keys work while Enable Shader Blocking is on (Shader Debug, Developer Mode only)."),
-			false);
-	}
 }
 
 void SettingsTabRenderer::RenderLanguageCombo(const char* label)

@@ -61,7 +61,6 @@ namespace
 		Section{ Ids::kDeveloper, Group::Advanced, false, [](PageState&) { AdvancedSettingsRenderer::RenderDeveloperSection(); } },
 		Section{ Ids::kLogging, Group::Advanced, false, [](PageState&) { AdvancedSettingsRenderer::RenderLoggingSection(); } },
 		Section{ Ids::kShaderDebug, Group::Advanced, false, [](PageState&) { AdvancedSettingsRenderer::RenderShaderDebugSection(); } },
-		Section{ Ids::kActiveShaders, Group::Advanced, false, [](PageState&) { AdvancedSettingsRenderer::RenderActiveShadersSection(); } },
 		Section{ Ids::kTesting, Group::Advanced, false, [](PageState&) { AdvancedSettingsRenderer::RenderTestingSection(); } },
 		Section{ Ids::kDisableAtBoot, Group::Advanced, false, [](PageState& state) {
 					if (state.drawDisableAtBoot)
@@ -121,8 +120,6 @@ namespace
 			return T("menu.advanced.tab_logging", "Logging");
 		if (id == Ids::kShaderDebug)
 			return T("menu.advanced.tab_shader_debug", "Shader Debug");
-		if (id == Ids::kActiveShaders)
-			return T("menu.advanced.active_shaders", "Active Shaders");
 		if (id == Ids::kTesting)
 			return T("menu.advanced.tab_testing", "Testing");
 		if (id == Ids::kDisableAtBoot)
@@ -159,8 +156,6 @@ namespace
 			return T("menu.advanced.desc_logging", "How much goes into CommunityShaders.log, extra shader defines, and quick access to the logs.");
 		if (id == Ids::kShaderDebug)
 			return T("menu.advanced.desc_shader_debug", "Choose which game shaders Community Shaders replaces, to compare against vanilla or isolate a problem.");
-		if (id == Ids::kActiveShaders)
-			return T("menu.advanced.desc_active_shaders", "Shaders drawn in the last second. Click a row to block that shader, right-click to copy its details.");
 		if (id == Ids::kTesting)
 			return T("menu.advanced.desc_testing", "A/B comparisons and test setups for checking changes in game.");
 		if (id == Ids::kDisableAtBoot)

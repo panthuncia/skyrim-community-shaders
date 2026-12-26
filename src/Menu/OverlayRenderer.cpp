@@ -384,7 +384,6 @@ void OverlayRenderer::RenderOverlay(
 	InitializeImGuiFrame(menu);
 
 	RenderShaderCompilationStatus(keyIdToString);
-	RenderShaderBlockingStatus();
 	DrawRenderDocChip();
 
 	// The Effects 11 editor and the Community Shaders menu are exclusive; the CS Editor hosts it.
@@ -704,71 +703,4 @@ void OverlayRenderer::RenderFirstTimeSetupOverlay()
 	if (HomePageRenderer::ShouldShowFirstTimeSetup()) {
 		HomePageRenderer::RenderFirstTimeSetupDialog();
 	}
-}
-
-void OverlayRenderer::RenderShaderBlockingStatus()
-{
-	auto shaderCache = globals::shaderCache;
-	auto state = globals::state;
-
-	if (!state->IsDeveloperMode() || shaderCache->blockedKey.empty()) {
-		return;
-	}
-
-	const float scale = Util::GetUIScale();
-	const float pos = ThemeManager::Constants::OVERLAY_WINDOW_POSITION * scale;
-
-	// Stack below shader compilation window if visible
-	float yPos = pos;
-	if (auto* shaderWin = ImGui::FindWindowByName("ShaderCompilationInfo")) {
-		if (shaderWin->Active) {
-			yPos = shaderWin->Pos.y + shaderWin->Size.y + ImGui::GetStyle().ItemSpacing.y;
-		}
-	}
-	// Also stack below water cache overlay if visible
-	if (auto* waterWin = ImGui::FindWindowByName("UWCacheCreationInfo")) {
-		if (waterWin->Active && waterWin->Pos.y + waterWin->Size.y > yPos) {
-			yPos = waterWin->Pos.y + waterWin->Size.y + ImGui::GetStyle().ItemSpacing.y;
-		}
-	}
-	ImGui::SetNextWindowPos(ImVec2(pos, yPos));
-	if (!ImGui::Begin("ShaderBlockingInfo", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
-		ImGui::End();
-		return;
-	}
-
-	Util::Text::Error(T("overlay.shader_blocking_active", "Shader Blocking Active"));
-	ImGui::Text(T("overlay.blocked_shader", "Blocked: %s"), shaderCache->blockedKey.c_str());
-
-	// Try to get more details from active shaders
-	auto activeShaders = shaderCache->GetActiveShaders();
-
-	// Find the index of the blocked shader in the active list (or show N/A if not found)
-	size_t blockedIndex = 0;
-	bool foundBlocked = false;
-	for (size_t i = 0; i < activeShaders.size(); ++i) {
-		if (activeShaders[i].key == shaderCache->blockedKey) {
-			blockedIndex = i + 1;  // 1-based indexing for display
-			foundBlocked = true;
-			break;
-		}
-	}
-
-	if (foundBlocked) {
-		ImGui::Text(T("overlay.blocked_index", "Index: %zu/%zu"), blockedIndex, activeShaders.size());
-	} else {
-		ImGui::Text(T("overlay.blocked_index_unknown", "Index: N/A (%zu active)"), activeShaders.size());
-	}
-
-	for (const auto& shader : activeShaders) {
-		if (shader.key == shaderCache->blockedKey) {
-			ImGui::Text(T("overlay.blocked_details", "Type: %s | Class: %s | Descriptor: 0x%X"),
-				magic_enum::enum_name(shader.shaderType).data(),
-				magic_enum::enum_name(shader.shaderClass).data(),
-				shader.descriptor);
-			break;
-		}
-	}
-
-	ImGui::End();
 }

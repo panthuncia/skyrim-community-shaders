@@ -614,8 +614,6 @@ public:
 	PermutationCB permutationData{};
 	PermutationCB permutationDataPrevious{};
 
-	/// Resets the Active Shaders counts once per frame.
-	Util::FrameChecker shaderTrackingFrameChecker;
 	void RequestHistoryReset() { historyResetFrame = frameCount + 1u; }
 	/**
 	* @brief The render frame resets temporal histories: a requested reset, a snapshot event that breaks them (Snapshot::HistoryBreak),

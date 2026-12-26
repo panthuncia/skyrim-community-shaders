@@ -252,10 +252,6 @@ void State::Draw(bool a_isCompute)
 		EndPerfEvent();
 	}
 
-	// Active Shaders counts draws per frame whether or not the performance overlay is up
-	if (IsDeveloperMode() && shaderTrackingFrameChecker.IsNewFrame())
-		globals::shaderCache->ResetFrameShaderTracking();
-
 	updateShader = false;
 }
 

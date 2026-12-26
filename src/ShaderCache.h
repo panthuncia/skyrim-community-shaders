@@ -178,8 +178,6 @@ namespace SIE
 
 		/** @brief Returns a unique hash identifying this shader class, type, and descriptor combo. */
 		size_t GetId() const;
-		/** @brief Returns the id GetId() would give a task for this shader class, type, and descriptor. */
-		static size_t MakeId(ShaderClass a_shaderClass, RE::BSShader::Type a_type, uint32_t a_descriptor);
 		/** @brief Returns a human-readable string describing this task (shader file, class, defines). */
 		std::string GetString() const;
 
@@ -592,8 +590,6 @@ namespace SIE
 		/** @brief Measures the shader store on disk. This walks its folder, so call it away from the frame. */
 		ShaderStoreUsage GetShaderStoreUsage();
 		void ToggleErrorMessages();
-		void DisableShaderBlocking();
-		void IterateShaderBlock(bool a_forward = true);
 		bool IsHideErrors();
 
 		// Overlay stats
@@ -851,39 +847,6 @@ namespace SIE
 			OpaqueEffect = 1 << 29,
 			TruePbr = 1 << 30,
 		};
-
-		// Shader blocking data for developer mode
-		int blockedKeyIndex = -1;  // index in shaderMap; negative value indicates disabled
-		std::string blockedKey = "";
-		std::vector<uint32_t> blockedIDs;  // more than one descriptor could be blocked based on shader hash
-
-		// Active shader tracking for developer mode
-		struct ActiveShaderInfo
-		{
-			std::string key;
-			RE::BSShader::Type shaderType;
-			ShaderClass shaderClass;
-			uint32_t descriptor;
-			uint32_t drawCalls = 0;
-			bool isActive = false;  // Used in current/recent frames
-			std::chrono::steady_clock::time_point lastUsed;
-
-			bool operator<(const ActiveShaderInfo& other) const
-			{
-				return key < other.key;
-			}
-		};
-
-		ankerl::unordered_dense::map<std::string, ActiveShaderInfo> activeShaders;
-		/// Shader key per task id, so TrackActiveShader builds each key once. The key embeds feature defines, so it is reset when they may change.
-		ankerl::unordered_dense::map<size_t, std::string> activeShaderKeys;
-		mutable std::mutex activeShadersMutex;
-
-		void TrackActiveShader(ShaderClass shaderClass, const RE::BSShader& shader, uint32_t descriptor);
-		/** @brief Drops cached keys and tracked shaders; call when feature defines may change (cache clear, feature toggle). */
-		void ResetActiveShaderTracking();
-		void ResetFrameShaderTracking();
-		std::vector<ActiveShaderInfo> GetActiveShaders() const;
 
 	private:
 		struct hlslRecord
