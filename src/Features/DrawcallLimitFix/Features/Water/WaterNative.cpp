@@ -44,6 +44,7 @@
 #include <array>
 #include <bit>
 #include <cstring>
+#include <deque>
 #include <format>
 
 namespace DCLF::Features::Water::Native
@@ -332,24 +333,26 @@ namespace DCLF::Features::Water::Native
 			return true;
 		}
 
+		using MaterialCopy = std::array<std::byte, Port::kMaterialBytes>;
+
 		/**
 		 * @brief What a pass's draw reads of its geometry, property and material, as the game half took them into the frame ticket.
 		 */
 		struct PassObject
 		{
-			bool water = false;     // a BSWaterShaderProperty
-			bool triShape = false;  // a BSTriShape
-			bool material = false;  // with a water material
+			bool water = false;                      // a BSWaterShaderProperty
+			bool triShape = false;                   // a BSTriShape
+			const MaterialCopy* material = nullptr;  // its water material's bytes, in the ticket's part
 			Port::ObjectInputs object;
-			std::array<std::byte, Port::kMaterialBytes> bytes{};
 			const Family::TriShape* shape = nullptr;  // the geometry's renderer data
 			std::uint32_t triangles = 0;
 			// The room the geometry is under. Light Limit Fix numbers the rooms on the render thread, so the number is looked up there.
 			const RE::NiNode* room = nullptr;  // lifetime-ok: a key, only looked up
 		};
 
-		/** @brief Takes a_out from a geometry and its property. Reads the engine, in the game half's capture. */
-		void TakeObject(const RE::BSGeometry* a_geometry, const RE::BSShaderProperty* a_property, PassObject& a_out)
+		/** @brief Takes a_out from a geometry and its property, its material from a_copyOf. Reads the engine, in the game half's capture. */
+		template <class CopyOf>
+		void TakeObject(const RE::BSGeometry* a_geometry, const RE::BSShaderProperty* a_property, const CopyOf& a_copyOf, PassObject& a_out)
 		{
 			a_out = {};
 			a_out.water = a_geometry && a_property && a_property->GetRTTI() == globals::rtti::BSWaterShaderPropertyRTTI.get();
@@ -358,12 +361,11 @@ namespace DCLF::Features::Water::Native
 			a_out.triShape = a_geometry->GetType().get() == RE::BSGeometry::Type::kTriShape;
 			const auto& water = static_cast<const RE::BSWaterShaderProperty&>(*a_property);
 			const auto* material = static_cast<const RE::BSWaterShaderMaterial*>(water.material);
-			a_out.material = material && material->GetType() == RE::BSShaderMaterial::Type::kWater;
+			if (material && material->GetType() == RE::BSShaderMaterial::Type::kWater)
+				a_out.material = a_copyOf(*material);
 			if (!a_out.triShape || !a_out.material)
 				return;
 			a_out.object = Port::CaptureObject(water, *a_geometry);
-			const auto bytes = Port::BytesOf(*material);
-			std::memcpy(a_out.bytes.data(), bytes.data(), bytes.size());
 			a_out.shape = reinterpret_cast<const Family::TriShape*>(a_geometry->GetGeometryRuntimeData().rendererData);
 			a_out.triangles = static_cast<const RE::BSTriShape*>(a_geometry)->GetTrishapeRuntimeData().triangleCount;
 			if (globals::features::lightLimitFix.loaded)
@@ -440,7 +442,7 @@ namespace DCLF::Features::Water::Native
 			auto frame = a_frame.port;
 			frame.linearLighting = globals::features::linearLighting.IsLinearLightingActive();
 			const auto& object = a_object.object;
-			const Port::MaterialBytes bytes(a_object.bytes.data(), Port::kMaterialBytes);
+			const Port::MaterialBytes bytes(*a_object.material);
 			const auto rows = Port::Assemble(Port::EvaluateTechnique(descriptor, frame), Port::EvaluateMaterial(bytes, frame), Port::EvaluateObject(object, descriptor, frame),
 				Port::EvaluateGeometry(object, frame));
 			auto& c = a_draw.latch.constants;
@@ -479,7 +481,7 @@ namespace DCLF::Features::Water::Native
 
 			// The textures. An unbound slot reads zero, with the first sampler.
 			std::array<Slot, kMaterialSlots> slots;
-			if (!SlotsOf(a_frame, descriptor, a_object.bytes.data(), slots, a_why))
+			if (!SlotsOf(a_frame, descriptor, a_object.material->data(), slots, a_why))
 				return false;
 			for (std::uint32_t t = 0; t < kMaterialSlots; ++t) {
 				const auto& slot = slots[t];
@@ -525,15 +527,18 @@ namespace DCLF::Features::Water::Native
 			RE::NiBound bound;
 			std::uint32_t cachedStencil = 0;  // GetRenderPasses' cached stencil pass id, or 0
 			std::uint32_t sub = 0;            // the pass group's sub-group
-			// A geometry type drawn over segments (terrain LOD water's BSSubIndexTriShape), of which some can be off.
-			bool ranged = false;
 			PassObject object;
 		};
 
-		/** @brief The tracked water shapes the main camera's cull would reach, taken once per game update (TicketPart::WaterScene). */
+		/**
+		 * @brief The tracked water shapes the main camera's cull would reach, taken once per game update (TicketPart::WaterScene). Without
+		 * those of a type drawn over segments (terrain LOD water's BSSubIndexTriShape), which only DCLF draws: a batch's draw takes
+		 * the whole index range, with the segments that are off.
+		 */
 		struct SceneShapes
 		{
 			std::vector<SceneShape> shapes;
+			std::deque<MaterialCopy> materials;  // one per material: a lake's tiles share theirs. The shapes point into it.
 		};
 
 		/**
@@ -632,17 +637,28 @@ namespace DCLF::Features::Water::Native
 			part->scene = out;
 			static ankerl::unordered_dense::set<const void*> held;
 			held.clear();
-			const auto holdTextures = [&](const std::array<std::byte, Port::kMaterialBytes>& a_bytes) {
-				for (const std::uint16_t field : WaterScene::kMaterialTextureFields)
-					if (auto* texture = Field<RE::NiSourceTexture*>(a_bytes.data(), field); texture && held.insert(texture).second)
-						part->textures.emplace_back(texture);
+			static ankerl::unordered_dense::map<const void*, const MaterialCopy*> copies;
+			copies.clear();
+			const auto copyOf = [&](const RE::BSWaterShaderMaterial& a_material) {
+				const auto [it, added] = copies.try_emplace(&a_material, nullptr);
+				if (added) {
+					auto& copy = out->materials.emplace_back();
+					std::ranges::copy(Port::BytesOf(a_material), copy.begin());
+					it->second = &copy;
+					for (const std::uint16_t field : WaterScene::kMaterialTextureFields)
+						if (auto* texture = Field<RE::NiSourceTexture*>(copy.data(), field); texture && held.insert(texture).second)
+							part->textures.emplace_back(texture);
+				}
+				return it->second;
 			};
+			out->materials.clear();
 			out->shapes.clear();
 			out->shapes.reserve(tracked.size());
 			for (const void* entry : tracked) {
 				const auto* geometry = static_cast<const RE::BSGeometry*>(entry);
 				const auto* property = geometry ? geometry->GetGeometryRuntimeData().shaderProperty.get() : nullptr;
-				if (!property || property->GetRTTI() != globals::rtti::BSWaterShaderPropertyRTTI.get() || !reached(geometry))
+				if (!property || property->GetRTTI() != globals::rtti::BSWaterShaderPropertyRTTI.get() ||
+					Extensions::GeometryTypeRanged(static_cast<std::uint8_t>(geometry->GetType().get())) || !reached(geometry))
 					continue;
 				auto& shape = out->shapes.emplace_back();
 				shape.geometry = geometry;
@@ -650,10 +666,7 @@ namespace DCLF::Features::Water::Native
 				shape.cachedStencil = Field<std::uint32_t>(property, kCachedStencilPass);
 				const auto* alpha = geometry->GetGeometryRuntimeData().alphaProperty.get();
 				shape.sub = SubPassOf(alpha && alpha->GetAlphaTesting(), property->flags.underlying());
-				shape.ranged = Extensions::GeometryTypeRanged(static_cast<std::uint8_t>(geometry->GetType().get()));
-				TakeObject(geometry, property, shape.object);
-				if (shape.object.material)
-					holdTextures(shape.object.bytes);
+				TakeObject(geometry, property, copyOf, shape.object);
 			}
 			return part;
 		}
@@ -685,7 +698,7 @@ namespace DCLF::Features::Water::Native
 				return;
 			for (const auto& shape : a_scene.shapes) {
 				const std::uint32_t bit = shape.object.object.stencilBit;
-				if (!std::has_single_bit(bit) || !(bit & tested) || shape.ranged || !(a_claims.PhasesOf(shape.geometry) & kSetMain) ||
+				if (!std::has_single_bit(bit) || !(bit & tested) || !(a_claims.PhasesOf(shape.geometry) & kSetMain) ||
 					Outside(shape.bound, a_planes))
 					continue;
 				const auto passes = Port::DeriveRenderPasses(shape.object.object, kMainRenderMode, a_port);
@@ -699,8 +712,8 @@ namespace DCLF::Features::Water::Native
 		 * @brief The passes the main camera's registration would hold in a batch's range and group: each water shape of the frame ticket
 		 * DCLF does not draw this frame (refused, or not claimed yet) in the render frame's main frustum (the snapshot's camera,
 		 * turned by late look), with GetRenderPasses' passes, in the batch's draw order (technique, then sub-group). None while no
-		 * claims are published: DCLF draws no world then. A ranged shape is only DCLF's to draw: a batch's draw takes the whole
-		 * index range, with the segments that are off. False, with a_why, without a main camera.
+		 * claims are published: DCLF draws no world then. False, with a_why,
+		 * without a main camera.
 		 */
 		bool ScenePasses(const SceneShapes& a_scene, const BatchInputs& a_inputs, const Port::FrameInputs& a_port, std::vector<ScenePass>& a_out, std::string& a_why)
 		{
@@ -722,7 +735,7 @@ namespace DCLF::Features::Water::Native
 				return true;
 			const bool group10 = a_inputs.group == 10;
 			for (const auto& shape : a_scene.shapes) {
-				if (shape.ranged || (claims->ClaimedPhasesOf(shape.geometry) & kSetMain) || Outside(shape.bound, planes))
+				if ((claims->ClaimedPhasesOf(shape.geometry) & kSetMain) || Outside(shape.bound, planes))
 					continue;
 				const auto passes = Port::DeriveRenderPasses(shape.object.object, kMainRenderMode, a_port);
 				if (passes.none || passes.localMap)
