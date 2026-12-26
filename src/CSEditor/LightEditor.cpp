@@ -12,6 +12,7 @@
 #include "RE/B/BSShadowLight.h"
 #include "RE/E/ExtraEmittanceSource.h"
 #include "RE/T/TESRegion.h"
+#include "SceneRenderer/Api/LightRecords.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Holders.h"
 #include "Snapshot/Retire.h"
@@ -44,7 +45,6 @@ namespace
 		bool ownerIsLight = false;          // the base object is a light form
 		RE::TESObjectLIGH* form = nullptr;  // the light form it was made from
 		std::string name;                   // the NiLight's
-		float fade = 0.0f;
 		bool hasPosition = false;
 		RE::NiPoint3 position;
 	};
@@ -119,12 +119,9 @@ namespace
 				entry.ownerIsLight = entry.form != nullptr;
 			}
 		}
-		if (runtimeData) {
-			entry.fade = runtimeData->fade;
-			if (!entry.form && runtimeData->lighFormId != 0)
-				if (auto* form = RE::TESForm::LookupByID(runtimeData->lighFormId))
-					entry.form = form->As<RE::TESObjectLIGH>();
-		}
+		if (!entry.form && runtimeData->lighFormId != 0)
+			if (auto* form = RE::TESForm::LookupByID(runtimeData->lighFormId))
+				entry.form = form->As<RE::TESObjectLIGH>();
 		if (entry.ownerIsLight) {
 			entry.position = owner->GetPosition();
 			entry.hasPosition = true;
@@ -164,6 +161,62 @@ namespace
 		if (const auto* tasks = SKSE::GetTaskInterface(); tasks && !kept.queued.exchange(true))
 			tasks->AddTask(&CopySceneLights);
 		return kept.newest.Load();
+	}
+
+	/**
+	* @brief What the editor puts over the lights' own values. The main thread's alone: the menu changes it through GameThread::Write, so
+	* its changes stay in order with the writes that put a light back.
+	*/
+	struct Overrides
+	{
+		RE::NiPointer<RE::NiLight> edited;  // holder: LightEditor.Overrides
+		LLFCommon::RuntimeLightDataExt values{};
+		RE::NiPointer<RE::NiLight> flashed;  // holder: LightEditor.Overrides
+		float flashFade = 0.0f;
+	};
+
+	Overrides& MainOverrides()
+	{
+		// Never destroyed: nothing may release engine objects at process exit.
+		static auto& overrides = *new Overrides;
+		return overrides;
+	}
+
+	[[maybe_unused]] const bool g_overridesHolder = Snapshot::Holders::Register({ .name = "LightEditor.Overrides", .bound = Snapshot::Holders::Bound::Process, .side = Snapshot::Holders::Side::Game, .count = [] {
+																					 const auto& kept = MainOverrides();
+																					 return Snapshot::Holders::Count{ .items = std::size_t{ kept.edited != nullptr } + std::size_t{ kept.flashed != nullptr } };
+																				 },
+		.limit = "the selected light and the hovered one",
+		.varies = "the editor's selection",
+		.holds = "a reference to a light" });
+
+	/// Writes that put something back or move something, and have not landed. The menu reads no light until they have.
+	std::atomic<std::uint32_t> g_unlanded{ 0 };
+
+	/** @brief GameThread::Write, counted in g_unlanded until a_task has run. */
+	template <class Task>
+	void WriteAndCount(GameWrite a_write, Task a_task)
+	{
+		g_unlanded.fetch_add(1);
+		GameThread::Write(a_write, [task = std::move(a_task)] {
+			task();
+			g_unlanded.fetch_sub(1);
+		});
+	}
+
+	/** @brief Main thread: enables a_handle's reference once its old 3D is gone. Enabling it sooner can lose the new 3D to the old one's removal. */
+	void EnableOnceGone(const RE::ObjectRefHandle& a_handle)
+	{
+		WriteAndCount(GameWrite::kLightEnableReference, [a_handle] {
+			auto refr = a_handle.get();
+			// Another rebuild of the same reference may have enabled it already.
+			if (!refr || !refr->IsDisabled())
+				return;
+			if (refr->Get3D())
+				EnableOnceGone(a_handle);
+			else
+				refr->Enable(false);
+		});
 	}
 }
 
@@ -866,11 +919,7 @@ void LightEditor::DrawLightTable(const ImVec2& size)
 	// a non-flashable target (empty thisFrameHovered) stops the blink; dead-space hover keeps it going.
 	if (anyRowHovered || !tableHovered) {
 		if (!(thisFrameHovered == comboHoveredLight)) {
-			if (hoverFlashNiLight) {
-				if (auto* rd = LLFCommon::RuntimeLightDataExt::Get(hoverFlashNiLight.get()))
-					rd->fade = hoverFlashOriginalFade;
-				hoverFlashNiLight.reset();
-			}
+			EndHoverFlash();
 			comboHoveredLight = thisFrameHovered;
 			hoverFlashVisible = true;
 			hoverFlashLastToggle = ImGui::GetTime();
@@ -881,6 +930,7 @@ void LightEditor::DrawLightTable(const ImVec2& size)
 		if (now - hoverFlashLastToggle >= 0.25) {
 			hoverFlashVisible = !hoverFlashVisible;
 			hoverFlashLastToggle = now;
+			SendHoverFlash();
 		}
 	}
 }
@@ -2054,10 +2104,6 @@ void LightEditor::GatherLights()
 		}
 	}
 
-	// Fire any deferred Enable (light-flag rebuild) before the early-outs below, so a pending
-	// re-enable still runs while resampling is paused or the menu has lost input focus.
-	UpdateRefRefresh();
-
 	if (!Menu::GetSingleton()->ShouldSwallowInput()) {
 		ResetOverrides();
 		return;
@@ -2086,6 +2132,10 @@ void LightEditor::GatherLights()
 		addSelectedFilterEntry = -1;
 		addLightPopupOpen = true;
 	}
+
+	// What is read before a light is put back would be the edit, not the light's own state.
+	if (g_unlanded.load() != 0)
+		return;
 
 	// Skip a few frames after disruptive operations (reloadlp, Disable/Enable, position change)
 	// so the game has time to rebuild the light list before we resample it.
@@ -2161,8 +2211,10 @@ void LightEditor::GatherLights()
 
 		// Capture the NiLight for hover-flash on the first frame this light is hovered.
 		if (comboHoveredLight.id != 0 && info == comboHoveredLight && !hoverFlashNiLight) {
+			const float fade = LLFCommon::RuntimeLightDataExt::Get(niLight)->fade;
 			hoverFlashNiLight.reset(niLight);
-			hoverFlashOriginalFade = light.fade > 0.f ? light.fade : 1.f;
+			hoverFlashOriginalFade = fade > 0.f ? fade : 1.f;
+			SendHoverFlash();
 		}
 
 		if (!info.isSelected)
@@ -2297,11 +2349,7 @@ void LightEditor::ResetOverrides()
 	if (selected.isSelected)
 		savedSelection = selected;
 	RestoreOriginal();
-	if (hoverFlashNiLight) {
-		if (auto* rd = LLFCommon::RuntimeLightDataExt::Get(hoverFlashNiLight.get()))
-			rd->fade = hoverFlashOriginalFade;
-		hoverFlashNiLight.reset();
-	}
+	EndHoverFlash();
 	comboHoveredLight = {};
 	selected = {};
 	previous = {};
@@ -2326,6 +2374,11 @@ void LightEditor::UpdateSelectedLight(RE::TESObjectREFR* refr, RE::TESObjectLIGH
 		RestoreOriginal();
 		// The last light's undo steps belong to edits RestoreOriginal just took back.
 		EditorWindow::GetSingleton()->undoHistory.Forget("light:");
+		// The last light may share this one's base form or reference: read them once they are put back.
+		if (g_unlanded.load() != 0) {
+			previous = {};
+			return;
+		}
 
 		original.tesFlags = tesFlags ? static_cast<LLFCommon::TES_LIGHT_FLAGS_EXT>(tesFlags->underlying()) : static_cast<LLFCommon::TES_LIGHT_FLAGS_EXT>(0);
 		original.data = *runtimeData;
@@ -2385,8 +2438,14 @@ void LightEditor::UpdateSelectedLight(RE::TESObjectREFR* refr, RE::TESObjectLIGH
 		previous = selected;
 	}
 
-	activeNiLight.reset(niLight);
-	activeBsLight.reset(bsLight);
+	if (activeNiLight.get() != niLight) {
+		Snapshot::Retire::Release(std::move(activeNiLight));
+		activeNiLight.reset(niLight);
+	}
+	if (activeBsLight.get() != bsLight) {
+		Snapshot::Retire::Release(std::move(activeBsLight));
+		activeBsLight.reset(bsLight);
+	}
 
 	if (current.data.flags.any(LightLimitFix::LightFlags::InverseSquare)) {
 		const bool isShadow = ligh && ligh->data.flags.any(RE::TES_LIGHT_FLAGS::kHemiShadow, RE::TES_LIGHT_FLAGS::kOmniShadow);
@@ -2401,23 +2460,22 @@ void LightEditor::UpdateSelectedLight(RE::TESObjectREFR* refr, RE::TESObjectLIGH
 	if (selected.isRef) {
 		const auto currentPos = refr->GetPosition();
 		if (currentPos != current.pos) {
-			GameThread::Write(GameWrite::kLightMoveReference, [handle = RE::ObjectRefHandle(refr), pos = current.pos] {
+			WriteAndCount(GameWrite::kLightMoveReference, [handle = RE::ObjectRefHandle(refr), pos = current.pos] {
 				if (auto ref = handle.get())
 					ref->SetPosition(pos);
 			});
-			waitFrames = 1;
 		}
 		displayInfo.pos = current.pos;
 	} else if (selected.isAttached) {
 		if (niLight->parent) {
 			const auto currentPos = niLight->parent->local.translate;
 			if (currentPos != current.pos) {
-				GameThread::Write(GameWrite::kLightMoveLight, [parent = RE::NiPointer<RE::NiNode>(niLight->parent), pos = current.pos] {
+				WriteAndCount(GameWrite::kLightMoveLight, [parent = RE::NiPointer<RE::NiNode>(niLight->parent), light = RE::NiPointer<RE::NiLight>(niLight), pos = current.pos] {
 					parent->local.translate = pos;
 					RE::NiUpdateData updateData;
 					parent->Update(updateData);
+					SceneRenderer::ScenePublish::NoteLightWritten(light.get());
 				});
-				waitFrames = 1;
 			}
 			displayInfo.pos = current.pos;
 		} else {
@@ -2428,11 +2486,12 @@ void LightEditor::UpdateSelectedLight(RE::TESObjectREFR* refr, RE::TESObjectLIGH
 	// Only non-LP lights apply TES-flag edits (mutating the base LIGH form + rebuilding the ref); LP flags
 	// go via JSON/reloadlp. Running this for LP lights would mutate the shared form and vanish the mesh.
 	if (!selected.isOther && !lpInfo.isLPLight && refr && tesFlags && current.tesFlags.underlying() != tesFlags->underlying()) {
-		GameThread::Write(GameWrite::kLightBaseFlags, [tesFlags, flags = static_cast<RE::TES_LIGHT_FLAGS>(current.tesFlags.underlying())] { *tesFlags = flags; });
+		WriteAndCount(GameWrite::kLightBaseFlags, [tesFlags, flags = static_cast<RE::TES_LIGHT_FLAGS>(current.tesFlags.underlying())] { *tesFlags = flags; });
 		RequestRefRefresh(refr);
 	}
 
 	UpdateEmittanceColor();
+	SendEdits();
 
 	const std::string unknown = T(TKEY("unknown"), "Unknown");
 	displayInfo.ownerEditorId = refr ? clib_util::editorID::get_editorID(refr) : unknown;
@@ -2450,43 +2509,81 @@ float LightEditor::GetLPRefScale() const
 	return (lpInfo.isLPLight && activeRefr && !lpFlagSet.contains("IgnoreScale")) ? activeRefr->GetScale() : 1.0f;
 }
 
-bool LightEditor::ApplyOverrides(RE::NiLight* niLight, LLFCommon::RuntimeLightDataExt* runtimeData) const
+void LightEditor::SendEdits() const
 {
-	// Hovered (not selected) light: blink its fade so it flashes in the combo list.
-	if (hoverFlashNiLight && niLight == hoverFlashNiLight.get() && niLight != activeNiLight.get()) {
-		runtimeData->fade = hoverFlashVisible ? hoverFlashOriginalFade : 0.f;
-		return true;
-	}
-
-	if (niLight != activeNiLight.get())
-		return false;
-
 	// current.data holds the raw authored (JSON) values. Light Placer bakes the owner-reference scale into
 	// fade/radius/size when it packs a bulb (GetScaledFade/Radius/Size), so mirror that here or the selected
 	// bulb's preview diverges from the unselected/in-game render. Cutoff is never scaled.
 	const float scale = GetLPRefScale();
-
-	runtimeData->lighFormId = current.data.lighFormId;
+	auto values = current.data;
 	// Use the emittance source's live color while one drives this bulb (see UpdateEmittanceColor), else the editor color.
-	runtimeData->diffuse = emittanceColorActive ? emittanceColor : current.data.diffuse;
-	runtimeData->fade = current.data.fade * scale;
-	runtimeData->cutoffOverride = current.data.cutoffOverride;
-	runtimeData->size = current.data.size * scale;
+	if (emittanceColorActive)
+		values.diffuse = emittanceColor;
+	values.fade *= scale;
+	values.size *= scale;
+	values.radius *= scale;
+	GameThread::Write(GameWrite::kLightEdits, [light = activeNiLight, values] {
+		auto& overrides = MainOverrides();
+		overrides.edited = light;
+		overrides.values = values;
+	});
+}
 
-	if (current.data.flags.any(LightLimitFix::LightFlags::InverseSquare)) {
-		runtimeData->flags.set(LightLimitFix::LightFlags::InverseSquare);
+void LightEditor::SendHoverFlash() const
+{
+	if (!hoverFlashNiLight)
+		return;
+	GameThread::Write(GameWrite::kLightHoverFlash, [light = hoverFlashNiLight, fade = hoverFlashVisible ? hoverFlashOriginalFade : 0.f] {
+		auto& overrides = MainOverrides();
+		overrides.flashed = light;
+		overrides.flashFade = fade;
+	});
+}
+
+void LightEditor::EndHoverFlash()
+{
+	if (!hoverFlashNiLight)
+		return;
+	WriteAndCount(GameWrite::kLightEndHoverFlash, [light = std::move(hoverFlashNiLight), fade = hoverFlashOriginalFade] {
+		MainOverrides().flashed.reset();
+		LLFCommon::RuntimeLightDataExt::Get(light.get())->fade = fade;
+		SceneRenderer::ScenePublish::NoteLightWritten(light.get());
+	});
+}
+
+bool LightEditor::ApplyOverrides(RE::NiLight* niLight)
+{
+	const auto& overrides = MainOverrides();
+	auto* runtimeData = LLFCommon::RuntimeLightDataExt::Get(niLight);
+
+	if (niLight == overrides.edited.get()) {
+		const auto& values = overrides.values;
+		runtimeData->lighFormId = values.lighFormId;
+		runtimeData->diffuse = values.diffuse;
+		runtimeData->fade = values.fade;
+		runtimeData->cutoffOverride = values.cutoffOverride;
+		runtimeData->size = values.size;
+
+		if (values.flags.any(LightLimitFix::LightFlags::InverseSquare)) {
+			runtimeData->flags.set(LightLimitFix::LightFlags::InverseSquare);
+		} else {
+			runtimeData->flags.reset(LightLimitFix::LightFlags::InverseSquare);
+			// Restore the authoritative radius: ProcessLight's IS branch writes a computed value into the shared
+			// runtimeData->radius that the non-IS branch only reads, so a stale inflated value would stick forever.
+			runtimeData->radius = values.radius;
+		}
+
+		if (values.flags.any(LightLimitFix::LightFlags::Linear))
+			runtimeData->flags.set(LightLimitFix::LightFlags::Linear);
+		else
+			runtimeData->flags.reset(LightLimitFix::LightFlags::Linear);
+	} else if (niLight == overrides.flashed.get()) {
+		// Hovered (not selected) light: blink its fade so it flashes in the combo list.
+		runtimeData->fade = overrides.flashFade;
 	} else {
-		runtimeData->flags.reset(LightLimitFix::LightFlags::InverseSquare);
-		// Restore the authoritative radius: ProcessLight's IS branch writes a computed value into the shared
-		// runtimeData->radius that the non-IS branch only reads, so a stale inflated value would stick forever.
-		runtimeData->radius = current.data.radius * scale;
+		return false;
 	}
-
-	if (current.data.flags.any(LightLimitFix::LightFlags::Linear))
-		runtimeData->flags.set(LightLimitFix::LightFlags::Linear);
-	else
-		runtimeData->flags.reset(LightLimitFix::LightFlags::Linear);
-
+	SceneRenderer::ScenePublish::NoteLightWritten(niLight);
 	return true;
 }
 
@@ -2495,80 +2592,67 @@ void LightEditor::RestoreOriginal()
 	if (!activeNiLight)
 		return;
 
-	auto* runtimeData = LLFCommon::RuntimeLightDataExt::Get(activeNiLight.get());
-	*runtimeData = original.data;  // CS's own per-light data, read by Light Limit Fix
 	// original.data is raw for LP bulbs (see RefreshLPJsonState); re-bake the owner-ref scale that Light Placer
-	// applies, symmetric with ApplyOverrides, so deselecting restores the live scaled state rather than the raw one.
+	// applies, symmetric with SendEdits, so deselecting restores the live scaled state rather than the raw one.
 	const float scale = GetLPRefScale();
-	runtimeData->fade = original.data.fade * scale;
-	runtimeData->size = original.data.size * scale;
-	runtimeData->radius = original.data.radius * scale;
+	auto values = original.data;
+	values.fade *= scale;
+	values.size *= scale;
+	values.radius *= scale;
+	WriteAndCount(GameWrite::kLightPutValuesBack, [light = activeNiLight, values] {
+		MainOverrides().edited.reset();
+		*LLFCommon::RuntimeLightDataExt::Get(light.get()) = values;
+		SceneRenderer::ScenePublish::NoteLightWritten(light.get());
+	});
 
 	if (activeIsRef && activeRefr) {
-		GameThread::Write(GameWrite::kLightPutReferenceBack, [handle = RE::ObjectRefHandle(activeRefr), pos = original.pos] {
+		WriteAndCount(GameWrite::kLightPutReferenceBack, [handle = RE::ObjectRefHandle(activeRefr), pos = original.pos] {
 			if (auto ref = handle.get())
 				ref->SetPosition(pos);
 		});
 	} else if (activeNiLight->parent) {
-		GameThread::Write(GameWrite::kLightPutLightBack, [parent = RE::NiPointer<RE::NiNode>(activeNiLight->parent), pos = original.pos] {
+		WriteAndCount(GameWrite::kLightPutLightBack, [parent = RE::NiPointer<RE::NiNode>(activeNiLight->parent), light = activeNiLight, pos = original.pos] {
 			parent->local.translate = pos;
 			RE::NiUpdateData updateData;
 			parent->Update(updateData);
+			SceneRenderer::ScenePublish::NoteLightWritten(light.get());
 		});
 	}
 
 	// Mirror the non-LP gate in UpdateSelectedLight: only non-LP lights ever mutated the base form's
 	// flags, so only they need the revert + rebuild here.
 	if (!lpInfo.isLPLight && activeLigh && activeRefr && current.tesFlags.underlying() != original.tesFlags.underlying()) {
-		GameThread::Write(GameWrite::kLightRestoreBaseFlags, [ligh = activeLigh, flags = static_cast<RE::TES_LIGHT_FLAGS>(original.tesFlags.underlying())] { ligh->data.flags = flags; });
+		WriteAndCount(GameWrite::kLightRestoreBaseFlags, [ligh = activeLigh, flags = static_cast<RE::TES_LIGHT_FLAGS>(original.tesFlags.underlying())] { ligh->data.flags = flags; });
 		RequestRefRefresh(activeRefr);
 	}
 
 	if (auto* shadowLight = AsShadowLight(activeBsLight.get()))
-		GameThread::Write(GameWrite::kLightRestoreShadowBias, [light = RE::NiPointer<RE::BSLight>(shadowLight), bias = originalShadowDepthBias] {
+		WriteAndCount(GameWrite::kLightRestoreShadowBias, [light = RE::NiPointer<RE::BSLight>(shadowLight), bias = originalShadowDepthBias] {
 			static_cast<RE::BSShadowLight*>(light.get())->GetRuntimeData().shadowBiasScale = bias;
 		});
 
-	activeNiLight.reset();
-	activeBsLight.reset();
+	Snapshot::Retire::Release(std::move(activeNiLight));
+	Snapshot::Retire::Release(std::move(activeBsLight));
 	activeRefr = nullptr;
 	activeLigh = nullptr;
 	activeIsRef = false;
 	activeEmittanceSource = nullptr;
 	emittanceColorActive = false;
+	current = original;
 }
 
 void LightEditor::RequestRefRefresh(RE::TESObjectREFR* refr)
 {
 	if (!refr)
 		return;
-	// Flush a still-pending refresh on a different reference so it doesn't stay disabled.
-	if (pendingRefreshFrames > 0 && pendingRefreshRefr.get().get() != refr)
-		GameThread::Write(GameWrite::kLightEnableReference, [handle = pendingRefreshRefr] {
-			if (auto prev = handle.get())
-				prev->Enable(false);
-		});
-	GameThread::Write(GameWrite::kLightDisableReference, [handle = RE::ObjectRefHandle(refr)] {
-		if (auto ref = handle.get())
+	WriteAndCount(GameWrite::kLightDisableReference, [handle = RE::ObjectRefHandle(refr)] {
+		if (auto ref = handle.get()) {
 			ref->Disable();
+			EnableOnceGone(handle);
+		}
 	});
-	pendingRefreshRefr = RE::ObjectRefHandle(refr);
-	pendingRefreshFrames = kRefreshEnableDelay;
-	// Hold off resampling until after the deferred Enable so we don't read a mid-rebuild reference.
-	waitFrames = std::max(waitFrames, kRefreshEnableDelay + 1);
-}
-
-void LightEditor::UpdateRefRefresh()
-{
-	if (pendingRefreshFrames <= 0)
-		return;
-	if (--pendingRefreshFrames == 0) {
-		GameThread::Write(GameWrite::kLightEnableReference, [handle = pendingRefreshRefr] {
-			if (auto refr = handle.get())
-				refr->Enable(false);
-		});
-		pendingRefreshRefr = {};
-	}
+	// The rebuilt light reaches the scene's lists some frames after the reference is enabled.
+	waitFrames = std::max(waitFrames, 4);
 }
 
 LightEditor::LPLightInfo LightEditor::ParseLPLightName(const std::string& name)

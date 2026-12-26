@@ -405,7 +405,6 @@ LightLimitFix::LightData LightLimitFix::ProcessLight(RE::BSLight* bsLight, RE::N
 	}
 
 	const auto& editorRef = EditorWindow::GetSingleton()->lightEditor;
-	editorRef.ApplyOverrides(niLight, runtimeData);
 
 	LightData light{};
 	light.lightFlags = runtimeData->flags;
@@ -506,14 +505,16 @@ void LightLimitFix::ReadLights(RE::ShadowSceneNode* a_node, std::vector<Captured
 			return;
 		auto& light = a_out.emplace_back();
 		light.light = bsLight;
+		// The record holds the engine's values, not the light editor's.
+		const bool edited = LightEditor::ApplyOverrides(niLight);
 		if (published) {
 			const PublishedLightValues values{ { record.diffuse[0], record.diffuse[1], record.diffuse[2] }, record.radius, record.fade };
-			light.data = ProcessLight(bsLight, niLight, &values);
+			light.data = ProcessLight(bsLight, niLight, edited ? nullptr : &values);
 			light.position = { record.position[0], record.position[1], record.position[2] };
 			// The LOD dimmer is the main thread's (BSLight::CullAndFade, once a drawn frame), read here on it.
 			light.lodDimmer = bsLight->lodDimmer;
-			// An inverse-square light's radius is the one ProcessLight computes and stores in the NiLight; the record holds the engine's.
-			light.lightRadius = light.data.lightFlags.any(LightFlags::InverseSquare) && bsLight->pointLight ? light.data.radius : record.radius;
+			// Not the record's: ProcessLight computes an inverse-square light's radius.
+			light.lightRadius = light.data.radius;
 			light.clock = static_cast<std::uint8_t>(Simulation::Publication::Clock::Lane);
 		} else {
 			light.data = ProcessLight(bsLight, niLight);
@@ -541,7 +542,7 @@ void LightLimitFix::ReadLights(RE::ShadowSceneNode* a_node, std::vector<Captured
 				for (const RE::NiAVObject* parent = niLight->parent; parent && !playerAttached; parent = parent->parent)
 					playerAttached = parent == playerRoots[0] || parent == playerRoots[1];
 			if (!playerAttached)
-				ReadContactLight(light, *bsLight, *niLight, published ? record.fade : LLFCommon::RuntimeLightDataExt::Get(niLight)->fade);
+				ReadContactLight(light, *bsLight, *niLight, published && !edited ? record.fade : LLFCommon::RuntimeLightDataExt::Get(niLight)->fade);
 		}
 		light.global = IsGlobalLight(bsLight);
 		if (!light.global) {

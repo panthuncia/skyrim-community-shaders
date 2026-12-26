@@ -35,12 +35,10 @@ struct LightEditor : ExternalTool
 	void ResetOverrides();
 
 	/**
-	 * @brief Apply editor overrides to a specific light during rendering.
-	 * @param niLight     The NiLight scene node to potentially override.
-	 * @param runtimeData The runtime light data extension to modify.
-	 * @return True if the light should be rendered, false if it should be suppressed.
+	 * @brief Main thread: writes the edits of the selected light, or the blink of the hovered one, over niLight's own values.
+	 * @return Whether niLight has any.
 	 */
-	bool ApplyOverrides(RE::NiLight* niLight, LLFCommon::RuntimeLightDataExt* runtimeData) const;
+	static bool ApplyOverrides(RE::NiLight* niLight);
 
 	const char* GetTargetName() const override { return "Light Placer"; }
 	std::string DescribeChanges() const override { return selected.name; }
@@ -76,7 +74,8 @@ private:
 
 		bool operator==(const LightInfo& other) const noexcept
 		{
-			return id == other.id && index == other.index;
+			// A light without an owner has no id: its address tells it from the others.
+			return id == other.id && index == other.index && (id != 0 || ptr == other.ptr);
 		}
 	};
 
@@ -199,19 +198,13 @@ private:
 	// External-emittance color preview (CS-driven, selected bulb only): the game only drives emittance
 	// color for refs in the cell's emittance maps, so we track the source region's live color ourselves.
 	RE::TESForm* activeEmittanceSource = nullptr;
-	bool emittanceColorActive = false;  // gates ApplyOverrides to the emittance color below
+	bool emittanceColorActive = false;  // SendEdits sends the emittance color below
 	RE::NiColor emittanceColor{};
 
 	// Emittance state at selection time, so Reset reverts a changed source (it lives outside LightSettings).
 	RE::TESForm* originalEmittanceSource = nullptr;
 	std::string originalExternalEmittanceEdid;
 	bool originalUseExternalEmittance = false;
-
-	// Deferred 3D rebuild after a light-flag edit: the engine's async despawn/respawn can complete out of
-	// order if issued back-to-back, so Disable now and Enable a few frames later (coalescing repeat edits).
-	RE::ObjectRefHandle pendingRefreshRefr;
-	int32_t pendingRefreshFrames = 0;
-	static constexpr int32_t kRefreshEnableDelay = 3;
 
 	float shadowDepthBias = 0.0f;
 	float originalShadowDepthBias = 0.0f;
@@ -246,10 +239,14 @@ private:
 	void RestoreOriginal();
 	/** @brief Writes shadowDepthBias to the active shadow light's runtime data. */
 	void ApplyShadowDepthBias();
-	/** @brief Disables refr now and schedules its Enable kRefreshEnableDelay frames later to force a light-flag rebuild. */
+	/** @brief Disables refr, and enables it once its 3D is gone, so that its light is made again with the base form's new flags. */
 	void RequestRefRefresh(RE::TESObjectREFR* refr);
-	/** @brief Counts down a pending refresh and fires the deferred Enable; call once per frame before any early-out. */
-	void UpdateRefRefresh();
+	/** @brief Hands the selected light's values to the main thread, which keeps writing them (ApplyOverrides). */
+	void SendEdits() const;
+	/** @brief Hands the hovered light's blink to the main thread. */
+	void SendHoverFlash() const;
+	/** @brief Stops the hovered light's blink and gives it its fade back. */
+	void EndHoverFlash();
 
 	/** @brief Builds the cached LIGH form list on first use. */
 	static void EnsureLighFormListBuilt();
