@@ -135,8 +135,9 @@ namespace RenderGraph::Frame
 			std::uint64_t renewed = 0;  // the renew count of the last version asked for
 			// The first version is made again on the lane at the first evaluation, so it is born as the declaration says.
 			bool bornPending = false;
-			// For Written. The bound version a submitted run wrote (NoteWritten), compared with the bound one.
-			const void* writtenVersion = nullptr;
+			// For Written. The version a submitted run wrote (NoteWritten), compared with the bound one. Weak, since a later version may
+			// be made at a freed one's address.
+			std::weak_ptr<const void> writtenVersion;
 		};
 
 		struct BufferDeclaration
@@ -146,10 +147,10 @@ namespace RenderGraph::Frame
 			BufferDescFn desc;
 			D3D11_BUFFER_DESC shape{};  // the first description: only ByteWidth may change
 			std::shared_ptr<GraphResources::StructuredBuffer> twin;
-			std::uint32_t asked = 0;               // the element count of the last version asked for
-			bool zero = false;                     // born Zero: every version is uploaded as zeros on the lane
-			bool bornPending = false;              // the first version is made again on the lane at the first evaluation
-			const void* writtenVersion = nullptr;  // for Written, as a texture's
+			std::uint32_t asked = 0;                   // the element count of the last version asked for
+			bool zero = false;                         // born Zero: every version is uploaded as zeros on the lane
+			bool bornPending = false;                  // the first version is made again on the lane at the first evaluation
+			std::weak_ptr<const void> writtenVersion;  // for Written, as a texture's
 		};
 
 		struct ClientDeclaration
@@ -894,7 +895,7 @@ namespace RenderGraph::Frame
 	bool AdoptedRevision::WrittenOf(const Detail::TextureDeclaration* a_texture) const
 	{
 		const void* version = VersionOf(a_texture);
-		return version && a_texture->writtenVersion == version;
+		return version && a_texture->writtenVersion.lock().get() == version;
 	}
 
 	std::uint32_t AdoptedRevision::Elements(const DeclaredBuffer& a_buffer) const
@@ -910,19 +911,19 @@ namespace RenderGraph::Frame
 	bool AdoptedRevision::Written(const DeclaredBuffer& a_buffer) const
 	{
 		const void* version = Version(a_buffer);
-		return version && a_buffer.Declaration()->writtenVersion == version;
+		return version && a_buffer.Declaration()->writtenVersion.lock().get() == version;
 	}
 
 	void Detail::NoteWritten(TextureDeclaration* a_texture, const void* a_version)
 	{
 		if (a_texture && a_version && a_texture->twin && a_texture->twin->Graph().get() == a_version)
-			a_texture->writtenVersion = a_version;
+			a_texture->writtenVersion = a_texture->twin->Graph();
 	}
 
 	void NoteWritten(const DeclaredBuffer& a_buffer, const void* a_version)
 	{
 		if (a_buffer && a_version && a_buffer->Graph().get() == a_version)
-			a_buffer.Declaration()->writtenVersion = a_version;
+			a_buffer.Declaration()->writtenVersion = a_buffer->Graph();
 	}
 
 	namespace Declarations
