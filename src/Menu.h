@@ -234,11 +234,11 @@ public:
 	bool settingToggleKey = false;
 	bool settingSkipCompilationKey = false;
 	bool settingOverlayToggleKey = false;
-	bool settingCSEditorToggleKey = false;   // CS Editor toggle key
-	bool settingScreenshotKey = false;       // Screenshot capture key
-	bool settingEffects11ToggleKey = false;  // Effects 11 toggle key
-	bool settingEffects11EditorKey = false;  // Effects 11 editor key
-	bool settingDclfCaptureKey = false;      // diagnostic capture key
+	bool settingCSEditorToggleKey = false;     // CS Editor toggle key
+	bool settingScreenshotKey = false;         // Screenshot capture key
+	bool settingEffects11ToggleKey = false;    // Effects 11 toggle key
+	bool settingEffects11EditorKey = false;    // Effects 11 editor key
+	bool settingDiagnosticCaptureKey = false;  // diagnostic capture key
 
 	// Deferred reload systems (public for SettingsTabRenderer access)
 	bool pendingCursorReload = false;
@@ -475,7 +475,7 @@ public:
 		std::vector<InputCombo> ScreenshotKey = { InputCombo::Keyboard(VK_SNAPSHOT) };                                       // Screenshot capture key
 		std::vector<InputCombo> Effects11ToggleKey = { InputCombo::Keyboard(VK_SHIFT), InputCombo::Keyboard(VK_MULTIPLY) };  // Effects 11 toggle key
 		std::vector<InputCombo> Effects11EditorKey = { InputCombo::Keyboard(VK_SHIFT), InputCombo::Keyboard(VK_RETURN) };    // Effects 11 editor key
-		std::vector<InputCombo> DclfCaptureKey = { InputCombo::Keyboard(VK_SHIFT), InputCombo::Keyboard(VK_F10) };           // diagnostic capture key
+		std::vector<InputCombo> DiagnosticCaptureKey = { InputCombo::Keyboard(VK_SHIFT), InputCombo::Keyboard(VK_F10) };     // diagnostic capture key
 		bool FirstTimeSetupCompleted = false;                                                                                // Track if first-time setup has been completed
 		bool SkipClearCacheConfirmation = false;                                                                             // Skip confirmation dialog when clearing shader cache
 		bool ShowPerformanceOverlay = false;                                                                                 // Performance overlay window shown

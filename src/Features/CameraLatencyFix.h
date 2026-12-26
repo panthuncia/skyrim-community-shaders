@@ -28,9 +28,9 @@ struct CameraLatencyFix : Feature
 
 	virtual std::pair<std::string, std::vector<std::string>> GetFeatureSummary() override
 	{
-		return { T("feature.camera_latency_fix.description", "Shows mouse and gamepad look sooner. Reads input earlier in each game update and, with the native renderer, turns each rendered frame by the look input the game has not shown yet."),
+		return { T("feature.camera_latency_fix.description", "Shows mouse and gamepad look sooner. Reads input earlier in each game update and turns each rendered frame by the look input the game has not shown yet."),
 			{ T("feature.camera_latency_fix.key_feature_1", "Early input poll: one game update less look latency in every mode"),
-				T("feature.camera_latency_fix.key_feature_2", "Late look: the view follows the mouse at the render rate (native renderer)"),
+				T("feature.camera_latency_fix.key_feature_2", "Late look: the view follows the mouse at the render rate"),
 				T("feature.camera_latency_fix.key_feature_3", "Third-person camera turning free of the character, for True Directional Movement") } };
 	}
 

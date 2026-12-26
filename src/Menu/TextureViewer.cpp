@@ -340,10 +340,8 @@ namespace TextureViewer
 		static ImGuiTextFilter filter;
 		static View view;
 
-		if (!s_state) {
-			ImGui::TextDisabled("%s", T(TKEY("native_only"), "Needs the native renderer."));
+		if (!s_state)
 			return;
-		}
 		const auto twins = GraphResources::LiveTextures();
 		if (ImGui::BeginCombo(T(TKEY("texture"), "Texture"), selected.empty() ? T(TKEY("none"), "None") : selected.c_str(), ImGuiComboFlags_HeightLargest)) {
 			filter.Draw(T(TKEY("filter"), "Filter"));

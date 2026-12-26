@@ -799,7 +799,7 @@ void DrawcallLimitFix::DrawSettings()
 			RenderGraphMemory::OpenWindow();
 		if (auto _tt = Util::HoverTooltipWrapper())
 			ImGui::TextUnformatted(T("feature.dclf.tools.vram_tooltip",
-				"Opens VRAM attribution: every D3D11 resource and render graph resource (DCLF's tables, pools and targets among them) "
+				"Opens VRAM attribution: every render graph resource (DCLF's tables, pools and targets among them) "
 				"with its owner and the size of its allocation, reconciled against the driver's heap usage."));
 	};
 	// The capture to send back comes first, because a problem report needs it.
