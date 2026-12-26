@@ -1,4 +1,4 @@
-// Engine events that change fade roots: placement snaps and fadeAmount writes. Each feeds a key-only engine channel.
+// Engine events that change fade roots: placement snaps, and fadeAmount and LOD type writes. Each feeds a key-only engine channel.
 
 #include "Features/DrawcallLimitFix/Features/Fades/FadesInternal.h"
 
@@ -99,9 +99,38 @@ namespace DCLF::Features::Fades
 			ChangeOrder::Push(
 				[&] {
 					if (root->AsFadeNode())
-						Extensions::PushNodeUpdate(root, Api::kNodeFieldFadeAmount);
+						Extensions::PushNodeUpdate(root, Api::kNodeFieldFadeAmount | SceneCapture::NodeRecord::kFadeType);
 				},
 				[&] { fadeAmountEvents.Push(a_key); });
+		}
+
+		/**
+		 * @brief A LOD type stored on a node already placed. A disable with a fade sets type 9, whose divisor puts the node past any fade
+		 * distance, and the engine removes the reference's 3D once currentFade reaches 0.
+		 */
+		void NoteFadeType(const RE::NiAVObject* a_node)
+		{
+			if (a_node)
+				PushFadeAmount(a_node);
+		}
+
+		void OnFadeLodType(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
+		{
+			NoteFadeType(SceneWriter::Arg<RE::NiAVObject*>(a_event, 0));
+		}
+
+		// Papyrus Disable and Enable, which store the type inline.
+		void OnReferenceFade(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
+		{
+			if (auto* reference = SceneWriter::Arg<RE::TESObjectREFR*>(a_event, 0))
+				NoteFadeType(reference->Get3D());
+		}
+
+		// The console's.
+		void OnFadeCommand(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
+		{
+			if (auto* reference = SceneWriter::Arg<RE::TESObjectREFR*>(a_event, 2))
+				NoteFadeType(reference->Get3D());
 		}
 	}
 
@@ -149,6 +178,11 @@ namespace DCLF::Features::Fades
 		// The entry ownership will not install without NoteRootStatesInstalled.
 		SceneWriter::FollowCall(SWF_HOOK_FADE_SNAP, &OnFadeSnap, SWF_PHASE_POST);
 		SceneWriter::Follow(SWF_EVENT_WRITTEN, &OnFadeWritten);
+		SceneWriter::FollowCall(SWF_HOOK_FADE_SET_LOD_TYPE, &OnFadeLodType, SWF_PHASE_POST);
+		SceneWriter::FollowCall(SWF_HOOK_REFERENCE_DISABLE, &OnReferenceFade, SWF_PHASE_POST);
+		SceneWriter::FollowCall(SWF_HOOK_REFERENCE_ENABLE, &OnReferenceFade, SWF_PHASE_POST);
+		SceneWriter::FollowCall(SWF_HOOK_DISABLE_COMMAND, &OnFadeCommand, SWF_PHASE_POST);
+		SceneWriter::FollowCall(SWF_HOOK_ENABLE_COMMAND, &OnFadeCommand, SWF_PHASE_POST);
 		Extensions::NoteRootStatesInstalled();
 	}
 }
