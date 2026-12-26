@@ -157,7 +157,7 @@ does both). Every header resource, latch or not, that a shader's headers declare
 `UNREAD` or `UNREAD_LATCH` entry: it costs no push block word, its handle is a constant 0, and DXC drops the declaration. A header
 resource missing from the list is a DXC error (`use of undeclared identifier 'OrgHandle_<name>'`), which stops the
 game, so check the shader with the defines its program really gets: its own, plus every loaded feature's define
-(`Util::GetCommonShaderDefines`). With all of them, ShadowSampling also includes Volumetric Shadows (t18) and IBL (t76, t77).
+(`State::GetCommonDefines`). With all of them, ShadowSampling also includes Volumetric Shadows (t18) and IBL (t76, t77).
 
 **The shared constant buffers.** `FrameBuffer` (b12), `SharedData` (b5), `FeatureData` (b6) and `Permutation` (b4) are
 declared with the `ORG_SHARED_*` macros (`Common/NamespacedCBuffer.hlsli`). A graph shader that defines `ORG_SHARED_CONSTANTS` before including

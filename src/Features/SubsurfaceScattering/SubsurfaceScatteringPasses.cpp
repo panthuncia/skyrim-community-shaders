@@ -97,8 +97,8 @@ namespace
 	};
 
 	/**
-	* @brief Render thread, at setup. The defines every D3D11 build gets. They read State, so they are resolved here and not on
-	* the programs lane. A program's own defines come first, as ComputeProgram::Load orders them, so the shader store hits.
+	* @brief Render thread, at setup. The mark that a program takes the common defines at each build. They come after its own there, as
+	* for every other program, so the shader store hits.
 	*/
 	Defines ResolveCommonDefines()
 	{

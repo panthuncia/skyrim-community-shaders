@@ -77,8 +77,8 @@ namespace
 	using Defines = std::vector<std::pair<std::wstring, std::wstring>>;
 
 	/**
-	* @brief Render thread, at setup. Every sample count's defines, SAMPLE_COUNT's value set per build. The common defines read
-	* State, so they are resolved here and not on the programs lane.
+	* @brief Render thread, at setup. Every sample count's defines, SAMPLE_COUNT's value set per build. They
+	* are marked to take the common defines at each build.
 	*/
 	Defines ResolveDefines()
 	{

@@ -284,11 +284,15 @@ void State::Setup()
 	globals::features::truePBR.SetupResources();
 	SetupResources();
 
+	// The programs' builds read them.
+	PublishCommonDefines();
 	// The render graph starts before features create resources, since they make theirs through it.
 	RenderGraphRuntime::Get().Initialize();
-	// Effects11's preset decides CS's common defines (Effects11::SetupPreset), which the programs set up from here on resolve.
-	if (auto& effects11 = globals::features::effects11; effects11.loaded)
+	// Effects11's preset decides CS's common defines (Effects11::SetupPreset), which the programs set up from here on compile with.
+	if (auto& effects11 = globals::features::effects11; effects11.loaded) {
 		effects11.SetupPreset();
+		PublishCommonDefines();
+	}
 	// The engine's targets move to ORG, then the engine subsystems that use them set up, before any feature reads them.
 	RenderGraph::Engine::Setup();
 
@@ -1195,6 +1199,34 @@ void State::PublishShaderDefines()
 	shaderDefinesHistory.push_back(shaderDefines);
 	shaderDefinesRevision = shaderDefinesHistory.size();
 	logger::info("Shader Defines compiled: {} (revision {})", compiled, shaderDefinesRevision);
+	JoinCommonDefines();
+}
+
+void State::PublishCommonDefines()
+{
+	std::vector<std::pair<std::string, std::string>> defines;
+	for (auto* feature : Feature::GetFeatureList())
+		if (feature->loaded)
+			for (const auto& [name, value] : feature->GetCommonShaderDefines())
+				defines.emplace_back(name, value);
+	std::scoped_lock lock(shaderDefinesMutex);
+	featureCommonDefines = std::move(defines);
+	JoinCommonDefines();
+}
+
+void State::JoinCommonDefines()
+{
+	auto defines = *shaderDefines;
+	for (const auto& define : featureCommonDefines)
+		if (std::ranges::none_of(defines, [&](const auto& a_define) { return a_define.first == define.first; }))
+			defines.push_back(define);
+	if (defines == *commonDefines)
+		return;
+	std::string names;
+	for (const auto& [name, value] : defines)
+		names += (names.empty() ? "" : ";") + name + (value.empty() ? "" : "=" + value);
+	logger::info("Graph programs' common defines: {}", names);
+	commonDefines = std::make_shared<const std::vector<std::pair<std::string, std::string>>>(std::move(defines));
 }
 
 std::string State::GetDefinesString()
@@ -1207,6 +1239,12 @@ std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> State::G
 {
 	std::scoped_lock lock(shaderDefinesMutex);
 	return shaderDefines;
+}
+
+std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> State::GetCommonDefines()
+{
+	std::scoped_lock lock(shaderDefinesMutex);
+	return commonDefines;
 }
 
 std::uint64_t State::GetDefinesRevision()

@@ -164,8 +164,8 @@ namespace
 	using DefineTable = std::map<std::uint32_t, Defines>;
 
 	/**
-	* @brief Render thread, at setup. Every step's defines for every resolution mode and define option, with the common
-	* defines. Those read State, so they are resolved here and not on the programs lane.
+	* @brief Render thread, at setup. Every step's defines for every resolution mode and define option, marked to
+	* take the common defines at each build.
 	*/
 	std::shared_ptr<const DefineTable> ResolveDefines()
 	{
