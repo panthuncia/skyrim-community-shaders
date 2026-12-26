@@ -30,26 +30,9 @@ namespace
 		static const auto s_proc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(::GetProcAddress(::LoadLibraryW(L"vulkan-1.dll"), "vkGetInstanceProcAddr"));
 		return s_proc;
 	}
-}
 
-namespace
-{
-	// ConfigureFrame's segments (their values) as the epochs they run as.
-	std::vector<std::uint32_t> EpochsOf(const std::vector<std::uint32_t>& a_segments)
-	{
-		std::vector<std::uint32_t> epochs;
-		epochs.reserve(a_segments.size());
-		for (const auto segment : a_segments)
-			epochs.push_back(RenderGraphRuntime::EpochOf(static_cast<RenderGraphRuntime::Segment>(segment)));
-		return epochs;
-	}
-
-}
-
-namespace
-{
 	// Written once the device is described. Shader compiles read it on any thread.
-	std::atomic<std::uint32_t> adoptedVendorId{ 0 };
+	std::atomic<std::uint32_t> describedVendorId{ 0 };
 
 	// The device's description for reports (Describe).
 	std::mutex describedDeviceMutex;
@@ -86,7 +69,7 @@ namespace
 
 std::uint32_t RenderGraphRuntime::VendorId()
 {
-	return adoptedVendorId.load(std::memory_order_relaxed);
+	return describedVendorId.load(std::memory_order_relaxed);
 }
 
 RenderGraphRuntime::DeviceDescription RenderGraphRuntime::Describe()
@@ -191,7 +174,7 @@ void RenderGraphRuntime::DescribeDevice(std::unique_ptr<Impl>& state)
 		// The vendor, for the shaders' workarounds (CS_GPU_AMD) and the reports, from BasicRHI's adapter description.
 		AdapterFeatureInfo adapter{};
 		if ((*state->device)->QueryFeatureInfo(&adapter.header) == rhi::Result::Ok) {
-			adoptedVendorId.store(adapter.vendorId, std::memory_order_relaxed);
+			describedVendorId.store(adapter.vendorId, std::memory_order_relaxed);
 			DeviceDescription description;
 			description.backend = "d3d12 (native)";
 			description.name = adapter.name;
@@ -208,7 +191,7 @@ void RenderGraphRuntime::DescribeDevice(std::unique_ptr<Impl>& state)
 				   LoaderProcAddr()(rhi::vulkan::get_instance(state->device->Get()), "vkGetPhysicalDeviceProperties"))) {
 		VkPhysicalDeviceProperties properties{};
 		getProperties(rhi::vulkan::get_physical_device(state->device->Get()), &properties);
-		adoptedVendorId.store(properties.vendorID, std::memory_order_relaxed);
+		describedVendorId.store(properties.vendorID, std::memory_order_relaxed);
 		DescribeVulkanDevice(properties, "vulkan (native)");
 		logger::info("[RenderGraph] Vulkan device: {} (vendor {:#06x}, device {:#06x}), Vulkan {}.{}.{}", properties.deviceName, properties.vendorID,
 			properties.deviceID, VK_API_VERSION_MAJOR(properties.apiVersion), VK_API_VERSION_MINOR(properties.apiVersion), VK_API_VERSION_PATCH(properties.apiVersion));
@@ -284,7 +267,7 @@ void RenderGraphRuntime::MakeGraphHost(std::unique_ptr<Impl>& state)
 		// Stale alias placements are rebuilt off the render thread by the build manager, like other rebuilds.
 		desc.reportStaleAliasPlacements = true;
 		// The segments in frame order, from DCLF's schedule.
-		desc.epochOrder = EpochsOf(frameConfig.epochOrder);
+		desc.epochOrder = frameConfig.epochOrder;
 		// The CS stages' epochs, where the frame reaches them (FrameAnchors.h).
 		FrameAnchors::AddToFrame(desc.epochOrder);
 		if (!desc.epochOrder.empty())
@@ -372,8 +355,8 @@ void RenderGraphRuntime::ConfigureAsyncEpochs(std::unique_ptr<Impl>& state)
 	try {
 		// The async epochs run in DCLF's frame order. Its revision-driven epochs need no live ticket: each submission carries
 		// its revision's recording.
-		std::vector<std::uint32_t> epochs = EpochsOf(frameConfig.epochOrder);
-		std::vector<std::uint32_t> revisionEpochs = EpochsOf(frameConfig.revisionEpochs);
+		std::vector<std::uint32_t> epochs = frameConfig.epochOrder;
+		std::vector<std::uint32_t> revisionEpochs = frameConfig.revisionEpochs;
 		// The frame anchors' epochs are live async epochs.
 		FrameAnchors::AddToFrame(epochs);
 		// The CS stages are revision-driven and recorded per description. Their entry barriers come from the ledgers at each submission.
@@ -492,8 +475,6 @@ RenderGraphRuntime::~RenderGraphRuntime()
 	// Static destruction at process exit: the driver may already be gone, so no Vulkan
 	// call is safe. Leak the graph state instead of tearing it down.
 	if (impl) {
-		if (impl->device && *impl->device)
-			rhi::vulkan::abandon_device(impl->device->Get());
 		(void)impl->host.release();
 		(void)impl.release();
 	}

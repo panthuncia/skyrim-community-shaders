@@ -147,7 +147,7 @@ public:
 	/** @brief The host's frame-wait timeline, signalled from the upload queue after per-frame copies. Null without an upload queue.
 	*  Its signal must be submitted before the present, which can block on the frame's GPU work (WaitBeforePresent). */
 	std::shared_ptr<rhi::TimelinePtr> FrameWaitTimeline() const;
-	/** @brief Retains the adopted BasicRHI wrapper for owned external bindings. */
+	/** @brief Retains the BasicRHI device for owned external bindings. */
 	std::shared_ptr<const void> DeviceOwner() const;
 
 	/** @brief Runs one graph epoch at the current point of the frame. Queue the frame's uploads in a_beforePrepare.
@@ -402,13 +402,10 @@ private:
 	std::unique_ptr<Impl> impl;
 	std::string gpuTimingSummary;
 	EpochCpuTotals epochTotals;
-	std::uint64_t buildPoints = 0;                  // BuildIfRequested's calls
-	std::uint64_t buildPointsAtSeal = 0;            // buildPoints at the last SealPresented
 	std::uint64_t pipelineGenerationPublished = 0;  // the registry's newest generation its Service published. Render thread
 	std::uint64_t pipelineGenerationRaised = 0;     // the last ShaderGeneration that ServicePipelineReload wrote. Render thread
 	double reloadProgressLoggedAt = 0.0;            // the running reload's age at its last progress line. Render thread
 	std::uint64_t definesRevisionSeen = 0;          // State's defines revision at ServicePipelineReload's last call. Render thread
-	bool attempted = false;
-	FrameConfig frameConfig;  // ConfigureFrame's (frameConfigured)
+	FrameConfig frameConfig;                        // ConfigureFrame's (frameConfigured)
 	bool frameConfigured = false;
 };

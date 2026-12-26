@@ -286,10 +286,7 @@ void RenderGraphRuntime::SealPresented()
 	// The build point for frames DCLF does not run. Render owner only, since a loading screen's thread presents too.
 	// DCLF's finished builds are staged here like at any poll. They attach with a snapshot at a Begin.
 	if (impl && impl->builds && IsActive() && FrameAnchors::IsRenderOwner()) {
-		if (buildPoints == buildPointsAtSeal)
-			++buildPoints;
 		(void)GuardedBuild([&] { return impl->builds->Poll("frame end"); });
-		buildPointsAtSeal = buildPoints;
 		impl->builds->NoteFrameEnd();
 	}
 }
