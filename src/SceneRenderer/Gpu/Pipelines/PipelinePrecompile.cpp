@@ -450,7 +450,10 @@ namespace SceneRenderer
 					const auto view = Extensions::ForwardKeyView(key.flags);
 					const auto family = PrecompileForwardFamilyOf(key.flags);
 					const bool sourced = family == Api::DrawFamily::Count ? input.lighting != nullptr : impl->drawFamilySource[static_cast<std::size_t>(family)].load(std::memory_order_relaxed) != nullptr;
-					if (view == Api::kNoViewSet || !sourced || !input.frontCCW || frontCCW != *input.frontCCW) {
+					// A view with a second colour target draws into the main pass's first two (the first person), so their formats are known.
+					// A line of another session's, with HDR on or off, must not prime the view.
+					const bool mainColours = lineTargets.colour2 == DXGI_FORMAT_UNKNOWN || (lineTargets.colour == Targets().colors[0] && lineTargets.colour2 == Targets().colors[1]);
+					if (view == Api::kNoViewSet || !sourced || !mainColours || !input.frontCCW || frontCCW != *input.frontCCW) {
 						++job->otherTargets;
 						continue;
 					}
