@@ -102,6 +102,8 @@ namespace DCLF::Features::TreeWind
 	std::shared_ptr<const std::vector<std::uint32_t>> StillListings();
 	/** @brief Render thread, in a commit after the scene's. */
 	Wind WindOf(const Api::CommitContext& a_commit);
+	/** @brief The tree clock inputs as the ticket being read took them (FrameGlobals::Current), zero before install. */
+	TreeWindFrame TicketWindFrame();
 	/** @brief SceneOf, sharing ownership. */
 	std::shared_ptr<TreeWindScene> SharedSceneOf(const Draws::SceneBuffers& a_scene);
 }

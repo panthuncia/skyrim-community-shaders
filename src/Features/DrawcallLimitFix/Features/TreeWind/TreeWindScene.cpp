@@ -97,11 +97,10 @@ namespace DCLF::Features::TreeWind
 		*/
 		TreeWindFrame SampleTreeWindFrame(TreeWindScene& a_scene)
 		{
-			TreeWindFrame frame;
+			TreeWindFrame frame = TicketWindFrame();
 			if (!frameSlot)
 				return frame;
 			const auto& globals = FrameGlobals::Current();
-			std::memcpy(&frame, &globals.features[frameSlot.first], sizeof(frame));
 			// The trees' fade and clock range by distance from the drawn eye, not the game camera's position the frame
 			// globals hold. Late look's third-person orbit moves the eye, and the trees would sway with the game camera instead.
 			const auto eye = Snapshot::FrameCamera::DrawnEye();
@@ -282,6 +281,14 @@ namespace DCLF::Features::TreeWind
 				a_select.buffer = &scene->WindReadBuffer(render);
 			}
 		}
+	}
+
+	TreeWindFrame TicketWindFrame()
+	{
+		TreeWindFrame frame;
+		if (frameSlot)
+			std::memcpy(&frame, &FrameGlobals::Current().features[frameSlot.first], sizeof(frame));
+		return frame;
 	}
 
 	TreeWindScene* SceneOf(const Draws::SceneBuffers& a_scene)
