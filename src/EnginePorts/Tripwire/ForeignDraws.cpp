@@ -333,7 +333,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			const int known = s_enabled.load(std::memory_order_acquire);
 			if (known >= 0)
 				return known == 1;
-			if (!EngineContextInstalled() && !Native::Active())
+			if (!EngineDevice() && !Native::Active())
 				return false;
 			const bool on = !Switches::Off("CS_FOREIGN_DRAWS") && Side();
 			s_enabled.store(on ? 1 : 0, std::memory_order_release);

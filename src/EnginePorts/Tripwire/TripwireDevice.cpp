@@ -1,38 +1,16 @@
 // The tripwire's device and swap chain handles: the methods CS and the engine call on them.
 
-#include "EnginePorts/Buffers/EngineBuffers.h"
+#include "EnginePorts/Pipeline/StateConversion.h"
 #include "EnginePorts/Tripwire/EngineDevice.h"
 #include "EnginePorts/Tripwire/PluginGaps.h"
 #include "EnginePorts/Tripwire/TripwireHandles.h"
 #include "EnginePorts/Tripwire/TripwireInternal.h"
-#include "Snapshot/EngineReads.h"
-
-#include <d3d11_4.h>
-#include <dxgi1_6.h>
-
-#include "EnginePorts/Pipeline/StateConversion.h"
-#include "Globals.h"
 #include "RenderGraph/Backend.h"
-#include "RenderGraph/Fatal.h"
-#include "RenderGraph/Native/Native.h"
-#include "Utils/D3D.h"
-#include "Utils/Switches.h"
-
-#include "RenderGraph/Frame/BoundaryCheck.h"
-#include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/PluginPresents.h"
-#include "RenderGraph/RenderGraphRuntime.h"
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
-#include <condition_variable>
-#include <cstdlib>
-#include <cstring>
 #include <mutex>
-#include <thread>
-#include <unordered_map>
 #include <unordered_set>
 
 namespace RenderGraph::Engine::Tripwire
