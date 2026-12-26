@@ -77,16 +77,6 @@ namespace DCLF::Features::Shadows::Native
 		bool reused = false;  // native's render side: the slice keeps an earlier frame's draw (ReuseSun), so it is neither cleared nor drawn
 	};
 
-	/** @brief What the light's last draw leaves for the world's later passes: SetCameraData's inputs, the accumulator and render mode. */
-	struct LeftState
-	{
-		RE::NiPoint3 eye;
-		std::array<float, 3> dir{}, up{}, right{};
-		RE::NiFrustum frustum;
-		const RE::BSShaderAccumulator* accumulator = nullptr;  // written into the current accumulator global, never read
-		std::uint32_t mode = 0;
-	};
-
 	/** @brief A kept shadow light, as values. */
 	struct ShadowLight
 	{
@@ -111,10 +101,9 @@ namespace DCLF::Features::Shadows::Native
 		std::vector<MapValues> descriptors;  // shadowmapDescriptors, in order
 		// focusShadowmapDescriptors, one per focus target, while the light draws focus shadows. The masks project with their transforms.
 		std::vector<MapValues> focus;
-		// The shadow maps: what the light lacks for them (null for nothing), its draws and the state they leave.
+		// The shadow maps: what the light lacks for them (null for nothing), and its draws.
 		const char* missing = nullptr;
 		std::vector<MapDraw> draws;
-		LeftState left;
 		const RE::BSLensFlareRenderData* lensFlare = nullptr;  // set when the light has a lens flare and lens flares are on
 		// Native's game half, for the render side's pick (PickLights): the light's index in activeShadowLights, and a frustum
 		// light's camera, which the drawn camera's frustum is tested against.

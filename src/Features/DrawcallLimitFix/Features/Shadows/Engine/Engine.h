@@ -33,7 +33,7 @@ namespace DCLF::Features::Shadows::Engine
 	/**
 	 * @brief The thread that selects the casters, once DCLF listed their views: a_light's Render bookkeeping (each descriptor's target,
 	 * slice and light transform, its scene accumulate array let go). Returns the light's values with what its draws need: their views and
-	 * slice clears, and the state its last draw leaves. a_index advances as its Render would.
+	 * slice clears. a_index advances as its Render would.
 	 */
 	Native::ShadowLight PrepareLightMaps(RE::BSShadowLight& a_light, std::uint32_t& a_index);
 	/**
