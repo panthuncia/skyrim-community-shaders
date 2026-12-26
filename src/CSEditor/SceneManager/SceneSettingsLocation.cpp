@@ -9,7 +9,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <set>
+#include <tuple>
 
 using namespace SceneSettingsInternal;
 using namespace SceneSettingsLocationTargets;
@@ -110,7 +112,14 @@ void SceneSettingsManager::CaptureLocation(ContextBlock& a_block)
 	a_block.cellId = cell->GetFormID();
 	a_block.worldspaceId = worldspace ? worldspace->GetFormID() : 0;
 	a_block.regionId = GetActiveRegionId(cell);
-	a_block.locationTargets = BuildLocationTargetChain(location, cell, false);
+	// The chain lasts until the player changes place, so snapshots share it. Game thread only.
+	static std::tuple<RE::FormID, RE::FormID, RE::FormID> place;
+	static std::shared_ptr<const std::vector<LocationTarget>> chain;
+	if (const std::tuple now{ a_block.locationId, a_block.cellId, a_block.regionId }; !chain || place != now) {
+		place = now;
+		chain = std::make_shared<const std::vector<LocationTarget>>(BuildLocationTargetChain(location, cell, false));
+	}
+	a_block.locationTargets = chain;
 }
 
 const std::vector<SceneSettingsManager::LocationTarget>& SceneSettingsManager::GetCurrentLocationTargetKeys() const
@@ -128,7 +137,7 @@ const std::vector<SceneSettingsManager::LocationTarget>& SceneSettingsManager::G
 	if (locationTargetsCached && cachedTargetLocationId == context->locationId && cachedTargetCellId == context->cellId &&
 		cachedTargetRegionId == context->regionId)
 		return cachedLocationTargets;
-	cachedLocationTargets = context->locationTargets;
+	cachedLocationTargets = *context->locationTargets;
 	locationTargetsDescribed = false;
 	cachedTargetRegionId = context->regionId;
 	cachedTargetLocationId = context->locationId;
