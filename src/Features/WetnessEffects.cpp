@@ -1042,7 +1042,7 @@ WetnessEffects::PerFrame WetnessEffects::GetCommonBufferData() const
 	data.settings.RippleLifetime = settings.RaindropInterval / settings.RippleLifetime;
 
 	const auto loaded = frame ? frame->loadedArea : Block{}.loadedArea;
-	data.LoadedArea = { loaded[0], loaded[1], loaded[2], 0.0f };
+	data.LoadedArea = float4(loaded[0], loaded[1], loaded[2], 0.0f);
 
 	return data;
 }
