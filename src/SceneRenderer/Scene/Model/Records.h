@@ -445,24 +445,20 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kFadeRootBitsShift = 8;              // +0x109
 	inline constexpr std::uint32_t kFadeRootTreeLod = 1u << 16;         // a tree whose LOD switch selects past child 0 (+0x180's +0x12C)
 	inline constexpr std::uint32_t kFadeRootTreeThresholds = 1u << 17;  // a BSTreeNode: a type-4 node takes the tree LOD thresholds
-	// Members of a listed root follow FadeStateCS. Roots DCLF does not list keep the engine's update and the distance test.
-	inline constexpr std::uint32_t kFadeRootOwned = 1u << 18;
 	// Flags BSCullingProcess::Process1 (AE 0x140e28390) reads before OnVisible. kAlwaysDraw and kPreProcessedNode skip the bound tests.
 	inline constexpr std::uint32_t kFadeRootAlwaysDraw = 1u << 20;
 	inline constexpr std::uint32_t kFadeRootPreprocessed = 1u << 21;
 	inline constexpr std::uint32_t kFadeRootPreprocessHidden = 1u << 22;
-	// An owned root whose every part DCLF draws (EntryOwnership). FadeStateCS alone owns its state, and the fade write-back gives the
+	// A root whose every part DCLF draws (EntryOwnership). FadeStateCS alone owns its state, and the fade write-back gives the
 	// node the GPU's result.
 	inline constexpr std::uint32_t kFadeRootEntryOwned = 1u << 19;
 	inline constexpr std::uint32_t kNoFadeRoot = ~0u;
 	// Which of the slot's two seed rows holds the current generation. Toggling it keeps a new seed off the row the installed tables still read.
 	inline constexpr std::uint32_t kFadeRootSeedOdd = 1u << 23;
-	// The node is DCLF's alone to write. Neither OnVisible nor the animation gate steps it.
-	inline constexpr std::uint32_t kFadeRootWritten = 1u << 24;
 	// Bits from the node's seed, and bits from the coordinator's row.
 	inline constexpr std::uint32_t kFadeRootNodeBits = kFadeRootPlanMask | (0xFFu << kFadeRootBitsShift) | kFadeRootTreeThresholds | kFadeRootAlwaysDraw |
 	                                                   kFadeRootPreprocessed | kFadeRootPreprocessHidden;
-	inline constexpr std::uint32_t kFadeRootCoordinatorBits = kFadeRootTreeLod | kFadeRootOwned | kFadeRootEntryOwned | kFadeRootSeedOdd | kFadeRootWritten;
+	inline constexpr std::uint32_t kFadeRootCoordinatorBits = kFadeRootTreeLod | kFadeRootEntryOwned | kFadeRootSeedOdd;
 	inline constexpr std::size_t FadeSeedRow(std::uint32_t a_slot, std::uint32_t a_bits) { return 2ull * a_slot + ((a_bits & kFadeRootSeedOdd) ? 1u : 0u); }
 	/** @brief False while no seed of the row's generation is there. Must match FadeStateCS.hlsl's MergeSeed. */
 	inline bool MergeFadeSeed(const FadeRootStatic& a_root, const FadeRootStatic* a_seeds, std::size_t a_seedCount, std::uint32_t a_slot, FadeRootStatic& a_out)

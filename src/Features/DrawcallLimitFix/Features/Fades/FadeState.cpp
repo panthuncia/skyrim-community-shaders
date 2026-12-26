@@ -4,14 +4,12 @@
 #include "Features/DrawcallLimitFix/Features/Fades/FadeState.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadesAddresses.h"
 
-#include "Features/DrawcallLimitFix/Features/Portals/DrawnView.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/Native/Native.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "Snapshot/Publication.h"
-#include "Snapshot/ShadowCameras.h"
 
 #include <algorithm>
 #include <atomic>
@@ -412,17 +410,14 @@ namespace DCLF::FadeState
 		}
 	}
 
-	FadeFrame SampleFrame(const RE::NiCamera* a_camera)
+	FadeFrame SampleFrame()
 	{
 		// Only the ticket is read: before the first one a zero LOD factor updates nothing.
 		const auto* ticket = Ticketed();
 		FadeFrame frame = ticket ? ticket->frame : FadeFrame{};
-		if (a_camera) {
-			frame.eye[0] = a_camera->world.translate.x;
-			frame.eye[1] = a_camera->world.translate.y;
-			frame.eye[2] = a_camera->world.translate.z;
-			frame.lodAdjust = At<float>(a_camera, 0x184);
-		}
+		const auto eye = FadeEye();
+		std::copy_n(eye.data(), 3, frame.eye);
+		frame.lodAdjust = eye[3];
 		// The engine steps a visible root's fade once per game update by that update's step. The render steps it once by the sum of
 		// the updates the adopted snapshot stands for, and not at all on a repeated render (the cadence test mode's drop and repeat).
 		const auto& snapshot = Snapshot::Current();
@@ -454,18 +449,15 @@ namespace DCLF::FadeState
 		return frame;
 	}
 
-	bool FirstUpdate(FadeNodeState& a_state, const FadeRootStatic& a_root, const float a_centre[3], const FadeFrame& a_frame)
+	void FirstUpdate(FadeNodeState& a_state, const FadeRootStatic& a_root, const float a_centre[3], const FadeFrame& a_frame)
 	{
 		// OnVisible on a copy, which keeps the metric and LOD fields out.
 		if (!a_frame.fadesOn || a_frame.lodAdjust == 0.0f)
-			return false;
+			return;
 		FadeNodeState next = a_state;
 		a_state.verdict = OnVisible(next, a_root, a_centre, a_frame) & (kFadeVerdictServiced | kFadeVerdictDrawn);
-		const bool changed = std::bit_cast<std::uint32_t>(next.currentFade) != std::bit_cast<std::uint32_t>(a_state.currentFade) ||
-		                     ((next.flags ^ a_state.flags) & kFadeFlagFadedIn) != 0;
 		a_state.currentFade = next.currentFade;
 		a_state.flags = (a_state.flags & ~kFadeFlagFadedIn) | (next.flags & kFadeFlagFadedIn);
-		return changed;
 	}
 
 	std::shared_ptr<const void> TakeTicketPart()
@@ -502,12 +494,6 @@ namespace DCLF::FadeState
 		a_treeHeight[1] = treeHeight[1];
 	}
 
-	bool MainCameraFrustum(ShadowCameras::Planes& a_out)
-	{
-		// The camera the render frame is drawn with.
-		return Portals::DrawnPlanes(a_out);
-	}
-
 	float MetricNow(const RE::NiAVObject& a_node)
 	{
 		const float lodAdjust = gameEye[3].load(std::memory_order_relaxed);
@@ -537,12 +523,6 @@ namespace DCLF::FadeState
 		return state;
 	}
 
-	std::size_t NodeBytes(std::uint32_t a_plan)
-	{
-		return a_plan == kFadeRootTree ? 0x1B8 : a_plan == kFadeRootLeaf ? 0x170 :
-		                                                                   0x158;
-	}
-
 	std::uint32_t PlanOf(const RE::NiAVObject& a_node)
 	{
 		const auto base = REL::Module::get().base();
@@ -553,13 +533,17 @@ namespace DCLF::FadeState
 		                                                                      kFadeRootOther;
 	}
 
-	bool TreeLodSelected(const RE::NiAVObject& a_node)
+	namespace
 	{
-		const auto* lod = Engine::TreeLodSwitch(a_node);
-		return lod && At<std::int32_t>(lod, 0x12C) > 0;
+		/** @brief Whether a tree's LOD switch selects past child 0. */
+		bool TreeLodSelected(const RE::NiAVObject& a_node)
+		{
+			const auto* lod = Engine::TreeLodSwitch(a_node);
+			return lod && At<std::int32_t>(lod, 0x12C) > 0;
+		}
 	}
 
-	FadeRootStatic StaticOf(const RE::NiAVObject& a_node, bool a_treeLod)
+	FadeRootStatic StaticOf(const RE::NiAVObject& a_node)
 	{
 		using Logf = float (*)(float);
 		using Powf = float (*)(float, float);
@@ -573,7 +557,7 @@ namespace DCLF::FadeState
 		row.object = 0;
 		const std::uint8_t flags109 = At<std::uint8_t>(&a_node, 0x109);
 		const bool tree = a_node.GetRTTI() == reinterpret_cast<const RE::NiRTTI*>(base + kTreeRtti);
-		row.bits = PlanOf(a_node) | (std::uint32_t(flags109) << kFadeRootBitsShift) | (a_treeLod ? kFadeRootTreeLod : 0u) |
+		row.bits = PlanOf(a_node) | (std::uint32_t(flags109) << kFadeRootBitsShift) | (TreeLodSelected(a_node) ? kFadeRootTreeLod : 0u) |
 		           (tree ? kFadeRootTreeThresholds : 0u);
 		const std::uint32_t objectFlags = At<std::uint32_t>(&a_node, 0xF4);
 		row.bits |= ((objectFlags & (1u << 11)) ? kFadeRootAlwaysDraw : 0u) | ((objectFlags & (1u << 12)) ? kFadeRootPreprocessed : 0u) |

@@ -18,7 +18,7 @@ namespace DCLF::Features::Fades
 	void PreflightWriters();
 	void InstallEarlyHooks();
 	/**
-	 * @brief Render thread. Rereads a newly seeded actor root's fadeAmount, because the listing may have caught it mid-ramp after a cell load.
+	 * @brief Main thread. Rereads a newly seeded actor root's fadeAmount, because the listing may have caught it mid-ramp after a cell load.
 	 * Without this the actor stays translucent until it is listed again.
 	 */
 	void RecheckFadeAmount(RE::NiAVObject* a_node);
@@ -29,7 +29,5 @@ namespace DCLF::Features::Fades
 	bool FadeStoredSince(const void* a_node, std::uint32_t a_generation);
 	/** @brief Main thread. a_generation's seed was read from the node, so that state starts from what was stored. */
 	void NoteFadeSeeded(const void* a_node, std::uint32_t a_generation);
-	/** @brief Scene lane. True once per recheck of a_node. Only the census uses the answer. */
-	bool TakeRecheck(const void* a_node);
 	void RegisterDiagnostics(Api::InstallContext& a_context);
 }

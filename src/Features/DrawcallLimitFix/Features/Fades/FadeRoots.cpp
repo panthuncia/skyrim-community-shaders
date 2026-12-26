@@ -9,6 +9,7 @@
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
+#include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Observe/SoleHolds.h"
@@ -66,6 +67,31 @@ namespace SceneRenderer::Scene
 			}
 		};
 
+		/** @brief Which code last changed a root's row, for the fade census. WriteBack is never stored, only reported. */
+		enum class FadeRootWriter : std::uint8_t
+		{
+			None,
+			Listed,
+			EngineEvent,  // fadeAmount event from Actor::SetAlpha
+			Reseed,       // placement snap
+			WriteBack,
+		};
+		std::string_view FadeRootWriterName(FadeRootWriter a_writer)
+		{
+			switch (a_writer) {
+			case FadeRootWriter::Listed:
+				return "listed";
+			case FadeRootWriter::EngineEvent:
+				return "engine event";
+			case FadeRootWriter::Reseed:
+				return "reseed";
+			case FadeRootWriter::WriteBack:
+				return "write-back";
+			default:
+				return "none";
+			}
+		}
+
 		struct FadeRootState
 		{
 			RootMembers members;
@@ -78,7 +104,7 @@ namespace SceneRenderer::Scene
 			std::vector<std::uint32_t> lastWriteFrame;
 			// fadeAmount event counts for the session. amountNoMirror is a suspect for a stuck partial fade.
 			std::uint64_t amountEvents = 0, amountNotListed = 0, amountNoMirror = 0, amountUnchanged = 0, amountChanged = 0;
-			std::uint64_t rechecks = 0, recheckChanged = 0, reseeds = 0;
+			std::uint64_t reseeds = 0;
 		};
 
 		void NoteRootWrite(FadeRootState& a_state, std::uint32_t a_root, FadeRootWriter a_writer)
@@ -229,8 +255,6 @@ namespace SceneRenderer::Scene
 			row.bits |= roots.fadeRoots[r].bits & kFadeRootSeedOdd;
 			if (state.owned.contains(a_node))
 				row.bits |= kFadeRootEntryOwned;
-			// DCLF owns and writes every listed root from the moment it is listed.
-			row.bits |= kFadeRootOwned | kFadeRootWritten;
 			roots.fadeRootNode[r] = a_node;
 			if (state.owners.size() <= r)
 				state.owners.resize(std::size_t(r) + 1);
@@ -289,8 +313,7 @@ namespace SceneRenderer::Scene
 			if (it == roots.fadeRootIndex.end())
 				return;
 			auto& row = roots.fadeRoots[it->second];
-			// The GPU has owned the state since listing, so only the owner bit changes here.
-			row.bits = (row.bits & ~kFadeRootEntryOwned) | kFadeRootOwned | kFadeRootWritten | (a_owned ? kFadeRootEntryOwned : 0u);
+			row.bits = (row.bits & ~kFadeRootEntryOwned) | (a_owned ? kFadeRootEntryOwned : 0u);
 			family.Mark(it->second);
 		}
 
@@ -320,7 +343,7 @@ namespace SceneRenderer::Scene
 			FollowTreeSwitch(a_context, live, a_node, it->second);
 			auto& row = roots.fadeRoots[it->second];
 			const std::uint32_t object = row.object;
-			const std::uint32_t kept = row.bits & (kFadeRootOwned | kFadeRootEntryOwned | kFadeRootSeedOdd | kFadeRootWritten);
+			const std::uint32_t kept = row.bits & (kFadeRootEntryOwned | kFadeRootSeedOdd);
 			row = FadeRootFromMirror(a_context, a_node);
 			row.object = object;
 			row.bits |= kept;
@@ -336,10 +359,7 @@ namespace SceneRenderer::Scene
 		{
 			auto [family, roots] = LiveRootsOf(a_context);
 			auto& state = a_context.State<FadeRootState>();
-			// Take the recheck first so one for an unlisted node does not linger.
-			const bool recheck = DCLF::Features::Fades::TakeRecheck(a_node);
 			++state.amountEvents;
-			state.rechecks += recheck ? 1u : 0u;
 			const auto it = roots.fadeRootIndex.find(a_node);
 			if (it == roots.fadeRootIndex.end()) {
 				++state.amountNotListed;
@@ -361,8 +381,7 @@ namespace SceneRenderer::Scene
 			row.fadeAmount = amount;
 			family.Mark(it->second);
 			++state.amountChanged;
-			state.recheckChanged += recheck ? 1u : 0u;
-			NoteRootWrite(state, it->second, recheck ? FadeRootWriter::Recheck : FadeRootWriter::EngineEvent);
+			NoteRootWrite(state, it->second, FadeRootWriter::EngineEvent);
 		}
 
 		void ApplyFadeKeys(const Api::CoordinatorComponentContext& a_context, Api::EngineChannelId a_channel, std::span<const void* const> a_keys)
@@ -506,63 +525,26 @@ namespace SceneRenderer::Scene
 		return liveState ? liveState->owned.size() : 0;
 	}
 
-	std::string_view FadeRootWriterName(FadeRootWriter a_writer)
-	{
-		switch (a_writer) {
-		case FadeRootWriter::Listed:
-			return "listed";
-		case FadeRootWriter::EngineEvent:
-			return "engine event";
-		case FadeRootWriter::Recheck:
-			return "recheck";
-		case FadeRootWriter::Reseed:
-			return "reseed";
-		case FadeRootWriter::WriteBack:
-			return "write-back";
-		default:
-			return "none";
-		}
-	}
-
 	namespace
 	{
-		/** @brief Plain data, so the read can sit behind an SEH guard. */
+		/** @brief The reference whose 3D a root is. formId 0 for a detached node, whose reference may be gone. */
 		struct ReferenceIdentity
 		{
 			std::uint32_t formId = 0;
 			const char* name = nullptr;  // static form data
 			bool actor = false;
 			bool has3D = false;  // the reference's 3D is this node
-			bool read = false;   // false if the node is detached or the read faulted
 		};
 
-		__declspec(noinline) void ReadReferenceIdentity(const RE::NiAVObject* a_node, ReferenceIdentity& a_identity)
-		{
-			if (a_node->parent) {
-				if (const auto* reference = a_node->GetUserData()) {
-					a_identity.formId = reference->GetFormID();
-					if (const auto* base = reference->GetBaseObject())
-						a_identity.name = base->GetName();
-					a_identity.actor = reference->IsActor();
-					a_identity.has3D = reference->Get3D() == a_node;
-					a_identity.read = true;
-				}
-			}
-		}
-
-		/**
-		 * @brief Reads the node's reference only while attached. A detached node can outlive its reference because fade roots own nodes.
-		 * Diagnostics only. A fault leaves read false.
-		 */
-		ReferenceIdentity ReadReferenceIdentityGuarded(const RE::NiAVObject* a_node)
+		ReferenceIdentity ReadReferenceIdentity(const RE::NiAVObject& a_node)
 		{
 			ReferenceIdentity identity;
-			// Clang's __try catches only faults inside a call, so the reads stay in a function of their own.
-			__try {
-				ReadReferenceIdentity(a_node, identity);
-			} __except (EXCEPTION_EXECUTE_HANDLER) {
-				identity.read = false;
-				identity.name = nullptr;
+			if (const auto* reference = Engine::Lifetime::ReferenceOf(a_node)) {
+				identity.formId = reference->GetFormID();
+				if (const auto* base = reference->GetBaseObject())
+					identity.name = base->GetName();
+				identity.actor = reference->IsActor();
+				identity.has3D = reference->Get3D() == &a_node;
 			}
 			return identity;
 		}
@@ -584,7 +566,7 @@ namespace SceneRenderer::Scene
 		json BitNames(std::uint32_t a_bits)
 		{
 			json names = json::array();
-			constexpr std::pair<std::uint32_t, const char*> kBits[] = { { kFadeRootOwned, "Owned" }, { kFadeRootEntryOwned, "EntryOwned" }, { kFadeRootWritten, "Written" },
+			constexpr std::pair<std::uint32_t, const char*> kBits[] = { { kFadeRootEntryOwned, "EntryOwned" },
 				{ kFadeRootSeedOdd, "SeedOdd" }, { kFadeRootTreeLod, "TreeLod" }, { kFadeRootAlwaysDraw, "AlwaysDraw" } };
 			for (const auto& [bit, name] : kBits)
 				if (a_bits & bit)
@@ -675,7 +657,7 @@ namespace SceneRenderer::Scene
 			if (!(nodeAmount < 1.0f || current < 1.0f || differs))
 				continue;
 			const float distance = havePlayer ? node->world.translate.GetDistance(player) : -1.0f;
-			candidates.push_back({ r, distance, ReadReferenceIdentityGuarded(node) });
+			candidates.push_back({ r, distance, ReadReferenceIdentity(*node) });
 		}
 		std::ranges::sort(candidates, [](const Candidate& a, const Candidate& b) {
 			if (a.identity.actor != b.identity.actor)
@@ -696,8 +678,8 @@ namespace SceneRenderer::Scene
 			const auto& identity = candidate.identity;
 			json entry = json::object();
 			entry["root"] = r;
-			entry["formId"] = identity.read ? fmt::format("{:08X}", identity.formId) : std::string();
-			entry["name"] = identity.read && identity.name ? std::string(identity.name) : std::string();
+			entry["formId"] = identity.formId ? fmt::format("{:08X}", identity.formId) : std::string();
+			entry["name"] = identity.name ? std::string(identity.name) : std::string();
 			entry["actor"] = identity.actor;
 			entry["attached"] = node->parent != nullptr;
 			entry["has3D"] = identity.has3D;
@@ -715,17 +697,16 @@ namespace SceneRenderer::Scene
 			roots.push_back(std::move(entry));
 		}
 		const auto writers = DCLF::Features::Fades::PeekFadeWriterCounts();
-		const auto seeds = DCLF::Features::Fades::PeekSeedCounts();
 		json totals = json::object();
 		totals["rootsListed"] = listed;
 		totals["rootsFading"] = candidates.size();
 		totals["truncated"] = candidates.size() > kMaxRoots ? candidates.size() - kMaxRoots : 0;
 		totals["entryOwned"] = OwnedFadeRoots();
 		totals["amountEvents"] = { { "all", state.amountEvents }, { "notListed", state.amountNotListed }, { "refreshNoMirror", state.amountNoMirror },
-			{ "unchanged", state.amountUnchanged }, { "changed", state.amountChanged }, { "rechecks", state.rechecks }, { "recheckChanged", state.recheckChanged } };
+			{ "unchanged", state.amountUnchanged }, { "changed", state.amountChanged } };
 		totals["reseeds"] = state.reseeds;
 		totals["writers"] = { { "gateSkipped", writers.gateSkipped }, { "onVisibleSkipped", writers.onVisibleSkipped }, { "roots", writers.roots }, { "sinceLastReport", true } };
-		totals["seeds"] = { { "unsent", seeds.unsent } };
+		totals["seeds"] = { { "unsent", DCLF::Features::Fades::UnsentSeeds() } };
 		// The engine's fade switches. With fadesOn clear, OnVisible goes into a root's children without stepping its fade, so a root
 		// listed at 0 draws at 0 and a cut-out loses its alpha test. enableFrames counts the world frames since lodUpdates was cleared;
 		// past 20 both switches come back on.

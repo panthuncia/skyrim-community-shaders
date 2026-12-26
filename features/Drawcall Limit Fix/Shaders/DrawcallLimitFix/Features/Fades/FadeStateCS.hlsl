@@ -21,15 +21,13 @@ cbuffer FadeStateConstants : register(b0)
 	uint FrameIndex;   // StructuredBuffer<FadeFrame>, one row
 	uint LatchIndex;   // ByteAddressBuffer, the depth segment's BuildDrawsLatch
 	uint LatchOffset;
-	uint ReservedLogWord;       // unused
-	uint OutIndex0;             // RWStructuredBuffer<FadeNodeState>, published states of even frames
-	uint OutIndex1;             // and of the odd
-	uint ReservedProgramsWord;  // the programs are the depth latch's portalProgramsIndex
-	uint RootProgramsIndex;     // StructuredBuffer<uint>, each root's program, or kPortalNoProgram for frustum only
-	uint AnimatedIndex;         // StructuredBuffer<uint>, per root the scene frame whose animation batch updated it
-	uint EventsIndex;           // RWStructuredBuffer<uint>, the write-back's events after a count word
-	uint ReportedIndex;         // RWStructuredBuffer<uint2>, per root the generation and milestone last reported
-	uint EventCapacity;         // the events the list holds
+	uint OutIndex0;          // RWStructuredBuffer<FadeNodeState>, published states of even frames
+	uint OutIndex1;          // and of the odd
+	uint RootProgramsIndex;  // StructuredBuffer<uint>, each root's program, or kPortalNoProgram for frustum only
+	uint AnimatedIndex;      // StructuredBuffer<uint>, per root the scene frame whose animation batch updated it
+	uint EventsIndex;        // RWStructuredBuffer<uint>, the write-back's events after a count word
+	uint ReportedIndex;      // RWStructuredBuffer<uint2>, per root the generation and milestone last reported
+	uint EventCapacity;      // the events the list holds
 	uint PortalQueriesIndex;
 	uint PortalResultsIndex;
 }
@@ -309,7 +307,6 @@ static const uint kFadeRootPreprocessed = 1u << 21;
 static const uint kFadeRootPreprocessHidden = 1u << 22;
 // Picks which of the slot's two seed rows is this generation's.
 static const uint kFadeRootSeedOdd = 1u << 23;
-static const uint kFadeRootWritten = 1u << 24;  // the node is DCLF's alone to write
 static const uint kFadeRootNodeBits = kFadeRootPlanMask | (0xFFu << kFadeRootBitsShift) | kFadeRootTreeThresholds | kFadeRootAlwaysDraw | kFadeRootPreprocessed |
                                       kFadeRootPreprocessHidden;
 
@@ -393,7 +390,7 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 	if (last.x != a_root.Generation)
 		last = uint2(a_root.Generation, 0xFFFFFFFFu);
 	const uint milestone = FadeMilestone(a_state, a_root.Bits);
-	const bool report = (a_root.Bits & kFadeRootWritten) != 0u && last.y != milestone;
+	const bool report = last.y != milestone;
 	uint2 next = uint2(a_root.Generation, milestone);
 	if (report) {
 		RWStructuredBuffer<uint> events = ResourceDescriptorHeap[EventsIndex];

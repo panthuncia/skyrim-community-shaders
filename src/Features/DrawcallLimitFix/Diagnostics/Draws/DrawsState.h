@@ -117,8 +117,6 @@ namespace DCLF::Diagnostics
 			// Each is culled there too, in view there and flagged, in view by the newer preprocessed flags, or unjudged.
 			std::uint32_t programCulled = 0, programInView = 0, programPreprocessed = 0, programUnjudged = 0;
 			// Fade-rejected in view while the engine (still culling the root) has its node fully faded in.
-			std::uint32_t fadeContradicted = 0, fadeContradictedLast = 0;
-			std::string fadeContradictedFirst;
 			// Main claims outside the set are drawn by nobody. Unclaimed members are drawn twice.
 			std::uint32_t claimedOutside = 0, unclaimedMembers = 0, claimSamples = 0;
 		} setParity;
