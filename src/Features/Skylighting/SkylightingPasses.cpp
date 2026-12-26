@@ -8,13 +8,11 @@
 #include <rhi_interop_vulkan.h>
 
 #include "Deferred.h"
-#include "EnginePorts/Targets/TargetRef.h"
 #include "Features/Skylighting.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Frame/Declare.h"
-#include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
@@ -81,7 +79,7 @@ namespace
 	{
 		Shadows shadows{};
 		Deferred::DirectionalShadowLightData light{};
-		if (a_feature.shadowCascadeSRV && globals::deferred->GetDirectionalShadowLightData(light)) {
+		if (a_feature.sunMaskDrawn && globals::deferred->GetDirectionalShadowLightData(light)) {
 			CopyBytes(shadows.shadowProj, &light.ShadowProj);
 			shadows.splitDistances[0] = light.EndSplitDistances.x;
 			shadows.splitDistances[1] = light.EndSplitDistances.y;
@@ -133,18 +131,6 @@ namespace
 		{
 			bool zenith = false, clear = false, update = false;
 		} opened;
-	};
-
-	/**
-	* @brief The shadow cascades' view the last shadow mask draw bound, as the last Update saw it: an engine depth
-	* target, or a view that is none, which the key imports.
-	*/
-	struct CascadesSeen
-	{
-		std::uint32_t depth = UINT32_MAX;  // the engine depth target, UINT32_MAX for none
-		winrt::com_ptr<ID3D11ShaderResourceView> other;
-
-		bool operator==(const CascadesSeen& a_other) const { return depth == a_other.depth && other.get() == a_other.other.get(); }
 	};
 
 	struct ClearBindings
@@ -228,29 +214,13 @@ struct SkylightingPasses::Impl
 	std::shared_ptr<Resources> resources;
 	std::shared_ptr<ClientState> state;
 	RenderGraph::Frame::DeclaredClient client;
-	// The client's key reads it. The occlusion map is the graph's twin and the ESRAM shadows an engine target, both stable.
-	RenderGraph::Frame::Observed<CascadesSeen> cascades{ "Skylighting.ShadowCascades" };
 
-	/** @brief The imports for what a revision carries. Empty fields when one is missing. */
-	Imports ImportsFor(const CascadesSeen& a_cascades) const
+	/** @brief The imports, once the engine made its shadow maps. Empty fields when one is missing. */
+	Imports ImportsNow() const
 	{
-		auto shadowCascades = a_cascades.depth != UINT32_MAX ? FrameAnchors::EngineTexture(FrameAnchors::Depth(a_cascades.depth)) :
-		                                                       FrameAnchors::ImportDepthView("cs.skylighting.shadow-cascades", a_cascades.other.get());
-		auto esramShadows = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM));
-		return Imports{ RenderGraph::AnchorPasses::TextureOf(*resources->occlusion), std::move(shadowCascades), std::move(esramShadows) };
-	}
-
-	/** @brief Notes this frame's shadow cascades, the shadow mask's t4. False when an input is missing. A change registers the client again with the next revision. */
-	bool ResolveInputs(ID3D11ShaderResourceView* a_cascades)
-	{
-		CascadesSeen seen;
-		seen.depth = FrameAnchors::EngineDepthOf(a_cascades);
-		if (seen.depth == UINT32_MAX)
-			seen.other.copy_from(a_cascades);
-		if (!a_cascades)
-			return false;
-		cascades.Observe(seen);
-		return static_cast<bool>(ImportsFor(seen));
+		return Imports{ RenderGraph::AnchorPasses::TextureOf(*resources->occlusion),
+			FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM)),
+			FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM)) };
 	}
 
 	/**
@@ -408,17 +378,16 @@ void SkylightingPasses::Setup(const Skylighting& a_feature, const D3D11_TEXTURE2
 	PublishedResources::Publish(*resources->volumes[static_cast<std::size_t>(Volume::ProbeArray)]);
 	PublishedResources::Publish(*resources->volumes[static_cast<std::size_t>(Volume::ShadowVisibility)]);
 	PublishedResources::Publish(*resources->volumes[static_cast<std::size_t>(Volume::Coverage)]);
-	// The client follows the shadow cascades the last Update found. Before the first, there is none.
+	// The engine makes its shadow maps once a session and raises ShadowCascades then.
 	auto* made = next.get();
 	next->client = RF::DeclareClient<Imports>(
-		kClientId, RF::DependsOn(next->cascades.Var()),
+		kClientId, RF::DependsOn(RF::Vars::ShadowCascades()),
 		[made](const RF::Inputs& a_in) -> std::optional<Imports> {
-			const auto* seen = made->cascades.Get(a_in);
-			if (!seen)
+			if (!a_in.Get(RF::Vars::ShadowCascades()).size.width)
 				return std::nullopt;
-			auto imports = made->ImportsFor(*seen);
+			auto imports = made->ImportsNow();
 			if (!imports)
-				return std::nullopt;
+				RenderGraph::Fatal(SkylightingPasses::kName, "the engine made its shadow maps, but they could not be imported");
 			return imports;
 		},
 		[made](const Imports& a_imports, FrameAnchors::ClientDesc& a_client) { return made->MakeClient(a_imports, a_client); });
@@ -451,9 +420,9 @@ void SkylightingPasses::Update(const Skylighting& a_feature)
 	auto& state = *impl->state;
 	// A reset is a new version of the volumes, adopted with the reset count (QueueReset) and born in the reset state.
 	// Until a run with the clear has executed, the map holds unwritten memory, so the update waits.
-	// Without an input the gate stays closed and the volumes hold this frame. Outside, the volumes come with a later revision than the
+	// Before the first sun shadows the gate stays closed and the volumes hold this frame. Outside, the volumes come with a later revision than the
 	// frame that left the interior, and there is nothing to update before it.
-	if (impl->ResolveInputs(a_feature.shadowCascadeSRV) && state.mapCleared && VolumesExist())
+	if (a_feature.sunMaskDrawn && state.mapCleared && VolumesExist())
 		state.pending = MakeShadows(a_feature);
 	// ZenithReady held when this frame's capture was taken, so the map holds it.
 	state.copyZenith = a_feature.zenithFrame;
