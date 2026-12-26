@@ -97,7 +97,7 @@ void PhysicalSky::StageVolumetricClouds(const VolumetricCloudRenderState& f)
 	auto& low = settings.cloudLayer.low;
 	auto& cirrus = settings.cloudLayer.cirrus;
 	const auto& middle = settings.cloudLayer.middle;
-	auto* middleWeather = middle.enabled ? midCloudMapManager.Weather() : nullptr;
+	const bool hasMiddleWeather = middle.enabled && midCloudMapManager.Weather();
 	const auto middleAltitude = middle.GetAltitudeRange();
 	const auto bandValue = [](float value, float lo, float hi, float fallback) {
 		return std::isfinite(value) ? std::clamp(value, lo, hi) : fallback;
@@ -243,7 +243,7 @@ void PhysicalSky::StageVolumetricClouds(const VolumetricCloudRenderState& f)
 		.useVoxelNoise = ndfVoxelNoise ? 1u : 0u,
 		.noisePadding = { volMainHistoryValid ? volHistoryCurvatureRadius : cloudCurvatureRadius, cloudWeatherChanged ? 1.f / 32.f : 0.f },
 		.middleLayer = { KilometersToGameUnits(middleAltitude.x * .001f), KilometersToGameUnits(middleAltitude.y * .001f),
-			middleWeather && std::isfinite(middle.densityScale) ? std::clamp(middle.densityScale, 0.f, 1.f) : 0.f,
+			hasMiddleWeather && std::isfinite(middle.densityScale) ? std::clamp(middle.densityScale, 0.f, 1.f) : 0.f,
 			Util::Units::GAME_UNIT_TO_M / (16384.f * (std::isfinite(middle.uvSize) ? std::clamp(middle.uvSize, .01f, 100.f) : 1.f)) },
 		.middleShape = { std::isfinite(middle.edgeSoftness) ? std::clamp(middle.edgeSoftness, .01f, .49f) : .1f,
 			0.f,

@@ -72,7 +72,7 @@ struct VoxelCloudManager
 	/** @brief The noise volume if Noise() loaded it, else null. */
 	ID3D11ShaderResourceView* LoadedNoise() const { return noiseVoxel.get(); }
 	/** @brief The lighting cache (t85), null before the first placement. */
-	ID3D11ShaderResourceView* Lighting() const { return lighting ? lighting->srv.get() : nullptr; }
+	CloudTexture Lighting() const { return lighting; }
 
 private:
 	struct Resource
@@ -86,7 +86,7 @@ private:
 	std::array<ID3D11ShaderResourceView*, kAssetSlots * 2 + 1> bindings{};
 	winrt::com_ptr<ID3D11ShaderResourceView> noiseVoxel;
 	bool noiseAttempted = false;
-	eastl::unique_ptr<Texture2D> lighting;
+	CloudMap2D lighting;
 	std::vector<VoxelCloudData> lightingGeometry;
 	float3 lightingDirection{};
 	uint32_t lightingNextSlice = 0, lightingRemaining = 0;

@@ -53,7 +53,7 @@ namespace
 		return std::clamp(strength, 0.f, 1.f);
 	}
 
-	eastl::unique_ptr<Texture2D> StormTexture(uint32_t count, const char* name)
+	CloudMap2D StormTexture(uint32_t count, const char* name)
 	{
 		D3D11_TEXTURE2D_DESC desc{};
 		desc.Width = desc.Height = kDimension;
@@ -61,9 +61,7 @@ namespace
 		desc.ArraySize = count;
 		desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
 		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-		auto texture = ORGCloudMaps::MakeTexture2D(desc, name, true);
-		texture->CreateSRV({ .Format = desc.Format, .ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY, .Texture2DArray = { .MipLevels = 1, .ArraySize = count } });
-		return texture;
+		return ORGCloudMaps::MakeTexture2D(desc, name, true);
 	}
 }
 
@@ -94,7 +92,7 @@ void CloudStormManager::LoadInstances()
 	++revision;
 }
 
-void CloudStormManager::Update(NdfTextureManager& textures, ID3D11ShaderResourceView* pattern, uint64_t noiseRevision,
+void CloudStormManager::Update(NdfTextureManager& textures, const CloudTexture& pattern, uint64_t noiseRevision,
 	const std::string& worldspace, bool enabled, const SceneBlend& selection, double time, float transitionSeconds)
 {
 	if (!enabled || !pattern) {
@@ -148,7 +146,7 @@ void CloudStormManager::Update(NdfTextureManager& textures, ID3D11ShaderResource
 	replacement.reset();
 	altitude = float2{ FLT_MAX, -FLT_MAX };
 	auto next = std::make_shared<Replacement>();
-	std::vector<std::array<ID3D11ShaderResourceView*, 5>> sources;
+	std::vector<std::array<CloudTexture, 5>> sources;
 	for (const auto& id : nextKey.instances) {
 		const auto& instance = instances.at(id);
 		const float values[] = { instance.center.x, instance.center.y, instance.radius, instance.backHalfSize,
@@ -187,12 +185,12 @@ void CloudStormManager::Update(NdfTextureManager& textures, ID3D11ShaderResource
 		// The reference core pattern is Perlin-Worley. Weather noise slots are editable and
 		// our default slot 2 is Perlin, so an authored storm must carry its own
 		// core pattern rather than inherit that slot's different morphology.
-		auto* corePattern = pattern;
+		auto corePattern = pattern;
 		const auto patternPath = std::filesystem::path(kStormsDirectory) / id / "Pattern.dds";
 		if (!coreMaps && std::filesystem::is_regular_file(patternPath)) {
 			textures.EnsureLoaded(patternPath.string());
 			corePattern = textures.Query(patternPath.string());
-			if (!NdfManager::IsTextureNdf(corePattern, 1)) {
+			if (!NdfManager::IsTextureNdf(corePattern.file.get(), 1)) {
 				logger::error("PhysicalSky storm instance {}: invalid core pattern {}", id, patternPath.string());
 				continue;
 			}
@@ -248,7 +246,7 @@ void CloudStormManager::Update(NdfTextureManager& textures, ID3D11ShaderResource
 		return;
 	}
 	const auto count = Count();
-	if (!height || height->desc.ArraySize != count) {
+	if (!height || height->Desc().ArraySize != count) {
 		height = StormTexture(count, "PhysicalSky::StormHeight");
 		modeling = StormTexture(count, "PhysicalSky::StormModeling");
 	}
@@ -260,7 +258,7 @@ void CloudStormManager::Update(NdfTextureManager& textures, ID3D11ShaderResource
 			.order = ORGCloudMaps::kStormOrder + static_cast<std::int32_t>(i),
 			.program = ORGCloudMaps::Program::StormNdf,
 			.inputs = { Input::Srv(sources[i][0]), Input::Srv(sources[i][1]), Input::Srv(sources[i][2]), Input::Srv(sources[i][3]), Input::Srv(sources[i][4]),
-				Input::UavArray(height->resource.get()), Input::UavArray(modeling->resource.get()), Input::SamplerOf(ORGCloudMaps::Sampler::WrapLinear),
+				Input::UavArray(height), Input::UavArray(modeling), Input::SamplerOf(ORGCloudMaps::Sampler::WrapLinear),
 				Input::Latch(), Input::Word(i) },
 			.groups = { kDimension / 8, kDimension / 8, 1 } };
 		dispatch.Constants(active[i]);

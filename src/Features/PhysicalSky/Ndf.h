@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Buffer.h"
+#include "Features/PhysicalSky/CloudTexture.h"
 #include "Utils/ChangeKey.h"
 #include "Utils/SceneBlend.h"
 #include "Utils/Serialize.h"
@@ -218,16 +218,16 @@ struct NdfSettings
 
 struct NdfTextureSet
 {
-	ID3D11ShaderResourceView* height = nullptr;
-	ID3D11ShaderResourceView* modeling = nullptr;
+	CloudTexture height;
+	CloudTexture modeling;
 	explicit operator bool() const { return height && modeling; }
 };
 
 struct NdfManager
 {
 	constexpr static uint16_t kNdfDim = 512;
-	eastl::unique_ptr<Texture2D> texHeight = nullptr;
-	eastl::unique_ptr<Texture2D> texModeling = nullptr;
+	CloudMap2D texHeight;
+	CloudMap2D texModeling;
 
 	void SetupResources();
 	static const char* GetSettingsTypeName(const NdfSettings& settings);
@@ -248,7 +248,7 @@ struct NdfManager
 	bool UpdateNdf(const NdfSettings& settings, NdfTextureManager& textures);
 	NdfTextureSet GetNdf(const NdfSettings& settings, NdfTextureManager& textures);
 
-	const std::array<ID3D11ShaderResourceView*, 4>& GetNoiseInputs() const { return noiseInputs; }
+	const std::array<CloudTexture, 4>& GetNoiseInputs() const { return noiseInputs; }
 	uint64_t GetRevision() const { return generatedRevision; }
 	/// Tracks noise input changes independently of weather-field advection.
 	uint64_t GetNoiseRevision() const { return noiseRevision; }
@@ -261,23 +261,22 @@ struct NdfManager
 
 	static bool IsTextureNdf(ID3D11ShaderResourceView* srv, uint32_t channels);
 	static bool IsLinearFormat(DXGI_FORMAT format, uint32_t channels);
-	static bool IsTexturePair(NdfTextureSet maps);
+	static bool IsTexturePair(const NdfTextureSet& maps);
 
 private:
 	static NdfTextureSet QueryTextures(const TexNdfSettings& settings, NdfTextureManager& textures);
-	std::array<eastl::unique_ptr<Texture2D>, 4> noiseTextures;
+	std::array<CloudMap2D, 4> noiseTextures;
 	std::array<NdfNoiseParameters, 4> generatedNoise = {};
 	std::array<bool, 4> noiseValid = {};
 	NdfGenerationParameters generatedData = {};
-	std::array<ID3D11ShaderResourceView*, 7> generatedSources = {};
+	std::array<CloudTexture, 7> generatedSources;
 	std::array<std::string, 9> sourcePaths = {};
 	uint64_t generatedRevision = 0;
 	uint64_t noiseRevision = 0;
 	uint64_t weatherNoiseRevision = 0;
 	uint64_t textureRevision = 0;
-	std::array<ID3D11ShaderResourceView*, 4> noiseInputs = {};
-	std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 4> noiseInputResources;
-	eastl::unique_ptr<Texture2D> texPreview;
+	std::array<CloudTexture, 4> noiseInputs;
+	CloudMap2D texPreview;
 	int preview = 0;
 	bool generatedValid = false;
 };
@@ -437,7 +436,7 @@ struct MidCloudMapManager
 	/// Draw middle-layer and scene weather controls.
 	static void DrawSettings(MidCloudSettings& settings, NdfTextureManager& textures);
 	/// Return the generated map, or null when generation is unavailable.
-	ID3D11ShaderResourceView* Weather() const { return valid ? output.get() : nullptr; }
+	CloudTexture Weather() const { return valid ? output : CloudTexture(); }
 
 private:
 	struct Parameters
@@ -453,8 +452,8 @@ private:
 	/** @brief Hands the weather states to ORGCloudMaps as steps. */
 	void Submit(const MidCloudSettings& settings, NdfTextureManager& textures, const NdfManager& ndf,
 		const std::vector<std::pair<MidCloudWeatherState, float>>& states);
-	std::array<eastl::unique_ptr<Texture2D>, 2> maps;
-	winrt::com_ptr<ID3D11ShaderResourceView> output;
+	std::array<CloudMap2D, 2> maps;
+	CloudTexture output;
 	Util::ChangeKey<SceneBlend, float, float> key;  // weather, heightPower, bands.displacement
 	uint64_t textureRevision = 0, noiseRevision = 0;
 	bool valid = false;
@@ -471,8 +470,8 @@ struct CloudLayer
 
 struct CirrusTextureSet
 {
-	ID3D11ShaderResourceView* weather = nullptr;
-	ID3D11ShaderResourceView* patterns = nullptr;
+	CloudTexture weather;
+	CloudTexture patterns;
 	explicit operator bool() const { return weather && patterns; }
 };
 
@@ -500,12 +499,11 @@ private:
 	/** @brief Hands the weather states to ORGCloudMaps as steps, then the mips. */
 	void Submit(const std::vector<CirrusWeatherState>& states, const std::vector<float>& weights, float2 wind, NdfTextureManager& textures,
 		const NdfManager& ndf);
-	std::array<eastl::unique_ptr<Texture2D>, 2> texWeather;
+	std::array<CloudMap2D, 2> texWeather;
 	Util::ChangeKey<SceneBlend, float> generatedKey;  // weather, uv size
 	float2 generatedWind = {};
 	uint64_t generatedRevision = 0;
 	uint64_t noiseRevision = 0;
 	bool generatedValid = false;
 	CirrusTextureSet outputs;
-	std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 2> outputResources;
 };

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Buffer.h"
+#include "Features/PhysicalSky/CloudTexture.h"
 #include "RenderGraph/Port.h"
 
 #include <array>
@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 struct PhysicalSky;
@@ -19,12 +20,12 @@ struct PhysicalSky;
 * @brief Physical Sky's cloud map generators on the render graph.
 *
 * One client, cs.physical-sky.cloud-maps, at the Prepass anchor, ahead of the cloud renderer (cs.physical-sky.clouds).
-* The managers keep their CPU change detection and describe each dispatch with D3D11 types (views, constants, group
-* counts). This class turns them into gated steps of the client and opens the steps at the commit. The client's key is the
+* The managers keep their CPU change detection and describe each dispatch by its textures, constants and group counts.
+* This class turns them into gated steps of the client and opens the steps at the commit. The client's key is the
 * step set (the steps and the twins they use), observed as a variable, so a changed step registers the client again with
 * the next revision. Work waits in a queue until a registration holds its steps; no manager asks twice.
-* Generated maps are GraphResources twins, Persistent, exported to D3D11: the managers and the cloud renderer's inputs name a map
-* by its D3D11 view, and the menu draws the previews with it. File textures are imports: an immutable ImportTexture in 2D,
+* Generated maps are GraphResources twins, Persistent, exported to D3D11: the menu draws the previews with the export's view.
+* The managers and the cloud renderer's inputs name every texture by a CloudTexture. File textures are imports: an immutable ImportTexture in 2D,
 * ImmutableTextureOf for arrays and volumes.
 * Any setup failure is fatal. Render thread throughout. Free of ORG/Vulkan includes.
 */
@@ -34,12 +35,12 @@ public:
 	static constexpr std::string_view kName = "Physical Sky cloud maps";
 
 	/**
-	* @brief A texture for a manager: a graph twin with D3D11 views.
-	* The twin is Persistent, exported (SRV and UAV) and cleared once before its first use. Bind flags become SRV and UAV,
+	* @brief A map for a manager. The graph holds it while a copy of the returned pointer lives.
+	* It is Persistent, exported (SRV and UAV) and cleared once before its first use. Bind flags become SRV and UAV,
 	* misc flags are dropped. A failure is fatal.
 	*/
-	static eastl::unique_ptr<Texture2D> MakeTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name, bool a_array = false);
-	static eastl::unique_ptr<Texture3D> MakeTexture3D(const D3D11_TEXTURE3D_DESC& a_desc, const char* a_name);
+	static CloudMap2D MakeTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name, bool a_array = false);
+	static CloudMap3D MakeTexture3D(const D3D11_TEXTURE3D_DESC& a_desc, const char* a_name);
 
 	/** @brief At SetupResources, after the managers made their textures. Queues the programs. A failure is fatal. */
 	void Setup(const PhysicalSky& a_feature);
@@ -74,27 +75,26 @@ public:
 	{
 		enum class Kind : std::uint8_t
 		{
-			Srv,       // a view of a twin, or a file texture; null reads zero
-			Uav,       // a twin, one mip or every mip
-			UavArray,  // a twin's whole-array view
+			Srv,       // a map, one mip or every mip, or a file texture; an empty one reads zero
+			Uav,       // a map, one mip or every mip
+			UavArray,  // a map's whole-array view
 			Sampler,
 			Latch,  // the step's constants
 			Word,   // a plain push word
 		};
 		Kind kind = Kind::Srv;
-		ID3D11ShaderResourceView* srv = nullptr;
-		ID3D11Resource* texture = nullptr;
-		std::uint32_t mip = UINT32_MAX;  // Srv of a twin and Uav: one mip, or UINT32_MAX for the default view
+		CloudTexture texture;
+		std::uint32_t mip = UINT32_MAX;  // Srv of a map and Uav: one mip, or UINT32_MAX for the default view
 		std::uint32_t value = 0;         // Sampler: the Sampler; Word: the word
 
-		static Input Srv(ID3D11ShaderResourceView* a_srv) { return { Kind::Srv, a_srv }; }
-		/** @brief One mip of a twin, for a shader that reads the previous mip of a chain. */
-		static Input SrvMip(ID3D11Resource* a_texture, std::uint32_t a_mip) { return { Kind::Srv, nullptr, a_texture, a_mip }; }
-		static Input Uav(ID3D11Resource* a_texture, std::uint32_t a_mip = UINT32_MAX) { return { Kind::Uav, nullptr, a_texture, a_mip }; }
-		static Input UavArray(ID3D11Resource* a_texture) { return { Kind::UavArray, nullptr, a_texture }; }
-		static Input SamplerOf(Sampler a_sampler) { return { Kind::Sampler, nullptr, nullptr, UINT32_MAX, static_cast<std::uint32_t>(a_sampler) }; }
+		static Input Srv(CloudTexture a_texture) { return { Kind::Srv, std::move(a_texture) }; }
+		/** @brief One mip of a map, for a shader that reads the previous mip of a chain. */
+		static Input SrvMip(CloudTexture a_map, std::uint32_t a_mip) { return { Kind::Srv, std::move(a_map), a_mip }; }
+		static Input Uav(CloudTexture a_map, std::uint32_t a_mip = UINT32_MAX) { return { Kind::Uav, std::move(a_map), a_mip }; }
+		static Input UavArray(CloudTexture a_map) { return { Kind::UavArray, std::move(a_map) }; }
+		static Input SamplerOf(Sampler a_sampler) { return { Kind::Sampler, nullptr, UINT32_MAX, static_cast<std::uint32_t>(a_sampler) }; }
 		static Input Latch() { return { Kind::Latch }; }
-		static Input Word(std::uint32_t a_value) { return { Kind::Word, nullptr, nullptr, UINT32_MAX, a_value }; }
+		static Input Word(std::uint32_t a_value) { return { Kind::Word, nullptr, UINT32_MAX, a_value }; }
 	};
 
 	/** @brief One dispatch. The step name is stable across frames; its inputs decide its registration. */
@@ -116,12 +116,12 @@ public:
 		}
 	};
 
-	/** @brief Mips 1 to N-1 of a 2D twin from mip 0, through the graph's GenerateMips. */
+	/** @brief Mips 1 to N-1 of a 2D map from mip 0, through the graph's GenerateMips. */
 	struct Mips
 	{
 		std::string step;
 		std::int32_t order = 0;
-		ID3D11Resource* texture = nullptr;
+		CloudMap2D map;
 	};
 
 	/** @brief One manager update's work. Its steps run together, in one commit. */
@@ -139,7 +139,7 @@ public:
 	/**
 	* @brief Takes a manager update's work. It always takes it, so the manager moves on at once. The work runs at the commit
 	* of the first run whose registration holds its steps: this frame's when they are known, otherwise the run of the revision
-	* that registers the new step set. A texture that is not a twin, or a file texture the graph cannot import, is fatal.
+	* that registers the new step set. A file texture written to, or one the graph cannot import, is fatal.
 	*/
 	void Submit(Work a_work);
 

@@ -466,7 +466,7 @@ void PhysicalSky::SetupResources()
 bool PhysicalSky::CloudInputsReady() const
 {
 	return !VolumetricCloudsEnabled() ||
-	       (baseShapeNoiseSrv && cloudProfileLutSrv && cloudAdjustmentLutSrv && ndfManager.texHeight && ndfManager.texModeling);
+	       (baseShapeNoise && cloudProfileLutSrv && cloudAdjustmentLut && ndfManager.texHeight && ndfManager.texModeling);
 }
 
 void PhysicalSky::ResolveSkyReplacement()
@@ -846,11 +846,11 @@ void PhysicalSky::Prepass()
 		if (generatedNoise && cloudNoiseGenerator.Update(settings.cloudNoise, importedAdjustmentLutSrv.get())) {
 			volMainHistoryValid = false;
 		}
-		auto* shape = generatedShape && cloudNoiseGenerator.Shape() ? cloudNoiseGenerator.Shape() : importedShapeNoiseSrv.get();
-		auto* adjustment = generatedAdjustment && cloudNoiseGenerator.Adjustment() ? cloudNoiseGenerator.Adjustment() : importedAdjustmentLutSrv.get();
-		if (baseShapeNoiseSrv.get() != shape || cloudAdjustmentLutSrv.get() != adjustment) {
-			baseShapeNoiseSrv.copy_from(shape);
-			cloudAdjustmentLutSrv.copy_from(adjustment);
+		const CloudTexture shape = generatedShape && cloudNoiseGenerator.Shape() ? cloudNoiseGenerator.Shape() : CloudTexture(importedShapeNoiseSrv.get());
+		const CloudTexture adjustment = generatedAdjustment && cloudNoiseGenerator.Adjustment() ? cloudNoiseGenerator.Adjustment() : CloudTexture(importedAdjustmentLutSrv.get());
+		if (baseShapeNoise != shape || cloudAdjustmentLut != adjustment) {
+			baseShapeNoise = shape;
+			cloudAdjustmentLut = adjustment;
 			volMainHistoryValid = false;
 			cloudAmbientValid = false;
 			cloudCrossSectionDirty = true;

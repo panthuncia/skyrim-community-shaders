@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Buffer.h"
+#include "Features/PhysicalSky/CloudTexture.h"
 
 #include <array>
 #include <cstdint>
@@ -39,8 +39,8 @@ public:
 	void SetupResources();
 	bool Update(const CloudNoiseSettings& settings, ID3D11ShaderResourceView* adjustment);
 	void DrawSettings(CloudNoiseSettings& settings);
-	ID3D11ShaderResourceView* Shape() const { return shape ? shape->srv.get() : nullptr; }
-	ID3D11ShaderResourceView* Adjustment() const { return adjustment ? adjustment->srv.get() : nullptr; }
+	CloudTexture Shape() const { return shape; }
+	CloudTexture Adjustment() const { return adjustment; }
 
 private:
 	static constexpr uint32_t kShapeSize = 128;
@@ -62,7 +62,7 @@ private:
 	bool pending = false;
 	bool valid = false;
 	uint32_t nextSlice = 0;
-	eastl::unique_ptr<Texture3D> shape, pendingShape;
-	eastl::unique_ptr<Texture2D> adjustment, pendingAdjustment;
+	CloudMap3D shape, pendingShape;
+	CloudMap2D adjustment, pendingAdjustment;
 	winrt::com_ptr<ID3D11ShaderResourceView> generatedSource, pendingSource;
 };

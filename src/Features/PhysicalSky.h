@@ -18,12 +18,6 @@
 #include "../../features/Physical Sky/Shaders/PhysicalSky/CloudConstants.hlsli"
 #include <ORGModuleServices/Async/PublishedValue.h>
 
-namespace GraphResources
-{
-	class Texture2D;
-	class Texture3D;
-}
-
 struct PhysicalSky final : public Feature
 {
 	/** @brief Binds the toggles to their frame variables. The global is the only instance. */
@@ -457,9 +451,9 @@ struct PhysicalSky final : public Feature
 	std::array<bool, 2> showCloudWeatherPreview{};
 	std::array<int, 2> cloudWeatherPreviewChannel{};
 
-	winrt::com_ptr<ID3D11ShaderResourceView> baseShapeNoiseSrv = nullptr;
+	CloudTexture baseShapeNoise;
 	winrt::com_ptr<ID3D11ShaderResourceView> cloudProfileLutSrv = nullptr;
-	winrt::com_ptr<ID3D11ShaderResourceView> cloudAdjustmentLutSrv = nullptr;
+	CloudTexture cloudAdjustmentLut;
 	winrt::com_ptr<ID3D11ShaderResourceView> importedShapeNoiseSrv = nullptr;
 	winrt::com_ptr<ID3D11ShaderResourceView> importedAdjustmentLutSrv = nullptr;
 	CloudNoiseGenerator cloudNoiseGenerator;
@@ -549,7 +543,7 @@ struct PhysicalSky final : public Feature
 	// Static low-cloud cross-section shown on the Clouds page.
 	static constexpr uint32_t kCloudCrossSectionW = 512;
 	static constexpr uint32_t kCloudCrossSectionH = 160;
-	eastl::unique_ptr<Texture2D> texCloudCrossSection = nullptr;
+	CloudMap2D texCloudCrossSection;
 	bool cloudCrossSectionDirty = true;
 	bool cloudCrossSectionReady = false;
 	float2 cloudCrossSectionCamera = {};
