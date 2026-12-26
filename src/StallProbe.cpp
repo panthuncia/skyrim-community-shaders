@@ -131,7 +131,6 @@ namespace StallProbe
 			std::uint64_t id = 0;
 			// The movement table: data.location, the third-person root, its root bone, the character controller, the world camera.
 			RE::NiPoint3 location, root, bone, controller, cameraAt;
-			float pitch = 0.0f, cameraPitch = 0.0f;  // the player's data.angle.x and the world camera's elevation
 		};
 		// Each timed frame job adds a hop to the ten or so of an update, so a run of some minutes can fill it.
 		constexpr std::size_t kHops = 1 << 19;
@@ -293,6 +292,8 @@ namespace StallProbe
 			auto directory = Testing::RunDirectory();
 			if (directory.empty())
 				directory = logger::log_directory().value_or(std::filesystem::path{});
+			// QueryThreadCycleTime counts at the invariant TSC's rate on current CPUs.
+			const double nsPerCycle = static_cast<double>(Util::ClockNs() - s.startNs) / static_cast<double>(std::max<std::uint64_t>(1, __rdtsc() - s.startTsc));
 			std::uint32_t slots = 0;
 			while (slots < kMaxSlots && s.siteNames[slots])
 				++slots;
@@ -354,7 +355,7 @@ namespace StallProbe
 					out << ",miss." << name;
 				out << ",rec.reprepares,rec.reprepare_us,rec.ticket_waits,rec.ticket_wait_us,rec.record_late_us,rec.revision,rec.stage_switches,rec.heaviest,queued_present_ns";
 				out << '\n';
-				const double usPerCycle = static_cast<double>(Util::ClockNs() - s.startNs) / 1e3 / static_cast<double>(std::max<std::uint64_t>(1, __rdtsc() - s.startTsc));
+				const double usPerCycle = nsPerCycle / 1e3;
 				const auto point = [&out](bool a_have, const RE::NiPoint3& a_at) {
 					if (a_have)
 						out << ',' << a_at.x << ',' << a_at.y << ',' << a_at.z;
@@ -428,8 +429,6 @@ namespace StallProbe
 				}
 			}
 			{
-				// QueryThreadCycleTime counts at the invariant TSC's rate on current CPUs.
-				const double nsPerCycle = static_cast<double>(Util::ClockNs() - s.startNs) / static_cast<double>(std::max<std::uint64_t>(1, __rdtsc() - s.startTsc));
 				std::ofstream out(directory / "stall-group.csv");
 				out << "begin_ns,end_ns,cpu_ns,thread,part,id,value,value2,name\n";
 				const auto parts = std::min(s.groupPartCount.load(std::memory_order_acquire), kGroupParts);
@@ -441,7 +440,6 @@ namespace StallProbe
 				}
 			}
 			{
-				const double nsPerCycle = static_cast<double>(Util::ClockNs() - s.startNs) / static_cast<double>(std::max<std::uint64_t>(1, __rdtsc() - s.startTsc));
 				std::ofstream out(directory / "stall-values.csv");
 				out << "seq,kick_ns,dispatch_ns,start_ns,end_ns,cpu_ns";
 				for (const auto* name : kValuesStepNames)
@@ -573,6 +571,7 @@ namespace StallProbe
 	{
 		if (!On())
 			return;
+		// Quotes and commas would break the table's cell.
 		std::string text(a_text);
 		std::replace_if(text.begin(), text.end(), [](char a_c) { return a_c == '"' || a_c == ',' || a_c == ';'; }, ' ');
 		if (g_state->slow.size() < 1600)
@@ -586,11 +585,7 @@ namespace StallProbe
 		const auto us = ToUs(Util::ClockTicks() - start);
 		if (us < minUs)
 			return;
-		// Quotes and commas would break the table's cell.
-		std::string name = what;
-		std::replace_if(name.begin(), name.end(), [](char a_c) { return a_c == '"' || a_c == ',' || a_c == ';'; }, ' ');
-		if (g_state->slow.size() < 1600)
-			g_state->slow += fmt::format("{}{} {:.1f}", g_state->slow.empty() ? "" : "; ", name, us / 1000.0);
+		NoteSlow(fmt::format("{} {:.1f}", what, us / 1000.0));
 		if (us < 8000)
 			return;
 		static const auto base = reinterpret_cast<std::uintptr_t>(::GetModuleHandleW(L"CommunityShaders.dll"));
@@ -643,7 +638,7 @@ namespace StallProbe
 			record.siteUs[k] = ToUs(s.siteTicks[k].exchange(0, std::memory_order_relaxed));
 			record.siteCalls[k] = static_cast<std::uint16_t>(std::min<std::uint32_t>(s.siteCalls[k].exchange(0, std::memory_order_relaxed), UINT16_MAX));
 		}
-		// Plain D3D11 builds no snapshots, so loads are told by the loading menu in every mode.
+		// The kind comes from the snapshot, which not every update builds, so the loading menu tells the loads.
 		if (const auto& snapshot = Snapshot::Building()) {
 			record.kind = static_cast<std::uint8_t>(snapshot->kind);
 			record.interior = snapshot->interior;
@@ -1019,12 +1014,9 @@ namespace StallProbe
 			}
 		}
 		// The world camera's yaw as CS's capture computes it.
-		float camera = 0.0f, cameraPitch = 0.0f;
-		if (const auto* worldCamera = RE::Main::WorldRootCamera()) {
-			const auto& rotation = worldCamera->world.rotate;
-			camera = Heading(rotation.entry);
-			cameraPitch = Elevation(rotation.entry);
-		}
+		float camera = 0.0f;
+		if (const auto* worldCamera = RE::Main::WorldRootCamera())
+			camera = Heading(worldCamera->world.rotate.entry);
 		// The third-person state's targetYaw when it is the current state, and the yaw of the player's current 3D root (first person:
 		// the first-person skeleton) as the world rotation's first column.
 		float target = 0.0f, node = 0.0f;
@@ -1039,8 +1031,6 @@ namespace StallProbe
 			}
 		}
 		Hop hop{ Util::ClockNs(), ::GetCurrentThreadId(), a_hop, player ? player->data.angle.z : 0.0f, a_value, a_value2, camera, target, node, a_id };
-		hop.pitch = player ? player->data.angle.x : 0.0f;
-		hop.cameraPitch = cameraPitch;
 		if (const auto* worldCamera = RE::Main::WorldRootCamera())
 			hop.cameraAt = worldCamera->world.translate;
 		if (player) {

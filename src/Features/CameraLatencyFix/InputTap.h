@@ -6,7 +6,7 @@
 #include <vector>
 
 /**
-* @brief Camera Latency Fix's input tap (native only): the game's mouse read, served from the input thread (Input/InputThread.h).
+* @brief Camera Latency Fix's input tap: the game's mouse read, served from the input thread (Input/InputThread.h).
 *
 * The engine reads the mouse with DirectInput in immediate mode at its poll (BSWin32MouseDevice::Poll's GetDeviceState call, SE 67491
 * +0x5F, AE 68802 +0x74, GOG +0x5F: its build has no Steam overlay check before the read). The tap replaces that call: the game gets the input thread's counts since its last read, the wheel in z
@@ -30,7 +30,7 @@ namespace CameraLatency::InputTap
 	};
 
 	/**
-	* @brief Starts the input thread and detours the mouse poll's device read. Native only, at load. Fatal if the call site's bytes are
+	* @brief Starts the input thread and detours the mouse poll's device read. At load. Fatal if the call site's bytes are
 	* not the engine's.
 	*/
 	void Install();

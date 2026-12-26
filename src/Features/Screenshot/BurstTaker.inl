@@ -1,5 +1,5 @@
 // The Screenshot feature's bursts and flicker watches (BurstTaker.h). ScreenshotFeature.cpp includes it at its end: it takes and saves
-// its frames with that file's own helpers (SelectCaptureSource, PassSource, SaveScreenshotToDisk).
+// its frames with that file's own helpers (SelectCaptureSource, SaveScreenshotToDisk).
 
 #include "Features/Screenshot/BurstTaker.h"
 
@@ -93,13 +93,7 @@ namespace ScreenshotBurst
 
 	bool Taker::Take(ScreenshotFeature& a_feature, const std::shared_ptr<Burst>& a_burst, std::string& a_why)
 	{
-		winrt::com_ptr<ID3D11Texture2D> holder;
-		const auto src = SelectCaptureSource(holder, a_burst->engineTarget);
-		D3D11_TEXTURE2D_DESC srcDesc{};
-		if (!DescribeSource(src, srcDesc)) {
-			a_why = "no source";
-			return false;
-		}
+		const auto src = SelectCaptureSource(a_burst->engineTarget);
 		// A burst keeps the source of its first frame: a frame from another (with or without the HUD) is skipped. A watch follows the
 		// source and starts its window again.
 		if (a_burst->source != src.description) {
@@ -112,7 +106,7 @@ namespace ScreenshotBurst
 			++a_burst->sourceChanges;
 		}
 		auto shared = std::make_shared<ScreenshotFeature::PendingScreenshot>();
-		if (!a_feature.Prepare(*shared, srcDesc, a_burst->directory / fmt::format("f{:03}", a_burst->asked), a_why))
+		if (!a_feature.Prepare(*shared, src, a_burst->directory / fmt::format("f{:03}", a_burst->asked), a_why))
 			return false;
 		shared->burst = std::make_shared<Entry>(Entry{ .burst = a_burst, .frame = {}, .end = false });
 		auto& frame = shared->burst->frame;
@@ -133,13 +127,14 @@ namespace ScreenshotBurst
 			shared->burst->frame.frame = a_pixels.frame;
 			++shared->burst->burst->handed;
 			shared->readback = std::move(a_pixels);
+			shared->readback.Own();
 			try {
 				a_feature.EnqueueScreenshot(std::move(*shared));
 			} catch (const std::exception& e) {
 				logger::error("Screenshot failed: could not hand off to the screenshot lane: {}", e.what());
 			}
 		};
-		if (ScreenshotPasses::Get().Capture(PassSource(src), std::move(onPixels), true) != ScreenshotPasses::Taken::Yes) {
+		if (ScreenshotPasses::Get().Capture(src, std::move(onPixels), true) != ScreenshotPasses::Taken::Yes) {
 			a_why = "render graph busy";
 			return false;
 		}
@@ -184,12 +179,11 @@ namespace ScreenshotBurst
 		if (!burst.started) {
 			if (Snapshot::CurrentId() < burst.minSnapshot)
 				return;
-			winrt::com_ptr<ID3D11Texture2D> holder;
-			const auto src = SelectCaptureSource(holder, burst.engineTarget);
+			const auto src = SelectCaptureSource(burst.engineTarget);
 			// The render graph's ring must be built before the first capture, or the first frames would be skipped.
 			if (ScreenshotPasses::Get().IsActive()) {
 				ScreenshotPasses::Get().SetRing(kRing);
-				if (!ScreenshotPasses::Get().Ready(PassSource(src))) {
+				if (!ScreenshotPasses::Get().Ready(src)) {
 					++burst.waited;
 					return;
 				}

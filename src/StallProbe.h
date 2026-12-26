@@ -31,8 +31,8 @@ namespace StallProbe
 	enum class CsPart : std::uint8_t
 	{
 		Capture,    // the snapshot's build at Main::DrawFrame's call
-		GameFrame,  // native: CS's game frame for a routed update (the game half)
-		PaceWait,   // native: the update-rate cap's wait
+		GameFrame,  // CS's game frame for a routed update (the game half)
+		PaceWait,   // the update-rate cap's wait
 		MainTick,   // CS's callbacks after the frame-job wait (retire queue, game-thread tasks)
 		kCount
 	};
@@ -284,7 +284,7 @@ namespace StallProbe
 		CameraOut,    // the camera state's Update ended (third person: currentYaw, and the collision blend as the second value)
 		SampleIn,     // DCLF's sampling job for a ticket started (the ticket's snapshot as the id)
 		SampleOut,    // that job ended: the rows it read are the ticket's
-		DrawIn,       // an unrouted Main::DrawFrame started (the engine draws there in plain D3D11)
+		DrawIn,       // an unrouted Main::DrawFrame started
 		DrawOut,      // it ended
 		UpdateEnd,    // Main::Update returned (the frame jobs are joined)
 		JobEnd,       // a timed frame job ended, on its thread (its slot as the value)

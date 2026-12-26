@@ -9,6 +9,7 @@
 #include <PCH.h>
 
 #include "EnginePorts/Targets/EngineTargetSet.h"
+#include "EnginePorts/UiTargets.h"
 #include "Features/HDRDisplay.h"
 #include "Features/HDRDisplay/HDRDisplayPasses.h"
 #include "Features/Screenshot/Avif.h"
@@ -41,22 +42,6 @@
 
 namespace
 {
-	// Capture source for the current runtime. SRV is non-owning - the texture's
-	// lifetime is owned by the slot or a caller-held com_ptr.
-	struct CaptureSource
-	{
-		ID3D11Texture2D* texture = nullptr;
-		ID3D11ShaderResourceView* srv = nullptr;
-		const char* description = "(none)";
-		// The render graph's copy (ScreenshotPasses): the engine target it is (-1: none), else its import name.
-		std::int32_t engineTarget = -1;
-		const char* importName = nullptr;
-		// The render graph's clean scene (ScreenshotPasses::SnapshotCleanScene); texture is null.
-		bool graphCleanScene = false;
-		// A face of the water reflection cube (ScreenshotFeature::kCubeFaceTarget), or -1. texture is the cube.
-		std::int32_t cubeFace = -1;
-	};
-
 	const DirectX::Image* PrepareSdrImage(const DirectX::ScratchImage& sourceImage, DirectX::ScratchImage& convertedImage)
 	{
 		if (sourceImage.GetMetadata().format == DXGI_FORMAT_B8G8R8X8_UNORM) {
@@ -123,180 +108,53 @@ namespace
 		}
 	}
 
-	// Resolves the slot's underlying texture, falling back to QueryInterface on
-	// SRV/RTV when slot.texture is null (kFRAMEBUFFER on flat aliases the swap-
-	// chain backbuffer that way). `holder` keeps the QI refcount alive across
-	// the caller's use of the returned pointer.
-	ID3D11Texture2D* ResolveSlotTexture(
-		const RE::BSGraphics::RenderTargetData& slot,
-		winrt::com_ptr<ID3D11Texture2D>& holder)
-	{
-		if (slot.texture) {
-			return REX::W32::AsReal(slot.texture);
-		}
-		auto resolveFromView = [&](ID3D11View* view) -> ID3D11Texture2D* {
-			if (!view) {
-				return nullptr;
-			}
-			winrt::com_ptr<ID3D11Resource> resource;
-			view->GetResource(resource.put());
-			if (!resource) {
-				return nullptr;
-			}
-			if (FAILED(resource->QueryInterface(__uuidof(ID3D11Texture2D), holder.put_void()))) {
-				return nullptr;
-			}
-			return holder.get();
-		};
-		if (auto* tex = resolveFromView(REX::W32::AsReal(slot.SRV))) {
-			return tex;
-		}
-		return resolveFromView(REX::W32::AsReal(slot.RTV));
-	}
-
-	// ApplyHDR has encoded the back buffer before the actual Present.
-	ID3D11Texture2D* ResolveDisplayedBackBuffer(winrt::com_ptr<ID3D11Texture2D>& holder)
-	{
-		if (!globals::d3d::swapChain) {
-			return nullptr;
-		}
-
-		winrt::com_ptr<ID3D11Texture2D> backBuffer;
-		if (FAILED(globals::d3d::swapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), backBuffer.put_void()))) {
-			return nullptr;
-		}
-		holder = std::move(backBuffer);
-		return holder.get();
-	}
-
 	bool IsFlatHdrScreenshotCapture()
 	{
 		return globals::features::hdrDisplay.loaded &&
 		       globals::features::hdrDisplay.IsHDREnabledForFrame();
 	}
 
-	// Picks the capture source:
-	//   HDR + CS menu open -> clean HDR composite (no UI, no menu blur): the render graph's.
-	//   HDR                -> swap-chain back buffer after ApplyHDR.
-	//   otherwise          -> kFRAMEBUFFER (tonemapped UNORM).
-	CaptureSource SelectCaptureSource(winrt::com_ptr<ID3D11Texture2D>& holder, std::int32_t a_engineTarget = -1)
+	/**
+	* @brief The frame's capture source: HDR's composite without the interface or the scene copied before it, when the user's capture
+	* asked for one, or else the back buffer. A request for an engine target (RequestCapture's a_engineTarget) comes before all of them.
+	*/
+	ScreenshotPasses::Source SelectCaptureSource(std::int32_t a_engineTarget = -1)
 	{
-		CaptureSource src;
-		auto* renderer = CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer);
-		if (!renderer) {
-			return src;
-		}
-
-		// A face of the water reflection cube: the cube texture, copied from the face's array slice.
+		namespace Targets = RenderGraph::Engine::Targets;
 		if (a_engineTarget >= ScreenshotFeature::kCubeFaceTarget && a_engineTarget < ScreenshotFeature::kCubeFaceTarget + 6) {
-			auto& cube = renderer->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS];
-			if (cube.texture) {
-				src.texture = REX::W32::AsReal(cube.texture);
-				src.srv = REX::W32::AsReal(cube.SRV);
-				src.description = "a face of the water reflection cube (the request's)";
-				src.importName = "screenshot.cube";
-				src.cubeFace = a_engineTarget - ScreenshotFeature::kCubeFaceTarget;
-				return src;
-			}
-			src.description = "the frame's source: the reflection cube has no texture";
-			return src;
+			const auto cube = Targets::Cubemap(RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS);
+			return { .texture = FrameAnchors::EngineTexture(cube),
+				.format = Targets::ViewFormat(cube),
+				.description = "a face of the water reflection cube (the request's)",
+				.cubeFace = a_engineTarget - ScreenshotFeature::kCubeFaceTarget };
 		}
-		// A request for an engine render target (RequestCapture's a_engineTarget) comes before every source of the frame. A target with
-		// no memory in the render graph's modes (EngineTargetSet) is never imported: its use is fatal there, so the frame's source is
-		// shot instead.
-		if (a_engineTarget >= 0 && a_engineTarget < RE::RENDER_TARGETS::kTOTAL &&
-			!RenderGraph::Engine::Targets::Unbacked(RenderGraph::Engine::Targets::Colour(static_cast<std::uint32_t>(a_engineTarget)))) {
-			auto& target = renderer->GetRuntimeData().renderTargets[a_engineTarget];
-			if (auto* texture = ResolveSlotTexture(target, holder)) {
-				src.texture = texture;
-				src.srv = REX::W32::AsReal(target.SRV);
-				src.description = "an engine target (the request's)";
-				src.engineTarget = a_engineTarget;
-				src.importName = "screenshot.target";
-				return src;
-			}
-			// No texture behind it this frame (not created, or a slot the graph does not resolve): the request's capture takes the
-			// frame's source instead, which its description names.
+		const char* backBuffer = "the back buffer";
+		// CS_ORG_SHOT_TARGET=<n> (a diagnostic): every shot copies engine render target n, as it is at the capture point.
+		static const auto shotTarget = static_cast<std::int32_t>(Switches::Number("CS_ORG_SHOT_TARGET", RE::RENDER_TARGETS::kFRAMEBUFFER));
+		if (a_engineTarget < 0)
+			a_engineTarget = shotTarget;
+		if (a_engineTarget >= 0 && a_engineTarget < RE::RENDER_TARGETS::kTOTAL && a_engineTarget != RE::RENDER_TARGETS::kFRAMEBUFFER) {
+			const auto target = Targets::Colour(static_cast<std::uint32_t>(a_engineTarget));
+			// The use of a target with no memory is fatal, so it is not asked for.
+			if (!Targets::Unbacked(target))
+				if (auto texture = FrameAnchors::EngineTexture(target))
+					return { .texture = std::move(texture), .format = Targets::ViewFormat(target), .description = "an engine target (the request's)" };
 			static std::atomic_flag logged;
 			if (!logged.test_and_set())
 				logger::warn("[Screenshot] engine target {} has no texture to read; the capture takes the frame's source instead (logged once)", a_engineTarget);
-			src.description = "the frame's source: the requested engine target has no texture";
+			backBuffer = "the frame's source: the requested engine target has no texture";
 		}
 
+		// Everything below has the back buffer's format.
+		const auto format = Targets::FramebufferFormat();
 		if (IsFlatHdrScreenshotCapture()) {
-			// The graph composed the scene alone this frame, since the menu is open (HDRDisplayPasses::Compose).
-			if (Menu::GetSingleton()->IsOpen()) {
-				if (auto* clean = HDRDisplayPasses::Get().CleanOutputThisFrame()) {
-					src.texture = clean;
-					src.description = "HDR clean composite on the render graph (no UI, no menu blur)";
-					src.importName = "screenshot.hdr-clean";
-					return src;
-				}
-			}
-			if (!globals::features::hdrDisplay.outputTexture)
-				return src;
-			// Generated frames are made by the presenter, after the back buffer: the back buffer is the composite.
-			// Only the present copy writes the swap chain's buffer, after every capture point, so the pass reads kFRAMEBUFFER's slot.
-			src.texture = ResolveDisplayedBackBuffer(holder);
-			src.engineTarget = static_cast<std::int32_t>(RE::RENDER_TARGETS::kFRAMEBUFFER);
-			src.description = "Swap chain back buffer (display composite)";
-			src.importName = "screenshot.back-buffer";
-			return src;
+			if (auto clean = HDRDisplayPasses::Get().CleanOutputThisFrame())
+				return { .texture = std::move(clean), .format = format, .description = "HDR's composite without the interface" };
+		} else if (ScreenshotPasses::Get().HasFreshCleanScene()) {
+			return { .texture = ScreenshotPasses::Get().CleanSceneTexture(), .format = format, .description = "the scene before the interface" };
 		}
-		if (ScreenshotPasses::Get().HasFreshCleanScene()) {
-			src.graphCleanScene = true;
-			src.description = "Pre-UI scene snapshot on the render graph (no HUD, no menu blur)";
-			return src;
-		}
-
-		// CS_ORG_SHOT_TARGET=<n> (a diagnostic): the shot copies engine render target n instead of the framebuffer, as it is at the
-		// capture point.
-		static const auto shotTarget = static_cast<std::int32_t>(Switches::Number("CS_ORG_SHOT_TARGET", RE::RENDER_TARGETS::kFRAMEBUFFER));
-		if (shotTarget != RE::RENDER_TARGETS::kFRAMEBUFFER && shotTarget >= 0 && shotTarget < RE::RENDER_TARGETS::kTOTAL) {
-			auto& target = renderer->GetRuntimeData().renderTargets[shotTarget];
-			if (auto* texture = ResolveSlotTexture(target, holder)) {
-				src.texture = texture;
-				src.srv = REX::W32::AsReal(target.SRV);
-				src.description = "an engine target (CS_ORG_SHOT_TARGET)";
-				src.engineTarget = shotTarget;
-				src.importName = "screenshot.target";
-				return src;
-			}
-		}
-		auto& slot = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kFRAMEBUFFER];
-		src.texture = ResolveSlotTexture(slot, holder);
-		src.srv = REX::W32::AsReal(slot.SRV);
-		if (a_engineTarget < 0)
-			src.description = "kFRAMEBUFFER";
-		src.engineTarget = static_cast<std::int32_t>(RE::RENDER_TARGETS::kFRAMEBUFFER);
-		src.importName = "screenshot.framebuffer";
-		return src;
-	}
-
-	/** @brief A selected source's size and format. False, logged, when there is none. */
-	bool DescribeSource(const CaptureSource& a_source, D3D11_TEXTURE2D_DESC& a_desc)
-	{
-		logger::debug("Capturing from {}", a_source.description);
-		const auto* cleanDesc = a_source.graphCleanScene ? ScreenshotPasses::Get().CleanSceneDesc() : nullptr;
-		if (cleanDesc) {
-			a_desc = *cleanDesc;
-		} else if (a_source.texture) {
-			a_source.texture->GetDesc(&a_desc);
-		} else {
-			logger::error("Failed to acquire screenshot source texture ({}).", a_source.description);
-			return false;
-		}
-		return true;
-	}
-
-	ScreenshotPasses::Source PassSource(const CaptureSource& a_source)
-	{
-		return { .texture = a_source.texture,
-			.srv = a_source.srv,
-			.engineTarget = a_source.engineTarget,
-			.importName = a_source.importName,
-			.cleanScene = a_source.graphCleanScene,
-			.cubeFace = a_source.cubeFace };
+		// The present copies kFRAMEBUFFER's slot into the swap chain, HDR's composite included.
+		return { .texture = RenderGraph::Engine::UiTargets::Current().backBuffer, .format = format, .description = backBuffer };
 	}
 
 	// True when our hotkey is the single PrintScreen key vanilla binds. Anything
@@ -699,18 +557,17 @@ void ScreenshotFeature::DrawSettings()
 	subrect.DrawEditor([&](float a_width) { TextureViewer::Image(preview, {}, a_width); }, static_cast<float>(width) / static_cast<float>(height));
 }
 
-bool ScreenshotFeature::WantsCleanScene()
+bool ScreenshotFeature::UserCapturePending() const
 {
-	// A scripted capture is of the back buffer, so only the user's asks for the scene without the interface.
-	return std::exchange(previewVisible, false) || captureRequested || ((captureDeferred || captureWaiting) && captureOutputPath.empty());
+	return loaded && (captureRequested || ((captureDeferred || captureWaiting) && captureOutputPath.empty()));
 }
 
 void ScreenshotFeature::SnapshotCleanSceneOnGraph()
 {
-	if (!loaded || !WantsCleanScene() || IsFlatHdrScreenshotCapture() || !ScreenshotPasses::Get().IsActive())
-		return;
-	// A frame it does not copy, such as before the copy's first build switches in, is captured from kFRAMEBUFFER.
-	(void)ScreenshotPasses::Get().SnapshotCleanScene();
+	// A scripted capture is of the back buffer, so only the user's asks for the scene without the interface.
+	const bool preview = std::exchange(previewVisible, false);
+	if (loaded && (preview || UserCapturePending()) && !IsFlatHdrScreenshotCapture())
+		ScreenshotPasses::Get().SnapshotCleanScene();
 }
 
 void ScreenshotFeature::ProcessCaptureRequest()
@@ -739,9 +596,18 @@ void ScreenshotFeature::ProcessCaptureRequest()
 	}
 	ScreenshotBurst::Taker::Step(*this, take);
 	if (take) {
-		// Hotkeys and the button are handled after the UI draws, so the pre-UI snapshot needs a one-frame wait.
-		// Scripted captures (RequestCapture) keep the frame they were asked for.
-		if (!IsFlatHdrScreenshotCapture() && captureOutputPath.empty() && !ScreenshotPasses::Get().HasFreshCleanScene() && !captureDeferred && !captureWaiting) {
+		// Hotkeys and the button are handled after the UI draws, so the scene without it comes with a later frame: in SDR once the
+		// revision that makes its texture is adopted, with HDR and the menu open with the next composite. A frame that then has none,
+		// such as the main menu's, is shot as it is. Scripted captures (RequestCapture) keep the frame they were asked for.
+		auto& passes = ScreenshotPasses::Get();
+		bool defer = false;
+		if (captureOutputPath.empty() && !captureWaiting && passes.IsActive()) {
+			if (IsFlatHdrScreenshotCapture())
+				defer = Menu::GetSingleton()->IsOpen() && !captureDeferred && !HDRDisplayPasses::Get().CleanOutputThisFrame();
+			else
+				defer = !passes.HasFreshCleanScene() && (!captureDeferred || !passes.CleanSceneReady());
+		}
+		if (defer) {
 			captureDeferred = true;
 		} else {
 			captureDeferred = false;
@@ -755,6 +621,7 @@ void ScreenshotFeature::ProcessCaptureRequest()
 	}
 	// The render graph's readbacks: finished ones go to the screenshot lane.
 	ScreenshotPasses::Get().Poll();
+	ScreenshotPasses::Get().WantCleanScene(previewVisible || UserCapturePending());
 }
 
 void ScreenshotFeature::EnqueueScreenshot(PendingScreenshot&& screenshot)
@@ -899,28 +766,32 @@ void ScreenshotFeature::Capture()
 	}
 }
 
-bool ScreenshotFeature::Prepare(PendingScreenshot& a_screenshot, const D3D11_TEXTURE2D_DESC& a_source, const std::filesystem::path& a_outputPath, std::string& a_why)
+bool ScreenshotFeature::Prepare(PendingScreenshot& a_screenshot, const ScreenshotPasses::Source& a_source, const std::filesystem::path& a_outputPath, std::string& a_why)
 {
-	a_screenshot.width = a_source.Width;
-	a_screenshot.height = a_source.Height;
+	a_screenshot.width = a_source.texture.Width();
+	a_screenshot.height = a_source.texture.Height();
+	if (!a_screenshot.width || !a_screenshot.height) {
+		a_why = fmt::format("no source: {}", a_source.description);
+		return false;
+	}
 	// The whole source is copied, and the screenshot lane crops it. A scripted capture stays whole: what reads it goes by pixel positions.
 	if (applyCropToScreenshot && a_outputPath.empty()) {
-		const auto region = subrect.GetPixelRegion(a_source.Width, a_source.Height);
+		const auto region = subrect.GetPixelRegion(a_screenshot.width, a_screenshot.height);
 		a_screenshot.cropX = region.x;
 		a_screenshot.cropY = region.y;
 		a_screenshot.width = region.w;
 		a_screenshot.height = region.h;
 	}
 
-	// Match SelectCaptureSource: only the flat HDR back-buffer path uses HDR encoding.
-	// Do not key off DXGI format alone — kFRAMEBUFFER can be float/HDR-sized in SDR mode.
+	// Not from the format alone: the back buffer has an HDR format in SDR too, once HDR Display is loaded.
 	const bool flatHdrCapture = IsFlatHdrScreenshotCapture();
-	if (flatHdrCapture && !IsHdrCaptureFormat(a_source.Format)) {
-		logger::error("Unsupported HDR screenshot format: {}", static_cast<uint32_t>(a_source.Format));
+	if (flatHdrCapture && !IsHdrCaptureFormat(a_source.format)) {
+		logger::error("Unsupported HDR screenshot format: {}", static_cast<uint32_t>(a_source.format));
 		a_why = "unsupported HDR format";
 		return false;
 	}
-	a_screenshot.format = a_source.Format;
+	a_screenshot.format = a_source.format;
+	a_screenshot.cubeFace = a_source.cubeFace;
 	a_screenshot.saveAsHdrPng = flatHdrCapture && !hdrUseAvif;
 	a_screenshot.saveAsHdrAvif = flatHdrCapture && hdrUseAvif;
 	a_screenshot.saveAsSdrPng = !flatHdrCapture && sdrUsePng;
@@ -937,18 +808,11 @@ bool ScreenshotFeature::Prepare(PendingScreenshot& a_screenshot, const D3D11_TEX
 
 bool ScreenshotFeature::TakeCapture(std::string& a_why)
 {
-	winrt::com_ptr<ID3D11Texture2D> sourceTextureKeepAlive;
-	const auto src = SelectCaptureSource(sourceTextureKeepAlive, captureEngineTarget);
-	D3D11_TEXTURE2D_DESC srcDesc{};
-	if (!DescribeSource(src, srcDesc)) {
-		a_why = "no source";
-		return false;
-	}
+	const auto src = SelectCaptureSource(captureEngineTarget);
 	auto shared = std::make_shared<PendingScreenshot>();
-	if (!Prepare(*shared, srcDesc, captureOutputPath, a_why))
+	if (!Prepare(*shared, src, captureOutputPath, a_why))
 		return false;
 	shared->keep = captureKeep;
-	shared->cubeFace = src.cubeFace;
 	auto onPixels = [this, shared](ScreenshotPasses::Pixels&& a_pixels) {
 		// A lost capture has no file.
 		if (a_pixels.data.empty()) {
@@ -965,7 +829,7 @@ bool ScreenshotFeature::TakeCapture(std::string& a_why)
 			logger::error("Screenshot failed: could not hand off to the screenshot lane: {}", e.what());
 		}
 	};
-	const auto taken = ScreenshotPasses::Get().Capture(PassSource(src), std::move(onPixels));
+	const auto taken = ScreenshotPasses::Get().Capture(src, std::move(onPixels));
 	if (taken == ScreenshotPasses::Taken::Yes) {
 		logger::debug("Screenshot copied on the render graph from {}", src.description);
 		return true;
@@ -975,8 +839,7 @@ bool ScreenshotFeature::TakeCapture(std::string& a_why)
 		a_why = "render graph busy";
 		return false;
 	}
-	logger::error("Screenshot failed: the render graph cannot copy {}.", src.description);
-	a_why = "the render graph cannot copy its source";
+	a_why = fmt::format("the render graph cannot copy {}", src.description);
 	return false;
 }
 

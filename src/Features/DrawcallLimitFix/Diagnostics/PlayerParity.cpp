@@ -305,7 +305,7 @@ namespace DCLF::Diagnostics::PlayerParity
 		const auto offenders = Current();
 		ImGui::Text(T(TKEY("counts"), "%llu checks, %zu offenders"), static_cast<unsigned long long>(offenders->probes), offenders->entries.size());
 		// The report also goes into the diagnostic capture.
-		if (ImGui::Button(T(TKEY("clear"), "Clear")))
+		if (Util::Button(T(TKEY("clear"), "Clear")))
 			Clear();
 		constexpr std::size_t kRows = 200;
 		if (!offenders->entries.empty() && ImGui::BeginTable("##dclfOffenders", 5, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY,

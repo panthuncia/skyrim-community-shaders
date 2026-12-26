@@ -163,25 +163,6 @@ namespace DCLF::Diagnostics::MeshCapture
 	/** @brief Render thread. The suspects' bytes against the engine's own copies, of the shapes it still has. Adds the copies that differ to a_files. */
 	void CompareWithEngine(const FrameScene& a_scene, std::vector<Mesh>& a_meshes, const std::vector<Suspect>& a_suspects, Totals& a_totals, std::vector<File>& a_files);
 
-	/**
-	 * @brief CS_DCLF_MESH_DAMAGE, for tests of the capture: shuffles the drawn indices ("index") or the vertices ("vertex") of the object
-	 * LOD mesh with the most pixels, or of one that only other views draw. Render thread.
-	 */
-	struct Damage
-	{
-		std::string what;  // what it does or did
-		std::shared_ptr<::RenderGraph::HostCopy> read, write;
-
-		/** @brief Picks the mesh and submits the copy of its bytes. Without one, read is null. */
-		void Start(const FrameScene& a_scene, const DrawnMeshes& a_drawn, const std::string& a_what);
-		/** @brief Once read is done: submits the shuffled bytes. The copies submitted after it have them. */
-		void Shuffle();
-
-	private:
-		std::shared_ptr<org::Buffer> buffer;
-		std::uint64_t offset = 0, first = 0, count = 0, stride = 0;
-	};
-
 	/** @brief The pools' counters, for pools.txt. Render thread. */
 	std::string PoolsText();
 	/** @brief The files that list the objects, meshes, draws and histories. A worker's. a_picture may be null. */

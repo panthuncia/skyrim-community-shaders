@@ -101,8 +101,6 @@ namespace CameraLatency::LateLook
 		/** @brief The render side's state and counters. Render owner, except under the lock. */
 		struct RenderSide
 		{
-			std::chrono::steady_clock::time_point logged{};
-			std::uint64_t loggedCorrected = 0;
 			// Counters: written by the render owner, read by the Debug section under the lock.
 			std::mutex statsMutex;
 			LateLookStats stats;
@@ -621,20 +619,6 @@ namespace CameraLatency::LateLook
 				a_stats.maxLagDeg, a_stats.historyResets, locked[1], locked[2], locked[3], locked[4], locked[5], a_stats.noBlock, a_stats.noView, a_stats.noInput,
 				a_stats.degenerate, a_stats.pitchAtLimit);
 		}
-
-		void LogStats()
-		{
-			auto& render = Render();
-			const auto now = std::chrono::steady_clock::now();
-			if (now - render.logged < std::chrono::seconds(10))
-				return;
-			const auto stats = GetStats();
-			if (stats.corrected == render.loggedCorrected)
-				return;
-			render.logged = now;
-			render.loggedCorrected = stats.corrected;
-			logger::info("{}", StatsLine(stats));
-		}
 	}
 
 	LookGains ReadGains()
@@ -869,7 +853,6 @@ namespace CameraLatency::LateLook
 			Record(row);
 			return false;
 		};
-		LogStats();
 		if (!block)
 			return leave(Outcome::NoBlock, &LateLookStats::noBlock);
 		row.lock = block->lock;

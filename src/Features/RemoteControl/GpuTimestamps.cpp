@@ -126,7 +126,7 @@ namespace GpuCounters::Timestamps
 			auto& [frame, pending] = *it;
 			const bool closed = frame <= now;  // its present has passed: no epoch submits into it any more
 			if (closed && pending.completed >= pending.submitted) {
-				out.push_back({ frame, pending.submitted, pending.timed, std::move(pending.ranges) });
+				out.push_back({ frame, pending.timed, std::move(pending.ranges) });
 				it = state.frames.erase(it);
 				continue;
 			}

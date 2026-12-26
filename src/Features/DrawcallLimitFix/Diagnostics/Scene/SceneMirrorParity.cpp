@@ -56,7 +56,7 @@ namespace DCLF::Diagnostics
 					for (std::uint32_t b = 0; b < 32; ++b)
 						t.flagBitsMissed[b] += (p.flagBits >> b) & 1u;
 				// Missed writes feed the compatibility monitor's offenders, by owning reference.
-				if (!late)
+				if (!late && PlayerParity::Active())
 					PlayerParity::NoteMissed(key, p.owner, p.type, p.fields, p.what);
 				if (!late && t.firstMissed.empty())
 					t.firstMissed = std::move(p.what);

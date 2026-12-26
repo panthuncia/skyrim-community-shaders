@@ -1,4 +1,5 @@
-// logs/: CommunityShaders.log, DXVK's logs and its device fault dump, the switch files and the watchdog's hang reports.
+// logs/: CommunityShaders.log, the switch files, the watchdog's hang reports, and the logs and device fault dump of DXVK, which draws
+// what other plugins ask of D3D11.
 
 #include "SectionsInternal.h"
 

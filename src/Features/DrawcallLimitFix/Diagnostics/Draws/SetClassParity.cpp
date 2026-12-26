@@ -306,7 +306,6 @@ namespace DCLF::Diagnostics
 		armed.pipelines.reserve(shape->indirect.classes.size());
 		for (const auto& entry : shape->indirect.classes)
 			armed.pipelines.push_back(entry.pipelines);
-		armed.sequenceDraws = shape->sequenceDraws;
 		armed.sequenceDecals = shape->sequenceDecals;
 		armed.sorted = resources->sort != nullptr;
 		// Each object's set indices, from the payload's inputs. Refraction and the deferred ranges are plain draws outside the classes.

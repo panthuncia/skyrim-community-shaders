@@ -20,7 +20,7 @@ namespace Diagnostics::Sections
 		std::int32_t high = 0;
 	};
 
-	/** @brief The adapter of the game's D3D11 device, which the kernel's figures are read for. Render thread. */
+	/** @brief The graph device's adapter, which the kernel's figures are read for. */
 	Luid GameAdapter();
 
 	/** @brief environment.json's device part: the DXGI adapter, the graph device and the native backend. Render thread. */

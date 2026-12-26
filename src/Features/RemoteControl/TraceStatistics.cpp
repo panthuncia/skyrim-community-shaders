@@ -46,8 +46,6 @@ namespace GpuCounters::Trace::Statistics
 		out.p05 = summary.p05;
 		out.p95 = summary.p95;
 		out.halfWidth = 0.5 * (summary.confidenceHigh - summary.confidenceLow);
-		out.relativeHalfWidth = summary.relativeHalfWidth;
-		out.lag1Autocorrelation = summary.lag1Autocorrelation;
 		out.madOutliers = summary.madOutlierCount;
 		out.converged = summary.converged;
 		return out;

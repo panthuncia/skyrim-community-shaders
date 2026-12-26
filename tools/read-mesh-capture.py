@@ -120,8 +120,6 @@ def main() -> int:
     objects = {row["object"]: row for row in capture.rows("objects.tsv", "\t")}
     by_mesh = {row["mesh"]: row for row in meshes}
     print(f"frame {frame['renderFrame']}, picture of it: {frame['screenshot']['file']}")
-    if "testDamage" in frame:
-        print(f"CS_DCLF_MESH_DAMAGE was set: {frame['testDamage']}")
 
     if args.mesh:
         if args.mesh not in by_mesh:

@@ -1,13 +1,11 @@
 #pragma once
 
-#include "Buffer.h"
 #include "Feature.h"
 
 #include <DirectXMath.h>
 #include <dxgi.h>
 #include <functional>
 #include <mutex>
-#include <unordered_map>
 
 struct HDRDisplay : public Feature
 {
@@ -72,10 +70,8 @@ public:
 
 	/** @brief Forces bUse64bitsHDRRenderTarget for float16 targets; call right before BSShaderRenderTargets::Create. */
 	void PreCreateRenderTargets();
-	/** @brief Creates the HDR, output and UI textures and declares the render graph's composite. */
+	/** @brief Declares the HDR, output and UI textures and the render graph's composite. */
 	virtual void SetupResources() override;
-	/** @brief Releases the patched blend states. */
-	virtual void ClearShaderCache() override;
 	/** @brief Installs HDR pipeline hooks when the Upscaling feature is not loaded. */
 	virtual void PostPostLoad() override;
 
@@ -102,19 +98,7 @@ public:
 	void ApplyHDR();
 
 	/**
-	 * @brief Returns a patched blend state with corrected alpha blending for HDR UI compositing.
-	 * @param original The original blend state to potentially patch.
-	 * @return The patched blend state, or the original if no patch is needed.
-	 */
-	ID3D11BlendState* GetPatchedAlphaBlendState(ID3D11BlendState* original);
-
-	/**
-	 * @brief Whether render target 0 is the separate UI texture, where the UI coverage alpha is accumulated.
-	 */
-	bool IsUICoverageTargetBound() const;
-
-	/**
-	 * @brief Installs swap chain Present vtable hooks and OMSetBlendState detour for HDR pipeline.
+	 * @brief Installs the hook at the bottom of the swap chain's Present chain.
 	 * @param swapChain The DXGI swap chain to hook.
 	 * @param originalPresent Present before other plugins patched its vtable slot.
 	 */
@@ -147,24 +131,17 @@ public:
 	 */
 	void SetPresentSuppressed(bool value) { presentSuppressed = value; }
 
-	/** @brief Releases the HDR textures. */
-	void DestroyResources();
-
 	XM_ALIGNED_STRUCT(16)
 	HDRDataCB
 	{
-		float enableHDR;   ///< 1.0 = HDR output with PQ, 0.0 = SDR output with gamma
-		float paperWhite;  ///< Reference white brightness in nits for HDR
-		float peakNits;    ///< Maximum display brightness in nits for HDR, capped to kAutoHDRMaxNits under AutoHDR
-		float pad0;
+		float paperWhite;           ///< Reference white brightness in nits for HDR
+		float peakNits;             ///< Maximum display brightness in nits for HDR, capped to kAutoHDRMaxNits under AutoHDR
 		float uiBrightness;         ///< HDR UI brightness multiplier
 		float isSceneLinear;        ///< 1.0 = Linear Lighting active, scene already linear
 		float isMainOrLoadingMenu;  ///< 1.0 = main menu/loading screen active
 		float omitUI;               ///< 1.0 = the scene alone, without the UI texture (a screenshot's clean composite)
 		float applyAutoHDR;         ///< 1.0 = expand SDR tonemap output (Effects11 or PP SDR tonemapper + AutoHDR) into HDR
-		float pad1;
-		float pad2;
-		float pad3;
+		float pad0;
 	};
 
 	static_assert((sizeof(HDRDataCB) % 16) == 0, "CB size not padded correctly");
@@ -172,11 +149,8 @@ public:
 	/** @brief The composite's constants from the current settings and game state. */
 	HDRDataCB BuildHDRData() const;
 
-	Texture2D* hdrTexture = nullptr;
-	Texture2D* outputTexture = nullptr;
-	Texture2D* uiTexture = nullptr;     // Separate UI render target for proper compositing
 	uint movieDrawnFrame = UINT32_MAX;  // frameCount when a Bink movie was last drawn into the UI buffer
-	uint sceneClearFrame = UINT32_MAX;  // frameCount whose movie draw asked ApplyHDR to clear hdrTexture
+	uint sceneClearFrame = UINT32_MAX;  // frameCount whose movie draw asked ApplyHDR to clear the scene
 
 	/** @brief Detects whether Windows HDR is currently active on the swap chain's monitor. */
 	static bool DetectHDR();
@@ -217,26 +191,7 @@ public:
 	mutable bool cachedDisplayLuminanceValid = false;
 
 private:
-	/** @brief Render thread, after the frame's adoption point. Wraps the graph textures' adopted versions and makes their views again. */
-	void FollowGraphTextures();
-
 	bool showHDRWarningPopup = false;
-	bool pendingHDREnable = false;
 	bool hdrEnabledForFrame = false;
 	bool presentSuppressed = false;
-	struct PatchedBlendState
-	{
-		winrt::com_ptr<ID3D11BlendState> original;
-		winrt::com_ptr<ID3D11BlendState> patched;
-	};
-	std::unordered_map<ID3D11BlendState*, PatchedBlendState> patchedBlendStateCache;
-
-	HRESULT PresentToSwapChain(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags);
-	void DrawImGuiForPresent();
-	HRESULT RunPresentChainWithHDR(
-		IDXGISwapChain* swapChain,
-		UINT syncInterval,
-		UINT flags,
-		const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>& presentChain,
-		const std::function<HRESULT(IDXGISwapChain*, UINT, UINT, const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>&)>& frameEnd);
 };

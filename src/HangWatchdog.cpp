@@ -66,11 +66,6 @@ namespace HangWatchdog
 		std::uint64_t testMainHangAt = 0;
 #endif
 
-		std::uint64_t ReadSeconds(const char* a_name, std::uint64_t a_default)
-		{
-			return Switches::Number(a_name, a_default);
-		}
-
 		std::string Stamp()
 		{
 			const auto t = std::time(nullptr);
@@ -170,7 +165,6 @@ namespace HangWatchdog
 				return;
 			const auto base = *dir / ("CommunityShaders-Hang-" + Stamp());
 			const auto text = std::filesystem::path(base).concat(".txt"), dump = std::filesystem::path(base).concat(".dmp");
-			const auto thread = a_thread;
 			logger::critical("[HANG] {}; writing every thread's stack to {}", a_why, text.filename().string());
 			LogEngineLocks();
 			// The render graph host's runs in flight and what each waits for (read racily): a stall waiting on the GPU names its points.
@@ -191,7 +185,7 @@ namespace HangWatchdog
 			PruneReports(*dir);
 			const auto begin = GetTickCount64();
 			std::uint32_t error = 0;
-			switch (CrashDump::RequestHangDump(thread, dump, text, kHelperTimeoutMs, error)) {
+			switch (CrashDump::RequestHangDump(a_thread, dump, text, kHelperTimeoutMs, error)) {
 			case CrashDump::HangDumpResult::Written:
 				logger::critical("[HANG] wrote {} and {} in {:.1f} s", text.filename().string(), dump.filename().string(), (GetTickCount64() - begin) / 1000.0);
 				break;
@@ -346,12 +340,6 @@ namespace HangWatchdog
 			std::uint64_t excused = 0;    // the last tick under a loading screen or the main menu
 		};
 
-		void Report(std::uint64_t a_stalledMs)
-		{
-			const auto thread = renderThread.load(std::memory_order_relaxed);
-			WriteFiles(fmt::format("the render thread (thread {}) has not presented for {:.1f} s", thread, a_stalledMs / 1000.0), thread);
-		}
-
 		void Watch()
 		{
 			SetThreadDescription(GetCurrentThread(), L"CS hang watchdog");
@@ -411,7 +399,8 @@ namespace HangWatchdog
 					continue;
 				}
 				++reports;
-				Report(stalledMs);
+				const auto thread = renderThread.load(std::memory_order_relaxed);
+				WriteFiles(fmt::format("the render thread (thread {}) has not presented for {:.1f} s", thread, stalledMs / 1000.0), thread);
 				// A test run ends here with the outcome hang.
 				Testing::ReportHang(stalledMs / 1000.0);
 			}
@@ -422,7 +411,7 @@ namespace HangWatchdog
 	{
 		if (started.exchange(true))
 			return;
-		const auto seconds = ReadSeconds("CS_HANG_WATCHDOG", kDefaultSeconds);
+		const auto seconds = Switches::Number("CS_HANG_WATCHDOG", kDefaultSeconds);
 		if (seconds == 0) {
 			logger::info("[HANG] the render thread watchdog is off (CS_HANG_WATCHDOG=0)");
 			return;
@@ -438,10 +427,10 @@ namespace HangWatchdog
 		}
 		logger::info("[HANG] the render thread watchdog reports a Present stall of {} s or more", seconds);
 #if !defined(CS_RELEASE_PROFILE)
-		testHangAt = ReadSeconds("CS_TEST_HANG", 0);
+		testHangAt = Switches::Number("CS_TEST_HANG", 0);
 		if (testHangAt)
 			logger::warn("[HANG] CS_TEST_HANG: the render thread stalls for {} s, {} s after the watch starts", seconds + 10, testHangAt);
-		testMainHangAt = ReadSeconds("CS_TEST_MAIN_HANG", 0);
+		testMainHangAt = Switches::Number("CS_TEST_MAIN_HANG", 0);
 		if (testMainHangAt)
 			logger::warn("[HANG] CS_TEST_MAIN_HANG: the main thread stalls for {} s, {} s after its first update", kMainStopMs / 1000 + 4, testMainHangAt);
 #endif

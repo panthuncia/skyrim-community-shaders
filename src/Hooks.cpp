@@ -934,7 +934,7 @@ namespace Hooks
 			}
 
 			logger::info("Detouring virtual function tables");
-			// InstallSwapChainPresentHooks installs SwapChainPresentBottom (suppression) and OMSetBlendState first.
+			// InstallSwapChainPresentHooks installs SwapChainPresentBottom (suppression) first.
 			// IDXGISwapChain_Present is installed last so it sits above SwapChainPresentBottom and fires first of the two.
 			RenderGraph::Engine::Native::PluginPresents::BeforeHook(originalPresent);
 			HDRDisplay::InstallSwapChainPresentHooks(globals::d3d::swapChain, originalPresent);

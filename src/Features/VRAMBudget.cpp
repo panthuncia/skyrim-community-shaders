@@ -106,19 +106,6 @@ namespace
 		return count(a_tes->exteriorBuffer, ExteriorBufferSize()) + count(a_tes->interiorBuffer, InteriorBufferSize());
 	}
 
-	/** @brief The thread's name, for the log; empty without one. */
-	std::string ThreadName()
-	{
-		PWSTR name = nullptr;
-		std::string result;
-		if (SUCCEEDED(GetThreadDescription(GetCurrentThread(), &name)) && name) {
-			for (const wchar_t* c = name; *c; ++c)
-				result.push_back(*c < 0x80 ? static_cast<char>(*c) : '?');
-			LocalFree(name);
-		}
-		return result;
-	}
-
 	constexpr std::uint8_t kLoadedDetached = 4;        // TESObjectCELL::cellState of a buffered cell nobody is attaching
 	constexpr std::uint32_t kStillLoading = 1u << 21;  // TESForm::formFlags: an IO thread is still building the cell
 
@@ -164,9 +151,14 @@ namespace
 	}
 }
 
+VRAMBudget::VRAMBudget()
+{
+	settings.ThresholdPercent.Bind(CS::SettingRegistry::Declare("VRAMBudget.ThresholdPercent"));
+}
+
 void VRAMBudget::DrawSettings()
 {
-	ImGui::SliderFloat(T(TKEY("threshold"), "Threshold"), &settings.ThresholdPercent, 50.0f, 100.0f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp);
+	Util::SliderFloat(T(TKEY("threshold"), "Threshold"), settings.ThresholdPercent, 50.0f, 100.0f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp);
 	if (auto _tt = Util::HoverTooltipWrapper()) {
 		ImGui::Text("%s", T(TKEY("threshold_tooltip"),
 							  "Share of the GPU's VRAM budget the game keeps to. Above it, the oldest cached cells are unloaded, "
@@ -185,7 +177,8 @@ void VRAMBudget::DrawSettings()
 void VRAMBudget::LoadSettings(json& o_json)
 {
 	settings = o_json;
-	settings.ThresholdPercent = std::clamp(settings.ThresholdPercent, 50.0f, 100.0f);
+	settings.ThresholdPercent = std::clamp(settings.ThresholdPercent.Get(), 50.0f, 100.0f);
+	Vram::Target().SetPercent(settings.ThresholdPercent);
 }
 
 void VRAMBudget::SaveSettings(json& o_json)
@@ -196,11 +189,6 @@ void VRAMBudget::SaveSettings(json& o_json)
 void VRAMBudget::RestoreDefaultSettings()
 {
 	settings = {};
-}
-
-void VRAMBudget::EarlyPrepass()
-{
-	Vram::Target().SetPercent(settings.ThresholdPercent);
 }
 
 void VRAMBudget::PostPostLoad()
@@ -225,11 +213,6 @@ void VRAMBudget::OnFrameJobsDone()
 	nextTick = now + Ticks(kTickInterval);
 	TrackPlayer(now);
 
-	if (!threadLogged) {
-		threadLogged = true;
-		const std::string name = ThreadName();
-		logger::info("[VRAM Budget] controller runs on thread {} ({}), after Main::Update's frame-job wait", GetCurrentThreadId(), name.empty() ? "unnamed" : name);
-	}
 	Tick();
 }
 
@@ -340,6 +323,8 @@ void VRAMBudget::Purge()
 
 void VRAMBudget::Tick()
 {
+	const float threshold = settings.ThresholdPercent.Adopted();
+	Vram::Target().SetPercent(threshold);
 	if (!Sample())
 		return;
 	const std::int64_t now = Now();
@@ -382,7 +367,7 @@ void VRAMBudget::Tick()
 	}
 
 	// At 100% the cells are the game's own business; the target still holds for the rest.
-	if (settings.ThresholdPercent >= 100.0f)
+	if (threshold >= 100.0f)
 		return;
 	const double targetMiB = Vram::Target().Aim(budget.load()) / kMiB;
 	if (usageMiB <= targetMiB)
@@ -438,9 +423,9 @@ std::vector<RE::TESObjectCELL*> VRAMBudget::PickVictims(RE::TES* a_tes, size_t a
 	const auto player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
 	const RE::TESObjectCELL* playerCell = player ? player->GetParentCell() : nullptr;
 	const auto grid = a_tes->gridCells;
-	const std::uint32_t gridSlots = grid && grid->cells ? grid->length * grid->length : 0;
+	const std::uint32_t gridSlots = grid->cells ? grid->length * grid->length : 0;
 	// Outside, the grid's cells and the ones it is about to take are kept; inside, the player is not moving through them.
-	const int gridRadius = static_cast<int>(grid ? grid->length : 0) / 2;
+	const int gridRadius = static_cast<int>(grid->length) / 2;
 	const bool keepAhead = !a_tes->interiorCell && playerCell && playerCell->IsExteriorCell();
 
 	const auto unloadable = [&](const RE::TESObjectCELL* a_cell) {
