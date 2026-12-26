@@ -5,7 +5,6 @@
 #include "Features/DrawcallLimitFix/Features/TextureTransforms/TextureTransforms.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
-#include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Passes/DrawHelpers.h"
 #include "SceneRenderer/Render/Revision/Shapes.h"
@@ -23,7 +22,6 @@
 #include <cstdint>
 
 #include <memory>
-#include <span>
 #include <vector>
 
 namespace SceneRenderer::Draws
@@ -54,28 +52,22 @@ namespace SceneRenderer::Draws
 	{
 		std::shared_ptr<const ComputeProgram> program;
 		std::shared_ptr<const org::LatchBlock> latch;
-		// An external epoch's execution has its own full barriers at entry and exit, and none of its passes read the copy.
-		bool outerBarriers = true;
 	};
 
 	/**
 	 * @brief Copies the animated material rows into the frame's copy, then stores the frame's values, which DCLF's draws then read.
-	 * The copy is read by address and declared by no pass, so this pass places full memory barriers before, between and after.
-	 * It declares the sequences as written so the graph keeps it before the depth build.
+	 * The draws declare the copy with the other row sets they read, so the graph orders them after this pass. The pass places a barrier
+	 * only between its own two dispatches.
 	 */
 	class TextureTransformsPass final : public org::TypedRenderGraphPass<TextureTransformsPass, TextureTransformsPrepared, TextureTransformsBindings>
 	{
 	public:
-		TextureTransformsPass(std::shared_ptr<Resources> a_resources, std::shared_ptr<const ComputeProgram> a_program, RenderGraphRuntime::Segment a_segment,
-			const GraphConditions& a_conditions) :
-			resources(std::move(a_resources)), program(std::move(a_program)), segment(a_segment),
-			outerBarriers(!a_conditions.cpuPipeline) {}
+		TextureTransformsPass(std::shared_ptr<Resources> a_resources, std::shared_ptr<const ComputeProgram> a_program, RenderGraphRuntime::Segment a_segment) :
+			resources(std::move(a_resources)), program(std::move(a_program)), segment(a_segment) {}
 
 		TextureTransformsBindings Declare(org::PassBuilder& a_builder)
 		{
 			a_builder.PreferQueue(org::QueueKind::Graphics);
-			const std::span<const org::UavView> noViews{};
-			(void)a_builder.UnorderedAccess(*resources->sequences, noViews);
 			TextureTransformsBindings bindings;
 			FrameValues::Get().DeclareRowSetWrite(a_builder, ::DCLF::Features::TextureTransforms::CopyPool(), FrameValues::kReadRowSets, bindings.copy);
 			DeclarePayloadReads(a_builder);
@@ -93,7 +85,6 @@ namespace SceneRenderer::Draws
 			RenderGraph::CheckDeclaredRefs(a_bindings.copy, a_preparation, "cs.dclf.z.texture-transforms");
 			prepared.program = program;
 			prepared.latch = frame->latch;
-			prepared.outerBarriers = outerBarriers;
 			return prepared;
 		}
 
@@ -111,8 +102,6 @@ namespace SceneRenderer::Draws
 			auto& commands = a_recording.Commands();
 			const rhi::GlobalBarrier global = rhi::FullMemoryBarrier();
 			const rhi::BarrierBatch batch{ {}, {}, { &global, 1 } };
-			if (a_frame.outerBarriers)
-				commands.Barriers(batch);
 			// Copy every animated row before storing any entry, because an entry's row may belong to another group.
 			constants.phase = 0;
 			constants.threads = kCopyGroups * kGroupThreads;
@@ -122,7 +111,7 @@ namespace SceneRenderer::Draws
 			constants.threads = kEntryGroups * kGroupThreads;
 			RecordDispatch(a_recording, *a_frame.program, constants, kEntryGroups);
 			// Draws that bind a row of the copy read it as a constant buffer, and the graph's barrier for its readers names only shader reads.
-			if (a_frame.outerBarriers || ::RenderGraph::Backend::BoundDrawRows())
+			if (::RenderGraph::Backend::BoundDrawRows())
 				commands.Barriers(batch);
 		}
 
@@ -130,7 +119,6 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<Resources> resources;
 		std::shared_ptr<const ComputeProgram> program;
 		RenderGraphRuntime::Segment segment;
-		bool outerBarriers = true;  // the graph's conditions at its build
 	};
 }
 
@@ -149,7 +137,7 @@ namespace DCLF::Features::TextureTransforms
 
 		std::shared_ptr<org::RenderPass> MakePass(const Api::PassContext& a_context)
 		{
-			return std::make_shared<Draws::TextureTransformsPass>(a_context.Main(), a_context.State<ComputeProgram>(), a_context.segment, a_context.Conditions());
+			return std::make_shared<Draws::TextureTransformsPass>(a_context.Main(), a_context.State<ComputeProgram>(), a_context.segment);
 		}
 	}
 
