@@ -2,6 +2,7 @@
 #include "HomePageRenderer.h"
 #include "ThemeManager.h"
 
+#include <chrono>
 #include <dxgi.h>
 #include <imgui.h>
 #include <imgui_impl_win32.h>
@@ -51,12 +52,26 @@ namespace
 	uint32_t s_featureShadersPending = 0;
 	/** @brief Largest pending count since the queue last drained; the graph only tracks what is left. */
 	uint32_t s_featureShaderBatchSize = 0;
+	/** @brief When the batch began. */
+	std::chrono::steady_clock::time_point s_featureShaderBatchStart{};
+	/** @brief A batch gets a card once it outlasts this, so a build or two in play does not flash it. */
+	constexpr double kShowBuildsAfterSeconds = 0.5;
 
 	/** @brief Samples the graph's program builds; must run every frame so a drained queue resets the batch. */
 	void TrackFeatureShaderBatch()
 	{
+		const bool running = s_featureShadersPending != 0;
 		s_featureShadersPending = RenderGraph::Programs::PendingBuilds();
+		if (!running)
+			s_featureShaderBatchStart = std::chrono::steady_clock::now();
 		s_featureShaderBatchSize = s_featureShadersPending ? (std::max)(s_featureShaderBatchSize, s_featureShadersPending) : 0;
+	}
+
+	/** @brief Whether the graph's program builds get a card. */
+	bool ShowFeatureShaders()
+	{
+		return s_featureShadersPending &&
+		       std::chrono::duration<double>(std::chrono::steady_clock::now() - s_featureShaderBatchStart).count() >= kShowBuildsAfterSeconds;
 	}
 
 	/** @brief Full-width progress bar labelled "done/total (percent)". */
@@ -68,13 +83,12 @@ namespace
 	}
 
 	/**
-	 * @brief Whether DCLF's play builds get a card: once a batch outlasts a moment, so a build or two in play does not flash it.
+	 * @brief Whether DCLF's play builds get a card.
 	 * Frames a load hold keeps off screen are not presented, so the card shows at loading screens and in play.
 	 */
 	bool ShowPlayPipelines(const DrawcallLimitFix::PlayPipelineProgress& a_progress)
 	{
-		constexpr double kShowAfterSeconds = 0.5;
-		return a_progress.active && a_progress.total > 0 && a_progress.seconds >= kShowAfterSeconds;
+		return a_progress.active && a_progress.total > 0 && a_progress.seconds >= kShowBuildsAfterSeconds;
 	}
 
 	constexpr ImGuiWindowFlags SKIP_WINDOW_FLAGS = ImGuiWindowFlags_Tooltip | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoMove;
@@ -444,7 +458,7 @@ bool OverlayRenderer::ShouldSkipRendering()
 	return !(shaderCache->IsCompiling() ||
 			 globals::features::drawcallLimitFix.GetPipelinePrecompileProgress().pending ||
 			 ShowPlayPipelines(globals::features::drawcallLimitFix.GetPlayPipelineProgress()) ||
-			 s_featureShadersPending ||
+			 ShowFeatureShaders() ||
 			 Menu::GetSingleton()->IsOpen() ||
 			 Menu::GetSingleton()->openFade > 0.0f ||
 			 HomePageRenderer::ShouldShowFirstTimeSetup() ||
@@ -535,7 +549,8 @@ void OverlayRenderer::RenderShaderCompilationStatus(const std::function<const ch
 	// DCLF's builds in play, once they outlast a moment. The startup step's card covers the menu's.
 	const auto playPipelines = globals::features::drawcallLimitFix.GetPlayPipelineProgress();
 	const bool showPlayPipelines = !pipelines.pending && ShowPlayPipelines(playPipelines);
-	if (!compiling && !pipelines.pending && !showPlayPipelines && !s_featureShadersPending && !showFailures)
+	const bool showFeatureShaders = ShowFeatureShaders();
+	if (!compiling && !pipelines.pending && !showPlayPipelines && !showFeatureShaders && !showFailures)
 		return;
 
 	// Card accent: errors win, else plain progress
@@ -619,7 +634,7 @@ void OverlayRenderer::RenderShaderCompilationStatus(const std::function<const ch
 		ImGui::TextUnformatted(T("overlay.dclf_play_pipelines_note", "Objects that use them appear once their pipeline is built."));
 	}
 
-	if (s_featureShadersPending) {
+	if (showFeatureShaders) {
 		ImGui::TextUnformatted(T("overlay.compiling_feature_shaders", "Compiling Feature Shaders"));
 		DrawCompileProgressBar(s_featureShaderBatchSize - s_featureShadersPending, s_featureShaderBatchSize);
 		ImGui::TextUnformatted(T("overlay.feature_shaders_pending", "Some effects (e.g. Physical Sky) stay inactive until this finishes."));
