@@ -217,7 +217,7 @@ With `CS_TEST_LIST_SWITCHES=1` the game writes every switch it knows and exits; 
 }
 ```
 
-- The rows are the switch table (`kSwitches` in `src/Testing/SwitchRegistry.cpp`) and DCLF's features' `RegisterSwitch` rows.
+- The rows are the switch table (`kSwitches` in `src/Utils/SwitchTable.h`, with cs-test's own columns in `src/Testing/SwitchDump.cpp`) and DCLF's features' `RegisterSwitch` rows.
 - **`key`** is cs-test's typed config key, or empty: the switch is set by name in `[env]`.
 - **`type`** is `bool` (`"1"`/`"0"`), `int`, `string` or `enum` (`choices`). **`default`** is the text the switch acts as when unset, or empty.
 - **`kind`** is `feature`, `parity`, `diagnostic`, `test` or `other`.

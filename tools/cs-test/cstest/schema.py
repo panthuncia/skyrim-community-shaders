@@ -1,6 +1,7 @@
 """The switch schema: switches.json, a copy of the game's switch dump (CommunityShaders-Switches.json).
 
-The game writes the dump from its one switch table (src/Testing/SwitchRegistry.cpp) and DCLF's features'
+The game writes the dump from its one switch table (src/Utils/SwitchTable.h, with cs-test's
+columns in src/Testing/SwitchDump.cpp) and DCLF's features'
 registered switches. A row with a key is a typed config key. Every other row is known to [env] by name.
 Regenerate the copy with "cs_test.py schema" after a dump; never edit it by hand.
 """

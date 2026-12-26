@@ -3,6 +3,7 @@
 // A feature's own CS_* switches, registered beside Core's.
 
 #include <cstdint>
+#include <functional>
 #include <string_view>
 
 namespace SceneRenderer::Api
@@ -45,4 +46,13 @@ namespace SceneRenderer::Api
 		std::string_view after;
 		std::string_view before;  // set at most one of after and before
 	};
+
+	/**
+	 * @brief Every switch the features registered, in registration order. Core's are rows of the switch table.
+	 * a_row gets the name, the lower-case kind, whether it is on by default (a feature that only "0" turns off) and the description.
+	 */
+	void ForEachFeatureSwitch(const std::function<void(std::string_view, std::string_view, bool, std::string_view)>& a_row);
+
+	/** @brief Whether the registry is complete. */
+	bool FeatureSwitchesRegistered();
 }

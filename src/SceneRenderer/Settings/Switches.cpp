@@ -2,7 +2,7 @@
 #include "SceneRenderer/Settings/Switches.h"
 
 #include "RenderGraph/Fatal.h"
-#include "Testing/SwitchRegistry.h"
+#include "Utils/SwitchRegistry.h"
 #include "Utils/Switches.h"
 
 #include <Windows.h>
@@ -18,7 +18,7 @@ namespace SceneRenderer
 {
 	namespace
 	{
-		using Kind = Testing::SwitchRegistry::Kind;
+		using Kind = SwitchRegistry::Kind;
 
 		// Which values narrow a feature, as its reader interprets them.
 		enum class Reduced : std::uint8_t
@@ -32,7 +32,7 @@ namespace SceneRenderer
 		struct Entry
 		{
 			Switch id;
-			std::string_view name;  // a row of the switch table (src/Testing/SwitchRegistry.cpp), which has its kind and description
+			std::string_view name;  // a row of the switch table (src/Utils/SwitchTable.h), which has its kind and description
 			Reduced reduced;
 		};
 
@@ -82,11 +82,11 @@ namespace SceneRenderer
 		}());
 
 		/** @brief The switch table's row for a Core switch. A missing row is a programming error. */
-		const Testing::SwitchRegistry::Row& CoreSwitchRow(const Entry& a_entry)
+		const SwitchRegistry::Row& CoreSwitchRow(const Entry& a_entry)
 		{
-			const auto* row = Testing::SwitchRegistry::Find(a_entry.name);
+			const auto* row = SwitchRegistry::Find(a_entry.name);
 			if (!row)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the switch {} has no row in src/Testing/SwitchRegistry.cpp", a_entry.name));
+				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the switch {} has no row in src/Utils/SwitchTable.h", a_entry.name));
 			return *row;
 		}
 
@@ -109,7 +109,7 @@ namespace SceneRenderer
 					v.enabled[static_cast<std::size_t>(entry.id)] = value == "1";
 				}
 				// Known: a row of the switch table, Core's or another reader's.
-				auto known = [](std::string_view a_name) { return Testing::SwitchRegistry::Find(a_name) != nullptr; };
+				auto known = [](std::string_view a_name) { return SwitchRegistry::Find(a_name) != nullptr; };
 				for (const auto& name : ::Switches::FileNames())
 					if (!known(name))
 						v.unknown.push_back(name);
@@ -209,7 +209,7 @@ namespace SceneRenderer
 	Api::SwitchId RegisterSwitch(const Api::FeatureSwitch& a_switch, std::string_view a_feature)
 	{
 		auto& registered = RegisteredSwitches();
-		if (a_switch.name.empty() || Testing::SwitchRegistry::Find(a_switch.name))
+		if (a_switch.name.empty() || SwitchRegistry::Find(a_switch.name))
 			::RenderGraph::Fatal("Drawcall Limit Fix",
 				fmt::format("{} registered the switch '{}', which the switch table has (or no name)", a_feature, a_switch.name));
 		for (const auto& entry : registered)
@@ -236,14 +236,14 @@ namespace SceneRenderer
 		std::atomic<bool> featureSwitchesRegistered{ false };
 	}
 
-	void ForEachFeatureSwitch(const std::function<void(std::string_view, std::string_view, bool, std::string_view)>& a_row)
+	void Api::ForEachFeatureSwitch(const std::function<void(std::string_view, std::string_view, bool, std::string_view)>& a_row)
 	{
 		for (const auto& entry : RegisteredSwitches())
-			a_row(entry.name, Testing::SwitchRegistry::KindName(entry.kind), entry.reduced == Reduced::UnlessOne || entry.reduced == Reduced::Zero,
+			a_row(entry.name, SwitchRegistry::KindName(entry.kind), entry.reduced == Reduced::UnlessOne || entry.reduced == Reduced::Zero,
 				entry.description);
 	}
 
-	bool FeatureSwitchesRegistered() { return featureSwitchesRegistered.load(std::memory_order_acquire); }
+	bool Api::FeatureSwitchesRegistered() { return featureSwitchesRegistered.load(std::memory_order_acquire); }
 
 	void CheckSwitchAnchors()
 	{

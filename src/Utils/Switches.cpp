@@ -1,6 +1,6 @@
 #include "Utils/Switches.h"
 
-#include "Testing/SwitchRegistry.h"
+#include "Utils/SwitchRegistry.h"
 
 #include <ShlObj.h>
 #include <Windows.h>
@@ -113,7 +113,7 @@ namespace Switches
 		if (const auto found = state.values.find(a_name); found != state.values.end())
 			return found->second;
 		std::string name(a_name);
-		Testing::SwitchRegistry::NoteRead(name);
+		SwitchRegistry::NoteRead(name);
 		auto value = ReadEnvironment(name);
 		if (!value) {
 			if (const auto found = state.overrides.find(name); found != state.overrides.end())
@@ -123,7 +123,7 @@ namespace Switches
 		}
 #if defined(CS_RELEASE_PROFILE)
 		// Release builds take no lab test hooks: a switch the table marks as a test reads as unset.
-		if (const auto* row = Testing::SwitchRegistry::Find(name); value && row && row->kind == Testing::SwitchRegistry::Kind::Test) {
+		if (const auto* row = SwitchRegistry::Find(name); value && row && row->kind == SwitchRegistry::Kind::Test) {
 			logger::warn("[Switches] {} is a lab test switch, which Release builds ignore", name);
 			value = std::nullopt;
 		}
@@ -193,7 +193,7 @@ namespace Switches
 		auto& state = Get();
 		std::scoped_lock lock(state.mutex);
 		std::string name(a_name);
-		Testing::SwitchRegistry::NoteRead(name);
+		SwitchRegistry::NoteRead(name);
 		WriteEnvironment(name, std::string(a_value));
 		state.values.insert_or_assign(std::move(name), std::string(a_value));
 	}

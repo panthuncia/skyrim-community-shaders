@@ -1,15 +1,13 @@
 #pragma once
 
-// Every switch the game knows: one table (SwitchRegistry.cpp), plus the switches DCLF's features register. The test
-// configuration's names are checked against it, and CS_TEST_LIST_SWITCHES=1 writes it to CommunityShaders-Switches.json,
-// which is cs-test's schema (tools/cs-test/switches.json).
+// Every switch the game knows: one table (SwitchTable.h), plus the switches DCLF's features register. Every read through
+// Switches is checked against it, so a switch no one listed shows up in the log, and Release builds ignore the rows that are
+// lab tests.
 
 #include <cstdint>
-#include <string>
 #include <string_view>
-#include <vector>
 
-namespace Testing::SwitchRegistry
+namespace SwitchRegistry
 {
 	/** @brief What a switch is for. DCLF's startup summary groups its switches by this. DCLF's Api::SwitchKind has the same order. */
 	enum class Kind : std::uint8_t
@@ -21,23 +19,10 @@ namespace Testing::SwitchRegistry
 		Other,
 	};
 
-	/** @brief The values a switch takes, for cs-test's typed keys. Bool is "1" or "0". */
-	enum class Type : std::uint8_t
-	{
-		String,
-		Bool,
-		Int,
-		Enum,
-	};
-
 	/** @brief One switch of the table. */
 	struct Row
 	{
 		std::string_view name;
-		std::string_view key;           // cs-test's typed config key (<table>.<name>), or empty: configs set it in [env]
-		Type type = Type::String;
-		std::string_view defaultValue;  // the text it acts as when unset, or empty
-		std::string_view choices;       // an Enum's values, separated by '|'
 		Kind kind = Kind::Other;
 		std::string_view description;
 	};
@@ -64,10 +49,4 @@ namespace Testing::SwitchRegistry
 
 	/** @brief kDataLoaded: checks the names read before DCLF's registry was complete. With DCLF off, its feature names stay unchecked. */
 	void CheckPendingReads();
-
-	/**
-	 * @brief kPostPostLoad, after the features: with CS_TEST_LIST_SWITCHES=1, writes CommunityShaders-Switches.json in the log
-	 * folder and ends the process (outcome passed in a test run).
-	 */
-	void DumpIfAsked();
 }

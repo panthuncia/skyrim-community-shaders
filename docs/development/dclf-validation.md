@@ -26,14 +26,14 @@ Every engine address here is Skyrim AE 1.6.1170's, the only runtime DCLF install
 -   Every switch is read through one reader, `src/Utils/Switches.h`: the environment first, then a test configuration's `dclf_ini`,
     then `<Documents>\My Games\Skyrim Special Edition\SKSE\CommunityShaders-DCLF.ini`, a flat `NAME=value` file beside
     `CommunityShaders.log`. The file exists because Mod Organizer 2 hands the game its own environment block, so variables a
-    launcher exports may never arrive. `src/Testing/SwitchRegistry.cpp` lists every switch.
+    launcher exports may never arrive. `src/Utils/SwitchTable.h` lists every switch.
 -   DXVK's and the Vulkan loader's own variables reach them only through the environment. `CommunityShaders.env` beside the log
     sets environment variables: the plugin writes it into the process environment and the C runtime's copy at load
     (`Switches::ApplyEnvironmentFile`, `[Switches]` lines), before anything reads a switch. A variable the real environment has
     wins.
 -   Every switch is read once, on first use, so none changes under a running frame. Feature switches register at install
     (`RegisterSwitch`, `Api::FeatureSwitch`). Core's are listed in `SceneRenderer/Settings/Switches.cpp` and described in the one switch
-    table (`kSwitches`, `src/Testing/SwitchRegistry.cpp`).
+    table (`kSwitches`, `src/Utils/SwitchTable.h`).
 -   The startup log prints `[DCLF] switches: ...`, grouped as features, parity, diagnostics, test and other. A `CS_DCLF_*` name
     that nothing registered is listed as `UNKNOWN (read by nothing)`, so a misspelt or removed switch does not silently do nothing.
 -   It also prints `[DCLF] featureset: full ...`, or warns `[DCLF] featureset: REDUCED by ...` naming each feature switch set to
@@ -131,7 +131,7 @@ The other switches a test run sets:
 
 ### Other switches DCLF runs depend on
 
-Read through `Switches`, like DCLF's own. The epoch and submission switches are registered in `src/Testing/SwitchRegistry.cpp`, not in
+Read through `Switches`, like DCLF's own. The epoch and submission switches are listed in `src/Utils/SwitchTable.h`, not in
 DCLF's registry, so DCLF's startup summary does not list them.
 
 | Switch | Where | Meaning |

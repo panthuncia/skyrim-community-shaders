@@ -883,7 +883,7 @@ To see what the persistent graph executes (batches per queue, the barriers befor
 Every switch is read once, through `src/Utils/Switches.h` (`Switches::On`, `Off`, `Equals`, `Value`, `Find`, `Number`, `List`,
 `Path`): the first read of a name is kept for the session, from any thread, whole at any length. A value comes from the environment,
 then a test configuration's `dclf_ini`, then the switches file `CommunityShaders-DCLF.ini` beside the log. New switches go through it, get a row in
-the switch table (`kSwitches` in `src/Testing/SwitchRegistry.cpp`) and get a row here. A list switch (names or numbers separated by
+the switch table (`kSwitches` in `src/Utils/SwitchTable.h`) and get a row here. A list switch (names or numbers separated by
 commas) is read with `Switches::List`: each item trimmed, empty items left out, case kept. Never parse one by hand.
 
 | Variable | Effect |
