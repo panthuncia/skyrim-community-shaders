@@ -336,28 +336,20 @@ namespace DCLF::Features::MenuViews::Scenes
 	 */
 	namespace Native
 	{
-		/** @brief The menu scene's camera last rendered, for its previous-frame rows. */
-		struct PreviousCamera
-		{
-			bool valid = false;
-			Snapshot::FrameCamera::Previous camera;
-		};
-
 		/** @brief What a menu render's draws are computed from, read once at the render. */
 		struct Inputs
 		{
-			RE::NiPoint3 eye{}, previousEye{};
+			RE::NiPoint3 eye{};
+			RE::NiPoint3 previousEye{};  // a view of the world's, whose draws write motion vectors; zero for the others
 			const RE::ShadowSceneNode* sceneNode = nullptr;
 			TechniqueInputs technique;
 			GeometryPort::PipelineFrame pipeline;
 			MaterialPort::MaterialFrame material;
 			Snapshot::CameraView camera;
-			Snapshot::FrameCamera::Previous previous;
-			bool havePrevious = false;
 			bool shadowMaps = false;    // the render renders shadow maps (scheme 4 with a depth pass): shadow lights add their descriptor bits
 			bool closestPoint = false;  // the colour accumulator sorts by closest point (SortsByClosestPoint), which moves the blended groups' bias mode
-			// The local map's draws (SampleLocalMapInputs), lit in the engine's own units: no previous camera (FrameBuffer c16-c19 and c41 zero, PreviousWorld from a zero
-			// eye), the sun as the only light, and the land's descriptor bits as the engine's local map passes carry them.
+			// The local map's draws (SampleLocalMapInputs), lit in the engine's own units: the sun as the only light, and the land's
+			// descriptor bits as the engine's local map passes carry them.
 			bool localMap = false;
 			// A view of the world (DrawsInWorld): the FrameBuffer (b12) rows its objects' own draws read, which must outlive the call, and
 			// their viewport, with no depth bias in its range.
@@ -366,9 +358,9 @@ namespace DCLF::Features::MenuViews::Scenes
 			// The scene node's shadow lights' dimmers as MistMenu's shadow render sets them (ShadowLightDimmers); empty outside scheme 4.
 			std::vector<std::pair<const RE::BSLight*, float>> shadowDimmers;
 		};
-		Inputs SampleInputs(const RE::UI3DSceneManager& a_manager, const RE::NiCamera& a_camera, const PreviousCamera& a_previous, bool a_shadowMaps);
+		Inputs SampleInputs(const RE::UI3DSceneManager& a_manager, const RE::NiCamera& a_camera, bool a_shadowMaps);
 		/** @brief The inputs a scene node and a camera give, with a_hdrOverride the ImageSpace HDR row to light by (null: the current data's). */
-		Inputs SampleSceneInputs(const RE::ShadowSceneNode* a_sceneNode, const RE::NiCamera& a_camera, const PreviousCamera& a_previous, const float* a_hdrOverride,
+		Inputs SampleSceneInputs(const RE::ShadowSceneNode* a_sceneNode, const RE::NiCamera& a_camera, const float* a_hdrOverride,
 			GeometryPort::Units a_units = GeometryPort::Units::Scene);
 
 		/**

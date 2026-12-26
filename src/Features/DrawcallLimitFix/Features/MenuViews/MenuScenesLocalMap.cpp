@@ -261,7 +261,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// kLOCAL_MAP_SWAP stores the shaders' output in 8 bits and ISLocalMap reads it as it is, with no exposure or tonemapping, so a
 		// physical sun would saturate it: everything the map draws is lit in the engine's own units.
 		// The render makes ShadowSceneNode[0] its accumulator's scene node (+0x148): the land's lights and fog are the world's.
-		auto in = SampleSceneInputs(RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0], a_camera, PreviousCamera{}, nullptr,
+		auto in = SampleSceneInputs(RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0], a_camera, nullptr,
 			GeometryPort::Units::Engine);
 		in.localMap = true;
 		// EyePosition is the current accumulator's eye less posAdjust (AE 0x1414de12c); the local map's accumulator keeps a zero eye, so

@@ -49,7 +49,6 @@
 #include <rhi_helpers.h>
 
 #include <array>
-#include <atomic>
 #include <cstring>
 #include <format>
 #include <memory>
@@ -92,21 +91,7 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 			std::array<Family::RunDraws<Run>, kMenuScenePlaces> draws;
 			std::uint32_t instances = 1;
 			bool objectRows = false;  // its draws may read scene objects by slot (ReadsObjectRows)
-			// A committed run drew into the interface's target. Its first execution is logged once.
-			std::atomic<bool> interfaceCommitted{ false };
-			std::atomic<bool> interfaceLogged{ false };
 		};
-
-		/** @brief Whether a run has a draw into the interface's target, such as an item menu's model. */
-		bool DrawsIntoInterface(const Run& a_run)
-		{
-			const auto targets = TargetsOf(a_run.view);
-			for (const auto& draw : a_run.draws)
-				for (std::uint32_t k = 0; k < draw.colourCount; ++k)
-					if (draw.program && draw.colours[k] < targets.size() && (targets[draw.colours[k]] == kFramebufferTarget || targets[draw.colours[k]] == kHdrUiTarget))
-						return true;
-			return false;
-		}
 
 		/** @brief What a pass draws into. */
 		struct PassTargets
@@ -507,17 +492,10 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 				if (instance >= client->instances)
 					return;
 				CommitRun(client->id, client->draws[instance], run, latchRun);
-				if (!run)
-					return;
-				if (!client->interfaceLogged.load(std::memory_order_relaxed) && DrawsIntoInterface(*run))
-					client->interfaceCommitted.store(true, std::memory_order_relaxed);
 			};
 			a_desc.executed = [client = a_client](const FrameAnchors::Point&) {
 				if (client->CountExecuted())
 					logger::info("[DCLF] menu scenes: the first {} run drawn by the graph", client->id);
-				// The model lands in the interface's target after its menu's movie.
-				if (client->interfaceCommitted.exchange(false, std::memory_order_relaxed) && !client->interfaceLogged.exchange(true, std::memory_order_relaxed))
-					logger::info("[DCLF] menu scenes: the first {} run into the interface's target drawn by the graph, such as an item menu's model", client->id);
 			};
 			a_desc.active = [client = a_client] { return client->pending; };
 			// Its stage's passes only (SegmentOf). A batch while no open stage holds the client is a mismatch.

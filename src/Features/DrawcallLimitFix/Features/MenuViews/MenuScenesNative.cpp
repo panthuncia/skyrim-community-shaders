@@ -284,23 +284,23 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		return out;
 	}
 
-	Inputs SampleInputs(const RE::UI3DSceneManager& a_manager, const RE::NiCamera& a_camera, const PreviousCamera& a_previous, bool a_shadowMaps)
+	Inputs SampleInputs(const RE::UI3DSceneManager& a_manager, const RE::NiCamera& a_camera, bool a_shadowMaps)
 	{
 		// DirLightColor scales by the ImageSpace data's HDR multiplier. MistMenu's scenes (main menu, loading model) have no world update
 		// behind them, so the engine's draws read the override's (manager +0xB0), which its last render copied into the current data
 		// (AE 0x141482ba0). Over a world, the game's blend replaces the current data each update.
-		const auto* imageSpace = reinterpret_cast<const std::byte*>(RE::ImageSpaceManager::GetSingleton());
+		const auto* imageSpace = RE::ImageSpaceManager::GetSingleton();
 		const auto* override = imageSpace && a_manager.GetSchemeData().currentlightScheme == RE::INTERFACE_LIGHT_SCHEME::kLoading ?
-		                           *reinterpret_cast<const float* const*>(imageSpace + 0xB0) :
+		                           imageSpace->GetOverrideBaseData() :
 		                           nullptr;
-		auto in = SampleSceneInputs(a_manager.GetRuntimeData().shadowSceneNode, a_camera, a_previous, override ? &override[6] : nullptr);
+		auto in = SampleSceneInputs(a_manager.GetRuntimeData().shadowSceneNode, a_camera, override ? &override->hdr.sunlightScale : nullptr);
 		in.shadowMaps = a_shadowMaps;
 		in.closestPoint = SortsByClosestPoint(a_manager);
 		in.shadowDimmers = ShadowLightDimmers(a_manager, a_camera);
 		return in;
 	}
 
-	Inputs SampleSceneInputs(const RE::ShadowSceneNode* a_sceneNode, const RE::NiCamera& a_camera, const PreviousCamera& a_previous, const float* a_hdrOverride,
+	Inputs SampleSceneInputs(const RE::ShadowSceneNode* a_sceneNode, const RE::NiCamera& a_camera, const float* a_hdrOverride,
 		GeometryPort::Units a_units)
 	{
 		Inputs in;
@@ -325,10 +325,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		if (a_units == GeometryPort::Units::Engine)
 			Integrations::LinearLighting::DropWorkingSpace(in.material.contributors);
 		Snapshot::FrameCamera::Capture(a_camera, in.camera);
-		// The previous camera is the menu scene's last one; the first render has none and takes its own, as the engine's first does not.
-		in.previous = a_previous.valid ? a_previous.camera : Snapshot::FrameCamera::Previous{ in.camera.viewProj, in.eye };
-		in.havePrevious = a_previous.valid;
-		in.previousEye = a_previous.valid ? a_previous.camera.eye : RE::NiPoint3{};
 		return in;
 	}
 
@@ -392,7 +388,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	void FrameRows(const Inputs& a_in, float (*a_out)[4])
 	{
 		std::memset(a_out, 0, kFrameBytes);
-		Snapshot::FrameCamera::WriteCamera(a_in.camera.view, a_in.camera.proj, a_in.camera.viewProj, a_in.eye, { 0.0f, 0.0f }, a_in.localMap ? nullptr : &a_in.previous, &a_out[0][0]);
+		Snapshot::FrameCamera::WriteCamera(a_in.camera.view, a_in.camera.proj, a_in.camera.viewProj, a_in.eye, { 0.0f, 0.0f }, nullptr, &a_out[0][0]);
 		FrameTailRows(a_out);
 	}
 
@@ -527,9 +523,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				return false;
 			}
 			WorldRows(a_facts.world, a_in.eye, &geometry.vs.floats[vsLayout.offset[kVSWorld]]);
-			WorldRows(a_facts.previousWorld, a_in.localMap ? RE::NiPoint3{} : a_in.havePrevious ? a_in.previousEye :
-																								  a_in.eye,
-				&geometry.vs.floats[vsLayout.offset[kVSPreviousWorld]]);
+			WorldRows(a_facts.previousWorld, a_in.previousEye, &geometry.vs.floats[vsLayout.offset[kVSPreviousWorld]]);
 			const auto& shading = a_facts.shading;
 			for (std::uint32_t i = 0; i < 4; ++i)
 				if (shading.written & (1u << i))
@@ -706,12 +700,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				for (std::uint32_t i = 0; i < 3; ++i)
 					farColour[i] = a_in.technique.fogFarColor[i];
 			}
-			{
-				static const REL::Relocation<const float*> filterX{ RELOCATION_ID(513745, 391710) }, filterY{ RELOCATION_ID(513747, 391713) };
-				float* filter = Variable(ps0, a_psLayout, Effects::kEffectPSFilteringParam);
-				filter[0] = *filterX.get();
-				filter[1] = *filterY.get();
-			}
+			std::ranges::copy(a_in.technique.effectFiltering, Variable(ps0, a_psLayout, Effects::kEffectPSFilteringParam));
 			// A Soft pass: CameraDataEffect.yz, the current camera's near and far - near (the menu camera during the render), and VPOSOffset,
 			// the inverse render size.
 			if (a_pass & Effects::EffectFlag::Soft) {
@@ -758,8 +747,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					colour[1] = rgb.green;
 					colour[2] = rgb.blue;
 				} else {
-					const auto* imageSpace = reinterpret_cast<const std::byte*>(RE::ImageSpaceManager::GetSingleton());
-					const float scale = (imageSpace ? read(imageSpace, 0xe0) : 1.0f) * read(bytes, 0x134);
+					const auto* imageSpace = RE::ImageSpaceManager::GetSingleton();
+					const float scale = (imageSpace ? imageSpace->GetRuntimeData().data.baseData.hdr.sunlightScale : 1.0f) * read(bytes, 0x134);
 					colour[0] = scale * read(bytes, 0x14c);
 					colour[1] = scale * read(bytes, 0x150);
 					colour[2] = scale * read(bytes, 0x154);
@@ -959,7 +948,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (particles)
 				WorldRows(a_facts.world, a_in.eye, Variable(vs2, vsLayout, Effects::kEffectVSPreviousWorld), centre);
 			else
-				WorldRows(a_facts.previousWorld, a_in.havePrevious ? a_in.previousEye : a_in.eye, Variable(vs2, vsLayout, Effects::kEffectVSPreviousWorld), centre);
+				WorldRows(a_facts.previousWorld, a_in.previousEye, Variable(vs2, vsLayout, Effects::kEffectVSPreviousWorld), centre);
 		}
 		if (a_out.pass & EF::ProjectedUv) {
 			std::ranges::copy(a_facts.projection, Variable(vs2, vsLayout, Effects::kEffectVSMatProj));
@@ -1167,7 +1156,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			ps2.Reset();
 			if (!(d & EF::Skinned) && !a_facts.object) {
 				WorldRows(*a_facts.world, a_in.eye, Variable(vs2, vsLayout, Effects::kEffectVSWorld));
-				WorldRows(*a_facts.previousWorld, a_in.havePrevious ? a_in.previousEye : a_in.eye, Variable(vs2, vsLayout, Effects::kEffectVSPreviousWorld));
+				WorldRows(*a_facts.previousWorld, a_in.previousEye, Variable(vs2, vsLayout, Effects::kEffectVSPreviousWorld));
 			}
 			if (!a_facts.object) {
 				// EyePosition: the accumulator's eye in the geometry's model space (the inverse world). The vertex stage makes it from an
@@ -2173,7 +2162,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		struct NativeState
 		{
-			PreviousCamera previous;
 			std::uint64_t renders = 0;
 			std::array<bool, 8> schemesLogged{};  // a scheme's first native render with passes is logged
 			std::array<std::uint64_t, 8> schemeRenders{};
@@ -2483,14 +2471,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			draw.key.variant = a_variant;
 			if (MapColours(a_view, { kLocalMapSwapTarget, -1, -1 }, 1, draw) || DescribeStates(draw, a_state))
 				return;
-			if (a_shader == Shader::Utility && utility)
+			if (a_shader == Shader::Utility)
 				SceneDraws::UtilityProgram(draw.key, *utility);
-			else if (a_shader == Shader::Lighting && lighting)
+			else if (a_shader == Shader::Lighting)
 				SceneDraws::LightingProgram(draw.key, *lighting);
-			else if (a_shader == Shader::Water && waterShaderObject)
-				SceneDraws::WaterProgram(draw.key, *waterShaderObject);
 			else
-				return;
+				SceneDraws::WaterProgram(draw.key, *waterShaderObject);
 			++queued;
 		};
 		using UF = SIE::ShaderCache::UtilityShaderFlags;
@@ -2554,7 +2540,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// the stage has once, a loading screen's targets and shadows and the HDR effect, only the first can use. A render without a place
 		// returns here, before its clears could erase what an earlier one drew.
 		const auto* imageSpace = RE::ImageSpaceManager::GetSingleton();
-		const bool hdr = imageSpace && *reinterpret_cast<const std::uintptr_t*>(reinterpret_cast<const std::byte*>(imageSpace) + 0xB0);
+		const bool hdr = imageSpace && imageSpace->GetOverrideBaseData();
 		if (const auto now = ::RenderGraph::FrameClock::BeginFrame(); std::exchange(native.placesFrame, now) != now)
 			native.placesUsed = 0;
 		const bool first = native.placesUsed == 0;
@@ -2596,7 +2582,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// The draw half: the colour pass from the scene graph into CS's frame.
 		// Scheme 4 with its depth pass renders the shadow lights' maps (RenderShadowsAndDepth); otherwise they are plain lights of their passes.
 		const bool shadowMaps = scheme == 4 && a_keepDepth;
-		const auto in = SampleInputs(*a_manager, *camera, native.previous, shadowMaps);
+		const auto in = SampleInputs(*a_manager, *camera, shadowMaps);
 		const bool closestPoint = SortsByClosestPoint(*a_manager);
 		std::vector<ScenePass> passes;
 		SceneGeometry(root, *camera, closestPoint, passes);
@@ -2673,7 +2659,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// RenderEndOfFrameEffects(1, 0) here does. Without one, and with the engine's TAA off (as CS keeps it while menus draw), nothing follows.
 		if (hdr && !::RenderGraph::Engine::ImageSpace::MenuSceneHdr(kMainTarget, kFramebufferTarget))
 			::RenderGraph::Fatal("menu scenes", std::format("scheme {}: the menu scene's HDR effect could not be staged", scheme));
-		native.previous = { true, { in.camera.viewProj, in.eye } };
 		++native.renders;
 		if (static_cast<std::uint32_t>(scheme) < native.schemesLogged.size()) {
 			auto& count = native.schemeRenders[scheme];

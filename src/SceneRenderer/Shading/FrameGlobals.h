@@ -42,6 +42,7 @@ namespace SceneRenderer
 		float fogNear = 0.0f, fogFar = 0.0f, fogPower = 0.0f, fogClamp = 0.0f;
 		std::array<float, 3> fogNearColor{}, fogFarColor{};
 		float invFrameBufferRange = 0.0f;
+		std::array<float, 2> effectFiltering{};                // BSEffectShader::SetupTechnique's FilteringParam
 		std::array<float, 3> colourClamp{ 1.0f, 1.0f, 1.0f };  // fLightingOutputColourClampPost{Lit,Env,Spec}
 	};
 
