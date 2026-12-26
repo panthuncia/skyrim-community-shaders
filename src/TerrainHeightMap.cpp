@@ -6,11 +6,21 @@
 #include "Features/TerrainShadows.h"
 #include "Features/TerrainShadows/TerrainShadowsPasses.h"
 #include "Globals.h"
+#include "RenderGraph/Async/Lanes.h"
+#include "RenderGraph/Async/LatestSlot.h"
 #include "Snapshot/Publication.h"
 #include "Util.h"
 
 namespace
 {
+	/** @brief A height map's file, read on the streaming lane. The image is empty when it could not be read. */
+	struct ReadMap
+	{
+		std::string worldspace;
+		DirectX::ScratchImage image;
+	};
+	RenderGraph::Frame::LatestSlot<ReadMap, RenderGraph::Frame::WholeValue> g_read;
+
 	/** @brief The frame's land worldspace editor ID, empty for none. Valid while the adopted snapshot is. */
 	const std::string& FrameLandWorldspace()
 	{
@@ -134,41 +144,43 @@ void TerrainHeightMap::LoadForCurrentWorldspace()
 	if (cachedHeightmap && cachedHeightmap->worldspace == worldspace_name)
 		return;
 
-	logger::debug("Loading height map...");
-	{
-		auto& target_heightmap = heightmaps[worldspace_name];
+	auto& target = heightmaps[worldspace_name];
 
-		// Retry a failed file once per worldspace entry instead of every frame.
-		if (enteredWorldspace)
-			target_heightmap.loadFailed = false;
-		if (target_heightmap.loadFailed)
-			return;
-		target_heightmap.loadFailed = true;
+	// Retry a failed file once per worldspace entry instead of every frame.
+	if (enteredWorldspace)
+		target.loadFailed = false;
 
-		DirectX::ScratchImage image;
-		try {
-			std::filesystem::path path{ target_heightmap.dir };
-			path /= target_heightmap.filename;
-
-			DX::ThrowIfFailed(LoadFromDDSFile(path.c_str(), DirectX::DDS_FLAGS_NONE, nullptr, image));
-		} catch (const DX::com_exception& e) {
-			logger::error("{}", e.what());
-			return;
+	if (const auto read = g_read.Take()) {
+		reading = false;
+		// Another worldspace's map is one the player left while its file was read.
+		if (read->worldspace == worldspace_name) {
+			const auto* mip0 = read->image.GetImage(0, 0, 0);
+			if (mip0 && TerrainShadowsPasses::Get().SetHeightmap(*mip0)) {
+				const auto& metadata = read->image.GetMetadata();
+				width = static_cast<uint32_t>(metadata.width);
+				height = static_cast<uint32_t>(metadata.height);
+				cachedHeightmap = &target;
+				target.loadFailed = false;
+				++loadGeneration;
+				return;
+			}
+			logger::error("Height map {} could not be taken", target.filename);
+			target.loadFailed = true;
 		}
-
-		const auto& metadata = image.GetMetadata();
-		const auto* mip0 = image.GetImage(0, 0, 0);
-		if (!mip0 || !TerrainShadowsPasses::Get().SetHeightmap(*mip0)) {
-			logger::error("Height map {} could not be taken", target_heightmap.filename);
-			return;
-		}
-		width = static_cast<uint32_t>(metadata.width);
-		height = static_cast<uint32_t>(metadata.height);
-		cachedHeightmap = &target_heightmap;
-		target_heightmap.loadFailed = false;
 	}
+	if (reading || target.loadFailed)
+		return;
 
-	++loadGeneration;
+	logger::debug("Loading height map...");
+	reading = RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Streaming, "terrain height map read",
+		[worldspace = worldspace_name, path = std::filesystem::path{ target.dir } / target.filename, name = target.filename] {
+			auto read = std::make_unique<ReadMap>();
+			read->worldspace = worldspace;
+			if (const HRESULT hr = DirectX::LoadFromDDSFile(path.c_str(), DirectX::DDS_FLAGS_NONE, nullptr, read->image); FAILED(hr))
+				logger::error("Height map {} could not be read (0x{:08X})", name, static_cast<uint32_t>(hr));
+			g_read.Post(std::move(read));
+		});
+	target.loadFailed = !reading;
 }
 
 float3 TerrainHeightMap::GetScale() const
