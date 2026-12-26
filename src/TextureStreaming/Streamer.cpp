@@ -1151,7 +1151,8 @@ namespace TextureStreaming
 				std::uint32_t top;
 				std::uint32_t short_;
 				std::uint64_t bytes;  // an upgrade's: what it adds. A release's: what it frees.
-				bool visible;
+				bool visible;         // what is on screen decides its size
+				bool onScreen;        // coarser than what is on screen wants
 			};
 			std::uint64_t wantedBytes = 0, visibleBytes = 0, behind = 0;
 			std::uint64_t committed = g_residentBytes.load(std::memory_order_relaxed);  // with what is on its way
@@ -1208,9 +1209,9 @@ namespace TextureStreaming
 				if (a_controller.worldChangeTicks && wanted > resident)
 					action = Policy::Action::Downgrade;
 				if (action == Policy::Action::Upgrade)
-					upgrades.push_back({ &t, wanted, resident - wanted, t.bytesFrom[wanted] - t.bytesFrom[resident], visible });
+					upgrades.push_back({ &t, wanted, resident - wanted, t.bytesFrom[wanted] - t.bytesFrom[resident], visible, visible || VisibleTop(t, pullback.visible) < resident });
 				else if (action == Policy::Action::Downgrade)
-					downgrades.push_back({ &t, wanted, 0, t.bytesFrom[resident] - t.bytesFrom[wanted], visible });
+					downgrades.push_back({ &t, wanted, 0, t.bytesFrom[resident] - t.bytesFrom[wanted], visible, false });
 			}
 			g_wantedBytes.store(wantedBytes, std::memory_order_relaxed);
 			g_visibleBytes.store(visibleBytes, std::memory_order_relaxed);
@@ -1241,7 +1242,7 @@ namespace TextureStreaming
 					const auto resident = t.residentTop.load(std::memory_order_acquire);
 					if (!hasWindow(t) || t.pendingTop != Policy::kNoWindow || t.wantedTop <= resident)
 						continue;
-					surplus.push_back({ &t, t.wantedTop, 0, t.bytesFrom[resident] - t.bytesFrom[t.wantedTop], false });
+					surplus.push_back({ &t, t.wantedTop, 0, t.bytesFrom[resident] - t.bytesFrom[t.wantedTop], false, false });
 				}
 				std::sort(surplus.begin(), surplus.end(), [](const Candidate& a_a, const Candidate& a_b) { return a_a.bytes > a_b.bytes; });
 				std::uint64_t over = committed - allowance;
@@ -1252,11 +1253,12 @@ namespace TextureStreaming
 					over -= std::min(over, surplus[i].bytes);
 				}
 			}
-			// What is on screen first, then the furthest short. The rate caps what starts this tick, and the next tick takes the rest. What is on screen
+			// What is on screen first, then the furthest short. A texture can be on screen and get its size from a nearer object out of view, whose
+			// material shares it. The rate caps what starts this tick, and the next tick takes the rest. What is on screen
 			// loads whatever the allowance says: the controller has already stepped it down as far as the setting lets it. Another upgrade that does
 			// not fit is skipped rather than ending the list: a smaller one may still.
 			std::sort(upgrades.begin(), upgrades.end(), [](const Candidate& a_a, const Candidate& a_b) {
-				return a_a.visible != a_b.visible ? a_a.visible : a_a.short_ > a_b.short_;
+				return a_a.onScreen != a_b.onScreen ? a_a.onScreen : a_a.short_ > a_b.short_;
 			});
 			const std::uint64_t rate = std::uint64_t(GetSettings().rateMB) << 20;
 			std::uint64_t uploadLeft = rate / 4;
