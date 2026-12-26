@@ -270,12 +270,13 @@ namespace TextureStreaming::GraphWindows
 				desc.imageDimensions.push_back({ (std::max)(a_desc.Width >> mip, 1u), (std::max)(a_desc.Height >> mip, 1u), 0, 0 });
 			// No graph pass names it, so the graph never moves it out of its resting layout.
 			window->texture = RenderGraph::ImportGraphTexture(org::host::Device(*host), info.image, desc, name.c_str());
-			if (!window->texture)
+			// Without a view its index would be another texture's.
+			if (!window->texture || !window->texture->HasSRV())
 				return nullptr;
 			// A deferred wrap left the image Undefined, so the copy into it discards rather than reads a layout it never had.
 			if (flags == RenderGraph::Engine::Native::WrapFlags::DeferInitialize)
 				window->texture->SeedInitialLayout(rhi::ResourceLayout::Undefined);
-			window->index = window->texture->HasSRV() ? window->texture->GetSRVInfo(0).slot.index : 0;
+			window->index = window->texture->GetSRVInfo(0).slot.index;
 			// An import of the window's texture returns this one.
 			RenderGraph::ImageRegistry::Register(reinterpret_cast<std::uint64_t>(info.image.image), { window->texture, nullptr,
 																										std::make_shared<const org::TextureDescription>(desc), "ORGWindows", name, RenderGraph::ImageRegistry::Kind::Made });
