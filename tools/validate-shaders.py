@@ -79,7 +79,7 @@ def game_form(shader, stage, defines):
     if shader in PASS_SHADERS or (shader == "Particle.hlsl" and "ENVCUBE" in defines):
         return PASS, False
     if shader not in SCENE_SHADERS:
-        sys.exit(f"{shader} is in {" or ".join(path.name for path in GAME_CONFIGS)}, but this tool does not know how the renderer builds it")
+        sys.exit(f"{shader} is in {' or '.join(path.name for path in GAME_CONFIGS)}, but this tool does not know how the renderer builds it")
     if shader in PULLED_SHADERS:
         return [*SCENE, "DCLF_PULLED=1"], True
     return (SCENE + ["DCLF_PULLED_VERTICES=1"] if stage == "vs" and shader != "Utility.hlsl" else SCENE), True
