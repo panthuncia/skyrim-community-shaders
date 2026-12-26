@@ -1,4 +1,4 @@
-// The draws of the water DCLF's epochs do not draw (WaterNative.h). Render thread.
+// The draws of the water DCLF does not claim (WaterNative.h). Render thread.
 // The engine functions this follows (AE 1.6.1170): RenderBatches 0x1414b4fe0, its technique walk 0x1414f37c0 and group step
 // 0x1414f39c0, the pass draw 0x1414f3dc0, BSWaterShader::SetupTechnique 0x1414e0df0 and SetupGeometry 0x1414e1890 (which also
 // binds the textures). The constants are the water port's (Port/WaterPort.h), which the parity observer matched bit for bit.
@@ -714,9 +714,9 @@ namespace DCLF::Features::Water::Native
 
 		/**
 		 * @brief The passes the main camera's registration would hold in a batch's range and group: each water shape of the frame ticket
-		 * DCLF's epochs do not draw this frame (refused, or not claimed yet) in the render frame's main frustum (the snapshot's camera,
+		 * DCLF does not draw this frame (refused, or not claimed yet) in the render frame's main frustum (the snapshot's camera,
 		 * turned by late look), with GetRenderPasses' passes, in the batch's draw order (technique, then sub-group). None while no
-		 * claims are published: DCLF draws no world then. A ranged shape is only its epochs' to draw: a batch's draw takes the whole
+		 * claims are published: DCLF draws no world then. A ranged shape is only DCLF's to draw: a batch's draw takes the whole
 		 * index range, with the segments that are off. False, with a_why, without a main camera.
 		 */
 		bool ScenePasses(const SceneShapes& a_scene, const BatchInputs& a_inputs, const Port::FrameInputs& a_port, std::vector<ScenePass>& a_out, std::string& a_why)
@@ -733,7 +733,7 @@ namespace DCLF::Features::Water::Native
 			world.scale = 1.0f;
 			ShadowCameras::Planes planes;
 			ShadowCameras::FrustumPlanes(view->frustum, world, planes);
-			// The frame's claims: a shape DCLF draws, or waits to draw, in the main phase is its epochs', not the batch's.
+			// The frame's claims: a shape DCLF draws, or waits to draw, in the main phase is not the batch's.
 			const auto claims = Scene::FrameView::Get().FrameClaims();
 			if (!claims)
 				return true;

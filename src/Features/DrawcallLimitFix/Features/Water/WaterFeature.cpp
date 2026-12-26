@@ -5,7 +5,6 @@
 #include "Features/DrawcallLimitFix/Features/Water/Scene/WaterScene.h"
 #include "Features/DrawcallLimitFix/Features/Water/Water.h"
 #include "Features/DrawcallLimitFix/Features/Water/WaterNative.h"
-#include "RenderGraph/Frame/Recipe.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
@@ -26,18 +25,15 @@ namespace DCLF::Features::Water
 		void Install(Api::InstallContext& a_context)
 		{
 			a_context.RegisterGeometryClaim({ .family = "water", .claims = &ClaimsGeometry });
-			// The scene side does not need graph mode. What it does not claim, the family's batches compute and draw.
+			// What the scene side does not claim, the family's batches compute and draw.
 			WaterScene::Install(a_context);
-			// The water program family, its deferred ranges and their epochs, if the schedule has them.
+			// The water program family, its deferred ranges and their report.
 			Indirect::Register(a_context);
-			Indirect::RegisterEpochs(a_context);
+			Indirect::RegisterReport(a_context);
 			// The batches read the tracked shapes from the frame ticket.
 			Native::RegisterSceneCapture();
 			Family::AddSetup("water", &WaterDraws::Setup);
-			if (::RenderGraph::Frame::Recipes::WaterInDeferredStage())
-				logger::info("[DCLF] water: plain water and the rest are drawn at the EngineDraws anchor, in the deferred+water stage (under water the surface in the sun stage)");
-			else
-				logger::info("[DCLF] water: plain water is drawn by the water.mask and water.surface epochs, the rest at the EngineDraws anchor (CS_DCLF_WATER_STAGE=0)");
+			logger::info("[DCLF] water: plain water and the rest are drawn at the EngineDraws anchor, in the deferred+water stage (under water the surface in the sun stage)");
 		}
 
 		std::string Status()

@@ -93,14 +93,11 @@ namespace SceneRenderer
 	/** @brief The owner's hooks for submitting a shared epoch. prepare runs on the render thread right before the execution. */
 	struct SharedEpochSubmit
 	{
-		bool (*prepare)(void* a_context, const Draws::Resources* a_resources, const Draws::PassFrame* a_shape) = nullptr;
-		void* context = nullptr;
+		bool (*prepare)(const Draws::Resources* a_resources, const Draws::PassFrame* a_shape) = nullptr;
 		// True when the shape gives the epoch nothing to draw. The epoch is then skipped entirely, boundary included.
 		bool (*empty)(const Draws::PassFrame& a_shape) = nullptr;
 		// The epoch holds the CPU pipeline's forward site, so the frame's forward run is handed to it (Direct::ForwardReached).
 		bool forwardSite = false;
-		// Runs first inside the epoch's commit, where the host's current run is the run its passes recorded at execution see.
-		void (*commit)(void* a_context) = nullptr;
 	};
 	/** @brief This frame's colour commit, as a pass outside DCLF's epochs reads it (IndirectDraws::TakeColourCommit). */
 	struct ColourCommit

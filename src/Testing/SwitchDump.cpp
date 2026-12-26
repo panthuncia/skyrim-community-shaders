@@ -71,7 +71,6 @@ namespace Testing
 			{ .name = "CS_DCLF_SUN_REUSE", .type = Bool, .defaultValue = "1" },
 			{ .name = "CS_DCLF_TREE_CHECK", .key = "dclf.tree_check", .type = Int, .defaultValue = "0" },
 			{ .name = "CS_DCLF_VALUE_CHECK", .key = "dclf.value_check", .type = Int, .defaultValue = "0" },
-			{ .name = "CS_DCLF_WATER_STAGE", .key = "dclf.water_stage", .type = Bool, .defaultValue = "1" },
 			{ .name = "CS_DISABLE_FEATURES", .key = "cs.disable_features" },
 			{ .name = "CS_ENGINE_JOBS", .key = "cs.engine_jobs", .type = Bool, .defaultValue = "1" },
 			{ .name = "CS_ENGINE_ZONES", .type = Bool },

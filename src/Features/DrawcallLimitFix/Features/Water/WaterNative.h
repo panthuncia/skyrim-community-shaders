@@ -1,6 +1,6 @@
 #pragma once
 
-// The draws of the water DCLF's epochs do not draw: the wading displacement mesh (its mask pass in the mask batch, its surface in
+// The draws of the water DCLF does not claim: the wading displacement mesh (its mask pass in the mask batch, its surface in
 // geometry group 10), and any water the scene path refuses. They are computed from the tracked water shapes, GetRenderPasses' port
 // and the water port's constants (Features/Water/Port).
 
@@ -24,7 +24,7 @@ namespace DCLF::Features::Water::Native
 	};
 
 	/**
-	 * @brief Render thread, at a water batch's point. The draws of the tracked water shapes DCLF's epochs do not draw this
+	 * @brief Render thread, at a water batch's point. The draws of the tracked water shapes DCLF does not draw this
 	 * frame (refused, or not claimed yet) that the main camera sees, with GetRenderPasses' passes in the batch's range and group, in the
 	 * batch's order. False, with a_why, when a pass cannot be computed.
 	 */

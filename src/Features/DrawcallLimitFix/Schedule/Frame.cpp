@@ -10,7 +10,6 @@
 #include "SceneRenderer/Api/Views.h"
 #include "Features/DrawcallLimitFix/Schedule/Schedule.h"
 
-#include "RenderGraph/Frame/Recipe.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
@@ -28,8 +27,6 @@ namespace DCLF::Schedule
 			{ .id = "shadow-maps.after", .owner = "Features/Shadows/Engine", .where = "Main::RenderShadowMaps returned, the shadow views drawn and the occlusion maps set up before it (Deferred's Main_RenderShadowMaps hook)" },
 			{ .id = "depth.committed", .owner = "Core", .where = "the depth pass's world point (Main_RenderDepth, DepthPassDrawn), the views' work there with it" },
 			{ .id = "opaque.after", .owner = "Features/MainView", .where = "the main pass's opaque batches done (Deferred::WorldOpaqueEnd)" },
-			{ .id = "water.mask-batch", .owner = "Features/Water", .where = "the main pass's water mask batch (Water's NativeMaskBatch)" },
-			{ .id = "water.surface-batch", .owner = "Features/Water", .where = "the main pass's water batch (Water's NativeSurfaceBatch)" },
 			{ .id = "blended.draw", .owner = "Features/Forward", .where = "the main pass's blended draw (Forward's NativeBlendedDraw)" },
 			{ .id = "fp.colour-render", .owner = "Features/FirstPerson", .where = "the first-person view (FirstPerson's ColourDrawPoint)" },
 		};
@@ -128,13 +125,6 @@ namespace DCLF::Schedule
 			"ray-scene.agreement",
 			"ray-scene.agreement-readback",
 		};
-		// The water epochs: the deferred ranges the colour segment culled. Range 0 is the water mask, range 1 the water surface.
-		constexpr std::string_view kWaterMask[] = {
-			"core.deferred-range0",
-		};
-		constexpr std::string_view kWaterSurface[] = {
-			"core.deferred-range1",
-		};
 		// The forward epoch: the CPU pipeline's forward site sorts and draws the blended draws and the refraction normals, in either pipeline.
 		constexpr std::string_view kForward[] = {
 			"core.forward-direct",
@@ -189,37 +179,12 @@ namespace DCLF::Schedule
 			// The terrain virtual texture's land. An epoch of its own: hosted by the depth epoch, it would double that epoch's recordings,
 			// and most frames bake no page. It reads the frame values the depth epoch uploads, and the Prepass anchor encodes what it draws.
 			{ .id = "terrain-vt", .label = "terrain bake", .trigger = "depth.committed", .segment = SegmentOf(Segment::TerrainBake), .shape = Api::EpochShape::View, .viewSet = "terrain-vt", .passes = kTerrainBake },
-			// The water's mask and surface. They draw what the colour commit culled, and only they draw their members, so they decide
-			// the frame's claims too. Without water their passes do nothing.
-			{ .id = "water.mask", .label = "water mask", .trigger = "water.mask-batch", .segment = SegmentOf(Segment::WaterMask), .shape = Api::EpochShape::Main, .shapeIndex = MainOf(Api::MainShape::Colour), .sharesWith = "main.colour", .claims = true, .passes = kWaterMask },
-			{ .id = "water.surface", .label = "water surface", .trigger = "water.surface-batch", .segment = SegmentOf(Segment::WaterSurface), .shape = Api::EpochShape::Main, .shapeIndex = MainOf(Api::MainShape::Colour), .sharesWith = "main.colour", .claims = true, .passes = kWaterSurface },
 		};
-
-		// The same epochs without the water's two, which are the table's last rows, for a frame whose deferred+water stage draws the water
-		// ranges itself (RenderGraph::Frame::Recipes::WaterInDeferredStage).
-		constexpr std::size_t kWaterEpochRows = 2;
-		static_assert(std::string_view(kEpochs[std::size(kEpochs) - 2].id) == "water.mask" && std::string_view(kEpochs[std::size(kEpochs) - 1].id) == "water.surface",
-			"the water epochs are the last rows");
-		// Its triggers: a trigger no epoch names fails the install.
-		constexpr Api::TriggerDef kTriggersWithoutWater[] = { kTriggers[0], kTriggers[1], kTriggers[2], kTriggers[5], kTriggers[6] };
-		static_assert(std::string_view(kTriggers[3].id) == "water.mask-batch" && std::string_view(kTriggers[4].id) == "water.surface-batch", "the water triggers' rows");
 
 		// The order a frame runs them, and the host's async ticket loop's: shadows at AfterShadowMaps, the Z-prepass at the depth pass,
 		// the terrain bake right after it,
-		// colour where the opaque batches end, the water mask and surface at their batches, forward at the blended draw after the
-		// composite, then first person's colour. Under water the blended draw comes before the water surface; the order stays this one.
-		// Hosted epochs are not in it.
+		// colour where the opaque batches end, forward at the blended draw after the composite, then first person's colour. Hosted epochs are not in it.
 		constexpr std::string_view kFrameOrder[] = {
-			"shadow",
-			"main.depth",
-			"terrain-vt",
-			"main.colour",
-			"water.mask",
-			"water.surface",
-			"forward",
-			"fp.colour",
-		};
-		constexpr std::string_view kFrameOrderWithoutWater[] = {
 			"shadow",
 			"main.depth",
 			"terrain-vt",
@@ -232,7 +197,6 @@ namespace DCLF::Schedule
 	const Api::FrameSchedule& Frame()
 	{
 		static constexpr Api::FrameSchedule kFrame{ kTriggers, kEpochs, kFrameOrder };
-		static constexpr Api::FrameSchedule kFrameWithoutWater{ kTriggersWithoutWater, std::span(kEpochs).first(std::size(kEpochs) - kWaterEpochRows), kFrameOrderWithoutWater };
-		return ::RenderGraph::Frame::Recipes::WaterInDeferredStage() ? kFrameWithoutWater : kFrame;
+		return kFrame;
 	}
 }

@@ -184,10 +184,9 @@ namespace SceneRenderer
 		auto* host = RenderGraphRuntime::Get().Host();
 		impl->DecideEpochCoverage(host);
 		// The frame claims draws only if every claims epoch is covered, or else DCLF would have nothing to draw them with.
-		// A dormant epoch draws nothing in this install, so it claims nothing either.
 		bool main = true;
 		for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs && main; ++e)
-			main = !EpochTraitsOf(e).claims || EpochTraitsOf(e).dormant || rv.covered[e];
+			main = !EpochTraitsOf(e).claims || rv.covered[e];
 		// A deferred range a CS stage's pass draws has no epoch, so that pass must be in the frame's graphs instead.
 		main = main && Draws::GpuRangeHostsReady();
 		rv.uncoveredFrames += main ? 0 : 1;
@@ -326,18 +325,14 @@ namespace SceneRenderer
 					rv.covered[e] = false;
 			}
 		// Why each uncovered epoch is not drawn, from what this frame's Begin adopted only. None on an uncovered epoch is a defect.
-		// A dormant epoch has no recording, so it is never covered.
 		const bool notDrawing = Scene::FrameView::Get().NotDrawingYet();
 		// The frame's ticket took it on the game side.
 		const bool loading = FrameGlobals::Current().loading;
 		for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e) {
 			const auto& traits = EpochTraitsOf(e);
-			if (traits.dormant)
-				rv.covered[e] = false;
 			const bool shape = active && active->Fragment(R::kShapeSlot + e) != nullptr;
 			const bool hostEngine = traits.hostedBy != kNoEpoch && rv.engine[traits.hostedBy] != EngineState::None;
 			rv.engine[e] = rv.covered[e] ? EngineState::None :
-			               traits.dormant ? EngineState::Dormant :
 			               notDrawing    ? EngineState::NotDrawing :
 			               loading       ? EngineState::LoadScreen :
 			               !shape        ? EngineState::NoShape :
@@ -346,7 +341,7 @@ namespace SceneRenderer
 		}
 		bool ran = false;
 		for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e) {
-			rv.uncovered[e] += rv.covered[e] || EpochTraitsOf(e).dormant ? 0 : 1;
+			rv.uncovered[e] += rv.covered[e] ? 0 : 1;
 			ran = ran || rv.covered[e];
 		}
 		// A frame revision with DCLF epochs in its closure waits for DCLF's scene only while DCLF's epochs run.

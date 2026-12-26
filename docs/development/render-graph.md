@@ -43,7 +43,7 @@ passes. A world frame runs these, in order:
 | opaque | DCLF | the G-buffer |
 | deferred+water | CS | screen-space effects, the deferred composite, water |
 | forward | DCLF | blended draws |
-| sun, sun water | CS | precipitation, glare, the sun's query, water that comes after them |
+| sun | CS | precipitation, glare, the sun's query, water that comes after them |
 | first person | DCLF | first person's colour |
 | post+UI | CS | the upscaler, tonemap, post processing, frame generation, the interface, the present chain |
 

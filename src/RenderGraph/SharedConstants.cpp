@@ -76,11 +76,8 @@ namespace SharedConstants
 			case SegmentId::PreDepth:
 			case SegmentId::PreMain:
 			case SegmentId::Deferred:
-			case SegmentId::Water:
-			case SegmentId::PostWater:
 				return Snapshot::FrameCamera::Main().data;
 			case SegmentId::Sun:  // the engine sets the main camera unjittered for the sun's query, and for the post chain
-			case SegmentId::SunWater:
 			case SegmentId::Ui:
 				return Snapshot::FrameCamera::Post().data;
 			case SegmentId::Count:

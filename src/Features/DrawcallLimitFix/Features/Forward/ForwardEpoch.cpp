@@ -40,7 +40,7 @@ namespace DCLF::Features::Forward
 		}
 
 		// Returns whether this recording draws the refraction normals.
-		bool PrepareRefraction(void*, const Draws::Resources* a_resources, const Draws::PassFrame* a_shape)
+		bool PrepareRefraction(const Draws::Resources* a_resources, const Draws::PassFrame* a_shape)
 		{
 			bool drawn = false;
 			if (Extensions::ObjectClassOn(Api::ObjectClass::Refraction)) {

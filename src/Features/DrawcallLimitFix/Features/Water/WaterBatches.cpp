@@ -1,6 +1,6 @@
 // The water family's batches at the driver's water points, in RenderWorld. Render thread.
 // Each batch first reaches DCLF's water for the water the scene path claims (Indirect::ReachBatch): it takes the colour commit's draws
-// for the anchor's pass, or with CS_DCLF_WATER_STAGE=0 submits DCLF's water epoch in a GPU-driven frame. The tracked water shapes DCLF
+// for the anchor's pass. The tracked water shapes DCLF
 // does not draw (the wading displacement mesh, and any water the scene path refuses) are computed here (WaterNative.cpp) and drawn by
 // the anchor's pass (WaterDraws.cpp). A batch that cannot be computed is not drawn: a family defect, its reason logged once.
 

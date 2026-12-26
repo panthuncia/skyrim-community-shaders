@@ -8,7 +8,6 @@
 #include "SceneRenderer/Gpu/FrameValuesScatter.h"
 #include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
-#include "SceneRenderer/Render/Passes/DeferredRanges.h"
 #include "SceneRenderer/Render/Passes/IndexPoolPass.h"
 #include "SceneRenderer/Render/Passes/PassesInternal.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
@@ -190,8 +189,6 @@ namespace SceneRenderer::Draws
 		for (const auto& pass : ViewPassDefs())
 			RegisterPassDef(pass, "Core");
 		for (const auto& pass : Direct::SitePassDefs())
-			RegisterPassDef(pass, "Core");
-		for (const auto& pass : DeferredRangePassDefs())
 			RegisterPassDef(pass, "Core");
 	}
 }

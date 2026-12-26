@@ -246,10 +246,6 @@ std::string RenderGraphRuntime::Impl::ProfilerName(Segment a_segment, const std:
 		return "DrawcallLimitFix::First-person depth / " + a_pass;
 	case Segment::FirstPerson:
 		return "DrawcallLimitFix::First person / " + a_pass;
-	case Segment::WaterMask:
-		return "DrawcallLimitFix::Water mask / " + a_pass;
-	case Segment::WaterSurface:
-		return "DrawcallLimitFix::Water surface / " + a_pass;
 	case Segment::TerrainBake:
 		return "DrawcallLimitFix::Terrain bake / " + a_pass;
 	default:

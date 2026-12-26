@@ -152,7 +152,7 @@ namespace DCLF::Features::Water::WaterDraws
 			{
 				if (!a_frame.client)
 					return;
-				// DCLF's claimed water before the batch's own draws, as its epoch draws it before the engine's batch.
+				// DCLF's claimed water before the batch's own draws.
 				// Taken: it is drawn once, and a CPU-driven frame's slot may retire after this run's submission.
 				const auto claimed = a_frame.client->claimedRuns.Take(a_recording.Run());
 				const org::RunRef latchRun = a_recording.Run();

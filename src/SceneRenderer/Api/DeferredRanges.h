@@ -1,6 +1,6 @@
 #pragma once
 
-// Deferred ranges: objects the colour segment culls once and a later epoch draws, bucket by bucket, each bucket with its own
+// Deferred ranges: objects the colour segment culls once and a CS stage's pass draws later, bucket by bucket, each bucket with its own
 // stencil reference. Water is the first user: its mask and its surface. The slots are Core's, and a registration names them.
 //
 // - Which objects: every object whose pipeline key belongs to a program family built as ProgramBuild::DeferredRanges. Such an object
@@ -8,13 +8,9 @@
 // - The cull: the colour segment's BuildDraws, frustum then the HZB the depth epoch built, once per object.
 // - The draws: plain indexed indirect draws from the index pool, one per bucket of (set index, stencil reference), in the Z-prepass
 //   layout and the plain draw signature. Not device-generated commands, since the stencil reference cannot change per sequence.
-// - The epoch: an epoch of the schedule that shares main.colour's shape and lists the range's pass key ("core.deferred-range0" or
-//   "core.deferred-range1"). Its owner submits it at its trigger with Draws::SubmitDeferredEpoch. While nobody registers the range,
-//   the pass is absent and such an epoch is dormant.
-// - Or a CS stage's pass draws it (RenderGraph::Frame::Recipes::WaterInDeferredStage): the owner takes the range at its batch with
-//   Draws::TakeGpuRange and records it with Draws::RecordGpuRange, and the schedule has no epoch for it.
-// - Targets that change by frame: a range may have several target sets. Core makes one pass per set, recorded at execution and
-//   keyed by its skip answer, and each frame draws only the set the range's variant picks at the submission.
+// - Who draws: the owner takes the range at its batch with Draws::TakeGpuRange (Draws::TakeCpuRange in a CPU-driven frame) and its pass
+//   records it with Draws::RecordGpuRange. The schedule has no epoch for it.
+// - Targets that change by frame: a range may have several target sets, and each frame draws the set the range's variant picks at the batch.
 // - Programs that change by frame: a key's descriptors never depend on the frame, so a frame input that changes the technique (the
 //   camera under water) picks between two pipelines of the key instead: its own and its alternate. Both are built before the key is
 //   usable, so a frame that switches waits for nothing.
@@ -28,11 +24,11 @@
 
 namespace SceneRenderer::Api
 {
-	/** @brief Core's fixed slot per deferred range. Its pass key, count words and sequence range are Core's. */
+	/** @brief Core's fixed slot per deferred range. Its count words and sequence range are Core's. */
 	enum class DeferredRangeSlot : std::uint8_t
 	{
-		Range0,  // pass key "core.deferred-range0"
-		Range1,  // pass key "core.deferred-range1"
+		Range0,
+		Range1,
 		Count,
 	};
 	inline constexpr std::size_t kDeferredRanges = static_cast<std::size_t>(DeferredRangeSlot::Count);

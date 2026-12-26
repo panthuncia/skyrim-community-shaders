@@ -1,6 +1,5 @@
 // The main pass's blended draw point, where the forward epoch runs.
-// The blended draw is also where CS's deferred+water stage (and the water and post-water stages that DCLF's water epochs split
-// off it) commits, every world frame, even when the forward epoch does not run.
+// The blended draw is also where CS's deferred+water stage commits, every world frame, even when the forward epoch does not run.
 
 #include "Features/DrawcallLimitFix/Features/Forward/Forward.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuViews.h"
@@ -33,9 +32,7 @@ namespace DCLF::Features::Forward
 		}
 		// The forward epoch draws the hosts after it.
 		MenuViews::DrawWorldBlockOut();
-		// The stages before the blended draw end here, in frame order: DCLF's water epochs may have split deferred+water.
-		for (const auto stage : { ::RenderGraph::Frame::SegmentId::Deferred, ::RenderGraph::Frame::SegmentId::Water, ::RenderGraph::Frame::SegmentId::PostWater })
-			(void)FrameAnchors::TapPoint(stage);
+		(void)FrameAnchors::TapPoint(::RenderGraph::Frame::SegmentId::Deferred);
 		Extensions::TriggerScope trigger(blendedDraw);
 		if (SubmitForwardEpoch())
 			Family::MarkRefractionNormals();

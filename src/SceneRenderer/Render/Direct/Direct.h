@@ -376,8 +376,8 @@ namespace SceneRenderer::Direct
 		Colour,       // opaque.after: main colour and decals
 		Forward,      // blended.draw: forward and refraction
 		FirstPerson,  // fp.colour-render
-		WaterMask,    // water.mask-batch: deferred range 0
-		WaterSurface, // water.surface-batch: deferred range 1
+		WaterMask,    // the water mask batch: deferred range 0
+		WaterSurface, // the water batch: deferred range 1
 		kCount
 	};
 
