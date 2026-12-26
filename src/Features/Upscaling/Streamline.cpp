@@ -340,8 +340,8 @@ bool Streamline::Initialize()
 	fsrfgLacksQueues = !d3d12 && hardware.graphicsQueues && hardware.graphicsQueues < 1 + kFsrFrameGenQueues;
 
 	// Frame generation needs Reflex and PCL. DLSS-G does not load without Reflex. FSR-FG needs PCL's present marker: without it
-	// sl.common never recycles the input copies it makes each frame, and holds 32 frames of them (3.3 GB at 4K, past the budget of
-	// a 16 GB card). They do make the interposer enable VK_NV_low_latency on the device, which Nsight Graphics refuses to capture,
+	// sl.common never recycles the input copies it makes each frame, and holds 32 frames of them,
+	// several GB at 4K. They do make the interposer enable VK_NV_low_latency on the device, which Nsight Graphics refuses to capture,
 	// so CS_STREAMLINE_REFLEX=0 leaves them out for a capture.
 	const bool reflexRequested = ::Switches::Value("CS_STREAMLINE_REFLEX") != "0";
 	// CS_STREAMLINE_DLSS=0 leaves DLSS and DLSS-G out.

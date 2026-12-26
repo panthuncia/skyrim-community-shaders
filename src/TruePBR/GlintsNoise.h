@@ -17,7 +17,7 @@ namespace FrameAnchors
 *
 * The 128x128 noise never changes, so a gated pass at EarlyPrepass fills it once after Setup. That anchor runs before every reader.
 * The texture is persistent and published for DCLF, which reads it at t20 once the fill ran.
-* A setup failure is fatal. Render thread throughout. Free of ORG/Vulkan includes.
+* A setup failure is fatal. Render thread throughout.
 */
 class GlintsNoise : public RenderGraph::Port<GlintsNoise>
 {

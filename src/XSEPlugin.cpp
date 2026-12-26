@@ -96,7 +96,7 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 #endif
 	Diagnostics::Sections::Recovery::AtLoad();
 	InitializeLog();
-	// SKSE loads plugins on the game's main thread, the one that renders: the render graph's anchors run only there.
+	// SKSE loads plugins on the game's main thread.
 	FrameAnchors::LatchMainThread();
 	CrashDump::Start();
 	logger::info("Loaded {} {} (build {})", Plugin::NAME, Plugin::VERSION.string(), Plugin::BUILD_DESCRIBE);

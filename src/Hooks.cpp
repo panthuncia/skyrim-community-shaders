@@ -373,7 +373,7 @@ struct IDXGISwapChain_Present
 	/**
 	* @brief The render side's frame end: the UI stage, DCLF's frame end, the present, the seal, pacing, metrics, the features' Reset,
 	* the test runner's shots and exit. It reads only the adopted snapshot, CS's frame and render-owned state (the live-read
-	* detector's Half::FrameEnd scope), so the render thread can call it. Today on the thread that presents.
+	* detector's Half::FrameEnd scope), so the render thread can call it. On the thread that presents.
 	*/
 	static HRESULT RenderFrameEnd(IDXGISwapChain* This, UINT SyncInterval, UINT Flags)
 	{

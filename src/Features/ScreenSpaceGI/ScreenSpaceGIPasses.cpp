@@ -358,8 +358,8 @@ namespace
 	struct Shape
 	{
 		Config config;
-		Vars::Extent2D size{};                          // Vars::WorldSize: the working depth's
-		Vars::Extent2D render{};                        // the render size: the rest of the chain's
+		Vars::Extent2D size{};    // Vars::WorldSize: the working depth's
+		Vars::Extent2D render{};  // the render size: the rest of the chain's
 		std::shared_ptr<const ChainPrograms> programs;
 		EngineInputs inputs;
 

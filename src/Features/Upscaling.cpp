@@ -582,7 +582,6 @@ void Upscaling::ApplyHardwareDefaults()
 			logger::info("[Upscaling] Hardware default: XeSS selected (Intel GPU detected via Streamline)");
 		}
 	}
-
 }
 
 Upscaling::FrameGenMethod Upscaling::GetFrameGenMethod() const

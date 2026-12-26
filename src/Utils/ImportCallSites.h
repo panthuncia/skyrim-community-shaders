@@ -12,8 +12,8 @@ namespace Util
 	 * An IAT patch is only as durable as the IAT. Capture tools that hook the same import rewrite it:
 	 * RenderDoc, loaded in-process by the RenderDoc feature, re-hooks every loaded module after each
 	 * LoadLibrary and overwrites any d3d11.dll/dxgi.dll slot that does not already point at its own hook.
-	 * The game then calls RenderDoc, RenderDoc calls the *system* runtime, and DXVK is loaded but never
-	 * used. Redirected call sites no longer read the IAT, so nothing that rewrites it can take them back.
+	 * The game then calls RenderDoc, RenderDoc calls the *system* runtime, and CS's device is never
+	 * made. Redirected call sites no longer read the IAT, so nothing that rewrites it can take them back.
 	 *
 	 * The slot is found from the module's import descriptors and its references by scanning executable
 	 * sections for rip-relative displacements that resolve to it, so no per-version address is needed.

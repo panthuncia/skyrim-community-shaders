@@ -55,7 +55,7 @@ namespace
 	};
 
 	/**
-	* @brief The actors' collision bodies, kept across reads: a walk of an actor's whole 3D takes about 15 us, and its bodies rarely
+	* @brief The actors' collision bodies, kept across reads: a walk of an actor's whole 3D is slow, and its bodies rarely
 	* change.
 	*/
 	struct BodyCache

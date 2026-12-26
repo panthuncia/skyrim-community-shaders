@@ -2033,7 +2033,7 @@ namespace Testing
 					return false;
 				}
 				// Sent as "cast" sends its buttons, on the main thread. The input queue's own events are not used: its cached event
-				// layout does not match this runtime (AddButtonEvent crashed in 69192).
+				// layout does not match this runtime (AddButtonEvent crashes in 69192).
 				AddTask([userEvent = std::string(a_arg), code = key->second] {
 					auto* devices = RE::BSInputDeviceManager::GetSingleton();
 					if (!devices)

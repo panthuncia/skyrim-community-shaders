@@ -1,6 +1,6 @@
 // The ray scene's structures on the render thread: what the adopted scene needs, what the next run builds and compacts within its
-// limits, and what the GPU is done with. A run's results are its own evidence: a structure's address reaches the instances in the
-// same commands that build the structure, and its state moves on only once the run's stamp came back.
+// limits, and what the GPU is done with. A run's results are its own evidence: a mesh's address reaches the instances in the
+// same commands that build its structure, and its state moves on only once the run's stamp came back.
 
 // Main/Resources.h first, because volk must precede every Vulkan header.
 #include "SceneRenderer/Render/Main/Resources.h"
