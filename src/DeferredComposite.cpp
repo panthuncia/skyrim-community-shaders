@@ -94,7 +94,7 @@ namespace
 	constexpr std::array<std::uint32_t, 2> kNormalsTargets{ RE::RENDER_TARGETS::kNORMAL_TAAMASK_SSRMASK,
 		RE::RENDER_TARGETS::kNORMAL_TAAMASK_SSRMASK_SWAP };
 
-	/** @brief Imported once. Null reflectance and depth are not read. */
+	/** @brief Imported once. A null reflectance is not read. */
 	struct Targets
 	{
 		FrameAnchors::Texture specular, albedo, normalRoughness, masks, masks2, reflectance, depth;
@@ -120,7 +120,7 @@ namespace
 		std::shared_ptr<const ComputeProgram> program;
 		std::uint32_t groupsX = 0, groupsY = 0;
 		std::uint32_t normals = 0;                             // which of kNormalsTargets the composite writes
-		Handle null = 0;                                       // for no depth or reflectance
+		Handle null = 0;                                       // for no reflectance
 		std::array<Handle, kSlotSources.size()> inputNulls{};  // for a slot with no input
 		Handle sampler = 0;
 		std::shared_ptr<const DCLF::NullTextures> nulls;  // kept through GPU completion
@@ -148,7 +148,7 @@ namespace
 	struct CompositeFrame
 	{
 		std::shared_ptr<const Shared> shared;
-		bool reflectance = false, depth = false;
+		bool reflectance = false;
 	};
 
 	class CompositePass final : public org::TypedRenderGraphPass<CompositePass, CompositeFrame, CompositeBindings>
@@ -170,8 +170,7 @@ namespace
 			bindings.masks2 = a_builder.ShaderResource(t.masks2).View();
 			if (t.reflectance)
 				bindings.reflectance = a_builder.ShaderResource(t.reflectance).View();
-			if (t.depth)
-				bindings.depth = a_builder.ShaderResource(t.depth).View();
+			bindings.depth = a_builder.ShaderResource(t.depth).View();
 			bindings.main = a_builder.UnorderedAccess(t.main).View();
 			for (std::size_t i = 0; i < t.normals.size(); ++i)
 				bindings.normals[i] = a_builder.UnorderedAccess(t.normals[i]).View();
@@ -196,7 +195,7 @@ namespace
 		// The prepared frame outlives the frame it was made in, across changes of render size, so it holds no execution.
 		CompositeFrame Prepare(const CompositeBindings&, const org::PassPrepareContext&) const
 		{
-			return { shared, static_cast<bool>(shared->targets.reflectance), static_cast<bool>(shared->targets.depth) };
+			return { shared, static_cast<bool>(shared->targets.reflectance) };
 		}
 
 		// A run that chose no execution records only barriers.
@@ -227,7 +226,7 @@ namespace
 			block.mainRW = a_recording.Index(a_bindings.main);
 			block.normalsRW = a_recording.Index(a_bindings.normals[execution->normals]);
 			block.motionVectorsRW = a_recording.Index(a_bindings.motionVectors);
-			block.depth = a_frame.depth ? a_recording.Index(a_bindings.depth) : null;
+			block.depth = a_recording.Index(a_bindings.depth);
 			block.reflectance = a_frame.reflectance ? a_recording.Index(a_bindings.reflectance) : null;
 			block.env = inputs[0];
 			block.envReflections = inputs[1];
@@ -319,14 +318,14 @@ struct DeferredComposite::Impl
 		for (std::size_t i = 0; i < kNormalsTargets.size(); ++i)
 			t.normals[i] = FrameAnchors::EngineTexture(FrameAnchors::Colour(kNormalsTargets[i]));
 		t.motionVectors = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMOTION_VECTOR));
-		// The shader reads depth and reflectance only with Dynamic Cubemaps.
+		t.depth = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY));
+		// The shader reads reflectance only with Dynamic Cubemaps.
 		if (globals::features::dynamicCubemaps.loaded) {
 			t.reflectance = FrameAnchors::EngineTexture(FrameAnchors::Colour(REFLECTANCE));
-			t.depth = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY));
-			if (!t.reflectance || !t.depth)
+			if (!t.reflectance)
 				return std::nullopt;
 		}
-		if (!t.specular || !t.albedo || !t.normalRoughness || !t.masks || !t.masks2 || !t.main || !t.normals[0] || !t.normals[1] || !t.motionVectors)
+		if (!t.specular || !t.albedo || !t.normalRoughness || !t.masks || !t.masks2 || !t.main || !t.normals[0] || !t.normals[1] || !t.motionVectors || !t.depth)
 			return std::nullopt;
 		t.inputs = a_seen.inputs;
 		return t;
