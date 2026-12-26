@@ -221,15 +221,14 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 				logger::warn("[ORG] foreign draws: no frame was rendered for so long that {}'s waiting D3D11 work is over {} MB; its oldest is dropped, so textures it drew may stay empty",
 					a_plugin, kMaxWaitingBytes >> 20);
 			const auto drop = [&](std::vector<Piece>& a_pieces) {
-				std::size_t gone = 0;
-				for (; gone < a_pieces.size() && bytes > kMaxWaitingBytes; ++gone) {
-					if (a_pieces[gone].ran)
-						continue;
-					bytes -= a_pieces[gone].bytes;
-					Readbacks::Done(a_pieces[gone].readbacks);
+				std::erase_if(a_pieces, [&](const Piece& a_piece) {
+					if (a_piece.ran || bytes <= kMaxWaitingBytes)
+						return false;
+					bytes -= a_piece.bytes;
+					Readbacks::Done(a_piece.readbacks);
 					++a_dropped;
-				}
-				a_pieces.erase(a_pieces.begin(), a_pieces.begin() + static_cast<std::ptrdiff_t>(gone));
+					return true;
+				});
 			};
 			drop(a_owed);
 			if (a_latest)
