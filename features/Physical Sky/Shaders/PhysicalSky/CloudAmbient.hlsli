@@ -553,7 +553,9 @@ groupshared float3 gAmbientBoundary[32];
 groupshared float3 gAmbientDirections[32];
 groupshared float3 gAmbientColors[512];
 groupshared float3 gAmbientReduction[512];
-groupshared uint3 gAmbientBins[512];
+// Three direction indices below 26, 8 bits each. Vulkan counts a uint3 here as 16 bytes, and with it the arrays would pass the
+// 32768 bytes of workgroup memory that some GPUs have.
+groupshared uint gAmbientBins[512];
 groupshared float3 gAmbientWeights[512];
 groupshared float gAmbientBinWeight[512];
 [numthreads(512, 1, 1)] void buildCloudAmbientBoundary(uint lane : SV_GroupIndex, uint3 group : SV_GroupID) {
@@ -570,7 +572,7 @@ groupshared float gAmbientBinWeight[512];
 	uint3 bins;
 	float3 weights;
 	CloudAmbientTransport::BoundaryWeights(sampleDirection, bins, weights);
-	gAmbientBins[lane] = bins;
+	gAmbientBins[lane] = bins.x | (bins.y << 8u) | (bins.z << 16u);
 	gAmbientWeights[lane] = sampleWeight * weights;
 	gAmbientColors[lane] = radiance;
 	gAmbientReduction[lane] = sampleWeight * radiance;
@@ -591,7 +593,8 @@ groupshared float gAmbientBinWeight[512];
 	if (bin < 26u) {
 		[loop] for (uint sampleIndex = binLane; sampleIndex < 512u; sampleIndex += 16u)
 		{
-			const float binWeight = dot(float3(gAmbientBins[sampleIndex] == bin), gAmbientWeights[sampleIndex]);
+			const uint3 sampleBins = (gAmbientBins[sampleIndex] >> uint3(0u, 8u, 16u)) & 0xFFu;
+			const float binWeight = dot(float3(sampleBins == bin), gAmbientWeights[sampleIndex]);
 			boundary += binWeight * gAmbientColors[sampleIndex];
 			solidAngle += binWeight;
 		}
