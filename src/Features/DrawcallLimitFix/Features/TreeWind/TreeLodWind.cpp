@@ -604,7 +604,7 @@ namespace DCLF::Features::TreeWind
 		{
 			static std::vector<RE::NiPointer<RE::BSGeometry>> recapture;
 			const auto& treeWind = globals::features::treeWind;
-			const std::uint32_t mode = !treeWind.loaded || !treeWind.settings.Enabled ? 0u : kModeSways | (treeWind.settings.TreeModSupport ? kModeTreeMods : 0u);
+			const std::uint32_t mode = !treeWind.loaded || !treeWind.settings.Enabled.Adopted() ? 0u : kModeSways | (treeWind.settings.TreeModSupport.Adopted() ? kModeTreeMods : 0u);
 			// Stored before the walk: a shape attached during it is captured with the new mode.
 			if (captureMode.exchange(mode, std::memory_order_acq_rel) != mode) {
 				recapture.clear();

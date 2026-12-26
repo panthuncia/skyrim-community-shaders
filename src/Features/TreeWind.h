@@ -3,6 +3,7 @@
 #include "Buffer.h"
 #include "Feature.h"
 #include "Snapshot/PresentationClock.h"
+#include "Utils/Setting.h"
 
 /**
  * @brief Wind sway for DynDOLOD tree LOD.
@@ -17,9 +18,12 @@ private:
 	static constexpr std::string_view MOD_ID = "195280";
 
 public:
+	/** @brief Binds the settings that the main thread reads. */
+	TreeWind();
+
 	struct Settings
 	{
-		bool Enabled = true;
+		CS::Setting<bool> Enabled = true;
 		float Amplitude = 40.0f;
 		float BaseSpeed = 0.2f;
 		float WindSpeedGain = 0.7f;
@@ -40,7 +44,7 @@ public:
 		float GustRainy = 1.0f;
 		float GustSnow = 0.85f;
 		float GustCloudy = 0.35f;
-		bool TreeModSupport = true;
+		CS::Setting<bool> TreeModSupport = true;
 	};
 
 	/** @brief Mirrors TreeWindCB in TreeWind.hlsli. Not alignas(16): a member copy would pad TreeWind (C4324). */
