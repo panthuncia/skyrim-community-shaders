@@ -936,6 +936,8 @@ cbuffer PerGeometry : register(b2)
 #		endif
 }
 
+float4x3 FocusShadowMapProjOf(uint a_index) { return FocusShadowMapProj[a_index]; }
+
 cbuffer AlphaTestRefCB : register(b11)
 {
 	float AlphaTestRefRS : packoffset(c0);
