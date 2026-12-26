@@ -22,7 +22,7 @@ namespace Simulation::Physics::detail
 			"Cell animations {:.3f} ms ({} jobs), Ragdoll post physics {:.3f} ms ({} jobs); warm starts {} ({:.3f} ms); now: psi step {:.5f} s, step advance {:.5f} s",
 			g_segment, a_why, seconds, steps, seconds > 0 ? steps / seconds : 0.0, per(s.stepNs.load(), steps), s.stepMaxNs.load() / 1e6,
 			steps ? static_cast<double>(s.psi.load()) / steps : 0.0, s.tailBesideSteps.load(), per(s.cellNs.load(), s.cellJobs.load()), s.cellJobs.load(),
-			per(s.ragdollNs.load(), s.ragdollJobs.load()), s.ragdollJobs.load(), s.warm.load(), per(s.warmNs.load(), s.warm.load()), *g_stepSize, *g_frameDelta);
+			per(s.ragdollNs.load(), s.ragdollJobs.load()), s.ragdollJobs.load(), s.warm.load(), per(s.warmNs.load(), s.warm.load()), *g_stepSize, *g_stepTime);
 		logger::info(
 			"[Physics] segment '{}' input set: {} drives queued, {} replaced, {} direct (no world), {} applied ({:.3f} ms a step), {} dropped, at most {} a step; "
 			"{} applied with another step time than the call would have read; step time kept {} times, put back {}; body setters beside a step {}; collision damage entries drained {}; "

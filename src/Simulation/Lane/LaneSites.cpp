@@ -60,6 +60,17 @@ namespace Simulation::Lane
 				RenderGraph::Engine::CodeCheck::RequireOpcode("simulation lane", a_name, a_site, a_op);
 		}
 
+		/** @brief Polls the input, for a pass that runs no Poll controls job. Camera Latency Fix's early poll does it instead when it is on. Main thread. */
+		void PollInput()
+		{
+			if (CameraLatency::UpdateChain::Installed())
+				return;
+			using Poll = void (*)(RE::BSInputDeviceManager*, float);
+			static const auto poll = Fn<Poll>(67315, 68617);
+			if (auto* manager = RE::BSInputDeviceManager::GetSingleton())
+				poll(manager, *g_realDelta);
+		}
+
 		// ---- Main::Update's call sites ----
 
 		/** @brief SE 35565 +0x281 / AE 36564 +0x29A: the dynamic lists' clear, the first call of an unpaused pass. */
@@ -75,13 +86,8 @@ namespace Simulation::Lane
 				// Nothing runs beside the main thread until the frame jobs start: the idle callbacks run here, so the tick does
 				// not wait for this pass's fresh tail to run them.
 				RenderGraph::Engine::MainTick::RunIdle();
-				// An overlapped step runs no Poll controls job: the input is polled here, unless Camera Latency Fix's early poll does it.
-				if (g_overlapPass && !CameraLatency::UpdateChain::Installed()) {
-					using Poll = void (*)(RE::BSInputDeviceManager*, float);
-					static const auto poll = Fn<Poll>(67315, 68617);
-					if (auto* manager = RE::BSInputDeviceManager::GetSingleton())
-						poll(manager, *g_realDelta);
-				}
+				if (g_overlapPass)
+					PollInput();
 				// The player's main iteration first, with the main iteration's delta, before any frame job reads it.
 				Physics::FrontBegin();
 				{
@@ -118,13 +124,7 @@ namespace Simulation::Lane
 				}
 				if (g_pass.lane)
 					return;  // it ran before the frame jobs
-				// A main-only pass: no Poll controls job runs, so the input is polled here unless the early poll does it.
-				if (!CameraLatency::UpdateChain::Installed()) {
-					using Poll = void (*)(RE::BSInputDeviceManager*, float);
-					static const auto poll = Fn<Poll>(67315, 68617);
-					if (auto* manager = RE::BSInputDeviceManager::GetSingleton())
-						poll(manager, *g_realDelta);
-				}
+				PollInput();
 				// The player phase does not run beside the tail's Havok step, and the step waits for it.
 				Physics::FrontBegin();
 				{

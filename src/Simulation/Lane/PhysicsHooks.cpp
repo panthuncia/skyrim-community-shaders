@@ -28,9 +28,6 @@ namespace Simulation::Physics
 
 	namespace
 	{
-		float* g_carry = nullptr;                   // the time over the cap, carried: SE 525047 / AE 411517
-		const std::uint32_t* g_maxSteps = nullptr;  // uMaxNumPhysicsStepsPerUpdate:HAVOK's value: SE 512291 / AE 389139
-
 		thread_local std::uint32_t t_stepDepth = 0;
 		thread_local std::uint32_t t_driveDepth = 0;  // inside a keyframed drive (SE 76268 / AE 78100)
 
@@ -73,7 +70,7 @@ namespace Simulation::Physics
 				if (tailStep)
 					Lane::StepProperBegins();
 				const bool tail = Lane::TailOutstanding();
-				const float advance = tailStep ? g_laneFrameDelta.load(std::memory_order_relaxed) : *g_frameDelta;
+				const float advance = tailStep ? g_laneFrameDelta.load(std::memory_order_relaxed) : *g_stepTime;
 				const auto start = Util::SteadyNowNs();
 				const auto result = func(a_world, a_flags, a_c, a_d);
 				const auto ns = Util::SteadyNowNs() - start;
@@ -260,7 +257,7 @@ namespace Simulation::Physics
 			return;  // the lane's install stops there
 		// Before the lane, so the lease's tick wait runs before the lane's Player3D.
 		PhysicsCost::Install();
-		g_frameDelta = reinterpret_cast<float*>(REL::RelocationID(512261, 389089).address());
+		g_stepTime = reinterpret_cast<float*>(REL::RelocationID(512261, 389089).address());
 		g_stepSize = reinterpret_cast<float*>(REL::RelocationID(512263, 389091).address());
 		g_carry = reinterpret_cast<float*>(REL::RelocationID(525047, 411517).address());
 		g_maxSteps = reinterpret_cast<const std::uint32_t*>(REL::RelocationID(512291, 389139).address());
