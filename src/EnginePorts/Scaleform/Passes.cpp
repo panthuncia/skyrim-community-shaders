@@ -697,18 +697,15 @@ namespace RenderGraph::Engine::Scaleform::Passes
 					a_engineTarget = read.engineTarget;
 					return read.texture.Key();
 				}
-			// A texture made with its contents is not tracked, as most icons are. The engine's targets are made without any.
-			auto promoted = Engine::Native::PromotedTextureOf(a_view);
-			if (!promoted && !Engine::Native::IsTrackedTexture(a_view))
-				return nullptr;
 			FrameAnchors::Texture texture;
+			// Asked first: an engine target that is a graph resource is not a tracked texture.
 			const auto target = EngineTargetOfView(a_view);
 			if (target >= 0) {
 				// An engine target the UI stage draws (the local map's image): read through the graph, by its declared index only.
 				texture = AfterUpscale(FrameAnchors::Colour(static_cast<std::uint32_t>(target)));
-			} else if (promoted) {
+			} else if (auto promoted = Engine::Native::PromotedTextureOf(a_view)) {
 				texture = FrameAnchors::Texture(std::move(promoted));
-			} else {
+			} else if (Engine::Native::IsTrackedTexture(a_view)) {
 				winrt::com_ptr<ID3D11Resource> resource;
 				a_view->GetResource(resource.put());
 				const auto texture2D = resource.try_as<ID3D11Texture2D>();
