@@ -218,9 +218,9 @@ namespace RenderGraph::Engine::Buffers
 			counters.servedBy[static_cast<std::size_t>(a_creator)].fetch_add(1, std::memory_order_relaxed);
 		}
 
-		winrt::com_ptr<ID3D11Buffer> MakeStatic(detail::Creator a_creator, const D3D11_BUFFER_DESC& a_desc, const void* a_contents)
+		winrt::com_ptr<ID3D11Buffer> MakeStatic(detail::Creator a_creator, const D3D11_BUFFER_DESC& a_desc, const void* a_contents, std::uintptr_t a_maker)
 		{
-			auto item = MakeItem(a_creator, a_desc, a_contents, creatingFor);
+			auto item = MakeItem(a_creator, a_desc, a_contents, a_maker);
 			if (!item)
 				return nullptr;
 			auto view = detail::GeometryView(a_desc, std::move(item));
@@ -256,7 +256,7 @@ namespace RenderGraph::Engine::Buffers
 				const Tripwire::ForeignDraws::OuterCaller outer(_ReturnAddress());
 				const auto creator = creating;
 				if (creator != detail::Creator::kCount && a_buffer && a_desc && IsStaticGeometry(*a_desc, a_data)) {
-					if (auto made = MakeStatic(creator, *a_desc, a_data->pSysMem)) {
+					if (auto made = MakeStatic(creator, *a_desc, a_data->pSysMem, creatingFor)) {
 						detail::CensusBuffer(creator, true);
 						*a_buffer = made.detach();
 						return S_OK;
@@ -285,7 +285,7 @@ namespace RenderGraph::Engine::Buffers
 	winrt::com_ptr<ID3D11Buffer> CreateOwnGeometry(bool a_index, const void* a_data, std::uint32_t a_bytes)
 	{
 		const D3D11_BUFFER_DESC desc{ .ByteWidth = a_bytes, .Usage = D3D11_USAGE_DEFAULT, .BindFlags = static_cast<UINT>(a_index ? D3D11_BIND_INDEX_BUFFER : D3D11_BIND_VERTEX_BUFFER) };
-		return MakeStatic(detail::Creator::SkinMesh, desc, a_data);
+		return MakeStatic(detail::Creator::SkinMesh, desc, a_data, 0);
 	}
 
 	void InstallGameHooks()
