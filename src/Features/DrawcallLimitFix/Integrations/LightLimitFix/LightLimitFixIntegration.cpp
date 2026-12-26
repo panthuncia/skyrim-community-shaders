@@ -112,9 +112,6 @@ namespace DCLF::Integrations::LightLimitFix
 				a_dropped.push_back(view.light);
 			if (!view.drawn)
 				continue;
-			// A light's views repeat per slot it takes, but it draws once.
-			if (std::ranges::any_of(a_out, [&](const LocalShadowView& a_seen) { return a_seen.light == view.light; }))
-				continue;
 			a_out.push_back({ view.light, view.drawTarget, view.drawSlice });
 		}
 	}
