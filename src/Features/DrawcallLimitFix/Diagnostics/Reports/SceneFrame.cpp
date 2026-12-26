@@ -54,7 +54,7 @@ namespace DCLF::Reports
 			auto& categoryMirrorRecords = V::categoryMirrorRecords();
 			if (captureFrames) {
 				text += fmt::format(
-					"[DCLF] frame capture (6e F2): game half {:.1f} us/frame for the globals, {:.1f} us/frame for the categories ({} captures made; {} subtrees the "
+					"[DCLF] frame capture: game half {:.1f} us/frame for the globals, {:.1f} us/frame for the categories ({} captures made; {} subtrees the "
 					"mirror lacked captured, {} records)\n",
 					static_cast<double>(captureNs) / 1000.0 / captureFrames, static_cast<double>(categoryCaptureNs) / 1000.0 / captureFrames, categoryCapturesMade, categoryMirrorCaptures,
 					categoryMirrorRecords);

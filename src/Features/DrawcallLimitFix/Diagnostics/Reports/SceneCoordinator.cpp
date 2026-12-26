@@ -52,7 +52,7 @@ namespace DCLF::Reports
 			if (!f.rounds && !f.joinRounds && !f.subtreeRounds)
 				return {};
 			auto line = fmt::format(
-				"[DCLF] scene fan-out (T6b3e, {} pool workers): walk rounds {} ({} on the pool), entries {} ({} on the pool, {} chunks), "
+				"[DCLF] scene fan-out ({} pool workers): walk rounds {} ({} on the pool), entries {} ({} on the pool, {} chunks), "
 				"light-path entries written in full at the merge {}; join rounds {} ({} on the pool), joins {}",
 				::RenderGraph::Frame::SharedExecutor().Workers(), f.rounds, f.parallelRounds, f.entries, f.parallelEntries, f.chunks, f.lightMissed, f.joinRounds,
 				f.joinParallelRounds, f.joinEntries);
@@ -80,7 +80,7 @@ namespace DCLF::Reports
 						double(now.blockedNanoseconds - before.blockedNanoseconds) / 1e6 / frames, double(now.maxBlockedNanoseconds) / 1e3);
 				before = now;
 			}
-			return line.empty() ? line : "[DCLF] parallel-for waits (W7: callers waiting after their last chunk): " + line;
+			return line.empty() ? line : "[DCLF] parallel-for waits (callers waiting after their last chunk): " + line;
 		}
 
 		std::string PlacementLine(Scene::Coordinator& s)
@@ -118,17 +118,17 @@ namespace DCLF::Reports
 			auto& superseded = V::mirrorSuperseded(m);
 			auto& updated = V::mirrorUpdated(m);
 			std::string text = fmt::format(
-				"[DCLF] scene mirror (6e F3): {} nodes, {} geometries, {} properties, {} alphas; {} captures applied, {} detaches, {} updates ({} to objects it holds "
+				"[DCLF] scene mirror: {} nodes, {} geometries, {} properties, {} alphas; {} captures applied, {} detaches, {} updates ({} to objects it holds "
 				"no record of)\n",
 				V::mirrorNodes(m).size(), V::mirrorGeometries(m).size(), V::mirrorProperties(m).size(), V::mirrorAlphas(m).size(), std::exchange(applied, 0), std::exchange(detached, 0), std::exchange(updates, 0),
 				std::exchange(updatesUnheld, 0));
 			if (lightEvictions)
-				text += fmt::format("[DCLF] scene mirror evictions (T6b1b): {} lights and cameras named by an attach out of the world (detached by no hook)\n", std::exchange(lightEvictions, 0));
+				text += fmt::format("[DCLF] scene mirror evictions: {} lights and cameras named by an attach out of the world (detached by no hook)\n", std::exchange(lightEvictions, 0));
 			if (evictions)
-				text += fmt::format("[DCLF] scene mirror evictions (T6b1b): {} records named by an attach out of the world ({} records with them: left the world by no detach a hook saw) <- MIRROR EVICTED; first: {}\n",
+				text += fmt::format("[DCLF] scene mirror evictions: {} records named by an attach out of the world ({} records with them: left the world by no detach a hook saw) <- MIRROR EVICTED; first: {}\n",
 					std::exchange(evictions, 0), std::exchange(evictedRecords, 0), std::exchange(firstEviction, {}));
 			text += fmt::format(
-				"[DCLF] scene mirror order (6e F3c): {} updates replayed after a capture numbered before them, {} skipped as older than their record's capture, {} "
+				"[DCLF] scene mirror order: {} updates replayed after a capture numbered before them, {} skipped as older than their record's capture, {} "
 				"records a capture left to a newer one\n",
 				std::exchange(replayed, 0), std::exchange(stale, 0), std::exchange(superseded, 0));
 			auto line = [&](const char* a_label, const auto& a_counts) {
@@ -164,7 +164,7 @@ namespace DCLF::Reports
 			m = {};
 			if (text.empty())
 				return {};
-			return fmt::format("[DCLF] mirror reads (T6b1b): {}\n", text);
+			return fmt::format("[DCLF] mirror reads: {}\n", text);
 		}
 
 		std::string SceneLines(Scene::Coordinator& s)
@@ -201,7 +201,7 @@ namespace DCLF::Reports
 			V::componentsReportText(s, Api::ReportPoint::SceneCoordinatorMaterials, text);
 			if (auto& ms = V::materialSnapshotStats(s); ms.captured || ms.made || ms.missing) {
 				text += fmt::format(
-					"[DCLF] material captures (T6b2a: the scene work's records): {} captured ({} replacing an older one, {} older than the held one), {} "
+					"[DCLF] material captures (the scene work's records): {} captured ({} replacing an older one, {} older than the held one), {} "
 					"let go unused, {} held; {} records made by the scene work, {} uncovered, {} joined with none{}\n",
 					ms.captured, ms.replaced, ms.stale, ms.aged, V::materialSnapshots(s).size(), ms.made, ms.uncovered, ms.missing, ms.uncovered ? " <- MATERIAL PORT" : "");
 				if (ms.fieldsMoved) {
@@ -233,7 +233,7 @@ namespace DCLF::Reports
 				});
 				const auto& bs = mb.stats;
 				text += fmt::format(
-					"[DCLF] material bindings (T6b2c: the scene work's): {} views requested, {} answered ({} rejected, {} stale, {} superseded by a move), {} "
+					"[DCLF] material bindings (the scene work's): {} views requested, {} answered ({} rejected, {} stale, {} superseded by a move), {} "
 					"served from the answers kept ({} kept); {} entries resolved, {} retired, {} resolved again for a moved view, {} changes versioned into "
 					"the scene lane's lookups; pending now: {} views requested and not answered, {} used slots waiting, {} holding their previous view\n",
 					bs.requested, bs.answered, bs.rejected, bs.stale, bs.superseded, bs.cached, mb.cache.size(), bs.resolved, bs.retired, bs.followed, bs.versioned,
@@ -258,7 +258,7 @@ namespace DCLF::Reports
 					byKind += fmt::format("; {}: {} views requested, {} answered ({} rejected), {} served from the answers kept, {} in flight now", SharedBindings::kKindNames[kind],
 						ss.requested[kind], ss.answered[kind], ss.rejected[kind], ss.cached[kind], waitingByKind[kind]);
 				text += fmt::format(
-					"[DCLF] shared bindings (T6b2c: the scene work's): fixed (null, samplers) {} ({} taken); projected: {} captures taken, {} textures "
+					"[DCLF] shared bindings (the scene work's): fixed (null, samplers) {} ({} taken); projected: {} captures taken, {} textures "
 					"pending; masks: {} used waiting, {} passes holding the previous view, {} rows naming a view the frame does not hold{}; shadow "
 					"textures: {} added, {} removed, {} in the index, {} pending; {} stale answers; changes written into the scene lane's lookups: "
 					"shared {}, masks {}, shadow textures {}{}\n",
@@ -272,14 +272,14 @@ namespace DCLF::Reports
 			text += MirrorReadLines(s);
 			if (auto& r = V::referenceStats(s); r.pins || r.live || r.refused || r.properties || r.propertiesRefused) {
 				text += fmt::format(
-					"[DCLF] references (T6b1c): {} pins in the batches' captures; {} references made from pins, {} from a live walk's pointers, {} refused (no pin); "
+					"[DCLF] references: {} pins in the batches' captures; {} references made from pins, {} from a live walk's pointers, {} refused (no pin); "
 					"{} tracked geometries' properties held anew, {} with no pin; {} record pins{}{}\n",
 					r.pins, r.pinned, r.live, r.refused, r.properties, r.propertiesRefused, r.recordPins,
 					r.propertiesRefused ? " <- UNPINNED PROPERTY; first: " : "", r.firstPropertyRefused);
 				// The fade nodes the tree and fade-root owners are copied from.
 				if (r.fadeNodes || r.fadeNodesRefused || r.fadeRootsUnowned)
 					text += fmt::format(
-						"[DCLF] fade node references (T6b3e): {} held anew from pins, {} with no pin ({} copied from a root owner, {} off the geometry's "
+						"[DCLF] fade node references: {} held anew from pins, {} with no pin ({} copied from a root owner, {} off the geometry's "
 						"mirror chain, {} on it with no pin), {} tree or fade roots left unlisted for want of one (until a capture){}{}{}\n",
 						r.fadeNodes, r.fadeNodesRefused, r.fadeNodesFromRoots, r.fadeNodesOffChain, r.fadeNodesMissing, r.fadeRootsUnowned,
 						r.fadeNodesMissing ? " <- UNPINNED FADE NODE" : " <- OK",
@@ -287,7 +287,7 @@ namespace DCLF::Reports
 				r = {};
 			}
 			if (auto& l = V::leafStats(s); l.missing || l.rescheduled) {
-				text += fmt::format("[DCLF] leaves (T6b1b): {} records written while the mirror held no records of the geometry, {} evaluated again when a capture named it\n",
+				text += fmt::format("[DCLF] leaves: {} records written while the mirror held no records of the geometry, {} evaluated again when a capture named it\n",
 					l.missing, l.rescheduled);
 				l = {};
 			}
@@ -298,7 +298,7 @@ namespace DCLF::Reports
 			}
 			if (const auto c = SceneCapture::TakeCounters(); c.attaches || c.outOfWorld || c.materialsFreed || c.materialsUncounted)
 				text += fmt::format(
-					"[DCLF] scene capture (6e F3): {} attaches in the world captured ({} records, {:.1f} us in all; {} on the main thread, {:.1f} us), {} out of the "
+					"[DCLF] scene capture: {} attaches in the world captured ({} records, {:.1f} us in all; {} on the main thread, {:.1f} us), {} out of the "
 					"world left to their world attach; materials not read: {} freed{}, {} with count zero\n",
 					c.attaches, c.records, static_cast<double>(c.ns) / 1000.0, c.mainThread, static_cast<double>(c.mainThreadNs) / 1000.0, c.outOfWorld, c.materialsFreed,
 					c.materialsFreed ? " <- FREED MATERIAL" : "", c.materialsUncounted);
@@ -306,7 +306,7 @@ namespace DCLF::Reports
 			if (auto &subtreesUnmirrored = V::subtreesUnmirrored(s), &geometriesUnmirrored = V::geometriesUnmirrored(s), &categoryChildrenMissing = V::categoryChildrenMissing(s);
 				subtreesUnmirrored || geometriesUnmirrored || categoryChildrenMissing) {
 				text += fmt::format(
-					"[DCLF] unmirrored (T6b1c, the coordinator's): {} category walk subtrees with a record missing, {} tracked geometries with no "
+					"[DCLF] unmirrored (the coordinator's): {} category walk subtrees with a record missing, {} tracked geometries with no "
 					"record, {} new category nodes with no record <- WRITE HOOK GAP\n",
 					subtreesUnmirrored, geometriesUnmirrored, categoryChildrenMissing);
 				subtreesUnmirrored = geometriesUnmirrored = categoryChildrenMissing = 0;
@@ -344,7 +344,7 @@ namespace DCLF::Reports
 			{
 				const std::uint32_t span = ps.any ? ps.lastFrame - ps.firstFrame + 1 : 0u;
 				logger::info(
-					"[DCLF] scene pump (T6b3d): {} passes over {} frames ({:.2f} a frame, at most {} in one, {} frames without one); {} whole ({} walks took the "
+					"[DCLF] scene pump: {} passes over {} frames ({:.2f} a frame, at most {} in one, {} frames without one); {} whole ({} walks took the "
 					"per-frame entries, {} their events alone), {} applying the events alone (DCLF not running), {} under a load screen; "
 					"pass ms (avg/p95/max) {}; events a pass (p50/p95/max) {}; {} publications, {} passes changed nothing (none published); event to "
 					"publication: ms (p50/p95/max) {}, frames (p50/p95/max) {}",
@@ -358,13 +358,13 @@ namespace DCLF::Reports
 					if (ps.bySource[source])
 						bySource += fmt::format("{}{} {}/{}", bySource.empty() ? "" : ", ", source < kSceneWakeNames.size() ? kSceneWakeNames[source] : "none", ps.bySource[source],
 							ps.unchangedBySource[source]);
-				logger::info("[DCLF] scene pump wakes by source (T6b3d: passes woken / of them changed nothing): {}", bySource.empty() ? "-" : bySource);
+				logger::info("[DCLF] scene pump wakes by source (passes woken / of them changed nothing): {}", bySource.empty() ? "-" : bySource);
 				std::string deferred;
 				const auto held = TakeScenePassDeferred();
 				for (std::size_t source = 0; source < held.size(); ++source)
 					if (held[source])
 						deferred += fmt::format("{}{} {}", deferred.empty() ? "" : ", ", kSceneWakeNames[source], held[source]);
-				logger::info("[DCLF] scene pump pushes inside the frame's render, not woken (T6b3d: the frame's next pass takes them): {}",
+				logger::info("[DCLF] scene pump pushes inside the frame's render, not woken (the frame's next pass takes them): {}",
 					deferred.empty() ? "-" : deferred);
 				if (const auto fanout = FanoutLine(s); !fanout.empty())
 					logger::info("{}", fanout);
@@ -392,13 +392,13 @@ namespace DCLF::Reports
 				const double commits = std::max<double>(static_cast<double>(set.commits), 1.0);
 				logger::info(
 					"[DCLF] DCLF set: {:.0f} members and {:.1f} bound objects waiting a frame ({:.1f} with some of their phases ready: whole-object claims) over {} commits; {} joined, {} left, {} evaluated ({} readiness events taking {} waiting ones again, {} members past a shrunk fit, {} "
-					"resyncs), {} members bound again by the joins before the commit (T6b3c: kept when ready at it), {} publications; waiting for: {}{}{}; members patched by the accumulate phase {}{}; {} left the last commit's decision (LeaveSet: a rebind before this commit, a revocation after)",
+					"resyncs), {} members bound again by the joins before the commit (kept when ready at it), {} publications; waiting for: {}{}{}; members patched by the accumulate phase {}{}; {} left the last commit's decision (LeaveSet: a rebind before this commit, a revocation after)",
 					set.members / commits, set.waiting / commits, set.partial / commits, set.commits, set.joined, set.left, set.evaluated, set.readinessEvents, set.waitingRequeued, set.fitRequeued, set.resyncs, set.rebinding,
 					set.publications, ReasonsText(set.waitingBy), set.firstWaiting.empty() ? "" : "; first: ", set.firstWaiting, set.patchedMember, set.patchedMember ? " <- SET PATCHED" : "", set.leftAfterCommit);
 				V::componentsReportLines(s, Api::ReportPoint::SceneCoordinatorSet, a_sceneFrame);
 				// Why members left, once each, by their commit's verdict.
 				logger::info(
-					"[DCLF] set leaves by cause (T6b3d): {} left; scene not built {}, no phase to take part in (freed, ineligible, phases off) {}, not bound (the joins "
+					"[DCLF] set leaves by cause: {} left; scene not built {}, no phase to take part in (freed, ineligible, phases off) {}, not bound (the joins "
 					"dropped its membership) {}, waiting {} ({}), its layer partner or a phase of the whole object {}",
 					set.left, set.leftBy[0], set.leftBy[1], set.leftBy[2], set.leftBy[3], ReasonsText(set.leftWaiting), set.leftBy[4]);
 				// A claim the publication cannot draw is a defect. Claims are never taken back from a publication.
@@ -462,7 +462,7 @@ namespace DCLF::Reports
 				if (!techniques.empty())
 					logger::info("[DCLF] left native by technique: {}", techniques);
 			}
-			logger::info("[DCLF] materials (the last pass): {} evaluated; the scene work's last pass (T6b2c step 7): {} captured ({} records rewritten, {} materials held for another evaluation), {} signature samples; slots {} alive (+{} retired on last reference, {} of them a member's)",
+			logger::info("[DCLF] materials (the last pass): {} evaluated; the scene work's last pass: {} captured ({} records rewritten, {} materials held for another evaluation), {} signature samples; slots {} alive (+{} retired on last reference, {} of them a member's)",
 				stats.materialsEvaluated, stats.materialWrites, stats.materialsRewritten, stats.materialsHeld,
 				stats.frameMaterialSamples,
 				stats.materialCacheEntries, stats.materialCacheEvicted, stats.materialEvictedMember);
@@ -494,17 +494,17 @@ namespace DCLF::Reports
 			const auto posted = V::pipelinesPosted().exchange(0, std::memory_order_relaxed);
 			if (const auto posts = s.TakeConstantsPostStats(); posted || posts.techniquesEvaluated || posts.stale)
 				logger::info(
-					"[DCLF] frame evaluations published (step 6e A): {} pipeline blocks posted, {} applied, {} dropped; technique rows (the coordinator's, "
-					"T6b2c): {} evaluated, {} written, the inputs moved {} times; material records: the scene work's (T6b2c step 7), none posted",
+					"[DCLF] frame evaluations published: {} pipeline blocks posted, {} applied, {} dropped; technique rows (the coordinator's): "
+					"{} evaluated, {} written, the inputs moved {} times; material records: the scene work's, none posted",
 					posted, posts.pipelinesApplied, posts.stale, posts.techniquesEvaluated, posts.techniquesWritten, posts.techniqueInputsMoved);
 			if (const auto publication = s.TakeTablesPublication(); publication.published) {
-				logger::info("[DCLF] tables published (step 6): {} snapshots ({} written again, {} made, pool {}, {} free ones let go of), {:.3f} ms each on the coordinator (max {:.3f}), one per pass that changed something (T6b3d); lookups with them (T6b2c step 5): {} copied ({} chunks written again since, {:.3f} ms a copy, max {:.3f}), {} the last copy shared again (unchanged)",
+				logger::info("[DCLF] tables published: {} snapshots ({} written again, {} made, pool {}, {} free ones let go of), {:.3f} ms each on the coordinator (max {:.3f}), one per pass that changed something; lookups with them: {} copied ({} chunks written again since, {:.3f} ms a copy, max {:.3f}), {} the last copy shared again (unchanged)",
 					publication.published, publication.reused, publication.made, publication.pool, publication.trimmed, publication.ms / publication.published, publication.maxMs,
 					publication.lookupsCopied, publication.lookupsChunks, publication.lookupsMs / std::max<std::uint64_t>(publication.lookupsCopied, 1), publication.lookupsMaxMs,
 					publication.lookupsShared);
 				const double n = double(publication.published);
 				logger::info(
-					"[DCLF] tables replay (6d): {:.1f} of {:.0f} object slots, {:.1f} of {:.0f} geometry slots and {:.1f} of {:.0f} material records written a "
+					"[DCLF] tables replay: {:.1f} of {:.0f} object slots, {:.1f} of {:.0f} geometry slots and {:.1f} of {:.0f} material records written a "
 					"publication, {}/{} copied whole; {}; the rest copied whole {:.3f} ms",
 					publication.objectsReplayed / n, publication.objectSlots / n, publication.geometriesReplayed / n, publication.geometrySlots / n,
 					publication.materialsReplayed / n, publication.materialSlots / n, publication.wholeCopies, publication.geometryWholeCopies, FamiliesKept(publication.familiesKept),
@@ -519,7 +519,7 @@ namespace DCLF::Reports
 					if (stats.scenePartMs[i] > 0.0)
 						sceneParts += fmt::format("{}{} {:.3f} (max {:.2f})", sceneParts.empty() ? "" : ", ", kScenePartNames[i], stats.scenePartMs[i] / fullPasses, stats.scenePartMaxMs[i]);
 				}
-				logger::info("[DCLF] scene pass CPU (T6b3d: the coordinator's, per whole pass): {:.3f} ms (max {:.3f}) over {} passes; by part: {}; other {:.3f}", fullMs / fullPasses,
+				logger::info("[DCLF] scene pass CPU (the coordinator's, per whole pass): {:.3f} ms (max {:.3f}) over {} passes; by part: {}; other {:.3f}", fullMs / fullPasses,
 					fullMaxMs, wholePasses, sceneParts, (fullMs - covered) / fullPasses);
 				static constexpr std::array<const char*, 8> kTraitNames{ "face", "actor", "switch", "skin", "animated shading", "moves", "root moves", "?" };
 				std::string traits;

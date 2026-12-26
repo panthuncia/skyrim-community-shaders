@@ -33,7 +33,7 @@ namespace DCLF::Features::Particles
 			const auto c = ParticleSnapshots::Get().Take();
 			std::string text;
 			text += fmt::format(
-				"[DCLF] particles (T7e): {} members bound, {} systems followed; {} snapshots taken at the engine's updates ({} "
+				"[DCLF] particles: {} members bound, {} systems followed; {} snapshots taken at the engine's updates ({} "
 				"update passes with nothing new skipped, {} while another update wrote the system); {} expansions of {} particles ({} without a "
 				"snapshot yet, {} systems newly frozen: the same snapshot {} runs in a row, {} of them aligned quads); {} snapshots "
 				"held for the renders to expand ({} copies made); {} tables published, {} records pruned\n",

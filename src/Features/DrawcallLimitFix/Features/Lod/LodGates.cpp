@@ -1084,7 +1084,7 @@ namespace DCLF::Features::Lod::LodGates
 		HookSites::NoteDetour("the LOD gates' map exit detour", MapExit::func.address());
 		HookSites::NoteDetour("the LOD gates' terrain cache flush detour", TerrainCacheFlush::func.address());
 		HookSites::NoteDetour("the LOD gates' object cache flush detour", ObjectCacheFlush::func.address());
-		logger::info("[DCLF] LOD gates (T6b5): {} call sites (the swaps', the initial loads', the early return's, the full rebuild's), the drain, the retirement and 6 forced paths' functions hooked", kCallSites.size());
+		logger::info("[DCLF] LOD gates: {} call sites (the swaps', the initial loads', the early return's, the full rebuild's), the drain, the retirement and 6 forced paths' functions hooked", kCallSites.size());
 	}
 
 	void CaptureGate(std::uint64_t a_token, std::span<RE::NiAVObject* const> a_incoming, std::span<RE::NiAVObject* const> a_outgoing)

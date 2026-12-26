@@ -39,7 +39,7 @@ namespace DCLF::Features::Fades
 				// The readback is harvested on re-arm, so replayed frames are read too.
 				if (applied || stale || busy || harvested || missed)
 					a_text += fmt::format(
-						"[DCLF] fade write-back (T7b4/T7b6): {} milestones written onto owned roots' nodes by the main thread at Main::Update's entry "
+						"[DCLF] fade write-back: {} milestones written onto owned roots' nodes by the main thread at Main::Update's entry "
 						"({:.1f} us in all), {} left (no longer DCLF's to write), {} dropped (DCLF off), {} stale (the root listed again or no longer "
 						"owned), {} frames found the last task still running; readback {} frames read ({} with events), {} events, {} past their list, {} arms "
 						"missed, {} staging sets (+{}), event list {}\n",
@@ -55,7 +55,7 @@ namespace DCLF::Features::Fades
 			if (!c.gateSkipped && !c.onVisibleSkipped)
 				return;
 			a_text += fmt::format(
-				"[DCLF] fade writers (T7b4; T7f: every listed root): {} fade updates of the animation gate skipped on roots DCLF writes, {} OnVisible fade steps "
+				"[DCLF] fade writers (every listed root): {} fade updates of the animation gate skipped on roots DCLF writes, {} OnVisible fade steps "
 				"skipped ({} roots in the set)\n",
 				c.gateSkipped, c.onVisibleSkipped, c.roots);
 		}

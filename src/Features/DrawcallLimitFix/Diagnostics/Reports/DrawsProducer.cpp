@@ -22,7 +22,7 @@ namespace SceneRenderer
 			return adoptionLatency.empty() ? 0u : adoptionLatency[(std::min)(adoptionLatency.size() - 1, adoptionLatency.size() * a_percent / 100)];
 		};
 		std::string text = fmt::format(
-			"[DCLF] scene snapshots (T6b3b): {} built, {} publications coalesced by the builder, {} adopted ({} on new builds), "
+			"[DCLF] scene snapshots: {} built, {} publications coalesced by the builder, {} adopted ({} on new builds), "
 			"{} Begins taking nothing new; not adopted by the frame revision: stale frame versions {}, "
 			"replaced build {}, refused {}, superseded {}; built without draws for the main resources {}\n",
 			snapshotsBuilt.exchange(0, std::memory_order_relaxed), snapshotsCoalesced.exchange(0, std::memory_order_relaxed), snapshotsAdopted,
@@ -42,7 +42,7 @@ namespace SceneRenderer
 			std::sort(sorted.begin(), sorted.end());
 			const auto msAt = [&sorted](std::size_t a_percent) { return sorted[(std::min)(sorted.size() - 1, sorted.size() * a_percent / 100)]; };
 			text += fmt::format(
-				"[DCLF] event to adoption (T6b3d: the oldest event a publication carried, to the frame installing it): {} adoptions; ms p50 {:.2f}, "
+				"[DCLF] event to adoption (the oldest event a publication carried, to the frame installing it): {} adoptions; ms p50 {:.2f}, "
 				"p95 {:.2f}, max {:.2f}; frames p50 {}, p95 {}, max {}\n",
 				eventAdoptionMs.size(), msAt(50), msAt(95), sorted.back(), framesAt(50), framesAt(95), eventAdoptionFrames.back());
 			eventAdoptionMs.clear();
@@ -121,7 +121,7 @@ namespace SceneRenderer
 			reuse.movedBy = {};
 		}
 		text += fmt::format(
-			"[DCLF] scene revisions (R3c, the snapshot builder's): {} sealed ({} version sets), {} pending; assembler {} published, {} failed, {} superseded, "
+			"[DCLF] scene revisions (the snapshot builder's): {} sealed ({} version sets), {} pending; assembler {} published, {} failed, {} superseded, "
 			"{} abandoned; {}{}\n",
 			rv.seals, rv.versionSets, rv.assembler.Pending(), assembled.published, assembled.failed, assembled.superseded, assembled.abandoned, epochs,
 			rv.sealFailures ? fmt::format(" <- {} NOT SEALED", rv.sealFailures) : std::string());
@@ -215,7 +215,7 @@ namespace SceneRenderer
 			// Payloads installed, sealed draws that waited, then per part its versions, uploads, copies, suspensions and failures,
 			// its pool and its journals' floor.
 			auto& b = snapshotBuilder;
-			text += fmt::format("[DCLF] scene payload (D5): {} installed; {} draws waited for the frame to publish\n",
+			text += fmt::format("[DCLF] scene payload: {} installed; {} draws waited for the frame to publish\n",
 				payloadsInstalled.exchange(0, std::memory_order_relaxed), std::exchange(b.publicationsWaited, 0));
 			const auto parts = Draws::PayloadPools::TakeReport();
 			for (std::size_t p = 0; p < Draws::kPayloadParts; ++p) {

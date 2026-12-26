@@ -18,7 +18,7 @@ namespace DCLF::Reports
 			return {};
 		const auto c = ReleaseGuard::Take();
 		return fmt::format(
-			"[DCLF] release guard (T6b3e, CS_DCLF_RELEASE_GUARD): engine objects' last releases on DCLF's threads: scene lane {}, executor/pool {} "
+			"[DCLF] release guard (CS_DCLF_RELEASE_GUARD): engine objects' last releases on DCLF's threads: scene lane {}, executor/pool {} "
 			"({} without a class name){}{}{}{}",
 			c.lane, c.pool, c.unnamed, c.lane || c.pool ? " <- LANE ENGINE RELEASE; first: " : " <- OK", c.first ? c.first : "", c.lane || c.pool ? ", last: " : "",
 			(c.lane || c.pool) && c.last ? c.last : "");

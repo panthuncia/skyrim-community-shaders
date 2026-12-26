@@ -55,7 +55,7 @@ namespace DCLF::RoomVisibility
 		stl::write_thunk_call<IsRoomVisible<1>>(base + kCallSites[1]);
 		stl::write_thunk_call<IsRoomVisible<2>>(base + kCallSites[2]);
 		installed = true;
-		logger::info("[DCLF] room visibility (T7f checklist item 3): Main::IsRoomVisible's calls answered from PortalViews' VisibleSet while DCLF runs");
+		logger::info("[DCLF] room visibility: Main::IsRoomVisible's calls answered from PortalViews' VisibleSet while DCLF runs");
 	}
 
 	bool Installed()
