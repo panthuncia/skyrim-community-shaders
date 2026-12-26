@@ -4,6 +4,7 @@
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Integrations/AdvancedSkin/AdvancedSkin.h"
 #include "RenderGraph/ShaderBindings.h"
+#include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
 #include "SceneRenderer/Extensions/FrameRowSets.h"
@@ -169,7 +170,7 @@ namespace DCLF::Integrations::AdvancedSkin
 			std::uint64_t revision = 0;  // Skin::MaterialRevision at the last resolve
 			// The actor family: the slot's geometry keyed under its actor, so the actor's records hold every actor-owned
 			// surface (head parts and settled items are not FrameValues movers). Held while keyed.
-			RE::NiPointer<RE::BSGeometry> keyed;
+			RE::NiPointer<RE::BSGeometry> keyed;  // holder: DCLF.AdvancedSkin.KeyedSlots
 			const void* keyedActor = nullptr;
 			std::uint64_t keyedGeneration = 0;  // WriterPublish::IndexGeneration at the key: a Clear since dropped it
 			std::uint32_t resolvedAt = 0;       // the capture of the last resolve
@@ -252,7 +253,7 @@ namespace DCLF::Integrations::AdvancedSkin
 			if (a_slot.keyedActor && a_slot.keyedGeneration == generation)
 				WriterPublish::Unindex({ &a_slot.keyedActor, 1 }, a_slot.keyed.get(), false);
 			a_slot.keyedGeneration = 0;
-			a_slot.keyed.reset();
+			SceneRenderer::EngineReleases::Push(std::move(a_slot.keyed));
 			a_slot.keyedActor = nullptr;
 			if (!a_geometry)
 				return;

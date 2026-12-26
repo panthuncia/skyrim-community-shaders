@@ -15,7 +15,6 @@
   "src/Features/DrawcallLimitFix/Features/TreeWind/TreeAnimation.cpp": 2,
   "src/Features/DrawcallLimitFix/Features/TreeWind/TreeLodWind.cpp": 1,
   "src/Features/DrawcallLimitFix/Features/TreeWind/TreeWindTables.cpp": 1,
-  "src/Features/DrawcallLimitFix/Integrations/AdvancedSkin/SkinMaterials.cpp": 1,
   "src/Features/ExtendedHorizon/WaterSkirt.cpp": 2,
   "src/Features/GrassCollision.cpp": 2,
   "src/Features/Skin.h": 3,
