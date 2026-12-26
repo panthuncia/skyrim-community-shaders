@@ -12,7 +12,9 @@
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/Backend.h"
+#include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/DxvkImageImport.h"
+#include "EnginePorts/ImageSpace/WorldSteps.h"
 #include "EnginePorts/Targets/DisplayFill.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/UiTargets.h"
@@ -29,6 +31,7 @@
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
+#include "Utils/D3D.h"
 #include "Utils/Switches.h"
 #include "Utils/Logging.h"
 
@@ -65,7 +68,11 @@ namespace
 	constexpr const char* kDepthShader = "Upscaling/DepthRefractionUpscalePS.hlsl";
 	// The hudless copy, a plain Load and write.
 	constexpr const char* kCopyShader = "Upscaling/CopyHudlessPS.hlsl";
+	// The masks the SDK upscalers take, from the TAA mask and the frame's normals target.
+	constexpr const char* kEncodeShader = "Upscaling/EncodeTexturesCS.hlsl";
 	constexpr std::int32_t kOrderBase = 100;
+	// The evaluate client's passes come before the display client's.
+	constexpr std::int32_t kEvaluateOrder = kOrderBase - 10;
 
 	// What a frame queues for the Upscale anchor. kUpscaled: the evaluate writes the display pair's colour.
 	constexpr std::uint32_t kUpscaled = 1u << 0;
@@ -77,6 +84,11 @@ namespace
 	constexpr std::uint32_t kDisplayDepthEntry = 1;
 	constexpr std::uint32_t kDisplayEntries = 2;
 
+	// The evaluate client's gated dispatches.
+	constexpr std::uint32_t kEncodeEntry = 0;
+	constexpr std::uint32_t kEvaluateEntries = 1;
+	constexpr std::uint32_t kGroupSize = 8;  // the shaders' numthreads
+
 	// Push blocks in list order.
 	struct CopyBlock
 	{
@@ -87,6 +99,21 @@ namespace
 	{
 		ShaderBindings::Handle colorInput, linearSampler;
 	};
+
+	struct EncodeBlock
+	{
+		ShaderBindings::Handle taaMask, normals, normalsSwap, reactive, transparency;
+		ShaderBindings::Latch evaluate;
+	};
+
+	// The evaluate client's latch. Must match EvaluateConstants in its shaders.
+	struct EvaluateConstants
+	{
+		std::uint32_t normalsSwap = 0;
+		float sharpness = 0.0f;
+		float2 pad0{};
+	};
+	static_assert(sizeof(EvaluateConstants) == 16, "the latch struct is one 16-byte row");
 
 	struct DepthOnlyBlock
 	{
@@ -105,10 +132,17 @@ namespace
 		return rhi::helpers::ToRHI(Targets::ViewFormat(a_target));
 	}
 
-	/** @brief The engine targets the evaluate reads. */
+	/** @brief What the evaluate reads: engine targets, and the masks the encode pass writes from the others. */
 	struct EvaluateInputs
 	{
 		FrameAnchors::Texture main, depth, motion;
+		FrameAnchors::Texture reactive, transparency;
+	};
+
+	/** @brief The engine targets the encode pass reads. */
+	struct EncodeInputs
+	{
+		FrameAnchors::Texture taaMask, normals, normalsSwap;
 	};
 
 	/** @brief The hudless copy's source as the last copy found it. */
@@ -129,12 +163,20 @@ namespace
 
 	/**
 	* @brief kMAIN, main depth and the motion vectors. Once, at setup: the engine targets are declared slots that never change.
+	* The masks are DeclareTextures'.
 	*/
 	EvaluateInputs CurrentInputs()
 	{
 		return { .main = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMAIN)),
 			.depth = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN)),
 			.motion = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMOTION_VECTOR)) };
+	}
+
+	EncodeInputs CurrentEncodeInputs()
+	{
+		return { .taaMask = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kTEMPORAL_AA_MASK)),
+			.normals = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kNORMAL_TAAMASK_SSRMASK)),
+			.normalsSwap = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kNORMAL_TAAMASK_SSRMASK_SWAP)) };
 	}
 
 	/** @brief The render-sized main depth sampled into the display-sized one. */
@@ -174,6 +216,11 @@ struct ORGUpscaling::Impl
 	org::OwnedDescriptorBinding linearSampler;
 	std::shared_ptr<org::LatchBlock> latch;
 	std::shared_ptr<RenderGraph::RunGate> hudlessGate, displayGate;
+	RenderGraph::Programs::Fixed<ComputeProgram> encodeProgram;
+	std::shared_ptr<org::LatchBlock> evaluateLatch;
+	std::shared_ptr<RenderGraph::RunGate> evaluateGate;
+	// Render-sized under an SDK upscaler, one texel otherwise.
+	RenderGraph::Frame::DeclaredTexture2D reactiveMask, transparencyMask;
 
 	// What the evaluate writes: the display pair's colour. Fixed at setup.
 	FrameAnchors::Texture output;
@@ -190,6 +237,7 @@ struct ORGUpscaling::Impl
 
 	// The engine targets the evaluate reads, found once at setup: their slots never change in a session.
 	EvaluateInputs inputs;
+	EncodeInputs encodeInputs;
 	// The hudless copy's source texture and view, as the last copy found them. The hudless client's key imports
 	// them, so the copy makes no import mid-frame.
 	RenderGraph::Frame::Observed<HudlessSource> hudlessSource{ "Upscaling.HudlessSource" };
@@ -293,7 +341,7 @@ namespace
 
 	struct EvaluateBindings
 	{
-		org::ResourceBindingToken colorIn, colorOut, depth, motion;
+		org::ResourceBindingToken colorIn, colorOut, depth, motion, reactive, transparency;
 	};
 
 	struct EvaluateFrame
@@ -312,7 +360,7 @@ namespace
 	}
 
 	/**
-	* @brief Records Streamline's tags and evaluate on this pass's command list. Its four images are legacy interop uses in the
+	* @brief Records Streamline's tags and evaluate on this pass's command list. Its images are legacy interop uses in the
 	* common state, which the tags name. Recorded at execution from the run's stored evaluate. Rebinds the graph's heaps after.
 	*/
 	class EvaluatePass final : public org::TypedRenderGraphPass<EvaluatePass, EvaluateFrame, EvaluateBindings>
@@ -329,6 +377,8 @@ namespace
 			bindings.colorOut = a_builder.LegacyInteropUse(output).Resource();
 			bindings.depth = a_builder.LegacyInteropUse(inputs.depth).Resource();
 			bindings.motion = a_builder.LegacyInteropUse(inputs.motion).Resource();
+			bindings.reactive = a_builder.LegacyInteropUse(inputs.reactive).Resource();
+			bindings.transparency = a_builder.LegacyInteropUse(inputs.transparency).Resource();
 			// The output is declared through its slot, so a new version needs no build.
 			if (RenderGraph::Backend::IsD3D12() && output.Slot())
 				a_builder.InternalTransition(org::ResourceResolverAndRange(*output.Slot()),
@@ -355,8 +405,10 @@ namespace
 			const auto work = a_frame.shared ? a_frame.shared->runs.Take(a_recording.Run()) : nullptr;
 			if (!work || !work->record)
 				return;
-			const std::array<rhi::Resource, 4> images{ a_recording.Resolve(a_bindings.colorIn), a_recording.Resolve(a_bindings.colorOut),
-				a_recording.Resolve(a_bindings.depth), a_recording.Resolve(a_bindings.motion) };
+			// In the order cs_EvaluateFeatureAsPass tags them.
+			const std::array<rhi::Resource, ORGUpscaling::kEvaluateImages> images{ a_recording.Resolve(a_bindings.colorIn), a_recording.Resolve(a_bindings.colorOut),
+				a_recording.Resolve(a_bindings.depth), a_recording.Resolve(a_bindings.motion), a_recording.Resolve(a_bindings.reactive),
+				a_recording.Resolve(a_bindings.transparency) };
 			void* nativeList = nullptr;
 			std::vector<RenderGraph::Engine::Native::ExternalImageInfo> infos;
 			std::shared_ptr<const void> views;
@@ -552,8 +604,8 @@ namespace
 	}
 
 	/**
-	* @brief The evaluate's registration: first at the Upscale anchor, recorded at execution and not gated. Its commit hands the run
-	* the frame's evaluate.
+	* @brief The evaluate's registration, first at the Upscale anchor: the masks, then the evaluate, recorded at execution and not
+	* gated. Its commit hands the run the frame's evaluate.
 	*/
 	bool MakeEvaluateClient(const std::shared_ptr<Impl>& a_impl, FrameAnchors::ClientDesc& a_evaluate)
 	{
@@ -562,20 +614,38 @@ namespace
 		auto shared = impl.evaluateShared;
 		auto inputs = impl.inputs;
 		auto output = impl.output;
-		a_evaluate.passes.push_back({ .name = std::string(kPassPrefix) + ".evaluate",
-			.anchor = FrameAnchors::Anchor::Upscale,
-			.order = kOrderBase - 1,
-			.kind = FrameAnchors::PassKind::Compute,
-			.make = [shared, inputs, output]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<EvaluatePass>(shared, inputs, output); },
-			.atExecution = true });
+		RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::Upscale, kPassPrefix, kEvaluateOrder, impl.evaluateLatch, impl.evaluateGate);
+		builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "encode-masks",
+			.program = impl.encodeProgram.Get(),
+			.bindings = { Bind::Srv(impl.encodeInputs.taaMask), Bind::Srv(impl.encodeInputs.normals), Bind::Srv(impl.encodeInputs.normalsSwap),
+				Bind::Uav(inputs.reactive), Bind::Uav(inputs.transparency), Bind::Latch(0) },
+			.gate = kEncodeEntry });
+		builder.Add("evaluate", FrameAnchors::PassKind::Compute,
+			[shared, inputs, output]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<EvaluatePass>(shared, inputs, output); }, true);
+		a_evaluate.passes = builder.TakeOrFatal("Upscaling");
+		a_evaluate.gates = { impl.evaluateGate };
+		a_evaluate.registerResources = [weak](org::RenderGraph& a_graph) {
+			if (const auto impl = weak.lock()) {
+				impl->reactiveMask->Register(a_graph);
+				impl->transparencyMask->Register(a_graph);
+			}
+		};
 		a_evaluate.declared = [] { return RenderGraph::Frame::Driver::Current().post.upscaler; };
 		a_evaluate.active = [weak] {
 			const auto current = weak.lock();
 			return current && (current->queued & kEvaluate) != 0;
 		};
 		a_evaluate.commit = [weak](const FrameAnchors::Point&) {
-			if (const auto impl = weak.lock())
-				impl->evaluateShared->runs.Store(RenderGraph::RunGate::Current(), impl->evaluate);
+			const auto impl = weak.lock();
+			if (!impl)
+				return;
+			const auto run = RenderGraph::RunGate::Current();
+			impl->evaluateShared->runs.Store(run, impl->evaluate);
+			EvaluateConstants constants;
+			constants.normalsSwap = RenderGraph::Engine::ImageSpace::EngineNormalsParity();
+			impl->evaluateLatch->WriteValue(run, 0, constants);
+			const auto render = RenderGraph::Frame::Revision::Adopted().Get(Vars::RenderSize());
+			impl->evaluateGate->OpenDispatch(kEncodeEntry, Util::DivideRoundUp(render.width, kGroupSize), Util::DivideRoundUp(render.height, kGroupSize));
 		};
 		return true;
 	}
@@ -710,6 +780,28 @@ namespace
 		return true;
 	}
 
+	/** @brief The masks the encode pass writes and the evaluate reads. Persistent, since the evaluate's images are legacy interop uses. */
+	void DeclareMasks(Impl& a_impl)
+	{
+		using namespace RenderGraph::Frame;
+		const auto mask = [](const char* a_name) {
+			const D3D11_TEXTURE2D_DESC desc{ .Width = 1,
+				.Height = 1,
+				.MipLevels = 1,
+				.ArraySize = 1,
+				.Format = DXGI_FORMAT_R8_UNORM,
+				.SampleDesc = { .Count = 1 },
+				.Usage = D3D11_USAGE_DEFAULT,
+				.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
+			return DeclareTexture2D(a_name, RenderSized(desc), GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent },
+				ExistsWhen(DependsOn(Vars::UpscaleMethod()), [](const Inputs& a_in) { return SdkMethod(a_in.Get(Vars::UpscaleMethod())); }));
+		};
+		a_impl.reactiveMask = mask("Upscaling::ReactiveMask");
+		a_impl.transparencyMask = mask("Upscaling::TransparencyCompositionMask");
+		a_impl.inputs.reactive = SlotOf(a_impl.reactiveMask);
+		a_impl.inputs.transparency = SlotOf(a_impl.transparencyMask);
+	}
+
 	/** @brief The textures, declared on the variables they follow. Fatal when one has no D3D11 export. */
 	void DeclareTextures(const std::shared_ptr<Impl>& a_impl)
 	{
@@ -718,6 +810,7 @@ namespace
 		a_impl->output = Targets::DisplayColour();
 		if (!a_impl->output || !Targets::DisplayColourTexture())
 			RenderGraph::Fatal(ORGUpscaling::kName, "the display colour is not declared");
+		DeclareMasks(*a_impl);
 		for (std::uint32_t i = 0; i < kHudlessFormats.size(); ++i) {
 			const D3D11_TEXTURE2D_DESC hudlessDesc{ .Width = 1,
 				.Height = 1,
@@ -872,20 +965,26 @@ void ORGUpscaling::Setup()
 		next->latch = RenderGraph::MakeLatch("cs.upscaling.jitter", static_cast<std::uint32_t>(sizeof(Upscaling::JitterCB)));
 		next->hudlessGate = RenderGraph::RunGate::Create("cs.upscaling.hudless.gate");
 		next->displayGate = RenderGraph::RunGate::Create("cs.upscaling.display.gate", kDisplayEntries);
+		next->evaluateLatch = RenderGraph::MakeLatch("cs.upscaling.evaluate.latch", static_cast<std::uint32_t>(sizeof(EvaluateConstants)));
+		next->evaluateGate = RenderGraph::RunGate::Create("cs.upscaling.evaluate.gate", kEvaluateEntries);
 		// The post stage holds the upscaler's evaluate, and the UI stage frame generation's inputs.
 		next->evaluateShared = std::make_shared<const EvaluateShared>();
 		next->inputsShared = std::make_shared<const EvaluateShared>();
 		next->inputs = CurrentInputs();
-		if (!next->inputs.main || !next->inputs.depth || !next->inputs.motion)
+		next->encodeInputs = CurrentEncodeInputs();
+		if (!next->inputs.main || !next->inputs.depth || !next->inputs.motion || !next->encodeInputs.taaMask || !next->encodeInputs.normals ||
+			!next->encodeInputs.normalsSwap)
 			Fatal("its engine targets could not be imported");
 		// Built on the programs queue while the game loads. The first revision start after this waits for them.
 		next->sampledCopyProgram = RenderGraph::Programs::Queue("Upscaling display colour",
 			SampledCopyDesc(FormatOf(Targets::Colour(RE::RENDER_TARGETS::kMAIN, Targets::View::Rtv))));
 		next->depthOnlyProgram = RenderGraph::Programs::Queue("Upscaling display depth",
 			DepthOnlyDesc(FormatOf(Targets::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN, Targets::View::Dsv))));
+		next->encodeProgram = RenderGraph::Programs::Queue("Upscaling masks",
+			ComputeProgram::Desc{ .source = kEncodeShader, .constantWords = ShaderBindings::Words<EncodeBlock>(), .commonDefines = false });
 		for (const auto format : kHudlessFormats)
 			QueueCopyProgram(*next, rhi::helpers::ToRHI(format));
-		if (!next->linearSampler || !next->latch)
+		if (!next->linearSampler || !next->latch || !next->evaluateLatch)
 			Fatal("its sampler or latch could not be made");
 		DeclareTextures(next);
 		DeclareClients(next);

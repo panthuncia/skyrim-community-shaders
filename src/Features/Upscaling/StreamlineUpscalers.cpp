@@ -219,8 +219,8 @@ namespace StreamlineDetail
 					return false;
 				}
 			}
-			std::array<sl::Resource, 4> resources{};
-			std::array<sl::SubresourceRange, 4> ranges{};
+			std::array<sl::Resource, ORGUpscaling::kEvaluateImages> resources{};
+			std::array<sl::SubresourceRange, ORGUpscaling::kEvaluateImages> ranges{};
 			for (std::size_t i = 0; i < a_infos.size() && i < resources.size(); ++i) {
 				const auto& info = a_infos[i];
 				if (d3d12) {
@@ -243,14 +243,19 @@ namespace StreamlineDetail
 			}
 			sl::Extent renderExtent{ 0, 0, a_renderWidth, a_renderHeight };
 			sl::Extent outputExtent{ 0, 0, a_outputWidth, a_outputHeight };
-			std::array<sl::ResourceTag, 4> tags{
+			std::array<sl::ResourceTag, ORGUpscaling::kEvaluateImages> tags{
 				sl::ResourceTag{ &resources[0], sl::kBufferTypeScalingInputColor, sl::ResourceLifecycle::eValidUntilEvaluate, &renderExtent },
 				sl::ResourceTag{ &resources[1], sl::kBufferTypeScalingOutputColor, sl::ResourceLifecycle::eValidUntilEvaluate, &outputExtent },
 				sl::ResourceTag{ &resources[2], sl::kBufferTypeDepth, sl::ResourceLifecycle::eValidUntilEvaluate, &renderExtent },
-				sl::ResourceTag{ &resources[3], sl::kBufferTypeMotionVectors, sl::ResourceLifecycle::eValidUntilEvaluate, &renderExtent }
+				sl::ResourceTag{ &resources[3], sl::kBufferTypeMotionVectors, sl::ResourceLifecycle::eValidUntilEvaluate, &renderExtent },
+				sl::ResourceTag{ &resources[4], sl::kBufferTypeBiasCurrentColorHint, sl::ResourceLifecycle::eValidUntilEvaluate, &renderExtent },
+				sl::ResourceTag{ &resources[5], sl::kBufferTypeTransparencyHint, sl::ResourceLifecycle::eValidUntilEvaluate, &renderExtent }
 			};
+			// Only FSR reads the transparency mask, the last tag. DLSS documents its own as unused, and sl.dlss takes that image from an
+			// undefined layout on Vulkan, which may discard it.
+			const auto tagCount = static_cast<uint32_t>(a_feature == sl::kFeatureFSR ? tags.size() : tags.size() - 1);
 			auto* commandBuffer = static_cast<sl::CommandBuffer*>(a_list);
-			if (const sl::Result tagRes = g_sl.slSetTagForFrame(*token, viewport, tags.data(), static_cast<uint32_t>(tags.size()), commandBuffer); tagRes != sl::Result::eOk) {
+			if (const sl::Result tagRes = g_sl.slSetTagForFrame(*token, viewport, tags.data(), tagCount, commandBuffer); tagRes != sl::Result::eOk) {
 				logger::error("[Streamline] slSetTagForFrame failed for feature {} viewport {} (result {})", static_cast<uint32_t>(a_feature), static_cast<uint32_t>(viewport),
 					static_cast<int>(tagRes));
 				return false;
