@@ -5,6 +5,7 @@
 
 #include "RenderGraph/Frame/RevisionRecordings.h"
 #include "RenderGraphRuntimeInternal.h"
+#include "ScheduleWindow.h"
 #include "StallProbe.h"
 #include "Vram/BlockTrim.h"
 #include "Vram/Target.h"
@@ -203,6 +204,7 @@ void RenderGraphRuntime::SealPresented()
 		SealHost(*impl->host);
 		// The holders of moved buffers' device addresses follow the commit before anything is made for the next frame.
 		RenderGraph::Relocation::FollowBufferMoves();
+		RenderGraphSchedule::Service();
 	}
 	// After the seal's relocation commit: native records follow what moved, and the mover runs.
 	if (impl && impl->host && FrameAnchors::IsRenderOwner()) {
@@ -221,8 +223,9 @@ void RenderGraphRuntime::SealPresented()
 	// Empty allocator blocks go back to the driver over the video memory target.
 	if (impl && impl->host && FrameAnchors::IsRenderOwner())
 		Vram::BlockTrim::AtFrameEnd();
-	// Every stage committed and the present sent the frame's work on, so this release is outside every stage window.
-	if (impl) {
+	// Every stage committed and the present sent the frame's work on, so this release is outside every stage window. The list of releases
+	// is the render owner's.
+	if (impl && FrameAnchors::IsRenderOwner()) {
 		auto released = std::make_shared<std::vector<std::shared_ptr<const void>>>();
 		{
 			const std::lock_guard lock(impl->frameEndLock);
