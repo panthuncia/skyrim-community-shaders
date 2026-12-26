@@ -94,7 +94,7 @@ namespace DCLF::Diagnostics::MeshHistory
 			if (!first && std::exchange(last->second, mesh) == mesh)
 				continue;
 			Shapes().Push({ .shape = g.key, .vertices = mesh.first, .indices = mesh.second, .sequence = a_records.sequence, .frame = frame,
-				.what = a_records.loaded ? ShapeEvent::What::CapturedAtLoad : ShapeEvent::What::Captured, .vertexCount = g.vertexCount, .indexCount = g.triangleCount * 3u });
+				.what = ShapeEvent::What::Captured, .vertexCount = g.vertexCount, .indexCount = g.triangleCount * 3u });
 		}
 	}
 

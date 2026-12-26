@@ -52,12 +52,11 @@ namespace DCLF::Diagnostics::MeshHistory
 	{
 		enum class What : std::uint32_t
 		{
-			Captured,        // its record was read from the engine at an attach or a leaf's change
-			CapturedAtLoad,  // the same, read on its loader thread before the attach
-			Updated,         // a hook said its mesh was changed
-			Detached,        // it left the world
-			SlotGiven,       // slot was given this mesh for it
-			Drawn            // object draws from slot from now on
+			Captured,   // its record was read from the engine at an attach or a leaf's change
+			Updated,    // a hook said its mesh was changed
+			Detached,   // it left the world
+			SlotGiven,  // slot was given this mesh for it
+			Drawn       // object draws from slot from now on
 		};
 		const void* shape = nullptr;
 		std::uint64_t vertices = 0, indices = 0;  // the buffers' contents, as GeometryHistory names them. 0: none, or not in the pool

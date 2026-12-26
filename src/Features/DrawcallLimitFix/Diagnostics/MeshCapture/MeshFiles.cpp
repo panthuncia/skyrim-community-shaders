@@ -146,9 +146,6 @@ namespace DCLF::Diagnostics::MeshCapture
 					case What::Captured:
 						text += fmt::format("captured (number {}): {}\n", event->sequence, mesh);
 						break;
-					case What::CapturedAtLoad:
-						text += fmt::format("attached with its capture from the load (number {}): {}\n", event->sequence, mesh);
-						break;
 					case What::Updated:
 						text += "a hook reported another mesh\n";
 						break;
