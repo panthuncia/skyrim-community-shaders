@@ -133,17 +133,11 @@ namespace DCLF::Features::Water::Indirect
 		bool MaskHostReady() { return WaterDraws::Registered(View::Mask); }
 		bool SurfaceHostReady() { return WaterDraws::Registered(View::Surface); }
 
-		/**
-		 * @brief The flow map SetupGeometry binds at t8 for a Flowmap draw: the flow map source texture's view (AE 0x1414e2957).
-		 * Unified Water makes that source its world flow map; otherwise it is the ImageSpace port's map, which the commit reads by id.
-		 */
+		/** @brief The flow map SetupGeometry binds at t8 for a Flowmap draw, as the adopted snapshot took it. */
 		void* FlowMapView()
 		{
-			const auto offset = Port::Address::kFlowmapSource.Get();
-			if (!offset)
-				return nullptr;
-			const auto* source = reinterpret_cast<const RE::NiPointer<RE::NiSourceTexture>*>(REL::Module::get().base() + offset)->get();
-			return source && source->rendererTexture ? static_cast<void*>(source->rendererTexture->resourceView) : nullptr;
+			const auto* block = Snapshot::CurrentBlock<Port::GameBlock>();
+			return block ? block->flowMapView : nullptr;
 		}
 		/**
 		 * @brief Whether CS's cubemap fix leaves t3 empty where the engine binds kREFLECTIONS: in an interior, outside the map

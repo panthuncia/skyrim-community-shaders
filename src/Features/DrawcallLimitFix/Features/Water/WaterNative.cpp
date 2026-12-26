@@ -53,12 +53,6 @@ namespace DCLF::Features::Water::Native
 		namespace Pipeline = ::RenderGraph::Engine::Pipeline;
 		using ::RenderGraph::Engine::Tripwire::Unwrap;
 
-		namespace Address
-		{
-			// The engine global SetupGeometry reads that the water port does not (AE, SE).
-			inline constexpr Engine::Offset kWhiteTexture{ { 411503 }, { 525021 } };  // NiSourceTexture*: a normal map slot without a texture
-		}
-
 		template <class T>
 		T Field(const void* a_object, std::size_t a_offset)
 		{
@@ -205,6 +199,7 @@ namespace DCLF::Features::Water::Native
 			BatchInputs inputs;
 			State* state = nullptr;
 			Port::FrameInputs port;
+			const Port::GameBlock* game = nullptr;  // the rendered snapshot's
 			Modes start;
 			std::array<std::int32_t, 2> targets{ -1, -1 };  // the view's colour targets
 			std::array<std::uint8_t, 2> colours{};          // their indices in kMaskTargets or kSurfaceTargets
@@ -219,6 +214,11 @@ namespace DCLF::Features::Water::Native
 				auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
 				if (!state || !renderer || !globals::shaderCache) {
 					a_why = "no CS state";
+					return false;
+				}
+				game = Snapshot::CurrentBlock<Port::GameBlock>();
+				if (!game) {
+					a_why = "no snapshot";
 					return false;
 				}
 				port = Port::CaptureFrame();
@@ -285,10 +285,9 @@ namespace DCLF::Features::Water::Native
 			const auto bind = [&](std::uint32_t a_slot, ID3D11ShaderResourceView* a_view, std::uint32_t a_address, std::uint32_t a_filter) {
 				a_slots[a_slot] = { Unwrap(a_view), a_address, a_filter };
 			};
-			const auto* white = Field<const void*>(reinterpret_cast<const void*>(REL::Offset(Address::kWhiteTexture).address()), 0);
 			const auto normal = [&](std::uint32_t a_slot, std::size_t a_field) {
 				const void* texture = Field<const void*>(a_material, a_field);
-				bind(a_slot, ViewOf(texture ? texture : white), 3, 3);
+				bind(a_slot, texture ? ViewOf(texture) : a_frame.game->whiteView, 3, 3);
 			};
 			ID3D11ShaderResourceView* reflections = REX::W32::AsReal(renderer->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGET_CUBEMAP::kREFLECTIONS].SRV);
 			if (a_descriptor & Port::Flag::kReflections) {
@@ -317,11 +316,8 @@ namespace DCLF::Features::Water::Native
 				bind(7, REX::W32::AsReal(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY].depthSRV), 0, 0);
 			const bool flowmap = (a_descriptor & Port::Flag::kFlowmap) != 0;
 			if (flowmap) {
-				if (const auto offset = Port::Address::kFlowmapSource.Get()) {
-					const auto* source = reinterpret_cast<const RE::NiPointer<RE::NiSourceTexture>*>(REL::Module::get().base() + offset)->get();
-					if (source)
-						bind(8, ViewOf(source), 3, 0);
-				}
+				if (a_frame.game->flowMapView)
+					bind(8, a_frame.game->flowMapView, 3, 0);
 				normal(9, kFlowNormals);
 				normal(4, kNormal1);
 			}

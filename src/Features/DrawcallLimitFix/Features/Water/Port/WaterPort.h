@@ -6,7 +6,7 @@
 // The outputs are split by scope: a material row,
 // an object row, a frame row, and the object-by-frame geometry rows. Assemble puts them in the latch's layout (Water.h DrawConstants).
 // DCLF's water rows and the batch hooks' computed draws (WaterNative.cpp) both come from them.
-// The captures read the engine on the render thread. Everything else is pure.
+// Only the game thread's captures read the engine. Everything else is pure.
 
 #include "Features/DrawcallLimitFix/Features/Water/Port/WaterPasses.h"
 #include "Features/DrawcallLimitFix/Features/Water/Water.h"
@@ -34,6 +34,7 @@ namespace DCLF::Features::Water::Port
 		inline constexpr Engine::Offset kSsrBlur{ { 391669 }, { 513717 } };             // float 0x141e103c8: SSRParams.y
 		inline constexpr Engine::Offset kSsrPerturbation{ { 391672 }, { 513719 } };     // float 0x141e103e0: SSRParams2.x
 		inline constexpr Engine::Offset kFlowmapSource{ { 414616 }, { 527694 } };       // NiPointer<NiSourceTexture>: SetupGeometry binds its view at t8
+		inline constexpr Engine::Offset kWhiteTexture{ { 411503 }, { 525021 } };        // NiSourceTexture*: a normal map slot without a texture
 		inline constexpr Engine::Offset kFlowmapSize{ { 414596 }, { 527644 } };         // std::int32_t 0x1431d0e10 (Unified Water's gFlowMapSize)
 		inline constexpr Engine::Offset kMeshFlowCellOffset{ { 415109 }, { 528164 } };  // float[2] 0x143233630 (Unified Water's gDisplacementMeshFlowCellOffset)
 		inline constexpr Engine::Offset kDisplacementOffset{ { 415129 }, { 528184 } };  // float[4] 0x143233680 (Unified Water's gDisplacementCellTexCoordOffset)
@@ -116,14 +117,15 @@ namespace DCLF::Features::Water::Port
 
 	/** @brief SetupTechnique's switch: the raw descriptor of a pass id. */
 	std::uint32_t RawDescriptor(std::uint32_t a_passEnum);
-	/** @brief The per-frame engine state the setup functions read. Captured once a frame on the render thread. */
+	/** @brief The per-frame state the setup functions read (CaptureFrame, CaptureGameFrame). */
 	struct FrameInputs
 	{
 		std::uint32_t frame = 0;
 		// RendererShadowState
 		std::array<float, 3> posAdjust{};
 		std::array<float, 3> previousPosAdjust{};
-		std::array<float, 16> viewProj{};  // the jittered view-projection or the unjittered one, as kViewProjJittered picks
+		std::array<float, 16> viewProj{};  // the jittered view-projection or the unjittered one, as viewProjJittered picks
+		bool viewProjJittered = false;     // Address::kViewProjJittered
 		float proj00 = 0.0f, proj11 = 0.0f;
 		// BSShaderManager::State
 		float invFrameBufferRange = 0.0f;  // +0x9C: PosAdjust.w, and 1 / it is WaterParams.w
@@ -175,6 +177,10 @@ namespace DCLF::Features::Water::Port
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::WaterPort;
 		FrameInputs inputs;
+		// The textures every water draw can bind, held while a render reads their views.
+		Snapshot::EngineRef white, flowMap;
+		ID3D11ShaderResourceView* whiteView = nullptr;
+		ID3D11ShaderResourceView* flowMapView = nullptr;  // t8 of a Flowmap draw. Unified Water makes it its world flow map.
 		bool operator==(const GameBlock&) const = default;
 	};
 
@@ -183,7 +189,7 @@ namespace DCLF::Features::Water::Port
 
 	/**
 	* @brief Render thread. The frame's FrameInputs: the game's fields from the adopted snapshot's GameBlock and the main view's from
-	* the render side.
+	* the render side. Without a snapshot the water system is off in it, so no water is drawn.
 	*/
 	FrameInputs CaptureFrame();
 

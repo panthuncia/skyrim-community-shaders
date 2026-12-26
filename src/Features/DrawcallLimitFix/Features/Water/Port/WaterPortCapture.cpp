@@ -85,6 +85,7 @@ namespace DCLF::Features::Water::Port
 		f.ssrBlur = Read<float>(Address::kSsrBlur);
 		f.ssrPerturbation = Read<float>(Address::kSsrPerturbation);
 		f.waterLighting = ReadArray<float, 4>(Address::kWaterLighting);
+		f.viewProjJittered = Read<bool>(Address::kViewProjJittered);
 		f.flowmapSize = Read<std::int32_t>(Address::kFlowmapSize);
 		f.meshFlowCellOffset = ReadArray<float, 2>(Address::kMeshFlowCellOffset);
 		f.displacementOffset = ReadArray<float, 4>(Address::kDisplacementOffset);
@@ -117,7 +118,13 @@ namespace DCLF::Features::Water::Port
 	{
 		GameBlock block;
 		ReadGame(block.inputs);
-		a_builder.Set(block);
+		const auto hold = [](RE::NiSourceTexture* a_texture, Snapshot::EngineRef& a_held, ID3D11ShaderResourceView*& a_view) {
+			a_held = Snapshot::EngineRef(a_texture);
+			a_view = a_texture && a_texture->rendererTexture ? REX::W32::AsReal(a_texture->rendererTexture->resourceView) : nullptr;
+		};
+		hold(Read<RE::NiSourceTexture*>(Address::kWhiteTexture), block.white, block.whiteView);
+		hold(Read<RE::NiSourceTexture*>(Address::kFlowmapSource), block.flowMap, block.flowMapView);
+		a_builder.Set(std::move(block));
 	}
 
 	FrameInputs CaptureFrame()
@@ -125,9 +132,7 @@ namespace DCLF::Features::Water::Port
 		// The game's values as the update's capture took them; the view's values come from the render side below.
 		const auto* block = Snapshot::CurrentBlock<GameBlock>();
 		FrameInputs f = block ? block->inputs : FrameInputs{};
-		if (!block)
-			ReadGame(f);
-		else if (const auto& snapshot = Snapshot::Current()) {
+		if (const auto& snapshot = Snapshot::Current(); block && snapshot) {
 			// The reflection timer at the render's game time, between the snapshots' timers (PresentationClock::AtGameTime).
 			static Snapshot::Presented<double, Snapshot::ClockTraits> timer;
 			f.timer = static_cast<float>(Snapshot::PresentationClock::AtGameTime(timer, snapshot->gameTime, static_cast<double>(f.timer)));
@@ -138,8 +143,7 @@ namespace DCLF::Features::Water::Port
 		f.posAdjust = { camera.CameraPosAdjust.x, camera.CameraPosAdjust.y, camera.CameraPosAdjust.z };
 		f.previousPosAdjust = { camera.CameraPreviousPosAdjust.x, camera.CameraPreviousPosAdjust.y, camera.CameraPreviousPosAdjust.z };
 		// SetupGeometry: the jittered view-projection when the flag is set, the unjittered one otherwise.
-		const bool jittered = Read<bool>(Address::kViewProjJittered);
-		f.viewProj = Snapshot::FrameCamera::RowMajor(jittered ? &camera.CameraViewProj : &camera.CameraViewProjUnjittered);
+		f.viewProj = Snapshot::FrameCamera::RowMajor(f.viewProjJittered ? &camera.CameraViewProj : &camera.CameraViewProjUnjittered);
 		const auto proj = Snapshot::FrameCamera::RowMajor(&camera.CameraProj);
 		f.proj00 = proj[0];
 		f.proj11 = proj[5];

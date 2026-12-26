@@ -297,9 +297,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	{
 		// BSWaterShaderMaterial's first normal map (SetupGeometry).
 		constexpr std::size_t kNormal1 = 0x40;
-		// The water shader (GetRenderPasses' pass shader) and the white texture a normal map slot without a texture takes.
+		// The water shader (GetRenderPasses' pass shader).
 		constexpr Engine::Offset kWaterShader{ { 415108 }, { 528163 } };
-		constexpr Engine::Offset kWhiteTexture{ { 411503 }, { 525021 } };
 
 		/** @brief Writes a port row group into latch rows: the floats the port wrote, zero elsewhere. */
 		template <std::size_t N>
@@ -331,7 +330,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// The texture LOD's pixel stage reads: t4, the first normal map (or the white texture).
 		const void* normals = nullptr;
 		std::memcpy(&normals, bytes.data() + kNormal1, sizeof(normals));
-		a_out.normals = MaterialPort::ViewOf(normals ? normals : Global<const void*>(kWhiteTexture));
+		a_out.normals = MaterialPort::ViewOf(normals ? normals : Global<const void*>(Water::Port::Address::kWhiteTexture));
 		return true;
 	}
 
